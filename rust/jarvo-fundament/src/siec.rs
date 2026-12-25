@@ -40,7 +40,7 @@ fn konfiguracja_tls() -> Result<Arc<rustls::ClientConfig>, Blad> {
 fn publiczny(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v) => {
-            let [a, b, _, _] = v.octets();
+            let [a, b, c, _] = v.octets();
             !(v.is_private()
                 || v.is_loopback()
                 || v.is_link_local()
@@ -49,7 +49,7 @@ fn publiczny(ip: IpAddr) -> bool {
                 || a >= 224
                 || a == 100 && (64..128).contains(&b)
                 || a == 198 && matches!(b, 18 | 19)
-                || a == 192 && b == 0)
+                || a == 192 && b == 0 && c == 0)
         }
         IpAddr::V6(v) => {
             let [a, b, ..] = v.segments();
@@ -268,5 +268,15 @@ mod testy {
         }
         assert!(rozwiaz("127.0.0.1:80", false).is_err());
         assert!(rozwiaz("8.8.8.8:443", false).is_ok());
+    }
+
+    #[test]
+    fn w_192_0_publiczne_jest_wszystko_poza_dwiema_pulami() {
+        for adres in ["192.0.5.1", "192.0.1.1", "192.0.66.2", "192.0.255.255"] {
+            assert!(publiczny(adres.parse().unwrap()), "{adres}");
+        }
+        for adres in ["192.0.0.1", "192.0.0.255", "192.0.2.1", "192.168.0.1"] {
+            assert!(!publiczny(adres.parse().unwrap()), "{adres}");
+        }
     }
 }

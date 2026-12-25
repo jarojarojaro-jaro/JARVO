@@ -1613,11 +1613,12 @@ pub fn bezwzgledny(adres: &str) -> bool {
     c != '/' && !c.is_whitespace()
 }
 
-pub fn opis(status: i64) -> String {
-    if status != 0 {
-        format!("HTTP {status}")
+/// Dlaczego odpowiedź się nie nadaje: kod HTTP albo przyczyna z sieci (DNS, odmowa połączenia, limit czasu).
+fn opis(o: &Odpowiedz) -> String {
+    if o.status != 0 {
+        format!("HTTP {}", o.status)
     } else {
-        "brak odpowiedzi".to_owned()
+        format!("brak odpowiedzi: {}", String::from_utf8_lossy(&o.tresc))
     }
 }
 
@@ -2610,7 +2611,7 @@ fn analizuj_wewnatrz(
             }
             let o = pobieranie.pobierz(&adres, Some(2_000_000), przerwanie)?;
             if o.status != 200 {
-                r.og.dodaj(Poziom::Errors, format!("obraz OG {adres}: {}", opis(o.status)));
+                r.og.dodaj(Poziom::Errors, format!("obraz OG {adres}: {}", opis(&o)));
             } else if !o.typ.to_lowercase().starts_with("image/") {
                 let typ_repr = if o.typ.is_empty() { "brak" } else { o.typ.as_str() };
                 r.og.dodaj(
@@ -2840,7 +2841,7 @@ pub fn crawl_siec_komunikaty(
     let o = pobieranie.pobierz(&format!("{origin}/robots.txt"), None, przerwanie)?;
     let robots_txt = if o.status == 200 { o.tekst() } else { String::new() };
     if o.status != 200 {
-        c.dodaj(Poziom::Errors, format!("brak robots.txt ({})", opis(o.status)));
+        c.dodaj(Poziom::Errors, format!("brak robots.txt ({})", opis(&o)));
     } else {
         for (poziom, tekst) in ocen_robots_komunikaty(&robots_txt) {
             c.dodaj(poziom, tekst);
@@ -2877,7 +2878,7 @@ pub fn crawl_siec_komunikaty(
             Poziom::Errors,
             format!(
                 "brak /llms.txt ({}; mapa strony dla wyszukiwarek AI: ChatGPT, Perplexity, Claude)",
-                opis(o.status)
+                opis(&o)
             ),
         );
     } else {
@@ -2895,7 +2896,7 @@ pub fn crawl_siec_komunikaty(
     } else if o.status != 404 && o.status != 410 {
         c.dodaj(
             Poziom::Errors,
-            format!("nieistniejący adres {sciezka} zwraca {} zamiast 404", opis(o.status)),
+            format!("nieistniejący adres {sciezka} zwraca {} zamiast 404", opis(&o)),
         );
     } else {
         let tekst = o.tekst();
@@ -3697,7 +3698,7 @@ pub fn main_z_pobieraniem(
         let o = pobieranie.pobierz(&target, None, przerwanie)?;
         if o.status >= 400 || o.status == 0 {
             let mut mapa = Map::new();
-            mapa.insert("error".to_owned(), Value::String(opis(o.status)));
+            mapa.insert("error".to_owned(), Value::String(opis(&o)));
             let tekst = format!("{}\n", dumps(&Value::Object(mapa), true, false, None));
             return Ok(WynikMain::Wynik { tekst, kod: 1 });
         }
@@ -4071,6 +4072,27 @@ mod testy {
         )
         .unwrap();
         assert!(matches!(wynik, WynikMain::Wynik { tekst, kod: 1 } if tekst.contains("\"error\": \"HTTP 404\"")));
+
+        let bez_sieci = Odpowiedz {
+            tresc: b"<urlopen error [Errno -2] Name or service not known>".to_vec(),
+            ..Odpowiedz::default()
+        };
+        fake.odpowiedzi = vec![bez_sieci.clone()];
+        let wynik = main_z_pobieraniem(
+            &["https://nova.example/".to_owned()],
+            "jarvo skrypt seo_check",
+            &mut fake,
+            &mut brak,
+        )
+        .unwrap();
+        assert!(
+            matches!(&wynik, WynikMain::Wynik { tekst, kod: 1 } if tekst.contains("Name or service not known")),
+            "{wynik:?}"
+        );
+        fake.odpowiedzi = vec![bez_sieci; 12];
+        let komunikaty = crawl_siec_komunikaty("https://nova.example", &mut fake, &mut brak).unwrap();
+        let robots = komunikaty.iter().find(|(_, t)| t.contains("robots.txt")).unwrap();
+        assert!(robots.1.contains("Name or service not known"), "{}", robots.1);
     }
 
     #[test]

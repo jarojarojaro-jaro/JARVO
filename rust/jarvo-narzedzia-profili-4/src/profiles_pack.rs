@@ -668,10 +668,8 @@ fn data_z_czasu_lokalnego(
     sekunda: u8,
 ) -> Result<DateTime, Blad> {
     if rok < 1980 {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "ZIP does not support timestamps before 1980",
-        ));
+        // ZIP nie zna wcześniejszych dat, a pliki z archiwów i pobrań miewają datę zerową
+        return Ok(DateTime::default());
     }
     let rok = u16::try_from(rok).map_err(|_| {
         Blad::komunikat(
@@ -1395,36 +1393,39 @@ mod testy {
     }
 
     #[test]
-    fn zip_odrzuca_date_przed_1980_i_zapisuje_date() {
-        match data_z_czasu_lokalnego(1979, 12, 31, 23, 59, 59).unwrap_err() {
-            Blad::Komunikat {
-                rodzaj: Rodzaj::ZlaWartosc,
-                tekst,
-            } => assert_eq!(tekst, "ZIP does not support timestamps before 1980"),
-            inne => panic!("oczekiwano ValueError, było: {inne:?}"),
-        }
-        assert!(data_z_czasu_lokalnego(1980, 1, 1, 0, 0, 0).is_ok());
-
+    fn zip_zapisuje_date_a_sprzed_1980_przycina() {
+        let rok_w_zipie = |plik: &Path| {
+            let dane = fs::read(plik).unwrap();
+            let mut pos = 0;
+            while let Some(rel) = dane[pos..].windows(4).position(|w| w == b"PK\x03\x04") {
+                let idx = pos + rel;
+                assert!(idx + 30 <= dane.len());
+                let nazwa_len = u16::from_le_bytes([dane[idx + 26], dane[idx + 27]]) as usize;
+                let extra_len = u16::from_le_bytes([dane[idx + 28], dane[idx + 29]]) as usize;
+                let koniec = idx + 30 + nazwa_len;
+                assert!(koniec <= dane.len());
+                if dane[idx + 30..koniec].ends_with(b"plik.txt") {
+                    let date = u16::from_le_bytes([dane[idx + 12], dane[idx + 13]]);
+                    return Some(1980 + ((date >> 9) & 0x7f));
+                }
+                pos = idx + 30 + nazwa_len + extra_len;
+            }
+            None
+        };
         let t = Katalog::nowy();
         let mission = t.sciezka().join("misja");
         let src = mission.join("rola").join("out");
         fs::create_dir_all(&src).unwrap();
         let plik = src.join("plik.txt");
         fs::write(&plik, "x").unwrap();
-        ustaw_mtime(&plik, 315_360_000);
+        ustaw_mtime(&plik, 0);
         let out = mission.join("wynik");
-        let blad = main(
+        main(
             &napisy(&[mission.to_str().unwrap(), "--out", out.to_str().unwrap()]),
             "jarvo skrypt pack",
         )
-        .unwrap_err();
-        match blad {
-            BladPack::Rdzen(Blad::Komunikat {
-                rodzaj: Rodzaj::ZlaWartosc,
-                tekst,
-            }) => assert_eq!(tekst, "ZIP does not support timestamps before 1980"),
-            inne => panic!("oczekiwano ValueError, było: {inne:?}"),
-        }
+        .unwrap();
+        assert_eq!(rok_w_zipie(&out.join("pakiet.zip")), Some(1980));
 
         let mission2 = t.sciezka().join("misja2");
         let src2 = mission2.join("rola").join("out");
@@ -1438,23 +1439,6 @@ mod testy {
             "jarvo skrypt pack",
         )
         .unwrap();
-        let dane = fs::read(out2.join("pakiet.zip")).unwrap();
-        let mut pos = 0;
-        let mut rok_pliku = None;
-        while let Some(rel) = dane[pos..].windows(4).position(|w| w == b"PK\x03\x04") {
-            let idx = pos + rel;
-            assert!(idx + 30 <= dane.len());
-            let nazwa_len = u16::from_le_bytes([dane[idx + 26], dane[idx + 27]]) as usize;
-            let extra_len = u16::from_le_bytes([dane[idx + 28], dane[idx + 29]]) as usize;
-            let koniec = idx + 30 + nazwa_len;
-            assert!(koniec <= dane.len());
-            if dane[idx + 30..koniec].ends_with(b"plik.txt") {
-                let date = u16::from_le_bytes([dane[idx + 12], dane[idx + 13]]);
-                rok_pliku = Some(1980 + ((date >> 9) & 0x7f));
-                break;
-            }
-            pos = idx + 30 + nazwa_len + extra_len;
-        }
-        assert_eq!(rok_pliku, Some(2023));
+        assert_eq!(rok_w_zipie(&out2.join("pakiet.zip")), Some(2023));
     }
 }

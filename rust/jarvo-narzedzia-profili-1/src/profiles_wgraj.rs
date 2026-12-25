@@ -1707,17 +1707,25 @@ pub fn wymagane_programy<P: Polaczenie + ?Sized>(pol: &P) -> Result<(), Blad> {
     Ok(())
 }
 
+/// Wynik pracy na serwerze nie zależy od zamknięcia połączenia: nieudane zamknięcie jest tylko uwagą.
 fn z_polaczeniem<T, P: Polaczenie + ?Sized>(
     pol: &mut P,
+    info: &mut Vec<String>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    f: impl FnOnce(&mut P, &mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad>,
+    f: impl FnOnce(&mut P, &mut Vec<String>, &mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad>,
 ) -> Result<T, Blad> {
     pol.otworz(przerwanie)?;
-    let wynik = f(pol, przerwanie);
+    let wynik = f(pol, info, przerwanie);
     let zamkniecie = pol.zamknij(przerwanie);
+    let wynik = wynik?;
     match zamkniecie {
-        Err(e) => Err(e),
-        Ok(()) => wynik,
+        // Ctrl+C w trakcie zamykania przerywa całe polecenie
+        Err(e) if matches!(&e, Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted) => Err(e),
+        Err(e) => {
+            info.push(format!("Uwaga: połączenie z serwerem nie zamknęło się poprawnie: {e}"));
+            Ok(wynik)
+        }
+        Ok(()) => Ok(wynik),
     }
 }
 
@@ -2137,8 +2145,46 @@ fn skrypt_kopii(kat: &str, kopie_kat: &str, nazwa: &str, zostaw: i64) -> String 
     )
 }
 
-#[allow(clippy::too_many_arguments)] // 8 argumentów: repo, wersja, odcisk, połączenie, czekaj, środowisko, komunikaty i przerwanie.
-pub fn wdroz<P: Polaczenie + ?Sized, E: Otoczenie>(
+/// Wgranie z wpisem w dzienniku także po błędzie: wpis ma wtedy to, co było już wiadomo (np. nazwę kopii), i przyczynę.
+#[allow(clippy::too_many_arguments)] // 9 argumentów: repo, wersja, odcisk, cofany tag, połączenie, czekaj, środowisko, komunikaty i przerwanie.
+fn wdroz_z_dziennikiem<P: Polaczenie + ?Sized, E: Otoczenie>(
+    repo: &Path,
+    rev: &str,
+    odcisk: &str,
+    cofniecie_do: Option<&str>,
+    pol: &mut P,
+    czekaj: f64,
+    env: &E,
+    info: &mut Vec<String>,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(Value, i32), Blad> {
+    let mut raport = Map::new();
+    let wynik = wdroz(repo, rev, odcisk, pol, czekaj, env, info, &mut raport, przerwanie);
+    if let Some(tag) = cofniecie_do {
+        raport.insert("cofniecie_do".to_owned(), Value::String(tag.to_owned()));
+    }
+    match wynik {
+        Ok(kod) => {
+            let raport = Value::Object(raport);
+            zapisz_dziennik(&raport, env, przerwanie)?;
+            Ok((raport, kod))
+        }
+        Err(blad) => {
+            raport.insert("repo".to_owned(), Value::String(tekst_sciezki(repo)));
+            raport.insert("odcisk".to_owned(), Value::String(odcisk.to_owned()));
+            raport.insert("wynik".to_owned(), Value::String("blad".to_owned()));
+            raport.insert("blad".to_owned(), Value::String(blad.to_string()));
+            // bez pytania o sygnał: właśnie po Ctrl+C w połowie wgrywania wpis jest potrzebny
+            if let Err(e) = zapisz_dziennik(&Value::Object(raport), env, &mut || Ok(())) {
+                info.push(format!("Uwaga: nie zapisałem tego w dzienniku wgrywania: {e}"));
+            }
+            Err(blad)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // 9 argumentów: repo, wersja, odcisk, połączenie, czekaj, środowisko, komunikaty, raport i przerwanie.
+fn wdroz<P: Polaczenie + ?Sized, E: Otoczenie>(
     repo: &Path,
     rev: &str,
     odcisk: &str,
@@ -2146,8 +2192,9 @@ pub fn wdroz<P: Polaczenie + ?Sized, E: Otoczenie>(
     czekaj: f64,
     env: &E,
     info: &mut Vec<String>,
+    raport: &mut Map<String, Value>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(Value, i32), Blad> {
+) -> Result<i32, Blad> {
     let start = Instant::now();
     let repo = system::realpath(repo.as_os_str()).map_err(Blad::bez_sciezki)?;
     let commit = rev_commit(&repo, rev, przerwanie)?;
@@ -2179,17 +2226,15 @@ pub fn wdroz<P: Polaczenie + ?Sized, E: Otoczenie>(
         let kopie_kat = format!("kopie-stron/{}", konf.domena);
         let serwer = pol.opis()?;
         let kopia_sciezka = format!("~/{kopie_kat}/{kopia}");
-        let mut raport = Map::new();
         raport.insert("domena".to_owned(), Value::String(konf.domena.clone()));
         raport.insert("rev".to_owned(), Value::String(commit.clone()));
         raport.insert("odcisk".to_owned(), Value::String(odcisk.to_owned()));
         raport.insert("serwer".to_owned(), Value::String(serwer));
-        raport.insert("kopia".to_owned(), Value::String(kopia_sciezka.clone()));
         let tmp = KatalogTymczasowy::nowy("jarvo-wgraj-")?;
         let eksport = tmp.sciezka.join("public_html");
         fs::create_dir(&eksport).map_err(|e| Blad::systemu(e, &eksport))?;
         eksportuj_pliki(&repo, &stan.pliki, &eksport, przerwanie)?;
-        let (po, rsync_kod, rsync_stderr) = z_polaczeniem(pol, przerwanie, |pol, przerwanie| {
+        let (po, rsync_kod, rsync_stderr) = z_polaczeniem(pol, info, przerwanie, |pol, info, przerwanie| {
             let przed = porownaj(&stan, &lista_zdalna(pol, &kat, przerwanie)?)?;
             let mut liczby = Map::new();
             liczby.insert("pliki".to_owned(), Value::Number((stan.pliki.len() as i64).into()));
@@ -2213,6 +2258,7 @@ pub fn wdroz<P: Polaczenie + ?Sized, E: Otoczenie>(
                     system::py_strip(&String::from_utf8_lossy(&r.stderr))
                 )));
             }
+            raport.insert("kopia".to_owned(), Value::String(kopia_sciezka.clone()));
             let stdout = dekoduj_scisly(r.stdout)?;
             let usuniete_kopie: Vec<Value> = system::py_split(&stdout)
                 .filter(|x| KOPIA_RE.is_match(x))
@@ -2295,7 +2341,7 @@ pub fn wdroz<P: Polaczenie + ?Sized, E: Otoczenie>(
             if let Some(c) = &cofnij {
                 info.push(format!("Cofnięcie: {c}"));
             }
-            return Ok((Value::Object(raport), KOD_WERYFIKACJI));
+            return Ok(KOD_WERYFIKACJI);
         }
         let tag = format!("wgranie-{znacznik}");
         raport.insert("wynik".to_owned(), Value::String("ok".to_owned()));
@@ -2313,11 +2359,11 @@ pub fn wdroz<P: Polaczenie + ?Sized, E: Otoczenie>(
                 let tekst = blad.to_string();
                 raport.insert("blad_git".to_owned(), Value::String(tekst.clone()));
                 info.push(format!("Strona wgrana i sprawdzona, ale git się nie domknął: {tekst}"));
-                return Ok((Value::Object(raport), 1));
+                return Ok(1);
             }
             return Err(blad);
         }
-        Ok((Value::Object(raport), 0))
+        Ok(0)
     })
 }
 
@@ -2342,7 +2388,7 @@ pub fn cmd_plan<P: Polaczenie + ?Sized>(
     let stan = sprawdz(Path::new(repo), wersja, true, przerwanie)?;
     ostrzez_chronione(&stan, info);
     wymagane_programy(pol)?;
-    let zdalne = z_polaczeniem(pol, przerwanie, |pol, przerwanie| {
+    let zdalne = z_polaczeniem(pol, info, przerwanie, |pol, _, przerwanie| {
         lista_zdalna(pol, &stan.konf.katalog_na_serwerze, przerwanie)
     })?;
     let roznice = porownaj(&stan, &zdalne)?;
@@ -2380,9 +2426,7 @@ pub fn cmd_wgraj<P: Polaczenie + ?Sized, E: Otoczenie>(
     info: &mut Vec<String>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(Value, i32), Blad> {
-    let (raport, kod) = wdroz(Path::new(repo), wersja, odcisk, pol, czekaj, env, info, przerwanie)?;
-    zapisz_dziennik(&raport, env, przerwanie)?;
-    Ok((raport, kod))
+    wdroz_z_dziennikiem(Path::new(repo), wersja, odcisk, None, pol, czekaj, env, info, przerwanie)
 }
 
 #[allow(clippy::too_many_arguments)] // 8 argumentów: repo, tag, odcisk, połączenie, czekaj, środowisko, komunikaty i przerwanie.
@@ -2439,12 +2483,7 @@ pub fn cmd_cofnij<P: Polaczenie + ?Sized, E: Otoczenie>(
         info.push(format!("Commit cofnięcia {krotki} (drzewo {do_tag}) na main"));
         rev
     };
-    let (mut raport, kod) = wdroz(&repo_p, &rev, odcisk, pol, czekaj, env, info, przerwanie)?;
-    if let Value::Object(m) = &mut raport {
-        m.insert("cofniecie_do".to_owned(), Value::String(do_tag.to_owned()));
-    }
-    zapisz_dziennik(&raport, env, przerwanie)?;
-    Ok((raport, kod))
+    wdroz_z_dziennikiem(&repo_p, &rev, odcisk, Some(do_tag), pol, czekaj, env, info, przerwanie)
 }
 
 fn podziel_na_dwie(linia: &str) -> Option<(&str, &str)> {
@@ -2458,6 +2497,7 @@ fn podziel_na_dwie(linia: &str) -> Option<(&str, &str)> {
 pub fn cmd_kopie<P: Polaczenie + ?Sized>(
     repo: &str,
     pol: &mut P,
+    info: &mut Vec<String>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Value, Blad> {
     let repo_p = system::realpath(Path::new(repo).as_os_str()).map_err(Blad::bez_sciezki)?;
@@ -2466,7 +2506,7 @@ pub fn cmd_kopie<P: Polaczenie + ?Sized>(
     let d = shlex_quote(&format!("kopie-stron/{}", konf.domena));
     let skrypt =
         format!("for f in {d}/*.tar.gz; do [ -f \"$f\" ] && echo \"$(wc -c <\"$f\")\" ${{f##*/}}; done; true\n");
-    let r = z_polaczeniem(pol, przerwanie, |pol, przerwanie| pol.uruchom(&skrypt, przerwanie))?;
+    let r = z_polaczeniem(pol, info, przerwanie, |pol, _, przerwanie| pol.uruchom(&skrypt, przerwanie))?;
     if r.kod != 0 {
         return Err(odmowa(format!(
             "Lista kopii nie powiodła się: {}",
@@ -3231,7 +3271,7 @@ pub fn main_cli<E: Otoczenie>(
         "cofnij" => cmd_cofnij(
             &a.repo, &a.do_tag, &a.odcisk, pol_ref, a.czekaj, env, &mut info, przerwanie,
         ),
-        "kopie" => cmd_kopie(&a.repo, pol_ref, przerwanie).map(|v| (v, 0)),
+        "kopie" => cmd_kopie(&a.repo, pol_ref, &mut info, przerwanie).map(|v| (v, 0)),
         "z-buildu" => cmd_z_buildu(&a.repo, &a.build, przerwanie).map(|v| (v, 0)),
         "podglad" => cmd_podglad(&a.repo, &a.wersja, a.robocze, env, przerwanie).map(|v| (v, 0)),
         _ => unreachable!(),
@@ -3429,6 +3469,125 @@ mod testy {
         };
         let blad = lista_zdalna(&mut blad, "k", &mut przerwanie).unwrap_err().to_string();
         assert!(blad.contains("Katalog k nie istnieje"));
+    }
+
+    /// Serwer, który podaje listę plików, a kopię albo zamknięcie połączenia kończy podanym błędem.
+    struct Serwer {
+        kopia: io::ErrorKind,
+        zamkniecie: Option<io::ErrorKind>,
+    }
+
+    impl Polaczenie for Serwer {
+        fn potrzebne(&self) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
+        }
+        fn otworz(&mut self, _: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+            Ok(())
+        }
+        fn zamknij(&mut self, _: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+            self.zamkniecie
+                .map_or(Ok(()), |k| Err(Blad::bez_sciezki(io::Error::new(k, "zamknięcie ssh"))))
+        }
+        fn uruchom(&mut self, skrypt: &str, _: &mut dyn FnMut() -> io::Result<()>) -> Result<WynikUruchomienia, Blad> {
+            if !skrypt.contains("@@DOWIAZANIA@@") {
+                return Err(Blad::bez_sciezki(io::Error::new(self.kopia, "zerwane połączenie")));
+            }
+            Ok(WynikUruchomienia {
+                kod: 0,
+                stdout: b"abc  ./stary.html\n@@DOWIAZANIA@@\n".to_vec(),
+                stderr: Vec::new(),
+            })
+        }
+        fn rsync_opcje(&self) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
+        }
+        fn rsync_cel(&self, k: &str) -> Result<String, Blad> {
+            Ok(k.to_owned())
+        }
+        fn opis(&self) -> Result<String, Blad> {
+            Ok("atrapa".to_owned())
+        }
+    }
+
+    fn strona(t: &Katalog) -> String {
+        let repo = t.sciezka().join("strona");
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(repo.join("index.html"), "<p>nowa</p>").unwrap();
+        fs::write(
+            repo.join(".strona.json"),
+            r#"{"domena":"przyklad.pl","katalog_na_serwerze":"a/b","zrodlo":"t","chronione":[],
+                "kopie_na_serwerze":1,"z_buildu":[],"zakazane_sciezki":[],
+                "zakazane_wzorce":[],"wymagane_teksty":{}}"#,
+        )
+        .unwrap();
+        let origin = tekst_sciezki(&t.sciezka().join("origin.git"));
+        git_test(&repo, &["init", "-q", "--bare", &origin], None);
+        git_test(&repo, &["init", "-q", "-b", "main"], None);
+        git_test(&repo, &["add", "-A"], None);
+        git_test(
+            &repo,
+            &["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "-m", "strona"],
+            None,
+        );
+        git_test(&repo, &["remote", "add", "origin", &origin], None);
+        git_test(&repo, &["push", "-q", "origin", "main"], None);
+        tekst_sciezki(&repo)
+    }
+
+    #[test]
+    fn nieudane_wgranie_i_cofniecie_zostaja_w_dzienniku() {
+        let t = Katalog::nowy();
+        let env = srodowisko(&t.sciezka().join("stan"), &t.sciezka().join("jarvo"));
+        let repo = strona(&t);
+        git_test(Path::new(&repo), &["tag", "wgranie-20260101-000000"], None);
+        let mut bez = bez_przerwania();
+        let mut info = Vec::new();
+        let plan = cmd_sprawdz(&repo, "HEAD", &mut info, &mut bez).unwrap();
+        let odcisk = plan["odcisk"].as_str().unwrap();
+        let mut serwer = Serwer {
+            kopia: io::ErrorKind::BrokenPipe,
+            zamkniecie: None,
+        };
+        let blad = cmd_wgraj(&repo, "HEAD", odcisk, &mut serwer, 1.0, &env, &mut info, &mut bez).unwrap_err();
+        assert!(blad.to_string().contains("zerwane połączenie"), "{blad}");
+        // Ctrl+C w trakcie kopii: wpis zostaje, choć sygnał dalej jest zgłaszany
+        serwer.kopia = io::ErrorKind::Interrupted;
+        cmd_cofnij(&repo, "wgranie-20260101-000000", odcisk, &mut serwer, 1.0, &env, &mut info, &mut bez).unwrap_err();
+        cmd_wgraj(&repo, "HEAD", "zły-odcisk", &mut serwer, 1.0, &env, &mut info, &mut bez).unwrap_err();
+        let dziennik = fs::read_to_string(t.sciezka().join("stan/wgrywanie.jsonl")).unwrap_or_default();
+        let wpisy: Vec<Value> = dziennik.lines().map(|l| json::loads(l).unwrap()).collect();
+        assert_eq!(wpisy.len(), 3, "{dziennik}");
+        assert!(wpisy.iter().all(|w| w["wynik"] == "blad"), "{dziennik}");
+        assert_eq!(wpisy[0]["domena"], "przyklad.pl");
+        assert_eq!(wpisy[0]["odcisk"], odcisk);
+        assert!(wpisy[0]["blad"].as_str().unwrap().contains("zerwane połączenie"));
+        assert!(wpisy[0].get("kopia").is_none(), "kopia się nie zrobiła, więc wpis jej nie obiecuje");
+        assert_eq!(wpisy[1]["cofniecie_do"], "wgranie-20260101-000000");
+        assert!(wpisy[2]["blad"].as_str().unwrap().contains("nie jest odciskiem wersji"));
+        assert_eq!(wpisy[2]["repo"], repo);
+    }
+
+    #[test]
+    fn blad_zamkniecia_polaczenia_nie_zmienia_wyniku() {
+        let t = Katalog::nowy();
+        let repo = strona(&t);
+        let mut bez = bez_przerwania();
+        let mut info = Vec::new();
+        let mut serwer = Serwer {
+            kopia: io::ErrorKind::BrokenPipe,
+            zamkniecie: Some(io::ErrorKind::TimedOut),
+        };
+        let plan = cmd_plan(&repo, "HEAD", &mut serwer, &mut info, &mut bez).unwrap();
+        assert_eq!(plan["usuniete"][0], "stary.html");
+        assert!(info.iter().any(|l| l.contains("zamknięcie ssh")), "{info:?}");
+        // gdy padła sama praca, widać jej przyczynę, a nie błąd zamknięcia
+        let env = srodowisko(&t.sciezka().join("stan"), &t.sciezka().join("jarvo"));
+        let odcisk = plan["odcisk"].as_str().unwrap();
+        let blad = cmd_wgraj(&repo, "HEAD", odcisk, &mut serwer, 1.0, &env, &mut info, &mut bez).unwrap_err();
+        assert!(blad.to_string().contains("zerwane połączenie"), "{blad}");
+        // Ctrl+C w trakcie zamykania dalej przerywa
+        serwer.zamkniecie = Some(io::ErrorKind::Interrupted);
+        assert!(cmd_plan(&repo, "HEAD", &mut serwer, &mut info, &mut bez).is_err());
     }
 
     #[test]

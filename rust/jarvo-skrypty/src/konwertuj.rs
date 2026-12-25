@@ -322,6 +322,29 @@ fn pliki(wejscia: &[String], rekursywnie: bool) -> Vec<PathBuf> {
     out
 }
 
+/// Przenosi gotowe pliki z katalogu roboczego na miejsce, ale dopiero gdy `kontrola` potwierdzi, że zeszły z nich
+/// metadane.
+fn oddaj(
+    gotowe: &[PathBuf],
+    out: &Path,
+    kontrola: impl FnOnce(&[PathBuf]) -> Result<(), Blad>,
+) -> Result<Vec<PathBuf>, Blad> {
+    kontrola(gotowe)?;
+    let mut wyniki: Vec<PathBuf> = Vec::new();
+    for p in gotowe {
+        let q = if gotowe.len() == 1 {
+            out.to_path_buf()
+        } else {
+            let nazwa = format!("{}{}", baza_kroku(p), sufiks(out));
+            let kandydat = formaty::z_nazwa(out, &nazwa)?;
+            wolna_sciezka(&kandydat)
+        };
+        przenies(p, &q)?;
+        wyniki.push(q);
+    }
+    Ok(wyniki)
+}
+
 fn konwertuj(
     src: &Path,
     na: &str,
@@ -390,25 +413,13 @@ fn konwertuj(
         }
         biezace = nastepne;
     }
-    let mut wyniki: Vec<PathBuf> = Vec::new();
-    for p in &biezace {
-        let q = if biezace.len() == 1 {
-            out.clone()
-        } else {
-            let nazwa = format!("{}{}", baza_kroku(p), sufiks(&out));
-            let kandydat = formaty::z_nazwa(&out, &nazwa)?;
-            wolna_sciezka(&kandydat)
-        };
-        przenies(p, &q)?;
-        wyniki.push(q);
-    }
-    drop(tmpdir);
     // zamiana wbudowana zapisuje same piksele i profil kolorów: nie ma czego doczyszczać
-    if wykonane.last().is_some_and(|(_, _, sil)| sil != wbudowane::SILNIK)
-        && format_info(&z).is_some_and(|(g, _, _)| matches!(g, "obraz" | "wideo" | "audio"))
-    {
-        metadane::dopilnuj(&wyniki)?;
-    }
+    let z_metadanymi = wykonane.last().is_some_and(|(_, _, sil)| sil != wbudowane::SILNIK)
+        && format_info(&z).is_some_and(|(g, _, _)| matches!(g, "obraz" | "wideo" | "audio"));
+    let wyniki = oddaj(&biezace, &out, |pliki| {
+        if z_metadanymi { metadane::dopilnuj(pliki) } else { Ok(()) }
+    })?;
+    drop(tmpdir);
     let przed = fs::metadata(&src).map_or(0, |m| m.len() as i64);
     let po = rozmiar_plikow(&wyniki);
     let sek = py_round2(t0.elapsed().as_secs_f64());
@@ -714,6 +725,28 @@ mod testy {
         assert_eq!(uruchom(&[k.path().join("żółte napisy.srt").to_string_lossy().into_owned(), "--na".to_owned(), "vtt".to_owned()]), 0);
         assert_eq!(fs::read_to_string(&vtt).unwrap(), "moje");
         assert!(k.path().join("żółte napisy-2.vtt").is_file());
+    }
+
+    #[test]
+    fn nieudana_kontrola_metadanych_nie_zostawia_pliku() {
+        let k = tempfile::tempdir().unwrap();
+        let robocze = k.path().join("robocze");
+        fs::create_dir(&robocze).unwrap();
+        let gotowy = robocze.join("krok0-0-zdjecie.jpg");
+        fs::write(&gotowy, "zdjęcie z GPS").unwrap();
+        let cel = k.path().join("zdjecie.jpg");
+        let blad = oddaj(std::slice::from_ref(&gotowy), &cel, |_| Err(Blad("exiftool padł".to_owned()))).unwrap_err();
+        assert_eq!(blad.0, "exiftool padł");
+        assert!(!cel.exists(), "plik z metadanymi trafił do celu");
+        // kontrola podmienia plik na wyczyszczony i ten ma trafić do celu
+        fs::write(&gotowy, "zdjęcie z GPS").unwrap();
+        let wyniki = oddaj(std::slice::from_ref(&gotowy), &cel, |pliki| {
+            fs::write(&pliki[0], "czyste").unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(wyniki, std::slice::from_ref(&cel));
+        assert_eq!(fs::read_to_string(&cel).unwrap(), "czyste");
     }
 
     #[test]

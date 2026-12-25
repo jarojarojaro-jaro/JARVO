@@ -46,6 +46,24 @@
 - Stare wersje znikają z dysku po aktualizacji także wtedy, gdy któregoś pliku nie da się odczytać; mówi o nim dziennik.
 - Sprzątanie po aktualizacji nie kasuje pliku, który właśnie się pobiera.
 - Na Windows zatrzymanie Jarva pozwala usługom dokończyć pracę, zamiast ucinać trwające odpowiedzi.
+- Pakowanie wyników misji działa także wtedy, gdy któryś plik ma datę sprzed 1980 roku.
+- Audyt strony nie pokazuje wyników z poprzedniego razu, gdy któreś narzędzie padnie, i mówi wtedy, że się nie udał.
+- Łowca przetargów uprzedza, gdy TED ma więcej ogłoszeń, niż dało się pobrać, i radzi zawęzić okres albo branżę.
+- Łowca przetargów przy awarii BZP zgłasza błąd, zamiast oddać pustą listę z „0 błędów”.
+- Konwerter: za duży zakres stron PDF kończy się na ostatniej stronie, zamiast zająć całą pamięć komputera.
+- Konwerter nie gubi zer w okrągłych liczbach: 100000 to już nie 1.
+- Zatrzymanie zadania mówi „nie wiem”, gdy system nie odpowiada na pytanie o jego procesy, i mimo to je dobija, zamiast twierdzić, że nic nie działa.
+- Kontrola SEO przy braku odpowiedzi strony mówi, dlaczego: zła domena, odmowa połączenia albo limit czasu.
+- Lista zakupów: gdy agent doda ten sam model z poprawionym składem, nowy skład zastępuje stary i sam wymaga potwierdzenia.
+- Kilku agentów naraz w jednym śledztwie nie gubi sobie źródeł, a numery cytowań się nie powtarzają.
+- Usuwanie metadanych z DOCX, XLSX i PPTX znajduje autora także w dokumentach, które trzymają go w nietypowym miejscu.
+- Konwerter oddaje plik dopiero po sprawdzeniu, że zeszły z niego metadane (np. miejsce zdjęcia); po nieudanej kontroli niczego nie zostawia.
+- Testy aplikacji na iPhone nie ruszają na starym kodzie, gdy zapis zmian w git się nie uda: widać przyczynę.
+- Gotowe kadry do sklepu z aplikacjami zostają, gdy nowy render się nie uda; podmiana następuje dopiero po udanym.
+- Zgoda na wdrożenie nie przejdzie, gdy Jarvo nie może przeczytać części plików: mówi, którego katalogu, zamiast go po cichu pominąć.
+- Nieudane wgranie albo cofnięcie strony też zostaje w dzienniku wgrywania, razem z przyczyną.
+- Udane wgranie strony nie jest zgłaszane jako błąd tylko dlatego, że połączenie z serwerem zamknęło się za późno.
+- Pobieranie działa też ze stron pod adresami 192.0.x.x, które dotąd Jarvo brał za sieć lokalną.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.

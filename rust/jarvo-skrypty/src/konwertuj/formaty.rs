@@ -99,6 +99,8 @@ pub const GRUPY: &[&str] = &[
 pub const PRZEJSCIOWE: &[&str] = &["html", "pdf", "png", "docx"];
 pub const MAX_KROKOW: usize = 3;
 pub const MAX_STRON: i64 = 200;
+/// Koniec zakresu `--strony 5-`, gdy liczby stron w PDF nie da się odczytać.
+const OSTATNIA_STRONA: i64 = 100_000;
 pub const WIDEO: &[&str] = &["mp4", "mov", "webm", "mkv", "avi"];
 pub const AUDIO: &[&str] = &["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac"];
 pub const FF_BEZ_METADANYCH: &[&str] = &["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact"];
@@ -262,7 +264,7 @@ pub fn format_g(x: f64) -> String {
     } else {
         let miejsca = (precyzja - 1 - wykladnik).max(0) as usize;
         let zwykly = format!("{:.*}", miejsca, x);
-        let zwykly = zwykly.trim_end_matches('0').trim_end_matches('.');
+        let zwykly = if miejsca > 0 { zwykly.trim_end_matches('0').trim_end_matches('.') } else { &zwykly };
         if zwykly.is_empty() || zwykly == "-0" {
             "0".to_owned()
         } else {
@@ -397,6 +399,7 @@ pub fn strony_lista(spec: Option<&str>, liczba: Option<i64>) -> Result<Option<Ve
     if spec.is_empty() {
         return Ok(None);
     }
+    let liczba = liczba.filter(|&l| l != 0);
     let mut out: Vec<i64> = Vec::new();
     for part in spec.replace(' ', "").split(',') {
         if part.is_empty() {
@@ -420,9 +423,9 @@ pub fn strony_lista(spec: Option<&str>, liczba: Option<i64>) -> Result<Option<Ve
                 "Złe --strony „{part}”: od 1, koniec nie przed początkiem", "Wrong --strony “{part}”: from 1, the end not before the start"
             )));
         }
-        out.extend(a..=b);
+        out.extend(a..=b.min(liczba.unwrap_or(OSTATNIA_STRONA.max(a))));
     }
-    if let Some(liczba) = liczba.filter(|&l| l != 0) {
+    if let Some(liczba) = liczba {
         out.retain(|&x| x <= liczba);
         if out.is_empty() {
             return Err(Blad(dw!(
@@ -487,4 +490,34 @@ pub fn rozmiar_plikow(pliki: &[PathBuf]) -> i64 {
         .filter(|p| p.exists())
         .map(|p| std::fs::metadata(p).map_or(0, |m| m.len() as i64))
         .sum()
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn okragle_liczby_zachowuja_zera() {
+        for (x, tekst) in [
+            (100_000.0, "100000"),
+            (250_000.0, "250000"),
+            (120.0, "120"),
+            (2.5, "2.5"),
+            (0.5, "0.5"),
+            (1_000_000.0, "1e+06"),
+            (-300_000.0, "-300000"),
+        ] {
+            assert_eq!(format_g(x), tekst);
+        }
+    }
+
+    #[test]
+    fn zakres_stron_konczy_sie_na_ostatniej_stronie() {
+        assert_eq!(strony_lista(Some("1-9999999999"), Some(3)).unwrap(), Some(vec![1, 2, 3]));
+        assert_eq!(strony_lista(Some("2-9999999999,1"), Some(3)).unwrap(), Some(vec![1, 2, 3]));
+        assert!(strony_lista(Some("7-9999999999"), Some(3)).is_err());
+        // liczba stron nieznana (nie ma czym jej odczytać)
+        assert_eq!(strony_lista(Some("1-9999999999"), None).unwrap().unwrap().len(), 100_000);
+        assert_eq!(strony_lista(Some("250000-9999999999"), None).unwrap(), Some(vec![250_000]));
+    }
 }

@@ -8,7 +8,6 @@
 use crate::zrodlo::{BladHttp, pisz_strumien, wypisz_traceback};
 use std::io::{self};
 
-use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_lowca_lib as lowca_lib;
@@ -16,24 +15,6 @@ use jarvo_narzedzia::profiles_seo_check;
 use jarvo_narzedzia::profiles_strona as rdzen;
 
 struct Kontekst;
-
-fn na_blad_lowcy(blad: Blad) -> rdzen::BladLowcy {
-    match blad {
-        Blad::Komunikat {
-            rodzaj: Rodzaj::Polaczenie,
-            tekst,
-        } => rdzen::BladLowcy::Polaczenie(tekst),
-        Blad::Komunikat {
-            rodzaj: Rodzaj::LowcaBlokada,
-            tekst,
-        }
-        | Blad::Komunikat {
-            rodzaj: Rodzaj::Blokada,
-            tekst,
-        } => rdzen::BladLowcy::Blokada(tekst),
-        _ => rdzen::BladLowcy::Python,
-    }
-}
 
 impl rdzen::Lowca for Kontekst {
     fn http(
@@ -43,8 +24,8 @@ impl rdzen::Lowca for Kontekst {
         naglowki: Option<&[(&str, &str)]>,
     ) -> Result<(i64, String), rdzen::BladLowcy> {
         let otoczenie = Proces;
-        let cache = lowca_lib::pamiec(&otoczenie).map_err(na_blad_lowcy)?;
-        let pauza_s = lowca_lib::pauza_s(&otoczenie).map_err(na_blad_lowcy)?;
+        let cache = lowca_lib::pamiec(&otoczenie).map_err(rdzen::BladLowcy::from)?;
+        let pauza_s = lowca_lib::pauza_s(&otoczenie).map_err(rdzen::BladLowcy::from)?;
         let naglowki_vec: Vec<(String, String)> = naglowki
             .map(|lista| lista.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect())
             .unwrap_or_default();
@@ -73,7 +54,7 @@ impl rdzen::Lowca for Kontekst {
             &mut dekoduj,
         ) {
             Ok(wynik) => Ok(wynik),
-            Err(BladHttp(blad)) => Err(na_blad_lowcy(blad)),
+            Err(BladHttp(blad)) => Err(rdzen::BladLowcy::from(blad)),
         }
     }
 
@@ -113,20 +94,18 @@ impl rdzen::Wyjscie for Kontekst {
     }
 }
 
-fn wypisz_blad(blad: &rdzen::BladStrony) {
+fn opis_bledu(blad: &rdzen::BladStrony) -> (String, String) {
     match blad {
-        rdzen::BladStrony::Rdzen(b) => {
-            wypisz_traceback(&nazwa_wyjatku_rdzenia(b), &b.to_string());
-        }
-        rdzen::BladStrony::Polaczenie(tekst) => wypisz_traceback("ConnectionError", tekst),
-        rdzen::BladStrony::Blokada(tekst) => wypisz_traceback("Blokada", tekst),
-        rdzen::BladStrony::Python => {
-            wypisz_traceback("RuntimeError", "błąd wywołania Pythona");
-        }
-        rdzen::BladStrony::Przerwanie(blad) => {
-            wypisz_traceback("KeyboardInterrupt", &blad.to_string());
-        }
+        rdzen::BladStrony::Rdzen(b) => (nazwa_wyjatku_rdzenia(b), b.to_string()),
+        rdzen::BladStrony::Polaczenie(tekst) => ("ConnectionError".to_owned(), tekst.clone()),
+        rdzen::BladStrony::Blokada(tekst) => ("Blokada".to_owned(), tekst.clone()),
+        rdzen::BladStrony::Przerwanie(blad) => ("KeyboardInterrupt".to_owned(), blad.to_string()),
     }
+}
+
+fn wypisz_blad(blad: &rdzen::BladStrony) {
+    let (nazwa, tekst) = opis_bledu(blad);
+    wypisz_traceback(&nazwa, &tekst);
 }
 
 /// Uruchamia `jarvo skrypt strona` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt strona`.
@@ -153,5 +132,21 @@ pub fn uruchom(argv: &[String]) -> i32 {
             wypisz_blad(&blad);
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use jarvo_fundament::Blad;
+
+    #[test]
+    fn blad_pamieci_odpowiedzi_ma_swoja_przyczyne() {
+        let k = tempfile::tempdir().unwrap();
+        let pamiec = k.path().join("pamiec-http");
+        let blad = Blad::systemu(std::fs::read(&pamiec).unwrap_err(), &pamiec);
+        let (nazwa, tekst) = opis_bledu(&rdzen::BladLowcy::from(blad).into());
+        assert_eq!(nazwa, "FileNotFoundError");
+        assert!(tekst.contains("pamiec-http"), "{tekst}");
     }
 }

@@ -20,7 +20,7 @@ use rusqlite::params;
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Value};
 
-use jarvo_fundament::blad::Blad;
+use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, wartosc_cyfry, zaokraglij};
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{zlacz, zlacz_wiele};
@@ -289,10 +289,26 @@ fn dopasuj_scope(nazwa: &str) -> Option<(&str, &str)> {
     }
 }
 
-/// Działające scope'y pracowników kart (nazwy jednostek).
-pub fn scope_kart<E, U: Uruchom<E>>(systemctl: &mut Systemctl<'_, E>, uruchom: &mut U) -> Result<Vec<String>, E> {
+/// Działające scope'y pracowników kart (nazwy jednostek). Gdy systemd nie odpowiada, to błąd, a nie pusta lista.
+pub fn scope_kart<E: From<Blad>, U: Uruchom<E>>(
+    systemctl: &mut Systemctl<'_, E>,
+    uruchom: &mut U,
+) -> Result<Vec<String>, E> {
+    lista_scope(systemctl, uruchom)?.ok_or_else(|| {
+        E::from(Blad::komunikat(
+            Rodzaj::System,
+            "nie wiem, czy procesy zadań jeszcze działają: `systemctl --user list-units` nie odpowiada",
+        ))
+    })
+}
+
+/// Jak `scope_kart`, ale `None` = systemd nie odpowiada.
+fn lista_scope<E, U: Uruchom<E>>(
+    systemctl: &mut Systemctl<'_, E>,
+    uruchom: &mut U,
+) -> Result<Option<Vec<String>>, E> {
     let Some(systemctl) = systemctl()? else {
-        return Ok(Vec::new());
+        return Ok(Some(Vec::new()));
     };
     let argumenty = [
         "--user",
@@ -309,12 +325,12 @@ pub fn scope_kart<E, U: Uruchom<E>>(systemctl: &mut Systemctl<'_, E>, uruchom: &
     argv.extend(argumenty.iter().map(|a| OsString::from(*a)));
     let wynik = match uruchom.uruchom(&argv) {
         Ok(w) => w,
-        Err(BladUruchomienia::Nieudane) => return Ok(Vec::new()),
+        Err(BladUruchomienia::Nieudane) => return Ok(None),
         Err(BladUruchomienia::Inne(e)) => return Err(e),
     };
     let r = uruchom.odczytaj(&wynik)?;
     if r.returncode != 0 {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let mut lista = Vec::new();
     for linia in tekst::linie(&r.stdout) {
@@ -324,11 +340,11 @@ pub fn scope_kart<E, U: Uruchom<E>>(systemctl: &mut Systemctl<'_, E>, uruchom: &
             lista.push(pierwszy.to_owned());
         }
     }
-    Ok(lista)
+    Ok(Some(lista))
 }
 
 /// Działające scope'y pracowników jednego zadania.
-pub fn scope_karty<E, U: Uruchom<E>>(
+pub fn scope_karty<E: From<Blad>, U: Uruchom<E>>(
     karta: &str,
     systemctl: &mut Systemctl<'_, E>,
     uruchom: &mut U,
@@ -357,8 +373,8 @@ fn polecenie<E, U: Uruchom<E>>(systemctl: &OsStr, uruchom: &mut U, argumenty: &[
 
 /// Zatrzymuje wszystkie scope'y zadania teraz: SIGTERM (`stop --no-block`), po `czekaj` s SIGKILL całego scope
 /// i jeszcze `czekaj` s na zniknięcie. Zwraca (zatrzymane, wciąż żywe); druga lista pusta = żaden proces zadania
-/// nie żyje.
-pub fn zatrzymaj_karte<E, U: Uruchom<E>>(
+/// nie żyje. Gdy systemd przestaje w tym czasie odpowiadać, scope'y liczą się jako żywe.
+pub fn zatrzymaj_karte<E: From<Blad>, U: Uruchom<E>>(
     karta: &str,
     czekaj: f64,
     systemctl: &mut Systemctl<'_, E>,
@@ -384,8 +400,10 @@ pub fn zatrzymaj_karte<E, U: Uruchom<E>>(
             let koniec = zegar()? + czekaj;
             loop {
                 przerwanie()?;
-                let wyniki = scope_karty(karta, systemctl, uruchom)?;
-                let zostaly: Vec<String> = wyniki.into_iter().filter(|n| scope.contains(n)).collect();
+                let zostaly: Vec<String> = match lista_scope(systemctl, uruchom)? {
+                    Some(dzialaja) => dzialaja.into_iter().filter(|n| scope.contains(n)).collect(),
+                    None => scope.clone(),
+                };
                 if zostaly.is_empty() || zegar()? >= koniec {
                     break zostaly;
                 }
@@ -503,7 +521,6 @@ where
 
 #[cfg(test)]
 mod testy {
-    use jarvo_fundament::blad::Rodzaj;
     use std::collections::VecDeque;
 
     use rusqlite::{Connection, params};
@@ -1053,11 +1070,12 @@ mod testy {
                 "hermes-worker-kanban-*"
             ]
         );
-        // kod wyjścia różny od zera i oczekiwany błąd dają pustą listę
-        let mut uruchom = Atrapa::nowa(vec![Atrapa::ok(wyjscie, 1)]);
-        assert!(scope_kart(&mut systemctl, &mut uruchom).unwrap().is_empty());
-        let mut uruchom = Atrapa::nowa(vec![Err(BladUruchomienia::Nieudane)]);
-        assert!(scope_kart(&mut systemctl, &mut uruchom).unwrap().is_empty());
+        // nieudane pytanie to „nie wiem”, a nie „nic nie działa”
+        for nieudane in [Atrapa::ok("", 1), Err(BladUruchomienia::Nieudane)] {
+            let mut uruchom = Atrapa::nowa(vec![nieudane]);
+            let blad = scope_kart(&mut systemctl, &mut uruchom).unwrap_err().to_string();
+            assert!(blad.contains("list-units"), "{blad}");
+        }
         // inny wyjątek idzie dalej
         let mut uruchom = Atrapa::nowa(vec![Err(BladUruchomienia::Inne(Blad::komunikat(
             Rodzaj::Nieosiagalne,
@@ -1210,6 +1228,34 @@ mod testy {
             .collect();
         assert_eq!(stopy.len(), 2);
         assert!(stopy.iter().all(|a| a.get(3).is_some_and(|x| x == "--no-block")));
+    }
+
+    #[test]
+    fn zatrzymaj_karte_bez_odpowiedzi_systemd_dobija_i_nie_mowi_ze_nic_nie_zyje() {
+        let nazwa = "hermes-worker-kanban-t_aa-run-1.scope";
+        let mut systemctl = systemctl_present;
+        let lista = format!("{nazwa} loaded active running x\n");
+        // lista działa raz, potem systemd milczy: stop, pytanie, kill, pytanie
+        let mut uruchom = Atrapa::nowa(vec![
+            Atrapa::ok(&lista, 0),
+            Atrapa::ok("", 0),
+            Atrapa::ok("", 1),
+            Atrapa::ok("", 0),
+            Err(BladUruchomienia::Nieudane),
+        ]);
+        let mut spij = |_: f64| Ok::<(), Blad>(());
+        let mut zegar = || Ok::<f64, Blad>(0.0);
+        let mut przerwanie = || Ok::<(), Blad>(());
+        let (zatrzymane, zywe) =
+            zatrzymaj_karte("t_aa", 0.0, &mut systemctl, &mut uruchom, &mut spij, &mut zegar, &mut przerwanie).unwrap();
+        assert_eq!(zatrzymane, [nazwa]);
+        assert_eq!(zywe, [nazwa]);
+        assert!(uruchom.wywolania[3].iter().any(|a| a == "--signal=SIGKILL"), "{:?}", uruchom.wywolania);
+        // milczy od początku: nie wiadomo, co zatrzymać
+        let mut uruchom = Atrapa::nowa(vec![Atrapa::ok("", 1)]);
+        assert!(
+            zatrzymaj_karte("t_aa", 0.0, &mut systemctl, &mut uruchom, &mut spij, &mut zegar, &mut przerwanie).is_err()
+        );
     }
 
     #[test]
