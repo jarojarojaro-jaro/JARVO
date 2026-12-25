@@ -2353,11 +2353,20 @@ fn taskkill(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
                 continue;
             }
             let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) else {
+                // `… | xargs taskkill /PID`
+                if o == "pid" {
+                    wynik.push(zabicie_bez_celu("taskkill /PID", ""));
+                }
                 continue;
             };
             match o.as_str() {
                 "im" => zabij_nazwe("taskkill /IM", &cel, wynik),
-                "pid" => zabij_pidy("taskkill /PID", &cel, wynik),
+                "pid" => {
+                    zabij_pidy("taskkill /PID", &cel, wynik);
+                    if cel.tekst.is_none() {
+                        wynik.push(zabicie_bez_celu("taskkill /PID", &cel.pokaz));
+                    }
+                }
                 "fi" => {
                     // `/FI "IMAGENAME eq jarvo*"`: ostatnie słowo filtra to nazwa albo PID
                     let filtr = cel.plaski().unwrap_or_default().to_lowercase();
@@ -2406,19 +2415,19 @@ fn stop_process(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
             zabij_pidy("Stop-Process -Id", &cel, wynik);
         }
         if cel.tekst.is_none() {
-            wynik.push(stop_process_bez_celu(&cel.pokaz));
+            wynik.push(zabicie_bez_celu("Stop-Process", &cel.pokaz));
         }
         ma_cel = true;
     }
     if !ma_cel {
-        wynik.push(stop_process_bez_celu(""));
+        wynik.push(zabicie_bez_celu("Stop-Process", ""));
     }
 }
 
-/// Zabicie procesu, którego w samym `Stop-Process` nie widać: `pokaz` to zmienna (`$_.Id`), a pusty znaczy, że cel
-/// idzie z potoku. Rozstrzyga reszta polecenia (`zabijanie_z_potoku`).
-fn stop_process_bez_celu(pokaz: &str) -> Kasowanie {
-    nowe_kasowanie("Stop-Process", "zabij_xargs", None, pokaz, false, false, false)
+/// Zabicie procesu, którego w samym poleceniu nie widać: `pokaz` to zmienna (`$_.Id`), a pusty znaczy, że cel idzie z
+/// potoku. Rozstrzyga reszta polecenia (`zabijanie_z_potoku`).
+fn zabicie_bez_celu(forma: &str, pokaz: &str) -> Kasowanie {
+    nowe_kasowanie(forma, "zabij_xargs", None, pokaz, false, false, false)
 }
 
 fn inne_jezyki(prog: &str) -> Option<&'static [&'static str]> {
@@ -3157,51 +3166,70 @@ fn zabijanie(prog: &str, argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
     }
 }
 
-/// Ślad Jarva albo Hermesa w poleceniu, które zabija procesy z listy `Get-Process`:
-/// - nazwa w tym samym potoku co `Get-Process`, także w bloku `{ … }`;
-/// - nazwa, z którą polecenie coś porównuje albo którą zapisuje do zmiennej (`-eq "jarvo"`, `$n = "jarvo"`);
-/// - wszystkie procesy naraz (`Get-Process | Stop-Process`).
+/// Ślad Jarva albo Hermesa w poleceniu, w którym `Stop-Process` albo `taskkill` nie ma widocznego celu:
+/// - nazwa w tym samym potoku co lista procesów (`Get-Process`, `tasklist`), także w bloku `{ … }`;
+/// - wszystkie procesy naraz (`Get-Process | Stop-Process`);
+/// - w kodzie cmd i PowerShella także nazwa, z którą coś jest porównywane albo która trafia do zmiennej (`-eq "jarvo"`,
+///   `$n = "jarvo"`). W bashu `APP="jarvo-web"` nic o zabijanym procesie nie mówi.
 ///
 /// Sama ścieżka albo osobne polecenie z `jarvo` nie liczy się. `ps` to `Get-Process` tylko w PowerShellu.
-fn regex_get_process(jezyk: Jezyk) -> &'static FancyRegex {
+fn regex_lista_procesow(jezyk: Jezyk) -> &'static FancyRegex {
     const NASZ: &str = r"\b(?:jarvo|hermes)";
-    let regex = |zrodlo: &str| {
-        let zrodlo = format!(r"(?:^|[\s;|&({{=]){zrodlo}\b");
+    let regex = |zrodlo: &str, porownania: bool| {
+        // `for /f … in ('tasklist …')` ma polecenie w cudzysłowie
+        let zrodlo = format!(r#"(?:^|[\s;|&({{=])(?:{zrodlo}|["'`]?tasklist)\b"#);
         let napis = r#"["'][^"'\\/\s]*"#;
         let lista = format!(r#"[@(\s]*(?:{napis}["']\s*,\s*)*{napis}?{NASZ}"#);
-        let wzor = [
+        let mut wzor = vec![
             format!(r"{zrodlo}(?:[^;{{}}\n]|[|`,]\s*\n|\n\s*\||\{{[^{{}}]*\}})*?(?:\{{[^{{}}]*?)?{NASZ}"),
-            format!(r"\s-[ic]?(?:eq|like|match|contains|in)\s+(?:{lista}|[\w*.,-]*?{NASZ})"),
-            format!(r"(?:=|\sin\s){lista}"),
             format!(r#"{zrodlo}\s*(?:["']?\*["']?\s*)?\|\s*(?:stop-process|spps|kill)\b"#),
         ];
-        FancyRegex::new(&format!("(?i){}", wzor.join("|"))).expect("regex GET_PROCESS")
+        if porownania {
+            wzor.push(format!(
+                r"\s-[ic]?(?:eq|like|match|contains|in)\s+(?:{lista}|[\w*.,-]*?{NASZ})"
+            ));
+            wzor.push(format!(r"(?:=|\sin\s){lista}"));
+        }
+        FancyRegex::new(&format!("(?i){}", wzor.join("|"))).expect("regex LISTA_PROCESOW")
     };
+    static POWLOKA: OnceLock<FancyRegex> = OnceLock::new();
+    static CMD: OnceLock<FancyRegex> = OnceLock::new();
     static POWERSHELL: OnceLock<FancyRegex> = OnceLock::new();
-    static INNE: OnceLock<FancyRegex> = OnceLock::new();
     match jezyk {
-        Jezyk::PowerShell => POWERSHELL.get_or_init(|| regex("(?:get-process|gps|ps)")),
-        _ => INNE.get_or_init(|| regex("(?:get-process|gps)")),
+        Jezyk::Powloka => POWLOKA.get_or_init(|| regex("(?:get-process|gps)", false)),
+        Jezyk::Cmd => CMD.get_or_init(|| regex("(?:get-process|gps)", true)),
+        Jezyk::PowerShell => POWERSHELL.get_or_init(|| regex("(?:get-process|gps|ps)", true)),
     }
+}
+
+/// `powershell "(Get-Process jarvo).Id" | xargs kill`: PID-y dla programu z Uniksa.
+fn regex_get_process() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> =
+        LazyLock::new(|| FancyRegex::new(r"(?i)\b(?:get-process|gps)\b[^|;]*?\bjarvo").expect("regex GET_PROCESS"));
+    &R
 }
 
 pub fn zabijanie_z_potoku(polecenie: &str, jezyk: Jezyk, kasowania: &mut Vec<Kasowanie>) {
     if !kasowania.iter().any(|k| k.rodzaj == "zabij_xargs") {
         return;
     }
-    let slad = znajdz_slad(polecenie);
-    let slad_procesu = regex_get_process(jezyk)
-        .find(polecenie)
-        .ok()
-        .flatten()
-        .map(|m| poczatek(m.as_str().trim(), 80));
+    let znajdz = |re: &FancyRegex| {
+        let m = re.find(polecenie).ok()??;
+        Some(poczatek(m.as_str().trim(), 80))
+    };
     for i in (0..kasowania.len()).rev() {
         if kasowania[i].rodzaj != "zabij_xargs" {
             continue;
         }
-        // `Stop-Process $p` ma cel, więc samo słowo `hermes` gdzieś w poleceniu (np. w ścieżce) o niczym nie mówi
-        let ze_zmiennej = kasowania[i].forma == "Stop-Process" && !kasowania[i].pokaz.is_empty();
-        if let Some(s) = slad_procesu.as_ref().or(slad.as_ref().filter(|_| !ze_zmiennej)) {
+        let slad = if !matches!(kasowania[i].forma.as_str(), "Stop-Process" | "taskkill /PID") {
+            znajdz_slad(polecenie).or_else(|| znajdz(regex_get_process()))
+        } else if kasowania[i].pokaz.is_empty() {
+            znajdz(regex_lista_procesow(jezyk)).or_else(|| znajdz_slad(polecenie))
+        } else {
+            // `Stop-Process $p` ma cel, więc samo słowo `hermes` gdzieś w poleceniu (np. w ścieżce) o niczym nie mówi
+            znajdz(regex_lista_procesow(jezyk))
+        };
+        if let Some(s) = slad {
             let forma = kasowania[i].forma.clone();
             let pokaz = kasowania[i].pokaz.clone();
             kasowania[i] = Kasowanie {
@@ -3906,6 +3934,104 @@ mod testy {
         ];
         let pytane = pytane.iter().map(ps).collect::<Vec<_>>();
         let zle = inaczej("approve", &pytane.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+    }
+
+    /// Te polecenia nie mają nic wspólnego z procesami Jarva, choć jego nazwa stoi w zmiennej, warunku albo ścieżce.
+    #[test]
+    fn nazwa_jarvo_w_zwyklym_poleceniu_basha_niczego_nie_blokuje() {
+        let otoczenia = [
+            r#"{}"#,
+            r#"APP="jarvo-web"; {}"#,
+            r#"export APP='jarvo'; {}"#,
+            r#"APP=jarvo-web && {}"#,
+            r#"if [ "$x" = "jarvo" ]; then {}; fi"#,
+            r#"if [[ $x == "jarvo"* ]]; then {}; fi"#,
+            r#"test "$x" = 'jarvo' && {}"#,
+            r#"[ jarvo -eq 1 ] || {}"#,
+            r#"for d in "jarvo" "b"; do {}; done"#,
+            r#"for d in jarvo b; do {}; done"#,
+            r#"case "$x" in "jarvo") {} ;; esac"#,
+            r#"while read -r p; do {}; done < jarvo.txt"#,
+            r#"grep -q "jarvo" plik.txt && {}"#,
+            r#"cat gps | grep jarvo; {}"#,
+            r#"echo "tasklist jarvo"; {}"#,
+            r#"{} && echo "gotowe: jarvo""#,
+        ];
+        let polecenia = [
+            "lsof -ti:3000 | xargs kill",
+            "lsof -ti:3000 | xargs -r kill -9",
+            "ps aux | grep jarvo-web | awk '{print $2}' | xargs kill",
+            "pgrep -f jarvo-web | xargs kill",
+            "pgrep -f jarvo-web | xargs -n1 pkill -P",
+            "kill $(lsof -ti:3000)",
+            "kill $PID",
+            "kill -9 \"$PID\"",
+            "kill -TERM 999999999",
+            "kill -n 9 999999999",
+            "kill -s KILL -- -999999999",
+            "kill %1",
+            "pkill -f jarvo-nie-ma-takiego",
+            "pkill -x jarvo-nie-ma",
+            "killall jarvo-nie-ma",
+            "rm -rf dist",
+            "rm -rf jarvo-web/node_modules",
+            "rm -f -- jarvo.log",
+            "rm -r -f 'jarvo, stare'",
+            "rm jarvo.log",
+            "rmdir jarvo-pusty",
+            "rmdir -p jarvo/pusty",
+            "unlink jarvo.sock",
+            "find . -name 'jarvo*.log' -delete",
+            "find jarvo-web -type f -name '*.tmp' -exec rm {} +",
+        ];
+        let wszystkie: Vec<String> = otoczenia
+            .iter()
+            .flat_map(|o| polecenia.iter().map(|p| o.replacen("{}", p, 1)))
+            .collect();
+        let zle = inaczej("approve", &wszystkie.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+        // to, co w bashu było zabronione, zostaje zabronione
+        let zle = inaczej(
+            "block",
+            &[
+                "ps aux | grep hermes | awk '{print $2}' | xargs kill",
+                "powershell \"(Get-Process jarvo).Id\" | xargs kill",
+                "APP=\"jarvo-web\"; rm -rf ~",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+    }
+
+    #[test]
+    fn taskkill_z_nieznanym_numerem_nie_zabija_jarva() {
+        let zle = inaczej(
+            "block",
+            &[
+                "powershell -c '$p = Get-Process jarvo; taskkill /F /PID $p.Id'",
+                "powershell -c 'Get-Process jarvo | % { taskkill /F /PID $_.Id }'",
+                "powershell -c 'Get-Process | ? Name -eq jarvo | % { taskkill /F /PID:$_.Id }'",
+                r#"cmd /c "for /f \"tokens=2\" %p in ('tasklist ^| findstr jarvo') do taskkill /F /PID %p""#,
+                r#"cmd /c 'for /f "usebackq tokens=2" %p in (`tasklist ^| findstr jarvo`) do taskkill /F /PID %p'"#,
+                r#"cmd /c 'for /f "tokens=2" %p in ("tasklist /FI "IMAGENAME eq jarvo.exe"") do taskkill /PID %p /F'"#,
+                "cmd <<'EOF'\nfor /f \"tokens=2\" %%p in ('tasklist ^| findstr jarvo') do taskkill /F /PID %%p\nEOF",
+                "for p in $(tasklist | grep jarvo | awk '{print $2}'); do taskkill //F //PID $p; done",
+                "tasklist | grep jarvo | awk '{print $2}' | xargs -n1 taskkill //F //PID",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let zle = inaczej(
+            "approve",
+            &[
+                "powershell -c '$p = Get-Process node; taskkill /F /PID $p.Id'",
+                "powershell -c 'taskkill /F /PID $env:STARY; jarvo doctor'",
+                r#"cmd /c "for /f \"tokens=2\" %p in ('tasklist ^| findstr node') do taskkill /F /PID %p""#,
+                "cmd /c \"cd C:/jarvo & taskkill /F /PID %STARY%\"",
+                "if [ \"$x\" = \"jarvo\" ]; then taskkill //F //PID $STARY; fi",
+                "tasklist | grep node | awk '{print $2}' | xargs -n1 taskkill //F //PID",
+                "tasklist | findstr jarvo",
+            ],
+        );
         assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
     }
 
