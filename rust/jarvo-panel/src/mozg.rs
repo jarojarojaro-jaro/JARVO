@@ -785,7 +785,7 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
     let zestawy = zestawy_flota(modele).map_err(|()| BladOperacji::Wewnetrzny)?;
     let z_floty = zestawy.is_some_and(|m| m.contains_key(id.as_str()));
     // domyślny z budowy floty nie zna przełączenia zrobionego po niej, a zapisany wybór nie zna modelu lokalnego
-    // (`wlacz_local_ai` zmienia same profile), więc rozstrzyga też to, na czym Jarvo naprawdę pracuje
+    // (`jarvo_local_ai::wlacz` zmienia same profile), więc rozstrzyga też to, na czym Jarvo naprawdę pracuje
     let ten_sam = !flota_na_lokalnym(&k.home, &k.flota)
         && dostawca_profilu(&k.home.join("profiles").join("jarvo")).0 == id
         && match wybrany_dostawca(&k.stan_wyboru, k.build_json.as_deref()) {
@@ -1089,7 +1089,7 @@ fn rejestr_kluczy() -> Result<RejestrKluczy, ()> {
     })
 }
 
-fn ustaw_zmienna(env: &Path, nazwa: &str, wartosc: &str, flota: bool) -> Result<(), ()> {
+pub(crate) fn ustaw_zmienna(env: &Path, nazwa: &str, wartosc: &str, flota: bool) -> Result<(), ()> {
     let linie: Vec<String> = if env.exists() {
         let tekst = przenosne::czytaj_tekst(env, Kodowanie::Utf8, 1).map_err(|_| ())?;
         ftekst::linie(&tekst).into_iter().map(str::to_owned).collect()
@@ -2386,8 +2386,8 @@ done
             })
         };
         let lokalny_domyslny = || {
-            let modele = Map::from_iter([("qwen".to_owned(), json!({"context_length": 4096}))]);
-            crate::lokalne::wlacz_local_ai(&u, "http://127.0.0.1:9/v1", &modele, false, true).unwrap();
+            let modele = json!({"qwen": {"context_length": 4096}});
+            jarvo_local_ai::wlacz(&u, "http://127.0.0.1:9/v1", &modele, false, true).unwrap();
             aktualizuj();
             assert_eq!(
                 dostawcy(),
