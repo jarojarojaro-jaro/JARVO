@@ -260,6 +260,27 @@ fn odczyt_w_trakcie_oceny_platnosci_nie_gubi_jej_wpisu() {
 }
 
 #[test]
+fn enter_i_spacja_platnosci_na_polecenie_zostawiaja_wpis() {
+    let s = Scena::na_polecenie();
+    for (klawisz, fokus, wpisy) in [
+        ("Return", pole_kasy("CVV", "Zapłać"), 1),
+        ("space", przycisk("Zapłać 14,76 zł"), 2),
+        ("Return", pole_kasy("Kod rabatowy", "Przejdź do płatności"), 2),
+        ("Return", przycisk("Kup teraz"), 2),
+        ("Tab", pole_kasy("CVV", "Zapłać"), 2),
+    ] {
+        let w = s.klawisz(klawisz, fokus.clone());
+        assert_eq!(w["structuredContent"]["ok"], true, "{w}");
+        assert_eq!(s.platnosci(), wpisy, "{klawisz} w {fokus}");
+    }
+    let wpis = &s.wejscie._platnosci().unwrap()[0];
+    assert_eq!(
+        (&wpis["strona"], &wpis["polecenie"]),
+        (&json!("sklep.test"), &json!("p_1"))
+    );
+}
+
+#[test]
 fn nieudany_zapis_proby_platnosci_nie_udaje_zapisanego() {
     let s = Scena::na_polecenie();
     let klik = json!({"element_token": "s1:4", "window_id": 3});

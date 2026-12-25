@@ -1128,7 +1128,7 @@ fn jest_klawiszem_enter(k: &str) -> bool {
     KLAWISZE_ENTER.contains(&k)
 }
 
-fn jest_klawiszem_aktywujacym(k: &str) -> bool {
+pub fn jest_klawiszem_aktywujacym(k: &str) -> bool {
     jest_klawiszem_enter(k) || matches!(k, "space" | "kp_space" | " ")
 }
 

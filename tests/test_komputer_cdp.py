@@ -1650,7 +1650,7 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
         assert not w["isError"] and js(st, nr, "document.title") == "wyslane", w["content"][0]["text"]   # Enter w kasie
         polecenia = [x["polecenie"] for x in wejscie._platnosci()]
         assert polecenia[0] == "poprzednie" and set(polecenia[1:]) == ({klucz, przebieg} if klucz else {przebieg})
-        assert len(polecenia) == 5
+        assert len(polecenia) == 6                                          # Enter w kasie też jest w historii
         if klucz:
             assert zgoda_karty.zgoda_ze_zrodla(tmp_path, wid + ":zakup")["uzyta_at"] is not None
         db.execute("UPDATE przebiegi SET stan='gotowe'")

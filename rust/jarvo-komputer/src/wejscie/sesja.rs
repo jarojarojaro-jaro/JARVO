@@ -37,6 +37,15 @@ pub(crate) fn ocen_zasad<K: crate::zasady::KontekstNatywny>(
     w
 }
 
+/// Przycisk prowadzi do kasy albo wybiera sposób płatności, ale jeszcze nie płaci.
+fn to_wybor_platnosci(etykieta: &str) -> bool {
+    WYBOR.is_match(etykieta)
+        || matches!(
+            jarvo_logika_instalacji::zmiany_hosta::casefold(etykieta).as_str(),
+            "kup" | "kup teraz" | "buy now" | "checkout" | "blik" | "przelew"
+        )
+}
+
 pub(crate) fn zapisz_bazowy(wejscie: &Wejscie, nr: u64, nazwa: &str, w: &Werdykt) {
     if jarvo_logika_komputera::infra_zasady::ODCZYT.contains(&nazwa) && w.wolno() {
         return;
@@ -619,7 +628,56 @@ impl SesjaNatywna {
         }
         match self._druga_platnosc(ocena, nazwa, args) {
             Some(w2) => w2,
-            None => w,
+            None => {
+                self._platnosc_klawiszem(ocena, nazwa, args, &w);
+                w
+            }
+        }
+    }
+
+    /// W trybie płatności na polecenie Enter i spacja też wysyłają płatność, więc próba trafia do historii jak po
+    /// kliku. Bez polecenia płatność klawiszem odrzuca `ocen_zasad`.
+    fn _platnosc_klawiszem(&self, ocena: &Ocena<'_>, nazwa: &str, args: &Value, w: &Werdykt) {
+        let aktywuje = match nazwa {
+            "press_key" => {
+                let skrot = crate::zasady::skrot(args, nazwa);
+                skrot
+                    .last()
+                    .is_some_and(|k| jarvo_logika_komputera::infra_zasady::jest_klawiszem_aktywujacym(k))
+            }
+            "type_text" => tekst_lub_pusty(args.get("text")).contains(['\r', '\n']),
+            _ => false,
+        };
+        if !aktywuje || w.dane["zgoda"] != "platnosc" || ocena.polecenie_aktywne().is_none() {
+            return;
+        }
+        let el = if jarvo_logika_komputera::infra_zasady::celowane(args) {
+            self.ctx.cel_opis(args)
+        } else {
+            self.ctx.fokus_opis(args)
+        };
+        let przyciski: Vec<String> = match jarvo_logika_komputera::infra_zasady::przycisk_wrazliwy(el.as_ref()) {
+            Some((etykieta, _)) => vec![etykieta],
+            None => el
+                .as_ref()
+                .and_then(|e| e.get("formularz"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|p| jarvo_logika_komputera::infra_zasady::etykieta(Some(p)))
+                .filter(|t| jarvo_logika_komputera::infra_zasady::kategoria(t) == Some("platnosc"))
+                .collect(),
+        };
+        if !przyciski.is_empty() && przyciski.iter().all(|t| to_wybor_platnosci(t)) {
+            return;
+        }
+        let okno = ocena
+            .okno_dzialania
+            .get()
+            .and_then(|nr| self.wejscie.sterownik()?.okno(nr));
+        if let Some(okno) = okno {
+            let d = okno.stan();
+            *ocena.platnosc.borrow_mut() = Some((crate::zasady::strona(&d.url), d.tytul.clone()));
         }
     }
 
@@ -841,18 +899,9 @@ impl SesjaNatywna {
         if polecenie.is_some()
             && let Some(okno) = &okno
         {
-            let etykieta_cf = jarvo_logika_instalacji::zmiany_hosta::casefold(&etykieta_przycisku);
-            let wybor = WYBOR.is_match(&etykieta_przycisku)
-                || matches!(
-                    etykieta_cf.as_str(),
-                    "kup" | "kup teraz" | "buy now" | "checkout" | "blik" | "przelew"
-                );
-            if !wybor {
-                let (url, tytul) = {
-                    let d = okno.stan();
-                    (d.url.clone(), d.tytul.clone())
-                };
-                *ocena.platnosc.borrow_mut() = Some((crate::zasady::strona(&url), tytul));
+            if !to_wybor_platnosci(&etykieta_przycisku) {
+                let d = okno.stan();
+                *ocena.platnosc.borrow_mut() = Some((crate::zasady::strona(&d.url), d.tytul.clone()));
             }
             return None;
         }
@@ -1271,7 +1320,7 @@ impl SesjaNatywna {
             }
         }
         wynik = self._po_wyniku_bazowy(nazwa, args, wynik);
-        if nazwa == Some("click") {
+        if matches!(nazwa, Some("click" | "press_key" | "type_text")) {
             let bank = zamek(&self.bank_po_kliku).take();
             if let Some(bank) = bank
                 && !wynik.get("isError").map(prawda).unwrap_or(false)
