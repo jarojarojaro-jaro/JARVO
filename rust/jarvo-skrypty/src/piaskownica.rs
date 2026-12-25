@@ -716,6 +716,15 @@ mod linux {
         let app = u.program.join("app").join("current");
         let wersja = fs::canonicalize(&app).map_err(|e| Blad::systemu(e, &app))?;
         let wersja = system::nazwa(&wersja).to_string_lossy().into_owned();
+        // niżej znikają podkatalogi o zwykłych nazwach (`build`, `dane`), więc katalog musi być nasz albo pusty
+        let pusty = fs::read_dir(katalog).map_or(true, |mut d| d.next().is_none());
+        if !pusty && !k("zamek").exists() {
+            return Err(zle(format!(
+                "--czysto {}: w tym katalogu są już inne pliki. Podaj pusty albo nowy katalog. / \
+                 This folder already has other files in it. Give an empty or a new one.",
+                katalog.display()
+            )));
+        }
         utworz(katalog)?;
         let _blokada = Zamek::new(&k("zamek"), true).zajmij(&mut || Ok(()))?;
         if fs::read_to_string(k("gotowe")).is_ok_and(|g| g == wersja) {
@@ -968,6 +977,29 @@ mod linux {
     mod testy {
         use super::*;
         use jarvo_fundament::testowe::Katalog;
+
+        #[test]
+        fn czysta_flota_nie_kasuje_cudzego_katalogu() {
+            let t = Katalog::nowy();
+            let program = t.sciezka().join("program");
+            fs::create_dir_all(program.join("app/current")).unwrap();
+            let pole = |n: &str| t.sciezka().join(n);
+            let u = Uklad::z_pol([
+                pole("root"),
+                program,
+                pole("dane"),
+                pole("stan"),
+                pole("logi"),
+                pole("cache"),
+                pole("build"),
+            ]);
+            let projekt = pole("projekt");
+            fs::create_dir_all(projekt.join("build")).unwrap();
+            fs::write(projekt.join("build/wazne.txt"), "x").unwrap();
+            assert!(czysta_baza(&u, &projekt).is_err());
+            assert!(projekt.join("build/wazne.txt").is_file(), "cudzy plik zostaje");
+            assert!(!projekt.join("dane").exists(), "i nic w nim nie powstaje");
+        }
 
         #[test]
         fn historia_kolejki_i_poswiadczenia_nie_trafiaja_do_kopii() {
