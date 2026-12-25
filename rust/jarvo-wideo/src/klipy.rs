@@ -372,6 +372,31 @@ struct WynikRolki {
     pierwsza: Option<Dane>,
 }
 
+impl WynikRolki {
+    fn z_projektu(n: usize, r: &Value, film: PathBuf, proj: &Dane) -> Self {
+        let cm = |klucz: &str| proj.get("clipmaker").and_then(|cm| cm.get(klucz));
+        let granice = cm("granice")
+            .and_then(Dane::as_lista)
+            .into_iter()
+            .flatten()
+            .filter_map(|p| {
+                let a = p.as_lista()?;
+                Some((edytor::float_or(a.first(), 0.0), edytor::float_or(a.get(1), 0.0)))
+            })
+            .collect();
+        WynikRolki {
+            n,
+            r: r.clone(),
+            film,
+            dl: projekt::total(proj),
+            ujecia: clips_ref(proj).len(),
+            granice,
+            okladka: cm("okladka").cloned(),
+            pierwsza: cm("pierwsza_klatka").cloned(),
+        }
+    }
+}
+
 struct TmpDir(PathBuf);
 
 impl Drop for TmpDir {
@@ -3072,6 +3097,18 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
+    if let Some(t) = &tylko {
+        let slugi: Vec<String> = elementy_sekwencji(plan.get("rolki"))?
+            .iter()
+            .filter_map(|r| r.get("slug").map(py_str_value))
+            .collect();
+        if !slugi.contains(t) {
+            return Err(BladSkryptu::SystemExit(format!(
+                "--tylko {t}: nie ma takiej rolki w planie (są: {})",
+                slugi.join(", ")
+            )));
+        }
+    }
     let odc = odcinki_twarzy(&plan, &ctx.words, &ctx.info, tylko.as_deref(), false)?;
     let wsz = odcinki_twarzy(&plan, &ctx.words, &ctx.info, tylko.as_deref(), true)?;
     if !wsz.is_empty() {
@@ -3182,12 +3219,14 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         let ro = obiekt_ref(r)?;
         let slug_raw = ro.get("slug").ok_or_else(|| traceback("KeyError", "'slug'"))?;
         let slug = py_str_value(slug_raw);
-        if let Some(t) = &tylko
-            && slug.as_str() != t.as_str()
-        {
+        let film = out.join(format!("klip-{n}-{slug}.mp4"));
+        if tylko.as_ref().is_some_and(|t| *t != slug) {
+            // KLIPY.md opisuje wszystkie zbudowane rolki, więc pozostałe bierzemy z ich zapisanych projektów.
+            if edytor::project_path(&film).is_file() {
+                wyniki.push(WynikRolki::z_projektu(n, r, film.clone(), &projekt::load(&film)?));
+            }
             continue;
         }
-        let film = out.join(format!("klip-{n}-{slug}.mp4"));
         if edytowana_recznie(&film)? && !nadpisz {
             return Err(BladSkryptu::SystemExit(format!(
                 "{}: projekt zmieniono po zbudowaniu (np. w edytorze HQ). Poprawiaj go przez jarvo skrypt projekt (kadr, usun, napisy…) albo zbuduj z --nadpisz, jeśli te zmiany mają zniknąć",
@@ -3415,31 +3454,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                 return Err(BladSkryptu::SystemExit(format!("render {film_name} nie wyszedł")));
             }
         }
-        let granice_pairs: Vec<(f64, f64)> = proj
-            .get("clipmaker")
-            .and_then(|cm| cm.get("granice"))
-            .and_then(Dane::as_lista)
-            .map(|l| {
-                l.iter()
-                    .filter_map(|p| {
-                        let a = p.as_lista()?;
-                        Some((edytor::float_or(a.first(), 0.0), edytor::float_or(a.get(1), 0.0)))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let okladka_d = proj.get("clipmaker").and_then(|cm| cm.get("okladka")).cloned();
-        let pierwsza_d = proj.get("clipmaker").and_then(|cm| cm.get("pierwsza_klatka")).cloned();
-        wyniki.push(WynikRolki {
-            n,
-            r: r.clone(),
-            film,
-            dl,
-            ujecia,
-            granice: granice_pairs,
-            okladka: okladka_d,
-            pierwsza: pierwsza_d,
-        });
+        wyniki.push(WynikRolki::z_projektu(n, r, film, &proj));
     }
     pisz_klipy_md(&plan, &wyniki, &out, &ctx)?;
     println!("✓ {}", edytor::tekst_sciezki(&out.join("KLIPY.md")));
@@ -3620,5 +3635,65 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::{Katalog, lavfi, w_osobnym_procesie};
+    use serde_json::json;
+
+    #[test]
+    fn zbudowanie_jednej_rolki_zostawia_opis_drugiej() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        let t = Katalog::nowy();
+        // Katalog modeli jest plikiem, więc wykrywanie twarzy odpada od razu i nic nie pobiera z sieci.
+        let bez_modelu = t.sciezka().join("modele");
+        fs::write(&bez_modelu, "").unwrap();
+        if w_osobnym_procesie(
+            "klipy::testy::zbudowanie_jednej_rolki_zostawia_opis_drugiej",
+            &[("JARVO_MODELS_DIR", bez_modelu.as_os_str())],
+        )
+        .is_some()
+        {
+            return;
+        }
+        let nagranie = t.sciezka().join("nagranie.mp4");
+        lavfi("testsrc=s=320x180:r=10:d=22", &["-preset", "ultrafast"], &nagranie);
+        let slowa: Vec<Value> = (0..40)
+            .map(|i| json!([i as f64 * 0.5 + 0.1, i as f64 * 0.5 + 0.4, format!("słowo{i}")]))
+            .collect();
+        fs::write(edytor::speech_path(&nagranie), json!({ "words": slowa }).to_string()).unwrap();
+        let plan = t.sciezka().join("plan.json");
+        let tresc = json!({
+            "zrodlo": nagranie,
+            "rolki": [
+                {"slug": "pierwsza", "tytul": "Poranna kawa", "opis": "Opis pierwszej", "segmenty": [{"od": 0.0, "do": 9.0}]},
+                {"slug": "druga", "tytul": "Wieczorny spacer", "opis": "Opis drugiej", "segmenty": [{"od": 10.0, "do": 19.0}]},
+            ],
+        });
+        fs::write(&plan, tresc.to_string()).unwrap();
+        let out = t.sciezka().join("klipy");
+        let zbuduj = |tylko: Option<&str>| {
+            let pola = json!({"plan": plan, "out": out, "bez_renderu": true, "tylko": tylko});
+            cmd_zbuduj(pola.as_object().unwrap())
+        };
+        zbuduj(None).unwrap();
+        let calosc = fs::read_to_string(out.join("KLIPY.md")).unwrap();
+        assert!(
+            calosc.contains("Opis pierwszej") && calosc.contains("Opis drugiej"),
+            "{calosc}"
+        );
+        zbuduj(Some("druga")).unwrap();
+        assert_eq!(fs::read_to_string(out.join("KLIPY.md")).unwrap(), calosc);
+
+        let Err(BladSkryptu::SystemExit(blad)) = zbuduj(Some("trzecia")) else {
+            panic!("nieznana rolka przeszła bez błędu");
+        };
+        assert!(blad.contains("pierwsza, druga"), "{blad}");
+        assert_eq!(fs::read_to_string(out.join("KLIPY.md")).unwrap(), calosc);
     }
 }

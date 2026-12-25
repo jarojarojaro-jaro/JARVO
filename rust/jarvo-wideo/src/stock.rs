@@ -59,6 +59,7 @@ const OV_NAZWY: [(&str, &str); 3] = [
 ];
 const RODZAJE: [(&str, f64, f64); 3] = [("efekt", 0.05, 15.0), ("tlo", 10.0, 600.0), ("muzyka", 20.0, 600.0)];
 
+#[derive(Debug)]
 enum BladStock {
     Stock(String),
     Inny(BladSkryptu),
@@ -213,7 +214,7 @@ fn json_z(url: &str, headers: &[(&str, &str)]) -> Wynik<Value> {
     let tekst = String::from_utf8_lossy(&bajty).into_owned();
     let data = parsuj_json(&tekst)?;
     let zapis = fjson::dumps(&data, true, false, None);
-    fs::write(&cache, zapis).map_err(|e| jarvo_fundament::blad::Blad::systemu(e, &cache))?;
+    edytor::zapisz_atomowo(&cache, &zapis)?;
     Ok(data)
 }
 
@@ -450,6 +451,26 @@ fn ov_nazwa(kod: &str) -> &'static str {
     OV_NAZWY.iter().find(|(k, _)| *k == kod).map(|(_, v)| *v).unwrap_or("")
 }
 
+/// Nagłówki z odpowiedzi z tokenem aplikacji; token trafia do `plik`, żeby starczył do końca swojej ważności.
+fn ov_token(json: &Value, cid: String, plik: &Path, teraz: f64) -> Vec<(String, String)> {
+    let token = json.get("access_token").and_then(Value::as_str).unwrap_or("");
+    if token.is_empty() {
+        eprintln!("ℹ Openverse: odpowiedź bez tokenu aplikacji, szukam bez klucza.");
+        return Vec::new();
+    }
+    let wygasa = json.get("expires_in").and_then(Value::as_f64).unwrap_or(3600.0);
+    let mut m = Map::new();
+    m.insert("id".to_owned(), Value::String(cid));
+    m.insert("token".to_owned(), Value::String(token.to_owned()));
+    m.insert("do".to_owned(), num(teraz + wygasa));
+    let tekst = fjson::dumps(&Value::Object(m), true, false, None);
+    // Nowy plik z prawami 0600 od początku; na Windows dostęp tylko dla właściciela ustawia druga funkcja.
+    if przenosne::zapisz_atomowo(plik, tekst.as_bytes(), Some(0o600), 10).is_ok() {
+        let _ = wl::tylko_dla_wlasciciela(plik);
+    }
+    vec![("Authorization".to_owned(), format!("Bearer {token}"))]
+}
+
 fn ov_naglowki() -> Wynik<Vec<(String, String)>> {
     let cid = std::env::var("OPENVERSE_CLIENT_ID")
         .unwrap_or_default()
@@ -472,7 +493,7 @@ fn ov_naglowki() -> Wynik<Vec<(String, String)>> {
         let do_czas = t.get("do").and_then(Value::as_f64).unwrap_or(0.0);
         if id == cid.as_str()
             && do_czas > teraz + 60.0
-            && let Some(token) = t.get("token").and_then(Value::as_str)
+            && let Some(token) = t.get("token").and_then(Value::as_str).filter(|x| !x.is_empty())
         {
             return Ok(vec![("Authorization".to_owned(), format!("Bearer {token}"))]);
         }
@@ -504,19 +525,7 @@ fn ov_naglowki() -> Wynik<Vec<(String, String)>> {
                     return Ok(Vec::new());
                 }
             };
-            let token = json
-                .get("access_token")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let wygasa = json.get("expires_in").and_then(Value::as_f64).unwrap_or(3600.0);
-            let mut m = Map::new();
-            m.insert("id".to_owned(), Value::String(cid));
-            m.insert("token".to_owned(), Value::String(token.clone()));
-            m.insert("do".to_owned(), num(teraz + wygasa));
-            let _ = fs::write(&plik, fjson::dumps(&Value::Object(m), true, false, None));
-            let _ = wl::tylko_dla_wlasciciela(&plik);
-            Ok(vec![("Authorization".to_owned(), format!("Bearer {token}"))])
+            Ok(ov_token(&json, cid, &plik, teraz))
         }
         Err(e) => {
             let opis = match e {
@@ -749,9 +758,7 @@ fn download_audio(item_id: &str, dest: Option<&Path>) -> Wynik<(PathBuf, Value)>
     sprawdz_strone(&it)?;
     let podglad = it.get("podglad").and_then(Value::as_str).unwrap_or("");
     let dane = get_bytes(podglad, &[], 120)?;
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    fs::write(&tmp, &dane)?;
-    fs::rename(&tmp, &path)?;
+    przenosne::zapisz_atomowo(&path, &dane, Some(0o644), 10)?;
     let mut meta = Map::new();
     for k in [
         "id",
@@ -1150,9 +1157,8 @@ fn download(item: &Value, fmt: &str, kind: &str, dest: Option<&Path>) -> Wynik<(
     meta.insert("licencja".to_owned(), Value::String(licencja.to_owned()));
     if !path.exists() || fs::metadata(&path).map(|m| m.len() == 0).unwrap_or(true) {
         let dane = get_bytes(url, &[], 180)?;
-        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-        fs::write(&tmp, &dane)?;
-        fs::rename(&tmp, &path)?;
+        // Plik tymczasowy zaczyna się od kropki, więc urwane pobieranie nie trafia do szukania po nazwie.
+        przenosne::zapisz_atomowo(&path, &dane, Some(0o644), 10)?;
     }
     let meta_v = Value::Object(meta);
     wl::write_json(&path.with_extension("json"), &meta_v)?;
@@ -1458,5 +1464,79 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use super::*;
+    use crate::testowe::{Katalog, na_pelnym_dysku, serwer, w_osobnym_procesie};
+    use serde_json::json;
+
+    #[test]
+    fn urwane_pobieranie_nie_udaje_gotowego_ujecia() {
+        let t = Katalog::nowy();
+        let pusty = std::ffi::OsStr::new("");
+        if w_osobnym_procesie(
+            "stock::testy::urwane_pobieranie_nie_udaje_gotowego_ujecia",
+            &[
+                ("JARVO_WIDEO_CACHE", t.sciezka().as_os_str()),
+                ("PEXELS_API_KEY", pusty),
+                ("PIXABAY_API_KEY", pusty),
+            ],
+        )
+        .is_some()
+        {
+            return;
+        }
+        let url = format!("{}/ujecie.mp4", serwer(vec![7; 300_000]));
+        let ujecie = json!({"id": "pexels:7", "typ": "wideo", "pliki": [{"url": url, "szer": 1080, "wys": 1920}]});
+        let wynik = na_pelnym_dysku(100_000, || download(&ujecie, "9:16", "wideo", None));
+        assert!(wynik.is_err());
+        let wynik = download_any("pexels:7", "9:16", "wideo", None);
+        assert!(wynik.is_err(), "wzięte za ujęcie: {:?}", wynik.unwrap().0);
+
+        let (plik, _) = download(&ujecie, "9:16", "wideo", None).unwrap();
+        assert_eq!(fs::metadata(&plik).unwrap().len(), 300_000);
+        assert_eq!(download_any("pexels:7", "9:16", "wideo", None).unwrap().0, plik);
+    }
+
+    #[test]
+    fn urwany_zapis_zapytania_nie_psuje_nastepnego() {
+        let t = Katalog::nowy();
+        if w_osobnym_procesie(
+            "stock::testy::urwany_zapis_zapytania_nie_psuje_nastepnego",
+            &[("JARVO_WIDEO_CACHE", t.sciezka().as_os_str())],
+        )
+        .is_some()
+        {
+            return;
+        }
+        let odpowiedz = json!({"wyniki": vec!["ujęcie"; 2000]});
+        let url = serwer(odpowiedz.to_string().into_bytes());
+        assert!(na_pelnym_dysku(4096, || json_z(&url, &[])).is_err());
+        assert_eq!(json_z(&url, &[]).unwrap(), odpowiedz);
+    }
+
+    #[test]
+    fn token_openverse_widzi_tylko_wlasciciel_a_pusty_nie_jest_kluczem() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let t = Katalog::nowy();
+        let plik = t.sciezka().join("openverse-token.json");
+        assert!(ov_token(&json!({"expires_in": 60}), "app".to_owned(), &plik, 0.0).is_empty());
+        assert!(!plik.exists());
+
+        fs::write(&plik, "stary").unwrap();
+        fs::set_permissions(&plik, fs::Permissions::from_mode(0o644)).unwrap();
+        let mut obcy = fs::File::open(&plik).unwrap();
+        let odpowiedz = json!({"access_token": "tajny-token", "expires_in": 60});
+        let naglowki = ov_token(&odpowiedz, "app".to_owned(), &plik, 0.0);
+        assert_eq!(naglowki[0].1, "Bearer tajny-token");
+        assert!(fs::read_to_string(&plik).unwrap().contains("tajny-token"));
+        assert_eq!(fs::metadata(&plik).unwrap().permissions().mode() & 0o777, 0o600);
+        let mut widzi = String::new();
+        obcy.read_to_string(&mut widzi).unwrap();
+        assert_eq!(widzi, "stary", "kto otworzył plik wcześniej, przeczytał token");
     }
 }

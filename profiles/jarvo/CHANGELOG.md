@@ -240,6 +240,24 @@
 - Wysunięcie okna Komputera na wierzch nie zatrzymuje płatności pytaniem do właściciela.
 - „Dokończ płatność” w zamówieniu przenosi do kasy i nie zużywa jedynej próby zapłaty.
 - Przed płatnością albo zakupem przez dowolną podłączoną wtyczkę Jarvo pyta raz o „tak” i podaje kwotę oraz odbiorcę; odczyty i darmowe rzeczy robi bez pytania.
+- Podpisy w filmie z dwóch nagrań w jednym kadrze działają też na macOS i Windows.
+- Wideograf wycina elementy z zielonego tła także ze zdjęć JPG i WebP, nie tylko z PNG.
+- Przebudowanie jednej rolki nie kasuje z KLIPY.md opisów pozostałych, a literówka w nazwie rolki daje błąd z listą nazw.
+- Po podmianie muzyki albo nagrania lektora pod tą samą nazwą film dostaje nowy dźwięk.
+- W filmie z lektorem muzyka gra do końca i cichnie, zamiast urwać się razem z ostatnim słowem.
+- Krytyka filmu mówi wprost, że nie odczytała pliku, zamiast uznać go za dobry.
+- Na Linuksie z kilkoma kartami graficznymi napisy wypalają się na tej, która naprawdę koduje film.
+- Raport palety w typografii filmu podaje prawdziwą liczbę słów na płytkach.
+- Napisy w filmie z lektorem dzielą się na końcach zdań, więc koniec jednego zdania nie łączy się z początkiem następnego.
+- Pobieranie ujęcia ze stocku przerwane w połowie nie udaje już gotowego pliku.
+- Literówka w `--ciecia` przy sprawdzaniu napisów daje błąd, zamiast po cichu wypaść z listy cięć.
+- Kontrola filmu podaje właściwe miejsca ciszy także wtedy, gdy film zaczyna się od ciszy.
+- Gdy odświeżenie inspiracji się nie uda, Wideograf mówi, że korzysta ze starszej kopii.
+- Zmiany zrobione w edytorze filmu, gdy powstaje nowe ujęcie, już nie znikają po jego wstawieniu.
+- Eksport filmu z ruchem kamery „Odjazd” działa, a eksport przerwany przy przygotowaniu nie zostawia na stałe plików roboczych.
+- Gdy nie da się zapisać kolorów filmu, eksport mówi o tym od razu, zamiast oddać film bez korekcji.
+- Look z pliku .cube z polskim opisem w starym kodowaniu działa też w eksporcie, nie tylko w podglądzie.
+- Uwagi przy eksporcie do programu montażowego podają nazwę pliku z wielkimi literami, tak jak w katalogu.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 

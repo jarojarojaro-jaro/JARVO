@@ -2525,7 +2525,7 @@ pub fn folder_przekazania(o: &Os, katalog: &Path, kopie: bool) -> Result<Vec<Str
         };
         let klucz = dumps(kolor, true, true, None);
         if !klucze.contains_key(&klucz) {
-            let p = super::kolor::kolor_lut_plik(kolor, None);
+            let p = super::kolor::kolor_lut_plik(kolor, None).map_err(BladEdycji::Wartosc)?;
             klucze.insert(klucz.clone(), None);
             if let Some(p) = p {
                 let count = klucze.values().filter(|v| v.is_some()).count() + 1;

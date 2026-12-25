@@ -1312,6 +1312,13 @@ fn roznice(film: &Path, fps: f64) -> Result<Vec<f64>, BladSkryptu> {
         .args(&args)
         .output()
         .map_err(|e| blad_sys(e, Path::new(&ffmpeg)))?;
+    if !out.status.success() {
+        return Err(BladSkryptu::SystemExit(format!(
+            "ffmpeg nie odczytał {}: {}",
+            edytor::tekst_sciezki(film),
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
     let raw = out.stdout;
     let k = 64 * 64;
     let mut frames: Vec<&[u8]> = Vec::new();
@@ -2862,5 +2869,27 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::{Katalog, lavfi};
+
+    #[test]
+    fn nieczytelny_film_to_blad_a_nie_film_bez_zmian() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        let t = Katalog::nowy();
+        let film = t.sciezka().join("film.mp4");
+        lavfi("testsrc=s=64x64:r=10:d=1", &[], &film);
+        assert_eq!(roznice(&film, 5.0).unwrap().len(), 4);
+        fs::write(&film, "to nie film").unwrap();
+        let Err(BladSkryptu::SystemExit(blad)) = roznice(&film, 5.0) else {
+            panic!("nieczytelny film oceniony jak zwykły");
+        };
+        assert!(blad.contains("film.mp4"), "{blad}");
     }
 }

@@ -177,20 +177,13 @@ pub fn py_g(x: f64) -> String {
     s
 }
 
+/// Pierwsza litera wielka, reszta bez zmian: w środku bywa nazwa pliku.
 pub fn py_capitalize(s: &str) -> String {
-    let mut out = String::new();
     let mut chars = s.chars();
-    if let Some(c) = chars.next() {
-        for u in c.to_uppercase() {
-            out.push(u);
-        }
-        for c in chars {
-            for l in c.to_lowercase() {
-                out.push(l);
-            }
-        }
+    match chars.next() {
+        Some(c) => c.to_uppercase().chain(chars).collect(),
+        None => String::new(),
     }
-    out
 }
 
 pub fn py_strip(s: &str) -> &str {
@@ -398,5 +391,17 @@ pub fn tempdir() -> PathBuf {
             return jarvo_fundament::system::pathlib(p.as_os_str());
         }
         PathBuf::from(".")
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn nazwa_pliku_w_komunikacie_zachowuje_wielkie_litery() {
+        assert_eq!(py_capitalize("audio Wywiad ABC.wav (a1)"), "Audio Wywiad ABC.wav (a1)");
+        assert_eq!(py_capitalize("żółty"), "Żółty");
+        assert_eq!(py_capitalize(""), "");
     }
 }

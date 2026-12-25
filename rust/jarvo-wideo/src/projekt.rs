@@ -4194,9 +4194,14 @@ fn wyodrebnij_plik(film: &Path, src: &Path) -> Result<PathBuf, BladSkryptu> {
             fs::create_dir_all(parent).map_err(|e| BladSkryptu::from(Blad::systemu(e, parent)))?;
         }
         let acodec = info.get("acodec").and_then(Dane::as_str);
-        let cmd = edytor::wyodrebnij_cmd(src, &dest, acodec, "ffmpeg");
+        // Do pliku obok: urwany ffmpeg nie zostawia uciętego dźwięku pod docelową nazwą.
+        let tmp = dest.with_file_name(format!(".{}.{}", std::process::id(), edytor::nazwa_sciezki(&dest)));
+        let cmd = edytor::wyodrebnij_cmd(src, &tmp, acodec, "ffmpeg");
         let r = uruchom_capture(&cmd)?;
-        if proces::kod(r.status) != 0 {
+        if proces::kod(r.status) == 0 {
+            przenosne::zamien(&tmp, &dest).map_err(|e| BladSkryptu::from(Blad::systemu2(e, &tmp, &dest)))?;
+        } else {
+            let _ = fs::remove_file(&tmp);
             let stderr = String::from_utf8_lossy(&r.stderr);
             return Err(BladSkryptu::SystemExit(format!(
                 "ffmpeg: {}",
@@ -6540,8 +6545,35 @@ fn cmd_podmien(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkrypt
     po_podmianie(film, &mut proj, idx, &cel, arg_flaga(pola, "bez_renderu"))
 }
 
-fn cmd_popraw_ujecie(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
+/// Wstawia wyrenderowane ujęcie do projektu takiego, jaki leży na dysku po renderze: render trwa minuty i w tym
+/// czasie projekt mógł zmienić edytor HQ. `przed` to klip, z którego zakresu powstał render.
+fn wstaw_po_renderze(
+    film: &Path,
+    id: &str,
+    przed: &Dane,
+    plik: &Path,
+    od: f64,
+) -> Result<(Dane, usize, PathBuf), BladSkryptu> {
     let mut proj = load(film)?;
+    let idx = klip_po_id(&proj, id)?;
+    let clips = lista_z(&proj, "clips");
+    let ten_sam = ["src", "in", "out"]
+        .iter()
+        .all(|k| match (clips[idx].get(k), przed.get(k)) {
+            (Some(a), Some(b)) => a.rownosc(b),
+            (a, b) => a.is_none() && b.is_none(),
+        });
+    if !ten_sam {
+        return Err(BladSkryptu::SystemExit(format!(
+            "klip {id} zmienił się w czasie renderu (np. w edytorze HQ), więc zostaje bez podmiany; powtórz popraw-ujecie"
+        )));
+    }
+    let cel = wstaw_ujecie(film, &mut proj, idx, plik, Some(od))?;
+    Ok((proj, idx, cel))
+}
+
+fn cmd_popraw_ujecie(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
+    let proj = load(film)?;
     let id = arg_tekst_wymagany(pola, "id")?;
     let idx = klip_po_id(&proj, &id)?;
     let c = lista_z(&proj, "clips").get(idx).cloned().unwrap_or_else(Dane::pusty);
@@ -6651,9 +6683,9 @@ fn cmd_popraw_ujecie(film: &Path, pola: &Map<String, Value>) -> Result<i32, Blad
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
-    let cel_wynik = wstaw_ujecie(film, &mut proj, idx, &tmp, Some(od));
+    let wynik = wstaw_po_renderze(film, &id, &c, &tmp, od);
     let _ = fs::remove_file(&tmp);
-    let cel = cel_wynik?;
+    let (mut proj, idx, cel) = wynik?;
     if let Some(wart) = wartosci_strony(&strona) {
         let zk = klucz_dict_mut(&mut proj, "zKodu")?;
         let param = klucz_dict_mut(zk, "parametry")?;
@@ -6777,5 +6809,88 @@ mod testy_eksportu {
         )
         .unwrap();
         assert_eq!(wynik[0]["id"], "a1");
+    }
+
+    #[test]
+    fn render_ujecia_nie_cofa_zmian_z_edytora() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        let t = crate::testowe::Katalog::nowy();
+        let plik = |nazwa: &str| t.sciezka().join(nazwa);
+        let (film, ujecie, render) = (plik("film.mp4"), plik("ujecie.mp4"), plik("render.mp4"));
+        for p in [&film, &ujecie, &render] {
+            crate::testowe::lavfi("testsrc=s=64x64:r=10:d=2", &[], p);
+        }
+        let zapisz = |teksty: Value, koniec: f64| {
+            let projekt = serde_json::json!({
+                "rev": 3,
+                "canvas": {"w": 64, "h": 64, "fps": 10},
+                "clips": [{"id": "c1", "src": ujecie, "kind": "video", "in": 0, "out": koniec, "speed": 1}],
+                "texts": teksty,
+            });
+            fs::write(edytor::project_path(&film), projekt.to_string()).unwrap();
+        };
+        zapisz(serde_json::json!([]), 2.0);
+        let przed = lista_z(&load(&film).unwrap(), "clips")[0].clone();
+
+        // W czasie renderu właściciel dopisuje napis w edytorze.
+        zapisz(serde_json::json!([{"id": "t1", "text": "Nowy napis"}]), 2.0);
+        let (proj, idx, cel) = wstaw_po_renderze(&film, "c1", &przed, &render, 0.0).unwrap();
+        assert_eq!(lista_z(&proj, "texts").len(), 1, "napis z edytora zniknął");
+        assert_eq!(
+            edytor::tekst_opcji(lista_z(&proj, "clips")[idx].get("src")),
+            edytor::tekst_sciezki(&cel)
+        );
+
+        // Skrócony w tym czasie klip nie dostaje obrazu ze starego zakresu.
+        zapisz(serde_json::json!([]), 1.9);
+        assert!(matches!(
+            wstaw_po_renderze(&film, "c1", &przed, &render, 0.0),
+            Err(BladSkryptu::SystemExit(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn urwane_wyodrebnianie_nie_zostawia_dzwieku() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let t = crate::testowe::Katalog::nowy();
+        let programy = t.sciezka().join("bin");
+        fs::create_dir(&programy).unwrap();
+        // ffprobe znajduje dźwięk, a ffmpeg zapisuje początek pliku i kończy błędem.
+        for (nazwa, tresc) in [
+            (
+                "ffprobe",
+                r#"echo '{"format":{"duration":"4"},"streams":[{"codec_type":"audio","codec_name":"aac"}]}'"#,
+            ),
+            (
+                "ffmpeg",
+                r#"for cel; do :; done; printf ucięte > "$cel"; echo 'No space left' >&2; exit 1"#,
+            ),
+        ] {
+            let p = programy.join(nazwa);
+            fs::write(&p, format!("#!/bin/sh\n{tresc}\n")).unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut path = programy.into_os_string();
+        path.push(":/usr/bin:/bin");
+        if crate::testowe::w_osobnym_procesie(
+            "projekt::testy_eksportu::urwane_wyodrebnianie_nie_zostawia_dzwieku",
+            &[("PATH", &path)],
+        )
+        .is_some()
+        {
+            return;
+        }
+        let film = t.sciezka().join("film.mp4");
+        fs::write(&film, "x").unwrap();
+        let Err(BladSkryptu::SystemExit(blad)) = wyodrebnij_plik(&film, &film) else {
+            panic!("błąd ffmpeg przeszedł jako gotowy dźwięk");
+        };
+        assert!(blad.contains("No space left"), "{blad}");
+        let dzwieki = edytor::wyodrebnij_cel(&film, &film).parent().unwrap().to_path_buf();
+        assert_eq!(fs::read_dir(dzwieki).unwrap().count(), 0);
     }
 }

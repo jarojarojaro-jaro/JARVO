@@ -155,16 +155,19 @@ fn z_pol(pola: &Map<String, Value>) -> Opcje {
 
 fn os_filmu(a: &mut Opcje) -> Result<(f64, Vec<f64>), BladSkryptu> {
     let mut fps = a.fps;
-    let mut ciecia: Vec<f64> = a
-        .ciecia
-        .as_deref()
-        .map(|s| {
-            s.split(',')
-                .filter(|x| !x.trim().is_empty())
-                .filter_map(|x| x.trim().parse::<f64>().ok())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut ciecia: Vec<f64> = Vec::new();
+    for x in a.ciecia.as_deref().unwrap_or("").split(',').map(str::trim) {
+        if x.is_empty() {
+            continue;
+        }
+        let Ok(t) = x.parse() else {
+            return Err(BladSkryptu::SystemExit(format!(
+                "--ciecia: liczby po przecinku, nie {}",
+                system::repr_napisu(x)
+            )));
+        };
+        ciecia.push(t);
+    }
     if let Some(edl_path) = a.edl.clone() {
         let edl = czytaj_json(Path::new(&edl_path))?;
         let z_wyjscia = edl
@@ -486,14 +489,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         };
         let sdr = wideo_lib::sdr(&video)?;
         let vf = wideo_lib::z_sdr(&sdr, &format!("ass=n.ass{extra}"));
-        let tryb = edytor::tryb_kodera();
-        let karty = edytor::karty_vaapi();
-        let karta = if matches!(tryb.as_str(), "vaapi" | "auto") {
-            karty.first().cloned()
-        } else {
-            None
-        };
-        let kod = edytor::koder_wideo_z(19, "medium", true, None, &tryb, karta.as_deref(), &edytor::enc_limits())?;
+        let kod = wideo_lib::koder_wideo(19, "medium", true, None)?;
         let mut args = vec!["ffmpeg".to_owned(), "-y".to_owned()];
         args.extend(kod.wejscie.iter().cloned());
         args.push("-i".to_owned());
@@ -558,5 +554,48 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::{Katalog, lavfi};
+
+    #[test]
+    fn zla_liczba_w_cieciach_to_blad() {
+        let os = |ciecia: &str| {
+            os_filmu(&mut Opcje {
+                ciecia: Some(ciecia.to_owned()),
+                ..Default::default()
+            })
+        };
+        assert_eq!(os("1, 2.5,").unwrap().1, [1.0, 2.5]);
+        let Err(BladSkryptu::SystemExit(blad)) = os("1,x,3") else {
+            panic!("zła wartość zniknęła po cichu");
+        };
+        assert!(blad.contains("'x'"), "{blad}");
+    }
+
+    /// Różnicę widać na maszynie, której pierwsza karta w /dev/dri nie koduje h264: tam film ma powstać na
+    /// następnej karcie albo na procesorze.
+    #[test]
+    fn wypalenie_napisow_daje_film_na_kazdej_maszynie() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        let t = Katalog::nowy();
+        let (film, srt) = (t.sciezka().join("film.mp4"), t.sciezka().join("tekst.srt"));
+        lavfi("testsrc=s=128x128:r=10:d=2", &[], &film);
+        fs::write(&srt, "1\n00:00:00,200 --> 00:00:01,500\nDzień dobry\n").unwrap();
+        let argv = [
+            film.to_string_lossy().into_owned(),
+            "--srt".to_owned(),
+            srt.to_string_lossy().into_owned(),
+            "--wypal".to_owned(),
+        ];
+        assert_eq!(main(&argv).unwrap(), 0);
+        let info = wideo_lib::probe(&t.sciezka().join("film.napisy.mp4")).unwrap();
+        assert_eq!(info["video"]["width"], 128);
     }
 }

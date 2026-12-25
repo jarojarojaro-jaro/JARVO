@@ -1782,11 +1782,14 @@ fn mix_audio(
     total: f64,
     build: &Path,
 ) -> Result<PathBuf, BladSkryptu> {
-    let voice_s = voice.map(edytor::tekst_sciezki).unwrap_or_else(|| "None".to_owned());
-    let music_s = music.map(edytor::tekst_sciezki).unwrap_or_else(|| "None".to_owned());
+    // Treść w kluczu, nie nazwa: podmieniony plik daje nowy dźwięk, a ten sam lektor złożony od nowa nie.
+    let tresc = |p: Option<&Path>| match p {
+        Some(p) => jarvo_fundament::skrot::plik_hex(p, &mut || Ok(())).map(Value::String),
+        None => Ok(Value::Null),
+    };
     let key = wideo_lib::digest(&[
-        Value::String(voice_s),
-        Value::String(music_s),
+        tresc(voice)?,
+        tresc(music)?,
         num_f64(music_vol),
         num_f64(edytor::zaokraglij(total, 3)),
     ]);
@@ -1811,7 +1814,10 @@ fn mix_audio(
             fc.push(format!(
                 "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_vol:.3},atrim=0:{total:.3},{fade_out}[mv]"
             ));
-            fc.push("[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v1][v2]".to_owned());
+            // Lektor dopełniony ciszą do końca filmu: bez tego muzyka urywa się razem z nim, przed wyciszeniem.
+            fc.push(format!(
+                "[0:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={total:.3},asplit=2[v1][v2]"
+            ));
             fc.push("[mv][v1]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[md]".to_owned());
             fc.push(format!("[v2][md]amix=inputs=2:duration=first:normalize=0,{norm}[aout]"));
         } else {
@@ -2067,6 +2073,15 @@ fn dlugosci_bez_lektora(scenes: &[Value]) -> Result<Vec<f64>, BladSkryptu> {
     Ok(out)
 }
 
+/// Słowa lektora z pisownią i końcami zdań z tekstu sceny, na osi filmu, w którym scena zaczyna się w `od`.
+fn slowa_sceny(slowa: &[Word], tekst: &str, od: f64) -> impl Iterator<Item = Word> {
+    wideo_lib::align_display(slowa, tekst).into_iter().map(move |x| Word {
+        start: edytor::zaokraglij(od + x.start, 3),
+        end: edytor::zaokraglij(od + x.end, 3),
+        ..x
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_variant(
     plan: &Map<String, Value>,
@@ -2150,14 +2165,7 @@ fn render_variant(
             let d = dlugosc_sceny(scene, sp.duration, i + 1 == scenes.len())?;
             let tekst_v = scene.get("tekst").ok_or_else(|| traceback("KeyError", "'tekst'"))?;
             let tekst = fjson::tekst_pythona(tekst_v);
-            for x in wideo_lib::align_display(&sp.words, &tekst) {
-                words.push(Word {
-                    start: edytor::zaokraglij(t + x.start, 3),
-                    end: edytor::zaokraglij(t + x.end, 3),
-                    text: x.text,
-                    podzial: false,
-                });
-            }
+            words.extend(slowa_sceny(&sp.words, &tekst, t));
             durs.push(d);
             t += d;
         }
@@ -4891,6 +4899,13 @@ fn cmd_cache(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     zbierz_wszystkie(&root, &mut wszystkie);
     let mut pliki: Vec<PathBuf> = wszystkie.iter().filter(|p| p.is_file()).cloned().collect();
     pliki.sort_by_key(|a| edytor::tekst_sciezki(a));
+    // Świeży pusty katalog mógł właśnie założyć inny proces, zanim zapisze do niego pierwszy plik. Wiek liczymy
+    // przed kasowaniem plików, bo ono odmładza katalogi.
+    let mut katalogi: Vec<PathBuf> = wszystkie
+        .iter()
+        .filter(|p| p.is_dir() && crate::stock::mtime_s(p).is_some_and(|m| now - m >= 3600.0))
+        .cloned()
+        .collect();
     let mut total: u64 = 0;
     let mut removed: u64 = 0;
     for p in &pliki {
@@ -4911,7 +4926,6 @@ fn cmd_cache(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         }
         total += size;
     }
-    let mut katalogi: Vec<PathBuf> = wszystkie.iter().filter(|p| p.is_dir()).cloned().collect();
     katalogi.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
     for d in katalogi {
         let mut rd = fs::read_dir(&d).map_err(|e| BladSkryptu::from(Blad::systemu(e, &d)))?;
@@ -4960,5 +4974,104 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::{Katalog, lavfi};
+
+    #[test]
+    fn podmieniona_muzyka_daje_nowy_dzwiek() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        let t = Katalog::nowy();
+        let muzyka = t.sciezka().join("muzyka.wav");
+        let dzwiek = || mix_audio(None, Some(&muzyka), 0.8, 2.0, t.sciezka()).unwrap();
+        lavfi("sine=frequency=600:duration=2", &[], &muzyka);
+        let pierwszy = dzwiek();
+        lavfi("sine=frequency=600:duration=2", &[], &muzyka);
+        assert_eq!(dzwiek(), pierwszy, "ten sam plik złożony od nowa korzysta z pamięci");
+        lavfi("sine=frequency=900:duration=2", &[], &muzyka);
+        assert_ne!(dzwiek(), pierwszy);
+    }
+
+    #[test]
+    fn napisy_filmu_nie_lacza_konca_zdania_z_nastepnym() {
+        let slowo = |start: f64, tekst: &str| Word {
+            start,
+            end: start + 0.3,
+            text: tekst.to_owned(),
+            podzial: false,
+        };
+        let slowa = [slowo(0.0, "stop"), slowo(0.35, "jedź"), slowo(0.7, "dalej")];
+        let na_osi: Vec<Word> = slowa_sceny(&slowa, "Stop. Jedź dalej", 10.0).collect();
+        assert_eq!((na_osi[1].start, na_osi[1].end), (10.35, 10.65));
+        let srt = wideo_lib::build_srt(&na_osi, 30.0, &[]);
+        assert!(srt.contains("\nStop\n") && srt.contains("\nJedź dalej\n"), "{srt}");
+    }
+
+    #[test]
+    fn muzyka_gra_po_lektorze_i_cichnie_na_koncu() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        let t = Katalog::nowy();
+        let (lektor, muzyka) = (t.sciezka().join("lektor.wav"), t.sciezka().join("muzyka.wav"));
+        lavfi("sine=frequency=300:duration=1", &[], &lektor);
+        lavfi("sine=frequency=600:duration=2", &[], &muzyka);
+        let wynik = mix_audio(Some(&lektor), Some(&muzyka), 1.0, 4.0, t.sciezka()).unwrap();
+        let bajty = fs::read(wynik).unwrap();
+        // 48 kHz, stereo, 16 bitów. Lektor kończy się po sekundzie, wyciszenie zaczyna się 1,5 s przed końcem.
+        let szczyt = |od: f64, do_: f64| {
+            let b = |s: f64| ((s * 48_000.0) as usize * 4).min(bajty.len());
+            let probki = bajty[b(od)..b(do_)].as_chunks::<2>().0;
+            probki
+                .iter()
+                .map(|p| i16::from_le_bytes(*p).unsigned_abs())
+                .max()
+                .unwrap_or(0)
+        };
+        assert!(szczyt(1.8, 2.3) > 500, "cisza po lektorze: {} B dźwięku", bajty.len());
+        assert!(szczyt(3.9, 4.0) * 4 < szczyt(1.8, 2.3), "muzyka nie cichnie na końcu");
+        assert!(
+            bajty.len() >= 4 * 48_000 * 4,
+            "dźwięk krótszy niż film: {} B",
+            bajty.len()
+        );
+    }
+
+    // Windows nie pozwala postarzyć katalogu przez zwykłe otwarcie.
+    #[cfg(unix)]
+    #[test]
+    fn sprzatanie_pamieci_zostawia_swiezy_katalog() {
+        let t = Katalog::nowy();
+        if crate::testowe::w_osobnym_procesie(
+            "film::testy::sprzatanie_pamieci_zostawia_swiezy_katalog",
+            &[("JARVO_WIDEO_CACHE", t.sciezka().as_os_str())],
+        )
+        .is_some()
+        {
+            assert!(t.sciezka().join("swiezy").is_dir(), "zniknął katalog innego procesu");
+            assert!(!t.sciezka().join("pusty").exists());
+            assert!(!t.sciezka().join("po-starym").exists());
+            return;
+        }
+        let pamiec = PathBuf::from(std::env::var_os("JARVO_WIDEO_CACHE").unwrap());
+        let postarz = |p: &Path, godzin: u64| {
+            let kiedy = SystemTime::now() - std::time::Duration::from_secs(godzin * 3600);
+            fs::File::open(p).unwrap().set_modified(kiedy).unwrap();
+        };
+        for d in ["swiezy", "pusty", "po-starym"] {
+            fs::create_dir(pamiec.join(d)).unwrap();
+        }
+        fs::write(pamiec.join("po-starym/film.mp4"), "x").unwrap();
+        postarz(&pamiec.join("po-starym/film.mp4"), 72);
+        postarz(&pamiec.join("po-starym"), 72);
+        postarz(&pamiec.join("pusty"), 2);
+        let pola = serde_json::json!({"starsze_niz": 2.0});
+        assert_eq!(cmd_cache(pola.as_object().unwrap()).unwrap(), 0);
     }
 }
