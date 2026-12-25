@@ -449,8 +449,73 @@ mod linuks {
         Ok(())
     }
 
-    /// Tyle najdłużej pisze `pisz`: mniej niż jego limit we wtyczce (`jarvo_pulpit::czasy`), z zapasem na paragon.
-    const CZAS_PISANIA: Duration = Duration::from_secs(240);
+    /// Tyle najdłużej pracuje jedna akcja, a tyle cała paczka `kroki`: mniej niż ich limit we wtyczce
+    /// (`jarvo_pulpit::czasy`), z zapasem na paragon. Po limicie wtyczka zamyka silnik w połowie roboty.
+    const CZAS_AKCJI: Duration = Duration::from_secs(240);
+    const CZAS_PACZKI: Duration = Duration::from_secs(360);
+
+    /// Tyle z żądanych sekund czekania mieści się przed `koniec`.
+    fn najdluzej(sekundy: f64, koniec: Instant) -> f64 {
+        sekundy.min(koniec.saturating_duration_since(Instant::now()).as_secs_f64().ceil())
+    }
+
+    /// Kroki paczki po kolei, do pierwszego błędu albo końca czasu; oddaje wiersz o każdym kroku.
+    fn paczka(
+        kroki: &[Value],
+        koniec: Instant,
+        wykonaj: &mut dyn FnMut(&str, &Value) -> Result<Value, Blad>,
+    ) -> Result<Vec<String>, Blad> {
+        let mut linie: Vec<String> = Vec::new();
+        for (idx, k) in kroki.iter().enumerate() {
+            let i = idx + 1;
+            let akcja = if let Value::Object(m) = k {
+                m.get("akcja").and_then(Value::as_str)
+            } else {
+                None
+            };
+            let Some(akcja) = akcja else {
+                linie.push(format!(
+                    "{i}. ODMOWA: krok bez dozwolonej akcji (klik, pisz, klawisz, przewin, przeciagnij, okna, aktywuj, zamknij, uruchom, czekaj); paczka stoi"
+                ));
+                break;
+            };
+            if !AKCJE.contains(&akcja) || matches!(akcja, "zobacz" | "kroki") {
+                linie.push(format!(
+                    "{i}. ODMOWA: krok bez dozwolonej akcji (klik, pisz, klawisz, przewin, przeciagnij, okna, aktywuj, zamknij, uruchom, czekaj); paczka stoi"
+                ));
+                break;
+            }
+            if Instant::now() >= koniec {
+                linie.push(format!(
+                    "{i}. BŁĄD {akcja}: zabrakło czasu na paczkę, ten i dalsze kroki nie ruszyły; zrób zobacz i wyślij je osobno"
+                ));
+                break;
+            }
+            let wynik = wykonaj(akcja, k);
+            match wynik {
+                Ok(w) => {
+                    let ok = w.get("ok").map(prawdziwa).unwrap_or(false);
+                    if ok {
+                        let tekst = w.get("tekst").and_then(Value::as_str).unwrap_or("");
+                        linie.push(format!("{i}. {tekst}"));
+                    } else {
+                        let blad = w
+                            .get("blad")
+                            .map(tekst_pythona)
+                            .unwrap_or_else(|| "None".to_owned());
+                        linie.push(format!("{i}. BŁĄD {akcja}: {blad}; paczka stoi"));
+                        break;
+                    }
+                }
+                Err(Blad::Odmowa(e)) => {
+                    linie.push(format!("{i}. ODMOWA {akcja}: {e}; paczka stoi"));
+                    break;
+                }
+                Err(e @ Blad::Inny { .. }) => return Err(e),
+            }
+        }
+        Ok(linie)
+    }
 
     /// Kawałek tekstu dla `pisz`: zwykłe znaki albo klawisz, który zatwierdza formularz (Return) lub przenosi fokus (Tab).
     #[derive(Debug, PartialEq)]
@@ -3599,7 +3664,7 @@ mod linuks {
             Ok(json!({"ok": true, "tekst": tekst}))
         }
 
-        fn pisz(&mut self, a: &Value) -> Result<Value, Blad> {
+        fn pisz(&mut self, a: &Value, koniec: Instant) -> Result<Value, Blad> {
             let tekst = match a.get("tekst") {
                 Some(Value::String(s)) if !s.is_empty() => s.clone(),
                 _ => return Err(Blad::odmowa("pisz: podaj `tekst`")),
@@ -3633,7 +3698,7 @@ mod linuks {
                 std::thread::sleep(Duration::from_secs_f64(0.05));
             }
             let p = &self.p;
-            let mut plan = p.x.planuj(&tekst, Instant::now() + CZAS_PISANIA);
+            let mut plan = p.x.planuj(&tekst, koniec);
             pisz_czesciami(
                 &tekst,
                 &mut || p.fokus().map(|ac| p.opis_dla_zasad(&ac)),
@@ -3818,7 +3883,7 @@ mod linuks {
             Ok(json!({"ok": true, "tekst": tekst}))
         }
 
-        fn uruchom(&mut self, a: &Value) -> Result<Value, Blad> {
+        fn uruchom(&mut self, a: &Value, koniec: Instant) -> Result<Value, Blad> {
             let nazwa = system::py_strip(&str_or_empty(a.get("program"))).to_lowercase();
             let polecenie = a.get("polecenie");
             let cmd_vec: Vec<String> = if ZEWNETRZNE.contains(&nazwa.as_str()) {
@@ -3938,6 +4003,7 @@ mod linuks {
                 .and_then(liczba_rzeczywista)
                 .filter(|s| *s >= 1.0 && *s <= 180.0)
                 .unwrap_or(60.0);
+            let sekundy = najdluzej(sekundy, koniec);
             let koniec = Instant::now() + Duration::from_secs_f64(sekundy);
             let mut nowe: *mut c_void = std::ptr::null_mut();
             while Instant::now() < koniec {
@@ -4004,12 +4070,13 @@ mod linuks {
             Ok(json!({"ok": true, "tekst": tekst}))
         }
 
-        fn czekaj(&mut self, a: &Value) -> Result<Value, Blad> {
+        fn czekaj(&mut self, a: &Value, koniec: Instant) -> Result<Value, Blad> {
             let sekundy = a
                 .get("sekundy")
                 .and_then(liczba_rzeczywista)
                 .filter(|s| *s > 0.0 && *s <= 60.0)
                 .unwrap_or(10.0);
+            let sekundy = najdluzej(sekundy, koniec);
             let tekst_val = a.get("tekst").filter(|v| prawdziwa(v));
             let okno_val = a.get("okno").filter(|v| prawdziwa(v));
             let mut zniknie = matches!(a.get("zniknie"), Some(Value::Bool(true)));
@@ -4093,61 +4160,20 @@ mod linuks {
                     "kroki: lista 1–20 działań, np. [{\"akcja\": \"klik\", \"numer\": 4}, {\"akcja\": \"pisz\", \"tekst\": \"…\"}]",
                 ));
             }
-            let mut linie: Vec<String> = Vec::new();
-            for (idx, k) in kroki.iter().enumerate() {
-                let i = idx + 1;
-                let akcja = if let Value::Object(m) = k {
-                    m.get("akcja").and_then(Value::as_str)
-                } else {
-                    None
-                };
-                let Some(akcja) = akcja else {
-                    linie.push(format!(
-                        "{i}. ODMOWA: krok bez dozwolonej akcji (klik, pisz, klawisz, przewin, przeciagnij, okna, aktywuj, zamknij, uruchom, czekaj); paczka stoi"
-                    ));
-                    break;
-                };
-                if !AKCJE.contains(&akcja) || matches!(akcja, "zobacz" | "kroki") {
-                    linie.push(format!(
-                        "{i}. ODMOWA: krok bez dozwolonej akcji (klik, pisz, klawisz, przewin, przeciagnij, okna, aktywuj, zamknij, uruchom, czekaj); paczka stoi"
-                    ));
-                    break;
-                }
-                let wynik = match akcja {
-                    "klik" => self.klik(k),
-                    "pisz" => self.pisz(k),
-                    "klawisz" => self.klawisz(k),
-                    "przewin" => self.przewin(k),
-                    "przeciagnij" => self.przeciagnij(k),
-                    "okna" => self.okna(k),
-                    "aktywuj" => self.aktywuj(k),
-                    "zamknij" => self.zamknij(k),
-                    "uruchom" => self.uruchom(k),
-                    "czekaj" => self.czekaj(k),
-                    _ => unreachable!(),
-                };
-                match wynik {
-                    Ok(w) => {
-                        let ok = w.get("ok").map(prawdziwa).unwrap_or(false);
-                        if ok {
-                            let tekst = w.get("tekst").and_then(Value::as_str).unwrap_or("");
-                            linie.push(format!("{i}. {tekst}"));
-                        } else {
-                            let blad = w
-                                .get("blad")
-                                .map(tekst_pythona)
-                                .unwrap_or_else(|| "None".to_owned());
-                            linie.push(format!("{i}. BŁĄD {akcja}: {blad}; paczka stoi"));
-                            break;
-                        }
-                    }
-                    Err(Blad::Odmowa(e)) => {
-                        linie.push(format!("{i}. ODMOWA {akcja}: {e}; paczka stoi"));
-                        break;
-                    }
-                    Err(e @ Blad::Inny { .. }) => return Err(e),
-                }
-            }
+            let koniec = Instant::now() + CZAS_PACZKI;
+            let linie = paczka(kroki, koniec, &mut |akcja, k| match akcja {
+                "klik" => self.klik(k),
+                "pisz" => self.pisz(k, koniec),
+                "klawisz" => self.klawisz(k),
+                "przewin" => self.przewin(k),
+                "przeciagnij" => self.przeciagnij(k),
+                "okna" => self.okna(k),
+                "aktywuj" => self.aktywuj(k),
+                "zamknij" => self.zamknij(k),
+                "uruchom" => self.uruchom(k, koniec),
+                "czekaj" => self.czekaj(k, koniec),
+                _ => unreachable!(),
+            })?;
             let mut wynik = json!({"ok": true, "tekst": linie.join("\n")});
             if matches!(a.get("zobacz_po"), Some(Value::Bool(true))) {
                 let mut mapa = Map::new();
@@ -4214,15 +4240,15 @@ mod linuks {
             let wynik = match akcja {
                 "zobacz" => self.zobacz(a),
                 "klik" => self.klik(a),
-                "pisz" => self.pisz(a),
+                "pisz" => self.pisz(a, Instant::now() + CZAS_AKCJI),
                 "klawisz" => self.klawisz(a),
                 "przewin" => self.przewin(a),
                 "przeciagnij" => self.przeciagnij(a),
                 "okna" => self.okna(a),
                 "aktywuj" => self.aktywuj(a),
                 "zamknij" => self.zamknij(a),
-                "uruchom" => self.uruchom(a),
-                "czekaj" => self.czekaj(a),
+                "uruchom" => self.uruchom(a, Instant::now() + CZAS_AKCJI),
+                "czekaj" => self.czekaj(a, Instant::now() + CZAS_AKCJI),
                 "kroki" => self.kroki(a),
                 "stan" => self.stan(a),
                 _ => unreachable!(),
@@ -4496,8 +4522,35 @@ mod linuks {
             }
             assert_eq!(zmian, 0, "znaki układu nie zmieniają mapy");
             // wtyczka czeka dłużej, niż silnik pisze: inaczej zamknęłaby go w połowie tekstu
-            let limit = jarvo_pulpit::czasy()["pisz"].as_f64().unwrap_or(60.0);
-            assert!(limit >= CZAS_PISANIA.as_secs_f64() + 30.0, "{limit}");
+            for (akcja, czas) in [("pisz", CZAS_AKCJI), ("kroki", CZAS_PACZKI)] {
+                let limit = jarvo_pulpit::czasy()[akcja].as_f64().unwrap_or(60.0);
+                assert!(limit >= czas.as_secs_f64() + 30.0, "{akcja}: {limit}");
+            }
+        }
+
+        #[test]
+        fn czas_liczy_sie_dla_calej_paczki() {
+            let kroki = [json!({"akcja": "pisz"}), json!({"akcja": "pisz"}), json!({"akcja": "czekaj"})];
+            let paczka_z = |zostalo: u64, krok: u64| {
+                let koniec = Instant::now() + Duration::from_millis(zostalo);
+                let mut ruszyly = 0;
+                let linie = paczka(&kroki, koniec, &mut |_, _| {
+                    ruszyly += 1;
+                    std::thread::sleep(Duration::from_millis(krok));
+                    Ok(json!({"ok": true, "tekst": "wpisane"}))
+                });
+                (ruszyly, linie.map_err(Blad::start).unwrap())
+            };
+            let (ruszyly, linie) = paczka_z(60_000, 0);
+            assert_eq!((ruszyly, linie.len()), (3, 3));
+            // drugi krok zastaje koniec czasu paczki, choć sam jeszcze nic nie zużył
+            let (ruszyly, linie) = paczka_z(50, 80);
+            assert_eq!((ruszyly, linie.len()), (1, 2), "{linie:?}");
+            assert!(linie[1].contains("2. BŁĄD pisz") && linie[1].contains("nie ruszyły"), "{linie:?}");
+            // czekanie w paczce nie wychodzi poza jej koniec
+            let koniec = Instant::now() + Duration::from_secs(5);
+            assert_eq!((najdluzej(60.0, koniec), najdluzej(3.0, koniec)), (5.0, 3.0));
+            assert_eq!(najdluzej(60.0, Instant::now()), 0.0);
         }
 
         #[test]
