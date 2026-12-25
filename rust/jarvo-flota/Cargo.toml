@@ -15,8 +15,5 @@ jarvo-logika-instalacji.workspace = true
 jarvo-telefon = { path = "../jarvo-telefon" }
 serde_json.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Security_Cryptography"] }
-
 [lints]
 workspace = true

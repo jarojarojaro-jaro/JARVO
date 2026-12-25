@@ -5313,7 +5313,7 @@ pub fn dopisz_dziennik(logi: &Path, tresc: &str) -> io::Result<()> {
 }
 
 /// `secrets.token_hex(ile)`: bajty z generatora losowego systemu.
-fn token_hex(ile: usize) -> Result<String, Blad> {
+pub(crate) fn token_hex(ile: usize) -> Result<String, Blad> {
     let mut bajty = vec![0u8; ile];
     getrandom::getrandom(&mut bajty)
         .map_err(|e| Blad::komunikat(Rodzaj::System, format!("brak losowych bajtów: {e}")))?;

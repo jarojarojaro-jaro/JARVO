@@ -432,11 +432,19 @@ fn lista_modeli(bajty: Vec<u8>) -> Result<Value, Blad> {
 
 /// Wpis `providers.local-ai` z ustawienia `d`; `lista` podana albo pobrana przez `modele(adres)`.
 pub fn wpis<I: Interfejs>(d: &Value, lista: Option<&Value>, i: &mut I) -> Result<Value, I::Blad> {
-    let adres = tekst_lub(pobierz(d, "adres")?, ADRES);
     let lista = match lista {
         Some(v) => v.clone(),
-        None => i.wywolaj_modele(&adres)?.unwrap_or_default(),
+        None => {
+            let adres = tekst_lub(pobierz(d, "adres")?, ADRES);
+            i.wywolaj_modele(&adres)?.unwrap_or_default()
+        }
     };
+    Ok(wpis_z_lista(d, lista)?)
+}
+
+/// Wpis `providers.local-ai` z ustawienia `d` i gotowej listy modeli.
+pub fn wpis_z_lista(d: &Value, lista: Value) -> Result<Value, Blad> {
+    let adres = tekst_lub(pobierz(d, "adres")?, ADRES);
     let nazwa = tekst_lub(pobierz(d, "nazwa")?, NAZWA);
     let mut w = Map::new();
     w.insert("name".to_owned(), Value::String(nazwa));

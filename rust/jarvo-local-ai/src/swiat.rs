@@ -18,9 +18,9 @@ use jarvo_logika_instalacji::lokalny_instalator::{
     self, BladHttp, BladL, BladUruchomienia, OpisProcesu, SpecHF, Sprzet, Swiat,
 };
 use jarvo_logika_instalacji::modele;
-use jarvo_logika_instalacji::nadzorca::{self, KanalZaleznosci};
+use jarvo_logika_instalacji::nadzorca;
 use jarvo_logika_instalacji::pobieracz::{self, OpcjeInstalacji, OpcjePobierania, WpisPliku};
-use jarvo_logika_instalacji::{instalator, lekki_profil, local_ai, przy_uzyciu, venvy};
+use jarvo_logika_instalacji::{instalator, local_ai, przy_uzyciu, venvy};
 
 #[derive(Debug)]
 pub struct ProcesLokalny {
@@ -191,49 +191,6 @@ fn normalizuj(blad: BladL) -> BladL {
             tekst,
         }) => BladL::Zewnetrzny(tekst),
         inne => inne,
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct SasiadLekki;
-
-impl lekki_profil::Sasiad for SasiadLekki {
-    type Blad = Blad;
-
-    fn token_hex(&mut self, n: usize) -> Result<String, Blad> {
-        let z = jarvo_kanal::zaleznosci();
-        let bajty = KanalZaleznosci::losowe_bajty(z.as_ref(), n)?;
-        let mut wynik = String::with_capacity(n * 2);
-        for bajt in bajty {
-            use std::fmt::Write as _;
-            let _ = write!(&mut wynik, "{bajt:02x}");
-        }
-        Ok(wynik)
-    }
-
-    fn nazwa_local_ai(&mut self) -> Result<String, Blad> {
-        Ok(local_ai::NAZWA.to_owned())
-    }
-
-    fn adres_local_ai(&mut self) -> Result<String, Blad> {
-        Ok(local_ai::ADRES.to_owned())
-    }
-
-    fn klucz_local_ai(&mut self) -> Result<String, Blad> {
-        Ok(local_ai::KLUCZ.to_owned())
-    }
-
-    fn ustawienie_local_ai(&mut self, u: &Uklad) -> Result<Value, Blad> {
-        Ok(local_ai::ustawienie(u))
-    }
-
-    fn model_zapasowy_local_ai(&mut self, u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-        Ok(Value::String(local_ai::model_zapasowy(u, d, lista)?))
-    }
-
-    fn wpis_local_ai(&mut self, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-        let mut i = crate::InterfejsLocalAi::pusty();
-        local_ai::wpis(d, lista, &mut i)
     }
 }
 

@@ -27,7 +27,6 @@ use jarvo_logika_instalacji::lokalny_instalator::{self, BladL};
 use jarvo_logika_instalacji::nadzorca::{self, RestartZaleznosci};
 use jarvo_logika_instalacji::telefon;
 
-use crate::swiat::SasiadLekki;
 pub use crate::swiat::SwiatLokalny;
 
 fn pisz_stdout(tekst: &str) -> Result<(), Blad> {
@@ -226,8 +225,8 @@ fn plan_wynik(wynik: Result<Value, BladL>) -> Result<PlanWynik, Blad> {
 
 #[derive(Debug)]
 pub(crate) struct InterfejsLocalAi {
-    /// Układ instalacji: ustawienie i klucz podłączonego serwera (brak przy samym składaniu wpisu).
-    u: Option<Uklad>,
+    /// Układ instalacji: ustawienie i klucz podłączonego serwera.
+    u: Uklad,
     env: HashMap<String, String>,
     pola: Value,
     app: PathBuf,
@@ -236,7 +235,7 @@ pub(crate) struct InterfejsLocalAi {
 impl InterfejsLocalAi {
     pub(crate) fn nowy(u: &Uklad, env: &HashMap<String, String>, pola: &Value, app: PathBuf) -> Self {
         InterfejsLocalAi {
-            u: Some(u.clone()),
+            u: u.clone(),
             env: env.clone(),
             pola: pola.clone(),
             app,
@@ -245,17 +244,8 @@ impl InterfejsLocalAi {
 
     pub(crate) fn z_ustawien(u: &Uklad, env: &[(String, String)]) -> Self {
         InterfejsLocalAi {
-            u: Some(u.clone()),
+            u: u.clone(),
             env: env.iter().cloned().collect(),
-            pola: Value::Null,
-            app: PathBuf::new(),
-        }
-    }
-
-    pub(crate) fn pusty() -> Self {
-        InterfejsLocalAi {
-            u: None,
-            env: HashMap::new(),
             pola: Value::Null,
             app: PathBuf::new(),
         }
@@ -303,11 +293,7 @@ impl local_ai::Interfejs for InterfejsLocalAi {
     }
 
     fn wywolaj_modele(&mut self, adres: &str) -> Result<Result<Value, BrakModeli>, Blad> {
-        let klucz = self
-            .u
-            .as_ref()
-            .map(|u| klucz_local_ai(&local_ai::ustawienie(u), &u.dane, adres))
-            .unwrap_or_default();
+        let klucz = klucz_local_ai(&local_ai::ustawienie(&self.u), &self.u.dane, adres);
         local_ai::modele(adres, local_ai::CZAS_S, &klucz, self)
     }
 
@@ -353,8 +339,7 @@ impl local_ai::Interfejs for InterfejsLocalAi {
     }
 
     fn wywolaj_lekki_zapewnij(&mut self, u: &Uklad, d: &Value, lista: &Value) -> Result<Value, Blad> {
-        let mut sasiad = SasiadLekki;
-        jarvo_logika_instalacji::lekki_profil::zapewnij(&mut sasiad, u, Some(d), Some(lista))
+        jarvo_logika_instalacji::lekki_profil::zapewnij(u, Some(d), Some(lista))
     }
 
     fn pisz(&mut self, tekst: &str) -> Result<(), Blad> {
@@ -456,11 +441,6 @@ pub fn swiat_procesu(u: &Uklad) -> SwiatLokalny {
 /// Klucze Local AI wszystkich profili (`local_ai::klucze`) z listą modeli podłączonego serwera.
 pub fn klucze(u: &Uklad) -> Result<Value, Blad> {
     local_ai::klucze(u, &mut InterfejsLocalAi::z_ustawien(u, &[]))
-}
-
-/// Wpis `providers.local-ai` z ustawienia `d`; bez `lista` modele podaje serwer, z zapisanym kluczem.
-pub fn wpis(u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-    local_ai::wpis(d, lista, &mut InterfejsLocalAi::z_ustawien(u, &[]))
 }
 
 /// Uruchamia model zapisany w `<stan>/llama-server.json` (nadzorca, systemd albo proces) i sprawdza jego odpowiedź.

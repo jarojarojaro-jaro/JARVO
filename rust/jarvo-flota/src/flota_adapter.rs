@@ -12,10 +12,9 @@ use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::{limit_czasu, sprawdz_przerwanie, system};
 use jarvo_logika_instalacji::flota::{self, OpcjeFloty, ZaleznosciFloty, ZaleznosciProfili};
 use jarvo_logika_instalacji::lekki_profil;
-use jarvo_logika_instalacji::local_ai;
 use jarvo_logika_instalacji::srodowisko;
 
-use crate::pomoc::{app_domyslny, env_z_wartosci, losowy_hex, pisz_linie};
+use crate::pomoc::{app_domyslny, env_z_wartosci, pisz_linie};
 
 /// `flota.zainstaluj_flote(u, env, bez_zrodel=...)`: build profili i instalacja floty, z domyślnym `log=print`.
 pub fn instaluj(u: &Uklad, env: &Value, bez_zrodel: &[String]) -> Result<Value, Blad> {
@@ -241,8 +240,7 @@ impl ZaleznosciFloty<Blad> for Floty {
     }
 
     fn lekki_profil_zapewnij(&mut self, u: &Uklad) -> Result<Value, Blad> {
-        let mut sasiad = SasiadLocalAi { u };
-        lekki_profil::zapewnij(&mut sasiad, u, None, None)
+        lekki_profil::zapewnij(u, None, None)
     }
 
     fn nakladka_floty(
@@ -254,42 +252,6 @@ impl ZaleznosciFloty<Blad> for Floty {
     ) -> Result<Option<String>, Blad> {
         let wynik = flota::nakladka_floty::<Blad>(u, env, log, flota::CZAS_PULL, przerwanie)?;
         Ok(wynik.map(|p| tekst_sciezki(&p)))
-    }
-}
-
-struct SasiadLocalAi<'a> {
-    u: &'a Uklad,
-}
-
-impl lekki_profil::Sasiad for SasiadLocalAi<'_> {
-    type Blad = Blad;
-
-    fn token_hex(&mut self, n: usize) -> Result<String, Blad> {
-        losowy_hex(n)
-    }
-
-    fn nazwa_local_ai(&mut self) -> Result<String, Blad> {
-        Ok(local_ai::NAZWA.to_owned())
-    }
-
-    fn adres_local_ai(&mut self) -> Result<String, Blad> {
-        Ok(local_ai::ADRES.to_owned())
-    }
-
-    fn klucz_local_ai(&mut self) -> Result<String, Blad> {
-        Ok(local_ai::KLUCZ.to_owned())
-    }
-
-    fn ustawienie_local_ai(&mut self, u: &Uklad) -> Result<Value, Blad> {
-        Ok(local_ai::ustawienie(u))
-    }
-
-    fn model_zapasowy_local_ai(&mut self, u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-        Ok(Value::String(local_ai::model_zapasowy(u, d, lista)?))
-    }
-
-    fn wpis_local_ai(&mut self, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-        jarvo_local_ai::wpis(self.u, d, lista)
     }
 }
 
