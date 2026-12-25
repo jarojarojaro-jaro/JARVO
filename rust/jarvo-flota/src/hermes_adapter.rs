@@ -71,10 +71,6 @@ impl Operacje<Blad> for HermesOp {
         jarvo_branding::patch(app, dist, brand)
     }
 
-    fn ma_konsole(&mut self) -> Result<bool, Blad> {
-        <hermes::Zwykle as Operacje<Blad>>::ma_konsole(&mut self.zwykle)
-    }
-
     fn przerwa_git_s(&mut self) -> Result<f64, Blad> {
         <hermes::Zwykle as Operacje<Blad>>::przerwa_git_s(&mut self.zwykle)
     }

@@ -99,8 +99,6 @@ pub const WZOR_SHA: &str = r"[0-9a-f]{40}";
 pub const WZOR_DODATEK: &str = r"[a-z0-9][a-z0-9._-]*";
 /// Wzór nazwy profilu Hermesa (jak hermes_cli/main.py).
 pub const WZOR_PROFIL: &str = r"[a-z0-9][a-z0-9_-]{0,63}";
-/// Wzór wiersza wersji z `hermes --version`.
-pub const WZOR_WERSJA: &str = r"Hermes Agent v(\d[\w.+-]*)";
 /// Wzór wersji w pieczęci instalacji.
 pub const WZOR_PIECZEC: &str = r"\d+\.\d+\.\d+";
 
@@ -115,7 +113,6 @@ static SIEC_GIT: LazyLock<FancyRegex> = LazyLock::new(|| {
 static SHA_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_SHA}\z")).unwrap());
 static DODATEK_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_DODATEK}\z")).unwrap());
 static PROFIL_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_PROFIL}\z")).unwrap());
-static WERSJA_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_WERSJA).unwrap());
 static PIECZEC_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_PIECZEC}\z")).unwrap());
 
 /// Środowisko procesu jako mapa klucz -> wartość (wartości są napisami, jak w `os.environ`).
@@ -231,8 +228,6 @@ pub trait Operacje<E: BladOperacji> {
     fn zalataj_dashboard(&mut self, _app: &Path, _dist: &Path, _brand: &Path) -> Result<(), E> {
         Err(Blad::komunikat(Rodzaj::Hermes, "brak natywnej łatki dashboardu").into())
     }
-    /// `_ma_konsole`: czy proces ma konsolę (Windows).
-    fn ma_konsole(&mut self) -> Result<bool, E>;
     /// `PRZERWA_GIT_S` z modułu.
     fn przerwa_git_s(&mut self) -> Result<f64, E>;
     /// `PRZERWA_PNPM_S` z modułu.
@@ -292,11 +287,6 @@ pub fn argv_hermesa(checkout: &Path, argumenty: &[String]) -> Vec<String> {
 /// `<program>/hermes/<commit[:12]>`: wersje obok siebie, `jarvo update` robi nowy katalog (H16, c4).
 pub fn katalog_checkoutu(u: &Uklad, commit: &str) -> PathBuf {
     dolacz(&dolacz(&u.program, "hermes"), &wycinek(commit, 12))
-}
-
-/// 8 znaków sha256 Pythona (ścieżka jak w `_ta_sama`) i reszty konfiguracji środowiska.
-pub fn skrot_srodowiska(python: &str, reszta: &[String]) -> Result<String, Blad> {
-    jarvo_fundament::skrot::skrot_srodowiska(python, reszta)
 }
 
 /// Ustawia zmienną; na Windows usuwa najpierw tę samą nazwę inną wielkością liter.
@@ -504,24 +494,6 @@ pub fn teraz() -> String {
     #[cfg(not(any(unix, windows)))]
     {
         String::new()
-    }
-}
-
-/// Argumenty uruchomienia procesu: na Windows creationflags, na POSIX nowa grupa procesów.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Uruchomienie {
-    Windows(u32),
-    Posix { start_new_session: bool },
-}
-
-/// `_uruchomienie` na podstawie wyniku `_ma_konsole`.
-pub fn uruchomienie(ma_konsole: bool) -> Uruchomienie {
-    if WINDOWS {
-        Uruchomienie::Windows(if ma_konsole { 0 } else { 0x0800_0000 })
-    } else {
-        Uruchomienie::Posix {
-            start_new_session: true,
-        }
     }
 }
 
@@ -2631,52 +2603,6 @@ pub fn zmienna(env: &EnvMap, nazwa: &str) -> String {
     String::new()
 }
 
-/// `wersja`: wersja Hermesa z `hermes -p default --version`, zawsze w HERMES_HOME Jarva.
-pub fn wersja<E: BladOperacji>(
-    checkout: &Path,
-    env: &EnvMap,
-    u: Option<&Uklad>,
-    op: &mut dyn Operacje<E>,
-) -> Result<String, E> {
-    let env = env.clone();
-    let dom = if let Some(u) = u {
-        tekst_sciezki(&u.dane)
-    } else {
-        let dom = zmienna(&env, "HERMES_HOME");
-        let korzen = zmienna(&env, "JARVO_ROOT");
-        if dom.is_empty() || korzen.is_empty() || !ta_sama(Path::new(&dom), &dolacz(Path::new(&korzen), "dane"))? {
-            return Err(E::from(blad_hermes(
-                "wersja(): HERMES_HOME spoza Jarva (ma być <JARVO_ROOT>/dane); użyj srodowisko.srodowisko(u) albo podaj u=.",
-            )));
-        }
-        dom
-    };
-    let env_cli = env_cli(&env, &dom, u);
-    let checkout = system::pathlib(checkout.as_os_str());
-    let python = op.hermes_python(&checkout)?;
-    let argv = argv_hermesa_z_python(
-        &python,
-        &["-p".to_owned(), "default".to_owned(), "--version".to_owned()],
-    );
-    let w = op.wywolaj(&argv, &env_cli, &checkout, "hermes --version", CZAS_CLI)?;
-    let wersja = if w.returncode == 0 {
-        WERSJA_WZOR
-            .captures(&w.stdout)
-            .and_then(|m| m.get(1))
-            .map(|m| m.as_str().to_owned())
-    } else {
-        None
-    };
-    if w.returncode != 0 || wersja.is_none() {
-        return Err(E::from(blad_hermes(format!(
-            "hermes --version: kod {}, brak wersji w odpowiedzi:\n{}",
-            w.returncode,
-            koncowka(&[&w.stdout, &w.stderr], 8)
-        ))));
-    }
-    Ok(wersja.unwrap_or_default())
-}
-
 /// Implementacja `Operacje` bez Pythona: prawdziwe procesy, zegar i zamek.
 #[derive(Debug)]
 pub struct Zwykle {
@@ -2762,10 +2688,6 @@ impl Operacje<Blad> for Zwykle {
         let mut op = Zwykle { app: self.app.clone() };
         let mut przerwanie = || -> Result<(), Blad> { Ok(()) };
         dist_jarva_core(u, dist, brand, &self.app, &mut przerwanie, &mut op, log)
-    }
-
-    fn ma_konsole(&mut self) -> Result<bool, Blad> {
-        Ok(ma_konsole())
     }
 
     fn przerwa_git_s(&mut self) -> Result<f64, Blad> {
@@ -2992,10 +2914,6 @@ mod testy {
             _log: &mut dyn FnMut(&str) -> Result<(), Blad>,
         ) -> Result<PathBuf, Blad> {
             Ok(self.dist_zwrot.clone().unwrap_or_else(|| dist.to_path_buf()))
-        }
-
-        fn ma_konsole(&mut self) -> Result<bool, Blad> {
-            Ok(false)
         }
 
         fn windows(&mut self) -> Result<bool, Blad> {
@@ -3328,13 +3246,6 @@ mod testy {
                     stderr: String::new(),
                 });
             }
-            if argv.iter().any(|a| a == "--version") {
-                return Ok(Wynik {
-                    returncode: 0,
-                    stdout: "Hermes Agent v0.21.5 (2026.9.24) · upstream 266a8731\n".to_owned(),
-                    stderr: String::new(),
-                });
-            }
             Ok(Wynik {
                 returncode: 0,
                 stdout: String::new(),
@@ -3361,10 +3272,6 @@ mod testy {
             _log: &mut dyn FnMut(&str) -> Result<(), Blad>,
         ) -> Result<PathBuf, Blad> {
             Ok(dist.to_path_buf())
-        }
-
-        fn ma_konsole(&mut self) -> Result<bool, Blad> {
-            Ok(false)
         }
 
         fn przerwa_git_s(&mut self) -> Result<f64, Blad> {
@@ -3401,7 +3308,7 @@ mod testy {
     }
 
     #[test]
-    fn argv_katalog_i_skrot_srodowiska() {
+    fn argv_i_katalog_checkoutu() {
         let t = Katalog::nowy();
         let checkout = t.sciezka().join("h");
         let python = srodowisko::hermes_python(&checkout);
@@ -3426,13 +3333,6 @@ mod testy {
             katalog_checkoutu(&u, COMMIT),
             u.program.join("hermes").join(&COMMIT[..12])
         );
-        let a = skrot_srodowiska("python3", &["cpu".into()]).unwrap();
-        let b = skrot_srodowiska("python3", &["cpu".into()]).unwrap();
-        let c = skrot_srodowiska("python3", &["cuda".into()]).unwrap();
-        assert_eq!(a.len(), 8);
-        assert!(a.chars().all(|z| z.is_ascii_hexdigit()));
-        assert_eq!(a, b);
-        assert_ne!(a, c);
     }
 
     #[test]
@@ -3526,24 +3426,9 @@ mod testy {
     }
 
     #[test]
-    fn teraz_koncowka_uruchomienie_i_ma_konsole() {
+    fn teraz_i_koncowka() {
         let teraz_s = teraz();
         assert!(teraz_s.len() >= 19 && teraz_s.contains('T'), "{teraz_s}");
-        assert_eq!(
-            uruchomienie(false),
-            if WINDOWS {
-                Uruchomienie::Windows(0x0800_0000)
-            } else {
-                Uruchomienie::Posix {
-                    start_new_session: true,
-                }
-            }
-        );
-        if WINDOWS {
-            assert_eq!(uruchomienie(true), Uruchomienie::Windows(0));
-        } else {
-            assert!(!ma_konsole());
-        }
         let tekst = "pierwsza\nhttps://ktos:tajny@example.invalid/r\ntrzecia\n\nczwarta\n";
         let k = koncowka(&[tekst], 2);
         assert_eq!(k, "    trzecia\n    czwarta");
@@ -4477,28 +4362,6 @@ mod testy {
                 profil = p;
                 reszta.drain(i..i + 2);
             }
-            if reszta.iter().any(|a| a == "--version") {
-                let mut stan = Map::new();
-                let plik = self.plik(env, &profil);
-                if let Ok(tekst) = fs::read_to_string(&plik)
-                    && let Ok(Value::Object(m)) = jarvo_fundament::json::loads(&tekst)
-                {
-                    stan = m;
-                }
-                let mut wynik = String::from("Hermes Agent v0.21.5 (2026.9.24) · upstream 266a8731\n");
-                let updates = stan
-                    .get("updates.check")
-                    .cloned()
-                    .unwrap_or_else(|| self.domyslne.get("updates.check").cloned().unwrap_or(json!(true)));
-                if prawdziwa(&updates) {
-                    wynik.push_str("Update available: 3 commits behind — run 'hermes update'\n");
-                }
-                return Ok(Wynik {
-                    returncode: 0,
-                    stdout: wynik,
-                    stderr: String::new(),
-                });
-            }
             let idx = reszta.iter().position(|a| a == "config");
             let Some(idx) = idx else {
                 return Ok(Wynik {
@@ -4586,10 +4449,6 @@ mod testy {
             Ok(dist.to_path_buf())
         }
 
-        fn ma_konsole(&mut self) -> Result<bool, Blad> {
-            Ok(false)
-        }
-
         fn przerwa_git_s(&mut self) -> Result<f64, Blad> {
             Ok(0.0)
         }
@@ -4624,7 +4483,7 @@ mod testy {
     }
 
     #[test]
-    fn konfiguracja_bezpieczna_i_wersja() {
+    fn konfiguracja_bezpieczna_wartosci_i_bledy() {
         let t = Katalog::nowy();
         let u = uklad_z(&t.sciezka().join("j"));
         fs::create_dir_all(&u.dane).unwrap();
@@ -4685,17 +4544,6 @@ mod testy {
         let blad = konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &["brak".into()], &mut op).unwrap_err();
         assert!(blad.to_string().contains("Nie ma profilu brak"), "{blad}");
         assert_eq!(op.wolania.len(), przed);
-
-        let env = env_pary(&[
-            ("HERMES_HOME", &tekst_sciezki(&u.dane)),
-            ("JARVO_ROOT", &tekst_sciezki(&u.root)),
-        ]);
-        let mut opw = OpKonfiguracja::nowy(&t);
-        assert_eq!(wersja(&checkout, &env, None, &mut opw).unwrap(), "0.21.5");
-        let zle = env_pary(&[("HERMES_HOME", "/prywatny"), ("JARVO_ROOT", &tekst_sciezki(&u.root))]);
-        let blad = wersja(&checkout, &zle, None, &mut opw).unwrap_err();
-        assert!(blad.to_string().contains("HERMES_HOME spoza Jarva"), "{blad}");
-        assert_eq!(wersja(&checkout, &zle, Some(&u), &mut opw).unwrap(), "0.21.5");
     }
 
     #[test]
@@ -4779,7 +4627,6 @@ mod testy {
         drop(b2);
         let _ = op.env_procesu().unwrap();
         let _ = op.python().unwrap();
-        assert!(!op.ma_konsole().unwrap());
     }
 
     #[cfg(unix)]
