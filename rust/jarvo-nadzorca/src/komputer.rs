@@ -10,51 +10,13 @@ use serde_json::Value;
 
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona, wczytaj_json};
-use jarvo_fundament::sciezki::{Uklad, WINDOWS};
+use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_logika_instalacji::nadzorca;
-
-const MAKS_GNIAZDA: usize = 100;
+use jarvo_logika_komputera::komputer_kanal;
 
 pub(crate) fn nakladka_bramki(u: &Uklad, app: &Path) -> Result<(), Blad> {
     jarvo_logika_komputera::komputer::nakladka_bramki(u, app).map(|_| ())
-}
-
-fn dlugosc_bajtow(p: &Path) -> usize {
-    p.as_os_str().as_encoded_bytes().len()
-}
-
-fn adres_ster(u: &Uklad) -> PathBuf {
-    let skrot = nadzorca::skrot(&u.root);
-    if WINDOWS {
-        return PathBuf::from(format!("\\\\.\\pipe\\jarvo-komputer-ster-{skrot}"));
-    }
-    let katalog = u.stan.join("komputer");
-    let p = katalog.join("ster.sock");
-    if dlugosc_bajtow(&p) <= MAKS_GNIAZDA {
-        return p;
-    }
-    let uid = {
-        #[cfg(unix)]
-        {
-            // SAFETY: getuid nie przyjmuje argumentów i nie zmienia pamięci.
-            unsafe { libc::getuid() }
-        }
-        #[cfg(not(unix))]
-        {
-            0u32
-        }
-    };
-    let bazy = [std::env::temp_dir(), PathBuf::from("/tmp")];
-    for baza in &bazy {
-        let p = baza.join(format!("jarvo-{uid}-{skrot}-k")).join("ster.sock");
-        if dlugosc_bajtow(&p) <= MAKS_GNIAZDA {
-            return p;
-        }
-    }
-    PathBuf::from("/tmp")
-        .join(format!("jarvo-{uid}-{skrot}-k"))
-        .join("ster.sock")
 }
 
 fn pid_uslugi(u: &Uklad) -> Option<i64> {
@@ -148,7 +110,7 @@ pub(crate) fn dziala(u: &Uklad) -> Result<bool, Blad> {
     if pid_uslugi(u).is_none() {
         return Ok(false);
     }
-    let adres = adres_ster(u);
+    let adres = PathBuf::from(komputer_kanal::adres(&u.root, "ster")?);
     let zadanie = serde_json::json!({"polecenie": "stan"});
     match zapytaj_komputer(&adres, &zadanie, 5.0) {
         Ok(odp) => Ok(odp.get("ok").is_some_and(prawdziwa)),

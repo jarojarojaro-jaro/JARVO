@@ -21,7 +21,6 @@ use jarvo_build::util::rowne_py;
 use jarvo_fundament::Blad;
 use jarvo_fundament::blad::Rodzaj;
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_fundament::skrot::sha256_hex;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_logika_instalacji::nadzorca;
 use jarvo_fundament::otoczenie::Proces;
@@ -45,7 +44,6 @@ const TEKSTOWE: [&str; 8] = [
     "form",
     "internal frame",
 ];
-const MAKS_GNIAZDA: usize = 100;
 const BUFOR: usize = 1 << 16;
 const MAKS_ODPOWIEDZI: usize = 16 << 20;
 
@@ -278,62 +276,8 @@ fn tekst_setu(zbior: &HashSet<String>) -> String {
 
 // ---------------------------------------------------------------- kanał usługi Komputera
 
-fn skrot_k(root: &Path) -> String {
-    let p = system::rozwin_dom(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
-    let p = system::realpath(p.as_os_str()).unwrap_or(p);
-    let p = system::pathlib(p.as_os_str());
-    let norm = system::normcase(p.as_os_str());
-    let hex = sha256_hex(norm.to_string_lossy().as_bytes());
-    hex.chars().take(16).collect()
-}
-
 fn katalog_stanu(root: &Path) -> PathBuf {
     system::pathlib(root.as_os_str()).join("stan").join("komputer")
-}
-
-fn dlugosc_sciezki(p: &Path) -> usize {
-    p.as_os_str().as_encoded_bytes().len()
-}
-
-fn katalog_tymczasowy() -> PathBuf {
-    let p = std::env::temp_dir();
-    match system::abspath(p.as_os_str()) {
-        Ok(abs) => system::pathlib(abs.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
-    }
-}
-
-#[cfg(unix)]
-fn uid_uzytkownika() -> u32 {
-    // SAFETY: getuid nie przyjmuje argumentów i nie może zawieść.
-    unsafe { libc::getuid() }
-}
-
-#[cfg(not(unix))]
-fn uid_uzytkownika() -> u32 {
-    0
-}
-
-fn adres_kanalu(root: &Path, nazwa: &str) -> String {
-    let skrot = skrot_k(root);
-    if sciezki::WINDOWS {
-        return format!(r"\\.\pipe\jarvo-komputer-{nazwa}-{skrot}");
-    }
-    let p = katalog_stanu(root).join(format!("{nazwa}.sock"));
-    if dlugosc_sciezki(&p) <= MAKS_GNIAZDA {
-        return p.to_string_lossy().into_owned();
-    }
-    let uid = uid_uzytkownika();
-    let mut ostatni = p;
-    for baza in [katalog_tymczasowy(), PathBuf::from("/tmp")] {
-        let katalog = system::pathlib(baza.join(format!("jarvo-{uid}-{skrot}-k")).as_os_str());
-        let p2 = system::pathlib(katalog.join(format!("{nazwa}.sock")).as_os_str());
-        if dlugosc_sciezki(&p2) <= MAKS_GNIAZDA {
-            return p2.to_string_lossy().into_owned();
-        }
-        ostatni = p2;
-    }
-    ostatni.to_string_lossy().into_owned()
 }
 
 fn pid_uslugi(root: &Path) -> Option<i64> {
@@ -554,7 +498,7 @@ fn ster(root: &Path, polecenie: &str, wlasciciel: bool, kw: Vec<(&str, Value)>) 
     if wlasciciel {
         mapa_polecenia.insert("token".to_owned(), Value::String(token_wlasciciela(root)?));
     }
-    let adres = adres_kanalu(root, "ster");
+    let adres = jarvo_logika_komputera::komputer_kanal::adres(root, "ster").map_err(BladSkryptu::z_blad)?;
     let pid = pid_uslugi(root);
     zapytaj_kanalu(
         &adres,
