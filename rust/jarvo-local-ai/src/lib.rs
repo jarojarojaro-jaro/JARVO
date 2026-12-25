@@ -575,6 +575,34 @@ pub fn sprawdz_hf(u: &Uklad, link: &str) -> Result<Value, BladL> {
     lokalny_instalator::sprawdz_hf(&mut swiat_procesu(u), link, None, None)
 }
 
+/// Pobiera silnik i model (`model_id` z katalogu albo link `hf`), uruchamia serwer i podpina go do Jarva. `postep`
+/// dostaje `{etap, opis, opis_en, pobrano, razem, procent}` przy każdej porcji danych.
+pub fn zainstaluj(
+    u: &Uklad,
+    app: &Path,
+    model_id: &str,
+    hf: &str,
+    kwantyzacja: &str,
+    domyslny: bool,
+    postep: &mut dyn FnMut(Value) -> Result<(), BladL>,
+) -> Result<Value, BladL> {
+    lokalny_instalator::zainstaluj(
+        &mut swiat_procesu(u),
+        u,
+        app,
+        None,
+        model_id,
+        hf,
+        kwantyzacja,
+        domyslny,
+        false,
+        Some(postep),
+        true,
+        None,
+        &mut || Ok(()),
+    )
+}
+
 /// Samonaprawa serwera modelu: lżejsze okno albo KV i restart, najwyżej raz na 10 min.
 pub fn samonapraw_serwer(u: &Uklad, powod: &str) -> Result<Option<Value>, BladL> {
     lokalny_instalator::samonapraw_serwer(&mut swiat_procesu(u), u, powod, None, None, 600.0, &mut || Ok(()))
@@ -674,7 +702,12 @@ mod testy {
         const NAZWA: &str = "testy::status_podaje_klucz_a_odrzucony_nazywa_po_imieniu";
         if let Some(root) = std::env::var_os("JARVO_PROBA_STATUS") {
             let u = uklad(Path::new(&root));
-            polecenie(&u, &HashMap::new(), &serde_json::json!({"local_ai_polecenie": "status"})).unwrap();
+            polecenie(
+                &u,
+                &HashMap::new(),
+                &serde_json::json!({"local_ai_polecenie": "status"}),
+            )
+            .unwrap();
             return;
         }
         let t = jarvo_fundament::testowe::Katalog::nowy();
