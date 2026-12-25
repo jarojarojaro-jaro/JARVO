@@ -819,9 +819,9 @@ fn karta_z_bazy(db: &Path, task_id: &str, hermes: &Hermes<'_>) -> Map<String, Va
 }
 
 /// `karta_zamknieta`: raporty z `out/` zamkniętej karty do `zrodla/karty/` i szkic w skrzynce.
-/// Błędy nie psują karty (jak w oryginale); wynikiem jest `null`.
+/// Błąd wraca do styku, który zapisuje go w logu: karta jest już zamknięta, a brak jej szkicu ma być widać.
 pub fn karta_zamknieta(home: &Path, args: &Value, hermes: &Hermes<'_>) -> Result<Value, Blad> {
-    let _ = karta_zamknieta_wewn(home, args, hermes);
+    karta_zamknieta_wewn(home, args, hermes)?;
     Ok(Value::Null)
 }
 
@@ -997,7 +997,7 @@ impl Drop for BlokadaKompilacji {
 /// z pustym obiektem argumentów konstruktora (domyślne limity, `na_sucho = false`).
 /// Cienki styk Pythona woła to w tle (`spawn_context_thread`), bo przebieg może trwać.
 pub fn tik_kompilacji(home: &Path, hermes: &Hermes<'_>) -> Result<Value, Blad> {
-    let _ = tik_kompilacji_wewn(home, hermes);
+    tik_kompilacji_wewn(home, hermes)?;
     Ok(Value::Null)
 }
 

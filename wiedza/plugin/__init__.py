@@ -341,13 +341,21 @@ class SkarbiecProvider(MemoryProvider):
 
 
 def karta_zamknieta(task_id="", profile_name="", board="", assignee="", run_id=None, summary="", **_):
-    _hak("karta_zamknieta", task_id=task_id, profile_name=profile_name, board=board,
-         assignee=assignee, run_id=run_id, summary=summary)
+    try:
+        _hak("karta_zamknieta", task_id=task_id, profile_name=profile_name, board=board,
+             assignee=assignee, run_id=run_id, summary=summary)
+    except Exception as e:  # noqa: BLE001  karta jest już zamknięta, a brak jej szkicu musi być widoczny w logu
+        logger.warning("jarvo-wiedza: karta %s bez szkicu w skarbcu: %s", task_id, e)
 
 
 def tik_kompilacji(**_):
-    spawn_context_thread(lambda: _hak("tik_kompilacji", {**_HERMES, "model": _model_kompilacji}),
-                         name="jarvo-wiedza-kompilacja").start()
+    def bieg():
+        try:
+            _hak("tik_kompilacji", {**_HERMES, "model": _model_kompilacji})
+        except Exception as e:  # noqa: BLE001  następny tik spróbuje znowu
+            logger.warning("jarvo-wiedza: kompilacja skarbca: %s", e)
+
+    spawn_context_thread(bieg, name="jarvo-wiedza-kompilacja").start()
 
 
 def straznik(tool_name="", args=None, task_id="", session_id="", turn_id="", **_):

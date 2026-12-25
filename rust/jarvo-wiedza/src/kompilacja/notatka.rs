@@ -21,6 +21,7 @@ use crate::szukanie::{self, Szukanie};
 
 use super::pomoc;
 use super::tekst;
+use super::{AKTUALIZACJA, SPRZECZNOSC};
 use super::{
     BladZapisu, KANDYDATOW, KANDYDATOW_FOLDERU, KANDYDATOW_LUSTRA, Kompilacja, LIMIT_TRESCI, MAX_LINKOW, MIN_ALIASU,
     PELNA_TRESC_KANDYDATOW, PODOBNY_TYTUL, Szkic,
@@ -747,7 +748,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 Some(Value::String(s)) => s.as_str(),
                 _ => "",
             };
-            if decyzja != "aktualizacja" && decyzja != "sprzecznosc" {
+            if decyzja != AKTUALIZACJA && decyzja != SPRZECZNOSC {
                 continue;
             }
             let prop_s = tekst::tekst_lub_pusty(wm.get("sciezka"));
@@ -896,7 +897,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 continue;
             };
             let decyzja = tekst::tekst_lub_pusty(wm.get("decyzja"));
-            if decyzja == "aktualizacja" || decyzja == "sprzeczosc" {
+            if decyzja == AKTUALIZACJA || decyzja == SPRZECZNOSC {
                 cele.insert(tekst::prop_sciezki(wm));
             } else if decyzja == "nowa" {
                 let sciezka = self.sciezka_nowej(wm, szkic)?;
@@ -1035,7 +1036,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         } else {
             false
         };
-        if (decyzja == "aktualizacja" || decyzja == "sprzecznosc") && (!cel_istnieje || cel_hub) {
+        if (decyzja == AKTUALIZACJA || decyzja == SPRZECZNOSC) && (!cel_istnieje || cel_hub) {
             decyzja = "nowa".to_owned();
         }
         let zakres = self.zakres(szkic)?;

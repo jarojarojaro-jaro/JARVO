@@ -21,7 +21,7 @@ use crate::tematy::{self, Temat, Wpis, numer, trafione_frazy};
 use crate::wyciag::{cytaty_linii, ma_dopisek, ma_pole_cytatu, numer_sekcji};
 
 use super::tekst::{self, normalizuj_spacje, rdzenie, skroc, szczegoly, zdania};
-use super::{BladZapisu, Kompilacja, NOWY_TEMAT, SLOWA, Szkic, TEMAT_PROSBY};
+use super::{AKTUALIZACJA, BladZapisu, Kompilacja, NOWY_TEMAT, SLOWA, SPRZECZNOSC, Szkic, TEMAT_PROSBY};
 
 /// Limit odpowiedzi modelu, gdy oddaje wpisy do tematów.
 pub(super) const TOKENY_TEMATOW: i64 = 8000;
@@ -505,7 +505,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     /// Wynik modelu dotyczy głównego tematu: decyzja „temat” albo aktualizacja wprost jego notatki.
     pub(super) fn wynik_tematu(&self, w: &Map<String, Value>) -> Result<Option<String>, Blad> {
         let d = w.get("decyzja").and_then(Value::as_str).unwrap_or("");
-        if d == "temat" || d == "aktualizacja" || d == "sprzecznosc" {
+        if d == "temat" || d == AKTUALIZACJA || d == SPRZECZNOSC {
             self.sciezka_tematu(w, "sciezka")
         } else {
             Ok(None)

@@ -35,7 +35,9 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::szukanie;
 
-pub const DECYZJE: [&str; 5] = ["nowa", "aktualizacja", "sprzecznosc", "odrzuc", "temat"];
+pub const AKTUALIZACJA: &str = "aktualizacja";
+pub const SPRZECZNOSC: &str = "sprzecznosc";
+pub const DECYZJE: [&str; 5] = ["nowa", AKTUALIZACJA, SPRZECZNOSC, "odrzuc", "temat"];
 pub const LIMIT_SZKICOW: usize = 40;
 pub const LIMIT_NOTATEK: usize = 60;
 pub const LIMIT_TRESCI: usize = 6000;
