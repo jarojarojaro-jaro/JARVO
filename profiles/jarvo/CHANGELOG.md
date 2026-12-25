@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Ponowne podanie klucza poprzedniego dostawcy modeli przełącza na niego agentów z powrotem, a nie tylko tak mówi.
 - Serwer modeli z kluczem działa w panelu: sprawdzenia i lista modeli podają zapisany klucz, a ponowne podłączenie go nie gubi.
 - Serwer modeli z kluczem: `jarvo local-ai status` podaje zapisany klucz, a przy złym mówi o kluczu, nie „serwer nie odpowiada”.
 - Gdy lista zadań agentów jest nieczytelna, zmiana modelu lokalnego nie restartuje bramy w środku ich pracy.
