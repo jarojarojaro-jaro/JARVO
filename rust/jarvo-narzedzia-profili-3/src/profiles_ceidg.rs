@@ -25,6 +25,7 @@ use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wartosc_cyf
 use jarvo_fundament::otoczenie::Otoczenie;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
+use jarvo_logika_instalacji::nadzorca::czas_lokalny_w;
 
 /// Adresy API CEIDG v3: produkcja i środowisko testowe.
 pub const API: [(&str, &str); 2] = [
@@ -394,62 +395,6 @@ pub fn dzis_lokalny() -> Data {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        let (rok, miesiac, dzien) = cywil_z_dni(sek.div_euclid(86_400));
-        Data { rok, miesiac, dzien }
-    }
-}
-
-#[cfg(windows)]
-fn czas_z_systemtime(st: &windows_sys::Win32::Foundation::SYSTEMTIME) -> i64 {
-    let rok = i32::from(st.wYear);
-    let miesiac = u32::from(st.wMonth);
-    let dzien = u32::from(st.wDay);
-    let dni = dni_z_cywilu(rok, miesiac, dzien);
-    dni * 86_400 + i64::from(st.wHour) * 3600 + i64::from(st.wMinute) * 60 + i64::from(st.wSecond)
-}
-
-#[cfg(windows)]
-fn czas_lokalny_windows() -> i64 {
-    use windows_sys::Win32::Foundation::SYSTEMTIME;
-    use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
-    // SAFETY: zerowa struktura SYSTEMTIME jest poprawna przed wypełnieniem.
-    let mut lokalny: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    // SAFETY: GetLocalTime wypełnia podaną lokalną strukturę SYSTEMTIME.
-    unsafe { GetLocalTime(&mut lokalny) };
-    // SAFETY: zerowa struktura SYSTEMTIME jest poprawna przed wypełnieniem.
-    let mut utc: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    // SAFETY: GetSystemTime wypełnia podaną strukturę UTC.
-    unsafe { GetSystemTime(&mut utc) };
-    czas_z_systemtime(&lokalny) - czas_z_systemtime(&utc)
-}
-
-fn data_z_epoch_lokalny(sek: i64) -> Data {
-    #[cfg(unix)]
-    {
-        // SAFETY: wskaźnik na lokalny time_t i lokalną strukturę tm.
-        unsafe {
-            let t = sek as libc::time_t;
-            let mut tm: libc::tm = std::mem::zeroed();
-            if libc::localtime_r(&t, &mut tm).is_null() {
-                let (rok, miesiac, dzien) = cywil_z_dni(sek.div_euclid(86_400));
-                return Data { rok, miesiac, dzien };
-            }
-            Data {
-                rok: tm.tm_year + 1900,
-                miesiac: (tm.tm_mon + 1) as u32,
-                dzien: tm.tm_mday as u32,
-            }
-        }
-    }
-    #[cfg(windows)]
-    {
-        let roznica = czas_lokalny_windows();
-        let zaokraglona = ((roznica as f64 / 60.0).round() as i64) * 60;
-        let (rok, miesiac, dzien) = cywil_z_dni((sek + zaokraglona).div_euclid(86_400));
-        Data { rok, miesiac, dzien }
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
         let (rok, miesiac, dzien) = cywil_z_dni(sek.div_euclid(86_400));
         Data { rok, miesiac, dzien }
     }
@@ -1542,7 +1487,7 @@ pub fn z_pliku(plik: &str) -> Result<WynikPliku, BladCeidg> {
         Ok(d) => d.as_secs() as i64,
         Err(e) => -(e.duration().as_secs() as i64),
     };
-    let stan = data_z_epoch_lokalny(sek).iso();
+    let stan = czas_lokalny_w(sek, "%Y-%m-%d");
     Ok((wpisy, stan))
 }
 
