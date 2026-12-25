@@ -573,12 +573,12 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
             dane.insert("odcisk_wysylki".to_owned(), Value::String(podpis.to_owned()));
         }
         let home = stan.rej.home();
-        let cytaty = wklejki::rozpoznaj(home, db, &body.tekst);
+        let adresat = wklejki::nazwa_rozmowcy(db, &wid).unwrap_or_else(|| agent.clone());
+        let cytaty = wklejki::rozpoznaj(home, db, &body.tekst, Some(&adresat));
         let prosba = if cytaty.is_empty() {
             Cow::Borrowed(body.tekst.as_str())
         } else {
             dane.extend(wklejki::do_danych(&body.tekst, &cytaty));
-            let adresat = wklejki::nazwa_rozmowcy(db, &wid).unwrap_or_else(|| agent.clone());
             Cow::Owned(wklejki::dla_agenta(home, &body.tekst, &cytaty, &adresat))
         };
         let rola = p

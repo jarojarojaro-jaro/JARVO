@@ -2134,16 +2134,16 @@ fn wyslij_zapisz_sync(
         }
         // wklejone wiadomości agentów: agent dostaje je jako cytat, a pamięć i szukanie biorą tylko słowa właściciela
         let home = ctx.stan.rej.home();
-        let cytaty = wklejki::rozpoznaj(home, db, &ctx.body.tekst);
+        let rozmowca = wklejki::nazwa_rozmowcy(db, ctx.wid);
+        let cytaty = wklejki::rozpoznaj(home, db, &ctx.body.tekst, rozmowca.as_deref());
         let cytaty_tresci = if cytaty.is_empty() {
             Vec::new()
         } else {
-            wklejki::rozpoznaj(home, db, &tresc)
+            wklejki::rozpoznaj(home, db, &tresc, rozmowca.as_deref())
         };
         if !cytaty.is_empty() {
             dane.extend(wklejki::do_danych(&ctx.body.tekst, &cytaty));
         }
-        let rozmowca = wklejki::nazwa_rozmowcy(db, ctx.wid);
         let mut nowe: Vec<Map<String, Value>> = Vec::new();
         let mut dolaczyli: Vec<Map<String, Value>> = Vec::new();
         let guard = db.tx_wejscie(&mut *k)?;
@@ -3167,7 +3167,7 @@ async fn szkic(State(stan): State<Stan>, request: Request) -> Response {
             znany.then(|| {
                 let db = stan_klon.rej.db().ok();
                 let cytaty = db
-                    .map(|db| wklejki::rozpoznaj(stan_klon.rej.home(), &db, &tekst))
+                    .map(|db| wklejki::rozpoznaj(stan_klon.rej.home(), &db, &tekst, None))
                     .unwrap_or_default();
                 if cytaty.is_empty() {
                     tekst

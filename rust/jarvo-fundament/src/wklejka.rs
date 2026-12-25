@@ -374,12 +374,18 @@ pub fn rozpoznaj(wiadomosc: &str, zrodla: &[Zrodlo], nazwy: &[String]) -> Vec<Cy
         nazwy,
         &mut cytaty,
     );
-    let cytaty = scal(wiadomosc, cytaty);
-    // sama krótka wklejka bez dopisku to wybór („biorę tę opcję”), a nie cudzy tekst do skomentowania
-    if cytaty.len() == 1 && wiadomosc.chars().count() <= MAX_WYBORU && bez_cytatow(wiadomosc, &cytaty).is_empty() {
-        return Vec::new();
-    }
-    cytaty
+    scal(wiadomosc, cytaty)
+}
+
+/// Sama krótka wklejka słów adresata, bez dopisku, to wybór właściciela („biorę tę opcję”), a nie cytat: wtedy lista
+/// wraca pusta. Wklejone słowa kogoś innego zostają cytatem, bo adresat ma je dopiero przeczytać.
+pub fn bez_wyboru(wiadomosc: &str, cytaty: Vec<Cytat>, adresat: Option<&str>) -> Vec<Cytat> {
+    let wybor = cytaty.len() == 1
+        && adresat.is_some()
+        && cytaty[0].kto.as_deref() == adresat
+        && wiadomosc.chars().count() <= MAX_WYBORU
+        && bez_cytatow(wiadomosc, &cytaty).is_empty();
+    if wybor { Vec::new() } else { cytaty }
 }
 
 struct Wiadomosc<'a> {
@@ -819,15 +825,28 @@ mod testy {
             "sprawdź czy znalazłem 11 nowych darmowych ofert, w tym te bez karty, i daj znać",
             "tak",
             "https://a.pl/r?dlugi=adres&ktory=padl&u=obu&stron=tak",
-            // wklejona w całości opcja agenta to wybór właściciela
-            "Photos load twice as fast as before.",
-            "2. Photos load twice as fast as before.",
         ] {
             assert_eq!(podzial(w), (vec![], w.to_owned()));
         }
         // dopisek zaczyna się tym samym słowem, co dalszy ciąg wiadomości agenta
         let (_, w) = podzial("Photos load twice as fast as before. Kate knows about it already");
         assert_eq!(w, "Kate knows about it already");
+    }
+
+    #[test]
+    fn sama_wklejka_slow_adresata_to_wybor_a_cudza_zostaje_cytatem() {
+        let nazwy = ["Jarvo".to_owned(), "Operator".to_owned()];
+        for w in ["Photos load twice as fast as before.", "2. Photos load twice as fast as before."] {
+            let cytaty = || rozpoznaj(w, &zrodla(), &nazwy);
+            assert_eq!(cytaty().len(), 1, "{w}");
+            assert!(bez_wyboru(w, cytaty(), Some("Operator")).is_empty(), "{w}");
+            // ta sama wklejka wysłana do innego agenta albo bez znanego adresata to dalej cudze słowa
+            assert_eq!(bez_wyboru(w, cytaty(), Some("Jarvo")).len(), 1, "{w}");
+            assert_eq!(bez_wyboru(w, cytaty(), None).len(), 1, "{w}");
+        }
+        let z_dopiskiem = "Photos load twice as fast as before. super";
+        let cytaty = rozpoznaj(z_dopiskiem, &zrodla(), &nazwy);
+        assert_eq!(bez_wyboru(z_dopiskiem, cytaty, Some("Operator")).len(), 1);
     }
 
     #[test]

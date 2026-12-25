@@ -154,14 +154,15 @@ fn chwila_teraz() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
-/// Wklejone kawałki tekstu, który właściciel właśnie pisze albo wysyła.
-pub(crate) fn rozpoznaj(home: &Path, db: &Rozmowy<BazaSqlite>, tekst: &str) -> Vec<Cytat> {
+/// Wklejone kawałki tekstu, który właściciel właśnie pisze albo wysyła. `adresat`: nazwa rozmówcy, do którego idzie
+/// wiadomość; sama krótka wklejka jego słów to wybór właściciela, a nie cytat.
+pub(crate) fn rozpoznaj(home: &Path, db: &Rozmowy<BazaSqlite>, tekst: &str, adresat: Option<&str>) -> Vec<Cytat> {
     if !wklejka::moze_miec_cytat(tekst) {
         return Vec::new();
     }
     let mut p = PAMIEC.lock().unwrap_or_else(|e| e.into_inner());
     p.odswiez(home, db, chwila_teraz());
-    wklejka::rozpoznaj(tekst, &p.teksty, &p.nazwy)
+    wklejka::bez_wyboru(tekst, wklejka::rozpoznaj(tekst, &p.teksty, &p.nazwy), adresat)
 }
 
 /// Pola `dane` wpisu: cytaty z miejscem w jednostkach JavaScriptu (dla panelu) i same słowa właściciela (dla pamięci).
