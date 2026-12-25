@@ -11,7 +11,6 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -23,7 +22,6 @@ use serde_json::{Map, Value};
 use crate::limity_resety;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, prawdziwa, repr_float, tekst_pythona, typ_pythona};
-use jarvo_fundament::proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{nazwa_path, tekst_sciezki, zlacz, zlacz_wiele};
 use jarvo_fundament::sciezki::Uklad;
@@ -256,28 +254,6 @@ fn czytaj_baze<E, T>(
 pub type Wolaj<'a, E> = dyn FnMut(&[String]) -> Result<String, E> + 'a;
 /// Sprawdzenie sygnału Pythona (`py.check_signals`): Ctrl+C daje `KeyboardInterrupt`.
 pub type Przerwanie<'a, E> = dyn FnMut() -> Result<(), E> + 'a;
-/// Sen (`time.sleep`), przerywalny sygnałem wołającego.
-pub type Sen<'a, E> = dyn FnMut(f64) -> Result<(), E> + 'a;
-
-/// Wyjście programu z systemu albo pusty napis (brak programu, błąd, przekroczony czas).
-pub fn wolaj_z_przerwaniem<E>(
-    argv: &[String],
-    czas: f64,
-    przerwanie: &mut Przerwanie<'_, E>,
-    sen: &mut Sen<'_, E>,
-) -> Result<String, E> {
-    if argv.is_empty() {
-        return Ok(String::new());
-    }
-    let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..]);
-    let limit = jarvo_fundament::limit_czasu(czas);
-    let wynik = proces::wynik(&mut cmd, limit, false, None, przerwanie, sen)?;
-    Ok(match wynik {
-        Ok(Some(out)) => proces::tekst(&out.stdout),
-        Ok(None) | Err(_) => String::new(),
-    })
-}
 
 fn lista_argow(args: &[&str]) -> Vec<String> {
     args.iter().map(|a| (*a).to_owned()).collect()
@@ -2007,38 +1983,6 @@ mod testy {
         assert_eq!(z_yaml(&t.sciezka().join("nie-ma"), "model", "default").unwrap(), "");
         fs::write(&p, b"model:\n  default: \xff\n").unwrap();
         assert!(matches!(z_yaml(&p, "model", "default"), Err(Blad::Utf8 { .. })));
-    }
-
-    #[test]
-    fn wolaj_limituje_czas_i_przerywa() {
-        #[cfg(unix)]
-        {
-            let mut bez = || Ok::<(), &'static str>(());
-            let mut sen = |s: f64| {
-                std::thread::sleep(Duration::from_secs_f64(s));
-                Ok(())
-            };
-            let out = wolaj_z_przerwaniem::<&'static str>(
-                &lista_argow(&["sh", "-c", "printf 'a\\r\\nb'"]),
-                5.0,
-                &mut bez,
-                &mut sen,
-            )
-            .unwrap();
-            assert_eq!(out, "a\nb");
-            let mut przerwij = || Err("przerwano");
-            let wynik = wolaj_z_przerwaniem::<&'static str>(
-                &lista_argow(&["sh", "-c", "sleep 5"]),
-                10.0,
-                &mut przerwij,
-                &mut sen,
-            );
-            assert!(matches!(wynik, Err("przerwano")));
-            let out =
-                wolaj_z_przerwaniem::<&'static str>(&lista_argow(&["sh", "-c", "sleep 5"]), 0.02, &mut bez, &mut sen)
-                    .unwrap();
-            assert_eq!(out, "");
-        }
     }
 
     #[test]
