@@ -12,5 +12,5 @@ mod flota_adapter;
 mod hermes_adapter;
 mod pomoc;
 
-pub use flota_adapter::{instaluj, potwierdz_restart_panelu};
+pub use flota_adapter::{instaluj, potwierdz_restart_panelu, ustawienia_profili};
 pub use hermes_adapter::{hermes_konfiguracja, hermes_web_dist, hermes_zainstaluj};

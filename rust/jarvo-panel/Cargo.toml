@@ -47,6 +47,9 @@ tower.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
 
+[dev-dependencies]
+jarvo-flota = { path = "../jarvo-flota" }
+
 [target.'cfg(not(all(target_os = "linux", target_env = "gnu")))'.dependencies]
 mimalloc.workspace = true
 

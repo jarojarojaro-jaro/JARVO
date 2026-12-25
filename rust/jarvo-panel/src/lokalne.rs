@@ -2170,7 +2170,7 @@ fn podlaczony_z_ustawienia(d: &Value) -> String {
     }
 }
 
-fn uklad_instalacji() -> Option<Uklad> {
+pub(crate) fn uklad_instalacji() -> Option<Uklad> {
     let mut u = sciezki::uklad(&Proces).ok()?;
     let zapis = wczytaj_json(&u.stan.join("srodowisko.json"));
     if let Some(Value::String(s)) = zapis.get("UV_CACHE_DIR") {
@@ -2832,7 +2832,7 @@ fn zapasowy_klucze(u: &Uklad, d: &Value, lista: Option<&Map<String, Value>>) -> 
 
 type WynikWlaczenia = Result<(Vec<String>, Vec<String>, (String, String)), ()>;
 
-fn wlacz_local_ai(
+pub(crate) fn wlacz_local_ai(
     u: &Uklad,
     adres: &str,
     lista: &Map<String, Value>,

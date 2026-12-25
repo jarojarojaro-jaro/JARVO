@@ -321,6 +321,18 @@ pub fn ustawienie(u: &Uklad) -> Value {
     wczytaj_json(&zlacz(&u.stan, PLIK))
 }
 
+/// Flota przeszła do dostawcy w chmurze: Local AI zostaje podłączone, ale nie jest już domyślnym mózgiem. Bez tego
+/// `klucze` przy najbliższej aktualizacji floty wpisują model lokalny z powrotem wszystkim agentom.
+pub fn zdejmij_domyslny(u: &Uklad) -> Result<(), Blad> {
+    let mut d = ustawienie(u);
+    if !prawda_opcjonalna(pobierz(&d, "domyslny")?) {
+        return Ok(());
+    }
+    d["domyslny"] = Value::Bool(false);
+    let tekst = format!("{}\n", dumps(&d, false, false, Some(2)));
+    przenosne::zapisz_atomowo(&zlacz(&u.stan, PLIK), tekst.as_bytes(), None, 20)
+}
+
 /// Czy zapisany klucz serwera jest dla `adres`: klucz idzie tylko do serwera, do którego właściciel go podał.
 pub fn klucz_dla_adresu(ustawienie: &Value, adres: &str) -> bool {
     let pole = |k: &str| ustawienie.get(k).filter(|v| prawdziwa(v));

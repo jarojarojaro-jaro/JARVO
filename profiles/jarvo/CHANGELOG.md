@@ -16,6 +16,7 @@
 - Pierwsze spotkanie czeka, aż instalacja modelu naprawdę się skończy, więc mówi też o włączonym porannym briefie.
 - Ponowne podanie klucza poprzedniego dostawcy modeli przełącza na niego agentów z powrotem, a nie tylko tak mówi.
 - Klucz API podany, gdy agenci pracują na modelu z tego komputera, przełącza ich z powrotem do chmury, także u tego samego dostawcy co wcześniej.
+- Po przejściu z modelu na tym komputerze do chmury aktualizacja nie cofa już agentów na model lokalny.
 - Serwer modeli z kluczem działa w panelu: sprawdzenia i lista modeli podają zapisany klucz, a ponowne podłączenie go nie gubi.
 - Serwer modeli z kluczem: `jarvo local-ai status` podaje zapisany klucz, a przy złym mówi o kluczu, nie „serwer nie odpowiada”.
 - Gdy lista zadań agentów jest nieczytelna, zmiana modelu lokalnego nie restartuje bramy w środku ich pracy.

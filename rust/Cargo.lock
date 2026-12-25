@@ -2053,6 +2053,7 @@ dependencies = [
  "hmac",
  "hyper",
  "hyper-util",
+ "jarvo-flota",
  "jarvo-fundament",
  "jarvo-install-fleet",
  "jarvo-local-ai",
