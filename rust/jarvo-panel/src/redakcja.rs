@@ -124,11 +124,9 @@ fn utajnij_wzorce_ochrony(tekst: &str) -> String {
         }
     }
     wynik.push_str(&tekst[ostatni..]);
-    for numer in karta_matches(&wynik) {
-        let cyfry: String = numer.chars().filter(|c| wartosc_cyfry(*c).is_some()).collect();
-        let dlugosc = cyfry.chars().count();
-        let unikalne: HashSet<char> = cyfry.chars().collect();
-        if (13..=19).contains(&dlugosc) && unikalne.len() > 1 && infra_zasady::luhn(&cyfry).unwrap_or(false) {
+    let cyfry = wynik.chars().filter(|z| wartosc_cyfry(*z).is_some());
+    if cyfry.take(13).count() == 13 {
+        for numer in infra_zasady::numery_kart(&wynik) {
             wynik = wynik.replace(&numer, UKRYTE);
         }
     }
@@ -264,68 +262,6 @@ fn ma_ssh_bez_wykluczenia(tekst: &str) -> bool {
         }
     }
     false
-}
-
-fn karta_matches(tekst: &str) -> Vec<String> {
-    let cyfra = |z: &char| wartosc_cyfry(*z).is_some();
-    if tekst.chars().filter(cyfra).take(13).count() < 13 {
-        return Vec::new();
-    }
-    let chars: Vec<char> = tekst.chars().collect();
-    let mut wynik = Vec::new();
-    let mut i = 0usize;
-    while i < chars.len() {
-        if wartosc_cyfry(chars[i]).is_some() {
-            let lewa_ok = i == 0 || (wartosc_cyfry(chars[i - 1]).is_none() && chars[i - 1] != '-');
-            if lewa_ok {
-                let mut digits = Vec::new();
-                let mut j = i;
-                while j < chars.len() && digits.len() < 19 {
-                    if wartosc_cyfry(chars[j]).is_none() {
-                        break;
-                    }
-                    digits.push(j);
-                    j += 1;
-                    if j < chars.len() && (chars[j] == ' ' || chars[j] == '-') {
-                        if j + 1 < chars.len() && wartosc_cyfry(chars[j + 1]).is_some() {
-                            j += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                }
-                if digits.len() >= 13 {
-                    let mut wybrany: Option<usize> = None;
-                    let max_k = digits.len().min(19);
-                    for k in (13..=max_k).rev() {
-                        let end_digit = digits[k - 1];
-                        let nastepny = if end_digit + 1 < chars.len() {
-                            Some(chars[end_digit + 1])
-                        } else {
-                            None
-                        };
-                        let ok = match nastepny {
-                            None => true,
-                            Some(c) => wartosc_cyfry(c).is_none() && c != '-',
-                        };
-                        if ok {
-                            wybrany = Some(k);
-                            break;
-                        }
-                    }
-                    if let Some(k) = wybrany {
-                        let end_digit = digits[k - 1];
-                        let numer: String = chars[i..=end_digit].iter().collect();
-                        wynik.push(numer);
-                        i = end_digit + 1;
-                        continue;
-                    }
-                }
-            }
-        }
-        i += 1;
-    }
-    wynik
 }
 
 // --------------------------------------------------------------------------- pomocnicze
