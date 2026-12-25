@@ -163,6 +163,8 @@ impl Rozbieracz {
                     i += 1;
                 }
                 ' ' | '\t' | '\r' => self.zamknij_slowo(),
+                ',' | ';' if self.w_slowie => self.dodaj(',', ","),
+                ',' | ';' => {}
                 '(' if !self.w_slowie => {
                     nawiasy += 1;
                     self.zamknij_polecenie(";")?;
@@ -227,6 +229,7 @@ impl Rozbieracz {
                     self.zamknij_slowo();
                     i += 1;
                 }
+                ',' => i = self.przecinek(i),
                 '=' if self.przypisanie_powershella() => i += 1,
                 '{' | '}' | ')' | ';' | '\n' => {
                     self.zamknij_polecenie(";")?;
@@ -255,6 +258,21 @@ impl Rozbieracz {
         }
         self.zamknij_polecenie("")?;
         Ok(i)
+    }
+
+    /// Lista `a, b` to jedno słowo, także ze spacją albo nową linią przy przecinku.
+    fn przecinek(&mut self, i: usize) -> usize {
+        if !self.w_slowie
+            && self.biez.slowa.len() > 1
+            && let Some(poprzednie) = self.biez.slowa.pop()
+        {
+            self.czesci = poprzednie.czesci;
+            self.w_slowie = true;
+        }
+        if self.w_slowie {
+            self.dodaj(',', ",");
+        }
+        i + 1 + self.tekst[i + 1..].iter().take_while(|z| z.is_whitespace()).count()
     }
 
     /// `$x =`, `$x +=` i `[int]$x =` przed poleceniem: samo polecenie zaczyna się za znakiem równości.

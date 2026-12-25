@@ -151,6 +151,8 @@ pub const WZOR_NAZWA_ZM: &str = r"[A-Za-z_][A-Za-z0-9_]*";
 pub static NAZWA_ZM: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_NAZWA_ZM).expect("wzór nazwy zmiennej"));
 pub const GLOB: [(char, char); 3] = [('*', '\u{e000}'), ('?', '\u{e001}'), ('[', '\u{e002}')];
 pub const ODGLOB: [(char, char); 3] = [('\u{e000}', '*'), ('\u{e001}', '?'), ('\u{e002}', '[')];
+/// Przecinek poza cudzysłowem w kodzie cmd i PowerShella: rozdziela cele, a ten w cudzysłowie należy do nazwy.
+pub const PRZECINEK: char = '\u{e003}';
 pub const WZOR_PRZYPISANIE: &str = r"^([A-Za-z_][A-Za-z0-9_]*)\+?=";
 pub static PRZYPISANIE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_PRZYPISANIE).expect("wzór przypisania"));
 pub const WZOR_ZMIENNE_ZNANE: &str = r"^(?:HERMES_\w+|JARVO_\w+|TERMINAL_CWD)\n?$";
@@ -311,7 +313,8 @@ pub const OPCJE_Z_WARTOSCIA: [(&str, &str, &[&str]); 7] = [
 
 // ------------------------------------------------------------------------------------------------ typy powłoki
 
-/// Jedno słowo polecenia: części (`u` bez cudzysłowu, `d` w cudzysłowie, `s` dosłownie, `x` podstawienie).
+/// Jedno słowo polecenia: części (`u` bez cudzysłowu, `d` w cudzysłowie, `s` dosłownie, `x` podstawienie,
+/// `,` przecinek listy).
 #[derive(Clone, Debug, Default)]
 pub struct Slowo {
     pub czesci: Vec<(char, String)>,
@@ -398,6 +401,9 @@ pub fn glob_znak(c: char) -> Option<char> {
 }
 
 pub fn odglob_znak(c: char) -> Option<char> {
+    if c == PRZECINEK {
+        return Some(',');
+    }
     for &(a, b) in ODGLOB.iter() {
         if a == c {
             return Some(b);
@@ -1426,6 +1432,8 @@ pub fn rozwin(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<Vec<String>
         }
         let kawalki: Vec<String> = if *rodzaj == 's' {
             vec![t.clone()]
+        } else if *rodzaj == ',' {
+            vec![PRZECINEK.to_string()]
         } else {
             let mut tekst = t.clone();
             if *rodzaj == 'u' && idx == 0 && tekst.starts_with('~') {

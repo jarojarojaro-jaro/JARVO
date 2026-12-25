@@ -15,7 +15,9 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use fancy_regex::{Captures, Regex as FancyRegex};
 use serde_json::Value;
 
-use crate::powloka::{Arg, Jezyk, Polecenie, Slowo, analizuj_kod, opcje, plaski, sciezki_celu};
+use crate::powloka::{
+    Arg, Jezyk, PRZECINEK, Polecenie, Slowo, analizuj_kod, glob_znak, odglob_znak, opcje, plaski, sciezki_celu,
+};
 use crate::sciezki::{Miejsca, klucz, poczatek, pokaz, realna, skladnik, skladniki, wewnatrz};
 
 // Stałe z sekcji strażnika kasowania (i początek pliku Pythona potrzebny w tej części).
@@ -1194,7 +1196,7 @@ pub fn bez_owijek(prog: &str, argi: &[Arg], cwd: Option<&str>, _dom: &str) -> (S
     (prog, argi.to_vec(), cwd, xargs)
 }
 
-fn rm(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
+fn rm(argi: &[Arg], jezyk: Jezyk, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
     let mut rek = false;
     let mut wym = false;
     let mut po_kreskach = false;
@@ -1243,7 +1245,11 @@ fn rm(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
         if cele.is_empty() {
             wynik.push(nowe_kasowanie("rm", "xargs", None, "", rek, wym, false));
         }
-        cele = cele.iter().flat_map(|a| cele_po_przecinku(a)).map(Cow::Owned).collect();
+        cele = cele
+            .iter()
+            .flat_map(|a| cele_windows(a, jezyk, false))
+            .map(Cow::Owned)
+            .collect();
     }
     for a in &cele {
         dodaj_cel(
@@ -1619,7 +1625,7 @@ pub fn kasowania_polecenia(
     }
     let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
     if prog == "rm" {
-        rm(&argi, cwd.as_deref(), dom, wynik);
+        rm(&argi, p.jezyk, cwd.as_deref(), dom, wynik);
     } else if prog == "unlink" {
         for a in &argi {
             if !a.plaski().unwrap_or_default().starts_with('-') {
@@ -2008,23 +2014,32 @@ fn przelacznik(po_dwukropku: &Option<Arg>) -> Option<bool> {
     }
 }
 
-/// `Remove-Item a,b` ma dwa cele.
-fn cele_po_przecinku(a: &Arg) -> Vec<Arg> {
-    match a.tekst.as_deref() {
-        Some(t) if t.contains(',') => t
-            .split(',')
-            .filter(|c| !c.is_empty())
-            .map(|c| {
-                let mut cel = Arg {
-                    tekst: Some(c.to_owned()),
-                    pokaz: String::new(),
-                };
-                cel.pokaz = cel.plaski().unwrap_or_default();
-                cel
-            })
-            .collect(),
-        _ => vec![a.clone()],
-    }
+/// Cele jednego słowa: `Remove-Item a,b` ma dwa, `Remove-Item 'a, b'` jeden. W samym bashu cudzysłowów już nie widać,
+/// więc liczy się i całe słowo, i jego części. Gwiazdka działa w cmd i PowerShellu także w cudzysłowie, a po
+/// `-LiteralPath` (`doslownie`) wcale.
+fn cele_windows(a: &Arg, jezyk: Jezyk, doslownie: bool) -> Vec<Arg> {
+    let Some(t) = a.tekst.as_deref() else {
+        return vec![a.clone()];
+    };
+    let przecinek = if jezyk == Jezyk::Powloka { ',' } else { PRZECINEK };
+    let calosc = (jezyk == Jezyk::Powloka && t.contains(',')).then_some(t);
+    let znak = |z: char| match z {
+        _ if doslownie => odglob_znak(z).unwrap_or(z),
+        '[' if jezyk != Jezyk::PowerShell => z,
+        _ => glob_znak(z).unwrap_or(z),
+    };
+    t.split(przecinek)
+        .chain(calosc)
+        .filter(|c| !c.is_empty())
+        .map(|c| {
+            let mut cel = Arg {
+                tekst: Some(c.chars().map(znak).collect()),
+                pokaz: String::new(),
+            };
+            cel.pokaz = cel.plaski().unwrap_or_default();
+            cel
+        })
+        .collect()
 }
 
 /// Polecenia cmd i PowerShella, także wołane z basha; `false`, gdy `prog` nie jest z Windows.
@@ -2052,7 +2067,7 @@ fn polecenie_windows(
         parametry.any(|(o, _)| matches!(o.as_str(), "name" | "processname" | "id" | "force"))
     };
     if KASUJACE_WINDOWS.contains(&prog) || (prog == "rmdir" && rmdir_windows()) {
-        usun_windows(prog, argi, cwd, dom, wynik);
+        usun_windows(prog, argi, p.jezyk, cwd, dom, wynik);
     } else if prog == "taskkill" {
         taskkill(argi, wynik);
     } else if ZABIJAJACE_WINDOWS.contains(&prog) || (prog == "kill" && kill_windows()) {
@@ -2209,7 +2224,7 @@ fn kod_z_argumentow(argi: &[Arg], wynik: &mut Vec<Kasowanie>) -> Option<String> 
     Some(slowa.join(" "))
 }
 
-fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
+fn usun_windows(prog: &str, argi: &[Arg], jezyk: Jezyk, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
     let mut rek = false;
     let mut wym = false;
     let mut cele: Vec<Arg> = Vec::new();
@@ -2226,7 +2241,7 @@ fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &
             continue;
         }
         let Some((o, po_dwukropku)) = parametr_ps(a) else {
-            cele.extend(cele_po_przecinku(a));
+            cele.extend(cele_windows(a, jezyk, false));
             continue;
         };
         if o == "wi" || (o.len() > 1 && "whatif".starts_with(&o)) {
@@ -2239,7 +2254,8 @@ fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &
             wym = przelacznik(&po_dwukropku) != Some(false);
         } else if skrot_ps(&o, PARAMETRY_REMOVE_ITEM) {
             if let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) {
-                cele.extend(cele_po_przecinku(&cel));
+                let doslownie = o == "lp" || "literalpath".starts_with(&o);
+                cele.extend(cele_windows(&cel, jezyk, doslownie));
             }
         } else if po_dwukropku.is_none() && skrot_ps(&o, PS_Z_WARTOSCIA) {
             i += 1;
@@ -3702,6 +3718,54 @@ mod testy {
             (40, 10, "notepad.exe"),
         ];
         assert_eq!(chronione_pidy(&lista, 23), [20, 21, 22, 23]);
+    }
+
+    #[test]
+    fn folder_z_przecinkiem_i_gwiazdka_w_cudzyslowie_sa_sprawdzane() {
+        // repozytorium poza katalogiem tymczasowym, bo tam wolno skasować wszystko
+        let program = std::env::current_exe().unwrap();
+        let katalog = program.with_file_name(format!("jarvo-przecinek-{}", std::process::id()));
+        for nazwa in ["Kowalski, Jan", "a,b", "nawias [1]"] {
+            std::fs::create_dir_all(katalog.join(nazwa).join(".git")).unwrap();
+        }
+        std::fs::create_dir_all(katalog.join("pusty, x")).unwrap();
+        let k = katalog.to_string_lossy().replace('\\', "/");
+        let blokowane = [
+            // tabela z przeglądu
+            format!("rm -rf '{k}/Kowalski, Jan'"),
+            format!("powershell -c \"Remove-Item -Recurse -Force '{k}/Kowalski, Jan'\""),
+            format!("powershell -c \"Remove-Item -Recurse -Force -LiteralPath '{k}/Kowalski, Jan'\""),
+            format!("powershell -c \"rm -Recurse -Force '{k}/Kowalski, Jan'\""),
+            format!("cmd /c 'rd /s /q \"{k}/Kowalski, Jan\"'"),
+            // listy, w których przecinek i rozdziela, i należy do nazwy
+            format!("powershell -c \"ri -Recurse '{k}/nie-ma','{k}/Kowalski, Jan'\""),
+            format!("powershell -c \"ri -Recurse -Path:'{k}/a,b'\""),
+            format!("powershell -c \"ri -Recurse {k}/nie-ma , '{k}/a,b'\""),
+            format!("powershell -c \"ri -Recurse {k}/nie-ma,\n  '{k}/a,b'\""),
+            format!("powershell -c 'ri -Recurse \"{k}/a,b\"'"),
+            format!("cmd /c 'rd /s /q {k}/nie-ma,\"{k}/a,b\"'"),
+            format!("cmd /c 'rd /s /q {k}/nie-ma;\"{k}/a,b\"'"),
+            format!("cmd /c rd /s /q '{k}/Kowalski, Jan'"),
+            format!("Remove-Item -Recurse '{k}/Kowalski, Jan'"),
+            "powershell -c 'ri -Recurse nie-ma,~'".to_owned(),
+            // gwiazdka i nawias kwadratowy
+            "powershell -c \"ri -Recurse '~/*'\"".to_owned(),
+            "cmd /c 'del /s /q \"/home/ktos/*\"'".to_owned(),
+            format!("powershell -c \"ri -Recurse -LiteralPath '{k}/nawias [1]'\""),
+            format!("cmd /c 'rd /s /q \"{k}/nawias [1]\"'"),
+        ];
+        let pytane = [
+            format!("powershell -c \"ri -Recurse '{k}/pusty, x'\""),
+            format!("cmd /c 'rd /s /q \"{k}/pusty, x\"'"),
+            format!("powershell -c \"ri -Recurse {k}/nie-ma,{k}/tez-nie\""),
+            "powershell -c 'ri -Exclude .git,.ssh stary.log'".to_owned(),
+            "powershell -c \"ri -Recurse -LiteralPath '/tmp/*'\"".to_owned(),
+        ];
+        let blokowane = inaczej("block", &blokowane.each_ref().map(String::as_str));
+        let pytane = inaczej("approve", &pytane.each_ref().map(String::as_str));
+        std::fs::remove_dir_all(&katalog).unwrap();
+        assert!(blokowane.is_empty(), "powinny być zablokowane: {blokowane:#?}");
+        assert!(pytane.is_empty(), "powinny tylko pytać: {pytane:#?}");
     }
 
     #[test]
