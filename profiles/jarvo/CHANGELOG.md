@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Jarvo nie obciąża procesora, gdy czeka na inny program.
 - Zatrzymanie serwera nie czeka, aż Operator albo Kernel skończy turę: sesja zamyka się od razu, a wiadomości czekają w kolejce.
 - `jarvo uninstall` kończy się od razu po Ctrl+C, także przy pytaniu o zgodę i w połowie kasowania.
 - Zmiana modelu i poziomu myślenia tuż po sobie w jednej rozmowie zapisuje obie.

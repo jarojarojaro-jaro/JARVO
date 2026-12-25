@@ -207,11 +207,17 @@ fn zbierz<E>(
             Ok(None) => {}
             Err(e) => return Ok(Err(e)),
         }
-        if start.elapsed() >= limit {
+        let uplynelo = start.elapsed();
+        if uplynelo >= limit {
             return Ok(Ok(None));
         }
-        sen(0.001)?;
+        sen(takt(uplynelo).min(limit - uplynelo).as_secs_f64())?;
     }
+}
+
+/// Krótkie polecenie sprawdzane co 1 ms, długie co 50 ms: koniec widać najwyżej o jedną dziesiątą czasu za późno.
+fn takt(uplynelo: Duration) -> Duration {
+    (uplynelo / 10).clamp(Duration::from_millis(1), Duration::from_millis(50))
 }
 
 pub fn spij<E>(s: f64) -> Result<(), E> {
@@ -459,5 +465,22 @@ mod testy {
             ]
         );
         assert_eq!(log, [&ogon[..6], &ogon[8..]].concat());
+    }
+
+    /// Pół sekundy czekania to dawniej ok. 450 pobudek, a przy budzeniu Komputera czeka się do 200 s.
+    #[cfg(unix)]
+    #[test]
+    fn czekanie_na_proces_nie_budzi_co_milisekunde() {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("0.5");
+        let mut pobudki = 0;
+        let mut sen = |s: f64| {
+            pobudki += 1;
+            spij::<Blad>(s)
+        };
+        let limit = Duration::from_secs(20);
+        let out = wynik::<Blad>(&mut cmd, limit, false, None, &mut || Ok(()), &mut sen);
+        assert!(out.unwrap().unwrap().unwrap().status.success());
+        assert!(pobudki < 100, "{pobudki} pobudek w pół sekundy");
     }
 }
