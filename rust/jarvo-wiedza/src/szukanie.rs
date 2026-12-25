@@ -933,7 +933,7 @@ pub fn szukaj_i_tematy(
             WEKTOROW_W_RANKINGU
         };
         // folder zawęża już samo szukanie: inaczej bliższe notatki z innych folderów zajmują całą czołówkę
-        if let Some(zakres) = zakres_folderu(folder, opcje.zakres) {
+        if let Some(zakres) = zakres_folderu(opcje.folder, opcje.zakres) {
             wek = szukaj_wektorami_z(ix, klient, q, n + zapas, &zakres, &aliasy)?;
         }
         if osobno && let Some(w) = wek.take() {
