@@ -5,7 +5,7 @@
 use crate::powloka::{CHRONIONE_PLIKI, MAX_DOPASOWAN, PLIKI_INSTRUKCJI, URZADZENIA_PUSTE};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -2378,44 +2378,47 @@ fn taskkill(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
 }
 
 fn stop_process(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
-    let mut cele = 0usize;
+    let mut ma_cel = false;
     let mut i = 0usize;
     while let Some(a) = argi.get(i) {
         i += 1;
-        match parametr_ps(a) {
-            Some((o, po_dwukropku)) if skrot_ps(&o, &["name", "processname"]) => {
-                if let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) {
-                    zabij_nazwe("Stop-Process -Name", &cel, wynik);
-                    cele += 1;
-                }
+        let (nazwa, pid, cel) = match parametr_ps(a) {
+            Some((o, w)) if skrot_ps(&o, &["name", "processname"]) => (true, false, wartosc_opcji(w, argi, &mut i)),
+            Some((o, w)) if o == "id" => (false, true, wartosc_opcji(w, argi, &mut i)),
+            Some((o, w)) if o.len() > 1 && "inputobject".starts_with(&o) => {
+                (false, false, wartosc_opcji(w, argi, &mut i))
             }
-            Some((o, po_dwukropku)) if o == "id" => {
-                if let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) {
-                    zabij_pidy("Stop-Process -Id", &cel, wynik);
-                    cele += 1;
-                }
+            Some((o, None)) if skrot_ps(&o, &["erroraction", "ea"]) => {
+                i += 1;
+                continue;
             }
-            Some((o, None)) if skrot_ps(&o, &["erroraction", "ea"]) => i += 1,
-            Some(_) => {}
-            None => {
-                // `-Name notepad, jarvo`: druga nazwa z listy stoi jako osobne słowo
-                zabij_nazwe("Stop-Process -Name", a, wynik);
-                zabij_pidy("Stop-Process -Id", a, wynik);
-                cele += 1;
-            }
+            Some(_) => continue,
+            // `-Name notepad, jarvo`: druga nazwa z listy stoi jako osobne słowo
+            None => (true, true, Some(a.clone())),
+        };
+        let Some(cel) = cel else {
+            continue;
+        };
+        if nazwa {
+            zabij_nazwe("Stop-Process -Name", &cel, wynik);
         }
+        if pid {
+            zabij_pidy("Stop-Process -Id", &cel, wynik);
+        }
+        if cel.tekst.is_none() {
+            wynik.push(stop_process_bez_celu(&cel.pokaz));
+        }
+        ma_cel = true;
     }
-    if cele == 0 {
-        wynik.push(nowe_kasowanie(
-            "Stop-Process",
-            "zabij_xargs",
-            None,
-            "",
-            false,
-            false,
-            false,
-        ));
+    if !ma_cel {
+        wynik.push(stop_process_bez_celu(""));
     }
+}
+
+/// Zabicie procesu, którego w samym `Stop-Process` nie widać: `pokaz` to zmienna (`$_.Id`), a pusty znaczy, że cel
+/// idzie z potoku. Rozstrzyga reszta polecenia (`zabijanie_z_potoku`).
+fn stop_process_bez_celu(pokaz: &str) -> Kasowanie {
+    nowe_kasowanie("Stop-Process", "zabij_xargs", None, pokaz, false, false, false)
 }
 
 fn inne_jezyki(prog: &str) -> Option<&'static [&'static str]> {
@@ -3154,25 +3157,51 @@ fn zabijanie(prog: &str, argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
     }
 }
 
-fn regex_get_process() -> &'static FancyRegex {
-    static R: LazyLock<FancyRegex> =
-        LazyLock::new(|| FancyRegex::new(r"(?i)\b(?:get-process|gps)\b[^|;]*?\bjarvo").expect("regex GET_PROCESS"));
-    &R
+/// Ślad Jarva albo Hermesa w poleceniu, które zabija procesy z listy `Get-Process`:
+/// - nazwa w tym samym potoku co `Get-Process`, także w bloku `{ … }`;
+/// - nazwa, z którą polecenie coś porównuje albo którą zapisuje do zmiennej (`-eq "jarvo"`, `$n = "jarvo"`);
+/// - wszystkie procesy naraz (`Get-Process | Stop-Process`).
+///
+/// Sama ścieżka albo osobne polecenie z `jarvo` nie liczy się. `ps` to `Get-Process` tylko w PowerShellu.
+fn regex_get_process(jezyk: Jezyk) -> &'static FancyRegex {
+    const NASZ: &str = r"\b(?:jarvo|hermes)";
+    let regex = |zrodlo: &str| {
+        let zrodlo = format!(r"(?:^|[\s;|&({{=]){zrodlo}\b");
+        let napis = r#"["'][^"'\\/\s]*"#;
+        let lista = format!(r#"[@(\s]*(?:{napis}["']\s*,\s*)*{napis}?{NASZ}"#);
+        let wzor = [
+            format!(r"{zrodlo}(?:[^;{{}}\n]|[|`,]\s*\n|\n\s*\||\{{[^{{}}]*\}})*?(?:\{{[^{{}}]*?)?{NASZ}"),
+            format!(r"\s-[ic]?(?:eq|like|match|contains|in)\s+(?:{lista}|[\w*.,-]*?{NASZ})"),
+            format!(r"(?:=|\sin\s){lista}"),
+            format!(r#"{zrodlo}\s*(?:["']?\*["']?\s*)?\|\s*(?:stop-process|spps|kill)\b"#),
+        ];
+        FancyRegex::new(&format!("(?i){}", wzor.join("|"))).expect("regex GET_PROCESS")
+    };
+    static POWERSHELL: OnceLock<FancyRegex> = OnceLock::new();
+    static INNE: OnceLock<FancyRegex> = OnceLock::new();
+    match jezyk {
+        Jezyk::PowerShell => POWERSHELL.get_or_init(|| regex("(?:get-process|gps|ps)")),
+        _ => INNE.get_or_init(|| regex("(?:get-process|gps)")),
+    }
 }
 
-pub fn zabijanie_z_potoku(polecenie: &str, kasowania: &mut Vec<Kasowanie>) {
-    let slad = znajdz_slad(polecenie).or_else(|| {
-        let m = regex_get_process().find(polecenie).ok()??;
-        Some(m.as_str().to_owned())
-    });
-    if kasowania.is_empty() {
+pub fn zabijanie_z_potoku(polecenie: &str, jezyk: Jezyk, kasowania: &mut Vec<Kasowanie>) {
+    if !kasowania.iter().any(|k| k.rodzaj == "zabij_xargs") {
         return;
     }
+    let slad = znajdz_slad(polecenie);
+    let slad_procesu = regex_get_process(jezyk)
+        .find(polecenie)
+        .ok()
+        .flatten()
+        .map(|m| poczatek(m.as_str().trim(), 80));
     for i in (0..kasowania.len()).rev() {
         if kasowania[i].rodzaj != "zabij_xargs" {
             continue;
         }
-        if let Some(s) = &slad {
+        // `Stop-Process $p` ma cel, więc samo słowo `hermes` gdzieś w poleceniu (np. w ścieżce) o niczym nie mówi
+        let ze_zmiennej = kasowania[i].forma == "Stop-Process" && !kasowania[i].pokaz.is_empty();
+        if let Some(s) = slad_procesu.as_ref().or(slad.as_ref().filter(|_| !ze_zmiennej)) {
             let forma = kasowania[i].forma.clone();
             let pokaz = kasowania[i].pokaz.clone();
             kasowania[i] = Kasowanie {
@@ -3184,7 +3213,7 @@ pub fn zabijanie_z_potoku(polecenie: &str, kasowania: &mut Vec<Kasowanie>) {
                 wymuszone: false,
                 pusto: false,
                 uwaga: format!(
-                    "`{forma}` bierze PID-y z potoku, a w poleceniu widać `{s}` (proces Hermesa albo pracownik karty)"
+                    "`{forma}` bierze procesy z potoku albo ze zmiennej, a w poleceniu widać `{s}` (proces Hermesa albo pracownik karty)"
                 ),
                 karta: String::new(),
             };
@@ -3820,6 +3849,62 @@ mod testy {
     }
 
     #[test]
+    fn stop_process_z_potoku_i_ze_zmiennej_nie_zabija_jarva() {
+        let ps = |kod: &&str| format!("powershell -c '{kod}'");
+        let blokowane = [
+            // tabela z przeglądu
+            r#"Get-Process jarvo | Stop-Process"#,
+            r#"Get-Process | Where-Object { $_.ProcessName -like "*jarvo*" } | Stop-Process -Force"#,
+            r#"Get-Process | Where-Object Name -eq jarvo | Stop-Process -Force"#,
+            r#"Get-Process jarvo | ForEach-Object { Stop-Process -Id $_.Id -Force }"#,
+            r#"$p = Get-Process jarvo; Stop-Process -Id $p.Id"#,
+            r#"Get-Process jarvo | kill"#,
+            // inne zapisy tego samego
+            r#"ps jarvo | spps"#,
+            r#"gps -Name node,jarvo | kill -Force"#,
+            r#"Get-Process | ? { $_.Id -gt 4; $_.Name -match "node|jarvo" } | Stop-Process"#,
+            "Get-Process |\n  Where-Object Name -eq jarvo |\n  Stop-Process",
+            r#"Get-Process | % { if ($_.Name -like "hermes*") { Stop-Process $_ } }"#,
+            r#"foreach ($p in Get-Process) { if ($p.Name -eq "jarvo") { Stop-Process -InputObject $p } }"#,
+            r#"foreach ($n in "node", "jarvo") { Get-Process $n | Stop-Process }"#,
+            r#"$n = "jarvo"; Get-Process $n | Stop-Process"#,
+            r#"$wszystkie = Get-Process; $wszystkie | Where Name -in "jarvo","node" | Stop-Process"#,
+            r#"Stop-Process -Id (Get-Process jarvo).Id"#,
+            r#"Stop-Process (Get-Process jarvo)"#,
+            r#"kill -Id:$((Get-Process jarvo).Id)"#,
+            r#"(Get-Process jarvo).Kill()"#,
+            r#"Get-Process jarvo | % { $_.Kill() }"#,
+            r#"$p = Get-Process jarvo; kill $p.Id"#,
+            r#"$p = Get-Process jarvo; kill -9 $p.Id"#,
+            r#"try { Get-Process jarvo | Stop-Process } catch {}"#,
+            r#"Get-Process | Stop-Process -Force"#,
+            r#"Get-Process * | kill"#,
+        ];
+        let blokowane = blokowane.iter().map(ps).collect::<Vec<_>>();
+        let zle = inaczej("block", &blokowane.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let pytane = [
+            r#"Get-Process node | Stop-Process"#,
+            r#"Get-Process node | Where-Object { $_.CPU -gt 10 } | Stop-Process -Force"#,
+            r#"Get-Process node | ForEach-Object { Stop-Process -Id $_.Id -Force }"#,
+            r#"Get-Process | Where-Object Name -eq node | Stop-Process -Force"#,
+            r#"$p = Get-Process node; Stop-Process -Id $p.Id"#,
+            r#"$p = Start-Process node -PassThru; Stop-Process $p"#,
+            r#"Get-Process node | kill"#,
+            r#"Get-Process node | % { $_.Kill() }"#,
+            // jarvo i hermes w ścieżce albo w osobnym poleceniu
+            r#"Get-Process node | Stop-Process; Get-Content C:/jarvo/log.txt"#,
+            r#"Get-Process node | Stop-Process; jarvo doctor"#,
+            r#"cd ~/.hermes; $p = Start-Process node -PassThru; Stop-Process -Id $p.Id"#,
+            r#"$log = "C:/jarvo/log.txt"; Get-Process node | Stop-Process"#,
+            r#"Get-Process jarvo"#,
+        ];
+        let pytane = pytane.iter().map(ps).collect::<Vec<_>>();
+        let zle = inaczej("approve", &pytane.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+    }
+
+    #[test]
     fn folder_z_przecinkiem_i_gwiazdka_w_cudzyslowie_sa_sprawdzane() {
         // repozytorium poza katalogiem tymczasowym, bo tam wolno skasować wszystko
         let program = std::env::current_exe().unwrap();
@@ -3858,7 +3943,7 @@ mod testy {
             format!("cmd /c 'rd /s /q \"{k}/pusty, x\"'"),
             format!("powershell -c \"ri -Recurse {k}/nie-ma,{k}/tez-nie\""),
             "powershell -c 'ri -Exclude .git,.ssh stary.log'".to_owned(),
-            "powershell -c \"ri -Recurse -LiteralPath '/tmp/*'\"".to_owned(),
+            format!("powershell -c \"ri -Recurse -LiteralPath '{k}/*'\""),
         ];
         let blokowane = inaczej("block", &blokowane.each_ref().map(String::as_str));
         let pytane = inaczej("approve", &pytane.each_ref().map(String::as_str));

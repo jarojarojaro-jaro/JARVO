@@ -407,6 +407,16 @@ impl Rozbieracz {
         let w_slowie = std::mem::take(&mut self.w_slowie);
         let oczekuje = self.oczekuje.take();
         let koniec = self.powershell(otwarcie + 1, nawiasy + 1)? + 1;
+        // `$p.Kill()` i `(Get-Process x).Kill()` to Stop-Process bez podanego celu
+        if matches!(czesci.last(), Some(('u', t)) if t.to_lowercase().ends_with(".kill")) {
+            self.polecenia.push(Polecenie {
+                slowa: vec![Slowo {
+                    czesci: vec![('u', "Stop-Process".to_owned())],
+                }],
+                lacznik: ";".to_owned(),
+                ..Polecenie::default()
+            });
+        }
         self.biez = biez;
         self.czesci = czesci;
         self.w_slowie = w_slowie;

@@ -2825,7 +2825,7 @@ pub fn analizuj_kod(
         a.tylko_odczyt = false;
     }
     if let Some(k) = kasowania.as_mut() {
-        kasowanie::zabijanie_z_potoku(polecenie, k);
+        kasowanie::zabijanie_z_potoku(polecenie, jezyk, k);
     }
     a
 }
