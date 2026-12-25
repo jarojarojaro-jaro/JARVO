@@ -2144,7 +2144,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
      Gdy kod nie rozpoznaje w pytaniu pracy agenta (`ROBI_AGENT`), pytanie też idzie do właściciela.
   4. **Sędzia**, osobne pytanie do modelu: sprawdza z pełnymi wpisami i tłem każdą nową kartę i wszystkie, które już stoją.
      Zdanie bez pokrycia, sprawa rozstrzygnięta, nieaktualna albo praca agenta schodzi z listy; odrzucenie musi wskazać
-     istniejący dowód, a pytanie albo cała karta schodzi tylko wtedy, gdy zdjęło ją dwóch sędziów (`niezgodne`). Bez werdyktu sędziego nowe karty nie wchodzą, tylko czekają na następną próbę; po dwóch nieudanych
+     istniejący dowód, a pytanie albo cała karta schodzi tylko wtedy, gdy zdjęło ją dwóch sędziów (`niezgodne`). Otwartego pytania o pieniądze i jego karty nie zdejmuje żaden werdykt. Bez werdyktu sędziego nowe karty nie wchodzą, tylko czekają na następną próbę; po dwóch nieudanych
      biegach stają karty słowami agentów.
   5. **Zlecenia**: pytanie, które rozstrzyga zasada właściciela („robisz bez pytania…”), wraca do agenta jako wiadomość
      z tą zasadą (`zlecenia` w `raporty.db`, `zapisy::wyslij_automat`), najwyżej 6 w dobie i raz na to samo pytanie.

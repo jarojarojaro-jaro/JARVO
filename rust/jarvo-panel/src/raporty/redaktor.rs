@@ -1935,16 +1935,21 @@ mod testy {
         p.wpis(
             "w1",
             TERAZ - 60.0,
-            "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+            "OOBE: które logo bierzemy? Bez logo nie startujemy.",
             false,
         );
-        p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
-            .unwrap();
+        // pytanie bez pieniędzy: tego o zapłatę sędziowie nie zdejmują
+        let karta = json!({"karty": [{"sprawa": null, "rodzaj": "decyzja", "tytul": {"pl": "Konkurs OOBE", "en": "OOBE contest"},
+            "zdania": [{"pl": "Bez logo nie startujemy.", "en": "No logo, no start.", "z": ["W1"]}],
+            "pytania": [{"pl": "Które logo bierzemy na OOBE?", "en": "Which logo for OOBE?", "z": ["W1"], "powod": "gust",
+                "po_tak": {"pl": "Hacker wgra logo.", "en": "Hacker uploads the logo."}, "radzi": null}], "link": null}],
+            "zamknij": []});
+        p.a.redaguj(TERAZ, false, &mut model(karta.to_string())).unwrap();
         assert_eq!(p.grupa("wierzch").len(), 1);
         assert!(p.a.slowa_czekaja().unwrap().is_none());
         rozmowy(&p, &format!(
             "INSERT INTO watki VALUES ('w', 'jarvo-hacker');
-             INSERT INTO wpisy VALUES ('e0', 'w', 'k0', 'wlasciciel', 'co tam u ciebie', {0}, '{{}}'), ('e1', 'w', 'k1', 'wlasciciel', 'oobe zasililem juz sam', {0}, NULL);",
+             INSERT INTO wpisy VALUES ('e0', 'w', 'k0', 'wlasciciel', 'co tam u ciebie', {0}, '{{}}'), ('e1', 'w', 'k1', 'wlasciciel', 'oobe logo wybralem juz sam', {0}, NULL);",
             TERAZ + 100.0
         ));
         assert_eq!(p.a.slowa_czekaja().unwrap(), Some((TERAZ + 100.0, TERAZ + 100.0)));
@@ -1952,7 +1957,7 @@ mod testy {
         p.a.redaguj(TERAZ + 400.0, false, &mut |s, t| {
             systemy.push(s == sedzia::SYSTEM);
             assert!(
-                t.contains("oobe zasililem juz sam") && !t.contains("co tam u ciebie"),
+                t.contains("oobe logo wybralem juz sam") && !t.contains("co tam u ciebie"),
                 "{t}"
             );
             Ok(r#"{"karty":[{"k":"K1","zostaje":false,"powod":"zrobił sam","z":["J1"]}]}"#.to_owned())
