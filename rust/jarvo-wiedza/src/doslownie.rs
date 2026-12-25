@@ -95,13 +95,14 @@ const PUSTE: Slowa = Slowa::nowe(
     ],
 );
 /// Miesiące po polsku (w odmianie, bez ogonków) i po angielsku. Gwiazdka to początek słowa, a reszta stoi w całości, bo
-/// „czerwony”, „marchewka” i „majonez” to nie miesiące. Angielskiego „may” nie ma: to zwykle „może”.
+/// „czerwony”, „marchewka” i „majonez” to nie miesiące. Angielskiego „may” nie ma: to zwykle „może”. „maja” bez
+/// ogonków to także „mają”, więc liczy się tylko po liczbie albo przyimku (`maj_po`).
 const MIESIACE: [&[&str]; 12] = [
     &["styczen*", "styczni*", "january"],
     &["luty", "lutego", "lutym", "february"],
     &["marzec", "marca", "marcu", "marcem", "march"],
     &["kwiecien*", "kwietnia", "kwietniu", "kwietniem", "april"],
-    &["maj", "maja", "maju", "majem"],
+    &["maj", "maju", "majem"],
     &["czerwiec", "czerwca", "czerwcu", "czerwcem", "june"],
     &["lipiec", "lipca", "lipcu", "lipcem", "july"],
     &["sierpien*", "sierpni*", "august"],
@@ -543,6 +544,12 @@ fn miesiac(slowo: &str) -> Option<usize> {
     })
 }
 
+/// Słowo przed „maja”, po którym to miesiąc: „5 maja”, „do maja”, „koniec maja”.
+fn maj_po(poprzednie: &str) -> bool {
+    poprzednie.chars().all(|c| c.is_ascii_digit())
+        || ["do", "od", "z", "koniec", "konca", "koncu", "poczatek", "poczatku", "polowie", "polowy"].contains(&poprzednie)
+}
+
 /// Słowo mówi, kiedy, a nie o czym.
 fn mowi_kiedy(slowo: &str) -> bool {
     WCZORAJ.contains(slowo) || DZISIAJ.contains(slowo) || miesiac(slowo).is_some()
@@ -550,14 +557,15 @@ fn mowi_kiedy(slowo: &str) -> bool {
 
 /// Dni, o które pyta wiadomość („w październiku”, „wczoraj”); lata rozstrzyga najbliższa przeszłość.
 fn okres(slowa: &[String], dzis: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
-    slowa.iter().find_map(|s| {
+    slowa.iter().enumerate().find_map(|(i, s)| {
         if WCZORAJ.contains(s) {
             return dzis.pred_opt().map(|d| (d, d));
         }
         if DZISIAJ.contains(s) {
             return Some((dzis, dzis));
         }
-        let m = miesiac(s)? as u32 + 1;
+        let maj = s == "maja" && i > 0 && maj_po(&slowa[i - 1]);
+        let m = if maj { 5 } else { miesiac(s)? as u32 + 1 };
         let od = NaiveDate::from_ymd_opt(dzis.year() - i32::from(m > dzis.month()), m, 1)?;
         let do_ = od.checked_add_months(chrono::Months::new(1))?.pred_opt()?;
         Some((od, do_))
