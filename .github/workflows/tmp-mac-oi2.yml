@@ -36,7 +36,9 @@ jobs:
       - name: Testy proces
         run: |
           cd rust && cargo test --no-run -p jarvo-fundament --lib
-          for i in 1 2 3 4; do echo "== cala biblioteka $i"; cargo test -q -p jarvo-fundament --lib -- --nocapture || true; done
-          for i in 1 2 3 4 5 6; do yes > /dev/null & done
-          for i in 1 2 3; do echo "== z obciazeniem $i"; cargo test -q -p jarvo-fundament --lib proces:: -- --nocapture || true; done
-          killall yes
+          t="cargo test -q -p jarvo-fundament --lib proces::testy::zatrzymanie_programu -- --nocapture"
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "== zwykle $i"; $t || true; done
+          if [ "$RUNNER_OS" = macOS ]; then
+            for i in 1 2 3; do echo "== utility $i"; taskpolicy -c utility $t || true; done
+            for i in 1 2 3; do echo "== background $i"; taskpolicy -b $t || true; done
+          fi
