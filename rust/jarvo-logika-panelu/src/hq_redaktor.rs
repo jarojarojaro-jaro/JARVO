@@ -291,7 +291,7 @@ const POSPOLITE: [&str; 24] = [
 ];
 /// Zlecenie, które dotyka pieniędzy albo kasowania, nie idzie do agenta bez właściciela, choćby model tak uznał.
 static PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:zapłac|płat|wpłac|przelew|przela|kup(?:ić|uj|no|isz|imy)|zakup|doładuj|zasil|portfel|usdc|usdt|skasuj|kasow|usun|usuń)\w*|\d\s?(?:zł|pln|usd|eur|\$|€)")
+    Regex::new(r"(?i)\b(?:(?:za|w|wy|o|do|s)?płac|(?:o|w|wy|do|przed)?płat|wykup|wpisow|abonament|subskryp|przelew|przela|kup(?:ić|uj|no|isz|imy)|zakup|doładuj|zasil|portfel|usdc|usdt|skasuj|kasow|usun|usuń)\w*|\d\s?(?:zł|pln|usd|eur|dol|\$|€|£)|[$€£]\s?\d")
         .expect("stały wzorzec")
 });
 static O_TERMINIE: LazyLock<Regex> = LazyLock::new(|| {
@@ -697,10 +697,11 @@ pub fn pasujace_zadania(zadania: Vec<String>, wpisy: &[Wpis], sprawy: &[Sprawa])
 }
 
 /// Zlecenie wychodzi tylko wtedy, gdy jest pytaniem, które stoi w linii wpisu agenta, a rzecz nie wymaga właściciela:
-/// jego tożsamości, firmy, pisma ani publikacji na jego stronie. Odpowiedź, którą już dał, wraca do agenta zawsze.
+/// jego tożsamości, firmy, pisma ani publikacji na jego stronie. Odpowiedź, którą już dał, wraca do agenta, ale o
+/// pieniądzach tylko z karty: że to była zgoda na płatność, uznał model po jednym wspólnym słowie.
 pub fn zlecenie_dozwolone(z: &Zlecenie, wpisy: &[Wpis]) -> bool {
     if z.slowa.is_some() {
-        return true;
+        return !PIENIADZE.is_match(&z.pytanie);
     }
     let slowa = znaczace(&z.pytanie);
     z.pytanie.ends_with('?')
@@ -887,7 +888,8 @@ impl Tlo {
 pub(crate) fn nalezy_do_niego(powod: &str, pytanie: &str) -> bool {
     match powod {
         _ if OSOBISTE.is_match(pytanie) => true,
-        "platnosc" | "zakup" => PIENIADZE.is_match(pytanie),
+        // o pieniądzach kod nie poprawia modelu: lepiej zapytać raz za dużo, niż zapłacić bez pytania
+        "platnosc" | "zakup" => true,
         "gust" => GUST.is_match(pytanie) && !WYSYLKA.is_match(pytanie),
         "dane" => O_DANE.is_match(pytanie),
         "reka" => !PRACA_AGENTA.is_match(pytanie) && RUCH_REKA.is_match(pytanie),
@@ -3011,6 +3013,31 @@ mod testy {
         ] {
             assert_eq!(nalezy_do_niego(powod, pytanie), jego, "{powod}: {pytanie}");
         }
+    }
+
+    #[test]
+    fn pytanie_o_pieniadze_nigdy_nie_idzie_do_agenta() {
+        for t in [
+            "Czy mam opłacić wpisowe 50 dolarów?",
+            "Czy dopłacić do planu Pro?",
+            "Czy wykupić abonament za 20 dolarów?",
+            "Czy wejść do konkursu za $50?",
+            "Czy pokryć opłatę startową?",
+        ] {
+            assert!(nalezy_do_niego("platnosc", t), "{t}");
+            let w = [wpis("a", "jarvo-hacker", t)];
+            for slowa in [None, Some(1)] {
+                let z = Zlecenie {
+                    profil: "jarvo-hacker".to_owned(),
+                    pytanie: t.to_owned(),
+                    zrodla: vec!["a".to_owned()],
+                    zasada: 1,
+                    slowa,
+                };
+                assert!(!zlecenie_dozwolone(&z, &w), "{t} {slowa:?}");
+            }
+        }
+        assert!(!PIENIADZE.is_match("Czy zapisać nas na bezpłatny konkurs?"));
     }
 
     #[test]
