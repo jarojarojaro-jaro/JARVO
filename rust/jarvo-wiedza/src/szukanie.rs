@@ -780,7 +780,14 @@ fn bm25(
         }
     }
     if !zrodla {
-        let (w, a) = warunek_zakresu(&POZA_WYSZUKIWANIEM.map(str::to_owned));
+        // archiwum przeszukuje się tylko wtedy, gdy ktoś wskazał folder w archiwum (jak w `dopuszczona`)
+        let w_archiwum = folder.as_deref().is_some_and(|f| f[0].starts_with(&format!("{ARCHIWUM}/")));
+        let poza: Vec<String> = POZA_WYSZUKIWANIEM
+            .iter()
+            .filter(|p| !(w_archiwum && p.starts_with(ARCHIWUM)))
+            .map(|p| (*p).to_owned())
+            .collect();
+        let (w, a) = warunek_zakresu(&poza);
         warunki.push(format!("NOT {w}"));
         arg.extend(a);
     }
