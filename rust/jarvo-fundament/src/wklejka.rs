@@ -562,7 +562,8 @@ fn dolacz_linie(
             });
             let (ile, z) = *calosci
                 .iter()
-                .filter(|(ile, z)| (z.kto.is_some() || skopiowane_dymki) && pasuje(*ile, z))
+                // wcześniejsze słowa właściciela tylko jako cała linia: „wyślij to do Anny, ale bez ceny” to nowe polecenie
+                .filter(|(ile, z)| (z.kto.is_some() || (skopiowane_dymki && *ile == tresc.len())) && pasuje(*ile, z))
                 .max_by_key(|(ile, _)| *ile)?;
             let wczesniej_wlasciciel = calosci
                 .iter()
@@ -930,6 +931,10 @@ mod testy {
         let nazwy = ["Jarvo".to_owned(), "Operator".to_owned()];
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\ntak, cena 99 zł zostaje na stałe\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
         assert_eq!(bez_cytatow(w, &rozpoznaj(w, &zr, &nazwy)), "tak, cena 99 zł zostaje na stałe\nco wy na to");
+        // dłuższy początek, który właściciel sam kiedyś napisał, też zostaje w jego nowym poleceniu
+        zr.push(Zrodlo::nowe(None, 6.0, "wyślij to do Anny"));
+        let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nwyślij to do Anny, ale bez ceny\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
+        assert_eq!(bez_cytatow(w, &rozpoznaj(w, &zr, &nazwy)), "wyślij to do Anny, ale bez ceny\nco wy na to");
         // tak samo nierozpoznana linia, po której nie ma następnego dymka, tylko dalsza treść tego samego
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nfragment cytowanej strony bez źródła\nPhotos load twice as fast as before.\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
         assert_eq!(podzial(w).1, "co wy na to");
