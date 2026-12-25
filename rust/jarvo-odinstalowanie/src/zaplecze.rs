@@ -6,9 +6,12 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
 
 use serde_json::{Map, Value};
 
+use jarvo_fundament::KROK_PRZERWANIA;
 use jarvo_logika_instalacji::odinstalowanie::{self as rdzen, BladOd, Proces, Zaplecze};
 use jarvo_logika_instalacji::zmiany_hosta;
 
@@ -61,10 +64,22 @@ impl Zaplecze for ZapleczeNatywne {
             let mut blad = io::stderr();
             let _ = blad.write_all(tekst.as_bytes()).and_then(|()| blad.flush());
         }
-        let mut linia = Vec::new();
-        let stdin = io::stdin();
-        let mut lock = stdin.lock();
-        let _ = lock.read_until(b'\n', &mut linia);
+        // Odczyt wznawia się po sygnale, więc czeka na linię w osobnym wątku, a Ctrl+C sprawdzamy tutaj.
+        let (daj, odpowiedz) = mpsc::channel();
+        thread::spawn(move || {
+            let mut linia = Vec::new();
+            let _ = io::stdin().lock().read_until(b'\n', &mut linia);
+            let _ = daj.send(linia);
+        });
+        let linia = loop {
+            let linia = odpowiedz.recv_timeout(KROK_PRZERWANIA);
+            sygnaly::sprawdz().map_err(|_| BladOd::Przerwanie)?;
+            match linia {
+                Ok(linia) => break linia,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break Vec::new(),
+            }
+        };
         let tekst = String::from_utf8_lossy(&linia).into_owned();
         Ok(tekst.trim_end_matches(['\r', '\n']).to_owned())
     }
@@ -106,5 +121,57 @@ impl Zaplecze for ZapleczeNatywne {
 
     fn jako_any(&self) -> &dyn Any {
         self
+    }
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// Program uruchamia sam siebie i w środku zadaje pytanie jak `jarvo uninstall`; nikt nie odpowiada, tylko Ctrl+C.
+    #[test]
+    fn ctrl_c_przy_pytaniu_konczy_odinstalowanie() {
+        const ZMIENNA: &str = "JARVO_TEST_PYTANIE";
+        if std::env::var_os(ZMIENNA).is_some() {
+            let _handlery = sygnaly::Handlery::zainstaluj();
+            let wynik = ZapleczeNatywne.pytaj("Usunąć? ");
+            std::process::exit(if matches!(wynik, Err(BladOd::Przerwanie)) {
+                130
+            } else {
+                1
+            });
+        }
+        let mut program = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "zaplecze::testy::ctrl_c_przy_pytaniu_konczy_odinstalowanie",
+                "--nocapture",
+            ])
+            .env(ZMIENNA, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut pytanie = [0; 10];
+        io::Read::read_exact(program.stderr.as_mut().unwrap(), &mut pytanie).unwrap();
+        // SAFETY: sygnał do własnego procesu potomnego.
+        unsafe { libc::kill(program.id() as i32, libc::SIGINT) };
+        let start = Instant::now();
+        let kod = loop {
+            if let Some(status) = program.try_wait().unwrap() {
+                break status.code();
+            }
+            if start.elapsed() > Duration::from_secs(5) {
+                program.kill().unwrap();
+                program.wait().unwrap();
+                panic!("pytanie czeka mimo Ctrl+C");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(kod, Some(130));
     }
 }
