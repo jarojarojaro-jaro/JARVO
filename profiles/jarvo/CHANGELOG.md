@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Jarvo pisze teksty wysyłane pod Twoim imieniem krótko i luźno, a na uwagę do szkicu odpowiada poprawionym szkicem.
 - Na Windows strażnik nie da zabić Jarva przez `taskkill` z numerem procesu wziętym z `tasklist` albo `Get-Process`.
 - Na Windows strażnik nie da zabić Jarva także przez `Get-Process` z filtrem, pętlą albo zmienną.
 - `ri -l`, czyli dokumentacja Ruby, nie jest już brane za kasowanie z PowerShella.
