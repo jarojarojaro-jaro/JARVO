@@ -3,9 +3,9 @@
 //!
 //! Logika ustawienia, wpisu `providers.local-ai`, listy zapasowych i instalacji lokalnego modelu jest w rdzeniu;
 //! ta skrzynia wykonuje cechę `local_ai::Interfejs` oraz `lokalny_instalator::Swiat` (procesy, sieć, pliki,
-//! venvy i sąsiedzi) i woła kanał nadzorcy (`jarvo-kanal`).
+//! venvy i sąsiedzi) i woła kanał nadzorcy (`jarvo-kanal`). Tego samego świata używa `jarvo-nadzorca`.
 
-mod http;
+pub mod http;
 mod swiat;
 
 use std::collections::HashMap;
@@ -27,7 +27,8 @@ use jarvo_logika_instalacji::lokalny_instalator::{self, BladL};
 use jarvo_logika_instalacji::nadzorca::{self, RestartZaleznosci};
 use jarvo_logika_instalacji::telefon;
 
-use crate::swiat::{SasiadLekki, SwiatLokalny};
+use crate::swiat::SasiadLekki;
+pub use crate::swiat::SwiatLokalny;
 
 /// Błąd instalatora jako błąd rdzenia.
 fn blad_z_blad_i(blad: BladI) -> Blad {
@@ -546,8 +547,22 @@ impl local_ai::Interfejs for InterfejsLocalAi {
     }
 }
 
-fn swiat_procesu(u: &Uklad) -> swiat::SwiatLokalny {
-    swiat::SwiatLokalny::nowy(u, std::env::vars().collect())
+/// Świat instalatora lokalnego modelu ze środowiskiem tego procesu.
+pub fn swiat_procesu(u: &Uklad) -> SwiatLokalny {
+    let env = std::env::vars_os()
+        .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
+        .collect();
+    SwiatLokalny::nowy(u, env)
+}
+
+/// Klucze Local AI wszystkich profili (`local_ai::klucze`) z listą modeli podłączonego serwera.
+pub fn klucze(u: &Uklad) -> Result<Value, Blad> {
+    local_ai::klucze(u, &mut InterfejsLocalAi::z_ustawien(u, &[]))
+}
+
+/// Wpis `providers.local-ai` z ustawienia `d`; bez `lista` modele podaje serwer, z zapisanym kluczem.
+pub fn wpis(u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
+    local_ai::wpis(d, lista, &mut InterfejsLocalAi::z_ustawien(u, &[]))
 }
 
 /// Uruchamia model zapisany w `<stan>/llama-server.json` (nadzorca, systemd albo proces) i sprawdza jego odpowiedź.

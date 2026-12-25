@@ -21,11 +21,9 @@ use jarvo_logika_instalacji::nadzorca::{self, GlowneZaleznosci, Przerwanie};
 
 mod briefy;
 mod glowne;
-mod http;
 mod komputer;
 mod procesy;
 mod sasiedzi;
-mod swiat;
 mod sygnaly;
 mod wiedza;
 
@@ -306,19 +304,6 @@ pub(crate) fn blad_z_blad_l(blad: jarvo_logika_instalacji::lokalny_instalator::B
         BladL::Instalacji(e) => e.do_blada(),
         BladL::Zewnetrzny(t) => Blad::komunikat(Rodzaj::Nadzorca, t),
         BladL::Przerwane => Blad::bez_sciezki(io::Error::new(io::ErrorKind::Interrupted, "przerwano")),
-    }
-}
-
-pub(crate) fn normalizuj_blad_l(
-    blad: jarvo_logika_instalacji::lokalny_instalator::BladL,
-) -> jarvo_logika_instalacji::lokalny_instalator::BladL {
-    use jarvo_logika_instalacji::lokalny_instalator::BladL;
-    match blad {
-        BladL::Rdzen(Blad::Komunikat {
-            rodzaj: Rodzaj::Model | Rodzaj::Pobieranie,
-            tekst,
-        }) => BladL::Zewnetrzny(tekst),
-        inne => inne,
     }
 }
 

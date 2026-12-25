@@ -23,7 +23,7 @@ use jarvo_logika_instalacji::pobieracz::{self, OpcjeInstalacji, OpcjePobierania,
 use jarvo_logika_instalacji::{instalator, lekki_profil, local_ai, przy_uzyciu, venvy};
 
 #[derive(Debug)]
-pub(crate) struct ProcesLokalny {
+pub struct ProcesLokalny {
     dziecko: Child,
     kod: Option<i32>,
 }
@@ -117,8 +117,9 @@ impl lokalny_instalator::Proces for ProcesLokalny {
     }
 }
 
+/// Procesy, sieć, pliki, modele i venvy dla `lokalny_instalator` w tym systemie.
 #[derive(Debug)]
-pub(crate) struct SwiatLokalny {
+pub struct SwiatLokalny {
     u: Uklad,
     env: Vec<(String, String)>,
     krok_prefillu: Option<i64>,
