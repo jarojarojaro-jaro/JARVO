@@ -504,25 +504,23 @@ fn natywne_jarvo_cmd_przetrwa_podmiane_i_zwraca_kod() {
 
 #[test]
 fn polecenia_i_sciezki_startowe() {
-    let py = Path::new("/home/a/py");
-    let start = Path::new("/home/a/start.py");
+    let exe = Path::new("/home/a/bin/jarvo");
     let korzen = vec!["--korzen".to_owned(), "/home/a/j".to_owned()];
-    let cmd = tresc_jarvo_cmd(py, start, &korzen).unwrap();
+    let cmd = tresc_jarvo_bin_cmd(exe, &korzen).unwrap();
     assert!(cmd.is_ascii());
-    assert_eq!(cmd.windows(2).filter(|w| *w == b"\r\n").count(), 4);
     assert!(
         !cmd.iter()
             .enumerate()
             .any(|(i, b)| *b == b'\n' && (i == 0 || cmd[i - 1] != b'\r'))
     );
-    assert!(String::from_utf8_lossy(&cmd).contains("--korzen \"/home/a/j\" %*"));
+    assert!(String::from_utf8_lossy(&cmd).contains("\"/home/a/bin/jarvo\" --korzen \"/home/a/j\" %*"));
     assert!(matches!(
-        tresc_jarvo_cmd(Path::new("/home/a/ż"), start, &korzen),
+        tresc_jarvo_bin_cmd(Path::new("/home/a/ż"), &korzen),
         Err(BladI::Instalator(_))
     ));
-    let sh = tresc_jarvo_sh(py, start, &korzen);
+    let sh = tresc_jarvo_bin_sh(exe, &korzen);
     assert!(sh.starts_with("#!/bin/sh\n# "));
-    assert!(sh.contains("exec /home/a/py -I -X utf8 /home/a/start.py --korzen /home/a/j \"$@\"\n"));
+    assert!(sh.ends_with("exec /home/a/bin/jarvo --korzen /home/a/j \"$@\"\n"));
     assert_eq!(
         korzen_polecenia("exec '/home/a/py' '/x' --korzen '/home/a/j' \"$@\""),
         Some("/home/a/j".into())
@@ -703,6 +701,9 @@ impl Swiat for SwiatAtrapa {
     }
     fn python_wersja(&self) -> Result<String, BladI> {
         Ok("3.13.0".into())
+    }
+    fn binarka(&self) -> Result<PathBuf, BladI> {
+        Ok(PathBuf::from("/opt/jarvo"))
     }
     fn env(&self) -> Result<Vec<(String, String)>, BladI> {
         Ok(self.env.clone())
@@ -1207,12 +1208,10 @@ fn sciezki_ukladu_i_polecenia_jarva() {
     let mut s2 = SwiatAtrapa::nowy(&app);
     s2.dom = app.clone();
     assert_eq!(katalog_aplikacji_z(&u, &s2).unwrap(), app);
-    let argv = polecenie_jarva(&u, &["serwis".into()], false, Some(&env), &s2).unwrap();
-    assert_eq!(argv[1], "-I");
-    assert_eq!(argv[2], "-X");
-    assert_eq!(argv[3], "utf8");
-    assert_eq!(argv.last().unwrap(), "serwis");
-    assert!(argv.iter().any(|a| a == "--korzen"));
+    assert_eq!(
+        polecenie_jarva(&u, &["serwis".into()], Some(&env), &s2).unwrap(),
+        ["/opt/jarvo", "--korzen", &u.root.to_string_lossy(), "serwis"]
+    );
 }
 
 #[test]

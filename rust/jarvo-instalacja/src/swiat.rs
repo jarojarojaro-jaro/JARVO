@@ -343,9 +343,9 @@ impl Swiat for SwiatNatywny {
         Ok(wersja)
     }
 
-    fn binarka(&self) -> Result<Option<PathBuf>, BladI> {
+    fn binarka(&self) -> Result<PathBuf, BladI> {
         let exe = std::env::current_exe().map_err(|e| BladI::from(Blad::bez_sciezki(e)))?;
-        Ok(Some(bez_prefixu_nt(exe)))
+        Ok(bez_prefixu_nt(exe))
     }
 
     fn env(&self) -> Result<Vec<(String, String)>, BladI> {
