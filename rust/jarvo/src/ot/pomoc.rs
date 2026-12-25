@@ -22,9 +22,6 @@ pub(super) fn z_blad_i(blad: BladI) -> Blad {
             Blad::komunikat(Rodzaj::Nadzorca, tekst)
         }
         BladI::Autostart(tekst) => Blad::komunikat(Rodzaj::Autostart, tekst),
-        BladI::Wyjatek { typ, tekst, .. } => {
-            Blad::komunikat(Rodzaj::System, if tekst.is_empty() { typ } else { tekst })
-        }
         BladI::Obcy => Blad::komunikat(Rodzaj::SystemExit, "przerwano"),
         BladI::TimeoutProcesu { argv, czas } => Blad::komunikat(
             Rodzaj::Timeout,

@@ -177,18 +177,15 @@ pub const CZESCI: [&str; 4] = ["program", "dane", "cache", "build"];
 pub const PROG_SPRZATANIA: i64 = MB;
 pub const SWIEZE_S: f64 = 15.0 * 60.0;
 
-/// Kategoria wyjątku Pythona z wywołania zwrotnego.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kategoria {
-    ImportError,
+/// Rodzina wyjątku Pythona, z której instalator wybiera obsługę.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kategoria {
     OSError,
     ValueError,
     KeyError,
-    BladNodeFloty,
-    Inny,
 }
 
-/// Błąd operacji instalatora: błąd rdzenia, wyjątek instalatora albo wyjątek z wywołania zwrotnego.
+/// Błąd operacji instalatora: błąd rdzenia albo wyjątek instalatora.
 #[derive(Debug)]
 pub enum BladI {
     Rdzen(Blad),
@@ -196,11 +193,6 @@ pub enum BladI {
     BrakMiejsca(String),
     DyskBezOchrony(String),
     Autostart(String),
-    Wyjatek {
-        typ: String,
-        kategoria: Kategoria,
-        tekst: String,
-    },
     /// Przerwanie sygnałem albo błąd zapisany w slocie wiązania (`KeyboardInterrupt`).
     Obcy,
     TimeoutProcesu {
@@ -228,13 +220,6 @@ impl BladI {
         match self {
             BladI::Rdzen(b) => b.to_string(),
             BladI::Instalator(t) | BladI::BrakMiejsca(t) | BladI::DyskBezOchrony(t) | BladI::Autostart(t) => t.clone(),
-            BladI::Wyjatek { typ, tekst, .. } => {
-                if tekst.is_empty() {
-                    typ.clone()
-                } else {
-                    tekst.clone()
-                }
-            }
             BladI::Obcy => "przerwano".to_owned(),
             BladI::TimeoutProcesu { argv, czas } => {
                 format!("Command '{}' timed out after {czas} seconds", argv.join(" "))
@@ -247,15 +232,13 @@ impl BladI {
             BladI::Rdzen(b) => nazwa_wyjatku_rdzenia(b),
             BladI::Instalator(_) | BladI::BrakMiejsca(_) | BladI::DyskBezOchrony(_) => "BladInstalacji".to_owned(),
             BladI::Autostart(_) => "BladAutostartu".to_owned(),
-            BladI::Wyjatek { typ, .. } => typ.clone(),
             BladI::Obcy => "KeyboardInterrupt".to_owned(),
             BladI::TimeoutProcesu { .. } => "TimeoutExpired".to_owned(),
         }
     }
 
-    pub fn kategoria(&self) -> Option<Kategoria> {
+    fn kategoria(&self) -> Option<Kategoria> {
         match self {
-            BladI::Wyjatek { kategoria, .. } => Some(*kategoria),
             BladI::Rdzen(b) => match b {
                 Blad::System { .. } => Some(Kategoria::OSError),
                 Blad::Komunikat { rodzaj, .. } => match rodzaj {
@@ -277,10 +260,6 @@ impl BladI {
         self.kategoria() == Some(Kategoria::OSError)
     }
 
-    pub fn czy_import_error(&self) -> bool {
-        self.kategoria() == Some(Kategoria::ImportError)
-    }
-
     pub fn czy_value_error(&self) -> bool {
         self.kategoria() == Some(Kategoria::ValueError)
     }
@@ -298,10 +277,6 @@ impl BladI {
             })
         )
     }
-
-    pub fn czy_blad_node_floty(&self) -> bool {
-        self.kategoria() == Some(Kategoria::BladNodeFloty)
-    }
 }
 
 /// Błąd instalatora jako błąd rdzenia z zachowaniem komunikatu.
@@ -310,20 +285,6 @@ pub fn blad_z_blad_i(blad: BladI) -> Blad {
         BladI::Rdzen(b) => b,
         BladI::Instalator(t) | BladI::BrakMiejsca(t) | BladI::DyskBezOchrony(t) => Blad::komunikat(Rodzaj::System, t),
         BladI::Autostart(t) => Blad::komunikat(Rodzaj::Autostart, t),
-        BladI::Wyjatek { typ, tekst, .. } => {
-            let rodzaj = match typ.as_str() {
-                "FileNotFoundError" => Rodzaj::BrakPliku,
-                "FileExistsError" => Rodzaj::PlikIstnieje,
-                "ValueError" => Rodzaj::ZlaWartosc,
-                "KeyError" => Rodzaj::BrakKlucza,
-                "TypeError" => Rodzaj::ZlyTyp,
-                "AttributeError" => Rodzaj::BrakAtrybutu,
-                "BladUkladu" => Rodzaj::Uklad,
-                _ => Rodzaj::System,
-            };
-            let tekst = if tekst.is_empty() { typ } else { tekst };
-            Blad::komunikat(rodzaj, tekst)
-        }
         BladI::Obcy => Blad::komunikat(Rodzaj::SystemExit, "przerwano"),
         BladI::TimeoutProcesu { argv, czas } => Blad::komunikat(
             Rodzaj::Timeout,
@@ -493,10 +454,7 @@ pub trait Swiat {
     fn binarka(&self) -> Result<Option<PathBuf>, BladI> {
         Ok(None)
     }
-    fn systemowy(&self, nazwa: &str) -> Result<Option<String>, BladI>;
     fn env(&self) -> Result<Vec<(String, String)>, BladI>;
-    fn czas_znacznik(&self) -> Result<String, BladI>;
-    fn czas_iso(&self) -> Result<String, BladI>;
     fn czas_teraz(&self) -> f64;
     fn program(&self, nazwa: &str) -> Result<Option<String>, BladI>;
     fn uruchom_w_tle(&self, argv: &[String], env: &[(String, String)], log: &Path) -> Result<i64, BladI>;
@@ -522,12 +480,9 @@ pub trait Swiat {
         format!("{blad:?}\n")
     }
 
-    fn modul_ma_funkcje(&self, modul: &str, nazwa: &str) -> Result<bool, BladI>;
     fn nadzorca_status(&self, u: &Uklad) -> Result<Value, BladI>;
     fn nadzorca_czas_zatrzymania(&self) -> Result<f64, BladI>;
-    fn nadzorca_ma_oznacz(&self) -> Result<bool, BladI>;
     fn nadzorca_oznacz(&self, u: &Uklad, powod: &str) -> Result<(), BladI>;
-    fn nadzorca_ma_zdejmij(&self) -> Result<bool, BladI>;
     fn nadzorca_zdejmij(&self, u: &Uklad) -> Result<(), BladI>;
     fn nadzorca_stan_z_pliku(&self, u: &Uklad) -> Result<Value, BladI>;
     fn nadzorca_stop(&self, u: &Uklad, czekaj: f64, powod: &str) -> Result<(), BladI>;
@@ -582,8 +537,7 @@ pub trait Swiat {
     fn hermes_zainstaluj(&self, u: &Uklad, pin: &Value, git: &Path, python: &Path) -> Result<PathBuf, BladI>;
     fn hermes_web_dist(&self, u: &Uklad, checkout: &Path) -> Result<PathBuf, BladI>;
     fn hermes_konfiguracja(&self, u: &Uklad, checkout: &Path, env: &Value) -> Result<(), BladI>;
-    fn hermes_znacznik_web(&self) -> Result<Option<String>, BladI>;
-    fn hermes_znacznik_web_staly(&self) -> Result<String, BladI>;
+    fn hermes_znacznik_web(&self) -> Result<String, BladI>;
     fn hermes_katalog_checkoutu(&self, u: &Uklad, commit: &str) -> Result<PathBuf, BladI>;
     fn pobieracz_katalog_wersji(&self, wersja: &str) -> Result<String, BladI>;
     fn pobieracz_zainstaluj(
@@ -602,283 +556,6 @@ pub trait Swiat {
     fn cli_bootstrap(&self) -> Result<String, BladI>;
     fn node_floty(&self, app: &Path) -> Result<Option<Box<dyn NodeFloty>>, BladI>;
     fn manimgx_zainstaluj(&self, app: &Path, bin_floty: &Path, python: &Path) -> Result<Vec<String>, BladI>;
-}
-
-/// `Path.home()` z domyślnego środowiska rdzenia (testy czystego rdzenia).
-#[derive(Debug)]
-pub struct SwiatRdzen;
-
-impl Swiat for SwiatRdzen {
-    fn dom(&self) -> Result<PathBuf, BladI> {
-        Ok(system::dom()?)
-    }
-    fn windows(&self) -> bool {
-        WINDOWS
-    }
-    fn app_domyslne(&self) -> Result<PathBuf, BladI> {
-        Ok(PathBuf::from("."))
-    }
-    fn python_biezacy(&self) -> Result<PathBuf, BladI> {
-        std::env::current_exe().map_err(|e| BladI::from(Blad::bez_sciezki(e)))
-    }
-    fn python_wersja(&self) -> Result<String, BladI> {
-        Ok("3".to_owned())
-    }
-    fn systemowy(&self, nazwa: &str) -> Result<Option<String>, BladI> {
-        let env: HashMap<String, String> = std::env::vars().collect();
-        Ok(systemowy_core(nazwa, WINDOWS, &env))
-    }
-    fn env(&self) -> Result<Vec<(String, String)>, BladI> {
-        Ok(std::env::vars().collect())
-    }
-    fn czas_znacznik(&self) -> Result<String, BladI> {
-        Ok(format!("{}", czas_epoka() as i64))
-    }
-    fn czas_iso(&self) -> Result<String, BladI> {
-        Ok(format!("{}", czas_epoka() as i64))
-    }
-    fn czas_teraz(&self) -> f64 {
-        czas_epoka()
-    }
-    fn program(&self, nazwa: &str) -> Result<Option<String>, BladI> {
-        Ok(przenosne::program(OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned()))
-    }
-    fn uruchom_w_tle(&self, argv: &[String], env: &[(String, String)], log: &Path) -> Result<i64, BladI> {
-        uruchom_w_tle_core(argv, env, log, WINDOWS)
-    }
-    fn zapytaj_http(
-        &self,
-        url: &str,
-        czas: f64,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Option<(i64, Option<Value>)>, BladI> {
-        zapytaj_http_core(url, czas, przerwanie)
-    }
-    fn sluchacz_ot(
-        &self,
-        port: i64,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Option<(i64, String)>, BladI> {
-        let env: HashMap<String, String> = std::env::vars().collect();
-        sluchacz_core(port, WINDOWS, &mut |n| Ok(systemowy_core(n, WINDOWS, &env)), przerwanie)
-    }
-    fn wolne_miejsce_ot(&self, p: &Path) -> Result<i64, BladI> {
-        wolne_miejsce(p).map_err(BladI::from)
-    }
-    fn dysk_ot(&self, p: &Path) -> Result<Value, BladI> {
-        Ok(Value::Number(dysk(p).map_err(BladI::from)?.into()))
-    }
-    fn wolumin_ot(&self, p: &Path) -> Result<Option<Wolumin>, BladI> {
-        let env: HashMap<String, String> = std::env::vars().collect();
-        wolumin_core(p, WINDOWS, MACOS, &mut |n| Ok(systemowy_core(n, WINDOWS, &env)))
-    }
-    fn dyski_ot(&self) -> Result<Vec<PathBuf>, BladI> {
-        let env: HashMap<String, String> = std::env::vars().collect();
-        dyski_lokalne_core(WINDOWS, MACOS, SYSTEM, &system::dom()?, &mut |n| {
-            Ok(systemowy_core(n, WINDOWS, &env))
-        })
-    }
-    fn czekaj_ot(&self, s: f64) -> Result<(), BladI> {
-        if s > 0.0 {
-            std::thread::sleep(Duration::from_secs_f64(s));
-        }
-        Ok(())
-    }
-    fn zegar_ot(&self) -> Result<f64, BladI> {
-        Ok(czas_epoka())
-    }
-    fn aktywne_tury(&self, u: &Uklad) -> Result<i64, BladI> {
-        Ok(aktywne_tury(u))
-    }
-    fn modul_ma_funkcje(&self, _modul: &str, _nazwa: &str) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn nadzorca_status(&self, _u: &Uklad) -> Result<Value, BladI> {
-        Err(BladI::Wyjatek {
-            typ: "ImportError".to_owned(),
-            kategoria: Kategoria::ImportError,
-            tekst: "No module named 'jarvo.nadzorca'".to_owned(),
-        })
-    }
-    fn nadzorca_czas_zatrzymania(&self) -> Result<f64, BladI> {
-        Ok(0.0)
-    }
-    fn nadzorca_ma_oznacz(&self) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn nadzorca_oznacz(&self, _u: &Uklad, _powod: &str) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn nadzorca_ma_zdejmij(&self) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn nadzorca_zdejmij(&self, _u: &Uklad) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn nadzorca_stan_z_pliku(&self, _u: &Uklad) -> Result<Value, BladI> {
-        Ok(Value::Object(Map::new()))
-    }
-    fn nadzorca_stop(&self, _u: &Uklad, _czekaj: f64, _powod: &str) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn nadzorca_restart(&self, _u: &Uklad, _nazwa: &str) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn autostart_stan(&self, _u: &Uklad) -> Result<Value, BladI> {
-        Err(BladI::Wyjatek {
-            typ: "ImportError".to_owned(),
-            kategoria: Kategoria::ImportError,
-            tekst: "No module named 'jarvo.autostart'".to_owned(),
-        })
-    }
-    fn autostart_wlacz(
-        &self,
-        _u: &Uklad,
-        _argv: &[String],
-        _start: bool,
-        _uzyj_log: bool,
-        _env: &[(String, String)],
-    ) -> Result<WynikAutostartu, BladI> {
-        Err(BladI::Wyjatek {
-            typ: "ImportError".to_owned(),
-            kategoria: Kategoria::ImportError,
-            tekst: "No module named 'jarvo.autostart'".to_owned(),
-        })
-    }
-    fn autostart_wylacz(&self, _u: &Uklad, _env: &[(String, String)]) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn venvy_zainstaluj(
-        &self,
-        _u: &Uklad,
-        _app: &Path,
-        _nazwa: &str,
-        _wpis: &Value,
-        _uv: &Path,
-        _python: &Path,
-    ) -> Result<(Value, bool), BladI> {
-        Err(BladI::instalator("brak modułu venvy"))
-    }
-    fn venvy_sprzatnij_cache(&self, _u: &Uklad, _uv: &Path) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn venvy_katalog(&self, u: &Uklad, nazwa: &str, wpis: &Value) -> Result<PathBuf, BladI> {
-        let sha = wpis.get("sha256").map(tekst_pythona).unwrap_or_default();
-        Ok(u.program
-            .join("venvs")
-            .join(format!("{nazwa}-{}", &sha[..sha.len().min(12)])))
-    }
-    fn venvy_zainstalowany(&self, _kat: &Path, _wpis: &Value) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn venvy_miejsce(&self, _wpis: &Value, _platforma: &str) -> Result<(i64, i64), BladI> {
-        Ok((0, 0))
-    }
-    fn modele_zainstaluj(&self, _nazwa: &str, _wpis: &Value, _katalog: &Path) -> Result<(Value, bool), BladI> {
-        Err(BladI::instalator("brak modułu modele"))
-    }
-    fn modele_katalog(&self, katalog_modeli: &Path, wpis: &Value) -> Result<PathBuf, BladI> {
-        Ok(katalog_modeli.join(wpis.get("katalog").map(tekst_pythona).unwrap_or_default()))
-    }
-    fn modele_gotowy(&self, _kat: &Path, _wpis: &Value) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn tesseract_zainstaluj(
-        &self,
-        _u: &Uklad,
-        _app: &Path,
-        _pixi: &Path,
-        _env_narzedzia: &Value,
-        _platforma: &str,
-        _modele: &Path,
-    ) -> Result<(Value, bool), BladI> {
-        Err(BladI::instalator("brak modułu tesseract"))
-    }
-    fn tesseract_sprawdz(&self, _tess: &Path, _tessdata: &Path) -> Result<(bool, String), BladI> {
-        Ok((true, String::new()))
-    }
-    fn tesseract_sprzatnij_cache(&self, _u: &Uklad) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn bin_floty_przygotuj(
-        &self,
-        _u: &Uklad,
-        _venv_python: &Path,
-        _uv: Option<&Path>,
-        _tesseract: Option<&Path>,
-    ) -> Result<Vec<String>, BladI> {
-        Ok(Vec::new())
-    }
-    fn flota_zainstaluj(&self, _u: &Uklad, _env: &Value, _bez_zrodel: &[String]) -> Result<Value, BladI> {
-        Err(BladI::instalator("brak modułu flota"))
-    }
-    fn flota_uslugi_do_restartu(&self, _wynik: &Value) -> Result<Vec<String>, BladI> {
-        Ok(Vec::new())
-    }
-    fn flota_potwierdz_restart_panelu(&self, _u: &Uklad, _odcisk: &str) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn hermes_zainstaluj(&self, _u: &Uklad, _pin: &Value, _git: &Path, _python: &Path) -> Result<PathBuf, BladI> {
-        Err(BladI::instalator("brak modułu hermes"))
-    }
-    fn hermes_web_dist(&self, _u: &Uklad, _checkout: &Path) -> Result<PathBuf, BladI> {
-        Err(BladI::instalator("brak modułu hermes"))
-    }
-    fn hermes_konfiguracja(&self, _u: &Uklad, _checkout: &Path, _env: &Value) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn hermes_znacznik_web(&self) -> Result<Option<String>, BladI> {
-        Ok(None)
-    }
-    fn hermes_znacznik_web_staly(&self) -> Result<String, BladI> {
-        Ok(".jarvo-web-dist.json".to_owned())
-    }
-    fn hermes_katalog_checkoutu(&self, u: &Uklad, commit: &str) -> Result<PathBuf, BladI> {
-        Ok(u.program.join("hermes").join(&commit[..commit.len().min(12)]))
-    }
-    fn pobieracz_katalog_wersji(&self, wersja: &str) -> Result<String, BladI> {
-        Ok(wersja.split('+').next().unwrap_or("").to_owned())
-    }
-    fn pobieracz_zainstaluj(
-        &self,
-        _nazwa: &str,
-        _wersja: &str,
-        _wpis: &Value,
-        _katalog_narzedzi: &Path,
-        _pobrane: &Path,
-    ) -> Result<PathBuf, BladI> {
-        Err(BladI::instalator("brak modułu pobieracz"))
-    }
-    fn zmiany_zapisz_plik(
-        &self,
-        _u: &Uklad,
-        _sciezka: &Path,
-        _tresc: &[u8],
-        _tryb: Option<u32>,
-    ) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn zmiany_dodaj_do_path(&self, _u: &Uklad, _katalog: &Path) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn zmiany_dodaj_blok_rc(&self, _u: &Uklad, _rc: &Path, _tresc: &str) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn zmiany_katalog_przed_zmiana(&self, _u: &Uklad, _cel: &Path, _dozwolone: &[String]) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn przy_uzyciu_zamek(&self) -> Result<String, BladI> {
-        Ok("przy-uzyciu.lock".to_owned())
-    }
-    fn cli_bootstrap(&self) -> Result<String, BladI> {
-        Ok("https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap".to_owned())
-    }
-    fn node_floty(&self, _app: &Path) -> Result<Option<Box<dyn NodeFloty>>, BladI> {
-        Ok(None)
-    }
-    fn manimgx_zainstaluj(&self, _app: &Path, _bin_floty: &Path, _python: &Path) -> Result<Vec<String>, BladI> {
-        Ok(Vec::new())
-    }
 }
 
 // --------------------------------------------------------------------------- dane JSON, ścieżki i przerwania
@@ -3995,11 +3672,6 @@ pub fn katalog_aplikacji_z(u: &Uklad, swiat: &dyn Swiat) -> Result<PathBuf, Blad
     swiat.app_domyslne()
 }
 
-/// `katalog_aplikacji` z domyślnym APP z rdzenia.
-pub fn katalog_aplikacji(u: &Uklad) -> Result<PathBuf, BladI> {
-    katalog_aplikacji_z(u, &SwiatRdzen)
-}
-
 fn wlasna_sciezka(u: &Uklad) -> PathBuf {
     system::pathlib(u.jarvo_dane().as_os_str())
 }
@@ -4190,7 +3862,7 @@ pub fn potrzebne_miejsce(
                 ));
             }
         }
-        let znacznik_web = swiat.hermes_znacznik_web_staly()?;
+        let znacznik_web = swiat.hermes_znacznik_web()?;
         let jest_web = pobierz(&wczytaj_json(&checkout.join(&znacznik_web)), "commit").and_then(Value::as_str)
             == Some(commit.as_str());
         if !jest || !jest_web {
@@ -4770,7 +4442,6 @@ pub fn stan_serwisu(u: &Uklad, swiat: &dyn Swiat) -> Result<(Option<Value>, Stri
             }
         }
         Err(e) if e.jest_przerwaniem() => Err(e),
-        Err(e) if e.czy_import_error() => Ok((None, format!("brak modułu nadzorcy ({})", e.tekst()))),
         Err(e) => {
             let tekst = system::py_strip(&e.tekst()).chars().take(160).collect::<String>();
             let opis = if tekst.is_empty() { e.typ_py() } else { tekst };
@@ -5015,83 +4686,32 @@ pub fn czekaj_na_panel(
 }
 
 /// `oznacz_zatrzymanie(u, ot, powod)`.
-pub fn oznacz_zatrzymanie(u: &Uklad, swiat: &dyn Swiat, powod: &str) -> Result<bool, BladI> {
-    let sciezka = zlacz(&u.stan, ZATRZYMANIE);
-    if swiat.nadzorca_ma_oznacz()? {
-        match swiat.nadzorca_oznacz(u, powod) {
-            Ok(()) => return Ok(true),
-            Err(e) if e.czy_oserror() => {
-                return Err(BladI::Instalator(format!(
-                    "nie zapisałem znacznika zatrzymania {} ({}): autostart może uruchomić serwis znowu",
-                    tekst_sciezki(&sciezka),
-                    e.tekst()
-                )));
-            }
-            Err(e) => return Err(e),
+pub fn oznacz_zatrzymanie(u: &Uklad, swiat: &dyn Swiat, powod: &str) -> Result<(), BladI> {
+    swiat.nadzorca_oznacz(u, powod).map_err(|e| {
+        if !e.czy_oserror() {
+            return e;
         }
-    }
-    let mut mapa = Map::new();
-    mapa.insert("wersja".to_owned(), Value::Number(1.into()));
-    mapa.insert("kiedy".to_owned(), Value::String(swiat.czas_iso()?));
-    mapa.insert(
-        "powod".to_owned(),
-        if powod.is_empty() {
-            Value::Null
-        } else {
-            Value::String(powod.to_owned())
-        },
-    );
-    mapa.insert("pid".to_owned(), Value::Number(i64::from(std::process::id()).into()));
-    let tekst = json_instalatora(&Value::Object(mapa));
-    match przenosne::zapisz_atomowo(&sciezka, tekst.as_bytes(), None, 20) {
-        Ok(()) => Ok(false),
-        Err(Blad::System { zrodlo, .. }) => {
-            let opis = if let Some(kod) = zrodlo.raw_os_error() {
-                system::opis_bledu(kod)
-            } else {
-                zrodlo.to_string()
-            };
-            Err(BladI::Instalator(format!(
-                "nie zapisałem znacznika zatrzymania {} ({opis}): autostart może uruchomić serwis znowu",
-                tekst_sciezki(&sciezka)
-            )))
-        }
-        Err(e) => Err(BladI::Rdzen(e)),
-    }
+        BladI::Instalator(format!(
+            "nie zapisałem znacznika zatrzymania {} ({}): autostart może uruchomić serwis znowu",
+            tekst_sciezki(&zlacz(&u.stan, ZATRZYMANIE)),
+            e.tekst()
+        ))
+    })
 }
 
 /// `zdejmij_zatrzymanie(u, ot)`.
 pub fn zdejmij_zatrzymanie(u: &Uklad, swiat: &dyn Swiat) -> Result<(), BladI> {
-    let sciezka = zlacz(&u.stan, ZATRZYMANIE);
-    if swiat.nadzorca_ma_zdejmij()? {
-        match swiat.nadzorca_zdejmij(u) {
-            Ok(()) => return Ok(()),
-            Err(e) if e.czy_oserror() => {
-                return Err(BladI::Instalator(format!(
-                    "nie zdjąłem znacznika zatrzymania {} ({}), a przy nim serwis od razu się kończy. Usuń ten plik i \
-                     uruchom `jarvo up`.",
-                    tekst_sciezki(&sciezka),
-                    e.tekst()
-                )));
-            }
-            Err(e) => return Err(e),
+    swiat.nadzorca_zdejmij(u).map_err(|e| {
+        if !e.czy_oserror() {
+            return e;
         }
-    }
-    if u.stan.is_dir() {
-        match fs::remove_file(&sciezka) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(BladI::Instalator(format!(
-                    "nie zdjąłem znacznika zatrzymania {} ({}), a przy nim serwis od razu się kończy. Usuń ten plik i \
-                     uruchom `jarvo up`.",
-                    tekst_sciezki(&sciezka),
-                    oserror_strerror(&Blad::systemu(e, &sciezka))
-                )));
-            }
-        }
-    }
-    Ok(())
+        BladI::Instalator(format!(
+            "nie zdjąłem znacznika zatrzymania {} ({}), a przy nim serwis od razu się kończy. Usuń ten plik i \
+             uruchom `jarvo up`.",
+            tekst_sciezki(&zlacz(&u.stan, ZATRZYMANIE)),
+            e.tekst()
+        ))
+    })
 }
 
 /// `zatrzymanie(u)`.
@@ -5825,7 +5445,7 @@ impl Stan {
             sprzatnij_pobrane(&s.u, &nasze, log, None, swiat, przerwanie)?;
             Ok(())
         })?;
-        if swiat.modul_ma_funkcje("venvy", "sprzatnij_cache")? && obiekt(&narz).is_some_and(|m| m.contains_key("uv")) {
+        if obiekt(&narz).is_some_and(|m| m.contains_key("uv")) {
             let uv = self.bin_narzedzia("uv", swiat.windows())?;
             let katalog = zlacz(&u.cache, "uv");
             mierz_sprzatanie(self, &mut zwolnione, "cache uv", &katalog, PROG_SPRZATANIA, &mut |s| {
@@ -5833,20 +5453,18 @@ impl Stan {
                 Ok(())
             })?;
         }
-        if swiat.modul_ma_funkcje("tesseract", "sprzatnij_cache")? {
-            let katalog = zlacz(&u.cache, "pixi");
-            mierz_sprzatanie(
-                self,
-                &mut zwolnione,
-                "cache pixi",
-                &katalog,
-                PROG_SPRZATANIA,
-                &mut |s| {
-                    swiat.tesseract_sprzatnij_cache(&s.u)?;
-                    Ok(())
-                },
-            )?;
-        }
+        let katalog = zlacz(&u.cache, "pixi");
+        mierz_sprzatanie(
+            self,
+            &mut zwolnione,
+            "cache pixi",
+            &katalog,
+            PROG_SPRZATANIA,
+            &mut |s| {
+                swiat.tesseract_sprzatnij_cache(&s.u)?;
+                Ok(())
+            },
+        )?;
         if let Some(nf) = swiat.node_floty(&app)? {
             let katalog = zlacz(&u.cache, &nf.cache_npm()?);
             mierz_sprzatanie(
@@ -6404,14 +6022,6 @@ impl Stan {
         let (spis, zmiana) = match nf.zainstaluj(&self.u.program, &npm, &self.u.cache, &self.u.stan, &bin_ffmpeg) {
             Ok(w) => w,
             Err(e) if e.jest_przerwaniem() => return Err(e),
-            Err(e) if e.czy_blad_node_floty() => {
-                let cache = nf.cache_npm()?;
-                return Err(BladI::Instalator(format!(
-                    "{}\nPrzy błędzie sieci uruchom instalację jeszcze raz: pobrane już paczki zostają w {}.",
-                    e.tekst(),
-                    tekst_sciezki(&zlacz(&self.u.cache, &cache))
-                )));
-            }
             Err(e) => return Err(e),
         };
         ustaw_w_objekcie(&mut self.narz, "node-floty", spis.clone());
@@ -6618,10 +6228,8 @@ impl Stan {
 
     pub fn front(&mut self, swiat: &dyn Swiat, _log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
         let checkout = self.checkout()?;
-        if self.web_lokalnie
-            && let Some(znacznik) = swiat.hermes_znacznik_web()?
-        {
-            let p = zlacz(&checkout, &znacznik);
+        if self.web_lokalnie {
+            let p = zlacz(&checkout, &swiat.hermes_znacznik_web()?);
             match fs::remove_file(&p) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -6952,11 +6560,7 @@ impl Stan {
         if !prawdziwa(wynik) {
             return Ok(Vec::new());
         }
-        match swiat.flota_uslugi_do_restartu(wynik) {
-            Ok(v) => Ok(v),
-            Err(e) if e.czy_import_error() => Ok(Vec::new()),
-            Err(e) => Err(e),
-        }
+        swiat.flota_uslugi_do_restartu(wynik)
     }
 
     pub fn polecenie(

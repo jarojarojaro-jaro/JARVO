@@ -38,7 +38,6 @@ pub(crate) fn blad_i_do_od(e: BladI) -> BladOd {
         other => {
             let typ = other.typ_py();
             let tekst = other.tekst();
-            let import_error = other.czy_import_error();
             let oserror = other.czy_oserror();
             let blad_instalacji = matches!(
                 &other,
@@ -48,7 +47,7 @@ pub(crate) fn blad_i_do_od(e: BladI) -> BladOd {
             BladOd::Wywolanie(Wywolanie {
                 typ,
                 tekst,
-                import_error,
+                import_error: false,
                 blad_instalacji,
                 blad_autostartu,
                 oserror,

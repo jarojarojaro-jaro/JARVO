@@ -11,6 +11,7 @@ use std::thread;
 
 use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::sciezki::Uklad;
+use jarvo_fundament::{Blad, Rodzaj};
 use jarvo_logika_instalacji::instalator::*;
 use serde_json::{Value, json};
 
@@ -563,11 +564,10 @@ fn katalog_aliasow_i_obca_instalacja() {
     assert_eq!(katalog_aliasow(&env, false).unwrap(), None);
     assert_eq!(katalog_aliasow(&HashMap::new(), true).unwrap(), None);
     let dom = t.p().join("dom");
+    let mut s = SwiatAtrapa::nowy(&dom);
+    s.windows = WINDOWS;
     fs::create_dir_all(dom.join(".local").join("bin")).unwrap();
-    assert_eq!(
-        obca_instalacja(&u, Some(dom.as_path()), true, &SwiatRdzen).unwrap(),
-        None
-    );
+    assert_eq!(obca_instalacja(&u, Some(dom.as_path()), true, &s).unwrap(), None);
     let plik = if WINDOWS {
         u.root.join("bin").join("jarvo.cmd")
     } else {
@@ -575,18 +575,13 @@ fn katalog_aliasow_i_obca_instalacja() {
     };
     fs::create_dir_all(plik.parent().unwrap()).unwrap();
     fs::write(&plik, b"echo obce\n").unwrap();
-    let opis = obca_instalacja(&u, Some(dom.as_path()), true, &SwiatRdzen)
-        .unwrap()
-        .unwrap();
+    let opis = obca_instalacja(&u, Some(dom.as_path()), true, &s).unwrap().unwrap();
     assert!(opis.contains(if WINDOWS { "WSL" } else { "innej instalacji" }));
     if WINDOWS {
-        assert_eq!(obca_instalacja(&u, Some(&dom), false, &SwiatRdzen).unwrap(), Some(opis));
+        assert_eq!(obca_instalacja(&u, Some(&dom), false, &s).unwrap(), Some(opis));
         fs::write(&plik, ZNACZNIK).unwrap();
     }
-    assert_eq!(
-        obca_instalacja(&u, Some(dom.as_path()), false, &SwiatRdzen).unwrap(),
-        None
-    );
+    assert_eq!(obca_instalacja(&u, Some(dom.as_path()), false, &s).unwrap(), None);
 }
 
 #[test]
@@ -663,7 +658,6 @@ struct SwiatAtrapa {
     autostart_stan: Value,
     autostart_wynik: Value,
     autostart_blad: Option<String>,
-    ma_oznacz: bool,
     oznaczono: RefCell<Vec<String>>,
     wolne: i64,
     dysk: Value,
@@ -685,7 +679,6 @@ impl SwiatAtrapa {
             autostart_stan: json!({"wlaczony": false, "nasz": false, "mechanizm": null}),
             autostart_wynik: json!({"uruchomiony": false, "zmieniony": false, "mechanizm": "harmonogram"}),
             autostart_blad: None,
-            ma_oznacz: false,
             oznaczono: RefCell::new(vec![]),
             wolne: 50 * GB,
             dysk: json!("C"),
@@ -711,17 +704,8 @@ impl Swiat for SwiatAtrapa {
     fn python_wersja(&self) -> Result<String, BladI> {
         Ok("3.13.0".into())
     }
-    fn systemowy(&self, _nazwa: &str) -> Result<Option<String>, BladI> {
-        Ok(None)
-    }
     fn env(&self) -> Result<Vec<(String, String)>, BladI> {
         Ok(self.env.clone())
-    }
-    fn czas_znacznik(&self) -> Result<String, BladI> {
-        Ok("2026-10-25 10:00:00".into())
-    }
-    fn czas_iso(&self) -> Result<String, BladI> {
-        Ok("2026-10-25T10:00:00".into())
     }
     fn czas_teraz(&self) -> f64 {
         self.zegar.get()
@@ -773,31 +757,21 @@ impl Swiat for SwiatAtrapa {
     fn slad(&self, blad: &BladI) -> String {
         format!("Traceback (most recent call last):\n  {}\n", blad.tekst())
     }
-    fn modul_ma_funkcje(&self, _modul: &str, _nazwa: &str) -> Result<bool, BladI> {
-        Ok(false)
-    }
     fn nadzorca_status(&self, _u: &Uklad) -> Result<Value, BladI> {
         match self.nadzorca.borrow().as_ref().cloned() {
             Some(v) => Ok(v),
-            None => Err(BladI::Wyjatek {
-                typ: "ImportError".into(),
-                kategoria: Kategoria::ImportError,
-                tekst: "No module named 'jarvo.nadzorca'".into(),
-            }),
+            None => Err(BladI::Rdzen(Blad::komunikat(
+                Rodzaj::NadzorcaNieDziala,
+                "nadzorca nie działa",
+            ))),
         }
     }
     fn nadzorca_czas_zatrzymania(&self) -> Result<f64, BladI> {
         Ok(0.0)
     }
-    fn nadzorca_ma_oznacz(&self) -> Result<bool, BladI> {
-        Ok(self.ma_oznacz)
-    }
     fn nadzorca_oznacz(&self, _u: &Uklad, powod: &str) -> Result<(), BladI> {
         self.oznaczono.borrow_mut().push(powod.to_owned());
         Ok(())
-    }
-    fn nadzorca_ma_zdejmij(&self) -> Result<bool, BladI> {
-        Ok(false)
     }
     fn nadzorca_zdejmij(&self, _u: &Uklad) -> Result<(), BladI> {
         Ok(())
@@ -910,10 +884,7 @@ impl Swiat for SwiatAtrapa {
     fn hermes_konfiguracja(&self, _u: &Uklad, _checkout: &Path, _env: &Value) -> Result<(), BladI> {
         Ok(())
     }
-    fn hermes_znacznik_web(&self) -> Result<Option<String>, BladI> {
-        Ok(None)
-    }
-    fn hermes_znacznik_web_staly(&self) -> Result<String, BladI> {
+    fn hermes_znacznik_web(&self) -> Result<String, BladI> {
         Ok(".jarvo-web-dist.json".into())
     }
     fn hermes_katalog_checkoutu(&self, u: &Uklad, commit: &str) -> Result<PathBuf, BladI> {
@@ -1061,13 +1032,8 @@ fn znacznik_serwisu_i_uruchom_serwis() {
     fs::create_dir_all(&u.stan).unwrap();
     fs::create_dir_all(u.logi.clone()).unwrap();
     let mut s = SwiatAtrapa::nowy(t.p());
-    assert!(!oznacz_zatrzymanie(&u, &s, "jarvo down").unwrap());
-    let z = zatrzymanie(&u).unwrap();
-    assert_eq!(z["powod"], json!("jarvo down"));
-    zdejmij_zatrzymanie(&u, &s).unwrap();
     assert!(zatrzymanie(&u).is_none());
-    s.ma_oznacz = true;
-    assert!(oznacz_zatrzymanie(&u, &s, "powod").unwrap());
+    oznacz_zatrzymanie(&u, &s, "powod").unwrap();
     assert_eq!(*s.oznaczono.borrow(), vec!["powod".to_owned()]);
     assert!(!zatrzymaj_serwis(&u, &s, "", None, &mut || Ok(())).unwrap());
     *s.nadzorca.borrow_mut() = Some(json!({"uslugi": {}}));
@@ -1093,20 +1059,15 @@ fn uruchom_serwis_autostart(u: &Uklad, s: &SwiatAtrapa) -> String {
 fn stan_serwisu_i_autostartu_oraz_usluga() {
     let t = Temp::nowy();
     let u = uklad(&t);
+    let s = SwiatAtrapa::nowy(t.p());
     assert_eq!(
-        stan_serwisu(&u, &SwiatRdzen).unwrap(),
+        stan_serwisu(&u, &s).unwrap(),
         (None, "Jarvo nie jest zainstalowane w tym katalogu".to_owned())
     );
     fs::create_dir_all(&u.stan).unwrap();
-    let (stan, powod) = stan_serwisu(&u, &SwiatRdzen).unwrap();
-    assert!(stan.is_none());
-    assert!(powod.starts_with("brak modułu nadzorcy"));
-    let auto = stan_autostartu(&u, &SwiatRdzen).unwrap();
-    assert_eq!(auto["sprawdzony"], json!(false));
-    assert!(auto["powod"].as_str().unwrap().contains("ImportError"));
-    let s = SwiatAtrapa::nowy(t.p());
-    let auto2 = stan_autostartu(&u, &s).unwrap();
-    assert_eq!(auto2, json!({"wlaczony": false, "nasz": false, "mechanizm": null}));
+    assert_eq!(stan_serwisu(&u, &s).unwrap(), (None, "nadzorca nie działa".to_owned()));
+    let auto = stan_autostartu(&u, &s).unwrap();
+    assert_eq!(auto, json!({"wlaczony": false, "nasz": false, "mechanizm": null}));
     let st = json!({"uslugi": {"brama": {"stan": "dziala", "pid": 101}}});
     assert_eq!(usluga_nadzorcy(Some(&st), "brama")["pid"], json!(101));
     assert_eq!(usluga_nadzorcy(Some(&st), "panel"), json!({}));
@@ -1202,8 +1163,8 @@ fn sciezki_ukladu_i_polecenia_jarva() {
     env.insert("HOME".to_owned(), "/x".to_owned());
     assert!(korzen_domyslny(&u2, Some(&env)).unwrap());
     assert!(!korzen_domyslny(&u, Some(&env)).unwrap());
-    assert!(korzen_nieosobny(&u, &SwiatRdzen).unwrap().is_none());
-    let s = SwiatAtrapa::nowy(t.p());
+    let s = SwiatAtrapa::nowy(&t.p().join("ktos"));
+    assert!(korzen_nieosobny(&u, &s).unwrap().is_none());
     let domowy = t.p().join("dom");
     fs::create_dir_all(&domowy).unwrap();
     fs::write(domowy.join("wakacje.jpg"), b"x").unwrap();
@@ -1243,7 +1204,6 @@ fn sciezki_ukladu_i_polecenia_jarva() {
         json!({"app": app.to_string_lossy()}).to_string(),
     )
     .unwrap();
-    assert_eq!(katalog_aplikacji(&u).unwrap(), app);
     let mut s2 = SwiatAtrapa::nowy(&app);
     s2.dom = app.clone();
     assert_eq!(katalog_aplikacji_z(&u, &s2).unwrap(), app);

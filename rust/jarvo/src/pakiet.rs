@@ -60,7 +60,7 @@ pub(crate) fn sprobuj(
             return Some(1);
         }
     };
-    let swiat = instalator::SwiatRdzen;
+    let swiat = jarvo_instalacja::SwiatNatywny::nowy(app.to_path_buf());
     match instalator::korzen_nieosobny(&u, &swiat) {
         Ok(None) => {}
         Ok(Some(powod)) => {

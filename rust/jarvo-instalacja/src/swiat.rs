@@ -348,21 +348,8 @@ impl Swiat for SwiatNatywny {
         Ok(Some(bez_prefixu_nt(exe)))
     }
 
-    fn systemowy(&self, nazwa: &str) -> Result<Option<String>, BladI> {
-        let mapa: HashMap<String, String> = self.env.iter().cloned().collect();
-        Ok(instalator::systemowy_core(nazwa, instalator::WINDOWS, &mapa))
-    }
-
     fn env(&self) -> Result<Vec<(String, String)>, BladI> {
         Ok(self.env.clone())
-    }
-
-    fn czas_znacznik(&self) -> Result<String, BladI> {
-        Ok(jarvo_logika_instalacji::nadzorca::czas_lokalny())
-    }
-
-    fn czas_iso(&self) -> Result<String, BladI> {
-        Ok(jarvo_logika_instalacji::nadzorca::czas_lokalny().replacen(' ', "T", 1))
     }
 
     fn czas_teraz(&self) -> f64 {
@@ -458,13 +445,6 @@ impl Swiat for SwiatNatywny {
         )
     }
 
-    fn modul_ma_funkcje(&self, modul: &str, nazwa: &str) -> Result<bool, BladI> {
-        Ok(matches!(
-            (modul, nazwa),
-            ("venvy", "sprzatnij_cache") | ("tesseract", "sprzatnij_cache")
-        ))
-    }
-
     fn nadzorca_status(&self, u: &Uklad) -> Result<Value, BladI> {
         jarvo_kanal::status(u).map_err(BladI::from)
     }
@@ -473,16 +453,8 @@ impl Swiat for SwiatNatywny {
         Ok(jarvo_logika_instalacji::nadzorca::CZAS_ZATRZYMANIA)
     }
 
-    fn nadzorca_ma_oznacz(&self) -> Result<bool, BladI> {
-        Ok(true)
-    }
-
     fn nadzorca_oznacz(&self, u: &Uklad, powod: &str) -> Result<(), BladI> {
         jarvo_logika_instalacji::nadzorca::oznacz_zatrzymanie(u, powod).map_err(BladI::from)
-    }
-
-    fn nadzorca_ma_zdejmij(&self) -> Result<bool, BladI> {
-        Ok(true)
     }
 
     fn nadzorca_zdejmij(&self, u: &Uklad) -> Result<(), BladI> {
@@ -674,11 +646,7 @@ impl Swiat for SwiatNatywny {
         jarvo_flota::hermes_konfiguracja(u, checkout, env).map_err(BladI::from)
     }
 
-    fn hermes_znacznik_web(&self) -> Result<Option<String>, BladI> {
-        Ok(Some(hermes::ZNACZNIK_WEB.to_owned()))
-    }
-
-    fn hermes_znacznik_web_staly(&self) -> Result<String, BladI> {
+    fn hermes_znacznik_web(&self) -> Result<String, BladI> {
         Ok(hermes::ZNACZNIK_WEB.to_owned())
     }
 
