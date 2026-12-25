@@ -2,8 +2,8 @@
 //! magazyn klucza GitHuba i uruchomienie instalatora wersji docelowej.
 
 use jarvo_fundament::wspolne::{bez_prefixu_nt, env_tekst};
-use std::collections::{HashMap, HashSet};
-use std::ffi::{OsStr, OsString};
+use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -23,44 +23,9 @@ use jarvo_logika_instalacji::aktualizacja::{
 };
 use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::odinstalowanie as rdzen_od;
-use jarvo_logika_instalacji::{agenci, autostart, cli, nadzorca, pobieracz, srodowisko, venvy, zmiany_hosta};
+use jarvo_logika_instalacji::{agenci, autostart_systemu, cli, nadzorca, pobieracz, srodowisko, venvy, zmiany_hosta};
 
 use crate::otoczenie::{blad_i_do_akt, uruchom_w_tle_natywne};
-
-/// Rejestr HKCU dla `zmiany_hosta` i autostartu (tylko Windows; poza nim metody nie są wołane).
-#[derive(Debug, Clone, Copy)]
-struct RejestrNatywny;
-
-impl<E: From<Blad>> zmiany_hosta::Rejestr<E> for RejestrNatywny {
-    fn czytaj(&self, klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>, E> {
-        zmiany_hosta::rejestr_czytaj(klucz, nazwa).map_err(E::from)
-    }
-
-    fn zapisz(&self, klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Result<(), E> {
-        zmiany_hosta::rejestr_zapisz(klucz, nazwa, wartosc, typ).map_err(E::from)
-    }
-
-    fn usun(&self, klucz: &str, nazwa: &str) -> Result<(), E> {
-        zmiany_hosta::rejestr_usun(klucz, nazwa).map_err(E::from)
-    }
-
-    fn oglos(&self) -> Result<(), E> {
-        zmiany_hosta::oglos_srodowisko().map_err(E::from)
-    }
-}
-
-fn env_do_os(env: &Map<String, Value>) -> HashMap<String, OsString> {
-    let mut mapa = HashMap::new();
-    for (klucz, wartosc) in env {
-        let tekst = match wartosc {
-            Value::String(s) => s.clone(),
-            Value::Null => continue,
-            inne => tekst_pythona(inne),
-        };
-        mapa.insert(klucz.clone(), OsString::from(tekst));
-    }
-    mapa
-}
 
 fn blad_opis(e: &Blad) -> String {
     match e {
@@ -87,83 +52,6 @@ fn czy_oserror_akt(e: &BladAkt) -> bool {
 fn wykonaj_autostart_akt(argv: &[String]) -> Result<(i32, String), BladAkt> {
     let mut przerwanie = || sygnaly::sprawdz();
     zmiany_hosta::uruchom_domyslnie(argv, 60.0, &mut przerwanie).map_err(BladAkt::Blad)
-}
-
-fn autostart_stan_natywny<E: From<Blad>>(
-    u: &Uklad,
-    env: &Map<String, Value>,
-    wykonaj: &mut autostart::Wykonaj<'_, E>,
-) -> Result<Value, E> {
-    let system_auto = autostart::system_wybierz(None).map_err(E::from)?;
-    let kto_windows = if system_auto == "windows" {
-        autostart::uzytkownik_windows().map_err(E::from)?
-    } else {
-        String::new()
-    };
-    let kto_posix = if system_auto == "linux" {
-        autostart::uzytkownik_posix().map_err(E::from)?
-    } else {
-        String::new()
-    };
-    let uid = if system_auto == "macos" { autostart::uid() } else { 0 };
-    let env_os = env_do_os(env);
-    let rejestr = RejestrNatywny;
-    let rejestr_ref: &dyn zmiany_hosta::Rejestr<E> = &rejestr;
-    let rejestr_op = if system_auto == "windows" {
-        Some(rejestr_ref)
-    } else {
-        None
-    };
-    autostart::stan::<E>(
-        u,
-        wykonaj,
-        Some(system_auto.as_str()),
-        None,
-        rejestr_op,
-        &env_os,
-        &kto_windows,
-        &kto_posix,
-        uid,
-    )
-}
-
-fn autostart_wlacz_natywny<E: From<Blad>>(
-    u: &Uklad,
-    argv: &[String],
-    env: &Map<String, Value>,
-    wykonaj: &mut autostart::Wykonaj<'_, E>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Value, E> {
-    let system_auto = autostart::system_wybierz(None).map_err(E::from)?;
-    let kto_windows = if system_auto == "windows" {
-        autostart::uzytkownik_windows().map_err(E::from)?
-    } else {
-        String::new()
-    };
-    let uid = if system_auto == "macos" { autostart::uid() } else { 0 };
-    let env_os = env_do_os(env);
-    let rejestr = RejestrNatywny;
-    let rejestr_ref: &dyn zmiany_hosta::Rejestr<E> = &rejestr;
-    let rejestr_op = if system_auto == "windows" {
-        Some(rejestr_ref)
-    } else {
-        None
-    };
-    autostart::wlacz::<E>(
-        u,
-        argv,
-        wykonaj,
-        true,
-        Some(system_auto.as_str()),
-        None,
-        rejestr_op,
-        &env_os,
-        None,
-        &kto_windows,
-        uid,
-        autostart::PRZERWA_LAUNCHCTL,
-        przerwanie,
-    )
 }
 
 fn binarka_biezaca() -> PathBuf {
@@ -638,7 +526,7 @@ impl Zaleznosci for ZaleznosciNatywne {
         }
         let env = ot.env()?;
         let mut wykonaj = |argv: &[String]| wykonaj_autostart_akt(argv);
-        match autostart_stan_natywny::<BladAkt>(u, &env, &mut wykonaj) {
+        match autostart_systemu::stan::<BladAkt>(u, &env_tekst(&env), &mut wykonaj) {
             Ok(v) => Ok(v.as_object().cloned().unwrap_or_default()),
             Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
             Err(e) => {
@@ -703,23 +591,30 @@ impl Zaleznosci for ZaleznosciNatywne {
         if autostart_on {
             let mut wykonaj = |argv: &[String]| wykonaj_autostart_akt(argv);
             let mut przerwanie = || sygnaly::sprawdz();
-            let (ruszyl, powod) =
-                match autostart_wlacz_natywny::<BladAkt>(u, &argv, &env, &mut wykonaj, &mut przerwanie) {
-                    Ok(v) => {
-                        let r = v.get("uruchomiony").is_some_and(prawdziwa);
-                        let uwagi = v
-                            .get("uwagi")
-                            .and_then(Value::as_array)
-                            .map(|a| a.iter().map(tekst_pythona).collect::<Vec<_>>().join("; "))
-                            .unwrap_or_default();
-                        (r, uwagi)
-                    }
-                    Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
-                    Err(e) => {
-                        let skrot: String = e.tekst().chars().take(160).collect();
-                        (false, format!("{}: {skrot}", e.typ()))
-                    }
-                };
+            let (ruszyl, powod) = match autostart_systemu::wlacz::<BladAkt>(
+                u,
+                &argv,
+                true,
+                &env_tekst(&env),
+                None,
+                &mut wykonaj,
+                &mut przerwanie,
+            ) {
+                Ok(v) => {
+                    let r = v.get("uruchomiony").is_some_and(prawdziwa);
+                    let uwagi = v
+                        .get("uwagi")
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().map(tekst_pythona).collect::<Vec<_>>().join("; "))
+                        .unwrap_or_default();
+                    (r, uwagi)
+                }
+                Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
+                Err(e) => {
+                    let skrot: String = e.tekst().chars().take(160).collect();
+                    (false, format!("{}: {skrot}", e.typ()))
+                }
+            };
             if ruszyl {
                 let koniec = Instant::now() + Duration::from_secs_f64(instalator::CZAS_NADZORCY);
                 loop {

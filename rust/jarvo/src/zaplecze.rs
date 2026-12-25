@@ -27,7 +27,8 @@ use jarvo_instalacja::SwiatNatywny;
 use jarvo_logika_instalacji::cli::{
     ArgumentyCli, OtoczenieCli, Uruchomienie, WynikFunkcji, WynikParsowania, WynikPomocy,
 };
-use jarvo_logika_instalacji::instalator::{self, BladI};
+use jarvo_logika_instalacji::instalator;
+pub(crate) use jarvo_logika_instalacji::instalator::blad_z_blad_i;
 use jarvo_logika_instalacji::{panel_siec, programy_floty};
 
 /// Wykonanie zaplecza CLI dla jednej binarki `jarvo`.
@@ -35,34 +36,6 @@ use jarvo_logika_instalacji::{panel_siec, programy_floty};
 pub struct Zaplecze {
     /// Katalog kodu Jarva (`jarvo/start.py`, `vendor/`), jak `instalator.APP`.
     pub app: PathBuf,
-}
-
-/// Zamiana błędu instalatora na błąd rdzenia CLI z zachowaniem komunikatu.
-pub(crate) fn blad_z_blad_i(blad: BladI) -> Blad {
-    match blad {
-        BladI::Rdzen(b) => b,
-        BladI::Instalator(t) | BladI::BrakMiejsca(t) | BladI::DyskBezOchrony(t) => Blad::komunikat(Rodzaj::System, t),
-        BladI::Autostart(t) => Blad::komunikat(Rodzaj::Autostart, t),
-        BladI::Wyjatek { typ, tekst, .. } => {
-            let rodzaj = match typ.as_str() {
-                "FileNotFoundError" => Rodzaj::BrakPliku,
-                "FileExistsError" => Rodzaj::PlikIstnieje,
-                "ValueError" => Rodzaj::ZlaWartosc,
-                "KeyError" => Rodzaj::BrakKlucza,
-                "TypeError" => Rodzaj::ZlyTyp,
-                "AttributeError" => Rodzaj::BrakAtrybutu,
-                "BladUkladu" => Rodzaj::Uklad,
-                _ => Rodzaj::System,
-            };
-            let tekst = if tekst.is_empty() { typ } else { tekst };
-            Blad::komunikat(rodzaj, tekst)
-        }
-        BladI::Obcy => Blad::komunikat(Rodzaj::SystemExit, "przerwano"),
-        BladI::TimeoutProcesu { argv, czas } => Blad::komunikat(
-            Rodzaj::Timeout,
-            format!("Command '{}' timed out after {czas} seconds", argv.join(" ")),
-        ),
-    }
 }
 
 fn env_mapa(v: &Value) -> Result<HashMap<String, String>, Blad> {

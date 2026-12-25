@@ -271,33 +271,7 @@ pub(crate) fn wypisz(tekst: &str, blad: bool) {
     }
 }
 
-pub(crate) fn blad_z_blad_i(blad: jarvo_logika_instalacji::instalator::BladI) -> Blad {
-    use jarvo_logika_instalacji::instalator::BladI;
-    match blad {
-        BladI::Rdzen(b) => b,
-        BladI::Instalator(t) | BladI::BrakMiejsca(t) | BladI::DyskBezOchrony(t) | BladI::Autostart(t) => {
-            Blad::komunikat(Rodzaj::System, t)
-        }
-        BladI::Wyjatek { typ, tekst, .. } => {
-            let rodzaj = match typ.as_str() {
-                "FileNotFoundError" => Rodzaj::BrakPliku,
-                "FileExistsError" => Rodzaj::PlikIstnieje,
-                "ValueError" => Rodzaj::ZlaWartosc,
-                "KeyError" => Rodzaj::BrakKlucza,
-                "TypeError" => Rodzaj::ZlyTyp,
-                "AttributeError" => Rodzaj::BrakAtrybutu,
-                "BladUkladu" => Rodzaj::Uklad,
-                _ => Rodzaj::System,
-            };
-            Blad::komunikat(rodzaj, if tekst.is_empty() { typ } else { tekst })
-        }
-        BladI::Obcy => Blad::komunikat(Rodzaj::SystemExit, "przerwano"),
-        BladI::TimeoutProcesu { argv, czas } => Blad::komunikat(
-            Rodzaj::Timeout,
-            format!("Command '{}' timed out after {czas} seconds", argv.join(" ")),
-        ),
-    }
-}
+pub(crate) use jarvo_logika_instalacji::instalator::blad_z_blad_i;
 
 pub(crate) fn blad_z_blad_l(blad: jarvo_logika_instalacji::lokalny_instalator::BladL) -> Blad {
     use jarvo_logika_instalacji::lokalny_instalator::BladL;

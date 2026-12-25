@@ -165,6 +165,28 @@ pub trait Rejestr<E> {
     fn oglos(&self) -> Result<(), E>;
 }
 
+/// Rejestr HKCU tego komputera (poza Windows metody nie są wołane).
+#[derive(Debug, Clone, Copy)]
+pub struct RejestrSystemu;
+
+impl<E: From<Blad>> Rejestr<E> for RejestrSystemu {
+    fn czytaj(&self, klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>, E> {
+        rejestr_czytaj(klucz, nazwa).map_err(E::from)
+    }
+
+    fn zapisz(&self, klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Result<(), E> {
+        rejestr_zapisz(klucz, nazwa, wartosc, typ).map_err(E::from)
+    }
+
+    fn usun(&self, klucz: &str, nazwa: &str) -> Result<(), E> {
+        rejestr_usun(klucz, nazwa).map_err(E::from)
+    }
+
+    fn oglos(&self) -> Result<(), E> {
+        oglos_srodowisko().map_err(E::from)
+    }
+}
+
 /// `_dekoduj`: ścisłe UTF-8, na Windows strony OEM i ANSI, na końcu UTF-8 z zamiennikami.
 pub fn dekoduj(dane: &[u8]) -> String {
     if let Ok(tekst) = std::str::from_utf8(dane) {

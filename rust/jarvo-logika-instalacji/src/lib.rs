@@ -5,6 +5,7 @@ pub mod agy;
 pub mod aktualizacja;
 pub mod android;
 pub mod autostart;
+pub mod autostart_systemu;
 pub mod chrome;
 pub mod cli;
 pub mod dodatki;

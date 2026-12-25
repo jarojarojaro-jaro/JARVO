@@ -208,10 +208,3 @@ pub(super) fn uruchom_w_tle(argv: &[String], env: &HashMap<String, String>, log:
 pub(super) fn tekst(p: &Path) -> String {
     tekst_sciezki(p)
 }
-
-/// Zmienne środowiska procesu jako mapa `OsString` dla rdzenia autostartu.
-pub(super) fn env_os(env: &HashMap<String, String>) -> HashMap<String, OsString> {
-    env.iter()
-        .map(|(klucz, wartosc)| (klucz.clone(), OsString::from(wartosc.as_str())))
-        .collect()
-}

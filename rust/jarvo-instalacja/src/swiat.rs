@@ -2,7 +2,7 @@
 //! `jarvo-kanal`, flota i Hermes z `jarvo-flota`, `NodeFloty` na `infra_node_floty` z rdzenia.
 //! Wspólny dla instalatora (`instaluj`) i diagnostyki (`jarvo::zaplecze`: `doctor`, `status`).
 
-use jarvo_fundament::wspolne::{bez_prefixu_nt, env_do_os};
+use jarvo_fundament::wspolne::bez_prefixu_nt;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -19,7 +19,7 @@ use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::autostart;
+use jarvo_logika_instalacji::autostart_systemu;
 use jarvo_logika_instalacji::cli;
 use jarvo_logika_instalacji::ekran;
 use jarvo_logika_instalacji::hermes;
@@ -34,8 +34,6 @@ use jarvo_logika_instalacji::zmiany_hosta;
 use jarvo_narzedzia::infra_node_floty;
 
 use crate::Log;
-
-type WykonajAutostart = fn(&[String]) -> Result<(i32, String), BladI>;
 
 /// Świat instalatora: kod w `app`, migawka środowiska procesu i opcjonalny dziennik (ekran + `instalacja.log`).
 /// Dla `doctor` i `status` powstaje bez dziennika (`nowy`), więc nie tworzy żadnych plików.
@@ -114,28 +112,6 @@ fn lapany_autostart(blad: &BladI) -> Option<String> {
         ),
     };
     lapany.then(|| b.to_string())
-}
-
-/// Rejestr HKCU dla `zmiany_hosta` i autostartu (tylko Windows).
-#[derive(Debug, Clone, Copy)]
-struct RejestrNatywny;
-
-impl zmiany_hosta::Rejestr<BladI> for RejestrNatywny {
-    fn czytaj(&self, klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>, BladI> {
-        zmiany_hosta::rejestr_czytaj(klucz, nazwa).map_err(BladI::from)
-    }
-
-    fn zapisz(&self, klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Result<(), BladI> {
-        zmiany_hosta::rejestr_zapisz(klucz, nazwa, wartosc, typ).map_err(BladI::from)
-    }
-
-    fn usun(&self, klucz: &str, nazwa: &str) -> Result<(), BladI> {
-        zmiany_hosta::rejestr_usun(klucz, nazwa).map_err(BladI::from)
-    }
-
-    fn oglos(&self) -> Result<(), BladI> {
-        zmiany_hosta::oglos_srodowisko().map_err(BladI::from)
-    }
 }
 
 /// Narzędzia npm floty natywnie (`infra_node_floty` z rdzenia).
@@ -528,37 +504,8 @@ impl Swiat for SwiatNatywny {
     }
 
     fn autostart_stan(&self, u: &Uklad) -> Result<Value, BladI> {
-        let system = autostart::system_wybierz(None)?;
-        let kto_windows = if system == "windows" {
-            autostart::uzytkownik_windows()?
-        } else {
-            String::new()
-        };
-        let kto_posix = if system == "linux" {
-            autostart::uzytkownik_posix()?
-        } else {
-            String::new()
-        };
-        let uid = if system == "macos" { autostart::uid() } else { 0 };
-        let env_os = env_do_os(&self.env);
-        let rejestr = RejestrNatywny;
-        let rejestr_op: Option<&dyn zmiany_hosta::Rejestr<BladI>> = if system == "windows" {
-            Some(&rejestr as &dyn zmiany_hosta::Rejestr<BladI>)
-        } else {
-            None
-        };
-        let mut wykonaj: WykonajAutostart = wykonaj_autostart;
-        autostart::stan::<BladI>(
-            u,
-            &mut wykonaj,
-            Some(system.as_str()),
-            None,
-            rejestr_op,
-            &env_os,
-            kto_windows.as_str(),
-            kto_posix.as_str(),
-            uid,
-        )
+        let env = self.env.iter().cloned().collect();
+        autostart_systemu::stan(u, &env, &mut wykonaj_autostart)
     }
 
     fn autostart_wlacz(
@@ -569,44 +516,11 @@ impl Swiat for SwiatNatywny {
         uzyj_log: bool,
         env: &[(String, String)],
     ) -> Result<WynikAutostartu, BladI> {
-        let system = autostart::system_wybierz(None)?;
-        let kto_windows = if system == "windows" {
-            autostart::uzytkownik_windows()?
-        } else {
-            String::new()
-        };
-        let uid = if system == "macos" { autostart::uid() } else { 0 };
-        let env_os = env_do_os(env);
-        let rejestr = RejestrNatywny;
-        let rejestr_op: Option<&dyn zmiany_hosta::Rejestr<BladI>> = if system == "windows" {
-            Some(&rejestr as &dyn zmiany_hosta::Rejestr<BladI>)
-        } else {
-            None
-        };
-        let mut wykonaj: WykonajAutostart = wykonaj_autostart;
+        let env = env.iter().cloned().collect();
         let mut przerwanie = || Ok::<(), io::Error>(());
-        let mut log_cb = |tekst: &str| -> Result<(), BladI> { self.podlog(tekst) };
-        let log_op: Option<&mut autostart::Log<'_, BladI>> = if uzyj_log {
-            Some(&mut log_cb as &mut autostart::Log<'_, BladI>)
-        } else {
-            None
-        };
-        let wynik = autostart::wlacz::<BladI>(
-            u,
-            argv,
-            &mut wykonaj,
-            start,
-            Some(system.as_str()),
-            None,
-            rejestr_op,
-            &env_os,
-            log_op,
-            kto_windows.as_str(),
-            uid,
-            autostart::PRZERWA_LAUNCHCTL,
-            &mut przerwanie,
-        );
-        match wynik {
+        let mut log = |tekst: &str| -> Result<(), BladI> { self.podlog(tekst) };
+        let log = uzyj_log.then_some(&mut log as &mut zmiany_hosta::Log<'_, BladI>);
+        match autostart_systemu::wlacz(u, argv, start, &env, log, &mut wykonaj_autostart, &mut przerwanie) {
             Ok(v) => Ok(WynikAutostartu::Wynik(v)),
             Err(e) => match lapany_autostart(&e) {
                 Some(tekst) => Ok(WynikAutostartu::Blad(tekst)),
@@ -616,33 +530,8 @@ impl Swiat for SwiatNatywny {
     }
 
     fn autostart_wylacz(&self, u: &Uklad, env: &[(String, String)]) -> Result<(), BladI> {
-        let system = autostart::system_wybierz(None)?;
-        let kto_windows = if system == "windows" {
-            autostart::uzytkownik_windows()?
-        } else {
-            String::new()
-        };
-        let uid = if system == "macos" { autostart::uid() } else { 0 };
-        let env_os = env_do_os(env);
-        let rejestr = RejestrNatywny;
-        let rejestr_op: Option<&dyn zmiany_hosta::Rejestr<BladI>> = if system == "windows" {
-            Some(&rejestr as &dyn zmiany_hosta::Rejestr<BladI>)
-        } else {
-            None
-        };
-        let mut wykonaj: WykonajAutostart = wykonaj_autostart;
-        let wynik = autostart::wylacz::<BladI>(
-            u,
-            &mut wykonaj,
-            Some(system.as_str()),
-            None,
-            rejestr_op,
-            &env_os,
-            None,
-            kto_windows.as_str(),
-            uid,
-        );
-        match wynik {
+        let env = env.iter().cloned().collect();
+        match autostart_systemu::wylacz(u, &env, None, &mut wykonaj_autostart) {
             Ok(_) => Ok(()),
             Err(e) => match lapany_autostart(&e) {
                 Some(tekst) => Err(BladI::Autostart(tekst)),
@@ -836,9 +725,8 @@ impl Swiat for SwiatNatywny {
 
     fn zmiany_dodaj_do_path(&self, u: &Uklad, katalog: &Path) -> Result<bool, BladI> {
         let wartosc = tekst_sciezki(katalog);
-        let rejestr = RejestrNatywny;
         let mut przerwanie = || Ok::<(), io::Error>(());
-        zmiany_hosta::dodaj_do_path::<BladI>(u, &wartosc, &rejestr, &mut przerwanie)
+        zmiany_hosta::dodaj_do_path::<BladI>(u, &wartosc, &zmiany_hosta::RejestrSystemu, &mut przerwanie)
     }
 
     fn zmiany_dodaj_blok_rc(&self, u: &Uklad, rc: &Path, tresc: &str) -> Result<bool, BladI> {
