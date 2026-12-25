@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Gotowe kadry do sklepu z aplikacjami zostają, gdy nowy render się nie uda; podmiana następuje dopiero po udanym.
 - Zgoda na wdrożenie nie przejdzie, gdy Jarvo nie może przeczytać części plików: mówi, którego katalogu, zamiast go po cichu pominąć.
 - Nieudane wgranie albo cofnięcie strony też zostaje w dzienniku wgrywania, razem z przyczyną.
 - Udane wgranie strony nie jest zgłaszane jako błąd tylko dlatego, że połączenie z serwerem zamknęło się za późno.

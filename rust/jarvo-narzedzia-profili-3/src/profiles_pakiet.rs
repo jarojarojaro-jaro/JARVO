@@ -1467,14 +1467,15 @@ pub fn zrzuty<E: From<Blad>>(
     let kolory = paleta(z, &app)?;
     let sklep = zlacz_wiele(&kat, &["out", "sklep"]);
     let robocze = zlacz(&sklep, ".robocze");
+    // Kadry powstają obok i podmieniają gotowe dopiero po udanym renderze.
+    let nowe = zlacz(&robocze, "nowe");
+    if nowe.exists() {
+        usun_drzewo_z_przerwaniem(&nowe, przerwanie).map_err(BladZ::Inny)?;
+    }
     let mut zadania: Vec<Value> = Vec::new();
+    let mut pliki_meta = Vec::new();
     for &cel in &cele {
         let (katalog_rel, szer, wys, _) = cel_info(cel)?;
-        let czesci: Vec<&str> = katalog_rel.split('/').collect();
-        let katalog = zlacz_wiele(&sklep, &czesci);
-        if katalog.exists() {
-            usun_drzewo_z_przerwaniem(&katalog, przerwanie).map_err(BladZ::Inny)?;
-        }
         for (nr, (k, t)) in kadry.iter().zip(trasy.iter()).enumerate() {
             let i = nr + 1;
             let zrodlo_celu = zrodlo_ekranu(zrodlo, cel).unwrap_or("");
@@ -1489,7 +1490,9 @@ pub fn zrzuty<E: From<Blad>>(
             let html = html_kadru(z, cel, &obraz, &naglowek, &podtytul, &kolory, zrodlo == "web")?;
             let h_path = zlacz(&robocze, &format!("{cel}-{i:02}.html"));
             zapisz_tekst_bez_katalogow(&h_path, &html)?;
-            let out = zlacz(&katalog, &format!("{i:02}.png"));
+            let nazwa = format!("{i:02}.png");
+            let out = zlacz(&zlacz(&nowe, cel), &nazwa);
+            pliki_meta.push(Value::String(format!("out/sklep/{katalog_rel}/{nazwa}")));
             zadania.push(obiekt([
                 ("html", Value::String(tekst_sciezki(&h_path))),
                 ("out", Value::String(tekst_sciezki(&out))),
@@ -1498,7 +1501,20 @@ pub fn zrzuty<E: From<Blad>>(
             ]));
         }
     }
-    let wyniki = kadry_cjs(z, &Value::Array(zadania), &robocze, przerwanie)?;
+    kadry_cjs(z, &Value::Array(zadania), &robocze, przerwanie)?;
+    for &cel in &cele {
+        let (katalog_rel, ..) = cel_info(cel)?;
+        let czesci: Vec<&str> = katalog_rel.split('/').collect();
+        let katalog = zlacz_wiele(&sklep, &czesci);
+        if katalog.exists() {
+            // podmiany nie przerywamy w połowie
+            usun_drzewo_z_przerwaniem(&katalog, &mut || Ok(())).map_err(BladZ::Inny)?;
+        } else if let Some(rodzic) = katalog.parent() {
+            fs::create_dir_all(rodzic).map_err(|e| Blad::systemu(e, rodzic))?;
+        }
+        let gotowe = zlacz(&nowe, cel);
+        jarvo_fundament::przenosne::zamien(&gotowe, &katalog).map_err(|e| Blad::systemu2(e, &gotowe, &katalog))?;
+    }
     let kadry_meta = kadry
         .iter()
         .zip(trasy.iter())
@@ -1514,12 +1530,6 @@ pub fn zrzuty<E: From<Blad>>(
     for &cel in &cele {
         let (rel, _, _, _) = cel_info(cel)?;
         cele_meta.insert(cel.to_owned(), Value::String(rel.to_owned()));
-    }
-    let mut pliki_meta = Vec::with_capacity(wyniki.len());
-    for w in &wyniki {
-        let out = indeks(w, "out")?;
-        let sciezka = system::pathlib(Path::new(&napis_scisly(out)?).as_os_str());
-        pliki_meta.push(Value::String(wzgledna_posix(&sciezka, &kat)?));
     }
     let uwaga = if zrodlo == "web" {
         "źródło web to przybliżenie do szkicu karty; do wysłania przechwyć z buildu (android / ios)"
@@ -2745,6 +2755,52 @@ mod testy {
             inne => panic!("oczekiwano FileNotFoundError, było: {inne:?}"),
         }
         assert!(!kat.join("out/sklep/.robocze").exists());
+    }
+
+    #[test]
+    fn kadry_podmienia_dopiero_udany_render() {
+        let t = Katalog::nowy();
+        let kat = t.sciezka().join("app");
+        aplikacja(&kat, "");
+        let ios = kat.join("out/jakosc/ios");
+        let sklep = kat.join("out/sklep");
+        let kadry = sklep.join("apple/pl-PL/ios-6.9");
+        fs::create_dir_all(&ios).unwrap();
+        fs::create_dir_all(sklep.join(".robocze")).unwrap();
+        fs::create_dir_all(&kadry).unwrap();
+        fs::write(ios.join("jasny-start.png"), b"png").unwrap();
+        fs::write(ios.join("jasny-oferta.png"), b"png").unwrap();
+        fs::write(sklep.join("zrzuty.yaml"), "kadry: []\n").unwrap();
+        fs::write(kadry.join("01.png"), b"gotowy").unwrap();
+        fs::write(kadry.join("03.png"), b"gotowy").unwrap();
+        let mut z = ZaleznosciTest::nowe(&t);
+        z.yaml = jarvo_fundament::json::loads(r#"{"kadry":[{"trasa":"/"},{"trasa":"/oferta"}]}"#).unwrap();
+        let mut nic = || Ok(());
+        // nie ma kadry.cjs: render pada
+        zrzuty(&mut z, &kat, "ios", None, &mut nic).unwrap_err();
+        assert_eq!(fs::read(kadry.join("01.png")).unwrap(), b"gotowy");
+        assert_eq!(fs::read(kadry.join("03.png")).unwrap(), b"gotowy");
+        if jarvo_fundament::przenosne::program(std::ffi::OsStr::new("node"), None).is_none() {
+            return;
+        }
+        fs::write(
+            t.sciezka().join("kadry.cjs"),
+            "const fs=require('fs'),path=require('path');\
+             const z=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));\
+             for(const k of z){fs.mkdirSync(path.dirname(k.out),{recursive:true});fs.writeFileSync(k.out,'nowy');}\
+             console.log(JSON.stringify(z.map(k=>({out:k.out,ok:true}))));",
+        )
+        .unwrap();
+        let meta = zrzuty(&mut z, &kat, "ios", None, &mut nic).unwrap();
+        assert_eq!(fs::read(kadry.join("01.png")).unwrap(), b"nowy");
+        assert!(!kadry.join("03.png").exists(), "stary kadr nie zostaje obok nowych");
+        assert_eq!(
+            meta["pliki"],
+            jarvo_fundament::json::loads(
+                r#"["out/sklep/apple/pl-PL/ios-6.9/01.png","out/sklep/apple/pl-PL/ios-6.9/02.png"]"#
+            )
+            .unwrap()
+        );
     }
 
     #[test]
