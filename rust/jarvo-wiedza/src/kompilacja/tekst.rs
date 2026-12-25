@@ -393,9 +393,33 @@ pub(super) fn dopisz_zdania(
     }
     if dawny || opis.is_empty() {
         opis = stary.clone();
-    } else if !stary.is_empty() && !tresc.contains(&stary) {
+    } else if !stary.is_empty() {
         let wczesniej = if angielski { "Previously" } else { "Wcześniej" };
-        tresc = format!("{wczesniej}: {stary}\n\n{tresc}");
+        // Linie treści, które mówią stary stan, dostają ten sam znak co stare streszczenie: przypomnienie pomija
+        // „Wcześniej: …”, więc dawna decyzja nie wraca jako aktywne zdanie pod nowym streszczeniem.
+        let (r_stary, r_nowy) = (rdzenie(&stary), rdzenie(&opis));
+        let (d_stary, d_nowy) = (szczegoly(&stary), szczegoly(&opis));
+        tresc = tresc
+            .lines()
+            .map(|l| {
+                let zdanie = RE_DATA_POCZ.replace(l.trim_start_matches(['-', '*', ' ']), "");
+                let (r, d) = (rdzenie(&zdanie), szczegoly(&zdanie));
+                let o_starym = !r.is_empty()
+                    && d == d_stary
+                    && 3 * r.intersection(&r_stary).count() >= 2 * r.len().max(r_stary.len());
+                let o_nowym = d == d_nowy && to_samo_zdanie(&r, &r_nowy);
+                let oznaczona = ["Wcześniej:", "Previously:", "Earlier:"].iter().any(|z| zdanie.starts_with(z));
+                if o_starym && !o_nowym && !oznaczona {
+                    format!("{wczesniej}: {l}")
+                } else {
+                    l.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !tresc.contains(&stary) {
+            tresc = format!("{wczesniej}: {stary}\n\n{tresc}");
+        }
     }
     let dopisek = nowe.join(" ");
     let mut data = data.to_owned();
@@ -457,6 +481,53 @@ mod testy_sciezek {
 mod testy_dopisania {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn stary_stan_w_tresci_notatki_przestaje_byc_aktywny() {
+        for (stare, w_tresci, nowe, obok, znak) in [
+            (
+                "Torty urodzinowe zamawia się 3 dni wcześniej",
+                "2026-10-12: Torty urodzinowe zamawia się 3 dni wcześniej.",
+                "Torty urodzinowe zamawia się 5 dni wcześniej.",
+                "Zamówienia przyjmuje Ela.",
+                "Wcześniej",
+            ),
+            (
+                "Product photos for the online store are taken by Kate",
+                "- 2026-10-12: Product photos for the online store are taken by Kate.",
+                "Product photos for the online store are taken by Mark.",
+                "The store opens in January.",
+                "Previously",
+            ),
+        ] {
+            let n = Notatka {
+                sciezka: "user/ustalenie".to_owned(),
+                tytul: "Ustalenie".to_owned(),
+                streszczenie: stare.to_owned(),
+                fm: Map::new(),
+                tresc: format!("# Ustalenie\n\n**{stare}.**\n\n{w_tresci}\n{obok}\n"),
+                linki: Vec::new(),
+                slowa: 0,
+                mtime: 0.0,
+                rozmiar: 0,
+            };
+            let nowe_zd = [nowe.to_owned()];
+            let (opis, tresc) = dopisz_zdania(&n, &nowe_zd, "2026-12-25: ", nowe, false, false, znak == "Previously");
+            assert_eq!(opis, nowe);
+            let linie: Vec<&str> = tresc.lines().collect();
+            assert!(linie.contains(&format!("{znak}: {w_tresci}").as_str()), "{tresc}");
+            assert!(linie.contains(&obok), "zdanie o czym innym zostaje aktywne: {tresc}");
+            assert!(tresc.ends_with(&format!("2026-12-25: {nowe}")), "{tresc}");
+            // przypomnienie: stare zdanie nie wraca, nowe i sąsiednie są do wzięcia
+            let pytanie = crate::szukanie::rdzenie(stare);
+            let widoczne: Vec<String> = crate::zdanie::pasujace(&pytanie, &tresc, "", 5, false)
+                .into_iter()
+                .map(|(_, z)| z)
+                .collect();
+            assert!(widoczne.iter().all(|z| !z.contains(w_tresci.trim_start_matches("- "))), "{widoczne:?}");
+            assert!(widoczne.iter().any(|z| z.contains(nowe.trim_end_matches('.'))), "{widoczne:?}");
+        }
+    }
 
     #[test]
     fn zamiana_jednej_nazwy_to_zmiana_a_nie_powtorka() {
