@@ -295,6 +295,9 @@ fn dalsze_ciagi(w: &[Znak], wziete: &mut Vec<Traf>, mut urwane: Vec<Traf>) {
     });
 }
 
+/// Najdłuższa wiadomość z samej wklejki, którą bierzemy za wybór właściciela.
+const MAX_WYBORU: usize = 300;
+
 /// Krótsza wiadomość nie ma czego cytować.
 pub fn moze_miec_cytat(wiadomosc: &str) -> bool {
     znaki(wiadomosc).nth(MIN_SAMA_LINIA).is_some()
@@ -371,7 +374,12 @@ pub fn rozpoznaj(wiadomosc: &str, zrodla: &[Zrodlo], nazwy: &[String]) -> Vec<Cy
         nazwy,
         &mut cytaty,
     );
-    scal(wiadomosc, cytaty)
+    let cytaty = scal(wiadomosc, cytaty);
+    // sama krótka wklejka bez dopisku to wybór („biorę tę opcję”), a nie cudzy tekst do skomentowania
+    if cytaty.len() == 1 && wiadomosc.chars().count() <= MAX_WYBORU && bez_cytatow(wiadomosc, &cytaty).is_empty() {
+        return Vec::new();
+    }
+    cytaty
 }
 
 struct Wiadomosc<'a> {
@@ -811,6 +819,9 @@ mod testy {
             "sprawdź czy znalazłem 11 nowych darmowych ofert, w tym te bez karty, i daj znać",
             "tak",
             "https://a.pl/r?dlugi=adres&ktory=padl&u=obu&stron=tak",
+            // wklejona w całości opcja agenta to wybór właściciela
+            "Photos load twice as fast as before.",
+            "2. Photos load twice as fast as before.",
         ] {
             assert_eq!(podzial(w), (vec![], w.to_owned()));
         }
