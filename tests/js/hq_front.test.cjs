@@ -15,7 +15,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "64-raporty.js", "64-brief.js", "65-os-floty.js", "65-os-teraz.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
+const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -1172,7 +1172,7 @@ test("Aktualizacje: odpowiedź w drodze trzyma się treści pytania, a nie jego 
   assert.strictEqual(M.kluczAkt(stara, [0]), M.kluczAkt(nowa, [1]));
   assert.notStrictEqual(M.kluczAkt(stara, [0]), M.kluczAkt(nowa, [0]));
 });
-test("Aktualizacje: zaczęta odpowiedź przeżywa odświeżenie", () => {
+test("Aktualizacje: zaczęta odpowiedź przeżywa odświeżenie, a tabela w źródle nie odkłada karty", () => {
   Object.assign(kontekst, { html: (s, ...v) => ({ s: [...s], v }), useState: (v) => [v, () => {}], cx: (...a) => a.filter(Boolean).join(" "),
     Ikona: "Ikona", Przycisk: "Przycisk" });
   const k = { id: 5, pytania: [{ pl: "Jakie miasto?", dane: true }] };
@@ -1187,6 +1187,15 @@ test("Aktualizacje: zaczęta odpowiedź przeżywa odświeżenie", () => {
   M.SzkiceAkt.set(M.kluczAkt(k, [0]), "");
   pole().pisz({ target: { value: "Warszawa" } });
   assert.strictEqual(pole().tekst, "Warszawa");
+  // gest: palec w lewo po tabeli w źródle nie rusza karty, po tytule tak
+  const ruch = (w) => {
+    let dx = 0;
+    kontekst.useState = (v) => [v, (n) => { dx = n; }];
+    const [, g] = M.useWLewo(() => {}), dotyk = (x) => ({ touches: [{ clientX: x, clientY: 0 }], target: { closest: (s) => (s.includes(w) ? {} : null) } });
+    g.onTouchStart(dotyk(200)); g.onTouchMove(dotyk(90));
+    return dx;
+  };
+  eq([ruch(".j-akt-zr"), ruch(".j-akt-wynik"), ruch("h3")], [0, 0, -110]);
 });
 test("Aktualizacje: zdanie na górze listy, kiedy i do kiedy, wiadomość do agenta", () => {
   const k = (rodzaj) => ({ rodzaj });

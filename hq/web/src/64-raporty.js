@@ -574,13 +574,13 @@ function ZrodlaAkt({ id }) {
 
 // Palcem w lewo po karcie: odłożona do jutra rana (na liście zostaje ślad z „Cofnij”). Pionowe przewijanie ma
 // pierwszeństwo, a gest zaczęty na przycisku albo w polu nim nie jest.
-const PROG_GESTU = 96;
+const PROG_GESTU = 96, BEZ_GESTU_AKT = "button, a, textarea, .j-akt-zr, .j-akt-wynik";     // tabele i kod w źródle przewijają się same w bok
 function useWLewo(onWLewo) {
   const [dx, setDx] = useState(0);
   const g = useRef(null);
   if (!onWLewo) return [0, {}];
   return [dx, {
-    onTouchStart: (e) => { g.current = e.touches.length === 1 && !e.target.closest("button, a, textarea") ? { x: e.touches[0].clientX, y: e.touches[0].clientY, os: null } : null; },
+    onTouchStart: (e) => { g.current = e.touches.length === 1 && !e.target.closest(BEZ_GESTU_AKT) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, os: null } : null; },
     onTouchMove: (e) => {
       const s = g.current; if (!s) return;
       const x = e.touches[0].clientX - s.x, y = e.touches[0].clientY - s.y;

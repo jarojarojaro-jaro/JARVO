@@ -125,7 +125,7 @@ function Brief({ d, rozmowcaKarty, karta, powtorka, onLista, onKoniec }) {
   }, [krok, ile]);
   if (krok < 0) return html`<${PowitanieBriefu} d=${d} onStart=${() => idz(0)} onLista=${onLista}/>`;
   const gest = {
-    onTouchStart: (ev) => { dotyk.current = ev.touches.length === 1 && !ev.target.closest("textarea") ? [ev.touches[0].clientX, ev.touches[0].clientY] : null; },
+    onTouchStart: (ev) => { dotyk.current = ev.touches.length === 1 && !ev.target.closest("textarea, .j-akt-zr, .j-akt-wynik") ? [ev.touches[0].clientX, ev.touches[0].clientY] : null; },
     onTouchEnd: (ev) => {
       if (!dotyk.current) return;
       const x = ev.changedTouches[0].clientX - dotyk.current[0], y = ev.changedTouches[0].clientY - dotyk.current[1];
