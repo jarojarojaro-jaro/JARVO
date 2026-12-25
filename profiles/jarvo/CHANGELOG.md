@@ -38,6 +38,14 @@
 - Gdy piszesz „nie odpuszczamy OOBE”, karta OOBE zostaje; wcześniej Aktualizacje brały to za rezygnację.
 - Pytanie agenta o umowę, weryfikację tożsamości albo wniosek do urzędu nie ginie już między Tobą a agentem: stoi na karcie, dopóki nie odpowiesz.
 - Pytanie o zakup, odnowienie, rezerwację albo reklamę nie wraca już do agenta z poleceniem „zdecyduj sam”, nawet gdy agent zapyta o nie nietypowym słowem: czeka na Ciebie.
+- Aktualizacja nie zmienia już tekstu w ustawieniach agentów: napis z pustymi liniami wraca taki, jaki był.
+- Znak `#` w środku dłuższego napisu w ustawieniach nie przerywa już instalacji.
+- Skill z plikiem, którego skan bezpieczeństwa nie umie przeczytać (ponad 2 MB albo nie tekst), jest zatrzymywany zamiast przechodzić bez sprawdzenia.
+- Model lokalny nie zamyka już Twojej ollamy ani Twojego llama-server na tym samym porcie: Jarvo mówi, który program go zajmuje.
+- Model lokalny startuje też, gdy Jarvo stoi w folderze ze spacją albo znakiem `%` w nazwie.
+- Stare wersje znikają z dysku po aktualizacji także wtedy, gdy któregoś pliku nie da się odczytać; mówi o nim dziennik.
+- Sprzątanie po aktualizacji nie kasuje pliku, który właśnie się pobiera.
+- Na Windows zatrzymanie Jarva pozwala usługom dokończyć pracę, zamiast ucinać trwające odpowiedzi.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.

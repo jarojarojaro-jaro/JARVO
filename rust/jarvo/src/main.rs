@@ -140,6 +140,14 @@ fn main() -> ExitCode {
             Err(blad) => awaria(&Awaria::z_bledu(&blad)),
         };
     }
+    #[cfg(windows)]
+    if let [flaga, pid] = argumenty.as_slice()
+        && flaga == jarvo_logika_instalacji::nadzorca::CTRL_BREAK
+    {
+        return ExitCode::from(jarvo_logika_instalacji::nadzorca::wyslij_ctrl_break(
+            &pid.to_string_lossy(),
+        ));
+    }
     let (korzen, reszta) = zdejmij_korzen(&argumenty);
     if matches!(reszta, [p, ..] if p == "skrypt") {
         if let Some(k) = korzen.filter(|k| !k.is_empty()) {

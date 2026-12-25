@@ -17,9 +17,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use regex::RegexBuilder;
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Number, Value, json};
 
+use crate::instalator::SWIEZE_S;
 use crate::pobieracz;
 use crate::srodowisko;
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -1481,6 +1483,9 @@ pub fn zapisz_panel(u: &Uklad, pola: &Map<String, Value>) {
     if !u.jarvo_dane().is_dir() {
         return;
     }
+    // odczyt i zapis razem: sprawdzanie wersji i aktualizacja to osobne procesy
+    let zamek = Zamek::new(&plik_panelu(u).with_extension("lock"), true);
+    let _blokada = zamek.zajmij(&mut || Ok(())).ok();
     let mut dane = match stan_panelu(u) {
         Value::Object(mapa) => mapa,
         _ => Map::new(),
@@ -1661,8 +1666,9 @@ fn zbierz_sha256(v: &Value, wynik: &mut HashSet<String>) {
     }
 }
 
-/// `stare_archiwa`: pliki w `<cache>/pobrane` nieznane manifestowi i resztki pobran.
-pub fn stare_archiwa(u: &Uklad, app: &Path) -> Vec<PathBuf> {
+/// `stare_archiwa`: pliki w `<cache>/pobrane` nieznane manifestowi i resztki pobran, poza swiezymi (`SWIEZE_S`), ktore
+/// moze wlasnie pobierac inny proces.
+pub fn stare_archiwa(u: &Uklad, app: &Path, teraz: f64) -> Vec<PathBuf> {
     let lock_path = crate::manifest::sciezka_locka(app);
     let dane = match przenosne::czytaj_tekst(&lock_path, przenosne::Kodowanie::Utf8, 10) {
         Ok(d) => d,
@@ -1699,7 +1705,13 @@ pub fn stare_archiwa(u: &Uklad, app: &Path) -> Vec<PathBuf> {
             && znaki[6..46]
                 .iter()
                 .all(|z| z.is_ascii_digit() || ('a'..='f').contains(z));
-        if (szesnastka && !znany) || archiwum || nazwa.ends_with(".czesc") {
+        let stary = wpis
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .is_some_and(|t| teraz - t.as_secs_f64() >= SWIEZE_S);
+        if stary && ((szesnastka && !znany) || archiwum || nazwa.ends_with(".czesc")) {
             wynik.push(system::pathlib(wpis.path().as_os_str()));
         }
     }
@@ -1855,11 +1867,7 @@ pub fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<
             }
         }
     }
-    let dane = match ctx.d.czytaj_plik(p, MAX_PLIKU) {
-        Ok(d) => d,
-        Err(BladAkt::Wywolanie(w)) if w.oserror => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
+    let dane = ctx.d.czytaj_plik(p, MAX_PLIKU)?;
     let poczatek = &dane[..dane.len().min(8192)];
     if poczatek.contains(&0) {
         return Ok(Vec::new());
@@ -1868,11 +1876,12 @@ pub fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<
     Ok(linie_pythona(&tekst).into_iter().map(str::to_owned).collect())
 }
 
-/// `odwolania`: (zrodlo, numer linii, linia) z plikow i harmonogramow.
+/// `odwolania`: (zrodlo, numer linii, linia) z plikow i harmonogramow; nieczytelny plik pomija i mówi o tym w logu.
 pub fn odwolania(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     z: &mut dyn Zaplecze,
+    log: &mut LogFn<'_>,
     dom: Option<&Path>,
 ) -> Result<Vec<(String, usize, String)>, BladAkt> {
     let dom_wartosc;
@@ -1885,7 +1894,18 @@ pub fn odwolania(
     };
     let mut wynik = Vec::new();
     for (p, publiczne) in miejsca_odwolan(u, dom) {
-        let linie = linie_pliku(ctx, &p, publiczne)?;
+        let linie = match linie_pliku(ctx, &p, publiczne) {
+            Ok(linie) => linie,
+            Err(e) if czy_oserror(&e) => {
+                log(&format!(
+                    "pomijam {} przy szukaniu odwołań do starych wersji: {}",
+                    tekst_sciezki(&p),
+                    e.tekst()
+                ))?;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         for (nr, linia) in linie.into_iter().enumerate() {
             wynik.push((tekst_sciezki(&p), nr + 1, linia));
         }
@@ -1909,34 +1929,20 @@ pub fn odwolania(
     Ok(wynik)
 }
 
-fn znajdz_podciag(tekst: &[char], wzor: &[char]) -> Option<usize> {
-    if wzor.is_empty() {
-        return Some(0);
-    }
-    if wzor.len() > tekst.len() {
-        return None;
-    }
-    for i in 0..=tekst.len() - wzor.len() {
-        if tekst[i..i + wzor.len()] == *wzor {
-            return Some(i);
-        }
-    }
-    None
-}
-
 /// `odwolanie_do`: pierwsze odwolanie do katalogu `k` (lub czegos w nim).
 pub fn odwolanie_do(
     ctx: &mut Kontekst<'_>,
     k: &Path,
     linie: &[(String, usize, String)],
 ) -> Result<Option<(String, usize, String)>, BladAkt> {
-    let nazwa = nazwa_path(k).to_lowercase();
-    let nazwa_znaki: Vec<char> = nazwa.chars().collect();
+    let nazwa = RegexBuilder::new(&regex::escape(&nazwa_path(k)))
+        .case_insensitive(true)
+        .build()
+        .expect("nazwa katalogu jako wzorzec");
     for (zrodlo, nr, linia) in linie {
-        let niska = linia.to_lowercase();
-        if !niska.contains(&nazwa) {
+        let Some(trafienie) = nazwa.find(linia) else {
             continue;
-        }
+        };
         let warianty: Vec<String> = if linia.contains("\\\\") {
             vec![linia.clone(), linia.replace("\\\\", "\\")]
         } else {
@@ -1952,21 +1958,12 @@ pub fn odwolanie_do(
         if !pasuje {
             continue;
         }
-        let linia_znaki: Vec<char> = linia.chars().collect();
-        let niska_znaki: Vec<char> = niska.chars().collect();
-        let Some(i) = znajdz_podciag(&niska_znaki, &nazwa_znaki) else {
-            continue;
-        };
-        let mut a = i;
-        while a > 0 && !znak_w_granicy(linia_znaki[a - 1]) {
-            a -= 1;
-        }
-        let mut b = i + nazwa_znaki.len();
-        while b < linia_znaki.len() && !znak_w_granicy(linia_znaki[b]) {
-            b += 1;
-        }
-        let sciezka: String = linia_znaki[a..b.min(linia_znaki.len())].iter().collect();
-        return Ok(Some((zrodlo.clone(), *nr, sciezka)));
+        // znaki GRANICA mają po jednym bajcie
+        let a = linia[..trafienie.start()].rfind(znak_w_granicy).map_or(0, |i| i + 1);
+        let b = linia[trafienie.end()..]
+            .find(znak_w_granicy)
+            .map_or(linia.len(), |i| trafienie.end() + i);
+        return Ok(Some((zrodlo.clone(), *nr, linia[a..b].to_owned())));
     }
     Ok(None)
 }
@@ -2072,7 +2069,7 @@ pub fn sprzataj(
     let linie = if wersje.is_empty() {
         Vec::new()
     } else {
-        odwolania(ctx, u, z, dom)?
+        odwolania(ctx, u, z, log, dom)?
     };
     for k in kandydaci {
         let stala = srodowisko::stala_wersji(u, &k);
@@ -2183,16 +2180,31 @@ pub fn sprzataj(
         Some(a) => a.to_path_buf(),
         None => ctx.d.katalog_aplikacji(u)?,
     };
-    for p in stare_archiwa(u, &app_path) {
-        if let Ok(meta) = fs::metadata(&p) {
-            let bajty = meta.len() as i64;
-            if fs::remove_file(&p).is_ok() {
-                zwolnione += bajty;
-                if let Some(Value::Array(lista_u)) = wynik.get_mut("usuniete") {
-                    lista_u.push(Value::String(tekst_sciezki(&p)));
+    let teraz = ctx.d.teraz()?;
+    let zamek = Zamek::new(&sciezka_join(&u.stan, crate::przy_uzyciu::ZAMEK), false);
+    let blokada = {
+        let pr = &mut *ctx.przerwanie;
+        zamek.zajmij(&mut || pr())
+    };
+    match blokada {
+        Ok(_blokada) => {
+            for p in stare_archiwa(u, &app_path, teraz) {
+                if let Ok(meta) = fs::metadata(&p) {
+                    let bajty = meta.len() as i64;
+                    if fs::remove_file(&p).is_ok() {
+                        zwolnione += bajty;
+                        if let Some(Value::Array(lista_u)) = wynik.get_mut("usuniete") {
+                            lista_u.push(Value::String(tekst_sciezki(&p)));
+                        }
+                    }
                 }
             }
         }
+        Err(e) if przenosne::zajety(&e) => log(
+            "archiwa w <cache>/pobrane zostają do następnej aktualizacji: trwa instalacja narzędzia przy pierwszym \
+             użyciu",
+        )?,
+        Err(e) => return Err(BladAkt::Blad(e)),
     }
     wynik.insert(
         "zwolnione_mb".into(),
@@ -5100,6 +5112,7 @@ mod testy {
         ktory: HashMap<String, Option<String>>,
         http: VecDeque<Result<Vec<u8>, BladHttp>>,
         pliki_odczytane: Vec<PathBuf>,
+        nieczytelny: Option<PathBuf>,
         api: String,
         kod: String,
         linux: bool,
@@ -5137,6 +5150,7 @@ mod testy {
                 ktory: HashMap::new(),
                 http: VecDeque::new(),
                 pliki_odczytane: Vec::new(),
+                nieczytelny: None,
                 api: API.to_owned(),
                 kod: KOD.to_owned(),
                 linux: cfg!(target_os = "linux"),
@@ -5190,16 +5204,10 @@ mod testy {
         }
         fn czytaj_plik(&mut self, p: &Path, limit: usize) -> Result<Vec<u8>, BladAkt> {
             self.pliki_odczytane.push(p.to_path_buf());
-            let dane = fs::read(p).map_err(|e| {
-                BladAkt::Wywolanie(Wywolanie {
-                    typ: "OSError".into(),
-                    tekst: e.to_string(),
-                    pobierania: false,
-                    oserror: true,
-                    archivum: false,
-                    slad: None,
-                })
-            })?;
+            if self.nieczytelny.as_deref() == Some(p) {
+                return Err(BladAkt::Blad(Blad::systemu(io::ErrorKind::PermissionDenied.into(), p)));
+            }
+            let dane = fs::read(p).map_err(|e| BladAkt::Blad(Blad::systemu(e, p)))?;
             Ok(dane[..dane.len().min(limit)].to_vec())
         }
         fn http(
@@ -5998,6 +6006,114 @@ mod testy {
             linie_pliku(&mut ctx, &plik, false).unwrap(),
             vec!["pierwsza".to_owned(), String::new(), "druga".to_owned()]
         );
+    }
+
+    #[test]
+    fn nieczytelny_plik_nie_wstrzymuje_sprzatania() {
+        let (_k, u) = nowy_uklad();
+        let stara = app_z_wersja(&u, "stara", &sha('2'));
+        let nowa = app_z_wersja(&u, "nowa", &sha('3'));
+        zapisz(&u.program.join("current.json"), &json!({"app": nowa}).to_string());
+        let nieczytelny = u.jarvo_dane().join("konfig").join("cudzy.json");
+        zapisz(&nieczytelny, "{}");
+        let dom = u.root.join("dom");
+        let mut d = TestD::nowy();
+        d.nieczytelny = Some(nieczytelny.clone());
+        let mut pr = || Ok(());
+        let mut logi = Vec::new();
+        let mut log = |t: &str| -> Result<(), BladAkt> {
+            logi.push(t.to_owned());
+            Ok(())
+        };
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = sprzataj(&mut ctx, &u, &mut TestZ::nowe(), &mut log, Some(&nowa), Some(&dom));
+        assert!(wynik.is_ok(), "{:?}", wynik.err().map(|e| e.tekst()));
+        assert!(!stara.exists());
+        assert!(
+            logi.iter().any(|l| l.contains(&tekst_sciezki(&nieczytelny))),
+            "{logi:?}"
+        );
+    }
+
+    #[test]
+    fn sprzatanie_archiwow_omija_trwajace_pobieranie() {
+        let (_k, u) = nowy_uklad();
+        let app = app_z_wersja(&u, "nowa", &sha('3'));
+        zapisz(&u.program.join("current.json"), &json!({"app": app}).to_string());
+        zapisz(&crate::manifest::sciezka_locka(&app), "{}");
+        let pobrane = u.cache.join("pobrane");
+        let swieze = [
+            pobrane.join("0123456789abcdef-a.zip.czesc"),
+            pobrane.join(format!("jarvo-{}.tar.gz", sha('4'))),
+        ];
+        let stary = pobrane.join("0123456789abcdef-b.zip.czesc");
+        let odloz_stary = || {
+            zapisz(&stary, "x");
+            let dawno = SystemTime::now() - Duration::from_secs(7200);
+            let plik = File::options().write(true).open(&stary).unwrap();
+            plik.set_modified(dawno).unwrap();
+        };
+        let sprzatnij = || {
+            let mut d = TestD::nowy();
+            d.teraz = teraz_epoch();
+            let mut pr = || Ok(());
+            let mut ctx = Kontekst {
+                d: &mut d,
+                przerwanie: &mut pr,
+            };
+            let mut log = |_t: &str| -> Result<(), BladAkt> { Ok(()) };
+            sprzataj(&mut ctx, &u, &mut TestZ::nowe(), &mut log, Some(&app), None).unwrap();
+        };
+        for p in &swieze {
+            zapisz(p, "x");
+        }
+        odloz_stary();
+        sprzatnij();
+        assert!(!stary.exists());
+        for p in &swieze {
+            assert!(p.exists(), "świeży plik usunięty: {}", p.display());
+        }
+        odloz_stary();
+        let zamek = Zamek::new(&u.stan.join(crate::przy_uzyciu::ZAMEK), false);
+        let _blokada = zamek.zajmij(&mut || Ok(())).unwrap();
+        sprzatnij();
+        assert!(stary.exists(), "inny proces właśnie instaluje narzędzie");
+    }
+
+    #[test]
+    fn odwolanie_w_linii_ze_znakiem_rosnacym_po_zmianie_wielkosci() {
+        let k = Path::new("/p/app/0123456789ab");
+        let linia = format!("{} \"/p/app/0123456789ab/bin\"", "İ".repeat(60));
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = odwolanie_do(&mut ctx, k, &[("plik".to_owned(), 1, linia)]).unwrap();
+        assert_eq!(wynik.unwrap().2, "/p/app/0123456789ab/bin");
+    }
+
+    #[test]
+    fn rownolegle_zapisy_dla_panelu_nie_gubia_pol() {
+        let (_k, u) = nowy_uklad();
+        fs::create_dir_all(u.jarvo_dane()).unwrap();
+        thread::scope(|s| {
+            for watek in 0..4 {
+                let u = &u;
+                s.spawn(move || {
+                    for i in 0..10 {
+                        zapisz_panel(u, &mapa(&[(&format!("p{watek}_{i}"), json!(i))]));
+                    }
+                });
+            }
+        });
+        let stan = stan_panelu(&u);
+        let pola = stan.as_object().unwrap().keys().filter(|k| k.starts_with('p')).count();
+        assert_eq!(pola, 40);
     }
 
     #[test]

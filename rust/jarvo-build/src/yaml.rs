@@ -61,11 +61,10 @@ fn wciecie(linia: &str) -> usize {
     linia.bytes().take_while(|&b| b == b' ').count()
 }
 
-/// Usuwa komentarz `#` spoza cudzysłowów i końcowe odstępy.
-fn bez_komentarza(tekst: &str) -> String {
+/// Usuwa komentarz `#` spoza cudzysłowów i końcowe odstępy; `cudzyslow` to napis otwarty w poprzedniej linii.
+fn bez_komentarza(tekst: &str, mut cudzyslow: Option<char>) -> String {
     let znaki: Vec<char> = tekst.chars().collect();
     let mut wynik = String::new();
-    let mut cudzyslow: Option<char> = None;
     let mut poprzedni: Option<char> = None;
     let mut i = 0;
     while i < znaki.len() {
@@ -712,7 +711,27 @@ impl<'a> Flow<'a> {
     }
 }
 
-fn glebokosc_flow(tekst: &str) -> i32 {
+/// Dokłada do otwartego napisu jego następną linię tak, jak składa je YAML: koniec linii to spacja, puste linie to
+/// znaki nowej linii, a `\` na końcu linii w `"…"` łączy bez spacji.
+fn dolacz_linie_napisu(zbior: &mut String, cudzyslow: char, puste: &mut usize, linia: &str) {
+    let tresc = bez_komentarza(linia.trim_start_matches(znaki_odstep), Some(cudzyslow));
+    if tresc.is_empty() {
+        *puste += 1;
+        return;
+    }
+    let ukosniki = zbior.len() - zbior.trim_end_matches('\\').len();
+    if cudzyslow == '"' && ukosniki % 2 == 1 {
+        zbior.pop();
+    } else if *puste == 0 {
+        zbior.push(' ');
+    }
+    zbior.extend(std::iter::repeat_n('\n', *puste));
+    *puste = 0;
+    zbior.push_str(&tresc);
+}
+
+/// Głębokość nawiasów na końcu tekstu i cudzysłów, który został otwarty.
+fn stan_flow(tekst: &str) -> (i32, Option<char>) {
     let znaki: Vec<char> = tekst.chars().collect();
     let mut glebokosc = 0i32;
     let mut cudzyslow: Option<char> = None;
@@ -741,7 +760,7 @@ fn glebokosc_flow(tekst: &str) -> i32 {
         }
         i += 1;
     }
-    glebokosc
+    (glebokosc, cudzyslow)
 }
 
 struct Parser {
@@ -779,7 +798,7 @@ impl Parser {
         let linia = &self.linie[idx];
         let ind = wciecie(linia);
         let reszta = &linia[ind..];
-        let tresc = bez_komentarza(reszta);
+        let tresc = bez_komentarza(reszta, None);
         (ind, tresc.trim_end_matches([' ', '\t']).to_owned())
     }
 
@@ -1157,48 +1176,41 @@ impl Parser {
     }
 
     fn zbierz_cudzyslow(&mut self, tekst: &str) -> Result<Value, BladYaml> {
-        let start = self.i;
-        let znaki: Vec<char> = tekst.chars().collect();
-        if let Some((s, po)) = parsuj_cudzyslow_znaki(&znaki, 0) {
-            if znaki[po..].iter().any(|c| !c.is_whitespace()) {
-                return Err(BladYaml::nowy("dodatkowa treść po napisie YAML"));
-            }
-            self.i = start + 1;
-            return Ok(Value::String(s));
-        }
+        let cudzyslow = if tekst.starts_with('"') { '"' } else { '\'' };
         let mut zbior = tekst.to_owned();
-        let mut j = start + 1;
-        while j < self.linie.len() {
-            let linia = &self.linie[j];
-            if linia.trim_matches([' ', '\t']).is_empty() {
-                zbior.push('\n');
-            } else {
-                let (_, tresc) = self.wczytaj_linie(j);
-                zbior.push(' ');
-                zbior.push_str(&tresc);
-            }
+        let mut puste = 0;
+        loop {
+            self.i += 1;
             let znaki: Vec<char> = zbior.chars().collect();
             if let Some((s, po)) = parsuj_cudzyslow_znaki(&znaki, 0) {
                 if znaki[po..].iter().any(|c| !c.is_whitespace()) {
                     return Err(BladYaml::nowy("dodatkowa treść po napisie YAML"));
                 }
-                self.i = j + 1;
                 return Ok(Value::String(s));
             }
-            j += 1;
+            let Some(linia) = self.linie.get(self.i) else {
+                return Err(BladYaml::nowy("niezamknięty cudzysłów w YAML"));
+            };
+            dolacz_linie_napisu(&mut zbior, cudzyslow, &mut puste, linia);
         }
-        Err(BladYaml::nowy("niezamknięty cudzysłów w YAML"))
     }
 
     fn zbierz_flow(&mut self, tekst: &str) -> Result<Value, BladYaml> {
         let mut zbior = tekst.to_owned();
-        while glebokosc_flow(&zbior) > 0 && self.i + 1 < self.linie.len() {
+        let mut puste = 0;
+        let (mut glebokosc, mut cudzyslow) = stan_flow(&zbior);
+        while glebokosc > 0 && self.i + 1 < self.linie.len() {
             self.i += 1;
-            let (_, tresc) = self.wczytaj_linie(self.i);
-            zbior.push('\n');
-            zbior.push_str(&tresc);
+            if let Some(q) = cudzyslow {
+                dolacz_linie_napisu(&mut zbior, q, &mut puste, &self.linie[self.i]);
+            } else {
+                let (_, tresc) = self.wczytaj_linie(self.i);
+                zbior.push('\n');
+                zbior.push_str(&tresc);
+            }
+            (glebokosc, cudzyslow) = stan_flow(&zbior);
         }
-        if glebokosc_flow(&zbior) > 0 {
+        if glebokosc > 0 {
             return Err(BladYaml::nowy("niezamknięta kolekcja YAML"));
         }
         let wartosc = {
@@ -1607,6 +1619,33 @@ mod testy {
 
         let v = parsuj("a: {x: &v 1}\nb: *v\nc: &w 2\nd: [*w]\n").unwrap();
         assert_eq!(v, json!({"a": {"x": 1}, "b": 1, "c": 2, "d": [2]}));
+    }
+
+    #[test]
+    fn hash_w_dalszej_linii_napisu_to_tekst() {
+        for (tekst, a) in [
+            ("a: \"x\n  # y\"\nb: 1\n", json!("x # y")),
+            ("a: 'x\n  # y' # komentarz\nb: 1\n", json!("x # y")),
+            ("a: [\"x\n  # y\", 2] # komentarz\nb: 1\n", json!(["x # y", 2])),
+        ] {
+            assert_eq!(parsuj(tekst), Ok(json!({"a": a, "b": 1})), "{tekst:?}");
+        }
+        assert!(parsuj("a: \"x\n  y\"z\n").is_err());
+        assert!(parsuj("a: \"x\n  # y\n").is_err());
+    }
+
+    #[test]
+    fn napis_w_kilku_liniach_sklada_sie_jak_w_yamlu() {
+        for (tekst, a) in [
+            ("a: \"x\n\n  y\"\n", json!("x\ny")),
+            ("a: 'x\n\n\n  y'\n", json!("x\n\ny")),
+            ("a: \"x\n\n\"\n", json!("x\n")),
+            ("a: \"raz\\\n  \\ dwa\\\\\n  trzy\"\n", json!("raz dwa\\ trzy")),
+            ("a: \"x\\\n\n  y\"\n", json!("x\ny")),
+            ("a: ['x\n\n  y', \"z\n  w\"]\n", json!(["x\ny", "z w"])),
+        ] {
+            assert_eq!(parsuj(tekst), Ok(json!({"a": a})), "{tekst:?}");
+        }
     }
 
     #[test]
