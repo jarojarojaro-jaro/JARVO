@@ -1254,12 +1254,6 @@ pub trait Proces: Send + Sync {
     fn pid(&self) -> i64;
     fn poll(&self) -> Option<i32>;
     fn kill(&self) -> Result<(), Blad>;
-    fn jako_any(&self) -> &dyn Any;
-
-    /// Obiekt Pythona (Popen) do udostępnienia wiązaniu; rdzeń zwraca None.
-    fn jako_any_owned(&self) -> Option<Box<dyn Any + Send + Sync>> {
-        None
-    }
 }
 
 /// Błąd uruchomienia procesu.
@@ -1352,69 +1346,6 @@ impl Zdarzenie {
                 return Ok(true);
             }
         }
-    }
-}
-
-/// Wątek z możliwością sprawdzenia końca i dołączenia.
-#[derive(Debug)]
-pub struct Watek {
-    zakonczony: Arc<AtomicBool>,
-    uchwyt: Mutex<Option<JoinHandle<()>>>,
-}
-
-impl Watek {
-    pub fn nowy<F: FnOnce() + Send + 'static>(zadanie: F) -> Arc<Self> {
-        let zakonczony = Arc::new(AtomicBool::new(false));
-        let flaga = zakonczony.clone();
-        let uchwyt = thread::spawn(move || {
-            let _strażnik = ZakonczenieWatek(flaga);
-            zadanie();
-        });
-        Arc::new(Watek {
-            zakonczony,
-            uchwyt: Mutex::new(Some(uchwyt)),
-        })
-    }
-
-    pub fn is_alive(&self) -> bool {
-        !self.zakonczony.load(Ordering::Acquire)
-    }
-
-    pub fn is_finished(&self) -> bool {
-        !self.is_alive()
-    }
-
-    pub fn zbierz(&self) {
-        let mut u = self.uchwyt.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(h) = u.take() {
-            let _ = h.join();
-        }
-    }
-
-    pub fn join(&self, timeout: Option<Duration>, przerwanie: &dyn Przerwanie) -> Result<bool, Blad> {
-        let koniec = timeout.map(|t| Instant::now() + t);
-        loop {
-            sprawdz(przerwanie)?;
-            if self.is_finished() {
-                self.zbierz();
-                return Ok(true);
-            }
-            if let Some(k) = koniec
-                && Instant::now() >= k
-            {
-                return Ok(false);
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
-}
-
-#[derive(Debug)]
-struct ZakonczenieWatek(Arc<AtomicBool>);
-
-impl Drop for ZakonczenieWatek {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Release);
     }
 }
 
@@ -3654,7 +3585,7 @@ struct Sterowanie {
     odcisk_wlasny: Mutex<Option<String>>,
     kanal: Mutex<Option<Arc<KanalCore>>>,
     kompilacja: Mutex<Option<Box<dyn Proces>>>,
-    rutyny: Mutex<Option<Arc<Watek>>>,
+    rutyny: Mutex<Option<JoinHandle<()>>>,
     rutyny_nie_przed: Mutex<f64>,
     blad_rutyn: Mutex<Option<String>>,
     blad_briefow: Mutex<Option<String>>,
@@ -3785,41 +3716,8 @@ pub fn nadzorca_nowy(w: WejscieNadzorcy) -> Result<Arc<Nadzorca>, Blad> {
 }
 
 impl Nadzorca {
-    pub fn u(&self) -> &Uklad {
-        &self.ster.u
-    }
-
-    pub fn nazwy(&self) -> &[String] {
-        &self.nazwy
-    }
-
-    pub fn env(&self) -> Vec<(String, String)> {
-        self.ster.env.clone()
-    }
-
-    pub fn breakaway(&self) -> bool {
-        self.ster.breakaway.load(Ordering::Acquire)
-    }
-
-    pub fn breakaway_atomic(&self) -> &AtomicBool {
-        &self.ster.breakaway
-    }
-
-    pub fn ustaw_breakaway(&self, wartosc: bool) {
-        self.ster.breakaway.store(wartosc, Ordering::Release);
-    }
-
-    pub fn kanal(&self) -> Option<Arc<KanalCore>> {
+    fn kanal(&self) -> Option<Arc<KanalCore>> {
         self.ster.kanal.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    pub fn kompilacja_py(&self) -> Option<Box<dyn Any + Send + Sync>> {
-        let k = self.ster.kompilacja.lock().unwrap_or_else(|e| e.into_inner());
-        k.as_ref().and_then(|p| p.jako_any_owned())
-    }
-
-    pub fn rutyny(&self) -> Option<Arc<Watek>> {
-        self.ster.rutyny.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn log(&self, tekst: &str) {
@@ -3853,10 +3751,6 @@ impl Nadzorca {
             .push_back(("restart".to_owned(), nazwa.to_owned()));
         self.ster.budzik.set();
         Ok(())
-    }
-
-    pub fn stan(&self) -> Value {
-        self.ster.migawka.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn obsluz(&self, zadanie: Value) -> Result<Value, Blad> {
@@ -4950,7 +4844,7 @@ impl Nadzorca {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .is_some_and(|w| w.is_alive());
+            .is_some_and(|w| !w.is_finished());
         if zywy
             || teraz < *self.ster.rutyny_nie_przed.lock().unwrap_or_else(|e| e.into_inner())
             || !self.ster.sasiedzi.wiedza_rutyny_czekaja(&self.ster.u)?
@@ -4962,7 +4856,7 @@ impl Nadzorca {
         let sasiedzi = self.ster.sasiedzi.clone();
         let u = self.ster.u.clone();
         let env = self.ster.env.clone();
-        let watek = Watek::nowy(move || {
+        let watek = thread::spawn(move || {
             let (stan, blad) = match sasiedzi.wiedza_wlacz_po_mozgu(&u, &env) {
                 Ok(Some(v)) => {
                     let wyniki = v.get("wyniki").and_then(Value::as_object);
@@ -6010,7 +5904,6 @@ mod testy {
         let blad = nadzorca_test(&u, vec![Usluga::nowa("Zle", Vec::new())], cfg.clone()).unwrap_err();
         assert!(tekst_bledu(&blad).contains("zła nazwa usługi 'Zle'"));
         let n = nadzorca_test(&u, vec![Usluga::nowa("a", Vec::new())], cfg).unwrap();
-        assert_eq!(n.nazwy(), &["a".to_owned()]);
         let blad = n.restart("nie-ma").unwrap_err();
         assert!(tekst_bledu(&blad).contains("Nie ma usługi 'nie-ma'"));
         let odp = n.obsluz(serde_json::json!({"polecenie": "status"})).unwrap();
