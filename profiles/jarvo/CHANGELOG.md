@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Audyt strony nie pokazuje wyników z poprzedniego razu, gdy któreś narzędzie padnie, i mówi wtedy, że się nie udał.
 - Łowca przetargów uprzedza, gdy TED ma więcej ogłoszeń, niż dało się pobrać, i radzi zawęzić okres albo branżę.
 - Łowca przetargów przy awarii BZP zgłasza błąd, zamiast oddać pustą listę z „0 błędów”.
 - Konwerter: za duży zakres stron PDF kończy się na ostatniej stronie, zamiast zająć całą pamięć komputera.

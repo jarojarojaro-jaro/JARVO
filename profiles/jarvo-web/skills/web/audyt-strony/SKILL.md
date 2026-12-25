@@ -24,7 +24,7 @@ Wynik: raport priorytetów, który da się od razu zamienić na karty poprawek.
 
 ## Kroki
 1. **Automaty:** `jarvo skrypt audit <url> out/audyt` (status każdego narzędzia na końcu,
-   na stderr; awaria jednego nie zatrzymuje reszty)
+   na stderr; awaria jednego nie zatrzymuje reszty, ale kończy skrypt kodem 1, a jego pola w `summary.json` są puste)
    - Lighthouse mobile + desktop (JSON + HTML); w `summary.json` także waga strony (`strona_kb`) i firmy trzecie
      (`firmy_trzecie`: analityka, czaty, piksele, CDN; KB i czas na wątku głównym),
    - axe-core (pełna lista naruszeń WCAG),

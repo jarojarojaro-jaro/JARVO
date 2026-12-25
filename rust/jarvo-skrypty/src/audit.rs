@@ -787,7 +787,30 @@ fn podsumowanie(out: &Path) -> Result<serde_json::Value, Blad> {
     Ok(Value::Object(summary))
 }
 
-/// Uruchamia `jarvo skrypt audit` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Raporty poprzedniego biegu w tym samym katalogu: `podsumowanie` wzięłoby je za wynik narzędzia, które teraz padło.
+fn usun_stare_raporty(out: &Path) -> Result<(), Blad> {
+    for plik in [
+        "lighthouse-mobile.report.json",
+        "lighthouse-mobile.report.html",
+        "lighthouse-desktop.report.json",
+        "lighthouse-desktop.report.html",
+        "axe.json",
+        "links.json",
+        "seo.json",
+        "security.json",
+        "screenshots/screenshots.json",
+        "summary.json",
+    ] {
+        let p = zlacz(out, plik);
+        match przenosne::usun_plik(&p) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(Blad::systemu(e, &p)),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Uruchamia `jarvo skrypt audit` z argumentami bez nazwy programu; kod 1, gdy któreś narzędzie nie oddało wyniku.
 pub fn uruchom(argv: &[String]) -> i32 {
     utf8();
     if argv.is_empty() || argv[0] == "-h" || argv[0] == "--help" {
@@ -802,6 +825,10 @@ pub fn uruchom(argv: &[String]) -> i32 {
     let out = jarvo_fundament::system::pathlib(OsStr::new(&out_arg));
     if let Err(e) = fs::create_dir_all(&out) {
         wypisz_blad(&Blad::systemu(e, &out));
+        return 1;
+    }
+    if let Err(blad) = usun_stare_raporty(&out) {
+        wypisz_blad(&blad);
         return 1;
     }
     if chrome_path().is_none() {
@@ -951,5 +978,38 @@ pub fn uruchom(argv: &[String]) -> i32 {
         status_tekst.push_str(&format!("  {k}: {v}\n"));
     }
     wypisz_stderr(&status_tekst);
-    0
+    i32::from(audyt.status.iter().any(|(_, v)| !v.starts_with("ok")))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn stare_raporty_nie_udaja_wyniku_nieudanego_biegu() {
+        let k = tempfile::tempdir().unwrap();
+        let out = k.path().join("audyt");
+        fs::create_dir_all(out.join("screenshots")).unwrap();
+        let lighthouse = json!({"categories": {"seo": {"score": 1.0}}, "audits": {}}).to_string();
+        for (plik, tresc) in [
+            ("lighthouse-mobile.report.json", lighthouse.as_str()),
+            ("lighthouse-desktop.report.json", &lighthouse),
+            ("axe.json", r#"{"by_impact": {}}"#),
+            ("links.json", r#"{"links": [{"url": "x", "status": 200, "state": "OK"}]}"#),
+            ("screenshots/screenshots.json", r#"{"results": []}"#),
+            ("notatki.md", "moje"),
+        ] {
+            fs::write(out.join(plik), tresc).unwrap();
+        }
+        // pod tym adresem nic nie działa, więc żadne narzędzie nie odda wyniku
+        let kod = uruchom(&["http://127.0.0.1:9/".to_owned(), tekst_sciezki(&out)]);
+        let wynik = czytaj_json_plik(&out.join("summary.json")).unwrap();
+        for pole in ["axe", "links", "screenshots"] {
+            assert_eq!(wynik[pole], Value::Null, "{pole}: {wynik}");
+        }
+        assert_eq!(wynik["lighthouse"], json!({}));
+        assert_eq!(kod, 1);
+        assert_eq!(fs::read_to_string(out.join("notatki.md")).unwrap(), "moje");
+    }
 }
