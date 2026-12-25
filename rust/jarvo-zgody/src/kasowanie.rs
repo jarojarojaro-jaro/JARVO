@@ -59,7 +59,7 @@ pub const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh"
 const KASUJACE_PROGRAMY: &[&str] = &["rm", "shred", "unlink"];
 const ZABIJAJACE: &[&str] = &["kill", "pkill", "killall"];
 /// Kasowanie w PowerShellu (`Remove-Item` i skróty) i w cmd (`del`, `rd`).
-const KASUJACE_WINDOWS: &[&str] = &["remove-item", "ri", "del", "erase", "rd"];
+const KASUJACE_WINDOWS: &[&str] = &["remove-item", "del", "erase", "rd"];
 const ZABIJAJACE_WINDOWS: &[&str] = &["taskkill", "stop-process", "spps"];
 const URUCHAMIACZE: &[&str] = &["uv", "poetry", "pipenv", "pdm", "rye", "hatch"];
 const URUCHAMIACZE_Z_WARTOSCIA: &[&str] = &[
@@ -2044,7 +2044,7 @@ fn polecenie_windows(
     wynik: &mut Vec<Kasowanie>,
     glebokosc: usize,
 ) -> bool {
-    // `rm`, `rmdir` i `kill` są też w Uniksie: po opcji widać, które to, a w PowerShellu znaczą zawsze jedno
+    // `rm`, `rmdir`, `kill` i `ri` (dokumentacja Ruby) są też w Uniksie: po opcji widać, które to, a w PowerShellu znaczą zawsze jedno
     let parametry_ps = |nazwy: &[&str]| {
         p.jezyk == Jezyk::PowerShell
             || argi
@@ -2060,7 +2060,7 @@ fn polecenie_windows(
         })
     };
     if KASUJACE_WINDOWS.contains(&prog)
-        || (matches!(prog, "rm" | "rmdir") && parametry_ps(PARAMETRY_REMOVE_ITEM))
+        || (matches!(prog, "rm" | "rmdir" | "ri") && parametry_ps(PARAMETRY_REMOVE_ITEM))
         || (prog == "rmdir" && rmdir_cmd())
     {
         usun_windows(prog, argi, p.jezyk, cwd, dom, wynik);
@@ -3791,6 +3791,32 @@ mod testy {
             ],
         );
         assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+    }
+
+    #[test]
+    fn ri_poza_powershellem_to_dokumentacja_ruby() {
+        let zle = inaczej(
+            "approve",
+            &[
+                "ri -l",
+                "ri",
+                "ri --list",
+                "ri -f ansi Array#delete",
+                "ri String",
+                "bash -c 'ri -l'",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+        let zle = inaczej(
+            "block",
+            &[
+                "powershell -c 'ri ~ -r'",
+                "powershell -c 'Get-ChildItem ~ | ri'",
+                "ri -Recurse -Force ~",
+                "ri -Path:~ -Recurse",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
     }
 
     #[test]

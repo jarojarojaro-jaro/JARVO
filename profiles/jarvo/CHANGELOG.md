@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- `ri -l`, czyli dokumentacja Ruby, nie jest już brane za kasowanie z PowerShella.
 - `rm` z parametrami PowerShella (na przykład `-Confirm:$false`) nie jest już blokowane na stałe, gdy kasuje zwykły folder.
 - Strażnik rozumie `rd/s/q` i `del/f/s/q` także wtedy, gdy polecenie nie stoi za `cmd /c`.
 - Kod podany PowerShellowi po dwukropku (`-Command:"…"`) jest sprawdzany tak samo jak po spacji.
