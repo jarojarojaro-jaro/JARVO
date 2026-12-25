@@ -3,7 +3,7 @@
 
 use crate::aplikacja::pary_zapytania;
 use crate::media::{do_zapisu, earshot_dostepny, media_entry, media_kind, media_path, probe_cached, tools};
-use crate::pliki::{MSG_MISSING, blad_pola};
+use crate::pliki::{MSG_MISSING, blad_pola, dekoduj_json};
 use crate::raporty::MSG_FLOAT;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -19,12 +19,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::StreamExt;
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::dumps;
+use jarvo_fundament::json::{dumps, loads, prawdziwa, tekst_pythona};
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
 use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system;
+use jarvo_fundament::wspolne::{str_or_empty, tekst_lub};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_sciezki;
 use jarvo_wideo::edytor::{self, Dane, Kontekst, dane_z_json, json_z_dane, kolor_look_plik};
@@ -41,7 +42,7 @@ pub(crate) mod proces;
 mod py;
 mod tor;
 
-use py::{Liczba, PJ};
+use py::Liczba;
 
 const NAGRANIE_MAX: usize = 60 * 1024 * 1024;
 const KOLOR_BOK: (i64, i64) = (64, 1920);
@@ -215,13 +216,15 @@ fn odpowiedz_walidacji(bledy: Vec<Value>) -> Response {
     crate::odpowiedz_json(422, &Value::Object(m))
 }
 
-async fn czytaj_pj(cialo: Body) -> Result<PJ, Response> {
+async fn czytaj_cialo(cialo: Body) -> Result<Value, Response> {
     let bajty = to_bytes(cialo, usize::MAX).await.map_err(|_| blad_wewnetrzny())?;
-    py::parsuj_json_pj(&bajty).ok_or_else(blad_wewnetrzny)
+    dekoduj_json(&bajty)
+        .and_then(|t| loads(&t).ok())
+        .ok_or_else(blad_wewnetrzny)
 }
 
-fn pj_obj(pj: &PJ) -> Result<&[(String, PJ)], Response> {
-    pj.as_object().ok_or_else(blad_wewnetrzny)
+fn obiekt(v: &Value) -> Result<&Map<String, Value>, Response> {
+    v.as_object().ok_or_else(blad_wewnetrzny)
 }
 
 fn int_z_value(v: Option<&Value>) -> i64 {
@@ -327,16 +330,16 @@ async fn edit_dzwiek_plik(State(stan): State<Stan>, request: Request) -> Respons
 }
 
 async fn edit_dzwiek(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
-    let pary = match pj_obj(&body) {
+    let pary = match obiekt(&body) {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let path = py::pj_str_or_empty(py::pj_get(pary, "path"));
-    let id = py::pj_str_or_empty(py::pj_get(pary, "id"));
+    let path = str_or_empty(pary.get("path"));
+    let id = str_or_empty(pary.get("id"));
     let film = match film_async(&stan, path).await {
         Ok(p) => p,
         Err(r) => return r,
@@ -428,19 +431,19 @@ async fn edit_muzyka(State(stan): State<Stan>) -> Response {
 }
 
 async fn edit_wyodrebnij(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
-    let pary = match pj_obj(&body) {
+    let pary = match obiekt(&body) {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let film = match film_async(&stan, py::pj_str_or_empty(py::pj_get(pary, "path"))).await {
+    let film = match film_async(&stan, str_or_empty(pary.get("path"))).await {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let src = match media_path_async(&stan, py::pj_str_or_empty(py::pj_get(pary, "src"))).await {
+    let src = match media_path_async(&stan, str_or_empty(pary.get("src"))).await {
         Some(p) => p,
         None => return detail(404, "Źródło poza katalogami floty albo to nie film"),
     };
@@ -529,42 +532,36 @@ async fn kolor_zadanie(stan: &Stan, zad: &Value) -> Result<Value, Response> {
     Ok(wynik)
 }
 
-async fn kolor_klip(stan: &Stan, raw: Option<&PJ>, z_gradem: bool) -> Result<Value, Response> {
-    let pusta: Vec<(String, PJ)> = Vec::new();
-    let pary: &[(String, PJ)] = match raw {
-        None => pusta.as_slice(),
-        Some(v) if !v.truthy() => pusta.as_slice(),
-        Some(PJ::Obj(p)) => p.as_slice(),
+async fn kolor_klip(stan: &Stan, raw: Option<&Value>, z_gradem: bool) -> Result<Value, Response> {
+    let pusta = Map::new();
+    let pary = match raw {
+        None => &pusta,
+        Some(v) if !prawdziwa(v) => &pusta,
+        Some(Value::Object(p)) => p,
         Some(_) => return Err(blad_wewnetrzny()),
     };
-    let src = match media_path_async(stan, py::pj_str_or_empty(py::pj_get(pary, "src"))).await {
+    let src = match media_path_async(stan, str_or_empty(pary.get("src"))).await {
         Some(p) => p,
         None => return Err(detail(404, "Klip poza katalogami floty albo to nie obraz")),
     };
     if !matches!(media_kind(&src), Some("video" | "image")) {
         return Err(detail(404, "Klip poza katalogami floty albo to nie obraz"));
     }
-    let a = py::num_pj(
-        py::pj_get(pary, "in").unwrap_or(&PJ::Null),
+    let a = py::num(
+        pary.get("in"),
         Liczba::Int(0),
         Liczba::Float(edytor::MAX_DURATION),
         Liczba::Int(0),
     )
     .map_err(|_| blad_wewnetrzny())?;
-    let do_l = py::num_pj(
-        py::pj_get(pary, "out").unwrap_or(&PJ::Null),
-        a,
-        Liczba::Float(edytor::MAX_DURATION),
-        a.dodaj_int(3),
-    )
-    .map_err(|_| blad_wewnetrzny())?;
+    let do_l = py::num(pary.get("out"), a, Liczba::Float(edytor::MAX_DURATION), a.dodaj_int(3))
+        .map_err(|_| blad_wewnetrzny())?;
     let mut out = Map::new();
     out.insert("src".to_owned(), Value::String(py::str_sciezki(&src)));
     out.insert("od".to_owned(), a.wartosc());
     out.insert("do".to_owned(), do_l.wartosc());
     if z_gradem {
-        let grade_pj = py::pj_get(pary, "grade").map(PJ::to_value);
-        let grade = tor::kolor_grade(grade_pj.as_ref(), &stan.kolor(), &stan.jarvo_dir);
+        let grade = tor::kolor_grade(pary.get("grade"), &stan.kolor(), &stan.jarvo_dir);
         out.insert(
             "grade".to_owned(),
             match grade {
@@ -689,9 +686,9 @@ async fn kolor_zrodlo(
     Some((plik, zw, zh))
 }
 
-async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Response> {
+async fn kolor_obraz(stan: &Stan, body: &Value, scopes: bool) -> Result<Bytes, Response> {
     let pary = body.as_object().ok_or_else(blad_wewnetrzny)?;
-    let src = media_path_async(stan, py::pj_str_or_empty(py::pj_get(pary, "src"))).await;
+    let src = media_path_async(stan, str_or_empty(pary.get("src"))).await;
     let Some(src) = src else {
         return Err(detail(404, "Klip poza katalogami floty albo to nie obraz"));
     };
@@ -705,17 +702,11 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
     let info = probe_async(src.clone()).await?;
     let dur = info.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
     let hi = py::max_f64(0.0, dur - 0.05);
-    let chwila_l = py::num_pj(
-        py::pj_get(pary, "t").unwrap_or(&PJ::Null),
-        Liczba::Int(0),
-        Liczba::Float(hi),
-        Liczba::Int(0),
-    )
-    .map_err(|_| blad_wewnetrzny())?;
+    let chwila_l =
+        py::num(pary.get("t"), Liczba::Int(0), Liczba::Float(hi), Liczba::Int(0)).map_err(|_| blad_wewnetrzny())?;
     let chwila = chwila_l.f64();
-    let grade_pj = py::pj_get(pary, "grade").map(PJ::to_value);
     let ctx = stan.kolor();
-    let grade = tor::kolor_grade(grade_pj.as_ref(), &ctx, &stan.jarvo_dir);
+    let grade = tor::kolor_grade(pary.get("grade"), &ctx, &stan.jarvo_dir);
     let grade_value = match grade {
         Some(m) => Value::Object(m),
         None => Value::Null,
@@ -725,8 +716,8 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
     if w == 0 || h == 0 {
         return Err(detail(400, "Plik bez obrazu"));
     }
-    let bok_l = py::num_pj(
-        py::pj_get(pary, "bok").unwrap_or(&PJ::Null),
+    let bok_l = py::num(
+        pary.get("bok"),
         Liczba::Int(KOLOR_BOK.0),
         Liczba::Int(KOLOR_BOK.1),
         Liczba::Int(720),
@@ -918,7 +909,7 @@ async fn edit_kolor_looki(State(stan): State<Stan>) -> Response {
 }
 
 async fn edit_kolor_klatka(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
@@ -936,7 +927,7 @@ async fn edit_kolor_klatka(State(stan): State<Stan>, request: Request) -> Respon
 }
 
 async fn edit_kolor_scopes(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
@@ -954,17 +945,16 @@ async fn edit_kolor_scopes(State(stan): State<Stan>, request: Request) -> Respon
 }
 
 async fn edit_kolor_przyblizenie(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
-    let pary = match pj_obj(&body) {
+    let pary = match obiekt(&body) {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let grade_pj = py::pj_get(pary, "grade").map(PJ::to_value);
     let ctx = stan.kolor();
-    let raw = match tor::kolor_grade(grade_pj.as_ref(), &ctx, &stan.jarvo_dir) {
+    let raw = match tor::kolor_grade(pary.get("grade"), &ctx, &stan.jarvo_dir) {
         Some(m) => Value::Object(m),
         None => Value::Null,
     };
@@ -979,7 +969,7 @@ async fn edit_kolor_przyblizenie(State(stan): State<Stan>, request: Request) -> 
 }
 
 async fn edit_kolor_pomiar(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
@@ -987,14 +977,14 @@ async fn edit_kolor_pomiar(State(stan): State<Stan>, request: Request) -> Respon
         Ok(v) => v,
         Err(r) => return r,
     };
-    let pary = match pj_obj(&body) {
+    let pary = match obiekt(&body) {
         Ok(p) => p,
         Err(r) => return r,
     };
     let mut zad = Map::new();
     zad.insert("rodzaj".to_owned(), Value::String("pomiar".to_owned()));
     zad.insert("klip".to_owned(), klip.clone());
-    if let Some(sas) = py::pj_get(pary, "sasiad")
+    if let Some(sas) = pary.get("sasiad")
         && sas.as_object().is_some()
     {
         match kolor_klip(&stan, Some(sas), true).await {
@@ -1016,7 +1006,7 @@ async fn edit_kolor_pomiar(State(stan): State<Stan>, request: Request) -> Respon
         Err(r) => return r,
     }
     if let Some(sas) = zad_val.get("sasiad")
-        && jarvo_fundament::json::prawdziwa(sas)
+        && prawdziwa(sas)
     {
         match mtime_src(sas) {
             Ok(t) => tab.push(Value::from(t)),
@@ -1048,7 +1038,7 @@ async fn edit_kolor_pomiar(State(stan): State<Stan>, request: Request) -> Respon
 }
 
 async fn edit_kolor_auto(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
@@ -1092,38 +1082,33 @@ async fn edit_kolor_auto(State(stan): State<Stan>, request: Request) -> Response
 }
 
 async fn edit_kolor_dopasuj(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
-    let pary = match pj_obj(&body) {
+    let pary = match obiekt(&body) {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let uj: &[PJ] = match py::pj_get(pary, "ujecia") {
-        Some(PJ::Arr(a)) => a.as_slice(),
+    let uj: &[Value] = match pary.get("ujecia") {
+        Some(Value::Array(a)) => a.as_slice(),
         _ => &[],
     };
     if uj.is_empty() || uj.len() > KOLOR_UJEC_MAX {
         return detail(400, "Od 1 do 24 ujęć do dopasowania");
     }
-    let wzor = match kolor_klip(&stan, py::pj_get(pary, "wzor"), true).await {
+    let wzor = match kolor_klip(&stan, pary.get("wzor"), true).await {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let sila = match py::num_pj(
-        py::pj_get(pary, "sila").unwrap_or(&PJ::Null),
-        Liczba::Float(0.1),
-        Liczba::Int(1),
-        Liczba::Float(0.7),
-    ) {
+    let sila = match py::num(pary.get("sila"), Liczba::Float(0.1), Liczba::Int(1), Liczba::Float(0.7)) {
         Ok(v) => v.wartosc(),
         Err(_) => return blad_wewnetrzny(),
     };
     let mut lista = Vec::new();
     for u in uj {
-        if let PJ::Obj(upary) = u {
-            let id = py::pj_str_or_empty(py::pj_get(upary, "id"));
+        if let Value::Object(upary) = u {
+            let id = str_or_empty(upary.get("id"));
             let klip = match kolor_klip(&stan, Some(u), true).await {
                 Ok(v) => v,
                 Err(r) => return r,
@@ -1153,7 +1138,7 @@ async fn edit_kolor_dopasuj(State(stan): State<Stan>, request: Request) -> Respo
     };
     let uj_wynik: Vec<Value> = match wmap.get("ujecia") {
         Some(Value::Array(a)) => a.clone(),
-        Some(v) if jarvo_fundament::json::prawdziwa(v) => return blad_wewnetrzny(),
+        Some(v) if prawdziwa(v) => return blad_wewnetrzny(),
         _ => Vec::new(),
     };
     let mut uj_out = Vec::new();
@@ -1175,7 +1160,7 @@ async fn edit_kolor_dopasuj(State(stan): State<Stan>, request: Request) -> Respo
         wpis.insert(
             "kroki".to_owned(),
             match umap.get("kroki") {
-                Some(v) if jarvo_fundament::json::prawdziwa(v) => v.clone(),
+                Some(v) if prawdziwa(v) => v.clone(),
                 _ => Value::Array(Vec::new()),
             },
         );
@@ -1191,15 +1176,15 @@ async fn edit_kolor_dopasuj(State(stan): State<Stan>, request: Request) -> Respo
 }
 
 async fn edit_kolor_naucz(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
-    let pary = match pj_obj(&body) {
+    let pary = match obiekt(&body) {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let film = match film_async(&stan, py::pj_str_or_empty(py::pj_get(pary, "path"))).await {
+    let film = match film_async(&stan, str_or_empty(pary.get("path"))).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -1214,8 +1199,8 @@ async fn edit_kolor_naucz(State(stan): State<Stan>, request: Request) -> Respons
     if rodzic_pathlib(&src_path) != rodzic_pathlib(&film) {
         return detail(400, "Wzorzec musi leżeć w katalogu filmu");
     }
-    let surowa = match py::pj_get(pary, "nazwa") {
-        Some(v) if v.truthy() => v.py_str(),
+    let surowa = match pary.get("nazwa") {
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => py::stem_pythona(&src_path),
     };
     let surowa = surowa.to_lowercase().replace('ł', "l");
@@ -1292,8 +1277,8 @@ async fn edit_kolor_naucz(State(stan): State<Stan>, request: Request) -> Respons
 
 // ------------------------------------------------------------------------------------------- czysty głos, lektor, efekty
 
-async fn glos_body(stan: &Stan, pary: &[(String, PJ)]) -> Result<(PathBuf, Liczba, Liczba), Response> {
-    let src = match media_path_async(stan, py::pj_str_or_empty(py::pj_get(pary, "src"))).await {
+async fn glos_body(stan: &Stan, pary: &Map<String, Value>) -> Result<(PathBuf, Liczba, Liczba), Response> {
+    let src = match media_path_async(stan, str_or_empty(pary.get("src"))).await {
         Some(p) => p,
         None => return Err(detail(404, "Plik poza katalogami floty albo bez dźwięku")),
     };
@@ -1303,20 +1288,15 @@ async fn glos_body(stan: &Stan, pary: &[(String, PJ)]) -> Result<(PathBuf, Liczb
     if tools().ffmpeg.is_none() {
         return Err(detail(503, "Brak ffmpeg"));
     }
-    let a = py::num_pj(
-        py::pj_get(pary, "in").unwrap_or(&PJ::Null),
+    let a = py::num(
+        pary.get("in"),
         Liczba::Int(0),
         Liczba::Float(edytor::MAX_DURATION),
         Liczba::Int(0),
     )
     .map_err(|_| blad_wewnetrzny())?;
-    let b = py::num_pj(
-        py::pj_get(pary, "out").unwrap_or(&PJ::Null),
-        a,
-        Liczba::Float(edytor::MAX_DURATION),
-        a.dodaj_int(3),
-    )
-    .map_err(|_| blad_wewnetrzny())?;
+    let b = py::num(pary.get("out"), a, Liczba::Float(edytor::MAX_DURATION), a.dodaj_int(3))
+        .map_err(|_| blad_wewnetrzny())?;
     Ok((src, a, b))
 }
 
@@ -1352,11 +1332,11 @@ pub(crate) async fn tlo(src: &Path, a: f64, d: f64) -> Result<Option<f64>, ()> {
 }
 
 async fn edit_glos_tlo(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
-    let pary = match pj_obj(&body) {
+    let pary = match obiekt(&body) {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -1376,11 +1356,11 @@ async fn edit_glos_tlo(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn edit_glos_probka(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
-    let pary = match pj_obj(&body) {
+    let pary = match obiekt(&body) {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -1388,16 +1368,11 @@ async fn edit_glos_probka(State(stan): State<Stan>, request: Request) -> Respons
         Ok(x) => x,
         Err(r) => return r,
     };
-    let poziom = match py::pj_get(pary, "voice") {
-        Some(PJ::Str(s)) if edytor::GLOS.contains(&s.as_str()) => s.as_str(),
+    let poziom = match pary.get("voice") {
+        Some(Value::String(s)) if edytor::GLOS.contains(&s.as_str()) => s.as_str(),
         _ => return detail(400, "Nieznany poziom czystego głosu"),
     };
-    let od_num = match py::num_pj(
-        py::pj_get(pary, "od").unwrap_or(&PJ::Null),
-        Liczba::Int(0),
-        Liczba::Float(edytor::MAX_DURATION),
-        a,
-    ) {
+    let od_num = match py::num(pary.get("od"), Liczba::Int(0), Liczba::Float(edytor::MAX_DURATION), a) {
         Ok(v) => v,
         Err(_) => return blad_wewnetrzny(),
     };
@@ -1459,19 +1434,19 @@ async fn edit_glos_probka(State(stan): State<Stan>, request: Request) -> Respons
 }
 
 async fn edit_lektor(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
-    let pary = match pj_obj(&body) {
+    let pary = match obiekt(&body) {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let film = match film_async(&stan, py::pj_str_or_empty(py::pj_get(pary, "path"))).await {
+    let film = match film_async(&stan, str_or_empty(pary.get("path"))).await {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let tekst_raw = py::pj_str_or_empty(py::pj_get(pary, "text"));
+    let tekst_raw = str_or_empty(pary.get("text"));
     let tekst = system::py_split(&tekst_raw).collect::<Vec<_>>().join(" ");
     if tekst.is_empty() {
         return detail(400, "Wpisz tekst lektora");
@@ -1479,11 +1454,11 @@ async fn edit_lektor(State(stan): State<Stan>, request: Request) -> Response {
     if tekst.chars().count() > edytor::LEKTOR_MAX {
         return detail(400, &format!("Tekst dłuższy niż {} znaków", edytor::LEKTOR_MAX));
     }
-    let glos = py::pj_str_default(py::pj_get(pary, "glos"), edytor::GLOSY[0]);
+    let glos = tekst_lub(pary.get("glos"), edytor::GLOSY[0]);
     if !edytor::GLOSY.contains(&glos.as_str()) {
         return detail(400, "Nieznany głos");
     }
-    let tempo = py::pj_get(pary, "tempo").map_or(Dane::Null, |v| Dane::Str(v.py_str()));
+    let tempo = pary.get("tempo").map_or(Dane::Null, |v| Dane::Str(tekst_pythona(v)));
     let Some(tempo) = edytor::tempo_tts(&tempo) else {
         return blad_wewnetrzny();
     };
@@ -1533,114 +1508,16 @@ async fn edit_lektor(State(stan): State<Stan>, request: Request) -> Response {
     }
 }
 
-fn int_pj_mod(v: &PJ, m: i64) -> Result<i64, py::BladFloat> {
-    fn z_cyfr(s: &str, m: i64) -> Option<i64> {
-        let t = system::py_strip(s);
-        if t.is_empty() {
-            return None;
-        }
-        let znaki: Vec<char> = t.chars().collect();
-        let mut i = 0usize;
-        let mut neg = false;
-        if matches!(znaki.first().copied(), Some('+' | '-')) {
-            neg = znaki[0] == '-';
-            i = 1;
-        }
-        if i >= znaki.len() {
-            return None;
-        }
-        let mut wartosc: i64 = 0;
-        let mut ostatnia_cyfra = false;
-        let mut jakakolwiek = false;
-        while i < znaki.len() {
-            let c = znaki[i];
-            if c == '_' {
-                if !ostatnia_cyfra
-                    || i + 1 >= znaki.len()
-                    || jarvo_fundament::json::wartosc_cyfry(znaki[i + 1]).is_none()
-                {
-                    return None;
-                }
-                ostatnia_cyfra = false;
-                i += 1;
-                continue;
-            }
-            let cyfra = jarvo_fundament::json::wartosc_cyfry(c)? as i64;
-            wartosc = (wartosc * 10 + cyfra) % m;
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-            i += 1;
-        }
-        if !jakakolwiek {
-            return None;
-        }
-        if neg && wartosc != 0 {
-            wartosc = m - wartosc;
-        }
-        Some(wartosc)
-    }
-    match v {
-        PJ::Null | PJ::Arr(_) | PJ::Obj(_) => Err(py::BladFloat::Typ),
-        PJ::Bool(b) => Ok(if *b { 1 % m } else { 0 }),
-        PJ::Int(s) => z_cyfr(s, m).ok_or(py::BladFloat::Wartosc),
-        PJ::Str(s) => z_cyfr(s, m).ok_or(py::BladFloat::Wartosc),
-        PJ::Float(f) => {
-            if f.is_nan() {
-                return Err(py::BladFloat::Wartosc);
-            }
-            if f.is_infinite() {
-                return Err(py::BladFloat::Przeliczenie);
-            }
-            let neg = f.is_sign_negative();
-            let a = f.abs();
-            let bits = a.to_bits();
-            let exp = ((bits >> 52) & 0x7ff) as i64;
-            let mant = bits & ((1u64 << 52) - 1);
-            if exp == 0 {
-                // podnormalna wartość jest mniejsza niż 1, więc int(f) = 0
-                return Ok(0);
-            }
-            let mant = mant | (1u64 << 52);
-            let shift = exp - 1023 - 52;
-            let mut wartosc = if shift >= 0 {
-                let mut w = (mant % m as u64) as i64;
-                let mut podstawa = 2i64 % m;
-                let mut wykladnik = shift;
-                while wykladnik > 0 {
-                    if wykladnik & 1 == 1 {
-                        w = (w * podstawa) % m;
-                    }
-                    podstawa = (podstawa * podstawa) % m;
-                    wykladnik >>= 1;
-                }
-                w
-            } else {
-                let dzielnik = (-shift) as u32;
-                if dzielnik >= 64 {
-                    0
-                } else {
-                    ((mant >> dzielnik) % m as u64) as i64
-                }
-            };
-            wartosc %= m;
-            if neg && wartosc != 0 {
-                wartosc = m - wartosc;
-            }
-            Ok(wartosc)
-        }
-    }
-}
-
 async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
-    let body = match czytaj_pj(request.into_body()).await {
+    let body = match czytaj_cialo(request.into_body()).await {
         Ok(b) => b,
         Err(r) => return r,
     };
-    let pary = match pj_obj(&body) {
+    let pary = match obiekt(&body) {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let film = match film_async(&stan, py::pj_str_or_empty(py::pj_get(pary, "path"))).await {
+    let film = match film_async(&stan, str_or_empty(pary.get("path"))).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -1660,23 +1537,23 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
         }
         Err(_) => return blad_wewnetrzny(),
     }
-    let rodzaj = py::pj_str_or_empty(py::pj_get(pary, "rodzaj"));
+    let rodzaj = str_or_empty(pary.get("rodzaj"));
     if !RODZAJ_EFEKTU_RE.is_match(&rodzaj) {
         return detail(400, "Nieznany rodzaj efektu");
     }
-    let jeden = PJ::Int("1".to_owned());
-    let z_raw = match py::pj_get(pary, "ziarno") {
-        Some(v) if v.truthy() => v,
+    let jeden = Value::from(1);
+    let z_raw = match pary.get("ziarno") {
+        Some(v) if prawdziwa(v) => v,
         _ => &jeden,
     };
-    let ziarno = match int_pj_mod(z_raw, 1_000_000) {
+    let ziarno = match py::ziarno_py(z_raw) {
         Ok(v) => v,
         Err(py::BladFloat::Przeliczenie) => return blad_wewnetrzny(),
         Err(_) => return detail(400, "Ziarno to liczba całkowita, długość efektu liczba sekund"),
     };
-    let dl_raw = py::pj_get(pary, "dlugosc");
+    let dl_raw = pary.get("dlugosc");
     let dl = match dl_raw {
-        Some(v) if v.truthy() => match py::float_z_pj(v) {
+        Some(v) if prawdziwa(v) => match py::float_py(v) {
             Ok(x) => x,
             Err(py::BladFloat::Przeliczenie) => return blad_wewnetrzny(),
             Err(_) => return detail(400, "Ziarno to liczba całkowita, długość efektu liczba sekund"),
@@ -1717,7 +1594,7 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
             let Some(ostatnia) = linie.last() else {
                 return blad_wewnetrzny();
             };
-            match py::parsuj_json_tekst(ostatnia) {
+            match py::json_z_tekstu(ostatnia) {
                 Some(v) => v,
                 None => return blad_wewnetrzny(),
             }
@@ -1871,7 +1748,7 @@ async fn edit_rola(State(stan): State<Stan>, request: Request) -> Response {
             let out = system::py_strip(&out);
             let linie = py::linie_py(out);
             match linie.last() {
-                Some(ostatnia) => py::parsuj_json_tekst(ostatnia),
+                Some(ostatnia) => py::json_z_tekstu(ostatnia),
                 None => None,
             }
         }

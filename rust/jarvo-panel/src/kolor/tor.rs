@@ -50,7 +50,7 @@ pub(super) fn kolor_looki(ctx: &Kontekst, jarvo_dir: &Path) -> Vec<Value> {
             let Ok(tekst) = std::fs::read_to_string(&p) else {
                 continue;
             };
-            let Some(Value::Object(rec)) = py::parsuj_json_tekst(&tekst) else {
+            let Some(Value::Object(rec)) = py::json_z_tekstu(&tekst) else {
                 continue;
             };
             if !matches!(rec.get("grade"), Some(Value::Object(_))) {
@@ -88,7 +88,7 @@ fn nazwa_looku(g: &Map<String, Value>) -> Option<&str> {
 
 /// Grade z żądania. Look podany ścieżką zostaje tylko z katalogów looków.
 pub(super) fn kolor_grade(raw: Option<&Value>, ctx: &Kontekst, jarvo_dir: &Path) -> Option<Map<String, Value>> {
-    let mut g = kolor_norm(raw?)?;
+    let mut g = kolor_norm(&py::skonczone(raw?.clone()))?;
     if let Some(nazwa) = nazwa_looku(&g)
         && system::isabs(OsStr::new(nazwa))
     {
