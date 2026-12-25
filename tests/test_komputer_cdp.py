@@ -865,13 +865,14 @@ def test_dowod_kroku_z_odczytu_pola_i_stanu_a_brak_skutku_nazwany(przegl, wejsci
                  {"set_value": {"name": "Dzień", "role": "date", "value": "2027-01-20"}}, {"set_value": {"name": "Dostawa", "value": "p"}},
                  {"click": {"name": "Zgoda", "role": "checkbox"}}, {"click": {"name": "Uparta zgoda", "role": "checkbox"}},
                  {"click": {"name": "Bez skutku"}}, {"click": {"element_index": ikona["element_index"]}}]
-        w = k.narzedzie("run_steps", {"window_id": nr, "snapshot_id": sc["snapshot_id"], "steps": kroki})
+        w = k.narzedzie("run_steps", {"window_id": nr, "snapshot_id": sc["snapshot_id"], "steps": kroki[:2]})
+        r = w["structuredContent"]["steps"]   # pole z inną treścią niż wpisana zatrzymuje paczkę przed następnym krokiem
+        assert w["isError"] and [x["proof"]["confirmed"] for x in r] == [True, False], r
+        assert "00-950" in r[0]["proof"]["text"] and "„ABC”" in r[1]["proof"]["text"]
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": kroki[2:]})
         r = w["structuredContent"]
-        assert not w["isError"], w["content"][0]["text"]
-        assert [x["proof"]["confirmed"] for x in r["steps"]] == [True, False, True, True, True, False, False, True], r
-        assert r["unconfirmed"] == [1, 5, 6] and "bez potwierdzonego skutku: 2, 6, 7" in r["message"]
-        assert "00-950" in r["steps"][0]["proof"]["text"] and "„ABC”" in r["steps"][1]["proof"]["text"]
-        assert (r["steps"][4]["proof"]["state"], r["steps"][5]["proof"]["state"]) == (True, False)
+        assert not w["isError"] and r["unconfirmed"] == [3, 4] and "bez potwierdzonego skutku: 4, 5" in r["message"], w
+        assert [(x["proof"]["confirmed"], x["proof"].get("state")) for x in r["steps"]][2:4] == [(True, True), (False, False)], r
         assert "bez nazwy (na prawo od „Bez skutku”" in w["content"][0]["text"]
         w = k.narzedzie("run_steps", {"window_id": nr, "stop_on": "unconfirmed", "steps": [
             {"click": {"name": "Bez skutku"}}, {"set_value": {"name": "Dostawa", "value": "Kurier"}}]})
