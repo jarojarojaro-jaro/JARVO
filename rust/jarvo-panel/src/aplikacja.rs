@@ -7,8 +7,7 @@
 //! w `main.rs`).
 
 use crate::cialo;
-use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, TcpStream, ToSocketAddrs};
@@ -26,6 +25,7 @@ use chrono::{Local, TimeZone};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json as fjson;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::panel_siec::Ustawienia;
 use jarvo_fundament::proba;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
@@ -189,11 +189,6 @@ static REAKCJA_KLUCZ_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_:.-]{1,96}$").expect("wzór klucza reakcji"));
 static FIRMA_SPLIT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&wzor_py(r"\s*(?:→|->|\||;)\s*")).expect("wzór podziału firmy"));
-pub(crate) static NAZWA_SIECI_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*\z").expect("wzór nazwy MagicDNS")
-});
-static ID_RUTYNY_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?m)^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#).expect("wzór id rutyny"));
 
 type PamiecDecyzji = Arc<Mutex<Option<(Instant, Vec<Value>)>>>;
 
@@ -259,7 +254,7 @@ struct StanGotowosci {
 }
 
 #[derive(Debug)]
-pub(crate) struct StatusHermesa {
+struct StatusHermesa {
     pub(crate) sposob: String,
     pub(crate) polaczony: bool,
     pub(crate) zmienne: Vec<String>,
@@ -1252,23 +1247,17 @@ fn decyzje(stan: &Stan) -> Vec<Value> {
 }
 
 fn dostep_panelu(jarvo_dir: &Path) -> Value {
-    let ustawienia = json_pliku_dict(&jarvo_dir.join("konfig").join("panel-siec.json"));
-    let adres = system::py_strip(&ustawienia.get("adres").map(tekst_z_wartosci).unwrap_or_default()).to_owned();
-    let nazwa = system::py_strip(&ustawienia.get("nazwa").map(tekst_z_wartosci).unwrap_or_default()).to_lowercase();
-    let nazwa = nazwa.trim_end_matches('.').to_owned();
-    let nazwa = if nazwa_poprawna(&nazwa) { nazwa } else { String::new() };
-    let wlaczony = matches!(ustawienia.get("wlaczony"), Some(Value::Bool(true))) && adres_poprawny(&adres);
-    let https = matches!(ustawienia.get("https"), Some(Value::Bool(true))) && !nazwa.is_empty();
+    let u = Ustawienia::z_mapy(&json_pliku_dict(&jarvo_dir.join("konfig").join("panel-siec.json")));
     let stan = json_pliku_dict(&jarvo_dir.join("state").join("panel-siec.json"));
     let port = stan.get("port").cloned().unwrap_or(Value::Null);
     let nasluch = Value::Bool(stan.get("nasluch").is_some_and(prawdziwa));
     let od = stan.get("od").cloned().unwrap_or(Value::Null);
     let blad = stan.get("blad").cloned().unwrap_or(Value::Null);
     let mut out = Map::new();
-    out.insert("wlaczony".to_owned(), Value::Bool(wlaczony));
-    out.insert("adres".to_owned(), Value::String(adres));
-    out.insert("nazwa".to_owned(), Value::String(nazwa));
-    out.insert("https".to_owned(), Value::Bool(https));
+    out.insert("wlaczony".to_owned(), Value::Bool(u.wlaczony));
+    out.insert("adres".to_owned(), Value::String(u.adres));
+    out.insert("nazwa".to_owned(), Value::String(u.nazwa));
+    out.insert("https".to_owned(), Value::Bool(u.https));
     out.insert("port".to_owned(), port);
     out.insert("nasluch".to_owned(), nasluch);
     out.insert("od".to_owned(), od);
@@ -1284,25 +1273,6 @@ fn json_pliku_dict(plik: &Path) -> Map<String, Value> {
         Ok(Value::Object(m)) => m,
         _ => Map::new(),
     }
-}
-
-fn adres_poprawny(adres: &str) -> bool {
-    let Ok(ip) = adres.parse::<IpAddr>() else {
-        return false;
-    };
-    match ip {
-        IpAddr::V4(v) => !v.is_unspecified() && !v.is_loopback() && !v.is_multicast(),
-        IpAddr::V6(v) => !v.is_unspecified() && !v.is_loopback() && !v.is_multicast(),
-    }
-}
-
-fn nazwa_poprawna(nazwa: &str) -> bool {
-    let dlugosc = nazwa.chars().count();
-    (1..=253).contains(&dlugosc) && NAZWA_SIECI_RE.is_match(nazwa)
-}
-
-fn tekst_z_wartosci(v: &Value) -> String {
-    if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
 }
 
 fn lista_rozmowcow(rej: &crate::rejestr::Rejestr, db: Option<&Rozmowy<BazaSqlite>>) -> Vec<Map<String, Value>> {
@@ -1326,110 +1296,6 @@ fn agenci_wlasni_dostepni() -> bool {
         (Some(_), Some(app)) => crate::jarvo_bin::jest_katalog_jarva(&PathBuf::from(app)),
         _ => false,
     }
-}
-
-fn rutyny_dzialaja() -> bool {
-    let Some(root) = std::env::var("JARVO_ROOT").ok().filter(|s| !s.is_empty()) else {
-        return false;
-    };
-    let Some(app_env) = std::env::var("JARVO_REPO").ok().filter(|s| !s.is_empty()) else {
-        return false;
-    };
-    let app_path = PathBuf::from(&app_env);
-    if !crate::jarvo_bin::jest_katalog_jarva(&app_path) {
-        return false;
-    }
-    let root_p = system::rozwin_dom(OsStr::new(&root)).unwrap_or_else(|_| PathBuf::from(root));
-    let jobs_path = root_p
-        .join("dane")
-        .join("profiles")
-        .join("jarvo")
-        .join("cron")
-        .join("jobs.json");
-    let Ok(tekst) = przenosne::czytaj_tekst(&jobs_path, Kodowanie::Utf8Sig, 1) else {
-        return false;
-    };
-    let Ok(Value::Object(dane_jobs)) = serde_json::from_str::<Value>(&tekst) else {
-        return false;
-    };
-    let mut zadania: HashMap<String, Map<String, Value>> = HashMap::new();
-    let jobs_val = dane_jobs.get("jobs").cloned().unwrap_or(Value::Null);
-    let jobs: Vec<Value> = match jobs_val {
-        Value::Array(a) => a,
-        v if prawdziwa(&v) => match v {
-            Value::String(s) => s.chars().map(|c| Value::String(c.to_string())).collect(),
-            Value::Object(m) => m.keys().map(|k| Value::String(k.clone())).collect(),
-            _ => Vec::new(),
-        },
-        _ => Vec::new(),
-    };
-    for j in jobs {
-        if let Value::Object(m) = j {
-            let id = m.get("id").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
-            zadania.insert(id, m);
-        }
-    }
-    let app = aktywna_aplikacja(&root_p).unwrap_or(app_path);
-    let Some(ids) = rutyny_ids(&app) else {
-        return false;
-    };
-    ids.iter().any(|id| zadania.get(id).is_some_and(uruchamialna))
-}
-
-fn aktywna_aplikacja(root: &Path) -> Option<PathBuf> {
-    let plik = root.join("program").join("current.json");
-    let tekst = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8Sig, 1).ok()?;
-    let Value::Object(m) = serde_json::from_str::<Value>(&tekst).ok()? else {
-        return None;
-    };
-    let app = m.get("app").and_then(Value::as_str).filter(|s| !s.is_empty())?;
-    let p = PathBuf::from(app);
-    if crate::jarvo_bin::jest_katalog_jarva(&p) {
-        Some(p)
-    } else {
-        None
-    }
-}
-
-fn rutyny_ids(app: &Path) -> Option<Vec<String>> {
-    let plik = app.join("profiles").join("jarvo").join("cron").join("jobs.yaml");
-    let tekst = match fs::read(&plik) {
-        Ok(dane) => match String::from_utf8(dane) {
-            Ok(t) => przenosne::nowe_linie(&t).into_owned(),
-            Err(_) => return None,
-        },
-        Err(_) => String::new(),
-    };
-    let mut ids: Vec<String> = Vec::new();
-    for caps in ID_RUTYNY_RE.captures_iter(&tekst) {
-        if let Some(m) = caps.get(1) {
-            let s = m.as_str().to_owned();
-            if !ids.contains(&s) {
-                ids.push(s);
-            }
-        }
-    }
-    if ids.is_empty() {
-        Some(vec![
-            "jarvo-patrol".to_owned(),
-            "jarvo-daily-brief".to_owned(),
-            "jarvo-weekly-review".to_owned(),
-            "jarvo-knowledge-freshness".to_owned(),
-        ])
-    } else {
-        Some(ids)
-    }
-}
-
-fn uruchamialna(job: &Map<String, Value>) -> bool {
-    let enabled = job.get("enabled").is_none_or(prawdziwa);
-    let state = match job.get("state") {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    };
-    let state = system::py_strip(&state);
-    let paused_at = job.get("paused_at").is_some_and(prawdziwa);
-    enabled && state != "paused" && !paused_at
 }
 
 impl Gotowosc {
@@ -1599,7 +1465,7 @@ fn gotowosc_calosc(g: &Arc<Gotowosc>, engine_on: bool, db: Option<&Rozmowy<BazaS
         .map(str::to_owned)
         .or_else(|| trwajaca_proba(&g.pierwsza, db?))
         .unwrap_or_default();
-    let rutyny = rutyny_dzialaja();
+    let rutyny = crate::mozg::rutyny_dzialaja();
     let historia = g.historia(engine_on, db);
     let mut got = Map::new();
     got.insert("model".to_owned(), model);
@@ -1619,7 +1485,7 @@ fn trwajaca_proba(sciezka: &Path, db: &Rozmowy<BazaSqlite>) -> Option<String> {
     (!STANY_NIEUDANE.contains(&stan) && stan != "anulowane").then_some(proba.watek_id)
 }
 
-fn czas_teraz() -> f64 {
+pub(crate) fn czas_teraz() -> f64 {
     match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
@@ -1687,7 +1553,7 @@ pub(crate) fn _czysty(s: &str, maks: usize) -> String {
     system::py_strip(&przyciete).to_owned()
 }
 
-fn wlasciciel_sciezka(sciezka: &Path) -> Value {
+pub(crate) fn wlasciciel_sciezka(sciezka: &Path) -> Value {
     let mut imie = String::new();
     let mut firma = String::new();
     let mut jezyk = "pl";
@@ -2066,7 +1932,7 @@ fn zapisz_i_zastap(tmp: &Path, cel: &Path, dane: &[u8]) -> io::Result<()> {
     Err(io::Error::other("nie udało się podmienić pliku"))
 }
 
-fn pierwsza_sesja(sciezka: &Path) -> Option<Map<String, Value>> {
+pub(crate) fn pierwsza_sesja(sciezka: &Path) -> Option<Map<String, Value>> {
     let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 1).ok()?;
     let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
         return None;
@@ -2137,7 +2003,7 @@ fn zapisz_stan_pierwszej(sciezka: &Path, dane: &Value) -> io::Result<()> {
     zapisz_i_zastap(&tmp, sciezka, tekst.as_bytes())
 }
 
-pub(crate) fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
+fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
     let p = home.join("gateway-starts.log");
     let mut plik = fs::File::open(&p).ok()?;
     let dlugosc = plik.seek(SeekFrom::End(0)).ok()?;
@@ -2158,7 +2024,7 @@ pub(crate) fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
     None
 }
 
-fn brama_mloda(home: &Path, teraz: f64) -> bool {
+pub(crate) fn brama_mloda(home: &Path, teraz: f64) -> bool {
     wiek_bramy(home, teraz).is_some_and(|w| w < BRAMA_MLODA_S)
 }
 
@@ -2215,7 +2081,7 @@ pub(crate) fn zdrowie_bramy(api_base: &str) -> bool {
     }
 }
 
-fn http_status_200(url: &url::Url, timeout: Duration) -> bool {
+pub(crate) fn http_status_200(url: &url::Url, timeout: Duration) -> bool {
     let Some(host_obj) = url.host() else {
         return false;
     };
@@ -2303,9 +2169,6 @@ fn status_hermesa(profil: &Path, dostawca: &str) -> Option<StatusHermesa> {
     let Value::Object(mapa) = out else {
         return None;
     };
-    if mapa.get("blad").and_then(Value::as_str) == Some("ModuleNotFoundError") {
-        return None;
-    }
     let sposob = match mapa.get("sposob") {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => "brak".to_owned(),
@@ -2325,7 +2188,7 @@ fn status_hermesa(profil: &Path, dostawca: &str) -> Option<StatusHermesa> {
     })
 }
 
-fn stan_modelu(profil: &Path) -> Value {
+pub(crate) fn stan_modelu(profil: &Path) -> Value {
     let (d, base_url) = dostawca(profil);
     let mut out = Map::new();
     if d.is_empty() {
@@ -2398,7 +2261,7 @@ pub(crate) fn klucze_dostawcy(d: &str) -> &'static [&'static str] {
     &[]
 }
 
-fn dostawca(profil: &Path) -> (String, String) {
+pub(crate) fn dostawca(profil: &Path) -> (String, String) {
     let cfg = config_yaml(profil);
     let Some(m) = yaml_get(&cfg, "model") else {
         return (String::new(), String::new());

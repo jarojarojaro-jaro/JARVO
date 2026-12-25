@@ -5,20 +5,16 @@
 //! próbą ACP i statusem logowania Hermesa jest liczone w Ruście.
 
 use crate::aplikacja::{
-    BRAMA_MLODA_S, BRAMA_PO_OK_S, HISTORIA_CACHE_S, HISTORIA_WATKI, IMIE_MAKS, OAUTH_ZNANI, StatusHermesa,
-    config_yaml, klucze_dostawcy,
-    stan_bramy_wstaje, wiek_bramy, yaml_prawdziwa, yaml_str_or_empty,
+    BRAMA_PO_OK_S, HISTORIA_CACHE_S, HISTORIA_WATKI, brama_mloda, czas_teraz, dostawca, pierwsza_sesja,
+    stan_bramy_wstaje, stan_modelu, wlasciciel_sciezka, zdrowie_bramy,
 };
 use crate::cialo;
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
@@ -29,7 +25,6 @@ use axum::routing::{get, post};
 use chrono::Local;
 use jarvo_fundament::json as fjson;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
-use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::tekst_sciezki;
@@ -379,12 +374,7 @@ async fn chatgpt(State(stan): State<Stan>, request: Request) -> Response {
 
 async fn po_podlaczeniu(stan: &Stan, wynik: WynikPodlaczenia) -> Response {
     let stan2 = stan.clone();
-    let gotowosc = match spawn_blocking(move || {
-        let _ = wlacz_po_mozgu();
-        gotowosc_calosc(&stan2)
-    })
-    .await
-    {
+    let gotowosc = match spawn_blocking(move || po_zmianie_mozgu(&stan2.home, &stan2.jarvo_dir, &stan2.api_base)).await {
         Ok(g) => g,
         Err(_) => return blad_wewnetrzny(),
     };
@@ -765,7 +755,7 @@ fn flota_na_lokalnym(home: &Path, flota: &Value) -> bool {
             .filter_map(|a| a["name"].as_str())
             .map(|nazwa| home.join("profiles").join(nazwa))
             .filter(|profil| profil.join("config.yaml").exists())
-            .any(|profil| matches!(dostawca_profilu(&profil).0.as_str(), "" | local_ai::KLUCZ))
+            .any(|profil| matches!(dostawca(&profil).0.as_str(), "" | local_ai::KLUCZ))
 }
 
 /// Każda droga floty do chmury w panelu kończy się tutaj: aktualizacja nie może wrócić do modelu z tego komputera.
@@ -787,7 +777,7 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
     // domyślny z budowy floty nie zna przełączenia zrobionego po niej, a zapisany wybór nie zna modelu lokalnego
     // (`jarvo_local_ai::wlacz` zmienia same profile), więc rozstrzyga też to, na czym Jarvo naprawdę pracuje
     let ten_sam = !flota_na_lokalnym(&k.home, &k.flota)
-        && dostawca_profilu(&k.home.join("profiles").join("jarvo")).0 == id
+        && dostawca(&k.home.join("profiles").join("jarvo")).0 == id
         && match wybrany_dostawca(&k.stan_wyboru, k.build_json.as_deref()) {
             Some(wybrany) => wybrany == id,
             None => modele.and_then(|m| m.get("domyslny")).is_some_and(|v| v == &id_val),
@@ -1437,232 +1427,8 @@ fn zapisz_wybor(stan: &Path, dostawca: &str, build_json: Option<&Path>, zestaw: 
 
 // ------------------------------------------------------------------------------------------- gotowość
 
-fn czas_teraz() -> f64 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
-}
-
-fn status_hermesa(profil: &Path, dostawca: &str) -> Option<StatusHermesa> {
-    let dane = json!({
-        "profil": tekst_sciezki(profil),
-        "dostawca": dostawca,
-    });
-    let out = crate::hermes::wywolaj("status", dane).ok()?;
-    let Value::Object(mapa) = out else {
-        return None;
-    };
-    let sposob = match mapa.get("sposob") {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => "brak".to_owned(),
-    };
-    let polaczony = mapa.get("polaczony").is_some_and(prawdziwa)
-        || mapa.get("logged_in").is_some_and(prawdziwa)
-        || mapa.get("configured").is_some_and(prawdziwa);
-    let zmienne: Vec<String> = match mapa.get("zmienne") {
-        Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
-        Some(Value::String(s)) => s.chars().map(|c| c.to_string()).collect(),
-        _ => Vec::new(),
-    };
-    Some(StatusHermesa {
-        sposob,
-        polaczony,
-        zmienne,
-    })
-}
-
-fn yaml_get<'a>(v: &'a Yaml, klucz: &str) -> Option<&'a Yaml> {
-    let Yaml::Mapping(m) = v else {
-        return None;
-    };
-    map_get(m, klucz)
-}
-
-fn zmienna_obecna(profil: &Path, nazwy: &[String]) -> bool {
-    let nazwy: Vec<&str> = nazwy.iter().filter(|n| !n.is_empty()).map(|n| n.as_str()).collect();
-    for n in &nazwy {
-        if let Ok(v) = std::env::var(*n)
-            && !system::py_strip(&v).is_empty()
-        {
-            return true;
-        }
-    }
-    let Ok(dane) = fs::read(profil.join(".env")) else {
-        return false;
-    };
-    let tekst = String::from_utf8_lossy(&dane);
-    let tekst = przenosne::nowe_linie(&tekst);
-    for linia in ftekst::linie(&tekst) {
-        let mut s = system::py_strip(linia);
-        if let Some(reszta) = s.strip_prefix("export ") {
-            s = lstrip_py(reszta);
-        }
-        if !s.contains('=') || s.starts_with('#') {
-            continue;
-        }
-        let Some((k, v)) = s.split_once('=') else {
-            continue;
-        };
-        let klucz = system::py_strip(k);
-        let wartosc = system::py_strip(system::py_strip(v).trim_matches(|c| c == '\'' || c == '"'));
-        if nazwy.contains(&klucz) && !wartosc.is_empty() {
-            return true;
-        }
-    }
-    false
-}
-
-fn dostawca_profilu(profil: &Path) -> (String, String) {
-    let cfg = config_yaml(profil);
-    let Some(m) = yaml_get(&cfg, "model") else {
-        return (String::new(), String::new());
-    };
-    if !matches!(m, Yaml::Mapping(_)) {
-        return (String::new(), String::new());
-    }
-    let provider = yaml_get(m, "provider").map(yaml_str_or_empty).unwrap_or_default();
-    let provider = system::py_strip(&provider).to_lowercase();
-    let base_url = yaml_get(m, "base_url").map(yaml_str_or_empty).unwrap_or_default();
-    let base_url = system::py_strip(&base_url).to_owned();
-    (provider, base_url)
-}
-
-fn stan_modelu(profil: &Path) -> Value {
-    let (d, base_url) = dostawca_profilu(profil);
-    let mut out = Map::new();
-    if d.is_empty() {
-        out.insert("dostawca".to_owned(), Value::String(String::new()));
-        out.insert("polaczony".to_owned(), Value::Bool(false));
-        out.insert("sposob".to_owned(), Value::String("brak".to_owned()));
-        return Value::Object(out);
-    }
-    if d == "custom" {
-        out.insert("dostawca".to_owned(), Value::String(d));
-        out.insert("polaczony".to_owned(), Value::Bool(!base_url.is_empty()));
-        out.insert("sposob".to_owned(), Value::String("klucz".to_owned()));
-        return Value::Object(out);
-    }
-    if d == "local-ai" || d == "custom:local-ai" {
-        let cfg = config_yaml(profil);
-        let lok = yaml_get(&cfg, "providers").and_then(|p| yaml_get(p, "local-ai"));
-        let ok = !base_url.is_empty()
-            || lok.is_some_and(|l| {
-                matches!(l, Yaml::Mapping(_))
-                    && yaml_get(l, "enabled").is_none_or(yaml_prawdziwa)
-                    && yaml_get(l, "base_url").is_some_and(yaml_prawdziwa)
-            });
-        out.insert("dostawca".to_owned(), Value::String("local-ai".to_owned()));
-        out.insert("polaczony".to_owned(), Value::Bool(ok));
-        out.insert("sposob".to_owned(), Value::String("lokalny".to_owned()));
-        return Value::Object(out);
-    }
-    let h = status_hermesa(profil, &d);
-    let mut zmienne: Vec<String> = klucze_dostawcy(&d).iter().map(|s| (*s).to_owned()).collect();
-    if let Some(h) = &h {
-        zmienne.extend(h.zmienne.iter().cloned());
-    }
-    if let Some(h) = &h
-        && h.sposob.as_str() == "oauth"
-    {
-        out.insert("dostawca".to_owned(), Value::String(d));
-        out.insert("polaczony".to_owned(), Value::Bool(h.polaczony));
-        out.insert("sposob".to_owned(), Value::String("oauth".to_owned()));
-        return Value::Object(out);
-    }
-    if h.is_none() && OAUTH_ZNANI.contains(&d.as_str()) {
-        let ok = profil.join("auth.json").is_file();
-        out.insert("dostawca".to_owned(), Value::String(d));
-        out.insert("polaczony".to_owned(), Value::Bool(ok));
-        out.insert("sposob".to_owned(), Value::String("oauth".to_owned()));
-        return Value::Object(out);
-    }
-    let mut polaczony = h.as_ref().is_some_and(|x| x.polaczony);
-    if !polaczony {
-        let nazwy: Vec<String> = if zmienne.is_empty() {
-            vec![format!("{}_API_KEY", d.to_uppercase().replace('-', "_"))]
-        } else {
-            zmienne
-        };
-        polaczony = zmienna_obecna(profil, &nazwy);
-    }
-    out.insert("dostawca".to_owned(), Value::String(d));
-    out.insert("polaczony".to_owned(), Value::Bool(polaczony));
-    out.insert("sposob".to_owned(), Value::String("klucz".to_owned()));
-    Value::Object(out)
-}
-
-fn lstrip_py(s: &str) -> &str {
-    s.trim_start_matches(system::py_isspace)
-}
-
-fn czytaj_lossy(sciezka: &Path) -> std::io::Result<String> {
-    let dane = fs::read(sciezka)?;
-    let tekst = String::from_utf8_lossy(&dane);
-    Ok(przenosne::nowe_linie(&tekst).into_owned())
-}
-
-fn pole(tekst: &str, etykieta: &str) -> Option<String> {
-    let etykieta_mala = etykieta.to_lowercase();
-    let etykieta_dl = etykieta.chars().count();
-    for linia in ftekst::linie(tekst) {
-        let s = system::py_strip(linia);
-        if !s.starts_with('-') {
-            continue;
-        }
-        let rest = lstrip_py(&s[1..]);
-        if !rest.to_lowercase().starts_with(&etykieta_mala) {
-            continue;
-        }
-        let po = rest.chars().skip(etykieta_dl).collect::<String>();
-        let wartosc = system::py_strip(po.trim_start_matches([' ', ':']));
-        if wartosc.starts_with('<') && wartosc.ends_with('>') {
-            return Some(String::new());
-        }
-        return Some(wartosc.to_owned());
-    }
-    None
-}
-
-fn czysty(s: &str, maks: usize) -> String {
-    let wyczyszczone: String = s
-        .chars()
-        .filter(|c| {
-            let k = *c as u32;
-            !(k <= 0x1f || k == 0x7f || matches!(*c, '*' | '_' | '`' | '#' | '<' | '>' | '[' | ']'))
-        })
-        .collect();
-    let przyciete: String = wyczyszczone
-        .trim_matches(|c| matches!(c, ' ' | '.' | ',' | ';'))
-        .chars()
-        .take(maks)
-        .collect();
-    system::py_strip(&przyciete).to_owned()
-}
-
-fn profil_wlasciciela(sciezka: &Path) -> bool {
-    let Ok(tekst) = czytaj_lossy(sciezka) else {
-        return false;
-    };
-    let tekst: String = tekst.chars().take(20_000).collect();
-    let imie_raw = pole(&tekst, "Imię / jak się zwracać").unwrap_or_default();
-    let imie_czesc = imie_raw.split(',').next().unwrap_or("").split('(').next().unwrap_or("");
-    !czysty(imie_czesc, IMIE_MAKS).is_empty()
-}
-
-fn pierwsza_sesja_id(sciezka: &Path) -> Option<String> {
-    let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 1).ok()?;
-    let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
-        return None;
-    };
-    match d.get("watek_id") {
-        Some(Value::String(s)) => Some(s.clone()),
-        _ => None,
-    }
-}
-
 fn historia(home: &Path, pierwsza: &Path) -> bool {
-    if pierwsza_sesja_id(pierwsza).is_some() {
+    if pierwsza_sesja(pierwsza).is_some() {
         return true;
     }
     let teraz = czas_teraz();
@@ -1690,109 +1456,6 @@ fn historia(home: &Path, pierwsza: &Path) -> bool {
     wynik
 }
 
-fn brama_mloda(home: &Path, teraz: f64) -> bool {
-    wiek_bramy(home, teraz).is_some_and(|w| w < BRAMA_MLODA_S)
-}
-
-fn zdrowie_bramy(api_base: &str) -> bool {
-    let adres = format!("{}/health", api_base.trim_end_matches('/'));
-    let Ok(url) = url::Url::parse(&adres) else {
-        return false;
-    };
-    match url.scheme() {
-        "http" => http_status_200(&url, Duration::from_millis(1500)),
-        "https" => {
-            let Ok(klient) = jarvo_fundament::siec::Klient::z_limitem(Duration::from_millis(1500)) else {
-                return false;
-            };
-            match klient.odpowiedz(&adres, "jarvo-panel", &[], 0) {
-                Ok(odp) => odp.status() == 200,
-                Err(_) => false,
-            }
-        }
-        _ => false,
-    }
-}
-
-fn http_status_200(url: &url::Url, timeout: Duration) -> bool {
-    let Some(host_obj) = url.host() else {
-        return false;
-    };
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    let port = url.port_or_known_default().unwrap_or(80);
-    let poczatek = Instant::now();
-    let (adresy, host_naglowek): (Vec<SocketAddr>, String) = match host_obj {
-        url::Host::Ipv4(ip) => {
-            let hh = if url.port().is_some() {
-                format!("{host}:{port}")
-            } else {
-                host.to_owned()
-            };
-            (vec![SocketAddr::new(IpAddr::V4(ip), port)], hh)
-        }
-        url::Host::Ipv6(ip) => {
-            let hh = if url.port().is_some() {
-                format!("[{ip}]:{port}")
-            } else {
-                format!("[{ip}]")
-            };
-            (vec![SocketAddr::new(IpAddr::V6(ip), port)], hh)
-        }
-        url::Host::Domain(domena) => {
-            let hh = if url.port().is_some() {
-                format!("{host}:{port}")
-            } else {
-                host.to_owned()
-            };
-            let adresy = match (domena, port).to_socket_addrs() {
-                Ok(a) => a.collect(),
-                Err(_) => return false,
-            };
-            (adresy, hh)
-        }
-    };
-    let mut polaczenie = None;
-    for adres in adresy {
-        let pozostalo = timeout.saturating_sub(poczatek.elapsed());
-        if pozostalo.is_zero() {
-            break;
-        }
-        if let Ok(s) = TcpStream::connect_timeout(&adres, pozostalo) {
-            polaczenie = Some(s);
-            break;
-        }
-    }
-    let Some(mut strumien) = polaczenie else {
-        return false;
-    };
-    let pozostalo = timeout.saturating_sub(poczatek.elapsed());
-    if pozostalo.is_zero() {
-        return false;
-    }
-    let _ = strumien.set_read_timeout(Some(pozostalo));
-    let _ = strumien.set_write_timeout(Some(pozostalo));
-    let sciezka = match url.query() {
-        Some(q) => format!("{}?{}", url.path(), q),
-        None => url.path().to_owned(),
-    };
-    let zapytanie = format!(
-        "GET {sciezka} HTTP/1.1\r\nHost: {host_naglowek}\r\nConnection: close\r\nUser-Agent: jarvo-panel\r\n\r\n"
-    );
-    if strumien.write_all(zapytanie.as_bytes()).is_err() {
-        return false;
-    }
-    let mut czytnik = BufReader::new(strumien);
-    let mut linia = String::new();
-    if czytnik.read_line(&mut linia).is_err() {
-        return false;
-    }
-    let mut czesci = linia.split_whitespace();
-    let _wersja = czesci.next();
-    matches!(czesci.next().and_then(|s| s.parse::<u16>().ok()), Some(200))
-}
-
 fn brama_stan(home: &Path, api_base: &str) -> String {
     let teraz = czas_teraz();
     if zdrowie_bramy(api_base) {
@@ -1815,32 +1478,6 @@ fn brama_stan(home: &Path, api_base: &str) -> String {
 
 fn env_niepuste(nazwa: &str) -> Option<String> {
     std::env::var(nazwa).ok().filter(|s| !s.is_empty())
-}
-
-fn uklad_instalacji() -> Result<sciezki::Uklad, ()> {
-    let mut u = sciezki::uklad(&Proces).map_err(|_| ())?;
-    let plik = u.stan.join("srodowisko.json");
-    if let Ok(tekst) = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8Sig, 10)
-        && let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst)
-        && let Some(Value::String(zapis)) = d.get("UV_CACHE_DIR")
-    {
-        let p = Path::new(zapis.as_str());
-        if system::isabs(p.as_os_str())
-            && system::nazwa(p) == OsStr::new("uv")
-            && let Some(cache) = p.parent()
-        {
-            let a = system::abspath(cache.as_os_str())
-                .ok()
-                .map(|x| system::normcase(x.as_os_str()));
-            let b = system::abspath(u.cache.as_os_str())
-                .ok()
-                .map(|x| system::normcase(x.as_os_str()));
-            if a.is_some() && a != b {
-                u.cache = system::pathlib(cache.as_os_str());
-            }
-        }
-    }
-    Ok(u)
 }
 
 fn app_aktywna(u: &sciezki::Uklad, repo: &Path) -> PathBuf {
@@ -2108,7 +1745,7 @@ fn wlacz_po_mozgu() -> Result<Option<Value>, ()> {
     if env_niepuste("JARVO_ROOT").is_none() || !crate::jarvo_bin::jest_katalog_jarva(&repo) {
         return Ok(None);
     }
-    let u = uklad_instalacji()?;
+    let u = crate::lokalne::uklad_instalacji().ok_or(())?;
     let app = app_aktywna(&u, &repo);
     if !rutyny_czekaja(&u, &app)? {
         return Ok(None);
@@ -2116,14 +1753,14 @@ fn wlacz_po_mozgu() -> Result<Option<Value>, ()> {
     przelacz_rutyny(&u, &app)
 }
 
-fn rutyny_dzialaja() -> bool {
+pub(crate) fn rutyny_dzialaja() -> bool {
     let Some(repo) = env_niepuste("JARVO_REPO").map(|s| PathBuf::from(s.as_str())) else {
         return false;
     };
     if env_niepuste("JARVO_ROOT").is_none() || !crate::jarvo_bin::jest_katalog_jarva(&repo) {
         return false;
     }
-    let Ok(u) = uklad_instalacji() else {
+    let Some(u) = crate::lokalne::uklad_instalacji() else {
         return false;
     };
     let app = app_aktywna(&u, &repo);
@@ -2133,21 +1770,25 @@ fn rutyny_dzialaja() -> bool {
     }
 }
 
-fn gotowosc_calosc(stan: &Stan) -> Value {
-    let profil = stan.home.join("profiles").join("jarvo");
-    let user_md = stan.jarvo_dir.join("knowledge").join("user").join("USER.md");
-    let pierwsza = stan.home.join("jarvo").join("state").join("pierwsza-sesja.json");
-    let wlasciciel = profil_wlasciciela(&user_md);
+/// Po podłączeniu mózgu: rutyny, które na niego czekały, i gotowość policzona od nowa, bez pamięci `GET /app`.
+pub(crate) fn po_zmianie_mozgu(home: &Path, jarvo_dir: &Path, api_base: &str) -> Value {
+    let _ = wlacz_po_mozgu();
+    let profil = home.join("profiles").join("jarvo");
+    let user_md = jarvo_dir.join("knowledge").join("user").join("USER.md");
+    let pierwsza = home.join("jarvo").join("state").join("pierwsza-sesja.json");
+    let wlasciciel = wlasciciel_sciezka(&user_md)["imie"].as_str() != Some("");
     let model = stan_modelu(&profil);
-    let brama = brama_stan(stan.home.as_path(), stan.api_base.as_str());
-    let pierwsza_id = pierwsza_sesja_id(&pierwsza).unwrap_or_default();
+    let brama = brama_stan(home, api_base);
+    let pierwsza_id = pierwsza_sesja(&pierwsza)
+        .and_then(|mut m| m.remove("watek_id"))
+        .unwrap_or_else(|| Value::String(String::new()));
     let rutyny = rutyny_dzialaja();
-    let historia = historia(stan.home.as_path(), &pierwsza);
+    let historia = historia(home, &pierwsza);
     let mut got = Map::new();
     got.insert("model".to_owned(), model);
     got.insert("brama".to_owned(), Value::String(brama));
     got.insert("profil_wlasciciela".to_owned(), Value::Bool(wlasciciel));
-    got.insert("pierwsza_sesja".to_owned(), Value::String(pierwsza_id));
+    got.insert("pierwsza_sesja".to_owned(), pierwsza_id);
     got.insert("rutyny".to_owned(), Value::Bool(rutyny));
     got.insert("historia".to_owned(), Value::Bool(historia));
     Value::Object(got)
@@ -2438,7 +2079,7 @@ done
         ) else {
             return;
         };
-        let obcy = sciezki::uklad(&Proces).unwrap();
+        let obcy = sciezki::uklad(&jarvo_fundament::otoczenie::Proces).unwrap();
         assert!(obcy.stan.starts_with(&dom), "{}", obcy.stan.display());
         fs::create_dir_all(&obcy.stan).unwrap();
         fs::write(
@@ -2459,7 +2100,7 @@ done
             klucz: "klucz-dostawcy-b-0123456789".to_owned(),
         })
         .unwrap();
-        assert_eq!(dostawca_profilu(&home.join("profiles/jarvo")).0, "b");
+        assert_eq!(dostawca(&home.join("profiles/jarvo")).0, "b");
         assert_eq!(local_ai::ustawienie(&obcy)["domyslny"], json!(true));
     }
 }

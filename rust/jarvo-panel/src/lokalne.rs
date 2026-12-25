@@ -7,20 +7,18 @@
 //! `Lokalne` (Clone) z metodami serwerów, rozmiarów, trybu lekkiego i metryk; ten sam stan widzi `komendy.rs`.
 
 use crate::aplikacja::{
-    _czysty, OAUTH_ZNANI, config_yaml, klucze_dostawcy, parametr, yaml_get, yaml_prawdziwa, zdrowie_bramy,
-    zmienna_obecna,
+    czas_teraz, http_status_200, parametr,
 };
 use crate::cialo;
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::net::{IpAddr, Ipv4Addr, TcpStream, ToSocketAddrs};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::extract::{RawQuery, Request, State};
@@ -31,19 +29,18 @@ use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, wczytaj_json, zaok
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
-use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_install_fleet::envfile::klucz_local_ai;
 use jarvo_logika_instalacji::local_ai::{self, KLUCZ as DOSTAWCA, KLUCZ_ENV};
 use jarvo_logika_instalacji::lekki_profil;
 use jarvo_logika_instalacji::lokalny_instalator::{self, BladL, parsuj_link_hf};
+use jarvo_logika_instalacji::przy_uzyciu;
 use jarvo_logika_instalacji::telefon::karty_w_toku;
 use jarvo_logika_panelu::hq_hq_core;
 use regex::Regex;
 use serde_json::{Map, Value};
-use serde_yaml::Value as Yaml;
 use url::form_urlencoded;
 
 mod samonaprawa;
@@ -553,13 +550,6 @@ fn stan_instalacji_poczatkowy() -> Value {
     m.insert("kod_bledu".to_owned(), Value::String(String::new()));
     m.insert("wynik".to_owned(), Value::Null);
     Value::Object(m)
-}
-
-fn czas_teraz() -> f64 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
 }
 
 fn int_pythona(v: &Value) -> Option<i64> {
@@ -1823,25 +1813,8 @@ pub(crate) fn uklad_panelu() -> Option<Uklad> {
     uklad_instalacji()
 }
 
-fn uklad_instalacji() -> Option<Uklad> {
-    let mut u = sciezki::uklad(&Proces).ok()?;
-    let zapis = wczytaj_json(&u.stan.join("srodowisko.json"));
-    if let Some(Value::String(s)) = zapis.get("UV_CACHE_DIR") {
-        let p = Path::new(s);
-        if p.is_absolute()
-            && p.file_name() == Some(OsStr::new("uv"))
-            && let Some(cache) = p.parent()
-        {
-            let a = system::abspath(cache.as_os_str()).ok();
-            let b = system::abspath(u.cache.as_os_str()).ok();
-            if let (Some(a), Some(b)) = (a, b)
-                && system::normcase(a.as_os_str()) != system::normcase(b.as_os_str())
-            {
-                u.cache = cache.to_path_buf();
-            }
-        }
-    }
-    Some(u)
+pub(crate) fn uklad_instalacji() -> Option<Uklad> {
+    przy_uzyciu::uklad(&Proces).ok()
 }
 
 fn zapisz_klucz(home: &Path, klucz: &str) -> Result<(), ()> {
@@ -1849,6 +1822,10 @@ fn zapisz_klucz(home: &Path, klucz: &str) -> Result<(), ()> {
     jarvo_install_fleet::envfile::share_keys(home, &HashSet::new())
         .map(|_| ())
         .map_err(|_| ())
+}
+
+fn gotowosc_po_zmianie(home: &Path, jarvo_dir: &Path) -> Value {
+    crate::mozg::po_zmianie_mozgu(home, jarvo_dir, &crate::brama::adres_api(home))
 }
 
 async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) -> Result<Value, BladAkcji> {
@@ -1906,14 +1883,7 @@ async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) 
     if domyslny {
         let home2 = stan.home.clone();
         let jd = stan.jarvo_dir.clone();
-        tokio::task::spawn_blocking(move || {
-            rutyny_po_mozgu(&home2, &jd);
-        })
-        .await
-        .map_err(|_| BladAkcji::Wewnetrzny)?;
-        let home3 = stan.home.clone();
-        let jd2 = stan.jarvo_dir.clone();
-        let got = tokio::task::spawn_blocking(move || gotowosc_calosc(&home3, &jd2))
+        let got = tokio::task::spawn_blocking(move || gotowosc_po_zmianie(&home2, &jd))
             .await
             .map_err(|_| BladAkcji::Wewnetrzny)?;
         wynik.insert("domyslny".to_owned(), Value::Bool(true));
@@ -1944,85 +1914,6 @@ fn port_api_bramy(dane: &Path) -> Option<u16> {
         Some(_) => None,
         None => Some(8642),
     }
-}
-
-fn http_status_200(url: &url::Url, timeout: Duration) -> bool {
-    let Some(host_obj) = url.host() else {
-        return false;
-    };
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    let port = url.port_or_known_default().unwrap_or(80);
-    let poczatek = Instant::now();
-    let (adresy, host_naglowek): (Vec<std::net::SocketAddr>, String) = match host_obj {
-        url::Host::Ipv4(ip) => {
-            let hh = if url.port().is_some() {
-                format!("{host}:{port}")
-            } else {
-                host.to_owned()
-            };
-            (vec![std::net::SocketAddr::new(IpAddr::V4(ip), port)], hh)
-        }
-        url::Host::Ipv6(ip) => {
-            let hh = if url.port().is_some() {
-                format!("[{ip}]:{port}")
-            } else {
-                format!("[{ip}]")
-            };
-            (vec![std::net::SocketAddr::new(IpAddr::V6(ip), port)], hh)
-        }
-        url::Host::Domain(domena) => {
-            let hh = if url.port().is_some() {
-                format!("{host}:{port}")
-            } else {
-                host.to_owned()
-            };
-            let adresy = match (domena, port).to_socket_addrs() {
-                Ok(a) => a.collect(),
-                Err(_) => return false,
-            };
-            (adresy, hh)
-        }
-    };
-    let mut polaczenie = None;
-    for adres in adresy {
-        let pozostalo = timeout.saturating_sub(poczatek.elapsed());
-        if pozostalo.is_zero() {
-            break;
-        }
-        if let Ok(s) = TcpStream::connect_timeout(&adres, pozostalo) {
-            polaczenie = Some(s);
-            break;
-        }
-    }
-    let Some(mut strumien) = polaczenie else {
-        return false;
-    };
-    let pozostalo = timeout.saturating_sub(poczatek.elapsed());
-    if pozostalo.is_zero() {
-        return false;
-    }
-    let _ = strumien.set_read_timeout(Some(pozostalo));
-    let _ = strumien.set_write_timeout(Some(pozostalo));
-    let sciezka = match url.query() {
-        Some(q) => format!("{}?{}", url.path(), q),
-        None => url.path().to_owned(),
-    };
-    let zapytanie = format!(
-        "GET {sciezka} HTTP/1.1\r\nHost: {host_naglowek}\r\nConnection: close\r\nUser-Agent: jarvo-panel\r\n\r\n"
-    );
-    if strumien.write_all(zapytanie.as_bytes()).is_err() {
-        return false;
-    }
-    let mut czytnik = BufReader::new(strumien);
-    let mut linia = String::new();
-    if czytnik.read_line(&mut linia).is_err() {
-        return false;
-    }
-    let mut czesci = linia.split_whitespace();
-    let _wersja = czesci.next();
-    matches!(czesci.next().and_then(|s| s.parse::<u16>().ok()), Some(200))
 }
 
 #[cfg(unix)]
@@ -2173,205 +2064,6 @@ fn restart_bramy_gdy_wolno(u: &Uklad) -> (String, String) {
     ("blad".to_owned(), opis)
 }
 
-fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
-    let p = home.join("gateway-starts.log");
-    let mut plik = fs::File::open(&p).ok()?;
-    let dlugosc = plik.seek(SeekFrom::End(0)).ok()?;
-    plik.seek(SeekFrom::Start(dlugosc.saturating_sub(512))).ok()?;
-    let mut dane = Vec::new();
-    plik.read_to_end(&mut dane).ok()?;
-    let tekst: String = dane
-        .iter()
-        .map(|&b| if b < 0x80 { b as char } else { '\u{fffd}' })
-        .collect();
-    let slowa: Vec<&str> = tekst.split(system::py_isspace).filter(|s| !s.is_empty()).collect();
-    for s in slowa.iter().rev() {
-        let Some(t) = parsuj::<f64>(s) else {
-            continue;
-        };
-        return Some((teraz - t).max(0.0));
-    }
-    None
-}
-
-fn brama_mloda(home: &Path, teraz: f64) -> bool {
-    wiek_bramy(home, teraz).is_some_and(|w| w < 120.0)
-}
-
-fn stan_bramy_wstaje(home: &Path, teraz: f64) -> bool {
-    let p = home.join("gateway_state.json");
-    let Ok(meta) = fs::metadata(&p) else {
-        return false;
-    };
-    if meta.len() > 65536 {
-        return false;
-    }
-    let Ok(tekst) = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 1) else {
-        return false;
-    };
-    let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
-        return false;
-    };
-    let Ok(meta) = fs::metadata(&p) else {
-        return false;
-    };
-    let wiek = match meta.modified() {
-        Ok(t) => match t.duration_since(UNIX_EPOCH) {
-            Ok(d) => teraz - d.as_secs_f64(),
-            Err(e) => teraz + e.duration().as_secs_f64(),
-        },
-        Err(_) => return false,
-    };
-    if matches!(
-        d.get("gateway_state"),
-        Some(Value::String(s)) if s == "starting" || s == "restarting"
-    ) {
-        return true;
-    }
-    d.get("desired_state").and_then(Value::as_str) == Some("running") && (-5.0..120.0).contains(&wiek)
-}
-
-fn lstrip_py(s: &str) -> &str {
-    s.trim_start_matches(system::py_isspace)
-}
-
-fn _pole(tekst: &str, etykieta: &str) -> Option<String> {
-    let etykieta_mala = etykieta.to_lowercase();
-    let etykieta_dl = etykieta.chars().count();
-    for linia in ftekst::linie(tekst) {
-        let s = system::py_strip(linia);
-        if !s.starts_with('-') {
-            continue;
-        }
-        let rest = lstrip_py(&s[1..]);
-        if !rest.to_lowercase().starts_with(&etykieta_mala) {
-            continue;
-        }
-        let po = rest.chars().skip(etykieta_dl).collect::<String>();
-        let wartosc = system::py_strip(po.trim_start_matches([' ', ':']));
-        if wartosc.starts_with('<') && wartosc.ends_with('>') {
-            return Some(String::new());
-        }
-        return Some(wartosc.to_owned());
-    }
-    None
-}
-
-fn wlasciciel_sciezka(sciezka: &Path) -> Value {
-    static FIRMA_SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\s*(?:→|->|\||;)\s*")).unwrap());
-    let mut imie = String::new();
-    let mut firma = String::new();
-    if let Ok(dane) = fs::read(sciezka) {
-        let tekst = String::from_utf8_lossy(&dane);
-        let tekst = przenosne::nowe_linie(&tekst);
-        let tekst: String = tekst.chars().take(20_000).collect();
-        let imie_raw = _pole(&tekst, "Imię / jak się zwracać").unwrap_or_default();
-        let imie_czesc = imie_raw.split(',').next().unwrap_or("").split('(').next().unwrap_or("");
-        imie = _czysty(imie_czesc, 40);
-        let firma_raw = match _pole(&tekst, "Firma / marki (nazwa → strona → brand kit)") {
-            Some(v) => v,
-            None => _pole(&tekst, "Firma / marki").unwrap_or_default(),
-        };
-        let pierwsza = FIRMA_SPLIT.split(&firma_raw).next().unwrap_or("");
-        firma = _czysty(pierwsza, 60);
-    }
-    let mut out = Map::new();
-    out.insert("imie".to_owned(), Value::String(imie));
-    out.insert("firma".to_owned(), Value::String(firma));
-    Value::Object(out)
-}
-
-fn pierwsza_sesja_id(sciezka: &Path) -> Option<String> {
-    let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 1).ok()?;
-    let dane: Value = serde_json::from_str(&tekst).ok()?;
-    let mapa = dane.as_object()?;
-    mapa.get("watek_id").and_then(Value::as_str).map(str::to_owned)
-}
-
-fn yaml_str_or_empty(v: &Yaml) -> String {
-    if !yaml_prawdziwa(v) {
-        return String::new();
-    }
-    match v {
-        Yaml::String(s) => s.clone(),
-        Yaml::Bool(b) => (if *b { "True" } else { "False" }).to_owned(),
-        Yaml::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                i.to_string()
-            } else if let Some(u) = n.as_u64() {
-                u.to_string()
-            } else if let Some(f) = n.as_f64() {
-                jarvo_fundament::json::repr_float(f)
-            } else {
-                String::new()
-            }
-        }
-        _ => String::new(),
-    }
-}
-
-fn dostawca(profil: &Path) -> (String, String) {
-    let cfg = config_yaml(profil);
-    let Some(m) = yaml_get(&cfg, "model") else {
-        return (String::new(), String::new());
-    };
-    if !matches!(m, Yaml::Mapping(_)) {
-        return (String::new(), String::new());
-    }
-    let provider = yaml_get(m, "provider").map(yaml_str_or_empty).unwrap_or_default();
-    let provider = system::py_strip(&provider).to_lowercase();
-    let base_url = yaml_get(m, "base_url").map(yaml_str_or_empty).unwrap_or_default();
-    let base_url = system::py_strip(&base_url).to_owned();
-    (provider, base_url)
-}
-
-fn stan_modelu(profil: &Path) -> Value {
-    let (d, base_url) = dostawca(profil);
-    let mut out = Map::new();
-    if d.is_empty() {
-        out.insert("dostawca".to_owned(), Value::String(String::new()));
-        out.insert("polaczony".to_owned(), Value::Bool(false));
-        out.insert("sposob".to_owned(), Value::String("brak".to_owned()));
-        return Value::Object(out);
-    }
-    if d == "custom" {
-        out.insert("dostawca".to_owned(), Value::String(d));
-        out.insert("polaczony".to_owned(), Value::Bool(!base_url.is_empty()));
-        out.insert("sposob".to_owned(), Value::String("klucz".to_owned()));
-        return Value::Object(out);
-    }
-    if d == "local-ai" || d == "custom:local-ai" {
-        let cfg = config_yaml(profil);
-        let lok = yaml_get(&cfg, "providers").and_then(|p| yaml_get(p, "local-ai"));
-        let ok = !base_url.is_empty()
-            || lok.is_some_and(|l| {
-                matches!(l, Yaml::Mapping(_))
-                    && yaml_get(l, "enabled").is_none_or(yaml_prawdziwa)
-                    && yaml_get(l, "base_url").is_some_and(yaml_prawdziwa)
-            });
-        out.insert("dostawca".to_owned(), Value::String("local-ai".to_owned()));
-        out.insert("polaczony".to_owned(), Value::Bool(ok));
-        out.insert("sposob".to_owned(), Value::String("lokalny".to_owned()));
-        return Value::Object(out);
-    }
-    if OAUTH_ZNANI.contains(&d.as_str()) {
-        let ok = profil.join("auth.json").is_file();
-        out.insert("dostawca".to_owned(), Value::String(d));
-        out.insert("polaczony".to_owned(), Value::Bool(ok));
-        out.insert("sposob".to_owned(), Value::String("oauth".to_owned()));
-        return Value::Object(out);
-    }
-    let mut zmienne: Vec<String> = klucze_dostawcy(&d).iter().map(|s| (*s).to_owned()).collect();
-    if zmienne.is_empty() {
-        zmienne.push(format!("{}_API_KEY", d.to_uppercase().replace('-', "_")));
-    }
-    let polaczony = zmienna_obecna(profil, &zmienne);
-    out.insert("dostawca".to_owned(), Value::String(d));
-    out.insert("polaczony".to_owned(), Value::Bool(polaczony));
-    out.insert("sposob".to_owned(), Value::String("klucz".to_owned()));
-    Value::Object(out)
-}
-
 fn app_repo() -> Option<PathBuf> {
     let _root = std::env::var_os("JARVO_ROOT").filter(|v| !v.is_empty())?;
     let raw = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty())?;
@@ -2381,165 +2073,6 @@ fn app_repo() -> Option<PathBuf> {
     } else {
         None
     }
-}
-
-fn dane_instalacji(home: &Path) -> PathBuf {
-    uklad_instalacji().map(|u| u.dane).unwrap_or_else(|| home.to_path_buf())
-}
-
-fn rutyny_ids(app: Option<&Path>) -> Vec<String> {
-    static ID_RUTYNY: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(?m)^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#).unwrap());
-    let mut ids: Vec<String> = Vec::new();
-    if let Some(app) = app {
-        let plik = app.join("profiles").join("jarvo").join("cron").join("jobs.yaml");
-        if let Ok(dane) = fs::read(&plik) {
-            let tekst = String::from_utf8_lossy(&dane);
-            let tekst = przenosne::nowe_linie(&tekst);
-            for caps in ID_RUTYNY.captures_iter(tekst.as_ref()) {
-                if let Some(m) = caps.get(1) {
-                    let s = m.as_str().to_owned();
-                    if !ids.contains(&s) {
-                        ids.push(s);
-                    }
-                }
-            }
-        }
-    }
-    if ids.is_empty() {
-        ids = vec![
-            "jarvo-patrol".to_owned(),
-            "jarvo-daily-brief".to_owned(),
-            "jarvo-weekly-review".to_owned(),
-            "jarvo-knowledge-freshness".to_owned(),
-        ];
-    }
-    ids
-}
-
-struct RutynaStan {
-    jest: bool,
-    wlaczona: bool,
-    biegla: bool,
-}
-
-fn stan_rutyn(home: &Path, app: Option<&Path>) -> (bool, Vec<RutynaStan>) {
-    let dane = dane_instalacji(home);
-    let plik = dane.join("profiles").join("jarvo").join("cron").join("jobs.json");
-    let dane_json = wczytaj_json(&plik);
-    let jobs = match dane_json.get("jobs") {
-        Some(Value::Array(a)) => a.clone(),
-        _ => Vec::new(),
-    };
-    let mut mapa: HashMap<String, Map<String, Value>> = HashMap::new();
-    for j in jobs {
-        if let Value::Object(m) = j {
-            let id = m.get("id").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
-            mapa.insert(id, m);
-        }
-    }
-    let mut lista = Vec::new();
-    for id in rutyny_ids(app) {
-        if let Some(j) = mapa.get(&id) {
-            let enabled = j.get("enabled").map(prawdziwa).unwrap_or(true);
-            let state = j
-                .get("state")
-                .filter(|v| prawdziwa(v))
-                .map(tekst_pythona)
-                .unwrap_or_default();
-            let paused = system::py_strip(&state) == "paused" || j.get("paused_at").is_some_and(prawdziwa);
-            let wlaczona = enabled && !paused;
-            let biegla = j.get("last_run_at").is_some_and(prawdziwa);
-            lista.push(RutynaStan {
-                jest: true,
-                wlaczona,
-                biegla,
-            });
-        } else {
-            lista.push(RutynaStan {
-                jest: false,
-                wlaczona: false,
-                biegla: false,
-            });
-        }
-    }
-    (plik.is_file(), lista)
-}
-
-fn rutyny_dzialaja(home: &Path, _jarvo_dir: &Path) -> bool {
-    let Some(app) = app_repo() else {
-        return false;
-    };
-    let (_, lista) = stan_rutyn(home, Some(&app));
-    lista.iter().any(|r| r.wlaczona)
-}
-
-fn rutyny_po_mozgu(home: &Path, jarvo_dir: &Path) {
-    let Some(app) = app_repo() else {
-        return;
-    };
-    let (_, lista) = stan_rutyn(home, Some(&app));
-    let jest: Vec<&RutynaStan> = lista.iter().filter(|r| r.jest).collect();
-    if jest.is_empty() || jest.iter().any(|r| r.wlaczona || r.biegla) {
-        return;
-    }
-    let zapis = wczytaj_json(&jarvo_dir.join("state").join("rutyny.json"));
-    if zapis.get("wlaczone").is_some() {
-        return;
-    }
-    let mut cmd = crate::jarvo_bin::polecenie();
-    cmd.args(["rutyny", "on"]);
-    cmd.stdin(Stdio::null());
-    let _ = proces::proba(&mut cmd, Duration::from_secs(120));
-}
-
-fn historia_jest(pierwsza: &Path, jarvo_dir: &Path) -> bool {
-    if pierwsza_sesja_id(pierwsza).is_some() {
-        return true;
-    }
-    let db = jarvo_dir.join("state").join("rozmowy.db");
-    let Ok(conn) = rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else {
-        return false;
-    };
-    let przed = czas_teraz() - 7.0 * 86400.0;
-    let wynik: Result<i64, _> = conn.query_row(
-        "SELECT count(*) FROM (SELECT 1 FROM watki w WHERE w.rodzaj != 'test' AND w.czat = 0 AND substr(w.id, 1, 3) != 'wp_' \
-         AND w.utworzony_at < ?1 AND EXISTS (SELECT 1 FROM przebiegi p WHERE p.watek_id = w.id \
-         AND p.stan = 'gotowe') LIMIT ?2)",
-        rusqlite::params![przed, 5i64],
-        |row| row.get(0),
-    );
-    wynik.map(|n| n >= 5).unwrap_or(false)
-}
-
-fn gotowosc_calosc(home: &Path, jarvo_dir: &Path) -> Value {
-    let profil = home.join("profiles").join("jarvo");
-    let user_md = jarvo_dir.join("knowledge").join("user").join("USER.md");
-    let pierwsza = home.join("jarvo").join("state").join("pierwsza-sesja.json");
-    let api_base = crate::brama::adres_api(home);
-    let w = wlasciciel_sciezka(&user_md);
-    let ps = pierwsza_sesja_id(&pierwsza);
-    let model = stan_modelu(&profil);
-    let teraz = czas_teraz();
-    let brama = if zdrowie_bramy(&api_base) {
-        "ok"
-    } else if brama_mloda(home, teraz) || stan_bramy_wstaje(home, teraz) {
-        "startuje"
-    } else {
-        "niedostepna"
-    };
-    let imie_ok = w.get("imie").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
-    let pierwsza_id = ps.clone().unwrap_or_default();
-    let rutyny = rutyny_dzialaja(home, jarvo_dir);
-    let historia = historia_jest(&pierwsza, jarvo_dir);
-    let mut got = Map::new();
-    got.insert("model".to_owned(), model);
-    got.insert("brama".to_owned(), Value::String(brama.to_owned()));
-    got.insert("profil_wlasciciela".to_owned(), Value::Bool(imie_ok));
-    got.insert("pierwsza_sesja".to_owned(), Value::String(pierwsza_id));
-    got.insert("rutyny".to_owned(), Value::Bool(rutyny));
-    got.insert("historia".to_owned(), Value::Bool(historia));
-    Value::Object(got)
 }
 
 fn typ_bledu_rdzenia(blad: &jarvo_fundament::Blad) -> String {
@@ -2667,8 +2200,7 @@ fn zainstaluj_w_tle(
     let koniec = match wynik.map_err(blad_logiki) {
         Ok(mut wynik) => {
             if domyslny {
-                rutyny_po_mozgu(&stan.home, &stan.jarvo_dir);
-                wynik["gotowosc"] = gotowosc_calosc(&stan.home, &stan.jarvo_dir);
+                wynik["gotowosc"] = gotowosc_po_zmianie(&stan.home, &stan.jarvo_dir);
             }
             let (model, model_en) = match wynik["model"].as_str() {
                 None | Some("") => ("model lokalny", "the local model"),
