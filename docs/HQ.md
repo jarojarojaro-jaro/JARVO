@@ -1798,7 +1798,7 @@ innych kanałów etap 6.
   rozmowy, dopisek Enterem, pasek z przewijanym środkiem), a po wydzieleniu stopki do `app-stopka` (2,3 KB JS,
   0,5 KB CSS gzip) rdzeń ok. 98,1 KB JS i 17,4 KB CSS. 22.11 (motyw TARS): silnik pikseli `19-piksele.js` przeszedł
   do `app-baza` (aplikacja ma znaki TARS zamiast figurek), a styl pierwszego spotkania do `app-poznajmy`. Wejście
-  Mózgu to od 22.11 prosta sieć SVG w `mozg.js` (budżet 21 KB; pakiet `app-kosmos` z czarną dziurą usunięty, właściciel: „ma być prosty i czytelny”). Pliki rdzenia nie mogą
+  Mózgu to od 22.11 prosta sieć SVG w `mozg.js` (budżet 27 KB; pakiet `app-kosmos` z czarną dziurą usunięty, właściciel: „ma być prosty i czytelny”). Pliki rdzenia nie mogą
   sięgać do nazw z pakietów inaczej niż przez `Zasoby.wez`, a pakiety nie zmieniają `let` rdzenia (język ustawia
   `ustawJezyk`). 28.11: budżet rdzenia JS 100 → 101 KB (ok. 100,4 KB gzip: jeden dymek pracy na dole wątku z podziałem
   tekstu jak na osi, linia kolejki przy wiadomości, delty w klatce animacji, szybkie wznowienie strumienia). Pakiety

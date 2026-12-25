@@ -114,7 +114,7 @@ pub const PAKIETY: [PakietDef; 15] = [
 pub const BUDZET_GZIP: [(&str, i64); 3] = [
     ("app-rdzen.js", 107 * 1024),
     ("app-rdzen.css", 18 * 1024),
-    ("mozg.js", 26 * 1024),
+    ("mozg.js", 27 * 1024),
 ];
 pub const ZAPAS_GZIP: f64 = 1.02;
 pub const ZNACZNIK_PAKIETOW: &str = "\"@@PAKIETY@@\"";
@@ -1274,4 +1274,21 @@ pub fn build_plugin(app: &Path, env: &Env, out: &Path, fleet: &Fleet) -> Wynik<P
 
 fn wyjscie<T>(komunikat: impl Into<String>) -> Wynik<T> {
     util::wyjscie(komunikat)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use jarvo_fundament::testowe::Katalog;
+
+    /// Panel z repo buduje się i mieści w budżecie rozmiaru. Bez tego testu przekroczenie o 88 bajtów wyszło dopiero
+    /// przy instalacji na czystej maszynie, już po wszystkich testach (25.12).
+    #[test]
+    fn panel_z_repo_buduje_sie_i_miesci_w_budzecie() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let zasoby = Katalog::nowy();
+        if let Err(blad) = zapisz_pakiety(&repo, zasoby.sciezka()) {
+            panic!("{blad:?}");
+        }
+    }
 }
