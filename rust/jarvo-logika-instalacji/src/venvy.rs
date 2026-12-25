@@ -265,9 +265,10 @@ fn bezwzgledna_pathlib(k: &str, windows: bool) -> bool {
     }
 }
 
-fn jawne(katalogi: &str, sep: char, windows: bool) -> Vec<String> {
+/// Same katalogi bezwzględne (bez cudzysłowów z PATH Windows): pusty wpis, `.` albo `bin` to bieżący katalog.
+pub(crate) fn jawne<'a>(katalogi: impl IntoIterator<Item = &'a str>, windows: bool) -> Vec<String> {
     let mut wynik: Vec<String> = Vec::new();
-    for k in katalogi.split(sep) {
+    for k in katalogi {
         let k = system::py_strip(k).trim_matches('"');
         if !k.is_empty() && bezwzgledna_pathlib(k, windows) && !wynik.iter().any(|x| x == k) {
             wynik.push(k.to_owned());
@@ -288,18 +289,15 @@ fn env_ustaw(env: &mut Env, klucz: &str, wartosc: &str, windows: bool) {
     }
 }
 
-fn env_bez(env: &Env, przedrostki: &[&str], zostaw: &[&str]) -> Env {
-    let zostaw_duze: Vec<String> = zostaw.iter().map(|z| z.to_uppercase()).collect();
-    env.iter()
-        .filter(|(k, _)| {
-            let duza = k.to_uppercase();
-            !przedrostki.iter().any(|p| duza.starts_with(&p.to_uppercase())) || zostaw_duze.contains(&duza)
-        })
-        .cloned()
-        .collect()
+/// Czy zmienna zostaje w otoczeniu bez zmiennych o podanych przedrostkach (z wyjątkiem `zostaw`), bez wielkości liter.
+pub(crate) fn zostaje(klucz: &str, przedrostki: &[&str], zostaw: &[&str]) -> bool {
+    let duzy = klucz.to_uppercase();
+    !przedrostki.iter().any(|p| duzy.starts_with(p)) || zostaw.contains(&duzy.as_str())
 }
 
-fn baza_z(pary: &[(String, String)], windows: bool) -> Env {
+/// Otoczenie bez zmiennych, które przestawiłyby narzędzia na cudzy Python, venv albo Hermesa, i bez względnych
+/// katalogów w PATH.
+pub(crate) fn baza_z(pary: &[(String, String)], windows: bool) -> Env {
     let obce: Vec<String> = srodowisko::OBCE.iter().map(|o| o.to_uppercase()).collect();
     let mut env: Env = pary
         .iter()
@@ -315,7 +313,7 @@ fn baza_z(pary: &[(String, String)], windows: bool) -> Env {
         .collect();
     for klucz in klucze_path {
         if let Some((_, wartosc)) = env.iter_mut().find(|(k, _)| *k == klucz) {
-            *wartosc = jawne(wartosc, sep, windows).join(&sep_tekst);
+            *wartosc = jawne(wartosc.split(sep), windows).join(&sep_tekst);
         }
     }
     if windows {
@@ -325,7 +323,8 @@ fn baza_z(pary: &[(String, String)], windows: bool) -> Env {
 }
 
 fn env_uv_z_bazy(u: &Uklad, python: &str, pary: &[(String, String)], windows: bool) -> Result<Env, Blad> {
-    let mut env = env_bez(&baza_z(pary, windows), &["UV_"], &UV_ZOSTAJE);
+    let mut env = baza_z(pary, windows);
+    env.retain(|(k, _)| zostaje(k, &["UV_"], &UV_ZOSTAJE));
     let pusty = system::pathlib(u.stan.join("bez-konfiguracji-uv").as_os_str());
     fs::create_dir_all(&pusty).map_err(|e| Blad::systemu(e, &pusty))?;
     let uv_cache = sciezka_tekst(&system::pathlib(u.cache.join("uv").as_os_str()));

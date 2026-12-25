@@ -5,7 +5,7 @@
 //! programów, zamek, czas i podmieniane w testach funkcje idą przez trait `Operacje`, a `Zwykle` to prawdziwe procesy,
 //! zegar i pliki.
 
-pub use crate::venvy::{BEZ_CWD, UV_ZOSTAJE};
+use crate::venvy::{BEZ_CWD, UV_ZOSTAJE, baza_z, jawne, zostaje};
 use jarvo_fundament::wspolne::wartosc_tekst;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
@@ -281,28 +281,10 @@ pub fn ustaw(env: &mut EnvMap, klucz: &str, wartosc: &str) {
 
 /// `_bez`: otoczenie bez zmiennych o podanych przedrostkach (z wyjątkiem `zostaw`), bez wielkości liter.
 pub fn bez(env: &EnvMap, przedrostki: &[&str], zostaw: &[&str]) -> EnvMap {
-    let zostaw_duze: HashSet<String> = zostaw.iter().map(|z| z.to_uppercase()).collect();
-    let mut wynik = Map::new();
-    for (k, v) in env {
-        let duze = k.to_uppercase();
-        if !przedrostki.iter().any(|p| duze.starts_with(p)) || zostaw_duze.contains(&duze) {
-            wynik.insert(k.clone(), v.clone());
-        }
-    }
-    wynik
-}
-
-/// Same katalogi bezwzględne (bez cudzysłowów z PATH Windows): pusty wpis, `.` albo `bin` to bieżący katalog.
-pub fn jawne(katalogi: &[String]) -> Vec<String> {
-    let mut wynik: Vec<String> = Vec::new();
-    for k in katalogi {
-        let k = system::py_strip(k);
-        let k = k.trim_matches('"');
-        if !k.is_empty() && system::isabs(OsStr::new(k)) && !wynik.iter().any(|x| x.as_str() == k) {
-            wynik.push(k.to_owned());
-        }
-    }
-    wynik
+    env.iter()
+        .filter(|(k, _)| zostaje(k, przedrostki, zostaw))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
 }
 
 /// `_katalogi_path`: bezwzględne katalogi z PATH otoczenia.
@@ -312,34 +294,16 @@ pub fn katalogi_path(env: &EnvMap) -> Vec<String> {
         _ => String::new(),
     };
     let sep = if WINDOWS { ';' } else { ':' };
-    let czesci: Vec<String> = path.split(sep).map(|s| s.to_owned()).collect();
-    jawne(&czesci)
+    jawne(path.split(sep), WINDOWS)
 }
 
 /// `_baza`: os.environ bez zmiennych, które przestawiłyby narzędzia na cudzy Python, venv albo Hermesa.
 pub fn baza(env: &EnvMap) -> EnvMap {
-    let obce: HashSet<String> = srodowisko::OBCE.iter().map(|o| o.to_uppercase()).collect();
-    let mut wynik = Map::new();
-    for (k, v) in env {
-        if !obce.contains(&k.to_uppercase()) {
-            wynik.insert(k.clone(), v.clone());
-        }
-    }
-    let sep = if WINDOWS { ';' } else { ':' };
-    let klucze_path: Vec<String> = wynik.keys().filter(|k| k.to_uppercase() == "PATH").cloned().collect();
-    for k in klucze_path {
-        let wartosc = match wynik.get(&k) {
-            Some(v) => wartosc_tekst(v),
-            None => continue,
-        };
-        let czesci: Vec<String> = wartosc.split(sep).map(|s| s.to_owned()).collect();
-        let nowe = jawne(&czesci).join(&sep.to_string());
-        wynik.insert(k, Value::String(nowe));
-    }
-    if WINDOWS {
-        ustaw(&mut wynik, BEZ_CWD, "1");
-    }
-    wynik
+    let pary: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), wartosc_tekst(v))).collect();
+    baza_z(&pary, WINDOWS)
+        .into_iter()
+        .map(|(k, v)| (k, Value::String(v)))
+        .collect()
 }
 
 /// `_ta_sama`: ta sama ścieżka po `os.path.abspath` i `os.path.normcase`.
@@ -354,7 +318,7 @@ pub fn ta_sama(a: &Path, b: &Path) -> Result<bool, Blad> {
 
 /// `_szukaj`: pełna ścieżka programu `nazwa` z podanych katalogów bezwzględnych albo None, nigdy z bieżącego.
 pub fn szukaj(nazwa: &str, katalogi: &[String]) -> Result<Option<String>, Blad> {
-    let jawne = jawne(katalogi);
+    let jawne = jawne(katalogi.iter().map(String::as_str), WINDOWS);
     if jawne.is_empty() || nazwa.is_empty() || !system::dirname(OsStr::new(nazwa)).as_os_str().is_empty() {
         return Ok(None);
     }
@@ -3202,14 +3166,7 @@ mod testy {
         assert!(!bez_uv.contains_key("NPM_CONFIG_REGISTRY"));
         assert!(bez_uv.contains_key("GIT_DIR"));
         assert_eq!(
-            jawne(&[
-                format!(" \"{a}\" "),
-                "".into(),
-                ".".into(),
-                "bin".into(),
-                a.into(),
-                b.into(),
-            ]),
+            jawne([format!(" \"{a}\" ").as_str(), "", ".", "bin", a, b], WINDOWS),
             [a, b]
         );
         let mut e = env_pary(&[("A", "1")]);
