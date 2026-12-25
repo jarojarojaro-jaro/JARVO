@@ -5,7 +5,7 @@
 
 use crate::cialo;
 use crate::ustawienia::{
-    BladZakresu, format_http_date, mtime_f64, odpowiedz_416, odpowiedz_tekst, parsuj_int_py,
+    BladZakresu, format_http_date, md5_hex, mtime_f64, odpowiedz_416, odpowiedz_tekst, parsuj_zakres,
 };
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -51,7 +51,6 @@ const DETAIL_BRAK_PULPITU: &str =
 const CSP_PLIK: &str = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self'";
 const CACHE_PLIK: &str = "private, max-age=30";
 const CACHE_ZASOB: &str = "private, max-age=31536000, immutable";
-const LIMIT_ZAKRESOW: usize = 100;
 
 static ZASOB_WZOR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -344,7 +343,7 @@ async fn upload(State(stan): State<Stan>, request: Request) -> Response {
         },
         None => String::new(),
     };
-    let nazwa = unquote_python(&naglowek_nazwy);
+    let nazwa = percent_decode_str(&naglowek_nazwy).decode_utf8_lossy().into_owned();
     let limit = hq_hq_core::UPLOAD_MAX;
     let limit_bajtow = limit as u64;
     let inbox = system::pathlib(stan.jarvo_dir.join("inbox").as_os_str());
@@ -766,76 +765,6 @@ pub(crate) async fn plik_http(
     }
 }
 
-fn parsuj_zakres(naglowek: &str, rozmiar: u64) -> Result<Vec<(u64, u64)>, BladZakresu> {
-    let Some((jednostki, zakres)) = naglowek.split_once('=') else {
-        return Err(BladZakresu::Zly("Malformed range header."));
-    };
-    if jednostki.trim().to_lowercase() != "bytes" {
-        return Err(BladZakresu::Zly("Only support bytes range"));
-    }
-    if zakres.matches(',').count() + 1 > LIMIT_ZAKRESOW {
-        return Ok(Vec::new());
-    }
-    let rozmiar_i = i128::from(rozmiar);
-    let mut zakresy: Vec<(i128, i128)> = Vec::new();
-    for czesc in zakres.split(',') {
-        let czesc = system::py_strip(czesc);
-        if czesc.is_empty() || czesc == "-" {
-            continue;
-        }
-        let Some((start_s, end_s)) = czesc.split_once('-') else {
-            continue;
-        };
-        let start_s = system::py_strip(start_s);
-        let end_s = system::py_strip(end_s);
-        let start = if start_s.is_empty() {
-            match parsuj_int_py(end_s) {
-                Some(e) => rozmiar_i.saturating_sub(e).max(0),
-                None => continue,
-            }
-        } else {
-            match parsuj_int_py(start_s) {
-                Some(s) => s,
-                None => continue,
-            }
-        };
-        let end = if !start_s.is_empty() && !end_s.is_empty() {
-            match parsuj_int_py(end_s) {
-                Some(e) if e < rozmiar_i => e + 1,
-                Some(_) => rozmiar_i,
-                None => continue,
-            }
-        } else {
-            rozmiar_i
-        };
-        zakresy.push((start, end));
-    }
-    if zakresy.is_empty() {
-        return Err(BladZakresu::Zly("Range header: range must be requested"));
-    }
-    if zakresy.iter().any(|(s, _)| *s < 0 || *s >= rozmiar_i) {
-        return Err(BladZakresu::Niemozliwy);
-    }
-    if zakresy.iter().any(|(s, e)| s >= e) {
-        return Err(BladZakresu::Zly("Range header: start must be less than end"));
-    }
-    let mut wynik: Vec<(u64, u64)> = zakresy.iter().map(|(s, e)| (*s as u64, *e as u64)).collect();
-    if wynik.len() == 1 {
-        return Ok(wynik);
-    }
-    wynik.sort_by_key(|&(s, e)| (s, e));
-    let mut scalone: Vec<(u64, u64)> = vec![wynik[0]];
-    for &(s, e) in &wynik[1..] {
-        let ostatni = scalone.last_mut().unwrap();
-        if s <= ostatni.1 {
-            ostatni.1 = ostatni.1.max(e);
-        } else {
-            scalone.push((s, e));
-        }
-    }
-    Ok(scalone)
-}
-
 fn cytuj_python(tekst: &str) -> String {
     utf8_percent_encode(tekst, QUOTE_SAFE).to_string()
 }
@@ -853,65 +782,6 @@ fn losowy_hex(bajtow: usize) -> String {
     h.update(n.to_le_bytes());
     let skrot = h.finalize();
     hex(&skrot[..bajtow.min(skrot.len())])
-}
-
-fn md5_hex(dane: &[u8]) -> String {
-    const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14,
-        20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6,
-        10, 15, 21,
-    ];
-    const K: [u32; 64] = [
-        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501, 0x698098d8,
-        0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340,
-        0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87,
-        0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
-        0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039,
-        0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92,
-        0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
-        0xeb86d391,
-    ];
-    let mut wiadomosc = dane.to_vec();
-    let dlugosc_bitow = (dane.len() as u64).wrapping_mul(8);
-    wiadomosc.push(0x80);
-    while wiadomosc.len() % 64 != 56 {
-        wiadomosc.push(0);
-    }
-    wiadomosc.extend_from_slice(&dlugosc_bitow.to_le_bytes());
-    let mut a0: u32 = 0x6745_2301;
-    let mut b0: u32 = 0xefcd_ab89;
-    let mut c0: u32 = 0x98ba_dcfe;
-    let mut d0: u32 = 0x1032_5476;
-    for blok in wiadomosc.as_chunks::<64>().0 {
-        let mut m = [0u32; 16];
-        for (i, slowo) in blok.as_chunks::<4>().0.iter().enumerate() {
-            m[i] = u32::from_le_bytes([slowo[0], slowo[1], slowo[2], slowo[3]]);
-        }
-        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
-        for i in 0..64usize {
-            let (f, g) = match i {
-                0..=15 => ((b & c) | (!b & d), i),
-                16..=31 => ((d & b) | (!d & c), (5 * i + 1) % 16),
-                32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
-                _ => (c ^ (b | !d), (7 * i) % 16),
-            };
-            let suma = f.wrapping_add(a).wrapping_add(K[i]).wrapping_add(m[g]);
-            let nowe_b = b.wrapping_add(suma.rotate_left(S[i]));
-            a = d;
-            d = c;
-            c = b;
-            b = nowe_b;
-        }
-        a0 = a0.wrapping_add(a);
-        b0 = b0.wrapping_add(b);
-        c0 = c0.wrapping_add(c);
-        d0 = d0.wrapping_add(d);
-    }
-    let mut out = Vec::with_capacity(16);
-    for slowo in [a0, b0, c0, d0] {
-        out.extend_from_slice(&slowo.to_le_bytes());
-    }
-    hex(&out)
 }
 
 // ------------------------------------------------------------------------------------------- zasoby
@@ -971,55 +841,6 @@ pub(crate) fn sufiks_pythona(p: &Path) -> String {
 }
 
 // ------------------------------------------------------------------------------------------- upload
-
-fn unquote_python(tekst: &str) -> String {
-    let mut wynik = String::new();
-    let mut ascii = String::new();
-    for c in tekst.chars() {
-        if c.is_ascii() {
-            ascii.push(c);
-        } else {
-            dopisz_unquote_ascii(&ascii, &mut wynik);
-            ascii.clear();
-            wynik.push(c);
-        }
-    }
-    dopisz_unquote_ascii(&ascii, &mut wynik);
-    wynik
-}
-
-fn dopisz_unquote_ascii(ascii: &str, wynik: &mut String) {
-    if ascii.is_empty() {
-        return;
-    }
-    let b = ascii.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        let hex = if b[i] == b'%' && i + 2 < b.len() {
-            (hex_val(b[i + 1]), hex_val(b[i + 2]))
-        } else {
-            (None, None)
-        };
-        if let (Some(h), Some(l)) = hex {
-            out.push((h << 4) | l);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    wynik.push_str(&String::from_utf8_lossy(&out));
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
 
 fn teraz_sekundy() -> i64 {
     match crate::teraz().duration_since(UNIX_EPOCH) {

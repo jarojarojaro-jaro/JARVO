@@ -38,6 +38,7 @@ const CIALO_AGENTA_MAKS: usize = 200_000;
 
 const GLOSY: [(&str, &str); 2] = [("meski", "pl-PL-Matcha-Meski"), ("damski", "pl-PL-Matcha-Damski")];
 const GLOS_EN: &str = "en-US-Paradee";
+const LIMIT_ZAKRESOW: usize = 100;
 const PLIK_MATCHA: &str = "matcha_pl_t2.onnx";
 const PLIK_PARADEE: &str = "paradee_int8.onnx";
 const TEMPA: [(&str, f64); 3] = [("spokojnie", 0.9), ("normalnie", 1.0), ("zwawo", 1.12)];
@@ -415,6 +416,13 @@ fn glos_bin(glos: &str, jezyk: &str) -> Result<PathBuf, BladGlos> {
     Ok(program)
 }
 
+/// Czy lektor powie cokolwiek: jest program i model choć jednego głosu (`JARVO_TTS` wskazuje program z własnym modelem).
+pub(crate) fn glos_dostepny() -> bool {
+    [("meski", "pl"), ("damski", "pl"), ("meski", "en")]
+        .into_iter()
+        .any(|(glos, jezyk)| glos_bin(glos, jezyk).is_ok())
+}
+
 fn uruchom_tts(argv: &[OsString], limit_s: f64) -> WynikProcesu {
     let Some((program, args)) = argv.split_first() else {
         return WynikProcesu::Blad;
@@ -717,7 +725,7 @@ pub(crate) fn format_http_date(mtime: f64) -> String {
     }
 }
 
-fn md5_hex(dane: &[u8]) -> String {
+pub(crate) fn md5_hex(dane: &[u8]) -> String {
     const S: [u32; 64] = [
         7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14,
         20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6,
@@ -819,14 +827,14 @@ pub(crate) fn parsuj_int_py(tekst: &str) -> Option<i128> {
     Some(wartosc.saturating_mul(znak))
 }
 
-fn parsuj_zakres(naglowek: &str, rozmiar: u64) -> Result<Vec<(u64, u64)>, BladZakresu> {
+pub(crate) fn parsuj_zakres(naglowek: &str, rozmiar: u64) -> Result<Vec<(u64, u64)>, BladZakresu> {
     let Some((jednostki, zakres)) = naglowek.split_once('=') else {
         return Err(BladZakresu::Zly("Malformed range header."));
     };
     if jednostki.trim().to_lowercase() != "bytes" {
         return Err(BladZakresu::Zly("Only support bytes range"));
     }
-    if zakres.matches(',').count() + 1 > 100 {
+    if zakres.matches(',').count() + 1 > LIMIT_ZAKRESOW {
         return Ok(Vec::new());
     }
     let rozmiar_i = i128::from(rozmiar);
