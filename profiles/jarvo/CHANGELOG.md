@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Strażnik widzi kasowanie w PowerShellu także w `ForEach-Object`, `try`, `Invoke-Expression` i po `Set-Location`.
 - Na Windows sprawdzanie, czy polecenie zabija Jarva, nie zawiesza się już, gdy system odda numer zakończonego procesu innemu.
 - `jarvo flota miejsce` rusza też pracę, która prosi o więcej rdzeni, niż ma pusty komputer, zamiast bez końca odpowiadać „zajęte”.
 - Mapa kodu na macOS i Windows mówi od razu, że działa tylko na Linuksie, zamiast pobierać 41 MB i kończyć się błędem.

@@ -15,7 +15,7 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use fancy_regex::{Captures, Regex as FancyRegex};
 use serde_json::Value;
 
-use crate::powloka::{Arg, Polecenie, Slowo, analizuj_terminal, opcje, plaski, sciezki_celu};
+use crate::powloka::{Arg, Jezyk, Polecenie, Slowo, analizuj_kod, opcje, plaski, sciezki_celu};
 use crate::sciezki::{Miejsca, klucz, poczatek, pokaz, realna, skladnik, skladniki, wewnatrz};
 
 // Stałe z sekcji strażnika kasowania (i początek pliku Pythona potrzebny w tej części).
@@ -971,12 +971,19 @@ pub fn kasowanie_nierozebrane(tekst: &str, powod: &str, wynik: &mut Vec<Kasowani
     }
 }
 
-pub fn zagniezdzone_polecenie(tekst: &str, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
+pub fn zagniezdzone_polecenie(
+    tekst: &str,
+    jezyk: Jezyk,
+    cwd: Option<&str>,
+    dom: &str,
+    wynik: &mut Vec<Kasowanie>,
+    glebokosc: usize,
+) {
     if glebokosc >= MAX_ZAGNIEZDZEN {
         kasowanie_nierozebrane(tekst, "polecenie zagnieżdżone zbyt głęboko", wynik);
         return;
     }
-    let _ = analizuj_terminal(tekst, cwd, dom, Some(wynik), glebokosc + 1);
+    let _ = analizuj_kod(tekst, jezyk, cwd, dom, Some(wynik), glebokosc + 1);
 }
 
 pub fn kasowania_podstawien(p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
@@ -988,10 +995,10 @@ pub fn kasowania_podstawien(p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
             let ts = t.as_str();
             if ts.starts_with("$(") || ts.starts_with("<(") || ts.starts_with(">(") {
                 let wn = if ts.len() >= 3 { &ts[2..ts.len() - 1] } else { "" };
-                zagniezdzone_polecenie(wn, cwd, dom, wynik, glebokosc);
+                zagniezdzone_polecenie(wn, Jezyk::Powloka, cwd, dom, wynik, glebokosc);
             } else if ts.starts_with('`') {
                 let wn = if ts.len() >= 2 { &ts[1..ts.len() - 1] } else { "" };
-                zagniezdzone_polecenie(wn, cwd, dom, wynik, glebokosc);
+                zagniezdzone_polecenie(wn, Jezyk::Powloka, cwd, dom, wynik, glebokosc);
             }
         }
     }
@@ -1807,7 +1814,9 @@ pub fn kasowania_polecenia(
                 if let Some(kod) = argi.get(i + 1 + wartosci_opcji_powloki(&t)) {
                     match kod.plaski() {
                         None => kasowanie_nierozebrane(&kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik),
-                        Some(kp) => zagniezdzone_polecenie(&kp, cwd.as_deref(), dom, wynik, glebokosc),
+                        Some(kp) => {
+                            zagniezdzone_polecenie(&kp, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
+                        }
                     }
                 }
                 return;
@@ -1818,7 +1827,7 @@ pub fn kasowania_polecenia(
             i += 1 + wartosci_opcji_powloki(&t);
         }
         for tresc in kod_z_wejscia(p) {
-            zagniezdzone_polecenie(&tresc, cwd.as_deref(), dom, wynik, glebokosc);
+            zagniezdzone_polecenie(&tresc, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
         }
     } else if prog == "eval" {
         if teksty.iter().any(|t| t.is_none()) {
@@ -1826,7 +1835,7 @@ pub fn kasowania_polecenia(
             kasowanie_nierozebrane(&pokaz, "eval z nieznaną treścią ($…)", wynik);
         } else {
             let kod = teksty.iter().filter_map(|t| t.as_deref()).collect::<Vec<_>>().join(" ");
-            zagniezdzone_polecenie(&kod, cwd.as_deref(), dom, wynik, glebokosc);
+            zagniezdzone_polecenie(&kod, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
         }
     } else if regex_python().is_match(&prog).unwrap_or(false) {
         let mut i = 0usize;
@@ -1923,7 +1932,7 @@ const KRESKI_PS: [char; 4] = ['-', '\u{2013}', '\u{2014}', '\u{2015}'];
 
 /// Parametr PowerShella małymi literami, bez kreski, i wartość po dwukropku (`-Name:jarvo`, `-Recurse:$true`).
 /// Słowo ze zmienną (`-Path:$x`) nie ma znanego tekstu, ale nazwę parametru widać w jego zapisie.
-fn parametr_ps(a: &Arg) -> Option<(String, Option<Arg>)> {
+pub(crate) fn parametr_ps(a: &Arg) -> Option<(String, Option<Arg>)> {
     let o = a.tekst.as_deref().unwrap_or(&a.pokaz).strip_prefix(KRESKI_PS)?;
     let (nazwa, wartosc) = match o.split_once(':') {
         Some(para) => para,
@@ -1941,7 +1950,7 @@ fn parametr_ps(a: &Arg) -> Option<(String, Option<Arg>)> {
 }
 
 /// Wartość opcji: stoi po dwukropku albo w następnym słowie, które wtedy jest już przeczytane.
-fn wartosc_opcji(po_dwukropku: Option<Arg>, argi: &[Arg], i: &mut usize) -> Option<Arg> {
+pub(crate) fn wartosc_opcji(po_dwukropku: Option<Arg>, argi: &[Arg], i: &mut usize) -> Option<Arg> {
     po_dwukropku.or_else(|| {
         let nastepne = argi.get(*i).cloned();
         *i += 1;
@@ -1950,7 +1959,7 @@ fn wartosc_opcji(po_dwukropku: Option<Arg>, argi: &[Arg], i: &mut usize) -> Opti
 }
 
 /// PowerShell przyjmuje parametr skrócony do początku nazwy (`-Rec`, `-Fo`).
-fn skrot_ps(parametr: &str, nazwy: &[&str]) -> bool {
+pub(crate) fn skrot_ps(parametr: &str, nazwy: &[&str]) -> bool {
     nazwy.iter().any(|n| n.starts_with(parametr))
 }
 
@@ -2052,10 +2061,22 @@ fn polecenie_windows(
         let mut opcje = argi.iter().enumerate();
         if let Some((i, przyklejony)) = opcje.find_map(|(i, a)| Some((i, kod_po_opcji_cmd(a)?))) {
             let kod: Vec<Arg> = przyklejony.into_iter().chain(argi[i + 1..].iter().cloned()).collect();
-            kod_windows(&kod, popraw_cmd, cwd, dom, wynik, glebokosc);
+            if let Some(kod) = kod_z_argumentow(&kod, wynik) {
+                let kod = popraw_cmd(&kod).replace('\\', "\\\\");
+                zagniezdzone_polecenie(&kod, Jezyk::Powloka, cwd, dom, wynik, glebokosc);
+            }
         }
     } else if prog == "powershell" || prog == "pwsh" {
         powershell(argi, p, cwd, dom, wynik, glebokosc);
+    } else if p.jezyk == Jezyk::PowerShell && matches!(prog, "iex" | "invoke-expression") {
+        // `-Command` nazywa jedyny parametr, a kod stoi po nim albo po dwukropku
+        let kod: Vec<Arg> = argi
+            .iter()
+            .filter_map(|a| parametr_ps(a).map_or_else(|| Some(a.clone()), |(_, kod)| kod))
+            .collect();
+        if let Some(kod) = kod_z_argumentow(&kod, wynik) {
+            zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc);
+        }
     } else {
         return false;
     }
@@ -2100,7 +2121,7 @@ fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
                 return;
             };
             match kod.plaski().as_deref().and_then(kod_z_base64) {
-                Some(kod) => zagniezdzone_polecenie(&kod.replace('\\', "\\\\"), cwd, dom, wynik, glebokosc),
+                Some(kod) => zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc),
                 None => kasowanie_nierozebrane(&kod.pokaz, "zakodowane polecenie, którego nie da się odczytać", wynik),
             }
             return;
@@ -2116,9 +2137,9 @@ fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
             i += 1;
         }
     }
-    kod_windows(&argi[i.min(argi.len())..], str::to_owned, cwd, dom, wynik, glebokosc);
-    for tresc in kod_z_wejscia(p) {
-        zagniezdzone_polecenie(&tresc.replace('\\', "\\\\"), cwd, dom, wynik, glebokosc);
+    let kod = kod_z_argumentow(&argi[i.min(argi.len())..], wynik);
+    for kod in kod.into_iter().chain(kod_z_wejscia(p)) {
+        zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc);
     }
 }
 
@@ -2173,40 +2194,21 @@ fn popraw_cmd(kod: &str) -> String {
     regex_zmienna_cmd().replace_all(&kod, "$${$1}").into_owned()
 }
 
-/// Kod cmd albo PowerShella z argumentów: rozbiera go ten sam rozbiór co polecenia powłoki.
-fn kod_windows(
-    argi: &[Arg],
-    popraw: impl Fn(&str) -> String,
-    cwd: Option<&str>,
-    dom: &str,
-    wynik: &mut Vec<Kasowanie>,
-    glebokosc: usize,
-) {
+/// Kod cmd albo PowerShella z argumentów; kod o nieznanej treści trafia do `wynik` tak jak w bashu.
+fn kod_z_argumentow(argi: &[Arg], wynik: &mut Vec<Kasowanie>) -> Option<String> {
     let slowa: Option<Vec<String>> = argi.iter().map(Arg::plaski).collect();
-    match slowa {
-        None => {
-            let pokaz = argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" ");
-            kasowanie_nierozebrane(&pokaz, "polecenie z nieznaną treścią ($…)", wynik);
-        }
-        Some(slowa) => {
-            // `cmd /c rd "C:\\Moje pliki"`: słowo ze spacją zostaje jednym słowem
-            let kod = match slowa.as_slice() {
-                [jedno] => jedno.clone(),
-                wiele => wiele
-                    .iter()
-                    .map(|w| {
-                        if w.contains(' ') && !w.contains('"') {
-                            format!("\"{w}\"")
-                        } else {
-                            w.clone()
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            };
-            zagniezdzone_polecenie(&popraw(&kod).replace('\\', "\\\\"), cwd, dom, wynik, glebokosc);
+    let Some(mut slowa) = slowa else {
+        let pokaz = argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" ");
+        kasowanie_nierozebrane(&pokaz, "polecenie z nieznaną treścią ($…)", wynik);
+        return None;
+    };
+    if slowa.len() > 1 {
+        // `cmd /c rd "C:\\Moje pliki"`: słowo ze spacją zostaje jednym słowem
+        for w in slowa.iter_mut().filter(|w| w.contains(' ') && !w.contains('"')) {
+            *w = format!("\"{w}\"");
         }
     }
+    Some(slowa.join(" "))
 }
 
 fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
@@ -3704,6 +3706,70 @@ mod testy {
         assert_eq!(chronione_pidy(&lista, 23), [20, 21, 22, 23]);
     }
 
+    #[test]
+    fn bloki_i_zmiana_katalogu_w_powershellu_nie_ukrywaja_kasowania() {
+        let zle = inaczej(
+            "block",
+            &[
+                // tabela z przeglądu
+                "powershell -c 'Get-ChildItem ~ | ForEach-Object { Remove-Item $_.FullName -Recurse -Force }'",
+                "powershell -c 'Get-ChildItem ~ | % { Remove-Item $_.FullName -Recurse -Force }'",
+                "powershell -c 'try { Remove-Item -Recurse -Force ~/.ssh } catch {}'",
+                "powershell -c 'Set-Location ~; Remove-Item -Recurse -Force .ssh'",
+                "powershell -c 'Push-Location ~; Remove-Item -Recurse -Force .ssh'",
+                "powershell -c 'iex \"Remove-Item -Recurse -Force ~\"'",
+                "powershell -c '$x = Remove-Item -Recurse -Force ~'",
+                "powershell -c 'foreach ($f in Get-ChildItem ~) { Remove-Item $f.FullName -Recurse -Force }'",
+                "powershell -c 'cd ~; Remove-Item -Recurse -Force .ssh'",
+                // bloki, przypisania i wywołania
+                "powershell -c 'if(Test-Path ~/.ssh){Remove-Item -Recurse ~/.ssh}else{exit 1}'",
+                "powershell -c '& { Remove-Item -Recurse ~/.ssh }'",
+                "powershell -c '& \"Remove-Item\" -Recurse ~/.ssh'",
+                "powershell -c 'function Sprzataj { return Remove-Item -Recurse ~/.ssh }; Sprzataj'",
+                "powershell -c '$x+=Remove-Item -Recurse ~/.ssh'",
+                "powershell -c '[string]$x = (Remove-Item -Recurse ~/.ssh)'",
+                "powershell -c 'Write-Output \"usunięte: $(Remove-Item -Recurse ~/.ssh)\"'",
+                "powershell -c '$null = @(Remove-Item -Recurse ~/.ssh)'",
+                "powershell -c 'Remove-Item -Recurse (Join-Path $HOME .ssh)'",
+                "powershell -c 'Remove-Item -Recurse $śmieci'",
+                "powershell -c 'Remove-Item `\n  -Recurse ~/.ssh'",
+                "powershell -c 'Get-Date # komentarz { \" (\nRemove-Item -Recurse ~/.ssh'",
+                // zmiana katalogu
+                "powershell -c 'sl -Path ~; Remove-Item -Recurse .ssh'",
+                "powershell -c 'Set-Location -LiteralPath:~ | Out-Null; Remove-Item -Recurse .ssh'",
+                "powershell -c 'if ($true) { chdir ~ }; Remove-Item -Recurse .ssh'",
+                "powershell -c 'pushd -StackName a ~; Remove-Item -Recurse .ssh'",
+                "powershell -c 'cd ~; pushd /; popd; Remove-Item -Recurse .ssh'",
+                // kod w kodzie
+                "powershell -c 'Invoke-Expression -Command \"cd ~; Remove-Item -Recurse .ssh\"'",
+                "powershell -c 'cmd /c rd /s /q /home/ktos'",
+                "powershell -c 'bash -c \"rm -rf ~\"'",
+                "powershell <<'EOF'\n$t = @'\nto nie kod \" ( {\n'@\ntry {\n  Remove-Item -Recurse ~/.ssh\n} catch { }\nEOF",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let katalog = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+        let zle = inaczej(
+            "approve",
+            &[
+                &format!("powershell -c 'Set-Location {katalog}; Remove-Item -Recurse -Force jarvo-s3-nie-ma'"),
+                &format!("powershell -c 'cd {katalog}; pushd ~; popd; Remove-Item -Recurse -Force jarvo-s3-nie-ma'"),
+                &format!("powershell -c 'try {{ Remove-Item -Recurse {katalog}/jarvo-s3-nie-ma }} catch {{}}'"),
+                "powershell -c 'Get-ChildItem -Filter *.log | ForEach-Object { Remove-Item $_.FullName }'",
+                "powershell -c 'Get-ChildItem ~ | ForEach-Object { $_.Name }'",
+                "powershell -c 'Write-Output \"Remove-Item -Recurse -Force ~\"'",
+                "powershell -c 'Write-Output @\"\nRemove-Item -Recurse ~\n\"@'",
+                "powershell -c '$opis = \"Remove-Item -Recurse ~\"'",
+                "powershell -c '# Remove-Item -Recurse ~'",
+                "powershell -c '<# Remove-Item -Recurse ~ #> Get-Date'",
+                "powershell -c 'iex \"Get-Date\"'",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+        let nawiasy = "(".repeat(5000);
+        assert_eq!(decyzja(&format!("powershell -c 'Remove-Item {nawiasy}'")), "block");
+    }
+
     /// Polecenia, dla których strażnik zdecydował inaczej, niż trzeba.
     fn inaczej(oczekiwane: &str, polecenia: &[&str]) -> Vec<String> {
         let zle = polecenia.iter().filter(|p| decyzja(p) != oczekiwane);
@@ -3808,7 +3874,8 @@ mod testy {
 
         let _k = hermes();
         let mut k = Vec::new();
-        let _ = analizuj_terminal("cmd /c \"del /f/s/q C:/a/s.txt\"", None, "/home/ktos", Some(&mut k), 0);
+        let _ =
+            crate::powloka::analizuj_terminal("cmd /c \"del /f/s/q C:/a/s.txt\"", None, "/home/ktos", Some(&mut k), 0);
         let flagi: Vec<_> = k
             .iter()
             .map(|k| (k.rekurencyjne, k.wymuszone, k.pokaz.as_str()))

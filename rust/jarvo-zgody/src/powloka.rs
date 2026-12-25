@@ -15,6 +15,8 @@ use crate::kasowanie::{self, Kasowanie};
 use crate::kontekst::maskuj;
 use crate::sciezki::{realna, z_msys};
 
+mod windows;
+
 // ------------------------------------------------------------------------------------------------ stałe z początku pliku
 
 pub const NAZWA: &str = "jarvo-zgody";
@@ -328,6 +330,14 @@ impl Slowo {
     }
 }
 
+/// Język, w którym napisany jest kod: ten sam wyraz znaczy w nich co innego (`ri` to w PowerShellu `Remove-Item`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Jezyk {
+    #[default]
+    Powloka,
+    PowerShell,
+}
+
 /// Proste polecenie po rozbiorze powłoki.
 #[derive(Clone, Debug, Default)]
 pub struct Polecenie {
@@ -335,6 +345,7 @@ pub struct Polecenie {
     pub przekierowania: Vec<(String, Slowo)>,
     pub lacznik: String,
     pub heredoki: Vec<String>,
+    pub jezyk: Jezyk,
 }
 
 /// Jedno słowo po rozwinięciu (wariant klamer to osobny argument, jak w bash).
@@ -561,6 +572,19 @@ struct Rozbieracz {
 }
 
 impl Rozbieracz {
+    fn nowy(tekst: &str) -> Self {
+        Self {
+            tekst: tekst.chars().collect(),
+            polecenia: Vec::new(),
+            biez: Polecenie::default(),
+            czesci: Vec::new(),
+            w_slowie: false,
+            oczekuje: None,
+            zlozone: false,
+            heredoki: Vec::new(),
+        }
+    }
+
     fn dodaj(&mut self, rodzaj: char, t: &str) {
         if let Some((r, tekst)) = self.czesci.last_mut()
             && *r == rodzaj
@@ -900,17 +924,7 @@ impl Rozbieracz {
 
 /// Rozbiór polecenia powłoki na (proste polecenia, złożone).
 pub fn rozbierz(tekst: &str) -> Result<(Vec<Polecenie>, bool), String> {
-    let r = Rozbieracz {
-        tekst: tekst.chars().collect(),
-        polecenia: Vec::new(),
-        biez: Polecenie::default(),
-        czesci: Vec::new(),
-        w_slowie: false,
-        oczekuje: None,
-        zlozone: false,
-        heredoki: Vec::new(),
-    };
-    r.uruchom()
+    Rozbieracz::nowy(tekst).uruchom()
 }
 
 // ------------------------------------------------------------------------------------------------ liczby w klamrach
@@ -2544,6 +2558,17 @@ pub fn analizuj_terminal(
     kasowania: Option<&mut Vec<Kasowanie>>,
     glebokosc: usize,
 ) -> Analiza {
+    analizuj_kod(polecenie, Jezyk::Powloka, cwd0, dom, kasowania, glebokosc)
+}
+
+pub fn analizuj_kod(
+    polecenie: &str,
+    jezyk: Jezyk,
+    cwd0: Option<&str>,
+    dom: &str,
+    kasowania: Option<&mut Vec<Kasowanie>>,
+    glebokosc: usize,
+) -> Analiza {
     let mut a = Analiza::default();
     let mut kasowania = kasowania;
     if polecenie.chars().count() > MAX_POLECENIA {
@@ -2554,7 +2579,11 @@ pub fn analizuj_terminal(
         }
         return a;
     }
-    let (polecenia, zlozone) = match rozbierz(polecenie) {
+    let rozebrane = match jezyk {
+        Jezyk::Powloka => rozbierz(polecenie),
+        Jezyk::PowerShell => windows::rozbierz_powershell(polecenie).map(|p| (p, true)),
+    };
+    let (polecenia, zlozone) = match rozebrane {
         Ok(v) => v,
         Err(e) => {
             a.nieznane = true;
@@ -2571,13 +2600,16 @@ pub fn analizuj_terminal(
     let mut zmienne: Zmienne = HashMap::new();
     zmienne.insert("PWD".to_string(), cwd0.map(|s| s.to_string()));
     let mut w_potoku = false;
+    let mut odlozone: Vec<Option<String>> = Vec::new();
     for p in polecenia {
-        if let Some(k) = kasowania.as_mut() {
+        if jezyk == Jezyk::Powloka
+            && let Some(k) = kasowania.as_mut()
+        {
             kasowanie::kasowania_podstawien(&p, cwd.as_deref(), dom, k, glebokosc);
         }
         let mut slowa: Vec<Slowo> = p.slowa.clone();
         let mut przypisania: Vec<Slowo> = Vec::new();
-        while !slowa.is_empty() {
+        while jezyk == Jezyk::Powloka && !slowa.is_empty() {
             if slowa[0].czesci.is_empty() {
                 break;
             }
@@ -2603,6 +2635,9 @@ pub fn analizuj_terminal(
                 slowa.clear();
                 break;
             }
+            slowa.remove(0);
+        }
+        if jezyk == Jezyk::PowerShell && slowa.first().is_some_and(|s| s.surowe().eq_ignore_ascii_case("return")) {
             slowa.remove(0);
         }
         let mut cele: Vec<Arg> = Vec::new();
@@ -2635,7 +2670,8 @@ pub fn analizuj_terminal(
                         prog.truncate(nowa_len);
                     }
                 }
-                let argi: Vec<Arg> = slowa[1..].iter().flat_map(|s| argumenty(s, &zmienne, dom)).collect();
+                let mut argi: Vec<Arg> = slowa[1..].iter().flat_map(|s| argumenty(s, &zmienne, dom)).collect();
+                windows::przejscie(jezyk, &mut prog, &mut argi);
                 let (nowy_rodzaj, nowe_cele, niez) = klasyfikuj(&prog, goly, &argi);
                 rodzaj = nowy_rodzaj;
                 cele = nowe_cele;
@@ -2681,9 +2717,18 @@ pub fn analizuj_terminal(
                             zmienne.insert(t, None);
                         }
                     }
-                } else if rodzaj == "cd" && matches!(p.lacznik.as_str(), "" | ";" | "&&" | "||" | "\n") && !w_potoku {
+                } else if rodzaj == "cd"
+                    && (jezyk == Jezyk::PowerShell
+                        || (matches!(p.lacznik.as_str(), "" | ";" | "&&" | "||" | "\n") && !w_potoku))
+                {
+                    // w PowerShellu zmiana katalogu w potoku i w bloku { } zostaje po nich
                     let cel_cd = argi.first().and_then(|a| a.plaski());
-                    if prog == "popd" || cel_cd.as_deref() == Some("-") {
+                    if prog == "pushd" {
+                        odlozone.push(cwd.clone());
+                    }
+                    if prog == "popd" && jezyk != Jezyk::Powloka {
+                        cwd = odlozone.pop().flatten();
+                    } else if prog == "popd" || cel_cd.as_deref() == Some("-") || (argi.is_empty() && w_potoku) {
                         cwd = None;
                     } else if argi.is_empty() {
                         cwd = realna(dom, None, false, None);

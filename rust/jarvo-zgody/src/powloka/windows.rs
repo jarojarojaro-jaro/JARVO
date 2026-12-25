@@ -1,0 +1,259 @@
+//! Rozbiór kodu PowerShella na te same proste polecenia, które rozbiór powłoki daje strażnikowi kasowania.
+
+use super::{Arg, Jezyk, Polecenie, Rozbieracz, podciag, zaczyna, znajdz_znak};
+use crate::kasowanie::{parametr_ps, skrot_ps, wartosc_opcji};
+
+/// Tyle nawiasów w nawiasach czyta rozbiór; głębiej uznaje kod za nieczytelny, zanim skończy się stos.
+const MAX_NAWIASOW: usize = 60;
+
+// PowerShell przyjmuje też cudzysłowy drukarskie, wklejone z edytora tekstu
+const APOSTROFY: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}'];
+const CUDZYSLOWY: [char; 4] = ['"', '\u{201c}', '\u{201d}', '\u{201e}'];
+
+/// Bloki `{ … }` i nawiasy oddają swoje polecenia na tę samą listę, w kolejności wykonania: `ForEach-Object { A } | B`
+/// to `ForEach-Object`, `A`, `B`, a `A (B)` to `B`, `A`.
+pub(super) fn rozbierz_powershell(tekst: &str) -> Result<Vec<Polecenie>, String> {
+    let mut r = Rozbieracz::nowy(tekst);
+    r.powershell(0, 0)?;
+    Ok(z_jezykiem(r.polecenia, Jezyk::PowerShell))
+}
+
+fn z_jezykiem(mut polecenia: Vec<Polecenie>, jezyk: Jezyk) -> Vec<Polecenie> {
+    for p in &mut polecenia {
+        p.jezyk = jezyk;
+    }
+    polecenia
+}
+
+impl Rozbieracz {
+    /// Czyta od `i` do końca tekstu albo do `)` zamykającego nawias (`nawiasy` > 0) i oddaje jego miejsce.
+    fn powershell(&mut self, mut i: usize, nawiasy: usize) -> Result<usize, String> {
+        while let Some(&c) = self.tekst.get(i) {
+            let nastepny = self.tekst.get(i + 1).copied();
+            match c {
+                '`' if zaczyna(&self.tekst, i, "`\n") || zaczyna(&self.tekst, i, "`\r\n") => {
+                    self.zamknij_slowo();
+                    i += if nastepny == Some('\r') { 3 } else { 2 };
+                }
+                '`' => i = self.grawis(i),
+                _ if APOSTROFY.contains(&c) => i = self.apostrofy(i + 1)?,
+                _ if CUDZYSLOWY.contains(&c) => i = self.cudzyslow(i + 1, false, nawiasy)?,
+                '@' if !self.w_slowie
+                    && nastepny.is_some_and(|z| APOSTROFY.contains(&z) || CUDZYSLOWY.contains(&z)) =>
+                {
+                    i = self.blok_tekstu(i + 2, nawiasy)?;
+                }
+                '@' if nastepny == Some('(') => i = self.nawias(i, i + 1, nawiasy)?,
+                '$' => i = self.zmienna(i, nawiasy)?,
+                '(' => i = self.nawias(i, i, nawiasy)?,
+                ')' if nawiasy > 0 => {
+                    self.zamknij_polecenie(";")?;
+                    return Ok(i);
+                }
+                '#' if !self.w_slowie => i = znajdz_znak(&self.tekst, i, '\n').unwrap_or(self.tekst.len()),
+                '<' if nastepny == Some('#') => {
+                    while i < self.tekst.len() && !zaczyna(&self.tekst, i, "#>") {
+                        i += 1;
+                    }
+                    i += 2;
+                }
+                ' ' | '\t' | '\r' | '\u{a0}' => {
+                    self.zamknij_slowo();
+                    i += 1;
+                }
+                '=' if self.przypisanie_powershella() => i += 1,
+                '{' | '}' | ')' | ';' | '\n' => {
+                    self.zamknij_polecenie(";")?;
+                    i += 1;
+                }
+                '|' | '&' => {
+                    let lacznik = match (c, nastepny) {
+                        ('|', Some('|')) => "||",
+                        ('&', Some('&')) => "&&",
+                        ('|', _) => "|",
+                        _ => ";",
+                    };
+                    // `&` na początku polecenia wywołuje program o podanej nazwie, a puste polecenie znika
+                    self.zamknij_polecenie(lacznik)?;
+                    i += if lacznik == ";" { 1 } else { lacznik.len() };
+                }
+                '>' => i = self.przekierowanie(i, &[">>", ">&", ">"])?,
+                _ => {
+                    self.dodaj_znak('u', c);
+                    i += 1;
+                }
+            }
+        }
+        if nawiasy > 0 {
+            return Err("niezamknięty nawias".to_owned());
+        }
+        self.zamknij_polecenie("")?;
+        Ok(i)
+    }
+
+    /// `$x =`, `$x +=` i `[int]$x =` przed poleceniem: samo polecenie zaczyna się za znakiem równości.
+    fn przypisanie_powershella(&mut self) -> bool {
+        let pierwsze = self.biez.slowa.first().map_or(&self.czesci, |s| &s.czesci);
+        let zmienna = pierwsze.first().is_some_and(|(_, t)| t.starts_with(['$', '[']));
+        if zmienna {
+            self.biez = Polecenie::default();
+            self.czesci.clear();
+            self.w_slowie = false;
+        }
+        zmienna
+    }
+
+    /// Przekierowanie od `i`, także z numerem strumienia (`2>`, `*>`).
+    fn przekierowanie(&mut self, i: usize, operatory: &[&'static str]) -> Result<usize, String> {
+        let op = operatory
+            .iter()
+            .find(|o| zaczyna(&self.tekst, i, o))
+            .copied()
+            .unwrap_or(">");
+        match self.czesci.as_slice() {
+            [(_, t)] if t == "*" || t.chars().all(|z| z.is_ascii_digit()) => {
+                self.czesci.clear();
+                self.w_slowie = false;
+            }
+            _ => self.zamknij_slowo(),
+        }
+        if self.oczekuje.replace(op).is_some() {
+            return Err("dwa przekierowania".to_owned());
+        }
+        Ok(i + op.len())
+    }
+
+    fn grawis(&mut self, i: usize) -> usize {
+        if let Some(&z) = self.tekst.get(i + 1) {
+            self.dodaj_znak(
+                's',
+                match z {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    _ => z,
+                },
+            );
+        }
+        i + 2
+    }
+
+    fn apostrofy(&mut self, mut i: usize) -> Result<usize, String> {
+        self.dodaj('s', "");
+        while let Some(&c) = self.tekst.get(i) {
+            if APOSTROFY.contains(&c) {
+                if !self.tekst.get(i + 1).is_some_and(|z| APOSTROFY.contains(z)) {
+                    return Ok(i + 1);
+                }
+                i += 1;
+            }
+            self.dodaj_znak('s', c);
+            i += 1;
+        }
+        Err("niezamknięty cudzysłów".to_owned())
+    }
+
+    /// Napis w cudzysłowie od `i`; `blok` = `@"…"@`, który kończy się dopiero na początku linii.
+    fn cudzyslow(&mut self, mut i: usize, blok: bool, nawiasy: usize) -> Result<usize, String> {
+        self.dodaj('s', "");
+        while let Some(&c) = self.tekst.get(i) {
+            let nastepny = self.tekst.get(i + 1).copied();
+            if blok && zaczyna(&self.tekst, i, "\n\"@") {
+                return Ok(i + 3);
+            }
+            if !blok && CUDZYSLOWY.contains(&c) {
+                if !nastepny.is_some_and(|z| CUDZYSLOWY.contains(&z)) {
+                    return Ok(i + 1);
+                }
+                i += 1;
+            }
+            i = match c {
+                '`' => self.grawis(i),
+                '$' => self.zmienna(i, nawiasy)?,
+                _ => {
+                    self.dodaj_znak('s', c);
+                    i + 1
+                }
+            };
+        }
+        Err("niezamknięty cudzysłów".to_owned())
+    }
+
+    /// `@'…'@` i `@"…"@`: treść zaczyna się w następnej linii.
+    fn blok_tekstu(&mut self, i: usize, nawiasy: usize) -> Result<usize, String> {
+        let nowa = znajdz_znak(&self.tekst, i, '\n').ok_or("niezamknięty tekst @'…'@")?;
+        if CUDZYSLOWY.contains(&self.tekst[i - 1]) {
+            return self.cudzyslow(nowa, true, nawiasy);
+        }
+        let mut koniec = nowa;
+        while !zaczyna(&self.tekst, koniec, "\n'@") {
+            koniec = znajdz_znak(&self.tekst, koniec + 1, '\n').ok_or("niezamknięty tekst @'…'@")?;
+        }
+        self.dodaj('s', &podciag(&self.tekst, nowa, koniec));
+        Ok(koniec + 3)
+    }
+
+    /// Zmienna albo `$( … )` od `i`. Znane są tylko katalog domowy i bieżący, reszta to nieznana treść.
+    fn zmienna(&mut self, i: usize, nawiasy: usize) -> Result<usize, String> {
+        let koniec = match self.tekst.get(i + 1) {
+            Some('(') => return self.nawias(i, i + 1, nawiasy),
+            Some('{') => znajdz_znak(&self.tekst, i, '}').ok_or("niezamknięte ${")? + 1,
+            Some('$' | '?' | '^') => i + 2,
+            _ => {
+                let nazwa = |z: &char| z.is_alphanumeric() || matches!(z, '_' | ':');
+                i + 1 + self.tekst[i + 1..].iter().take_while(|z| nazwa(z)).count()
+            }
+        };
+        let t = podciag(&self.tekst, i, koniec);
+        match t.to_uppercase().as_str() {
+            "$" => self.dodaj_znak('s', '$'),
+            znana @ ("$HOME" | "$PWD") => self.dodaj('d', znana),
+            _ => self.dodaj('x', &t),
+        }
+        Ok(koniec)
+    }
+
+    /// Nawias od `otwarcie`: jego polecenia idą na listę przed bieżącym, a w słowie zostaje nieznana treść.
+    fn nawias(&mut self, i: usize, otwarcie: usize, nawiasy: usize) -> Result<usize, String> {
+        if nawiasy >= MAX_NAWIASOW {
+            return Err("za dużo nawiasów w nawiasach".to_owned());
+        }
+        let biez = std::mem::take(&mut self.biez);
+        let czesci = std::mem::take(&mut self.czesci);
+        let w_slowie = std::mem::take(&mut self.w_slowie);
+        let oczekuje = self.oczekuje.take();
+        let koniec = self.powershell(otwarcie + 1, nawiasy + 1)? + 1;
+        self.biez = biez;
+        self.czesci = czesci;
+        self.w_slowie = w_slowie;
+        self.oczekuje = oczekuje;
+        self.dodaj('x', &podciag(&self.tekst, i, koniec));
+        Ok(koniec)
+    }
+}
+
+/// Zmiana katalogu z PowerShella zapisana jak w powłoce: `cd`, `pushd` albo `popd` z samym celem.
+pub(super) fn przejscie(jezyk: Jezyk, prog: &mut String, argi: &mut Vec<Arg>) {
+    if jezyk != Jezyk::PowerShell {
+        return;
+    }
+    let nazwa = match prog.as_str() {
+        "cd" | "chdir" | "sl" | "set-location" => "cd",
+        "pushd" | "push-location" => "pushd",
+        "popd" | "pop-location" => "popd",
+        _ => return,
+    };
+    nazwa.clone_into(prog);
+    let mut cel = None;
+    let mut i = 0usize;
+    while let Some(a) = argi.get(i) {
+        i += 1;
+        match parametr_ps(a) {
+            Some((o, w)) if skrot_ps(&o, &["path", "literalpath", "lp"]) => cel = wartosc_opcji(w, argi, &mut i),
+            Some((o, None)) if "stackname".starts_with(&o) => i += 1,
+            Some(_) => {}
+            None => cel = Some(a.clone()),
+        }
+    }
+    *argi = cel.into_iter().collect();
+}
