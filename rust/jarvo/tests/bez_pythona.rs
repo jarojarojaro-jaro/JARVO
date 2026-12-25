@@ -76,11 +76,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "wspólne wyszukiwanie ścieżki Pythona Hermesa z current.json",
     ),
     (
-        "jarvo-logika-instalacji/src/infra_jarvo_tts_matcha.rs",
-        "Command::new(&self.python)",
-        "cienki styk modelu Matcha TTS (infra/bin/jarvo_tts_matcha_model.py)",
-    ),
-    (
         "jarvo-logika-instalacji/src/nadzorca.rs",
         "Command::new(python)",
         "pomocnik Hermesa (gateway.systemd_stop_mark) i legacy start.py dla aktualizacji ze starej wersji",

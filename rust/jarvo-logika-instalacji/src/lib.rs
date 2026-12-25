@@ -12,7 +12,6 @@ pub mod ekran;
 pub mod flota;
 pub mod grok;
 pub mod hermes;
-pub mod infra_jarvo_tts_matcha;
 pub mod instalator;
 pub mod jedna_tura;
 pub mod lekki_profil;
