@@ -2,21 +2,23 @@
 //! inaczej `komplet` bierze zielony wynik sprzed zmiany.
 #![cfg(unix)]
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Pliki, które noga rdzen `noga` uznaje za swoje.
-fn dotyczace(noga: &str, pliki: &[&str]) -> Vec<String> {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Wiersze, które wypisał `program` z zaimportowanym `scripts/testy.py`.
+fn testy_py(program: &str, argumenty: &[&str]) -> Vec<String> {
     let wynik = Command::new("python3")
-        .args([
-            "-c",
-            "import sys; sys.path.insert(0, 'scripts'); import testy; \
-             [print(p) for p in testy.dotyczace('rdzen', sys.argv[1], sys.argv[2:])]",
-            noga,
-        ])
-        .args(pliki)
-        .current_dir(repo)
+        .arg("-c")
+        .arg(format!(
+            "import sys; sys.path.insert(0, 'scripts'); import testy; {program}"
+        ))
+        .args(argumenty)
+        .current_dir(repo())
         .output()
         .unwrap();
     assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
@@ -25,6 +27,35 @@ fn dotyczace(noga: &str, pliki: &[&str]) -> Vec<String> {
         .lines()
         .map(str::to_owned)
         .collect()
+}
+
+/// Pliki, które noga rdzen `noga` uznaje za swoje.
+fn dotyczace(noga: &str, pliki: &[&str]) -> Vec<String> {
+    let program = "[print(p) for p in testy.dotyczace('rdzen', sys.argv[1], sys.argv[2:])]";
+    testy_py(program, &[&[noga], pliki].concat())
+}
+
+/// Push samych opisów nie ma nóg do puszczenia, a nowy przebieg na gałęzi `rust` przerywa ten, który buduje programy.
+/// Każdy inny plik dalej uruchamia rdzen.yml, więc obie listy muszą być te same.
+#[test]
+fn push_samych_opisow_nie_uruchamia_budowy() {
+    let workflow = fs::read_to_string(repo().join(".github/workflows/rdzen.yml")).unwrap();
+    let (_, dalej) = workflow
+        .split_once("paths-ignore: [")
+        .expect("push z samym docs/ przerywa budowę");
+    let (lista, _) = dalej.split_once(']').unwrap();
+    let mut pomijane: Vec<String> = lista
+        .split(',')
+        .map(|w| w.trim().trim_matches('"').replace("/**", "/*"))
+        .collect();
+    let mut opisy = testy_py("print('\\n'.join(dict(testy.CZESCI)['opisy'].split()))", &[]);
+    pomijane.sort();
+    opisy.sort();
+    assert_eq!(pomijane, opisy);
+    for noga in ["L64", "W64", "WARM", "MARM", "LARM"] {
+        let program = "print(*({'opisy'} & testy.NOGI['rdzen'][sys.argv[1]]), sep='\\n', end='')";
+        assert!(testy_py(program, &[noga]).is_empty(), "{noga}");
+    }
 }
 
 #[test]
