@@ -1129,6 +1129,28 @@ fn parsuj_sekwencje_liczbowa(s: &str) -> Option<(DuzaLiczba, DuzaLiczba, DuzaLic
     Some((a, b, krok))
 }
 
+/// `{01..10}`: gdy koniec ma zero wiodące, bash dopełnia zerami wszystkie liczby do szerokości dłuższego końca.
+fn szerokosc_z_zerami(srodek: &str) -> usize {
+    let konce = || srodek.split("..").take(2);
+    let z_zerem = |k: &str| {
+        let cyfry = k.trim_start_matches('-');
+        cyfry.len() > 1 && cyfry.starts_with('0')
+    };
+    if konce().any(z_zerem) {
+        konce().map(str::len).max().unwrap_or(0)
+    } else {
+        0
+    }
+}
+
+fn z_zerami(liczba: &DuzaLiczba, szerokosc: usize) -> String {
+    let tekst = liczba.to_decimal();
+    match tekst.strip_prefix('-') {
+        Some(cyfry) => format!("-{cyfry:0>0$}", szerokosc.saturating_sub(1)),
+        None => format!("{tekst:0>szerokosc$}"),
+    }
+}
+
 fn parsuj_zakres_liter(s: &str) -> Option<(u32, u32)> {
     let znaki: Vec<char> = s.chars().collect();
     if znaki.len() != 4
@@ -1290,11 +1312,12 @@ fn pierwsza_klamra_znaki(znaki: &[char]) -> Option<(usize, usize, Vec<String>)> 
                 if diff.cmp(&prog) != Ordering::Less {
                     return None;
                 }
+                let szerokosc = szerokosc_z_zerami(&srodek);
                 let mut wynik = Vec::new();
                 if a.cmp(&b) != Ordering::Greater {
                     let mut v = a.clone();
                     while v.cmp(&b) != Ordering::Greater {
-                        wynik.push(v.to_decimal());
+                        wynik.push(z_zerami(&v, szerokosc));
                         v = v.add_signed(&krok);
                         if wynik.len() > MAX_WARIANTOW + 1 {
                             break;
@@ -1303,7 +1326,7 @@ fn pierwsza_klamra_znaki(znaki: &[char]) -> Option<(usize, usize, Vec<String>)> 
                 } else {
                     let mut v = a.clone();
                     while v.cmp(&b) != Ordering::Less {
-                        wynik.push(v.to_decimal());
+                        wynik.push(z_zerami(&v, szerokosc));
                         v = v.sub_signed(&krok);
                         if wynik.len() > MAX_WARIANTOW + 1 {
                             break;

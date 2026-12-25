@@ -48,6 +48,21 @@ fn rozbior_polecen_powloki() {
         Some(vec!["${HOME}/a".to_string(), "${HOME}/b".to_string()])
     );
     assert_eq!(klamry("{a,", 0), None);
+    // zera wiodące jak w bashu: szerokość dłuższego końca, minus wlicza się do niej
+    for (wzor, wynik) in [
+        ("{01..3}", "01 02 03"),
+        ("d{08..11}", "d08 d09 d10 d11"),
+        ("{3..01}", "03 02 01"),
+        ("{-01..1}", "-01 000 001"),
+        ("{5..-05..5}", "005 000 -05"),
+        ("{-1..01}", "-1 00 01"),
+        ("{01..10..04}", "01 05 09"),
+        ("{-0..1}", "0 1"),
+        ("{8..11}", "8 9 10 11"),
+    ] {
+        let oczekiwane: Vec<String> = wynik.split(' ').map(str::to_owned).collect();
+        assert_eq!(klamry(wzor, 0), Some(oczekiwane), "{wzor}");
+    }
     assert!(sed_bezpieczny("1,20p"));
     assert!(sed_bezpieczny("/start/,/koniec/p;s|a|b|g"));
     assert!(!sed_bezpieczny("s/a/b/w plik"));
