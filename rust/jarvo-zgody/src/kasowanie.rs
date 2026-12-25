@@ -2511,14 +2511,15 @@ fn nasze_windows(lista: Vec<Proces>, ja: i64) -> Vec<(Proces, String)> {
         .filter(|p| nasz(p) || (python(p) && po_pid.get(&p.ppid).is_some_and(|r| nasz(r))))
         .map(|p| p.pid)
         .collect();
+    // Windows oddaje numer zakończonego rodzica nowemu procesowi, więc łańcuch rodziców może wrócić do siebie
+    let mut odwiedzone: HashSet<i64> = HashSet::new();
     let mut pid = ja;
-    while let Some(p) = po_pid.get(&pid).filter(|p| p.pid == ja || nasz(p) || python(p)) {
-        chronione.insert(pid);
-        if p.ppid == ja || p.ppid == pid {
-            break;
-        }
+    while let Some(p) = po_pid.get(&pid).filter(|p| p.pid == ja || nasz(p) || python(p))
+        && odwiedzone.insert(pid)
+    {
         pid = p.ppid;
     }
+    chronione.extend(odwiedzone);
     lista
         .into_iter()
         .filter(|p| chronione.contains(&p.pid))
@@ -3640,29 +3641,67 @@ mod testy {
         }
     }
 
+    /// Numery procesów, które `nasze_windows` chroni. Liczy je osobny wątek: pętla bez końca to błąd testu, nie zawieszony test.
+    fn chronione_pidy(lista: &[(i64, i64, &str)], ja: i64) -> Vec<i64> {
+        let lista: Vec<Proces> = lista
+            .iter()
+            .map(|(pid, ppid, program)| Proces {
+                pid: *pid,
+                ppid: *ppid,
+                pgid: -1,
+                nazwa: nazwa_programu(program),
+                program: (*program).to_owned(),
+                ..Default::default()
+            })
+            .collect();
+        let (nadaj, odbierz) = std::sync::mpsc::channel();
+        std::thread::spawn(move || nadaj.send(nasze_windows(lista, ja)));
+        let wynik = odbierz.recv_timeout(Duration::from_secs(20));
+        let mut pidy: Vec<i64> = wynik
+            .expect("nasze_windows nie kończy pracy")
+            .iter()
+            .map(|(p, _)| p.pid)
+            .collect();
+        pidy.sort_unstable();
+        pidy
+    }
+
+    #[test]
+    fn numer_rodzica_oddany_innemu_procesowi_nie_zapetla_sprawdzania() {
+        // 100 uruchomił nadzorcę 200 i skończył, a jego numer dostała brama, dziecko nadzorcy
+        let brama = [
+            (100, 200, "python.exe"),
+            (200, 100, "jarvo.exe"),
+            (300, 100, "python.exe"),
+            (400, 4, "notepad.exe"),
+        ];
+        assert_eq!(chronione_pidy(&brama, 300), [100, 200, 300]);
+        assert_eq!(chronione_pidy(&brama, 200), [100, 200]);
+        // dłuższy obieg, proces będący swoim rodzicem i brak procesu na liście
+        let obieg = [
+            (1, 3, "jarvo.exe"),
+            (2, 1, "python.exe"),
+            (3, 2, "hermes.exe"),
+            (9, 3, "python.exe"),
+        ];
+        assert_eq!(chronione_pidy(&obieg, 9), [1, 2, 3, 9]);
+        assert_eq!(chronione_pidy(&[(7, 7, "python.exe")], 7), [7]);
+        assert_eq!(chronione_pidy(&brama, 12345), [100, 200]);
+    }
+
     #[test]
     fn na_windows_chronione_sa_uslugi_jarva_i_przodkowie_agenta() {
-        let p = |pid: i64, ppid: i64, program: &str| Proces {
-            pid,
-            ppid,
-            pgid: -1,
-            nazwa: nazwa_programu(program),
-            program: program.to_owned(),
-            ..Default::default()
-        };
-        let lista = vec![
-            p(4, 0, "System"),
-            p(10, 4, "explorer.exe"),
-            p(20, 10, "jarvo.exe"),
-            p(21, 20, "python.exe"),
-            p(22, 21, "python3.12.exe"),
-            p(23, 22, "jarvo.exe"),
-            p(30, 10, "python.exe"),
-            p(40, 10, "notepad.exe"),
+        let lista = [
+            (4, 0, "System"),
+            (10, 4, "explorer.exe"),
+            (20, 10, "jarvo.exe"),
+            (21, 20, "python.exe"),
+            (22, 21, "python3.12.exe"),
+            (23, 22, "jarvo.exe"),
+            (30, 10, "python.exe"),
+            (40, 10, "notepad.exe"),
         ];
-        let mut pidy: Vec<i64> = nasze_windows(lista, 23).iter().map(|(p, _)| p.pid).collect();
-        pidy.sort_unstable();
-        assert_eq!(pidy, [20, 21, 22, 23]);
+        assert_eq!(chronione_pidy(&lista, 23), [20, 21, 22, 23]);
     }
 
     /// Polecenia, dla których strażnik zdecydował inaczej, niż trzeba.
