@@ -1579,3 +1579,40 @@ pub fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsa
     wynik.insert("pytania".to_owned(), Value::Array(pytania));
     Ok(Value::Object(wynik))
 }
+
+#[cfg(test)]
+mod testy_folderu {
+    use super::*;
+    use jarvo_fundament::testowe::Katalog;
+    use jarvo_skarbiec::skarbiec::{Skarbiec, sklej};
+    use serde_json::{Map, json};
+
+    #[test]
+    fn szukanie_w_folderze_widzi_notatke_spoza_czolowki_calego_skarbca() {
+        let kat = Katalog::nowy();
+        let (root, stan) = (kat.sciezka().join("knowledge"), kat.sciezka().join("state"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&stan).unwrap();
+        let sk = Skarbiec::nowy(&root, &stan).unwrap();
+        let fm = |typ: &str| Map::from_iter([("typ".to_owned(), json!(typ))]);
+        // 60 trafniejszych notatek z innego folderu nie może zasłonić jedynej z szukanego
+        for i in 0..60 {
+            let tresc = format!("# Hosting {i}\n\n**Hosting hosting hosting.**\n");
+            sk.zapisz_plik(&format!("projekty/hosting {i}"), &sklej(&fm("projekt"), &tresc)).unwrap();
+        }
+        let dluga = format!("# Strona\n\n**Ładna strona.**\n\n{}Hosting tani.\n", "Opis układu strony. ".repeat(40));
+        sk.zapisz_plik("inspiracje/strona", &sklej(&fm("inspiracja"), &dluga)).unwrap();
+        let mut ix = Indeks::nowy(sk).unwrap();
+        ix.odswiez(false, &mut |_: &str| {}).unwrap();
+        let opcje = Szukanie {
+            folder: Some("inspiracje"),
+            ..Szukanie::default()
+        };
+        let sciezki: Vec<String> = szukaj(&mut ix, "hosting", opcje)
+            .unwrap()
+            .iter()
+            .map(|w| w["sciezka"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(sciezki, ["inspiracje/strona"]);
+    }
+}

@@ -663,3 +663,30 @@ pub fn blok_przypomnienia(t: &Temat, q: &str) -> String {
     }
     out.join("\n")
 }
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use jarvo_fundament::testowe::Katalog;
+
+    #[test]
+    fn dziennik_ze_zmienionym_naglowkiem_nie_gubi_wpisow() {
+        let kat = Katalog::nowy();
+        let (root, stan) = (kat.sciezka().join("knowledge"), kat.sciezka().join("state"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&stan).unwrap();
+        let sk = Skarbiec::nowy(&root, &stan).unwrap();
+        let temat = "tematy/pamięć i mózg";
+        let pierwsza = vec!["- 2026-11-03 · Pomiar 1 dał 1001 trafień.".to_owned()];
+        let cel = odloz_do_dziennika(&sk, temat, "Pamięć i mózg", &pierwsza).unwrap().remove(0);
+        // właściciel przemianował sekcję w notatce miesiąca
+        let n = sk.wczytaj(&cel).unwrap();
+        sk.zapisz_plik(&cel, &sklej(&n.fm, &n.tresc.replace("## Wpisy\n", "## Starsze\n"))).unwrap();
+        let druga = vec!["- 2026-11-20 · Pomiar 2 dał 1002 trafienia.".to_owned()];
+        assert_eq!(odloz_do_dziennika(&sk, temat, "Pamięć i mózg", &druga).unwrap(), [cel.clone()]);
+        let tresc = sk.wczytaj(&cel).unwrap().tresc;
+        for linia in pierwsza.iter().chain(&druga) {
+            assert!(tresc.contains(linia.as_str()), "{linia}\n{tresc}");
+        }
+    }
+}
