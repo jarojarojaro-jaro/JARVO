@@ -82,7 +82,6 @@ def test_prosba_panelu_uruchamia_proces_bez_wiadomosci(skrzynka):
 
 def test_pelny_licznik_nie_wstrzymuje_wiadomosci(skrzynka):
     """24.12: `get_session_stats` przed `prompt` trzymał wiadomość 28 s, bo omp czytał zapisy wszystkich podagentów."""
-    (skrzynka.kat / "licznik.json").write_text("{}")
     skrzynka.wiadomosc()
     p = skrzynka.start()
     try:

@@ -3943,6 +3943,9 @@ impl<W: Swiat> SesjaRdzen<W> {
                 )]),
             )?;
             log(sw, &w, &format!("proces omp rpc {pid}"))?;
+            if !w_skrzynka(sw, &w)?.join(PLIK_LICZNIKA).exists() {
+                self.popraw_licznik(sw, |_| ())?;
+            }
             let id = rpc_wyslij(sw, &r, "get_state", empty_obj())?;
             {
                 let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -4359,16 +4362,15 @@ impl<W: Swiat> SesjaRdzen<W> {
         zapisz_json_atomowo(sw, &plik, zapis)
     }
 
-    /// Zmiana w `licznik.json`. Pierwszy zapis zaczyna od sumy z pliku sesji (`licznik`), a ta ma już bieżącą odpowiedź,
-    /// więc doliczać można tylko do istniejącego pliku.
-    fn popraw_licznik(&self, sw: &W, zaloz: bool, zmien: impl FnOnce(&mut Map<String, Value>)) -> Result<(), W::Blad> {
+    /// Zmiana w `licznik.json`. Pierwszy zapis zaczyna od sumy z pliku sesji (`licznik`); robi go start procesu omp, zanim
+    /// pójdzie wiadomość, bo później suma ma już odpowiedź, którą skrzynka dopiero doliczy.
+    fn popraw_licznik(&self, sw: &W, zmien: impl FnOnce(&mut Map<String, Value>)) -> Result<(), W::Blad> {
         let plik = w_skrzynka(sw, &self.w)?.join(PLIK_LICZNIKA);
         let dotad = fs::read(&plik)
             .ok()
             .and_then(|b| jarvo_fundament::json::z_bajtow(&b).ok());
         let mut licznik = match dotad {
             Some(Value::Object(l)) => l,
-            _ if !zaloz => return Ok(()),
             _ => match rdzen_licznik(sw, &self.w)? {
                 Value::Object(l) => l,
                 _ => return Ok(()),
@@ -4386,7 +4388,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         let Some(u) = get(wiadomosc, "usage").filter(|v| v.is_object()) else {
             return Ok(());
         };
-        self.popraw_licznik(sw, false, |l| {
+        self.popraw_licznik(sw, |l| {
             for (nasze, omp) in [
                 ("wejscie", "input"),
                 ("wyjscie", "output"),
@@ -4415,7 +4417,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         }
         let procent = zaokraglij(kontekst as f64 * 100.0 / okno as f64, 1);
         let model = self.model_stanu();
-        self.popraw_licznik(sw, true, |l| {
+        self.popraw_licznik(sw, |l| {
             l.insert("model".into(), Value::String(model));
             l.insert("kontekst".into(), Value::from(kontekst));
             l.insert("okno".into(), Value::from(okno));
