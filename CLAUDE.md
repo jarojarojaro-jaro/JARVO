@@ -41,6 +41,9 @@
   komputerze użytkownika poza katalogiem Jarva (PATH, autostart, pliki) tylko przez `rust/jarvo-logika-instalacji/src/zmiany_hosta.rs` (dziennik
   cofany przy `jarvo uninstall`). Wersja Hermesa tylko w `vendor/natywne.yaml` (sekcja `hermes`).
   Opis zmian instalacji w `docs/INSTALER.md`.
+- **Pythona w repo może tylko ubywać.** Nowy test i skrypt powstaje w Ruście, a poprawka starego pliku `.py` go nie
+  wydłuża; pilnuje tego `scripts/hooks/python-tylko-w-dol` przy każdym pushu i w `ci`. Wyjątek to łącznik obok
+  `plugin.yaml`, który ładuje Hermes.
 - Przed commitem raz: testy zmienionych części (`python -m pytest -q tests/<plik>`, `cargo test -p <skrzynia>`)
   i `JARVO_REPO=$PWD jarvo skrypt validate`; po czerwonym wyniku tylko to, co padło. Pełny zestaw idzie raz, na
   końcowym kodzie przed wdrożeniem, na maszynie bez działającej floty (na Windows i macOS z

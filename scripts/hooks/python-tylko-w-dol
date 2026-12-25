@@ -1,0 +1,25 @@
+#!/bin/sh
+# Pythona w repo może tylko ubywać: nowy plik albo choć jedna linia więcej wstrzymuje push, ci i wgranie.
+# Wyjątek sprawdza program, nie autor: łącznik, czyli plik obok plugin.yaml, który ładuje Hermes.
+#   python-tylko-w-dol [punkt odniesienia]     domyślnie miejsce odejścia od origin/main
+baza=${1:-$(git merge-base origin/main HEAD)} || { echo "python: brak origin/main, zrób git fetch" >&2; exit 1; }
+git rev-parse -q --verify "$baza^{commit}" >/dev/null || { echo "python: nie ma punktu odniesienia $baza" >&2; exit 1; }
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+wiersze() { git show "$1:$2" 2>/dev/null | wc -l | tr -d ' '; }
+bledy=$(git -c core.quotePath=false diff --no-renames --name-only --diff-filter=AMT "$baza" HEAD | while IFS= read -r plik; do
+  case $plik in
+    *.py|*.pyi|*.pyw|*.ipynb) ;;
+    *) git show "HEAD:$plik" 2>/dev/null | head -n 1 | LC_ALL=C grep -aq '^#!.*python' || continue ;;
+  esac
+  git cat-file -e "HEAD:$(dirname "$plik")/plugin.yaml" 2>/dev/null && continue
+  bylo=$(wiersze "$baza" "$plik"); jest=$(wiersze HEAD "$plik")
+  [ "$jest" -le "$bylo" ] || echo "  $plik: było $bylo, jest $jest"
+done)
+[ -z "$bledy" ] && exit 0
+{
+  echo "Pythona może tylko ubywać (decyzja JARO 25.12), a tu przybyło linii:"
+  echo "$bledy"
+  echo "Napisz to w Ruście: test w module obok kodu, skrypt jako jarvo skrypt."
+} >&2
+exit 1
