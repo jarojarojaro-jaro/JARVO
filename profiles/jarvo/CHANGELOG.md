@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Skrócony zapis w PowerShellu (`kill -n jarvo`) nie zabije już Jarva.
 - Folder z przecinkiem w nazwie („Kowalski, Jan”) jest chroniony przed kasowaniem z PowerShella i cmd tak samo jak każdy inny.
 - Strażnik czyta polecenia cmd tak jak cmd: `cd /d`, `&`, `if exist`, `call`, `for` i kod podany na wejściu nie ukrywają kasowania.
 - Strażnik widzi kasowanie w PowerShellu także w `ForEach-Object`, `try`, `Invoke-Expression` i po `Set-Location`.

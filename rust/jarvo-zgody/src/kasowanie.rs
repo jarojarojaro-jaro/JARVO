@@ -2062,9 +2062,12 @@ fn polecenie_windows(
                     .is_some_and(|(o, w)| (o.len() > 1 || w.is_some()) && skrot_ps(&o, PARAMETRY_REMOVE_ITEM))
         })
     };
+    // samo `-n` i `-i` może być opcją z Uniksa, ale w PowerShellu `kill` to zawsze Stop-Process
     let kill_windows = || {
         let mut parametry = argi.iter().filter_map(parametr_ps);
-        parametry.any(|(o, _)| matches!(o.as_str(), "name" | "processname" | "id" | "force"))
+        p.jezyk == Jezyk::PowerShell
+            || parametry
+                .any(|(o, w)| (o.len() > 1 || w.is_some()) && skrot_ps(&o, &["name", "processname", "id", "force"]))
     };
     if KASUJACE_WINDOWS.contains(&prog) || (prog == "rmdir" && rmdir_windows()) {
         usun_windows(prog, argi, p.jezyk, cwd, dom, wynik);
@@ -2072,6 +2075,12 @@ fn polecenie_windows(
         taskkill(argi, wynik);
     } else if ZABIJAJACE_WINDOWS.contains(&prog) || (prog == "kill" && kill_windows()) {
         stop_process(argi, wynik);
+        // pwsh na Linuksie i macOS woła tu `kill` z Uniksa (`kill -9 -1`)
+        let sygnal = argi.first().and_then(Arg::plaski);
+        let sygnal = sygnal.as_deref().and_then(|t| t.strip_prefix('-'));
+        if prog == "kill" && sygnal.is_some_and(|s| s == "s" || regex_sygnal().is_match(s).unwrap_or(false)) {
+            kill_cmd(argi, wynik);
+        }
     } else if prog == "cmd" {
         let mut opcje = argi.iter().enumerate();
         if let Some((i, przyklejony)) = opcje.find_map(|(i, a)| Some((i, kod_po_opcji_cmd(a)?))) {
@@ -3908,6 +3917,21 @@ mod testy {
                 "powershell -c \"spps -Force -ProcessName:notepad,hermes\"",
                 "powershell -c \"kill -Name:jarvo\"",
                 "powershell -c \"kill -Force -Name jarvo\"",
+                "powershell -c \"kill -n jarvo\"",
+                "powershell -c \"kill -n:jarvo\"",
+                "powershell -c \"kill -nam:jarvo\"",
+                "powershell -c \"kill -pr:jarvo\"",
+                "powershell -c \"kill -p jarvo\"",
+                "powershell -c \"kill -fo -n:jarvo\"",
+                "powershell -c \"kill -na jarvo\"",
+                "powershell -c \"spps -n jarvo\"",
+                "kill -nam:jarvo",
+                "kill -na jarvo",
+                &format!("powershell -c \"kill -i {ja}\""),
+                &format!("powershell -c \"kill {ja}\""),
+                &format!("pwsh -c \"kill -9 {ja}\""),
+                &format!("pwsh -c \"kill -s KILL {ja}\""),
+                "pwsh -c \"kill -9 -1\"",
                 &format!("pwsh -c 'Stop-Process -Force -Id:{ja}'"),
                 "taskkill /F /IM:jarvo.exe",
                 &format!("taskkill /PID:{ja} /F"),
@@ -3921,6 +3945,10 @@ mod testy {
                 "powershell -Command \"Stop-Process -ErrorAction:SilentlyContinue -Id:999999999\"",
                 "taskkill /IM:notepad.exe /F",
                 "kill -9 999999999",
+                "kill -n 9 999999999",
+                "powershell -c \"kill -n notepad\"",
+                "powershell -c \"kill -Id 999999999\"",
+                "pwsh -c \"kill -9 999999999\"",
             ],
         );
         assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
