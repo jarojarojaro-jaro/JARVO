@@ -21,6 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Value, json};
 use sha1::{Digest, Sha1};
 
+use crate::autostart::slowo_systemd;
 use crate::{manifest, odinstalowanie, srodowisko};
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa as truthy, tekst_pythona, wczytaj_json, zaokraglij};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst as sciezka_str, zlacz, zlacz_wiele};
@@ -4229,32 +4230,19 @@ pub fn nazwa_jednostki_systemd(u: &sciezki::Uklad) -> Result<String, BladL> {
     Ok(format!("jarvo-llama-{}.service", &hex[..8]))
 }
 
-fn shlex_quote(s: &str) -> String {
-    if s.is_empty() {
-        return "''".into();
-    }
-    let bezpieczny = s
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '@' | '%' | '+' | '=' | ':' | ',' | '.' | '/' | '-'));
-    if bezpieczny {
-        s.to_owned()
-    } else {
-        format!("'{}'", s.replace('\'', "'\"'\"'"))
-    }
-}
-
 pub fn tresc_jednostki_systemd(argv: &[String], katalog: &Path, nazwa_modelu: &str) -> String {
-    let cmd: Vec<String> = argv.iter().map(|a| shlex_quote(a)).collect();
+    let cmd: Vec<String> = argv.iter().map(|a| slowo_systemd(a, true)).collect();
     let cmd = cmd.join(" ");
     let opis = if nazwa_modelu.is_empty() {
         "Jarvo llama-server".to_owned()
     } else {
-        format!("Jarvo llama-server ({nazwa_modelu})")
+        format!("Jarvo llama-server ({})", nazwa_modelu.replace('%', "%%"))
     };
+    let katalog = sciezka_str(katalog);
     format!(
-        "[Unit]\nDescription={opis}\nAfter=network.target\n\n[Service]\nType=simple\nWorkingDirectory={}\nEnvironment=LD_LIBRARY_PATH={}\nExecStart={cmd}\nRestart=on-failure\nRestartSec=5\nTimeoutStopSec=30\n\n[Install]\nWantedBy=default.target\n",
-        sciezka_str(katalog),
-        sciezka_str(katalog)
+        "[Unit]\nDescription={opis}\nAfter=network.target\n\n[Service]\nType=simple\nWorkingDirectory={}\nEnvironment={}\nExecStart={cmd}\nRestart=on-failure\nRestartSec=5\nTimeoutStopSec=30\n\n[Install]\nWantedBy=default.target\n",
+        katalog.replace('%', "%%"),
+        slowo_systemd(&format!("LD_LIBRARY_PATH={katalog}"), false)
     )
 }
 
@@ -7737,6 +7725,23 @@ mod testy {
         assert_eq!(a.zabite.first(), Some(&(nasz.id() as i32)));
     }
 
+    #[test]
+    fn jednostka_systemd_ze_spacja_i_procentem_w_sciezce() {
+        let unit = tresc_jednostki_systemd(
+            &["/a b/100%/llama-server".into(), "-m".into(), "/a b/$x.gguf".into()],
+            Path::new("/a b/100%"),
+            "Model 50%",
+        );
+        for linia in [
+            "Description=Jarvo llama-server (Model 50%%)",
+            "WorkingDirectory=/a b/100%%",
+            "Environment=\"LD_LIBRARY_PATH=/a b/100%%\"",
+            "ExecStart=\"/a b/100%%/llama-server\" \"-m\" \"/a b/$$x.gguf\"",
+        ] {
+            assert!(unit.lines().any(|l| l == linia), "brak {linia}\n{unit}");
+        }
+    }
+
     fn sprzet(
         system: &str,
         arch: &str,
@@ -8856,7 +8861,7 @@ mod testy {
             "Model",
         );
         assert!(unit.contains("Restart=on-failure"));
-        assert!(unit.contains("ExecStart=/bin/llama-server --host 127.0.0.1"));
+        assert!(unit.contains("ExecStart=\"/bin/llama-server\" \"--host\" \"127.0.0.1\""));
         assert!(unit.contains("[Install]"));
         let (ok, opis) = uruchom_systemd(&mut a, &u, &["x".into()], Path::new("/tmp"), "M", &mut przerwanie).unwrap();
         assert!(!ok);
