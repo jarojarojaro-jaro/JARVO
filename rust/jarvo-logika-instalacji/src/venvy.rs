@@ -55,7 +55,7 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst as sciezka_tekst, z_nazwa, 
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
 use jarvo_fundament::skrot::{plik_hex, skrot_srodowiska};
 use jarvo_fundament::system;
-use jarvo_fundament::{proces, sprawdz_przerwanie};
+use jarvo_fundament::{Prawa, proces, sprawdz_przerwanie, usun_drzewo};
 
 /// Znacznik gotowego venvu (zapisany na końcu budowy).
 pub const ZNACZNIK: &str = ".jarvo-venv.json";
@@ -246,76 +246,6 @@ pub fn wpis_spisu(nazwa: &str, wpis: &Value, kat: &Path) -> Result<Value, Blad> 
     }
     mapa.insert("env".to_owned(), Value::Object(env));
     Ok(Value::Object(mapa))
-}
-
-fn odblokuj(p: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(p, fs::Permissions::from_mode(0o600))
-    }
-    #[cfg(windows)]
-    {
-        system::windows::ustaw_zapisywalne(p)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = p;
-        Ok(())
-    }
-}
-
-fn sprobuj_po_odblokowaniu(mut operacja: impl FnMut() -> io::Result<()>, sciezka: &Path) -> io::Result<()> {
-    match operacja() {
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied || system::odmowa_dostepu(&e) => {
-            odblokuj(sciezka)?;
-            operacja()
-        }
-        wynik => wynik,
-    }
-}
-
-fn usun_katalog(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> io::Result<()> {
-    let wpisy: Vec<fs::DirEntry> = match fs::read_dir(p) {
-        Ok(iter) => iter.collect::<io::Result<Vec<_>>>()?,
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied || system::odmowa_dostepu(&e) => {
-            odblokuj(p)?;
-            fs::read_dir(p)?.collect::<io::Result<Vec<_>>>()?
-        }
-        Err(e) => return Err(e),
-    };
-    for wpis in wpisy {
-        przerwanie()?;
-        let sciezka = wpis.path();
-        let meta = match fs::symlink_metadata(&sciezka) {
-            Ok(meta) => meta,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
-        };
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            sprobuj_po_odblokowaniu(|| fs::remove_file(&sciezka), &sciezka)?;
-        } else {
-            usun_katalog(&sciezka, przerwanie)?;
-        }
-    }
-    sprobuj_po_odblokowaniu(|| fs::remove_dir(p), p)
-}
-
-/// `shutil.rmtree(p, onexc=odblokuj)`: usuwa drzewo, w tym pliki tylko do odczytu.
-pub fn usun(p: &Path) -> Result<(), Blad> {
-    usun_z_przerwaniem(p, &mut || Ok(()))
-}
-
-/// Jak `usun`, z przerwaniem sprawdzanym przy każdym wpisie usuwanego drzewa.
-pub fn usun_z_przerwaniem(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
-    let meta = fs::symlink_metadata(p).map_err(|e| Blad::systemu(e, p))?;
-    if meta.file_type().is_symlink() {
-        return Err(Blad::komunikat(Rodzaj::System, "Cannot call rmtree on a symbolic link"));
-    }
-    if !meta.is_dir() {
-        return fs::read_dir(p).map(|_| ()).map_err(|e| Blad::systemu(e, p));
-    }
-    usun_katalog(p, przerwanie).map_err(|e| Blad::systemu(e, p))
 }
 
 fn pary_procesu() -> Vec<(String, String)> {
@@ -824,7 +754,7 @@ pub fn zainstaluj<E: From<Blad>>(
     }
     if kat.exists() {
         log(&format!("venv {nazwa}: resztka przerwanej instalacji, buduję od nowa"))?;
-        if let Err(blad) = usun_z_przerwaniem(&kat, &mut *przerwanie) {
+        if let Err(blad) = usun_drzewo(&kat, Prawa::Archiwum, &mut || sprawdz_przerwanie(przerwanie)) {
             if let Some(opis) = oserror_tekst(&blad) {
                 return Err(E::from(Blad::komunikat(
                     Rodzaj::Venv,
@@ -1072,22 +1002,6 @@ mod testy {
                 ..
             }
         ));
-    }
-
-    #[test]
-    fn usun_drzewo_i_brak_katalogu() {
-        let t = Katalog::nowy();
-        let k = t.sciezka().join("drzewo");
-        fs::create_dir_all(k.join("a").join("b")).unwrap();
-        fs::write(k.join("a").join("b").join("plik"), b"x").unwrap();
-        fs::write(k.join("inny"), b"y").unwrap();
-        usun(&k).unwrap();
-        assert!(!k.exists());
-        let blad = usun(&k).unwrap_err();
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::NotFound)
-        );
     }
 
     #[test]
@@ -1880,34 +1794,6 @@ fi
         );
         assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(czekaj_na_smierc(&[pid_z_pliku(&pid), pid_z_pliku(&dziecko)]));
-    }
-
-    #[test]
-    fn przerwanie_usuwania_drzewa() {
-        let t = Katalog::nowy();
-        let k = t.sciezka().join("drzewo");
-        fs::create_dir_all(k.join("a")).unwrap();
-        fs::write(k.join("a").join("1"), b"1").unwrap();
-        fs::write(k.join("a").join("2"), b"2").unwrap();
-        fs::write(k.join("b"), b"3").unwrap();
-        let mut wywolania = 0;
-        let mut przerwanie = || -> io::Result<()> {
-            wywolania += 1;
-            if wywolania == 2 {
-                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
-            } else {
-                Ok(())
-            }
-        };
-        let blad = usun_z_przerwaniem(&k, &mut przerwanie).unwrap_err();
-        assert_eq!(wywolania, 2);
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::Interrupted)
-        );
-        assert!(k.exists());
-        usun(&k).unwrap();
-        assert!(!k.exists());
     }
 
     #[test]
