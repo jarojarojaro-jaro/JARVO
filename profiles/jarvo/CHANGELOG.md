@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Konwerter oddaje plik dopiero po sprawdzeniu, że zeszły z niego metadane (np. miejsce zdjęcia); po nieudanej kontroli niczego nie zostawia.
 - Testy aplikacji na iPhone nie ruszają na starym kodzie, gdy zapis zmian w git się nie uda: widać przyczynę.
 - Gotowe kadry do sklepu z aplikacjami zostają, gdy nowy render się nie uda; podmiana następuje dopiero po udanym.
 - Zgoda na wdrożenie nie przejdzie, gdy Jarvo nie może przeczytać części plików: mówi, którego katalogu, zamiast go po cichu pominąć.
