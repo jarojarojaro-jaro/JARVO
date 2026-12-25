@@ -1,0 +1,55 @@
+# TYMCZASOWE: diagnoza i sprawdzenie O-I2 na macOS. Nie przenosić na main.
+name: tmp-mac-oi2
+
+on:
+  push:
+    branches: [mac-oi2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-mac-oi2
+  cancel-in-progress: true
+
+jobs:
+  proces:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: tmp-mac-oi2-${{ matrix.os }}-${{ github.sha }}
+          restore-keys: tmp-mac-oi2-${{ matrix.os }}-
+      - name: Testy proces
+        run: |
+          cd rust && cargo test -p jarvo-fundament --lib proces:: -- --nocapture
+      - name: Powtórzenia i niski priorytet macOS
+        run: |
+          cd rust
+          t="cargo test -q -p jarvo-fundament --lib proces::testy::zatrzymanie_programu -- --nocapture"
+          for i in 1 2 3 4 5; do echo "== zwykle $i"; $t; done
+          if [ "$RUNNER_OS" = macOS ]; then
+            for i in 1 2 3 4 5; do echo "== utility $i"; taskpolicy -c utility $t; done
+            for i in 1 2 3 4 5; do echo "== background $i"; taskpolicy -b $t; done
+          fi
+      - name: Test czerwony na starej petli (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cd rust
+          perl -pi -e 's/while start\.elapsed\(\) < limit \{/for _ in 0..limit.as_millis() \/ 10 {/ if $. < 150' jarvo-fundament/src/proces.rs
+          git diff --stat
+          if cargo test -q -p jarvo-fundament --lib proces::testy::zatrzymanie_programu; then echo "stara petla przeszla"; exit 1; fi
+          echo "stara petla: test czerwony, zgodnie z oczekiwaniem"
