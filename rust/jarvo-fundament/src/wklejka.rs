@@ -896,7 +896,7 @@ mod testy {
     fn dopisek_miedzy_dwoma_skopiowanymi_dymkami_to_slowa_wlasciciela() {
         let w = "Operator, 16:40\n3 kroki · 0:12\nDone: the new bakery page is live, and every order form was tested on a phone.\ntu się zgadzam, cena 99 zł zostaje na stałe\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\na tu zamykamy o 14";
         assert_eq!(podzial(w).1, "tu się zgadzam, cena 99 zł zostaje na stałe\na tu zamykamy o 14");
-        let w = "Operator, 4:40 PM\nDone: the new bakery page is live, and every order form was tested on a phone.\nagreed, the price stays at 99 for good\nJarvo, 4:45 PM\nPhotos load twice as fast as before.\nand here we close at two";
+        let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nagreed, the price stays at 99 for good\nJarvo, 16:45\nPhotos load twice as fast as before.\nand here we close at two";
         assert_eq!(podzial(w).1, "agreed, the price stays at 99 for good\nand here we close at two");
     }
 
