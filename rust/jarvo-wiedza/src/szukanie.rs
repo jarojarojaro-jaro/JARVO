@@ -760,12 +760,31 @@ fn dopuszczona(
     true
 }
 
-fn bm25(ix: &Indeks, zap: &str, ile: usize, zakres: &[String]) -> Result<Vec<(Wpis, f64)>, Blad> {
-    let (warunek, arg) = if zakres.is_empty() {
-        (String::new(), Vec::new())
-    } else {
-        warunek_zakresu(zakres)
-    };
+/// `folder` i `zrodla` zawężają już w bazie: po odcięciu do `ile` pasujące notatki spoza czołówki by przepadły.
+fn bm25(
+    ix: &Indeks,
+    zap: &str,
+    ile: usize,
+    zakres: &[String],
+    folder: Option<&str>,
+    zrodla: bool,
+) -> Result<Vec<(Wpis, f64)>, Blad> {
+    let mut warunki: Vec<String> = Vec::new();
+    let mut arg: Vec<String> = Vec::new();
+    let folder = folder.map(|f| vec![format!("{}/", f.trim_end_matches('/'))]);
+    for z in [zakres, folder.as_deref().unwrap_or(&[])] {
+        if !z.is_empty() {
+            let (w, a) = warunek_zakresu(z);
+            warunki.push(w);
+            arg.extend(a);
+        }
+    }
+    if !zrodla {
+        let (w, a) = warunek_zakresu(&POZA_WYSZUKIWANIEM.map(str::to_owned));
+        warunki.push(format!("NOT {w}"));
+        arg.extend(a);
+    }
+    let warunek = warunki.join(" AND ");
     let sql = format!(
         "SELECT rowid, bm25(fts, 0, 3.0, 2.0, 1.0, 1.5, {}) AS w FROM fts WHERE fts MATCH ?{} ORDER BY w",
         repr_float(WAGA_KLUCZY),
@@ -920,7 +939,7 @@ pub fn szukaj_i_tematy(
     let zap = zapytanie_ze_slow(&informacyjne);
     if !zap.is_empty() {
         let ile = opcje.limit.saturating_mul(6);
-        let mut kandydaci = bm25(ix, &zap, ile.saturating_add(zapas), opcje.zakres)?;
+        let mut kandydaci = bm25(ix, &zap, ile.saturating_add(zapas), opcje.zakres, folder, opcje.zrodla)?;
         if osobno {
             kandydaci = wyjmij_tematy(kandydaci, |x| x.0.sciezka.as_str(), &mut miejsca);
             kandydaci.truncate(ile);
