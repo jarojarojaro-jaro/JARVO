@@ -297,7 +297,31 @@ const POSPOLITE: [&str; 24] = [
 /// Zlecenie, które dotyka pieniędzy albo kasowania, nie idzie do agenta bez właściciela, choćby model tak uznał.
 static PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:(?:za|w|wy|o|do|s)?pła[cć]|(?:o|w|wy|do|przed)?płat|wykup|wpisow|abonament|subskryp|faktur|fundu|przelew|przela|przelej|kup(?:ić|ię|uj|no|isz|imy|ow)|zakup|doładuj|doładow|zasil|portfel|usdc|usdt|skasuj|kasow|usun|usuń)\w*|\d\s?(?:zł|pln|usd|eur|dol|(?:gbp|sol|eth|btc)\b|\$|€|£)|[$€£]\s?\d",
+        r"(?ix)\b(?:
+            (?:za|w|wy|o|do|s)?pła[cć]|(?:o|w|wy|do|przed)?płat|wpisow|abonament|subskryp|prenumerat|faktur|fundu|przelew
+            |przela|przelej|(?:wy|do|od|na)?kup(?:ić|ię|uj|no|isz|imy|ow|ien)|zakup|(?:za|do)m[óo]w|(?:za|do)mawia
+            |odn[óo]w|odnaw|przedłuż|(?:za)?rezerw|licencj|wynaj|najem|najm|dzierżaw|leasing|koszt|cen[aęy]\b|budżet|reklam|kampani
+            |doładuj|doładow|zasil|portfel|usdc|usdt|skasuj|kasow|usun|usuń
+            |buy|purchas|pay|paid|order|renew|subscri|rent(?:al|ing)?\b|leas(?:e|ing)|book(?:ing)?\b|licen[cs]e|invoice|fund|top\ ?up
+            |deposit|donat|spend|cost|price|fees?\b|wallet|budget|ads?\b|advert|campaign|checkout|credit\ card|delet|remove
+        )\w*
+        |\bplan\w*\ (?:pro|plus|max|premium|team|business)\b
+        |\d\s?(?:zł|pln|usd|eur|dol|(?:gbp|sol|eth|btc)\b|\$|€|£)|[$€£]\s?\d",
+    )
+    .expect("stały wzorzec")
+});
+/// Praca, którą agent umie zrobić sam, gdziekolwiek stoi w pytaniu. Pytanie bez takiego słowa zostaje u właściciela:
+/// o zakup da się zapytać na sto sposobów („Czy bierzemy większą maszynę?”), a pomyłka w tę stronę kosztuje tylko pytanie.
+static ROBI_AGENT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?ix)\b(?:
+            zapis|dopis|wpis|spis|pisa|napis|rejestr|zarejestr|zg[łl]o[sś]|zg[łl]asza|(?:z|roz|prze)?bud(?:ow|uj)|wys[łl]a|wysy[łl]a|wy[śs]l|(?:o)?publik
+            |klik|wype[łl]ni|doko[ńn]cz|sko[ńn]cz|szuka|poszuka|znale|gra[ćc]\b|gramy|wraca|wr[óo]ci|robi|zrobi|r[óo]b\b|strzel|startuj|wystart|uruch|odda[ćcj]
+            |zostaw|wchodz|wej[śs]|zlec|przydziel|rzuc|przej[śs]|u[żz]y|sprawd|zbada|testow|przetest|napraw|popraw|odpu|pomi[nńj]|zak[łl]ada|za[łl]o[żz]
+            |zmieni|doda|przenie|przygot|nagra|pobra|czeka|wstrzym|wznow|powt[óo]rz|t[łl]umacz|przet[łl]umacz|odpis|odpowie|kontyn|po[łl][ąa]cz|instal|zainstal|wgra|ustaw
+            |sign(?:ing)?\ (?:\w+\ )?up|register|appl(?:y|ies)|submit|enter|build|send|publish|post|write|draft|fix|repair|test|try|retry|run|start|launch|finish|complete
+            |search|find|check|use|skip|drop|wait|pause|resume|continue|translat|repl(?:y|ies)|answer|install|update|change|add|move|prepare|record|download|creat|set\ up
+        )\w*",
     )
     .expect("stały wzorzec")
 });
@@ -905,12 +929,17 @@ pub(crate) fn o_pieniadze(powod: &str, pytanie: &str) -> bool {
     matches!(powod, "platnosc" | "zakup") || PIENIADZE.is_match(pytanie)
 }
 
+/// Pytanie, które agent może rozstrzygnąć sam: o jego pracę albo instrukcje, a nie o pieniądze.
+fn dla_agenta(powod: &str, pytanie: &str) -> bool {
+    !o_pieniadze(powod, pytanie) && (ROBI_AGENT.is_match(pytanie) || O_INSTRUKCJACH.is_match(pytanie))
+}
+
 /// Czy pytanie naprawdę należy do właściciela. Model podaje powód, ale „cel” i „nieodwracalne” nadużywa: praca, którą
 /// wykonuje agent (zbudować, wysłać, zgłosić, zatwierdzić własną instrukcję), nie jest decyzją właściciela.
 pub(crate) fn nalezy_do_niego(powod: &str, pytanie: &str) -> bool {
     match powod {
         // o pieniądze lepiej zapytać raz za dużo, niż zapłacić bez pytania, obojętnie jaki powód podał model
-        _ if OSOBISTE.is_match(pytanie) || o_pieniadze(powod, pytanie) => true,
+        _ if OSOBISTE.is_match(pytanie) || !dla_agenta(powod, pytanie) => true,
         "gust" => GUST.is_match(pytanie) && !WYSYLKA.is_match(pytanie),
         "dane" => O_DANE.is_match(pytanie),
         "reka" => !PRACA_AGENTA.is_match(pytanie) && RUCH_REKA.is_match(pytanie),
@@ -1684,8 +1713,7 @@ pub fn przyjmij(
         let zasada = v.get("zasada").and_then(|z| numer(z, 'Z'));
         let pytanie = bez_myslnikow(pole(v, "pytanie"));
         if let (Some(w), Some(zasada)) = (wpis, zasada)
-            && !pytanie.is_empty()
-            && !PIENIADZE.is_match(&pytanie)
+            && dla_agenta("", &pytanie)
         {
             for (_, k) in wynik.karty.iter_mut().filter(|(_, k)| k.profil == w.profil) {
                 bez_osieroconych(k, std::slice::from_ref(&pytanie));
@@ -3522,6 +3550,42 @@ mod testy {
         assert_eq!(zamkniete("J1"), [(3, Stan::Odlozona)]);
         assert!(zamkniete("J2").is_empty(), "mówi o czym innym");
         assert!(zamkniete("J3").is_empty());
+    }
+
+    #[test]
+    fn zakup_bez_slowa_z_listy_zostaje_u_wlasciciela() {
+        for t in [
+            "Czy dokupić drugi serwer na przyszły miesiąc?",
+            "Czy zamówić 500 ulotek w drukarni na jutro?",
+            "Czy odnowić plan Pro na kolejny rok?",
+            "Czy przedłużyć licencję programu księgowego?",
+            "Czy zarezerwować stoisko na targach w marcu?",
+            "Czy wziąć domenę jarvo.app na dwa lata?",
+            "Czy bierzemy większą maszynę?",
+            "Czy uruchomić reklamy na Facebooku?",
+            "Czy wysłać zamówienie do drukarni?",
+            "Should we order 500 flyers for tomorrow?",
+            "Should we renew the Pro plan for another year?",
+            "Can I get a second server for next month?",
+            "Should I send the payment to the printer?",
+        ] {
+            for powod in ["cel", "nieodwracalne", "reka", "gust", "zapis", ""] {
+                assert!(nalezy_do_niego(powod, t), "{powod}: {t}");
+            }
+            // ta sama droga, gdy model od razu wpisze pytanie jako zlecenie
+            let w = [wpis("a", "jarvo-hacker", t)];
+            let o = format!(r#"{{"karty":[],"zlecenia":[{{"pytanie":"{t}","z":["W1"],"zasada":"Z1"}}]}}"#);
+            let z = przyjmij(&o, TERAZ, &w, &pelne(&w), &[], &[], None).unwrap().zlecenia;
+            assert!(z.is_empty(), "{t}");
+        }
+        for t in [
+            "Czy zapisać nas na Sarvam?",
+            "Czy Hacker ma budować projekt Zoo Winter Makeathon w święta?",
+            "Should Hacker sign us up for Sarvam?",
+            "Should I build the demo for Fireworks?",
+        ] {
+            assert!(!nalezy_do_niego("cel", t), "{t}");
+        }
     }
 
     #[test]

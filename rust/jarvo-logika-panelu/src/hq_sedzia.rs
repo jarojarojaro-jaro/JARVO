@@ -244,7 +244,7 @@ pub fn zastosuj(
                     // że już odpowiedział o pieniądzach, sędzia wnosi z jednego wspólnego słowa, więc pytanie zostaje
                     "agent" | "rozstrzygniete" if o_pieniadze(&p.powod, &p.t.pl) => return true,
                     // płatności, celu firmy i pism w jego imieniu sędzia nie oddaje agentowi
-                    "agent" if matches!(p.powod.as_str(), "dane" | "reka") || !nalezy_do_niego(&p.powod, &p.t.pl) => {
+                    "agent" if p.powod == "dane" || !nalezy_do_niego(&p.powod, &p.t.pl) => {
                         let zasada = lista(w, "z").iter().find_map(|z| numer(z, 'Z'));
                         let Some(zasada) = zasada.filter(|n| (1..=tlo.zasady.len()).contains(n)) else {
                             return true;
