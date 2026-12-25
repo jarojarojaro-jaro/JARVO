@@ -1451,6 +1451,7 @@ pub(super) fn petla(
 ) -> ! {
     let mut bledy = 0;
     let mut nie_przed = 0.0;
+    let (mut bledy_glownego, mut glowny_nie_przed) = (0, 0.0);
     loop {
         std::thread::sleep(Duration::from_secs(20));
         for p in archiwum.do_wyslania().unwrap_or_default() {
@@ -1460,6 +1461,20 @@ pub(super) fn petla(
             }
         }
         let teraz = archiwum.zegar();
+        if teraz >= glowny_nie_przed {
+            match archiwum.uloz_glowny(&mut zapytaj_model) {
+                Ok(false) => {}
+                Ok(true) => {
+                    bledy_glownego = 0;
+                    gotowe();
+                }
+                Err(e) => {
+                    log_hq!("jarvo-hq: {e}");
+                    glowny_nie_przed = teraz + PONOW_S * f64::from(1 << bledy_glownego);
+                    bledy_glownego = (bledy_glownego + 1).min(6);
+                }
+            }
+        }
         if teraz < nie_przed {
             continue;
         }
@@ -1473,9 +1488,6 @@ pub(super) fn petla(
         match archiwum.redaguj(teraz, bledy > 0, &mut zapytaj_model) {
             Ok(None) => {
                 bledy = 0;
-                if let Err(e) = archiwum.uloz_glowny(&mut zapytaj_model) {
-                    log_hq!("jarvo-hq: {e}");
-                }
                 gotowe();
             }
             Ok(Some(e)) => {
@@ -1528,6 +1540,16 @@ mod testy {
             db.execute(
                 "INSERT INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, jednorazowa) VALUES (?, 'jarvo-hacker', 'hacker', 'HACKER', ?, ?, ?)",
                 params![id, ts, tekst, przypomnienie],
+            )
+            .unwrap();
+        }
+
+        pub(super) fn wpis_zrodla(&self, id: &str, profil: &str, rodzaj: &str, ts: f64, tekst: &str) {
+            let mut wewn = self.a.blokada();
+            let db = self.a.baza(&mut wewn.db).unwrap();
+            db.execute(
+                "INSERT INTO raporty (id, profil, rodzaj, nazwa, ts, tekst) VALUES (?, ?, ?, 'X', ?, ?)",
+                params![id, profil, rodzaj, ts, tekst],
             )
             .unwrap();
         }

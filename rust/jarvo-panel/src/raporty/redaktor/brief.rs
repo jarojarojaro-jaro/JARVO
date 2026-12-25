@@ -93,12 +93,16 @@ impl Archiwum {
         teraz: f64,
     ) -> Result<Value, BladArchiwum> {
         let dzis = dzien_iso(teraz);
-        if let Some(b) = stan(db, "brief")?.filter(|b| b["dzien"] == json!(dzis)) {
+        if let Some(mut b) = stan(db, "brief")?.filter(|b| b["dzien"] == json!(dzis)) {
+            // skład jest stały, ale główny brief mógł przyjść albo dostać lepsze słowa po „Zaczynamy”
+            if let Some(w) = dzisiejszy_glowny(db, teraz)? {
+                b["glowny"] = self.glowny(db, &w)?;
+            }
             return Ok(b);
         }
         let raporty = self.z_doby(db, teraz)?;
         let polnoc = granice_dnia(teraz).0;
-        let glowny = raporty.iter().find(|r| r.rodzaj == GLOWNY && r.wpis.ts >= polnoc);
+        let glowny = dzisiejszy_glowny(db, teraz)?;
         let brakuje = self.brakuje(db, teraz)?;
         let komplet = glowny.is_some() && brakuje.is_empty() && {
             let czekaja: i64 = db.query_row(
@@ -154,7 +158,7 @@ impl Archiwum {
         }
         Ok(json!({
             "dzien": dzis, "od": teraz, "krok": null, "koniec": null, "ekrany": ekrany, "cisi": cisi, "brakuje": brakuje,
-            "glowny": glowny.map(|r| self.glowny(db, &r.wpis)).transpose()?,
+            "glowny": glowny.map(|w| self.glowny(db, &w)).transpose()?,
         }))
     }
 
@@ -247,7 +251,7 @@ impl Archiwum {
         Ok(move |s: &Sprawa| s.stan == Stan::Otwarta && od.is_some_and(|od| do_rana(s, od, teraz)))
     }
 
-    /// Prosi model o główny brief, gdy dzisiejszy raport Jarva jeszcze go nie ma.
+    /// Prosi model o główny brief, gdy dzisiejszy raport Jarva przeszedł już przez redaktora, a jeszcze go nie ma.
     pub(super) fn uloz_glowny(
         &self,
         pytaj: &mut dyn FnMut(&str, &str) -> Result<String, String>,
@@ -257,13 +261,15 @@ impl Archiwum {
         let dane = {
             let mut wewn = self.blokada();
             let db = self.baza(&mut wewn.db).map_err(blad)?;
-            let raporty = self.z_doby(db, teraz).map_err(blad)?;
-            let r = raporty
-                .into_iter()
-                .find(|r| r.rodzaj == GLOWNY && r.wpis.ts >= granice_dnia(teraz).0);
             let gotowy = stan(db, "brief_glowny").map_err(blad)?;
-            r.filter(|r| gotowy.is_none_or(|g| g["wpis"] != json!(r.wpis.id)))
-                .map(|r| Ok::<_, BladArchiwum>((r.wpis, sprawy(db, teraz)?)))
+            let przejrzany = |w: &Wpis| {
+                db.query_row("SELECT 1 FROM losy WHERE raport_id = ?", [&w.id], |_| Ok(()))
+                    .is_ok()
+            };
+            dzisiejszy_glowny(db, teraz)
+                .map_err(blad)?
+                .filter(|w| gotowy.is_none_or(|g| g["wpis"] != json!(w.id)) && przejrzany(w))
+                .map(|w| Ok::<_, BladArchiwum>((w, sprawy(db, teraz)?)))
                 .transpose()
                 .map_err(blad)?
         };
@@ -295,6 +301,27 @@ impl Archiwum {
         .map_err(blad)?;
         Ok(true)
     }
+}
+
+/// Dzisiejszy główny brief Jarva.
+fn dzisiejszy_glowny(db: &Connection, teraz: f64) -> Result<Option<Wpis>, BladArchiwum> {
+    Ok(db
+        .query_row(
+            "SELECT id, profil, nazwa, ts, tekst, jednorazowa FROM raporty WHERE rodzaj = ? AND ts >= ? AND ts <= ? \
+             ORDER BY ts DESC LIMIT 1",
+            params![GLOWNY, granice_dnia(teraz).0, teraz],
+            |r| {
+                Ok(Wpis {
+                    id: r.get(0)?,
+                    profil: r.get(1)?,
+                    nazwa: r.get(2)?,
+                    ts: r.get(3)?,
+                    tekst: r.get(4)?,
+                    przypomnienie: r.get(5)?,
+                })
+            },
+        )
+        .optional()?)
 }
 
 fn opis(k: &Karta) -> String {
@@ -365,6 +392,29 @@ mod testy {
             1,
             "skład nie zmienia się w trakcie"
         );
+    }
+
+    #[test]
+    fn glowny_brief_dochodzi_po_starcie_i_po_bledzie_modelu() {
+        let p = Proba::nowa();
+        let t = o(&p, 8.1);
+        p.wpis("w0", t - 60.0, "Wszystko działa.", false);
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        p.a.krok_briefu(0, false).unwrap();
+        let glowny = || p.a.aktualizacje().unwrap()["brief"]["glowny"].clone();
+        assert!(glowny().is_null());
+        let t = o(&p, 8.2);
+        p.wpis_zrodla("g", "jarvo", GLOWNY, t - 60.0, "SEDNO: flota zamknęła 74 zadania i nic nie stoi.");
+        assert_eq!(glowny()["wpis"], "g", "przyszedł po „Zaczynamy”");
+        let mut dobry = |_: &str, _: &str| {
+            Ok(r#"{"zdania":[{"z":"flota zamknęła 74 zadania","pl":"Agenci skończyli 74 zadania.","en":"Agents finished 74 tasks."}],"plan":[]}"#.to_owned())
+        };
+        assert!(!p.a.uloz_glowny(&mut dobry).unwrap(), "najpierw przegląda go redaktor");
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        assert!(p.a.uloz_glowny(&mut |_, _| Err("limit".to_owned())).is_err());
+        assert!(p.a.uloz_glowny(&mut dobry).unwrap());
+        assert_eq!(glowny()["zdania"][0]["en"], "Agents finished 74 tasks.");
+        assert!(!p.a.uloz_glowny(&mut dobry).unwrap(), "raz na raport");
     }
 
     #[test]
