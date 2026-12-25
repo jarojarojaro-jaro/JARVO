@@ -73,7 +73,8 @@ def test_prosba_panelu_uruchamia_proces_bez_wiadomosci(skrzynka):
         skrzynka.wiadomosc()
         czekaj(lambda: list((skrzynka.kat / "zrobione").glob("*.json")))
         assert skrzynka.polecenia().count("prompt") == 1
-        assert len((skrzynka.omp / "argv.jsonl").read_text().splitlines()) <= 2, "ten sam proces, bez drugiego startu"
+        starty = [w for w in (skrzynka.omp / "argv.jsonl").read_text().splitlines() if '"--mode"' in w]
+        assert len(starty) == 1, "ten sam proces, bez drugiego startu"      # `usage` to odczyt limitów, nie sesja
     finally:
         os.killpg(p.pid, signal.SIGKILL)             # skrzynka razem z atrapą omp
         p.wait(20)
