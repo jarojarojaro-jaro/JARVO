@@ -889,6 +889,19 @@ fn zapisz_zgode_platnosci(
     Ok(zgoda)
 }
 
+/// Kliknięcie, którego panel nie przekazał agentowi: zgoda znika z pliku, bo Komputer czyta go sam i zapłaciłby bez
+/// zlecenia. Zostaje zgoda już użyta.
+fn wycofaj_zgode(dane: &Path, id: &str) -> Result<(), BladZgody> {
+    let _blokada = zablokuj_plik(dane)?;
+    let mut zgody = czytaj_zgody(dane)?;
+    let bylo = zgody.len();
+    zgody.retain(|z| z.get("id").and_then(Value::as_str) != Some(id) || z.get("uzyta_at") != Some(&Value::Null));
+    if zgody.len() == bylo {
+        return Ok(());
+    }
+    zapisz_plik_zgod(dane, &zgody)
+}
+
 fn zgoda_ze_zrodla(dane: &Path, zrodlo: &str) -> Result<Option<Map<String, Value>>, BladZgody> {
     let zgody = czytaj_zgody(dane)?;
     Ok(zgody
@@ -2364,7 +2377,25 @@ fn decyzja_sync(
         out.insert("wpis".to_owned(), wpis_id);
         return Ok(Value::Object(out));
     }
-    let wynik = przekaz_zgode(stan, &db, wid, &zgoda, &odbiorca_pracy, &slad)?;
+    let wynik = match przekaz_zgode(stan, &db, wid, &zgoda, &odbiorca_pracy, &slad) {
+        Ok(wynik) => wynik,
+        Err(blad) => {
+            let id = zgoda.get("id").and_then(Value::as_str).unwrap_or("");
+            // wpis w rozmowie znaczy, że agent dostał zgodę, a zawiodło dopiero coś po zapisie
+            if !matches!(db.wpis_po_kluczu_baza(db.polaczenie(), wid, id), Ok(Some(_))) {
+                wycofaj_zgode(home, id)
+                    .map_err(|_| BladAkcji::Http(crate::blad(409, "zapis_zgody", ZAPIS_ZGODY_PL, ZAPIS_ZGODY_EN)))?;
+                // bez zgody w pliku ślad niczego nie odtworzy, a właściciel ma zobaczyć powód odrzucenia
+                if let Err(e) = z_systemem(|k| db.usun_meta(k, &slad)) {
+                    log_hq!(
+                        "jarvo-hq: ślad kliknięcia płatności został w bazie: {}",
+                        blad_sqlite_tekst(e)
+                    );
+                }
+            }
+            return Err(blad);
+        }
+    };
     let przebiegi = wynik
         .get("przebiegi")
         .and_then(Value::as_array)
@@ -2462,20 +2493,134 @@ mod testy {
         assert!(parsuj_json_python(br#"{"a":{"b":1,"b":2}}"#).is_none());
     }
 
+    fn stan_w(home: &Path) -> Stan {
+        std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+        let hub = crate::strumien::Hub::default();
+        let (_, lokalne) = crate::lokalne::router(home.to_owned(), hub.clone());
+        let brama = crate::brama::Brama::z_profilami(home.to_owned());
+        Stan {
+            rej: crate::rejestr::Rejestr::nowy(home.to_owned(), hub, brama, lokalne),
+            jarvo_dir: Arc::new(home.join("jarvo")),
+            zapis: Arc::default(),
+        }
+    }
+
+    /// Kliknięcie „Zgadzam się” odrzucone po zapisie zgody: nie zostaje ani zgoda, ani ślad, z którego restart panelu
+    /// odtwarza wpis. Kliknięcie, przy którym panel nie zapisał wiadomości, można powtórzyć.
+    #[tokio::test]
+    async fn odrzucone_klikniecie_nie_zostawia_zgody() {
+        const SKLEP: &str = "sklep.example.com";
+        for (kod, status) in [("zmiana_rozmowy", 409), ("inny_adresat", 409), ("zapis_wysylki", 503)] {
+            let dom = tempfile::tempdir().unwrap();
+            let home = dom.path().to_path_buf();
+            let stan = stan_w(&home);
+            let flota = home.join("plugins/jarvo-hq/dashboard");
+            std::fs::create_dir_all(&flota).unwrap();
+            std::fs::write(flota.join("fleet.json"), r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
+            let profil = home.join("profiles/jarvo");
+            std::fs::create_dir_all(&profil).unwrap();
+            let sesje = rusqlite::Connection::open(profil.join("state.db")).unwrap();
+            sesje
+                .execute_batch(concat!(
+                    include_str!("../../../tests/data/hermes_state_schema.sql"),
+                    "\nINSERT INTO sessions (id, source, started_at) VALUES ('s1', 'api_server', 0);"
+                ))
+                .unwrap();
+            sesje
+                .execute(
+                    "INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s1', 'assistant', ?, ?)",
+                    rusqlite::params![format!("[[zgoda-platnosc: 49 zł | {SKLEP}]]"), czas_systemowy() - 5.0],
+                )
+                .unwrap();
+            let db = crate::rozmowy::baza(&home).unwrap();
+            let mut watek = z_systemem(|k| {
+                let w = db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)?;
+                db.ustaw_sesje(
+                    k,
+                    w["id"].as_str().unwrap(),
+                    "jarvo",
+                    "s1",
+                    "rozmowa",
+                    "start",
+                    None,
+                    false,
+                )?;
+                Ok(w)
+            })
+            .unwrap();
+            let wid = wartosc_jako_napis(&watek["id"]);
+            let re = zbuduj_re_sciezek(&home);
+            let mut kontekst = KontekstRozmow::nowy(&home, &db, db.polaczenie(), &re, false);
+            let os_ = hq_scalanie::os_watku(&mut kontekst, &PAMIECI, &wid, None, None, 50, PlikArg::Funkcja).unwrap();
+            let body = ZgodaPlatnosciBody {
+                pozycja: wartosc_jako_napis(&os_["pozycje"][0]["id"]),
+                kwota: "49 zł".to_owned(),
+                odbiorca: SKLEP.to_owned(),
+            };
+            let zrodlo = format!("{wid}:{}", body.pozycja);
+            let mut adresat = "jarvo";
+            let baza = rusqlite::Connection::open(home.join("jarvo/state/rozmowy.db")).unwrap();
+            match kod {
+                // wpis między zapamiętaniem końca rozmowy a przekazaniem zgody
+                "zmiana_rozmowy" => z_systemem(|k| {
+                    db.zapamietaj_koniec_watku(k, &wid, &slad_klikniecia(&zrodlo, adresat, "49 zł", SKLEP))?;
+                    let puste = Map::new();
+                    db.dodaj_wpis(k, &wid, "system", "x", "", &[], "jarvo", &[], &[], &puste, None, None)
+                })
+                .map(drop)
+                .unwrap(),
+                "inny_adresat" => {
+                    adresat = "jarvo-web";
+                    watek.insert("koordynator".to_owned(), Value::String(adresat.to_owned()));
+                }
+                _ => baza
+                    .execute_batch(
+                        "CREATE TRIGGER awaria BEFORE INSERT ON wpisy BEGIN SELECT RAISE(ABORT, 'awaria'); END",
+                    )
+                    .unwrap(),
+            }
+            let Err(BladAkcji::Http(odp)) = decyzja_sync(&stan, &wid, &watek, &body, false) else {
+                panic!("{kod}: kliknięcie przeszło");
+            };
+            assert_eq!(odp.status().as_u16(), status);
+            let tresc = axum::body::to_bytes(odp.into_body(), 1 << 16).await.unwrap();
+            assert!(String::from_utf8_lossy(&tresc).contains(kod), "{kod}: {tresc:?}");
+
+            assert!(
+                znajdz_zgode_platnosci(&home, None, None).is_none(),
+                "{kod}: ważna zgoda na dysku"
+            );
+            assert!(
+                matches!(czytaj_zgody(&home), Ok(z) if z.is_empty()),
+                "{kod}: zepsuty rejestr"
+            );
+            let slad = slad_klikniecia(&zrodlo, adresat, "49 zł", SKLEP);
+            assert_eq!(
+                db.meta(db.polaczenie(), &slad, None).unwrap(),
+                None,
+                "{kod}: ślad w bazie"
+            );
+            baza.execute_batch("DROP TRIGGER IF EXISTS awaria").unwrap();
+            odzyskaj_zgody(&stan.rej).unwrap();
+            let wpisy = db.wpisy(db.polaczenie(), &wid, None, None, 50).unwrap();
+            assert!(wpisy.iter().all(|w| w["rodzaj"] != "wlasciciel"), "{kod}: {wpisy:?}");
+
+            if kod == "zapis_wysylki" {
+                assert!(
+                    decyzja_sync(&stan, &wid, &watek, &body, false).is_ok(),
+                    "ponowne kliknięcie"
+                );
+                assert!(znajdz_zgode_platnosci(&home, Some(SKLEP), None).is_some());
+            }
+        }
+    }
+
     /// Nowsza wiadomość właściciela jest w połowie zapisu, gdy panel przekazuje zgodę agentowi.
     #[test]
     fn zgoda_nie_idzie_do_agenta_po_nowszej_wiadomosci() {
         let dom = tempfile::tempdir().unwrap();
         let home = dom.path().to_path_buf();
-        std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
-        let hub = crate::strumien::Hub::default();
-        let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
-        let brama = crate::brama::Brama::z_profilami(home.clone());
-        let stan = Stan {
-            rej: crate::rejestr::Rejestr::nowy(home.clone(), hub, brama, lokalne),
-            jarvo_dir: Arc::new(home.join("jarvo")),
-            zapis: Arc::default(),
-        };
+        let stan = stan_w(&home);
         let db = crate::rozmowy::baza(&home).unwrap();
         let watek = z_systemem(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
         let wid = wartosc_jako_napis(&watek["id"]);
