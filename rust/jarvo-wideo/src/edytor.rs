@@ -24,8 +24,10 @@ use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::parsuj;
 use jarvo_fundament::przenosne::{self, Blokada, Zamek};
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::wzor_py;
 
 pub const VIDEO_EXT: [&str; 5] = [".mp4", ".webm", ".mov", ".mkv", ".m4v"];
 pub const IMAGE_EXT: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
@@ -828,21 +830,7 @@ fn nazwa_typu(v: &Dane) -> &'static str {
 
 fn parsuj_float(s: &str) -> Result<f64, Blad> {
     let t = system::py_strip(s);
-    let maly = t.to_lowercase();
-    let (znak, reszta) = if let Some(r) = maly.strip_prefix('-') {
-        (-1.0, r)
-    } else if let Some(r) = maly.strip_prefix('+') {
-        (1.0, r)
-    } else {
-        (0.0, maly.as_str())
-    };
-    if reszta == "inf" || reszta == "infinity" {
-        return Ok(znak * f64::INFINITY);
-    }
-    if znak == 0.0 && reszta == "nan" {
-        return Ok(f64::NAN);
-    }
-    t.parse::<f64>().map_err(|_| {
+    parsuj::<f64>(t).ok_or_else(|| {
         Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!("could not convert string to float: {}", system::repr_napisu(s)),
@@ -1621,11 +1609,11 @@ static RE_SILENCE_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"silence_e
 static RE_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
 static RE_BLOK_SRT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n\s*\n").unwrap());
 static RE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w+").unwrap());
-static RE_NIE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\w]").unwrap());
-static RE_NAZWA_PLIKU: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\w-]+").unwrap());
+static RE_NIE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"[^\w]")).unwrap());
+static RE_NAZWA_PLIKU: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"[^\w-]+")).unwrap());
 static RE_FONT_FAMILY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"font-family: "([^"]+)""#).unwrap());
 static RE_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"url\(([\w.-]+)\)").unwrap());
-static RE_RMS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"RMS_level=(\S+)").unwrap());
+static RE_RMS: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"RMS_level=(\S+)")).unwrap());
 static RE_SZUM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?)").unwrap());
 static RE_POMIAR: LazyLock<Regex> =
@@ -7263,8 +7251,14 @@ pub fn dzwiek_do_filmu(root: Option<&Path>, id_: &str, film: &Path) -> Result<Pa
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).map_err(|e| Blad::systemu(e, parent))?;
         }
-        let dane = fs::read(&src).map_err(|e| Blad::systemu(e, &src))?;
-        przenosne::zapisz_atomowo(&dest, &dane, None, 40)?;
+        let tmp = z_nazwa(&dest, &format!(".{}.{}.part", nazwa_sciezki(&dest), losowy_hex(8)));
+        let wynik = fs::File::open(&src)
+            .and_then(|mut we| io::copy(&mut we, &mut fs::File::create(&tmp)?))
+            .and_then(|_| zamien(&tmp, &dest));
+        if let Err(e) = wynik {
+            let _ = fs::remove_file(&tmp);
+            return Err(Blad::systemu2(e, &src, &dest));
+        }
     }
     Ok(dest)
 }
@@ -7323,17 +7317,14 @@ pub fn lektor_cel(film: &Path, tekst: &str, glos: &str, tempo: &str) -> PathBuf 
     ))
 }
 
-/// `tempo_tts(v)`.
-pub fn tempo_tts(v: &Dane) -> String {
+/// `tempo_tts(v)`; `None` dla nieskończoności (w Pythonie `OverflowError`).
+pub fn tempo_tts(v: &Dane) -> Option<String> {
     let tekst = v.tekst();
-    let s = system::py_strip(&tekst).trim_end_matches('%').to_owned();
-    let s = if s.is_empty() { "0".to_owned() } else { s };
-    let mut n = match s.parse::<f64>() {
-        Ok(f) => zaokraglij_do_int(f),
-        Err(_) => 0,
-    };
-    n = n.clamp(-50, 50);
-    if n >= 0 { format!("+{n}%") } else { format!("{n}%") }
+    let x = parsuj::<f64>(system::py_strip(&tekst).trim_end_matches('%')).unwrap_or(0.0);
+    if x.is_infinite() {
+        return None;
+    }
+    Some(format!("{:+}%", zaokraglij_do_int(x).clamp(-50, 50)))
 }
 
 /// `nagranie_cel(film, now)`.
@@ -10188,19 +10179,39 @@ mod testy {
     /// Te same liczby co test „karaoke idzie z mową” w tests/js/hq_front.test.cjs.
     #[test]
     fn remap_times_przenosi_slowa_karaoke() {
-        let p0 = d(r#"{"clips":[{"id":"a","src":"f.mp4","in":0,"out":10,"speed":1},{"id":"b","src":"f.mp4","in":10,"out":20,"speed":1}],
-            "texts":[{"id":"t1","start":12,"end":14,"text":"raz dwa trzy","words":[[0,0.5,"raz"],[0.8,1.2,"dwa"],[1.4,1.9,"trzy"]]}],"audio":[],"notes":[]}"#);
+        let p0 = d(
+            r#"{"clips":[{"id":"a","src":"f.mp4","in":0,"out":10,"speed":1},{"id":"b","src":"f.mp4","in":10,"out":20,"speed":1}],
+            "texts":[{"id":"t1","start":12,"end":14,"text":"raz dwa trzy","words":[[0,0.5,"raz"],[0.8,1.2,"dwa"],[1.4,1.9,"trzy"]]}],"audio":[],"notes":[]}"#,
+        );
         for (klip, start, koniec, slowa) in [
-            (r#"{"id":"b","src":"f.mp4","in":10,"out":20,"speed":2}"#, 11.0, 12.0, [[0.0, 0.25], [0.4, 0.6], [0.7, 0.95]]),
-            (r#"{"id":"b","src":"f.mp4","in":10,"out":20,"speed":0.5}"#, 14.0, 18.0, [[0.0, 1.0], [1.6, 2.4], [2.8, 3.8]]),
-            (r#"{"id":"b","src":"f.mp4","in":13,"out":20,"speed":1}"#, 10.0, 11.0, [[0.0, 0.0], [0.0, 0.2], [0.4, 0.9]]),
+            (
+                r#"{"id":"b","src":"f.mp4","in":10,"out":20,"speed":2}"#,
+                11.0,
+                12.0,
+                [[0.0, 0.25], [0.4, 0.6], [0.7, 0.95]],
+            ),
+            (
+                r#"{"id":"b","src":"f.mp4","in":10,"out":20,"speed":0.5}"#,
+                14.0,
+                18.0,
+                [[0.0, 1.0], [1.6, 2.4], [2.8, 3.8]],
+            ),
+            (
+                r#"{"id":"b","src":"f.mp4","in":13,"out":20,"speed":1}"#,
+                10.0,
+                11.0,
+                [[0.0, 0.0], [0.0, 0.2], [0.4, 0.9]],
+            ),
         ] {
             let mut p1 = p0.clone();
             let a = p0.get("clips").and_then(Dane::as_lista).unwrap()[0].clone();
             p1.set("clips", Dane::List(vec![a, d(klip)]));
             let out = remap_times(&p0, &p1);
             let t = &out.get("texts").and_then(Dane::as_lista).unwrap()[0];
-            assert_eq!((float_or(t.get("start"), -1.0), float_or(t.get("end"), -1.0)), (start, koniec));
+            assert_eq!(
+                (float_or(t.get("start"), -1.0), float_or(t.get("end"), -1.0)),
+                (start, koniec)
+            );
             let w: Vec<[f64; 2]> = (t.get("words").and_then(Dane::as_lista).unwrap().iter())
                 .map(|w| w.jako_lista().unwrap())
                 .map(|w| [float_or(w.first(), -1.0), float_or(w.get(1), -1.0)])
@@ -11168,9 +11179,10 @@ mod testy {
 
     #[test]
     fn test_tempo_tts() {
-        assert_eq!(tempo_tts(&Dane::Str("+10%".to_owned())), "+10%");
-        assert_eq!(tempo_tts(&Dane::Str("70".to_owned())), "+50%");
-        assert_eq!(tempo_tts(&Dane::Str("x".to_owned())), "+0%");
+        assert_eq!(tempo_tts(&Dane::Str("+10%".to_owned())).unwrap(), "+10%");
+        assert_eq!(tempo_tts(&Dane::Str("70".to_owned())).unwrap(), "+50%");
+        assert_eq!(tempo_tts(&Dane::Str("x".to_owned())).unwrap(), "+0%");
+        assert_eq!(tempo_tts(&Dane::Str("inf".to_owned())), None);
     }
 
     #[test]

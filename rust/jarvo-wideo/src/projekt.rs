@@ -4303,7 +4303,7 @@ fn cmd_lektor(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
         Some(t) => Dane::Str(t),
         None => Dane::Null,
     };
-    let tempo = edytor::tempo_tts(&tempo_dane);
+    let tempo = edytor::tempo_tts(&tempo_dane).unwrap_or_else(|| "+0%".to_owned());
     let mut proj = load(film)?;
     let dest = edytor::lektor_cel(film, &tekst, &glos, &tempo);
     if !dest.is_file() {

@@ -40,7 +40,8 @@ pub(super) fn uruchom_sync(args: Vec<OsString>, timeout_s: f64) -> Result<WynikP
     }
 }
 
-pub(super) async fn uruchom(args: Vec<OsString>, timeout_s: f64) -> Result<WynikProcesu, BladProcesu> {
+pub(super) async fn uruchom<A: Into<OsString>>(args: Vec<A>, timeout_s: f64) -> Result<WynikProcesu, BladProcesu> {
+    let args = args.into_iter().map(Into::into).collect();
     tokio::task::spawn_blocking(move || uruchom_sync(args, timeout_s))
         .await
         .unwrap_or(Err(BladProcesu::Io))

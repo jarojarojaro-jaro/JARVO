@@ -17,6 +17,7 @@ use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::StreamExt;
+use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::przenosne;
@@ -25,7 +26,7 @@ use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_sciezki;
-use jarvo_wideo::edytor::{Kontekst, kolor_look_plik};
+use jarvo_wideo::edytor::{self, Dane, Kontekst, dane_z_json, json_z_dane, kolor_look_plik};
 use jarvo_wideo::tor::{kolor_klucz, kolor_lancuch, kolor_norm, kolor_scopes_vf, kolor_wejscie};
 use regex::Regex;
 use rusqlite::OptionalExtension;
@@ -35,7 +36,6 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::Semaphore;
 use unicode_normalization::UnicodeNormalization;
 
-pub(crate) mod edytor;
 mod pomiar;
 pub(crate) mod proces;
 mod py;
@@ -434,8 +434,8 @@ async fn media_entry_async(stan: &Stan, p: PathBuf) -> Result<Value, Response> {
 async fn edit_dzwieki(State(stan): State<Stan>) -> Response {
     let root = stan.dzwieki.clone();
     match tokio::task::spawn_blocking(move || edytor::dzwieki_katalog(root.as_deref())).await {
-        Ok(Ok(map)) => crate::odpowiedz_json(200, &Value::Object(map)),
-        _ => blad_wewnetrzny(),
+        Ok(katalog) => crate::odpowiedz_json(200, &json_z_dane(&katalog)),
+        Err(_) => blad_wewnetrzny(),
     }
 }
 
@@ -450,9 +450,9 @@ async fn edit_dzwiek_plik(State(stan): State<Stan>, request: Request) -> Respons
     let root = stan.dzwieki.clone();
     let hit = tokio::task::spawn_blocking(move || edytor::dzwiek_plik(root.as_deref(), &id)).await;
     let plik = match hit {
-        Ok(Ok(Some((_w, p)))) => p,
-        Ok(Ok(None)) => return detail(404, "Nie ma takiego dźwięku w bibliotece"),
-        _ => return blad_wewnetrzny(),
+        Ok(Some((_w, p))) => p,
+        Ok(None) => return detail(404, "Nie ma takiego dźwięku w bibliotece"),
+        Err(_) => return blad_wewnetrzny(),
     };
     crate::pliki::plik_http(
         plik,
@@ -484,7 +484,10 @@ async fn edit_dzwiek(State(stan): State<Stan>, request: Request) -> Response {
     let wynik = tokio::task::spawn_blocking(move || edytor::dzwiek_do_filmu(root.as_deref(), &id, &film)).await;
     let dest = match wynik {
         Ok(Ok(p)) => p,
-        Ok(Err(edytor::BladDzwiek::Projekt(msg))) => return detail(404, &msg),
+        Ok(Err(Blad::Komunikat {
+            rodzaj: Rodzaj::Projekt,
+            tekst,
+        })) => return detail(404, &tekst),
         _ => return blad_wewnetrzny(),
     };
     match media_entry_async(&stan, dest).await {
@@ -614,7 +617,7 @@ async fn edit_wyodrebnij(State(stan): State<Stan>, request: Request) -> Response
             &format!(".{}.part{}", py::stem_pythona(&dest), py::suffix_pythona(&dest)),
         );
         let acodec = info.get("acodec").and_then(Value::as_str);
-        let args = edytor::wyodrebnij_cmd(&src, &tmp, acodec, ffmpeg.as_os_str());
+        let args = edytor::wyodrebnij_cmd(&src, &tmp, acodec, &ffmpeg.to_string_lossy());
         let wynik = proces::uruchom(args, 900.0).await;
         let odp = match wynik {
             Ok(w) => {
@@ -764,8 +767,8 @@ async fn kolor_zrodlo(
     }
     let bok = w.max(h).min(KOLOR_ZRODLO_BOK);
     let max_wh = w.max(h) as f64;
-    let zw = edytor::even(w as f64 * bok as f64 / max_wh);
-    let zh = edytor::even(h as f64 * bok as f64 / max_wh);
+    let zw = edytor::_even(w as f64 * bok as f64 / max_wh);
+    let zh = edytor::_even(h as f64 * bok as f64 / max_wh);
     let plik = zlacz(
         &py::tempdir(),
         &format!("jarvo-kolor-{}-{}.raw", std::process::id(), hex_losowy(12)),
@@ -870,8 +873,8 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
     .map_err(|_| blad_wewnetrzny())?;
     let bok = (bok_l.f64().trunc() as i64).min(w.max(h));
     let max_wh = w.max(h) as f64;
-    let sw = edytor::even(w as f64 * bok as f64 / max_wh);
-    let sh = edytor::even(h as f64 * bok as f64 / max_wh);
+    let sw = edytor::_even(w as f64 * bok as f64 / max_wh);
+    let sh = edytor::_even(h as f64 * bok as f64 / max_wh);
     let meta = std::fs::metadata(&src).map_err(|_| blad_wewnetrzny())?;
     let mtime_ns = py::mtime_ns(&meta);
     let size = meta.len();
@@ -1479,12 +1482,12 @@ async fn tlo(stan: &Stan, src: &Path, a: f64, d: f64) -> Result<Option<f64>, Res
     }
     let narz = proces::tools();
     let ffmpeg = proces::os_lub(&narz.ffmpeg, "ffmpeg");
-    let args = edytor::szum_cmd(src, ffmpeg.as_os_str(), a, d);
+    let args = edytor::szum_cmd(src, &ffmpeg.to_string_lossy(), a, d);
     let wynik = proces::uruchom(args, 300.0).await;
     let wartosc = match wynik {
         Ok(w) if w.kod == 0 => {
             let log = proces::stderr_tekst(&w.err);
-            edytor::szum_z_logu(&log).map_err(|_| blad_wewnetrzny())?
+            edytor::szum_z_logu(&log)
         }
         Ok(_) => None,
         Err(_) => return Err(blad_wewnetrzny()),
@@ -1517,7 +1520,7 @@ async fn edit_glos_tlo(State(stan): State<Stan>, request: Request) -> Response {
     };
     let mut m = Map::new();
     m.insert("tlo".to_owned(), wartosc_f64(tlo));
-    m.insert("poziom".to_owned(), Value::String(edytor::glos_auto(tlo).to_owned()));
+    m.insert("poziom".to_owned(), Value::String(edytor::glos_auto(tlo)));
     crate::odpowiedz_json(200, &Value::Object(m))
 }
 
@@ -1534,8 +1537,9 @@ async fn edit_glos_probka(State(stan): State<Stan>, request: Request) -> Respons
         Ok(x) => x,
         Err(r) => return r,
     };
-    let Some(poziom) = edytor::glos_norm(py::pj_get(pary, "voice")) else {
-        return detail(400, "Nieznany poziom czystego głosu");
+    let poziom = match py::pj_get(pary, "voice") {
+        Some(PJ::Str(s)) if edytor::GLOS.contains(&s.as_str()) => s.as_str(),
+        _ => return detail(400, "Nieznany poziom czystego głosu"),
     };
     let od_num = match py::num_pj(
         py::pj_get(pary, "od").unwrap_or(&PJ::Null),
@@ -1568,13 +1572,7 @@ async fn edit_glos_probka(State(stan): State<Stan>, request: Request) -> Respons
     };
     let od_f = od.f64();
     let dur = py::min_f64(8.0, b.f64() - od_f);
-    let args = match edytor::glos_probka_cmd(&src, od_f, dur, Some(poziom), tlo, &tmp, ffmpeg.as_os_str()) {
-        Ok(a) => a,
-        Err(_) => {
-            let _ = std::fs::remove_file(&tmp);
-            return blad_wewnetrzny();
-        }
-    };
+    let args = edytor::glos_probka_cmd(&src, od_f, dur, Some(poziom), tlo, &tmp, &ffmpeg.to_string_lossy());
     let wynik = proces::uruchom(args, 120.0).await;
     let dane = match wynik {
         Ok(w) => {
@@ -1635,9 +1633,9 @@ async fn edit_lektor(State(stan): State<Stan>, request: Request) -> Response {
     if !edytor::GLOSY.contains(&glos.as_str()) {
         return detail(400, "Nieznany głos");
     }
-    let tempo = match edytor::tempo_tts(py::pj_get(pary, "tempo")) {
-        Ok(t) => t,
-        Err(_) => return blad_wewnetrzny(),
+    let tempo = py::pj_get(pary, "tempo").map_or(Dane::Null, |v| Dane::Str(v.py_str()));
+    let Some(tempo) = edytor::tempo_tts(&tempo) else {
+        return blad_wewnetrzny();
     };
     if !crate::jarvo_bin::dostepny() {
         return detail(503, "Brak skryptu lektora (profil Wideografa nie jest zainstalowany)");
@@ -1926,7 +1924,7 @@ async fn edit_klucz(State(stan): State<Stan>, request: Request) -> Response {
     let Some(ffmpeg) = narz.ffmpeg else {
         return detail(503, "Brak ffmpeg");
     };
-    let args = edytor::klucz_cmd(&p, ffmpeg.as_os_str());
+    let args = edytor::klucz_cmd(&p, &ffmpeg.to_string_lossy());
     let wynik = proces::uruchom(args, 900.0).await;
     let out = match wynik {
         Ok(w) => {
@@ -1948,10 +1946,7 @@ async fn edit_klucz(State(stan): State<Stan>, request: Request) -> Response {
         }
     }
     let tekst = String::from_utf8_lossy(&out);
-    let db = match edytor::klucz_z_wyjscia(&tekst) {
-        Ok(v) => v,
-        Err(_) => return blad_wewnetrzny(),
-    };
+    let db = edytor::klucz_z_wyjscia(&tekst);
     let mut m = Map::new();
     m.insert("krok".to_owned(), liczba_value(edytor::KLUCZ_KROK));
     m.insert("db".to_owned(), Value::Array(db.into_iter().map(Value::from).collect()));
@@ -2018,7 +2013,7 @@ async fn edit_rola(State(stan): State<Stan>, request: Request) -> Response {
             return crate::odpowiedz_json(200, v);
         }
     }
-    let args = edytor::vad_cmd(&p, od_max, stt.as_os_str());
+    let args = edytor::vad_cmd(&p, od_max, &stt.to_string_lossy());
     let wynik_proc = proces::uruchom(args, 300.0).await;
     let wynik = match wynik_proc {
         Ok(w) if w.kod == 0 => {
@@ -2043,12 +2038,9 @@ async fn edit_rola(State(stan): State<Stan>, request: Request) -> Response {
             g.clear();
         }
     }
-    let rola = match edytor::rola_z_vad(&Value::Object(wmap.clone())) {
-        Ok(r) => r,
-        Err(_) => return blad_wewnetrzny(),
-    };
+    let rola = edytor::rola_z_vad(&dane_z_json(&Value::Object(wmap.clone())));
     let mut m = Map::new();
-    m.insert("rola".to_owned(), Value::String(rola.to_owned()));
+    m.insert("rola".to_owned(), Value::String(rola));
     m.insert("czesc".to_owned(), wmap.get("czesc").cloned().unwrap_or(Value::Null));
     let wartosc = Value::Object(m);
     {
@@ -2075,10 +2067,7 @@ async fn edit_nagranie(State(stan): State<Stan>, request: Request) -> Response {
         return detail(503, "Brak ffmpeg");
     };
     let now = py::teraz_f64();
-    let dest = match edytor::nagranie_cel(&film, now) {
-        Ok(p) => p,
-        Err(_) => return blad_wewnetrzny(),
-    };
+    let dest = edytor::nagranie_cel(&film, now);
     if let Some(rodzic) = dest.parent()
         && std::fs::create_dir_all(rodzic).is_err()
     {
@@ -2126,7 +2115,7 @@ async fn edit_nagranie(State(stan): State<Stan>, request: Request) -> Response {
         let _ = tokio::fs::remove_file(&raw_path).await;
         return detail(400, "Puste nagranie");
     }
-    let args = edytor::nagranie_cmd(&raw_path, &dest, ffmpeg.as_os_str());
+    let args = edytor::nagranie_cmd(&raw_path, &dest, &ffmpeg.to_string_lossy());
     let wynik = proces::uruchom(args, 300.0).await;
     let _ = std::fs::remove_file(&raw_path);
     match wynik {
