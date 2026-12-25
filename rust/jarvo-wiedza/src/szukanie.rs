@@ -1643,6 +1643,47 @@ mod testy_folderu {
     }
 
     #[test]
+    fn szukaj_wektorami_w_folderze_widzi_notatke_spoza_czolowki_skarbca() {
+        #[derive(Debug)]
+        struct StalyOsadzacz;
+        impl Osadzacz for StalyOsadzacz {
+            fn model(&self) -> String { "test".to_owned() }
+            fn osadz(&self, teksty: &[String], _: Option<f64>) -> Result<Option<Vec<Vec<f32>>>, Blad> {
+                Ok(Some(vec![vec![1.0, 0.0]; teksty.len()]))
+            }
+        }
+        let kat = Katalog::nowy();
+        let (root, stan) = (kat.sciezka().join("knowledge"), kat.sciezka().join("state"));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&stan).unwrap();
+        let sk = Skarbiec::nowy(&root, &stan).unwrap();
+        let fm = |typ: &str| Map::from_iter([("typ".to_owned(), json!(typ))]);
+        for i in 0..60 {
+            sk.zapisz_plik(&format!("projekty/p{i}"), &sklej(&fm("projekt"), &format!("# P{i}\n\nInna treść.\n"))).unwrap();
+        }
+        sk.zapisz_plik("inspiracje/strona", &sklej(&fm("inspiracja"), "# Strona\n\nTylko wektor.\n")).unwrap();
+        let mut ix = Indeks::nowy(sk).unwrap();
+        ix.odswiez(false, &mut |_: &str| {}).unwrap();
+        let wek = |x: f32, y: f32| [x, y].iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+        {
+            let db = ix.baza().unwrap();
+            for i in 0..60 {
+                db.execute(
+                    "INSERT INTO wektory(sciezka, hash, model, wektor, mtime, rozmiar) VALUES (?1, '', 'test', ?2, 0.0, 0)",
+                    params![format!("projekty/p{i}"), wek(1.0, 0.0)],
+                ).unwrap();
+            }
+            db.execute(
+                "INSERT INTO wektory(sciezka, hash, model, wektor, mtime, rozmiar) VALUES ('inspiracje/strona', '', 'test', ?1, 0.0, 0)",
+                params![wek(0.5, 0.5)],
+            ).unwrap();
+        }
+        let opcje = Szukanie { folder: Some("inspiracje"), wektory: Some(&StalyOsadzacz), silnik: Some("wektory"), ..Szukanie::default() };
+        let sciezki: Vec<String> = szukaj(&mut ix, "zapytanie bez slow z notatek", opcje).unwrap().iter().map(|w| w["sciezka"].as_str().unwrap_or_default().to_owned()).collect();
+        assert_eq!(sciezki, ["inspiracje/strona"]);
+    }
+
+    #[test]
     fn szukanie_w_folderze_widzi_notatke_spoza_czolowki_calego_skarbca() {
         let kat = Katalog::nowy();
         let (root, stan) = (kat.sciezka().join("knowledge"), kat.sciezka().join("state"));
