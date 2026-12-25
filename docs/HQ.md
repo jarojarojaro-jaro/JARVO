@@ -2117,8 +2117,9 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   w lewo odkłada ją do jutra. „Źródło” pokazuje pełne wpisy, z których karta powstała. Od 1000 px po lewej stoją dobre
   wiadomości i decyzje, po prawej reszta. Pod listą zwinięte: „Starsze” (decyzja bez odpowiedzi po 4 dniach i najdawniej
   ruszone karty ponad limit, nigdy z terminem w dobie), „Odłożone”, „Załatwione”, „Agenci robią to sami”.
-- **Odpowiedź** (`Odpowiedzi`): 5 s na „Cofnij”, potem wiadomość z cytatem pytania idzie do rozmowy agenta (agent bez
-  rozmowy: przez Jarva). Wyjście z widoku jej nie gubi, schowanie karty wysyła ją od razu. Ta sama karta przechodzi do
+- **Odpowiedź** (`Odpowiedzi`): 5 s na „Cofnij”, potem jedno żądanie (`keepalive`): panel sprawdza, czy karta ma jeszcze to pytanie,
+  wysyła wiadomość z cytatem do rozmowy agenta (agent bez rozmowy: przez Jarva) i zapisuje odpowiedź na karcie. Wyjście
+  z widoku jej nie gubi, schowanie albo zamknięcie karty przeglądarki wysyła ją od razu; po błędzie treść wraca do pola. Ta sama karta przechodzi do
   „Robi się” (`KartaWToku`): kto pracuje i od kiedy, potem jego odpowiedź, aż do „Przeczytane” (najdłużej 2 dni). Panel
   znajduje pracę po kluczu wiadomości (`Karta.praca` → `wpisy.klucz` → `przebiegi`), wynik bierze z tury agenta.
   Odłożona albo przeczytana karta zostaje na swoim miejscu jedną linią z „Cofnij” (`Slady`) do wyjścia z listy; dymków
@@ -2159,7 +2160,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
 - **Dane** w `<jarvo>/state/raporty.db`: `raporty` (wpisy), `sprawy` (karty z odpowiedziami), `losy` (co stało się
   z każdym wpisem: `sprawa`, `powtorka`, `zlecenie`, `reszta`), `zlecenia`, `wyciszone`. Trasy: `GET /aktualizacje` (`{w_toku, wierzch, dawno,
   odlozone, zalatwione, zlecone, ulozone_at, dzis}`), `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}` (`{akcja: odpowiedz | odloz |
-  zalatwione | przywroc | wycisz, …}`; `odpowiedz` podaje treść pytań, a gdy karta ich już nie ma, jest 409), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
+  zalatwione | przywroc | wycisz, …}`; `odpowiedz` podaje treść pytań, a gdy karta ich już nie ma, jest 409; `wiadomosc: {watek, tekst}` z `klucz` idzie najpierw do agenta), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
 - **Historia** (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`, bez dnia ostatni dzień z wpisami): wpisy dnia jako
   zwinięte streszczenia, najnowszy każdego agenta na wierzchu, reszta pod „+N wcześniejszych”, powtórki zwinięte na dole.
   W nagłówku data (klik otwiera kalendarz miesiąca), ‹ › skaczą po dniach z wpisami (←/→ poza polami tekstowymi, menu

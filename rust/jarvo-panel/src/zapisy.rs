@@ -3057,34 +3057,63 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = sprawdz_silnik(&naglowki) {
         return odp;
     }
-    let wid_sprawdz = wid.clone();
-    let stan_klon = stan.clone();
-    let watek = match tokio::task::spawn_blocking(move || -> Result<Map<String, Value>, BladAkcji> {
-        let db = baza_stanu(&stan_klon)?;
-        watek_lub_404(&db, &wid_sprawdz, false)
-    })
-    .await
-    {
-        Ok(Ok(w)) => w,
-        Ok(Err(e)) => return blad_z_akcji(e),
-        Err(_) => return blad_wewnetrzny(),
+    let watek = match watek_do_wysylki(&stan, &wid).await {
+        Ok(w) => w,
+        Err(r) => return r,
     };
     let guard = match rezerwuj_tempo(&stan.tempo, &naglowki, "wysylka") {
         Ok(g) => g,
         Err(r) => return r,
     };
-    let body = Arc::new(
-        match czytaj_cialo(&naglowki, cialo, CIALO_WYSYLKI_MAKS, waliduj_wyslij_body).await {
-            Ok(b) => b,
-            Err(r) => return r,
-        },
-    );
+    match czytaj_cialo(&naglowki, cialo, CIALO_WYSYLKI_MAKS, waliduj_wyslij_body).await {
+        Ok(body) => przyjmij_wiadomosc(&stan, &wid, &watek, body, guard).await,
+        Err(r) => r,
+    }
+}
+
+async fn watek_do_wysylki(stan: &Stan, wid: &str) -> Result<Map<String, Value>, Response> {
+    let (stan, wid) = (stan.clone(), wid.to_owned());
+    w_tle(move || {
+        let db = baza_stanu(&stan)?;
+        watek_lub_404(&db, &wid, false)
+    })
+    .await
+    .map_err(blad_z_akcji)
+}
+
+/// Odpowiedź właściciela z karty Aktualizacji w rozmowie agenta. Ten sam `klucz` drugi raz to ta sama wiadomość.
+pub(crate) async fn wyslij_z_karty(
+    stan: &Stan,
+    naglowki: &HeaderMap,
+    wid: &str,
+    tekst: &str,
+    klucz: &str,
+) -> Result<(), Response> {
+    if let Some(odp) = sprawdz_silnik(naglowki) {
+        return Err(odp);
+    }
+    let watek = watek_do_wysylki(stan, wid).await?;
+    let body = waliduj_wyslij_body(&serde_json::json!({"tekst": tekst, "klucz": klucz, "tryb_kolejki": "dopisz"}))
+        .map_err(|pole| blad_pole(&pole))?;
+    let guard = rezerwuj_tempo(&stan.tempo, naglowki, "wysylka")?;
+    let odp = przyjmij_wiadomosc(stan, wid, &watek, body, guard).await;
+    if odp.status().is_success() { Ok(()) } else { Err(odp) }
+}
+
+async fn przyjmij_wiadomosc(
+    stan: &Stan,
+    wid: &str,
+    watek: &Map<String, Value>,
+    body: WyslijBody,
+    guard: TempoGuard,
+) -> Response {
+    let body = Arc::new(body);
     let body_odcisk = body.clone();
     let podpis = match tokio::task::spawn_blocking(move || odcisk_wyslij(&body_odcisk)).await {
         Ok(p) => p,
         Err(_) => return blad_wewnetrzny(),
     };
-    let wid_klon = wid.clone();
+    let wid_klon = wid.to_owned();
     let klucz = body.klucz.clone();
     let stan_klon = stan.clone();
     let istnieje = match tokio::task::spawn_blocking(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
@@ -3104,7 +3133,7 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
         }
         return crate::odpowiedz_json(202, &Value::Object(jest));
     }
-    let (wynik, nowy) = match zapisz_i_wyslij(&stan, &wid, &watek, &body, &podpis).await {
+    let (wynik, nowy) = match zapisz_i_wyslij(stan, wid, watek, &body, &podpis).await {
         Ok(v) => v,
         Err(e) => return blad_z_akcji(e),
     };

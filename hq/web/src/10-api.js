@@ -112,10 +112,12 @@ if (typeof window !== "undefined") window.addEventListener("pageshow", (e) => { 
 // JSON w obie strony. Zapisy niosą X-Jarvo-Request (authHeaders). `ponawiaj`: 429 czeka ponow_za_s i próbuje
 // najwyżej dwa razy (tylko żądania z kluczem, które serwer rozpoznaje jako powtórkę).
 // `korzen`: "" = trasa Hermesa (/api/…), nie pluginu; błąd Hermesa ({detail}) w kształcie błędów aplikacji
-async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = false, korzen = API_ROOT } = {}) {
+// `przezZamkniecie`: przeglądarka dokończy żądanie po zamknięciu karty (jej limit to 64 KB na wszystkie takie naraz)
+async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = false, przezZamkniecie = false, korzen = API_ROOT } = {}) {
   const init = { method: metoda, credentials: "include", cache: "no-store",
     headers: authHeaders(cialo === undefined ? null : { "Content-Type": "application/json" }) };
   if (cialo !== undefined) init.body = JSON.stringify(cialo);
+  if (przezZamkniecie && new Blob([init.body]).size < 60000) init.keepalive = true;
   for (let proba = 0; ; proba++) {
     let r;
     try { r = await fetch(`${basePath()}${korzen}${sciezka}`, init); } catch (_) { throw new BladApi(0, null); }
@@ -209,7 +211,8 @@ Object.assign(api, {
   aktualizacje: {
     lista: () => zadanie("GET", "/aktualizacje"),
     wpisy: (id) => zadanie("GET", `/aktualizacje/${id}/wpisy`),
-    zmien: (id, zmiana) => zadanie("POST", `/aktualizacje/${id}`, zmiana),   // {akcja: odpowiedz | odloz | zalatwione | przywroc | wycisz, …}
+    // {akcja: odpowiedz | odloz | zalatwione | przywroc | wycisz, …}; z `wiadomosc` {watek, tekst} idzie też do agenta
+    zmien: (id, zmiana) => zadanie("POST", `/aktualizacje/${id}`, zmiana, { ponawiaj: true, przezZamkniecie: true }),
     brief: (gdzie) => zadanie("POST", "/aktualizacje/brief", gdzie),            // {krok, koniec}
     obejrzane: () => zadanie("POST", "/aktualizacje/obejrzane", {}),
   },

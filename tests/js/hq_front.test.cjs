@@ -26,6 +26,7 @@ const { zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt } = M;
 const { ostPodzial, ostTrzymaj, ostProcent, ostWinny } = M;
 
 let ile = 0;
+const ASYNC_AKT = [];
 function test(nazwa, f) {
   try { f(); ile++; } catch (e) { console.error(`BŁĄD: ${nazwa}\n${e.stack}`); process.exit(1); }
 }
@@ -1198,6 +1199,48 @@ test("Aktualizacje: zaczęta odpowiedź przeżywa odświeżenie, a tabela w źr�
     return dx;
   };
   eq([ruch(".j-akt-zr"), ruch(".j-akt-wynik"), ruch("h3")], [0, 0, -110]);
+});
+// Prawdziwy klient API i prawdziwe `Odpowiedzi`: sieć, zegar i widoczność karty przeglądarki podstawione.
+const odpowiedziAkt = () => {
+  const w = { zadania: [], timery: [], toasty: [], odp: async () => ({ ok: true, status: 200, json: async () => ({ wierzch: [] }) }) };
+  const dok = { hidden: false, addEventListener: (_n, fn) => { w.widocznosc = fn; } };
+  const ctx = vm.createContext({ Date, Math, JSON, URLSearchParams, Set, Map, Blob, Intl, encodeURIComponent, console, PLUGIN: "jarvo-hq", SDK: {}, document: dok,
+    crypto: { getRandomValues: (a) => a }, setTimeout: (fn, ms) => { w.timery.push({ fn, ms }); return w.timery.length; }, clearTimeout: () => {},
+    fetch: (url, init) => { w.zadania.push({ url, ...init, cialo: init.body && JSON.parse(init.body) }); return w.odp(url); },
+    Komunikaty: { pokaz: (t) => w.toasty.push(t) }, sklep: { stan: () => ({ wysylane: {} }), ustaw() {} }, naLogowanie() {} });
+  ctx.window = { addEventListener() {} };
+  const czytaj = (f) => fs.readFileSync(path.join(SRC, f), "utf8");
+  vm.runInContext(PRZED + ["10-api.js", ...PLIKI, "16-akcje.js"].filter((f) => ["04-i18n.js", "10-api.js", "14-czas.js", "13-markdown.js", "64-raporty.js"].includes(f)).map(czytaj).join("\n")
+    + `\nconst Pisanie = { klucz: () => "karta-0001" }, akcje = { wyslij: ({ watek, ...c }) => api.rozmowy.wyslij(watek, c).then(() => watek, () => null) };
+    ;Object.assign(globalThis, { Odpowiedzi, SzkiceAkt, kluczAkt, T });`, ctx);
+  ctx.T.wymus = "pl";
+  Object.assign(w, { ctx, schowaj: () => { dok.hidden = true; w.widocznosc(); }, chwila: () => new Promise((ok) => setTimeout(ok, 5)) });
+  return w;
+};
+ASYNC_AKT.push(async () => {
+  const k = { id: 7, tytul: { pl: "Faktura" }, pytania: [{ pl: "Zapłacić 49 zł?", powod: "platnosc" }, { pl: "Jakie miasto?", dane: true }] }, r = { watek_id: "w_1", cel: "jarvo-web" };
+  // zamknięcie karty przeglądarki w trakcie 5 s: przeglądarka dokańcza jedno żądanie, w którym jest wszystko
+  let w = odpowiedziAkt();
+  w.odp = () => new Promise(() => {});
+  w.ctx.Odpowiedzi.dodaj(k, [0], "tak", r);
+  assert.strictEqual(w.zadania.length, 0, "5 s na „Cofnij”");
+  w.schowaj(); await w.chwila();
+  assert.deepStrictEqual(w.zadania.map((z) => [z.url.split("jarvo-hq")[1], z.keepalive]), [["/aktualizacje/7", true]]);
+  eq(w.zadania[0].cialo, { akcja: "odpowiedz", pytanie: ["Zapłacić 49 zł?"], odp: "tak", klucz: "karta-0001",
+    wiadomosc: { watek: "w_1", tekst: "> cytat z wcześniejszej rozmowy:\n> Aktualizacje: Faktura\n> Zapłacić 49 zł?\n\nTak." } });
+  // „Napraw to” też jednym żądaniem, a „Cofnij” nie wysyła nic
+  w = odpowiedziAkt();
+  w.ctx.Odpowiedzi.dodaj(k, null, "Napraw to.", r); w.ctx.Odpowiedzi.dodaj(k, [0], "nie", r); w.ctx.Odpowiedzi.cofnij(k, [0]);
+  w.schowaj(); await w.chwila();
+  eq(w.zadania.map((z) => [z.cialo.akcja, z.cialo.wiadomosc.watek]), [["zalatwione", "w_1"]]);
+  assert.strictEqual(w.ctx.Odpowiedzi.daj(k, null), undefined);
+  // nieudana wysyłka: komunikat, a wpisana treść wraca do pola
+  w = odpowiedziAkt();
+  w.odp = async () => ({ ok: false, status: 409, json: async () => ({ blad: { kod: "inne_pytanie", komunikat: "Karta zmieniła się." } }) });
+  w.ctx.Odpowiedzi.dodaj(k, [1], "Warszawa", r);
+  w.schowaj(); await w.chwila();
+  assert.ok(w.toasty.length > 0);
+  assert.strictEqual(w.ctx.SzkiceAkt.get(w.ctx.kluczAkt(k, [1])), "Warszawa");
 });
 test("Aktualizacje: zdanie na górze listy, kiedy i do kiedy, wiadomość do agenta", () => {
   const k = (rodzaj) => ({ rodzaj });
@@ -2560,7 +2603,7 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
 }
 
 // ------------------------------------------------------------------------------------------------ aplikacje agentów
-const ASYNC = [];
+const ASYNC = ASYNC_AKT.map((f) => f());
 test("Trasa: #/app/<agent>[/<widok>] w obie strony, zły agent = start", () => {
   eq(Trasa.parsuj("#/app/jarvo-workout"), { widok: "app", agent: "jarvo-workout" });
   eq(Trasa.parsuj("#/app/jarvo-workout/odznaki"), { widok: "app", agent: "jarvo-workout", zakladka: "odznaki" });
