@@ -1083,9 +1083,8 @@ impl DuzaLiczba {
 }
 
 fn parsuj_liczbe(znaki: &[char], i: &mut usize) -> Option<DuzaLiczba> {
-    let mut neg = false;
-    if *i < znaki.len() && znaki[*i] == '-' {
-        neg = true;
+    let neg = znaki.get(*i) == Some(&'-');
+    if matches!(znaki.get(*i), Some('-' | '+')) {
         *i += 1;
     }
     let pocz = *i;
@@ -1133,7 +1132,7 @@ fn parsuj_sekwencje_liczbowa(s: &str) -> Option<(DuzaLiczba, DuzaLiczba, DuzaLic
 fn szerokosc_z_zerami(srodek: &str) -> usize {
     let konce = || srodek.split("..").take(2);
     let z_zerem = |k: &str| {
-        let cyfry = k.trim_start_matches('-');
+        let cyfry = k.trim_start_matches(['-', '+']);
         cyfry.len() > 1 && cyfry.starts_with('0')
     };
     if konce().any(z_zerem) {

@@ -59,6 +59,14 @@ fn rozbior_polecen_powloki() {
         ("{01..10..04}", "01 05 09"),
         ("{-0..1}", "0 1"),
         ("{8..11}", "8 9 10 11"),
+        // plus przed liczbą bash przyjmuje, nie wypisuje, ale wlicza do szerokości
+        ("{+1..3}", "1 2 3"),
+        ("{1..5..+2}", "1 3 5"),
+        ("{+01..3}", "001 002 003"),
+        ("{1..+03}", "001 002 003"),
+        ("{+001..-1}", "0001 0000 -001"),
+        ("{+-1..3}", "{+-1..3}"),
+        ("{+a..c}", "{+a..c}"),
     ] {
         let oczekiwane: Vec<String> = wynik.split(' ').map(str::to_owned).collect();
         assert_eq!(klamry(wzor, 0), Some(oczekiwane), "{wzor}");

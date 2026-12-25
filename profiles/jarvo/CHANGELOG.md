@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Strażnik kasowania rozumie zakresy z plusem (`{+01..3}`) tak jak bash, więc ocenia prawdziwe pliki.
 - Hasło albo klucz schowany głęboko w wyniku narzędzia jest ukryty tak samo jak na wierzchu.
 - Pamięć nie zapisuje już poleceń programów panelu ani pytań z kart jako Twoich słów i zasad.
 - Twoje „tak” na propozycję agenta zostaje w pamięci jako Twoja decyzja i zastępuje starą.
