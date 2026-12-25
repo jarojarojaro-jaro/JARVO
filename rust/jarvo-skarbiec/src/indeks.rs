@@ -322,6 +322,11 @@ impl Indeks {
                     Err(e) => {
                         // jeden zepsuty plik nie zatrzymuje całego szukania: zostaje jego poprzedni wpis
                         ostrzezenia(&format!("wiedza: pomijam nieczytelną notatkę {rel}: {e}"));
+                        if pelny {
+                            // pełna odbudowa skasowała już jego wpis: bez wiersza w `pliki` następne odświeżenie
+                            // weźmie go znowu, gdy da się przeczytać
+                            usun_rekordy(db, &rel)?;
+                        }
                         continue;
                     }
                 };
@@ -330,25 +335,24 @@ impl Indeks {
                     zbior.remove(&rel);
                     continue;
                 }
-                // lista `stare_map` powstała przed transakcją: wiersz mógł w tym czasie dodać inny proces
-                let byl = stare_map.contains_key(&rel)
-                    || db
-                        .query_row("SELECT 1 FROM pliki WHERE sciezka = ?", params![rel], |_| Ok(()))
-                        .optional()
-                        .map_err(blad_sqlite)?
-                        .is_some();
+                // Lista `stare_map` powstała przed transakcją: wiersz mógł w tym czasie dodać inny proces, więc stary
+                // wpis kasujemy zawsze. Kasowanie jest pierwszym poleceniem transakcji i jest zapisem: drugi proces
+                // czeka na zamek, zamiast paść przy zamianie odczytu na zapis.
+                let byl = if pelny {
+                    db.execute("DELETE FROM sekcje WHERE rodzic = ?", params![rel])
+                        .map_err(blad_sqlite)?;
+                    stare_map.contains_key(&rel)
+                } else {
+                    let skasowane = db
+                        .execute("DELETE FROM fts WHERE sciezka = ?", params![rel])
+                        .map_err(blad_sqlite)?;
+                    usun_sekcje(db, &rel)?;
+                    skasowane > 0 || stare_map.contains_key(&rel)
+                };
                 if byl {
                     zmienione += 1;
                 } else {
                     nowe += 1;
-                }
-                if byl && !pelny {
-                    db.execute("DELETE FROM fts WHERE sciezka = ?", params![rel])
-                        .map_err(blad_sqlite)?;
-                    usun_sekcje(db, &rel)?;
-                } else if pelny {
-                    db.execute("DELETE FROM sekcje WHERE rodzic = ?", params![rel])
-                        .map_err(blad_sqlite)?;
                 }
                 let klucze = self
                     .teksty_kluczy(&sk, &podpis, &mut *ostrzezenia)?

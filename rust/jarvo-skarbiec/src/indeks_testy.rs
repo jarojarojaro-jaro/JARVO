@@ -570,6 +570,26 @@ fn jeden_nieczytelny_plik_nie_zatrzymuje_indeksu() {
 }
 
 #[test]
+fn notatka_nieczytelna_przy_pelnej_odbudowie_wraca_przy_nastepnym_odswiezeniu() {
+    let (_kat, sk) = skarbiec_testowy();
+    notatka(&sk, "pojecia/zajeta", "Zajęta", "Treść gwiazda.", "pojecie", &[]);
+    let mut ix = Indeks::nowy(sk.clone()).expect("indeks");
+    odswiez(&mut ix, false);
+    let sk_w = sk.clone();
+    odswiez_z_test(&mut ix, true, move |rel| {
+        if rel == "pojecia/zajeta" {
+            return Err(Blad::systemu(io::Error::from(io::ErrorKind::PermissionDenied), Path::new(rel)));
+        }
+        sk_w.wczytaj(rel)
+    })
+    .expect("reszta skarbca");
+    assert!(wyniki(&ix, "gwiazda").is_empty());
+    // plik się nie zmienił, tylko znowu daje się czytać
+    odswiez(&mut ix, false);
+    assert_eq!(wyniki(&ix, "gwiazda"), ["pojecia/zajeta"]);
+}
+
+#[test]
 fn notatka_dodana_w_tym_czasie_przez_inny_proces_nie_ma_dwoch_wierszy() {
     let (_kat, sk) = skarbiec_testowy();
     let mut ix = Indeks::nowy(sk.clone()).expect("indeks");
