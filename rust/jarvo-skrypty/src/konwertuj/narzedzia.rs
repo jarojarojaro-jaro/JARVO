@@ -4,12 +4,11 @@ pub use jarvo_fundament::wspolne::{WynikProcesu};
 pub use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use regex::Regex;
 
@@ -18,8 +17,7 @@ use jarvo_narzedzia::profiles__sciezki::skarbiec;
 use jarvo_skarbiec::jezyk;
 
 use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz};
-use jarvo_fundament::przenosne;
-use jarvo_fundament::system;
+use jarvo_fundament::{proces, przenosne, system};
 
 /// Czy właściciel ma Jarva po angielsku (pole „Język” w jego profilu); bez profilu polski.
 pub fn angielski() -> bool {
@@ -109,84 +107,20 @@ pub fn proc(
     if let Some(cwd) = cwd {
         polecenie.current_dir(cwd);
     }
-    polecenie.stdin(if wejscie.is_some() {
-        Stdio::piped()
-    } else {
-        Stdio::null()
-    });
-    polecenie.stdout(Stdio::piped()).stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        polecenie.creation_flags(0x0800_0000);
-    }
-    let mut dziecko = polecenie.spawn().map_err(BladProcesu::Uruchomienie)?;
-    if let Some(wejscie) = wejscie
-        && let Some(mut stdin) = dziecko.stdin.take() {
-            let dane = wejscie.as_bytes().to_vec();
-            thread::spawn(move || {
-                let _ = stdin.write_all(&dane);
-            });
-        }
-    let stdout = dziecko.stdout.take().map(|mut r| {
-        thread::spawn(move || {
-            let mut dane = Vec::new();
-            let _ = r.read_to_end(&mut dane);
-            dane
-        })
-    });
-    let stderr = dziecko.stderr.take().map(|mut r| {
-        thread::spawn(move || {
-            let mut dane = Vec::new();
-            let _ = r.read_to_end(&mut dane);
-            dane
-        })
-    });
-    let status = match timeout {
-        None => match dziecko.wait() {
-            Ok(s) => s,
-            Err(e) => return Err(BladProcesu::Uruchomienie(e)),
-        },
-        Some(sekundy) => {
-            let limit = if sekundy.is_finite() && sekundy > 0.0 {
-                Duration::from_secs_f64(sekundy)
-            } else {
-                Duration::MAX
-            };
-            let start = Instant::now();
-            loop {
-                match dziecko.try_wait() {
-                    Ok(Some(s)) => break s,
-                    Ok(None) => {}
-                    Err(e) => return Err(BladProcesu::Uruchomienie(e)),
-                }
-                if start.elapsed() >= limit {
-                    let _ = dziecko.kill();
-                    let _ = dziecko.wait();
-                    return Err(BladProcesu::Timeout);
-                }
-                thread::sleep(Duration::from_millis(1));
-            }
-        }
+    let limit = match timeout {
+        Some(sekundy) if sekundy.is_finite() && sekundy > 0.0 => Duration::from_secs_f64(sekundy),
+        _ => Duration::MAX,
     };
-    let stdout = stdout
-        .and_then(|t| t.join().ok())
-        .map(|b| tekst_procesu(&b))
-        .unwrap_or_default();
-    let stderr = stderr
-        .and_then(|t| t.join().ok())
-        .map(|b| tekst_procesu(&b))
-        .unwrap_or_default();
+    let wynik = match wejscie {
+        Some(tekst) => proces::proba_z_wejsciem(&mut polecenie, tekst.as_bytes().to_vec(), limit),
+        None => proces::proba(polecenie.stdin(Stdio::null()), limit),
+    };
+    let wyjscie = wynik.map_err(BladProcesu::Uruchomienie)?.ok_or(BladProcesu::Timeout)?;
     Ok(WynikProcesu {
-        returncode: jarvo_fundament::proces::kod(status),
-        stdout,
-        stderr,
+        returncode: proces::kod(wyjscie.status),
+        stdout: proces::tekst(&wyjscie.stdout),
+        stderr: proces::tekst(&wyjscie.stderr),
     })
-}
-
-fn tekst_procesu(dane: &[u8]) -> String {
-    let tekst = String::from_utf8_lossy(dane).into_owned();
-    przenosne::nowe_linie(&tekst).into_owned()
 }
 
 pub fn run(
@@ -624,4 +558,33 @@ pub fn soffice() -> Option<String> {
     soffice_dodatku()
         .or_else(soffice_z_path)
         .or_else(soffice_systemu)
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use std::time::Instant;
+
+    use super::*;
+
+    fn sh(skrypt: &str) -> Vec<String> {
+        ["sh", "-c", skrypt].map(str::to_owned).to_vec()
+    }
+
+    /// soffice i tesseract mają własne procesy: trzymają potoki wyjścia i pracują po końcu głównego programu.
+    #[test]
+    fn skrypt_z_procesem_potomnym_konczy_sie_w_limicie() {
+        let k = jarvo_fundament::testowe::Katalog::nowy();
+        let slad = k.sciezka().join("slad");
+        let potomek = format!("(sleep 3; touch '{}') &", slad.display());
+        for wejscie in [None, Some("tekst")] {
+            for skrypt in [&potomek, &format!("{potomek} wait")] {
+                let start = Instant::now();
+                let wynik = proc(&sh(skrypt), Some(1.0), None, wejscie);
+                assert!(matches!(wynik, Err(BladProcesu::Timeout)));
+                assert!(start.elapsed() < Duration::from_millis(2500), "{skrypt}: {:?}", start.elapsed());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(3500));
+        assert!(!slad.exists(), "proces potomny pracuje po limicie");
+    }
 }

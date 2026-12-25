@@ -1,7 +1,7 @@
 //! Proces z własnym drzewem. Limit i przerwanie obejmują też potoki odziedziczone przez potomków.
 
 use std::collections::VecDeque;
-use std::io::{self, BufRead, Read};
+use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::{LazyLock, mpsc};
@@ -154,9 +154,14 @@ pub fn wynik<E>(
         Ok(d) => d,
         Err(e) => return Ok(Err(e)),
     };
+    let potoki = potoki(&mut drzewo);
+    zbierz(drzewo, potoki, limit, po_wyjsciu, przerwanie, sen)
+}
+
+fn potoki(drzewo: &mut Drzewo) -> (Odczyt, Option<Odczyt>) {
     let out = czytaj(drzewo.dziecko.stdout.take().unwrap());
     let err = czytaj(drzewo.dziecko.stderr.take().unwrap());
-    zbierz(drzewo, (out, Some(err)), limit, po_wyjsciu, przerwanie, sen)
+    (out, Some(err))
 }
 
 /// Jak `wynik`, ale oba strumienie trafiają do `stdout` w kolejności zapisu.
@@ -227,6 +232,17 @@ pub fn spij<E>(s: f64) -> Result<(), E> {
 
 pub fn proba(cmd: &mut Command, limit: Duration) -> io::Result<Option<Output>> {
     wynik::<io::Error>(cmd, limit, false, None, &mut || Ok(()), &mut spij)?
+}
+
+/// Jak `proba`, ale program dostaje `dane` na wejście.
+pub fn proba_z_wejsciem(cmd: &mut Command, dane: Vec<u8>, limit: Duration) -> io::Result<Option<Output>> {
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut drzewo = Drzewo::start(cmd, false)?;
+    let mut wejscie = drzewo.dziecko.stdin.take().unwrap();
+    // Program może skończyć się przed końcem danych; wtedy liczy się jego kod, nie błąd zapisu.
+    thread::spawn(move || wejscie.write_all(&dane));
+    let potoki = potoki(&mut drzewo);
+    zbierz::<io::Error>(drzewo, potoki, limit, None, &mut || Ok(()), &mut spij)?
 }
 
 fn czytaj_linie(mut r: impl Read, tx: mpsc::Sender<io::Result<String>>) {

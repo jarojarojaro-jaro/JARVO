@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Konwerter i OCR kończą się w swoim limicie czasu razem z LibreOffice i Tesseractem, które wcześniej potrafiły zostać w tle.
 - Jarvo nie obciąża procesora, gdy czeka na inny program.
 - Zatrzymanie serwera nie czeka, aż Operator albo Kernel skończy turę: sesja zamyka się od razu, a wiadomości czekają w kolejce.
 - `jarvo uninstall` kończy się od razu po Ctrl+C, także przy pytaniu o zgodę i w połowie kasowania.
