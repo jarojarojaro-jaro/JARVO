@@ -15,8 +15,18 @@ pub fn sprawdz() -> io::Result<()> {
     }
 }
 
+/// Przerwał nas SIGTERM, czyli program nad nami albo system, a nie Ctrl+C.
 #[cfg(unix)]
-extern "C" fn obsluz(_sygnal: libc::c_int) {
+static SIGTERM: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+pub(crate) fn po_sigterm() -> bool {
+    SIGTERM.load(Ordering::SeqCst)
+}
+
+#[cfg(unix)]
+extern "C" fn obsluz(sygnal: libc::c_int) {
+    SIGTERM.fetch_or(sygnal == libc::SIGTERM, Ordering::SeqCst);
     PRZERWANO.store(true, Ordering::SeqCst);
 }
 
@@ -59,6 +69,7 @@ impl Handlery {
         PRZERWANO.store(false, Ordering::SeqCst);
         #[cfg(unix)]
         {
+            SIGTERM.store(false, Ordering::SeqCst);
             let mut poprzednie = Vec::new();
             for sygnal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
                 // SAFETY: handler `obsluz` tylko zapisuje flagę atomową, co jest bezpieczne w obsłudze sygnału.

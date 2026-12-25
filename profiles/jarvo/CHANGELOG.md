@@ -1095,6 +1095,7 @@
 - Licznik nieprzeczytanych rośnie także po odpowiedzi z terminala albo Telegrama, która przyszła zaraz po urwanej turze z panelu.
 - Pytanie agenta wraca do Aktualizacji jako nowe także wtedy, gdy 5 zł zmieni się w 5 tys. zł, a 49 EUR w 49 PLN; krótkie „Zapłacić 1200 zł?” też już nie ginie.
 - Wielowierszowy tekst pisany na pulpicie nie gubi polskich liter w poprzednim wierszu, a gdy zabraknie czasu, Jarvo wie, ile już wpisał, i dopisuje samą resztę.
+- Po Ctrl+C albo po limicie czasu w `jarvo update` nie zostaje w tle pobieranie ani instalacja agentów, które wcześniej mogły pisać obok powrotu do starej wersji.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,
