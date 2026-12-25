@@ -5,7 +5,7 @@
 //! operator-approval-loop).
 //!
 //! Odcisk = pierwsze 12 znaków SHA-256 z listy (ścieżka względna, zawartość) wszystkich plików, posortowanej.
-//! Pliki systemowe (.DS_Store, __pycache__, Thumbs.db) nie wchodzą do odcisku.
+//! Pliki systemowe (.DS_Store, __pycache__, Thumbs.db) nie wchodzą do odcisku. Pliki za dowiązaniem do katalogu wchodzą.
 
 use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
@@ -219,13 +219,23 @@ fn zakoduj_rel(rel: &OsStr) -> Result<&[u8], (usize, usize)> {
     Err((start, start + 1 + znaki.take_while(surogat).count()))
 }
 
+/// `rodzice`: prawdziwe ścieżki katalogów, w których już jesteśmy. Dowiązanie do jednego z nich nie miałoby końca.
 fn zbierz_katalog(
     prefiks: &OsStr,
     biezacy: &Path,
     wzgledna: &OsStr,
+    rodzice: &mut Vec<PathBuf>,
     wynik: &mut Vec<(OsString, PathBuf)>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), Blad> {
+    let prawdziwy = fs::canonicalize(biezacy).map_err(|e| Blad::systemu(e, biezacy))?;
+    if rodzice.contains(&prawdziwy) {
+        return Err(Blad::komunikat(
+            Rodzaj::SystemExit,
+            format!("dowiązanie prowadzi w kółko: {}", tekst_sciezki(biezacy)),
+        ));
+    }
+    rodzice.push(prawdziwy);
     // Nieczytelny katalog to błąd: odcisk bez jego plików potwierdziłby zgodę na coś, czego nikt nie sprawdził.
     for wpis in fs::read_dir(biezacy).map_err(|e| Blad::systemu(e, biezacy))? {
         sprawdz_przerwanie(&mut *przerwanie)?;
@@ -236,17 +246,19 @@ fn zbierz_katalog(
         }
         let dziecko = system::pathlib(wpis.path().as_os_str());
         let wzgledna_dziecka = dolacz_skladowa(wzgledna, &nazwa);
-        if let Ok(meta) = fs::metadata(&dziecko)
-            && meta.is_file()
-        {
+        let meta = match fs::metadata(&dziecko) {
+            Ok(meta) => meta,
+            // dowiązanie donikąd nie ma czego wdrożyć
+            Err(e) if e.kind() == io::ErrorKind::NotFound && dziecko.is_symlink() => continue,
+            Err(e) => return Err(Blad::systemu(e, &dziecko)),
+        };
+        if meta.is_file() {
             wynik.push((ze_sciezka(prefiks, &wzgledna_dziecka), dziecko));
-            continue;
-        }
-        let meta = fs::symlink_metadata(&dziecko).map_err(|e| Blad::systemu(e, &dziecko))?;
-        if meta.is_dir() {
-            zbierz_katalog(prefiks, &dziecko, &wzgledna_dziecka, wynik, &mut *przerwanie)?;
+        } else if meta.is_dir() {
+            zbierz_katalog(prefiks, &dziecko, &wzgledna_dziecka, rodzice, wynik, &mut *przerwanie)?;
         }
     }
+    rodzice.pop();
     Ok(())
 }
 
@@ -266,7 +278,14 @@ pub fn pliki_z_przerwaniem(
             }
             Ok(meta) if meta.is_dir() => {
                 let prefiks = nazwa_os(&s);
-                zbierz_katalog(&prefiks, &s, OsStr::new(""), &mut wynik, &mut *przerwanie)?;
+                zbierz_katalog(
+                    &prefiks,
+                    &s,
+                    OsStr::new(""),
+                    &mut Vec::new(),
+                    &mut wynik,
+                    &mut *przerwanie,
+                )?;
             }
             _ => {
                 return Err(Blad::komunikat(
@@ -627,7 +646,7 @@ mod testy {
 
     #[cfg(unix)]
     #[test]
-    fn symlink_do_pliku_wchodzi_a_do_katalogu_nie_jest_otwierany() {
+    fn dowiazania_do_plikow_i_katalogow_wchodza_do_odcisku() {
         use std::os::unix::fs::symlink;
 
         let t = Katalog::nowy();
@@ -639,11 +658,23 @@ mod testy {
         symlink(&real, root.join("linkdir")).unwrap();
         let wynik = pliki(std::slice::from_ref(&root)).unwrap();
         let rel: Vec<&str> = wynik.iter().map(|(r, _)| r.to_str().unwrap()).collect();
-        assert_eq!(rel, ["root/linkfile"]);
+        assert_eq!(rel, ["root/linkdir/f.txt", "root/linkfile"]);
+        // zmiana po zgodzie w katalogu za dowiązaniem to zmiana
+        let zgoda = odcisk(std::slice::from_ref(&root)).unwrap().0;
+        assert_eq!(odcisk(std::slice::from_ref(&root)).unwrap().0, zgoda);
+        zapisz(&real, "nowy.js", b"y");
+        assert_ne!(odcisk(std::slice::from_ref(&root)).unwrap().0, zgoda);
         // katalog-korzeń będący dowiązaniem jest czytany, jak Path.rglob na dowiązaniu
         let z_linku = pliki(&[root.join("linkdir")]).unwrap();
         let rel: Vec<&str> = z_linku.iter().map(|(r, _)| r.to_str().unwrap()).collect();
-        assert_eq!(rel, ["linkdir/f.txt"]);
+        assert_eq!(rel, ["linkdir/f.txt", "linkdir/nowy.js"]);
+        // dowiązanie w kółko nie daje odcisku
+        symlink(&root, real.join("petla")).unwrap();
+        let blad = odcisk(std::slice::from_ref(&root)).unwrap_err();
+        assert!(
+            matches!(&blad, BladOdcisku::Rdzen(b) if b.to_string().contains("petla")),
+            "{blad:?}"
+        );
     }
 
     #[test]
