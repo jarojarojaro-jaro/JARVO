@@ -15,6 +15,8 @@ use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::{GeneralPurpose, STANDARD};
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -2107,87 +2109,18 @@ fn linia_modelu_core<W: Swiat>(
 
 // ---------------------------------------------------------------- base64, RPC, blokady
 
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-fn b64_encode(dane: &[u8]) -> String {
-    let mut out = String::with_capacity(dane.len().div_ceil(3) * 4);
-    for ch in dane.chunks(3) {
-        let b0 = ch[0] as u32;
-        let b1 = *ch.get(1).unwrap_or(&0) as u32;
-        let b2 = *ch.get(2).unwrap_or(&0) as u32;
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(B64[((n >> 18) & 63) as usize] as char);
-        out.push(B64[((n >> 12) & 63) as usize] as char);
-        if ch.len() > 1 {
-            out.push(B64[((n >> 6) & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if ch.len() > 2 {
-            out.push(B64[(n & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
-fn b64_val(c: u8) -> Option<u8> {
-    match c {
-        b'A'..=b'Z' => Some(c - b'A'),
-        b'a'..=b'z' => Some(c - b'a' + 26),
-        b'0'..=b'9' => Some(c - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    }
-}
-
+/// Dane kawałka jak `base64.b64decode` Pythona: znaki spoza alfabetu pomijane, koniec na pierwszym `=`.
 fn b64_decode(tekst: &str) -> Option<Vec<u8>> {
-    let mut dane = Vec::new();
-    for b in tekst.bytes() {
-        if b.is_ascii_whitespace() {
-            continue;
-        }
-        if b == b'=' {
-            break;
-        }
-        if let Some(v) = b64_val(b) {
-            dane.push(v);
-        }
-    }
-    if dane.len() % 4 == 1 {
-        return None;
-    }
-    let mut out = Vec::new();
-    for ch in dane.chunks(4) {
-        let mut n: u32 = 0;
-        for (i, v) in ch.iter().enumerate() {
-            n |= (*v as u32) << (18 - 6 * i);
-        }
-        out.push((n >> 16) as u8);
-        if ch.len() > 2 {
-            out.push((n >> 8) as u8);
-        }
-        if ch.len() > 3 {
-            out.push(n as u8);
-        }
-    }
-    Some(out)
-}
-
-#[cfg(unix)]
-fn kod_status(status: std::process::ExitStatus) -> i32 {
-    use std::os::unix::process::ExitStatusExt;
-    match status.code() {
-        Some(k) => k,
-        None => -status.signal().unwrap_or(0),
-    }
-}
-
-#[cfg(not(unix))]
-fn kod_status(status: std::process::ExitStatus) -> i32 {
-    status.code().unwrap_or(1)
+    const SILNIK: GeneralPurpose = GeneralPurpose::new(
+        &base64::alphabet::STANDARD,
+        base64::engine::general_purpose::NO_PAD.with_decode_allow_trailing_bits(true),
+    );
+    let znaki: Vec<u8> = tekst
+        .bytes()
+        .take_while(|b| *b != b'=')
+        .filter(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
+        .collect();
+    SILNIK.decode(znaki).ok()
 }
 
 struct RpcInner {
@@ -2506,7 +2439,7 @@ impl<W: Swiat> RpcRdzen<W> {
         let deadline = czas.map(|c| Instant::now() + Duration::from_secs_f64(c.max(0.0)));
         loop {
             if let Some(status) = self.poll_status() {
-                return Ok(Some(kod_status(status)));
+                return Ok(Some(jarvo_fundament::proces::kod(status)));
             }
             if let Some(d) = deadline {
                 let pozostalo = d.saturating_duration_since(Instant::now());
@@ -2786,7 +2719,7 @@ fn obrazy_rpc_core<W: Swiat>(_sw: &W, sciezki: &[String]) -> Result<Vec<Value>, 
         wynik.push(obj(vec![
             ("type", Value::String("image".into())),
             ("mimeType", Value::String((*mime).into())),
-            ("data", Value::String(b64_encode(&dane))),
+            ("data", Value::String(STANDARD.encode(&dane))),
         ]));
     }
     Ok(wynik)
@@ -6867,7 +6800,10 @@ mod testy {
             ),
             Some(teraz + 8068.0)
         );
-        assert_eq!(koniec_limitu_core("rate_limit_error", teraz, Some(5000.0)), Some(5000.0));
+        assert_eq!(
+            koniec_limitu_core("rate_limit_error", teraz, Some(5000.0)),
+            Some(5000.0)
+        );
         assert_eq!(koniec_limitu_core("model niedostępny", teraz, None), None);
     }
 
@@ -6936,6 +6872,15 @@ mod testy {
     }
 
     #[test]
+    fn b64_decode_wybacza_jak_python() {
+        assert_eq!(b64_decode("aGVqIQ==").unwrap(), b"hej!");
+        assert_eq!(b64_decode("aG Vq\n-IQ").unwrap(), b"hej!");
+        assert_eq!(b64_decode("aGVqIR==dalej").unwrap(), b"hej!");
+        assert_eq!(b64_decode("").unwrap(), b"");
+        assert_eq!(b64_decode("aGVqI"), None);
+    }
+
+    #[test]
     fn czytaj_stdout_skleja_kawalki_i_pomija_zepsute() {
         use std::io::Cursor;
         use std::sync::mpsc;
@@ -6944,10 +6889,11 @@ mod testy {
         let linie = [
             r#"{"type":"message","x":1}"#.to_owned(),
             "zepsuty".to_owned(),
-            json!({"type": "rpc_chunk", "index": 0, "count": 2, "data": b64_encode(a.as_bytes())}).to_string(),
-            json!({"type": "rpc_chunk", "index": 1, "count": 2, "data": b64_encode(b.as_bytes())}).to_string(),
+            json!({"type": "rpc_chunk", "index": 0, "count": 2, "data": STANDARD.encode(a)}).to_string(),
+            json!({"type": "rpc_chunk", "index": 1, "count": 2, "data": STANDARD.encode(b)}).to_string(),
             json!({"type": "rpc_chunk", "index": 1, "count": 2, "data": "AAAA"}).to_string(),
-            json!({"type": "rpc_chunk", "index": 0, "count": 1, "data": b64_encode(br#"{"type":"po"}"#)}).to_string(),
+            json!({"type": "rpc_chunk", "index": 0, "count": 1, "data": STANDARD.encode(r#"{"type":"po"}"#)})
+                .to_string(),
         ];
         let (tx, rx) = mpsc::channel();
         let wyjscia = super::Wyjscia::default();
@@ -6973,7 +6919,7 @@ mod testy {
             ramka("b", "1"),
             ramka("a", "1 2"),
             ramka("a", "1 2 3"),
-            json!({"type": "rpc_chunk", "index": 0, "count": 1, "data": b64_encode(duza.as_bytes())}).to_string(),
+            json!({"type": "rpc_chunk", "index": 0, "count": 1, "data": STANDARD.encode(&duza)}).to_string(),
             r#"{"type":"tool_execution_end","toolCallId":"a"}"#.to_owned(),
         ];
         let (tx, rx) = mpsc::channel();

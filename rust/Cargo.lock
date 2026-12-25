@@ -1784,6 +1784,7 @@ dependencies = [
 name = "jarvo-logika-instalacji"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bzip2",
  "caseless",
  "chrono",
