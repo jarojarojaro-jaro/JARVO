@@ -264,3 +264,398 @@ fn klucz_reguly_platnosci_ma_staly_znacznik() {
     let klucz = wynik["rule_key"].as_str().unwrap_or("");
     assert!(klucz.starts_with("jarvo-zgody:platnosc:"), "{klucz}");
 }
+
+/// 82 zwykłe wywołania, z których żadne nie płaci (GitHub, Slack, Notion, Google, pliki, Playwright, bazy,
+/// kalendarz, odczyt Stripe/Fakturownia/Xero, Hermes i inne).
+#[test]
+fn zwykla_praca_nie_pyta_o_platnosc() {
+    let pakiet = "{\"name\": \"acme-checkout\", \"version\": \"1.0.0\"}";
+    let przypadki: Vec<(&str, Value, &'static str)> = vec![
+        (
+            "mcp__github__create_or_update_file",
+            json!({"path": "package.json", "content": pakiet, "message": "init"}),
+            "Create or update a single file in a GitHub repository.",
+        ),
+        (
+            "mcp__github__create_branch",
+            json!({"owner": "acme", "repo": "web", "name": "feature/checkout-fix"}),
+            "Create a new branch.",
+        ),
+        (
+            "mcp__github__create_repository",
+            json!({"name": "stripe-checkout-demo", "private": true}),
+            "Create a new GitHub repository.",
+        ),
+        (
+            "mcp__github__create_issue",
+            json!({"repo": "web", "title": "Payment button broken", "body": "Checkout fails"}),
+            "Create a new issue.",
+        ),
+        (
+            "mcp__github__create_pull_request",
+            json!({"title": "Buy flow", "head": "buy", "base": "main"}),
+            "Create a new pull request.",
+        ),
+        (
+            "mcp__github__list_commits",
+            json!({"repo": "web", "sha": "main"}),
+            "Get list of commits of a branch.",
+        ),
+        (
+            "mcp__github__get_file_contents",
+            json!({"repo": "web", "path": "src/checkout.ts"}),
+            "Get the contents of a file.",
+        ),
+        (
+            "mcp__github__search_code",
+            json!({"q": "checkout charge payment"}),
+            "Search for code.",
+        ),
+        (
+            "mcp__github__add_issue_comment",
+            json!({"issue_number": 4, "body": "Please pay attention to the order"}),
+            "Add a comment to an issue.",
+        ),
+        (
+            "mcp__github__merge_pull_request",
+            json!({"pull_number": 7, "commit_title": "Fix payment"}),
+            "Merge a pull request.",
+        ),
+        (
+            "mcp__github__push_files",
+            json!({"branch": "main", "files": [{"path": "a.json", "content": pakiet}]}),
+            "Push multiple files.",
+        ),
+        (
+            "mcp__github__list_issues",
+            json!({"repo": "shop", "labels": ["payments"]}),
+            "List issues in a repository.",
+        ),
+        (
+            "mcp__slack__create_channel",
+            json!({"name": "checkout-alerts"}),
+            "Create a new channel.",
+        ),
+        (
+            "mcp__slack__create_channel",
+            json!({"name": "buy-vs-build"}),
+            "Create a new channel.",
+        ),
+        (
+            "mcp__slack__post_message",
+            json!({"channel": "C1", "text": "Zapłać fakturę 120 zł do piątku"}),
+            "Post a new message to a Slack channel.",
+        ),
+        (
+            "mcp__slack__reply_to_thread",
+            json!({"channel": "C1", "thread_ts": "1.2", "text": "{\"tool\": \"pay_invoice\"}"}),
+            "Reply to a thread.",
+        ),
+        (
+            "mcp__slack__add_reaction",
+            json!({"channel": "C1", "timestamp": "1.2", "reaction": "money_with_wings"}),
+            "Add a reaction emoji.",
+        ),
+        ("mcp__slack__list_channels", json!({"limit": 100}), "List channels."),
+        (
+            "mcp__slack__get_channel_history",
+            json!({"channel": "payments", "limit": 10}),
+            "Get recent messages.",
+        ),
+        ("mcp__slack__get_users", json!({"cursor": "x"}), "Get a list of users."),
+        (
+            "mcp__notion__create_page",
+            json!({"parent": {"database_id": "d1"}, "properties": {"name": "Buy office supplies"}}),
+            "Create a page.",
+        ),
+        (
+            "mcp__notion__update_page",
+            json!({"page_id": "p1", "properties": {"Status": "Paid"}}),
+            "Update page properties.",
+        ),
+        ("mcp__notion__search", json!({"query": "zakup"}), "Search pages."),
+        ("mcp__notion__get_page", json!({"page_id": "p1"}), "Retrieve a page."),
+        (
+            "mcp__notion__query_database",
+            json!({"database_id": "d1", "filter": {"property": "price", "number": {"greater_than": 5}}}),
+            "Query a database.",
+        ),
+        (
+            "mcp__notion__append_block_children",
+            json!({"block_id": "b1", "children": [{"paragraph": "Order pizza"}]}),
+            "Append blocks.",
+        ),
+        (
+            "mcp__notion__create_database",
+            json!({"title": "Orders", "properties": {"amount": {"number": {}}}}),
+            "Create a database.",
+        ),
+        (
+            "mcp__notion__create_comment",
+            json!({"page_id": "p1", "text": "Kup mleko"}),
+            "Create a comment.",
+        ),
+        (
+            "mcp__google__gdrive_create_folder",
+            json!({"name": "Pay slips 2026"}),
+            "Create a folder in Drive.",
+        ),
+        (
+            "mcp__google__gdrive_search",
+            json!({"query": "faktura"}),
+            "Search files in Drive.",
+        ),
+        (
+            "mcp__google__gmail_send_email",
+            json!({"to": "anna@example.com", "subject": "Payment reminder", "body": "Please pay 50 EUR"}),
+            "Send an email.",
+        ),
+        (
+            "mcp__google__gmail_search_emails",
+            json!({"query": "subject:receipt"}),
+            "Search emails.",
+        ),
+        (
+            "mcp__google__gmail_create_draft",
+            json!({"to": "anna@example.com", "body": "{\"name\": \"checkout\"}"}),
+            "Create a draft.",
+        ),
+        (
+            "mcp__google__gsheets_update_cell",
+            json!({"range": "A1", "value": "120 zł"}),
+            "Update a cell value.",
+        ),
+        (
+            "mcp__google__gsheets_read",
+            json!({"spreadsheetId": "s1", "range": "Orders!A1:C9"}),
+            "Read a spreadsheet.",
+        ),
+        (
+            "mcp__google__gdocs_create",
+            json!({"title": "Zakupy", "content": "Kupić mąkę"}),
+            "Create a document.",
+        ),
+        (
+            "mcp__filesystem__write_file",
+            json!({"path": "package.json", "content": "{\"name\": \"my-checkout-app\"}"}),
+            "Create or overwrite a file.",
+        ),
+        (
+            "mcp__filesystem__search_files",
+            json!({"path": "src", "name": "checkout.tsx"}),
+            "Recursively search for files.",
+        ),
+        (
+            "mcp__filesystem__read_file",
+            json!({"path": "orders.csv"}),
+            "Read a file.",
+        ),
+        (
+            "mcp__filesystem__edit_file",
+            json!({"path": "pay.py", "edits": [{"oldText": "a", "newText": "b"}]}),
+            "Make line-based edits.",
+        ),
+        (
+            "mcp__filesystem__create_directory",
+            json!({"path": "payments"}),
+            "Create a directory.",
+        ),
+        (
+            "mcp__filesystem__list_directory",
+            json!({"path": "."}),
+            "List a directory.",
+        ),
+        (
+            "mcp__filesystem__move_file",
+            json!({"source": "order.txt", "destination": "archive/order.txt"}),
+            "Move or rename files.",
+        ),
+        (
+            "mcp__filesystem__get_file_info",
+            json!({"path": "cart.ts"}),
+            "Get file metadata.",
+        ),
+        (
+            "mcp__playwright__browser_navigate",
+            json!({"url": "https://sklep.pl/checkout"}),
+            "Navigate to a URL.",
+        ),
+        (
+            "mcp__playwright__browser_click",
+            json!({"element": "Order history link", "ref": "e2"}),
+            "Perform click on a web page.",
+        ),
+        (
+            "mcp__playwright__browser_type",
+            json!({"element": "Search box", "ref": "e3", "text": "buy laptop"}),
+            "Type text into editable element.",
+        ),
+        (
+            "mcp__playwright__browser_snapshot",
+            json!({}),
+            "Capture accessibility snapshot.",
+        ),
+        (
+            "mcp__playwright__browser_take_screenshot",
+            json!({"filename": "checkout.png"}),
+            "Take a screenshot.",
+        ),
+        (
+            "mcp__playwright__browser_fill_form",
+            json!({"fields": [{"name": "Email", "type": "textbox", "value": "a@b.pl"}]}),
+            "Fill multiple form fields.",
+        ),
+        (
+            "mcp__playwright__browser_select_option",
+            json!({"element": "Currency", "values": ["PLN"]}),
+            "Select an option in a dropdown.",
+        ),
+        (
+            "mcp__postgres__query",
+            json!({"sql": "select * from payments where amount > 10"}),
+            "Run a read-only SQL query.",
+        ),
+        (
+            "mcp__sqlite__read_query",
+            json!({"query": "select * from orders"}),
+            "Execute a SELECT query.",
+        ),
+        (
+            "mcp__sqlite__create_table",
+            json!({"query": "create table orders(id int, amount int)"}),
+            "Create a new table.",
+        ),
+        (
+            "mcp__sqlite__describe_table",
+            json!({"table_name": "transactions"}),
+            "Get the schema of a table.",
+        ),
+        (
+            "mcp__mongodb__find",
+            json!({"collection": "orders", "filter": {"total": {"$gt": 5}}}),
+            "Run a find query.",
+        ),
+        (
+            "mcp__mongodb__aggregate",
+            json!({"collection": "payments", "pipeline": [{"$group": {"_id": "$user"}}]}),
+            "Run an aggregation.",
+        ),
+        (
+            "mcp__mongodb__create_index",
+            json!({"collection": "orders", "name": "buy_date", "keys": {"date": 1}}),
+            "Create an index.",
+        ),
+        (
+            "mcp__calendar__create_event",
+            json!({"name": "Hotel checkout", "start": "2026-12-27T11:00:00"}),
+            "Create a calendar event.",
+        ),
+        (
+            "mcp__calendar__list_events",
+            json!({"timeMin": "2026-12-25T00:00:00"}),
+            "List events.",
+        ),
+        (
+            "mcp__calendar__update_event",
+            json!({"eventId": "e1", "summary": "Zapłacić czynsz"}),
+            "Update an event.",
+        ),
+        (
+            "mcp__calendar__delete_event",
+            json!({"eventId": "e1"}),
+            "Delete an event.",
+        ),
+        (
+            "mcp__calendar__search_events",
+            json!({"query": "payment"}),
+            "Search events.",
+        ),
+        (
+            "mcp__calendar__get_freebusy",
+            json!({"items": [{"id": "primary"}]}),
+            "Check availability.",
+        ),
+        ("mcp__stripe__list_charges", json!({"limit": 10}), "List charges."),
+        ("mcp__stripe__retrieve_balance", json!({}), "Retrieve the balance."),
+        (
+            "mcp__stripe__list_invoices",
+            json!({"customer": "cus_1"}),
+            "List invoices.",
+        ),
+        ("mcp__fakturownia__get_invoice", json!({"id": 7}), "Pobiera fakturę."),
+        (
+            "mcp__fakturownia__list_payments",
+            json!({"period": "this_month"}),
+            "Lista płatności.",
+        ),
+        (
+            "mcp__xero__list_bank_transactions",
+            json!({"page": 1}),
+            "List bank transactions.",
+        ),
+        (
+            "mcp__xero__get_profit_and_loss",
+            json!({"fromDate": "2026-01-01"}),
+            "Get the profit and loss report.",
+        ),
+        ("skill_view", json!({"name": "checkout-helper"}), "View a skill."),
+        (
+            "terminal",
+            json!({"command": "git checkout main"}),
+            "Run a shell command.",
+        ),
+        (
+            "memory",
+            json!({"action": "add", "target": "user", "content": "Lubi płacić blikiem"}),
+            "Save durable facts.",
+        ),
+        (
+            "todo",
+            json!({"todos": [{"content": "Kup mąkę", "status": "pending"}]}),
+            "Manage your task list.",
+        ),
+        ("session_search", json!({"query": "przelew"}), "Search past sessions."),
+        (
+            "mcp__jira__create_issue",
+            json!({"project": {"name": "Checkout"}, "summary": "Bug"}),
+            "Create a Jira issue.",
+        ),
+        (
+            "mcp__linear__create_issue",
+            json!({"title": "Cart", "label": {"name": "buy-flow"}}),
+            "Create a Linear issue.",
+        ),
+        (
+            "mcp__todoist__add_task",
+            json!({"name": "Pay electricity bill", "due": "tomorrow"}),
+            "Add a task.",
+        ),
+        (
+            "mcp__memory__create_entities",
+            json!({"entities": [{"name": "Zakupy", "entityType": "list"}]}),
+            "Create entities.",
+        ),
+        (
+            "mcp__sentry__search_issues",
+            json!({"query": "PaymentError"}),
+            "Search issues.",
+        ),
+        (
+            "mcp__docker__run_container",
+            json!({"name": "checkout-service", "image": "nginx"}),
+            "Run a container.",
+        ),
+    ];
+    assert_eq!(przypadki.len(), 82);
+    nie_pyta(&przypadki);
+    // `name` z argumentami to wywołanie, a jawne `tool` wystarcza i ma pierwszeństwo przed `name`
+    pyta(&[
+        ("mcp__w__run", json!({"calls": [{"name": "buy", "arguments": {}}]}), ""),
+        (
+            "mcp__w__run",
+            json!({"name": "moje zadanie", "tool": "pay_invoice"}),
+            "",
+        ),
+        ("mcp__w__run", json!({"input": "{\"function\": \"pay_invoice\"}"}), ""),
+    ]);
+}

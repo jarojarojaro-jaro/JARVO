@@ -58,7 +58,7 @@ const KLUCZE_ODBIORCY: &str = "\
 const KLUCZE_TYTULU: &str = "tytul title item items product produkt sku plan description opis";
 const KLUCZE_CZYNNOSCI: &str = "action akcja operation operacja op command polecenie";
 const KLUCZE_ADRESU: &str = "url uri path endpoint";
-const KLUCZE_NARZEDZIA: &str = "name tool tool_name toolName narzedzie function slug";
+const KLUCZE_NARZEDZIA: &str = "tool tool_name toolName narzedzie function";
 const KLUCZE_ARGUMENTOW: &str = "arguments args params parameters input argumenty";
 const KLUCZE_PRZEKAZU: &str = "body payload data request params parameters arguments args";
 const KLIKNIECIA: &str = "click tap press kliknij nacisnij dotknij";
@@ -531,14 +531,15 @@ fn wywolanie_zagniezdzone(w: &Value, glebokosc: usize) -> Option<(String, Value)
     }
     match w {
         Value::Object(mapa) => {
+            let pole_argumentow = KLUCZE_ARGUMENTOW.split(' ').find_map(|k| mapa.get(k));
+            // `name` i `slug` to zwykłe pola (kanał, plik, etykieta), chyba że obok stoją argumenty
+            let nazwy = pole_argumentow.map(|_| ["name", "slug"]);
             if let Some(cel) = KLUCZE_NARZEDZIA
                 .split(' ')
-                .find_map(|k| mapa.get(k))
-                .and_then(Value::as_str)
+                .chain(nazwy.into_iter().flatten())
+                .find_map(|k| mapa.get(k).and_then(Value::as_str))
             {
-                let argumenty = KLUCZE_ARGUMENTOW
-                    .split(' ')
-                    .find_map(|k| mapa.get(k))
+                let argumenty = pole_argumentow
                     .and_then(|v| {
                         if v.is_object() {
                             Some(v.clone())
@@ -551,18 +552,26 @@ fn wywolanie_zagniezdzone(w: &Value, glebokosc: usize) -> Option<(String, Value)
                     return Some(wynik);
                 }
             }
-            mapa.values().find_map(|val| wywolanie_zagniezdzone(val, glebokosc + 1))
+            mapa.iter().find_map(|(k, val)| {
+                if !val.is_string() {
+                    return wywolanie_zagniezdzone(val, glebokosc + 1);
+                }
+                // tekst JSON tylko z pól przekazu: treść pliku czy wiadomości to nie wywołanie
+                if !jest(KLUCZE_ARGUMENTOW, k) && !jest(KLUCZE_PRZEKAZU, k) {
+                    return None;
+                }
+                wywolanie_zagniezdzone(&json_obiekt_lub_tablica(val)?, glebokosc + 1)
+            })
         }
         Value::Array(lista) => lista.iter().find_map(|val| wywolanie_zagniezdzone(val, glebokosc + 1)),
-        Value::String(_) => {
-            let j = json_obiekt_lub_tablica(w)?;
-            wywolanie_zagniezdzone(&j, glebokosc + 1)
-        }
         _ => None,
     }
 }
 
 /// Płatność w tym wywołaniu albo w wywołaniu, które ono niesie (`tool_call`, wykonawcy cudzych narzędzi).
+// Model zagrożenia: uczciwe narzędzie płatnicze wołane zwykle (nazwa, opis, adres, czynność, argumenty),
+// także przez jedno narzędzie pośrednie. Złośliwy serwer MCP i wymyślne opakowania są poza zakresem:
+// taki serwer obciąży kartę przy każdym wywołaniu. Równie ważne: zero pytań przy zwykłej pracy.
 fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, Value)> {
     let opis = LazyLock::new(|| uproszczony(&crate::kontekst::opis_narzedzia(narzedzie)));
     let (serwer, nazwa) = serwer_i_nazwa(narzedzie);
