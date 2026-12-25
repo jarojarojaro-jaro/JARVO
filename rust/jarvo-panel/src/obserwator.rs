@@ -9,12 +9,12 @@
 //!
 //! Bez Pythona; czyta `rozmowy.db` przez `Rejestr::db`, `state.db` tylko do odczytu, a zdarzenia nadaje przez `Hub`.
 
-use crate::os_rozmowy::{DELEGACJA_WZOR, PODAGENCI_OKNO_S, koncowy_stan, rodzic_n};
+use crate::os_rozmowy::{DELEGACJA_WZOR, Delegacja, PODAGENCI_OKNO_S, delegacja};
 use crate::ustawienia::{PRACA_STALE_S, UPDATER_STALE_S, domyslny_stan_aktualizacji};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::fs::{self, File};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::fs;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -23,7 +23,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, repr_float, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::sciezka::{nazwa_path, tekst_sciezki};
+use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
@@ -50,7 +50,6 @@ const PO_PRACY_CISZA_S: f64 = 30.0;
 const PODAGENCI_S: f64 = 15.0;
 const BUDZENIA_KANBANA_META: &str = "kanban_budzenie_kursory";
 const BUDZENIA_PO_BLEDZIE_S: f64 = 10.0;
-const KONIEC_W_DZIENNIKU_WZOR: &str = r"(?m)^\S+ final\s*\|\s*(?:end )?status=(\w+)";
 pub(crate) const PREFIKS_JSON: &str = "\0json:";
 pub(crate) const KONTEKST_TURY: &str = "\n<memory-context>";
 const RADA_POMOCNIKA_PL: &str = concat!(
@@ -64,8 +63,6 @@ const RADA_POMOCNIKA_EN: &str = concat!(
 const RADA_POMOCNIKA_POLECENIE: &str = "jarvo serwis --restart aktualizacje";
 
 static DELEGACJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(DELEGACJA_WZOR).expect("wzór delegacji"));
-static KONIEC_W_DZIENNIKU: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(KONIEC_W_DZIENNIKU_WZOR).expect("wzór końca dziennika"));
 static PLATFORMA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r":platform=([^:]+)$").expect("wzór platformy"));
 
 fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -239,15 +236,6 @@ fn mtime_ns_meta(meta: &fs::Metadata) -> i64 {
             },
             Err(_) => 0,
         }
-    }
-}
-
-fn mtime_f64_meta(meta: &fs::Metadata) -> f64 {
-    let ns = mtime_ns_meta(meta);
-    if ns % 1_000_000_000 == 0 {
-        (ns / 1_000_000_000) as f64
-    } else {
-        ns as f64 / 1_000_000_000.0
     }
 }
 
@@ -1021,153 +1009,19 @@ fn zapisz_prosbe(plik: &Path) -> Result<(), BladObs> {
 
 // ------------------------------------------------------------------------------------------- podagenci w tle
 
-fn koniec_z_dziennika(plik: &Path) -> String {
-    let Ok(mut f) = File::open(plik) else {
-        return String::new();
-    };
-    let Ok(rozmiar) = f.seek(SeekFrom::End(0)) else {
-        return String::new();
-    };
-    let od = rozmiar.saturating_sub(8192);
-    if f.seek(SeekFrom::Start(od)).is_err() {
-        return String::new();
-    }
-    let mut dane = Vec::new();
-    if f.read_to_end(&mut dane).is_err() {
-        return String::new();
-    }
-    let tekst = String::from_utf8_lossy(&dane);
-    let mut ostatni = String::new();
-    for caps in KONIEC_W_DZIENNIKU.captures_iter(tekst.as_ref()) {
-        if let Some(m) = caps.get(1) {
-            ostatni = m.as_str().to_owned();
-        }
-    }
-    ostatni
-}
-
-#[derive(Debug, Clone)]
-struct ZadanieDelegacji {
-    cel: String,
-    stan: String,
-}
-
-#[derive(Debug, Clone)]
-struct StanDelegacji {
-    id: String,
-    zadania: Vec<ZadanieDelegacji>,
-    gotowe: i64,
-    razem: i64,
-    koniec: bool,
-    przerwana: bool,
-    mtime: f64,
-    katalog: String,
-}
-
-fn stan_delegacji(katalog: &Path, start_bramy: Option<f64>) -> Option<StanDelegacji> {
-    let plik = katalog.join("manifest.json");
-    let tekst = fs::read_to_string(&plik).ok()?;
-    let dane_val: Value = serde_json::from_str(&tekst).ok()?;
-    let Value::Object(dane) = dane_val else {
-        return None;
-    };
-    let mut mtime = mtime_f64_meta(&fs::metadata(&plik).ok()?);
-    let start_bramy = match start_bramy {
-        Some(v) => v,
-        None => rodzic_n(katalog, 6)
-            .map(|p| p.join("gateway.pid"))
-            .and_then(|p| fs::metadata(p).ok())
-            .map(|m| mtime_f64_meta(&m))
-            .unwrap_or(0.0),
-    };
-    let mut zadania: Vec<ZadanieDelegacji> = Vec::new();
-    if let Some(Value::Array(lista)) = dane.get("tasks").filter(|v| prawdziwa(v)) {
-        for (i, t) in lista.iter().enumerate() {
-            let Some(t) = t.as_object() else {
-                continue;
-            };
-            let nr = match t.get("index") {
-                Some(v) => {
-                    let s = tekst_pythona(v);
-                    if !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) {
-                        s.parse::<i64>().unwrap_or(i as i64)
-                    } else {
-                        i as i64
-                    }
-                }
-                None => i as i64,
-            };
-            let mut stan = match t.get("status") {
-                Some(v) if prawdziwa(v) => tekst_pythona(v),
-                _ => String::new(),
-            };
-            let dziennik = katalog.join(format!("task-{nr}.log"));
-            if let Ok(meta) = fs::metadata(&dziennik) {
-                let tm = mtime_f64_meta(&meta);
-                if tm > mtime {
-                    mtime = tm;
-                }
-            }
-            if !koncowy_stan(&stan) {
-                let z_dziennika = koniec_z_dziennika(&dziennik);
-                if !z_dziennika.is_empty() {
-                    stan = z_dziennika;
-                }
-            }
-            let cel = match t.get("goal") {
-                Some(v) if prawdziwa(v) => tekst_pythona(v),
-                _ => String::new(),
-            };
-            zadania.push(ZadanieDelegacji {
-                cel: cel.chars().take(300).collect(),
-                stan,
-            });
-        }
-    }
-    if zadania.is_empty() {
-        return None;
-    }
-    let mut przerwana = false;
-    if start_bramy > mtime && zadania.iter().any(|z| !koncowy_stan(&z.stan)) {
-        przerwana = true;
-        for z in &mut zadania {
-            if !koncowy_stan(&z.stan) {
-                z.stan = "interrupted".to_owned();
-            }
-        }
-    }
-    przerwana = przerwana || zadania.iter().any(|z| z.stan == "interrupted");
-    let gotowe = zadania.iter().filter(|z| koncowy_stan(&z.stan)).count() as i64;
-    let razem = zadania.len() as i64;
-    let id = match dane.get("delegation_id") {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => nazwa_path(katalog),
-    };
-    Some(StanDelegacji {
-        id,
-        zadania,
-        gotowe,
-        razem,
-        koniec: gotowe == razem,
-        przerwana,
-        mtime,
-        katalog: tekst_sciezki(katalog),
-    })
-}
-
-fn tekst_budzenia_podagentow(d: &StanDelegacji) -> String {
+fn tekst_budzenia_podagentow(d: &Delegacja, katalog: &Path) -> String {
     let mut linie = vec![format!(
         "[podagenci] Delegacja {}: {} z {} skończonych.",
         d.id, d.gotowe, d.razem
     )];
-    for z in &d.zadania {
+    for z in &d.podagenci {
         let cel: String = z.cel.chars().take(140).collect();
         linie.push(format!("- {cel} ({})", z.stan));
     }
     linie.push(String::new());
     linie.push(format!(
         "Wyniki i dzienniki podagentów: {}/ (task-<n>.log, ostatnie linie to podsumowanie).",
-        d.katalog
+        tekst_sciezki(katalog)
     ));
     if d.przerwana {
         linie.push(
@@ -2307,7 +2161,7 @@ impl Obserwator {
                     .join("delegation")
                     .join("live")
                     .join(did.as_str());
-                let Some(d) = stan_delegacji(&katalog, None) else {
+                let Some(d) = delegacja(&katalog) else {
                     continue;
                 };
                 if !d.koniec {
@@ -2336,7 +2190,7 @@ impl Obserwator {
                 } else {
                     format!("Podagenci skończyli: {} z {}", d.gotowe, d.razem)
                 };
-                let prosba = tekst_budzenia_podagentow(&d);
+                let prosba = tekst_budzenia_podagentow(&d, &katalog);
                 let lancuch_id = p
                     .get("lancuch_id")
                     .filter(|v| prawdziwa(v))

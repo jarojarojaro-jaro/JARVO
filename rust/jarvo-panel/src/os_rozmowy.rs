@@ -30,6 +30,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_fundament::proba;
 use jarvo_fundament::proces;
+use jarvo_fundament::sciezka::nazwa_path;
 use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::zloz;
@@ -843,24 +844,39 @@ fn start_manifestu(dane: &Map<String, Value>) -> Option<f64> {
     Some(dt.timestamp() as f64)
 }
 
-fn stan_delegacji(katalog: &Path, start_bramy: Option<f64>) -> Option<StanDelegacji> {
+/// Podagent z `manifest.json` delegacji; stan niekońcowy uzupełnia dziennik `task-<nr>.log`.
+pub(crate) struct Podagent {
+    nr: i64,
+    pub(crate) cel: String,
+    pub(crate) stan: String,
+}
+
+/// Delegacja z `manifest.json` i dzienników podagentów, wspólna dla osi rozmowy i obserwatora.
+pub(crate) struct Delegacja {
+    pub(crate) id: String,
+    pub(crate) podagenci: Vec<Podagent>,
+    pub(crate) gotowe: i64,
+    pub(crate) razem: i64,
+    pub(crate) koniec: bool,
+    pub(crate) przerwana: bool,
+    start: Option<f64>,
+    pub(crate) mtime: f64,
+}
+
+pub(crate) fn delegacja(katalog: &Path) -> Option<Delegacja> {
     let plik = katalog.join("manifest.json");
     let tekst = std::fs::read_to_string(&plik).ok()?;
     let dane_val: Value = serde_json::from_str(&tekst).ok()?;
     let Value::Object(dane) = dane_val else {
         return None;
     };
-    let meta = std::fs::metadata(&plik).ok()?;
-    let mut mtime = mtime_f64(&meta);
-    let start_bramy = match start_bramy {
-        Some(v) => v,
-        None => rodzic_n(katalog, 6)
-            .map(|h| h.join("gateway.pid"))
-            .and_then(|p| std::fs::metadata(p).ok())
-            .map_or(0.0, |m| mtime_f64(&m)),
-    };
-    let mut zadania: Vec<ZadanieDelegacji> = Vec::new();
-    if let Some(Value::Array(lista)) = dane.get("tasks").filter(|v| prawdziwa(v)) {
+    let mut mtime = mtime_f64(&std::fs::metadata(&plik).ok()?);
+    let start_bramy = rodzic_n(katalog, 6)
+        .map(|h| h.join("gateway.pid"))
+        .and_then(|p| std::fs::metadata(p).ok())
+        .map_or(0.0, |m| mtime_f64(&m));
+    let mut podagenci: Vec<Podagent> = Vec::new();
+    if let Some(Value::Array(lista)) = dane.get("tasks") {
         for (i, t) in lista.iter().enumerate() {
             let Some(t) = t.as_object() else {
                 continue;
@@ -881,17 +897,16 @@ fn stan_delegacji(katalog: &Path, start_bramy: Option<f64>) -> Option<StanDelega
                 }
                 None => i as i64,
             };
-            let mut stan = t
-                .get("status")
-                .filter(|v| prawdziwa(v))
-                .map(tekst_pythona)
-                .unwrap_or_default();
+            let pole = |nazwa: &str| {
+                t.get(nazwa)
+                    .filter(|v| prawdziwa(v))
+                    .map(tekst_pythona)
+                    .unwrap_or_default()
+            };
+            let mut stan = pole("status");
             let dziennik = katalog.join(format!("task-{nr}.log"));
             if let Ok(m) = std::fs::metadata(&dziennik) {
-                let tm = mtime_f64(&m);
-                if tm > mtime {
-                    mtime = tm;
-                }
+                mtime = mtime.max(mtime_f64(&m));
             }
             if !koncowy_stan(&stan) {
                 let z_dziennika = koniec_z_dziennika(&dziennik);
@@ -899,51 +914,70 @@ fn stan_delegacji(katalog: &Path, start_bramy: Option<f64>) -> Option<StanDelega
                     stan = z_dziennika;
                 }
             }
-            let postep = postep_podagenta(&dziennik);
-            let cel = t
-                .get("goal")
-                .filter(|v| prawdziwa(v))
-                .map(tekst_pythona)
-                .unwrap_or_default();
-            zadania.push(ZadanieDelegacji {
+            podagenci.push(Podagent {
                 nr,
-                cel: cel.chars().take(300).collect(),
+                cel: pole("goal").chars().take(300).collect(),
                 stan,
-                etykieta: String::new(),
+            });
+        }
+    }
+    if podagenci.is_empty() {
+        return None;
+    }
+    if start_bramy > mtime {
+        for p in podagenci.iter_mut().filter(|p| !koncowy_stan(&p.stan)) {
+            p.stan = "interrupted".to_owned();
+        }
+    }
+    let gotowe = podagenci.iter().filter(|p| koncowy_stan(&p.stan)).count() as i64;
+    let razem = podagenci.len() as i64;
+    Some(Delegacja {
+        id: match dane.get("delegation_id") {
+            Some(v) if prawdziwa(v) => tekst_pythona(v),
+            _ => nazwa_path(katalog),
+        },
+        gotowe,
+        razem,
+        koniec: gotowe == razem,
+        przerwana: podagenci.iter().any(|p| p.stan == "interrupted"),
+        start: start_manifestu(&dane),
+        mtime,
+        podagenci,
+    })
+}
+
+/// Delegacja z etykietami i postępem podagentów do osi rozmowy.
+fn stan_delegacji(katalog: &Path) -> Option<StanDelegacji> {
+    let d = delegacja(katalog)?;
+    let cele: Vec<String> = d.podagenci.iter().map(|p| p.cel.clone()).collect();
+    let (cel_wspolny, etykiety) = etykiety_delegacji(katalog, &cele);
+    let zadania = d
+        .podagenci
+        .into_iter()
+        .zip(etykiety)
+        .map(|(p, etykieta)| {
+            let postep = postep_podagenta(&katalog.join(format!("task-{}.log", p.nr)));
+            ZadanieDelegacji {
+                nr: p.nr,
+                cel: p.cel,
+                stan: p.stan,
+                etykieta,
                 czynnosc: postep.czynnosc,
                 narzedzia: postep.narzedzia,
                 bledy: postep.bledy,
                 wynik: postep.wynik,
                 czas_s: postep.czas_s,
-            });
-        }
-    }
-    if zadania.is_empty() {
-        return None;
-    }
-    if start_bramy > mtime && zadania.iter().any(|z| !koncowy_stan(&z.stan)) {
-        for z in &mut zadania {
-            if !koncowy_stan(&z.stan) {
-                z.stan = "interrupted".to_owned();
             }
-        }
-    }
-    let gotowe = zadania.iter().filter(|z| koncowy_stan(&z.stan)).count() as i64;
-    let razem = zadania.len() as i64;
-    let start = start_manifestu(&dane);
-    let cele: Vec<String> = zadania.iter().map(|z| z.cel.clone()).collect();
-    let (cel_wspolny, wyrozniki) = etykiety_delegacji(katalog, &cele);
-    for (z, w) in zadania.iter_mut().zip(wyrozniki) {
-        z.etykieta = w;
-    }
+        })
+        .collect();
     Some(StanDelegacji {
         zadania,
-        gotowe,
-        razem,
-        koniec: gotowe == razem,
+        gotowe: d.gotowe,
+        razem: d.razem,
+        koniec: d.koniec,
         cel_wspolny,
-        start,
-        mtime,
+        start: d.start,
+        mtime: d.mtime,
     })
 }
 
@@ -976,7 +1010,7 @@ fn delegacje_przebiegow(home: &Path, przebiegi: &[Value]) -> Vec<Value> {
             let Some(katalog) = katalog_delegacji(home, &agent, &did) else {
                 continue;
             };
-            let Some(d) = stan_delegacji(&katalog, None) else {
+            let Some(d) = stan_delegacji(&katalog) else {
                 continue;
             };
             let mut mapa = Map::new();
