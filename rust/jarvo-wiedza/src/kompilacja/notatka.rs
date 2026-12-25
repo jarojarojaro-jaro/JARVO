@@ -400,7 +400,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     pub(super) fn podmiot_nazwany(&self, tekst_we: &str, kandydaci: &[Value]) -> Result<Option<String>, Blad> {
         let slowa = szukanie::slowa_lista(tekst_we);
         for k in kandydaci {
-            let s = k.get("sciezka").and_then(Value::as_str).unwrap_or("");
+            let s = tekst::plik_kandydata(k);
             let ostatni = s.rsplit('/').next().unwrap_or(s);
             if !s.starts_with("podmioty/") || ostatni.starts_with("_hub-") {
                 continue;
@@ -511,7 +511,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             .any(|c| c.starts_with(&prefiks_katalogu) && hub.as_deref() != Some(c.as_str()));
         if !ma_sasiada {
             for k in kandydaci {
-                let s = k.get("sciezka").and_then(Value::as_str).unwrap_or("");
+                let s = tekst::plik_kandydata(k);
                 let ostatni = s.rsplit('/').next().unwrap_or(s);
                 if s.starts_with(&prefiks_katalogu) && !ostatni.starts_with("_hub-") {
                     dodaj(&mut out, Some(s), sciezka, &self.sk, zakres)?;
@@ -522,7 +522,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let ma_inny = out.iter().any(|c| c.split('/').next().unwrap_or("") != folder);
         if !ma_inny {
             for k in kandydaci {
-                let s = k.get("sciezka").and_then(Value::as_str).unwrap_or("");
+                let s = tekst::plik_kandydata(k);
                 if s.split('/').next().unwrap_or("") != folder {
                     dodaj(&mut out, Some(s), sciezka, &self.sk, zakres)?;
                     break;

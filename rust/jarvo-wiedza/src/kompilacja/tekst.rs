@@ -71,15 +71,26 @@ pub(super) fn iter_unpack(v: Option<&Value>) -> Vec<Value> {
     }
 }
 
-/// `str(wynik.get("sciezka") or "").strip().strip("/")` bez końcówki `.md`.
+/// Ścieżka pliku notatki z wyniku modelu: bez ukośników na końcach, bez `.md` i bez sekcji. Długa notatka stoi
+/// w indeksie jako `folder/notatka#Sekcja`, a plik na dysku to zawsze `folder/notatka`.
 pub(super) fn prop_sciezki(wynik: &Map<String, Value>) -> String {
     let s = tekst_lub_pusty(wynik.get("sciezka"));
     let przycieta = py_strip(&s);
-    let bez_ukosnikow = przycieta.trim_matches('/');
+    let bez_ukosnikow = bez_sekcji(przycieta.trim_matches('/')).trim_end_matches('/');
     match bez_ukosnikow.strip_suffix(".md") {
         Some(bez) => bez.to_owned(),
         None => bez_ukosnikow.to_owned(),
     }
+}
+
+/// Ścieżka z indeksu bez części `#Sekcja`.
+pub(crate) fn bez_sekcji(sciezka: &str) -> &str {
+    sciezka.split_once('#').map_or(sciezka, |(plik, _)| plik)
+}
+
+/// Plik notatki kandydata (bez sekcji).
+pub(crate) fn plik_kandydata(k: &Value) -> &str {
+    bez_sekcji(k.get("sciezka").and_then(Value::as_str).unwrap_or(""))
 }
 
 /// `bez_ramy(t)` z `kompilacja.py`: bez nagłówka `# …`, pogrubionego streszczenia i sekcji „Powiązane”.
@@ -416,4 +427,24 @@ pub(super) fn tresc_notatki(tytul: &str, streszczenie: &str, tresc: &str, linki:
         dodatek,
         powiazane
     )
+}
+
+#[cfg(test)]
+mod testy_sciezek {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn sciezka_z_sekcja_wskazuje_plik_notatki() {
+        for (od_modelu, plik) in [
+            ("projekty/sklep#Cennik", "projekty/sklep"),
+            ("/projekty/sklep.md#Cennik i dostawa/", "projekty/sklep"),
+            ("projekty/sklep.md", "projekty/sklep"),
+            ("user/decyzje o cenach", "user/decyzje o cenach"),
+        ] {
+            let wynik = json!({"sciezka": od_modelu});
+            assert_eq!(prop_sciezki(wynik.as_object().unwrap()), plik, "{od_modelu}");
+        }
+        assert_eq!(plik_kandydata(&json!({"sciezka": "podmioty/młyn kaszuby#Ceny"})), "podmioty/młyn kaszuby");
+    }
 }

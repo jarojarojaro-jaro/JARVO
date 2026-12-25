@@ -686,11 +686,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     ix.odswiez(false, &mut |t| eprintln!("{t}"))?;
                     let swiezi = self.kandydaci(ix, &szkic)?;
                     let mut dotyka: HashSet<String> = HashSet::new();
-                    for x in &kand {
-                        dotyka.insert(x.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned());
-                    }
-                    for x in &swiezi {
-                        dotyka.insert(x.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned());
+                    // `zapisane_w_fali` trzyma pliki, a kandydat bywa sekcją długiej notatki
+                    for x in kand.iter().chain(&swiezi) {
+                        dotyka.insert(tekst::plik_kandydata(x).to_owned());
                     }
                     if let Some(wyniki_odp) = odp.wyniki.as_ref() {
                         for c in self.cele(wyniki_odp, &szkic)? {
