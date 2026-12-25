@@ -1,7 +1,7 @@
 //! Podział rozmowy i rozpoznawanie nadawcy przy produkcyjnych progach.
 use serde_json::json;
 
-use super::{dosc_tresci, kontrola_cytatow, nadawca, slowa_tury, zapis_rozmowy};
+use super::{Bufor, CISZA_S, Krotka, Wyciag, dosc_tresci, kontrola_cytatow, nadawca, slowa_tury, zapis_rozmowy};
 
 #[test]
 fn skrocony_zapis_zachowuje_autora_urwanej_wypowiedzi() {
@@ -190,4 +190,39 @@ fn zgoda_jednym_slowem_na_propozycje_agenta_to_decyzja() {
     for wyciag in [z_propozycji, z_tak] {
         assert!(!kontrola_cytatow(wyciag, &wiadomosci, zapis, false).contains("przyjął"), "{wyciag}");
     }
+}
+
+#[test]
+fn rozmowa_sprzed_restartu_doczeka_wyciagu_a_blad_modelu_nie_zjada_prob() {
+    let kat = jarvo_fundament::testowe::Katalog::nowy();
+    let bufory = kat.sciezka().join("wiedza-bufor");
+    std::fs::create_dir_all(&bufory).unwrap();
+    let bufor = |wyciagnieto: i64| Bufor {
+        tury: vec![Krotka {
+            user: "Od stycznia tort bezowy kosztuje 180 zł, a zamówienia przyjmujemy do czwartku do 18:00.".to_owned(),
+            assistant: "Zapisane.".to_owned(),
+            ekran: false,
+            czas: json!("2026-12-25 10:00"),
+        }],
+        ts: 1000.0,
+        wyciagnieto,
+        proby: None,
+    };
+    let zapisz = |plik: &str, sid: &str, agent: &str, b: &Bufor| {
+        std::fs::write(bufory.join(plik), b.do_pliku_json(sid, agent).to_string()).unwrap();
+    };
+    zapisz("jarvo-aaaa.json", "sesja-przed-restartem", "jarvo", &bufor(0));
+    zapisz("jarvo-bbbb.json", "sesja-juz-wyciagnieta", "jarvo", &bufor(1));
+    zapisz("jarvo-web-cccc.json", "sesja-innego-agenta", "jarvo-web", &bufor(0));
+    let mut w = Wyciag::new();
+    w.wczytaj_osierocone(&bufory, "jarvo");
+    let sesje = |w: &Wyciag| -> Vec<String> {
+        w.sesje_po_ciszy(Some(1000.0 + CISZA_S as f64 + 1.0)).into_iter().map(|(sid, _)| sid).collect()
+    };
+    assert_eq!(sesje(&w), ["sesja-przed-restartem"]);
+    // model nie odpowiedział: sesja czeka chwilę, a licznik prób stoi
+    w.odroczone.insert("sesja-przed-restartem".to_owned(), f64::MAX);
+    assert!(sesje(&w).is_empty());
+    w.odroczone.clear();
+    assert_eq!(sesje(&w), ["sesja-przed-restartem"]);
 }

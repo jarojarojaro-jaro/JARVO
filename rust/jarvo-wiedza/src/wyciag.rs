@@ -56,6 +56,8 @@ pub const MIN_ZNAKOW_FAKTU: usize = 25;
 pub const CISZA_S: u64 = 10 * 60;
 pub const BUFOR_DNI: i64 = 7;
 pub const PROBY_CISZY: i64 = 2;
+/// Po błędzie wywołania modelu (sieć, limit konta) wyciąg tej sesji czeka tyle, zanim spróbuje znowu.
+const PRZERWA_PO_BLEDZIE_MODELU_S: f64 = 300.0;
 pub const MAX_ZNAKOW_ROZMOWY: usize = 24_000;
 pub const MIN_CYTATU: usize = 12;
 pub const ZGODNOSC_CYTATU: f64 = 0.9;
@@ -1933,6 +1935,9 @@ fn wywolaj_model(system_tekst: &str, user: &str, max_tokens: u64, hermes: &crate
 pub struct Wyciag {
     bufor: Vec<(String, Bufor)>,
     odcisk_pamieci: Option<Vec<Option<(i128, u64)>>>,
+    /// Sesje, przy których model nie odpowiedział (sieć, limit konta): do tej chwili wyciąg nie próbuje znowu,
+    /// a nieudana próba nie liczy się do `PROBY_CISZY`.
+    odroczone: HashMap<String, f64>,
 }
 
 fn zajmij(stan: &Mutex<Wyciag>) -> MutexGuard<'_, Wyciag> {
@@ -1942,6 +1947,38 @@ fn zajmij(stan: &Mutex<Wyciag>) -> MutexGuard<'_, Wyciag> {
 impl Wyciag {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Bufory tego agenta z dysku, których nie ma w pamięci: rozmowy sprzed restartu, które nie doczekały wyciągu.
+    /// Bez tego rozmowa przerwana restartem w ciągu `CISZA_S` nigdy nie trafiała do skarbca.
+    fn wczytaj_osierocone(&mut self, katalog: &Path, agent: &str) {
+        let Ok(wpisy) = fs::read_dir(katalog) else {
+            return;
+        };
+        let prefiks = format!("{agent}-");
+        for wpis in wpisy.flatten() {
+            let nazwa = wpis.file_name().to_string_lossy().into_owned();
+            if !nazwa.starts_with(&prefiks) || !nazwa.ends_with(".json") {
+                continue;
+            }
+            let Ok(tekst) = fs::read_to_string(wpis.path()) else {
+                continue;
+            };
+            let Ok(v) = serde_json::from_str::<Value>(przenosne::nowe_linie(&tekst).as_ref()) else {
+                continue;
+            };
+            let Some(sid) = v.get("sesja").and_then(Value::as_str) else {
+                continue;
+            };
+            if v.get("agent").and_then(Value::as_str) != Some(agent) || self.bufor.iter().any(|(s, _)| s == sid) {
+                continue;
+            }
+            if let Ok(Some(b)) = bufor_z_json(&v, sid)
+                && (b.wyciagnieto as usize) < b.tury.len()
+            {
+                self.bufor.push((sid.to_owned(), b));
+            }
+        }
     }
 
     fn plik_bufora(&self, p: &crate::przed::Profil, sid: &str) -> Option<PathBuf> {
@@ -2174,6 +2211,9 @@ impl Wyciag {
             if !dosc_tresci(&teksty) {
                 continue;
             }
+            if self.odroczone.get(sid).is_some_and(|do_kiedy| czas_epoch() < *do_kiedy) {
+                continue;
+            }
             let proby = b.proby.unwrap_or((0, 0));
             let limit = (b.tury.len() as i64, PROBY_CISZY);
             if proby.0 > limit.0 || (proby.0 == limit.0 && proby.1 >= limit.1) {
@@ -2251,6 +2291,10 @@ impl Wyciag {
                         wyciag = Some(s);
                     }
                     Err(_) => {
+                        // model nie odpowiedział: to nie wina rozmowy, więc próba się nie liczy, a następna za chwilę
+                        zajmij(stan)
+                            .odroczone
+                            .insert(sid.to_owned(), czas_epoch() + PRZERWA_PO_BLEDZIE_MODELU_S);
                         blad_modelu = true;
                         break;
                     }
@@ -2357,13 +2401,18 @@ impl Wyciag {
             let messages_val = Value::Array(msgs);
             let n = Self::wyciag_roboczy(stan, p, &messages_val, &sid, b.wyciagnieto, "cisza", hermes)?;
             let len_snap = b.tury.len() as i64;
-            let mut stan = zajmij(stan);
+            let mut straz = zajmij(stan);
+            let stan = &mut *straz;
+            let odroczona = stan.odroczone.contains_key(&sid);
             let Some((_, biezacy)) = stan.bufor.iter_mut().find(|(s, _)| s.as_str() == sid) else {
                 continue;
             };
             if let Some(wynik) = n {
                 biezacy.wyciagnieto = biezacy.wyciagnieto.max(wynik.wyciagnieto);
                 biezacy.proby = None;
+                stan.odroczone.remove(&sid);
+            } else if odroczona {
+                continue;
             } else {
                 let (tur, ile) = biezacy.proby.unwrap_or((len_snap, 0));
                 let nowe_ile = if tur == len_snap { ile + 1 } else { 1 };
@@ -2451,9 +2500,13 @@ impl Wyciag {
             "initialize" | "inicjalizuj" => {
                 zajmij(stan).sprawdz_pamiec(p, false);
                 if p.kontekst == "primary" {
-                    sprzatnij_bufory(&crate::czuwanie::sciezki(&p.home).1);
+                    let katalog_stanu = crate::czuwanie::sciezki(&p.home).1;
+                    sprzatnij_bufory(&katalog_stanu);
                     let sid = p.sid.clone();
-                    let _ = zajmij(stan).bufor_sesji(p, &sid, false);
+                    let mut stan = zajmij(stan);
+                    let _ = stan.bufor_sesji(p, &sid, false);
+                    let agent = if p.agent.is_empty() { "agent" } else { p.agent.as_str() };
+                    stan.wczytaj_osierocone(&katalog_stanu.join("wiedza-bufor"), agent);
                 }
                 Ok(Value::Null)
             }
