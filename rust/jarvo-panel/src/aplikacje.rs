@@ -14,12 +14,11 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use axum::Router;
-use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use jarvo_fundament::json;
+use jarvo_fundament::json::{self, prawdziwa, tekst_pythona};
 use jarvo_fundament::proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::skrot;
@@ -28,7 +27,7 @@ use jarvo_fundament::tekst;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
 use regex::{Regex, RegexBuilder};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 const WERSJA: i64 = 1;
 const POLE: &str = "{tekst}";
@@ -166,496 +165,13 @@ fn odpowiedz_bledu(blad: BladA) -> Response {
     }
 }
 
-// ----------------------------------------------------------------------------------------------- JSON Pythona
-
-#[derive(Clone, Debug)]
-enum J {
-    Null,
-    Bool(bool),
-    Int(String),
-    Float(f64),
-    Str(String),
-    StrBad(String),
-    Arr(Vec<J>),
-    Obj(Vec<(String, J)>),
-}
-
-#[derive(Clone, Copy, Debug)]
-enum BladJson {
-    Skladnia,
-    ZaGlebokie,
-}
-
-type WynikJson<T> = Result<T, BladJson>;
-
-struct Czytnik<'a> {
-    b: &'a [u8],
-    i: usize,
-}
-
-impl<'a> Czytnik<'a> {
-    fn pomin(&mut self) {
-        while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\n' | b'\r') {
-            self.i += 1;
-        }
+/// JSON z polecenia aplikacji; `None`: to nie JSON. `NaN` i nieskończoności panel nie umie oddać dalej.
+fn json_polecenia(tekst: &str) -> Result<Option<Value>, BladA> {
+    match serde_json::from_str(tekst) {
+        Ok(v) => Ok(Some(v)),
+        Err(_) if cialo::parsuj_json(tekst.as_bytes()).is_some() => Err(BladA::Wewnetrzny),
+        Err(_) => Ok(None),
     }
-
-    fn literal(&mut self, slowo: &str) -> WynikJson<()> {
-        if self.b[self.i..].starts_with(slowo.as_bytes()) {
-            self.i += slowo.len();
-            Ok(())
-        } else {
-            Err(BladJson::Skladnia)
-        }
-    }
-
-    fn hex4(&mut self) -> WynikJson<u32> {
-        if self.i + 4 > self.b.len() {
-            return Err(BladJson::Skladnia);
-        }
-        let mut v = 0u32;
-        for _ in 0..4 {
-            let c = self.b[self.i];
-            let d = match c {
-                b'0'..=b'9' => u32::from(c - b'0'),
-                b'a'..=b'f' => u32::from(c - b'a') + 10,
-                b'A'..=b'F' => u32::from(c - b'A') + 10,
-                _ => return Err(BladJson::Skladnia),
-            };
-            v = (v << 4) | d;
-            self.i += 1;
-        }
-        Ok(v)
-    }
-
-    fn napis(&mut self) -> WynikJson<J> {
-        self.i += 1;
-        let mut out = String::new();
-        let mut zle = false;
-        let mut start = self.i;
-        while self.i < self.b.len() {
-            let b = self.b[self.i];
-            if b == b'"' {
-                if self.i > start {
-                    let kawalek = std::str::from_utf8(&self.b[start..self.i]).map_err(|_| BladJson::Skladnia)?;
-                    out.push_str(kawalek);
-                }
-                self.i += 1;
-                return Ok(if zle { J::StrBad(out) } else { J::Str(out) });
-            }
-            if b == b'\\' {
-                if self.i > start {
-                    let kawalek = std::str::from_utf8(&self.b[start..self.i]).map_err(|_| BladJson::Skladnia)?;
-                    out.push_str(kawalek);
-                }
-                self.i += 1;
-                let Some(&esc) = self.b.get(self.i) else {
-                    return Err(BladJson::Skladnia);
-                };
-                match esc {
-                    b'"' => {
-                        out.push('"');
-                        self.i += 1;
-                    }
-                    b'\\' => {
-                        out.push('\\');
-                        self.i += 1;
-                    }
-                    b'/' => {
-                        out.push('/');
-                        self.i += 1;
-                    }
-                    b'b' => {
-                        out.push('\u{08}');
-                        self.i += 1;
-                    }
-                    b'f' => {
-                        out.push('\u{0c}');
-                        self.i += 1;
-                    }
-                    b'n' => {
-                        out.push('\n');
-                        self.i += 1;
-                    }
-                    b'r' => {
-                        out.push('\r');
-                        self.i += 1;
-                    }
-                    b't' => {
-                        out.push('\t');
-                        self.i += 1;
-                    }
-                    b'u' => {
-                        self.i += 1;
-                        let kod = self.hex4()?;
-                        if (0xD800..=0xDBFF).contains(&kod) {
-                            let zapamietany = self.i;
-                            let mut niski = None;
-                            if self.b.get(self.i) == Some(&b'\\') && self.b.get(self.i + 1) == Some(&b'u') {
-                                self.i += 2;
-                                if let Ok(n) = self.hex4()
-                                    && (0xDC00..=0xDFFF).contains(&n)
-                                {
-                                    niski = Some(n);
-                                }
-                            }
-                            if let Some(n) = niski {
-                                let c = 0x10000 + ((kod - 0xD800) << 10) + (n - 0xDC00);
-                                if let Some(ch) = char::from_u32(c) {
-                                    out.push(ch);
-                                } else {
-                                    zle = true;
-                                    out.push('\u{fffd}');
-                                }
-                            } else {
-                                self.i = zapamietany;
-                                zle = true;
-                                out.push('\u{fffd}');
-                            }
-                        } else if (0xDC00..=0xDFFF).contains(&kod) {
-                            zle = true;
-                            out.push('\u{fffd}');
-                        } else if let Some(ch) = char::from_u32(kod) {
-                            out.push(ch);
-                        } else {
-                            return Err(BladJson::Skladnia);
-                        }
-                    }
-                    _ => return Err(BladJson::Skladnia),
-                }
-                start = self.i;
-            } else if b < 0x20 {
-                return Err(BladJson::Skladnia);
-            } else {
-                self.i += 1;
-            }
-        }
-        Err(BladJson::Skladnia)
-    }
-
-    fn liczba(&mut self) -> WynikJson<J> {
-        let start = self.i;
-        let neg = self.b.get(self.i) == Some(&b'-');
-        if neg {
-            self.i += 1;
-        }
-        if self.b.get(self.i) == Some(&b'0') {
-            self.i += 1;
-            if self.b.get(self.i).is_some_and(|&c| c.is_ascii_digit()) {
-                return Err(BladJson::Skladnia);
-            }
-        } else if self.b.get(self.i).is_some_and(|&c| (b'1'..=b'9').contains(&c)) {
-            while self.b.get(self.i).is_some_and(|&c| c.is_ascii_digit()) {
-                self.i += 1;
-            }
-        } else {
-            return Err(BladJson::Skladnia);
-        }
-        let mut ulamek = false;
-        if self.b.get(self.i) == Some(&b'.') {
-            ulamek = true;
-            self.i += 1;
-            if !self.b.get(self.i).is_some_and(|&c| c.is_ascii_digit()) {
-                return Err(BladJson::Skladnia);
-            }
-            while self.b.get(self.i).is_some_and(|&c| c.is_ascii_digit()) {
-                self.i += 1;
-            }
-        }
-        if matches!(self.b.get(self.i), Some(b'e' | b'E')) {
-            ulamek = true;
-            self.i += 1;
-            if matches!(self.b.get(self.i), Some(b'+' | b'-')) {
-                self.i += 1;
-            }
-            if !self.b.get(self.i).is_some_and(|&c| c.is_ascii_digit()) {
-                return Err(BladJson::Skladnia);
-            }
-            while self.b.get(self.i).is_some_and(|&c| c.is_ascii_digit()) {
-                self.i += 1;
-            }
-        }
-        let kawalek = std::str::from_utf8(&self.b[start..self.i]).map_err(|_| BladJson::Skladnia)?;
-        if ulamek {
-            let f: f64 = kawalek.parse().map_err(|_| BladJson::Skladnia)?;
-            Ok(J::Float(f))
-        } else {
-            let cyfry = if neg { &kawalek[1..] } else { kawalek };
-            if cyfry.bytes().all(|c| c == b'0') {
-                Ok(J::Int("0".to_owned()))
-            } else {
-                Ok(J::Int(kawalek.to_owned()))
-            }
-        }
-    }
-
-    fn tablica(&mut self, glebokosc: usize) -> WynikJson<J> {
-        self.i += 1;
-        self.pomin();
-        let mut out = Vec::new();
-        if self.b.get(self.i) == Some(&b']') {
-            self.i += 1;
-            return Ok(J::Arr(out));
-        }
-        loop {
-            let v = self.wartosc(glebokosc + 1)?;
-            out.push(v);
-            self.pomin();
-            match self.b.get(self.i) {
-                Some(&b',') => {
-                    self.i += 1;
-                    self.pomin();
-                }
-                Some(&b']') => {
-                    self.i += 1;
-                    return Ok(J::Arr(out));
-                }
-                _ => return Err(BladJson::Skladnia),
-            }
-        }
-    }
-
-    fn obiekt(&mut self, glebokosc: usize) -> WynikJson<J> {
-        self.i += 1;
-        self.pomin();
-        let mut out: Vec<(String, J)> = Vec::new();
-        if self.b.get(self.i) == Some(&b'}') {
-            self.i += 1;
-            return Ok(J::Obj(out));
-        }
-        loop {
-            self.pomin();
-            if self.b.get(self.i) != Some(&b'"') {
-                return Err(BladJson::Skladnia);
-            }
-            let klucz = match self.napis()? {
-                J::Str(s) => s,
-                _ => return Err(BladJson::Skladnia),
-            };
-            self.pomin();
-            if self.b.get(self.i) != Some(&b':') {
-                return Err(BladJson::Skladnia);
-            }
-            self.i += 1;
-            let v = self.wartosc(glebokosc + 1)?;
-            if let Some(pos) = out.iter().position(|(k, _)| k == &klucz) {
-                out[pos].1 = v;
-            } else {
-                out.push((klucz, v));
-            }
-            self.pomin();
-            match self.b.get(self.i) {
-                Some(&b',') => self.i += 1,
-                Some(&b'}') => {
-                    self.i += 1;
-                    return Ok(J::Obj(out));
-                }
-                _ => return Err(BladJson::Skladnia),
-            }
-        }
-    }
-
-    fn wartosc(&mut self, glebokosc: usize) -> WynikJson<J> {
-        if glebokosc > 1000 {
-            return Err(BladJson::ZaGlebokie);
-        }
-        self.pomin();
-        let Some(&b) = self.b.get(self.i) else {
-            return Err(BladJson::Skladnia);
-        };
-        match b {
-            b'n' => {
-                self.literal("null")?;
-                Ok(J::Null)
-            }
-            b't' => {
-                self.literal("true")?;
-                Ok(J::Bool(true))
-            }
-            b'f' => {
-                self.literal("false")?;
-                Ok(J::Bool(false))
-            }
-            b'"' => self.napis(),
-            b'[' => self.tablica(glebokosc),
-            b'{' => self.obiekt(glebokosc),
-            b'N' => {
-                self.literal("NaN")?;
-                Ok(J::Float(f64::NAN))
-            }
-            b'I' => {
-                self.literal("Infinity")?;
-                Ok(J::Float(f64::INFINITY))
-            }
-            b'-' => {
-                if self.b[self.i..].starts_with(b"-Infinity") {
-                    self.i += 9;
-                    Ok(J::Float(f64::NEG_INFINITY))
-                } else {
-                    self.liczba()
-                }
-            }
-            _ => self.liczba(),
-        }
-    }
-}
-
-fn parsuj_json(bajty: &[u8]) -> WynikJson<J> {
-    let tekst = std::str::from_utf8(bajty).map_err(|_| BladJson::Skladnia)?;
-    let mut c = Czytnik {
-        b: tekst.as_bytes(),
-        i: 0,
-    };
-    c.pomin();
-    let v = c.wartosc(0)?;
-    c.pomin();
-    if c.i != c.b.len() {
-        return Err(BladJson::Skladnia);
-    }
-    Ok(v)
-}
-
-fn j_prawdziwa(v: &J) -> bool {
-    match v {
-        J::Null => false,
-        J::Bool(b) => *b,
-        J::Int(s) => s != "0",
-        J::Float(f) => *f != 0.0,
-        J::Str(s) | J::StrBad(s) => !s.is_empty(),
-        J::Arr(a) => !a.is_empty(),
-        J::Obj(o) => !o.is_empty(),
-    }
-}
-
-fn j_get<'a>(pary: &'a [(String, J)], klucz: &str) -> Option<&'a J> {
-    pary.iter().find(|(k, _)| k.as_str() == klucz).map(|(_, v)| v)
-}
-
-fn wstaw_j(pary: &mut Vec<(String, J)>, klucz: String, wartosc: J) {
-    if let Some(pos) = pary.iter().position(|(k, _)| k == &klucz) {
-        pary[pos].1 = wartosc;
-    } else {
-        pary.push((klucz, wartosc));
-    }
-}
-
-fn j_repr(v: &J) -> Result<String, BladA> {
-    match v {
-        J::Null => Ok("None".to_owned()),
-        J::Bool(b) => Ok(if *b { "True" } else { "False" }.to_owned()),
-        J::Int(s) => Ok(s.clone()),
-        J::Float(f) => Ok(j_float_tekst(*f)),
-        J::Str(s) => Ok(system::repr_napisu(s)),
-        J::StrBad(_) => Err(BladA::Wewnetrzny),
-        J::Arr(a) => {
-            let mut czesci = Vec::with_capacity(a.len());
-            for x in a {
-                czesci.push(j_repr(x)?);
-            }
-            Ok(format!("[{}]", czesci.join(", ")))
-        }
-        J::Obj(o) => {
-            let mut czesci = Vec::with_capacity(o.len());
-            for (k, x) in o {
-                czesci.push(format!("{}: {}", system::repr_napisu(k), j_repr(x)?));
-            }
-            Ok(format!("{{{}}}", czesci.join(", ")))
-        }
-    }
-}
-
-fn j_float_tekst(f: f64) -> String {
-    if f.is_nan() {
-        "nan".to_owned()
-    } else if f == f64::INFINITY {
-        "inf".to_owned()
-    } else if f == f64::NEG_INFINITY {
-        "-inf".to_owned()
-    } else {
-        json::repr_float(f)
-    }
-}
-
-fn j_str(v: &J) -> Result<String, BladA> {
-    match v {
-        J::Str(s) => Ok(s.clone()),
-        J::StrBad(_) => Err(BladA::Wewnetrzny),
-        J::Int(s) => Ok(s.clone()),
-        J::Float(f) => Ok(j_float_tekst(*f)),
-        J::Bool(b) => Ok(if *b { "True" } else { "False" }.to_owned()),
-        J::Null => Ok("None".to_owned()),
-        J::Arr(_) | J::Obj(_) => j_repr(v),
-    }
-}
-
-fn zapisz_napis(s: &str, out: &mut String) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
-fn zapisz_j(v: &J, out: &mut String) -> Result<(), ()> {
-    match v {
-        J::Null => out.push_str("null"),
-        J::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        J::Int(s) => out.push_str(s),
-        J::Float(f) => {
-            if !f.is_finite() {
-                return Err(());
-            }
-            out.push_str(&json::repr_float(*f));
-        }
-        J::Str(s) => zapisz_napis(s, out),
-        J::StrBad(_) => return Err(()),
-        J::Arr(a) => {
-            out.push('[');
-            for (i, x) in a.iter().enumerate() {
-                if i != 0 {
-                    out.push(',');
-                }
-                zapisz_j(x, out)?;
-            }
-            out.push(']');
-        }
-        J::Obj(o) => {
-            out.push('{');
-            for (i, (k, x)) in o.iter().enumerate() {
-                if i != 0 {
-                    out.push(',');
-                }
-                zapisz_napis(k, out);
-                out.push(':');
-                zapisz_j(x, out)?;
-            }
-            out.push('}');
-        }
-    }
-    Ok(())
-}
-
-fn odpowiedz_j(status: u16, wartosc: &J) -> Response {
-    let mut cialo = String::new();
-    if zapisz_j(wartosc, &mut cialo).is_err() {
-        return blad_wewnetrzny();
-    }
-    let mut odp = Response::new(Body::from(cialo.into_bytes()));
-    *odp.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let naglowki = odp.headers_mut();
-    let _ = naglowki.remove(header::CONTENT_LENGTH);
-    naglowki.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    odp
 }
 
 // ----------------------------------------------------------------------------------------------- manifest
@@ -1551,10 +1067,10 @@ struct Plan {
 }
 
 struct WynikAkcji {
-    wynik: Option<J>,
+    wynik: Option<Value>,
     tekst: String,
     odswiez: Vec<String>,
-    dane: Vec<(String, J)>,
+    dane: Map<String, Value>,
 }
 
 fn program_pythona() -> OsString {
@@ -1748,7 +1264,7 @@ async fn wykonaj(
     }
 }
 
-async fn dane(stan: Arc<Aplikacje>, agent: String, zrodlo: String) -> Result<J, BladA> {
+async fn dane(stan: Arc<Aplikacje>, agent: String, zrodlo: String) -> Result<Value, BladA> {
     let s2 = stan.clone();
     let a2 = agent.clone();
     let m = w_tle(move || s2.wymagaj(&a2)).await?;
@@ -1786,11 +1302,7 @@ async fn dane(stan: Arc<Aplikacje>, agent: String, zrodlo: String) -> Result<J, 
         return Err(zly_json());
     }
     let tekst = std::str::from_utf8(&out).map_err(|_| zly_json())?;
-    match parsuj_json(tekst.as_bytes()) {
-        Ok(v) => Ok(v),
-        Err(BladJson::ZaGlebokie) => Err(BladA::Wewnetrzny),
-        Err(BladJson::Skladnia) => Err(zly_json()),
-    }
+    json_polecenia(tekst)?.ok_or_else(zly_json)
 }
 
 async fn akcja(
@@ -1854,19 +1366,20 @@ async fn akcja(
         return Err(blad_polecenia(&err));
     }
     let tresc = dekoduj_utnij(&out, WYJSCIE_MAKS);
-    let (wynik, napis) = match parsuj_json(tresc.as_bytes()) {
-        Ok(j) => (Some(j), String::new()),
-        Err(BladJson::ZaGlebokie) => return Err(BladA::Wewnetrzny),
-        Err(BladJson::Skladnia) => {
+    let (wynik, napis) = match json_polecenia(&tresc)? {
+        Some(j) => (Some(j), String::new()),
+        None => {
             let u = crate::utajnij(system::py_strip(&tresc));
             let napis: String = u.chars().take(2000).collect();
             (None, napis)
         }
     };
-    let mut dane_map: Vec<(String, J)> = Vec::new();
+    let mut dane_map = Map::new();
     for z in &odswiez {
         match dane(stan.clone(), agent.clone(), z.clone()).await {
-            Ok(v) => wstaw_j(&mut dane_map, z.clone(), v),
+            Ok(v) => {
+                dane_map.insert(z.clone(), v);
+            }
             Err(BladA::Aplikacji(_)) => {}
             Err(BladA::Wewnetrzny) => return Err(BladA::Wewnetrzny),
         }
@@ -1879,7 +1392,7 @@ async fn akcja(
     })
 }
 
-async fn most_stan(stan: Arc<Aplikacje>, agent: String) -> Result<J, BladA> {
+async fn most_stan(stan: Arc<Aplikacje>, agent: String) -> Result<Value, BladA> {
     let s2 = stan.clone();
     let a2 = agent.clone();
     let m = w_tle(move || s2.most(&a2)).await?;
@@ -1891,7 +1404,7 @@ async fn most_stan(stan: Arc<Aplikacje>, agent: String) -> Result<J, BladA> {
         .unwrap_or("")
         .to_owned();
     let v = dane(stan, agent, zrodlo).await?;
-    Ok(J::Obj(vec![("stan".to_owned(), v)]))
+    Ok(json!({"stan": v}))
 }
 
 async fn most_akcja(
@@ -1899,7 +1412,7 @@ async fn most_akcja(
     agent: String,
     klucz: &'static str,
     tekst: Option<String>,
-) -> Result<(WynikAkcji, J), BladA> {
+) -> Result<(WynikAkcji, Value), BladA> {
     let s2 = stan.clone();
     let a2 = agent.clone();
     let m = w_tle(move || s2.most(&a2)).await?;
@@ -1923,106 +1436,54 @@ async fn most_akcja(
     };
     let stan_id = most.get("stan").and_then(Value::as_str).unwrap_or("").to_owned();
     let r = akcja(stan.clone(), agent.clone(), akcja_id, tekst).await?;
-    let z_wyniku = match &r.wynik {
-        Some(J::Obj(pary)) => j_get(pary, "stan").cloned(),
-        _ => None,
-    };
-    let stan_j = if let Some(v) = z_wyniku {
-        v
-    } else if let Some(v) = j_get(&r.dane, &stan_id) {
-        v.clone()
-    } else {
-        dane(stan, agent, stan_id).await?
+    let z_wyniku = r.wynik.as_ref().and_then(|w| w.get("stan"));
+    let stan_j = match z_wyniku.or_else(|| r.dane.get(&stan_id)) {
+        Some(v) => v.clone(),
+        None => dane(stan, agent, stan_id).await?,
     };
     Ok((r, stan_j))
 }
 
-async fn most_wpis(stan: Arc<Aplikacje>, agent: String, tekst: Option<String>) -> Result<J, BladA> {
+async fn most_wpis(stan: Arc<Aplikacje>, agent: String, tekst: Option<String>) -> Result<Value, BladA> {
     let t = tekst_pola(tekst.as_deref())?;
     let (r, stan_j) = most_akcja(stan, agent, "wpis", Some(t.clone())).await?;
-    let w = r.wynik.as_ref();
-    let (zapisane, nier) = match w {
-        Some(J::Obj(pary)) => match j_get(pary, "wpisy") {
-            Some(J::Arr(lista)) => {
-                let mut zapisane: Vec<String> = Vec::new();
-                for x in lista {
-                    if let J::Obj(xm) = x {
-                        let v = j_get(xm, "opis")
-                            .filter(|v| j_prawdziwa(v))
-                            .or_else(|| j_get(xm, "rodzaj").filter(|v| j_prawdziwa(v)));
-                        let s = match v {
-                            Some(val) => j_str(val)?,
-                            None => String::new(),
-                        };
-                        zapisane.push(s);
-                    } else {
-                        zapisane.push(j_str(x)?);
-                    }
-                }
-                let mut nier: Vec<String> = Vec::new();
-                if let Some(raw) = j_get(pary, "nierozpoznane")
-                    && j_prawdziwa(raw)
-                {
-                    match raw {
-                        J::Arr(a) => {
-                            for x in a {
-                                let s = j_str(x)?;
-                                if !system::py_strip(&s).is_empty() {
-                                    nier.push(s);
-                                }
-                            }
-                        }
-                        J::Str(s) => {
-                            for c in s.chars() {
-                                let znak = c.to_string();
-                                if !system::py_strip(&znak).is_empty() {
-                                    nier.push(znak);
-                                }
-                            }
-                        }
-                        J::StrBad(_) => return Err(BladA::Wewnetrzny),
-                        J::Obj(o) => {
-                            for (k, _) in o {
-                                if !system::py_strip(k).is_empty() {
-                                    nier.push(k.clone());
-                                }
-                            }
-                        }
-                        _ => return Err(BladA::Wewnetrzny),
-                    }
-                }
-                (zapisane, nier)
-            }
-            _ => (vec![t.clone()], Vec::new()),
-        },
-        _ => (vec![t.clone()], Vec::new()),
-    };
-    let zapisane: Vec<String> = zapisane.into_iter().filter(|x| !x.is_empty()).collect();
-    let mut out: Vec<(String, J)> = Vec::new();
-    out.push(("stan".to_owned(), stan_j));
-    out.push((
-        "zapisane".to_owned(),
-        J::Arr(zapisane.into_iter().map(J::Str).collect()),
-    ));
-    out.push((
-        "nierozpoznane".to_owned(),
-        J::Arr(nier.into_iter().map(J::Str).collect()),
-    ));
-    if let Some(J::Obj(pary)) = w
-        && let Some(uw) = j_get(pary, "uwaga").filter(|v| j_prawdziwa(v))
-    {
-        let uwaga_tekst = j_str(uw)?;
-        let uwaga_strip = system::py_strip(&uwaga_tekst);
-        if !uwaga_strip.is_empty() {
-            out.push(("uwaga".to_owned(), J::Str(uwaga_strip.chars().take(300).collect())));
+    let pole = |mapa: &Value, klucz: &str| mapa.get(klucz).filter(|v| prawdziwa(v)).cloned();
+    let w = r.wynik.unwrap_or_default();
+    let (mut zapisane, mut nier) = (vec![t], Vec::new());
+    if let Some(Value::Array(lista)) = w.get("wpisy") {
+        zapisane = lista
+            .iter()
+            .map(|x| match x {
+                Value::Object(_) => pole(x, "opis")
+                    .or_else(|| pole(x, "rodzaj"))
+                    .map(|v| tekst_pythona(&v))
+                    .unwrap_or_default(),
+                _ => tekst_pythona(x),
+            })
+            .collect();
+        nier = match pole(&w, "nierozpoznane") {
+            None => Vec::new(),
+            Some(Value::Array(a)) => a.iter().map(tekst_pythona).collect(),
+            Some(Value::String(s)) => s.chars().map(String::from).collect(),
+            Some(Value::Object(o)) => o.keys().cloned().collect(),
+            Some(_) => return Err(BladA::Wewnetrzny),
+        };
+        nier.retain(|s| !system::py_strip(s).is_empty());
+    }
+    zapisane.retain(|x| !x.is_empty());
+    let mut out = json!({"stan": stan_j, "zapisane": zapisane, "nierozpoznane": nier});
+    if let Some(uw) = pole(&w, "uwaga") {
+        let uwaga: String = system::py_strip(&tekst_pythona(&uw)).chars().take(300).collect();
+        if !uwaga.is_empty() {
+            out["uwaga"] = Value::String(uwaga);
         }
     }
-    Ok(J::Obj(out))
+    Ok(out)
 }
 
-async fn most_cofnij(stan: Arc<Aplikacje>, agent: String) -> Result<J, BladA> {
+async fn most_cofnij(stan: Arc<Aplikacje>, agent: String) -> Result<Value, BladA> {
     let (_r, stan_j) = most_akcja(stan, agent, "cofnij", None).await?;
-    Ok(J::Obj(vec![("stan".to_owned(), stan_j)]))
+    Ok(json!({"stan": stan_j}))
 }
 
 async fn strona_agent(stan: Arc<Aplikacje>, agent: String) -> Result<(String, String), BladA> {
@@ -2070,30 +1531,15 @@ fn blad_zle_dane(pole: &str) -> Response {
 
 async fn czytaj_cialo(request: Request) -> Result<Option<String>, Response> {
     let (czesci, tresc) = request.into_parts();
-    let cialo = cialo::bajty_json(&czesci.headers, tresc, 4096).await?;
-    let bajty: &[u8] = if cialo.is_empty() { b"{}" } else { cialo.as_ref() };
-    let wartosc = match parsuj_json(bajty) {
-        Ok(v) => v,
-        Err(_) => return Err(blad_zle_dane("")),
+    let Some(Value::Object(mapa)) = cialo::json(&czesci.headers, tresc, 4096).await? else {
+        return Err(blad_zle_dane(""));
     };
-    match wartosc {
-        J::Obj(pary) => {
-            let mut tekst: Option<String> = None;
-            for (k, v) in pary {
-                if k.as_str() == "tekst" {
-                    match v {
-                        J::Null => tekst = None,
-                        J::Str(s) => tekst = Some(s),
-                        _ => return Err(blad_zle_dane("tekst")),
-                    }
-                }
-            }
-            Ok(tekst)
-        }
-        _ => Err(blad_zle_dane("")),
+    match mapa.get("tekst") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(blad_zle_dane("tekst")),
     }
 }
-
 fn segmenty(path: &str) -> Vec<&str> {
     path.strip_prefix('/').unwrap_or(path).split('/').collect()
 }
@@ -2153,16 +1599,8 @@ fn param_agent_most(path: &str, co: &str) -> Option<String> {
     }
 }
 
-fn wynik_j(r: &WynikAkcji) -> J {
-    J::Obj(vec![
-        ("wynik".to_owned(), r.wynik.clone().unwrap_or(J::Null)),
-        ("tekst".to_owned(), J::Str(r.tekst.clone())),
-        (
-            "odswiez".to_owned(),
-            J::Arr(r.odswiez.iter().cloned().map(J::Str).collect()),
-        ),
-        ("dane".to_owned(), J::Obj(r.dane.clone())),
-    ])
+fn wynik_j(r: WynikAkcji) -> Value {
+    json!({"wynik": r.wynik, "tekst": r.tekst, "odswiez": r.odswiez, "dane": r.dane})
 }
 
 async fn trasa_lista(State(stan): State<Arc<Aplikacje>>, request: Request) -> Response {
@@ -2210,8 +1648,7 @@ async fn trasa_dane(State(stan): State<Arc<Aplikacje>>, request: Request) -> Res
     }
     match dane(stan, agent, zrodlo.clone()).await {
         Ok(j) => {
-            let out = J::Obj(vec![("zrodlo".to_owned(), J::Str(zrodlo)), ("dane".to_owned(), j)]);
-            odpowiedz_j(200, &out)
+            crate::odpowiedz_json(200, &json!({"zrodlo": zrodlo, "dane": j}))
         }
         Err(b) => odpowiedz_bledu(b),
     }
@@ -2226,7 +1663,7 @@ async fn trasa_akcja(State(stan): State<Arc<Aplikacje>>, request: Request) -> Re
         Err(odp) => return odp,
     };
     match akcja(stan, agent, akcja_id, tekst).await {
-        Ok(r) => odpowiedz_j(200, &wynik_j(&r)),
+        Ok(r) => crate::odpowiedz_json(200, &wynik_j(r)),
         Err(b) => odpowiedz_bledu(b),
     }
 }
@@ -2259,7 +1696,7 @@ async fn trasa_most_stan(State(stan): State<Arc<Aplikacje>>, request: Request) -
         return odmowa;
     }
     match most_stan(stan, agent).await {
-        Ok(j) => odpowiedz_j(200, &j),
+        Ok(j) => crate::odpowiedz_json(200, &j),
         Err(b) => odpowiedz_bledu(b),
     }
 }
@@ -2273,7 +1710,7 @@ async fn trasa_most_wpis(State(stan): State<Arc<Aplikacje>>, request: Request) -
         Err(odp) => return odp,
     };
     match most_wpis(stan, agent, tekst).await {
-        Ok(j) => odpowiedz_j(200, &j),
+        Ok(j) => crate::odpowiedz_json(200, &j),
         Err(b) => odpowiedz_bledu(b),
     }
 }
@@ -2286,7 +1723,7 @@ async fn trasa_most_cofnij(State(stan): State<Arc<Aplikacje>>, request: Request)
         return odp;
     }
     match most_cofnij(stan, agent).await {
-        Ok(j) => odpowiedz_j(200, &j),
+        Ok(j) => crate::odpowiedz_json(200, &j),
         Err(b) => odpowiedz_bledu(b),
     }
 }
