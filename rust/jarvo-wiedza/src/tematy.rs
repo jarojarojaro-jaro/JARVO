@@ -407,9 +407,15 @@ fn odloz_do_dziennika(sk: &Skarbiec, rel: &str, tytul: &str, linie: &[String]) -
         };
         fm.insert("zmieniono".to_owned(), Value::String(dzis()));
         let wstawka: String = nowe.iter().map(|l| format!("{l}\n")).collect();
-        let body = WPISY_DZIENNIKA
-            .iter()
-            .fold(body, |b, h| b.replacen(h, &format!("{h}{wstawka}"), 1));
+        let body = match WPISY_DZIENNIKA.iter().find_map(|h| body.find(h).map(|i| i + h.len())) {
+            Some(i) => format!("{}{wstawka}{}", &body[..i], &body[i..]),
+            // nagłówek ktoś zmienił ręcznie: wpisy i tak muszą tu wejść, bo z tematu już zniknęły
+            None => format!(
+                "{}\n\n{}{wstawka}",
+                body.trim_end(),
+                WPISY_DZIENNIKA[usize::from(jezyk::angielski(sk))]
+            ),
+        };
         sk.zapisz_plik(&cel, &sklej(&fm, &body))?;
         out.push(cel);
     }
