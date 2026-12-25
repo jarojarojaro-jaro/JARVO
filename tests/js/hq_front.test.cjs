@@ -3700,7 +3700,7 @@ ASYNC.push((async () => {
   const timery = [];
   const ctx1 = vm.createContext({
     scheduler: { yield: async () => { yieldy++; } },
-    edUrls: new Map([["a.mp4", Promise.resolve("blob:1")]]),
+    edUrls: new Map([["a.mp4", Promise.resolve("blob:1")]]), edPodglady: new Set(),
     edProxyNeed: new Set(["a.mp4"]),
     URL: { revokeObjectURL: (u) => uniewaznione.push(u) },
     setTimeout: (f) => { timery.push(f); return timery.length; },
@@ -3716,6 +3716,24 @@ ASYNC.push((async () => {
   timery.splice(0).forEach((f) => f());
   await new Promise((ok) => setImmediate(ok));
   assert.deepStrictEqual(uniewaznione, ["blob:1"]);
+})());
+
+// Zamknięcie edytora zwalnia też miniatury klipów i fale dźwięku (R6-09)
+ASYNC.push((async () => {
+  const zywe = new Set();
+  let nr = 0;
+  const plotno = { getContext: () => ({ drawImage() {}, fillRect() {} }), toBlob: (ok) => ok({}) };
+  const film = { addEventListener: (_, f) => setImmediate(f), removeEventListener() {}, removeAttribute() {}, load() {} };
+  const E = zEdytora(["edUrls", "edProxyNeed", "edPodglady", "edPodglad", "mediaUrl", "releaseMedia", "clamp", "THUMB_H", "filmstrip", "WAVE_H", "waveH", "decodeSmall", "waveform"], { ctx: {
+    thumbQueue: Promise.resolve(), setTimeout: (f) => setImmediate(f), api: { fileBlob: async () => ({}) }, fetch: async () => ({ arrayBuffer: async () => new ArrayBuffer(8) }),
+    window: { OfflineAudioContext: class { async decodeAudioData() { return { duration: 1, length: 60, numberOfChannels: 1, getChannelData: () => new Float32Array(60) }; } } },
+    document: { createElement: (co) => ({ ...(co === "canvas" ? plotno : film) }) },
+    URL: { createObjectURL: () => { zywe.add(`blob:${++nr}`); return `blob:${nr}`; }, revokeObjectURL: (u) => zywe.delete(u) } } });
+  const m = await E.filmstrip("a.mp4", { duration: 9, w: 16, h: 9 }), f = await E.waveform("m.mp3", { duration: 1 });
+  assert.ok(zywe.has(m.url) && zywe.has(f.url));
+  E.releaseMedia();
+  for (let i = 0; i < 3; i++) await new Promise((ok) => setImmediate(ok));
+  assert.deepStrictEqual([...zywe], [], "po zamknięciu edytora nic nie zostaje w pamięci karty");
 })());
 
 ASYNC.push((async () => {

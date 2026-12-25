@@ -356,9 +356,19 @@ function mediaUrl(src) {
 const edOddaj = () => (typeof scheduler !== "undefined" && scheduler.yield
   ? scheduler.yield() : new Promise((ok) => setTimeout(ok, 0)));
 
+// Miniatury klipów i fale dźwięku: obrazy blob, które przeglądarka trzyma w pamięci do zwolnienia adresu.
+const edPodglady = new Set();
+function edPodglad(blob) {
+  if (!blob) return null;
+  const u = URL.createObjectURL(blob);
+  edPodglady.add(u);
+  return u;
+}
+
 function releaseMedia() {
-  const stare = Array.from(edUrls.values());
+  const stare = [...edUrls.values(), ...[...edPodglady].map((u) => Promise.resolve(u))];
   edUrls.clear();
+  edPodglady.clear();
   edProxyNeed.clear();
   if (stare.length) setTimeout(() => { for (const p of stare) p.then((u) => URL.revokeObjectURL(u)).catch(() => {}); }, 0);
 }
@@ -385,7 +395,7 @@ function filmstrip(src, meta) {
       try { g.drawImage(v, i * tw, 0, tw, THUMB_H); } catch (_) { /* klatka niedostępna */ }
     }
     v.removeAttribute("src"); v.load();
-    return new Promise((ok) => c.toBlob((b) => ok({ url: b ? URL.createObjectURL(b) : null, n, w: tw, dur }), "image/jpeg", 0.72));
+    return new Promise((ok) => c.toBlob((b) => ok({ url: edPodglad(b), n, w: tw, dur }), "image/jpeg", 0.72));
   });
   thumbQueue = job.catch(() => {});
   return job;
@@ -437,7 +447,7 @@ function waveform(src, meta) {
       const h = Math.max(1, waveH(peaks[i]) * (WAVE_H - 4));
       g.fillRect(i, (WAVE_H - h) / 2, 1, h);
     }
-    return new Promise((ok) => c.toBlob((b) => ok({ url: b ? URL.createObjectURL(b) : null, dur: a.duration }), "image/png"));
+    return new Promise((ok) => c.toBlob((b) => ok({ url: edPodglad(b), dur: a.duration }), "image/png"));
   });
   thumbQueue = job.catch(() => {});
   return job;
