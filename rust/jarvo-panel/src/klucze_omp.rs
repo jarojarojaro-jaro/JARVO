@@ -10,7 +10,6 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -1292,11 +1291,6 @@ fn str_pusty(v: Option<&Value>) -> String {
 }
 
 fn id_logowania() -> io::Result<String> {
-    if std::env::var_os("ZEGAR_PROBY").is_some() {
-        static LICZNIK: AtomicUsize = AtomicUsize::new(0);
-        let n = LICZNIK.fetch_add(1, Ordering::Relaxed);
-        return Ok(format!("{n:016x}"));
-    }
     let mut los = [0u8; 8];
     getrandom::getrandom(&mut los).map_err(|e| io::Error::other(e.to_string()))?;
     Ok(los.iter().map(|b| format!("{b:02x}")).collect())

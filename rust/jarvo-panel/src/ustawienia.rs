@@ -617,7 +617,6 @@ fn glos_mow(katalog: &Path, dane: &GlosDane) -> Result<PlikWav, BladGlos> {
         let _ = std::fs::remove_file(&tmp);
         return Err(BladGlos::Lektor);
     }
-    crate::media::ustaw_czas_proby(&cel);
     let _ = std::fs::remove_file(&tmp);
     sprzataj(katalog, PLIKI_MAKS).map_err(|_| BladGlos::Lektor)?;
     wczytaj_wav(&cel)

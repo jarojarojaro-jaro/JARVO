@@ -57,30 +57,8 @@ mod wklejki;
 mod zapisy;
 mod zbieracz;
 
-#[cfg(all(debug_assertions, feature = "zegar-porownania"))]
-mod zegar {
-    pub fn teraz() -> std::time::SystemTime {
-        std::time::UNIX_EPOCH + std::time::Duration::from_secs(1795856400)
-    }
-
-    pub fn http(router: axum::Router) -> axum::Router {
-        router.layer(axum::middleware::map_response(
-            |mut odp: axum::response::Response| async move {
-                let data = chrono::DateTime::<chrono::Utc>::from(teraz());
-                odp.headers_mut()
-                    .entry(axum::http::header::DATE)
-                    .or_insert_with(|| data.format("%a, %d %b %Y %T GMT").to_string().parse().unwrap());
-                odp
-            },
-        ))
-    }
-}
-
 #[inline]
 fn teraz() -> std::time::SystemTime {
-    #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
-    return zegar::teraz();
-    #[cfg(not(all(debug_assertions, feature = "zegar-porownania")))]
     std::time::SystemTime::now()
 }
 
@@ -138,7 +116,6 @@ async fn uruchom() -> Result<(), String> {
     let home = home_z_otoczenia()?;
     let port = port_z_otoczenia()?;
     let hermes_port = port_hermesa_z_otoczenia()?;
-    let proba = std::env::var("JARVO_PANEL_PROBA").as_deref() == Ok("1");
     let bez_stdin = std::env::var("JARVO_PANEL_BEZ_STDIN").as_deref() == Ok("1");
     let nasluch = TcpListener::bind(("127.0.0.1", port))
         .await
@@ -153,15 +130,13 @@ async fn uruchom() -> Result<(), String> {
     let hub = strumien::Hub::default();
     let klucz = Arc::new(klucz);
     let (aplikacja, rejestr, obserwator) =
-        aplikacja(home, klucz.clone(), hub.clone(), hermes_port, adres.port(), proba)?;
+        aplikacja(home, klucz.clone(), hub.clone(), hermes_port, adres.port())?;
     let siec = dostep::uruchom(rejestr.home(), adres.port(), aplikacja.clone(), klucz).await?;
     {
         let mut wyjscie = std::io::stdout().lock();
         writeln!(wyjscie, "{adres}").map_err(|e| format!("stdout: {e}"))?;
         wyjscie.flush().map_err(|e| format!("stdout: {e}"))?;
     }
-    #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
-    let aplikacja = zegar::http(aplikacja);
     axum::serve(bez_zwloki(nasluch), aplikacja)
         .with_graceful_shutdown(async move {
             if bez_stdin {
@@ -175,12 +150,6 @@ async fn uruchom() -> Result<(), String> {
         })
         .await
         .map_err(|e| format!("serwer: {e}"))?;
-    if proba {
-        let przekazane = wejscie::przekazane();
-        if przekazane > 0 {
-            eprintln!("{przekazane}");
-        }
-    }
     Ok(())
 }
 
@@ -294,7 +263,6 @@ fn aplikacja(
     hub: strumien::Hub,
     hermes_port: u16,
     port: u16,
-    proba: bool,
 ) -> Result<(Router, rejestr::Rejestr, Option<obserwator::Obserwator>), String> {
     let brama = brama::Brama::z_profilami(home.clone());
     let (lokalne_router, lokalne) = lokalne::router(home.clone(), hub.clone());
@@ -348,7 +316,7 @@ fn aplikacja(
         .nest(PREFIX_WTYCZKI, hq)
         .nest(PREFIX_WIEDZA, wiedza)
         .route_layer(middleware::from_fn(wymagaj_csrf));
-    Ok((wejscie::router(trasy, hermes_port, port, klucz, proba), rej, obserwator))
+    Ok((wejscie::router(trasy, hermes_port, port, klucz), rej, obserwator))
 }
 
 async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -> Response {
@@ -702,7 +670,6 @@ mod testy {
             strumien::Hub::default(),
             9121,
             9119,
-            false,
         )
         .expect("uruchomienie panelu")
         .0
@@ -765,7 +732,7 @@ mod testy {
         std::fs::write(katalog.join("film.mp4"), b"0123456789").unwrap();
         std::fs::write(katalog.join("inny.mp4"), b"x").unwrap();
         let hub = strumien::Hub::default();
-        let app = aplikacja(home.clone(), Arc::new(klucz.to_owned()), hub, 9121, 9119, false)
+        let app = aplikacja(home.clone(), Arc::new(klucz.to_owned()), hub, 9121, 9119)
             .unwrap()
             .0;
         let film = katalog.join("film.mp4").to_string_lossy().into_owned();

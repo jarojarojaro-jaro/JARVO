@@ -6,9 +6,6 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-[features]
-zegar-porownania = []
-
 [dependencies]
 async-stream.workspace = true
 axum = { workspace = true, features = ["ws"] }

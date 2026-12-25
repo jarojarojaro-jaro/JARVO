@@ -1193,7 +1193,6 @@ fn widok_przebiegu(p: &Map<String, Value>) -> Map<String, Value> {
         Value::Bool(p.get("odlaczony").is_some_and(prawdziwa)),
     );
     out.insert("dlugo".to_owned(), Value::Bool(false));
-    out.insert("lustro_nie".to_owned(), Value::Bool(false));
     let tryb = payload_get(p, "tryb")
         .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
@@ -2145,10 +2144,7 @@ fn zapisz_i_zastap(tmp: &Path, cel: &Path, dane: &[u8]) -> io::Result<()> {
     }
     for proba in 0..40 {
         match przenosne::zamien(tmp, cel) {
-            Ok(()) => {
-                crate::media::ustaw_czas_proby(cel);
-                return Ok(());
-            }
+            Ok(()) => return Ok(()),
             Err(e) if przenosne::WINDOWS && e.kind() == io::ErrorKind::PermissionDenied && proba < 39 => {
                 std::thread::sleep(Duration::from_millis(50));
             }

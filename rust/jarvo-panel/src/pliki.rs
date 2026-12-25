@@ -433,13 +433,6 @@ async fn upload(State(stan): State<Stan>, request: Request) -> Response {
             "The file could not be saved, please try again",
         );
     }
-    #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
-    std::fs::File::options()
-        .write(true)
-        .open(&tmp)
-        .unwrap()
-        .set_modified(crate::teraz())
-        .unwrap();
     if std::fs::rename(&tmp, &target).is_err() {
         let _ = tokio::fs::remove_file(&tmp).await;
         // pusty plik, który trzymał nazwę
@@ -1123,14 +1116,6 @@ fn uruchom_polecenie(polecenie: &Polecenie) -> io::Result<()> {
             }
         }
     };
-    #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
-    if let Some(program) = std::env::var_os("PROGRAM_FOLDERU") {
-        cmd = Command::new(program);
-        match polecenie {
-            Polecenie::Lista(args) => cmd.args(args),
-            Polecenie::Tekst(tekst) => cmd.arg(tekst),
-        };
-    }
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut child = cmd.spawn()?;
     std::thread::spawn(move || {

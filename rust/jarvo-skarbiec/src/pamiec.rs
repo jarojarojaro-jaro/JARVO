@@ -583,7 +583,6 @@ pub fn dopisz_szkic_pamieci(
         f.write_all(linia.as_bytes()).map_err(|e| Blad::systemu(e, &plik))?;
     }
     drop(f);
-    crate::skarbiec::ustaw_czas_proby(&plik);
     Ok(rel)
 }
 
@@ -595,7 +594,6 @@ pub fn zapisz_jak_hermes(plik: &Path, tresc: &str) -> Result<(), Blad> {
         tresc.to_owned()
     };
     przenosne::zapisz_atomowo(&cel, tresc.as_bytes(), None, 20)?;
-    crate::skarbiec::ustaw_czas_proby(&cel);
     Ok(())
 }
 

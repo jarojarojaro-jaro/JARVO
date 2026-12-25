@@ -516,8 +516,6 @@ fn serwuj_podglad(listener: TcpListener, stan: StanPodgladu, stop: Option<tokio:
             Err(_) => return,
         };
         let app = Router::new().fallback(podglad_obsluz).with_state(stan);
-        #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
-        let app = crate::zegar::http(app);
         match stop {
             Some(stop_rx) => {
                 tokio::select! {

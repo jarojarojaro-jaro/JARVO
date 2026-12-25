@@ -1203,7 +1203,6 @@ fn zapisz_jak_hermes(plik: &Path, tresc: &str) -> Result<(), Blad> {
         tresc.to_owned()
     };
     przenosne::zapisz_atomowo(&cel, tresc.as_bytes(), None, 10)?;
-    jarvo_skarbiec::skarbiec::ustaw_czas_proby(&cel);
     Ok(())
 }
 
