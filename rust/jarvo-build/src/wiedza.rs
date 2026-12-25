@@ -536,11 +536,8 @@ pub fn data_zmiany_w_repo(plik: &Path, env: &Env) -> String {
 }
 
 fn usun_koniec_z_tekstu(tekst: &str, koniec: &str) -> String {
-    let przyciete = tekst.trim_end_matches(system::py_isspace);
-    let ile = koniec.trim_matches(system::py_isspace).chars().count();
-    let znaki: Vec<char> = przyciete.chars().collect();
-    let start = znaki.len().saturating_sub(ile);
-    let bez: String = znaki[start..].iter().collect();
+    let t = tekst.trim_end_matches(system::py_isspace);
+    let bez = t.strip_suffix(koniec.trim_matches(system::py_isspace)).unwrap_or(t);
     format!("{}\n", bez.trim_end_matches(system::py_isspace))
 }
 
@@ -832,4 +829,17 @@ pub fn build_wiedza_plugin(app: &Path, out: &Path, log: &mut dyn FnMut(&str) -> 
     util::kopiuj_drzewo(&app.join("wiedza").join("plugin"), out, &ignoruj, false)?;
     util::kopiuj_plik(&app.join("wiedza").join("model.py"), &out.join("model.py"))?;
     Ok(out.to_path_buf())
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn notatka_zasad_zostaje_bez_samego_konca() {
+        let tekst = "# Zasady\n\nŻółta reguła.\n\n<critical>\nKoniec.\n</critical>\n\n";
+        let koniec = "<critical>\nKoniec.\n</critical>\n";
+        assert_eq!(usun_koniec_z_tekstu(tekst, koniec), "# Zasady\n\nŻółta reguła.\n");
+        assert_eq!(usun_koniec_z_tekstu("Bez końca.\n", koniec), "Bez końca.\n");
+    }
 }
