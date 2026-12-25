@@ -13,7 +13,7 @@ static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?ix)\b(?:
             jeba[cć]\b|wyjeban\w*(?:\ na)?\b|w\ dup(?:ie|e)\b|odpu(?:szcz|ś)\w*|olać\b|olej(?:my)?\b|olewa\w*|daruj\w*
-            |rezygn\w*(?:\ ze?)?\b|nie\ (?:robi|bierze|wchodzi)(?:my|ę)\b|od[łl]o[żz]on\w*|wstrzyman\w*
+            |rezygn\w*(?:\ ze?)?\b|nie\ (?:robi|bierze|wchodzi)(?:my|ę)(?:\ w)?\b|od[łl]o[żz]on\w*|wstrzyman\w*
             |niczego\ w\ tej\ sprawie|daj(?:my)?\ spok[óo]j(?:\ ze?)?\b
             |drop(?:p(?:ing|ed))?\b|skip(?:p(?:ing|ed))?\b|forget(?:ting)?(?:\ about)?\b|cancel\w*|postpon\w*
             |let['’]?s\ not(?:\ (?:do|enter|submit|join|fund|bother(?:\ with)?|apply(?:\ (?:for|to))?|pay(?:\ for)?))?\b
@@ -38,15 +38,14 @@ static ROBOTA: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Rzecz idzie dokądś, a nie do kosza: „skip to OOBE”, „drop it to OOBE”, „drop OOBE off”.
 static PRZENOSI: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:skip|drop|cancel)\w*(?: (?:it|this|that|them))? to\b|\bdrop\b.*\boff\b").expect("stały wzorzec")
+    Regex::new(r"(?i)\b(?:skip|drop|cancel)\w*(?: (?:it|this|that|them))? to\b|\bdrop\b.*\boff\b")
+        .expect("stały wzorzec")
 });
 /// Powód rezygnacji po spójniku: „bo za drogo”.
-static POWOD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:bo|poniewa[żz]|gdy[żz]|because|cuz)\b[^,;.!\n]*").expect("stały wzorzec")
-});
-static KONIEC_CZLONU: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"[,;:!?()\[\]„”“"\n]+|\.+(?:\s|$)|\s[-–—]\s"#).expect("stały wzorzec")
-});
+static POWOD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:bo|poniewa[żz]|gdy[żz]|because|cuz)\b[^,;.!\n]*").expect("stały wzorzec"));
+static KONIEC_CZLONU: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"[,;:!?()\[\]„”“"\n]+|\.+(?:\s|$)|\s[-–—]\s"#).expect("stały wzorzec"));
 static WYRAZ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\p{L}\p{N}](?:[\p{L}\p{N}.'’_-]*[\p{L}\p{N}])?").expect("stały wzorzec"));
 /// Człon obok rezygnacji, który niczego nie zleca: powód, zakaz albo skupienie się na czym innym.
@@ -86,7 +85,8 @@ static OBOJETNE: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("stały wzorzec")
 });
-static SPOJNIK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:i|a|oraz|ani|and|or|the)$").expect("stały wzorzec"));
+static SPOJNIK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:i|a|oraz|ani|and|or|the)$").expect("stały wzorzec"));
 
 /// Czy w tej wiadomości właściciel w ogóle coś odpuszcza: sito na tysiące wiadomości przed porównywaniem nazw.
 pub fn cos_odpuszcza(d: &Dopisek) -> bool {
@@ -129,7 +129,10 @@ pub(super) fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
 
 /// Sprawy stoją przed „takie sprawy odpuszczamy” albo na liście pod spodem, w zdaniu, które niczego nie zleca.
 fn wymienione_wyzej(tekst: &str, gdzie: usize, nazwy: &[String]) -> bool {
-    let punkt = |l: &str| l.trim_start().starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '*' | '•'));
+    let punkt = |l: &str| {
+        l.trim_start()
+            .starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '*' | '•'))
+    };
     super::KONCE_ZDAN
         .split(&tekst[..gdzie])
         .chain(tekst[gdzie..].lines().skip(1).filter(|l| punkt(l)))
@@ -156,7 +159,11 @@ enum Czlon {
 /// zleca, rozstrzyga model.
 fn rezygnuje(zdanie: &str, nazwy: &[String]) -> bool {
     // decyzję właściciela przekazuje czasem Operator: „[Operator] Konkurs…”
-    let zdanie = match zdanie.trim_start().strip_prefix("[Operator").and_then(|z| z.split_once(']')) {
+    let zdanie = match zdanie
+        .trim_start()
+        .strip_prefix("[Operator")
+        .and_then(|z| z.split_once(']'))
+    {
         Some((_, dalej)) => dalej,
         None => zdanie,
     };
@@ -319,6 +326,10 @@ mod testy {
             "CANCEL THE MEETING AND FUND OOBE",
             "should we skip OOBE",
             "is OOBE cancelled",
+            "Drop us a line about OOBE",
+            "OOBE: skip the logo and send it",
+            "Cancel the OOBE invoice, pay by card",
+            "we're going ahead with OOBE, skip the call",
             // to samo po polsku
             "Jebać koszty, fundujemy OOBE",
             "Jebać to spotkanie, OOBE ma pierwszeństwo",
@@ -331,6 +342,9 @@ mod testy {
             "Wstrzymane płatności puść dla OOBE",
             "Dajmy spokój z testem, wyślij OOBE",
             "mam w dupie koszty, rób OOBE",
+            "Rezygnuję z logo w OOBE",
+            "OOBE odłożone do jutra",
+            "Nie wchodzimy w szczegóły, wyślij OOBE",
             "Odpuszczamy Fireworks, OOBE robimy",
             "Odpuszczamy Fireworks i robimy OOBE",
             "Odpuszczamy OOBE, nie zapomnij wysłać loga",
@@ -343,7 +357,10 @@ mod testy {
             assert!(!odpuszczone(KARTA, &d(t)), "{t}");
         }
         // model dalej dostaje taką wiadomość, bo mówi o tej sprawie i o rezygnacji
-        assert!(moze_odpuszcza(&d("Cancel my meeting, OOBE comes first")[0], &["oobe".to_owned()]));
+        assert!(moze_odpuszcza(
+            &d("Cancel my meeting, OOBE comes first")[0],
+            &["oobe".to_owned()]
+        ));
     }
 
     #[test]
@@ -372,6 +389,10 @@ mod testy {
             "Fireworks i OOBE odpuszczamy",
             "OOBE na razie odpuszczamy",
             "OOBE, jebać to",
+            "jebać OOBE",
+            "olewamy OOBE",
+            "nie wchodzimy w OOBE",
+            "nie bierzemy udziału w OOBE",
             "wyjebane na OOBE",
             "daruj sobie OOBE",
             "dajmy spokój z OOBE",
