@@ -1404,7 +1404,10 @@ pub(super) fn zapytaj_model(system: &str, tresc: &str) -> Result<String, String>
             .ok_or_else(|| format!("brak {n}"))
     };
     let skrypt = Path::new(&zmienna("JARVO_REPO")?).join("wiedza").join("model.py");
-    let mut dziecko = Command::new(zmienna("JARVO_HERMES_PYTHON")?)
+    let mut polecenie = Command::new(zmienna("JARVO_HERMES_PYTHON")?);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut polecenie, 0x0800_0000); // bez okna konsoli
+    let mut dziecko = polecenie
         .args(["-X", "utf8"])
         .arg(skrypt)
         .arg("pytanie")
@@ -1425,8 +1428,8 @@ pub(super) fn zapytaj_model(system: &str, tresc: &str) -> Result<String, String>
         t
     });
     if let Some(mut w) = wejscie {
-        w.write_all(cialo.as_bytes())
-            .map_err(|e| format!("model nie przyjął pytania: {e}"))?;
+        // proces, który padł przed odczytem, zbiera pętla niżej razem z kodem wyjścia
+        let _ = w.write_all(cialo.as_bytes());
     }
     let start = Instant::now();
     loop {
