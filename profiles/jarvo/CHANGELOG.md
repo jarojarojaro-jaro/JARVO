@@ -10,6 +10,12 @@
 - Szukanie w notatkach podczas pisania nie przerywa już nowszego szukania starszym.
 - Reset limitu do zera panel rozpoznaje także wtedy, gdy dostawca nie podaje godziny odnowy.
 - Konwerter: szeroka panorama wchodzi do PDF, napisy ze znakami `{`, `}` i `\n` zamieniają się na ASS, a uszkodzony model 3D albo strona PDF bez rozmiaru dają jasny powód.
+- Rano Aktualizacje witają Cię porannym briefem: Jarvo z gazetą, potem agent po agencie na osobnym ekranie, na końcu główny brief i „To wszystko na dziś”. Przerwany wraca w to samo miejsce, także na innym urządzeniu.
+- W ciągu dnia nowa karta przychodzi tylko wtedy, gdy nie może czekać do rana. Czego agent nie umieścił na karcie, a wygląda na ważne, stoi w briefie jako „Nie wiem, czy to ważne”.
+- Aktualizacje pokazują krótką listę spraw zamiast raportów: dobre wiadomości, co czeka na Ciebie, co się robi i co nie działa, najwyżej 7 naraz. Powtórki i stan agentów zostają w Historii.
+- Aktualizacje pytają Cię tylko o to, czego nikt inny nie zrobi: płatności, zakupy, gust, cele, rzeczy nieodwracalne, Twoje dane. Resztę agent dostaje z powrotem do zrobienia, zgodnie z Twoimi zasadami.
+- Każdą kartę w Aktualizacjach sprawdza przed pokazaniem program i drugi, osobny sędzia: źródło, termin, Twoje późniejsze decyzje i rozmowy. Sprawa po terminie albo już rozstrzygnięta znika sama.
+- W Aktualizacjach odpowiadasz jednym dotknięciem i od razu widzisz, kto to robi, a potem wynik na tej samej karcie. Przesunięcie karty palcem w lewo odkłada ją do jutra. Wszystko po polsku i po angielsku.
 - Stuknięcie w limit planu pokazuje stan prosto od dostawcy, a reset użyty przed terminem panel, Operator i Jarvo rozpoznają sami, z godziną („reset wykorzystany 24.12, ok. 02:10”).
 - Operator i Kernel ruszają kilka sekund po „Wyślij” także po wielu godzinach przerwy: ich sesja czeka w gotowości, a gdy śpi, wstaje, kiedy otwierasz rozmowę albo zaczynasz pisać.
 - Czas, kroki i koszt subagenta liczą się od jego bieżącego zlecenia, a opis mówi, co robi teraz; całość od początku jest w dymku. Gdy stoi od 15 minut albo powtarza to samo polecenie, wiersz mówi o tym wprost.

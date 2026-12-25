@@ -134,7 +134,7 @@ use crate::redakcja::poufny_krok;
 use crate::wklejki;
 
 #[derive(Clone)]
-struct Stan {
+pub(crate) struct Stan {
     rej: crate::rejestr::Rejestr,
     jarvo_dir: Arc<PathBuf>,
     tempo: Arc<Mutex<TempoStan>>,
@@ -143,6 +143,22 @@ struct Stan {
 
 pub(crate) struct TempoStan {
     pub(crate) okna: HashMap<String, VecDeque<Instant>>,
+}
+
+impl Stan {
+    pub(crate) fn nowy(rej: crate::rejestr::Rejestr) -> Self {
+        let jarvo_dir = hq_hq_core::jarvo_dir(rej.home(), std::env::var("JARVO_DATA_DIR").ok().as_deref());
+        Self {
+            rej,
+            jarvo_dir: Arc::new(jarvo_dir),
+            tempo: Arc::new(Mutex::new(TempoStan::nowy())),
+            zapis: Arc::new(tokio::sync::Mutex::new(())),
+        }
+    }
+
+    pub(crate) fn rejestr(&self) -> crate::rejestr::Rejestr {
+        self.rej.clone()
+    }
 }
 
 impl TempoStan {
@@ -2866,6 +2882,157 @@ fn blad_z_akcji(blad: BladAkcji) -> Response {
     }
 }
 
+/// Zapis wiadomości w rozmowie i start pracy adresata; `true`, gdy wiadomość jest nowa.
+async fn zapisz_i_wyslij(
+    stan: &Stan,
+    wid: &str,
+    watek: &Map<String, Value>,
+    body: &Arc<WyslijBody>,
+    podpis: &str,
+) -> Result<(Map<String, Value>, bool), BladAkcji> {
+    let watek_klon = watek.clone();
+    let body_klon = body.clone();
+    let stan_klon = stan.clone();
+    let mut prz = match tokio::task::spawn_blocking(move || -> Result<Przygotowana, BladAkcji> {
+        let koordynator = watek_klon
+            .get("koordynator")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("jarvo")
+            .to_owned();
+        let adresat = if watek_klon.get("rozmowca").is_some_and(prawdziwa) {
+            let klucz = watek_klon.get("rozmowca").map(wartosc_jako_napis).unwrap_or_default();
+            let db = baza_stanu(&stan_klon)?;
+            let rozmowca = db.rozmowca(db.polaczenie(), &klucz)?;
+            let Some(r) = rozmowca else {
+                return Err(BladAkcji::Http(crate::blad(
+                    409,
+                    "rozmowca",
+                    ROZMOWCA_GONE_PL,
+                    ROZMOWCA_GONE_EN,
+                )));
+            };
+            if r.get("usuniety_at").is_some_and(prawdziwa) {
+                return Err(BladAkcji::Http(crate::blad(
+                    409,
+                    "rozmowca",
+                    ROZMOWCA_GONE_PL,
+                    ROZMOWCA_GONE_EN,
+                )));
+            }
+            let zaplecze = r.get("zaplecze").and_then(Value::as_str).unwrap_or("");
+            let pole = if zaplecze == "hermes" { "cel" } else { "klucz" };
+            r.get(pole).map(wartosc_jako_napis)
+        } else {
+            None
+        };
+        let czat = watek_klon.get("czat").is_some_and(prawdziwa);
+        przygotuj_wysylke(&stan_klon, body_klon.as_ref(), &koordynator, adresat.as_deref(), czat)
+    })
+    .await
+    {
+        Ok(p) => p?,
+        Err(_) => return Err(BladAkcji::Http(blad_wewnetrzny())),
+    };
+    prz.odcisk = Some(podpis.to_owned());
+    let koordynator = watek
+        .get("koordynator")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("jarvo")
+        .to_owned();
+    let zaplecze = watek
+        .get("zaplecze")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("hermes")
+        .to_owned();
+    let czat_watku = watek.get("czat").is_some_and(prawdziwa);
+    let blokada_floty = czy_blokada_floty(
+        stan,
+        wid,
+        &koordynator,
+        &zaplecze,
+        czat_watku,
+        &prz.adresaci,
+        prz.wskazani,
+    )
+    .await;
+    let _blokada = stan.zapis.lock().await;
+    let wid_klon = wid.to_owned();
+    let body_klon = body.clone();
+    let stan_klon = stan.clone();
+    let faza = w_tle(move || -> Result<ZapisFaza, BladAkcji> {
+        let db = baza_stanu(&stan_klon)?;
+        let mut ot = crate::rozmowy::System;
+        let mut przerwanie = || Ok::<(), std::io::Error>(());
+        let mut k = Kontekst {
+            ot: &mut ot,
+            przerwanie: &mut przerwanie,
+        };
+        let ctx = WyslijCtx {
+            db: &db,
+            stan: &stan_klon,
+            wid: &wid_klon,
+            body: body_klon.as_ref(),
+            prz: &prz,
+            blokada_floty,
+        };
+        wyslij_zapisz_sync(&ctx, &mut k)
+    })
+    .await?;
+    wyslij_zakoncz(stan, faza).await
+}
+
+/// Polecenie automatu panelu w rozmowie agenta. Agent bez własnej rozmowy dostaje je przez Jarva.
+pub(crate) async fn wyslij_automat(stan: &Stan, agent: &str, tekst: &str, klucz: &str) -> Result<(), String> {
+    let stan_klon = stan.clone();
+    let cel = agent.to_owned();
+    let watek = w_tle(move || {
+        let db = baza_stanu(&stan_klon)?;
+        let rozmowcy = db.rozmowcy(db.polaczenie(), false)?;
+        let znajdz = |cel: &str| -> Option<String> {
+            let pole = |r: &Map<String, Value>, n: &str| r.get(n).and_then(Value::as_str).unwrap_or("").to_owned();
+            rozmowcy
+                .iter()
+                .find(|r| pole(r, "zaplecze") == "hermes" && pole(r, "cel") == cel)
+                .map(|r| pole(r, "watek_id"))
+                .filter(|w| !w.is_empty())
+        };
+        let (wid, wprost) = match znajdz(&cel) {
+            Some(w) => (w, true),
+            None => match znajdz("jarvo") {
+                Some(w) => (w, false),
+                None => return Ok(None),
+            },
+        };
+        Ok(Some((watek_lub_404(&db, &wid, false)?, wid, wprost)))
+    })
+    .await
+    .map_err(|_| "rozmowy nie da się odczytać".to_owned())?;
+    let Some((watek, wid, wprost)) = watek else {
+        return Err("agent nie ma rozmowy w panelu".to_owned());
+    };
+    let body = Arc::new(WyslijBody {
+        tekst: if wprost {
+            tekst.to_owned()
+        } else {
+            format!("{tekst}\n\nTo polecenie dla agenta {agent}: przekaż mu je.")
+        },
+        klucz: klucz.to_owned(),
+        zalaczniki: Vec::new(),
+        obrazy: Vec::new(),
+        adresaci: None,
+        tryb_kolejki: "dopisz".to_owned(),
+        odpowiedz_na: None,
+    });
+    let podpis = odcisk_wyslij(&body);
+    zapisz_i_wyslij(stan, &wid, &watek, &body, &podpis)
+        .await
+        .map(drop)
+        .map_err(|_| "panel nie przyjął wiadomości".to_owned())
+}
+
 async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
     let sciezka = czesci.uri.path().to_owned();
@@ -2924,103 +3091,7 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
         }
         return crate::odpowiedz_json(202, &Value::Object(jest));
     }
-    let watek_klon = watek.clone();
-    let body_klon = body.clone();
-    let stan_klon = stan.clone();
-    let mut prz = match tokio::task::spawn_blocking(move || -> Result<Przygotowana, BladAkcji> {
-        let koordynator = watek_klon
-            .get("koordynator")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("jarvo")
-            .to_owned();
-        let adresat = if watek_klon.get("rozmowca").is_some_and(prawdziwa) {
-            let klucz = watek_klon.get("rozmowca").map(wartosc_jako_napis).unwrap_or_default();
-            let db = baza_stanu(&stan_klon)?;
-            let rozmowca = db.rozmowca(db.polaczenie(), &klucz)?;
-            let Some(r) = rozmowca else {
-                return Err(BladAkcji::Http(crate::blad(
-                    409,
-                    "rozmowca",
-                    ROZMOWCA_GONE_PL,
-                    ROZMOWCA_GONE_EN,
-                )));
-            };
-            if r.get("usuniety_at").is_some_and(prawdziwa) {
-                return Err(BladAkcji::Http(crate::blad(
-                    409,
-                    "rozmowca",
-                    ROZMOWCA_GONE_PL,
-                    ROZMOWCA_GONE_EN,
-                )));
-            }
-            let zaplecze = r.get("zaplecze").and_then(Value::as_str).unwrap_or("");
-            let pole = if zaplecze == "hermes" { "cel" } else { "klucz" };
-            r.get(pole).map(wartosc_jako_napis)
-        } else {
-            None
-        };
-        let czat = watek_klon.get("czat").is_some_and(prawdziwa);
-        przygotuj_wysylke(&stan_klon, body_klon.as_ref(), &koordynator, adresat.as_deref(), czat)
-    })
-    .await
-    {
-        Ok(Ok(p)) => p,
-        Ok(Err(e)) => return blad_z_akcji(e),
-        Err(_) => return blad_wewnetrzny(),
-    };
-    prz.odcisk = Some(podpis.clone());
-    let koordynator = watek
-        .get("koordynator")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("jarvo")
-        .to_owned();
-    let zaplecze = watek
-        .get("zaplecze")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("hermes")
-        .to_owned();
-    let czat_watku = watek.get("czat").is_some_and(prawdziwa);
-    let blokada_floty = czy_blokada_floty(
-        &stan,
-        &wid,
-        &koordynator,
-        &zaplecze,
-        czat_watku,
-        &prz.adresaci,
-        prz.wskazani,
-    )
-    .await;
-    let _blokada = stan.zapis.lock().await;
-    let wid_klon = wid.clone();
-    let body_klon = body.clone();
-    let stan_klon = stan.clone();
-    let faza = match w_tle(move || -> Result<ZapisFaza, BladAkcji> {
-        let db = baza_stanu(&stan_klon)?;
-        let mut ot = crate::rozmowy::System;
-        let mut przerwanie = || Ok::<(), std::io::Error>(());
-        let mut k = Kontekst {
-            ot: &mut ot,
-            przerwanie: &mut przerwanie,
-        };
-        let ctx = WyslijCtx {
-            db: &db,
-            stan: &stan_klon,
-            wid: &wid_klon,
-            body: body_klon.as_ref(),
-            prz: &prz,
-            blokada_floty,
-        };
-        wyslij_zapisz_sync(&ctx, &mut k)
-    })
-    .await
-    {
-        Ok(v) => v,
-        Err(e) => return blad_z_akcji(e),
-    };
-    let (wynik, nowy) = match wyslij_zakoncz(&stan, faza).await {
+    let (wynik, nowy) = match zapisz_i_wyslij(&stan, &wid, &watek, &body, &podpis).await {
         Ok(v) => v,
         Err(e) => return blad_z_akcji(e),
     };
@@ -3810,14 +3881,7 @@ fn lista_rozmowcow(db: &Rozmowy<BazaSqlite>, home: &Path, tryb: bool) -> Result<
 }
 
 /// Trasy zapisu rozmów bez prefiksu wtyczki.
-pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
-    let jarvo_dir = hq_hq_core::jarvo_dir(rej.home(), std::env::var("JARVO_DATA_DIR").ok().as_deref());
-    let stan = Stan {
-        rej,
-        jarvo_dir: Arc::new(jarvo_dir),
-        tempo: Arc::new(Mutex::new(TempoStan::nowy())),
-        zapis: Arc::new(tokio::sync::Mutex::new(())),
-    };
+pub(crate) fn router(stan: Stan) -> Router {
     Router::new()
         .route("/rozmowy", post(nowa_rozmowa))
         .route("/rozmowy/{wid}", patch(zmien_rozmowe).delete(usun_rozmowe))

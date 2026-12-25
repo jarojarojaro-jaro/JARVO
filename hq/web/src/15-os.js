@@ -278,9 +278,9 @@ const Os = (() => {
       case "hello": return { ...s, wersja: d.wersja || s.wersja, silnik: d.silnik || s.silnik };
       case "aktualizacja": return { ...s, aktualizacja: d };
       // Aktualizacje: nowy raport podbija `wersja` (otwarty widok wczytuje się na nowo), licznik z innej karty; po
-      // oznaczeniu karty Przeglądu dnia (`przeglad`) też `wersja`: telefon i komputer pokazują tę samą kolejkę
+      // zmianie na liście (`lista`) też `wersja`: telefon i komputer pokazują to samo
       case "raporty.nowe": return { ...s, raporty: { nieprzeczytane: d.nieprzeczytane || 0, wersja: s.raporty.wersja + 1 } };
-      case "raporty.licznik": return { ...s, raporty: { nieprzeczytane: d.nieprzeczytane || 0, wersja: s.raporty.wersja + (d.przeglad ? 1 : 0) } };
+      case "raporty.licznik": return { ...s, raporty: { nieprzeczytane: d.nieprzeczytane || 0, wersja: s.raporty.wersja + (d.lista ? 1 : 0) } };
       default: return s;
     }
   }

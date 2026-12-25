@@ -192,7 +192,7 @@ function ListaRozmowcow({ trasa }) {
   </ul>`;
 }
 
-// Aktualizacje (raporty rutyn z licznikiem kart Przeglądu dnia do przejrzenia) na górze, pod „+ Nowa rozmowa” (19.11 właściciel:
+// Aktualizacje (lista spraw z licznikiem nowych kart) na górze, pod „+ Nowa rozmowa” (19.11 właściciel:
 // „Aktualizacje ma być na górze”); Mózg i Ustawienia pod rozmówcami (⌘M, ⌘,). Telefon (23.11 właściciel: „miały być
 // wciśnięte w lewy dolny róg”): Aktualizacje razem z Mózgiem i Ustawieniami na dole paska, góra ich nie pokazuje
 const prePakiet = (p) => { const f = () => !Zasoby.gotowy(p) && Zasoby.wczytaj(p).catch(() => {}); return { onPointerEnter: f, onPointerDown: f }; };

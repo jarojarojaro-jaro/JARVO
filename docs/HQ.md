@@ -2101,44 +2101,67 @@ zapasu i sama jej nie zatrzymuje. Nikt nie przerywa cudzej pracy wiadomością.
 
 ### Aktualizacje (`#/aktualizacje`)
 
-Kanał na górze paska, pod „+ Nowa rozmowa” (pozycja „↻ Aktualizacje” z licznikiem kart Przeglądu dnia do przejrzenia;
-na telefonie na ekranie rozmówców pod „Nowa rozmowa”): raporty rutyn floty (poranny brief, patrol, przegląd tygodnia,
-świeżość wiedzy, nowe wersje, rutyny agentów). Dwa poziomy: **Przegląd dnia** (`#/aktualizacje`, domyślny) i **Historia**
-(`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`; stare adresy z dniem albo rodzajem bez `historia` też do niej
-prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju przy filtrze).
+Pozycja „↻ Aktualizacje” na górze paska z licznikiem nowych kart (na telefonie na dole paska). Wejście pokazuje krótką
+listę spraw ułożoną przez **redaktora**, a nie raporty agentów (24.12 właściciel: „praktycznie tam nie wchodzę, bo jest
+dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem agenta). Wszystkie wpisy są w **Historii**.
 
-- **Historia (domyślny widok `#/aktualizacje`) i Przegląd (`#/aktualizacje/przeglad`, tylko gdy są nowe raporty):**
-  wejście w Aktualizacje pokazuje normalnie Historię (dzień z raportami i kalendarz). Tylko gdy są nowe, nieprzejrzane
-  karty (`nieprzeczytane > 0`), u góry Historii pojawia się wyraźny pasek „N nowych do przejrzenia · Przejrzyj”, który
-  otwiera przegląd po kolei; bez nowych raportów nie ma żadnego przeglądu, a po przejrzeniu ostatniej karty wraca
-  Historia. Nazwy kart, filtrów i rutyn to wyłącznie nazwy agentów wersalikami (`HACKER`, `STEVEJOBS`, `WORKOUT`,
-  `BIGSHORT`, `TRADER`…), a u Jarva `PORANNY BRIEF` dla porannego briefu i `JARVO` dla pozostałych rutyn.
-  W Przeglądzie jedna karta = agent (profil) z paskiem postępu, akcjami „Odpowiedz” (pole pod kartą, wysyłka z cytatem
-  do rozmowy agenta), „Pomiń” i „Gotowe” (zapisane na serwerze: kolumna `przeglad`, toast „Cofnij”, odświeżenie innych
-  urządzeń zdarzeniem `raporty.licznik` z `przeglad: true`); rutyny kontrolne (`WEWNETRZNE`) bez problemu i pytania
-  stoją w zwiniętym „Stan systemu” na dole.
-
-- **Nagłówek** jak u rozmówcy (`NaglowekWidoku` w `20-ui.js`, ta sama belka `j-gora` 56 px na wysokości logo Jarvo,
-  tytuł 15 px, szara linia opisu, ikona widoku z `IKONY_WIDOKOW` jak w pasku): „Aktualizacje”, pod nim liczba raportów
-  dnia (albo „Przegląd” z datą); z prawej nawigacja dnia (albo „Historia”). Tak samo zaczynają się Mózg (okruszki w tytule, liczba notatek i połączeń w opisie)
-  i Ustawienia (w opisie bieżąca sekcja); te trzy widoki nie dostają pustej belki `Gora` z `90-app.js`.
-- **Historia, góra dnia:** opcjonalny pasek nowych do przejrzenia, w nagłówku data dnia (Dziś / Wczoraj / dzień
-  tygodnia, stała szerokość, żeby ‹ › nie uciekały spod kursora; klik otwiera kalendarz miesiąca pod nagłówkiem: kropki
-  agentów, pogrubione dni z nowymi, punkt przy błędzie, dni przyszłe wyłączone) z ‹ › skaczącymi po dniach z raportami
-  (←/→ z całego widoku, poza polami tekstowymi, menu i oknami) oraz „Najnowsze”. Pod nim filtr agentów (`Chip` w jednym
-  rzędzie przewijanym w bok: Wszystkie + agenci z liczbą) i trzy liczniki: „Czeka na Ciebie”, „Problemy”, „Raporty”;
-  dotknięcie licznika filtruje dzień.
-- **Raport zwinięty** (streszczenie z zaplecza, niżej): pasek w kolorze agenta (`--j-barwa-N`), krótka nazwa wersalikami,
-  godzina, „nowy”, znaczek stanu („N decyzji” w bursztynie, „Problem” w czerwieni, „OK”), sedno (1 zdanie, 17 px),
-  najwyżej 3 krótkie punkty „etykieta: wartość” z pogrubionymi liczbami, a przy stanie „decyzja” pytania do odpowiedzi.
-  „Całość” (gdy jest treść pod podsumowaniem) rozwija pełną treść w miejscu. Raporty z decyzją i problemem idą na górę
-  dnia, potem poranny brief i reszta od najnowszego; kilka raportów tego samego agenta w dniu: widać najnowszy, reszta
-  pod „+N wcześniejszych”. Czytelny układ pod telefon 390 px, cele dotykowe ≥ 44 px, kontrast ≥ 4,5:1 w obu motywach.
-- **Szeroko (≥ 1024 px):** lista zwiniętych raportów po lewej (klik wybiera), pełna treść wybranego po prawej
-  (stoi przy przewijaniu listy).
-- **Odpowiedz** w Historii (przycisk przy raporcie): otwiera rozmowę z rozmówcą profilu (Jarvo: temat JARVO) z cytatem
-  raportu w polu wiadomości („> Odpowiadam na „<AGENT>” <numer briefu> (<czas>)”, bez treści raportu), kursor na końcu;
-  drugi klik nie dubluje cytatu. Dzień Historii obejrzany bez filtra przesuwa znacznik przeczytanych (flaga „nowy”).
+- **Lista** (`Lista` w `64-raporty.js`): jedno zdanie na górze („2 sprawy czekają na Ciebie, 1 rzecz nie działa.”), pod
+  nim najwyżej 7 kart w grupach „Dobre wiadomości”, „Robi się”, „Czeka na Ciebie”, „Nie działa”, „Warto wiedzieć”. Karta:
+  agent (dotknięcie otwiera rozmowę), kiedy albo termin, tytuł, co się stało i dlaczego go to obchodzi. Pytanie ma „Tak”,
+  „Nie” i „Napisz” (odpowiedź, którą radzi agent, jest wyróżniona; pytanie o informację ma „Podaj”, a kilka takich
+  na jednej karcie dostaje jedną wspólną odpowiedź, `razemAkt`), a pod nim linię
+  „Po „Tak”: kto i co zrobi”. Awaria ma „Napraw to”, wynik „Otwórz”, wszystko poza decyzją „Przeczytane”. „Odłóż”: do
+  jutra rana, na tydzień, aż będzie coś nowego albo „Nie pokazuj takich spraw”; na telefonie przesunięcie karty palcem
+  w lewo odkłada ją do jutra. „Źródło” pokazuje pełne wpisy, z których karta powstała. Od 1000 px po lewej stoją dobre
+  wiadomości i decyzje, po prawej reszta. Pod listą zwinięte: „Starsze” (decyzja bez odpowiedzi po 4 dniach i najdawniej
+  ruszone karty ponad limit, nigdy z terminem w dobie), „Odłożone”, „Załatwione”, „Agenci robią to sami”.
+- **Odpowiedź** (`Odpowiedzi`): 5 s na „Cofnij”, potem wiadomość z cytatem pytania idzie do rozmowy agenta (agent bez
+  rozmowy: przez Jarva). Wyjście z widoku jej nie gubi, schowanie karty wysyła ją od razu. Ta sama karta przechodzi do
+  „Robi się” (`KartaWToku`): kto pracuje i od kiedy, potem jego odpowiedź, aż do „Przeczytane” (najdłużej 2 dni). Panel
+  znajduje pracę po kluczu wiadomości (`Karta.praca` → `wpisy.klucz` → `przebiegi`), wynik bierze z tury agenta.
+  Odłożona albo przeczytana karta zostaje na swoim miejscu jedną linią z „Cofnij” (`Slady`) do wyjścia z listy; dymków
+  nie ma, bo zasłaniały następne pytanie.
+- **Redaktor** (`hq_redaktor.rs`: sito, prompt i sprawdzanie; `hq_sedzia.rs`: sędzia; `raporty/redaktor.rs`: zapis, model,
+  trasy). Przechodzi przez niego każdy wpis: raport rutyny, skończone zadanie z tablicy (`kanban.db`) i koniec pracy
+  z rozmowy (`koniec_pracy`). Rusza po 3 minutach ciszy, najpóźniej 20 minut po najstarszym nowym wpisie, a także po
+  wiadomości właściciela, która może dotyczyć sprawy z listy:
+  1. **Sito** bez modelu: linia podobna w 60% słów (bez liczb) do linii z 6 ostatnich wpisów tego samego źródła wypada,
+     a wpis bez nowej linii jest powtórką. Na 14 dniach odrzuciło 245 z 351 wpisów i żadnego potrzebnego.
+  2. **Jeden prompt** na wszystkie nowe wpisy naraz, z otwartymi sprawami i **tłem** (`Tlo`): wiadomości właściciela i jego
+     decyzje przekazane przez Operatora, które pasują do spraw albo wpisów, obowiązujące orzeczenia (`orzeczenia/*.md`)
+     i zadania z tablicy. Model zadań w tle (`jarvo_wiedza`) przez `wiedza/model.py pytanie`, bez myślenia. `uwagi`
+     wypisuje mu, co złamał (żargon agentów, nazwy plików, „dziś” na karcie, która stoi dłużej, pytanie „to czy tamto”,
+     brak „po tak”, liczba spoza źródła, termin, który już minął), `pominiete` pytania, awarie i przypomnienia, których
+     na liście nie ma, i model poprawia odpowiedź najwyżej dwa razy; pytania o pieniądze, prośby
+     o ruch jego ręką i zamówione przypomnienia (`nie_do_pominiecia`) wytyka mu za każdym razem.
+  3. **Sprawdzenie w kodzie**: zdanie i pytanie muszą mieć istniejące źródło, a każda liczba i nazwa własna musi w nim
+     stać; link i godzina terminu też, a dzień terminu w wierszu o tej
+     samej sprawie; terminu, którego model nie podał, kod szuka tam sam (`termin_ze_zrodla`). Rzecz, którą właściciel odpuścił po imieniu (`odpuszczone`), nie wraca, a fakt, który o sobie podał,
+     idzie do agenta (`znane_fakty`). Pytanie, na które właściciel odpowiedział, nie wraca. `nalezy_do_niego` pilnuje,
+     żeby do właściciela szły tylko płatności, zakupy, gust, cele firmy, rzeczy nieodwracalne, jego dane i ruch jego ręką.
+  4. **Sędzia**, osobne pytanie do modelu: sprawdza z pełnymi wpisami i tłem każdą nową kartę i wszystkie, które już stoją.
+     Zdanie bez pokrycia, sprawa rozstrzygnięta, nieaktualna albo praca agenta schodzi z listy; odrzucenie musi wskazać
+     istniejący dowód, a pytanie albo cała karta schodzi tylko wtedy, gdy zdjęło ją dwóch sędziów (`niezgodne`). Bez werdyktu sędziego nowe karty nie wchodzą, tylko czekają na następną próbę; po dwóch nieudanych
+     biegach stają karty słowami agentów.
+  5. **Zlecenia**: pytanie, które rozstrzyga zasada właściciela („robisz bez pytania…”), wraca do agenta jako wiadomość
+     z tą zasadą (`zlecenia` w `raporty.db`, `zapisy::wyslij_automat`), najwyżej 6 w dobie i raz na to samo pytanie.
+     Zlecenie o pieniądzach albo kasowaniu nie wychodzi nigdy, a bez takiej zasady w orzeczeniach pytanie zostaje
+     u właściciela.
+  Zdanie z terminem („do 24 grudnia 16:59”) i pytanie po terminie znikają same co do minuty (`po_terminie`), bez czekania
+  na redaktora. Teksty powstają od razu po polsku i angielsku.
+- **Miejsce sprawy** (`miejsce`): wynik i wiadomość schodzą po 36 h, awaria po 3 dniach bez nowego wpisu, decyzja po
+  terminie; odłożona wraca o swojej porze albo z nowym wpisem.
+- **Dane** w `<jarvo>/state/raporty.db`: `raporty` (wpisy), `sprawy` (karty z odpowiedziami), `losy` (co stało się
+  z każdym wpisem: `sprawa`, `powtorka`, `zlecenie`, `reszta`), `zlecenia`, `wyciszone`. Trasy: `GET /aktualizacje` (`{w_toku, wierzch, dawno,
+  odlozone, zalatwione, zlecone, ulozone_at, dzis}`), `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}` (`{akcja: odpowiedz | odloz |
+  zalatwione | przywroc | wycisz, …}`), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
+- **Historia** (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`, bez dnia ostatni dzień z wpisami): wpisy dnia jako
+  zwinięte streszczenia, najnowszy każdego agenta na wierzchu, reszta pod „+N wcześniejszych”, powtórki zwinięte na dole.
+  W nagłówku data (klik otwiera kalendarz miesiąca), ‹ › skaczą po dniach z wpisami (←/→ poza polami tekstowymi, menu
+  i oknami), pod nim filtr agentów. Szeroko (≥ 1024 px) lista po lewej, pełna treść wybranego po prawej. „Odpowiedz”
+  otwiera rozmowę agenta z cytatem w polu („> Odpowiadam na „<AGENT>” <numer briefu> (<czas>)”). Obejrzany dzień bez
+  filtra przesuwa znacznik przeczytanych. Nazwy kart i filtrów to nazwy agentów wersalikami, u Jarva `PORANNY BRIEF`
+  dla porannego briefu i `JARVO` dla reszty.
 - **Konwencja rutyn** (`shared/protocol/kontrakt-zlecenia.md` p. 18, w SOUL każdego agenta, też z nakładki): raport
   rutyny kończy się w formacie `SEDNO:` jednym zdaniem, potem najwyżej 3 punkty `• etykieta: wartość`, potem pytania do
   właściciela, jeśli są. `jarvo skrypt briefy` nie bierze linii bloku za nagłówek decyzji.
@@ -2156,20 +2179,33 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   i identyfikatorów (tytuł „Raport …”, powitanie i sam nagłówek pominięte; pierwsza linia z krótkich „Etykieta:
   wartość” daje sedno z nich), punkty z linii „Etykieta: wartość” i nagłówków sekcji (liczba z nawiasu, krótka wartość
   albo pierwsza fraza, liczba punktów listy); błąd: ostatnia linia komunikatu.
-- **Trasy**: `GET /raporty?rodzaj=&od=&przed=&limit=` (raport z polami streszczenia i `szczegoly`: treść bez bloku
-  SEDNO i bez sekcji decyzji, gdy różni się od `tekst`; z `od`: także `poprzedni`/`nastepny` = czas najbliższego
+- **Trasy Historii**: `GET /raporty?rodzaj=&od=&przed=&limit=` (raport z polami streszczenia, `los` i `szczegoly`: treść
+  bez bloku SEDNO i bez sekcji decyzji, gdy różni się od `tekst`; z `od`: także `poprzedni`/`nastepny` = czas najbliższego
   raportu przed i po oknie dnia, w obrębie rodzaju), `GET /raporty/kalendarz?od=&do=` (okno ≤ 62 dni: wpisy
-  `{ts, rodzaj, nowy, blad}` bez treści, rodzaje, najnowszy), `POST /raporty/przeczytane {do}` (znacznik tylko
-  rośnie), `GET /raporty/przeglad?od=&przed=` (okno ≤ 2 dni: `{karty, system, razem, zostalo}`, karta `{klucz, profil,
-  rodzaj, ts, raporty, zostalo}`), `POST /raporty/przeglad {ids, stan}` (gotowe, pominiete albo null = cofnij; ≤ 100
-  raportów); GET tylko z karty panelu. Licznik `nieprzeczytane` = dzisiejsze karty Przeglądu dnia z raportem bez
-  oznaczenia (dzień w czasie serwera). `GET /app` ma `raporty: {nieprzeczytane, przeczytane_do}`; strumień:
-  `raporty.nowe` (nowy raport, otwarty widok wczytuje się na nowo) i `raporty.licznik` (z `przeglad: true` po
-  oznaczeniu karty: otwarte widoki wczytują się na nowo).
-- **Pakiet** `raporty` (`hq/web/src/64-raporty.js`, style w bloku „@@pakiet raporty”) ładuje się po wejściu w widok
-  (albo w tle po starcie razem z osią floty). Ostatnie odpowiedzi kalendarza (miesiąc) i dni (dzień z rodzajem) są
-  w pamięci karty: ponowne wejście i powrót do dnia rysują się od razu, świeże dane podmieniają je w tle; raport to
-  `React.memo`, nazwy dni i formaty dat z pamięci.
+  `{ts, rodzaj, nowy, blad}` bez treści, rodzaje, najnowszy), `POST /raporty/przeczytane {do}` (znacznik tylko rośnie);
+  GET tylko z karty panelu. `GET /app` ma `raporty: {nieprzeczytane, przeczytane_do}`; strumień: `raporty.nowe` (nowy
+  raport) i `raporty.licznik` (z `lista: true` po zmianie listy: otwarte widoki wczytują się na nowo).
+- **Poranny brief** (`hq/web/src/64-brief.js`, `raporty/redaktor/brief.rs`): rano wejście w Aktualizacje pokazuje Jarva
+  z gazetą i „Gotowy na poranny brief?”, potem jednego agenta na ekran (jego karty z tymi samymi przyciskami co na
+  liście), na końcu główny brief Jarva i „To wszystko na dziś”. „Dalej”, przesunięcie palcem, strzałki i Enter;
+  ostatnia odpowiedź na ekranie sama prowadzi dalej. „Pokaż jako listę” otwiera zwykłą listę, a po przejściu lista ma
+  „Zobacz brief jeszcze raz”.
+  - Gotowy jest przed 8:00 tylko wtedy, gdy przyszedł dzisiejszy główny brief (`jarvo-daily-brief`), nie brakuje
+    niczyjego codziennego raportu i redaktor przejrzał wszystko; o 8:00 rusza zawsze i mówi, czyjego raportu nie ma.
+  - Skład, miejsce i koniec trzyma tabela `stan` w `raporty.db` (klucz `brief`), więc przerwany brief wraca w to samo
+    miejsce na każdym urządzeniu. Skład utrwala pierwszy krok: `POST /aktualizacje/brief {krok, koniec?}`.
+  - W ciągu dnia na listę wchodzi od razu tylko awaria, termin przed jutrem 8:00 i odpowiedź na jego pytanie. Reszta
+    czeka na następny brief (`na_rano` w `GET /aktualizacje`, na liście „3 sprawy czekają na jutrzejszy brief”).
+  - „Nie wiem, czy to ważne” (`moze_wazne` w `hq_redaktor.rs`, bez modelu): pytanie do właściciela, nagroda z terminem
+    albo skończona misja z raportu, o której nie mówi żadna karta ani polecenie. Najwyżej trzy z raportu, z linkiem do
+    wpisu w Historii. Zdanie jest słowami agenta, po polsku także w angielskim widoku.
+  - Główny brief zwykłymi słowami pisze model redaktora, a kod usuwa zdania z liczbą spoza raportu i o sprawach, które
+    właściciel odpuścił. Bez modelu stoi tam sedno raportu słowami Jarva.
+  - Obraz powitania: `hq/web/postac/gazeta.png`; po zmianie wpisuje go do kodu `hq/web/postac/gazeta.py`.
+- **Pakiet** `raporty` (`hq/web/src/64-raporty.js` i `64-brief.js`, style w bloku „@@pakiet raporty”) ładuje się po wejściu w widok
+  (albo w tle po starcie razem z osią floty) i od razu pobiera listę, więc wejście rysuje ją z pamięci karty. Ostatnie
+  odpowiedzi kalendarza (miesiąc) i dni (dzień z rodzajem) też są w pamięci: ponowne wejście i powrót do dnia rysują się
+  od razu, świeże dane podmieniają je w tle; raport to `React.memo`, nazwy dni i formaty dat z pamięci.
 - **Raport w rozmowie**: raport rutyny (cel `local`, zapis w `cron/output/`) silnik wpisuje do rozmowy, w której rutyna
   powstała (`origin.chat_id` zadania to sesja tej rozmowy), a gdy jej nie ma, do wątku rozmówcy (`rozmowcy.raporty`, niżej); oś (`hq_scalanie.rs`, rodzaj `rutyna`) pokazuje go jako wiadomość agenta ze znacznikiem
   „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”.

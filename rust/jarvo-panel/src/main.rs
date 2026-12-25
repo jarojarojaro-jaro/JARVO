@@ -320,8 +320,9 @@ fn aplikacja(
         None
     };
     let wiedza = wiedza::router(home.clone());
+    let zapisy = zapisy::Stan::nowy(rej.clone());
     let hq = karty::router(home.clone())
-        .merge(raporty::router(home.clone(), hub.clone(), rej.clone()))
+        .merge(raporty::router(home.clone(), hub.clone(), zapisy.clone()))
         .merge(os_floty::router(home.clone()))
         .merge(flota_teraz::router(&home))
         .merge(rozmowy::router(rej.clone()))
@@ -335,7 +336,7 @@ fn aplikacja(
         .merge(diagnostyka::router(rej.clone(), obserwator.clone()))
         .merge(ustawienia::router(home.clone(), hub.clone()))
         .merge(os_rozmowy::router(home.clone(), rej.clone()))
-        .merge(zapisy::router(rej.clone()))
+        .merge(zapisy::router(zapisy))
         .merge(aplikacje::router(home.clone()))
         .merge(aplikacja::router(rej.clone()))
         .merge(pliki::router(home.clone()))
