@@ -1,6 +1,25 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Pamięć nie zapisuje już poleceń programów panelu ani pytań z kart jako Twoich słów i zasad.
+- Twoje „tak” na propozycję agenta zostaje w pamięci jako Twoja decyzja i zastępuje starą.
+- Wklejona w całości opcja agenta liczy się jako Twój wybór, a długa, staranna wiadomość w kilku liniach zostaje Twoimi słowami.
+- Pytanie „co mówiłem, kiedy agenci mają…” nie zawęża już szukania do maja.
+- Dodanie agenta w panelu nie nadpisuje listy agentów, gdy plik listy ma błąd: panel mówi, co poprawić.
+- Zapis pamięci z panelu jest znowu sprawdzany pod kątem podrzuconych poleceń, a gdy kontrola nie odpowiada, zapis czeka.
+- Zgoda na wdrożenie z pustym odciskiem nie przechodzi.
+- Notatka z zasadami Jarva w Mózgu ma znowu całą treść, a nie sam koniec.
+- Raport agenta nie znika z Aktualizacji, gdy baza jest przez chwilę zajęta.
+- Edytor filmu zapisuje ostatnią zmianę także przy wyjściu i schowaniu karty.
+- Seria kroków w Komputerze staje, gdy pole ma po wpisie inną treść niż wpisana, więc nie kliknie „Zapłać” ze złą kwotą.
+- Enter i Tab w tekście pisanym na pulpicie przechodzą tę samą kontrolę płatności co osobny klawisz.
+- Strażnik kasowania szuka repozytorium w całym katalogu, a katalogu, którego nie zdążył sprawdzić, nie przepuszcza.
+- Zgoda na zmianę skilla dotyczy dokładnie tej treści, która wchodzi w życie.
+- `pobierz_link` nie sięga do sieci lokalnej przez adres, który tylko udaje publiczny.
+- Eksport reklam po angielsku: liczby z przecinkami tysięcy („12,345”, „1,234,567”) czytają się poprawnie.
+- Limit konta modelu nie odrzuca szkiców wiedzy: czekają na następną próbę.
+- Raport zamkniętego zadania z hasłem albo kluczem nie trafia do Mózgu, a hasło konta demo nie zostaje w pliku aplikacji po przerwanej wysyłce karty.
+- Jeden nieczytelny plik nie wyłącza szukania w Mózgu, a szukanie w folderze znajduje też notatki spoza czołówki.
 - Podłączenie serwera lokalnego i aktualizacja nie zabierają już agentom klucza o nietypowej nazwie (np. `FOO_TOKEN`), który dostali wcześniej.
 - Pliki z kluczami ani przez chwilę nie są czytelne dla innych użytkowników tego samego komputera.
 - Zgoda na płatność nie idzie do agenta, gdy w tej samej chwili wysyłasz nową wiadomość: panel mówi, że rozmowa się zmieniła.
