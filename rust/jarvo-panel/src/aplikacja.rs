@@ -488,7 +488,7 @@ fn zbuduj_app(stan: &Stan, engine_on: bool, silnik: &str) -> Result<Value, BladA
     let obrazy_wprost = if engine_on { obrazy_wprost(db_ref) } else { true };
     let komputer = std::env::var("JARVO_KOMPUTER").ok().as_deref() == Some("1");
     let agenci_wlasni = agenci_wlasni_dostepni();
-    let glos = glos_dostepny();
+    let glos = crate::ustawienia::glos_dostepny();
     let e2e = tryb_e2e();
     let katalog_danych = hq_sciezki::jako_tekst(stan.home.as_os_str())
         .to_string_lossy()
@@ -1326,81 +1326,6 @@ fn agenci_wlasni_dostepni() -> bool {
         (Some(_), Some(app)) => crate::jarvo_bin::jest_katalog_jarva(&PathBuf::from(app)),
         _ => false,
     }
-}
-
-fn glos_dostepny() -> bool {
-    if crate::ustawienia::program_glosu().is_none() {
-        return false;
-    }
-    if std::env::var("JARVO_TTS").ok().is_some_and(|s| !s.is_empty()) {
-        return true;
-    }
-    ma_model_glosu()
-}
-
-fn ma_model_glosu() -> bool {
-    plik_modelu_glosu("meski", "pl").is_file()
-        || plik_modelu_glosu("damski", "pl").is_file()
-        || plik_modelu_glosu("meski", "en").is_file()
-}
-
-fn plik_modelu_glosu(glos: &str, jezyk: &str) -> PathBuf {
-    if jezyk == "en" {
-        let kat = std::env::var("JARVO_TTS_MODEL_DIR")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| katalog_modeli("paradee"));
-        return kat.join("paradee_int8.onnx");
-    }
-    let kat = std::env::var("JARVO_TTS_MATCHA_DIR")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| katalog_modeli("matcha-pl"));
-    let pod = if glos == "damski" { "damski" } else { "meski" };
-    kat.join(pod).join("matcha_pl_t2.onnx")
-}
-
-fn katalog_modeli(nazwa: &str) -> PathBuf {
-    if let Ok(home) = std::env::var("HERMES_HOME")
-        && !home.is_empty()
-    {
-        let p = system::rozwin_dom(OsStr::new(&home)).unwrap_or_else(|_| PathBuf::from(home));
-        return p.join("jarvo").join("models").join(nazwa);
-    }
-    if let Ok(root) = std::env::var("JARVO_ROOT")
-        && !root.is_empty()
-    {
-        let p = system::rozwin_dom(OsStr::new(&root)).unwrap_or_else(|_| PathBuf::from(root));
-        return p.join("dane").join("jarvo").join("models").join(nazwa);
-    }
-    let dane = if cfg!(windows) {
-        let baza = std::env::var("LOCALAPPDATA")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                let profil = std::env::var("USERPROFILE")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-                    .map(PathBuf::from)
-                    .or_else(|| system::dom().ok())
-                    .unwrap_or_default();
-                profil.join("AppData").join("Local")
-            });
-        baza.join("Jarvo").join("dane")
-    } else if cfg!(target_os = "macos") {
-        system::dom().unwrap_or_default().join(".jarvo").join("dane")
-    } else {
-        let baza = std::env::var("XDG_DATA_HOME")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| system::dom().unwrap_or_default().join(".local").join("share"));
-        baza.join("jarvo").join("dane")
-    };
-    dane.join("jarvo").join("models").join(nazwa)
 }
 
 fn rutyny_dzialaja() -> bool {
