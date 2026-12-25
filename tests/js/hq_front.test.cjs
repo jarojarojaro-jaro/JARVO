@@ -445,6 +445,9 @@ test("Os.zastosujZdarzenie", () => {
   eq(s.os.w_a.pozycje.map((x) => x.id), ["m1"]);
   s = Os.zastosujZdarzenie(s, "przebieg.delta", { id: "p1", watek_id: "w_a", agent: "jarvo", tekst: "a" }, "e1.2");
   eq(s.przebiegi.p1.tekst, "a");
+  s = { ...s, rozmowcy: [{ klucz: "s:op", stan: "pracuje", limit_do: null }] };
+  s = Os.zastosujZdarzenie(s, "rozmowca.stan", { klucz: "s:op", stan: "limit", limit_do: 1234 });
+  eq([s.rozmowcy[0].stan, s.rozmowcy[0].limit_do], ["limit", 1234]);
   s = Os.zastosujZdarzenie(s, "hello", { wersja: "abc", silnik: { stan: "ok" } });
   eq([s.wersja, s.silnik.stan], ["abc", "ok"]);
   s = Os.zastosujZdarzenie(s, "watek.usuniety", { id: "w_a" });

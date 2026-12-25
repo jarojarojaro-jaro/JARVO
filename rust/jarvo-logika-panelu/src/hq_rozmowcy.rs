@@ -851,6 +851,7 @@ pub fn stany<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, tylko_omp: boo
                 ("inne", pole_lub(&st, "inne", Value::from(0))),
                 ("powod", niepuste(&st, "powod")),
                 ("terminal_od", pole_lub(&st, "terminal_od", Value::Null)),
+                ("limit_do", pole_lub(&st, "limit_do", Value::Null)),
                 ("powiadom", Value::Bool(powiadom)),
             ]);
             z.hub_nadaj("rozmowca.stan", &zdarzenie, None)?;
@@ -1930,9 +1931,27 @@ mod testy {
         let zmienione = stany(&mut stan, &mut fake, false).unwrap();
         assert_eq!(zmienione.len(), 1);
         assert_eq!(zmienione[0]["powiadom"], Value::Bool(true));
+        assert_eq!(zmienione[0]["limit_do"], Value::Null);
         let drugie = stany(&mut stan, &mut fake, true).unwrap();
         assert!(drugie.is_empty());
         assert_eq!(fake.hub.iter().filter(|(t, _, _)| t == "rozmowca.stan").count(), 1);
+
+        // limit konta: godzina odnowienia idzie zdarzeniem, a nie dopiero z następną listą
+        fake.hub.clear();
+        for pole in ["kolejnosc", "kolejnosc_wlasna"] {
+            fake.db_rozmowcy[0][pole] = Value::from(1);
+        }
+        fake.omp_stan = Some(Ok(obj(vec![("stan", t("limit")), ("limit_do", Value::from(1234.0))])));
+        stany(&mut stan, &mut fake, true).unwrap();
+        let z_listy = lista(&mut stan, &mut fake).unwrap().remove(0);
+        let (typ, zdarzenie, _) = &fake.hub[0];
+        assert_eq!(
+            (typ.as_str(), &zdarzenie["limit_do"]),
+            ("rozmowca.stan", &Value::from(1234.0))
+        );
+        for pole in ["czeka", "inne", "powod", "terminal_od", "limit_do"] {
+            assert_eq!(zdarzenie[pole], z_listy[pole], "{pole}");
+        }
     }
 
     #[test]
