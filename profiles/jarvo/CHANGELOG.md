@@ -5,6 +5,12 @@
 - Twoje „tak” na propozycję agenta zostaje w pamięci jako Twoja decyzja i zastępuje starą.
 - Wklejona w całości opcja agenta liczy się jako Twój wybór, a długa, staranna wiadomość w kilku liniach zostaje Twoimi słowami.
 - Pytanie „co mówiłem, kiedy agenci mają…” nie zawęża już szukania do maja.
+- Pamięć nie przypisuje Ci już zdań agenta dopisanych do notatki ani szkicu z rozmowy bez Twoich słów.
+- Nowa decyzja zastępuje starą także w treści notatki, więc stara nie wraca w przypomnieniu.
+- Odwołanie decyzji („jednak nie”, „cofam to”) jest zapisywane jako zmiana, a nie pomijane.
+- Rozmowa przerwana restartem trafia do pamięci po powrocie, a chwilowy błąd modelu nie powoduje jej pominięcia.
+- Pytanie bez polskich znaków („blad platnosci”) znajduje notatki pisane z „ł”.
+- Twój dopisek między dwiema skopiowanymi wiadomościami agenta zostaje Twoimi słowami.
 - Dodanie agenta w panelu nie nadpisuje listy agentów, gdy plik listy ma błąd: panel mówi, co poprawić.
 - Zapis pamięci z panelu jest znowu sprawdzany pod kątem podrzuconych poleceń, a gdy kontrola nie odpowiada, zapis czeka.
 - Zgoda na wdrożenie z pustym odciskiem nie przechodzi.
