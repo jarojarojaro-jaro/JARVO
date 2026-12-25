@@ -21,7 +21,7 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system::{self, py_split, py_strip};
 
 use jarvo_skarbiec::indeks::{self, Indeks};
-use jarvo_skarbiec::skarbiec::{PROFIL_TOZSAMOSCI, Skarbiec, WEKTORY_CZAS_ZAPISU_S};
+use jarvo_skarbiec::skarbiec::{Blokada, PROFIL_TOZSAMOSCI, Skarbiec, WEKTORY_CZAS_ZAPISU_S};
 use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::narzedzia::WEKTORY_CZAS_NARZEDZIA_S;
@@ -1044,6 +1044,23 @@ fn parsuj_polecenie(o: &mut Opcje, tokens: &[String]) -> Result<(), i32> {
 
 // ------------------------------------------------------------------------------------------------ polecenia
 
+/// Zasiew przy aktualizacji czeka na koniec kompilacji; ręczne indeksowanie krótko, jak `jarvo wiedza indeksuj`.
+const ZASIEW_CZEKA_S: f64 = 600.0;
+const INDEKS_CZEKA_S: f64 = 30.0;
+
+/// Zasiew i indeksowanie piszą te same pliki co kompilacja, więc biorą ten sam zamek skarbca. Zajęty skarbiec to
+/// komunikat i kod 1, a nie zapis obok drugiego procesu.
+fn pod_zamkiem(sk: &Skarbiec, czekaj_s: f64, polecenie: impl FnOnce() -> Result<i32, Blad>) -> Result<i32, Blad> {
+    let mut blokada = Blokada::nowa(&sk.stan, czekaj_s);
+    if !blokada.wez()? {
+        eprintln!("Skarbiec zajęty ({}): spróbuj za chwilę.", blokada.powod());
+        return Ok(1);
+    }
+    let wynik = polecenie();
+    blokada.zwolnij()?;
+    wynik
+}
+
 fn cmd_zasiej(sk: &Skarbiec, o: &Opcje) -> Result<i32, Blad> {
     let fleet = match o.fleet.as_deref().filter(|s| !s.is_empty()) {
         Some(p) => {
@@ -1718,7 +1735,7 @@ pub fn uruchom(argv: &[String], hermes: &crate::Hermes<'_>) -> Result<i32, Blad>
     };
     let sk = Skarbiec::nowy(&root, &stan)?;
     if opcje.cmd == "zasiej" {
-        return cmd_zasiej(&sk, &opcje);
+        return pod_zamkiem(&sk, ZASIEW_CZEKA_S, || cmd_zasiej(&sk, &opcje));
     }
     if !sk.root.is_dir() {
         eprintln!("✗ brak skarbca {} (najpierw `zasiej`)", tekst_sciezki(&sk.root));
@@ -1734,7 +1751,7 @@ pub fn uruchom(argv: &[String], hermes: &crate::Hermes<'_>) -> Result<i32, Blad>
         _ => {
             let mut ix = Indeks::nowy(sk.clone())?;
             let wynik = match opcje.cmd.as_str() {
-                "indeksuj" => cmd_indeksuj(&sk, &mut ix, &opcje),
+                "indeksuj" => pod_zamkiem(&sk, INDEKS_CZEKA_S, || cmd_indeksuj(&sk, &mut ix, &opcje)),
                 "szukaj" => cmd_szukaj(&sk, &mut ix, &opcje),
                 "czytaj" => cmd_czytaj(&sk, &opcje),
                 "zapisz" => cmd_zapisz(&sk, &opcje),
@@ -1749,5 +1766,29 @@ pub fn uruchom(argv: &[String], hermes: &crate::Hermes<'_>) -> Result<i32, Blad>
             ix.zamknij();
             wynik
         }
+    }
+}
+
+#[cfg(test)]
+mod testy_zamka {
+    use super::*;
+    use jarvo_fundament::testowe::Katalog;
+
+    #[test]
+    fn zasiew_i_indeks_nie_pisza_obok_kompilacji() {
+        let kat = Katalog::nowy();
+        let (root, stan) = (kat.sciezka().join("knowledge"), kat.sciezka().join("state"));
+        fs::create_dir_all(&root).unwrap();
+        let sk = Skarbiec::nowy(&root, &stan).unwrap();
+        let mut kompilacja = Blokada::nowa(&stan, 0.0);
+        assert!(kompilacja.wez().unwrap());
+        let mut ruszylo = false;
+        assert_eq!(pod_zamkiem(&sk, 0.0, || { ruszylo = true; Ok(0) }).unwrap(), 1);
+        assert!(!ruszylo, "polecenie nie rusza, gdy skarbiec trzyma kompilacja");
+        kompilacja.zwolnij().unwrap();
+        assert_eq!(pod_zamkiem(&sk, 0.0, || Ok(7)).unwrap(), 7);
+        // zamek wraca po poleceniu, także nieudanym
+        assert!(pod_zamkiem(&sk, 0.0, || Err(Blad::komunikat(Rodzaj::Runtime, "x"))).is_err());
+        assert_eq!(pod_zamkiem(&sk, 0.0, || Ok(0)).unwrap(), 0);
     }
 }

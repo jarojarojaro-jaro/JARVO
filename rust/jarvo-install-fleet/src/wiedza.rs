@@ -22,7 +22,7 @@ use jarvo_fundament::system;
 use jarvo_skarbiec::indeks::{self, Indeks};
 use jarvo_skarbiec::lint as wiedza_lint;
 use jarvo_skarbiec::pamiec as wiedza_pamiec;
-use jarvo_skarbiec::skarbiec::{
+use jarvo_skarbiec::skarbiec::{Blokada, 
     self, ARCHIWUM, DATA_RE, FOLDERY_SKARBCA, HUB_AGENTA_RE, KOLEJNOSC_TOZSAMOSCI, KSIEGA, LUSTRO_REPO,
     PROFIL_TOZSAMOSCI, SKILLE, Skarbiec, TOZSAMOSC, czytaj_tekst_zastepczo, dzis, hub_folder, nazwa_pliku, podziel,
     sklej, zastap_blok,
@@ -1430,6 +1430,28 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
     fs::create_dir_all(&root).map_err(|e| Blad::systemu(e, &root))?;
     fs::create_dir_all(&stan).map_err(|e| Blad::systemu(e, &stan))?;
     let sk = Skarbiec::nowy(&root, &stan)?;
+    // zasiew pisze te same pliki co kompilacja wiedzy w działającej bramie: czeka na jej zamek
+    let mut blokada = Blokada::nowa(&stan, 600.0);
+    if !blokada.wez()? {
+        return Err(Blad::komunikat(
+            Rodzaj::Runtime,
+            format!("skarbiec wiedzy zajęty ({}): zasiew nie ruszył", blokada.powod()),
+        ));
+    }
+    let wynik = zasiej_pod_zamkiem(sk, &root, jd, build, repo_app, dane);
+    blokada.zwolnij()?;
+    wynik
+}
+
+fn zasiej_pod_zamkiem(
+    sk: Skarbiec,
+    root: &Path,
+    jd: &Path,
+    build: &Path,
+    repo_app: &Path,
+    dane: &Path,
+) -> Result<Vec<String>, Blad> {
+    let stan = sk.stan.clone();
     for f in FOLDERY_SKARBCA
         .iter()
         .map(|f| f.nazwa)
