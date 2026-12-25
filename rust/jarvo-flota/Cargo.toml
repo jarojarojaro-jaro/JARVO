@@ -7,7 +7,6 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-jarvo-branding = { path = "../jarvo-branding" }
 jarvo-build = { path = "../jarvo-build" }
 jarvo-install-fleet = { path = "../jarvo-install-fleet" }
 jarvo-fundament.workspace = true

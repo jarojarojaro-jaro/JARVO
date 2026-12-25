@@ -13,6 +13,7 @@ chrono.workspace = true
 fancy-regex.workspace = true
 flate2.workspace = true
 getrandom.workspace = true
+jarvo-branding = { path = "../jarvo-branding" }
 jarvo-fundament.workspace = true
 liblzma.workspace = true
 regex.workspace = true

@@ -1634,7 +1634,6 @@ dependencies = [
 name = "jarvo-flota"
 version = "0.1.0"
 dependencies = [
- "jarvo-branding",
  "jarvo-build",
  "jarvo-fundament",
  "jarvo-install-fleet",
@@ -1790,6 +1789,7 @@ dependencies = [
  "fancy-regex 0.21.0",
  "flate2",
  "getrandom 0.2.17",
+ "jarvo-branding",
  "jarvo-fundament",
  "libc",
  "liblzma",
