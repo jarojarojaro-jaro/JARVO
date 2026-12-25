@@ -184,6 +184,7 @@
 - „Dokończ płatność” w zamówieniu przenosi do kasy i nie zużywa jedynej próby zapłaty.
 - Przed płatnością albo zakupem przez dowolną podłączoną wtyczkę Jarvo pyta raz o „tak” i podaje kwotę oraz odbiorcę; odczyty i darmowe rzeczy robi bez pytania.
 - Podpisy w filmie z dwóch nagrań w jednym kadrze działają też na macOS i Windows.
+- Wideograf wycina elementy z zielonego tła także ze zdjęć JPG i WebP, nie tylko z PNG.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 

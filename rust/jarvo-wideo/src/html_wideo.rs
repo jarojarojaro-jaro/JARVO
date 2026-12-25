@@ -1598,43 +1598,41 @@ fn wczytaj_png_rgba(path: &Path) -> Result<ObrazRgba, BladSkryptu> {
 }
 
 /// Obraz RGB 8-bit jak `Image.open(path).convert("RGB")`: PNG dekodowane natywnie (bez kanału alfa),
-/// inne formaty przez ffmpeg.
+/// inne formaty przez ffmpeg, który zamienia je na PNG, więc wymiary są zawsze z samego obrazu.
 pub(crate) fn wczytaj_rgb(path: &Path) -> Result<(usize, usize, Vec<u8>), BladSkryptu> {
     let dane = fs::read(path).map_err(|e| BladSkryptu::from(Blad::systemu(e, path)))?;
     if dane.len() >= 8 && &dane[..8] == b"\x89PNG\r\n\x1a\n" {
-        let o = dekoduj_png_rgba(&dane)?;
-        let mut rgb = Vec::with_capacity(o.w * o.h * 3);
-        for px in o.px.as_chunks::<4>().0 {
-            rgb.extend_from_slice(&px[..3]);
-        }
-        return Ok((o.w, o.h, rgb));
+        return rgb_z_png(&dane);
     }
-    let info = wl::probe(path)?;
-    let w = info.get("width").and_then(Value::as_i64).unwrap_or(0) as usize;
-    let h = info.get("height").and_then(Value::as_i64).unwrap_or(0) as usize;
-    if w == 0 || h == 0 {
-        return Err(traceback("OSError", "cannot identify image file"));
-    }
-    let args: Vec<String> = vec![
-        "-nostdin".to_owned(),
-        "-v".to_owned(),
-        "error".to_owned(),
-        "-i".to_owned(),
-        path.to_string_lossy().into_owned(),
-        "-f".to_owned(),
-        "rawvideo".to_owned(),
-        "-pix_fmt".to_owned(),
-        "rgb24".to_owned(),
-        "-".to_owned(),
-    ];
     let wyjscie = Command::new("ffmpeg")
-        .args(&args)
+        .args(["-nostdin", "-v", "error", "-i"])
+        .arg(path)
+        .args([
+            "-frames:v",
+            "1",
+            "-f",
+            "image2pipe",
+            "-c:v",
+            "png",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ])
         .output()
         .map_err(|e| BladSkryptu::from(Blad::bez_sciezki(e)))?;
-    if !wyjscie.status.success() || wyjscie.stdout.len() < w * h * 3 {
+    if !wyjscie.status.success() {
         return Err(traceback("OSError", "cannot identify image file"));
     }
-    Ok((w, h, wyjscie.stdout[..w * h * 3].to_vec()))
+    rgb_z_png(&wyjscie.stdout)
+}
+
+fn rgb_z_png(dane: &[u8]) -> Result<(usize, usize, Vec<u8>), BladSkryptu> {
+    let o = dekoduj_png_rgba(dane)?;
+    let mut rgb = Vec::with_capacity(o.w * o.h * 3);
+    for px in o.px.as_chunks::<4>().0 {
+        rgb.extend_from_slice(&px[..3]);
+    }
+    Ok((o.w, o.h, rgb))
 }
 
 fn png_chunk(typ: &[u8; 4], dane: &[u8]) -> Vec<u8> {
@@ -3529,5 +3527,25 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn wczytaj_rgb_czyta_jpg_i_webp_z_wymiarami_obrazu() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        let t = crate::testowe::Katalog::nowy();
+        for nazwa in ["zdjecie.jpg", "zdjecie.webp"] {
+            let plik = t.sciezka().join(nazwa);
+            crate::testowe::lavfi("color=red:s=30x20", &["-frames:v", "1"], &plik);
+            let (w, h, rgb) = wczytaj_rgb(&plik).unwrap_or_else(|b| panic!("{nazwa}: {b:?}"));
+            assert_eq!((w, h, rgb.len()), (30, 20, 30 * 20 * 3), "{nazwa}");
+            assert!(rgb[0] > 200 && rgb[1] < 60 && rgb[2] < 60, "{nazwa}: {:?}", &rgb[..3]);
+        }
     }
 }
