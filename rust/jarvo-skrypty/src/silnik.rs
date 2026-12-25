@@ -1061,6 +1061,9 @@ mod linuks {
         kmax: c_int,
     }
 
+    /// (kod klawisza, znak X), które trzeba dopisać do mapy.
+    type Znaczenia = [(c_int, c_ulong)];
+
     /// Część tekstu wpisywana przy jednej, stałej mapie klawiszy.
     #[derive(Debug, PartialEq)]
     struct Porcja {
@@ -1185,7 +1188,7 @@ mod linuks {
         fn znak(
             &mut self,
             z: char,
-            zmien: &mut dyn FnMut(&[(c_int, c_ulong)], bool),
+            zmien: &mut dyn FnMut(&Znaczenia, bool),
         ) -> Result<(c_uint, bool), Blad> {
             if self.z_porcji == self.porcja.znakow
                 && let Some(p) = self.dalsze.next()
@@ -4484,7 +4487,7 @@ mod linuks {
             let mapa = vec![vec![0, 0]; 4];
             let mut plan = Pisanie::nowe(tekst, &mapa, 8, Instant::now() + Duration::from_secs(60), &mut |_| (1, false));
             let mut zmian = 0;
-            let bez_zmian = &mut |_: &[(c_int, c_ulong)], _: bool| zmian += 1;
+            let bez_zmian = &mut |_: &Znaczenia, _: bool| zmian += 1;
             assert_eq!(plan.znak('a', bez_zmian).map_err(Blad::start), Ok((1, false)));
             plan.koniec = Instant::now();
             for blad in [plan.znak('b', bez_zmian).map(|_| ()), plan.krok()] {
