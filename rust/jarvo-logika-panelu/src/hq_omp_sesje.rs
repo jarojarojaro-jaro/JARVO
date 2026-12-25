@@ -1414,111 +1414,13 @@ pub fn log(w: &Wpis, tekst: &str) -> Result<(), Blad> {
     plik.write_all(linia.as_bytes()).map_err(|e| Blad::systemu(e, &p))
 }
 
-#[cfg(windows)]
-fn platformowa_nazwa_sygnalu(sig: i64) -> Option<&'static str> {
+/// Nazwa sygnału do logu sesji, na każdym systemie ta sama: `nadawca_sygnalu` szuka jej po `SIG`.
+fn nazwa_sygnalu(sig: i64) -> String {
     match sig {
-        2 => Some("SIGINT"),
-        4 => Some("SIGILL"),
-        8 => Some("SIGFPE"),
-        11 => Some("SIGSEGV"),
-        15 => Some("SIGTERM"),
-        21 => Some("SIGBREAK"),
-        22 => Some("SIGABRT"),
-        _ => None,
-    }
-}
-
-#[cfg(all(unix, target_os = "macos"))]
-fn platformowa_nazwa_sygnalu(sig: i64) -> Option<&'static str> {
-    match sig {
-        1 => Some("SIGHUP"),
-        2 => Some("SIGINT"),
-        3 => Some("SIGQUIT"),
-        4 => Some("SIGILL"),
-        5 => Some("SIGTRAP"),
-        6 => Some("SIGABRT"),
-        7 => Some("SIGEMT"),
-        8 => Some("SIGFPE"),
-        9 => Some("SIGKILL"),
-        10 => Some("SIGBUS"),
-        11 => Some("SIGSEGV"),
-        12 => Some("SIGSYS"),
-        13 => Some("SIGPIPE"),
-        14 => Some("SIGALRM"),
-        15 => Some("SIGTERM"),
-        16 => Some("SIGURG"),
-        17 => Some("SIGSTOP"),
-        18 => Some("SIGTSTP"),
-        19 => Some("SIGCONT"),
-        20 => Some("SIGCHLD"),
-        21 => Some("SIGTTIN"),
-        22 => Some("SIGTTOU"),
-        23 => Some("SIGIO"),
-        24 => Some("SIGXCPU"),
-        25 => Some("SIGXFSZ"),
-        26 => Some("SIGVTALRM"),
-        27 => Some("SIGPROF"),
-        28 => Some("SIGWINCH"),
-        29 => Some("SIGINFO"),
-        30 => Some("SIGUSR1"),
-        31 => Some("SIGUSR2"),
-        _ => None,
-    }
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn platformowa_nazwa_sygnalu(sig: i64) -> Option<&'static str> {
-    match sig {
-        1 => Some("SIGHUP"),
-        2 => Some("SIGINT"),
-        3 => Some("SIGQUIT"),
-        4 => Some("SIGILL"),
-        5 => Some("SIGTRAP"),
-        6 => Some("SIGABRT"),
-        7 => Some("SIGBUS"),
-        8 => Some("SIGFPE"),
-        9 => Some("SIGKILL"),
-        10 => Some("SIGUSR1"),
-        11 => Some("SIGSEGV"),
-        12 => Some("SIGUSR2"),
-        13 => Some("SIGPIPE"),
-        14 => Some("SIGALRM"),
-        15 => Some("SIGTERM"),
-        16 => Some("SIGSTKFLT"),
-        17 => Some("SIGCHLD"),
-        18 => Some("SIGCONT"),
-        19 => Some("SIGSTOP"),
-        20 => Some("SIGTSTP"),
-        21 => Some("SIGTTIN"),
-        22 => Some("SIGTTOU"),
-        23 => Some("SIGURG"),
-        24 => Some("SIGXCPU"),
-        25 => Some("SIGXFSZ"),
-        26 => Some("SIGVTALRM"),
-        27 => Some("SIGPROF"),
-        28 => Some("SIGWINCH"),
-        29 => Some("SIGIO"),
-        30 => Some("SIGPWR"),
-        31 => Some("SIGSYS"),
-        34 => Some("SIGRTMIN"),
-        64 => Some("SIGRTMAX"),
-        _ => None,
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn platformowa_nazwa_sygnalu(_sig: i64) -> Option<&'static str> {
-    None
-}
-
-/// Nazwa sygnału jak `signal.Signals(sig).name`.
-pub fn nazwa_sygnalu(sig: i64) -> Result<String, Blad> {
-    match platformowa_nazwa_sygnalu(sig) {
-        Some(nazwa) => Ok(nazwa.to_owned()),
-        None => Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("{sig} is not a valid Signals"),
-        )),
+        2 => "SIGINT".to_owned(),
+        9 => "SIGKILL".to_owned(),
+        15 => "SIGTERM".to_owned(),
+        inny => format!("SIG{inny}"),
     }
 }
 
@@ -1594,9 +1496,9 @@ fn libc_pid(pid: i64) -> Result<i32, ()> {
     i32::try_from(pid).map_err(|_| ())
 }
 
-/// Sygnał do procesu omp sesji wpisu (nazwa z tabeli sygnałów).
+/// Sygnał do procesu omp sesji wpisu.
 pub fn sygnal(w: &Wpis, pid: &Value, sig: i64, kto: &str, dlaczego: &str, grupa: bool) -> Result<bool, Blad> {
-    let nazwa = nazwa_sygnalu(sig)?;
+    let nazwa = nazwa_sygnalu(sig);
     sygnal_z_nazwa(w, pid, sig, &nazwa, kto, dlaczego, grupa, "", &BrakZaleznosci)
 }
 
@@ -4300,8 +4202,8 @@ mod testy {
         assert_eq!(sygnal_konca(Some(-9.0)).as_deref(), cfg!(unix).then_some("SIGKILL"));
         assert_eq!(sygnal_konca(Some(128.0 + 15.0)).as_deref(), Some("SIGTERM"));
         assert_eq!(sygnal_konca(Some(0.0)), None);
-        assert_eq!(nazwa_sygnalu(15).unwrap(), "SIGTERM");
-        assert!(nazwa_sygnalu(999).is_err());
+        assert_eq!(nazwa_sygnalu(15), "SIGTERM");
+        assert_eq!(nazwa_sygnalu(40), "SIG40");
         assert!(!sygnal(&w, &Value::from(2_000_000_000), 15, "test", "powód", false).unwrap());
         let tekst = fs::read_to_string(skrzynka_path(&w).unwrap().join("sesja.log")).unwrap();
         assert!(tekst.contains("sygnał SIGTERM dla omp 2000000000 od test"));
@@ -4358,6 +4260,31 @@ mod testy {
                 json!({"model": model, "myslenie": myslenie})
             );
         }
+    }
+
+    /// Na Windows bez nazwy w tabeli była dziewiątka, więc zawieszone omp nie ginęło; tu ten sam los miał sygnał 40.
+    #[test]
+    fn sygnal_bez_nazwy_w_tabeli_tez_konczy_proces() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let (program, arg, sig) = if cfg!(windows) {
+            ("ping", "-n 60 127.0.0.1", 9)
+        } else {
+            ("sleep", "60", 40)
+        };
+        let mut proces = std::process::Command::new(program)
+            .args(arg.split(' '))
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let wynik = sygnal(&w, &Value::from(proces.id()), sig, "test", "powód", false);
+        let _ = proces.kill();
+        let status = proces.wait().unwrap();
+        assert!(wynik.unwrap());
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::process::ExitStatusExt::signal(&status), Some(40));
+        #[cfg(windows)]
+        assert_eq!(status.code(), Some(9));
     }
 
     #[test]
