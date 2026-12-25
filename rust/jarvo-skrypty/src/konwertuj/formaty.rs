@@ -262,7 +262,7 @@ pub fn format_g(x: f64) -> String {
     } else {
         let miejsca = (precyzja - 1 - wykladnik).max(0) as usize;
         let zwykly = format!("{:.*}", miejsca, x);
-        let zwykly = zwykly.trim_end_matches('0').trim_end_matches('.');
+        let zwykly = if miejsca > 0 { zwykly.trim_end_matches('0').trim_end_matches('.') } else { &zwykly };
         if zwykly.is_empty() || zwykly == "-0" {
             "0".to_owned()
         } else {
@@ -487,4 +487,24 @@ pub fn rozmiar_plikow(pliki: &[PathBuf]) -> i64 {
         .filter(|p| p.exists())
         .map(|p| std::fs::metadata(p).map_or(0, |m| m.len() as i64))
         .sum()
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn okragle_liczby_zachowuja_zera() {
+        for (x, tekst) in [
+            (100_000.0, "100000"),
+            (250_000.0, "250000"),
+            (120.0, "120"),
+            (2.5, "2.5"),
+            (0.5, "0.5"),
+            (1_000_000.0, "1e+06"),
+            (-300_000.0, "-300000"),
+        ] {
+            assert_eq!(format_g(x), tekst);
+        }
+    }
 }
