@@ -1336,21 +1336,21 @@ fn policz_png(katalog: &Path) -> usize {
 /// `store.config.json` z hasłem konta demo nie może zostać w katalogu aplikacji.
 struct PrzywracaPlik<'a> {
     plik: &'a Path,
-    tresc: &'a str,
+    tresc: &'a [u8],
     przywrocony: bool,
 }
 
 impl PrzywracaPlik<'_> {
     fn przywroc(mut self) -> Result<(), Blad> {
         self.przywrocony = true;
-        zapisz_tekst_pythona(self.plik, self.tresc)
+        fs::write(self.plik, self.tresc).map_err(|e| Blad::systemu(e, self.plik))
     }
 }
 
 impl Drop for PrzywracaPlik<'_> {
     fn drop(&mut self) {
         if !self.przywrocony {
-            let _ = zapisz_tekst_pythona(self.plik, self.tresc);
+            let _ = fs::write(self.plik, self.tresc);
         }
     }
 }
@@ -1400,8 +1400,9 @@ pub fn karta<E>(
         )));
     }
     let sc = zlacz(kat, "store.config.json");
-    let oryginal = czytaj_tekst_utf8(&sc)?;
-    let mut dane = parsuj_json(&oryginal)?;
+    let oryginal = przenosne::czytaj(&sc, 10)?;
+    let tekst_karty = std::str::from_utf8(&oryginal).map_err(|e| Blad::utf8(&oryginal, e))?;
+    let mut dane = parsuj_json(&przenosne::nowe_linie(tekst_karty))?;
     let apple = pobierz(&dane, "apple")?.filter(|v| prawdziwa(v)).cloned();
     let review = match apple.as_ref() {
         Some(v) => pobierz(v, "review")?.cloned(),
@@ -2395,7 +2396,7 @@ mod testy {
         let panika = std::panic::catch_unwind(|| {
             let _straznik = PrzywracaPlik {
                 plik: &plik,
-                tresc: oryginal,
+                tresc: oryginal.as_bytes(),
                 przywrocony: false,
             };
             fs::write(&plik, "{\"apple\": {\"review\": {\"demoPassword\": \"Tajne\"}}}\n").unwrap();
@@ -2725,7 +2726,8 @@ mod testy {
             &kat.join("jarvo.app.json"),
             r#"{"nazwa":"Salon","wersja":"1.0.0","funkcje":{"konta":false}}"#,
         );
-        zapisz_plik(&kat.join("store.config.json"), r#"{"apple":{"review":"zle"}}"#);
+        let oryginal = "{\"apple\":\r\n{\"review\":\"zle\"}}\n";
+        zapisz_plik(&kat.join("store.config.json"), oryginal);
         zapisz_plik(&kat.join("out/sklep/check.json"), r#"{"wyniki":[]}"#);
         let mut z = Fake::default();
         let mut przerwanie = || -> io::Result<()> { Ok(()) };
@@ -2738,10 +2740,7 @@ mod testy {
                 ..
             })
         ));
-        assert_eq!(
-            fs::read_to_string(kat.join("store.config.json")).unwrap(),
-            r#"{"apple":{"review":"zle"}}"#
-        );
+        assert_eq!(fs::read_to_string(kat.join("store.config.json")).unwrap(), oryginal);
     }
 
     #[cfg(unix)]
