@@ -7,6 +7,7 @@
 - Po zalogowaniu zawsze zostajesz w panelu, także gdy ktoś podsunął Ci spreparowany link do logowania.
 - Adres panelu z polskimi literami otwiera się po http tak samo jak każdy inny, a nie błędem.
 - Edytor filmu otwiera się także wtedy, gdy obok trwa render i pliki robocze znikają.
+- Gdy panel nie może sprawdzić, czy agent pracuje nad plikiem, wstrzymuje zapis zamiast nadpisać jego pracę.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.

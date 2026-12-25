@@ -3308,12 +3308,15 @@ fn zadanie_kanbana(home: &Path, tid: &str) -> Result<Option<Value>, ()> {
     };
     if let Some(pol) = pol {
         let parametry = json!([tid]);
-        if let Ok(wiersze) = pol.zapytanie(
-            "SELECT status, assignee, workspace_path FROM tasks WHERE id = ?",
-            &parametry,
-            &mut || Ok(()),
-        ) && let Some(row) = wiersze.first()
-        {
+        // nieudany odczyt to nie „karty nie ma”: zapis przeszedłby mimo pracującego agenta
+        let wiersze = pol
+            .zapytanie(
+                "SELECT status, assignee, workspace_path FROM tasks WHERE id = ?",
+                &parametry,
+                &mut || Ok(()),
+            )
+            .map_err(|_| ())?;
+        if let Some(row) = wiersze.first() {
             let status = row.get("status").cloned().unwrap_or(Value::Null);
             let agent = row.get("assignee").cloned().unwrap_or(Value::Null);
             let katalog_val = row.get("workspace_path").cloned().unwrap_or(Value::Null);
@@ -4504,5 +4507,22 @@ mod testy {
             ile
         });
         assert_eq!(nieudane, 0);
+    }
+
+    #[test]
+    fn nieudany_odczyt_kanbana_nie_znaczy_ze_karty_nie_ma() {
+        let dom = tempfile::tempdir().unwrap();
+        let plik = dom.path().join("kanban/workspaces/t_abc123/film.mp4");
+        let baza = rusqlite::Connection::open(dom.path().join("kanban.db")).unwrap();
+        baza.execute_batch("CREATE TABLE inna (id TEXT)").unwrap();
+        for _ in 0..2 {
+            assert!(do_zapisu(dom.path(), &plik).is_err());
+        }
+        baza.execute_batch(
+            "CREATE TABLE tasks (id TEXT, status TEXT, assignee TEXT, workspace_path TEXT);
+             INSERT INTO tasks VALUES ('t_abc123', 'done', 'jarvo', NULL)",
+        )
+        .unwrap();
+        assert!(do_zapisu(dom.path(), &plik).is_ok());
     }
 }
