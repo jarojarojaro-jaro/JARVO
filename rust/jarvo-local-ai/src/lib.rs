@@ -603,6 +603,15 @@ pub fn przerwij_czytanie_mlx(u: &Uklad) -> Result<bool, BladL> {
     lokalny_instalator::przerwij_czytanie_mlx(&mut swiat_procesu(u), u)
 }
 
+/// Local AI pod `adres` we wszystkich profilach, bez restartu bramy: `{profile, agenci}` (zmienione i wszystkie).
+pub fn wlacz(u: &Uklad, adres: &str, lista: &Value, z_kluczem: bool, domyslny: bool) -> Result<Value, Blad> {
+    let mut d = serde_json::json!({"wlaczony": true, "nazwa": local_ai::NAZWA, "adres": adres});
+    if z_kluczem {
+        d["z_kluczem"] = Value::Bool(true);
+    }
+    local_ai::zapisz_ustawienie(u, &d, Some(lista), domyslny, &mut InterfejsLocalAi::pusty())
+}
+
 /// `jarvo local-ai status|on|off|zainstaluj` z pól argparse (`local_ai_polecenie`, `adres`, `nazwa`, `model`, `hf`,
 /// `plan`, `domyslny`).
 pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &serde_json::Value) -> Result<i32, Blad> {
