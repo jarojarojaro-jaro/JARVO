@@ -72,9 +72,8 @@ fn liczba(slowo: &str) -> bool {
 /// Tekst ma polskie litery albo polskie słowa bez znaczenia („się”, „nie”, „dla”). Służy tylko do rozpoznania pary
 /// zdanie i szkic w dwóch różnych językach.
 fn po_polsku(tekst: &str) -> bool {
-    const SLOWKA: [&str; 16] = [
-        "i", "w", "z", "na", "do", "sie", "nie", "to", "jest", "od", "za", "po", "bez", "dla", "ze", "o",
-    ];
+    // bez słów, które znaczą coś też po angielsku („to”, „do”, „i”)
+    const SLOWKA: [&str; 11] = ["w", "z", "na", "sie", "nie", "jest", "od", "po", "bez", "dla", "ze"];
     tekst.contains(|c: char| "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ".contains(c))
         || slowa_lista(tekst).iter().any(|w| SLOWKA.contains(&w.as_str()))
 }
