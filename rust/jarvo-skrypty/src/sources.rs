@@ -6,11 +6,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use chrono::Local;
 use regex::Regex;
@@ -181,55 +181,11 @@ pub(crate) fn sciezka_rejestru(jawna: Option<&str>) -> Result<PathBuf, BladSkryp
 
 // --------------------------------------------------------------------------------------------- rejestr
 
-struct ZamekRejestru {
-    lock_path: PathBuf,
-    plik: Option<File>,
-}
-
-impl ZamekRejestru {
-    fn nowy(path: &Path) -> Result<Self, BladSkryptu> {
-        let lock_path = z_koncowka(path, ".lock");
-        let rodzic = rodzic_pathlib(&lock_path);
-        fs::create_dir_all(&rodzic).map_err(|e| BladSkryptu::Nieoczekiwany(Blad::systemu(e, &rodzic)))?;
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            let mut opcje = OpenOptions::new();
-            opcje.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opcje.mode(0o777);
-            }
-            match opcje.open(&lock_path) {
-                Ok(plik) => {
-                    return Ok(ZamekRejestru {
-                        lock_path,
-                        plik: Some(plik),
-                    });
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    if Instant::now() >= deadline {
-                        if fs::remove_file(&lock_path).is_err() {
-                            return Ok(ZamekRejestru {
-                                lock_path,
-                                plik: None,
-                            });
-                        }
-                        continue;
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                Err(e) => return Err(BladSkryptu::Nieoczekiwany(Blad::systemu(e, &lock_path))),
-            }
-        }
-    }
-}
-
-impl Drop for ZamekRejestru {
-    fn drop(&mut self) {
-        self.plik.take();
-        let _ = fs::remove_file(&self.lock_path);
-    }
+/// Zamek rejestru na czas odczytu i zapisu; plik `.lock` zostaje, a zamek po zabitym procesie zwalnia system.
+fn zamek_rejestru(path: &Path) -> Result<przenosne::Blokada, BladSkryptu> {
+    przenosne::Zamek::new(&z_koncowka(path, ".lock"), true)
+        .zajmij(&mut || Ok(()))
+        .map_err(BladSkryptu::Nieoczekiwany)
 }
 
 fn int_pythona(v: &Value) -> Result<i64, BladSkryptu> {
@@ -443,7 +399,7 @@ pub(crate) fn add_sources(
     if urls.is_empty() {
         return Ok(Vec::new());
     }
-    let _zamek = ZamekRejestru::nowy(path)?;
+    let _zamek = zamek_rejestru(path)?;
     let mut data = wczytaj_rejestr(path)?;
     let mut out: Vec<Map<String, Value>> = Vec::new();
     {
@@ -511,7 +467,7 @@ pub(crate) fn add_sources(
 }
 
 fn aktualizuj_wpis(path: &Path, source_id: i64, fields: &[(&str, Value)]) -> Result<Map<String, Value>, BladSkryptu> {
-    let _zamek = ZamekRejestru::nowy(path)?;
+    let _zamek = zamek_rejestru(path)?;
     let mut data = wczytaj_rejestr(path)?;
     let wynik = {
         let sources = data
@@ -594,7 +550,7 @@ fn dolacz_cytat(path: &Path, source_id: i64, quote: &str, evidence: &str) -> Res
                 .to_owned(),
         ));
     }
-    let _zamek = ZamekRejestru::nowy(path)?;
+    let _zamek = zamek_rejestru(path)?;
     let mut data = wczytaj_rejestr(path)?;
     let (nowy, wynik) = {
         let sources = data
@@ -1883,7 +1839,7 @@ fn glowny(argv: &[String]) -> Result<i32, BladSkryptu> {
 
     if cmd == "reset" {
         {
-            let _zamek = ZamekRejestru::nowy(&path)?;
+            let _zamek = zamek_rejestru(&path)?;
             let mut dane = Map::new();
             dane.insert("version".to_owned(), Value::Number(WERSJA.into()));
             dane.insert("sources".to_owned(), Value::Array(Vec::new()));
@@ -2210,5 +2166,29 @@ pub fn uruchom(argv: &[String]) -> i32 {
             wypisz_blad(&blad);
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn rejestr_czeka_na_zamek_innego_procesu_i_go_nie_kasuje() {
+        let k = tempfile::tempdir().unwrap();
+        let rejestr = k.path().join("zrodla.json");
+        let zamek = z_koncowka(&rejestr, ".lock");
+        let obcy = przenosne::Zamek::new(&zamek, false).zajmij(&mut || Ok(())).unwrap();
+        let sciezka = rejestr.clone();
+        let watek = std::thread::spawn(move || {
+            let adres = ["https://example.com/a".to_owned()];
+            add_sources(&sciezka, &adres, None, &Meta::default(), None, false).map(|w| w.len())
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!rejestr.exists(), "zapis bez zamka");
+        obcy.zwolnij().unwrap();
+        assert_eq!(watek.join().unwrap().unwrap(), 1);
+        assert!(zamek.exists(), "skasowany plik zamka, który może trzymać inny proces");
+        assert!(przenosne::Zamek::new(&zamek, false).zajmij(&mut || Ok(())).is_ok(), "zamek nieoddany");
     }
 }

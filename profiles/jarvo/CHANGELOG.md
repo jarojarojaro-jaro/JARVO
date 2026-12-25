@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Kilku agentów naraz w jednym śledztwie nie gubi sobie źródeł, a numery cytowań się nie powtarzają.
 - Usuwanie metadanych z DOCX, XLSX i PPTX znajduje autora także w dokumentach, które trzymają go w nietypowym miejscu.
 - Konwerter oddaje plik dopiero po sprawdzeniu, że zeszły z niego metadane (np. miejsce zdjęcia); po nieudanej kontroli niczego nie zostawia.
 - Testy aplikacji na iPhone nie ruszają na starym kodzie, gdy zapis zmian w git się nie uda: widać przyczynę.
