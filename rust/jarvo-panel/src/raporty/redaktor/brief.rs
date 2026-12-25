@@ -7,7 +7,7 @@ use jarvo_logika_panelu::hq_redaktor::{self as red, Karta, Miejsce, Sprawa, Stan
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::super::{Archiwum, BladArchiwum, dzien_iso, granice_dnia, streszczenie};
+use super::super::{Archiwum, BEZ_PRAC, BladArchiwum, dzien_iso, granice_dnia, grupa_raportu, streszczenie};
 use super::{DZIEN_S, PAMIEC_SPRAW_S, dopiski, sprawy};
 
 /// Najpóźniej o tej godzinie brief rusza, także bez raportów, których brakuje.
@@ -68,10 +68,11 @@ impl Archiwum {
 
     /// Agenci z codziennym raportem, od których nic nie przyszło w ostatniej dobie.
     fn brakuje(&self, db: &Connection, teraz: f64) -> Result<Vec<String>, BladArchiwum> {
-        let mut stmt = db.prepare(
-            "SELECT profil, COUNT(*), MAX(ts) FROM raporty WHERE ts > ?1 - 604800 AND ts <= ?1 \
+        // skończone zadania i prace przychodzą, kiedy chcą: to nie rutyna, na którą się czeka
+        let mut stmt = db.prepare(&format!(
+            "SELECT profil, COUNT(*), MAX(ts) FROM raporty WHERE ts > ?1 - 604800 AND ts <= ?1 AND {BEZ_PRAC} \
              AND (profil != 'jarvo' OR rodzaj = ?2) GROUP BY profil, rodzaj",
-        )?;
+        ))?;
         let wiersze: Vec<(String, i64, f64)> = stmt
             .query_map(params![teraz, GLOWNY], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<Result<_, _>>()?;
@@ -93,12 +94,16 @@ impl Archiwum {
         teraz: f64,
     ) -> Result<Value, BladArchiwum> {
         let dzis = dzien_iso(teraz);
-        if let Some(b) = stan(db, "brief")?.filter(|b| b["dzien"] == json!(dzis)) {
+        if let Some(mut b) = stan(db, "brief")?.filter(|b| b["dzien"] == json!(dzis)) {
+            // skład jest stały, ale główny brief mógł przyjść albo dostać lepsze słowa po „Zaczynamy”
+            if let Some(w) = dzisiejszy_glowny(db, teraz)? {
+                b["glowny"] = self.glowny(db, &w)?;
+            }
             return Ok(b);
         }
         let raporty = self.z_doby(db, teraz)?;
         let polnoc = granice_dnia(teraz).0;
-        let glowny = raporty.iter().find(|r| r.rodzaj == GLOWNY && r.wpis.ts >= polnoc);
+        let glowny = dzisiejszy_glowny(db, teraz)?;
         let brakuje = self.brakuje(db, teraz)?;
         let komplet = glowny.is_some() && brakuje.is_empty() && {
             let czekaja: i64 = db.query_row(
@@ -120,7 +125,8 @@ impl Archiwum {
         red::kolejnosc(&mut karty, teraz);
         // pilne pytanie prowadzi swojego agenta na początek
         karty.sort_by_key(|s| s.karta.termin(teraz).is_none_or(|t| t - teraz > DZIEN_S));
-        let slowa = dopiski(&self.plik.with_file_name("rozmowy.db"), teraz - PAMIEC_SPRAW_S);
+        let mut slowa = dopiski(&self.plik.with_file_name("rozmowy.db"), teraz - PAMIEC_SPRAW_S);
+        slowa.retain(red::cos_odpuszcza);
         let niepewne = self.niepewne(db, &raporty, wszystkie, &slowa, teraz)?;
         let mut kolej: Vec<&str> = Vec::new();
         for p in karty
@@ -145,16 +151,27 @@ impl Archiwum {
                 })
             })
             .collect();
+        // „nic ważnego” wolno powiedzieć dopiero o tym, co redaktor przejrzał
+        let nieprzejrzane: Vec<String> = db
+            .prepare(
+                "SELECT DISTINCT profil FROM raporty r WHERE ts > ?1 - 86400 AND ts <= ?1 \
+                      AND NOT EXISTS (SELECT 1 FROM losy l WHERE l.raport_id = r.id)",
+            )?
+            .query_map([teraz], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         let mut cisi: Vec<&str> = Vec::new();
         for r in &raporty {
             let p = r.wpis.profil.as_str();
+            if nieprzejrzane.iter().any(|n| n == p) {
+                continue;
+            }
             if !kolej.contains(&p) && !cisi.contains(&p) && p != "jarvo" {
                 cisi.push(p);
             }
         }
         Ok(json!({
             "dzien": dzis, "od": teraz, "krok": null, "koniec": null, "ekrany": ekrany, "cisi": cisi, "brakuje": brakuje,
-            "glowny": glowny.map(|r| self.glowny(db, &r.wpis)).transpose()?,
+            "glowny": glowny.map(|w| self.glowny(db, &w)).transpose()?,
         }))
     }
 
@@ -191,7 +208,7 @@ impl Archiwum {
             for t in red::moze_wazne(&r.wpis, &pytania, &dawne, &znane, slowa, teraz) {
                 wynik.push((
                     r.wpis.profil.clone(),
-                    json!({"wpis": r.wpis.id, "nazwa": r.wpis.nazwa, "ts": r.wpis.ts, "tekst": t}),
+                    json!({"rodzaj": grupa_raportu(&r.wpis.profil, &r.rodzaj), "ts": r.wpis.ts, "tekst": t}),
                 ));
             }
         }
@@ -239,11 +256,15 @@ impl Archiwum {
         db: &Connection,
         teraz: f64,
     ) -> Result<impl Fn(&Sprawa) -> bool + use<>, BladArchiwum> {
-        let od = stan(db, "brief")?.and_then(|b| b["od"].as_f64());
+        // liczy się tylko dzisiejszy brief: od północy do nowego na liście i w liczniku stoi wszystko
+        let dzis = dzien_iso(teraz);
+        let od = stan(db, "brief")?
+            .filter(|b| b["dzien"] == json!(dzis))
+            .and_then(|b| b["od"].as_f64());
         Ok(move |s: &Sprawa| s.stan == Stan::Otwarta && od.is_some_and(|od| do_rana(s, od, teraz)))
     }
 
-    /// Prosi model o główny brief, gdy dzisiejszy raport Jarva jeszcze go nie ma.
+    /// Prosi model o główny brief, gdy dzisiejszy raport Jarva przeszedł już przez redaktora, a jeszcze go nie ma.
     pub(super) fn uloz_glowny(
         &self,
         pytaj: &mut dyn FnMut(&str, &str) -> Result<String, String>,
@@ -253,13 +274,15 @@ impl Archiwum {
         let dane = {
             let mut wewn = self.blokada();
             let db = self.baza(&mut wewn.db).map_err(blad)?;
-            let raporty = self.z_doby(db, teraz).map_err(blad)?;
-            let r = raporty
-                .into_iter()
-                .find(|r| r.rodzaj == GLOWNY && r.wpis.ts >= granice_dnia(teraz).0);
             let gotowy = stan(db, "brief_glowny").map_err(blad)?;
-            r.filter(|r| gotowy.is_none_or(|g| g["wpis"] != json!(r.wpis.id)))
-                .map(|r| Ok::<_, BladArchiwum>((r.wpis, sprawy(db, teraz)?)))
+            let przejrzany = |w: &Wpis| {
+                db.query_row("SELECT 1 FROM losy WHERE raport_id = ?", [&w.id], |_| Ok(()))
+                    .is_ok()
+            };
+            dzisiejszy_glowny(db, teraz)
+                .map_err(blad)?
+                .filter(|w| gotowy.is_none_or(|g| g["wpis"] != json!(w.id)) && przejrzany(w))
+                .map(|w| Ok::<_, BladArchiwum>((w, sprawy(db, teraz)?)))
                 .transpose()
                 .map_err(blad)?
         };
@@ -291,6 +314,27 @@ impl Archiwum {
         .map_err(blad)?;
         Ok(true)
     }
+}
+
+/// Dzisiejszy główny brief Jarva.
+fn dzisiejszy_glowny(db: &Connection, teraz: f64) -> Result<Option<Wpis>, BladArchiwum> {
+    Ok(db
+        .query_row(
+            "SELECT id, profil, nazwa, ts, tekst, jednorazowa FROM raporty WHERE rodzaj = ? AND ts >= ? AND ts <= ? \
+             ORDER BY ts DESC LIMIT 1",
+            params![GLOWNY, granice_dnia(teraz).0, teraz],
+            |r| {
+                Ok(Wpis {
+                    id: r.get(0)?,
+                    profil: r.get(1)?,
+                    nazwa: r.get(2)?,
+                    ts: r.get(3)?,
+                    tekst: r.get(4)?,
+                    przypomnienie: r.get(5)?,
+                })
+            },
+        )
+        .optional()?)
 }
 
 fn opis(k: &Karta) -> String {
@@ -364,6 +408,89 @@ mod testy {
     }
 
     #[test]
+    fn brief_nie_czeka_na_skonczone_zadania_i_nie_zgaduje_ze_ktos_nie_mial_nic() {
+        let p = Proba::nowa();
+        let t = o(&p, 8.1);
+        for i in 1..6 {
+            p.wpis_zrodla(
+                &format!("z{i}"),
+                "jarvo-web",
+                "karta",
+                t - 86400.0 * (1.0 + f64::from(i)),
+                "Gotowe.",
+            );
+        }
+        p.wpis("w1", t - 60.0, "Wszystko działa.", false);
+        let brief = || p.a.aktualizacje().unwrap()["brief"].clone();
+        assert_eq!(
+            (&brief()["brakuje"], &brief()["cisi"]),
+            (&json!([]), &json!([])),
+            "redaktor jeszcze nie czytał"
+        );
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        assert_eq!(brief()["cisi"], json!(["jarvo-hacker"]));
+    }
+
+    #[test]
+    fn glowny_brief_dochodzi_po_starcie_i_po_bledzie_modelu() {
+        let p = Proba::nowa();
+        let t = o(&p, 8.1);
+        p.wpis("w0", t - 60.0, "Wszystko działa.", false);
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        p.a.krok_briefu(0, false).unwrap();
+        let glowny = || p.a.aktualizacje().unwrap()["brief"]["glowny"].clone();
+        assert!(glowny().is_null());
+        let t = o(&p, 8.2);
+        p.wpis_zrodla(
+            "g",
+            "jarvo",
+            GLOWNY,
+            t - 60.0,
+            "SEDNO: flota zamknęła 74 zadania i nic nie stoi.",
+        );
+        assert_eq!(glowny()["wpis"], "g", "przyszedł po „Zaczynamy”");
+        let mut dobry = |_: &str, _: &str| {
+            Ok(r#"{"zdania":[{"z":"flota zamknęła 74 zadania","pl":"Agenci skończyli 74 zadania.","en":"Agents finished 74 tasks."}],"plan":[]}"#.to_owned())
+        };
+        assert!(!p.a.uloz_glowny(&mut dobry).unwrap(), "najpierw przegląda go redaktor");
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        assert!(p.a.uloz_glowny(&mut |_, _| Err("limit".to_owned())).is_err());
+        assert!(p.a.uloz_glowny(&mut dobry).unwrap());
+        assert_eq!(glowny()["zdania"][0]["en"], "Agents finished 74 tasks.");
+        assert!(!p.a.uloz_glowny(&mut dobry).unwrap(), "raz na raport");
+    }
+
+    #[test]
+    fn rano_przed_briefem_wczorajsze_karty_stoja_na_liscie_i_w_liczniku() {
+        let p = Proba::nowa();
+        let t = o(&p, 8.1);
+        p.wpis("w0", t - 60.0, "Wszystko działa.", false);
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        assert!(p.a.krok_briefu(0, true).unwrap());
+        let t = o(&p, 10.0);
+        p.wpis(
+            "w1",
+            t - 60.0,
+            "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+            false,
+        );
+        p.a.redaguj(t, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+        let widac = || {
+            let l = p.a.aktualizacje().unwrap();
+            (
+                l["wierzch"].as_array().unwrap().len(),
+                l["na_rano"].clone(),
+                p.nieprzeczytane(),
+            )
+        };
+        assert_eq!(widac(), (0, json!(1), 0), "dziś czeka na jutrzejszy brief");
+        o(&p, 31.0);
+        assert_eq!(widac(), (1, json!(0), 1), "o 7:00 następnego dnia");
+        o(&p, 32.2);
+        assert_eq!(widac(), (1, json!(0), 1), "brief gotowy, ale nierozpoczęty");
+    }
+
+    #[test]
     fn karta_po_briefie_czeka_do_rana_chyba_ze_pilna() {
         let t = granice_dnia(TERAZ).0 + 12.0 * 3600.0;
         let s = |rodzaj: &str, termin: Option<f64>| Sprawa {
@@ -398,7 +525,7 @@ mod testy {
         let b = p.a.aktualizacje().unwrap()["brief"].clone();
         let n = &b["ekrany"][0]["niepewne"][0];
         assert!(n["tekst"].as_str().unwrap().starts_with("Terminal 3"), "{b}");
-        assert_eq!(n["wpis"], "w1");
+        assert_eq!(n["rodzaj"], "jarvo-hacker", "„Źródło” otwiera Historię tego agenta");
     }
 
     #[test]
@@ -409,6 +536,7 @@ mod testy {
             {"z":"flota skończyła 74 zadania","pl":"Zarobili 900 USD.","en":"They made 900 USD."},
             {"z":"stoją ze wstrzymaną rutyną","pl":"Trader ma wstrzymane codzienne zadanie.","en":"Trader is paused."},
             {"z":"Jarodev i Translator stoją","pl":"Czeka start Jarodeva.","en":"Jarodev waits."},
+            {"z":"flota skończyła 74 zadania","pl":"Czeka na Ciebie nowa decyzja.","en":"A decision waits for you."},
             {"z":"tego nie ma w raporcie","pl":"Wszystko idzie dobrze.","en":"All is well."},
             {"z":"Trader nie ma telefonu.","pl":"Trader nie ma telefonu.","en":"Trader has no phone."}],"plan":[]}"#;
         let slowa = [red::Dopisek {

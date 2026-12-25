@@ -464,6 +464,10 @@ const Slady = {
     return l;
   },
 };
+// pytanie poznaje się po treści: jego miejsce na karcie zmienia się, gdy redaktor ją przepisze
+const kluczAkt = (k, nry) => `${k.id}:${nry ? nry.map((i) => k.pytania[i].pl).join("|") : ""}`;
+// zaczęte odpowiedzi: przeżywają odświeżenie listy, wejście briefu i przejście na inny ekran
+const SzkiceAkt = new Map();
 const Odpowiedzi = (() => {
   const CZAS_MS = 5000, wDrodze = new Map(), sluchacze = new Set();
   const powiadom = () => sluchacze.forEach((f) => f());
@@ -476,7 +480,7 @@ const Odpowiedzi = (() => {
     const wiad = Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16)));
     const poszla = await akcje.wyslij({ klucz: wiad, watek: rozmowca.watek_id, tekst: tekstOdpowiedzi(k, nry && nry.map((i) => k.pytania[i]), odp), koordynator: rozmowca.cel || "jarvo" });
     if (poszla) {
-      await zmienSprawe(k.id, nry ? { akcja: "odpowiedz", pytanie: nry, odp, klucz: wiad } : { akcja: "zalatwione", klucz: wiad });
+      await zmienSprawe(k.id, nry ? { akcja: "odpowiedz", pytanie: nry.map((i) => k.pytania[i].pl), odp, klucz: wiad } : { akcja: "zalatwione", klucz: wiad });
     } else Komunikaty.pokaz(T("akt.blad_wysylki"), { rodzaj: "blad" });
     wDrodze.delete(klucz);
     powiadom();
@@ -484,13 +488,13 @@ const Odpowiedzi = (() => {
   if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.hidden) [...wDrodze.keys()].forEach(wyslij); });
   // `nry`: numery pytań karty, na które idzie ta odpowiedź; bez nich odpowiedź dotyczy całej karty („Napraw to”)
   return {
-    daj: (id, nry) => wDrodze.get(`${id}:${nry}`),
+    daj: (k, nry) => wDrodze.get(kluczAkt(k, nry)),
     dodaj(k, nry, odp, rozmowca) {
-      const klucz = `${k.id}:${nry}`;
+      const klucz = kluczAkt(k, nry);
       wDrodze.set(klucz, { k, nry, odp, rozmowca, t: setTimeout(() => wyslij(klucz), CZAS_MS) });
       powiadom();
     },
-    cofnij(id, nry) { const w = wDrodze.get(`${id}:${nry}`); if (!w || w.idzie) return; clearTimeout(w.t); wDrodze.delete(`${id}:${nry}`); powiadom(); },
+    cofnij(k, nry) { const klucz = kluczAkt(k, nry), w = wDrodze.get(klucz); if (!w || w.idzie) return; clearTimeout(w.t); wDrodze.delete(klucz); powiadom(); },
     sluchaj(f) { sluchacze.add(f); return () => sluchacze.delete(f); },
   };
 })();
@@ -502,7 +506,7 @@ const wczytajListe = () => api.aktualizacje.lista().then((d) => { ustawListe(d);
 // `przed`: ślad po karcie, zapisany jeszcze przy starej liście (zna jej miejsce)
 async function zmienSprawe(id, zmiana, przed) {
   try { const d = await api.aktualizacje.zmien(id, zmiana); if (przed) przed(); ustawListe(d); return true; }
-  catch (e) { Komunikaty.pokaz(e.tekst ? e.tekst() : String(e), { rodzaj: "blad" }); return false; }
+  catch (e) { Komunikaty.pokaz(e.tekst ? e.tekst() : String(e), { rodzaj: "blad" }); wczytajListe().catch(() => {}); return false; }
 }
 
 // pytanie po terminie bez odpowiedzi znika z karty (zostaje we wpisach agenta)
@@ -516,9 +520,11 @@ function razemAkt(pytania) {
 }
 
 function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
-  const p = k.pytania[nry[0]], wDrodze = Odpowiedzi.daj(k.id, nry), odp = wDrodze ? wDrodze.odp : p.odp;
-  const [pisze, setPisze] = useState(false);
-  const [tekst, setTekst] = useState("");
+  const p = k.pytania[nry[0]], wDrodze = Odpowiedzi.daj(k, nry), odp = wDrodze ? wDrodze.odp : p.odp;
+  const klucz = kluczAkt(k, nry), [tekst, ustawTekst] = useState(SzkiceAkt.get(klucz) ?? "");
+  const [pisze, ustawPisze] = useState(SzkiceAkt.has(klucz));
+  const setTekst = (t) => { SzkiceAkt.set(klucz, t); ustawTekst(t); };
+  const setPisze = (tak) => { if (tak) SzkiceAkt.set(klucz, tekst); else SzkiceAkt.delete(klucz); ustawPisze(tak); };
   const pole = useRef(null);
   useEffect(() => { if (pisze && pole.current) pole.current.focus(); }, [pisze]);
   const daj = (o) => { setPisze(false); Odpowiedzi.dodaj(k, nry, o, rozmowca); };
@@ -528,9 +534,9 @@ function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
       : html`<p id=${id}>${jezykAkt(p)}${termin && p.termin && !odp ? html` <span class="j-akt-termin">${terminAkt(p.termin)}</span>` : ""}</p>`}
     ${odp ? html`<p class=${cx("j-akt-odp", odp === "tak" && "is-tak")} role="status"><${Ikona} n=${odp === "tak" ? "check" : odp === "nie" ? "x" : "pen"} r=${16}/><b>${slowoAkt(p, odp)}</b>
         ${rozmowca && html`<small>${T(wDrodze ? "akt.wysylam" : "akt.wyslane", { kto: nazwaRozmowcy(rozmowca) })}</small>`}
-        ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, nry)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
+        ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, nry)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
       : html`${potem && html`<p class="j-akt-potem">${T(p.dane ? "akt.po_podaniu" : p.powod === "reka" ? "akt.po_zrobieniu" : "akt.po_tak", { co: potem })}</p>`}
-      ${p.link && html`<p class="j-akt-gdzie"><a href=${p.link} target="_blank" rel="noopener noreferrer">${T("akt.gdzie", { gdzie: new URL(p.link).hostname.replace(/^www\./, "") })}<${Ikona} n="ext" r=${14}/></a></p>`}
+      ${p.link && html`<p class="j-akt-gdzie"><a href=${p.link} target="_blank" rel="noopener noreferrer">${T("akt.gdzie", { gdzie: p.link.replace(/^https?:\/\/(?:www\.)?([^/?#:]*).*$/, "$1") })}<${Ikona} n="ext" r=${14}/></a></p>`}
       ${pisze ? html`<form class="j-akt-pisz" onSubmit=${(e) => { e.preventDefault(); if (tekst.trim()) daj(tekst.trim()); }}>
           <textarea ref=${pole} rows=${nry.length + 1} aria-label=${T("akt.pole")} placeholder=${T("akt.pole")} value=${tekst} onInput=${(e) => setTekst(e.target.value)}
             onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && tekst.trim()) { e.preventDefault(); daj(tekst.trim()); } if (e.key === "Escape") { e.stopPropagation(); setPisze(false); } }}></textarea>
@@ -568,13 +574,13 @@ function ZrodlaAkt({ id }) {
 
 // Palcem w lewo po karcie: odłożona do jutra rana (na liście zostaje ślad z „Cofnij”). Pionowe przewijanie ma
 // pierwszeństwo, a gest zaczęty na przycisku albo w polu nim nie jest.
-const PROG_GESTU = 96;
+const PROG_GESTU = 96, BEZ_GESTU_AKT = "button, a, textarea, .j-akt-zr, .j-akt-wynik";     // tabele i kod w źródle przewijają się same w bok
 function useWLewo(onWLewo) {
   const [dx, setDx] = useState(0);
   const g = useRef(null);
   if (!onWLewo) return [0, {}];
   return [dx, {
-    onTouchStart: (e) => { g.current = e.touches.length === 1 && !e.target.closest("button, a, textarea") ? { x: e.touches[0].clientX, y: e.touches[0].clientY, os: null } : null; },
+    onTouchStart: (e) => { g.current = e.touches.length === 1 && !e.target.closest(BEZ_GESTU_AKT) ? { x: e.touches[0].clientX, y: e.touches[0].clientY, os: null } : null; },
     onTouchMove: (e) => {
       const s = g.current; if (!s) return;
       const x = e.touches[0].clientX - s.x, y = e.touches[0].clientY - s.y;
@@ -590,7 +596,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc, bezGestu }) {
   const [zrodla, setZrodla] = useState(false);
   const [menu, setMenu] = useState(null);
   const agent = useSklep((s) => s.agenci[k.profil]);
-  const teraz = Date.now() / 1000, naprawa = Odpowiedzi.daj(k.id, null);
+  const teraz = Date.now() / 1000, naprawa = Odpowiedzi.daj(k, null);
   const kto = rozmowca ? nazwaRozmowcy(rozmowca) : nazwaRaportu(k.profil);
   const zmien = async (zmiana, tekst) => { await zmienSprawe(k.id, zmiana, () => Slady.dodaj(k, { tekst })); };
   const odloz = (ts) => zmien({ akcja: "odloz", do: ts }, ts ? T("akt.odlozone_do", { kiedy: `${Czas.data(ts, teraz)} ${Czas.godzina(ts)}` }) : T("akt.odlozone_zmiana"));
@@ -613,13 +619,13 @@ function KartaAkt({ k, rozmowca, cicha, nowosc, bezGestu }) {
     <h3 id=${id}>${jezykAkt(k.tytul)}</h3>
     ${k.zdania.slice(0, 2).map((z, i) => html`<p key=${i} class="j-akt-z">${jezykAkt(z)}</p>`)}
     ${obrazek(k.link) && !/^https?:/.test(k.link) && html`<div class="j-pliki"><${KartaPliku} plik=${fileFromPath(k.link)}/></div>`}
-    ${pytania.length > 0 && html`<div class="j-akt-pyt">${razemAkt(pytania).map((nry) => html`<${PytanieAkt} key=${nry[0]} k=${k} nry=${nry} rozmowca=${rozmowca} kto=${kto} termin=${pytania.length > 1}/>`)}</div>`}
+    ${pytania.length > 0 && html`<div class="j-akt-pyt">${razemAkt(pytania).map((nry) => html`<${PytanieAkt} key=${kluczAkt(k, nry)} k=${k} nry=${nry} rozmowca=${rozmowca} kto=${kto} termin=${pytania.length > 1}/>`)}</div>`}
     <footer>
       ${k.link && !obrazek(k.link) && html`<${LinkAkt} link=${k.link} rodzaj=${k.rodzaj === "decyzja" ? "zwykly" : "glowny"}/>`}
-      ${k.rodzaj === "zepsute" && rozmowca && (naprawa ? html`<span class="j-akt-naprawa" role="status">${T("akt.wysylam", { kto })}</span><${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, null)}>${T("akt.cofnij")}</${Przycisk}>`
+      ${k.rodzaj === "zepsute" && rozmowca && (naprawa ? html`<span class="j-akt-naprawa" role="status">${T("akt.wysylam", { kto })}</span><${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, null)}>${T("akt.cofnij")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="glowny" ikona="wrench" onClick=${() => Odpowiedzi.dodaj(k, null, T("akt.napraw_tekst"), rozmowca)}>${T("akt.napraw")}</${Przycisk}>`)}
       ${k.rodzaj !== "decyzja" && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, T("akt.zalatwione_ok"))}>${T("akt.mam")}</${Przycisk}>`}
-      ${cicha ? html`<${Przycisk} rodzaj="cichy" onClick=${() => zmienSprawe(k.id, { akcja: "przywroc" })}>${T("akt.przywroc")}</${Przycisk}>`
+      ${cicha ? (k.rodzaj !== "decyzja" || pytania.length > 0) && html`<${Przycisk} rodzaj="cichy" onClick=${() => zmienSprawe(k.id, { akcja: "przywroc" })}>${T("akt.przywroc")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="cichy" aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${(e) => setMenu(menu ? null : e.currentTarget)}>${T("akt.odloz")}<${Ikona} n="down" r=${14}/></${Przycisk}>`}
       <${Przycisk} rodzaj="cichy" aria-expanded=${String(zrodla)} onClick=${() => setZrodla(!zrodla)}>${T(zrodla ? "akt.zrodla_zwin" : "akt.zrodla")}</${Przycisk}>
     </footer>

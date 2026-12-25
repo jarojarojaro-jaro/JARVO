@@ -2281,8 +2281,11 @@ fn wyslij_zapisz_sync(
                         "plik".to_owned()
                     };
                     let at = w.get("utworzony_at").and_then(Value::as_f64).unwrap_or(0.0);
-                    let _ = db.aktywnosc(&mut *k, ctx.wid, at, Some(format!("Ty: {podglad}")), 0, None, None)?;
-                    db.przeczytane(&mut *k, ctx.wid, at)?;
+                    let (podglad, wlasciciel) = podglad_wyslanej(&podglad);
+                    let _ = db.aktywnosc(&mut *k, ctx.wid, at, Some(podglad), 0, None, None)?;
+                    if wlasciciel {
+                        db.przeczytane(&mut *k, ctx.wid, at)?;
+                    }
                 }
             }
             Ok(w)
@@ -2982,6 +2985,18 @@ async fn zapisz_i_wyslij(
     })
     .await?;
     wyslij_zakoncz(stan, faza).await
+}
+
+/// Podgląd wysłanej wiadomości na liście rozmów i czy napisał ją właściciel. Polecenie programu stoi pod jego nazwą i nie
+/// znaczy, że właściciel widział odpowiedź agenta.
+fn podglad_wyslanej(tresc: &str) -> (String, bool) {
+    match crate::os_floty::automat(tresc) {
+        Some(kto) => {
+            let reszta = tresc.split_once(']').map_or("", |(_, reszta)| reszta);
+            (format!("{kto}: {}", reszta.trim_start()), false)
+        }
+        None => (format!("Ty: {tresc}"), true),
+    }
 }
 
 /// Polecenie automatu panelu w rozmowie agenta. Agent bez własnej rozmowy dostaje je przez Jarva.
@@ -3892,4 +3907,18 @@ pub(crate) fn router(stan: Stan) -> Router {
         .route("/rozmowcy/{klucz}/gotowosc", post(gotowosc))
         .route("/szkic", post(szkic))
         .with_state(stan)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::podglad_wyslanej;
+
+    #[test]
+    fn polecenie_programu_nie_udaje_wlasciciela_na_liscie_rozmow() {
+        assert_eq!(podglad_wyslanej("co tam?"), ("Ty: co tam?".to_owned(), true));
+        assert_eq!(
+            podglad_wyslanej("[Aktualizacje, nie właściciel] W raporcie pytasz o Sarvam."),
+            ("Aktualizacje: W raporcie pytasz o Sarvam.".to_owned(), false)
+        );
+    }
 }
