@@ -959,6 +959,11 @@ pub(super) enum Akcja {
     Wycisz,
 }
 
+/// Temat z „Nie pokazuj takich spraw” słowami dla modelu.
+fn temat_wyciszony(k: &Karta) -> String {
+    format!("{}: {}", k.profil, k.tytul.pl)
+}
+
 /// Klucz wiadomości z panelu (16 bajtów zapisane tekstem) albo automatu.
 fn klucz(v: &Value) -> Option<String> {
     v.get("klucz")
@@ -1042,15 +1047,23 @@ impl Archiwum {
             Akcja::Przywroc => {
                 s.stan = Stan::Otwarta;
                 s.karta.odebrana = true;
-                s.od = teraz;
-                tx.execute("UPDATE sprawy SET od = ? WHERE id = ?", params![teraz, id])?;
+                if s.karta.praca.is_empty() {
+                    for p in &mut s.karta.pytania {
+                        (p.odp, p.odp_at) = (None, None);
+                    }
+                } else {
+                    // agent już pracuje albo oddał wynik: wraca on, a nie to samo pytanie
+                    s.stan = Stan::Zalatwiona;
+                    s.karta.odebrana = false;
+                }
+                tx.execute("DELETE FROM wyciszone WHERE tekst = ?", [temat_wyciszony(&s.karta)])?;
             }
             Akcja::Wycisz => {
                 s.stan = Stan::Zalatwiona;
                 s.karta.odebrana = true;
                 tx.execute(
                     "INSERT INTO wyciszone (tekst, at) VALUES (?, ?)",
-                    params![format!("{}: {}", s.karta.profil, s.karta.tytul.pl), teraz],
+                    params![temat_wyciszony(&s.karta), teraz],
                 )?;
             }
         }
@@ -1821,6 +1834,32 @@ mod testy {
         p.a.zmien_sprawe(id, Akcja::Zalatwione).unwrap();
         assert!(p.grupa("w_toku").is_empty());
         assert_eq!(p.grupa("zalatwione").len(), 1);
+    }
+
+    #[test]
+    fn cofnij_i_wroc_na_liste_naprawde_cofaja() {
+        let p = Proba::nowa();
+        let id = p.oobe();
+        let od = p.sprawa(id).od;
+        p.czas(TERAZ + 3600.0);
+        p.a.zmien_sprawe(id, Akcja::Zalatwione).unwrap();
+        p.a.zmien_sprawe(id, Akcja::Przywroc).unwrap();
+        assert_eq!((p.grupa("wierzch").len(), p.sprawa(id).od), (1, od), "karta nie udaje nowej");
+        p.a.zmien_sprawe(id, Akcja::Wycisz).unwrap();
+        p.a.zmien_sprawe(id, Akcja::Przywroc).unwrap();
+        let ile: i64 = {
+            let mut wewn = p.a.blokada();
+            let db = p.a.baza(&mut wewn.db).unwrap();
+            db.query_row("SELECT COUNT(*) FROM wyciszone", [], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(ile, 0, "temat znowu wolno pokazywać");
+        p.odpowiedz(id, 0, "nie", Value::Null);
+        p.a.zmien_sprawe(id, Akcja::Przywroc).unwrap();
+        assert_eq!(p.grupa("wierzch")[0]["pytania"][0]["odp"], Value::Null, "pyta od nowa");
+        p.odpowiedz(id, 0, "tak", json!("klucz-0001"));
+        p.a.zmien_sprawe(id, Akcja::Zalatwione).unwrap();
+        p.a.zmien_sprawe(id, Akcja::Przywroc).unwrap();
+        assert_eq!(p.grupa("w_toku").len(), 1, "wraca praca agenta");
     }
 
     #[test]

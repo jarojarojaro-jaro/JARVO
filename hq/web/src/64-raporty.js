@@ -621,7 +621,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc, bezGestu }) {
       ${k.rodzaj === "zepsute" && rozmowca && (naprawa ? html`<span class="j-akt-naprawa" role="status">${T("akt.wysylam", { kto })}</span><${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, null)}>${T("akt.cofnij")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="glowny" ikona="wrench" onClick=${() => Odpowiedzi.dodaj(k, null, T("akt.napraw_tekst"), rozmowca)}>${T("akt.napraw")}</${Przycisk}>`)}
       ${k.rodzaj !== "decyzja" && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, T("akt.zalatwione_ok"))}>${T("akt.mam")}</${Przycisk}>`}
-      ${cicha ? html`<${Przycisk} rodzaj="cichy" onClick=${() => zmienSprawe(k.id, { akcja: "przywroc" })}>${T("akt.przywroc")}</${Przycisk}>`
+      ${cicha ? (k.rodzaj !== "decyzja" || pytania.length > 0) && html`<${Przycisk} rodzaj="cichy" onClick=${() => zmienSprawe(k.id, { akcja: "przywroc" })}>${T("akt.przywroc")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="cichy" aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${(e) => setMenu(menu ? null : e.currentTarget)}>${T("akt.odloz")}<${Ikona} n="down" r=${14}/></${Przycisk}>`}
       <${Przycisk} rodzaj="cichy" aria-expanded=${String(zrodla)} onClick=${() => setZrodla(!zrodla)}>${T(zrodla ? "akt.zrodla_zwin" : "akt.zrodla")}</${Przycisk}>
     </footer>
