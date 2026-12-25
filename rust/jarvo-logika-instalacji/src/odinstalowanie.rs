@@ -8,6 +8,7 @@
 //! Każde czekanie (proces, strumień, limit czasu, ponowienie) ma parametr `przerwanie` i kończy się
 //! `BladOd::Przerwanie`, które wiązanie zamienia na `KeyboardInterrupt`.
 
+use crate::nadzorca::czas_lokalny;
 use crate::zmiany_hosta::casefold;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -16,10 +17,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::thread;
 use std::time::{Duration, Instant};
-#[cfg(unix)]
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -27,12 +25,12 @@ use sha2::{Digest, Sha256};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 #[cfg(unix)]
 use jarvo_fundament::json::dodaj_utf8;
-use jarvo_fundament::json::{kody_z_napisu, napis_z_kodow, tekst_pythona};
+use jarvo_fundament::json::{kody_z_napisu, napis_z_kodow, prawdziwa, tekst_pythona};
 use jarvo_fundament::otoczenie::{Bez, Otoczenie as OtoczenieRdzenia, Proces as OtoczenieProcesu};
-use jarvo_fundament::proces;
 use jarvo_fundament::sciezki::{self, Uklad};
 pub use jarvo_fundament::sciezki::{LINUX, MACOS, WINDOWS};
 use jarvo_fundament::system;
+use jarvo_fundament::{limit_czasu, proces, sen_z_przerwaniem};
 
 pub const KLUCZ_APLIKACJI: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 pub const KLUCZ_RUNONCE: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
@@ -228,17 +226,6 @@ impl OtoczenieRdzenia for EnvWartosci<'_> {
     }
 }
 
-fn prawda_value(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(m) => !m.is_empty(),
-    }
-}
-
 fn kody_z_surrogateescape(bajty: &[u8]) -> Vec<u32> {
     let mut wynik = Vec::new();
     let mut i = 0;
@@ -390,73 +377,6 @@ fn sprawdz_przerwanie(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<
     }
 }
 
-fn sleep_przerwanie(sekundy: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), BladOd> {
-    if sekundy <= 0.0 {
-        return Ok(());
-    }
-    let koniec = Instant::now() + Duration::from_secs_f64(sekundy);
-    loop {
-        sprawdz_przerwanie(przerwanie)?;
-        let zostalo = koniec.saturating_duration_since(Instant::now());
-        if zostalo.is_zero() {
-            break;
-        }
-        thread::sleep(zostalo.min(Duration::from_millis(20)));
-    }
-    sprawdz_przerwanie(przerwanie)
-}
-
-#[cfg(unix)]
-fn teraz_iso() -> String {
-    let sekundy = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as libc::time_t)
-        .unwrap_or(0);
-    // SAFETY: `localtime_r` wypełnia lokalną strukturę `tm` dla podanego czasu.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: wskaźnik na lokalną strukturę `tm`.
-    let wsk = unsafe { libc::localtime_r(&sekundy, &mut tm) };
-    if wsk.is_null() {
-        return String::new();
-    }
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec
-    )
-}
-
-#[cfg(windows)]
-fn teraz_iso() -> String {
-    #[repr(C)]
-    struct SystemTime {
-        rok: u16,
-        miesiac: u16,
-        dzien_tygodnia: u16,
-        dzien: u16,
-        godzina: u16,
-        minuta: u16,
-        sekunda: u16,
-        milisekunda: u16,
-    }
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetLocalTime(lp_system_time: *mut SystemTime);
-    }
-    // SAFETY: zera to poprawna wartość struktury przed wypełnieniem przez GetLocalTime.
-    let mut st: SystemTime = unsafe { std::mem::zeroed() };
-    // SAFETY: wskaźnik na lokalną strukturę.
-    unsafe { GetLocalTime(&mut st) };
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-        st.rok, st.miesiac, st.dzien, st.godzina, st.minuta, st.sekunda
-    )
-}
-
 // ---------------------------------------------------------------- procesy
 
 #[cfg(windows)]
@@ -465,28 +385,7 @@ mod win {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
 
-    pub type Handle = *mut c_void;
-
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub struct FileTime {
-        pub low: u32,
-        pub high: u32,
-    }
-
-    #[repr(C)]
-    pub struct ProcessEntry32W {
-        pub dw_size: u32,
-        pub cnt_usage: u32,
-        pub th32_process_id: u32,
-        pub th32_default_heap_id: usize,
-        pub th32_module_id: u32,
-        pub cnt_threads: u32,
-        pub th32_parent_process_id: u32,
-        pub pc_pri_class_base: i32,
-        pub dw_flags: u32,
-        pub sz_exe_file: [u16; 260],
-    }
+    pub use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 
     #[repr(C)]
     pub struct UnicodeString {
@@ -501,29 +400,13 @@ mod win {
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        pub fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> Handle;
-        pub fn Process32FirstW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
-        pub fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry32W) -> i32;
-        pub fn OpenProcess(access: u32, inherit: i32, process_id: u32) -> Handle;
-        pub fn QueryFullProcessImageNameW(process: Handle, flags: u32, exe_name: *mut u16, size: *mut u32) -> i32;
-        pub fn GetProcessTimes(
-            process: Handle,
-            creation: *mut FileTime,
-            exit: *mut FileTime,
-            kernel: *mut FileTime,
-            user: *mut FileTime,
-        ) -> i32;
-        pub fn GetExitCodeProcess(process: Handle, code: *mut u32) -> i32;
-        pub fn TerminateProcess(process: Handle, exit_code: u32) -> i32;
-        pub fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
-        pub fn CloseHandle(handle: Handle) -> i32;
         pub fn ProcessIdToSessionId(process_id: u32, session_id: *mut u32) -> i32;
     }
 
     #[link(name = "ntdll")]
     unsafe extern "system" {
         pub fn NtQueryInformationProcess(
-            process: Handle,
+            process: HANDLE,
             klasa: u32,
             informacja: *mut c_void,
             dlugosc: u32,
@@ -531,33 +414,7 @@ mod win {
         ) -> i32;
     }
 
-    #[link(name = "advapi32")]
-    unsafe extern "system" {
-        pub fn RegOpenKeyExW(key: Handle, subkey: *const u16, options: u32, sam: u32, result: *mut Handle) -> i32;
-        pub fn RegEnumValueW(
-            key: Handle,
-            index: u32,
-            name: *mut u16,
-            name_len: *mut u32,
-            reserved: *mut u32,
-            typ: *mut u32,
-            data: *mut u8,
-            data_len: *mut u32,
-        ) -> i32;
-        pub fn RegCloseKey(key: Handle) -> i32;
-        pub fn RegDeleteKeyW(key: Handle, subkey: *const u16) -> i32;
-    }
-
-    pub const HKEY_CURRENT_USER: Handle = 0x8000_0001usize as Handle;
-    pub const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
-    pub const KEY_READ: u32 = 0x20019;
-    pub const ERROR_SUCCESS: i32 = 0;
-    pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-    pub const PROCESS_TERMINATE: u32 = 0x0001;
-    pub const SYNCHRONIZE: u32 = 0x0010_0000;
-    pub const STILL_ACTIVE: u32 = 259;
-
-    pub fn wiersz_polecenia(handle: Handle) -> String {
+    pub fn wiersz_polecenia(handle: HANDLE) -> String {
         let mut dlugosc: u32 = 0;
         // SAFETY: pierwsze wywołanie pyta tylko o rozmiar bufora.
         unsafe {
@@ -584,7 +441,7 @@ mod win {
         super::napis_z_utf16(dane)
     }
 
-    pub fn zamknij(handle: Handle) {
+    pub fn zamknij(handle: HANDLE) {
         if !handle.is_null() {
             // SAFETY: uchwyt otwarty w tym module, zamykany raz.
             unsafe {
@@ -621,29 +478,36 @@ pub fn sesja_procesu(pid: i32) -> Option<i32> {
 
 #[cfg(windows)]
 fn procesy_windows() -> Vec<Proces> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
     // SAFETY: zera to poprawna wartość struktur przed wypełnieniem.
-    let mut wpis: win::ProcessEntry32W = unsafe { std::mem::zeroed() };
-    wpis.dw_size = std::mem::size_of::<win::ProcessEntry32W>() as u32;
+    let mut wpis: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    wpis.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
     // SAFETY: wywołanie Win32 z poprawnymi parametrami.
-    let migawka = unsafe { win::CreateToolhelp32Snapshot(0x2, 0) };
-    if migawka.is_null() || migawka == win::INVALID_HANDLE_VALUE {
+    let migawka = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if migawka.is_null() || migawka == INVALID_HANDLE_VALUE {
         return Vec::new();
     }
     let mut wpisy: Vec<(i32, i32, String)> = Vec::new();
     // SAFETY: migawka jest poprawnym uchwytem.
-    let mut jest = unsafe { win::Process32FirstW(migawka, &mut wpis) };
+    let mut jest = unsafe { Process32FirstW(migawka, &mut wpis) };
     while jest != 0 {
         let nazwa = {
             let koniec = wpis
-                .sz_exe_file
+                .szExeFile
                 .iter()
                 .position(|&z| z == 0)
-                .unwrap_or(wpis.sz_exe_file.len());
-            napis_z_utf16(&wpis.sz_exe_file[..koniec])
+                .unwrap_or(wpis.szExeFile.len());
+            napis_z_utf16(&wpis.szExeFile[..koniec])
         };
-        wpisy.push((wpis.th32_process_id as i32, wpis.th32_parent_process_id as i32, nazwa));
+        wpisy.push((wpis.th32ProcessID as i32, wpis.th32ParentProcessID as i32, nazwa));
         // SAFETY: ten sam uchwyt migawki.
-        jest = unsafe { win::Process32NextW(migawka, &mut wpis) };
+        jest = unsafe { Process32NextW(migawka, &mut wpis) };
     }
     // SAFETY: uchwyt z CreateToolhelp32Snapshot zamykany raz.
     unsafe {
@@ -656,7 +520,7 @@ fn procesy_windows() -> Vec<Proces> {
         let mut start = None;
         let uchwyt = if pid != 0 {
             // SAFETY: wywołanie Win32 z poprawnymi parametrami.
-            unsafe { win::OpenProcess(win::PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) }
+            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) }
         } else {
             std::ptr::null_mut()
         };
@@ -664,17 +528,16 @@ fn procesy_windows() -> Vec<Proces> {
             let mut bufor = vec![0u16; 32768];
             let mut n = bufor.len() as u32;
             // SAFETY: bufor ma podaną długość.
-            let ok = unsafe { win::QueryFullProcessImageNameW(uchwyt, 0, bufor.as_mut_ptr(), &mut n) };
+            let ok = unsafe { QueryFullProcessImageNameW(uchwyt, 0, bufor.as_mut_ptr(), &mut n) };
             if ok != 0 {
                 program = napis_z_utf16(&bufor[..n as usize]);
             }
             polecenie = win::wiersz_polecenia(uchwyt);
-            let mut czasy = [win::FileTime { low: 0, high: 0 }; 4];
+            let mut czasy = [win::FILETIME::default(); 4];
             // SAFETY: wskaźniki na lokalne struktury.
-            let ok =
-                unsafe { win::GetProcessTimes(uchwyt, &mut czasy[0], &mut czasy[1], &mut czasy[2], &mut czasy[3]) };
+            let ok = unsafe { GetProcessTimes(uchwyt, &mut czasy[0], &mut czasy[1], &mut czasy[2], &mut czasy[3]) };
             if ok != 0 {
-                start = Some(((czasy[0].high as u64) << 32 | czasy[0].low as u64) as i64);
+                start = Some(((czasy[0].dwHighDateTime as u64) << 32 | czasy[0].dwLowDateTime as u64) as i64);
             }
             win::zamknij(uchwyt);
         }
@@ -877,16 +740,18 @@ pub fn procesy_z(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<P
 
 #[cfg(windows)]
 fn zyje_windows(pid: i32) -> bool {
+    use windows_sys::Win32::Foundation::STILL_ACTIVE;
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
     // SAFETY: wywołanie Win32 z poprawnymi parametrami.
-    let uchwyt = unsafe { win::OpenProcess(win::PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
+    let uchwyt = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
     if uchwyt.is_null() {
         return false;
     }
     let mut kod: u32 = 0;
     // SAFETY: wskaźnik na lokalną zmienną.
-    let ok = unsafe { win::GetExitCodeProcess(uchwyt, &mut kod) };
+    let ok = unsafe { GetExitCodeProcess(uchwyt, &mut kod) };
     win::zamknij(uchwyt);
-    ok != 0 && kod == win::STILL_ACTIVE
+    ok != 0 && kod == STILL_ACTIVE as u32
 }
 
 #[cfg(not(windows))]
@@ -970,20 +835,23 @@ pub fn zyje_z(pid: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Resul
 
 #[cfg(windows)]
 fn zakoncz_windows(pid: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, BladOd> {
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    };
     // SAFETY: wywołanie Win32 z poprawnymi parametrami.
-    let uchwyt = unsafe { win::OpenProcess(win::PROCESS_TERMINATE | win::SYNCHRONIZE, 0, pid as u32) };
+    let uchwyt = unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid as u32) };
     if uchwyt.is_null() {
         return Ok(false);
     }
     // SAFETY: uchwyt z prawem PROCESS_TERMINATE.
-    if unsafe { win::TerminateProcess(uchwyt, 1) } == 0 {
+    if unsafe { TerminateProcess(uchwyt, 1) } == 0 {
         win::zamknij(uchwyt);
         return Ok(false);
     }
     let koniec = Instant::now() + Duration::from_secs(5);
     while Instant::now() < koniec {
         // SAFETY: uchwyt z prawem SYNCHRONIZE.
-        let wynik = unsafe { win::WaitForSingleObject(uchwyt, 50) };
+        let wynik = unsafe { WaitForSingleObject(uchwyt, 50) };
         if wynik == 0 {
             break;
         }
@@ -1030,7 +898,7 @@ pub fn zakoncz_z(
             }
         }
         while !zostale.is_empty() && Instant::now() < koniec {
-            sleep_przerwanie(0.2, przerwanie)?;
+            sen_z_przerwaniem(0.2, przerwanie).map_err(|_| BladOd::Przerwanie)?;
             let mut nowe = Vec::new();
             for p in &zostale {
                 if zyje_z(p.pid, przerwanie)? {
@@ -1046,7 +914,7 @@ pub fn zakoncz_z(
             }
         }
         if !zostale.is_empty() {
-            sleep_przerwanie(0.2, przerwanie)?;
+            sen_z_przerwaniem(0.2, przerwanie).map_err(|_| BladOd::Przerwanie)?;
         }
         let mut wynik = Vec::new();
         for p in &zostale {
@@ -1357,7 +1225,7 @@ fn usun_wpis(
                     bledy.push(format!("{}: {opis}", krotka(&tekst_sciezki(sciezka))));
                     return Ok(false);
                 }
-                sleep_przerwanie(0.2, przerwanie)?;
+                sen_z_przerwaniem(0.2, przerwanie).map_err(|_| BladOd::Przerwanie)?;
             }
         }
     }
@@ -1595,15 +1463,6 @@ pub fn rada_klucza() -> String {
     }
 }
 
-fn limit_z(czas: Option<f64>) -> Duration {
-    match czas {
-        None => Duration::MAX,
-        Some(s) if s.is_nan() || s <= 0.0 => Duration::ZERO,
-        Some(s) if s.is_infinite() => Duration::MAX,
-        Some(s) => Duration::try_from_secs_f64(s).unwrap_or(Duration::MAX),
-    }
-}
-
 fn zbuduj_polecenie(
     argv: &[OsString],
     env: Option<&Map<String, Value>>,
@@ -1708,7 +1567,12 @@ pub fn strumien_z(
     let mut cmd = zbuduj_polecenie(argv, Some(env), cwd, &[])?;
     cmd.stdin(Stdio::null());
     let mut przerwanie_b = || sprawdz_przerwanie(przerwanie);
-    proces::wiersze(&mut cmd, limit_z(czas), log, &mut przerwanie_b)
+    proces::wiersze(
+        &mut cmd,
+        czas.filter(|s| s.is_finite()).map_or(Duration::MAX, limit_czasu),
+        log,
+        &mut przerwanie_b,
+    )
 }
 
 /// Program z przechwyconym wyjściem (stdout; stderr osobno, pomijany): (kod, tekst); 124 po limicie czasu.
@@ -1724,7 +1588,7 @@ pub fn przechwyc_z(
     let mut przerwanie_b = || sprawdz_przerwanie(przerwanie);
     let wynik = proces::wynik::<BladOd>(
         &mut cmd,
-        limit_z(Some(czas)),
+        limit_czasu(czas),
         false,
         None,
         &mut przerwanie_b,
@@ -1775,20 +1639,16 @@ fn python_list_repr(lista: &[String]) -> String {
 
 #[cfg(windows)]
 fn wpis_aplikacji_windows(nazwa: &str) -> Option<Map<String, Value>> {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegEnumValueW, RegOpenKeyExW,
+    };
     let podklucz = format!("{}\\{}", KLUCZ_APLIKACJI, nazwa);
     let podklucz_w = win::szeroki(&podklucz);
-    let mut klucz: win::Handle = std::ptr::null_mut();
+    let mut klucz: HKEY = std::ptr::null_mut();
     // SAFETY: napis zakończony zerem, wskaźnik na lokalną zmienną.
-    let kod = unsafe {
-        win::RegOpenKeyExW(
-            win::HKEY_CURRENT_USER,
-            podklucz_w.as_ptr(),
-            0,
-            win::KEY_READ,
-            &mut klucz,
-        )
-    };
-    if kod != win::ERROR_SUCCESS {
+    let kod = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, podklucz_w.as_ptr(), 0, KEY_READ, &mut klucz) };
+    if kod != ERROR_SUCCESS {
         return None;
     }
     let mut wynik = Map::new();
@@ -1801,7 +1661,7 @@ fn wpis_aplikacji_windows(nazwa: &str) -> Option<Map<String, Value>> {
         let mut typ: u32 = 0;
         // SAFETY: bufory mają podane długości.
         let kod = unsafe {
-            win::RegEnumValueW(
+            RegEnumValueW(
                 klucz,
                 indeks,
                 nazwa_buf.as_mut_ptr(),
@@ -1812,7 +1672,7 @@ fn wpis_aplikacji_windows(nazwa: &str) -> Option<Map<String, Value>> {
                 &mut dlugosc_danych,
             )
         };
-        if kod != win::ERROR_SUCCESS {
+        if kod != ERROR_SUCCESS {
             break;
         }
         let nazwa_w = napis_z_utf16(&nazwa_buf[..dlugosc_nazwy as usize]);
@@ -1863,7 +1723,7 @@ fn wpis_aplikacji_windows(nazwa: &str) -> Option<Map<String, Value>> {
     }
     // SAFETY: klucz otwarty przez RegOpenKeyExW zamykany raz.
     unsafe {
-        win::RegCloseKey(klucz);
+        RegCloseKey(klucz);
     }
     Some(wynik)
 }
@@ -1886,13 +1746,15 @@ pub fn usun_wpis_aplikacji(nazwa: &str) -> Result<(), BladOd> {
     }
     #[cfg(windows)]
     {
+        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+        use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyW};
         let podklucz = format!("{}\\{}", KLUCZ_APLIKACJI, nazwa);
         let podklucz_w = win::szeroki(&podklucz);
         // SAFETY: napis zakończony zerem.
-        let kod = unsafe { win::RegDeleteKeyW(win::HKEY_CURRENT_USER, podklucz_w.as_ptr()) };
-        if kod != win::ERROR_SUCCESS {
+        let kod = unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, podklucz_w.as_ptr()) };
+        if kod != ERROR_SUCCESS {
             return Err(BladOd::Blad(Blad::systemu(
-                io::Error::from_raw_os_error(kod),
+                io::Error::from_raw_os_error(kod as i32),
                 Path::new(&podklucz),
             )));
         }
@@ -1911,7 +1773,7 @@ pub fn usun_wpis_aplikacji(nazwa: &str) -> Result<(), BladOd> {
 /// Linuksie JARVO_ROOT przenosi logi i cache z katalogów XDG do korzenia (sciezki.uklad). Polecenie jarvo i autostart
 /// podają korzeń tylko wtedy, gdy nie jest domyślny, więc dla domyślnego liczymy układ bez JARVO_ROOT, jak one.
 pub fn uklad_instalacji_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Uklad, BladOd> {
-    if env.get("JARVO_ROOT").is_some_and(prawda_value) && s.korzen_domyslny(u, env)? {
+    if env.get("JARVO_ROOT").is_some_and(prawdziwa) && s.korzen_domyslny(u, env)? {
         let mut bez = env.clone();
         bez.remove("JARVO_ROOT");
         match sciezki::uklad(&EnvWartosci(&bez)) {
@@ -1934,7 +1796,7 @@ fn stara_instalacja_z(
 ) -> Result<Option<String>, BladOd> {
     if WINDOWS {
         let baza = match env {
-            Some(m) => match m.get("LOCALAPPDATA").filter(|v| prawda_value(v)) {
+            Some(m) => match m.get("LOCALAPPDATA").filter(|v| prawdziwa(v)) {
                 Some(v) => {
                     let p = sciezka_z_tekstu(&tekst_pythona(v));
                     system::pathlib(p.as_os_str())
@@ -2275,8 +2137,8 @@ fn skan_sladow_z(
         if let Some(aplikacja) = z.aplikacje(NAZWA_APLIKACJI)? {
             let miejsce = aplikacja
                 .get("InstallLocation")
-                .filter(|v| prawda_value(v))
-                .or_else(|| aplikacja.get("UninstallString").filter(|v| prawda_value(v)));
+                .filter(|v| prawdziwa(v))
+                .or_else(|| aplikacja.get("UninstallString").filter(|v| prawdziwa(v)));
             let tekst = miejsce.map(tekst_pythona).unwrap_or_default();
             if zawiera_sciezke(&tekst, &u.root) {
                 slad(
@@ -2325,11 +2187,11 @@ fn skan_sladow_z(
         }
     }
     let auto = stan_autostartu_z(u, ot, z, s)?;
-    let mechanizm = auto.get("mechanizm").is_some_and(prawda_value);
-    let nasz = auto.get("nasz").is_some_and(prawda_value);
+    let mechanizm = auto.get("mechanizm").is_some_and(prawdziwa);
+    let nasz = auto.get("nasz").is_some_and(prawdziwa);
     if mechanizm && nasz {
         let pierwszy = auto.get("opis");
-        let wybrane = if pierwszy.is_some_and(prawda_value) {
+        let wybrane = if pierwszy.is_some_and(prawdziwa) {
             pierwszy
         } else {
             auto.get("nazwa")
@@ -2579,7 +2441,7 @@ impl Stan {
     pub fn nowy(u: Uklad, wszystko: bool, tak: bool) -> Self {
         let mut raport = Map::new();
         raport.insert("root".to_owned(), Value::String(tekst_sciezki(&u.root)));
-        raport.insert("czas".to_owned(), Value::String(teraz_iso()));
+        raport.insert("czas".to_owned(), Value::String(czas_lokalny().replacen(' ', "T", 1)));
         raport.insert("wszystko".to_owned(), Value::Bool(wszystko));
         raport.insert("dane_usuniete".to_owned(), Value::Bool(false));
         raport.insert("zatrzymane".to_owned(), Value::Array(Vec::new()));
@@ -2857,10 +2719,10 @@ impl<'a> Przebieg<'a> {
             Ok(wynik) => {
                 let nazwa = wynik
                     .get("nazwa")
-                    .filter(|v| prawda_value(v))
+                    .filter(|v| prawdziwa(v))
                     .map(tekst_pythona)
                     .unwrap_or_default();
-                let usuniety = wynik.get("usuniety").is_some_and(prawda_value);
+                let usuniety = wynik.get("usuniety").is_some_and(prawdziwa);
                 let opis = if usuniety { "usunięty" } else { "nie był włączony" };
                 self.podlog(&format!("autostart {nazwa}: {opis}"))?;
             }
@@ -2891,12 +2753,12 @@ impl<'a> Przebieg<'a> {
                 .ok_or_else(|| blad_atrybutu("wpis dziennika bez szczegółów"))?;
             let sciezka = szczegoly.get("sciezka");
             if rodzaj == "blok-rc"
-                && let Some(v) = sciezka.filter(|v| prawda_value(v))
+                && let Some(v) = sciezka.filter(|v| prawdziwa(v))
             {
                 pliki_rc.push(tekst_pythona(v));
             }
             if rodzaj == "plik"
-                && let Some(v) = sciezka.filter(|v| prawda_value(v))
+                && let Some(v) = sciezka.filter(|v| prawdziwa(v))
             {
                 let p = tekst_pythona(v);
                 if w_katalogu(&p, &u.root) {
@@ -2949,8 +2811,8 @@ impl<'a> Przebieg<'a> {
             Some(wpis) => {
                 let miejsce = wpis
                     .get("InstallLocation")
-                    .filter(|v| prawda_value(v))
-                    .or_else(|| wpis.get("UninstallString").filter(|v| prawda_value(v)));
+                    .filter(|v| prawdziwa(v))
+                    .or_else(|| wpis.get("UninstallString").filter(|v| prawdziwa(v)));
                 let tekst = miejsce.map(tekst_pythona).unwrap_or_default();
                 if zawiera_sciezke(&tekst, &self.stan.u.root) {
                     self.z.usun_aplikacje(NAZWA_APLIKACJI)?;
