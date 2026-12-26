@@ -1776,6 +1776,19 @@ mod testy {
         }
     }
 
+    #[test]
+    fn nazwa_rodzaju_bledu_jest_w_opisie_wyjatku() {
+        for (rodzaj, nazwa) in [
+            (Rodzaj::BrakPliku, "OSError"),
+            (Rodzaj::Zajety, "OSError"),
+            (Rodzaj::ZlaWartosc, "ValueError"),
+            (Rodzaj::Timeout, "TimeoutExpired"),
+            (Rodzaj::SystemExit, "SystemExit"),
+        ] {
+            assert_eq!(nazwa_rodzaju(&Blad::komunikat(rodzaj, "x")), nazwa);
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn tailscale_i_serve_podaja_nazwy_wyjatkow() {
