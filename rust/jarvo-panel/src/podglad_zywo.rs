@@ -192,14 +192,18 @@ fn base64_dekoduj(s: &str) -> Result<Vec<u8>, String> {
         &STANDARD,
         GeneralPurposeConfig::new()
             .with_decode_allow_trailing_bits(true)
-            .with_decode_padding_mode(DecodePaddingMode::Indifferent),
+            .with_decode_padding_mode(DecodePaddingMode::RequireNone),
     );
-    let bez_bialych: Cow<'_, str> = if s.contains(|c: char| c.is_ascii_whitespace()) {
-        s.split_ascii_whitespace().collect::<String>().into()
+    let pomijany = |c: char| matches!(c, '=' | '\n' | '\r' | ' ' | '\t');
+    if s.matches('=').count() > 2 {
+        return Err("złe wypełnienie base64".to_owned());
+    }
+    let same_znaki: Cow<'_, str> = if s.contains(pomijany) {
+        s.replace(pomijany, "").into()
     } else {
         s.into()
     };
-    SILNIK.decode(bez_bialych.as_bytes()).map_err(|e| match e {
+    SILNIK.decode(same_znaki.as_bytes()).map_err(|e| match e {
         DecodeError::InvalidByte(..) => "zły znak base64".to_owned(),
         _ => "złe wypełnienie base64".to_owned(),
     })
@@ -2682,7 +2686,14 @@ mod testy {
                 "{tekst}"
             );
         }
-        assert_eq!(base64_dekoduj("/9j-"), Err("zły znak base64".to_owned()));
-        assert_eq!(base64_dekoduj("/9j/4"), Err("złe wypełnienie base64".to_owned()));
+        assert_eq!(base64_dekoduj("AA=A"), Ok(vec![0, 0]));
+        assert_eq!(base64_dekoduj("AAAA="), Ok(vec![0, 0, 0]));
+        assert_eq!(base64_dekoduj("="), Ok(vec![]));
+        for zly in ["/9j-", "AA\u{c}AA"] {
+            assert_eq!(base64_dekoduj(zly), Err("zły znak base64".to_owned()), "{zly:?}");
+        }
+        for zly in ["/9j/4", "A===", "AA==="] {
+            assert_eq!(base64_dekoduj(zly), Err("złe wypełnienie base64".to_owned()), "{zly}");
+        }
     }
 }
