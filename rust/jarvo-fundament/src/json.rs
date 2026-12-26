@@ -528,6 +528,20 @@ mod testy {
     }
 
     #[test]
+    fn zaokraglenie_od_wartosci_binarnej() {
+        for (x, wynik) in [
+            (1.25, 1.2),
+            (1.35, 1.4),
+            (2.25, 2.2),
+            (2.35, 2.4),
+            (0.05, 0.1),
+            (1.0, 1.0),
+        ] {
+            assert_eq!(zaokraglij(x, 1), wynik, "{x}");
+        }
+    }
+
+    #[test]
     fn liczby_i_jednostki_utf16() {
         let s = r#"[-0,-0.0,NaN,Infinity,-Infinity,1e400,123456789012345678901234567890,"\ud83d","\ud83d\ude00","\\ud83d","\ufffe\ue000","NaN"]"#;
         let v = loads(s).unwrap();
