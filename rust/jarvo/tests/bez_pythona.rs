@@ -81,11 +81,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "pomocnik Hermesa (gateway.systemd_stop_mark) i legacy start.py dla aktualizacji ze starej wersji",
     ),
     (
-        "jarvo-logika-instalacji/src/venvy.rs",
-        "Command::new(sciezka_tekst(py))",
-        "doctor sprawdza, czy środowisko Pythona narzędzi wstaje",
-    ),
-    (
         "jarvo-logika-wiedzy/src/wiedza_cli.rs",
         "python_hermesa(",
         "kompilacja skarbca i klucze wymagają modelu LLM ze środowiska Hermesa",
