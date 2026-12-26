@@ -125,7 +125,7 @@ function czekajacePytania(raporty, b) {
     const pytania = pytaniaZ(zBriefu.get(r.id)).filter((p) => p.stan !== "notatka");
     if (r.stan !== "decyzja" || !zBriefu.has(r.id)) return r;
     const losy = pytania.map((p) => ({ p, x: losPytania({ ...b, koniec: 1 }, ListaAkt.dane, p) }));
-    const czeka = losy.filter(({ p, x }) => x.los === "czeka" || (x.los === "bez_odpowiedzi" && !b.archiwum) || (x.los === "niedokonczone" && (p.los || {}).stan === "wlasciciel"));
+    const czeka = losy.filter(({ p, x }) => x.los === "czeka" || (["bez", "bez_odpowiedzi"].includes(x.los) && !b.archiwum) || (x.los === "niedokonczone" && (p.los || {}).stan === "wlasciciel"));
     return { ...r, losy, czeka, decyzje: czeka.length, stan: czeka.length ? "decyzja" : "info", zamkniete: losy.length > 0 && losy.every(({ x }) => ZAMKNIETE.includes(x.los)) };
   });
 }

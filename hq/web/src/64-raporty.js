@@ -308,7 +308,8 @@ const Pytania = ({ r }) => (r.losy ? html`
       <${TrescMd} klasa="j-msg-t" tekst=${ukladRaportu(r.pytania.map((p, i) => `${i + 1}. ${p}`).join("\n"))}/></section>`
   : null);
 
-const TrescRaportu = ({ r }) => html`<div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(doCzytania(r.szczegoly ?? r.tekst))} klasa="j-msg-t"/></div>`;
+// wpis z uciętym punktem czyta się w całości jak w briefie, a każdy inny ma układ i nagłówki agenta
+const TrescRaportu = ({ r }) => html`<div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(uciete(r) ? doCzytania(r.szczegoly ?? r.tekst) : r.szczegoly ?? r.tekst)} klasa="j-msg-t"/></div>`;
 
 function useKopiuj(tekst) {
   const [ok, setOk] = useState(false);
@@ -670,7 +671,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc, wBriefie }) {
       ${k.rodzaj !== "decyzja" && cicha !== "zalatwione" && !(wBriefie && k.rodzaj !== "zepsute" && !k.pytania.length) && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, T("akt.zalatwione_ok"))}>${T("akt.mam")}</${Przycisk}>`}
       ${cicha ? k.wraca && html`<${Przycisk} rodzaj="cichy" onClick=${() => zmienSprawe(k.id, { akcja: "przywroc" })}>${T("akt.przywroc")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="cichy" aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${(e) => setMenu(menu ? null : e.currentTarget)}>${T("akt.odloz")}<${Ikona} n="down" r=${14}/></${Przycisk}>`}
-      ${!wBriefie && html`<${Przycisk} rodzaj="cichy" aria-expanded=${String(zrodla)} onClick=${() => setZrodla(!zrodla)}>${T(zrodla ? "akt.zrodla_zwin" : "akt.zrodla")}</${Przycisk}>`}
+      ${!wBriefie && k.wpisy.length > 0 && html`<${Przycisk} rodzaj="cichy" aria-expanded=${String(zrodla)} onClick=${() => setZrodla(!zrodla)}>${T(zrodla ? "akt.zrodla_zwin" : "akt.zrodla")}</${Przycisk}>`}
     </footer>
     ${zrodla && html`<${ZrodlaAkt} id=${k.id}/>`}
     ${menu && html`<${Menu} kotwica=${menu} etykieta=${T("akt.odloz")} onZamknij=${() => setMenu(null)} pozycje=${[

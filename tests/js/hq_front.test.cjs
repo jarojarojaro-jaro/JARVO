@@ -1545,7 +1545,7 @@ test("Brief dnia: sprawa, której agent nie skończył, stoi z terminem jako nie
   const b = briefAkt("2026-12-24", { cisi: [{ profil: "jarvo-hacker", raporty: [raportAkt({ pytania })] }], sami, glowny: { wpis: "g", ts: 5, zdania: [], plan: [], tekst: "Nic nie czeka.", pytania: [], mimo_to_czeka: true } });
   const t = tekstAkt(M.BriefDnia, { b });
   assert.ok(t.includes("Jeszcze nieskończone") && t.includes("Został jeden Twój krok, termin ") && t.includes("reCAPTCHA zatrzymała formularz."), t);
-  assert.ok(t.includes("Już rozstrzygnięte Zoo: budujemy?") && !t.includes("Nic ważnego nie mieli: Hacker") && t.includes("sprawy poniżej dalej czekają"), t);
+  assert.ok(t.includes("Już rozstrzygnięte Zoo: budujemy?") && !t.includes("Już rozstrzygnięte AI4Life") && !t.includes("Nic ważnego nie mieli: Hacker") && t.includes("sprawy poniżej dalej czekają"), t);
   eq([razy(t, "Długi wynik Hackera."), razy(t, "Twoja zasada: Robisz sam."), razy(t, "Czy Sarvam?")], [1, 1, 1]);
   M.sklep.ustaw((s) => ({ ...s, rozmowcy: [] }));
   T.wymus = null;
@@ -1573,6 +1573,10 @@ test("Historia: przy zamkniętych pytaniach stoi wynik bez „Odpowiedz”, a w 
   const k = { id: 9, pytania: [{ pl: "Rozmowa AI: odbyć?" }] };
   [stan, ile, t] = wpis([kit, p("Rozmowa AI: odbyć?", { stan: "karta", sprawa: 9, pytanie: { pl: "Rozmowa AI: odbyć?" } })], [k]);
   eq([stan, ile, t.includes("Odpowiedz"), razy(t, "Zamknięte ")], ["decyzja", 1, true, 1]);
+  const ile1 = (q, lista = {}) => { M.ListaAkt.dane = listaAkt(lista); return M.czekajacePytania([r], briefAkt("2026-12-24", { ekrany: [{ profil: "jarvo-hacker", karty: [], raporty: [raportAkt({ pytania: [q] })] }] }))[0].decyzje; };
+  eq(ile1(p("Miasto?", { stan: "bez" })), 1, "nikt się nim nie zajął, więc czeka");
+  const robi = p("Miasto?", { stan: "karta", sprawa: 9, pytanie: { pl: "Miasto?" }, odp: "tak" });
+  eq([ile1(robi, { w_toku: [{ id: 9, pytania: [{ pl: "Miasto?", odp: "tak" }] }] }), ile1(p("Miasto?", { stan: "oddane" }))], [0, 0], "robi to agent");
   M.ListaAkt.dane = null;
   T.wymus = null;
 });
@@ -1582,6 +1586,9 @@ test("Historia: podgląd wpisu pokazuje pełne zdania zamiast uciętych punktów
   const t = (x) => tekstAkt(M.RaportPelny, { r: raportAkt({ punkty: [{ etykieta: "Agenci", wartosc: "Trader działa na rutynach i nie ma…" }], ...x }), kolor: "" });
   assert.ok(!t({ szczegoly: "Trader działa na rutynach i nie ma telefonu." }).includes("ma…"));
   assert.ok(t({ szczegoly: "" }).includes("ma…"), "bez treści zostaje punkt");
+  const tekst = "SEDNO: Trader działa.\n\n• Telefon: brak";
+  assert.ok(!t({ tekst }).includes("SEDNO:") && t({ tekst }).includes("- Telefon"), "treść zamiast uciętych punktów czyta się jak w briefie");
+  assert.ok(t({ tekst, punkty: [] }).includes("SEDNO:") && t({ tekst, punkty: [] }).includes("• Telefon"), "zwykły wpis ma układ agenta");
   T.wymus = null;
 });
 
