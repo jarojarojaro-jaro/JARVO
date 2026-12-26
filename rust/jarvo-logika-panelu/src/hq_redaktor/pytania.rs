@@ -8,7 +8,7 @@ use regex::Regex;
 
 use super::{
     Karta, NA_NIBY, PROSBA_O_PIENIADZE, PROSBA_O_REKE, PROSI, Pytanie, SLOWO, Tekst, Wpis, Zdanie, Znany, bez_ogonkow,
-    fakty_w, pelne_nazwy, podobienstwo, rdzenie, slowa_od, ta_sama_nazwa, termin_wiersza,
+    fakty_w, mnoznik, pelne_nazwy, podobienstwo, rdzenie, slowa_od, ta_sama_nazwa, termin_wiersza, wartosc,
 };
 
 const ZDANIE_MAKS: usize = 220;
@@ -32,12 +32,14 @@ static ZE_SCIEZKA: LazyLock<Regex> =
 static KONIEC_ZDANIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?](?:\s+|$)").expect("stały wzorzec"));
 /// „1 mln słów”: model tłumaczył tak tokeny, a to inna wielkość.
 static SLOWA_Z_LICZBA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?P<ile>\d[\d ,.]*(?:\s*(?:mln|tys\.?|mld|million|thousand|billion|[kKM]))?)\s+(?P<co>słów|słowa|words)\b")
+    Regex::new(r"(?i)(?P<ile>(?P<liczba>\d+(?:[ ,.]\d+)*)(?:\s*(?P<skala>mln|tys\.?|mld|million|thousand|billion|k|m))?)\s+(?P<co>słów|słowa|words)\b")
         .expect("stały wzorzec")
 });
 static LICZBA_TOKENOW: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(\d[\d ,.]*)(?:\s*(?:mln|tys\.?|mld|million|thousand|billion|[kKM]))?\s+token")
-        .expect("stały wzorzec")
+    Regex::new(
+        r"(?i)(?P<liczba>\d+(?:[ ,.]\d+)*)(?:\s*(?P<skala>mln|tys\.?|mld|million|thousand|billion|k|m))?\s+token",
+    )
+    .expect("stały wzorzec")
 });
 
 fn czyste(tekst: &str) -> String {
@@ -211,17 +213,25 @@ pub fn na_karcie(k: &Karta, pytanie: &str) -> Option<Option<usize>> {
 
 /// „1 mln słów” na karcie, gdy raport mówi o 1 mln tokenów: karta ma mówić to, co raport.
 pub fn popraw_jednostki(k: &mut Karta, zrodla: &[&str]) {
-    let zwarta = |t: &str| t.chars().filter(char::is_ascii_digit).collect::<String>();
-    let tokeny: HashSet<String> = zrodla
-        .iter()
-        .flat_map(|z| LICZBA_TOKENOW.captures_iter(z).map(|c| zwarta(&c[1])))
-        .collect();
+    // „100 tys.” i „100 000” to ta sama wielkość, a „100” inna
+    let wielkosc = |c: &regex::Captures<'_>| {
+        let skala = c.name("skala").map_or(1.0, |s| mnoznik(s.as_str()));
+        wartosc(&c["liczba"]).map(|w| (w * skala).round() as i64)
+    };
+    let wielkosci = |r: &Regex| -> HashSet<i64> {
+        let trafienia = zrodla.iter().flat_map(|z| r.captures_iter(z));
+        trafienia.filter_map(|c| wielkosc(&c)).collect()
+    };
+    let mut tokeny = wielkosci(&LICZBA_TOKENOW);
+    // gdy raport podaje tę samą liczbę słów, nie wiadomo, o której mówi karta
+    let slowa = wielkosci(&SLOWA_Z_LICZBA);
+    tokeny.retain(|t| !slowa.contains(t));
     if tokeny.is_empty() {
         return;
     }
     let popraw = |t: &mut String| {
         let nowy = SLOWA_Z_LICZBA.replace_all(t, |c: &regex::Captures<'_>| {
-            if !tokeny.contains(&zwarta(&c["ile"])) {
+            if !wielkosc(c).is_some_and(|w| tokeny.contains(&w)) {
                 return c[0].to_owned();
             }
             let na = match c["co"].to_lowercase().as_str() {
@@ -436,6 +446,29 @@ mod testy {
                 "Regolo ma limit 1 mln tokenów dziennie i opis na 300 słów.",
                 "Regolo has a limit of 1 million tokens a day."
             )
+        );
+        let regolo = |zrodlo: &str| {
+            let mut k = Karta {
+                tytul: Tekst {
+                    pl: "Limit 100 tys. słów, opis na 100 słów, razem 5 słów.".to_owned(),
+                    en: String::new(),
+                },
+                ..Karta::default()
+            };
+            popraw_jednostki(&mut k, &[zrodlo]);
+            k.tytul.pl
+        };
+        for zrodlo in ["Limit 100 tys. tokenów dziennie.", "Limit 100 000 tokenów dziennie."] {
+            assert_eq!(
+                regolo(zrodlo),
+                "Limit 100 tys. tokenów, opis na 100 słów, razem 5 słów.",
+                "tysiące to nie setki, a zapis wielkości nie ma znaczenia"
+            );
+        }
+        assert_eq!(
+            regolo("Najwyżej 5 tokenów i 5 słów."),
+            "Limit 100 tys. słów, opis na 100 słów, razem 5 słów.",
+            "raport mówi tą liczbą o jednym i drugim"
         );
     }
 }
