@@ -1525,7 +1525,7 @@ const tekstAkt = (K, wlasciwosci) => {
       if (!wTagu) { out += ` ${t.replace(/<[^>]*(>|$)/g, " ")} `; wTagu = t.lastIndexOf("<") > t.lastIndexOf(">"); }
       if (i >= x.v.length) return;
       const v = x.v[i], nazwa = /([\w-]+)=$/.exec(t);
-      if (/<$/.test(t)) k = { K: v, p: {} };
+      if (/<$/.test(t)) { assert.ok(v, "znacznik bez komponentu: React też go nie narysuje"); k = { K: v, p: {} }; }
       else if (wTagu) { if (k && nazwa) k.p[nazwa[1]] = v; } else out += tekst(v);
     });
     return out;
@@ -1545,7 +1545,7 @@ test("Brief dnia: sprawa, której agent nie skończył, stoi z terminem jako nie
   const b = briefAkt("2026-12-24", { cisi: [{ profil: "jarvo-hacker", raporty: [raportAkt({ pytania })] }], sami, glowny: { wpis: "g", ts: 5, zdania: [], plan: [], tekst: "Nic nie czeka.", pytania: [], mimo_to_czeka: true } });
   const t = tekstAkt(M.BriefDnia, { b });
   assert.ok(t.includes("Jeszcze nieskończone") && t.includes("Został jeden Twój krok, termin ") && t.includes("reCAPTCHA zatrzymała formularz."), t);
-  assert.ok(t.includes("Już rozstrzygnięte Zoo: budujemy?") && !t.includes("Już rozstrzygnięte AI4Life") && !t.includes("Nic ważnego nie mieli: Hacker") && t.includes("sprawy poniżej dalej czekają"), t);
+  assert.ok(t.includes("Już rozstrzygnięte Zoo: budujemy?") && !t.split("Już rozstrzygnięte Zoo")[1].includes("AI4Life") && !t.includes("Nic ważnego nie mieli: Hacker") && t.includes("sprawy poniżej dalej czekają"), t);
   eq([razy(t, "Długi wynik Hackera."), razy(t, "Twoja zasada: Robisz sam."), razy(t, "Czy Sarvam?")], [1, 1, 1]);
   M.sklep.ustaw((s) => ({ ...s, rozmowcy: [] }));
   T.wymus = null;
