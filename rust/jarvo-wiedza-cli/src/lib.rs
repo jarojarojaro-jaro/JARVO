@@ -6,7 +6,6 @@
 //! na wspólnym skarbcu (`jarvo_skarbiec`: skarbiec, indeks, wektory, lint, pamięć), a porządki i briefy
 //! (`porzadki`, `briefy`) ma własne.
 
-mod briefy;
 mod porzadki;
 mod wykonanie;
 mod zapisy;

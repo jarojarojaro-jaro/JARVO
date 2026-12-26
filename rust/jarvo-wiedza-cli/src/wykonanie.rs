@@ -16,7 +16,6 @@ use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::flota;
 use jarvo_logika_instalacji::instalator::{self, blad_z_blad_i};
 use jarvo_logika_instalacji::srodowisko;
 use jarvo_logika_wiedzy::wiedza_cli::{Operacje, Wynik};
@@ -259,7 +258,6 @@ fn systemowy_impl(env: &HashMap<String, String>, nazwa: &str) -> Option<String> 
 
 impl<Z: Zapisy<Blad>> Operacje<Blad> for Wykonanie<Z> {
     type Otoczenie = OtoczenieWiedzy;
-    type KlientNadzorcy = Uklad;
     type Skarbiec = Skarb;
     type Indeks = IndeksW;
     type Klient = KlientWektorow;
@@ -331,32 +329,8 @@ impl<Z: Zapisy<Blad>> Operacje<Blad> for Wykonanie<Z> {
         uruchom_instalatora_impl(&self.env, argv)
     }
 
-    fn flota_zainstaluj(&mut self, u: &Uklad, ot: &Self::Otoczenie, env: &Value) -> Result<Value, Blad> {
-        self.zapisy.flota_zainstaluj(u, ot, env)
-    }
-
-    fn flota_uslugi_do_restartu(&mut self, _ot: &Self::Otoczenie, wynik: &Value) -> Result<Vec<String>, Blad> {
-        Ok(flota::uslugi_do_restartu(wynik))
-    }
-
-    fn flota_potwierdz_restart_panelu(&mut self, _ot: &Self::Otoczenie, u: &Uklad, odcisk: &str) -> Result<bool, Blad> {
-        flota::potwierdz_restart_panelu(u, odcisk)
-    }
-
-    fn nadzorca_klient(&mut self, _ot: &Self::Otoczenie, u: &Uklad) -> Result<Self::KlientNadzorcy, Blad> {
-        Ok(u.clone())
-    }
-
-    fn nadzorca_restart(&mut self, klient: &mut Self::KlientNadzorcy, nazwa: &str) -> Result<(), Blad> {
-        jarvo_kanal::restart(&*klient, nazwa)
-    }
-
     fn wczytaj_wiedze(&mut self, _app: &Path) -> Result<(), Blad> {
         Ok(())
-    }
-
-    fn pora_kompilacji(&mut self, skarbiec: &Path, stan: &Path, teraz: f64) -> Result<bool, Blad> {
-        skarbiec::pora_kompilacji(skarbiec, stan, teraz)
     }
 
     fn znacznik_blokady(&mut self, stan: &Path) -> Result<Option<Value>, Blad> {
@@ -475,15 +449,5 @@ impl<Z: Zapisy<Blad>> Operacje<Blad> for Wykonanie<Z> {
 
     fn skarbiec_stan(&mut self, sk: &Self::Skarbiec) -> Result<PathBuf, Blad> {
         Ok(sk.stan.clone())
-    }
-
-    fn synchronizuj_briefy(
-        &mut self,
-        plik: &Path,
-        znacznik: &(String, i64),
-        skarbiec: &Path,
-        output: &Path,
-    ) -> Result<Vec<String>, Blad> {
-        self.zapisy.synchronizuj_briefy(plik, znacznik, skarbiec, output)
     }
 }

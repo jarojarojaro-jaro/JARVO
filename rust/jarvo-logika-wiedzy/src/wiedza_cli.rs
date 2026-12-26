@@ -128,8 +128,6 @@ pub trait BladOperacji: From<Blad> + Send {
     fn oserror(&self) -> Option<String>;
     /// Komunikat, gdy to `RuntimeError`.
     fn runtime(&self) -> Option<String>;
-    /// Błąd połykany w `mozg_podlaczony` (`OSError`, `SubprocessError`, `ValueError`, `IndexError`, `AttributeError`).
-    fn ignorowany_mozgu(&self) -> bool;
     /// `subprocess.TimeoutExpired` z danymi jak `subprocess.run`: polecenie, limit i częściowe wyjście.
     fn timeout(argv: &[String], czas: f64, stdout: Option<&[u8]>, stderr: Option<&[u8]>) -> Self;
 }
@@ -156,17 +154,6 @@ impl BladOperacji for Blad {
         }
     }
 
-    fn ignorowany_mozgu(&self) -> bool {
-        self.oserror().is_some()
-            || matches!(
-                self,
-                Blad::Komunikat {
-                    rodzaj: Rodzaj::ZlaWartosc | Rodzaj::ZlyTyp | Rodzaj::BrakAtrybutu | Rodzaj::BrakKlucza,
-                    ..
-                }
-            )
-    }
-
     fn timeout(argv: &[String], czas: f64, _stdout: Option<&[u8]>, _stderr: Option<&[u8]>) -> Self {
         let lista = format!(
             "[{}]",
@@ -185,7 +172,6 @@ impl BladOperacji for Blad {
 /// Zależności zewnętrzne modułu: instalator, flota, nadzorca, biblioteka wiedzy, procesy i wypisywanie.
 pub trait Operacje<E: BladOperacji> {
     type Otoczenie;
-    type KlientNadzorcy;
     type Skarbiec;
     type Indeks;
     type Klient;
@@ -204,14 +190,8 @@ pub trait Operacje<E: BladOperacji> {
     fn program_bezwzgledny(&mut self, ot: &Self::Otoczenie, nazwa: &str) -> Result<Option<String>, E>;
     fn systemowy(&mut self, nazwa: &str) -> Result<Option<String>, E>;
     fn uruchom_instalatora(&mut self, argv: &[String]) -> Result<Wynik, E>;
-    fn flota_zainstaluj(&mut self, u: &Uklad, ot: &Self::Otoczenie, env: &Value) -> Result<Value, E>;
-    fn flota_uslugi_do_restartu(&mut self, ot: &Self::Otoczenie, wynik: &Value) -> Result<Vec<String>, E>;
-    fn flota_potwierdz_restart_panelu(&mut self, ot: &Self::Otoczenie, u: &Uklad, odcisk: &str) -> Result<bool, E>;
-    fn nadzorca_klient(&mut self, ot: &Self::Otoczenie, u: &Uklad) -> Result<Self::KlientNadzorcy, E>;
-    fn nadzorca_restart(&mut self, klient: &mut Self::KlientNadzorcy, nazwa: &str) -> Result<(), E>;
 
     fn wczytaj_wiedze(&mut self, app: &Path) -> Result<(), E>;
-    fn pora_kompilacji(&mut self, skarbiec: &Path, stan: &Path, teraz: f64) -> Result<bool, E>;
     fn znacznik_blokady(&mut self, stan: &Path) -> Result<Option<Value>, E>;
     fn max_sciezki(&mut self) -> Result<usize, E>;
     fn poza_wyszukiwaniem(&mut self) -> Result<Vec<String>, E>;
@@ -239,13 +219,6 @@ pub trait Operacje<E: BladOperacji> {
     fn wiedza_main(&mut self, argv: &[String]) -> Result<i32, E>;
     fn skarbiec_root(&mut self, sk: &Self::Skarbiec) -> Result<PathBuf, E>;
     fn skarbiec_stan(&mut self, sk: &Self::Skarbiec) -> Result<PathBuf, E>;
-    fn synchronizuj_briefy(
-        &mut self,
-        plik: &Path,
-        znacznik: &(String, i64),
-        skarbiec: &Path,
-        output: &Path,
-    ) -> Result<Vec<String>, E>;
 }
 
 /// Wspólny wynik sprawdzenia: nazwa, stan (ok|uwaga|blad), opis i rada.
@@ -3095,10 +3068,6 @@ mod testy {
 
         fn runtime(&self) -> Option<String> {
             None
-        }
-
-        fn ignorowany_mozgu(&self) -> bool {
-            false
         }
 
         fn timeout(argv: &[String], czas: f64, stdout: Option<&[u8]>, stderr: Option<&[u8]>) -> Self {

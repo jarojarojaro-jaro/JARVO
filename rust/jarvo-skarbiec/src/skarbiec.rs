@@ -425,7 +425,7 @@ pub fn dzis() -> String {
 }
 
 /// Dzisiejsza data lokalna `RRRR-MM-DD` (bez `WIEDZA_DZIS`, jak `jarvo skrypt briefy`).
-pub fn dzis_lokalny() -> String {
+pub(crate) fn dzis_lokalny() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 

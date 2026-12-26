@@ -7,8 +7,6 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-jarvo-flota = { path = "../jarvo-flota" }
 jarvo-kanal = { path = "../jarvo-kanal" }
 jarvo-fundament.workspace = true
 jarvo-logika-instalacji.workspace = true

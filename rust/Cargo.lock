@@ -2213,8 +2213,6 @@ dependencies = [
 name = "jarvo-wiedza-cli"
 version = "0.1.0"
 dependencies = [
- "chrono",
- "jarvo-flota",
  "jarvo-fundament",
  "jarvo-kanal",
  "jarvo-logika-instalacji",
