@@ -22,7 +22,9 @@ pub use pytania::{
     imiona_agentow, karta_z_pytania, na_karcie, najblizsze, popraw_jednostki, prosi, rozstrzyga, termin_pytania,
     zdanie_o_pytaniu,
 };
-pub use wyniki::{Los, LosZlecenia, bez_linii_wyniku, karta_z_wyniku, los_zlecenia, nic_nie_czeka, ta_sama_sprawa};
+pub use wyniki::{
+    Los, LosZlecenia, bez_linii_wyniku, jedna_karta, karta_z_wyniku, los_zlecenia, nic_nie_czeka, ta_sama_sprawa,
+};
 
 pub use rezygnacja::cos_odpuszcza;
 use rezygnacja::odpuszcza;

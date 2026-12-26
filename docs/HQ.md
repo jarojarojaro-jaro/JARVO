@@ -2162,8 +2162,8 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
      mówi ostatnie polecenie (`ta_sama_sprawa`, kolejność po `id`). Termin ze strefą kod przelicza sam, a gdy agent policzył
      inaczej, zostaje wcześniejszy. Data bez roku leży w tym, w którym jest najbliżej, więc „29.12” czytane w styczniu minęło.
      Krok właściciela i nieudana sprawa z terminem do 7 dni (bez terminu przez 3 dni) wraca na listę jako karta
-     (`karty_z_wynikow`), której sędzia nie zdejmuje. Pytania z jednego polecenia o tej samej sprawie mają jedną kartę i schodzi
-     ona, gdy nowsze odpowiedzi zamkną wszystkie. Źródło i adres karta ma tylko z raportu, który o tę sprawę pytał. Dalszy
+     (`karty_z_wynikow`), której sędzia nie zdejmuje. Pytania z jednego polecenia o tej samej sprawie mają jedną kartę
+     (`jedna_karta`), a różne kroki właściciela osobne przyciski, każdy ze swoim krokiem w pytaniu. Karta schodzi, gdy nowsze odpowiedzi zamkną wszystkie. Źródło i adres karta ma tylko z raportu, który o tę sprawę pytał. Dalszy
      termin stoi tylko w briefie.
      Zwinięte „Agenci rozstrzygają sami” to polecenia z 2 dni od najnowszego, z dniem i z tym, co nie wyszło.
   Zdanie z terminem („do 24 grudnia 16:59”) i pytanie po terminie znikają same co do minuty (`po_terminie`), bez czekania

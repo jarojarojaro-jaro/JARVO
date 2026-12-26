@@ -821,7 +821,7 @@ impl Archiwum {
                 let bez_odpowiedzi = q.is_none_or(|q| q.odp.is_none());
                 // los bierze się z karty, więc odpowiedź na polecenie, z której nic nie wynika, przy nim nie stoi
                 let bez_polecenia = |v: &mut Value, stan: &str| {
-                    for pole in ["klucz", "praca", "los", "zasada", "at"] {
+                    for pole in ["klucz", "praca", "los", "zasada", "at", "sprawa", "powtorka"] {
                         v.as_object_mut().map(|v| v.remove(pole));
                     }
                     v["stan"] = json!(stan);
@@ -1015,7 +1015,7 @@ impl Archiwum {
     /// Lista poleceń z ostatnich dwóch dni, od najnowszego, z tym, co z nich wyszło.
     pub(super) fn zlecone_na_liste(&self, db: &Connection, teraz: f64) -> Result<Value, BladArchiwum> {
         let imiona = self.imiona();
-        // polecenie wychodzi najpóźniej dobę po ułożeniu
+        // polecenie wychodzi najpóźniej dobę po ułożeniu (`do_wyslania`), a kolejność idzie za chwilą, którą widać na liście
         let polecenia = zlecone(db, teraz - 3.0 * DZIEN_S, teraz)?;
         let od = teraz - 2.0 * DZIEN_S;
         let mut najnowsze: Vec<&Zlecone> = polecenia.iter().filter(|z| z.wyslane >= od).collect();
@@ -1037,7 +1037,7 @@ impl Archiwum {
     pub(super) fn karty_z_wynikow(&self) -> Result<bool, BladArchiwum> {
         let teraz = self.zegar();
         let imiona = self.imiona();
-        let mut nowe: Vec<PytanieRaportu> = Vec::new();
+        let mut gotowe: Vec<PytanieRaportu> = Vec::new();
         // karta schodzi dopiero wtedy, gdy zamknięte są wszystkie pytania, które na niej stoją
         let mut zamkniete: HashMap<i64, bool> = HashMap::new();
         {
@@ -1049,6 +1049,8 @@ impl Archiwum {
                 .query_map([teraz - PAMIEC_SPRAW_S], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?
                 .collect::<Result<_, _>>()?;
             let znane = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
+            // pytania z jednego polecenia o tej samej sprawie razem
+            let mut nowe: Vec<(&Zlecone, Vec<(String, Karta)>)> = Vec::new();
             for z in &polecenia {
                 let ostatnie = ostatnie(&polecenia, z, &imiona);
                 let karta = karty.get(&(z.klucz.clone(), z.pytanie.clone()));
@@ -1092,37 +1094,33 @@ impl Archiwum {
                 };
                 let wynik = praca["wynik"].as_str().unwrap_or_default();
                 let w = raporty.iter().find(pyta);
-                let mut karta = red::karta_z_wyniku(w, wynik, &los, &z.pytanie, &z.profil, &imiona, teraz);
-                let ta_sama = |n: &&mut PytanieRaportu| {
-                    n.wpis == z.klucz && red::ta_sama_sprawa(&n.pytanie, &z.pytanie, &z.profil, &imiona)
+                let karta = red::karta_z_wyniku(w, wynik, &los, &z.pytanie, &z.profil, &imiona, teraz);
+                let ta_sama = |(n, _): &&mut (&Zlecone, Vec<(String, Karta)>)| {
+                    n.klucz == z.klucz && red::ta_sama_sprawa(&n.pytanie, &z.pytanie, &z.profil, &imiona)
                 };
-                if let Some(n) = nowe.iter_mut().find(ta_sama) {
-                    // karta z krokiem właściciela ma przyciski, więc to ona zostaje
-                    if n.karta.pytania.is_empty() && !karta.pytania.is_empty() {
-                        std::mem::swap(&mut n.karta, &mut karta);
-                    }
-                    let nowych = karta.zdania.into_iter().filter(|z| !n.karta.zdania.contains(z));
-                    let nowych: Vec<_> = nowych.collect();
-                    n.karta.zdania.extend(nowych);
-                    n.tez.push(z.pytanie.clone());
-                    continue;
+                match nowe.iter_mut().find(ta_sama) {
+                    Some((_, karty)) => karty.push((z.pytanie.clone(), karta)),
+                    None => nowe.push((z, vec![(z.pytanie.clone(), karta)])),
                 }
-                nowe.push(PytanieRaportu {
+            }
+            for (z, karty) in nowe {
+                let (mut pytania, karty): (Vec<String>, Vec<Karta>) = karty.into_iter().unzip();
+                gotowe.push(PytanieRaportu {
                     wpis: z.klucz.clone(),
-                    pytanie: z.pytanie.clone(),
-                    tez: Vec::new(),
-                    karta,
+                    pytanie: pytania.remove(0),
+                    tez: pytania,
+                    karta: red::jedna_karta(karty),
                     karta_z_raportu: false,
                 });
             }
         }
         zamkniete.retain(|_, wszystkie| *wszystkie);
-        if nowe.is_empty() && zamkniete.is_empty() {
+        if gotowe.is_empty() && zamkniete.is_empty() {
             return Ok(false);
         }
         let mut wewn = self.blokada();
         let tx = self.baza(&mut wewn.db)?.unchecked_transaction()?;
-        zapisz_pytania(&tx, nowe, teraz, teraz)?;
+        zapisz_pytania(&tx, gotowe, teraz, teraz)?;
         for id in zamkniete.into_keys() {
             tx.execute(
                 "UPDATE sprawy SET stan = 'zalatwiona', zmieniona = ? WHERE id = ? AND stan <> 'zalatwiona'",
@@ -2581,6 +2579,61 @@ mod testy {
     }
 
     #[test]
+    fn dwa_rozne_kroki_wlasciciela_maja_osobne_przyciski() {
+        let p = Proba::nowa();
+        let t = o(&p, 9.0);
+        // raport pyta tylko o wysyłkę, więc źródło i adres ma ostatnie z pytań
+        p.wpis(
+            "w1",
+            t - 900.0,
+            "Do decyzji:\n1. AI4Life: ponowić wysyłkę (https://ai4life.org/x)?",
+            false,
+        );
+        let pytania = [
+            "Czy zatwierdzić plan AI4Life?",
+            "Czy potwierdzić konto Vecura do AI4Life?",
+            "Czy ponowić wysyłkę AI4Life?",
+        ];
+        let wynik = "AI4Life: zrobiłem, co się dało.\n\nWYNIK 1: nie udało się | formularz odrzucił plan\n\
+            WYNIK 2: czeka na właściciela | potwierdź konto w mailu | 2026-12-26 12:00\n\
+            WYNIK 3: czeka na właściciela | kliknij obrazki.";
+        polecenie(&p, "akt-1", "jarvo-hacker", &pytania, t - 600.0, wynik);
+        assert!(p.a.karty_z_wynikow().unwrap());
+        let l = p.grupa("wierzch");
+        assert_eq!((l.len(), &l[0]["rodzaj"]), (1, &json!("decyzja")));
+        let k = p.sprawa(l[0]["id"].as_i64().unwrap()).karta;
+        let kroki: Vec<(&str, bool)> = k
+            .pytania
+            .iter()
+            .map(|q| (q.t.pl.as_str(), q.termin.is_some()))
+            .collect();
+        assert_eq!(
+            kroki,
+            [
+                ("AI4Life: potwierdź konto w mailu. Zrobisz to sam?", true),
+                ("AI4Life: kliknij obrazki. Zrobisz to sam?", false)
+            ]
+        );
+        assert!(k.pytania[1].t.en.ends_with("Will you do it yourself?"));
+        let zdania: Vec<&str> = k.zdania.iter().map(|z| z.t.pl.as_str()).collect();
+        assert_eq!(
+            (zdania, k.zrodla, k.link.as_deref()),
+            (
+                vec!["formularz odrzucił plan"],
+                vec!["w1".to_owned()],
+                Some("https://ai4life.org/x")
+            )
+        );
+        p.odpowiedz(l[0]["id"].as_i64().unwrap(), 0, "tak", json!("karta-0001"));
+        let k = p.sprawa(l[0]["id"].as_i64().unwrap()).karta;
+        assert_eq!(
+            (k.pytania[0].odp.is_some(), k.pytania[1].odp.is_some()),
+            (true, false),
+            "drugi krok dalej czeka"
+        );
+    }
+
+    #[test]
     fn karta_z_odpowiedzi_nie_bierze_zrodla_z_raportu_o_czym_innym() {
         let p = Proba::nowa();
         let t = o(&p, 9.0);
@@ -2667,6 +2720,65 @@ mod testy {
         assert_eq!((powtorki(0), powtorki(1)), ([false, false], [true, true]));
     }
 
+    /// Odpowiedź bez wyniku ustępuje zamkniętej karcie razem ze wszystkim, co po niej zostało.
+    #[test]
+    fn zamkniete_karta_nie_ma_nic_po_poleceniu_a_wynik_stoi_raz_takze_w_dwoch_czesciach() {
+        let p = Proba::nowa();
+        let t = o(&p, 9.0);
+        let raport = "Do decyzji:\n1. Brand kit Zoltara: zatwierdzić jako wiążący?\n2. Zoo Winter: budujemy?\n3. Sarvam: zapisać nas?";
+        p.wpis("w1", t - 90_000.0, raport, false);
+        p.wpis("w2", t - 900.0, raport, false);
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        polecenie(
+            &p,
+            "akt-1",
+            "jarvo-hacker",
+            &["Czy zatwierdzić brand kit Zoltara?"],
+            t - 700.0,
+            "Dobra.",
+        );
+        let dwa = ["Czy budować Zoo Winter?", "Czy zapisać nas na Sarvam?"];
+        polecenie(
+            &p,
+            "akt-2",
+            "jarvo-hacker",
+            &dwa,
+            t - 600.0,
+            "Odpisuję.\nWYNIK 1: zrobione\nWYNIK 2: w toku",
+        );
+        let mut s = wiadomosc(70, "gotowe", t);
+        s.stan = Stan::Zalatwiona;
+        s.karta.tytul.pl = "Brand kit Zoltara zatwierdzony".to_owned();
+        p.zapisz(&s);
+        assert!(p.a.krok_briefu(None, 0, false).unwrap());
+        let mut db = p.a.blokada();
+        let db = p.a.baza(&mut db.db).unwrap();
+        let ekrany = json!([{"profil": "jarvo-hacker", "niepewne": [], "karty": [], "raporty": ["w2", "w1"]}]);
+        db.execute("UPDATE briefy SET cisi = '[]', ekrany = ?", [ekrany.to_string()])
+            .unwrap();
+        let b =
+            p.a.widok_briefu(db, Brief::z_bazy(db, "9999", false).unwrap().unwrap())
+                .unwrap();
+        let pytania = |r: usize| b["ekrany"][0]["raporty"][r]["pytania"].as_array().unwrap().clone();
+        for r in [0, 1] {
+            let kit = &pytania(r)[0];
+            assert_eq!(kit["stan"], "zamkniete");
+            for pole in ["klucz", "praca", "los", "zasada", "sprawa", "powtorka"] {
+                assert!(kit.get(pole).is_none(), "{pole}");
+            }
+        }
+        let nowszy = pytania(0);
+        assert_eq!(
+            (&nowszy[1]["stan"], &nowszy[2]["stan"]),
+            (&json!("agent"), &json!("otwarte"))
+        );
+        let wyniki = [0, 1]
+            .into_iter()
+            .flat_map(pytania)
+            .filter(|q| q["praca"]["wynik"] == "Odpisuję.");
+        assert_eq!(wyniki.count(), 1);
+    }
+
     #[test]
     fn dopisek_ze_sprawy_czekaja_znika_po_odpowiedzi() {
         let p = Proba::nowa();
@@ -2712,6 +2824,15 @@ mod testy {
         let l = p.lista();
         let kto: Vec<&Value> = l["zlecone"].as_array().unwrap().iter().map(|z| &z["pytanie"]).collect();
         assert_eq!(kto, ["Czy A?", "Czy B?"]);
+        // lista pokazuje chwilę ułożenia, więc po niej idzie, choć starsze wyszło później
+        let db = Connection::open(p.kat.path().join("raporty.db")).unwrap();
+        db.execute("UPDATE zlecenia SET wyslane = ? WHERE klucz = 'akt-2'", [t - 10.0])
+            .unwrap();
+        assert_eq!(p.grupa("zlecone")[0]["pytanie"], "Czy A?");
+        // ułożone ponad dobę temu już nie wyjdzie, więc trzy doby po ułożeniu wystarczą
+        db.execute("UPDATE zlecenia SET wyslane = NULL", []).unwrap();
+        let czeka: Vec<String> = p.a.do_wyslania().unwrap().into_iter().map(|x| x.agent).collect();
+        assert_eq!(czeka, ["jarvo-web"]);
     }
 
     #[test]

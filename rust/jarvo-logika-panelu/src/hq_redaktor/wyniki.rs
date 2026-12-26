@@ -15,6 +15,8 @@ use super::{
 };
 
 const ZDANIE_MAKS: usize = 220;
+/// Pytanie o krok właściciela po polsku i po angielsku; sam krok stoi w zdaniu nad nim.
+const ZROBISZ: (&str, &str) = ("zrobisz ten jeden krok sam?", "will you do this one step yourself?");
 
 static LINIA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?mi)^[ \t>*_`-]*(?:WYNIK|RESULT)(?:[ \t]+(\d+))?[ \t*_]*:[ \t*_]*(.+?)[ \t*_`]*$")
@@ -438,10 +440,7 @@ pub fn karta_z_wyniku(
         zdania,
         pytania: if wlasciciel {
             vec![Pytanie {
-                t: para(
-                    format!("{nazwa}: zrobisz ten jeden krok sam?"),
-                    format!("{nazwa}: will you do this one step yourself?"),
-                ),
+                t: para(format!("{nazwa}: {}", ZROBISZ.0), format!("{nazwa}: {}", ZROBISZ.1)),
                 z: zrodla.clone(),
                 termin: los.termin,
                 powod: "reka".to_owned(),
@@ -462,6 +461,52 @@ pub fn karta_z_wyniku(
         zrodla,
         ..Karta::default()
     }
+}
+
+/// Karty z odpowiedzi na jedno polecenie o tej samej sprawie w jednej. Różne kroki właściciela to osobne pytania z własnymi
+/// przyciskami, każde ze swoim krokiem w treści; ten sam krok jest jednym pytaniem.
+pub fn jedna_karta(mut karty: Vec<Karta>) -> Karta {
+    let krok = |k: &Karta| k.zdania.last().filter(|_| !k.pytania.is_empty()).map(|z| z.t.clone());
+    let kroki: HashSet<String> = karty.iter().filter_map(krok).map(|t| t.pl).collect();
+    if kroki.len() > 1 {
+        for k in &mut karty {
+            let Some(krok) = krok(k) else { continue };
+            k.zdania.pop();
+            for p in &mut k.pytania {
+                let z_krokiem = |t: &str, ogolne: &str, krok: &str, sam: &str| {
+                    format!(
+                        "{}{}. {sam}",
+                        t.trim_end_matches(ogolne),
+                        krok.trim_end_matches(['.', ';', ' '])
+                    )
+                };
+                p.t.pl = z_krokiem(&p.t.pl, ZROBISZ.0, &krok.pl, "Zrobisz to sam?");
+                p.t.en = z_krokiem(&p.t.en, ZROBISZ.1, &krok.en, "Will you do it yourself?");
+            }
+        }
+    }
+    // karta z krokiem właściciela ma przyciski, więc to jej rodzaj i tytuł zostają
+    let glowna = karty.iter().position(|k| !k.pytania.is_empty()).unwrap_or(0);
+    let mut karta = karty.remove(glowna);
+    for k in karty {
+        for z in k.zdania {
+            if !karta.zdania.contains(&z) {
+                karta.zdania.push(z);
+            }
+        }
+        for p in k.pytania {
+            if karta.pytania.iter().all(|x| x.t != p.t) {
+                karta.pytania.push(p);
+            }
+        }
+        for z in k.zrodla {
+            if !karta.zrodla.contains(&z) {
+                karta.zrodla.push(z);
+            }
+        }
+        karta.link = karta.link.or(k.link);
+    }
+    karta
 }
 
 #[cfg(test)]
