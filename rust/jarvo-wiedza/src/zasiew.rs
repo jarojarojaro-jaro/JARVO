@@ -97,6 +97,21 @@ fn obiekty<'a>(m: &'a Map<String, Value>, klucz: &str) -> Vec<&'a Map<String, Va
     lista.into_iter().flatten().filter_map(Value::as_object).collect()
 }
 
+/// Skille z listy `klucz`: wpis bez nazwy dałby martwy link i notatkę bez nazwy.
+fn skille_z_nazwa<'a>(m: &'a Map<String, Value>, klucz: &str) -> Vec<&'a Map<String, Value>> {
+    let mut lista = obiekty(m, klucz);
+    lista.retain(|s| !napis(s, "name").is_empty());
+    lista
+}
+
+/// Pole wpisu jako tekst; `None`, gdy go nie ma albo jest puste.
+fn tekst_pola(m: &Map<String, Value>, klucz: &str) -> Option<String> {
+    m.get(klucz)
+        .filter(|v| !v.is_null())
+        .map(tekst_pythona)
+        .filter(|t| !t.is_empty())
+}
+
 fn teksty(m: &Map<String, Value>, klucz: &str) -> Vec<String> {
     let lista = m.get(klucz).and_then(Value::as_array);
     lista.into_iter().flatten().map(tekst_pythona).collect()
@@ -108,7 +123,13 @@ fn w_kodzie(lista: &[String]) -> String {
 
 /// Wpisy katalogu; to, czego nie da się przeczytać, trafia do ostrzeżeń i zasiew idzie dalej.
 fn wpisy_katalogu(katalog: &Path, ostrzezenia: &mut Vec<String>) -> Vec<PathBuf> {
+    czytaj_katalog(katalog, ostrzezenia).0
+}
+
+/// Wpisy katalogu i czy to na pewno wszystkie: po niepełnym odczycie źródła nie wolno sprzątać jego kopii w skarbcu.
+fn czytaj_katalog(katalog: &Path, ostrzezenia: &mut Vec<String>) -> (Vec<PathBuf>, bool) {
     let mut out = Vec::new();
+    let przed = ostrzezenia.len();
     let mut nie_czytam = |e: std::io::Error| ostrzezenia.push(format!("! nie czytam {}: {e}", katalog.display()));
     match fs::read_dir(katalog) {
         Ok(wpisy) => {
@@ -121,7 +142,21 @@ fn wpisy_katalogu(katalog: &Path, ostrzezenia: &mut Vec<String>) -> Vec<PathBuf>
         }
         Err(e) => nie_czytam(e),
     }
-    out
+    (out, ostrzezenia.len() == przed)
+}
+
+/// Dane wpisu (za dowiązaniem); `None` dla wpisu, którego nie ma albo nie da się sprawdzić (wtedy `caly` gaśnie).
+fn dane_wpisu(p: &Path, caly: &mut bool, ostrzezenia: &mut Vec<String>) -> Option<fs::Metadata> {
+    match fs::metadata(p) {
+        Ok(m) => Some(m),
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                ostrzezenia.push(format!("! nie czytam {}: {e}", p.display()));
+                *caly = false;
+            }
+            None
+        }
+    }
 }
 
 fn nazwa(p: &Path) -> String {
@@ -471,27 +506,18 @@ pub fn zasiej_skille(
     Ok(zmienione)
 }
 
-fn zbierz_md(katalog: &Path, baza: &Path, out: &mut Vec<String>) -> Result<(), Blad> {
-    let czytanie = match fs::read_dir(katalog) {
-        Ok(c) => c,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(Blad::systemu(e, katalog)),
-    };
-    let mut wpisy: Vec<(OsString, PathBuf)> = Vec::new();
-    for w in czytanie {
-        let w = w.map_err(|e| Blad::systemu(e, katalog))?;
-        wpisy.push((w.file_name(), w.path()));
-    }
-    wpisy.sort_by(|a, b| a.0.cmp(&b.0));
-    for (nazwa, p) in wpisy {
-        if p.is_dir() {
-            zbierz_md(&p, baza, out)?;
-        } else if nazwa.to_string_lossy().ends_with(".md") {
-            let rel = p.strip_prefix(baza).map(as_posix).unwrap_or_else(|_| as_posix(&p));
-            out.push(rel);
+/// Pliki `*.md` drzewa jako ścieżki względem `baza`; `false`, gdy części drzewa nie dało się przeczytać.
+fn zbierz_md(katalog: &Path, baza: &Path, out: &mut Vec<String>, ostrzezenia: &mut Vec<String>) -> bool {
+    let (mut wpisy, mut caly) = czytaj_katalog(katalog, ostrzezenia);
+    wpisy.sort();
+    for p in wpisy {
+        if dane_wpisu(&p, &mut caly, ostrzezenia).is_some_and(|m| m.is_dir()) {
+            caly &= zbierz_md(&p, baza, out, ostrzezenia);
+        } else if nazwa(&p).ends_with(".md") {
+            out.push(p.strip_prefix(baza).map(as_posix).unwrap_or_else(|_| as_posix(&p)));
         }
     }
-    Ok(())
+    caly
 }
 
 fn zbierz_katalogi(katalog: &Path, baza: &Path, out: &mut Vec<String>) -> Result<(), Blad> {
@@ -515,11 +541,16 @@ fn zbierz_katalogi(katalog: &Path, baza: &Path, out: &mut Vec<String>) -> Result
     Ok(())
 }
 
-/// `zasiej_lustro`: pliki profili z buildu (`wiedza/repo`) do `zrodla/jarvo-repo/` w układzie repo.
-pub fn zasiej_lustro(sk: &Skarbiec, repo: &Path) -> Result<(usize, HashSet<String>), Blad> {
+/// `zasiej_lustro`: pliki profili z buildu (`wiedza/repo`) do `zrodla/jarvo-repo/` w układzie repo. Gdy części źródła
+/// nie da się przeczytać, dawne kopie zostają.
+pub fn zasiej_lustro(
+    sk: &Skarbiec,
+    repo: &Path,
+    ostrzezenia: &mut Vec<String>,
+) -> Result<(usize, HashSet<String>), Blad> {
     let cel = zlacz(&sk.root, LUSTRO_REPO);
     let mut pliki: Vec<String> = Vec::new();
-    zbierz_md(repo, repo, &mut pliki)?;
+    let mut caly = zbierz_md(repo, repo, &mut pliki, ostrzezenia);
     pliki.sort();
     let mut nowe: HashSet<String> = HashSet::new();
     let mut zmienione = 0usize;
@@ -527,10 +558,17 @@ pub fn zasiej_lustro(sk: &Skarbiec, repo: &Path) -> Result<(usize, HashSet<Strin
         if !LUSTRO_KATALOGI.contains(&rel.split('/').next().unwrap_or("")) {
             continue;
         }
-        nowe.insert(rel.clone());
         let src = zlacz(repo, rel.as_str());
         let dst = zlacz(&cel, rel.as_str());
-        let dane = fs::read(&src).map_err(|e| Blad::systemu(e, &src))?;
+        let dane = match fs::read(&src) {
+            Ok(dane) => dane,
+            Err(e) => {
+                ostrzezenia.push(format!("! nie czytam {}: {e}", src.display()));
+                caly = false;
+                continue;
+            }
+        };
+        nowe.insert(rel);
         if !fs::read(&dst).is_ok_and(|obecne| obecne == dane) {
             if let Some(rodzic) = dst.parent() {
                 fs::create_dir_all(rodzic).map_err(|e| Blad::systemu(e, rodzic))?;
@@ -545,10 +583,12 @@ pub fn zasiej_lustro(sk: &Skarbiec, repo: &Path) -> Result<(usize, HashSet<Strin
             continue;
         }
         let mut stare_md = Vec::new();
-        zbierz_md(&baza, &cel, &mut stare_md)?;
+        zbierz_md(&baza, &cel, &mut stare_md, ostrzezenia);
         stare_md.sort();
         for rel in stare_md {
-            if !nowe.contains(&rel) {
+            if !caly {
+                nowe.insert(rel);
+            } else if !nowe.contains(&rel) {
                 let p = zlacz(&cel, rel.as_str());
                 fs::remove_file(&p).map_err(|e| Blad::systemu(e, &p))?;
                 zmienione += 1;
@@ -566,6 +606,33 @@ pub fn zasiej_lustro(sk: &Skarbiec, repo: &Path) -> Result<(usize, HashSet<Strin
     }
     let w_lustrze: HashSet<String> = nowe.iter().map(|r| lustro(r.as_str())).collect();
     Ok((zmienione, w_lustrze))
+}
+
+/// Dokumenty repo (`docs/*.md`) do `katalog_docs`; zwraca liczbę skopiowanych. Kopie dokumentów, których nie ma już
+/// w repo, znikają tylko po pełnym odczycie źródła.
+fn kopiuj_docs(docs: &Path, katalog_docs: &Path, ostrzezenia: &mut Vec<String>) -> usize {
+    let (mut pliki, mut caly) = czytaj_katalog(docs, ostrzezenia);
+    pliki.retain(|p| nazwa(p).ends_with(".md") && dane_wpisu(p, &mut caly, ostrzezenia).is_some_and(|m| m.is_file()));
+    pliki.sort();
+    let mut nazwy: HashSet<String> = HashSet::new();
+    for src in pliki {
+        let nazwa = nazwa(&src);
+        if let Err(e) = fs::copy(&src, zlacz(katalog_docs, nazwa.as_str())) {
+            ostrzezenia.push(format!("! nie kopiuję {}: {e}", src.display()));
+            caly = false;
+            continue;
+        }
+        nazwy.insert(nazwa);
+    }
+    if caly {
+        for p in wpisy_katalogu(katalog_docs, ostrzezenia) {
+            let nazwa = nazwa(&p);
+            if nazwa.ends_with(".md") && !nazwy.contains(&nazwa) {
+                let _ = fs::remove_file(p);
+            }
+        }
+    }
+    nazwy.len()
 }
 
 /// `zasiej_marke`: hub marki i plik orzeczeń marki, gdy ich nie ma.
@@ -852,8 +919,11 @@ pub fn zasiej_tozsamosc_agentow(
         if agent == PROFIL_TOZSAMOSCI {
             continue;
         }
-        let Some(meta) = agenci_meta.and_then(|m| m.get(&agent)).and_then(Value::as_object) else {
-            continue;
+        let pusta = Map::new();
+        let meta = match agenci_meta.and_then(|m| m.get(&agent)) {
+            Some(Value::Object(m)) => m,
+            Some(v) if !prawdziwa(v) => &pusta,
+            _ => continue,
         };
         let (hub, k, s) = nazwy_agenta(&agent, Some(meta));
         let folder = hub.rsplit_once('/').map_or(hub.as_str(), |(a, _)| a);
@@ -987,8 +1057,8 @@ pub fn odswiez_hub_jarva(sk: &Skarbiec, orzeczenia_jarva: &str) -> Result<(), Bl
     Ok(())
 }
 
-fn serwer_mcp(m: &Map<String, Value>) -> String {
-    let nazwa = m.get("name").map(tekst_pythona).unwrap_or_default();
+fn serwer_mcp(m: &Map<String, Value>) -> Option<String> {
+    let nazwa = tekst_pola(m, "name")?;
     let mut czesci: Vec<String> = Vec::new();
     if let Some(trust) = m.get("trust").filter(|v| prawdziwa(v)) {
         czesci.push(format!("trust: {}", tekst_pythona(trust)));
@@ -999,11 +1069,11 @@ fn serwer_mcp(m: &Map<String, Value>) -> String {
             inne => tekst_pythona(inne),
         });
     }
-    if czesci.is_empty() {
+    Some(if czesci.is_empty() {
         format!("`{nazwa}`")
     } else {
         format!("`{nazwa}` ({})", czesci.join(" · "))
-    }
+    })
 }
 
 fn sciezka_arg(args: &Map<String, Value>, klucz: &str) -> Result<Option<PathBuf>, Blad> {
@@ -1075,7 +1145,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
     let mut raport_pamiec = 0usize;
     let mut w_lustrze: HashSet<String> = HashSet::new();
     if let Some(repo) = repo.as_deref().filter(|p| p.is_dir()) {
-        let (ile, zbior) = zasiej_lustro(sk, repo)?;
+        let (ile, zbior) = zasiej_lustro(sk, repo, &mut ostrzezenia)?;
         raport_repo = ile;
         w_lustrze = zbior;
     }
@@ -1155,7 +1225,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
                 sk.zapisz_plik(&rel, &sklej(&fm, &body))?;
                 raport_agenci += 1;
             }
-            let skille = obiekty(a, "skills");
+            let skille = skille_z_nazwa(a, "skills");
             let skille_txt = if skille.is_empty() {
                 "_brak_".to_owned()
             } else {
@@ -1173,7 +1243,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
                 lista => w_kodzie(&lista),
             };
             let mut mcp_linia = String::new();
-            let mcp: Vec<String> = obiekty(a, "mcp").into_iter().map(serwer_mcp).collect();
+            let mcp: Vec<String> = obiekty(a, "mcp").into_iter().filter_map(serwer_mcp).collect();
             if !mcp.is_empty() {
                 mcp_linia.push_str(&format!("\n- serwery MCP: {}", mcp.join("; ")));
             }
@@ -1194,7 +1264,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
             }
             let evals: Vec<String> = obiekty(a, "evals")
                 .into_iter()
-                .map(|e| e.get("id").map(tekst_pythona).unwrap_or_default())
+                .filter_map(|e| tekst_pola(e, "id"))
                 .collect();
             if !evals.is_empty() {
                 mcp_linia.push_str(&format!("\n- evals ({}): {}", evals.len(), w_kodzie(&evals)));
@@ -1218,7 +1288,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
             }
             let zewnetrzne = teksty(a, "external_skills");
             let mut zewn_linia = String::new();
-            let wspolne = obiekty(a, "shared_skills");
+            let wspolne = skille_z_nazwa(a, "shared_skills");
             if !wspolne.is_empty() {
                 let linki: Vec<String> = wspolne
                     .iter()
@@ -1409,23 +1479,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
     let raport_bledy = zasiej_bledy(sk, bledy.as_deref(), &mut ostrzezenia)?;
     let katalog_docs = zlacz(&sk.root, LUSTRO_REPO);
     if let Some(docs) = docs.as_deref().filter(|p| p.is_dir()) {
-        let mut pliki = wpisy_katalogu(docs, &mut ostrzezenia);
-        pliki.retain(|p| nazwa(p).ends_with(".md") && p.is_file());
-        pliki.sort();
-        let mut nazwy: HashSet<String> = HashSet::new();
-        for src in pliki {
-            let nazwa = nazwa(&src);
-            let cel = zlacz(&katalog_docs, nazwa.as_str());
-            fs::copy(&src, &cel).map_err(|e| Blad::systemu(e, &src))?;
-            nazwy.insert(nazwa);
-            raport_docs += 1;
-        }
-        for p in wpisy_katalogu(&katalog_docs, &mut ostrzezenia) {
-            let nazwa = nazwa(&p);
-            if nazwa.ends_with(".md") && !nazwy.contains(&nazwa) {
-                let _ = fs::remove_file(p);
-            }
-        }
+        raport_docs = kopiuj_docs(docs, &katalog_docs, &mut ostrzezenia);
     }
     let mut docs_w: Vec<String> = Vec::new();
     if katalog_docs.is_dir() {
@@ -1879,5 +1933,115 @@ pub(crate) mod testy {
         zasiej(&sk, &args).unwrap();
         let hub = czytaj_tekst_zastepczo(&sk.plik("agenci/jarvo-web/_hub-web").unwrap()).unwrap();
         assert!(hub.contains("czny dopisek"), "{hub}");
+    }
+
+    fn md(katalog: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        zbierz_md(katalog, katalog, &mut out, &mut Vec::new());
+        out
+    }
+
+    #[test]
+    fn nieczytelne_docs_nie_kasuja_kopii_w_skarbcu() {
+        let temp = Katalog::nowy();
+        let (docs, cel) = (temp.sciezka().join("docs"), temp.sciezka().join("cel"));
+        zapisz_plik(&cel, "OPIS.md", "# Dawny\n");
+        // plik w miejscu katalogu: `read_dir` się nie udaje
+        fs::write(&docs, "x").unwrap();
+        let mut ostrzezenia = Vec::new();
+        assert_eq!(kopiuj_docs(&docs, &cel, &mut ostrzezenia), 0);
+        assert_eq!(
+            (md(&cel), ostrzezenia.len()),
+            (vec!["OPIS.md".to_owned()], 1),
+            "{ostrzezenia:?}"
+        );
+        fs::remove_file(&docs).unwrap();
+        zapisz_plik(&docs, "NOWY.md", "# Nowy\n");
+        #[cfg(unix)]
+        {
+            // wpis, którego nie da się sprawdzić (pętla dowiązań): kopiuje resztę, niczego nie kasuje
+            std::os::unix::fs::symlink("OPIS.md", docs.join("OPIS.md")).unwrap();
+            assert_eq!(kopiuj_docs(&docs, &cel, &mut Vec::new()), 1);
+            assert_eq!(md(&cel), ["NOWY.md", "OPIS.md"]);
+            fs::remove_file(docs.join("OPIS.md")).unwrap();
+        }
+        assert_eq!(kopiuj_docs(&docs, &cel, &mut Vec::new()), 1);
+        assert_eq!(md(&cel), ["NOWY.md"], "po pełnym odczycie dawny dokument znika");
+    }
+
+    #[test]
+    fn nieczytelne_repo_nie_kasuje_lustra() {
+        let temp = Katalog::nowy();
+        let sk = skarbiec_testowy(temp.sciezka());
+        let lustro = sk.root.join(LUSTRO_REPO);
+        let repo = temp.sciezka().join("repo");
+        zapisz_plik(&repo, "profiles/jarvo-web/SOUL.md", "# Web\n");
+        zapisz_plik(&repo, "shared/zasady.md", "# Zasady\n");
+        zasiej_lustro(&sk, &repo, &mut Vec::new()).unwrap();
+        let wszystkie = ["profiles/jarvo-web/SOUL.md", "shared/zasady.md"];
+        assert_eq!(md(&lustro), wszystkie);
+
+        let plik = temp.sciezka().join("plik");
+        fs::write(&plik, "x").unwrap();
+        for zle in [temp.sciezka().join("nie-ma"), plik] {
+            let mut ostrzezenia = Vec::new();
+            let (zmienione, w_lustrze) = zasiej_lustro(&sk, &zle, &mut ostrzezenia).unwrap();
+            assert_eq!(
+                (zmienione, w_lustrze.len(), ostrzezenia.len()),
+                (0, 2, 1),
+                "{ostrzezenia:?}"
+            );
+            assert_eq!(md(&lustro), wszystkie);
+        }
+        #[cfg(unix)]
+        {
+            fs::remove_dir_all(repo.join("profiles")).unwrap();
+            std::os::unix::fs::symlink("profiles", repo.join("profiles")).unwrap();
+            zasiej_lustro(&sk, &repo, &mut Vec::new()).unwrap();
+            assert_eq!(md(&lustro), wszystkie);
+            fs::remove_file(repo.join("profiles")).unwrap();
+        }
+        let _ = fs::remove_dir_all(repo.join("profiles"));
+        zasiej_lustro(&sk, &repo, &mut Vec::new()).unwrap();
+        assert_eq!(
+            md(&lustro),
+            ["shared/zasady.md"],
+            "po pełnym odczycie dawna kopia znika"
+        );
+    }
+
+    #[test]
+    fn wpisy_floty_bez_nazwy_sa_pomijane() {
+        let temp = Katalog::nowy();
+        let sk = skarbiec_testowy(temp.sciezka());
+        let args = json!({"fleet": {"agents": [{
+            "name": "jarvo-web",
+            "skills": [{"description": "bez nazwy"}, {"name": 5}, {"name": "", "path": "x"}, {"name": "intake"}],
+            "shared_skills": [{"description": "bez nazwy"}],
+            "mcp": [{"trust": "low"}, {"name": null}, {"name": "github"}],
+            "evals": [{"bez": "id"}, {"id": "e1"}, {"id": 7}],
+        }]}});
+        zasiej(&sk, &args).unwrap();
+        let hub = czytaj_tekst_zastepczo(&sk.plik("agenci/jarvo-web/_hub-web").unwrap()).unwrap();
+        assert!(
+            hub.contains("- skille (1):\n- [[fleet/skille/intake|intake]]: \n- skrypty:"),
+            "{hub}"
+        );
+        assert!(hub.contains("- serwery MCP: `github`\n"), "{hub}");
+        assert!(hub.contains("- evals (2): `e1`, `7`"), "{hub}");
+        assert_eq!(md(&sk.root.join(SKILLE)), ["intake.md"]);
+    }
+
+    #[test]
+    fn tozsamosc_agenta_z_pustym_wpisem_stanu_powstaje() {
+        for (wpis, ile) in [(Value::Null, 1), (json!(false), 1), (json!(""), 1), (json!(5), 0)] {
+            let temp = Katalog::nowy();
+            let sk = skarbiec_testowy(temp.sciezka());
+            let katalog = temp.sciezka().join("tozsamosc");
+            zapisz_plik(&katalog, "agenci/jarvo-web/MAPA.md", "## Kim jestem\nweb\n");
+            let meta = objekt(&[("jarvo-web", wpis.clone())]);
+            let zapisane = zasiej_tozsamosc_agentow(&sk, Some(&katalog), None, Some(&meta), &mut Vec::new()).unwrap();
+            assert_eq!(zapisane.len(), ile, "{wpis}: {zapisane:?}");
+        }
     }
 }
