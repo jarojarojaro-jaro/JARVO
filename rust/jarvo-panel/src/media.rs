@@ -331,14 +331,19 @@ fn stt_bin() -> Option<String> {
             None
         };
     }
-    system::ktory(OsStr::new("jarvo-stt"), None).map(|s| s.to_string_lossy().into_owned())
+    program("jarvo-stt")
+}
+
+/// Program z `PATH`. Ścieżka spoza UTF-8 zostaje samą nazwą: system znajdzie ją przy uruchomieniu tak samo.
+fn program(nazwa: &str) -> Option<String> {
+    let p = system::ktory(OsStr::new(nazwa), None)?;
+    Some(p.into_string().unwrap_or_else(|_| nazwa.to_owned()))
 }
 
 pub(crate) fn tools() -> Narzedzia {
-    let which = |nazwa: &str| system::ktory(OsStr::new(nazwa), None).map(|s| s.to_string_lossy().into_owned());
     Narzedzia {
-        ffmpeg: which("ffmpeg"),
-        ffprobe: which("ffprobe"),
+        ffmpeg: program("ffmpeg"),
+        ffprobe: program("ffprobe"),
         stt: stt_bin(),
     }
 }
@@ -893,17 +898,15 @@ fn gather_info(_home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
 
 pub(crate) fn earshot_dostepny() -> Result<bool, ()> {
     let dom = || system::dom().map_err(|_| ());
-    let domyslny = match std::env::var("JARVO_ROOT") {
-        Ok(root) if !root.is_empty() => {
-            let rozwin = system::rozwin_dom(OsStr::new(&root)).map_err(|_| ())?;
+    let zmienna = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty());
+    let domyslny = match zmienna("JARVO_ROOT") {
+        Some(root) => {
+            let rozwin = system::rozwin_dom(&root).map_err(|_| ())?;
             rozwin.join("program").join("narzedzia-floty")
         }
-        _ => dom()?.join(".cache").join("jarvo-narzedzia"),
+        None => dom()?.join(".cache").join("jarvo-narzedzia"),
     };
-    let root = match std::env::var("JARVO_NARZEDZIA") {
-        Ok(v) if !v.is_empty() => system::pathlib(OsStr::new(&v)),
-        _ => domyslny,
-    };
+    let root = zmienna("JARVO_NARZEDZIA").map_or(domyslny, |v| system::pathlib(&v));
     let py = root
         .join("venv-earshot")
         .join(if cfg!(windows) { "Scripts" } else { "bin" })
