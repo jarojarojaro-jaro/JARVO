@@ -14,6 +14,7 @@ pub mod tekst;
 pub mod wklejka;
 pub mod wspolne;
 pub mod wzor_py;
+pub mod zgody_platnosci;
 
 use std::io;
 use std::time::Duration;

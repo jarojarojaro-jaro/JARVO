@@ -9,13 +9,13 @@ use crate::cialo;
 use crate::zapisy::{
     self, KOMENDA_EN, KOMENDA_PL, PUSTA_TRESC_EN, PUSTA_TRESC_PL, ROZMOWCA_GONE_EN, ROZMOWCA_GONE_PL,
     ZAPIS_WIADOMOSCI_EN, ZAPIS_WIADOMOSCI_PL, blad_pole, czy_komenda, dalej_po_zapisie, data_lokalna,
-    domyslny_404_po_slaszu, powtorka, segment_sciezki, sprawdz_watek, status_watku, tryb_e2e, wartosc_jako_napis, watek_lub_404, zlec,
+    domyslny_404_po_slaszu, powtorka, segment_sciezki, sprawdz_watek, status_watku, tryb_e2e, wartosc_jako_napis,
+    watek_lub_404, zlec,
 };
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write as _};
-use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use axum::Router;
@@ -28,11 +28,11 @@ use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_fundament::przenosne;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
+use jarvo_fundament::zgody_platnosci::{self as rejestr, BladRejestru, WAZNOSC_PLATNOSCI_S, czas};
 use jarvo_logika_panelu::hq_agenci::Agenci;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, Rozmowy};
 use jarvo_logika_panelu::hq_scalanie;
-use regex::Regex;
 use serde::Deserialize;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
@@ -61,43 +61,6 @@ const ZMIANA_ROZMOWY_EN: &str = "The conversation changed after approval. Purcha
 const BRAK_PRACY_PL: &str = "Zgoda zapisana, ale nie ma zadania. Sprawdź rozmowę przed zakupem.";
 const BRAK_PRACY_EN: &str = "Approval saved but no run was created. Check the conversation before purchasing.";
 
-const WAZNOSC_PLATNOSCI_S: f64 = 30.0 * 60.0;
-const DOKONCZENIE_PLATNOSCI_S: f64 = 5.0 * 60.0;
-const POSREDNICY: [&str; 20] = [
-    "checkout.stripe.com",
-    "buy.stripe.com",
-    "paypal.com",
-    "pay.google.com",
-    "secure.payu.com",
-    "payu.com",
-    "przelewy24.pl",
-    "tpay.com",
-    "paddle.com",
-    "paddle.net",
-    "lemonsqueezy.com",
-    "gumroad.com",
-    "paynow.pl",
-    "dotpay.pl",
-    "bluemedia.pl",
-    "autopay.pl",
-    "revolut.com",
-    "klarna.com",
-    "adyen.com",
-    "checkout.com",
-];
-
-static PROSBA_PLATNOSCI_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
-        r"\[\[zgoda-platnosc:[\s\x1c-\x1f]*",
-        r"(?P<kwota>[^|\]\n]{1,120}?)[\s\x1c-\x1f]*\|[\s\x1c-\x1f]*",
-        r"(?P<odbiorca>[^|\]\s\x1c-\x1f]{4,253})[\s\x1c-\x1f]*\]\]"
-    ))
-    .expect("wzór prośby o płatność")
-});
-static ODBIORCA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$").expect("wzór odbiorcy")
-});
-static DIGIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d").expect("wzór cyfry"));
 #[derive(Clone)]
 struct Stan {
     rej: crate::rejestr::Rejestr,
@@ -146,6 +109,12 @@ enum BladZgody {
     Rozstrzygnieta,
     Nieaktualna,
     Inne,
+}
+
+impl From<BladRejestru> for BladZgody {
+    fn from(_: BladRejestru) -> Self {
+        BladZgody::Inne
+    }
 }
 
 fn blad_wewnetrzny() -> Response {
@@ -378,32 +347,6 @@ fn czas_systemowy() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
-fn wartosc_czasu(sek: f64) -> Value {
-    serde_json::Number::from_f64(sek)
-        .map(Value::Number)
-        .unwrap_or(Value::Null)
-}
-
-fn liczba_f64(v: &Value) -> Option<f64> {
-    match v {
-        Value::Number(n) => n.as_f64(),
-        _ => None,
-    }
-}
-
-fn czas_value(v: &Value) -> Option<f64> {
-    let f = liczba_f64(v)?;
-    if f.is_finite() && (0.0..1e12).contains(&f) {
-        Some(f)
-    } else {
-        None
-    }
-}
-
-fn czas_poprawny(v: &Value) -> bool {
-    czas_value(v).is_some()
-}
-
 fn losowe_id() -> Result<String, BladZgody> {
     let mut los = [0u8; 8];
     getrandom::getrandom(&mut los).map_err(|_| BladZgody::Inne)?;
@@ -417,189 +360,20 @@ fn losowe_id() -> Result<String, BladZgody> {
 
 // ------------------------------------------------------------------------------------------- rejestr zgód
 
-fn plik_platnosci(dane: &Path) -> PathBuf {
-    let p = dane.join("jarvo").join("state").join("zgody-platnosci.json");
-    system::pathlib(p.as_os_str())
-}
-
-fn katalog_pliku(plik: &Path) -> &Path {
-    match plik.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p,
-        _ => Path::new("."),
-    }
-}
-
-fn zablokuj_plik(dane: &Path) -> Result<przenosne::Blokada, BladZgody> {
-    let plik = plik_platnosci(dane);
-    let rodzic = katalog_pliku(&plik);
-    std::fs::create_dir_all(rodzic).map_err(|_| BladZgody::Inne)?;
-    let zamek = przenosne::Zamek::new(&plik.with_extension("lock"), true);
-    let mut przerwanie = || Ok::<(), std::io::Error>(());
-    zamek.zajmij(&mut przerwanie).map_err(|_| BladZgody::Inne)
-}
-
-#[cfg(unix)]
-fn utrwal_katalog(plik: &Path) -> Result<(), BladZgody> {
-    let katalog = katalog_pliku(plik);
-    let f = std::fs::File::open(katalog).map_err(|_| BladZgody::Inne)?;
-    f.sync_all().map_err(|_| BladZgody::Inne)
-}
-
-#[cfg(not(unix))]
-fn utrwal_katalog(_plik: &Path) -> Result<(), BladZgody> {
-    Ok(())
-}
-
-fn odbiorca_poprawny(s: &str) -> bool {
-    let dlugosc = s.chars().count();
-    (4..=253).contains(&dlugosc) && ODBIORCA_RE.is_match(s)
-}
-
-fn poprawna_zgoda(z: &Map<String, Value>) -> bool {
-    for k in ["id", "zrodlo", "kwota", "odbiorca"] {
-        match z.get(k) {
-            Some(Value::String(s)) if !system::py_strip(s).is_empty() => {}
-            _ => return false,
-        }
-    }
-    if let Some(v) = z.get("adresat") {
-        match v {
-            Value::String(s) if !system::py_strip(s).is_empty() => {}
-            _ => return false,
-        }
-    }
-    let start = match z.get("utworzona") {
-        Some(v) if czas_poprawny(v) => v,
-        _ => return false,
-    };
-    let koniec = match z.get("wazna_do") {
-        Some(v) if czas_poprawny(v) => v,
-        _ => return false,
-    };
-    let start_f = liczba_f64(start).unwrap_or(f64::NAN);
-    let koniec_f = liczba_f64(koniec).unwrap_or(f64::NAN);
-    if !(start_f <= koniec_f && koniec_f <= zaokraglij(start_f + WAZNOSC_PLATNOSCI_S, 3)) {
-        return false;
-    }
-    let odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("");
-    if !odbiorca_poprawny(odbiorca) {
-        return false;
-    }
-    let kwota = z.get("kwota").and_then(Value::as_str).unwrap_or("");
-    if kwota.chars().count() > 120 || !DIGIT_RE.is_match(kwota) {
-        return false;
-    }
-    let uzyta_przez = match z.get("uzyta_przez") {
-        Some(Value::String(s)) => s.as_str(),
-        _ => return false,
-    };
-    let zlecenie_ok = matches!(z.get("zlecenie"), None | Some(Value::Bool(_)));
-    if !zlecenie_ok {
-        return false;
-    }
-    if !z.contains_key("uzyta_at") {
-        return false;
-    }
-    let uzyta = z.get("uzyta_at");
-    let uzyta_none = matches!(uzyta, None | Some(Value::Null));
-    if let Some(odmowa_at) = z.get("odmowa_at") {
-        let Some(odmowa_f) = czas_value(odmowa_at) else {
-            return false;
-        };
-        return odmowa_f >= start_f
-            && koniec_f == start_f
-            && uzyta_none
-            && uzyta_przez.is_empty()
-            && matches!(z.get("zlecenie"), Some(Value::Bool(false)));
-    }
-    if koniec_f == start_f {
-        return false;
-    }
-    if uzyta_none {
-        return uzyta_przez.is_empty();
-    }
-    let Some(uzyta_f) = uzyta.and_then(czas_value) else {
-        return false;
-    };
-    zaokraglij(start_f, 3) <= uzyta_f && uzyta_f <= koniec_f && koniec_f <= uzyta_f + DOKONCZENIE_PLATNOSCI_S + 0.001
-}
-
 fn czytaj_zgody(dane: &Path) -> Result<Vec<Map<String, Value>>, BladZgody> {
-    let plik = plik_platnosci(dane);
-    let bajty = match std::fs::read(&plik) {
-        Ok(b) => b,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(_) => return Err(BladZgody::Inne),
-    };
-    let tekst = std::str::from_utf8(&bajty).map_err(|_| BladZgody::Inne)?;
-    let wartosc = parsuj_json_python(tekst.as_bytes()).ok_or(BladZgody::Inne)?;
-    let Some(mapa) = wartosc.as_object() else {
-        return Err(BladZgody::Inne);
-    };
-    let wersja_ok = match mapa.get("wersja") {
-        Some(Value::Number(n)) => !n.is_f64() && (n.as_i64() == Some(1) || n.as_u64() == Some(1)),
-        _ => false,
-    };
-    if !wersja_ok {
-        return Err(BladZgody::Inne);
-    }
-    let Some(Value::Array(lista)) = mapa.get("zgody") else {
-        return Err(BladZgody::Inne);
-    };
-    let mut identyfikatory = HashSet::new();
-    let mut zrodla = HashSet::new();
-    let mut wynik = Vec::with_capacity(lista.len());
-    for z_val in lista {
-        let Some(z) = z_val.as_object() else {
-            return Err(BladZgody::Inne);
-        };
-        if !poprawna_zgoda(z) {
-            return Err(BladZgody::Inne);
-        }
-        let id = z.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
-        let zrodlo = z.get("zrodlo").and_then(Value::as_str).unwrap_or("").to_owned();
-        if !identyfikatory.insert(id) || !zrodla.insert(zrodlo) {
-            return Err(BladZgody::Inne);
-        }
-        wynik.push(z.clone());
-    }
-    Ok(wynik)
+    rejestr::odczytaj(dane, |tekst| {
+        parsuj_json_python(tekst.as_bytes()).ok_or(BladZgody::Inne)
+    })
 }
 
 fn zapisz_plik_zgod(dane: &Path, zgody: &[Map<String, Value>]) -> Result<(), BladZgody> {
-    let plik = plik_platnosci(dane);
-    let mut mapa = Map::new();
-    mapa.insert("wersja".to_owned(), Value::Number(1i64.into()));
-    mapa.insert(
-        "zgody".to_owned(),
-        Value::Array(zgody.iter().cloned().map(Value::Object).collect()),
-    );
-    let mut tekst = dumps(&Value::Object(mapa), false, false, Some(1));
-    if cfg!(windows) {
-        tekst = tekst.replace('\n', "\r\n");
-    }
-    przenosne::zapisz_atomowo(&plik, tekst.as_bytes(), None, 1).map_err(|_| BladZgody::Inne)?;
-    utrwal_katalog(&plik)
+    let plik = rejestr::plik(dane);
+    przenosne::zapisz_atomowo(&plik, rejestr::tresc(zgody).as_bytes(), None, 1).map_err(|_| BladZgody::Inne)?;
+    Ok(rejestr::utrwal_katalog(&plik)?)
 }
 
-fn prosba_platnosci(tekst: Option<&str>) -> Option<(String, String)> {
-    let tekst = tekst.unwrap_or("");
-    let caps = PROSBA_PLATNOSCI_RE.captures(tekst)?;
-    if tekst.matches("[[zgoda-platnosc:").count() != 1 {
-        return None;
-    }
-    let kwota_raw = caps.name("kwota")?.as_str();
-    let odbiorca_raw = caps.name("odbiorca")?.as_str();
-    let odbiorca_strip = system::py_strip(odbiorca_raw).to_lowercase();
-    let odbiorca = odbiorca_strip
-        .strip_prefix("www.")
-        .unwrap_or(&odbiorca_strip)
-        .to_owned();
-    let kwota = system::py_split(kwota_raw).collect::<Vec<_>>().join(" ");
-    if !odbiorca_poprawny(&odbiorca) || !DIGIT_RE.is_match(&kwota) {
-        return None;
-    }
-    Some((kwota, odbiorca))
+fn zgoda_ze_zrodla(dane: &Path, zrodlo: &str) -> Result<Option<Map<String, Value>>, BladZgody> {
+    Ok(rejestr::ze_zrodla(czytaj_zgody(dane)?, zrodlo))
 }
 
 fn slad_klikniecia(zrodlo: &str, adresat: &str, kwota: &str, odbiorca: &str) -> String {
@@ -611,50 +385,6 @@ fn slad_klikniecia(zrodlo: &str, adresat: &str, kwota: &str, odbiorca: &str) -> 
     ]);
     let dane = dumps(&wartosc, true, false, None);
     format!("klik_platnosci:{}", sha256_hex(dane.as_bytes()))
-}
-
-fn host(strona: Option<&str>) -> String {
-    let adres = system::py_strip(strona.unwrap_or("")).to_lowercase();
-    if odbiorca_poprawny(&adres) {
-        return adres.strip_prefix("www.").unwrap_or(&adres).to_owned();
-    }
-    let Ok(url) = url::Url::parse(&adres) else {
-        return String::new();
-    };
-    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
-        return String::new();
-    }
-    if let Some((_, reszta)) = adres.split_once("://") {
-        let autorytet = reszta.split(['/', '?', '#']).next().unwrap_or("");
-        if autorytet.contains('@') {
-            return String::new();
-        }
-    }
-    match url.port() {
-        None | Some(443) => {}
-        Some(_) => return String::new(),
-    }
-    let Some(h) = url.host_str() else {
-        return String::new();
-    };
-    h.strip_prefix("www.").unwrap_or(h).to_owned()
-}
-
-fn posrednik(strona: Option<&str>) -> bool {
-    let h = host(strona);
-    POSREDNICY.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
-}
-
-fn obejmuje(odbiorca: &str, strona: Option<&str>) -> bool {
-    let h = host(strona);
-    !odbiorca.is_empty() && (h == odbiorca || h.ends_with(&format!(".{odbiorca}"))) && !posrednik(Some(h.as_str()))
-}
-
-/// Decyzja dla `sklep` dotyczy też jego poddomen.
-fn sklep_obejmuje(sklep: &str, odbiorca: &str) -> bool {
-    odbiorca
-        .strip_suffix(sklep)
-        .is_some_and(|przed| przed.is_empty() || przed.ends_with('.'))
 }
 
 /// Wpis rejestru zgód i `true`, gdy to nowa zgoda, której w pliku jeszcze nie ma.
@@ -673,19 +403,15 @@ fn przygotuj_decyzje(
     adresat: &str,
     odmowa: bool,
 ) -> Result<Decyzja, BladZgody> {
-    let odbiorca_strip = system::py_strip(odbiorca_in).to_lowercase();
-    let odbiorca = odbiorca_strip
-        .strip_prefix("www.")
-        .unwrap_or(&odbiorca_strip)
-        .to_owned();
-    if !odbiorca_poprawny(&odbiorca) {
+    let odbiorca = rejestr::odbiorca_z_tekstu(odbiorca_in);
+    if !rejestr::odbiorca_poprawny(&odbiorca) {
         return Err(BladZgody::Inne);
     }
     let kwota = system::py_split(kwota_in).collect::<Vec<_>>().join(" ");
     if zrodlo.is_empty() || kwota.is_empty() || kwota.chars().count() > 120 {
         return Err(BladZgody::Inne);
     }
-    let _blokada = zablokuj_plik(dane)?;
+    let _blokada = rejestr::blokada(dane)?;
     let mut zgody = czytaj_zgody(dane)?;
     let teraz = teraz_opt.unwrap_or_else(czas_systemowy);
     let mut nowsza_decyzja = false;
@@ -713,9 +439,9 @@ fn przygotuj_decyzje(
                 return Err(BladZgody::Rozstrzygnieta);
             }
             let utworzona = z.get("utworzona").cloned().unwrap_or(Value::Null);
-            let utworzona_f = liczba_f64(&utworzona).unwrap_or(0.0);
+            let utworzona_f = czas(&utworzona).unwrap_or(0.0);
             let nowa_odmowa = if teraz > utworzona_f {
-                wartosc_czasu(teraz)
+                rejestr::wartosc_czasu(teraz)
             } else {
                 utworzona.clone()
             };
@@ -730,10 +456,10 @@ fn przygotuj_decyzje(
             return Ok((wynik, false));
         }
         let z_odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("").to_owned();
-        if sklep_obejmuje(&z_odbiorca, &odbiorca) {
+        if rejestr::sklep_obejmuje(&z_odbiorca, &odbiorca) {
             nowsza_decyzja = true;
             if z.contains_key("odmowa_at")
-                && let Some(odm) = z.get("odmowa_at").and_then(czas_value)
+                && let Some(odm) = z.get("odmowa_at").and_then(czas)
             {
                 let poprzednia = ostatnia_odmowa.unwrap_or(0.0);
                 ostatnia_odmowa = Some(poprzednia.max(odm));
@@ -741,7 +467,7 @@ fn przygotuj_decyzje(
         }
     }
     if let Some(pa_val) = prosba_at {
-        let Some(pa) = czas_value(pa_val) else {
+        let Some(pa) = czas(pa_val) else {
             return Err(BladZgody::Nieaktualna);
         };
         let roznica = teraz - pa;
@@ -752,7 +478,7 @@ fn przygotuj_decyzje(
             return Err(BladZgody::Nieaktualna);
         }
     }
-    let teraz_val = wartosc_czasu(teraz);
+    let teraz_val = rejestr::wartosc_czasu(teraz);
     let wazna_do = zaokraglij(teraz + WAZNOSC_PLATNOSCI_S, 3);
     let mut zgoda = Map::new();
     zgoda.insert("id".to_owned(), Value::String(losowe_id()?));
@@ -761,7 +487,7 @@ fn przygotuj_decyzje(
     zgoda.insert("zrodlo".to_owned(), Value::String(zrodlo.to_owned()));
     zgoda.insert("utworzona".to_owned(), teraz_val.clone());
     zgoda.insert("zlecenie".to_owned(), Value::Bool(true));
-    zgoda.insert("wazna_do".to_owned(), wartosc_czasu(wazna_do));
+    zgoda.insert("wazna_do".to_owned(), rejestr::wartosc_czasu(wazna_do));
     zgoda.insert("uzyta_at".to_owned(), Value::Null);
     zgoda.insert("uzyta_przez".to_owned(), Value::String(String::new()));
     if !adresat.is_empty() {
@@ -772,7 +498,7 @@ fn przygotuj_decyzje(
         zgoda.insert("wazna_do".to_owned(), teraz_val);
         zgoda.insert("zlecenie".to_owned(), Value::Bool(false));
     }
-    if !poprawna_zgoda(&zgoda) {
+    if !rejestr::poprawna(&zgoda) {
         return Err(BladZgody::Inne);
     }
     if odmowa {
@@ -784,18 +510,18 @@ fn przygotuj_decyzje(
 
 /// Nowa zgoda na koniec pliku, chyba że od `przygotuj_decyzje` zapisano odmowę tej prośby albo tego sklepu.
 fn dopisz_zgode(dane: &Path, zgoda: &Map<String, Value>) -> Result<(), BladZgody> {
-    let _blokada = zablokuj_plik(dane)?;
+    let _blokada = rejestr::blokada(dane)?;
     let mut zgody = czytaj_zgody(dane)?;
     let tekst = |z: &Map<String, Value>, k: &str| z.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
     let (zrodlo, odbiorca) = (tekst(zgoda, "zrodlo"), tekst(zgoda, "odbiorca"));
-    let utworzona = zgoda.get("utworzona").and_then(czas_value).ok_or(BladZgody::Inne)?;
+    let utworzona = zgoda.get("utworzona").and_then(czas).ok_or(BladZgody::Inne)?;
     for z in &zgody {
-        let odmowa = z.get("odmowa_at").and_then(czas_value);
+        let odmowa = z.get("odmowa_at").and_then(czas);
         if tekst(z, "zrodlo") == zrodlo {
             // drugi wpis tej samej prośby zepsułby cały rejestr
             return Err(odmowa.map_or(BladZgody::Inne, |_| BladZgody::Rozstrzygnieta));
         }
-        if odmowa.is_some_and(|kiedy| kiedy >= utworzona) && sklep_obejmuje(&tekst(z, "odbiorca"), &odbiorca) {
+        if odmowa.is_some_and(|kiedy| kiedy >= utworzona) && rejestr::sklep_obejmuje(&tekst(z, "odbiorca"), &odbiorca) {
             return Err(BladZgody::Nieaktualna);
         }
     }
@@ -806,7 +532,7 @@ fn dopisz_zgode(dane: &Path, zgoda: &Map<String, Value>) -> Result<(), BladZgody
 /// Zgoda, której panel nie przekazał agentowi (nieudany zapis bazy, awaria panelu), znika z pliku, bo Komputer czyta go
 /// sam i zapłaciłby bez zlecenia. Zostaje zgoda już użyta.
 fn wycofaj_zgode(dane: &Path, id: &str) -> Result<(), BladZgody> {
-    let _blokada = zablokuj_plik(dane)?;
+    let _blokada = rejestr::blokada(dane)?;
     let mut zgody = czytaj_zgody(dane)?;
     let bylo = zgody.len();
     zgody.retain(|z| z.get("id").and_then(Value::as_str) != Some(id) || z.get("uzyta_at") != Some(&Value::Null));
@@ -816,25 +542,18 @@ fn wycofaj_zgode(dane: &Path, id: &str) -> Result<(), BladZgody> {
     zapisz_plik_zgod(dane, &zgody)
 }
 
-fn zgoda_ze_zrodla(dane: &Path, zrodlo: &str) -> Result<Option<Map<String, Value>>, BladZgody> {
-    let zgody = czytaj_zgody(dane)?;
-    Ok(zgody
-        .into_iter()
-        .find(|z| !zrodlo.is_empty() && z.get("zrodlo").and_then(Value::as_str) == Some(zrodlo)))
-}
-
-fn znajdz_zgode_platnosci(dane: &Path, strona: Option<&str>, teraz_opt: Option<f64>) -> Option<Map<String, Value>> {
-    let teraz = teraz_opt.unwrap_or_else(czas_systemowy);
+fn znajdz_zgode_platnosci(dane: &Path, sklep: Option<&str>) -> Option<Map<String, Value>> {
+    let teraz = czas_systemowy();
     let zgody = czytaj_zgody(dane).ok()?;
     for z in zgody.into_iter().rev() {
         let odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("");
-        if let Some(s) = strona
-            && !obejmuje(odbiorca, Some(s))
+        if let Some(s) = sklep
+            && (rejestr::posrednik(s) || !rejestr::sklep_obejmuje(odbiorca, s))
         {
             continue;
         }
-        let utworzona = z.get("utworzona").and_then(liczba_f64).unwrap_or(f64::NAN);
-        let wazna_do = z.get("wazna_do").and_then(liczba_f64).unwrap_or(f64::NAN);
+        let utworzona = z.get("utworzona").and_then(czas).unwrap_or(f64::NAN);
+        let wazna_do = z.get("wazna_do").and_then(czas).unwrap_or(f64::NAN);
         return if utworzona <= teraz && teraz < wazna_do {
             Some(z)
         } else {
@@ -842,35 +561,6 @@ fn znajdz_zgode_platnosci(dane: &Path, strona: Option<&str>, teraz_opt: Option<f
         };
     }
     None
-}
-
-/// `aktywne_zgody` z `komputer/zgoda_karty.py`: najnowsza decyzja sklepu wygrywa, także dla poddomen;
-/// pośrednicy i zgody bez adresata nie idą do przekazania.
-fn aktywne_zgody(zgody: &[Map<String, Value>], teraz: f64) -> Vec<Map<String, Value>> {
-    let mut nowsze: HashSet<String> = HashSet::new();
-    let mut do_przekazania: Vec<Map<String, Value>> = Vec::new();
-    for z in zgody.iter().rev() {
-        let sklep = z.get("odbiorca").and_then(Value::as_str).unwrap_or("").to_owned();
-        if nowsze.contains(&sklep) {
-            continue;
-        }
-        nowsze.insert(sklep.clone());
-        let zlecenie = matches!(z.get("zlecenie"), Some(Value::Bool(true)));
-        let adresat = z.get("adresat").is_some_and(prawdziwa);
-        let uzyta_none = matches!(z.get("uzyta_at"), Some(Value::Null));
-        let utworzona = z.get("utworzona").and_then(czas_value);
-        let wazna_do = z.get("wazna_do").and_then(czas_value);
-        let w_terminie = matches!((utworzona, wazna_do), (Some(od), Some(kres)) if od <= teraz && teraz < kres);
-        if !(zlecenie && adresat && uzyta_none && w_terminie) {
-            continue;
-        }
-        let poddomena = sklep.match_indices('.').any(|(i, _)| nowsze.contains(&sklep[i + 1..]));
-        if !posrednik(Some(sklep.as_str())) && !poddomena {
-            do_przekazania.push(z.clone());
-        }
-    }
-    do_przekazania.reverse();
-    do_przekazania
 }
 
 fn wartosci_rowne(a: &Value, b: &Value) -> bool {
@@ -1228,7 +918,7 @@ fn przekaz_zgode(
     let home = stan.rej.home();
     let baza = db.polaczenie();
     let zgoda_odbiorca = zgoda.get("odbiorca").and_then(Value::as_str).unwrap_or("");
-    let aktualna = znajdz_zgode_platnosci(home, Some(zgoda_odbiorca), None);
+    let aktualna = znajdz_zgode_platnosci(home, Some(zgoda_odbiorca));
     sprawdz_watek(db.watek(baza, wid)?, false)?;
     let klucz = zgoda.get("id").and_then(Value::as_str).unwrap_or("");
     let wynik = powtorka(db, baza, wid, Some(klucz), &stan.rej)?;
@@ -1241,7 +931,7 @@ fn przekaz_zgode(
     }
     let zlecenie = zgoda.get("zlecenie").is_some_and(prawdziwa);
     let uzyta_none = matches!(zgoda.get("uzyta_at"), Some(Value::Null));
-    let Some(wazna_do) = zgoda.get("wazna_do").and_then(liczba_f64) else {
+    let Some(wazna_do) = zgoda.get("wazna_do").and_then(czas) else {
         return Err(BladAkcji::Http(crate::blad(
             409,
             "zgoda_nieaktywna",
@@ -1404,7 +1094,7 @@ fn odtworz_przekazanie(
     let kwota = z.get("kwota").and_then(Value::as_str).unwrap_or("");
     let odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("");
     let tekst = format!("Zgoda na płatność kliknięta w panelu: {kwota}, {odbiorca}.");
-    let utworzona = z.get("utworzona").and_then(czas_value).unwrap_or_else(czas_systemowy);
+    let utworzona = z.get("utworzona").and_then(czas).unwrap_or_else(czas_systemowy);
     let czat = w.get("czat").is_some_and(prawdziwa);
     let omp = w.get("zaplecze").and_then(Value::as_str) == Some("omp");
     let mut ot = crate::rozmowy::System;
@@ -1415,7 +1105,7 @@ fn odtworz_przekazanie(
     };
     let guard = db.tx_wejscie(&mut k)?;
     let wynik = (|| -> Result<Option<String>, BladSqlite> {
-        let aktualna = znajdz_zgode_platnosci(home, Some(odbiorca), None);
+        let aktualna = znajdz_zgode_platnosci(home, Some(odbiorca));
         if !aktualna.as_ref().is_some_and(|a| rowne_map(a, z))
             || !db.ten_sam_koniec_watku(db.polaczenie(), wid, koniec)?
         {
@@ -1443,7 +1133,7 @@ fn odtworz_przekazanie(
         }
         let wpis_id = wpis.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
         let q = zlec(db, &mut k, wid, &wpis_id, agent, &tekst, &[], &wpis_id, false, czat)?;
-        let at = wpis.get("utworzony_at").and_then(liczba_f64).unwrap_or(utworzona);
+        let at = wpis.get("utworzony_at").and_then(czas).unwrap_or(utworzona);
         let _ = db.aktywnosc(&mut k, wid, at, Some(format!("Ty: {tekst}")), 0, None, None)?;
         Ok(Some(q.get("id").and_then(Value::as_str).unwrap_or("").to_owned()))
     })();
@@ -1466,7 +1156,7 @@ pub(crate) fn odzyskaj_zgody(rej: &crate::rejestr::Rejestr) -> Result<(), String
     let db = baza_rozmow.as_ref();
     let home = rej.home();
     let zgody = match czytaj_zgody(home) {
-        Ok(zgody) => aktywne_zgody(&zgody, czas_systemowy()),
+        Ok(zgody) => rejestr::aktywne(&zgody, czas_systemowy()),
         Err(_) => {
             log_hq!("jarvo-hq: nie można odczytać zgód płatności: ValueError");
             return Ok(());
@@ -1493,7 +1183,8 @@ fn zapisz_zgode_dla_trasy(
     slad: &str,
     odmowa: bool,
 ) -> Result<Option<Decyzja>, BladAkcji> {
-    let os_ = crate::os_rozmowy::os_prosby(home, db, wid, hq_scalanie::LIMIT_MAKS).map_err(|_| BladAkcji::Wewnetrzny)?;
+    let os_ =
+        crate::os_rozmowy::os_prosby(home, db, wid, hq_scalanie::LIMIT_MAKS).map_err(|_| BladAkcji::Wewnetrzny)?;
     let Some(pozycje) = os_.get("pozycje").and_then(Value::as_array) else {
         return Err(BladAkcji::Wewnetrzny);
     };
@@ -1517,14 +1208,14 @@ fn zapisz_zgode_dla_trasy(
         Some(v) if !prawdziwa(v) => Some(""),
         _ => None,
     };
-    let zgodna = match tekst_poz.and_then(|t| prosba_platnosci(Some(t))) {
+    let zgodna = match tekst_poz.and_then(rejestr::prosba) {
         Some((k, o)) => k.as_str() == kwota && o.as_str() == odbiorca,
         None => false,
     };
     if !zgodna {
         return Ok(None);
     }
-    if !odmowa && posrednik(Some(odbiorca)) {
+    if !odmowa && rejestr::posrednik(odbiorca) {
         return Err(BladAkcji::Http(crate::blad(
             409,
             "brak_sprzedawcy",
@@ -1757,7 +1448,7 @@ mod testy {
         let v =
             parsuj_json_python(br#"{"wersja":1,"zgody":[{"utworzona":1797974279.63992,"uzyta_at":null}]}"#).unwrap();
         assert_eq!(v["wersja"].as_i64(), Some(1));
-        assert_eq!(liczba_f64(&v["zgody"][0]["utworzona"]), Some(1797974279.63992));
+        assert_eq!(czas(&v["zgody"][0]["utworzona"]), Some(1797974279.63992));
         assert!(parsuj_json_python(br#"{"a":{"b":1,"b":2}}"#).is_none());
     }
 
@@ -1864,11 +1555,11 @@ mod testy {
             assert!(String::from_utf8_lossy(&tresc).contains(kod), "{kod}: {tresc:?}");
 
             assert!(
-                znajdz_zgode_platnosci(&home, None, None).is_none(),
+                znajdz_zgode_platnosci(&home, None).is_none(),
                 "{kod}: ważna zgoda na dysku"
             );
             assert!(
-                !plik_platnosci(&home).exists(),
+                !rejestr::plik(&home).exists(),
                 "{kod}: zgoda była przez chwilę w pliku, który czyta Komputer"
             );
             let slad = slad_klikniecia(&zrodlo, adresat, "49 zł", SKLEP);
@@ -1887,7 +1578,7 @@ mod testy {
                     decyzja_sync(&stan, &wid, &watek, &body, false).is_ok(),
                     "ponowne kliknięcie"
                 );
-                assert!(znajdz_zgode_platnosci(&home, Some(SKLEP), None).is_some());
+                assert!(znajdz_zgode_platnosci(&home, Some(SKLEP)).is_some());
             }
         }
     }
@@ -1929,7 +1620,7 @@ mod testy {
             let przekazana = db.wpis_po_kluczu_baza(db.polaczenie(), &wid, id).unwrap().is_some();
             assert_eq!(przekazana, zmiana.is_empty(), "{zmiana}");
             assert_eq!(
-                znajdz_zgode_platnosci(&home, Some(SKLEP), None).is_some(),
+                znajdz_zgode_platnosci(&home, Some(SKLEP)).is_some(),
                 przekazana,
                 "{zmiana}: zgoda w pliku"
             );
@@ -2023,7 +1714,7 @@ mod testy {
         let db = crate::rozmowy::baza(&home).unwrap();
         let slad = slad_klikniecia(&format!("{wid}:{}", body.pozycja), "jarvo", "49 zł", SKLEP);
         // zajęty plik zgód zatrzymuje zgodę w połowie: ślad kliknięcia już jest, wpisu jeszcze nie
-        let plik_zajety = zablokuj_plik(&home).ok().unwrap();
+        let plik_zajety = rejestr::blokada(&home).ok().unwrap();
         let zgoda = wyslij(false);
         while db.meta(db.polaczenie(), &slad, None).unwrap().is_none() {
             assert!(!zgoda.is_finished());
@@ -2068,7 +1759,7 @@ mod testy {
                 Some(2),
                 "{odmowiona}: rejestr"
             );
-            assert!(znajdz_zgode_platnosci(home, Some(SKLEP), None).is_none(), "{odmowiona}");
+            assert!(znajdz_zgode_platnosci(home, Some(SKLEP)).is_none(), "{odmowiona}");
             assert!(
                 dopisz_zgode(home, &decyzja("w:m3", false)).is_ok(),
                 "{odmowiona}: nowa prośba"
@@ -2098,7 +1789,7 @@ mod testy {
         )
         .unwrap();
         assert!(decyzja_sync(&stan, &wid, &watek, &body, false).is_err());
-        let zgoda = znajdz_zgode_platnosci(&home, Some(SKLEP), None).expect("agent ma wiadomość, a zgoda zniknęła");
+        let zgoda = znajdz_zgode_platnosci(&home, Some(SKLEP)).expect("agent ma wiadomość, a zgoda zniknęła");
         baza.execute_batch("DROP TRIGGER psuje_odczyt; DROP TRIGGER psuje_status; DELETE FROM awaria;")
             .unwrap();
         assert!(
