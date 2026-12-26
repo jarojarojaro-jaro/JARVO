@@ -353,41 +353,16 @@ pub fn modele<I: Interfejs>(
     i: &mut I,
 ) -> Result<Result<Value, BrakModeli>, I::Blad> {
     let url = format!("{}/models", adres.trim_end_matches('/'));
-    match i.pobierz_http(&url, czas, klucz)? {
-        Ok(bajty) => lista_modeli(bajty).map(Ok).map_err(Into::into),
-        Err(brak) => Ok(Err(brak)),
-    }
+    Ok(i.pobierz_http(&url, czas, klucz)?.map(|bajty| lista_modeli(&bajty)))
 }
 
-fn lista_modeli(bajty: Vec<u8>) -> Result<Value, Blad> {
-    let tekst = match String::from_utf8(bajty) {
-        Ok(tekst) => tekst,
-        Err(_) => return Ok(Value::Object(Map::new())),
-    };
-    let dane: Value = match jarvo_fundament::json::loads(&tekst) {
-        Ok(dane) => dane,
-        Err(_) => return Ok(Value::Object(Map::new())),
-    };
-    let mapa = match &dane {
-        Value::Object(mapa) => mapa,
-        _ => return Ok(Value::Object(Map::new())),
-    };
-    let puste: Vec<Value> = Vec::new();
-    let lista: &[Value] = match mapa.get("data") {
-        Some(v) if prawdziwa(v) => match v {
-            Value::Array(lista) => lista,
-            Value::String(_) | Value::Object(_) => puste.as_slice(),
-            inne => {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!("'{}' object is not iterable", typ_pythona(inne)),
-                ));
-            }
-        },
-        _ => &puste,
-    };
+fn lista_modeli(bajty: &[u8]) -> Value {
+    let dane = std::str::from_utf8(bajty)
+        .ok()
+        .and_then(|tekst| jarvo_fundament::json::loads(tekst).ok())
+        .unwrap_or_default();
     let mut out = Map::new();
-    for m in lista {
+    for m in dane.get("data").and_then(Value::as_array).into_iter().flatten() {
         let Value::Object(wpis_m) = m else {
             continue;
         };
@@ -398,18 +373,7 @@ fn lista_modeli(bajty: Vec<u8>) -> Result<Value, Blad> {
             Some(v) if prawdziwa(v) => Some(v),
             _ => match wpis_m.get("context_window") {
                 Some(v) if prawdziwa(v) => Some(v),
-                _ => match wpis_m.get("meta") {
-                    Some(meta) if prawdziwa(meta) => match meta {
-                        Value::Object(mapa_meta) => mapa_meta.get("n_ctx"),
-                        inne => {
-                            return Err(Blad::komunikat(
-                                Rodzaj::BrakAtrybutu,
-                                format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-                            ));
-                        }
-                    },
-                    _ => None,
-                },
+                _ => wpis_m.get("meta").and_then(|meta| meta.get("n_ctx")),
             },
         };
         let wartosc = match okno {
@@ -427,7 +391,7 @@ fn lista_modeli(bajty: Vec<u8>) -> Result<Value, Blad> {
         };
         out.insert(id.to_owned(), wartosc);
     }
-    Ok(Value::Object(out))
+    Value::Object(out)
 }
 
 /// Wpis `providers.local-ai` z ustawienia `d`; `lista` podana albo pobrana przez `modele(adres)`.
@@ -1355,8 +1319,18 @@ mod testy {
         );
         a.http = Some(b"nie json".to_vec());
         assert_eq!(modele("http://x/v1", CZAS_S, "", &mut a).unwrap().unwrap(), json!({}));
-        a.http = Some(serde_json::to_vec(&json!([1, 2])).unwrap());
-        assert_eq!(modele("http://x/v1", CZAS_S, "", &mut a).unwrap().unwrap(), json!({}));
+        for (odpowiedz, oczekiwane) in [
+            (json!([1, 2]), json!({})),
+            (json!({"data": 5}), json!({})),
+            (json!({"data": true}), json!({})),
+            (
+                json!({"data": [{"id": "a", "meta": "x"}, {"id": "b", "meta": [1]}]}),
+                json!({"a": {}, "b": {}}),
+            ),
+        ] {
+            a.http = Some(serde_json::to_vec(&odpowiedz).unwrap());
+            assert_eq!(modele("http://x/v1", CZAS_S, "", &mut a).unwrap().unwrap(), oczekiwane);
+        }
     }
 
     #[test]

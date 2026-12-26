@@ -9,7 +9,7 @@ pub mod http;
 mod swiat;
 
 use std::collections::HashMap;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -259,7 +259,13 @@ pub(crate) struct InterfejsLocalAi {
     env: HashMap<String, String>,
     pola: Value,
     app: PathBuf,
+    /// Za iloma przekierowaniami idzie pytanie o modele.
+    pub(crate) przekierowania: u32,
 }
+
+/// Dłuższa odpowiedź `/models` jest ucinana, więc nie jest już listą modeli.
+const MAKS_MODELE_B: u64 = 10_000_000;
+const PRZEKIEROWANIA: u32 = 5;
 
 impl InterfejsLocalAi {
     pub(crate) fn nowy(u: &Uklad, env: &HashMap<String, String>, pola: &Value, app: PathBuf) -> Self {
@@ -268,6 +274,7 @@ impl InterfejsLocalAi {
             env: env.clone(),
             pola: pola.clone(),
             app,
+            przekierowania: PRZEKIEROWANIA,
         }
     }
 
@@ -277,6 +284,7 @@ impl InterfejsLocalAi {
             env: env.iter().cloned().collect(),
             pola: Value::Null,
             app: PathBuf::new(),
+            przekierowania: PRZEKIEROWANIA,
         }
     }
 
@@ -286,6 +294,7 @@ impl InterfejsLocalAi {
             env: HashMap::new(),
             pola: Value::Null,
             app: PathBuf::new(),
+            przekierowania: PRZEKIEROWANIA,
         }
     }
 
@@ -313,21 +322,26 @@ impl local_ai::Interfejs for InterfejsLocalAi {
             .timeout_connect(limit)
             .timeout_read(limit)
             .timeout_write(limit)
+            .redirects(self.przekierowania)
             .build();
         let mut zapytanie = agent.get(url);
         if !klucz.is_empty() {
             zapytanie = zapytanie.set("Authorization", &format!("Bearer {klucz}"));
         }
         let odpowiedz = match zapytanie.call() {
+            // przy zerze przekierowań 3xx wraca jako zwykła odpowiedź
+            Ok(odpowiedz) if odpowiedz.status() >= 300 => return Ok(Err(BrakModeli::Cisza)),
             Ok(odpowiedz) => odpowiedz,
             Err(ureq::Error::Status(401 | 403, _)) => return Ok(Err(BrakModeli::Klucz)),
             Err(_) => return Ok(Err(BrakModeli::Cisza)),
         };
         let mut dane = Vec::new();
-        Ok(match odpowiedz.into_reader().read_to_end(&mut dane) {
-            Ok(_) => Ok(dane),
-            Err(_) => Err(BrakModeli::Cisza),
-        })
+        Ok(
+            match odpowiedz.into_reader().take(MAKS_MODELE_B).read_to_end(&mut dane) {
+                Ok(_) => Ok(dane),
+                Err(_) => Err(BrakModeli::Cisza),
+            },
+        )
     }
 
     fn wywolaj_modele(&mut self, adres: &str) -> Result<Result<Value, BrakModeli>, Blad> {

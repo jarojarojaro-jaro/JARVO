@@ -648,6 +648,7 @@ impl Swiat for SwiatLokalny {
 
     fn local_ai_modele(&mut self, adres: &str, czas: f64) -> Result<Value, BladL> {
         let mut i = crate::InterfejsLocalAi::z_ustawien(&self.u, &self.env);
+        i.przekierowania = 0; // serwer z tego komputera sam odpowiada; przekierowanie to obcy program na porcie
         let modele = local_ai::modele(adres, czas, "", &mut i).map_err(BladL::Rdzen)?;
         Ok(modele.unwrap_or_else(|_| json!({})))
     }
