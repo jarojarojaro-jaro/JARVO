@@ -914,6 +914,20 @@ mod testy {
         assert!(archiwizuj(&sk, &[], "x", "").is_err());
         assert!(archiwizuj(&sk, &["agenci/jarvo/notatka".to_owned()], "   ", "").is_err());
     }
+    #[cfg(unix)]
+    #[test]
+    fn archiwizuj_zabiera_zalacznik_bedacy_dowiazaniem() {
+        let temp = Katalog::nowy();
+        let sk = skarbiec_testowy(temp.sciezka());
+        zapisz_plik(&sk.root, "agenci/stary/notatka.md", "# Notatka\n");
+        let obraz = temp.sciezka().join("obraz.png");
+        fs::write(&obraz, b"x").unwrap();
+        std::os::unix::fs::symlink(&obraz, sk.root.join("agenci/stary/obraz.png")).unwrap();
+        archiwizuj(&sk, &["agenci/stary".to_owned()], "koniec", "").unwrap();
+        assert!(sk.root.join("archiwum/agenci/stary/obraz.png").is_symlink());
+        assert!(!sk.root.join("agenci/stary/obraz.png").is_symlink());
+    }
+
     #[test]
     fn archiwizuj_nazwa_pliku_niejednoznaczna_po_przeniesieniu() {
         let temp = Katalog::nowy();
