@@ -2011,3 +2011,23 @@ async fn eksport_wielu(State(stan): State<Stan>, request: Request) -> Response {
         Err(_) => blad_wewnetrzny(),
     }
 }
+
+#[cfg(test)]
+mod testy_eksportu {
+    use super::*;
+
+    #[test]
+    fn nazwa_w_zipie_nie_ma_ukosnikow_ani_zer() {
+        let tytuly = ["a\\b", "..\\..\\x", "a/b", "a\0b", "a b"].map(str::to_owned);
+        assert_eq!(
+            nazwy_plikow_eksportu(&tytuly),
+            [
+                "rozmowa-a-b.md",
+                "rozmowa-x.md",
+                "rozmowa-a-b-2.md",
+                "rozmowa-a-b-3.md",
+                "rozmowa-a-b-4.md"
+            ]
+        );
+    }
+}

@@ -2808,6 +2808,27 @@ mod testy {
         u
     }
 
+    /// Ustawienia agenta, które są dowiązaniem: zapis kładzie w profilu własny plik, a cel dowiązania zostaje nietknięty.
+    #[cfg(unix)]
+    #[test]
+    fn podlaczenie_modelu_zastepuje_dowiazane_ustawienia_agenta() {
+        use std::os::unix::fs::PermissionsExt;
+        let dom = tempfile::tempdir().unwrap();
+        let u = uklad_proby(dom.path());
+        let cel = dom.path().join("wspolny.yaml");
+        fs::write(&cel, "model:\n  provider: a\n").unwrap();
+        let config = u.dane.join("profiles/jarvo/config.yaml");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&cel, &config).unwrap();
+        let lista = serde_json::json!({"m": {"context_length": 8192}});
+        jarvo_local_ai::wlacz(&u, "http://127.0.0.1:1/v1", &lista, false, true).unwrap();
+        let stan = fs::symlink_metadata(&config).unwrap();
+        assert!(stan.is_file());
+        assert_eq!(stan.permissions().mode() & 0o777, 0o600);
+        assert!(fs::read_to_string(&config).unwrap().contains("local-ai"));
+        assert_eq!(fs::read_to_string(&cel).unwrap(), "model:\n  provider: a\n");
+    }
+
     #[test]
     fn uszkodzony_kanban_wstrzymuje_restart_bramy() {
         let dom = tempfile::tempdir().unwrap();

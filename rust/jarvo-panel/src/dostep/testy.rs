@@ -494,7 +494,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
         format!("{NAZWA}:{PORT}"),
         NAZWA.to_uppercase(),
     ] {
-        let (status, _, tresc) = zapytaj(
+        let (status, naglowki, tresc) = zapytaj(
             &stan.app,
             "GET",
             "/api/sessions",
@@ -504,6 +504,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{dobry}");
+        assert_eq!(naglowki["cache-control"], "no-store");
         let odp: Value = serde_json::from_slice(&tresc).expect("JSON 401");
         assert_eq!(odp["error"], "unauthenticated");
         assert_eq!(odp["detail"], "Unauthorized");
