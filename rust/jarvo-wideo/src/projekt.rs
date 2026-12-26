@@ -2394,7 +2394,7 @@ fn cmd_napisy(film: &Path, pola: &Map<String, Value>, argv: &[String]) -> Result
     }
     let lines: Vec<Dane> = if let Some(srt) = arg_tekst(pola, "srt").filter(|s| !s.is_empty()) {
         let tekst = czytaj_lossy(&sciezka(&srt))?;
-        edytor::parse_srt(&tekst, 5000)
+        edytor::parse_srt(&tekst, 5000)?
     } else {
         let words = timeline_words(&proj)?;
         if words.is_empty() {
@@ -5472,7 +5472,7 @@ fn linie_napisow(
 ) -> Result<Vec<Dane>, BladSkryptu> {
     if let Some(srt_path) = srt {
         let tekst = czytaj_lossy(srt_path)?;
-        let mut lines: Vec<Dane> = edytor::parse_srt(&tekst, 5000)
+        let mut lines: Vec<Dane> = edytor::parse_srt(&tekst, 5000)?
             .into_iter()
             .map(|k| {
                 let start = k.get("start").cloned().unwrap_or(Dane::Float(0.0));

@@ -1144,7 +1144,7 @@ async fn edit_srt(State(stan): State<Stan>, request: Request) -> Response {
 
 fn srt_z_pliku(p: &Path) -> Result<Value, ()> {
     let tekst = czytaj_lossy_py(p).map_err(|_| ())?;
-    let captions = json_z_dane(&Dane::List(edytor::parse_srt(&tekst, 5000)));
+    let captions = json_z_dane(&Dane::List(edytor::parse_srt(&tekst, 5000).map_err(|_| ())?));
     let mut m = Map::new();
     m.insert("captions".to_owned(), captions);
     Ok(Value::Object(m))
@@ -2300,7 +2300,6 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
         return odpowiedz_detail(400, &format!("Zły format słów: fps {}", format_g(fps)));
     }
     let mut parsed: Vec<Dane> = Vec::with_capacity(words.len());
-    let mut czasy: Vec<f64> = Vec::new();
     for w in &words {
         let (a, b, t) = match w {
             Value::Array(a) => {
@@ -2350,9 +2349,6 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
                 return odpowiedz_detail(400, &format!("Zły format słów: '{typ}' object is not subscriptable"));
             }
         };
-        if !edytor::is_filler(&t) {
-            czasy.extend([a, b]);
-        }
         parsed.push(Dane::List(vec![Dane::Float(a), Dane::Float(b), Dane::Str(t)]));
     }
     let mut cuts: Vec<f64> = Vec::with_capacity(ciecia.len());
@@ -2361,13 +2357,6 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
             Ok(v) => cuts.push(v),
             Err(e) => return odpowiedz_detail(400, &format!("Zły format słów: {e}")),
         }
-    }
-    // numer klatki z nieskończoności albo NaN nie istnieje; tekst jak z `round()` Pythona
-    if !czasy.is_empty()
-        && let Some(x) = cuts.iter().chain(&czasy).find(|x| !x.is_finite())
-    {
-        let co = if x.is_nan() { "NaN" } else { "infinity" };
-        return odpowiedz_detail(400, &format!("Zły format słów: cannot convert float {co} to integer"));
     }
     let max_chars = if body.get("pion").is_some_and(prawdziwa) {
         NAPIS_ZNAKI_PION
@@ -2386,9 +2375,10 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
         ciecia: cuts,
         ..ZasadyNapisy::default()
     };
-    let wynik = tokio::task::spawn_blocking(move || edytor::lines_from_words(&parsed, &zasady)).await;
+    let wynik = tokio::task::spawn_blocking(move || edytor::lines_from_words_scisle(&parsed, &zasady)).await;
     match wynik {
-        Ok(lines) => {
+        Ok(Err(e)) => odpowiedz_detail(400, &format!("Zły format słów: {e}")),
+        Ok(Ok(lines)) => {
             let mut m = Map::new();
             m.insert("captions".to_owned(), json_z_dane(&Dane::List(lines)));
             crate::odpowiedz_json(200, &Value::Object(m))

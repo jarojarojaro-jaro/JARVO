@@ -7043,18 +7043,21 @@ pub fn parse_progress(chunk: &str) -> Option<f64> {
     val
 }
 
-pub fn srt_sec(tekst: &str) -> Option<f64> {
-    let c = RE_SRT_TIME.captures(tekst)?;
-    let h: i64 = parsuj(c.get(1)?.as_str())?;
-    let mi: i64 = parsuj(c.get(2)?.as_str())?;
-    let se: i64 = parsuj(c.get(3)?.as_str())?;
-    let ms_s = c.get(4)?.as_str();
-    let ms: i64 = parsuj(&format!("{ms_s:0<3}"))?;
-    Some(h as f64 * 3600.0 + mi as f64 * 60.0 + se as f64 + ms as f64 / 1000.0)
+pub fn srt_sec(tekst: &str) -> Result<Option<f64>, Blad> {
+    let Some(c) = RE_SRT_TIME.captures(tekst) else {
+        return Ok(None);
+    };
+    let liczba = |i: usize, razy: i128| parsuj::<i128>(&c[i])?.checked_mul(razy);
+    let sekundy = || liczba(1, 3600)?.checked_add(liczba(2, 60)?)?.checked_add(liczba(3, 1)?);
+    let ms = || parsuj::<i64>(&format!("{:0<3}", &c[4]));
+    match (sekundy(), ms()) {
+        (Some(s), Some(ms)) => Ok(Some(s as f64 + ms as f64 / 1000.0)),
+        _ => Err(blad_wartosc(format!("za duża liczba w czasie SRT: {}", &c[0]))),
+    }
 }
 
 /// `parse_srt(text, limit)`.
-pub fn parse_srt(text: &str, limit: i64) -> Vec<Dane> {
+pub fn parse_srt(text: &str, limit: i64) -> Result<Vec<Dane>, Blad> {
     let tekst = text.replace(['\r', '\u{feff}'], "");
     let tekst = system::py_strip(&tekst);
     let mut out = Vec::new();
@@ -7062,8 +7065,8 @@ pub fn parse_srt(text: &str, limit: i64) -> Vec<Dane> {
         let lines: Vec<&str> = block.split('\n').filter(|x| !system::py_strip(x).is_empty()).collect();
         for (i, line) in lines.iter().enumerate() {
             if let Some((a, b)) = line.split_once("-->") {
-                let ma = srt_sec(a);
-                let mb = srt_sec(b);
+                let ma = srt_sec(a)?;
+                let mb = srt_sec(b)?;
                 let body_we = lines[i + 1..].join("\n");
                 let body = RE_TAG.replace_all(&body_we, "");
                 let body = system::py_strip(body.as_ref()).to_owned();
@@ -7084,7 +7087,7 @@ pub fn parse_srt(text: &str, limit: i64) -> Vec<Dane> {
             break;
         }
     }
-    out
+    Ok(out)
 }
 
 pub fn srt_ts(t: f64) -> String {
@@ -7484,8 +7487,29 @@ fn slowo_tekst(w: &Dane) -> String {
         .unwrap_or_else(|| "None".to_owned())
 }
 
-/// `lines_from_words(words, ...)`.
+/// `lines_from_words(words, ...)`; chwile spoza zakresu klatek są przycinane.
 pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
+    napisy_ze_slow(words, zasady, |x| Ok(x as i128)).unwrap_or_default()
+}
+
+/// Jak `lines_from_words`, ale NaN i nieskończoność w numerze klatki to błąd `int()` z Pythona.
+pub fn lines_from_words_scisle(words: &[Dane], zasady: &ZasadyNapisy) -> Result<Vec<Dane>, Blad> {
+    napisy_ze_slow(words, zasady, |x| {
+        if x.is_nan() {
+            return Err(blad_wartosc("cannot convert float NaN to integer"));
+        }
+        if x.is_infinite() || x.abs() > i128::MAX as f64 {
+            return Err(blad_wartosc("cannot convert float infinity to integer"));
+        }
+        Ok(x as i128)
+    })
+}
+
+fn napisy_ze_slow(
+    words: &[Dane],
+    zasady: &ZasadyNapisy,
+    klatka: impl Fn(f64) -> Result<i128, Blad>,
+) -> Result<Vec<Dane>, Blad> {
     let mut ws: Vec<(f64, f64, String, bool)> = Vec::new();
     for w in words {
         let tekst = slowo_tekst(w);
@@ -7499,7 +7523,7 @@ pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
     }
     let n = ws.len();
     if n == 0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mut cuts: Vec<f64> = zasady.ciecia.clone();
     cuts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
@@ -7592,26 +7616,29 @@ pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
     }
     grupy.reverse();
     let f = zasady.fps;
-    let g = if zasady.max_lines > 1 { NAPIS_PRZERWA } else { 0 };
-    let dom = NAPIS_DOMKNIJ;
-    let cf: Vec<i64> = cuts.iter().map(|c| zaokraglij_do_int(c * f)).collect();
-    let max_f = zaokraglij_do_int(zasady.max_dur * f);
-    let wej: Vec<(i64, i64)> = grupy
+    let g = i128::from(if zasady.max_lines > 1 { NAPIS_PRZERWA } else { 0 });
+    let dom = i128::from(NAPIS_DOMKNIJ);
+    let cf = cuts
+        .iter()
+        .map(|c| klatka((c * f).round_ties_even()))
+        .collect::<Result<Vec<i128>, _>>()?;
+    let max_f = klatka((zasady.max_dur * f).round_ties_even())?;
+    let wej = grupy
         .iter()
         .map(|(i, _, _)| {
-            (
-                ((ws[*i].0 - NAPIS_WEJSCIE) * f - 1e-6).ceil() as i64,
-                ((ws[*i].0 + NAPIS_WEJSCIE) * f + 1e-6).floor() as i64,
-            )
+            Ok((
+                klatka(((ws[*i].0 - NAPIS_WEJSCIE) * f - 1e-6).ceil())?,
+                klatka(((ws[*i].0 + NAPIS_WEJSCIE) * f + 1e-6).floor())?,
+            ))
         })
-        .collect();
-    let wyj: Vec<i64> = grupy
+        .collect::<Result<Vec<_>, Blad>>()?;
+    let wyj = grupy
         .iter()
-        .map(|(_, j, _)| ((ws[j - 1].1 + NAPIS_WYJSCIE) * f + 1e-6).floor() as i64)
-        .collect();
-    let mut s_f: Vec<i64> = Vec::new();
+        .map(|(_, j, _)| klatka(((ws[j - 1].1 + NAPIS_WYJSCIE) * f + 1e-6).floor()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut s_f: Vec<i128> = Vec::new();
     for (k, (i, _, _)) in grupy.iter().enumerate() {
-        let s = zaokraglij_do_int(ws[*i].0 * f);
+        let s = klatka((ws[*i].0 * f).round_ties_even())?;
         let srodek = (ws[*i].0 + ws[*i].1) / 2.0 * f;
         let c = cf
             .iter()
@@ -7625,7 +7652,7 @@ pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
         s_f.push(c.unwrap_or(s));
     }
     let mut ramy: Vec<[f64; 3]> = Vec::new();
-    let mut prev_e: Option<i64> = None;
+    let mut prev_e: Option<i128> = None;
     for (k, (_i, j, linie)) in grupy.iter().enumerate() {
         let mut s = if let Some(pe) = prev_e {
             s_f[k].max(pe + g)
@@ -7642,9 +7669,9 @@ pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
             .min()
             .unwrap_or(s + max_f);
         let dl_tekstu = linie.join(" ").chars().count() as f64;
-        let trzeba = ((zasady.min_dur.max(dl_tekstu / zasady.cps)) * f - 1e-6).ceil() as i64;
+        let trzeba = klatka(((zasady.min_dur.max(dl_tekstu / zasady.cps)) * f - 1e-6).ceil())?;
         let mut e = (s + 1)
-            .max((ws[j - 1].1 * f - 1e-6).ceil() as i64)
+            .max(klatka((ws[j - 1].1 * f - 1e-6).ceil())?)
             .max(s + trzeba)
             .min(limit);
         if let (Some(gr), Some(lim)) = (granica, Some(limit))
@@ -7743,7 +7770,7 @@ pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
             ),
         ]));
     }
-    out
+    Ok(out)
 }
 
 /// `sprawdz_napisy(...)`.
@@ -11043,13 +11070,13 @@ mod testy {
 
     #[test]
     fn test_srt_sec() {
-        assert_eq!(srt_sec("00:01:02,500"), Some(62.5));
+        assert_eq!(srt_sec("00:01:02,500").unwrap(), Some(62.5));
     }
 
     #[test]
     fn test_parse_srt() {
         let s = "1\n00:00:01,000 --> 00:00:02,500\nAla ma\n\n2\n00:00:03,000 --> 00:00:04,000\nKota\n";
-        let out = parse_srt(s, 5000);
+        let out = parse_srt(s, 5000).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].get("text").map(Dane::tekst).unwrap(), "Ala ma");
     }
