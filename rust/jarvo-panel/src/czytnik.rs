@@ -1080,8 +1080,12 @@ fn normalizuj(mut m: Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> 
     };
     let display_metadata = m.get("display_metadata").cloned().unwrap_or(Value::Null);
     let meta_map = meta(&display_metadata);
-    let rodzaj = rodzaj_wiersza(rola_user, m.get("display_kind").unwrap_or(&Value::Null), meta_map.as_ref())
-        .map_or(Value::Null, Value::String);
+    let rodzaj = rodzaj_wiersza(
+        rola_user,
+        m.get("display_kind").unwrap_or(&Value::Null),
+        meta_map.as_ref(),
+    )
+    .map_or(Value::Null, Value::String);
     let meta_wyjscie = meta_map.map_or(Value::Null, Value::Object);
     let aktywny = m.get("active").is_none_or(prawdziwa);
     let skompaktowany = m.get("compacted").is_some_and(prawdziwa);

@@ -75,12 +75,7 @@ impl tower::Service<Request> for Przelot {
 
 /// Warstwa lokalnego frontu: `hq` ma już prefiks i CSRF; tu dostaje ochronę sesji/Host i fallback
 /// do Hermesa.
-pub(crate) fn router(
-    hq: axum::Router,
-    hermes_port: u16,
-    port: u16,
-    klucz: std::sync::Arc<String>,
-) -> axum::Router {
+pub(crate) fn router(hq: axum::Router, hermes_port: u16, port: u16, klucz: std::sync::Arc<String>) -> axum::Router {
     let stan = Arc::new(Stan {
         hermes_port,
         port,

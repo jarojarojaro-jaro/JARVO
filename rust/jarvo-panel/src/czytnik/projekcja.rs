@@ -982,7 +982,10 @@ mod testy {
             "{MERGED_PRIOR_CONTEXT_HEADER}\nsprawdzam <think>x</think>plik\n{MERGED_SUMMARY_DELIMITER}\n{SUMMARY_PREFIX} skrót"
         );
         let wiersz = json!({"role": "assistant", "content": tresc});
-        assert_eq!(projekcja(wiersz.clone())["display_content"], "sprawdzam <think>x</think>plik");
+        assert_eq!(
+            projekcja(wiersz.clone())["display_content"],
+            "sprawdzam <think>x</think>plik"
+        );
         let mut z_komentarzem = wiersz;
         z_komentarzem["codex_message_items"] = json!([{"type": "message", "role": "assistant", "phase": "commentary",
             "content": [{"type": "output_text", "text": "sprawdzam <think>x</think>plik"}]}]);

@@ -2492,7 +2492,6 @@ fn http_json(host: &str, port: i64, sciezka: &str) -> (i64, Option<Value>) {
     (kod, dane)
 }
 
-
 #[cfg(test)]
 mod testy {
     use super::*;

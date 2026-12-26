@@ -20,7 +20,11 @@ impl Ustawienia {
     /// Bez poprawnego adresu dostęp jest wyłączony, a bez poprawnej nazwy nie ma HTTPS.
     pub fn z_mapy(d: &Map<String, Value>) -> Self {
         let tekst = |pole: &str| {
-            let v = d.get(pole).filter(|v| prawdziwa(v)).map(tekst_pythona).unwrap_or_default();
+            let v = d
+                .get(pole)
+                .filter(|v| prawdziwa(v))
+                .map(tekst_pythona)
+                .unwrap_or_default();
             system::py_strip(&v).to_owned()
         };
         let prawda = |pole: &str| matches!(d.get(pole), Some(Value::Bool(true)));
@@ -68,7 +72,18 @@ mod testy {
         for dobry in [" 192.0.2.9 ", "100.64.1.2", "fd7a:115c:a1e0::1", "fe80::1%eth0"] {
             assert!(adres_poprawny(dobry), "{dobry}");
         }
-        for zly in ["", "0.0.0.0", "127.0.0.1", "::1", "::", "224.0.0.1", "192.0.2.9%eth0", "fe80::1%", "fe80::1%a%b", "dom"] {
+        for zly in [
+            "",
+            "0.0.0.0",
+            "127.0.0.1",
+            "::1",
+            "::",
+            "224.0.0.1",
+            "192.0.2.9%eth0",
+            "fe80::1%",
+            "fe80::1%a%b",
+            "dom",
+        ] {
             assert!(!adres_poprawny(zly), "{zly}");
         }
         let dluga = "a".repeat(63);
@@ -77,7 +92,17 @@ mod testy {
         }
         let za_dluga = format!("{dluga}a");
         let za_dlugie = [dluga.as_str(); 4].join(".");
-        for zla in ["", ".", "a..b", "-a", "Dom", "żółw", "a_b", za_dluga.as_str(), za_dlugie.as_str()] {
+        for zla in [
+            "",
+            ".",
+            "a..b",
+            "-a",
+            "Dom",
+            "żółw",
+            "a_b",
+            za_dluga.as_str(),
+            za_dlugie.as_str(),
+        ] {
             assert!(!nazwa_poprawna(zla), "{zla}");
         }
     }

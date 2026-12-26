@@ -130,8 +130,7 @@ async fn uruchom() -> Result<(), String> {
     }
     let hub = strumien::Hub::default();
     let klucz = Arc::new(klucz);
-    let (aplikacja, rejestr, obserwator) =
-        aplikacja(home, klucz.clone(), hub.clone(), hermes_port, adres.port())?;
+    let (aplikacja, rejestr, obserwator) = aplikacja(home, klucz.clone(), hub.clone(), hermes_port, adres.port())?;
     let siec = dostep::uruchom(rejestr.home(), adres.port(), aplikacja.clone(), klucz).await?;
     {
         let mut wyjscie = std::io::stdout().lock();
@@ -665,15 +664,9 @@ mod testy {
         let home = std::env::temp_dir().join(format!("jarvo-panel-test-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).expect("katalog testowy");
-        aplikacja(
-            home,
-            Arc::new(klucz.to_owned()),
-            strumien::Hub::default(),
-            9121,
-            9119,
-        )
-        .expect("uruchomienie panelu")
-        .0
+        aplikacja(home, Arc::new(klucz.to_owned()), strumien::Hub::default(), 9121, 9119)
+            .expect("uruchomienie panelu")
+            .0
     }
 
     async fn zapytaj(app: &Router, pary: &[(&str, &str)]) -> Response {

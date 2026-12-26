@@ -290,12 +290,7 @@ fn doczytaj(
     Ok(Some(stary))
 }
 
-fn pelny(
-    conn: &Connection,
-    sesja_id: &str,
-    kolumny: HashSet<String>,
-    ma_trigger: bool,
-) -> Result<Stan, Blad> {
+fn pelny(conn: &Connection, sesja_id: &str, kolumny: HashSet<String>, ma_trigger: bool) -> Result<Stan, Blad> {
     #[cfg(test)]
     if sesja_id == "s" {
         testy::PELNE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -346,11 +341,7 @@ fn pelny(
 }
 
 /// Sesja z bazy: tylko nowe wiersze, gdy stare się nie zmieniły.
-pub(super) fn czytaj(
-    conn: &Connection,
-    plik: &Path,
-    sesja_id: &str,
-) -> Result<SesjaCzytnika, Blad> {
+pub(super) fn czytaj(conn: &Connection, plik: &Path, sesja_id: &str) -> Result<SesjaCzytnika, Blad> {
     let klucz = (plik.to_owned(), sesja_id.to_owned());
     let wpis = {
         let mut stany = STANY.lock().unwrap_or_else(|e| e.into_inner());

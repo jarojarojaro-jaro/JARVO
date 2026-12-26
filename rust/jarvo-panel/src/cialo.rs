@@ -78,10 +78,7 @@ pub(crate) fn parsuj_json_napisy(bajty: &[u8]) -> Option<Value> {
 }
 
 /// JSON, w którym tokeny `NaN`, `Infinity` i `-Infinity` poza napisami podmienia `zamiana`.
-pub(crate) fn json_z_niefinitami<T: DeserializeOwned>(
-    bajty: &[u8],
-    zamiana: fn(&str) -> &'static str,
-) -> Option<T> {
+pub(crate) fn json_z_niefinitami<T: DeserializeOwned>(bajty: &[u8], zamiana: fn(&str) -> &'static str) -> Option<T> {
     if let Ok(v) = serde_json::from_slice(bajty) {
         return Some(v);
     }
@@ -307,7 +304,10 @@ mod testy {
         assert_eq!(json(&ok, Body::from("[1]"), 4).await.unwrap(), Some(json!([1])));
         assert_eq!(json(&ok, Body::from("[1"), 4).await.unwrap(), None);
         assert_eq!(kod(json(&ok, Body::from("[1,2]"), 4).await), 413);
-        assert_eq!(kod(json(&naglowki("application/json", "5"), Body::empty(), 4).await), 413);
+        assert_eq!(
+            kod(json(&naglowki("application/json", "5"), Body::empty(), 4).await),
+            413
+        );
         assert_eq!(kod(json(&naglowki("text/plain", "2"), Body::empty(), 4).await), 415);
     }
 }

@@ -2633,4 +2633,3 @@ fn waliduj_pierwsza(v: &Value) -> Result<PierwszaDane, String> {
     };
     Ok(PierwszaDane { jezyk })
 }
-

@@ -180,7 +180,9 @@ impl Aplikacje {
                 Ok(tekst) => match serde_json::from_str::<Value>(&tekst) {
                     Ok(v) => {
                         let profil = self.profil(agent);
-                        hq_aplikacje::sprawdz(&v, Some(profil.as_path())).is_empty().then_some(v)
+                        hq_aplikacje::sprawdz(&v, Some(profil.as_path()))
+                            .is_empty()
+                            .then_some(v)
                     }
                     Err(_) => None,
                 },
@@ -989,9 +991,7 @@ async fn trasa_dane(State(stan): State<Arc<Aplikacje>>, request: Request) -> Res
         return odmowa;
     }
     match dane(stan, agent, zrodlo.clone()).await {
-        Ok(j) => {
-            crate::odpowiedz_json(200, &json!({"zrodlo": zrodlo, "dane": j}))
-        }
+        Ok(j) => crate::odpowiedz_json(200, &json!({"zrodlo": zrodlo, "dane": j})),
         Err(b) => odpowiedz_bledu(b),
     }
 }

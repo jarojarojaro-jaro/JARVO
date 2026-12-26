@@ -6,9 +6,7 @@
 //! tej samej wersji, start i samonaprawa serwera przez `jarvo-local-ai`, a plan i Hugging Face mają własną logikę. `router` zwraca też uchwyt
 //! `Lokalne` (Clone) z metodami serwerów, rozmiarów, trybu lekkiego i metryk; ten sam stan widzi `komendy.rs`.
 
-use crate::aplikacja::{
-    czas_teraz, http_status_200, parametr,
-};
+use crate::aplikacja::{czas_teraz, http_status_200, parametr};
 use crate::cialo;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -33,8 +31,8 @@ use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
 use jarvo_install_fleet::envfile::klucz_local_ai;
-use jarvo_logika_instalacji::local_ai::{self, KLUCZ as DOSTAWCA, KLUCZ_ENV};
 use jarvo_logika_instalacji::lekki_profil;
+use jarvo_logika_instalacji::local_ai::{self, KLUCZ as DOSTAWCA, KLUCZ_ENV};
 use jarvo_logika_instalacji::lokalny_instalator::{self, BladL, parsuj_link_hf};
 use jarvo_logika_instalacji::przy_uzyciu;
 use jarvo_logika_instalacji::telefon::karty_w_toku;
@@ -2778,13 +2776,17 @@ mod testy {
             dobry(" 192.168.1.5:8080 ").as_deref(),
             Some("http://192.168.1.5:8080/v1")
         );
-        assert_eq!(
-            dobry("localhost:1234/v1/").as_deref(),
-            Some("http://localhost:1234/v1")
-        );
+        assert_eq!(dobry("localhost:1234/v1/").as_deref(), Some("http://localhost:1234/v1"));
         assert_eq!(dobry("http://[::1]:9000").as_deref(), Some("http://[::1]:9000/v1"));
         assert_eq!(dobry("https://8.8.8.8/api").as_deref(), Some("https://8.8.8.8/api"));
-        for zly in ["", "a b", "ftp://127.0.0.1", "http://u:p@127.0.0.1", "127.0.0.1:1?x=1", "127.0.0.1:99999"] {
+        for zly in [
+            "",
+            "a b",
+            "ftp://127.0.0.1",
+            "http://u:p@127.0.0.1",
+            "127.0.0.1:1?x=1",
+            "127.0.0.1:99999",
+        ] {
             assert!(adres_serwera(zly).is_err_and(|b| b.kod == "zly_adres"), "{zly}");
         }
         assert!(adres_serwera("8.8.8.8:80").is_err_and(|b| b.kod == "adres_zewnetrzny"));

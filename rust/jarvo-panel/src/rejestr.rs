@@ -12,8 +12,8 @@ mod start;
 mod zapis;
 
 use crate::aplikacja::watek_krotki;
-use crate::komendy::{TRYBY_WYBOR, WYSILKI_HERMESA};
 use crate::czytnik;
+use crate::komendy::{TRYBY_WYBOR, WYSILKI_HERMESA};
 use crate::lokalne::PROFIL_LEKKI;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;

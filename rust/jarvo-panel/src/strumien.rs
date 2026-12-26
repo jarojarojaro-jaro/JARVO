@@ -375,12 +375,7 @@ impl Hub {
         wynik
     }
 
-    pub(crate) fn polacz<I, S>(
-        &self,
-        klient: &str,
-        watki: I,
-        od: Option<&str>,
-    ) -> Polaczenie
+    pub(crate) fn polacz<I, S>(&self, klient: &str, watki: I, od: Option<&str>) -> Polaczenie
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,

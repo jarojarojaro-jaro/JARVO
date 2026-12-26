@@ -8,15 +8,11 @@
 //! zasila cache przy starcie i zmianie/wyborze modelu, nigdy w gorącej ścieżce licznika. Tryb rozmowy,
 //! dostawcy lokalni i sekcja „Na tym komputerze” korzystają z uchwytu `crate::lokalne::Lokalne`.
 
-use crate::aplikacja::{
-    CIALO_MAKS, fleet_file, parametr, pary_zapytania,
-};
+use crate::aplikacja::{CIALO_MAKS, fleet_file, parametr, pary_zapytania};
 use crate::cialo;
 use crate::czytnik;
 use crate::lokalne::PROFIL_LEKKI;
-use crate::zapisy::{
-    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, W_KOSZU_EN, W_KOSZU_PL, segment_sciezki,
-};
+use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, W_KOSZU_EN, W_KOSZU_PL, segment_sciezki};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::io::{self, Read, Seek, SeekFrom};

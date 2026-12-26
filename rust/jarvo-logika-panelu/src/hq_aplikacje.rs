@@ -202,9 +202,9 @@ fn sprawdz_polecenie(p: Option<&Value>, gdzie: &str, bledy: &mut Vec<String>, pr
 }
 
 fn sprawdz_sciezka(s: Option<&Value>, gdzie: &str, ma_zrodlo: impl Fn(&str) -> bool, bledy: &mut Vec<String>) {
-    let ok = s.and_then(Value::as_str).is_some_and(|tekst| {
-        SCIEZKA_RE.is_match(tekst) && ma_zrodlo(tekst.split('.').next().unwrap_or_default())
-    });
+    let ok = s
+        .and_then(Value::as_str)
+        .is_some_and(|tekst| SCIEZKA_RE.is_match(tekst) && ma_zrodlo(tekst.split('.').next().unwrap_or_default()));
     if !ok {
         bledy.push(format!(
             "{gdzie}: ścieżka danych „<źródło>.<klucz>…” ze źródła z manifestu"
@@ -356,9 +356,7 @@ pub fn sprawdz(m: &Value, profil: Option<&Path>) -> Vec<String> {
                 bledy.push(format!("{g}: akcja „rozmowa” ma pole, szablon albo zdjęcie"));
             }
         } else if rodzaj == Some("polecenie") {
-            let z_polem = ["pole", "szablon"]
-                .iter()
-                .any(|k| a_obj.get(*k).is_some_and(prawdziwa));
+            let z_polem = ["pole", "szablon"].iter().any(|k| a_obj.get(*k).is_some_and(prawdziwa));
             sprawdz_polecenie(a_obj.get("polecenie"), &g, &mut bledy, profil, z_polem);
             if a_obj.get("zdjecie").is_some_and(prawdziwa) {
                 bledy.push(format!("{g}: zdjęcie idzie tylko do rozmowy"));
@@ -500,7 +498,12 @@ pub fn sprawdz(m: &Value, profil: Option<&Path>) -> Vec<String> {
         if !ksztalt {
             bledy.push("przyrost: {dane, jednostka}".to_owned());
         } else if let Some(p_obj) = p.as_object() {
-            sprawdz_sciezka(p_obj.get("dane"), "przyrost.dane", |z| zrodla.contains_key(z), &mut bledy);
+            sprawdz_sciezka(
+                p_obj.get("dane"),
+                "przyrost.dane",
+                |z| zrodla.contains_key(z),
+                &mut bledy,
+            );
             if let Some(j) = p_obj.get("jednostka") {
                 let ok = j.as_str().is_some_and(|s| (1..=8).contains(&s.chars().count()));
                 if !ok {

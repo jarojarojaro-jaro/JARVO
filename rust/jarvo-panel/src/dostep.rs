@@ -1008,14 +1008,20 @@ fn na_https(req: &Request, sciezka: &str) -> bool {
     if !(metoda == "GET" || metoda == "HEAD") || sciezka.starts_with("/api/") {
         return false;
     }
-    if cialo::naglowek(req.headers(), "x-forwarded-proto").unwrap_or_default().to_lowercase() == "https" {
+    if cialo::naglowek(req.headers(), "x-forwarded-proto")
+        .unwrap_or_default()
+        .to_lowercase()
+        == "https"
+    {
         return false;
     }
     let cel = cialo::naglowek(req.headers(), "sec-fetch-dest").unwrap_or_default();
     if !cel.is_empty() {
         cel == "document"
     } else {
-        cialo::naglowek(req.headers(), "accept").unwrap_or_default().contains("text/html")
+        cialo::naglowek(req.headers(), "accept")
+            .unwrap_or_default()
+            .contains("text/html")
     }
 }
 

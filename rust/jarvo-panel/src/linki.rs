@@ -1679,8 +1679,6 @@ fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
     }
 }
 
-
-
 #[cfg(test)]
 mod testy {
     use super::*;

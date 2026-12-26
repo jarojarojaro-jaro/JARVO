@@ -374,7 +374,8 @@ async fn chatgpt(State(stan): State<Stan>, request: Request) -> Response {
 
 async fn po_podlaczeniu(stan: &Stan, wynik: WynikPodlaczenia) -> Response {
     let stan2 = stan.clone();
-    let gotowosc = match spawn_blocking(move || po_zmianie_mozgu(&stan2.home, &stan2.jarvo_dir, &stan2.api_base)).await {
+    let gotowosc = match spawn_blocking(move || po_zmianie_mozgu(&stan2.home, &stan2.jarvo_dir, &stan2.api_base)).await
+    {
         Ok(g) => g,
         Err(_) => return blad_wewnetrzny(),
     };

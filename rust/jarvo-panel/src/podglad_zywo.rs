@@ -25,9 +25,9 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::get;
+use base64::DecodeError;
 use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, Engine as _, GeneralPurpose, GeneralPurposeConfig};
-use base64::DecodeError;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use futures_util::future::poll_fn;
@@ -37,8 +37,8 @@ use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji};
 use jarvo_logika_instalacji::pobieracz;
+use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji};
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Number, Value};
@@ -2676,7 +2676,11 @@ mod testy {
     #[test]
     fn klatka_base64_w_wierszach_i_bez_wypelnienia() {
         for tekst in ["/9j/4AA=", "/9j/\r\n4A A=\n", "/9j/4AA"] {
-            assert_eq!(base64_dekoduj(tekst).as_deref(), Ok(&[0xff, 0xd8, 0xff, 0xe0, 0x00][..]), "{tekst}");
+            assert_eq!(
+                base64_dekoduj(tekst).as_deref(),
+                Ok(&[0xff, 0xd8, 0xff, 0xe0, 0x00][..]),
+                "{tekst}"
+            );
         }
         assert_eq!(base64_dekoduj("/9j-"), Err("zły znak base64".to_owned()));
         assert_eq!(base64_dekoduj("/9j/4"), Err("złe wypełnienie base64".to_owned()));

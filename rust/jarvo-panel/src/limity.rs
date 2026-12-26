@@ -825,13 +825,20 @@ fn miesiac(slowo: &str) -> Option<u32> {
         return Some(i as u32 + 1);
     }
     let dlugosc = s.chars().count();
-    MIESIACE.iter().enumerate()
-        .map(|(i, m)| (2.0 * wspolne_litery(m, &s) as f64 / (m.len() + dlugosc) as f64, *m, i as u32 + 1))
+    MIESIACE
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            (
+                2.0 * wspolne_litery(m, &s) as f64 / (m.len() + dlugosc) as f64,
+                *m,
+                i as u32 + 1,
+            )
+        })
         .filter(|(podobne, _, _)| *podobne >= 0.6)
         .max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)))
         .map(|(_, _, numer)| numer)
 }
-
 
 fn rok_lokalny(teraz: f64) -> i32 {
     let sekundy = teraz.floor() as i64;

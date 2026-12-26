@@ -4,9 +4,7 @@
 //! klucz panelu i globalny CSRF zapisu. Wysyłka trafia do kolejki silnika rozmów w bazie `hq_rozmowy`
 //! (`wpisy` + `przebiegi`), odbiera ją oddzielny dyspozytor.
 
-use crate::aplikacja::{
-    CIALO_MAKS, bez_tresci, fleet_file, pole_z, watek_krotki,
-};
+use crate::aplikacja::{CIALO_MAKS, bez_tresci, fleet_file, pole_z, watek_krotki};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
@@ -795,7 +793,11 @@ fn tempo_klucz(naglowki: &HeaderMap, rodzaj: &str) -> String {
     format!("{rodzaj}:{}", &sha256_hex(cookie.as_bytes())[..16])
 }
 
-pub(crate) fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap, rodzaj: &str) -> Result<TempoGuard, Response> {
+pub(crate) fn rezerwuj_tempo(
+    tempo: &Arc<Mutex<TempoStan>>,
+    naglowki: &HeaderMap,
+    rodzaj: &str,
+) -> Result<TempoGuard, Response> {
     let granice = if rodzaj == "watek" {
         TEMPO_WATKOW
     } else {
