@@ -14,7 +14,10 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod pytania;
 mod rezygnacja;
+
+pub use pytania::{karta_z_pytania, na_karcie, popraw_jednostki, prosi, rozstrzyga, termin_pytania};
 
 pub use rezygnacja::cos_odpuszcza;
 use rezygnacja::odpuszcza;
@@ -273,7 +276,7 @@ static ALBO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^czy\b.*\sczy\s
 /// Słowa agentów, których właściciel nie używa, i dni względem chwili pisania: karta stoi dłużej niż jeden dzień.
 static OBCE_SLOWA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|h?capt?ch\w*|ping\w*|sum\w* kontroln\w*|console|narzędzi\w* telefonu|ekran\w* .{0,20}zablokowan\w*|(?:zablokow|blokow|blokad|blokuj)\w* .{0,12}ekran\w*|telefony (?:są )?zablokowan\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|token\w*|url|deadline\w*|username|open build|vps|ssh|api|sdk)\b|[—–]|/home/",
+        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|h?capt?ch\w*|ping\w*|sum\w* kontroln\w*|console|narzędzi\w* telefonu|ekran\w* .{0,20}zablokowan\w*|(?:zablokow|blokow|blokad|blokuj)\w* .{0,12}ekran\w*|telefony (?:są )?zablokowan\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|url|deadline\w*|username|open build|vps|ssh|api|sdk)\b|[—–]|/home/",
     )
     .expect("stały wzorzec")
 });

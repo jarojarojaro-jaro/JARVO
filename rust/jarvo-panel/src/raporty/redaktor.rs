@@ -172,6 +172,15 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
             &w.dopiski,
             w.tlo.zasada_ogolna(),
         )?;
+        for (_, k) in &mut wynik.karty {
+            let zrodla: Vec<&str> = k
+                .zrodla
+                .iter()
+                .filter_map(|z| w.pelne.get(z))
+                .map(String::as_str)
+                .collect();
+            red::popraw_jednostki(k, &zrodla);
+        }
         // straty na papierze to nie jego pieniądze
         wynik
             .karty
@@ -859,6 +868,24 @@ impl Archiwum {
         Ok(blad)
     }
 
+    /// Rozmówcy, którymi są sesje omp (Operator, Kernel): ich pomocnicy kończą dziesiątki prac dziennie.
+    pub(super) fn profile_omp(&self) -> Vec<String> {
+        let odczyt = || -> rusqlite::Result<Vec<String>> {
+            let db = do_odczytu(&self.plik.with_file_name("rozmowy.db"))?;
+            let mut stmt = db.prepare("SELECT cel FROM rozmowcy WHERE zaplecze = 'omp'")?;
+            stmt.query_map([], |r| r.get(0))?.collect()
+        };
+        odczyt().unwrap_or_default()
+    }
+
+    /// Bez kart, które powstały z samych końców prac pomocników, zanim te przestały być wpisami.
+    fn bez_prac_omp(&self, wszystkie: &mut Vec<(Sprawa, f64)>) {
+        if wszystkie.iter().any(|(s, _)| techniczna(&s.karta)) {
+            let omp = self.profile_omp();
+            wszystkie.retain(|(s, _)| !(techniczna(&s.karta) && omp.contains(&s.karta.profil)));
+        }
+    }
+
     /// Lista i brief czytają też rozmowy i stan prac, a te potrafią czekać na zapis. Mają więc własne połączenie, żeby
     /// reszta panelu nie stała za ich blokadą; ta służy tylko założeniu bazy.
     fn do_czytania(&self) -> Result<Connection, BladArchiwum> {
@@ -876,6 +903,7 @@ impl Archiwum {
         let polaczenie = self.do_czytania()?;
         let db = &*polaczenie.unchecked_transaction()?;
         let mut wszystkie = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
+        self.bez_prac_omp(&mut wszystkie);
         let (brief, nieprzejrzane) = self.briefy(db, teraz)?;
         let na_rano = self.na_rano(db, teraz)?;
         let bylo = wszystkie.len();
@@ -962,8 +990,8 @@ impl Archiwum {
         wynik["ulozone_at"] = json!(ulozone_at(db)?);
         let (razem, powtorki): (i64, i64) = db.query_row(
             "SELECT COUNT(*), COALESCE(SUM(l.los = 'powtorka'), 0) FROM raporty r LEFT JOIN losy l ON l.raport_id = r.id \
-             WHERE r.ts >= ? AND r.ts <= ?",
-            [super::granice_dnia(teraz).0, teraz],
+             WHERE r.ts >= ? AND r.ts <= ? AND NOT (r.rodzaj = 'praca' AND r.profil IN (SELECT value FROM json_each(?)))",
+            params![super::granice_dnia(teraz).0, teraz, json!(self.profile_omp()).to_string()],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         wynik["brief"] = brief;
@@ -988,6 +1016,11 @@ pub(super) enum Akcja {
     Przywroc,
     /// Załatwione i żadnych podobnych na wierzchu.
     Wycisz,
+}
+
+/// Karta z samych końców prac.
+fn techniczna(k: &Karta) -> bool {
+    !k.zrodla.is_empty() && k.zrodla.iter().all(|z| z.starts_with("praca/"))
 }
 
 /// Temat z „Nie pokazuj takich spraw” słowami dla modelu.
@@ -1271,7 +1304,9 @@ impl Archiwum {
     pub(super) fn nieobejrzane(&self, db: &Connection) -> Result<i64, BladArchiwum> {
         let teraz = self.zegar();
         let na_rano = self.na_rano(db, teraz)?;
-        let nowe = sprawy(db, teraz - PAMIEC_SPRAW_S)?
+        let mut wszystkie = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
+        self.bez_prac_omp(&mut wszystkie);
+        let nowe = wszystkie
             .iter()
             .filter(|(s, _)| !na_rano(s))
             .filter(|(s, obejrzana)| s.zmieniona > *obejrzana && red::miejsce(s, teraz) == Miejsce::Wierzch)

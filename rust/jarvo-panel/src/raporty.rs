@@ -436,7 +436,9 @@ impl Archiwum {
     }
 
     fn rodzaje(&self, db: &Connection) -> Result<Value, BladArchiwum> {
+        let omp = self.profile_omp();
         struct Grupa {
+            techniczny: bool,
             klucz: String,
             rodzaj: String,
             nazwa: String,
@@ -460,13 +462,16 @@ impl Archiwum {
             for w in wiersze {
                 let (profil, rodzaj, liczba, ostatni) = w?;
                 let klucz = grupa_raportu(&profil, &rodzaj);
+                let techniczny = rodzaj == "praca" && omp.contains(&profil);
                 if let Some(g) = grupy.iter_mut().find(|g| g.klucz == klucz) {
+                    g.techniczny &= techniczny;
                     g.liczba += liczba;
                     if ostatni > g.ostatni {
                         g.ostatni = ostatni;
                     }
                 } else {
                     grupy.push(Grupa {
+                        techniczny,
                         nazwa: nazwa_raportu(&profil, &rodzaj),
                         rodzaj: klucz.clone(),
                         klucz,
@@ -485,10 +490,19 @@ impl Archiwum {
                 m.insert("nazwa".to_owned(), Value::String(g.nazwa));
                 m.insert("liczba".to_owned(), Value::from(g.liczba));
                 m.insert("ostatni".to_owned(), Value::from(g.ostatni));
+                m.insert("techniczny".to_owned(), Value::Bool(g.techniczny));
                 Value::Object(m)
             })
             .collect();
         Ok(Value::Array(out))
+    }
+
+    /// Końce prac pomocników sesji omp z czasu, gdy jeszcze były wpisami: widać je dopiero po wybraniu ich filtra.
+    fn bez_technicznych(&self) -> (String, Vec<SqlValue>) {
+        (
+            "NOT (rodzaj = 'praca' AND profil IN (SELECT value FROM json_each(?)))".to_owned(),
+            vec![SqlValue::Text(serde_json::json!(self.profile_omp()).to_string())],
+        )
     }
 
     fn filtr_rodzaju(rodzaj: &str) -> (String, Vec<SqlValue>) {
@@ -824,11 +838,12 @@ impl Archiwum {
             let db = self.baza(&mut wewn.db)?;
             let mut gdzie: Vec<String> = Vec::new();
             let mut arg: Vec<SqlValue> = Vec::new();
-            if let Some(r) = rodzaj.filter(|r| !r.is_empty()) {
-                let (war, w_arg) = Self::filtr_rodzaju(r);
-                gdzie.push(war);
-                arg.extend(w_arg);
-            }
+            let (warunek, tyl) = match rodzaj.filter(|r| !r.is_empty()) {
+                Some(r) => Self::filtr_rodzaju(r),
+                None => self.bez_technicznych(),
+            };
+            gdzie.push(warunek.clone());
+            arg.extend(tyl.iter().cloned());
             if let Some(p) = przed {
                 gdzie.push("ts < ?".to_owned());
                 arg.push(SqlValue::Real(p));
@@ -838,10 +853,8 @@ impl Archiwum {
                 arg.push(SqlValue::Real(o));
             }
             let mut sql = String::from(WYBOR);
-            if !gdzie.is_empty() {
-                sql.push_str(" WHERE ");
-                sql.push_str(&gdzie.join(" AND "));
-            }
+            sql.push_str(" WHERE ");
+            sql.push_str(&gdzie.join(" AND "));
             sql.push_str(" ORDER BY ts DESC, id DESC LIMIT ?");
             arg.push(SqlValue::Integer(limit + 1));
             let wiersze = self.wiersze(db, &sql, &arg)?;
@@ -850,16 +863,9 @@ impl Archiwum {
             let nieprzeczytane = self.nieobejrzane(db)?;
             let mut sasiedzi: Vec<(&'static str, Value)> = Vec::new();
             if let Some(o) = od {
-                let (warunek, tyl) = match rodzaj.filter(|r| !r.is_empty()) {
-                    Some(r) => {
-                        let (w, a) = Self::filtr_rodzaju(r);
-                        (format!(" AND {w}"), a)
-                    }
-                    None => (String::new(), Vec::new()),
-                };
                 let mut arg_pop = vec![SqlValue::Real(o)];
                 arg_pop.extend(tyl.iter().cloned());
-                let sql_pop = format!("SELECT MAX(ts) FROM raporty WHERE ts < ?{warunek}");
+                let sql_pop = format!("SELECT MAX(ts) FROM raporty WHERE ts < ? AND {warunek}");
                 let poprzedni: Option<f64> =
                     db.query_row(&sql_pop, rusqlite::params_from_iter(arg_pop.iter()), |r| r.get(0))?;
                 sasiedzi.push((
@@ -872,7 +878,7 @@ impl Archiwum {
                 if let Some(p) = przed {
                     let mut arg_nas = vec![SqlValue::Real(p)];
                     arg_nas.extend(tyl);
-                    let sql_nas = format!("SELECT MIN(ts) FROM raporty WHERE ts >= ?{warunek}");
+                    let sql_nas = format!("SELECT MIN(ts) FROM raporty WHERE ts >= ? AND {warunek}");
                     let nastepny: Option<f64> =
                         db.query_row(&sql_nas, rusqlite::params_from_iter(arg_nas.iter()), |r| r.get(0))?;
                     sasiedzi.push((
@@ -910,7 +916,8 @@ impl Archiwum {
     }
 
     pub(crate) fn kalendarz(&self, od: f64, do_: f64) -> Result<Value, BladArchiwum> {
-        let (wpisy, rodzaje, briefy) = {
+        let omp = self.profile_omp();
+        let (wpisy, rodzaje, briefy, ostatni_brief) = {
             let mut wewn = self.blokada();
             if wewn.db.is_none() && !self.plik.exists() {
                 let mut m = Map::new();
@@ -943,11 +950,18 @@ impl Archiwum {
                     m.insert("rodzaj".to_owned(), Value::String(grupa_raportu(&profil, &rodzaj)));
                     m.insert("nowy".to_owned(), Value::Bool(ts > granica));
                     m.insert("blad".to_owned(), Value::Bool(blad != 0));
+                    let techniczny = rodzaj == "praca" && omp.contains(&profil);
+                    m.insert("techniczny".to_owned(), Value::Bool(techniczny));
                     wpisy.push(Value::Object(m));
                 }
             }
             let rodzaje = self.rodzaje(db)?;
-            (wpisy, rodzaje, Self::dni_briefow(db, od, do_)?)
+            (
+                wpisy,
+                rodzaje,
+                Self::dni_briefow(db, od, do_)?,
+                Self::ostatni_brief(db)?,
+            )
         };
         let najnowszy = rodzaje
             .as_array()
@@ -958,6 +972,7 @@ impl Archiwum {
         let mut wynik = Map::new();
         wynik.insert("wpisy".to_owned(), Value::Array(wpisy));
         wynik.insert("briefy".to_owned(), Value::Array(briefy));
+        wynik.insert("ostatni_brief".to_owned(), Value::from(ostatni_brief));
         wynik.insert("rodzaje".to_owned(), rodzaje);
         wynik.insert("najnowszy".to_owned(), najnowszy);
         Ok(Value::Object(wynik))
@@ -1000,7 +1015,10 @@ fn do_widoku(w: &Wiersz, granica: f64) -> Value {
     m.insert("nowy".to_owned(), Value::Bool(w.ts > granica));
     m.insert(
         "sedno".to_owned(),
-        s.get("sedno").cloned().unwrap_or_else(|| Value::String(String::new())),
+        streszczenie::skrot_wyniku(&w.tekst)
+            .map(Value::String)
+            .or_else(|| s.get("sedno").cloned())
+            .unwrap_or_else(|| Value::String(String::new())),
     );
     m.insert(
         "punkty".to_owned(),
