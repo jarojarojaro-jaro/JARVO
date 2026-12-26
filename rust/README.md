@@ -59,7 +59,7 @@ Wspólne operacje importuj z `jarvo_fundament`:
 
 * `sciezki::uklad` wyznacza katalogi instalacji z `otoczenie::Proces` lub przekazanego słownika.
 * `jarvo_fundament::sciezka` łączy ścieżki i wyznacza rodzica, nazwę oraz ścieżkę względną, a `system` obsługuje różnice systemów.
-* `jarvo_fundament::usun_drzewo` sprawdza przerwanie przy każdym wpisie. Dowiązania i junction usuwa bez wchodzenia do celu. Tylko przy sprzątaniu archiwum na Windows może zdjąć atrybut tylko do odczytu ze zwykłego pliku.
+* `jarvo_fundament::usun_drzewo` sprawdza przerwanie przy każdym wpisie. Dowiązania i junction usuwa bez wchodzenia do celu. Tylko przy sprzątaniu archiwum na Windows może zdjąć atrybut tylko do odczytu z pliku albo katalogu.
 * `przenosne::zapisz_atomowo` zapisuje prywatny plik z synchronizacją, `zapisz_tekst` zachowuje podany tryb, a `zapisz_program` obsługuje zajęty plik wykonywalny.
 * `przenosne::Zamek` blokuje plik do zwolnienia lub końca życia blokady, `zajety` rozpoznaje konflikt, a `chron` ustawia dostęp właściciela.
 * `jarvo_fundament::proces::wynik` uruchamia polecenie z limitem i przerwaniem całego drzewa, a `strumien` przekazuje oczyszczone wiersze do logu.
