@@ -179,7 +179,7 @@ fn int_z_wartosci(v: &Value) -> Result<i128, Blad> {
     }
 }
 
-/// `url_odpisu(krs, rejestr)` z wartości JSON: `int(krs)` i format `:010d`.
+/// Adres odpisu z wartości JSON: numer KRS jako liczba dopełniona zerami do 10 cyfr.
 pub(crate) fn url_odpisu_wartosc(krs: &Value, rejestr: &Value) -> Result<String, Blad> {
     let numer = int_z_wartosci(krs)?;
     Ok(format!(

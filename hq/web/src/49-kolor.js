@@ -34,7 +34,7 @@ const ED_KOLOR_LOOK_SILA = 0.35;
 const kolorR4 = (v) => Math.floor(v * 10000 + 0.5) / 10000;
 const kolorObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
-// float(v) z Pythona ograniczony do lo…hi; zły zapis i nieskończoność = d (edytor._num)
+// float(v) z Pythona ograniczony do lo…hi; zły zapis i nieskończoność = d (num w rust/jarvo-panel/src/kolor/py.rs)
 function kolorNum(v, lo, hi, d) {
   const x = typeof v === "number" || typeof v === "boolean" ? +v
     : typeof v === "string" && /^\s*[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\s*$/i.test(v) ? +v : NaN;

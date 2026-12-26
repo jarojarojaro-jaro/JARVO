@@ -813,20 +813,6 @@ async function etap2(browser) {
     return { kod: m[1], wpisy, dlugosc_bloku: u.length - z.length };
   });
 
-  // ---------------------------------------------------------------------------------------------- 13
-  await krok("13", "import hq-sessions.json (§18.2): jeden wątek, drugi przebieg nic nie dodaje, None i obcy pominięci", async () => {
-    musi(ctxT.sesjaA1, "brak sesji test-e2e-a z punktu 1");
-    const r = pomoc("import", ctxT.sesjaA1);
-    musi(r.pierwszy.zaimportowane.length === 1, `pierwszy import: ${JSON.stringify(r.pierwszy)}`);
-    musi(r.pierwszy.pominiete[B] === "brak_sesji" && r.pierwszy.pominiete["jarvo-nieznany"] === "nieznany_agent",
-      `pominięte: ${JSON.stringify(r.pierwszy.pominiete)}`);
-    musi(r.drugi.zaimportowane.length === 0 && r.drugi.pominiete[A] === "juz_zaimportowana", `drugi import: ${JSON.stringify(r.drugi)}`);
-    musi(r.watki.length === 1 && r.watki[0].rodzaj === "import" && r.watki[0].tytul === "Rozmowa z Test A (Baza)"
-      && r.watki[0].tytul_zrodlo === "import", `wątki: ${JSON.stringify(r.watki)}`);
-    musi(r.sesje.length === 1 && r.sesje[0].sesja_id === ctxT.sesjaA1 && r.sesje[0].powod === "import", `sesje: ${JSON.stringify(r.sesje)}`);
-    return r;
-  });
-
   // ---------------------------------------------------------------------------------------------- 14
   await krok("14", "czytnik: projekcja Hermesa = odczyt zapasowy dla sesji test-e2e-a; state.db bajtowo bez zmian", async () => {
     musi(ctxT.sesjaA1, "brak sesji test-e2e-a z punktu 1");

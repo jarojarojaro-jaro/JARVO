@@ -20,7 +20,7 @@ function zmRowne(a, b) {
 }
 // Bieżąca wartość `cur` po zmianie wzor → cel, bez ruszania późniejszych poprawek: słownik pole po polu (pole, które
 // zmiana zmieniła, a od tamtej pory nikt go nie zmienił, bierze `cel`; reszta zostaje z `cur`), inna wartość w całości,
-// gdy bieżąca jest jeszcze równa `wzor`; undefined = klucza nie ma. Bliźniak edytor._scal.
+// gdy bieżąca jest jeszcze równa `wzor`; undefined = klucza nie ma. Bliźniak scal z rust/jarvo-panel/src/media.rs.
 function zmScal(cur, cel, wzor) {
   if (zmSlownik(cur) && zmSlownik(cel) && zmSlownik(wzor)) {
     const out = { ...cur };
@@ -78,8 +78,8 @@ function zmKlucz(d, k, f, w) {
 // Projekt z nałożonym fragmentem zmiany (zm.przed = jak przed zmianą, zm.po = jak po niej): zmieniony element
 // podmieniony w miejscu, usunięty znika, brakujący wraca za swoim poprzednikiem; elementy spoza fragmentu zostają
 // na miejscu; klucz „typo.bloki” to bloki typografii po id. Z `wzor` (drugi fragment: zm.po przy podglądzie Przed)
-// zmieniają się tylko pola, których od tej zmiany nikt nie poprawił. Bliźniak edytor.zmiana_zastosuj (ten sam wynik,
-// test w tests/test_edytor_recenzja.py).
+// zmieniają się tylko pola, których od tej zmiany nikt nie poprawił. Bliźniak zmiana_zastosuj z rust/jarvo-panel/src/media.rs
+// (ten sam wynik, test w tests/test_edytor_recenzja.py).
 function zmianaStan(P, frag, wzor) {
   const out = { ...P };
   for (const [k, f] of Object.entries(frag || {})) {

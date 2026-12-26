@@ -133,7 +133,7 @@ impl<E> BladWywolania<E> {
     }
 }
 
-/// Wynik `wiedza_cli.wdroz_flote`: zainstalowani agenci i zrestartowane usługi.
+/// Wynik wdrożenia floty: zainstalowani agenci i zrestartowane usługi.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WynikWdrozenia {
     pub agenci: Vec<String>,

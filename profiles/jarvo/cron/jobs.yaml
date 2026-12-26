@@ -1,7 +1,7 @@
 # Rutyny Jarva. jarvo skrypt build zamienia ten plik na cron/jobs.json przez API crona Hermesa.
 # `id` musi być stały (aktualizacje dystrybucji scalają zadania po id). Harmonogramy w strefie
 # z config.yaml (timezone). Z dystrybucji zadania instalują się wstrzymane i włączają się same, gdy mózg jest
-# podłączony (rust/jarvo-logika-wiedzy/src/wiedza_cli.rs wlacz_po_mozgu); właściciel wyłącza je i włącza poleceniem `jarvo rutyny off|on`.
+# podłączony (rust/jarvo-nadzorca/src/wiedza.rs wlacz_po_mozgu); właściciel wyłącza je i włącza poleceniem `jarvo rutyny off|on`.
 # Głęboko myśli tylko przegląd tygodnia (wnioski, lekcje). Patrol i brief: płytkie myślenie, bo skrypt już zebrał dane;
 # model zostaje modelem Jarva (przypięty tu nie poszedłby za zmianą modelu w panelu). Świeżość wiedzy bez modelu (no_agent).
 # Token ROUTINE_DELIVER (jarvo skrypt build) = `local`: Hermes zapisuje raport w cron/output/<id>/, panel dodaje go do

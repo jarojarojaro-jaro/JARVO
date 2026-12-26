@@ -989,7 +989,7 @@ impl Serwer {
         self.adres.clone()
     }
 
-    /// Obsługuje połączenia do `shutdown` albo `server_close`; `przerwanie` sprawdzane w każdym obiegu.
+    /// Obsługuje połączenia, aż `przerwanie`, sprawdzane w każdym obiegu, zwróci błąd (w testach kończy też `shutdown`).
     pub fn serve_forever(&self, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
         {
             let mut pracuje = self.pracuje.lock().unwrap_or_else(|e| e.into_inner());

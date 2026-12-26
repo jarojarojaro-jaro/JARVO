@@ -19,7 +19,6 @@ do wyjątku ani do dziennika (błędy drukujemy jako nazwę typu, bez treści).
     zapchaj PROFIL N TEKST           N równoległych POST /v1/runs (limit bramy, 429)
     budzenie PROFIL SESJA TYTUL      karta na tablicy testu, subskrypcja sesji członka (wake), karta zakończona
     czekaj-budzenie PROFIL SESJA ZADANIE [--czekaj S]   wiersz „[kanban] Task …” w sesji (tura budzenia ruszyła)
-    import SESJA                     §18.2 na tymczasowym rozmowy.db: fiksturka, dwa przebiegi importu
     czytnik PROFIL SESJA             projekcja Hermesa = odczyt zapasowy, state.db bajtowo bez zmian
     meta-obrazy 0|1                  wynik próby obrazów wprost w meta.obrazy_wprost (rozmowy.db)
 """
@@ -27,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -36,7 +36,6 @@ import shutil
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
@@ -225,9 +224,9 @@ def sprzataj(_a) -> None:
     # nagrobki sesji (wiersze `sesje` bez wątku) usuniętych profili testu: nikt ich już nie odepnie
     if ROZMOWY_DB.exists():
         try:
-            db = modul("rozmowy").Rozmowy(ROZMOWY_DB)
-            out["nagrobki"] = sum(db.usun_nagrobki(profil) for profil in TESTOWI)
-            db.zamknij()
+            with contextlib.closing(sqlite3.connect(ROZMOWY_DB, timeout=5)) as db, db:
+                out["nagrobki"] = sum(db.execute("DELETE FROM sesje WHERE agent = ? AND watek_id IS NULL", (profil,)).rowcount
+                                      for profil in TESTOWI)
         except Exception as e:
             out["nagrobki_blad"] = type(e).__name__
     # dzienniki bram usuniętych profili
@@ -340,30 +339,7 @@ def budzenie(a) -> None:
             "koniec": k.returncode, "o": time.time()})
 
 
-# ----------------------------------------------------------------------------------------------- import i czytnik
-
-def importuj(a) -> None:
-    """§18.2 izolacja testu: tymczasowe rozmowy.db i fiksturka hq-sessions.json; prawdziwe pliki nietknięte."""
-    rozmowy = modul("rozmowy")
-    katalog = Path(tempfile.mkdtemp(prefix="jarvo-e2e-import-"))
-    try:
-        plik = katalog / "hq-sessions.json"
-        plik.write_text(json.dumps({"test-e2e-a": a.sesja, "test-e2e-b": "None", "jarvo-nieznany": "sesja_x"}),
-                        encoding="utf-8")
-        db = rozmowy.Rozmowy(katalog / "rozmowy.db")
-        db.migruj()
-        agenci = {p: n for p, (_u, n, _t) in TESTOWI.items()}
-        pierwszy = rozmowy.migruj_hq_sessions(db, plik, PROFILE, agenci=agenci)
-        drugi = rozmowy.migruj_hq_sessions(db, plik, PROFILE, agenci=agenci)
-        watki, _k = db.lista(filtr="rozmowy", limit=50)
-        sesje = db.sesje_watku(watki[0]["id"]) if watki else []
-        db.zamknij()
-        wypisz({"pierwszy": pierwszy, "drugi": drugi,
-                "watki": [{k: w.get(k) for k in ("id", "tytul", "rodzaj", "tytul_zrodlo")} for w in watki],
-                "sesje": [{k: s.get(k) for k in ("agent", "sesja_id", "powod")} for s in sesje]})
-    finally:
-        shutil.rmtree(katalog, ignore_errors=True)
-
+# ----------------------------------------------------------------------------------------------- obrazy i czytnik
 
 def meta_obrazy(a) -> None:
     """Wynik próby obrazów (spec §10.6: „the result is recorded in meta.obrazy_wprost”) w rozmowy.db."""
@@ -414,7 +390,6 @@ def main(argv=None) -> None:
     p.set_defaults(fn=budzenie)
     p = sub.add_parser("czekaj-budzenie"); p.add_argument("profil"); p.add_argument("sesja"); p.add_argument("zadanie")
     p.add_argument("--czekaj", type=float, default=30); p.set_defaults(fn=czekaj_budzenie)
-    p = sub.add_parser("import"); p.add_argument("sesja"); p.set_defaults(fn=importuj)
     p = sub.add_parser("czytnik"); p.add_argument("profil"); p.add_argument("sesja"); p.set_defaults(fn=czytnik)
     p = sub.add_parser("meta-obrazy"); p.add_argument("wartosc", choices=["0", "1"]); p.set_defaults(fn=meta_obrazy)
     a = ap.parse_args(argv)

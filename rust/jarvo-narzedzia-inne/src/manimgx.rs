@@ -12,11 +12,7 @@
 //! `<dane>/jarvo/cache/manimgx`, i zwraca jego kod wyjścia. Katalog pliku z `render -o` zakłada przed renderem
 //! (ManimGX sam tego nie robi).
 //!
-//! Program w `<program>/bin-floty` zakłada `zainstaluj(bin_floty, python)` (krok „Programy floty” instalatora, Python
-//! 3.13 z instalacji): na Windows `manimgx.exe` = launcher distlib z koła pip tego Pythona, wiersz #! i ten moduł w
-//! zipie jako __main__.py; na macOS i Linuksie dwa wiersze sh i ten sam zip (`program`). Bez .cmd: cmd.exe
-//! przetwarzałby argumenty po swojemu. Program w zipie nie importuje pakietu jarvo z siebie: kod Jarva bierze z
-//! JARVO_REPO albo `<program>/current.json`. Sama biblioteka standardowa.
+//! Program w `<program>/bin-floty` zakłada `przygotuj_manimgx` z `jarvo-bin-floty` (krok „Programy floty” instalatora).
 
 use std::ffi::OsStr;
 #[cfg(test)]

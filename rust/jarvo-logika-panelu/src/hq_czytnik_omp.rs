@@ -341,7 +341,7 @@ struct Blok {
     tekst: String,
     klucz: Option<String>,
 }
-/// `bloki_obwiedni` w postaci rdzenia: bez nagłówków jeden blok `terminal`.
+/// Bloki obwiedni tekstu; bez nagłówków jeden blok `terminal`.
 fn bloki_obwiedni_dane(tekst: &str) -> Vec<Blok> {
     let lista = naglowki(tekst);
     if lista.is_empty() {

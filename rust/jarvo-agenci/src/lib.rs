@@ -161,7 +161,7 @@ fn lista_napisow(v: Option<&Value>) -> Vec<String> {
     }
 }
 
-/// `wiedza_cli.wdroz_flote(u, ot)`: build i instalacja floty, potem restart usług przez nadzorcę.
+/// Build i instalacja floty, potem restart usług przez nadzorcę.
 fn wdroz_flote(u: &Uklad, env: &HashMap<String, String>) -> Result<WynikWdrozenia, Blad> {
     let baza = env_value(env);
     let srod = jarvo_logika_instalacji::srodowisko::srodowisko(u, &baza, None, None, None)?;

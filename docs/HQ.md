@@ -418,10 +418,9 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   kluczu grade'u, pliku i chwili; klatka filmu dekodowana raz na plik i chwilę do surowego `gbrp16le` w katalogu
   tymczasowym, `_kolor_zrodlo`, z niej liczone miniatury, podgląd i scopes), `/edit/kolor-scopes` (PNG z
   `edytor.kolor_scopes_vf`), `/edit/kolor-pomiar`,
-  `/edit/kolor-auto`, `/edit/kolor-dopasuj`, `/edit/kolor-naucz`. Pomiar, Auto, dopasowanie i nauka to `jarvo skrypt kolor`
-  Wideografa (`<HERMES_HOME>/profiles/jarvo-wideo/scripts`) Pythonem narzędzi z numpy (`JARVO_TOOLS_PYTHON`, w obrazie
-  `/opt/jarvo/venv/bin/python`); bez niego Auto idzie starą drogą (`signalstats`, suwaki jasności, kontrastu
-  i nasycenia, `edytor.kolor_z_pomiaru`), a pomiar, dopasowanie i nauka są wyłączone z powodem na stronie. Wideograf:
+  `/edit/kolor-auto`, `/edit/kolor-dopasuj`, `/edit/kolor-naucz`. Pomiar, Auto, dopasowanie i naukę liczy panel
+  (`rust/jarvo-panel/src/kolor/pomiar.rs`) tymi samymi obliczeniami co `jarvo skrypt kolor` (`kolor_math.rs`); klatki
+  czyta ffmpeg. Wideograf:
   `jarvo skrypt projekt kolor <film> <id>|--wszystkie [--grade g.json] [--look nazwa --sila] [--styl] [--auto] [--usun]
   [--podglad]` i `jarvo skrypt kolor` (skill `kolor`).
 - **Czysty głos** (jak „Redukcja szumów” i „Wzmocnienie głosu” w CapCut): w ustawieniach dźwięku klipu i każdego
@@ -674,11 +673,6 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   (`sprzataj`, raz dziennie); sesje Hermesa nigdy nie są usuwane, a rodowód sesji i karty zostają jako nagrobki
   (`watek_id = NULL`), przypięte sesje silnik wtedy odpina.
   **Szkice** wiadomości nie mają tabeli na serwerze: trzyma je przeglądarka (`localStorage`, na wątek).
-- **Import starych rozmów Bazy.** `migruj_hq_sessions` czyta `/opt/data/jarvo/state/hq-sessions.json`
-  (`{agent: id sesji}`) przy każdym starcie silnika i robi z każdej sesji wątek `import` (tytuł „Rozmowa z <agent>
-  (Baza)”, aktywność z ostatniej aktywności sesji w Hermesie). Idempotentny po sesji (tabela `sesje`); pomija puste i „None”, agentów spoza
-  floty, złe ścieżki, sesje bez wiersza w state.db i bez wiadomości właściciela. Plik i state.db zostają bez zmian,
-  sesji w Hermesie nie przemianowujemy.
 - **Czytnik sesji** (`czytnik.rs`). Oś czasu wątku czyta wiersze sesji ze state.db profilu, zawsze tylko do
   odczytu. Główna droga to projekcja Hermesa (`SessionDB(read_only=True).get_messages(…, include_compacted=True)`
   i `_project_for_display`, to samo co `GET /api/sessions/{id}/messages`): kolejność po `display_order`/id, jedna
@@ -759,7 +753,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   `silnik: awaria` w `/health` i w `hello` strumienia. Hak `zahacz_uvicorn` owija `uvicorn.Server.handle_exit`, żeby
   sygnał zamknięcia od razu kończył otwarte strumienie SSE (zatrzymanie dashboardu trwa poniżej sekundy zamiast
   czekania na odpowiedzi bez końca; nowy proces odpowiada na `/health` po około 7 s, tyle trwa start samego
-  Hermesa). Przy starcie: migracje `rozmowy.db`, import starych rozmów Bazy (sekcja 2d), przebiegi
+  Hermesa). Przy starcie: migracje `rozmowy.db`, przebiegi
   z poprzedniego procesu wracają (niżej). Wyłączenie (testy, diagnoza): `JARVO_HQ_SILNIK=0`. Dzienniki silnika
   i wyjątki zadań tła (też te, których nikt nie odebrał: własna obsługa wyjątków pętli) mają tylko nazwę typu
   wyjątku, nigdy jego tekstu. Anulowanie trasy (klient się rozłączył) nie przerywa operacji na pętli silnika
@@ -1088,11 +1082,11 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   i bramy, Ponów, limit (trasa `POST /e2e/limit {limit}`, tylko z `JARVO_E2E=1`, to samo co
   `JARVO_HQ_MAX_PRZEBIEGOW` bez restartu; na końcu wraca poprzedni limit z odpowiedzi trasy) i 429 bramy, zgoda
   z odmową i wygaśnięciem, Stop, dopisz, obrazy,
-  budzenie z karty kanbana, import, czytnik, `jarvo skrypt validate`. Na końcu: bez odmów ochrony zapisu, bez treści
-  wiadomości w `jarvo-hq.log`, wątki testu usunięte. To, czego strona nie zrobi (state.db, surowa brama, kanban,
-  import na tymczasowej bazie), robi `tests/live/jarvo_e2e_etap2.py`; klucze profili nigdy nie trafiają na wyjście.
+  budzenie z karty kanbana, czytnik, `jarvo skrypt validate`. Na końcu: bez odmów ochrony zapisu, bez treści
+  wiadomości w `jarvo-hq.log`, wątki testu usunięte. To, czego strona nie zrobi (state.db, surowa brama,
+  kanban), robi `tests/live/jarvo_e2e_etap2.py`; klucze profili nigdy nie trafiają na wyjście.
   Pułapka przy każdym wyjściu usuwa atrapę, profile, wpisy `agenci.json`, tablicę kanbana `jarvo-e2e`, resztki
-  wątków `[E2E]`, nagrobki sesji profili testu w `rozmowy.db` (`Rozmowy.usun_nagrobki`), dzienniki ich bram
+  wątków `[E2E]`, nagrobki sesji profili testu w `rozmowy.db`, dzienniki ich bram
   (`/opt/data/logs/gateways/test-e2e-*`) i, gdy wolno, nadzorców s6 po usuniętych katalogach usług
   (`s6-svscanctl -an /run/service`; jako hermes zwykle brak uprawnień, raport mówi `s6: brak_uprawnien`). Wiadomość
   próbna przez prawdziwy model i klucz do profilu `jarvo` zostaje ręcznym sprawdzeniem z kluczem dostawcy: w piaskownicy
@@ -1361,7 +1355,7 @@ innych kanałów etap 6.
     pominięte, mózg z linii gotowości) sesji nie ma, zostaje **Do pracy**. Mózg podłączony poza spotkaniem (szuflada
     Połączeń) przy gotowym profilu też zaczyna sesję sam, raz.
   - **Rutyny po podłączeniu mózgu.** Udane `POST /app/klucz` i `POST /app/mozg/chatgpt` włączają rutyny Jarva, które
-    czekały na mózg (`aplikacja.Rutyny.po_mozgu` → `rust/jarvo-logika-wiedzy/src/wiedza_cli.rs` `wlacz_po_mozgu`: raz na instalację, nigdy
+    czekały na mózg (`aplikacja.Rutyny.po_mozgu` → `rust/jarvo-panel/src/mozg.rs` `wlacz_po_mozgu`: raz na instalację, nigdy
     po `jarvo rutyny off`; [BOSS.md §4](BOSS.md#4-pilnowanie-nic-nie-ginie)). Gdy `gotowosc.rutyny` jest prawdą, na
     ekranie z zapalonym budynkiem stoi jedno zdanie (`poz.rutyny`, pakiet `poznajmy`): „Od teraz codziennie rano piszę Ci
     brief i sam pilnuję pracy. Jeśli zechcesz to wyłączyć, zapytaj mnie, jak.”, a wątek **Pierwsza sesja** otwiera się wtedy

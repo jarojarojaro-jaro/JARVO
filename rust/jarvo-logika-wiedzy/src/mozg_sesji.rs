@@ -1235,7 +1235,7 @@ pub(crate) fn rel_rejestru(cfg: &Konfig) -> String {
     }
 }
 
-/// Jak `stan_linku`, z przerwaniem przy skanowaniu bazy.
+/// Stan linku `{url, klucz, stan, gdzie, linia}`: czeka, znany albo nowy; `przerwanie` sprawdzane przy skanowaniu bazy.
 pub(crate) fn stan_linku_z_przerwaniem<E: From<Blad>>(
     cfg: &Konfig,
     url: &str,
@@ -1282,7 +1282,7 @@ fn kanal_wiersza(zrodlo: &str) -> &'static str {
         .unwrap_or("Telegram")
 }
 
-/// Jak `zarejestruj`, z przerwaniem przy skanowaniu bazy.
+/// Stan linków z wiadomości; nowy dostaje wiersz zastępczy w rejestrze. `przerwanie` sprawdzane przy skanowaniu bazy.
 pub(crate) fn zarejestruj_z_przerwaniem<E: From<Blad>>(
     cfg: &Konfig,
     wiadomosci: &[Value],

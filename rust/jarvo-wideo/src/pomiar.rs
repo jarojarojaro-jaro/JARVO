@@ -1,7 +1,7 @@
 //! `pomiar.py`: pomiar animacji HTML z DOM i klatek (dla `jarvo skrypt html_wideo pomiar` i `aktualny`) — twarde
-//! ustalenia przed renderem. Port 1:1 bez Pythona i PyO3. Klatki JPEG/PNG z bajtów są dekodowane natywnie:
-//! PNG własnym dekoderem (zlib z `flate2`), JPEG przez `ffmpeg -f image2pipe -vcodec mjpeg`; skalowanie do
-//! miniatur 96 px robi bicubic jak Pillow (domyślny filtr `Image.resize`).
+//! ustalenia przed renderem. Port 1:1 bez Pythona i PyO3. Klatki JPEG dekoduje jeden proces
+//! `ffmpeg -f image2pipe -vcodec mjpeg`; skalowanie do miniatur 96 px robi bicubic jak Pillow (domyślny filtr
+//! `Image.resize`).
 
 pub(crate) use jarvo_fundament::wspolne::ostatnie_znaki;
 use std::collections::{HashMap, HashSet};
@@ -1530,7 +1530,7 @@ pub(crate) fn paeth(a: u8, b: u8, c: u8) -> u8 {
 }
 
 /// Dekoduje serię JPEG jednym procesem ffmpeg (`-f image2pipe -vcodec mjpeg`): setki miniatur pomiaru
-/// zamiast setek startów ffmpeg (kolejność i piksele te same co `dekoduj_obraz`).
+/// zamiast setek startów ffmpeg; kolejność jak w `lista`.
 pub(crate) fn dekoduj_jpegi_wsadowo(lista: &[Vec<u8>]) -> Result<Vec<ObrazRgb>, BladSkryptu> {
     if lista.is_empty() {
         return Ok(Vec::new());

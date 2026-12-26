@@ -108,7 +108,7 @@ Object.assign(api, {
   editStamp: (path) => jsonFetch(`${API_ROOT}/edit/stamp?path=${encodeURIComponent(path)}`),
   // fragmenty przed i po jednej zmiany Wideografa (podgląd Przed/Po): /edit/info daje listę zmian bez nich
   editZmianaStany: (path, id) => jsonFetch(`${API_ROOT}/edit/zmiana?path=${encodeURIComponent(path)}&id=${encodeURIComponent(id)}`),
-  // recenzja zmiany Wideografa: zostaw / popraw / odrzuc (edytor.recenzja_decyzja)
+  // recenzja zmiany Wideografa: zostaw / popraw / odrzuc (recenzja_decyzja w rust/jarvo-panel/src/media.rs)
   async editZmiana(path, id, decyzja, notatka) {
     const res = await rawFetch(`${API_ROOT}/edit/zmiana`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, id, decyzja, notatka: notatka || "" }) });
     return res.json();

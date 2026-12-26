@@ -950,7 +950,7 @@ fn skrot_wartosci<'a>(wartosci: impl IntoIterator<Item = &'a Wartosc>) -> u64 {
 /// zmienione wiersze.
 pub type PrzebiegiOsi = Arc<Vec<Wiersz>>;
 
-/// Repozytorium `rozmowy.db`: jedno połączenie piszące, pula odczytu, migracje i pamięć odczytu.
+/// Repozytorium `rozmowy.db`: jedno połączenie piszące, migracje i pamięć odczytu.
 pub struct Rozmowy<B: Baza> {
     sciezka: PathBuf,
     conn: B,
@@ -1007,7 +1007,7 @@ impl<B: Baza> Rozmowy<B> {
         &self.conn
     }
 
-    /// Zamyka pulę odczytu, połączenie wersji i połączenie piszące.
+    /// Zamyka połączenie wersji i połączenie piszące.
     #[cfg(test)]
     pub(crate) fn zamknij<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
