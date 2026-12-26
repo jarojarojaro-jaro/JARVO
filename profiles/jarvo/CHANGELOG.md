@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po zmianie konta lub przejściu na klucz API w omp pasek zużycia nie pokazuje już limitu poprzedniego konta.
+
 - Po udanej kolejnej próbie sprawa znika z „Jeszcze nieskończone” także w briefie otwartym z Historii.
 
 - Pilny krok wraca na listę, nawet jeśli wcześniej zamknąłeś inną sprawę o tej nazwie albo pierwszy krok tego samego polecenia jest już na liście.
