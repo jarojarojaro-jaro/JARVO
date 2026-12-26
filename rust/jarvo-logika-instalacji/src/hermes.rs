@@ -587,7 +587,7 @@ fn usun_katalog<E: BladOperacji>(katalog: &Path, przerwanie: &mut dyn FnMut() ->
 }
 
 /// `_usun_drzewo`: rmtree, który radzi sobie z plikami tylko do odczytu; nie wchodzi w dowiązania.
-pub fn usun_drzewo<E: BladOperacji>(p: &Path, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<(), E> {
+pub(crate) fn usun_drzewo<E: BladOperacji>(p: &Path, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<(), E> {
     przerwanie()?;
     let p = system::pathlib(p.as_os_str());
     let meta = fs::symlink_metadata(&p).map_err(|e| Blad::systemu(e, &p))?;
@@ -1640,7 +1640,11 @@ pub fn zainstaluj<E: BladOperacji>(
 }
 
 /// `_env_pnpm`: (pnpm, otoczenie) z narzędzi pm tego checkoutu (`pm env`).
-pub(crate) fn env_pnpm<E: BladOperacji>(u: &Uklad, checkout: &Path, op: &mut dyn Operacje<E>) -> Result<(String, EnvMap), E> {
+pub(crate) fn env_pnpm<E: BladOperacji>(
+    u: &Uklad,
+    checkout: &Path,
+    op: &mut dyn Operacje<E>,
+) -> Result<(String, EnvMap), E> {
     let checkout = system::pathlib(checkout.as_os_str());
     let python = op.hermes_python(&checkout)?;
     let argv = vec![

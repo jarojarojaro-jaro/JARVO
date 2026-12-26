@@ -89,7 +89,9 @@ pub(crate) const LOKALNE_FS: [&str; 10] = [
 pub(crate) const MACOS_FS: [&str; 2] = ["apfs", "hfs"];
 pub(crate) const WINDOWS_FS: [&str; 2] = ["ntfs", "refs"];
 pub(crate) const BEZ_UPRAWNIEN: [&str; 6] = ["vfat", "msdos", "exfat", "ntfs", "ntfs3", "fuseblk"];
+#[cfg(windows)]
 pub(crate) const FILE_PERSISTENT_ACLS: u32 = 0x8;
+#[cfg(windows)]
 pub(crate) const TYPY_NAPEDU: [(i64, &str); 5] = [
     (2, "wymienny"),
     (3, "staly"),
@@ -106,8 +108,8 @@ pub const SYSTEM: &str = if WINDOWS {
 };
 pub const ODSWIEZ_PATH_PS: &str = "$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + \
                                   [Environment]::GetEnvironmentVariable('Path','Machine')";
-pub const MB: i64 = 1_000_000;
-pub const GB: i64 = 1_000_000_000;
+pub(crate) const MB: i64 = 1_000_000;
+pub(crate) const GB: i64 = 1_000_000_000;
 pub(crate) const ROZPAKOWANIE: [(&str, f64); 7] = [
     ("zip", 3.0),
     ("tar.gz", 3.0),
@@ -168,7 +170,7 @@ pub(crate) const KATALOGI_HYPERFRAMES: [(&str, &[&str]); 2] = [
 pub(crate) const FLOTA_MB: [(&str, i64); 3] = [("zrodla", 150), ("build", 100), ("profile", 150)];
 pub(crate) const NODE_FLOTY_MB: [(&str, i64); 2] = [("katalog", 490), ("cache", 260)];
 pub(crate) const ZAPAS: f64 = 0.1;
-pub const ZAPAS_MB: i64 = 500;
+pub(crate) const ZAPAS_MB: i64 = 500;
 pub(crate) const MIN_WOLNEGO_GB: i64 = 2;
 pub(crate) const ZALECANE_WOLNE_GB: i64 = 10;
 pub(crate) const CZESCI: [&str; 4] = ["program", "dane", "cache", "build"];
@@ -210,7 +212,7 @@ impl BladI {
         BladI::Instalator(tekst.into())
     }
 
-    pub fn jest_przerwaniem(&self) -> bool {
+    pub(crate) fn jest_przerwaniem(&self) -> bool {
         matches!(self, BladI::Obcy)
     }
 
@@ -326,7 +328,8 @@ pub struct Wolumin {
 }
 
 impl Wolumin {
-    pub fn nowy(urzadzenie: impl Into<String>, punkt: impl Into<String>, typ: impl Into<String>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn nowy(urzadzenie: impl Into<String>, punkt: impl Into<String>, typ: impl Into<String>) -> Self {
         Wolumin {
             urzadzenie: urzadzenie.into(),
             punkt: punkt.into(),
@@ -335,7 +338,7 @@ impl Wolumin {
         }
     }
 
-    pub fn z_opcjami(
+    pub(crate) fn z_opcjami(
         urzadzenie: impl Into<String>,
         punkt: impl Into<String>,
         typ: impl Into<String>,
@@ -349,7 +352,7 @@ impl Wolumin {
         }
     }
 
-    pub fn ma_opcje(&self, opcja: &str) -> bool {
+    pub(crate) fn ma_opcje(&self, opcja: &str) -> bool {
         self.opcje.contains(opcja)
     }
 }
@@ -364,7 +367,7 @@ pub struct Potrzeba {
 }
 
 impl Potrzeba {
-    pub fn nowa(opis: impl Into<String>, gdzie: PathBuf, szczyt: i64, zostaje: i64) -> Self {
+    pub(crate) fn nowa(opis: impl Into<String>, gdzie: PathBuf, szczyt: i64, zostaje: i64) -> Self {
         Potrzeba {
             opis: opis.into(),
             gdzie,
@@ -386,18 +389,14 @@ pub struct Profil {
 }
 
 impl Profil {
-    pub fn nazwa(&self) -> &'static str {
-        if self.lekka { "lekka" } else { "pelna" }
-    }
-
-    pub fn dozwolone(&self, sekcja: &str, nazwa: &str) -> bool {
+    pub(crate) fn dozwolone(&self, sekcja: &str, nazwa: &str) -> bool {
         match &self.czesci {
             None => true,
             Some(mapa) => mapa.get(sekcja).is_some_and(|zbior| zbior.contains(nazwa)),
         }
     }
 
-    pub fn ustawienia(&self) -> Vec<(String, String)> {
+    pub(crate) fn ustawienia(&self) -> Vec<(String, String)> {
         if !self.lekka {
             return Vec::new();
         }
@@ -607,7 +606,7 @@ fn lista_napisow(v: Option<&Value>) -> Vec<String> {
 }
 
 /// `json.dumps(dane, ensure_ascii=False, indent=2, sort_keys=True) + "\n"`.
-pub fn json_instalatora(dane: &Value) -> String {
+pub(crate) fn json_instalatora(dane: &Value) -> String {
     format!("{}\n", dumps(dane, false, true, Some(2)))
 }
 
@@ -699,7 +698,7 @@ fn shlex_pierwszy(token: &str) -> String {
 }
 
 /// `os.path.isabs` (ścieżka napisu).
-pub fn isabs(p: &str) -> bool {
+pub(crate) fn isabs(p: &str) -> bool {
     system::isabs(OsStr::new(p))
 }
 
@@ -789,7 +788,7 @@ fn przerwanie_do_blad(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<
 }
 
 /// Uruchomienie procesu z przechwyconym wyjściem, z limitem czasu i przerywaniem sygnałem.
-pub fn uruchom_captured(
+pub(crate) fn uruchom_captured(
     argv: &[OsString],
     czas: f64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -1879,7 +1878,7 @@ pub fn zapytaj_http_core(
 // --------------------------------------------------------------------------- dyski, miejsce i systemy plików
 
 /// `istniejacy(sciezka)`: najbliższy istniejący katalog nad ścieżką (albo ona sama).
-pub fn istniejacy(sciezka: &Path) -> Result<PathBuf, BladI> {
+pub(crate) fn istniejacy(sciezka: &Path) -> Result<PathBuf, BladI> {
     let mut p = system::pathlib(
         system::abspath(sciezka.as_os_str())
             .map_err(|e| BladI::from(Blad::bez_sciezki(e)))?
@@ -1959,7 +1958,7 @@ fn numer_dysku(p: &Path) -> io::Result<i64> {
 }
 
 /// `punkt_dysku(sciezka)`: dysk do komunikatu.
-pub fn punkt_dysku(sciezka: &Path, windows: bool) -> Result<String, BladI> {
+pub(crate) fn punkt_dysku(sciezka: &Path, windows: bool) -> Result<String, BladI> {
     let mut p = istniejacy(sciezka)?;
     if windows {
         if let Some(std::path::Component::Prefix(prefiks)) = p.components().next() {
@@ -1985,7 +1984,7 @@ pub fn punkt_dysku(sciezka: &Path, windows: bool) -> Result<String, BladI> {
 }
 
 /// `_bez_ucieczek(tekst)`: ścieżka z /proc/self/mounts.
-pub fn bez_ucieczek(tekst: &str) -> String {
+pub(crate) fn bez_ucieczek(tekst: &str) -> String {
     let znaki: Vec<char> = tekst.chars().collect();
     let mut wynik = String::with_capacity(tekst.len());
     let mut i = 0;
@@ -2012,7 +2011,7 @@ pub fn bez_ucieczek(tekst: &str) -> String {
 }
 
 /// `woluminy_linux(tekst)`.
-pub fn woluminy_linux(tekst: &str) -> Vec<Wolumin> {
+pub(crate) fn woluminy_linux(tekst: &str) -> Vec<Wolumin> {
     let mut wynik = Vec::new();
     for linia in tekst.lines() {
         let cz: Vec<&str> = system::py_split(linia).collect();
@@ -2029,7 +2028,7 @@ pub fn woluminy_linux(tekst: &str) -> Vec<Wolumin> {
 }
 
 /// `woluminy_macos(tekst)`.
-pub fn woluminy_macos(tekst: &str) -> Vec<Wolumin> {
+pub(crate) fn woluminy_macos(tekst: &str) -> Vec<Wolumin> {
     let mut wynik = Vec::new();
     for linia in tekst.lines() {
         let linia = system::py_strip(linia);
@@ -2060,7 +2059,7 @@ pub fn woluminy_macos(tekst: &str) -> Vec<Wolumin> {
 }
 
 /// `bez_ochrony(w, system)`.
-pub fn bez_ochrony(w: &Wolumin, system: &str) -> Option<String> {
+pub(crate) fn bez_ochrony(w: &Wolumin, system: &str) -> Option<String> {
     if system == "windows" {
         return if w.ma_opcje("acl") {
             None
@@ -2086,7 +2085,7 @@ pub fn bez_ochrony(w: &Wolumin, system: &str) -> Option<String> {
 }
 
 /// `polecany(w, system, systemowy)`.
-pub fn polecany(w: &Wolumin, system: &str, systemowy: bool) -> bool {
+pub(crate) fn polecany(w: &Wolumin, system: &str, systemowy: bool) -> bool {
     if bez_ochrony(w, system).is_some() {
         return false;
     }
@@ -2105,7 +2104,7 @@ pub fn polecany(w: &Wolumin, system: &str, systemowy: bool) -> bool {
 }
 
 /// `_woluminy()`.
-pub fn woluminy_core(
+pub(crate) fn woluminy_core(
     macos: bool,
     systemowy: &mut dyn FnMut(&str) -> Result<Option<String>, BladI>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -2123,7 +2122,7 @@ pub fn woluminy_core(
 }
 
 /// Indeks woluminu z `woluminy`, na którym leży `sciezka` (`wolumin_posix`).
-pub fn wolumin_posix_indeks(sciezka: &Path, woluminy: &[Wolumin]) -> Option<usize> {
+pub(crate) fn wolumin_posix_indeks(sciezka: &Path, woluminy: &[Wolumin]) -> Option<usize> {
     let p = istniejacy(sciezka).ok()?;
     let numer = numer_dysku(&p).ok()?;
     let mut trafione = Vec::new();
@@ -2216,7 +2215,7 @@ fn informacje_wolumenu_windows(sciezka: &Path) -> io::Result<InformacjeWolumenu>
 
 /// `wolumin_windows(sciezka)` na Windows.
 #[cfg(windows)]
-pub fn wolumin_windows_core(sciezka: &Path) -> Option<Wolumin> {
+pub(crate) fn wolumin_windows_core(sciezka: &Path) -> Option<Wolumin> {
     let info = informacje_wolumenu_windows(sciezka).ok()?;
     Some(Wolumin {
         urzadzenie: info.punkt.clone(),
@@ -2227,7 +2226,7 @@ pub fn wolumin_windows_core(sciezka: &Path) -> Option<Wolumin> {
 }
 
 #[cfg(not(windows))]
-pub fn wolumin_windows_core(_sciezka: &Path) -> Option<Wolumin> {
+pub(crate) fn wolumin_windows_core(_sciezka: &Path) -> Option<Wolumin> {
     None
 }
 
@@ -2357,7 +2356,7 @@ pub(crate) fn dyski_windows_core() -> Vec<PathBuf> {
 }
 
 /// `rozmiar_katalogu(katalog, widziane, wlasne)`.
-pub fn rozmiar_katalogu(katalog: &Path, widziane: &mut HashSet<(u64, u64)>, wlasne: bool) -> Result<i64, BladI> {
+pub(crate) fn rozmiar_katalogu(katalog: &Path, widziane: &mut HashSet<(u64, u64)>, wlasne: bool) -> Result<i64, BladI> {
     // Na Windows os.scandir nie zwraca numeru pliku, więc nie dodaje go do zbioru.
     #[cfg(windows)]
     let _ = widziane;
@@ -2405,7 +2404,7 @@ pub fn rozmiar_katalogu(katalog: &Path, widziane: &mut HashSet<(u64, u64)>, wlas
 }
 
 /// Usuwa katalog z zawartością, zdejmując atrybut tylko do odczytu i pomijając zajęte pliki.
-pub fn usun_drzewo(p: &Path) -> Result<(), BladI> {
+pub(crate) fn usun_drzewo(p: &Path) -> Result<(), BladI> {
     let p = system::pathlib(p.as_os_str());
     let meta = fs::symlink_metadata(&p).map_err(|e| BladI::from(Blad::systemu(e, &p)))?;
     if przenosne::jest_dowiazaniem(&p) {
@@ -2467,17 +2466,13 @@ fn usun_zawartosc_katalogu(kat: &Path) {
 
 /// Wpis katalogu widziany przez `zostaw` w `usun_zawartosc`.
 #[derive(Debug, Clone)]
-pub struct WpisKatalogu {
+pub(crate) struct WpisKatalogu {
     pub nazwa: String,
-    pub sciezka: PathBuf,
-    pub katalog: bool,
-    pub dowiazanie: bool,
     pub mtime: f64,
-    pub rozmiar: i64,
 }
 
 /// `usun_zawartosc(katalog, zostaw)`: usuwa wpisy poza tymi, dla których `zostaw` zwraca true.
-pub fn usun_zawartosc(
+pub(crate) fn usun_zawartosc(
     katalog: &Path,
     zostaw: &mut dyn FnMut(&WpisKatalogu) -> Result<bool, BladI>,
 ) -> Result<i64, BladI> {
@@ -2491,18 +2486,12 @@ pub fn usun_zawartosc(
         let Ok(meta) = fs::symlink_metadata(&p) else {
             continue;
         };
-        let dowiazanie = meta.file_type().is_symlink() || przenosne::jest_dowiazaniem(&p);
-        if dowiazanie {
+        if meta.file_type().is_symlink() || przenosne::jest_dowiazaniem(&p) {
             continue;
         }
-        let mtime = mtime_sekundy(&meta);
         let info = WpisKatalogu {
             nazwa: wpis.file_name().to_string_lossy().into_owned(),
-            sciezka: p.clone(),
-            katalog: meta.is_dir(),
-            dowiazanie,
-            mtime,
-            rozmiar: meta.len() as i64,
+            mtime: mtime_sekundy(&meta),
         };
         match zostaw(&info) {
             Ok(true) => {
@@ -2592,7 +2581,7 @@ pub fn czytaj_env(plik: &Path) -> Result<Map<String, Value>, BladI> {
 }
 
 /// `czytaj_env` jako mapę napisów.
-pub fn czytaj_env_map(plik: &Path) -> Result<HashMap<String, String>, BladI> {
+pub(crate) fn czytaj_env_map(plik: &Path) -> Result<HashMap<String, String>, BladI> {
     Ok(czytaj_env(plik)?
         .into_iter()
         .map(|(k, v)| (k, tekst_pythona(&v)))
@@ -2600,7 +2589,7 @@ pub fn czytaj_env_map(plik: &Path) -> Result<HashMap<String, String>, BladI> {
 }
 
 /// `ustaw_w_env(tekst, nazwa, wartosc)`.
-pub fn ustaw_w_env(tekst: &str, nazwa: &str, wartosc: &str) -> String {
+pub(crate) fn ustaw_w_env(tekst: &str, nazwa: &str, wartosc: &str) -> String {
     let tekst = tekst.replace("\r\n", "\n");
     let mut linie: Vec<String> = tekst.split('\n').map(str::to_owned).collect();
     if linie.last().is_some_and(String::is_empty) {
@@ -2627,7 +2616,7 @@ pub fn ustaw_w_env(tekst: &str, nazwa: &str, wartosc: &str) -> String {
 }
 
 /// `port_poprawny(wartosc)`.
-pub fn port_poprawny(wartosc: &str) -> bool {
+pub(crate) fn port_poprawny(wartosc: &str) -> bool {
     let w = system::py_strip(wartosc);
     !w.is_empty() && w.chars().all(|z| z.is_ascii_digit()) && w.parse::<i64>().is_ok_and(|n| n > 0 && n < 65536)
 }
@@ -2703,7 +2692,7 @@ pub fn klucz_api_dobry(klucz: &str) -> bool {
 }
 
 /// `lista_dodatkow(tekst)`.
-pub fn lista_dodatkow(tekst: &str) -> Vec<String> {
+pub(crate) fn lista_dodatkow(tekst: &str) -> Vec<String> {
     let male = system::py_strip(tekst).to_lowercase();
     let mut wynik = Vec::new();
     let mut biezacy = String::new();
@@ -2726,7 +2715,7 @@ pub fn lista_dodatkow(tekst: &str) -> Vec<String> {
 }
 
 /// `narzedzia_instalacji(narz, platforma)`.
-pub fn narzedzia_instalacji(narz: &Value, platforma: &str) -> Result<Vec<String>, BladI> {
+pub(crate) fn narzedzia_instalacji(narz: &Value, platforma: &str) -> Result<Vec<String>, BladI> {
     let mut nazwy = Vec::new();
     let Some(mapa) = obiekt(narz) else {
         return Ok(nazwy);
@@ -2798,16 +2787,8 @@ pub fn jest_lekka(u: &Uklad) -> Result<bool, BladI> {
     Ok(ustawienia(u)?.into_iter().any(|(k, v)| k == ZMIENNA_LEKKA && v == "1"))
 }
 
-/// `env_floty(env)`.
-pub fn env_floty(pary: &[(String, Value)]) -> Vec<(String, Value)> {
-    pary.iter()
-        .filter(|(k, _)| srodowisko::przechodzi(k))
-        .cloned()
-        .collect()
-}
-
 /// `_tesseract_w_kodzie(app)`.
-pub fn tesseract_w_kodzie(app: &Path) -> bool {
+pub(crate) fn tesseract_w_kodzie(app: &Path) -> bool {
     app.join("vendor")
         .join("pixi")
         .join("tesseract")
@@ -2816,7 +2797,12 @@ pub fn tesseract_w_kodzie(app: &Path) -> bool {
 }
 
 /// `klucze_czesci(app, platforma, czesci)`.
-pub fn klucze_czesci(app: &Path, platforma: &str, czesci: &Value, swiat: &dyn Swiat) -> Result<Vec<String>, BladI> {
+pub(crate) fn klucze_czesci(
+    app: &Path,
+    platforma: &str,
+    czesci: &Value,
+    swiat: &dyn Swiat,
+) -> Result<Vec<String>, BladI> {
     let narz = manifest::wczytaj(app)?;
     let mut klucze = Vec::new();
     for nazwa in lista_napisow(pobierz(czesci, "narzedzia")) {
@@ -2883,7 +2869,7 @@ pub fn braki_dodatkow(
 }
 
 /// `profil_instalacji(u, app, env, platforma)`.
-pub fn profil_instalacji(
+pub(crate) fn profil_instalacji(
     u: &Uklad,
     app: &Path,
     env: Option<&HashMap<String, String>>,
@@ -2957,7 +2943,7 @@ pub fn profil_instalacji(
 }
 
 /// `_do_instalacji(wpis)`.
-pub fn do_instalacji(wpis: &Value) -> bool {
+pub(crate) fn do_instalacji(wpis: &Value) -> bool {
     obiekt(wpis).is_some()
         && match pobierz(wpis, "kiedy") {
             Some(v) if prawdziwa(v) => tekst_pythona(v) == "instalacja",
@@ -2966,7 +2952,7 @@ pub fn do_instalacji(wpis: &Value) -> bool {
 }
 
 /// `rozpakowane(wpis)`.
-pub fn rozpakowane(wpis: &Value) -> i64 {
+pub(crate) fn rozpakowane(wpis: &Value) -> i64 {
     if let Some(v) = pobierz(wpis, "rozpakowane") {
         let liczba = match v {
             Value::Bool(b) => Some(i64::from(*b)),
@@ -2989,7 +2975,7 @@ pub fn rozpakowane(wpis: &Value) -> i64 {
 }
 
 /// `_tekst_pliku(p)`.
-pub fn tekst_pliku(p: &Path) -> Result<String, BladI> {
+pub(crate) fn tekst_pliku(p: &Path) -> Result<String, BladI> {
     match przenosne::czytaj_tekst(p, Kodowanie::Utf8, 10) {
         Ok(t) => Ok(system::py_strip(&t).to_owned()),
         Err(Blad::System { .. }) => Ok(String::new()),
@@ -3080,7 +3066,7 @@ pub fn wersja_aplikacji(app: &Path) -> Result<String, BladI> {
 }
 
 /// Treść `jarvo.cmd` (Windows).
-pub fn tresc_jarvo_bin_cmd(exe: &Path, korzen: &[String]) -> Result<Vec<u8>, BladI> {
+pub(crate) fn tresc_jarvo_bin_cmd(exe: &Path, korzen: &[String]) -> Result<Vec<u8>, BladI> {
     let dodatki: String = korzen
         .iter()
         .map(|a| {
@@ -3115,7 +3101,7 @@ pub fn tresc_jarvo_bin_cmd(exe: &Path, korzen: &[String]) -> Result<Vec<u8>, Bla
 }
 
 /// Treść polecenia `jarvo` (POSIX).
-pub fn tresc_jarvo_bin_sh(exe: &Path, korzen: &[String]) -> String {
+pub(crate) fn tresc_jarvo_bin_sh(exe: &Path, korzen: &[String]) -> String {
     let argv = std::iter::once(exe.to_string_lossy().into_owned())
         .chain(korzen.iter().cloned())
         .map(|a| shlex_quote(&a))
@@ -3180,7 +3166,7 @@ pub fn korzen_polecenia(tekst: &str) -> Option<String> {
 }
 
 /// `plik_rc(dom, powloka, macos)`.
-pub fn plik_rc(dom: &Path, powloka: &str, macos: bool) -> PathBuf {
+pub(crate) fn plik_rc(dom: &Path, powloka: &str, macos: bool) -> PathBuf {
     let nazwa = nazwa_pathlib(Path::new(powloka));
     if macos || nazwa == "zsh" {
         return zlacz(dom, ".zprofile");
@@ -3217,7 +3203,7 @@ pub fn katalog_aliasow(env: &HashMap<String, String>, windows: bool) -> Result<O
 }
 
 /// `kiedy_dziala_path()`.
-pub fn kiedy_dziala_path(windows: bool, macos: bool) -> String {
+pub(crate) fn kiedy_dziala_path(windows: bool, macos: bool) -> String {
     if windows {
         return format!(
             "w nowym oknie terminala (Windows Terminal przekazuje kartom stare zmienne, dopóki nie zamkniesz \
@@ -3231,7 +3217,7 @@ pub fn kiedy_dziala_path(windows: bool, macos: bool) -> String {
 }
 
 /// `obca_instalacja(u, dom, polecenie_w_domu)`.
-pub fn obca_instalacja(
+pub(crate) fn obca_instalacja(
     u: &Uklad,
     dom: Option<&Path>,
     polecenie_w_domu: bool,
@@ -3305,7 +3291,7 @@ pub fn rada_autostartu(start: bool, windows: bool, macos: bool) -> String {
 }
 
 /// `gb(bajty)`.
-pub fn gb(bajty: f64) -> String {
+pub(crate) fn gb(bajty: f64) -> String {
     let wartosc = bajty / GB as f64;
     let tekst = if wartosc.abs() >= 1.0 {
         format!("{wartosc:.1}")
@@ -3316,7 +3302,7 @@ pub fn gb(bajty: f64) -> String {
 }
 
 /// `_w_korzeniu(katalog, root)`.
-pub fn w_korzeniu(katalog: &Path, root: &Path) -> Result<bool, BladI> {
+pub(crate) fn w_korzeniu(katalog: &Path, root: &Path) -> Result<bool, BladI> {
     let k = klucz(katalog)?;
     let r = klucz(root)?;
     let r = r.trim_end_matches(['\\', '/']);
@@ -3325,7 +3311,7 @@ pub fn w_korzeniu(katalog: &Path, root: &Path) -> Result<bool, BladI> {
 }
 
 /// `_pasek(i, n, szerokosc=24)`.
-pub fn pasek(i: usize, n: usize, szerokosc: usize) -> String {
+pub(crate) fn pasek(i: usize, n: usize, szerokosc: usize) -> String {
     let pelne = if n == 0 {
         0
     } else {
@@ -3336,7 +3322,7 @@ pub fn pasek(i: usize, n: usize, szerokosc: usize) -> String {
 }
 
 /// `sprzatnij_pobrane(u, nasze, log, teraz)`.
-pub fn sprzatnij_pobrane(
+pub(crate) fn sprzatnij_pobrane(
     u: &Uklad,
     nasze: &HashSet<String>,
     log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -3394,7 +3380,7 @@ fn usun_zawartosc_pobranych(pobrane: &Path, nasze: &HashSet<String>, teraz: f64)
 }
 
 /// `zajete_miejsce(u)`.
-pub fn zajete_miejsce(u: &Uklad) -> Result<Vec<(String, i64)>, BladI> {
+pub(crate) fn zajete_miejsce(u: &Uklad) -> Result<Vec<(String, i64)>, BladI> {
     let mut widziane = HashSet::new();
     let mut wynik: Vec<(String, i64)> = CZESCI
         .iter()
@@ -3443,7 +3429,7 @@ pub fn zajete_miejsce(u: &Uklad) -> Result<Vec<(String, i64)>, BladI> {
 }
 
 /// `opis_zajetego(zajete)`.
-pub fn opis_zajetego(zajete: &[(String, i64)]) -> String {
+pub(crate) fn opis_zajetego(zajete: &[(String, i64)]) -> String {
     let czesci: Vec<String> = zajete
         .iter()
         .filter(|(_, v)| *v >= GB / 100)
@@ -3868,14 +3854,12 @@ pub(crate) fn miejsce_przy_uzyciu(app: &Path, platforma: &str, swiat: &dyn Swiat
 
 /// Wynik bilansu jednego dysku.
 #[derive(Debug, Clone)]
-pub struct BilansDysk {
+pub(crate) struct BilansDysk {
     pub dysk: Value,
     pub punkt: String,
-    pub sciezka: PathBuf,
     pub potrzeba: i64,
     pub zostaje: i64,
     pub wolne: Option<i64>,
-    pub korzen: bool,
 }
 
 fn klucz_dysku(v: &Value) -> String {
@@ -3883,7 +3867,7 @@ fn klucz_dysku(v: &Value) -> String {
 }
 
 /// `bilans_dyskow(u, potrzeby, ot)`.
-pub fn bilans_dyskow(u: &Uklad, potrzeby: &[Potrzeba], swiat: &dyn Swiat) -> Result<Vec<BilansDysk>, BladI> {
+pub(crate) fn bilans_dyskow(u: &Uklad, potrzeby: &[Potrzeba], swiat: &dyn Swiat) -> Result<Vec<BilansDysk>, BladI> {
     struct Grupa {
         klucz: String,
         dysk: Value,
@@ -3931,11 +3915,9 @@ pub fn bilans_dyskow(u: &Uklad, potrzeby: &[Potrzeba], swiat: &dyn Swiat) -> Res
         wynik.push(BilansDysk {
             dysk: g.dysk,
             punkt,
-            sciezka: g.sciezka,
             potrzeba,
             zostaje: g.zostaje,
             wolne,
-            korzen: i == 0,
         });
     }
     Ok(wynik)
@@ -3943,14 +3925,14 @@ pub fn bilans_dyskow(u: &Uklad, potrzeby: &[Potrzeba], swiat: &dyn Swiat) -> Res
 
 /// Wynik `inne_dyski`.
 #[derive(Debug, Clone)]
-pub struct KandydatDysk {
+pub(crate) struct KandydatDysk {
     pub punkt: String,
     pub wolne: i64,
     pub korzen: String,
 }
 
 /// `inne_dyski(u, potrzeba, ot, pelne)`.
-pub fn inne_dyski(
+pub(crate) fn inne_dyski(
     u: &Uklad,
     potrzeba: i64,
     swiat: &dyn Swiat,
@@ -4006,7 +3988,7 @@ pub fn inne_dyski(
 }
 
 /// `polecenie_instalacji(korzen, windows=WINDOWS)`.
-pub fn polecenie_instalacji(korzen: &str, windows: bool, swiat: &dyn Swiat) -> Result<String, BladI> {
+pub(crate) fn polecenie_instalacji(korzen: &str, windows: bool, swiat: &dyn Swiat) -> Result<String, BladI> {
     let bootstrap = swiat.cli_bootstrap()?;
     if windows {
         Ok(format!(
@@ -4022,7 +4004,7 @@ pub fn polecenie_instalacji(korzen: &str, windows: bool, swiat: &dyn Swiat) -> R
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn gdzie_indziej(
+pub(crate) fn gdzie_indziej(
     u: &Uklad,
     app: &Path,
     platforma: &str,
@@ -4093,7 +4075,7 @@ pub fn gdzie_indziej(
 }
 
 /// `komunikat_braku_miejsca(u, app, platforma, brak, ot, instalacja)`.
-pub fn komunikat_braku_miejsca(
+pub(crate) fn komunikat_braku_miejsca(
     u: &Uklad,
     app: &Path,
     platforma: &str,
@@ -4135,7 +4117,7 @@ pub fn komunikat_braku_miejsca(
 }
 
 /// `komunikat_dysku_bez_ochrony(u, app, platforma, w, powod, ot)`.
-pub fn komunikat_dysku_bez_ochrony(
+pub(crate) fn komunikat_dysku_bez_ochrony(
     u: &Uklad,
     app: &Path,
     platforma: &str,
@@ -4273,7 +4255,7 @@ pub fn argumenty_korzenia(u: &Uklad, env: Option<&HashMap<String, String>>) -> R
 }
 
 /// `polecenie_jarva(u, *argumenty, env)`.
-pub fn polecenie_jarva(
+pub(crate) fn polecenie_jarva(
     u: &Uklad,
     argumenty: &[String],
     env: Option<&HashMap<String, String>>,
@@ -4363,7 +4345,7 @@ pub fn stan_autostartu(u: &Uklad, swiat: &dyn Swiat) -> Result<Value, BladI> {
 }
 
 /// `stan_panelu(u, ot)`.
-pub fn stan_panelu(
+pub(crate) fn stan_panelu(
     u: &Uklad,
     swiat: &dyn Swiat,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -4418,7 +4400,7 @@ pub fn stan_panelu(
 }
 
 /// `opis_obcego_portu(port, opis, ot)`.
-pub fn opis_obcego_portu(
+pub(crate) fn opis_obcego_portu(
     port: i64,
     opis: &str,
     swiat: &dyn Swiat,
@@ -4486,7 +4468,7 @@ pub fn czekaj_na_tury(
 }
 
 /// `czekaj_na_panel(u, ot, log, limit)`.
-pub fn czekaj_na_panel(
+pub(crate) fn czekaj_na_panel(
     u: &Uklad,
     swiat: &dyn Swiat,
     log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -4576,7 +4558,7 @@ pub fn czekaj_na_panel(
 }
 
 /// `oznacz_zatrzymanie(u, ot, powod)`.
-pub fn oznacz_zatrzymanie(u: &Uklad, swiat: &dyn Swiat, powod: &str) -> Result<(), BladI> {
+pub(crate) fn oznacz_zatrzymanie(u: &Uklad, swiat: &dyn Swiat, powod: &str) -> Result<(), BladI> {
     swiat.nadzorca_oznacz(u, powod).map_err(|e| {
         if !e.czy_oserror() {
             return e;
@@ -4629,7 +4611,7 @@ fn nadzorca_zyje(u: &Uklad, swiat: &dyn Swiat) -> Result<bool, BladI> {
 }
 
 /// `zatrzymaj_serwis(u, ot, powod, limit)`.
-pub fn zatrzymaj_serwis(
+pub(crate) fn zatrzymaj_serwis(
     u: &Uklad,
     swiat: &dyn Swiat,
     powod: &str,
@@ -4693,7 +4675,7 @@ pub fn przytnij_log(p: &Path, maks: i64) {
 }
 
 /// `uruchom_serwis(u, ot, log, autostart)`.
-pub fn uruchom_serwis(
+pub(crate) fn uruchom_serwis(
     u: &Uklad,
     swiat: &dyn Swiat,
     log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -5161,7 +5143,7 @@ impl Stan {
         self.slad_tekst(&tresc)
     }
 
-    pub fn slad_tekst(&mut self, tresc: &str) -> Result<(), BladI> {
+    pub(crate) fn slad_tekst(&mut self, tresc: &str) -> Result<(), BladI> {
         if self.u.logi.is_dir() {
             let _ = dopisz_dziennik(&self.u.logi, tresc);
         }
@@ -5192,7 +5174,7 @@ impl Stan {
         }))
     }
 
-    pub fn polecenia(&mut self, swiat: &dyn Swiat) -> Result<String, BladI> {
+    pub(crate) fn polecenia(&mut self, swiat: &dyn Swiat) -> Result<String, BladI> {
         let chat = if self.u.dane.join("profiles").join("jarvo").is_dir() {
             "jarvo chat"
         } else {
@@ -5260,7 +5242,7 @@ fn klucz_wymagany<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, BladI> {
     pobierz(v, klucz).ok_or_else(|| BladI::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, klucz)))
 }
 
-pub fn zapisz_jesli_inne(cel: &Path, dane: &[u8]) -> Result<bool, BladI> {
+pub(crate) fn zapisz_jesli_inne(cel: &Path, dane: &[u8]) -> Result<bool, BladI> {
     if cel.is_file() && przenosne::czytaj(cel, 20).ok().as_deref() == Some(dane) {
         return Ok(false);
     }
@@ -5603,7 +5585,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn katalogi(&mut self) -> Result<(), BladI> {
+    pub(crate) fn katalogi(&mut self) -> Result<(), BladI> {
         let mut wszystkie = self.u.katalogi();
         wszystkie.push(self.u.stan.join("gateway-locks"));
         let nowe: Vec<PathBuf> = wszystkie.into_iter().filter(|k| !k.is_dir()).collect();
@@ -5993,7 +5975,12 @@ impl Stan {
         }
     }
 
-    pub fn program_narzedzia(&self, nazwa: &str, program: &str, windows: bool) -> Result<Option<PathBuf>, BladI> {
+    pub(crate) fn program_narzedzia(
+        &self,
+        nazwa: &str,
+        program: &str,
+        windows: bool,
+    ) -> Result<Option<PathBuf>, BladI> {
         let wpis = match pobierz(&self.narz, nazwa) {
             Some(w) if prawdziwa(w) => w,
             _ => return Ok(None),
@@ -6066,7 +6053,11 @@ impl Stan {
         )))
     }
 
-    pub(crate) fn hermes(&mut self, swiat: &dyn Swiat, log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
+    pub(crate) fn hermes(
+        &mut self,
+        swiat: &dyn Swiat,
+        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
+    ) -> Result<(), BladI> {
         let pin = manifest::hermes(&self.app)?;
         let git = self.git(swiat, log)?;
         let python = self.bin_narzedzia("python313", swiat.windows())?;
@@ -6087,7 +6078,11 @@ impl Stan {
             .ok_or_else(|| BladI::Instalator("brak checkoutu Hermesa (krok „Hermes” się nie wykonał)".to_owned()))
     }
 
-    pub(crate) fn front(&mut self, swiat: &dyn Swiat, _log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
+    pub(crate) fn front(
+        &mut self,
+        swiat: &dyn Swiat,
+        _log: &mut dyn FnMut(&str) -> Result<(), BladI>,
+    ) -> Result<(), BladI> {
         let checkout = self.checkout()?;
         if self.web_lokalnie {
             let p = zlacz(&checkout, &swiat.hermes_znacznik_web()?);
@@ -6373,7 +6368,11 @@ impl Stan {
         swiat.manimgx_zainstaluj(&self.app, &self.u.bin_floty(), &python)
     }
 
-    pub(crate) fn flota(&mut self, swiat: &dyn Swiat, log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
+    pub(crate) fn flota(
+        &mut self,
+        swiat: &dyn Swiat,
+        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
+    ) -> Result<(), BladI> {
         let env_par = swiat.env()?;
         let env_val = wartosc_z_par(&env_par);
         let narz = self.narz(swiat)?;

@@ -175,7 +175,7 @@ pub fn brak(system: Option<&str>, maszyna: Option<&str>) -> String {
 }
 
 /// Zmienne przeglądarki dla procesów Jarva: `ZMIENNE_FLOTY` na `program`, a bez niego zdanie braku.
-pub fn env_floty(program: Option<&OsStr>) -> Vec<(&'static str, OsString)> {
+pub(crate) fn env_floty(program: Option<&OsStr>) -> Vec<(&'static str, OsString)> {
     match program.filter(|p| !p.is_empty()) {
         Some(p) => ZMIENNE_FLOTY.iter().map(|z| (*z, p.to_owned())).collect(),
         None => vec![(ZMIENNA_BRAKU, OsString::from(brak(None, None)))],

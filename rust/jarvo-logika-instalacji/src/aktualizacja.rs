@@ -1294,7 +1294,7 @@ pub(crate) fn plik_panelu(u: &Uklad) -> PathBuf {
 }
 
 /// `stan_panelu`: `<dane>/jarvo/state/update.json`.
-pub fn stan_panelu(u: &Uklad) -> Value {
+pub(crate) fn stan_panelu(u: &Uklad) -> Value {
     wczytaj_json(&plik_panelu(u))
 }
 
@@ -4355,7 +4355,11 @@ pub fn w_jednostce_jarva(cgroup: Option<&str>) -> bool {
 }
 
 /// `argv_aktualizacji`: polecenie `jarvo update` tej instalacji do tla.
-pub(crate) fn argv_aktualizacji(ctx: &mut Kontekst<'_>, u: &Uklad, env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
+pub(crate) fn argv_aktualizacji(
+    ctx: &mut Kontekst<'_>,
+    u: &Uklad,
+    env: &Map<String, Value>,
+) -> Result<Vec<String>, BladAkt> {
     argv_w_tle(ctx, u, env, &["update".to_owned()])
 }
 
@@ -4387,7 +4391,11 @@ pub(crate) fn argv_w_tle(
 }
 
 /// `zlec_aktualizacje`: prosba „update” z panelu i start `jarvo update` w tle.
-pub(crate) fn zlec_aktualizacje(ctx: &mut Kontekst<'_>, u: &Uklad, ot: &mut dyn Otoczenie) -> Result<Option<i32>, BladAkt> {
+pub(crate) fn zlec_aktualizacje(
+    ctx: &mut Kontekst<'_>,
+    u: &Uklad,
+    ot: &mut dyn Otoczenie,
+) -> Result<Option<i32>, BladAkt> {
     if trwa(ctx, u)? {
         usun_prosbe(u);
         return Ok(None);

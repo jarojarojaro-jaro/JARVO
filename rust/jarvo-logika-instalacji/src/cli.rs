@@ -2231,7 +2231,12 @@ pub(crate) fn sprawdz_narzedzia(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value
 }
 
 /// `sprawdz_brame`: klucz API bramy i GET /health.
-pub(crate) fn sprawdz_brame(u: &Uklad, ot: &dyn OtoczenieCli, stan: Option<&Value>, z: &dyn Zaplecze) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_brame(
+    u: &Uklad,
+    ot: &dyn OtoczenieCli,
+    stan: Option<&Value>,
+    z: &dyn Zaplecze,
+) -> Result<Value, Blad> {
     let nazwa = "API bramy";
     if !zainstalowane(u) {
         return Ok(wynik(

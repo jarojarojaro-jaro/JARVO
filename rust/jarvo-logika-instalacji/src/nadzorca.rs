@@ -308,6 +308,7 @@ pub(crate) fn skrot(sciezka: &Path) -> String {
 }
 
 /// 16 znaków sha256 znormalizowanej, rozwiązanej ścieżki.
+#[cfg(test)]
 pub(crate) fn skrot_sciezki(sciezka: &Path) -> String {
     skrot(sciezka)
 }
@@ -1579,7 +1580,12 @@ impl Klient {
         }
     }
 
-    pub(crate) fn zapytaj(&self, zadanie: Value, z: &dyn KanalZaleznosci, przerwanie: &dyn Przerwanie) -> Result<Value, Blad> {
+    pub(crate) fn zapytaj(
+        &self,
+        zadanie: Value,
+        z: &dyn KanalZaleznosci,
+        przerwanie: &dyn Przerwanie,
+    ) -> Result<Value, Blad> {
         let klucz = self.klucz()?;
         let koniec = Instant::now() + Duration::from_secs_f64(self.limit);
         let polaczenie = z
@@ -1663,6 +1669,7 @@ pub fn polacz_klient(u: Uklad, limit: f64) -> Result<Klient, Blad> {
 
 /// Wynik odcisku z libproc na macOS.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(target_os = "macos")]
 pub(crate) enum WynikOdcisk {
     Napis(String),
     Brak,
@@ -1700,11 +1707,11 @@ mod win_proc {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         pub fn CreateToolhelp32Snapshot(dwflags: u32, th32processid: u32) -> Handle;
-        pub fn Process32FirstW(h: Handle, lppe: *mut ProcessEntry32W) -> i32;
-        pub fn Process32NextW(h: Handle, lppe: *mut ProcessEntry32W) -> i32;
+        pub(crate) fn Process32FirstW(h: Handle, lppe: *mut ProcessEntry32W) -> i32;
+        pub(crate) fn Process32NextW(h: Handle, lppe: *mut ProcessEntry32W) -> i32;
         pub fn OpenProcess(dostep: u32, dziedzic: i32, pid: u32) -> Handle;
         pub fn GetExitCodeProcess(h: Handle, kod: *mut u32) -> i32;
-        pub fn GetProcessTimes(
+        pub(crate) fn GetProcessTimes(
             h: Handle,
             utworzenie: *mut Filetime,
             wyjscie: *mut Filetime,
@@ -1828,8 +1835,8 @@ fn info_bsd(pid: i64) -> Option<libc::proc_bsdinfo> {
 }
 
 /// macOS: czas startu z jądra (libproc), niezależny od locale i strefy.
+#[cfg(target_os = "macos")]
 pub(crate) fn odcisk_bsd(pid: i64) -> WynikOdcisk {
-    #[cfg(target_os = "macos")]
     {
         static DOSTEPNE: std::sync::LazyLock<bool> =
             std::sync::LazyLock::new(|| info_bsd(i64::from(std::process::id())).is_some());
@@ -1844,14 +1851,10 @@ pub(crate) fn odcisk_bsd(pid: i64) -> WynikOdcisk {
         }
         WynikOdcisk::Napis(format!("bsd:{}.{:06}", info.pbi_start_tvsec, info.pbi_start_tvusec))
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = pid;
-        WynikOdcisk::Niedostepne
-    }
 }
 
 /// Odcisk z `ps` w locale C i strefie UTC (macOS bez libproc).
+#[cfg(target_os = "macos")]
 pub(crate) fn odcisk_ps(pid: i64) -> Option<String> {
     let ps = if Path::new("/bin/ps").exists() { "/bin/ps" } else { "ps" };
     let mut polecenie = Command::new(ps);
@@ -2376,6 +2379,7 @@ pub(crate) fn http_gotowa_z(adres: &str, limit: f64, przerwanie: &dyn Przerwanie
 }
 
 /// GET `adres` zwraca 200.
+#[cfg(test)]
 pub(crate) fn http_gotowa(adres: &str, limit: f64) -> bool {
     http_gotowa_z(adres, limit, &BezPrzerwania).unwrap_or(false)
 }
@@ -2573,6 +2577,7 @@ fn potok_bramy_sciezka(dane: &Path) -> String {
 }
 
 /// Jedno pytanie do kanału sterującego bramy.
+#[cfg(all(test, unix))]
 pub(crate) fn zapytaj_brame(dane: &Path, polecenie: &str, limit: f64) -> Option<Value> {
     zapytaj_brame_z(dane, polecenie, limit, &BezPrzerwania).unwrap_or(None)
 }

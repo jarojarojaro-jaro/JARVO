@@ -28,6 +28,7 @@ pub(crate) const PROMPT_MAKS: usize = 100_000;
 /// Ile sekund czeka blokada konta na zwolnienie poprzedniej tury.
 pub const CZEKAJ_BLOKADY_S: f64 = 60.0;
 /// Przerwa między próbami blokady konta.
+#[cfg(unix)]
 pub(crate) const KROK_BLOKADY_S: f64 = 0.2;
 /// Komunikat `Odmowa` po zajętej blokadzie konta.
 pub const ZAJETE: &str = "agy zajęte przez inną rozmowę";

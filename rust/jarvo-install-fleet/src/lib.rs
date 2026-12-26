@@ -1,4 +1,4 @@
-#![allow(clippy::type_complexity)]
+#![allow(clippy::type_complexity)] // domknięcia dziennika i krotki wyników poleceń: osobna nazwa typu niczego by nie wyjaśniła
 
 //! Natywna instalacja floty Jarva: odpowiednik `jarvo skrypt install_fleet` z commita c69cbc2b.
 //!

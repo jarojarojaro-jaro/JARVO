@@ -19,7 +19,8 @@ use jarvo_logika_instalacji::local_ai;
 static LINIA_ENV: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$").expect("LINIA_ENV"));
 
-pub(crate) const BEGIN: &str = "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
+pub(crate) const BEGIN: &str =
+    "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
 pub(crate) const END: &str = "# <<< Jarvo: klucze wspólne";
 pub(crate) const STATE: &str = ".jarvo-shared-keys.json";
 /// Wpis w `STATE` obok profili: nazwy, których Hermes nie pozwala dać agentom.

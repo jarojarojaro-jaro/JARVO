@@ -1,4 +1,4 @@
-#![allow(clippy::type_complexity)]
+#![allow(clippy::type_complexity)] // domknięcia i krotki cechy `Swiat` instalatora: osobna nazwa typu niczego by nie wyjaśniła
 
 //! Natywny adapter Instalatora Jarva: `jarvo instaluj` bez Pythona i PyO3.
 //!

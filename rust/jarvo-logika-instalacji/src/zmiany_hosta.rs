@@ -1035,9 +1035,9 @@ mod win_kernel {
     #[link(name = "kernel32")]
     // SAFETY: deklaracje funkcji systemowych z poprawnymi sygnaturami typów C.
     unsafe extern "system" {
-        pub fn GetOEMCP() -> u32;
-        pub fn GetACP() -> u32;
-        pub fn MultiByteToWideChar(
+        pub(crate) fn GetOEMCP() -> u32;
+        pub(crate) fn GetACP() -> u32;
+        pub(crate) fn MultiByteToWideChar(
             strona: u32,
             flagi: u32,
             zrodlo: *const c_void,

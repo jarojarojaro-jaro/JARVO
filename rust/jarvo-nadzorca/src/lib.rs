@@ -77,12 +77,6 @@ pub fn polecenie(argv: &[String]) -> Result<i32, Blad> {
     Ok(wykonaj_main(akcja, &z, sygnaly.as_ref()))
 }
 
-/// Restart bramy Jarva przez nadzorczę, gdy brama działa pod nim (`jarvo_logika_instalacji::nadzorca::zrestartuj_brame_z`).
-pub(crate) fn zrestartuj_brame(u: &Uklad) -> Result<String, Blad> {
-    let z = Zaleznosci::nowy(Arc::new(nadzorca::BezPrzerwania));
-    nadzorca::zrestartuj_brame_z(u, &z)
-}
-
 fn pole_bool(pola: &Value, klucz: &str) -> bool {
     pola.get(klucz).and_then(Value::as_bool).unwrap_or(false)
 }

@@ -1825,7 +1825,11 @@ pub(crate) fn nowa_notatka(blok: &str, dzis: &str) -> String {
 }
 
 /// Zapis spisu do notatki: istniejący blok między znacznikami, dopisanie na końcu albo nowa notatka.
-pub(crate) fn zapisz_spis<E: BladOperacji>(op: &mut impl Operacje<E>, sciezka: &Path, pomiar: &[Value]) -> Result<(), E> {
+pub(crate) fn zapisz_spis<E: BladOperacji>(
+    op: &mut impl Operacje<E>,
+    sciezka: &Path,
+    pomiar: &[Value],
+) -> Result<(), E> {
     let stara = if sciezka.is_file() {
         przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 10)?
     } else {

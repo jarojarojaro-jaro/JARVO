@@ -173,7 +173,13 @@ fn nazwana(p: &Value) -> bool {
 }
 
 /// Czyste rozstrzygnięcie: obraz floty, żywe rezerwacje i pytanie → odpowiedź.
-pub(crate) fn rozstrzygnij(obraz: &Value, rezerwacje: &[Value], p: &Prosba, konf: &Konfiguracja, teraz: f64) -> Odpowiedz {
+pub(crate) fn rozstrzygnij(
+    obraz: &Value,
+    rezerwacje: &[Value],
+    p: &Prosba,
+    konf: &Konfiguracja,
+    teraz: f64,
+) -> Odpowiedz {
     let serwer = lista(obraz, "maszyny")
         .iter()
         .find(|m| m["id"] == SERWER)
@@ -506,7 +512,11 @@ pub fn zaokr(x: f64) -> f64 {
 }
 
 /// Kto pyta: podagent i sesja omp z `PI_SESSION_FILE`, karta i sesja Hermesa z otoczenia; nazwa z obrazu.
-pub(crate) fn pytajacy(env: &std::collections::HashMap<String, String>, sesje: &Value, obraz: &Value) -> (String, String) {
+pub(crate) fn pytajacy(
+    env: &std::collections::HashMap<String, String>,
+    sesje: &Value,
+    obraz: &Value,
+) -> (String, String) {
     let jest = |k: &str| env.get(k).map(String::as_str).filter(|v| !v.is_empty());
     let dom = jest("HOME").unwrap_or("");
     let kto = jest("PI_SESSION_FILE")

@@ -1362,7 +1362,12 @@ pub(crate) fn zamien_ponawiaj<E: From<Blad>>(
 }
 
 /// `os.replace` z ponowieniem na Windows (domyślne wywołanie systemu).
-pub(crate) fn zamien(z: &Path, na: &Path, prob: i64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+pub(crate) fn zamien(
+    z: &Path,
+    na: &Path,
+    prob: i64,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), Blad> {
     let windows = cfg!(windows);
     let mut podmien =
         |z: &Path, na: &Path| -> Result<(), Blad> { zamien_os(z, na).map_err(|e| Blad::systemu2(e, z, na)) };

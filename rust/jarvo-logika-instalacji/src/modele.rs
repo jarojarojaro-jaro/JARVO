@@ -113,22 +113,6 @@ fn sprawdz_przerwanie<E: From<Blad>>(przerwanie: &mut dyn FnMut() -> io::Result<
     przerwanie().map_err(|e| E::from(Blad::bez_sciezki(e)))
 }
 
-/// Nazwy modeli z `kiedy: instalacja` (bez pola: instalacja) w kolejności manifestu.
-pub fn do_instalacji(modele: &Value) -> Result<Vec<String>, Blad> {
-    let mapa = obiekt(modele)?;
-    Ok(mapa
-        .iter()
-        .filter(|(_, m)| {
-            m.as_object().is_some_and(|m| match m.get("kiedy") {
-                None => true,
-                Some(Value::String(k)) => k.is_empty() || k == "instalacja",
-                Some(v) => !prawdziwa(v),
-            })
-        })
-        .map(|(n, _)| n.clone())
-        .collect())
-}
-
 /// Katalog modelu: `Path(katalog_modeli) / str(model["katalog"])`.
 pub fn katalog(katalog_modeli: &Path, model: &Value) -> Result<PathBuf, Blad> {
     let nazwa = obiekt(model)?.get("katalog").ok_or_else(|| brak("katalog"))?;
@@ -468,9 +452,7 @@ mod testy {
     }
 
     #[test]
-    fn do_instalacji_opis_wpis_katalog() {
-        let modele = json!({"a": {}, "b": {"kiedy": "przy-uzyciu"}, "c": "x", "d": {"kiedy": ""}});
-        assert_eq!(do_instalacji(&modele).unwrap(), vec!["a", "d"]);
+    fn opis_wpis_katalog() {
         assert!(
             opis("x", &json!({"zrodlo": null}))
                 .unwrap()

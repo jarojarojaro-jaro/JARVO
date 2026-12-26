@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 
+use crate::instalator::*;
 use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::{Blad, Rodzaj};
-use jarvo_logika_instalacji::instalator::*;
 use serde_json::{Value, json};
 
 static LICZNIK: AtomicU32 = AtomicU32::new(0);
@@ -337,7 +337,7 @@ fn env_plik_porty_klucz_i_dodatki() {
 }
 
 #[test]
-fn narzedzia_ustawienia_profil_i_env_floty() {
+fn narzedzia_ustawienia_i_profil() {
     let t = Temp::nowy();
     let u = uklad(&t);
     fs::create_dir_all(&u.stan).unwrap();
@@ -364,15 +364,6 @@ fn narzedzia_ustawienia_profil_i_env_floty() {
     assert_eq!(wartosc_ustawienia(&u, Some(&env), "JARVO_PANEL_PORT").unwrap(), "9999");
     assert_eq!(wartosc_ustawienia(&u, Some(&env), "JARVO_API_PORT").unwrap(), "19161");
     assert!(jest_lekka(&u).unwrap());
-    let pary = vec![
-        ("PATH".to_owned(), json!("/bin")),
-        ("JARVO_TOKEN".to_owned(), json!("tajny")),
-        ("OPENAI_API_KEY".to_owned(), json!("sk")),
-        ("SSH_AUTH_SOCK".to_owned(), json!("/tmp/a")),
-    ];
-    let f = env_floty(&pary);
-    assert_eq!(f.len(), 1);
-    assert_eq!(f[0].0, "PATH");
     let app = t.p().join("app");
     assert!(!tesseract_w_kodzie(&app));
     fs::create_dir_all(app.join("vendor").join("pixi").join("tesseract")).unwrap();
@@ -414,7 +405,7 @@ fn lekka_manifest_i_profil() {
     assert_eq!(p.dodatki, vec!["ocr"]);
     assert_eq!(p.nieznane, vec!["nieznany"]);
     assert!(p.dozwolone("narzedzia", "uv"));
-    assert_eq!(p.nazwa(), "lekka");
+    assert!(p.lekka);
     assert_eq!(
         p.ustawienia(),
         vec![
@@ -477,7 +468,7 @@ fn natywne_jarvo_cmd_przetrwa_podmiane_i_zwraca_kod() {
     let t = Temp::nowy();
     let launcher = t.p().join(LAUNCHER);
     let wzgledny = format!(".\\{LAUNCHER}");
-    let nazwa = "natywne_jarvo_cmd_przetrwa_podmiane_i_zwraca_kod";
+    let nazwa = "instalator_testy::natywne_jarvo_cmd_przetrwa_podmiane_i_zwraca_kod";
     for kod in [0, 1, 37] {
         fs::write(&launcher, &tresc).unwrap();
         let wynik = std::process::Command::new("cmd.exe")
@@ -1079,7 +1070,6 @@ fn miejsce_bilans_inne_dyski_i_komunikaty() {
     assert!(potrzeby.iter().any(|p| p.opis == "venvy (1)"));
     assert!(potrzeby.iter().any(|p| p.opis == "modele (1)"));
     let b = bilans_dyskow(&u, &[Potrzeba::nowa("program", u.program.clone(), 2 * GB, GB)], &s).unwrap();
-    assert!(b[0].korzen);
     assert_eq!(b[0].potrzeba, ((2 * GB) as f64 * 1.1) as i64 + ZAPAS_MB * MB);
     assert_eq!(b[0].zostaje, GB);
     assert_eq!(b[0].wolne, Some(50 * GB));
@@ -1108,11 +1098,9 @@ fn miejsce_bilans_inne_dyski_i_komunikaty() {
     let brak = vec![BilansDysk {
         dysk: json!("C"),
         punkt: "C:\\".into(),
-        sciezka: u.program.clone(),
         potrzeba: 10 * GB,
         zostaje: GB,
         wolne: Some(GB),
-        korzen: true,
     }];
     let tekst = komunikat_braku_miejsca(&u, &app, "linux-x64", &brak, &s, true).unwrap();
     assert!(tekst.contains("Niczego nie zainstalowałem"));

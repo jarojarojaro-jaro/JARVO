@@ -5211,7 +5211,14 @@ impl<W: Swiat> SesjaRdzen<W> {
         )
     }
 
-    pub(crate) fn po_turze(&self, sw: &W, ja: &W::Obiekt, t: &W::Obiekt, ok: bool, sekundy: i64) -> Result<(), W::Blad> {
+    pub(crate) fn po_turze(
+        &self,
+        sw: &W,
+        ja: &W::Obiekt,
+        t: &W::Obiekt,
+        ok: bool,
+        sekundy: i64,
+    ) -> Result<(), W::Blad> {
         let w = self.w.clone();
         let t_id = attr_string(sw, t, "id")?;
         let pominiete = vec_strings(&sw.atrybut(t, "pominiete")?);
@@ -6277,7 +6284,11 @@ pub fn uruchom_skrzynke_w_tle<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&P
     sw.uruchom_skrzynke_tlo(&argv, &repo)
 }
 
-pub(crate) fn mozg_terminalu<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&Path>) -> Result<(Vec<String>, Value), W::Blad> {
+pub(crate) fn mozg_terminalu<W: Swiat>(
+    sw: &W,
+    w: &W::Obiekt,
+    korzen: Option<&Path>,
+) -> Result<(Vec<String>, Value), W::Blad> {
     let repo = sw.repo_root()?;
     let rozszerzenie = repo.join("jarvo").join("omp").join("mozg_sesji.ts");
     if !w_wiedza(sw, w)? || !rozszerzenie.is_file() {

@@ -210,7 +210,11 @@ pub(crate) fn ustaw_zmienna(env: &mut Vec<(String, String)>, klucz: &str, wartos
 
 /// Środowisko pixi: bez PIXI_*, RATTLER_*, CONDA_* i MAMBA_* właściciela, zmienne z manifestu (PIXI_NO_TELEMETRY,
 /// PIXI_NO_CONFIG), cache i PIXI_HOME w katalogu Jarva.
-pub(crate) fn env_pixi(u: &Uklad, env_narzedzia: &[(String, String)], baza: &[(String, String)]) -> Vec<(String, String)> {
+pub(crate) fn env_pixi(
+    u: &Uklad,
+    env_narzedzia: &[(String, String)],
+    baza: &[(String, String)],
+) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = Vec::new();
     for (k, v) in baza {
         let duza = k.to_uppercase();
@@ -672,6 +676,7 @@ fn uruchom_strumien<E: From<Blad>>(
 
 /// Tesseract z pixi.lock do `<program>/narzedzia/tesseract/<skrót locka>`; zwraca (wpis narzedzia.json, czy
 /// coś zainstalowano). Gotowa instalacja (znacznik z tą samą sumą locka) = bez pixi i bez sieci.
+#[cfg(test)]
 pub(crate) fn zainstaluj<E: From<Blad>>(dane: &Instalacja<'_>, log: Log<'_, E>) -> Result<(Value, bool), E> {
     zainstaluj_z_przerwaniem(dane, log, &mut || Ok(()))
 }

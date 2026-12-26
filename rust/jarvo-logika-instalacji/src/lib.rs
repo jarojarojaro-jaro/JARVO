@@ -14,6 +14,8 @@ pub mod flota;
 pub mod grok;
 pub mod hermes;
 pub mod instalator;
+#[cfg(test)]
+mod instalator_testy;
 pub mod jedna_tura;
 pub mod lekki_profil;
 pub mod limity_resety;

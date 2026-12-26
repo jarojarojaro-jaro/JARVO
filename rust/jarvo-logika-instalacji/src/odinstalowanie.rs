@@ -45,6 +45,7 @@ pub(crate) const ZNACZNIKI_INSTALACJI: [(&str, &str); 4] = [
     ("stan", "nadzorca.json"),
 ];
 pub(crate) const TAK: [&str; 4] = ["t", "tak", "y", "yes"];
+#[cfg(windows)]
 pub(crate) const FLAGA_LINKU: u32 = 0x400;
 pub(crate) const APOSTROFY: [char; 5] = ['\'', '‘', '’', '‚', '‛'];
 pub(crate) const CUDZYSLOW: &str = "|";
@@ -400,12 +401,12 @@ mod win {
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        pub fn ProcessIdToSessionId(process_id: u32, session_id: *mut u32) -> i32;
+        pub(crate) fn ProcessIdToSessionId(process_id: u32, session_id: *mut u32) -> i32;
     }
 
     #[link(name = "ntdll")]
     unsafe extern "system" {
-        pub fn NtQueryInformationProcess(
+        pub(crate) fn NtQueryInformationProcess(
             process: HANDLE,
             klasa: u32,
             informacja: *mut c_void,
@@ -1844,7 +1845,11 @@ pub(crate) fn stara_instalacja(
 
 /// Inna instalacja Jarva na tym koncie, która korzysta z tego samego magazynu kluczy: stara z WSL albo Dockerem
 /// i instalacja w domyślnym korzeniu, gdy `u` nim nie jest. Opis albo None. Tylko odczyt.
-pub(crate) fn inna_instalacja_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Option<String>, BladOd> {
+pub(crate) fn inna_instalacja_z(
+    u: &Uklad,
+    env: &Map<String, Value>,
+    s: &dyn Sasiedzi,
+) -> Result<Option<String>, BladOd> {
     if let Some(stara) = stara_instalacja(u, Some(env), s)? {
         return Ok(Some(stara));
     }

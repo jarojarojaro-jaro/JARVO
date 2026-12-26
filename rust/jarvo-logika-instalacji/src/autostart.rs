@@ -1989,7 +1989,11 @@ pub(crate) fn macos_stan<E: From<Blad>>(
 }
 
 /// Cofnięcie LaunchAgenta z dziennika.
-pub(crate) fn cofnij_macos<E: From<Blad>>(s: &Value, wykonaj: &mut Wykonaj<'_, E>, uid: i64) -> Result<(String, String), E> {
+pub(crate) fn cofnij_macos<E: From<Blad>>(
+    s: &Value,
+    wykonaj: &mut Wykonaj<'_, E>,
+    uid: i64,
+) -> Result<(String, String), E> {
     let plik = sciezka_py(pole_napis(s, "sciezka").map_err(E::from)?);
     let etykieta = pole_napis(s, "etykieta").map_err(E::from)?;
     if !plik.is_file() {
@@ -2028,7 +2032,9 @@ pub(crate) fn loginctl() -> String {
 }
 
 /// `_menedzer`: środowisko menedżera usług użytkownika.
-pub(crate) fn menedzer<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>) -> Result<(Option<HashMap<String, String>>, String), E> {
+pub(crate) fn menedzer<E: From<Blad>>(
+    wykonaj: &mut Wykonaj<'_, E>,
+) -> Result<(Option<HashMap<String, String>>, String), E> {
     let (kod, wyj) = wykonaj(&[systemctl(), "--user".into(), "show-environment".into()])?;
     if kod != 0 {
         return Ok((None, wyj));
@@ -2195,7 +2201,11 @@ pub(crate) fn slowo_systemd(s: &str, dolar: bool) -> String {
 }
 
 /// `jednostka_systemd`: treść jednostki systemd --user.
-pub(crate) fn jednostka_systemd(argv: &[String], u: &Uklad, zmienne: Option<&[(String, String)]>) -> Result<String, Blad> {
+pub(crate) fn jednostka_systemd(
+    argv: &[String],
+    u: &Uklad,
+    zmienne: Option<&[(String, String)]>,
+) -> Result<String, Blad> {
     let argv = sprawdz_argv(argv, "linux")?;
     let root = tekst(&u.root);
     if root != system::py_strip(&root) {

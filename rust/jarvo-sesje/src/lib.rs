@@ -1,4 +1,4 @@
-#![allow(clippy::type_complexity)]
+#![allow(clippy::type_complexity)] // domknięcia i krotki cech silnika jednej tury: osobna nazwa typu niczego by nie wyjaśniła
 
 //! Sesje omp, silniki jednej tury i polecenia `sesja`, `oddaj`, `przed-restartem` bez Pythona.
 //!

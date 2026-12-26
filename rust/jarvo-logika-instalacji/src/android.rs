@@ -672,7 +672,11 @@ pub(crate) fn _w_korzeniu(p: &Path, u: &Uklad) -> Result<bool, Blad> {
 }
 
 /// Pliki adb poza katalogiem Jarva, które polecenie adb może założyć albo zmienić, z wpisem w dzienniku PRZED zmianą.
-pub(crate) fn slady_przed<S: Sasiad>(s: &mut S, u: &Uklad, nazwy: &[String]) -> Result<Vec<(PathBuf, String)>, S::Blad> {
+pub(crate) fn slady_przed<S: Sasiad>(
+    s: &mut S,
+    u: &Uklad,
+    nazwy: &[String],
+) -> Result<Vec<(PathBuf, String)>, S::Blad> {
     let Some(k) = s.katalog_klucza(u)? else {
         return Ok(Vec::new());
     };
@@ -1073,7 +1077,11 @@ pub(crate) fn lista_urzadzen<S: Sasiad>(
 }
 
 /// (serial, powód): wskazany, jedyny gotowy albo poprzedni, gdy wciąż jest gotowy.
-pub(crate) fn wybierz(lista: &[Value], chce: Option<&str>, poprzedni: Option<&str>) -> Result<(Option<String>, String), Blad> {
+pub(crate) fn wybierz(
+    lista: &[Value],
+    chce: Option<&str>,
+    poprzedni: Option<&str>,
+) -> Result<(Option<String>, String), Blad> {
     let mut gotowe = Vec::new();
     let mut seriale = Vec::new();
     for d in lista {
@@ -1360,7 +1368,11 @@ pub(crate) fn _bez_instalacji<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<i32, S:
 }
 
 /// Zapewnia adb: gotowy z instalacji, adb z systemu na Linux arm64 albo pobranie po zgodzie na licencję.
-pub(crate) fn _zapewnij_adb<S: Sasiad>(s: &mut S, u: &Uklad, akceptuje_licencje: bool) -> Result<Option<PathBuf>, S::Blad> {
+pub(crate) fn _zapewnij_adb<S: Sasiad>(
+    s: &mut S,
+    u: &Uklad,
+    akceptuje_licencje: bool,
+) -> Result<Option<PathBuf>, S::Blad> {
     if let Some(p) = s.adb(u)? {
         return Ok(Some(p));
     }

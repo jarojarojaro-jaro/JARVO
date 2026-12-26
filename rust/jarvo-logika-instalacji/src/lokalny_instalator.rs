@@ -786,7 +786,9 @@ pub(crate) fn wykryj_inne_gpu(
     Ok(None)
 }
 
-pub(crate) fn apple_wired_limit_mb(wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), BladL>) -> Result<i64, BladL> {
+pub(crate) fn apple_wired_limit_mb(
+    wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), BladL>,
+) -> Result<i64, BladL> {
     let argv: Vec<String> = ["sysctl", "-n", "iogpu.wired_limit_mb"]
         .iter()
         .map(|s| (*s).to_owned())
@@ -2867,7 +2869,11 @@ pub(crate) fn bez_flag_okna(parametry: &[String]) -> Vec<String> {
     wynik
 }
 
-pub(crate) fn dopasuj_wariant_hf(kwantyzacje: &[Value], spec: &SpecHF, wymuszona_kwant: &str) -> Result<Option<Value>, BladL> {
+pub(crate) fn dopasuj_wariant_hf(
+    kwantyzacje: &[Value],
+    spec: &SpecHF,
+    wymuszona_kwant: &str,
+) -> Result<Option<Value>, BladL> {
     if !wymuszona_kwant.is_empty() {
         let szuk = py_strip(wymuszona_kwant).to_lowercase();
         for w in kwantyzacje {

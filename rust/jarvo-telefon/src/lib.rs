@@ -190,15 +190,3 @@ pub fn klucze_profili(u: &Uklad, agenci: Option<&[String]>) -> Result<Value, Bla
     let mut cli = Cli::nowy(u.clone(), env_procesu(), WyjscieStan::normal());
     rdzen_telefon::klucze_profili(&mut cli, u, agenci)
 }
-
-/// Restart bramy, gdy nic nie trwa (`telefon::restart_bramy_gdy_wolno`), z prawdziwym kanałem nadzorcy.
-pub(crate) fn restart_bramy_gdy_wolno(u: &Uklad) -> Result<(String, String), Blad> {
-    let mut cli = Cli::nowy(u.clone(), env_procesu(), WyjscieStan::normal());
-    rdzen_telefon::restart_bramy_gdy_wolno(&mut cli, u)
-}
-
-/// Restart bramy z komunikatem (`telefon::restart_gdy_wolno`), z prawdziwym kanałem nadzorcy; kod 0/1.
-pub(crate) fn restart_gdy_wolno(u: &Uklad, co: &str) -> Result<i32, Blad> {
-    let mut cli = Cli::nowy(u.clone(), env_procesu(), WyjscieStan::normal());
-    rdzen_telefon::restart_gdy_wolno(&mut cli, u, co)
-}

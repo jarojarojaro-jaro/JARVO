@@ -13,9 +13,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// Zużycie wygładzone: tyle sekund ma pamięć średniej (skok jednego pomiaru nie robi z wolnej maszyny zajętej).
+#[cfg(target_os = "linux")]
 const WYGLADZANIE_S: f64 = 15.0;
 /// Pamięć procesów czytana co tyle pomiarów; procesor w każdym.
+#[cfg(target_os = "linux")]
 const PAMIEC_CO: u32 = 3;
+#[cfg(any(target_os = "linux", test))]
 const POLECENIE_MAKS: usize = 120;
 /// Prace, które zaczęły się i skończyły między pomiarami: liczą się do sumy, ale nie wiadomo czyje.
 pub const KROTKIE: &str = "j:krotkie";
@@ -93,12 +96,14 @@ pub(crate) fn z_pliku_sesji(plik: &str, sesje: &[Sesja]) -> Option<String> {
 }
 
 /// `hermes-worker-kanban-t_092f0509-run-331.scope` → `t_092f0509`.
+#[cfg(any(target_os = "linux", test))]
 fn karta_z_jednostki(jednostka: &str) -> Option<&str> {
     let reszta = jednostka.strip_prefix("hermes-worker-kanban-")?;
     Some(&reszta[..reszta.find("-run-")?])
 }
 
 /// Polecenie do pokazania: program bez katalogu i to, co mówi, co robi (bez flag powłoki i ścieżek przed nazwą).
+#[cfg(any(target_os = "linux", test))]
 fn skrot_polecenia(argi: &[&str]) -> String {
     const POWLOKI: [&str; 12] = [
         "bash", "sh", "dash", "zsh", "env", "nice", "timeout", "setsid", "python", "python3", "node", "bwrap",
