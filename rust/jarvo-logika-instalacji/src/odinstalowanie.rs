@@ -1567,12 +1567,12 @@ pub fn strumien_z(
     let mut cmd = zbuduj_polecenie(argv, Some(env), cwd, &[])?;
     cmd.stdin(Stdio::null());
     let mut przerwanie_b = || sprawdz_przerwanie(przerwanie);
-    proces::wiersze(
-        &mut cmd,
-        czas.filter(|s| s.is_finite()).map_or(Duration::MAX, limit_czasu),
-        log,
-        &mut przerwanie_b,
-    )
+    proces::wiersze(&mut cmd, limit_z(czas), log, &mut przerwanie_b)
+}
+
+/// Limit polecenia: brak i nieskończoność to praca bez limitu.
+fn limit_z(czas: Option<f64>) -> Duration {
+    czas.filter(|s| *s != f64::INFINITY).map_or(Duration::MAX, limit_czasu)
 }
 
 /// Program z przechwyconym wyjściem (stdout; stderr osobno, pomijany): (kod, tekst); 124 po limicie czasu.
@@ -1588,7 +1588,7 @@ pub fn przechwyc_z(
     let mut przerwanie_b = || sprawdz_przerwanie(przerwanie);
     let wynik = proces::wynik::<BladOd>(
         &mut cmd,
-        limit_czasu(czas),
+        limit_z(Some(czas)),
         false,
         None,
         &mut przerwanie_b,
@@ -4289,6 +4289,17 @@ mod testy {
         );
         assert!(matches!(wynik, Err(BladOd::Przerwanie)));
         assert!(start.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
+    fn nieskonczony_limit_to_praca_bez_limitu() {
+        for czas in [None, Some(f64::INFINITY), Some(1e300)] {
+            assert_eq!(limit_z(czas), Duration::MAX, "{czas:?}");
+        }
+        for czas in [f64::NAN, f64::NEG_INFINITY, -1.0, 0.0] {
+            assert_eq!(limit_z(Some(czas)), Duration::ZERO, "{czas}");
+        }
+        assert_eq!(limit_z(Some(1.5)), Duration::from_millis(1500));
     }
 
     #[cfg(unix)]
