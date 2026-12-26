@@ -209,7 +209,7 @@ fn restart_bramy_gdy_wolno(u: &Uklad, env: &HashMap<String, String>) -> Result<(
         u,
         Jezyk::procesu(),
         telefon::karty_w_toku(u),
-        nadzorca::teraz_epoch(),
+        || Ok(nadzorca::teraz_epoch()),
         || zrestartuj_brame(u, env),
     )
 }

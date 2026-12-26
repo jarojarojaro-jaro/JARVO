@@ -6,6 +6,7 @@
 //! bez kart w toku i spis telefonów z pomiaru adb. Zależności spoza modułu (android, flota, nadzorca, przy_uzyciu,
 //! stan, hq/plugin/prace.py, czas i wypisywanie) idą przez trait `Operacje`, żeby logika działała też bez Pythona.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
@@ -701,17 +702,19 @@ fn opis_pracy(praca: &Value) -> Result<Vec<String>, Blad> {
 /// Restart bramy przez nadzorcę, ale tylko bez kart w toku i bez pracy agentów: (wynik, szczegół).
 pub fn restart_bramy_gdy_wolno<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad) -> Result<(String, String), E> {
     let karty = op.modul_karty_w_toku();
-    let teraz = op.czas_epoch()?;
+    let op = RefCell::new(op);
+    let (teraz, restart) = (|| op.borrow_mut().czas_epoch(), || op.borrow_mut().zrestartuj_brame());
     // `jarvo telefon` mówi tylko po polsku
-    restart_gdy_nic_nie_trwa(u, Jezyk::Pl, karty, teraz, || op.zrestartuj_brame())
+    restart_gdy_nic_nie_trwa(u, Jezyk::Pl, karty, teraz, restart)
 }
 
-/// `restart_bramy_gdy_wolno` dla `karty` w toku i zegara `teraz`; opis kart w języku `jezyk`.
+/// `restart_bramy_gdy_wolno` dla `karty` w toku i zegara `teraz`, pytanego tylko o wiek pracy agentów; opis kart
+/// w języku `jezyk`.
 pub fn restart_gdy_nic_nie_trwa<E: BladOperacji>(
     u: &Uklad,
     jezyk: Jezyk,
     karty: Result<Vec<Value>, E>,
-    teraz: f64,
+    teraz: impl FnOnce() -> Result<f64, E>,
     zrestartuj_brame: impl FnOnce() -> Result<String, E>,
 ) -> Result<(String, String), E> {
     let karty = match karty {
@@ -738,7 +741,7 @@ pub fn restart_gdy_nic_nie_trwa<E: BladOperacji>(
                 _ => 0.0,
             }
         };
-        if teraz - at < 120.0 {
+        if teraz()? - at < 120.0 {
             let opis: String = trwa.join(", ").chars().take(200).collect();
             return Ok(("praca".to_owned(), opis));
         }
@@ -2068,6 +2071,9 @@ mod testy {
             })
         }
         fn czas_epoch(&mut self) -> Result<f64, Blad> {
+            if self.czas.is_nan() {
+                return Err(Blad::komunikat(Rodzaj::System, "zegar"));
+            }
             Ok(self.czas)
         }
         fn wypisz(&mut self, tekst: &str, blad: bool) -> Result<(), Blad> {
@@ -2199,12 +2205,22 @@ mod testy {
         assert_eq!(opis, "1 kart(y) kanbana („Formularz” (?))");
         let karta = || Ok::<_, Blad>(vec![serde_json::json!({"tytul": "Formularz", "wykonawca": "web"})]);
         let bez_restartu = || panic!("restart mimo karty w toku");
-        let (_, opis) = restart_gdy_nic_nie_trwa(&u, Jezyk::En, karta(), 0.0, bez_restartu).unwrap();
+        let (_, opis) = restart_gdy_nic_nie_trwa(&u, Jezyk::En, karta(), || Ok(0.0), bez_restartu).unwrap();
         assert_eq!(opis, "1 kanban card(s) („Formularz” (web))");
         let mut f = Fake::nowy();
         f.karty = Some(Err(Blad::komunikat(Rodzaj::System, "brak")));
         let (wynik, opis) = restart_bramy_gdy_wolno(&mut f, &u).unwrap();
         assert_eq!((wynik.as_str(), opis.as_str()), ("nie_sprawdze", "brak"));
+        // zegar jest potrzebny dopiero do wieku pracy agentów: jego błąd nie zmienia wcześniejszych wyników
+        for (karty, oczekiwany) in [
+            (karta(), "karty"),
+            (Err(Blad::komunikat(Rodzaj::System, "brak")), "nie_sprawdze"),
+            (Ok(Vec::new()), "zrestartowana"),
+        ] {
+            let mut f = Fake::nowy();
+            (f.karty, f.czas) = (Some(karty), f64::NAN);
+            assert_eq!(restart_bramy_gdy_wolno(&mut f, &u).unwrap().0, oczekiwany);
+        }
         fs::create_dir_all(u.dane.join("jarvo").join("state")).unwrap();
         fs::write(
             u.dane.join("jarvo").join("state").join("praca.json"),
