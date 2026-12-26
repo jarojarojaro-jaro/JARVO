@@ -3,7 +3,7 @@
 
 use crate::aplikacja::pary_zapytania;
 use crate::eksport::util::{czas_teraz, py_g, stem_py, sufiks_py, with_name_py};
-use crate::media::{do_zapisu, earshot_dostepny, media_entry, media_kind, media_path, probe_cached, tools};
+use crate::media::{do_zapisu, earshot_dostepny, media_entry_z, media_kind, media_path, probe, tools};
 use crate::pliki::{MSG_MISSING, blad_pola, dekoduj_json};
 use crate::raporty::{MSG_FLOAT, mtime_ns};
 use crate::ustawienia::mtime_f64;
@@ -272,10 +272,16 @@ async fn film_async(stan: &Stan, raw: String) -> Result<PathBuf, Response> {
 }
 
 async fn probe_async(p: PathBuf) -> Result<Value, Response> {
-    match tokio::task::spawn_blocking(move || probe_cached(&p)).await {
-        Ok(Ok(v)) => Ok(v),
-        _ => Err(blad_wewnetrzny()),
-    }
+    tokio::task::spawn_blocking(move || std::fs::metadata(&p).map(|_| probe(&p)))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or_else(blad_wewnetrzny)
+}
+
+/// Wpis pliku dla edytora; nieczytelny pomiar to wpis bez pól, nie błąd całej odpowiedzi.
+fn media_entry(p: &Path) -> Result<Value, ()> {
+    media_entry_z(p, &probe(p))
 }
 
 async fn media_entry_async(p: PathBuf) -> Result<Value, Response> {

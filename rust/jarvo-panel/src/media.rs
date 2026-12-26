@@ -770,7 +770,11 @@ pub(crate) fn probe(p: &Path) -> Value {
 }
 
 pub(crate) fn media_entry(p: &Path) -> Result<Value, ()> {
-    let info = probe_cached(p)?;
+    media_entry_z(p, &probe_cached(p)?)
+}
+
+/// `media_entry` z gotowym wynikiem `ffprobe`.
+pub(crate) fn media_entry_z(p: &Path, info: &Value) -> Result<Value, ()> {
     let meta = fs::metadata(p).map_err(|_| ())?;
     let mut m = Map::new();
     m.insert("path".to_owned(), Value::String(jako_posix(p)));
