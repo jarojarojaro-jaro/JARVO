@@ -113,9 +113,23 @@ pub(super) fn kolor_grade(raw: Option<&Value>, ctx: &Kontekst, jarvo_dir: &Path)
 pub(super) fn sprawdz_look(raw: &Value, ctx: &Kontekst) -> Result<(), ()> {
     let g = kolor_norm(raw).unwrap_or_default();
     match nazwa_looku(&g) {
-        Some(n) if edytor::kolor_look_plik(n, ctx).is_some() && edytor::_look_fn(n, ctx).is_none() => Err(()),
-        _ => Ok(()),
+        Some(n) => match edytor::kolor_look_plik(n, ctx) {
+            Some(p) if edytor::_look_fn(n, ctx).is_none() || !ksztalt_looku(&p) => Err(()),
+            _ => Ok(()),
+        },
+        None => Ok(()),
     }
+}
+
+/// Przepis looku i jego niepusty `grade` są obiektami.
+fn ksztalt_looku(p: &Path) -> bool {
+    if p.extension().is_none_or(|x| !x.eq_ignore_ascii_case("json")) {
+        return true;
+    }
+    let rec = std::fs::read_to_string(p).ok().and_then(|t| py::json_z_tekstu(&t));
+    rec.as_ref()
+        .and_then(Value::as_object)
+        .is_some_and(|r| r.get("grade").is_none_or(|g| g.is_object() || !prawdziwa(g)))
 }
 
 pub(super) fn kolor_przyblizenie(raw: &Value, ctx: &Kontekst) -> Result<Option<Value>, ()> {
