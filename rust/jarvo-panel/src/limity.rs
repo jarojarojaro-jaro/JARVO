@@ -178,14 +178,34 @@ fn procent_used_limit(used: Option<&Value>, limit: Option<&Value>) -> Option<f64
 
 // ----------------------------------------------------------------------------------------------- omp i flota
 
-/// Konto, którego odpytanie u dostawcy właśnie padło (po `omp usage invalidate` raport bywa bez niego), zostaje
-/// z ostatnim znanym stanem zamiast zniknąć z paska limitu.
+/// Konto, którego odpytanie u dostawcy właśnie padło (po `omp usage invalidate` raport bywa bez niego albo bez jego
+/// okien), zostaje z ostatnim znanym stanem zamiast zniknąć z paska limitu. Okno, którego odnowienie już minęło, nie
+/// wraca: jego stara liczba byłaby nieprawdą.
 fn z_ostatnio_znanymi(znane: &mut Vec<(Value, f64)>, mut konta: Vec<Value>, teraz: f64) -> Vec<Value> {
-    let id = |k: &Value| k.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
-    znane.retain(|(k, kiedy)| teraz - kiedy < ZNANE_S && !konta.iter().any(|n| id(n) == id(k)));
-    let brakujace: Vec<Value> = znane.iter().map(|(k, _)| k.clone()).collect();
-    znane.extend(konta.iter().filter(|k| ma_okna(k)).map(|k| (k.clone(), teraz)));
-    konta.extend(brakujace);
+    let klucz = |k: &Value| {
+        let pole = |n: &str| k.get(n).and_then(Value::as_str).unwrap_or("").to_owned();
+        (pole("id"), pole("konto"))
+    };
+    znane.retain(|(k, kiedy)| teraz - kiedy < ZNANE_S && !konta.iter().any(|n| ma_okna(n) && klucz(n) == klucz(k)));
+    let swieze: Vec<(Value, f64)> = konta
+        .iter()
+        .filter(|k| ma_okna(k))
+        .map(|k| (k.clone(), teraz))
+        .collect();
+    for (stary, _) in znane.iter() {
+        let mut stary = stary.clone();
+        if let Some(okna) = stary.get_mut("okna").and_then(Value::as_array_mut) {
+            okna.retain(|o| o.get("reset").and_then(Value::as_f64).is_none_or(|r| r > teraz));
+        }
+        if !ma_okna(&stary) {
+            continue;
+        }
+        match konta.iter_mut().find(|n| klucz(n) == klucz(&stary)) {
+            Some(n) => *n = stary,
+            None => konta.push(stary),
+        }
+    }
+    znane.extend(swieze);
     konta
 }
 
@@ -1866,31 +1886,48 @@ mod testy {
 
     #[test]
     fn konto_ktorego_dostawca_chwilowo_nie_oddal_zostaje_z_ostatnim_stanem() {
-        let konto = |id: &str, p: f64| json!({"id": id, "okna": [{"id": "5h", "procent": p}]});
+        let konto = |id: &str, kto: &str, p: f64, reset: f64| json!({"id": id, "konto": kto, "okna": [{"id": "5h", "procent": p, "reset": reset}]});
         let mut znane = Vec::new();
         let pierwsze = z_ostatnio_znanymi(
             &mut znane,
-            vec![konto("anthropic", 27.0), konto("openai-codex", 1.0)],
+            vec![
+                konto("anthropic", "a", 27.0, 5000.0),
+                konto("anthropic", "b", 60.0, 1040.0),
+                konto("openai-codex", "", 1.0, 9000.0),
+            ],
             1000.0,
         );
-        assert_eq!(pierwsze.len(), 2);
-        // odpytanie Claude padło: raport bez niego, pasek dostaje ostatni znany stan
-        let drugie = z_ostatnio_znanymi(&mut znane, vec![konto("openai-codex", 2.0)], 1030.0);
+        assert_eq!(pierwsze.len(), 3);
+        // odpytanie Claude padło: raport bez obu kont; wraca ostatni stan konta „a”, a okno konta „b” już się odnowiło
+        // (reset 1040 < teraz 1050), więc jego stara liczba nie wraca
+        let drugie = z_ostatnio_znanymi(&mut znane, vec![konto("openai-codex", "", 2.0, 9000.0)], 1050.0);
         assert_eq!(drugie.len(), 2);
         assert_eq!(drugie[0]["okna"][0]["procent"], 2.0);
-        assert_eq!(drugie[1]["id"], "anthropic");
-        assert_eq!(drugie[1]["okna"][0]["procent"], 27.0);
-        // konto wróciło: nowy stan, bez podwójnego wpisu
-        let trzecie = z_ostatnio_znanymi(
-            &mut znane,
-            vec![konto("anthropic", 30.0), konto("openai-codex", 2.0)],
-            1060.0,
+        assert_eq!(
+            (drugie[1]["id"].as_str(), drugie[1]["konto"].as_str()),
+            (Some("anthropic"), Some("a"))
         );
-        assert_eq!(trzecie.len(), 2);
+        assert_eq!(drugie[1]["okna"][0]["procent"], 27.0);
+        // raport z kontem bez okien: wpis dostaje ostatnie znane okna, bez podwójnego wiersza
+        let puste = z_ostatnio_znanymi(
+            &mut znane,
+            vec![json!({"id": "anthropic", "konto": "a", "okna": []})],
+            1080.0,
+        );
+        assert_eq!(puste.iter().filter(|k| k["id"] == "anthropic").count(), 1);
+        assert_eq!(
+            puste.iter().find(|k| k["id"] == "anthropic").unwrap()["okna"][0]["procent"],
+            27.0
+        );
+        // konto wróciło: nowy stan, bez podwójnego wpisu
+        let trzecie = z_ostatnio_znanymi(&mut znane, vec![konto("anthropic", "a", 30.0, 5000.0)], 1100.0);
+        assert_eq!(trzecie.iter().filter(|k| k["id"] == "anthropic").count(), 1);
         assert_eq!(trzecie[0]["okna"][0]["procent"], 30.0);
-        // po kwadransie bez odpowiedzi stary stan znika, żeby nie udawać świeżego
-        let potem = z_ostatnio_znanymi(&mut znane, vec![konto("openai-codex", 2.0)], 1060.0 + ZNANE_S + 1.0);
-        assert_eq!(potem.len(), 1);
+        // po kwadransie bez odpowiedzi stary stan znika (liczony od ostatniego udanego odczytu, nie od podtrzymania)
+        let potem = z_ostatnio_znanymi(&mut znane, Vec::new(), 1100.0 + ZNANE_S - 1.0);
+        assert_eq!(potem.iter().filter(|k| k["id"] == "anthropic").count(), 1);
+        let pozniej = z_ostatnio_znanymi(&mut znane, Vec::new(), 1100.0 + ZNANE_S + 1.0);
+        assert!(pozniej.is_empty());
     }
 
     #[test]
