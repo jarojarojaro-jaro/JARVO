@@ -9,10 +9,10 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::blad::Blad;
 use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::instalator::{self, BladI};
+use jarvo_logika_instalacji::instalator::{self, blad_z_blad_i};
 use jarvo_logika_instalacji::nadzorca::{self, BezPrzerwania};
 use jarvo_logika_instalacji::srodowisko;
 use jarvo_logika_komputera::komputer::Zaleznosci as Cechy;
@@ -21,34 +21,6 @@ use crate::kanal;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Zaleznosci;
-
-fn blad_z_blad_i(blad: BladI) -> Blad {
-    match blad {
-        BladI::Rdzen(blad) => blad,
-        BladI::Instalator(tekst)
-        | BladI::BrakMiejsca(tekst)
-        | BladI::DyskBezOchrony(tekst)
-        | BladI::Autostart(tekst) => Blad::komunikat(Rodzaj::System, tekst),
-        BladI::Wyjatek { typ, tekst, .. } => {
-            let rodzaj = match typ.as_str() {
-                "FileNotFoundError" => Rodzaj::BrakPliku,
-                "FileExistsError" => Rodzaj::PlikIstnieje,
-                "ValueError" => Rodzaj::ZlaWartosc,
-                "KeyError" => Rodzaj::BrakKlucza,
-                "TypeError" => Rodzaj::ZlyTyp,
-                "AttributeError" => Rodzaj::BrakAtrybutu,
-                "BladUkladu" => Rodzaj::Uklad,
-                _ => Rodzaj::System,
-            };
-            Blad::komunikat(rodzaj, if tekst.is_empty() { typ } else { tekst })
-        }
-        BladI::Obcy => Blad::komunikat(Rodzaj::SystemExit, "przerwano"),
-        BladI::TimeoutProcesu { argv, czas } => Blad::komunikat(
-            Rodzaj::Timeout,
-            format!("Command '{}' timed out after {czas} seconds", argv.join(" ")),
-        ),
-    }
-}
 
 fn katalog_z_kodem(katalog: &Path) -> bool {
     katalog.join("jarvo").join("start.py").is_file()

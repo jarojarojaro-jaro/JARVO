@@ -48,7 +48,15 @@ static RE_FLOAT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[-+]?(?:(?:\.[0-9][0-9_]*|[0-9][0-9_]*\.[0-9_]*)(?:[eE][-+]?[0-9]+)?|[0-9][0-9_]*[eE][-+]?[0-9]+)$")
         .expect("wzorzec liczby zmiennoprzecinkowej")
 });
-static RE_DATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{1,2}-\d{1,2}$").expect("wzorzec daty"));
+/// Cyfry z zerem na początku albo z podkreśleniami: dla YAML 1.2 (ruamel) to też liczba.
+static RE_INT_YAML12: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[-+]?[0-9_]+$").expect("wzorzec liczby YAML 1.2"));
+static RE_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\d{4}-\d{1,2}-\d{1,2}(?:(?:[Tt]|[ \t]+)\d{1,2}:\d{2}:\d{2}(?:\.\d*)?(?:[ \t]*(?:Z|[-+]\d{1,2}(?::\d{2})?))?)?$",
+    )
+    .expect("wzorzec daty i godziny")
+});
 
 /// Czy `s` jest pustym dokumentem albo komentarzem.
 fn pusta_lub_komentarz(linia: &str) -> bool {
@@ -517,7 +525,7 @@ fn czy_typ_yaml(s: &str) -> bool {
                 | "Off"
                 | "OFF"
         )
-        || RE_INT_DEC.is_match(s)
+        || RE_INT_YAML12.is_match(s)
         || RE_INT_HEX.is_match(s)
         || RE_INT_OCT.is_match(s)
         || RE_INT_BIN.is_match(s)
@@ -1295,12 +1303,16 @@ fn znak_drukowalny(c: char) -> bool {
         || (0x10000..=0x10ffff).contains(&k)
 }
 
+/// Znak, którego YAML nie odda poza cudzysłowem: niedrukowalny albo łamiący wiersz.
+fn wymaga_ucieczki(c: char) -> bool {
+    !znak_drukowalny(c) || matches!(c, '\n' | '\u{85}' | '\u{2028}' | '\u{2029}' | '\u{feff}')
+}
+
 fn styl_scalara(s: &str) -> Styl {
     if s.is_empty() {
         return Styl::Single;
     }
-    let ma_niedrukowalny = s.chars().any(|c| !znak_drukowalny(c) || c == '\n');
-    if ma_niedrukowalny {
+    if s.chars().any(wymaga_ucieczki) {
         return Styl::Double;
     }
     if czy_plain(s) { Styl::Plain } else { Styl::Single }
@@ -1316,7 +1328,7 @@ fn czy_plain(s: &str) -> bool {
     if s.contains('\n') || s.contains('\t') || s.chars().any(|c| !znak_drukowalny(c)) {
         return false;
     }
-    if s == "---" || s == "..." {
+    if s.starts_with("---") || s.starts_with("...") {
         return false;
     }
     let pierwszy = s.chars().next().unwrap();
@@ -1360,7 +1372,7 @@ fn escapuj_double(s: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             '\0' => out.push_str("\\0"),
-            c if !znak_drukowalny(c) || (c as u32) < 0x20 => {
+            c if wymaga_ucieczki(c) => {
                 let k = c as u32;
                 if k <= 0xff {
                     out.push_str(&format!("\\x{k:02x}"));
@@ -1396,7 +1408,7 @@ fn liczba_tekst(n: &Number) -> String {
     }
 }
 
-fn emit_scalar_wrapped(s: &str, indent_kont: usize, kol_start: usize) -> String {
+fn emit_scalar_wrapped(s: &str, indent_kont: usize, kol_start: usize, szerokosc: usize) -> String {
     let styl = styl_scalara(s);
     let (otwarcie, zamkniecie) = match styl {
         Styl::Plain => ("", ""),
@@ -1410,7 +1422,7 @@ fn emit_scalar_wrapped(s: &str, indent_kont: usize, kol_start: usize) -> String 
     for (i, &c) in znaki.iter().enumerate() {
         if c == ' ' {
             let jest_dalej = i + 1 < znaki.len();
-            if kol > 100 && jest_dalej {
+            if kol > szerokosc && jest_dalej {
                 out.push('\n');
                 out.extend(std::iter::repeat_n(' ', indent_kont));
                 kol = indent_kont;
@@ -1438,7 +1450,7 @@ fn emit_scalar_wrapped(s: &str, indent_kont: usize, kol_start: usize) -> String 
     out
 }
 
-fn emit_map_entry_tresc(klucz: &str, wartosc: &Value, indent: usize, out: &mut String) {
+fn emit_map_entry_tresc(klucz: &str, wartosc: &Value, indent: usize, szerokosc: usize, out: &mut String) {
     let klucz_tekst = scalarny_kawalek(klucz);
     out.push_str(&klucz_tekst);
     out.push(':');
@@ -1457,34 +1469,34 @@ fn emit_map_entry_tresc(klucz: &str, wartosc: &Value, indent: usize, out: &mut S
         Value::String(s) => {
             out.push(' ');
             let kol = indent + klucz_tekst.chars().count() + 2;
-            out.push_str(&emit_scalar_wrapped(s, indent + 2, kol));
+            out.push_str(&emit_scalar_wrapped(s, indent + 2, kol, szerokosc));
             out.push('\n');
         }
         Value::Array(a) if a.is_empty() => out.push_str(" []\n"),
         Value::Object(m) if m.is_empty() => out.push_str(" {}\n"),
         Value::Object(m) => {
             out.push('\n');
-            emit_map(m, indent + 2, out);
+            emit_map(m, indent + 2, szerokosc, out);
         }
         Value::Array(a) => {
             out.push('\n');
-            emit_seq(a, indent, out);
+            emit_seq(a, indent, szerokosc, out);
         }
     }
 }
 
-fn emit_map_entry_linia(klucz: &str, wartosc: &Value, indent: usize, out: &mut String) {
+fn emit_map_entry_linia(klucz: &str, wartosc: &Value, indent: usize, szerokosc: usize, out: &mut String) {
     out.extend(std::iter::repeat_n(' ', indent));
-    emit_map_entry_tresc(klucz, wartosc, indent, out);
+    emit_map_entry_tresc(klucz, wartosc, indent, szerokosc, out);
 }
 
-fn emit_map(mapa: &Map<String, Value>, indent: usize, out: &mut String) {
+fn emit_map(mapa: &Map<String, Value>, indent: usize, szerokosc: usize, out: &mut String) {
     for (klucz, wartosc) in mapa {
-        emit_map_entry_linia(klucz, wartosc, indent, out);
+        emit_map_entry_linia(klucz, wartosc, indent, szerokosc, out);
     }
 }
 
-fn emit_seq_body(element: &Value, content_indent: usize, out: &mut String) {
+fn emit_seq_body(element: &Value, content_indent: usize, szerokosc: usize, out: &mut String) {
     match element {
         Value::Null => out.push_str("null\n"),
         Value::Bool(b) => {
@@ -1496,7 +1508,7 @@ fn emit_seq_body(element: &Value, content_indent: usize, out: &mut String) {
             out.push('\n');
         }
         Value::String(s) => {
-            out.push_str(&emit_scalar_wrapped(s, content_indent, content_indent));
+            out.push_str(&emit_scalar_wrapped(s, content_indent, content_indent, szerokosc));
             out.push('\n');
         }
         Value::Object(m) if m.is_empty() => out.push_str("{}\n"),
@@ -1504,17 +1516,17 @@ fn emit_seq_body(element: &Value, content_indent: usize, out: &mut String) {
         Value::Object(m) => {
             for (i, (klucz, wartosc)) in m.iter().enumerate() {
                 if i == 0 {
-                    emit_map_entry_tresc(klucz, wartosc, content_indent, out);
+                    emit_map_entry_tresc(klucz, wartosc, content_indent, szerokosc, out);
                 } else {
-                    emit_map_entry_linia(klucz, wartosc, content_indent, out);
+                    emit_map_entry_linia(klucz, wartosc, content_indent, szerokosc, out);
                 }
             }
         }
-        Value::Array(a) => emit_seq_od(a, content_indent, true, out),
+        Value::Array(a) => emit_seq_od(a, content_indent, true, szerokosc, out),
     }
 }
 
-fn emit_seq_od(lista: &[Value], dash_indent: usize, pierwszy_w_linii: bool, out: &mut String) {
+fn emit_seq_od(lista: &[Value], dash_indent: usize, pierwszy_w_linii: bool, szerokosc: usize, out: &mut String) {
     for (i, element) in lista.iter().enumerate() {
         if i == 0 && pierwszy_w_linii {
             out.push_str("- ");
@@ -1522,24 +1534,33 @@ fn emit_seq_od(lista: &[Value], dash_indent: usize, pierwszy_w_linii: bool, out:
             out.extend(std::iter::repeat_n(' ', dash_indent));
             out.push_str("- ");
         }
-        emit_seq_body(element, dash_indent + 2, out);
+        emit_seq_body(element, dash_indent + 2, szerokosc, out);
     }
 }
 
-fn emit_seq(lista: &[Value], indent: usize, out: &mut String) {
-    emit_seq_od(lista, indent, false, out);
+fn emit_seq(lista: &[Value], indent: usize, szerokosc: usize, out: &mut String) {
+    emit_seq_od(lista, indent, false, szerokosc, out);
 }
 
 /// Zapisuje wartość YAML w układzie PyYAML `safe_dump(allow_unicode=True, sort_keys=False, width=100)`.
 pub fn dump(v: &Value) -> String {
+    dump_do(v, 100)
+}
+
+/// Ten sam układ, każdy napis w jednym wierszu.
+pub fn dump_bez_lamania(v: &Value) -> String {
+    dump_do(v, usize::MAX)
+}
+
+fn dump_do(v: &Value, szerokosc: usize) -> String {
     let mut out = String::new();
     match v {
         Value::Object(m) if m.is_empty() => out.push_str("{}\n"),
         Value::Array(a) if a.is_empty() => out.push_str("[]\n"),
-        Value::Object(m) => emit_map(m, 0, &mut out),
-        Value::Array(a) => emit_seq(a, 0, &mut out),
+        Value::Object(m) => emit_map(m, 0, szerokosc, &mut out),
+        Value::Array(a) => emit_seq(a, 0, szerokosc, &mut out),
         Value::String(s) => {
-            out.push_str(&emit_scalar_wrapped(s, 2, 0));
+            out.push_str(&emit_scalar_wrapped(s, 2, 0, szerokosc));
             out.push('\n');
         }
         Value::Null => out.push_str("null\n"),
@@ -1553,11 +1574,6 @@ pub fn dump(v: &Value) -> String {
         }
     }
     out
-}
-
-/// Czy tekst jest pojedynczym napisem YAML bez struktury (pomocnicze dla nazw kluczy).
-pub fn cytuj_napis(s: &str) -> String {
-    scalarny_kawalek(s)
 }
 
 /// Wczytuje YAML z pliku jak `fleetlib.load_yaml` (UTF-8, uniwersalne końce linii).
@@ -1836,5 +1852,45 @@ mod testy {
 
         let ok = parsuj("a: &a [1, 2, 3]\nb: [*a, *a, *a]\n").unwrap();
         assert_eq!(ok, json!({"a": [1, 2, 3], "b": [[1, 2, 3], [1, 2, 3], [1, 2, 3]]}));
+    }
+
+    #[test]
+    fn dump_oddaje_kazdy_napis_jako_napis() {
+        for napis in [
+            "08",
+            "_1",
+            "1_000",
+            "2026-01-02",
+            "2026-01-02 10:00:00",
+            "2026-01-02T10:00:00+01:00",
+            "on",
+            "a: b",
+            "a #b",
+            " x",
+            "a\tb",
+            "a\u{2028}b",
+            "a\u{85}b",
+            "a\nb",
+            "",
+            "--- x",
+            "... x",
+            "---x",
+            "\u{feff}abc",
+        ] {
+            let tekst = dump(&json!({ "k": napis }));
+            assert!(tekst.starts_with("k: '") || tekst.starts_with("k: \""), "{tekst}");
+            for dane in [json!({ "k": napis }), json!({ napis: 1 }), json!([napis]), json!(napis)] {
+                let tekst = dump(&dane);
+                assert_eq!(parsuj(&tekst).unwrap(), dane, "{tekst}");
+            }
+        }
+    }
+
+    #[test]
+    fn dump_lamie_dlugi_napis_tylko_na_zyczenie() {
+        let dane = json!({"opis": "słowo ".repeat(40).trim_end()});
+        assert!(dump(&dane).lines().count() > 1);
+        assert_eq!(dump_bez_lamania(&dane).lines().count(), 1);
+        assert_eq!(parsuj(&dump(&dane)).unwrap(), dane);
     }
 }

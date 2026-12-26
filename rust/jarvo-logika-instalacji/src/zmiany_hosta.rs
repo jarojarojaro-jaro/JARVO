@@ -165,6 +165,28 @@ pub trait Rejestr<E> {
     fn oglos(&self) -> Result<(), E>;
 }
 
+/// Rejestr HKCU tego komputera (poza Windows metody nie są wołane).
+#[derive(Debug, Clone, Copy)]
+pub struct RejestrSystemu;
+
+impl<E: From<Blad>> Rejestr<E> for RejestrSystemu {
+    fn czytaj(&self, klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>, E> {
+        rejestr_czytaj(klucz, nazwa).map_err(E::from)
+    }
+
+    fn zapisz(&self, klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Result<(), E> {
+        rejestr_zapisz(klucz, nazwa, wartosc, typ).map_err(E::from)
+    }
+
+    fn usun(&self, klucz: &str, nazwa: &str) -> Result<(), E> {
+        rejestr_usun(klucz, nazwa).map_err(E::from)
+    }
+
+    fn oglos(&self) -> Result<(), E> {
+        oglos_srodowisko().map_err(E::from)
+    }
+}
+
 /// `_dekoduj`: ścisłe UTF-8, na Windows strony OEM i ANSI, na końcu UTF-8 z zamiennikami.
 pub fn dekoduj(dane: &[u8]) -> String {
     if let Ok(tekst) = std::str::from_utf8(dane) {
@@ -1004,109 +1026,7 @@ pub fn cofnij_path<E: From<Blad>>(
 }
 
 fn czas_iso() -> String {
-    #[cfg(unix)]
-    {
-        // SAFETY: time nie przyjmuje wskaźników i zwraca bieżący czas.
-        let teraz = unsafe { libc::time(std::ptr::null_mut()) };
-        // SAFETY: zera to poprawna wartość struktury tm przed wypełnieniem.
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        // SAFETY: localtime_r wypełnia strukturę tm dla podanego czasu.
-        let ok = unsafe { !libc::localtime_r(&teraz, &mut tm).is_null() };
-        if ok {
-            return format!(
-                "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
-                tm.tm_year + 1900,
-                tm.tm_mon + 1,
-                tm.tm_mday,
-                tm.tm_hour,
-                tm.tm_min,
-                tm.tm_sec,
-                format_offset(tm.tm_gmtoff as i64)
-            );
-        }
-        czas_iso_utc()
-    }
-    #[cfg(windows)]
-    {
-        let (st, offset) = lokalny_czas_windows();
-        format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}",
-            st.0,
-            st.1,
-            st.2,
-            st.3,
-            st.4,
-            st.5,
-            format_offset(offset)
-        )
-    }
-}
-
-fn format_offset(offset: i64) -> String {
-    let znak = if offset >= 0 { '+' } else { '-' };
-    let abs = offset.abs();
-    format!("{znak}{:02}:{:02}", abs / 3600, (abs % 3600) / 60)
-}
-
-#[cfg(unix)]
-fn czas_iso_utc() -> String {
-    let teraz = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let (rok, mon, dzien, godz, min, sek) = cywilny_z_epoki(teraz);
-    format!("{rok:04}-{mon:02}-{dzien:02}T{godz:02}:{min:02}:{sek:02}+00:00")
-}
-
-#[cfg(unix)]
-fn cywilny_z_epoki(sekundy: i64) -> (i64, i64, i64, i64, i64, i64) {
-    let dni = sekundy.div_euclid(86400);
-    let reszta = sekundy.rem_euclid(86400);
-    let z = dni + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let rok = y + if m <= 2 { 1 } else { 0 };
-    (rok, m, d, reszta / 3600, (reszta % 3600) / 60, reszta % 60)
-}
-
-#[cfg(windows)]
-fn lokalny_czas_windows() -> ((i64, i64, i64, i64, i64, i64), i64) {
-    use windows_sys::Win32::Foundation::SYSTEMTIME;
-    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-    use windows_sys::Win32::System::SystemServices::TIME_ZONE_ID_DAYLIGHT;
-    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
-    // SAFETY: zerowe struktury są poprawne przed wypełnieniem przez funkcje systemowe.
-    let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    // SAFETY: zerowa struktura strefy czasowej jest poprawna przed wypełnieniem.
-    let mut info: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
-    // SAFETY: obie funkcje wypełniają podane lokalne struktury.
-    let typ = unsafe {
-        GetLocalTime(&mut st);
-        GetTimeZoneInformation(&mut info)
-    };
-    let mut bias = i64::from(info.Bias);
-    if typ == TIME_ZONE_ID_DAYLIGHT {
-        bias += i64::from(info.DaylightBias);
-    } else {
-        bias += i64::from(info.StandardBias);
-    }
-    (
-        (
-            i64::from(st.wYear),
-            i64::from(st.wMonth),
-            i64::from(st.wDay),
-            i64::from(st.wHour),
-            i64::from(st.wMinute),
-            i64::from(st.wSecond),
-        ),
-        -bias * 60,
-    )
+    crate::stan::lokalny_albo_utc(chrono::Utc::now()).to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
 }
 
 #[cfg(windows)]

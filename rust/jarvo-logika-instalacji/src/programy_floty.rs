@@ -14,14 +14,12 @@
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_fundament::przenosne::nowe_linie;
+use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona, wczytaj_json};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 
@@ -106,23 +104,6 @@ fn dolacz(p: &Path, element: &str) -> PathBuf {
     system::pathlib(p.join(element).as_os_str())
 }
 
-/// `_czytaj_json`: słownik z pliku JSON (utf-8-sig), `{}` przy braku pliku, błędzie odczytu, złym JSON albo innym
-/// typie wartości.
-pub fn czytaj_json(p: &Path) -> Map<String, Value> {
-    let Ok(dane) = fs::read(p) else {
-        return Map::new();
-    };
-    let tresc = dane.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&dane);
-    let Ok(tekst) = std::str::from_utf8(tresc) else {
-        return Map::new();
-    };
-    let tekst = nowe_linie(tekst);
-    match serde_json::from_str::<Value>(&tekst) {
-        Ok(Value::Object(mapa)) => mapa,
-        _ => Map::new(),
-    }
-}
-
 /// `<program>` instalacji: pierwszy katalog nad programem (kolejne `poczatki`, wiązanie dokłada `sys.argv[0]` i
 /// `__file__`) z current.json. Bez resolve(): krótka nazwa 8.3 `<program>` zostaje (c1).
 pub fn katalog_programu(poczatki: &[OsString]) -> Result<PathBuf, Blad> {
@@ -150,35 +131,42 @@ pub fn katalog_programu(poczatki: &[OsString]) -> Result<PathBuf, Blad> {
     ))
 }
 
-/// Słownik środowiska jak `env` z Pythona: klucze w kolejności iteracji, `env.get(klucz) or ""` jako napis i
-/// `env[klucz] = wartosc`.
-pub trait Slownik {
-    type Blad;
-    /// Klucze w kolejności iteracji `for k in env`.
-    fn klucze(&self) -> Result<Vec<String>, Self::Blad>;
-    /// `str(env.get(klucz) or "")`.
-    fn pobierz(&self, klucz: &str) -> Result<String, Self::Blad>;
-    /// `env[klucz] = wartosc`.
-    fn ustaw(&mut self, klucz: &str, wartosc: &str) -> Result<(), Self::Blad>;
+fn miejsce(env: &[(OsString, OsString)], klucz: &str, windows: bool) -> Option<usize> {
+    env.iter().position(|(k, _)| {
+        let k = k.to_string_lossy();
+        if windows {
+            k.to_uppercase() == klucz.to_uppercase()
+        } else {
+            k == klucz
+        }
+    })
+}
+
+fn ustaw(env: &mut Vec<(OsString, OsString)>, klucz: &str, wartosc: &str, windows: bool) {
+    match miejsce(env, klucz, windows) {
+        Some(i) => env[i].1 = OsString::from(wartosc),
+        None => env.push((OsString::from(klucz), OsString::from(wartosc))),
+    }
 }
 
 /// Zmienne Jarva z `<stan>/srodowisko.json`, których brak w `env`; katalogi z PATH Jarva, których nie ma w PATH,
 /// idą na początek. Mutuje `env` w miejscu.
-pub fn uzupelnij_srodowisko<S: Slownik>(program: &Path, env: &mut S) -> Result<(), S::Blad> {
+pub fn uzupelnij_srodowisko(program: &Path, env: &mut Vec<(OsString, OsString)>) {
     uzupelnij_srodowisko_dla(program, env, cfg!(windows))
 }
 
 /// `uzupelnij_srodowisko` z jawnym rozstrzygnięciem `os.name == "nt"` (testy na każdym systemie).
-fn uzupelnij_srodowisko_dla<S: Slownik>(program: &Path, env: &mut S, windows: bool) -> Result<(), S::Blad> {
+fn uzupelnij_srodowisko_dla(program: &Path, env: &mut Vec<(OsString, OsString)>, windows: bool) {
     let program = normalizuj(program);
     let stan = dolacz(&rodzic(&program), "stan");
-    let jarva = czytaj_json(&dolacz(&stan, "srodowisko.json"));
+    let jarva = wczytaj_json(&dolacz(&stan, "srodowisko.json"));
+    let jarva = jarva.as_object().into_iter().flatten();
     let obecne_nazwy: HashSet<String> = env
-        .klucze()?
-        .into_iter()
-        .map(|k| if windows { k.to_uppercase() } else { k })
+        .iter()
+        .map(|(k, _)| k.to_string_lossy())
+        .map(|k| if windows { k.to_uppercase() } else { k.into_owned() })
         .collect();
-    for (klucz, wartosc) in &jarva {
+    for (klucz, wartosc) in jarva.clone() {
         let Value::String(wartosc) = wartosc else {
             continue;
         };
@@ -187,11 +175,11 @@ fn uzupelnij_srodowisko_dla<S: Slownik>(program: &Path, env: &mut S, windows: bo
         }
         let szukany = if windows { klucz.to_uppercase() } else { klucz.clone() };
         if !obecne_nazwy.contains(&szukany) {
-            env.ustaw(klucz, wartosc)?;
+            ustaw(env, klucz, wartosc, windows);
         }
     }
     let sciezka_jarva = jarva
-        .iter()
+        .into_iter()
         .find_map(|(klucz, wartosc)| {
             (klucz.to_uppercase() == "PATH")
                 .then_some(wartosc)
@@ -200,11 +188,13 @@ fn uzupelnij_srodowisko_dla<S: Slownik>(program: &Path, env: &mut S, windows: bo
         .unwrap_or("");
     if !sciezka_jarva.is_empty() {
         let nazwa = env
-            .klucze()?
-            .into_iter()
+            .iter()
+            .map(|(k, _)| k.to_string_lossy())
             .find(|k| k.to_uppercase() == "PATH")
-            .unwrap_or_else(|| "PATH".to_owned());
-        let obecny = env.pobierz(&nazwa)?;
+            .map_or_else(|| "PATH".to_owned(), |k| k.into_owned());
+        let obecny = miejsce(env, &nazwa, windows)
+            .map(|i| env[i].1.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let obecne: Vec<&str> = obecny.split(PATHSEP).filter(|x| !x.is_empty()).collect();
         let klucze: HashSet<OsString> = obecne.iter().map(|x| system::normcase(OsStr::new(x))).collect();
         let brak: Vec<&str> = sciezka_jarva
@@ -214,17 +204,16 @@ fn uzupelnij_srodowisko_dla<S: Slownik>(program: &Path, env: &mut S, windows: bo
         if !brak.is_empty() {
             let mut polaczone: Vec<&str> = brak;
             polaczone.extend(obecne);
-            env.ustaw(&nazwa, &polaczone.join(&PATHSEP.to_string()))?;
+            ustaw(env, &nazwa, &polaczone.join(&PATHSEP.to_string()), windows);
         }
     }
-    Ok(())
 }
 
 /// `<app>/infra/bin/<nazwa>` aktywnej wersji Jarva.
 pub fn skrypt(nazwa: &str, program: &Path) -> Result<PathBuf, Blad> {
     let program = normalizuj(program);
     let biezacy = dolacz(&program, "current.json");
-    let dane = czytaj_json(&biezacy);
+    let dane = wczytaj_json(&biezacy);
     let app = match dane.get("app") {
         Some(wartosc) if prawdziwa(wartosc) => match wartosc {
             Value::String(app) => app.clone(),
@@ -270,7 +259,7 @@ pub fn brak_dodatku(nazwa: &str, program: &Path) -> Option<String> {
     let wpis = dodatek(nazwa)?;
     let program = normalizuj(program);
     let stan = dolacz(&rodzic(&program), "stan");
-    let ustawienia = czytaj_json(&dolacz(&stan, "ustawienia.json"));
+    let ustawienia = wczytaj_json(&dolacz(&stan, "ustawienia.json"));
     let lekka = ustawienia
         .get("JARVO_LEKKA")
         .map(|wartosc| {
@@ -284,9 +273,9 @@ pub fn brak_dodatku(nazwa: &str, program: &Path) -> Option<String> {
     if system::py_strip(&lekka) != "1" {
         return None;
     }
-    let narz = czytaj_json(&dolacz(&stan, "narzedzia.json"));
-    let wszystkie = wpis.wszystkie.iter().all(|k| narz.contains_key(*k));
-    let ktorys = wpis.ktorys.is_empty() || wpis.ktorys.iter().any(|k| narz.contains_key(*k));
+    let narz = wczytaj_json(&dolacz(&stan, "narzedzia.json"));
+    let wszystkie = wpis.wszystkie.iter().all(|k| narz.get(*k).is_some());
+    let ktorys = wpis.ktorys.is_empty() || wpis.ktorys.iter().any(|k| narz.get(*k).is_some());
     if wszystkie && ktorys {
         return None;
     }
@@ -301,7 +290,7 @@ pub fn brak_dodatku(nazwa: &str, program: &Path) -> Option<String> {
 pub fn program_narzedzia(nazwa: &str, program: &Path, python_domyslny: &str) -> Result<String, Blad> {
     let program = normalizuj(program);
     let stan = dolacz(&rodzic(&program), "stan");
-    let narz = czytaj_json(&dolacz(&stan, "narzedzia.json"));
+    let narz = wczytaj_json(&dolacz(&stan, "narzedzia.json"));
     let klucz = if nazwa == "python3" { "venv-narzedzia" } else { nazwa };
     let pole = if nazwa == "python3" { "python" } else { "program" };
     let mut sciezka = match narz.get(klucz) {
@@ -398,7 +387,7 @@ fn jest_program(p: &Path) -> Result<bool, Blad> {
     if !p.is_file() {
         return Ok(false);
     }
-    Ok(fs::metadata(p).map_err(|e| Blad::systemu(e, p))?.permissions().mode() & 0o100 != 0)
+    Ok(std::fs::metadata(p).map_err(|e| Blad::systemu(e, p))?.permissions().mode() & 0o100 != 0)
 }
 
 #[cfg(not(unix))]
@@ -417,43 +406,17 @@ pub fn sprawdz(u: &Uklad) -> Result<Vec<(String, bool)>, Blad> {
 
 #[cfg(test)]
 mod testy {
-    use std::convert::Infallible;
+    use std::fs;
 
     use super::*;
     use jarvo_fundament::testowe::Katalog;
 
-    #[derive(Debug, Default)]
-    struct Pary(Vec<(String, String)>);
-
-    impl Pary {
-        fn nowe(pary: &[(&str, &str)]) -> Self {
-            Pary(pary.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect())
-        }
-
-        fn wartosc(&self, klucz: &str) -> Option<&str> {
-            self.0.iter().find(|(k, _)| k == klucz).map(|(_, v)| v.as_str())
-        }
+    fn pary(pary: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+        pary.iter().map(|(k, v)| (k.into(), v.into())).collect()
     }
 
-    impl Slownik for Pary {
-        type Blad = Infallible;
-
-        fn klucze(&self) -> Result<Vec<String>, Infallible> {
-            Ok(self.0.iter().map(|(k, _)| k.clone()).collect())
-        }
-
-        fn pobierz(&self, klucz: &str) -> Result<String, Infallible> {
-            Ok(self.wartosc(klucz).unwrap_or("").to_owned())
-        }
-
-        fn ustaw(&mut self, klucz: &str, wartosc: &str) -> Result<(), Infallible> {
-            if let Some((_, v)) = self.0.iter_mut().find(|(k, _)| k == klucz) {
-                *v = wartosc.to_owned();
-            } else {
-                self.0.push((klucz.to_owned(), wartosc.to_owned()));
-            }
-            Ok(())
-        }
+    fn wartosc<'a>(env: &'a [(OsString, OsString)], klucz: &str) -> Option<&'a str> {
+        env.iter().find(|(k, _)| k == klucz).and_then(|(_, v)| v.to_str())
     }
 
     fn zapisz(p: &Path, tresc: &[u8]) {
@@ -475,30 +438,6 @@ mod testy {
                 .as_bytes(),
         );
         (program, p)
-    }
-
-    #[test]
-    fn czytaj_json_odporne_na_bledy_i_bom() {
-        let t = Katalog::nowy();
-        let k = t.sciezka();
-        assert!(czytaj_json(&k.join("nie-ma.json")).is_empty());
-        zapisz(&k.join("ok.json"), b"{\"a\": 1, \"b\": \"x\"}");
-        let d = czytaj_json(&k.join("ok.json"));
-        assert_eq!(d.get("a"), Some(&serde_json::json!(1)));
-        assert_eq!(d.get("b").and_then(Value::as_str), Some("x"));
-        zapisz(&k.join("bom.json"), b"\xef\xbb\xbf{\"a\": true}");
-        assert_eq!(
-            czytaj_json(&k.join("bom.json")).get("a"),
-            Some(&serde_json::json!(true))
-        );
-        zapisz(&k.join("zly.json"), b"{x");
-        assert!(czytaj_json(&k.join("zly.json")).is_empty());
-        zapisz(&k.join("lista.json"), b"[1, 2]");
-        assert!(czytaj_json(&k.join("lista.json")).is_empty());
-        zapisz(&k.join("utf8.json"), b"{\"a\": \"\xff\"}");
-        assert!(czytaj_json(&k.join("utf8.json")).is_empty());
-        fs::create_dir_all(k.join("katalog.json")).unwrap();
-        assert!(czytaj_json(&k.join("katalog.json")).is_empty());
     }
 
     #[test]
@@ -556,24 +495,24 @@ mod testy {
             serde_json::to_string(&srodowisko).unwrap().as_bytes(),
         );
         let obecny_path = format!("/wspolne{PATHSEP}/usr/bin");
-        let mut env = Pary::nowe(&[("STARA", "z otoczenia"), ("PATH", &obecny_path)]);
-        uzupelnij_srodowisko(&program, &mut env).unwrap();
-        assert_eq!(env.wartosc("STARA"), Some("z otoczenia"));
-        assert_eq!(env.wartosc("JARVO_TTS_MODEL_DIR"), Some("/m/paradee"));
-        assert_eq!(env.wartosc("LICZBA"), None);
+        let mut env = pary(&[("STARA", "z otoczenia"), ("PATH", &obecny_path)]);
+        uzupelnij_srodowisko(&program, &mut env);
+        assert_eq!(wartosc(&env, "STARA"), Some("z otoczenia"));
+        assert_eq!(wartosc(&env, "JARVO_TTS_MODEL_DIR"), Some("/m/paradee"));
+        assert_eq!(wartosc(&env, "LICZBA"), None);
         let oczekiwany_path = format!("/jarva/bin{PATHSEP}/wspolne{PATHSEP}/usr/bin");
-        assert_eq!(env.wartosc("PATH"), Some(oczekiwany_path.as_str()));
+        assert_eq!(wartosc(&env, "PATH"), Some(oczekiwany_path.as_str()));
         // brak PATH w env: wstawiamy cały PATH Jarva
-        let mut bez_path = Pary::nowe(&[]);
-        uzupelnij_srodowisko(&program, &mut bez_path).unwrap();
+        let mut bez_path = pary(&[]);
+        uzupelnij_srodowisko(&program, &mut bez_path);
         let oczekiwany_jarva = format!("/jarva/bin{PATHSEP}/wspolne");
-        assert_eq!(bez_path.wartosc("PATH"), Some(oczekiwany_jarva.as_str()));
+        assert_eq!(wartosc(&bez_path, "PATH"), Some(oczekiwany_jarva.as_str()));
         // zły JSON albo inny typ: bez zmian
         zapisz(&stan.join("srodowisko.json"), b"[]");
-        let mut bez_zmian = Pary::nowe(&[("STARA", "x")]);
-        uzupelnij_srodowisko(&program, &mut bez_zmian).unwrap();
-        assert_eq!(bez_zmian.wartosc("STARA"), Some("x"));
-        assert_eq!(bez_zmian.wartosc("PATH"), None);
+        let mut bez_zmian = pary(&[("STARA", "x")]);
+        uzupelnij_srodowisko(&program, &mut bez_zmian);
+        assert_eq!(wartosc(&bez_zmian, "STARA"), Some("x"));
+        assert_eq!(wartosc(&bez_zmian, "PATH"), None);
     }
 
     #[test]
@@ -590,12 +529,12 @@ mod testy {
             serde_json::to_string(&srodowisko).unwrap().as_bytes(),
         );
         let stary_path = "/wspolne".to_owned();
-        let mut env = Pary::nowe(&[("stara", "z otoczenia"), ("path", &stary_path)]);
-        uzupelnij_srodowisko_dla(&program, &mut env, true).unwrap();
-        assert_eq!(env.wartosc("stara"), Some("z otoczenia"));
-        assert_eq!(env.wartosc("STARA"), None);
+        let mut env = pary(&[("stara", "z otoczenia"), ("path", &stary_path)]);
+        uzupelnij_srodowisko_dla(&program, &mut env, true);
+        assert_eq!(wartosc(&env, "stara"), Some("z otoczenia"));
+        assert_eq!(wartosc(&env, "STARA"), None);
         let oczekiwany = format!("/jarva/bin{PATHSEP}/wspolne");
-        assert_eq!(env.wartosc("path"), Some(oczekiwany.as_str()));
+        assert_eq!(wartosc(&env, "path"), Some(oczekiwany.as_str()));
     }
 
     #[test]

@@ -2254,6 +2254,7 @@ pub fn norm(rel: &str) -> String {
     s.nfc().collect()
 }
 
+/// Pliki drzewa, także dowiązania do plików; do katalogu przez dowiązanie nie wchodzi.
 pub fn zbierz_pliki(katalog: &Path, out: &mut Vec<PathBuf>) -> Result<(), Blad> {
     let Ok(wpisy) = fs::read_dir(katalog) else {
         return Ok(());
@@ -2265,7 +2266,7 @@ pub fn zbierz_pliki(katalog: &Path, out: &mut Vec<PathBuf>) -> Result<(), Blad> 
         };
         if ft.is_dir() {
             zbierz_pliki(&p, out)?;
-        } else if ft.is_file() {
+        } else if p.is_file() {
             out.push(p);
         }
     }

@@ -60,10 +60,6 @@ impl Proces for ProcesNadzorcy {
             Err(e) => Err(Blad::bez_sciezki(e)),
         }
     }
-
-    fn jako_any(&self) -> &dyn Any {
-        self
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]

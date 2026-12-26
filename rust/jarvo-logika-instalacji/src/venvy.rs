@@ -55,7 +55,7 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst as sciezka_tekst, z_nazwa, 
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
 use jarvo_fundament::skrot::{plik_hex, skrot_srodowiska};
 use jarvo_fundament::system;
-use jarvo_fundament::{limit_czasu, proces, sprawdz_przerwanie};
+use jarvo_fundament::{Prawa, proces, sprawdz_przerwanie, usun_drzewo};
 
 /// Znacznik gotowego venvu (zapisany na końcu budowy).
 pub const ZNACZNIK: &str = ".jarvo-venv.json";
@@ -91,9 +91,6 @@ pub const WSP_CACHE: f64 = 0.8;
 
 pub const UV_ZOSTAJE: [&str; 2] = ["UV_NATIVE_TLS", "UV_HTTP_TIMEOUT"];
 pub const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
-/// Domyślny kod próby interpretera (`sprawdz`).
-pub const KOD_SPRAWDZENIA: &str = "import sys; print(sys.version.split()[0])";
-
 pub type Env = Vec<(String, String)>;
 
 fn element_klucz(dane: &Value, klucz: &str) -> Result<Value, Blad> {
@@ -156,35 +153,6 @@ fn pierwsze_znaki(s: &str, ile: usize) -> String {
 
 fn tekst_wartosci(v: &Value) -> String {
     tekst_pythona(v)
-}
-
-pub fn sha256(p: &Path) -> Result<String, Blad> {
-    plik_hex(p, &mut || Ok(()))
-}
-
-pub fn sha256_z_przerwaniem(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
-    plik_hex(p, przerwanie)
-}
-
-/// Venvy z `kiedy: instalacja` (bez pola: instalacja), w kolejności manifestu.
-pub fn do_instalacji(venvy: &Value) -> Result<Vec<String>, Blad> {
-    let mapa = jako_slownik(venvy, "items")?;
-    let mut wynik = Vec::new();
-    for (nazwa, wpis) in mapa {
-        let Value::Object(wpis) = wpis else {
-            continue;
-        };
-        let kiedy = wpis.get("kiedy").cloned().unwrap_or(Value::Null);
-        let wybor = if prawdziwa(&kiedy) {
-            kiedy
-        } else {
-            Value::String("instalacja".to_owned())
-        };
-        if wybor == Value::String("instalacja".to_owned()) {
-            wynik.push(nazwa.clone());
-        }
-    }
-    Ok(wynik)
 }
 
 /// `<program>/venvs/<nazwa>-<12 znaków sha256 locka>`.
@@ -280,76 +248,6 @@ pub fn wpis_spisu(nazwa: &str, wpis: &Value, kat: &Path) -> Result<Value, Blad> 
     Ok(Value::Object(mapa))
 }
 
-fn odblokuj(p: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(p, fs::Permissions::from_mode(0o600))
-    }
-    #[cfg(windows)]
-    {
-        system::windows::ustaw_zapisywalne(p)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = p;
-        Ok(())
-    }
-}
-
-fn sprobuj_po_odblokowaniu(mut operacja: impl FnMut() -> io::Result<()>, sciezka: &Path) -> io::Result<()> {
-    match operacja() {
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied || system::odmowa_dostepu(&e) => {
-            odblokuj(sciezka)?;
-            operacja()
-        }
-        wynik => wynik,
-    }
-}
-
-fn usun_katalog(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> io::Result<()> {
-    let wpisy: Vec<fs::DirEntry> = match fs::read_dir(p) {
-        Ok(iter) => iter.collect::<io::Result<Vec<_>>>()?,
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied || system::odmowa_dostepu(&e) => {
-            odblokuj(p)?;
-            fs::read_dir(p)?.collect::<io::Result<Vec<_>>>()?
-        }
-        Err(e) => return Err(e),
-    };
-    for wpis in wpisy {
-        przerwanie()?;
-        let sciezka = wpis.path();
-        let meta = match fs::symlink_metadata(&sciezka) {
-            Ok(meta) => meta,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
-        };
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            sprobuj_po_odblokowaniu(|| fs::remove_file(&sciezka), &sciezka)?;
-        } else {
-            usun_katalog(&sciezka, przerwanie)?;
-        }
-    }
-    sprobuj_po_odblokowaniu(|| fs::remove_dir(p), p)
-}
-
-/// `shutil.rmtree(p, onexc=odblokuj)`: usuwa drzewo, w tym pliki tylko do odczytu.
-pub fn usun(p: &Path) -> Result<(), Blad> {
-    usun_z_przerwaniem(p, &mut || Ok(()))
-}
-
-/// Jak `usun`, z przerwaniem sprawdzanym przy każdym wpisie usuwanego drzewa.
-pub fn usun_z_przerwaniem(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
-    let meta = fs::symlink_metadata(p).map_err(|e| Blad::systemu(e, p))?;
-    if meta.file_type().is_symlink() {
-        return Err(Blad::komunikat(Rodzaj::System, "Cannot call rmtree on a symbolic link"));
-    }
-    if !meta.is_dir() {
-        return fs::read_dir(p).map(|_| ()).map_err(|e| Blad::systemu(e, p));
-    }
-    usun_katalog(p, przerwanie).map_err(|e| Blad::systemu(e, p))
-}
-
 fn pary_procesu() -> Vec<(String, String)> {
     std::env::vars_os()
         .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
@@ -367,9 +265,10 @@ fn bezwzgledna_pathlib(k: &str, windows: bool) -> bool {
     }
 }
 
-fn jawne(katalogi: &str, sep: char, windows: bool) -> Vec<String> {
+/// Same katalogi bezwzględne (bez cudzysłowów z PATH Windows): pusty wpis, `.` albo `bin` to bieżący katalog.
+pub(crate) fn jawne<'a>(katalogi: impl IntoIterator<Item = &'a str>, windows: bool) -> Vec<String> {
     let mut wynik: Vec<String> = Vec::new();
-    for k in katalogi.split(sep) {
+    for k in katalogi {
         let k = system::py_strip(k).trim_matches('"');
         if !k.is_empty() && bezwzgledna_pathlib(k, windows) && !wynik.iter().any(|x| x == k) {
             wynik.push(k.to_owned());
@@ -390,18 +289,15 @@ fn env_ustaw(env: &mut Env, klucz: &str, wartosc: &str, windows: bool) {
     }
 }
 
-fn env_bez(env: &Env, przedrostki: &[&str], zostaw: &[&str]) -> Env {
-    let zostaw_duze: Vec<String> = zostaw.iter().map(|z| z.to_uppercase()).collect();
-    env.iter()
-        .filter(|(k, _)| {
-            let duza = k.to_uppercase();
-            !przedrostki.iter().any(|p| duza.starts_with(&p.to_uppercase())) || zostaw_duze.contains(&duza)
-        })
-        .cloned()
-        .collect()
+/// Czy zmienna zostaje w otoczeniu bez zmiennych o podanych przedrostkach (z wyjątkiem `zostaw`), bez wielkości liter.
+pub(crate) fn zostaje(klucz: &str, przedrostki: &[&str], zostaw: &[&str]) -> bool {
+    let duzy = klucz.to_uppercase();
+    !przedrostki.iter().any(|p| duzy.starts_with(&p.to_uppercase())) || zostaw.iter().any(|z| z.to_uppercase() == duzy)
 }
 
-fn baza_z(pary: &[(String, String)], windows: bool) -> Env {
+/// Otoczenie bez zmiennych, które przestawiłyby narzędzia na cudzy Python, venv albo Hermesa, i bez względnych
+/// katalogów w PATH.
+pub(crate) fn baza_z(pary: &[(String, String)], windows: bool) -> Env {
     let obce: Vec<String> = srodowisko::OBCE.iter().map(|o| o.to_uppercase()).collect();
     let mut env: Env = pary
         .iter()
@@ -417,7 +313,7 @@ fn baza_z(pary: &[(String, String)], windows: bool) -> Env {
         .collect();
     for klucz in klucze_path {
         if let Some((_, wartosc)) = env.iter_mut().find(|(k, _)| *k == klucz) {
-            *wartosc = jawne(wartosc, sep, windows).join(&sep_tekst);
+            *wartosc = jawne(wartosc.split(sep), windows).join(&sep_tekst);
         }
     }
     if windows {
@@ -427,7 +323,8 @@ fn baza_z(pary: &[(String, String)], windows: bool) -> Env {
 }
 
 fn env_uv_z_bazy(u: &Uklad, python: &str, pary: &[(String, String)], windows: bool) -> Result<Env, Blad> {
-    let mut env = env_bez(&baza_z(pary, windows), &["UV_"], &UV_ZOSTAJE);
+    let mut env = baza_z(pary, windows);
+    env.retain(|(k, _)| zostaje(k, &["UV_"], &UV_ZOSTAJE));
     let pusty = system::pathlib(u.stan.join("bez-konfiguracji-uv").as_os_str());
     fs::create_dir_all(&pusty).map_err(|e| Blad::systemu(e, &pusty))?;
     let uv_cache = sciezka_tekst(&system::pathlib(u.cache.join("uv").as_os_str()));
@@ -451,15 +348,11 @@ fn env_uv_z_bazy(u: &Uklad, python: &str, pary: &[(String, String)], windows: bo
     Ok(env)
 }
 
-fn env_uv_dla(u: &Uklad, python: &str) -> Result<Env, Blad> {
-    env_uv_z_bazy(u, python, &pary_procesu(), WINDOWS)
-}
-
 /// Środowisko uv bez konfiguracji właściciela: zmienne UV_* odcięte (poza sieciowymi), nasz Python bez pobierania
 /// innego, cache w katalogu Jarva, kopie zamiast dowiązań, bez uv.toml systemu, a uv.toml użytkownika zasłania pusty
 /// katalog (Windows: %APPDATA%\uv; POSIX: XDG_CONFIG_*).
-pub fn env_uv(u: &Uklad, python: &Path) -> Result<Env, Blad> {
-    env_uv_dla(u, &sciezka_tekst(python))
+fn env_uv_dla(u: &Uklad, python: &str) -> Result<Env, Blad> {
+    env_uv_z_bazy(u, python, &pary_procesu(), WINDOWS)
 }
 
 fn env_pop(env: &mut Env, klucz: &str) {
@@ -806,7 +699,7 @@ pub fn zainstaluj<E: From<Blad>>(
             format!("venv {nazwa}: brak locka {} w kodzie Jarva", sciezka_tekst(&lock)),
         )));
     }
-    let suma = sha256_z_przerwaniem(&lock, &mut *przerwanie).map_err(E::from)?;
+    let suma = plik_hex(&lock, &mut *przerwanie).map_err(E::from)?;
     let manifest_sha = element_klucz(wpis, "sha256").map_err(E::from)?;
     if !wartosci_rowne(&Value::String(suma.clone()), &manifest_sha) {
         let manifest_sha_tekst = match &manifest_sha {
@@ -860,7 +753,7 @@ pub fn zainstaluj<E: From<Blad>>(
     }
     if kat.exists() {
         log(&format!("venv {nazwa}: resztka przerwanej instalacji, buduję od nowa"))?;
-        if let Err(blad) = usun_z_przerwaniem(&kat, &mut *przerwanie) {
+        if let Err(blad) = usun_drzewo(&kat, Prawa::Archiwum, &mut || sprawdz_przerwanie(przerwanie)) {
             if let Some(opis) = oserror_tekst(&blad) {
                 return Err(E::from(Blad::komunikat(
                     Rodzaj::Venv,
@@ -939,32 +832,9 @@ pub fn zainstaluj<E: From<Blad>>(
     Ok((spis, true))
 }
 
-/// Krótka próba interpretera venvu (doctor): wyjście albo pusty napis przy błędzie.
-pub fn sprawdz(
-    py: &Path,
-    kod: &str,
-    czas: f64,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<String, Blad> {
-    let mut cmd = Command::new(sciezka_tekst(py));
-    cmd.args(["-I", "-c", kod]);
-    let wynik = proces::wynik(
-        &mut cmd,
-        limit_czasu(czas),
-        false,
-        None,
-        &mut || sprawdz_przerwanie(przerwanie),
-        &mut proces::spij,
-    )?;
-    match wynik {
-        Ok(Some(w)) if w.status.success() => Ok(system::py_strip(&proces::tekst(&w.stdout)).to_owned()),
-        _ => Ok(String::new()),
-    }
-}
-
 #[cfg(test)]
 mod testy {
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::HashMap;
     #[cfg(unix)]
     use std::thread;
     #[cfg(unix)]
@@ -1052,35 +922,17 @@ mod testy {
     }
 
     #[test]
-    fn manifest_venvy() {
+    fn sumy_lockow_jak_w_manifescie() {
         let repo = repo();
         let venvy = manifest::venvy(&repo).unwrap();
-        let do_instalacji_: BTreeSet<String> = do_instalacji(&venvy).unwrap().into_iter().collect();
-        assert_eq!(
-            do_instalacji_,
-            ["narzedzia", "ocr", "claude-seo"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect()
-        );
         for (nazwa, wpis) in venvy.as_object().unwrap() {
             let lock = repo.join(wpis["lock"].as_str().unwrap());
-            assert_eq!(sha256(&lock).unwrap(), wpis["sha256"].as_str().unwrap(), "{nazwa}");
+            assert_eq!(
+                plik_hex(&lock, &mut || Ok(())).unwrap(),
+                wpis["sha256"].as_str().unwrap(),
+                "{nazwa}"
+            );
         }
-    }
-
-    #[test]
-    fn do_instalacji_kolejnosc_i_puste_kiedy() {
-        let venvy = json!({
-            "a": {"kiedy": "instalacja"},
-            "b": {"kiedy": "przy-uzyciu"},
-            "c": {},
-            "d": {"kiedy": null},
-            "e": "nie",
-            "f": {"kiedy": ""},
-            "g": {"kiedy": "instalacja"}
-        });
-        assert_eq!(do_instalacji(&venvy).unwrap(), ["a", "c", "d", "f", "g"]);
     }
 
     #[test]
@@ -1114,35 +966,21 @@ mod testy {
         );
     }
 
+    /// Skrót jest w nazwie katalogu venvu: inna wartość przebudowałaby venvy każdej instalacji.
     #[test]
-    fn sha256_znane_wartosci_i_plik() {
-        assert_eq!(
-            sha256_hex(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            sha256_hex(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        let t = Katalog::nowy();
-        let p = t.sciezka().join("plik");
-        fs::write(&p, b"abc").unwrap();
-        assert_eq!(
-            sha256(&p).unwrap(),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        let dlugi = vec![b'a'; 1000];
-        fs::write(&p, &dlugi).unwrap();
-        assert_eq!(sha256(&p).unwrap(), sha256_hex(&dlugi));
-        let blad = sha256(&t.sciezka().join("nie-ma")).unwrap_err();
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::NotFound)
-        );
+    fn zmienne_i_przedrostki_bez_wielkosci_liter() {
+        for (klucz, wynik) in [
+            ("uv_index", false),
+            ("UV_INDEX", false),
+            ("Uv_Native_Tls", true),
+            ("PATH", true),
+        ] {
+            assert_eq!(zostaje(klucz, &["uv_"], &["uv_native_tls"]), wynik, "{klucz}");
+        }
     }
 
     #[test]
-    fn skrot_srodowiska_jak_hermes() {
+    fn skrot_srodowiska_bez_zmian() {
         let skrot = skrot_srodowiska("/tmp/py-a", &[""]).unwrap();
         assert_eq!(skrot.len(), 8);
         assert!(skrot.chars().all(|z| z.is_ascii_hexdigit()));
@@ -1179,22 +1017,6 @@ mod testy {
                 ..
             }
         ));
-    }
-
-    #[test]
-    fn usun_drzewo_i_brak_katalogu() {
-        let t = Katalog::nowy();
-        let k = t.sciezka().join("drzewo");
-        fs::create_dir_all(k.join("a").join("b")).unwrap();
-        fs::write(k.join("a").join("b").join("plik"), b"x").unwrap();
-        fs::write(k.join("inny"), b"y").unwrap();
-        usun(&k).unwrap();
-        assert!(!k.exists());
-        let blad = usun(&k).unwrap_err();
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::NotFound)
-        );
     }
 
     #[test]
@@ -1253,12 +1075,6 @@ mod testy {
             Some(sciezka_tekst(&pusty).as_str())
         );
         assert!(!mw.contains_key("XDG_CONFIG_HOME"));
-
-        let publiczny = env_uv(&u, Path::new("/py/python")).unwrap();
-        assert_eq!(
-            mapa(&publiczny).get("UV_PYTHON").map(String::as_str),
-            Some("/py/python")
-        );
     }
 
     #[test]
@@ -1402,15 +1218,6 @@ mod testy {
         assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0, &mut || Ok(())).unwrap());
         assert!(log[0].starts_with("cache uv zostaje do następnej instalacji (uv cache clean: nie uruchomię "));
         assert!(log[0].contains("nie-ma-uv"));
-    }
-
-    #[test]
-    fn sprawdz_brak_programu() {
-        let t = Katalog::nowy();
-        assert_eq!(
-            sprawdz(&t.sciezka().join("nie-ma"), KOD_SPRAWDZENIA, 1.0, &mut || Ok(())).unwrap(),
-            ""
-        );
     }
 
     #[test]
@@ -1823,26 +1630,6 @@ fi
 
     #[cfg(unix)]
     #[test]
-    fn sprawdz_interpreter() {
-        let t = Katalog::nowy();
-        let dziennik = t.sciezka().join("args");
-        let tresc = format!("printf '%s\\n' \"$@\" > '{}'\necho ' 3.12.0 '", dziennik.display());
-        let py = skrypt(&t.sciezka().join("bin"), "py", &tresc);
-        assert_eq!(sprawdz(&py, "kod testowy", 5.0, &mut || Ok(())).unwrap(), "3.12.0");
-        let linie: Vec<String> = fs::read_to_string(&dziennik)
-            .unwrap()
-            .lines()
-            .map(str::to_owned)
-            .collect();
-        assert_eq!(linie, ["-I", "-c", "kod testowy"]);
-        let zly = skrypt(&t.sciezka().join("bin2"), "py", "echo 3.12.0\nexit 2");
-        assert_eq!(sprawdz(&zly, "kod", 5.0, &mut || Ok(())).unwrap(), "");
-        let wolny = skrypt(&t.sciezka().join("bin3"), "py", "sleep 2\necho 3.12.0");
-        assert_eq!(sprawdz(&wolny, "kod", 0.05, &mut || Ok(())).unwrap(), "");
-    }
-
-    #[cfg(unix)]
-    #[test]
     fn przerwanie_zatrzymuje_dlugie_procesy() {
         let t = Katalog::nowy();
         // czas liczony od przerwania, nie od startu: pod obciążeniem sam start powłoki trwa ponad sekundę
@@ -1927,30 +1714,6 @@ fi
         assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(4)));
         let pid_czas: i32 = fs::read_to_string(&pid_czas).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_koniec(&[pid_czas]));
-
-        let pid_sprawdz = t.sciezka().join("pid-sprawdz");
-        let skrypt_sprawdz = skrypt(
-            &t.sciezka().join("bin3"),
-            "dlugie",
-            &format!("echo $$ > '{}'\nexec sleep 30", pid_sprawdz.display()),
-        );
-        let mut przerwanie = gotowe(pid_sprawdz.clone(), None);
-        przerwano_o.set(None);
-        // świeży skrypt bywa zajęty (ETXTBSY), gdy inny test właśnie tworzy proces: `sprawdz` oddaje wtedy pusty tekst
-        let wynik = (0..20)
-            .map(|_| {
-                thread::sleep(Duration::from_millis(20));
-                sprawdz(&skrypt_sprawdz, "kod", 30.0, &mut przerwanie)
-            })
-            .find(Result::is_err)
-            .expect("przerwanie zatrzymuje sprawdzenie");
-        assert_eq!(
-            wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::Interrupted)
-        );
-        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(4)));
-        let pid_sprawdz: i32 = fs::read_to_string(&pid_sprawdz).unwrap().trim().parse().unwrap();
-        assert!(czekaj_na_koniec(&[pid_sprawdz]));
     }
 
     #[cfg(unix)]
@@ -2046,91 +1809,6 @@ fi
         );
         assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(czekaj_na_smierc(&[pid_z_pliku(&pid), pid_z_pliku(&dziecko)]));
-
-        let dziecko = t.sciezka().join("s-dziecko");
-        let skrypt_s = skrypt(
-            &t.sciezka().join("bin3"),
-            "potomek",
-            &format!("sleep 30 &\necho $! > '{}'\necho 3.12.0", dziecko.display()),
-        );
-        let poczatek = Instant::now();
-        assert_eq!(sprawdz(&skrypt_s, "kod", 2.0, &mut || Ok(())).unwrap(), "");
-        assert!(poczatek.elapsed() < Duration::from_secs(4));
-        assert!(czekaj_na_smierc(&[pid_z_pliku(&dziecko)]));
-
-        let dziecko = t.sciezka().join("s-przerwanie-dziecko");
-        let skrypt_s = skrypt(
-            &t.sciezka().join("bin4"),
-            "potomek",
-            &format!("sleep 30 &\necho $! > '{}'\necho 3.12.0", dziecko.display()),
-        );
-        let mut przerwanie = || -> io::Result<()> {
-            if pid_gotowy(&dziecko) {
-                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
-            } else {
-                Ok(())
-            }
-        };
-        let poczatek = Instant::now();
-        let blad = sprawdz(&skrypt_s, "kod", 30.0, &mut przerwanie).unwrap_err();
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::Interrupted)
-        );
-        assert!(poczatek.elapsed() < Duration::from_secs(4));
-        assert!(czekaj_na_smierc(&[pid_z_pliku(&dziecko)]));
-    }
-
-    #[test]
-    fn przerwanie_sha256_w_trakcie_czytania() {
-        let t = Katalog::nowy();
-        let p = t.sciezka().join("duzy");
-        let dane = vec![b'a'; 3 * (1 << 16)];
-        fs::write(&p, &dane).unwrap();
-        let mut porcje = 0;
-        let mut przerwanie = || -> io::Result<()> {
-            porcje += 1;
-            if porcje == 2 {
-                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
-            } else {
-                Ok(())
-            }
-        };
-        let blad = sha256_z_przerwaniem(&p, &mut przerwanie).unwrap_err();
-        assert_eq!(porcje, 2);
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::Interrupted)
-        );
-        assert_eq!(sha256(&p).unwrap(), sha256_hex(&dane));
-    }
-
-    #[test]
-    fn przerwanie_usuwania_drzewa() {
-        let t = Katalog::nowy();
-        let k = t.sciezka().join("drzewo");
-        fs::create_dir_all(k.join("a")).unwrap();
-        fs::write(k.join("a").join("1"), b"1").unwrap();
-        fs::write(k.join("a").join("2"), b"2").unwrap();
-        fs::write(k.join("b"), b"3").unwrap();
-        let mut wywolania = 0;
-        let mut przerwanie = || -> io::Result<()> {
-            wywolania += 1;
-            if wywolania == 2 {
-                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
-            } else {
-                Ok(())
-            }
-        };
-        let blad = usun_z_przerwaniem(&k, &mut przerwanie).unwrap_err();
-        assert_eq!(wywolania, 2);
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::Interrupted)
-        );
-        assert!(k.exists());
-        usun(&k).unwrap();
-        assert!(!k.exists());
     }
 
     #[test]

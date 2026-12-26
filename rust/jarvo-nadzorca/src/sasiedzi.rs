@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::proces;
-use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::lokalny_instalator;
@@ -19,7 +19,6 @@ use jarvo_logika_instalacji::nadzorca::{self, Sasiedzi, WynikPoleceniaKompilacji
 use jarvo_narzedzia::sprzatanie_kart::{self, BladUruchomienia, Uruchom, WynikUruchomienia};
 
 use crate::glowne::Zaleznosci;
-use crate::swiat::SwiatLokalny;
 
 fn pary_do_mapy(env: &[(String, String)]) -> HashMap<String, String> {
     env.iter().cloned().collect()
@@ -318,7 +317,7 @@ impl Sasiedzi for Zaleznosci {
     }
 
     fn lokalny_przygotuj_usluge(&self, u: &Uklad) -> Result<nadzorca::PrzygotowanieLamy, Blad> {
-        let mut swiat = SwiatLokalny::nowy(u);
+        let mut swiat = jarvo_local_ai::swiat_procesu(u);
         let mut przerwanie = || Ok::<(), lokalny_instalator::BladL>(());
         let dane =
             lokalny_instalator::przygotuj_usluge(&mut swiat, u, &mut przerwanie).map_err(crate::blad_z_blad_l)?;
@@ -376,7 +375,8 @@ impl Sasiedzi for Zaleznosci {
                 }
             }
         }
-        let mut swiat = SwiatLokalny::nowy_pusty();
+        // gotowość pyta tylko serwer pod `adres`, układ katalogów nie bierze udziału
+        let mut swiat = jarvo_local_ai::swiat_procesu(&Uklad::z_pol(std::array::from_fn(|_| PathBuf::new())));
         let (ok, blad) = lokalny_instalator::usluga_nadzorcy_gotowa(
             &mut swiat,
             adres,
@@ -390,7 +390,7 @@ impl Sasiedzi for Zaleznosci {
     }
 
     fn lokalny_obniz(&self, u: &Uklad, powod: &str) -> Result<Option<ZmianaLamy>, Blad> {
-        let mut swiat = SwiatLokalny::nowy(u);
+        let mut swiat = jarvo_local_ai::swiat_procesu(u);
         let mut przerwanie = || Ok::<(), lokalny_instalator::BladL>(());
         let wynik = lokalny_instalator::obniz_kandydata_w_stanie(
             &mut swiat,
@@ -412,7 +412,7 @@ impl Sasiedzi for Zaleznosci {
     }
 
     fn lokalny_pod_nadzorca(&self, u: &Uklad) -> Result<bool, Blad> {
-        let mut swiat = SwiatLokalny::nowy(u);
+        let mut swiat = jarvo_local_ai::swiat_procesu(u);
         lokalny_instalator::pod_nadzorca(&mut swiat, u).map_err(crate::blad_z_blad_l)
     }
 
@@ -448,27 +448,128 @@ impl Sasiedzi for Zaleznosci {
         sprzataj_impl(dane)
     }
 
-    fn instalator_stan_serwisu(&self, u: &Uklad) -> Result<(Option<Value>, String), Blad> {
-        stan_serwisu_impl(u)
-    }
-
-    fn instalator_usluga_nadzorcy(&self, stan: &Value, nazwa: &str) -> Result<Value, Blad> {
-        Ok(instalator::usluga_nadzorcy(Some(stan), nazwa))
-    }
-
-    fn instalator_czekaj_na_tury(&self, u: &Uklad) -> Result<(), Blad> {
-        czekaj_na_tury_impl(u)
-    }
-
     fn znacznik_planowanego_stopu(&self, python: &Path, env: &[(String, String)], pidy: &[i64]) -> Result<(), Blad> {
         nadzorca::uruchom_znacznik_stopu(python, env, pidy)
     }
+}
 
-    fn srodowisko_jarva(&self, u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
-        crate::srodowisko_parzyste(u)
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use jarvo_fundament::testowe::Katalog;
+    use jarvo_logika_instalacji::nadzorca::BezPrzerwania;
+    use jarvo_logika_instalacji::{lekki_profil, local_ai};
+    use serde_json::json;
+    use std::ffi::OsString;
+    use std::fs;
+    use std::io::{Read, Write};
+    use std::sync::Arc;
+
+    fn uklad(t: &Katalog) -> Uklad {
+        let env = HashMap::from([("JARVO_ROOT".to_owned(), OsString::from(t.sciezka()))]);
+        let u = jarvo_fundament::sciezki::uklad(&env).unwrap();
+        fs::create_dir_all(&u.stan).unwrap();
+        u
     }
 
-    fn uklad_z_otoczenia(&self) -> Result<Uklad, Blad> {
-        sciezki::uklad(&jarvo_fundament::otoczenie::Proces)
+    fn sasiedzi() -> Zaleznosci {
+        Zaleznosci::nowy(Arc::new(BezPrzerwania))
+    }
+
+    /// Serwer modeli, który na każde pytanie odpowiada `tresc`.
+    fn serwer(tresc: &str) -> String {
+        serwer_http(format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{tresc}",
+            tresc.len()
+        ))
+    }
+
+    fn serwer_http(odpowiedz: String) -> String {
+        let gniazdo = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let adres = format!("http://{}/v1", gniazdo.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut klient in gniazdo.incoming().flatten() {
+                let mut dane = [0u8; 4096];
+                let _ = klient.read(&mut dane);
+                let _ = klient.write_all(odpowiedz.as_bytes());
+            }
+        });
+        adres
+    }
+
+    #[test]
+    fn llama_jest_gotowa_gdy_serwer_podaje_modele() {
+        let gotowa = |adres: &str| {
+            sasiedzi()
+                .lokalny_usluga_gotowa(adres, &json!({}), false, "llama")
+                .unwrap()
+                .0
+        };
+        assert!(gotowa(&serwer(
+            r#"{"data": [{"id": "qwen", "meta": {"n_ctx": 4096}}]}"#
+        )));
+        assert!(!gotowa(&serwer(r#"{"data": []}"#)));
+        assert!(!gotowa(&serwer("to nie JSON")));
+        // okno modelu podane dziwnie nie odbiera gotowości, a lista, która nie jest listą, nie jest błędem
+        for meta in ["\"x\"", "[1, 2]", "5"] {
+            assert!(gotowa(&serwer(&format!(
+                r#"{{"data": [{{"id": "qwen", "meta": {meta}}}]}}"#
+            ))));
+        }
+        for data in ["5", "true", "\"x\"", "{\"id\": \"qwen\"}"] {
+            assert!(!gotowa(&serwer(&format!(r#"{{"data": {data}}}"#))));
+        }
+        // nadzorca pyta własny serwer: przekierowanie i odpowiedź ponad 10 MB to nie on
+        let inny = serwer(r#"{"data": [{"id": "qwen"}]}"#);
+        assert!(!gotowa(&serwer_http(format!(
+            "HTTP/1.1 302 Found\r\nLocation: {inny}/models\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ))));
+        let odstepy = " ".repeat(10_000_000);
+        assert!(!gotowa(&serwer(&format!(r#"{{"data": [{{"id": "qwen"}}]{odstepy}}}"#))));
+        assert!(!gotowa("http://127.0.0.1:9/v1"));
+    }
+
+    #[test]
+    fn samonaprawa_wpisuje_model_i_okno_profilom() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let profil = |n: &str| u.dane.join("profiles").join(n);
+        for (nazwa, plik) in [("jarvo", "config.yaml"), ("bez-config", "SOUL.md")] {
+            fs::create_dir_all(profil(nazwa)).unwrap();
+            fs::write(profil(nazwa).join(plik), "model: {}\n").unwrap();
+        }
+        // katalog w miejscu config.yaml jest pomijany
+        fs::create_dir_all(profil("katalog").join("config.yaml")).unwrap();
+        let ust = json!({"wlaczony": true, "adres": "http://127.0.0.1:9/v1", "z_kluczem": true});
+        fs::write(u.stan.join(local_ai::PLIK), ust.to_string()).unwrap();
+        lokalny_instalator::zapisz_stan_uslugi(
+            &u,
+            &json!({"silnik": "mlx", "kontekst": 65536, "model_id": "qwen", "argv": ["python", "--kv-bits", "8"]}),
+        )
+        .unwrap();
+        let zmiana = sasiedzi().lokalny_obniz(&u, "brak pamięci").unwrap().unwrap();
+        assert_eq!((zmiana.kontekst.as_str(), zmiana.kv.as_str()), ("65536", "q4_0"));
+        let mut oczekiwane = ust;
+        oczekiwane["model"] = json!("qwen");
+        assert_eq!(local_ai::ustawienie(&u), oczekiwane);
+        assert_eq!(
+            fs::read_to_string(profil("jarvo").join("config.yaml")).unwrap(),
+            "model: {}\nfallback_providers:\n- provider: local-ai\n  model: qwen\nproviders:\n  local-ai:\n    \
+             name: Local AI\n    base_url: http://127.0.0.1:9/v1\n    api_mode: chat_completions\n    \
+             discover_models: true\n    enabled: true\n    key_env: LOCAL_AI_API_KEY\n    models:\n      qwen:\n        \
+             context_length: 65536\n"
+        );
+        assert_eq!(
+            fs::read_to_string(profil("bez-config").join("SOUL.md")).unwrap(),
+            "model: {}\n"
+        );
+        let lekki = fs::read_to_string(profil(lekki_profil::PROFIL).join("config.yaml")).unwrap();
+        for wiersz in [
+            "  default: \"qwen\"\n",
+            "    base_url: \"http://127.0.0.1:9/v1\"\n",
+            "        context_length: 65536\n",
+        ] {
+            assert!(lekki.contains(wiersz), "{lekki}");
+        }
     }
 }

@@ -1093,10 +1093,6 @@ impl Swiat for SwiatNatywny {
         i64::from(std::process::id())
     }
 
-    fn python_executable(&self) -> Result<PathBuf, Blad> {
-        std::env::current_exe().map_err(Blad::bez_sciezki)
-    }
-
     fn repo_root(&self) -> Result<PathBuf, Blad> {
         if let Ok(exe) = std::env::current_exe() {
             for p in exe.ancestors() {
@@ -1122,22 +1118,13 @@ impl Swiat for SwiatNatywny {
     }
 
     fn jarvo_argv(&self, korzen: Option<&Path>, reszta: &[String]) -> Result<Vec<String>, Blad> {
-        let mut argv = vec![self.python_executable()?.to_string_lossy().into_owned()];
+        let program = std::env::current_exe().map_err(Blad::bez_sciezki)?;
+        let mut argv = vec![program.to_string_lossy().into_owned()];
         if let Some(k) = korzen {
             argv.push("--korzen".into());
             argv.push(k.to_string_lossy().into_owned());
         }
         argv.extend(reszta.iter().cloned());
-        Ok(argv)
-    }
-
-    fn jarvo_wiedza_argv(&self, korzen: Option<&Path>, klucz: &str) -> Result<Vec<String>, Blad> {
-        let mut argv = vec![self.python_executable()?.to_string_lossy().into_owned()];
-        if let Some(k) = korzen {
-            argv.push("--korzen".into());
-            argv.push(k.to_string_lossy().into_owned());
-        }
-        argv.extend(["sesja".into(), klucz.to_owned(), "wiedza".into()]);
         Ok(argv)
     }
 

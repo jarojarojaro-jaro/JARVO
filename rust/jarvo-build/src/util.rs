@@ -14,7 +14,6 @@ use flate2::Compression;
 use flate2::GzBuilder;
 use regex::Regex;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, tekst_pythona};
@@ -32,10 +31,6 @@ pub enum BladBudowy {
 }
 
 impl BladBudowy {
-    pub fn system_exit(komunikat: impl Into<String>) -> Self {
-        BladBudowy::SystemExit(komunikat.into())
-    }
-
     pub fn tekst(&self) -> String {
         match self {
             BladBudowy::SystemExit(t) => t.clone(),
@@ -55,11 +50,6 @@ pub type Wynik<T> = Result<T, BladBudowy>;
 /// `SystemExit(komunikat)` jak w Pythonie.
 pub fn wyjscie<T>(komunikat: impl Into<String>) -> Wynik<T> {
     Err(BladBudowy::SystemExit(komunikat.into()))
-}
-
-/// `raise SystemExit(komunikat)` bez zwracania wartości.
-pub fn system_exit(komunikat: impl Into<String>) -> BladBudowy {
-    BladBudowy::SystemExit(komunikat.into())
 }
 
 /// Błąd YAML jako `Blad` (ValueError z komunikatem parsera).
@@ -212,31 +202,6 @@ pub fn pole_str<'a>(v: &'a Value, klucz: &str) -> Option<&'a str> {
     pole(v, klucz).and_then(Value::as_str)
 }
 
-/// `str(v.get(klucz) or "")`.
-pub fn pole_or_tekst(v: &Value, klucz: &str) -> String {
-    match pole(v, klucz) {
-        Some(x) if prawda(x) => jako_tekst(x),
-        _ => String::new(),
-    }
-}
-
-/// Lista napisów z wartości (jak `[str(x) for x in lista]`).
-pub fn lista_tekstow(v: &Value) -> Vec<String> {
-    match v {
-        Value::Array(a) => a.iter().map(jako_tekst).collect(),
-        Value::Null => Vec::new(),
-        inne => vec![jako_tekst(inne)],
-    }
-}
-
-/// Wartość listy z `v.get(klucz) or []`.
-pub fn lista_pola(v: &Value, klucz: &str) -> Vec<Value> {
-    match pole(v, klucz) {
-        Some(Value::Array(a)) => a.clone(),
-        _ => Vec::new(),
-    }
-}
-
 /// Porównanie wartości JSON jak `==` w Pythonie (słowniki bez względu na kolejność kluczy, 1 == 1.0).
 pub fn rowne_py(a: &Value, b: &Value) -> bool {
     match (a, b) {
@@ -330,11 +295,6 @@ pub fn fnmatchcase(nazwa: &str, wzor: &str) -> bool {
         wynik
     }
     dopasuj(&n, &w, 0, 0, &mut pamiec)
-}
-
-/// `shutil.ignore_patterns` jako predykat nazwy.
-pub fn pomin_wg_wzorcow(wzorce: &[String]) -> impl Fn(&str) -> bool + '_ {
-    move |nazwa: &str| wzorce.iter().any(|w| fnmatchcase(nazwa, w))
 }
 
 static RE_SLOWO: LazyLock<Regex> =
@@ -451,12 +411,6 @@ pub fn gzip_dane(dane: &[u8], poziom: u32) -> Result<Vec<u8>, Blad> {
     enc.finish().map_err(Blad::bez_sciezki)
 }
 
-/// SHA-256 w zapisie szesnastkowym.
-pub fn sha256_hex(dane: &[u8]) -> String {
-    let skrot = Sha256::digest(dane);
-    jarvo_fundament::skrot::hex(&skrot)
-}
-
 /// Base64 standardowe z dopełnieniem (jak `base64.b64encode`).
 pub fn base64(dane: &[u8]) -> String {
     const ALFABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -503,11 +457,6 @@ pub fn nazwa_path(p: &Path) -> String {
     jarvo_fundament::sciezka::nazwa_path(p)
 }
 
-/// Łączenie ścieżek z normalizacją pathlib.
-pub fn zlacz(p: &Path, element: &str) -> PathBuf {
-    jarvo_fundament::sciezka::zlacz(p, Path::new(element))
-}
-
 /// `Path(p).relative_to(przodek).as_posix()`.
 pub fn wzgledna_posix(p: &Path, przodek: &Path) -> Option<String> {
     let p = system::pathlib(p.as_os_str());
@@ -515,20 +464,6 @@ pub fn wzgledna_posix(p: &Path, przodek: &Path) -> Option<String> {
     jarvo_fundament::sciezka::wzgledna(&p, &przodek)
         .ok()
         .map(|r| as_posix(&r))
-}
-
-/// `str.strip()` Pythona.
-pub fn strip(s: &str) -> &str {
-    system::py_strip(s)
-}
-
-/// `" ".join(str(x).split())`.
-pub fn jednolinijkowy(v: &Value) -> String {
-    jako_tekst(v)
-        .split(system::py_isspace)
-        .filter(|x| !x.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[cfg(all(test, unix))]

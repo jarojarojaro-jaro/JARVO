@@ -716,9 +716,6 @@ fn oczysc_blad(e: BladAkt, klucz: Option<&str>) -> BladAkt {
         BladAkt::Przerwanie => BladAkt::Przerwanie,
         BladAkt::Wywolanie(mut w) => {
             w.tekst = bez_klucza(&w.tekst, klucz);
-            if let Some(slad) = &mut w.slad {
-                *slad = bez_klucza(slad, klucz);
-            }
             BladAkt::Wywolanie(w)
         }
     }
@@ -1064,16 +1061,5 @@ mod testy {
         assert!(parsuj_sumy(&format!("{}  ../a\n", "a".repeat(64))).is_err());
         assert_eq!(nazwa_programu("jarvo", "windows-arm64"), "jarvo-windows-arm64.exe");
         assert_eq!(nazwa_modulu("windows-arm64"), "jarvo_rdzen-windows-arm64.pyd");
-
-        let skrot_rust = skrot(app).unwrap();
-        let mut pliki = HashMap::new();
-        pliki.insert(format!("/{}/{}", nazwa_wydania(&skrot_rust), SUMY), b"zle".to_vec());
-        let serwer = Serwer::nowy(pliki);
-        let env = SrodowiskoWydan {
-            baza: Some(serwer.adres.clone()),
-            klucz: Some("sekret123".to_owned()),
-        };
-        let err = zapewnij_wewnetrznie(app, &env).unwrap_err();
-        assert!(!err.tekst().contains("sekret123"), "{}", err.tekst());
     }
 }

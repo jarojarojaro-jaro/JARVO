@@ -11,7 +11,6 @@ use serde_json::Value;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::otoczenie::Proces as OtoczenieProces;
 use jarvo_fundament::sciezki::{self, Uklad};
-use jarvo_logika_instalacji::cli::tlumacz_argparse;
 use jarvo_logika_instalacji::nadzorca::{
     self, BezPrzerwania, Dziennik, DziennikPlik, FunkcjaLogu, FunkcjaObslugi, GlowneZaleznosci, KanalZaleznosci,
     KlientApi, Konfiguracja, LogZewnetrzny, Procesy, Przerwanie, RestartZaleznosci, Sasiedzi, Usluga, WejscieNadzorcy,
@@ -211,10 +210,6 @@ impl GlowneZaleznosci for Zaleznosci {
             }
             Err(e) => Err(e),
         }
-    }
-
-    fn tlumacz(&self, tekst: &str) -> String {
-        tlumacz_argparse(tekst)
     }
 }
 

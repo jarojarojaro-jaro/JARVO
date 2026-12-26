@@ -603,14 +603,7 @@ fn stan_nakladki(n: Option<&Path>, env: &Env) -> Wynik<Option<Value>> {
     Ok(Some(Value::Object(m)))
 }
 
-fn build_host(
-    app: &Path,
-    _env: &Env,
-    fleet: &Fleet,
-    out: &Path,
-    _env_plik: &Env,
-    uklad: &UkladBudowy,
-) -> Wynik<Vec<String>> {
+fn build_host(app: &Path, fleet: &Fleet, out: &Path, uklad: &UkladBudowy) -> Wynik<()> {
     let template = app.join("profiles").join("_host").join("config.yaml");
     let val = util::wczytaj_yaml(&template)?;
     let mut cfg = match val {
@@ -688,8 +681,7 @@ fn build_host(
         "HERMES_LOCAL_STT_COMMAND".to_owned(),
         Value::String(fleet::polecenie_stt(uklad)),
     );
-    util::write_json(&out.join("srodowisko.json"), &Value::Object(srodowisko))?;
-    Ok(Vec::new())
+    util::write_json(&out.join("srodowisko.json"), &Value::Object(srodowisko))
 }
 
 #[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołanie budowy agenta z jarvo skrypt build
@@ -1471,10 +1463,7 @@ fn przebieg(
         log,
         &format!("✓ plugins/{SESJE_PLUGIN}: skrzynki sesji zewnętrznych w hoście i w każdym profilu"),
     )?;
-    let notes = build_host(app, env_process, &fleet, &out.join("host"), &env_plik, &uklad)?;
-    for note in &notes {
-        pisz(log, &format!("! {note}"))?;
-    }
+    build_host(app, &fleet, &out.join("host"), &uklad)?;
     let repo_rev = git_head(app, env_process, "unknown");
     let nakladka = stan_nakladki(fleet.nakladka.as_deref(), env_process)?;
     if let Some(Value::Object(n)) = &nakladka {
@@ -1541,10 +1530,6 @@ fn przebieg(
         );
     }
     manifest.insert("skan_skilli".to_owned(), skan);
-    manifest.insert(
-        "notes".to_owned(),
-        Value::Array(notes.into_iter().map(Value::String).collect()),
-    );
     let mut sciezki_map = Map::new();
     for (k, v) in &sciezki_tokenow {
         sciezki_map.insert(k.clone(), Value::String(v.clone()));

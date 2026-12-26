@@ -21,11 +21,9 @@ use jarvo_logika_instalacji::nadzorca::{self, GlowneZaleznosci, Przerwanie};
 
 mod briefy;
 mod glowne;
-mod http;
 mod komputer;
 mod procesy;
 mod sasiedzi;
-mod swiat;
 mod sygnaly;
 mod wiedza;
 
@@ -271,33 +269,7 @@ pub(crate) fn wypisz(tekst: &str, blad: bool) {
     }
 }
 
-pub(crate) fn blad_z_blad_i(blad: jarvo_logika_instalacji::instalator::BladI) -> Blad {
-    use jarvo_logika_instalacji::instalator::BladI;
-    match blad {
-        BladI::Rdzen(b) => b,
-        BladI::Instalator(t) | BladI::BrakMiejsca(t) | BladI::DyskBezOchrony(t) | BladI::Autostart(t) => {
-            Blad::komunikat(Rodzaj::System, t)
-        }
-        BladI::Wyjatek { typ, tekst, .. } => {
-            let rodzaj = match typ.as_str() {
-                "FileNotFoundError" => Rodzaj::BrakPliku,
-                "FileExistsError" => Rodzaj::PlikIstnieje,
-                "ValueError" => Rodzaj::ZlaWartosc,
-                "KeyError" => Rodzaj::BrakKlucza,
-                "TypeError" => Rodzaj::ZlyTyp,
-                "AttributeError" => Rodzaj::BrakAtrybutu,
-                "BladUkladu" => Rodzaj::Uklad,
-                _ => Rodzaj::System,
-            };
-            Blad::komunikat(rodzaj, if tekst.is_empty() { typ } else { tekst })
-        }
-        BladI::Obcy => Blad::komunikat(Rodzaj::SystemExit, "przerwano"),
-        BladI::TimeoutProcesu { argv, czas } => Blad::komunikat(
-            Rodzaj::Timeout,
-            format!("Command '{}' timed out after {czas} seconds", argv.join(" ")),
-        ),
-    }
-}
+pub(crate) use jarvo_logika_instalacji::instalator::blad_z_blad_i;
 
 pub(crate) fn blad_z_blad_l(blad: jarvo_logika_instalacji::lokalny_instalator::BladL) -> Blad {
     use jarvo_logika_instalacji::lokalny_instalator::BladL;
@@ -306,19 +278,6 @@ pub(crate) fn blad_z_blad_l(blad: jarvo_logika_instalacji::lokalny_instalator::B
         BladL::Instalacji(e) => e.do_blada(),
         BladL::Zewnetrzny(t) => Blad::komunikat(Rodzaj::Nadzorca, t),
         BladL::Przerwane => Blad::bez_sciezki(io::Error::new(io::ErrorKind::Interrupted, "przerwano")),
-    }
-}
-
-pub(crate) fn normalizuj_blad_l(
-    blad: jarvo_logika_instalacji::lokalny_instalator::BladL,
-) -> jarvo_logika_instalacji::lokalny_instalator::BladL {
-    use jarvo_logika_instalacji::lokalny_instalator::BladL;
-    match blad {
-        BladL::Rdzen(Blad::Komunikat {
-            rodzaj: Rodzaj::Model | Rodzaj::Pobieranie,
-            tekst,
-        }) => BladL::Zewnetrzny(tekst),
-        inne => inne,
     }
 }
 
@@ -393,4 +352,121 @@ pub(crate) fn katalog_aplikacji(u: &Uklad) -> PathBuf {
         }
     }
     katalog_kodu()
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use jarvo_fundament::testowe::Katalog;
+    use jarvo_logika_instalacji::nadzorca::{
+        BezPrzerwania, KlientApi, Usluga, blad_nie_dziala, oznacz_zatrzymanie, zatrzymany,
+    };
+    use std::collections::HashMap;
+    use std::ffi::OsString;
+    use std::sync::Mutex;
+
+    struct KlientTest;
+
+    impl KlientApi for KlientTest {
+        fn status(&self) -> Result<Value, Blad> {
+            Ok(serde_json::json!({"nadzorca": {"pid": 1}}))
+        }
+
+        fn restart(&self, _nazwa: &str) -> Result<Value, Blad> {
+            Ok(serde_json::json!({"ok": true}))
+        }
+
+        fn stop(&self, _czekaj: f64, _powod: &str) -> Result<Value, Blad> {
+            Ok(serde_json::json!({"ok": true, "trwale": true}))
+        }
+    }
+
+    struct GlowneTest {
+        u: Uklad,
+        dziala: bool,
+        wypisane: Mutex<Vec<(bool, String)>>,
+    }
+
+    impl GlowneTest {
+        fn nowy(t: &Katalog, dziala: bool) -> Self {
+            let env = HashMap::from([("JARVO_ROOT".to_owned(), OsString::from(t.sciezka()))]);
+            GlowneTest {
+                u: jarvo_fundament::sciezki::uklad(&env).unwrap(),
+                dziala,
+                wypisane: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn wykonaj(&self, akcja: Akcja) -> i32 {
+            self.wypisane.lock().unwrap().clear();
+            wykonaj_main(akcja, self, &BezPrzerwania)
+        }
+
+        fn wypisal(&self, blad: bool, tekst: &str) -> bool {
+            self.wypisane
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(b, t)| *b == blad && t.contains(tekst))
+        }
+    }
+
+    impl GlowneZaleznosci for GlowneTest {
+        fn uklad(&self) -> Result<Uklad, Blad> {
+            Ok(self.u.clone())
+        }
+
+        fn wypisz(&self, tekst: &str, blad: bool) {
+            self.wypisane.lock().unwrap().push((blad, tekst.to_owned()));
+        }
+
+        fn polacz(&self, _u: &Uklad, _limit: f64) -> Result<Box<dyn KlientApi>, Blad> {
+            if self.dziala {
+                Ok(Box::new(KlientTest))
+            } else {
+                Err(blad_nie_dziala("Nadzorca Jarva nie działa"))
+            }
+        }
+
+        fn srodowisko(&self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
+            Ok(Vec::new())
+        }
+
+        fn uslugi_jarva(&self, _u: &Uklad, _env: &[(String, String)]) -> Result<Vec<Usluga>, Blad> {
+            Ok(Vec::new())
+        }
+
+        fn uruchom_serwis(&self, _u: &Uklad, _env: &[(String, String)], _uslugi: Vec<Usluga>) -> Result<i32, Blad> {
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn znacznik_zatrzymania_wstrzymuje_start_az_do_wznowienia() {
+        let t = Katalog::nowy();
+        let z = GlowneTest::nowy(&t, false);
+        oznacz_zatrzymanie(&z.u, "jarvo down").unwrap();
+        assert_eq!(z.wykonaj(Akcja::Serwis), 0);
+        assert!(z.wypisal(false, "zatrzymany (jarvo down"));
+        assert_eq!(z.wykonaj(Akcja::Status), 1);
+        assert!(z.wypisal(true, "Nadzorca Jarva nie działa"));
+        assert!(z.wypisal(true, "jarvo up"));
+        assert_eq!(z.wykonaj(Akcja::Wznow), 0);
+        assert!(!zatrzymany(&z.u));
+        assert_eq!(z.wykonaj(Akcja::Stop), 0);
+        assert!(z.wypisal(false, "nie działał"));
+        assert!(zatrzymany(&z.u));
+    }
+
+    #[test]
+    fn status_restart_i_stop_dzialajacego_nadzorcy() {
+        let t = Katalog::nowy();
+        let z = GlowneTest::nowy(&t, true);
+        assert_eq!(z.wykonaj(Akcja::Status), 0);
+        assert!(z.wypisal(false, "\"pid\": 1"));
+        assert_eq!(z.wykonaj(Akcja::Restart("a".to_owned())), 0);
+        assert!(z.wypisal(false, "a: restart zlecony."));
+        assert_eq!(z.wykonaj(Akcja::Stop), 0);
+        assert!(z.wypisal(false, "Nadzorca Jarva zatrzymany."));
+    }
 }

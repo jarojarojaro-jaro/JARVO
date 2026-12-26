@@ -2,7 +2,6 @@
 //! i procesy systemowe przez `jarvo_logika_instalacji::odinstalowanie`.
 
 pub(crate) use jarvo_fundament::wspolne::env_map;
-use std::any::Any;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -11,14 +10,12 @@ use std::time::Instant;
 
 use serde_json::{Map, Value};
 
-use jarvo_fundament::Blad;
 use jarvo_fundament::json::tekst_pythona;
+use jarvo_fundament::{Blad, sygnaly};
 use jarvo_logika_instalacji::aktualizacja::{BladAkt, Otoczenie, Proces, Przerwanie, WspolneRef, Wywolanie, Zaplecze};
 use jarvo_logika_instalacji::instalator::{self, BladI};
 use jarvo_logika_instalacji::odinstalowanie as rdzen_od;
 use jarvo_logika_instalacji::zmiany_hosta;
-
-use crate::sygnaly;
 
 /// Mapa otoczenia jako pary `(nazwa, wartość)` dla `Command::env_clear` + `envs`.
 pub(crate) fn env_pary(env: &Map<String, Value>) -> Vec<(String, String)> {
@@ -46,7 +43,6 @@ pub(crate) fn blad_i_do_akt(e: BladI) -> BladAkt {
                 pobierania: false,
                 oserror,
                 archivum: false,
-                slad: None,
             })
         }
     }
@@ -60,7 +56,6 @@ fn blad_akt_do_od(e: BladAkt) -> rdzen_od::BladOd {
         BladAkt::Wywolanie(w) => rdzen_od::BladOd::Wywolanie(rdzen_od::Wywolanie {
             typ: w.typ,
             tekst: w.tekst,
-            import_error: false,
             blad_instalacji: false,
             blad_autostartu: false,
             oserror: w.oserror,
@@ -80,19 +75,7 @@ pub(crate) fn blad_od_do_akt(e: rdzen_od::BladOd) -> BladAkt {
             pobierania: false,
             oserror: w.oserror,
             archivum: false,
-            slad: None,
         }),
-    }
-}
-
-/// Proces z odinstalowania jako proces aktualizacji (te same pola).
-fn proces_z_od(p: rdzen_od::Proces) -> Proces {
-    Proces {
-        pid: p.pid,
-        rodzic: p.rodzic,
-        program: p.program,
-        polecenie: p.polecenie,
-        start: p.start,
     }
 }
 
@@ -145,10 +128,6 @@ impl Otoczenie for OtoczenieNatywne {
     fn uruchom_w_tle(&mut self, argv: &[String], env: &Map<String, Value>, log: &Path) -> Result<Option<i32>, BladAkt> {
         uruchom_w_tle_natywne(argv, env, log)
     }
-
-    fn jako_any(&self) -> &dyn Any {
-        self
-    }
 }
 
 /// Zaplecze aktualizacji: procesy systemowe, polecenia z wyjściem na bieżąco i przechwyconym.
@@ -158,8 +137,7 @@ pub(crate) struct ZapleczeNatywne;
 impl Zaplecze for ZapleczeNatywne {
     fn procesy(&mut self) -> Result<Vec<Proces>, BladAkt> {
         let mut przerwanie = || sygnaly::sprawdz();
-        let lista = rdzen_od::procesy_z(&mut przerwanie).map_err(blad_od_do_akt)?;
-        Ok(lista.into_iter().map(proces_z_od).collect())
+        rdzen_od::procesy_z(&mut przerwanie).map_err(blad_od_do_akt)
     }
 
     fn wykonaj(&mut self, argv: &[String]) -> Result<(i32, String), BladAkt> {
@@ -213,9 +191,5 @@ impl Zaplecze for ZapleczeNatywne {
 
     fn pid(&mut self) -> Result<i32, BladAkt> {
         Ok(i32::try_from(std::process::id()).unwrap_or(i32::MAX))
-    }
-
-    fn jako_any(&self) -> &dyn Any {
-        self
     }
 }

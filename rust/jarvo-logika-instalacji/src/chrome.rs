@@ -41,18 +41,6 @@ pub const STRONA: &str = "https://www.google.com/chrome";
 /// Paczka .deb Google Chrome stable dla Linuksa (`{arch}`: amd64 albo arm64).
 pub const DEB: &str = "https://dl.google.com/linux/direct/google-chrome-stable_current_{arch}.deb";
 
-/// Zmienne otoczenia, z których korzystają `kandydaci` i `znajdz`.
-pub const ZMIENNE: [&str; 8] = [
-    ZMIENNA_PROBY,
-    "PATH",
-    "ProgramFiles",
-    "PROGRAMFILES",
-    "ProgramFiles(x86)",
-    "PROGRAMFILES(X86)",
-    "LOCALAPPDATA",
-    "LocalAppData",
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Rodzina {
     Windows,

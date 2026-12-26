@@ -11,6 +11,7 @@ use std::thread;
 
 use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::sciezki::Uklad;
+use jarvo_fundament::{Blad, Rodzaj};
 use jarvo_logika_instalacji::instalator::*;
 use serde_json::{Value, json};
 
@@ -127,17 +128,13 @@ fn uruchom_w_tle_core_i_systemowy_core() {
 }
 
 #[test]
-fn port_zajety_i_sluchacz() {
+fn port_zajety_rozpoznaje_nasluch() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port() as i64;
     assert!(port_zajety(port, 0.2, &mut || Ok(())).unwrap());
     drop(listener);
     assert!(!port_zajety(port, 0.2, &mut || Ok(())).unwrap());
     assert!(!port_zajety(-1, 0.1, &mut || Ok(())).unwrap());
-    assert_eq!(kto_slucha_z(1, Some((7, "prog".into()))), Some("prog (PID 7)".into()));
-    assert_eq!(kto_slucha_z(1, None), None);
-    let _ = sluchacz_proc(1);
-    let _ = sluchacz_core(1, false, &mut |_n| Ok(None), &mut || Ok(())).unwrap();
 }
 
 #[test]
@@ -241,16 +238,17 @@ fn woluminy_core_wolumin_posix_windows_dyski() {
         p
     };
     let mut systemowy = |_n: &str| Ok(Some(skrypt.to_string_lossy().into_owned()));
+    let env: HashMap<String, String> = std::env::vars().collect();
     let lista = woluminy_core(true, &mut systemowy, &mut || Ok(())).unwrap();
     assert_eq!(lista.len(), 1);
     assert_eq!(lista[0].typ, "apfs");
     #[cfg(unix)]
     assert!(
-        !woluminy_core(MACOS, &mut |n| SwiatRdzen.systemowy(n), &mut || Ok(()))
+        !woluminy_core(MACOS, &mut |n| Ok(systemowy_core(n, WINDOWS, &env)), &mut || Ok(()))
             .unwrap()
             .is_empty()
     );
-    let wolumin = wolumin_core(t.p(), WINDOWS, MACOS, &mut |n| SwiatRdzen.systemowy(n)).unwrap();
+    let wolumin = wolumin_core(t.p(), WINDOWS, MACOS, &mut |n| Ok(systemowy_core(n, WINDOWS, &env))).unwrap();
     #[cfg(windows)]
     assert_eq!(wolumin.unwrap().typ, "NTFS");
     #[cfg(unix)]
@@ -402,15 +400,15 @@ fn lekka_manifest_i_profil() {
     fs::write(app.join("vendor").join("natywne.lock.json"), manifest.to_string()).unwrap();
     let czesci = json!({"narzedzia": ["uv"], "venvy": ["narzedzia"], "modele": ["m"], "kroki": []});
     assert_eq!(
-        klucze_czesci(&app, "linux-x64", &czesci, &SwiatRdzen).unwrap(),
+        klucze_czesci(&app, "linux-x64", &czesci, &SwiatAtrapa::nowy(t.p())).unwrap(),
         vec!["uv", "venv-narzedzia", "model-m"]
     );
-    let braki = braki_dodatkow(&u, &app, "linux-x64", None, &SwiatRdzen).unwrap();
+    let braki = braki_dodatkow(&u, &app, "linux-x64", None, &SwiatAtrapa::nowy(t.p())).unwrap();
     assert_eq!(braki, vec![("ocr".to_owned(), Vec::new())]);
     let mut env = HashMap::new();
     env.insert("JARVO_LEKKA".to_owned(), "1".to_owned());
     env.insert("JARVO_DODATKI".to_owned(), "ocr,nieznany".to_owned());
-    let p = profil_instalacji(&u, &app, Some(&env), "linux-x64", &SwiatRdzen).unwrap();
+    let p = profil_instalacji(&u, &app, Some(&env), "linux-x64", &SwiatAtrapa::nowy(t.p())).unwrap();
     assert!(p.lekka);
     assert_eq!(p.dodatki, vec!["ocr"]);
     assert_eq!(p.nieznane, vec!["nieznany"]);
@@ -503,50 +501,40 @@ fn natywne_jarvo_cmd_przetrwa_podmiane_i_zwraca_kod() {
 
 #[test]
 fn polecenia_i_sciezki_startowe() {
-    let py = Path::new("/home/a/py");
-    let start = Path::new("/home/a/start.py");
+    let exe = Path::new("/home/a/bin/jarvo");
     let korzen = vec!["--korzen".to_owned(), "/home/a/j".to_owned()];
-    let cmd = tresc_jarvo_cmd(py, start, &korzen).unwrap();
+    let cmd = tresc_jarvo_bin_cmd(exe, &korzen).unwrap();
     assert!(cmd.is_ascii());
-    assert_eq!(cmd.windows(2).filter(|w| *w == b"\r\n").count(), 4);
     assert!(
         !cmd.iter()
             .enumerate()
             .any(|(i, b)| *b == b'\n' && (i == 0 || cmd[i - 1] != b'\r'))
     );
-    assert!(String::from_utf8_lossy(&cmd).contains("--korzen \"/home/a/j\" %*"));
+    assert!(String::from_utf8_lossy(&cmd).contains("\"/home/a/bin/jarvo\" --korzen \"/home/a/j\" %*"));
     assert!(matches!(
-        tresc_jarvo_cmd(Path::new("/home/a/ż"), start, &korzen),
+        tresc_jarvo_bin_cmd(Path::new("/home/a/ż"), &korzen),
         Err(BladI::Instalator(_))
     ));
-    let sh = tresc_jarvo_sh(py, start, &korzen);
+    let sh = tresc_jarvo_bin_sh(exe, &korzen);
     assert!(sh.starts_with("#!/bin/sh\n# "));
-    assert!(sh.contains("exec /home/a/py -I -X utf8 /home/a/start.py --korzen /home/a/j \"$@\"\n"));
+    assert!(sh.ends_with("exec /home/a/bin/jarvo --korzen /home/a/j \"$@\"\n"));
     assert_eq!(
         korzen_polecenia("exec '/home/a/py' '/x' --korzen '/home/a/j' \"$@\""),
         Some("/home/a/j".into())
     );
     assert_eq!(korzen_polecenia("bez korzenia"), None);
-    let dom = t_dom();
-    assert_eq!(plik_rc(&dom, "/bin/zsh", false), dom.join(".zprofile"));
-    assert_eq!(plik_rc(&dom, "/bin/bash", false), dom.join(".profile"));
+    let t = Temp::nowy();
+    let dom = t.p();
+    assert_eq!(plik_rc(dom, "/bin/zsh", false), dom.join(".zprofile"));
+    assert_eq!(plik_rc(dom, "/bin/bash", false), dom.join(".profile"));
     fs::write(dom.join(".bash_profile"), b"").unwrap();
-    assert_eq!(plik_rc(&dom, "/bin/bash", false), dom.join(".bash_profile"));
-    assert_eq!(plik_rc(&dom, "/bin/bash", true), dom.join(".zprofile"));
+    assert_eq!(plik_rc(dom, "/bin/bash", false), dom.join(".bash_profile"));
+    assert_eq!(plik_rc(dom, "/bin/bash", true), dom.join(".zprofile"));
     assert!(kiedy_dziala_path(false, false).contains("ponownym zalogowaniu"));
     assert_eq!(kiedy_dziala_path(false, true), "w nowym oknie Terminala");
     assert!(rada_autostartu(true, false, false).starts_with("Serwis uruchamiam bezpośrednio."));
     assert!(rada_autostartu(false, true, false).contains("Harmonogram zadań"));
     assert!(rada_autostartu(false, false, true).contains("launchctl"));
-}
-
-fn t_dom() -> PathBuf {
-    let t = Temp::nowy();
-    let dom = t.p().join("dom");
-    fs::create_dir_all(&dom).unwrap();
-    // Katalog zostaje na dysku do końca procesu testów (Temp usunąłby go, a testy używają go później).
-    std::mem::forget(t);
-    dom
 }
 
 #[test]
@@ -563,11 +551,10 @@ fn katalog_aliasow_i_obca_instalacja() {
     assert_eq!(katalog_aliasow(&env, false).unwrap(), None);
     assert_eq!(katalog_aliasow(&HashMap::new(), true).unwrap(), None);
     let dom = t.p().join("dom");
+    let mut s = SwiatAtrapa::nowy(&dom);
+    s.windows = WINDOWS;
     fs::create_dir_all(dom.join(".local").join("bin")).unwrap();
-    assert_eq!(
-        obca_instalacja(&u, Some(dom.as_path()), true, &SwiatRdzen).unwrap(),
-        None
-    );
+    assert_eq!(obca_instalacja(&u, Some(dom.as_path()), true, &s).unwrap(), None);
     let plik = if WINDOWS {
         u.root.join("bin").join("jarvo.cmd")
     } else {
@@ -575,18 +562,13 @@ fn katalog_aliasow_i_obca_instalacja() {
     };
     fs::create_dir_all(plik.parent().unwrap()).unwrap();
     fs::write(&plik, b"echo obce\n").unwrap();
-    let opis = obca_instalacja(&u, Some(dom.as_path()), true, &SwiatRdzen)
-        .unwrap()
-        .unwrap();
+    let opis = obca_instalacja(&u, Some(dom.as_path()), true, &s).unwrap().unwrap();
     assert!(opis.contains(if WINDOWS { "WSL" } else { "innej instalacji" }));
     if WINDOWS {
-        assert_eq!(obca_instalacja(&u, Some(&dom), false, &SwiatRdzen).unwrap(), Some(opis));
+        assert_eq!(obca_instalacja(&u, Some(&dom), false, &s).unwrap(), Some(opis));
         fs::write(&plik, ZNACZNIK).unwrap();
     }
-    assert_eq!(
-        obca_instalacja(&u, Some(dom.as_path()), false, &SwiatRdzen).unwrap(),
-        None
-    );
+    assert_eq!(obca_instalacja(&u, Some(dom.as_path()), false, &s).unwrap(), None);
 }
 
 #[test]
@@ -663,7 +645,6 @@ struct SwiatAtrapa {
     autostart_stan: Value,
     autostart_wynik: Value,
     autostart_blad: Option<String>,
-    ma_oznacz: bool,
     oznaczono: RefCell<Vec<String>>,
     wolne: i64,
     dysk: Value,
@@ -685,7 +666,6 @@ impl SwiatAtrapa {
             autostart_stan: json!({"wlaczony": false, "nasz": false, "mechanizm": null}),
             autostart_wynik: json!({"uruchomiony": false, "zmieniony": false, "mechanizm": "harmonogram"}),
             autostart_blad: None,
-            ma_oznacz: false,
             oznaczono: RefCell::new(vec![]),
             wolne: 50 * GB,
             dysk: json!("C"),
@@ -705,23 +685,14 @@ impl Swiat for SwiatAtrapa {
     fn app_domyslne(&self) -> Result<PathBuf, BladI> {
         Ok(self.dom.clone())
     }
-    fn python_biezacy(&self) -> Result<PathBuf, BladI> {
-        Ok(PathBuf::from("/usr/bin/python3"))
-    }
     fn python_wersja(&self) -> Result<String, BladI> {
         Ok("3.13.0".into())
     }
-    fn systemowy(&self, _nazwa: &str) -> Result<Option<String>, BladI> {
-        Ok(None)
+    fn binarka(&self) -> Result<PathBuf, BladI> {
+        Ok(PathBuf::from("/opt/jarvo"))
     }
     fn env(&self) -> Result<Vec<(String, String)>, BladI> {
         Ok(self.env.clone())
-    }
-    fn czas_znacznik(&self) -> Result<String, BladI> {
-        Ok("2026-10-25 10:00:00".into())
-    }
-    fn czas_iso(&self) -> Result<String, BladI> {
-        Ok("2026-10-25T10:00:00".into())
     }
     fn czas_teraz(&self) -> f64 {
         self.zegar.get()
@@ -773,31 +744,21 @@ impl Swiat for SwiatAtrapa {
     fn slad(&self, blad: &BladI) -> String {
         format!("Traceback (most recent call last):\n  {}\n", blad.tekst())
     }
-    fn modul_ma_funkcje(&self, _modul: &str, _nazwa: &str) -> Result<bool, BladI> {
-        Ok(false)
-    }
     fn nadzorca_status(&self, _u: &Uklad) -> Result<Value, BladI> {
         match self.nadzorca.borrow().as_ref().cloned() {
             Some(v) => Ok(v),
-            None => Err(BladI::Wyjatek {
-                typ: "ImportError".into(),
-                kategoria: Kategoria::ImportError,
-                tekst: "No module named 'jarvo.nadzorca'".into(),
-            }),
+            None => Err(BladI::Rdzen(Blad::komunikat(
+                Rodzaj::NadzorcaNieDziala,
+                "nadzorca nie działa",
+            ))),
         }
     }
     fn nadzorca_czas_zatrzymania(&self) -> Result<f64, BladI> {
         Ok(0.0)
     }
-    fn nadzorca_ma_oznacz(&self) -> Result<bool, BladI> {
-        Ok(self.ma_oznacz)
-    }
     fn nadzorca_oznacz(&self, _u: &Uklad, powod: &str) -> Result<(), BladI> {
         self.oznaczono.borrow_mut().push(powod.to_owned());
         Ok(())
-    }
-    fn nadzorca_ma_zdejmij(&self) -> Result<bool, BladI> {
-        Ok(false)
     }
     fn nadzorca_zdejmij(&self, _u: &Uklad) -> Result<(), BladI> {
         Ok(())
@@ -910,10 +871,7 @@ impl Swiat for SwiatAtrapa {
     fn hermes_konfiguracja(&self, _u: &Uklad, _checkout: &Path, _env: &Value) -> Result<(), BladI> {
         Ok(())
     }
-    fn hermes_znacznik_web(&self) -> Result<Option<String>, BladI> {
-        Ok(None)
-    }
-    fn hermes_znacznik_web_staly(&self) -> Result<String, BladI> {
+    fn hermes_znacznik_web(&self) -> Result<String, BladI> {
         Ok(".jarvo-web-dist.json".into())
     }
     fn hermes_katalog_checkoutu(&self, u: &Uklad, commit: &str) -> Result<PathBuf, BladI> {
@@ -1061,13 +1019,8 @@ fn znacznik_serwisu_i_uruchom_serwis() {
     fs::create_dir_all(&u.stan).unwrap();
     fs::create_dir_all(u.logi.clone()).unwrap();
     let mut s = SwiatAtrapa::nowy(t.p());
-    assert!(!oznacz_zatrzymanie(&u, &s, "jarvo down").unwrap());
-    let z = zatrzymanie(&u).unwrap();
-    assert_eq!(z["powod"], json!("jarvo down"));
-    zdejmij_zatrzymanie(&u, &s).unwrap();
     assert!(zatrzymanie(&u).is_none());
-    s.ma_oznacz = true;
-    assert!(oznacz_zatrzymanie(&u, &s, "powod").unwrap());
+    oznacz_zatrzymanie(&u, &s, "powod").unwrap();
     assert_eq!(*s.oznaczono.borrow(), vec!["powod".to_owned()]);
     assert!(!zatrzymaj_serwis(&u, &s, "", None, &mut || Ok(())).unwrap());
     *s.nadzorca.borrow_mut() = Some(json!({"uslugi": {}}));
@@ -1093,20 +1046,15 @@ fn uruchom_serwis_autostart(u: &Uklad, s: &SwiatAtrapa) -> String {
 fn stan_serwisu_i_autostartu_oraz_usluga() {
     let t = Temp::nowy();
     let u = uklad(&t);
+    let s = SwiatAtrapa::nowy(t.p());
     assert_eq!(
-        stan_serwisu(&u, &SwiatRdzen).unwrap(),
+        stan_serwisu(&u, &s).unwrap(),
         (None, "Jarvo nie jest zainstalowane w tym katalogu".to_owned())
     );
     fs::create_dir_all(&u.stan).unwrap();
-    let (stan, powod) = stan_serwisu(&u, &SwiatRdzen).unwrap();
-    assert!(stan.is_none());
-    assert!(powod.starts_with("brak modułu nadzorcy"));
-    let auto = stan_autostartu(&u, &SwiatRdzen).unwrap();
-    assert_eq!(auto["sprawdzony"], json!(false));
-    assert!(auto["powod"].as_str().unwrap().contains("ImportError"));
-    let s = SwiatAtrapa::nowy(t.p());
-    let auto2 = stan_autostartu(&u, &s).unwrap();
-    assert_eq!(auto2, json!({"wlaczony": false, "nasz": false, "mechanizm": null}));
+    assert_eq!(stan_serwisu(&u, &s).unwrap(), (None, "nadzorca nie działa".to_owned()));
+    let auto = stan_autostartu(&u, &s).unwrap();
+    assert_eq!(auto, json!({"wlaczony": false, "nasz": false, "mechanizm": null}));
     let st = json!({"uslugi": {"brama": {"stan": "dziala", "pid": 101}}});
     assert_eq!(usluga_nadzorcy(Some(&st), "brama")["pid"], json!(101));
     assert_eq!(usluga_nadzorcy(Some(&st), "panel"), json!({}));
@@ -1202,8 +1150,8 @@ fn sciezki_ukladu_i_polecenia_jarva() {
     env.insert("HOME".to_owned(), "/x".to_owned());
     assert!(korzen_domyslny(&u2, Some(&env)).unwrap());
     assert!(!korzen_domyslny(&u, Some(&env)).unwrap());
-    assert!(korzen_nieosobny(&u, &SwiatRdzen).unwrap().is_none());
-    let s = SwiatAtrapa::nowy(t.p());
+    let s = SwiatAtrapa::nowy(&t.p().join("ktos"));
+    assert!(korzen_nieosobny(&u, &s).unwrap().is_none());
     let domowy = t.p().join("dom");
     fs::create_dir_all(&domowy).unwrap();
     fs::write(domowy.join("wakacje.jpg"), b"x").unwrap();
@@ -1214,21 +1162,6 @@ fn sciezki_ukladu_i_polecenia_jarva() {
     fs::create_dir_all(domowy.join("program")).unwrap();
     fs::remove_file(domowy.join("wakacje.jpg")).unwrap();
     assert!(korzen_nieosobny(&u_dom, &s).unwrap().is_none());
-    let py = python_jarva(&u, true, false, &s).unwrap();
-    assert_eq!(py, PathBuf::from("/usr/bin/python3"));
-    fs::create_dir_all(&u.stan).unwrap();
-    let kat = t.p().join("py313");
-    fs::create_dir_all(kat.join("bin")).unwrap();
-    fs::write(kat.join("bin").join("python3"), b"").unwrap();
-    fs::write(
-        u.stan.join("narzedzia.json"),
-        json!({"python313": {"katalog": kat.to_string_lossy()}}).to_string(),
-    )
-    .unwrap();
-    assert_eq!(
-        python_jarva(&u, true, false, &s).unwrap(),
-        kat.join("bin").join("python3")
-    );
     let korzen = argumenty_korzenia(&u, Some(&env)).unwrap();
     assert_eq!(
         korzen,
@@ -1243,16 +1176,13 @@ fn sciezki_ukladu_i_polecenia_jarva() {
         json!({"app": app.to_string_lossy()}).to_string(),
     )
     .unwrap();
-    assert_eq!(katalog_aplikacji(&u).unwrap(), app);
     let mut s2 = SwiatAtrapa::nowy(&app);
     s2.dom = app.clone();
     assert_eq!(katalog_aplikacji_z(&u, &s2).unwrap(), app);
-    let argv = polecenie_jarva(&u, &["serwis".into()], false, Some(&env), &s2).unwrap();
-    assert_eq!(argv[1], "-I");
-    assert_eq!(argv[2], "-X");
-    assert_eq!(argv[3], "utf8");
-    assert_eq!(argv.last().unwrap(), "serwis");
-    assert!(argv.iter().any(|a| a == "--korzen"));
+    assert_eq!(
+        polecenie_jarva(&u, &["serwis".into()], Some(&env), &s2).unwrap(),
+        ["/opt/jarvo", "--korzen", &u.root.to_string_lossy(), "serwis"]
+    );
 }
 
 #[test]
@@ -1307,12 +1237,25 @@ fn stan_instalatora_katalogi_i_kroki() {
     let mut st = Stan::nowy(u.clone(), &app, false, false, false, false, Some("linux-x64".into())).unwrap();
     st.katalogi().unwrap();
     assert!(u.root.is_dir() && u.dane.is_dir() && u.stan.is_dir());
-    let kroki = st.kroki(&s).unwrap();
-    assert_eq!(kroki[0], "Sprawdzenie komputera");
-    assert!(kroki.contains(&"Katalogi".to_owned()));
-    assert!(kroki.contains(&"uv".to_owned()));
-    st.wykonaj_krok_nazwa("Katalogi", &s, &mut |_t| Ok(()), &mut || Ok(()))
-        .unwrap();
+    let mut log = Vec::new();
+    st.uruchom(
+        &s,
+        &mut |t| {
+            log.push(t.to_owned());
+            Ok(())
+        },
+        &mut || Ok(()),
+    )
+    .unwrap();
+    let kroki: Vec<&str> = log
+        .iter()
+        .filter(|l| l.starts_with('['))
+        .filter_map(|l| l.rsplit("  ").next())
+        .collect();
+    assert!(
+        kroki.starts_with(&["Sprawdzenie komputera", "Katalogi", "uv"]),
+        "{log:?}"
+    );
     let p = st.polecenia(&s).unwrap();
     assert!(p.starts_with("Polecenia: jarvo panel"));
     assert!(p.contains(", jarvo chat --profil default (") && !p.contains("E4"));

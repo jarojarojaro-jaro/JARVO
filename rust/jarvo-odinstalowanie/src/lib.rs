@@ -5,7 +5,6 @@
 //! na systemie, procesach, kanale nadzorcy (`jarvo-kanal`) i module autostartu z rdzenia.
 
 mod sasiedzi;
-mod sygnaly;
 mod zaplecze;
 
 pub(crate) use jarvo_fundament::wspolne::{env_map, env_tekst};
@@ -16,7 +15,7 @@ use serde_json::Value;
 
 use jarvo_fundament::json::{dumps, prawdziwa};
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_fundament::{Blad, Rodzaj};
+use jarvo_fundament::{Blad, Rodzaj, sygnaly};
 use jarvo_logika_instalacji::instalator::BladI;
 use jarvo_logika_instalacji::odinstalowanie::{self as rdzen, BladOd, Opcje, Wywolanie};
 
@@ -39,7 +38,6 @@ pub(crate) fn blad_i_do_od(e: BladI) -> BladOd {
         other => {
             let typ = other.typ_py();
             let tekst = other.tekst();
-            let import_error = other.czy_import_error();
             let oserror = other.czy_oserror();
             let blad_instalacji = matches!(
                 &other,
@@ -49,7 +47,6 @@ pub(crate) fn blad_i_do_od(e: BladI) -> BladOd {
             BladOd::Wywolanie(Wywolanie {
                 typ,
                 tekst,
-                import_error,
                 blad_instalacji,
                 blad_autostartu,
                 oserror,
@@ -83,10 +80,6 @@ fn blad_od_do_bledu(e: BladOd) -> Blad {
         BladOd::Wywolanie(w) => {
             let rodzaj = if w.blad_autostartu {
                 Rodzaj::Autostart
-            } else if w.blad_instalacji {
-                Rodzaj::System
-            } else if w.import_error {
-                Rodzaj::Python
             } else {
                 Rodzaj::System
             };
@@ -111,7 +104,7 @@ pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &Value) -> Resu
         pisz_linie(jako_json, tekst).map_err(|e| BladOd::Blad(Blad::bez_sciezki(e)))
     };
     let mut przerwanie = || sygnaly::sprawdz();
-    let wynik = rdzen::polecenie_z(
+    let wynik = rdzen::odinstaluj_z(
         u,
         &mut ot,
         &mut z,

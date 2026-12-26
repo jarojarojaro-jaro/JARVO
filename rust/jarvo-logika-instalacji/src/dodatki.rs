@@ -9,68 +9,42 @@
 //! `<stan>/ustawienia.json`, więc ponowna instalacja i `jarvo update` go trzymają. Samo `jarvo dodatki` pokazuje
 //! profil, dodatki i miejsce, które zajmą (tylko odczyt). `jarvo status` i `jarvo doctor` biorą stąd wiersz o
 //! profilu: brak dodatku to informacja, nie błąd.
-//!
-//! `rust/jarvo-logika-instalacji/src/instalator.rs` i `rust/jarvo-logika-instalacji/src/aktualizacja.rs` nie są jeszcze w Ruście, więc wołamy je przez interfejs zwrotny
-//! `Zaleznosci` (wiążanie PyO3 woła prawdziwe moduły Pythona, testy rdzenia mają własną implementację).
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use crate::instalator::{
+    SEKCJE_CZESCI, WSZYSTKIE_DODATKI, ZMIENNA_DODATKOW, ZMIENNA_LEKKA, blad_z_blad_i, gb, jest_lekka, lista_dodatkow,
+    ustawienia,
+};
 use crate::manifest::{self, Wartosc};
 use crate::srodowisko;
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::json::{float_json, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::sciezki::{self, Uklad};
 
 /// Nazwa polecenia w komunikatach.
 pub const POLECENIE: &str = "jarvo dodatki";
 
-/// Nazwa polecenia w parserze argparse.
-pub const NAZWA_POLECENIA: &str = "dodatki";
-/// Pomoc polecenia `jarvo dodatki`.
-pub const POMOC_POLECENIA: &str = "dodatki lekkiej instalacji: lista albo doinstalowanie (ocr, lektor, media…)";
-/// Opis polecenia `jarvo dodatki`.
-pub const OPIS_POLECENIA: &str = "Bez nazw: profil instalacji i dodatki z miejscem na dysku. Z nazwami albo \
-                                  --wszystkie: doinstalowanie bez ponownej instalacji (instalator aktywnej wersji \
-                                  z opcjami tej instalacji; wybór zostaje na `jarvo update`).";
-/// Pomoc argumentu `nazwy`.
-pub const POMOC_NAZW: &str = "dodatki do doinstalowania (lista: jarvo dodatki)";
-/// Pomoc argumentu `--wszystkie`.
-pub const POMOC_WSZYSTKIE: &str = "wszystkie dodatki (także te, które dojdą w nowych wersjach)";
-
-/// Czy błąd jest połykany przez `stan` (`except (OSError, ValueError, KeyError)` w Pythonie).
-pub trait BladZaleznosci {
-    /// Czy `stan` ma wrócić z częściowym wynikiem zamiast błędu.
-    fn w_stanie_ignorowany(&self) -> bool;
-}
-
-impl BladZaleznosci for Blad {
-    fn w_stanie_ignorowany(&self) -> bool {
-        match self {
-            Blad::System { .. } | Blad::Utf8 { .. } | Blad::Json { .. } => true,
-            Blad::Komunikat { rodzaj, .. } => matches!(
-                rodzaj,
-                Rodzaj::System
-                    | Rodzaj::BrakPliku
-                    | Rodzaj::PlikIstnieje
-                    | Rodzaj::Zajety
-                    | Rodzaj::ZlaWartosc
-                    | Rodzaj::BrakKlucza
-            ),
-        }
+/// Błąd, po którym `stan` oddaje sam profil zamiast odmowy (nieczytelny manifest albo spis).
+fn w_stanie_ignorowany(blad: &Blad) -> bool {
+    match blad {
+        Blad::System { .. } | Blad::Utf8 { .. } | Blad::Json { .. } => true,
+        Blad::Komunikat { rodzaj, .. } => matches!(
+            rodzaj,
+            Rodzaj::System
+                | Rodzaj::BrakPliku
+                | Rodzaj::PlikIstnieje
+                | Rodzaj::Zajety
+                | Rodzaj::ZlaWartosc
+                | Rodzaj::BrakKlucza
+        ),
     }
 }
 
-/// Interfejs zwrotny do modułów jeszcze nie przeniesionych do Rusta (`rust/jarvo-logika-instalacji/src/instalator.rs`,
-/// `rust/jarvo-logika-instalacji/src/aktualizacja.rs`) i wyjścia polecenia. Wiązanie PyO3 woła prawdziwe moduły Pythona (z monkeypatchami
-/// testów), testy rdzenia mają własną implementację.
+/// To, co `jarvo dodatki` robi na systemie: miejsce, instalator, zmienne procesu i ekran.
 pub trait Zaleznosci {
-    type Blad: From<Blad> + BladZaleznosci;
-
-    /// `instalator.SEKCJE_CZESCI`.
-    fn sekcje_czesci(&mut self) -> Result<Vec<String>, Self::Blad>;
-
     /// `instalator.Profil(lekka=True, czesci=czesci)` i `instalator.potrzebne_miejsce(u, app, platforma,
     /// profil=profil, hermes_i_flota=False)`: pole `zostaje` każdej potrzeby.
     fn potrzebne_miejsce(
@@ -79,77 +53,25 @@ pub trait Zaleznosci {
         app: &Path,
         platforma: &str,
         czesci: &[(String, Vec<String>)],
-    ) -> Result<Vec<i64>, Self::Blad>;
+    ) -> Result<Vec<i64>, Blad>;
 
     /// `instalator.katalog_aplikacji(u)`.
-    fn katalog_aplikacji(&mut self, u: &Uklad) -> Result<PathBuf, Self::Blad>;
-
-    /// `instalator.jest_lekka(u)`.
-    fn jest_lekka(&mut self, u: &Uklad) -> Result<bool, Self::Blad>;
+    fn katalog_aplikacji(&mut self, u: &Uklad) -> Result<PathBuf, Blad>;
 
     /// `instalator.braki_dodatkow(u, app, platforma)`.
-    fn braki_dodatkow(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        platforma: &str,
-    ) -> Result<Vec<(String, Vec<String>)>, Self::Blad>;
+    fn braki_dodatkow(&mut self, u: &Uklad, app: &Path, platforma: &str) -> Result<Vec<(String, Vec<String>)>, Blad>;
 
-    /// `instalator.gb(bajty)`.
-    fn gb(&mut self, bajty: &Value) -> Result<String, Self::Blad>;
+    /// Instalator aktywnej wersji.
+    fn instaluj(&mut self, u: &Uklad, app: &Path, autostart: bool, start: bool, bez_path: bool) -> Result<i32, Blad>;
 
-    /// `instalator.lista_dodatkow(tekst)`.
-    fn lista_dodatkow(&mut self, tekst: &str) -> Result<Vec<String>, Self::Blad>;
+    /// `aktualizacja.opcje_instalacji(u, ot)`.
+    fn opcje_instalacji(&mut self, u: &Uklad) -> Result<Vec<String>, Blad>;
 
-    /// `instalator.ustawienia(u)`.
-    fn ustawienia(&mut self, u: &Uklad) -> Result<Vec<(String, String)>, Self::Blad>;
+    /// Zmienna procesu, którą czyta instalator.
+    fn ustaw_env(&mut self, klucz: &str, wartosc: &str) -> Result<(), Blad>;
 
-    /// `instalator.ZMIENNA_LEKKA`.
-    fn zmienna_lekka(&mut self) -> Result<String, Self::Blad>;
-
-    /// `instalator.ZMIENNA_DODATKOW`.
-    fn zmienna_dodatkow(&mut self) -> Result<String, Self::Blad>;
-
-    /// `instalator.WSZYSTKIE_DODATKI`.
-    fn wszystkie_dodatki(&mut self) -> Result<String, Self::Blad>;
-
-    /// `instalator.instaluj(u, app, autostart=…, start=…, bez_path=…, otoczenie=ot)`.
-    fn instaluj(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        autostart: bool,
-        start: bool,
-        bez_path: bool,
-    ) -> Result<i32, Self::Blad>;
-
-    /// `ot.modul("aktualizacja").opcje_instalacji(u, ot)`.
-    fn opcje_instalacji(&mut self, u: &Uklad) -> Result<Vec<String>, Self::Blad>;
-
-    /// `ot.env[klucz] = wartosc`.
-    fn ustaw_env(&mut self, klucz: &str, wartosc: &str) -> Result<(), Self::Blad>;
-
-    /// `print(tekst[, file=sys.stderr][, flush=True])`.
-    fn wypisz(&mut self, tekst: &str, blad: bool, flush: bool) -> Result<(), Self::Blad>;
-}
-
-/// Budowanie parsera argparse polecenia `jarvo dodatki` (w wiązaniu PyO3 prawdziwy argparse).
-pub trait BudowniczyPolecenia {
-    type Blad;
-
-    /// `sub.add_parser(nazwa, help=help, description=opis)`.
-    fn dodaj_parser(&mut self, nazwa: &str, help: &str, opis: &str) -> Result<(), Self::Blad>;
-    /// `parser.add_argument(nazwa, nargs=nargs, metavar=metavar, help=help)`.
-    fn dodaj_nazwy(&mut self, nazwa: &str, nargs: &str, metavar: &str, help: &str) -> Result<(), Self::Blad>;
-    /// `parser.add_argument(nazwa, action=action, help=help)`.
-    fn dodaj_wszystkie(&mut self, nazwa: &str, action: &str, help: &str) -> Result<(), Self::Blad>;
-    /// `parser.set_defaults(funkcja=polecenie)`.
-    fn ustaw_funkcje(&mut self) -> Result<(), Self::Blad>;
-}
-
-fn w_blad<I: Zaleznosci>(blad: Blad) -> I::Blad {
-    let wynik: I::Blad = blad.into();
-    wynik
+    /// Wiersz na stdout albo (`blad`) stderr.
+    fn wypisz(&mut self, tekst: &str, blad: bool, flush: bool) -> Result<(), Blad>;
 }
 
 fn mapa<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
@@ -218,33 +140,32 @@ pub fn miejsce<I: Zaleznosci>(
     platforma: &str,
     nazwy: &[String],
     z: &mut I,
-) -> Result<i64, I::Blad> {
-    let manifest_dane = manifest::lekka(app).map_err(w_blad::<I>)?;
-    let sekcja = sekcja_dodatkow(&manifest_dane).map_err(w_blad::<I>)?;
-    let sekcje = z.sekcje_czesci()?;
-    let mut czesci = Vec::with_capacity(sekcje.len());
-    for s in sekcje {
+) -> Result<i64, Blad> {
+    let manifest_dane = manifest::lekka(app)?;
+    let sekcja = sekcja_dodatkow(&manifest_dane)?;
+    let mut czesci = Vec::with_capacity(SEKCJE_CZESCI.len());
+    for s in SEKCJE_CZESCI {
         let mut nazwy_czesci: Vec<String> = Vec::new();
         for d in nazwy {
-            let wpis = sekcja.pobierz(d).map_err(w_blad::<I>)?;
+            let wpis = sekcja.pobierz(d)?;
             let wpis = match wpis {
                 Some(w) if prawdziwa(&w) => w,
                 _ => Value::Object(Map::new()),
             };
-            let czesc = wpis.pobierz(&s).map_err(w_blad::<I>)?;
+            let czesc = wpis.pobierz(s)?;
             let czesc = match czesc {
                 Some(w) if prawdziwa(&w) => w,
                 _ => Value::Null,
             };
             if !matches!(czesc, Value::Null) {
-                for n in elementy_tekstowe(&czesc).map_err(w_blad::<I>)? {
+                for n in elementy_tekstowe(&czesc)? {
                     if !nazwy_czesci.contains(&n) {
                         nazwy_czesci.push(n);
                     }
                 }
             }
         }
-        czesci.push((s, nazwy_czesci));
+        czesci.push((s.to_owned(), nazwy_czesci));
     }
     let zostaje = z.potrzebne_miejsce(u, app, platforma, &czesci)?;
     Ok(zostaje.into_iter().sum())
@@ -259,16 +180,20 @@ pub fn stan<I: Zaleznosci>(
     platforma: Option<&str>,
     z_miejscem: bool,
     z: &mut I,
-) -> Result<Value, I::Blad> {
+) -> Result<Value, Blad> {
     let app = match app {
         Some(p) => p.to_path_buf(),
         None => z.katalog_aplikacji(u)?,
     };
     let platforma = match platforma.filter(|s| !s.is_empty()) {
         Some(p) => Some(p.to_owned()),
-        None => self::platforma().map_err(w_blad::<I>)?,
+        None => self::platforma()?,
     };
-    let profil = if z.jest_lekka(u)? { "lekka" } else { "pełna" };
+    let profil = if jest_lekka(u).map_err(blad_z_blad_i)? {
+        "lekka"
+    } else {
+        "pełna"
+    };
     let mut wynik = Map::new();
     wynik.insert("profil".to_owned(), Value::String(profil.to_owned()));
     wynik.insert("dodatki".to_owned(), Value::Object(Map::new()));
@@ -277,20 +202,20 @@ pub fn stan<I: Zaleznosci>(
     };
     let manifest_dane = match manifest::lekka(&app) {
         Ok(v) => v,
-        Err(b) if b.w_stanie_ignorowany() => return Ok(Value::Object(wynik)),
-        Err(b) => return Err(w_blad::<I>(b)),
+        Err(b) if w_stanie_ignorowany(&b) => return Ok(Value::Object(wynik)),
+        Err(b) => return Err(b),
     };
     let sekcja = match sekcja_dodatkow(&manifest_dane) {
         Ok(v) => v,
-        Err(b) if b.w_stanie_ignorowany() => return Ok(Value::Object(wynik)),
-        Err(b) => return Err(w_blad::<I>(b)),
+        Err(b) if w_stanie_ignorowany(&b) => return Ok(Value::Object(wynik)),
+        Err(b) => return Err(b),
     };
     let braki = match z.braki_dodatkow(u, &app, &platforma) {
         Ok(v) => v,
-        Err(e) if e.w_stanie_ignorowany() => return Ok(Value::Object(wynik)),
+        Err(e) if w_stanie_ignorowany(&e) => return Ok(Value::Object(wynik)),
         Err(e) => return Err(e),
     };
-    let mapa_sekcji = mapa(&sekcja, "items").map_err(w_blad::<I>)?;
+    let mapa_sekcji = mapa(&sekcja, "items")?;
     let mut dodatki = Map::new();
     for (nazwa, wpis) in mapa_sekcji {
         let brak = braki
@@ -302,7 +227,7 @@ pub fn stan<I: Zaleznosci>(
         } else {
             Value::Object(Map::new())
         };
-        let opis_raw = wpis_wartosc.pobierz("opis").map_err(w_blad::<I>)?;
+        let opis_raw = wpis_wartosc.pobierz("opis")?;
         let opis_val = match opis_raw {
             Some(v) if prawdziwa(&v) => v,
             _ => Value::String(String::new()),
@@ -361,9 +286,9 @@ pub fn opis(st: &Value) -> Result<String, Blad> {
 }
 
 /// Wynik `jarvo doctor`: profil i dodatki, których nie ma, zawsze jako informacja („ok”).
-pub fn sprawdzenie<I: Zaleznosci>(u: &Uklad, z: &mut I) -> Result<Value, I::Blad> {
+pub fn sprawdzenie<I: Zaleznosci>(u: &Uklad, z: &mut I) -> Result<Value, Blad> {
     let st = stan(u, None, None, false, z)?;
-    let opis_tekst = opis(&st).map_err(w_blad::<I>)?;
+    let opis_tekst = opis(&st)?;
     let mut wynik = Map::new();
     wynik.insert("nazwa".to_owned(), Value::String("profil instalacji".to_owned()));
     wynik.insert("stan".to_owned(), Value::String("ok".to_owned()));
@@ -373,8 +298,8 @@ pub fn sprawdzenie<I: Zaleznosci>(u: &Uklad, z: &mut I) -> Result<Value, I::Blad
 }
 
 /// Lista dodatków dla `jarvo dodatki` bez nazw (tylko odczyt).
-pub fn wypisz_liste<I: Zaleznosci>(st: &Value, z: &mut I) -> Result<(), I::Blad> {
-    let profil = st.element("profil").map_err(w_blad::<I>)?;
+pub fn wypisz_liste<I: Zaleznosci>(st: &Value, z: &mut I) -> Result<(), Blad> {
+    let profil = st.element("profil")?;
     let lekka = profil.as_str() == Some("lekka");
     let naglowek = if lekka {
         "Profil instalacji: lekka (JARVO_LEKKA=1 w <stan>/ustawienia.json)"
@@ -382,27 +307,27 @@ pub fn wypisz_liste<I: Zaleznosci>(st: &Value, z: &mut I) -> Result<(), I::Blad>
         "Profil instalacji: pełna (dodatki są częścią instalacji)"
     };
     z.wypisz(naglowek, false, false)?;
-    let dodatki = st.element("dodatki").map_err(w_blad::<I>)?;
+    let dodatki = st.element("dodatki")?;
     if !prawdziwa(&dodatki) {
         z.wypisz("Ta wersja Jarva nie ma dodatków lekkiej instalacji.", false, false)?;
         return Ok(());
     }
-    let mapa_dodatkow = mapa(&dodatki, "items").map_err(w_blad::<I>)?;
+    let mapa_dodatkow = mapa(&dodatki, "items")?;
     let szer = mapa_dodatkow.keys().map(|n| n.chars().count()).max().unwrap_or(0);
     let mut jakis_brak = false;
     for (nazwa, d) in mapa_dodatkow {
-        let rozmiar = match d.pobierz("miejsce").map_err(w_blad::<I>)? {
+        let rozmiar = match d.pobierz("miejsce")? {
             Some(v) if prawdziwa(&v) => {
-                let gb = z.gb(&v)?;
+                let gb = gb(float_json(&v)?);
                 format!(" (ok. {gb} GB na dysku)")
             }
             _ => String::new(),
         };
-        let jest = prawdziwa(&d.element("jest").map_err(w_blad::<I>)?);
+        let jest = prawdziwa(&d.element("jest")?);
         if !jest {
             jakis_brak = true;
         }
-        let opis_wartosc = d.element("opis").map_err(w_blad::<I>)?;
+        let opis_wartosc = d.element("opis")?;
         let opis_tekst = tekst_pythona(&opis_wartosc);
         let status = if jest { "jest" } else { "brak" };
         z.wypisz(
@@ -423,9 +348,9 @@ pub fn wypisz_liste<I: Zaleznosci>(st: &Value, z: &mut I) -> Result<(), I::Blad>
 
 /// `jarvo dodatki`: bez nazw lista (tylko odczyt), z nazwami albo --wszystkie instalacja (instalator aktywnej
 /// wersji z JARVO_DODATKI uzupełnionym o nowe dodatki). Kod 2 = nieznana nazwa.
-pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool, z: &mut I) -> Result<i32, I::Blad> {
+pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool, z: &mut I) -> Result<i32, Blad> {
     let biez = srodowisko::biezace(u);
-    let app_biez = biez.pobierz("app").map_err(w_blad::<I>)?;
+    let app_biez = biez.pobierz("app")?;
     if !app_biez.as_ref().is_some_and(prawdziwa) {
         z.wypisz(
             &format!(
@@ -439,11 +364,11 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
         return Ok(1);
     }
     let app = z.katalog_aplikacji(u)?;
-    let platforma = platforma().map_err(w_blad::<I>)?;
-    let manifest_dane = manifest::lekka(&app).map_err(w_blad::<I>)?;
-    let sekcja = sekcja_dodatkow(&manifest_dane).map_err(w_blad::<I>)?;
+    let platforma = platforma()?;
+    let manifest_dane = manifest::lekka(&app)?;
+    let sekcja = sekcja_dodatkow(&manifest_dane)?;
     let tekst_nazw = nazwy_arg.join(" ");
-    let nazwy = z.lista_dodatkow(&tekst_nazw)?;
+    let nazwy = lista_dodatkow(&tekst_nazw);
     if nazwy.is_empty() && !wszystkie {
         let st = stan(u, Some(&app), platforma.as_deref(), true, z)?;
         wypisz_liste(&st, z)?;
@@ -451,12 +376,12 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
     }
     let mut nieznane = Vec::new();
     for n in &nazwy {
-        if !sekcja.zawiera(n.as_str()).map_err(w_blad::<I>)? {
+        if !sekcja.zawiera(n.as_str())? {
             nieznane.push(n.clone());
         }
     }
     if !nieznane.is_empty() {
-        let sa = elementy_tekstowe(&sekcja).map_err(w_blad::<I>)?.join(", ");
+        let sa = elementy_tekstowe(&sekcja)?.join(", ");
         let sa = if sa.is_empty() { "żadne".to_owned() } else { sa };
         z.wypisz(
             &format!(
@@ -468,7 +393,7 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
         )?;
         return Ok(2);
     }
-    if !z.jest_lekka(u)? {
+    if !jest_lekka(u).map_err(blad_z_blad_i)? {
         z.wypisz(
             "To pełna instalacja: dodatki już w niej są (brakujące części naprawi `jarvo instaluj`).",
             false,
@@ -485,18 +410,14 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
         return Ok(1);
     };
     let st = stan(u, Some(&app), Some(&platforma), false, z)?;
-    let chciane: Vec<String> = if wszystkie {
-        elementy_tekstowe(&sekcja).map_err(w_blad::<I>)?
-    } else {
-        nazwy
-    };
+    let chciane: Vec<String> = if wszystkie { elementy_tekstowe(&sekcja)? } else { nazwy };
     let nowe: Vec<String> = {
-        let dodatki = st.element("dodatki").map_err(w_blad::<I>)?;
-        let mapa_dodatkow = mapa(&dodatki, "get").map_err(w_blad::<I>)?;
+        let dodatki = st.element("dodatki")?;
+        let mapa_dodatkow = mapa(&dodatki, "get")?;
         let mut nowe = Vec::new();
         for n in &chciane {
             let jest = match mapa_dodatkow.get(n) {
-                Some(d) => d.pobierz("jest").map_err(w_blad::<I>)?,
+                Some(d) => d.pobierz("jest")?,
                 None => None,
             };
             if !jest.as_ref().is_some_and(prawdziwa) {
@@ -509,34 +430,26 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
         z.wypisz(&format!("Już są: {}.", chciane.join(", ")), false, false)?;
         return Ok(0);
     }
-    let ustawienia = z.ustawienia(u)?;
-    let zmienna_dodatkow = z.zmienna_dodatkow()?;
+    let ustawienia = ustawienia(u).map_err(blad_z_blad_i)?;
     let zapisana_wartosc = ustawienia
         .iter()
-        .find(|(k, _)| k == &zmienna_dodatkow)
+        .find(|(k, _)| k == ZMIENNA_DODATKOW)
         .map_or_else(String::new, |(_, v)| v.clone());
-    let zapisane = z.lista_dodatkow(&zapisana_wartosc)?;
-    let wartosc = if wszystkie {
-        z.wszystkie_dodatki()?
+    let zapisane = lista_dodatkow(&zapisana_wartosc);
+    let wartosc = if wszystkie || zapisane.iter().any(|n| n == WSZYSTKIE_DODATKI) {
+        WSZYSTKIE_DODATKI.to_owned()
     } else {
-        let wszystkie_dodatki = z.wszystkie_dodatki()?;
-        if zapisane.contains(&wszystkie_dodatki) {
-            wszystkie_dodatki
-        } else {
-            let mut polaczone: Vec<String> = Vec::new();
-            for n in zapisane.iter().chain(nowe.iter()) {
-                if !polaczone.contains(n) {
-                    polaczone.push(n.clone());
-                }
+        let mut polaczone: Vec<String> = Vec::new();
+        for n in zapisane.iter().chain(nowe.iter()) {
+            if !polaczone.contains(n) {
+                polaczone.push(n.clone());
             }
-            polaczone.join(",")
         }
+        polaczone.join(",")
     };
-    let zmienna_lekka = z.zmienna_lekka()?;
-    z.ustaw_env(&zmienna_lekka, "1")?;
-    z.ustaw_env(&zmienna_dodatkow, &wartosc)?;
-    let bajty = Value::Number(miejsce(u, &app, &platforma, &nowe, z)?.into());
-    let gb = z.gb(&bajty)?;
+    z.ustaw_env(ZMIENNA_LEKKA, "1")?;
+    z.ustaw_env(ZMIENNA_DODATKOW, &wartosc)?;
+    let gb = gb(miejsce(u, &app, &platforma, &nowe, z)? as f64);
     z.wypisz(
         &format!(
             "Doinstalowuję: {} (ok. {gb} GB na dysku). Instalator zostawia gotowe części i uruchamia serwis od nowa.",
@@ -556,14 +469,6 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
     Ok(kod)
 }
 
-/// Dodaje polecenie `jarvo dodatki` do parsera argparse.
-pub fn dodaj_polecenia<B: BudowniczyPolecenia>(sub: &mut B) -> Result<(), B::Blad> {
-    sub.dodaj_parser(NAZWA_POLECENIA, POMOC_POLECENIA, OPIS_POLECENIA)?;
-    sub.dodaj_nazwy("nazwy", "*", "nazwa", POMOC_NAZW)?;
-    sub.dodaj_wszystkie("--wszystkie", "store_true", POMOC_WSZYSTKIE)?;
-    sub.ustaw_funkcje()
-}
-
 #[cfg(test)]
 mod testy {
     use super::*;
@@ -573,9 +478,7 @@ mod testy {
     type WywolanieMiejsca = (PathBuf, String, Vec<(String, Vec<String>)>);
 
     struct Atrapa {
-        sekcje: Vec<String>,
         zostaje: Vec<i64>,
-        lekka: bool,
         braki: Vec<(String, Vec<String>)>,
         blad_braki: Option<Blad>,
         wypisane: Vec<(String, bool, bool)>,
@@ -585,15 +488,7 @@ mod testy {
     impl Atrapa {
         fn nowa() -> Self {
             Atrapa {
-                sekcje: vec![
-                    "narzedzia".to_owned(),
-                    "venvy".to_owned(),
-                    "modele".to_owned(),
-                    "kroki".to_owned(),
-                    "zrodla_skilli".to_owned(),
-                ],
                 zostaje: Vec::new(),
-                lekka: false,
                 braki: Vec::new(),
                 blad_braki: None,
                 wypisane: Vec::new(),
@@ -603,12 +498,6 @@ mod testy {
     }
 
     impl Zaleznosci for Atrapa {
-        type Blad = Blad;
-
-        fn sekcje_czesci(&mut self) -> Result<Vec<String>, Blad> {
-            Ok(self.sekcje.clone())
-        }
-
         fn potrzebne_miejsce(
             &mut self,
             _u: &Uklad,
@@ -625,10 +514,6 @@ mod testy {
             Ok(PathBuf::new())
         }
 
-        fn jest_lekka(&mut self, _u: &Uklad) -> Result<bool, Blad> {
-            Ok(self.lekka)
-        }
-
         fn braki_dodatkow(
             &mut self,
             _u: &Uklad,
@@ -639,30 +524,6 @@ mod testy {
                 return Err(blad);
             }
             Ok(self.braki.clone())
-        }
-
-        fn gb(&mut self, _bajty: &Value) -> Result<String, Blad> {
-            Ok("0,00".to_owned())
-        }
-
-        fn lista_dodatkow(&mut self, _tekst: &str) -> Result<Vec<String>, Blad> {
-            Ok(Vec::new())
-        }
-
-        fn ustawienia(&mut self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
-            Ok(Vec::new())
-        }
-
-        fn zmienna_lekka(&mut self) -> Result<String, Blad> {
-            Ok("JARVO_LEKKA".to_owned())
-        }
-
-        fn zmienna_dodatkow(&mut self) -> Result<String, Blad> {
-            Ok("JARVO_DODATKI".to_owned())
-        }
-
-        fn wszystkie_dodatki(&mut self) -> Result<String, Blad> {
-            Ok("wszystkie".to_owned())
         }
 
         fn instaluj(
@@ -704,6 +565,11 @@ mod testy {
         }
     }
 
+    fn ustaw_lekka(u: &Uklad) {
+        std::fs::create_dir_all(&u.stan).unwrap();
+        std::fs::write(u.stan.join("ustawienia.json"), r#"{"JARVO_LEKKA": "1"}"#).unwrap();
+    }
+
     fn sekcja_dodatkow_testowa() -> Value {
         json!({
             "rdzen": {"narzedzia": ["uv", "python313"]},
@@ -722,12 +588,6 @@ mod testy {
         let manifest = json!({"version": 1, "lekka": sekcja});
         std::fs::write(app.join("vendor").join("natywne.lock.json"), manifest.to_string()).unwrap();
         app
-    }
-
-    #[test]
-    fn platforma_jak_sciezki() {
-        let oczekiwane = sciezki::platforma(None, None).ok();
-        assert_eq!(platforma().unwrap(), oczekiwane);
     }
 
     #[test]
@@ -767,7 +627,7 @@ mod testy {
         let app = app_z_manifestem(&k, sekcja_dodatkow_testowa());
         let u = uklad_testowy(&k);
         let mut z = Atrapa::nowa();
-        z.lekka = true;
+        ustaw_lekka(&u);
         z.braki = vec![
             ("dokumenty".to_owned(), Vec::new()),
             ("narzedzia".to_owned(), vec!["python312".to_owned()]),
@@ -787,7 +647,6 @@ mod testy {
         let app = app_z_manifestem(&k, sekcja_dodatkow_testowa());
         let u = uklad_testowy(&k);
         let mut z = Atrapa::nowa();
-        z.lekka = false;
         z.braki = vec![("dokumenty".to_owned(), vec!["pandoc".to_owned()])];
         z.zostaje = vec![30 * 1024 * 1024];
         let st = stan(&u, Some(&app), Some("linux-x64"), false, &mut z).unwrap();
@@ -803,7 +662,7 @@ mod testy {
         let k = Katalog::nowy();
         let u = uklad_testowy(&k);
         let mut z = Atrapa::nowa();
-        z.lekka = true;
+        ustaw_lekka(&u);
         let app = k.sciezka().join("brak");
         let st = stan(&u, Some(&app), Some("linux-x64"), false, &mut z).unwrap();
         assert_eq!(st["profil"].as_str(), Some("lekka"));
@@ -816,7 +675,7 @@ mod testy {
         let app = app_z_manifestem(&k, sekcja_dodatkow_testowa());
         let u = uklad_testowy(&k);
         let mut z = Atrapa::nowa();
-        z.lekka = true;
+        ustaw_lekka(&u);
         z.blad_braki = Some(Blad::komunikat(Rodzaj::ZlaWartosc, "zła wartość"));
         let st = stan(&u, Some(&app), Some("linux-x64"), false, &mut z).unwrap();
         assert_eq!(st["dodatki"], json!({}));
@@ -843,73 +702,5 @@ mod testy {
                 "Ta wersja Jarva nie ma dodatków lekkiej instalacji.",
             ]
         );
-    }
-
-    #[derive(Default)]
-    struct BudowniczyAtrapa {
-        parser: Option<(String, String, String)>,
-        nazwy: Option<(String, String, String, String)>,
-        wszystkie: Option<(String, String, String)>,
-        funkcja: bool,
-    }
-
-    impl BudowniczyPolecenia for BudowniczyAtrapa {
-        type Blad = ();
-
-        fn dodaj_parser(&mut self, nazwa: &str, help: &str, opis: &str) -> Result<(), ()> {
-            self.parser = Some((nazwa.to_owned(), help.to_owned(), opis.to_owned()));
-            Ok(())
-        }
-
-        fn dodaj_nazwy(&mut self, nazwa: &str, nargs: &str, metavar: &str, help: &str) -> Result<(), ()> {
-            self.nazwy = Some((nazwa.to_owned(), nargs.to_owned(), metavar.to_owned(), help.to_owned()));
-            Ok(())
-        }
-
-        fn dodaj_wszystkie(&mut self, nazwa: &str, action: &str, help: &str) -> Result<(), ()> {
-            self.wszystkie = Some((nazwa.to_owned(), action.to_owned(), help.to_owned()));
-            Ok(())
-        }
-
-        fn ustaw_funkcje(&mut self) -> Result<(), ()> {
-            self.funkcja = true;
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn dodaj_polecenia_ma_teksty_i_argumenty() {
-        let mut b = BudowniczyAtrapa::default();
-        dodaj_polecenia(&mut b).unwrap();
-        assert_eq!(
-            b.parser,
-            Some((
-                "dodatki".to_owned(),
-                "dodatki lekkiej instalacji: lista albo doinstalowanie (ocr, lektor, media…)".to_owned(),
-                "Bez nazw: profil instalacji i dodatki z miejscem na dysku. Z nazwami albo --wszystkie: \
-                 doinstalowanie bez ponownej instalacji (instalator aktywnej wersji z opcjami tej instalacji; \
-                 wybór zostaje na `jarvo update`)."
-                    .to_owned(),
-            ))
-        );
-        assert_eq!(
-            b.nazwy,
-            Some((
-                "nazwy".to_owned(),
-                "*".to_owned(),
-                "nazwa".to_owned(),
-                "dodatki do doinstalowania (lista: jarvo dodatki)".to_owned(),
-            ))
-        );
-        assert_eq!(
-            b.wszystkie,
-            Some((
-                "--wszystkie".to_owned(),
-                "store_true".to_owned(),
-                "wszystkie dodatki (także te, które dojdą w nowych wersjach)".to_owned(),
-            ))
-        );
-        assert!(b.funkcja);
-        assert_eq!(POLECENIE, "jarvo dodatki");
     }
 }

@@ -2,8 +2,8 @@
 //! magazyn klucza GitHuba i uruchomienie instalatora wersji docelowej.
 
 use jarvo_fundament::wspolne::{bez_prefixu_nt, env_tekst};
-use std::collections::{HashMap, HashSet};
-use std::ffi::{OsStr, OsString};
+use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -17,52 +17,15 @@ use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_fundament::{Blad, Rodzaj};
-use jarvo_fundament::{przenosne, system};
+use jarvo_fundament::{przenosne, sygnaly, system};
 use jarvo_logika_instalacji::aktualizacja::{
-    self as rdzen, BladAkt, BladHttp, Kontekst, MagazynFn, Otoczenie, Proces, Przerwanie, WspolneRef, Wywolanie,
-    ZadanieHttp, Zaleznosci, Zaplecze,
+    self as rdzen, BladAkt, BladHttp, Otoczenie, Proces, Przerwanie, WspolneRef, Wywolanie, ZadanieHttp, Zaleznosci,
 };
 use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::odinstalowanie as rdzen_od;
-use jarvo_logika_instalacji::{agenci, autostart, cli, nadzorca, pobieracz, srodowisko, venvy, zmiany_hosta};
+use jarvo_logika_instalacji::{agenci, autostart_systemu, cli, nadzorca, pobieracz, srodowisko, venvy, zmiany_hosta};
 
 use crate::otoczenie::{blad_i_do_akt, uruchom_w_tle_natywne};
-use crate::sygnaly;
-
-/// Rejestr HKCU dla `zmiany_hosta` i autostartu (tylko Windows; poza nim metody nie są wołane).
-#[derive(Debug, Clone, Copy)]
-struct RejestrNatywny;
-
-impl<E: From<Blad>> zmiany_hosta::Rejestr<E> for RejestrNatywny {
-    fn czytaj(&self, klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>, E> {
-        zmiany_hosta::rejestr_czytaj(klucz, nazwa).map_err(E::from)
-    }
-
-    fn zapisz(&self, klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Result<(), E> {
-        zmiany_hosta::rejestr_zapisz(klucz, nazwa, wartosc, typ).map_err(E::from)
-    }
-
-    fn usun(&self, klucz: &str, nazwa: &str) -> Result<(), E> {
-        zmiany_hosta::rejestr_usun(klucz, nazwa).map_err(E::from)
-    }
-
-    fn oglos(&self) -> Result<(), E> {
-        zmiany_hosta::oglos_srodowisko().map_err(E::from)
-    }
-}
-
-fn env_do_os(env: &Map<String, Value>) -> HashMap<String, OsString> {
-    let mut mapa = HashMap::new();
-    for (klucz, wartosc) in env {
-        let tekst = match wartosc {
-            Value::String(s) => s.clone(),
-            Value::Null => continue,
-            inne => tekst_pythona(inne),
-        };
-        mapa.insert(klucz.clone(), OsString::from(tekst));
-    }
-    mapa
-}
 
 fn blad_opis(e: &Blad) -> String {
     match e {
@@ -89,83 +52,6 @@ fn czy_oserror_akt(e: &BladAkt) -> bool {
 fn wykonaj_autostart_akt(argv: &[String]) -> Result<(i32, String), BladAkt> {
     let mut przerwanie = || sygnaly::sprawdz();
     zmiany_hosta::uruchom_domyslnie(argv, 60.0, &mut przerwanie).map_err(BladAkt::Blad)
-}
-
-fn autostart_stan_natywny<E: From<Blad>>(
-    u: &Uklad,
-    env: &Map<String, Value>,
-    wykonaj: &mut autostart::Wykonaj<'_, E>,
-) -> Result<Value, E> {
-    let system_auto = autostart::system_wybierz(None).map_err(E::from)?;
-    let kto_windows = if system_auto == "windows" {
-        autostart::uzytkownik_windows().map_err(E::from)?
-    } else {
-        String::new()
-    };
-    let kto_posix = if system_auto == "linux" {
-        autostart::uzytkownik_posix().map_err(E::from)?
-    } else {
-        String::new()
-    };
-    let uid = if system_auto == "macos" { autostart::uid() } else { 0 };
-    let env_os = env_do_os(env);
-    let rejestr = RejestrNatywny;
-    let rejestr_ref: &dyn zmiany_hosta::Rejestr<E> = &rejestr;
-    let rejestr_op = if system_auto == "windows" {
-        Some(rejestr_ref)
-    } else {
-        None
-    };
-    autostart::stan::<E>(
-        u,
-        wykonaj,
-        Some(system_auto.as_str()),
-        None,
-        rejestr_op,
-        &env_os,
-        &kto_windows,
-        &kto_posix,
-        uid,
-    )
-}
-
-fn autostart_wlacz_natywny<E: From<Blad>>(
-    u: &Uklad,
-    argv: &[String],
-    env: &Map<String, Value>,
-    wykonaj: &mut autostart::Wykonaj<'_, E>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Value, E> {
-    let system_auto = autostart::system_wybierz(None).map_err(E::from)?;
-    let kto_windows = if system_auto == "windows" {
-        autostart::uzytkownik_windows().map_err(E::from)?
-    } else {
-        String::new()
-    };
-    let uid = if system_auto == "macos" { autostart::uid() } else { 0 };
-    let env_os = env_do_os(env);
-    let rejestr = RejestrNatywny;
-    let rejestr_ref: &dyn zmiany_hosta::Rejestr<E> = &rejestr;
-    let rejestr_op = if system_auto == "windows" {
-        Some(rejestr_ref)
-    } else {
-        None
-    };
-    autostart::wlacz::<E>(
-        u,
-        argv,
-        wykonaj,
-        true,
-        Some(system_auto.as_str()),
-        None,
-        rejestr_op,
-        &env_os,
-        None,
-        &kto_windows,
-        uid,
-        autostart::PRZERWA_LAUNCHCTL,
-        przerwanie,
-    )
 }
 
 fn binarka_biezaca() -> PathBuf {
@@ -362,7 +248,7 @@ fn uruchom_tekst(argv: &[String], czas: f64) -> Option<String> {
     }
 }
 
-/// `czytaj_magazyn`: klucz GitHuba z magazynu systemu albo pliku 0600 `<dane>/jarvo/konfig/github-token`.
+/// Klucz GitHuba z magazynu systemu, a na Linuksie bez niego z pliku (`klucz_z_pliku`).
 pub(crate) fn czytaj_magazyn_natywny(u: &Uklad) -> Result<Option<String>, BladAkt> {
     if cfg!(windows) {
         return Ok(rdzen::klucz_dobry(rdzen::magazyn_windows().as_deref()));
@@ -395,6 +281,11 @@ pub(crate) fn czytaj_magazyn_natywny(u: &Uklad) -> Result<Option<String>, BladAk
             }
         }
     }
+    Ok(klucz_z_pliku(u))
+}
+
+/// Klucz GitHuba z `<dane>/jarvo/konfig/github-token`, tylko gdy plik czyta sam właściciel (0600).
+fn klucz_z_pliku(u: &Uklad) -> Option<String> {
     let plik = u.jarvo_dane().join("konfig").join("github-token");
     if plik.is_file() {
         #[cfg(unix)]
@@ -408,10 +299,10 @@ pub(crate) fn czytaj_magazyn_natywny(u: &Uklad) -> Result<Option<String>, BladAk
         let ok_prawa = true;
         if ok_prawa && let Ok(tekst) = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10) {
             let pierwsza = jarvo_fundament::tekst::linie(&tekst).first().copied().unwrap_or("");
-            return Ok(rdzen::klucz_dobry(Some(pierwsza)));
+            return rdzen::klucz_dobry(Some(pierwsza));
         }
     }
-    Ok(None)
+    None
 }
 
 fn uruchom_tekst_strip(argv: &[String], czas: f64) -> Option<String> {
@@ -492,13 +383,17 @@ pub(crate) struct ZaleznosciNatywne {
     start: Instant,
 }
 
+fn argumenty_korzenia(u: &Uklad, env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
+    instalator::argumenty_korzenia(u, Some(&env_tekst(env))).map_err(blad_i_do_akt)
+}
+
 impl ZaleznosciNatywne {
     pub(crate) fn nowy() -> Self {
         ZaleznosciNatywne { start: Instant::now() }
     }
 
     fn argv_wersji(
-        &mut self,
+        &self,
         u: &Uklad,
         app: &Path,
         argumenty: &[String],
@@ -523,7 +418,7 @@ impl ZaleznosciNatywne {
         };
         let mut argv = vec![program];
         argv.extend(prefiks);
-        argv.extend(self.argumenty_korzenia(u, env)?);
+        argv.extend(argumenty_korzenia(u, env)?);
         argv.extend(argumenty.iter().cloned());
         Ok(argv)
     }
@@ -578,64 +473,12 @@ impl Zaleznosci for ZaleznosciNatywne {
         http_natywne(zadanie, limit, odbiornik)
     }
 
-    fn proces_przechwyc(
-        &mut self,
-        argv: &[String],
-        czas: f64,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(i32, Vec<u8>), BladAkt> {
-        let Some(pierwszy) = argv.first() else {
-            return Err(BladAkt::Wywolanie(Wywolanie {
-                typ: "IndexError".to_owned(),
-                tekst: "list index out of range".to_owned(),
-                pobierania: false,
-                oserror: false,
-                archivum: false,
-                slad: None,
-            }));
-        };
-        let mut cmd = Command::new(pierwszy);
-        cmd.args(argv[1..].iter().map(String::as_str));
-        cmd.stdin(Stdio::null());
-        let mut pr = || przerwanie().map_err(|_| BladAkt::Przerwanie);
-        let wynik = proces::wynik::<BladAkt>(
-            &mut cmd,
-            jarvo_fundament::limit_czasu(czas),
-            false,
-            None,
-            &mut pr,
-            &mut proces::spij,
-        );
-        match wynik {
-            Err(e) => Err(e),
-            Ok(Err(e)) => Err(BladAkt::Blad(Blad::systemu(e, Path::new(pierwszy)))),
-            Ok(Ok(None)) => Err(BladAkt::Wywolanie(Wywolanie {
-                typ: "TimeoutExpired".to_owned(),
-                tekst: format!("Command '{pierwszy}' timed out after {czas} seconds"),
-                pobierania: false,
-                oserror: false,
-                archivum: false,
-                slad: None,
-            })),
-            Ok(Ok(Some(w))) => Ok((proces::kod(w.status), w.stdout)),
-        }
-    }
-
     fn head_gita(&mut self, app: &Path) -> Result<Option<String>, BladAkt> {
         instalator::head_gita(app).map_err(blad_i_do_akt)
     }
 
     fn katalog_aplikacji(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt> {
         Ok(katalog_aplikacji_natywny(u))
-    }
-
-    fn python_jarva(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt> {
-        python313_instalacji(u)
-    }
-
-    fn argumenty_korzenia(&mut self, u: &Uklad, env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
-        let h = env_tekst(env);
-        instalator::argumenty_korzenia(u, Some(&h)).map_err(blad_i_do_akt)
     }
 
     fn polecenie_jarva(
@@ -654,7 +497,7 @@ impl Zaleznosci for ZaleznosciNatywne {
             }
         }
         let mut argv = vec![tekst_sciezki(&binarka_biezaca())];
-        argv.extend(self.argumenty_korzenia(u, env)?);
+        argv.extend(argumenty_korzenia(u, env)?);
         argv.extend(argumenty.iter().cloned());
         Ok(argv)
     }
@@ -688,7 +531,7 @@ impl Zaleznosci for ZaleznosciNatywne {
         }
         let env = ot.env()?;
         let mut wykonaj = |argv: &[String]| wykonaj_autostart_akt(argv);
-        match autostart_stan_natywny::<BladAkt>(u, &env, &mut wykonaj) {
+        match autostart_systemu::stan::<BladAkt>(u, &env_tekst(&env), &mut wykonaj) {
             Ok(v) => Ok(v.as_object().cloned().unwrap_or_default()),
             Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
             Err(e) => {
@@ -753,23 +596,30 @@ impl Zaleznosci for ZaleznosciNatywne {
         if autostart_on {
             let mut wykonaj = |argv: &[String]| wykonaj_autostart_akt(argv);
             let mut przerwanie = || sygnaly::sprawdz();
-            let (ruszyl, powod) =
-                match autostart_wlacz_natywny::<BladAkt>(u, &argv, &env, &mut wykonaj, &mut przerwanie) {
-                    Ok(v) => {
-                        let r = v.get("uruchomiony").is_some_and(prawdziwa);
-                        let uwagi = v
-                            .get("uwagi")
-                            .and_then(Value::as_array)
-                            .map(|a| a.iter().map(tekst_pythona).collect::<Vec<_>>().join("; "))
-                            .unwrap_or_default();
-                        (r, uwagi)
-                    }
-                    Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
-                    Err(e) => {
-                        let skrot: String = e.tekst().chars().take(160).collect();
-                        (false, format!("{}: {skrot}", e.typ()))
-                    }
-                };
+            let (ruszyl, powod) = match autostart_systemu::wlacz::<BladAkt>(
+                u,
+                &argv,
+                true,
+                &env_tekst(&env),
+                None,
+                &mut wykonaj,
+                &mut przerwanie,
+            ) {
+                Ok(v) => {
+                    let r = v.get("uruchomiony").is_some_and(prawdziwa);
+                    let uwagi = v
+                        .get("uwagi")
+                        .and_then(Value::as_array)
+                        .map(|a| a.iter().map(tekst_pythona).collect::<Vec<_>>().join("; "))
+                        .unwrap_or_default();
+                    (r, uwagi)
+                }
+                Err(BladAkt::Przerwanie) => return Err(BladAkt::Przerwanie),
+                Err(e) => {
+                    let skrot: String = e.tekst().chars().take(160).collect();
+                    (false, format!("{}: {skrot}", e.typ()))
+                }
+            };
             if ruszyl {
                 let koniec = Instant::now() + Duration::from_secs_f64(instalator::CZAS_NADZORCY);
                 loop {
@@ -864,7 +714,6 @@ impl Zaleznosci for ZaleznosciNatywne {
                 pobierania: false,
                 oserror: false,
                 archivum: true,
-                slad: None,
             })),
             Err(Blad::Komunikat {
                 rodzaj: Rodzaj::BadZip,
@@ -875,7 +724,6 @@ impl Zaleznosci for ZaleznosciNatywne {
                 pobierania: false,
                 oserror: false,
                 archivum: true,
-                slad: None,
             })),
             Err(Blad::Komunikat {
                 rodzaj: Rodzaj::Pobieranie,
@@ -886,7 +734,6 @@ impl Zaleznosci for ZaleznosciNatywne {
                 pobierania: true,
                 oserror: false,
                 archivum: false,
-                slad: None,
             })),
             Err(e) => Err(BladAkt::Blad(e)),
         }
@@ -919,26 +766,7 @@ impl Zaleznosci for ZaleznosciNatywne {
     }
 
     fn uzywaja(&mut self, katalog: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> Vec<Proces> {
-        let lista_od: Vec<rdzen_od::Proces> = lista
-            .iter()
-            .map(|p| rdzen_od::Proces {
-                pid: p.pid,
-                rodzic: p.rodzic,
-                program: p.program.clone(),
-                polecenie: p.polecenie.clone(),
-                start: p.start,
-            })
-            .collect();
-        rdzen_od::uzywaja(katalog, &lista_od, pomin)
-            .into_iter()
-            .map(|p| Proces {
-                pid: p.pid,
-                rodzic: p.rodzic,
-                program: p.program,
-                polecenie: p.polecenie,
-                start: p.start,
-            })
-            .collect()
+        rdzen_od::uzywaja(katalog, lista, pomin)
     }
 
     fn zawiera_sciezke(&mut self, tekst: &str, katalog: &Path) -> bool {
@@ -955,82 +783,6 @@ impl Zaleznosci for ZaleznosciNatywne {
 
     fn linux(&mut self) -> Result<bool, BladAkt> {
         Ok(sciezki::LINUX)
-    }
-
-    fn karty_w_toku_global(&mut self, u: &Uklad, przerwanie: &mut Przerwanie<'_>) -> Result<Vec<String>, BladAkt> {
-        let mut k = Kontekst {
-            d: &mut *self,
-            przerwanie,
-        };
-        rdzen::karty_w_toku(&mut k, u)
-    }
-
-    fn zdalna_wersja_global(
-        &mut self,
-        r: &str,
-        klucz: Option<&str>,
-        env: &Map<String, Value>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<String, BladAkt> {
-        let mut k = Kontekst {
-            d: &mut *self,
-            przerwanie,
-        };
-        rdzen::zdalna_wersja(&mut k, r, klucz, env)
-    }
-
-    fn nowe_zmiany_global(
-        &mut self,
-        baza: Option<&str>,
-        cel: &str,
-        klucz: Option<&str>,
-        env: &Map<String, Value>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(i64, Vec<Value>, bool), BladAkt> {
-        let mut k = Kontekst {
-            d: &mut *self,
-            przerwanie,
-        };
-        rdzen::nowe_zmiany(&mut k, baza, cel, klucz, env)
-    }
-
-    fn sprzataj_global(
-        &mut self,
-        u: &Uklad,
-        z: &mut dyn Zaplecze,
-        log: Option<&WspolneRef>,
-        app: Option<&Path>,
-        dom: Option<&Path>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Value, BladAkt> {
-        let wsp = log.cloned();
-        let mut log_fn = |tekst: &str| match &wsp {
-            Some(w) => rdzen::podlog_przebiegu(w, tekst),
-            None => Ok(()),
-        };
-        let mut k = Kontekst {
-            d: &mut *self,
-            przerwanie,
-        };
-        rdzen::sprzataj(&mut k, u, z, &mut log_fn, app, dom)
-    }
-
-    fn w_jednostce_global(&mut self, cgroup: Option<&str>, _przerwanie: &mut Przerwanie<'_>) -> Result<bool, BladAkt> {
-        Ok(rdzen::w_jednostce_jarva(cgroup))
-    }
-
-    fn sprawdz_dla_panelu_global(
-        &mut self,
-        u: &Uklad,
-        ot: &mut dyn Otoczenie,
-        magazyn: &mut MagazynFn<'_>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Value, BladAkt> {
-        let mut k = Kontekst {
-            d: &mut *self,
-            przerwanie,
-        };
-        rdzen::sprawdz_dla_panelu(&mut k, u, ot, magazyn)
     }
 
     fn polecenie_wersji(
@@ -1073,10 +825,6 @@ impl Zaleznosci for ZaleznosciNatywne {
             return Ok(None);
         }
         Err(brak_instalatora(app))
-    }
-
-    fn rdzen_python(&mut self) -> bool {
-        false
     }
 
     fn kod_wersji_ok(&mut self, katalog: &Path) -> bool {
@@ -1234,8 +982,6 @@ mod testy {
         let blad = d.zainstaluj_wersje(&u, &app, &[], None).unwrap_err();
         assert_eq!(blad.typ(), "FileNotFoundError");
         assert!(blad.tekst().contains("python313"), "{}", blad.tekst());
-        let blad = d.python_jarva(&u).unwrap_err();
-        assert_eq!(blad.typ(), "FileNotFoundError");
     }
 
     #[test]
@@ -1369,14 +1115,45 @@ mod testy {
     }
 
     #[test]
-    fn python_jarva_to_python313_z_narzedzia_nie_binarka() {
+    fn python313_z_narzedzia_nie_binarka() {
         let t = Katalog::nowy();
         let u = uklad(&t.sciezka().join("root"));
-        let mut d = ZaleznosciNatywne::nowy();
-        let blad = d.python_jarva(&u).unwrap_err();
+        let blad = python313_instalacji(&u).unwrap_err();
         assert_eq!(blad.typ(), "FileNotFoundError");
         let python = python313(&u);
-        assert_eq!(tekst_sciezki(&d.python_jarva(&u).unwrap()), tekst_sciezki(&python));
+        assert_eq!(
+            tekst_sciezki(&python313_instalacji(&u).unwrap()),
+            tekst_sciezki(&python)
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn klucz_z_pliku_tylko_przy_prawach_wlasciciela() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let plik = u.jarvo_dane().join("konfig").join("github-token");
+        zapisz(&plik, "ghp_abcdef1234567890\n");
+        fs::set_permissions(&plik, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(klucz_z_pliku(&u).as_deref(), Some("ghp_abcdef1234567890"));
+        fs::set_permissions(&plik, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(klucz_z_pliku(&u), None);
+    }
+
+    #[test]
+    fn podproces_nie_dostaje_klucza_ani_refu() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let env = json!({
+            "JARVO_ROOT": tekst_sciezki(&u.root),
+            "JARVO_TOKEN": "tajne",
+            "jarvo_token": "drugie",
+            "JARVO_REF": "v1",
+            "PATH": "/bin",
+        });
+        let wynik = env_podprocesu_natywny(&u, env.as_object().unwrap()).unwrap();
+        assert_eq!(wynik.keys().collect::<Vec<_>>(), ["JARVO_ROOT", "PATH"]);
     }
 
     #[test]

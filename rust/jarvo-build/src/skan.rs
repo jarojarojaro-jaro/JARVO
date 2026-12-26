@@ -13,12 +13,13 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::proces::tekst as tekst_procesu;
+use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 
 use crate::hermes;
 use crate::util::{
     self, BladBudowy, Env, Wynik, as_posix, czytaj_tekst, czytaj_tekst_zamien, fnmatchcase, jako_tekst, pole, prawda,
-    sciezka_resolve, sha256_hex, wczytaj_yaml, wyjscie, zapisz,
+    sciezka_resolve, wczytaj_yaml, wyjscie, zapisz,
 };
 use crate::yaml;
 
@@ -1074,15 +1075,6 @@ pub fn opis_ustalenia(u: &Ustalenie) -> String {
         tekst.push_str(&format!(" · {}", u.dowod));
     }
     tekst
-}
-
-/// Wczytanie YAML z pliku wyjątków (pomocnicze dla testów i builda).
-pub fn wyjatki_pliku(p: &Path) -> Wynik<Vec<Value>> {
-    let dane = wczytaj_yaml(p)?;
-    Ok(pole(&dane, "wyjatki")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default())
 }
 
 #[cfg(test)]

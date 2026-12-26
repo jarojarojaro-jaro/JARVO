@@ -761,3 +761,216 @@ pub fn domyslny_skarbiec() -> PathBuf {
     };
     dane.join("jarvo").join("knowledge")
 }
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::zasiew::testy::{skarbiec_testowy, zapisz_plik};
+    use jarvo_fundament::testowe::Katalog;
+
+    #[test]
+    fn przepisz_linki_przypadki_brzegowe() {
+        let mut cele = HashMap::new();
+        cele.insert("stara/notatka".to_owned(), "archiwum/stara/notatka".to_owned());
+        cele.insert("stara/zastepca".to_owned(), "nowa/zastepca".to_owned());
+        let rozwiaz = |c: &str| -> Option<String> {
+            match c {
+                "stara/notatka" | "stara/zastepca" => Some(c.to_owned()),
+                "plik" => Some("stara/notatka".to_owned()),
+                "inny" => Some("gdzie/indziej".to_owned()),
+                _ => None,
+            }
+        };
+        let mut znane_po = HashMap::new();
+        znane_po.insert("plik".to_owned(), "archiwum/stara/notatka".to_owned());
+        let tekst = "A [[stara/notatka]] B [[stara/notatka#Sekcja|Etykieta]] C [[stara/notatka.md|Z .md]] D [[ stara/notatka ]] E [[stara/notatka|]] F [[plik]] G [[inny]] H [[stara/notatka#]] I [[zgoda-platnosc: 5 zł | a.pl]] J [[#kotwica]] K [[|etykieta]] L [[stara/zastepca|Następca]]";
+        let (nowy, ile) = przepisz_linki(tekst, &cele, rozwiaz, &znane_po);
+        assert_eq!(
+            nowy,
+            "A [[archiwum/stara/notatka]] B [[archiwum/stara/notatka#Sekcja|Etykieta]] C [[archiwum/stara/notatka|Z .md]] D [[archiwum/stara/notatka]] E [[archiwum/stara/notatka|]] F [[plik]] G [[inny]] H [[archiwum/stara/notatka#]] I [[zgoda-platnosc: 5 zł | a.pl]] J [[#kotwica]] K [[|etykieta]] L [[nowa/zastepca|Następca]]"
+        );
+        assert_eq!(ile, 7);
+    }
+    #[test]
+    fn archiwizuj_przepisuje_linki_i_zalaczniki() {
+        let temp = Katalog::nowy();
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        zapisz_plik(&sk.root, "archiwum/_hub-archiwum.md", "# Archiwum\n");
+        zapisz_plik(&sk.root, "agenci/_hub-agenci.md", "# Agenci\n");
+        zapisz_plik(&sk.root, "orzeczenia/_hub-orzeczenia.md", "# Orzeczenia\n");
+        zapisz_plik(
+            &sk.root,
+            "agenci/stary/_hub-stary.md",
+            "# Stary (jarvo-stary)\n\n**Był agent.** Ręczny opis zostaje.\n\n## Powiązane\n\
+- hub: [[agenci/_hub-agenci|Agenci]]\n\
+- [[orzeczenia/stary|Orzeczenia: Stary]]\n\n\
+- pełny: [[agenci/stary/stary na serwerze]]\n\
+- nazwa: [[stary na serwerze]]\n\
+- zrodlo: [[zrodla/jarvo-repo/profiles/jarvo-stary/SOUL|zasady (SOUL)]]\n\
+- md: [[agenci/stary/stary na serwerze.md|z .md]]\n\
+- kotwica: [[agenci/stary/stary na serwerze#Sekcja|Etykieta]]\n\
+- spacje: [[ agenci/stary/stary na serwerze ]]\n\
+- panel: [[zgoda-platnosc: 5 zł | a.pl]]\n",
+        );
+        zapisz_plik(
+            &sk.root,
+            "agenci/stary/stary na serwerze.md",
+            "# Stary na serwerze\n\nPracował: [[agenci/stary/_hub-stary|Stary]] i [[agenci/stary/drugi#H|Drugi]].\n",
+        );
+        zapisz_plik(&sk.root, "agenci/stary/drugi.md", "# Drugi\n\nTreść.\n");
+        let zalacznik = sk.root.join("agenci/stary/obraz.png");
+        fs::create_dir_all(zalacznik.parent().unwrap()).unwrap();
+        fs::write(&zalacznik, b"\x89PNG\r\n").unwrap();
+        zapisz_plik(
+            &sk.root,
+            "orzeczenia/stary.md",
+            "# Orzeczenia: stary\n\n## Powiązane\n- hub: [[orzeczenia/_hub-orzeczenia|Orzeczenia]]\n- [[agenci/stary/_hub-stary|Stary]]\n",
+        );
+        zapisz_plik(
+            &sk.root,
+            "agenci/jarvo/notatka.md",
+            "# Notatka\n\n- pełny: [[agenci/stary/stary na serwerze]]\n\
+- nazwa: [[stary na serwerze]]\n\
+- md: [[agenci/stary/stary na serwerze.md]]\n\
+- kotwica: [[agenci/stary/stary na serwerze#S|E]]\n\
+- spacje: [[ agenci/stary/stary na serwerze ]]\n\
+- orz: [[orzeczenia/stary|Orzeczenia: Stary]]\n\
+- panel: [[zgoda-platnosc: 5 zł | a.pl]]\n\
+- zal: [[agenci/stary/obraz.png]]\n",
+        );
+        zapisz_plik(
+            &sk.root,
+            "zrodla/jarvo-repo/profiles/jarvo-stary/SOUL.md",
+            "# SOUL\n\n[[agenci/stary/stary na serwerze]]\n",
+        );
+        archiwizuj(
+            &sk,
+            &["agenci/stary".to_owned(), "orzeczenia/stary".to_owned()],
+            "agent wycofany z floty",
+            "",
+        )
+        .unwrap();
+        assert!(!sk.root.join("agenci/stary").exists());
+        assert!(!sk.root.join("orzeczenia/stary.md").exists());
+        assert!(sk.istnieje("archiwum/agenci/stary/_hub-stary").unwrap());
+        assert!(sk.istnieje("archiwum/orzeczenia/stary").unwrap());
+        assert!(sk.istnieje("archiwum/agenci/stary/stary na serwerze").unwrap());
+        assert!(sk.istnieje("archiwum/agenci/stary/drugi").unwrap());
+        let tekst = czytaj_tekst_zastepczo(&sk.plik("archiwum/agenci/stary/_hub-stary").unwrap()).unwrap();
+        let (fm, body) = podziel(&tekst);
+        assert_eq!(fm.get("status"), Some(&Value::String("wycofana".to_owned())));
+        assert_eq!(
+            fm.get("powod"),
+            Some(&Value::String("agent wycofany z floty".to_owned()))
+        );
+        assert_eq!(fm.get("wycofano"), Some(&Value::String(dzis())));
+        for oczekiwane in [
+            "- hub: [[agenci/_hub-agenci|Agenci]]",
+            "- [[archiwum/orzeczenia/stary|Orzeczenia: Stary]]",
+            "- pełny: [[archiwum/agenci/stary/stary na serwerze]]",
+            "- nazwa: [[stary na serwerze]]",
+            "- zrodlo: [[zrodla/jarvo-repo/profiles/jarvo-stary/SOUL|zasady (SOUL)]]",
+            "- md: [[archiwum/agenci/stary/stary na serwerze|z .md]]",
+            "- kotwica: [[archiwum/agenci/stary/stary na serwerze#Sekcja|Etykieta]]",
+            "- spacje: [[archiwum/agenci/stary/stary na serwerze]]",
+            "- panel: [[zgoda-platnosc: 5 zł | a.pl]]",
+        ] {
+            assert!(body.contains(oczekiwane), "brak: {oczekiwane}\n{body}");
+        }
+        let tekst2 = czytaj_tekst_zastepczo(&sk.plik("archiwum/agenci/stary/stary na serwerze").unwrap()).unwrap();
+        let (fm2, body2) = podziel(&tekst2);
+        assert_eq!(fm2.get("status"), Some(&Value::String("wycofana".to_owned())));
+        assert!(body2.contains("[[archiwum/agenci/stary/_hub-stary|Stary]]"));
+        assert!(body2.contains("[[archiwum/agenci/stary/drugi#H|Drugi]]"));
+        let tekst3 = czytaj_tekst_zastepczo(&sk.plik("archiwum/orzeczenia/stary").unwrap()).unwrap();
+        let (fm3, body3) = podziel(&tekst3);
+        assert_eq!(fm3.get("status"), Some(&Value::String("wycofana".to_owned())));
+        assert!(body3.contains("[[archiwum/agenci/stary/_hub-stary|Stary]]"));
+        assert!(body3.contains("[[orzeczenia/_hub-orzeczenia|Orzeczenia]]"));
+        let tekst4 = czytaj_tekst_zastepczo(&sk.plik("agenci/jarvo/notatka").unwrap()).unwrap();
+        for oczekiwane in [
+            "- pełny: [[archiwum/agenci/stary/stary na serwerze]]",
+            "- nazwa: [[stary na serwerze]]",
+            "- md: [[archiwum/agenci/stary/stary na serwerze]]",
+            "- kotwica: [[archiwum/agenci/stary/stary na serwerze#S|E]]",
+            "- spacje: [[archiwum/agenci/stary/stary na serwerze]]",
+            "- orz: [[archiwum/orzeczenia/stary|Orzeczenia: Stary]]",
+            "- panel: [[zgoda-platnosc: 5 zł | a.pl]]",
+            "- zal: [[agenci/stary/obraz.png]]",
+        ] {
+            assert!(tekst4.contains(oczekiwane), "brak: {oczekiwane}\n{tekst4}");
+        }
+        let zrodlo = czytaj_tekst_zastepczo(&sk.plik("zrodla/jarvo-repo/profiles/jarvo-stary/SOUL").unwrap()).unwrap();
+        assert!(zrodlo.contains("[[agenci/stary/stary na serwerze]]"));
+        assert!(!zrodlo.contains("archiwum/"));
+        assert_eq!(
+            fs::read(sk.root.join("archiwum/agenci/stary/obraz.png")).unwrap(),
+            b"\x89PNG\r\n".to_vec()
+        );
+        assert!(!sk.root.join("agenci/stary/obraz.png").exists());
+        assert!(archiwizuj(&sk, &["jarvo/notatka".to_owned()], "x", "").is_err());
+        assert!(archiwizuj(&sk, &["nie/ma".to_owned()], "x", "").is_err());
+        assert!(archiwizuj(&sk, &[], "x", "").is_err());
+        assert!(archiwizuj(&sk, &["agenci/jarvo/notatka".to_owned()], "   ", "").is_err());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn archiwizuj_zabiera_zalacznik_bedacy_dowiazaniem() {
+        let temp = Katalog::nowy();
+        let sk = skarbiec_testowy(temp.sciezka());
+        zapisz_plik(&sk.root, "agenci/stary/notatka.md", "# Notatka\n");
+        let obraz = temp.sciezka().join("obraz.png");
+        fs::write(&obraz, b"x").unwrap();
+        std::os::unix::fs::symlink(&obraz, sk.root.join("agenci/stary/obraz.png")).unwrap();
+        archiwizuj(&sk, &["agenci/stary".to_owned()], "koniec", "").unwrap();
+        assert!(sk.root.join("archiwum/agenci/stary/obraz.png").is_symlink());
+        assert!(!sk.root.join("agenci/stary/obraz.png").is_symlink());
+    }
+
+    #[test]
+    fn archiwizuj_nazwa_pliku_niejednoznaczna_po_przeniesieniu() {
+        let temp = Katalog::nowy();
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        zapisz_plik(&sk.root, "0/dup.md", "# Dup\n");
+        zapisz_plik(&sk.root, "A/dup.md", "# Dup A\n");
+        zapisz_plik(&sk.root, "agenci/notatka.md", "# Notatka\n\n[[dup]]\n");
+        archiwizuj(&sk, &["0/dup".to_owned()], "test", "").unwrap();
+        let tekst = czytaj_tekst_zastepczo(&sk.plik("agenci/notatka").unwrap()).unwrap();
+        assert!(tekst.contains("[[archiwum/0/dup]]"), "{tekst}");
+        assert!(sk.istnieje("A/dup").unwrap());
+        assert!(sk.istnieje("archiwum/0/dup").unwrap());
+    }
+    #[test]
+    fn archiwizuj_ze_stepcem_przepisuje_linki_i_pole() {
+        let temp = Katalog::nowy();
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        zapisz_plik(&sk.root, "a/nowa.md", "# Nowa\n");
+        zapisz_plik(
+            &sk.root,
+            "a/stara.md",
+            "# Stara\n\nWraca do [[a/stara]] i [[a/nowa]].\n",
+        );
+        zapisz_plik(
+            &sk.root,
+            "agenci/notatka.md",
+            "---\ntyp: fakt\nzastapiona_przez: a/stara\n---\n# Notatka\n\nLink: [[a/stara#S|E]].\n",
+        );
+        archiwizuj(&sk, &["a/stara".to_owned()], "zastąpiona", "a/nowa").unwrap();
+        let (fm_starej, body_starej) = podziel(&czytaj_tekst_zastepczo(&sk.plik("archiwum/a/stara").unwrap()).unwrap());
+        assert_eq!(fm_starej.get("status"), Some(&Value::String("wycofana".to_owned())));
+        assert_eq!(
+            fm_starej.get("zastapiona_przez"),
+            Some(&Value::String("a/nowa".to_owned()))
+        );
+        assert!(body_starej.contains("[[a/nowa]]"));
+        let (fm_notatki, body_notatki) = podziel(&czytaj_tekst_zastepczo(&sk.plik("agenci/notatka").unwrap()).unwrap());
+        assert_eq!(
+            fm_notatki.get("zastapiona_przez"),
+            Some(&Value::String("a/nowa".to_owned()))
+        );
+        assert!(body_notatki.contains("[[a/nowa#S|E]]"));
+    }
+}

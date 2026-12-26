@@ -21,10 +21,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::blad::Blad;
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_logika_instalacji::ekran::{self, Ekran, Przechwycone, Sukces, Tryb};
-use jarvo_logika_instalacji::instalator::{self, BladI};
+use jarvo_logika_instalacji::instalator::{self, BladI, blad_z_blad_i};
 
 /// `<logi>/instalacja.log` z datą w wierszu, jak `_Instalacja.log` w oryginale. Wiersze sprzed założenia katalogu
 /// logów czekają w buforze.
@@ -82,34 +82,6 @@ impl Log {
 
     pub(crate) fn podlog(&mut self, tekst: &str) -> Result<(), BladI> {
         self.log(&format!("    {tekst}"))
-    }
-}
-
-/// Błąd instalatora jako błąd rdzenia dla publicznego `instaluj`.
-fn blad_z_blad_i(blad: BladI) -> Blad {
-    match blad {
-        BladI::Rdzen(b) => b,
-        BladI::Instalator(t) | BladI::BrakMiejsca(t) | BladI::DyskBezOchrony(t) => Blad::komunikat(Rodzaj::System, t),
-        BladI::Autostart(t) => Blad::komunikat(Rodzaj::Autostart, t),
-        BladI::Wyjatek { typ, tekst, .. } => {
-            let rodzaj = match typ.as_str() {
-                "FileNotFoundError" => Rodzaj::BrakPliku,
-                "FileExistsError" => Rodzaj::PlikIstnieje,
-                "ValueError" => Rodzaj::ZlaWartosc,
-                "KeyError" => Rodzaj::BrakKlucza,
-                "TypeError" => Rodzaj::ZlyTyp,
-                "AttributeError" => Rodzaj::BrakAtrybutu,
-                "BladUkladu" => Rodzaj::Uklad,
-                _ => Rodzaj::System,
-            };
-            let tekst = if tekst.is_empty() { typ } else { tekst };
-            Blad::komunikat(rodzaj, tekst)
-        }
-        BladI::Obcy => Blad::komunikat(Rodzaj::SystemExit, "przerwano"),
-        BladI::TimeoutProcesu { argv, czas } => Blad::komunikat(
-            Rodzaj::Timeout,
-            format!("Command '{}' timed out after {czas} seconds", argv.join(" ")),
-        ),
     }
 }
 

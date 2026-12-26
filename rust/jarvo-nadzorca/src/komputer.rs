@@ -178,7 +178,7 @@ pub(crate) fn wektory_zdrowie(_app: &Path, stan: &Path) -> Result<bool, Blad> {
         ("Authorization".to_owned(), format!("Bearer {token}")),
         ("Content-Type".to_owned(), "application/json".to_owned()),
     ];
-    match crate::http::zapytaj(&url, "GET", None, &naglowki, 2.0, 32 << 20) {
+    match jarvo_local_ai::http::zapytaj(&url, "GET", None, &naglowki, 2.0, 32 << 20) {
         Ok(odp) if odp.kod == 200 => {
             let Ok(odp) = serde_json::from_slice::<Value>(&odp.tresc) else {
                 return Ok(false);

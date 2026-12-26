@@ -17,8 +17,8 @@ use jarvo_fundament::tekst::zloz as zloz_tekst;
 
 use crate::mapa;
 use crate::util::{
-    self, BladBudowy, Env, Wynik, as_posix, czytaj_tekst, jako_tekst, parsuj_yaml, pole, pole_or_tekst, pole_str,
-    prawda, rowne_py, sciezka_resolve, wczytaj_yaml, wyjscie,
+    self, BladBudowy, Env, Wynik, as_posix, czytaj_tekst, jako_tekst, parsuj_yaml, pole, pole_str, prawda, rowne_py,
+    sciezka_resolve, wczytaj_yaml, wyjscie,
 };
 
 pub const NAKLADKA_ENV: &str = "JARVO_NAKLADKA";
@@ -26,7 +26,6 @@ pub const AGENCI_ENV: &str = "JARVO_AGENCI";
 pub const NAKLADKA_WZORCE: &str = "wzorce.md";
 pub const WLASNY_SZABLON: &str = "shared/templates/agent-wlasny";
 pub const PATTERNS_FILE: &str = "skills/fleet/dispatch-playbook/references/patterns.md";
-pub const CALIBRATION_DIR: &str = "shared/calibration";
 pub const PROTOCOL_MARKER: &str = "<!-- Jarvo:PROTOCOL -->";
 pub const ROSTER_MARKER: &str = "<!-- Jarvo:ROSTER -->";
 pub const MAPA_MARKER: &str = "<!-- Jarvo:MAPA -->";
@@ -48,7 +47,7 @@ pub const ISO_KROJE: [&str; 3] = [
     "jetbrains-mono-latin-ext-wght-normal.woff2",
     "OFL-JetBrainsMono.txt",
 ];
-pub const MODEL_FAMILIES: [(&str, &str); 7] = [
+const MODEL_FAMILIES: [(&str, &str); 7] = [
     ("gpt-", "gpt"),
     ("chatgpt", "gpt"),
     ("o3", "gpt"),
@@ -1875,11 +1874,6 @@ pub fn ustaw_natywnie(cfg: &mut Map<String, Value>, _fleet: &Fleet, u: &UkladBud
     ustaw_bezpieczenstwo(cfg);
 }
 
-/// Pomocnicze: `Path(p).resolve()`.
-pub fn resolve_path(p: &Path) -> Wynik<PathBuf> {
-    sciezka_resolve(p)
-}
-
 /// Pomocnicze: `Uklad` z rdzenia z otoczenia (do domyślnego `--dane`).
 pub fn uklad_rdzenia(env: &Env) -> Result<jarvo_fundament::sciezki::Uklad, Blad> {
     let mut mapa: HashMap<String, std::ffi::OsString> = HashMap::new();
@@ -1894,39 +1888,9 @@ pub fn load_yaml(p: &Path) -> Wynik<Value> {
     wczytaj_yaml(p)
 }
 
-/// Pomocnicze: `fleetlib.write_json`.
-pub fn zapisz_json(p: &Path, dane: &Value) -> Wynik<()> {
-    util::write_json(p, dane)
-}
-
 /// Pomocnicze: `fleetlib.parsuj_yaml`.
 pub fn parsuj_yaml_tekst(tekst: &str) -> Wynik<Value> {
     parsuj_yaml(tekst)
-}
-
-/// Pomocnicze: `fleetlib.dump_yaml`.
-pub fn dump_yaml(v: &Value) -> String {
-    util::dump_yaml(v)
-}
-
-/// Pomocnicze: `str(v)`.
-pub fn tekst(v: &Value) -> String {
-    jako_tekst(v)
-}
-
-/// Pomocnicze: `prawda(v)`.
-pub fn bool_w(v: &Value) -> bool {
-    prawda(v)
-}
-
-/// Pomocnicze: `pole(v, k)`.
-pub fn pobierz<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
-    pole(v, k)
-}
-
-/// Pomocnicze: `pole_or_tekst(v, k)`.
-pub fn tekst_pola(v: &Value, k: &str) -> String {
-    pole_or_tekst(v, k)
 }
 
 #[cfg(test)]

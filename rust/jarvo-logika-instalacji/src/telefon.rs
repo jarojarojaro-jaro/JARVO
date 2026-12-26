@@ -6,6 +6,7 @@
 //! bez kart w toku i spis telefonów z pomiaru adb. Zależności spoza modułu (android, flota, nadzorca, przy_uzyciu,
 //! stan, hq/plugin/prace.py, czas i wypisywanie) idą przez trait `Operacje`, żeby logika działała też bez Pythona.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
@@ -42,14 +43,10 @@ pub const SERWER: &str = "phone";
 pub const KLUCZ: &str = "mcp_servers.phone";
 /// Profile z serwerem phone (wszystkie narzędzia).
 pub const PROFILE: [&str; 1] = ["jarvo"];
-/// Wzór agenta biznesowego z przydziałem telefonu.
-pub const WZOR_PROFILU_BIZNESOWEGO: &str = r"^jarvo-[a-z0-9][a-z0-9-]{0,47}$";
 /// Zmienna katalogu domowego (`os.path.expanduser`).
 pub const DOM: &str = if WINDOWS { "USERPROFILE" } else { "HOME" };
 /// Wymagane SDK MCP.
 pub const SDK: &str = "mcp>=2.3,<3";
-/// Wzór nazwy telefonu z PHONEUSE (jak NAME w phone_mcp.py).
-pub const WZOR_NAZWY_TELEFONU: &str = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$";
 /// Limit czasu sprawdzenia SDK (sekundy).
 pub const CZAS_SDK: f64 = 60.0;
 /// Kod sprawdzający MCP SDK 2.x (import jak phone_mcp.load_sdk).
@@ -704,7 +701,23 @@ fn opis_pracy(praca: &Value) -> Result<Vec<String>, Blad> {
 
 /// Restart bramy przez nadzorcę, ale tylko bez kart w toku i bez pracy agentów: (wynik, szczegół).
 pub fn restart_bramy_gdy_wolno<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad) -> Result<(String, String), E> {
-    let karty = match op.modul_karty_w_toku() {
+    let karty = op.modul_karty_w_toku();
+    let op = RefCell::new(op);
+    let (teraz, restart) = (|| op.borrow_mut().czas_epoch(), || op.borrow_mut().zrestartuj_brame());
+    // `jarvo telefon` mówi tylko po polsku
+    restart_gdy_nic_nie_trwa(u, Jezyk::Pl, karty, teraz, restart)
+}
+
+/// `restart_bramy_gdy_wolno` dla `karty` w toku i zegara `teraz`, pytanego tylko o wiek pracy agentów; opis kart
+/// w języku `jezyk`.
+pub fn restart_gdy_nic_nie_trwa<E: BladOperacji>(
+    u: &Uklad,
+    jezyk: Jezyk,
+    karty: Result<Vec<Value>, E>,
+    teraz: impl FnOnce() -> Result<f64, E>,
+    zrestartuj_brame: impl FnOnce() -> Result<String, E>,
+) -> Result<(String, String), E> {
+    let karty = match karty {
         Ok(k) => k,
         Err(e) => {
             return match e.nie_sprawdze() {
@@ -715,7 +728,8 @@ pub fn restart_bramy_gdy_wolno<E: BladOperacji>(op: &mut impl Operacje<E>, u: &U
     };
     if !karty.is_empty() {
         let opis = opis_kart(&karty)?;
-        return Ok(("karty".to_owned(), format!("{} kart(y) kanbana ({opis})", karty.len())));
+        let kart = jezyk.wybierz("kart(y) kanbana", "kanban card(s)");
+        return Ok(("karty".to_owned(), format!("{} {kart} ({opis})", karty.len())));
     }
     let praca = wczytaj_json(&zlacz_wiele(&u.dane, &["jarvo", "state", "praca.json"]));
     let trwa = opis_pracy(&praca)?;
@@ -727,13 +741,12 @@ pub fn restart_bramy_gdy_wolno<E: BladOperacji>(op: &mut impl Operacje<E>, u: &U
                 _ => 0.0,
             }
         };
-        let teraz = op.czas_epoch()?;
-        if teraz - at < 120.0 {
+        if teraz()? - at < 120.0 {
             let opis: String = trwa.join(", ").chars().take(200).collect();
             return Ok(("praca".to_owned(), opis));
         }
     }
-    let wynik = op.zrestartuj_brame()?;
+    let wynik = zrestartuj_brame()?;
     if matches!(wynik.as_str(), "zrestartowana" | "nie_dziala" | "bez_nadzorcy") {
         return Ok((wynik, String::new()));
     }
@@ -1537,49 +1550,6 @@ pub struct Subskrypcja {
     pub nazwa: String,
 }
 
-impl Subskrypcja {
-    pub fn do_wartosci(&self) -> Value {
-        let mut m = Map::new();
-        m.insert("id".to_owned(), Value::String(self.id.clone()));
-        m.insert("slot".to_owned(), Value::Number(self.slot.into()));
-        m.insert("nazwa".to_owned(), Value::String(self.nazwa.clone()));
-        Value::Object(m)
-    }
-
-    pub fn z_wartosci(v: &Value) -> Result<Self, Blad> {
-        let slot = match pole(v, "slot")? {
-            Value::Number(n) => n
-                .as_i64()
-                .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "'float' object cannot be interpreted as an integer"))?,
-            Value::Bool(b) => i64::from(*b),
-            Value::String(s) => parsuj::<i64>(s).ok_or_else(|| {
-                Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
-                )
-            })?,
-            inne => {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!(
-                        "int() argument must be a string or a real number, not '{}'",
-                        typ_pythona(inne)
-                    ),
-                ));
-            }
-        };
-        let nazwa = match pole(v, "nazwa")? {
-            Value::String(s) => s.clone(),
-            inne => tekst_pythona(inne),
-        };
-        let id = match v {
-            Value::Object(m) => m.get("id").map(tekst_pythona).unwrap_or_default(),
-            _ => String::new(),
-        };
-        Ok(Subskrypcja { id, slot, nazwa })
-    }
-}
-
 /// Subskrypcje SIM z `dumpsys isub` bez powtórzeń; wygrywa wpis z gniazdem (slot >= 0).
 pub fn subskrypcje_z_isub(tekst: &str) -> Result<Vec<Subskrypcja>, Blad> {
     let mut kolejka: Vec<Subskrypcja> = Vec::new();
@@ -2101,6 +2071,9 @@ mod testy {
             })
         }
         fn czas_epoch(&mut self) -> Result<f64, Blad> {
+            if self.czas.is_nan() {
+                return Err(Blad::komunikat(Rodzaj::System, "zegar"));
+            }
             Ok(self.czas)
         }
         fn wypisz(&mut self, tekst: &str, blad: bool) -> Result<(), Blad> {
@@ -2230,10 +2203,24 @@ mod testy {
         let (wynik, opis) = restart_bramy_gdy_wolno(&mut f, &u).unwrap();
         assert_eq!(wynik, "karty");
         assert_eq!(opis, "1 kart(y) kanbana („Formularz” (?))");
+        let karta = || Ok::<_, Blad>(vec![serde_json::json!({"tytul": "Formularz", "wykonawca": "web"})]);
+        let bez_restartu = || panic!("restart mimo karty w toku");
+        let (_, opis) = restart_gdy_nic_nie_trwa(&u, Jezyk::En, karta(), || Ok(0.0), bez_restartu).unwrap();
+        assert_eq!(opis, "1 kanban card(s) („Formularz” (web))");
         let mut f = Fake::nowy();
         f.karty = Some(Err(Blad::komunikat(Rodzaj::System, "brak")));
         let (wynik, opis) = restart_bramy_gdy_wolno(&mut f, &u).unwrap();
         assert_eq!((wynik.as_str(), opis.as_str()), ("nie_sprawdze", "brak"));
+        // zegar jest potrzebny dopiero do wieku pracy agentów: jego błąd nie zmienia wcześniejszych wyników
+        for (karty, oczekiwany) in [
+            (karta(), "karty"),
+            (Err(Blad::komunikat(Rodzaj::System, "brak")), "nie_sprawdze"),
+            (Ok(Vec::new()), "zrestartowana"),
+        ] {
+            let mut f = Fake::nowy();
+            (f.karty, f.czas) = (Some(karty), f64::NAN);
+            assert_eq!(restart_bramy_gdy_wolno(&mut f, &u).unwrap().0, oczekiwany);
+        }
         fs::create_dir_all(u.dane.join("jarvo").join("state")).unwrap();
         fs::write(
             u.dane.join("jarvo").join("state").join("praca.json"),

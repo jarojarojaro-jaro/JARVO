@@ -106,31 +106,10 @@ impl BladInstalacji {
         }
     }
 
-    /// Komunikat po angielsku tak, jak w konstruktorze `BladInstalacjiLokalnej` (`en or pl`).
-    pub fn en_efektywny(&self) -> &str {
-        if self.en.is_empty() { &self.pl } else { &self.en }
-    }
-
     /// Błąd rdzenia z zakodowanym kodem, polskim i angielskim komunikatem (tłumaczony w wiązaniu).
     pub fn do_blada(&self) -> Blad {
         let tekst = json!({"kod": self.kod, "pl": self.pl, "en": self.en}).to_string();
         Blad::komunikat(Rodzaj::LokalnyInstalator, tekst)
-    }
-
-    pub fn z_blada(blad: &Blad) -> Option<Self> {
-        let Blad::Komunikat {
-            rodzaj: Rodzaj::LokalnyInstalator,
-            tekst,
-        } = blad
-        else {
-            return None;
-        };
-        let v: Value = jarvo_fundament::json::loads(tekst).ok()?;
-        Some(BladInstalacji {
-            kod: v.get("kod")?.as_str()?.to_owned(),
-            pl: v.get("pl")?.as_str()?.to_owned(),
-            en: v.get("en")?.as_str()?.to_owned(),
-        })
     }
 }
 
@@ -402,61 +381,13 @@ pub trait Swiat {
         log: Option<&mut (dyn FnMut(&str) -> Result<(), BladL> + 'a)>,
     ) -> Result<Value, BladL>;
 
-    fn wykryj_sprzet_hook(&mut self) -> Result<Sprzet, BladL>;
-    fn pobierz_drzewo_hf_hook<'a>(
-        &mut self,
-        spec: &SpecHF,
-        timeout: f64,
-        pobierz_json: Option<&mut (dyn FnMut(&str) -> Result<Value, BladL> + 'a)>,
-    ) -> Result<Vec<Value>, BladL>;
-    fn zatrzymaj_poprzedni_serwer_hook(&mut self, u: &sciezki::Uklad) -> Result<(), BladL>;
-    fn nadzorca_pilnuje_hook(&mut self, u: &sciezki::Uklad) -> Result<bool, BladL>;
-    #[allow(clippy::too_many_arguments)]
-    fn uruchom_z_doborem_okna_hook(
-        &mut self,
-        u: &sciezki::Uklad,
-        binarka: &Path,
-        sciezka_modelu: &Path,
-        baza: &[String],
-        kandydaci: &[Value],
-        alias: &str,
-        mmproj: Option<&Path>,
-        limit_s: f64,
-    ) -> Result<(Self::Proces, Vec<String>, Value, Value), BladL>;
-    fn rozmiar_modelu_z_argv_hook(&mut self, argv: &[String]) -> Result<(Option<PathBuf>, i64), BladL>;
-    #[allow(clippy::too_many_arguments)]
-    fn uruchom_proces_w_tle_hook(
-        &mut self,
-        u: &sciezki::Uklad,
-        argv: &[String],
-        katalog: &Path,
-        silnik: Option<&str>,
-        log_plik: Option<&Path>,
-    ) -> Result<Self::Proces, BladL>;
-    fn czekaj_na_serwer_hook(
-        &mut self,
-        adres: &str,
-        proc: Option<&mut Self::Proces>,
-        limit_s: f64,
-    ) -> Result<Value, BladL>;
-    #[allow(clippy::too_many_arguments)]
-    fn sprawdz_odpowiedz_serwera_hook(
-        &mut self,
-        adres: &str,
-        model: &str,
-        timeout: f64,
-        proc: Option<&mut Self::Proces>,
-        logi_od: Option<&[(PathBuf, i64)]>,
-        max_tokens: Option<i64>,
-    ) -> Result<Value, BladL>;
-    fn url_pliku_hf_hook(&mut self, spec: &SpecHF, sciezka: &str) -> Result<String, BladL>;
-    fn zapewnij_venv_mlx_hook(
-        &mut self,
-        u: &sciezki::Uklad,
-        app: &Path,
-        sprzet: &Sprzet,
-        pasek: bool,
-    ) -> Result<PathBuf, BladL>;
+    /// Sprzęt tego komputera.
+    fn wykryj_sprzet(&mut self) -> Result<Sprzet, BladL>
+    where
+        Self: Sized,
+    {
+        wykryj_sprzet(self, None, None, None, &mut || Ok(()))
+    }
 }
 
 // ----------------------------------------------------------------------------------------------- pomocnicze
@@ -1376,7 +1307,7 @@ pub fn plan_instalacji<S: Swiat>(
 ) -> Result<Value, BladL> {
     let sprzet = match sprzet {
         Some(s) => s.clone(),
-        None => swiat.wykryj_sprzet_hook()?,
+        None => swiat.wykryj_sprzet()?,
     };
     let _ = przerwanie;
     let narz = manifest::wczytaj(app)?;
@@ -1756,13 +1687,6 @@ pub fn parsuj_link_hf(tekst: &str) -> Result<SpecHF, BladL> {
     })
 }
 
-pub fn czy_przekierowanie_hf_ok(url: &str) -> bool {
-    match urlsplit_prosty(url) {
-        Ok(p) => p.scheme == "https" && p.hostname == HF_HOST && (p.port.is_none() || p.port == Some(443)),
-        Err(_) => false,
-    }
-}
-
 pub fn pobierz_json_hf<'a, S: Swiat>(
     swiat: &mut S,
     url: &str,
@@ -1811,7 +1735,7 @@ pub fn pobierz_json_hf<'a, S: Swiat>(
         }
         Err(BladHttp::Przerwane) => return Err(BladL::Przerwane),
     };
-    if surowe.len() > HF_ODPOWIEDZ_MAKS_POPRAWKA {
+    if surowe.len() > HF_ODPOWIEDZ_MAKS {
         return Err(blad_i(
             "hf_blad_polaczenia",
             "Odpowiedź z Hugging Face jest zbyt duża.",
@@ -1836,8 +1760,6 @@ pub fn pobierz_json_hf<'a, S: Swiat>(
         )
     })
 }
-
-const HF_ODPOWIEDZ_MAKS_POPRAWKA: usize = HF_ODPOWIEDZ_MAKS;
 
 pub fn pobierz_drzewo_hf<'a, S: Swiat>(
     swiat: &mut S,
@@ -1881,7 +1803,7 @@ pub fn pobierz_config_hf<'a, S: Swiat>(
     timeout: f64,
     pobierz_json: Option<&mut (dyn FnMut(&str) -> Result<Value, BladL> + 'a)>,
 ) -> Result<Value, BladL> {
-    let url = swiat.url_pliku_hf_hook(spec, sciezka)?;
+    let url = url_pliku_hf(spec, sciezka);
     match pobierz_json_hf(swiat, &url, spec, timeout, pobierz_json) {
         Ok(dane) => Ok(if dane.is_object() { dane } else { json!({}) }),
         Err(BladL::Przerwane) => Err(BladL::Przerwane),
@@ -2155,11 +2077,7 @@ fn podzial_hf(sciezka: &str) -> Option<(String, i64, i64)> {
     Some((baza.to_owned(), nr_s.parse::<i64>().ok()?, ile_s.parse::<i64>().ok()?))
 }
 
-pub fn grupuj_pliki_hf<S: Swiat>(
-    swiat: &mut S,
-    wpisy: &[Value],
-    spec: &SpecHF,
-) -> Result<(Vec<Value>, Option<Value>), BladL> {
+pub fn grupuj_pliki_hf(wpisy: &[Value], spec: &SpecHF) -> Result<(Vec<Value>, Option<Value>), BladL> {
     let mut mmproj_kandydaci: Vec<Value> = Vec::new();
     let mut pojedyncze: Vec<Value> = Vec::new();
     let mut dzielone: Vec<(String, Vec<(i64, i64, Value)>)> = Vec::new();
@@ -2192,7 +2110,7 @@ pub fn grupuj_pliki_hf<S: Swiat>(
         if rozm <= 0 {
             continue;
         }
-        let url = swiat.url_pliku_hf_hook(spec, &sciezka)?;
+        let url = url_pliku_hf(spec, &sciezka);
         let rekord = json!({
             "cel": sciezka,
             "url": url,
@@ -2270,7 +2188,7 @@ pub fn grupuj_pliki_hf<S: Swiat>(
         dodaj_wariant(&baza, &czesci);
     }
     if warianty.is_empty() {
-        if bylo_gguf_bez_sha_flag(bylo_gguf_bez_sha) {
+        if bylo_gguf_bez_sha {
             return Err(blad_i(
                 "hf_brak_sha256",
                 format!(
@@ -2309,10 +2227,6 @@ pub fn grupuj_pliki_hf<S: Swiat>(
         }
     }
     Ok((warianty, mmproj))
-}
-
-fn bylo_gguf_bez_sha_flag(b: bool) -> bool {
-    b
 }
 
 pub fn bity_kwantyzacji(nazwa: &str) -> i64 {
@@ -3251,7 +3165,7 @@ fn znajdz_mlx_kwant(s: &str) -> Option<String> {
     None
 }
 
-pub fn rekord_pliku_hf<S: Swiat>(swiat: &mut S, w: &Value, spec: &SpecHF) -> Result<Option<Value>, BladL> {
+fn rekord_pliku_hf(w: &Value, spec: &SpecHF) -> Result<Option<Value>, BladL> {
     let sc = value_str(get(w, "path"));
     if !bezpieczna_sciezka_hf(&sc) {
         return Ok(None);
@@ -3277,7 +3191,7 @@ pub fn rekord_pliku_hf<S: Swiat>(swiat: &mut S, w: &Value, spec: &SpecHF) -> Res
     if rozm <= 0 {
         return Ok(None);
     }
-    let url = swiat.url_pliku_hf_hook(spec, &sc)?;
+    let url = url_pliku_hf(spec, &sc);
     Ok(Some(json!({
         "cel": sc,
         "url": url,
@@ -3312,7 +3226,7 @@ pub fn grupuj_pliki_mlx<'a, S: Swiat>(
         if !bezpieczna_sciezka_hf(&sc) || !czy_plik_wspierajacy_mlx(&sc) {
             continue;
         }
-        let Some(rek) = rekord_pliku_hf(swiat, w, spec)? else {
+        let Some(rek) = rekord_pliku_hf(w, spec)? else {
             continue;
         };
         let kat = match sc.rsplit_once('/') {
@@ -3574,9 +3488,9 @@ pub fn sprawdz_hf<'a, S: Swiat>(
     let spec = parsuj_link_hf(link)?;
     let sprzet = match sprzet {
         Some(s) => s.clone(),
-        None => swiat.wykryj_sprzet_hook()?,
+        None => swiat.wykryj_sprzet()?,
     };
-    let wpisy = swiat.pobierz_drzewo_hf_hook(&spec, 15.0, pobierz_json.as_deref_mut())?;
+    let wpisy = pobierz_drzewo_hf(swiat, &spec, 15.0, pobierz_json.as_deref_mut())?;
     let ma_gguf = wpisy.iter().any(|w| {
         let typ = get(w, "type");
         let ok_typ = typ.is_none() || typ.is_some_and(|t| t.is_null() || t.as_str() == Some("file"));
@@ -3636,7 +3550,7 @@ pub fn sprawdz_hf<'a, S: Swiat>(
             }
         }
     }
-    let (kwantyzacje, mmproj) = grupuj_pliki_hf(swiat, &wpisy, &spec)?;
+    let (kwantyzacje, mmproj) = grupuj_pliki_hf(&wpisy, &spec)?;
     let (ocenione, domyslna) = ocen_kwantyzacje_hf(&kwantyzacje, &sprzet);
     let wybrana = match dopasuj_wariant_hf(&ocenione, &spec, "")? {
         Some(w) => w,
@@ -3830,7 +3744,7 @@ pub fn plan_hf<'a, S: Swiat>(
 ) -> Result<Value, BladL> {
     let sprzet = match sprzet {
         Some(s) => s.clone(),
-        None => swiat.wykryj_sprzet_hook()?,
+        None => swiat.wykryj_sprzet()?,
     };
     let info = sprawdz_hf(swiat, link, Some(&sprzet), pobierz_json.as_deref_mut())?;
     let spec = parsuj_link_hf(link)?;
@@ -4328,7 +4242,6 @@ pub fn uruchom_proces_w_tle<S: Swiat>(
     katalog: &Path,
     silnik: &str,
     log_plik: Option<&Path>,
-    _przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
 ) -> Result<S::Proces, BladL> {
     let logi = zlacz(&u.stan, "logs");
     fs::create_dir_all(&logi).map_err(|e| BladL::Rdzen(Blad::systemu(e, &logi)))?;
@@ -5046,17 +4959,19 @@ pub fn uruchom_z_doborem_okna<S: Swiat>(
             Some(&sciezka_str(&log_plik)),
         );
         let logi_od = migawka_logow_serwera(u, Some(&log_plik));
-        let mut proc = swiat.uruchom_proces_w_tle_hook(u, &argv, &rodzic_pathlib(binarka), None, None)?;
+        let mut proc = uruchom_proces_w_tle(swiat, u, &argv, &rodzic_pathlib(binarka), "llama", None)?;
         let wynik = (|| -> Result<(Vec<String>, Value, Value), BladL> {
-            let lista = swiat.czekaj_na_serwer_hook(ADRES, Some(&mut proc), limit_s)?;
+            let lista = czekaj_na_serwer(swiat, ADRES, Some(&mut proc), limit_s, None, &mut || Ok(()))?;
             let pierwszy = pierwszy_klucz(&lista, if alias.is_empty() { "local" } else { alias });
-            swiat.sprawdz_odpowiedz_serwera_hook(
+            sprawdz_odpowiedz_serwera(
+                swiat,
                 ADRES,
                 &pierwszy,
                 limit_proby_s,
                 Some(&mut proc),
                 Some(&logi_od),
-                None,
+                1,
+                &mut || Ok(()),
             )?;
             Ok((argv, k.clone(), lista))
         })();
@@ -5133,18 +5048,20 @@ pub fn uruchom_z_doborem_okna_mlx<S: Swiat>(
             app,
         );
         let logi_od = migawka_logow_serwera(u, Some(&log_plik));
-        let mut proc = swiat.uruchom_proces_w_tle_hook(u, &argv, katalog_modelu, Some("mlx"), Some(&log_plik))?;
+        let mut proc = uruchom_proces_w_tle(swiat, u, &argv, katalog_modelu, "mlx", Some(&log_plik))?;
         let wynik = (|| -> Result<(Vec<String>, Value, Value), BladL> {
-            let lista = swiat.czekaj_na_serwer_hook(&adres, Some(&mut proc), limit_s.min(45.0))?;
+            let lista = czekaj_na_serwer(swiat, &adres, Some(&mut proc), limit_s.min(45.0), None, &mut || Ok(()))?;
             let domyslny = realpath_str(katalog_modelu);
             let pierwszy = pierwszy_klucz(&lista, &domyslny);
-            swiat.sprawdz_odpowiedz_serwera_hook(
+            sprawdz_odpowiedz_serwera(
+                swiat,
                 &adres,
                 &pierwszy,
                 limit_proby_s.max(limit_s),
                 Some(&mut proc),
                 Some(&logi_od),
-                Some(16),
+                16,
+                &mut || Ok(()),
             )?;
             Ok((argv, k.clone(), lista))
         })();
@@ -5335,7 +5252,7 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
 ) -> Result<Value, BladL> {
     let sprzet_eff = match sprzet {
         Some(s) => s.clone(),
-        None => swiat.wykryj_sprzet_hook()?,
+        None => swiat.wykryj_sprzet()?,
     };
     let mut zglaszacz = Zglaszacz { postep };
     let mut plan;
@@ -5551,7 +5468,7 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
         ustaw_w_mapie(&mut d, "nadzor", json!("nadzorca"));
         zapisz_stan_uslugi(u, &d)?;
     } else {
-        swiat.zatrzymaj_poprzedni_serwer_hook(u)?;
+        zatrzymaj_poprzedni_serwer(swiat, u, LIMIT_STOPU_SERWERA, None, &mut || Ok(()))?;
         let (mut proc_opt, argv_opt, ustawienie_opt) = loop {
             let nazwa = get_str(&model_plan, "nazwa");
             zglaszacz.zglos(
@@ -5562,7 +5479,8 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
                 razem_b,
             )?;
             let limit = limit_startu_s(rozm_modelu);
-            match swiat.uruchom_z_doborem_okna_hook(
+            match uruchom_z_doborem_okna(
+                swiat,
                 u,
                 &binarka,
                 &sciezka_modelu,
@@ -5571,6 +5489,8 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
                 &mid,
                 sciezka_mmproj.as_deref(),
                 limit,
+                LIMIT_PROBY_ODPOWIEDZI_S,
+                &mut || Ok(()),
             ) {
                 Ok((proc, argv, ustawienie, l)) => {
                     lista = l;
@@ -5670,7 +5590,7 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
         ustaw_w_mapie(&mut stan_u, "nadzor", json!("nadzorca"));
         usluga_opis = "nadzorca".to_owned();
         let przejmie_systemd = swiat.sys_platform() == "linux" && swiat.which("systemctl")?.is_some();
-        let przejmie_nadzorca = !przejmie_systemd && swiat.nadzorca_pilnuje_hook(u)?;
+        let przejmie_nadzorca = !przejmie_systemd && nadzorca_pilnuje_llamy(swiat)?;
         if przejmie_systemd || przejmie_nadzorca {
             if let Some(mut proc) = proc_opt.take() {
                 zakoncz_proces(Some(&mut proc), None, przerwanie)?;
@@ -5684,41 +5604,54 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
                     ustaw_w_mapie(&mut stan_u, "nadzor", json!("systemd"));
                     usluga_opis = opis_sd;
                     zapisz_stan_uslugi(u, &stan_u)?;
-                    lista = swiat.czekaj_na_serwer_hook(ADRES, None, limit_startu_s(rozm_modelu))?;
+                    lista = czekaj_na_serwer(swiat, ADRES, None, limit_startu_s(rozm_modelu), None, &mut || Ok(()))?;
                     let pierwszy = pierwszy_klucz(&lista, &mid);
-                    swiat.sprawdz_odpowiedz_serwera_hook(
+                    sprawdz_odpowiedz_serwera(
+                        swiat,
                         ADRES,
                         &pierwszy,
                         LIMIT_PROBY_ODPOWIEDZI_S,
                         None,
                         Some(&logi_od_przej),
-                        None,
+                        1,
+                        &mut || Ok(()),
                     )?;
                 } else {
                     zapisz_stan_uslugi(u, &stan_u)?;
-                    let mut proc = swiat.uruchom_proces_w_tle_hook(u, &argv_opt, &katalog_binarki, None, None)?;
-                    lista = swiat.czekaj_na_serwer_hook(ADRES, Some(&mut proc), limit_startu_s(rozm_modelu))?;
+                    let mut proc = uruchom_proces_w_tle(swiat, u, &argv_opt, &katalog_binarki, "llama", None)?;
+                    lista = czekaj_na_serwer(
+                        swiat,
+                        ADRES,
+                        Some(&mut proc),
+                        limit_startu_s(rozm_modelu),
+                        None,
+                        &mut || Ok(()),
+                    )?;
                     let pierwszy = pierwszy_klucz(&lista, &mid);
-                    swiat.sprawdz_odpowiedz_serwera_hook(
+                    sprawdz_odpowiedz_serwera(
+                        swiat,
                         ADRES,
                         &pierwszy,
                         LIMIT_PROBY_ODPOWIEDZI_S,
                         Some(&mut proc),
                         Some(&logi_od_przej),
-                        None,
+                        1,
+                        &mut || Ok(()),
                     )?;
                 }
             } else {
                 zapisz_stan_uslugi(u, &stan_u)?;
-                lista = swiat.czekaj_na_serwer_hook(ADRES, None, limit_startu_s(rozm_modelu))?;
+                lista = czekaj_na_serwer(swiat, ADRES, None, limit_startu_s(rozm_modelu), None, &mut || Ok(()))?;
                 let pierwszy = pierwszy_klucz(&lista, &mid);
-                swiat.sprawdz_odpowiedz_serwera_hook(
+                sprawdz_odpowiedz_serwera(
+                    swiat,
                     ADRES,
                     &pierwszy,
                     LIMIT_PROBY_ODPOWIEDZI_S,
                     None,
                     Some(&logi_od_przej),
-                    None,
+                    1,
+                    &mut || Ok(()),
                 )?;
             }
         } else {
@@ -5856,7 +5789,7 @@ pub fn zainstaluj_mlx<S: Swiat>(
         0,
         razem_b,
     )?;
-    let python_mlx = swiat.zapewnij_venv_mlx_hook(u, app, sprzet, pasek)?;
+    let python_mlx = zapewnij_venv_mlx(swiat, u, app, sprzet, pasek, None)?;
     zglos(
         "model",
         &format!("Pobieram model {nazwa_mod}…"),
@@ -5940,7 +5873,7 @@ pub fn zainstaluj_mlx<S: Swiat>(
     let port_pocz = get_int(plan, "port", 0);
     let mut port = if port_pocz == 0 { PORT_MLX } else { port_pocz as u16 };
     if uruchom_serwer {
-        swiat.zatrzymaj_poprzedni_serwer_hook(u)?;
+        zatrzymaj_poprzedni_serwer(swiat, u, LIMIT_STOPU_SERWERA, None, &mut || Ok(()))?;
         port = wybierz_wolny_port(swiat, PORT_MLX, HOST, przerwanie)?;
     }
     let adres = format!("http://{HOST}:{port}/v1");
@@ -6018,20 +5951,22 @@ pub fn zainstaluj_mlx<S: Swiat>(
         ustaw_w_mapie(&mut stan_u, "nadzor", json!("nadzorca"));
         usluga_opis = "nadzorca".to_owned();
         lista = l;
-        let przejmie_nadzorca = swiat.nadzorca_pilnuje_hook(u)?;
+        let przejmie_nadzorca = nadzorca_pilnuje_llamy(swiat)?;
         if przejmie_nadzorca {
             zakoncz_proces(Some(&mut proc), None, przerwanie)?;
             let logi_od_przej = migawka_logow_serwera(u, Some(&log_plik));
             zapisz_stan_uslugi(u, &stan_u)?;
-            lista = swiat.czekaj_na_serwer_hook(&adres, None, limit.min(45.0))?;
+            lista = czekaj_na_serwer(swiat, &adres, None, limit.min(45.0), None, &mut || Ok(()))?;
             let pierwszy = pierwszy_klucz(&lista, &model_api);
-            swiat.sprawdz_odpowiedz_serwera_hook(
+            sprawdz_odpowiedz_serwera(
+                swiat,
                 &adres,
                 &pierwszy,
                 LIMIT_PROBY_ODPOWIEDZI_S.max(limit),
                 None,
                 Some(&logi_od_przej),
-                Some(16),
+                16,
+                &mut || Ok(()),
             )?;
         } else {
             zapisz_stan_uslugi(u, &stan_u)?;
@@ -6103,7 +6038,7 @@ pub fn zainstaluj_mlx<S: Swiat>(
     }))
 }
 
-pub fn nadzorca_pilnuje_llamy<S: Swiat>(swiat: &mut S, _u: &sciezki::Uklad) -> Result<bool, BladL> {
+fn nadzorca_pilnuje_llamy<S: Swiat>(swiat: &mut S) -> Result<bool, BladL> {
     let stan = swiat.nadzorca_stan()?;
     let llama = swiat.nadzorca_llama()?;
     if !value_truthy(get(&stan, "dziala")) {
@@ -6200,9 +6135,9 @@ pub fn nastepny_lzejszy_kandydat<S: Swiat>(
 ) -> Result<Option<Value>, BladL> {
     let sprzet_eff = match sprzet {
         Some(s) => s.clone(),
-        None => swiat.wykryj_sprzet_hook()?,
+        None => swiat.wykryj_sprzet()?,
     };
-    let (model, rozm_z_dysku) = swiat.rozmiar_modelu_z_argv_hook(argv)?;
+    let (model, rozm_z_dysku) = rozmiar_modelu_z_argv(argv);
     let rozmiar = match rozmiar_bajty {
         Some(r) => r,
         None => rozm_z_dysku,
@@ -6572,7 +6507,7 @@ pub fn samonapraw_serwer<S: Swiat>(
             return Ok(Some(w));
         }
     }
-    if swiat.nadzorca_pilnuje_hook(u)? {
+    if nadzorca_pilnuje_llamy(swiat)? {
         match swiat.nadzorca_restart() {
             Ok(()) => {
                 let mut w = zmiana.clone();
@@ -6583,7 +6518,7 @@ pub fn samonapraw_serwer<S: Swiat>(
             Err(_) => {}
         }
     }
-    swiat.zatrzymaj_poprzedni_serwer_hook(u)?;
+    zatrzymaj_poprzedni_serwer(swiat, u, LIMIT_STOPU_SERWERA, None, &mut || Ok(()))?;
     let mut nowy = stan.clone();
     ustaw_w_mapie(&mut nowy, "wlaczony", json!(true));
     zapisz_stan_uslugi(u, &nowy)?;
@@ -6592,7 +6527,7 @@ pub fn samonapraw_serwer<S: Swiat>(
     } else {
         None
     };
-    swiat.uruchom_proces_w_tle_hook(u, &argv, &katalog, Some(&silnik), log_p.as_deref())?;
+    uruchom_proces_w_tle(swiat, u, &argv, &katalog, &silnik, log_p.as_deref())?;
     let mut w = zmiana;
     ustaw_w_mapie(&mut w, "usluga", json!("proces"));
     Ok(Some(w))
@@ -6724,7 +6659,7 @@ pub fn przerwij_czytanie_mlx<S: Swiat>(swiat: &mut S, u: &sciezki::Uklad) -> Res
     if !mlx_czyta(&log_plik, 65536) {
         return Ok(false);
     }
-    if !swiat.nadzorca_pilnuje_hook(u)? {
+    if !nadzorca_pilnuje_llamy(swiat)? {
         return Ok(false);
     }
     swiat.nadzorca_restart()?;
@@ -6855,7 +6790,7 @@ pub fn przelicz_okno_mlx<S: Swiat>(
         }
         return Ok((d.clone(), baza_argv));
     }
-    let sprzet = swiat.wykryj_sprzet_hook()?;
+    let sprzet = swiat.wykryj_sprzet()?;
     let k = kandydaci_okna_mlx(&meta, rozm, &sprzet)
         .into_iter()
         .next()
@@ -6928,12 +6863,12 @@ pub fn przygotuj_usluge<S: Swiat>(
     }
     let okno = okno_z_argv(&argv);
     if okno > 0 && okno < KONTEKST_MIN && argv.iter().any(|x| x == "-m") {
-        let (model, rozmiar) = swiat.rozmiar_modelu_z_argv_hook(&argv)?;
+        let (model, rozmiar) = rozmiar_modelu_z_argv(&argv);
         let meta = match &model {
             Some(p) => metadane_gguf(p),
             None => json!({}),
         };
-        let sprzet = swiat.wykryj_sprzet_hook()?;
+        let sprzet = swiat.wykryj_sprzet()?;
         let k = kandydaci_okna(&meta, rozmiar, &sprzet, ub_z_argv(&argv, 512), fa_wlaczone(&argv))
             .into_iter()
             .next()
@@ -6958,7 +6893,7 @@ pub fn przygotuj_usluge<S: Swiat>(
         let mut wylaczony = d2.clone();
         ustaw_w_mapie(&mut wylaczony, "wlaczony", json!(false));
         zapisz_stan_uslugi(u, &wylaczony)?;
-        let wynik_zatrzymaj = swiat.zatrzymaj_poprzedni_serwer_hook(u);
+        let wynik_zatrzymaj = zatrzymaj_poprzedni_serwer(swiat, u, LIMIT_STOPU_SERWERA, None, &mut || Ok(()));
         zapisz_stan_uslugi(u, &d2)?;
         wynik_zatrzymaj?;
         if get(&d2, "model_id").is_some_and(truthy) {
@@ -7040,7 +6975,16 @@ pub fn uruchom_zainstalowany<S: Swiat>(
     let juz = swiat.local_ai_modele(&adres, 1.5)?;
     if truthy(&juz) {
         let pierwszy = pierwszy_klucz(&juz, &nazwa);
-        match swiat.sprawdz_odpowiedz_serwera_hook(&adres, &pierwszy, limit_proby_s, None, None, Some(max_tok)) {
+        match sprawdz_odpowiedz_serwera(
+            swiat,
+            &adres,
+            &pierwszy,
+            limit_proby_s,
+            None,
+            None,
+            max_tok,
+            &mut || Ok(()),
+        ) {
             Ok(_) => {
                 let model = if get(&d, "nazwa").is_some_and(truthy) {
                     get_str(&d, "nazwa")
@@ -7061,7 +7005,7 @@ pub fn uruchom_zainstalowany<S: Swiat>(
                 if e.kod != "za_malo_pamieci" {
                     return Err(BladL::Instalacji(e));
                 }
-                swiat.zatrzymaj_poprzedni_serwer_hook(u)?;
+                zatrzymaj_poprzedni_serwer(swiat, u, LIMIT_STOPU_SERWERA, None, &mut || Ok(()))?;
                 let _ =
                     obniz_kandydata_w_stanie(swiat, u, &e.pl, true, None, None, COOLDOWN_SAMONAPRAWY_S, przerwanie)?;
                 d = wczytaj_stan_uslugi(u);
@@ -7097,15 +7041,17 @@ pub fn uruchom_zainstalowany<S: Swiat>(
                 if ok_sd {
                     usluga_opis = opis;
                     zapisz_stan_uslugi(u, &stan_u)?;
-                    let lista = swiat.czekaj_na_serwer_hook(&adres, None, limit_s)?;
+                    let lista = czekaj_na_serwer(swiat, &adres, None, limit_s, None, &mut || Ok(()))?;
                     let pierwszy = pierwszy_klucz(&lista, &nazwa);
-                    swiat.sprawdz_odpowiedz_serwera_hook(
+                    sprawdz_odpowiedz_serwera(
+                        swiat,
                         &adres,
                         &pierwszy,
                         limit_proby_s,
                         None,
                         Some(&logi_od),
-                        Some(max_tok),
+                        max_tok,
+                        &mut || Ok(()),
                     )?;
                     return Ok(json!({
                         "ok": true,
@@ -7117,19 +7063,21 @@ pub fn uruchom_zainstalowany<S: Swiat>(
                     }));
                 }
             }
-            if swiat.nadzorca_pilnuje_hook(u)? {
+            if nadzorca_pilnuje_llamy(swiat)? {
                 usluga_opis = "nadzorca".into();
                 ustaw_w_mapie(&mut stan_u, "nadzor", json!("nadzorca"));
                 zapisz_stan_uslugi(u, &stan_u)?;
-                let lista = swiat.czekaj_na_serwer_hook(&adres, None, limit_s)?;
+                let lista = czekaj_na_serwer(swiat, &adres, None, limit_s, None, &mut || Ok(()))?;
                 let pierwszy = pierwszy_klucz(&lista, &nazwa);
-                swiat.sprawdz_odpowiedz_serwera_hook(
+                sprawdz_odpowiedz_serwera(
+                    swiat,
                     &adres,
                     &pierwszy,
                     limit_proby_s,
                     None,
                     Some(&logi_od),
-                    Some(max_tok),
+                    max_tok,
+                    &mut || Ok(()),
                 )?;
                 return Ok(json!({
                     "ok": true,
@@ -7141,11 +7089,12 @@ pub fn uruchom_zainstalowany<S: Swiat>(
                 }));
             }
             zapisz_stan_uslugi(u, &stan_u)?;
-            let p = swiat.uruchom_proces_w_tle_hook(
+            let p = uruchom_proces_w_tle(
+                swiat,
                 u,
                 &argv,
                 &katalog,
-                Some(&silnik),
+                &silnik,
                 if silnik == "mlx" {
                     Some(log_plik.as_path())
                 } else {
@@ -7153,15 +7102,17 @@ pub fn uruchom_zainstalowany<S: Swiat>(
                 },
             )?;
             proc = Some(p);
-            let lista = swiat.czekaj_na_serwer_hook(&adres, proc.as_mut(), limit_s)?;
+            let lista = czekaj_na_serwer(swiat, &adres, proc.as_mut(), limit_s, None, &mut || Ok(()))?;
             let pierwszy = pierwszy_klucz(&lista, &nazwa);
-            swiat.sprawdz_odpowiedz_serwera_hook(
+            sprawdz_odpowiedz_serwera(
+                swiat,
                 &adres,
                 &pierwszy,
                 limit_proby_s,
                 proc.as_mut(),
                 Some(&logi_od),
-                Some(max_tok),
+                max_tok,
+                &mut || Ok(()),
             )?;
             Ok(json!({
                 "ok": true,
@@ -7208,7 +7159,7 @@ pub fn uruchom_zainstalowany<S: Swiat>(
 }
 
 fn swiat_zatrzymaj<S: Swiat>(swiat: &mut S, u: &sciezki::Uklad) -> Result<(), BladL> {
-    swiat.zatrzymaj_poprzedni_serwer_hook(u)
+    zatrzymaj_poprzedni_serwer(swiat, u, LIMIT_STOPU_SERWERA, None, &mut || Ok(()))
 }
 
 fn obniz_kandydata_pomocnik<S: Swiat>(
@@ -7241,7 +7192,16 @@ pub fn usluga_nadzorcy_gotowa<S: Swiat>(
     }
     let pierwszy = pierwszy_klucz(&lista, "");
     let max_tok = if silnik == "mlx" { 16 } else { 1 };
-    match swiat.sprawdz_odpowiedz_serwera_hook(adres, &pierwszy, timeout_proby, None, logi_od, Some(max_tok)) {
+    match sprawdz_odpowiedz_serwera(
+        swiat,
+        adres,
+        &pierwszy,
+        timeout_proby,
+        None,
+        logi_od,
+        max_tok,
+        &mut || Ok(()),
+    ) {
         Ok(_) => Ok((true, String::new())),
         Err(BladL::Instalacji(e)) => {
             if e.kod == "za_malo_pamieci" {
@@ -8018,7 +7978,6 @@ mod testy {
         konczy_sie: Option<std::process::ChildStdin>,
         which: Option<PathBuf>,
         http: VecDeque<Result<Vec<u8>, BladHttp>>,
-        drzewo: Vec<Value>,
         lista: Value,
         nadzorca: Value,
         blad_startu: Option<String>,
@@ -8037,7 +7996,6 @@ mod testy {
                 konczy_sie: None,
                 which: None,
                 http: VecDeque::new(),
-                drzewo: Vec::new(),
                 lista: json!({}),
                 nadzorca: json!({"dziala": false}),
                 blad_startu: None,
@@ -8046,6 +8004,10 @@ mod testy {
 
         fn http_ok(&mut self, dane: impl Into<Vec<u8>>) {
             self.http.push_back(Ok(dane.into()));
+        }
+
+        fn drzewo_hf(&mut self, wpisy: &[Value]) {
+            self.http_ok(Value::from(wpisy).to_string());
         }
 
         fn http_blad(&mut self, kod: i64) {
@@ -8102,7 +8064,15 @@ mod testy {
         }
 
         fn uruchom_proces(&mut self, _opis: &OpisProcesu) -> Result<Self::Proces, BladUruchomienia> {
-            Ok(AtrapaProcesu::nowy())
+            match self.blad_startu.take() {
+                Some(tekst) => Err(BladUruchomienia::OsError { tekst, winerror: None }),
+                None => {
+                    if !truthy(&self.lista) {
+                        self.lista = json!({"model": {}});
+                    }
+                    Ok(AtrapaProcesu::nowy())
+                }
+            }
         }
 
         fn ram_gb(&mut self, _system: &str) -> Result<f64, BladL> {
@@ -8147,7 +8117,13 @@ mod testy {
             _timeout: f64,
             _limit: usize,
         ) -> Result<Vec<u8>, BladHttp> {
-            self.nastepny_http()
+            self.http.pop_front().unwrap_or_else(|| {
+                Ok(
+                    json!({"choices": [{"message": {"role": "assistant", "content": "ok"}}]})
+                        .to_string()
+                        .into_bytes(),
+                )
+            })
         }
 
         fn modele_katalog(&mut self, katalog_modeli: &Path, model: &Value) -> Result<PathBuf, BladL> {
@@ -8320,106 +8296,8 @@ mod testy {
             Ok(json!({"python": "venv/bin/python"}))
         }
 
-        fn wykryj_sprzet_hook(&mut self) -> Result<Sprzet, BladL> {
+        fn wykryj_sprzet(&mut self) -> Result<Sprzet, BladL> {
             Ok(self.sprzet.clone())
-        }
-
-        fn pobierz_drzewo_hf_hook<'a>(
-            &mut self,
-            _spec: &SpecHF,
-            _timeout: f64,
-            _pobierz_json: Option<&mut (dyn FnMut(&str) -> Result<Value, BladL> + 'a)>,
-        ) -> Result<Vec<Value>, BladL> {
-            Ok(self.drzewo.clone())
-        }
-
-        fn zatrzymaj_poprzedni_serwer_hook(&mut self, _u: &sciezki::Uklad) -> Result<(), BladL> {
-            Ok(())
-        }
-
-        fn nadzorca_pilnuje_hook(&mut self, _u: &sciezki::Uklad) -> Result<bool, BladL> {
-            Ok(value_truthy(get(&self.nadzorca, "dziala")))
-        }
-
-        fn uruchom_z_doborem_okna_hook(
-            &mut self,
-            _u: &sciezki::Uklad,
-            binarka: &Path,
-            sciezka_modelu: &Path,
-            baza: &[String],
-            kandydaci: &[Value],
-            alias: &str,
-            mmproj: Option<&Path>,
-            _limit_s: f64,
-        ) -> Result<(Self::Proces, Vec<String>, Value, Value), BladL> {
-            let mut parametry = baza.to_vec();
-            let kand = kandydaci.first().cloned().unwrap_or_else(|| json!({}));
-            parametry.extend(lista_napisow(get(&kand, "flagi")));
-            let mm = mmproj.map(|p| p.to_string_lossy().into_owned());
-            let argv = polecenie_serwera(
-                &sciezka_str(binarka),
-                &sciezka_str(sciezka_modelu),
-                &parametry,
-                HOST,
-                PORT,
-                alias,
-                mm.as_deref(),
-                None,
-            );
-            Ok((AtrapaProcesu::nowy(), argv, kand, json!({"model": {}})))
-        }
-
-        fn rozmiar_modelu_z_argv_hook(&mut self, _argv: &[String]) -> Result<(Option<PathBuf>, i64), BladL> {
-            Ok((None, 0))
-        }
-
-        fn uruchom_proces_w_tle_hook(
-            &mut self,
-            _u: &sciezki::Uklad,
-            _argv: &[String],
-            _katalog: &Path,
-            _silnik: Option<&str>,
-            _log_plik: Option<&Path>,
-        ) -> Result<Self::Proces, BladL> {
-            match self.blad_startu.take() {
-                Some(powod) => Err(BladL::Zewnetrzny(powod)),
-                None => Ok(AtrapaProcesu::nowy()),
-            }
-        }
-
-        fn czekaj_na_serwer_hook(
-            &mut self,
-            _adres: &str,
-            _proc: Option<&mut Self::Proces>,
-            _limit_s: f64,
-        ) -> Result<Value, BladL> {
-            Ok(json!({"model": {}}))
-        }
-
-        fn sprawdz_odpowiedz_serwera_hook(
-            &mut self,
-            _adres: &str,
-            _model: &str,
-            _timeout: f64,
-            _proc: Option<&mut Self::Proces>,
-            _logi_od: Option<&[(PathBuf, i64)]>,
-            _max_tokens: Option<i64>,
-        ) -> Result<Value, BladL> {
-            Ok(json!({"choices": [{"message": {"role": "assistant", "content": "ok"}}]}))
-        }
-
-        fn url_pliku_hf_hook(&mut self, spec: &SpecHF, sciezka: &str) -> Result<String, BladL> {
-            Ok(url_pliku_hf(spec, sciezka))
-        }
-
-        fn zapewnij_venv_mlx_hook(
-            &mut self,
-            _u: &sciezki::Uklad,
-            _app: &Path,
-            _sprzet: &Sprzet,
-            _pasek: bool,
-        ) -> Result<PathBuf, BladL> {
-            Ok(PathBuf::from("python_mlx"))
         }
     }
 
@@ -8636,7 +8514,7 @@ mod testy {
             &mut || Ok(()),
         );
         assert!(
-            matches!(&wynik, Err(BladL::Zewnetrzny(t)) if t == "brak pliku llama-server"),
+            matches!(&wynik, Err(BladL::Instalacji(b)) if b.kod == "start_serwera" && b.pl.ends_with(": brak pliku llama-server")),
             "{wynik:?}"
         );
     }
@@ -8680,9 +8558,6 @@ mod testy {
         ] {
             assert!(parsuj_link_hf(zly).is_err(), "powinno odrzucić {zly}");
         }
-        assert!(czy_przekierowanie_hf_ok("https://huggingface.co/a/b"));
-        assert!(!czy_przekierowanie_hf_ok("http://huggingface.co/a/b"));
-        assert!(!czy_przekierowanie_hf_ok("https://evil.example/a/b"));
         assert_eq!(
             url_pliku_hf(&spec, "a b.gguf"),
             "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/a%20b.gguf"
@@ -8706,8 +8581,7 @@ mod testy {
             wpis_hf("Qwen2.5-VL-3B-Q4_K_M.gguf", 2_100_000_000, &sha),
             wpis_hf("mmproj-F16.gguf", 600_000_000, &sha),
         ];
-        let mut a = Atrapa::nowa();
-        let (warianty, mmproj) = grupuj_pliki_hf(&mut a, &wpisy, &spec).unwrap();
+        let (warianty, mmproj) = grupuj_pliki_hf(&wpisy, &spec).unwrap();
         assert_eq!(warianty.len(), 1);
         assert_eq!(warianty[0]["kwantyzacja"], "Q4_K_M");
         assert_eq!(warianty[0]["czesci"], 1);
@@ -8899,7 +8773,7 @@ mod testy {
         ];
         assert!(czy_repo_mlx(&wpisy, &spec, Some(&cfg), None));
         let mut a = Atrapa::nowa();
-        let rek = rekord_pliku_hf(&mut a, &wpisy[1], &spec).unwrap().unwrap();
+        let rek = rekord_pliku_hf(&wpisy[1], &spec).unwrap().unwrap();
         assert_eq!(rek["waga"].as_bool(), Some(true));
         assert_eq!(rek["sha256"], "b".repeat(64));
         let mut cb = |_u: &str| -> Result<Value, BladL> { Ok(cfg.clone()) };
@@ -8921,23 +8795,31 @@ mod testy {
         assert_eq!(dom["polecana"].as_bool(), Some(true));
 
         let sha = "d".repeat(64);
-        a.drzewo = vec![wpis_hf("Qwen3-8B-Q4_K_M.gguf", 5_000_000_000, &sha)];
+        let drzewo = [wpis_hf("Qwen3-8B-Q4_K_M.gguf", 5_000_000_000, &sha)];
+        a.drzewo_hf(&drzewo);
         let link = "https://huggingface.co/Qwen/Qwen3-8B-GGUF";
         let info = sprawdz_hf(&mut a, link, Some(&rtx5070()), None).unwrap();
         assert_eq!(info["format"], "gguf");
         assert_eq!(info["wybrana"], "Q4_K_M");
         let mut przerwanie = || -> Result<(), BladL> { Ok(()) };
+        a.drzewo_hf(&drzewo);
         let plan = plan_hf(&mut a, &repo(), link, Some(&rtx5070()), "", None, None, &mut przerwanie).unwrap();
         assert_eq!(plan["mozliwy"].as_bool(), Some(true));
         assert_eq!(plan["silnik"], "llama");
         assert_eq!(plan["backend"], "cuda");
 
-        a.drzewo = vec![
+        let drzewo_mlx = json!([
             wpis_hf_git("config.json", 100, &"a".repeat(40)),
             wpis_hf("model.safetensors", 1000, &"b".repeat(64)),
-        ];
+        ]);
         let link_mlx = "https://huggingface.co/mlx-community/Qwen3-8B-4bit";
-        let mut cb_mlx = |_u: &str| -> Result<Value, BladL> { Ok(cfg.clone()) };
+        let mut cb_mlx = |url: &str| -> Result<Value, BladL> {
+            Ok(if url.contains("/tree/") {
+                drzewo_mlx.clone()
+            } else {
+                cfg.clone()
+            })
+        };
         let info = sprawdz_hf(&mut a, link_mlx, Some(&apple(16.0)), Some(&mut cb_mlx)).unwrap();
         assert_eq!(info["format"], "mlx");
         assert_eq!(info["obslugiwany"].as_bool(), Some(true));
@@ -9042,16 +8924,7 @@ mod testy {
         let (ok, opis) = uruchom_systemd(&mut a, &u, &["x".into()], Path::new("/tmp"), "M", &mut przerwanie).unwrap();
         assert!(!ok);
         assert_eq!(opis, "brak systemctl");
-        let proc = uruchom_proces_w_tle(
-            &mut a,
-            &u,
-            &["x".into()],
-            Path::new("/tmp"),
-            "llama",
-            None,
-            &mut przerwanie,
-        )
-        .unwrap();
+        let proc = uruchom_proces_w_tle(&mut a, &u, &["x".into()], Path::new("/tmp"), "llama", None).unwrap();
         assert!(proc.kod.is_none());
 
         a.lista = json!({"model": {}});
@@ -9157,7 +9030,7 @@ mod testy {
         assert!(proc.kod.is_none());
         assert!(argv.iter().any(|x| x == "-m"));
         assert_eq!(k["kontekst"], KONTEKST_MIN);
-        assert_eq!(lista["model"], json!({}));
+        assert_eq!(lista["m"], json!({}));
 
         let py = t.sciezka().join("py");
         fs::write(&py, b"x").unwrap();
@@ -9179,7 +9052,7 @@ mod testy {
         .unwrap();
         assert!(proc2.kod.is_none());
         assert!(argv2.iter().any(|x| x == "--model"));
-        assert_eq!(lista2["model"], json!({}));
+        assert_eq!(lista2["m"], json!({}));
     }
 
     #[test]
@@ -9554,9 +9427,9 @@ mod testy {
         .unwrap();
         assert!(pod_nadzorca(&mut a, &u).unwrap());
         a.nadzorca = json!({"dziala": true, "uslugi": {"llama": {}}});
-        assert!(nadzorca_pilnuje_llamy(&mut a, &u).unwrap());
+        assert!(nadzorca_pilnuje_llamy(&mut a).unwrap());
         a.nadzorca = json!({"dziala": false});
-        assert!(!nadzorca_pilnuje_llamy(&mut a, &u).unwrap());
+        assert!(!nadzorca_pilnuje_llamy(&mut a).unwrap());
 
         let model = u.dane.join("m.gguf");
         fs::write(&model, b"gguf").unwrap();

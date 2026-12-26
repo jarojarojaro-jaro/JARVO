@@ -14,16 +14,14 @@ use jarvo_fundament::proces;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::lokalny_instalator::{
-    self, BladHttp, BladL, BladUruchomienia, OpisProcesu, SpecHF, Sprzet, Swiat,
-};
+use jarvo_logika_instalacji::lokalny_instalator::{self, BladHttp, BladL, BladUruchomienia, OpisProcesu, Swiat};
 use jarvo_logika_instalacji::modele;
-use jarvo_logika_instalacji::nadzorca::{self, KanalZaleznosci};
+use jarvo_logika_instalacji::nadzorca;
 use jarvo_logika_instalacji::pobieracz::{self, OpcjeInstalacji, OpcjePobierania, WpisPliku};
-use jarvo_logika_instalacji::{instalator, lekki_profil, local_ai, przy_uzyciu, venvy};
+use jarvo_logika_instalacji::{local_ai, przy_uzyciu, venvy};
 
 #[derive(Debug)]
-pub(crate) struct ProcesLokalny {
+pub struct ProcesLokalny {
     dziecko: Child,
     kod: Option<i32>,
 }
@@ -117,8 +115,9 @@ impl lokalny_instalator::Proces for ProcesLokalny {
     }
 }
 
+/// Procesy, sieć, pliki, modele i venvy dla `lokalny_instalator` w tym systemie.
 #[derive(Debug)]
-pub(crate) struct SwiatLokalny {
+pub struct SwiatLokalny {
     u: Uklad,
     env: Vec<(String, String)>,
     krok_prefillu: Option<i64>,
@@ -190,75 +189,6 @@ fn normalizuj(blad: BladL) -> BladL {
             tekst,
         }) => BladL::Zewnetrzny(tekst),
         inne => inne,
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct SasiadLekki;
-
-impl lekki_profil::Sasiad for SasiadLekki {
-    type Blad = Blad;
-
-    fn token_hex(&mut self, n: usize) -> Result<String, Blad> {
-        let z = jarvo_kanal::zaleznosci();
-        let bajty = KanalZaleznosci::losowe_bajty(z.as_ref(), n)?;
-        let mut wynik = String::with_capacity(n * 2);
-        for bajt in bajty {
-            use std::fmt::Write as _;
-            let _ = write!(&mut wynik, "{bajt:02x}");
-        }
-        Ok(wynik)
-    }
-
-    fn nazwa_local_ai(&mut self) -> Result<String, Blad> {
-        Ok(local_ai::NAZWA.to_owned())
-    }
-
-    fn adres_local_ai(&mut self) -> Result<String, Blad> {
-        Ok(local_ai::ADRES.to_owned())
-    }
-
-    fn klucz_local_ai(&mut self) -> Result<String, Blad> {
-        Ok(local_ai::KLUCZ.to_owned())
-    }
-
-    fn ustawienie_local_ai(&mut self, u: &Uklad) -> Result<Value, Blad> {
-        Ok(local_ai::ustawienie(u))
-    }
-
-    fn model_zapasowy_local_ai(&mut self, u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-        Ok(Value::String(local_ai::model_zapasowy(u, d, lista)?))
-    }
-
-    fn wpis_local_ai(&mut self, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-        let mut i = crate::InterfejsLocalAi::pusty();
-        local_ai::wpis(d, lista, &mut i)
-    }
-}
-
-struct AdapterPrzyUzyciu;
-
-impl przy_uzyciu::Sasiedzi<przy_uzyciu::BladOperacji> for AdapterPrzyUzyciu {
-    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), przy_uzyciu::BladOperacji> {
-        przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(przy_uzyciu::BladOperacji::Rdzen)
-    }
-
-    fn ustawienia(&mut self) -> Result<Vec<String>, przy_uzyciu::BladOperacji> {
-        Ok(instalator::USTAWIENIA.iter().map(|s| (*s).to_owned()).collect())
-    }
-
-    fn zainstaluj_venv(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        nazwa: &str,
-        wpis: &Value,
-        uv: &Path,
-        python: &Path,
-        log: &mut dyn FnMut(&str) -> Result<(), przy_uzyciu::BladOperacji>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Value, bool), przy_uzyciu::BladOperacji> {
-        venvy::zainstaluj::<przy_uzyciu::BladOperacji>(u, app, nazwa, wpis, uv, python, log, przerwanie)
     }
 }
 
@@ -647,6 +577,7 @@ impl Swiat for SwiatLokalny {
 
     fn local_ai_modele(&mut self, adres: &str, czas: f64) -> Result<Value, BladL> {
         let mut i = crate::InterfejsLocalAi::z_ustawien(&self.u, &self.env);
+        i.przekierowania = 0; // serwer z tego komputera sam odpowiada; przekierowanie to obcy program na porcie
         let modele = local_ai::modele(adres, czas, "", &mut i).map_err(BladL::Rdzen)?;
         Ok(modele.unwrap_or_else(|_| json!({})))
     }
@@ -691,7 +622,7 @@ impl Swiat for SwiatLokalny {
     }
 
     fn przy_uzyciu_zapisz_wpis(&mut self, klucz: &str, wpis: &Value) -> Result<bool, BladL> {
-        let mut sasiedzi = AdapterPrzyUzyciu;
+        let mut sasiedzi = przy_uzyciu::NatywniSasiedzi;
         let mut przerwanie = || Ok(());
         przy_uzyciu::zapisz_wpis::<przy_uzyciu::BladOperacji, _>(&self.u, klucz, wpis, &mut sasiedzi, &mut przerwanie)
             .map_err(|e| match e {
@@ -742,137 +673,5 @@ impl Swiat for SwiatLokalny {
             Ok((spis, _)) => Ok(spis),
             Err(e) => Err(normalizuj(e)),
         }
-    }
-
-    #[allow(clippy::type_complexity)] // typ callbacku wykonania polecenia z lokalnego instalatora
-    fn wykryj_sprzet_hook(&mut self) -> Result<Sprzet, BladL> {
-        let mut przerwanie = || Ok::<(), BladL>(());
-        let wykonaj: Option<&mut dyn FnMut(&[String]) -> Result<(i32, String), BladL>> = None;
-        lokalny_instalator::wykryj_sprzet(self, None, None, wykonaj, &mut przerwanie)
-    }
-
-    fn pobierz_drzewo_hf_hook<'a>(
-        &mut self,
-        spec: &SpecHF,
-        timeout: f64,
-        pobierz_json: Option<&mut (dyn FnMut(&str) -> Result<Value, BladL> + 'a)>,
-    ) -> Result<Vec<Value>, BladL> {
-        lokalny_instalator::pobierz_drzewo_hf(self, spec, timeout, pobierz_json)
-    }
-
-    fn zatrzymaj_poprzedni_serwer_hook(&mut self, u: &Uklad) -> Result<(), BladL> {
-        let mut przerwanie = || Ok(());
-        lokalny_instalator::zatrzymaj_poprzedni_serwer(
-            self,
-            u,
-            lokalny_instalator::LIMIT_STOPU_SERWERA,
-            None,
-            &mut przerwanie,
-        )
-    }
-
-    fn nadzorca_pilnuje_hook(&mut self, u: &Uklad) -> Result<bool, BladL> {
-        lokalny_instalator::nadzorca_pilnuje_llamy(self, u)
-    }
-
-    fn uruchom_z_doborem_okna_hook(
-        &mut self,
-        u: &Uklad,
-        binarka: &Path,
-        sciezka_modelu: &Path,
-        baza: &[String],
-        kandydaci: &[Value],
-        alias: &str,
-        mmproj: Option<&Path>,
-        limit_s: f64,
-    ) -> Result<(Self::Proces, Vec<String>, Value, Value), BladL> {
-        let mut przerwanie = || Ok(());
-        lokalny_instalator::uruchom_z_doborem_okna(
-            self,
-            u,
-            binarka,
-            sciezka_modelu,
-            baza,
-            kandydaci,
-            alias,
-            mmproj,
-            limit_s,
-            lokalny_instalator::LIMIT_PROBY_ODPOWIEDZI_S,
-            &mut przerwanie,
-        )
-    }
-
-    fn rozmiar_modelu_z_argv_hook(&mut self, argv: &[String]) -> Result<(Option<PathBuf>, i64), BladL> {
-        Ok(lokalny_instalator::rozmiar_modelu_z_argv(argv))
-    }
-
-    fn uruchom_proces_w_tle_hook(
-        &mut self,
-        u: &Uklad,
-        argv: &[String],
-        katalog: &Path,
-        silnik: Option<&str>,
-        log_plik: Option<&Path>,
-    ) -> Result<Self::Proces, BladL> {
-        let mut przerwanie = || Ok(());
-        lokalny_instalator::uruchom_proces_w_tle(
-            self,
-            u,
-            argv,
-            katalog,
-            silnik.unwrap_or("llama"),
-            log_plik,
-            &mut przerwanie,
-        )
-    }
-
-    #[allow(clippy::type_complexity)] // typ callbacku sprawdzającego serwer lokalnego instalatora
-    fn czekaj_na_serwer_hook(
-        &mut self,
-        adres: &str,
-        proc: Option<&mut Self::Proces>,
-        limit_s: f64,
-    ) -> Result<Value, BladL> {
-        let mut przerwanie = || Ok::<(), BladL>(());
-        let sprawdz: Option<&mut dyn FnMut(&str) -> Result<Value, BladL>> = None;
-        lokalny_instalator::czekaj_na_serwer(self, adres, proc, limit_s, sprawdz, &mut przerwanie)
-    }
-
-    fn sprawdz_odpowiedz_serwera_hook(
-        &mut self,
-        adres: &str,
-        model: &str,
-        timeout: f64,
-        proc: Option<&mut Self::Proces>,
-        logi_od: Option<&[(PathBuf, i64)]>,
-        max_tokens: Option<i64>,
-    ) -> Result<Value, BladL> {
-        let mut przerwanie = || Ok(());
-        lokalny_instalator::sprawdz_odpowiedz_serwera(
-            self,
-            adres,
-            model,
-            timeout,
-            proc,
-            logi_od,
-            max_tokens.unwrap_or(1),
-            &mut przerwanie,
-        )
-    }
-
-    fn url_pliku_hf_hook(&mut self, spec: &SpecHF, sciezka: &str) -> Result<String, BladL> {
-        Ok(lokalny_instalator::url_pliku_hf(spec, sciezka))
-    }
-
-    #[allow(clippy::type_complexity)] // typ callbacku logu lokalnego instalatora
-    fn zapewnij_venv_mlx_hook(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        sprzet: &Sprzet,
-        pasek: bool,
-    ) -> Result<PathBuf, BladL> {
-        let log: Option<&mut dyn FnMut(&str) -> Result<(), BladL>> = None;
-        lokalny_instalator::zapewnij_venv_mlx(self, u, app, sprzet, pasek, log)
     }
 }

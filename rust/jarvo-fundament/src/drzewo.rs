@@ -152,10 +152,14 @@ mod os {
 
         pub(super) fn odlacz(&self, meta: &fs::Metadata, prawa: Prawa) -> io::Result<()> {
             // Atrybut katalogu ma też junction i zerwany symlink katalogowy.
-            if meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
-                return fs::remove_dir(self.0);
-            }
-            let Err(e) = fs::remove_file(self.0) else {
+            let usun = || {
+                if meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                    fs::remove_dir(self.0)
+                } else {
+                    fs::remove_file(self.0)
+                }
+            };
+            let Err(e) = usun() else {
                 return Ok(());
             };
             let chroniony = meta.permissions().readonly() && e.kind() == io::ErrorKind::PermissionDenied;
@@ -165,7 +169,7 @@ mod os {
             let plik = self.otworz(FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES)?;
             crate::system::windows::zdejmij_tylko_odczyt(&plik)?;
             drop(plik);
-            fs::remove_file(self.0)
+            usun()
         }
     }
 }
@@ -187,6 +191,23 @@ mod testy {
         usun_drzewo::<Blad>(&drzewo, Prawa::Archiwum, &mut || Ok(())).unwrap();
         assert!(!drzewo.exists());
         assert_eq!(fs::read(cel.join("dane")).unwrap(), b"poza");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn archiwum_usuwa_katalog_i_plik_tylko_do_odczytu() {
+        let t = Katalog::nowy();
+        let drzewo = t.sciezka().join("drzewo");
+        let katalog = drzewo.join("katalog");
+        fs::create_dir_all(&katalog).unwrap();
+        fs::write(katalog.join("plik"), b"x").unwrap();
+        for p in [katalog.join("plik"), katalog.clone()] {
+            let mut prawa = fs::metadata(&p).unwrap().permissions();
+            prawa.set_readonly(true);
+            fs::set_permissions(&p, prawa).unwrap();
+        }
+        usun_drzewo::<Blad>(&drzewo, Prawa::Archiwum, &mut || Ok(())).unwrap();
+        assert!(!drzewo.exists());
     }
 
     #[cfg(unix)]

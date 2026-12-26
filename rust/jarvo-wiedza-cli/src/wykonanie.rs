@@ -17,7 +17,7 @@ use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
 use jarvo_fundament::system;
 use jarvo_logika_instalacji::flota;
-use jarvo_logika_instalacji::instalator::{self, BladI};
+use jarvo_logika_instalacji::instalator::{self, blad_z_blad_i};
 use jarvo_logika_instalacji::srodowisko;
 use jarvo_logika_wiedzy::wiedza_cli::{Operacje, Wynik};
 use jarvo_skarbiec::indeks::{self, Indeks as IndeksW};
@@ -150,34 +150,6 @@ fn stan_serwisu_impl(u: &Uklad) -> (Option<Value>, String) {
             };
             (None, powod)
         }
-    }
-}
-
-fn blad_z_blad_i(blad: BladI) -> Blad {
-    match blad {
-        BladI::Rdzen(b) => b,
-        BladI::Instalator(t) | BladI::BrakMiejsca(t) | BladI::DyskBezOchrony(t) | BladI::Autostart(t) => {
-            Blad::komunikat(Rodzaj::System, t)
-        }
-        BladI::Wyjatek { typ, tekst, .. } => {
-            let rodzaj = match typ.as_str() {
-                "FileNotFoundError" => Rodzaj::BrakPliku,
-                "FileExistsError" => Rodzaj::PlikIstnieje,
-                "ValueError" => Rodzaj::ZlaWartosc,
-                "KeyError" => Rodzaj::BrakKlucza,
-                "TypeError" => Rodzaj::ZlyTyp,
-                "AttributeError" => Rodzaj::BrakAtrybutu,
-                "BladUkladu" => Rodzaj::Uklad,
-                _ => Rodzaj::System,
-            };
-            let tekst = if tekst.is_empty() { typ } else { tekst };
-            Blad::komunikat(rodzaj, tekst)
-        }
-        BladI::Obcy => Blad::komunikat(Rodzaj::SystemExit, "przerwano"),
-        BladI::TimeoutProcesu { argv, czas } => Blad::komunikat(
-            Rodzaj::Timeout,
-            format!("Command '{}' timed out after {czas} seconds", argv.join(" ")),
-        ),
     }
 }
 

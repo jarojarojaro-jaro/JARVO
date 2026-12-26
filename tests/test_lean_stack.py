@@ -139,8 +139,8 @@ def test_stt_wyjscie_w_utf8_takze_bez_trybu_utf8(tmp_path):
 # ------------------------------------------------------------------ pakiety narzędzi
 
 def test_camoufox_python_pin():
-    """Zapasowa przeglądarka: zgodny pin camoufox i playwright w requirements-tools.txt."""
-    tools = (REPO / "infra" / "python" / "requirements-tools.txt").read_text(encoding="utf-8")
+    """Zapasowa przeglądarka: zgodny pin camoufox i playwright w narzedzia.in."""
+    tools = (REPO / "infra" / "python" / "natywne" / "wejscia" / "narzedzia.in").read_text(encoding="utf-8")
     assert re.search(r"^camoufox==[\d.]+$", tools, re.M) and re.search(r"^playwright==1\.(\d+)\.\d+$", tools, re.M)
     assert int(re.search(r"^playwright==1\.(\d+)", tools, re.M).group(1)) < 63   # camoufox 0.5.6: playwright < 1.63
     assert "faster-whisper" not in tools and "onnx-asr" in tools
@@ -156,8 +156,7 @@ def test_manimgx_pinned_by_hash():
     assert ("manimgx", "0.1.1") in {(n, v) for n, v, _h in pins}
     assert "1afbccb6f5f27fa8e2ce27eb2c46d364afbbd559f35ae93d10b06f4f2db747a7" in lock   # manylinux_2_28 x86_64
     assert "26ecbdbaf99d35aa62e4a363fc64689c8b40383cc98b6e31bbfac05bdb74957c" in lock   # manylinux_2_28 aarch64
-    optional = (REPO / "infra" / "python" / "requirements-optional.txt").read_text(encoding="utf-8")
-    assert not re.search(r"^manim==", optional, re.M)
+    assert not re.search(r"^manim==", lock + "\n".join(p.read_text(encoding="utf-8") for p in (REPO / "infra/python/natywne/wejscia").glob("*.in")), re.M)
     tb = yaml.safe_load((REPO / "profiles" / "jarvo-wideo" / "toolbox.yaml").read_text(encoding="utf-8"))
     mg = next(t for t in tb["tools"] if t["name"] == "manimgx")
     assert mg["optional"] is True and mg["version"] == "0.1.1" and mg["healthcheck"] == "manimgx --version"

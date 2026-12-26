@@ -72,13 +72,18 @@ impl Handlery {
             SIGTERM.store(false, Ordering::SeqCst);
             let mut poprzednie = Vec::new();
             for sygnal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+                // SAFETY: `sigaction` bez nowej obsługi tylko wypełnia `obecna`.
+                let ignorowany = unsafe {
+                    let mut obecna: libc::sigaction = std::mem::zeroed();
+                    libc::sigaction(sygnal, std::ptr::null(), &mut obecna) == 0 && obecna.sa_sigaction == libc::SIG_IGN
+                };
+                if ignorowany {
+                    // `nohup` i polecenie w tle powłoki: sygnał dalej nic nie przerywa
+                    continue;
+                }
                 // SAFETY: handler `obsluz` tylko zapisuje flagę atomową, co jest bezpieczne w obsłudze sygnału.
                 let stary = unsafe { libc::signal(sygnal, obsluz as *const () as libc::sighandler_t) };
-                if stary == libc::SIG_IGN {
-                    // `nohup` i polecenie w tle powłoki: sygnał dalej nic nie przerywa
-                    // SAFETY: przywracamy ignorowanie, które program odziedziczył.
-                    unsafe { libc::signal(sygnal, stary) };
-                } else if stary != libc::SIG_ERR {
+                if stary != libc::SIG_ERR {
                     poprzednie.push((sygnal, stary));
                 }
             }
@@ -162,8 +167,15 @@ mod testy {
             }
             // SAFETY: sygnał do własnego procesu potomnego.
             unsafe { libc::kill(dziecko.id() as libc::pid_t, sygnal) };
-            assert!(dziecko.wait().unwrap().success(), "sygnał {sygnal} zabił program przed sprzątaniem");
-            assert_eq!(std::fs::read_to_string(&plik).unwrap(), "posprzątane", "sygnał {sygnal}");
+            assert!(
+                dziecko.wait().unwrap().success(),
+                "sygnał {sygnal} zabił program przed sprzątaniem"
+            );
+            assert_eq!(
+                std::fs::read_to_string(&plik).unwrap(),
+                "posprzątane",
+                "sygnał {sygnal}"
+            );
         }
         // pod `nohup` zerwany terminal nie przerywa wgrania w połowie
         let katalog = crate::testowe::Katalog::nowy();

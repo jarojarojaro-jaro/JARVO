@@ -34,6 +34,7 @@ const OPIS_CLI: &str = r#"Sprawdza przypięte pakiety narzędzi obrazu (npm i Py
 
     jarvo skrypt check-pins [--node 26.5.1] [--python 3.12]
 
+Piny Pythona: `infra/python/requirements-*.txt` i wejścia pozostałych locków `infra/python/natywne/wejscia/*.in`.
 Czy przypięte wersje istnieją i pasują do obrazu: npm `engines.node` względem Node obrazu (`engine-strict` wywraca
 budowę), Python `requires_python` względem venv narzędzi (ManimGX: venv na 3.13). Wiek wersji to tylko informacja: o dodaniu decyduje
 przegląd źródła (docs/SOURCES.md, „Przegląd przed dodaniem”), nie liczba dni od wydania.
@@ -433,30 +434,34 @@ fn dni_od(now: &DateTime<Utc>, ts: &DateTime<Utc>) -> i64 {
     roznica.div_euclid(86_400_000_000_000) as i64
 }
 
+/// Pliki z pinami paczek Pythona: locki `requirements-*.txt` i wejścia pozostałych locków z `natywne/wejscia`.
 fn pliki_wymagan(repo: &Path) -> Vec<PathBuf> {
     let katalog = zlacz_wiele(repo, &["infra", "python"]);
+    let mut out = pliki_wzorca(&katalog, "requirements-", ".txt");
+    out.extend(
+        pliki_wzorca(&zlacz_wiele(&katalog, &["natywne", "wejscia"]), "", ".in")
+            .into_iter()
+            .filter(|p| !katalog.join(format!("requirements-{}.txt", nazwa_path(&p.with_extension("")))).is_file()),
+    );
+    out
+}
+
+fn pliki_wzorca(katalog: &Path, poczatek: &str, koniec: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let Ok(wpisy) = fs::read_dir(&katalog) else {
+    let Ok(wpisy) = fs::read_dir(katalog) else {
         return out;
     };
     for wpis in wpisy.flatten() {
         let nazwa = wpis.file_name();
-        let nazwa_tekst = nazwa.to_string_lossy();
-        let pasuje = if cfg!(windows) {
-            let male = nazwa_tekst.to_lowercase();
-            male.starts_with("requirements-") && male.ends_with(".txt") && male.len() >= 17
-        } else {
-            nazwa_tekst.starts_with("requirements-") && nazwa_tekst.ends_with(".txt") && nazwa_tekst.len() >= 17
-        };
-        if pasuje {
+        let mut nazwa = nazwa.to_string_lossy();
+        if cfg!(windows) {
+            nazwa = nazwa.to_lowercase().into();
+        }
+        if nazwa.strip_prefix(poczatek).is_some_and(|reszta| reszta.ends_with(koniec)) {
             out.push(system::pathlib(wpis.path().as_os_str()));
         }
     }
-    out.sort_by(|a, b| {
-        let ka = system::normcase(a.file_name().unwrap_or_default());
-        let kb = system::normcase(b.file_name().unwrap_or_default());
-        ka.cmp(&kb)
-    });
+    out.sort_by_cached_key(|p| system::normcase(p.file_name().unwrap_or_default()));
     out
 }
 
@@ -651,7 +656,24 @@ pub fn uruchom(argv: &[String]) -> i32 {
 
 #[cfg(test)]
 mod testy {
-    use super::node_satisfies;
+    use super::{node_satisfies, pliki_wymagan};
+    use std::path::Path;
+
+    /// Piny narzędzi Pythona żyją w wejściach locków; paczka z własnym `requirements-*.txt` jest sprawdzana raz.
+    #[test]
+    fn piny_pythona_z_lockow_i_ich_wejsc() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let nazwy: Vec<String> = pliki_wymagan(&repo)
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        for nazwa in ["requirements-manimgx.txt", "requirements-ocr.txt", "narzedzia.in", "rembg.in", "docling-cpu.in"] {
+            assert!(nazwy.iter().any(|n| n == nazwa), "{nazwa}: {nazwy:?}");
+        }
+        for nazwa in ["manimgx.in", "ocr.in", "narzedzia.wyklucz"] {
+            assert!(!nazwy.iter().any(|n| n == nazwa), "{nazwa}: {nazwy:?}");
+        }
+    }
 
     #[test]
     fn zakres_bez_minor_obejmuje_cala_wersje_glowna() {

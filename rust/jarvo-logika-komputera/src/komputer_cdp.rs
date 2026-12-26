@@ -802,49 +802,6 @@ impl Drop for UchwytWin {
 }
 
 #[cfg(windows)]
-fn list2cmdline(argumenty: &[String]) -> String {
-    let mut wynik = String::new();
-    let mut pierwszy = true;
-    for arg in argumenty {
-        let mut backslashe: Vec<char> = Vec::new();
-        if !pierwszy {
-            wynik.push(' ');
-        }
-        pierwszy = false;
-        let cytuj = arg.contains(' ') || arg.contains('\t') || arg.is_empty();
-        if cytuj {
-            wynik.push('"');
-        }
-        for z in arg.chars() {
-            if z == '\\' {
-                backslashe.push(z);
-            } else if z == '"' {
-                for _ in 0..backslashe.len() * 2 {
-                    wynik.push('\\');
-                }
-                backslashe.clear();
-                wynik.push_str("\\\"");
-            } else {
-                for b in backslashe.drain(..) {
-                    wynik.push(b);
-                }
-                wynik.push(z);
-            }
-        }
-        for b in backslashe.iter() {
-            wynik.push(*b);
-        }
-        if cytuj {
-            for b in backslashe.iter() {
-                wynik.push(*b);
-            }
-            wynik.push('"');
-        }
-    }
-    wynik
-}
-
-#[cfg(windows)]
 fn szeroki(s: &std::ffi::OsStr) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     s.encode_wide().chain(Some(0)).collect()
@@ -931,7 +888,7 @@ pub fn uruchom_windows(
         argv2.extend_from_slice(&argv[1..]);
     }
 
-    let command_line_tekst = list2cmdline(&argv2);
+    let command_line_tekst = jarvo_logika_instalacji::autostart::list2cmdline(&argv2);
     let mut command_line = szeroki(std::ffi::OsStr::new(&command_line_tekst));
     let application_name = szeroki(std::ffi::OsStr::new(program));
 

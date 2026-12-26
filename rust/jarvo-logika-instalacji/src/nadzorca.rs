@@ -2,12 +2,10 @@
 //!
 //! Logika bez Pythona: pętla nadzoru usług, gotowość, kolejność startu, ponowienia, kanał sterowania, znacznik
 //! trwałego zatrzymania, logi z rotacją, odcisk procesu, kto trzyma port, gotowość bramy i panelu, usługi Jarva.
-//! Części, które w Pythonie są wywołaniami innych modułów (instalator, lokalny_instalator, odinstalowanie,
-//! wiedza_cli, komputer, hermes, sprzatanie_kart) albo obiektami Pythona (subprocess.Popen, multiprocessing.connection,
-//! wywołania zwrotne Usluga), wchodzą przez interfejsy zwrotne w tym module; wiązanie PyO3 daje ich prawdziwe
-//! implementacje.
+//! Wywołania innych modułów (instalator, lokalny_instalator, odinstalowanie, wiedza_cli, komputer, hermes,
+//! sprzatanie_kart), procesy i transport kanału wchodzą przez interfejsy zwrotne w tym module; prawdziwe
+//! implementacje dają skrzynki `jarvo-nadzorca` i `jarvo-kanal`.
 
-use jarvo_fundament::wspolne::Akcja;
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, OpenOptions};
@@ -210,36 +208,10 @@ pub fn czas_lokalny_w(epoch: i64, format: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Rok, miesiąc, dzień, godzina, minuta, sekunda czasu UTC z epoki.
-fn rozbij_utc(sek: i64) -> (i64, u32, u32, u32, u32, u32) {
-    let dni = sek.div_euclid(86_400);
-    let reszta = sek.rem_euclid(86_400) as u32;
-    let (rok, mies, dzien) = cywil_z_dni(dni);
-    (rok, mies, dzien, reszta / 3600, (reszta % 3600) / 60, reszta % 60)
-}
-
-/// Data cywilna z dni od 1970-01-01 (algorytm Howarda Hinnanta).
-fn cywil_z_dni(dni: i64) -> (i64, u32, u32) {
-    let z = dni + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (y + i64::from(m <= 2), m as u32, d as u32)
-}
-
 /// `_iso(t)`: czas epoki jako ISO 8601 w UTC z sekundami albo None.
 pub fn iso(t: Option<f64>) -> Option<String> {
-    let t = t?;
-    let sek = t.floor() as i64;
-    let (rok, mies, dzien, godz, min, sek) = rozbij_utc(sek);
-    Some(format!(
-        "{rok:04}-{mies:02}-{dzien:02}T{godz:02}:{min:02}:{sek:02}+00:00"
-    ))
+    chrono::DateTime::from_timestamp(t?.floor() as i64, 0)
+        .map(|c| c.to_rfc3339_opts(chrono::SecondsFormat::Secs, false))
 }
 
 /// `_kod_tekst(kod)`: kod wyjścia procesu z sygnałem albo szesnastkowo powyżej 65535.
@@ -1082,19 +1054,7 @@ pub fn deliver_challenge(z: &ZLimitem, klucz: &[u8], zal: &dyn KanalZaleznosci) 
     pelne.extend_from_slice(&message);
     z.send_bytes(&pelne)?;
     let response = z.recv_bytes(Some(256))?;
-    let (digest, mac) = if response.starts_with(b"{sha256}") {
-        ("sha256", &response[8..])
-    } else if response.starts_with(b"{md5}") {
-        ("md5", &response[5..])
-    } else {
-        ("md5", &response[..])
-    };
-    let expected: Vec<u8> = if digest == "sha256" {
-        hmac_sha256(klucz, &message).to_vec()
-    } else {
-        hmac_md5(klucz, &message).to_vec()
-    };
-    if mac != expected.as_slice() {
+    if response.strip_prefix(b"{sha256}") != Some(hmac_sha256(klucz, &message).as_slice()) {
         let _ = z.send_bytes(FAILURE);
         return Err(BladPol::Uwierzytelnienie);
     }
@@ -1109,109 +1069,17 @@ pub fn answer_challenge(z: &ZLimitem, klucz: &[u8]) -> Result<(), BladPol> {
         return Err(BladPol::Uwierzytelnienie);
     }
     let reszta = &message[CHALLENGE.len()..];
-    if reszta.len() < 20 {
+    if reszta.len() < 20 || !reszta.starts_with(b"{sha256}") {
         return Err(BladPol::Uwierzytelnienie);
     }
-    let odpowiedz: Vec<u8> = if reszta.starts_with(b"{sha256}") {
-        let mut w = b"{sha256}".to_vec();
-        w.extend_from_slice(&hmac_sha256(klucz, reszta));
-        w
-    } else if reszta.starts_with(b"{md5}") {
-        let mut w = b"{md5}".to_vec();
-        w.extend_from_slice(&hmac_md5(klucz, reszta));
-        w
-    } else {
-        hmac_md5(klucz, reszta).to_vec()
-    };
+    let mut odpowiedz = b"{sha256}".to_vec();
+    odpowiedz.extend_from_slice(&hmac_sha256(klucz, reszta));
     z.send_bytes(&odpowiedz)?;
     let response = z.recv_bytes(Some(256))?;
     if response != WELCOME {
         return Err(BladPol::Uwierzytelnienie);
     }
     Ok(())
-}
-
-/// MD5 dla starszego protokołu multiprocessing.connection (Python przed 3.12).
-fn hmac_md5(klucz: &[u8], dane: &[u8]) -> [u8; 16] {
-    const BLOK: usize = 64;
-    let mut k = [0u8; BLOK];
-    if klucz.len() > BLOK {
-        let skrot = md5(klucz);
-        k[..skrot.len()].copy_from_slice(&skrot);
-    } else {
-        k[..klucz.len()].copy_from_slice(klucz);
-    }
-    let mut ipad = Vec::with_capacity(BLOK + dane.len());
-    let mut opad = Vec::with_capacity(BLOK + 16);
-    for &b in &k {
-        ipad.push(b ^ 0x36);
-        opad.push(b ^ 0x5c);
-    }
-    ipad.extend_from_slice(dane);
-    let wewn = md5(&ipad);
-    opad.extend_from_slice(&wewn);
-    md5(&opad)
-}
-
-fn md5(dane: &[u8]) -> [u8; 16] {
-    const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14,
-        20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6,
-        10, 15, 21,
-    ];
-    const K: [u32; 64] = [
-        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501, 0x698098d8,
-        0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340,
-        0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87,
-        0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
-        0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039,
-        0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92,
-        0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
-        0xeb86d391,
-    ];
-    let mut a0: u32 = 0x67452301;
-    let mut b0: u32 = 0xefcdab89;
-    let mut c0: u32 = 0x98badcfe;
-    let mut d0: u32 = 0x10325476;
-    let mut wiadomosc = dane.to_vec();
-    let bitow = (dane.len() as u64).wrapping_mul(8);
-    wiadomosc.push(0x80);
-    while wiadomosc.len() % 64 != 56 {
-        wiadomosc.push(0);
-    }
-    wiadomosc.extend_from_slice(&bitow.to_le_bytes());
-    for blok in wiadomosc.chunks(64) {
-        let mut m = [0u32; 16];
-        for (i, m_i) in m.iter_mut().enumerate() {
-            let mut b = [0u8; 4];
-            b.copy_from_slice(&blok[i * 4..i * 4 + 4]);
-            *m_i = u32::from_le_bytes(b);
-        }
-        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
-        for (i, (s_i, k_i)) in S.iter().zip(K.iter()).enumerate() {
-            let (f, g) = match i {
-                0..=15 => ((b & c) | (!b & d), i),
-                16..=31 => ((d & b) | (!d & c), (5 * i + 1) % 16),
-                32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
-                _ => (c ^ (b | !d), (7 * i) % 16),
-            };
-            let f = f.wrapping_add(a).wrapping_add(*k_i).wrapping_add(m[g]);
-            a = d;
-            d = c;
-            c = b;
-            b = b.wrapping_add(f.rotate_left(*s_i));
-        }
-        a0 = a0.wrapping_add(a);
-        b0 = b0.wrapping_add(b);
-        c0 = c0.wrapping_add(c);
-        d0 = d0.wrapping_add(d);
-    }
-    let mut out = [0u8; 16];
-    out[0..4].copy_from_slice(&a0.to_le_bytes());
-    out[4..8].copy_from_slice(&b0.to_le_bytes());
-    out[8..12].copy_from_slice(&c0.to_le_bytes());
-    out[12..16].copy_from_slice(&d0.to_le_bytes());
-    out
 }
 
 /// `_Dziennik`: plik logu z rotacją kopiuj i przytnij.
@@ -1354,17 +1222,11 @@ impl Dziennik for DziennikPlik {
     }
 }
 
-/// Proces pod nadzorem (w wiązaniu: subprocess.Popen).
+/// Proces pod nadzorem.
 pub trait Proces: Send + Sync {
     fn pid(&self) -> i64;
     fn poll(&self) -> Option<i32>;
     fn kill(&self) -> Result<(), Blad>;
-    fn jako_any(&self) -> &dyn Any;
-
-    /// Obiekt Pythona (Popen) do udostępnienia wiązaniu; rdzeń zwraca None.
-    fn jako_any_owned(&self) -> Option<Box<dyn Any + Send + Sync>> {
-        None
-    }
 }
 
 /// Błąd uruchomienia procesu.
@@ -1457,69 +1319,6 @@ impl Zdarzenie {
                 return Ok(true);
             }
         }
-    }
-}
-
-/// Wątek z możliwością sprawdzenia końca i dołączenia.
-#[derive(Debug)]
-pub struct Watek {
-    zakonczony: Arc<AtomicBool>,
-    uchwyt: Mutex<Option<JoinHandle<()>>>,
-}
-
-impl Watek {
-    pub fn nowy<F: FnOnce() + Send + 'static>(zadanie: F) -> Arc<Self> {
-        let zakonczony = Arc::new(AtomicBool::new(false));
-        let flaga = zakonczony.clone();
-        let uchwyt = thread::spawn(move || {
-            let _strażnik = ZakonczenieWatek(flaga);
-            zadanie();
-        });
-        Arc::new(Watek {
-            zakonczony,
-            uchwyt: Mutex::new(Some(uchwyt)),
-        })
-    }
-
-    pub fn is_alive(&self) -> bool {
-        !self.zakonczony.load(Ordering::Acquire)
-    }
-
-    pub fn is_finished(&self) -> bool {
-        !self.is_alive()
-    }
-
-    pub fn zbierz(&self) {
-        let mut u = self.uchwyt.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(h) = u.take() {
-            let _ = h.join();
-        }
-    }
-
-    pub fn join(&self, timeout: Option<Duration>, przerwanie: &dyn Przerwanie) -> Result<bool, Blad> {
-        let koniec = timeout.map(|t| Instant::now() + t);
-        loop {
-            sprawdz(przerwanie)?;
-            if self.is_finished() {
-                self.zbierz();
-                return Ok(true);
-            }
-            if let Some(k) = koniec
-                && Instant::now() >= k
-            {
-                return Ok(false);
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
-}
-
-#[derive(Debug)]
-struct ZakonczenieWatek(Arc<AtomicBool>);
-
-impl Drop for ZakonczenieWatek {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Release);
     }
 }
 
@@ -3009,14 +2808,6 @@ pub type FWlaczona = Arc<dyn Fn() -> Result<bool, String> + Send + Sync>;
 pub type FPrzygotuj = Arc<dyn Fn() -> Result<Przygotowanie, String> + Send + Sync>;
 pub type FSamonaprawa = Arc<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
 
-/// Metadane gotowości dla wiązania PyO3 (partial jak w Pythonie).
-#[derive(Debug, Clone)]
-pub enum MetaGotowej {
-    Brama { dane: PathBuf },
-    Panel { adres: String, dane: PathBuf },
-    Wektory { app: PathBuf, stan: PathBuf },
-}
-
 /// Proces pod nadzorem.
 #[derive(Clone)]
 pub struct Usluga {
@@ -3034,7 +2825,6 @@ pub struct Usluga {
     pub wlaczona: Option<FWlaczona>,
     pub przygotuj: Option<FPrzygotuj>,
     pub samonaprawa: Option<FSamonaprawa>,
-    pub gotowa_meta: Option<MetaGotowej>,
     /// Usługa wewnętrzna (np. Hermes dashboard za panelem): działa pod nadzorcą, ale nie trafia do statusu.
     pub ukryta: bool,
 }
@@ -3054,7 +2844,7 @@ impl std::fmt::Debug for Usluga {
 }
 
 impl Usluga {
-    /// Pusta usługa z nazwą i argv (do budowania w testach i wiązaniu).
+    /// Pusta usługa z nazwą i argv.
     pub fn nowa(nazwa: impl Into<String>, argv: Vec<String>) -> Self {
         Usluga {
             nazwa: nazwa.into(),
@@ -3071,7 +2861,6 @@ impl Usluga {
             wlaczona: None,
             przygotuj: None,
             samonaprawa: None,
-            gotowa_meta: None,
             ukryta: false,
         }
     }
@@ -3105,7 +2894,7 @@ pub struct PanelJarva {
     pub hermes_port: i64,
 }
 
-/// Zależności z innych modułów Pythona (prawdziwe sąsiady przez PyO3).
+/// Zależności z innych modułów (prawdziwe w skrzynce `jarvo-nadzorca`).
 pub trait Sasiedzi: Send + Sync {
     fn argv_hermesa(&self, checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad>;
     /// Panel Jarva (`jarvo-panel`) zamiast dashboardu Hermesa na porcie panelu; None = dashboard Hermesa.
@@ -3146,12 +2935,7 @@ pub trait Sasiedzi: Send + Sync {
     fn wiedza_rutyny_czekaja(&self, u: &Uklad) -> Result<bool, Blad>;
     fn wiedza_wlacz_po_mozgu(&self, u: &Uklad, env: &[(String, String)]) -> Result<Option<Value>, Blad>;
     fn sprzatanie_sprzataj(&self, dane: &Path) -> Result<Vec<(String, f64)>, Blad>;
-    fn instalator_stan_serwisu(&self, u: &Uklad) -> Result<(Option<Value>, String), Blad>;
-    fn instalator_usluga_nadzorcy(&self, stan: &Value, nazwa: &str) -> Result<Value, Blad>;
-    fn instalator_czekaj_na_tury(&self, u: &Uklad) -> Result<(), Blad>;
     fn znacznik_planowanego_stopu(&self, python: &Path, env: &[(String, String)], pidy: &[i64]) -> Result<(), Blad>;
-    fn srodowisko_jarva(&self, u: &Uklad) -> Result<Vec<(String, String)>, Blad>;
-    fn uklad_z_otoczenia(&self) -> Result<Uklad, Blad>;
 }
 
 fn mapa_get<'a>(pary: &'a [(String, String)], klucz: &str) -> Option<&'a str> {
@@ -3243,18 +3027,13 @@ pub fn usluga_wektorow(
     let stan = u.jarvo_dane().join("state");
     let z2 = z.clone();
     let app2 = app.to_path_buf();
-    let stan2 = stan.clone();
-    let gotowa: FGotowa = Arc::new(move || wektory_gotowe(z2.as_ref(), &app2, &stan2).map_err(|b| tekst_bledu(&b)));
+    let gotowa: FGotowa = Arc::new(move || wektory_gotowe(z2.as_ref(), &app2, &stan).map_err(|b| tekst_bledu(&b)));
     let mut usluga = Usluga::nowa(WEKTORY, argv);
     usluga.cwd = Some(u.stan.clone());
     usluga.env = Some(env.to_vec());
     usluga.gotowa = Some(gotowa);
     usluga.kolejnosc = 3;
     usluga.limit_stopu = Some(LIMIT_STOPU_WEKTOROW);
-    usluga.gotowa_meta = Some(MetaGotowej::Wektory {
-        app: app.to_path_buf(),
-        stan,
-    });
     Ok(Some(usluga))
 }
 
@@ -3493,7 +3272,6 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     brama.przed_stopem = Some(przed_stopem);
     brama.powod_postoju = Some(powod_postoju);
     brama.limit_stopu = Some(LIMIT_STOPU_BRAMY);
-    brama.gotowa_meta = Some(MetaGotowej::Brama { dane: dane.clone() });
 
     let panel_jarva = z.panel_jarva(u, port, env)?;
     let port_hermesa = match &panel_jarva {
@@ -3514,6 +3292,8 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         None => port,
     };
     let adres = format!("http://127.0.0.1:{port}/api/status");
+    let dane_p = dane.clone();
+    let gotowa_panelu: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres, &dane_p, 5.0)));
     let argv_hermes_dashboard = z.argv_hermesa(
         &checkout,
         &[
@@ -3540,9 +3320,8 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         ustaw_zmienna(&mut env_h, "JARVO_HQ_SILNIK", "0");
         ustaw_zmienna(&mut env_h, "JARVO_HQ_SIEC", "0");
         env_h.retain(|(k, _)| k != "JARVO_PANEL_KEY" && k != "JARVO_PANEL_OBSERWATOR");
-        let adres_hg = adres_h.clone();
         let dane_h = dane.clone();
-        let gotowa_h: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_hg, &dane_h, 5.0)));
+        let gotowa_h: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_h, &dane_h, 5.0)));
         let mut hermes_panel = Usluga::nowa("hermes-panel", argv_hermes_dashboard);
         hermes_panel.cwd = Some(katalog.clone());
         hermes_panel.env = Some(env_h);
@@ -3550,10 +3329,6 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         hermes_panel.kolejnosc = 0;
         hermes_panel.limit_stopu = Some(LIMIT_STOPU_PANELU);
         hermes_panel.port = Some(port_hermesa);
-        hermes_panel.gotowa_meta = Some(MetaGotowej::Panel {
-            adres: adres_h,
-            dane: dane.clone(),
-        });
         hermes_panel.ukryta = true;
         ukryty_hermes = Some(hermes_panel);
 
@@ -3571,9 +3346,6 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         ustaw_zmienna(&mut env_p, "JARVO_PANEL_OBSERWATOR", "1");
         ustaw_zmienna(&mut env_p, "JARVO_PANEL_BEZ_STDIN", "1");
         env_p.retain(|(k, _)| k != "HERMES_DASHBOARD_SESSION_TOKEN");
-        let adres_g = adres.clone();
-        let dane_g2 = dane.clone();
-        let gotowa_panelu: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_g, &dane_g2, 5.0)));
         let mut panel = Usluga::nowa("panel", spec.argv.clone());
         panel.cwd = Some(katalog);
         panel.env = Some(env_p);
@@ -3581,15 +3353,8 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         panel.kolejnosc = 1;
         panel.limit_stopu = Some(LIMIT_STOPU_PANELU);
         panel.port = Some(port);
-        panel.gotowa_meta = Some(MetaGotowej::Panel {
-            adres,
-            dane: dane.clone(),
-        });
         panel
     } else {
-        let adres_g = adres.clone();
-        let dane_g2 = dane.clone();
-        let gotowa_panelu: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_g, &dane_g2, 5.0)));
         let mut panel = Usluga::nowa("panel", argv_hermes_dashboard);
         panel.cwd = Some(katalog);
         panel.env = Some(env_panelu);
@@ -3597,10 +3362,6 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         panel.kolejnosc = 1;
         panel.limit_stopu = Some(LIMIT_STOPU_PANELU);
         panel.port = Some(port);
-        panel.gotowa_meta = Some(MetaGotowej::Panel {
-            adres,
-            dane: dane.clone(),
-        });
         panel
     };
 
@@ -3759,7 +3520,7 @@ struct Sterowanie {
     odcisk_wlasny: Mutex<Option<String>>,
     kanal: Mutex<Option<Arc<KanalCore>>>,
     kompilacja: Mutex<Option<Box<dyn Proces>>>,
-    rutyny: Mutex<Option<Arc<Watek>>>,
+    rutyny: Mutex<Option<JoinHandle<()>>>,
     rutyny_nie_przed: Mutex<f64>,
     blad_rutyn: Mutex<Option<String>>,
     blad_briefow: Mutex<Option<String>>,
@@ -3890,41 +3651,8 @@ pub fn nadzorca_nowy(w: WejscieNadzorcy) -> Result<Arc<Nadzorca>, Blad> {
 }
 
 impl Nadzorca {
-    pub fn u(&self) -> &Uklad {
-        &self.ster.u
-    }
-
-    pub fn nazwy(&self) -> &[String] {
-        &self.nazwy
-    }
-
-    pub fn env(&self) -> Vec<(String, String)> {
-        self.ster.env.clone()
-    }
-
-    pub fn breakaway(&self) -> bool {
-        self.ster.breakaway.load(Ordering::Acquire)
-    }
-
-    pub fn breakaway_atomic(&self) -> &AtomicBool {
-        &self.ster.breakaway
-    }
-
-    pub fn ustaw_breakaway(&self, wartosc: bool) {
-        self.ster.breakaway.store(wartosc, Ordering::Release);
-    }
-
-    pub fn kanal(&self) -> Option<Arc<KanalCore>> {
+    fn kanal(&self) -> Option<Arc<KanalCore>> {
         self.ster.kanal.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    pub fn kompilacja_py(&self) -> Option<Box<dyn Any + Send + Sync>> {
-        let k = self.ster.kompilacja.lock().unwrap_or_else(|e| e.into_inner());
-        k.as_ref().and_then(|p| p.jako_any_owned())
-    }
-
-    pub fn rutyny(&self) -> Option<Arc<Watek>> {
-        self.ster.rutyny.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn log(&self, tekst: &str) {
@@ -3958,10 +3686,6 @@ impl Nadzorca {
             .push_back(("restart".to_owned(), nazwa.to_owned()));
         self.ster.budzik.set();
         Ok(())
-    }
-
-    pub fn stan(&self) -> Value {
-        self.ster.migawka.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn obsluz(&self, zadanie: Value) -> Result<Value, Blad> {
@@ -5055,7 +4779,7 @@ impl Nadzorca {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .is_some_and(|w| w.is_alive());
+            .is_some_and(|w| !w.is_finished());
         if zywy
             || teraz < *self.ster.rutyny_nie_przed.lock().unwrap_or_else(|e| e.into_inner())
             || !self.ster.sasiedzi.wiedza_rutyny_czekaja(&self.ster.u)?
@@ -5067,7 +4791,7 @@ impl Nadzorca {
         let sasiedzi = self.ster.sasiedzi.clone();
         let u = self.ster.u.clone();
         let env = self.ster.env.clone();
-        let watek = Watek::nowy(move || {
+        let watek = thread::spawn(move || {
             let (stan, blad) = match sasiedzi.wiedza_wlacz_po_mozgu(&u, &env) {
                 Ok(Some(v)) => {
                     let wyniki = v.get("wyniki").and_then(Value::as_object);
@@ -5258,613 +4982,6 @@ pub trait GlowneZaleznosci: Send + Sync {
     fn srodowisko(&self, u: &Uklad) -> Result<Vec<(String, String)>, Blad>;
     fn uslugi_jarva(&self, u: &Uklad, env: &[(String, String)]) -> Result<Vec<Usluga>, Blad>;
     fn uruchom_serwis(&self, u: &Uklad, env: &[(String, String)], uslugi: Vec<Usluga>) -> Result<i32, Blad>;
-
-    fn szerokosc_terminala(&self) -> usize {
-        jarvo_fundament::system::kolumny_terminala()
-    }
-
-    /// Tłumaczenie komunikatów argparse (w CLI `jarvo` podmienia `argparse._` na polskie napisy).
-    fn tlumacz(&self, tekst: &str) -> String {
-        tekst.to_owned()
-    }
-}
-
-const PROGRAM: &str = "jarvo serwis";
-const OPIS: &str = "Nadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva, restart po awarii, logi i stan dla `jarvo status`.";
-const UZYCIE_CZESCI: [&str; 5] = ["[-h]", "[--status |", "--restart USLUGA |", "--stop |", "--wznow]"];
-
-enum WynikParsowania {
-    Akcja(Akcja),
-    Wyjscie { tekst: String, blad: bool, kod: i32 },
-}
-
-/// Wynik `main`: kod wyjścia i informacja, czy argparse zakończył przez SystemExit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WynikMain {
-    pub kod: i32,
-    pub wyjscie: bool,
-}
-
-fn dlugosc(tekst: &str) -> usize {
-    tekst.chars().count()
-}
-
-fn biale_ascii(znak: char) -> bool {
-    matches!(znak, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
-}
-
-fn normalizuj_tekst(tekst: &str) -> String {
-    let mut wynik = String::with_capacity(tekst.len());
-    let mut spacja = false;
-    for znak in tekst.chars() {
-        if biale_ascii(znak) {
-            spacja = true;
-            continue;
-        }
-        if spacja && !wynik.is_empty() {
-            wynik.push(' ');
-        }
-        spacja = false;
-        wynik.push(znak);
-    }
-    wynik
-}
-
-/// Zawijanie tekstu jak `textwrap.wrap` (spacje, dzielenie zbyt długich słów), ze wcięciami linii.
-fn zawijaj(tekst: &str, szerokosc: usize, pierwsze: &str, kolejne: &str) -> Vec<String> {
-    let tekst = normalizuj_tekst(tekst);
-    if tekst.is_empty() {
-        return Vec::new();
-    }
-    let mut kawalki: Vec<String> = Vec::new();
-    for (i, slowo) in tekst.split(' ').enumerate() {
-        if i > 0 {
-            kawalki.push(" ".to_owned());
-        }
-        kawalki.push(slowo.to_owned());
-    }
-    kawalki.reverse();
-    let mut linie = Vec::new();
-    while !kawalki.is_empty() {
-        let mut linia: Vec<String> = Vec::new();
-        let mut dlugosc_linii = 0usize;
-        let wciecie = if linie.is_empty() { pierwsze } else { kolejne };
-        let szerokosc_linii = szerokosc.saturating_sub(dlugosc(wciecie));
-        if !linie.is_empty() && kawalki.last().is_some_and(|k| k.trim().is_empty()) {
-            kawalki.pop();
-        }
-        while let Some(kawalek) = kawalki.last() {
-            let l = dlugosc(kawalek);
-            if dlugosc_linii + l <= szerokosc_linii {
-                if let Some(kawalek) = kawalki.pop() {
-                    linia.push(kawalek);
-                }
-                dlugosc_linii += l;
-            } else {
-                break;
-            }
-        }
-        if let Some(kawalek) = kawalki.last()
-            && dlugosc(kawalek) > szerokosc_linii
-        {
-            let miejsce = if szerokosc_linii < 1 {
-                1
-            } else {
-                szerokosc_linii.saturating_sub(dlugosc_linii)
-            };
-            if miejsce > 0
-                && let Some(kawalek) = kawalki.pop()
-            {
-                let podzial = kawalek
-                    .char_indices()
-                    .nth(miejsce)
-                    .map(|(i, _)| i)
-                    .unwrap_or(kawalek.len());
-                let (poczatek, reszta) = kawalek.split_at(podzial);
-                linia.push(poczatek.to_owned());
-                if !reszta.is_empty() {
-                    kawalki.push(reszta.to_owned());
-                }
-            }
-        }
-        if linia.last().is_some_and(|k| k.trim().is_empty()) {
-            linia.pop();
-        }
-        if !linia.is_empty() {
-            linie.push(format!("{wciecie}{}", linia.join("")));
-        }
-    }
-    linie
-}
-
-fn linie_uzycia(czesci: &[&str], wciecie: &str, prefiks: Option<&str>, text_width: usize) -> Vec<String> {
-    let mut linie = Vec::new();
-    let mut linia: Vec<&str> = Vec::new();
-    let dl_wciecia = dlugosc(wciecie) as isize;
-    let mut dl_linii = match prefiks {
-        Some(p) => dlugosc(p) as isize - 1,
-        None => dl_wciecia - 1,
-    };
-    for czesc in czesci {
-        let dl_czesci = dlugosc(czesc) as isize;
-        if dl_linii + 1 + dl_czesci > text_width as isize && !linia.is_empty() {
-            linie.push(format!("{wciecie}{}", linia.join(" ")));
-            linia.clear();
-            dl_linii = dl_wciecia - 1;
-        }
-        linia.push(czesc);
-        dl_linii += dl_czesci + 1;
-    }
-    if !linia.is_empty() {
-        linie.push(format!("{wciecie}{}", linia.join(" ")));
-    }
-    if prefiks.is_some()
-        && let Some(pierwsza) = linie.first()
-    {
-        linie[0] = pierwsza.chars().skip(dlugosc(wciecie)).collect();
-    }
-    linie
-}
-
-fn uzycie_tekst(z: &dyn GlowneZaleznosci, kolumny: usize) -> String {
-    let prefiks = z.tlumacz("usage: ");
-    let szerokosc = kolumny.saturating_sub(2);
-    let pelne = format!("{PROGRAM} {}", UZYCIE_CZESCI.join(" "));
-    if dlugosc(&prefiks) + dlugosc(&pelne) <= szerokosc {
-        return format!("{prefiks}{pelne}");
-    }
-    let dl_prefiksu = dlugosc(&prefiks) as isize;
-    let dl_programu = dlugosc(PROGRAM) as isize;
-    let linie = if (dl_prefiksu + dl_programu) * 4 <= (szerokosc as isize) * 3 {
-        let wciecie = " ".repeat((dl_prefiksu + dl_programu + 1) as usize);
-        let mut czesci: Vec<&str> = vec![PROGRAM];
-        czesci.extend_from_slice(&UZYCIE_CZESCI);
-        linie_uzycia(&czesci, &wciecie, Some(&prefiks), szerokosc)
-    } else {
-        let wciecie = " ".repeat(dl_prefiksu as usize);
-        let mut linie = linie_uzycia(&UZYCIE_CZESCI, &wciecie, None, szerokosc);
-        linie.insert(0, PROGRAM.to_owned());
-        linie
-    };
-    format!("{prefiks}{}", linie.join("\n"))
-}
-
-fn formatuj_akcje(z: &dyn GlowneZaleznosci, szerokosc: usize) -> String {
-    let akcje = [
-        ("-h, --help", z.tlumacz("show this help message and exit")),
-        ("--status", "stan działającego nadzorcy (JSON)".to_owned()),
-        (
-            "--restart USLUGA",
-            "uruchom usługę ponownie (brama, panel, komputer, aktualizacje, wektory)".to_owned(),
-        ),
-        (
-            "--stop",
-            "zatrzymaj nadzorcę i usługi; autostart nie uruchomi ich, aż do `jarvo up`".to_owned(),
-        ),
-        (
-            "--wznow",
-            "zdejmij znacznik zatrzymania (po `jarvo down`) i uruchom nadzorcę".to_owned(),
-        ),
-    ];
-    let action_max_length = akcje
-        .iter()
-        .map(|(naglowek, _)| dlugosc(naglowek) + 2)
-        .max()
-        .unwrap_or(0);
-    let max_help_position = (szerokosc as isize - 20).clamp(4, 24) as usize;
-    let help_position = (action_max_length + 2).min(max_help_position);
-    let help_width = szerokosc.saturating_sub(help_position).max(11);
-    let action_width = help_position.saturating_sub(4);
-    let mut wynik = String::new();
-    for (naglowek, opis) in akcje {
-        let dl_naglowka = dlugosc(naglowek);
-        let wciecie_pierwsze = if dl_naglowka <= action_width {
-            wynik.push_str("  ");
-            wynik.push_str(naglowek);
-            wynik.push_str(&" ".repeat(action_width - dl_naglowka));
-            wynik.push_str("  ");
-            0
-        } else {
-            wynik.push_str("  ");
-            wynik.push_str(naglowek);
-            wynik.push('\n');
-            help_position
-        };
-        let linie = zawijaj(&opis, help_width, "", "");
-        if let Some((pierwsza, reszta)) = linie.split_first() {
-            wynik.push_str(&" ".repeat(wciecie_pierwsze));
-            wynik.push_str(pierwsza);
-            wynik.push('\n');
-            for linia in reszta {
-                wynik.push_str(&" ".repeat(help_position));
-                wynik.push_str(linia);
-                wynik.push('\n');
-            }
-        }
-    }
-    wynik
-}
-
-fn pomoc_tekst(z: &dyn GlowneZaleznosci, kolumny: usize) -> String {
-    let szerokosc = kolumny.saturating_sub(2);
-    let usage = uzycie_tekst(z, kolumny);
-    let opis = zawijaj(OPIS, szerokosc.max(11), "", "").join("\n");
-    let akcje = formatuj_akcje(z, szerokosc);
-    let mut tekst = format!("{usage}\n\n{opis}\n\n{}:\n{akcje}", z.tlumacz("options"));
-    if tekst.ends_with('\n') {
-        tekst.pop();
-    }
-    tekst
-}
-
-fn pomoz_tekst(z: &dyn GlowneZaleznosci) -> String {
-    pomoc_tekst(z, z.szerokosc_terminala())
-}
-
-fn blad_argparse(z: &dyn GlowneZaleznosci, wiadomosc: &str) -> String {
-    let usage = uzycie_tekst(z, z.szerokosc_terminala());
-    let szablon = z.tlumacz("%(prog)s: error: %(message)s\n");
-    let linia = szablon.replace("%(prog)s", PROGRAM).replace("%(message)s", wiadomosc);
-    format!("{usage}\n{}", linia.trim_end_matches('\n'))
-}
-
-fn wiadomosc_argumentu(z: &dyn GlowneZaleznosci, nazwa: &str, wiadomosc: &str) -> String {
-    z.tlumacz("argument %(argument_name)s: %(message)s")
-        .replace("%(argument_name)s", nazwa)
-        .replace("%(message)s", wiadomosc)
-}
-
-fn wiadomosc_ignorowanego_argumentu(z: &dyn GlowneZaleznosci, wartosc: &str) -> String {
-    z.tlumacz("ignored explicit argument %r")
-        .replace("%r", &system::repr_napisu(wartosc))
-}
-
-fn wyglada_na_opcje(arg: &str) -> bool {
-    if !arg.starts_with('-') || arg == "-" {
-        return false;
-    }
-    if arg.len() > 1 && arg[1..].chars().all(|z| z.is_ascii_digit() || z == '.') {
-        return false;
-    }
-    true
-}
-
-fn dopasuj_dluga(opcja: &str) -> Result<&'static str, Vec<&'static str>> {
-    const DLUGIE: [&str; 5] = ["--help", "--status", "--restart", "--stop", "--wznow"];
-    if let Some(dokladna) = DLUGIE.iter().find(|o| **o == opcja) {
-        return Ok(dokladna);
-    }
-    let pasujace: Vec<&'static str> = DLUGIE.iter().copied().filter(|o| o.starts_with(opcja)).collect();
-    match pasujace.len() {
-        1 => Ok(pasujace[0]),
-        0 => Err(Vec::new()),
-        _ => Err(pasujace),
-    }
-}
-
-fn parsuj_argumenty(argv: &[String], z: &dyn GlowneZaleznosci) -> WynikParsowania {
-    let mut akcja: Option<Akcja> = None;
-    let mut grupa: Option<&'static str> = None;
-    let mut extras: Vec<String> = Vec::new();
-    let mut po_kresce = false;
-    let mut i = 0usize;
-    while i < argv.len() {
-        let arg = argv[i].as_str();
-        i += 1;
-        if po_kresce {
-            extras.push(arg.to_owned());
-            continue;
-        }
-        if arg == "--" {
-            po_kresce = true;
-            continue;
-        }
-        if let Some(w) = arg.strip_prefix("-h=") {
-            let wiadomosc = wiadomosc_argumentu(z, "-h/--help", &wiadomosc_ignorowanego_argumentu(z, w));
-            return WynikParsowania::Wyjscie {
-                tekst: blad_argparse(z, &wiadomosc),
-                blad: true,
-                kod: 2,
-            };
-        }
-        if arg.starts_with("-h") && !arg.starts_with("--") {
-            return WynikParsowania::Wyjscie {
-                tekst: pomoz_tekst(z),
-                blad: false,
-                kod: 0,
-            };
-        }
-        if !arg.starts_with("--") {
-            extras.push(arg.to_owned());
-            continue;
-        }
-        let (opcja, wartosc_wprost) = match arg.split_once('=') {
-            Some((o, w)) => (o, Some(w)),
-            None => (arg, None),
-        };
-        let opcja = match dopasuj_dluga(opcja) {
-            Ok(o) => o,
-            Err(pasujace) if pasujace.is_empty() => {
-                extras.push(arg.to_owned());
-                continue;
-            }
-            Err(pasujace) => {
-                let szablon = z.tlumacz("ambiguous option: %(option)s could match %(matches)s");
-                let pasujace_tekst = pasujace.join(", ");
-                let wiadomosc = szablon
-                    .replace("%(option)s", opcja)
-                    .replace("%(matches)s", pasujace_tekst.as_str());
-                return WynikParsowania::Wyjscie {
-                    tekst: blad_argparse(z, &wiadomosc),
-                    blad: true,
-                    kod: 2,
-                };
-            }
-        };
-        if opcja == "--help" {
-            if let Some(w) = wartosc_wprost {
-                let wiadomosc = wiadomosc_argumentu(z, "-h/--help", &wiadomosc_ignorowanego_argumentu(z, w));
-                return WynikParsowania::Wyjscie {
-                    tekst: blad_argparse(z, &wiadomosc),
-                    blad: true,
-                    kod: 2,
-                };
-            }
-            return WynikParsowania::Wyjscie {
-                tekst: pomoz_tekst(z),
-                blad: false,
-                kod: 0,
-            };
-        }
-        if opcja != "--restart"
-            && let Some(w) = wartosc_wprost
-        {
-            let wiadomosc = wiadomosc_argumentu(z, opcja, &wiadomosc_ignorowanego_argumentu(z, w));
-            return WynikParsowania::Wyjscie {
-                tekst: blad_argparse(z, &wiadomosc),
-                blad: true,
-                kod: 2,
-            };
-        }
-        let wartosc_restart = if opcja == "--restart" {
-            Some(match wartosc_wprost {
-                Some(w) => w.to_owned(),
-                None => match argv.get(i) {
-                    Some(w) if !wyglada_na_opcje(w) => {
-                        i += 1;
-                        w.clone()
-                    }
-                    _ => {
-                        let wiadomosc = wiadomosc_argumentu(z, "--restart", &z.tlumacz("expected one argument"));
-                        return WynikParsowania::Wyjscie {
-                            tekst: blad_argparse(z, &wiadomosc),
-                            blad: true,
-                            kod: 2,
-                        };
-                    }
-                },
-            })
-        } else {
-            None
-        };
-        if let Some(poprzednia) = grupa
-            && poprzednia != opcja
-        {
-            let powod = z.tlumacz("not allowed with argument %s").replace("%s", poprzednia);
-            let wiadomosc = wiadomosc_argumentu(z, opcja, &powod);
-            return WynikParsowania::Wyjscie {
-                tekst: blad_argparse(z, &wiadomosc),
-                blad: true,
-                kod: 2,
-            };
-        }
-        grupa = Some(opcja);
-        match opcja {
-            "--status" => akcja = Some(Akcja::Status),
-            "--stop" => akcja = Some(Akcja::Stop),
-            "--wznow" => akcja = Some(Akcja::Wznow),
-            "--restart" => {
-                if let Some(wartosc) = wartosc_restart {
-                    akcja = Some(Akcja::Restart(wartosc));
-                }
-            }
-            _ => {}
-        }
-    }
-    if !extras.is_empty() {
-        let szablon = z.tlumacz("unrecognized arguments: %s");
-        let extras_tekst = extras.join(" ");
-        let wiadomosc = szablon.replace("%s", extras_tekst.as_str());
-        return WynikParsowania::Wyjscie {
-            tekst: blad_argparse(z, &wiadomosc),
-            blad: true,
-            kod: 2,
-        };
-    }
-    WynikParsowania::Akcja(akcja.unwrap_or(Akcja::Serwis))
-}
-
-fn stop_z_polecenia(u: &Uklad, z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerwanie) -> i32 {
-    let powod = "jarvo serwis --stop";
-    let klient = match z.polacz(u, 15.0) {
-        Ok(k) => Some(k),
-        Err(e) if czy_nie_dziala(&e) => None,
-        Err(e) if czy_blad_nadzorcy(&e) => {
-            z.wypisz(&tekst_bledu(&e), true);
-            return 1;
-        }
-        Err(e) => {
-            z.wypisz(&blad_py_string(&e), true);
-            return 1;
-        }
-    };
-    let odp = match klient {
-        Some(k) => match k.stop(CZAS_ZATRZYMANIA + 10.0, powod) {
-            Ok(odp) => Some(odp),
-            Err(e) if czy_nie_dziala(&e) => None,
-            Err(e) if czy_blad_nadzorcy(&e) => {
-                z.wypisz(&tekst_bledu(&e), true);
-                return 1;
-            }
-            Err(e) => {
-                z.wypisz(&blad_py_string(&e), true);
-                return 1;
-            }
-        },
-        None => None,
-    };
-    let trwale = odp.as_ref().and_then(|o| o.get("trwale")).is_some_and(prawdziwa);
-    if (odp.is_none() || !trwale)
-        && let Err(e) = oznacz_zatrzymanie(u, powod)
-    {
-        z.wypisz(
-            &format!(
-                "Nie zapisałem znacznika zatrzymania ({}): autostart może uruchomić serwis znowu.",
-                blad_py_string(&e)
-            ),
-            true,
-        );
-        return 1;
-    }
-    let _ = przerwanie;
-    z.wypisz(
-        &format!(
-            "{} Autostart go nie uruchomi, aż do `jarvo up` albo `jarvo serwis --wznow`.",
-            if odp.is_none() {
-                "Nadzorca Jarva nie działał."
-            } else {
-                "Nadzorca Jarva zatrzymany."
-            }
-        ),
-        false,
-    );
-    0
-}
-
-/// `jarvo serwis`: nadzorca na pierwszym planie albo polecenia do działającego nadzorcy.
-pub fn main(argv: &[String], z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerwanie) -> i32 {
-    main_z_wynikiem(argv, z, przerwanie).kod
-}
-
-/// Wynik `main` z informacją o `SystemExit` z argparse (pomoc i błędy argumentów).
-pub fn main_z_wynikiem(argv: &[String], z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerwanie) -> WynikMain {
-    let akcja = match parsuj_argumenty(argv, z) {
-        WynikParsowania::Akcja(a) => a,
-        WynikParsowania::Wyjscie { tekst, blad, kod } => {
-            z.wypisz(&tekst, blad);
-            return WynikMain { kod, wyjscie: true };
-        }
-    };
-    WynikMain {
-        kod: wykonaj_main(akcja, z, przerwanie),
-        wyjscie: false,
-    }
-}
-
-fn wykonaj_main(akcja: Akcja, z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerwanie) -> i32 {
-    let u = match z.uklad() {
-        Ok(u) => u,
-        Err(e) => {
-            z.wypisz(&tekst_bledu(&e), true);
-            return 1;
-        }
-    };
-    match akcja {
-        Akcja::Status | Akcja::Restart(_) => {
-            let klient = match z.polacz(&u, 15.0) {
-                Ok(k) => k,
-                Err(e) => {
-                    z.wypisz(&tekst_bledu(&e), true);
-                    if czy_nie_dziala(&e) && zatrzymany(&u) {
-                        z.wypisz(&komunikat_zatrzymany(&u), true);
-                    }
-                    return 1;
-                }
-            };
-            match akcja {
-                Akcja::Status => match klient.status() {
-                    Ok(stan) => {
-                        let tekst = serde_json::to_string_pretty(&stan).unwrap_or_else(|_| "null".to_owned());
-                        z.wypisz(&tekst, false);
-                        0
-                    }
-                    Err(e) => {
-                        z.wypisz(&tekst_bledu(&e), true);
-                        if czy_nie_dziala(&e) && zatrzymany(&u) {
-                            z.wypisz(&komunikat_zatrzymany(&u), true);
-                        }
-                        1
-                    }
-                },
-                Akcja::Restart(nazwa) => match klient.restart(&nazwa) {
-                    Ok(_) => {
-                        z.wypisz(&format!("{nazwa}: restart zlecony."), false);
-                        0
-                    }
-                    Err(e) => {
-                        z.wypisz(&tekst_bledu(&e), true);
-                        if czy_nie_dziala(&e) && zatrzymany(&u) {
-                            z.wypisz(&komunikat_zatrzymany(&u), true);
-                        }
-                        1
-                    }
-                },
-                _ => 0,
-            }
-        }
-        Akcja::Stop => stop_z_polecenia(&u, z, przerwanie),
-        Akcja::Wznow | Akcja::Serwis => {
-            let wznow = akcja == Akcja::Wznow;
-            if wznow {
-                if let Err(e) = zdejmij_zatrzymanie(&u, przerwanie) {
-                    z.wypisz(
-                        &format!(
-                            "Nie zdjąłem znacznika zatrzymania {}: {}",
-                            plik_zatrzymania(&u).display(),
-                            blad_py_string(&e)
-                        ),
-                        true,
-                    );
-                    return 1;
-                }
-            } else if zatrzymany(&u) {
-                z.wypisz(&komunikat_zatrzymany(&u), false);
-                return 0;
-            }
-            match zajety(&u, przerwanie) {
-                Ok(true) => {
-                    z.wypisz(&komunikat_juz_dziala(&u), true);
-                    return 1;
-                }
-                Ok(false) => {}
-                Err(e) => {
-                    z.wypisz(&tekst_bledu(&e), true);
-                    return 1;
-                }
-            }
-            let env = match z.srodowisko(&u) {
-                Ok(e) => e,
-                Err(e) => {
-                    z.wypisz(&tekst_bledu(&e), true);
-                    return 1;
-                }
-            };
-            let uslugi = match z.uslugi_jarva(&u, &env) {
-                Ok(u) => u,
-                Err(e) => {
-                    z.wypisz(&tekst_bledu(&e), true);
-                    return 1;
-                }
-            };
-            match z.uruchom_serwis(&u, &env, uslugi) {
-                Ok(kod) => kod,
-                Err(e) => {
-                    z.wypisz(&tekst_bledu(&e), true);
-                    1
-                }
-            }
-        }
-    }
 }
 
 /// Zależności `zrestartuj_brame`.
@@ -6108,18 +5225,6 @@ mod testy {
             Ok(Vec::new())
         }
 
-        fn instalator_stan_serwisu(&self, _u: &Uklad) -> Result<(Option<Value>, String), Blad> {
-            Ok((None, "nie działa".to_owned()))
-        }
-
-        fn instalator_usluga_nadzorcy(&self, _stan: &Value, _nazwa: &str) -> Result<Value, Blad> {
-            Ok(serde_json::json!({}))
-        }
-
-        fn instalator_czekaj_na_tury(&self, _u: &Uklad) -> Result<(), Blad> {
-            Ok(())
-        }
-
         fn znacznik_planowanego_stopu(
             &self,
             _python: &Path,
@@ -6127,14 +5232,6 @@ mod testy {
             _pidy: &[i64],
         ) -> Result<(), Blad> {
             Ok(())
-        }
-
-        fn srodowisko_jarva(&self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
-            Ok(Vec::new())
-        }
-
-        fn uklad_z_otoczenia(&self) -> Result<Uklad, Blad> {
-            Ok(Uklad::z_pol(std::array::from_fn(|_| PathBuf::new())))
         }
     }
 
@@ -6722,7 +5819,6 @@ mod testy {
         let blad = nadzorca_test(&u, vec![Usluga::nowa("Zle", Vec::new())], cfg.clone()).unwrap_err();
         assert!(tekst_bledu(&blad).contains("zła nazwa usługi 'Zle'"));
         let n = nadzorca_test(&u, vec![Usluga::nowa("a", Vec::new())], cfg).unwrap();
-        assert_eq!(n.nazwy(), &["a".to_owned()]);
         let blad = n.restart("nie-ma").unwrap_err();
         assert!(tekst_bledu(&blad).contains("Nie ma usługi 'nie-ma'"));
         let odp = n.obsluz(serde_json::json!({"polecenie": "status"})).unwrap();
@@ -6838,6 +5934,54 @@ mod testy {
         }
     }
 
+    /// Druga strona kanału, która na każdy odczyt daje `odpowiedz`, a na końcu powitanie.
+    struct DrugaStrona(Vec<u8>, Mutex<bool>);
+
+    impl Polaczenie for DrugaStrona {
+        fn send_bytes(&self, _dane: &[u8]) -> Result<(), BladPol> {
+            Ok(())
+        }
+
+        fn recv_bytes(&self, _maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
+            let drugi = std::mem::replace(&mut *self.1.lock().unwrap(), true);
+            Ok(if drugi { WELCOME.to_vec() } else { self.0.clone() })
+        }
+
+        fn poll(&self, _timeout: f64) -> Result<bool, BladPol> {
+            Ok(true)
+        }
+
+        fn close(&self) -> Result<(), BladPol> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn kanal_przyjmuje_tylko_sha256() {
+        let klucz = b"klucz";
+        let strona = |dane: Vec<u8>| {
+            let koniec = Instant::now() + Duration::from_secs(5);
+            ZLimitem::nowy(Box::new(DrugaStrona(dane, Mutex::new(false))), koniec)
+        };
+        for (prefiks, wpuszcza) in [("{sha256}", true), ("", false), ("{md5}", false)] {
+            let wyzwanie = [CHALLENGE, prefiks.as_bytes(), &[7; 40]].concat();
+            let wynik = answer_challenge(&strona(wyzwanie), klucz);
+            assert_eq!(wynik.is_ok(), wpuszcza, "wyzwanie {prefiks}");
+            assert!(wpuszcza || matches!(wynik, Err(BladPol::Uwierzytelnienie)));
+
+            let kanal = FakeKanal {
+                klucz: klucz.to_vec(),
+                odpowiedz: Value::Null,
+                zadanie: Arc::default(),
+            };
+            let podpis = hmac_sha256(klucz, &[b"{sha256}".as_slice(), &[0; 40]].concat());
+            let odpowiedz = [prefiks.as_bytes(), podpis.as_slice()].concat();
+            let wynik = deliver_challenge(&strona(odpowiedz), klucz, &kanal);
+            assert_eq!(wynik.is_ok(), wpuszcza, "odpowiedź {prefiks}");
+            assert!(wpuszcza || matches!(wynik, Err(BladPol::Uwierzytelnienie)));
+        }
+    }
+
     struct FakeKanal {
         klucz: Vec<u8>,
         odpowiedz: Value,
@@ -6896,158 +6040,6 @@ mod testy {
         assert!(tekst_bledu(&blad).contains("Nie ma usługi"));
     }
 
-    struct KlientApiTest {
-        status: Value,
-        restart: Mutex<Vec<String>>,
-        stop: Mutex<Vec<(f64, String)>>,
-        trwale: bool,
-    }
-
-    impl KlientApi for KlientApiTest {
-        fn status(&self) -> Result<Value, Blad> {
-            Ok(self.status.clone())
-        }
-
-        fn restart(&self, nazwa: &str) -> Result<Value, Blad> {
-            self.restart.lock().unwrap().push(nazwa.to_owned());
-            Ok(serde_json::json!({"ok": true}))
-        }
-
-        fn stop(&self, czekaj: f64, powod: &str) -> Result<Value, Blad> {
-            self.stop.lock().unwrap().push((czekaj, powod.to_owned()));
-            Ok(serde_json::json!({"ok": true, "trwale": self.trwale}))
-        }
-    }
-
-    struct GlowneTest {
-        u: Uklad,
-        polacz: Result<(), Blad>,
-        wypisane: Mutex<Vec<(bool, String)>>,
-        uruchomione: Mutex<u32>,
-        klient: Mutex<Option<Box<dyn KlientApi>>>,
-    }
-
-    impl GlowneZaleznosci for GlowneTest {
-        fn uklad(&self) -> Result<Uklad, Blad> {
-            Ok(self.u.clone())
-        }
-
-        fn wypisz(&self, tekst: &str, blad: bool) {
-            self.wypisane.lock().unwrap().push((blad, tekst.to_owned()));
-        }
-
-        fn polacz(&self, _u: &Uklad, _limit: f64) -> Result<Box<dyn KlientApi>, Blad> {
-            match &self.polacz {
-                Ok(()) => Ok(self.klient.lock().unwrap().take().unwrap()),
-                Err(e) => {
-                    let rodzaj = match e {
-                        Blad::Komunikat { rodzaj, .. } => *rodzaj,
-                        _ => Rodzaj::Nadzorca,
-                    };
-                    Err(Blad::komunikat(rodzaj, tekst_bledu(e)))
-                }
-            }
-        }
-
-        fn srodowisko(&self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
-            Ok(Vec::new())
-        }
-
-        fn uslugi_jarva(&self, _u: &Uklad, _env: &[(String, String)]) -> Result<Vec<Usluga>, Blad> {
-            Ok(Vec::new())
-        }
-
-        fn uruchom_serwis(&self, _u: &Uklad, _env: &[(String, String)], _uslugi: Vec<Usluga>) -> Result<i32, Blad> {
-            *self.uruchomione.lock().unwrap() += 1;
-            Ok(0)
-        }
-    }
-
-    #[test]
-    fn main_przy_znaczniku_status_bez_nadzorcy_i_stop() {
-        let t = Katalog::nowy();
-        let u = uklad_t(&t);
-        oznacz_zatrzymanie(&u, "jarvo down").unwrap();
-        let glowne = GlowneTest {
-            u: u.clone(),
-            polacz: Err(blad_nie_dziala("Nadzorca Jarva nie działa")),
-            wypisane: Mutex::new(Vec::new()),
-            uruchomione: Mutex::new(0),
-            klient: Mutex::new(None),
-        };
-        assert_eq!(main(&[], &glowne, &BezPrzerwania), 0);
-        {
-            let wypisane = glowne.wypisane.lock().unwrap();
-            assert!(wypisane[0].1.contains("zatrzymany (jarvo down"));
-            assert!(wypisane[0].1.contains("jarvo up"));
-        }
-        assert_eq!(main(&["--status".to_owned()], &glowne, &BezPrzerwania), 1);
-        {
-            let wypisane = glowne.wypisane.lock().unwrap();
-            assert!(wypisane.iter().any(|(b, t)| *b && t.contains("jarvo up")));
-        }
-        assert_eq!(main(&["--wznow".to_owned()], &glowne, &BezPrzerwania), 0);
-        assert!(!zatrzymany(&u));
-        let glowne2 = GlowneTest {
-            u: u.clone(),
-            polacz: Err(blad_nie_dziala("Nadzorca Jarva nie działa")),
-            wypisane: Mutex::new(Vec::new()),
-            uruchomione: Mutex::new(0),
-            klient: Mutex::new(None),
-        };
-        assert_eq!(main(&["--stop".to_owned()], &glowne2, &BezPrzerwania), 0);
-        assert!(zatrzymany(&u));
-        {
-            let wypisane = glowne2.wypisane.lock().unwrap();
-            assert!(wypisane.iter().any(|(_, t)| t.contains("nie działał")));
-        }
-    }
-
-    #[test]
-    fn main_status_i_restart_z_klientem() {
-        let t = Katalog::nowy();
-        let u = uklad_t(&t);
-        let klient = KlientApiTest {
-            status: serde_json::json!({"nadzorca": {"pid": 1}}),
-            restart: Mutex::new(Vec::new()),
-            stop: Mutex::new(Vec::new()),
-            trwale: true,
-        };
-        let glowne = GlowneTest {
-            u: u.clone(),
-            polacz: Ok(()),
-            wypisane: Mutex::new(Vec::new()),
-            uruchomione: Mutex::new(0),
-            klient: Mutex::new(Some(Box::new(klient))),
-        };
-        assert_eq!(main(&["--status".to_owned()], &glowne, &BezPrzerwania), 0);
-        {
-            let wypisane = glowne.wypisane.lock().unwrap();
-            assert!(wypisane[0].1.contains("\"pid\": 1"));
-        }
-        let klient = KlientApiTest {
-            status: serde_json::json!({}),
-            restart: Mutex::new(Vec::new()),
-            stop: Mutex::new(Vec::new()),
-            trwale: true,
-        };
-        let glowne2 = GlowneTest {
-            u,
-            polacz: Ok(()),
-            wypisane: Mutex::new(Vec::new()),
-            uruchomione: Mutex::new(0),
-            klient: Mutex::new(Some(Box::new(klient))),
-        };
-        assert_eq!(
-            main(&["--restart".to_owned(), "a".to_owned()], &glowne2, &BezPrzerwania),
-            0
-        );
-        {
-            let wypisane = glowne2.wypisane.lock().unwrap();
-            assert!(wypisane[0].1.contains("a: restart zlecony."));
-        }
-    }
-
     struct RestartTest {
         stan: Option<Value>,
         gotowa: bool,
@@ -7098,120 +6090,5 @@ mod testy {
         assert_eq!(zrestartuj_brame_z(&u, &r).unwrap(), "bez_nadzorcy");
         r.gotowa = false;
         assert_eq!(zrestartuj_brame_z(&u, &r).unwrap(), "nie_dziala");
-    }
-
-    #[test]
-    fn parser_help_bledy_i_restart() {
-        let t = Katalog::nowy();
-        let u = uklad_t(&t);
-        let glowne = GlowneTest {
-            u,
-            polacz: Err(blad_nie_dziala("brak")),
-            wypisane: Mutex::new(Vec::new()),
-            uruchomione: Mutex::new(0),
-            klient: Mutex::new(None),
-        };
-        match parsuj_argumenty(&["--help".to_owned()], &glowne) {
-            WynikParsowania::Wyjscie { tekst, blad, kod } => {
-                assert!(!blad);
-                assert_eq!(kod, 0);
-                assert!(tekst.starts_with("usage: jarvo serwis"));
-                assert!(tekst.contains("--restart USLUGA"));
-            }
-            _ => panic!("oczekiwano pomocy"),
-        }
-        match parsuj_argumenty(&["-hx".to_owned()], &glowne) {
-            WynikParsowania::Wyjscie { blad, kod, .. } => {
-                assert!(!blad);
-                assert_eq!(kod, 0);
-            }
-            _ => panic!("oczekiwano pomocy"),
-        }
-        match parsuj_argumenty(&["-h=x".to_owned()], &glowne) {
-            WynikParsowania::Wyjscie { tekst, blad, kod } => {
-                assert!(blad);
-                assert_eq!(kod, 2);
-                assert!(tekst.contains("argument -h/--help: ignored explicit argument 'x'"));
-            }
-            _ => panic!("oczekiwano błędu"),
-        }
-        match parsuj_argumenty(&["--status".to_owned(), "--stop".to_owned()], &glowne) {
-            WynikParsowania::Wyjscie { tekst, blad, kod } => {
-                assert!(blad);
-                assert_eq!(kod, 2);
-                assert!(tekst.contains("argument --stop: not allowed with argument --status"));
-            }
-            _ => panic!("oczekiwano błędu"),
-        }
-        match parsuj_argumenty(&["--restart".to_owned()], &glowne) {
-            WynikParsowania::Wyjscie { tekst, blad, kod } => {
-                assert!(blad);
-                assert_eq!(kod, 2);
-                assert!(tekst.contains("argument --restart: expected one argument"));
-            }
-            _ => panic!("oczekiwano błędu"),
-        }
-        match parsuj_argumenty(&["--s".to_owned()], &glowne) {
-            WynikParsowania::Wyjscie { tekst, blad, kod } => {
-                assert!(blad);
-                assert_eq!(kod, 2);
-                assert!(tekst.contains("ambiguous option: --s could match --status, --stop"));
-            }
-            _ => panic!("oczekiwano błędu"),
-        }
-        match parsuj_argumenty(&["--restart=-5".to_owned()], &glowne) {
-            WynikParsowania::Akcja(Akcja::Restart(wartosc)) => assert_eq!(wartosc, "-5"),
-            _ => panic!("oczekiwano restartu"),
-        }
-    }
-
-    #[test]
-    fn pomoc_zawija_wedlug_kolumn() {
-        let t = Katalog::nowy();
-        let glowne = GlowneTest {
-            u: uklad_t(&t),
-            polacz: Err(blad_nie_dziala("brak")),
-            wypisane: Mutex::new(Vec::new()),
-            uruchomione: Mutex::new(0),
-            klient: Mutex::new(None),
-        };
-        let waska = pomoc_tekst(&glowne, 40);
-        assert!(waska.starts_with(
-            "usage: jarvo serwis [-h] [--status |\n                    --restart USLUGA |\n                    --stop | --wznow]\n\n"
-        ));
-        assert!(waska.contains("  --restart USLUGA\n                  uruchom usługę\n"));
-        let szeroka = pomoc_tekst(&glowne, 100);
-        assert!(szeroka.contains(
-            "Nadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva, restart po awarii, logi i\nstan dla `jarvo status`.\n"
-        ));
-        assert!(
-            szeroka.contains(
-                "  --restart USLUGA  uruchom usługę ponownie (brama, panel, komputer, aktualizacje, wektory)\n"
-            )
-        );
-        assert_eq!(
-            pomoc_tekst(&glowne, 80),
-            concat!(
-                "usage: jarvo serwis [-h] [--status | --restart USLUGA | --stop | --wznow]\n",
-                "\n",
-                "Nadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva,\n",
-                "restart po awarii, logi i stan dla `jarvo status`.\n",
-                "\n",
-                "options:\n",
-                "  -h, --help        show this help message and exit\n",
-                "  --status          stan działającego nadzorcy (JSON)\n",
-                "  --restart USLUGA  uruchom usługę ponownie (brama, panel, komputer,\n",
-                "                    aktualizacje, wektory)\n",
-                "  --stop            zatrzymaj nadzorcę i usługi; autostart nie uruchomi ich,\n",
-                "                    aż do `jarvo up`\n",
-                "  --wznow           zdejmij znacznik zatrzymania (po `jarvo down`) i uruchom\n",
-                "                    nadzorcę",
-            )
-        );
-        assert_eq!(uzycie_tekst(&glowne, 40).lines().count(), 3);
-        assert_eq!(
-            uzycie_tekst(&glowne, 100),
-            "usage: jarvo serwis [-h] [--status | --restart USLUGA | --stop | --wznow]"
-        );
     }
 }

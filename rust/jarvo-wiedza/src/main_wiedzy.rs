@@ -6,7 +6,7 @@
 //! skrzyni `jarvo_skarbiec` (graf przez `crate::panel`). Model jest wołany wyłącznie przez
 //! przekazany styk `hermes("model", [system, user, max_tokens])` na wątku wołającego.
 
-pub(crate) use jarvo_fundament::wspolne::{poczatek_niedomknietego_napisu, str_or_empty};
+pub(crate) use jarvo_fundament::wspolne::str_or_empty;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -15,7 +15,7 @@ use std::sync::mpsc;
 use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::json::{dumps, parsuj, parsuj_json_pythona, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system::{self, py_split, py_strip};
@@ -157,91 +157,7 @@ fn lapany_ocena(e: &Blad) -> bool {
     }
 }
 
-// ------------------------------------------------------------------------------------------------ JSON i model
-
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
-}
-
-fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
-    let pelny = e.to_string();
-    let ogon = format!(" at line {} column {}", e.line(), e.column());
-    let kod = pelny.strip_suffix(&ogon).unwrap_or(&pelny);
-    let koniec = tekst.chars().count();
-    let pozycja = pozycja_bledu(tekst, e.line(), e.column());
-    let ostatni = tekst.trim_end().chars().last();
-    let (komunikat, pozycja): (String, usize) = match kod {
-        "expected value" | "expected ident" | "invalid number" | "number out of range" => {
-            ("Expecting value".to_owned(), pozycja)
-        }
-        "key must be a string" | "expected `\"`" => {
-            ("Expecting property name enclosed in double quotes".to_owned(), pozycja)
-        }
-        "expected `:`" => ("Expecting ':' delimiter".to_owned(), pozycja),
-        "expected `,` or `}`" | "expected `,` or `]`" => ("Expecting ',' delimiter".to_owned(), pozycja),
-        "trailing characters" => ("Extra data".to_owned(), pozycja),
-        "trailing comma" => {
-            let znak = tekst.chars().nth(pozycja);
-            let komunikat = match znak {
-                Some(']') => "Illegal trailing comma before end of array",
-                _ => "Illegal trailing comma before end of object",
-            };
-            (komunikat.to_owned(), pozycja)
-        }
-        "invalid escape" => ("Invalid \\escape".to_owned(), pozycja),
-        "control character (\\u0000-\\u001F) found while parsing a string" => {
-            ("Invalid control character at".to_owned(), pozycja)
-        }
-        "EOF while parsing a string" => (
-            "Unterminated string starting at".to_owned(),
-            poczatek_niedomknietego_napisu(tekst),
-        ),
-        "EOF while parsing a value" => ("Expecting value".to_owned(), koniec),
-        "EOF while parsing a list" => {
-            let komunikat = match ostatni {
-                Some('[' | ',') => "Expecting value",
-                _ => "Expecting ',' delimiter",
-            };
-            (komunikat.to_owned(), koniec)
-        }
-        "EOF while parsing an object" => {
-            let komunikat = match ostatni {
-                Some('{') | Some(',') => "Expecting property name enclosed in double quotes",
-                Some(':') => "Expecting value",
-                Some('"') => "Expecting ':' delimiter",
-                _ => "Expecting ',' delimiter",
-            };
-            (komunikat.to_owned(), koniec)
-        }
-        _ => (kod.to_owned(), pozycja),
-    };
-    Blad::Json {
-        komunikat,
-        dokument: tekst.to_owned(),
-        pozycja,
-    }
-}
-
-fn parsuj_json_pythona(tekst: &str) -> Result<Value, Blad> {
-    if tekst.starts_with('\u{feff}') {
-        return Err(Blad::Json {
-            komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),
-            dokument: tekst.to_owned(),
-            pozycja: 0,
-        });
-    }
-    serde_json::from_str(tekst).map_err(|e| blad_json_pythona(e, tekst))
-}
+// ------------------------------------------------------------------------------------------------ model
 
 fn wywolaj_model(system_tekst: &str, user: &str, max_tokens: u64, hermes: &crate::Hermes<'_>) -> Result<String, Blad> {
     let wynik = hermes("model", json!([system_tekst, user, max_tokens]))?;
@@ -1098,35 +1014,9 @@ fn cmd_zasiej(sk: &Skarbiec, o: &Opcje) -> Result<i32, Blad> {
     let mut ix = Indeks::nowy(sk.clone())?;
     let wynik = (|| -> Result<i32, Blad> {
         let mut ostrzezenia = |t: &str| eprintln!("{t}");
-        ix.odswiez(true, &mut ostrzezenia)?;
-        let n = indeks::zbuduj_index(sk, &mut ix)?;
-        let _ = indeks::odswiez_listy_hubow(sk, &mut ix)?;
-        ix.odswiez(false, &mut ostrzezenia)?;
+        let podsumowanie = crate::zasiew::zaindeksuj(sk, &mut ix, &r, &mut ostrzezenia)?;
         crate::doslownie::odswiez(ix.baza()?, &sk.stan, true);
-        let _ = sk.punkt_zapisu("zasiew skarbca: indeks");
-        let archiwum = lista_napisow(r.get("archiwum"));
-        let archiwum_tekst = if archiwum.is_empty() {
-            "nic".to_owned()
-        } else {
-            archiwum.join(", ")
-        };
-        println!(
-            "✓ zasiew: {} hubów folderów, {} hubów agentów, {} skilli zmienionych, {} docs, księga błędów {} nowych albo wymienionych, tożsamość {} notatek, pamięć {} nowych wpisów, do archiwum: {}, indeks {} notatek, git: {}",
-            wartosc_str(r.get("huby")),
-            wartosc_str(r.get("agenci")),
-            wartosc_str(r.get("skille")),
-            wartosc_str(r.get("docs")),
-            wartosc_str(r.get("bledy")),
-            wartosc_str(r.get("tozsamosc")),
-            wartosc_str(r.get("pamiec")),
-            archiwum_tekst,
-            n,
-            if r.get("git").is_some_and(prawdziwa) {
-                "tak"
-            } else {
-                "nie"
-            }
-        );
+        println!("{podsumowanie}");
         let klient = KlientWektorow::nowy(&sk.stan, Some(WEKTORY_CZAS_ZAPISU_S));
         let w = ix.odswiez_wektory(&klient, None, 0.0)?;
         println!("{}", indeks::opis_wektorow(&w));
@@ -1772,8 +1662,8 @@ pub fn uruchom(argv: &[String], hermes: &crate::Hermes<'_>) -> Result<i32, Blad>
 #[cfg(test)]
 mod testy_zamka {
     use super::*;
-    use std::fs;
     use jarvo_fundament::testowe::Katalog;
+    use std::fs;
 
     #[test]
     fn zasiew_i_indeks_nie_pisza_obok_kompilacji() {
@@ -1784,7 +1674,14 @@ mod testy_zamka {
         let mut kompilacja = Blokada::nowa(&stan, 0.0);
         assert!(kompilacja.wez().unwrap());
         let mut ruszylo = false;
-        assert_eq!(pod_zamkiem(&sk, 0.0, || { ruszylo = true; Ok(0) }).unwrap(), 1);
+        assert_eq!(
+            pod_zamkiem(&sk, 0.0, || {
+                ruszylo = true;
+                Ok(0)
+            })
+            .unwrap(),
+            1
+        );
         assert!(!ruszylo, "polecenie nie rusza, gdy skarbiec trzyma kompilacja");
         kompilacja.zwolnij().unwrap();
         assert_eq!(pod_zamkiem(&sk, 0.0, || Ok(7)).unwrap(), 7);

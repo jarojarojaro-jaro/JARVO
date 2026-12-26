@@ -1,7 +1,8 @@
 //! Pomocnicze kroki instalacji floty: scalanie configu hosta i sekretów, model wybrany w panelu, włączanie
 //! wtyczki, ustawienia profili i motywy „Fosfor”.
 
-use jarvo_build::fleet::MODEL_FAMILIES;
+use jarvo_build::fleet::{calibration_section, model_family};
+use jarvo_build::util::Wynik;
 use std::fs;
 use std::path::Path;
 
@@ -252,64 +253,8 @@ pub fn merge_host_config(fleet_path: &Path, target_path: &Path, force_model: boo
 
 const SNAP: &str = ".jarvo-model-before.json";
 const MARK: &str = ".jarvo-fleet-model.json";
-pub fn model_family(model_id: &str) -> String {
-    let mala = model_id.trim().to_lowercase();
-    let nazwa = mala.rsplit('/').next().unwrap_or("");
-    for (prefiks, rodzina) in MODEL_FAMILIES {
-        if nazwa.starts_with(prefiks) {
-            return rodzina.to_owned();
-        }
-    }
-    "generic".to_owned()
-}
 
-fn calibration_block(model_id: Option<&str>, orchestrator: bool, root: &Path) -> Result<String, Blad> {
-    let family = model_family(model_id.unwrap_or(""));
-    let path = root.join(format!("{family}.md"));
-    if !path.exists() {
-        return Ok(String::new());
-    }
-    let text = przenosne::czytaj_tekst(&path, Kodowanie::Utf8, 10)?;
-    let komentarz = Regex::new(r"(?s)<!--.*?-->").expect("komentarz");
-    let text = komentarz.replace_all(&text, "").into_owned();
-    let dziel = Regex::new(r"(?m)^### ").expect("nagłówki");
-    let mut sekcje: Map<String, Value> = Map::new();
-    let czesci: Vec<&str> = dziel.split(&text).collect();
-    for part in czesci.iter().skip(1) {
-        let (head, body) = part.split_once('\n').unwrap_or((part, ""));
-        sekcje.insert(head.trim().to_lowercase(), Value::String(body.trim().to_owned()));
-    }
-    let rola = if orchestrator { "orkiestrator" } else { "wykonawca" };
-    let mut body: Vec<&str> = Vec::new();
-    for klucz in ["wszyscy", rola] {
-        if let Some(Value::String(s)) = sekcje.get(klucz)
-            && !s.is_empty()
-        {
-            body.push(s.as_str());
-        }
-    }
-    if body.is_empty() {
-        return Ok(String::new());
-    }
-    let id = model_id.unwrap_or("None");
-    Ok(format!("## Jak pracuję na tym modelu ({id})\n{}", body.join("\n")))
-}
-
-fn calibration_section(model_id: Option<&str>, orchestrator: bool, root: &Path) -> Result<String, Blad> {
-    let rola = if orchestrator { "orkiestrator" } else { "wykonawca" };
-    let body = calibration_block(model_id, orchestrator, root)?;
-    if body.is_empty() {
-        Ok(format!(
-            "<!-- Jarvo:CALIBRATION {rola} -->\n<!-- /JARVO:CALIBRATION -->"
-        ))
-    } else {
-        Ok(format!(
-            "<!-- Jarvo:CALIBRATION {rola} -->\n{body}\n<!-- /JARVO:CALIBRATION -->"
-        ))
-    }
-}
-
-fn recalibrate_soul(soul: &str, model_id: Option<&str>, root: &Path) -> Result<Option<String>, Blad> {
+fn recalibrate_soul(soul: &str, model_id: &str, app: &Path) -> Wynik<Option<String>> {
     let wzor = Regex::new(r"(?s)<!-- Jarvo:CALIBRATION (orkiestrator|wykonawca) -->.*?<!-- /JARVO:CALIBRATION -->")
         .expect("CALIBRATION_RE");
     let Some(m) = wzor.find(soul) else {
@@ -319,7 +264,7 @@ fn recalibrate_soul(soul: &str, model_id: Option<&str>, root: &Path) -> Result<O
         .captures(soul)
         .and_then(|c| c.get(1))
         .is_some_and(|x| x.as_str() == "orkiestrator");
-    let nowa = calibration_section(model_id, orkiestrator, root)?;
+    let nowa = calibration_section(app, model_id, orkiestrator)?;
     Ok(Some(format!("{}{}{}", &soul[..m.start()], nowa, &soul[m.end()..])))
 }
 
@@ -348,10 +293,9 @@ fn recalibrate(prof: &Path, model_id: Option<&str>, app: &Path, linie: &mut Vec<
     if !soul_path.exists() {
         return;
     }
-    let wynik = (|| -> Result<Option<String>, Blad> {
+    let wynik = (|| -> Wynik<Option<String>> {
         let soul = przenosne::czytaj_tekst(&soul_path, Kodowanie::Utf8, 10)?;
-        let root = app.join("shared").join("calibration");
-        recalibrate_soul(&soul, Some(model_id), &root)
+        recalibrate_soul(&soul, model_id, app)
     })();
     match wynik {
         Ok(Some(nowy)) => {
@@ -359,10 +303,13 @@ fn recalibrate(prof: &Path, model_id: Option<&str>, app: &Path, linie: &mut Vec<
                 linie.push(format!("  ! kalibracja SOUL pominięta: {e}"));
                 return;
             }
-            linie.push(format!("  kalibracja SOUL pod {model_id}: {}", model_family(model_id)));
+            linie.push(format!(
+                "  kalibracja SOUL pod {model_id}: {}",
+                model_family(Some(model_id))
+            ));
         }
         Ok(None) => {}
-        Err(e) => linie.push(format!("  ! kalibracja SOUL pominięta: {e}")),
+        Err(e) => linie.push(format!("  ! kalibracja SOUL pominięta: {}", e.tekst())),
     }
 }
 
@@ -488,7 +435,6 @@ pub fn enable_plugin(config: &Path, name: &str) -> Result<Vec<String>, Blad> {
 const FONT_URL: &str = "/dashboard-plugins/jarvo-hq/dist/fonts/fosfor.css";
 const AMBER: &str = "#ffb000";
 const BLUE: &str = "#89cff0";
-const BRAND_SWITCH: &str = ".jarvo-bialo-czerwony";
 
 fn rgb(hex_color: &str) -> Result<(i64, i64, i64), Blad> {
     let mut h = system::py_strip(hex_color).trim_start_matches('#').to_owned();
@@ -763,7 +709,7 @@ fn theme(entry: &Map<String, Value>, css: &str) -> Result<Map<String, Value>, Bl
     Ok(out)
 }
 
-fn set_default_theme(config: &Path, name: &str, switch_from: &[String]) -> Result<bool, Blad> {
+fn set_default_theme(config: &Path, name: &str) -> Result<bool, Blad> {
     if !config.exists() {
         return Ok(false);
     }
@@ -782,7 +728,7 @@ fn set_default_theme(config: &Path, name: &str, switch_from: &[String]) -> Resul
     let motyw = dash.get("theme");
     let dozwolony = match motyw {
         None | Some(Value::Null) => true,
-        Some(Value::String(s)) => s.is_empty() || s == "default" || switch_from.iter().any(|x| x == s),
+        Some(Value::String(s)) => s.is_empty() || s == "default",
         _ => false,
     };
     if !dozwolony {
@@ -819,31 +765,18 @@ pub fn install_themes(repo: &Path, home: &Path) -> Result<Vec<String>, Blad> {
     }
     let out = home.join("dashboard-themes");
     fs::create_dir_all(&out).map_err(|e| Blad::systemu(e, &out))?;
-    let mut nazwy: Vec<String> = Vec::new();
     for entry_val in &themes {
         let entry = match entry_val {
             Value::Object(m) => m,
             _ => continue,
         };
         let body = theme(entry, &css)?;
-        let name = entry.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
-        nazwy.push(name.clone());
-        let tekst = yaml::dump_pyyaml(&Value::Object(body), 1000);
+        let name = entry.get("name").and_then(Value::as_str).unwrap_or("");
+        let tekst = yaml::dump(&Value::Object(body));
         let cel = out.join(format!("{name}.yaml"));
         fs::write(&cel, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &cel))?;
     }
-    let marker = out.join(BRAND_SWITCH);
-    let old: Vec<String> = if !marker.exists() {
-        nazwy.iter().filter(|n| n.starts_with("fosfor")).cloned().collect()
-    } else {
-        Vec::new()
-    };
-    let changed = set_default_theme(&home.join("config.yaml"), &default, &old)?;
-    fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&marker)
-        .map_err(|e| Blad::systemu(e, &marker))?;
+    let changed = set_default_theme(&home.join("config.yaml"), &default)?;
     let mut linia = format!("motywy Fosfor: {}", themes.len());
     if changed {
         linia.push_str(&format!(", domyślny: {default}"));

@@ -7,6 +7,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, FixedOffset, NaiveDate, SecondsFormat, SubsecRound, Utc};
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -65,134 +66,38 @@ pub(crate) fn skroc_koniec(s: &str, n: usize) -> String {
     s.chars().skip(ile.saturating_sub(n)).collect()
 }
 
-type Pola = (i32, u32, u32, u32, u32, u32);
+const DZIEN_GODZINA: &str = "%d.%m %H:%M";
 
-/// Dni od 1970-01-01 dla daty cywilnej (algorytm Howarda Hinnanta).
-fn dni_od_epoki(rok: i32, miesiac: u32, dzien: u32) -> i64 {
-    let y = if miesiac <= 2 { rok - 1 } else { rok } as i64;
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let m = miesiac as i64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + dzien as i64 - 1;
-    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+fn czas_utc(ts: f64) -> DateTime<Utc> {
+    DateTime::from_timestamp(ts.floor() as i64, 0).unwrap_or_default()
 }
 
-/// Data cywilna z dni od 1970-01-01.
-fn data_od_dni(dni: i64) -> (i32, u32, u32) {
-    let z = dni + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let rok = if m <= 2 { yoe + era * 400 + 1 } else { yoe + era * 400 };
-    (rok as i32, m as u32, d as u32)
-}
-
-fn czas_utc(ts: f64) -> Pola {
-    let calosc = ts.floor() as i64;
-    let (r, m, d) = data_od_dni(calosc.div_euclid(86_400));
-    let s = calosc.rem_euclid(86_400);
-    (r, m, d, (s / 3600) as u32, ((s % 3600) / 60) as u32, (s % 60) as u32)
-}
-
-fn czas_lokalny_ts(ts: f64) -> Pola {
-    #[cfg(unix)]
-    {
-        let czas_t = ts.floor() as libc::time_t;
-        // SAFETY: `zeroed` wypełnia `libc::tm` poprawnie dla `localtime_r`.
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        // SAFETY: wskaźniki na poprawne struktury `time_t` i `tm`.
-        let wynik = unsafe { libc::localtime_r(&czas_t, &mut tm) };
-        if !wynik.is_null() {
-            return (
-                tm.tm_year + 1900,
-                (tm.tm_mon + 1) as u32,
-                tm.tm_mday as u32,
-                tm.tm_hour as u32,
-                tm.tm_min as u32,
-                tm.tm_sec as u32,
-            );
-        }
-    }
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Foundation::SYSTEMTIME;
-        use windows_sys::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
-        let calosc = ts.floor() as i64;
-        let (r, m, d) = data_od_dni(calosc.div_euclid(86_400));
-        let s = calosc.rem_euclid(86_400);
-        if (1601..=30827).contains(&r) && (1..=12).contains(&m) && (1..=31).contains(&d) {
-            let utc = SYSTEMTIME {
-                wYear: r as u16,
-                wMonth: m as u16,
-                wDayOfWeek: 0,
-                wDay: d as u16,
-                wHour: (s / 3600) as u16,
-                wMinute: ((s % 3600) / 60) as u16,
-                wSecond: (s % 60) as u16,
-                wMilliseconds: 0,
-            };
-            // SAFETY: `zeroed` wypełnia SYSTEMTIME poprawnie; `SystemTimeToTzSpecificLocalTime` pisze do `lokalny`.
-            let mut lokalny: SYSTEMTIME = unsafe { std::mem::zeroed() };
-            // SAFETY: wskaźniki na poprawne struktury SYSTEMTIME, null oznacza bieżącą strefę czasową systemu.
-            let ok = unsafe { SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut lokalny) };
-            if ok != 0 {
-                return (
-                    i32::from(lokalny.wYear),
-                    u32::from(lokalny.wMonth),
-                    u32::from(lokalny.wDay),
-                    u32::from(lokalny.wHour),
-                    u32::from(lokalny.wMinute),
-                    u32::from(lokalny.wSecond),
-                );
-            }
-        }
-    }
-    czas_utc(ts)
+fn czas_lokalny_ts(ts: f64) -> DateTime<FixedOffset> {
+    crate::stan::lokalny_albo_utc(czas_utc(ts))
 }
 
 pub(crate) fn format_godzina(ts: f64) -> String {
-    let c = czas_lokalny_ts(ts);
-    format!("{:02}:{:02}", c.3, c.4)
+    czas_lokalny_ts(ts).format("%H:%M").to_string()
 }
 
 pub(crate) fn format_dzien_godzina(ts: f64) -> String {
-    let c = czas_lokalny_ts(ts);
-    format!("{:02}.{:02} {:02}:{:02}", c.2, c.1, c.3, c.4)
+    czas_lokalny_ts(ts).format(DZIEN_GODZINA).to_string()
 }
 
 pub(crate) fn format_pelny(ts: f64) -> String {
-    let c = czas_lokalny_ts(ts);
-    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", c.0, c.1, c.2, c.3, c.4, c.5)
+    czas_lokalny_ts(ts).format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
 pub(crate) fn format_kiedy(ts: f64, teraz: f64) -> String {
     let d = czas_lokalny_ts(ts);
-    let t = czas_lokalny_ts(teraz);
-    if (d.0, d.1, d.2) == (t.0, t.1, t.2) {
-        format_godzina(ts)
-    } else {
-        format!("{}.{} {}", d.2, d.1, format_godzina(ts))
-    }
+    let tego_dnia = d.date_naive() == czas_lokalny_ts(teraz).date_naive();
+    d.format(if tego_dnia { "%H:%M" } else { "%-d.%-m %H:%M" }).to_string()
 }
 
 fn teraz_utc_iso() -> String {
-    let t = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default();
-    let c = czas_utc(t.as_secs() as f64);
-    let ulamek = match t.subsec_micros() {
-        0 => String::new(),
-        u if u % 1000 == 0 => format!(".{:03}", u / 1000),
-        u => format!(".{u:06}"),
-    };
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{ulamek}+00:00",
-        c.0, c.1, c.2, c.3, c.4, c.5
-    )
+    Utc::now()
+        .trunc_subsecs(6)
+        .to_rfc3339_opts(SecondsFormat::AutoSi, false)
 }
 
 /// ISO 8601 jak `datetime.fromisoformat`: sekundy od epoki i czy strefa była podana.
@@ -218,10 +123,7 @@ fn parsuj_iso(tekst: &str) -> Option<(f64, bool)> {
     }
     i += 1;
     let dzien = liczba(&mut i, 2)?;
-    let dni = dni_od_epoki(rok, mies, dzien);
-    if !(1..=12).contains(&mies) || data_od_dni(dni) != (rok, mies, dzien) {
-        return None;
-    }
+    let data = NaiveDate::from_ymd_opt(rok, mies, dzien)?;
     let (mut g, mut m, mut s, mut mk) = (0u32, 0u32, 0u32, 0u32);
     if i < b.len() {
         if !matches!(b[i], b'T' | b't' | b' ') {
@@ -256,9 +158,7 @@ fn parsuj_iso(tekst: &str) -> Option<(f64, bool)> {
             }
         }
     }
-    if g > 23 || m > 59 || s > 59 {
-        return None;
-    }
+    let czas = data.and_hms_opt(g, m, s)?.and_utc().timestamp();
     let mut offset = 0i64;
     let mut strefa = false;
     if i < b.len() {
@@ -293,9 +193,7 @@ fn parsuj_iso(tekst: &str) -> Option<(f64, bool)> {
     if i != b.len() {
         return None;
     }
-    let sek = dni as f64 * 86_400.0 + g as f64 * 3600.0 + m as f64 * 60.0 + s as f64 + mk as f64 / 1_000_000.0
-        - offset as f64;
-    Some((sek, strefa))
+    Some((czas as f64 + mk as f64 / 1_000_000.0 - offset as f64, strefa))
 }
 
 /// Tekst dłuższy niż `maks` cięty w środku (początek i koniec zostają).
@@ -678,10 +576,7 @@ pub fn czas_lokalny(iso: Option<&Value>) -> String {
     };
     match parsuj_iso(&tekst) {
         Some((ts, true)) => format_dzien_godzina(ts),
-        Some((ts, false)) => {
-            let c = czas_utc(ts);
-            format!("{:02}.{:02} {:02}:{:02}", c.2, c.1, c.3, c.4)
-        }
+        Some((ts, false)) => czas_utc(ts).format(DZIEN_GODZINA).to_string(),
         None => skroc_poczatek(&tekst, 16),
     }
 }

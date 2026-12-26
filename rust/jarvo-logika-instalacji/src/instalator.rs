@@ -15,7 +15,7 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
@@ -79,7 +79,6 @@ pub const ZMIENNA_DODATKOW: &str = "JARVO_DODATKI";
 pub const WSZYSTKIE_DODATKI: &str = "wszystkie";
 pub const USTAWIENIA: [&str; 4] = [PORTY_USTAWIEN[0], PORTY_USTAWIEN[1], ZMIENNA_LEKKA, ZMIENNA_DODATKOW];
 pub const SEKCJE_CZESCI: [&str; 5] = ["narzedzia", "venvy", "modele", "kroki", "zrodla_skilli"];
-pub const WZOR_LINII_ENV: &str = r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$";
 pub const ZATRZYMANIE: &str = "zatrzymany.json";
 pub const MECHANIZMY_STARTU: [&str; 3] = ["harmonogram", "launchagent", "systemd"];
 pub const LOG_STARTU: &str = "serwis-start.log";
@@ -105,7 +104,6 @@ pub const SYSTEM: &str = if WINDOWS {
 } else {
     "linux"
 };
-pub const WZOR_MOUNT_MACOS: &str = r"^(?P<urzadzenie>\S+) on (?P<punkt>.+) \((?P<opcje>[^)]*)\)\s*$";
 pub const ODSWIEZ_PATH_PS: &str = "$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + \
                                   [Environment]::GetEnvironmentVariable('Path','Machine')";
 pub const MB: i64 = 1_000_000;
@@ -177,18 +175,15 @@ pub const CZESCI: [&str; 4] = ["program", "dane", "cache", "build"];
 pub const PROG_SPRZATANIA: i64 = MB;
 pub const SWIEZE_S: f64 = 15.0 * 60.0;
 
-/// Kategoria wyjątku Pythona z wywołania zwrotnego.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kategoria {
-    ImportError,
-    OSError,
-    ValueError,
-    KeyError,
-    BladNodeFloty,
-    Inny,
+/// Rodzina błędu, z której instalator wybiera obsługę.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kategoria {
+    System,
+    Wartosc,
+    BrakKlucza,
 }
 
-/// Błąd operacji instalatora: błąd rdzenia, wyjątek instalatora albo wyjątek z wywołania zwrotnego.
+/// Błąd operacji instalatora: błąd rdzenia albo wyjątek instalatora.
 #[derive(Debug)]
 pub enum BladI {
     Rdzen(Blad),
@@ -196,11 +191,6 @@ pub enum BladI {
     BrakMiejsca(String),
     DyskBezOchrony(String),
     Autostart(String),
-    Wyjatek {
-        typ: String,
-        kategoria: Kategoria,
-        tekst: String,
-    },
     /// Przerwanie sygnałem albo błąd zapisany w slocie wiązania (`KeyboardInterrupt`).
     Obcy,
     TimeoutProcesu {
@@ -228,13 +218,6 @@ impl BladI {
         match self {
             BladI::Rdzen(b) => b.to_string(),
             BladI::Instalator(t) | BladI::BrakMiejsca(t) | BladI::DyskBezOchrony(t) | BladI::Autostart(t) => t.clone(),
-            BladI::Wyjatek { typ, tekst, .. } => {
-                if tekst.is_empty() {
-                    typ.clone()
-                } else {
-                    tekst.clone()
-                }
-            }
             BladI::Obcy => "przerwano".to_owned(),
             BladI::TimeoutProcesu { argv, czas } => {
                 format!("Command '{}' timed out after {czas} seconds", argv.join(" "))
@@ -247,46 +230,40 @@ impl BladI {
             BladI::Rdzen(b) => nazwa_wyjatku_rdzenia(b),
             BladI::Instalator(_) | BladI::BrakMiejsca(_) | BladI::DyskBezOchrony(_) => "BladInstalacji".to_owned(),
             BladI::Autostart(_) => "BladAutostartu".to_owned(),
-            BladI::Wyjatek { typ, .. } => typ.clone(),
             BladI::Obcy => "KeyboardInterrupt".to_owned(),
             BladI::TimeoutProcesu { .. } => "TimeoutExpired".to_owned(),
         }
     }
 
-    pub fn kategoria(&self) -> Option<Kategoria> {
+    fn kategoria(&self) -> Option<Kategoria> {
         match self {
-            BladI::Wyjatek { kategoria, .. } => Some(*kategoria),
             BladI::Rdzen(b) => match b {
-                Blad::System { .. } => Some(Kategoria::OSError),
+                Blad::System { .. } => Some(Kategoria::System),
                 Blad::Komunikat { rodzaj, .. } => match rodzaj {
                     Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety => {
-                        Some(Kategoria::OSError)
+                        Some(Kategoria::System)
                     }
-                    Rodzaj::ZlaWartosc => Some(Kategoria::ValueError),
-                    Rodzaj::BrakKlucza => Some(Kategoria::KeyError),
+                    Rodzaj::ZlaWartosc => Some(Kategoria::Wartosc),
+                    Rodzaj::BrakKlucza => Some(Kategoria::BrakKlucza),
                     _ => None,
                 },
-                Blad::Json { .. } | Blad::Utf8 { .. } => Some(Kategoria::ValueError),
+                Blad::Json { .. } | Blad::Utf8 { .. } => Some(Kategoria::Wartosc),
             },
-            BladI::TimeoutProcesu { .. } => Some(Kategoria::OSError),
+            BladI::TimeoutProcesu { .. } => Some(Kategoria::System),
             _ => None,
         }
     }
 
     pub fn czy_oserror(&self) -> bool {
-        self.kategoria() == Some(Kategoria::OSError)
-    }
-
-    pub fn czy_import_error(&self) -> bool {
-        self.kategoria() == Some(Kategoria::ImportError)
+        self.kategoria() == Some(Kategoria::System)
     }
 
     pub fn czy_value_error(&self) -> bool {
-        self.kategoria() == Some(Kategoria::ValueError)
+        self.kategoria() == Some(Kategoria::Wartosc)
     }
 
     pub fn czy_key_error(&self) -> bool {
-        self.kategoria() == Some(Kategoria::KeyError)
+        self.kategoria() == Some(Kategoria::BrakKlucza)
     }
 
     pub fn czy_blad_ukladu(&self) -> bool {
@@ -298,9 +275,19 @@ impl BladI {
             })
         )
     }
+}
 
-    pub fn czy_blad_node_floty(&self) -> bool {
-        self.kategoria() == Some(Kategoria::BladNodeFloty)
+/// Błąd instalatora jako błąd rdzenia z zachowaniem komunikatu.
+pub fn blad_z_blad_i(blad: BladI) -> Blad {
+    match blad {
+        BladI::Rdzen(b) => b,
+        BladI::Instalator(t) | BladI::BrakMiejsca(t) | BladI::DyskBezOchrony(t) => Blad::komunikat(Rodzaj::System, t),
+        BladI::Autostart(t) => Blad::komunikat(Rodzaj::Autostart, t),
+        BladI::Obcy => Blad::komunikat(Rodzaj::SystemExit, "przerwano"),
+        BladI::TimeoutProcesu { argv, czas } => Blad::komunikat(
+            Rodzaj::Timeout,
+            format!("Command '{}' timed out after {czas} seconds", argv.join(" ")),
+        ),
     }
 }
 
@@ -327,7 +314,6 @@ pub struct WynikProcesu {
     pub kod: i32,
     pub stdout: String,
     pub stderr: String,
-    pub timeout: bool,
 }
 
 /// System plików, na którym leży ścieżka.
@@ -458,17 +444,10 @@ pub trait Swiat {
     fn dom(&self) -> Result<PathBuf, BladI>;
     fn windows(&self) -> bool;
     fn app_domyslne(&self) -> Result<PathBuf, BladI>;
-    fn python_biezacy(&self) -> Result<PathBuf, BladI>;
     fn python_wersja(&self) -> Result<String, BladI>;
-    /// Ścieżka natywnej binarki `jarvo` do poleceń, autostartu i usługi, gdy instalator działa bez Pythona i
-    /// `jarvo/start.py`; `None` w wiązaniu PyO3 (wtedy jak w oryginale).
-    fn binarka(&self) -> Result<Option<PathBuf>, BladI> {
-        Ok(None)
-    }
-    fn systemowy(&self, nazwa: &str) -> Result<Option<String>, BladI>;
+    /// Ścieżka binarki `jarvo` do poleceń, autostartu i usługi.
+    fn binarka(&self) -> Result<PathBuf, BladI>;
     fn env(&self) -> Result<Vec<(String, String)>, BladI>;
-    fn czas_znacznik(&self) -> Result<String, BladI>;
-    fn czas_iso(&self) -> Result<String, BladI>;
     fn czas_teraz(&self) -> f64;
     fn program(&self, nazwa: &str) -> Result<Option<String>, BladI>;
     fn uruchom_w_tle(&self, argv: &[String], env: &[(String, String)], log: &Path) -> Result<i64, BladI>;
@@ -494,12 +473,9 @@ pub trait Swiat {
         format!("{blad:?}\n")
     }
 
-    fn modul_ma_funkcje(&self, modul: &str, nazwa: &str) -> Result<bool, BladI>;
     fn nadzorca_status(&self, u: &Uklad) -> Result<Value, BladI>;
     fn nadzorca_czas_zatrzymania(&self) -> Result<f64, BladI>;
-    fn nadzorca_ma_oznacz(&self) -> Result<bool, BladI>;
     fn nadzorca_oznacz(&self, u: &Uklad, powod: &str) -> Result<(), BladI>;
-    fn nadzorca_ma_zdejmij(&self) -> Result<bool, BladI>;
     fn nadzorca_zdejmij(&self, u: &Uklad) -> Result<(), BladI>;
     fn nadzorca_stan_z_pliku(&self, u: &Uklad) -> Result<Value, BladI>;
     fn nadzorca_stop(&self, u: &Uklad, czekaj: f64, powod: &str) -> Result<(), BladI>;
@@ -554,8 +530,7 @@ pub trait Swiat {
     fn hermes_zainstaluj(&self, u: &Uklad, pin: &Value, git: &Path, python: &Path) -> Result<PathBuf, BladI>;
     fn hermes_web_dist(&self, u: &Uklad, checkout: &Path) -> Result<PathBuf, BladI>;
     fn hermes_konfiguracja(&self, u: &Uklad, checkout: &Path, env: &Value) -> Result<(), BladI>;
-    fn hermes_znacznik_web(&self) -> Result<Option<String>, BladI>;
-    fn hermes_znacznik_web_staly(&self) -> Result<String, BladI>;
+    fn hermes_znacznik_web(&self) -> Result<String, BladI>;
     fn hermes_katalog_checkoutu(&self, u: &Uklad, commit: &str) -> Result<PathBuf, BladI>;
     fn pobieracz_katalog_wersji(&self, wersja: &str) -> Result<String, BladI>;
     fn pobieracz_zainstaluj(
@@ -576,290 +551,7 @@ pub trait Swiat {
     fn manimgx_zainstaluj(&self, app: &Path, bin_floty: &Path, python: &Path) -> Result<Vec<String>, BladI>;
 }
 
-/// `Path.home()` z domyślnego środowiska rdzenia (testy czystego rdzenia).
-#[derive(Debug)]
-pub struct SwiatRdzen;
-
-impl Swiat for SwiatRdzen {
-    fn dom(&self) -> Result<PathBuf, BladI> {
-        Ok(system::dom()?)
-    }
-    fn windows(&self) -> bool {
-        WINDOWS
-    }
-    fn app_domyslne(&self) -> Result<PathBuf, BladI> {
-        Ok(PathBuf::from("."))
-    }
-    fn python_biezacy(&self) -> Result<PathBuf, BladI> {
-        std::env::current_exe().map_err(|e| BladI::from(Blad::bez_sciezki(e)))
-    }
-    fn python_wersja(&self) -> Result<String, BladI> {
-        Ok("3".to_owned())
-    }
-    fn systemowy(&self, nazwa: &str) -> Result<Option<String>, BladI> {
-        let env: HashMap<String, String> = std::env::vars().collect();
-        Ok(systemowy_core(nazwa, WINDOWS, &env))
-    }
-    fn env(&self) -> Result<Vec<(String, String)>, BladI> {
-        Ok(std::env::vars().collect())
-    }
-    fn czas_znacznik(&self) -> Result<String, BladI> {
-        Ok(format!("{}", czas_epoka() as i64))
-    }
-    fn czas_iso(&self) -> Result<String, BladI> {
-        Ok(format!("{}", czas_epoka() as i64))
-    }
-    fn czas_teraz(&self) -> f64 {
-        czas_epoka()
-    }
-    fn program(&self, nazwa: &str) -> Result<Option<String>, BladI> {
-        Ok(przenosne::program(OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned()))
-    }
-    fn uruchom_w_tle(&self, argv: &[String], env: &[(String, String)], log: &Path) -> Result<i64, BladI> {
-        uruchom_w_tle_core(argv, env, log, WINDOWS)
-    }
-    fn zapytaj_http(
-        &self,
-        url: &str,
-        czas: f64,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Option<(i64, Option<Value>)>, BladI> {
-        zapytaj_http_core(url, czas, przerwanie)
-    }
-    fn sluchacz_ot(
-        &self,
-        port: i64,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Option<(i64, String)>, BladI> {
-        let env: HashMap<String, String> = std::env::vars().collect();
-        sluchacz_core(port, WINDOWS, &mut |n| Ok(systemowy_core(n, WINDOWS, &env)), przerwanie)
-    }
-    fn wolne_miejsce_ot(&self, p: &Path) -> Result<i64, BladI> {
-        wolne_miejsce(p).map_err(BladI::from)
-    }
-    fn dysk_ot(&self, p: &Path) -> Result<Value, BladI> {
-        Ok(Value::Number(dysk(p).map_err(BladI::from)?.into()))
-    }
-    fn wolumin_ot(&self, p: &Path) -> Result<Option<Wolumin>, BladI> {
-        let env: HashMap<String, String> = std::env::vars().collect();
-        wolumin_core(p, WINDOWS, MACOS, &mut |n| Ok(systemowy_core(n, WINDOWS, &env)))
-    }
-    fn dyski_ot(&self) -> Result<Vec<PathBuf>, BladI> {
-        let env: HashMap<String, String> = std::env::vars().collect();
-        dyski_lokalne_core(WINDOWS, MACOS, SYSTEM, &system::dom()?, &mut |n| {
-            Ok(systemowy_core(n, WINDOWS, &env))
-        })
-    }
-    fn czekaj_ot(&self, s: f64) -> Result<(), BladI> {
-        if s > 0.0 {
-            std::thread::sleep(Duration::from_secs_f64(s));
-        }
-        Ok(())
-    }
-    fn zegar_ot(&self) -> Result<f64, BladI> {
-        Ok(czas_epoka())
-    }
-    fn aktywne_tury(&self, u: &Uklad) -> Result<i64, BladI> {
-        Ok(aktywne_tury(u))
-    }
-    fn modul_ma_funkcje(&self, _modul: &str, _nazwa: &str) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn nadzorca_status(&self, _u: &Uklad) -> Result<Value, BladI> {
-        Err(BladI::Wyjatek {
-            typ: "ImportError".to_owned(),
-            kategoria: Kategoria::ImportError,
-            tekst: "No module named 'jarvo.nadzorca'".to_owned(),
-        })
-    }
-    fn nadzorca_czas_zatrzymania(&self) -> Result<f64, BladI> {
-        Ok(0.0)
-    }
-    fn nadzorca_ma_oznacz(&self) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn nadzorca_oznacz(&self, _u: &Uklad, _powod: &str) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn nadzorca_ma_zdejmij(&self) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn nadzorca_zdejmij(&self, _u: &Uklad) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn nadzorca_stan_z_pliku(&self, _u: &Uklad) -> Result<Value, BladI> {
-        Ok(Value::Object(Map::new()))
-    }
-    fn nadzorca_stop(&self, _u: &Uklad, _czekaj: f64, _powod: &str) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn nadzorca_restart(&self, _u: &Uklad, _nazwa: &str) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn autostart_stan(&self, _u: &Uklad) -> Result<Value, BladI> {
-        Err(BladI::Wyjatek {
-            typ: "ImportError".to_owned(),
-            kategoria: Kategoria::ImportError,
-            tekst: "No module named 'jarvo.autostart'".to_owned(),
-        })
-    }
-    fn autostart_wlacz(
-        &self,
-        _u: &Uklad,
-        _argv: &[String],
-        _start: bool,
-        _uzyj_log: bool,
-        _env: &[(String, String)],
-    ) -> Result<WynikAutostartu, BladI> {
-        Err(BladI::Wyjatek {
-            typ: "ImportError".to_owned(),
-            kategoria: Kategoria::ImportError,
-            tekst: "No module named 'jarvo.autostart'".to_owned(),
-        })
-    }
-    fn autostart_wylacz(&self, _u: &Uklad, _env: &[(String, String)]) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn venvy_zainstaluj(
-        &self,
-        _u: &Uklad,
-        _app: &Path,
-        _nazwa: &str,
-        _wpis: &Value,
-        _uv: &Path,
-        _python: &Path,
-    ) -> Result<(Value, bool), BladI> {
-        Err(BladI::instalator("brak modułu venvy"))
-    }
-    fn venvy_sprzatnij_cache(&self, _u: &Uklad, _uv: &Path) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn venvy_katalog(&self, u: &Uklad, nazwa: &str, wpis: &Value) -> Result<PathBuf, BladI> {
-        let sha = wpis.get("sha256").map(tekst_pythona).unwrap_or_default();
-        Ok(u.program
-            .join("venvs")
-            .join(format!("{nazwa}-{}", &sha[..sha.len().min(12)])))
-    }
-    fn venvy_zainstalowany(&self, _kat: &Path, _wpis: &Value) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn venvy_miejsce(&self, _wpis: &Value, _platforma: &str) -> Result<(i64, i64), BladI> {
-        Ok((0, 0))
-    }
-    fn modele_zainstaluj(&self, _nazwa: &str, _wpis: &Value, _katalog: &Path) -> Result<(Value, bool), BladI> {
-        Err(BladI::instalator("brak modułu modele"))
-    }
-    fn modele_katalog(&self, katalog_modeli: &Path, wpis: &Value) -> Result<PathBuf, BladI> {
-        Ok(katalog_modeli.join(wpis.get("katalog").map(tekst_pythona).unwrap_or_default()))
-    }
-    fn modele_gotowy(&self, _kat: &Path, _wpis: &Value) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn tesseract_zainstaluj(
-        &self,
-        _u: &Uklad,
-        _app: &Path,
-        _pixi: &Path,
-        _env_narzedzia: &Value,
-        _platforma: &str,
-        _modele: &Path,
-    ) -> Result<(Value, bool), BladI> {
-        Err(BladI::instalator("brak modułu tesseract"))
-    }
-    fn tesseract_sprawdz(&self, _tess: &Path, _tessdata: &Path) -> Result<(bool, String), BladI> {
-        Ok((true, String::new()))
-    }
-    fn tesseract_sprzatnij_cache(&self, _u: &Uklad) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn bin_floty_przygotuj(
-        &self,
-        _u: &Uklad,
-        _venv_python: &Path,
-        _uv: Option<&Path>,
-        _tesseract: Option<&Path>,
-    ) -> Result<Vec<String>, BladI> {
-        Ok(Vec::new())
-    }
-    fn flota_zainstaluj(&self, _u: &Uklad, _env: &Value, _bez_zrodel: &[String]) -> Result<Value, BladI> {
-        Err(BladI::instalator("brak modułu flota"))
-    }
-    fn flota_uslugi_do_restartu(&self, _wynik: &Value) -> Result<Vec<String>, BladI> {
-        Ok(Vec::new())
-    }
-    fn flota_potwierdz_restart_panelu(&self, _u: &Uklad, _odcisk: &str) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn hermes_zainstaluj(&self, _u: &Uklad, _pin: &Value, _git: &Path, _python: &Path) -> Result<PathBuf, BladI> {
-        Err(BladI::instalator("brak modułu hermes"))
-    }
-    fn hermes_web_dist(&self, _u: &Uklad, _checkout: &Path) -> Result<PathBuf, BladI> {
-        Err(BladI::instalator("brak modułu hermes"))
-    }
-    fn hermes_konfiguracja(&self, _u: &Uklad, _checkout: &Path, _env: &Value) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn hermes_znacznik_web(&self) -> Result<Option<String>, BladI> {
-        Ok(None)
-    }
-    fn hermes_znacznik_web_staly(&self) -> Result<String, BladI> {
-        Ok(".jarvo-web-dist.json".to_owned())
-    }
-    fn hermes_katalog_checkoutu(&self, u: &Uklad, commit: &str) -> Result<PathBuf, BladI> {
-        Ok(u.program.join("hermes").join(&commit[..commit.len().min(12)]))
-    }
-    fn pobieracz_katalog_wersji(&self, wersja: &str) -> Result<String, BladI> {
-        Ok(wersja.split('+').next().unwrap_or("").to_owned())
-    }
-    fn pobieracz_zainstaluj(
-        &self,
-        _nazwa: &str,
-        _wersja: &str,
-        _wpis: &Value,
-        _katalog_narzedzi: &Path,
-        _pobrane: &Path,
-    ) -> Result<PathBuf, BladI> {
-        Err(BladI::instalator("brak modułu pobieracz"))
-    }
-    fn zmiany_zapisz_plik(
-        &self,
-        _u: &Uklad,
-        _sciezka: &Path,
-        _tresc: &[u8],
-        _tryb: Option<u32>,
-    ) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn zmiany_dodaj_do_path(&self, _u: &Uklad, _katalog: &Path) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn zmiany_dodaj_blok_rc(&self, _u: &Uklad, _rc: &Path, _tresc: &str) -> Result<bool, BladI> {
-        Ok(false)
-    }
-    fn zmiany_katalog_przed_zmiana(&self, _u: &Uklad, _cel: &Path, _dozwolone: &[String]) -> Result<(), BladI> {
-        Ok(())
-    }
-    fn przy_uzyciu_zamek(&self) -> Result<String, BladI> {
-        Ok("przy-uzyciu.lock".to_owned())
-    }
-    fn cli_bootstrap(&self) -> Result<String, BladI> {
-        Ok("https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap".to_owned())
-    }
-    fn node_floty(&self, _app: &Path) -> Result<Option<Box<dyn NodeFloty>>, BladI> {
-        Ok(None)
-    }
-    fn manimgx_zainstaluj(&self, _app: &Path, _bin_floty: &Path, _python: &Path) -> Result<Vec<String>, BladI> {
-        Ok(Vec::new())
-    }
-}
-
 // --------------------------------------------------------------------------- dane JSON, ścieżki i przerwania
-
-fn czas_epoka() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
 
 /// `int(x)` z wartości JSON; `None`, gdy nie da się (jak ValueError/TypeError).
 fn int_wartosci(v: &Value) -> Option<i64> {
@@ -1148,7 +840,6 @@ fn uruchom_captured_env(
             kod: proces::kod(wyjscie.status),
             stdout: proces::tekst(&wyjscie.stdout),
             stderr: proces::tekst(&wyjscie.stderr),
-            timeout: false,
         }),
     }
 }
@@ -1449,12 +1140,6 @@ pub fn sluchacz_core(
         Err(e) if e.czy_oserror() || matches!(e, BladI::TimeoutProcesu { .. }) || e.czy_value_error() => Ok(None),
         Err(e) => Err(e),
     }
-}
-
-/// `kto_slucha(port)` z podanym `sluchacz`.
-pub fn kto_slucha_z(port: i64, sluchacz: Option<(i64, String)>) -> Option<String> {
-    let _ = port;
-    sluchacz.map(|(pid, nazwa)| format!("{nazwa} (PID {pid})"))
 }
 
 fn czas_http(czas: f64) -> Duration {
@@ -3394,36 +3079,7 @@ pub fn wersja_aplikacji(app: &Path) -> Result<String, BladI> {
     }
 }
 
-/// `tresc_jarvo_cmd(python, start, korzen)`.
-pub fn tresc_jarvo_cmd(python: &Path, start: &Path, korzen: &[String]) -> Result<Vec<u8>, BladI> {
-    let dodatki: String = korzen
-        .iter()
-        .map(|a| {
-            if a == "--korzen" {
-                " --korzen".to_owned()
-            } else {
-                format!(" \"{a}\"")
-            }
-        })
-        .collect();
-    let python_tekst = tekst_sciezki(python);
-    let start_tekst = tekst_sciezki(start);
-    let tekst = format!(
-        "@echo off\r\nrem {ZNACZNIK}: polecenie jarvo. Instalator nadpisuje ten plik przy kazdej wersji.\r\n\
-         \"{python_tekst}\" -I -X utf8 \"{start_tekst}\"{dodatki} %*\r\nexit /b %ERRORLEVEL%\r\n"
-    );
-    let ma_procent = korzen.iter().any(|k| k.contains('%'));
-    if !tekst.is_ascii() || ma_procent {
-        return Err(BladI::Instalator(format!(
-            "ścieżka {python_tekst}, {start_tekst} albo {} ma znaki spoza ASCII albo %, a cmd.exe ich nie odczyta. Ustaw \
-             JARVO_ROOT na katalog z samymi literami ASCII (np. C:\\Jarvo) i zainstaluj ponownie.",
-            korzen.join(" ")
-        )));
-    }
-    Ok(tekst.into_bytes())
-}
-
-/// `tresc_jarvo_cmd` dla natywnej binarki `jarvo` (bez Pythona i `start.py`).
+/// Treść `jarvo.cmd` (Windows).
 pub fn tresc_jarvo_bin_cmd(exe: &Path, korzen: &[String]) -> Result<Vec<u8>, BladI> {
     let dodatki: String = korzen
         .iter()
@@ -3458,32 +3114,13 @@ pub fn tresc_jarvo_bin_cmd(exe: &Path, korzen: &[String]) -> Result<Vec<u8>, Bla
     Ok(tekst.into_bytes())
 }
 
-/// `tresc_jarvo_sh` dla natywnej binarki `jarvo` (bez Pythona i `start.py`).
-fn tresc_jarvo_bin_sh(exe: &Path, korzen: &[String]) -> String {
+/// Treść polecenia `jarvo` (POSIX).
+pub fn tresc_jarvo_bin_sh(exe: &Path, korzen: &[String]) -> String {
     let argv = std::iter::once(exe.to_string_lossy().into_owned())
         .chain(korzen.iter().cloned())
         .map(|a| shlex_quote(&a))
         .collect::<Vec<_>>()
         .join(" ");
-    format!(
-        "#!/bin/sh\n# {ZNACZNIK}: polecenie jarvo. Instalator nadpisuje ten plik przy każdej wersji.\nexec {argv} \"$@\"\n"
-    )
-}
-
-/// `tresc_jarvo_sh(python, start, korzen)`.
-pub fn tresc_jarvo_sh(python: &Path, start: &Path, korzen: &[String]) -> String {
-    let argv = [
-        python.to_string_lossy().into_owned(),
-        "-I".to_owned(),
-        "-X".to_owned(),
-        "utf8".to_owned(),
-        start.to_string_lossy().into_owned(),
-    ]
-    .into_iter()
-    .chain(korzen.iter().cloned())
-    .map(|a| shlex_quote(&a))
-    .collect::<Vec<_>>()
-    .join(" ");
     format!(
         "#!/bin/sh\n# {ZNACZNIK}: polecenie jarvo. Instalator nadpisuje ten plik przy każdej wersji.\nexec {argv} \"$@\"\n"
     )
@@ -3951,6 +3588,11 @@ pub fn sprawdz_miejsce(
     Ok(wynik_miejsca("ok", opis, ""))
 }
 
+/// Czy katalog ma kod Jarva: manifest wersji natywnej albo `jarvo/start.py` dawnej wersji.
+fn ma_kod(katalog: &Path) -> bool {
+    katalog.join("jarvo").join("start.py").is_file() || katalog.join("vendor").join("natywne.lock.json").is_file()
+}
+
 /// `katalog_aplikacji(u)`: kod aktywnej wersji Jarva.
 pub fn katalog_aplikacji_z(u: &Uklad, swiat: &dyn Swiat) -> Result<PathBuf, BladI> {
     let biez = srodowisko::biezace(u);
@@ -3958,18 +3600,11 @@ pub fn katalog_aplikacji_z(u: &Uklad, swiat: &dyn Swiat) -> Result<PathBuf, Blad
         && !app.is_empty()
     {
         let p = system::pathlib(OsStr::new(app));
-        let ma_start = p.join("jarvo").join("start.py").is_file();
-        let ma_manifest = p.join("vendor").join("natywne.lock.json").is_file();
-        if ma_start || (ma_manifest && swiat.binarka()?.is_some()) {
+        if ma_kod(&p) {
             return Ok(p);
         }
     }
     swiat.app_domyslne()
-}
-
-/// `katalog_aplikacji` z domyślnym APP z rdzenia.
-pub fn katalog_aplikacji(u: &Uklad) -> Result<PathBuf, BladI> {
-    katalog_aplikacji_z(u, &SwiatRdzen)
 }
 
 fn wlasna_sciezka(u: &Uklad) -> PathBuf {
@@ -4162,7 +3797,7 @@ pub fn potrzebne_miejsce(
                 ));
             }
         }
-        let znacznik_web = swiat.hermes_znacznik_web_staly()?;
+        let znacznik_web = swiat.hermes_znacznik_web()?;
         let jest_web = pobierz(&wczytaj_json(&checkout.join(&znacznik_web)), "commit").and_then(Value::as_str)
             == Some(commit.as_str());
         if !jest || !jest_web {
@@ -4628,37 +4263,6 @@ pub fn korzen_nieosobny(u: &Uklad, swiat: &dyn Swiat) -> Result<Option<String>, 
     Ok(None)
 }
 
-/// `python_jarva(u, okno)`.
-pub fn python_jarva(u: &Uklad, okno: bool, windows: bool, swiat: &dyn Swiat) -> Result<PathBuf, BladI> {
-    let narz = srodowisko::narzedzia(u);
-    if let Some(Value::String(katalog)) = pobierz(&narz, "python313").and_then(|v| pobierz(v, "katalog"))
-        && !katalog.is_empty()
-    {
-        let k = system::pathlib(OsStr::new(katalog));
-        let p = if windows {
-            if okno {
-                k.join("python.exe")
-            } else {
-                k.join("pythonw.exe")
-            }
-        } else {
-            k.join("bin").join("python3")
-        };
-        let p = system::pathlib(p.as_os_str());
-        if p.is_file() {
-            return Ok(p);
-        }
-    }
-    let exe = swiat.python_biezacy()?;
-    if windows && !okno {
-        let pythonw = exe.with_file_name("pythonw.exe");
-        if pythonw.is_file() {
-            return Ok(system::pathlib(pythonw.as_os_str()));
-        }
-    }
-    Ok(exe)
-}
-
 /// `argumenty_korzenia(u, env)`.
 pub fn argumenty_korzenia(u: &Uklad, env: Option<&HashMap<String, String>>) -> Result<Vec<String>, BladI> {
     if korzen_domyslny(u, env)? {
@@ -4668,28 +4272,14 @@ pub fn argumenty_korzenia(u: &Uklad, env: Option<&HashMap<String, String>>) -> R
     }
 }
 
-/// `polecenie_jarva(u, *argumenty, okno, env)`.
+/// `polecenie_jarva(u, *argumenty, env)`.
 pub fn polecenie_jarva(
     u: &Uklad,
     argumenty: &[String],
-    okno: bool,
     env: Option<&HashMap<String, String>>,
     swiat: &dyn Swiat,
 ) -> Result<Vec<String>, BladI> {
-    if let Some(binarka) = swiat.binarka()? {
-        let mut wynik = vec![tekst_sciezki(&binarka)];
-        wynik.extend(argumenty_korzenia(u, env)?);
-        wynik.extend(argumenty.iter().cloned());
-        return Ok(wynik);
-    }
-    let start = katalog_aplikacji_z(u, swiat)?.join("jarvo").join("start.py");
-    let mut wynik = vec![
-        tekst_sciezki(&python_jarva(u, okno, swiat.windows(), swiat)?),
-        "-I".to_owned(),
-        "-X".to_owned(),
-        "utf8".to_owned(),
-        tekst_sciezki(&start),
-    ];
+    let mut wynik = vec![tekst_sciezki(&swiat.binarka()?)];
     wynik.extend(argumenty_korzenia(u, env)?);
     wynik.extend(argumenty.iter().cloned());
     Ok(wynik)
@@ -4742,7 +4332,6 @@ pub fn stan_serwisu(u: &Uklad, swiat: &dyn Swiat) -> Result<(Option<Value>, Stri
             }
         }
         Err(e) if e.jest_przerwaniem() => Err(e),
-        Err(e) if e.czy_import_error() => Ok((None, format!("brak modułu nadzorcy ({})", e.tekst()))),
         Err(e) => {
             let tekst = system::py_strip(&e.tekst()).chars().take(160).collect::<String>();
             let opis = if tekst.is_empty() { e.typ_py() } else { tekst };
@@ -4987,83 +4576,32 @@ pub fn czekaj_na_panel(
 }
 
 /// `oznacz_zatrzymanie(u, ot, powod)`.
-pub fn oznacz_zatrzymanie(u: &Uklad, swiat: &dyn Swiat, powod: &str) -> Result<bool, BladI> {
-    let sciezka = zlacz(&u.stan, ZATRZYMANIE);
-    if swiat.nadzorca_ma_oznacz()? {
-        match swiat.nadzorca_oznacz(u, powod) {
-            Ok(()) => return Ok(true),
-            Err(e) if e.czy_oserror() => {
-                return Err(BladI::Instalator(format!(
-                    "nie zapisałem znacznika zatrzymania {} ({}): autostart może uruchomić serwis znowu",
-                    tekst_sciezki(&sciezka),
-                    e.tekst()
-                )));
-            }
-            Err(e) => return Err(e),
+pub fn oznacz_zatrzymanie(u: &Uklad, swiat: &dyn Swiat, powod: &str) -> Result<(), BladI> {
+    swiat.nadzorca_oznacz(u, powod).map_err(|e| {
+        if !e.czy_oserror() {
+            return e;
         }
-    }
-    let mut mapa = Map::new();
-    mapa.insert("wersja".to_owned(), Value::Number(1.into()));
-    mapa.insert("kiedy".to_owned(), Value::String(swiat.czas_iso()?));
-    mapa.insert(
-        "powod".to_owned(),
-        if powod.is_empty() {
-            Value::Null
-        } else {
-            Value::String(powod.to_owned())
-        },
-    );
-    mapa.insert("pid".to_owned(), Value::Number(i64::from(std::process::id()).into()));
-    let tekst = json_instalatora(&Value::Object(mapa));
-    match przenosne::zapisz_atomowo(&sciezka, tekst.as_bytes(), None, 20) {
-        Ok(()) => Ok(false),
-        Err(Blad::System { zrodlo, .. }) => {
-            let opis = if let Some(kod) = zrodlo.raw_os_error() {
-                system::opis_bledu(kod)
-            } else {
-                zrodlo.to_string()
-            };
-            Err(BladI::Instalator(format!(
-                "nie zapisałem znacznika zatrzymania {} ({opis}): autostart może uruchomić serwis znowu",
-                tekst_sciezki(&sciezka)
-            )))
-        }
-        Err(e) => Err(BladI::Rdzen(e)),
-    }
+        BladI::Instalator(format!(
+            "nie zapisałem znacznika zatrzymania {} ({}): autostart może uruchomić serwis znowu",
+            tekst_sciezki(&zlacz(&u.stan, ZATRZYMANIE)),
+            e.tekst()
+        ))
+    })
 }
 
 /// `zdejmij_zatrzymanie(u, ot)`.
 pub fn zdejmij_zatrzymanie(u: &Uklad, swiat: &dyn Swiat) -> Result<(), BladI> {
-    let sciezka = zlacz(&u.stan, ZATRZYMANIE);
-    if swiat.nadzorca_ma_zdejmij()? {
-        match swiat.nadzorca_zdejmij(u) {
-            Ok(()) => return Ok(()),
-            Err(e) if e.czy_oserror() => {
-                return Err(BladI::Instalator(format!(
-                    "nie zdjąłem znacznika zatrzymania {} ({}), a przy nim serwis od razu się kończy. Usuń ten plik i \
-                     uruchom `jarvo up`.",
-                    tekst_sciezki(&sciezka),
-                    e.tekst()
-                )));
-            }
-            Err(e) => return Err(e),
+    swiat.nadzorca_zdejmij(u).map_err(|e| {
+        if !e.czy_oserror() {
+            return e;
         }
-    }
-    if u.stan.is_dir() {
-        match fs::remove_file(&sciezka) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(BladI::Instalator(format!(
-                    "nie zdjąłem znacznika zatrzymania {} ({}), a przy nim serwis od razu się kończy. Usuń ten plik i \
-                     uruchom `jarvo up`.",
-                    tekst_sciezki(&sciezka),
-                    oserror_strerror(&Blad::systemu(e, &sciezka))
-                )));
-            }
-        }
-    }
-    Ok(())
+        BladI::Instalator(format!(
+            "nie zdjąłem znacznika zatrzymania {} ({}), a przy nim serwis od razu się kończy. Usuń ten plik i \
+             uruchom `jarvo up`.",
+            tekst_sciezki(&zlacz(&u.stan, ZATRZYMANIE)),
+            e.tekst()
+        ))
+    })
 }
 
 /// `zatrzymanie(u)`.
@@ -5165,7 +4703,7 @@ pub fn uruchom_serwis(
     zdejmij_zatrzymanie(u, swiat)?;
     let env = swiat.env()?;
     let env_map = mapa_z_par(&env);
-    let argv = polecenie_jarva(u, &["serwis".to_owned()], false, Some(&env_map), swiat)?;
+    let argv = polecenie_jarva(u, &["serwis".to_owned()], Some(&env_map), swiat)?;
     let autostart = match autostart {
         Some(a) => a,
         None => {
@@ -5264,7 +4802,6 @@ pub struct Stan {
     pub cel_polecenia: Option<PathBuf>,
     pub zmiany: Vec<String>,
     pub uwagi: Vec<String>,
-    pub bufor: Vec<String>,
     pub wynik_floty: Option<Value>,
     pub panel_po_flocie: bool,
     pub profil: Profil,
@@ -5328,7 +4865,6 @@ impl Stan {
             cel_polecenia: None,
             zmiany: Vec::new(),
             uwagi: Vec::new(),
-            bufor: Vec::new(),
             wynik_floty: None,
             panel_po_flocie: false,
             profil: Profil::default(),
@@ -5433,10 +4969,6 @@ impl Stan {
         Ok(kroki)
     }
 
-    pub fn kroki(&mut self, swiat: &dyn Swiat) -> Result<Vec<String>, BladI> {
-        Ok(self.kroki_id(swiat)?.into_iter().map(|(n, _)| n).collect())
-    }
-
     fn wykonaj_krok(
         &mut self,
         krok: &Krok,
@@ -5453,7 +4985,7 @@ impl Stan {
             Krok::Tesseract => self.tesseract(swiat, log),
             Krok::NodeFloty => self.node_floty(swiat, log),
             Krok::Spis => self.spis_narzedzi(swiat, log),
-            Krok::Wersja => self.wersja_jarva(swiat, log),
+            Krok::Wersja => self.wersja_jarva(log),
             Krok::Hermes => self.hermes(swiat, log),
             Krok::Front => self.front(swiat, log),
             Krok::Konfiguracja => self.konfiguracja(swiat, log),
@@ -5467,21 +4999,6 @@ impl Stan {
             Krok::Serwis => self.serwis(swiat, log, przerwanie),
             Krok::Panel => self.panel(swiat, log, przerwanie),
         }
-    }
-
-    pub fn wykonaj_krok_nazwa(
-        &mut self,
-        nazwa: &str,
-        swiat: &dyn Swiat,
-        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(), BladI> {
-        let kroki = self.kroki_id(swiat)?;
-        let (_, krok) = kroki
-            .into_iter()
-            .find(|(n, _)| n == nazwa)
-            .ok_or_else(|| BladI::instalator(format!("nieznany krok: {nazwa}")))?;
-        self.wykonaj_krok(&krok, swiat, log, przerwanie)
     }
 
     pub fn uruchom(
@@ -5764,7 +5281,7 @@ pub fn dopisz_dziennik(logi: &Path, tresc: &str) -> io::Result<()> {
 }
 
 /// `secrets.token_hex(ile)`: bajty z generatora losowego systemu.
-fn token_hex(ile: usize) -> Result<String, Blad> {
+pub(crate) fn token_hex(ile: usize) -> Result<String, Blad> {
     let mut bajty = vec![0u8; ile];
     getrandom::getrandom(&mut bajty)
         .map_err(|e| Blad::komunikat(Rodzaj::System, format!("brak losowych bajtów: {e}")))?;
@@ -5797,7 +5314,7 @@ impl Stan {
             sprzatnij_pobrane(&s.u, &nasze, log, None, swiat, przerwanie)?;
             Ok(())
         })?;
-        if swiat.modul_ma_funkcje("venvy", "sprzatnij_cache")? && obiekt(&narz).is_some_and(|m| m.contains_key("uv")) {
+        if obiekt(&narz).is_some_and(|m| m.contains_key("uv")) {
             let uv = self.bin_narzedzia("uv", swiat.windows())?;
             let katalog = zlacz(&u.cache, "uv");
             mierz_sprzatanie(self, &mut zwolnione, "cache uv", &katalog, PROG_SPRZATANIA, &mut |s| {
@@ -5805,20 +5322,18 @@ impl Stan {
                 Ok(())
             })?;
         }
-        if swiat.modul_ma_funkcje("tesseract", "sprzatnij_cache")? {
-            let katalog = zlacz(&u.cache, "pixi");
-            mierz_sprzatanie(
-                self,
-                &mut zwolnione,
-                "cache pixi",
-                &katalog,
-                PROG_SPRZATANIA,
-                &mut |s| {
-                    swiat.tesseract_sprzatnij_cache(&s.u)?;
-                    Ok(())
-                },
-            )?;
-        }
+        let katalog = zlacz(&u.cache, "pixi");
+        mierz_sprzatanie(
+            self,
+            &mut zwolnione,
+            "cache pixi",
+            &katalog,
+            PROG_SPRZATANIA,
+            &mut |s| {
+                swiat.tesseract_sprzatnij_cache(&s.u)?;
+                Ok(())
+            },
+        )?;
         if let Some(nf) = swiat.node_floty(&app)? {
             let katalog = zlacz(&u.cache, &nf.cache_npm()?);
             mierz_sprzatanie(
@@ -6376,14 +5891,6 @@ impl Stan {
         let (spis, zmiana) = match nf.zainstaluj(&self.u.program, &npm, &self.u.cache, &self.u.stan, &bin_ffmpeg) {
             Ok(w) => w,
             Err(e) if e.jest_przerwaniem() => return Err(e),
-            Err(e) if e.czy_blad_node_floty() => {
-                let cache = nf.cache_npm()?;
-                return Err(BladI::Instalator(format!(
-                    "{}\nPrzy błędzie sieci uruchom instalację jeszcze raz: pobrane już paczki zostają w {}.",
-                    e.tekst(),
-                    tekst_sciezki(&zlacz(&self.u.cache, &cache))
-                )));
-            }
             Err(e) => return Err(e),
         };
         ustaw_w_objekcie(&mut self.narz, "node-floty", spis.clone());
@@ -6439,14 +5946,8 @@ impl Stan {
         Ok(())
     }
 
-    pub fn wersja_jarva(
-        &mut self,
-        swiat: &dyn Swiat,
-        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
-    ) -> Result<(), BladI> {
-        let wyglada = self.app.join("jarvo").join("start.py").is_file()
-            || (self.app.join("vendor").join("natywne.lock.json").is_file() && swiat.binarka()?.is_some());
-        if !wyglada {
+    pub fn wersja_jarva(&mut self, log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
+        if !ma_kod(&self.app) {
             return Err(BladI::Instalator(format!(
                 "{} nie wygląda na kod Jarva (brak vendor/natywne.lock.json ani jarvo/start.py)",
                 tekst_sciezki(&self.app)
@@ -6572,13 +6073,11 @@ impl Stan {
         let checkout = swiat.hermes_zainstaluj(&self.u, &pin, &git, &python)?;
         self.checkout = Some(checkout.clone());
         ustaw_w_objekcie(&mut self.nowe, "hermes", Value::String(tekst_sciezki(&checkout)));
-        if swiat.binarka()?.is_some() {
-            ustaw_w_objekcie(
-                &mut self.nowe,
-                "hermes_python",
-                Value::String(tekst_sciezki(&srodowisko::hermes_python(&checkout))),
-            );
-        }
+        ustaw_w_objekcie(
+            &mut self.nowe,
+            "hermes_python",
+            Value::String(tekst_sciezki(&srodowisko::hermes_python(&checkout))),
+        );
         Ok(())
     }
 
@@ -6590,10 +6089,8 @@ impl Stan {
 
     pub fn front(&mut self, swiat: &dyn Swiat, _log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
         let checkout = self.checkout()?;
-        if self.web_lokalnie
-            && let Some(znacznik) = swiat.hermes_znacznik_web()?
-        {
-            let p = zlacz(&checkout, &znacznik);
+        if self.web_lokalnie {
+            let p = zlacz(&checkout, &swiat.hermes_znacznik_web()?);
             match fs::remove_file(&p) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -6924,11 +6421,7 @@ impl Stan {
         if !prawdziwa(wynik) {
             return Ok(Vec::new());
         }
-        match swiat.flota_uslugi_do_restartu(wynik) {
-            Ok(v) => Ok(v),
-            Err(e) if e.czy_import_error() => Ok(Vec::new()),
-            Err(e) => Err(e),
-        }
+        swiat.flota_uslugi_do_restartu(wynik)
     }
 
     pub fn polecenie(
@@ -6940,46 +6433,20 @@ impl Stan {
         let env = swiat.env()?;
         let env_map = mapa_z_par(&env);
         let korzen = argumenty_korzenia(&self.u, Some(&env_map))?;
-        if let Some(binarka) = swiat.binarka()? {
-            if windows {
-                let krotki = sciezki::krotka_sciezka(&binarka).unwrap_or(binarka);
-                let tresc = tresc_jarvo_bin_cmd(&krotki, &korzen)?;
-                let katalog = self.u.root.join("bin");
-                self.polecenie_windows_z_tresca(&katalog, tresc, swiat, log)
-            } else {
-                let tresc = tresc_jarvo_bin_sh(&binarka, &korzen);
-                let dom = swiat.dom()?;
-                self.polecenie_posix_z_tresca(&dom, tresc.as_bytes(), swiat, log)
-            }
+        let binarka = swiat.binarka()?;
+        if windows {
+            let krotki = sciezki::krotka_sciezka(&binarka).unwrap_or(binarka);
+            let tresc = tresc_jarvo_bin_cmd(&krotki, &korzen)?;
+            let katalog = self.u.root.join("bin");
+            self.polecenie_windows(&katalog, tresc, swiat, log)
         } else {
-            let python = python_jarva(&self.u, true, windows, swiat)?;
-            let start = self.app.join("jarvo").join("start.py");
-            if windows {
-                let krotki_py = sciezki::krotka_sciezka(&python).unwrap_or_else(|| python.clone());
-                let krotki_start = sciezki::krotka_sciezka(&start).unwrap_or_else(|| start.clone());
-                let katalog = self.u.root.join("bin");
-                self.polecenie_windows(&katalog, &krotki_py, &krotki_start, &korzen, swiat, log)
-            } else {
-                let dom = swiat.dom()?;
-                self.polecenie_posix(&dom, &python, &start, &korzen, swiat, log)
-            }
+            let tresc = tresc_jarvo_bin_sh(&binarka, &korzen);
+            let dom = swiat.dom()?;
+            self.polecenie_posix(&dom, tresc.as_bytes(), swiat, log)
         }
     }
 
-    pub fn polecenie_windows(
-        &mut self,
-        katalog: &Path,
-        python: &Path,
-        start: &Path,
-        korzen: &[String],
-        swiat: &dyn Swiat,
-        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
-    ) -> Result<(), BladI> {
-        let tresc = tresc_jarvo_cmd(python, start, korzen)?;
-        self.polecenie_windows_z_tresca(katalog, tresc, swiat, log)
-    }
-
-    fn polecenie_windows_z_tresca(
+    fn polecenie_windows(
         &mut self,
         katalog: &Path,
         tresc: Vec<u8>,
@@ -7048,20 +6515,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn polecenie_posix(
-        &mut self,
-        dom: &Path,
-        python: &Path,
-        start: &Path,
-        korzen: &[String],
-        swiat: &dyn Swiat,
-        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
-    ) -> Result<(), BladI> {
-        let tresc = tresc_jarvo_sh(python, start, korzen);
-        self.polecenie_posix_z_tresca(dom, tresc.as_bytes(), swiat, log)
-    }
-
-    fn polecenie_posix_z_tresca(
+    fn polecenie_posix(
         &mut self,
         dom: &Path,
         tresc: &[u8],
@@ -7159,7 +6613,7 @@ impl Stan {
     ) -> Result<(), BladI> {
         let env = swiat.env()?;
         let env_map = mapa_z_par(&env);
-        let argv = polecenie_jarva(&self.u, &["serwis".to_owned()], false, Some(&env_map), swiat)?;
+        let argv = polecenie_jarva(&self.u, &["serwis".to_owned()], Some(&env_map), swiat)?;
         let wynik = swiat.autostart_wlacz(&self.u, &argv, false, true, &env)?;
         let wynik = match wynik {
             WynikAutostartu::Wynik(v) => v,

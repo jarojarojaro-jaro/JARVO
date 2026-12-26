@@ -8,10 +8,8 @@ publish.workspace = true
 
 [dependencies]
 jarvo-instalacja = { path = "../jarvo-instalacja" }
-jarvo-kanal = { path = "../jarvo-kanal" }
 jarvo-fundament.workspace = true
 jarvo-logika-instalacji.workspace = true
-jarvo-narzedzia.workspace = true
 serde_json.workspace = true
 
 [lints]

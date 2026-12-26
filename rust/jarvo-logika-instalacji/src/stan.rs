@@ -11,9 +11,10 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use chrono::{DateTime, Datelike, FixedOffset, Local, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc};
 
 use regex::Regex;
 use rusqlite::params;
@@ -23,7 +24,6 @@ use serde_json::{Map, Value};
 use crate::limity_resety;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, prawdziwa, repr_float, tekst_pythona, typ_pythona};
-use jarvo_fundament::proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{nazwa_path, tekst_sciezki, zlacz, zlacz_wiele};
 use jarvo_fundament::sciezki::Uklad;
@@ -256,173 +256,44 @@ fn czytaj_baze<E, T>(
 pub type Wolaj<'a, E> = dyn FnMut(&[String]) -> Result<String, E> + 'a;
 /// Sprawdzenie sygnału Pythona (`py.check_signals`): Ctrl+C daje `KeyboardInterrupt`.
 pub type Przerwanie<'a, E> = dyn FnMut() -> Result<(), E> + 'a;
-/// Sen (`time.sleep`), przerywalny sygnałem wołającego.
-pub type Sen<'a, E> = dyn FnMut(f64) -> Result<(), E> + 'a;
-
-/// Wyjście programu z systemu albo pusty napis (brak programu, błąd, przekroczony czas).
-pub fn wolaj_z_przerwaniem<E>(
-    argv: &[String],
-    czas: f64,
-    przerwanie: &mut Przerwanie<'_, E>,
-    sen: &mut Sen<'_, E>,
-) -> Result<String, E> {
-    if argv.is_empty() {
-        return Ok(String::new());
-    }
-    let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..]);
-    let limit = jarvo_fundament::limit_czasu(czas);
-    let wynik = proces::wynik(&mut cmd, limit, false, None, przerwanie, sen)?;
-    Ok(match wynik {
-        Ok(Some(out)) => proces::tekst(&out.stdout),
-        Ok(None) | Err(_) => String::new(),
-    })
-}
 
 fn lista_argow(args: &[&str]) -> Vec<String> {
     args.iter().map(|a| (*a).to_owned()).collect()
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Czas {
-    rok: i32,
-    miesiac: u32,
-    dzien: u32,
-    godzina: u32,
-    minuta: u32,
-    /// 0 = poniedziałek, jak `time.struct_time.tm_wday` w Pythonie.
-    wday: usize,
-}
-
-fn dni_cywilne(rok: i32, miesiac: u32, dzien: u32) -> i64 {
-    let y = i64::from(rok) - i64::from(miesiac <= 2);
-    let era = (if y >= 0 { y } else { y - 399 }).div_euclid(400);
-    let yoe = (y - era * 400) as u64;
-    let m = u64::from(miesiac);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + u64::from(dzien) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe as i64 - 719_468
-}
-
-#[cfg(not(any(unix, windows)))]
-fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
-    let z = dni + 719_468;
-    let era = (if z >= 0 { z } else { z - 146_096 }).div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let dzien = doy - (153 * mp + 2) / 5 + 1;
-    let miesiac = if mp < 10 { mp + 3 } else { mp - 9 };
-    let rok = y + i64::from(miesiac <= 2);
-    (rok as i32, miesiac as u32, dzien as u32)
-}
-
-fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
-    match miesiac {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if dni_cywilne(rok + 1, 1, 1) - dni_cywilne(rok, 1, 1) == 366 {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
-    }
-}
-
-#[cfg(unix)]
-fn czas_lokalny(sek: f64) -> Option<Czas> {
+fn czas_lokalny(sek: f64) -> Option<DateTime<Local>> {
     if !sek.is_finite() {
         return None;
     }
-    let czas = sek as libc::time_t;
-    // SAFETY: zerowa struktura tm jest poprawną wartością przed wypełnieniem przez localtime_r.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: localtime_r wypełnia strukturę dla wskaźnika na lokalny czas.
-    if unsafe { libc::localtime_r(&czas, &mut tm) }.is_null() {
-        return None;
-    }
-    Some(Czas {
-        rok: tm.tm_year + 1900,
-        miesiac: (tm.tm_mon + 1) as u32,
-        dzien: tm.tm_mday as u32,
-        godzina: tm.tm_hour as u32,
-        minuta: tm.tm_min as u32,
-        wday: ((tm.tm_wday + 6) % 7) as usize,
-    })
+    w_strefie(DateTime::from_timestamp(sek as i64, 0)?, &Local)
 }
 
-#[cfg(windows)]
-fn epoch_do_filetime(sek: f64) -> Option<windows_sys::Win32::Foundation::FILETIME> {
-    use windows_sys::Win32::Foundation::FILETIME;
-    if !sek.is_finite() {
+/// `czas` w strefie `strefa`; `None`, gdy system jej nie poda albo wynik wypada poza kalendarz. `with_timezone(&Local)`
+/// wtedy panikuje: na Windows strefa roku bywa nieczytelna, co widać tylko w pytaniu o czas lokalny (dwie pory roku,
+/// bo godzina pominięta przy zmianie czasu też daje brak).
+fn w_strefie<T: TimeZone>(czas: DateTime<Utc>, strefa: &T) -> Option<DateTime<T>> {
+    let znana = [1, 7].into_iter().any(|miesiac| {
+        NaiveDate::from_ymd_opt(czas.year(), miesiac, 15)
+            .and_then(|d| d.and_hms_opt(12, 0, 0))
+            .is_some_and(|c| strefa.offset_from_local_datetime(&c).earliest().is_some())
+    });
+    if !znana {
         return None;
     }
-    let ticks = (sek.trunc() as i128 + 11_644_473_600i128).checked_mul(10_000_000)?;
-    if !(0..=i128::from(u64::MAX)).contains(&ticks) {
-        return None;
-    }
-    let ticks = ticks as u64;
-    Some(FILETIME {
-        dwLowDateTime: (ticks & 0xffff_ffff) as u32,
-        dwHighDateTime: (ticks >> 32) as u32,
-    })
+    let lokalny = czas.with_timezone(strefa);
+    czas.naive_utc().checked_add_offset(lokalny.offset().fix())?;
+    Some(lokalny)
+}
+
+/// `czas` w strefie systemu, a gdy system jej nie poda, w UTC.
+pub(crate) fn lokalny_albo_utc(czas: DateTime<Utc>) -> DateTime<FixedOffset> {
+    w_strefie(czas, &Local).map_or_else(|| czas.fixed_offset(), |c| c.fixed_offset())
 }
 
 #[cfg(windows)]
 fn filetime_do_sek(ft: &windows_sys::Win32::Foundation::FILETIME) -> i64 {
     let ticks = (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime);
     ((ticks as i128 - 116_444_736_000i128 * 10_000_000) / 10_000_000) as i64
-}
-
-#[cfg(windows)]
-fn czas_lokalny(sek: f64) -> Option<Czas> {
-    use windows_sys::Win32::Foundation::SYSTEMTIME;
-    use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
-    let ft = epoch_do_filetime(sek)?;
-    // SAFETY: zerowa struktura SYSTEMTIME jest poprawna przed wypełnieniem.
-    let mut utc: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    // SAFETY: wskaźniki na lokalne struktury i uchwyt czasu.
-    if unsafe { FileTimeToSystemTime(&ft, &mut utc) } == 0 {
-        return None;
-    }
-    // SAFETY: zerowa struktura SYSTEMTIME jest poprawna przed wypełnieniem.
-    let mut local: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    // SAFETY: null oznacza bieżącą strefę czasową; wskaźniki na lokalne struktury.
-    if unsafe { SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) } == 0 {
-        return None;
-    }
-    Some(Czas {
-        rok: i32::from(local.wYear),
-        miesiac: u32::from(local.wMonth),
-        dzien: u32::from(local.wDay),
-        godzina: u32::from(local.wHour),
-        minuta: u32::from(local.wMinute),
-        wday: (usize::from(local.wDayOfWeek) + 6) % 7,
-    })
-}
-
-#[cfg(not(any(unix, windows)))]
-fn czas_lokalny(sek: f64) -> Option<Czas> {
-    if !sek.is_finite() {
-        return None;
-    }
-    let sek = sek.trunc() as i64;
-    let dni = sek.div_euclid(86_400);
-    let reszta = sek.rem_euclid(86_400);
-    let (rok, miesiac, dzien) = cywil_z_dni(dni);
-    Some(Czas {
-        rok,
-        miesiac,
-        dzien,
-        godzina: (reszta / 3600) as u32,
-        minuta: ((reszta % 3600) / 60) as u32,
-        wday: (dni + 3).rem_euclid(7) as usize,
-    })
 }
 
 #[cfg(unix)]
@@ -466,11 +337,6 @@ fn nazwa_strefy(_sek: f64) -> String {
     };
     let koniec = nazwa.iter().position(|&c| c == 0).unwrap_or(nazwa.len());
     String::from_utf16_lossy(&nazwa[..koniec])
-}
-
-#[cfg(not(any(unix, windows)))]
-fn nazwa_strefy(_sek: f64) -> String {
-    "UTC".to_owned()
 }
 
 #[cfg(unix)]
@@ -518,30 +384,8 @@ fn lokalny_epoch(rok: i32, miesiac: u32, dzien: u32, godzina: u32, minuta: u32, 
     Some(filetime_do_sek(&ft))
 }
 
-#[cfg(not(any(unix, windows)))]
-fn lokalny_epoch(rok: i32, miesiac: u32, dzien: u32, godzina: u32, minuta: u32, sekunda: u32) -> Option<i64> {
-    let dni = dni_cywilne(rok, miesiac, dzien);
-    Some(dni * 86_400 + i64::from(godzina) * 3600 + i64::from(minuta) * 60 + i64::from(sekunda))
-}
-
-fn data_dm(c: &Czas) -> String {
-    format!("{:02}.{:02}", c.dzien, c.miesiac)
-}
-
-fn godzina_hm(c: &Czas) -> String {
-    format!("{:02}:{:02}", c.godzina, c.minuta)
-}
-
-fn format_czas_strefa(sek: f64, c: &Czas) -> String {
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02} {}",
-        c.rok,
-        c.miesiac,
-        c.dzien,
-        c.godzina,
-        c.minuta,
-        nazwa_strefy(sek)
-    )
+fn dzien_tygodnia(c: &impl Datelike) -> &'static str {
+    DNI[c.weekday().num_days_from_monday() as usize]
 }
 
 /// Pora względem dziś: „dziś 14:00”, „jutro 07:50”, dalej dzień tygodnia i data.
@@ -555,13 +399,12 @@ pub fn kiedy(ts: f64, teraz: f64) -> String {
     let Some(d) = czas_lokalny(teraz) else {
         return "nigdy".to_owned();
     };
-    let godz = godzina_hm(&t);
-    let dni = dni_cywilne(t.rok, t.miesiac, t.dzien) - dni_cywilne(d.rok, d.miesiac, d.dzien);
-    match dni {
+    let godz = t.format("%H:%M");
+    match (t.date_naive() - d.date_naive()).num_days() {
         -1 => format!("wczoraj {godz}"),
         0 => format!("dziś {godz}"),
         1 => format!("jutro {godz}"),
-        _ => format!("{} {} {godz}", DNI[t.wday], data_dm(&t)),
+        _ => format!("{} {} {godz}", dzien_tygodnia(&t), t.format("%d.%m")),
     }
 }
 
@@ -591,9 +434,7 @@ fn parsuj_iso(tekst: &str) -> Option<f64> {
     }
     let miesiac = parsuj_cyfry(b, 5, 2)?;
     let dzien = parsuj_cyfry(b, 8, 2)?;
-    if !(1..=12).contains(&miesiac) || dzien == 0 || dzien > dni_w_miesiacu(rok, miesiac) {
-        return None;
-    }
+    let data = NaiveDate::from_ymd_opt(rok, miesiac, dzien)?;
     let mut i = 10;
     let mut godzina = 0u32;
     let mut minuta = 0u32;
@@ -676,10 +517,8 @@ fn parsuj_iso(tekst: &str) -> Option<f64> {
             return None;
         }
     }
-    let dni = dni_cywilne(rok, miesiac, dzien);
-    let baza = dni * 86_400 + i64::from(godzina) * 3600 + i64::from(minuta) * 60 + i64::from(sekunda);
     let sekundy = match offset {
-        Some(offset) => (baza - offset) as f64,
+        Some(offset) => (data.and_hms_opt(godzina, minuta, sekunda)?.and_utc().timestamp() - offset) as f64,
         None => lokalny_epoch(rok, miesiac, dzien, godzina, minuta, sekunda)? as f64,
     };
     Some(sekundy + mikrosekundy as f64 / 1_000_000.0)
@@ -1006,7 +845,7 @@ pub fn rutyny_profili(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan> {
                 if od != 0.0
                     && let Some(c) = czas_lokalny(od)
                 {
-                    czasy.push_str(&format!(" od {}", data_dm(&c)));
+                    czasy.push_str(&format!(" od {}", c.format("%d.%m")));
                 }
                 if let Some(v) = pobierz(&mapa, "paused_reason")
                     && prawdziwa(v)
@@ -1882,18 +1721,12 @@ pub trait Czesci<E> {
 }
 
 pub fn raport<E, C: Czesci<E>>(u: &Uklad, tematy: &[String], teraz: f64, czesci: &mut C) -> Result<String, E> {
-    let c = czas_lokalny(teraz).unwrap_or(Czas {
-        rok: 1970,
-        miesiac: 1,
-        dzien: 1,
-        godzina: 0,
-        minuta: 0,
-        wday: 3,
-    });
+    let c = czas_lokalny(teraz).map_or_else(NaiveDateTime::default, |c| c.naive_local());
     let mut w = vec![format!(
-        "Jarvo stan · {} {} · odczyt na żywo w tej chwili, źródło przy każdej części (ścieżki względem {})",
-        DNI[c.wday],
-        format_czas_strefa(teraz, &c),
+        "Jarvo stan · {} {} {} · odczyt na żywo w tej chwili, źródło przy każdej części (ścieżki względem {})",
+        dzien_tygodnia(&c),
+        c.format("%Y-%m-%d %H:%M"),
+        nazwa_strefy(teraz),
         tekst_sciezki(&u.dane)
     )];
     let wybrane: Vec<&str> = if tematy.is_empty() {
@@ -1991,6 +1824,96 @@ mod testy {
         assert!(kiedy(teraz, teraz).starts_with("dziś "));
     }
 
+    /// Strefa, której system nie umie podać: jak `chrono::Local` na Windows po błędzie odczytu strefy.
+    #[derive(Clone)]
+    struct Nieczytelna;
+
+    impl TimeZone for Nieczytelna {
+        type Offset = FixedOffset;
+
+        fn from_offset(_: &FixedOffset) -> Self {
+            Nieczytelna
+        }
+        fn offset_from_local_date(&self, _: &NaiveDate) -> chrono::MappedLocalTime<FixedOffset> {
+            chrono::MappedLocalTime::None
+        }
+        fn offset_from_local_datetime(&self, _: &NaiveDateTime) -> chrono::MappedLocalTime<FixedOffset> {
+            chrono::MappedLocalTime::None
+        }
+        fn offset_from_utc_date(&self, _: &NaiveDate) -> FixedOffset {
+            panic!("strefa nieczytelna")
+        }
+        fn offset_from_utc_datetime(&self, _: &NaiveDateTime) -> FixedOffset {
+            panic!("strefa nieczytelna")
+        }
+    }
+
+    #[test]
+    fn czas_bez_strefy_i_na_koncu_kalendarza_nie_panikuje() {
+        let teraz = DateTime::from_timestamp(1_782_945_000, 0).unwrap();
+        assert!(w_strefie(teraz, &Nieczytelna).is_none());
+        let warszawa = FixedOffset::east_opt(7200).unwrap();
+        let lokalny = w_strefie(teraz, &warszawa).unwrap();
+        assert_eq!(lokalny.format("%Y-%m-%d %H:%M").to_string(), "2026-07-02 00:30");
+        assert!(w_strefie(DateTime::<Utc>::MAX_UTC, &warszawa).is_none());
+        for czas in [DateTime::<Utc>::MIN_UTC, teraz, DateTime::<Utc>::MAX_UTC] {
+            assert!(!lokalny_albo_utc(czas).format("%d.%m %H:%M").to_string().is_empty());
+        }
+    }
+
+    #[cfg(unix)]
+    struct BezCzesci;
+
+    #[cfg(unix)]
+    impl Czesci<Blad> for BezCzesci {
+        type Funkcja = ();
+
+        fn pobierz(&mut self, temat: &str) -> Result<(OpisCzesci, ()), Blad> {
+            let opis = OpisCzesci {
+                tytul: temat.to_owned(),
+                zrodlo: String::new(),
+            };
+            Ok((opis, ()))
+        }
+        fn uruchom(&mut self, _funkcja: ()) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
+        }
+        fn opis_bledu(&self, blad: &Blad) -> String {
+            blad.to_string()
+        }
+        fn lapac(&self, _blad: &Blad) -> bool {
+            true
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn raport_przy_zlym_zegarze_pokazuje_poczatek_1970() {
+        const NAZWA: &str = "stan::testy::raport_przy_zlym_zegarze_pokazuje_poczatek_1970";
+        if std::env::var_os("JARVO_PROBA_RAPORTU").is_some() {
+            let t = Katalog::nowy();
+            let u = Uklad::z_pol(std::array::from_fn(|_| t.sciezka().to_path_buf()));
+            for teraz in [f64::NAN, f64::INFINITY, 1e18] {
+                let tekst = raport(&u, &[], teraz, &mut BezCzesci).unwrap();
+                assert!(tekst.starts_with("Jarvo stan · czwartek 1970-01-01 00:00 "), "{tekst}");
+            }
+            let tekst = raport(&u, &[], 1_782_945_000.0, &mut BezCzesci).unwrap();
+            assert!(
+                tekst.starts_with("Jarvo stan · czwartek 2026-07-02 00:30 CEST "),
+                "{tekst}"
+            );
+            return;
+        }
+        // strefa jest w zmiennej procesu, więc próba idzie w osobnym
+        let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAZWA, "--nocapture"])
+            .env("JARVO_PROBA_RAPORTU", "1")
+            .env("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")
+            .output()
+            .unwrap();
+        assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
+    }
+
     #[test]
     fn z_yaml_czyta_blok_i_klucz() {
         let t = Katalog::nowy();
@@ -2007,38 +1930,6 @@ mod testy {
         assert_eq!(z_yaml(&t.sciezka().join("nie-ma"), "model", "default").unwrap(), "");
         fs::write(&p, b"model:\n  default: \xff\n").unwrap();
         assert!(matches!(z_yaml(&p, "model", "default"), Err(Blad::Utf8 { .. })));
-    }
-
-    #[test]
-    fn wolaj_limituje_czas_i_przerywa() {
-        #[cfg(unix)]
-        {
-            let mut bez = || Ok::<(), &'static str>(());
-            let mut sen = |s: f64| {
-                std::thread::sleep(Duration::from_secs_f64(s));
-                Ok(())
-            };
-            let out = wolaj_z_przerwaniem::<&'static str>(
-                &lista_argow(&["sh", "-c", "printf 'a\\r\\nb'"]),
-                5.0,
-                &mut bez,
-                &mut sen,
-            )
-            .unwrap();
-            assert_eq!(out, "a\nb");
-            let mut przerwij = || Err("przerwano");
-            let wynik = wolaj_z_przerwaniem::<&'static str>(
-                &lista_argow(&["sh", "-c", "sleep 5"]),
-                10.0,
-                &mut przerwij,
-                &mut sen,
-            );
-            assert!(matches!(wynik, Err("przerwano")));
-            let out =
-                wolaj_z_przerwaniem::<&'static str>(&lista_argow(&["sh", "-c", "sleep 5"]), 0.02, &mut bez, &mut sen)
-                    .unwrap();
-            assert_eq!(out, "");
-        }
     }
 
     #[test]

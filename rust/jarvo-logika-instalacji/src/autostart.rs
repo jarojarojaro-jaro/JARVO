@@ -6,7 +6,7 @@
 //! Logika bez Pythona; wiązanie PyO3 w `rust/jarvo-py/src/autostart.rs`.
 
 pub use crate::zmiany_hosta::{Log, Wykonaj};
-use crate::zmiany_hosta::{pole, pole_napis};
+use crate::zmiany_hosta::{casefold, pole, pole_napis};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
@@ -73,8 +73,6 @@ pub const XDG: [(&str, &[&str]); 4] = [
     ("XDG_CACHE_HOME", &[".cache"]),
     ("XDG_CONFIG_HOME", &[".config"]),
 ];
-/// Wzór nazwy zmiennej środowiska.
-pub const WZOR_NAZWA_ZMIENNEJ: &str = r"[A-Za-z_][A-Za-z0-9_]*";
 
 fn tekst(p: &Path) -> String {
     zmiany_hosta::sciezka_tekst(&system::pathlib(p.as_os_str()))
@@ -262,10 +260,6 @@ pub fn przyrostek(u: &Uklad, env: &HashMap<String, OsString>) -> Result<String, 
     }
     let suma = zmiany_hosta::sha_napisu(&klucz);
     Ok(format!("-{}", &suma[..8]))
-}
-
-fn casefold(s: &str) -> String {
-    zmiany_hosta::casefold(s)
 }
 
 fn sid_podobny(s: &str) -> bool {
@@ -675,7 +669,8 @@ fn serializuj_xml(e: &Element, poziom: usize, out: &mut String) {
     }
 }
 
-fn list2cmdline(argv: &[String]) -> String {
+/// Wiersz polecenia Windows z argumentów (reguły cudzysłowów i ukośników `CommandLineToArgvW`).
+pub fn list2cmdline(argv: &[String]) -> String {
     let mut wynik = String::new();
     for arg in argv {
         if !wynik.is_empty() {
@@ -804,11 +799,7 @@ fn xml_tekst(argv: &[String], uzytkownik: &str, katalog: Option<&Path>, zapasowe
     format!("<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n{out}\n")
 }
 
-/// `_xml`: definicja zadania Harmonogramu jako tekst XML.
-pub fn xml(argv: &[String], uzytkownik: &str, katalog: Option<&Path>, zapasowe: bool, odcisk: &str) -> String {
-    xml_tekst(argv, uzytkownik, katalog, zapasowe, odcisk)
-}
-
+/// Definicja zadania Harmonogramu (XML w UTF-16 z BOM) i jej odcisk.
 pub fn xml_i_odcisk(
     argv: &[String],
     uzytkownik: &str,
@@ -825,11 +816,6 @@ pub fn xml_i_odcisk(
         dane.extend_from_slice(&u.to_le_bytes());
     }
     Ok((dane, odcisk))
-}
-
-/// `xml_zadania`: definicja zadania w UTF-16 z BOM.
-pub fn xml_zadania(argv: &[String], uzytkownik: &str, katalog: Option<&Path>, zapasowe: bool) -> Result<Vec<u8>, Blad> {
-    Ok(xml_i_odcisk(argv, uzytkownik, katalog, zapasowe)?.0)
 }
 
 fn dekoduj_encje(s: &str) -> String {
@@ -2058,7 +2044,8 @@ pub fn menedzer<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>) -> Result<(Option<H
     Ok((Some(mapa), wyj))
 }
 
-fn czy_bezwzgledna(p: &str) -> bool {
+/// Ścieżka od korzenia: `X:\` albo `\` na Windows, `/` w innych systemach.
+pub fn czy_bezwzgledna(p: &str) -> bool {
     if WINDOWS {
         let b = p.as_bytes();
         if b.first().is_some_and(|c| *c == b'\\' || *c == b'/') {
@@ -2847,9 +2834,15 @@ mod testy {
     }
 
     #[test]
+    fn list2cmdline_cytuje_spacje_puste_i_ukosniki() {
+        let argv = [r"C:\a b\", "", r#"c"d"#, r#"e\"f"#, r"g\h"].map(str::to_owned);
+        assert_eq!(list2cmdline(&argv), r#""C:\a b\\" "" c\"d e\\\"f g\h"#);
+    }
+
+    #[test]
     fn xml_generator_i_czytaj_xml() {
         let argv = argv_windows();
-        let dane = xml_zadania(&argv, SID, Some(Path::new(r"C:\Jarvo")), true).unwrap();
+        let (dane, _) = xml_i_odcisk(&argv, SID, Some(Path::new(r"C:\Jarvo")), true).unwrap();
         let tekst = z_utf16(&dane);
         assert!(tekst.starts_with("<?xml version=\"1.0\" encoding=\"UTF-16\"?>"));
         assert!(tekst.contains(ZNACZNIK));
@@ -2867,10 +2860,10 @@ mod testy {
         );
         assert_eq!(z["ustawienia"]["MultipleInstancesPolicy"], "IgnoreNew");
         assert_eq!(z["ustawienia"]["ExecutionTimeLimit"], "PT0S");
-        assert!(xml_zadania(&argv, SID, Some(Path::new(r"C:\Jarvo")), true).unwrap() == dane);
-        let bez_ogon = xml_zadania(&argv[..argv.len() - 1], SID, None, true).unwrap();
+        assert!(xml_i_odcisk(&argv, SID, Some(Path::new(r"C:\Jarvo")), true).unwrap().0 == dane);
+        let (bez_ogon, _) = xml_i_odcisk(&argv[..argv.len() - 1], SID, None, true).unwrap();
         assert_ne!(czytaj_xml(&z_utf16(&bez_ogon))["opis"], z["opis"]);
-        let tylko_logowanie = xml_zadania(&argv, SID, None, false).unwrap();
+        let (tylko_logowanie, _) = xml_i_odcisk(&argv, SID, None, false).unwrap();
         assert_eq!(
             czytaj_xml(&z_utf16(&tylko_logowanie))["wyzwalacze"],
             Value::Array(vec![napis("LogonTrigger")])
@@ -2886,13 +2879,13 @@ mod testy {
         assert_eq!(z["ustawienia"]["Priority"], "5");
         assert_eq!(czytaj_xml("to nie XML")["opis"], "");
         assert!(
-            xml_zadania(&["pythonw.exe".into(), "x".into()], SID, None, true)
+            xml_i_odcisk(&["pythonw.exe".into(), "x".into()], SID, None, true)
                 .unwrap_err()
                 .to_string()
                 .contains("pełną ścieżkę")
         );
         assert!(
-            xml_zadania(&[r"C:\x\pythonw.exe".into(), "%TEMP%".into()], SID, None, true)
+            xml_i_odcisk(&[r"C:\x\pythonw.exe".into(), "%TEMP%".into()], SID, None, true)
                 .unwrap_err()
                 .to_string()
                 .contains('%')

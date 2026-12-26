@@ -1,8 +1,6 @@
 //! Sąsiedzi odinstalowania w Ruście: instalator (`korzen_domyslny`, `bezwzgledny`), kanał nadzorcy,
 //! autostart, dziennik zmian hosta, wpis w „Aplikacje” i skan śladów.
 
-use std::collections::HashMap;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -10,118 +8,12 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_fundament::{Blad, Rodzaj, system};
+use jarvo_fundament::{Blad, Rodzaj, sygnaly, system};
 use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::odinstalowanie::{self as rdzen, BladOd, Otoczenie, Sasiedzi, Wywolanie, Zaplecze};
-use jarvo_logika_instalacji::{autostart, nadzorca, zmiany_hosta};
+use jarvo_logika_instalacji::{autostart_systemu, nadzorca, zmiany_hosta};
 
-use crate::{blad_i_do_od, env_tekst, sygnaly};
-
-/// Rejestr HKCU dla `zmiany_hosta` i autostartu (tylko Windows; poza nim metody nie są wołane).
-#[derive(Debug, Clone, Copy)]
-struct RejestrNatywny;
-
-impl<E: From<Blad>> zmiany_hosta::Rejestr<E> for RejestrNatywny {
-    fn czytaj(&self, klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>, E> {
-        zmiany_hosta::rejestr_czytaj(klucz, nazwa).map_err(E::from)
-    }
-
-    fn zapisz(&self, klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Result<(), E> {
-        zmiany_hosta::rejestr_zapisz(klucz, nazwa, wartosc, typ).map_err(E::from)
-    }
-
-    fn usun(&self, klucz: &str, nazwa: &str) -> Result<(), E> {
-        zmiany_hosta::rejestr_usun(klucz, nazwa).map_err(E::from)
-    }
-
-    fn oglos(&self) -> Result<(), E> {
-        zmiany_hosta::oglos_srodowisko().map_err(E::from)
-    }
-}
-
-fn env_do_os(env: &Map<String, Value>) -> HashMap<String, OsString> {
-    let mut mapa = HashMap::new();
-    for (klucz, wartosc) in env {
-        let tekst = match wartosc {
-            Value::String(s) => s.clone(),
-            Value::Null => continue,
-            inne => jarvo_fundament::json::tekst_pythona(inne),
-        };
-        mapa.insert(klucz.clone(), OsString::from(tekst));
-    }
-    mapa
-}
-
-fn autostart_stan_natywny<E: From<Blad>>(
-    u: &Uklad,
-    env: &Map<String, Value>,
-    wykonaj: &mut autostart::Wykonaj<'_, E>,
-) -> Result<Value, E> {
-    let system_auto = autostart::system_wybierz(None).map_err(E::from)?;
-    let kto_windows = if system_auto == "windows" {
-        autostart::uzytkownik_windows().map_err(E::from)?
-    } else {
-        String::new()
-    };
-    let kto_posix = if system_auto == "linux" {
-        autostart::uzytkownik_posix().map_err(E::from)?
-    } else {
-        String::new()
-    };
-    let uid = if system_auto == "macos" { autostart::uid() } else { 0 };
-    let env_os = env_do_os(env);
-    let rejestr = RejestrNatywny;
-    let rejestr_ref: &dyn zmiany_hosta::Rejestr<E> = &rejestr;
-    let rejestr_op = if system_auto == "windows" {
-        Some(rejestr_ref)
-    } else {
-        None
-    };
-    autostart::stan::<E>(
-        u,
-        wykonaj,
-        Some(system_auto.as_str()),
-        None,
-        rejestr_op,
-        &env_os,
-        &kto_windows,
-        &kto_posix,
-        uid,
-    )
-}
-
-fn autostart_wylacz_natywny<E: From<Blad>>(
-    u: &Uklad,
-    env: &Map<String, Value>,
-    wykonaj: &mut autostart::Wykonaj<'_, E>,
-) -> Result<Value, E> {
-    let system_auto = autostart::system_wybierz(None).map_err(E::from)?;
-    let kto_windows = if system_auto == "windows" {
-        autostart::uzytkownik_windows().map_err(E::from)?
-    } else {
-        String::new()
-    };
-    let uid = if system_auto == "macos" { autostart::uid() } else { 0 };
-    let env_os = env_do_os(env);
-    let rejestr = RejestrNatywny;
-    let rejestr_ref: &dyn zmiany_hosta::Rejestr<E> = &rejestr;
-    let rejestr_op = if system_auto == "windows" {
-        Some(rejestr_ref)
-    } else {
-        None
-    };
-    autostart::wylacz::<E>(
-        u,
-        wykonaj,
-        Some(system_auto.as_str()),
-        None,
-        rejestr_op,
-        &env_os,
-        None,
-        &kto_windows,
-        uid,
-    )
-}
+use crate::{blad_i_do_od, env_tekst};
 
 fn sen_przerwanie(sekundy: f64) -> Result<(), BladOd> {
     let mut pozostalo = Duration::try_from_secs_f64(sekundy.max(0.0)).unwrap_or(Duration::ZERO);
@@ -168,7 +60,6 @@ fn blad_autostartu_do_wywolania(e: BladOd) -> BladOd {
     BladOd::Wywolanie(Wywolanie {
         typ,
         tekst: e.tekst(),
-        import_error: false,
         blad_instalacji: false,
         blad_autostartu,
         oserror,
@@ -224,7 +115,6 @@ impl Sasiedzi for SasiedziNatywni {
                         "nie zapisałem znacznika zatrzymania {sciezka} ({opis}): autostart może uruchomić serwis \
                          znowu"
                     ),
-                    import_error: false,
                     blad_instalacji: true,
                     blad_autostartu: false,
                     oserror: false,
@@ -284,7 +174,6 @@ impl Sasiedzi for SasiedziNatywni {
                         "serwis nie zatrzymał się w {} s; zobacz `jarvo logs nadzorca` i spróbuj jeszcze raz.",
                         limit as i64
                     ),
-                    import_error: false,
                     blad_instalacji: true,
                     blad_autostartu: false,
                     oserror: false,
@@ -302,7 +191,7 @@ impl Sasiedzi for SasiedziNatywni {
     ) -> Result<Map<String, Value>, BladOd> {
         let env = ot.env()?;
         let mut wykonaj = |argv: &[String]| z.wykonaj(argv);
-        let wynik = autostart_stan_natywny::<BladOd>(u, &env, &mut wykonaj)?;
+        let wynik = autostart_systemu::stan::<BladOd>(u, &env_tekst(&env), &mut wykonaj)?;
         Ok(wynik.as_object().cloned().unwrap_or_default())
     }
 
@@ -314,7 +203,7 @@ impl Sasiedzi for SasiedziNatywni {
     ) -> Result<Map<String, Value>, BladOd> {
         let env = ot.env()?;
         let mut wykonaj = |argv: &[String]| z.wykonaj(argv);
-        match autostart_wylacz_natywny::<BladOd>(u, &env, &mut wykonaj) {
+        match autostart_systemu::wylacz::<BladOd>(u, &env_tekst(&env), None, &mut wykonaj) {
             Ok(v) => Ok(v.as_object().cloned().unwrap_or_default()),
             Err(BladOd::Przerwanie) => Err(BladOd::Przerwanie),
             Err(e) => Err(blad_autostartu_do_wywolania(e)),
@@ -338,9 +227,7 @@ impl Sasiedzi for SasiedziNatywni {
         log: &mut dyn FnMut(&str) -> Result<(), BladOd>,
     ) -> Result<Vec<Value>, BladOd> {
         let mut wykonaj = |argv: &[String]| z.wykonaj(argv);
-        let rejestr = RejestrNatywny;
-        let rejestr_ref: &dyn zmiany_hosta::Rejestr<BladOd> = &rejestr;
-        let rejestr_op = if cfg!(windows) { Some(rejestr_ref) } else { None };
+        let rejestr_op = cfg!(windows).then_some(&zmiany_hosta::RejestrSystemu as &dyn zmiany_hosta::Rejestr<BladOd>);
         let mut na_opis = |e: &BladOd| Some(format!("{}: {}", typ_bledu_od(e), e.tekst()));
         let mut log_fn = |tekst: &str| log(tekst);
         let log_ref: &mut zmiany_hosta::Log<'_, BladOd> = &mut log_fn;

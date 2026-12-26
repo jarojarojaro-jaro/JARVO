@@ -1,29 +1,27 @@
 //! Flota natywnie: build profili i instalacja floty w układzie instalacji (docs/NATYWNIE.md: S05, S06, S07, E4).
 //!
-//! `zainstaluj_flote` buduje profile przez `jarvo skrypt build` Pythonem venvu Hermesa do `<root>/build`, potem
-//! instaluje flotę przez `jarvo skrypt install_fleet` w `<dane>` i zwraca podsumowanie z polem `build`. Środowisko
-//! obu kroków to otoczenie bez zmiennych obcych (srodowisko.OBCE) z HERMES_HOME Jarva, Pythonem Hermesa dla
-//! budowy crona i wyjściem w UTF-8. Polecenia dostają listę argumentów bez powłoki i `-P`.
+//! `zainstaluj_flote` buduje profile jak `jarvo skrypt build` do `<root>/build`, potem instaluje flotę jak
+//! `jarvo skrypt install_fleet` w `<dane>` i zwraca podsumowanie z polem `build`. Środowisko obu kroków to otoczenie
+//! bez zmiennych obcych (srodowisko.OBCE) z HERMES_HOME Jarva, Pythonem Hermesa dla budowy crona i wyjściem w UTF-8.
 //!
 //! Restartu nie robimy: robi go nadzorca. `uslugi_do_restartu` daje nazwy usług nadzorcy ("brama", "panel"),
 //! a `potwierdz_restart_panelu` zapisuje odcisk wtyczek po restarcie panelu.
 
 use crate::lokalny_instalator::ustaw_env;
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::{Map, Number, Value};
 
 use crate::srodowisko;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, repr_float, tekst_pythona, typ_pythona, wczytaj_json, zaokraglij};
+use jarvo_fundament::limit_czasu;
 use jarvo_fundament::proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{tekst, zlacz, zlacz_wiele};
@@ -41,28 +39,22 @@ pub const USTAWIENIA_PROFILI: &str = "flota-ustawienia.json";
 pub const CZAS_BUILDU: f64 = 3600.0;
 /// Profile update kopiuje skille 10 profili, zasiew skarbca i lint.
 pub const CZAS_INSTALACJI: f64 = 3600.0;
-/// Sekundy bez wyjścia programu, po których log dostaje znak życia.
-pub const CISZA: f64 = 30.0;
 /// Zmienna nakładki prywatnej, jak rust/jarvo-build/src/fleet.rs.
 pub const NAKLADKA_ENV: &str = "JARVO_NAKLADKA";
 /// Zmienna agentów właściciela, jak rust/jarvo-build/src/fleet.rs.
 pub const AGENCI_ENV: &str = "JARVO_AGENCI";
 /// Git pull nakładki: dłużej nie czekamy, aktualizacja idzie dalej.
 pub const CZAS_PULL: f64 = 120.0;
-/// Układ natywny: bez niego jarvo skrypt build zostaje przy ścieżkach kontenera.
-pub const OPCJA_UKLADU: (&str, &str) = ("--uklad", "natywny");
-/// Opcja systemu docelowego jarvo skrypt build.
-pub const OPCJA_SYSTEMU: &str = "--system";
 /// Lekka instalacja: bez skilli z tych źródeł.
 pub const OPCJA_BEZ_ZRODLA: &str = "--bez-zrodla";
 
-/// Tokeny ścieżek E4 i opcje jarvo skrypt build, które je ustawiają. Pierwsza nazwa znana jarvo skrypt build wygrywa.
-pub const OPCJE_BUILDU: [(&str, &[&str]); 5] = [
-    ("DATA_DIR", &["--dane"]),
-    ("REPO_DIR", &["--repo-dir", "--repo"]),
-    ("TOOLS_DIR", &["--tools-dir", "--narzedzia-dir", "--narzedzia"]),
-    ("BIN_DIR", &["--bin-dir", "--bin-floty", "--bin"]),
-    ("PY", &["--py", "--python-floty"]),
+/// Tokeny ścieżek E4 i opcje jarvo skrypt build, które je ustawiają.
+pub const OPCJE_BUILDU: [(&str, &str); 5] = [
+    ("DATA_DIR", "--dane"),
+    ("REPO_DIR", "--repo-dir"),
+    ("TOOLS_DIR", "--tools-dir"),
+    ("BIN_DIR", "--bin-dir"),
+    ("PY", "--py"),
 ];
 
 /// Modele z obrazem dla dostawców floty (27.11): DeepSeek V4 Pro gubi obraz bez błędu.
@@ -75,20 +67,6 @@ pub const MODELE_Z_OBRAZEM: [(&str, &[(&str, bool)]); 1] = [(
         ("deepseek/deepseek-v4-pro", false),
     ],
 )];
-
-/// Wynik `argv_buildu`: argumenty, użyte opcje tokenów i tokeny bez opcji w tej wersji jarvo skrypt build.
-pub type WynikBuildu = (Vec<String>, Vec<(String, String)>, Vec<String>);
-
-/// Styl wyjścia procesu w `_strumien`.
-#[derive(Debug, Clone, Copy)]
-pub struct StylStrumienia<'a> {
-    /// Wcięcie każdej linii logu.
-    pub wciecie: &'a str,
-    /// Dopisek do znaku życia po CISZA s.
-    pub opis_ciszy: &'a str,
-    /// Próg ciszy w sekundach.
-    pub cisza: f64,
-}
 
 /// Opcje instalacji floty.
 #[derive(Debug, Clone, Default)]
@@ -141,34 +119,11 @@ pub trait ZaleznosciProfili<E> {
     fn local_ai_klucze(&mut self, u: &Uklad) -> Result<Value, E>;
 }
 
-/// Miejsce instalacji floty: układ instalacji i katalog kodu Jarva.
-#[derive(Debug)]
-pub struct MiejsceInstalacji<'a> {
-    pub u: &'a Uklad,
-    pub app: &'a Path,
-}
-
-/// Zależności `zainstaluj_flote`: funkcje modułu wołane przez wiązanie Pythona (monkeypatch działa jak w Pythonie).
+/// Zależności `zainstaluj_flote`.
 pub trait ZaleznosciFloty<E: From<Blad>> {
     fn katalog_kodu(&mut self, u: &Uklad) -> Result<PathBuf, E>;
     fn python_hermesa(&mut self, u: &Uklad) -> Result<(PathBuf, PathBuf), E>;
     fn python_floty(&mut self, u: &Uklad, hermes_py: &Path) -> Result<PathBuf, E>;
-    fn opcje_buildu(
-        &mut self,
-        python: &Path,
-        build_py: &Path,
-        env: &[(String, String)],
-        cwd: &Path,
-    ) -> Result<HashSet<String>, E>;
-    fn argv_buildu(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        checkout: &Path,
-        python: &Path,
-        py_floty: &Path,
-        znane: &HashSet<String>,
-    ) -> Result<WynikBuildu, E>;
     fn pierwsza_instalacja(&mut self, u: &Uklad) -> Result<bool, E>;
     fn agenci_buildu(&mut self, u: &Uklad) -> Result<Vec<String>, E>;
     fn ustawienia_profili(&mut self, u: &Uklad, agenci: &[String]) -> Result<Value, E>;
@@ -184,21 +139,9 @@ pub trait ZaleznosciFloty<E: From<Blad>> {
     fn przygotuj_powloki(&mut self, u: &Uklad, agenci: &[String]) -> Result<(), E>;
     fn wartosci_tokenow(&mut self, u: &Uklad, app: &Path, py: &Path) -> Result<Value, E>;
     fn lekki_profil_zapewnij(&mut self, u: &Uklad) -> Result<Value, E>;
-    /// Brak kodu floty w `app`: domyślnie skrypty `jarvo skrypt build` i `jarvo skrypt install_fleet`; natywnie kod jest
-    /// w skrzyniach, więc wystarczy katalog.
-    fn brak_kodu(&mut self, app: &Path) -> Result<Option<String>, E> {
-        let build_py = zlacz_wiele(app, &["scripts", "build.py"]);
-        let install_py = zlacz_wiele(app, &["scripts", "install_fleet.py"]);
-        if build_py.is_file() && install_py.is_file() {
-            Ok(None)
-        } else {
-            Ok(Some(format!(
-                "{} nie ma scripts/build.py i scripts/install_fleet.py: to nie jest kod Jarva.",
-                tekst(app)
-            )))
-        }
-    }
-    /// Wykonuje build floty (`argv_buildu`) w `app`; domyślnie proces Pythona z wiązania PyO3.
+    /// Komunikat, gdy `app` nie jest katalogiem kodu Jarva.
+    fn brak_kodu(&mut self, app: &Path) -> Result<Option<String>, E>;
+    /// Wykonuje build floty (`argv_buildu`) w `app`; zwraca kod i ostatnie linie wyjścia.
     fn wykonaj_build(
         &mut self,
         app: &Path,
@@ -207,46 +150,17 @@ pub trait ZaleznosciFloty<E: From<Blad>> {
         log: &mut dyn FnMut(&str) -> Result<(), E>,
         czas: f64,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(i32, Vec<String>), E> {
-        _strumien(
-            argv,
-            app,
-            env,
-            log,
-            czas,
-            StylStrumienia {
-                wciecie: "    ",
-                opis_ciszy: "pierwszy build pobiera źródła skilli, ok. 0,1 GB",
-                cisza: CISZA,
-            },
-            przerwanie,
-        )
-    }
-    /// Wykonuje instalację floty (`argv_instalacji`) w `<dane>`; domyślnie proces Pythona z wiązania PyO3.
-    #[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołania Pythona: wejście, środowisko, log, czas i przerwanie
+    ) -> Result<(i32, Vec<String>), E>;
+    /// Wykonuje instalację floty (`argv_instalacji`) w `<dane>`; zwraca kod i ostatnie linie wyjścia.
     fn wykonaj_instalacje(
         &mut self,
-        miejsce: MiejsceInstalacji<'_>,
+        app: &Path,
         argv: &[String],
         env: &[(String, String)],
         log: &mut dyn FnMut(&str) -> Result<(), E>,
         czas: f64,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(i32, Vec<String>), E> {
-        _strumien(
-            argv,
-            &miejsce.u.dane,
-            env,
-            log,
-            czas,
-            StylStrumienia {
-                wciecie: "  ",
-                opis_ciszy: "",
-                cisza: CISZA,
-            },
-            przerwanie,
-        )
-    }
+    ) -> Result<(i32, Vec<String>), E>;
     fn czas_buildu(&mut self) -> f64 {
         CZAS_BUILDU
     }
@@ -283,113 +197,9 @@ fn blad_sciezki_pythona(v: &Value) -> String {
     )
 }
 
-fn sciezka_bledu_procesu(argv0: &str, cwd: Option<&Path>) -> PathBuf {
-    match cwd {
-        Some(k) if !k.is_dir() => k.to_path_buf(),
-        _ => PathBuf::from(argv0),
-    }
-}
-
-fn blad_katalogu(cwd: &Path) -> io::Error {
-    match fs::metadata(cwd) {
-        Ok(_) => io::Error::from_raw_os_error(if WINDOWS { 267 } else { 20 }),
-        Err(e) => e,
-    }
-}
-
-fn limit_czasu(czas: f64) -> Duration {
-    if !czas.is_finite() {
-        Duration::MAX
-    } else if czas <= 0.0 {
-        Duration::ZERO
-    } else {
-        Duration::try_from_secs_f64(czas).unwrap_or(Duration::MAX)
-    }
-}
-
-fn kod_zabicia() -> i32 {
-    if WINDOWS { 1 } else { -9 }
-}
-
-fn polecenie(argv: &[String], cwd: Option<&Path>, env: &[(String, String)]) -> Command {
-    let mut polecenie = Command::new(&argv[0]);
-    polecenie.args(&argv[1..]);
-    if let Some(cwd) = cwd {
-        polecenie.current_dir(cwd);
-    }
-    polecenie.env_clear();
-    polecenie.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    polecenie.stdin(Stdio::null());
-    polecenie
-}
-
-fn termin(start: Instant, czas: f64) -> Option<Instant> {
-    if !czas.is_finite() {
-        return None;
-    }
-    if czas <= 0.0 {
-        return Some(start);
-    }
-    let dlugosc = Duration::try_from_secs_f64(czas).ok()?;
-    start.checked_add(dlugosc)
-}
-
 fn komunikat_timeout(argv: &[String], czas: &str) -> String {
     let lista: Vec<String> = argv.iter().map(|a| sys::repr_napisu(a)).collect();
     format!("Command '[{}]' timed out after {czas} seconds", lista.join(", "))
-}
-
-fn opcja_z_linii(linia: &str) -> Option<String> {
-    let znaki: Vec<char> = linia.chars().collect();
-    let mut i = 0;
-    while i < znaki.len() && sys::py_isspace(znaki[i]) {
-        i += 1;
-    }
-    if i == 0 {
-        return None;
-    }
-    let start_dluga = i;
-    if i + 1 < znaki.len() && znaki[i] == '-' && (znaki[i + 1].is_alphanumeric() || znaki[i + 1] == '_') {
-        let mut j = i + 2;
-        let mut ok_krotkiej = false;
-        if j + 1 < znaki.len() && znaki[j] == ',' && znaki[j + 1] == ' ' {
-            ok_krotkiej = true;
-            j += 2;
-        } else if j < znaki.len() && znaki[j] == ' ' {
-            let mut k = j + 1;
-            while k < znaki.len() && !sys::py_isspace(znaki[k]) {
-                k += 1;
-            }
-            if k > j + 1 && k + 1 < znaki.len() && znaki[k] == ',' && znaki[k + 1] == ' ' {
-                ok_krotkiej = true;
-                j = k + 2;
-            }
-        }
-        if ok_krotkiej {
-            i = j;
-        } else {
-            i = start_dluga;
-        }
-    } else {
-        i = start_dluga;
-    }
-    if i + 3 > znaki.len() || znaki[i] != '-' || znaki[i + 1] != '-' {
-        return None;
-    }
-    let pierwsza = znaki[i + 2];
-    if !pierwsza.is_ascii_lowercase() {
-        return None;
-    }
-    let mut koniec = i + 3;
-    while koniec < znaki.len() {
-        let z = znaki[koniec];
-        if z.is_ascii_lowercase() || z.is_ascii_digit() || z == '-' {
-            koniec += 1;
-        } else {
-            break;
-        }
-    }
-    Some(znaki[i..koniec].iter().collect())
 }
 
 fn slowo_polecenia(s: &str) -> bool {
@@ -421,147 +231,6 @@ fn lista_tekstow_json(v: &Value) -> Option<Vec<String>> {
     }
 }
 
-struct StanStrumienia<'a, 'b, 'c, E> {
-    log: &'a mut dyn FnMut(&str) -> Result<(), E>,
-    przerwanie: &'b mut dyn FnMut() -> io::Result<()>,
-    blad_logu: Option<E>,
-    start: Instant,
-    ostatnia: Instant,
-    nastepny_puls: Instant,
-    cisza: Duration,
-    deadline: Option<Instant>,
-    zabity: bool,
-    wciecie: &'c str,
-    opis_ciszy: &'c str,
-    ogon: VecDeque<String>,
-}
-
-/// Program bez wejścia i bez okna konsoli; wyjście linia po linii do `log`, po cisza s bez wyjścia znak życia,
-/// po `czas` sekundach zabity. Zwraca kod wyjścia i ostatnie 12 linii.
-pub fn _strumien<E: From<Blad>>(
-    argv: &[String],
-    cwd: &Path,
-    env: &[(String, String)],
-    log: &mut dyn FnMut(&str) -> Result<(), E>,
-    czas: f64,
-    styl: StylStrumienia<'_>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(i32, Vec<String>), E> {
-    if argv.is_empty() {
-        return Err(E::from(Blad::komunikat(Rodzaj::Indeks, "list index out of range")));
-    }
-    let sciezka_programu = sys::pathlib(OsStr::new(&argv[0]));
-    let nazwa_programu = sys::nazwa(&sciezka_programu).to_string_lossy().into_owned();
-    if !cwd.is_dir() {
-        let tekst_bledu = Blad::systemu(blad_katalogu(cwd), cwd).to_string();
-        return Err(E::from(Blad::komunikat(
-            Rodzaj::Flota,
-            format!("Nie uruchomię {nazwa_programu}: {tekst_bledu}"),
-        )));
-    }
-    let start = Instant::now();
-    let cisza = Duration::try_from_secs_f64(styl.cisza).unwrap_or_else(|_| Duration::from_secs(30));
-    let stan = Rc::new(RefCell::new(StanStrumienia {
-        log,
-        przerwanie,
-        blad_logu: None,
-        start,
-        ostatnia: start,
-        nastepny_puls: start + Duration::from_secs(5),
-        cisza,
-        deadline: termin(start, czas),
-        zabity: false,
-        wciecie: styl.wciecie,
-        opis_ciszy: styl.opis_ciszy,
-        ogon: VecDeque::new(),
-    }));
-    let stan_log = Rc::clone(&stan);
-    let mut log_blad = move |tekst: &str| -> Result<(), Blad> {
-        let mut s = stan_log.borrow_mut();
-        let linia = tekst.strip_prefix("    ").unwrap_or(tekst);
-        s.ostatnia = Instant::now();
-        if s.ogon.len() == 12 {
-            s.ogon.pop_front();
-        }
-        s.ogon.push_back(linia.to_owned());
-        let pelna = format!("{}{linia}", s.wciecie);
-        match (s.log)(&pelna) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                s.blad_logu = Some(e);
-                Err(Blad::komunikat(Rodzaj::Flota, "__log__"))
-            }
-        }
-    };
-    let stan_przerwanie = Rc::clone(&stan);
-    let mut przerwanie_blad = move || -> Result<(), Blad> {
-        let mut s = stan_przerwanie.borrow_mut();
-        if let Err(e) = (s.przerwanie)() {
-            return Err(Blad::bez_sciezki(e));
-        }
-        let teraz = Instant::now();
-        if !s.zabity && s.deadline.is_some_and(|d| teraz >= d) {
-            s.zabity = true;
-            return Err(Blad::komunikat(Rodzaj::Flota, "__timeout__"));
-        }
-        if teraz >= s.nastepny_puls {
-            s.nastepny_puls = teraz + Duration::from_secs(5);
-            if teraz.duration_since(s.ostatnia) >= s.cisza {
-                s.ostatnia = teraz;
-                let sekundy = teraz.duration_since(s.start).as_secs();
-                let wciecie = s.wciecie;
-                let dodatek = if s.opis_ciszy.is_empty() {
-                    String::new()
-                } else {
-                    format!(", {}", s.opis_ciszy)
-                };
-                let znak = format!("{wciecie}… nadal pracuję ({sekundy} s{dodatek})");
-                if let Err(e) = (s.log)(&znak) {
-                    s.blad_logu = Some(e);
-                    return Err(Blad::komunikat(Rodzaj::Flota, "__log__"));
-                }
-            }
-        }
-        Ok(())
-    };
-    let mut cmd = polecenie(argv, Some(cwd), env);
-    let wynik = proces::strumien_linii(
-        &mut cmd,
-        false,
-        &mut log_blad,
-        &mut |_| Ok(false),
-        &mut przerwanie_blad,
-        false,
-    );
-    drop(log_blad);
-    drop(przerwanie_blad);
-    let mut stan = stan.borrow_mut();
-    if let Some(e) = stan.blad_logu.take() {
-        return Err(e);
-    }
-    let zabity = stan.zabity;
-    match wynik {
-        Err(_) if zabity => {
-            let mut ogon: Vec<String> = stan.ogon.iter().cloned().collect();
-            if ogon.len() == 12 {
-                ogon.remove(0);
-            }
-            let sekundy = if czas.is_finite() { czas.trunc() as i64 } else { 0 };
-            ogon.push(format!("(przerwane po {sekundy} s)"));
-            Ok((kod_zabicia(), ogon))
-        }
-        Err(Blad::Komunikat {
-            rodzaj: Rodzaj::Hermes,
-            tekst,
-        }) => Err(E::from(Blad::komunikat(Rodzaj::Flota, tekst))),
-        Err(blad) => Err(E::from(blad)),
-        Ok((kod, ogon)) => {
-            let start = ogon.len().saturating_sub(12);
-            Ok((kod, ogon[start..].to_vec()))
-        }
-    }
-}
-
 /// `env` bez zmiennych obcych (srodowisko.OBCE) + HERMES_HOME Jarva, Python Hermesa dla budowy crona i wyjście
 /// w UTF-8. Na Windows nazwy zmiennych nie rozróżniają wielkości liter.
 pub fn _env(u: &Uklad, env: &[(String, String)], python: &Path) -> Vec<(String, String)> {
@@ -589,98 +258,6 @@ pub fn _env(u: &Uklad, env: &[(String, String)], python: &Path) -> Vec<(String, 
         wynik.push((klucz.to_owned(), wartosc));
     }
     wynik
-}
-
-/// Opcje, które zna ta wersja jarvo skrypt build (z `--help`; tylko lista opcji, nie opis w docstringu).
-pub fn opcje_buildu<E: From<Blad>>(
-    python: &Path,
-    build_py: &Path,
-    env: &[(String, String)],
-    cwd: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<HashSet<String>, E> {
-    let argv = vec![tekst(python), "-P".to_owned(), tekst(build_py), "--help".to_owned()];
-    let mut polecenie = polecenie(&argv, Some(cwd), env);
-    let mut przerwanie_blad = || przerwanie().map_err(Blad::bez_sciezki);
-    let mut sen = |s: f64| proces::spij::<Blad>(s);
-    let wynik = proces::wynik::<Blad>(
-        &mut polecenie,
-        limit_czasu(180.0),
-        false,
-        None,
-        &mut przerwanie_blad,
-        &mut sen,
-    );
-    let w = match wynik {
-        Ok(Ok(Some(w))) => w,
-        Ok(Ok(None)) => {
-            let komunikat = komunikat_timeout(&argv, "180");
-            return Err(E::from(Blad::komunikat(
-                Rodzaj::Flota,
-                format!("jarvo skrypt build --help: {komunikat}"),
-            )));
-        }
-        Ok(Err(e)) => {
-            let sciezka = sciezka_bledu_procesu(&argv[0], Some(cwd));
-            let blad = Blad::systemu(e, &sciezka);
-            return Err(E::from(Blad::komunikat(
-                Rodzaj::Flota,
-                format!("jarvo skrypt build --help: {blad}"),
-            )));
-        }
-        Err(blad) => {
-            return Err(E::from(Blad::komunikat(
-                Rodzaj::Flota,
-                format!("jarvo skrypt build --help: {blad}"),
-            )));
-        }
-    };
-    let kod = proces::kod(w.status);
-    let out = proces::tekst(&w.stdout);
-    let err = proces::tekst(&w.stderr);
-    if kod != 0 {
-        let tekst_wyjscia = format!("{out}{err}");
-        let linie = linie_pythona(&tekst_wyjscia);
-        let start = linie.len().saturating_sub(3);
-        let koniec = linie[start..]
-            .iter()
-            .filter(|x| !sys::py_strip(x).is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(" / ");
-        return Err(E::from(Blad::komunikat(
-            Rodzaj::Flota,
-            format!("jarvo skrypt build --help: kod {kod}: {koniec}"),
-        )));
-    }
-    let mut znane = HashSet::new();
-    for linia in linie_pythona(&out) {
-        if let Some(opcja) = opcja_z_linii(linia) {
-            znane.insert(opcja);
-        }
-    }
-    Ok(znane)
-}
-
-/// Kod aktywnej wersji Jarva (`app` z current.json), a bez instalacji katalog, z którego działa moduł.
-pub fn katalog_kodu(u: &Uklad, app_domyslny: &Path) -> Result<PathBuf, Blad> {
-    let biez = srodowisko::biezace(u);
-    if let Some(v) = biez.get("app")
-        && prawdziwa(v)
-    {
-        return match v {
-            Value::String(s) => {
-                let app = sys::pathlib(PathBuf::from(s).as_os_str());
-                if zlacz_wiele(&app, &["vendor", "natywne.lock.json"]).is_file() {
-                    Ok(app)
-                } else {
-                    Ok(app_domyslny.to_path_buf())
-                }
-            }
-            inne => Err(Blad::komunikat(Rodzaj::ZlyTyp, blad_sciezki_pythona(inne))),
-        };
-    }
-    Ok(app_domyslny.to_path_buf())
 }
 
 /// (checkout Hermesa, Python jego venvu) z current.json; BladFloty, gdy Hermesa nie ma.
@@ -775,20 +352,10 @@ pub fn wartosci_tokenow(u: &Uklad, app: &Path, py: &Path) -> Result<Vec<(String,
     ])
 }
 
-/// (argv jarvo skrypt build, {token: użyta opcja}, tokeny bez opcji w tej wersji jarvo skrypt build).
-pub fn argv_buildu(
-    u: &Uklad,
-    app: &Path,
-    checkout: &Path,
-    python: &Path,
-    py_floty: &Path,
-    znane: &HashSet<String>,
-) -> Result<WynikBuildu, Blad> {
+/// Argumenty jarvo skrypt build.
+pub fn argv_buildu(u: &Uklad, app: &Path, checkout: &Path, py_floty: &Path) -> Result<Vec<String>, Blad> {
     let jd = jarvo_dane(u);
     let mut argv = vec![
-        tekst(python),
-        "-P".to_owned(),
-        tekst(&zlacz_wiele(app, &["scripts", "build.py"])),
         "--hermes-src".to_owned(),
         tekst(checkout),
         "--out".to_owned(),
@@ -805,14 +372,7 @@ pub fn argv_buildu(
         argv.push("--env-file".to_owned());
         argv.push(tekst(&konfig));
     }
-    if znane.contains(OPCJA_UKLADU.0) {
-        argv.push(OPCJA_UKLADU.0.to_owned());
-        argv.push(OPCJA_UKLADU.1.to_owned());
-    }
-    if znane.contains(OPCJA_SYSTEMU) {
-        argv.push(OPCJA_SYSTEMU.to_owned());
-        argv.push(system().to_owned());
-    }
+    argv.extend(["--uklad", "natywny", "--system", system()].map(str::to_owned));
     let repo_dir = as_posix(&kod_floty(u, app)?);
     let wartosc_opcji = |token: &str| -> String {
         match token {
@@ -824,26 +384,11 @@ pub fn argv_buildu(
             _ => String::new(),
         }
     };
-    let mut uzyte = Vec::new();
-    let mut brak = Vec::new();
-    for (token, nazwy) in OPCJE_BUILDU {
-        let mut opcja: Option<&str> = None;
-        for nazwa in nazwy {
-            if znane.contains(*nazwa) {
-                opcja = Some(*nazwa);
-                break;
-            }
-        }
-        match opcja {
-            None => brak.push(token.to_owned()),
-            Some(opcja) => {
-                argv.push(opcja.to_owned());
-                argv.push(wartosc_opcji(token));
-                uzyte.push((token.to_owned(), opcja.to_owned()));
-            }
-        }
+    for (token, opcja) in OPCJE_BUILDU {
+        argv.push(opcja.to_owned());
+        argv.push(wartosc_opcji(token));
     }
-    Ok((argv, uzyte, brak))
+    Ok(argv)
 }
 
 /// System tej instalacji w nazwach jarvo skrypt build (`--system`): windows, macos albo linux.
@@ -857,7 +402,7 @@ pub fn system() -> &'static str {
     }
 }
 
-/// argv jarvo skrypt install_fleet: sekrety z konfiguracji, ustawienia profili, first-run i resume-cron.
+/// Argumenty jarvo skrypt install_fleet: sekrety z konfiguracji, ustawienia profili, first-run i resume-cron.
 pub fn argv_instalacji(
     u: &Uklad,
     app: &Path,
@@ -874,9 +419,6 @@ pub fn argv_instalacji(
         vec!["--bez-sekretow".to_owned()]
     };
     let mut argv = vec![
-        tekst(python),
-        "-P".to_owned(),
-        tekst(&zlacz_wiele(app, &["scripts", "install_fleet.py"])),
         "--dane".to_owned(),
         tekst(&u.dane),
         "--build".to_owned(),
@@ -1085,7 +627,12 @@ fn polecenie_gita(git: &Path, n: &Path, argumenty: &[&str], env: &[(String, Stri
     argv.extend(argumenty.iter().map(|a| (*a).to_owned()));
     let mut env_git = env.to_vec();
     ustaw_env(&mut env_git, "GIT_TERMINAL_PROMPT", "0");
-    let polecenie = polecenie(&argv, None, &env_git);
+    let mut polecenie = Command::new(&argv[0]);
+    polecenie
+        .args(&argv[1..])
+        .env_clear()
+        .envs(env_git.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .stdin(Stdio::null());
     (argv, polecenie)
 }
 
@@ -1194,7 +741,7 @@ pub fn nakladka_floty<E: From<Blad>>(
                 log(&format!("  ! git pull nakładki: {komunikat}; buduję to, co jest"))?;
             }
             Ok(Err(e)) => {
-                let sciezka = sciezka_bledu_procesu(&argv[0], None);
+                let sciezka = PathBuf::from(&argv[0]);
                 let blad = Blad::systemu(e, &sciezka);
                 if blad
                     .zrodlo_systemu()
@@ -1248,25 +795,10 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
         return Err(E::from(Blad::komunikat(Rodzaj::Flota, blad)));
     }
     log(&format!("Build floty: {}", tekst(&u.build)))?;
-    let build_py = zlacz_wiele(&app, &["scripts", "build.py"]);
-    let znane = z.opcje_buildu(&python, &build_py, &e, &app)?;
-    let (mut argv, uzyte, brak) = z.argv_buildu(u, &app, &checkout, &python, &py_floty, &znane)?;
-    if !brak.is_empty() {
-        log(&format!(
-            "  ! ta wersja jarvo skrypt build nie zna opcji dla tokenów {}: w buildzie zostają ich wartości kontenerowe \
-             (np. /opt/data)",
-            brak.join(", ")
-        ))?;
-    }
-    if !opcje.bez_zrodel.is_empty() && znane.contains(OPCJA_BEZ_ZRODLA) {
-        for zrodlo in &opcje.bez_zrodel {
-            argv.push(OPCJA_BEZ_ZRODLA.to_owned());
-            argv.push(zrodlo.clone());
-        }
-    } else if !opcje.bez_zrodel.is_empty() {
-        log(&format!(
-            "  ! ta wersja jarvo skrypt build nie zna {OPCJA_BEZ_ZRODLA}: buduję wszystkie skille"
-        ))?;
+    let mut argv = argv_buildu(u, &app, &checkout, &py_floty)?;
+    for zrodlo in &opcje.bez_zrodel {
+        argv.push(OPCJA_BEZ_ZRODLA.to_owned());
+        argv.push(zrodlo.clone());
     }
     let start = Instant::now();
     let czas_buildu_limit = z.czas_buildu();
@@ -1310,14 +842,8 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let start_instalacji = Instant::now();
     let argv_instalacji = z.argv_instalacji(u, &app, &python, pierwsza, opcje.wznow_rutyny, Some(&ustawienia))?;
     let czas_instalacji_limit = z.czas_instalacji();
-    let (kod_instalacji, ogon_instalacji) = z.wykonaj_instalacje(
-        MiejsceInstalacji { u, app: &app },
-        &argv_instalacji,
-        &e,
-        log,
-        czas_instalacji_limit,
-        przerwanie,
-    )?;
+    let (kod_instalacji, ogon_instalacji) =
+        z.wykonaj_instalacje(&app, &argv_instalacji, &e, log, czas_instalacji_limit, przerwanie)?;
     let wynik = wczytaj_json(&podsumowanie);
     let pusty = match &wynik {
         Value::Object(mapa) => mapa.is_empty(),
@@ -1368,15 +894,12 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let tokeny = z.wartosci_tokenow(u, &app, &py_floty)?;
     let mut mapa_buildu = Map::new();
     mapa_buildu.insert("katalog".to_owned(), Value::String(as_posix(&u.build)));
-    let mut mapa_uzytych = Map::new();
-    for (token, opcja) in uzyte {
-        mapa_uzytych.insert(token, Value::String(opcja));
-    }
-    mapa_buildu.insert("opcje".to_owned(), Value::Object(mapa_uzytych));
-    mapa_buildu.insert(
-        "bez_opcji".to_owned(),
-        Value::Array(brak.into_iter().map(Value::String).collect()),
-    );
+    let opcje_tokenow = OPCJE_BUILDU
+        .iter()
+        .map(|(token, opcja)| ((*token).to_owned(), Value::String((*opcja).to_owned())))
+        .collect();
+    mapa_buildu.insert("opcje".to_owned(), Value::Object(opcje_tokenow));
+    mapa_buildu.insert("bez_opcji".to_owned(), Value::Array(Vec::new()));
     mapa_buildu.insert("czas_s".to_owned(), liczba_f64(czas_buildu));
     mapa_buildu.insert("tokeny".to_owned(), tokeny);
     let Value::Object(mut wynik_mapa) = wynik else {
@@ -1466,15 +989,9 @@ mod testy {
         env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
     }
 
-    #[cfg(unix)]
-    fn skrypt(t: &Katalog, nazwa: &str, tresc: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let p = t.sciezka().join(nazwa);
-        fs::write(&p, tresc).unwrap();
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
-        // równoległy test, który właśnie rozwidla proces, trzyma przez chwilę otwarty zapis tego pliku (ETXTBSY)
-        std::thread::sleep(std::time::Duration::from_millis(30));
-        p
+    /// Wartość po opcji w argumentach.
+    fn po_opcji(argv: &[String], opcja: &str) -> String {
+        argv[argv.iter().position(|x| x == opcja).unwrap() + 1].clone()
     }
 
     struct ProfiliTest {
@@ -1496,16 +1013,70 @@ mod testy {
         }
     }
 
-    #[cfg(unix)]
+    /// Build i instalacja zapisują to, co dostały, i zostawiają pliki, które czyta `zainstaluj_flote`.
     struct FlotyTest {
-        app_domyslny: PathBuf,
+        app: PathBuf,
         lekki: Value,
+        kod_buildu: i32,
+        argv_buildu: Vec<String>,
+        env_buildu: Vec<(String, String)>,
     }
 
-    #[cfg(unix)]
+    impl FlotyTest {
+        fn nowe(app: &Path, zmieniony: bool) -> Self {
+            Self {
+                app: app.to_path_buf(),
+                lekki: json!({"zmieniony": zmieniony, "profil": "jarvo-lekki"}),
+                kod_buildu: 0,
+                argv_buildu: Vec::new(),
+                env_buildu: Vec::new(),
+            }
+        }
+    }
+
     impl ZaleznosciFloty<Blad> for FlotyTest {
-        fn katalog_kodu(&mut self, u: &Uklad) -> Result<PathBuf, Blad> {
-            katalog_kodu(u, &self.app_domyslny)
+        fn katalog_kodu(&mut self, _u: &Uklad) -> Result<PathBuf, Blad> {
+            Ok(self.app.clone())
+        }
+
+        fn brak_kodu(&mut self, _app: &Path) -> Result<Option<String>, Blad> {
+            Ok(None)
+        }
+
+        fn wykonaj_build(
+            &mut self,
+            _app: &Path,
+            argv: &[String],
+            env: &[(String, String)],
+            log: &mut dyn FnMut(&str) -> Result<(), Blad>,
+            _czas: f64,
+            _przerwanie: &mut dyn FnMut() -> io::Result<()>,
+        ) -> Result<(i32, Vec<String>), Blad> {
+            self.argv_buildu = argv.to_vec();
+            self.env_buildu = env.to_vec();
+            pisz(
+                &Path::new(&po_opcji(argv, "--out")).join("BUILD.json"),
+                r#"{"agents":[{"agent":"jarvo"}]}"#,
+            );
+            log("    Build gotowy")?;
+            Ok((self.kod_buildu, vec!["Build gotowy".to_owned()]))
+        }
+
+        fn wykonaj_instalacje(
+            &mut self,
+            _app: &Path,
+            argv: &[String],
+            _env: &[(String, String)],
+            log: &mut dyn FnMut(&str) -> Result<(), Blad>,
+            _czas: f64,
+            _przerwanie: &mut dyn FnMut() -> io::Result<()>,
+        ) -> Result<(i32, Vec<String>), Blad> {
+            pisz(
+                Path::new(&po_opcji(argv, "--podsumowanie")),
+                r#"{"agenci":["jarvo"],"restart_bramy":true,"restart_panelu":false,"odcisk_panelu":"0123456789abcdef"}"#,
+            );
+            log("  ▶ Katalogi floty")?;
+            Ok((0, Vec::new()))
         }
 
         fn python_hermesa(&mut self, u: &Uklad) -> Result<(PathBuf, PathBuf), Blad> {
@@ -1514,28 +1085,6 @@ mod testy {
 
         fn python_floty(&mut self, u: &Uklad, hermes_py: &Path) -> Result<PathBuf, Blad> {
             python_floty(u, hermes_py)
-        }
-
-        fn opcje_buildu(
-            &mut self,
-            python: &Path,
-            build_py: &Path,
-            env: &[(String, String)],
-            cwd: &Path,
-        ) -> Result<HashSet<String>, Blad> {
-            opcje_buildu::<Blad>(python, build_py, env, cwd, &mut || Ok(()))
-        }
-
-        fn argv_buildu(
-            &mut self,
-            u: &Uklad,
-            app: &Path,
-            checkout: &Path,
-            python: &Path,
-            py_floty: &Path,
-            znane: &HashSet<String>,
-        ) -> Result<WynikBuildu, Blad> {
-            argv_buildu(u, app, checkout, python, py_floty, znane)
         }
 
         fn pierwsza_instalacja(&mut self, u: &Uklad) -> Result<bool, Blad> {
@@ -1685,46 +1234,6 @@ mod testy {
     }
 
     #[test]
-    fn system_instalacji() {
-        let oczekiwany = if WINDOWS {
-            "windows"
-        } else if MACOS {
-            "macos"
-        } else {
-            "linux"
-        };
-        assert_eq!(system(), oczekiwany);
-    }
-
-    #[test]
-    fn katalog_kodu_z_current_json_albo_app() {
-        let t = Katalog::nowy();
-        let u = uklad(&t, "j");
-        let domyslny = t.sciezka().join("domyslny");
-        assert_eq!(katalog_kodu(&u, &domyslny).unwrap(), domyslny);
-        let app = t.sciezka().join("app");
-        pisz(&app.join("vendor").join("natywne.lock.json"), "{}");
-        pisz(
-            &u.program.join("current.json"),
-            &json!({"app": app.to_string_lossy()}).to_string(),
-        );
-        assert_eq!(katalog_kodu(&u, &domyslny).unwrap(), app);
-        fs::remove_file(app.join("vendor").join("natywne.lock.json")).unwrap();
-        assert_eq!(katalog_kodu(&u, &domyslny).unwrap(), domyslny);
-        pisz(&u.program.join("current.json"), "{}");
-        assert_eq!(katalog_kodu(&u, &domyslny).unwrap(), domyslny);
-        pisz(&u.program.join("current.json"), &json!({"app": 5}).to_string());
-        let blad = katalog_kodu(&u, &domyslny).unwrap_err();
-        assert!(matches!(
-            &blad,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::ZlyTyp,
-                tekst
-            } if tekst.contains("not 'int'")
-        ));
-    }
-
-    #[test]
     fn python_hermesa_i_braki() {
         let t = Katalog::nowy();
         let u = uklad(&t, "j");
@@ -1869,72 +1378,54 @@ mod testy {
     }
 
     #[test]
-    fn argv_buildu_z_znanymi_opcjami() {
+    fn argv_buildu_wszystkie_opcje() {
         let t = Katalog::nowy();
         let u = uklad(&t, "j");
         let app = sys::pathlib(t.sciezka().join("app").as_os_str());
         let checkout = t.sciezka().join("hermes");
-        let python = t.sciezka().join("python");
         let py_floty = t.sciezka().join("py-floty");
-        pisz(
-            &jarvo_dane(&u).join("konfig").join("jarvo.env"),
-            "TELEGRAM_OWNER_ID=1\n",
-        );
-        let znane: HashSet<String> = ["--uklad", "--system", "--dane", "--repo-dir", "--py"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        let (argv, uzyte, brak) = argv_buildu(&u, &app, &checkout, &python, &py_floty, &znane).unwrap();
-        let wartosc = |opcja: &str| -> String {
-            let i = argv.iter().position(|x| x == opcja).unwrap();
-            argv[i + 1].clone()
+        let konfig = jarvo_dane(&u).join("konfig").join("jarvo.env");
+        let wspolne = |env: Vec<String>| {
+            let mut lista = vec![
+                "--hermes-src".to_owned(),
+                tekst(&checkout),
+                "--out".to_owned(),
+                tekst(&u.build),
+                "--cache".to_owned(),
+                tekst(&u.cache.join("build")),
+                "--runtime-build-dir".to_owned(),
+                as_posix(&u.build),
+                "--wybor-modelu".to_owned(),
+                tekst(&jarvo_dane(&u).join("state").join("dostawca-modeli.json")),
+            ];
+            lista.extend(env);
+            lista.extend([
+                "--uklad".to_owned(),
+                "natywny".to_owned(),
+                "--system".to_owned(),
+                system().to_owned(),
+                "--dane".to_owned(),
+                as_posix(&u.dane),
+                "--repo-dir".to_owned(),
+                as_posix(&app),
+                "--tools-dir".to_owned(),
+                as_posix(&u.program.join("narzedzia-floty")),
+                "--bin-dir".to_owned(),
+                as_posix(&u.program.join("bin-floty")),
+                "--py".to_owned(),
+                as_posix(&py_floty),
+            ]);
+            lista
         };
-        assert_eq!(argv[0], tekst(&python));
-        assert_eq!(argv[1], "-P");
-        assert_eq!(argv[2], tekst(&app.join("scripts").join("build.py")));
-        assert_eq!(wartosc("--hermes-src"), tekst(&checkout));
-        assert_eq!(wartosc("--out"), tekst(&u.build));
-        assert_eq!(wartosc("--cache"), tekst(&u.cache.join("build")));
-        assert_eq!(wartosc("--runtime-build-dir"), as_posix(&u.build));
         assert_eq!(
-            wartosc("--wybor-modelu"),
-            tekst(&jarvo_dane(&u).join("state").join("dostawca-modeli.json"))
+            argv_buildu(&u, &app, &checkout, &py_floty).unwrap(),
+            wspolne(Vec::new())
         );
-        assert_eq_env_file(&argv, &jarvo_dane(&u).join("konfig").join("jarvo.env"));
-        assert_eq!(wartosc("--uklad"), "natywny");
-        assert_eq!(wartosc("--system"), system());
-        assert_eq!(wartosc("--dane"), as_posix(&u.dane));
-        assert_eq!(wartosc("--repo-dir"), as_posix(&app));
-        assert_eq!(wartosc("--py"), as_posix(&py_floty));
+        pisz(&konfig, "TELEGRAM_OWNER_ID=1\n");
         assert_eq!(
-            uzyte,
-            [
-                ("DATA_DIR".to_owned(), "--dane".to_owned()),
-                ("REPO_DIR".to_owned(), "--repo-dir".to_owned()),
-                ("PY".to_owned(), "--py".to_owned()),
-            ]
+            argv_buildu(&u, &app, &checkout, &py_floty).unwrap(),
+            wspolne(vec!["--env-file".to_owned(), tekst(&konfig)])
         );
-        assert_eq!(brak, ["TOOLS_DIR".to_owned(), "BIN_DIR".to_owned()]);
-        let znane2: HashSet<String> = ["--repo", "--python-floty"].into_iter().map(str::to_owned).collect();
-        let (argv2, uzyte2, brak2) = argv_buildu(&u, &app, &checkout, &python, &py_floty, &znane2).unwrap();
-        assert_eq!(
-            argv2[argv2.iter().position(|x| x == "--repo").unwrap() + 1],
-            as_posix(&app)
-        );
-        assert_eq!(
-            argv2[argv2.iter().position(|x| x == "--python-floty").unwrap() + 1],
-            as_posix(&py_floty)
-        );
-        assert_eq!(uzyte2.len(), 2);
-        assert_eq!(
-            brak2,
-            ["DATA_DIR".to_owned(), "TOOLS_DIR".to_owned(), "BIN_DIR".to_owned(),]
-        );
-    }
-
-    fn assert_eq_env_file(argv: &[String], konfig: &Path) {
-        let i = argv.iter().position(|x| x == "--env-file").unwrap();
-        assert_eq!(argv[i + 1], tekst(konfig));
     }
 
     #[test]
@@ -1975,15 +1466,11 @@ mod testy {
             Some(as_posix(&link_kodu).as_str())
         );
         assert_eq!(mapa.get("PY").map(String::as_str), Some(as_posix(&py).as_str()));
-        let znane: HashSet<String> = ["--repo-dir", "--py"].into_iter().map(str::to_owned).collect();
-        let (argv, _, _) = argv_buildu(&u, &app, t.sciezka(), &hermes_py, &py, &znane).unwrap();
-        assert_eq!(
-            argv[argv.iter().position(|x| x == "--repo-dir").unwrap() + 1],
-            as_posix(&link_kodu)
-        );
-        assert_eq!(argv[argv.iter().position(|x| x == "--py").unwrap() + 1], as_posix(&py));
+        let argv = argv_buildu(&u, &app, t.sciezka(), &py).unwrap();
+        assert_eq!(po_opcji(&argv, "--repo-dir"), as_posix(&link_kodu));
+        assert_eq!(po_opcji(&argv, "--py"), as_posix(&py));
         assert!(tokeny.iter().all(|(_, v)| !v.contains("aaaaaaaaaaaa")));
-        assert!(argv[3..].iter().all(|x| !x.contains("aaaaaaaaaaaa")));
+        assert!(argv.iter().all(|x| !x.contains("aaaaaaaaaaaa")));
     }
 
     #[test]
@@ -1994,13 +1481,7 @@ mod testy {
         let python = t.sciezka().join("python");
         let ustawienia = u.stan.join("x.json");
         let argv = argv_instalacji(&u, &app, &python, false, false, None);
-        assert_eq!(argv[0], tekst(&python));
-        assert_eq!(argv[1], "-P");
-        assert_eq!(argv[2], tekst(&app.join("scripts").join("install_fleet.py")));
-        let wartosc = |opcja: &str| -> String {
-            let i = argv.iter().position(|x| x == opcja).unwrap();
-            argv[i + 1].clone()
-        };
+        let wartosc = |opcja: &str| po_opcji(&argv, opcja);
         assert_eq!(wartosc("--dane"), tekst(&u.dane));
         assert_eq!(wartosc("--build"), tekst(&u.build));
         assert_eq!(wartosc("--repo"), tekst(&app));
@@ -2213,191 +1694,6 @@ mod testy {
     }
 
     #[test]
-    fn zaokraglanie_czasu_jak_python() {
-        assert_eq!(zaokraglij(1.25, 1), 1.2);
-        assert_eq!(zaokraglij(1.35, 1), 1.4);
-        assert_eq!(zaokraglij(2.25, 1), 2.2);
-        assert_eq!(zaokraglij(2.35, 1), 2.4);
-        assert_eq!(zaokraglij(0.05, 1), 0.1);
-        assert_eq!(zaokraglij(1.0, 1), 1.0);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn strumien_scala_stderr_ze_stdout() {
-        let t = Katalog::nowy();
-        let prog = skrypt(
-            &t,
-            "strumien-bledy",
-            "#!/bin/sh\nprintf 'pierwsza\\n'\nprintf 'z stderr\\n' >&2\nprintf 'trzecia\\n'\n",
-        );
-        let argv = vec![tekst(&prog)];
-        let cwd = t.sciezka();
-        let mut logi = Vec::new();
-        let mut log = |t: &str| -> Result<(), Blad> {
-            logi.push(t.to_owned());
-            Ok(())
-        };
-        let styl = StylStrumienia {
-            wciecie: "",
-            opis_ciszy: "",
-            cisza: CISZA,
-        };
-        let (kod, ogon) = _strumien(&argv, cwd, &[], &mut log, 5.0, styl, &mut || Ok(())).unwrap();
-        assert_eq!(kod, 0);
-        assert_eq!(logi, ["pierwsza", "z stderr", "trzecia"]);
-        assert_eq!(ogon, ["pierwsza", "z stderr", "trzecia"]);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn strumien_log_ansi_i_ogon() {
-        let t = Katalog::nowy();
-        let prog = skrypt(
-            &t,
-            "strumien",
-            "#!/bin/sh\nprintf '\\033[31mczerwony\\033[0m\\n\\n10%%\\n20%%\\n'\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do echo \"linia $i\"; done\n",
-        );
-        let argv = vec![tekst(&prog)];
-        let cwd = t.sciezka();
-        let mut logi = Vec::new();
-        let mut log = |t: &str| -> Result<(), Blad> {
-            logi.push(t.to_owned());
-            Ok(())
-        };
-        let styl = StylStrumienia {
-            wciecie: "  ",
-            opis_ciszy: "",
-            cisza: CISZA,
-        };
-        let (kod, ogon) = _strumien_test(&argv, cwd, &mut log, 5.0, styl, &mut || Ok(())).unwrap();
-        assert_eq!(kod, 0);
-        assert!(logi.contains(&"  czerwony".to_owned()));
-        assert_eq!(&logi[1..3], ["  10%", "  20%"]);
-        assert!(logi.iter().all(|x| !x.contains('\u{1b}')));
-        assert!(!logi.iter().any(|x| x.trim().is_empty()));
-        assert_eq!(ogon.len(), 12);
-        assert_eq!(ogon[0], "linia 2");
-        assert_eq!(ogon[11], "linia 13");
-    }
-
-    #[cfg(unix)]
-    fn _strumien_test(
-        argv: &[String],
-        cwd: &Path,
-        log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-        czas: f64,
-        styl: StylStrumienia<'_>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(i32, Vec<String>), Blad> {
-        _strumien(argv, cwd, &[], log, czas, styl, przerwanie)
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn strumien_limit_czasu_i_przerwanie() {
-        let t = Katalog::nowy();
-        let prog = skrypt(&t, "sen", "#!/bin/sh\nexec sleep 5\n");
-        let argv = vec![tekst(&prog)];
-        let cwd = t.sciezka();
-        let styl = StylStrumienia {
-            wciecie: "    ",
-            opis_ciszy: "",
-            cisza: CISZA,
-        };
-        let start = Instant::now();
-        let mut log = |_t: &str| -> Result<(), Blad> { Ok(()) };
-        let (kod, ogon) = _strumien(&argv, cwd, &[], &mut log, 0.1, styl, &mut || Ok(())).unwrap();
-        assert_ne!(kod, 0);
-        assert_eq!(ogon.last().map(String::as_str), Some("(przerwane po 0 s)"));
-        assert!(start.elapsed() < Duration::from_secs(4));
-        let start = Instant::now();
-        let mut przerwanie = || Err(io::Error::from(io::ErrorKind::Interrupted));
-        let blad = _strumien(&argv, cwd, &[], &mut log, 5.0, styl, &mut przerwanie).unwrap_err();
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::Interrupted)
-        );
-        assert!(start.elapsed() < Duration::from_secs(4));
-        let blad = _strumien(&[], cwd, &[], &mut log, 5.0, styl, &mut || Ok(())).unwrap_err();
-        assert!(matches!(
-            &blad,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::Indeks,
-                tekst
-            } if tekst == "list index out of range"
-        ));
-        let nie_ma = t.sciezka().join("nie-ma-programu");
-        let argv = vec![tekst(&nie_ma)];
-        let blad = _strumien(&argv, cwd, &[], &mut log, 5.0, styl, &mut || Ok(())).unwrap_err();
-        assert!(matches!(
-            &blad,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::Flota,
-                tekst
-            } if tekst.starts_with("Nie uruchomię nie-ma-programu:")
-        ));
-        let zly_katalog = t.sciezka().join("nie-ma-katalogu");
-        let blad = _strumien(&argv, &zly_katalog, &[], &mut log, 5.0, styl, &mut || Ok(())).unwrap_err();
-        assert!(matches!(
-            &blad,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::Flota,
-                tekst
-            } if tekst.contains("nie-ma-katalogu")
-        ));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn opcje_buildu_z_help() {
-        let t = Katalog::nowy();
-        let python = skrypt(
-            &t,
-            "python-help",
-            "#!/bin/sh\nprintf 'usage: jarvo skrypt build [-h]\\n\\nBuduje dystrybucje (--repo-dir w opisie to nie opcja)\\n\\noptions:\\n  -h, --help\\n  --out OUT\\n  --hermes-src HERMES_SRC\\n  --cache CACHE\\n  --env-file ENV_FILE\\n  --wybor-modelu WYBOR_MODELU\\n  --runtime-build-dir RUNTIME_BUILD_DIR\\n  -p, --profil PROFIL\\n  --uklad {kontener,natywny}\\n  --dane DANE\\n  --py PY\\n  --bez-zrodla ZRODLO\\n'\n",
-        );
-        let build_py = t.sciezka().join("build.py");
-        let znane = opcje_buildu::<Blad>(&python, &build_py, &[], t.sciezka(), &mut || Ok(())).unwrap();
-        for opcja in [
-            "--help",
-            "--out",
-            "--hermes-src",
-            "--cache",
-            "--env-file",
-            "--wybor-modelu",
-            "--runtime-build-dir",
-            "--profil",
-            "--uklad",
-            "--dane",
-            "--py",
-            "--bez-zrodla",
-        ] {
-            assert!(znane.contains(opcja), "{opcja}");
-        }
-        assert!(!znane.contains("--repo-dir"));
-        let zly = skrypt(
-            &t,
-            "python-zly",
-            "#!/bin/sh\necho 'blad 1'\necho 'blad 2'\necho 'blad 3'\necho 'blad 4'\nexit 2\n",
-        );
-        let blad = opcje_buildu::<Blad>(&zly, &build_py, &[], t.sciezka(), &mut || Ok(())).unwrap_err();
-        assert!(
-            matches!(
-                &blad,
-                Blad::Komunikat {
-                    rodzaj: Rodzaj::Flota,
-                    tekst
-                } if tekst == "jarvo skrypt build --help: kod 2: blad 2 / blad 3 / blad 4"
-            ),
-            "nieoczekiwany błąd: {blad:?}"
-        );
-        let nie_ma = t.sciezka().join("nie-ma-python");
-        let blad = opcje_buildu::<Blad>(&nie_ma, &build_py, &[], t.sciezka(), &mut || Ok(())).unwrap_err();
-        assert!(blad.to_string().starts_with("jarvo skrypt build --help: "));
-    }
-
-    #[test]
     fn potwierdz_restart_panelu_i_uslugi() {
         let t = Katalog::nowy();
         let u = uklad(&t, "j");
@@ -2421,201 +1717,108 @@ mod testy {
         assert!(uslugi_do_restartu(&json!([])).is_empty());
     }
 
-    #[cfg(unix)]
-    fn skrypt_pythona_floty(t: &Katalog) -> PathBuf {
-        skrypt(
-            t,
-            "python-floty",
-            "#!/bin/sh\n\
-             skrypt=\"$2\"\n\
-             case \"$skrypt\" in\n\
-               *build.py)\n\
-                 if [ \"$3\" = \"--help\" ]; then\n\
-                   printf 'usage: jarvo skrypt build [-h]\\n\\noptions:\\n  -h, --help\\n  --out OUT\\n  --hermes-src HERMES_SRC\\n  --cache CACHE\\n  --env-file ENV_FILE\\n  --wybor-modelu WYBOR_MODELU\\n  --runtime-build-dir RUNTIME_BUILD_DIR\\n  --uklad {kontener,natywny}\\n  --system {windows,macos,linux}\\n  --dane DANE\\n  --repo-dir REPO_DIR\\n  --tools-dir TOOLS_DIR\\n  --bin-dir BIN_DIR\\n  --py PY\\n'\n\
-                   if [ \"${ATRAPA_BEZ:-0}\" = \"1\" ]; then printf '  --bez-zrodla ZRODLO\\n'; fi\n\
-                   exit 0\n\
-                 fi\n\
-                 out=\"\"\n\
-                 poprzedni=\"\"\n\
-                 for a in \"$@\"; do\n\
-                   if [ \"$poprzedni\" = \"--out\" ]; then out=\"$a\"; fi\n\
-                   poprzedni=\"$a\"\n\
-                 done\n\
-                 mkdir -p \"$out\"\n\
-                 printf '{\"agents\":[{\"agent\":\"jarvo\"}]}\\n' > \"$out/BUILD.json\"\n\
-                 printf 'argv: %s\\n' \"$*\" > \"$out/argv.txt\"\n\
-                 printf 'env: %s|%s|%s\\n' \"$HERMES_HOME\" \"$PYTHONPATH\" \"$PYTHONUTF8\" >> \"$out/argv.txt\"\n\
-                 echo \"Build gotowy\"\n\
-                 exit \"${ATRAPA_KOD_BUILDU:-0}\"\n\
-                 ;;\n\
-               *install_fleet.py)\n\
-                 podsumowanie=\"\"\n\
-                 poprzedni=\"\"\n\
-                 for a in \"$@\"; do\n\
-                   if [ \"$poprzedni\" = \"--podsumowanie\" ]; then podsumowanie=\"$a\"; fi\n\
-                   poprzedni=\"$a\"\n\
-                 done\n\
-                 printf '{\"agenci\":[\"jarvo\"],\"restart_bramy\":true,\"restart_panelu\":false,\"odcisk_panelu\":\"0123456789abcdef\"}\\n' > \"$podsumowanie\"\n\
-                 echo \"▶ Katalogi floty\"\n\
-                 exit 0\n\
-                 ;;\n\
-             esac\n\
-             exit 7\n",
-        )
+    /// Instalacja z Hermesem w `current.json`: układ i katalog kodu.
+    fn z_hermesem(t: &Katalog) -> (Uklad, PathBuf) {
+        let u = uklad(t, "j");
+        let checkout = t.sciezka().join("hermes");
+        pisz(&srodowisko::hermes_python(&checkout), "atrapa");
+        pisz(
+            &u.program.join("current.json"),
+            &json!({"hermes": checkout.to_string_lossy()}).to_string(),
+        );
+        (u, t.sciezka().join("app"))
     }
 
-    #[cfg(unix)]
     #[test]
     fn zainstaluj_flote_build_i_instalacja() {
         let t = Katalog::nowy();
-        let u = uklad(&t, "j");
-        let app = t.sciezka().join("app");
-        pisz(&app.join("scripts").join("build.py"), "# build\n");
-        pisz(&app.join("scripts").join("install_fleet.py"), "# install\n");
-        let checkout = t.sciezka().join("hermes");
-        let python = srodowisko::hermes_python(&checkout);
-        pisz(&python, &fs::read_to_string(skrypt_pythona_floty(&t)).unwrap());
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        pisz(
-            &u.program.join("current.json"),
-            &json!({"app": app.to_string_lossy(), "hermes": checkout.to_string_lossy()}).to_string(),
-        );
-        let path = std::env::var("PATH").unwrap_or_default();
+        let (u, app) = z_hermesem(&t);
         let env = pary(&[
             ("PYTHONPATH", "obcy"),
             ("HERMES_YOLO_MODE", "1"),
             ("HERMES_HOME", "zly"),
-            ("PATH", path.as_str()),
-            ("ATRAPA_BEZ", "1"),
+            ("PATH", ""),
         ]);
-        let mut z = FlotyTest {
-            app_domyslny: app.clone(),
-            lekki: json!({"zmieniony": false, "profil": "jarvo-lekki"}),
+        let mut z = FlotyTest::nowe(&app, false);
+        let mut logi = Vec::new();
+        let mut log = |t: &str| -> Result<(), Blad> {
+            logi.push(t.to_owned());
+            Ok(())
         };
         let opcje = OpcjeFloty::default();
+        let wynik = zainstaluj_flote::<Blad, _>(&u, &env, &mut log, &opcje, &mut z, &mut || Ok(())).unwrap();
+        assert_eq!(wynik["agenci"], json!(["jarvo"]));
+        assert_eq!(wynik["pierwsza"], json!(true));
+        assert_eq!(wynik["restart_bramy"], json!(true));
+        let build = &wynik["build"];
+        assert_eq!(build["katalog"], json!(as_posix(&u.build)));
+        assert_eq!(
+            build["opcje"],
+            json!({
+                "DATA_DIR": "--dane",
+                "REPO_DIR": "--repo-dir",
+                "TOOLS_DIR": "--tools-dir",
+                "BIN_DIR": "--bin-dir",
+                "PY": "--py",
+            })
+        );
+        assert_eq!(build["bez_opcji"], json!([]));
+        assert_eq!(
+            build["tokeny"]["KNOWLEDGE_DIR"],
+            json!(as_posix(&jarvo_dane(&u).join("knowledge")))
+        );
+        let python = srodowisko::hermes_python(&t.sciezka().join("hermes"));
+        assert_eq!(po_opcji(&z.argv_buildu, "--py"), as_posix(&python));
+        assert!(!z.argv_buildu.contains(&OPCJA_BEZ_ZRODLA.to_owned()));
+        let env_buildu: HashMap<String, String> = z.env_buildu.into_iter().collect();
+        assert_eq!(env_buildu["HERMES_HOME"], tekst(&sys::pathlib(u.dane.as_os_str())));
+        assert_eq!(env_buildu["PYTHONUTF8"], "1");
+        assert!(!env_buildu.contains_key("PYTHONPATH"));
+        for linia in [
+            format!("Build floty: {}", tekst(&u.build)),
+            "    Build gotowy".to_owned(),
+            "Instalacja floty (pierwsza)".to_owned(),
+            "  ▶ Katalogi floty".to_owned(),
+        ] {
+            assert!(logi.contains(&linia), "{linia}: {logi:?}");
+        }
+        let ust: Value = serde_json::from_slice(&fs::read(u.stan.join(USTAWIENIA_PROFILI)).unwrap()).unwrap();
+        assert_eq!(ust["wersja"], json!(1));
+        assert_eq!(ust["wszystkie"], klucze_wszystkich());
+
+        let opcje = OpcjeFloty {
+            pierwsza: Some(false),
+            wznow_rutyny: true,
+            bez_zrodel: vec!["hyperframes".to_owned(), "claude-seo".to_owned()],
+        };
+        let mut z = FlotyTest::nowe(&app, true);
         let mut logi = Vec::new();
         let mut log = |t: &str| -> Result<(), Blad> {
             logi.push(t.to_owned());
             Ok(())
         };
         let wynik = zainstaluj_flote::<Blad, _>(&u, &env, &mut log, &opcje, &mut z, &mut || Ok(())).unwrap();
-        assert_eq!(wynik["agenci"], json!(["jarvo"]));
-        assert_eq!(wynik["pierwsza"], json!(true));
-        assert_eq!(wynik["build"]["katalog"], json!(as_posix(&u.build)));
-        assert_eq!(wynik["build"]["bez_opcji"], json!([]));
-        let opcje_buildu = wynik["build"]["opcje"].as_object().unwrap();
-        assert_eq!(opcje_buildu.len(), 5);
-        assert_eq!(opcje_buildu["DATA_DIR"], json!("--dane"));
-        assert_eq!(opcje_buildu["PY"], json!("--py"));
+        assert_eq!(wynik["pierwsza"], json!(false));
+        assert!(logi.contains(&"  + profil lekki: jarvo-lekki".to_owned()));
         assert_eq!(
-            wynik["build"]["tokeny"]["KNOWLEDGE_DIR"],
-            json!(as_posix(&jarvo_dane(&u).join("knowledge")))
-        );
-        assert_eq!(wynik["restart_bramy"], json!(true));
-        let zapis = fs::read_to_string(u.build.join("argv.txt")).unwrap();
-        let argv_linia = zapis.lines().next().unwrap();
-        assert!(argv_linia.contains(&format!("--out {}", tekst(&u.build))));
-        assert!(argv_linia.contains(&format!("--runtime-build-dir {}", as_posix(&u.build))));
-        assert!(argv_linia.contains(&format!("--py {}", as_posix(&python))));
-        assert!(argv_linia.contains("--uklad natywny"));
-        assert!(argv_linia.contains(&format!("--system {}", system())));
-        assert!(argv_linia.contains(&format!("--repo-dir {}", as_posix(&app))));
-        let env_linia = zapis.lines().nth(1).unwrap();
-        assert_eq!(
-            env_linia,
-            format!("env: {}||1", tekst(&sys::pathlib(u.dane.as_os_str())))
-        );
-        assert!(logi.iter().any(|x| x == &format!("Build floty: {}", tekst(&u.build))));
-        assert!(logi.iter().any(|x| x == "    Build gotowy"));
-        assert!(logi.iter().any(|x| x == "Instalacja floty (pierwsza)"));
-        assert!(logi.iter().any(|x| x == "  ▶ Katalogi floty"));
-        let ust_plik = u.stan.join(USTAWIENIA_PROFILI);
-        let ust: Value = serde_json::from_slice(&fs::read(&ust_plik).unwrap()).unwrap();
-        assert_eq!(ust["wersja"], json!(1));
-        assert_eq!(ust["wszystkie"], klucze_wszystkich());
-        let mut opcje2 = OpcjeFloty {
-            pierwsza: Some(false),
-            wznow_rutyny: true,
-            bez_zrodel: vec!["hyperframes".to_owned(), "claude-seo".to_owned()],
-        };
-        let mut z2 = FlotyTest {
-            app_domyslny: app.clone(),
-            lekki: json!({"zmieniony": true, "profil": "jarvo-lekki"}),
-        };
-        let mut logi2 = Vec::new();
-        let mut log2 = |t: &str| -> Result<(), Blad> {
-            logi2.push(t.to_owned());
-            Ok(())
-        };
-        let wynik2 = zainstaluj_flote::<Blad, _>(&u, &env, &mut log2, &opcje2, &mut z2, &mut || Ok(())).unwrap();
-        assert_eq!(wynik2["pierwsza"], json!(false));
-        assert!(logi2.iter().any(|x| x == "  + profil lekki: jarvo-lekki"));
-        let zapis2 = fs::read_to_string(u.build.join("argv.txt")).unwrap();
-        let argv2 = zapis2.lines().next().unwrap();
-        assert!(argv2.contains("--bez-zrodla hyperframes --bez-zrodla claude-seo"));
-        opcje2.pierwsza = Some(false);
-        let path = std::env::var("PATH").unwrap_or_default();
-        let env_bez = pary(&[("PATH", path.as_str()), ("ATRAPA_BEZ", "0")]);
-        let mut z3 = FlotyTest {
-            app_domyslny: app.clone(),
-            lekki: json!({"zmieniony": false, "profil": "jarvo-lekki"}),
-        };
-        let mut logi3 = Vec::new();
-        let mut log3 = |t: &str| -> Result<(), Blad> {
-            logi3.push(t.to_owned());
-            Ok(())
-        };
-        let _ = zainstaluj_flote::<Blad, _>(&u, &env_bez, &mut log3, &opcje2, &mut z3, &mut || Ok(())).unwrap();
-        assert!(
-            logi3
-                .iter()
-                .any(|x| x.contains("nie zna --bez-zrodla: buduję wszystkie skille"))
+            z.argv_buildu[z.argv_buildu.len() - 4..],
+            ["--bez-zrodla", "hyperframes", "--bez-zrodla", "claude-seo"]
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn zainstaluj_flote_blad_buildu_i_brak_hermesa() {
         let t = Katalog::nowy();
-        let u = uklad(&t, "j");
-        let app = t.sciezka().join("app");
-        pisz(&app.join("scripts").join("build.py"), "# build\n");
-        pisz(&app.join("scripts").join("install_fleet.py"), "# install\n");
-        let checkout = t.sciezka().join("hermes");
-        let python = srodowisko::hermes_python(&checkout);
-        pisz(&python, &fs::read_to_string(skrypt_pythona_floty(&t)).unwrap());
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        pisz(
-            &u.program.join("current.json"),
-            &json!({"app": app.to_string_lossy(), "hermes": checkout.to_string_lossy()}).to_string(),
-        );
-        let path = std::env::var("PATH").unwrap_or_default();
-        let env = pary(&[("PATH", path.as_str()), ("ATRAPA_KOD_BUILDU", "3")]);
-        let mut z = FlotyTest {
-            app_domyslny: app,
-            lekki: json!({"zmieniony": false, "profil": "jarvo-lekki"}),
-        };
+        let (u, app) = z_hermesem(&t);
+        let mut z = FlotyTest::nowe(&app, false);
+        z.kod_buildu = 3;
         let mut log = |_t: &str| -> Result<(), Blad> { Ok(()) };
-        let blad = zainstaluj_flote::<Blad, _>(&u, &env, &mut log, &OpcjeFloty::default(), &mut z, &mut || Ok(()))
-            .unwrap_err();
-        let tekst_bledu = blad.to_string();
-        assert!(tekst_bledu.starts_with("build floty nie przeszedł (kod 3):"));
-        assert!(tekst_bledu.contains("    Build gotowy"));
-        let t2 = Katalog::nowy();
-        let u2 = uklad(&t2, "j");
-        let mut z2 = FlotyTest {
-            app_domyslny: t2.sciezka().join("app"),
-            lekki: json!({"zmieniony": false, "profil": "jarvo-lekki"}),
+        let mut instaluj = |u: &Uklad| {
+            zainstaluj_flote::<Blad, _>(u, &[], &mut log, &OpcjeFloty::default(), &mut z, &mut || Ok(()))
+                .unwrap_err()
+                .to_string()
         };
-        let mut log2 = |_t: &str| -> Result<(), Blad> { Ok(()) };
-        let blad = zainstaluj_flote::<Blad, _>(&u2, &[], &mut log2, &OpcjeFloty::default(), &mut z2, &mut || Ok(()))
-            .unwrap_err();
-        assert!(blad.to_string().contains("jarvo instaluj"));
+        assert_eq!(instaluj(&u), "build floty nie przeszedł (kod 3):\n    Build gotowy");
+        assert!(instaluj(&uklad(&t, "pusta")).contains("jarvo instaluj"));
     }
 }

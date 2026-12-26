@@ -7,9 +7,8 @@
 //! (telefon.restart_gdy_wolno). Lista modeli i ich okna kontekstu przychodzą z `<adres>/models`; gdy serwer jest
 //! wyłączony, wpis zostaje bez modeli i lista jest pusta, bez błędu.
 //!
-//! Zależności z Pythona (urllib, telefon, lekki_profil, lokalny_instalator i wywołania innych funkcji modułu, żeby
-//! monkeypatch w testach działał) idą przez interfejs zwrotny `Interfejs`; wiązanie `jarvo-py` woła prawdziwe
-//! moduły sąsiadów. Logika bez Pythona.
+//! Sieć i sąsiedzi (telefon, lekki_profil, lokalny_instalator) idą przez interfejs zwrotny `Interfejs`; prawdziwe
+//! wywołania daje skrzynka `jarvo-local-ai`.
 
 use jarvo_fundament::wspolne::{element, pobierz, tekst_lub};
 use std::fs;
@@ -354,41 +353,16 @@ pub fn modele<I: Interfejs>(
     i: &mut I,
 ) -> Result<Result<Value, BrakModeli>, I::Blad> {
     let url = format!("{}/models", adres.trim_end_matches('/'));
-    match i.pobierz_http(&url, czas, klucz)? {
-        Ok(bajty) => lista_modeli(bajty).map(Ok).map_err(Into::into),
-        Err(brak) => Ok(Err(brak)),
-    }
+    Ok(i.pobierz_http(&url, czas, klucz)?.map(|bajty| lista_modeli(&bajty)))
 }
 
-fn lista_modeli(bajty: Vec<u8>) -> Result<Value, Blad> {
-    let tekst = match String::from_utf8(bajty) {
-        Ok(tekst) => tekst,
-        Err(_) => return Ok(Value::Object(Map::new())),
-    };
-    let dane: Value = match jarvo_fundament::json::loads(&tekst) {
-        Ok(dane) => dane,
-        Err(_) => return Ok(Value::Object(Map::new())),
-    };
-    let mapa = match &dane {
-        Value::Object(mapa) => mapa,
-        _ => return Ok(Value::Object(Map::new())),
-    };
-    let puste: Vec<Value> = Vec::new();
-    let lista: &[Value] = match mapa.get("data") {
-        Some(v) if prawdziwa(v) => match v {
-            Value::Array(lista) => lista,
-            Value::String(_) | Value::Object(_) => puste.as_slice(),
-            inne => {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!("'{}' object is not iterable", typ_pythona(inne)),
-                ));
-            }
-        },
-        _ => &puste,
-    };
+fn lista_modeli(bajty: &[u8]) -> Value {
+    let dane = std::str::from_utf8(bajty)
+        .ok()
+        .and_then(|tekst| jarvo_fundament::json::loads(tekst).ok())
+        .unwrap_or_default();
     let mut out = Map::new();
-    for m in lista {
+    for m in dane.get("data").and_then(Value::as_array).into_iter().flatten() {
         let Value::Object(wpis_m) = m else {
             continue;
         };
@@ -399,18 +373,7 @@ fn lista_modeli(bajty: Vec<u8>) -> Result<Value, Blad> {
             Some(v) if prawdziwa(v) => Some(v),
             _ => match wpis_m.get("context_window") {
                 Some(v) if prawdziwa(v) => Some(v),
-                _ => match wpis_m.get("meta") {
-                    Some(meta) if prawdziwa(meta) => match meta {
-                        Value::Object(mapa_meta) => mapa_meta.get("n_ctx"),
-                        inne => {
-                            return Err(Blad::komunikat(
-                                Rodzaj::BrakAtrybutu,
-                                format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-                            ));
-                        }
-                    },
-                    _ => None,
-                },
+                _ => wpis_m.get("meta").and_then(|meta| meta.get("n_ctx")),
             },
         };
         let wartosc = match okno {
@@ -428,16 +391,24 @@ fn lista_modeli(bajty: Vec<u8>) -> Result<Value, Blad> {
         };
         out.insert(id.to_owned(), wartosc);
     }
-    Ok(Value::Object(out))
+    Value::Object(out)
 }
 
 /// Wpis `providers.local-ai` z ustawienia `d`; `lista` podana albo pobrana przez `modele(adres)`.
 pub fn wpis<I: Interfejs>(d: &Value, lista: Option<&Value>, i: &mut I) -> Result<Value, I::Blad> {
-    let adres = tekst_lub(pobierz(d, "adres")?, ADRES);
     let lista = match lista {
         Some(v) => v.clone(),
-        None => i.wywolaj_modele(&adres)?.unwrap_or_default(),
+        None => {
+            let adres = tekst_lub(pobierz(d, "adres")?, ADRES);
+            i.wywolaj_modele(&adres)?.unwrap_or_default()
+        }
     };
+    Ok(wpis_z_lista(d, lista)?)
+}
+
+/// Wpis `providers.local-ai` z ustawienia `d` i gotowej listy modeli.
+pub fn wpis_z_lista(d: &Value, lista: Value) -> Result<Value, Blad> {
+    let adres = tekst_lub(pobierz(d, "adres")?, ADRES);
     let nazwa = tekst_lub(pobierz(d, "nazwa")?, NAZWA);
     let mut w = Map::new();
     w.insert("name".to_owned(), Value::String(nazwa));
@@ -1024,144 +995,6 @@ pub fn polecenie_zainstaluj<I: Interfejs>(u: &Uklad, app: &Path, i: &mut I) -> R
     Ok(0)
 }
 
-/// Akcja argumentu argparse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AkcjaArgumentu {
-    /// Zwykły argument z opcjonalną wartością domyślną.
-    Domyslna,
-    /// `action="store_true"`.
-    StoreTrue,
-}
-
-/// Opis jednego argumentu polecenia.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArgumentPolecenia {
-    /// Nazwa flagi, np. `--plan`.
-    pub nazwa: &'static str,
-    /// Wartość domyślna albo `None`.
-    pub domyslna: Option<&'static str>,
-    /// Akcja argparse.
-    pub akcja: AkcjaArgumentu,
-    /// Tekst pomocy.
-    pub help: String,
-}
-
-/// Opis podpolecenia `local-ai`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Podpolecenie {
-    /// Nazwa podpolecenia.
-    pub nazwa: &'static str,
-    /// Tekst pomocy.
-    pub help: &'static str,
-    /// Nazwa funkcji modułu ustawianej w `set_defaults`.
-    pub funkcja: &'static str,
-    /// Argumenty podpolecenia.
-    pub argumenty: Vec<ArgumentPolecenia>,
-}
-
-/// Opis całego polecenia `jarvo local-ai` dla argparse.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpecyfikacjaPolecen {
-    /// Nazwa polecenia.
-    pub nazwa: &'static str,
-    /// Tekst pomocy.
-    pub help: &'static str,
-    /// Domyślna funkcja polecenia.
-    pub funkcja: &'static str,
-    /// `dest` podparserów.
-    pub subparsers_dest: &'static str,
-    /// `metavar` podparserów.
-    pub subparsers_metavar: &'static str,
-    /// `title` podparserów.
-    pub subparsers_title: &'static str,
-    /// Podpolecenia w kolejności.
-    pub podpolecenia: Vec<Podpolecenie>,
-}
-
-/// Specyfikacja polecenia `jarvo local-ai` (teksty pomocy i argumenty znak w znak jak w Pythonie).
-pub fn specyfikacja() -> SpecyfikacjaPolecen {
-    let arg =
-        |nazwa: &'static str, domyslna: Option<&'static str>, akcja: AkcjaArgumentu, help: String| ArgumentPolecenia {
-            nazwa,
-            domyslna,
-            akcja,
-            help,
-        };
-    SpecyfikacjaPolecen {
-        nazwa: "local-ai",
-        help: "lokalne modele (wykrywanie, instalacja jednym kliknięciem): status, on, off, zainstaluj",
-        funkcja: "polecenie_status",
-        subparsers_dest: "local_ai_polecenie",
-        subparsers_metavar: "polecenie",
-        subparsers_title: "polecenia",
-        podpolecenia: vec![
-            Podpolecenie {
-                nazwa: "status",
-                help: "ustawienie i modele z serwera",
-                funkcja: "polecenie_status",
-                argumenty: vec![],
-            },
-            Podpolecenie {
-                nazwa: "on",
-                help: "dostawca Local AI w profilach Jarva, restart bramy bez kart w toku",
-                funkcja: "polecenie_on",
-                argumenty: vec![
-                    arg(
-                        "--adres",
-                        None,
-                        AkcjaArgumentu::Domyslna,
-                        format!("adres API zgodnego z OpenAI (domyślnie {ADRES})"),
-                    ),
-                    arg(
-                        "--nazwa",
-                        None,
-                        AkcjaArgumentu::Domyslna,
-                        format!("nazwa w wyborze modelu (domyślnie {NAZWA})"),
-                    ),
-                ],
-            },
-            Podpolecenie {
-                nazwa: "off",
-                help: "wyłącz (enabled: false), restart bramy bez kart w toku",
-                funkcja: "polecenie_off",
-                argumenty: vec![],
-            },
-            Podpolecenie {
-                nazwa: "zainstaluj",
-                help: "wykryj sprzęt, pobierz llama.cpp i model GGUF, uruchom usługę i podepnij",
-                funkcja: "polecenie_zainstaluj",
-                argumenty: vec![
-                    arg(
-                        "--model",
-                        Some(""),
-                        AkcjaArgumentu::Domyslna,
-                        "wymuś model z manifestu (qwen4-35b-a3b, qwen3-8b, qwen3-4b, qwen3-1-7b)".to_owned(),
-                    ),
-                    arg(
-                        "--hf",
-                        Some(""),
-                        AkcjaArgumentu::Domyslna,
-                        "link albo nazwa repo Hugging Face z modelami GGUF (np. Qwen/Qwen3-8B-GGUF lub autor/repo:Q4_K_M)"
-                            .to_owned(),
-                    ),
-                    arg(
-                        "--plan",
-                        None,
-                        AkcjaArgumentu::StoreTrue,
-                        "pokaż dobrany model i listę plików bez pobierania".to_owned(),
-                    ),
-                    arg(
-                        "--domyslny",
-                        None,
-                        AkcjaArgumentu::StoreTrue,
-                        "ustaw jako domyślny mózg wszystkich agentów".to_owned(),
-                    ),
-                ],
-            },
-        ],
-    }
-}
-
 #[cfg(test)]
 mod testy {
     use std::fs;
@@ -1494,8 +1327,18 @@ mod testy {
         );
         a.http = Some(b"nie json".to_vec());
         assert_eq!(modele("http://x/v1", CZAS_S, "", &mut a).unwrap().unwrap(), json!({}));
-        a.http = Some(serde_json::to_vec(&json!([1, 2])).unwrap());
-        assert_eq!(modele("http://x/v1", CZAS_S, "", &mut a).unwrap().unwrap(), json!({}));
+        for (odpowiedz, oczekiwane) in [
+            (json!([1, 2]), json!({})),
+            (json!({"data": 5}), json!({})),
+            (json!({"data": true}), json!({})),
+            (
+                json!({"data": [{"id": "a", "meta": "x"}, {"id": "b", "meta": [1]}]}),
+                json!({"a": {}, "b": {}}),
+            ),
+        ] {
+            a.http = Some(serde_json::to_vec(&odpowiedz).unwrap());
+            assert_eq!(modele("http://x/v1", CZAS_S, "", &mut a).unwrap().unwrap(), oczekiwane);
+        }
     }
 
     #[test]
@@ -2009,35 +1852,6 @@ mod testy {
         a.pisma.clear();
         assert_eq!(polecenie_zainstaluj(&u, &app, &mut a).unwrap(), 1);
         assert_eq!(a.pisma.last().map(String::as_str), Some("Brak pamięci"));
-    }
-
-    #[test]
-    fn dodaj_polecenia_specyfikacja() {
-        let spec = specyfikacja();
-        assert_eq!(spec.nazwa, "local-ai");
-        assert_eq!(
-            spec.podpolecenia.iter().map(|p| p.nazwa).collect::<Vec<_>>(),
-            vec!["status", "on", "off", "zainstaluj"]
-        );
-        assert_eq!(
-            spec.podpolecenia[1]
-                .argumenty
-                .iter()
-                .map(|a| a.nazwa)
-                .collect::<Vec<_>>(),
-            vec!["--adres", "--nazwa"]
-        );
-        assert!(spec.podpolecenia[1].argumenty[0].help.contains(ADRES));
-        assert!(spec.podpolecenia[1].argumenty[1].help.contains(NAZWA));
-        let z = &spec.podpolecenia[3];
-        assert_eq!(
-            z.argumenty.iter().map(|a| a.nazwa).collect::<Vec<_>>(),
-            vec!["--model", "--hf", "--plan", "--domyslny"]
-        );
-        assert_eq!(z.argumenty[0].domyslna, Some(""));
-        assert_eq!(z.argumenty[1].domyslna, Some(""));
-        assert_eq!(z.argumenty[2].akcja, AkcjaArgumentu::StoreTrue);
-        assert_eq!(z.argumenty[3].akcja, AkcjaArgumentu::StoreTrue);
     }
 
     #[test]

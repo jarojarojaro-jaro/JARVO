@@ -18,13 +18,10 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::otoczenie::Otoczenie;
-use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{tekst_sciezki, zlacz_wiele};
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::przy_uzyciu;
 use jarvo_logika_instalacji::srodowisko;
-use jarvo_logika_instalacji::venvy;
 use jarvo_narzedzia::manimgx as rdzen;
 
 #[cfg(windows)]
@@ -161,7 +158,7 @@ impl rdzen::Natywne<BladLauncher> for NatywneManimgx {
 
     fn zainstaluj_venv(&mut self) -> Result<String, BladLauncher> {
         let mut log = |tekst: &str| -> Result<(), BladLauncher> { log_manimgx(tekst) };
-        let mut sasiedzi = SasiedziManimgx;
+        let mut sasiedzi = przy_uzyciu::NatywniSasiedzi;
         let mut przerwanie = || Ok::<(), io::Error>(());
         match przy_uzyciu::venv(
             &self.u,
@@ -187,33 +184,6 @@ impl rdzen::Natywne<BladLauncher> for NatywneManimgx {
             Err(przy_uzyciu::BladOperacji::PrzyUzyciu(_)) => Ok(None),
             Err(przy_uzyciu::BladOperacji::Rdzen(b)) => Err(b.into()),
         }
-    }
-}
-
-struct SasiedziManimgx;
-
-impl przy_uzyciu::Sasiedzi<BladLauncher> for SasiedziManimgx {
-    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), BladLauncher> {
-        przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(BladLauncher::from)
-    }
-
-    fn ustawienia(&mut self) -> Result<Vec<String>, BladLauncher> {
-        Ok(instalator::USTAWIENIA.iter().map(|s| (*s).to_owned()).collect())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn zainstaluj_venv(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        nazwa: &str,
-        wpis: &Value,
-        uv: &Path,
-        python: &Path,
-        log: &mut dyn FnMut(&str) -> Result<(), BladLauncher>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Value, bool), BladLauncher> {
-        venvy::zainstaluj::<BladLauncher>(u, app, nazwa, wpis, uv, python, log, przerwanie)
     }
 }
 

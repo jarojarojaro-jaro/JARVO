@@ -11,9 +11,9 @@ use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use jarvo_fundament::blad::Blad;
+use jarvo_fundament::json::wczytaj_json;
 use jarvo_fundament::proces;
 use jarvo_fundament::sciezki::WINDOWS;
-use jarvo_logika_instalacji::programy_floty as rdzen;
 use serde_json::{Map, Value};
 
 use crate::argumenty::{Argumenty, Opis, blad};
@@ -107,7 +107,7 @@ struct Hermes<'a> {
 
 /// Program i Python środowiska Hermesa aktywnej wersji (`<hermes>/venv`).
 fn hermes(program: &Path) -> Option<(PathBuf, PathBuf)> {
-    let biezace = rdzen::czytaj_json(&program.join("current.json"));
+    let biezace = wczytaj_json(&program.join("current.json"));
     let katalog = Path::new(biezace.get("hermes")?.as_str()?);
     if !katalog.is_absolute() {
         return None; // pusty wpis wskazałby cudze venv w katalogu roboczym

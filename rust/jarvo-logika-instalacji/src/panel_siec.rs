@@ -36,18 +36,12 @@ use jarvo_fundament::sciezki::{MACOS, Uklad, WINDOWS};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
-/// Sieć Tailscale IPv4 (`100.64.0.0/10`).
-pub const SIEC_TAILSCALE: &str = "100.64.0.0/10";
-/// Sieć Tailscale IPv6 (`fd7a:115c:a1e0::/48`).
-pub const SIEC_TAILSCALE_6: &str = "fd7a:115c:a1e0::/48";
 /// Resolver Tailscale używany do wyznaczenia adresu trasy.
 pub const RESOLVER_TAILSCALE: &str = "100.100.100.100";
 /// Limit czasu `tailscale status --json`.
 pub const CZAS_TAILSCALE: f64 = 15.0;
 /// Domyślny czas czekania, aż panel odpowie w sieci.
 pub const CZEKANIE_NA_PANEL: f64 = 15.0;
-/// `subprocess.CREATE_NO_WINDOW` na Windows, inaczej 0.
-pub const NO_WINDOW: u32 = if cfg!(windows) { 0x0800_0000 } else { 0 };
 /// Nazwa trybu sieci w wynikach `jarvo doctor`.
 pub const NAZWA: &str = "panel w sieci";
 
@@ -109,48 +103,11 @@ fn nazwa_rodzaju(blad: &Blad) -> &'static str {
         Blad::System { .. } => "OSError",
         Blad::Utf8 { .. } => "UnicodeDecodeError",
         Blad::Json { .. } => "JSONDecodeError",
-        Blad::Komunikat { rodzaj, .. } => {
-            if matches!(
-                rodzaj,
-                Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety
-            ) {
-                "OSError"
-            } else if matches!(rodzaj, Rodzaj::Nieosiagalne) {
-                "AssertionError"
-            } else if matches!(rodzaj, Rodzaj::BrakDomu) {
-                "RuntimeError"
-            } else if matches!(rodzaj, Rodzaj::ZlaWartosc) {
-                "ValueError"
-            } else if matches!(rodzaj, Rodzaj::BrakKlucza) {
-                "KeyError"
-            } else if matches!(rodzaj, Rodzaj::ZlyTyp) {
-                "TypeError"
-            } else if matches!(rodzaj, Rodzaj::BrakAtrybutu) {
-                "AttributeError"
-            } else if matches!(rodzaj, Rodzaj::Uklad) {
-                "BladUkladu"
-            } else if matches!(rodzaj, Rodzaj::BrakNarzedzia) {
-                "BrakNarzedzia"
-            } else if matches!(rodzaj, Rodzaj::Venv) {
-                "BladVenvu"
-            } else if matches!(rodzaj, Rodzaj::Pobieranie) {
-                "BladPobierania"
-            } else if matches!(rodzaj, Rodzaj::BadZip) {
-                "BadZipFile"
-            } else if matches!(rodzaj, Rodzaj::Tar) {
-                "ReadError"
-            } else if matches!(rodzaj, Rodzaj::Tesseract) {
-                "BladTesseracta"
-            } else if matches!(rodzaj, Rodzaj::Hermes) {
-                "BladHermesa"
-            } else if matches!(rodzaj, Rodzaj::Sieci) {
-                "BladSieci"
-            } else if matches!(rodzaj, Rodzaj::Indeks) {
-                "IndexError"
-            } else {
-                "Exception"
-            }
-        }
+        Blad::Komunikat {
+            rodzaj: Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety,
+            ..
+        } => "OSError",
+        Blad::Komunikat { rodzaj, .. } => rodzaj.nazwa(),
     }
 }
 
@@ -326,11 +283,6 @@ fn tailscale_z_danych(dane: &Value) -> Result<Tailscale, Blad> {
     })
 }
 
-/// Adres IPv4 i nazwa MagicDNS z `tailscale status --json` (`BladSieci`, gdy Tailscale nie działa).
-pub fn z_tailscale_status(dane: &Value) -> Result<Value, Blad> {
-    Ok(tailscale_z_danych(dane)?.do_json())
-}
-
 /// Adres źródłowy trasy do resolvera Tailscale (connect UDP nie wysyła pakietu); "" bez trasy.
 pub fn adres_trasy() -> String {
     let Ok(s) = UdpSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0))) else {
@@ -352,47 +304,13 @@ fn nazwa_bledu_os(e: &io::Error) -> &'static str {
     if system::odmowa_dostepu(e) {
         return "PermissionError";
     }
+    // tych kodów `ErrorKind` nie nazywa
     #[cfg(unix)]
-    if let Some(kod) = e.raw_os_error() {
-        if kod == libc::ENOENT {
-            return "FileNotFoundError";
-        }
-        if kod == libc::ENOTDIR {
-            return "NotADirectoryError";
-        }
-        if kod == libc::EISDIR {
-            return "IsADirectoryError";
-        }
-        if kod == libc::EEXIST {
-            return "FileExistsError";
-        }
-        if kod == libc::ECHILD {
-            return "ChildProcessError";
-        }
-        if kod == libc::ECONNABORTED {
-            return "ConnectionAbortedError";
-        }
-        if kod == libc::ECONNREFUSED {
-            return "ConnectionRefusedError";
-        }
-        if kod == libc::ECONNRESET {
-            return "ConnectionResetError";
-        }
-        if kod == libc::EINTR {
-            return "InterruptedError";
-        }
-        if kod == libc::EPIPE {
-            return "BrokenPipeError";
-        }
-        if kod == libc::ESRCH {
-            return "ProcessLookupError";
-        }
-        if kod == libc::ETIMEDOUT {
-            return "TimeoutError";
-        }
-        if kod == libc::EAGAIN || kod == libc::EWOULDBLOCK || kod == libc::EINPROGRESS {
-            return "BlockingIOError";
-        }
+    match e.raw_os_error() {
+        Some(libc::ECHILD) => return "ChildProcessError",
+        Some(libc::ESRCH) => return "ProcessLookupError",
+        Some(libc::EINPROGRESS) => return "BlockingIOError",
+        _ => {}
     }
     match e.kind() {
         io::ErrorKind::NotFound => "FileNotFoundError",
@@ -1562,20 +1480,19 @@ mod testy {
             "Self": {"TailscaleIPs": [ADRES, "fd7a:115c:a1e0::8"], "DNSName": "Server.Tail1234.ts.net."},
             "CurrentTailnet": {"MagicDNSEnabled": true},
         });
-        let wynik = z_tailscale_status(&dane).unwrap();
         assert_eq!(
-            wynik,
+            tailscale_z_danych(&dane).unwrap().do_json(),
             json!({"adres": ADRES, "nazwa": NAZWA_HOSTA, "zrodlo": "tailscale status"})
         );
         let mut bez_magic = dane.clone();
         bez_magic["CurrentTailnet"]["MagicDNSEnabled"] = json!(false);
-        assert_eq!(z_tailscale_status(&bez_magic).unwrap()["nazwa"], json!(""));
+        assert_eq!(tailscale_z_danych(&bez_magic).unwrap().nazwa, "");
         let mut puste = dane.clone();
         puste["Self"]["TailscaleIPs"] = json!(["fd7a:115c:a1e0::4e01:efde"]);
         puste.as_object_mut().unwrap().remove("TailscaleIPs");
-        let blad = z_tailscale_status(&puste).unwrap_err();
+        let blad = tailscale_z_danych(&puste).unwrap_err();
         assert!(blad.to_string().contains("nie podał adresu IPv4"));
-        let blad = z_tailscale_status(&json!({"BackendState": "Stopped"})).unwrap_err();
+        let blad = tailscale_z_danych(&json!({"BackendState": "Stopped"})).unwrap_err();
         assert!(blad.to_string().contains("nie jest połączony (stan Stopped)"));
         assert!(matches!(
             blad,
@@ -1843,8 +1760,32 @@ mod testy {
             (libc::EISDIR, "IsADirectoryError"),
             (libc::EEXIST, "FileExistsError"),
             (libc::EPIPE, "BrokenPipeError"),
+            (libc::EAGAIN, "BlockingIOError"),
+            (libc::EWOULDBLOCK, "BlockingIOError"),
+            (libc::EINPROGRESS, "BlockingIOError"),
+            (libc::EINTR, "InterruptedError"),
+            (libc::ETIMEDOUT, "TimeoutError"),
+            (libc::ECONNREFUSED, "ConnectionRefusedError"),
+            (libc::ECONNRESET, "ConnectionResetError"),
+            (libc::ECONNABORTED, "ConnectionAbortedError"),
+            (libc::ECHILD, "ChildProcessError"),
+            (libc::ESRCH, "ProcessLookupError"),
+            (libc::EIO, "OSError"),
         ] {
             assert_eq!(nazwa_bledu_os(&io::Error::from_raw_os_error(kod)), nazwa);
+        }
+    }
+
+    #[test]
+    fn nazwa_rodzaju_bledu_jest_w_opisie_wyjatku() {
+        for (rodzaj, nazwa) in [
+            (Rodzaj::BrakPliku, "OSError"),
+            (Rodzaj::Zajety, "OSError"),
+            (Rodzaj::ZlaWartosc, "ValueError"),
+            (Rodzaj::Timeout, "TimeoutExpired"),
+            (Rodzaj::SystemExit, "SystemExit"),
+        ] {
+            assert_eq!(nazwa_rodzaju(&Blad::komunikat(rodzaj, "x")), nazwa);
         }
     }
 

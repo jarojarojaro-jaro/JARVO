@@ -31,14 +31,11 @@ use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
 use jarvo_fundament::tekst::linie;
-use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::pobieracz;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji, Sasiedzi};
+use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji};
 use jarvo_narzedzia::profiles_strona::{Robots, html_unescape};
-use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::venvy;
 use jarvo_fundament::Blad;
 
 const OPIS: &str = r#"Ostrożna przeglądarka: jedna publiczna strona przez Camoufox, gdy zwykła przeglądarka dostała odmowę.
@@ -921,33 +918,6 @@ fn przenosne_czytaj_tekst(p: &Path) -> Option<String> {
 
 // ------------------------------------------------------------------ instalacja przy użyciu
 
-struct SasiedziOstrozna;
-
-impl Sasiedzi<BladOperacji> for SasiedziOstrozna {
-    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), BladOperacji> {
-        przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(BladOperacji::Rdzen)
-    }
-
-    fn ustawienia(&mut self) -> Result<Vec<String>, BladOperacji> {
-        Ok(instalator::USTAWIENIA.iter().map(|s| (*s).to_owned()).collect())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn zainstaluj_venv(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        nazwa: &str,
-        wpis: &Value,
-        uv: &Path,
-        python: &Path,
-        log: &mut dyn FnMut(&str) -> Result<(), BladOperacji>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Value, bool), BladOperacji> {
-        venvy::zainstaluj::<BladOperacji>(u, app, nazwa, wpis, uv, python, log, przerwanie)
-    }
-}
-
 fn przy_uzyciu_kontekst() -> Result<Option<Kontekst>, BladOst> {
     let Some(korzen_os) = std::env::var_os("JARVO_ROOT").filter(|v| !v.is_empty()) else {
         return Ok(None);
@@ -995,7 +965,7 @@ fn narzedzie_camoufox(k: &Kontekst) -> Result<Value, BladOst> {
         err.flush().map_err(|e| BladOperacji::Rdzen(Blad::bez_sciezki(e)))
     };
     let mut wyjscie = pobieracz::Stderr;
-    let mut sasiedzi = SasiedziOstrozna;
+    let mut sasiedzi = przy_uzyciu::NatywniSasiedzi;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     let zadanie = przy_uzyciu::Zadanie {
         u: &k.u,
@@ -1005,7 +975,7 @@ fn narzedzie_camoufox(k: &Kontekst) -> Result<Value, BladOst> {
         app_domyslny: &k.app,
         pasek: true,
     };
-    match przy_uzyciu::narzedzie::<BladOperacji, SasiedziOstrozna>(
+    match przy_uzyciu::narzedzie::<BladOperacji, _>(
         &zadanie,
         &mut log,
         &mut wyjscie,

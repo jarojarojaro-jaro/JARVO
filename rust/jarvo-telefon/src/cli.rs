@@ -17,18 +17,16 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::prawdziwa;
 use jarvo_fundament::proces;
-use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezki::{self, Uklad, WINDOWS};
 use jarvo_fundament::system;
 use jarvo_install_fleet::klucze;
 use jarvo_logika_instalacji::android as rdzen_android;
-use jarvo_logika_instalacji::instalator::{self, CZAS_TUR, USTAWIENIA};
+use jarvo_logika_instalacji::instalator::{self, CZAS_TUR};
 use jarvo_logika_instalacji::nadzorca;
 use jarvo_logika_instalacji::pobieracz;
 use jarvo_logika_instalacji::przy_uzyciu;
 use jarvo_logika_instalacji::stan;
 use jarvo_logika_instalacji::telefon as rdzen_telefon;
-use jarvo_logika_instalacji::venvy;
 use jarvo_logika_instalacji::zmiany_hosta;
 
 /// Katalog kodu Jarva, z którego działa ta binarka (jak `instalator.APP`): najbliższy katalog nad nią z
@@ -311,32 +309,6 @@ fn czytaj_linie_stdin() -> Result<String, Blad> {
     Ok(tekst.replace("\r\n", "\n"))
 }
 
-struct SasiedziCli;
-
-impl przy_uzyciu::Sasiedzi<przy_uzyciu::BladOperacji> for SasiedziCli {
-    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), przy_uzyciu::BladOperacji> {
-        przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(przy_uzyciu::BladOperacji::Rdzen)
-    }
-
-    fn ustawienia(&mut self) -> Result<Vec<String>, przy_uzyciu::BladOperacji> {
-        Ok(USTAWIENIA.iter().map(|x| (*x).to_owned()).collect())
-    }
-
-    fn zainstaluj_venv(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        nazwa: &str,
-        wpis: &Value,
-        uv: &Path,
-        python: &Path,
-        log: &mut dyn FnMut(&str) -> Result<(), przy_uzyciu::BladOperacji>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Value, bool), przy_uzyciu::BladOperacji> {
-        venvy::zainstaluj::<przy_uzyciu::BladOperacji>(u, app, nazwa, wpis, uv, python, log, przerwanie)
-    }
-}
-
 impl rdzen_android::Sasiad for Cli {
     type Blad = Blad;
     type Urzadzenie = crate::urzadzenie::UrzadzenieCli;
@@ -364,7 +336,7 @@ impl rdzen_android::Sasiad for Cli {
                 .map_err(przy_uzyciu::BladOperacji::Rdzen)
         };
         let mut wyjscie = pobieracz::Stderr;
-        let mut sasiedzi = SasiedziCli;
+        let mut sasiedzi = przy_uzyciu::NatywniSasiedzi;
         let zadanie = przy_uzyciu::Zadanie {
             u,
             nazwa,
@@ -374,7 +346,7 @@ impl rdzen_android::Sasiad for Cli {
             pasek: true,
         };
         let mut przerwanie = || Ok::<(), io::Error>(());
-        match przy_uzyciu::narzedzie::<przy_uzyciu::BladOperacji, SasiedziCli>(
+        match przy_uzyciu::narzedzie::<przy_uzyciu::BladOperacji, _>(
             &zadanie,
             &mut log,
             &mut wyjscie,
@@ -410,10 +382,6 @@ impl rdzen_android::Sasiad for Cli {
     fn wypisz(&mut self, gdzie: rdzen_android::Wyjscie, tekst: &str, koniec: &str, flush: bool) -> Result<(), Blad> {
         let blad = matches!(gdzie, rdzen_android::Wyjscie::Stderr);
         self.wy.pisz(blad, tekst, koniec, flush)
-    }
-
-    fn uklad(&mut self) -> Result<Uklad, Blad> {
-        Ok(self.u.clone())
     }
 
     fn urzadzenie_floty(&mut self, _u: &Uklad) -> Result<Option<Self::Urzadzenie>, Blad> {

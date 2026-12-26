@@ -2097,7 +2097,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
         "zasiej_bledy" => {
             let sk = skarbiec_z_obj(obj)?;
             let katalog = sciezka_opc(obj, "katalog")?;
-            let n = zasiew::zasiej_bledy(&sk, katalog.as_deref())?;
+            let n = zasiew::zasiej_bledy(&sk, katalog.as_deref(), &mut Vec::new())?;
             Ok(Value::from(n as i64))
         }
         "_klucz_notatki" => {
@@ -2216,7 +2216,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
             let znane_list = lista_tekstow_wymagana(obj, "znane")?;
             let znane: HashSet<String> = znane_list.into_iter().collect();
             let w_lustrze = zbior_tekstow_opc(obj, "w_lustrze")?;
-            let wynik = zasiew::notatka_skilla(s, &agenci, &znane, w_lustrze.as_ref())?;
+            let wynik = zasiew::notatka_skilla(s, &agenci, &znane, w_lustrze.as_ref());
             Ok(Value::String(wynik))
         }
         "zasiej_skille" => {
@@ -2249,7 +2249,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
                 skille.insert(k.clone(), (s_obj.clone(), agenci));
             }
             let w_lustrze = zbior_tekstow_opc(obj, "w_lustrze")?;
-            let n = zasiew::zasiej_skille(&sk, &skille, w_lustrze.as_ref())?;
+            let n = zasiew::zasiej_skille(&sk, &skille, w_lustrze.as_ref(), &mut Vec::new())?;
             Ok(Value::from(n as i64))
         }
         "zasiej_lustro" => {
@@ -2294,7 +2294,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
         "zasiej_tozsamosc" => {
             let sk = skarbiec_z_obj(obj)?;
             let katalog = sciezka_opc(obj, "katalog")?;
-            let wynik = zasiew::zasiej_tozsamosc(&sk, katalog.as_deref())?;
+            let wynik = zasiew::zasiej_tozsamosc(&sk, katalog.as_deref(), &mut Vec::new())?;
             Ok(Value::Array(wynik.into_iter().map(Value::String).collect()))
         }
         "sciezki_jarva" => {
@@ -2326,8 +2326,13 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
             let katalog = sciezka_opc(obj, "katalog")?;
             let profile = sciezka_opc(obj, "profile")?;
             let agenci_meta = obiekt_opcjonalny(obj, "agenci_meta")?;
-            let wynik =
-                zasiew::zasiej_tozsamosc_agentow(&sk, katalog.as_deref(), profile.as_deref(), agenci_meta.as_ref())?;
+            let wynik = zasiew::zasiej_tozsamosc_agentow(
+                &sk,
+                katalog.as_deref(),
+                profile.as_deref(),
+                agenci_meta.as_ref(),
+                &mut Vec::new(),
+            )?;
             Ok(Value::Array(wynik.into_iter().map(Value::String).collect()))
         }
         "odswiez_hub_jarva" => {

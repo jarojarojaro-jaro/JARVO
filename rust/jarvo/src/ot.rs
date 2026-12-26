@@ -18,9 +18,7 @@ use std::path::{Path, PathBuf};
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::{Blad, system};
-use jarvo_logika_instalacji::cli::{
-    ArgumentyCli, BladInstalatora, OtoczenieCli, Przerwanie, WynikAutostartu, WynikModulu,
-};
+use jarvo_logika_instalacji::cli::{ArgumentyCli, BladInstalatora, OtoczenieCli, Przerwanie, WynikAutostartu};
 use serde_json::{Map, Value};
 
 /// Duże adaptery poleceń, których nie da się wykonać w tym module: instalacja, aktualizacja, odinstalowanie,
@@ -37,13 +35,13 @@ pub trait Moduly: 'static {
 
     fn instaluj_domyslne(&self, u: &Uklad) -> Result<i32, Blad>;
 
-    fn nadzorca_main(&self, reszta: &[String]) -> Result<WynikModulu<i32>, Blad>;
+    fn nadzorca_main(&self, reszta: &[String]) -> Result<i32, Blad>;
 
-    fn aktualizacja_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad>;
+    fn aktualizacja_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<i32, Blad>;
 
-    fn odinstalowanie_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad>;
+    fn odinstalowanie_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<i32, Blad>;
 
-    fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<WynikModulu<i32>, Blad>;
+    fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<i32, Blad>;
 
     fn wiedza_cli_sprawdzenia(&self, u: &Uklad) -> Result<Vec<Value>, Blad>;
 
@@ -224,7 +222,7 @@ impl<M: Moduly> OtoczenieCli for Otoczenie<M> {
         pomoc::program_bezwzgledny(nazwa, &self.zmienne())
     }
 
-    fn nadzorca_main(&self, reszta: &[String]) -> Result<WynikModulu<i32>, Blad> {
+    fn nadzorca_main(&self, reszta: &[String]) -> Result<i32, Blad> {
         self.moduly.nadzorca_main(reszta)
     }
 
@@ -232,22 +230,20 @@ impl<M: Moduly> OtoczenieCli for Otoczenie<M> {
         nadzorca::stan_z_pliku(u)
     }
 
-    fn aktualizacja_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad> {
+    fn aktualizacja_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<i32, Blad> {
         self.moduly.aktualizacja_polecenie(u, a)
     }
 
-    fn odinstalowanie_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad> {
+    fn odinstalowanie_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<i32, Blad> {
         self.moduly.odinstalowanie_polecenie(u, a)
     }
 
-    fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<WynikModulu<i32>, Blad> {
+    fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<i32, Blad> {
         self.moduly.komputer_main(reszta, u)
     }
 
-    fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<WynikModulu<Vec<String>>, Blad> {
-        Ok(WynikModulu::Wynik(jarvo_logika_instalacji::hermes::argv_hermesa(
-            checkout, argumenty,
-        )))
+    fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad> {
+        Ok(jarvo_logika_instalacji::hermes::argv_hermesa(checkout, argumenty))
     }
 
     fn autostart_wlacz(&self, u: &Uklad) -> Result<WynikAutostartu, Blad> {
@@ -256,10 +252,6 @@ impl<M: Moduly> OtoczenieCli for Otoczenie<M> {
 
     fn autostart_wylacz(&self, u: &Uklad) -> Result<WynikAutostartu, Blad> {
         autostart::wylacz_klient(self, u)
-    }
-
-    fn autostart_status(&self, u: &Uklad) -> Result<WynikModulu<Value>, Blad> {
-        autostart::status_klient(self, u)
     }
 
     fn panel_siec_do_statusu(&self, u: &Uklad) -> Result<Value, Blad> {

@@ -1,6 +1,6 @@
 //! Proste zapytania HTTP dla lokalnych usług Jarva i publicznego pobierania (Hugging Face).
 
-pub(crate) use jarvo_fundament::wspolne::OdpowiedzHttp;
+pub use jarvo_fundament::wspolne::OdpowiedzHttp;
 use jarvo_fundament::wspolne::{czas_limitu, dekoduj_chunked};
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -11,7 +11,7 @@ use jarvo_fundament::siec;
 
 /// Wykonuje zapytanie HTTP/HTTPS. Lokalne adresy (`127.0.0.1`, `localhost`) i `http://` idą przez zwykłe gniazdo
 /// TCP (bez proxy), a publiczne HTTPS GET przez `jarvo_fundament::siec::Klient` z kontrolą celu.
-pub(crate) fn zapytaj(
+pub fn zapytaj(
     url: &str,
     metoda: &str,
     cialo: Option<&[u8]>,

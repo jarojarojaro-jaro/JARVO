@@ -12,8 +12,7 @@
 //! - `providers.local-ai.extra_body` ogranicza długość odpowiedzi (`max_tokens: 1024`) i wyłącza myślenie
 //!   (`chat_template_kwargs.enable_thinking: false`, `reasoning_budget: 0`), obok `agent.reasoning_effort: none`.
 //!
-//! Sąsiad z umowy (`jarvo.local_ai`) nie jest jeszcze w rdzeniu: wiązanie Pythona woła jego prawdziwy moduł przez
-//! interfejs zwrotny `Sasiad`. Zapis, uprawnienia i dowiązania idą przez `przenosne`.
+//! Model i wpis dostawcy podaje `local_ai`. Zapis, uprawnienia i dowiązania idą przez `przenosne`.
 
 use jarvo_fundament::sciezka::zlacz_wiele;
 use jarvo_fundament::wspolne::as_posix;
@@ -23,10 +22,12 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
+
+use crate::{instalator, local_ai};
 
 /// Nazwa profilu lekkiego.
 pub const PROFIL: &str = "jarvo-lekki";
@@ -52,28 +53,6 @@ napisz wprost jednym zdaniem, że wymaga to przełączenia na tryb pełny (`/try
 
 /// Podpowiedź platformy `api_server` (Markdown działa).
 pub const WSKAZOWKA_PLATFORMY: &str = "Rozmawiasz z właścicielem w aplikacji Jarvo (Markdown działa).";
-
-/// Operacje spoza rdzenia: sąsiad `jarvo.local_ai` i `secrets.token_hex`. Wiązanie Pythona woła prawdziwe moduły
-/// przez PyO3, a testy rdzenia podstawiają własną atrapę.
-pub trait Sasiad {
-    /// Błąd operacji sąsiada: błąd rdzenia albo wyjątek Pythona.
-    type Blad: From<Blad>;
-
-    /// `secrets.token_hex(n)`.
-    fn token_hex(&mut self, n: usize) -> Result<String, Self::Blad>;
-    /// `local_ai.NAZWA`.
-    fn nazwa_local_ai(&mut self) -> Result<String, Self::Blad>;
-    /// `local_ai.ADRES`.
-    fn adres_local_ai(&mut self) -> Result<String, Self::Blad>;
-    /// `local_ai.KLUCZ`.
-    fn klucz_local_ai(&mut self) -> Result<String, Self::Blad>;
-    /// `local_ai.ustawienie(u)`.
-    fn ustawienie_local_ai(&mut self, u: &Uklad) -> Result<Value, Self::Blad>;
-    /// `local_ai.model_zapasowy(u, d, lista)`.
-    fn model_zapasowy_local_ai(&mut self, u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Self::Blad>;
-    /// `local_ai.wpis(d, lista)`.
-    fn wpis_local_ai(&mut self, d: &Value, lista: Option<&Value>) -> Result<Value, Self::Blad>;
-}
 
 fn zlacz(p: &Path, element: &str) -> PathBuf {
     system::pathlib(p.join(element).as_os_str())
@@ -223,15 +202,14 @@ pub fn katalog(u: &Uklad) -> PathBuf {
     zlacz_wiele(&u.dane, &["profiles", PROFIL])
 }
 
-/// `wpis_local_ai(d, lista)`: wpis `providers.local-ai` z `extra_body` ograniczającym odpowiedź i wyłączającym
-/// myślenie.
-pub fn wpis_local_ai<S: Sasiad>(sasiad: &mut S, d: &Value, lista: Option<&Value>) -> Result<Value, S::Blad> {
+/// Wpis `providers.local-ai` z `extra_body` ograniczającym odpowiedź i wyłączającym myślenie.
+fn wpis_local_ai(d: &Value, lista: Value) -> Result<Value, Blad> {
     let mut baza = if prawdziwa(d) {
-        sasiad.wpis_local_ai(d, lista)?
+        local_ai::wpis_z_lista(d, lista)?
     } else {
         let mut mapa = Map::new();
-        mapa.insert("name".to_owned(), napis(&sasiad.nazwa_local_ai()?));
-        mapa.insert("base_url".to_owned(), napis(&sasiad.adres_local_ai()?));
+        mapa.insert("name".to_owned(), napis(local_ai::NAZWA));
+        mapa.insert("base_url".to_owned(), napis(local_ai::ADRES));
         mapa.insert("api_mode".to_owned(), napis("chat_completions"));
         mapa.insert("discover_models".to_owned(), Value::Bool(true));
         mapa.insert("enabled".to_owned(), Value::Bool(false));
@@ -245,33 +223,13 @@ pub fn wpis_local_ai<S: Sasiad>(sasiad: &mut S, d: &Value, lista: Option<&Value>
         ),
         ("reasoning_budget", Value::from(0)),
     ]);
-    match &mut baza {
-        Value::Object(mapa) => {
-            mapa.insert("extra_body".to_owned(), extra);
-        }
-        inne => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("'{}' object does not support item assignment", typ_pythona(inne)),
-            )
-            .into());
-        }
-    }
+    baza["extra_body"] = extra;
     Ok(baza)
 }
 
-/// `konfig_dict(u, *, d_local_ai=None, lista=None)`: pełna struktura `config.yaml` profilu lekkiego.
-pub fn konfig_dict<S: Sasiad>(
-    sasiad: &mut S,
-    u: &Uklad,
-    d_local_ai: Option<&Value>,
-    lista: Option<&Value>,
-) -> Result<Value, S::Blad> {
-    let d = match d_local_ai {
-        Some(d) => d.clone(),
-        None => sasiad.ustawienie_local_ai(u)?,
-    };
-    let wlaczony = pole_prawdziwe(&d, "wlaczony");
+/// Pełna struktura `config.yaml` profilu lekkiego.
+fn konfig_dict(u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
+    let wlaczony = pole_prawdziwe(d, "wlaczony");
     let lista_ = match lista {
         Some(l) if !l.is_null() => Some(l.clone()),
         _ => {
@@ -287,19 +245,16 @@ pub fn konfig_dict<S: Sasiad>(
         Some(l) if l.is_object() => l.clone(),
         _ => Value::Object(Map::new()),
     };
-    let model_surowy = sasiad.model_zapasowy_local_ai(u, &d, lista_dla_modelu)?;
-    let model = if prawdziwa(&model_surowy) {
-        model_surowy
-    } else {
-        napis("local-model")
-    };
+    let mut model = local_ai::model_zapasowy(u, d, lista_dla_modelu)?;
+    if model.is_empty() {
+        "local-model".clone_into(&mut model);
+    }
     let kat = as_posix(&katalog(u));
-    let klucz_modelu = sasiad.klucz_local_ai()?;
-    let model_wartosc = slownik(vec![("provider", napis(&klucz_modelu)), ("default", model)]);
-    let klucz_dostawcy = sasiad.klucz_local_ai()?;
-    let wpis = wpis_local_ai(sasiad, &d, Some(&lista_dla_wpisu))?;
-    let mut providers = Map::new();
-    providers.insert(klucz_dostawcy, wpis);
+    let model_wartosc = slownik(vec![
+        ("provider", napis(local_ai::KLUCZ)),
+        ("default", Value::String(model)),
+    ]);
+    let providers = slownik(vec![(local_ai::KLUCZ, wpis_local_ai(d, lista_dla_wpisu)?)]);
     let agent = slownik(vec![
         ("reasoning_effort", napis("none")),
         ("max_turns", Value::from(4)),
@@ -328,7 +283,7 @@ pub fn konfig_dict<S: Sasiad>(
     ]);
     Ok(slownik(vec![
         ("model", model_wartosc),
-        ("providers", Value::Object(providers)),
+        ("providers", providers),
         ("agent", agent),
         ("memory", pamiec),
         ("skills", skills),
@@ -341,15 +296,10 @@ pub fn konfig_dict<S: Sasiad>(
     ]))
 }
 
-/// `konfig_yaml(u, *, d_local_ai=None, lista=None)`: pełna treść `config.yaml` z nagłówkiem.
-pub fn konfig_yaml<S: Sasiad>(
-    sasiad: &mut S,
-    u: &Uklad,
-    d_local_ai: Option<&Value>,
-    lista: Option<&Value>,
-) -> Result<String, S::Blad> {
+/// Pełna treść `config.yaml` z nagłówkiem.
+fn konfig_yaml(u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<String, Blad> {
     const NAGLOWEK: &str = "# Profil pomocniczy trybu lekkiego (jarvo/lekki_profil.py): nie jest agentem floty.\n# Krótka instrukcja, zero narzędzi, bez pamięci i skilli, wyłączone myślenie i limit max_tokens.\n";
-    let cfg = konfig_dict(sasiad, u, d_local_ai, lista)?;
+    let cfg = konfig_dict(u, d, lista)?;
     let linie = yaml_linie(&cfg, 0);
     let mut wynik = String::from(NAGLOWEK);
     wynik.push_str(&linie.join("\n"));
@@ -412,13 +362,13 @@ fn zamien_pierwsza_linie(tekst: &str, prefiks: &str, nowa: &str) -> Option<Strin
 
 /// `_zapewnij_env(u, kat, d)`: własny `API_SERVER_KEY` w `.env` profilu i synchronizacja `LOCAL_AI_API_KEY` z
 /// `<dane>/.env`, gdy serwer lokalny wymaga klucza.
-fn zapewnij_env<S: Sasiad>(sasiad: &mut S, u: &Uklad, kat: &Path, d: &Value) -> Result<bool, S::Blad> {
+fn zapewnij_env(u: &Uklad, kat: &Path, d: &Value) -> Result<bool, Blad> {
     let plik = zlacz(kat, ".env");
     let tekst = match czytaj_jesli_plik(&plik) {
         Ok(Some(t)) => t,
         Ok(None) => String::new(),
         Err(e) if czy_oserror(&e) => String::new(),
-        Err(e) => return Err(e.into()),
+        Err(e) => return Err(e),
     };
     let mut nowy = tekst.clone();
     if !klucz_api_obecny(&nowy) {
@@ -426,7 +376,7 @@ fn zapewnij_env<S: Sasiad>(sasiad: &mut S, u: &Uklad, kat: &Path, d: &Value) -> 
             nowy.push('\n');
         }
         nowy.push_str("API_SERVER_KEY=");
-        nowy.push_str(&sasiad.token_hex(32)?);
+        nowy.push_str(&instalator::token_hex(32)?);
         nowy.push('\n');
     }
     if pole_prawdziwe(d, "z_kluczem") {
@@ -435,7 +385,7 @@ fn zapewnij_env<S: Sasiad>(sasiad: &mut S, u: &Uklad, kat: &Path, d: &Value) -> 
             Ok(Some(t)) => t,
             Ok(None) => String::new(),
             Err(e) if czy_oserror(&e) => String::new(),
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(e),
         };
         if let Some((_, _, grupa)) = znajdz_linie(&g_tekst, "LOCAL_AI_API_KEY=", true) {
             let linia = format!("LOCAL_AI_API_KEY={grupa}");
@@ -455,36 +405,31 @@ fn zapewnij_env<S: Sasiad>(sasiad: &mut S, u: &Uklad, kat: &Path, d: &Value) -> 
     if nowy == tekst {
         return Ok(false);
     }
-    zapisz_jesli_inny(&plik, &nowy, true).map_err(Into::into)
+    zapisz_jesli_inny(&plik, &nowy, true)
 }
 
 /// `zapewnij(u, *, d_local_ai=None, lista=None)`: tworzy albo aktualizuje katalog profilu lekkiego (SOUL.md,
 /// config.yaml, .env, dowiązanie wtyczki stylu, sprzątanie obcych dowiązań wtyczek).
-pub fn zapewnij<S: Sasiad>(
-    sasiad: &mut S,
-    u: &Uklad,
-    d_local_ai: Option<&Value>,
-    lista: Option<&Value>,
-) -> Result<Value, S::Blad> {
+pub fn zapewnij(u: &Uklad, d_local_ai: Option<&Value>, lista: Option<&Value>) -> Result<Value, Blad> {
     let kat = katalog(u);
     let plik_config = zlacz(&kat, "config.yaml");
     let utworzony = !jest_plikiem(&plik_config);
     let d = match d_local_ai {
         Some(d) => d.clone(),
-        None => sasiad.ustawienie_local_ai(u)?,
+        None => local_ai::ustawienie(u),
     };
     let mut zmieniony = false;
     zmieniony |= zapisz_jesli_inny(&zlacz(&kat, "SOUL.md"), SOUL, false)?;
-    let konfig = konfig_yaml(sasiad, u, Some(&d), lista)?;
+    let konfig = konfig_yaml(u, &d, lista)?;
     zmieniony |= zapisz_jesli_inny(&plik_config, &konfig, false)?;
-    zmieniony |= zapewnij_env(sasiad, u, &kat, &d)?;
+    zmieniony |= zapewnij_env(u, &kat, &d)?;
     let wtyczka = zlacz_wiele(&u.dane, &["plugins", WTYCZKA_STYLU]);
     if jest_katalogiem(&wtyczka) {
         let link = zlacz_wiele(&kat, &["plugins", WTYCZKA_STYLU]);
         match przenosne::ustaw_dowiazanie(&link, &wtyczka) {
             Ok(zmiana) => zmieniony |= zmiana,
             Err(e) if czy_oserror(&e) => {}
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(e),
         }
     }
     let wtyczki = zlacz(&kat, "plugins");
@@ -495,7 +440,7 @@ pub fn zapewnij<S: Sasiad>(
                 match przenosne::usun_dowiazanie(&p) {
                     Ok(()) => zmieniony = true,
                     Err(e) if czy_oserror(&e) => {}
-                    Err(e) => return Err(e.into()),
+                    Err(e) => return Err(e),
                 }
             }
         }
@@ -518,81 +463,6 @@ mod testy {
     use jarvo_fundament::przenosne as przenosne_rdzen;
     use jarvo_fundament::testowe::Katalog;
 
-    struct SasiadTestowy {
-        nazwa: String,
-        adres: String,
-        klucz: String,
-        ustawienie: Value,
-        model: Value,
-        wpis: Value,
-        token: String,
-        tokeny: usize,
-        ustawienia_ai: usize,
-        wpis_wywolania: Vec<(Value, Option<Value>)>,
-        model_wywolania: Vec<(Value, Option<Value>)>,
-    }
-
-    impl SasiadTestowy {
-        fn nowy() -> Self {
-            SasiadTestowy {
-                nazwa: "Local AI".to_owned(),
-                adres: "http://127.0.0.1:18080/v1".to_owned(),
-                klucz: "local-ai".to_owned(),
-                ustawienie: json!({}),
-                model: json!("qwen3-1-7b"),
-                wpis: json!({
-                    "name": "Local AI",
-                    "base_url": "http://127.0.0.1:18080/v1",
-                    "api_mode": "chat_completions",
-                    "discover_models": true,
-                    "enabled": true,
-                }),
-                token: "0123456789abcdef".repeat(4),
-                tokeny: 0,
-                ustawienia_ai: 0,
-                wpis_wywolania: Vec::new(),
-                model_wywolania: Vec::new(),
-            }
-        }
-    }
-
-    impl Sasiad for SasiadTestowy {
-        type Blad = Blad;
-
-        fn token_hex(&mut self, n: usize) -> Result<String, Blad> {
-            assert_eq!(n, 32);
-            self.tokeny += 1;
-            Ok(self.token.clone())
-        }
-
-        fn nazwa_local_ai(&mut self) -> Result<String, Blad> {
-            Ok(self.nazwa.clone())
-        }
-
-        fn adres_local_ai(&mut self) -> Result<String, Blad> {
-            Ok(self.adres.clone())
-        }
-
-        fn klucz_local_ai(&mut self) -> Result<String, Blad> {
-            Ok(self.klucz.clone())
-        }
-
-        fn ustawienie_local_ai(&mut self, _u: &Uklad) -> Result<Value, Blad> {
-            self.ustawienia_ai += 1;
-            Ok(self.ustawienie.clone())
-        }
-
-        fn model_zapasowy_local_ai(&mut self, _u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-            self.model_wywolania.push((d.clone(), lista.cloned()));
-            Ok(self.model.clone())
-        }
-
-        fn wpis_local_ai(&mut self, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-            self.wpis_wywolania.push((d.clone(), lista.cloned()));
-            Ok(self.wpis.clone())
-        }
-    }
-
     fn uklad(root: &Path) -> Uklad {
         Uklad::z_pol([
             root.to_path_buf(),
@@ -614,10 +484,9 @@ mod testy {
 
     #[test]
     fn wpis_local_ai_z_local_ai_i_extra_body() {
-        let mut s = SasiadTestowy::nowy();
         let d = json!({"wlaczony": true, "z_kluczem": true});
         let lista = json!({"qwen3-1-7b": {"context_length": 65536}});
-        let w = wpis_local_ai(&mut s, &d, Some(&lista)).unwrap();
+        let w = wpis_local_ai(&d, lista.clone()).unwrap();
         assert_eq!(w["name"], json!("Local AI"));
         assert_eq!(w["base_url"], json!("http://127.0.0.1:18080/v1"));
         assert_eq!(w["enabled"], json!(true));
@@ -634,36 +503,30 @@ mod testy {
             .map(String::as_str)
             .collect();
         assert_eq!(klucze, vec!["max_tokens", "chat_template_kwargs", "reasoning_budget"]);
-        assert_eq!(s.wpis_wywolania.len(), 1);
-        assert_eq!(s.wpis_wywolania[0].0, d);
-        assert_eq!(s.wpis_wywolania[0].1, Some(lista));
+        assert_eq!(w["key_env"], json!("LOCAL_AI_API_KEY"));
+        assert_eq!(w["models"], lista);
     }
 
     #[test]
     fn wpis_local_ai_bez_ustawienia_domyslny() {
-        let mut s = SasiadTestowy::nowy();
-        s.nazwa = "Inna nazwa".to_owned();
-        s.adres = "http://127.0.0.1:9000/v1".to_owned();
         for d in [json!({}), Value::Null] {
-            let w = wpis_local_ai(&mut s, &d, None).unwrap();
-            assert_eq!(w["name"], json!("Inna nazwa"));
-            assert_eq!(w["base_url"], json!("http://127.0.0.1:9000/v1"));
+            let w = wpis_local_ai(&d, json!({})).unwrap();
+            assert_eq!(w["name"], json!("Local AI"));
+            assert_eq!(w["base_url"], json!("http://127.0.0.1:18080/v1"));
             assert_eq!(w["api_mode"], json!("chat_completions"));
             assert_eq!(w["discover_models"], json!(true));
             assert_eq!(w["enabled"], json!(false));
             assert_eq!(w["extra_body"]["max_tokens"], json!(1024));
         }
-        assert!(s.wpis_wywolania.is_empty());
     }
 
     #[test]
     fn konfig_dict_pelna_struktura_i_limit_wtyczki() {
         let k = Katalog::nowy();
         let u = uklad(k.sciezka());
-        let mut s = SasiadTestowy::nowy();
         let d = json!({"wlaczony": true, "nazwa": "Local AI", "adres": "http://127.0.0.1:8080/v1"});
         let lista = json!({"qwen3-1-7b": {"context_length": 65536}});
-        let cfg = konfig_dict(&mut s, &u, Some(&d), Some(&lista)).unwrap();
+        let cfg = konfig_dict(&u, &d, Some(&lista)).unwrap();
         assert_eq!(cfg["model"], json!({"provider": "local-ai", "default": "qwen3-1-7b"}));
         assert_eq!(cfg["providers"]["local-ai"]["extra_body"]["max_tokens"], json!(1024));
         assert_eq!(cfg["platform_toolsets"]["api_server"], json!([]));
@@ -705,49 +568,33 @@ mod testy {
                 "plugins",
             ]
         );
-        assert_eq!(s.model_wywolania[0].1, Some(lista.clone()));
-        assert_eq!(s.wpis_wywolania[0].1, Some(lista));
+        assert_eq!(cfg["providers"]["local-ai"]["models"], lista);
     }
 
     #[test]
-    fn konfig_dict_ustawienie_z_local_ai_i_domyslny_model() {
+    fn konfig_dict_bez_listy_modeli() {
         let k = Katalog::nowy();
         let u = uklad(k.sciezka());
-        let mut s = SasiadTestowy::nowy();
-        s.ustawienie = json!({"wlaczony": true});
-        s.model = json!("");
-        let cfg = konfig_dict(&mut s, &u, None, None).unwrap();
-        assert_eq!(s.ustawienia_ai, 1);
-        assert_eq!(cfg["model"]["default"], json!("local-model"));
-        assert_eq!(s.model_wywolania[0].0, json!({"wlaczony": true}));
-        assert_eq!(s.model_wywolania[0].1, None);
-        assert_eq!(s.wpis_wywolania[0].1, Some(json!({})));
-    }
-
-    #[test]
-    fn konfig_dict_wylaczony_i_lista_nie_slownik() {
-        let k = Katalog::nowy();
-        let u = uklad(k.sciezka());
-        let mut s = SasiadTestowy::nowy();
-        s.ustawienie = json!({"wlaczony": false});
-        let _ = konfig_dict(&mut s, &u, None, None).unwrap();
-        assert_eq!(s.model_wywolania[0].1, Some(json!({})));
-        assert_eq!(s.wpis_wywolania[0].1, Some(json!({})));
-        let d = json!({"wlaczony": true});
         let lista = json!(["nie", "slownik"]);
-        let _ = konfig_dict(&mut s, &u, Some(&d), Some(&lista)).unwrap();
-        assert_eq!(s.model_wywolania[1].1, None);
-        assert_eq!(s.wpis_wywolania[1].1, Some(json!({})));
+        for (d, lista, model) in [
+            (json!({"wlaczony": true}), None, "local-model"),
+            (json!({"wlaczony": true, "model": "zapamietany"}), None, "zapamietany"),
+            (json!({"wlaczony": false}), None, "local-model"),
+            (json!({"wlaczony": true}), Some(&lista), "local-model"),
+        ] {
+            let cfg = konfig_dict(&u, &d, lista).unwrap();
+            assert_eq!(cfg["model"]["default"], json!(model), "{d}");
+            assert!(cfg["providers"]["local-ai"].get("models").is_none(), "{d}");
+        }
     }
 
     #[test]
     fn konfig_yaml_naglowek_i_tresc() {
         let k = Katalog::nowy();
         let u = uklad(k.sciezka());
-        let mut s = SasiadTestowy::nowy();
         let d = json!({"wlaczony": true});
         let lista = json!({"qwen3-1-7b": {"context_length": 65536}});
-        let yaml = konfig_yaml(&mut s, &u, Some(&d), Some(&lista)).unwrap();
+        let yaml = konfig_yaml(&u, &d, Some(&lista)).unwrap();
         let oczekiwany = format!(
             "# Profil pomocniczy trybu lekkiego (jarvo/lekki_profil.py): nie jest agentem floty.\n\
              # Krótka instrukcja, zero narzędzi, bez pamięci i skilli, wyłączone myślenie i limit max_tokens.\n\
@@ -761,6 +608,9 @@ mod testy {
              \x20   api_mode: \"chat_completions\"\n\
              \x20   discover_models: true\n\
              \x20   enabled: true\n\
+             \x20   models:\n\
+             \x20     qwen3-1-7b:\n\
+             \x20       context_length: 65536\n\
              \x20   extra_body:\n\
              \x20     max_tokens: 1024\n\
              \x20     chat_template_kwargs:\n\
@@ -902,15 +752,15 @@ mod testy {
         let kat = katalog(&u);
         fs::create_dir_all(&kat).unwrap();
         fs::create_dir_all(&u.dane).unwrap();
-        let mut s = SasiadTestowy::nowy();
         let d = json!({"wlaczony": true, "z_kluczem": true});
         fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=tajny-klucz-123456\n").unwrap();
-        assert!(zapewnij_env(&mut s, &u, &kat, &d).unwrap());
+        assert!(zapewnij_env(&u, &kat, &d).unwrap());
         let env = fs::read_to_string(kat.join(".env")).unwrap();
-        assert_eq!(
-            env,
-            format!("API_SERVER_KEY={}\nLOCAL_AI_API_KEY=tajny-klucz-123456\n", s.token)
-        );
+        let klucz = env
+            .strip_prefix("API_SERVER_KEY=")
+            .and_then(|r| r.strip_suffix("\nLOCAL_AI_API_KEY=tajny-klucz-123456\n"))
+            .unwrap();
+        assert!(klucz.len() == 64 && klucz.bytes().all(|b| b.is_ascii_hexdigit()));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -919,11 +769,10 @@ mod testy {
                 0o600
             );
         }
-        assert!(!zapewnij_env(&mut s, &u, &kat, &d).unwrap());
-        assert_eq!(s.tokeny, 1);
+        assert!(!zapewnij_env(&u, &kat, &d).unwrap());
 
         fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=nowy-klucz\n").unwrap();
-        assert!(zapewnij_env(&mut s, &u, &kat, &d).unwrap());
+        assert!(zapewnij_env(&u, &kat, &d).unwrap());
         let env = fs::read_to_string(kat.join(".env")).unwrap();
         assert!(env.contains("API_SERVER_KEY="));
         assert_eq!(env.matches("LOCAL_AI_API_KEY=").count(), 1);
@@ -937,18 +786,17 @@ mod testy {
         let kat = katalog(&u);
         fs::create_dir_all(&kat).unwrap();
         fs::create_dir_all(&u.dane).unwrap();
-        let mut s = SasiadTestowy::nowy();
         let d = json!({"wlaczony": true, "z_kluczem": true});
 
         fs::write(kat.join(".env"), "API_SERVER_KEY=short").unwrap();
-        assert!(zapewnij_env(&mut s, &u, &kat, &d).unwrap());
+        assert!(zapewnij_env(&u, &kat, &d).unwrap());
         let env = fs::read_to_string(kat.join(".env")).unwrap();
         assert!(env.starts_with("API_SERVER_KEY=short\nAPI_SERVER_KEY="));
         assert!(!env.contains("LOCAL_AI_API_KEY"));
 
         fs::write(kat.join(".env"), "API_SERVER_KEY=abcdefghijklmnop").unwrap();
         let bez_klucza = json!({});
-        assert!(!zapewnij_env(&mut s, &u, &kat, &bez_klucza).unwrap());
+        assert!(!zapewnij_env(&u, &kat, &bez_klucza).unwrap());
         assert_eq!(
             fs::read_to_string(kat.join(".env")).unwrap(),
             "API_SERVER_KEY=abcdefghijklmnop"
@@ -956,7 +804,7 @@ mod testy {
 
         fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=\n").unwrap();
         fs::write(kat.join(".env"), "API_SERVER_KEY=abcdefghijklmnop\n").unwrap();
-        assert!(!zapewnij_env(&mut s, &u, &kat, &d).unwrap());
+        assert!(!zapewnij_env(&u, &kat, &d).unwrap());
         assert!(
             !fs::read_to_string(kat.join(".env"))
                 .unwrap()
@@ -964,7 +812,7 @@ mod testy {
         );
 
         fs::write(u.dane.join(".env"), [0xffu8]).unwrap();
-        let wynik = zapewnij_env(&mut s, &u, &kat, &d);
+        let wynik = zapewnij_env(&u, &kat, &d);
         assert!(matches!(wynik, Err(Blad::Utf8 { .. })));
     }
 
@@ -975,17 +823,6 @@ mod testy {
         fs::create_dir_all(u.dane.join("plugins").join("jarvo-styl")).unwrap();
         fs::create_dir_all(&u.stan).unwrap();
         fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=tajny-klucz-123456\n").unwrap();
-        let mut s = SasiadTestowy::nowy();
-        s.wpis = json!({
-            "name": "Local AI",
-            "base_url": "http://127.0.0.1:8080/v1",
-            "api_mode": "chat_completions",
-            "discover_models": true,
-            "enabled": true,
-            "key_env": "LOCAL_AI_API_KEY",
-            "models": {"qwen3-1-7b": {"context_length": 65536}},
-        });
-        s.model = json!("qwen3-1-7b");
         let d = json!({
             "wlaczony": true,
             "nazwa": "Local AI",
@@ -994,7 +831,7 @@ mod testy {
         });
         let lista = json!({"qwen3-1-7b": {"context_length": 65536}});
 
-        let w1 = zapewnij(&mut s, &u, Some(&d), Some(&lista)).unwrap();
+        let w1 = zapewnij(&u, Some(&d), Some(&lista)).unwrap();
         let kat = katalog(&u);
         assert_eq!(w1["profil"], json!(PROFIL));
         assert_eq!(w1["katalog"], json!(kat.to_string_lossy().into_owned()));
@@ -1029,18 +866,16 @@ mod testy {
         assert!(przenosne_rdzen::jest_dowiazaniem(&link));
         assert_eq!(fs::canonicalize(&link).unwrap(), fs::canonicalize(&wtyczka).unwrap());
 
-        let tokeny_przed = s.tokeny;
-        let w2 = zapewnij(&mut s, &u, Some(&d), Some(&lista)).unwrap();
+        let w2 = zapewnij(&u, Some(&d), Some(&lista)).unwrap();
         assert_eq!(w2["utworzony"], json!(false));
         assert_eq!(w2["zmieniony"], json!(false));
-        assert_eq!(s.tokeny, tokeny_przed);
         assert!(fs::read_to_string(kat.join(".env")).unwrap().contains(&klucz1));
 
         let cel_wiedza = u.dane.join("plugins").join("jarvo-wiedza");
         fs::create_dir_all(&cel_wiedza).unwrap();
         let stary = kat.join("plugins").join("jarvo-wiedza");
         przenosne_rdzen::ustaw_dowiazanie(&stary, &cel_wiedza).unwrap();
-        let w3 = zapewnij(&mut s, &u, Some(&d), Some(&lista)).unwrap();
+        let w3 = zapewnij(&u, Some(&d), Some(&lista)).unwrap();
         assert_eq!(w3["zmieniony"], json!(true));
         assert!(!przenosne_rdzen::jest_dowiazaniem(&stary));
         assert!(cel_wiedza.is_dir());
@@ -1060,17 +895,19 @@ mod testy {
         let kat = katalog(&u);
         fs::create_dir_all(&kat).unwrap();
         fs::write(kat.join("config.yaml"), "stara tresc\n").unwrap();
-        let mut s = SasiadTestowy::nowy();
-        s.ustawienie = json!({"wlaczony": false});
-        let w = zapewnij(&mut s, &u, None, None).unwrap();
-        assert_eq!(s.ustawienia_ai, 1);
+        fs::create_dir_all(&u.stan).unwrap();
+        fs::write(
+            u.stan.join("local-ai.json"),
+            r#"{"wlaczony": false, "model": "zapamietany"}"#,
+        )
+        .unwrap();
+        let w = zapewnij(&u, None, None).unwrap();
         assert_eq!(w["utworzony"], json!(false));
         assert_eq!(w["zmieniony"], json!(true));
         assert!(!kat.join("plugins").exists());
         assert_eq!(fs::read_to_string(kat.join("SOUL.md")).unwrap(), SOUL);
-        assert_ne!(fs::read_to_string(kat.join("config.yaml")).unwrap(), "stara tresc\n");
-        assert_eq!(s.model_wywolania[0].1, Some(json!({})));
-        assert_eq!(s.wpis_wywolania[0].1, Some(json!({})));
+        let config = fs::read_to_string(kat.join("config.yaml")).unwrap();
+        assert!(config.contains("default: \"zapamietany\""), "{config}");
     }
 
     #[test]
@@ -1080,9 +917,8 @@ mod testy {
         fs::create_dir_all(u.dane.join("plugins").join(WTYCZKA_STYLU)).unwrap();
         let kat = katalog(&u);
         fs::create_dir_all(kat.join("plugins").join(WTYCZKA_STYLU)).unwrap();
-        let mut s = SasiadTestowy::nowy();
         let d = json!({"wlaczony": true});
-        let w = zapewnij(&mut s, &u, Some(&d), Some(&json!({}))).unwrap();
+        let w = zapewnij(&u, Some(&d), Some(&json!({}))).unwrap();
         assert_eq!(w["zmieniony"], json!(true));
         assert!(kat.join("plugins").join(WTYCZKA_STYLU).is_dir());
         assert!(!przenosne_rdzen::jest_dowiazaniem(

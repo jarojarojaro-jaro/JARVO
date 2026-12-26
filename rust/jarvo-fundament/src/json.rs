@@ -6,6 +6,7 @@ use serde_json::{Map, Number, Value};
 use crate::blad::{Blad, Rodzaj};
 use crate::przenosne::{self, Kodowanie};
 use crate::system;
+use crate::wspolne::poczatek_niedomknietego_napisu;
 
 mod unicode;
 pub use unicode::{dodaj_utf8, kody_z_napisu, napis_z_kodow, napis_z_wtf8, wtf8_z_napisu};
@@ -46,6 +47,92 @@ fn jednostka(b: &[u8]) -> Option<u16> {
     cyfry
         .iter()
         .try_fold(0, |n, &c| Some(n * 16 + (c as char).to_digit(16)? as u16))
+}
+
+fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
+    let poczatek_wiersza: usize = tekst
+        .split_inclusive('\n')
+        .take(wiersz.saturating_sub(1))
+        .map(str::len)
+        .sum::<usize>()
+        .min(tekst.len());
+    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
+    while !tekst.is_char_boundary(bajt) {
+        bajt -= 1;
+    }
+    tekst[..bajt].chars().count()
+}
+
+/// Błąd serde w brzmieniu `JSONDecodeError`.
+pub fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
+    if tekst.starts_with('\u{feff}') {
+        return Blad::Json {
+            komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),
+            dokument: tekst.to_owned(),
+            pozycja: 0,
+        };
+    }
+    let pelny = e.to_string();
+    let ogon = format!(" at line {} column {}", e.line(), e.column());
+    let kod = pelny.strip_suffix(&ogon).unwrap_or(&pelny);
+    let koniec = tekst.chars().count();
+    let pozycja = pozycja_bledu(tekst, e.line(), e.column());
+    let ostatni = tekst.trim_end().chars().last();
+    let (komunikat, pozycja): (String, usize) = match kod {
+        "expected value" | "expected ident" | "invalid number" | "number out of range" => {
+            ("Expecting value".to_owned(), pozycja)
+        }
+        "key must be a string" | "expected `\"`" => {
+            ("Expecting property name enclosed in double quotes".to_owned(), pozycja)
+        }
+        "expected `:`" => ("Expecting ':' delimiter".to_owned(), pozycja),
+        "expected `,` or `}`" | "expected `,` or `]`" => ("Expecting ',' delimiter".to_owned(), pozycja),
+        "trailing characters" => ("Extra data".to_owned(), pozycja),
+        "trailing comma" => {
+            let znak = tekst.chars().nth(pozycja);
+            let komunikat = match znak {
+                Some(']') => "Illegal trailing comma before end of array",
+                _ => "Illegal trailing comma before end of object",
+            };
+            (komunikat.to_owned(), pozycja)
+        }
+        "invalid escape" => ("Invalid \\escape".to_owned(), pozycja),
+        "control character (\\u0000-\\u001F) found while parsing a string" => {
+            ("Invalid control character at".to_owned(), pozycja)
+        }
+        "EOF while parsing a string" => (
+            "Unterminated string starting at".to_owned(),
+            poczatek_niedomknietego_napisu(tekst),
+        ),
+        "EOF while parsing a value" => ("Expecting value".to_owned(), koniec),
+        "EOF while parsing a list" => {
+            let komunikat = match ostatni {
+                Some('[' | ',') => "Expecting value",
+                _ => "Expecting ',' delimiter",
+            };
+            (komunikat.to_owned(), koniec)
+        }
+        "EOF while parsing an object" => {
+            let komunikat = match ostatni {
+                Some('{') | Some(',') => "Expecting property name enclosed in double quotes",
+                Some(':') => "Expecting value",
+                Some('"') => "Expecting ':' delimiter",
+                _ => "Expecting ',' delimiter",
+            };
+            (komunikat.to_owned(), koniec)
+        }
+        _ => (kod.to_owned(), pozycja),
+    };
+    Blad::Json {
+        komunikat,
+        dokument: tekst.to_owned(),
+        pozycja,
+    }
+}
+
+/// Ścisły JSON z błędem w brzmieniu `json.loads`.
+pub fn parsuj_json_pythona(tekst: &str) -> Result<Value, Blad> {
+    serde_json::from_str(tekst).map_err(|e| blad_json_pythona(e, tekst))
 }
 
 /// Rozszerzenia `json.loads`. Składnię, kolejność i powtórzone klucze nadal obsługuje
@@ -414,6 +501,45 @@ pub fn float_json(v: &Value) -> Result<f64, Blad> {
 #[cfg(test)]
 mod testy {
     use super::*;
+    use crate::testowe::Katalog;
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn blad_skladni_brzmi_jak_json_loads() {
+        for (tekst, blad) in [
+            (
+                "\u{feff}{}",
+                "Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)",
+            ),
+            ("", "Expecting value: line 1 column 1 (char 0)"),
+            (
+                "{\"a\": 1,}",
+                "Illegal trailing comma before end of object: line 1 column 9 (char 8)",
+            ),
+            ("{\"a\" 1}", "Expecting ':' delimiter: line 1 column 6 (char 5)"),
+            (
+                "{\"a\": \"ż",
+                "Unterminated string starting at: line 1 column 7 (char 6)",
+            ),
+        ] {
+            assert_eq!(parsuj_json_pythona(tekst).unwrap_err().to_string(), blad, "{tekst:?}");
+        }
+    }
+
+    #[test]
+    fn zaokraglenie_od_wartosci_binarnej() {
+        for (x, wynik) in [
+            (1.25, 1.2),
+            (1.35, 1.4),
+            (2.25, 2.2),
+            (2.35, 2.4),
+            (0.05, 0.1),
+            (1.0, 1.0),
+        ] {
+            assert_eq!(zaokraglij(x, 1), wynik, "{x}");
+        }
+    }
 
     #[test]
     fn liczby_i_jednostki_utf16() {
@@ -458,5 +584,61 @@ mod testy {
             dumps(&d, true, true, None),
             r#"{"a": {"a": [], "b": "\u0141"}, "z": 1e-05}"#
         );
+    }
+
+    #[test]
+    fn typ_i_prawdziwosc_jak_w_pythonie() {
+        for (v, typ, prawda) in [
+            (json!(null), "NoneType", false),
+            (json!(true), "bool", true),
+            (json!(false), "bool", false),
+            (json!(0), "int", false),
+            (json!(7), "int", true),
+            (json!(0.0), "float", false),
+            (json!(1.5), "float", true),
+            (json!(""), "str", false),
+            (json!("a"), "str", true),
+            (json!([]), "list", false),
+            (json!([0]), "list", true),
+            (json!({}), "dict", false),
+            (json!({"a": 1}), "dict", true),
+        ] {
+            assert_eq!((typ_pythona(&v), prawdziwa(&v)), (typ, prawda), "{v}");
+        }
+    }
+
+    #[test]
+    fn tekst_jak_str_w_pythonie() {
+        for (v, tekst) in [
+            (json!(null), "None"),
+            (json!(true), "True"),
+            (json!(12), "12"),
+            (json!(1.0), "1.0"),
+            (json!(1e16), "1e+16"),
+            (json!(0.0001), "0.0001"),
+            (json!(1.5e-5), "1.5e-05"),
+            (json!(-123.25), "-123.25"),
+            (json!("a'b"), "a'b"),
+            (json!(["x", 1, null]), "['x', 1, None]"),
+            (json!({"k": "v", "n": [true]}), "{'k': 'v', 'n': [True]}"),
+        ] {
+            assert_eq!(tekst_pythona(&v), tekst);
+        }
+    }
+
+    #[test]
+    fn wczytaj_json_czyta_slownik_i_ignoruje_bledy() {
+        let t = Katalog::nowy();
+        let p = t.sciezka().join("dane.json");
+        fs::write(&p, b"\xef\xbb\xbf{\r\n  \"b\": 1,\r\n  \"a\": 2\r\n}").unwrap();
+        let dane = wczytaj_json(&p);
+        assert_eq!(dane["a"], json!(2));
+        let klucze: Vec<_> = dane.as_object().unwrap().keys().collect();
+        assert_eq!(klucze, ["b", "a"]);
+        for zly in [b"[1, 2]".as_slice(), b"{zly", b"{\"a\": \"\xff\"}"] {
+            fs::write(&p, zly).unwrap();
+            assert_eq!(wczytaj_json(&p), json!({}));
+        }
+        assert_eq!(wczytaj_json(&t.sciezka().join("nie-ma.json")), json!({}));
     }
 }

@@ -17,12 +17,9 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::otoczenie::Otoczenie;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::pobieracz;
-use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji, Sasiedzi};
-use jarvo_logika_instalacji::venvy;
+use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji};
 use serde_json::{Map, Value, json};
 
 pub const NAZWA: &str = "jarvo-pulpit";
@@ -229,33 +226,6 @@ impl Otoczenie for EnvMapa {
     }
 }
 
-struct SasiedziPulpit;
-
-impl Sasiedzi<BladOperacji> for SasiedziPulpit {
-    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), BladOperacji> {
-        przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(BladOperacji::Rdzen)
-    }
-
-    fn ustawienia(&mut self) -> Result<Vec<String>, BladOperacji> {
-        Ok(instalator::USTAWIENIA.iter().map(|s| (*s).to_owned()).collect())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn zainstaluj_venv(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        nazwa: &str,
-        wpis: &Value,
-        uv: &Path,
-        python: &Path,
-        log: &mut dyn FnMut(&str) -> Result<(), BladOperacji>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Value, bool), BladOperacji> {
-        venvy::zainstaluj::<BladOperacji>(u, app, nazwa, wpis, uv, python, log, przerwanie)
-    }
-}
-
 /// Pełna ścieżka programu `nazwa` (Kdenlive, Inkscape) przez istniejący w Ruście `przy_uzyciu` (zero Pythona).
 pub fn program_z_manifestu(nazwa: &str, env: &Value) -> Result<Vec<String>, Blad> {
     let root_raw = env_str(env, "JARVO_ROOT").trim().to_owned();
@@ -290,7 +260,7 @@ pub fn program_z_manifestu(nazwa: &str, env: &Value) -> Result<Vec<String>, Blad
     }
     let env_u = EnvMapa(mapa);
     let u = przy_uzyciu::uklad(&env_u)?;
-    let mut sasiedzi = SasiedziPulpit;
+    let mut sasiedzi = przy_uzyciu::NatywniSasiedzi;
     let mut wyjscie = pobieracz::Stderr;
     let mut log = |_t: &str| -> Result<(), BladOperacji> { Ok(()) };
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
@@ -302,7 +272,7 @@ pub fn program_z_manifestu(nazwa: &str, env: &Value) -> Result<Vec<String>, Blad
         app_domyslny: app.as_path(),
         pasek: false,
     };
-    let wpis = przy_uzyciu::narzedzie::<BladOperacji, SasiedziPulpit>(
+    let wpis = przy_uzyciu::narzedzie::<BladOperacji, _>(
         &zadanie,
         &mut log,
         &mut wyjscie,

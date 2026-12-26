@@ -22,9 +22,6 @@ pub(super) fn z_blad_i(blad: BladI) -> Blad {
             Blad::komunikat(Rodzaj::Nadzorca, tekst)
         }
         BladI::Autostart(tekst) => Blad::komunikat(Rodzaj::Autostart, tekst),
-        BladI::Wyjatek { typ, tekst, .. } => {
-            Blad::komunikat(Rodzaj::System, if tekst.is_empty() { typ } else { tekst })
-        }
         BladI::Obcy => Blad::komunikat(Rodzaj::SystemExit, "przerwano"),
         BladI::TimeoutProcesu { argv, czas } => Blad::komunikat(
             Rodzaj::Timeout,
@@ -207,11 +204,4 @@ pub(super) fn uruchom_w_tle(argv: &[String], env: &HashMap<String, String>, log:
 /// Ścieżka jako tekst do argv i komunikatów.
 pub(super) fn tekst(p: &Path) -> String {
     tekst_sciezki(p)
-}
-
-/// Zmienne środowiska procesu jako mapa `OsString` dla rdzenia autostartu.
-pub(super) fn env_os(env: &HashMap<String, String>) -> HashMap<String, OsString> {
-    env.iter()
-        .map(|(klucz, wartosc)| (klucz.clone(), OsString::from(wartosc.as_str())))
-        .collect()
 }
