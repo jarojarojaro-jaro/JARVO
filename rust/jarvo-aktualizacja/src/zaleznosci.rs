@@ -248,7 +248,7 @@ fn uruchom_tekst(argv: &[String], czas: f64) -> Option<String> {
     }
 }
 
-/// `czytaj_magazyn`: klucz GitHuba z magazynu systemu albo pliku 0600 `<dane>/jarvo/konfig/github-token`.
+/// Klucz GitHuba z magazynu systemu, a na Linuksie bez niego z pliku (`klucz_z_pliku`).
 pub(crate) fn czytaj_magazyn_natywny(u: &Uklad) -> Result<Option<String>, BladAkt> {
     if cfg!(windows) {
         return Ok(rdzen::klucz_dobry(rdzen::magazyn_windows().as_deref()));
@@ -281,6 +281,11 @@ pub(crate) fn czytaj_magazyn_natywny(u: &Uklad) -> Result<Option<String>, BladAk
             }
         }
     }
+    Ok(klucz_z_pliku(u))
+}
+
+/// Klucz GitHuba z `<dane>/jarvo/konfig/github-token`, tylko gdy plik czyta sam właściciel (0600).
+fn klucz_z_pliku(u: &Uklad) -> Option<String> {
     let plik = u.jarvo_dane().join("konfig").join("github-token");
     if plik.is_file() {
         #[cfg(unix)]
@@ -294,10 +299,10 @@ pub(crate) fn czytaj_magazyn_natywny(u: &Uklad) -> Result<Option<String>, BladAk
         let ok_prawa = true;
         if ok_prawa && let Ok(tekst) = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10) {
             let pierwsza = jarvo_fundament::tekst::linie(&tekst).first().copied().unwrap_or("");
-            return Ok(rdzen::klucz_dobry(Some(pierwsza)));
+            return rdzen::klucz_dobry(Some(pierwsza));
         }
     }
-    Ok(None)
+    None
 }
 
 fn uruchom_tekst_strip(argv: &[String], czas: f64) -> Option<String> {
@@ -1131,12 +1136,9 @@ mod testy {
         let plik = u.jarvo_dane().join("konfig").join("github-token");
         zapisz(&plik, "ghp_abcdef1234567890\n");
         fs::set_permissions(&plik, fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(
-            czytaj_magazyn_natywny(&u).unwrap().as_deref(),
-            Some("ghp_abcdef1234567890")
-        );
+        assert_eq!(klucz_z_pliku(&u).as_deref(), Some("ghp_abcdef1234567890"));
         fs::set_permissions(&plik, fs::Permissions::from_mode(0o644)).unwrap();
-        assert_eq!(czytaj_magazyn_natywny(&u).unwrap(), None);
+        assert_eq!(klucz_z_pliku(&u), None);
     }
 
     #[test]
