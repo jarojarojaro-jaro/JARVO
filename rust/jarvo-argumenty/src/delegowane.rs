@@ -92,3 +92,79 @@ pub fn pomoc(argv: &[String]) -> Option<i32> {
     }
     None
 }
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    /// Kod, wyjście i błędy `parsuj_serwis` w osobnym procesie z terminalem o `kolumny` kolumnach.
+    fn serwis(argument: &str, kolumny: &str) -> (Option<i32>, String, String) {
+        let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "delegowane::testy::parsuj_serwis_jak_argparse",
+                "--nocapture",
+            ])
+            .env("JARVO_PROBA_SERWISU", argument)
+            .env("COLUMNS", kolumny)
+            .output()
+            .unwrap();
+        let tekst = |b: Vec<u8>| String::from_utf8(b).unwrap();
+        (wynik.status.code(), tekst(wynik.stdout), tekst(wynik.stderr))
+    }
+
+    #[test]
+    fn parsuj_serwis_jak_argparse() {
+        if let Ok(argumenty) = std::env::var("JARVO_PROBA_SERWISU") {
+            let argv: Vec<String> = argumenty.split(' ').map(str::to_owned).collect();
+            match parsuj_serwis(&argv).unwrap() {
+                WynikParsowania::SystemExit(kod) => std::process::exit(kod.unwrap()),
+                WynikParsowania::Ok { argumenty, reszta } => {
+                    assert!(reszta.is_empty());
+                    let argumenty = argumenty.jako_any().downcast_ref::<crate::Argumenty>().unwrap();
+                    println!("pola: {}", argumenty.pola);
+                }
+            }
+            return;
+        }
+        for (argumenty, blad) in [
+            ("-h=x", "-h/--help: ignored explicit argument 'x'"),
+            ("--status --stop", "--stop: not allowed with argument --status"),
+            ("--restart", "--restart: brakuje wartości"),
+            ("--s", "niejednoznaczna opcja --s: pasuje do --status, --stop"),
+        ] {
+            let (kod, _, tekst) = serwis(argumenty, "80");
+            assert_eq!(kod, Some(2), "{argumenty}");
+            assert!(tekst.contains(blad), "{argumenty}: {tekst}");
+        }
+        let (kod, wyjscie, _) = serwis("--restart=-5", "80");
+        assert_eq!(kod, Some(0));
+        assert!(wyjscie.contains(r#""restart":"-5""#), "{wyjscie}");
+        let szeroka = concat!(
+            "użycie: jarvo serwis [-h] [--status | --restart USLUGA | --stop | --wznow]\n\n",
+            "Nadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva,\n",
+            "restart po awarii, logi i stan dla `jarvo status`.\n\n",
+            "opcje:\n",
+            "  -h, --help        pokaż tę pomoc i zakończ\n",
+            "  --status          stan działającego nadzorcy (JSON)\n",
+            "  --restart USLUGA  uruchom usługę ponownie (brama, panel, komputer,\n",
+            "                    aktualizacje, wektory)\n",
+            "  --stop            zatrzymaj nadzorcę i usługi; autostart nie uruchomi ich,\n",
+            "                    aż do `jarvo up`\n",
+            "  --wznow           zdejmij znacznik zatrzymania (po `jarvo down`) i uruchom\n",
+            "                    nadzorcę\n",
+        );
+        let waska = concat!(
+            "użycie: jarvo serwis [-h] [--status |\n",
+            "                     --restart USLUGA |\n",
+            "                     --stop | --wznow]\n\n",
+        );
+        for argumenty in ["--help", "-hx"] {
+            for (kolumny, pomoc) in [("80", szeroka), ("40", waska)] {
+                let (kod, wyjscie, _) = serwis(argumenty, kolumny);
+                assert_eq!(kod, Some(0), "{argumenty}");
+                assert!(wyjscie.contains(pomoc), "{wyjscie}");
+            }
+        }
+    }
+}
