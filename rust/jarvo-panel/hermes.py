@@ -118,7 +118,7 @@ def usun_karty_sesji(sesje):
 
 
 # operacje czytające sekrety poza własnym zakresem profilu
-Z_SEKRETAMI = {'mozg_narzedzia', 'mozg_sprawdz_cli', 'mozg_status', 'status', 'dostawca', 'plan', 'model_info'}
+Z_SEKRETAMI = {'mozg_narzedzia', 'mozg_sprawdz_cli', 'status', 'dostawca', 'plan', 'model_info'}
 
 
 def zakres(operacja, dane):
