@@ -273,29 +273,72 @@ fn zadeklarowany(wynik: &str, nr: usize, jedyne: bool, ts: f64) -> Option<Los> {
     })
 }
 
+fn nazwy_sprawy(tekst: &str, agent: &str, imiona: &[String]) -> Vec<String> {
+    let agent = agent.trim_start_matches("jarvo-");
+    let mut nazwy = nazwy_i_agenci(tekst, imiona);
+    nazwy.retain(|n| {
+        !ta_sama_nazwa(n, agent)
+            && !matches!(
+                n.as_str(),
+                "jarvo"
+                    | "challenge"
+                    | "hackathon"
+                    | "makeathon"
+                    | "round"
+                    | "winter"
+                    | "github"
+                    | "google"
+                    | "linkedin"
+                    | "turnstile"
+                    | "january"
+                    | "february"
+                    | "march"
+                    | "april"
+                    | "may"
+                    | "june"
+                    | "july"
+                    | "august"
+                    | "september"
+                    | "october"
+                    | "november"
+                    | "december"
+            )
+    });
+    // W krótkiej nazwie typu „Zoo Winter” samo pierwsze słowo nie przeszło progu długości.
+    static KROTKA: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\b\p{Lu}[\p{L}\d]{1,3} (?:Winter|Challenge|Hackathon|Makeathon)\b").expect("stały wzorzec")
+    });
+    nazwy.extend(KROTKA.find_iter(tekst).map(|m| m.as_str().to_lowercase()));
+    nazwy.sort_unstable();
+    nazwy.dedup();
+    nazwy
+}
+
+fn zgodne_nazwy(a: &[String], b: &[String]) -> bool {
+    let (mniej, wiecej) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    !mniej.is_empty() && mniej.iter().all(|n| wiecej.iter().any(|x| ta_sama_nazwa(n, x)))
+}
+
 /// Akapity odpowiedzi o tym pytaniu. Jedno polecenie niesie kilka pytań, a odpowiedź ma na każde swój akapit; `None`, gdy
 /// żaden nie jest o nim.
 fn o_pytaniu(wynik: &str, pytanie: &str, agent: &str, imiona: &[String]) -> Option<String> {
-    let agent = agent.trim_start_matches("jarvo-");
-    let nazwy: Vec<String> = nazwy_i_agenci(pytanie, imiona)
-        .into_iter()
-        .filter(|n| n != "jarvo" && !ta_sama_nazwa(n, agent))
-        .collect();
-    let slowa = rdzenie(pytanie);
-    let akapity: Vec<&str> = wynik.split("\n\n").filter(|a| !a.trim().is_empty()).collect();
-    let z_nazwa: Vec<&str> = akapity
-        .iter()
-        .copied()
-        .filter(|a| {
-            let w = nazwy_i_agenci(&format!("Sprawa {a}"), imiona);
-            nazwy.iter().any(|n| w.iter().any(|x| ta_sama_nazwa(n, x)))
-        })
-        .collect();
+    let nazwy = nazwy_sprawy(pytanie, agent, imiona);
+    let mut z_nazwa = Vec::new();
+    let mut bez_nazwy = Vec::new();
+    for a in wynik.split("\n\n").filter(|a| !a.trim().is_empty()) {
+        let w = nazwy_sprawy(&format!("Sprawa {a}"), agent, imiona);
+        if zgodne_nazwy(&nazwy, &w) {
+            z_nazwa.push(a);
+        } else if nazwy.is_empty() || w.is_empty() {
+            bez_nazwy.push(a);
+        }
+    }
     if !z_nazwa.is_empty() {
         return Some(z_nazwa.join("\n\n"));
     }
+    let slowa = rdzenie(pytanie);
     let bliski = |a: &&str| rdzenie(a).intersection(&slowa).count();
-    let najblizszy = akapity.iter().copied().max_by_key(bliski)?;
+    let najblizszy = bez_nazwy.into_iter().max_by_key(bliski)?;
     (bliski(&najblizszy) >= 3).then(|| najblizszy.to_owned())
 }
 
@@ -391,14 +434,7 @@ pub fn los_zlecenia(
 
 /// Dwa polecenia dla tego samego agenta o tej samej rzeczy z nazwy („AI4Life”): nowsza odpowiedź mówi, jak jest teraz.
 pub fn ta_sama_sprawa(a: &str, b: &str, agent: &str, imiona: &[String]) -> bool {
-    let agent = agent.trim_start_matches("jarvo-");
-    let nazwy = |t: &str| {
-        let mut n = nazwy_i_agenci(t, imiona);
-        n.retain(|n| n != "jarvo" && !ta_sama_nazwa(n, agent));
-        n
-    };
-    let w_b = nazwy(b);
-    nazwy(a).iter().any(|n| w_b.iter().any(|x| ta_sama_nazwa(n, x)))
+    zgodne_nazwy(&nazwy_sprawy(a, agent, imiona), &nazwy_sprawy(b, agent, imiona))
 }
 
 /// Nazwa sprawy na karcie: nagłówek akapitu agenta („Hugging Face Wild Card: …”), gdy ma nazwę z pytania, a inaczej samo
@@ -637,6 +673,58 @@ mod testy {
             (k.pytania[0].termin, k.link.as_deref()),
             (l.termin, Some("https://forms.gle/abc"))
         );
+    }
+
+    #[test]
+    fn wspolny_miesiac_lub_rodzaj_konkursu_nie_laczy_spraw() {
+        let imiona = imiona_agentow(["jarvo-hacker"]);
+        let ta_sama = |a, b| ta_sama_sprawa(a, b, "jarvo-hacker", &imiona);
+        for (a, b) in [
+            (
+                "Czy Hacker ma zarejestrować się w FrontierOR Challenge?",
+                "Czy Hacker ma odpuścić Sarvam Challenge?",
+            ),
+            (
+                "Should Hacker register for FrontierOR by December 29?",
+                "Should Hacker drop Terminal 3 by December 27?",
+            ),
+            (
+                "Czy zgłosić FrontierOR przez GitHub?",
+                "Czy wysłać Sarvam przez GitHub?",
+            ),
+            ("Should we enter AlphaTeam Berlin?", "Should we enter BetaTeam Berlin?"),
+            ("Czy wejść w AlphaTeam Winter?", "Czy wejść w Zoo Winter?"),
+            (
+                "Should we register by December 29?",
+                "Should we register by December 27?",
+            ),
+        ] {
+            assert!(!ta_sama(a, b) && !ta_sama(b, a), "{a} / {b}");
+        }
+        assert!(ta_sama(
+            "Should we enter FrontierOR Challenge?",
+            "Should we submit FrontierOR by January 2?"
+        ));
+    }
+
+    #[test]
+    fn akapity_o_roznych_konkursach_maja_osobne_wyniki() {
+        for (p, w) in [
+            (
+                "Czy Hacker ma wysłać Sarvam Challenge?",
+                "FrontierOR Challenge: Turnstile blokuje formularz.\n\nSarvam Challenge: wysłane.",
+            ),
+            (
+                "Should Hacker submit Sarvam by December 27?",
+                "FrontierOR: Turnstile blocked it on December 27.\n\nSarvam: submitted on December 27.",
+            ),
+        ] {
+            assert_eq!(
+                los(w, (2, false), p, "jarvo-hacker").stan,
+                LosZlecenia::Zamkniete,
+                "{p}"
+            );
+        }
     }
 
     #[test]
