@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 base64 = "0.22"
 chrono.workspace = true
-fancy-regex.workspace = true
 flate2.workspace = true
 getrandom.workspace = true
 indexmap = "2"

@@ -9,7 +9,6 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use fancy_regex::Regex as FRegex;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -23,7 +22,7 @@ use crate::bledy::{BladSkryptu, wypisz_blad};
 use crate::edytor;
 use crate::narzedzia;
 use crate::wideo_lib as wl;
-use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
+use jarvo_fundament::wzor_py::wzor_py;
 
 static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/inspiracje.json")).expect("schemat inspiracje.json"));
@@ -216,36 +215,26 @@ static RE_ORYGINAL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&wzor_py(r"原片出处[:：]\s*(.+)")).expect("regex oryginal"));
 static RE_ODWROTNY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([a-z0-9-]+)`").expect("regex obce"));
 static RE_NIE_SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\W+")).expect("regex W+"));
-enum Wzorzec {
-    /// Bez granic `\b` w środku wzorca: granice na brzegach sprawdzamy ręcznie jak Python (bez fancy_regex).
-    Prosty {
-        re: Regex,
-        granica_start: bool,
-        granica_koniec: bool,
-    },
-    Zlozony(FRegex),
+/// Wzorzec z granicami `\b` tylko na brzegach; sprawdzamy je ręcznie, znakami słowa Pythona.
+struct Wzorzec {
+    re: Regex,
+    granica_start: bool,
+    granica_koniec: bool,
 }
 
 fn skompiluj_wzorzec(wzor: &str) -> Wzorzec {
-    let mut w = wzor;
-    let mut granica_start = false;
-    let mut granica_koniec = false;
-    if let Some(reszta) = w.strip_prefix(r"\b") {
-        granica_start = true;
-        w = reszta;
-    }
-    if let Some(reszta) = w.strip_suffix(r"\b") {
-        granica_koniec = true;
-        w = reszta;
-    }
-    if w.contains(r"\b") || w.contains(r"\B") {
-        return Wzorzec::Zlozony(FRegex::new(&wzor_py_granice(wzor)).expect("regex wzorca inspiracji"));
-    }
-    let re = Regex::new(&wzor_py(w)).expect("regex wzorca inspiracji");
-    Wzorzec::Prosty {
-        re,
-        granica_start,
-        granica_koniec,
+    let bez_startu = wzor.strip_prefix(r"\b");
+    let w = bez_startu.unwrap_or(wzor);
+    let bez_konca = w.strip_suffix(r"\b");
+    let w = bez_konca.unwrap_or(w);
+    assert!(
+        !w.contains(r"\b") && !w.contains(r"\B"),
+        "granica w środku wzorca {wzor}"
+    );
+    Wzorzec {
+        re: Regex::new(&wzor_py(w)).expect("regex wzorca inspiracji"),
+        granica_start: bez_startu.is_some(),
+        granica_koniec: bez_konca.is_some(),
     }
 }
 
@@ -284,37 +273,21 @@ fn granica_py(tekst: &str, i: usize) -> bool {
 }
 
 fn regex_py(wzor: &str, tekst: &str) -> bool {
-    match RE_PY.get(wzor) {
-        Some(Wzorzec::Zlozony(r)) => r.is_match(tekst).unwrap_or(false),
-        Some(Wzorzec::Prosty {
-            re,
-            granica_start,
-            granica_koniec,
-        }) => {
-            let mut pos = 0usize;
-            loop {
-                let Some(m) = re.find_at(tekst, pos) else {
-                    return false;
-                };
-                let s = m.start();
-                let e = m.end();
-                let start_ok = !*granica_start || granica_py(tekst, s);
-                let end_ok = !*granica_koniec || granica_py(tekst, e);
-                if start_ok && end_ok {
-                    return true;
-                }
-                let krok = tekst[s..].chars().next().map(char::len_utf8).unwrap_or(0);
-                if krok == 0 {
-                    return false;
-                }
-                pos = s + krok;
-                if pos > tekst.len() {
-                    return false;
-                }
-            }
+    let Some(w) = RE_PY.get(wzor) else {
+        return false;
+    };
+    let mut pos = 0usize;
+    while let Some(m) = w.re.find_at(tekst, pos) {
+        let (s, e) = (m.start(), m.end());
+        if (!w.granica_start || granica_py(tekst, s)) && (!w.granica_koniec || granica_py(tekst, e)) {
+            return true;
         }
-        None => false,
+        let Some(c) = tekst[s..].chars().next() else {
+            return false;
+        };
+        pos = s + c.len_utf8();
     }
+    false
 }
 
 fn strip_py(s: &str) -> &str {
@@ -1439,6 +1412,25 @@ pub fn uruchom(argv: &[String]) -> i32 {
 mod testy {
     use super::*;
     use crate::testowe::{Katalog, w_osobnym_procesie};
+
+    #[test]
+    fn granice_slow_jak_w_pythonie() {
+        for (wzor, tekst, jest) in [
+            (r"\bads?\b", "ads", true),
+            (r"\bads?\b", "adsy ad", true),
+            (r"\bads?\b", "nads ads_ adsł ad2", false),
+            (r"\bads?\b", "żad (ad)", true),
+            (r"\bhow (it|\w+) works?\b", "how żółw works", true),
+            (r"\bhow (it|\w+) works?\b", "show it works", false),
+            (r"\bhow (it|\w+) works?\b", "how it workshop", false),
+            (r"\bdata[- ]driven\b", "x-data-driven!", true),
+            (r"\bexplain", "explained", true),
+            (r"\bexplain", "reexplain", false),
+            (r"\bapp\b", "", false),
+        ] {
+            assert_eq!(regex_py(wzor, tekst), jest, "{wzor} w {tekst:?}");
+        }
+    }
 
     #[test]
     fn stara_kopia_po_nieudanym_odswiezeniu_jest_nazwana() {
