@@ -4302,6 +4302,24 @@ mod testy {
         assert_eq!(limit_z(Some(1.5)), Duration::from_millis(1500));
     }
 
+    #[test]
+    fn opis_procesu_ma_zawsze_nazwe() {
+        for (program, opis) in [
+            ("/usr/bin/uv", "uv (PID 7)"),
+            (r"C:\Jarvo\jarvo.exe", "jarvo.exe (PID 7)"),
+            ("", "? (PID 7)"),
+        ] {
+            let p = Proces {
+                pid: 7,
+                rodzic: 1,
+                program: program.to_owned(),
+                polecenie: String::new(),
+                start: None,
+            };
+            assert_eq!(p.opis(), opis);
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn przechwyc_z_osobne_strumienie_i_przerwanie() {
