@@ -2154,11 +2154,17 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
      zdejmie pytanie z karty, więc to, czego nie wolno zlecić, stoi dalej u właściciela. Bez takiej zasady w orzeczeniach pytanie zostaje
      u właściciela.
   6. **Los zlecenia** (`hq_redaktor/wyniki.rs`): koniec tury agenta to jeszcze nie załatwiona sprawa. Polecenie prosi o linię
-     `WYNIK <nr>: zrobione | odpuszczone | w toku | nie udało się | czeka na właściciela` na każde pytanie; bez niej los
-     wynika z akapitu odpowiedzi o tym pytaniu (`zamkniete`, `robi_dalej`, `nie_wyszlo`, `wlasciciel`), a gdy i tam nic nie
-     ma, sprawa jest tylko „oddana” (`bez_wyniku`). O tej samej sprawie mówi ostatnie polecenie (`ta_sama_sprawa`).
+     `WYNIK <nr>: zrobione | odpuszczone | w toku | nie udało się | czeka na właściciela` na każde pytanie (po angielsku
+     `RESULT <nr>: done | dropped | in progress | failed | waiting for owner`). Liczy się tylko całe pole stanu: „nie zrobione”
+     i „częściowo” nie zamykają, a „zrobione, ale…” i zdanie „Wynik: formularz nie przeszedł” to zwykła treść, która zostaje.
+     Bez linii los wynika z akapitu odpowiedzi o tym pytaniu, po polsku i po angielsku (`zamkniete`, `robi_dalej`,
+     `nie_wyszlo`, `wlasciciel`), a gdy i tam nic nie ma, sprawa jest tylko „oddana” (`bez_wyniku`). O tej samej sprawie
+     mówi ostatnie polecenie (`ta_sama_sprawa`, kolejność po `id`). Termin ze strefą kod przelicza sam, a gdy agent policzył
+     inaczej, zostaje wcześniejszy. Data bez roku leży w tym, w którym jest najbliżej, więc „29.12” czytane w styczniu minęło.
      Krok właściciela i nieudana sprawa z terminem do 7 dni (bez terminu przez 3 dni) wraca na listę jako karta
-     (`karty_z_wynikow`), której sędzia nie zdejmuje; zamyka ją nowsza odpowiedź agenta. Dalszy termin stoi tylko w briefie.
+     (`karty_z_wynikow`), której sędzia nie zdejmuje. Pytania z jednego polecenia o tej samej sprawie mają jedną kartę i schodzi
+     ona, gdy nowsze odpowiedzi zamkną wszystkie. Źródło i adres karta ma tylko z raportu, który o tę sprawę pytał. Dalszy
+     termin stoi tylko w briefie.
      Zwinięte „Agenci rozstrzygają sami” to polecenia z 2 dni od najnowszego, z dniem i z tym, co nie wyszło.
   Zdanie z terminem („do 24 grudnia 16:59”) i pytanie po terminie znikają same co do minuty (`po_terminie`), bez czekania
   na redaktora. Teksty powstają od razu po polsku i angielsku.
@@ -2224,6 +2230,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
     z jego losem (`pytania[].stan`: `karta`, `agent`, `otwarte`, `oddane`, `zamkniete`, `termin`, `notatka`, `bez`): czekające
     na niego stoją w głównym briefie pod „Czeka na Ciebie”, niezałatwione przez agenta pod „Jeszcze nieskończone” z terminem, a
     pod „Już rozstrzygnięte” tylko zamknięte (kto, kiedy, według której zasady). Odpowiedź agenta na kilka pytań stoi raz.
+    Polecenie, którego nie ma przy raporcie ani na jego własnej karcie, stoi pod „Agenci sami rozstrzygnęli”.
   - Zapisany brief ma tylko to, co istniało, gdy powstał (`bez_pozniejszych`): karty, zdania, pytania i raporty nowsze od niego
     nie wchodzą. Nowszy może być tylko los pytania: kto je zamknął i kiedy.
   - Wpis w Historii liczy w plakietce tylko pytania, które dalej czekają; przy zamkniętych stoi wynik i nie ma „Odpowiedz”.

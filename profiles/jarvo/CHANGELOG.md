@@ -2,6 +2,7 @@
 
 ## Niewydane
 - Sprawa, której agent nie dokończył, wraca w Aktualizacjach jako „Czeka na Ciebie” albo „Nie działa” z terminem, zamiast stać jako rozstrzygnięta.
+- Termin podany przez agenta w obcej strefie Aktualizacje przeliczają same, a gdy agent policzył inaczej, pokazują wcześniejszy.
 - Brief dnia pokazuje tylko to, co było wiadomo, gdy powstał; późniejszy jest w nim tylko wynik pytania z datą.
 - W Historii plakietka liczy tylko pytania, które dalej czekają, a przy zamkniętych stoi, kto i kiedy je zamknął.
 - Odpowiedź agenta na kilka pytań stoi w briefie raz, zwinięta, a podgląd wpisu na szerokim ekranie ma pełne zdania.
