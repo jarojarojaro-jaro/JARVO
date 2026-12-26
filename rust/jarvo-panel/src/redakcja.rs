@@ -6699,6 +6699,19 @@ fn redact_kv_connection_strings(text: &str) -> String {
 mod testy {
     use super::*;
 
+    /// Wzorce kluczy są przepisane z tego commitu Hermesa: po jego podbiciu trzeba je porównać z nowym wydaniem.
+    #[test]
+    fn pin_hermesa() {
+        let manifest = include_str!("../../../vendor/natywne.yaml");
+        let commit = manifest
+            .lines()
+            .skip_while(|l| l.trim_end() != "hermes:")
+            .skip(1)
+            .take_while(|l| l.is_empty() || l.starts_with(char::is_whitespace))
+            .find_map(|l| l.trim_start().strip_prefix("commit:"));
+        assert_eq!(commit.map(str::trim), Some("a6a705983d77be85fa50121eb5f7768f4f6c321d"));
+    }
+
     #[test]
     fn utajnij_chowa_klucze_i_karty_a_zwykle_liczby_zostawia() {
         for (tekst, wynik) in [
