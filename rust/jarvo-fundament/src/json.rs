@@ -130,9 +130,9 @@ pub fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
     }
 }
 
-/// Ścisły JSON z błędem w brzmieniu `json.loads`.
+/// `loads` z błędem w brzmieniu `json.loads`. Miejsce błędu podaje ścisły parser, bo `loads` czyta zmienioną kopię tekstu.
 pub fn parsuj_json_pythona(tekst: &str) -> Result<Value, Blad> {
-    serde_json::from_str(tekst).map_err(|e| blad_json_pythona(e, tekst))
+    loads(tekst).map_err(|e| blad_json_pythona(serde_json::from_str::<Value>(tekst).err().unwrap_or(e), tekst))
 }
 
 /// Rozszerzenia `json.loads`. Składnię, kolejność i powtórzone klucze nadal obsługuje
@@ -525,6 +525,15 @@ mod testy {
         ] {
             assert_eq!(parsuj_json_pythona(tekst).unwrap_err().to_string(), blad, "{tekst:?}");
         }
+    }
+
+    #[test]
+    fn liczby_spoza_json_przyjete_jak_w_json_loads() {
+        let v = parsuj_json_pythona(r#"[NaN, Infinity, -Infinity, 1e400, -0, "\ud83d"]"#).unwrap();
+        assert_eq!(
+            dumps(&v, true, false, None),
+            r#"[NaN, Infinity, -Infinity, Infinity, 0, "\ud83d"]"#
+        );
     }
 
     #[test]

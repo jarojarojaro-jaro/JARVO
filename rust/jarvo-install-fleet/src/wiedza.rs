@@ -42,6 +42,12 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path) -> Result<Vec<String>, B
     )?;
     let mut ix = Indeks::nowy(sk.clone())?;
     let mut wyjscie: Vec<String> = Vec::new();
+    if !fleet.is_object() {
+        wyjscie.push(format!(
+            "! {} nie jest słownikiem, zasiew bez agentów",
+            fleet_path.display()
+        ));
+    }
     let podsumowanie = zasiew::zaindeksuj(&sk, &mut ix, &raport, &mut |t| wyjscie.push(t.to_owned()))?;
     wyjscie.push(podsumowanie);
     let klient = KlientWektorow::nowy(&sk.stan, Some(120.0));
