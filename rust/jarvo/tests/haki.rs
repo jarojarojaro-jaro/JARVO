@@ -153,6 +153,11 @@ fn dlug_w_ruscie_moze_tylko_malec() {
         (
             "wylaczenia-bez-powodu",
             "rust/a/src/x.rs",
+            "// opis\n#[inline] fn a() {}\n#[ZEZWOL(dead_code)]\nfn f() {}\n",
+        ),
+        (
+            "wylaczenia-bez-powodu",
+            "rust/a/src/x.rs",
             "\n#[ZEZWOL(dead_code)]\nfn f() {}\n",
         ),
         (
@@ -182,6 +187,16 @@ fn dlug_w_ruscie_moze_tylko_malec() {
         repo.zapisz(plik, tresc);
         assert_eq!(repo.hak(), None, "{tresc}");
     }
+    // powód tuż nad wyłączeniem liczy się także po wierszu, w którym za atrybutem stoi kod, i nad atrybutem z listą
+    repo.zapisz(
+        "rust/a/src/x.rs",
+        "#[cfg(unix)] use std::fs;\n// powód\n#[cfg_attr(\n    not(windows),\n    ZEZWOL(dead_code)\n)]\nfn f() {}\n",
+    );
+    let komunikat = repo.hak().unwrap();
+    assert!(
+        komunikat.contains("wylaczenia-martwego-kodu") && !komunikat.contains("wylaczenia-bez-powodu"),
+        "{komunikat}"
+    );
     // podniesienie liczby w samym pliku niczego nie otwiera
     repo.zapisz("rust/a/src/x.rs", "// powód\n#[ZEZWOL(dead_code)]\nfn f() {}\n");
     assert!(!repo.uruchom("--zapisz").status.success());

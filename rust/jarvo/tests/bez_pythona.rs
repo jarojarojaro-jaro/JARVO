@@ -234,6 +234,50 @@ fn podejrzana_linia(linia: &str) -> bool {
     podejrzane_sprawdzenie_py(t)
 }
 
+/// Czy wiersz otwiera moduł testów, czyli koniec kodu programu w pliku. Pojedyncza pozycja tylko dla testów niczego nie
+/// kończy. `dla_testow`: nad wierszem stoi już atrybut testów.
+fn zaczyna_testy(linia: &str, dla_testow: &mut bool) -> bool {
+    let mut reszta = linia.trim();
+    while reszta.starts_with("#[")
+        && let Some((atrybut, dalej)) = reszta.split_once(']')
+    {
+        *dla_testow |= atrybut == "#[cfg(test)" || atrybut.starts_with("#[cfg(all(test,");
+        reszta = dalej.trim_start();
+    }
+    if reszta.is_empty() || reszta.starts_with("//") {
+        return false;
+    }
+    let bez_pub = reszta
+        .strip_prefix("pub(crate) ")
+        .or_else(|| reszta.strip_prefix("pub "))
+        .unwrap_or(reszta);
+    std::mem::take(dla_testow) && bez_pub.starts_with("mod ") && reszta.ends_with('{')
+}
+
+#[test]
+fn modul_testow_konczy_kod_a_pojedyncza_pozycja_nie() {
+    let konczy = |tekst: &str| {
+        let mut dla_testow = false;
+        tekst.lines().any(|linia| zaczyna_testy(linia, &mut dla_testow))
+    };
+    for tekst in [
+        "#[cfg(test)]\nmod testy {",
+        "#[cfg(test)] mod testy {",
+        "#[cfg(test)]\n#[rustfmt::skip]\n\n// opis\npub(crate) mod testy {",
+        "#[cfg(all(test, unix))]\npub mod testy {",
+    ] {
+        assert!(konczy(tekst), "{tekst}");
+    }
+    for tekst in [
+        "#[cfg(test)]\nfn pomoc() {\n}\nmod dalej {",
+        "#[cfg(test)]\nmod testy;",
+        "#[cfg(unix)]\nmod system {",
+        "#[cfg(test)] use std::fs;\nmod dalej {",
+    ] {
+        assert!(!konczy(tekst), "{tekst}");
+    }
+}
+
 #[test]
 fn brak_nowych_wywolan_pythona_w_zrodlach() {
     let rust_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -270,12 +314,9 @@ fn brak_nowych_wywolan_pythona_w_zrodlach() {
                 .to_string_lossy()
                 .replace('\\', "/");
             let tekst = fs::read_to_string(&plik).expect("odczyt źródła .rs");
-            // koniec pliku to `#[cfg(test)] mod … {`; pojedyncza pozycja tylko dla testów niczego nie kończy
             let (mut w_testach, mut dla_testow) = (false, false);
             for (nr, linia) in tekst.lines().enumerate() {
-                let t = linia.trim();
-                w_testach |= dla_testow && t.starts_with("mod ") && t.ends_with('{');
-                dla_testow = t == "#[cfg(test)]" || dla_testow && t.starts_with("#[");
+                w_testach |= zaczyna_testy(linia, &mut dla_testow);
                 if w_testach || !podejrzana_linia(linia) {
                     continue;
                 }

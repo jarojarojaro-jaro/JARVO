@@ -22,7 +22,7 @@ git ls-files -co --exclude-standard 'rust/*.rs' | while IFS= read -r p; do [ -f 
 git ls-files -co --exclude-standard 'rust/*/Cargo.toml' > "$roboczy/skrzynki"
 
 xargs awk '
-  FNR == 1 { nad = ""; w_atrybucie = 0 }
+  FNR == 1 { nad = ""; glebia = 0 }
   { w = $0; sub(/^[ \t]+/, "", w) }
   w !~ /^\/\// && w ~ /(^|\[|,)[ \t]*(allow|expect)\([a-z_]+/ {
     martwy = w ~ /(allow|expect)\([^)]*(dead_code|unused)/
@@ -32,9 +32,10 @@ xargs awk '
     if ((martwy || caly) && w !~ /\/\/ *[^ ]/ && nad !~ /^\/\/[^\/!]/) print "wylaczenia-bez-powodu", FILENAME ":" FNR
   }
   {
-    if (w ~ /^#!?\[/) w_atrybucie = 1
-    if (!w_atrybucie) nad = w
-    if (w ~ /\]([ \t]*\/\/.*)?$/) w_atrybucie = 0
+    # `nad` to ostatni wiersz, który nie jest samym atrybutem (atrybut bywa w kilku wierszach i przed kodem w tym samym)
+    atrybut = glebia > 0 || w ~ /^#!?\[/
+    if (atrybut) { x = w; glebia += gsub(/\[/, "", x); glebia -= gsub(/\]/, "", x) }
+    if (!atrybut || glebia <= 0 && w !~ /\]([ \t]*\/\/.*)?$/) { nad = w; glebia = 0 }
   }
 ' < "$roboczy/pliki" > "$roboczy/miejsca"
 
