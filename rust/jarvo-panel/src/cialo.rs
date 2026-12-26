@@ -1,6 +1,8 @@
 //! Treść i nagłówki żądań HTTP wspólne dla tras panelu: typ JSON, limit długości, liczby niefinitne w JSON jak
 //! w `json.loads` Pythona i kodowania JSON (UTF-8, UTF-16, UTF-32).
 
+use std::num::IntErrorKind;
+
 use axum::body::{Body, Bytes, to_bytes};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -9,7 +11,7 @@ use serde_json::{Map, Value};
 
 /// Klucz obiektu, w który `parsuj_json` zamienia `NaN`, `Infinity` i `-Infinity`; walidatory odrzucają go jak złą
 /// wartość pola.
-const NIEFINIT: &str = "\u{0}jarvo_niefinit";
+pub(crate) const NIEFINIT: &str = "\u{0}jarvo_niefinit";
 
 /// Nagłówek jako tekst; bajty spoza ASCII jak w latin-1.
 pub(crate) fn naglowek(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
@@ -39,8 +41,11 @@ pub(crate) async fn bajty_json(naglowki: &HeaderMap, cialo: Body, maks: usize) -
         )
     };
     // hyper wpuszcza tylko długość z samych cyfr, więc zapisy liczb Pythona nie mają tu wejścia
-    let zapowiedziana = naglowek(naglowki, "content-length").and_then(|s| s.parse::<u64>().ok());
-    if zapowiedziana.is_some_and(|n| n > maks as u64) {
+    let za_dluga = |s: String| match s.parse::<u64>() {
+        Ok(n) => n > maks as u64,
+        Err(e) => *e.kind() == IntErrorKind::PosOverflow,
+    };
+    if naglowek(naglowki, "content-length").is_some_and(za_dluga) {
         return Err(za_duze());
     }
     to_bytes(cialo, maks).await.map_err(|_| za_duze())
@@ -69,7 +74,11 @@ pub(crate) fn czy_niefinit(v: &Value) -> bool {
 
 /// JSON jak `json.loads`: UTF-8 z BOM, a `NaN`, `Infinity` i `-Infinity` jako napisy `nan`, `inf` i `-inf`.
 pub(crate) fn parsuj_json_napisy(bajty: &[u8]) -> Option<Value> {
-    let bajty = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty);
+    json_napisy_bez_bom(bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty))
+}
+
+/// To samo dla treści, z której znacznik BOM już zdjęto.
+pub(crate) fn json_napisy_bez_bom(bajty: &[u8]) -> Option<Value> {
     json_z_niefinitami(bajty, |token| match token {
         "NaN" => "\"nan\"",
         "Infinity" => "\"inf\"",
@@ -82,14 +91,17 @@ pub(crate) fn json_z_niefinitami<T: DeserializeOwned>(bajty: &[u8], zamiana: fn(
     if let Ok(v) = serde_json::from_slice(bajty) {
         return Some(v);
     }
-    let tekst = std::str::from_utf8(bajty).ok()?;
+    serde_json::from_str(&zamien_niefinity(std::str::from_utf8(bajty).ok()?, zamiana)).ok()
+}
+
+/// Tekst JSON, w którym `NaN`, `Infinity` i `-Infinity` poza napisami zastępuje `zamiana`.
+pub(crate) fn zamien_niefinity(tekst: &str, zamiana: fn(&str) -> &'static str) -> String {
     let b = tekst.as_bytes();
     let mut out = String::with_capacity(tekst.len());
     let mut i = 0usize;
     let mut w_napisie = false;
     let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
+    while let Some(c) = tekst[i..].chars().next() {
         if w_napisie {
             if po_ukosniku {
                 po_ukosniku = false;
@@ -117,7 +129,7 @@ pub(crate) fn json_z_niefinitami<T: DeserializeOwned>(bajty: &[u8], zamiana: fn(
         out.push(c);
         i += c.len_utf8();
     }
-    serde_json::from_str(&out).ok()
+    out
 }
 
 /// Liczba w zapytaniu jak w Pydantic: `inf`, `infinity` i `nan` bez względu na wielkość liter, `.5` i `5.`.
@@ -286,6 +298,7 @@ mod testy {
             parsuj_json_napisy("\u{feff}[NaN, Infinity, -Infinity]".as_bytes()),
             Some(json!(["nan", "inf", "-inf"]))
         );
+        assert_eq!(json_napisy_bez_bom("\u{feff}{}".as_bytes()), None);
         assert_eq!(json_z_niefinitami(b"[NaN]", |_| "null"), Some(json!([null])));
         assert_eq!(parsuj_json(b"{\"a\": NaNa}"), None);
     }
@@ -308,6 +321,8 @@ mod testy {
             kod(json(&naglowki("application/json", "5"), Body::empty(), 4).await),
             413
         );
+        let ponad_u64 = naglowki("application/json", "99999999999999999999");
+        assert_eq!(kod(json(&ponad_u64, Body::empty(), 4).await), 413);
         assert_eq!(kod(json(&naglowki("text/plain", "2"), Body::empty(), 4).await), 415);
     }
 }

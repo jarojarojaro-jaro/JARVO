@@ -287,6 +287,23 @@ fn odpowiedz_detail(status: u16, detail: &str) -> Response {
     crate::odpowiedz_json(status, &Value::Object(m))
 }
 
+/// Typ pliku w podglądzie: jak w panelu, a do tego typy, które zna tylko podgląd.
+fn typ_podgladu(nazwa: &str) -> Option<String> {
+    const DODATKOWE: [(&str, &str); 6] = [
+        (".ics", "text/calendar"),
+        (".jar", "application/java-archive"),
+        (".jsonld", "application/ld+json"),
+        (".rss", "application/rss+xml"),
+        (".ts", "video/mp2t"),
+        (".wma", "audio/x-ms-wma"),
+    ];
+    zgadnij_typ_mime(nazwa).or_else(|| {
+        let sufiks = sufiks_pythona(Path::new(nazwa));
+        let (_, typ) = DODATKOWE.iter().find(|(s, _)| sufiks.eq_ignore_ascii_case(s))?;
+        Some((*typ).to_owned())
+    })
+}
+
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
@@ -322,7 +339,7 @@ async fn czytaj_cialo_json(request: Request) -> Result<Value, Response> {
         Some(t) => t,
         None => return Err(blad_wewnetrzny()),
     };
-    match cialo::parsuj_json_napisy(tekst.as_bytes()) {
+    match cialo::json_napisy_bez_bom(tekst.as_bytes()) {
         Some(v) => Ok(v),
         None => Err(blad_wewnetrzny()),
     }
@@ -712,7 +729,7 @@ async fn podglad_obsluz(State(stan): State<StanPodgladu>, request: Request) -> R
             )?;
             let dane = fs::read(&lib).ok()?;
             let nazwa = nazwa_path(&lib);
-            let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(zgadnij_typ_mime(n)) };
+            let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(typ_podgladu(n)) };
             let typ = hq_hq_core::typ_pliku(&nazwa, &mut zgadnij).ok()?;
             Some((dane, typ))
         })
@@ -751,7 +768,7 @@ async fn podglad_obsluz(State(stan): State<StanPodgladu>, request: Request) -> R
             _ => return WynikPodgladu::Blad(MSG_PLIK),
         };
         let nazwa = nazwa_path(&p);
-        let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(zgadnij_typ_mime(n)) };
+        let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(typ_podgladu(n)) };
         let ctype = match hq_hq_core::typ_pliku(&nazwa, &mut zgadnij) {
             Ok(t) => t,
             Err(_) => return WynikPodgladu::Blad(MSG_PLIK),
@@ -1684,6 +1701,39 @@ mod testy {
     use super::*;
     use axum::body::to_bytes;
     use tower::ServiceExt;
+
+    #[test]
+    fn podglad_zna_typy_spoza_panelu() {
+        // sam typ może nadpisać `/etc/mime.types`
+        for nazwa in [
+            "film.TS",
+            "a.ics",
+            "a.jar",
+            "a.jsonld",
+            "kanal.rss",
+            "a.wma",
+            "strona.html",
+        ] {
+            assert!(typ_podgladu(nazwa).is_some(), "{nazwa}");
+        }
+        for nazwa in ["a.nieznane-rozszerzenie", "ts"] {
+            assert_eq!(typ_podgladu(nazwa), None, "{nazwa}");
+        }
+        let panel: Vec<&str> = crate::pliki::WBUDOWANE_MIME.iter().map(|(s, _)| *s).collect();
+        assert!(
+            ![".ts", ".ics", ".jar", ".jsonld", ".rss", ".wma"]
+                .iter()
+                .any(|s| panel.contains(s))
+        );
+    }
+
+    #[tokio::test]
+    async fn cialo_z_podwojnym_bom_nie_jest_json_em() {
+        for (tekst, dobre) in [("\u{feff}{}", true), ("\u{feff}\u{feff}{}", false)] {
+            let wynik = czytaj_cialo_json(Request::new(Body::from(tekst))).await;
+            assert_eq!(wynik.is_ok(), dobre, "{tekst:?}");
+        }
+    }
 
     #[tokio::test]
     async fn film_z_linku_przewija_sie_i_zostaje_w_piaskownicy() {
