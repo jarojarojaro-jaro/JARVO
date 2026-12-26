@@ -15,13 +15,18 @@ const ZDANIE_MAKS: usize = 220;
 const TYTUL_MAKS: usize = 60;
 /// Tyle słów polecenia musi paść w pytaniu, żeby mówiły o tym samym.
 const TO_SAMO: f64 = 0.4;
+/// Najdłuższa końcówka imienia: „Traderowi”, „Translatorami”.
+const ODMIANA_MAKS: usize = 4;
 
-static RADZI: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\brekomenduj[eę] (tak|nie)\b").expect("stały wzorzec"));
+static RADZI: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:rekomenduj[eę] (?P<pl>tak|nie)\b|recommend(?:ation)?:? (?P<en>yes|no)(?:[,.;:]|\s+(?:because|since|as)\b|\s*$))").expect("stały wzorzec")
+});
 /// „A czy B?”: samo „Tak” nie mówi, co wybrał. „Robimy czy odpuszczamy?” to dalej „tak” albo „nie”.
-static WYBOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\S[^?]*\bczy\s").expect("stały wzorzec"));
-static ODPUSCIC: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\bczy (?:odpu[sś]|rezygn|zostawia|nie\b)").expect("stały wzorzec"));
+static WYBOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\S[^?]*\b(?:czy|or)\s").expect("stały wzorzec"));
+static ODPUSCIC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:czy (?:odpu[sś]|rezygn|zostawia|nie\b)|or (?:drop|skip|pass|leave|not|no)\b)")
+        .expect("stały wzorzec")
+});
 /// Pytanie o fakt: odpowiedź się pisze, a nie klika.
 static O_FAKT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:z |na |w |od |do )?(?:kto|kogo|komu|co|czego|jak\w*|któr\w+|ile|kiedy|gdzie|dokąd|podaj|wskaż|who|what|which|when|where|how)\b")
@@ -113,7 +118,11 @@ pub fn karta_z_pytania(w: &Wpis, tresc: &str, teraz: f64) -> Karta {
         pytania: vec![Pytanie {
             t: sam(pytanie.trim()),
             z: vec![w.id.clone()],
-            radzi: RADZI.captures(&calosc).map(|c| c[1].to_lowercase()),
+            radzi: RADZI.captures(&calosc).map(|c| match c.name("pl") {
+                Some(rada) => rada.as_str().to_lowercase(),
+                None if c["en"].eq_ignore_ascii_case("yes") => "tak".to_owned(),
+                None => "nie".to_owned(),
+            }),
             dane: (O_FAKT.is_match(sedno) || wybor) && powod != "reka",
             termin: termin_wiersza(&calosc, w.ts),
             powod: powod.to_owned(),
@@ -126,37 +135,53 @@ pub fn karta_z_pytania(w: &Wpis, tresc: &str, teraz: f64) -> Karta {
     }
 }
 
-/// Agenci floty: ich imię rozróżnia sprawy, które poza tym brzmią tak samo.
-const AGENCI: [&str; 7] = [
-    "bigsh",
-    "hacker",
-    "stevej",
-    "trader",
-    "translator",
-    "jarodev",
-    "workout",
-];
+/// Imiona agentów tej instalacji z nazw rozmówców i profili („jarvo-hacker”, „steveJOBS”): rozróżniają sprawy, które poza
+/// imieniem brzmią tak samo. Jarvo mówi za wszystkich, a krótkie i wielowyrazowe nazwy zlewają się ze zwykłymi słowami.
+pub fn imiona_agentow<S: AsRef<str>>(nazwy: impl IntoIterator<Item = S>) -> Vec<String> {
+    let mut imiona: Vec<String> = Vec::new();
+    for n in nazwy {
+        let n = bez_ogonkow(n.as_ref().trim());
+        let n = n.strip_prefix("jarvo-").unwrap_or(&n);
+        if n.len() >= 4 && n != "jarvo" && n.chars().all(char::is_alphanumeric) && !imiona.iter().any(|i| i == n) {
+            imiona.push(n.to_owned());
+        }
+    }
+    imiona
+}
 
-fn agenci(tekst: &str) -> Vec<String> {
+/// Imię, którego odmianą jest to słowo: „Traderowi” i „Tradera” to „trader”.
+fn imie<'a>(slowo: &str, imiona: &'a [String]) -> Option<&'a String> {
+    let slowo = bez_ogonkow(slowo);
+    imiona
+        .iter()
+        .find(|i| slowo.starts_with(i.as_str()) && slowo.len() - i.len() <= ODMIANA_MAKS)
+}
+
+/// Agenci wymienieni w tekście z wielkiej litery („Trader”, „steveJOBS”).
+fn agenci<'a>(tekst: &str, imiona: &'a [String]) -> Vec<&'a String> {
     SLOWO
         .find_iter(tekst)
-        .map(|m| bez_ogonkow(m.as_str()))
-        .filter(|s| AGENCI.iter().any(|a| s.starts_with(a)))
+        .filter(|m| m.as_str().chars().any(char::is_uppercase))
+        .filter_map(|m| imie(m.as_str(), imiona))
         .collect()
 }
 
 /// Nazwy w pytaniu razem z agentami, których `pelne_nazwy` pomija jako znanych.
-fn nazwy_i_agenci(tekst: &str) -> Vec<String> {
-    pelne_nazwy(tekst).into_iter().chain(agenci(tekst)).collect()
+fn nazwy_i_agenci(tekst: &str, imiona: &[String]) -> Vec<String> {
+    let nazwy = pelne_nazwy(tekst).into_iter().filter(|n| imie(n, imiona).is_none());
+    nazwy.chain(agenci(tekst, imiona).into_iter().cloned()).collect()
 }
 
 /// Polecenie `zlecenie` („Czy Hacker ma zarejestrować się w FrontierOR?”), które agent rozstrzygnął według zasady, dotyczy
 /// tego pytania z jego raportu. Wszystkie nazwy z polecenia muszą paść w pytaniu: „brand kit Tradera” to nie Translatora.
-pub fn rozstrzyga(zlecenie: &str, agent: &str, pytanie: &str) -> bool {
+pub fn rozstrzyga(zlecenie: &str, agent: &str, pytanie: &str, imiona: &[String]) -> bool {
     let agent = agent.trim_start_matches("jarvo-");
     let jego = |n: &str| n == "jarvo" || ta_sama_nazwa(n, agent);
-    let nazwy: Vec<String> = nazwy_i_agenci(zlecenie).into_iter().filter(|n| !jego(n)).collect();
-    let w_pytaniu = nazwy_i_agenci(&format!("Sprawa {}", czyste(pytanie)));
+    let nazwy: Vec<String> = nazwy_i_agenci(zlecenie, imiona)
+        .into_iter()
+        .filter(|n| !jego(n))
+        .collect();
+    let w_pytaniu = nazwy_i_agenci(&format!("Sprawa {}", czyste(pytanie)), imiona);
     let slowa: HashSet<String> = rdzenie(zlecenie)
         .into_iter()
         .filter(|r| {
@@ -170,16 +195,16 @@ pub fn rozstrzyga(zlecenie: &str, agent: &str, pytanie: &str) -> bool {
 }
 
 /// Zdanie redaktora powtarza treść tego pytania: mówi o tym samym agencie i tymi samymi słowami.
-pub fn zdanie_o_pytaniu(zdanie: &str, pytanie: &str) -> bool {
-    let (w_zdaniu, w_pytaniu) = (agenci(zdanie), agenci(pytanie));
+pub fn zdanie_o_pytaniu(zdanie: &str, pytanie: &str, imiona: &[String]) -> bool {
+    let (w_zdaniu, w_pytaniu) = (agenci(zdanie, imiona), agenci(pytanie, imiona));
     !w_zdaniu.is_empty()
-        && w_zdaniu.iter().all(|n| w_pytaniu.iter().any(|p| ta_sama_nazwa(n, p)))
+        && w_zdaniu.iter().all(|n| w_pytaniu.contains(n))
         && rdzenie(zdanie).intersection(&rdzenie(pytanie)).count() >= 4
 }
 
 /// Które pytanie z karty (`pytania`, potem `dawne`) to to samo pytanie co `pytanie` z raportu. Karta bez pytań o tej
 /// samej sprawie daje `Some(None)`.
-pub fn na_karcie(k: &Karta, pytanie: &str) -> Option<Option<usize>> {
+pub fn na_karcie(k: &Karta, pytanie: &str, imiona: &[String]) -> Option<Option<usize>> {
     let pytanie = czyste(pytanie);
     let wszystkie: Vec<&Pytanie> = k.pytania.iter().chain(&k.dawne).collect();
     if let Some(i) = wszystkie
@@ -194,9 +219,9 @@ pub fn na_karcie(k: &Karta, pytanie: &str) -> Option<Option<usize>> {
         .collect::<Vec<_>>()
         .join(" ");
     // „Brand kit Tradera” i „Brand kit Translatora” różni tylko nazwa, a reszta zdania jest ta sama
-    let czyje = agenci(naglowek(&pytanie).unwrap_or_default());
-    let na_opisie = agenci(&opis);
-    if !czyje.is_empty() && !czyje.iter().any(|n| na_opisie.iter().any(|o| ta_sama_nazwa(n, o))) {
+    let czyje = agenci(naglowek(&pytanie).unwrap_or_default(), imiona);
+    let na_opisie = agenci(&opis, imiona);
+    if !czyje.is_empty() && !czyje.iter().any(|n| na_opisie.contains(n)) {
         return None;
     }
     let nazwy = naglowek(&pytanie)
@@ -206,9 +231,20 @@ pub fn na_karcie(k: &Karta, pytanie: &str) -> Option<Option<usize>> {
     if !Znany::nowy(&opis).mowi_o(&nazwy, &slowa_od(&pytanie, 4), &fakty_w(&pytanie)) {
         return None;
     }
-    let slowa = rdzenie(&pytanie);
+    Some(najblizsze(k, &pytanie))
+}
+
+/// Pytanie karty (`pytania`, potem `dawne`) najbliższe temu z raportu, gdy wiadomo, że to jego karta.
+pub fn najblizsze(k: &Karta, pytanie: &str) -> Option<usize> {
+    let slowa = rdzenie(pytanie);
     let bliskie = |p: &Pytanie| podobienstwo(&slowa, &rdzenie(&p.t.pl));
-    Some((0..wszystkie.len()).max_by(|a, b| bliskie(wszystkie[*a]).total_cmp(&bliskie(wszystkie[*b]))))
+    k.pytania
+        .iter()
+        .chain(&k.dawne)
+        .map(bliskie)
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
 }
 
 /// „1 mln słów” na karcie, gdy raport mówi o 1 mln tokenów: karta ma mówić to, co raport.
@@ -255,6 +291,18 @@ pub fn popraw_jednostki(k: &mut Karta, zrodla: &[&str]) {
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    fn flota() -> Vec<String> {
+        imiona_agentow([
+            "Jarvo",
+            "jarvo-hacker",
+            "steveJOBS",
+            "TRADER",
+            "Translator",
+            "jarvo-web",
+            "Próba silników",
+        ])
+    }
 
     fn wpis(tekst: &str) -> Wpis {
         Wpis {
@@ -316,7 +364,11 @@ mod testy {
                 true,
             ),
         ] {
-            assert_eq!(rozstrzyga(zlecenie, agent, pytanie), tak, "{zlecenie} / {pytanie}");
+            assert_eq!(
+                rozstrzyga(zlecenie, agent, pytanie, &flota()),
+                tak,
+                "{zlecenie} / {pytanie}"
+            );
         }
     }
 
@@ -352,10 +404,22 @@ mod testy {
             ("Higgsfield: z jakiego konta X publikować?", true, "dane"),
             ("Podaj lata doświadczenia i miasto. Bez tego nie ruszę.", true, "dane"),
             ("Czy wysłać szkic do ALBERT?", false, "cel"),
+            ("Should we build both, or focus on Solana?", true, "cel"),
+            ("Zoo: do we build it over Christmas or drop it?", false, "cel"),
             ("Fireworks: przejdziesz captchę, żeby zapis ruszył?", false, "reka"),
         ] {
             let p = &k(t).pytania[0];
             assert_eq!((p.dane, p.powod.as_str()), (dane, powod), "{t}");
+        }
+        for (t, radzi) in [
+            (
+                "Brand kit: approve it as final? I recommend yes, the agent needs it.",
+                Some("tak"),
+            ),
+            ("Ads: raise the budget? Recommendation: no.", Some("nie")),
+            ("Site: publish it? I recommend no changes before Monday.", None),
+        ] {
+            assert_eq!(k(t).pytania[0].radzi.as_deref(), radzi, "{t}");
         }
     }
 
@@ -382,21 +446,44 @@ mod testy {
         assert_eq!(
             na_karcie(
                 &karta,
-                "OOBE (submisja 23:59): fundujemy portfel agenta (min. 20 USDC) czy odpuszczamy?"
+                "OOBE (submisja 23:59): fundujemy portfel agenta (min. 20 USDC) czy odpuszczamy?",
+                &flota()
             ),
             Some(Some(1))
         );
         assert_eq!(
-            na_karcie(&karta, "Terminal 3 (submisja 16:59): budujemy czy odpuszczamy?"),
+            na_karcie(
+                &karta,
+                "Terminal 3 (submisja 16:59): budujemy czy odpuszczamy?",
+                &flota()
+            ),
             None
         );
         let swoja = "Brand kit Translatora: zatwierdzić jako wiążący? Pliki leżą w /home/x.";
         assert_eq!(
-            na_karcie(&karta_z_pytania(&wpis(swoja), swoja, 0.0), swoja),
+            na_karcie(&karta_z_pytania(&wpis(swoja), swoja, 0.0), swoja, &flota()),
             Some(Some(0))
         );
         let cudza = "Brand kit Tradera: zatwierdzić jako wiążący? Pliki leżą w /home/x.";
-        assert_eq!(na_karcie(&karta_z_pytania(&wpis(swoja), swoja, 0.0), cudza), None);
+        assert_eq!(
+            na_karcie(&karta_z_pytania(&wpis(swoja), swoja, 0.0), cudza, &flota()),
+            None
+        );
+        // agent, którego nie ma w tym repozytorium, z cudzej instalacji
+        let (kucharz, piekarz) = (
+            "Menu Kucharza: zatwierdzić jako wiążące? Pliki leżą w /home/x.",
+            "Menu Piekarza: zatwierdzić jako wiążące? Pliki leżą w /home/x.",
+        );
+        let obca = imiona_agentow(["jarvo-kucharz", "Piekarz"]);
+        assert_eq!(
+            na_karcie(&karta_z_pytania(&wpis(kucharz), kucharz, 0.0), piekarz, &obca),
+            None
+        );
+        assert!(zdanie_o_pytaniu(
+            "Kucharz czeka, aż zatwierdzisz jego menu jako wiążące.",
+            "Menu Kucharza: zatwierdzić menu jako wiążące?",
+            &obca
+        ));
         let epoch = "Epoch AI Researcher (59e3): formularz wymaga Twojego dokumentu Google Doc i linku.";
         let karta = Karta {
             tytul: t("steveJOBS pyta o dokument Epoch AI"),
@@ -406,7 +493,7 @@ mod testy {
             }],
             ..Karta::default()
         };
-        assert_eq!(na_karcie(&karta, epoch), Some(Some(0)));
+        assert_eq!(na_karcie(&karta, epoch, &flota()), Some(Some(0)));
     }
 
     #[test]
@@ -417,11 +504,12 @@ mod testy {
             )
         };
         let zdanie = "Bez Twojego zatwierdzenia Trader traktuje swój wygląd marki jako szkic.";
-        assert!(zdanie_o_pytaniu(zdanie, &pytanie("Trader")));
-        assert!(!zdanie_o_pytaniu(zdanie, &pytanie("Translator")));
+        assert!(zdanie_o_pytaniu(zdanie, &pytanie("Trader"), &flota()));
+        assert!(!zdanie_o_pytaniu(zdanie, &pytanie("Translator"), &flota()));
         assert!(!zdanie_o_pytaniu(
             "Trader i Translator mają gotowe zestawy marki.",
-            &pytanie("Trader")
+            &pytanie("Trader"),
+            &flota()
         ));
     }
 

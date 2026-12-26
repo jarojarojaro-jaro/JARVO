@@ -17,7 +17,10 @@ use serde_json::Value;
 mod pytania;
 mod rezygnacja;
 
-pub use pytania::{karta_z_pytania, na_karcie, popraw_jednostki, prosi, rozstrzyga, termin_pytania, zdanie_o_pytaniu};
+pub use pytania::{
+    imiona_agentow, karta_z_pytania, na_karcie, najblizsze, popraw_jednostki, prosi, rozstrzyga, termin_pytania,
+    zdanie_o_pytaniu,
+};
 
 pub use rezygnacja::cos_odpuszcza;
 use rezygnacja::odpuszcza;
@@ -179,7 +182,8 @@ pub struct Karta {
     pub link: Option<String>,
     /// Agent, do którego idzie odpowiedź.
     pub profil: String,
-    /// Wszystkie wpisy sprawy, od najstarszego.
+    /// Wszystkie wpisy sprawy, od najstarszego. Migawki z pierwszych zapisanych briefów nie mają tego pola.
+    #[serde(default)]
     pub zrodla: Vec<String>,
     /// Prace, które ruszyły po jego odpowiedziach.
     #[serde(default)]

@@ -893,12 +893,9 @@ impl Archiwum {
         Ok(do_odczytu(&self.plik)?)
     }
 
-    /// Lista dla widoku: sprawy według miejsca, od najważniejszej. Wszystko z jednej migawki.
+    /// Lista dla widoku: sprawy według miejsca, od najważniejszej. Wszystko z jednej migawki, bez zapisu: brief układa pętla
+    /// redaktora i pierwszy krok właściciela.
     pub(super) fn aktualizacje(&self) -> Result<Value, BladArchiwum> {
-        // zajęta baza nie zabiera listy: brief zapisze następny odczyt albo pętla redaktora
-        if let Err(e) = self.zapisz_brief() {
-            log_hq!("jarvo-hq: brief niezapisany: {e}");
-        }
         let teraz = self.zegar();
         let polaczenie = self.do_czytania()?;
         let db = &*polaczenie.unchecked_transaction()?;
@@ -1708,8 +1705,18 @@ mod testy {
                 .unwrap()
         }
 
+        /// Lista po obiegu pętli redaktora, z całym briefem, jak po jego otwarciu.
+        pub(super) fn lista(&self) -> Value {
+            self.a.zapisz_brief().unwrap();
+            let mut l = self.a.aktualizacje().unwrap();
+            if let Some(dzien) = l["brief"]["dzien"].as_str().map(str::to_owned) {
+                l["brief"] = self.a.brief_z_dnia(&dzien).unwrap().unwrap();
+            }
+            l
+        }
+
         fn grupa(&self, nazwa: &str) -> Vec<Value> {
-            self.a.aktualizacje().unwrap()[nazwa].as_array().unwrap().clone()
+            self.lista()[nazwa].as_array().unwrap().clone()
         }
 
         /// Odpowiedź z widoku na pytanie o tym numerze.
@@ -2227,7 +2234,7 @@ mod testy {
                 if brief {
                     p.a.krok_briefu(None, 0, false).unwrap();
                 } else {
-                    p.a.aktualizacje().unwrap();
+                    p.lista();
                 }
             });
             std::thread::sleep(Duration::from_millis(300));
