@@ -28,6 +28,7 @@ use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_aplikacje::{self, ID_RE, POLE, STRONA_MAKS, TEKST_MAKS, py_int};
 use jarvo_logika_panelu::hq_hq_core;
 use regex::{Regex, RegexBuilder};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 const LIMIT_S: i64 = 20;
@@ -90,13 +91,69 @@ fn odpowiedz_bledu(blad: BladA) -> Response {
     }
 }
 
-/// JSON z polecenia aplikacji; `None`: to nie JSON. `NaN` i nieskończoności panel nie umie oddać dalej.
+/// Tyle poziomów JSON-a z polecenia przyjmuje panel, tak jak `json.loads`. W wydaniu odczyt i kopia takiej wartości
+/// zajmują do 1 MB z 2 MB stosu wątku.
+const GLEBOKOSC_MAKS: usize = 1001;
+
+/// JSON z polecenia aplikacji; `None`: to nie JSON. `NaN` i nieskończoności są w nim znacznikami `cialo::NIEFINIT`.
 fn json_polecenia(tekst: &str) -> Result<Option<Value>, BladA> {
-    match serde_json::from_str(tekst) {
-        Ok(v) => Ok(Some(v)),
-        Err(_) if cialo::parsuj_json(tekst.as_bytes()).is_some() => Err(BladA::Wewnetrzny),
-        Err(_) => Ok(None),
+    let mut czytnik = serde_json::Deserializer::from_str(tekst);
+    czytnik.disable_recursion_limit();
+    if glebokosc(tekst) > GLEBOKOSC_MAKS {
+        return Err(BladA::Wewnetrzny);
     }
+    if let Ok(v) = Value::deserialize(&mut czytnik)
+        && czytnik.end().is_ok()
+    {
+        return Ok(Some(v));
+    }
+    let tekst = cialo::zamien_niefinity(tekst, |token| match token {
+        "NaN" => r#"{"\u0000jarvo_niefinit":"nan"}"#,
+        "Infinity" => r#"{"\u0000jarvo_niefinit":"inf"}"#,
+        _ => r#"{"\u0000jarvo_niefinit":"-inf"}"#,
+    });
+    let mut czytnik = serde_json::Deserializer::from_str(&tekst);
+    czytnik.disable_recursion_limit();
+    Ok(Value::deserialize(&mut czytnik).ok().filter(|_| czytnik.end().is_ok()))
+}
+
+fn glebokosc(json: &str) -> usize {
+    let (mut teraz, mut maks) = (0usize, 0usize);
+    let (mut w_napisie, mut po_ukosniku) = (false, false);
+    for b in json.bytes() {
+        match b {
+            _ if po_ukosniku => po_ukosniku = false,
+            b'\\' if w_napisie => po_ukosniku = true,
+            b'"' => w_napisie = !w_napisie,
+            b'[' | b'{' if !w_napisie => {
+                teraz += 1;
+                maks = maks.max(teraz);
+            }
+            b']' | b'}' if !w_napisie => teraz = teraz.saturating_sub(1),
+            _ => {}
+        }
+    }
+    maks
+}
+
+fn niefinit(v: &Value) -> Option<&str> {
+    v.as_object()
+        .filter(|m| m.len() == 1)
+        .and_then(|m| m.get(cialo::NIEFINIT)?.as_str())
+}
+
+/// Wartość, którą da się oddać w JSON-ie: bez `NaN`, nieskończoności i liczb poza zakresem.
+fn skonczona(v: &Value) -> bool {
+    match v {
+        Value::Number(n) => n.as_f64().is_some() || !n.to_string().contains(['.', 'e', 'E']),
+        Value::Array(a) => a.iter().all(skonczona),
+        Value::Object(o) => niefinit(v).is_none() && o.values().all(skonczona),
+        _ => true,
+    }
+}
+
+fn do_oddania(v: Value) -> Result<Value, BladA> {
+    if skonczona(&v) { Ok(v) } else { Err(BladA::Wewnetrzny) }
 }
 
 // ----------------------------------------------------------------------------------------------- aplikacje
@@ -646,7 +703,7 @@ async fn dane(stan: Arc<Aplikacje>, agent: String, zrodlo: String) -> Result<Val
         return Err(zly_json());
     }
     let tekst = std::str::from_utf8(&out).map_err(|_| zly_json())?;
-    json_polecenia(tekst)?.ok_or_else(zly_json)
+    do_oddania(json_polecenia(tekst)?.ok_or_else(zly_json)?)
 }
 
 async fn akcja(
@@ -782,7 +839,7 @@ async fn most_akcja(
     let r = akcja(stan.clone(), agent.clone(), akcja_id, tekst).await?;
     let z_wyniku = r.wynik.as_ref().and_then(|w| w.get("stan"));
     let stan_j = match z_wyniku.or_else(|| r.dane.get(&stan_id)) {
-        Some(v) => v.clone(),
+        Some(v) => do_oddania(v.clone())?,
         None => dane(stan, agent, stan_id).await?,
     };
     Ok((r, stan_j))
@@ -791,23 +848,27 @@ async fn most_akcja(
 async fn most_wpis(stan: Arc<Aplikacje>, agent: String, tekst: Option<String>) -> Result<Value, BladA> {
     let t = tekst_pola(tekst.as_deref())?;
     let (r, stan_j) = most_akcja(stan, agent, "wpis", Some(t.clone())).await?;
+    odpowiedz_wpisu(r.wynik.unwrap_or_default(), stan_j, t)
+}
+
+fn odpowiedz_wpisu(w: Value, stan_j: Value, t: String) -> Result<Value, BladA> {
+    let napis = |v: &Value| niefinit(v).map_or_else(|| tekst_pythona(v), str::to_owned);
     let pole = |mapa: &Value, klucz: &str| mapa.get(klucz).filter(|v| prawdziwa(v)).cloned();
-    let w = r.wynik.unwrap_or_default();
     let (mut zapisane, mut nier) = (vec![t], Vec::new());
     if let Some(Value::Array(lista)) = w.get("wpisy") {
         zapisane = lista
             .iter()
             .map(|x| match x {
-                Value::Object(_) => pole(x, "opis")
+                Value::Object(_) if niefinit(x).is_none() => pole(x, "opis")
                     .or_else(|| pole(x, "rodzaj"))
-                    .map(|v| tekst_pythona(&v))
+                    .map(|v| napis(&v))
                     .unwrap_or_default(),
-                _ => tekst_pythona(x),
+                _ => napis(x),
             })
             .collect();
         nier = match pole(&w, "nierozpoznane") {
             None => Vec::new(),
-            Some(Value::Array(a)) => a.iter().map(tekst_pythona).collect(),
+            Some(Value::Array(a)) => a.iter().map(napis).collect(),
             Some(Value::String(s)) => s.chars().map(String::from).collect(),
             Some(Value::Object(o)) => o.keys().cloned().collect(),
             Some(_) => return Err(BladA::Wewnetrzny),
@@ -817,7 +878,7 @@ async fn most_wpis(stan: Arc<Aplikacje>, agent: String, tekst: Option<String>) -
     zapisane.retain(|x| !x.is_empty());
     let mut out = json!({"stan": stan_j, "zapisane": zapisane, "nierozpoznane": nier});
     if let Some(uw) = pole(&w, "uwaga") {
-        let uwaga: String = system::py_strip(&tekst_pythona(&uw)).chars().take(300).collect();
+        let uwaga: String = system::py_strip(&napis(&uw)).chars().take(300).collect();
         if !uwaga.is_empty() {
             out["uwaga"] = Value::String(uwaga);
         }
@@ -1005,7 +1066,8 @@ async fn trasa_akcja(State(stan): State<Arc<Aplikacje>>, request: Request) -> Re
         Err(odp) => return odp,
     };
     match akcja(stan, agent, akcja_id, tekst).await {
-        Ok(r) => crate::odpowiedz_json(200, &wynik_j(r)),
+        Ok(r) if r.wynik.as_ref().is_none_or(skonczona) => crate::odpowiedz_json(200, &wynik_j(r)),
+        Ok(_) => blad_wewnetrzny(),
         Err(b) => odpowiedz_bledu(b),
     }
 }
@@ -1103,4 +1165,55 @@ pub(crate) fn router(home: PathBuf) -> Router {
         .route("/aplikacje/{agent}/most/wpis", post(trasa_most_wpis))
         .route("/aplikacje/{agent}/most/cofnij", post(trasa_most_cofnij))
         .with_state(stan)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    fn wczytany(tekst: &str) -> Option<Value> {
+        json_polecenia(tekst).ok().unwrap()
+    }
+
+    #[test]
+    fn glebokie_dane_aplikacji_dochodza_do_tysiaca_poziomow() {
+        // bez optymalizacji jeden poziom zajmuje na stosie kilka razy więcej niż w wydaniu
+        let proba = || {
+            for n in [200, 1000] {
+                let tekst = format!("{}\"[\\\"{{\"{}", "[".repeat(n), "]".repeat(n));
+                let v = do_oddania(wczytany(&tekst).unwrap()).ok().unwrap();
+                assert_eq!(serde_json::to_string(&v).unwrap(), tekst);
+            }
+        };
+        let watek = std::thread::Builder::new().stack_size(64 << 20).spawn(proba);
+        watek.unwrap().join().unwrap();
+        let za_glebokie = "[".repeat(1002) + &"]".repeat(1002);
+        assert!(matches!(json_polecenia(&za_glebokie), Err(BladA::Wewnetrzny)));
+    }
+
+    #[test]
+    fn nan_w_wyniku_akcji_nie_przeszkadza_mostowi() {
+        let w = wczytany(
+            r#"{"stan": {"a": 1.50}, "srednia": NaN, "wpisy": [{"opis": "kawa"}, NaN, 1.50], "nierozpoznane": [-Infinity], "uwaga": Infinity}"#,
+        )
+        .unwrap();
+        assert!(!skonczona(&w), "trasa akcji oddaje cały wynik, więc dalej odmawia");
+        let stan = do_oddania(w["stan"].clone()).ok().unwrap();
+        assert_eq!(
+            odpowiedz_wpisu(w, stan, "kawa".to_owned()).ok().unwrap(),
+            json!({"stan": {"a": serde_json::from_str::<Value>("1.50").unwrap()}, "zapisane": ["kawa", "nan", "1.5"],
+                "nierozpoznane": ["-inf"], "uwaga": "inf"})
+        );
+        for zly in [r#"{"a": [NaN]}"#, "1e400", "[-Infinity]"] {
+            assert!(do_oddania(wczytany(zly).unwrap()).is_err(), "{zly}");
+        }
+        for (dobry, bez) in [("12.50", "12.50"), ("-0", "-0"), ("NaNa", ""), ("{} {}", ""), ("", "")] {
+            assert_eq!(
+                wczytany(dobry).map_or_else(String::new, |v| v.to_string()),
+                bez,
+                "{dobry}"
+            );
+        }
+        assert!(skonczona(&wczytany(&"9".repeat(400)).unwrap()));
+    }
 }
