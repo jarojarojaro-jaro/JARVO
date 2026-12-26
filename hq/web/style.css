@@ -2783,7 +2783,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-rap:not(.j-osf) > .j-rap-tresc, .j-brief-tresc { scrollbar-gutter: auto; }
   .j-rap:not(.j-osf) > .j-rap-tresc::-webkit-scrollbar, .j-brief-tresc::-webkit-scrollbar { display: none; }
 }
-.j-rap.is-historia .j-rap-uklad { max-width: 1160px; margin: 0 auto; padding: 8px 0 24px; gap: 16px; }
+.j-rap.is-historia .j-rap-uklad { grid-template-columns: minmax(0, 1fr) 328px; max-width: 1192px; margin: 0 auto; padding: 8px 0 24px; gap: 16px; }
 .j-rap-glowna { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .j-rap-wpisy { margin: 28px 0 10px; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-rap-nawig { align-self: stretch; display: flex; align-items: stretch; box-shadow: inset 2px 0 0 var(--j-rowek); }
@@ -2820,6 +2820,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   font: 600 12.5px/18px var(--j-font-mono); letter-spacing: .06em; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia-2); }
 .j-rap-f:hover { background: var(--j-tlo-3); }
 .j-rap-f.is-aktywny, .j-rap-f[aria-pressed="true"] { background: var(--j-akcent); color: var(--j-akcent-na); font-weight: 700; box-shadow: none; }
+.j-rap-f.is-techniczny { color: var(--j-tekst-2); font-weight: 500; }
 .j-rap-kropka { flex: none; width: 8px; height: 8px; background: var(--j-rap-kolor, var(--j-tekst-2)); }
 .j-rap-f.is-aktywny .j-rap-kropka { box-shadow: 0 0 0 1px var(--j-akcent-na); }
 .j-rap-kropka.is-wszystkie { background: conic-gradient(currentColor 0 0) 0 0 / 3px 3px no-repeat, conic-gradient(currentColor 0 0) 5px 0 / 3px 3px no-repeat,
@@ -2971,13 +2972,19 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* dzień z briefem: ✓ przejrzany, pełny kwadrat nieprzejrzany; ten sam znak w opisie pod siatką */
 .j-kal-brief { display: grid; place-items: center; width: 12px; height: 12px; color: var(--j-tekst-2); }
 .j-kal-brief.is-nie::before { content: ""; width: 8px; height: 8px; background: var(--j-link); }
-.j-kal-d > .j-kal-brief { position: absolute; top: 3px; right: calc(50% + 7px); }
+.j-kal-brief.is-arch::before { content: ""; width: 8px; height: 8px; box-shadow: inset 0 0 0 1.5px var(--j-tekst-2); }
+.j-kal-brief.is-blad::before { content: ""; width: 5px; height: 5px; background: var(--j-uwaga); }
+.j-kal-d > .j-kal-brief { position: absolute; top: 2px; left: 1px; }
 .j-kal-d.is-wybrany > .j-kal-brief { color: inherit; }
 .j-kal-d.is-wybrany > .j-kal-brief.is-nie::before { background: currentColor; }
+.j-kal-d.is-wybrany > .j-kal-brief.is-arch::before { box-shadow: inset 0 0 0 1.5px currentColor; }
+.j-kal-opis .j-kal-kropki { justify-content: center; align-items: center; }
+.j-kal-opis .j-kal-kropki b { background: var(--j-tekst-2); }
+.j-kal-opis .j-kal-kropki b + b { background: var(--j-link); }
 .j-kal-opis { display: grid; grid-template-columns: 12px minmax(0, 1fr); align-items: center; gap: 4px 8px; margin: 8px 8px 4px; font: 400 12px/18px var(--j-font-ui); color: var(--j-tekst-2); }
 .j-kal-d.is-blad::after { content: ""; position: absolute; top: 3px; right: 4px; width: 5px; height: 5px; background: var(--j-uwaga); }
 @container app (max-width: 1023px) {
-  .j-rap-uklad { grid-template-columns: minmax(0, 1fr) 248px; }
+  .j-osf .j-rap-uklad { grid-template-columns: minmax(0, 1fr) 248px; }
 }
 @container app (max-width: 760px) {
   .j-rap { gap: 0; }
@@ -3030,7 +3037,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-brief-tresc > div { padding: 14px 12px 20px; }
 .j-brief-agent, .j-brief-gl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .j-brief-kto { display: flex; align-items: center; gap: 12px; }
-.jarvo-app .j-brief h2:focus { outline: none; box-shadow: none; }
+.jarvo-app .j-brief h2:is(:focus, :focus-visible) { outline: none !important; box-shadow: none; }   /* fokus z kodu przy zmianie ekranu */
 .j-brief-kto h2, .j-brief-fin h2 { margin: 0; font: 650 22px/28px var(--j-font-ui); color: var(--j-tekst); outline: none; }
 .j-brief-kto p { margin: 0; font: 400 14px/20px var(--j-font-ui); color: var(--j-tekst-2); }
 .jarvo-app :is(.j-brief, .j-brief-dzien) :is(.j-akt-kto, .j-akt.is-w_toku > header) { display: none; }
@@ -3059,6 +3066,27 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-brief-rap-c { display: inline-flex; align-items: center; gap: 6px; font: 500 13px/20px var(--j-font-ui); color: var(--j-link); }
 .j-brief-rap-c .j-i { transition: transform .24s var(--j-ease); }
 .j-brief-rap details[open] .j-brief-rap-c .j-i { transform: rotate(180deg); }
+.j-brief-rap details:not([open]) .j-brief-rap-c span + span, .j-brief-rap details[open] .j-brief-rap-c span:first-child { display: none; }
+.j-brief-rap > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.j-brief-rap-t ul { margin: 0 14px 14px; padding-left: 18px; font: 400 15px/22px var(--j-font-ui); color: var(--j-tresc); }
+.j-brief-not { margin: 0 14px 6px; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
+.j-brief-cale .j-brief-not { margin-inline: 0; }
+/* pytania z raportu: otwarte z przyciskami, rozstrzygnięte z wynikiem */
+.j-brief-czeka, .j-brief-los { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 14px; background: var(--j-tlo-karta); }
+.j-brief-czeka { box-shadow: inset 4px 0 0 var(--j-uwaga), inset 0 0 0 1px var(--j-linia); padding-left: 18px; }
+.j-brief-los { box-shadow: inset 4px 0 0 var(--j-wolny), inset 0 0 0 1px var(--j-linia); padding-left: 18px; }
+.j-brief-los.is-bez { box-shadow: inset 4px 0 0 var(--j-tekst-2), inset 0 0 0 1px var(--j-linia); }
+.j-brief-czeka > div { display: grid; gap: 6px; }
+.j-brief-czeka h3, .j-brief-los h3 { margin: 0; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
+.j-brief-los ul, .j-brief-gl .j-brief-los ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.j-brief-los li p { margin: 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tresc); overflow-wrap: anywhere; }
+.j-brief-los li .j-brief-los-k { display: flex; align-items: center; gap: 6px; font-weight: 500; color: var(--j-tekst); }
+.j-brief-los-k .j-i { flex: none; color: var(--j-wolny); }
+.j-brief-los li .j-brief-zasada { font-size: 13.5px; line-height: 20px; color: var(--j-tekst-2); }
+.j-oryg { font: 400 12.5px/18px var(--j-font-ui); letter-spacing: 0; text-transform: none; color: var(--j-tekst-2); }
+.jarvo-app :is(h2, h3) > .j-oryg { margin-left: 10px; }
+.j-brief-sami > .j-oryg { display: block; padding: 0 14px 6px; }
+.j-akt-laduje { display: grid; place-items: center; margin: 0; min-height: 60cqh; color: var(--j-tekst-2); }
 .j-brief-rap .j-rap-r-t { padding: 4px 14px 8px; }
 .j-brief-sami summary { display: flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 10px 14px; list-style: none; cursor: pointer; }
 .j-brief-sami summary b { font: 500 15px/22px var(--j-font-ui); color: var(--j-tekst); }

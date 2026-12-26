@@ -2161,15 +2161,17 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   z każdym wpisem: `sprawa`, `powtorka`, `zlecenie`, `reszta`), `zlecenia`, `wyciszone`, `briefy`, `briefy_odpowiedzi`, `prace`. Trasy: `GET /aktualizacje` (`{w_toku, wierzch, dawno,
   odlozone, zalatwione, zlecone, ulozone_at, dzis, brief, nieprzejrzane, na_rano}`), `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}` (`{akcja: odpowiedz | odloz |
   zalatwione | przywroc | wycisz, …}`; `odpowiedz` podaje treść pytań, a gdy karta ich już nie ma, jest 409; `wiadomosc: {watek, tekst}` z `klucz` idzie najpierw do agenta), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
-- **Historia** (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`, bez dnia ostatni dzień z wpisami): na górze
+- **Historia** (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`, bez dnia ostatni dzień z briefem): na górze
   sekcja „Brief dnia” (niżej), pod nią wpisy dnia jako zwinięte streszczenia, najnowszy każdego agenta na wierzchu, reszta
   pod „+N wcześniejszych”, powtórki zwinięte na dole, nad nimi filtr agentów. Kalendarz miesiąca stoi z boku jak w Osi
-  floty, a na telefonie otwiera go data w nagłówku; dzień z briefem ma w nim znak ✓ (przejrzany) albo pełny kwadrat
-  (nieprzejrzany). ‹ › skaczą po dniach z wpisami (←/→ poza polami tekstowymi, menu i oknami). Od 1360 px okna wpisy
+  floty, a na telefonie otwiera go data w nagłówku; dzień z briefem ma w nim znak ✓ (przejrzany), pełny kwadrat
+  (nieprzejrzany) albo pusty (brief z archiwum raportów, sprzed tabeli `briefy`); legenda pod miesiącem opisuje każdy znak. ‹ › skaczą po dniach z wpisami (←/→ poza polami tekstowymi, menu i oknami). Od 1360 px okna wpisy
   mają listę po lewej i pełną treść wybranego po prawej. „Odpowiedz”
   otwiera rozmowę agenta z cytatem w polu („> Odpowiadam na „<AGENT>” <numer briefu> (<czas>)”). Obejrzany dzień bez
   filtra przesuwa znacznik przeczytanych. Nazwy kart i filtrów to nazwy agentów wersalikami, u Jarva `PORANNY BRIEF`
-  dla porannego briefu i `JARVO` dla reszty.
+  dla porannego briefu i `JARVO` dla reszty; po angielsku `MORNING BRIEF` i krótkie nazwy agentów (`nazwa_en` do dwukropka).
+  Wpisy `praca` rozmówców z zapleczem omp (Operator, Kernel) mają osobny filtr „prace w tle” na końcu: bez niego nie ma ich
+  w dniu, w liczbie wpisów, na liście ani w briefie. Treść w innym języku niż panel ma dopisek „Oryginał po polsku”.
 - **Konwencja rutyn** (`shared/protocol/kontrakt-zlecenia.md` p. 18, w SOUL każdego agenta, też z nakładki): raport
   rutyny kończy się w formacie `SEDNO:` jednym zdaniem, potem najwyżej 3 punkty `• etykieta: wartość`, potem pytania do
   właściciela, jeśli są. `jarvo skrypt briefy` nie bierze linii bloku za nagłówek decyzji.
@@ -2190,7 +2192,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
 - **Trasy Historii**: `GET /raporty?rodzaj=&od=&przed=&limit=` (raport z polami streszczenia, `los` i `szczegoly`: treść
   bez bloku SEDNO i bez sekcji decyzji, gdy różni się od `tekst`; z `od`: także `poprzedni`/`nastepny` = czas najbliższego
   raportu przed i po oknie dnia, w obrębie rodzaju), `GET /raporty/kalendarz?od=&do=` (okno ≤ 62 dni: wpisy
-  `{ts, rodzaj, nowy, blad}` bez treści, `briefy: [{dzien, przejrzany}]`, rodzaje, najnowszy), `POST /raporty/przeczytane {do}` (znacznik tylko rośnie);
+  `{ts, rodzaj, nowy, blad, techniczny}` bez treści, `briefy: [{dzien, przejrzany}]` (`null`: z archiwum raportów), `ostatni_brief`, rodzaje, najnowszy), `POST /raporty/przeczytane {do}` (znacznik tylko rośnie);
   GET tylko z karty panelu. `GET /app` ma `raporty: {nieprzeczytane, przeczytane_do}`; strumień: `raporty.nowe` (nowy
   raport) i `raporty.licznik` (z `lista: true` po zmianie listy: otwarte widoki wczytują się na nowo).
 - **Wyścigi**: sprawa, którą właściciel zmienił w czasie pracy modelu, zostaje tak, jak ją zostawił, a jej nowe wpisy
@@ -2200,7 +2202,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
 - **Poranny brief** (`hq/web/src/64-brief.js`, `raporty/redaktor/brief.rs`): rano wejście w Aktualizacje pokazuje Jarva
   z gazetą i „Gotowy na poranny brief?”, potem jednego agenta na ekran (jego karty z tymi samymi przyciskami co na
   liście i jego raporty do rozwinięcia w całości), na końcu główny brief Jarva z pełną treścią i „To wszystko na dziś”.
-  „Dalej”, przesunięcie palcem, strzałki i Enter; ostatnia odpowiedź na ekranie sama prowadzi dalej. Przejście dalej
+  „Dalej”, przesunięcie palcem, strzałki i Enter; po ostatniej odpowiedzi ekran czeka na „Dalej”, a „Cofnij” oddaje wpisany tekst do pola. Przejście dalej
   znaczy „przeczytane” dla wiadomości bez pytania; decyzja i awaria czekają na odpowiedź. „Pokaż jako listę” otwiera
   zwykłą listę, a po przejściu lista ma „Zobacz brief jeszcze raz”.
   - Gotowy jest przed 8:00 tylko wtedy, gdy przyszedł dzisiejszy główny brief (`jarvo-daily-brief`), nie brakuje
@@ -2209,9 +2211,16 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
     z treścią kart, numery raportów, główny brief, „cisi”, „brakuje”, krok i koniec. Do „Zaczynamy” skład idzie za nowymi
     raportami, a karty, które właściciel załatwił z listy, zostają; pierwszy krok go zamraża (`POST /aktualizacje/brief
     {dzien?, krok, koniec?}`). Nowy dzień dokłada wiersz i nie rusza starszych, więc brief czeka, aż właściciel go przejdzie.
+  - Pytania z raportów (`hq_redaktor/pytania.rs`): gdy redaktor nie zrobił z pytania karty, a agent nie rozstrzygnął go
+    według zasady i termin nie minął, układanie briefu zapisuje je jako zwykłą kartę, więc ma „Tak”, „Nie” albo „Podaj”
+    i liczy się wszędzie tak samo. Zapisany raport zostaje cały, a widok wyjmuje z niego sekcję decyzji i daje każde pytanie
+    z jego losem (`pytania[].stan`: `karta`, `agent`, `termin`, `notatka`, `bez`): otwarte stoją w głównym briefie pod
+    „Czeka na Ciebie”, reszta pod „Już rozstrzygnięte” (kto, kiedy, według której zasady i co zrobił).
+  - Zdanie na górze listy i „Odpowiedziałeś na N z M” liczą otwarte pytania, nie karty.
   - `GET /aktualizacje` daje `brief` (najnowszy) i `nieprzejrzane` (starsze dni bez „Gotowe”): na liście i pod gazetą stoi
     „Nieprzejrzane: 24.12, 23.12”, a data otwiera tamten brief (`#/aktualizacje/<dzień>/brief`).
-  - Archiwum: `GET /aktualizacje/brief/{dzien}` (`null`, gdy briefu nie było) z pełnymi raportami, odpowiedziami właściciela
+  - Archiwum: `GET /aktualizacje/brief/{dzien}` (`null`, gdy briefu nie było; dzień sprzed tabeli `briefy` składa się przy
+    odczycie z `jarvo-daily-brief` i raportów rutyn, ma `archiwum: true` i nie udaje kroków ani odpowiedzi) z pełnymi raportami, odpowiedziami właściciela
     (`briefy_odpowiedzi`: co i kiedy, przy każdym briefie, który o to pytał), tym, co agent zrobił potem, i pytaniami, które
     agenci rozstrzygnęli sami (`zlecenia`). Wynik skończonej pracy zostaje w `prace`, bo sesje agentów kiedyś znikają.
     Strona dnia w Historii zaczyna się od „Brief dnia” z tą treścią; „Przejdź jeszcze raz” pokazuje ją jako ekrany.

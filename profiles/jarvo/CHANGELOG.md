@@ -1,6 +1,13 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Każde pytanie z porannego briefu ma przyciski odpowiedzi, a te, które agenci rozstrzygnęli sami, pokazują, kto i kiedy to zrobił i według której Twojej zasady.
+- Po ostatniej odpowiedzi brief czeka na „Dalej”, a „Cofnij” oddaje wpisany tekst.
+- Skończone zadanie w Aktualizacjach pokazuje od razu wynik zamiast powtórzonego tytułu, a pełny tekst raportu jest w jednym miejscu.
+- Kalendarz Aktualizacji pokazuje też briefy sprzed zapisywania archiwum, od 9 listopada, i ma legendę każdego znaku.
+- Historia otwiera się na ostatnim briefie, a prace w tle Operatora i Kernela mają osobny filtr.
+- Po angielsku Aktualizacje używają krótkich nazw agentów i mówią, że raport jest po polsku.
+- Karty nie zamieniają już tokenów na „słowa”.
 - Każdy poranny brief zapisuje się od razu i czeka, aż go przejdziesz; starsze nieprzejrzane stoją na liście z datami.
 - Historia ma archiwum briefów: kalendarz oznacza dni z briefem, a strona dnia zaczyna się od „Brief dnia” z Twoimi odpowiedziami i tym, co agenci zrobili potem.
 - W briefie przeczytasz cały raport każdego agenta i pełny brief Jarva bez wychodzenia z ekranu.

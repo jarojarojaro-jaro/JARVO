@@ -21,7 +21,7 @@ Object.assign(SLOWNIK.pl, {
   "rap.dzien_pusto": "Tego dnia nikt nic nie napisał.", "rap.dzien_pusto_rodzaj": "Tego dnia ten agent nic nie napisał.",
   "rap.najnowsze": "Najnowsze", "rap.najnowsze_tip": "Ostatni dzień z wpisami",
   "rap.poprzedni": "Poprzedni dzień z wpisami (←)", "rap.nastepny": "Następny dzień z wpisami (→)",
-  "rap.kalendarz": "Kalendarz",
+  "rap.kalendarz": "Kalendarz", "rap.poranny": "PORANNY BRIEF", "rap.prace": "{kto}: prace w tle", "rap.kal_blad": "rutyna się nie udała", "rap.kal_wpisy": "wpisy, kolor to agent",
   "rap.w_dniu": { one: "{n} wpis", few: "{n} wpisy", many: "{n} wpisów", other: "{n} wpisu" },
   "rap.cytat": "Odpowiadam na",
   "rap.powtorki": { one: "{n} powtórka", few: "{n} powtórki", many: "{n} powtórek", other: "{n} powtórki" },
@@ -31,7 +31,7 @@ Object.assign(SLOWNIK.pl, {
   "rap.wczesniejsze_zwin": "Zwiń wcześniejsze",
   "rap.nowe": { one: "{n} nowy wpis", few: "{n} nowe wpisy", many: "{n} nowych wpisów", other: "{n} nowego wpisu" },
   "rap.historia": "Historia", "rap.historia_tip": "Wszystkie wpisy, dzień po dniu", "rap.lista_tip": "Wróć do listy",
-  "akt.n_decyzje": { one: "{n} sprawa czeka na Ciebie", few: "{n} sprawy czekają na Ciebie", many: "{n} spraw czeka na Ciebie", other: "{n} sprawy czeka na Ciebie" },
+  "akt.n_decyzje": { one: "{n} pytanie czeka na Ciebie", few: "{n} pytania czekają na Ciebie", many: "{n} pytań czeka na Ciebie", other: "{n} pytania czeka na Ciebie" },
   "akt.n_zepsute": { one: "{n} rzecz nie działa", few: "{n} rzeczy nie działają", many: "{n} rzeczy nie działa", other: "{n} rzeczy nie działa" },
   "akt.n_gotowe": { one: "{n} dobra wiadomość", few: "{n} dobre wiadomości", many: "{n} dobrych wiadomości", other: "{n} dobrej wiadomości" },
   "akt.n_w_toku": { one: "{n} rzecz się robi", few: "{n} rzeczy się robią", many: "{n} rzeczy się robi", other: "{n} rzeczy się robi" },
@@ -62,7 +62,7 @@ Object.assign(SLOWNIK.en, {
   "rap.dzien_pusto": "No posts on this day.", "rap.dzien_pusto_rodzaj": "No posts from this agent on this day.",
   "rap.najnowsze": "Latest", "rap.najnowsze_tip": "Last day with posts",
   "rap.poprzedni": "Previous day with posts (←)", "rap.nastepny": "Next day with posts (→)",
-  "rap.kalendarz": "Calendar",
+  "rap.kalendarz": "Calendar", "rap.poranny": "MORNING BRIEF", "rap.prace": "{kto}: background work", "rap.kal_blad": "a routine failed", "rap.kal_wpisy": "posts, colour means the agent",
   "rap.w_dniu": { one: "{n} post", other: "{n} posts" },
   "rap.cytat": "Replying to",
   "rap.powtorki": { one: "{n} repeat", other: "{n} repeats" },
@@ -72,7 +72,7 @@ Object.assign(SLOWNIK.en, {
   "rap.wczesniejsze_zwin": "Hide earlier",
   "rap.nowe": { one: "{n} new post", other: "{n} new posts" },
   "rap.historia": "History", "rap.historia_tip": "All posts, day by day", "rap.lista_tip": "Back to the list",
-  "akt.n_decyzje": { one: "{n} thing is waiting for you", other: "{n} things are waiting for you" },
+  "akt.n_decyzje": { one: "{n} question is waiting for you", other: "{n} questions are waiting for you" },
   "akt.n_zepsute": { one: "{n} thing is broken", other: "{n} things are broken" },
   "akt.n_gotowe": { one: "{n} piece of good news", other: "{n} pieces of good news" },
   "akt.n_w_toku": { one: "{n} thing in progress", other: "{n} things in progress" },
@@ -103,10 +103,14 @@ const PUNKTY_KARTY_MAKS = 3;
 const briefNajpierw = (lista, klucz) => lista.slice().sort((a, b) => (klucz(b) === RODZAJ_GLOWNY) - (klucz(a) === RODZAJ_GLOWNY));
 // krótka nazwa karty i rutyny: agent wersalikami (HACKER, STEVEJOBS, WORKOUT…), u Jarva „PORANNY BRIEF” dla briefu
 function nazwaRaportu(profil, rodzaj) {
-  if (rodzaj === RODZAJ_GLOWNY) return "PORANNY BRIEF";
+  if (rodzaj === RODZAJ_GLOWNY) return T("rap.poranny");
   const p = String(profil || "").trim().replace(/^jarvo-/, "");
   return (p || String(rodzaj || "JARVO")).toUpperCase();
 }
+// krótkie imię rozmówcy: po angielsku nazwa bywa z opisem („steveJOBS: remote work for the owner”)
+const imieRozmowcy = (r) => nazwaRozmowcy(r).split(":")[0].trim();
+// nazwa agenta wersalikami w Historii, w języku widoku; `techniczny`: końce prac pomocników sesji omp
+const etykietaAgenta = (profil, rodzaj, techniczny) => (rodzaj === RODZAJ_GLOWNY || profil === RODZAJ_GLOWNY ? T("rap.poranny") : techniczny ? T("rap.prace", { kto: imieAgenta(profil) }).toUpperCase() : imieAgenta(profil || rodzaj).toUpperCase());
 const kluczGrupy = (r) => (r.rodzaj === RODZAJ_GLOWNY ? RODZAJ_GLOWNY : r.profil || r.rodzaj);
 const maCalosc = (r) => Boolean(String(r.szczegoly ?? r.tekst ?? "").trim());
 
@@ -258,7 +262,8 @@ function grupyDnia(raporty) {
 function czesciLiczb(tekst) {
   const s = String(tekst ?? ""), out = [];
   let i = 0;
-  for (const m of s.matchAll(/[+-]?\d+(?:[.,:/]\d+)*%?/g)) {
+  // cyfry w środku słowa („Qwen4”, „w314-c2”) to nie liczby
+  for (const m of s.matchAll(/(?<![\p{L}\p{N}_-])[+-]?\d+(?:[.,:/]\d+)*%?(?![\p{L}\p{N}_-])/gu)) {
     if (m.index > i) out.push({ t: s.slice(i, m.index), liczba: false });
     out.push({ t: m[0], liczba: true });
     i = m.index + m[0].length;
@@ -277,7 +282,7 @@ function ZnakStanuRaportu({ r }) {
 }
 
 const NaglowekRaportu = ({ r, id }) => html`<header class="j-rap-r-g">
-  <h3 id=${id}>${r.profil || r.rodzaj ? nazwaRaportu(r.profil, r.rodzaj) : r.nazwa}</h3>
+  <h3 id=${id}>${r.profil || r.rodzaj ? etykietaAgenta(r.profil, r.rodzaj) : r.nazwa}</h3>
   <time datetime=${new Date(r.ts * 1000).toISOString()} title=${`${Czas.data(r.ts)}, ${Czas.godzina(r.ts)}`}>${Czas.godzina(r.ts)}</time>
   ${r.nowy && html`<span class="j-rap-nowy">${T("rap.nowy")}</span>`}
   <${ZnakStanuRaportu} r=${r}/>
@@ -308,7 +313,7 @@ function useKopiuj(tekst) {
 }
 
 const PrzyciskOdpowiedz = ({ r, rozmowca }) => rozmowca && html`<${Przycisk} rodzaj=${stanRaportu(r) === "decyzja" ? "glowny" : "zwykly"} ikona="turn" data-odpowiedz=""
-  etykieta=${T("rap.odpowiedz_tip", { kto: nazwaRozmowcy(rozmowca) })} onClick=${() => odpowiedzNaRaport(r, rozmowca)}>${T("rap.odpowiedz")}</${Przycisk}>`;
+  etykieta=${T("rap.odpowiedz_tip", { kto: imieRozmowcy(rozmowca) })} onClick=${() => odpowiedzNaRaport(r, rozmowca)}>${T("rap.odpowiedz")}</${Przycisk}>`;
 
 // Raport zwinięty (sedno, punkty, pytania przy decyzji); „Całość” rozwija treść w miejscu, a szeroko wybiera raport do
 // prawej kolumny. Starsze raporty tej rutyny z dnia pod „+N wcześniejszych”. React.memo: przełączenie kalendarza czy
@@ -346,7 +351,7 @@ const Raport = (React.memo || ((f) => f))(function RaportW({ r, rozmowca, kolor,
 function RaportPelny({ r, rozmowca, kolor }) {
   const kopiuj = useKopiuj(r.tekst);
   return html`<article class=${cx("j-rap-pelny", `is-${stanRaportu(r)}`)} style=${{ "--j-rap-kolor": kolor }} aria-labelledby="rap-pelny-tytul" aria-live="polite">
-    <${NaglowekRaportu} r=${r} id="rap-pelny-tytul"/>
+    <${NaglowekRaportu} r=${r} id="rap-pelny-tytul"/><${Oryginal} tekst=${r.tekst}/>
     <p class="j-rap-sedno">${r.sedno || nazwaRaportu(r.profil, r.rodzaj)}</p>
     <${Punkty} punkty=${r.punkty}/>
     <${Pytania} r=${r}/>
@@ -360,7 +365,7 @@ const tytulMiesiaca = (rok, miesiac) => formatDnia(isPL() ? "pl-PL" : "en-GB", {
   .format(new Date(rok, miesiac, 1)).replace(/^./, (z) => z.toUpperCase());
 
 // ------------------------------------------------------------------------------------------------- kalendarz
-// dzień z briefem: „tak” przejrzany (znak ✓), „nie” czeka (pełny kwadrat)
+// dzień z briefem: „tak” przejrzany (znak ✓), „nie” czeka (pełny kwadrat), „arch” sprzed zapisywania briefów (pusty kwadrat)
 const ZnakBriefu = ({ stan }) => html`<i class=${`j-kal-brief is-${stan}`} aria-hidden="true">${stan === "tak" && html`<${Ikona} n="check" r=${12}/>`}</i>`;
 // Bez własnych strzałek miesiąca (19.11 właściciel: „dwa sety strzałek, po co miesiące”): miesiąc kalendarza idzie
 // za wybranym dniem, a dni zmieniają ‹ › w nagłówku i ←/→; jedyne strzałki w widoku to te dzienne.
@@ -388,7 +393,8 @@ function Kalendarz({ miesiac, wybrany, dni, briefy, rodzaj, idzDo, dzis, kolory 
         </button>`;
       })}
     </div>
-    <p class="j-kal-opis"><${ZnakBriefu} stan="nie"/>${T("brief.kal_nie")}<${ZnakBriefu} stan="tak"/>${T("brief.kal_tak")}</p>
+    <p class="j-kal-opis">${["nie", "tak", "arch"].map((x) => html`<${ZnakBriefu} key=${x} stan=${x}/><span key=${`${x}-t`}>${T(`brief.kal_${x}`)}</span>`)}
+      <i class="j-kal-brief is-blad" aria-hidden="true"></i><span>${T("rap.kal_blad")}</span><i class="j-kal-kropki" aria-hidden="true"><b></b><b></b></i><span>${T("rap.kal_wpisy")}</span></p>
   </div>`;
 }
 
@@ -400,15 +406,15 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
     const el = ul.current && ul.current.querySelector('[aria-pressed="true"]');
     if (el && el.parentElement.offsetLeft) ul.current.scrollLeft = Math.max(0, el.parentElement.offsetLeft - 16);
   }, [rodzaj]);
-  const pozycja = (wartosc, nazwa) => {
+  const pozycja = (wartosc, nazwa, techniczny) => {
     const tu = (rodzaj || null) === wartosc;
     const cel = { widok: "aktualizacje", historia: true, dzien: !wartosc || rodzajeDnia.includes(wartosc) ? dzien : undefined, rodzaj: wartosc || undefined };
-    return html`<li key=${wartosc || "*"}><${Chip} wybrany=${tu} klasa=${cx("j-rap-f", tu && "is-aktywny")}
+    return html`<li key=${wartosc || "*"}><${Chip} wybrany=${tu} klasa=${cx("j-rap-f", tu && "is-aktywny", techniczny && "is-techniczny")}
       style=${wartosc ? { "--j-rap-kolor": kolory[wartosc] } : undefined} onClick=${() => Trasa.idz(cel)}>
       <i class=${cx("j-rap-kropka", !wartosc && "is-wszystkie")} aria-hidden="true"></i><span>${nazwa}</span></${Chip}></li>`;
   };
   return html`<nav class="j-rap-rodzaje" aria-label=${T("rap.filtr")}><ul ref=${ul}>
-    ${pozycja(null, T("rap.wszystkie"))}${rodzaje.map((x) => pozycja(x.rodzaj, x.nazwa))}</ul></nav>`;
+    ${pozycja(null, T("rap.wszystkie"))}${rodzaje.map((x) => pozycja(x.rodzaj, etykietaAgenta(x.rodzaj, x.rodzaj, x.techniczny), x.techniczny))}</ul></nav>`;
 }
 
 // ------------------------------------------------------------------------------------------------- lista (czyste)
@@ -432,7 +438,9 @@ const dniMiedzy = (a, b) => Math.round((granicyDnia(kluczDnia(b)).od - granicyDn
 // jedno zdanie na górę: „2 sprawy czekają na Ciebie, 1 rzecz nie działa.”
 function zdanieListy(d) {
   const ile = (r) => d.wierzch.filter((x) => x.rodzaj === r).length;
-  const cz = [["akt.n_gotowe", ile("gotowe")], ["akt.n_decyzje", ile("decyzja")], ["akt.n_w_toku", (d.w_toku || []).length], ["akt.n_zepsute", ile("zepsute")]].filter(([, n]) => n);
+  // każde otwarte pytanie, także na starszych kartach; fakty z jednej karty podaje się razem, więc to jedno
+  const pytania = [...d.wierzch, ...(d.dawno || [])].reduce((n, k) => n + razemAkt(k.pytania.map((p, i) => [p, i]).filter(([p]) => !p.odp && zyjePytanie(p))).length, 0);
+  const cz = [["akt.n_gotowe", ile("gotowe")], ["akt.n_decyzje", pytania], ["akt.n_w_toku", (d.w_toku || []).length], ["akt.n_zepsute", ile("zepsute")]].filter(([, n]) => n);
   const nic = !cz.some(([k]) => k === "akt.n_decyzje");
   return `${cz.length ? `${cz.map(([k, n]) => T(k, { n })).join(", ")}. ` : ""}${nic ? T("akt.nic") : ""}`.trim();
 }
@@ -512,7 +520,8 @@ const Odpowiedzi = (() => {
       wDrodze.set(klucz, { k, nry, odp, rozmowca, t: setTimeout(() => wyslij(klucz), CZAS_MS) });
       powiadom();
     },
-    cofnij(k, nry) { const klucz = kluczAkt(k, nry), w = wDrodze.get(klucz); if (!w || w.idzie) return; clearTimeout(w.t); wDrodze.delete(klucz); powiadom(); },
+    // „Cofnij” oddaje wpisaną odpowiedź do pola
+    cofnij(k, nry) { const klucz = kluczAkt(k, nry), w = wDrodze.get(klucz); if (!w || w.idzie) return; clearTimeout(w.t); wDrodze.delete(klucz); if (nry && w.odp !== "tak" && w.odp !== "nie") SzkiceAkt.set(klucz, w.odp); powiadom(); },
     sluchaj(f) { sluchacze.add(f); return () => sluchacze.delete(f); },
   };
 })();
@@ -550,7 +559,7 @@ function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
     ${nry.length > 1 ? html`<div id=${id} class="j-akt-razem"><p>${T("akt.podaj_razem")}</p><ul>${nry.map((i) => html`<li key=${i}>${jezykAkt(k.pytania[i])}</li>`)}</ul></div>`
       : html`<p id=${id}>${jezykAkt(p)}${termin && p.termin && !odp ? html` <span class="j-akt-termin">${terminAkt(p.termin)}</span>` : ""}</p>`}
     ${odp ? html`<p class=${cx("j-akt-odp", odp === "tak" && "is-tak")} role="status"><${Ikona} n=${odp === "tak" ? "check" : odp === "nie" ? "x" : "pen"} r=${16}/><b>${slowoAkt(p, odp)}</b>
-        ${rozmowca && html`<small>${T(wDrodze ? "akt.wysylam" : "akt.wyslane", { kto: nazwaRozmowcy(rozmowca) })}</small>`}
+        ${rozmowca && html`<small>${T(wDrodze ? "akt.wysylam" : "akt.wyslane", { kto: imieRozmowcy(rozmowca) })}</small>`}
         ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, nry)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
       : html`${potem && html`<p class="j-akt-potem">${T(p.dane ? "akt.po_podaniu" : p.powod === "reka" ? "akt.po_zrobieniu" : "akt.po_tak", { co: potem })}</p>`}
       ${p.link && html`<p class="j-akt-gdzie"><a href=${p.link} target="_blank" rel="noopener noreferrer">${T("akt.gdzie", { gdzie: p.link.replace(/^https?:\/\/(?:www\.)?([^/?#:]*).*$/, "$1") })}<${Ikona} n="ext" r=${14}/></a></p>`}
@@ -609,13 +618,14 @@ function useWLewo(onWLewo) {
   }];
 }
 
-// `wBriefie`: przejście dalej znaczy „przeczytane”, więc wiadomość bez pytania nie ma tego przycisku
+// `wBriefie`: przejście dalej znaczy „przeczytane”, więc wiadomość bez pytania nie ma tego przycisku, a pełny raport stoi
+// pod kartą zamiast pod „Źródło”. `cicha`: grupa zwinięta pod listą („odlozone” albo „zalatwione”)
 function KartaAkt({ k, rozmowca, cicha, nowosc, wBriefie }) {
   const [zrodla, setZrodla] = useState(false);
   const [menu, setMenu] = useState(null);
   const agent = useSklep((s) => s.agenci[k.profil]);
   const teraz = Date.now() / 1000, naprawa = Odpowiedzi.daj(k, null);
-  const kto = rozmowca ? nazwaRozmowcy(rozmowca) : nazwaRaportu(k.profil);
+  const kto = rozmowca ? imieRozmowcy(rozmowca) : nazwaRaportu(k.profil);
   const zmien = async (zmiana, tekst) => { await zmienSprawe(k.id, zmiana, () => Slady.dodaj(k, { tekst })); };
   const odloz = (ts) => zmien({ akcja: "odloz", do: ts }, ts ? T("akt.odlozone_do", { kiedy: `${Czas.data(ts, teraz)} ${Czas.godzina(ts)}` }) : T("akt.odlozone_zmiana"));
   const [dx, gest] = useWLewo(cicha || wBriefie ? null : () => odloz(jutroRano()));
@@ -634,7 +644,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc, wBriefie }) {
       ${pytania.length === 1 && Number.isFinite(termin) ? html`<span class="j-akt-termin">${terminAkt(termin, teraz)}</span>`
         : html`<time datetime=${new Date(ostatni * 1000).toISOString()}>${k.rodzaj === "decyzja" && dni > 0 ? T("akt.czeka_dni", { n: dni }) : kiedyAkt(ostatni, teraz)}</time>`}
     </header>
-    <h3 id=${id}>${jezykAkt(k.tytul)}</h3>
+    <h3 id=${id}>${jezykAkt(k.tytul)}</h3>${k.tytul.pl === k.tytul.en && html`<${Oryginal} tekst=${k.pytania.map((p) => p.pl).join(" ") || k.tytul.pl}/>`}
     ${k.zdania.slice(0, wBriefie ? 4 : 2).map((z, i) => html`<p key=${i} class="j-akt-z">${jezykAkt(z)}</p>`)}
     ${obrazek(k.link) && !/^https?:/.test(k.link) && html`<div class="j-pliki"><${KartaPliku} plik=${fileFromPath(k.link)}/></div>`}
     ${pytania.length > 0 && html`<div class="j-akt-pyt">${razemAkt(pytania).map((nry) => html`<${PytanieAkt} key=${kluczAkt(k, nry)} k=${k} nry=${nry} rozmowca=${rozmowca} kto=${kto} termin=${pytania.length > 1}/>`)}</div>`}
@@ -642,10 +652,10 @@ function KartaAkt({ k, rozmowca, cicha, nowosc, wBriefie }) {
       ${k.link && !obrazek(k.link) && html`<${LinkAkt} link=${k.link} rodzaj=${k.rodzaj === "decyzja" ? "zwykly" : "glowny"}/>`}
       ${k.rodzaj === "zepsute" && rozmowca && (naprawa ? html`<span class="j-akt-naprawa" role="status">${T("akt.wysylam", { kto })}</span><${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, null)}>${T("akt.cofnij")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="glowny" ikona="wrench" onClick=${() => Odpowiedzi.dodaj(k, null, T("akt.napraw_tekst"), rozmowca)}>${T("akt.napraw")}</${Przycisk}>`)}
-      ${k.rodzaj !== "decyzja" && !(wBriefie && k.rodzaj !== "zepsute" && !k.pytania.length) && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, T("akt.zalatwione_ok"))}>${T("akt.mam")}</${Przycisk}>`}
+      ${k.rodzaj !== "decyzja" && cicha !== "zalatwione" && !(wBriefie && k.rodzaj !== "zepsute" && !k.pytania.length) && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, T("akt.zalatwione_ok"))}>${T("akt.mam")}</${Przycisk}>`}
       ${cicha ? k.wraca && html`<${Przycisk} rodzaj="cichy" onClick=${() => zmienSprawe(k.id, { akcja: "przywroc" })}>${T("akt.przywroc")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="cichy" aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${(e) => setMenu(menu ? null : e.currentTarget)}>${T("akt.odloz")}<${Ikona} n="down" r=${14}/></${Przycisk}>`}
-      <${Przycisk} rodzaj="cichy" aria-expanded=${String(zrodla)} onClick=${() => setZrodla(!zrodla)}>${T(zrodla ? "akt.zrodla_zwin" : "akt.zrodla")}</${Przycisk}>
+      ${!wBriefie && html`<${Przycisk} rodzaj="cichy" aria-expanded=${String(zrodla)} onClick=${() => setZrodla(!zrodla)}>${T(zrodla ? "akt.zrodla_zwin" : "akt.zrodla")}</${Przycisk}>`}
     </footer>
     ${zrodla && html`<${ZrodlaAkt} id=${k.id}/>`}
     ${menu && html`<${Menu} kotwica=${menu} etykieta=${T("akt.odloz")} onZamknij=${() => setMenu(null)} pozycje=${[
@@ -658,7 +668,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc, wBriefie }) {
 // kto robi to, na co odpowiedział: agent z pracy, a gdy jej jeszcze nie ma, agent karty
 function useRobi(praca, profil, rozmowca) {
   const cel = praca.kto || profil, agent = useSklep((s) => s.agenci[cel]), robi = useSklep((s) => s.rozmowcy).find((x) => x.cel === cel) || rozmowca;
-  return { robi, agent: agent || (robi && { name: agentRozmowcy(robi) }) || { name: cel }, kto: robi ? nazwaRozmowcy(robi) : nazwaRaportu(cel) };
+  return { robi, agent: agent || (robi && { name: agentRozmowcy(robi) }) || { name: cel }, kto: robi ? imieRozmowcy(robi) : nazwaRaportu(cel) };
 }
 function PracaAkt({ praca, profil, rozmowca }) {
   const { kto } = useRobi(praca, profil, rozmowca), stan = praca.stan;
@@ -688,6 +698,7 @@ function SladAkt({ s }) {
     <${Przycisk} rodzaj="cichy" onClick=${cofnij}>${T("akt.cofnij")}</${Przycisk}></p>`;
 }
 
+const LadujeAkt = () => html`<p class="j-akt-laduje" role="status"><${Spinner} r=${22}/></p>`;
 const Zwiniete = ({ tytul, children }) => html`<details class="j-rap-system">
   <summary><${Ikona} n="right" r=${14} klasa="j-rap-system-i"/><b>${tytul}</b></summary>${children}</details>`;
 
@@ -736,7 +747,7 @@ function Lista({ dzienBriefu }) {
     ${grupy.length > 1 && html`<h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>`}${l.map((x) => (x.slad ? html`<${SladAkt} key=${x.k.id} s=${x.slad}/>` : g === "w_toku" ? html`<${KartaWToku} key=${x.k.id} k=${x.k} rozmowca=${rozmowcaKarty(x.k)}/>` : karta(x.k, false)))}</section>`;
   // poranny brief: czeka do „Gotowe”, chyba że woli dziś zwykłą listę
   const brief = zAdresu ? (dawny && dawny.dzien === dzienBriefu ? dawny.b : null) : najnowszy, czeka = !!najnowszy && !najnowszy.koniec;
-  if (d && brief && (dzienBriefu || (czeka && dniaBrief.lista !== brief.dzien))) {
+  if (d && brief && !brief.archiwum && (dzienBriefu || (czeka && dniaBrief.lista !== brief.dzien))) {
     const karta = (x) => { const { m, k, g } = x, slad = !brief.koniec && Slady.mapa.get(m.id);
       return slad && g !== "wierzch" ? html`<${SladAkt} key=${m.id} s=${slad}/>` : !k ? html`<${KartaZBriefu} key=${m.id} x=${x} b=${brief} d=${d}/>`
         : g === "w_toku" ? html`<${KartaWToku} key=${m.id} k=${k} rozmowca=${rozmowcaKarty(k)}/>` : html`<${KartaAkt} key=${m.id} k=${k} wBriefie=${true} rozmowca=${rozmowcaKarty(k)}/>`; };
@@ -747,11 +758,12 @@ function Lista({ dzienBriefu }) {
         ${dzienBriefu ? html`<${Przycisk} rodzaj="cichy" ikona="x" etykieta=${T("rap.lista_tip")} data-lista="" onClick=${naListe}/>
           <${Przycisk} rodzaj="cichy" klasa="j-rap-najnowsze" onClick=${naDzien}>${T("brief.strona_dnia")}</${Przycisk}>`
           : html`<${Przycisk} rodzaj="cichy" klasa="j-rap-najnowsze" onClick=${naListe}>${T("brief.lista")}</${Przycisk}>`}</div></${NaglowekWidoku}>
-      <${Brief} key=${brief.dzien} b=${brief} d=${d} karta=${karta} powitanie=${!dzienBriefu} onLista=${naListe} onKoniec=${dzienBriefu && brief.koniec ? naDzien : naListe}/>
+      <${Brief} key=${brief.dzien} b=${brief} d=${d} karta=${karta} powitanie=${!dzienBriefu}
+        pytanie=${(k, nry) => { const r = rozmowcaKarty(k); return html`<${PytanieAkt} k=${k} nry=${nry} rozmowca=${r} kto=${r ? imieRozmowcy(r) : nazwaRaportu(k.profil)} termin=${true}/>`; }} onLista=${naListe} onKoniec=${dzienBriefu && brief.koniec ? naDzien : naListe}/>
     </section>`;
   }
   const lewe = grupy.filter(([g]) => ["gotowe", "w_toku", "decyzja"].includes(g)), dwie = lewe.length > 0 && lewe.length < grupy.length;
-  const reszta = d ? [["dawno", false], ["odlozone", true], ["zalatwione", true]].filter(([n]) => d[n].length) : [];
+  const reszta = d ? [["dawno", false], ["odlozone", "odlozone"], ["zalatwione", "zalatwione"]].filter(([n]) => d[n].length) : [];
   return html`<section class="j-rap is-lista" aria-label=${T("rap.tytul")}>
     <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.aktualizacje} tytul=${T("rap.tytul")} opis=${d && d.ulozone_at ? T("akt.ulozone", { kiedy: kiedyAkt(d.ulozone_at) }) : null}>
       <div class="j-rap-nawig"><${Przycisk} rodzaj="cichy" klasa="j-rap-najnowsze" podpowiedz=${T("rap.historia_tip")} data-historia=""
@@ -759,7 +771,7 @@ function Lista({ dzienBriefu }) {
     </${NaglowekWidoku}>
     <div class="j-rap-tresc">
       ${blad && html`<p class="j-pasek-pusto" role="alert">${blad} <button type="button" class="j-link" onClick=${wczytaj}>${T("ui.ponow")}</button></p>`}
-      ${(!d || (zAdresu && !(dawny && dawny.dzien === dzienBriefu))) && !blad && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
+      ${(!d || (zAdresu && !(dawny && dawny.dzien === dzienBriefu))) && !blad && html`<${LadujeAkt}/>`}
       ${d && zAdresu && dawny && dawny.dzien === dzienBriefu && html`<${Pusto} ikona="repeat" tytul=${T("brief.brak_dnia")}/>`}
       ${d && !dzienBriefu && html`<div class="j-akt-lista">
           <p class="j-akt-zdanie">${zdanieListy(d)}</p>
@@ -771,7 +783,7 @@ function Lista({ dzienBriefu }) {
             <div>${dwie && grupy.filter((g) => !lewe.includes(g)).map(grupa)}
               ${reszta.map(([n, cicha]) => html`<${Zwiniete} key=${n} tytul=${`${T(`akt.${n}`)} (${d[n].length})`}><div class="j-akt-w">${d[n].map((k) => karta(k, cicha))}</div></${Zwiniete}>`)}
               ${(d.zlecone || []).length > 0 && html`<${Zwiniete} tytul=${`${T("akt.zlecone")} (${d.zlecone.length})`}><p class="j-akt-zlec">${T("akt.zlecone_pod")}</p><ul>${d.zlecone.map((x, i) => html`<li key=${i}>
-                <time datetime=${new Date(x.at * 1000).toISOString()}>${Czas.godzina(x.at)}</time><span><b>${nazwaRaportu(x.profil)}</b>${x.pytanie}</span></li>`)}</ul></${Zwiniete}>`}
+                <time datetime=${new Date(x.at * 1000).toISOString()}>${Czas.godzina(x.at)}</time><span><b>${imieAgenta(x.profil).toUpperCase()}</b>${x.pytanie}</span></li>`)}</ul></${Zwiniete}>`}
               <a class="j-akt-stopka" href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true })}>${T("akt.przejrzane", { n: d.dzis.wpisy })}${d.dzis.powtorki > 0 ? `, ${T("akt.w_tym", { n: T("rap.powtorki", { n: d.dzis.powtorki }) })}` : ""} →</a></div>
           </div>
         </div>`}
@@ -782,15 +794,17 @@ if (typeof document !== "undefined" && document.body && typeof api !== "undefine
 
 // ------------------------------------------------------------------------------------------------- widok
 // ostatni dzień z raportami (tego rodzaju przy filtrze), gdy adres nie ma dnia
-function ostatniDzienRaportow(rodzaje, rodzaj) {
-  const zrodlo = rodzaj ? rodzaje.filter((x) => x.rodzaj === rodzaj) : rodzaje;
+// bez filtra to ostatni dzień z briefem, a gdy nie było żadnego, z wpisem agenta floty
+function ostatniDzienRaportow(rodzaje, rodzaj, ostatniBrief) {
+  if (!rodzaj && ostatniBrief) return ostatniBrief;
+  const zrodlo = rodzaje.filter((x) => (rodzaj ? x.rodzaj === rodzaj : !x.techniczny));
   const ts = zrodlo.reduce((m, x) => Math.max(m, x.ostatni || 0), 0);
   return ts ? kluczDnia(ts) : null;
 }
 // Ostatnie odpowiedzi w pamięci karty (miesiąc kalendarza, dzień z rodzajem): ponowne wejście w Aktualizacje i powrót
 // do oglądanego dnia rysują się od razu z pamięci, świeże dane z serwera podmieniają je w tle
 const RAP_PAMIEC = { kal: new Map(), dzien: new Map() };
-const RAP_KAL_PUSTY = { wpisy: [], briefy: [], rodzaje: [], najnowszy: null, wczytany: false };
+const RAP_KAL_PUSTY = { wpisy: [], briefy: [], ostatniBrief: null, rodzaje: [], najnowszy: null, wczytany: false };
 
 function Historia({ trasa }) {
   const rodzaj = trasa.rodzaj || null;
@@ -801,7 +815,7 @@ function Historia({ trasa }) {
   const [miesiac, setMiesiac] = useState(() => { const [r, m] = start.split("-").map(Number); return { r, m: m - 1 }; });
   const [kal, setKal] = useState(() => RAP_PAMIEC.kal.get(`${miesiac.r}-${miesiac.m}`) || RAP_KAL_PUSTY);
   const [st, setSt] = useState(() => {
-    const d0 = trasa.dzien || (kal.wczytany ? ostatniDzienRaportow(kal.rodzaje, rodzaj) || dzis : null);
+    const d0 = trasa.dzien || (kal.wczytany ? ostatniDzienRaportow(kal.rodzaje, rodzaj, kal.ostatniBrief) || dzis : null);
     return (d0 && RAP_PAMIEC.dzien.get(`${d0}|${rodzaj || ""}`)) || { raporty: [], brief: null, poprzedni: null, nastepny: null, laduje: true, blad: null, dzien: null };
   });
   const [kalOtwarty, setKalOtwarty] = useState(false);       // kalendarz pod przyciskiem z datą
@@ -811,7 +825,7 @@ function Historia({ trasa }) {
   const lista = useRef(null);
   useEffect(() => () => { zywy.current = false; }, []);
 
-  const ostatni = useMemo(() => ostatniDzienRaportow(kal.rodzaje, rodzaj), [kal.rodzaje, rodzaj]);
+  const ostatni = useMemo(() => ostatniDzienRaportow(kal.rodzaje, rodzaj, kal.ostatniBrief), [kal.rodzaje, rodzaj, kal.ostatniBrief]);
   const dzien = trasa.dzien || (kal.wczytany ? ostatni || dzis : null);
 
   // kalendarz miesiąca widoku (z dniami sąsiednich miesięcy w siatce)
@@ -819,7 +833,7 @@ function Historia({ trasa }) {
     const kom = siatkaMiesiaca(miesiac.r, miesiac.m);
     const od = granicyDnia(kom[0].klucz).od, przed = granicyDnia(kom[kom.length - 1].klucz).przed;
     api.raporty.kalendarz({ od, do: przed }).then((d) => {
-      const k = { wpisy: d.wpisy || [], briefy: d.briefy || [], rodzaje: d.rodzaje || [], najnowszy: d.najnowszy || null, wczytany: true };
+      const k = { wpisy: d.wpisy || [], briefy: d.briefy || [], ostatniBrief: d.ostatni_brief || null, rodzaje: d.rodzaje || [], najnowszy: d.najnowszy || null, wczytany: true };
       RAP_PAMIEC.kal.set(`${miesiac.r}-${miesiac.m}`, k);
       if (zywy.current) setKal(k);
     }, (e) => { if (zywy.current) setKal((k) => ({ ...k, wczytany: true })); setSt((s) => ({ ...s, blad: e.message || String(e) })); });
@@ -874,10 +888,10 @@ function Historia({ trasa }) {
     return () => document.removeEventListener("keydown", klawisz);
   }, []);
 
-  const dni = useMemo(() => dniKalendarza(kal.wpisy), [kal.wpisy]);
-  const briefy = useMemo(() => Object.fromEntries(kal.briefy.map((b) => [b.dzien, b.przejrzany ? "tak" : "nie"])), [kal.briefy]);
+  const dni = useMemo(() => dniKalendarza(kal.wpisy.filter((w) => !w.techniczny || w.rodzaj === rodzaj)), [kal.wpisy, rodzaj]);
+  const briefy = useMemo(() => Object.fromEntries(kal.briefy.map((b) => [b.dzien, b.przejrzany == null ? "arch" : b.przejrzany ? "tak" : "nie"])), [kal.briefy]);
   const kolory = useMemo(() => koloryRodzajow(kal.rodzaje.map((x) => x.rodzaj).concat(st.raporty.map(kluczGrupy))), [kal.rodzaje, st.raporty]);
-  const rodzaje = useMemo(() => briefNajpierw(kal.rodzaje.slice().sort((a, b) => b.liczba - a.liczba || a.nazwa.localeCompare(b.nazwa)), (x) => x.rodzaj), [kal.rodzaje]);
+  const rodzaje = useMemo(() => briefNajpierw(kal.rodzaje.slice().sort((a, b) => !!a.techniczny - !!b.techniczny || b.liczba - a.liczba || a.nazwa.localeCompare(b.nazwa)), (x) => x.rodzaj), [kal.rodzaje]);
   const widoczne = useMemo(() => grupyDnia(st.raporty.filter((r) => r.los !== "powtorka")), [st.raporty]);
   const powtorki = useMemo(() => st.raporty.filter((r) => r.los === "powtorka"), [st.raporty]);
   // szeroko: wybrany raport (także wcześniejszy z grupy) albo pierwszy widoczny
@@ -904,9 +918,9 @@ function Historia({ trasa }) {
       </div>`}
     </${NaglowekWidoku}>
     <div class="j-rap-tresc" ref=${lista}><div class="j-rap-uklad"><div class="j-rap-glowna">
-      ${gotowy && st.brief && html`<${BriefDnia} key=${st.dzien} b=${st.brief}/><h2 class="j-rap-wpisy">${T("brief.wpisy")}</h2>`}
+      ${gotowy && st.brief && html`<${BriefDnia} key=${st.dzien} b=${st.brief}/><h2 class="j-rap-wpisy">${T("brief.wpisy")}<${Oryginal} tekst=${st.raporty.map((r) => r.sedno).join(" ")}/></h2>`}
       ${gotowy && rodzaje.length > 0 && html`<div class="j-rap-gora"><${Rodzaje} rodzaje=${rodzaje} rodzaj=${rodzaj} dzien=${trasa.dzien} rodzajeDnia=${(dni[dzien] || {}).rodzaje || []} kolory=${kolory}/></div>`}
-      ${!gotowy ? html`<p class="j-pasek-pusto"><${Spinner}/></p>` : html`<div class=${cx("j-rap-dzien", szeroki && "is-szeroki")}>
+      ${!gotowy ? html`<${LadujeAkt}/>` : html`<div class=${cx("j-rap-dzien", szeroki && "is-szeroki")}>
         <div class="j-rap-lista">
           ${widoczne.map((g) => html`<${Raport} key=${g.r.id} r=${g.r} starsze=${g.starsze} rozmowca=${rozmowcaRaportu(g.r)} kolor=${kolory[g.rodzaj]}
             szeroki=${szeroki} wybranyId=${wybrany && wybrany.id} onWybierz=${setWybranyId}/>`)}
