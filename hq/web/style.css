@@ -3089,6 +3089,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rap-losy li > b { display: flex; align-items: center; gap: 6px; font-weight: 500; color: var(--j-tekst); }
 .j-rap-losy li > b .j-i { flex: none; }
 .j-rap-losy li > b.is-ok .j-i { color: var(--j-wolny); }
+.j-rap-system .j-akt-zlec-l li { grid-template-columns: 104px minmax(0, 1fr); }
 .j-akt-zlec-l em { display: block; font-style: normal; font-weight: 500; color: var(--j-uwaga); }
 .j-brief-los.is-bez_odpowiedzi { box-shadow: inset 4px 0 0 var(--j-tekst-2), inset 0 0 0 1px var(--j-linia); }
 .j-brief-czeka > div { display: grid; gap: 6px; }

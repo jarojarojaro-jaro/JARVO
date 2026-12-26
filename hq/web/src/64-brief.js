@@ -104,13 +104,16 @@ function zdanieLosu(p, x, profil) {
 }
 const NIE_SKONCZONE = ["niedokonczone", "czeka", "otwarte"], ZAMKNIETE = ["agent", "zamkniete", "termin", "odp"];
 const ikonaLosu = (x) => (ZAMKNIETE.includes(x.los) ? "check" : (x.sprawa || {}).stan === "robi_dalej" ? "repeat" : NIE_SKONCZONE.includes(x.los) ? "alert" : "msg");
-// Pytania z losem w częściach: nieskończone, rozstrzygnięte i bez odpowiedzi. Pytania z jednej odpowiedzi agenta stoją razem,
-// a jego wynik raz pod nimi; gdy choć jedno nie jest skończone, cała grupa stoi w nieskończonych.
+// Pytania z losem w częściach: nieskończone, rozstrzygnięte i bez odpowiedzi. W części pytania z jednej odpowiedzi agenta
+// stoją razem, a jego wynik raz pod nimi.
 function grupyLosow(lista) {
-  const grupy = new Map();
-  lista.forEach((y, i) => { const klucz = y.x.klucz || (y.x.praca && y.x.praca.klucz) || `_${i}`; const g = grupy.get(klucz); if (g) g.push(y); else grupy.set(klucz, [y]); });
-  const czesc = (g) => (g.some(({ x }) => NIE_SKONCZONE.includes(x.los)) ? "niedokonczone" : g.some(({ x }) => ZAMKNIETE.includes(x.los) || x.los === "nieaktualne") ? "rozstrzygniete" : "bez_odpowiedzi");
-  return ["niedokonczone", "rozstrzygniete", "bez_odpowiedzi"].map((c) => [c, [...grupy.values()].filter((g) => czesc(g) === c)]).filter(([, l]) => l.length);
+  const czesci = { niedokonczone: new Map(), rozstrzygniete: new Map(), bez_odpowiedzi: new Map() };
+  lista.forEach((y, i) => {
+    const { los, klucz, praca } = y.x, grupy = czesci[NIE_SKONCZONE.includes(los) ? "niedokonczone" : ZAMKNIETE.includes(los) || los === "nieaktualne" ? "rozstrzygniete" : "bez_odpowiedzi"];
+    const g = klucz || (praca && praca.klucz) || `_${i}`;
+    if (grupy.has(g)) grupy.get(g).push(y); else grupy.set(g, [y]);
+  });
+  return Object.entries(czesci).map(([c, grupy]) => [c, [...grupy.values()]]).filter(([, l]) => l.length);
 }
 // główny brief bez raportu w bazie nie ma pola `pytania`
 const pytaniaZ = (r) => (r && r.pytania) || [];
