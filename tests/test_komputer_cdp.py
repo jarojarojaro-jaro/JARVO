@@ -1615,7 +1615,7 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
         assert not klik(wybor)["isError"]
         assert js(st, nr, "document.querySelector('button').textContent") == "123"
         assert not wejscie._platnosci()
-        # POSREDNICY są w produkcyjnym Rust (zgoda::POSREDNICY); testowy sklep jarvo-platnosci.test
+        # POSREDNICY są w produkcyjnym Rust (zgody_platnosci::POSREDNICY); testowy sklep jarvo-platnosci.test
         # nie musi być pośrednikiem, bo płatność idzie na polecenie właściciela bez sprawdzania pośrednika.
         wejscie.zapisz_platnosc("jarvo-platnosci.test", "Inne zamówienie", polecenie="poprzednie")
         js(st, nr, """document.querySelectorAll('button')[2].onclick=()=>{

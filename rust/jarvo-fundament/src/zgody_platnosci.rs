@@ -284,3 +284,146 @@ pub fn utrwal_katalog(plik: &Path) -> Result<(), BladRejestru> {
     let _ = plik;
     Ok(())
 }
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::Katalog;
+    use serde_json::json;
+
+    fn wpis(zmiany: Value) -> Zgoda {
+        let Value::Object(mut z) = json!({
+            "id": "a", "zrodlo": "w:1", "kwota": "49 zł", "odbiorca": "sklep.pl", "adresat": "jarvo", "zlecenie": true,
+            "utworzona": 100.0, "wazna_do": 1900.0, "uzyta_przez": "", "uzyta_at": null
+        }) else {
+            unreachable!()
+        };
+        if let Value::Object(zmiany) = zmiany {
+            z.extend(zmiany);
+        }
+        z
+    }
+
+    #[test]
+    fn poprawna_pilnuje_kazdego_pola() {
+        for (dobry, zmiany) in [
+            (true, json!({})),
+            (true, json!({"zlecenie": false, "wazna_do": 100.5})),
+            (true, json!({"uzyta_at": 200.0, "uzyta_przez": "b", "wazna_do": 500.0})),
+            (true, json!({"odmowa_at": 101.0, "wazna_do": 100.0, "zlecenie": false})),
+            (false, json!({"id": " "})),
+            (false, json!({"adresat": ""})),
+            (false, json!({"kwota": "dużo"})),
+            (false, json!({"kwota": "1".repeat(121)})),
+            (false, json!({"odbiorca": "Sklep.pl"})),
+            (false, json!({"odbiorca": "sklep"})),
+            (false, json!({"wazna_do": 1900.01})),
+            (false, json!({"wazna_do": 100.0})),
+            (false, json!({"utworzona": "100"})),
+            (false, json!({"utworzona": -1})),
+            (false, json!({"uzyta_przez": "b"})),
+            (false, json!({"uzyta_at": 200.0, "uzyta_przez": "b"})),
+            (false, json!({"zlecenie": 1})),
+            (false, json!({"odmowa_at": 101.0, "wazna_do": 100.0})),
+        ] {
+            assert_eq!(poprawna(&wpis(zmiany.clone())), dobry, "{zmiany}");
+        }
+        let mut bez_uzycia = wpis(json!({}));
+        bez_uzycia.remove("uzyta_at");
+        assert!(!poprawna(&bez_uzycia));
+    }
+
+    #[test]
+    fn odczyt_odrzuca_caly_rejestr_przez_jeden_zly_wpis() {
+        let dom = Katalog::nowy();
+        let odczyt = || {
+            odczytaj(dom.sciezka(), |t| {
+                serde_json::from_str(t).map_err(|_| BladRejestru::Wartosc("json"))
+            })
+        };
+        assert_eq!(odczyt(), Ok(vec![]));
+        let plik = plik(dom.sciezka());
+        std::fs::create_dir_all(plik.parent().unwrap()).unwrap();
+        let drugi = wpis(json!({"id": "b", "zrodlo": "w:2"}));
+        let dobre = vec![wpis(json!({})), drugi];
+        std::fs::write(&plik, tresc(&dobre)).unwrap();
+        assert_eq!(odczyt(), Ok(dobre));
+        let zly = BladRejestru::Wartosc("Niepoprawna lub powtórzona zgoda na płatność");
+        for drugi in [
+            json!({"zrodlo": "w:2"}),
+            json!({"id": "b"}),
+            json!({"id": "b", "zrodlo": "w:2", "kwota": ""}),
+        ] {
+            std::fs::write(&plik, tresc(&[wpis(json!({})), wpis(drugi.clone())])).unwrap();
+            assert_eq!(odczyt(), Err(zly.clone()), "{drugi}");
+        }
+        for (tekst, blad) in [
+            (r#"{"wersja": 2, "zgody": []}"#, "Niepoprawny rejestr zgód płatności"),
+            (r#"{"wersja": 1}"#, "Niepoprawny rejestr zgód płatności"),
+            ("[]", "Niepoprawny rejestr zgód płatności"),
+            ("{", "json"),
+        ] {
+            std::fs::write(&plik, tekst).unwrap();
+            assert_eq!(odczyt(), Err(BladRejestru::Wartosc(blad)), "{tekst}");
+        }
+    }
+
+    #[test]
+    fn prosba_jest_jedna_z_kwota_i_domena() {
+        let para = |k: &str, o: &str| Some((k.to_owned(), o.to_owned()));
+        for (tekst, wynik) in [
+            (
+                "Kup: [[zgoda-platnosc: 49  zł | WWW.Sklep.pl ]]",
+                para("49 zł", "sklep.pl"),
+            ),
+            ("[[zgoda-platnosc:٤٩ zł|a.sklep.pl]]", para("٤٩ zł", "a.sklep.pl")),
+            ("[[zgoda-platnosc: ² zł | sklep.pl]]", None),
+            ("[[zgoda-platnosc: 49 zł | sklep]]", None),
+            ("[[zgoda-platnosc: 49 zł | https://sklep.pl]]", None),
+            ("[[zgoda-platnosc: 1 zł | a.pl]] [[zgoda-platnosc: 2 zł | b.pl]]", None),
+            ("bez prośby", None),
+        ] {
+            assert_eq!(prosba(tekst), wynik, "{tekst}");
+        }
+    }
+
+    #[test]
+    fn domena_sklepu_i_posrednika() {
+        for (sklep, domena, obejmuje) in [
+            ("sklep.pl", "sklep.pl", true),
+            ("sklep.pl", "kasa.sklep.pl", true),
+            ("sklep.pl", "zlysklep.pl", false),
+            ("kasa.sklep.pl", "sklep.pl", false),
+        ] {
+            assert_eq!(sklep_obejmuje(sklep, domena), obejmuje, "{sklep} {domena}");
+        }
+        assert!(posrednik("paypal.com") && posrednik("www.paypal.com"));
+        assert!(!posrednik("niepaypal.com") && !posrednik("stripe.com"));
+    }
+
+    #[test]
+    fn aktywna_jest_tylko_najnowsza_nieuzyta_zgoda_na_sklep() {
+        let ids = |zgody: &[Zgoda], teraz: f64| -> Vec<String> {
+            aktywne(zgody, teraz)
+                .iter()
+                .map(|z| z["id"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(ids(&[wpis(json!({}))], 100.0), ["a"]);
+        assert!(ids(&[wpis(json!({}))], 99.0).is_empty());
+        assert!(ids(&[wpis(json!({}))], 1900.0).is_empty());
+        for zmiany in [
+            json!({"zlecenie": false}),
+            json!({"adresat": ""}),
+            json!({"uzyta_at": 150.0}),
+            json!({"odbiorca": "paypal.com"}),
+        ] {
+            assert!(ids(&[wpis(zmiany.clone())], 200.0).is_empty(), "{zmiany}");
+        }
+        let odmowa = wpis(json!({"id": "b", "zlecenie": false}));
+        assert!(ids(&[wpis(json!({})), odmowa.clone()], 200.0).is_empty());
+        let poddomena = wpis(json!({"id": "c", "odbiorca": "kasa.sklep.pl"}));
+        assert!(ids(&[poddomena.clone(), odmowa.clone()], 200.0).is_empty());
+        assert_eq!(ids(&[odmowa, poddomena], 200.0), ["c"]);
+    }
+}

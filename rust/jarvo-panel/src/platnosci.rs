@@ -544,10 +544,11 @@ fn wycofaj_zgode(dane: &Path, id: &str) -> Result<(), BladZgody> {
 
 fn znajdz_zgode_platnosci(dane: &Path, sklep: Option<&str>) -> Option<Map<String, Value>> {
     let teraz = czas_systemowy();
+    let sklep = sklep.map(rejestr::odbiorca_z_tekstu);
     let zgody = czytaj_zgody(dane).ok()?;
     for z in zgody.into_iter().rev() {
         let odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("");
-        if let Some(s) = sklep
+        if let Some(s) = &sklep
             && (rejestr::posrednik(s) || !rejestr::sklep_obejmuje(odbiorca, s))
         {
             continue;
@@ -1442,6 +1443,28 @@ async fn zgoda_platnosci(State(stan): State<Stan>, request: Request) -> Response
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    #[test]
+    fn zgoda_na_sklep_z_www_jest_widoczna() {
+        let dom = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dom.path().join("jarvo/state")).unwrap();
+        let teraz = czas_systemowy();
+        let zgoda = serde_json::json!({"id": "a", "zrodlo": "w:1", "kwota": "49 zł", "odbiorca": "sklep.pl", "adresat": "jarvo",
+            "utworzona": teraz - 1.0, "wazna_do": teraz + 60.0, "uzyta_przez": "", "uzyta_at": null, "zlecenie": true});
+        assert!(dopisz_zgode(dom.path(), zgoda.as_object().unwrap()).is_ok());
+        for (sklep, jest) in [
+            ("www.sklep.pl", true),
+            ("Sklep.pl ", true),
+            ("inny.pl", false),
+            ("paypal.com", false),
+        ] {
+            assert_eq!(
+                znajdz_zgode_platnosci(dom.path(), Some(sklep)).is_some(),
+                jest,
+                "{sklep}"
+            );
+        }
+    }
 
     #[test]
     fn json_decyzji_zachowuje_liczby_i_odrzuca_powtorzone_pola() {
