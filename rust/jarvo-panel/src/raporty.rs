@@ -1,7 +1,7 @@
 //! Raporty rutyn (hq/plugin/raporty.py): archiwum raportów rutyn floty dla kanału „Aktualizacje”, bez Pythona.
 //! Trasy: `GET /raporty`, `GET /raporty/kalendarz`, `POST /raporty/przeczytane` (Historia), `GET /aktualizacje`,
-//! `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}`, `POST /aktualizacje/obejrzane` (lista redaktora); bez
-//! prefiksu wtyczki, rodzic dokłada prefiks i wewnętrzne uwierzytelnienie.
+//! `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}`, `POST /aktualizacje/obejrzane` (lista redaktora),
+//! `GET /aktualizacje/brief/{dzien}`, `POST /aktualizacje/brief` (poranny brief i jego archiwum); bez prefiksu wtyczki, rodzic dokłada prefiks i wewnętrzne uwierzytelnienie.
 //! Streszczenie raportu i parsowanie zapisu przebiegu crona są w podmodule `streszczenie`.
 
 mod redaktor;
@@ -346,6 +346,7 @@ impl Archiwum {
         db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         db.execute_batch(SCHEMAT)?;
         db.execute_batch(redaktor::SCHEMAT)?;
+        db.execute_batch(redaktor::SCHEMAT_BRIEFOW)?;
         let mut kolumny = HashSet::new();
         {
             let mut stmt = db.prepare("PRAGMA table_info(raporty)")?;
@@ -363,6 +364,7 @@ impl Archiwum {
                  ALTER TABLE raporty ADD COLUMN jednorazowa INTEGER NOT NULL DEFAULT 0;",
             )?;
         }
+        self.przenies_brief(&db)?;
         Ok(db)
     }
 
@@ -908,11 +910,12 @@ impl Archiwum {
     }
 
     pub(crate) fn kalendarz(&self, od: f64, do_: f64) -> Result<Value, BladArchiwum> {
-        let (wpisy, rodzaje) = {
+        let (wpisy, rodzaje, briefy) = {
             let mut wewn = self.blokada();
             if wewn.db.is_none() && !self.plik.exists() {
                 let mut m = Map::new();
                 m.insert("wpisy".to_owned(), Value::Array(Vec::new()));
+                m.insert("briefy".to_owned(), Value::Array(Vec::new()));
                 m.insert("rodzaje".to_owned(), Value::Array(Vec::new()));
                 m.insert("najnowszy".to_owned(), Value::Null);
                 return Ok(Value::Object(m));
@@ -944,7 +947,7 @@ impl Archiwum {
                 }
             }
             let rodzaje = self.rodzaje(db)?;
-            (wpisy, rodzaje)
+            (wpisy, rodzaje, Self::dni_briefow(db, od, do_)?)
         };
         let najnowszy = rodzaje
             .as_array()
@@ -954,6 +957,7 @@ impl Archiwum {
             .unwrap_or(Value::Null);
         let mut wynik = Map::new();
         wynik.insert("wpisy".to_owned(), Value::Array(wpisy));
+        wynik.insert("briefy".to_owned(), Value::Array(briefy));
         wynik.insert("rodzaje".to_owned(), rodzaje);
         wynik.insert("najnowszy".to_owned(), najnowszy);
         Ok(Value::Object(wynik))
@@ -1585,7 +1589,20 @@ async fn zmien_sprawe(
     }
 }
 
-/// `{krok, koniec}`: gdzie właściciel jest w porannym briefie.
+/// Brief z tego dnia, `null`, gdy go nie było.
+async fn aktualizacje_brief_dnia(
+    State(stan): State<Stan>,
+    axum::extract::Path(dzien): axum::extract::Path<String>,
+    request: Request,
+) -> Response {
+    if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
+        return odmowa;
+    }
+    let archiwum = stan.archiwum.clone();
+    odpowiedz_archiwum(w_tle(move || Ok(archiwum.brief_z_dnia(&dzien)?.unwrap_or(Value::Null))).await)
+}
+
+/// `{dzien?, krok, koniec}`: gdzie właściciel jest w briefie z tego dnia, bez dnia w najnowszym.
 async fn aktualizacje_brief(State(stan): State<Stan>, request: Request) -> Response {
     let Ok(bajty) = axum::body::to_bytes(request.into_body(), usize::MAX).await else {
         return blad_wewnetrzny();
@@ -1595,9 +1612,10 @@ async fn aktualizacje_brief(State(stan): State<Stan>, request: Request) -> Respo
         return crate::blad(422, "zle_dane", "Niepoprawne dane (krok).", "Invalid data (krok).");
     };
     let koniec = v.get("koniec").and_then(Value::as_bool) == Some(true);
+    let dzien = v.get("dzien").and_then(Value::as_str).map(str::to_owned);
     let (archiwum, hub) = (stan.archiwum.clone(), stan.hub.clone());
     let wynik = w_tle(move || {
-        if !archiwum.krok_briefu(krok, koniec)? {
+        if !archiwum.krok_briefu(dzien.as_deref(), krok, koniec)? {
             return Ok(Value::Null);
         }
         odswiez_liste(&archiwum, &hub);
@@ -1605,12 +1623,7 @@ async fn aktualizacje_brief(State(stan): State<Stan>, request: Request) -> Respo
     })
     .await;
     match wynik {
-        Ok(Value::Null) => crate::blad(
-            404,
-            "brak",
-            "Brief jeszcze nie jest gotowy.",
-            "The brief is not ready yet.",
-        ),
+        Ok(Value::Null) => crate::blad(404, "brak", "Nie ma takiego briefu.", "There is no such brief."),
         wynik => odpowiedz_archiwum(wynik),
     }
 }
@@ -1648,6 +1661,7 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, zapisy: crate::za
         .route("/aktualizacje", get(aktualizacje))
         .route("/aktualizacje/obejrzane", post(aktualizacje_obejrzane))
         .route("/aktualizacje/brief", post(aktualizacje_brief))
+        .route("/aktualizacje/brief/{dzien}", get(aktualizacje_brief_dnia))
         .route("/aktualizacje/{id}", post(aktualizacje_zmien))
         .route("/aktualizacje/{id}/wpisy", get(aktualizacje_wpisy))
         .with_state(Stan { archiwum, hub, zapisy })
