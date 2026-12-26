@@ -1305,7 +1305,7 @@ fn znak_drukowalny(c: char) -> bool {
 
 /// Znak, którego YAML nie odda poza cudzysłowem: niedrukowalny albo łamiący wiersz.
 fn wymaga_ucieczki(c: char) -> bool {
-    !znak_drukowalny(c) || matches!(c, '\n' | '\u{85}' | '\u{2028}' | '\u{2029}')
+    !znak_drukowalny(c) || matches!(c, '\n' | '\u{85}' | '\u{2028}' | '\u{2029}' | '\u{feff}')
 }
 
 fn styl_scalara(s: &str) -> Styl {
@@ -1328,7 +1328,7 @@ fn czy_plain(s: &str) -> bool {
     if s.contains('\n') || s.contains('\t') || s.chars().any(|c| !znak_drukowalny(c)) {
         return false;
     }
-    if s == "---" || s == "..." {
+    if s.starts_with("---") || s.starts_with("...") {
         return false;
     }
     let pierwszy = s.chars().next().unwrap();
@@ -1872,10 +1872,17 @@ mod testy {
             "a\u{85}b",
             "a\nb",
             "",
+            "--- x",
+            "... x",
+            "---x",
+            "\u{feff}abc",
         ] {
             let tekst = dump(&json!({ "k": napis }));
             assert!(tekst.starts_with("k: '") || tekst.starts_with("k: \""), "{tekst}");
-            assert_eq!(parsuj(&tekst).unwrap(), json!({ "k": napis }), "{tekst}");
+            for dane in [json!({ "k": napis }), json!({ napis: 1 }), json!([napis]), json!(napis)] {
+                let tekst = dump(&dane);
+                assert_eq!(parsuj(&tekst).unwrap(), dane, "{tekst}");
+            }
         }
     }
 

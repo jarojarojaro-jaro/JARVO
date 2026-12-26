@@ -9,7 +9,18 @@ use jarvo_fundament::przenosne;
 
 /// Wczytuje YAML z tekstu (jak `yaml.safe_load` / `ruamel.yaml.YAML().load`).
 pub fn wczytaj(tekst: &str) -> Result<Value, Blad> {
-    jarvo_build::yaml::parsuj(tekst).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.komunikat))
+    jarvo_build::yaml::parsuj(tekst).map_err(|e| {
+        let komunikat = match e.komunikat.as_str() {
+            "niezamknięta kolekcja YAML" => "nie domknięta kolekcja YAML",
+            "niezamknięta lista YAML" => "nie domknięta lista YAML",
+            "niezamknięta mapa YAML" => "nie domknięta mapa YAML",
+            "niezamknięty cudzysłów w YAML" => "nie domknięty napis w cudzysłowie",
+            "brak przecinka w liście YAML" => "brak przecinka albo nawiasu w liście YAML",
+            "brak przecinka w mapie YAML" => "brak przecinka albo klamry w mapie YAML",
+            inny => inny,
+        };
+        Blad::komunikat(Rodzaj::ZlaWartosc, komunikat)
+    })
 }
 
 /// Wczytuje plik YAML; brak pliku i pusty dokument dają `None` (jak `load()` zwracające `None`).
@@ -56,6 +67,14 @@ mod testy {
     fn wczytuje_kotwice_i_merge_wspolnym_czytnikiem() {
         let v = wczytaj("baza: &b {a: 1}\ndziecko: {<<: *b, b: 2}\n").unwrap();
         assert_eq!(v, json!({"baza": {"a": 1}, "dziecko": {"a": 1, "b": 2}}));
+    }
+
+    #[test]
+    fn zachowuje_komunikaty_bledow_czytnika() {
+        let blad = wczytaj("a: [1, 2\n").unwrap_err();
+        assert_eq!(blad.to_string(), "nie domknięta kolekcja YAML");
+        let blad = wczytaj("a: 'x\n").unwrap_err();
+        assert_eq!(blad.to_string(), "nie domknięty napis w cudzysłowie");
     }
 
     #[test]
