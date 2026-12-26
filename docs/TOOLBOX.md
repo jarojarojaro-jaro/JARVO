@@ -421,7 +421,7 @@ w ciągu 12 miesięcy albo świadomy wyjątek), przypięta wersja i healthcheck.
 | odczyt ekranu (OCR) | venv `ocr` (Indra OCR) i Tesseract (`vendor/pixi/tesseract/`) |
 | ManimGX | venv instalowany przy pierwszym użyciu (`rust/jarvo-narzedzia-inne/src/manimgx.rs`, `manimgx --jarvo-zainstaluj`) |
 
-Zasady doboru i przypięć (`make pins` sprawdza piny):
+Zasady doboru i przypięć (`make pins` sprawdza piny npm, `infra/python/requirements-*.txt` i wejść locków `infra/python/natywne/wejscia/*.in`):
 - o dodaniu wersji decyduje przegląd źródła, nie jej wiek ([SOURCES.md](SOURCES.md#przegląd-przed-dodaniem-każde-źródło-osobno)),
 - każda nowa zależność trafia do `vendor/natywne.yaml` (pliki na pięć platform z sumami sha256 albo jawne `brak`), lock odświeża `jarvo skrypt natywne generuj`,
 - przeglądarka agentów (`browser_exec`): Google Chrome z systemu przez CDP z trwałym profilem `<dane>/profiles/<agent>/przegladarka/profil`,

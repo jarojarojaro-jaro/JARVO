@@ -156,7 +156,7 @@ def test_manimgx_pinned_by_hash():
     assert ("manimgx", "0.1.1") in {(n, v) for n, v, _h in pins}
     assert "1afbccb6f5f27fa8e2ce27eb2c46d364afbbd559f35ae93d10b06f4f2db747a7" in lock   # manylinux_2_28 x86_64
     assert "26ecbdbaf99d35aa62e4a363fc64689c8b40383cc98b6e31bbfac05bdb74957c" in lock   # manylinux_2_28 aarch64
-    assert not re.search(r"^manim==", lock, re.M)
+    assert not re.search(r"^manim==", lock + "\n".join(p.read_text(encoding="utf-8") for p in (REPO / "infra/python/natywne/wejscia").glob("*.in")), re.M)
     tb = yaml.safe_load((REPO / "profiles" / "jarvo-wideo" / "toolbox.yaml").read_text(encoding="utf-8"))
     mg = next(t for t in tb["tools"] if t["name"] == "manimgx")
     assert mg["optional"] is True and mg["version"] == "0.1.1" and mg["healthcheck"] == "manimgx --version"
