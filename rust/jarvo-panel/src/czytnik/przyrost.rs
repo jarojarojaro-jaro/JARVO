@@ -236,7 +236,7 @@ fn dopisek(nowe: Vec<Map<String, Value>>, stan: &mut Stan) -> Option<Vec<Map<Str
                 return None;
             }
         }
-        // streszczenia kompresji i komentarze Codex zależą od sąsiednich wierszy
+        // streszczenie zmienia dobór sąsiednich wierszy; wiersz z danymi Codeksa też idzie pełnym odczytem
         if przekazanie(&r) || niepuste(&r, "codex_message_items").is_some() {
             return None;
         }
@@ -396,6 +396,20 @@ pub(super) fn czytaj(conn: &Connection, plik: &Path, sesja_id: &str) -> Result<S
         linie.retain(|((p, sesje), _, _)| !wypadly.iter().any(|(w, s)| w == p && sesje.contains(s)));
     }
     Ok(sesja)
+}
+
+/// Pełny odczyt bez odcisków i znaku, na których opiera się dopisywanie.
+pub(super) fn bez_pamieci(conn: &Connection, sesja_id: &str) -> Result<SesjaCzytnika, Blad> {
+    let istnieje = conn
+        .query_row("SELECT 1 FROM sessions WHERE id = ?", [sesja_id], |_| Ok(()))
+        .optional()?;
+    if istnieje.is_none() {
+        return Ok(SesjaCzytnika::nowa(sesja_id, None));
+    }
+    conn.execute_batch("BEGIN")?;
+    let wiersze = wiersze_widoku(conn, sesja_id);
+    let _ = conn.execute_batch("ROLLBACK");
+    Ok(SesjaCzytnika::nowa(sesja_id, Some(pozycje(wiersze?, sesja_id)?)))
 }
 
 #[cfg(test)]

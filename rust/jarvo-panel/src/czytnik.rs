@@ -261,7 +261,8 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Ve
     }
     let mut out = Vec::with_capacity(sesje.len());
     for sid in sesje {
-        out.push(przyrost::czytaj(&conn, &sciezka, sid)?);
+        // zły wiersz spoza widoku psuje tylko pamięć przyrostu, a rozmowa ma się dalej czytać
+        out.push(przyrost::czytaj(&conn, &sciezka, sid).or_else(|_| przyrost::bez_pamieci(&conn, sid))?);
     }
     let out = Arc::new(out);
     if let Some(wersja) = wersja {
@@ -426,8 +427,9 @@ pub(crate) fn plik_state_db(home: &Path, agent: &str) -> Option<PathBuf> {
     }
     let root = home.join("profiles");
     let root_r = rozwiaz_sciezke(&root);
-    let sciezka = rozwiaz_sciezke(&root.join(agent).join("state.db"));
-    (sciezka != root_r && sciezka.starts_with(&root_r)).then_some(sciezka)
+    let katalog = rozwiaz_sciezke(&root.join(agent));
+    let sciezka = rozwiaz_sciezke(&katalog.join("state.db"));
+    (katalog.starts_with(&root_r) && sciezka != root_r && sciezka.starts_with(&root_r)).then_some(sciezka)
 }
 
 fn state_db_dla_agenta(home: &Path, agent: &str) -> Result<PathBuf, Blad> {
@@ -1147,9 +1149,14 @@ pub(crate) fn tekst_tury(
         } else {
             String::new()
         };
-        let tresc = tresc_wiersza(&wartosc_z_ref(r.get_ref(1)?)?);
+        let tresc = || -> Result<String, Blad> {
+            Ok(tresc_wiersza(&match r.get_ref(1)? {
+                ValueRef::Text(b) => Value::String(String::from_utf8_lossy(b).into_owned()),
+                inna => wartosc_z_ref(inna)?,
+            }))
+        };
         if wartosc_z_ref(r.get_ref(0)?)?.as_str() == Some("user") {
-            if rodzaj != "steer" && !tresc.contains(ZNAK_DOPISKU) {
+            if rodzaj != "steer" && !tresc()?.contains(ZNAK_DOPISKU) {
                 break;
             }
             continue;
@@ -1167,6 +1174,7 @@ pub(crate) fn tekst_tury(
         if ma_narzedzia {
             continue;
         }
+        let tresc = tresc()?;
         let tekst = system::py_strip(&tresc);
         if !tekst.is_empty() && tekst != "[SILENT]" {
             wynik = tekst.to_owned();
@@ -1225,6 +1233,76 @@ mod testy_wersji {
         assert_eq!(tekst(-1, true), "przerwane");
         assert_eq!(tekst(-1, false), "");
     }
+
+    #[test]
+    fn tekst_tury_znosi_zle_utf8_w_wierszach() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT,
+                   display_kind TEXT, display_metadata TEXT, active INT, compacted INT);
+               INSERT INTO messages VALUES
+                   (1, 's', 'assistant', CAST(X'ff' AS TEXT), '[{"id": "a"}]', NULL, NULL, 1, 0),
+                   (2, 's', 'assistant', CAST(X'676f746f7765ff' AS TEXT), NULL, NULL, NULL, 1, 0);"#,
+        )
+        .unwrap();
+        let sesje = ["s".to_owned()];
+        assert_eq!(tekst_tury(&conn, &sesje, 0, -1, false).unwrap(), "gotowe\u{fffd}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn baza_agenta_spoza_profili_jest_odrzucona_takze_gdy_wraca_dowiazaniem() {
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().canonicalize().unwrap();
+        for k in ["profiles/dobry", "obcy"] {
+            std::fs::create_dir_all(home.join(k)).unwrap();
+        }
+        let baza = home.join("profiles/dobry/state.db");
+        std::fs::write(&baza, "").unwrap();
+        std::os::unix::fs::symlink(&baza, home.join("obcy/state.db")).unwrap();
+        std::os::unix::fs::symlink(home.join("obcy"), home.join("profiles/zly")).unwrap();
+        assert_eq!(plik_state_db(&home, "dobry"), Some(baza));
+        assert_eq!(plik_state_db(&home, "zly"), None);
+    }
+
+    /// Odczyt rozmowy, gdy pamięć przyrostu zawodzi (zły `message_uid` w ukrytym wierszu), i gdy inny program trzyma bazę.
+    #[test]
+    fn rozmowa_czyta_sie_mimo_zlego_wiersza_i_zajetej_bazy() {
+        let dom = tempfile::tempdir().unwrap();
+        let profil = dom.path().join("profiles/jarvo");
+        let flota = dom.path().join("plugins/jarvo-hq/dashboard");
+        for k in [&profil, &flota] {
+            std::fs::create_dir_all(k).unwrap();
+        }
+        std::fs::write(flota.join("fleet.json"), r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
+        let zapis = Connection::open(profil.join("state.db")).unwrap();
+        zapis
+            .execute_batch(concat!(
+                include_str!("../../../tests/data/hermes_state_schema.sql"),
+                "\nINSERT INTO sessions (id, source, started_at) VALUES ('zajeta', 'api_server', 0);
+                 INSERT INTO messages (session_id, role, content, timestamp, active, message_uid) VALUES
+                     ('zajeta', 'user', 'pytanie', 1, 1, NULL), ('zajeta', 'user', 'cofnięte', 1, 0, CAST(X'ff' AS TEXT));"
+            ))
+            .unwrap();
+        let sesje = ["zajeta".to_owned()];
+        let ile = || linia(dom.path(), "jarvo", &sesje).unwrap()[0].wiersze.len();
+        assert_eq!(ile(), 1);
+        zapis
+            .execute_batch(
+                "UPDATE messages SET message_uid = NULL;
+                 INSERT INTO messages (session_id, role, content, timestamp) VALUES ('zajeta', 'assistant', 'tak', 2);
+                 BEGIN EXCLUSIVE;",
+            )
+            .unwrap();
+        std::thread::scope(|s| {
+            let czytelnik = s.spawn(ile);
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(!czytelnik.is_finished(), "baza nie była zajęta");
+            zapis.execute_batch("COMMIT").unwrap();
+            assert_eq!(czytelnik.join().unwrap(), 2);
+        });
+    }
+
     #[test]
     fn wersja_bazy_widzi_zmiane_wiersza_w_miejscu_i_podmiane_pliku() {
         let katalog = std::env::temp_dir().join(format!("jarvo-panel-wersja-{}", std::process::id()));

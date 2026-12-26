@@ -180,6 +180,12 @@ pub(super) fn projektuj(mut message: Map<String, Value>) -> Map<String, Value> {
         message.insert("display_kind".to_owned(), Value::String("hidden".to_owned()));
         return message;
     }
+    if rola(&message) == Some("user")
+        && let Some(Value::String(wpisana)) = message.get("display_metadata").and_then(|m| m.get("withheld_prompt"))
+    {
+        let wpisana = Value::String(wpisana.clone());
+        message.insert("display_content".to_owned(), wpisana);
+    }
     if is_compaction_summary_message(&message) {
         match tresc_bez_streszczenia(&message) {
             None => {
@@ -972,6 +978,18 @@ mod testy {
             projekcja(json!({"role": "user", "content": "[CONTEXT SUMMARY]: skrót"})),
             json!({"role": "user", "content": "[CONTEXT SUMMARY]: skrót", "display_kind": "hidden"})
         );
+    }
+
+    /// Wiadomość, którą Hermes wstrzymał, ma w bazie zastępczą treść, a tekst właściciela w `display_metadata`.
+    #[test]
+    fn wstrzymana_wiadomosc_pokazuje_tekst_wlasciciela() {
+        let meta = json!({"withheld_prompt": "mój tekst"});
+        for tresc in ["zastępcza", "[CONTEXT SUMMARY]: skrót"] {
+            let m = projekcja(json!({"role": "user", "content": tresc, "display_kind": "x", "display_metadata": meta}));
+            assert_eq!(m["display_content"], "mój tekst", "{tresc}");
+        }
+        let agent = projekcja(json!({"role": "assistant", "content": "a", "display_metadata": meta}));
+        assert_eq!(agent.get("display_content"), None);
     }
 
     /// Streszczenie dopisane do wiersza asystenta: widać tylko jego wcześniejszą treść, a z komentarzem Codeksa
