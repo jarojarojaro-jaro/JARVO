@@ -365,7 +365,10 @@ pub fn los_zlecenia(
         .collect();
     let chwile = |czytaj: fn(&str, f64) -> Option<f64>| tresc.lines().filter_map(move |l| czytaj(l, ts));
     let najblizszy = |czytaj| chwile(czytaj).filter(|t| *t > ts).min_by(f64::total_cmp);
+    // pytanie powtarza godzinę, którą policzył agent; ta sama chwila podana ze strefą jest dokładna
+    let ze_strefa = najblizszy(dokladny);
     let termin = z_pytania()
+        .map(|t| ze_strefa.filter(|s| t - 86_400.0 < *s && *s < t).unwrap_or(t))
         .or_else(|| najblizszy(termin))
         .or_else(|| najblizszy(sama_data))
         // termin, który minął, gdy agent odpisał: karty już nie będzie, a brief powie, kiedy minął
@@ -532,7 +535,7 @@ mod testy {
         let l = los(
             w,
             (1, true),
-            "Czy Hacker ma wypełnić ręcznie 7 pytań planu AI4Life?",
+            "Czy Hacker ma wypełnić ręcznie 7 pytań planu AI4Life do 27 grudnia 17:59?",
             "jarvo-hacker",
         );
         assert_eq!(
