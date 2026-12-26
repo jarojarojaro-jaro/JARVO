@@ -1747,7 +1747,10 @@ mod testy {
         wiedza::zasiej(&k.path().join("jarvo"), k.path(), k.path()).unwrap();
         fs::write(&plik, "[]").unwrap();
         let linie = wiedza::zasiej(&k.path().join("jarvo"), k.path(), k.path()).unwrap();
-        assert!(linie[0].ends_with("nie jest słownikiem, zasiew bez agentów"), "{linie:?}");
+        assert!(
+            linie[0].ends_with("nie jest słownikiem, zasiew bez agentów"),
+            "{linie:?}"
+        );
         assert!(k.path().join("jarvo/knowledge/agenci/jarvo-web/_hub-web.md").is_file());
     }
 }
