@@ -596,9 +596,10 @@ impl Archiwum {
     pub(super) fn jest_dzisiejszy_brief(&self) -> bool {
         let mut wewn = self.blokada();
         let dzis = dzien_iso(self.zegar());
-        self.baza(&mut wewn.db)
-            .and_then(|db| Brief::z_bazy(db, &dzis, true))
-            .is_ok_and(|b| b.is_some())
+        self.baza(&mut wewn.db).is_ok_and(|db| {
+            db.query_row("SELECT 1 FROM briefy WHERE dzien = ?", [dzis], |_| Ok(()))
+                .is_ok()
+        })
     }
 
     /// Briefy dla widoku: najnowszy ułożony (`null`, gdy nie było jeszcze żadnego) i dni starszych, których nie przeszedł.
@@ -1022,8 +1023,11 @@ impl Archiwum {
         najnowsze.sort_by(|a, b| b.at.total_cmp(&a.at).then(b.id.cmp(&a.id)));
         let mut lista = Vec::with_capacity(polecenia.len());
         for z in najnowsze.into_iter().take(12) {
-            let (_, los) = self.los_polecenia(db, ostatnie(&polecenia, z, &imiona), &imiona)?;
-            let mut praca = self.praca(db, &z.klucz)?;
+            let ost = ostatnie(&polecenia, z, &imiona);
+            let (mut praca, los) = self.los_polecenia(db, ost, &imiona)?;
+            if ost.id != z.id {
+                praca = self.praca(db, &z.klucz)?;
+            }
             // lista pokazuje stan, a odpowiedź agenta stoi w briefie i w rozmowie
             praca["wynik"] = json!("");
             lista.push(json!({"profil": z.profil, "pytanie": z.pytanie, "at": z.at, "praca": praca, "los": {"stan": los.stan, "termin": los.termin}}));
@@ -1770,8 +1774,10 @@ mod testy {
         let brief = || p.lista()["brief"].clone();
         let wczoraj = brief()["dzien"].clone();
         assert!(wczoraj.is_string());
+        assert!(p.a.jest_dzisiejszy_brief());
         o(&p, 25.0);
         let noca = brief();
+        assert!(!p.a.jest_dzisiejszy_brief());
         assert_eq!(
             (
                 &noca["dzien"],
@@ -3024,6 +3030,43 @@ mod testy {
     }
 
     #[test]
+    fn lista_czyta_prace_w_toku_tylko_raz() {
+        use super::super::OTWARCIA_ROZMOW;
+        let p = Proba::nowa();
+        let t = o(&p, 9.0);
+        let db = Connection::open(p.kat.path().join("rozmowy.db")).unwrap();
+        db.execute_batch("CREATE TABLE rozmowcy(cel, nazwa, zaplecze);
+            CREATE TABLE wpisy(id INTEGER PRIMARY KEY, klucz TEXT);
+            CREATE TABLE przebiegi(id, agent, stan, sesja_id, user_msg_id, utworzony_at, zakonczony_at, dopisany_do, wpis_id);").unwrap();
+        for i in 0..12 {
+            let profil = format!("jarvo-agent{i}");
+            let klucz = format!("akt-{i}");
+            polecenie(&p, &klucz, &profil, &["Czy wysłać?"], t - 60.0, "");
+            db.execute("INSERT INTO wpisy VALUES (?, ?)", params![i, klucz])
+                .unwrap();
+            db.execute(
+                "INSERT INTO przebiegi VALUES (?, ?, 'pracuje', NULL, NULL, ?, NULL, NULL, ?)",
+                params![i, profil, t, i],
+            )
+            .unwrap();
+        }
+        let raporty = Connection::open(p.kat.path().join("raporty.db")).unwrap();
+        raporty.execute("DELETE FROM prace", []).unwrap();
+        OTWARCIA_ROZMOW.set(0);
+        let lista = p.a.zlecone_na_liste(&raporty, t).unwrap();
+        let otwarcia = OTWARCIA_ROZMOW.get();
+        assert_eq!(lista.as_array().unwrap().len(), 12);
+        for z in lista.as_array().unwrap() {
+            assert_eq!(z["praca"]["stan"], "pracuje");
+            assert_eq!(z["praca"]["kto"], z["profil"]);
+            assert_eq!(z["praca"]["wynik"], "");
+            assert_eq!(z["los"]["stan"], "robi_dalej");
+        }
+        // Jeden odczyt imion i najwyżej jeden odczyt na polecenie.
+        assert!(otwarcia <= 13, "{otwarcia}");
+    }
+
+    #[test]
     fn polecenia_na_liscie_ida_od_najnowszego() {
         let p = Proba::nowa();
         let t = o(&p, 9.0);
@@ -3067,7 +3110,14 @@ mod testy {
         assert!(p.grupa("zlecone").is_empty(), "wysłane ponad dwa dni temu");
         let db = Connection::open(p.kat.path().join("raporty.db")).unwrap();
         db.execute("UPDATE zlecenia SET wyslane = ?", [t - 100_000.0]).unwrap();
+        db.execute(
+            "UPDATE prace SET stan = '{\"stan\":\"blad\"}' WHERE klucz = 'akt-1'",
+            [],
+        )
+        .unwrap();
         let l = p.grupa("zlecone");
+        assert_eq!(l[0]["praca"]["stan"], "gotowe");
+        assert_eq!(l[1]["praca"]["stan"], "blad");
         let co: Vec<(&Value, &Value)> = l.iter().map(|z| (&z["pytanie"], &z["los"]["stan"])).collect();
         assert_eq!(
             co[..2],

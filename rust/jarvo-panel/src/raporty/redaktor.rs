@@ -1385,8 +1385,17 @@ struct Praca {
     blad: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    static OTWARCIA_ROZMOW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn do_odczytu(plik: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open_with_flags(plik, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    #[cfg(test)]
+    if plik.ends_with("rozmowy.db") {
+        OTWARCIA_ROZMOW.set(OTWARCIA_ROZMOW.get() + 1);
+    }
     db.busy_timeout(Duration::from_secs(2))?;
     Ok(db)
 }
