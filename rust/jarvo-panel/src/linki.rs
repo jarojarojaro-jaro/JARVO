@@ -1349,6 +1349,24 @@ fn wstrzyknij_most(html: Vec<u8>) -> Vec<u8> {
 
 // ---------------------------------------------------------------------------------------- pomiar
 
+/// Zły kształt `pomiar.json` to błąd, a nie powód do ponownego pomiaru.
+fn ksztalt_raportu(raport: &Map<String, Value>) -> Result<(), ()> {
+    let pole = |k: &str| raport.get(k).filter(|v| prawdziwa(v));
+    if ["ustawienia", "pokrycie", "werdykt"]
+        .iter()
+        .any(|k| pole(k).is_some_and(|v| !v.is_object()))
+    {
+        return Err(());
+    }
+    if let Some(f) = pole("ustawienia").and_then(|u| u.get("fakty")).filter(|v| prawdziwa(v)) {
+        let plik = f.get("plik").and_then(Value::as_str).ok_or(())?;
+        if czy_plik(Path::new(plik)) && f.get("sha").is_none() {
+            return Err(());
+        }
+    }
+    Ok(())
+}
+
 fn pomiar(anim: &Path) -> Result<Value, ()> {
     let f = zlacz(&rodzic_pathlib(anim), "pomiar.json");
     if !czy_plik(&f) {
@@ -1368,6 +1386,7 @@ fn pomiar(anim: &Path) -> Result<Value, ()> {
     let Value::Object(raport) = &r else {
         return Err(());
     };
+    ksztalt_raportu(raport)?;
     let powody = jarvo_wideo::pomiar::aktualnosc(anim, &r).map_err(drop)?;
     let aktualny = powody.is_empty();
     let ust_val = raport.get("ustalenia");
@@ -1759,6 +1778,35 @@ mod testy {
     use super::*;
     use axum::body::to_bytes;
     use tower::ServiceExt;
+
+    #[test]
+    fn zly_ksztalt_pomiaru_to_blad() {
+        let t = tempfile::tempdir().unwrap();
+        let anim = t.path().join("index.html");
+        fs::write(&anim, "x").unwrap();
+        let fakty = t.path().join("fakty.json");
+        fs::write(&fakty, "{}").unwrap();
+        let z_faktami = |f: Value| serde_json::json!({"ustawienia": {"fakty": f}});
+        for (raport, dobry) in [
+            (serde_json::json!({}), true),
+            (
+                serde_json::json!({"ustawienia": [], "pokrycie": null, "werdykt": 0}),
+                true,
+            ),
+            (serde_json::json!({"ustawienia": 5}), false),
+            (serde_json::json!({"pokrycie": [1]}), false),
+            (serde_json::json!({"werdykt": "x"}), false),
+            (z_faktami(serde_json::json!("x")), false),
+            (z_faktami(serde_json::json!({"sha": "a"})), false),
+            (z_faktami(serde_json::json!({"plik": 5})), false),
+            (z_faktami(serde_json::json!({"plik": fakty})), false),
+            (z_faktami(serde_json::json!({"plik": fakty, "sha": 5})), true),
+            (z_faktami(serde_json::json!({"plik": "/nie/ma"})), true),
+        ] {
+            fs::write(t.path().join("pomiar.json"), raport.to_string()).unwrap();
+            assert_eq!(pomiar(&anim).is_ok(), dobry, "{raport}");
+        }
+    }
 
     #[tokio::test]
     async fn film_z_linku_przewija_sie_i_zostaje_w_piaskownicy() {
