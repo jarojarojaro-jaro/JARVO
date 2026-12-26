@@ -177,11 +177,6 @@ fn nazwy_i_agenci(tekst: &str, imiona: &[String]) -> Vec<String> {
 pub fn rozstrzyga(zlecenie: &str, agent: &str, pytanie: &str, imiona: &[String]) -> bool {
     let agent = agent.trim_start_matches("jarvo-");
     let jego = |n: &str| n == "jarvo" || ta_sama_nazwa(n, agent);
-    let nazwy: Vec<String> = nazwy_i_agenci(zlecenie, imiona)
-        .into_iter()
-        .filter(|n| !jego(n))
-        .collect();
-    let w_pytaniu = nazwy_i_agenci(&format!("Sprawa {}", czyste(pytanie)), imiona);
     let slowa: HashSet<String> = rdzenie(zlecenie)
         .into_iter()
         .filter(|r| {
@@ -189,9 +184,16 @@ pub fn rozstrzyga(zlecenie: &str, agent: &str, pytanie: &str, imiona: &[String])
         })
         .collect();
     let wspolne = slowa.intersection(&rdzenie(pytanie)).count() as f64;
-    !nazwy.is_empty()
-        && nazwy.iter().all(|n| w_pytaniu.iter().any(|p| ta_sama_nazwa(n, p)))
-        && wspolne >= TO_SAMO * slowa.len() as f64
+    // słowa są tanie i odsiewają prawie wszystko, nazwy to kilka wyrażeń regularnych na słowo
+    if wspolne < TO_SAMO * slowa.len() as f64 {
+        return false;
+    }
+    let nazwy: Vec<String> = nazwy_i_agenci(zlecenie, imiona)
+        .into_iter()
+        .filter(|n| !jego(n))
+        .collect();
+    let w_pytaniu = nazwy_i_agenci(&format!("Sprawa {}", czyste(pytanie)), imiona);
+    !nazwy.is_empty() && nazwy.iter().all(|n| w_pytaniu.iter().any(|p| ta_sama_nazwa(n, p)))
 }
 
 /// Zdanie redaktora powtarza treść tego pytania: mówi o tym samym agencie i tymi samymi słowami.
@@ -220,8 +222,7 @@ pub fn na_karcie(k: &Karta, pytanie: &str, imiona: &[String]) -> Option<Option<u
         .join(" ");
     // „Brand kit Tradera” i „Brand kit Translatora” różni tylko nazwa, a reszta zdania jest ta sama
     let czyje = agenci(naglowek(&pytanie).unwrap_or_default(), imiona);
-    let na_opisie = agenci(&opis, imiona);
-    if !czyje.is_empty() && !czyje.iter().any(|n| na_opisie.contains(n)) {
+    if !czyje.is_empty() && agenci(&opis, imiona).iter().all(|n| !czyje.contains(n)) {
         return None;
     }
     let nazwy = naglowek(&pytanie)
@@ -534,6 +535,10 @@ mod testy {
                 "Regolo ma limit 1 mln tokenów dziennie i opis na 300 słów.",
                 "Regolo has a limit of 1 million tokens a day."
             )
+        );
+        assert!(
+            !super::super::OBCE_SLOWA.is_match("Limit 1 mln tokenów dziennie."),
+            "karta może mówić o tokenach"
         );
         let regolo = |zrodlo: &str| {
             let mut k = Karta {
