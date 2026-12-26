@@ -43,26 +43,10 @@ use jarvo_fundament::tekst::linie;
 pub(crate) const TYP_NAPRAWY: &str = "jarvo-straz-konca";
 /// Domyślny czas między SIGTERM a SIGKILL w `zamknij`.
 pub const ZAMKNIJ_S: f64 = 20.0;
-/// Wzór znacznika czasu wpisu (`_CZAS` w Pythonie).
-pub(crate) const WZOR_CZAS: &[u8] = b"\"timestamp\":\"([0-9T:.Z-]+)\"";
-/// Wzór wersji omp w wpisie (`_WERSJA` w Pythonie).
-pub(crate) const WZOR_WERSJA: &[u8] = b"\"runtime\":\\{\"version\":\"([0-9.]+)\"";
-/// Wzór id i rodzica wpisu (`_WPIS` w Pythonie).
-pub(crate) const WZOR_WPIS: &[u8] = b"\"id\":\"([0-9a-f]{8})\",\"parentId\":(?:null|\"([0-9a-f]{8})\")";
-/// Wzór typu wpisu na początku linii (`_TYP` w Pythonie).
-pub(crate) const WZOR_TYP: &[u8] = b"^\\{\"type\":\"([a-z_]+)\"";
-/// Wzór id sesji w nazwie pliku (`_ID_SESJI` w Pythonie).
-pub(crate) const WZOR_ID_SESJI: &str = r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
 /// Nazwy procesów apt/dpkg, które blokują restart pakietów (`_APT` w Pythonie).
 pub(crate) const APT: [&str; 5] = ["apt", "apt-get", "aptitude", "dpkg", "unattended-upgr"];
 /// Porcja pliku czytana naraz z przerwaniem (`koniec`, `napraw`).
 const PORCJA_ODCZYTU: usize = 64 * 1024;
-
-/// Katalog plików terminal-sessions omp (`~/.omp/agent/terminal-sessions`).
-pub(crate) fn terminale() -> Result<PathBuf, Blad> {
-    let sciezka = system::dom()?.join(".omp").join("agent").join("terminal-sessions");
-    Ok(system::pathlib(sciezka.as_os_str()))
-}
 
 fn opis_bledu(e: &io::Error) -> String {
     match e.raw_os_error() {

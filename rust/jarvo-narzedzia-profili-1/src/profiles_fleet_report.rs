@@ -60,14 +60,6 @@ pub enum BladZaleznosci {
 }
 
 impl BladZaleznosci {
-    pub(crate) fn python(kategoria: KategoriaZaleznosci, komunikat: String, id: usize) -> Self {
-        Self::Python {
-            kategoria,
-            komunikat,
-            id,
-        }
-    }
-
     pub(crate) fn kategoria(&self) -> KategoriaZaleznosci {
         match self {
             Self::Python { kategoria, .. } | Self::Rdzen { kategoria, .. } => *kategoria,
@@ -78,13 +70,6 @@ impl BladZaleznosci {
         match self {
             Self::Python { komunikat, .. } => komunikat.clone(),
             Self::Rdzen { blad, .. } => blad.to_string(),
-        }
-    }
-
-    pub(crate) fn python_id(&self) -> Option<usize> {
-        match self {
-            Self::Python { id, .. } => Some(*id),
-            Self::Rdzen { .. } => None,
         }
     }
 }
@@ -166,6 +151,7 @@ impl Data {
         Some(Data { rok, miesiac, dzien })
     }
 
+    #[cfg(test)]
     pub(crate) fn iso(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.rok, self.miesiac, self.dzien)
     }
@@ -316,12 +302,6 @@ pub trait Sciezki {
         None
     }
 }
-
-/// Implementor z domyślnymi ścieżkami i poleceniem Hermesa z `profiles__sciezki`.
-#[derive(Debug)]
-pub(crate) struct SciezkiRust;
-
-impl Sciezki for SciezkiRust {}
 
 /// Katalog misji z sąsiada `_sciezki` (stała `MISSIONS_DIR` wiązania).
 pub fn misje() -> Result<PathBuf, Blad> {
@@ -1347,7 +1327,12 @@ pub(crate) fn load_live<S: Sciezki>(
 }
 
 /// `summarize(data, now, window_s)`: liczniki, karty w oknie, blokady i jakość wykonawców.
-pub(crate) fn summarize<Z: Zaleznosci>(data: &Value, now: f64, window_s: i64, zaleznosci: &Z) -> Result<Value, BladRaportu> {
+pub(crate) fn summarize<Z: Zaleznosci>(
+    data: &Value,
+    now: f64,
+    window_s: i64,
+    zaleznosci: &Z,
+) -> Result<Value, BladRaportu> {
     let dane = obiekt(data, "data")?;
     let tasks_val = pole(dane, "tasks")?;
     let tasks = tasks_val.as_array().ok_or_else(|| {
@@ -1732,6 +1717,7 @@ fn pusto_map(mapa: &Map<String, Value>) -> Result<bool, BladRaportu> {
 }
 
 /// `pusto(summary)`: nic do powiedzenia, gdy nie ma kart, decyzji, wiadomości i szkiców.
+#[cfg(test)]
 pub(crate) fn pusto(summary: &Value) -> Result<bool, BladRaportu> {
     let mapa = obiekt(summary, "summary")?;
     pusto_map(mapa)

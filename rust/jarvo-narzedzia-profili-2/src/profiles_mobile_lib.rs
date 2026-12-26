@@ -526,10 +526,6 @@ pub fn obraz(sciezka: &Path) -> Result<InfoObrazu, Blad> {
     Ok(info)
 }
 
-pub(crate) fn status_znany(status: &str) -> bool {
-    ZNAK.iter().any(|(k, _)| *k == status)
-}
-
 #[derive(Debug, Clone, Default)]
 struct WpisRobots {
     agenci: Vec<String>,

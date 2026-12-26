@@ -670,6 +670,7 @@ fn wiersze_indeksu(index_md: &str) -> Vec<Map<String, Value>> {
 }
 
 /// Wiersze sekcji „## Aktywne” z INDEX.md: id, tytuł, status, karty.
+#[cfg(test)]
 pub(crate) fn parse_index(index_md: &str) -> Value {
     Value::Array(wiersze_indeksu(index_md).into_iter().map(Value::Object).collect())
 }

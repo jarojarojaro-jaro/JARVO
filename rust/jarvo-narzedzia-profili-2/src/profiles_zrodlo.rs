@@ -32,7 +32,8 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system;
 
 /// Wzór plików statycznych (obrazy, fonty, skrypty, media).
-pub(crate) const WZOR_STATYCZNE: &str = r"\.(?:js|mjs|css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp4|webm|mp3|map)$";
+pub(crate) const WZOR_STATYCZNE: &str =
+    r"\.(?:js|mjs|css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp4|webm|mp3|map)$";
 /// Wzór adresów analityki i reklam.
 pub(crate) const WZOR_ANALITYKA: &str = r"google-analytics|googletagmanager|doubleclick|facebook\.(?:com|net)/tr|connect\.facebook|hotjar|clarity\.ms|sentry|segment\.(?:io|com)|mixpanel|analytics\.tiktok|px\.ads\.linkedin|bat\.bing|cookiebot|cookieyes|onetrust|pinterest\.com/(?:v3|user)|analytics\.twitter|ads-twitter|snapchat\.com|reddit\.com/rp|hs-analytics|track\.hubspot|plausible\.io|matomo|criteo|taboola";
 /// Wzór pikseli i telemetrii spoza listy.

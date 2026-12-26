@@ -370,14 +370,14 @@ pub(crate) const SZABLON: [&str; 7] = [
     "Krótki opis, co klient załatwi w aplikacji.",
 ];
 
-pub(crate) const WZOR_PRZYKLADOWE_ID: &str = r"^(com|org|pl)\.(example|mojafirma|test|demo|myapp|yourcompany)\b|^host\.exp\.";
+pub(crate) const WZOR_PRZYKLADOWE_ID: &str =
+    r"^(com|org|pl)\.(example|mojafirma|test|demo|myapp|yourcompany)\b|^host\.exp\.";
 pub(crate) const WZOR_LOKALNE: &str = r"\b(localhost|127\.0\.0\.1|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[\w-]+\.ngrok(-free)?\.(io|app|dev)|[\w-]+\.loca\.lt|[\w.-]+\.local\b|staging\.|\.test\b|:8081\b)";
 pub(crate) const WZOR_ZASTEPCZE: &str = r"lorem ipsum|\bTODO\b|\bFIXME\b|JARVO-TODO|\bwkrótce\b|coming soon|example\.(com|org)|\bplaceholder\b|\bXXX\b|tekst zastępczy|tu pojawi(ą)? się";
 pub(crate) const WZOR_POLSKIE: &str = r"[ąćęłńóśźż]|\b(się|jest|nie|aby|oraz|dla|przy|twoje|twój|w|z|na|do)\b";
 pub(crate) const WZOR_ANGIELSKIE: &str = r"\b(the|and|to|of|with|tap|open|login|log in|account|screen|test|you)\b";
-pub(crate) const WZOR_POLSKIE_SLOWA: &str = r"\b(się|jest|nie|aby|oraz|dla|przy|że|jak|lub|który|która|można|będzie|twoje)\b";
-pub(crate) const WZOR_DWA_ETAPY: &str =
-    r"(?<!no )(?<!without )(?<!bez )(?<!not )\b(sms|2fa|one[- ]time code|otp|verification code)\b";
+pub(crate) const WZOR_POLSKIE_SLOWA: &str =
+    r"\b(się|jest|nie|aby|oraz|dla|przy|że|jak|lub|który|która|można|będzie|twoje)\b";
 pub(crate) const WZOR_DWA_ETAPY_BAZA: &str = r"\b(sms|2fa|one[- ]time code|otp|verification code)\b";
 pub(crate) const WZOR_OBCE_PLATFORMY: &str =
     r"\bandroid\w*|google play|play store|sklep\w* play|\bwindows\b|\bhuawei\w*|appgallery";
@@ -683,21 +683,6 @@ fn blad_limitu_czasu(argv: &[String], limit: i64) -> Blad {
         Value::Array(argv.iter().cloned().map(Value::String).collect()),
     ]);
     Blad::komunikat(Rodzaj::Timeout, dumps(&dane, true, false, None))
-}
-
-/// Polecenie i limit z komunikatu błędu `Rodzaj::Timeout` (wiązanie buduje z nich `subprocess.TimeoutExpired`).
-pub(crate) fn odkoduj_limit(tekst: &str) -> (Vec<String>, i64) {
-    match jarvo_fundament::json::loads(tekst) {
-        Ok(Value::Array(lista)) if lista.len() == 2 => {
-            let limit = lista[0].as_i64().unwrap_or(LIMIT_NPX);
-            let argv = match &lista[1] {
-                Value::Array(argumenty) => argumenty.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-                _ => Vec::new(),
-            };
-            (argv, limit)
-        }
-        _ => (Vec::new(), LIMIT_NPX),
-    }
 }
 
 fn tekst(v: &Value) -> String {
@@ -1413,16 +1398,14 @@ impl Build {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Wynik {
-    pub nr: i64,
     pub stan: String,
     pub dowod: String,
     pub poprawka: String,
 }
 
 impl Wynik {
-    pub(crate) fn nowy(nr: i64, stan: &str, dowod: impl Into<String>, poprawka: impl Into<String>) -> Self {
+    pub(crate) fn nowy(stan: &str, dowod: impl Into<String>, poprawka: impl Into<String>) -> Self {
         Wynik {
-            nr,
             stan: stan.to_owned(),
             dowod: dowod.into(),
             poprawka: poprawka.into(),
@@ -2650,10 +2633,9 @@ pub(crate) fn p3<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::
         } else {
             "brak profilu zgodności: przyjęta branża zwykła"
         };
-        return Ok(Wynik::nowy(3, "ok", dowod, ""));
+        return Ok(Wynik::nowy("ok", dowod, ""));
     }
     Ok(Wynik::nowy(
-        3,
         "?",
         format!("branża {branza}: konto Apple organizacji i dokumenty w notatkach dla recenzenta"),
         "potwierdź, że wysyła podmiot prawny z licencją; dokumenty w załączniku App Review",
@@ -2702,13 +2684,12 @@ pub(crate) fn p4<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            4,
             "blad",
             zle.join("; "),
             "ustaw bundle w out/aplikacja.yaml (odwrotna domena firmy) i `jarvo skrypt aplikacja ustaw`; po pierwszym wgraniu zmiana jest niemożliwa",
         ));
     }
-    Ok(Wynik::nowy(4, "ok", format!("iOS {ios}, Android {android}"), ""))
+    Ok(Wynik::nowy("ok", format!("iOS {ios}, Android {android}"), ""))
 }
 
 pub(crate) fn p5<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -2770,13 +2751,12 @@ pub(crate) fn p5<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::B
         let mut razem = zle;
         razem.extend(dowody);
         return Ok(Wynik::nowy(
-            5,
             "blad",
             razem.join("; "),
             "podnieś `wersja` w aplikacja.yaml; numery buildów zostaw EAS",
         ));
     }
-    Ok(Wynik::nowy(5, "ok", dowody.join("; "), ""))
+    Ok(Wynik::nowy("ok", dowody.join("; "), ""))
 }
 
 fn wersja_ok(v: &str) -> bool {
@@ -2892,7 +2872,6 @@ pub(crate) fn p6<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::B
         let mut razem = zle;
         razem.extend(dowody);
         return Ok(Wynik::nowy(
-            6,
             "blad",
             razem.join("; "),
             "aktualny Expo SDK i obraz EAS; targetSdk z expo-build-properties tylko w górę",
@@ -2901,7 +2880,7 @@ pub(crate) fn p6<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::B
     let stan = if nie_wiem.is_empty() { "ok" } else { "?" };
     let mut razem = dowody;
     razem.extend(nie_wiem);
-    Ok(Wynik::nowy(6, stan, razem.join("; "), ""))
+    Ok(Wynik::nowy(stan, razem.join("; "), ""))
 }
 
 pub(crate) fn p7<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -2913,7 +2892,6 @@ pub(crate) fn p7<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::
     }
     if libs.is_empty() {
         return Ok(Wynik::nowy(
-            7,
             "?",
             "brak AAB/APK: wyrównanie bibliotek sprawdzimy na buildzie (out/build/*.aab)",
             "",
@@ -2946,14 +2924,12 @@ pub(crate) fn p7<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::
             zle.iter().take(6).cloned().collect::<Vec<_>>().join(", ")
         );
         return Ok(Wynik::nowy(
-            7,
             "blad",
             dowod,
             "zaktualizuj biblioteki natywne (NDK r28+ wyrównuje do 16 KB); od 1.02.2027 bez tego nie wyjdzie aktualizacja",
         ));
     }
     Ok(Wynik::nowy(
-        7,
         "ok",
         format!("{} bibliotek .so, 64-bitowe wyrównane do 16 KB", libs.len()),
         "",
@@ -3036,13 +3012,12 @@ pub(crate) fn p8<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::
     ));
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            8,
             "blad",
             zle.join("; "),
             "adres backendu z produkcji (HTTPS), bez wyjątków ATS; build profilem production",
         ));
     }
-    Ok(Wynik::nowy(8, "ok", dowody.join("; "), ""))
+    Ok(Wynik::nowy("ok", dowody.join("; "), ""))
 }
 
 pub(crate) fn p9<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -3060,19 +3035,16 @@ pub(crate) fn p9<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::
     }
     match v {
         None => Ok(Wynik::nowy(
-            9,
             "blad",
             "brak ios.config.usesNonExemptEncryption: każde wgranie utknie na pytaniu o szyfrowanie",
             "ios.config.usesNonExemptEncryption: false (HTTPS i szyfrowanie systemowe są zwolnione)",
         )),
         Some(Value::Null) => Ok(Wynik::nowy(
-            9,
             "blad",
             "brak ios.config.usesNonExemptEncryption: każde wgranie utknie na pytaniu o szyfrowanie",
             "ios.config.usesNonExemptEncryption: false (HTTPS i szyfrowanie systemowe są zwolnione)",
         )),
         Some(x) => Ok(Wynik::nowy(
-            9,
             "ok",
             format!("usesNonExemptEncryption = {}", wartosc_do_lower(&x)),
             "",
@@ -3108,7 +3080,6 @@ pub(crate) fn p10<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z, sprawdz: Option<&Val
     }
     if kontrole.is_empty() {
         return Ok(Wynik::nowy(
-            10,
             "?",
             "brak wyników `jarvo skrypt aplikacja sprawdz` (out/jakosc/sprawdz.json)",
             "uruchom `jarvo skrypt aplikacja sprawdz <app>`",
@@ -3126,7 +3097,6 @@ pub(crate) fn p10<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z, sprawdz: Option<&Val
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            10,
             "blad",
             zle.join("; "),
             "`npx expo install --fix`, potem poprawki z expo-doctor",
@@ -3138,18 +3108,12 @@ pub(crate) fn p10<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z, sprawdz: Option<&Val
         .collect();
     if !braki.is_empty() {
         return Ok(Wynik::nowy(
-            10,
             "?",
             format!("kontrole {} nie uruchomione (bez sieci?)", braki.join(", ")),
             "`jarvo skrypt aplikacja sprawdz` z siecią",
         ));
     }
-    Ok(Wynik::nowy(
-        10,
-        "ok",
-        "expo install --check i expo-doctor bez błędów",
-        "",
-    ))
+    Ok(Wynik::nowy("ok", "expo install --check i expo-doctor bez błędów", ""))
 }
 
 pub(crate) fn p11<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -3165,7 +3129,6 @@ pub(crate) fn p11<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     if !braki.is_empty() {
         return Ok(Wynik::nowy(
-            11,
             "blad",
             format!("brak opisu: {}", braki.join(", ")),
             "uprawnienie w profilu zgodności z polskim powodem, `jarvo skrypt aplikacja ustaw`",
@@ -3183,7 +3146,6 @@ pub(crate) fn p11<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     };
     let zrodlo = pole(&ctx.cfg, "zrodlo").cloned().unwrap_or(Value::String("IPA".into()));
     Ok(Wynik::nowy(
-        11,
         "ok",
         format!("opisy: {lista} (źródło: {})", tekst(&zrodlo)),
         "",
@@ -3229,13 +3191,12 @@ pub(crate) fn p12<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            12,
             "blad",
             zle.join("; "),
             "konkretny polski powód z nazwą funkcji (np. „Aparat służy do zeskanowania kodu QR…”) albo `false` dla klucza wtyczki, którego aplikacja nie używa",
         ));
     }
-    Ok(Wynik::nowy(12, "ok", "opisy po polsku, konkretne", ""))
+    Ok(Wynik::nowy("ok", "opisy po polsku, konkretne", ""))
 }
 
 pub(crate) fn p13<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -3313,7 +3274,6 @@ pub(crate) fn p13<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            13,
             "blad",
             zle.join("; "),
             "`false` w propsie wtyczki albo android.blockedPermissions; uprawnienie tylko dla użytej funkcji",
@@ -3324,7 +3284,6 @@ pub(crate) fn p13<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
         .map(|m| m.keys().filter(|k| k.ends_with("UsageDescription")).count())
         .unwrap_or(0);
     Ok(Wynik::nowy(
-        13,
         "ok",
         format!(
             "iOS {liczba_ios} opisów, Android {} uprawnień ({})",
@@ -3352,14 +3311,12 @@ pub(crate) fn p14<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     if !wrazliwe.is_empty() {
         wrazliwe.sort();
         return Ok(Wynik::nowy(
-            14,
             "?",
             format!("do deklaracji w Play Console: {}", wrazliwe.join("; ")),
             "właściciel wypełnia deklaracje w Play Console (Treść aplikacji) albo usuwamy uprawnienie",
         ));
     }
     Ok(Wynik::nowy(
-        14,
         "ok",
         format!(
             "brak uprawnień wymagających deklaracji{}",
@@ -3394,14 +3351,12 @@ pub(crate) fn p15<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            15,
             "blad",
             format!("tryby tła bez użycia w kodzie: {}", zle.join(", ")),
             "usuń tryb z konfiguracji (isIosBackgroundLocationEnabled itd.)",
         ));
     }
     Ok(Wynik::nowy(
-        15,
         "ok",
         format!(
             "tryby tła: {}",
@@ -3421,7 +3376,6 @@ pub(crate) fn p16<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     if ctx.build("ipa").is_none() {
         let dodatkowe = pole(&ios_el, "privacyManifests").cloned().unwrap_or(Value::Null);
         return Ok(Wynik::nowy(
-            16,
             "?",
             format!(
                 "manifest prywatności dołącza Expo przy buildzie (moduły SDK mają własne); ios.privacyManifests w konfiguracji: {}; potwierdzi IPA",
@@ -3433,7 +3387,6 @@ pub(crate) fn p16<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     let ipa = ctx.build("ipa").unwrap();
     let Some(prywatnosc) = &ipa.prywatnosc else {
         return Ok(Wynik::nowy(
-            16,
             "blad",
             "IPA bez PrivacyInfo.xcprivacy aplikacji",
             "ios.privacyManifests w app.config (Expo dołącza go przy prebuildzie)",
@@ -3441,7 +3394,6 @@ pub(crate) fn p16<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     };
     if !prawda(prywatnosc) {
         return Ok(Wynik::nowy(
-            16,
             "blad",
             "IPA bez PrivacyInfo.xcprivacy aplikacji",
             "ios.privacyManifests w app.config (Expo dołącza go przy prebuildzie)",
@@ -3461,14 +3413,12 @@ pub(crate) fn p16<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            16,
             "blad",
             format!("API bez powodu: {}", zle.join(", ")),
             "powód z listy Apple w ios.privacyManifests",
         ));
     }
     Ok(Wynik::nowy(
-        16,
         "ok",
         format!(
             "manifest aplikacji: {} API z powodami; manifesty bibliotek: {}",
@@ -3532,7 +3482,6 @@ pub(crate) fn p17<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     let att = prawda(pole(&s, "att").unwrap_or(&NULL));
     if !sledzenie.is_empty() && !att {
         return Ok(Wynik::nowy(
-            17,
             "blad",
             format!(
                 "biblioteki śledzące ({}) bez expo-tracking-transparency (ATT)",
@@ -3563,7 +3512,6 @@ pub(crate) fn p17<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
         "aplikacja nie zbiera danych przez biblioteki".to_owned()
     };
     Ok(Wynik::nowy(
-        17,
         "?",
         format!("szkic: out/sklep/prywatnosc-szkic.json: {opis}"),
         "właściciel przenosi szkic do etykiety App Store i formularza Data safety (cel, powiązanie z osobą)",
@@ -3575,7 +3523,7 @@ pub(crate) fn p18<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
         || AI_PACZKI.iter().any(|p| ctx.uzywa(p))
         || ctx.src.iter().any(|(_, t)| AI_WZORCE.is_match(t));
     if !ai {
-        return Ok(Wynik::nowy(18, "ok", "brak wywołań zewnętrznego AI", ""));
+        return Ok(Wynik::nowy("ok", "brak wywołań zewnętrznego AI", ""));
     }
     let tekst = ctx.src.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n");
     static ZGODA: LazyLock<Regex> =
@@ -3593,14 +3541,12 @@ pub(crate) fn p18<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !brak.is_empty() {
         return Ok(Wynik::nowy(
-            18,
             "blad",
             format!("AI bez: {}", brak.join(", ")),
             "ekran zgody (jaka firma, jakie dane) i przycisk zgłaszania przy odpowiedzi",
         ));
     }
     Ok(Wynik::nowy(
-        18,
         "?",
         "AI: jest ekran zgody i zgłaszanie; treść zgody do potwierdzenia",
         "przeczytaj zgodę: nazwa dostawcy AI i zakres danych",
@@ -3620,14 +3566,12 @@ pub(crate) fn p19<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !prosby.is_empty() {
         return Ok(Wynik::nowy(
-            19,
             "blad",
             format!("prośba o uprawnienie na pierwszych ekranach: {}", prosby.join(", ")),
             "proś w chwili użycia funkcji, z ekranem wyjaśnienia; odmowa nie blokuje reszty",
         ));
     }
     Ok(Wynik::nowy(
-        19,
         "?",
         "pierwsze ekrany bez prośby o uprawnienia (kod); ATT i powiadomienia sprawdź w przejściu na urządzeniu",
         "",
@@ -3641,7 +3585,6 @@ pub(crate) fn p20<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     let mut dowody = Vec::new();
     if url.is_empty() {
         return Ok(Wynik::nowy(
-            20,
             "blad",
             "brak firma.prywatnosc_url",
             "strona polityki prywatności na witrynie (jarvo-web), adres w aplikacja.yaml",
@@ -3653,7 +3596,6 @@ pub(crate) fn p20<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     let publik = publiczny(&url);
     if !publik.is_empty() {
         return Ok(Wynik::nowy(
-            20,
             "blad",
             publik,
             "publiczny adres HTTPS polityki na witrynie firmy (jarvo-web)",
@@ -3710,7 +3652,6 @@ pub(crate) fn p20<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
         let mut razem = zle;
         razem.extend(dowody);
         return Ok(Wynik::nowy(
-            20,
             "blad",
             razem.join("; "),
             "polityka po polsku z nazwą firmy (jarvo-web), ten sam adres w aplikacji i w sklepie",
@@ -3718,7 +3659,7 @@ pub(crate) fn p20<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     let stan = if kod.is_none() { "?" } else { "ok" };
     dowody.push("link w aplikacji".to_owned());
-    Ok(Wynik::nowy(20, stan, dowody.join("; "), ""))
+    Ok(Wynik::nowy(stan, dowody.join("; "), ""))
 }
 
 pub(crate) fn p21<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -3728,7 +3669,6 @@ pub(crate) fn p21<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     };
     if url.is_empty() {
         return Ok(Wynik::nowy(
-            21,
             "blad",
             "brak adresu wsparcia (store.config.json supportUrl albo firma.strona)",
             "strona kontaktu na witrynie",
@@ -3736,7 +3676,6 @@ pub(crate) fn p21<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     if url.contains("mojafirma") {
         return Ok(Wynik::nowy(
-            21,
             "blad",
             format!("adres z szablonu: {url}"),
             "adres strony kontaktu firmy",
@@ -3744,15 +3683,14 @@ pub(crate) fn p21<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     let publik = publiczny(&url);
     if !publik.is_empty() {
-        return Ok(Wynik::nowy(21, "blad", publik, "publiczny adres HTTPS strony kontaktu"));
+        return Ok(Wynik::nowy("blad", publik, "publiczny adres HTTPS strony kontaktu"));
     }
     let (kod, tresc, _) = z.http(&url, ctx)?;
     let Some(k) = kod else {
-        return Ok(Wynik::nowy(21, "?", format!("{url}: bez sieci nie sprawdzono"), ""));
+        return Ok(Wynik::nowy("?", format!("{url}: bez sieci nie sprawdzono"), ""));
     };
     if !(200..300).contains(&k) {
         return Ok(Wynik::nowy(
-            21,
             "blad",
             format!(
                 "{url}: HTTP {}",
@@ -3775,23 +3713,17 @@ pub(crate) fn p21<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
         LazyLock::new(|| Regex::new(r"[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d \-]{7,}\d").unwrap());
     if !KONTAKT.is_match(&tekst) {
         return Ok(Wynik::nowy(
-            21,
             "blad",
             format!("{url}: brak e-maila i telefonu na stronie"),
             "e-mail albo telefon widoczny na stronie wsparcia",
         ));
     }
-    Ok(Wynik::nowy(
-        21,
-        "ok",
-        format!("{url}: HTTP {k}, kontakt na stronie"),
-        "",
-    ))
+    Ok(Wynik::nowy("ok", format!("{url}: HTTP {k}, kontakt na stronie"), ""))
 }
 
 pub(crate) fn p22<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     if !prawda(pole(&ctx.funkcje, "konta").unwrap_or(&NULL)) {
-        return Ok(Wynik::nowy(22, "ok", "aplikacja bez kont", ""));
+        return Ok(Wynik::nowy("ok", "aplikacja bez kont", ""));
     }
     let mut zle = Vec::new();
     let mut dowody = Vec::new();
@@ -3831,7 +3763,6 @@ pub(crate) fn p22<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            22,
             "blad",
             zle.join("; "),
             "ekran Usuń konto (szablon) + strona usuwania konta na witrynie (jarvo-web)",
@@ -3843,7 +3774,6 @@ pub(crate) fn p22<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
         "ok"
     };
     Ok(Wynik::nowy(
-        22,
         stan,
         format!("ekran Usuń konto; {}", dowody.join("; ")),
         "",
@@ -3857,7 +3787,7 @@ pub(crate) fn p23<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
         .map(|(_, n)| *n)
         .collect();
     if zewn.is_empty() {
-        return Ok(Wynik::nowy(23, "ok", "brak logowania Google/Facebook", ""));
+        return Ok(Wynik::nowy("ok", "brak logowania Google/Facebook", ""));
     }
     let apple = ctx.uzywa("expo-apple-authentication") || ctx.uzywa("@invertase/react-native-apple-authentication");
     static PRZYCISK: LazyLock<Regex> =
@@ -3865,7 +3795,6 @@ pub(crate) fn p23<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     let przycisk = ctx.src.iter().any(|(_, t)| PRZYCISK.is_match(t));
     if !(apple && przycisk) {
         return Ok(Wynik::nowy(
-            23,
             "blad",
             format!(
                 "logowanie {} bez Zaloguj się przez Apple{}",
@@ -3875,17 +3804,12 @@ pub(crate) fn p23<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
             "expo-apple-authentication + przycisk na ekranie logowania iOS (profil zgodności dodaje sam)",
         ));
     }
-    Ok(Wynik::nowy(
-        23,
-        "ok",
-        format!("logowanie {} + Apple", zewn.join(", ")),
-        "",
-    ))
+    Ok(Wynik::nowy("ok", format!("logowanie {} + Apple", zewn.join(", ")), ""))
 }
 
 pub(crate) fn p24<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     if !prawda(pole(&ctx.funkcje, "konta").unwrap_or(&NULL)) {
-        return Ok(Wynik::nowy(24, "ok", "aplikacja bez kont", ""));
+        return Ok(Wynik::nowy("ok", "aplikacja bez kont", ""));
     }
     static PRZEKIEROWANIE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?i)<Redirect[^>]*href=['"{][^>]*(logowanie|login|zaloguj)[^>]*>"#).unwrap());
@@ -3897,7 +3821,6 @@ pub(crate) fn p24<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !przekierowania.is_empty() {
         return Ok(Wynik::nowy(
-            24,
             "blad",
             format!(
                 "pierwszy ekran przekierowuje do logowania: {}",
@@ -3907,7 +3830,6 @@ pub(crate) fn p24<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
         ));
     }
     Ok(Wynik::nowy(
-        24,
         "?",
         "brak przekierowania do logowania na pierwszych ekranach (kod); potwierdź przejściem bez konta",
         "",
@@ -3916,7 +3838,7 @@ pub(crate) fn p24<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
 
 pub(crate) fn p25<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     if !prawda(pole(&ctx.funkcje, "konta").unwrap_or(&NULL)) {
-        return Ok(Wynik::nowy(25, "ok", "aplikacja bez kont: konto demo niepotrzebne", ""));
+        return Ok(Wynik::nowy("ok", "aplikacja bez kont: konto demo niepotrzebne", ""));
     }
     let r = wymagaj_obiekt(&ctx.review, "get")?;
     let mut zle = Vec::new();
@@ -3939,7 +3861,6 @@ pub(crate) fn p25<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            25,
             "blad",
             zle.join("; "),
             "konto demo bez 2FA z przykładowymi danymi; to samo w Play Console (Dostęp do aplikacji)",
@@ -3959,7 +3880,6 @@ pub(crate) fn p25<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
         match post_json_core(&tekst(&logowanie), &body) {
             Err(e) => {
                 return Ok(Wynik::nowy(
-                    25,
                     "blad",
                     format!("logowanie kontem demo nie działa: {e}"),
                     "sprawdź konto demo na produkcyjnym backendzie",
@@ -3967,7 +3887,6 @@ pub(crate) fn p25<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
             }
             Ok(kod) => {
                 return Ok(Wynik::nowy(
-                    25,
                     "ok",
                     format!("konto demo {username}: logowanie HTTP {kod}"),
                     "",
@@ -3976,7 +3895,6 @@ pub(crate) fn p25<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
         }
     }
     Ok(Wynik::nowy(
-        25,
         "ok",
         format!("konto demo {username} (logowania nie sprawdzono: brak backend.demo_login)"),
         "",
@@ -4024,14 +3942,12 @@ pub(crate) fn p26<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
             trafienia.iter().take(8).cloned().collect::<Vec<_>>().join("; ")
         );
         return Ok(Wynik::nowy(
-            26,
             "blad",
             dowod,
             "prawdziwe treści i dane firmy; JARVO-TODO zamknięte (Apple 2.1: aplikacja kompletna)",
         ));
     }
     Ok(Wynik::nowy(
-        26,
         "ok",
         format!("kod ({} plików) i metadane bez tekstów zastępczych", ctx.src.len()),
         "",
@@ -4071,7 +3987,6 @@ pub(crate) fn p27<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     adresy.retain(|a| !a.contains("${") && !LOKALNE.is_match(a) && !a.contains("u.expo.dev"));
     if !ctx.siec {
         return Ok(Wynik::nowy(
-            27,
             "?",
             format!("bez sieci: {} adresów nie sprawdzono", adresy.len()),
             "",
@@ -4149,13 +4064,12 @@ pub(crate) fn p27<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            27,
             "blad",
             zle.iter().take(8).cloned().collect::<Vec<_>>().join("; "),
             "napraw albo usuń martwe linki; pliki .well-known z jarvo-web",
         ));
     }
-    Ok(Wynik::nowy(27, "ok", format!("{}: działają", dowody.join("; ")), ""))
+    Ok(Wynik::nowy("ok", format!("{}: działają", dowody.join("; ")), ""))
 }
 
 pub(crate) fn p28<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -4203,14 +4117,12 @@ pub(crate) fn p28<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     );
     if udzial >= 0.4 || (!webview.is_empty() && natywne.is_empty()) {
         return Ok(Wynik::nowy(
-            28,
             "blad",
             dowod,
             "funkcje natywne z planu (powiadomienia, rezerwacja, offline) zamiast okna na stronę; albo PWA zamiast aplikacji (natywna-czy-pwa)",
         ));
     }
     Ok(Wynik::nowy(
-        28,
         "?",
         dowod,
         "oceń, czy aplikacja daje więcej niż strona (Apple 4.2)",
@@ -4332,7 +4244,6 @@ pub(crate) fn p29<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     });
     let Some((wsp, kat)) = najblizsze.first() else {
         return Ok(Wynik::nowy(
-            29,
             "?",
             format!(
                 "brak innych aplikacji floty do porównania; własnych treści: {}",
@@ -4349,13 +4260,12 @@ pub(crate) fn p29<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     );
     if *wsp >= 0.5 {
         return Ok(Wynik::nowy(
-            29,
             "blad",
             dowod,
             "własne ekrany, treści i wygląd (oś 10 rubryki); jedna aplikacja zamiast kopii (Apple 4.3)",
         ));
     }
-    Ok(Wynik::nowy(29, "?", dowod, ""))
+    Ok(Wynik::nowy("?", dowod, ""))
 }
 
 pub(crate) fn p30<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -4372,7 +4282,6 @@ pub(crate) fn p30<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     };
     if plat.contains("cyfrowe") && iap.is_empty() {
         return Ok(Wynik::nowy(
-            30,
             "blad",
             format!(
                 "treści cyfrowe w profilu, brak zakupów w aplikacji (biblioteki: {})",
@@ -4388,7 +4297,6 @@ pub(crate) fn p30<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     if !zewn.is_empty() && !plat.is_empty() && !plat.iter().any(|p| p.as_str() == "fizyczne" || p.as_str() == "uslugi")
     {
         return Ok(Wynik::nowy(
-            30,
             "blad",
             format!("{} przy płatnościach tylko cyfrowych", zewn.join(", ")),
             "treści cyfrowe tylko przez zakupy w aplikacji",
@@ -4401,7 +4309,6 @@ pub(crate) fn p30<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
             .any(|p| p.as_str() == "cyfrowe" || p.as_str() == "subskrypcja")
     {
         return Ok(Wynik::nowy(
-            30,
             "blad",
             format!(
                 "zakupy w aplikacji ({}) przy towarach fizycznych / usługach (Apple 3.1.3(e))",
@@ -4414,7 +4321,6 @@ pub(crate) fn p30<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
         let mut lista = zewn.clone();
         lista.extend(iap.iter().copied());
         return Ok(Wynik::nowy(
-            30,
             "?",
             format!(
                 "płatności ({}) bez profilu zgodności: nie wiem, co jest sprzedawane",
@@ -4428,7 +4334,6 @@ pub(crate) fn p30<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     let mut biblioteki = zewn.clone();
     biblioteki.extend(iap.iter().copied());
     Ok(Wynik::nowy(
-        30,
         "ok",
         format!(
             "płatności: {}; biblioteki: {}",
@@ -4451,7 +4356,7 @@ pub(crate) fn p31<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     if !prawda(pole(&ctx.funkcje, "tresci_uzytkownikow").unwrap_or(&NULL))
         && !prawda(pole(&ctx.profil, "tresci_uzytkownikow").unwrap_or(&NULL))
     {
-        return Ok(Wynik::nowy(31, "ok", "brak treści użytkowników", ""));
+        return Ok(Wynik::nowy("ok", "brak treści użytkowników", ""));
     }
     let tekst = ctx.src.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n");
     let wzorce = [
@@ -4469,14 +4374,12 @@ pub(crate) fn p31<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !brak.is_empty() {
         return Ok(Wynik::nowy(
-            31,
             "blad",
             format!("treści użytkowników bez: {}", brak.join(", ")),
             "regulamin przed publikacją, „Zgłoś” i „Zablokuj” przy treści, kontakt",
         ));
     }
     Ok(Wynik::nowy(
-        31,
         "ok",
         "zgłaszanie, blokowanie, regulamin i kontakt w kodzie",
         "",
@@ -4500,7 +4403,6 @@ pub(crate) fn p32<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     let kanal = pole(&prod, "channel").cloned().unwrap_or(Value::Null);
     if polityka != Value::String("fingerprint".into()) {
         return Ok(Wynik::nowy(
-            32,
             "blad",
             format!(
                 "runtimeVersion: {} (aktualizacja JS może trafić do builda z innym kodem natywnym)",
@@ -4510,7 +4412,6 @@ pub(crate) fn p32<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
         ));
     }
     Ok(Wynik::nowy(
-        32,
         "?",
         format!(
             "runtimeVersion fingerprint, kanał {}; przez EAS Update tylko poprawki",
@@ -4557,7 +4458,6 @@ pub(crate) fn p34<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            34,
             "blad",
             zle.join("; "),
             "`jarvo skrypt aplikacja ustaw` (ikony.cjs: z logo albo inicjałów, bez alfy)",
@@ -4565,7 +4465,7 @@ pub(crate) fn p34<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     dowody.push("ikona adaptacyjna (3 warstwy)".to_owned());
     dowody.push("ekran startowy".to_owned());
-    Ok(Wynik::nowy(34, "ok", dowody.join(", "), ""))
+    Ok(Wynik::nowy("ok", dowody.join(", "), ""))
 }
 
 pub(crate) fn p35<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -4614,13 +4514,12 @@ pub(crate) fn p35<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            35,
             "blad",
             zle.join("; "),
             "`jarvo skrypt pakiet grafiki <app>`",
         ));
     }
-    Ok(Wynik::nowy(35, "ok", dowody.join(", "), ""))
+    Ok(Wynik::nowy("ok", dowody.join(", "), ""))
 }
 
 pub(crate) fn p36<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -4707,13 +4606,12 @@ pub(crate) fn p36<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            36,
             "blad",
             zle.iter().take(8).cloned().collect::<Vec<_>>().join("; "),
             "`jarvo skrypt pakiet zrzuty <app>` (kompozycja w dokładnych wymiarach, bez alfy)",
         ));
     }
-    Ok(Wynik::nowy(36, "ok", dowody.join(", "), ""))
+    Ok(Wynik::nowy("ok", dowody.join(", "), ""))
 }
 
 pub(crate) fn p37<Z: Zaleznosci>(
@@ -4801,14 +4699,12 @@ pub(crate) fn p37<Z: Zaleznosci>(
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            37,
             "blad",
             zle.join("; "),
             "kadry z aplikacją w użyciu (korzyść na kadr); bez nazw innych platform na iOS",
         ));
     }
     Ok(Wynik::nowy(
-        37,
         "?",
         dowody.join("; "),
         "obejrzyj zrzuty: każdy pokazuje funkcję w użyciu",
@@ -4837,19 +4733,13 @@ pub(crate) fn p39<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !prawda(&ctx.apple_pl) && ctx.google.is_empty() {
         return Ok(Wynik::nowy(
-            39,
             "blad",
             "brak metadanych (store.config.json, out/sklep/google/pl-PL/)",
             "`jarvo skrypt pakiet szkic <app>`, teksty od Studia",
         ));
     }
     if !zle.is_empty() {
-        return Ok(Wynik::nowy(
-            39,
-            "blad",
-            zle.join("; "),
-            "skróć teksty (znaki, nie słowa)",
-        ));
+        return Ok(Wynik::nowy("blad", zle.join("; "), "skróć teksty (znaki, nie słowa)"));
     }
     let apple: Vec<String> = ctx
         .apple_pl
@@ -4867,7 +4757,6 @@ pub(crate) fn p39<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
         .map(|(k, v)| format!("{} {}", k.strip_suffix(".txt").unwrap_or(k.as_str()), liczba_znakow(v)))
         .collect();
     Ok(Wynik::nowy(
-        39,
         "ok",
         format!("App Store: {}; Google: {}", apple.join(", "), google.join(", ")),
         "",
@@ -4878,7 +4767,6 @@ pub(crate) fn p40<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     let slowa = pole(&ctx.apple_pl, "keywords").cloned().unwrap_or(Value::Null);
     if !prawda(&slowa) {
         return Ok(Wynik::nowy(
-            40,
             "blad",
             "brak słów kluczowych App Store (apple.info.pl-PL.keywords)",
             "`jarvo skrypt pakiet szkic`, słowa od Studia",
@@ -4925,18 +4813,12 @@ pub(crate) fn p40<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            40,
             "blad",
             zle.join("; "),
             "słowa po przecinku bez spacji, bez nazwy i konkurencji, ≤ 100 bajtów",
         ));
     }
-    Ok(Wynik::nowy(
-        40,
-        "ok",
-        format!("{} słów, {bajty} bajtów", lista.len()),
-        "",
-    ))
+    Ok(Wynik::nowy("ok", format!("{} słów, {bajty} bajtów", lista.len()), ""))
 }
 
 pub(crate) fn p41<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
@@ -4986,14 +4868,12 @@ pub(crate) fn p41<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            41,
             "blad",
             zle.iter().take(8).cloned().collect::<Vec<_>>().join("; "),
             "opis korzyści bez superlatyw, cen, emoji i nazw innych platform",
         ));
     }
     Ok(Wynik::nowy(
-        41,
         "ok",
         format!("{} pól metadanych bez zakazanych słów", metadane.len()),
         "",
@@ -5029,12 +4909,7 @@ pub(crate) fn p42<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
         zle.push("aplikacja bez polskiej lokalizacji (CFBundleDevelopmentRegion / locales.pl)".to_owned());
     }
     if !zle.is_empty() {
-        return Ok(Wynik::nowy(
-            42,
-            "blad",
-            zle.join("; "),
-            "`jarvo skrypt pakiet szkic <app>`",
-        ));
+        return Ok(Wynik::nowy("blad", zle.join("; "), "`jarvo skrypt pakiet szkic <app>`"));
     }
     let tytul_apple = pole(&ctx.apple_pl, "title")
         .map(tekst)
@@ -5046,7 +4921,6 @@ pub(crate) fn p42<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
         .map(|(_, v)| v.clone())
         .unwrap_or_default();
     Ok(Wynik::nowy(
-        42,
         "ok",
         format!("pl-PL: „{tytul_apple}” / „{tytul_google}”"),
         "",
@@ -5057,7 +4931,6 @@ pub(crate) fn p44<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     let notatki = tekst_lub_pusty(pole(&ctx.review, "notes"));
     if notatki.is_empty() {
         return Ok(Wynik::nowy(
-            44,
             "blad",
             "brak apple.review.notes w store.config.json",
             "notatki po angielsku: funkcje, ścieżka testu, konto demo",
@@ -5081,14 +4954,12 @@ pub(crate) fn p44<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z:
     }
     if !zle.is_empty() {
         return Ok(Wynik::nowy(
-            44,
             "blad",
             zle.join("; "),
             "`jarvo skrypt pakiet szkic` daje szablon notatek; uzupełnij ścieżkę testu konkretnej wersji",
         ));
     }
     Ok(Wynik::nowy(
-        44,
         "?",
         format!("notatki: {} znaków, po angielsku, z krokami", liczba_znakow(&notatki)),
         "przeczytaj: ścieżka pasuje do tej wersji",
@@ -5257,7 +5128,6 @@ pub(crate) fn sprawdz<Z: Zaleznosci>(
             match sprawdz_punkt(nr, ctx, z, przerwanie) {
                 Ok(w) => w,
                 Err(e) if z.lapany_w_punkcie(&e) => Wynik::nowy(
-                    nr,
                     "?",
                     format!(
                         "sprawdzenie nie powiodło się: {}: {}",
@@ -5270,7 +5140,6 @@ pub(crate) fn sprawdz<Z: Zaleznosci>(
             }
         } else {
             Wynik::nowy(
-                nr,
                 "recznie",
                 RECZNE_PODPOWIEDZI
                     .iter()
@@ -5290,7 +5159,6 @@ pub(crate) fn sprawdz<Z: Zaleznosci>(
             let kiedy = potw_obiekt.get("kiedy").map(wartosc_do_stringa).unwrap_or_default();
             let uwaga = potw_obiekt.get("uwaga").map(wartosc_do_stringa).unwrap_or_default();
             Wynik::nowy(
-                nr,
                 "ok",
                 format!("potwierdził {kto} {kiedy}: {uwaga} (dowód: {})", w.dowod),
                 "",
@@ -5457,7 +5325,13 @@ pub(crate) fn raport_md<Z: Zaleznosci>(r: &Value, z: &mut Z) -> Result<String, Z
     Ok(format!("{}\n", l.join("\n")))
 }
 
-pub(crate) fn potwierdz<Z: Zaleznosci>(kat: &Path, nr: i64, kto: &str, uwaga: &str, z: &mut Z) -> Result<Value, Z::Blad> {
+pub(crate) fn potwierdz<Z: Zaleznosci>(
+    kat: &Path,
+    nr: i64,
+    kto: &str,
+    uwaga: &str,
+    z: &mut Z,
+) -> Result<Value, Z::Blad> {
     let tryb = PUNKTY
         .iter()
         .find(|p| p.0 == nr)
@@ -5499,10 +5373,6 @@ pub(crate) fn potwierdz<Z: Zaleznosci>(kat: &Path, nr: i64, kto: &str, uwaga: &s
     mapa.insert(klucz.clone(), wpis.clone());
     z.zapisz(&p, &dumps(&Value::Object(mapa), false, false, Some(2)))?;
     Ok(wpis)
-}
-
-pub(crate) fn rozwin_sciezke(tekst: &str) -> Result<PathBuf, Blad> {
-    system::realpath(std::ffi::OsStr::new(tekst)).map_err(Blad::bez_sciezki)
 }
 
 #[derive(Debug)]
@@ -6154,9 +6024,8 @@ mod testy {
                 rodzaj: Rodzaj::Timeout,
                 tekst,
             } => {
-                let (odkodowane, limit) = odkoduj_limit(&tekst);
-                assert_eq!(odkodowane, argv);
-                assert_eq!(limit, LIMIT_NPX);
+                let dane: Value = serde_json::from_str(&tekst).unwrap();
+                assert_eq!(dane, serde_json::json!([LIMIT_NPX, argv]));
             }
             inne => panic!("oczekiwano Timeout, było {inne:?}"),
         }

@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 use url::Url;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
 use jarvo_fundament::przenosne::{self, nowe_linie};
 use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system;
@@ -75,7 +75,6 @@ pub(crate) const ALT_OGOLNE: [&str; 11] = [
     "picture",
     "placeholder",
 ];
-pub(crate) const POZIOM: [(&str, &str); 3] = [("errors", "ERROR"), ("warnings", "WARNING"), ("info", "INFO")];
 pub(crate) const BEZ_SIECI: &str = "robots.txt, sitemap, llms.txt, strona 404 i obraz OG nie sprawdzone (plik bez sieci): \
                              podaj adres http(s), --base-url albo --dir";
 
@@ -256,10 +255,6 @@ impl Strona {
             .map_or(0, |(_, liczba)| *liczba)
     }
 
-    pub(crate) fn liczniki_landmarkow(&self) -> Vec<(&'static str, usize)> {
-        self.landmarki.clone()
-    }
-
     pub fn handle_starttag(&mut self, tag: &str, attrs: &[(String, Option<String>)]) {
         let mut a = Map::new();
         for (klucz, wartosc) in attrs {
@@ -415,15 +410,6 @@ pub struct ParserHtml {
 impl ParserHtml {
     pub fn nowy() -> Self {
         Self::default()
-    }
-
-    pub(crate) fn reset(&mut self) {
-        self.bufor.clear();
-        self.cdata = None;
-    }
-
-    pub(crate) fn zamknij(&mut self) -> Vec<Zdarzenie> {
-        self.zdarzenia("", true)
     }
 
     pub fn zdarzenia(&mut self, dane: &str, koniec: bool) -> Vec<Zdarzenie> {
@@ -1885,105 +1871,6 @@ pub(crate) fn ocen_llms_komunikaty(tekst: &str) -> Vec<(Poziom, String)> {
     }
 }
 
-pub(crate) fn meta_content_wartosc(meta: &Value, key: &str, attr: &str) -> Result<Option<Value>, Blad> {
-    let Some(lista) = meta.as_array() else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not iterable", typ_pythona(meta)),
-        ));
-    };
-    for element in lista {
-        let Some(mapa) = element.as_object() else {
-            return Err(Blad::komunikat(
-                Rodzaj::BrakAtrybutu,
-                format!("'{}' object has no attribute 'get'", typ_pythona(element)),
-            ));
-        };
-        let wartosc = mapa.get(attr).and_then(Value::as_str).unwrap_or("");
-        if wartosc.to_lowercase() == key.to_lowercase() {
-            return Ok(mapa.get("content").cloned());
-        }
-    }
-    Ok(None)
-}
-
-pub(crate) fn has_link_indeks(linki: &Value, rel: &str) -> Result<Option<usize>, Blad> {
-    let Some(lista) = linki.as_array() else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not iterable", typ_pythona(linki)),
-        ));
-    };
-    for (indeks, element) in lista.iter().enumerate() {
-        let Some(mapa) = element.as_object() else {
-            return Err(Blad::komunikat(
-                Rodzaj::BrakAtrybutu,
-                format!("'{}' object has no attribute 'get'", typ_pythona(element)),
-            ));
-        };
-        let rels = mapa.get("rel").and_then(Value::as_str).unwrap_or("").to_lowercase();
-        if system::py_split(&rels).any(|czesc| czesc == rel) {
-            return Ok(Some(indeks));
-        }
-    }
-    Ok(None)
-}
-
-pub(crate) fn canonical_of_linki(linki: &Value) -> Result<String, Blad> {
-    let indeks = has_link_indeks(linki, "canonical")?;
-    let Some(indeks) = indeks else {
-        return Ok(String::new());
-    };
-    let Some(lista) = linki.as_array() else {
-        return Ok(String::new());
-    };
-    let href = lista
-        .get(indeks)
-        .and_then(Value::as_object)
-        .and_then(|m| m.get("href"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    Ok(system::py_strip(href).to_owned())
-}
-
-pub(crate) fn podsumuj_wartosci(r: &Value) -> Result<Value, Blad> {
-    let Some(mapa) = r.as_object() else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not subscriptable", typ_pythona(r)),
-        ));
-    };
-    let mut errors = 0usize;
-    let mut warnings = 0usize;
-    for nazwa in SEKCJE {
-        let sekcja = mapa
-            .get(nazwa)
-            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, nazwa))?;
-        let Some(sekcja_mapa) = sekcja.as_object() else {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("'{}' object is not subscriptable", typ_pythona(sekcja)),
-            ));
-        };
-        for (klucz, licznik) in [("errors", &mut errors), ("warnings", &mut warnings)] {
-            let lista = sekcja_mapa
-                .get(klucz)
-                .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz))?;
-            let Some(lista) = lista.as_array() else {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!("object of type '{}' has no len()", typ_pythona(lista)),
-                ));
-            };
-            *licznik += lista.len();
-        }
-    }
-    let mut wynik = Map::new();
-    wynik.insert("errors".to_owned(), Value::from(errors));
-    wynik.insert("warnings".to_owned(), Value::from(warnings));
-    Ok(Value::Object(wynik))
-}
-
 /// Odpowiedź HTTP: status 0 = brak odpowiedzi (DNS, odmowa połączenia, timeout).
 #[derive(Debug, Clone, Default)]
 pub struct Odpowiedz {
@@ -2919,18 +2806,6 @@ pub(crate) fn crawl_siec_komunikaty(
         wynik.push((Poziom::Info, tekst));
     }
     Ok(wynik)
-}
-
-pub(crate) fn analizuj_z_pobieraniem(
-    html: &str,
-    url: Option<&str>,
-    podglad: bool,
-    strona_404: bool,
-    pobieranie: &mut dyn Pobieranie,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(Value, StronaParsera), BladSeo> {
-    let (sekcje, strona) = analizuj_wewnatrz(html, url, podglad, strona_404, pobieranie, przerwanie)?;
-    Ok((sekcje.do_wartosci(), strona))
 }
 
 pub(crate) fn check_z_pobieraniem(

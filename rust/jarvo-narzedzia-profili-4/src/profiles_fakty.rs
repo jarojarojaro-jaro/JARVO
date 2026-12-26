@@ -19,7 +19,8 @@ pub(crate) const WERSJA: i64 = 1;
 /// Oceny wiarygodności źródła od najlepszej do najsłabszej.
 pub(crate) const TIERY: [&str; 4] = ["A", "B", "C", "D"];
 /// Ile liczb do wyboru potrzeba na długość filmu (lektor użyje części; reszta to zapas na ekran i pytania).
-pub(crate) const LICZBY_NA_DLUGOSC: [(i64, (i64, i64)); 4] = [(90, (3, 6)), (180, (8, 10)), (300, (10, 16)), (480, (18, 24))];
+pub(crate) const LICZBY_NA_DLUGOSC: [(i64, (i64, i64)); 4] =
+    [(90, (3, 6)), (180, (8, 10)), (300, (10, 16)), (480, (18, 24))];
 /// Cel liczby analogii do wyboru.
 pub(crate) const ANALOGII_CEL: i64 = 5;
 /// Górny limit terminów słowniczka.
@@ -38,8 +39,6 @@ pub const MNOZNIKI: [(&str, f64); 11] = [
     ("billion", 1e9),
     ("B", 1e9),
 ];
-/// Wzór niewypełnionego pola z szablonu (publiczny `ZNACZNIK` modułu Pythona).
-pub(crate) const WZOR_ZNACZNIKA: &str = r"<[^<>]{3,}>";
 
 /// Opis CLI (dawny `__doc__` modułu Pythona); argparse wstawia go w pomoc główną.
 pub(crate) const OPIS_CLI: &str = "\
@@ -1099,8 +1098,6 @@ pub(crate) enum Dlugosc {
     Brak,
     /// Liczba (także NaN i nieskończoność jak w Pythonie).
     Liczba(f64),
-    /// Prawdziwa wartość inna niż liczba: bez sprawdzania zakresu.
-    Inna,
 }
 
 fn sprawdz_fakty(fakty: &Value, rejestr_norm: Option<&Path>, dlugosc: Dlugosc) -> Result<Value, Blad> {
@@ -1349,7 +1346,6 @@ fn sprawdz_fakty(fakty: &Value, rejestr_norm: Option<&Path>, dlugosc: Dlugosc) -
     let liczba_dl = match dlugosc {
         Dlugosc::Liczba(x) if x != 0.0 => Some(x),
         Dlugosc::Liczba(_) | Dlugosc::Brak => liczba_z_json(mapa.get("dlugosc_s")),
-        Dlugosc::Inna => None,
     };
     let mut zakres: Option<(i64, i64)> = None;
     if let Some(d) = liczba_dl

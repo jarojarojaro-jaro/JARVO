@@ -64,10 +64,6 @@ pub(crate) const NOWA_DNI: i64 = 30;
 pub(crate) const MAX_MB: usize = 20;
 /// NIP używany w `sprawdz`.
 pub(crate) const TEST_NIP: &str = "5250000251";
-/// Wzór identyfikatora wpisu CEIDG (GUID).
-pub(crate) const WZOR_GUID: &str = r"^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$";
-/// Wzór pełnego kodu podklasy PKD.
-pub(crate) const WZOR_PKD: &str = r"^\d{4}[A-Z]$";
 /// Gdzie wpisać token CEIDG.
 pub(crate) const GDZIE_TOKEN: &str = "Jarvo HQ: w lewym górnym rogu wybierz profil jarvo-lowca → Klucze → Własne klucze → Dodaj własny klucz, nazwa CEIDG_TOKEN. Token jest darmowy: dane.biznes.gov.pl, kroki w docs/LEADY.md („Token CEIDG”).";
 /// Informacja o zgodzie na kontakt handlowy.
@@ -1020,64 +1016,6 @@ pub(crate) struct Filtry {
     pub status: Vec<String>,
     pub od: Option<String>,
     pub do_: Option<String>,
-}
-
-impl Filtry {
-    pub(crate) fn to_value(&self) -> Value {
-        let mut m = Map::new();
-        m.insert("pkd".to_owned(), lista_wartosci(&self.pkd));
-        m.insert("miasto".to_owned(), lista_wartosci(&self.miasto));
-        m.insert("woj".to_owned(), lista_wartosci(&self.woj));
-        m.insert("powiat".to_owned(), lista_wartosci(&self.powiat));
-        m.insert("gmina".to_owned(), lista_wartosci(&self.gmina));
-        m.insert("status".to_owned(), lista_wartosci(&self.status));
-        m.insert("od".to_owned(), self.od.clone().map_or(Value::Null, Value::String));
-        m.insert("do".to_owned(), self.do_.clone().map_or(Value::Null, Value::String));
-        Value::Object(m)
-    }
-
-    pub(crate) fn z_value(v: &Value) -> Result<Filtry, BladCeidg> {
-        let mapa = v
-            .as_object()
-            .ok_or_else(|| BladCeidg::Rdzen(Blad::komunikat(Rodzaj::ZlyTyp, "filtry muszą być słownikiem")))?;
-        let lista = |klucz: &str| -> Result<Vec<String>, BladCeidg> {
-            let wartosc = mapa
-                .get(klucz)
-                .ok_or_else(|| BladCeidg::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, klucz.to_owned())))?;
-            match wartosc {
-                Value::Array(a) => Ok(a.iter().map(tekst_pythona).collect()),
-                Value::String(s) => Ok(s.chars().map(|c| c.to_string()).collect()),
-                _ => Err(BladCeidg::Rdzen(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!("{klucz} musi być listą"),
-                ))),
-            }
-        };
-        let opcjonalny = |klucz: &str| -> Result<Option<String>, BladCeidg> {
-            let wartosc = mapa
-                .get(klucz)
-                .ok_or_else(|| BladCeidg::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, klucz.to_owned())))?;
-            Ok(if prawdziwa(wartosc) {
-                Some(tekst_pythona(wartosc))
-            } else {
-                None
-            })
-        };
-        Ok(Filtry {
-            pkd: lista("pkd")?,
-            miasto: lista("miasto")?,
-            woj: lista("woj")?,
-            powiat: lista("powiat")?,
-            gmina: lista("gmina")?,
-            status: lista("status")?,
-            od: opcjonalny("od")?,
-            do_: opcjonalny("do")?,
-        })
-    }
-}
-
-fn lista_wartosci(lista: &[String]) -> Value {
-    Value::Array(lista.iter().cloned().map(Value::String).collect())
 }
 
 /// Argumenty filtrów z `argparse.Namespace` albo parsera CLI.

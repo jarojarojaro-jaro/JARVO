@@ -73,8 +73,6 @@ pub(crate) const GLOBALNE: [&str; 2] = ["hyperframes", "hyperframes-localize-fon
 pub(crate) const CMD_GLOBALNY: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%..\\node_modules\\.bin\\{program}.cmd\" %*\r\n";
 /// Stała ścieżka `<program>/node-floty/node_modules` do node_modules bieżącego locka.
 pub(crate) const ALIAS: &str = "node_modules";
-/// `subprocess.CREATE_NO_WINDOW` na Windows, gdzie indziej 0.
-pub(crate) const BEZ_OKNA: u32 = if WINDOWS { 0x0800_0000 } else { 0 };
 
 static SIEC_NPM: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_SIEC_NPM).unwrap());
 
@@ -280,7 +278,13 @@ fn ustaw_w_mapie(mapa: &mut Map<String, Value>, klucz: &str, wartosc: impl Into<
 
 /// Wpis narzedzia.json dla gotowego katalogu (bez sprawdzania dysku); `cache` = `<root>/cache`, `stan` = katalog
 /// stanu instalacji.
-pub(crate) fn wpis(katalog: &Path, suma: &str, bin_ffmpeg: &[PathBuf], cache: Option<&Path>, stan: Option<&Path>) -> Value {
+pub(crate) fn wpis(
+    katalog: &Path,
+    suma: &str,
+    bin_ffmpeg: &[PathBuf],
+    cache: Option<&Path>,
+    stan: Option<&Path>,
+) -> Value {
     let katalog = system::pathlib(katalog.as_os_str());
     let nm = zlacz(&katalog, "node_modules");
     let mut env = Map::new();
@@ -398,6 +402,7 @@ fn env_npm_pary(
 
 /// npm bez konfiguracji właściciela (~/.npmrc i globalny npmrc zastępują puste pliki w `katalog`), bez pytania
 /// o nowszego npm, z cache Jarva; node obok npm na początku PATH (na POSIX npm to skrypt `#!/usr/bin/env node`).
+#[cfg(test)]
 pub(crate) fn env_npm(npm: &Path, cache: &Path, katalog: &Path, baza: &[(String, String)]) -> Result<Value, Blad> {
     let pary = env_npm_pary(npm, cache, katalog, baza)?;
     let mut mapa = Map::new();

@@ -35,7 +35,6 @@ pub(crate) const POMIJAJ: [&str; 4] = ["```", "|", "#", ">"];
 pub(crate) const POMIJANE_ZRODLA: [&str; 3] = ["kanban", "cli", "tui"];
 pub(crate) const WZOR_SKROTY: &str =
     r"\b(np|m\.in|tj|itd|itp|ok|godz|zł|tzw|wg|ul|nr|ds|r|s|min|tys|mln|mld|pkt|str|ang|por|dot|jw|ww)\.";
-pub(crate) const WZOR_KONIEC: &str = r"(?<=[.!?…])\s+(?=\S)";
 pub(crate) const WZOR_BIERNA: &str =
     r"\bzosta(?:ł|ła|ło|ły|li|nie|ną|wać|ć)\s+\w+(?:ny|na|ne|ni|ty|ta|te|ci|ony|ona|one|eni)\b";
 pub(crate) const WZOR_RZECZOWNIK: &str = r"^\w{4,}(?:nia|niu|nie|cia|ciu|cie|ości|ość)$";
@@ -79,10 +78,9 @@ enum MatcherWpisu {
     Tabela { slowa: Vec<String>, gwiazdka: bool },
 }
 
-/// Wpis słownika: wzorzec, słowo urzędowe i zamiennik.
+/// Wpis słownika: słowo urzędowe, zamiennik i dopasowanie.
 #[derive(Debug)]
 pub(crate) struct Wpis {
-    pub wzorzec: String,
     pub zamiast: String,
     pub pisz: String,
     matcher: MatcherWpisu,
@@ -151,13 +149,13 @@ fn dopasuj_tabele<'a>(tekst: &'a str, slowa: &[String], gwiazdka: bool) -> Vec<&
 }
 
 impl Wpis {
+    #[cfg(test)]
     pub(crate) fn z_wzorca(wzorzec: &str, zamiast: &str, pisz: &str, ignoruj_wielkosc: bool) -> Result<Self, Blad> {
         let regex = RegexBuilder::new(wzorzec)
             .case_insensitive(ignoruj_wielkosc)
             .build()
             .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, format!("invalid regular expression: {e}")))?;
         Ok(Self {
-            wzorzec: wzorzec.to_owned(),
             zamiast: zamiast.to_owned(),
             pisz: pisz.to_owned(),
             matcher: MatcherWpisu::Regex(regex),
@@ -201,7 +199,6 @@ impl Wpis {
             MatcherWpisu::Regex(regex)
         };
         Ok(Self {
-            wzorzec: wzorzec.to_owned(),
             zamiast: zamiast.to_owned(),
             pisz: pisz.to_owned(),
             matcher,
@@ -249,6 +246,7 @@ impl Baza {
     }
 
     /// Wykonuje zapytanie SQL i zwraca wiersze jako wartości JSON (kolumna po kolumnie).
+    #[cfg(test)]
     pub(crate) fn zapytanie(&self, sql: &str, parametry: &[Parametr]) -> Result<Vec<Vec<Value>>, Blad> {
         let mut nic = || -> io::Result<()> { Ok(()) };
         self.zapytanie_z_przerwaniem(sql, parametry, &mut nic)
@@ -574,17 +572,6 @@ fn sprawdz_wewnetrznie(tekst: &str, slow: &[Wpis]) -> WynikSprawdz {
         }
     }
     WynikSprawdz { zdania: n_zdan, uwagi }
-}
-
-/// Sprawdza tekst z podanym słownikiem i zwraca słownik wyniku (`zdania`, `uwagi`, `ok`).
-pub(crate) fn sprawdz_ze_slowami(tekst: &str, slow: &[Wpis]) -> Value {
-    sprawdz_wewnetrznie(tekst, slow).do_wartosci()
-}
-
-/// Sprawdza tekst ze słownikiem z `domyslny_md`.
-pub(crate) fn sprawdz(tekst: &str, domyslny_md: &Path) -> Result<Value, Blad> {
-    let slow = slownik(domyslny_md)?;
-    Ok(sprawdz_ze_slowami(tekst, &slow))
 }
 
 struct Wiadomosc {
@@ -1031,10 +1018,8 @@ mod testy {
         assert_eq!(wpisy.len(), 2);
         assert_eq!(wpisy[0].zamiast, "dokona*");
         assert_eq!(wpisy[0].pisz, "zrobić");
-        assert_eq!(wpisy[0].wzorzec, r"\bdokona\w*");
         assert!(wpisy[0].czy_pasuje("dokonano"));
         assert!(!wpisy[0].czy_pasuje("niedokonano"));
-        assert_eq!(wpisy[1].wzorzec, r"\bw\s+celu\b");
         assert!(wpisy[1].czy_pasuje("W CELU"));
         assert!(!wpisy[1].czy_pasuje("celu"));
         let zly = Wpis::z_wzorca("(", "x", "y", false).unwrap_err();

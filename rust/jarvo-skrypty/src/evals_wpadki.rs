@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use jarvo_build::fleet;
 use jarvo_fundament::otoczenie::Proces;
-use jarvo_fundament::{proces, sciezki, system};
+#[cfg(unix)]
+use jarvo_fundament::system;
+use jarvo_fundament::{proces, sciezki};
 use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value, json};
 

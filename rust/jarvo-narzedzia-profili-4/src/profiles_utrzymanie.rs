@@ -31,7 +31,8 @@ pub(crate) const TARGET_SDK_2026: i64 = 36;
 /// Apple: od 28.04.2026 wysyłka tylko z Xcode 26.
 pub(crate) const XCODE_2026: i64 = 26;
 /// Ogólniki, których nie przyjmuje bramka opisu aktualizacji.
-pub(crate) const WZOR_OGOLNIKI: &str = r"^(poprawki|fix(es)?|bug ?fix(es)?|drobne zmiany|update|aktualizacja|ulepszenia)\.?$";
+pub(crate) const WZOR_OGOLNIKI: &str =
+    r"^(poprawki|fix(es)?|bug ?fix(es)?|drobne zmiany|update|aktualizacja|ulepszenia)\.?$";
 /// Opis modułu i treść pomocy CLI (dawny `__doc__`).
 pub(crate) const OPIS_CLI: &str = r#"Utrzymanie aplikacji po wydaniu: stan (SDK, terminy, wersja w sklepie, opinie), kalendarz terminów sklepów,
 poprawka przez EAS Update (A2) i plan podniesienia Expo SDK.

@@ -1051,7 +1051,10 @@ pub(crate) fn czytaj_env(plik: &Path) -> Result<HashMap<String, String>, BladBud
 }
 
 /// OPENROUTER_API_KEY ze środowiska, a bez niego z `.env` hosta Hermesa.
-pub(crate) fn klucz_openroutera(env: Option<&HashMap<String, OsString>>, plik: Option<&Path>) -> Result<String, BladBudowy> {
+pub(crate) fn klucz_openroutera(
+    env: Option<&HashMap<String, OsString>>,
+    plik: Option<&Path>,
+) -> Result<String, BladBudowy> {
     let z_env = match env {
         None => std::env::var_os("OPENROUTER_API_KEY"),
         Some(e) => env_get(e, "OPENROUTER_API_KEY").cloned(),

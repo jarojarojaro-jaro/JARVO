@@ -33,7 +33,6 @@ pub(crate) const CELE: [(&str, &str, i64, i64, &str); 3] = [
     ("google", "google/pl-PL/images/phoneScreenshots", 1080, 1920, "pixel"),
 ];
 pub(crate) const POMIN_TRASY: [&str; 5] = ["prywatnosc", "usun-konto", "+not-found", "kontakt", "_layout"];
-pub(crate) const WZOR_SIEROTKI: &str = r"(?<!\S)([aiouwzAIOUWZ]|[a-zA-Z]{1}\.)\s+";
 
 pub(crate) const SCENARIUSZ: &str = r#"# Kadry do sklepów (jarvo skrypt pakiet zrzuty): 2–8, kolejność jak w karcie. Każdy kadr = jedna korzyść dla klienta,
 # z ekranem, który ją pokazuje w użyciu (nie logowanie, nie ekran startowy: Apple 2.3.3). Nagłówek ≤ 40 znaków,
@@ -466,6 +465,7 @@ fn bez_sierotek_impl(t: &str) -> String {
 }
 
 /// Polska typografia: jednoliterowe spójniki i przyimki (w, z, i, a, o, u) nie zostają na końcu linii.
+#[cfg(test)]
 pub(crate) fn bez_sierotek(t: &str) -> String {
     bez_sierotek_impl(t)
 }
@@ -630,6 +630,7 @@ fn html_promo_impl(app: &Value, ikona: &Path, kolory: &Value) -> Result<String, 
     )
 }
 
+#[cfg(test)]
 pub(crate) fn html_promo(app: &Value, ikona: &Path, kolory: &Value) -> Result<String, Blad> {
     html_promo_impl(app, ikona, kolory)
 }

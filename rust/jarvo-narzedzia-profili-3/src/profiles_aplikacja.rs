@@ -71,6 +71,7 @@ firma:
   usuwanie_konta_url: ""           # wymagane, gdy aplikacja ma konta (Google Play): strona z instrukcją usunięcia konta
 "##;
 
+#[cfg(test)]
 pub(crate) const EAS_DOMYSLNE: &str = "eas-cli@24.7.0";
 pub const DOCTOR_DOMYSLNE: &str = "expo-doctor@1.21.1";
 pub(crate) const WZOR_BUNDLE: &str = r"^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){1,}$";
@@ -946,14 +947,6 @@ fn uruchom_ml(
     uruchom_argv(&argv, Some(cwd), Some(&srodowisko), timeout, przerwanie)
 }
 
-fn uruchom_bez_zaleznosci(
-    argv: &[String],
-    timeout: i64,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<WynikProcesu, BladAplikacji> {
-    uruchom_argv(argv, None, None, timeout, przerwanie)
-}
-
 fn ekran_usuwania(
     kat: &Path,
     konta: bool,
@@ -1749,46 +1742,6 @@ pub(crate) fn eksport(
         )));
     }
     Ok(dist)
-}
-
-fn jarvo_link(z: &mut dyn Zaleznosci, program: String) -> Result<Vec<String>, BladAplikacji> {
-    let mut kandydaci: Vec<String> = Vec::new();
-    if let Some(repo) = z.env_zmienna("JARVO_REPO")?
-        && !repo.is_empty()
-    {
-        kandydaci.push(repo);
-    }
-    let tu = z.tu();
-    if let Some(repo) = tu.ancestors().nth(3) {
-        kandydaci.push(sciezka_str(repo));
-    }
-    for kandydat in kandydaci {
-        let p = zlacz_wiele(Path::new(&kandydat), &["scripts", "jarvo_link.py"]);
-        if p.exists() {
-            return Ok(vec![program, sciezka_str(&p)]);
-        }
-    }
-    Err(blad("nie znaleziono scripts/jarvo_link.py (repo floty)"))
-}
-
-pub(crate) fn link_z_procesu(
-    sciezka: &Path,
-    program: String,
-    z: &mut dyn Zaleznosci,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<String, BladAplikacji> {
-    let mut argv = jarvo_link(z, program)?;
-    argv.push(sciezka_str(sciezka));
-    let r = uruchom_bez_zaleznosci(&argv, 60, przerwanie)?;
-    if r.returncode != 0 {
-        return Err(blad(format!("jarvo_link: {}", system::py_strip(&r.stderr))));
-    }
-    let wyj = system::py_strip(&r.stdout);
-    let linie_wyj = linie(wyj);
-    linie_wyj
-        .last()
-        .map(|l| (*l).to_owned())
-        .ok_or_else(|| BladAplikacji::IndexError("list index out of range".to_owned()))
 }
 
 pub(crate) fn link_aplikacji(url: &str) -> String {
@@ -3453,7 +3406,10 @@ mod testy {
             sciezka: &Path,
             przerwanie: &mut dyn FnMut() -> io::Result<()>,
         ) -> Result<String, BladAplikacji> {
-            link_z_procesu(sciezka, "python".to_owned(), self, przerwanie)
+            {
+                let _ = przerwanie;
+                Ok(format!("https://hq.test/{}", sciezka.display()))
+            }
         }
 
         fn env_zmienna(&mut self, nazwa: &str) -> Result<Option<String>, BladAplikacji> {

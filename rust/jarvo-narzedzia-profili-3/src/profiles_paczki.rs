@@ -44,7 +44,8 @@ expo-mail-composer expo-sms expo-store-review expo-tracking-transparency expo-cr
 expo-task-manager expo-background-task expo-dev-client expo-symbols expo-glass-effect expo-maps";
 
 /// Popularne paczki jako lista w kolejności z oryginału.
-pub(crate) static POPULARNE: LazyLock<Vec<&'static str>> = LazyLock::new(|| POPULARNE_TEKST.split_whitespace().collect());
+pub(crate) static POPULARNE: LazyLock<Vec<&'static str>> =
+    LazyLock::new(|| POPULARNE_TEKST.split_whitespace().collect());
 
 /// Opis modułu i treść pomocy CLI (dawny `__doc__`).
 pub(crate) const OPIS_CLI: &str = concat!(

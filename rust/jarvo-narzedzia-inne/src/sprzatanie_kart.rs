@@ -27,14 +27,10 @@ use jarvo_fundament::sciezka::{zlacz, zlacz_wiele};
 use jarvo_fundament::system;
 use jarvo_fundament::{sqlite, tekst};
 
-/// Wzór nazwy scope'a pracownika karty (jak `re.compile` w Pythonie).
-pub(crate) const WZOR_SCOPE: &str = r"hermes-worker-kanban-(t_[0-9a-f]+)-run-(\d+|missing)\.scope";
 /// Sekundy po końcu przebiegu: agent kończy zapisy, Hermes zamyka sesję.
 pub const ZAPAS: f64 = 120.0;
 /// Statusy karty, po których scope bez numeru przebiegu (`run-missing`) można zatrzymać.
 pub(crate) const STANY_ZAMKNIETE: [&str; 2] = ["done", "archived"];
-/// Wzór numeru karty (jak `re.compile` w Pythonie).
-pub(crate) const KARTA: &str = r"t_[0-9a-f]{4,32}";
 /// Plik odwołanych zadań względem katalogu danych, po elementach.
 pub(crate) const PLIK_ODWOLANYCH: [&str; 3] = ["jarvo", "state", "odwolane-zadania.json"];
 /// Sekundy na SIGTERM przy odwołaniu, potem SIGKILL całego scope'a.
@@ -91,13 +87,17 @@ pub fn systemctl() -> Option<OsString> {
 }
 
 /// `kanban.db` tablicy domyślnej (korzeń danych) i tablic w `kanban/boards/<tablica>/`.
+#[cfg(test)]
 pub(crate) fn bazy_kanbana(dane: &Path) -> Vec<PathBuf> {
     let mut przerwanie = || Ok::<(), ()>(());
     bazy_kanbana_z_przerwaniem(dane, &mut przerwanie).unwrap_or_default()
 }
 
 /// Jak `bazy_kanbana`, z przerwaniem sprawdzanym między wpisami katalogu tablic.
-pub(crate) fn bazy_kanbana_z_przerwaniem<E>(dane: &Path, przerwanie: &mut Przerwanie<'_, E>) -> Result<Vec<PathBuf>, E> {
+pub(crate) fn bazy_kanbana_z_przerwaniem<E>(
+    dane: &Path,
+    przerwanie: &mut Przerwanie<'_, E>,
+) -> Result<Vec<PathBuf>, E> {
     let dane = system::pathlib(dane.as_os_str());
     let mut bazy = Vec::new();
     let domyslna = zlacz(&dane, "kanban.db");
@@ -195,6 +195,7 @@ fn koniec_w_bazie<E>(
 }
 
 /// Czas końca przebiegu (epoch) albo None: przebieg trwa, karty nie ma albo bazy nie da się odczytać.
+#[cfg(test)]
 pub(crate) fn koniec_przebiegu(bazy: &[PathBuf], karta: &str, przebieg: &str) -> Option<f64> {
     let mut czekanie = |sekundy: Option<f64>| -> Result<(), ()> {
         if let Some(sekundy) = sekundy {

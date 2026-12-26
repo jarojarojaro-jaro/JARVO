@@ -7,6 +7,7 @@
 use crate::evals_wyniki::wypisz_stderr;
 use crate::profile_model::{nazwa_wyjatku, wypisz_linie};
 use std::ffi::OsStr;
+#[cfg(unix)]
 use std::io;
 use std::path::{Path, PathBuf};
 

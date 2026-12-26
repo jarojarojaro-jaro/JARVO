@@ -14,7 +14,9 @@ use std::thread;
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
-use serde_json::{Map, Value};
+#[cfg(test)]
+use serde_json::Map;
+use serde_json::Value;
 use tar::Archive;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -145,6 +147,7 @@ fn env_pary(env: &[(String, String)]) -> Result<Vec<(String, String)>, Blad> {
 }
 
 /// Środowisko silnika z własnym HOME i katalogiem cache w katalogu narzędzia.
+#[cfg(test)]
 pub(crate) fn env(env: &[(String, String)]) -> Result<Value, Blad> {
     let pary = env_pary(env)?;
     let mut mapa = Map::new();
@@ -289,11 +292,6 @@ fn pobierz_z_przerwaniem<E: From<Blad>>(
     }
 }
 
-/// Program w przypiętej wersji, pobierany raz i sprawdzany sumą SHA-256.
-pub(crate) fn binary(env: &[(String, String)]) -> Result<PathBuf, Blad> {
-    binary_z_przerwaniem(env, &mut || Ok(()))
-}
-
 pub(crate) fn binary_z_przerwaniem<E: From<Blad>>(
     env: &[(String, String)],
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
@@ -396,6 +394,7 @@ fn instaluj_archiwum<E: From<Blad>>(
 }
 
 /// Wywołanie silnika z przechwyconym wyjściem, limitem 1800 s i przerwaniem sygnałem.
+#[cfg(all(test, unix))]
 pub(crate) fn run(env: &[(String, String)], args: &[String], quiet: bool) -> Result<WynikProcesu, Blad> {
     run_z_przerwaniem(env, args, quiet, &mut || Ok(()))
 }
@@ -469,11 +468,6 @@ fn znajdz_projekt(out: &str, repo: &Path) -> Option<String> {
     None
 }
 
-/// Nazwa projektu w mapie dla katalogu repo albo None, gdy jeszcze nie zindeksowany.
-pub(crate) fn project(env: &[(String, String)], repo: &Path) -> Result<Option<String>, Blad> {
-    project_z_przerwaniem(env, repo, &mut || Ok(()))
-}
-
 pub(crate) fn project_z_przerwaniem<E: From<Blad>>(
     env: &[(String, String)],
     repo: &Path,
@@ -481,10 +475,6 @@ pub(crate) fn project_z_przerwaniem<E: From<Blad>>(
 ) -> Result<Option<String>, E> {
     let wynik = run_z_przerwaniem(env, &["cli".to_owned(), "list_projects".to_owned()], false, przerwanie)?;
     Ok(znajdz_projekt(&wynik.stdout, repo))
-}
-
-pub(crate) fn ensure(env: &[(String, String)], repo: &Path, refresh: bool) -> Result<String, Blad> {
-    ensure_z_przerwaniem(env, repo, refresh, &mut || Ok(()))
 }
 
 pub(crate) fn ensure_z_przerwaniem<E: From<Blad>>(
@@ -590,16 +580,6 @@ fn odpowiedz_trace(repo: &Path, funkcja: &str, out: &str, returncode: i32) -> Re
         ));
     }
     Ok(out.to_owned())
-}
-
-pub(crate) fn trace(
-    env: &[(String, String)],
-    repo: &Path,
-    funkcja: &str,
-    kierunek: &str,
-    glebokosc: i32,
-) -> Result<String, Blad> {
-    trace_z_przerwaniem(env, repo, funkcja, kierunek, glebokosc, &mut || Ok(()))
 }
 
 pub(crate) fn trace_z_przerwaniem<E: From<Blad>>(

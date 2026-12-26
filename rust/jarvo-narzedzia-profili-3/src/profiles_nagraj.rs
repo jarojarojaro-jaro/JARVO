@@ -319,6 +319,7 @@ fn program(nazwa: &str) -> Option<String> {
     przenosne::program(OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned())
 }
 
+#[cfg(windows)]
 pub(crate) fn flagi_procesu(w_tle: bool) -> u32 {
     if !WINDOWS {
         return 0;
@@ -511,6 +512,7 @@ fn polecenie_ffmpeg_z(
 }
 
 /// Nagranie jednego segmentu: twardy limit `-t MAKS_SEGMENT`, h264 ultrafast (parzyste wymiary dla yuv420p).
+#[cfg(test)]
 pub(crate) fn polecenie_ffmpeg(ffmpeg: &str, wejscie: &[String], plik: &Path) -> Vec<String> {
     let mut znajdz = |nazwa: &str| program(nazwa);
     polecenie_ffmpeg_z(ffmpeg, wejscie, plik, &mut znajdz)
@@ -633,19 +635,6 @@ fn status_ok(s: &Value) -> Result<bool, Blad> {
     Ok(matches!(mapa.get("status"), Some(Value::String(x)) if x == "ok"))
 }
 
-/// Zapis końca segmentu (jedyne miejsce, które ustawia status ok/nieudany); nagranie nieudanego idzie do kosza.
-pub(crate) fn zakoncz_segment(
-    k: &Path,
-    nr: i64,
-    status: &str,
-    powod: &str,
-    ostatni_krok: Option<f64>,
-    kroki: i64,
-) -> Result<Value, Blad> {
-    let mut zegar = ZegarSystemowy;
-    zakoncz_segment_z(k, nr, status, powod, ostatni_krok, kroki, &mut zegar)
-}
-
 pub(crate) fn zakoncz_segment_z(
     k: &Path,
     nr: i64,
@@ -739,12 +728,6 @@ fn zabij(pid: Option<&Value>) {
     {
         let _ = pid;
     }
-}
-
-/// Segment „nagrywa”, którego strażnik nie daje znaku życia (awaria, restart komputera): nieudany.
-pub(crate) fn odswiez(k: &Path) -> Result<Value, Blad> {
-    let mut zegar = ZegarSystemowy;
-    odswiez_z(k, &mut zegar)
 }
 
 pub(crate) fn odswiez_z(k: &Path, zegar: &mut dyn Zegar) -> Result<Value, Blad> {
@@ -1420,7 +1403,13 @@ fn polecenie_filmu_z(
 
 /// Jedno wywołanie ffmpeg: każdy segment przycięty do części z pracą, przyspieszony do najwyżej `MAKS_UJECIE` s,
 /// wpasowany w 1280×720 i sklejony (concat) bez przejść; h264 yuv420p, bez dźwięku.
-pub(crate) fn polecenie_filmu(ffmpeg: &str, k: &Path, segmenty: &[Value], cel: &Path) -> Result<(Vec<String>, f64), Blad> {
+#[cfg(test)]
+pub(crate) fn polecenie_filmu(
+    ffmpeg: &str,
+    k: &Path,
+    segmenty: &[Value],
+    cel: &Path,
+) -> Result<(Vec<String>, f64), Blad> {
     let mut znajdz = |nazwa: &str| program(nazwa);
     polecenie_filmu_z(ffmpeg, k, segmenty, cel, &mut znajdz)
 }
@@ -1553,12 +1542,6 @@ pub(crate) fn film_z_przerwaniem(
     Ok(Value::Object(wynik))
 }
 
-/// Stan nagrania: nagrywany segment, udane, lista segmentów, film i limity.
-pub(crate) fn stan_nagrania(k: &Path) -> Result<Value, Blad> {
-    let mut zegar = ZegarSystemowy;
-    stan_nagrania_z(k, &mut zegar)
-}
-
 pub(crate) fn stan_nagrania_z(k: &Path, zegar: &mut dyn Zegar) -> Result<Value, Blad> {
     let stan = odswiez_z(k, zegar)?;
     let s = nagrywany(&stan)?;
@@ -1600,12 +1583,6 @@ pub(crate) fn stan_nagrania_z(k: &Path, zegar: &mut dyn Zegar) -> Result<Value, 
     );
     wynik.insert("limity".to_owned(), Value::Object(limity));
     Ok(Value::Object(wynik))
-}
-
-/// Po wysłaniu filmu: usuwa robocze nagrania (i film z `--z-filmem`).
-pub(crate) fn wyczysc(k: &Path, z_filmem: bool) -> Result<Value, Blad> {
-    let mut zegar = ZegarSystemowy;
-    wyczysc_z(k, z_filmem, &mut zegar)
 }
 
 pub(crate) fn wyczysc_z(k: &Path, z_filmem: bool, zegar: &mut dyn Zegar) -> Result<Value, Blad> {

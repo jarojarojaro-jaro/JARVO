@@ -304,11 +304,6 @@ static ZENSKIE: LazyLock<HashSet<String>> = LazyLock::new(|| {
     zbior
 });
 
-/// Częste rzeczowniki żeńskie po liczbie (mianownik liczby pojedynczej i mnogiej).
-pub(crate) fn zenskie() -> &'static HashSet<String> {
-    &ZENSKIE
-}
-
 /// Jednostki po liczbie: (1, 2-4, 5+, dopełniacz po ułamku, rodzaj liczebnika).
 pub(crate) const JEDNOSTKI: [(&str, [&str; 5]); 33] = [
     ("zł", ["złoty", "złote", "złotych", "złotego", "m"]),
@@ -593,6 +588,7 @@ enum Forma {
 }
 
 impl Forma {
+    #[cfg(test)]
     fn z_napisu(forma: &str) -> Option<Self> {
         match forma {
             "m" => Some(Self::M),
@@ -676,27 +672,6 @@ fn odmiana_wybor(n: u64) -> usize {
     } else {
         2
     }
-}
-
-fn odmiana_wybor_i64(n: i64) -> usize {
-    if n == 1 {
-        return 0;
-    }
-    if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) {
-        1
-    } else {
-        2
-    }
-}
-
-/// Indeks formy rzeczownika po liczbie: (1, 2-4, 5+).
-pub(crate) fn odmiana_indeks(n: i64) -> usize {
-    odmiana_wybor_i64(n)
-}
-
-/// Forma rzeczownika po liczbie: (1, 2-4, 5+); 12-14 i 22, 25... jak 5+.
-pub(crate) fn odmiana(n: i64, formy: &[String; 3]) -> String {
-    formy[odmiana_wybor_i64(n)].clone()
 }
 
 fn odmiana_cyfr(cyfry: &str) -> usize {
@@ -852,6 +827,7 @@ fn liczebnik_dodatnie(cyfry: &str, dop: bool, rodzaj: RodzajLiczby) -> String {
 }
 
 /// Liczebnik główny: mianownik (dop=false) albo dopełniacz; rodzaj m/z/n wpływa na 1 i 2.
+#[cfg(test)]
 pub(crate) fn liczebnik(n: i64, dop: bool, rodzaj: &str) -> Result<String, Blad> {
     if (n == 1 || n == -1) && !matches!(rodzaj, "m" | "z" | "n") {
         return Err(Blad::komunikat(Rodzaj::BrakKlucza, rodzaj.to_owned()));
@@ -882,6 +858,7 @@ fn grupa_cyfr(s: &str) -> String {
 }
 
 /// Grupa cyfr numeru telefonu: zera z przodu osobno ("05" na "zero pięć"), reszta jako liczba.
+#[cfg(test)]
 pub(crate) fn grupa(s: &str) -> Result<String, Blad> {
     let zera = s.bytes().take_while(|&b| b == b'0').count();
     let reszta = &s[zera..];
@@ -966,6 +943,7 @@ fn porzadkowy_wew(n: i64, forma: Forma) -> String {
 }
 
 /// Liczebnik porządkowy (1-9999).
+#[cfg(test)]
 pub(crate) fn porzadkowy(n: i64, forma: &str) -> Result<String, Blad> {
     if !(0 < n && n < 10000) {
         return Ok(liczebnik_cyfr(

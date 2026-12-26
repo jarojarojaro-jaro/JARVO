@@ -67,16 +67,6 @@ pub(crate) struct Staty {
     pub pasuje: i64,
 }
 
-impl Staty {
-    pub(crate) fn jako_value(&self) -> Value {
-        let mut mapa = Map::new();
-        mapa.insert("w_biuletynie".to_owned(), Value::from(self.w_biuletynie));
-        mapa.insert("sprawdzone".to_owned(), Value::from(self.sprawdzone));
-        mapa.insert("pasuje".to_owned(), Value::from(self.pasuje));
-        Value::Object(mapa)
-    }
-}
-
 /// Argumenty `biuletyn` po odczytaniu z CLI lub z Pythona.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ParametryBiuletynu<'a> {
@@ -196,11 +186,6 @@ pub(crate) fn url_odpisu_wartosc(krs: &Value, rejestr: &Value) -> Result<String,
         "{API}/krs/OdpisAktualny/{numer:010}?rejestr={}&format=json",
         tekst_pythona(rejestr)
     ))
-}
-
-/// `url_odpisu(krs: str, rejestr: str)`.
-pub(crate) fn url_odpisu(krs: &str, rejestr: &str) -> Result<String, Blad> {
-    url_odpisu_wartosc(&Value::String(krs.to_owned()), &Value::String(rejestr.to_owned()))
 }
 
 /// `_data`: „29.09.2026” → „2026-09-29”; inne wartości zostają bez zmian.
@@ -553,6 +538,7 @@ pub(crate) fn lista<Z: Lowca>(arg: Option<&str>, upper: bool, zrodlo: &Z) -> Res
 }
 
 /// `lista(arg, upper)` z argumentem Pythona: fałszywa wartość to pusty napis, inna niż napis to AttributeError.
+#[cfg(test)]
 pub(crate) fn lista_wartosc<Z: Lowca>(arg: &Value, upper: bool, zrodlo: &Z) -> Result<Vec<String>, Z::Blad> {
     if !prawdziwa(arg) {
         return lista(None, upper, zrodlo);
@@ -765,16 +751,6 @@ pub(crate) fn biuletyn_stat<Z: Lowca>(
     }
     staty.pasuje = wyniki.len() as i64;
     Ok((wyniki, staty))
-}
-
-/// `biuletyn(data, nowe, pkd, woj, limit, watki=4)`: (sygnały, statystyki).
-pub(crate) fn biuletyn<Z: Lowca>(
-    parametry: &ParametryBiuletynu<'_>,
-    zrodlo: &Z,
-    przerwanie: &mut dyn FnMut() -> Result<(), Z::Blad>,
-) -> Result<(Vec<Value>, Value), Z::Blad> {
-    let (wyniki, staty) = biuletyn_stat(parametry, zrodlo, przerwanie)?;
-    Ok((wyniki, staty.jako_value()))
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -34,7 +34,10 @@ impl WzorzecGranic {
         self.0.captures(tekst).ok().flatten()
     }
 
-    pub(crate) fn captures_iter<'r, 't>(&'r self, tekst: &'t str) -> impl Iterator<Item = fancy_regex::Captures<'t>> + 'r
+    pub(crate) fn captures_iter<'r, 't>(
+        &'r self,
+        tekst: &'t str,
+    ) -> impl Iterator<Item = fancy_regex::Captures<'t>> + 'r
     where
         't: 'r,
     {

@@ -254,16 +254,6 @@ impl Px {
         }
     }
 
-    fn bitmap(&mut self, x: i32, y: i32, rows: &[&str], pal: &[(char, Kolor)], s: i32) {
-        for (j, row) in rows.iter().enumerate() {
-            for (i, ch) in row.chars().enumerate() {
-                if let Some((_, c)) = pal.iter().find(|(znak, _)| *znak == ch) {
-                    self.rect(x + i as i32 * s, y + j as i32 * s, s, s, *c);
-                }
-            }
-        }
-    }
-
     fn paste(&mut self, o: &Px, x: i32, y: i32) {
         for sy in 0..o.h {
             for sx in 0..o.w {

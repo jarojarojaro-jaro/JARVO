@@ -7,7 +7,6 @@ use crate::profiles_check_media::PREFIX_UZYCIE;
 use jarvo_fundament::wspolne::dlugosc;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -991,11 +990,6 @@ fn parsuj_argumenty(argv: &[String], prog: &str, szerokosc: usize) -> Result<Arg
         dni,
         json,
     })
-}
-
-/// Nazwa programu z `sys.argv[0]` jak `os.path.basename` w argparse.
-pub(crate) fn nazwa_programu(argv0: &str) -> String {
-    system::basename(OsStr::new(argv0)).to_string_lossy().into_owned()
 }
 
 /// Eksport: wejście z pliku, wyjście tabeli albo JSON; kody i komunikaty jak w oryginalnym skrypcie.

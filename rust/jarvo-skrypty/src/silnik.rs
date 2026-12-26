@@ -9,7 +9,7 @@
 //! `jarvo-konwerter`, bez biblioteki systemowej. Na Linuksie bez bibliotek Gdk, Wnck albo AT-SPI silnik mówi, której
 //! brakuje; Pythona i pakietu `gi` nie potrzebuje.
 
-#![allow(clippy::undocumented_unsafe_blocks)]
+#![allow(clippy::undocumented_unsafe_blocks)] // setki wywołań C przez dlopen o tej samej umowie: uchwyt z tej samej biblioteki
 
 /// Uruchamia `jarvo skrypt silnik` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub(crate) fn uruchom(argv: &[String]) -> i32 {
@@ -90,17 +90,6 @@ mod linuks {
     ];
     const OPIS: &[&str] = &["label", "heading", "status bar", "alert"];
     const POLA: &[&str] = &["text", "entry", "password text", "spin button", "combo box", "document text"];
-    const ROLE_PRZYCISKOW: &[&str] = &[
-        "push button",
-        "button",
-        "link",
-        "menu item",
-        "check menu item",
-        "radio menu item",
-        "toggle button",
-        "push button menu",
-        "split button",
-    ];
 
     static TERMINALE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)(terminal|xterm|konsole|kitty|alacritty|tilix|terminator|wezterm|foot|urxvt|xfrun|appfinder|taskmanager|gnome-system-monitor)")

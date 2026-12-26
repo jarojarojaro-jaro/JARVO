@@ -173,12 +173,9 @@ pub(crate) const DOMYSLNE_KOLORY: [&str; 36] = [
 pub(crate) const WZOR_WEZWANIA: &str =
     r"^(zobacz|sprawdź|sprawdz|zapraszamy|zamów teraz|kliknij|dowiedz się więcej|czytaj więcej)\W*$";
 pub(crate) const WZOR_STREFA_MENU: &str = r"(^|[\s_-])(menu|nav|navbar|navigation|sidenav|nawigacja)([\s_-]|$)";
-pub(crate) const WZOR_TELEFON: &str =
-    r"(?<![\d+])(?:\+48[\s-]?)?(?:\(?\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}|\d{3}[\s-]\d{3}[\s-]\d{3})(?!\d)";
 const WZOR_TELEFON_RDZEN: &str =
     r"(?:\+48[\s-]?)?(?:\(?\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}|\d{3}[\s-]\d{3}[\s-]\d{3})";
 pub(crate) const WZOR_EMAIL: &str = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}";
-pub(crate) const WZOR_OZDOBNIKI: &str = r"[\U0001F000-\U0001FAFF\u2190-\u21FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200d]+";
 const WZOR_OZDOBNIKI_RDZEN: &str =
     r"[\x{1F000}-\x{1FAFF}\x{2190}-\x{21FF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{200D}]+";
 pub(crate) const WZOR_POMIN_LINKI: &str = r"\.(pdf|jpe?g|png|gif|svg|webp|zip|docx?|xlsx?|mp4)(\?|$)|mailto:|tel:|javascript:|#$|/wp-admin|/feed|/tag/|/author/";
@@ -1115,21 +1112,6 @@ impl CzytnikHtml {
         Self::default()
     }
 
-    pub(crate) fn ze_strony(strona: Strona) -> Self {
-        CzytnikHtml {
-            strona,
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn strona(&self) -> &Strona {
-        &self.strona
-    }
-
-    pub(crate) fn strona_mut(&mut self) -> &mut Strona {
-        &mut self.strona
-    }
-
     pub(crate) fn into_strona(self) -> Strona {
         self.strona
     }
@@ -1137,10 +1119,6 @@ impl CzytnikHtml {
     pub(crate) fn feed(&mut self, dane: &str) {
         self.rawdata.push_str(dane);
         self.goahead(false);
-    }
-
-    pub(crate) fn close(&mut self) {
-        self.goahead(true);
     }
 
     fn goahead(&mut self, koniec: bool) {

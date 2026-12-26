@@ -8,7 +8,7 @@
 //! a na planie ChatGPT to zużycie limitu). Ostatnia linia wyjścia to JSON.
 
 use crate::profiles_fleet_report::teraz_zegara;
-use crate::profiles_kopalnia::{CZAS_NA_BAZE, blad_sqlite};
+use crate::profiles_kopalnia::CZAS_NA_BAZE;
 use crate::profiles_prosty::liczba_ujemna;
 pub use crate::profiles_swiezosc::WynikCli;
 use crate::profiles_swiezosc::klucz_sortowania;
@@ -16,7 +16,6 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use rusqlite::types::{Assign, ValueRef};
@@ -56,40 +55,20 @@ pub trait Sciezki {
     fn dane(&self) -> Result<PathBuf, Blad>;
 }
 
-/// Wartość SQL: parametr zapytania albo komórka wyniku.
+/// Parametr zapytania SQL.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Parametr {
-    Null,
     Tekst(String),
     Liczba(f64),
-    Calkowita(i64),
-    Bajty(Vec<u8>),
 }
 
 impl ToSql for Parametr {
     fn to_sql(&self, a: Assign) -> rusqlite::Result<()> {
         match self {
-            Parametr::Null => a.assign_null(),
             Parametr::Tekst(s) => a.assign_transient_text(s.as_str()),
             Parametr::Liczba(f) => a.assign_real(*f),
-            Parametr::Calkowita(i) => a.assign_int(*i),
-            Parametr::Bajty(b) => a.assign_transient_blob(b.as_slice()),
         }
     }
-}
-
-/// Parametry zapytania SQL: pozycyjne (`?`) albo nazwane (`:nazwa`).
-#[derive(Debug, Clone)]
-pub(crate) enum Parametry {
-    Pozycyjne(Vec<Parametr>),
-    Nazwane(Vec<(String, Parametr)>),
-}
-
-/// Wynik zapytania SQL: nazwy kolumn i wiersze wartości w kolejności kolumn.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct WynikZapytania {
-    pub kolumny: Vec<String>,
-    pub wiersze: Vec<Vec<Parametr>>,
 }
 
 /// Błąd zapytania: błąd SQLite jest łapany w `policz`, inny (np. wyjątek Pythona z `conn.execute`) idzie dalej.
@@ -195,135 +174,6 @@ fn czytaj_ro<T>(
             }
         }
     }
-}
-
-/// Wartość komórki SQLite (`rusqlite`) jako wartość Pythona/SQL.
-fn wartosc_sql(v: ValueRef<'_>) -> Parametr {
-    match v {
-        ValueRef::Null => Parametr::Null,
-        ValueRef::Integer(i) => Parametr::Calkowita(i),
-        ValueRef::Real(f) => Parametr::Liczba(f),
-        ValueRef::Text(b) => Parametr::Tekst(String::from_utf8_lossy(b).into_owned()),
-        ValueRef::Blob(b) => Parametr::Bajty(b.to_vec()),
-    }
-}
-
-fn wiersz_sql(row: &rusqlite::Row<'_>, ile: usize) -> rusqlite::Result<Vec<Parametr>> {
-    let mut wartosci = Vec::with_capacity(ile);
-    for i in 0..ile {
-        wartosci.push(wartosc_sql(row.get_ref(i)?));
-    }
-    Ok(wartosci)
-}
-
-/// Wykonuje operację SQLite z ponowieniem po zajętości bazy do 5 s, przerywanym sygnałem.
-fn z_ponowieniem<T>(
-    mut operacja: impl FnMut() -> rusqlite::Result<T>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<T, Blad> {
-    let start = Instant::now();
-    loop {
-        sprawdz_przerwanie(przerwanie)?;
-        match operacja() {
-            Ok(v) => return Ok(v),
-            Err(e) => {
-                let zajete = matches!(
-                    e.sqlite_error_code(),
-                    Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
-                );
-                if !zajete {
-                    return Err(blad_sqlite(e));
-                }
-                let pozostalo = CZAS_NA_BAZE.saturating_sub(start.elapsed());
-                if pozostalo.is_zero() {
-                    return Err(blad_sqlite(e));
-                }
-                let krok = pozostalo.min(KROK_PRZERWANIA);
-                sen_z_przerwaniem(krok.as_secs_f64(), przerwanie)?;
-            }
-        }
-    }
-}
-
-/// Połączenie SQLite tylko do odczytu (`_ro` w Pythonie): dowolne zapytania SQL, zapis odrzuca SQLite.
-pub(crate) struct PolaczenieRo {
-    conn: Mutex<Option<Connection>>,
-}
-
-impl std::fmt::Debug for PolaczenieRo {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("PolaczenieRo")
-    }
-}
-
-impl PolaczenieRo {
-    /// Wykonuje jedno zapytanie SQL z parametrami i zwraca nazwy kolumn oraz wiersze.
-    pub(crate) fn zapytanie(
-        &self,
-        sql: &str,
-        parametry: &Parametry,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<WynikZapytania, Blad> {
-        let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(conn) = guard.as_mut() else {
-            return Err(Blad::komunikat(Rodzaj::Sqlite, "Cannot operate on a closed database."));
-        };
-        z_ponowieniem(
-            || {
-                let mut stmt = conn.prepare(sql)?;
-                let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
-                let mut wiersze = Vec::new();
-                match parametry {
-                    Parametry::Pozycyjne(pozycyjne) => {
-                        let mut rows = stmt.query(params_from_iter(pozycyjne.iter()))?;
-                        while let Some(row) = rows.next()? {
-                            wiersze.push(wiersz_sql(row, kolumny.len())?);
-                        }
-                    }
-                    Parametry::Nazwane(pary) => {
-                        let nazwy: Vec<String> = pary
-                            .iter()
-                            .map(|(klucz, _)| {
-                                if klucz.starts_with(':') || klucz.starts_with('@') || klucz.starts_with('$') {
-                                    klucz.clone()
-                                } else {
-                                    format!(":{klucz}")
-                                }
-                            })
-                            .collect();
-                        let refs: Vec<(&str, &dyn ToSql)> = nazwy
-                            .iter()
-                            .zip(pary.iter())
-                            .map(|(klucz, (_, wartosc))| (klucz.as_str(), wartosc as &dyn ToSql))
-                            .collect();
-                        let mut rows = stmt.query(refs.as_slice())?;
-                        while let Some(row) = rows.next()? {
-                            wiersze.push(wiersz_sql(row, kolumny.len())?);
-                        }
-                    }
-                }
-                Ok(WynikZapytania { kolumny, wiersze })
-            },
-            przerwanie,
-        )
-    }
-
-    /// Zamyka połączenie; kolejne wywołanie nic nie robi.
-    pub(crate) fn zamknij(&self) {
-        let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = guard.take();
-    }
-}
-
-/// `_ro(path)`: połączenie SQLite tylko do odczytu albo `None`, gdy pliku nie ma.
-pub(crate) fn ro(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Option<PolaczenieRo>, Blad> {
-    if !path.is_file() {
-        return Ok(None);
-    }
-    let conn = z_ponowieniem(|| sqlite::otworz_ro(path, Duration::ZERO), przerwanie)?;
-    Ok(Some(PolaczenieRo {
-        conn: Mutex::new(Some(conn)),
-    }))
 }
 
 /// `_payload(e)` z oryginału: `payload` jako słownik albo napis z JSON-em; inne wartości to `{}`.
@@ -1697,93 +1547,6 @@ mod testy {
         let w = policz(&kat, 1_800_000_000.0, 7, 60, &mut p).unwrap();
         assert_eq!(w["jakosc"]["jarvo-web"]["done"], serde_json::json!(1));
         assert_eq!(w["tokeny"]["jarvo-web"]["sesje"], serde_json::json!(1));
-    }
-
-    #[test]
-    fn ro_brak_pliku_katalog_tylko_odczyt_i_parametry() {
-        let k = Katalog::nowy();
-        let mut p = bez_przerwania();
-        assert!(ro(&k.sciezka().join("brak.db"), &mut p).unwrap().is_none());
-        assert!(ro(k.sciezka(), &mut p).unwrap().is_none());
-        let kat = k.sciezka().join(if cfg!(windows) {
-            "Michał Żółć #1"
-        } else {
-            "Michał Żółć #1?"
-        });
-        std::fs::create_dir_all(&kat).unwrap();
-        let baza = kat.join("kanban.db");
-        let conn = Connection::open(&baza).unwrap();
-        conn.execute_batch("CREATE TABLE t (x INTEGER, s TEXT, b BLOB); INSERT INTO t VALUES (7, 'żółć', x'00ff');")
-            .unwrap();
-        drop(conn);
-        let polaczenie = ro(&baza, &mut p).unwrap().unwrap();
-        let pozycyjne = Parametry::Pozycyjne(vec![Parametr::Calkowita(7)]);
-        let wynik = polaczenie
-            .zapytanie("SELECT x, s, b FROM t WHERE x = ?", &pozycyjne, &mut p)
-            .unwrap();
-        assert_eq!(wynik.kolumny, ["x", "s", "b"]);
-        assert_eq!(
-            wynik.wiersze,
-            vec![vec![
-                Parametr::Calkowita(7),
-                Parametr::Tekst("żółć".to_owned()),
-                Parametr::Bajty(vec![0, 255]),
-            ]]
-        );
-        let nazwane = Parametry::Nazwane(vec![("x".to_owned(), Parametr::Calkowita(7))]);
-        let wynik = polaczenie
-            .zapytanie("SELECT s FROM t WHERE x = :x", &nazwane, &mut p)
-            .unwrap();
-        assert_eq!(wynik.wiersze, vec![vec![Parametr::Tekst("żółć".to_owned())]]);
-        let puste = Parametry::Pozycyjne(Vec::new());
-        let blad = polaczenie
-            .zapytanie("INSERT INTO t VALUES (8, 'x', NULL)", &puste, &mut p)
-            .unwrap_err();
-        match blad {
-            Blad::Komunikat {
-                rodzaj: Rodzaj::Sqlite,
-                tekst,
-            } => assert!(tekst.contains("readonly"), "{tekst}"),
-            inne => panic!("oczekiwano błędu readonly, jest {inne:?}"),
-        }
-        polaczenie.zamknij();
-        let zamkniete = polaczenie.zapytanie("SELECT x FROM t", &puste, &mut p).unwrap_err();
-        assert!(matches!(
-            zamkniete,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::Sqlite,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn ro_przerwanie_czekania_na_zajeta_baze() {
-        let k = Katalog::nowy();
-        let baza = k.sciezka().join("zajeta.db");
-        let conn = Connection::open(&baza).unwrap();
-        conn.execute_batch("CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1);")
-            .unwrap();
-        drop(conn);
-        let mut p = bez_przerwania();
-        let polaczenie = ro(&baza, &mut p).unwrap().unwrap();
-        let blokada = Connection::open(&baza).unwrap();
-        blokada.execute_batch("BEGIN EXCLUSIVE").unwrap();
-        let mut wywolania = 0;
-        let mut przerwanie = || -> io::Result<()> {
-            wywolania += 1;
-            if wywolania >= 2 {
-                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
-            } else {
-                Ok(())
-            }
-        };
-        let puste = Parametry::Pozycyjne(Vec::new());
-        let wynik = polaczenie.zapytanie("SELECT x FROM t", &puste, &mut przerwanie);
-        let blad = wynik.unwrap_err();
-        assert_eq!(blad.zrodlo_systemu().unwrap().kind(), io::ErrorKind::Interrupted);
-        assert!(wywolania >= 2);
-        drop(blokada);
     }
 
     #[test]

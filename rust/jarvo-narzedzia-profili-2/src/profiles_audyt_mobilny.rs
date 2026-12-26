@@ -2310,7 +2310,11 @@ pub(crate) fn kontrole_ios(
     Ok(k)
 }
 
-pub(crate) fn kontrole_android(app: &Value, host: Option<&str>, mobilne: &dyn Mobilne) -> Result<Vec<Kontrola>, BladMobilny> {
+pub(crate) fn kontrole_android(
+    app: &Value,
+    host: Option<&str>,
+    mobilne: &dyn Mobilne,
+) -> Result<Vec<Kontrola>, BladMobilny> {
     let n = if prawda(pole(app, "nazwa")) {
         tekst(pole(app, "nazwa"))
     } else {

@@ -1203,7 +1203,11 @@ pub(crate) fn status<E>(
 }
 
 /// `_ostatni`: ostatni ukończony build platformy z zapisanym plikiem.
-pub(crate) fn ostatni<E>(kat: &Path, platforma: &str, z: &mut dyn Zaleznosci<E>) -> Result<Option<Value>, BladWydania<E>> {
+pub(crate) fn ostatni<E>(
+    kat: &Path,
+    platforma: &str,
+    z: &mut dyn Zaleznosci<E>,
+) -> Result<Option<Value>, BladWydania<E>> {
     let dane = z
         .czytaj_json(&zlacz_wiele(kat, &["out", "wydanie", "buildy.json"]))
         .map_err(BladWydania::Inny)?;

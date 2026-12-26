@@ -112,7 +112,6 @@ pub(crate) const POLA: [&str; 7] = ["kategoria", "sklep", "model", "link", "cena
 
 pub(crate) const WZOR_KOLOR_PL: &str = r"^(?:jasno|ciemno)?(?:czarn|bial|szar|grafit|antracyt|granat|niebiesk|blekit|czerwon|bordow|burgund|zielon|oliwk|zolt|musztard|bezow|kremow|brazow|rozow|fiolet|pomarancz|turkus|mietow|melanz)\w*$";
 pub(crate) const WZOR_MATERIAL_W_ZLECENIU: &str = r"bawel|cotton";
-pub(crate) const WZOR_PROCENT: &str = r"(?<![\d.,])(\d{1,3}(?:[.,]\d+)?)\s*%";
 pub(crate) const WZOR_POWOD_ZAKAZANY: &str =
     r"\bkrok|\bczasu?\b|zajel|zajmie|dlugo|token|duzo pracy|zbyt wiel|za wiel|pracochlon";
 pub(crate) const WZOR_DUZE_ROZMIARY: &str = r"\bmen plus\b|\bplus ?size\b|\bbig (?:and|&)? ?tall\b|\bkingsize\b|\bking size\b|\bbig size\b|\bup to \d+ ?xl\b|\bstomach fit\b|\bduze rozmiary\b|\bdla puszystych\b|\bplus\s+\d+xl\b";
@@ -2926,14 +2925,6 @@ fn grupy_ref<'a>(pozycje: &'a [Value]) -> Result<Vec<(String, Vec<&'a Value>)>, 
     Ok(wynik)
 }
 
-pub(crate) fn po_grupach(pozycje: &[Value]) -> Result<Vec<(String, Vec<Value>)>, Blad> {
-    let grupy = grupy_ref(pozycje)?;
-    Ok(grupy
-        .into_iter()
-        .map(|(g, v)| (g, v.into_iter().cloned().collect()))
-        .collect())
-}
-
 fn opis_grupy_ref(g: &str, pozycje: &[&Value]) -> Result<String, Blad> {
     let mut sklepy: Vec<String> = Vec::new();
     for p in pozycje {
@@ -2948,11 +2939,6 @@ fn opis_grupy_ref(g: &str, pozycje: &[&Value]) -> Result<String, Blad> {
         sklepy.first().cloned().unwrap_or_default()
     };
     Ok(format!("{nazwa} {}", pozycje.len()))
-}
-
-pub(crate) fn opis_grupy(g: &str, pozycje: &[Value]) -> Result<String, Blad> {
-    let refs: Vec<&Value> = pozycje.iter().collect();
-    opis_grupy_ref(g, &refs)
 }
 
 fn blad_json(komunikat: &str, tekst: &str, pozycja: usize) -> Blad {
@@ -4225,6 +4211,7 @@ fn sprawdz_linki(
         .collect())
 }
 
+#[cfg(test)]
 pub(crate) fn status_linku_z_przerwaniem(
     url: &str,
     timeout: f64,
@@ -4238,17 +4225,6 @@ pub(crate) fn status_linku_z_przerwaniem(
             String::new(),
         )
     }))
-}
-
-pub(crate) fn status_linku(url: &str, timeout: f64) -> StanLinku {
-    let mut brak = || Ok(());
-    status_linku_z_przerwaniem(url, timeout, &mut brak).unwrap_or_else(|_| {
-        (
-            "martwy".to_owned(),
-            "nie odpowiada (URLError)".to_owned(),
-            String::new(),
-        )
-    })
 }
 
 fn sklad_pozycji(p: &Value, w: &str, prog: f64, dop: &str, strona: &str) -> Result<(String, String), Blad> {

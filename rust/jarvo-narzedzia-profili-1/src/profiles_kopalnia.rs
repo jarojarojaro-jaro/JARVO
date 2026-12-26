@@ -50,12 +50,8 @@ pub(crate) const POMIJANE_W_SKARBCU: [&str; 7] = [
     ".obsidian/",
 ];
 pub(crate) const TECHNICZNE: [&str; 4] = ["INDEX.md", "LOG.md", "LINT.md", "SCHEMA.md"];
-/// Wzorce `KLUCZ` i `HASLO` z Pythona (re-eksport dla wywołujących); rdzeń używa własnych regexów bez lookbehind
-/// i z pythonowym `\w` (`[\p{L}\p{N}_]`, bez znaków łączących); cyfra po ciągu ASCII może być kategorią Nd.
-pub(crate) const WZOR_KLUCZ: &str = r"(?<![/\w=.-])(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{32,}";
 pub(crate) const SYSTEMOWE: [&str; 5] = ["[Cron delivery:", "[kanban]", "[System", "[SYSTEM", "[Background"];
 pub(crate) const DOPISEK_BRAMY: &str = "Do not guess a reply destination when these fields are insufficient.";
-pub(crate) const WZOR_HASLO: &str = r"(?i)\b(hasł?o|haslo|password|passwd|token|api[_ -]?key)\b(\s*[:=]\s*)\S+";
 
 const SQL_WIADOMOSCI: &str = "SELECT s.source, m.timestamp, m.content, s.id FROM messages m \
 JOIN sessions s ON s.id = m.session_id \
@@ -148,6 +144,7 @@ impl Baza {
     }
 
     /// Wykonuje dowolne zapytanie SQL i zwraca wiersze jako wartości JSON (kolumna po kolumnie).
+    #[cfg(test)]
     pub(crate) fn zapytanie(&self, sql: &str, parametry: &[Parametr]) -> Result<Vec<Vec<Value>>, Blad> {
         let mut nic = || -> io::Result<()> { Ok(()) };
         self.zapytanie_z_przerwaniem(sql, parametry, &mut nic)

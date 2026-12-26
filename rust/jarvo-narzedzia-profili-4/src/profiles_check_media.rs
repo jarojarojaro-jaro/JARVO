@@ -168,15 +168,6 @@ fn specyfikacja(nazwa: &str) -> Option<(i64, i64, Option<i64>)> {
         .map(|(_, szer, wys, max_s)| (*szer, *wys, *max_s))
 }
 
-/// Klucze SPECS pasujące do wymiarów (kolejność tabeli SPECS).
-pub(crate) fn match_spec(w: i64, h: i64) -> Vec<&'static str> {
-    SPECS
-        .iter()
-        .filter(|(_, szer, wys, _)| *szer == w && *wys == h)
-        .map(|(klucz, _, _, _)| *klucz)
-        .collect()
-}
-
 /// Klucze SPECS pasujące do wartości `width` i `height` z `info` (Python porównuje krotki).
 fn dopasuj_spec(w: &Value, h: &Value) -> Vec<&'static str> {
     SPECS
@@ -361,20 +352,6 @@ where
     }
 }
 
-/// `check_file` z natywnym `probe` i przerwaniem sygnałem Pythona.
-pub(crate) fn check_file_z_przerwaniem(
-    path: &Path,
-    spec: Option<&str>,
-    auto: bool,
-    max_mb: f64,
-    max_mb_tekst: &str,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Value, BladMediow> {
-    check_file_z_probe(path, spec, auto, max_mb, max_mb_tekst, |p| {
-        probe_z_przerwaniem(p, &mut *przerwanie)
-    })
-}
-
 fn slownik_get<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
     match v {
         Value::Object(mapa) => Ok(mapa),
@@ -464,7 +441,10 @@ fn uruchom_z_przerwaniem(
 }
 
 /// `ffprobe` na pliku: wymiary, kodek, czas (zaokrąglony do 2 miejsc dla wideo), ścieżka audio, waga.
-pub(crate) fn probe_z_przerwaniem(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, BladMediow> {
+pub(crate) fn probe_z_przerwaniem(
+    path: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Value, BladMediow> {
     let path = system::pathlib(path.as_os_str());
     let mut cmd = Command::new("ffprobe");
     cmd.args([

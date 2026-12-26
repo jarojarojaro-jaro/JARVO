@@ -588,7 +588,11 @@ fn sygnaly_bzp<Z: Zaleznosci>(
 }
 
 /// Sygnały z ogłoszenia BZP: zamawiający (bez `wyniki`) albo zwycięzcy (z `wyniki`).
-pub(crate) fn bzp_sygnaly<Z: Zaleznosci>(z: &mut Z, n: &Value, wyniki: bool) -> Result<Vec<Value>, BladPrzetargow<Z::Blad>> {
+pub(crate) fn bzp_sygnaly<Z: Zaleznosci>(
+    z: &mut Z,
+    n: &Value,
+    wyniki: bool,
+) -> Result<Vec<Value>, BladPrzetargow<Z::Blad>> {
     let dane = mapa(n)?;
     sygnaly_bzp(z, dane, wyniki)
 }

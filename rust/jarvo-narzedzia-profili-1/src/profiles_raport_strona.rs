@@ -1134,6 +1134,7 @@ fn parsuj_argumenty(argv: &[String], prog: &str) -> Result<Argumenty, WynikMain>
 }
 
 /// Polecenie CLI modułu: strona z fixture na stdout (albo do --out) i JSON z zapisem.
+#[cfg(test)]
 pub(crate) fn main_z_przerwaniem(
     argv: &[String],
     prog: &str,

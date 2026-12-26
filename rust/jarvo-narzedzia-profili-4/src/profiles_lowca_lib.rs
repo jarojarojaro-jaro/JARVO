@@ -165,11 +165,6 @@ pub(crate) const FORMY: [(&str, &str); 7] = [
     ("SPÓŁKA PARTNERSKA", "sp.p."),
 ];
 
-/// Wzór adresu e-mail (ten sam co `EMAIL_RE` w Pythonie).
-pub(crate) const WZOR_EMAIL: &str =
-    r"(?<![\w.+-])([a-z0-9][a-z0-9._%+-]{0,63})@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24})(?![\w-])";
-/// Wzór telefonu (ten sam co `PHONE_RE` w Pythonie).
-pub(crate) const WZOR_TELEFON: &str = r"(?<![\d+])(?:\+?48[\s.-]?)?(?:\(?\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}|\d{3}[\s.-]?\d{3}[\s.-]?\d{3})(?!\d)";
 /// Wzór zasłony `[at]` (ten sam co w `ZASLONY` w Pythonie).
 pub(crate) const WZOR_ZASLONA_AT: &str = r"\s*[\[\(\{<]\s*(?:at|małpa|malpa)\s*[\]\)\}>]\s*";
 /// Wzór zasłony `[dot]` (ten sam co w `ZASLONY` w Pythonie).

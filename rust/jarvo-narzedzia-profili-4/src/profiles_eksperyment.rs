@@ -4,7 +4,6 @@
 //! (MT19937 i rozkłady Beta oraz Gamma jak w `random.Random`), reguły werdyktu i czytelny raport.
 //! Wiązanie z Pythonem: `rust/jarvo-py/src/profiles_eksperyment.rs`.
 
-pub(crate) use crate::profiles_eksport::nazwa_programu;
 use jarvo_fundament::wspolne::poczatek_niedomknietego_napisu;
 use std::cmp::Ordering;
 use std::io::{self, Read};
@@ -294,6 +293,7 @@ fn element_listy(s: &[f64], indeks: i64) -> Result<f64, Blad> {
 }
 
 /// Ocena testu: waliduje dane, liczy Monte Carlo i stosuje reguły werdyktu.
+#[cfg(test)]
 pub(crate) fn policz(dane: &Value, n: usize, seed: i64) -> Result<Value, Blad> {
     policz_z_przerwaniem(dane, n, seed, &mut || Ok(()))
 }

@@ -158,11 +158,8 @@ fn wzorzec_re(wz: &str) -> String {
 /// każdym poziomie, `/` na końcu = tylko katalog. Styl gitignore różni się jednym: `/` w środku kotwiczy w korzeniu.
 #[derive(Debug, Clone)]
 pub(crate) struct Wzorzec {
-    pub tekst: String,
     pub katalog: bool,
     pub pelna: bool,
-    pub wzor: String,
-    pub wzor_py: String,
     regex: Regex,
 }
 
@@ -179,23 +176,11 @@ impl Wzorzec {
         } else {
             format!(r"\A(?:.*/)?{rx}\z")
         };
-        let wzor_py = if zakotwiczony || !pelna {
-            format!(r"{rx}\Z")
-        } else {
-            format!(r"(?:.*/)?{rx}\Z")
-        };
         let regex = RegexBuilder::new(&wzor)
             .dot_matches_new_line(true)
             .build()
             .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
-        Ok(Wzorzec {
-            tekst: tekst.to_owned(),
-            katalog,
-            pelna,
-            wzor,
-            wzor_py,
-            regex,
-        })
+        Ok(Wzorzec { katalog, pelna, regex })
     }
 
     fn pasuje_poziom(&self, sciezka: &str, katalog: bool) -> bool {
@@ -473,14 +458,12 @@ impl Wyrazenie {
 pub(crate) struct Konfiguracja {
     pub domena: String,
     pub katalog_na_serwerze: String,
-    pub zrodlo: String,
     pub chronione: Vec<String>,
     pub kopie_na_serwerze: i64,
     pub z_buildu: Vec<String>,
     pub zakazane_sciezki: Vec<String>,
     pub zakazane_wzorce: Vec<String>,
     pub wymagane_teksty: Vec<(String, String)>,
-    pub wartosc: Value,
 }
 
 fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
@@ -531,62 +514,6 @@ fn zgodny_typ(v: &Value, typ: &str) -> bool {
 
 fn wartosc_i64(v: &Value) -> Option<i64> {
     v.as_i64().or_else(|| v.as_u64().map(|u| u.min(i64::MAX as u64) as i64))
-}
-
-fn pole_str(mapa: &Map<String, Value>, klucz: &str) -> Result<String, Blad> {
-    pole_wartosci(mapa, klucz)?
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, format!("{klucz}: oczekiwany tekst")))
-}
-
-fn pole_wartosci<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a Value, Blad> {
-    mapa.get(klucz)
-        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz.to_owned()))
-}
-
-impl Konfiguracja {
-    pub(crate) fn z_wartosci(v: &Value) -> Result<Konfiguracja, Blad> {
-        let mapa = v
-            .as_object()
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, ".strona.json: oczekiwany obiekt JSON"))?;
-        let tekst = |klucz: &str| pole_str(mapa, klucz);
-        let lista = |klucz: &str| -> Vec<String> {
-            mapa.get(klucz)
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
-        };
-        let wymagane = mapa
-            .get("wymagane_teksty")
-            .and_then(Value::as_object)
-            .map(|m| {
-                m.iter()
-                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        let kopie = pole_wartosci(mapa, "kopie_na_serwerze")?
-            .as_i64()
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "kopie_na_serwerze: oczekiwana liczba"))?;
-        Ok(Konfiguracja {
-            domena: tekst("domena")?,
-            katalog_na_serwerze: tekst("katalog_na_serwerze")?,
-            zrodlo: tekst("zrodlo")?,
-            chronione: lista("chronione"),
-            kopie_na_serwerze: kopie,
-            z_buildu: lista("z_buildu"),
-            zakazane_sciezki: lista("zakazane_sciezki"),
-            zakazane_wzorce: lista("zakazane_wzorce"),
-            wymagane_teksty: wymagane,
-            wartosc: v.clone(),
-        })
-    }
 }
 
 pub(crate) fn wczytaj_konfiguracje(tekst: &str) -> Result<Konfiguracja, Blad> {
@@ -754,14 +681,12 @@ pub(crate) fn wczytaj_konfiguracje(tekst: &str) -> Result<Konfiguracja, Blad> {
     Ok(Konfiguracja {
         domena,
         katalog_na_serwerze: kat,
-        zrodlo: k.get("zrodlo").and_then(Value::as_str).unwrap_or_default().to_owned(),
         chronione,
         kopie_na_serwerze: kopie,
         z_buildu,
         zakazane_sciezki,
         zakazane_wzorce,
         wymagane_teksty,
-        wartosc: Value::Object(k),
     })
 }
 
@@ -976,7 +901,11 @@ fn rev_commit(repo: &Path, rev: &str, przerwanie: &mut dyn FnMut() -> io::Result
     Ok(system::py_strip(&tekst).to_owned())
 }
 
-pub(crate) fn odcisk_wersji(repo: &Path, rev: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
+pub(crate) fn odcisk_wersji(
+    repo: &Path,
+    rev: &str,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<String, Blad> {
     let arg = format!("{rev}^{{tree}}");
     let out = git_tekst(repo, &["rev-parse", arg.as_str()], true, przerwanie)?;
     Ok(system::py_strip(&out).to_owned())
@@ -1146,7 +1075,11 @@ impl Bloby {
         Ok(dane)
     }
 
-    pub(crate) fn czytaj(&mut self, sha: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<u8>, Blad> {
+    pub(crate) fn czytaj(
+        &mut self,
+        sha: &str,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<Vec<u8>, Blad> {
         let wejscie = self
             .wejscie
             .as_mut()
@@ -1465,15 +1398,6 @@ pub(crate) fn eksportuj_pliki(
         ustaw_prawa(&katalog, true)?;
     }
     Ok(())
-}
-
-pub(crate) fn eksportuj(
-    repo: &Path,
-    stan: &Stan,
-    cel: &Path,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(), Blad> {
-    eksportuj_pliki(repo, &stan.pliki, cel, przerwanie)
 }
 
 // ---------------------------------------------------------------- połączenie z serwerem
@@ -3392,31 +3316,6 @@ mod testy {
         .unwrap_err()
         .to_string();
         assert!(nieznany.contains("nieznany klucz 'inny'"));
-        let konf = wczytaj_konfiguracje(
-            r#"{"domena":"przyklad.pl","katalog_na_serwerze":"a/b","zrodlo":"t","chronione":[],
-                "kopie_na_serwerze":1,"z_buildu":[],"zakazane_sciezki":[],
-                "zakazane_wzorce":[],"wymagane_teksty":{}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            konf.wartosc
-                .as_object()
-                .unwrap()
-                .keys()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-            vec![
-                "domena",
-                "katalog_na_serwerze",
-                "zrodlo",
-                "chronione",
-                "kopie_na_serwerze",
-                "z_buildu",
-                "zakazane_sciezki",
-                "zakazane_wzorce",
-                "wymagane_teksty",
-            ]
-        );
         let koncowy = Wyrazenie::nowy(r"foo(?=bar)").unwrap();
         assert!(koncowy.szukaj("foobar").is_some());
         assert!(koncowy.szukaj("foobaz").is_none());

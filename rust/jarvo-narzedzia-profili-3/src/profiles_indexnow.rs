@@ -42,8 +42,6 @@ pub(crate) const PACZKA: usize = 10_000;
 pub(crate) const LIMIT_MAPY: usize = 50 * 1024 * 1024;
 /// Rozwinięte sitemapy z indeksu.
 pub(crate) const MAKS_MAP: usize = 50;
-/// Wzór klucza IndexNow (jak `re.compile` w Pythonie).
-pub(crate) const KLUCZ_WZOR: &str = r"^[A-Za-z0-9-]{8,128}$";
 /// Odpowiedzi API z opisem po polsku (kolejność jak w słowniku Pythona).
 pub(crate) const ODPOWIEDZI: [(u16, &str); 6] = [
     (200, "przyjęte"),
@@ -1152,7 +1150,10 @@ pub(crate) fn mapy_startowe<E: From<Blad>>(baza: &str, op: &mut dyn Operacje<E>)
 }
 
 /// Adresy stron z sitemap hosta: (adresy, przeczytane sitemapy).
-pub(crate) fn adresy_z_sitemap<E: From<Blad>>(baza: &str, op: &mut dyn Operacje<E>) -> Result<(Vec<String>, Vec<String>), E> {
+pub(crate) fn adresy_z_sitemap<E: From<Blad>>(
+    baza: &str,
+    op: &mut dyn Operacje<E>,
+) -> Result<(Vec<String>, Vec<String>), E> {
     let host = podziel_url(baza)?.1;
     let startowe = mapy_startowe(baza, op)?;
     let mut kolejka: VecDeque<String> = startowe.into();

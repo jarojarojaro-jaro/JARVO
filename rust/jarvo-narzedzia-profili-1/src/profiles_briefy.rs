@@ -38,7 +38,6 @@ pub(crate) const NIE_SLOWA: [&str; 13] = [
 ];
 
 pub(crate) const WZOR_NUMER_BRIEFU: &str = r"\b([BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2}))(?:/(\d{1,2}))?\b";
-pub(crate) const WZOR_SEGMENT: &str = r"(?:^|(?<=[\n,;])|(?<=\.\s))[ \t]*(\d{1,2})(?:[ \t]*[-–.):]+[ \t]*|[ \t]+)(?=\S)";
 pub(crate) const WZOR_CYTAT: &str = r#"^\s*(?:(?:>[^\n]*\n)+|\[Replying to.*?\"\]\s*\n)\s*"#;
 pub(crate) const WZOR_NAGLOWEK_DECYZJI: &str = r"(czeka na ciebie|potrzebuj\w* \d+ decyzj|do decyzji|decyzje)";
 pub(crate) const WZOR_POZYCJA: &str = r"^\s*(\d{1,2})[.)]\s+(.+)$";
@@ -691,17 +690,6 @@ fn ustalone_wiersze<S: Sciezki>(
     Ok(wszystkie.into_iter().filter(odpowiedz_wlasciciela).collect())
 }
 
-/// Decyzje z odpowiedzią właściciela z ostatnich 30 dni.
-pub(crate) fn ustalone<S: Sciezki>(
-    sciezki: &S,
-    skarbiec: Option<&Path>,
-    dzis: Option<&Data>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Value, Blad> {
-    let lista = ustalone_wiersze(sciezki, skarbiec, dzis, przerwanie)?;
-    Ok(Value::Array(lista.iter().map(Wiersz::do_json).collect()))
-}
-
 fn pole_tekst<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
     match mapa.get(klucz) {
         Some(Value::String(s)) => Ok(s.as_str()),
@@ -711,23 +699,6 @@ fn pole_tekst<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, 
         )),
         None => Err(Blad::komunikat(Rodzaj::BrakKlucza, klucz.to_owned())),
     }
-}
-
-/// Ustalona sprawa, o którą pyta `decyzja`: odwołanie `(z …)` w jedną albo drugą stronę albo ta sama decyzja
-/// innymi słowami.
-pub(crate) fn juz_ustalona(decyzja: &str, lista: &[Value], numer: &str) -> Result<Option<Value>, Blad> {
-    let mut pary: Vec<(String, String)> = Vec::with_capacity(lista.len());
-    for u in lista {
-        let mapa = u
-            .as_object()
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "element listy decyzji musi być słownikiem"))?;
-        pary.push((
-            pole_tekst(mapa, "numer")?.to_owned(),
-            pole_tekst(mapa, "decyzja")?.to_owned(),
-        ));
-    }
-    let indeks = znajdz_ustalona(decyzja, numer, pary.iter().map(|(n, d)| (n.as_str(), d.as_str())));
-    Ok(indeks.map(|i| lista[i].clone()))
 }
 
 /// Brief bez pytań o sprawy już ustalone: pozycje wycięte, reszta przenumerowana, liczba w nagłówku poprawiona.

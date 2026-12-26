@@ -22,7 +22,9 @@ use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona};
+#[cfg(test)]
+use jarvo_fundament::json::float_json;
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
 use jarvo_fundament::{sen_z_przerwaniem, sprawdz_przerwanie};
@@ -278,6 +280,7 @@ fn kawalki_tekstu(tekst: &str, wolno_s: Option<f64>, wolno: bool) -> Result<(Vec
 }
 
 /// Kawałki strumienia i pauza po każdym; `[wolno:<s>]` rozkłada tekst na s sekund, co najmniej 2 kawałki na sekundę.
+#[cfg(test)]
 pub(crate) fn kawalki(plan: &Value) -> Result<(Vec<String>, f64), Blad> {
     let mapa = plan.as_object();
     let tekst = match mapa.and_then(|m| m.get("tekst")) {
@@ -303,191 +306,6 @@ fn kawalki_planu(plan: &Plan) -> Result<(Vec<String>, f64), Blad> {
     }
 }
 
-/// Argumenty programu `jarvo skrypt atrapa_modelu`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Argumenty {
-    pub host: String,
-    pub port: i64,
-    pub dziennik: Option<String>,
-    pub odpowiedzi: Option<String>,
-}
-
-/// Wynik parsowania argumentów: uruchomienie serwera, pomoc albo błąd użycia.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum WynikArgumentow {
-    Uruchom(Argumenty),
-    Pomoc(String),
-    Blad(String),
-}
-
-/// Parsuje argumenty w stylu argparse (`--host`, `--port`, `--dziennik`, `--odpowiedzi`, `-h`).
-pub(crate) fn parsuj_argumenty(argv: &[String]) -> WynikArgumentow {
-    let prog = argv
-        .first()
-        .and_then(|a| Path::new(a).file_name())
-        .and_then(|n| n.to_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("jarvo skrypt atrapa_modelu");
-    let usage = zawin_uzycie(prog);
-    let pomoc = pomoc_argumentow(prog);
-    let mut host = "127.0.0.1".to_owned();
-    let mut port = 9199i64;
-    let mut dziennik = None;
-    let mut odpowiedzi = None;
-    let mut i = 1;
-    while i < argv.len() {
-        let arg = argv[i].as_str();
-        let (nazwa, wartosc) = match arg.split_once('=') {
-            Some((n, w)) => (n, Some(w.to_owned())),
-            None => (arg, None),
-        };
-        match nazwa {
-            "-h" | "--help" if wartosc.is_none() => return WynikArgumentow::Pomoc(pomoc),
-            "--host" => match wez_wartosc_argumentu(argv, &mut i, nazwa, wartosc, &usage, prog) {
-                Ok(w) => host = w,
-                Err(e) => return e,
-            },
-            "--port" => match wez_wartosc_argumentu(argv, &mut i, nazwa, wartosc, &usage, prog) {
-                Ok(w) => match parsuj_port(&w) {
-                    Some(p) => port = p,
-                    None => {
-                        return WynikArgumentow::Blad(format!(
-                            "{usage}\n{prog}: error: argument --port: invalid int value: '{w}'\n"
-                        ));
-                    }
-                },
-                Err(e) => return e,
-            },
-            "--dziennik" => match wez_wartosc_argumentu(argv, &mut i, nazwa, wartosc, &usage, prog) {
-                Ok(w) => dziennik = Some(w),
-                Err(e) => return e,
-            },
-            "--odpowiedzi" => match wez_wartosc_argumentu(argv, &mut i, nazwa, wartosc, &usage, prog) {
-                Ok(w) => odpowiedzi = Some(w),
-                Err(e) => return e,
-            },
-            _ => {
-                return WynikArgumentow::Blad(format!("{usage}\n{prog}: error: unrecognized arguments: {arg}\n"));
-            }
-        }
-        i += 1;
-    }
-    WynikArgumentow::Uruchom(Argumenty {
-        host,
-        port,
-        dziennik,
-        odpowiedzi,
-    })
-}
-
-fn zawin_uzycie(prog: &str) -> String {
-    let szerokosc = 78usize;
-    let wciecie = " ".repeat(7 + prog.chars().count() + 1);
-    let mut linie = Vec::new();
-    let mut linia = format!("usage: {prog}");
-    for token in [
-        "[-h]",
-        "[--host HOST]",
-        "[--port PORT]",
-        "[--dziennik PLIK]",
-        "[--odpowiedzi PLIK]",
-    ] {
-        if linia.chars().count() + 1 + token.chars().count() <= szerokosc {
-            linia.push(' ');
-            linia.push_str(token);
-        } else {
-            linie.push(linia);
-            linia = format!("{wciecie}{token}");
-        }
-    }
-    linie.push(linia);
-    linie.join("\n")
-}
-
-fn pomoc_argumentow(prog: &str) -> String {
-    let mut wynik = zawin_uzycie(prog);
-    wynik.push_str("\n\nAtrapa modelu zgodna z OpenAI (tylko testy)\n\noptions:\n");
-    let opcje: [(&str, &str); 5] = [
-        ("-h, --help", "show this help message and exit"),
-        ("--host HOST", ""),
-        ("--port PORT", ""),
-        ("--dziennik PLIK", "dopisuj każde ciało zapytania jako jedną linię JSON"),
-        (
-            "--odpowiedzi PLIK",
-            "JSON {fragment wiadomości: gotowa odpowiedź} (zrzuty ekranu)",
-        ),
-    ];
-    let szerokosc = 78usize;
-    let maks = opcje.iter().map(|(o, _)| o.chars().count()).max().unwrap_or(0);
-    let kolumna = 2 + maks + 2;
-    for (opcja, opis) in opcje {
-        let prefiks = format!("  {opcja}");
-        if opis.is_empty() {
-            wynik.push_str(&prefiks);
-            wynik.push('\n');
-            continue;
-        }
-        let odstep = kolumna - prefiks.chars().count();
-        let mut pierwsza = true;
-        let mut linia = String::new();
-        for slowo in opis.split(' ') {
-            let dlugosc = if linia.is_empty() {
-                slowo.chars().count()
-            } else {
-                linia.chars().count() + 1 + slowo.chars().count()
-            };
-            if linia.is_empty() || kolumna + dlugosc <= szerokosc {
-                if !linia.is_empty() {
-                    linia.push(' ');
-                }
-                linia.push_str(slowo);
-            } else {
-                if pierwsza {
-                    wynik.push_str(&prefiks);
-                    wynik.extend(std::iter::repeat_n(' ', odstep));
-                    pierwsza = false;
-                } else {
-                    wynik.extend(std::iter::repeat_n(' ', kolumna));
-                }
-                wynik.push_str(&linia);
-                wynik.push('\n');
-                linia = slowo.to_owned();
-            }
-        }
-        if !linia.is_empty() {
-            if pierwsza {
-                wynik.push_str(&prefiks);
-                wynik.extend(std::iter::repeat_n(' ', odstep));
-            } else {
-                wynik.extend(std::iter::repeat_n(' ', kolumna));
-            }
-            wynik.push_str(&linia);
-            wynik.push('\n');
-        }
-    }
-    wynik
-}
-
-fn wez_wartosc_argumentu(
-    argv: &[String],
-    i: &mut usize,
-    nazwa: &str,
-    wartosc: Option<String>,
-    usage: &str,
-    prog: &str,
-) -> Result<String, WynikArgumentow> {
-    if let Some(w) = wartosc {
-        return Ok(w);
-    }
-    *i += 1;
-    match argv.get(*i) {
-        Some(w) => Ok(w.clone()),
-        None => Err(WynikArgumentow::Blad(format!(
-            "{usage}\n{prog}: error: argument {nazwa}: expected one argument\n"
-        ))),
-    }
-}
-
 /// Port spoza zakresu jak `socket.bind()` w Pythonie: komunikat `OverflowError`.
 pub const BLAD_PORTU: &str = "bind(): port must be 0-65535.";
 
@@ -498,43 +316,6 @@ pub fn sprawdz_port(port: i64) -> Result<u16, &'static str> {
     } else {
         Err(BLAD_PORTU)
     }
-}
-
-/// `int()` Pythona dla argumentu `--port`: znak, cyfry i podkreślenia między cyframi.
-fn parsuj_port(tekst: &str) -> Option<i64> {
-    let s = tekst.trim();
-    if s.is_empty() {
-        return None;
-    }
-    let (znak, cyfry) = match s.as_bytes()[0] {
-        b'+' => (1i128, &s[1..]),
-        b'-' => (-1i128, &s[1..]),
-        _ => (1i128, s),
-    };
-    if cyfry.is_empty() {
-        return None;
-    }
-    let mut wynik = 0i128;
-    let mut poprzednia_cyfra = false;
-    let mut jakakolwiek = false;
-    for c in cyfry.chars() {
-        if c == '_' {
-            if !poprzednia_cyfra {
-                return None;
-            }
-            poprzednia_cyfra = false;
-            continue;
-        }
-        let cyfra = c.to_digit(10)? as i128;
-        wynik = wynik.saturating_mul(10).saturating_add(cyfra);
-        poprzednia_cyfra = true;
-        jakakolwiek = true;
-    }
-    if !jakakolwiek || !poprzednia_cyfra {
-        return None;
-    }
-    let wynik = wynik.saturating_mul(znak);
-    Some(wynik.clamp(i64::MIN as i128, i64::MAX as i128) as i64)
 }
 
 fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
@@ -1203,6 +984,7 @@ impl Serwer {
     }
 
     /// Adres nasłuchu `(host, port)` po związaniu (jak `server_address`).
+    #[cfg(test)]
     pub(crate) fn adres(&self) -> (String, u16) {
         self.adres.clone()
     }
@@ -1269,19 +1051,13 @@ impl Serwer {
     }
 
     /// Zatrzymuje pętlę `serve_forever` i czeka na jej koniec.
+    #[cfg(test)]
     pub(crate) fn shutdown(&self) {
         self.stop.store(true, Ordering::SeqCst);
         let mut pracuje = self.pracuje.lock().unwrap_or_else(|e| e.into_inner());
         while *pracuje {
             pracuje = self.koniec.wait(pracuje).unwrap_or_else(|e| e.into_inner());
         }
-    }
-
-    /// Zamyka gniazdo nasłuchu (jak `server_close`).
-    pub(crate) fn server_close(&self) {
-        self.stop.store(true, Ordering::SeqCst);
-        let mut gniazdo = self.gniazdo.lock().unwrap_or_else(|e| e.into_inner());
-        *gniazdo = None;
     }
 }
 
@@ -1484,62 +1260,7 @@ mod testy {
     }
 
     #[test]
-    fn argumenty_i_odpowiedzi_z_pliku() {
-        let domyslne = parsuj_argumenty(&["jarvo skrypt atrapa_modelu".to_owned()]);
-        assert_eq!(
-            domyslne,
-            WynikArgumentow::Uruchom(Argumenty {
-                host: "127.0.0.1".to_owned(),
-                port: 9199,
-                dziennik: None,
-                odpowiedzi: None,
-            })
-        );
-        let ustawione = parsuj_argumenty(&[
-            "jarvo skrypt atrapa_modelu".to_owned(),
-            "--host=0.0.0.0".to_owned(),
-            "--port".to_owned(),
-            "1234".to_owned(),
-            "--dziennik".to_owned(),
-            "/tmp/d.jsonl".to_owned(),
-            "--odpowiedzi=/tmp/o.json".to_owned(),
-        ]);
-        assert_eq!(
-            ustawione,
-            WynikArgumentow::Uruchom(Argumenty {
-                host: "0.0.0.0".to_owned(),
-                port: 1234,
-                dziennik: Some("/tmp/d.jsonl".to_owned()),
-                odpowiedzi: Some("/tmp/o.json".to_owned()),
-            })
-        );
-        match parsuj_argumenty(&["jarvo skrypt atrapa_modelu".to_owned(), "--help".to_owned()]) {
-            WynikArgumentow::Pomoc(tekst) => {
-                assert!(tekst.contains("usage: jarvo skrypt atrapa_modelu"));
-                assert!(tekst.contains("Atrapa modelu zgodna z OpenAI"));
-            }
-            inne => panic!("oczekiwano pomocy, jest {inne:?}"),
-        }
-        match parsuj_argumenty(&[
-            "jarvo skrypt atrapa_modelu".to_owned(),
-            "--port".to_owned(),
-            "zle".to_owned(),
-        ]) {
-            WynikArgumentow::Blad(tekst) => assert!(tekst.contains("invalid int value")),
-            inne => panic!("oczekiwano błędu, jest {inne:?}"),
-        }
-        match parsuj_argumenty(&["jarvo skrypt atrapa_modelu".to_owned(), "--host".to_owned()]) {
-            WynikArgumentow::Blad(tekst) => assert!(tekst.contains("expected one argument")),
-            inne => panic!("oczekiwano błędu, jest {inne:?}"),
-        }
-        match parsuj_argumenty(&[
-            "jarvo skrypt atrapa_modelu".to_owned(),
-            "--port".to_owned(),
-            "70000".to_owned(),
-        ]) {
-            WynikArgumentow::Uruchom(a) => assert_eq!(a.port, 70000),
-            inne => panic!("oczekiwano uruchomienia, jest {inne:?}"),
-        }
+    fn port_data_i_odpowiedzi_z_pliku() {
         assert_eq!(sprawdz_port(-1), Err(BLAD_PORTU));
         assert_eq!(sprawdz_port(70000), Err(BLAD_PORTU));
         assert_eq!(sprawdz_port(0), Ok(0));

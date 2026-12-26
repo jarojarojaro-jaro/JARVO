@@ -110,21 +110,6 @@ impl Api for ApiWlasne<'_> {
     }
 }
 
-/// Ścieżka szablonu workflow względem rzeczywistego pliku skryptu (`Path(__file__).resolve().parent.parent /
-/// "templates" / "ci" / WORKFLOW`).
-pub(crate) fn szablon_z_pliku(plik: &Path) -> PathBuf {
-    let pelna = system::realpath(plik.as_os_str()).unwrap_or_else(|_| plik.to_path_buf());
-    let pelna = system::pathlib(pelna.as_os_str());
-    let katalog_skryptow = jarvo_fundament::sciezka::rodzic_pathlib(&pelna);
-    let katalog_profilu = jarvo_fundament::sciezka::rodzic_pathlib(&katalog_skryptow);
-    zlacz_wiele(&katalog_profilu, &["templates", "ci", WORKFLOW])
-}
-
-/// Ścieżka szablonu workflow w kodzie Jarva (`profiles/jarvo-mobile/templates/ci/jarvo-ios.yml`).
-pub(crate) fn szablon_z_repo(repo: &Path) -> PathBuf {
-    zlacz_wiele(repo, &["profiles", "jarvo-mobile", "templates", "ci", WORKFLOW])
-}
-
 /// Token GitHub z otoczenia (`os.environ.get("GITHUB_TOKEN", "").strip()`).
 pub(crate) fn token() -> Result<String, BladIos> {
     let t = std::env::var_os("GITHUB_TOKEN")
@@ -642,7 +627,11 @@ fn zatwierdz(
 }
 
 /// Commit bieżącego stanu i wypchnięcie na gałąź `jarvo/ci` (nie main właściciela).
-pub(crate) fn wypchnij(app: &Path, repo: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, BladIos> {
+pub(crate) fn wypchnij(
+    app: &Path,
+    repo: &str,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<String, BladIos> {
     let token = token()?;
     let basic = base64_koduj(format!("x-access-token:{token}").as_bytes());
     let env = [

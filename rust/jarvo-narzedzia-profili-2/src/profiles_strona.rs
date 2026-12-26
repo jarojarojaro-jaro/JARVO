@@ -30,8 +30,6 @@ use jarvo_fundament::skrot;
 pub(crate) const WZOR_PODSTRONY: &str = r"kontakt|contact|o-nas|onas|about|zesp[oó]ł|zespol|team|ludzie|people|kariera|career|praca|jobs|rekrutacja|impressum|firma|company|polityka-prywatno|privacy|rodo";
 /// Wzór linków rekrutacyjnych (jak w `KARIERA`).
 pub(crate) const WZOR_KARIERA: &str = r"kariera|career|praca|jobs|rekrutacja|dołącz|dolacz|join-us|joinus";
-/// Wzór formularza kontaktowego z treścią (jak w `FORMULARZ`; w rdzeniu sprawdzany ręcznie bez lookahead).
-pub(crate) const WZOR_FORMULARZ: &str = r"<form\b[^>]*>(?:(?!</form>).){0,4000}?(?:e-?mail|wiadomo|message|telefon)";
 /// Wzór skryptu HTML z atrybutami i treścią (jak w `SKRYPT`).
 pub(crate) const WZOR_SKRYPT: &str = r"<script\b([^>]*)>(.*?)</script\s*>";
 /// Wzór fragmentu strumienia React Server Components (jak w `RSC`).
@@ -536,15 +534,6 @@ pub(crate) struct ParserHtml {
 impl ParserHtml {
     pub(crate) fn nowy() -> Self {
         Self::default()
-    }
-
-    pub(crate) fn reset(&mut self) {
-        self.bufor.clear();
-        self.cdata = None;
-    }
-
-    pub(crate) fn zamknij(&mut self) -> Vec<Zdarzenie> {
-        self.zdarzenia("", true)
     }
 
     pub(crate) fn zdarzenia(&mut self, dane: &str, koniec: bool) -> Vec<Zdarzenie> {
@@ -1198,60 +1187,14 @@ pub struct Robots {
     disallow_all: bool,
     allow_all: bool,
     last_checked: f64,
-    url: String,
-    host: String,
-    path: String,
 }
 
 impl Robots {
-    pub(crate) fn nowy() -> Self {
-        Self::default()
-    }
-
-    pub(crate) fn ustaw_url(&mut self, url: &str) {
-        let czesci = urlsplit(url);
-        self.url = url.to_owned();
-        self.host = czesci.netloc;
-        self.path = czesci.path;
-    }
-
-    pub(crate) fn url(&self) -> &str {
-        &self.url
-    }
-
-    pub(crate) fn host(&self) -> &str {
-        &self.host
-    }
-
-    pub(crate) fn path(&self) -> &str {
-        &self.path
-    }
-
-    pub(crate) fn disallow_all(&self) -> bool {
-        self.disallow_all
-    }
-
-    pub(crate) fn allow_all(&self) -> bool {
-        self.allow_all
-    }
-
-    pub(crate) fn last_checked(&self) -> f64 {
-        self.last_checked
-    }
-
-    pub(crate) fn sitemaps(&self) -> &[String] {
-        &self.sitemaps
-    }
-
     pub(crate) fn modified(&mut self) {
         self.last_checked = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs_f64())
             .unwrap_or(0.0);
-    }
-
-    pub(crate) fn mtime(&self) -> f64 {
-        self.last_checked
     }
 
     pub(crate) fn parsuj_linie<'a>(&mut self, linie: impl IntoIterator<Item = &'a str>) {
@@ -1392,38 +1335,6 @@ impl Robots {
             return entry.allowance(&adres);
         }
         true
-    }
-
-    pub(crate) fn crawl_delay(&self, useragent: &str) -> Option<i64> {
-        if self.last_checked == 0.0 {
-            return None;
-        }
-        for entry in &self.entries {
-            if entry.applies_to(useragent) {
-                return entry.delay;
-            }
-        }
-        self.default_entry.as_ref().and_then(|entry| entry.delay)
-    }
-
-    pub(crate) fn request_rate(&self, useragent: &str) -> Option<(i64, i64)> {
-        if self.last_checked == 0.0 {
-            return None;
-        }
-        for entry in &self.entries {
-            if entry.applies_to(useragent) {
-                return entry.req_rate;
-            }
-        }
-        self.default_entry.as_ref().and_then(|entry| entry.req_rate)
-    }
-
-    pub(crate) fn site_maps(&self) -> Option<&[String]> {
-        if self.sitemaps.is_empty() {
-            None
-        } else {
-            Some(&self.sitemaps)
-        }
     }
 }
 
@@ -2967,12 +2878,8 @@ mod testy {
 
     #[test]
     fn robots_metody_i_parsowanie_kolejne() {
-        let mut r = Robots::nowy();
+        let mut r = Robots::default();
         assert!(!r.can_fetch("*", "https://x.pl/"));
-        assert_eq!(r.mtime(), 0.0);
-        assert_eq!(r.crawl_delay("*"), None);
-        assert_eq!(r.request_rate("*"), None);
-        assert_eq!(r.site_maps(), None);
         r.parsuj_linie([
             "User-agent: *",
             "Crawl-delay: 5",
@@ -2980,15 +2887,8 @@ mod testy {
             "Disallow: /panel",
             "Sitemap: https://x.pl/sitemap.xml",
         ]);
-        assert!(r.mtime() > 0.0);
         assert!(!r.can_fetch("jarvo-lowca/1.0", "https://x.pl/panel/a"));
         assert!(r.can_fetch("jarvo-lowca/1.0", "https://x.pl/"));
-        assert_eq!(r.crawl_delay("jarvo-lowca/1.0"), Some(5));
-        assert_eq!(r.request_rate("jarvo-lowca/1.0"), Some((2, 10)));
-        assert_eq!(
-            r.site_maps().map(|s| s.to_vec()),
-            Some(vec!["https://x.pl/sitemap.xml".to_owned()])
-        );
         assert_eq!(
             r.to_string(),
             "User-agent: *\nCrawl-delay: 5\nRequest-rate: 2/10\nDisallow: /panel"

@@ -46,6 +46,7 @@ pub enum BladPack {
 
 impl BladPack {
     /// Błąd systemu z wariantu `Rdzen` (do testów i zgodności z `Blad`).
+    #[cfg(test)]
     pub(crate) fn zrodlo_systemu(&self) -> Option<&io::Error> {
         match self {
             BladPack::Rdzen(blad) => blad.zrodlo_systemu(),
@@ -257,6 +258,7 @@ fn parsuj_argumenty(argv: &[String], argv0: &str) -> Result<Opcje, WynikMain> {
 }
 
 /// Usuwa drzewo jak `shutil.rmtree(p, onexc=zdejmij)`: pliki tylko do odczytu też.
+#[cfg(test)]
 pub(crate) fn usun_katalog(p: &Path) -> Result<(), Blad> {
     usun_katalog_z_przerwaniem(p, &mut || Ok(()))
 }
@@ -267,12 +269,16 @@ pub(crate) fn usun_katalog_z_przerwaniem(p: &Path, przerwanie: &mut dyn FnMut() 
 }
 
 /// SHA-256 pliku małymi literami (64 znaki hex).
+#[cfg(test)]
 pub(crate) fn sha256(path: &Path) -> Result<String, Blad> {
     sha256_z_przerwaniem(path, &mut || Ok(()))
 }
 
 /// Jak `sha256`, z przerwaniem sprawdzanym przy porcjach pliku.
-pub(crate) fn sha256_z_przerwaniem(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
+pub(crate) fn sha256_z_przerwaniem(
+    path: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<String, Blad> {
     plik_hex(&system::pathlib(path.as_os_str()), przerwanie)
 }
 
@@ -822,6 +828,7 @@ fn zapisz_zip(pack: &Path, zip_sciezka: &Path, przerwanie: &mut dyn FnMut() -> i
 }
 
 /// `main(argv=None)`: pakuje misję i zwraca wynik CLI (pomoc albo błąd argumentów jak `SystemExit`).
+#[cfg(test)]
 pub(crate) fn main(argv: &[String], argv0: &str) -> Result<WynikMain, BladPack> {
     main_z_przerwaniem(argv, argv0, &mut || Ok(()))
 }

@@ -1551,7 +1551,11 @@ fn czas_urzadzenia(adb: &mut dyn Urzadzenie) -> Result<Option<i64>, BladUrzadzen
 }
 
 /// Awarie z bufora crash i main; z pakietem tylko testowanej aplikacji i od chwili `od`.
-pub(crate) fn awarie(adb: &mut dyn Urzadzenie, pakiet: Option<&str>, od: Option<i64>) -> Result<Vec<String>, BladUrzadzenia> {
+pub(crate) fn awarie(
+    adb: &mut dyn Urzadzenie,
+    pakiet: Option<&str>,
+    od: Option<i64>,
+) -> Result<Vec<String>, BladUrzadzenia> {
     let (polecenie, tryb) = match pakiet {
         None => ("logcat -d -b crash -b main -v brief *:E", false),
         Some(_) => ("logcat -d -b crash -b main -v epoch *:E", true),
