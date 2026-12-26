@@ -3086,7 +3086,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-oryg { font: 400 12.5px/18px var(--j-font-ui); letter-spacing: 0; text-transform: none; color: var(--j-tekst-2); }
 .jarvo-app :is(h2, h3) > .j-oryg { margin-left: 10px; }
 .j-brief-sami > .j-oryg { display: block; padding: 0 14px 6px; }
-.j-akt-laduje { display: grid; place-items: center; margin: 0; min-height: 60cqh; color: var(--j-tekst-2); }
+.j-akt-laduje { display: grid; place-items: center; margin: 0; min-height: calc(100cqh - 110px); color: var(--j-tekst-2); }
 .j-brief-rap .j-rap-r-t { padding: 4px 14px 8px; }
 .j-brief-sami summary { display: flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 10px 14px; list-style: none; cursor: pointer; }
 .j-brief-sami summary b { font: 500 15px/22px var(--j-font-ui); color: var(--j-tekst); }
