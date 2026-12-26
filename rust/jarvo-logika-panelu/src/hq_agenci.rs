@@ -2,7 +2,6 @@
 //! `JARVO_E2E=1`, agenci testowi z `<dane>/jarvo/state/agenci.json` (wpisy `"test": true`, profile `test-e2e-*`).
 //! Inne wpisy agenci.json są pomijane; własni agenci są w fleet.json. Kolejność kluczy JSON zostaje (preserve_order).
 
-pub(crate) use crate::hq_wzmianki::WZOR_UCHWYTU;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,13 +12,9 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::sciezka as fsciezka;
 
 type Wynik<T> = Result<T, Blad>;
 
-pub(crate) const WZOR_PROFILU: &str = r"^[a-z0-9-]+$";
-pub(crate) const WZOR_TESTU: &str = r"^test-e2e-[a-z0-9]{1,12}$";
-pub(crate) const WZOR_KLUCZA_SESJI: &str = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
 pub(crate) const POKOJE: [&str; 10] = [
     "bridge",
     "study",
@@ -64,29 +59,6 @@ pub(crate) fn klucz_sesji_pasuje(s: &str) -> bool {
 
 pub fn e2e_z_wartosci(wartosc: Option<&str>) -> bool {
     wartosc == Some("1")
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Sciezki {
-    pub home: PathBuf,
-    pub jarvo_dir: PathBuf,
-    pub agenci_json: PathBuf,
-    pub fleet_json: PathBuf,
-}
-
-pub(crate) fn sciezki(plik: &Path, home: &Path, env_data_dir: Option<&Path>) -> Result<Sciezki, Blad> {
-    let home = jarvo_fundament::system::pathlib(home.as_os_str());
-    let jarvo_dir = match env_data_dir {
-        Some(v) => jarvo_fundament::system::pathlib(v.as_os_str()),
-        None => fsciezka::zlacz_wiele(&home, &["jarvo"]),
-    };
-    let agenci_json = fsciezka::zlacz_wiele(&jarvo_dir, &["state", "agenci.json"]);
-    Ok(Sciezki {
-        home,
-        jarvo_dir,
-        agenci_json,
-        fleet_json: fsciezka::z_nazwa(plik, "fleet.json")?,
-    })
 }
 
 pub(crate) fn czytaj_json(sciezka: &Path) -> Option<Value> {
@@ -387,6 +359,7 @@ impl Agenci {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn mtime(&self, p: &Path) -> i64 {
         mtime_sciezki(p)
     }
@@ -476,6 +449,7 @@ impl Agenci {
         Ok(None)
     }
 
+    #[cfg(test)]
     pub(crate) fn profil(&mut self, nazwa: &Value, tryb: bool) -> Wynik<Value> {
         let ok = profil_wymaga_listy(nazwa);
         let znaleziony = if ok { self.agent(nazwa, tryb)? } else { None };
@@ -539,6 +513,7 @@ impl Agenci {
 }
 
 /// Czy `profil(nazwa)` w ogóle sięga po listę agentów (a więc po `e2e()`), czy od razu odrzuca nazwę.
+#[cfg(test)]
 pub(crate) fn profil_wymaga_listy(nazwa: &Value) -> bool {
     let tekst = if json::prawdziwa(nazwa) {
         json::tekst_pythona(nazwa)
@@ -572,11 +547,10 @@ mod testy {
     use serde_json::json;
 
     use super::*;
-    use jarvo_fundament::system;
     use jarvo_fundament::testowe::Katalog;
 
     #[test]
-    fn wzory_i_sciezki_granice() {
+    fn wzory_granice() {
         assert!(profil_pasuje("jarvo-web") && profil_pasuje("123"));
         assert!(!profil_pasuje("") && !profil_pasuje("Test") && !profil_pasuje("jarvo_web"));
         assert!(uchwyt_pasuje("web") && uchwyt_pasuje("a1"));
@@ -585,24 +559,6 @@ mod testy {
         assert!(!test_pasuje("test-e2e-") && !test_pasuje("test-e2e-0123456789abc"));
         assert!(klucz_sesji_pasuje("op") && !klucz_sesji_pasuje("../x") && !klucz_sesji_pasuje("zly klucz"));
         assert!(e2e_z_wartosci(Some("1")) && !e2e_z_wartosci(Some("0")) && !e2e_z_wartosci(None));
-        let home = Path::new("dane");
-        let plik = Path::new("hq").join("plugin").join("agenci.py");
-        let s = sciezki(&plik, home, None).unwrap();
-        assert_eq!(s.home, system::pathlib(home.as_os_str()));
-        assert_eq!(s.jarvo_dir, system::pathlib(home.join("jarvo").as_os_str()));
-        assert_eq!(
-            s.agenci_json,
-            system::pathlib(home.join("jarvo").join("state").join("agenci.json").as_os_str())
-        );
-        assert_eq!(
-            s.fleet_json,
-            system::pathlib(Path::new("hq/plugin/fleet.json").as_os_str())
-        );
-        assert_eq!(
-            sciezki(&plik, home, Some(Path::new("inny"))).unwrap().jarvo_dir,
-            PathBuf::from("inny")
-        );
-        assert!(sciezki(Path::new("."), home, None).is_err());
     }
 
     #[test]

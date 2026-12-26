@@ -143,22 +143,9 @@ impl<K: PartialEq, V> PamiecBajtow<K, V> {
         self.wpisy.drain(..ile).map(|(k, _, _)| k).collect()
     }
 
-    pub(crate) fn zostaw(&mut self, zostaje: impl Fn(&K) -> bool) {
-        self.wpisy.retain(|(k, _, _)| zostaje(k));
-        self.suma = self.wpisy.iter().map(|(_, _, b)| b).sum();
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.wpisy.clear();
-        self.suma = 0;
-    }
-
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.wpisy.len()
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.wpisy.is_empty()
     }
 }
 

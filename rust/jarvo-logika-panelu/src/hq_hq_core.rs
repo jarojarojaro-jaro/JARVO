@@ -836,26 +836,6 @@ pub fn links_file(jarvo_dir: &Path) -> PathBuf {
     zlacz_wiele(jarvo_dir, &["state", "preview-links.json"])
 }
 
-/// `Path(__file__).resolve().parent` (`_TU`).
-pub(crate) fn tu_wtyczki(plik_wtyczki: &Path) -> Result<PathBuf, Blad> {
-    let p = system::pathlib(plik_wtyczki.as_os_str());
-    let r = system::realpath(p.as_os_str()).map_err(|e| Blad::systemu(e, &p))?;
-    Ok(rodzic_pathlib(&system::pathlib(r.as_os_str())))
-}
-
-/// `KROJE_ROOT`: `dist/fonts/kroje` albo `../web/fonts/kroje` obok wtyczki, gdy mają `kroje.css`.
-pub(crate) fn kroje_root(plik_wtyczki: &Path) -> Result<PathBuf, Blad> {
-    let tu = tu_wtyczki(plik_wtyczki)?;
-    let pierwszy = zlacz_wiele(&tu, &["dist", "fonts", "kroje"]);
-    let drugi = zlacz_wiele(&rodzic_pathlib(&tu), &["web", "fonts", "kroje"]);
-    for d in [&pierwszy, &drugi] {
-        if czy_plik(&zlacz(d, "kroje.css")) {
-            return Ok(d.clone());
-        }
-    }
-    Ok(pierwszy)
-}
-
 /// `Roots.allowed()`: katalogi podglądu floty i kanbana (rozwiązane dowiązania, strict=False).
 pub fn allowed(jarvo_dir: &Path) -> Result<Vec<PathBuf>, Blad> {
     let jarvo = system::pathlib(jarvo_dir.as_os_str());
@@ -1600,6 +1580,7 @@ pub(crate) fn safe_upload_name(raw: &str) -> String {
 }
 
 /// `safe_upload_name(raw)` dla wartości Pythona jako JSON.
+#[cfg(test)]
 pub(crate) fn safe_upload_name_z(raw: &Value) -> String {
     let s = if prawdziwa_hq(raw) {
         str_python(raw)
@@ -1629,11 +1610,6 @@ pub fn upload_target(inbox: &Path, raw_name: &str, dzien: &str) -> PathBuf {
         p = zlacz(&day, &nowa);
     }
     p
-}
-
-/// `upload_target` z nazwą jako wartością JSON.
-pub(crate) fn upload_target_z(inbox: &Path, raw_name: &Value, dzien: &str) -> PathBuf {
-    upload_target(inbox, &safe_upload_name_z(raw_name), dzien)
 }
 
 /// `file_entry(p, base)`: wpis pliku (załącznik, plik w rozmowie).
@@ -1723,31 +1699,6 @@ pub fn compose_message(text: &str, attachments: &[String]) -> String {
         .join("\n");
     let head = if text.is_empty() { "(bez komentarza)" } else { text };
     format!("{head}\n\nZałączniki (pliki na dysku floty):\n{lines}")
-}
-
-/// `compose_message` z argumentami Pythona jako wartości JSON.
-pub(crate) fn compose_message_z(text: &Value, attachments: &[Value]) -> Result<String, Blad> {
-    let tekst = if prawdziwa_hq(text) {
-        match text {
-            Value::String(s) => s.clone(),
-            inne => return Err(atrybut(inne, "strip")),
-        }
-    } else {
-        String::new()
-    };
-    let mut lista = Vec::with_capacity(attachments.len());
-    for a in attachments {
-        match a {
-            Value::String(s) => lista.push(s.clone()),
-            inne => {
-                return Err(zly_typ(format!(
-                    "can only concatenate str (not \"{}\") to str",
-                    typ_pythona(inne)
-                )));
-            }
-        }
-    }
-    Ok(compose_message(&tekst, &lista))
 }
 
 /// `site_root(file, roots)`: katalog serwowany jako strona dla pliku.

@@ -18,10 +18,6 @@ use std::collections::{HashMap, HashSet};
 use jarvo_fundament::system::{py_isspace, py_strip};
 pub use jarvo_fundament::tekst::zloz;
 
-/// Znaki uchwytu: litery i cyfry Unicode, `_` i `-`.
-pub(crate) const ZNAK_UCHWYTU: &str = r"[\w-]";
-/// Wzór uchwytu profilu (`UCHWYT_RE`): mała litera, potem od 1 do 15 małych liter lub cyfr.
-pub(crate) const WZOR_UCHWYTU: &str = r"^[a-z][a-z0-9]{1,15}$";
 /// Rodzaje odwołań Hermesa do kontekstu (`@file:…`, `@url:…`) i słowa „do wszystkich”: nigdy nie są wzmianką.
 pub(crate) const ZAREZERWOWANE: [&str; 10] = [
     "all", "everyone", "wszyscy", "here", "diff", "staged", "file", "folder", "git", "url",

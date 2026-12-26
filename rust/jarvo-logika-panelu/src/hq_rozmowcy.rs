@@ -15,9 +15,7 @@ pub(crate) const STANY: [&str; 8] = [
 pub(crate) const AKTYWNE: [&str; 5] = ["wysylanie", "przyjety", "pracuje", "czeka_na_ture", "zatrzymywanie"];
 pub(crate) const POWIADOM_PO_S: f64 = 120.0;
 pub(crate) const SYNCHRONIZUJ_S: f64 = 60.0;
-pub(crate) const TEMAT_S: f64 = 10.0;
 pub(crate) const TYLKO_DECYZJE: [&str; 1] = ["jarvo-patrol"];
-pub(crate) const WZOR_DECYZJA: &str = r"^[\s>*_-]*(?:do decyzji|decision needed)[*_]*\s*:[*_]*\s*(.+?)\s*$";
 const WZOR_DECYZJA_RDZEN: &str = concat!(
     r"^[\s\x1c-\x1f>*_-]*(?:do decyzji|decision needed)[*_]*",
     r"[\s\x1c-\x1f]*:[*_]*[\s\x1c-\x1f]*(.+?)[\s\x1c-\x1f]*$"
@@ -872,7 +870,12 @@ pub fn stany<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, tylko_omp: boo
     }
     Ok(zmienione)
 }
-pub(crate) fn os_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, r: &Value, w: &Z::Wpis) -> Result<(), Z::Blad> {
+pub(crate) fn os_omp<Z: Zaleznosci>(
+    stan: &mut Stan<Z::Wpisy>,
+    z: &mut Z,
+    r: &Value,
+    w: &Z::Wpis,
+) -> Result<(), Z::Blad> {
     let plik = match plik_sesji(stan, z, w) {
         Ok(p) => p,
         Err(e) if e.czy_oserror() => None,

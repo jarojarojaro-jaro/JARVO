@@ -446,7 +446,14 @@ pub(crate) fn przygotuj(
 
 /// Wstawia wyrenderowane ujęcie do projektu takiego, jaki leży na dysku po renderze: render trwa minuty i w tym
 /// czasie projekt mógł zmienić edytor. `przed` to projekt, z którego zakresu powstał render.
-pub(crate) fn po_renderze(film: &Path, clip_id: &str, strona: &Path, tmp: &Path, od: f64, przed: Value) -> Result<(), String> {
+pub(crate) fn po_renderze(
+    film: &Path,
+    clip_id: &str,
+    strona: &Path,
+    tmp: &Path,
+    od: f64,
+    przed: Value,
+) -> Result<(), String> {
     let wynik = (|| {
         let mut proj = zaladuj_projekt(film)?;
         let idx = klip_po_id(&proj, clip_id)?;

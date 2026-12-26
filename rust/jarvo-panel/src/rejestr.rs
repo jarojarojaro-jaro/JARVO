@@ -3322,7 +3322,7 @@ fn tekst_przebiegu_wew(blok: &str, prosba: &str, kod: &str, zlecenie: bool) -> S
             hq_kontekst::neutralizuj(&crate::utajnij(prosba))
         )
     } else if !blok.is_empty() {
-        format!("[Wiadomość właściciela {kod}]\n{prosba}")
+        hq_kontekst::wiadomosc_wlasciciela(kod, prosba)
     } else {
         return prosba.to_owned();
     };

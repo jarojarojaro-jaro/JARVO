@@ -15,7 +15,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 type Etykieta<'a, E> = &'a mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>;
 type Sql<T> = Result<rusqlite::Result<T>, Blad>;
-pub(crate) const WZOR_ID: &str = r"^t_[0-9a-f]{4,32}$";
 pub(crate) const NAJWIECEJ: usize = 40;
 pub(crate) const OKNO_SESJI: f64 = 120.0;
 pub(crate) const KROKI_PRZEBIEGU: usize = 80;
@@ -107,7 +106,13 @@ pub(crate) fn pliki<'a>(metadane: impl IntoIterator<Item = &'a Map<String, Value
     }
     Ok(out.into_iter().take(12).collect())
 }
-pub(crate) fn etap(status: &str, assignee: &str, wykonawca: &str, rec: Option<&str>, ost: Option<&str>) -> &'static str {
+pub(crate) fn etap(
+    status: &str,
+    assignee: &str,
+    wykonawca: &str,
+    rec: Option<&str>,
+    ost: Option<&str>,
+) -> &'static str {
     let zmiana = ost == Some("changes_requested");
     match status {
         "done" | "archived" => "gotowe",

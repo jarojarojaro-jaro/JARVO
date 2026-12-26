@@ -622,6 +622,7 @@ impl Nawyki {
     }
 
     /// Ustawia ścieżkę bazy.
+    #[cfg(test)]
     pub(crate) fn ustaw_sciezke(&self, sciezka: &Path) {
         *self.sciezka.lock().unwrap_or_else(|e| e.into_inner()) = system::pathlib(sciezka.as_os_str());
     }
@@ -897,32 +898,6 @@ impl Nawyki {
             przerwanie,
         )
     }
-
-    /// Stan bazy dla `/health`: `{reakcje, zakazy}` albo `{blad}` z nazwą klasy `sqlite3.Error`.
-    pub(crate) fn zdrowie(&self, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, BladPodpowiedzi> {
-        let sciezka = self.sciezka();
-        if !sciezka.is_file() {
-            return Ok(liczniki(0, 0));
-        }
-        let wynik = z_busy(
-            || -> Result<(i64, i64), BladPodpowiedzi> {
-                let conn = otworz_ro(&sciezka, Duration::ZERO)?;
-                let reakcje: i64 = conn.query_row("SELECT count(*) FROM reakcje", [], |row| row.get(0))?;
-                let zakazy: i64 = conn.query_row("SELECT count(*) FROM zakazy", [], |row| row.get(0))?;
-                Ok((reakcje, zakazy))
-            },
-            przerwanie,
-        );
-        match wynik {
-            Ok((reakcje, zakazy)) => Ok(liczniki(reakcje, zakazy)),
-            Err(BladPodpowiedzi::Sqlite { rodzaj, klasa, .. }) if rodzaj != Rodzaj::SqlitePamiec => {
-                let mut mapa = Map::new();
-                mapa.insert("blad".into(), Value::String(klasa.to_owned()));
-                Ok(Value::Object(mapa))
-            }
-            Err(blad) => Err(blad),
-        }
-    }
 }
 
 fn czytaj_ranking(conn: &Connection) -> Result<DaneRankingu, BladPodpowiedzi> {
@@ -955,13 +930,6 @@ fn czytaj_ranking(conn: &Connection) -> Result<DaneRankingu, BladPodpowiedzi> {
         podpowiedzi,
         zakazy,
     })
-}
-
-fn liczniki(reakcje: i64, zakazy: i64) -> Value {
-    let mut mapa = Map::new();
-    mapa.insert("reakcje".into(), Value::from(reakcje));
-    mapa.insert("zakazy".into(), Value::from(zakazy));
-    Value::Object(mapa)
 }
 
 #[cfg(test)]
@@ -1051,35 +1019,6 @@ mod testy {
                 ..
             }
         ));
-    }
-
-    #[test]
-    fn zdrowie_brak_uszkodzona_i_liczniki() {
-        let katalog = Katalog::nowy();
-        let n = Nawyki::new(&katalog.sciezka().join("nawyki.db"));
-        let mut p = bez_przerwania();
-        assert_eq!(n.zdrowie(&mut p).unwrap(), json!({"reakcje": 0, "zakazy": 0}));
-        let zla = katalog.sciezka().join("zla.db");
-        fs::write(&zla, b"nie baza").unwrap();
-        let n2 = Nawyki::new(&zla);
-        assert_eq!(n2.zdrowie(&mut p).unwrap(), json!({"blad": "DatabaseError"}));
-        let mut z = zegar(1.0);
-        let lista = vec!["jarvo".to_owned()];
-        let blad = n2.start(&lista, 0, &mut z, &mut p).unwrap_err();
-        assert!(matches!(
-            blad,
-            BladPodpowiedzi::Sqlite {
-                klasa: "DatabaseError",
-                ..
-            }
-        ));
-        let pusta = katalog.sciezka().join("pusta.db");
-        Connection::open(&pusta).unwrap();
-        let n3 = Nawyki::new(&pusta);
-        assert_eq!(n3.zdrowie(&mut p).unwrap(), json!({"blad": "OperationalError"}));
-        let id = id_startera("strona");
-        assert!(n.reakcja(&id, "nigdy", Some("k1"), &json!({}), &mut z, &mut p).unwrap());
-        assert_eq!(n.zdrowie(&mut p).unwrap(), json!({"reakcje": 1, "zakazy": 1}));
     }
 
     #[test]

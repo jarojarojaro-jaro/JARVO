@@ -46,8 +46,6 @@ pub(crate) const TYL: usize = 4096;
 /// Tyle razy pod rząd to samo polecenie z tymi samymi argumentami: podagent kręci się w kółko.
 const POWTORZEN: u32 = 8;
 
-pub(crate) const WZOR_NAZWY: &str = r"[A-Za-z][A-Za-z0-9_-]{0,63}";
-
 pub(crate) const POMIN: [&str; 1] = ["changes"];
 pub(crate) const KONIEC: [&str; 3] = ["gotowe", "przerwany", "blad"];
 
@@ -1410,10 +1408,7 @@ impl Katalog {
         }
     }
 
-    pub(crate) fn tryb(&self) -> &'static str {
-        if self.in_.is_some() { "inotify" } else { "stat" }
-    }
-
+    #[cfg(test)]
     pub(crate) fn lista(&self) -> &[Widok] {
         &self.lista
     }

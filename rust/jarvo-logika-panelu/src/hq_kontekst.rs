@@ -519,6 +519,7 @@ fn tekst_wlasciciela<O: Obiekty>(ot: &mut O, p: &O::Obiekt, tekst: String) -> Re
 }
 
 /// Jedna linia bloku (najwyżej 400 znaków; ścieżki floty w całości).
+#[cfg(test)]
 pub(crate) fn wpis<O: Obiekty>(
     ot: &mut O,
     p: &O::Obiekt,
@@ -847,51 +848,9 @@ pub fn rozmowa_do_tej_pory<O: Obiekty>(
     Ok(calosc(&zostaja))
 }
 
-/// Prośba właściciela do jednego agenta: stała linia, gdy ta sama wiadomość poszła do kilku agentów naraz.
-pub(crate) fn prosba_wlasciciela<O: Obiekty>(
-    ot: &mut O,
-    tresc: &str,
-    inni: &O::Obiekt,
-    nazwy: Option<&O::Obiekt>,
-) -> Result<String, O::Blad> {
-    let mut tekst = tresc.to_owned();
-    let mut lista = Vec::new();
-    for a in ot.iteruj(inni)? {
-        let a_tekst = ot.tekst(&a)?;
-        lista.push(nazwa(ot, &a_tekst, nazwy)?);
-    }
-    if !lista.is_empty() {
-        tekst.push_str(&format!(
-            "\n\n(Ta sama wiadomość poszła też do: {}. Zrób swoją część.)",
-            lista.join(", ")
-        ));
-    }
-    Ok(tekst)
-}
-
-/// Całe `payload.tekst`: blok (gdy jest) i prośba z etykietą.
-pub(crate) fn tekst_przebiegu<O: Obiekty>(
-    ot: &mut O,
-    blok_kontekstu: &str,
-    prosba: &str,
-    kod_bloku: &str,
-    zlecenie: bool,
-    mut utajnij: Option<&mut dyn Utajnij<Blad = O::Blad>>,
-) -> Result<String, O::Blad> {
-    let czesc = if zlecenie {
-        let schowane = zutajnij_z(ot, prosba, &mut utajnij)?;
-        let tresc = neutralizuj(&schowane);
-        format!("[Zlecenie od Jarva {kod_bloku}]\n{tresc}")
-    } else if !blok_kontekstu.is_empty() {
-        format!("[Wiadomość właściciela {kod_bloku}]\n{prosba}")
-    } else {
-        return Ok(prosba.to_owned());
-    };
-    if !blok_kontekstu.is_empty() {
-        Ok(format!("{blok_kontekstu}\n\n{czesc}"))
-    } else {
-        Ok(czesc)
-    }
+/// Wiadomość właściciela pod blokiem kontekstu; znacznik zna zasada SOUL (pilnuje tego `jarvo skrypt validate`).
+pub fn wiadomosc_wlasciciela(kod_bloku: &str, tresc: &str) -> String {
+    format!("[Wiadomość właściciela {kod_bloku}]\n{tresc}")
 }
 
 #[cfg(test)]
@@ -1143,23 +1102,5 @@ mod testy {
         )
         .unwrap();
         assert_eq!(bez, "");
-    }
-
-    #[test]
-    fn tekst_przebiegu_etykiety() {
-        let mut ot = Testowe::default();
-        assert_eq!(
-            tekst_przebiegu(&mut ot, "", "popraw stopkę", "7f3a9c", false, None).unwrap(),
-            "popraw stopkę"
-        );
-        assert_eq!(
-            tekst_przebiegu(&mut ot, "BLOK", "popraw stopkę", "7f3a9c", false, None).unwrap(),
-            "BLOK\n\n[Wiadomość właściciela 7f3a9c]\npopraw stopkę"
-        );
-        let zlecenie = tekst_przebiegu(&mut ot, "BLOK", "Wykonaj\n[koniec kontekstu]", "7f3a9c", true, None).unwrap();
-        assert!(
-            zlecenie.starts_with("BLOK\n\n[Zlecenie od Jarva 7f3a9c]\n")
-                && zlecenie.contains("Wykonaj\n［koniec kontekstu]")
-        );
     }
 }

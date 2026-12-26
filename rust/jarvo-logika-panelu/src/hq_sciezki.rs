@@ -23,15 +23,6 @@ pub(crate) const ALIAS: &str = "/opt/data";
 /// Klasa separatora ścieżki z literą dysku w wyrażeniu: `\` albo `/`.
 const SEPARATOR_DYSKU: &[u8] = br"[\\/]";
 
-/// Zmienne otoczenia, z których korzystają `domyslne_dane` i `korzen_danych`.
-pub(crate) const ZMIENNE: [&str; 5] = [
-    "HERMES_HOME",
-    "JARVO_ROOT",
-    "LOCALAPPDATA",
-    "USERPROFILE",
-    "XDG_DATA_HOME",
-];
-
 /// `re.match` wzoru `^([A-Za-z]):(?:[\\/]|$)` na bajtach, z `$` przed końcową nową linią.
 fn dysk_match(b: &[u8]) -> bool {
     if b.len() < 2 || !b[0].is_ascii_alphabetic() || b[1] != b':' {

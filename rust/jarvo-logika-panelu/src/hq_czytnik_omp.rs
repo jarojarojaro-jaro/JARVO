@@ -19,10 +19,6 @@ use std::hash::{Hash, Hasher};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
-/// Wersje nagłówka sesji omp, które czytnik rozumie.
-pub(crate) const WERSJE: [i64; 1] = [3];
-/// Wymagane klucze nagłówka sesji i wpisu.
-pub(crate) const SCHEMAT_WYMAGANY: [(&str, &[&str]); 2] = [("session", &["type", "version", "id"]), ("wpis", &["type", "id"])];
 /// Znacznik w tekście asystenta: czeka na zgodę właściciela.
 pub(crate) const ZNACZNIK_TAK: &str = "[[czeka-na-tak]]";
 /// Znacznik w tekście asystenta: wiadomość oddana w trakcie tury.
@@ -43,8 +39,6 @@ pub(crate) const LINIA_MAKS: usize = 8 * 1024 * 1024;
 const OPIS_ARGUMENTOW: [&str; 9] = [
     "command", "path", "pattern", "query", "url", "title", "task", "name", "language",
 ];
-/// Nazwy narzędzi Komputera Jarva.
-pub(crate) const NARZEDZIA_KOMPUTERA: [&str; 2] = ["computer_use", "komputer"];
 /// Nazwa narzędzia pulpitu serwera.
 pub(crate) const NARZEDZIE_PULPITU: &str = "pulpit";
 /// Wzór nagłówka wiadomości skrzynki.
@@ -377,13 +371,6 @@ fn bloki_obwiedni_dane(tekst: &str) -> Vec<Blok> {
         }
     }
     bloki
-}
-/// `bloki_obwiedni(tekst)`: lista słowników `{zrodlo, tekst, klucz}`.
-pub(crate) fn bloki_obwiedni(tekst: &str) -> Vec<Value> {
-    bloki_obwiedni_dane(tekst)
-        .into_iter()
-        .map(|b| serde_json::json!({"zrodlo": b.zrodlo, "tekst": b.tekst, "klucz": b.klucz}))
-        .collect()
 }
 fn opis_z_argumentow(a: &Map<String, Value>) -> String {
     for k in OPIS_ARGUMENTOW {

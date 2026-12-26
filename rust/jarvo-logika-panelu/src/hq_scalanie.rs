@@ -22,8 +22,6 @@ use sha2::{Digest, Sha256};
 
 use crate::hq_pamiec::{Blok, PamiecBajtow, koniec_pakowania, rozmiar};
 
-/// Domyślny limit pozycji strony osi.
-pub(crate) const LIMIT: i64 = 80;
 /// Największy limit pozycji strony osi.
 pub const LIMIT_MAKS: i64 = 200;
 /// Ile znaków wyniku narzędzia pokazuje podgląd kroku.
@@ -46,18 +44,6 @@ pub(crate) const UKRYTE_POSWIADCZENIA: &str = "[ukryte: plik z poświadczeniami]
 pub(crate) const PAMIEC_OSI_OMP: usize = 6 << 20;
 /// Ile bajtów pozycji członków trzyma proces.
 pub(crate) const PAMIEC_CZLONKOW: usize = 16 << 20;
-/// Wzór początku błędu narzędzia.
-pub(crate) const WZOR_BLAD_NARZEDZIA: &str = r#"^\s*(?:\{\s*"(?:error|blad)"|Error\b|ERROR\b|Traceback\b)"#;
-/// Wzór linii cichej odpowiedzi agenta.
-pub(crate) const WZOR_CISZA: &str = r"^[ \t]*`?\[SILENT\]`?[.!]?[ \t]*$";
-/// Wzór ścieżek floty (dalsza część dla `sciezki.wzorzec`).
-pub(crate) const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;\"'<>()\[\]{}`]+"#;
-/// Wzór identyfikatora wywołania w adresie kroku.
-pub(crate) const ID_WYWOLANIA: &str = r"[A-Za-z0-9_.:|+=-]{1,160}";
-/// Wzór adresu kroku omp.
-pub(crate) const WZOR_REF_O: &str = r"o:([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_.:|+=-]{1,160})";
-/// Wzór adresu kroku członka Hermesa.
-pub(crate) const WZOR_REF_H: &str = r"h:([a-z0-9-]{1,64}):([a-z0-9_-]{1,32}):([A-Za-z0-9_.:|+=-]{1,160})";
 /// Rodzaje dostaw tła.
 pub(crate) const DOSTAWY: [&str; 2] = ["async_delegation_complete", "process_complete"];
 /// Polskie opisy rodzajów systemowych.
@@ -212,10 +198,7 @@ impl Pozycja {
         &self.pola
     }
 
-    pub(crate) fn do_mapy(&self) -> Map<String, Value> {
-        self.pola.as_ref().clone()
-    }
-
+    #[cfg(test)]
     pub(crate) fn do_value(&self) -> Value {
         Value::Object(self.pola.as_ref().clone())
     }
@@ -236,6 +219,7 @@ impl Pozycja {
         self.pliki_krotka
     }
 
+    #[cfg(test)]
     pub(crate) fn ustaw_pliki(&mut self, wartosc: Value, krotka: bool) {
         Arc::make_mut(&mut self.pola).insert("pliki".to_owned(), wartosc);
         self.pliki_krotka = krotka;
@@ -666,19 +650,6 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
         if self.mapa.insert(klucz.clone(), wartosc).is_none() {
             self.kolejnosc.push_back(klucz);
         }
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.mapa.clear();
-        self.kolejnosc.clear();
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.mapa.len()
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.mapa.is_empty()
     }
 }
 

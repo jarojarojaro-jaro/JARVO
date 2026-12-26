@@ -25,14 +25,12 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
 pub const PLIK_KONFIGURACJI: &str = "sesje.json";
-pub(crate) const STANY: [&str; 6] = ["pracuje", "terminal", "kolejka", "wolny", "w_tle", "offline"];
 pub(crate) const DZIERZAWA_S: f64 = 2.0;
 pub(crate) const DZIERZAWA_WOLNA_S: f64 = 60.0;
 pub const W_TLE_S: f64 = 60.0;
 pub(crate) const START_S: f64 = 30.0;
 pub(crate) const PLIK_LICZNIKA: &str = "licznik.json";
 pub(crate) const PLIK_ZATRZYMAJ: &str = "zatrzymaj";
-pub(crate) const PLIK_ZWOLNIJ: &str = "zwolnij";
 pub(crate) const PLIK_PRZYGOTUJ: &str = "przygotuj";
 pub(crate) const BUDZIK: &str = ".budzik";
 pub(crate) const OPIS_KOMENDY_COMPACT: &str = "Skompresuj kontekst sesji; po spacji możesz dodać, na czym się skupić";
@@ -45,13 +43,7 @@ pub const SILNIKI: [&str; 3] = ["omp", "grok", "agy"];
 pub const ZMIENNA_SKRZYNKI: &str = "JARVO_SKRZYNKA_SILNIKA";
 
 pub const KLUCZ_WZOR: &str = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
-pub(crate) const SESJA_WZOR: &str = r"[0-9A-Za-z][0-9A-Za-z-]{5,63}";
 pub const TURA_WZOR: &str = r"\d{8}-\d{6}-[0-9a-f]{6}";
-pub(crate) const VENV_HASZ_WZOR: &str = r"^(?P<venvs>.*[/\\]venvs)[/\\]narzedzia-[0-9a-f]{12}(?P<reszta>[/\\].*)$";
-pub(crate) const NAZWA_ZMIENNEJ_WZOR: &str = r"[A-Z_][A-Z0-9_]*";
-pub(crate) const NAZWA_KOMENDY_WZOR: &str = r"[a-z][a-z0-9-]{1,30}";
-pub(crate) const ZMIENNA_RE_WZOR: &str = r"^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$";
-pub(crate) const GLOWA_WZOR: &str = r#"\{"type": ?"[^"]+", ?"id": ?"([^"]+)", ?"parentId": ?(?:"([^"]+)"|null)"#;
 pub(crate) const ZMIANY: [&[u8]; 4] = [
     br#"{"type":"compaction""#,
     br#"{"type":"thinking_level_change""#,
@@ -3609,23 +3601,21 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
 }
 
 /// Czyści pamięć dzierżaw (testy i moduły wtyczki).
+#[cfg(test)]
 pub(crate) fn wyczysc_dzierzawy() {
     DZIERZAWY.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// Liczba wpisów pamięci dzierżaw.
+#[cfg(test)]
 pub(crate) fn dlugosc_dzierzaw() -> usize {
     DZIERZAWY.lock().unwrap_or_else(|e| e.into_inner()).len()
 }
 
 /// Czyści pamięć podsumowań sesji.
+#[cfg(test)]
 pub(crate) fn wyczysc_podsumowania() {
     PODSUMOWANIA.lock().unwrap_or_else(|e| e.into_inner()).clear();
-}
-
-/// Liczba wpisów pamięci podsumowań sesji.
-pub(crate) fn dlugosc_podsumowan() -> usize {
-    PODSUMOWANIA.lock().unwrap_or_else(|e| e.into_inner()).len()
 }
 
 fn licznik_klucze() -> [&'static str; 14] {

@@ -5,9 +5,8 @@
 //! i [`Otoczenie`], implementowane w wiązaniu PyO3. Czekanie na blokadę woła `przerwanie`, więc Ctrl+C daje
 //! `KeyboardInterrupt`.
 
-#![allow(clippy::too_many_arguments)]
+#![allow(clippy::too_many_arguments)] // argumenty zapisów to kolumny tabel
 
-pub(crate) use crate::hq_agenci::WZOR_PROFILU;
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
@@ -50,14 +49,10 @@ pub(crate) const PAYLOAD_DNI: i64 = 90;
 pub(crate) const PODGLAD_MAX: i64 = 140;
 /// Najdłuższy tytuł wątku.
 pub(crate) const TYTUL_MAX: i64 = 120;
-/// Najdłuższy automatyczny tytuł z pierwszej wiadomości.
-pub(crate) const TYTUL_AUTO: i64 = 60;
 /// Ilu ostatnich agentów pamięta wątek.
 pub(crate) const OSTATNI_MAX: usize = 2;
 /// Ile kopii bazy sprzed migracji zostaje.
 pub(crate) const KOPIE_MIGRACJI: usize = 2;
-/// Ile wolnych połączeń odczytu trzyma pula.
-pub(crate) const PULA_ODCZYTU: usize = 4;
 /// Klucz `meta` modelu członka z `/model` w panelu: model:<wątek>:<agent>.
 pub(crate) const MODEL_PREFIX: &str = "model:";
 /// Stany aktywnego przebiegu.
@@ -517,45 +512,6 @@ pub(crate) fn wartosc_i64(v: &Wartosc) -> Option<i64> {
     }
 }
 
-/// `float(x or 0)` dla wartości SQLite: pusty/NULL/zero daje 0.0, zły tekst daje `ValueError`.
-fn wartosc_float(v: &Wartosc) -> Result<f64, Blad> {
-    let prawdziwa = match v {
-        Wartosc::Null => false,
-        Wartosc::Int(i) => *i != 0,
-        Wartosc::Real(f) => *f != 0.0,
-        Wartosc::Text(s) => !s.is_empty(),
-        Wartosc::Blob(b) => !b.is_empty(),
-    };
-    if !prawdziwa {
-        return Ok(0.0);
-    }
-    match v {
-        Wartosc::Null => Ok(0.0),
-        Wartosc::Int(i) => Ok(*i as f64),
-        Wartosc::Real(f) => Ok(*f),
-        Wartosc::Text(s) => parsuj::<f64>(s).ok_or_else(|| {
-            Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!("could not convert string to float: {}", system::repr_napisu(s)),
-            )
-        }),
-        Wartosc::Blob(b) => {
-            let tekst = std::str::from_utf8(b).ok();
-            let wynik = tekst.and_then(parsuj::<f64>);
-            wynik.ok_or_else(|| {
-                let pokaz = match tekst {
-                    Some(s) => format!("b{}", system::repr_napisu(s)),
-                    None => format!("b{}", system::repr_napisu(&String::from_utf8_lossy(b))),
-                };
-                Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!("could not convert string to float: {pokaz}"),
-                )
-            })
-        }
-    }
-}
-
 /// Parametr SQL z wartości JSON.
 pub(crate) fn parametr_z_value(v: &Value) -> Wartosc {
     match v {
@@ -654,18 +610,6 @@ pub(crate) fn wiersz_z_mapy(tabela: &str, mapa: &Map<String, Value>) -> Map<Stri
         }
     }
     d
-}
-
-/// `_watek_z(row)` z gotowego słownika wiersza (wiązanie PyO3).
-pub(crate) fn watek_z_mapy(mapa: &Map<String, Value>) -> Option<Map<String, Value>> {
-    let mut d = wiersz_z_mapy("watki", mapa);
-    let czlonkowie = match d.remove("czlonkowie_json") {
-        Some(v) => z_json_value(Some(&v), DomyslnaJson::Lista),
-        None => Value::Array(Vec::new()),
-    };
-    d.insert("czlonkowie".to_owned(), czlonkowie);
-    d.remove("tytul_szukaj");
-    Some(d)
 }
 
 /// `_wiersz(tabela, row)` z kolumn i wartości SQLite.
@@ -899,22 +843,6 @@ pub struct WersjaDanych {
     pub zapisy: u64,
 }
 
-impl WersjaDanych {
-    /// Krotka jak zwraca Python: `(st_dev, st_ino, id(conn), data_version, zapisy)`.
-    pub(crate) fn krotka(&self) -> (i64, i64, i64, i64, i64) {
-        (self.dev, self.ino, self.id as i64, self.dv, self.zapisy as i64)
-    }
-}
-
-/// Sesja z `state.db` profilu (`_sesja_w_profilu`).
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct SesjaWProfilu {
-    /// Czas ostatniej aktywności (`float(r[0] or 0)`).
-    pub aktywnosc_at: f64,
-    /// Liczba wiadomości właściciela.
-    pub uzytkownika: i64,
-}
-
 static ID_POLACZENIA: AtomicU64 = AtomicU64::new(1);
 
 fn identyfikator(sciezka: &Path) -> Option<Identyfikator> {
@@ -1027,10 +955,8 @@ pub struct Rozmowy<B: Baza> {
     sciezka: PathBuf,
     conn: B,
     blokada: ZamekR,
-    watek: ThreadId,
     pisze: Mutex<Option<ThreadId>>,
     zapisy: AtomicU64,
-    wolne: Mutex<Vec<B>>,
     wersja_pol: Mutex<Option<(Identyfikator, u64, B)>>,
     pamiec_osi: Mutex<PamiecBajtow<String, OdczytPrzebiegow>>,
     pamiec_wpisow: Mutex<PamiecBajtow<(String, i64), OdczytWpisow>>,
@@ -1051,31 +977,6 @@ pub struct TxGuard {
     glowna: bool,
 }
 
-/// Rodzaj połączenia odczytu.
-enum RodzajOdczytu {
-    Write,
-    Pool,
-}
-
-/// Strażnik odczytu (`_odczyt`).
-pub(crate) struct OdczytGuard<B: Baza> {
-    conn: Option<B>,
-    rodzaj: RodzajOdczytu,
-}
-
-impl<B: Baza> fmt::Debug for OdczytGuard<B> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("OdczytGuard").finish()
-    }
-}
-
-impl<B: Baza> OdczytGuard<B> {
-    /// Połączenie, na którym można czytać.
-    pub(crate) fn polaczenie(&self) -> &B {
-        self.conn.as_ref().expect("połączenie odczytu")
-    }
-}
-
 impl<B: Baza> Rozmowy<B> {
     /// Tworzy repozytorium: katalog, plik 0600 i połączenie piszące.
     pub fn nowy<O: Otoczenie<Baza = B, Blad = B::Blad>>(
@@ -1093,19 +994,12 @@ impl<B: Baza> Rozmowy<B> {
             sciezka,
             conn,
             blokada: ZamekR::nowy(),
-            watek: thread::current().id(),
             pisze: Mutex::new(None),
             zapisy: AtomicU64::new(0),
-            wolne: Mutex::new(Vec::new()),
             wersja_pol: Mutex::new(None),
             pamiec_osi: Mutex::new(PamiecBajtow::nowa(PAMIEC_PRZEBIEGOW)),
             pamiec_wpisow: Mutex::new(PamiecBajtow::nowa(PAMIEC_WPISOW)),
         })
-    }
-
-    /// Ścieżka bazy.
-    pub(crate) fn sciezka(&self) -> &Path {
-        &self.sciezka
     }
 
     /// Połączenie piszące.
@@ -1114,14 +1008,11 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Zamyka pulę odczytu, połączenie wersji i połączenie piszące.
-    pub(crate) fn zamknij<O: Otoczenie<Baza = B, Blad = B::Blad>>(&self, k: &mut Kontekst<'_, O>) -> Result<(), O::Blad> {
-        let wolne = {
-            let mut g = zablokuj_mutex(&self.wolne, k.przerwanie)?;
-            std::mem::take(&mut *g)
-        };
-        for c in wolne {
-            c.zamknij()?;
-        }
+    #[cfg(test)]
+    pub(crate) fn zamknij<O: Otoczenie<Baza = B, Blad = B::Blad>>(
+        &self,
+        k: &mut Kontekst<'_, O>,
+    ) -> Result<(), O::Blad> {
         let pol = {
             let mut g = zablokuj_mutex(&self.wersja_pol, k.przerwanie)?;
             g.take()
@@ -1139,17 +1030,6 @@ impl<B: Baza> Rozmowy<B> {
     pub(crate) fn w_transakcji(&self) -> bool {
         let g = self.pisze.lock().unwrap_or_else(|e| e.into_inner());
         *g == Some(thread::current().id())
-    }
-
-    /// Wejście do `zapis_wysylki`: tylko na wątku silnika i poza transakcją.
-    pub(crate) fn zapis_wysylki_wejscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
-        &self,
-        k: &mut Kontekst<'_, O>,
-    ) -> Result<TxGuard, O::Blad> {
-        if thread::current().id() != self.watek || self.w_transakcji() {
-            return Err(Blad::komunikat(Rodzaj::Runtime, "Wysyłka wymaga osobnej transakcji na wątku silnika").into());
-        }
-        self.tx_wejscie(k)
     }
 
     /// Wejście do `_tx`: blokada, ewentualny `BEGIN IMMEDIATE`.
@@ -1234,79 +1114,6 @@ impl<B: Baza> Rozmowy<B> {
         }
     }
 
-    /// Wejście do `_odczyt`: połączenie piszące na wątku silnika albo z puli.
-    pub(crate) fn odczyt_wejscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
-        &self,
-        k: &mut Kontekst<'_, O>,
-    ) -> Result<OdczytGuard<B>, O::Blad> {
-        if thread::current().id() == self.watek || self.w_transakcji() {
-            self.blokada.zajmij(k.przerwanie)?;
-            return Ok(OdczytGuard {
-                conn: Some(self.conn.clone()),
-                rodzaj: RodzajOdczytu::Write,
-            });
-        }
-        let z_puli = {
-            let mut g = zablokuj_mutex(&self.wolne, k.przerwanie)?;
-            g.pop()
-        };
-        let conn = match z_puli {
-            Some(c) => c,
-            None => otworz_baze(&self.sciezka, true, k)?,
-        };
-        Ok(OdczytGuard {
-            conn: Some(conn),
-            rodzaj: RodzajOdczytu::Pool,
-        })
-    }
-
-    /// Wyjście z `_odczyt`: zwrot do puli albo zamknięcie.
-    pub(crate) fn odczyt_wyjscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
-        &self,
-        mut guard: OdczytGuard<B>,
-        ok: bool,
-        k: &mut Kontekst<'_, O>,
-    ) -> Result<(), O::Blad> {
-        let conn = guard.conn.take().expect("połączenie odczytu");
-        match guard.rodzaj {
-            RodzajOdczytu::Write => {
-                self.blokada.zwolnij();
-                Ok(())
-            }
-            RodzajOdczytu::Pool => {
-                let mut oddaj = ok && !conn.w_transakcji().unwrap_or(true);
-                if oddaj {
-                    let mut g = zablokuj_mutex(&self.wolne, k.przerwanie)?;
-                    if g.len() < PULA_ODCZYTU {
-                        g.push(conn.clone());
-                    } else {
-                        oddaj = false;
-                    }
-                }
-                if !oddaj {
-                    let _ = conn.zamknij();
-                }
-                Ok(())
-            }
-        }
-    }
-
-    fn z_odczyt<O, T, F>(&self, k: &mut Kontekst<'_, O>, f: F) -> Result<T, O::Blad>
-    where
-        O: Otoczenie<Baza = B, Blad = B::Blad>,
-        F: FnOnce(&mut Kontekst<'_, O>, &B) -> Result<T, O::Blad>,
-    {
-        let guard = self.odczyt_wejscie(k)?;
-        let wynik = f(k, guard.polaczenie());
-        let ok = wynik.is_ok();
-        let wyjscie = self.odczyt_wyjscie(guard, ok, k);
-        match (wynik, wyjscie) {
-            (Ok(v), Ok(())) => Ok(v),
-            (Ok(_), Err(e)) => Err(e),
-            (Err(e), _) => Err(e),
-        }
-    }
-
     /// Znak zmiany zawartości bazy (`wersja_danych`).
     pub fn wersja_danych<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
@@ -1365,6 +1172,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `wersja()`: numer schematu (`PRAGMA user_version`).
+    #[cfg(test)]
     pub(crate) fn wersja(&self, baza: &B) -> Result<i64, B::Blad> {
         let w = baza.zapytanie("PRAGMA user_version", &[])?;
         Ok(w.pierwsza().and_then(wartosc_i64).unwrap_or(0))
@@ -2971,21 +2779,6 @@ impl<B: Baza> Rozmowy<B> {
         self.przebieg_baza(baza, pid)
     }
 
-    /// `usun_nagrobki`: usuwa nagrobki sesji jednego profilu.
-    pub(crate) fn usun_nagrobki<O: Otoczenie<Baza = B, Blad = B::Blad>>(
-        &self,
-        k: &mut Kontekst<'_, O>,
-        agent: &str,
-    ) -> Result<i64, O::Blad> {
-        let agent_own = agent.to_owned();
-        self.z_tx(k, move |_k| {
-            self.conn.wykonaj(
-                "DELETE FROM sesje WHERE agent = ? AND watek_id IS NULL",
-                &[Wartosc::Text(agent_own.clone())],
-            )
-        })
-    }
-
     /// `przebieg_strumienia`: stan i adres zdarzeń bez treści.
     pub fn przebieg_strumienia(&self, baza: &B, pid: &str) -> Result<Option<Map<String, Value>>, B::Blad> {
         let wynik = baza.zapytanie(
@@ -3669,71 +3462,6 @@ impl<B: Baza> Rozmowy<B> {
             Err(e) => Err(e),
         }
     }
-
-    /// `importuj_sesje`: stara rozmowa Bazy jako wątek `import`.
-    pub(crate) fn importuj_sesje<O: Otoczenie<Baza = B, Blad = B::Blad>>(
-        &self,
-        k: &mut Kontekst<'_, O>,
-        agent: &str,
-        sesja_id: &str,
-        tytul: &str,
-        aktywnosc_at: f64,
-    ) -> Result<Option<Map<String, Value>>, O::Blad> {
-        let teraz = k.ot.zegar()?;
-        let wid = k.ot.nowe_id("w", teraz)?;
-        let agent_own = agent.to_owned();
-        let sesja_own = sesja_id.to_owned();
-        let tytul_own = tytul.to_owned();
-        let wid_own = wid.clone();
-        let wstawiono = self.z_tx(k, move |_k| {
-            let jest = self.conn.zapytanie(
-                "SELECT 1 FROM sesje WHERE agent = ? AND sesja_id = ?",
-                &[Wartosc::Text(agent_own.clone()), Wartosc::Text(sesja_own.clone())],
-            )?;
-            if !jest.wiersze.is_empty() {
-                return Ok(false);
-            }
-            self.conn.wykonaj(
-                "INSERT INTO watki (id, tytul, tytul_zrodlo, tytul_szukaj, rodzaj, utworzony_at, aktywnosc_at, \
-                 przeczytane_at) VALUES (?, ?, 'import', ?, 'import', ?, ?, ?)",
-                &[
-                    Wartosc::Text(wid_own.clone()),
-                    Wartosc::Text(tytul_own.clone()),
-                    Wartosc::Text(zloz(&tytul_own)),
-                    Wartosc::Real(teraz),
-                    Wartosc::Real(aktywnosc_at),
-                    Wartosc::Real(aktywnosc_at),
-                ],
-            )?;
-            self.conn.wykonaj(
-                "INSERT INTO czlonkowie (watek_id, agent, rola, sesja_id, sesja_tip, widzial_at, dodany_at) \
-                 VALUES (?, ?, 'rozmowa', ?, ?, ?, ?)",
-                &[
-                    Wartosc::Text(wid_own.clone()),
-                    Wartosc::Text(agent_own.clone()),
-                    Wartosc::Text(sesja_own.clone()),
-                    Wartosc::Text(sesja_own.clone()),
-                    Wartosc::Real(aktywnosc_at),
-                    Wartosc::Real(teraz),
-                ],
-            )?;
-            self.conn.wykonaj(
-                "INSERT INTO sesje (agent, sesja_id, watek_id, rola, powod, dodana_at) \
-                 VALUES (?, ?, ?, 'rozmowa', 'import', ?)",
-                &[
-                    Wartosc::Text(agent_own.clone()),
-                    Wartosc::Text(sesja_own.clone()),
-                    Wartosc::Text(wid_own.clone()),
-                    Wartosc::Real(teraz),
-                ],
-            )?;
-            Ok(true)
-        })?;
-        if !wstawiono {
-            return Ok(None);
-        }
-        self.watek_baza(&self.conn, &wid)
-    }
 }
 
 /// Weryfikacja kursora listy (po konwersji z Pythona).
@@ -3742,220 +3470,6 @@ pub fn kursor_zweryfikuj(ts: f64, id: String, strefa: i64) -> Result<(f64, Strin
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "zły kursor listy"));
     }
     Ok((ts, id, strefa))
-}
-
-/// Czy nazwa profilu pasuje do `^[a-z0-9-]+$`.
-pub(crate) fn profil_poprawny(agent: &str) -> bool {
-    !agent.is_empty()
-        && agent
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
-/// `agenci_z_fleet_json(sciezka)`: {profil: nazwa wyświetlana} z fleet.json.
-pub(crate) fn agenci_z_fleet_json_path(sciezka: &Path) -> Result<Map<String, Value>, Blad> {
-    let tekst = match fs::read_to_string(sciezka) {
-        Ok(t) => t,
-        Err(_) => return Ok(Map::new()),
-    };
-    let dane: Value = match jarvo_fundament::json::loads(&tekst) {
-        Ok(v) => v,
-        Err(_) => return Ok(Map::new()),
-    };
-    let Value::Object(mapa) = dane else {
-        return Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute 'get'", typ_json(&dane)),
-        ));
-    };
-    let pusta = Value::Array(Vec::new());
-    let agenci = mapa.get("agents").unwrap_or(&pusta);
-    let lista: Vec<&Value> = match agenci {
-        Value::Array(a) => a.iter().collect(),
-        Value::Object(_) | Value::String(_) => Vec::new(),
-        inne => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("'{}' object is not iterable", typ_json(inne)),
-            ));
-        }
-    };
-    let mut out = Map::new();
-    for a in lista {
-        let Value::Object(obj) = a else {
-            continue;
-        };
-        let Some(name) = obj.get("name") else {
-            continue;
-        };
-        if !value_prawdziwa(name) {
-            continue;
-        }
-        let klucz = tekst_pythona(name);
-        let wartosc = obj
-            .get("short")
-            .filter(|v| value_prawdziwa(v))
-            .or_else(|| obj.get("title").filter(|v| value_prawdziwa(v)))
-            .unwrap_or(name)
-            .clone();
-        out.insert(klucz, wartosc);
-    }
-    Ok(out)
-}
-
-/// `_sesja_w_profilu(state_db, sesja_id)`: tylko odczyt, limit 2 s, czekanie przerywalne.
-pub(crate) fn sesja_w_profilu<O: Otoczenie>(
-    sciezka: &Path,
-    sesja_id: &str,
-    k: &mut Kontekst<'_, O>,
-) -> Result<Option<SesjaWProfilu>, O::Blad> {
-    if !sciezka.is_file() {
-        return Ok(None);
-    }
-    let sciezka = system::pathlib(sciezka.as_os_str());
-    let mut czekanie = |sekundy: Option<f64>| -> Result<(), O::Blad> {
-        if let Some(s) = sekundy {
-            sen_z_przerwaniem(s, k.przerwanie).map_err(O::Blad::from)?;
-        } else {
-            (k.przerwanie)().map_err(|e| O::Blad::from(Blad::bez_sciezki(e)))?;
-        }
-        Ok(())
-    };
-    let wynik = sqlite::odczyt(&sciezka, Duration::from_secs(2), &mut czekanie, |conn| {
-        let aktywnosc = {
-            let mut stmt = conn.prepare("SELECT COALESCE(last_activity_at, started_at) FROM sessions WHERE id = ?")?;
-            let mut wiersze = stmt.query([sesja_id])?;
-            let Some(wiersz) = wiersze.next()? else {
-                return Ok(None);
-            };
-            ref_do_wartosci(wiersz.get_ref(0)?)
-        };
-        let uzytkownika = {
-            let mut stmt = conn.prepare("SELECT count(*) FROM messages WHERE session_id = ? AND role = 'user'")?;
-            stmt.query_row([sesja_id], |r| r.get(0))?
-        };
-        Ok(Some((aktywnosc, uzytkownika)))
-    })?;
-    let Some((aktywnosc, uzytkownika)) = wynik.flatten() else {
-        return Ok(None);
-    };
-    let aktywnosc_at = wartosc_float(&aktywnosc).map_err(O::Blad::from)?;
-    Ok(Some(SesjaWProfilu {
-        aktywnosc_at,
-        uzytkownika,
-    }))
-}
-
-fn czy_pod_katalogiem(root: &Path, p: &Path) -> bool {
-    let mut q = p.parent();
-    while let Some(d) = q {
-        if d == root {
-            return true;
-        }
-        q = d.parent();
-    }
-    false
-}
-
-/// `migruj_hq_sessions`: stare rozmowy Bazy jako wątki `import` (idempotentnie per sesja).
-pub(crate) fn migruj_hq_sessions<B, O, Flog, Fzal>(
-    db: &Rozmowy<B>,
-    k: &mut Kontekst<'_, O>,
-    plik: &Path,
-    profile_root: &Path,
-    agenci: &HashMap<String, String>,
-    log: &mut Flog,
-    zaloguj_raz: &mut Fzal,
-) -> Result<Map<String, Value>, O::Blad>
-where
-    B: Baza,
-    O: Otoczenie<Baza = B, Blad = B::Blad>,
-    Flog: FnMut(&str) -> Result<(), O::Blad>,
-    Fzal: FnMut(&str) -> Result<bool, O::Blad>,
-{
-    let mut wynik = Map::new();
-    wynik.insert("zaimportowane".to_owned(), Value::Array(Vec::new()));
-    wynik.insert("pominiete".to_owned(), Value::Object(Map::new()));
-    let tekst = match fs::read_to_string(plik) {
-        Ok(t) => t,
-        Err(_) => return Ok(wynik),
-    };
-    let dane: Value = match jarvo_fundament::json::loads(&tekst) {
-        Ok(v) => v,
-        Err(_) => return Ok(wynik),
-    };
-    let Value::Object(mapa) = dane else {
-        return Ok(wynik);
-    };
-    let mut wpisy: Vec<(String, Value)> = mapa.into_iter().collect();
-    wpisy.sort_by(|a, b| a.0.cmp(&b.0));
-    let root = system::realpath(profile_root.as_os_str()).map_err(|e| O::Blad::from(Blad::systemu(e, profile_root)))?;
-    let root = system::pathlib(root.as_os_str());
-    let mut zaimportowane: Vec<Value> = Vec::new();
-    let mut pominiete = Map::new();
-    for (agent, sid_val) in wpisy {
-        let sid = system::py_strip(&tekst_z_value(&sid_val)).to_owned();
-        if sid.is_empty() || sid == "None" {
-            pominiete.insert(agent, Value::String("brak_sesji".to_owned()));
-            continue;
-        }
-        if !profil_poprawny(&agent) || !agenci.contains_key(&agent) {
-            pominiete.insert(agent.clone(), Value::String("nieznany_agent".to_owned()));
-            if zaloguj_raz(&agent)? {
-                log(&format!(
-                    "jarvo-hq: import hq-sessions.json pomija agenta spoza floty {}",
-                    system::repr_napisu(&agent)
-                ))?;
-            }
-            continue;
-        }
-        let juz = db.z_odczyt(k, |_, baza| {
-            let w = db.watek_sesji(baza, &agent, &sid)?;
-            if w.is_some() {
-                return Ok(true);
-            }
-            let sesje = db.sesje_czlonkow(baza, Some(&agent), false)?;
-            Ok(sesje
-                .iter()
-                .any(|s| matches!(s.get("sesja_id"), Some(Value::String(x)) if x == &sid)))
-        })?;
-        if juz {
-            pominiete.insert(agent, Value::String("juz_zaimportowana".to_owned()));
-            continue;
-        }
-        let katalog_plik = root.join(&agent).join("state.db");
-        let state_db =
-            system::realpath(katalog_plik.as_os_str()).map_err(|e| O::Blad::from(Blad::systemu(e, &katalog_plik)))?;
-        let state_db = system::pathlib(state_db.as_os_str());
-        if !czy_pod_katalogiem(&root, &state_db) {
-            pominiete.insert(agent, Value::String("zla_sciezka".to_owned()));
-            continue;
-        }
-        let sesja = sesja_w_profilu(&state_db, &sid, k)?;
-        let Some(sesja) = sesja else {
-            pominiete.insert(agent, Value::String("pusta_sesja".to_owned()));
-            continue;
-        };
-        if sesja.uzytkownika == 0 {
-            pominiete.insert(agent, Value::String("pusta_sesja".to_owned()));
-            continue;
-        }
-        let nazwa = agenci.get(&agent).cloned().unwrap_or_default();
-        let tytul = format!("Rozmowa z {nazwa} (Baza)");
-        let watek = db.importuj_sesje(k, &agent, &sid, &tytul, sesja.aktywnosc_at)?;
-        match watek {
-            None => {
-                pominiete.insert(agent, Value::String("juz_zaimportowana".to_owned()));
-            }
-            Some(w) => {
-                let id = klucz_tekst(w.get("id"));
-                zaimportowane.push(Value::String(id));
-            }
-        }
-    }
-    wynik.insert("zaimportowane".to_owned(), Value::Array(zaimportowane));
-    wynik.insert("pominiete".to_owned(), Value::Object(pominiete));
-    Ok(wynik)
 }
 
 /// Wynik polecenia `execute` (kursor Pythona): kolumny, wiersze i `rowcount`.
@@ -4034,13 +3548,6 @@ impl BazaSqlite {
         Ok(BazaSqlite {
             conn: Arc::new(Mutex::new(Some(Connection::open(sciezka)?))),
         })
-    }
-
-    /// Adapter na istniejącym połączeniu.
-    pub(crate) fn z_polaczenia(conn: Connection) -> Self {
-        BazaSqlite {
-            conn: Arc::new(Mutex::new(Some(conn))),
-        }
     }
 
     fn z_sql(w: &Wartosc) -> SqlValue {
@@ -4150,7 +3657,6 @@ impl Baza for BazaSqlite {
 
 #[cfg(test)]
 mod testy {
-    use std::collections::HashSet;
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -4333,8 +3839,6 @@ mod testy {
         assert_eq!(kursor_zweryfikuj(1.0, "w_1".into(), 1).unwrap(), (1.0, "w_1".into(), 1));
         assert!(kursor_zweryfikuj(1.0, "".into(), 0).is_err());
         assert!(kursor_zweryfikuj(1.0, "w".into(), 2).is_err());
-        assert!(profil_poprawny("test-e2e-a"));
-        assert!(!profil_poprawny("../zly"));
         let nid = nowe_id("w", 1000.0, "deadbeef");
         assert!(nid.starts_with("w_") && nid.len() == 23 && nid.ends_with("deadbeef"));
         assert_eq!(
@@ -4682,151 +4186,6 @@ mod testy {
     }
 
     #[test]
-    fn import_sesji_i_fleet_json() {
-        let dir = katalog("import");
-        let mut ot = OtoczenieTest::nowy();
-        let db = nowa_baza(&dir, &mut ot);
-        let profile_roboczy = dir.join("profiles");
-        fs::create_dir_all(profile_roboczy.join("test-e2e-a")).unwrap();
-        fs::create_dir_all(profile_roboczy.join("test-e2e-b")).unwrap();
-        let profile = system::realpath(profile_roboczy.as_os_str()).unwrap();
-        let stan_a = Connection::open(profile.join("test-e2e-a").join("state.db")).unwrap();
-        stan_a
-            .execute_batch(
-                "CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL, last_activity_at REAL);
-                 CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT);
-                 INSERT INTO sessions VALUES ('sa', 100.0, 2000.0);
-                 INSERT INTO messages VALUES ('sa', 'user', 'Cześć z Bazy');",
-            )
-            .unwrap();
-        let stan_b = Connection::open(profile.join("test-e2e-b").join("state.db")).unwrap();
-        stan_b
-            .execute_batch(
-                "CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL, last_activity_at REAL);
-                 CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT);
-                 INSERT INTO sessions VALUES ('s-pusta', 100.0, 100.0);",
-            )
-            .unwrap();
-        let plik = dir.join("hq-sessions.json");
-        fs::write(
-            &plik,
-            json!({
-                "test-e2e-a": "sa",
-                "test-e2e-b": "s-pusta",
-                "test-e2e-c": "x",
-                "jarvo": "None",
-                "jarvo-web": "",
-                "../zly": "sa",
-                "test-e2e-d": "s-nie-ma"
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let agenci: HashMap<String, String> = [
-            ("test-e2e-a".to_owned(), "Test A".to_owned()),
-            ("test-e2e-b".to_owned(), "Test B".to_owned()),
-            ("jarvo".to_owned(), "Jarvo".to_owned()),
-            ("jarvo-web".to_owned(), "Web".to_owned()),
-            ("test-e2e-d".to_owned(), "Test D".to_owned()),
-        ]
-        .into_iter()
-        .collect();
-        let mut logi: Vec<String> = Vec::new();
-        let mut log_cb = |tekst: &str| -> Result<(), BladSqlite> {
-            logi.push(tekst.to_owned());
-            Ok(())
-        };
-        let mut zalogowani: HashSet<String> = HashSet::new();
-        let mut zal_cb = |agent: &str| -> Result<bool, BladSqlite> { Ok(zalogowani.insert(agent.to_owned())) };
-        let wynik = z_ot!(&mut ot, |k| migruj_hq_sessions(
-            &db,
-            k,
-            &plik,
-            &profile_roboczy,
-            &agenci,
-            &mut log_cb,
-            &mut zal_cb
-        ))
-        .unwrap();
-        assert_eq!(wynik["zaimportowane"].as_array().unwrap().len(), 1);
-        assert_eq!(wynik["pominiete"]["test-e2e-b"], json!("pusta_sesja"));
-        assert_eq!(wynik["pominiete"]["test-e2e-c"], json!("nieznany_agent"));
-        assert_eq!(wynik["pominiete"]["jarvo"], json!("brak_sesji"));
-        assert_eq!(wynik["pominiete"]["test-e2e-d"], json!("pusta_sesja"));
-        assert_eq!(logi.len(), 2);
-        let wid = wynik["zaimportowane"][0].as_str().unwrap();
-        let w = db.watek(db.polaczenie(), wid).unwrap().unwrap();
-        assert_eq!(w["rodzaj"], json!("import"));
-        assert_eq!(w["tytul"], json!("Rozmowa z Test A (Baza)"));
-        assert_eq!(w["aktywnosc_at"], json!(2000.0));
-        assert_eq!(w["czlonkowie"], json!(["test-e2e-a"]));
-        assert_eq!(
-            db.czlonek(db.polaczenie(), wid, "test-e2e-a", "rozmowa")
-                .unwrap()
-                .unwrap()["sesja_tip"],
-            json!("sa")
-        );
-        let mut log2 = |_t: &str| -> Result<(), BladSqlite> { Ok(()) };
-        let mut zal2 = |_a: &str| -> Result<bool, BladSqlite> { Ok(false) };
-        let wynik2 = z_ot!(&mut ot, |k| migruj_hq_sessions(
-            &db,
-            k,
-            &plik,
-            &profile_roboczy,
-            &agenci,
-            &mut log2,
-            &mut zal2
-        ))
-        .unwrap();
-        assert!(wynik2["zaimportowane"].as_array().unwrap().is_empty());
-        assert_eq!(wynik2["pominiete"]["test-e2e-a"], json!("juz_zaimportowana"));
-        let pusty = z_ot!(&mut ot, |k| migruj_hq_sessions(
-            &db,
-            k,
-            &dir.join("nie-ma.json"),
-            &profile_roboczy,
-            &HashMap::new(),
-            &mut log2,
-            &mut zal2
-        ))
-        .unwrap();
-        assert_eq!(pusty["zaimportowane"], json!([]));
-        assert_eq!(pusty["pominiete"], json!({}));
-        let fleet = dir.join("fleet.json");
-        fs::write(
-            &fleet,
-            json!({"agents": [{"name": "test-e2e-a", "short": "Atest"}]}).to_string(),
-        )
-        .unwrap();
-        let a = agenci_z_fleet_json_path(&fleet).unwrap();
-        assert_eq!(a["test-e2e-a"], json!("Atest"));
-        let zly = dir.join("zly_fleet.json");
-        fs::write(&zly, "[1]").unwrap();
-        assert!(agenci_z_fleet_json_path(&zly).is_err());
-        let zly_state = dir.join("zly_state.db");
-        let stan_zly = Connection::open(&zly_state).unwrap();
-        stan_zly
-            .execute_batch(
-                "CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL, last_activity_at TEXT);
-                 CREATE TABLE messages (session_id TEXT, role TEXT);
-                 INSERT INTO sessions VALUES ('s-zly', 1.0, 'nie liczba');
-                 INSERT INTO messages VALUES ('s-zly', 'user');",
-            )
-            .unwrap();
-        drop(stan_zly);
-        let blad = z_ot!(&mut ot, |k| sesja_w_profilu(&zly_state, "s-zly", k)).unwrap_err();
-        assert!(matches!(
-            &blad.0,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::ZlaWartosc,
-                tekst,
-            } if tekst.contains("could not convert string to float")
-        ));
-        z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn przerwanie_czekania_i_transakcje() {
         let mutex = Mutex::new(0u8);
         let guard = mutex.lock().unwrap();
@@ -4857,22 +4216,8 @@ mod testy {
         assert!(!db.w_transakcji());
         let guard = z_ot!(&mut ot, |k| db.tx_wejscie(k)).unwrap();
         assert!(db.w_transakcji());
-        let blad = z_ot!(&mut ot, |k| db.zapis_wysylki_wejscie(k)).unwrap_err();
-        assert!(blad_tekst(blad).contains("Wysyłka"));
         z_ot!(&mut ot, |k| db.tx_wyjscie(guard, false, k)).unwrap();
         assert!(!db.w_transakcji());
-        let guard = z_ot!(&mut ot, |k| db.zapis_wysylki_wejscie(k)).unwrap();
-        z_ot!(&mut ot, |k| db.tx_wyjscie(guard, true, k)).unwrap();
-        let db_ref = &db;
-        let mut ot2 = OtoczenieTest::nowy();
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                let g = z_ot!(&mut ot2, |k| db_ref.odczyt_wejscie(k)).unwrap();
-                assert!(g.polaczenie().w_transakcji().is_ok());
-                z_ot!(&mut ot2, |k| db_ref.odczyt_wyjscie(g, true, k)).unwrap();
-            });
-        });
-        assert_eq!(db.wolne.lock().unwrap().len(), 1);
         z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
