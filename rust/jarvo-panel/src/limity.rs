@@ -800,20 +800,22 @@ fn bez_ansi(dane: &[u8]) -> String {
     system::py_split(bez.as_ref()).collect::<Vec<_>>().join(" ")
 }
 
-/// Długość najdłuższego wspólnego podciągu liter.
+/// Litery wspólnych kawałków: najdłuższy (przy remisie najwcześniejszy), potem to samo po jego lewej i prawej stronie.
 #[cfg(unix)]
-fn wspolne_litery(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut wiersz = vec![0usize; b.len() + 1];
-    for x in a.chars() {
-        let mut skos = 0;
-        for (j, y) in b.iter().enumerate() {
-            let gora = wiersz[j + 1];
-            wiersz[j + 1] = if x == *y { skos + 1 } else { gora.max(wiersz[j]) };
-            skos = gora;
+fn wspolne_litery(a: &[char], b: &[char]) -> usize {
+    let (mut od_a, mut od_b, mut ile) = (0, 0, 0);
+    for i in 0..a.len() {
+        for j in 0..b.len() {
+            let n = a[i..].iter().zip(&b[j..]).take_while(|(x, y)| x == y).count();
+            if n > ile {
+                (od_a, od_b, ile) = (i, j, n);
+            }
         }
     }
-    wiersz[b.len()]
+    if ile == 0 {
+        return 0;
+    }
+    ile + wspolne_litery(&a[..od_a], &b[..od_b]) + wspolne_litery(&a[od_a + ile..], &b[od_b + ile..])
 }
 
 /// Miesiąc z odczytu terminala, w którym mogło zabraknąć liter: pierwsze trzy litery albo najbardziej podobna nazwa.
@@ -824,13 +826,14 @@ fn miesiac(slowo: &str) -> Option<u32> {
     if let Some(i) = MIESIACE.iter().position(|m| m.starts_with(&pref)) {
         return Some(i as u32 + 1);
     }
-    let dlugosc = s.chars().count();
+    let s: Vec<char> = s.chars().collect();
     MIESIACE
         .iter()
         .enumerate()
         .map(|(i, m)| {
+            let znaki: Vec<char> = m.chars().collect();
             (
-                2.0 * wspolne_litery(m, &s) as f64 / (m.len() + dlugosc) as f64,
+                2.0 * wspolne_litery(&znaki, &s) as f64 / (znaki.len() + s.len()) as f64,
                 *m,
                 i as u32 + 1,
             )
@@ -1834,4 +1837,27 @@ async fn limity_planow(State(limity): State<Arc<Limity>>, request: Request) -> R
 pub(crate) fn router(home: PathBuf) -> Router {
     let limity = instancja(&home);
     Router::new().route("/limity", get(limity_planow)).with_state(limity)
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn miesiac_z_nazwy_bez_liter() {
+        for (i, m) in MIESIACE.iter().enumerate() {
+            assert_eq!(miesiac(m), Some(i as u32 + 1), "{m}");
+            assert_eq!(miesiac(&m.to_uppercase()[..3]), Some(i as u32 + 1), "{m}");
+        }
+        for (slowo, numer) in [
+            ("ecember", Some(12)),
+            ("Janary", Some(1)),
+            ("member", Some(11)),
+            ("peber", Some(11)),
+            ("coe", None),
+            ("xyz", None),
+        ] {
+            assert_eq!(miesiac(slowo), numer, "{slowo}");
+        }
+    }
 }
