@@ -271,20 +271,21 @@ impl Podagent {
     }
 
     /// Ostatnia odpowiedź może się zaczynać przed oknem odczytu, nawet gdy mieści się w nim wyjście z sesji.
-    fn policz_od_poczatku(&mut self, plik: &mut fs::File) -> io::Result<()> {
+    fn policz_od_poczatku(&mut self, plik: &mut fs::File, rozmiar: i64) -> io::Result<()> {
         plik.rewind()?;
         let mut calosc = Podagent::nowy(String::new(), String::new());
         calosc.konce_od = self.konce_od;
-        let mut dane = BufReader::with_capacity(1 << 16, plik.take(self.bajt.max(0) as u64));
+        let mut dane = BufReader::with_capacity(1 << 16, plik.take(rozmiar as u64));
         let mut ln = Vec::new();
         while dane.read_until(b'\n', &mut ln)? > 0 {
-            calosc.linia(ln.strip_suffix(b"\n").unwrap_or(&ln), self.ruch);
+            let Some(wpis) = ln.strip_suffix(b"\n") else { break };
+            calosc.linia(wpis, self.ruch);
+            calosc.bajt += ln.len() as i64;
             ln.clear();
         }
         if dane.get_ref().limit() != 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        calosc.bajt = self.bajt;
         calosc.ruch = self.ruch;
         *self = calosc;
         Ok(())
@@ -981,7 +982,7 @@ fn odswiez_plik(p: &mut Podagent, info: InfoPliku) -> io::Result<Option<bool>> {
         nowy.konce_od = p.konce_od;
         czytaj_podagenta(&mut nowy, &mut plik, info)?;
         if !nowy.policzone && (matches!(nowy.stan.as_deref(), None | Some("pracuje")) || nowy.ruch > nowy.konce_od) {
-            nowy.policz_od_poczatku(&mut plik)?;
+            nowy.policz_od_poczatku(&mut plik, syg.rozmiar)?;
         }
         if !nowy.glowa && nowy.stan.is_some() {
             glowa_podagenta(&mut nowy, &mut plik)?;
@@ -1014,18 +1015,14 @@ fn czytaj_podagenta(p: &mut Podagent, plik: &mut fs::File, info: InfoPliku) -> i
     for ln in wpisy {
         p.linia(&ln, p.ruch);
     }
-    if ile > 0 {
-        p.bajt = (start + ile) as i64;
-    } else if p.bajt < 0 {
-        p.bajt = rozmiar as i64;
-    }
+    p.bajt = (start + ile) as i64;
     Ok(())
 }
 
 fn glowa_podagenta(p: &mut Podagent, plik: &mut fs::File) -> io::Result<()> {
     plik.rewind()?;
     let mut dane = Vec::new();
-    plik.take(GLOWA as u64).read_to_end(&mut dane)?;
+    plik.take((p.bajt as u64).min(GLOWA as u64)).read_to_end(&mut dane)?;
     p.glowa = true;
     let czesci: Vec<&[u8]> = if dane.len() == GLOWA {
         let mut podzielone: Vec<&[u8]> = dane.split(|&b| b == b'\n').collect();
@@ -2371,6 +2368,39 @@ mod testy {
         );
         assert!(k.tik(t));
         assert_eq!(k.lista()[0].stan.as_deref(), Some("gotowe"));
+    }
+
+    #[test]
+    fn pierwszy_wpis_czeka_na_koniec_linii() {
+        let katalog = TempKatalog::nowy("fragment");
+        let plik = katalog.sciezka.join("Raport.jsonl");
+        let mut p = Podagent::nowy("Raport".into(), plik.to_string_lossy().into_owned());
+        p.konce_od = 0.0;
+        let wpis = r#"{"type":"session","timestamp":"2026-11-28T21:06:40.000Z"}"#;
+        fs::write(&plik, &wpis[..10]).unwrap();
+        odswiez(&mut p).unwrap();
+        assert!(p.stan.is_none());
+        dopisz(&plik, &wpis[10..]);
+        odswiez(&mut p).unwrap();
+        assert_eq!(p.stan.as_deref(), Some("pracuje"));
+        assert!(p.od.is_some());
+
+        for rozmiar in [0, OKNO_START, OKNO_MAKS] {
+            let nowy = katalog.sciezka.join("nowy");
+            let wiersz = format!(
+                r#"{{"type":"message","message":{{"role":"assistant","stopReason":"stop","usage":{{"output":7}},"dane":"{}"}}}}"#,
+                "x".repeat(rozmiar)
+            );
+            fs::write(&nowy, wiersz).unwrap();
+            fs::rename(nowy, &plik).unwrap();
+            odswiez(&mut p).unwrap();
+            assert!(p.konce.is_empty() && p.stan.is_none(), "{rozmiar}");
+            dopisz(&plik, "");
+            odswiez(&mut p).unwrap();
+            assert_eq!(p.stan.as_deref(), Some("gotowe"), "{rozmiar}");
+            assert_eq!(p.konce.len(), 1);
+            assert_eq!(p.zuzycie.wyjscie, 7);
+        }
     }
 
     #[test]

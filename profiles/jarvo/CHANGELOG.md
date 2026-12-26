@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Panel nie pomija początku pracy pomocnika, gdy pierwszy wpis sesji zapisuje się w kilku częściach.
+
 - Po chwilowym błędzie odczytu panel ponownie sprawdza wynik pracy pomocnika, nawet jeśli pomocnik już nic nie dopisze.
 
 - Po ponownym otwarciu panelu widać wynik pracy pomocnika także wtedy, gdy przed zamknięciem sesji oddał bardzo długą odpowiedź.
