@@ -1174,7 +1174,7 @@ pub fn wypiecz_looki(kat: &Path, ctx: &Kontekst) -> Result<Vec<PathBuf>, BladSkr
     let mut pliki: Vec<PathBuf> = Vec::new();
     for e in rd.flatten() {
         let p = e.path();
-        if p.extension().and_then(|s| s.to_str()) == Some("json") {
+        if p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json") {
             pliki.push(p);
         }
     }
@@ -1223,7 +1223,7 @@ pub fn wypiecz_looki(kat: &Path, ctx: &Kontekst) -> Result<Vec<PathBuf>, BladSkr
         let cube = p.with_extension("cube");
         let tytul = py::stem_pythona(&p);
         let tekst_cube = kolor_cube_tekst(&lut, KOLOR_LUT_N, &tytul);
-        przenosne::zapisz_platformowo(&cube, &tekst_cube)?;
+        przenosne::zapisz_tekst(&cube, &tekst_cube, None)?;
         out.push(cube);
     }
     Ok(out)
