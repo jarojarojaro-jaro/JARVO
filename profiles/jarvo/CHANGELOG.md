@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Pilny krok wraca na listę, nawet jeśli wcześniej zamknąłeś inną sprawę o tej nazwie albo pierwszy krok tego samego polecenia jest już na liście.
+
 - Aktualizacje rozróżniają konkursy także wtedy, gdy w obu nazwach występuje „Challenge” albo oba terminy przypadają w tym samym miesiącu.
 
 - Gdy agent kończy sprawę, pozostałe pytania na tej samej karcie, w tym prośby o zgodę na płatność, nadal czekają na Twoją odpowiedź.

@@ -1071,9 +1071,16 @@ impl Archiwum {
                 if !matches!(los.stan, LosZlecenia::Wlasciciel | LosZlecenia::NieWyszlo)
                     || !pilne
                     || praca["stan"] != "gotowe"
-                    || znane
-                        .iter()
-                        .any(|(s, _)| red::na_karcie(&s.karta, &z.pytanie, &imiona).is_some())
+                    || znane.iter().any(|(s, _)| {
+                        s.karta.profil == z.profil
+                            && (s.karta.rodzaj == "decyzja"
+                                || (s.karta.rodzaj == "zepsute" && los.stan == LosZlecenia::NieWyszlo))
+                            && (s.zmieniona >= z.wyslane
+                                || matches!(red::miejsce(s, teraz), Miejsce::Wierzch | Miejsce::Dawno | Miejsce::Odlozone))
+                            // Inny krok tego polecenia mógł wejść w okno siedmiu dni wcześniej.
+                            && !karty.iter().any(|((klucz, _), id)| *id == s.id && *klucz == z.klucz)
+                            && red::na_karcie(&s.karta, &z.pytanie, &imiona).is_some()
+                    })
                 {
                     continue;
                 }
@@ -2325,6 +2332,75 @@ mod testy {
 
     const AI4LIFE: &str = "AI4Life: wypełniłem formularz, ale wysłanie zatrzymała reCAPTCHA, termin 26.12 17:59.\n\n\
         To jedyny krok, który wymaga Twojego kliknięcia.";
+
+    #[test]
+    fn stara_sprawa_nie_zaslania_nowego_kroku_wlasciciela() {
+        for (rodzaj, profil, kiedy, nowa) in [
+            ("gotowe", "jarvo-hacker", -3.0 * DZIEN_S, true),
+            ("decyzja", "jarvo-hacker", -3.0 * DZIEN_S, true),
+            ("wiedz", "jarvo-hacker", -30.0, true),
+            ("decyzja", "jarvo-web", -30.0, true),
+            ("decyzja", "jarvo-hacker", -30.0, false),
+        ] {
+            let p = Proba::nowa();
+            let t = o(&p, 9.0);
+            let q = "Czy wysłać formularz AI4Life?";
+            let mut s = wiadomosc(1, rodzaj, t + kiedy);
+            s.karta.profil = profil.into();
+            s.karta.tytul.pl = "Wysyłka formularza AI4Life".into();
+            if rodzaj == "decyzja" {
+                s.karta.pytania.push(red::Pytanie {
+                    t: Tekst {
+                        pl: q.into(),
+                        en: "Submit AI4Life?".into(),
+                    },
+                    odp: Some("tak".into()),
+                    ..Default::default()
+                });
+            }
+            s.stan = Stan::Zalatwiona;
+            p.zapisz(&s);
+            polecenie(
+                &p,
+                "akt-1",
+                "jarvo-hacker",
+                &[q],
+                t - 600.0,
+                "WYNIK 1: czeka na właściciela | kliknij obrazki | 2026-12-27 16:59",
+            );
+            assert_eq!(p.a.karty_z_wynikow().unwrap(), nowa, "{rodzaj} {profil} {kiedy}");
+            if nowa {
+                let k = &p.grupa("wierzch")[0];
+                assert_eq!(k["rodzaj"], "decyzja");
+                p.odpowiedz(k["id"].as_i64().unwrap(), 0, "nie", json!("karta-0001"));
+                assert!(!p.a.karty_z_wynikow().unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn drugie_pytanie_wraca_gdy_zbliza_sie_jego_termin() {
+        let p = Proba::nowa();
+        let t = o(&p, 9.0);
+        polecenie(
+            &p,
+            "akt-1",
+            "jarvo-hacker",
+            &["Czy zrobić plan AI4Life?", "Czy wysłać plan AI4Life?"],
+            t - 600.0,
+            "AI4Life: dwa kroki.\nWYNIK 1: czeka na właściciela | potwierdź konto | 2026-12-29 12:00\n\
+             WYNIK 2: czeka na właściciela | kliknij obrazki | 2027-01-01 08:00",
+        );
+        assert!(p.a.karty_z_wynikow().unwrap());
+        assert_eq!(p.sprawa(1).karta.pytania.len(), 1);
+        assert!(!p.a.karty_z_wynikow().unwrap());
+        o(&p, 57.0);
+        assert!(p.a.karty_z_wynikow().unwrap());
+        let karty = p.grupa("wierzch");
+        let pytania = karty.iter().flat_map(|k| k["pytania"].as_array().unwrap());
+        assert_eq!(pytania.count(), 2);
+        assert!(!p.a.karty_z_wynikow().unwrap());
+    }
 
     #[test]
     fn sprawa_ktorej_agent_nie_skonczyl_wraca_jako_karta_z_terminem() {
