@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Poranny brief z Jarvem i gazetą nie znika o północy: nieprzejrzany czeka w Aktualizacjach do rana, aż ułoży się nowy.
 - Lista Aktualizacji na szerokim ekranie stoi na środku z marginesem, a nie przy lewej krawędzi.
 - Aktualizacje nie pokazują już końców prac pomocników Operatora i Kernela („audyt gotowy”, „poprawki gotowe”): zostają raporty rutyn, pytania agentów i skończone zadania floty.
 - Za duży plik panelu nie zatrzymuje już budowy ani instalacji: budowa wypisuje ostrzeżenie z rozmiarem.

@@ -86,13 +86,23 @@ impl Archiwum {
         Ok(brak)
     }
 
-    /// Brief dla widoku: `null`, gdy na dziś jeszcze nie jest gotowy. Rozpoczęty wraca taki, jaki był.
+    /// Brief dla widoku. Zanim ułoży się dzisiejszy, czeka wczorajszy: właściciel, który wchodzi po północy, nie traci
+    /// o 00:00 briefu, którego nie przeszedł. `null` dopiero wtedy, gdy nie ma ani dzisiejszego, ani wczorajszego.
     pub(super) fn brief(
         &self,
         db: &Connection,
         wszystkie: &[(Sprawa, f64)],
         teraz: f64,
     ) -> Result<Value, BladArchiwum> {
+        let dzisiejszy = self.brief_dnia(db, wszystkie, teraz)?;
+        if !dzisiejszy.is_null() {
+            return Ok(dzisiejszy);
+        }
+        self.brief_dnia(db, wszystkie, granice_dnia(teraz).0 - 1.0)
+    }
+
+    /// Brief dnia, w którym leży `teraz`: `null`, gdy na ten dzień jeszcze nie jest gotowy. Rozpoczęty wraca taki, jaki był.
+    fn brief_dnia(&self, db: &Connection, wszystkie: &[(Sprawa, f64)], teraz: f64) -> Result<Value, BladArchiwum> {
         let dzis = dzien_iso(teraz);
         if let Some(mut b) = stan(db, "brief")?.filter(|b| b["dzien"] == json!(dzis)) {
             // skład jest stały, ale główny brief mógł przyjść albo dostać lepsze słowa po „Zaczynamy”
@@ -469,6 +479,38 @@ mod testy {
         assert!(p.a.uloz_glowny(&mut dobry).unwrap());
         assert_eq!(glowny()["zdania"][0]["en"], "Agents finished 74 tasks.");
         assert!(!p.a.uloz_glowny(&mut dobry).unwrap(), "raz na raport");
+    }
+
+    /// JARO 26.12 00:56 („nie ma tej gazety”): o północy brief znikał do ósmej, także nieprzejrzany.
+    #[test]
+    fn po_polnocy_czeka_wczorajszy_brief_az_ulozy_sie_dzisiejszy() {
+        let p = Proba::nowa();
+        let t = o(&p, 8.5);
+        p.wpis(
+            "w1",
+            t - 60.0,
+            "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+            false,
+        );
+        p.a.redaguj(t, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+        let brief = || p.a.aktualizacje().unwrap()["brief"].clone();
+        let wczoraj = brief()["dzien"].clone();
+        assert!(wczoraj.is_string());
+        o(&p, 25.0);
+        let noca = brief();
+        assert_eq!(
+            (&noca["dzien"], noca["ekrany"][0]["profil"].as_str(), noca["koniec"].is_null()),
+            (&wczoraj, Some("jarvo-hacker"), true),
+            "o 1:00 czeka wczorajszy, nieprzejrzany"
+        );
+        assert!(p.a.krok_briefu(0, true).unwrap(), "da się go przejść po północy");
+        assert_eq!((&brief()["dzien"], brief()["koniec"].is_null()), (&wczoraj, false));
+        let t = o(&p, 32.5);
+        p.wpis("w2", t - 60.0, "Wszystko działa.", false);
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        let rano = brief();
+        assert_ne!(rano["dzien"], wczoraj, "o 8:30 jest już dzisiejszy");
+        assert!(rano["koniec"].is_null());
     }
 
     #[test]
