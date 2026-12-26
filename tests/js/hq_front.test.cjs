@@ -2721,7 +2721,7 @@ test("aplikacje: wpis „rozmowa” idzie wiadomością do stałej rozmowy agent
   ASYNC.push(M.aplDoRozmowy({ rozmowcy, agent: "jarvo-workout", tekst: "x", wyslij: async () => null }).then((cel) => assert.strictEqual(cel, null)));
 });
 test("aplikacje: każdy typ sekcji z serwera ma komponent (typ akcje rysuje AplAkcje)", () => {
-  const rs = fs.readFileSync(path.join(__dirname, "..", "..", "rust", "jarvo-panel", "src", "aplikacje.rs"), "utf8");
+  const rs = fs.readFileSync(path.join(__dirname, "..", "..", "rust", "jarvo-logika-panelu", "src", "hq_aplikacje.rs"), "utf8");
   const typy = /const TYPY: [^=]*= \[([^\]]*)\]/.exec(rs)[1].match(/"([a-z_]+)"/g).map((x) => x.slice(1, -1));
   eq(typy.filter((t) => t !== "akcje" && !M.APL_KOMPONENTY[t]), []);
   eq(Object.keys(M.APL_KOMPONENTY).filter((t) => !typy.includes(t)), []);
