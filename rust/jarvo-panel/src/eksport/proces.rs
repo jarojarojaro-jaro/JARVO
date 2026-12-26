@@ -3,9 +3,7 @@
 //! procesów (grupa procesów na POSIX, Job Object z KILL_ON_JOB_CLOSE na Windows).
 
 pub use crate::kolor::proces::katalog_wtyczki;
-use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read};
-use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -13,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use jarvo_fundament::limit_czasu;
 use jarvo_fundament::proces as fundament_proces;
-use jarvo_fundament::przenosne;
 use jarvo_fundament::system;
 
 // SAFETY: `killpg` jest funkcją libc na każdym systemie POSIX (SIGKILL ma numer 9).
@@ -351,27 +348,4 @@ pub fn uruchom_capture(argv: &[String], timeout: Option<f64>) -> Result<(i32, Ve
 
 pub fn zabij_drzewo(p: &Arc<Proces>) {
     p.zabij();
-}
-
-// ------------------------------------------------------------------ narzędzia i skrypty profilu
-
-pub fn var_os_niepuste(nazwa: &str) -> Option<OsString> {
-    std::env::var_os(nazwa).filter(|v| !v.is_empty())
-}
-
-/// `shutil.which` z `przenosne.program` (także `NoDefaultCurrentDirectoryInExePath` i PATHEXT na Windows).
-pub fn program(nazwa: &str) -> Option<String> {
-    przenosne::program(OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned())
-}
-
-/// `edytor.stt_bin`: `JARVO_STT_BIN`, gdy wskazuje istniejący plik, inaczej `jarvo-stt` z PATH.
-pub fn stt_bin() -> Option<String> {
-    if let Some(env) = var_os_niepuste("JARVO_STT_BIN") {
-        return if Path::new(env.as_os_str()).exists() {
-            Some(env.to_string_lossy().into_owned())
-        } else {
-            None
-        };
-    }
-    program("jarvo-stt")
 }

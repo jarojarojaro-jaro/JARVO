@@ -1,0 +1,6 @@
+{
+  "bez efektów": "POST /edit/efekt -> 503 {\"detail\":\"Dodatek earshot nie jest zainstalowany w tej instalacji (zainstaluj: jarvo skrypt narzedzia instaluj earshot)\"}\n",
+  "efekty": "POST /edit/efekt -> 400 {\"detail\":\"Nieznany rodzaj efektu\"}\n",
+  "klucz": "GET /edit/klucz -> 200 {\"krok\":0.05,\"db\":[]}\n-nostdin\n-hide_banner\n-loglevel\nerror\n-i\nDOM/jarvo/workspaces/film/a.mp4\n-vn\n-map\n0:a:0\n-af\naformat=channel_layouts=stereo,aresample=16000,highpass=f=120,lowpass=f=5000,pan=mono|c0=0.5*c0+0.5*c1,asetnsamples=n=800:p=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-\n-f\nnull\n-\n--\nstt\nDOM/jarvo/workspaces/film/a.mp4\n--mowa\n-\n--od\n0\n--do\n60",
+  "rola": "GET /edit/rola -> 200 {\"rola\":\"mowa\",\"czesc\":0.9}\n"
+}

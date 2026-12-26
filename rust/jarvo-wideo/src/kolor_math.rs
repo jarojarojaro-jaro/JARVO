@@ -16,13 +16,14 @@ use jarvo_narzedzia::profiles_eksperyment::parsuj_json;
 use serde_json::{Map, Value};
 
 use super::py::{self, max_f64, min_f64, round_f64, round_int};
-use super::{Stan, proces, tor};
+use super::{proces, tor};
 use crate::bledy::{BladSkryptu, traceback};
+use crate::edytor::{Kontekst, kolor_cube_tekst};
 
 pub(crate) mod twarze;
 
-pub(crate) const BOK: i64 = 480;
-pub(crate) const KLATEK: usize = 6;
+pub const BOK: i64 = 480;
+pub const KLATEK: usize = 6;
 const EV_MAX: f64 = 0.7;
 const SRODEK_MIN: f64 = 0.75;
 const ZYSK_MAX: f64 = 0.15;
@@ -44,10 +45,30 @@ fn f64_value(x: f64) -> Value {
     serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
-pub(crate) type Twarze = Vec<Vec<[f64; 4]>>;
+/// Progi oceny koloru dla wskaźników w edytorze filmu.
+pub fn progi() -> Value {
+    let para = |(a, b): (f64, f64)| Value::Array(vec![f64_value(a), f64_value(b)]);
+    let mut m = Map::new();
+    m.insert("przepalenia".to_owned(), f64_value(2.0));
+    m.insert("czernie".to_owned(), f64_value(5.0));
+    m.insert("jasnosc".to_owned(), para(P_JASNOSC));
+    m.insert("noc".to_owned(), para(P_NOC));
+    m.insert("noc_jasnosc".to_owned(), para(P_NOC_JASNOSC));
+    m.insert("twarz".to_owned(), para(P_TWARZ));
+    m.insert("kontrast".to_owned(), para(P_KONTRAST));
+    m.insert("dominanta".to_owned(), f64_value(P_DOMINANTA));
+    m.insert("nasycenie".to_owned(), para(P_NASYCENIE));
+    m.insert("kolec".to_owned(), f64_value(P_KOLEC));
+    m.insert("skora_odcien".to_owned(), para(P_SKORA_ODCIEN));
+    m.insert("skok_jasnosci".to_owned(), f64_value(0.12));
+    m.insert("skok_barwy".to_owned(), f64_value(6.0));
+    Value::Object(m)
+}
+
+pub type Twarze = Vec<Vec<[f64; 4]>>;
 
 #[derive(Clone, Debug)]
-pub(crate) struct Pomiar {
+pub struct Pomiar {
     pub(crate) jasnosc: f64,
     pub(crate) p10: f64,
     pub(crate) p90: f64,
@@ -65,7 +86,7 @@ pub(crate) struct Pomiar {
 }
 
 impl Pomiar {
-    pub(crate) fn to_value(&self) -> Value {
+    pub fn to_value(&self) -> Value {
         let mut m = Map::new();
         m.insert("jasnosc".to_owned(), f64_value(self.jasnosc));
         m.insert("p10".to_owned(), f64_value(self.p10));
@@ -92,11 +113,11 @@ impl Pomiar {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Info {
-    pub(crate) duration: f64,
-    pub(crate) w: i64,
-    pub(crate) h: i64,
-    pub(crate) sdr: String,
+pub struct Info {
+    pub duration: f64,
+    pub w: i64,
+    pub h: i64,
+    pub sdr: String,
 }
 
 fn blad_ff(e: Blad) -> BladSkryptu {
@@ -109,9 +130,9 @@ fn blad_ff(e: Blad) -> BladSkryptu {
     }
 }
 
-pub(crate) fn info(stan: &Stan, src: &Path) -> Result<Info, BladSkryptu> {
+pub(crate) fn info(src: &Path) -> Result<Info, BladSkryptu> {
     let v = if src.is_file() {
-        super::probe_cache(stan, src)?
+        crate::util::probe_json(src)
     } else {
         Value::Null
     };
@@ -149,7 +170,7 @@ pub(crate) fn rozmiar(w: i64, h: i64, bok: i64) -> (usize, usize) {
     (wl_even(w as f64 * k) as usize, wl_even(h as f64 * k) as usize)
 }
 
-pub(crate) fn chwile(info: &Info, od: Option<f64>, do_: Option<f64>, n: i64) -> Vec<f64> {
+pub fn chwile(info: &Info, od: Option<f64>, do_: Option<f64>, n: i64) -> Vec<f64> {
     let dur = info.duration;
     let a = max_f64(0.0, od.unwrap_or(0.0));
     let b = match do_ {
@@ -166,7 +187,7 @@ pub(crate) fn chwile(info: &Info, od: Option<f64>, do_: Option<f64>, n: i64) -> 
 
 pub(crate) fn klatka_rgb(
     ffmpeg: &OsStr,
-    plugin_dir: &Path,
+    ctx: &Kontekst,
     src: &Path,
     info: &Info,
     t: f64,
@@ -179,7 +200,7 @@ pub(crate) fn klatka_rgb(
         Some(g) => Value::Object(g.clone()),
         None => Value::Null,
     };
-    let lanc = tor::kolor_lancuch(&raw_grade, &info.sdr, w.min(h) as i64, "k", plugin_dir)?;
+    let lanc = tor::kolor_lancuch(&raw_grade, &info.sdr, w.min(h) as i64, "k", ctx)?;
     if !lanc.is_empty() {
         czesci.push(lanc);
     }
@@ -232,8 +253,8 @@ pub(crate) fn klatka_rgb(
     Ok(px)
 }
 
-pub(crate) fn klatki_info(
-    stan: &Stan,
+pub fn klatki_info(
+    ctx: &Kontekst,
     src: &Path,
     info: &Info,
     ts: &[f64],
@@ -247,22 +268,14 @@ pub(crate) fn klatki_info(
     let ffmpeg = crate::wideo_lib::need("ffmpeg")?;
     let mut out = Vec::with_capacity(ts.len());
     for t in ts {
-        let px = klatka_rgb(
-            OsStr::new(ffmpeg.as_str()),
-            &stan.plugin_dir,
-            src,
-            info,
-            *t,
-            (w, h),
-            grade,
-        )?;
+        let px = klatka_rgb(OsStr::new(ffmpeg.as_str()), ctx, src, info, *t, (w, h), grade)?;
         out.push(Klatka { w, h, px });
     }
     Ok(out)
 }
 
 /// Twarze z `jarvo skrypt twarze`: natywny detektor YuNet (ONNX Runtime z venvów Jarva, bez Pythona).
-pub(crate) fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<Twarze>, Option<String>) {
+pub fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<Twarze>, Option<String>) {
     twarze::twarze_z_uwaga(frames, pobierz)
 }
 
@@ -328,7 +341,7 @@ fn piksele_skory(frame: &Klatka, twarze: &[[f64; 4]]) -> Option<Vec<f32>> {
     if ok.len() / 3 >= 30 { Some(ok) } else { None }
 }
 
-pub(crate) fn pomiar(frames: &[Klatka], twarze: Option<&Twarze>) -> Result<Pomiar, String> {
+pub fn pomiar(frames: &[Klatka], twarze: Option<&Twarze>) -> Result<Pomiar, String> {
     let total: usize = frames.iter().map(|f| f.w * f.h).sum();
     if total == 0 {
         return Err("brak klatek".to_owned());
@@ -501,19 +514,14 @@ pub(crate) fn zastosuj_tab(tab: &[[f32; 3]], n: usize, frame: &Klatka) -> Klatka
     }
 }
 
-pub(crate) fn po_frames(frames: &[Klatka], grade: &Value, plugin_dir: &Path) -> Option<Vec<Klatka>> {
-    let lut = tor::kolor_lut(grade, KOLOR_LUT_N, plugin_dir)?;
+pub(crate) fn po_frames(frames: &[Klatka], grade: &Value, ctx: &Kontekst) -> Option<Vec<Klatka>> {
+    let lut = tor::kolor_lut(grade, KOLOR_LUT_N, ctx)?;
     let tab: Vec<[f32; 3]> = lut.iter().map(|&(r, g, b)| [r as f32, g as f32, b as f32]).collect();
     Some(frames.iter().map(|f| zastosuj_tab(&tab, KOLOR_LUT_N, f)).collect())
 }
 
-pub(crate) fn pomiar_po(
-    frames: &[Klatka],
-    grade: &Value,
-    twarze: Option<&Twarze>,
-    plugin_dir: &Path,
-) -> Result<Pomiar, String> {
-    let zm = po_frames(frames, grade, plugin_dir);
+pub fn pomiar_po(frames: &[Klatka], grade: &Value, twarze: Option<&Twarze>, ctx: &Kontekst) -> Result<Pomiar, String> {
+    let zm = po_frames(frames, grade, ctx);
     pomiar(zm.as_deref().unwrap_or(frames), twarze)
 }
 
@@ -535,8 +543,8 @@ fn kontrast(g: &Map<String, Value>, k: f64) -> Map<String, Value> {
     m
 }
 
-fn balans_zysk(frames: &[Klatka], grade: &Map<String, Value>, sila: f64, plugin_dir: &Path) -> [f64; 3] {
-    let zm = po_frames(frames, &Value::Object(grade.clone()), plugin_dir);
+fn balans_zysk(frames: &[Klatka], grade: &Map<String, Value>, sila: f64, ctx: &Kontekst) -> [f64; 3] {
+    let zm = po_frames(frames, &Value::Object(grade.clone()), ctx);
     let f = zm.as_deref().unwrap_or(frames);
     let total: usize = f.iter().map(|x| x.w * x.h).sum();
     let mut ys = Vec::with_capacity(total);
@@ -618,7 +626,7 @@ struct AutoStan<'a> {
     kroki: Vec<Value>,
     frames: &'a [Klatka],
     twarze: Option<&'a Twarze>,
-    plugin_dir: &'a Path,
+    ctx: &'a Kontekst,
 }
 
 impl AutoStan<'_> {
@@ -634,7 +642,7 @@ impl AutoStan<'_> {
             polacz.insert(k.clone(), v.clone());
         }
         let nowy = tor::kolor_norm(&Value::Object(polacz)).unwrap_or_default();
-        let mn = pomiar_po(self.frames, &Value::Object(nowy.clone()), self.twarze, self.plugin_dir)?;
+        let mn = pomiar_po(self.frames, &Value::Object(nowy.clone()), self.twarze, self.ctx)?;
         let skora_ok = match (&self.m.skora, &mn.skora) {
             (Some(a), Some(b)) => {
                 odleglosc(b.odcien, P_SKORA_ODCIEN.0, P_SKORA_ODCIEN.1)
@@ -667,21 +675,21 @@ impl AutoStan<'_> {
 }
 
 #[derive(Debug)]
-pub(crate) struct WynikAuto {
-    pub(crate) grade: Map<String, Value>,
-    pub(crate) przed: Pomiar,
-    pub(crate) po: Pomiar,
-    pub(crate) kroki: Vec<Value>,
+pub struct WynikAuto {
+    pub grade: Map<String, Value>,
+    pub przed: Pomiar,
+    pub po: Pomiar,
+    pub kroki: Vec<Value>,
 }
 
-pub(crate) fn auto(
+pub fn auto(
     frames: &[Klatka],
     twarze: Option<&Twarze>,
     baza: &Map<String, Value>,
-    plugin_dir: &Path,
+    ctx: &Kontekst,
 ) -> Result<WynikAuto, String> {
     let g = tor::kolor_norm(&Value::Object(baza.clone())).unwrap_or_default();
-    let m0 = pomiar_po(frames, &Value::Object(g.clone()), twarze, plugin_dir)?;
+    let m0 = pomiar_po(frames, &Value::Object(g.clone()), twarze, ctx)?;
     let noc = m0.noc;
     let mut st = AutoStan {
         g,
@@ -689,7 +697,7 @@ pub(crate) fn auto(
         kroki: Vec::new(),
         frames,
         twarze,
-        plugin_dir,
+        ctx,
     };
 
     let skora_obecna = st.m.skora.is_some();
@@ -750,7 +758,7 @@ pub(crate) fn auto(
     if st.m.dominanta > P_DOMINANTA && !noc {
         let cieplo = st.m.b > 4.0 && st.m.b > 2.0 * st.m.a.abs();
         let sila = if cieplo { 0.3 } else { 0.7 };
-        let z = balans_zysk(frames, &st.g, sila, plugin_dir);
+        let z = balans_zysk(frames, &st.g, sila, ctx);
         let stary = trojka_z_map(&st.g, "balans", [1.0, 1.0, 1.0]);
         let nowe: Vec<Value> = stary
             .iter()
@@ -802,7 +810,7 @@ struct DopasujStan<'a> {
     kroki: Vec<Value>,
     frames: &'a [Klatka],
     twarze: Option<&'a Twarze>,
-    plugin_dir: &'a Path,
+    ctx: &'a Kontekst,
 }
 
 impl DopasujStan<'_> {
@@ -817,7 +825,7 @@ impl DopasujStan<'_> {
             polacz.insert(k.clone(), v.clone());
         }
         let nowy = tor::kolor_norm(&Value::Object(polacz)).unwrap_or_default();
-        let mn = pomiar_po(self.frames, &Value::Object(nowy.clone()), self.twarze, self.plugin_dir)?;
+        let mn = pomiar_po(self.frames, &Value::Object(nowy.clone()), self.twarze, self.ctx)?;
         let przed = liczba(&self.m);
         let po = liczba(&mn);
         let ok = po < przed - 1e-3 && mn.przepalenia <= self.m.przepalenia + 1.0;
@@ -840,7 +848,7 @@ impl DopasujStan<'_> {
 }
 
 #[derive(Debug)]
-pub(crate) struct WynikDopasuj {
+pub struct WynikDopasuj {
     pub(crate) grade: Map<String, Value>,
     pub(crate) wzor: Pomiar,
     pub(crate) przed: Pomiar,
@@ -849,7 +857,7 @@ pub(crate) struct WynikDopasuj {
 }
 
 impl WynikDopasuj {
-    pub(crate) fn to_map(&self) -> Map<String, Value> {
+    pub fn to_map(&self) -> Map<String, Value> {
         let mut m = Map::new();
         m.insert("grade".to_owned(), Value::Object(self.grade.clone()));
         m.insert("wzor".to_owned(), self.wzor.to_value());
@@ -860,23 +868,23 @@ impl WynikDopasuj {
     }
 }
 
-pub(crate) fn dopasuj(
+pub fn dopasuj(
     wzor: &Pomiar,
     frames: &[Klatka],
     twarze: Option<&Twarze>,
     baza: &Map<String, Value>,
     sila: f64,
-    plugin_dir: &Path,
+    ctx: &Kontekst,
 ) -> Result<WynikDopasuj, String> {
     let g = tor::kolor_norm(&Value::Object(baza.clone())).unwrap_or_default();
-    let m0 = pomiar_po(frames, &Value::Object(g.clone()), twarze, plugin_dir)?;
+    let m0 = pomiar_po(frames, &Value::Object(g.clone()), twarze, ctx)?;
     let mut st = DopasujStan {
         g,
         m: m0.clone(),
         kroki: Vec::new(),
         frames,
         twarze,
-        plugin_dir,
+        ctx,
     };
     let sk = wzor.skora.is_some() && st.m.skora.is_some();
     let ref_val = |x: &Pomiar| -> f64 {
@@ -1076,7 +1084,7 @@ fn lab_na_rgb(l: f64, a: f64, b: f64) -> [f64; 3] {
     [f(lin[0]), f(lin[1]), f(lin[2])]
 }
 
-pub(crate) fn naucz_przepis(wzor: &[Klatka], zrodlo: Option<&[Klatka]>) -> Result<Map<String, Value>, String> {
+pub fn naucz_przepis(wzor: &[Klatka], zrodlo: Option<&[Klatka]>) -> Result<Map<String, Value>, String> {
     let w = wzor_stat(wzor)?;
     let z = match zrodlo {
         Some(f) if !f.is_empty() => Some(wzor_stat(f)?),
@@ -1155,7 +1163,7 @@ pub(crate) fn naucz_przepis(wzor: &[Klatka], zrodlo: Option<&[Klatka]>) -> Resul
     Ok(tor::kolor_norm(&Value::Object(g)).unwrap_or_default())
 }
 
-pub(crate) fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<Vec<PathBuf>, BladSkryptu> {
+pub fn wypiecz_looki(kat: &Path, ctx: &Kontekst) -> Result<Vec<PathBuf>, BladSkryptu> {
     if !kat.is_dir() {
         return Ok(Vec::new());
     }
@@ -1166,7 +1174,7 @@ pub(crate) fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<Vec<PathBuf
     let mut pliki: Vec<PathBuf> = Vec::new();
     for e in rd.flatten() {
         let p = e.path();
-        if p.extension().and_then(|s| s.to_str()) == Some("json") {
+        if p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json") {
             pliki.push(p);
         }
     }
@@ -1197,7 +1205,7 @@ pub(crate) fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<Vec<PathBuf
                 }
             }
         }
-        let lut = match tor::kolor_lut(&Value::Object(g), KOLOR_LUT_N, plugin_dir) {
+        let lut = match tor::kolor_lut(&Value::Object(g), KOLOR_LUT_N, ctx) {
             Some(l) => l,
             None => {
                 let s: Vec<f64> = (0..KOLOR_LUT_N).map(|i| i as f64 / (KOLOR_LUT_N - 1) as f64).collect();
@@ -1214,8 +1222,8 @@ pub(crate) fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<Vec<PathBuf
         };
         let cube = p.with_extension("cube");
         let tytul = py::stem_pythona(&p);
-        let tekst_cube = tor::kolor_cube_tekst(&lut, KOLOR_LUT_N, &tytul);
-        przenosne::zapisz_platformowo(&cube, &tekst_cube)?;
+        let tekst_cube = kolor_cube_tekst(&lut, KOLOR_LUT_N, &tytul);
+        przenosne::zapisz_tekst(&cube, &tekst_cube, None)?;
         out.push(cube);
     }
     Ok(out)

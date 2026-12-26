@@ -27,6 +27,7 @@ jarvo-logika-komputera.workspace = true
 jarvo-logika-panelu.workspace = true
 jarvo-os = { path = "../jarvo-os" }
 jarvo-skarbiec = { path = "../jarvo-skarbiec" }
+jarvo-wideo = { path = "../jarvo-wideo" }
 jarvo-wiedza = { path = "../jarvo-wiedza" }
 libc.workspace = true
 percent-encoding.workspace = true

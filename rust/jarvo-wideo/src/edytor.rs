@@ -6,6 +6,7 @@
 //! PyO3 tłumaczy wartości, ścieżki, wyjątki i monkeypatch, a `hq/plugin/edytor.py` re-eksportuje nazwy.
 
 pub use crate::kolor_math::KOLOR_LUT_N;
+use jarvo_fundament::wspolne::czas_mtime_ns;
 pub use jarvo_fundament::wspolne::{GLOSY, NAZYWO_ETAPY, PRZEJSCIA, kamera_krzywa, zgodny_poczatek};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
@@ -21,11 +22,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use indexmap::IndexMap;
 use regex::Regex;
 use serde_json::{Map, Number, Value};
+use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, parsuj};
 use jarvo_fundament::przenosne::{self, Blokada, Zamek};
+use jarvo_fundament::skrot;
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::wzor_py;
 
 pub const VIDEO_EXT: [&str; 5] = [".mp4", ".webm", ".mov", ".mkv", ".m4v"];
 pub const IMAGE_EXT: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
@@ -334,8 +339,8 @@ pub const ROLE_MOWA_WZOR: &str = r"(^|[^a-ząćęłńóśźż])(lektor|nagranie|
 pub const ROLE_MUZYKA_WZOR: &str = r"muzyk|music|podklad|podkład|soundtrack";
 pub const HEX_WZOR: &str = r"^#[0-9A-Fa-f]{6}$";
 pub const FILLER_WZOR: &str = r"^(y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)$";
-pub const PRZECINEK_WZOR: &str = r#"[,;:–—]["'”»)\]]*$"#;
-pub const KONIEC_ZDANIA_WZOR: &str = r"[.!?…]$";
+pub const PRZECINEK_WZOR: &str = r#"[,;:–—]["'”»)\]]*\n?$"#;
+pub const KONIEC_ZDANIA_WZOR: &str = r"[.!?…]\n?$";
 pub const SRT_TIME_WZOR: &str = r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})";
 pub const NAZYWO_ID_WZOR: &str = r"^t_[0-9a-f]{4,32}$";
 pub const NAZYWO_POMIN_WZOR: &str = r"^(qa|dzwieki|lektor|node_modules)$|\.maska$|-sciezki$";
@@ -718,12 +723,19 @@ impl Dane {
 #[derive(Clone, Debug)]
 pub struct Kontekst {
     pub katalog: PathBuf,
+    /// Katalogi looków spoza wtyczki, szukane po `JARVO_LOOKI`.
+    pub looki: Vec<PathBuf>,
+    /// Eksport z panelu: nazwa tablicy kolorów liczona z krzywych i siły looku jako liczb zmiennoprzecinkowych, a
+    /// nieudany jej zapis to komunikat dla właściciela.
+    pub eksport_panelu: bool,
 }
 
 impl Kontekst {
     pub fn nowy(katalog: impl Into<PathBuf>) -> Self {
         Kontekst {
             katalog: katalog.into(),
+            looki: Vec::new(),
+            eksport_panelu: false,
         }
     }
 }
@@ -825,21 +837,7 @@ fn nazwa_typu(v: &Dane) -> &'static str {
 
 fn parsuj_float(s: &str) -> Result<f64, Blad> {
     let t = system::py_strip(s);
-    let maly = t.to_lowercase();
-    let (znak, reszta) = if let Some(r) = maly.strip_prefix('-') {
-        (-1.0, r)
-    } else if let Some(r) = maly.strip_prefix('+') {
-        (1.0, r)
-    } else {
-        (0.0, maly.as_str())
-    };
-    if reszta == "inf" || reszta == "infinity" {
-        return Ok(znak * f64::INFINITY);
-    }
-    if znak == 0.0 && reszta == "nan" {
-        return Ok(f64::NAN);
-    }
-    t.parse::<f64>().map_err(|_| {
+    parsuj::<f64>(t).ok_or_else(|| {
         Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!("could not convert string to float: {}", system::repr_napisu(s)),
@@ -1303,56 +1301,7 @@ pub fn sha256_hex(dane: &[u8]) -> String {
 
 /// SHA-1 (dla `proxy_key`, jak `hashlib.sha1`).
 pub fn sha1_hex(dane: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
-    let bit_len = (dane.len() as u64).wrapping_mul(8);
-    let mut wiad = dane.to_vec();
-    wiad.push(0x80);
-    while wiad.len() % 64 != 56 {
-        wiad.push(0);
-    }
-    wiad.extend_from_slice(&bit_len.to_be_bytes());
-    for blok in wiad.as_chunks::<64>().0 {
-        let mut w = [0u32; 80];
-        for (i, ch) in blok.as_chunks::<4>().0.iter().take(16).enumerate() {
-            w[i] = u32::from_be_bytes([ch[0], ch[1], ch[2], ch[3]]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
-        for (i, wi) in w.iter().enumerate() {
-            let (f, k) = if i < 20 {
-                ((b & c) | ((!b) & d), 0x5A827999u32)
-            } else if i < 40 {
-                (b ^ c ^ d, 0x6ED9EBA1)
-            } else if i < 60 {
-                ((b & c) | (b & d) | (c & d), 0x8F1BBCDC)
-            } else {
-                (b ^ c ^ d, 0xCA62C1D6)
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(*wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-    }
-    let mut hex = String::with_capacity(40);
-    for x in h {
-        let _ = write!(hex, "{x:08x}");
-    }
-    hex
+    skrot::hex(&Sha1::digest(dane))
 }
 
 /// Losowy ciąg hex (uuid4().hex): 16 losowych bajtów z generatora systemu, z bitami wersji 4 jak `uuid.uuid4()`.
@@ -1470,15 +1419,15 @@ fn png_chunk(typ: &[u8; 4], dane: &[u8]) -> Vec<u8> {
     wynik
 }
 
-fn png_zrob(ihdr: &[u8], surowe: &[u8]) -> Vec<u8> {
+fn png_zrob(ihdr: &[u8], idat: &[u8]) -> Vec<u8> {
     let mut wynik = b"\x89PNG\r\n\x1a\n".to_vec();
     wynik.extend_from_slice(&png_chunk(b"IHDR", ihdr));
-    wynik.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(surowe)));
+    wynik.extend_from_slice(&png_chunk(b"IDAT", idat));
     wynik.extend_from_slice(&png_chunk(b"IEND", b""));
     wynik
 }
 
-/// Przezroczysty PNG w×h (tło warstwy karaoke między napisami), bez zależności.
+/// Przezroczysty PNG w×h (tło warstwy karaoke między napisami).
 pub fn blank_png(path: &Path, w: i64, h: i64) -> Result<PathBuf, Blad> {
     let w = w.max(0) as usize;
     let h = h.max(0) as usize;
@@ -1486,14 +1435,50 @@ pub fn blank_png(path: &Path, w: i64, h: i64) -> Result<PathBuf, Blad> {
     ihdr.extend_from_slice(&(w as u32).to_be_bytes());
     ihdr.extend_from_slice(&(h as u32).to_be_bytes());
     ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
-    let mut surowe = Vec::with_capacity(h * (1 + 4 * w));
-    for _ in 0..h {
-        surowe.push(0);
-        surowe.extend(std::iter::repeat_n(0u8, 4 * w));
-    }
-    let png = png_zrob(&ihdr, &surowe);
+    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    enc.write_all(&vec![0; h * (1 + 4 * w)]).map_err(Blad::bez_sciezki)?;
+    let idat = enc.finish().map_err(Blad::bez_sciezki)?;
+    let png = png_zrob(&ihdr, &idat);
     fs::write(path, png).map_err(|e| Blad::systemu(e, path))?;
     Ok(path.to_path_buf())
+}
+
+/// `os.replace` z ponawianiem na Windows, gdy plik jest chwilowo trzymany.
+pub fn zamien(zrodlo: &Path, cel: &Path) -> io::Result<()> {
+    let mut proby = if cfg!(windows) { 40 } else { 1 };
+    loop {
+        proby -= 1;
+        match przenosne::zamien(zrodlo, cel) {
+            Err(e) if proby > 0 && e.kind() == io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            wynik => return wynik,
+        }
+    }
+}
+
+/// `tempfile.gettempdir()`: `TMPDIR`, `TEMP`, `TMP`, potem domyślne katalogi systemu.
+pub fn tempdir() -> PathBuf {
+    for zmienna in ["TMPDIR", "TEMP", "TMP"] {
+        if let Some(v) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
+            let p = system::pathlib(v.as_os_str());
+            if p.is_dir() {
+                return p;
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        ["/tmp", "/var/tmp", "/usr/tmp"]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|p| p.is_dir())
+            .unwrap_or_else(|| PathBuf::from("/tmp"))
+    }
+    #[cfg(windows)]
+    {
+        std::env::current_dir().map_or_else(|_| PathBuf::from("."), |p| system::pathlib(p.as_os_str()))
+    }
 }
 
 /// Zapis atomowy z nazwą unikalną dla procesu i wywołania (jak `zapisz_atomowo` w edytorze):
@@ -1515,7 +1500,7 @@ pub fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), Blad> {
         let mut plik = opcje.open(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
         plik.write_all(tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
         drop(plik);
-        przenosne::zamien(&tmp, cel).map_err(|e| Blad::systemu2(e, &tmp, cel))
+        zamien(&tmp, cel).map_err(|e| Blad::systemu2(e, &tmp, cel))
     })();
     if tmp.exists() {
         let _ = fs::remove_file(&tmp);
@@ -1578,13 +1563,13 @@ static RE_EDYCJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-edycja(-\d+)?
 static RE_SILENCE_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"silence_start: (-?[\d.]+)").unwrap());
 static RE_SILENCE_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"silence_end: ([\d.]+)").unwrap());
 static RE_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
-static RE_BLOK_SRT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n\s*\n").unwrap());
+static RE_BLOK_SRT: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\n\s*\n")).unwrap());
 static RE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w+").unwrap());
-static RE_NIE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\w]").unwrap());
-static RE_NAZWA_PLIKU: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\w-]+").unwrap());
+static RE_NIE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"[^\w]")).unwrap());
+static RE_NAZWA_PLIKU: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"[^\w-]+")).unwrap());
 static RE_FONT_FAMILY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"font-family: "([^"]+)""#).unwrap());
 static RE_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"url\(([\w.-]+)\)").unwrap());
-static RE_RMS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"RMS_level=(\S+)").unwrap());
+static RE_RMS: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"RMS_level=(\S+)")).unwrap());
 static RE_SZUM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?)").unwrap());
 static RE_POMIAR: LazyLock<Regex> =
@@ -2066,8 +2051,8 @@ fn layout_mapa(p: &Dane) -> HashMap<String, (f64, f64)> {
         .collect();
     let mut mapa = HashMap::new();
     for (c, s, e) in layout_clips(&clips) {
-        if let Some(id) = c.get("id").and_then(Dane::as_str) {
-            mapa.insert(id.to_owned(), (s, e));
+        if let Some(id) = c.get("id") {
+            mapa.insert(id.tekst(), (s, e));
         }
     }
     mapa
@@ -2458,12 +2443,22 @@ pub fn kadr_eksportu(w: i64, h: i64) -> (i64, i64) {
 }
 
 /// `zanik(x, d)`.
-pub fn zanik(x: &Dane, d: f64) -> (f64, f64) {
+pub fn zanik(x: &Dane, d: f64) -> (Dane, Dane) {
     let lim = 0.0f64.max(ZANIK_MAX.min(d / 2.0));
-    (
-        num(x.get("fadeIn"), 0.0, ZANIK_MAX, 0.0).min(lim),
-        num(x.get("fadeOut"), 0.0, ZANIK_MAX, 0.0).min(lim),
-    )
+    let z = |k: &str| {
+        let v = liczba_albo(x.get(k), &Dane::Int(0), &Dane::Float(ZANIK_MAX), &Dane::Int(0));
+        if float_or(Some(&v), 0.0) > lim {
+            Dane::Float(lim)
+        } else {
+            v
+        }
+    };
+    (z("fadeIn"), z("fadeOut"))
+}
+
+/// `liczba_dane` z wartością domyślną bez zmiany typu, gdy pola nie ma.
+fn liczba_albo(v: Option<&Dane>, lo: &Dane, hi: &Dane, dom: &Dane) -> Dane {
+    v.map_or_else(|| dom.clone(), |v| liczba_dane(Some(v), lo, hi, dom))
 }
 
 /// `ciche_ciecie(d)`.
@@ -2634,18 +2629,13 @@ pub fn vad_cmd(src: &Path, od: f64, stt: &str) -> Vec<String> {
     ]
 }
 
-/// `rola_z_vad(wynik)`.
-pub fn rola_z_vad(wynik: &Dane) -> String {
+/// `rola_z_vad(wynik)`; błąd, gdy `czesc` nie jest liczbą.
+pub fn rola_z_vad(wynik: &Dane) -> Result<&'static str, Blad> {
     let czesc = wynik
         .get("czesc")
         .filter(|x| x.prawda())
-        .and_then(|x| float_z_dane(x).ok())
-        .unwrap_or(0.0);
-    if czesc >= ROLA_VAD_MOWA {
-        "mowa".to_owned()
-    } else {
-        "muzyka".to_owned()
-    }
+        .map_or(Ok(0.0), float_z_dane)?;
+    Ok(if czesc >= ROLA_VAD_MOWA { "mowa" } else { "muzyka" })
 }
 
 /// `klucz_cmd(src, ffmpeg)`.
@@ -2675,18 +2665,20 @@ ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-"
     ]
 }
 
-/// `klucz_z_wyjscia(tekst)`.
-pub fn klucz_z_wyjscia(tekst: &str) -> Vec<i64> {
+/// `klucz_z_wyjscia(tekst)`; błąd przy nieczytelnym poziomie.
+pub fn klucz_z_wyjscia(tekst: &str) -> Result<Vec<i64>, Blad> {
     RE_RMS
         .captures_iter(tekst)
         .map(|m| {
             let v = m.get(1).map(|x| x.as_str()).unwrap_or("");
             if v.contains("inf") || v.contains("nan") {
-                KLUCZ_CISZA
-            } else {
-                let x = v.parse::<f64>().unwrap_or(KLUCZ_CISZA as f64);
-                KLUCZ_CISZA.max(zaokraglij_do_int(x))
+                return Ok(KLUCZ_CISZA);
             }
+            let x = parsuj_float(v)?;
+            if x.is_infinite() {
+                return Err(blad_wartosc("cannot convert float infinity to integer"));
+            }
+            Ok(KLUCZ_CISZA.max(x.round_ties_even() as i64))
         })
         .collect()
 }
@@ -2721,6 +2713,24 @@ pub fn sciszanie_graf(p: &Dane, mowa_klipow: bool) -> Option<PlanSciszania> {
 
 /// `normalize(project, resolve)`.
 pub fn normalize(project: &Dane, resolve: &mut dyn FnMut(&str) -> Option<PathBuf>) -> Result<Dane, Blad> {
+    normalize_z(project, resolve, false)
+}
+
+/// `normalize`, które z `calkowite` zostawia głośność, kadr i zaniki na granicy zakresu jako liczby całkowite.
+pub fn normalize_z(
+    project: &Dane,
+    resolve: &mut dyn FnMut(&str) -> Option<PathBuf>,
+    calkowite: bool,
+) -> Result<Dane, Blad> {
+    let typ = |v: Dane| {
+        if calkowite {
+            v
+        } else {
+            Dane::Float(float_or(Some(&v), 0.0))
+        }
+    };
+    let w_zakresie =
+        |v: Option<&Dane>, lo: i64, hi: i64, dom: Dane| typ(liczba_albo(v, &Dane::Int(lo), &Dane::Int(hi), &dom));
     if project.jako_dict().is_none() {
         return Err(blad_projekt("Projekt musi być obiektem JSON."));
     }
@@ -2787,17 +2797,17 @@ pub fn normalize(project: &Dane, resolve: &mut dyn FnMut(&str) -> Option<PathBuf
             ("in", Dane::Float(a)),
             ("out", Dane::Float(b)),
             ("speed", Dane::Float(speed)),
-            ("volume", Dane::Float(num(c.get("volume"), 0.0, 2.0, 1.0))),
+            ("volume", w_zakresie(c.get("volume"), 0, 2, Dane::Int(1))),
             ("muted", Dane::Bool(prawda_opcji(c.get("muted")))),
             ("fit", Dane::Str(fit.to_owned())),
-            ("fx", Dane::Float(num(c.get("fx"), 0.0, 1.0, 0.5))),
-            ("fy", Dane::Float(num(c.get("fy"), 0.0, 1.0, 0.5))),
-            ("zoom", Dane::Float(num(c.get("zoom"), 1.0, 3.0, 1.0))),
+            ("fx", w_zakresie(c.get("fx"), 0, 1, Dane::Float(0.5))),
+            ("fy", w_zakresie(c.get("fy"), 0, 1, Dane::Float(0.5))),
+            ("zoom", w_zakresie(c.get("zoom"), 1, 3, Dane::Int(1))),
         ]);
         let (fi, fo) = zanik(c, (b - a) / speed);
-        if fi != 0.0 || fo != 0.0 {
-            klip.set("fade_in", Dane::Float(fi));
-            klip.set("fade_out", Dane::Float(fo));
+        if fi.prawda() || fo.prawda() {
+            klip.set("fade_in", typ(fi));
+            klip.set("fade_out", typ(fo));
         }
         if let Some(tr) = c.get("transition").filter(|x| x.jako_dict().is_some())
             && let Some(typ) = tr.get("type").and_then(Dane::as_str)
@@ -2879,16 +2889,16 @@ pub fn normalize(project: &Dane, resolve: &mut dyn FnMut(&str) -> Option<PathBuf
                 ("in", Dane::Float(a)),
                 ("out", Dane::Float(b)),
                 ("start", Dane::Float(start)),
-                ("volume", Dane::Float(num(m.get("volume"), 0.0, 2.0, 1.0))),
+                ("volume", w_zakresie(m.get("volume"), 0, 2, Dane::Int(1))),
                 ("rola", Dane::Str(rola)),
             ]);
             if let Some(v) = m.get("voice").filter(|v| glos_norm(Some(v)).is_some()) {
                 element.set("voice", v.clone());
             }
             let (fi, fo) = zanik(&m, b - a);
-            if fi != 0.0 || fo != 0.0 {
-                element.set("fade_in", Dane::Float(fi));
-                element.set("fade_out", Dane::Float(fo));
+            if fi.prawda() || fo.prawda() {
+                element.set("fade_in", typ(fi));
+                element.set("fade_out", typ(fo));
             }
             audio.push(element);
         }
@@ -4656,8 +4666,13 @@ pub fn kolor_looki_katalogi(ctx: &Kontekst) -> Vec<PathBuf> {
     if let Ok(env) = std::env::var("JARVO_LOOKI") {
         for p in env.split(if cfg!(windows) { ';' } else { ':' }) {
             if !p.is_empty() {
-                out.push(PathBuf::from(p));
+                out.push(system::pathlib(OsStr::new(p)));
             }
+        }
+    }
+    for p in &ctx.looki {
+        if !out.contains(p) {
+            out.push(p.clone());
         }
     }
     out.push(ctx.katalog.join("looki"));
@@ -4688,12 +4703,13 @@ pub fn kolor_looki_katalogi(ctx: &Kontekst) -> Vec<PathBuf> {
 
 /// `kolor_look_plik(nazwa)`.
 pub fn kolor_look_plik(nazwa: &str, ctx: &Kontekst) -> Option<PathBuf> {
-    let p = Path::new(nazwa);
-    let suf = sufiks_sciezki(p).to_lowercase();
+    let p = system::pathlib(OsStr::new(nazwa));
+    let suf = sufiks_sciezki(&p).to_lowercase();
     if (suf == ".json" || suf == ".cube") && p.is_absolute() {
-        return if p.is_file() { Some(p.to_path_buf()) } else { None };
+        return p.is_file().then_some(p);
     }
-    if !Regex::new(r"^[a-z0-9][a-z0-9-]*$").unwrap().is_match(nazwa) {
+    let znak = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+    if nazwa.is_empty() || nazwa.starts_with('-') || !nazwa.bytes().all(znak) {
         return None;
     }
     kolor_looki_katalogi(ctx).into_iter().find_map(|d| {
@@ -4775,7 +4791,7 @@ pub fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, Lut3D), Blad> {
     let tekst = czytaj_tekst_lossy(path)?;
     let mut n = 0i64;
     let mut lut = Vec::new();
-    for line in tekst.split('\n') {
+    for line in jarvo_fundament::tekst::linie(&tekst) {
         let s = system::py_strip(line);
         if s.starts_with("LUT_3D_SIZE") {
             let czesci: Vec<&str> = s.split_whitespace().collect();
@@ -4874,6 +4890,9 @@ pub fn kolor_cube_probka(n: usize, lut: Lut3D) -> FunkcjaPunktowa {
 
 pub type StareKoloru = ([Vec<f64>; 3], Option<[[f64; 3]; 3]>);
 
+/// Od tej jasności zysk powyżej 1 zagina się łagodnie do bieli.
+const KOLANO: f64 = 0.8;
+
 /// Część punktowa grade'u jako funkcja (r, g, b) → (r, g, b).
 #[derive(Clone, Debug)]
 pub struct KolorPunkt {
@@ -4931,12 +4950,7 @@ impl KolorPunkt {
             (ev * bal[2] * (1.0 + 0.075 * t)).powf(1.0 / 2.4),
         ];
         let lin = zysk.iter().any(|z| (z - 1.0).abs() > 1e-9);
-        let kol = 0.8;
-        let ramie = [
-            (zysk[0] - kol) / (1.0 - kol),
-            (zysk[1] - kol) / (1.0 - kol),
-            (zysk[2] - kol) / (1.0 - kol),
-        ];
+        let ramie = zysk.map(|z| (z - KOLANO) / (1.0 - KOLANO));
         let stare_we = kolor_tabele(Some(k));
         let stare = stare_we.as_ref().and_then(|(tab, s)| {
             let t = tab_z_dane(tab)?;
@@ -5021,9 +5035,9 @@ impl KolorPunkt {
         if self.lin {
             let mut c = [r * self.zysk[0], g * self.zysk[1], b * self.zysk[2]];
             for q in 0..3 {
-                if self.zysk[q] > 1.0 && c[q] > 0.8 {
-                    let u = (c[q] - 0.8) / (self.zysk[q] - 0.8);
-                    c[q] = 0.8 + 0.2 * u * self.ramie[q] / (1.0 + (self.ramie[q] - 1.0) * u);
+                if self.zysk[q] > 1.0 && c[q] > KOLANO {
+                    let u = (c[q] - KOLANO) / (self.zysk[q] - KOLANO);
+                    c[q] = KOLANO + (1.0 - KOLANO) * u * self.ramie[q] / (1.0 + (self.ramie[q] - 1.0) * u);
                 }
             }
             r = c[0].clamp(0.0, 1.0);
@@ -5233,43 +5247,63 @@ pub fn kolor_lut(raw: Option<&Dane>, n: usize, ctx: &Kontekst) -> Option<Lut3D> 
     Some(out)
 }
 
+fn calkowite_na_float(d: &mut Dane) {
+    match d {
+        Dane::Int(i) => *d = Dane::Float(*i as f64),
+        Dane::List(l) | Dane::Tuple(l) => l.iter_mut().for_each(calkowite_na_float),
+        Dane::Dict(m) => m.values_mut().for_each(calkowite_na_float),
+        _ => {}
+    }
+}
+
 /// `kolor_klucz(raw)`.
 pub fn kolor_klucz(raw: Option<&Dane>, ctx: &Kontekst) -> Option<String> {
     let mut k = kolor_norm(raw)?;
     if let Dane::Dict(m) = &mut k {
         m.shift_remove("wykonczenie");
+        if ctx.eksport_panelu {
+            if let Some(krzywe) = m.get_mut("krzywe") {
+                calkowite_na_float(krzywe);
+            }
+            if let Some(Dane::Dict(look)) = m.get_mut("look")
+                && let Some(sila) = look.get_mut("sila")
+            {
+                calkowite_na_float(sila);
+            }
+        }
     }
     let lk = k.get("look").filter(|x| x.jako_dict().is_some());
     let p = lk
         .and_then(|lk| lk.get("nazwa"))
         .and_then(Dane::as_str)
         .and_then(|n| kolor_look_plik(n, ctx));
-    let znacznik = p.map(|p| {
-        let st = fs::metadata(&p).ok();
-        let mtime = st
-            .as_ref()
-            .and_then(|s| s.modified().ok())
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos() as i64)
-            .unwrap_or(0);
-        let size = st.as_ref().map(|s| s.len() as i64).unwrap_or(0);
-        Dane::List(vec![Dane::Str(tekst_sciezki(&p)), Dane::Int(mtime), Dane::Int(size)])
-    });
-    let dane = Dane::List(vec![Dane::Int(KOLOR_WERSJA), k, znacznik.unwrap_or(Dane::Null)]);
-    let tekst = json_dumps(&dane, None, true);
+    let znacznik = match p {
+        Some(p) => {
+            let st = fs::metadata(&p).ok()?;
+            Dane::List(vec![
+                Dane::Str(tekst_sciezki(&p)),
+                Dane::Int(czas_mtime_ns(&st).unwrap_or(0)),
+                Dane::Int(st.len() as i64),
+            ])
+        }
+        None => Dane::Null,
+    };
+    let dane = Dane::List(vec![Dane::Int(KOLOR_WERSJA), k, znacznik]);
+    let tekst = dumps(&json_z_dane(&dane), true, true, None);
     Some(sha256_hex(tekst.as_bytes())[..20].to_owned())
 }
 
-/// `kolor_lut_plik(raw, katalog)`.
+/// Plik LUT z korekcją koloru albo `None`, gdy nic nie zmienia obrazu. Nieudany zapis to błąd: bez niego film
+/// wychodziłby po cichu bez kolorów z edytora.
 pub fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst) -> Result<Option<PathBuf>, Blad> {
     let Some(klucz) = kolor_klucz(raw, ctx) else {
         return Ok(None);
     };
     let d = match katalog {
         Some(k) => k.to_path_buf(),
-        None => match std::env::var("JARVO_KOLOR_CACHE") {
-            Ok(v) if !v.is_empty() => PathBuf::from(v),
-            _ => std::env::temp_dir().join("jarvo-kolor"),
+        None => match std::env::var_os("JARVO_KOLOR_CACHE") {
+            Some(v) if !v.is_empty() => system::pathlib(&v),
+            _ => tempdir().join("jarvo-kolor"),
         },
     };
     let p = d.join(format!("{klucz}.cube"));
@@ -5279,15 +5313,16 @@ pub fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst
     let Some(lut) = kolor_lut(raw, KOLOR_LUT_N, ctx) else {
         return Ok(None);
     };
-    fs::create_dir_all(&d).map_err(|e| Blad::systemu(e, &d))?;
     let tekst = kolor_cube_tekst(&lut, KOLOR_LUT_N, &klucz);
-    let tmp = p.with_file_name(format!(
-        "{}.{}.tmp",
-        p.file_stem().and_then(|s| s.to_str()).unwrap_or(&klucz),
-        std::process::id()
-    ));
-    fs::write(&tmp, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
-    fs::rename(&tmp, &p).map_err(|e| Blad::systemu(e, &tmp))?;
+    fs::create_dir_all(&d)
+        .map_err(|e| Blad::systemu(e, &d))
+        .and_then(|()| zapisz_atomowo(&p, &tekst))
+        .map_err(|e| match e {
+            Blad::System { zrodlo: e, .. } if ctx.eksport_panelu => blad_wartosc(format!(
+                "Nie udało się zapisać kolorów filmu: {e} / Could not save the film colors: {e}"
+            )),
+            e => e,
+        })?;
     Ok(Some(p))
 }
 
@@ -5322,7 +5357,7 @@ pub fn kolor_lut_png(raw: Option<&Dane>, n: usize, ctx: &Kontekst) -> Vec<u8> {
             }
         }
     }
-    png_zrob(&ihdr, &surowe)
+    png_zrob(&ihdr, &zlib_stored(&surowe))
 }
 
 /// `_sciezka_filtra(p)`.
@@ -6227,7 +6262,7 @@ pub(crate) fn karta_vaapi() -> Option<String> {
 }
 
 /// `koder_wideo(crf, preset, limity, wymiar)`: karta (VA-API) albo libx264, jak w `edytor.py`.
-pub(crate) fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<Koder, Blad> {
+pub fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<Koder, Blad> {
     let tryb = tryb_kodera();
     let karta = if tryb == "auto" {
         karta_vaapi()
@@ -7008,18 +7043,21 @@ pub fn parse_progress(chunk: &str) -> Option<f64> {
     val
 }
 
-pub fn srt_sec(tekst: &str) -> Option<f64> {
-    let c = RE_SRT_TIME.captures(tekst)?;
-    let h: i64 = c.get(1)?.as_str().parse().ok()?;
-    let mi: i64 = c.get(2)?.as_str().parse().ok()?;
-    let se: i64 = c.get(3)?.as_str().parse().ok()?;
-    let ms_s = c.get(4)?.as_str();
-    let ms = format!("{ms_s:0<3}").parse::<i64>().ok()?;
-    Some(h as f64 * 3600.0 + mi as f64 * 60.0 + se as f64 + ms as f64 / 1000.0)
+pub fn srt_sec(tekst: &str) -> Result<Option<f64>, Blad> {
+    let Some(c) = RE_SRT_TIME.captures(tekst) else {
+        return Ok(None);
+    };
+    let liczba = |i: usize, razy: i128| parsuj::<i128>(&c[i])?.checked_mul(razy);
+    let sekundy = || liczba(1, 3600)?.checked_add(liczba(2, 60)?)?.checked_add(liczba(3, 1)?);
+    let ms = || parsuj::<i64>(&format!("{:0<3}", &c[4]));
+    match (sekundy(), ms()) {
+        (Some(s), Some(ms)) => Ok(Some(s as f64 + ms as f64 / 1000.0)),
+        _ => Err(blad_wartosc(format!("za duża liczba w czasie SRT: {}", &c[0]))),
+    }
 }
 
 /// `parse_srt(text, limit)`.
-pub fn parse_srt(text: &str, limit: i64) -> Vec<Dane> {
+pub fn parse_srt(text: &str, limit: i64) -> Result<Vec<Dane>, Blad> {
     let tekst = text.replace(['\r', '\u{feff}'], "");
     let tekst = system::py_strip(&tekst);
     let mut out = Vec::new();
@@ -7027,8 +7065,8 @@ pub fn parse_srt(text: &str, limit: i64) -> Vec<Dane> {
         let lines: Vec<&str> = block.split('\n').filter(|x| !system::py_strip(x).is_empty()).collect();
         for (i, line) in lines.iter().enumerate() {
             if let Some((a, b)) = line.split_once("-->") {
-                let ma = srt_sec(a);
-                let mb = srt_sec(b);
+                let ma = srt_sec(a)?;
+                let mb = srt_sec(b)?;
                 let body_we = lines[i + 1..].join("\n");
                 let body = RE_TAG.replace_all(&body_we, "");
                 let body = system::py_strip(body.as_ref()).to_owned();
@@ -7049,7 +7087,7 @@ pub fn parse_srt(text: &str, limit: i64) -> Vec<Dane> {
             break;
         }
     }
-    out
+    Ok(out)
 }
 
 pub fn srt_ts(t: f64) -> String {
@@ -7222,8 +7260,14 @@ pub fn dzwiek_do_filmu(root: Option<&Path>, id_: &str, film: &Path) -> Result<Pa
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).map_err(|e| Blad::systemu(e, parent))?;
         }
-        let dane = fs::read(&src).map_err(|e| Blad::systemu(e, &src))?;
-        przenosne::zapisz_atomowo(&dest, &dane, None, 40)?;
+        let tmp = z_nazwa(&dest, &format!(".{}.{}.part", nazwa_sciezki(&dest), losowy_hex(8)));
+        let wynik = fs::File::open(&src)
+            .and_then(|mut we| io::copy(&mut we, &mut fs::File::create(&tmp)?))
+            .and_then(|_| zamien(&tmp, &dest));
+        if let Err(e) = wynik {
+            let _ = fs::remove_file(&tmp);
+            return Err(Blad::systemu2(e, &src, &dest));
+        }
     }
     Ok(dest)
 }
@@ -7282,17 +7326,14 @@ pub fn lektor_cel(film: &Path, tekst: &str, glos: &str, tempo: &str) -> PathBuf 
     ))
 }
 
-/// `tempo_tts(v)`.
-pub fn tempo_tts(v: &Dane) -> String {
+/// `tempo_tts(v)`; `None` dla nieskończoności (w Pythonie `OverflowError`).
+pub fn tempo_tts(v: &Dane) -> Option<String> {
     let tekst = v.tekst();
-    let s = system::py_strip(&tekst).trim_end_matches('%').to_owned();
-    let s = if s.is_empty() { "0".to_owned() } else { s };
-    let mut n = match s.parse::<f64>() {
-        Ok(f) => zaokraglij_do_int(f),
-        Err(_) => 0,
-    };
-    n = n.clamp(-50, 50);
-    if n >= 0 { format!("+{n}%") } else { format!("{n}%") }
+    let x = parsuj::<f64>(system::py_strip(&tekst).trim_end_matches('%')).unwrap_or(0.0);
+    if x.is_infinite() {
+        return None;
+    }
+    Some(format!("{:+}%", zaokraglij_do_int(x.clamp(-50.0, 50.0))))
 }
 
 /// `nagranie_cel(film, now)`.
@@ -7446,8 +7487,29 @@ fn slowo_tekst(w: &Dane) -> String {
         .unwrap_or_else(|| "None".to_owned())
 }
 
-/// `lines_from_words(words, ...)`.
+/// `lines_from_words(words, ...)`; chwile spoza zakresu klatek są przycinane.
 pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
+    napisy_ze_slow(words, zasady, |x| Ok(x as i128)).unwrap_or_default()
+}
+
+/// Jak `lines_from_words`, ale NaN i nieskończoność w numerze klatki to błąd `int()` z Pythona.
+pub fn lines_from_words_scisle(words: &[Dane], zasady: &ZasadyNapisy) -> Result<Vec<Dane>, Blad> {
+    napisy_ze_slow(words, zasady, |x| {
+        if x.is_nan() {
+            return Err(blad_wartosc("cannot convert float NaN to integer"));
+        }
+        if x.is_infinite() || x.abs() > i128::MAX as f64 {
+            return Err(blad_wartosc("cannot convert float infinity to integer"));
+        }
+        Ok(x as i128)
+    })
+}
+
+fn napisy_ze_slow(
+    words: &[Dane],
+    zasady: &ZasadyNapisy,
+    klatka: impl Fn(f64) -> Result<i128, Blad>,
+) -> Result<Vec<Dane>, Blad> {
     let mut ws: Vec<(f64, f64, String, bool)> = Vec::new();
     for w in words {
         let tekst = slowo_tekst(w);
@@ -7461,7 +7523,7 @@ pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
     }
     let n = ws.len();
     if n == 0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mut cuts: Vec<f64> = zasady.ciecia.clone();
     cuts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
@@ -7554,26 +7616,29 @@ pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
     }
     grupy.reverse();
     let f = zasady.fps;
-    let g = if zasady.max_lines > 1 { NAPIS_PRZERWA } else { 0 };
-    let dom = NAPIS_DOMKNIJ;
-    let cf: Vec<i64> = cuts.iter().map(|c| zaokraglij_do_int(c * f)).collect();
-    let max_f = zaokraglij_do_int(zasady.max_dur * f);
-    let wej: Vec<(i64, i64)> = grupy
+    let g = i128::from(if zasady.max_lines > 1 { NAPIS_PRZERWA } else { 0 });
+    let dom = i128::from(NAPIS_DOMKNIJ);
+    let cf = cuts
+        .iter()
+        .map(|c| klatka((c * f).round_ties_even()))
+        .collect::<Result<Vec<i128>, _>>()?;
+    let max_f = klatka((zasady.max_dur * f).round_ties_even())?;
+    let wej = grupy
         .iter()
         .map(|(i, _, _)| {
-            (
-                ((ws[*i].0 - NAPIS_WEJSCIE) * f - 1e-6).ceil() as i64,
-                ((ws[*i].0 + NAPIS_WEJSCIE) * f + 1e-6).floor() as i64,
-            )
+            Ok((
+                klatka(((ws[*i].0 - NAPIS_WEJSCIE) * f - 1e-6).ceil())?,
+                klatka(((ws[*i].0 + NAPIS_WEJSCIE) * f + 1e-6).floor())?,
+            ))
         })
-        .collect();
-    let wyj: Vec<i64> = grupy
+        .collect::<Result<Vec<_>, Blad>>()?;
+    let wyj = grupy
         .iter()
-        .map(|(_, j, _)| ((ws[j - 1].1 + NAPIS_WYJSCIE) * f + 1e-6).floor() as i64)
-        .collect();
-    let mut s_f: Vec<i64> = Vec::new();
+        .map(|(_, j, _)| klatka(((ws[j - 1].1 + NAPIS_WYJSCIE) * f + 1e-6).floor()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut s_f: Vec<i128> = Vec::new();
     for (k, (i, _, _)) in grupy.iter().enumerate() {
-        let s = zaokraglij_do_int(ws[*i].0 * f);
+        let s = klatka((ws[*i].0 * f).round_ties_even())?;
         let srodek = (ws[*i].0 + ws[*i].1) / 2.0 * f;
         let c = cf
             .iter()
@@ -7587,7 +7652,7 @@ pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
         s_f.push(c.unwrap_or(s));
     }
     let mut ramy: Vec<[f64; 3]> = Vec::new();
-    let mut prev_e: Option<i64> = None;
+    let mut prev_e: Option<i128> = None;
     for (k, (_i, j, linie)) in grupy.iter().enumerate() {
         let mut s = if let Some(pe) = prev_e {
             s_f[k].max(pe + g)
@@ -7604,9 +7669,9 @@ pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
             .min()
             .unwrap_or(s + max_f);
         let dl_tekstu = linie.join(" ").chars().count() as f64;
-        let trzeba = ((zasady.min_dur.max(dl_tekstu / zasady.cps)) * f - 1e-6).ceil() as i64;
+        let trzeba = klatka(((zasady.min_dur.max(dl_tekstu / zasady.cps)) * f - 1e-6).ceil())?;
         let mut e = (s + 1)
-            .max((ws[j - 1].1 * f - 1e-6).ceil() as i64)
+            .max(klatka((ws[j - 1].1 * f - 1e-6).ceil())?)
             .max(s + trzeba)
             .min(limit);
         if let (Some(gr), Some(lim)) = (granica, Some(limit))
@@ -7705,7 +7770,7 @@ pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
             ),
         ]));
     }
-    out
+    Ok(out)
 }
 
 /// `sprawdz_napisy(...)`.
@@ -9852,8 +9917,23 @@ mod testy {
     #[test]
     fn test_zanik() {
         let (a, b) = zanik(&d(r#"{"fadeIn":1,"fadeOut":3}"#), 2.0);
-        assert_eq!(a, 1.0);
-        assert_eq!(b, 1.0);
+        assert_eq!(json_z_dane(&a), serde_json::json!(1.0));
+        assert_eq!(json_z_dane(&b), serde_json::json!(1.0));
+        let (a, b) = zanik(&d(r#"{"fadeIn":0}"#), 2.0);
+        assert!(matches!((a, b), (Dane::Int(0), Dane::Int(0))));
+    }
+
+    #[test]
+    fn liczby_calkowite_na_granicy_tylko_na_zadanie() {
+        let projekt = d(r#"{"clips":[{"src":"/a.mp4","out":2,"volume":5,"fx":0,"zoom":1.5,"fadeOut":9}]}"#);
+        let mut resolve = |s: &str| Some(PathBuf::from(s));
+        let klip = |calkowite: bool, resolve: &mut dyn FnMut(&str) -> Option<PathBuf>| {
+            let p = normalize_z(&projekt, resolve, calkowite).unwrap();
+            let k = p.get("clips").and_then(Dane::as_lista).unwrap()[0].clone();
+            ["volume", "fx", "fy", "zoom", "fade_in", "fade_out"].map(|x| json_dumps(k.get(x).unwrap(), None, false))
+        };
+        assert_eq!(klip(true, &mut resolve), ["2", "0", "0.5", "1.5", "0", "1.0"]);
+        assert_eq!(klip(false, &mut resolve), ["2.0", "0.0", "0.5", "1.5", "0.0", "1.0"]);
     }
 
     #[test]
@@ -9930,8 +10010,8 @@ mod testy {
 
     #[test]
     fn test_rola_z_vad() {
-        assert_eq!(rola_z_vad(&d(r#"{"czesc":0.6}"#)), "mowa");
-        assert_eq!(rola_z_vad(&d(r#"{"czesc":0.2}"#)), "muzyka");
+        assert_eq!(rola_z_vad(&d(r#"{"czesc":0.6}"#)).unwrap(), "mowa");
+        assert_eq!(rola_z_vad(&d(r#"{"czesc":0.2}"#)).unwrap(), "muzyka");
     }
 
     #[test]
@@ -9944,7 +10024,7 @@ mod testy {
     #[test]
     fn test_klucz_z_wyjscia() {
         assert_eq!(
-            klucz_z_wyjscia("RMS_level=-20\nRMS_level=-inf\nRMS_level=-101.5"),
+            klucz_z_wyjscia("RMS_level=-20\nRMS_level=-inf\nRMS_level=-101.5").unwrap(),
             vec![-20, -100, -100]
         );
     }
@@ -10040,6 +10120,18 @@ mod testy {
     fn test_kamera_krzywa() {
         assert_eq!(kamera_krzywa("plynnie", 0.5), 0.5);
         assert_eq!(kamera_krzywa("uderzenie", 0.5), 0.875);
+    }
+
+    #[test]
+    fn odjazd_ze_spoczynku() {
+        let typo = d(r#"{"bloki": [
+            {"start": 0, "end": 1, "slowa": [{"tekst": "Raz"}], "kamera": {"ruch": "odjazd"}},
+            {"start": 1.5, "end": 3, "slowa": [{"tekst": "Dwa"}], "kamera": {"ruch": "przesuniecie"}}
+        ]}"#);
+        let odc = kamera_odcinki(&normalize_typo(Some(&typo), 3.0));
+        assert!(kamera_stan(&odc[..1], 0.0).0 > 0.0, "odjazd zaczyna się z bliska");
+        assert_eq!(kamera_stan(&odc[..1], 1.0), (0.0, 0.0, 0.0));
+        assert_eq!(kamera_stan(&odc, 1.5), (0.0, 0.0, 0.0));
     }
 
     #[test]
@@ -10147,19 +10239,39 @@ mod testy {
     /// Te same liczby co test „karaoke idzie z mową” w tests/js/hq_front.test.cjs.
     #[test]
     fn remap_times_przenosi_slowa_karaoke() {
-        let p0 = d(r#"{"clips":[{"id":"a","src":"f.mp4","in":0,"out":10,"speed":1},{"id":"b","src":"f.mp4","in":10,"out":20,"speed":1}],
-            "texts":[{"id":"t1","start":12,"end":14,"text":"raz dwa trzy","words":[[0,0.5,"raz"],[0.8,1.2,"dwa"],[1.4,1.9,"trzy"]]}],"audio":[],"notes":[]}"#);
+        let p0 = d(
+            r#"{"clips":[{"id":"a","src":"f.mp4","in":0,"out":10,"speed":1},{"id":"b","src":"f.mp4","in":10,"out":20,"speed":1}],
+            "texts":[{"id":"t1","start":12,"end":14,"text":"raz dwa trzy","words":[[0,0.5,"raz"],[0.8,1.2,"dwa"],[1.4,1.9,"trzy"]]}],"audio":[],"notes":[]}"#,
+        );
         for (klip, start, koniec, slowa) in [
-            (r#"{"id":"b","src":"f.mp4","in":10,"out":20,"speed":2}"#, 11.0, 12.0, [[0.0, 0.25], [0.4, 0.6], [0.7, 0.95]]),
-            (r#"{"id":"b","src":"f.mp4","in":10,"out":20,"speed":0.5}"#, 14.0, 18.0, [[0.0, 1.0], [1.6, 2.4], [2.8, 3.8]]),
-            (r#"{"id":"b","src":"f.mp4","in":13,"out":20,"speed":1}"#, 10.0, 11.0, [[0.0, 0.0], [0.0, 0.2], [0.4, 0.9]]),
+            (
+                r#"{"id":"b","src":"f.mp4","in":10,"out":20,"speed":2}"#,
+                11.0,
+                12.0,
+                [[0.0, 0.25], [0.4, 0.6], [0.7, 0.95]],
+            ),
+            (
+                r#"{"id":"b","src":"f.mp4","in":10,"out":20,"speed":0.5}"#,
+                14.0,
+                18.0,
+                [[0.0, 1.0], [1.6, 2.4], [2.8, 3.8]],
+            ),
+            (
+                r#"{"id":"b","src":"f.mp4","in":13,"out":20,"speed":1}"#,
+                10.0,
+                11.0,
+                [[0.0, 0.0], [0.0, 0.2], [0.4, 0.9]],
+            ),
         ] {
             let mut p1 = p0.clone();
             let a = p0.get("clips").and_then(Dane::as_lista).unwrap()[0].clone();
             p1.set("clips", Dane::List(vec![a, d(klip)]));
             let out = remap_times(&p0, &p1);
             let t = &out.get("texts").and_then(Dane::as_lista).unwrap()[0];
-            assert_eq!((float_or(t.get("start"), -1.0), float_or(t.get("end"), -1.0)), (start, koniec));
+            assert_eq!(
+                (float_or(t.get("start"), -1.0), float_or(t.get("end"), -1.0)),
+                (start, koniec)
+            );
             let w: Vec<[f64; 2]> = (t.get("words").and_then(Dane::as_lista).unwrap().iter())
                 .map(|w| w.jako_lista().unwrap())
                 .map(|w| [float_or(w.first(), -1.0), float_or(w.get(1), -1.0)])
@@ -10481,6 +10593,18 @@ mod testy {
     }
 
     #[test]
+    fn look_z_opisem_spoza_utf8_dziala_w_eksporcie() {
+        let t = Temp::nowa("look1250");
+        let plik = t.p().join("Zachód.cube");
+        // Opis w windows-1250, a tablica zamienia każdy kolor na czerwień.
+        let mut cube = b"# Ciep\xB3y zach\xF3d s\xB3o\xF1ca\nLUT_3D_SIZE 2\n".to_vec();
+        cube.extend_from_slice("1 0 0\n".repeat(8).as_bytes());
+        fs::write(&plik, cube).unwrap();
+        let look = _look_fn(plik.to_str().unwrap(), &ctx_temp(&t)).expect("look widoczny w podglądzie zniknął z filmu");
+        assert_eq!(look.f(0.2, 0.4, 0.6), (1.0, 0.0, 0.0));
+    }
+
+    #[test]
     fn test_kolor_cube_wczytaj() {
         let t = Temp::nowa("cube");
         let p = kubelek(&t);
@@ -10567,6 +10691,18 @@ mod testy {
                 .unwrap()
                 .is_none()
         );
+        // Plik w miejscu katalogu: zapisać się nie da na żadnym systemie i z żadnymi prawami.
+        let zajete = t.p().join("zajete");
+        fs::write(&zajete, "").unwrap();
+        let zapis = |ctx: &Kontekst| kolor_lut_plik(Some(&d(r#"{"ekspozycja":1}"#)), Some(&zajete), ctx).unwrap_err();
+        assert!(matches!(zapis(&ctx), Blad::System { .. }));
+        let panel = Kontekst {
+            eksport_panelu: true,
+            ..ctx
+        };
+        let blad = zapis(&panel).to_string();
+        assert!(blad.contains("Nie udało się") && blad.contains("Could not"), "{blad}");
+        assert!(!blad.contains("zajete"), "{blad}");
     }
 
     #[test]
@@ -10934,13 +11070,13 @@ mod testy {
 
     #[test]
     fn test_srt_sec() {
-        assert_eq!(srt_sec("00:01:02,500"), Some(62.5));
+        assert_eq!(srt_sec("00:01:02,500").unwrap(), Some(62.5));
     }
 
     #[test]
     fn test_parse_srt() {
         let s = "1\n00:00:01,000 --> 00:00:02,500\nAla ma\n\n2\n00:00:03,000 --> 00:00:04,000\nKota\n";
-        let out = parse_srt(s, 5000);
+        let out = parse_srt(s, 5000).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].get("text").map(Dane::tekst).unwrap(), "Ala ma");
     }
@@ -11115,9 +11251,10 @@ mod testy {
 
     #[test]
     fn test_tempo_tts() {
-        assert_eq!(tempo_tts(&Dane::Str("+10%".to_owned())), "+10%");
-        assert_eq!(tempo_tts(&Dane::Str("70".to_owned())), "+50%");
-        assert_eq!(tempo_tts(&Dane::Str("x".to_owned())), "+0%");
+        assert_eq!(tempo_tts(&Dane::Str("+10%".to_owned())).unwrap(), "+10%");
+        assert_eq!(tempo_tts(&Dane::Str("70".to_owned())).unwrap(), "+50%");
+        assert_eq!(tempo_tts(&Dane::Str("x".to_owned())).unwrap(), "+0%");
+        assert_eq!(tempo_tts(&Dane::Str("inf".to_owned())), None);
     }
 
     #[test]

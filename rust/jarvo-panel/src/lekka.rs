@@ -15,10 +15,10 @@ use std::time::Duration;
 
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_hq_core;
+use jarvo_wideo::edytor::proxy_key;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::eksport::edytor::proxy_key;
 use crate::media;
 
 /// Mniejszy film i tak przychodzi od razu.

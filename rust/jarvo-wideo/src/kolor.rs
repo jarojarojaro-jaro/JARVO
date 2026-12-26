@@ -21,7 +21,7 @@ use jarvo_fundament::system;
 use jarvo_narzedzia::profiles_eksperyment::parsuj_json;
 
 use crate::bledy::{BladSkryptu, traceback, wypisz_blad};
-use crate::edytor;
+use crate::edytor::{self, Kontekst};
 use crate::kolor_math::{self, Info, Klatka, Pomiar, Twarze};
 use crate::tor;
 use crate::util;
@@ -34,12 +34,6 @@ const KOLUMN: usize = CECHY + 3;
 
 static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/kolor.json")).expect("schemat kolor.json"));
-
-fn stan() -> crate::Stan {
-    crate::Stan {
-        plugin_dir: util::kontekst_edytora().katalog,
-    }
-}
 
 fn sciezka(s: &str) -> PathBuf {
     system::pathlib(OsStr::new(s))
@@ -163,7 +157,7 @@ type KlatkiTwarze = (Vec<f64>, Vec<Klatka>, Option<Twarze>, Option<String>);
 type PomiarPliku = (Vec<f64>, Vec<Klatka>, Option<Twarze>);
 
 fn klatki_i_twarze(
-    stan: &crate::Stan,
+    ctx: &Kontekst,
     src: &Path,
     od: Option<f64>,
     do_: Option<f64>,
@@ -171,9 +165,9 @@ fn klatki_i_twarze(
     grade: Option<&Map<String, Value>>,
     z_twarzami: bool,
 ) -> Result<KlatkiTwarze, BladSkryptu> {
-    let info = kolor_math::info(stan, src)?;
+    let info = kolor_math::info(src)?;
     let ts = kolor_math::chwile(&info, od, do_, n);
-    let fr = kolor_math::klatki_info(stan, src, &info, &ts, kolor_math::BOK, grade)?;
+    let fr = kolor_math::klatki_info(ctx, src, &info, &ts, kolor_math::BOK, grade)?;
     let (tw, uw) = if z_twarzami {
         kolor_math::twarze_z_uwaga(&fr, true)
     } else {
@@ -183,7 +177,7 @@ fn klatki_i_twarze(
 }
 
 fn pomiar_pliku(
-    stan: &crate::Stan,
+    ctx: &Kontekst,
     src: &Path,
     od: Option<f64>,
     do_: Option<f64>,
@@ -191,7 +185,7 @@ fn pomiar_pliku(
     grade: Option<&Map<String, Value>>,
     z_twarzami: bool,
 ) -> Result<PomiarPliku, BladSkryptu> {
-    let (ts, fr, tw, uw) = klatki_i_twarze(stan, src, od, do_, n, grade, z_twarzami)?;
+    let (ts, fr, tw, uw) = klatki_i_twarze(ctx, src, od, do_, n, grade, z_twarzami)?;
     if let Some(u) = uw.filter(|s| !s.is_empty()) {
         eprintln!("uwaga: {u}");
     }
@@ -200,8 +194,8 @@ fn pomiar_pliku(
 
 // ------------------------------------------------------------------ looki
 
-fn looki(stan: &crate::Stan) -> Result<Vec<Value>, BladSkryptu> {
-    let kat = katalog_looki(&stan.plugin_dir);
+fn looki(ctx: &Kontekst) -> Result<Vec<Value>, BladSkryptu> {
+    let kat = katalog_looki(&ctx.katalog);
     let rd = match fs::read_dir(&kat) {
         Ok(rd) => rd,
         Err(_) => return Ok(Vec::new()),
@@ -234,7 +228,7 @@ fn looki(stan: &crate::Stan) -> Result<Vec<Value>, BladSkryptu> {
         let mut wpis = Map::new();
         wpis.insert("nazwa".to_owned(), Value::String(nazwa.clone()));
         wpis.insert("do_czego".to_owned(), do_czego);
-        for (k, v) in tor::kolor_look_domyslne(&nazwa, &stan.plugin_dir) {
+        for (k, v) in tor::kolor_look_domyslne(&nazwa, ctx) {
             wpis.insert(k, v);
         }
         wpis.insert("plik".to_owned(), Value::String(edytor::as_posix(&p)));
@@ -475,19 +469,11 @@ struct Wiersz {
 
 fn klatka_rgb8(
     ffmpeg: &str,
-    plugin_dir: &Path,
+    ctx: &Kontekst,
     w: &Wiersz,
     grade: Option<&Map<String, Value>>,
 ) -> Result<Vec<u8>, BladSkryptu> {
-    let raw = kolor_math::klatka_rgb(
-        OsStr::new(ffmpeg),
-        plugin_dir,
-        &w.src,
-        &w.info,
-        w.t,
-        (ARKUSZ_W, w.h),
-        grade,
-    )?;
+    let raw = kolor_math::klatka_rgb(OsStr::new(ffmpeg), ctx, &w.src, &w.info, w.t, (ARKUSZ_W, w.h), grade)?;
     let mut out = Vec::with_capacity(raw.len());
     for v in raw {
         let u = (v * 65535.0f32).round() as u16;
@@ -539,7 +525,7 @@ fn drawtext_filtr(
     Ok(Some(format!("drawtext={}", opcje.join(":"))))
 }
 
-fn arkusz_obraz(stan: &crate::Stan, wiersze: &[Wiersz], out: &Path, tytul: &str) -> Result<(), BladSkryptu> {
+fn arkusz_obraz(ctx: &Kontekst, wiersze: &[Wiersz], out: &Path, tytul: &str) -> Result<(), BladSkryptu> {
     let ffmpeg = wideo_lib::need("ffmpeg")?;
     let font_gruby = util::czcionka_plik(true);
     let font_maly = util::czcionka_plik(false);
@@ -549,8 +535,8 @@ fn arkusz_obraz(stan: &crate::Stan, wiersze: &[Wiersz], out: &Path, tytul: &str)
     let mut canvas = vec![24u8; width * height * 3];
     let mut y_img = gora;
     for w in wiersze {
-        let przed = klatka_rgb8(&ffmpeg, &stan.plugin_dir, w, None)?;
-        let po = klatka_rgb8(&ffmpeg, &stan.plugin_dir, w, Some(&w.grade))?;
+        let przed = klatka_rgb8(&ffmpeg, ctx, w, None)?;
+        let po = klatka_rgb8(&ffmpeg, ctx, w, Some(&w.grade))?;
         kopiuj_obraz(&mut canvas, width, &przed, ARKUSZ_W, w.h, 0, y_img);
         kopiuj_obraz(&mut canvas, width, &po, ARKUSZ_W, w.h, ARKUSZ_W + 12, y_img);
         y_img += w.h + 64;
@@ -710,17 +696,11 @@ fn rysuj_linie(raw: &mut [u8], w: usize, h: usize, x0: i64, y0: i64, x1: i64, y1
     }
 }
 
-fn scopes_obraz(
-    stan: &crate::Stan,
-    src: &Path,
-    t: f64,
-    grade: &Map<String, Value>,
-    out: &Path,
-) -> Result<(), BladSkryptu> {
-    let info = kolor_math::info(stan, src)?;
+fn scopes_obraz(ctx: &Kontekst, src: &Path, t: f64, grade: &Map<String, Value>, out: &Path) -> Result<(), BladSkryptu> {
+    let info = kolor_math::info(src)?;
     rodzic_utworz(out)?;
     let ffmpeg = wideo_lib::need("ffmpeg")?;
-    let vf = tor::kolor_scopes_vf(grade, &info.sdr, &stan.plugin_dir)?;
+    let vf = tor::kolor_scopes_vf(&Value::Object(grade.clone()), &info.sdr, ctx)?;
     let mut args: Vec<String> = vec![
         "-nostdin".to_owned(),
         "-hide_banner".to_owned(),
@@ -903,25 +883,19 @@ fn koder_wideo(w: i64, h: i64) -> Result<edytor::Koder, BladSkryptu> {
 }
 
 fn naloz(
-    stan: &crate::Stan,
+    ctx: &Kontekst,
     src: &Path,
     grade: &Map<String, Value>,
     out: &Path,
     od: Option<f64>,
     do_: Option<f64>,
 ) -> Result<Map<String, Value>, BladSkryptu> {
-    let info = kolor_math::info(stan, src)?;
+    let info = kolor_math::info(src)?;
     if info.w <= 0 || info.h <= 0 {
         return Err(traceback("TypeError", "'NoneType' object is not subscriptable"));
     }
     let kod = koder_wideo(info.w, info.h)?;
-    let lanc = tor::kolor_lancuch(
-        &Value::Object(grade.clone()),
-        &info.sdr,
-        info.w.min(info.h),
-        "k",
-        &stan.plugin_dir,
-    )?;
+    let lanc = tor::kolor_lancuch(&Value::Object(grade.clone()), &info.sdr, info.w.min(info.h), "k", ctx)?;
     let mut czesci: Vec<String> = Vec::new();
     if !lanc.is_empty() {
         czesci.push(lanc);
@@ -1005,7 +979,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         .get("cmd")
         .and_then(Value::as_str)
         .ok_or_else(|| traceback("KeyError", "'cmd'"))?;
-    let stan = stan();
+    let stan = util::kontekst_edytora();
     match cmd {
         "pomiar" => {
             let src = sciezka(&tekst_pola(&pola, "plik")?);
@@ -1054,7 +1028,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 !flaga(&pola, "bez_twarzy"),
             )?;
             let baza = wczytaj_grade(opt_tekst(&pola, "grade"))?;
-            let w = kolor_math::auto(&fr, tw.as_ref(), &baza, &stan.plugin_dir).map_err(blad_obliczen)?;
+            let w = kolor_math::auto(&fr, tw.as_ref(), &baza, &stan).map_err(blad_obliczen)?;
             let mut wynik = Map::new();
             wynik.insert("plik".to_owned(), Value::String(edytor::as_posix(&src)));
             wynik.insert("grade".to_owned(), Value::Object(w.grade));
@@ -1095,8 +1069,8 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     .ok_or_else(|| traceback("TypeError", "ujęcie to nie napis"))?;
                 let src = sciezka(u);
                 let (_, fr, tu) = pomiar_pliku(&stan, &src, None, None, klatek, None, !bez_twarzy)?;
-                let dop = kolor_math::dopasuj(&wzor, &fr, tu.as_ref(), &Map::new(), sila, &stan.plugin_dir)
-                    .map_err(blad_obliczen)?;
+                let dop =
+                    kolor_math::dopasuj(&wzor, &fr, tu.as_ref(), &Map::new(), sila, &stan).map_err(blad_obliczen)?;
                 let mut w = Map::new();
                 w.insert("plik".to_owned(), Value::String(edytor::as_posix(&src)));
                 for (k, v) in dop.to_map() {
@@ -1118,22 +1092,22 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             if nazwa == "lista" {
                 drukuj(&Value::Array(looki(&stan)?));
             } else if nazwa == "wypiecz" {
-                let kat = katalog_looki(&stan.plugin_dir);
-                let pliki = kolor_math::wypiecz_looki(&kat, &stan.plugin_dir)?;
+                let kat = katalog_looki(&stan.katalog);
+                let pliki = kolor_math::wypiecz_looki(&kat, &stan)?;
                 let lista: Vec<Value> = pliki
                     .iter()
                     .map(|p| Value::String(edytor::as_posix(p.as_path())))
                     .collect();
                 drukuj(&Value::Array(lista));
             } else {
-                if tor::kolor_look_plik(&nazwa, &stan.plugin_dir).is_none() {
+                if edytor::kolor_look_plik(&nazwa, &stan).is_none() {
                     return Err(BladSkryptu::SystemExit(format!(
                         "nie ma looku {}: jarvo skrypt kolor look lista",
                         system::repr_napisu(&nazwa)
                     )));
                 }
                 let grade = wczytaj_grade(opt_tekst(&pola, "grade"))?;
-                let g = tor::kolor_z_lookiem(&grade, &nazwa, opt_f64(&pola, "sila"), &stan.plugin_dir);
+                let g = tor::kolor_z_lookiem(&grade, &nazwa, opt_f64(&pola, "sila"), &stan);
                 let val = Value::Object(g);
                 zapisz_json(&val, opt_tekst(&pola, "wyjscie"))?;
                 drukuj(&val);
@@ -1209,7 +1183,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 rec.insert("grade".to_owned(), Value::Object(g.clone()));
                 let tekst = dumps(&Value::Object(rec), false, false, Some(1));
                 przenosne::zapisz_platformowo(&plik, &tekst)?;
-                let wypiecz = kolor_math::wypiecz_looki(&kat, &stan.plugin_dir)?;
+                let wypiecz = kolor_math::wypiecz_looki(&kat, &stan)?;
                 let cubes: Vec<Value> = wypiecz
                     .iter()
                     .filter(|p| edytor::rdzen_sciezki(p.as_path()) == nazwa)
@@ -1247,7 +1221,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 let bez = sek.replacen('.', "", 1);
                 let ma_sek = !nazwa.is_empty() && !bez.is_empty() && bez.chars().all(|c| c.is_ascii_digit());
                 let src = if ma_sek { sciezka(nazwa) } else { sciezka(f) };
-                let info = kolor_math::info(&stan, &src)?;
+                let info = kolor_math::info(&src)?;
                 let dur = info.duration;
                 let t = if ma_sek {
                     let mut s = sek.to_owned();
@@ -1278,12 +1252,12 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 let mut g = wczytaj_grade(opt_tekst(&pola, "grade"))?;
                 let mut podpis = "grade".to_owned();
                 if flaga(&pola, "auto") {
-                    let w = kolor_math::auto(&fr0, tw.as_ref(), &g, &stan.plugin_dir).map_err(blad_obliczen)?;
+                    let w = kolor_math::auto(&fr0, tw.as_ref(), &g, &stan).map_err(blad_obliczen)?;
                     g = w.grade;
                     podpis = "auto".to_owned();
                 }
                 if let Some(look) = opt_tekst(&pola, "look").filter(|s| !s.is_empty()) {
-                    g = tor::kolor_z_lookiem(&g, look, opt_f64(&pola, "sila"), &stan.plugin_dir);
+                    g = tor::kolor_z_lookiem(&g, look, opt_f64(&pola, "sila"), &stan);
                     let stem = edytor::rdzen_sciezki(&sciezka(look));
                     let sila = g
                         .get("look")
@@ -1344,11 +1318,11 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             let out = sciezka(&tekst_pola(&pola, "wyjscie")?);
             rodzic_utworz(&out)?;
             if edytor::sufiks_sciezki(&out).to_lowercase() == ".png" {
-                let png = tor::kolor_lut_png(&g, edytor::KOLOR_LUT_N, &stan.plugin_dir);
+                let png = tor::kolor_lut_png(&g, edytor::KOLOR_LUT_N, &stan);
                 fs::write(&out, png).map_err(|e| Blad::systemu(e, &out))?;
             } else {
                 let n = edytor::KOLOR_LUT_N;
-                let lut = tor::kolor_lut(&Value::Object(g), n, &stan.plugin_dir).unwrap_or_else(|| {
+                let lut = tor::kolor_lut(&Value::Object(g), n, &stan).unwrap_or_else(|| {
                     let s: Vec<f64> = (0..n).map(|i| i as f64 / (n - 1) as f64).collect();
                     let mut identity = Vec::with_capacity(n * n * n);
                     for &b in &s {

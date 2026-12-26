@@ -1119,10 +1119,8 @@ fn kolor_auto(c: &Dane, baza: Option<&Dane>) -> Result<Dane, BladSkryptu> {
             }
         }
     }
-    let stan = crate::Stan {
-        plugin_dir: util::kontekst_edytora().katalog,
-    };
-    let info = kolor_math::info(&stan, &src)?;
+    let stan = util::kontekst_edytora();
+    let info = kolor_math::info(&src)?;
     let ts = kolor_math::chwile(
         &info,
         Some(a),
@@ -1134,7 +1132,7 @@ fn kolor_auto(c: &Dane, baza: Option<&Dane>) -> Result<Dane, BladSkryptu> {
     if let Some(u) = uw.filter(|s| !s.is_empty()) {
         eprintln!("uwaga: {u}");
     }
-    let w = kolor_math::auto(&fr, tw.as_ref(), &baza_map, &stan.plugin_dir).map_err(|err| {
+    let w = kolor_math::auto(&fr, tw.as_ref(), &baza_map, &stan).map_err(|err| {
         if err == "brak klatek" {
             traceback("ValueError", "need at least one array to concatenate")
         } else {
@@ -1864,7 +1862,7 @@ fn rola_z_vad(src: &Path, od: f64) -> Option<String> {
     let linia = stdout.trim().lines().last()?.to_owned();
     let v = parsuj_json(&linia).ok()?;
     let dane = edytor::dane_z_json(&v);
-    Some(edytor::rola_z_vad(&dane))
+    Some(edytor::rola_z_vad(&dane).unwrap_or("muzyka").to_owned())
 }
 
 fn cmd_dodaj_audio(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
@@ -2396,7 +2394,7 @@ fn cmd_napisy(film: &Path, pola: &Map<String, Value>, argv: &[String]) -> Result
     }
     let lines: Vec<Dane> = if let Some(srt) = arg_tekst(pola, "srt").filter(|s| !s.is_empty()) {
         let tekst = czytaj_lossy(&sciezka(&srt))?;
-        edytor::parse_srt(&tekst, 5000)
+        edytor::parse_srt(&tekst, 5000)?
     } else {
         let words = timeline_words(&proj)?;
         if words.is_empty() {
@@ -4305,7 +4303,7 @@ fn cmd_lektor(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
         Some(t) => Dane::Str(t),
         None => Dane::Null,
     };
-    let tempo = edytor::tempo_tts(&tempo_dane);
+    let tempo = edytor::tempo_tts(&tempo_dane).unwrap_or_else(|| "+0%".to_owned());
     let mut proj = load(film)?;
     let dest = edytor::lektor_cel(film, &tekst, &glos, &tempo);
     if !dest.is_file() {
@@ -4382,58 +4380,6 @@ fn cmd_usun(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
 
 // ------------------------------------------------------------------ eksport NLE
 
-struct EdytorProjektu {
-    ctx: edytor::Kontekst,
-}
-
-impl eksport_nle::Edytor for EdytorProjektu {
-    type Blad = Blad;
-
-    fn normalize(&mut self, projekt: &Value) -> Result<Value, Blad> {
-        let dane = edytor::dane_z_json(projekt);
-        let wynik = edytor::normalize(&dane, &mut |s: &str| resolve(s))?;
-        Ok(edytor::json_z_dane(&wynik))
-    }
-
-    fn resolve(&mut self, s: &str) -> Result<Option<PathBuf>, Blad> {
-        Ok(resolve(s))
-    }
-
-    /// `normalize` oddaje źródła jako tekst JSON, więc porównanie też idzie na tekście.
-    fn resolve_wartosc(&mut self, s: &str) -> Result<Option<eksport_nle::WartoscSciezki>, Blad> {
-        Ok(resolve(s).map(|p| eksport_nle::WartoscSciezki::Napis(edytor::tekst_sciezki(&p))))
-    }
-
-    fn layout_clips(&mut self, clips: &[Value]) -> Result<Vec<(Value, f64, f64)>, Blad> {
-        let dane: Vec<Dane> = clips.iter().map(edytor::dane_z_json).collect();
-        Ok(edytor::layout_clips(&dane)
-            .into_iter()
-            .map(|(c, s, e)| (edytor::json_z_dane(&c), s, e))
-            .collect())
-    }
-
-    fn is_filler(&mut self, slowo: &str) -> Result<bool, Blad> {
-        Ok(edytor::is_filler(slowo))
-    }
-
-    fn speech_path(&mut self, src: &Path) -> Result<PathBuf, Blad> {
-        Ok(edytor::speech_path(src))
-    }
-
-    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), Blad> {
-        edytor::zapisz_atomowo(cel, tekst)
-    }
-
-    fn kolor_lut_plik(&mut self, raw: &Value) -> Result<Option<PathBuf>, Blad> {
-        let dane = edytor::dane_z_json(raw);
-        edytor::kolor_lut_plik(Some(&dane), None, &self.ctx)
-    }
-
-    fn info(&mut self, src: &Path) -> Result<Value, Blad> {
-        Ok(edytor::json_z_dane(&util::probe_edytor(src)))
-    }
-}
-
 fn blad_nle(blad: Blad) -> BladSkryptu {
     match blad {
         Blad::Komunikat {
@@ -4457,8 +4403,12 @@ fn cmd_eksport_nle(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSk
     let format = arg_tekst_wymagany(pola, "format")?;
     let out_arg = arg_tekst(pola, "out").filter(|s| !s.is_empty());
     let proj_val = edytor::json_z_dane(&proj);
-    let mut adapter = EdytorProjektu {
+    let mut adapter = eksport_nle::EdytorFilmu {
         ctx: util::kontekst_edytora(),
+        resolve: &mut |s: &str| resolve(s),
+        info: &mut |p: &Path| util::probe_json(p),
+        mowa: |src| eksport_nle::mowa_z_pliku(&edytor::speech_path(src)),
+        calkowite: false,
     };
     let o = match eksport_nle::os_nle(&proj_val, &mut adapter, &nazwa) {
         Ok(o) => o,
@@ -5523,7 +5473,7 @@ fn linie_napisow(
 ) -> Result<Vec<Dane>, BladSkryptu> {
     if let Some(srt_path) = srt {
         let tekst = czytaj_lossy(srt_path)?;
-        let mut lines: Vec<Dane> = edytor::parse_srt(&tekst, 5000)
+        let mut lines: Vec<Dane> = edytor::parse_srt(&tekst, 5000)?
             .into_iter()
             .map(|k| {
                 let start = k.get("start").cloned().unwrap_or(Dane::Float(0.0));
@@ -6798,8 +6748,12 @@ mod testy_eksportu {
             "clips": [{"src": film, "in": 0, "out": 4}],
             "audio": [{"id": "a1", "label": "Muzyka", "src": dzwiek, "in": 0, "out": 2, "start": 1}],
         });
-        let mut ed = EdytorProjektu {
+        let mut ed = eksport_nle::EdytorFilmu {
             ctx: edytor::Kontekst::nowy(t.sciezka()),
+            resolve: &mut |s: &str| resolve(s),
+            info: &mut |p: &Path| util::probe_json(p),
+            mowa: |_| None,
+            calkowite: false,
         };
         let norma = ed.normalize(&projekt).unwrap();
         let wynik = eksport_nle::dopasuj_audio(

@@ -30,19 +30,17 @@ use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, repr_wartosci, tekst_pythona, zaokraglij};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, wzgledna, zlacz};
-use jarvo_fundament::skrot::{hex, sha256_hex};
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use regex::Regex;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 pub const PARAMETRY: &str = "parametry.json";
-pub(crate) const MAKS_POL: usize = 40;
-pub(crate) const MAKS_TEKST: usize = 400;
-pub(crate) const TYPY: [&str; 6] = ["liczba", "kolor", "tekst", "przelacznik", "wybor", "krzywa"];
+const MAKS_POL: usize = 40;
+const MAKS_TEKST: usize = 400;
+const TYPY: [&str; 6] = ["liczba", "kolor", "tekst", "przelacznik", "wybor", "krzywa"];
 const TYPY_LISTA: &str = "kolor | krzywa | liczba | przelacznik | tekst | wybor";
 const PREVIEW_PORT_DOMYSLNY: i64 = 9120;
 const PREVIEW_BIND_DOMYSLNY: &str = "127.0.0.1";
@@ -57,8 +55,6 @@ const MSG_LINK: &str = concat!(
     "/ This link expired or is wrong: click “▶ Run” in Jarvo HQ again."
 );
 const MSG_PLIK: &str = "Nie ma takiego pliku.";
-const POMIN_W_ODCISKU: [&str; 6] = ["out", "node_modules", ".git", "__pycache__", "klatki", "render"];
-const WYJSCIA_EXT: [&str; 5] = [".mp4", ".mov", ".webm", ".gif", ".mkv"];
 const QUOTE_SAFE: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'_')
     .remove(b'.')
@@ -94,8 +90,6 @@ const MOST_JS: &str = r#"(() => {
 static KLUCZ_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[A-Za-z_][A-Za-z0-9_]{0,40}\z").expect("wzór klucza pola"));
 static KOLOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A#[0-9a-fA-F]{6}\n?\z").expect("wzór koloru"));
-static POMIAR_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\Apomiar[^\n]*\.(json|md)\n?\z").expect("wzór raportu pomiaru"));
 
 #[derive(Clone)]
 struct StanPodgladu {
@@ -943,7 +937,7 @@ fn odpowiedz_501(metoda: &str) -> Response {
 // ---------------------------------------------------------------------------------- animacja i schemat
 
 #[derive(Debug)]
-enum BladAnim {
+pub(crate) enum BladAnim {
     Param(String),
     Krytyczny,
 }
@@ -1061,7 +1055,7 @@ fn float_pythona(v: &Value) -> Result<f64, BladAnim> {
     }
 }
 
-fn wartosc(pole: &Map<String, Value>, v: Option<&Value>) -> Result<Value, BladAnim> {
+pub(crate) fn wartosc(pole: &Map<String, Value>, v: Option<&Value>) -> Result<Value, BladAnim> {
     let k = pole.get("klucz").and_then(Value::as_str).unwrap_or("");
     let typ = pole.get("typ").and_then(Value::as_str).unwrap_or("");
     let v = v.unwrap_or(&Value::Null);
@@ -1267,7 +1261,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
     Ok(out)
 }
 
-fn schemat(data: &Value) -> Result<Value, BladAnim> {
+pub(crate) fn schemat(data: &Value) -> Result<Value, BladAnim> {
     let Value::Object(mapa) = data else {
         return Err(BladAnim::Param("parametry.json: obiekt z listą `pola`".to_owned()));
     };
@@ -1371,6 +1365,24 @@ fn wstrzyknij_most(html: Vec<u8>) -> Vec<u8> {
 
 // ---------------------------------------------------------------------------------------- pomiar
 
+/// Zły kształt `pomiar.json` to błąd, a nie powód do ponownego pomiaru.
+fn ksztalt_raportu(raport: &Map<String, Value>) -> Result<(), ()> {
+    let pole = |k: &str| raport.get(k).filter(|v| prawdziwa(v));
+    if ["ustawienia", "pokrycie", "werdykt"]
+        .iter()
+        .any(|k| pole(k).is_some_and(|v| !v.is_object()))
+    {
+        return Err(());
+    }
+    if let Some(f) = pole("ustawienia").and_then(|u| u.get("fakty")).filter(|v| prawdziwa(v)) {
+        let plik = f.get("plik").and_then(Value::as_str).ok_or(())?;
+        if czy_plik(Path::new(plik)) && f.get("sha").is_none() {
+            return Err(());
+        }
+    }
+    Ok(())
+}
+
 fn pomiar(anim: &Path) -> Result<Value, ()> {
     let f = zlacz(&rodzic_pathlib(anim), "pomiar.json");
     if !czy_plik(&f) {
@@ -1387,10 +1399,11 @@ fn pomiar(anim: &Path) -> Result<Value, ()> {
             return Ok(Value::Object(out));
         }
     };
-    let Value::Object(raport) = r else {
+    let Value::Object(raport) = &r else {
         return Err(());
     };
-    let powody = aktualnosc(anim, &raport)?;
+    ksztalt_raportu(raport)?;
+    let powody = jarvo_wideo::pomiar::aktualnosc(anim, &r).map_err(drop)?;
     let aktualny = powody.is_empty();
     let ust_val = raport.get("ustalenia");
     let lista: Vec<Value> = match ust_val {
@@ -1453,151 +1466,6 @@ fn pomiar(anim: &Path) -> Result<Value, ()> {
     out.insert("aktualny".to_owned(), Value::Bool(aktualny));
     out.insert("ustalenia".to_owned(), Value::Array(ustalenia));
     Ok(Value::Object(out))
-}
-
-fn aktualnosc(anim: &Path, raport: &Map<String, Value>) -> Result<Vec<String>, ()> {
-    let mut powody = Vec::new();
-    let ustawienia_val = match raport.get("ustawienia") {
-        Some(v) if prawdziwa(v) => v.clone(),
-        _ => Value::Object(Map::new()),
-    };
-    let odc = odcisk(anim, &ustawienia_val)?;
-    let zgodny_odcisk = matches!(raport.get("odcisk"), Some(Value::String(s)) if *s == odc);
-    if !zgodny_odcisk {
-        powody.push("pliki animacji albo ustawienia zmieniły się po pomiarze: zmierz ponownie".to_owned());
-    }
-    let ustawienia = ustawienia_val.as_object().ok_or(())?;
-    let f_val = ustawienia.get("fakty");
-    let f_prawdziwe = f_val.is_some_and(prawdziwa);
-    if f_prawdziwe {
-        let f = f_val.and_then(Value::as_object).ok_or(())?;
-        let plik_val = f.get("plik").ok_or(())?;
-        let plik_tekst = plik_val.as_str().ok_or(())?;
-        let plik = system::pathlib(OsStr::new(plik_tekst));
-        if !czy_plik(&plik) {
-            powody.push("fakty.json zmienił się po pomiarze (liczby na ekranie): zmierz ponownie".to_owned());
-        } else {
-            let sha_val = f.get("sha").ok_or(())?;
-            let sha = fakty_info(&plik)?;
-            let zgodny = matches!(sha_val, Value::String(s) if *s == sha);
-            if !zgodny {
-                powody.push("fakty.json zmienił się po pomiarze (liczby na ekranie): zmierz ponownie".to_owned());
-            }
-        }
-    } else if znajdz_fakty(&rodzic_pathlib(&realpath_path(anim))) {
-        powody.push(
-            "obok animacji jest fakty.json, a pomiar był bez niego (liczby na ekranie): zmierz ponownie".to_owned(),
-        );
-    }
-    let pok_val = raport
-        .get("pokrycie")
-        .filter(|v| prawdziwa(v))
-        .cloned()
-        .unwrap_or(Value::Object(Map::new()));
-    let pok = pok_val.as_object().ok_or(())?;
-    let pelne = pok.get("pelne").is_some_and(prawdziwa);
-    if !pelne {
-        let tryb = pok.get("tryb").map(tekst_pythona).unwrap_or_else(|| "?".to_owned());
-        let hz = pok.get("hz").map(tekst_pythona).unwrap_or_else(|| "?".to_owned());
-        powody.push(format!(
-            "pomiar niepełny (tryb {tryb}, {hz} próbek/s): do oddania --tryb pelny"
-        ));
-    }
-    let wer_val = raport
-        .get("werdykt")
-        .filter(|v| prawdziwa(v))
-        .cloned()
-        .unwrap_or(Value::Object(Map::new()));
-    let wer = wer_val.as_object().ok_or(())?;
-    let ok = wer.get("ok").is_some_and(prawdziwa);
-    if !ok {
-        let bledy = wer.get("bledy").map(tekst_pythona).unwrap_or_else(|| "?".to_owned());
-        powody.push(format!(
-            "błędy bez wyjątku: {bledy} (popraw albo opisz świadomy wyjątek)"
-        ));
-    }
-    Ok(powody)
-}
-
-fn realpath_path(p: &Path) -> PathBuf {
-    system::realpath(p.as_os_str())
-        .map(|r| system::pathlib(r.as_os_str()))
-        .unwrap_or_else(|_| p.to_path_buf())
-}
-
-fn fakty_info(plik: &Path) -> Result<String, ()> {
-    let dane = fs::read(plik).map_err(|_| ())?;
-    Ok(sha256_hex(&dane).chars().take(16).collect())
-}
-
-fn znajdz_fakty(k: &Path) -> bool {
-    for d in [k.to_path_buf(), rodzic_pathlib(k)] {
-        if czy_plik(&zlacz(&d, "fakty.json")) {
-            return true;
-        }
-    }
-    false
-}
-
-fn odcisk(anim: &Path, ustawienia: &Value) -> Result<String, ()> {
-    let root = rodzic_pathlib(&realpath_path(anim));
-    let mut pliki: Vec<(String, PathBuf)> = Vec::new();
-    zbierz_pliki(&root, Path::new(""), &mut pliki)?;
-    pliki.sort_by_key(|(rel, _)| {
-        if cfg!(windows) {
-            rel.replace('/', "\\").to_lowercase()
-        } else {
-            rel.as_str().to_owned()
-        }
-    });
-    let mut h = Sha256::new();
-    for (rel, p) in pliki {
-        h.update(rel.as_bytes());
-        let dane = fs::read(&p).map_err(|_| ())?;
-        let skrot = Sha256::digest(&dane[..]);
-        h.update(&skrot[..]);
-    }
-    let tekst = dumps(ustawienia, false, true, None);
-    h.update(tekst.as_bytes());
-    Ok(hex(h.finalize().as_slice()))
-}
-
-fn zbierz_pliki(dir: &Path, rel: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), ()> {
-    let wpisy = fs::read_dir(dir).map_err(|_| ())?;
-    for wpis in wpisy {
-        let wpis = wpis.map_err(|_| ())?;
-        let nazwa = wpis.file_name();
-        let nazwa_tekst = nazwa.to_string_lossy().into_owned();
-        let rel_dziecko = rel.join(&nazwa);
-        let typ = wpis.file_type().map_err(|_| ())?;
-        if typ.is_dir() {
-            if POMIN_W_ODCISKU.contains(&nazwa_tekst.as_str()) {
-                continue;
-            }
-            zbierz_pliki(&wpis.path(), &rel_dziecko, out)?;
-            continue;
-        }
-        let sciezka = wpis.path();
-        let meta = match fs::metadata(&sciezka) {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-        if !meta.is_file() {
-            continue;
-        }
-        let suf = sufiks_pythona(&sciezka).to_lowercase();
-        if WYJSCIA_EXT.contains(&suf.as_str()) {
-            continue;
-        }
-        if POMIAR_RE.is_match(&nazwa_tekst) {
-            continue;
-        }
-        if meta.len() > 50_000_000 {
-            continue;
-        }
-        out.push((jako_posix(&rel_dziecko), sciezka));
-    }
-    Ok(())
 }
 
 // ------------------------------------------------------------------------------------- pliki i JSON
@@ -1732,6 +1600,35 @@ mod testy {
         for (tekst, dobre) in [("\u{feff}{}", true), ("\u{feff}\u{feff}{}", false)] {
             let wynik = czytaj_cialo_json(Request::new(Body::from(tekst))).await;
             assert_eq!(wynik.is_ok(), dobre, "{tekst:?}");
+        }
+    }
+
+    #[test]
+    fn zly_ksztalt_pomiaru_to_blad() {
+        let t = tempfile::tempdir().unwrap();
+        let anim = t.path().join("index.html");
+        fs::write(&anim, "x").unwrap();
+        let fakty = t.path().join("fakty.json");
+        fs::write(&fakty, "{}").unwrap();
+        let z_faktami = |f: Value| serde_json::json!({"ustawienia": {"fakty": f}});
+        for (raport, dobry) in [
+            (serde_json::json!({}), true),
+            (
+                serde_json::json!({"ustawienia": [], "pokrycie": null, "werdykt": 0}),
+                true,
+            ),
+            (serde_json::json!({"ustawienia": 5}), false),
+            (serde_json::json!({"pokrycie": [1]}), false),
+            (serde_json::json!({"werdykt": "x"}), false),
+            (z_faktami(serde_json::json!("x")), false),
+            (z_faktami(serde_json::json!({"sha": "a"})), false),
+            (z_faktami(serde_json::json!({"plik": 5})), false),
+            (z_faktami(serde_json::json!({"plik": fakty})), false),
+            (z_faktami(serde_json::json!({"plik": fakty, "sha": 5})), true),
+            (z_faktami(serde_json::json!({"plik": "/nie/ma"})), true),
+        ] {
+            fs::write(t.path().join("pomiar.json"), raport.to_string()).unwrap();
+            assert_eq!(pomiar(&anim).is_ok(), dobry, "{raport}");
         }
     }
 

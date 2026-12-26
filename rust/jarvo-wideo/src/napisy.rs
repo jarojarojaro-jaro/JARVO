@@ -301,7 +301,7 @@ fn cmd_sprawdz(argv: &[String]) -> Result<i32, BladSkryptu> {
         };
         let (fps, ciecia) = os_filmu(&mut a)?;
         let tekst = czytaj_tekst(&plik, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
-        let napisy = edytor::parse_srt(&tekst, 5000);
+        let napisy = edytor::parse_srt(&tekst, 5000)?;
         return raport(&napisy, fps, &ciecia, &a, None, slowa.as_deref());
     }
     let slowa = slowa_z_json(&plik, &mut a)?;
@@ -325,7 +325,7 @@ fn cmd_tlumaczenie(argv: &[String]) -> Result<i32, BladSkryptu> {
     let zrodlo = PathBuf::from(p_str(&pola, "zrodlo").ok_or_else(|| traceback("KeyError", "'zrodlo'"))?);
     let przeklad = PathBuf::from(p_str(&pola, "przeklad").ok_or_else(|| traceback("KeyError", "'przeklad'"))?);
     let zr_tekst = czytaj_tekst(&zrodlo, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
-    let zr = edytor::parse_srt(&zr_tekst, 5000);
+    let zr = edytor::parse_srt(&zr_tekst, 5000)?;
     let tekst = czytaj_tekst(&przeklad, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
     let teksty: Vec<String> = if przeklad.to_string_lossy().to_lowercase().ends_with(".json") {
         let v = parsuj_json(&tekst).map_err(BladSkryptu::from)?;

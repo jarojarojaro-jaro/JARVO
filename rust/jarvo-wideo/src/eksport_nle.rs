@@ -19,8 +19,11 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Number, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::parsuj;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
+
+use crate::edytor::{self, Dane, Kontekst};
 
 /// Formaty przekazania w kolejności zapisu folderu.
 pub const FORMATY: [&str; 5] = ["fcpxml", "otio", "srt", "vtt", "rozdzialy"];
@@ -950,18 +953,7 @@ pub fn f64_z_wartosci(v: &Value) -> Result<f64, Blad> {
             .as_f64()
             .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "zła liczba")),
         Value::String(s) => {
-            let t = system::py_strip(s).to_lowercase();
-            if t.is_empty() {
-                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "could not convert string to float"));
-            }
-            match t.as_str() {
-                "inf" | "+inf" | "infinity" | "+infinity" => Ok(f64::INFINITY),
-                "-inf" | "-infinity" => Ok(f64::NEG_INFINITY),
-                "nan" | "+nan" | "-nan" => Ok(f64::NAN),
-                _ => t
-                    .parse::<f64>()
-                    .map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "could not convert string to float")),
-            }
+            parsuj(s).ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "could not convert string to float"))
         }
         _ => Err(Blad::komunikat(Rodzaj::ZlyTyp, "oczekiwano liczby")),
     }
@@ -1299,9 +1291,76 @@ pub trait Edytor {
         Ok(pusty_slownik())
     }
 
-    fn mowa(&mut self, src: &Path) -> Result<Option<Value>, Self::Blad> {
-        let p = self.speech_path(src)?;
-        Ok(mowa_z_pliku(&p))
+    fn mowa(&mut self, src: &Path) -> Result<Option<Value>, Self::Blad>;
+}
+
+/// Eksport projektu przez `edytor`. Dostęp do plików i pomiar mediów podaje wołający.
+pub struct EdytorFilmu<'a> {
+    pub ctx: Kontekst,
+    pub resolve: &'a mut dyn FnMut(&str) -> Option<PathBuf>,
+    pub info: &'a mut dyn FnMut(&Path) -> Value,
+    pub mowa: fn(&Path) -> Option<Value>,
+    /// Głośność, kadr i zaniki na granicy zakresu jako liczby całkowite (`1`, nie `1.0`), jak w Pythonie.
+    pub calkowite: bool,
+}
+
+impl std::fmt::Debug for EdytorFilmu<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EdytorFilmu")
+            .field("ctx", &self.ctx)
+            .field("calkowite", &self.calkowite)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Edytor for EdytorFilmu<'_> {
+    type Blad = Blad;
+
+    fn normalize(&mut self, projekt: &Value) -> Result<Value, Blad> {
+        let dane = edytor::dane_z_json(projekt);
+        let wynik = edytor::normalize_z(&dane, self.resolve, self.calkowite)?;
+        Ok(edytor::json_z_dane(&wynik))
+    }
+
+    fn resolve(&mut self, s: &str) -> Result<Option<PathBuf>, Blad> {
+        Ok((self.resolve)(s))
+    }
+
+    /// `normalize` oddaje źródła jako tekst JSON, więc porównanie też idzie na tekście.
+    fn resolve_wartosc(&mut self, s: &str) -> Result<Option<WartoscSciezki>, Blad> {
+        Ok((self.resolve)(s).map(|p| WartoscSciezki::Napis(edytor::tekst_sciezki(&p))))
+    }
+
+    fn layout_clips(&mut self, clips: &[Value]) -> Result<Vec<(Value, f64, f64)>, Blad> {
+        let dane: Vec<Dane> = clips.iter().map(edytor::dane_z_json).collect();
+        Ok(edytor::layout_clips(&dane)
+            .into_iter()
+            .map(|(c, s, e)| (edytor::json_z_dane(&c), s, e))
+            .collect())
+    }
+
+    fn is_filler(&mut self, slowo: &str) -> Result<bool, Blad> {
+        Ok(edytor::is_filler(slowo))
+    }
+
+    fn speech_path(&mut self, src: &Path) -> Result<PathBuf, Blad> {
+        Ok(edytor::speech_path(src))
+    }
+
+    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), Blad> {
+        edytor::zapisz_atomowo(cel, tekst)
+    }
+
+    fn kolor_lut_plik(&mut self, raw: &Value) -> Result<Option<PathBuf>, Blad> {
+        edytor::kolor_lut_plik(Some(&edytor::dane_z_json(raw)), None, &self.ctx)
+    }
+
+    fn info(&mut self, src: &Path) -> Result<Value, Blad> {
+        Ok((self.info)(src))
+    }
+
+    fn mowa(&mut self, src: &Path) -> Result<Option<Value>, Blad> {
+        Ok((self.mowa)(src))
     }
 }
 

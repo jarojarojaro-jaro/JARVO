@@ -1,15 +1,12 @@
-//! Zachowanie biblioteki standardowej Pythona potrzebne trasom edytora: liczby i zaokrąglenia, `str()`/`repr()`,
-//! `json.loads` na bajtach ciała (duże liczby, `NaN`/`Infinity`, UTF-16/32, BOM), ścieżki i czas.
+//! Liczby z treści żądań edytora jak w Pythonie: `int` i `float` osobno, `float()`, `int()`, `round()`, oraz ostatnia
+//! linia wyjścia programu i `float` z zapytania jak w Pydantic.
 
-pub(crate) use crate::ustawienia::mtime_f64;
-pub(crate) use jarvo_fundament::wspolne::str_float;
-use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::str::FromStr;
 
-use jarvo_fundament::json::parsuj;
-use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, zlacz};
+use jarvo_fundament::json::{jako_float, loads, parsuj, zaokraglij};
 use jarvo_fundament::system;
-use serde_json::{Map, Value};
+use jarvo_fundament::tekst::linie;
+use serde_json::{Number, Value};
 
 /// Liczba z Pythona: `int` i `float` są w JSON różne (`0` i `0.0`).
 #[derive(Clone, Copy, Debug)]
@@ -77,63 +74,72 @@ pub(super) fn min_f64(a: f64, b: f64) -> f64 {
 }
 
 /// `float(v)` dla wartości z `json.loads`.
-pub(super) fn float_z_value(v: &Value) -> Result<f64, BladFloat> {
+pub(super) fn float_py(v: &Value) -> Result<f64, BladFloat> {
     match v {
         Value::Null | Value::Array(_) | Value::Object(_) => Err(BladFloat::Typ),
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n.as_f64().ok_or(BladFloat::Typ),
+        Value::Number(n) => jako_float(n).or_else(|| n.as_f64()).ok_or(BladFloat::Przeliczenie),
         Value::String(s) => parsuj::<f64>(s).ok_or(BladFloat::Wartosc),
     }
 }
 
-/// `float(v)` dla wartości z naszego `json.loads`.
-pub(super) fn float_z_pj(v: &PJ) -> Result<f64, BladFloat> {
-    match v {
-        PJ::Null | PJ::Arr(_) | PJ::Obj(_) => Err(BladFloat::Typ),
-        PJ::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        PJ::Float(f) => Ok(*f),
-        PJ::Int(s) => match s.parse::<f64>() {
-            Ok(f) if f.is_finite() => Ok(f),
-            _ => Err(BladFloat::Przeliczenie),
-        },
-        PJ::Str(s) => parsuj::<f64>(s).ok_or(BladFloat::Wartosc),
-    }
-}
-
-/// `edytor._num(v, lo, hi, default)` dla wartości z JSON-a.
-pub(super) fn num_value(v: Option<&Value>, lo: Liczba, hi: Liczba, default: Liczba) -> Liczba {
-    let Some(v) = v else {
-        return default;
-    };
-    match float_z_value(v) {
-        Ok(x) if x.is_finite() => {
-            let m = lo.max_py(Liczba::Float(x));
-            hi.min_py(m)
-        }
-        _ => default,
-    }
-}
-
 /// `edytor._num(v, lo, hi, default)` dla wartości z ciała żądania (z `OverflowError`).
-pub(super) fn num_pj(v: &PJ, lo: Liczba, hi: Liczba, default: Liczba) -> Result<Liczba, BladFloat> {
-    match float_z_pj(v) {
-        Ok(x) if x.is_finite() => {
-            let m = lo.max_py(Liczba::Float(x));
-            Ok(hi.min_py(m))
-        }
-        Ok(_) => Ok(default),
-        Err(BladFloat::Przeliczenie) => Err(BladFloat::Przeliczenie),
-        Err(_) => Ok(default),
+pub(super) fn num(v: Option<&Value>, lo: Liczba, hi: Liczba, default: Liczba) -> Result<Liczba, BladFloat> {
+    match v.map(float_py) {
+        Some(Ok(x)) if x.is_finite() => Ok(hi.min_py(lo.max_py(Liczba::Float(x)))),
+        Some(Err(BladFloat::Przeliczenie)) => Err(BladFloat::Przeliczenie),
+        _ => Ok(default),
     }
 }
 
-/// `round(x, n)` dla `float` z Pythona (zaokrąglenie do parzystej na dokładnej wartości binarnej).
-pub(super) fn round_f64(x: f64, miejsca: i32) -> f64 {
-    if !x.is_finite() {
-        return x;
+/// `int(v) % 1_000_000` bez ograniczenia liczby cyfr.
+pub(super) fn ziarno_py(v: &Value) -> Result<i64, BladFloat> {
+    const M: i64 = 1_000_000;
+    struct Reszta(i64);
+    impl FromStr for Reszta {
+        type Err = ();
+        fn from_str(s: &str) -> Result<Self, ()> {
+            let cyfry = s.strip_prefix(['+', '-']).unwrap_or(s);
+            if cyfry.is_empty() || !cyfry.bytes().all(|c| c.is_ascii_digit()) {
+                return Err(());
+            }
+            let r = cyfry.bytes().fold(0, |w, c| (w * 10 + i64::from(c - b'0')) % M);
+            Ok(Self(if s.starts_with('-') { -r } else { r }))
+        }
     }
-    let n = miejsca.max(0) as usize;
-    format!("{x:.n$}").parse::<f64>().unwrap_or(x)
+    let reszta = match v {
+        Value::Null | Value::Array(_) | Value::Object(_) => return Err(BladFloat::Typ),
+        Value::Bool(b) => i64::from(*b),
+        Value::Number(n) => match jako_float(n) {
+            Some(f) if f.is_nan() => return Err(BladFloat::Wartosc),
+            Some(f) if f.is_infinite() => return Err(BladFloat::Przeliczenie),
+            Some(f) => (f.trunc() % M as f64) as i64,
+            None => parsuj::<Reszta>(n.as_str()).ok_or(BladFloat::Wartosc)?.0,
+        },
+        Value::String(s) => parsuj::<Reszta>(s).ok_or(BladFloat::Wartosc)?.0,
+    };
+    Ok(reszta.rem_euclid(M))
+}
+
+/// Liczby spoza `f64`, `NaN` i nieskończoności jako `null`.
+pub(super) fn skonczone(v: Value) -> Value {
+    match v {
+        Value::Number(n) => match jako_float(&n) {
+            None if n.is_i64() || n.is_u64() => Value::Number(n),
+            f => f
+                .or_else(|| n.as_f64())
+                .and_then(Number::from_f64)
+                .map_or(Value::Null, Value::Number),
+        },
+        Value::Array(a) => Value::Array(a.into_iter().map(skonczone).collect()),
+        Value::Object(o) => Value::Object(o.into_iter().map(|(k, x)| (k, skonczone(x))).collect()),
+        inna => inna,
+    }
+}
+
+/// `json.loads(tekst)` ze skończonymi liczbami.
+pub(super) fn json_z_tekstu(tekst: &str) -> Option<Value> {
+    loads(tekst).ok().map(skonczone)
 }
 
 /// `round(x)` bez `ndigits`: `int` (błąd jak w Pythonie dla `nan`/`inf`).
@@ -147,213 +153,19 @@ pub(super) fn round_int(x: f64) -> Result<i64, BladFloat> {
     Ok(x.round_ties_even() as i64)
 }
 
-pub(super) fn round_liczba(l: Liczba, miejsca: i32) -> Liczba {
+pub(super) fn round_liczba(l: Liczba, miejsca: usize) -> Liczba {
     match l {
         Liczba::Int(i) => Liczba::Int(i),
-        Liczba::Float(f) => Liczba::Float(round_f64(f, miejsca)),
+        Liczba::Float(f) => Liczba::Float(zaokraglij(f, miejsca)),
     }
-}
-
-/// `f"{x:g}"` z Pythona (domyślna precyzja 6 cyfr znaczących).
-pub(super) fn py_g(x: f64) -> String {
-    if x.is_nan() {
-        return "nan".to_owned();
-    }
-    if x == f64::INFINITY {
-        return "inf".to_owned();
-    }
-    if x == f64::NEG_INFINITY {
-        return "-inf".to_owned();
-    }
-    let neg = x.is_sign_negative();
-    let ax = x.abs();
-    if ax == 0.0 {
-        return if neg { "-0".to_owned() } else { "0".to_owned() };
-    }
-    const P: usize = 6;
-    let e = format!("{ax:.5e}");
-    let (mant, wykl) = e.split_once('e').unwrap_or((e.as_str(), "0"));
-    let exp: i32 = wykl.parse().unwrap_or(0);
-    let mant = mant.trim_end_matches('0').trim_end_matches('.');
-    let mut wynik = String::new();
-    if neg {
-        wynik.push('-');
-    }
-    if exp < -4 || exp >= P as i32 {
-        wynik.push_str(mant);
-        wynik.push('e');
-        wynik.push_str(&format!("{:+03}", exp));
-    } else {
-        let miejsca = (P as i32 - 1 - exp).max(0) as usize;
-        let mut stal = format!("{ax:.miejsca$}");
-        if stal.contains('.') {
-            while stal.ends_with('0') {
-                stal.pop();
-            }
-            if stal.ends_with('.') {
-                stal.pop();
-            }
-        }
-        wynik.push_str(&stal);
-    }
-    wynik
-}
-
-/// `edytor._f(x)`: `f"{x:.4f}".rstrip("0").rstrip(".") or "0"`.
-pub(super) fn py_f(x: f64) -> String {
-    let s = format!("{x:.4}");
-    let s = s.trim_end_matches('0');
-    let s = s.trim_end_matches('.');
-    if s.is_empty() { "0".to_owned() } else { s.to_owned() }
-}
-
-/// `str.splitlines()` z Pythona.
-pub(super) fn linie_py(tekst: &str) -> Vec<&str> {
-    jarvo_fundament::tekst::linie(tekst)
 }
 
 /// `(tekst.strip().splitlines() or [domyslna])[-1][:limit]`.
 pub(super) fn ostatnia_linia(tekst: &str, domyslna: &str, limit: usize) -> String {
     let t = system::py_strip(tekst);
-    let linie = linie_py(t);
+    let linie = linie(t);
     let ostatnia = linie.last().copied().unwrap_or(domyslna);
     ostatnia.chars().take(limit).collect()
-}
-
-/// `tekst.strip()[-limit:]`.
-pub(super) fn koncowka(tekst: &str, limit: usize) -> String {
-    let t = system::py_strip(tekst);
-    let znaki: Vec<char> = t.chars().collect();
-    if znaki.len() <= limit {
-        t.to_owned()
-    } else {
-        znaki[znaki.len() - limit..].iter().collect()
-    }
-}
-
-// ------------------------------------------------------------------------------------------ ścieżki
-
-pub(super) fn suffix_pythona(p: &Path) -> String {
-    let name = nazwa_path(p);
-    let znaki: Vec<char> = name.chars().collect();
-    let Some(i) = name.rfind('.') else {
-        return String::new();
-    };
-    let i_znakow = name[..i].chars().count();
-    if i_znakow > 0 && i_znakow + 1 < znaki.len() {
-        znaki[i_znakow..].iter().collect()
-    } else {
-        String::new()
-    }
-}
-
-pub(super) fn stem_pythona(p: &Path) -> String {
-    let name = nazwa_path(p);
-    let sufiks = suffix_pythona(p);
-    let dl = sufiks.chars().count();
-    let znaki: Vec<char> = name.chars().collect();
-    znaki[..znaki.len().saturating_sub(dl)].iter().collect()
-}
-
-pub(super) fn as_posix(p: &Path) -> String {
-    let n = system::pathlib(p.as_os_str());
-    let s = n.to_string_lossy();
-    if cfg!(windows) {
-        s.replace('\\', "/")
-    } else {
-        s.into_owned()
-    }
-}
-
-pub(super) fn str_sciezki(p: &Path) -> String {
-    system::pathlib(p.as_os_str()).to_string_lossy().into_owned()
-}
-
-pub(super) fn nazwa_pliku(p: &Path) -> String {
-    nazwa_path(p)
-}
-
-pub(super) fn rodzic(p: &Path) -> PathBuf {
-    rodzic_pathlib(p)
-}
-
-pub(super) fn z_nazwa(p: &Path, nazwa: &str) -> PathBuf {
-    zlacz(&rodzic_pathlib(p), nazwa)
-}
-
-pub(super) fn mtime_ns(meta: &std::fs::Metadata) -> i128 {
-    match meta.modified() {
-        Ok(t) => match t.duration_since(UNIX_EPOCH) {
-            Ok(d) => d.as_nanos() as i128,
-            Err(e) => -(e.duration().as_nanos() as i128),
-        },
-        Err(_) => 0,
-    }
-}
-
-pub(super) fn teraz_f64() -> f64 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
-}
-
-/// `tempfile.gettempdir()`: `TMPDIR`, `TEMP`, `TMP`, potem domyślne katalogi systemu.
-pub(super) fn tempdir() -> PathBuf {
-    for zmienna in ["TMPDIR", "TEMP", "TMP"] {
-        if let Some(v) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
-            let p = system::pathlib(&v);
-            if p.is_dir() {
-                return p;
-            }
-        }
-    }
-    #[cfg(unix)]
-    {
-        for k in ["/tmp", "/var/tmp", "/usr/tmp"] {
-            let p = PathBuf::from(k);
-            if p.is_dir() {
-                return p;
-            }
-        }
-        PathBuf::from("/tmp")
-    }
-    #[cfg(windows)]
-    {
-        if let Ok(p) = std::env::current_dir() {
-            return system::pathlib(p.as_os_str());
-        }
-        PathBuf::from(".")
-    }
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-/// `urllib.parse.unquote(s)` (UTF-8, `errors="replace"`, `+` zostaje).
-pub(super) fn unquote_py(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let (Some(a), Some(c)) = (hex_val(b[i + 1]), hex_val(b[i + 2]))
-        {
-            out.push(a * 16 + c);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// `pydantic` float z zapytania (ASCII, bez podkreśleń; `.5`, `5.`, `inf`, `nan`).
@@ -428,471 +240,16 @@ pub(super) fn parsuj_float_pydantic(tekst: &str) -> Option<f64> {
     normal.parse::<f64>().ok()
 }
 
-// ------------------------------------------------------------------------------------------ JSON jak w Pythonie
+#[cfg(test)]
+mod testy {
+    use super::*;
 
-/// Wartość `json.loads` z Pythona: liczby całkowite bez ograniczenia szerokości, `NaN`/`Infinity`, kolejność kluczy.
-#[derive(Clone, Debug)]
-pub(super) enum PJ {
-    Null,
-    Bool(bool),
-    Int(String),
-    Float(f64),
-    Str(String),
-    Arr(Vec<PJ>),
-    Obj(Vec<(String, PJ)>),
-}
-
-impl PJ {
-    pub(super) fn as_object(&self) -> Option<&[(String, PJ)]> {
-        match self {
-            Self::Obj(pary) => Some(pary),
-            _ => None,
-        }
+    #[test]
+    fn ziarno_jak_int_pythona_modulo_milion() {
+        let v = loads(r#"["1_000_007"," -3 ","٣","99999999999999999999999999999999999999999999000042",-1,1e22,-2.9,true,1e400,NaN,"1.5","_1","",null]"#).unwrap();
+        let wynik: Vec<_> = v.as_array().unwrap().iter().map(|x| ziarno_py(x).ok()).collect();
+        let ok = [7, 999_997, 3, 42, 999_999, 0, 999_998, 1];
+        assert_eq!(wynik[..8], ok.map(Some));
+        assert!(wynik[8..].iter().all(Option::is_none));
     }
-
-    pub(super) fn truthy(&self) -> bool {
-        match self {
-            Self::Null => false,
-            Self::Bool(b) => *b,
-            Self::Int(s) => s != "0" && s != "-0",
-            Self::Float(f) => *f != 0.0,
-            Self::Str(s) => !s.is_empty(),
-            Self::Arr(a) => !a.is_empty(),
-            Self::Obj(o) => !o.is_empty(),
-        }
-    }
-
-    pub(super) fn py_repr(&self) -> String {
-        match self {
-            Self::Null => "None".to_owned(),
-            Self::Bool(b) => (if *b { "True" } else { "False" }).to_owned(),
-            Self::Int(s) => s.clone(),
-            Self::Float(f) => str_float(*f),
-            Self::Str(s) => system::repr_napisu(s),
-            Self::Arr(a) => format!("[{}]", a.iter().map(PJ::py_repr).collect::<Vec<_>>().join(", ")),
-            Self::Obj(o) => format!(
-                "{{{}}}",
-                o.iter()
-                    .map(|(k, v)| format!("{}: {}", system::repr_napisu(k), v.py_repr()))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        }
-    }
-
-    pub(super) fn py_str(&self) -> String {
-        match self {
-            Self::Str(s) => s.clone(),
-            _ => self.py_repr(),
-        }
-    }
-
-    /// `str(x or "")`
-    pub(super) fn str_or_empty(&self) -> String {
-        if self.truthy() { self.py_str() } else { String::new() }
-    }
-
-    /// `str(x or default)`
-    pub(super) fn str_default(&self, default: &str) -> String {
-        if self.truthy() {
-            self.py_str()
-        } else {
-            default.to_owned()
-        }
-    }
-
-    /// Zamiana na `serde_json::Value` (liczby całkowite spoza `f64` i nieskończoności jako `null`).
-    pub(super) fn to_value(&self) -> Value {
-        match self {
-            Self::Null => Value::Null,
-            Self::Bool(b) => Value::Bool(*b),
-            Self::Int(s) => {
-                if let Ok(i) = s.parse::<i64>() {
-                    Value::from(i)
-                } else if let Ok(u) = s.parse::<u64>() {
-                    Value::from(u)
-                } else if let Ok(f) = s.parse::<f64>()
-                    && f.is_finite()
-                {
-                    serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number)
-                } else {
-                    Value::Null
-                }
-            }
-            Self::Float(f) => {
-                if f.is_finite() {
-                    serde_json::Number::from_f64(*f).map_or(Value::Null, Value::Number)
-                } else {
-                    Value::Null
-                }
-            }
-            Self::Str(s) => Value::String(s.clone()),
-            Self::Arr(a) => Value::Array(a.iter().map(Self::to_value).collect()),
-            Self::Obj(o) => {
-                let mut mapa = Map::new();
-                for (k, v) in o {
-                    mapa.insert(k.clone(), v.to_value());
-                }
-                Value::Object(mapa)
-            }
-        }
-    }
-}
-
-pub(super) fn pj_str_or_empty(v: Option<&PJ>) -> String {
-    v.map(PJ::str_or_empty).unwrap_or_default()
-}
-
-pub(super) fn pj_str_default(v: Option<&PJ>, default: &str) -> String {
-    v.map(|x| x.str_default(default)).unwrap_or_else(|| default.to_owned())
-}
-
-fn dekoduj_utf16(b: &[u8], little: bool) -> Option<String> {
-    if !b.len().is_multiple_of(2) {
-        return None;
-    }
-    let iter = b.as_chunks::<2>().0.iter().map(|p| {
-        if little {
-            u16::from_le_bytes([p[0], p[1]])
-        } else {
-            u16::from_be_bytes([p[0], p[1]])
-        }
-    });
-    let mut out = String::new();
-    for r in char::decode_utf16(iter) {
-        out.push(r.ok()?);
-    }
-    Some(out)
-}
-
-fn dekoduj_utf32(b: &[u8], little: bool) -> Option<String> {
-    if !b.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut out = String::new();
-    for p in b.as_chunks::<4>().0 {
-        let kod = if little {
-            u32::from_le_bytes([p[0], p[1], p[2], p[3]])
-        } else {
-            u32::from_be_bytes([p[0], p[1], p[2], p[3]])
-        };
-        out.push(char::from_u32(kod)?);
-    }
-    Some(out)
-}
-
-fn dekoduj_json(b: &[u8]) -> Option<String> {
-    if b.is_empty() {
-        return None;
-    }
-    if b.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
-        return dekoduj_utf32(&b[4..], true);
-    }
-    if b.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
-        return dekoduj_utf32(&b[4..], false);
-    }
-    if b.starts_with(&[0xFF, 0xFE]) {
-        return dekoduj_utf16(&b[2..], true);
-    }
-    if b.starts_with(&[0xFE, 0xFF]) {
-        return dekoduj_utf16(&b[2..], false);
-    }
-    if b.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return std::str::from_utf8(&b[3..]).ok().map(str::to_owned);
-    }
-    if b.len() >= 4 {
-        if b[0] == 0 {
-            return if b[1] == 0 {
-                dekoduj_utf32(b, false)
-            } else {
-                dekoduj_utf16(b, false)
-            };
-        }
-        if b[1] == 0 {
-            if b[2] == 0 && b[3] == 0 {
-                return dekoduj_utf32(b, true);
-            }
-            return dekoduj_utf16(b, true);
-        }
-    } else if b.len() == 2 {
-        if b[0] == 0 {
-            return dekoduj_utf16(b, false);
-        }
-        if b[1] == 0 {
-            return dekoduj_utf16(b, true);
-        }
-    }
-    std::str::from_utf8(b).ok().map(str::to_owned)
-}
-
-struct Czytnik<'a> {
-    tekst: &'a str,
-    b: &'a [u8],
-    i: usize,
-}
-
-impl<'a> Czytnik<'a> {
-    fn pomin(&mut self) {
-        while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\n' | b'\r') {
-            self.i += 1;
-        }
-    }
-
-    fn napis(&mut self) -> Option<String> {
-        if self.b.get(self.i) != Some(&b'"') {
-            return None;
-        }
-        self.i += 1;
-        let mut out = String::new();
-        loop {
-            let c = self.tekst[self.i..].chars().next()?;
-            if c == '"' {
-                self.i += 1;
-                return Some(out);
-            }
-            if c == '\\' {
-                self.i += 1;
-                let esc = *self.b.get(self.i)?;
-                self.i += 1;
-                match esc {
-                    b'"' => out.push('"'),
-                    b'\\' => out.push('\\'),
-                    b'/' => out.push('/'),
-                    b'b' => out.push('\u{08}'),
-                    b'f' => out.push('\u{0c}'),
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
-                    b'u' => {
-                        let kod = self.hex4()?;
-                        if (0xD800..=0xDBFF).contains(&kod) {
-                            if self.b.get(self.i) != Some(&b'\\') || self.b.get(self.i + 1) != Some(&b'u') {
-                                return None;
-                            }
-                            self.i += 2;
-                            let niski = self.hex4()?;
-                            if !(0xDC00..=0xDFFF).contains(&niski) {
-                                return None;
-                            }
-                            let znak = 0x10000 + ((kod - 0xD800) << 10) + (niski - 0xDC00);
-                            out.push(char::from_u32(znak)?);
-                        } else if (0xDC00..=0xDFFF).contains(&kod) {
-                            return None;
-                        } else {
-                            out.push(char::from_u32(kod)?);
-                        }
-                    }
-                    _ => return None,
-                }
-                continue;
-            }
-            if (c as u32) < 0x20 {
-                return None;
-            }
-            out.push(c);
-            self.i += c.len_utf8();
-        }
-    }
-
-    fn hex4(&mut self) -> Option<u32> {
-        let mut v = 0u32;
-        for _ in 0..4 {
-            let b = *self.b.get(self.i)?;
-            self.i += 1;
-            v = v * 16 + u32::from(hex_val(b)?);
-        }
-        Some(v)
-    }
-
-    fn literal(&mut self, slowo: &str) -> Option<()> {
-        if self.tekst[self.i..].starts_with(slowo) {
-            self.i += slowo.len();
-            Some(())
-        } else {
-            None
-        }
-    }
-
-    fn liczba(&mut self) -> Option<PJ> {
-        let start = self.i;
-        if self.b.get(self.i) == Some(&b'-') {
-            self.i += 1;
-        }
-        match self.b.get(self.i).copied()? {
-            b'0' => {
-                self.i += 1;
-                if self.b.get(self.i).is_some_and(|b| b.is_ascii_digit()) {
-                    return None;
-                }
-            }
-            b'1'..=b'9' => {
-                while self.b.get(self.i).is_some_and(|b| b.is_ascii_digit()) {
-                    self.i += 1;
-                }
-            }
-            _ => return None,
-        }
-        let mut jest_ulamek = false;
-        if self.b.get(self.i) == Some(&b'.') {
-            jest_ulamek = true;
-            self.i += 1;
-            if !self.b.get(self.i).is_some_and(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            while self.b.get(self.i).is_some_and(|b| b.is_ascii_digit()) {
-                self.i += 1;
-            }
-        }
-        let mut jest_wykladnik = false;
-        if matches!(self.b.get(self.i).copied(), Some(b'e' | b'E')) {
-            jest_wykladnik = true;
-            self.i += 1;
-            if matches!(self.b.get(self.i).copied(), Some(b'+' | b'-')) {
-                self.i += 1;
-            }
-            if !self.b.get(self.i).is_some_and(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            while self.b.get(self.i).is_some_and(|b| b.is_ascii_digit()) {
-                self.i += 1;
-            }
-        }
-        let raw = &self.tekst[start..self.i];
-        if !jest_ulamek && !jest_wykladnik {
-            let norm = if raw == "-0" { "0" } else { raw };
-            return Some(PJ::Int(norm.to_owned()));
-        }
-        let f = raw.parse::<f64>().unwrap_or_else(|_| {
-            if raw.starts_with('-') {
-                f64::NEG_INFINITY
-            } else {
-                f64::INFINITY
-            }
-        });
-        Some(PJ::Float(f))
-    }
-
-    fn wartosc(&mut self, glebokosc: usize) -> Option<PJ> {
-        if glebokosc > 1000 {
-            return None;
-        }
-        self.pomin();
-        let b = *self.b.get(self.i)?;
-        match b {
-            b'n' => {
-                self.literal("null")?;
-                Some(PJ::Null)
-            }
-            b't' => {
-                self.literal("true")?;
-                Some(PJ::Bool(true))
-            }
-            b'f' => {
-                self.literal("false")?;
-                Some(PJ::Bool(false))
-            }
-            b'N' => {
-                self.literal("NaN")?;
-                Some(PJ::Float(f64::NAN))
-            }
-            b'I' => {
-                self.literal("Infinity")?;
-                Some(PJ::Float(f64::INFINITY))
-            }
-            b'-' if self.tekst[self.i..].starts_with("-Infinity") => {
-                self.i += 9;
-                Some(PJ::Float(f64::NEG_INFINITY))
-            }
-            b'"' => self.napis().map(PJ::Str),
-            b'[' => {
-                self.i += 1;
-                let mut lista = Vec::new();
-                self.pomin();
-                if self.b.get(self.i) == Some(&b']') {
-                    self.i += 1;
-                    return Some(PJ::Arr(lista));
-                }
-                loop {
-                    lista.push(self.wartosc(glebokosc + 1)?);
-                    self.pomin();
-                    match self.b.get(self.i).copied()? {
-                        b',' => {
-                            self.i += 1;
-                            self.pomin();
-                        }
-                        b']' => {
-                            self.i += 1;
-                            return Some(PJ::Arr(lista));
-                        }
-                        _ => return None,
-                    }
-                }
-            }
-            b'{' => {
-                self.i += 1;
-                let mut pary: Vec<(String, PJ)> = Vec::new();
-                self.pomin();
-                if self.b.get(self.i) == Some(&b'}') {
-                    self.i += 1;
-                    return Some(PJ::Obj(pary));
-                }
-                loop {
-                    let klucz = self.napis()?;
-                    self.pomin();
-                    if self.b.get(self.i) != Some(&b':') {
-                        return None;
-                    }
-                    self.i += 1;
-                    let v = self.wartosc(glebokosc + 1)?;
-                    if let Some(pos) = pary.iter().position(|(k, _)| k.as_str() == klucz.as_str()) {
-                        pary[pos].1 = v;
-                    } else {
-                        pary.push((klucz, v));
-                    }
-                    self.pomin();
-                    match self.b.get(self.i).copied()? {
-                        b',' => {
-                            self.i += 1;
-                            self.pomin();
-                        }
-                        b'}' => {
-                            self.i += 1;
-                            return Some(PJ::Obj(pary));
-                        }
-                        _ => return None,
-                    }
-                }
-            }
-            _ => self.liczba(),
-        }
-    }
-}
-
-/// `json.loads(bajty)` z Pythona.
-pub(super) fn parsuj_json_pj(bajty: &[u8]) -> Option<PJ> {
-    let tekst = dekoduj_json(bajty)?;
-    let mut c = Czytnik {
-        tekst: &tekst,
-        b: tekst.as_bytes(),
-        i: 0,
-    };
-    let v = c.wartosc(0)?;
-    c.pomin();
-    if c.i != c.b.len() {
-        return None;
-    }
-    Some(v)
-}
-
-/// `json.loads(tekst)` dla plików (zwykłe wartości `serde_json`).
-pub(super) fn parsuj_json_tekst(tekst: &str) -> Option<Value> {
-    if tekst.as_bytes().starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return None;
-    }
-    let pj = parsuj_json_pj(tekst.as_bytes())?;
-    Some(pj.to_value())
-}
-
-pub(super) fn pj_get<'a>(obj: &'a [(String, PJ)], klucz: &str) -> Option<&'a PJ> {
-    obj.iter().find(|(k, _)| k == klucz).map(|(_, v)| v)
 }

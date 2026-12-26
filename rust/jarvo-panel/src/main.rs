@@ -57,6 +57,8 @@ mod wiedza;
 mod wklejki;
 mod zapisy;
 mod zbieracz;
+#[cfg(all(test, target_os = "linux"))]
+mod zgodnosc_filmu;
 
 #[inline]
 fn teraz() -> std::time::SystemTime {

@@ -2053,6 +2053,7 @@ dependencies = [
  "jarvo-logika-panelu",
  "jarvo-os",
  "jarvo-skarbiec",
+ "jarvo-wideo",
  "jarvo-wiedza",
  "libc",
  "mimalloc",
@@ -2209,7 +2210,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
- "fancy-regex 0.16.2",
  "flate2",
  "getrandom 0.2.17",
  "indexmap",
@@ -2220,6 +2220,7 @@ dependencies = [
  "libc",
  "regex",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
  "unicode-normalization",
  "ureq",

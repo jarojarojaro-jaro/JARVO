@@ -1,12 +1,11 @@
 //! Programy zewnętrzne edytora (ffmpeg, ffprobe, jarvo-stt, jarvo skrypt) i ich ścieżki.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use jarvo_fundament::limit_czasu;
 use jarvo_fundament::proces;
-use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
 use jarvo_fundament::system;
 
@@ -40,7 +39,8 @@ pub(super) fn uruchom_sync(args: Vec<OsString>, timeout_s: f64) -> Result<WynikP
     }
 }
 
-pub(super) async fn uruchom(args: Vec<OsString>, timeout_s: f64) -> Result<WynikProcesu, BladProcesu> {
+pub(super) async fn uruchom<A: Into<OsString>>(args: Vec<A>, timeout_s: f64) -> Result<WynikProcesu, BladProcesu> {
+    let args = args.into_iter().map(Into::into).collect();
     tokio::task::spawn_blocking(move || uruchom_sync(args, timeout_s))
         .await
         .unwrap_or(Err(BladProcesu::Io))
@@ -52,35 +52,6 @@ pub(super) fn stderr_tekst(dane: &[u8]) -> String {
 
 pub(super) fn var_os_niepuste(nazwa: &str) -> Option<OsString> {
     std::env::var_os(nazwa).filter(|v| !v.is_empty())
-}
-
-pub(super) struct Narzedzia {
-    pub(super) ffmpeg: Option<OsString>,
-    pub(super) stt: Option<OsString>,
-}
-
-pub(super) fn tools() -> Narzedzia {
-    Narzedzia {
-        ffmpeg: przenosne::program(OsStr::new("ffmpeg"), None),
-        stt: stt_bin(),
-    }
-}
-
-pub(super) fn stt_bin() -> Option<OsString> {
-    if let Some(env) = std::env::var_os("JARVO_STT_BIN")
-        && !env.is_empty()
-    {
-        return if Path::new(env.as_os_str()).exists() {
-            Some(env)
-        } else {
-            None
-        };
-    }
-    przenosne::program(OsStr::new("jarvo-stt"), None)
-}
-
-pub(super) fn os_lub(opt: &Option<OsString>, domyslny: &str) -> OsString {
-    opt.clone().unwrap_or_else(|| OsString::from(domyslny))
 }
 
 /// Katalog wtyczki w instalacji: `<home>/plugins/jarvo-hq/dashboard`.
@@ -101,30 +72,4 @@ pub(super) fn katalog_dzwiekow(plugin_dir: &Path) -> Option<PathBuf> {
         kandydaci.push(zlacz_wiele(&system::pathlib(&v), &["hq", "web", "dzwieki"]));
     }
     kandydaci.into_iter().find(|d| zlacz(d, "katalog.json").is_file())
-}
-
-/// `_earshot_dostepny()`.
-pub(super) fn earshot_dostepny() -> Result<bool, ()> {
-    let domyslny = if let Some(root) = var_os_niepuste("JARVO_ROOT") {
-        let rozwiniety = system::rozwin_dom(root.as_os_str()).map_err(|_| ())?;
-        zlacz_wiele(
-            &system::pathlib(rozwiniety.as_os_str()),
-            &["program", "narzedzia-floty"],
-        )
-    } else {
-        let dom = system::dom().map_err(|_| ())?;
-        zlacz_wiele(&dom, &[".cache", "jarvo-narzedzia"])
-    };
-    let root = match var_os_niepuste("JARVO_NARZEDZIA") {
-        Some(v) => system::pathlib(&v),
-        None => domyslny,
-    };
-    let py = zlacz_wiele(
-        &zlacz(&root, "venv-earshot"),
-        &[
-            if cfg!(windows) { "Scripts" } else { "bin" },
-            if cfg!(windows) { "python.exe" } else { "python" },
-        ],
-    );
-    Ok(py.is_file() && zlacz_wiele(&root, &["earshot", "earshot", "forge", "sfx.py"]).is_file())
 }

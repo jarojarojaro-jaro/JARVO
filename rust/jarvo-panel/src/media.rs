@@ -3,19 +3,21 @@
 //! `/edit/zmiana`, `GET /edit/stamp`, `/edit/nazywo`, `/edit/srt` i `POST /edit/napisy`. Rodzic dokłada prefiks,
 //! klucz panelu i CSRF zapisu. Stan pamięci (probe, stamp, kanban, NaZywo) wspólny dla sesji edytora jak w Pythonie.
 
-use crate::kolor::tor::TONEMAP;
+use crate::eksport::util::{czas_teraz, py_eq, stem_py, with_name_py};
 use crate::linki::jako_posix;
 use crate::pliki::{parametry_zapytania, sufiks_pythona};
+use crate::raporty::mtime_ns;
+use crate::ustawienia::mtime_f64;
 use jarvo_fundament::wspolne::NAZYWO_ETAPY;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -32,13 +34,15 @@ use jarvo_fundament::przenosne::{self, Blokada, Zamek};
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst;
+use jarvo_fundament::wspolne::{f64_value, str_or_empty};
 use jarvo_fundament::wzor_py::wzor_py_granice;
 use jarvo_logika_panelu::hq_hq_core::{self, PolaczenieRo};
 use jarvo_logika_panelu::hq_sciezki;
+use jarvo_skarbiec::skarbiec::Skarbiec;
+use jarvo_wideo::edytor::{self, Dane, NAPIS_LINIE, NAPIS_ZNAKI, NAPIS_ZNAKI_PION, TONEMAP, ZasadyNapisy, json_z_dane};
+use jarvo_wiedza::zapisy::dodaj_orzeczenie_raz;
 use regex::Regex;
 use serde_json::{Map, Number, Value, json};
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
 
 const DETAIL_INFO_404: &str = "Film poza katalogami floty albo nie istnieje";
 const DETAIL_FILM_404: &str = "Film poza katalogami floty";
@@ -79,7 +83,7 @@ const ZSCALE_MAT: [&str; 8] = [
 
 const RECENZJA_REGULY: &str = "recenzja-reguly.md";
 const RECENZJA_ZRODLO: &str = "edytor HQ";
-pub(crate) const MAX_ZMIAN: usize = 200;
+const MAX_ZMIAN: usize = 200;
 const RECENZJA_LISTA: [&str; 9] = ["id", "op", "powod", "kto", "kiedy", "status", "od", "do", "notatka"];
 const RECENZJA_DECYZJE: [(&str, &str); 3] = [
     ("zostaw", "zostawiona"),
@@ -88,37 +92,9 @@ const RECENZJA_DECYZJE: [(&str, &str); 3] = [
 ];
 const ZADANIE_KONIEC: [&str; 2] = ["done", "archived"];
 
-const NAPIS_ZNAKI: usize = 42;
-const NAPIS_ZNAKI_PION: usize = 22;
-const NAPIS_LINIE: usize = 2;
-pub(crate) const NAPIS_CPS: f64 = 17.0;
-pub(crate) const NAPIS_MIN: f64 = 0.83;
-pub(crate) const NAPIS_MAX: f64 = 7.0;
-const NAPIS_PRZERWA: i128 = 2;
-const NAPIS_DOMKNIJ: i128 = 12;
-pub(crate) const NAPIS_PAUZA: f64 = 0.8;
-pub(crate) const NAPIS_WEJSCIE: f64 = 0.25;
-pub(crate) const NAPIS_WYJSCIE: f64 = 0.5;
-
-const NIE_NA_KONCU: &[&str] = &[
-    "a", "i", "o", "u", "w", "z", "we", "ze", "do", "na", "od", "po", "za", "ku", "przy", "przez", "pod", "nad", "bez",
-    "dla", "przed", "między", "oraz", "lub", "albo", "ani", "czy", "ale", "lecz", "że", "żeby", "aby", "bo", "by",
-    "gdy", "kiedy", "jeśli", "jeżeli", "niż", "jak", "nie", "który", "która", "które", "którzy", "którego", "której",
-    "którym", "an", "the", "of", "to", "in", "on", "at", "for", "with", "from", "by", "into", "onto", "about", "as",
-    "and", "or", "nor", "but", "if", "than", "that", "who", "which", "whose", "when", "where", "while", "because",
-    "until", "since", "my", "your", "his", "her", "its", "our", "their",
-];
-const NOWA_FRAZA: &[&str] = &[
-    "a", "i", "ale", "bo", "że", "żeby", "aby", "gdy", "kiedy", "jeśli", "który", "która", "które", "którzy", "oraz",
-    "lub", "albo", "czyli", "and", "but", "or", "because", "so", "when", "while", "if", "which", "who", "that",
-    "where", "although",
-];
-
 const NAZYWO_SPOCZYNEK: f64 = 4.0;
 const NAZYWO_GLEBIA: usize = 3;
 const VIDEO_EXT_BEZ_KROPKI: [&str; 5] = ["mp4", "webm", "mov", "mkv", "m4v"];
-
-const ZAMEK_ORZECZEN: &str = "wiedza-orzeczenia.zamek";
 
 static LICZNIK_TMP: AtomicU64 = AtomicU64::new(0);
 
@@ -130,13 +106,8 @@ type WpisKanbana = (KluczKanbana, Option<Value>);
 static ZADANIA_KANBANA: LazyLock<Mutex<HashMap<String, WpisKanbana>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static NAZYWO: LazyLock<Mutex<NaZywo>> = LazyLock::new(|| Mutex::new(NaZywo::default()));
 
-static PRZECINEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[,;:–—]["'”»)\]]*(?:\n?\z)"#).unwrap());
-static KONIEC_ZDANIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?…](?:\n?\z)").unwrap());
-static FILLER_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A(?:y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)\z").unwrap());
 pub(crate) fn rozgrzej() {
-    let _ = (&*ROBOCZE_RE, &*UCHYLENIE_RE, &*NAZYWO_KONTROLA_RE, &*NAZYWO_CIECIE_RE);
-    let _ = (&*SEKRETY_RE, &*HASLO_RE, &*API_KEY_RE);
+    let _ = (&*ROBOCZE_RE, &*NAZYWO_KONTROLA_RE, &*NAZYWO_CIECIE_RE);
 }
 
 static ROBOCZE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
@@ -147,25 +118,8 @@ static ROBOCZE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
     .build()
     .unwrap()
 });
-static SRT_TIME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})").unwrap());
-static SRT_SPLIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[\s\x1c-\x1f]*\n").unwrap());
-static SRT_TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
 static ED_POWTORZENIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A(.*?)(?: \(×(\d+)\))?\z").unwrap());
-static W_POWTORZENIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(×(\d+)\)(?:\n?\z)").unwrap());
-static ZAPIS_ORZECZENIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"; zapis=(\d+)\)(?:\n?\z)").unwrap());
 static REGULA_LINIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A- \[(\d{4}-\d{2}-\d{2})\] (.+)\z").unwrap());
-static LINIA_ORZECZENIA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A- (\d{4}-\d{2}-\d{2}) · \[[^\]]*\] (.*)\z").unwrap());
-static ZRODLO_ORZECZENIA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(źródło: .*\)[\s\x1c-\x1f]*\z").unwrap());
-static UCHYLENIE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegexBuilder::new(&wzor_py_granice(r"\buchyl"))
-        .case_insensitive(true)
-        .build()
-        .unwrap()
-});
-static CEL_UCHYLENIA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(\d{4}-\d{2}-\d{2})[^„"]{0,40}[„"]([^”"]{6,})[”"]"#).unwrap());
 static NAZYWO_POMIN_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\A(qa|dzwieki|lektor|node_modules)(?:\n?\z)|\.maska(?:\n?\z)|-sciezki(?:\n?\z)").unwrap()
 });
@@ -188,43 +142,6 @@ static NAZYWO_CIECIE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
     .unwrap()
 });
 static NAZYWO_STABILIZACJA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)stabil|drzen|ruch").unwrap());
-
-fn granice_re(wzor: &str) -> FancyRegex {
-    FancyRegex::new(&wzor_py_granice(wzor)).unwrap()
-}
-
-static SEKRETY_RE: LazyLock<Vec<(&'static str, FancyRegex)>> = LazyLock::new(|| {
-    vec![
-        ("klucz Stripe", granice_re(r"\bsk_(live|test)_[A-Za-z0-9]{8,}")),
-        ("klucz OpenAI/Anthropic", granice_re(r"\bsk-(ant-)?[A-Za-z0-9_-]{20,}")),
-        ("klucz AWS", granice_re(r"\bAKIA[0-9A-Z]{16}\b")),
-        ("token GitHub", granice_re(r"\bgh[pousr]_[A-Za-z0-9]{30,}")),
-        ("token Slack", granice_re(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
-        ("klucz Google", granice_re(r"\bAIza[0-9A-Za-z_-]{30,}")),
-        (
-            "JWT",
-            granice_re(r"\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}"),
-        ),
-        (
-            "klucz prywatny",
-            FancyRegex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").unwrap(),
-        ),
-    ]
-});
-static HASLO_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegexBuilder::new(&wzor_py_granice(r"\b(has[łl]o|password|passwd)\s*[:=]\s*"))
-        .case_insensitive(true)
-        .build()
-        .unwrap()
-});
-static API_KEY_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegexBuilder::new(&wzor_py_granice(
-        r"\b(api[_ -]?key|secret|token)\s*[:=]\s*[A-Za-z0-9_\-]{16,}",
-    ))
-    .case_insensitive(true)
-    .build()
-    .unwrap()
-});
 
 #[derive(Clone, Debug)]
 struct Stan {
@@ -262,10 +179,6 @@ fn odpowiedz_detail(status: u16, detail: &str) -> Response {
 
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
-}
-
-fn f64_json(x: f64) -> Value {
-    Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
 fn pobierz_wymagane(mapa: &HashMap<String, String>, pola: &[&str]) -> Result<Vec<String>, Response> {
@@ -308,101 +221,26 @@ async fn cialo_obiekt(request: Request) -> Result<Map<String, Value>, Response> 
     }
 }
 
-fn str_or_pusty(v: Option<&Value>) -> String {
-    match v {
-        Some(x) if prawdziwa(x) => tekst_pythona(x),
-        _ => String::new(),
-    }
-}
-
 fn float_wartosci(v: &Value) -> Result<f64, String> {
     float_json(v).map_err(|e| e.to_string())
 }
 
-fn rdzen_nazwy(p: &Path) -> String {
-    let name = nazwa_path(p);
-    let Some(i) = name.rfind('.') else {
-        return name;
-    };
-    let i_znakow = name[..i].chars().count();
-    let znaki: Vec<char> = name.chars().collect();
-    if i_znakow > 0 && i_znakow + 1 < znaki.len() {
-        znaki[..i_znakow].iter().collect()
-    } else {
-        name
-    }
-}
-
-fn z_nazwa_p(p: &Path, nazwa: &str) -> PathBuf {
-    let rodzic = rodzic_pathlib(p);
-    system::pathlib(rodzic.join(nazwa).as_os_str())
-}
-
 fn project_path(video: &Path) -> PathBuf {
-    z_nazwa_p(video, &format!("{}.edycja.json", rdzen_nazwy(video)))
+    with_name_py(video, &format!("{}.edycja.json", stem_py(video)))
 }
 
 fn zmiany_path(video: &Path) -> PathBuf {
-    z_nazwa_p(video, &format!("{}.zmiany.json", rdzen_nazwy(video)))
+    with_name_py(video, &format!("{}.zmiany.json", stem_py(video)))
 }
 
 fn maska_dir(video: &Path) -> PathBuf {
-    z_nazwa_p(video, &format!("{}.maska", rdzen_nazwy(video)))
-}
-
-fn mtime_ns(meta: &fs::Metadata) -> i128 {
-    let Ok(czas) = meta.modified() else {
-        return 0;
-    };
-    match czas.duration_since(UNIX_EPOCH) {
-        Ok(d) => i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos()),
-        Err(e) => {
-            let d = e.duration();
-            -(i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos()))
-        }
-    }
-}
-
-fn mtime_f64(meta: &fs::Metadata) -> f64 {
-    let Ok(czas) = meta.modified() else {
-        return 0.0;
-    };
-    match czas.duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
-}
-
-fn teraz_f64() -> f64 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
-}
-
-fn teraz_ns() -> i128 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos()),
-        Err(e) => {
-            let d = e.duration();
-            -(i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos()))
-        }
-    }
+    with_name_py(video, &format!("{}.maska", stem_py(video)))
 }
 
 fn dzis_localny() -> String {
     chrono::DateTime::<Local>::from(crate::teraz())
         .format("%Y-%m-%d")
         .to_string()
-}
-
-fn dzis_wiedza() -> String {
-    if let Ok(v) = std::env::var("WIEDZA_DZIS")
-        && !v.is_empty()
-    {
-        return v;
-    }
-    dzis_localny()
 }
 
 fn czy_plik(p: &Path) -> bool {
@@ -445,23 +283,10 @@ fn czytaj_lossy_py(p: &Path) -> Result<String, String> {
     Ok(py_nowe_linie(&String::from_utf8_lossy(&bajty)))
 }
 
-fn zamien_z_ponowieniem(zrodlo: &Path, cel: &Path) -> io::Result<()> {
-    for proba in 0u64..10 {
-        match przenosne::zamien(zrodlo, cel) {
-            Ok(()) => return Ok(()),
-            Err(e) if cfg!(windows) && system::odmowa_dostepu(&e) && proba < 9 => {
-                std::thread::sleep(Duration::from_millis(50 * (proba + 1)));
-            }
-            Err(e) => return Err(e),
-        }
-    }
-    unreachable!()
-}
-
 fn zapisz_atomowo_edytor(cel: &Path, tekst: &str) -> Result<(), String> {
     let pid = std::process::id();
     let nr = LICZNIK_TMP.fetch_add(1, Ordering::Relaxed);
-    let tmp = z_nazwa_p(cel, &format!(".{}.{pid}.{nr}.part", nazwa_path(cel)));
+    let tmp = with_name_py(cel, &format!(".{}.{pid}.{nr}.part", nazwa_path(cel)));
     let wynik = (|| -> Result<(), String> {
         fs::write(&tmp, tekst.as_bytes()).map_err(|e| RdzBlad::systemu(e, &tmp).to_string())?;
         przenosne::zamien(&tmp, cel).map_err(|e| RdzBlad::systemu(e, cel).to_string())?;
@@ -472,21 +297,6 @@ fn zapisz_atomowo_edytor(cel: &Path, tekst: &str) -> Result<(), String> {
         let _ = fs::remove_file(&tmp);
     }
     wynik
-}
-
-fn zapisz_atomowo_wiedza(cel: &Path, tekst: &str) -> Result<(), String> {
-    if let Some(rodzic) = cel.parent()
-        && !rodzic.as_os_str().is_empty()
-    {
-        fs::create_dir_all(rodzic).map_err(|e| RdzBlad::systemu(e, rodzic).to_string())?;
-    }
-    let pid = std::process::id();
-    let nr = LICZNIK_TMP.fetch_add(1, Ordering::Relaxed);
-    let tmp = z_nazwa_p(cel, &format!("{}.{pid}-{nr}.tmp", nazwa_path(cel)));
-    fs::write(&tmp, tekst.as_bytes()).map_err(|e| RdzBlad::systemu(e, &tmp).to_string())?;
-    zamien_z_ponowieniem(&tmp, cel).map_err(|e| RdzBlad::systemu(e, cel).to_string())?;
-    ustaw_czas_proby(cel);
-    Ok(())
 }
 
 /// W próbie porównawczej (`ZEGAR_PROBY`) pliki zapisane przez edytor dostają czas próby,
@@ -521,14 +331,19 @@ fn stt_bin() -> Option<String> {
             None
         };
     }
-    system::ktory(OsStr::new("jarvo-stt"), None).map(|s| s.to_string_lossy().into_owned())
+    program("jarvo-stt")
+}
+
+/// Program z `PATH`. Ścieżka spoza UTF-8 zostaje samą nazwą: system znajdzie ją przy uruchomieniu tak samo.
+fn program(nazwa: &str) -> Option<String> {
+    let p = system::ktory(OsStr::new(nazwa), None)?;
+    Some(p.into_string().unwrap_or_else(|_| nazwa.to_owned()))
 }
 
 pub(crate) fn tools() -> Narzedzia {
-    let which = |nazwa: &str| system::ktory(OsStr::new(nazwa), None).map(|s| s.to_string_lossy().into_owned());
     Narzedzia {
-        ffmpeg: which("ffmpeg"),
-        ffprobe: which("ffprobe"),
+        ffmpeg: program("ffmpeg"),
+        ffprobe: program("ffprobe"),
         stt: stt_bin(),
     }
 }
@@ -549,7 +364,7 @@ pub(crate) fn media_path(home: &Path, raw: &str) -> Option<PathBuf> {
 }
 
 fn plik_roboczy(p: &Path) -> bool {
-    ROBOCZE_RE.is_match(&rdzen_nazwy(p)).unwrap_or(false)
+    ROBOCZE_RE.is_match(&stem_py(p)).unwrap_or(false)
 }
 
 fn py_round_int(x: f64) -> Result<i128, String> {
@@ -564,34 +379,6 @@ fn py_round_int(x: f64) -> Result<i128, String> {
         return Err("cannot convert float infinity to integer".to_owned());
     }
     Ok(zaokr as i128)
-}
-
-fn py_ceil(x: f64) -> Result<i128, String> {
-    if x.is_nan() {
-        return Err("cannot convert float NaN to integer".to_owned());
-    }
-    if x.is_infinite() {
-        return Err("cannot convert float infinity to integer".to_owned());
-    }
-    let z = x.ceil();
-    if z < i128::MIN as f64 || z > i128::MAX as f64 {
-        return Err("cannot convert float infinity to integer".to_owned());
-    }
-    Ok(z as i128)
-}
-
-fn py_floor(x: f64) -> Result<i128, String> {
-    if x.is_nan() {
-        return Err("cannot convert float NaN to integer".to_owned());
-    }
-    if x.is_infinite() {
-        return Err("cannot convert float infinity to integer".to_owned());
-    }
-    let z = x.floor();
-    if z < i128::MIN as f64 || z > i128::MAX as f64 {
-        return Err("cannot convert float infinity to integer".to_owned());
-    }
-    Ok(z as i128)
 }
 
 fn py_mod_360(x: i128) -> i128 {
@@ -891,7 +678,7 @@ fn probe_wew(path: &Path) -> Result<Value, ()> {
                         if !q.is_finite() {
                             return Err(());
                         }
-                        f64_json(q)
+                        f64_value(q)
                     } else {
                         Value::Null
                     }
@@ -930,7 +717,7 @@ fn probe_wew(path: &Path) -> Result<Value, ()> {
             if !f.is_finite() {
                 return Err(());
             }
-            f64_json(f)
+            f64_value(f)
         }
     };
     let a = znajdz_strumien(streams, "audio")?.cloned().unwrap_or_default();
@@ -962,7 +749,7 @@ fn probe_wew(path: &Path) -> Result<Value, ()> {
     Ok(Value::Object(m))
 }
 
-fn probe_cached(p: &Path) -> Result<Value, ()> {
+pub(crate) fn probe_cached(p: &Path) -> Result<Value, ()> {
     let meta = fs::metadata(p).map_err(|_| ())?;
     let klucz = (tekst_sciezki(p), mtime_ns(&meta), meta.len());
     {
@@ -988,7 +775,11 @@ pub(crate) fn probe(p: &Path) -> Value {
 }
 
 pub(crate) fn media_entry(p: &Path) -> Result<Value, ()> {
-    let info = probe_cached(p)?;
+    media_entry_z(p, &probe_cached(p)?)
+}
+
+/// `media_entry` z gotowym wynikiem `ffprobe`.
+pub(crate) fn media_entry_z(p: &Path, info: &Value) -> Result<Value, ()> {
     let meta = fs::metadata(p).map_err(|_| ())?;
     let mut m = Map::new();
     m.insert("path".to_owned(), Value::String(jako_posix(p)));
@@ -998,7 +789,7 @@ pub(crate) fn media_entry(p: &Path) -> Result<Value, ()> {
         media_kind(p).map_or(Value::Null, |k| Value::String(k.to_owned())),
     );
     m.insert("size".to_owned(), Value::Number(meta.len().into()));
-    m.insert("mtime".to_owned(), f64_json(mtime_f64(&meta)));
+    m.insert("mtime".to_owned(), f64_value(mtime_f64(&meta)));
     for k in ["duration", "w", "h", "fps", "audio", "vcodec", "hdr"] {
         let wartosc = info.get(k).cloned().unwrap_or(Value::Null);
         m.insert(k.to_owned(), wartosc);
@@ -1100,24 +891,22 @@ fn gather_info(_home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
         "subs".to_owned(),
         Value::Array(subs.into_iter().map(Value::String).collect()),
     );
-    m.insert("project_mtime".to_owned(), f64_json(mtime_proj));
+    m.insert("project_mtime".to_owned(), f64_value(mtime_proj));
     m.insert("zmiany".to_owned(), Value::Array(zmiany_lista));
     Ok(Value::Object(m))
 }
 
-fn earshot_dostepny() -> Result<bool, ()> {
+pub(crate) fn earshot_dostepny() -> Result<bool, ()> {
     let dom = || system::dom().map_err(|_| ());
-    let domyslny = match std::env::var("JARVO_ROOT") {
-        Ok(root) if !root.is_empty() => {
-            let rozwin = system::rozwin_dom(OsStr::new(&root)).map_err(|_| ())?;
+    let zmienna = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty());
+    let domyslny = match zmienna("JARVO_ROOT") {
+        Some(root) => {
+            let rozwin = system::rozwin_dom(&root).map_err(|_| ())?;
             rozwin.join("program").join("narzedzia-floty")
         }
-        _ => dom()?.join(".cache").join("jarvo-narzedzia"),
+        None => dom()?.join(".cache").join("jarvo-narzedzia"),
     };
-    let root = match std::env::var("JARVO_NARZEDZIA") {
-        Ok(v) if !v.is_empty() => system::pathlib(OsStr::new(&v)),
-        _ => domyslny,
-    };
+    let root = zmienna("JARVO_NARZEDZIA").map_or(domyslny, |v| system::pathlib(&v));
     let py = root
         .join("venv-earshot")
         .join(if cfg!(windows) { "Scripts" } else { "bin" })
@@ -1217,7 +1006,7 @@ async fn edit_save(State(stan): State<Stan>, request: Request) -> Response {
         Ok(m) => m,
         Err(odp) => return odp,
     };
-    let raw_path = str_or_pusty(body.get("path"));
+    let raw_path = str_or_empty(body.get("path"));
     let Some(p) = media_path(&stan.home, &raw_path) else {
         return odpowiedz_detail(404, DETAIL_FILM_404);
     };
@@ -1254,15 +1043,15 @@ async fn edit_save(State(stan): State<Stan>, request: Request) -> Response {
     if zapisz_atomowo_edytor(&target, &raw).is_err() {
         return blad_wewnetrzny();
     }
-    let ts = teraz_f64();
+    let ts = czas_teraz();
     let Ok(meta) = fs::metadata(&target) else {
         return blad_wewnetrzny();
     };
     let mut m = Map::new();
     m.insert("ok".to_owned(), Value::Bool(true));
     m.insert("path".to_owned(), Value::String(jako_posix(&target)));
-    m.insert("ts".to_owned(), f64_json(ts));
-    m.insert("mtime".to_owned(), f64_json(mtime_f64(&meta)));
+    m.insert("ts".to_owned(), f64_value(ts));
+    m.insert("mtime".to_owned(), f64_value(mtime_f64(&meta)));
     crate::odpowiedz_json(200, &Value::Object(m))
 }
 
@@ -1286,7 +1075,7 @@ fn stamp_dla(p: &Path) -> Result<Value, ()> {
     let pp = project_path(p);
     if !czy_plik(&pp) {
         let mut m = Map::new();
-        m.insert("mtime".to_owned(), f64_json(0.0));
+        m.insert("mtime".to_owned(), f64_value(0.0));
         return Ok(Value::Object(m));
     }
     let meta = fs::metadata(&pp).map_err(|_| ())?;
@@ -1298,7 +1087,7 @@ fn stamp_dla(p: &Path) -> Result<Value, ()> {
             && *mt == mtime
         {
             let mut m = Map::new();
-            m.insert("mtime".to_owned(), f64_json(mtime));
+            m.insert("mtime".to_owned(), f64_value(mtime));
             m.insert("kto".to_owned(), who.clone());
             return Ok(Value::Object(m));
         }
@@ -1330,7 +1119,7 @@ fn stamp_dla(p: &Path) -> Result<Value, ()> {
         cache.insert(klucz, (mtime, who.clone()));
     }
     let mut m = Map::new();
-    m.insert("mtime".to_owned(), f64_json(mtime));
+    m.insert("mtime".to_owned(), f64_value(mtime));
     m.insert("kto".to_owned(), who);
     Ok(Value::Object(m))
 }
@@ -1362,42 +1151,13 @@ async fn edit_srt(State(stan): State<Stan>, request: Request) -> Response {
 
 fn srt_z_pliku(p: &Path) -> Result<Value, ()> {
     let tekst = czytaj_lossy_py(p).map_err(|_| ())?;
-    let captions = parse_srt(&tekst).map_err(|_| ())?;
+    let captions = json_z_dane(&Dane::List(edytor::parse_srt(&tekst, 5000).map_err(|_| ())?));
     let mut m = Map::new();
-    m.insert("captions".to_owned(), Value::Array(captions));
+    m.insert("captions".to_owned(), captions);
     Ok(Value::Object(m))
 }
 
 // ------------------------------------------------------------------------------------------- zmiany i recenzja
-
-fn py_eq(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Null, Value::Null) => true,
-        (Value::Bool(x), Value::Bool(y)) => x == y,
-        (Value::Number(x), Value::Number(y)) => num_eq(x, y),
-        (Value::Bool(x), Value::Number(y)) => num_eq(&Number::from(if *x { 1 } else { 0 }), y),
-        (Value::Number(x), Value::Bool(y)) => num_eq(x, &Number::from(if *y { 1 } else { 0 })),
-        (Value::String(x), Value::String(y)) => x == y,
-        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| py_eq(u, v)),
-        (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| py_eq(v, w)))
-        }
-        _ => false,
-    }
-}
-
-fn num_eq(x: &Number, y: &Number) -> bool {
-    if let (Some(a), Some(b)) = (x.as_i64(), y.as_i64()) {
-        return a == b;
-    }
-    if let (Some(a), Some(b)) = (x.as_u64(), y.as_u64()) {
-        return a == b;
-    }
-    match (x.as_f64(), y.as_f64()) {
-        (Some(a), Some(b)) => a == b,
-        _ => false,
-    }
-}
 
 fn py_eq_opt(a: &Option<Value>, b: &Option<Value>) -> bool {
     match (a, b) {
@@ -1787,8 +1547,8 @@ fn zmiana_stany(video: &Path, zid: &str) -> Result<Option<Value>, BladRec> {
 }
 
 fn zamek_zmian(video: &Path) -> Result<Blokada, String> {
-    let nazwa = format!(".{}.zmiany.lock", rdzen_nazwy(video));
-    let lock = z_nazwa_p(video, &nazwa);
+    let nazwa = format!(".{}.zmiany.lock", stem_py(video));
+    let lock = with_name_py(video, &nazwa);
     Zamek::new(&lock, true)
         .zajmij(&mut || Ok::<(), io::Error>(()))
         .map_err(|e| e.to_string())
@@ -1915,7 +1675,7 @@ fn utnij(t: &str, n: usize) -> String {
 }
 
 fn recenzja_regula(z: &Map<String, Value>, decyzja: &str, notatka: &str) -> String {
-    let powod = utnij(&str_or_pusty(z.get("powod")), 160);
+    let powod = utnij(&str_or_empty(z.get("powod")), 160);
     let nota = utnij(notatka, 200);
     let op = z.get("op").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
     if decyzja == "odrzuc" {
@@ -1956,17 +1716,6 @@ fn slowa_rdzenia(tekst: &str) -> String {
     out
 }
 
-fn bez_ogonkow(s: &str) -> String {
-    s.nfkd()
-        .filter(|&c| !is_combining_mark(c))
-        .map(|c| match c {
-            'ł' => 'l',
-            'Ł' => 'L',
-            _ => c,
-        })
-        .collect()
-}
-
 fn py_casefold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -1994,7 +1743,7 @@ fn rdzen_reguly(t: &str) -> String {
 }
 
 fn regula_filmu(video: &Path, tresc: &str) -> Result<i64, BladRec> {
-    let reg = z_nazwa_p(video, RECENZJA_REGULY);
+    let reg = with_name_py(video, RECENZJA_REGULY);
     let mut linie: Vec<String> = if czy_plik(&reg) {
         let tekst = czytaj_strict_py(&reg).map_err(BladRec::wartosc)?;
         tekst::linie(&tekst).into_iter().map(str::to_owned).collect()
@@ -2077,7 +1826,7 @@ fn number_z_i128(n: i128) -> Value {
     if let Ok(u) = u64::try_from(n) {
         return Value::Number(Number::from(u));
     }
-    f64_json(n as f64)
+    f64_value(n as f64)
 }
 
 fn recenzja_decyzja(
@@ -2133,7 +1882,7 @@ fn recenzja_decyzja(
             pm.insert("rev".to_owned(), number_z_i128(rev_num + 1));
             let mut zm = Map::new();
             zm.insert("kto".to_owned(), Value::String("hq-recenzja".to_owned()));
-            zm.insert("kiedy".to_owned(), f64_json(teraz_f64()));
+            zm.insert("kiedy".to_owned(), f64_value(czas_teraz()));
             pm.insert("zmienil".to_owned(), Value::Object(zm));
             let raw = dumps(&Value::Object(pm), false, false, Some(1));
             zapisz_atomowo_edytor(&pp, &raw).map_err(BladRec::io)?;
@@ -2144,7 +1893,7 @@ fn recenzja_decyzja(
             .map_or("", |(_, v)| *v);
         if let Value::Object(zm) = &mut zmiany[idx] {
             zm.insert("status".to_owned(), Value::String(status_nowy.to_owned()));
-            zm.insert("decyzja_kiedy".to_owned(), f64_json(teraz_f64()));
+            zm.insert("decyzja_kiedy".to_owned(), f64_value(czas_teraz()));
             if !notatka.is_empty() {
                 zm.insert("notatka".to_owned(), Value::String(notatka.clone()));
             }
@@ -2217,7 +1966,7 @@ async fn edit_zmiana_decyzja(State(stan): State<Stan>, request: Request) -> Resp
         Ok(m) => m,
         Err(odp) => return odp,
     };
-    let raw_path = str_or_pusty(body.get("path"));
+    let raw_path = str_or_empty(body.get("path"));
     let Some(p) = media_path(&stan.home, &raw_path) else {
         return odpowiedz_detail(404, DETAIL_FILM_404);
     };
@@ -2227,9 +1976,9 @@ async fn edit_zmiana_decyzja(State(stan): State<Stan>, request: Request) -> Resp
     if let Err(odp) = do_zapisu(&stan.home, &p) {
         return odp;
     }
-    let id = str_or_pusty(body.get("id"));
-    let decyzja = str_or_pusty(body.get("decyzja"));
-    let notatka = str_or_pusty(body.get("notatka"));
+    let id = str_or_empty(body.get("id"));
+    let decyzja = str_or_empty(body.get("decyzja"));
+    let notatka = str_or_empty(body.get("notatka"));
     let p_klon = p.clone();
     let home = stan.home.clone();
     let jarvo_dir = stan.jarvo_dir.clone();
@@ -2272,7 +2021,7 @@ async fn edit_zmiana_decyzja(State(stan): State<Stan>, request: Request) -> Resp
     if let Some(reg) = r_map.get("regula") {
         m.insert("regula".to_owned(), reg.clone());
     }
-    m.insert("project_mtime".to_owned(), f64_json(project_mtime));
+    m.insert("project_mtime".to_owned(), f64_value(project_mtime));
     crate::odpowiedz_json(200, &Value::Object(m))
 }
 
@@ -2339,884 +2088,6 @@ impl BladRec {
     }
 }
 
-#[derive(Debug)]
-struct Skarbiec {
-    root: PathBuf,
-    stan: PathBuf,
-}
-
-impl Skarbiec {
-    fn nowy(root: &Path, stan: &Path) -> Result<Self, String> {
-        let root = system::realpath(root.as_os_str()).map_err(|e| RdzBlad::systemu(e, root).to_string())?;
-        let root = system::pathlib(root.as_os_str());
-        let stan = system::realpath(stan.as_os_str()).map_err(|e| RdzBlad::systemu(e, stan).to_string())?;
-        let stan = system::pathlib(stan.as_os_str());
-        Ok(Skarbiec { root, stan })
-    }
-
-    fn plik(&self, rel: &str) -> Result<PathBuf, String> {
-        let mut rel = system::py_strip(rel).trim_start_matches('/').to_owned();
-        if cfg!(windows) && (rel.contains(':') || rel.contains('\\')) {
-            return Err(format!("nazwa z „:” albo „\\” (Windows jej nie przyjmie): {rel}"));
-        }
-        if !rel.ends_with(".md") {
-            rel.push_str(".md");
-        }
-        if cfg!(windows) {
-            for czesc in rel.split('/') {
-                if urzadzenie_windows(czesc) {
-                    return Err(format!("nazwa urządzenia Windows (CON, NUL, COM1…): {rel}"));
-                }
-            }
-        }
-        let kandydat = self.root.join(&rel);
-        let p = system::realpath(kandydat.as_os_str()).map_err(|e| RdzBlad::systemu(e, &kandydat).to_string())?;
-        let p = system::pathlib(p.as_os_str());
-        if p != self.root && !p.starts_with(&self.root) {
-            return Err(format!("ścieżka poza skarbcem: {rel}"));
-        }
-        Ok(p)
-    }
-
-    fn istnieje(&self, rel: &str) -> bool {
-        self.plik(rel).map(|p| p.is_file()).unwrap_or(false)
-    }
-
-    fn zapisz_plik(&self, rel: &str, tekst: &str) -> Result<PathBuf, String> {
-        let p = self.plik(rel)?;
-        zapisz_atomowo_wiedza(&p, tekst)?;
-        Ok(p)
-    }
-
-    fn dopisz_log(&self, rodzaj: &str, tresc: &str) -> Result<(), String> {
-        let p = self.root.join("LOG.md");
-        if !p.exists() {
-            fs::write(
-                &p,
-                "# Dziennik skarbca\n\nTylko dopisywanie. Format: `## [data] rodzaj | co się stało`.\n",
-            )
-            .map_err(|e| RdzBlad::systemu(e, &p).to_string())?;
-        }
-        let mut f = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&p)
-            .map_err(|e| RdzBlad::systemu(e, &p).to_string())?;
-        f.write_all(format!("\n## [{}] {rodzaj} | {}\n", dzis_wiedza(), system::py_strip(tresc)).as_bytes())
-            .map_err(|e| RdzBlad::systemu(e, &p).to_string())?;
-        Ok(())
-    }
-
-    fn git(&self, args: &[&str]) -> Option<i32> {
-        let git = system::ktory(OsStr::new("git"), None).unwrap_or_else(|| "git".into());
-        let mut cmd = Command::new(git);
-        cmd.args([
-            "-c",
-            "user.name=Jarvo",
-            "-c",
-            "user.email=jarvo@localhost",
-            "-c",
-            "commit.gpgsign=false",
-        ]);
-        cmd.args([
-            "-c",
-            "core.autocrlf=false",
-            "-c",
-            "core.longpaths=true",
-            "-c",
-            "gc.autoDetach=false",
-            "-c",
-            "maintenance.autoDetach=false",
-        ]);
-        cmd.arg("-C").arg(tekst_sciezki(&self.root));
-        cmd.args(args);
-        cmd.stdin(Stdio::inherit())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000);
-        }
-        let dziecko = cmd.spawn().ok()?;
-        let wynik = dziecko.wait_with_output().ok()?;
-        Some(wynik.status.code().unwrap_or(-1))
-    }
-
-    fn punkt_zapisu(&self, komunikat: &str) -> bool {
-        if !self.root.join(".git").exists() {
-            return false;
-        }
-        let Some(kod) = self.git(&["add", "-A"]) else {
-            return false;
-        };
-        if kod != 0 {
-            return false;
-        }
-        if let Some(kod) = self.git(&["diff", "--cached", "--quiet"])
-            && kod == 0
-        {
-            return true;
-        }
-        matches!(self.git(&["commit", "-q", "-m", komunikat]), Some(0))
-    }
-}
-
-fn json_ma_duplikaty(tekst: &str) -> bool {
-    struct Skaner<'a> {
-        b: &'a [u8],
-        i: usize,
-    }
-    impl<'a> Skaner<'a> {
-        fn pomin(&mut self) {
-            while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\n' | b'\r') {
-                self.i += 1;
-            }
-        }
-
-        fn napis(&mut self) -> Option<String> {
-            let start = self.i;
-            self.i += 1;
-            while self.i < self.b.len() {
-                match self.b[self.i] {
-                    b'\\' => self.i += 2,
-                    b'"' => {
-                        self.i += 1;
-                        let surowy = std::str::from_utf8(&self.b[start..self.i]).ok()?;
-                        return serde_json::from_str::<String>(surowy).ok();
-                    }
-                    _ => self.i += 1,
-                }
-            }
-            None
-        }
-
-        fn wartosc(&mut self) -> bool {
-            self.pomin();
-            let Some(&c) = self.b.get(self.i) else {
-                return false;
-            };
-            match c {
-                b'{' => {
-                    self.i += 1;
-                    let mut klucze = HashSet::new();
-                    self.pomin();
-                    if self.b.get(self.i) == Some(&b'}') {
-                        self.i += 1;
-                        return false;
-                    }
-                    loop {
-                        self.pomin();
-                        if self.b.get(self.i) != Some(&b'"') {
-                            return false;
-                        }
-                        let Some(klucz) = self.napis() else {
-                            return false;
-                        };
-                        if !klucze.insert(klucz) {
-                            return true;
-                        }
-                        self.pomin();
-                        if self.b.get(self.i) == Some(&b':') {
-                            self.i += 1;
-                        } else {
-                            return false;
-                        }
-                        if self.wartosc() {
-                            return true;
-                        }
-                        self.pomin();
-                        match self.b.get(self.i) {
-                            Some(&b',') => self.i += 1,
-                            Some(&b'}') => {
-                                self.i += 1;
-                                return false;
-                            }
-                            _ => return false,
-                        }
-                    }
-                }
-                b'[' => {
-                    self.i += 1;
-                    self.pomin();
-                    if self.b.get(self.i) == Some(&b']') {
-                        self.i += 1;
-                        return false;
-                    }
-                    loop {
-                        if self.wartosc() {
-                            return true;
-                        }
-                        self.pomin();
-                        match self.b.get(self.i) {
-                            Some(&b',') => self.i += 1,
-                            Some(&b']') => {
-                                self.i += 1;
-                                return false;
-                            }
-                            _ => return false,
-                        }
-                    }
-                }
-                b'"' => {
-                    let _ = self.napis();
-                    false
-                }
-                _ => {
-                    while self.i < self.b.len()
-                        && !matches!(self.b[self.i], b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r')
-                    {
-                        self.i += 1;
-                    }
-                    false
-                }
-            }
-        }
-    }
-    let mut s = Skaner {
-        b: tekst.as_bytes(),
-        i: 0,
-    };
-    s.wartosc()
-}
-
-fn meta_agentow(stan: &Path) -> Result<Map<String, Value>, String> {
-    let p = stan.join("wiedza-agenci.json");
-    let tekst = match fs::read(&p) {
-        Ok(bajty) => match std::str::from_utf8(&bajty) {
-            Ok(t) => py_nowe_linie(t),
-            Err(_) => return Err("Nie można odczytać przypisań agentów w skarbcu.".to_owned()),
-        },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
-        Err(_) => return Err("Nie można odczytać przypisań agentów w skarbcu.".to_owned()),
-    };
-    if json_ma_duplikaty(&tekst) {
-        return Err("Nie można odczytać przypisań agentów w skarbcu.".to_owned());
-    }
-    let wartosc: Value = match serde_json::from_str(&tekst) {
-        Ok(v) => v,
-        Err(_) => return Err("Nie można odczytać przypisań agentów w skarbcu.".to_owned()),
-    };
-    let Value::Object(mapa) = wartosc else {
-        return Err("Nieprawidłowe przypisania agentów w skarbcu.".to_owned());
-    };
-    for v in mapa.values() {
-        if !v.is_object() {
-            return Err("Nieprawidłowe przypisania agentów w skarbcu.".to_owned());
-        }
-    }
-    Ok(mapa)
-}
-
-const ZAREZERWOWANE_WINDOWS: [&str; 22] = [
-    "con", "prn", "aux", "nul", "conin$", "conout$", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7",
-];
-
-fn urzadzenie_windows(nazwa: &str) -> bool {
-    let pierwsza = nazwa.split('.').next().unwrap_or("");
-    let klucz = system::py_strip(pierwsza).to_lowercase();
-    if klucz == "lpt8" || klucz == "lpt9" {
-        return true;
-    }
-    ZAREZERWOWANE_WINDOWS.contains(&klucz.as_str())
-}
-
-fn nazwa_pliku(tytul: &str) -> String {
-    let nfc: String = tytul.nfc().collect();
-    let s = system::py_strip(&nfc).to_lowercase();
-    let mut filtr = String::with_capacity(s.len());
-    for c in s.chars() {
-        if c.is_alphanumeric() || matches!(c, ' ' | ',' | '-' | '.' | '(' | ')') {
-            filtr.push(c);
-        } else {
-            filtr.push(' ');
-        }
-    }
-    let mut sklejone = String::new();
-    let mut w_odstepie = false;
-    for c in filtr.chars() {
-        if system::py_isspace(c) {
-            if !w_odstepie {
-                sklejone.push(' ');
-                w_odstepie = true;
-            }
-        } else {
-            sklejone.push(c);
-            w_odstepie = false;
-        }
-    }
-    let obciete = sklejone.trim_matches(|c| matches!(c, ' ' | '.' | '-'));
-    let skrocone: String = obciete.chars().take(70).collect();
-    let skrocone_trim = skrocone.trim_end_matches([' ', '.', '-']);
-    let wynik = if skrocone_trim.is_empty() {
-        "notatka"
-    } else {
-        skrocone_trim
-    };
-    if urzadzenie_windows(wynik) {
-        format!("{wynik} (notatka)")
-    } else {
-        wynik.to_owned()
-    }
-}
-
-fn adresat_orzeczenia(sk: &Skarbiec, kogo: &str) -> Result<(String, String), String> {
-    let kogo_l = system::py_strip(kogo).to_lowercase();
-    if let Some(reszta) = kogo_l.strip_prefix("marki/") {
-        let nazwa = nazwa_pliku(reszta).replace(' ', "-");
-        return Ok((format!("orzeczenia/marki/{nazwa}"), reszta.to_owned()));
-    }
-    let meta = meta_agentow(&sk.stan)?;
-    let mut wpis: Option<&Map<String, Value>> = None;
-    if let Some(Value::Object(m)) = meta.get(&kogo_l)
-        && !m.is_empty()
-    {
-        wpis = Some(m);
-    }
-    if wpis.is_none() {
-        for m in meta.values() {
-            let Value::Object(m) = m else {
-                continue;
-            };
-            let short = match m.get("short") {
-                Some(v) if prawdziwa(v) => tekst_pythona(v),
-                _ => String::new(),
-            }
-            .to_lowercase();
-            let orz = match m.get("orzeczenia") {
-                Some(v) if prawdziwa(v) => tekst_pythona(v),
-                _ => String::new(),
-            };
-            let orz_ostatni = orz.rsplit('/').next().unwrap_or("");
-            if kogo_l == short || kogo_l.as_str() == orz_ostatni {
-                wpis = Some(m);
-                break;
-            }
-        }
-    }
-    if let Some(m) = wpis
-        && let Some(Value::String(orz)) = m.get("orzeczenia")
-        && !orz.is_empty()
-    {
-        let etykieta = match m.get("short") {
-            Some(v) if prawdziwa(v) => tekst_pythona(v),
-            _ => kogo_l.clone(),
-        }
-        .to_lowercase();
-        return Ok((orz.clone(), etykieta));
-    }
-    if kogo_l == "wszyscy" || meta.is_empty() {
-        let nazwa = nazwa_pliku(&kogo_l).replace(' ', "-");
-        return Ok((format!("orzeczenia/{nazwa}"), kogo_l));
-    }
-    let mut znani: Vec<String> = Vec::new();
-    for m in meta.values() {
-        if let Value::Object(m) = m {
-            let short = match m.get("short") {
-                Some(v) if prawdziwa(v) => tekst_pythona(v),
-                _ => String::new(),
-            }
-            .to_lowercase();
-            if !short.is_empty() && !znani.contains(&short) {
-                znani.push(short);
-            }
-        }
-    }
-    znani.sort();
-    Err(format!(
-        "nieznany adresat orzeczenia „{kogo_l}”; wybierz: wszyscy, {} albo marki/<marka>",
-        znani.join(", ")
-    ))
-}
-
-fn zawiera_sekret(tekst: &str) -> Option<&'static str> {
-    for (nazwa, wzor) in SEKRETY_RE.iter() {
-        if wzor.is_match(tekst).unwrap_or(true) {
-            return Some(*nazwa);
-        }
-    }
-    if haslo_w_tekscie(tekst) {
-        return Some("hasło w tekście");
-    }
-    if API_KEY_RE.is_match(tekst).unwrap_or(true) {
-        return Some("klucz API w tekście");
-    }
-    None
-}
-
-fn haslo_w_tekscie(tekst: &str) -> bool {
-    for m in HASLO_RE.find_iter(tekst) {
-        let Ok(m) = m else {
-            return true;
-        };
-        let reszta = &tekst[m.end()..];
-        let mut liczba = 0usize;
-        let mut znak_specjalny = false;
-        for c in reszta.chars() {
-            if system::py_isspace(c) {
-                break;
-            }
-            liczba += 1;
-            if c.is_ascii_digit()
-                || jarvo_fundament::json::wartosc_cyfry(c).is_some()
-                || (!jest_word(c) && !system::py_isspace(c))
-            {
-                znak_specjalny = true;
-            }
-        }
-        if liczba >= 10 || (liczba >= 4 && znak_specjalny) {
-            return true;
-        }
-    }
-    false
-}
-
-fn goly_yaml(s: &str, w_liscie: bool) -> bool {
-    if s.is_empty() || s != system::py_strip(s) {
-        return false;
-    }
-    let pierwszy = s.chars().next().unwrap_or('\0');
-    if matches!(
-        pierwszy,
-        '{' | '}' | '[' | ']' | '&' | '*' | '!' | '%' | '@' | '`' | ',' | '|' | '>' | '#' | '\'' | '"'
-    ) || s == "-"
-        || s == "?"
-        || s.starts_with("- ")
-        || s.starts_with("? ")
-    {
-        return false;
-    }
-    if s.contains(": ") || s.ends_with(':') || s.contains(" #") {
-        return false;
-    }
-    if w_liscie && s.chars().any(|c| matches!(c, ',' | '[' | ']' | '{' | '}')) {
-        return false;
-    }
-    true
-}
-
-fn w_cudzyslow(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for c in s.chars() {
-        if c == '\\' || c == '"' {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out.push('"');
-    out
-}
-
-fn sklej(fm: &Map<String, Value>, tresc: &str) -> String {
-    let mut linie = vec!["---".to_owned()];
-    for (k, v) in fm {
-        match v {
-            Value::Array(lista) => {
-                let elementy: Vec<String> = lista
-                    .iter()
-                    .map(|e| {
-                        let x = tekst_pythona(e);
-                        if goly_yaml(&x, true) { x } else { w_cudzyslow(&x) }
-                    })
-                    .collect();
-                linie.push(format!("{k}: [{}]", elementy.join(", ")));
-            }
-            Value::Bool(b) => linie.push(format!("{k}: {}", if *b { "true" } else { "false" })),
-            _ => {
-                let mut s = tekst_pythona(v);
-                if s.is_empty()
-                    || s.chars().any(|c| matches!(c, ':' | '#' | '{' | '}' | '"' | '\''))
-                    || s.as_str() != system::py_strip(&s)
-                    || !goly_yaml(&s, false)
-                {
-                    s = w_cudzyslow(&s);
-                }
-                linie.push(format!("{k}: {s}"));
-            }
-        }
-    }
-    linie.push("---".to_owned());
-    format!("{}\n{}", linie.join("\n"), tresc.trim_start_matches('\n'))
-}
-
-fn elementy_listy(wnetrze: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut biezacy = String::new();
-    let mut cudzyslow: Option<char> = None;
-    let mut po_ukosniku = false;
-    for c in wnetrze.chars() {
-        if let Some(q) = cudzyslow {
-            biezacy.push(c);
-            if q == '"' {
-                if po_ukosniku {
-                    po_ukosniku = false;
-                } else if c == '\\' {
-                    po_ukosniku = true;
-                } else if c == q {
-                    cudzyslow = None;
-                }
-            } else if c == q {
-                cudzyslow = None;
-            }
-            continue;
-        }
-        match c {
-            '"' | '\'' => {
-                cudzyslow = Some(c);
-                biezacy.push(c);
-            }
-            ',' => {
-                let e = system::py_strip(&biezacy).to_owned();
-                if !e.is_empty() {
-                    out.push(e);
-                }
-                biezacy.clear();
-            }
-            _ => biezacy.push(c),
-        }
-    }
-    let e = system::py_strip(&biezacy).to_owned();
-    if !e.is_empty() {
-        out.push(e);
-    }
-    out
-}
-
-fn wartosc_frontmatter(v: &str) -> Value {
-    if v.starts_with('[') && v.ends_with(']') && v.len() >= 2 {
-        let elementy = elementy_listy(&v[1..v.len() - 1]);
-        let lista: Vec<Value> = elementy
-            .into_iter()
-            .map(|x| {
-                if x.starts_with('\'') || x.starts_with('"') {
-                    wartosc_frontmatter(&x)
-                } else {
-                    Value::String(x)
-                }
-            })
-            .collect();
-        return Value::Array(lista);
-    }
-    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
-        let inner = &v[1..v.len() - 1];
-        let mut out = String::new();
-        let mut znaki = inner.chars();
-        while let Some(c) = znaki.next() {
-            if c == '\\' {
-                if let Some(n) = znaki.next() {
-                    if n == '"' || n == '\\' {
-                        out.push(n);
-                        continue;
-                    }
-                    out.push('\\');
-                    out.push(n);
-                    continue;
-                }
-                out.push('\\');
-                continue;
-            }
-            out.push(c);
-        }
-        return Value::String(out);
-    }
-    if v.len() >= 2 && v.starts_with('\'') && v.ends_with('\'') {
-        return Value::String(v[1..v.len() - 1].to_owned());
-    }
-    if v == "true" {
-        return Value::Bool(true);
-    }
-    if v == "false" {
-        return Value::Bool(false);
-    }
-    Value::String(v.to_owned())
-}
-
-fn podziel(tekst: &str) -> (Map<String, Value>, String) {
-    if !tekst.starts_with("---\n") {
-        return (Map::new(), tekst.to_owned());
-    }
-    let Some(wzgledny) = tekst[4..].find("\n---") else {
-        return (Map::new(), tekst.to_owned());
-    };
-    let koniec = 4 + wzgledny;
-    let naglowek = &tekst[4..koniec];
-    let mut tresc = &tekst[koniec + 4..];
-    if let Some(bez) = tresc.strip_prefix('\n') {
-        tresc = bez;
-    }
-    let mut fm = Map::new();
-    for linia in tekst::linie(naglowek) {
-        if system::py_strip(linia).is_empty() || linia.trim_start_matches(system::py_isspace).starts_with('#') {
-            continue;
-        }
-        if matches!(linia.chars().next(), Some(' ') | Some('\t')) {
-            continue;
-        }
-        if let Some((klucz, wart)) = linia.split_once(':') {
-            fm.insert(
-                system::py_strip(klucz).to_owned(),
-                wartosc_frontmatter(system::py_strip(wart)),
-            );
-        }
-    }
-    (fm, tresc.to_owned())
-}
-
-fn hub_frontmatter(typ: &str, zrodlo: &str) -> Map<String, Value> {
-    let mut fm = Map::new();
-    fm.insert("typ".to_owned(), Value::String(typ.to_owned()));
-    fm.insert("tagi".to_owned(), Value::Array(vec![Value::String("hub".to_owned())]));
-    fm.insert("utworzono".to_owned(), Value::String(dzis_wiedza()));
-    fm.insert("zmieniono".to_owned(), Value::String(dzis_wiedza()));
-    fm.insert("status".to_owned(), Value::String("aktualna".to_owned()));
-    fm.insert("zrodlo".to_owned(), Value::String(zrodlo.to_owned()));
-    fm
-}
-
-enum ZamekWynik {
-    Wzielty(Option<Blokada>),
-    Zajety,
-}
-
-fn zamek_plik(p: &Path, czekaj_s: f64) -> Result<ZamekWynik, String> {
-    if let Some(rodzic) = p.parent()
-        && !rodzic.as_os_str().is_empty()
-    {
-        fs::create_dir_all(rodzic).map_err(|e| RdzBlad::systemu(e, rodzic).to_string())?;
-    }
-    let start = Instant::now();
-    loop {
-        match Zamek::new(p, false).zajmij(&mut || Ok::<(), io::Error>(())) {
-            Ok(b) => return Ok(ZamekWynik::Wzielty(Some(b))),
-            Err(e) if przenosne::zajety(&e) => {
-                if start.elapsed().as_secs_f64() >= czekaj_s {
-                    return Ok(ZamekWynik::Zajety);
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(e) => {
-                if matches!(&e, RdzBlad::System { sciezka: Some(_), .. }) {
-                    return Err(e.to_string());
-                }
-                return Ok(ZamekWynik::Wzielty(None));
-            }
-        }
-    }
-}
-
-fn linie_orzeczen(sk: &Skarbiec, rel: &str) -> Result<Vec<String>, String> {
-    let Ok(p) = sk.plik(rel) else {
-        return Ok(Vec::new());
-    };
-    if !czy_plik(&p) {
-        return Ok(Vec::new());
-    }
-    let tekst = czytaj_lossy_py(&p)?;
-    let mut out = Vec::new();
-    for linia in tekst::linie(&tekst) {
-        if linia.starts_with("- ") && linia.contains(" · [") {
-            out.push(linia.trim_end_matches(system::py_isspace).to_owned());
-        }
-    }
-    Ok(out)
-}
-
-fn rdzen_uchylenia(t: &str) -> String {
-    slowa_rdzenia(&bez_ogonkow(t))
-}
-
-fn uchylone_pozycje(linie: &[String]) -> HashMap<usize, Vec<usize>> {
-    let mut rozbite: Vec<(String, String, i128, String)> = Vec::new();
-    for linia in linie {
-        let bez_zrodla = ZRODLO_ORZECZENIA_RE.replace(linia, "");
-        let czas = ZAPIS_ORZECZENIA_RE
-            .captures(linia)
-            .and_then(|c| c.get(1))
-            .and_then(|x| parsuj::<i128>(x.as_str()))
-            .unwrap_or(0);
-        if let Some(m) = LINIA_ORZECZENIA_RE.captures(&bez_zrodla) {
-            let data = m.get(1).map_or("", |x| x.as_str()).to_owned();
-            let tresc = m.get(2).map_or("", |x| x.as_str()).to_owned();
-            let plik = linia
-                .split_once("] ")
-                .map_or_else(|| linia.clone(), |(a, _)| a.to_owned());
-            rozbite.push((data, tresc, czas, plik));
-        } else {
-            rozbite.push((String::new(), String::new(), 0, String::new()));
-        }
-    }
-    let mut wynik: HashMap<usize, Vec<usize>> = HashMap::new();
-    for (i, (data, tresc, czas, plik)) in rozbite.iter().enumerate() {
-        if !UCHYLENIE_RE.is_match(tresc).unwrap_or(false) {
-            continue;
-        }
-        let mut cele: Vec<usize> = Vec::new();
-        for caps in CEL_UCHYLENIA_RE.captures_iter(tresc) {
-            let data_celu = caps.get(1).map_or("", |x| x.as_str());
-            let cytat = caps.get(2).map_or("", |x| x.as_str());
-            let r = rdzen_uchylenia(cytat);
-            if r.is_empty() || data_celu > data.as_str() {
-                continue;
-            }
-            for (j, (d, t, kiedy, zrodlo)) in rozbite.iter().enumerate() {
-                if d.as_str() != data_celu || j == i || cele.contains(&j) {
-                    continue;
-                }
-                if d == data {
-                    if plik == zrodlo {
-                        if j > i {
-                            continue;
-                        }
-                    } else if *kiedy > *czas {
-                        continue;
-                    }
-                }
-                if rdzen_uchylenia(t).contains(&r) {
-                    cele.push(j);
-                }
-            }
-        }
-        if !cele.is_empty() {
-            wynik.insert(i, cele);
-        }
-    }
-    wynik
-}
-
-fn rdzen_orzeczenia(t: &str) -> String {
-    let s = system::py_strip(t).trim_end_matches('.');
-    let bez_powt = W_POWTORZENIA_RE.replace(s, "");
-    slowa_rdzenia(&bez_ogonkow(&bez_powt.to_lowercase()))
-}
-
-fn dodaj_orzeczenie(sk: &Skarbiec, kogo: &str, tresc_surowa: &str, zrodlo: &str) -> Result<String, String> {
-    let tresc: String = system::py_split(tresc_surowa).collect::<Vec<_>>().join(" ");
-    if tresc.is_empty() || tresc.chars().count() > 400 {
-        return Err("orzeczenie to jedno zdanie do 400 znaków".to_owned());
-    }
-    if let Some(nazwa) = zawiera_sekret(&tresc) {
-        return Err(format!("orzeczenie zawiera sekret ({nazwa})"));
-    }
-    let (rel, etykieta) = adresat_orzeczenia(sk, kogo)?;
-    let skad_z: String = system::py_split(zrodlo).collect::<Vec<_>>().join(" ");
-    let skad = if skad_z.is_empty() {
-        "człowiek".to_owned()
-    } else {
-        skad_z
-    };
-    let guard = match zamek_plik(&sk.stan.join(ZAMEK_ORZECZEN), 10.0)? {
-        ZamekWynik::Zajety => {
-            return Err("plik orzeczeń zajęty przez inny zapis, orzeczenie niezapisane: ponów".to_owned());
-        }
-        ZamekWynik::Wzielty(b) => b,
-    };
-    if !sk.istnieje(&rel) {
-        let fm = hub_frontmatter("orzeczenia", "człowiek");
-        let body = format!(
-            "# Orzeczenia: {etykieta}\n\n**Korekty od użytkownika, jedna datowana linia każda.**\n\n## Powiązane\n- hub: [[orzeczenia/_hub-orzeczenia|Orzeczenia]]\n\n## Linie\n"
-        );
-        sk.zapisz_plik(&rel, &sklej(&fm, &body))?;
-    }
-    let p = sk.plik(&rel)?;
-    let tekst = czytaj_strict_py(&p)?;
-    let (mut fm, body) = podziel(&tekst);
-    let zmieniono = dzis_wiedza();
-    fm.insert("zmieniono".to_owned(), Value::String(zmieniono.clone()));
-    let linia = format!(
-        "- {zmieniono} · [{etykieta}] {}. (źródło: {skad}; zapis={})",
-        tresc.trim_end_matches('.'),
-        teraz_ns()
-    );
-    let nowy_body = format!("{}\n{linia}\n", body.trim_end_matches('\n'));
-    sk.zapisz_plik(&rel, &sklej(&fm, &nowy_body))?;
-    sk.dopisz_log(
-        "orzeczenie",
-        &format!("{rel}: {}", tresc.chars().take(80).collect::<String>()),
-    )?;
-    drop(guard);
-    sk.punkt_zapisu(&format!("orzeczenie: {etykieta}"));
-    Ok(linia)
-}
-
-fn dodaj_orzeczenie_raz(sk: &Skarbiec, kogo: &str, tresc: &str, zrodlo: &str) -> Result<(String, i64), String> {
-    let klucz = rdzen_orzeczenia(&system::py_split(tresc).collect::<Vec<_>>().join(" "));
-    let (rel, etykieta) = adresat_orzeczenia(sk, kogo)?;
-    let guard = match zamek_plik(&sk.stan.join(ZAMEK_ORZECZEN), 10.0)? {
-        ZamekWynik::Zajety => {
-            return Err("plik orzeczeń zajęty przez inny zapis, orzeczenie niezapisane: ponów".to_owned());
-        }
-        ZamekWynik::Wzielty(b) => b,
-    };
-    let linie = linie_orzeczen(sk, &rel)?;
-    let uchylenia = uchylone_pozycje(&linie);
-    let mut odpada: HashSet<usize> = uchylenia.keys().copied().collect();
-    for cele in uchylenia.values() {
-        for &c in cele {
-            odpada.insert(c);
-        }
-    }
-    let mut nowa = String::new();
-    let mut ile: i64 = 0;
-    for (i, stara) in linie.iter().enumerate() {
-        let bez_zrodla = ZRODLO_ORZECZENIA_RE.replace(stara, "");
-        let Some(m) = LINIA_ORZECZENIA_RE.captures(&bez_zrodla) else {
-            continue;
-        };
-        if odpada.contains(&i) {
-            continue;
-        }
-        let tresc_linii = m.get(2).map_or("", |x| x.as_str());
-        if rdzen_orzeczenia(tresc_linii) != klucz {
-            continue;
-        }
-        let tr = system::py_strip(tresc_linii).trim_end_matches('.');
-        ile = match W_POWTORZENIA_RE.captures(tr) {
-            Some(c) => {
-                let numer = match c.get(1) {
-                    Some(x) => parsuj::<i64>(x.as_str()).unwrap_or(0),
-                    None => 1,
-                };
-                numer + 1
-            }
-            None => 2,
-        };
-        let zr = ZRODLO_ORZECZENIA_RE.find(stara).map_or("", |m| m.as_str());
-        let offset = m.get(2).map_or(0, |x| x.start());
-        let prefix = stara.get(..offset).unwrap_or("");
-        nowa = format!("{prefix}{} (×{ile}).{zr}", W_POWTORZENIA_RE.replace(tr, ""));
-        let p = sk.plik(&rel)?;
-        let tekst = czytaj_strict_py(&p)?;
-        let (mut fm, body) = podziel(&tekst);
-        fm.insert("zmieniono".to_owned(), Value::String(dzis_wiedza()));
-        let mut wiersze: Vec<String> = body.split('\n').map(str::to_owned).collect();
-        let indeksy: Vec<usize> = wiersze
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| l.starts_with("- ") && l.contains(" · ["))
-            .map(|(j, _)| j)
-            .collect();
-        let Some(&j) = indeksy.get(i) else {
-            return Err("list index out of range".to_owned());
-        };
-        wiersze[j] = nowa.clone();
-        sk.zapisz_plik(&rel, &sklej(&fm, &wiersze.join("\n")))?;
-        sk.dopisz_log(
-            "orzeczenie",
-            &format!("{rel}: ×{ile} {}", tresc.chars().take(70).collect::<String>()),
-        )?;
-        break;
-    }
-    drop(guard);
-    if nowa.is_empty() {
-        let linia = dodaj_orzeczenie(sk, kogo, tresc, zrodlo)?;
-        return Ok((linia, 1));
-    }
-    sk.punkt_zapisu(&format!("orzeczenie: {etykieta} ×{ile}"));
-    Ok((nowa, ile))
-}
-
 fn wiedza_lib_jest(home: &Path) -> bool {
     let baza = home.join("plugins");
     ["jarvo-wiedza", "wiedza"]
@@ -3236,11 +2107,13 @@ fn regula_skarbca(home: &Path, jarvo_dir: &Path, tresc: &str, zrodlo: &str) -> R
         Ok(v) if !v.is_empty() => PathBuf::from(v),
         _ => jarvo_dir.join("state"),
     };
-    let sk = Skarbiec::nowy(&root, &stan)?;
-    dodaj_orzeczenie_raz(&sk, "jarvo-wideo", tresc, zrodlo).map(Some)
+    Skarbiec::nowy(&root, &stan)
+        .and_then(|sk| dodaj_orzeczenie_raz(&sk, "jarvo-wideo", tresc, zrodlo))
+        .map(Some)
+        .map_err(|e| e.to_string())
 }
 
-fn do_zapisu(home: &Path, p: &Path) -> Result<(), Response> {
+pub(crate) fn do_zapisu(home: &Path, p: &Path) -> Result<(), Response> {
     let Ok(p_res) = system::realpath(p.as_os_str()) else {
         return Ok(());
     };
@@ -3274,7 +2147,7 @@ fn do_zapisu(home: &Path, p: &Path) -> Result<(), Response> {
     Ok(())
 }
 
-fn czy_id_nazywo(s: &str) -> bool {
+pub(crate) fn czy_id_nazywo(s: &str) -> bool {
     let s = s.strip_suffix('\n').unwrap_or(s);
     let Some(rest) = s.strip_prefix("t_") else {
         return false;
@@ -3344,443 +2217,6 @@ fn zadanie_kanbana(home: &Path, tid: &str) -> Result<Option<Value>, ()> {
 }
 
 // ------------------------------------------------------------------------------------------- napisy
-
-fn is_filler(word: &str) -> bool {
-    let w: String = word.to_lowercase().chars().filter(|&c| jest_word(c)).collect();
-    !w.is_empty() && FILLER_RE.is_match(&w)
-}
-
-fn rdzen_slowo(word: &str) -> String {
-    word.to_lowercase().chars().filter(|&c| jest_word(c)).collect()
-}
-
-fn koszt_podzialu(slowo: &str, nastepne: Option<&str>) -> f64 {
-    if KONIEC_ZDANIA_RE.is_match(slowo) {
-        return 0.0;
-    }
-    if PRZECINEK_RE.is_match(slowo) {
-        return 0.4;
-    }
-    let r = rdzen_slowo(slowo);
-    if NIE_NA_KONCU.contains(&r.as_str()) {
-        return 6.0;
-    }
-    if let Some(n) = nastepne {
-        let rn = rdzen_slowo(n);
-        if NOWA_FRAZA.contains(&rn.as_str()) {
-            return 0.8;
-        }
-    }
-    1.5
-}
-
-fn podzial_linii(
-    p: &[i128],
-    kp: &[f64],
-    i: usize,
-    j: usize,
-    max_znaki: usize,
-    max_linii: usize,
-) -> Option<(usize, f64)> {
-    let znaki = p[j] - p[i] + (j - i - 1) as i128;
-    if znaki <= max_znaki as i128 {
-        return Some((0, 0.0));
-    }
-    if max_linii < 2 {
-        return None;
-    }
-    let mut best: Option<(usize, f64)> = None;
-    for k in (i + 1)..j {
-        let g = p[k] - p[i] + (k - i - 1) as i128;
-        let d = p[j] - p[k] + (j - k - 1) as i128;
-        if g > max_znaki as i128 || d > max_znaki as i128 {
-            continue;
-        }
-        let diff = (g - d).abs() as f64;
-        let kara = if g > d { 0.15 } else { 0.0 };
-        let koszt = kp[k] + 0.6 * diff / (max_znaki as f64) + kara;
-        if best.is_none_or(|(_, b)| koszt < b) {
-            best = Some((k, koszt));
-        }
-    }
-    best
-}
-
-fn py_max_f64(a: f64, b: f64) -> f64 {
-    if b > a { b } else { a }
-}
-
-fn py_min_i128(a: i128, b: i128) -> i128 {
-    if b < a { b } else { a }
-}
-
-fn py_max_i128(a: i128, b: i128) -> i128 {
-    if b > a { b } else { a }
-}
-
-fn lines_from_words(
-    words: &[(f64, f64, String)],
-    max_chars: usize,
-    max_lines: usize,
-    fps: f64,
-    ciecia: &[f64],
-) -> Result<Vec<Value>, String> {
-    let max_gap = NAPIS_PAUZA;
-    let max_dur = NAPIS_MAX;
-    let cps = NAPIS_CPS;
-    let min_dur = NAPIS_MIN;
-    let ws: Vec<(f64, f64, String, bool)> = words
-        .iter()
-        .filter(|(_, _, t)| !is_filler(t))
-        .map(|(a, b, t)| (*a, *b, t.clone(), false))
-        .collect();
-    let n = ws.len();
-    if n == 0 {
-        return Ok(Vec::new());
-    }
-    let mut cuts: Vec<f64> = ciecia.to_vec();
-    cuts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let mut wymuszony = vec![false; n + 1];
-    wymuszony[n] = true;
-    let mut ci = 0usize;
-    for (idx, para) in ws.windows(2).enumerate() {
-        let k = idx + 1;
-        let a = &para[0];
-        let b = &para[1];
-        let srodek_a = (a.0 + a.1) / 2.0;
-        while ci < cuts.len() && cuts[ci] <= srodek_a {
-            ci += 1;
-        }
-        let rdzen_a = rdzen_slowo(&a.2);
-        let pauza = if NIE_NA_KONCU.contains(&rdzen_a.as_str()) && !PRZECINEK_RE.is_match(&a.2) {
-            max_gap * 2.5
-        } else {
-            max_gap
-        };
-        let srodek_b = (b.0 + b.1) / 2.0;
-        wymuszony[k] = b.0 - a.1 > pauza || a.3 || (ci < cuts.len() && cuts[ci] <= srodek_b);
-    }
-    let mut p: Vec<i128> = vec![0];
-    for w in &ws {
-        let ostatni = *p.last().unwrap();
-        p.push(ostatni + w.2.chars().count() as i128);
-    }
-    let mut kp = vec![0.0; n + 1];
-    for (idx, para) in ws.windows(2).enumerate() {
-        kp[idx + 1] = koszt_podzialu(&para[0].2, Some(&para[1].2));
-    }
-    let zdanie: Vec<bool> = ws.iter().map(|w| KONIEC_ZDANIA_RE.is_match(&w.2)).collect();
-    let limit_znakow = (max_chars * max_lines + max_lines - 1) as i128;
-    let mut best: Vec<Option<(f64, isize, usize)>> = vec![None; n + 1];
-    best[0] = Some((0.0, -1, 0));
-    for i in 0..n {
-        let Some((base_koszt, _, _)) = best[i] else {
-            continue;
-        };
-        let mut zdania: i64 = 0;
-        for j in (i + 1)..=n {
-            let znaki = p[j] - p[i] + (j - i - 1) as i128;
-            if j - i > 1 {
-                if znaki > limit_znakow || ws[j - 1].1 - ws[i].0 > max_dur {
-                    break;
-                }
-                if zdanie[j - 2] {
-                    zdania += 1;
-                }
-            }
-            let podz = match podzial_linii(&p, &kp, i, j, max_chars, max_lines) {
-                Some(x) => x,
-                None => {
-                    if j - i > 1 {
-                        break;
-                    }
-                    (0, 10.0)
-                }
-            };
-            let koniec = if j < n { ws[j].0 } else { ws[j - 1].1 + 1.0 };
-            let gora = ws[i].0 + max_dur;
-            let koniec_eff = if gora < koniec { gora } else { koniec };
-            let czas = koniec_eff - ws[i].0;
-            let tempo_arg = znaki as f64 / py_max_f64(czas, 1e-3);
-            let nadmiar = py_max_f64(0.0, tempo_arg - cps);
-            let mut koszt = base_koszt + 1.0 + podz.1 + 2.0 * nadmiar / cps + 1.2 * zdania as f64;
-            if j < n && !wymuszony[j] {
-                koszt += kp[j];
-            }
-            if j - i == 1 && i != 0 && !wymuszony[i] && !wymuszony[j] {
-                koszt += 1.5;
-            }
-            if best[j].is_none_or(|(b, _, _)| koszt < b) {
-                best[j] = Some((koszt, i as isize, podz.0));
-            }
-            if wymuszony[j] {
-                break;
-            }
-        }
-    }
-    struct Grupa {
-        i: usize,
-        j: usize,
-        linie: Vec<String>,
-    }
-    let mut grupy: Vec<Grupa> = Vec::new();
-    let mut j = n;
-    while j > 0 {
-        let Some((_, i_raw, k)) = best[j] else {
-            return Err("cannot convert float NaN to integer".to_owned());
-        };
-        let i = i_raw as usize;
-        let toks: Vec<&str> = ws[i..j].iter().map(|w| w.2.as_str()).collect();
-        let linie = if k == 0 {
-            vec![toks.join(" ")]
-        } else {
-            let split = k - i;
-            vec![toks[..split].join(" "), toks[split..].join(" ")]
-        };
-        grupy.push(Grupa { i, j, linie });
-        j = i;
-    }
-    grupy.reverse();
-    let f = fps;
-    let g: i128 = if max_lines > 1 { NAPIS_PRZERWA } else { 0 };
-    let dom: i128 = NAPIS_DOMKNIJ;
-    let mut cf: Vec<i128> = Vec::with_capacity(cuts.len());
-    for c in &cuts {
-        cf.push(py_round_int(c * f)?);
-    }
-    let max_f = py_round_int(max_dur * f)?;
-    let mut wej: Vec<(i128, i128)> = Vec::with_capacity(grupy.len());
-    for gr in &grupy {
-        let w0 = ws[gr.i].0;
-        wej.push((
-            py_ceil((w0 - NAPIS_WEJSCIE) * f - 1e-6)?,
-            py_floor((w0 + NAPIS_WEJSCIE) * f + 1e-6)?,
-        ));
-    }
-    let mut wyj: Vec<i128> = Vec::with_capacity(grupy.len());
-    for gr in &grupy {
-        let w_end = ws[gr.j - 1].1;
-        wyj.push(py_floor((w_end + NAPIS_WYJSCIE) * f + 1e-6)?);
-    }
-    let mut s_f: Vec<i128> = Vec::with_capacity(grupy.len());
-    for (k, gr) in grupy.iter().enumerate() {
-        let s = py_round_int(ws[gr.i].0 * f)?;
-        let srodek = (ws[gr.i].0 + ws[gr.i].1) / 2.0 * f;
-        let mut c = None;
-        for &cc in &cf {
-            if s < cc && cc <= s + g && (cc as f64) <= srodek && cc <= wej[k].1 {
-                c = Some(cc);
-                break;
-            }
-        }
-        if c.is_none() {
-            for &cc in cf.iter().rev() {
-                let ostatni = s_f.last().copied();
-                if wej[k].0 <= cc && cc <= s && ostatni.is_none_or(|o| o < cc) {
-                    c = Some(cc);
-                    break;
-                }
-            }
-        }
-        s_f.push(c.unwrap_or(s));
-    }
-    struct Rama {
-        s: i128,
-        e: i128,
-        t: f64,
-    }
-    let mut ramy: Vec<Rama> = Vec::with_capacity(grupy.len());
-    let mut prev_e: Option<i128> = None;
-    for (k, gr) in grupy.iter().enumerate() {
-        let mut s = match prev_e {
-            None => s_f[k],
-            Some(pe) => py_max_i128(s_f[k], pe + g),
-        };
-        let cut_po = cf.iter().copied().find(|&c| c > s);
-        let cut_przed = cf.iter().rev().copied().find(|&c| c <= s);
-        let mut granice: Vec<i128> = Vec::new();
-        if k + 1 < grupy.len() {
-            granice.push(s_f[k + 1] - g);
-        }
-        if let Some(cp) = cut_po {
-            granice.push(cp - g);
-        }
-        let granica = granice.iter().copied().min();
-        let mut opcje: Vec<i128> = vec![s + max_f, wyj[k]];
-        if let Some(grn) = granica {
-            opcje.push(grn);
-        }
-        let limit = *opcje.iter().min().unwrap();
-        let znaki_linii = gr.linie.join(" ").chars().count() as f64;
-        let tempo = znaki_linii / cps;
-        let max_tempo = if tempo > min_dur { tempo } else { min_dur };
-        let trzeba = py_ceil(max_tempo * f - 1e-6)?;
-        let mowa_koniec = py_ceil(ws[gr.j - 1].1 * f - 1e-6)?;
-        let e_base = py_max_i128(s + 1, py_max_i128(mowa_koniec, s + trzeba));
-        let mut e = py_min_i128(e_base, limit);
-        if let Some(grn) = granica
-            && limit == grn
-            && grn - e < dom
-        {
-            e = grn;
-        }
-        if e - s < trzeba {
-            let mut dol_opcje: Vec<i128> = vec![wej[k].0, 0];
-            if let Some(pe) = prev_e {
-                dol_opcje.push(pe + g);
-            }
-            if let Some(cp) = cut_przed {
-                dol_opcje.push(cp);
-            }
-            let dol = *dol_opcje.iter().max().unwrap();
-            let s_min = py_min_i128(s, e - trzeba);
-            s = py_max_i128(s_min, dol);
-        }
-        e = py_max_i128(e, s + 1);
-        prev_e = Some(e);
-        ramy.push(Rama { s, e, t: max_tempo * f });
-    }
-    let mut zmiana = true;
-    for _ in 0..50 {
-        if !zmiana {
-            break;
-        }
-        zmiana = false;
-        for k in 0..ramy.len().saturating_sub(1) {
-            let (s1, e1, t1) = (ramy[k].s, ramy[k].e, ramy[k].t);
-            let (s2, e2, t2) = (ramy[k + 1].s, ramy[k + 1].e, ramy[k + 1].t);
-            let ok1 = (e1 - s1) as f64 >= t1 - 1e-9;
-            let ok2 = (e2 - s2) as f64 >= t2 - 1e-9;
-            if s2 - e1 != g || (ok1 && ok2) || cf.iter().any(|&c| e1 < c && c <= s2) {
-                continue;
-            }
-            let lo = py_max_i128(s1 + 1, wej[k + 1].0 - g);
-            let hi = py_min_i128(py_min_i128(e2 - g - 1, wej[k + 1].1 - g), wyj[k]);
-            if lo > hi {
-                continue;
-            }
-            let nowe = if ok2 {
-                let a = py_ceil(t1 - 1e-9)?;
-                let b = py_ceil(t2 - 1e-9)?;
-                let m = py_min_i128(hi, py_min_i128(s1 + a, e2 - g - b));
-                py_max_i128(lo, m)
-            } else if ok1 {
-                let a = py_ceil(t1 - 1e-9)?;
-                let b = py_ceil(t2 - 1e-9)?;
-                let m = py_max_i128(lo, py_max_i128(e2 - g - b, s1 + a));
-                py_min_i128(hi, m)
-            } else {
-                let cel = s1 as f64 + ((e2 - g - s1) as f64) * t1 / (t1 + t2);
-                let x1 = py_min_i128(py_max_i128(py_floor(cel)?, lo), hi);
-                let x2 = py_min_i128(py_max_i128(py_ceil(cel)?, lo), hi);
-                let klucz = |x: i128| -> f64 {
-                    let a = t1 / ((x - s1) as f64);
-                    let b = t2 / ((e2 - x - g) as f64);
-                    if b > a { b } else { a }
-                };
-                let k1 = klucz(x1);
-                let k2 = klucz(x2);
-                if k2 < k1 { x2 } else { x1 }
-            };
-            let lewa = {
-                let a = t1 / ((nowe - s1) as f64);
-                let b = t2 / ((e2 - nowe - g) as f64);
-                if b > a { b } else { a }
-            };
-            let prawa = {
-                let a = t1 / ((e1 - s1) as f64);
-                let b = t2 / ((e2 - s2) as f64);
-                if b > a { b } else { a }
-            };
-            if lewa < prawa - 1e-9 {
-                ramy[k].e = nowe;
-                ramy[k + 1].s = nowe + g;
-                zmiana = true;
-            }
-        }
-    }
-    let mut out = Vec::with_capacity(grupy.len());
-    for (gr, rama) in grupy.iter().zip(ramy.iter()) {
-        let a = rama.s as f64 / f;
-        let b = rama.e as f64 / f;
-        let mut slowa: Vec<Value> = Vec::new();
-        for w in &ws[gr.i..gr.j] {
-            let s_rel = py_max_f64(0.0, w.0 - a);
-            let e_rel = py_max_f64(0.0, w.1 - a);
-            slowa.push(Value::Array(vec![
-                f64_json(zaokraglij(s_rel, 3)),
-                f64_json(zaokraglij(e_rel, 3)),
-                Value::String(w.2.clone()),
-            ]));
-        }
-        let mut m = Map::new();
-        m.insert("start".to_owned(), f64_json(zaokraglij(a, 3)));
-        m.insert("end".to_owned(), f64_json(zaokraglij(b, 3)));
-        m.insert("text".to_owned(), Value::String(gr.linie.join("\n")));
-        m.insert("words".to_owned(), Value::Array(slowa));
-        m.insert(
-            "mowa".to_owned(),
-            Value::Array(vec![
-                f64_json(zaokraglij(ws[gr.i].0, 3)),
-                f64_json(zaokraglij(ws[gr.j - 1].1, 3)),
-            ]),
-        );
-        out.push(Value::Object(m));
-    }
-    Ok(out)
-}
-
-fn srt_sec(caps: &regex::Captures<'_>) -> Result<f64, ()> {
-    let h = parsuj::<i128>(caps.get(1).ok_or(())?.as_str()).ok_or(())?;
-    let mi = parsuj::<i128>(caps.get(2).ok_or(())?.as_str()).ok_or(())?;
-    let se = parsuj::<i128>(caps.get(3).ok_or(())?.as_str()).ok_or(())?;
-    let ms_str = caps.get(4).ok_or(())?.as_str();
-    let dlugosc = ms_str.chars().count();
-    let pad = format!("{ms_str}{}", "0".repeat(3usize.saturating_sub(dlugosc)));
-    let ms = parsuj::<i64>(&pad).ok_or(())?;
-    let total = h * 3600 + mi * 60 + se;
-    Ok(total as f64 + (ms as f64) / 1000.0)
-}
-
-fn parse_srt(text: &str) -> Result<Vec<Value>, ()> {
-    let bez_bom = text.replace(['\r', '\u{feff}'], "");
-    let czysty = system::py_strip(&bez_bom);
-    let mut out = Vec::new();
-    for blok in SRT_SPLIT_RE.split(czysty) {
-        let lines: Vec<&str> = blok.split('\n').filter(|x| !system::py_strip(x).is_empty()).collect();
-        for (i, line) in lines.iter().enumerate() {
-            if !line.contains("-->") {
-                continue;
-            }
-            let Some((a, b)) = line.split_once("-->") else {
-                continue;
-            };
-            let ma = SRT_TIME_RE.captures(a);
-            let mb = SRT_TIME_RE.captures(b);
-            let body_raw = lines[i + 1..].join("\n");
-            let body_bez_tagow = SRT_TAG_RE.replace_all(&body_raw, "");
-            let body = system::py_strip(&body_bez_tagow).to_owned();
-            if let (Some(ma), Some(mb)) = (ma, mb)
-                && !body.is_empty()
-            {
-                let start = srt_sec(&ma)?;
-                let end = srt_sec(&mb)?;
-                if end > start {
-                    let mut m = Map::new();
-                    m.insert("start".to_owned(), f64_json(start));
-                    m.insert("end".to_owned(), f64_json(end));
-                    m.insert("text".to_owned(), Value::String(body));
-                    out.push(Value::Object(m));
-                }
-            }
-            break;
-        }
-        if out.len() >= 5000 {
-            break;
-        }
-    }
-    Ok(out)
-}
 
 fn format_g(x: f64) -> String {
     if x.is_nan() {
@@ -3870,7 +2306,7 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
     if !(1.0..=240.0).contains(&fps) {
         return odpowiedz_detail(400, &format!("Zły format słów: fps {}", format_g(fps)));
     }
-    let mut parsed: Vec<(f64, f64, String)> = Vec::with_capacity(words.len());
+    let mut parsed: Vec<Dane> = Vec::with_capacity(words.len());
     for w in &words {
         let (a, b, t) = match w {
             Value::Array(a) => {
@@ -3920,7 +2356,7 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
                 return odpowiedz_detail(400, &format!("Zły format słów: '{typ}' object is not subscriptable"));
             }
         };
-        parsed.push((a, b, t));
+        parsed.push(Dane::List(vec![Dane::Float(a), Dane::Float(b), Dane::Str(t)]));
     }
     let mut cuts: Vec<f64> = Vec::with_capacity(ciecia.len());
     for c in &ciecia {
@@ -3939,14 +2375,21 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
     } else {
         NAPIS_LINIE
     };
-    let wynik = tokio::task::spawn_blocking(move || lines_from_words(&parsed, max_chars, max_lines, fps, &cuts)).await;
+    let zasady = ZasadyNapisy {
+        max_chars,
+        max_lines,
+        fps,
+        ciecia: cuts,
+        ..ZasadyNapisy::default()
+    };
+    let wynik = tokio::task::spawn_blocking(move || edytor::lines_from_words_scisle(&parsed, &zasady)).await;
     match wynik {
+        Ok(Err(e)) => odpowiedz_detail(400, &format!("Zły format słów: {e}")),
         Ok(Ok(lines)) => {
             let mut m = Map::new();
-            m.insert("captions".to_owned(), Value::Array(lines));
+            m.insert("captions".to_owned(), json_z_dane(&Dane::List(lines)));
             crate::odpowiedz_json(200, &Value::Object(m))
         }
-        Ok(Err(e)) => odpowiedz_detail(400, &format!("Zły format słów: {e}")),
         Err(_) => blad_wewnetrzny(),
     }
 }
@@ -4237,7 +2680,7 @@ impl NaZywo {
                 let mut m = Map::new();
                 m.insert("id".to_owned(), Value::String((*e).to_owned()));
                 m.insert("pliki".to_owned(), Value::Array(Vec::new()));
-                m.insert("czas".to_owned(), f64_json(0.0));
+                m.insert("czas".to_owned(), f64_value(0.0));
                 m
             })
             .collect();
@@ -4279,7 +2722,7 @@ impl NaZywo {
                             pliki.push(Value::String(w.nazwa.clone()));
                         }
                         let stary = stage.get("czas").and_then(Value::as_f64).unwrap_or(0.0);
-                        stage.insert("czas".to_owned(), f64_json(if sek > stary { sek } else { stary }));
+                        stage.insert("czas".to_owned(), f64_value(if sek > stary { sek } else { stary }));
                     }
                     e.to_owned()
                 }
@@ -4289,7 +2732,7 @@ impl NaZywo {
                     m.insert("id".to_owned(), Value::String(id.clone()));
                     m.insert("nazwa".to_owned(), Value::String(w.nazwa.clone()));
                     m.insert("pliki".to_owned(), Value::Array(vec![Value::String(w.nazwa.clone())]));
-                    m.insert("czas".to_owned(), f64_json(sek));
+                    m.insert("czas".to_owned(), f64_value(sek));
                     inne.push(Value::Object(m));
                     id
                 }
@@ -4300,7 +2743,7 @@ impl NaZywo {
                 m.insert("path".to_owned(), Value::String(path));
                 m.insert("nazwa".to_owned(), Value::String(w.nazwa.clone()));
                 m.insert("etap".to_owned(), Value::String(etap_id));
-                m.insert("mtime".to_owned(), f64_json(sek));
+                m.insert("mtime".to_owned(), f64_value(sek));
                 m.insert("rozmiar".to_owned(), Value::Number(w.rozmiar.into()));
                 wideo.push(Value::Object(m));
             } else if w.nazwa == "edl.json" {
@@ -4309,7 +2752,7 @@ impl NaZywo {
                 };
                 let mut m = Map::new();
                 m.insert("path".to_owned(), Value::String(jako_posix(sc)));
-                m.insert("mtime".to_owned(), f64_json(sek));
+                m.insert("mtime".to_owned(), f64_value(sek));
                 edl_map = Some(m);
                 edl_sciezka = sciezka;
                 edl_klucz = Some((w.mtime_ns, w.rozmiar));
@@ -4319,7 +2762,7 @@ impl NaZywo {
                 };
                 let mut m = Map::new();
                 m.insert("path".to_owned(), Value::String(jako_posix(sc)));
-                m.insert("mtime".to_owned(), f64_json(sek));
+                m.insert("mtime".to_owned(), f64_value(sek));
                 mowa_map = Some(m);
                 mowa_mtime = Some(sek);
             }
@@ -4334,7 +2777,7 @@ impl NaZywo {
             let Some(nazwa) = v.get("nazwa").and_then(Value::as_str) else {
                 continue;
             };
-            let stem = rdzen_nazwy(Path::new(nazwa));
+            let stem = stem_py(Path::new(nazwa));
             if nazwy.contains(&format!("{stem}.edycja.json")) {
                 let mut m = Map::new();
                 m.insert("path".to_owned(), v.get("path").cloned().unwrap_or(Value::Null));
@@ -4371,7 +2814,7 @@ fn gather_nazywo(home: &Path, jarvo_dir: &Path, zadanie: &str) -> Result<Option<
     let Some(ws) = nazywo_katalog(ws_str, &korzenie) else {
         return Ok(None);
     };
-    let teraz = teraz_f64();
+    let teraz = czas_teraz();
     let stan_val = {
         let mut nz = NAZYWO.lock().unwrap_or_else(|e| e.into_inner());
         nz.stan(&ws, teraz)?
@@ -4420,7 +2863,7 @@ async fn edit_nazywo(State(stan): State<Stan>, request: Request) -> Response {
         Ok(Err(_)) | Err(_) => return blad_wewnetrzny(),
     };
     let json = dumps(&wartosc, true, true, None);
-    let z: String = sha1_hex(json.as_bytes()).chars().take(16).collect();
+    let z: String = edytor::sha1_hex(json.as_bytes()).chars().take(16).collect();
     if znak == z {
         let mut m = Map::new();
         m.insert("znak".to_owned(), Value::String(z.clone()));
@@ -4432,52 +2875,6 @@ async fn edit_nazywo(State(stan): State<Stan>, request: Request) -> Response {
     };
     mapa.insert("znak".to_owned(), Value::String(z));
     crate::odpowiedz_json(200, &Value::Object(mapa))
-}
-
-fn sha1_hex(dane: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476, 0xc3d2_e1f0];
-    let bity = (dane.len() as u64) * 8;
-    let mut wiadomosc = dane.to_vec();
-    wiadomosc.push(0x80);
-    while wiadomosc.len() % 64 != 56 {
-        wiadomosc.push(0);
-    }
-    wiadomosc.extend_from_slice(&bity.to_be_bytes());
-    for blok in wiadomosc.as_chunks::<64>().0 {
-        let mut w = [0u32; 80];
-        for (i, kawalek) in blok.as_chunks::<4>().0.iter().enumerate() {
-            w[i] = u32::from_be_bytes(*kawalek);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
-        for (i, &wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5a82_7999),
-                20..=39 => (b ^ c ^ d, 0x6ed9_eba1),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8f1b_bcdc),
-                _ => (b ^ c ^ d, 0xca62_c1d6),
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-    }
-    h.iter().map(|x| format!("{x:08x}")).collect()
 }
 
 #[cfg(test)]
