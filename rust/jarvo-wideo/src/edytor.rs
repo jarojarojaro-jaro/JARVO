@@ -6,6 +6,7 @@
 //! PyO3 tłumaczy wartości, ścieżki, wyjątki i monkeypatch, a `hq/plugin/edytor.py` re-eksportuje nazwy.
 
 pub use crate::kolor_math::KOLOR_LUT_N;
+use jarvo_fundament::wspolne::czas_mtime_ns;
 pub use jarvo_fundament::wspolne::{GLOSY, NAZYWO_ETAPY, PRZEJSCIA, kamera_krzywa, zgodny_poczatek};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
@@ -724,6 +725,9 @@ pub struct Kontekst {
     pub katalog: PathBuf,
     /// Katalogi looków spoza wtyczki, szukane po `JARVO_LOOKI`.
     pub looki: Vec<PathBuf>,
+    /// Eksport z panelu: nazwa tablicy kolorów liczona z krzywych i siły looku jako liczb zmiennoprzecinkowych, a
+    /// nieudany jej zapis to komunikat dla właściciela.
+    pub eksport_panelu: bool,
 }
 
 impl Kontekst {
@@ -731,6 +735,7 @@ impl Kontekst {
         Kontekst {
             katalog: katalog.into(),
             looki: Vec::new(),
+            eksport_panelu: false,
         }
     }
 }
@@ -5242,29 +5247,48 @@ pub fn kolor_lut(raw: Option<&Dane>, n: usize, ctx: &Kontekst) -> Option<Lut3D> 
     Some(out)
 }
 
+fn calkowite_na_float(d: &mut Dane) {
+    match d {
+        Dane::Int(i) => *d = Dane::Float(*i as f64),
+        Dane::List(l) | Dane::Tuple(l) => l.iter_mut().for_each(calkowite_na_float),
+        Dane::Dict(m) => m.values_mut().for_each(calkowite_na_float),
+        _ => {}
+    }
+}
+
 /// `kolor_klucz(raw)`.
 pub fn kolor_klucz(raw: Option<&Dane>, ctx: &Kontekst) -> Option<String> {
     let mut k = kolor_norm(raw)?;
     if let Dane::Dict(m) = &mut k {
         m.shift_remove("wykonczenie");
+        if ctx.eksport_panelu {
+            if let Some(krzywe) = m.get_mut("krzywe") {
+                calkowite_na_float(krzywe);
+            }
+            if let Some(Dane::Dict(look)) = m.get_mut("look")
+                && let Some(sila) = look.get_mut("sila")
+            {
+                calkowite_na_float(sila);
+            }
+        }
     }
     let lk = k.get("look").filter(|x| x.jako_dict().is_some());
     let p = lk
         .and_then(|lk| lk.get("nazwa"))
         .and_then(Dane::as_str)
         .and_then(|n| kolor_look_plik(n, ctx));
-    let znacznik = p.map(|p| {
-        let st = fs::metadata(&p).ok();
-        let mtime = st
-            .as_ref()
-            .and_then(|s| s.modified().ok())
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos() as i64)
-            .unwrap_or(0);
-        let size = st.as_ref().map(|s| s.len() as i64).unwrap_or(0);
-        Dane::List(vec![Dane::Str(tekst_sciezki(&p)), Dane::Int(mtime), Dane::Int(size)])
-    });
-    let dane = Dane::List(vec![Dane::Int(KOLOR_WERSJA), k, znacznik.unwrap_or(Dane::Null)]);
+    let znacznik = match p {
+        Some(p) => {
+            let st = fs::metadata(&p).ok()?;
+            Dane::List(vec![
+                Dane::Str(tekst_sciezki(&p)),
+                Dane::Int(czas_mtime_ns(&st).unwrap_or(0)),
+                Dane::Int(st.len() as i64),
+            ])
+        }
+        None => Dane::Null,
+    };
+    let dane = Dane::List(vec![Dane::Int(KOLOR_WERSJA), k, znacznik]);
     let tekst = dumps(&json_z_dane(&dane), true, true, None);
     Some(sha256_hex(tekst.as_bytes())[..20].to_owned())
 }
@@ -5293,14 +5317,11 @@ pub fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst
     fs::create_dir_all(&d)
         .map_err(|e| Blad::systemu(e, &d))
         .and_then(|()| zapisz_atomowo(&p, &tekst))
-        .map_err(|e| {
-            let e = match e {
-                Blad::System { zrodlo, .. } => zrodlo.to_string(),
-                inny => inny.to_string(),
-            };
-            blad_wartosc(format!(
+        .map_err(|e| match e {
+            Blad::System { zrodlo: e, .. } if ctx.eksport_panelu => blad_wartosc(format!(
                 "Nie udało się zapisać kolorów filmu: {e} / Could not save the film colors: {e}"
-            ))
+            )),
+            e => e,
         })?;
     Ok(Some(p))
 }
@@ -10646,10 +10667,15 @@ mod testy {
         // Plik w miejscu katalogu: zapisać się nie da na żadnym systemie i z żadnymi prawami.
         let zajete = t.p().join("zajete");
         fs::write(&zajete, "").unwrap();
-        let blad = kolor_lut_plik(Some(&d(r#"{"ekspozycja":1}"#)), Some(&zajete), &ctx)
-            .unwrap_err()
-            .to_string();
+        let zapis = |ctx: &Kontekst| kolor_lut_plik(Some(&d(r#"{"ekspozycja":1}"#)), Some(&zajete), ctx).unwrap_err();
+        assert!(matches!(zapis(&ctx), Blad::System { .. }));
+        let panel = Kontekst {
+            eksport_panelu: true,
+            ..ctx
+        };
+        let blad = zapis(&panel).to_string();
         assert!(blad.contains("Nie udało się") && blad.contains("Could not"), "{blad}");
+        assert!(!blad.contains("zajete"), "{blad}");
     }
 
     #[test]

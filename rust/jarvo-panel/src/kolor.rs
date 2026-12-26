@@ -119,6 +119,7 @@ impl Stan {
             looki: crate::jarvo_bin::katalog_lookow_wideografa(&self.home, &self.plugin_dir)
                 .into_iter()
                 .collect(),
+            eksport_panelu: false,
         }
     }
 }

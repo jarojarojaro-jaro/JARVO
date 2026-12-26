@@ -1,6 +1,6 @@
 //! Panel: edytor wideo, zadania kodowania i eksport (`hq/plugin/plugin_api.py` c69cbc2b, trasy od
 //! `GET/POST /edit/speech` do końca: proxy, export, job, cancel, nle, ujecie). Ścieżki bez prefiksu wtyczki;
-//! rodzic dokłada prefiks, klucz panelu i CSRF zapisu. Logika edytora i eksportu NLE jest w podmodułach.
+//! rodzic dokłada prefiks, klucz panelu i CSRF zapisu. Logika edytora i eksportu NLE jest w `jarvo_wideo`.
 
 mod anim;
 pub(crate) mod edytor;
@@ -60,6 +60,16 @@ struct Stan {
     home: PathBuf,
     jarvo_dir: PathBuf,
     plugin_dir: PathBuf,
+}
+
+impl Stan {
+    /// Kontekst toru koloru eksportu.
+    fn kolor(&self) -> Kontekst {
+        Kontekst {
+            eksport_panelu: true,
+            ..Kontekst::nowy(&self.plugin_dir)
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -866,15 +876,7 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
             sdr: Some(&sdr),
             szum: Some(&szum),
         };
-        let cmd = build_command(
-            proj_ref,
-            &has_audio,
-            &files,
-            &out,
-            &opcje,
-            &koder,
-            &Kontekst::nowy(&stan.plugin_dir),
-        )?;
+        let cmd = build_command(proj_ref, &has_audio, &files, &out, &opcje, &koder, &stan.kolor())?;
         Ok((cmd, out))
     }
     .await;
@@ -962,7 +964,7 @@ async fn edit_nle(State(stan): State<Arc<Stan>>, request: Request) -> Response {
         let blad = |e: Blad| BladNle::Edycja(e.into());
         let mut znane: HashMap<String, Option<PathBuf>> = HashMap::new();
         let mut edytor = eksport_nle::EdytorFilmu {
-            ctx: Kontekst::nowy(&stan2.plugin_dir),
+            ctx: stan2.kolor(),
             resolve: &mut |raw: &str| match znane.get(raw) {
                 Some(p) => p.clone(),
                 None => {
