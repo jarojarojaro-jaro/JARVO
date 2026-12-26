@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po chwilowym błędzie odczytu panel ponownie sprawdza wynik pracy pomocnika, nawet jeśli pomocnik już nic nie dopisze.
+
 - Po ponownym otwarciu panelu widać wynik pracy pomocnika także wtedy, gdy przed zamknięciem sesji oddał bardzo długą odpowiedź.
 
 - Lista Aktualizacji szybciej wczytuje polecenia, nad którymi agenci jeszcze pracują.
