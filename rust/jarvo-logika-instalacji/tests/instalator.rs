@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 
 use jarvo_fundament::json::tekst_pythona;
+use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::{Blad, Rodzaj};
 use jarvo_logika_instalacji::instalator::*;
@@ -510,7 +511,9 @@ fn polecenia_i_sciezki_startowe() {
             .enumerate()
             .any(|(i, b)| *b == b'\n' && (i == 0 || cmd[i - 1] != b'\r'))
     );
-    assert!(String::from_utf8_lossy(&cmd).contains("\"/home/a/bin/jarvo\" --korzen \"/home/a/j\" %*"));
+    // na Windows ścieżka programu wychodzi z odwrotnymi ukośnikami, a argumenty zostają dosłowne
+    let wywolanie = format!("\"{}\" --korzen \"/home/a/j\" %*", tekst_sciezki(exe));
+    assert!(String::from_utf8_lossy(&cmd).contains(&wywolanie));
     assert!(matches!(
         tresc_jarvo_bin_cmd(Path::new("/home/a/ż"), &korzen),
         Err(BladI::Instalator(_))
@@ -1181,7 +1184,12 @@ fn sciezki_ukladu_i_polecenia_jarva() {
     assert_eq!(katalog_aplikacji_z(&u, &s2).unwrap(), app);
     assert_eq!(
         polecenie_jarva(&u, &["serwis".into()], Some(&env), &s2).unwrap(),
-        ["/opt/jarvo", "--korzen", &u.root.to_string_lossy(), "serwis"]
+        [
+            &tekst_sciezki(Path::new("/opt/jarvo")),
+            "--korzen",
+            &u.root.to_string_lossy(),
+            "serwis"
+        ]
     );
 }
 
