@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Praca pomocnika, która skończyła się normalnie, stoi w rozmowie jako „skończył”, także gdy model dopisał po odpowiedzi dużo własnych danych (wcześniej część takich prac miała podpis „zatrzymany”, a ich tokeny nie wchodziły do licznika).
+
 - Pasek limitu przy rozmówcy nie znika, gdy dostawca chwilowo nie odpowie na pytanie o zużycie: zostaje ostatni znany stan (do kwadransa).
 - Ctrl+C albo zatrzymanie instalacji dokładnie w chwili, gdy rusza jakieś polecenie, kończy też to polecenie; wcześniej mogło pracować dalej bez nadzoru.
 - Kod Jarva jest krótszy o kolejne 5,9 tys. linii, których nic nie używało (wskazał je sam kompilator), i ma o 39 zbędnych wpisów zależności mniej; działanie bez zmian.

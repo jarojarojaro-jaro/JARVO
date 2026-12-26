@@ -266,7 +266,7 @@ impl Podagent {
         if rola == b"toolResult" {
             self.kroki += 1;
         } else if rola == b"assistant" {
-            self.zuzycie.dodaj(&ln[ln.len().saturating_sub(TYL)..]);
+            self.zuzycie.dodaj(ln);
         }
     }
 
@@ -450,8 +450,9 @@ impl Podagent {
             }
             return;
         }
-        let tyl = if ln.len() > TYL { &ln[ln.len() - TYL..] } else { ln };
-        let stop = szukaj_pola(tyl, b"\"stopReason\":", None, |b| b.is_ascii_alphabetic(), true).unwrap_or(b"");
+        // w całej linii: po `stopReason` model potrafi dopisać kilka tysięcy bajtów (Astra: zaszyfrowane myśli), a tekst
+        // odpowiedzi nie podrobi pola, bo cudzysłowy w nim są poprzedzone ukośnikiem
+        let stop = szukaj_pola(ln, b"\"stopReason\":", None, |b| b.is_ascii_alphabetic(), true).unwrap_or(b"");
         if stop == b"stop" || stop == b"aborted" || stop == b"error" {
             let kiedy = match szukaj_czas(przod) {
                 Some(g) => epoka(g),
@@ -2356,6 +2357,24 @@ mod testy {
         assert_eq!(z_ogona.widok().licznik, Some((4, oczekiwane)));
         odswiez(&mut p);
         assert_eq!(p.widok().licznik, Some((4, oczekiwane)));
+    }
+
+    #[test]
+    fn koniec_i_zuzycie_z_dlugiej_linii_z_danymi_dostawcy_po_stop_reason() {
+        // Astra w trybie szybkim dopisuje po `stopReason` kilka tysięcy bajtów `providerPayload` (26.12: 6338 bajtów
+        // od końca linii); taka tura stała w panelu jako „zatrzymany”, choć skończyła się zwykłym `stop`
+        let mut p = Podagent::nowy("s".to_owned(), "x.jsonl".to_owned());
+        let t = 1_798_300_000.0;
+        p.linia(br#"{"type":"message","message":{"role":"user"}}"#, t - 9.0);
+        let ogon = "x".repeat(3 * TYL);
+        let linia = format!(
+            r#"{{"type":"message","message":{{"role":"assistant","content":[{{"type":"text","text":"\"stopReason\":\"error\""}}],"usage":{{"input":7,"output":11,"cacheRead":0,"cacheWrite":0,"cost":{{"total":0.5}}}},"stopReason":"stop","providerPayload":{{"dane":"{ogon}"}}}}}}"#
+        );
+        p.linia(linia.as_bytes(), t - 2.0);
+        assert_eq!(p.stan.as_deref(), Some("gotowe"));
+        p.linia(br#"{"type":"custom","customType":"session_exit"}"#, t);
+        assert_eq!(p.stan.as_deref(), Some("gotowe"));
+        assert_eq!(p.zuzycie.wyjscie, 11);
     }
 
     #[test]
