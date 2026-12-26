@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+
+- Pasek limitu przy rozmówcy nie znika, gdy dostawca chwilowo nie odpowie na pytanie o zużycie: zostaje ostatni znany stan (do kwadransa).
 - Ctrl+C albo zatrzymanie instalacji dokładnie w chwili, gdy rusza jakieś polecenie, kończy też to polecenie; wcześniej mogło pracować dalej bez nadzoru.
 - Kod Jarva jest krótszy o kolejne 5,9 tys. linii, których nic nie używało (wskazał je sam kompilator), i ma o 39 zbędnych wpisów zależności mniej; działanie bez zmian.
 - Nieużywany kod i zbędne zależności nie wejdą już do repo: zatrzymuje je kontrola przy każdej wysyłce, a budowy i instalacji u użytkownika nie dotyka.

@@ -33,6 +33,8 @@ const SWIEZE_S: f64 = 5.0;
 const LIMIT_S: f64 = 45.0;
 /// omp trzyma raport ok. 5 min; na życzenie właściciela pytamy dostawcę od razu, ale nie częściej niż co tyle.
 const NA_ZYWO_S: f64 = 30.0;
+/// Tyle żyje ostatni znany stan konta, którego `omp usage` chwilowo nie oddał.
+const ZNANE_S: f64 = 900.0;
 const PROGRAM_S: f64 = 60.0;
 const OPCJA_CZEKAJ_S: f64 = 3.0;
 const OKNA: [&str; 2] = ["5h", "7d"];
@@ -175,6 +177,17 @@ fn procent_used_limit(used: Option<&Value>, limit: Option<&Value>) -> Option<f64
 }
 
 // ----------------------------------------------------------------------------------------------- omp i flota
+
+/// Konto, którego odpytanie u dostawcy właśnie padło (po `omp usage invalidate` raport bywa bez niego), zostaje
+/// z ostatnim znanym stanem zamiast zniknąć z paska limitu.
+fn z_ostatnio_znanymi(znane: &mut Vec<(Value, f64)>, mut konta: Vec<Value>, teraz: f64) -> Vec<Value> {
+    let id = |k: &Value| k.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+    znane.retain(|(k, kiedy)| teraz - kiedy < ZNANE_S && !konta.iter().any(|n| id(n) == id(k)));
+    let brakujace: Vec<Value> = znane.iter().map(|(k, _)| k.clone()).collect();
+    znane.extend(konta.iter().filter(|k| ma_okna(k)).map(|k| (k.clone(), teraz)));
+    konta.extend(brakujace);
+    konta
+}
 
 fn z_raportow(dane: &Value) -> Vec<Value> {
     let mut dostawcy = Vec::new();
@@ -1630,6 +1643,7 @@ struct Limity {
     home: PathBuf,
     zmiana: AtomicU64,
     stan: Mutex<StanLimity>,
+    omp_znane: Mutex<Vec<(Value, f64)>>,
     opcjonalne: Vec<WTle>,
 }
 
@@ -1645,6 +1659,7 @@ impl Limity {
                 opcje: 0.0,
                 na_zywo: 0.0,
             }),
+            omp_znane: Mutex::new(Vec::new()),
             opcjonalne: vec![WTle::nowy(z_groka), WTle::nowy(z_agy)],
         }
     }
@@ -1654,6 +1669,12 @@ impl Limity {
     }
 
     fn omp(&self, na_zywo: bool) -> Vec<Value> {
+        let konta = self.omp_teraz(na_zywo);
+        let mut znane = self.omp_znane.lock().unwrap_or_else(|e| e.into_inner());
+        z_ostatnio_znanymi(&mut znane, konta, teraz_epoch())
+    }
+
+    fn omp_teraz(&self, na_zywo: bool) -> Vec<Value> {
         let Some(omp) = program_omp() else {
             return Vec::new();
         };
@@ -1842,6 +1863,35 @@ pub(crate) fn router(home: PathBuf) -> Router {
 #[cfg(all(test, unix))]
 mod testy {
     use super::*;
+
+    #[test]
+    fn konto_ktorego_dostawca_chwilowo_nie_oddal_zostaje_z_ostatnim_stanem() {
+        let konto = |id: &str, p: f64| json!({"id": id, "okna": [{"id": "5h", "procent": p}]});
+        let mut znane = Vec::new();
+        let pierwsze = z_ostatnio_znanymi(
+            &mut znane,
+            vec![konto("anthropic", 27.0), konto("openai-codex", 1.0)],
+            1000.0,
+        );
+        assert_eq!(pierwsze.len(), 2);
+        // odpytanie Claude padło: raport bez niego, pasek dostaje ostatni znany stan
+        let drugie = z_ostatnio_znanymi(&mut znane, vec![konto("openai-codex", 2.0)], 1030.0);
+        assert_eq!(drugie.len(), 2);
+        assert_eq!(drugie[0]["okna"][0]["procent"], 2.0);
+        assert_eq!(drugie[1]["id"], "anthropic");
+        assert_eq!(drugie[1]["okna"][0]["procent"], 27.0);
+        // konto wróciło: nowy stan, bez podwójnego wpisu
+        let trzecie = z_ostatnio_znanymi(
+            &mut znane,
+            vec![konto("anthropic", 30.0), konto("openai-codex", 2.0)],
+            1060.0,
+        );
+        assert_eq!(trzecie.len(), 2);
+        assert_eq!(trzecie[0]["okna"][0]["procent"], 30.0);
+        // po kwadransie bez odpowiedzi stary stan znika, żeby nie udawać świeżego
+        let potem = z_ostatnio_znanymi(&mut znane, vec![konto("openai-codex", 2.0)], 1060.0 + ZNANE_S + 1.0);
+        assert_eq!(potem.len(), 1);
+    }
 
     #[test]
     fn miesiac_z_nazwy_bez_liter() {
