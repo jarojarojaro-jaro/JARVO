@@ -747,9 +747,10 @@ mod testy {
             // SAFETY: sprząta grupę polecenia z tego testu.
             unsafe { libc::killpg(pid().unwrap(), libc::SIGKILL) };
             assert!(skonczone.is_some(), "{jak}: polecenie instalatora żyje");
-            // instalator ma 0,5 s na uparte polecenie, a po 2 s sam dostaje SIGKILL i je zostawia
+            // instalator ma 0,5 s na uparte polecenie, a po 2 s sam dostaje SIGKILL i je zostawia; próg tuż pod 2 s, bo na
+            // obciążonej maszynie 1,5 s padło raz na osiem biegów (26.12), a przeżycie polecenia łapie asercja wyżej
             assert!(
-                zatrzymanie < Duration::from_millis(1500),
+                zatrzymanie < Duration::from_millis(1900),
                 "{jak}: zatrzymanie trwało {zatrzymanie:?}"
             );
             assert!(start.elapsed() < Duration::from_secs(5), "{jak}: {:?}", start.elapsed());
