@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use jarvo_fundament::json::prawdziwa;
 use jarvo_fundament::system;
 use regex::Regex;
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 
 const WERSJA: i64 = 1;
 pub const POLE: &str = "{tekst}";
@@ -126,12 +126,22 @@ fn zawiera_w_mapie(mapa: &Map<String, Value>, x: &Value) -> bool {
 }
 
 /// `x in kontener` jak w Pythonie: w zepsutym manifeście kontenerem bywa napis albo lista.
+fn ta_sama_liczba(a: &Number, b: &Number) -> bool {
+    if let (Some(a), Some(b)) = (a.as_i64(), b.as_i64()) {
+        a == b
+    } else if let (Some(a), Some(b)) = (a.as_u64(), b.as_u64()) {
+        a == b
+    } else {
+        a.as_f64().is_some_and(|f| b.as_f64() == Some(f))
+    }
+}
+
 fn zawiera(kontener: &Value, x: &Value) -> bool {
     match kontener {
         Value::Object(mapa) => zawiera_w_mapie(mapa, x),
         Value::Array(lista) => lista
             .iter()
-            .any(|y| y == x || y.as_f64().is_some_and(|f| x.as_f64() == Some(f))),
+            .any(|y| y == x || matches!((y, x), (Value::Number(a), Value::Number(b)) if ta_sama_liczba(a, b))),
         Value::String(s) => x.as_str().is_some_and(|xs| s.contains(xs)),
         _ => false,
     }
@@ -471,7 +481,7 @@ pub fn sprawdz(m: &Value, profil: Option<&Path>) -> Vec<String> {
     if let Some(v) = mapa.get("szybkie") {
         let ok = match v {
             Value::Array(lista) if lista.len() <= 8 => {
-                let akcje = mapa.get("akcje");
+                let akcje = mapa.get("akcje").filter(|v| prawdziwa(v));
                 lista.iter().all(|x| akcje.is_some_and(|a| zawiera(a, x)))
             }
             _ => false,
@@ -653,6 +663,28 @@ mod testy {
     #[test]
     fn poprawny_manifest_nie_ma_bledow() {
         assert_eq!(sprawdz(&manifest(), None), Vec::<String>::new());
+    }
+
+    #[test]
+    fn liczby_porownuje_dokladnie_a_puste_akcje_to_brak_akcji() {
+        let duza = 1i64 << 53;
+        for (lista, x, jest) in [
+            (json!([duza]), json!(duza + 1), false),
+            (json!([u64::MAX - 1]), json!(u64::MAX), false),
+            (json!([1]), json!(1.0), true),
+            (json!([1]), json!(true), false),
+            (json!([2.5, "a"]), json!("a"), true),
+        ] {
+            assert_eq!(zawiera(&lista, &x), jest, "{lista} {x}");
+        }
+        let mut m = manifest();
+        m["akcje"] = json!("");
+        m["szybkie"] = json!([""]);
+        assert!(
+            sprawdz(&m, None)
+                .iter()
+                .any(|b| b.starts_with("szybkie: najwyżej 8 akcji"))
+        );
     }
 
     #[test]
