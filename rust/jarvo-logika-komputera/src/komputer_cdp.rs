@@ -359,7 +359,7 @@ impl Proces {
         self.pid
     }
 
-    pub(crate) fn poll(&self) -> Result<Option<i32>, BladProcesu> {
+    pub fn poll(&self) -> Result<Option<i32>, BladProcesu> {
         use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
         use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
 
@@ -391,7 +391,7 @@ impl Proces {
         Err(BladProcesu::System(io::Error::last_os_error()))
     }
 
-    pub(crate) fn wait(
+    pub fn wait(
         &self,
         timeout: Option<f64>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -408,7 +408,7 @@ impl Proces {
         }
     }
 
-    pub(crate) fn kill(&self) -> Result<(), BladProcesu> {
+    pub fn kill(&self) -> Result<(), BladProcesu> {
         use windows_sys::Win32::System::Threading::TerminateProcess;
 
         if self.poll()?.is_some() {
