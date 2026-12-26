@@ -52,7 +52,7 @@ fn plik_skryptu() -> PathBuf {
 }
 
 /// Uruchamia `jarvo skrypt prosty` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt prosty`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let plik = plik_skryptu();
     let env = Proces;
     let mut czytaj_stdin = || -> Result<String, Blad> {

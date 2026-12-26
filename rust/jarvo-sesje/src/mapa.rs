@@ -3,7 +3,7 @@
 use jarvo_fundament::wspolne::{SEKCJA_GEN, SEKCJE};
 const TYTUL: &str = "Od A do Z";
 /// `mapa.render_arsenal(tekst)`: zasoby z sekcji `## Zasoby`, dosłownie po jednym wpisie w linii.
-pub fn render_arsenal(arsenal: &str) -> String {
+pub(crate) fn render_arsenal(arsenal: &str) -> String {
     let mut w_srodku = false;
     let mut wynik = Vec::new();
     for linia in arsenal.lines() {
@@ -117,7 +117,7 @@ fn usun_znaczniki_rdzen(tekst: &str) -> String {
 }
 
 /// `mapa.rdzen(tekst, None, [], {})`: bloki RDZEN w kolejności sekcji.
-pub fn rdzen(mapa_repo: &str) -> String {
+pub(crate) fn rdzen(mapa_repo: &str) -> String {
     let mut czesci = Vec::new();
     for (nazwa, tekst) in zloz(mapa_repo) {
         let linie = bloki_rdzen(&tekst);
@@ -160,7 +160,7 @@ fn wstaw_gen(nazwa_sekcji: &str, tekst: &str) -> String {
 }
 
 /// `mapa.notatka(tekst, None, {}, tytul)`: pełna notatka mapy bez frontmatteru.
-pub fn notatka(mapa_repo: &str, tytul: &str) -> String {
+pub(crate) fn notatka(mapa_repo: &str, tytul: &str) -> String {
     let tytul = if tytul.is_empty() { TYTUL } else { tytul };
     let mut czesci = vec![
         format!("# {tytul}\n"),

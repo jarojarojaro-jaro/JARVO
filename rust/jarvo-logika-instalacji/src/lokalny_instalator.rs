@@ -31,32 +31,32 @@ use jarvo_fundament::tekst::linie as linie_pythona;
 use jarvo_fundament::{Blad, Rodzaj, otoczenie, przenosne, sciezki, system};
 use jarvo_fundament::{limit_czasu, proces};
 
-pub const PORT: u16 = 8080;
-pub const PORT_MLX: u16 = 8091;
-pub const HOST: &str = "127.0.0.1";
-pub const ADRES: &str = "http://127.0.0.1:8080/v1";
-pub const PLIK_USLUGI: &str = "llama-server.json";
-pub const WERSJA_LLAMA: &str = "b13077";
-pub const VENV_MLX: &str = "mlx-lm";
-pub const WERSJA_MLX_LM: &str = "0.32.2";
-pub const KOD_SMART_APP_CONTROL: [i64; 3] = [0xC0E9_0002, -1_058_439_166, 4551];
+pub(crate) const PORT: u16 = 8080;
+pub(crate) const PORT_MLX: u16 = 8091;
+pub(crate) const HOST: &str = "127.0.0.1";
+pub(crate) const ADRES: &str = "http://127.0.0.1:8080/v1";
+pub(crate) const PLIK_USLUGI: &str = "llama-server.json";
+pub(crate) const WERSJA_LLAMA: &str = "b13077";
+pub(crate) const VENV_MLX: &str = "mlx-lm";
+pub(crate) const WERSJA_MLX_LM: &str = "0.32.2";
+pub(crate) const KOD_SMART_APP_CONTROL: [i64; 3] = [0xC0E9_0002, -1_058_439_166, 4551];
 
-pub const KOMUNIKAT_SMART_APP_CONTROL_PL: &str = "Windows zablokował llama-server przez Inteligentną kontrolę aplikacji. Wyłącz ją w: Zabezpieczenia Windows › Kontrola aplikacji i przeglądarki › Inteligentna kontrola aplikacji.";
-pub const KOMUNIKAT_SMART_APP_CONTROL_EN: &str = "Windows blocked llama-server with Smart App Control. Turn it off in: Windows Security › App & browser control › Smart App Control.";
+pub(crate) const KOMUNIKAT_SMART_APP_CONTROL_PL: &str = "Windows zablokował llama-server przez Inteligentną kontrolę aplikacji. Wyłącz ją w: Zabezpieczenia Windows › Kontrola aplikacji i przeglądarki › Inteligentna kontrola aplikacji.";
+pub(crate) const KOMUNIKAT_SMART_APP_CONTROL_EN: &str = "Windows blocked llama-server with Smart App Control. Turn it off in: Windows Security › App & browser control › Smart App Control.";
 
-pub const ZAJETE_MAKS_GB: f64 = 1.5;
-pub const WOLNE_ZMIERZONE_MIN_GB: f64 = 0.01;
-pub const KONTEKST_MIN: i64 = 65536;
-pub const LIMIT_STOPU_SERWERA: f64 = 20.0;
+pub(crate) const ZAJETE_MAKS_GB: f64 = 1.5;
+pub(crate) const WOLNE_ZMIERZONE_MIN_GB: f64 = 0.01;
+pub(crate) const KONTEKST_MIN: i64 = 65536;
+pub(crate) const LIMIT_STOPU_SERWERA: f64 = 20.0;
 pub const LIMIT_PROBY_ODPOWIEDZI_S: f64 = 60.0;
 pub const COOLDOWN_SAMONAPRAWY_S: f64 = 600.0;
-pub const OKNA: [i64; 3] = [262144, 131072, KONTEKST_MIN];
+pub(crate) const OKNA: [i64; 3] = [262144, 131072, KONTEKST_MIN];
 
 const TYPY_KV: [(&str, f64); 3] = [("q4_0", 4.5 / 16.0), ("q8_0", 8.5 / 16.0), ("f16", 1.0)];
 const FLAGI_OKNA: [(&str, usize); 5] = [("-c", 1), ("-ctk", 1), ("-ctv", 1), ("-nkvo", 0), ("--override-kv", 1)];
 
 pub const HF_HOST: &str = "huggingface.co";
-pub const HF_ODPOWIEDZ_MAKS: usize = 10_000_000;
+pub(crate) const HF_ODPOWIEDZ_MAKS: usize = 10_000_000;
 const HF_NIE_MODEL: [&str; 7] = [
     "datasets",
     "spaces",
@@ -201,7 +201,7 @@ pub struct Sprzet {
 }
 
 impl Sprzet {
-    pub fn slownik(&self) -> Value {
+    pub(crate) fn slownik(&self) -> Value {
         let mut out = Map::new();
         out.insert("system".into(), json!(self.system));
         out.insert("arch".into(), json!(self.arch));
@@ -232,13 +232,13 @@ pub struct SpecHF {
 }
 
 impl SpecHF {
-    pub fn repo_id(&self) -> String {
+    pub(crate) fn repo_id(&self) -> String {
         format!("{}/{}", self.org, self.repo)
     }
 }
 
 /// Katalog modeli lokalnych (klucz = nazwa w `vendor/natywne.yaml` sekcji `modele`).
-pub fn katalog_modeli() -> Value {
+pub(crate) fn katalog_modeli() -> Value {
     json!({
         "qwen4-35b-a3b": {
             "nazwa": "Qwen4 35B",
@@ -501,7 +501,7 @@ fn realpath_str(p: &Path) -> String {
 
 // ----------------------------------------------------------------------------------------------- wykrywanie sprzętu
 
-pub fn wykonaj_cicho(
+pub(crate) fn wykonaj_cicho(
     argv: &[String],
     timeout: f64,
     przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
@@ -571,7 +571,7 @@ pub fn ram_gb(system_s: &str) -> f64 {
     ram_gb_rdzen(system_s)
 }
 
-pub fn pamiec_naszego_serwera(
+pub(crate) fn pamiec_naszego_serwera(
     wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), BladL>,
 ) -> Result<Option<HashMap<String, Option<f64>>>, BladL> {
     let argv: Vec<String> = [
@@ -620,7 +620,7 @@ pub fn pamiec_naszego_serwera(
     Ok(Some(out))
 }
 
-pub fn vram_dla_modelu(sprzet: &Sprzet) -> f64 {
+pub(crate) fn vram_dla_modelu(sprzet: &Sprzet) -> f64 {
     if sprzet.vram_wolne_gb > 0.0 {
         sprzet.vram_gb.min(sprzet.vram_wolne_gb)
     } else {
@@ -628,7 +628,7 @@ pub fn vram_dla_modelu(sprzet: &Sprzet) -> f64 {
     }
 }
 
-pub fn wykryj_nvidia(
+pub(crate) fn wykryj_nvidia(
     wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), BladL>,
 ) -> Result<Option<(String, f64, String, f64)>, BladL> {
     let argv: Vec<String> = [
@@ -695,7 +695,7 @@ pub fn wykryj_nvidia(
     Ok(najlepsza)
 }
 
-pub fn wykryj_inne_gpu(
+pub(crate) fn wykryj_inne_gpu(
     system_s: &str,
     wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), BladL>,
 ) -> Result<Option<(String, String, f64)>, BladL> {
@@ -786,7 +786,7 @@ pub fn wykryj_inne_gpu(
     Ok(None)
 }
 
-pub fn apple_wired_limit_mb(wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), BladL>) -> Result<i64, BladL> {
+pub(crate) fn apple_wired_limit_mb(wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, String), BladL>) -> Result<i64, BladL> {
     let argv: Vec<String> = ["sysctl", "-n", "iogpu.wired_limit_mb"]
         .iter()
         .map(|s| (*s).to_owned())
@@ -805,7 +805,7 @@ pub fn apple_wired_limit_mb(wykonaj: &mut dyn FnMut(&[String]) -> Result<(i32, S
     Ok(0)
 }
 
-pub fn limit_gpu_apple(ram_gb: f64, wired_limit_mb: i64) -> f64 {
+pub(crate) fn limit_gpu_apple(ram_gb: f64, wired_limit_mb: i64) -> f64 {
     if wired_limit_mb > 0 {
         return wired_limit_mb as f64 / 1024.0;
     }
@@ -815,12 +815,12 @@ pub fn limit_gpu_apple(ram_gb: f64, wired_limit_mb: i64) -> f64 {
     ram_gb * if ram_gb <= 36.0 { 2.0 / 3.0 } else { 0.75 }
 }
 
-pub fn zapas_obliczen_apple(okno: i64, ub: i64) -> f64 {
+pub(crate) fn zapas_obliczen_apple(okno: i64, ub: i64) -> f64 {
     let ub_eff = if ub == 0 { 512 } else { ub.max(64) };
     1.0 + 0.5 * (ub_eff as f64 / 512.0) + (okno.max(0) as f64 * ub_eff as f64 * 5.0) / 1024f64.powi(3)
 }
 
-pub fn ub_z_argv(parametry: &[String], domyslne: i64) -> i64 {
+pub(crate) fn ub_z_argv(parametry: &[String], domyslne: i64) -> i64 {
     for flaga in ["-ub", "--ubatch-size"] {
         if let Some(idx) = parametry.iter().position(|x| x == flaga) {
             if idx + 1 < parametry.len() {
@@ -835,7 +835,7 @@ pub fn ub_z_argv(parametry: &[String], domyslne: i64) -> i64 {
     domyslne
 }
 
-pub fn wykryj_sprzet<'a, S: Swiat>(
+pub(crate) fn wykryj_sprzet<'a, S: Swiat>(
     swiat: &mut S,
     system_arg: Option<&str>,
     arch_arg: Option<&str>,
@@ -927,7 +927,7 @@ pub fn wykryj_sprzet<'a, S: Swiat>(
 
 // ----------------------------------------------------------------------------------------------- dobór modelu i plan
 
-pub fn wersja_sterownika(s: &str) -> i64 {
+pub(crate) fn wersja_sterownika(s: &str) -> i64 {
     let t = py_strip(s);
     let mut n = String::new();
     for c in t.chars() {
@@ -940,7 +940,7 @@ pub fn wersja_sterownika(s: &str) -> i64 {
     n.parse::<i64>().unwrap_or(0)
 }
 
-pub fn krotka_nazwa_gpu(sprzet: &Sprzet) -> String {
+pub(crate) fn krotka_nazwa_gpu(sprzet: &Sprzet) -> String {
     if sprzet.gpu_typ == "brak" {
         return format!("CPU ({} GB RAM)", round_py_int(sprzet.ram_gb));
     }
@@ -997,7 +997,7 @@ fn bez_prefix_gpu(nazwa: &str) -> String {
     py_strip(nazwa).to_owned()
 }
 
-pub fn format_gb(bajty: i64) -> (String, String) {
+pub(crate) fn format_gb(bajty: i64) -> (String, String) {
     let gb = bajty as f64 / 1e9;
     if gb >= 10.0 {
         let n = round_py_int(gb);
@@ -1024,7 +1024,7 @@ fn format_rozmiar_str(bajty: i64) -> (String, String) {
     format_rozmiar(bajty)
 }
 
-pub fn wybierz_pakiety_llama(sprzet: &Sprzet, narzedzia: &Value) -> (String, Vec<String>) {
+pub(crate) fn wybierz_pakiety_llama(sprzet: &Sprzet, narzedzia: &Value) -> (String, Vec<String>) {
     let plat = &sprzet.platforma;
     if sprzet.gpu_typ == "apple" && plat == "macos-arm64" {
         return ("metal".into(), vec!["llama-cpp".into()]);
@@ -1093,7 +1093,7 @@ fn ngl(rozm_gib: f64, sprzet: &Sprzet, warstwy: i64, minimalny_vram: f64) -> Str
     }
 }
 
-pub fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
+pub(crate) fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
     let vram = vram_dla_modelu(sprzet);
     if model_id == "qwen4-35b-a3b" {
         if sprzet.gpu_typ == "apple" {
@@ -1227,7 +1227,7 @@ pub fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
     ]
 }
 
-pub fn model_miesci_sie(model_id: &str, sprzet: &Sprzet) -> bool {
+pub(crate) fn model_miesci_sie(model_id: &str, sprzet: &Sprzet) -> bool {
     let katalog = katalog_modeli();
     let Some(m) = get(&katalog, model_id) else { return false };
     if model_id == "qwen4-35b-a3b" {
@@ -1247,14 +1247,14 @@ pub fn model_miesci_sie(model_id: &str, sprzet: &Sprzet) -> bool {
     false
 }
 
-pub fn mniejsze_modele(model_id: &str) -> Vec<String> {
+pub(crate) fn mniejsze_modele(model_id: &str) -> Vec<String> {
     match KOLEJNOSC_MODELI.iter().position(|x| *x == model_id) {
         Some(i) => KOLEJNOSC_MODELI[i + 1..].iter().map(|s| (*s).to_owned()).collect(),
         None => Vec::new(),
     }
 }
 
-pub fn dobierz_model(sprzet: &Sprzet, wymuszony: &str) -> Result<Option<String>, BladL> {
+pub(crate) fn dobierz_model(sprzet: &Sprzet, wymuszony: &str) -> Result<Option<String>, BladL> {
     if !wymuszony.is_empty() {
         if !KOLEJNOSC_MODELI.contains(&wymuszony) {
             return Err(blad_i(
@@ -1417,7 +1417,7 @@ pub fn plan_instalacji<S: Swiat>(
 
 // ----------------------------------------------------------------------------------------------- Hugging Face
 
-pub fn bezpieczna_sciezka_hf(sciezka: &str) -> bool {
+pub(crate) fn bezpieczna_sciezka_hf(sciezka: &str) -> bool {
     if sciezka.is_empty()
         || sciezka.starts_with('/')
         || sciezka.contains('\\')
@@ -1428,7 +1428,7 @@ pub fn bezpieczna_sciezka_hf(sciezka: &str) -> bool {
     sciezka.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
 }
 
-pub fn waliduj_czlon_hf(wartosc: &str, wzor: fn(&str) -> bool) -> bool {
+pub(crate) fn waliduj_czlon_hf(wartosc: &str, wzor: fn(&str) -> bool) -> bool {
     !wartosc.is_empty() && wartosc != "." && wartosc != ".." && !wartosc.contains("..") && wzor(wartosc)
 }
 
@@ -1687,7 +1687,7 @@ pub fn parsuj_link_hf(tekst: &str) -> Result<SpecHF, BladL> {
     })
 }
 
-pub fn pobierz_json_hf<'a, S: Swiat>(
+pub(crate) fn pobierz_json_hf<'a, S: Swiat>(
     swiat: &mut S,
     url: &str,
     spec: &SpecHF,
@@ -1761,7 +1761,7 @@ pub fn pobierz_json_hf<'a, S: Swiat>(
     })
 }
 
-pub fn pobierz_drzewo_hf<'a, S: Swiat>(
+pub(crate) fn pobierz_drzewo_hf<'a, S: Swiat>(
     swiat: &mut S,
     spec: &SpecHF,
     timeout: f64,
@@ -1785,7 +1785,7 @@ pub fn pobierz_drzewo_hf<'a, S: Swiat>(
     Ok(lista.iter().filter(|w| w.is_object()).cloned().collect())
 }
 
-pub fn url_pliku_hf(spec: &SpecHF, sciezka: &str) -> String {
+pub(crate) fn url_pliku_hf(spec: &SpecHF, sciezka: &str) -> String {
     format!(
         "https://{}/{}/{}/resolve/{}/{}",
         HF_HOST,
@@ -1796,7 +1796,7 @@ pub fn url_pliku_hf(spec: &SpecHF, sciezka: &str) -> String {
     )
 }
 
-pub fn pobierz_config_hf<'a, S: Swiat>(
+pub(crate) fn pobierz_config_hf<'a, S: Swiat>(
     swiat: &mut S,
     spec: &SpecHF,
     sciezka: &str,
@@ -1811,7 +1811,7 @@ pub fn pobierz_config_hf<'a, S: Swiat>(
     }
 }
 
-pub fn pobierz_meta_repo_hf<'a, S: Swiat>(
+pub(crate) fn pobierz_meta_repo_hf<'a, S: Swiat>(
     swiat: &mut S,
     spec: &SpecHF,
     timeout: f64,
@@ -1830,7 +1830,7 @@ pub fn pobierz_meta_repo_hf<'a, S: Swiat>(
     }
 }
 
-pub fn czy_moe(nazwa_repo: &str, nazwa_pliku: &str) -> bool {
+pub(crate) fn czy_moe(nazwa_repo: &str, nazwa_pliku: &str) -> bool {
     let tekst = format!("{nazwa_repo} {nazwa_pliku}");
     let low: Vec<char> = tekst.chars().map(|c| c.to_ascii_lowercase()).collect();
     let n = low.len();
@@ -2011,7 +2011,7 @@ fn dopasuj_kwant_bez_ud(s: &[char]) -> Option<usize> {
     None
 }
 
-pub fn wykryj_kwantyzacje(sciezka: &str) -> String {
+pub(crate) fn wykryj_kwantyzacje(sciezka: &str) -> String {
     let nazwa = basename(sciezka);
     let rdzen = bez_gguf(nazwa);
     if let Some(m) = znajdz_kwant(&rdzen) {
@@ -2025,7 +2025,7 @@ pub fn wykryj_kwantyzacje(sciezka: &str) -> String {
     rdzen
 }
 
-pub fn wybierz_mmproj(kandydaci: &[Value]) -> Option<Value> {
+pub(crate) fn wybierz_mmproj(kandydaci: &[Value]) -> Option<Value> {
     if kandydaci.is_empty() {
         return None;
     }
@@ -2077,7 +2077,7 @@ fn podzial_hf(sciezka: &str) -> Option<(String, i64, i64)> {
     Some((baza.to_owned(), nr_s.parse::<i64>().ok()?, ile_s.parse::<i64>().ok()?))
 }
 
-pub fn grupuj_pliki_hf(wpisy: &[Value], spec: &SpecHF) -> Result<(Vec<Value>, Option<Value>), BladL> {
+pub(crate) fn grupuj_pliki_hf(wpisy: &[Value], spec: &SpecHF) -> Result<(Vec<Value>, Option<Value>), BladL> {
     let mut mmproj_kandydaci: Vec<Value> = Vec::new();
     let mut pojedyncze: Vec<Value> = Vec::new();
     let mut dzielone: Vec<(String, Vec<(i64, i64, Value)>)> = Vec::new();
@@ -2229,7 +2229,7 @@ pub fn grupuj_pliki_hf(wpisy: &[Value], spec: &SpecHF) -> Result<(Vec<Value>, Op
     Ok((warianty, mmproj))
 }
 
-pub fn bity_kwantyzacji(nazwa: &str) -> i64 {
+pub(crate) fn bity_kwantyzacji(nazwa: &str) -> i64 {
     let n = nazwa.to_uppercase();
     let chars: Vec<char> = n.chars().collect();
     // (?:^|[^A-Z])I?Q(\d+)
@@ -2298,7 +2298,7 @@ pub fn bity_kwantyzacji(nazwa: &str) -> i64 {
     0
 }
 
-pub fn wybor_kwantyzacji(grupa: &[Value]) -> Value {
+pub(crate) fn wybor_kwantyzacji(grupa: &[Value]) -> Value {
     let lekkie: Vec<&Value> = grupa
         .iter()
         .filter(|x| {
@@ -2331,7 +2331,7 @@ pub fn wybor_kwantyzacji(grupa: &[Value]) -> Value {
     najlepszy.cloned().unwrap_or_else(|| json!({}))
 }
 
-pub fn ocen_kwantyzacje_hf(kwantyzacje: &[Value], sprzet: &Sprzet) -> (Vec<Value>, Value) {
+pub(crate) fn ocen_kwantyzacje_hf(kwantyzacje: &[Value], sprzet: &Sprzet) -> (Vec<Value>, Value) {
     let (glowny_zapas, glowny_maks, hybryda_zapas, hybryda_maks, glowny_tryb): (f64, f64, f64, f64, &str) =
         if sprzet.gpu_typ == "apple" {
             let gpu_gb = if sprzet.vram_gb > 0.0 {
@@ -2434,7 +2434,7 @@ pub fn ocen_kwantyzacje_hf(kwantyzacje: &[Value], sprzet: &Sprzet) -> (Vec<Value
     (ocenione, domyslna)
 }
 
-pub fn parametry_ogolne(rozmiar_bajty: i64, sprzet: &Sprzet, moe: bool) -> (Vec<String>, i64) {
+pub(crate) fn parametry_ogolne(rozmiar_bajty: i64, sprzet: &Sprzet, moe: bool) -> (Vec<String>, i64) {
     let rozm_gib = rozmiar_bajty as f64 / 1024f64.powi(3);
     let mut args: Vec<String> = Vec::new();
     if sprzet.gpu_typ == "apple" {
@@ -2650,7 +2650,7 @@ fn wzor_arch(s: &str) -> bool {
             .all(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '-')
 }
 
-pub fn pamiec_kv_gib(meta: &Value, kontekst: i64, udzial: f64, rozm_gib: f64) -> f64 {
+pub(crate) fn pamiec_kv_gib(meta: &Value, kontekst: i64, udzial: f64, rozm_gib: f64) -> f64 {
     let w = get_int_opt(meta, "warstwy");
     let d = get_int_opt(meta, "wymiar");
     let g = get_int_opt(meta, "glowy");
@@ -2684,7 +2684,7 @@ pub fn pamiec_kv_gib(meta: &Value, kontekst: i64, udzial: f64, rozm_gib: f64) ->
     na_token * kontekst as f64 * udzial / 1024f64.powi(3)
 }
 
-pub fn kv_kwant_dozwolony(meta: &Value, fa: bool) -> bool {
+pub(crate) fn kv_kwant_dozwolony(meta: &Value, fa: bool) -> bool {
     if !fa {
         return false;
     }
@@ -2712,7 +2712,7 @@ pub fn kv_kwant_dozwolony(meta: &Value, fa: bool) -> bool {
     true
 }
 
-pub fn fa_wlaczone(argv: &[String]) -> bool {
+pub(crate) fn fa_wlaczone(argv: &[String]) -> bool {
     for flaga in ["-fa", "--flash-attn"] {
         if let Some(idx) = argv.iter().position(|x| x == flaga) {
             if idx + 1 < argv.len() {
@@ -2726,7 +2726,7 @@ pub fn fa_wlaczone(argv: &[String]) -> bool {
     true
 }
 
-pub fn kandydaci_okna(meta: &Value, rozmiar_bajty: i64, sprzet: &Sprzet, ub: i64, fa: bool) -> Vec<Value> {
+pub(crate) fn kandydaci_okna(meta: &Value, rozmiar_bajty: i64, sprzet: &Sprzet, ub: i64, fa: bool) -> Vec<Value> {
     let rozm_gib = rozmiar_bajty as f64 / 1024f64.powi(3);
     let mut w_ram = 0.0;
     let typy: Vec<(&str, f64)> = if kv_kwant_dozwolony(meta, fa) {
@@ -2836,14 +2836,14 @@ pub fn kandydaci_okna(meta: &Value, rozmiar_bajty: i64, sprzet: &Sprzet, ub: i64
     lista
 }
 
-pub fn okno_z_argv(argv: &[String]) -> i64 {
+pub(crate) fn okno_z_argv(argv: &[String]) -> i64 {
     let Some(idx) = argv.iter().position(|x| x == "-c") else {
         return 0;
     };
     argv.get(idx + 1).and_then(|s| parsuj::<i64>(s)).unwrap_or_default()
 }
 
-pub fn kv_z_argv(argv: &[String]) -> String {
+pub(crate) fn kv_z_argv(argv: &[String]) -> String {
     let Some(idx) = argv.iter().position(|x| x == "-ctk") else {
         return "f16".into();
     };
@@ -2853,7 +2853,7 @@ pub fn kv_z_argv(argv: &[String]) -> String {
     }
 }
 
-pub fn bez_flag_okna(parametry: &[String]) -> Vec<String> {
+pub(crate) fn bez_flag_okna(parametry: &[String]) -> Vec<String> {
     let mut wynik = Vec::new();
     let mut i = 0;
     while i < parametry.len() {
@@ -2867,7 +2867,7 @@ pub fn bez_flag_okna(parametry: &[String]) -> Vec<String> {
     wynik
 }
 
-pub fn dopasuj_wariant_hf(kwantyzacje: &[Value], spec: &SpecHF, wymuszona_kwant: &str) -> Result<Option<Value>, BladL> {
+pub(crate) fn dopasuj_wariant_hf(kwantyzacje: &[Value], spec: &SpecHF, wymuszona_kwant: &str) -> Result<Option<Value>, BladL> {
     if !wymuszona_kwant.is_empty() {
         let szuk = py_strip(wymuszona_kwant).to_lowercase();
         for w in kwantyzacje {
@@ -2943,7 +2943,7 @@ fn int_pos(mapa: &Value, klucze: &[&str]) -> i64 {
     0
 }
 
-pub fn metadane_mlx(config: &Value) -> Value {
+pub(crate) fn metadane_mlx(config: &Value) -> Value {
     if !config.is_object() {
         return json!({});
     }
@@ -3019,7 +3019,7 @@ pub fn metadane_mlx(config: &Value) -> Value {
     Value::Object(wynik)
 }
 
-pub fn config_jest_mlx(config: &Value) -> bool {
+pub(crate) fn config_jest_mlx(config: &Value) -> bool {
     if !config.is_object() {
         return false;
     }
@@ -3036,7 +3036,7 @@ pub fn config_jest_mlx(config: &Value) -> bool {
     false
 }
 
-pub fn czy_repo_mlx(wpisy: &[Value], spec: &SpecHF, config: Option<&Value>, meta_repo: Option<&Value>) -> bool {
+pub(crate) fn czy_repo_mlx(wpisy: &[Value], spec: &SpecHF, config: Option<&Value>, meta_repo: Option<&Value>) -> bool {
     let mut katalogi_cfg: HashSet<String> = HashSet::new();
     let mut katalogi_st: HashSet<String> = HashSet::new();
     for w in wpisy {
@@ -3084,7 +3084,7 @@ pub fn czy_repo_mlx(wpisy: &[Value], spec: &SpecHF, config: Option<&Value>, meta
     false
 }
 
-pub fn podpowiedz_gguf_dla_mlx(spec: &SpecHF) -> String {
+pub(crate) fn podpowiedz_gguf_dla_mlx(spec: &SpecHF) -> String {
     let mut baza = spec.repo.clone();
     loop {
         let low = baza.to_lowercase();
@@ -3107,7 +3107,7 @@ pub fn podpowiedz_gguf_dla_mlx(spec: &SpecHF) -> String {
     format!("{baza}-GGUF")
 }
 
-pub fn mlx_kwant_etykieta(config: &Value, repo: &str, podkatalog: &str) -> String {
+pub(crate) fn mlx_kwant_etykieta(config: &Value, repo: &str, podkatalog: &str) -> String {
     let meta = metadane_mlx(config);
     if let Some(bits) = get_int_opt(&meta, "kwant_bits").filter(|x| *x != 0) {
         return format!("{bits}bit");
@@ -3206,7 +3206,7 @@ fn rekord_pliku_hf(w: &Value, spec: &SpecHF) -> Result<Option<Value>, BladL> {
     })))
 }
 
-pub fn czy_plik_wspierajacy_mlx(sciezka: &str) -> bool {
+pub(crate) fn czy_plik_wspierajacy_mlx(sciezka: &str) -> bool {
     let nazwa = basename(sciezka).to_lowercase();
     if nazwa.is_empty() || nazwa.starts_with('.') || HF_MLX_POMIN_NAZWY.contains(&nazwa.as_str()) {
         return false;
@@ -3214,7 +3214,7 @@ pub fn czy_plik_wspierajacy_mlx(sciezka: &str) -> bool {
     HF_MLX_PLIKI_ROZSZ.iter().any(|s| nazwa.ends_with(s))
 }
 
-pub fn grupuj_pliki_mlx<'a, S: Swiat>(
+pub(crate) fn grupuj_pliki_mlx<'a, S: Swiat>(
     swiat: &mut S,
     wpisy: &[Value],
     spec: &SpecHF,
@@ -3359,7 +3359,7 @@ pub fn grupuj_pliki_mlx<'a, S: Swiat>(
     Ok((warianty, pierwszy_cfg))
 }
 
-pub fn kandydaci_okna_mlx(meta: &Value, rozmiar_wag_bajty: i64, sprzet: &Sprzet) -> Vec<Value> {
+pub(crate) fn kandydaci_okna_mlx(meta: &Value, rozmiar_wag_bajty: i64, sprzet: &Sprzet) -> Vec<Value> {
     let rozm_gib = rozmiar_wag_bajty_f64(rozmiar_wag_bajty);
     let mut apple_limit = limit_gpu_apple(sprzet.ram_gb, sprzet.wired_limit_mb);
     if apple_limit <= 0.0 && sprzet.vram_gb > 0.0 {
@@ -3409,7 +3409,7 @@ fn rozmiar_wag_bajty_f64(x: i64) -> f64 {
     x as f64 / 1024f64.powi(3)
 }
 
-pub fn ocen_kwantyzacje_mlx(warianty: &[Value], sprzet: &Sprzet) -> (Vec<Value>, Value) {
+pub(crate) fn ocen_kwantyzacje_mlx(warianty: &[Value], sprzet: &Sprzet) -> (Vec<Value>, Value) {
     let jest_apple = sprzet.system == "macos" && sprzet.arch == "arm64";
     let mut ocenione: Vec<Value> = Vec::new();
     for w in warianty {
@@ -3583,7 +3583,7 @@ pub fn sprawdz_hf<'a, S: Swiat>(
     }))
 }
 
-pub fn plan_hf_mlx<S: Swiat>(
+pub(crate) fn plan_hf_mlx<S: Swiat>(
     swiat: &mut S,
     app: &Path,
     spec: &SpecHF,
@@ -3921,7 +3921,7 @@ fn rglob_wszystko(katalog: &Path, wynik: &mut Vec<PathBuf>) {
     }
 }
 
-pub fn znajdz_binarke_w<S: Swiat>(swiat: &mut S, katalog: &Path) -> Result<Option<PathBuf>, BladL> {
+pub(crate) fn znajdz_binarke_w<S: Swiat>(swiat: &mut S, katalog: &Path) -> Result<Option<PathBuf>, BladL> {
     if !katalog.is_dir() {
         return Ok(None);
     }
@@ -3947,7 +3947,7 @@ pub fn znajdz_binarke_w<S: Swiat>(swiat: &mut S, katalog: &Path) -> Result<Optio
     Ok(None)
 }
 
-pub fn sciezka_logu_serwera(u: &sciezki::Uklad, silnik: &str) -> PathBuf {
+pub(crate) fn sciezka_logu_serwera(u: &sciezki::Uklad, silnik: &str) -> PathBuf {
     zlacz_wiele(
         &u.stan,
         &[
@@ -3961,11 +3961,11 @@ pub fn sciezka_logu_serwera(u: &sciezki::Uklad, silnik: &str) -> PathBuf {
     )
 }
 
-pub fn sciezka_serwera_mlx<S: Swiat>(swiat: &mut S, app: Option<&Path>) -> PathBuf {
+pub(crate) fn sciezka_serwera_mlx<S: Swiat>(swiat: &mut S, app: Option<&Path>) -> PathBuf {
     crate::wywolania::skrypt_serwera_mlx(app, || swiat.domyslna_sciezka_mlx())
 }
 
-pub fn polecenie_serwera_mlx<S: Swiat>(
+pub(crate) fn polecenie_serwera_mlx<S: Swiat>(
     swiat: &mut S,
     python_mlx: &str,
     katalog_modelu: &str,
@@ -3982,7 +3982,7 @@ pub fn port_wolny_rdzen(host: &str, port: u16) -> bool {
     std::net::TcpListener::bind((host, port)).is_ok()
 }
 
-pub fn wybierz_wolny_port<S: Swiat>(
+pub(crate) fn wybierz_wolny_port<S: Swiat>(
     swiat: &mut S,
     preferowany: u16,
     host: &str,
@@ -4002,7 +4002,7 @@ pub fn wybierz_wolny_port<S: Swiat>(
     Ok(port)
 }
 
-pub fn znajdz_program_narzedzia<S: Swiat>(
+pub(crate) fn znajdz_program_narzedzia<S: Swiat>(
     _swiat: &mut S,
     u: &sciezki::Uklad,
     nazwa: &str,
@@ -4064,7 +4064,7 @@ fn flagi_serwera_llama(sprawdz: &[String], log_plik: Option<&str>, metrics_przod
     wynik
 }
 
-pub fn polecenie_serwera(
+pub(crate) fn polecenie_serwera(
     binarka: &str,
     sciezka_modelu: &str,
     parametry: &[String],
@@ -4096,7 +4096,7 @@ pub fn polecenie_serwera(
     wynik
 }
 
-pub fn blad_inteligentnej_kontroli(
+pub(crate) fn blad_inteligentnej_kontroli(
     kod: Option<i64>,
     tekst: &str,
     winerror: Option<i64>,
@@ -4122,7 +4122,7 @@ pub fn blad_inteligentnej_kontroli(
     .any(|w| t.contains(w))
 }
 
-pub fn sciezka_stanu_uslugi(u: &sciezki::Uklad) -> PathBuf {
+pub(crate) fn sciezka_stanu_uslugi(u: &sciezki::Uklad) -> PathBuf {
     zlacz(&u.stan, PLIK_USLUGI)
 }
 
@@ -4139,7 +4139,7 @@ pub fn zapisz_stan_uslugi(u: &sciezki::Uklad, dane: &Value) -> Result<PathBuf, B
     Ok(sciezka)
 }
 
-pub fn nazwa_jednostki_systemd(u: &sciezki::Uklad) -> Result<String, BladL> {
+pub(crate) fn nazwa_jednostki_systemd(u: &sciezki::Uklad) -> Result<String, BladL> {
     let bez = otoczenie::Bez {
         otoczenie: &otoczenie::Proces,
         nazwa: "JARVO_ROOT",
@@ -4159,7 +4159,7 @@ pub fn nazwa_jednostki_systemd(u: &sciezki::Uklad) -> Result<String, BladL> {
     Ok(format!("jarvo-llama-{}.service", &hex[..8]))
 }
 
-pub fn tresc_jednostki_systemd(argv: &[String], katalog: &Path, nazwa_modelu: &str) -> String {
+pub(crate) fn tresc_jednostki_systemd(argv: &[String], katalog: &Path, nazwa_modelu: &str) -> String {
     let cmd: Vec<String> = argv.iter().map(|a| slowo_systemd(a, true)).collect();
     let cmd = cmd.join(" ");
     let opis = if nazwa_modelu.is_empty() {
@@ -4175,7 +4175,7 @@ pub fn tresc_jednostki_systemd(argv: &[String], katalog: &Path, nazwa_modelu: &s
     )
 }
 
-pub fn uruchom_systemd<S: Swiat>(
+pub(crate) fn uruchom_systemd<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
     argv: &[String],
@@ -4239,7 +4239,7 @@ pub fn uruchom_systemd<S: Swiat>(
     Ok((kod3 == 0, format!("systemd --user ({nazwa})")))
 }
 
-pub fn uruchom_proces_w_tle<S: Swiat>(
+pub(crate) fn uruchom_proces_w_tle<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
     argv: &[String],
@@ -4338,7 +4338,7 @@ fn spij(sekundy: f64, przerwanie: &mut dyn FnMut() -> Result<(), BladL>) -> Resu
     }
 }
 
-pub fn czekaj_na_serwer<'a, S: Swiat>(
+pub(crate) fn czekaj_na_serwer<'a, S: Swiat>(
     swiat: &mut S,
     adres: &str,
     proc: Option<&mut S::Proces>,
@@ -4388,7 +4388,7 @@ pub fn czekaj_na_serwer<'a, S: Swiat>(
     ))
 }
 
-pub fn procesy_na_porcie<S: Swiat>(
+pub(crate) fn procesy_na_porcie<S: Swiat>(
     swiat: &mut S,
     port: u16,
     przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
@@ -4533,7 +4533,7 @@ fn czyj_proces(
 
 /// Zwalnia port usługi modelu. Kończy tylko proces programu zapisanego w stanie tej usługi: cudzy llama-server albo
 /// ollama na tym porcie zostaje, a użytkownik dostaje komunikat, co go zajmuje.
-pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
+pub(crate) fn zatrzymaj_poprzedni_serwer<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
     limit_s: f64,
@@ -4611,7 +4611,7 @@ pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
     }
 }
 
-pub fn zakoncz_proces<P: Proces>(
+pub(crate) fn zakoncz_proces<P: Proces>(
     proc: Option<&mut P>,
     limit_s: Option<f64>,
     przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
@@ -4634,7 +4634,7 @@ pub fn zakoncz_proces<P: Proces>(
     Ok(())
 }
 
-pub fn limit_startu_s(rozmiar_bajty: i64) -> f64 {
+pub(crate) fn limit_startu_s(rozmiar_bajty: i64) -> f64 {
     90.0 + 15.0 * rozmiar_bajty as f64 / 1024f64.powi(3)
 }
 
@@ -4670,7 +4670,7 @@ fn linia_blad_pamieci(linia: &str) -> bool {
     false
 }
 
-pub fn wykryj_blad_pamieci_w_tekscie(tekst: &str) -> String {
+pub(crate) fn wykryj_blad_pamieci_w_tekscie(tekst: &str) -> String {
     for linia in linie_pythona(tekst) {
         if linia_blad_pamieci(linia) {
             let norm: Vec<&str> = linia.split_whitespace().collect();
@@ -4680,14 +4680,14 @@ pub fn wykryj_blad_pamieci_w_tekscie(tekst: &str) -> String {
     String::new()
 }
 
-pub fn rozmiar_pliku(sciezka: Option<&Path>) -> i64 {
+pub(crate) fn rozmiar_pliku(sciezka: Option<&Path>) -> i64 {
     match sciezka {
         None => 0,
         Some(p) => fs::metadata(p).map(|m| m.len() as i64).unwrap_or(0),
     }
 }
 
-pub fn czytaj_log_od(sciezka: Option<&Path>, offset: i64, maks_bajtow: i64) -> String {
+pub(crate) fn czytaj_log_od(sciezka: Option<&Path>, offset: i64, maks_bajtow: i64) -> String {
     let Some(sciezka) = sciezka else { return String::new() };
     let Ok(st) = fs::metadata(sciezka) else {
         return String::new();
@@ -4739,7 +4739,7 @@ pub fn migawka_logow_serwera(u: &sciezki::Uklad, log_plik: Option<&Path>) -> Vec
     wynik
 }
 
-pub fn blad_pamieci_w_logach(logi_od: Option<&[(PathBuf, i64)]>) -> String {
+pub(crate) fn blad_pamieci_w_logach(logi_od: Option<&[(PathBuf, i64)]>) -> String {
     let Some(logi_od) = logi_od else { return String::new() };
     for (sciezka, offset) in logi_od {
         let znal = wykryj_blad_pamieci_w_tekscie(&czytaj_log_od(Some(sciezka), *offset, 512 * 1024));
@@ -4750,7 +4750,7 @@ pub fn blad_pamieci_w_logach(logi_od: Option<&[(PathBuf, i64)]>) -> String {
     String::new()
 }
 
-pub fn blad_za_malo_pamieci(szczegol: &str) -> BladInstalacji {
+pub(crate) fn blad_za_malo_pamieci(szczegol: &str) -> BladInstalacji {
     let dop = if szczegol.is_empty() {
         String::new()
     } else {
@@ -4763,7 +4763,7 @@ pub fn blad_za_malo_pamieci(szczegol: &str) -> BladInstalacji {
     )
 }
 
-pub fn sprawdz_odpowiedz_serwera<S: Swiat>(
+pub(crate) fn sprawdz_odpowiedz_serwera<S: Swiat>(
     swiat: &mut S,
     adres: &str,
     model: &str,
@@ -4932,7 +4932,7 @@ pub fn sprawdz_odpowiedz_serwera<S: Swiat>(
     }
 }
 
-pub fn uruchom_z_doborem_okna<S: Swiat>(
+pub(crate) fn uruchom_z_doborem_okna<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
     binarka: &Path,
@@ -5015,7 +5015,7 @@ pub fn uruchom_z_doborem_okna<S: Swiat>(
     ))
 }
 
-pub fn uruchom_z_doborem_okna_mlx<S: Swiat>(
+pub(crate) fn uruchom_z_doborem_okna_mlx<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
     python_mlx: &Path,
@@ -5729,7 +5729,7 @@ pub fn zainstaluj<'a, 'b, S: Swiat>(
     }))
 }
 
-pub fn scal_katalog(zrodlo: &Path, cel: &Path) -> Result<(), BladL> {
+pub(crate) fn scal_katalog(zrodlo: &Path, cel: &Path) -> Result<(), BladL> {
     let mut pliki = Vec::new();
     rglob_wszystko(zrodlo, &mut pliki);
     for p in pliki {
@@ -5756,7 +5756,7 @@ pub fn scal_katalog(zrodlo: &Path, cel: &Path) -> Result<(), BladL> {
     Ok(())
 }
 
-pub fn zainstaluj_mlx<S: Swiat>(
+pub(crate) fn zainstaluj_mlx<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
     app: &Path,
@@ -6077,7 +6077,7 @@ pub fn pod_nadzorca<S: Swiat>(swiat: &mut S, u: &sciezki::Uklad) -> Result<bool,
     Ok(!(swiat.sys_platform() == "linux" && plik.is_file()))
 }
 
-pub fn rozmiar_modelu_z_argv(argv: &[String]) -> (Option<PathBuf>, i64) {
+pub(crate) fn rozmiar_modelu_z_argv(argv: &[String]) -> (Option<PathBuf>, i64) {
     let Some(idx) = argv.iter().position(|x| x == "-m") else {
         return (None, 0);
     };
@@ -6129,7 +6129,7 @@ fn ranga_kv(kv: &str) -> i64 {
     }
 }
 
-pub fn nastepny_lzejszy_kandydat<S: Swiat>(
+pub(crate) fn nastepny_lzejszy_kandydat<S: Swiat>(
     swiat: &mut S,
     argv: &[String],
     sprzet: Option<&Sprzet>,
@@ -6269,7 +6269,7 @@ pub fn nastepny_lzejszy_kandydat<S: Swiat>(
     Ok(None)
 }
 
-pub fn kv_z_argv_mlx(argv: &[String]) -> String {
+pub(crate) fn kv_z_argv_mlx(argv: &[String]) -> String {
     let Some(idx) = argv.iter().position(|x| x == "--kv-bits") else {
         return "f16".into();
     };
@@ -6285,7 +6285,7 @@ pub fn kv_z_argv_mlx(argv: &[String]) -> String {
     }
 }
 
-pub fn bez_flag_okna_mlx(parametry: &[String]) -> Vec<String> {
+pub(crate) fn bez_flag_okna_mlx(parametry: &[String]) -> Vec<String> {
     let mut wynik = Vec::new();
     let mut i = 0;
     while i < parametry.len() {
@@ -6299,7 +6299,7 @@ pub fn bez_flag_okna_mlx(parametry: &[String]) -> Vec<String> {
     wynik
 }
 
-pub fn prefill_step_z_argv(argv: &[String], domyslny: i64) -> i64 {
+pub(crate) fn prefill_step_z_argv(argv: &[String], domyslny: i64) -> i64 {
     for (i, a) in argv.iter().enumerate() {
         if a == "--prefill-step-size" && i + 1 < argv.len() {
             return match parsuj::<i64>(&argv[i + 1]) {
@@ -6317,7 +6317,7 @@ pub fn prefill_step_z_argv(argv: &[String], domyslny: i64) -> i64 {
     domyslny
 }
 
-pub fn nastepny_lzejszy_kandydat_mlx<S: Swiat>(
+pub(crate) fn nastepny_lzejszy_kandydat_mlx<S: Swiat>(
     swiat: &mut S,
     argv: &[String],
     stan: Option<&Value>,
@@ -6537,7 +6537,7 @@ pub fn samonapraw_serwer<S: Swiat>(
     Ok(Some(w))
 }
 
-pub fn mlx_czyta(log_plik: &Path, ogon_b: i64) -> bool {
+pub(crate) fn mlx_czyta(log_plik: &Path, ogon_b: i64) -> bool {
     let Ok(mut f) = fs::File::open(log_plik) else {
         return false;
     };
@@ -6615,7 +6615,7 @@ fn is_ws_byte(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
 
-pub fn mtime_bezpiecznie(p: &Path) -> f64 {
+pub(crate) fn mtime_bezpiecznie(p: &Path) -> f64 {
     match fs::metadata(p).and_then(|m| m.modified()) {
         Ok(t) => match t.duration_since(UNIX_EPOCH) {
             Ok(d) => d.as_secs_f64(),
@@ -6625,7 +6625,7 @@ pub fn mtime_bezpiecznie(p: &Path) -> f64 {
     }
 }
 
-pub fn aktywny_log_mlx(u: &sciezki::Uklad, stan: &Value) -> Option<PathBuf> {
+pub(crate) fn aktywny_log_mlx(u: &sciezki::Uklad, stan: &Value) -> Option<PathBuf> {
     let mut kandydaci = vec![zlacz(&u.logi, "llama.log")];
     if get(stan, "log_plik").is_some_and(truthy) {
         let p = PathBuf::from(get_str(stan, "log_plik"));
@@ -6670,18 +6670,18 @@ pub fn przerwij_czytanie_mlx<S: Swiat>(swiat: &mut S, u: &sciezki::Uklad) -> Res
     Ok(true)
 }
 
-pub fn katalog_hf_mlx(cache: &Path) -> Result<PathBuf, BladL> {
+pub(crate) fn katalog_hf_mlx(cache: &Path) -> Result<PathBuf, BladL> {
     let k = zlacz(cache, "hf");
     let hub = zlacz(&k, "hub");
     fs::create_dir_all(&hub).map_err(|e| BladL::Rdzen(Blad::systemu(e, &hub)))?;
     Ok(k)
 }
 
-pub fn czy_stary_modul_mlx(argv: &[String]) -> bool {
+pub(crate) fn czy_stary_modul_mlx(argv: &[String]) -> bool {
     argv.iter().any(|x| x == "-m") && (argv.iter().any(|x| x == "mlx_lm") || argv.iter().any(|x| x == "mlx_lm.server"))
 }
 
-pub fn czy_stare_polecenie_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Option<&Path>) -> bool {
+pub(crate) fn czy_stare_polecenie_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Option<&Path>) -> bool {
     if argv.is_empty() {
         return false;
     }
@@ -6692,7 +6692,7 @@ pub fn czy_stare_polecenie_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Op
     !argv.contains(&skrypt)
 }
 
-pub fn podmien_uruchamiacz_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Option<&Path>) -> Vec<String> {
+pub(crate) fn podmien_uruchamiacz_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Option<&Path>) -> Vec<String> {
     if argv.is_empty() {
         return Vec::new();
     }
@@ -6722,7 +6722,7 @@ pub fn podmien_uruchamiacz_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Op
     crate::wywolania::mlx_serwer_z_argumentami(&argv[0], &skrypt, &reszta)
 }
 
-pub fn zachowac_dobrane_mlx(d: &Value, argv: &[String]) -> bool {
+pub(crate) fn zachowac_dobrane_mlx(d: &Value, argv: &[String]) -> bool {
     if czy_stary_modul_mlx(argv) {
         return false;
     }
@@ -6732,7 +6732,7 @@ pub fn zachowac_dobrane_mlx(d: &Value, argv: &[String]) -> bool {
     get(d, "ostatnia_samonaprawa_ts").is_some_and(truthy) || get(d, "kv_rezerwa").is_some_and(truthy)
 }
 
-pub fn wymaga_przeliczenia_mlx<S: Swiat>(swiat: &mut S, d: &Value, argv: &[String]) -> bool {
+pub(crate) fn wymaga_przeliczenia_mlx<S: Swiat>(swiat: &mut S, d: &Value, argv: &[String]) -> bool {
     if argv.is_empty() {
         return false;
     }
@@ -6748,7 +6748,7 @@ pub fn wymaga_przeliczenia_mlx<S: Swiat>(swiat: &mut S, d: &Value, argv: &[Strin
     false
 }
 
-pub fn przelicz_okno_mlx<S: Swiat>(
+pub(crate) fn przelicz_okno_mlx<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
     d: &Value,
@@ -7218,7 +7218,7 @@ pub fn usluga_nadzorcy_gotowa<S: Swiat>(
     }
 }
 
-pub fn zapewnij_narzedzie_manifestu<S: Swiat>(
+pub(crate) fn zapewnij_narzedzie_manifestu<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
     app: &Path,
@@ -7285,7 +7285,7 @@ pub fn zapewnij_narzedzie_manifestu<S: Swiat>(
     ))
 }
 
-pub fn znajdz_gotowy_python_mlx<S: Swiat>(
+pub(crate) fn znajdz_gotowy_python_mlx<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
     app: &Path,
@@ -7320,7 +7320,7 @@ pub fn znajdz_gotowy_python_mlx<S: Swiat>(
     Ok(None)
 }
 
-pub fn zapewnij_venv_mlx<'a, S: Swiat>(
+pub(crate) fn zapewnij_venv_mlx<'a, S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
     app: &Path,
@@ -7386,12 +7386,12 @@ fn git_blob_sha1_bajty(dane: &[u8]) -> String {
     hex_bajtow(&h.finalize())
 }
 
-pub fn git_blob_sha1(sciezka: &Path) -> Result<String, BladL> {
+pub(crate) fn git_blob_sha1(sciezka: &Path) -> Result<String, BladL> {
     let dane = fs::read(sciezka).map_err(|e| BladL::Rdzen(Blad::systemu(e, sciezka)))?;
     Ok(git_blob_sha1_bajty(&dane))
 }
 
-pub fn znacznik_mlx(m_wpis: &Value) -> Value {
+pub(crate) fn znacznik_mlx(m_wpis: &Value) -> Value {
     let mut pliki = Map::new();
     if let Some(lista) = get(m_wpis, "pliki").and_then(|x| x.as_array()) {
         for p in lista {
@@ -7420,7 +7420,7 @@ pub fn znacznik_mlx(m_wpis: &Value) -> Value {
     })
 }
 
-pub fn model_mlx_gotowy<S: Swiat>(swiat: &mut S, kat: &Path, m_wpis: &Value) -> Result<bool, BladL> {
+pub(crate) fn model_mlx_gotowy<S: Swiat>(swiat: &mut S, kat: &Path, m_wpis: &Value) -> Result<bool, BladL> {
     let znacznik = swiat.modele_znacznik()?;
     let zapisany = wczytaj_json(&zlacz(kat, &znacznik));
     if zapisany != znacznik_mlx(m_wpis) {
@@ -7443,7 +7443,7 @@ pub fn model_mlx_gotowy<S: Swiat>(swiat: &mut S, kat: &Path, m_wpis: &Value) -> 
     Ok(true)
 }
 
-pub fn pobierz_git_blob_hf<'a, S: Swiat>(
+pub(crate) fn pobierz_git_blob_hf<'a, S: Swiat>(
     swiat: &mut S,
     url: &str,
     cel: &Path,
@@ -7527,7 +7527,7 @@ pub fn pobierz_git_blob_hf<'a, S: Swiat>(
     Ok(cel)
 }
 
-pub fn pobierz_model_mlx<'a, S: Swiat>(
+pub(crate) fn pobierz_model_mlx<'a, S: Swiat>(
     swiat: &mut S,
     nazwa: &str,
     m_wpis: &Value,

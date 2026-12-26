@@ -25,7 +25,7 @@ use crate::kompilacja::tekst::{normalizuj_spacje, rdzenie, skroc, szczegoly, to_
 use crate::przed::przytnij;
 use crate::szukanie::{ma_fraze, slowa_lista};
 
-pub const MAX_ZNAKOW_WPISU: usize = 600;
+pub(crate) const MAX_ZNAKOW_WPISU: usize = 600;
 const MAX_ZNAKOW_CYTATU: usize = 200;
 const STANU_W_PRZYPOMNIENIU: usize = 8;
 const DECYZJI_W_PRZYPOMNIENIU: usize = 4;
@@ -86,7 +86,7 @@ const PROG_TEMATU: f64 = 3.0;
 
 /// Temat w pamięci: ścieżka, tytuł, streszczenie, frazy, po których go poznać, i treść.
 #[derive(Debug, Clone)]
-pub struct Temat {
+pub(crate) struct Temat {
     pub rel: String,
     pub tytul: String,
     /// Na czym stoimy: pogrubione zdanie pod tytułem.
@@ -101,7 +101,7 @@ pub struct Temat {
 
 /// Jeden wpis do tematu.
 #[derive(Debug, Clone, Default)]
-pub struct Wpis {
+pub(crate) struct Wpis {
     pub sekcja: String,
     pub data: String,
     pub tekst: String,
@@ -111,13 +111,13 @@ pub struct Wpis {
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Dopisane {
+pub(crate) struct Dopisane {
     pub nowe: usize,
     pub powtorzone: usize,
     pub zastapione: usize,
 }
 
-pub fn wczytaj(sk: &Skarbiec) -> Result<Vec<Temat>, Blad> {
+pub(crate) fn wczytaj(sk: &Skarbiec) -> Result<Vec<Temat>, Blad> {
     let en = jezyk::angielski(sk);
     let mut out = Vec::new();
     for rel in lista(sk) {
@@ -149,7 +149,7 @@ pub fn wczytaj(sk: &Skarbiec) -> Result<Vec<Temat>, Blad> {
 
 /// Spis głównych tematów do stałego bloku promptu: nazwa, zdanie „W skrócie” i ścieżka, zawsze w tej samej kolejności.
 /// Zmienia się tylko razem z notatkami tematów, czyli po kompilacji, więc pamięć podręczna promptu u dostawcy trzyma.
-pub fn spis(sk: &Skarbiec) -> Result<String, Blad> {
+pub(crate) fn spis(sk: &Skarbiec) -> Result<String, Blad> {
     let tematy = wczytaj(sk)?;
     if tematy.is_empty() {
         return Ok(String::new());
@@ -173,12 +173,12 @@ pub fn spis(sk: &Skarbiec) -> Result<String, Blad> {
 }
 
 /// Ile różnych nazw tematu pada w słowach.
-pub fn trafione_frazy(t: &Temat, slowa: &[String]) -> usize {
+pub(crate) fn trafione_frazy(t: &Temat, slowa: &[String]) -> usize {
     t.frazy.iter().filter(|f| ma_fraze(slowa, f)).count()
 }
 
 /// Numer linii dla modelu: skrót treści, więc działa także wtedy, gdy w międzyczasie doszły inne linie.
-pub fn numer(linia: &str) -> String {
+pub(crate) fn numer(linia: &str) -> String {
     hex(&Sha1::digest(linia.as_bytes())[..3])
 }
 
@@ -195,7 +195,7 @@ fn odcisk(linia: &str) -> (Vec<String>, HashSet<String>) {
 }
 
 /// Odsyłacz do źródła wpisu: notatka albo wyciąg w skarbcu jako link, reszta słowami.
-pub fn zrodlo_linii(sk: &Skarbiec, en: bool, zrodlo: &str) -> Result<String, Blad> {
+pub(crate) fn zrodlo_linii(sk: &Skarbiec, en: bool, zrodlo: &str) -> Result<String, Blad> {
     let mut linki = Vec::new();
     for z in zrodlo.split(';').map(str::trim).filter(|z| !z.is_empty()) {
         let baza = z.split('#').next().unwrap_or(z);
@@ -231,7 +231,7 @@ fn wstaw_wg_daty(linie: &mut Vec<String>, linia: String) {
 }
 
 /// Dopisuje wpisy do treści tematu. Zwraca nową treść, liczby i najstarsze linie, które nie mieszczą się w limitach.
-pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dopisane, Vec<String>), Blad> {
+pub(crate) fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dopisane, Vec<String>), Blad> {
     let en = jezyk::angielski(sk);
     let mut cz = Czesci::z_tresci(tresc);
     let mut sekcje: Vec<(&'static Sekcja, Vec<String>)> = SEKCJE
@@ -346,7 +346,7 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
 }
 
 /// Zapisuje wpisy w notatce tematu, a nadmiar dosłownie w dzienniku miesiąca.
-pub fn zapisz_wpisy(sk: &Skarbiec, rel: &str, wpisy: &[Wpis]) -> Result<Dopisane, Blad> {
+pub(crate) fn zapisz_wpisy(sk: &Skarbiec, rel: &str, wpisy: &[Wpis]) -> Result<Dopisane, Blad> {
     let n = sk.wczytaj(rel)?;
     let (tresc, wynik, nadmiar) = dopisz(sk, &n.tresc, wpisy)?;
     if tresc == n.tresc {
@@ -428,7 +428,7 @@ fn odloz_do_dziennika(sk: &Skarbiec, rel: &str, tytul: &str, linie: &[String]) -
 }
 
 /// Dokłada link do sekcji „Powiązane” (zakłada ją, gdy jej brak).
-pub fn dodaj_powiazany(tresc: &str, cel: &str) -> String {
+pub(crate) fn dodaj_powiazany(tresc: &str, cel: &str) -> String {
     if tresc.contains(&format!("- [[{cel}]]")) {
         return tresc.to_owned();
     }
@@ -442,7 +442,7 @@ pub fn dodaj_powiazany(tresc: &str, cel: &str) -> String {
 }
 
 /// Treść nowego tematu; stałe sekcje pojawiają się z pierwszym wpisem.
-pub fn szablon(tytul: &str, streszczenie: &str) -> String {
+pub(crate) fn szablon(tytul: &str, streszczenie: &str) -> String {
     format!(
         "# {tytul}\n\n**{}.**\n\n## Powiązane\n- hub: [[tematy/_hub-tematy]]\n",
         normalizuj_spacje(streszczenie).trim_end_matches('.')
@@ -456,7 +456,7 @@ const HUB_EN: (&str, &str) = (
 );
 
 /// Strona „Główne tematy” w języku właściciela. Zmienia tylko tytuł i zdanie, które sam Jarvo tam wpisał.
-pub fn hub_w_jezyku(sk: &Skarbiec) -> Result<(), Blad> {
+pub(crate) fn hub_w_jezyku(sk: &Skarbiec) -> Result<(), Blad> {
     let Some(f) = FOLDERY_SKARBCA.iter().find(|f| f.nazwa == TEMATY) else {
         return Ok(());
     };
@@ -479,7 +479,7 @@ pub fn hub_w_jezyku(sk: &Skarbiec) -> Result<(), Blad> {
 }
 
 /// Dokłada tematowi nazwy (`aliasy`), po których go poznać; istniejące zostają.
-pub fn dodaj_aliasy(sk: &Skarbiec, rel: &str, nowe: &[String]) -> Result<(), Blad> {
+pub(crate) fn dodaj_aliasy(sk: &Skarbiec, rel: &str, nowe: &[String]) -> Result<(), Blad> {
     let p = sk.plik(rel)?;
     let tekst = jarvo_skarbiec::skarbiec::czytaj_tekst_zastepczo(&p)?;
     let (mut fm, body) = podziel(&tekst);
@@ -504,7 +504,7 @@ pub fn dodaj_aliasy(sk: &Skarbiec, rel: &str, nowe: &[String]) -> Result<(), Bla
 }
 
 /// Zmienia zdanie, o czym jest temat; zdanie pod tytułem, dopóki było jego kopią, idzie za nim.
-pub fn zmien_opis(sk: &Skarbiec, rel: &str, opis: &str) -> Result<(), Blad> {
+pub(crate) fn zmien_opis(sk: &Skarbiec, rel: &str, opis: &str) -> Result<(), Blad> {
     let n = sk.wczytaj(rel)?;
     let mut fm = n.fm.clone();
     let stary = tekst_pythona(fm.get("opis").unwrap_or(&Value::Null));
@@ -540,7 +540,7 @@ fn tematy_z_linkow(ix: &Indeks, notatki: &[Value]) -> Result<HashMap<String, f64
 }
 
 /// Temat, którego dotyczy pytanie: nazwa w pytaniu, sekcja tematu wśród trafień szukania i notatki z niego.
-pub fn temat_pytania(
+pub(crate) fn temat_pytania(
     ix: &Indeks,
     q: &str,
     notatki: &[Value],
@@ -575,7 +575,7 @@ pub fn temat_pytania(
 }
 
 /// Blok przypomnienia: najpierw „Stan teraz”, potem decyzje, na końcu linie z innych sekcji najbliższe pytaniu.
-pub fn blok_przypomnienia(t: &Temat, q: &str) -> String {
+pub(crate) fn blok_przypomnienia(t: &Temat, q: &str) -> String {
     let cz = Czesci::z_tresci(&t.tresc);
     let nazwy: HashSet<String> = t.frazy.iter().flat_map(|f| krotkie(&f.join(" "))).collect();
     let pytanie: HashSet<String> = krotkie(q).difference(&nazwy).cloned().collect();

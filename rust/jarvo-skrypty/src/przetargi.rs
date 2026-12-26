@@ -304,7 +304,7 @@ impl rdzen::Zaleznosci for Zaleznosci {
 }
 
 /// Uruchamia `jarvo skrypt przetargi` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let cache = match ll::pamiec(&Proces) {
         Ok(cache) => cache,
         Err(blad) => {

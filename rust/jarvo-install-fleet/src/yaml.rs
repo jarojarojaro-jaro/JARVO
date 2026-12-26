@@ -8,7 +8,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::przenosne;
 
 /// Wczytuje YAML z tekstu (jak `yaml.safe_load` / `ruamel.yaml.YAML().load`).
-pub fn wczytaj(tekst: &str) -> Result<Value, Blad> {
+pub(crate) fn wczytaj(tekst: &str) -> Result<Value, Blad> {
     jarvo_build::yaml::parsuj(tekst).map_err(|e| {
         let komunikat = match e.komunikat.as_str() {
             "niezamknięta kolekcja YAML" => "nie domknięta kolekcja YAML",
@@ -24,7 +24,7 @@ pub fn wczytaj(tekst: &str) -> Result<Value, Blad> {
 }
 
 /// Wczytuje plik YAML; brak pliku i pusty dokument dają `None` (jak `load()` zwracające `None`).
-pub fn wczytaj_plik(plik: &Path) -> Result<Option<Value>, Blad> {
+pub(crate) fn wczytaj_plik(plik: &Path) -> Result<Option<Value>, Blad> {
     if !plik.is_file() {
         return Ok(None);
     }
@@ -34,7 +34,7 @@ pub fn wczytaj_plik(plik: &Path) -> Result<Option<Value>, Blad> {
 }
 
 /// Wczytuje plik YAML jako mapę; brak, pusty albo nie-mapa dają pustą mapę (jak `self.yaml(plik)` w instalatorze).
-pub fn wczytaj_mape(plik: &Path) -> Result<Map<String, Value>, Blad> {
+pub(crate) fn wczytaj_mape(plik: &Path) -> Result<Map<String, Value>, Blad> {
     match wczytaj_plik(plik)? {
         Some(Value::Object(m)) => Ok(m),
         _ => Ok(Map::new()),
@@ -42,12 +42,12 @@ pub fn wczytaj_mape(plik: &Path) -> Result<Map<String, Value>, Blad> {
 }
 
 /// Zapis w układzie ruamel.yaml/PyYAML, każdy napis w jednym wierszu.
-pub fn dump(v: &Value) -> String {
+pub(crate) fn dump(v: &Value) -> String {
     jarvo_build::yaml::dump_bez_lamania(v)
 }
 
 /// Zapis YAML z LF, atomowo i tylko gdy treść się zmieniła (`_zapis_yaml_lf` instalatora: tryb 0600).
-pub fn zapisz_lf(plik: &Path, v: &Value) -> Result<bool, Blad> {
+pub(crate) fn zapisz_lf(plik: &Path, v: &Value) -> Result<bool, Blad> {
     let tekst = dump(v);
     if let Ok(dane) = std::fs::read(plik)
         && dane == tekst.as_bytes()

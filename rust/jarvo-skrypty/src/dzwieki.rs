@@ -1524,7 +1524,7 @@ fn schemat_argumentow() -> Value {
 }
 
 /// Uruchamia `jarvo skrypt dzwieki` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt dzwieki`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,
         Ok(WynikSkryptu::Wyjscie(kod)) => return kod,

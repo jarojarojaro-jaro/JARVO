@@ -15,7 +15,7 @@ fn wypisz_stderr(tekst: &str) {
 }
 
 /// Uruchamia `jarvo skrypt graf_kodu` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let env: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(klucz, wartosc)| {
             Some((klucz.into_string().ok()?, wartosc.into_string().ok()?))

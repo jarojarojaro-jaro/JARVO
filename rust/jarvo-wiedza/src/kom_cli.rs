@@ -52,7 +52,7 @@ const AKCJE_OPCYJNE: [(&str, &str); 7] = [
 /// `home_profilu(profil, env=None)` z `wiedza/kompilacja.py`: `HERMES_HOME` z modelem zadania `jarvo_wiedza`
 /// to profil `profil`, gdy `HERMES_HOME` wskazuje katalog danych i profil jest zainstalowany; `None` oznacza
 /// brak zmiany (Hermes weźmie model hosta).
-pub fn home_profilu(profil: &str, env: Option<&Map<String, Value>>) -> Result<Option<String>, Blad> {
+pub(crate) fn home_profilu(profil: &str, env: Option<&Map<String, Value>>) -> Result<Option<String>, Blad> {
     let home = match env {
         Some(mapa) => match mapa.get("HERMES_HOME") {
             None | Some(Value::Null) => String::new(),
@@ -92,7 +92,7 @@ use crate::kompilacja::tekst::{bez_ramy, json_z_odpowiedzi, liczba, partie_lustr
 
 /// Wywołanie modelu przez styk Hermesa `hermes("model", [system, user, max_tokens])`, ten sam co w
 /// `kompilacja.rs`. Wynik niebędący napisem (poza `null`/falsy) jest błędem jak `str.strip` w Pythonie.
-pub fn wywolaj_model(system: &str, user: &str, max_tokens: i64, hermes: &crate::Hermes<'_>) -> Result<String, Blad> {
+pub(crate) fn wywolaj_model(system: &str, user: &str, max_tokens: i64, hermes: &crate::Hermes<'_>) -> Result<String, Blad> {
     let wynik = hermes("model", json!([system, user, max_tokens]))?;
     match wynik {
         Value::String(s) => Ok(s),
@@ -109,7 +109,7 @@ pub fn wywolaj_model(system: &str, user: &str, max_tokens: i64, hermes: &crate::
 /// w Pythonie). `home` to wynik `home_profilu` (albo `None`); ustawienie `HERMES_HOME`, `sys.path` i
 /// `.env` profilu należy do cienkiego styku Pythona.
 #[derive(Clone)]
-pub struct ModelHermes<'a, 'h>
+pub(crate) struct ModelHermes<'a, 'h>
 where
     'a: 'h,
 {
@@ -135,21 +135,21 @@ where
     'a: 'h,
 {
     /// Woła model przez `hermes("model", ...)`.
-    pub fn wywolaj(&self, system: &str, user: &str) -> Result<String, Blad> {
+    pub(crate) fn wywolaj(&self, system: &str, user: &str) -> Result<String, Blad> {
         wywolaj_model(system, user, self.max_tokens, self.hermes)
     }
 
-    pub fn max_tokens(&self) -> i64 {
+    pub(crate) fn max_tokens(&self) -> i64 {
         self.max_tokens
     }
 
-    pub fn home(&self) -> Option<&str> {
+    pub(crate) fn home(&self) -> Option<&str> {
         self.home.as_deref()
     }
 }
 
 /// `model_hermes(max_tokens=2000)` z `wiedza/kompilacja.py`: model przez styk Hermesa.
-pub fn model_hermes<'a, 'h>(max_tokens: i64, hermes: &'h crate::Hermes<'a>) -> ModelHermes<'a, 'h>
+pub(crate) fn model_hermes<'a, 'h>(max_tokens: i64, hermes: &'h crate::Hermes<'a>) -> ModelHermes<'a, 'h>
 where
     'a: 'h,
 {
@@ -162,7 +162,7 @@ where
 
 /// `model_profilu(profil, max_tokens=2000)` z `wiedza/kompilacja.py`: jak `model_hermes`, z rozwiązaniem
 /// `home_profilu(profil)`. Nie zmienia zmiennych procesu i nie importuje Hermesa.
-pub fn model_profilu<'a, 'h>(
+pub(crate) fn model_profilu<'a, 'h>(
     profil: &str,
     max_tokens: i64,
     hermes: &'h crate::Hermes<'a>,
@@ -608,12 +608,12 @@ fn iter_python(v: Option<&Value>) -> Vec<Value> {
 
 /// `main(argv=None)` z `wiedza/kompilacja.py` z nazwą programu z `sys.argv[0]` procesu.
 /// Wyjście i błędy idą na stdout/stderr jak w Pythonie; zwraca kod wyjścia.
-pub fn main(argv: &[String], hermes: &crate::Hermes<'_>) -> Result<i32, Blad> {
+pub(crate) fn main(argv: &[String], hermes: &crate::Hermes<'_>) -> Result<i32, Blad> {
     uruchom(argv, &domyslny_prog(), hermes)
 }
 
 /// `main` z jawnie podaną nazwą programu w komunikatach argparse (`prog` jak `os.path.basename(sys.argv[0])`).
-pub fn uruchom(argv: &[String], prog: &str, hermes: &crate::Hermes<'_>) -> Result<i32, Blad> {
+pub(crate) fn uruchom(argv: &[String], prog: &str, hermes: &crate::Hermes<'_>) -> Result<i32, Blad> {
     let szerokosc = szerokosc_pomocy();
     let opcje = match parsuj_argumenty(argv) {
         WynikParsowania::Pomoc => {
@@ -802,7 +802,7 @@ fn argv_z_args(obj: &Map<String, Value>) -> Result<Vec<String>, Blad> {
 /// nazwanych argumentów). Obsługuje `main`, `home_profilu`, `model_hermes`/`model_profilu`
 /// (wywołanie modelu, gdy podano `system` i `user`), `model`/`wywolaj_model` oraz pomocniki
 /// `bez_ramy`, `json_z_odpowiedzi`, `wpisy_lustra`, `partie_lustra`, `liczba`.
-pub fn wywolaj(
+pub(crate) fn wywolaj(
     op: &str,
     args: &serde_json::Value,
     hermes: &crate::Hermes<'_>,

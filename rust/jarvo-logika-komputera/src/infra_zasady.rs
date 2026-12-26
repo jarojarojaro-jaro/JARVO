@@ -56,7 +56,7 @@ pub const ODCZYT: &[&str] = &[
     "wait_for",
 ];
 
-pub const SESJA: &[&str] = &[
+pub(crate) const SESJA: &[&str] = &[
     "start_session",
     "end_session",
     "escalate_session",
@@ -97,7 +97,7 @@ pub const SESJA_BEZ_EKRANU: &[&str] = &[
 ];
 
 /// Czytają to, co jest na ekranie: drzewo, zrzut, karty z adresami, tekst strony.
-pub const ODCZYT_EKRANU: &[&str] = &[
+pub(crate) const ODCZYT_EKRANU: &[&str] = &[
     "list_windows",
     "get_window_state",
     "verify_state",
@@ -108,10 +108,10 @@ pub const ODCZYT_EKRANU: &[&str] = &[
 ];
 
 /// Odmowy, po których agent czeka i próbuje znowu (nie szuka innej drogi).
-pub const CZEKAJ: &[&str] = &["zajete", "limit"];
+pub(crate) const CZEKAJ: &[&str] = &["zajete", "limit"];
 /// Odmowy, po których agent najpierw patrzy na stronę od nowa (next_step fresh_state).
-pub const OD_NOWA: &[&str] = &["ekran_zmieniony", "cudze_okno"];
-pub const KLUCZE_KONFIGURACJI: &[&str] = &["capture_scope", "capture_mode", "max_image_dimension"];
+pub(crate) const OD_NOWA: &[&str] = &["ekran_zmieniony", "cudze_okno"];
+pub(crate) const KLUCZE_KONFIGURACJI: &[&str] = &["capture_scope", "capture_mode", "max_image_dimension"];
 
 pub const PROGRAM_PRZEGLADARKI: &str = "/usr/lib/chromium/chromium";
 
@@ -130,13 +130,13 @@ pub const ROLE_DZIALANIA: &[&str] = &[
 ];
 pub const ROLE_HASLA: &[&str] = &["password text"];
 
-pub const KATEGORIE: &[&str] = &["platnosc"];
-pub const OPIS_KATEGORII: &[(&str, &str)] = &[("platnosc", "płatność, zakup, subskrypcja, darowizna, karta")];
+pub(crate) const KATEGORIE: &[&str] = &["platnosc"];
+pub(crate) const OPIS_KATEGORII: &[(&str, &str)] = &[("platnosc", "płatność, zakup, subskrypcja, darowizna, karta")];
 
 pub const ZNACZNIK: &str = "[ukryte przez Komputer Jarva]";
 
 pub const KLAWISZE_ENTER: &[&str] = &["return", "enter", "kp_enter", "iso_enter", "\n", "\r"];
-pub const SKROTY_ZAKAZANE: &[&[&str]] = &[
+pub(crate) const SKROTY_ZAKAZANE: &[&[&str]] = &[
     &["ctrl", "shift", "i"],
     &["ctrl", "shift", "j"],
     &["ctrl", "shift", "c"],
@@ -145,7 +145,7 @@ pub const SKROTY_ZAKAZANE: &[&[&str]] = &[
     &["ctrl", "shift", "o"],
     &["alt", "f2"],
 ];
-pub const MODYFIKATORY: &[(&str, &str)] = &[
+pub(crate) const MODYFIKATORY: &[(&str, &str)] = &[
     ("control", "ctrl"),
     ("ctl", "ctrl"),
     ("ctrl", "ctrl"),
@@ -168,8 +168,8 @@ pub const MODYFIKATORY: &[(&str, &str)] = &[
     ("meta_l", "super"),
     ("meta_r", "super"),
 ];
-pub const MODY: &[&str] = &["ctrl", "shift", "alt", "super"];
-pub const ALT_DOZWOLONE: &[&str] = &[
+pub(crate) const MODY: &[&str] = &["ctrl", "shift", "alt", "super"];
+pub(crate) const ALT_DOZWOLONE: &[&str] = &[
     "left",
     "right",
     "up",
@@ -201,10 +201,10 @@ pub const ALT_DOZWOLONE: &[&str] = &[
     "f11",
 ];
 
-pub const WZOR_PRZEGLADARKI: &str = r"^(chromium|chromium[- ]browser|chromium web browser|chromium\.desktop)$";
-pub const WZOR_WRAZLIWE_CALE: &str = r"^\s*(?:allow|allow access|zezw[oó]l|zezw[oó]l na dost[eę]p|grant access)\s*$";
-pub const WZOR_KARTA: &str = r"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])";
-pub const WZOR_ADRES_ZAKAZANY: &str = r"\b(?:javascript|vbscript|data|file|chrome|devtools|view-source)\s*:";
+pub(crate) const WZOR_PRZEGLADARKI: &str = r"^(chromium|chromium[- ]browser|chromium web browser|chromium\.desktop)$";
+pub(crate) const WZOR_WRAZLIWE_CALE: &str = r"^\s*(?:allow|allow access|zezw[oó]l|zezw[oó]l na dost[eę]p|grant access)\s*$";
+pub(crate) const WZOR_KARTA: &str = r"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])";
+pub(crate) const WZOR_ADRES_ZAKAZANY: &str = r"\b(?:javascript|vbscript|data|file|chrome|devtools|view-source)\s*:";
 
 const PLATNOSC: &[&str] = &[
     r"kup(?:uj[eę])?",
@@ -292,7 +292,7 @@ const POLE_PLATNOSCI_WZORY: &[&str] = &[
     r"kod (?:bezpiecze[nń]stwa|cvv|cvc|blik)",
 ];
 
-pub const GDZIE_WLASCICIEL: &str = "Okno Komputera Jarva (przeglądarka) jest na komputerze, na którym działa Jarvo: \
+pub(crate) const GDZIE_WLASCICIEL: &str = "Okno Komputera Jarva (przeglądarka) jest na komputerze, na którym działa Jarvo: \
     właściciel robi ten krok sam w tym oknie (z daleka: „Przejmij” w podglądzie Komputera w panelu) i oddaje ekran";
 
 pub const INSTRUKCJE: &str = "\n\nKomputer Jarva (twarde zasady, sprawdzane przy każdym wywołaniu): logujesz się, \
@@ -380,15 +380,15 @@ pub fn wzor_sekretow() -> String {
     WZORY_SEKRETOW.join("|")
 }
 
-pub fn wzor_platnosci() -> String {
+pub(crate) fn wzor_platnosci() -> String {
     wzor_wzorcow(PLATNOSC)
 }
 
-pub fn wzor_pola_platnosci() -> String {
+pub(crate) fn wzor_pola_platnosci() -> String {
     wzor_wzorcow(POLE_PLATNOSCI_WZORY)
 }
 
-pub fn wzor_wrazliwe() -> String {
+pub(crate) fn wzor_wrazliwe() -> String {
     let mut wzory = Vec::new();
     wzory.extend_from_slice(PLATNOSC);
     wzory.extend_from_slice(LOGOWANIE);
@@ -418,7 +418,7 @@ pub fn dostepne() -> Vec<&'static str> {
     unia(&[ODCZYT, SESJA, DZIALANIA])
 }
 
-pub fn zmiany_ekranu() -> Vec<&'static str> {
+pub(crate) fn zmiany_ekranu() -> Vec<&'static str> {
     let mut wynik: Vec<&'static str> = DZIALANIA.to_vec();
     for element in roznica(SESJA, SESJA_BEZ_EKRANU) {
         if !wynik.contains(&element) {
@@ -452,7 +452,7 @@ pub fn widok() -> Vec<&'static str> {
     wynik
 }
 
-pub fn klawisze_aktywujace() -> Vec<&'static str> {
+pub(crate) fn klawisze_aktywujace() -> Vec<&'static str> {
     let mut wynik = KLAWISZE_ENTER.to_vec();
     for element in ["space", "kp_space", " "] {
         if !wynik.contains(&element) {
@@ -462,7 +462,7 @@ pub fn klawisze_aktywujace() -> Vec<&'static str> {
     wynik
 }
 
-pub fn alt_dozwolone() -> Vec<&'static str> {
+pub(crate) fn alt_dozwolone() -> Vec<&'static str> {
     ALT_DOZWOLONE.to_vec()
 }
 
@@ -686,7 +686,7 @@ pub fn wieloliniowe(el: Option<&Value>) -> bool {
         || (stany.contains("editable") && !tag.is_empty() && tag != "input")
 }
 
-pub fn w_formularzu(el: Option<&Value>) -> Option<bool> {
+pub(crate) fn w_formularzu(el: Option<&Value>) -> Option<bool> {
     let el = el?;
     if !prawdziwa(el) || czy_prawda(pole(el, "formularz_nieznany")) {
         return None;
@@ -931,7 +931,7 @@ impl ZgodyStan {
         }
     }
 
-    pub fn brak<K: Kontekst>(&mut self, kategorie: &[&str], ctx: &K) -> Result<Option<String>, K::Blad> {
+    pub(crate) fn brak<K: Kontekst>(&mut self, kategorie: &[&str], ctx: &K) -> Result<Option<String>, K::Blad> {
         for kategoria in kategorie {
             if !self.ma(kategoria, ctx)? {
                 return Ok(Some((*kategoria).to_owned()));
@@ -956,7 +956,7 @@ pub trait Kontekst {
     fn z_bledu(blad: Blad) -> Self::Blad;
 }
 
-pub trait ZgodyApi {
+pub(crate) trait ZgodyApi {
     type Blad;
 
     fn ma(&mut self, kategoria: &str) -> Result<bool, Self::Blad>;
@@ -965,7 +965,7 @@ pub trait ZgodyApi {
 
 /// Widok na stan zgód i kontekst dla funkcji przyjmujących `Zgody` z Pythona.
 #[derive(Debug)]
-pub struct Zgody<'a, K: Kontekst> {
+pub(crate) struct Zgody<'a, K: Kontekst> {
     pub stan: &'a mut ZgodyStan,
     pub ctx: &'a K,
 }
@@ -1249,7 +1249,7 @@ fn sprawdz_enter<K: Kontekst>(
 }
 
 /// `formularz_wrazliwy(el, z)`: Enter w polu formularza wysyła formularz.
-pub fn formularz_wrazliwy<Z: ZgodyApi>(el: Option<&Value>, z: &mut Z) -> Result<Option<(String, String)>, Z::Blad> {
+pub(crate) fn formularz_wrazliwy<Z: ZgodyApi>(el: Option<&Value>, z: &mut Z) -> Result<Option<(String, String)>, Z::Blad> {
     let Some(el) = el else {
         return Ok(None);
     };

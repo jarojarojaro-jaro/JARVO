@@ -4,7 +4,7 @@
 //! rust/jarvo-logika-wiedzy/src/mozg_sesji.rs, jarvo/silniki, rust/jarvo-narzedzia-inne/src/straz_omp.rs, rust/jarvo-logika-instalacji/src/paczka.rs) są wołani przez interfejs zwrotny
 //! `Swiat`, który wiązanie PyO3 podłącza do prawdziwych modułów Pythona.
 
-pub use crate::jedna_tura::{SIGKILL, SIGTERM};
+pub(crate) use crate::jedna_tura::{SIGKILL, SIGTERM};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -30,28 +30,28 @@ use jarvo_fundament::system;
 use jarvo_fundament::system::py_strip as strip_py;
 use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 
-pub const NA_RAZ: usize = 6;
+pub(crate) const NA_RAZ: usize = 6;
 pub const BEZCZYNNA_S: f64 = 300.0;
 /// Po `bezczynna_s` proces omp zostaje w gotowości najwyżej tyle: start dużej sesji trwa kilkanaście sekund, a jej
 /// spoczynek kosztuje tylko pamięć (24.12: Kernel 1,1 GB, Operator 2,3 GB, po 1% rdzenia).
-pub const CZUWANIE_S: f64 = 24.0 * 3600.0;
-pub const CZUWANIE_SPRAWDZ_S: f64 = 60.0;
+pub(crate) const CZUWANIE_S: f64 = 24.0 * 3600.0;
+pub(crate) const CZUWANIE_SPRAWDZ_S: f64 = 60.0;
 /// Pamięć, która musi zostać wolna, żeby proces mógł czekać: część całej i tyle bajtów.
 const CZUWANIE_WOLNE: f64 = 0.25;
 const CZUWANIE_WOLNE_B: u64 = 4 << 30;
 /// Prośba panelu o proces na zapas (właściciel otworzył rozmowę albo zaczął pisać); starsza już nic nie znaczy.
-pub const PRZYGOTUJ_WAZNE_S: f64 = 120.0;
+pub(crate) const PRZYGOTUJ_WAZNE_S: f64 = 120.0;
 pub const PODAGENCI_RUCH_S: f64 = 3.0 * 3600.0;
-pub const PODAGENCI_PO_KONCU_S: f64 = 60.0;
+pub(crate) const PODAGENCI_PO_KONCU_S: f64 = 60.0;
 pub const PODAGENCI_SPRAWDZ_S: f64 = 60.0;
-pub const TIK_S: f64 = 0.25;
-pub const SCALANIE_S: f64 = 0.05;
-pub const WYJSCIE_S: f64 = 0.3;
-pub const ZATRZYMAJ_S: f64 = 5.0;
-pub const ZATRZYMAJ_FORCE_S: f64 = 8.0;
-pub const PRZERWANIA_PONOW: i64 = 1;
+pub(crate) const TIK_S: f64 = 0.25;
+pub(crate) const SCALANIE_S: f64 = 0.05;
+pub(crate) const WYJSCIE_S: f64 = 0.3;
+pub(crate) const ZATRZYMAJ_S: f64 = 5.0;
+pub(crate) const ZATRZYMAJ_FORCE_S: f64 = 8.0;
+pub(crate) const PRZERWANIA_PONOW: i64 = 1;
 /// Dopisek, który doszedł do przerwanej tury dawniej, jest już w historii sesji i nie wraca do kolejki.
-pub const DOPISEK_WRACA_S: f64 = 600.0;
+pub(crate) const DOPISEK_WRACA_S: f64 = 600.0;
 /// Zdarzenia sesji omp, które czyta skrzynka (`obsluz` i `zdarzenie`).
 const ZDARZENIA_OMP: [&str; 8] = [
     "agent_start",
@@ -63,59 +63,59 @@ const ZDARZENIA_OMP: [&str; 8] = [
     "tool_execution_start",
     "tool_execution_update",
 ];
-pub const PONOWIENIE: &str = "(System: poprzednia tura z tą wiadomością została przerwana w trakcie pracy: proces omp \
+pub(crate) const PONOWIENIE: &str = "(System: poprzednia tura z tą wiadomością została przerwana w trakcie pracy: proces omp \
 skończył się przed odpowiedzią. Sprawdź w rozmowie i plikach, co już zrobiłeś, i dokończ, zamiast zaczynać od nowa.)";
-pub const OBRAZ_MAKS: i64 = 700_000;
-pub const MIME: [(&str, &str); 4] = [
+pub(crate) const OBRAZ_MAKS: i64 = 700_000;
+pub(crate) const MIME: [(&str, &str); 4] = [
     (".jpg", "image/jpeg"),
     (".jpeg", "image/jpeg"),
     (".png", "image/png"),
     (".webp", "image/webp"),
 ];
-pub const DIALOGI: [&str; 5] = ["select", "confirm", "input", "editor", "ask"];
-pub const URL_WZOR: &str = r#"https?://[^\s<>"')\]]+"#;
-pub const POTWIERDZENIA: &str = "Zasada potwierdzeń: pracę robisz do końca bez pytania, także wdrożenie i restart. \
+pub(crate) const DIALOGI: [&str; 5] = ["select", "confirm", "input", "editor", "ask"];
+pub(crate) const URL_WZOR: &str = r#"https?://[^\s<>"')\]]+"#;
+pub(crate) const POTWIERDZENIA: &str = "Zasada potwierdzeń: pracę robisz do końca bez pytania, także wdrożenie i restart. \
 Zgody właściciela wymaga tylko płatność, publikacja na żywej stronie i rzecz, której nie da się cofnąć (kasowanie danych): \
 plan oddajesz właścicielowi ze znacznikiem [[czeka-na-tak]] na końcu, tę jedną rzecz wykonujesz dopiero po odpowiedzi \
 „tak”, a do tego czasu bierzesz następne otwarte polecenie; turę kończysz, gdy żadnego nie ma.";
-pub const WSTEP_DOPISKU: &str = "Dopisek od właściciela w trakcie Twojej pracy: zanim zrobisz następny krok, napisz mu \
+pub(crate) const WSTEP_DOPISKU: &str = "Dopisek od właściciela w trakcie Twojej pracy: zanim zrobisz następny krok, napisz mu \
 jedno zdanie, co z nim robisz, poleceniem `jarvo oddaj <<'EOF'` (widzi je od razu w panelu), potem zmień plan według \
 dopisku, a odpowiedź na dopisek też oddaj tym poleceniem.";
-pub const WSTEP_AUTOMATU: &str = "Wiadomość automatu w trakcie Twojej pracy, nie od właściciela: uwzględnij ją \
+pub(crate) const WSTEP_AUTOMATU: &str = "Wiadomość automatu w trakcie Twojej pracy, nie od właściciela: uwzględnij ją \
 w planie i pracuj dalej, a do właściciela pisz tylko wtedy, gdy zmienia jego stan albo wymaga jego decyzji.";
-pub const LIMIT_RE: &str = r"rate_limit_error|exceed your account's rate limit|usage limit|\b429\b";
-pub const PONOW_RE: &str = r"retry-after-ms=(\d+)";
-pub const LIMIT_DOMYSLNIE_S: f64 = 1800.0;
+pub(crate) const LIMIT_RE: &str = r"rate_limit_error|exceed your account's rate limit|usage limit|\b429\b";
+pub(crate) const PONOW_RE: &str = r"retry-after-ms=(\d+)";
+pub(crate) const LIMIT_DOMYSLNIE_S: f64 = 1800.0;
 pub const LIMIT_ZAPAS_S: f64 = 60.0;
-pub const LIMIT_OSTRZEZ: f64 = 0.90;
-pub const LIMIT_OSTRZEZ_TYDZIEN: f64 = 0.98;
-pub const UZYCIE_S: f64 = 240.0;
-pub const SPRAWDZ_LIMIT_S: f64 = 60.0;
-pub const OSTRZEZENIE_LIMITU: &str = "(System: limit konta {dostawca} zużyty w {procent}% ({okno}), odnowienie {godz}) \
+pub(crate) const LIMIT_OSTRZEZ: f64 = 0.90;
+pub(crate) const LIMIT_OSTRZEZ_TYDZIEN: f64 = 0.98;
+pub(crate) const UZYCIE_S: f64 = 240.0;
+pub(crate) const SPRAWDZ_LIMIT_S: f64 = 60.0;
+pub(crate) const OSTRZEZENIE_LIMITU: &str = "(System: limit konta {dostawca} zużyty w {procent}% ({okno}), odnowienie {godz}) \
 Limit się kończy. Zabezpiecz pracę teraz: zapisz w pliku stanu, co trwa i jak to wznowić (zadania na GPU, podagenci, \
 pliki wyników), zadania w tle zostaw tak, żeby dokończyły się bez Ciebie, albo zatrzymaj je czysto, nie startuj \
 nowych podagentów i zakończ turę krótkim raportem. Po odnowieniu limitu skrzynka sama wznowi pracę.";
-pub const WZNOWIENIE_LIMITU: &str = "Próba wznowienia po limicie konta ({godz}). Sprawdź stan zadań w tle (GPU, \
+pub(crate) const WZNOWIENIE_LIMITU: &str = "Próba wznowienia po limicie konta ({godz}). Sprawdź stan zadań w tle (GPU, \
 podagenci, pliki stanu), dokończ przerwaną pracę i odpowiedz na wiadomości, które czekały.";
-pub const WZNOWIENIE_MODEL: &str = "Właściciel zmienił model sesji po limicie poprzedniego ({godz}). Sprawdź stan \
+pub(crate) const WZNOWIENIE_MODEL: &str = "Właściciel zmienił model sesji po limicie poprzedniego ({godz}). Sprawdź stan \
 zadań w tle (GPU, podagenci, pliki stanu), dokończ przerwaną pracę i odpowiedz na wiadomości, które czekały.";
-pub const ZNACZNIK_ODDAJ: &str = "[[oddaj]]";
-pub const ODDAWANIE: &str = "Każdą skończoną sprawę i każdą odpowiedź właścicielowi w trakcie pracy oddaj od razu \
+pub(crate) const ZNACZNIK_ODDAJ: &str = "[[oddaj]]";
+pub(crate) const ODDAWANIE: &str = "Każdą skończoną sprawę i każdą odpowiedź właścicielowi w trakcie pracy oddaj od razu \
 poleceniem `jarvo oddaj <<'EOF'` z tekstem dla niego i linią `EOF` na końcu: wiadomość idzie do właściciela w tej \
 chwili, a Ty pracujesz dalej; sam tekst między narzędziami do niego nie dochodzi. Tekst idzie do niego dosłownie, \
 więc liczby i nazwy wpisz w treść, bez zmiennych powłoki. Wynik, którym kończysz turę, piszesz raz, jako odpowiedź \
 końcową bez polecenia; odpowiedź końcowa nie powtarza wiadomości już oddanych.";
-pub const NA_START_CO_S: f64 = 12.0 * 3600.0;
-pub const NA_START_ZNAKOW: usize = 8000;
-pub const PLIK_NA_START: &str = "na-start.json";
-pub const PO_KOMPRESJI: &str = "(System: kontekst sesji został właśnie skompresowany, z rozmowy zostało Ci \
+pub(crate) const NA_START_CO_S: f64 = 12.0 * 3600.0;
+pub(crate) const NA_START_ZNAKOW: usize = 8000;
+pub(crate) const PLIK_NA_START: &str = "na-start.json";
+pub(crate) const PO_KOMPRESJI: &str = "(System: kontekst sesji został właśnie skompresowany, z rozmowy zostało Ci \
 streszczenie.) Niżej aktualny stan: przeczytaj go, zanim zrobisz następny krok, i pracuj dalej nad tym samym zadaniem.";
-pub const PLIK_LICZNIKA: &str = "licznik.json";
-pub const PLIK_ZATRZYMAJ: &str = "zatrzymaj";
-pub const PLIK_ZWOLNIJ: &str = "zwolnij";
-pub const PLIK_PRZYGOTUJ: &str = "przygotuj";
-pub const PLIK_OBCYCH: &str = "obce.jsonl";
-pub const PLIK_MODELU: &str = "model.json";
+pub(crate) const PLIK_LICZNIKA: &str = "licznik.json";
+pub(crate) const PLIK_ZATRZYMAJ: &str = "zatrzymaj";
+pub(crate) const PLIK_ZWOLNIJ: &str = "zwolnij";
+pub(crate) const PLIK_PRZYGOTUJ: &str = "przygotuj";
+pub(crate) const PLIK_OBCYCH: &str = "obce.jsonl";
+pub(crate) const PLIK_MODELU: &str = "model.json";
 static LIMIT_RE_RX: LazyLock<FancyRegex> =
     LazyLock::new(|| FancyRegex::new(&wzor_py_granice(LIMIT_RE)).expect("wzór limitu"));
 static PONOW_RE_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(PONOW_RE).expect("wzór retry-after"));
@@ -425,7 +425,7 @@ fn _tys(n: i64) -> String {
     py_int_to_string(n)
 }
 
-pub fn _liczba(v: &Value) -> i64 {
+pub(crate) fn _liczba(v: &Value) -> i64 {
     match v {
         Value::Bool(_) | Value::Null | Value::String(_) | Value::Array(_) | Value::Object(_) => 0,
         Value::Number(n) => n
@@ -436,7 +436,7 @@ pub fn _liczba(v: &Value) -> i64 {
     }
 }
 
-pub fn _tekst(m: &Value) -> String {
+pub(crate) fn _tekst(m: &Value) -> String {
     let mut wynik = String::new();
     if let Some(Value::Array(contents)) = get(m, "content") {
         for c in contents {
@@ -455,7 +455,7 @@ pub fn _tekst(m: &Value) -> String {
     strip_py(&wynik).to_owned()
 }
 
-pub fn _tekst_wyniku(r: &Value) -> String {
+pub(crate) fn _tekst_wyniku(r: &Value) -> String {
     match r {
         Value::String(s) => s.clone(),
         Value::Object(_) => _tekst(r),
@@ -1898,7 +1898,7 @@ fn uzycie_konta_core<W: Swiat>(
 }
 
 #[derive(Debug, Clone)]
-pub struct Okno {
+pub(crate) struct Okno {
     pub etykieta: String,
     pub procent: f64,
     pub reset: Option<f64>,
@@ -2554,7 +2554,7 @@ pub struct Blokady {
 }
 
 impl Blokady {
-    pub fn zwolnij(&mut self) {
+    pub(crate) fn zwolnij(&mut self) {
         self.pliki.clear();
     }
 }
@@ -3759,7 +3759,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         self.stan.lock().unwrap_or_else(|e| e.into_inner()).model.clone()
     }
 
-    pub fn proces(&self, sw: &W, _ja: &W::Obiekt, tura: bool) -> Result<W::Obiekt, W::Blad> {
+    pub(crate) fn proces(&self, sw: &W, _ja: &W::Obiekt, tura: bool) -> Result<W::Obiekt, W::Blad> {
         let w = self.w.clone();
         if let Some(rpc) = self.rpc_klon() {
             let nazwa = attr_opt_string(sw, &rpc, "nazwa")?.unwrap_or_else(|| "omp".into());
@@ -3843,7 +3843,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(rpc)
     }
 
-    pub fn zastosuj_opcje(&self, sw: &W) -> Result<(), W::Blad> {
+    pub(crate) fn zastosuj_opcje(&self, sw: &W) -> Result<(), W::Blad> {
         let w = self.w.clone();
         let Some(rpc) = self.rpc_klon() else {
             return Ok(());
@@ -3893,7 +3893,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn zamknij_proces(&self, sw: &W, szybko: bool, dlaczego: &str) -> Result<(), W::Blad> {
+    pub(crate) fn zamknij_proces(&self, sw: &W, szybko: bool, dlaczego: &str) -> Result<(), W::Blad> {
         if let Some(rpc) = self.rpc_klon() {
             sw.wywolaj_metode(&rpc, "zamknij", vec![arg_v(Value::Bool(szybko)), arg_s(dlaczego)], None)?;
             {
@@ -3926,7 +3926,7 @@ impl<W: Swiat> SesjaRdzen<W> {
     }
 
     /// Prośba panelu `przygotuj`: proces omp wstaje, zanim właściciel wyśle wiadomość. `true`, gdy proces czeka.
-    pub fn przygotuj(&self, sw: &W, ja: &W::Obiekt) -> Result<bool, W::Blad> {
+    pub(crate) fn przygotuj(&self, sw: &W, ja: &W::Obiekt) -> Result<bool, W::Blad> {
         if !prosba_przygotuj(sw, &self.w)? {
             return Ok(false);
         }
@@ -3948,7 +3948,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(true)
     }
 
-    pub fn licz(&self, sw: &W) -> Result<(), W::Blad> {
+    pub(crate) fn licz(&self, sw: &W) -> Result<(), W::Blad> {
         let Some(rpc) = self.rpc_klon() else {
             return Ok(());
         };
@@ -3969,7 +3969,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn krok(&self, sw: &W, ja: &W::Obiekt, czas: f64) -> Result<(), W::Blad> {
+    pub(crate) fn krok(&self, sw: &W, ja: &W::Obiekt, czas: f64) -> Result<(), W::Blad> {
         let Some(rpc) = self.rpc_klon() else {
             return Ok(());
         };
@@ -3980,7 +3980,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn obsluz(&self, sw: &W, ja: &W::Obiekt, e: Value) -> Result<(), W::Blad> {
+    pub(crate) fn obsluz(&self, sw: &W, ja: &W::Obiekt, e: Value) -> Result<(), W::Blad> {
         let typ = get(&e, "type").and_then(Value::as_str).unwrap_or("").to_owned();
         if typ == "koniec_procesu" {
             let rpc = {
@@ -4185,7 +4185,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn zapisz_licznik(&self, sw: &W, dane: &Value) -> Result<(), W::Blad> {
+    pub(crate) fn zapisz_licznik(&self, sw: &W, dane: &Value) -> Result<(), W::Blad> {
         let tokeny = get(dane, "tokens")
             .filter(|v| v.is_object())
             .cloned()
@@ -4311,7 +4311,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         })
     }
 
-    pub fn komendy_z_plikow(&self, sw: &W, ja: &W::Obiekt) -> Result<(), W::Blad> {
+    pub(crate) fn komendy_z_plikow(&self, sw: &W, ja: &W::Obiekt) -> Result<(), W::Blad> {
         let w = self.w.clone();
         let w_toku: Vec<String> = {
             let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -4381,7 +4381,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn komenda_odpowiedz(&self, sw: &W, e: &Value) -> Result<(), W::Blad> {
+    pub(crate) fn komenda_odpowiedz(&self, sw: &W, e: &Value) -> Result<(), W::Blad> {
         let id = get(e, "id").map(tekst_pythona).unwrap_or_default();
         let k = {
             let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -4457,7 +4457,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn komenda_koniec(
+    pub(crate) fn komenda_koniec(
         &self,
         sw: &W,
         k: &Komenda,
@@ -4532,7 +4532,7 @@ fn dopiski_z_wartosci(v: &Value) -> Vec<Dopisek> {
 }
 
 impl<W: Swiat> SesjaRdzen<W> {
-    pub fn tura_z(
+    pub(crate) fn tura_z(
         &self,
         sw: &W,
         ja: &W::Obiekt,
@@ -4599,7 +4599,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn silnik_tury(&self, sw: &W) -> Result<String, W::Blad> {
+    pub(crate) fn silnik_tury(&self, sw: &W) -> Result<String, W::Blad> {
         let st = rdzen_silnik_skrzynki(sw, &self.w)?;
         let nazwa = str_or(get(&st, "silnik"), "omp");
         if nazwa == "omp" || !silniki_ma(sw, &nazwa)? {
@@ -4619,7 +4619,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(nazwa)
     }
 
-    pub fn tura_obca(
+    pub(crate) fn tura_obca(
         &self,
         sw: &W,
         ja: &W::Obiekt,
@@ -4702,7 +4702,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn po_turze_silnika(
+    pub(crate) fn po_turze_silnika(
         &self,
         sw: &W,
         t: &W::Obiekt,
@@ -4789,7 +4789,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn prowadz(&self, sw: &W, ja: &W::Obiekt, t: &W::Obiekt) -> Result<(), W::Blad> {
+    pub(crate) fn prowadz(&self, sw: &W, ja: &W::Obiekt, t: &W::Obiekt) -> Result<(), W::Blad> {
         let w = self.w.clone();
         let start = sw.teraz();
         let rez = (|| -> Result<bool, W::Blad> {
@@ -4874,7 +4874,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn straz_limitu(&self, sw: &W, _ja: &W::Obiekt, t: &W::Obiekt) -> Result<(), W::Blad> {
+    pub(crate) fn straz_limitu(&self, sw: &W, _ja: &W::Obiekt, t: &W::Obiekt) -> Result<(), W::Blad> {
         let teraz = sw.teraz();
         let (limit_spr, ostrzezono, model_stanu, rpc) = {
             let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -4963,7 +4963,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         )
     }
 
-    pub fn wznow_po_ostrzezeniu(&self, sw: &W) -> Result<(), W::Blad> {
+    pub(crate) fn wznow_po_ostrzezeniu(&self, sw: &W) -> Result<(), W::Blad> {
         let stan = rdzen_czytaj_stan(sw, &self.w)?;
         let o = get(&stan, "wznow_o").cloned();
         if let Some(o) = o
@@ -4996,7 +4996,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn wiadomosc_wznowienia(&self, sw: &W, tekst: Option<&str>) -> Result<(), W::Blad> {
+    pub(crate) fn wiadomosc_wznowienia(&self, sw: &W, tekst: Option<&str>) -> Result<(), W::Blad> {
         let w = self.w.clone();
         let nowe = w_nowe(sw, &w)?;
         let mut kandydaci: Vec<PathBuf> = Vec::new();
@@ -5034,7 +5034,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         zapisz_json_atomowo(sw, &plik, zapis)
     }
 
-    pub fn na_limicie(
+    pub(crate) fn na_limicie(
         &self,
         sw: &W,
         t: &W::Obiekt,
@@ -5092,7 +5092,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         )
     }
 
-    pub fn model_z_licznika(&self, sw: &W) -> Result<String, W::Blad> {
+    pub(crate) fn model_z_licznika(&self, sw: &W) -> Result<String, W::Blad> {
         let plik = w_skrzynka(sw, &self.w)?.join(PLIK_LICZNIKA);
         let Ok(dane) = fs::read(&plik) else {
             return Ok(String::new());
@@ -5211,7 +5211,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         )
     }
 
-    pub fn po_turze(&self, sw: &W, ja: &W::Obiekt, t: &W::Obiekt, ok: bool, sekundy: i64) -> Result<(), W::Blad> {
+    pub(crate) fn po_turze(&self, sw: &W, ja: &W::Obiekt, t: &W::Obiekt, ok: bool, sekundy: i64) -> Result<(), W::Blad> {
         let w = self.w.clone();
         let t_id = attr_string(sw, t, "id")?;
         let pominiete = vec_strings(&sw.atrybut(t, "pominiete")?);
@@ -5405,7 +5405,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         Ok(())
     }
 
-    pub fn zwolnij(&self, sw: &W) -> Result<bool, W::Blad> {
+    pub(crate) fn zwolnij(&self, sw: &W) -> Result<bool, W::Blad> {
         let p = w_skrzynka(sw, &self.w)?.join(PLIK_ZWOLNIJ);
         let dane = match fs::read(&p) {
             Ok(d) => d,
@@ -5772,7 +5772,7 @@ fn wiadomosc_automatu(m: &Value) -> bool {
         .is_some_and(|(naglowek, _)| naglowek.chars().count() <= 80 && naglowek.contains(", nie "))
 }
 
-pub fn dopisek<W: Swiat>(sw: &W, w: &W::Obiekt, m: &Value) -> Result<(String, Vec<String>), W::Blad> {
+pub(crate) fn dopisek<W: Swiat>(sw: &W, w: &W::Obiekt, m: &Value) -> Result<(String, Vec<String>), W::Blad> {
     let mut linki = Vec::new();
     let (b, obrazy) = blok(sw, w, m, 1, 1, &mut linki)?;
     let automat = wiadomosc_automatu(m);
@@ -5890,7 +5890,7 @@ fn straz<W: Swiat>(sw: &W, w: &W::Obiekt, sieroty: bool, wypisz: bool) -> Result
     Ok(wynik)
 }
 
-pub fn stan_strazy<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<Value, W::Blad> {
+pub(crate) fn stan_strazy<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<Value, W::Blad> {
     let plik = rdzen_plik_sesji(sw, w)?;
     let procesy = straz_procesy_sesji(sw, &w_sesja(sw, w)?, None, Some(&w_sesje(sw, w)?))?;
     let koniec = match plik {
@@ -5908,7 +5908,7 @@ pub fn stan_strazy<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<Value, W::Blad> {
     ]))
 }
 
-pub fn przed_restartem<W: Swiat>(sw: &W, u: &Uklad, czekaj_s: f64) -> Result<i32, W::Blad> {
+pub(crate) fn przed_restartem<W: Swiat>(sw: &W, u: &Uklad, czekaj_s: f64) -> Result<i32, W::Blad> {
     let mut ostatnio = 0.0f64;
     loop {
         let apt = straz_apt_pracuje(sw)?;
@@ -6130,7 +6130,7 @@ fn zajeta_core<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
     Ok(0)
 }
 
-pub fn skrzynka<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
+pub(crate) fn skrzynka<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
     w_katalogi(sw, w)?;
     let stan = rdzen_czytaj_stan(sw, w)?;
     let wznow = get(&stan, "wznow_o")
@@ -6277,7 +6277,7 @@ pub fn uruchom_skrzynke_w_tle<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&P
     sw.uruchom_skrzynke_tlo(&argv, &repo)
 }
 
-pub fn mozg_terminalu<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&Path>) -> Result<(Vec<String>, Value), W::Blad> {
+pub(crate) fn mozg_terminalu<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&Path>) -> Result<(Vec<String>, Value), W::Blad> {
     let repo = sw.repo_root()?;
     let rozszerzenie = repo.join("jarvo").join("omp").join("mozg_sesji.ts");
     if !w_wiedza(sw, w)? || !rozszerzenie.is_file() {
@@ -6298,7 +6298,7 @@ pub fn mozg_terminalu<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&Path>) ->
     Ok((vec!["-e".into(), rozszerzenie.to_string_lossy().into_owned()], env))
 }
 
-pub fn terminal<W: Swiat>(
+pub(crate) fn terminal<W: Swiat>(
     sw: &W,
     w: &W::Obiekt,
     reszta: &[String],
@@ -6405,7 +6405,7 @@ pub fn terminal<W: Swiat>(
     Ok(kod)
 }
 
-pub fn wpis<W: Swiat>(sw: &W, u: &Uklad, klucz: &str) -> Result<Option<W::Obiekt>, W::Blad> {
+pub(crate) fn wpis<W: Swiat>(sw: &W, u: &Uklad, klucz: &str) -> Result<Option<W::Obiekt>, W::Blad> {
     let klucz_norm = strip_py(klucz).to_lowercase();
     let wpisy = sw.wpisy_obiekty(&u.dane)?;
     let znaleziony = wpisy.into_iter().find(|(k, _)| k == &klucz_norm).map(|(_, w)| w);
@@ -6425,7 +6425,7 @@ pub fn wpis<W: Swiat>(sw: &W, u: &Uklad, klucz: &str) -> Result<Option<W::Obiekt
     Ok(Some(w))
 }
 
-pub fn wiadomosci_terminalu<W: Swiat>(sw: &W, teksty: &[Value]) -> Result<Value, W::Blad> {
+pub(crate) fn wiadomosci_terminalu<W: Swiat>(sw: &W, teksty: &[Value]) -> Result<Value, W::Blad> {
     let czas = format_pelny(sw.teraz());
     let mut wynik = Vec::new();
     for t in teksty {
@@ -6439,7 +6439,7 @@ pub fn wiadomosci_terminalu<W: Swiat>(sw: &W, teksty: &[Value]) -> Result<Value,
     Ok(Value::Array(wynik))
 }
 
-pub fn kod_nieaktualny(plik: &Path) -> bool {
+pub(crate) fn kod_nieaktualny(plik: &Path) -> bool {
     let Ok(resolved) = system::realpath(plik.as_os_str()) else {
         return false;
     };
@@ -6468,7 +6468,7 @@ fn kod_nieaktualny_core<W: Swiat>(sw: &W) -> Result<bool, W::Blad> {
     Ok(kod_nieaktualny(&plik))
 }
 
-pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> Result<i32, W::Blad> {
+pub(crate) fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> Result<i32, W::Blad> {
     let co = reszta.first().map(String::as_str).unwrap_or("stan");
     if co == "tozsamosc" {
         let p = mozg_tozsamosc(sw, w)?;
@@ -6564,7 +6564,7 @@ pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> R
     Ok(0)
 }
 
-pub fn polecenie_silnika<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> Result<i32, W::Blad> {
+pub(crate) fn polecenie_silnika<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> Result<i32, W::Blad> {
     if reszta.is_empty() {
         let st = rdzen_silnik_skrzynki(sw, w)?;
         sw.pisz_linie(&dumps(&st, false, false, None))?;

@@ -86,7 +86,6 @@ fn mtime_ns(meta: &fs::Metadata) -> i128 {
 
 /// Wiersz tabeli `pliki` (metadane notatki w indeksie).
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct WierszPliku {
     pub sciezka: String,
     pub tytul: String,
@@ -103,7 +102,6 @@ pub struct WierszPliku {
 
 /// Wiersz tabeli `linki`.
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct WierszLinku {
     pub z: String,
     pub do_: String,

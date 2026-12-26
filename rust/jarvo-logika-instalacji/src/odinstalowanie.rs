@@ -28,26 +28,26 @@ use jarvo_fundament::json::dodaj_utf8;
 use jarvo_fundament::json::{kody_z_napisu, napis_z_kodow, prawdziwa, tekst_pythona};
 use jarvo_fundament::otoczenie::{Bez, Otoczenie as OtoczenieRdzenia, Proces as OtoczenieProcesu};
 use jarvo_fundament::sciezki::{self, Uklad};
-pub use jarvo_fundament::sciezki::{LINUX, MACOS, WINDOWS};
+pub(crate) use jarvo_fundament::sciezki::{LINUX, MACOS, WINDOWS};
 use jarvo_fundament::system;
 use jarvo_fundament::{limit_czasu, proces, sen_z_przerwaniem};
 
-pub const KLUCZ_APLIKACJI: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
-pub const KLUCZ_RUNONCE: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
-pub const NAZWA_APLIKACJI: &str = "Jarvo";
-pub const MAGAZYN_KLUCZA: &str = "jarvo-github";
-pub const CZAS_SPRZATANIA: i64 = 60;
+pub(crate) const KLUCZ_APLIKACJI: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+pub(crate) const KLUCZ_RUNONCE: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
+pub(crate) const NAZWA_APLIKACJI: &str = "Jarvo";
+pub(crate) const MAGAZYN_KLUCZA: &str = "jarvo-github";
+pub(crate) const CZAS_SPRZATANIA: i64 = 60;
 pub const CZAS_KONCA: f64 = 10.0;
-pub const ZNACZNIKI_INSTALACJI: [(&str, &str); 4] = [
+pub(crate) const ZNACZNIKI_INSTALACJI: [(&str, &str); 4] = [
     ("program", "current.json"),
     ("stan", "narzedzia.json"),
     ("stan", "zmiany-hosta.jsonl"),
     ("stan", "nadzorca.json"),
 ];
-pub const TAK: [&str; 4] = ["t", "tak", "y", "yes"];
-pub const FLAGA_LINKU: u32 = 0x400;
-pub const APOSTROFY: [char; 5] = ['\'', '‘', '’', '‚', '‛'];
-pub const CUDZYSLOW: &str = "|";
+pub(crate) const TAK: [&str; 4] = ["t", "tak", "y", "yes"];
+pub(crate) const FLAGA_LINKU: u32 = 0x400;
+pub(crate) const APOSTROFY: [char; 5] = ['\'', '‘', '’', '‚', '‛'];
+pub(crate) const CUDZYSLOW: &str = "|";
 
 /// Błąd wywołania Pythona albo sąsiada spoza rdzenia (typ i treść jak wyjątek Pythona).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,7 +138,7 @@ pub struct Proces {
 }
 
 impl Proces {
-    pub fn opis(&self) -> String {
+    pub(crate) fn opis(&self) -> String {
         let nazwa = self
             .program
             .rsplit(['\\', '/'])
@@ -295,7 +295,7 @@ pub fn tekst_sciezki(p: &Path) -> String {
     }
 }
 
-pub fn tekst_z_os(os: &OsStr) -> String {
+pub(crate) fn tekst_z_os(os: &OsStr) -> String {
     tekst_sciezki(Path::new(os))
 }
 
@@ -385,16 +385,16 @@ mod win {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
 
-    pub use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+    pub(crate) use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 
     #[repr(C)]
-    pub struct UnicodeString {
+    pub(crate) struct UnicodeString {
         pub length: u16,
         pub maximum_length: u16,
         pub buffer: *mut u16,
     }
 
-    pub fn szeroki(s: &str) -> Vec<u16> {
+    pub(crate) fn szeroki(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(Some(0)).collect()
     }
 
@@ -414,7 +414,7 @@ mod win {
         ) -> i32;
     }
 
-    pub fn wiersz_polecenia(handle: HANDLE) -> String {
+    pub(crate) fn wiersz_polecenia(handle: HANDLE) -> String {
         let mut dlugosc: u32 = 0;
         // SAFETY: pierwsze wywołanie pyta tylko o rozmiar bufora.
         unsafe {
@@ -441,7 +441,7 @@ mod win {
         super::napis_z_utf16(dane)
     }
 
-    pub fn zamknij(handle: HANDLE) {
+    pub(crate) fn zamknij(handle: HANDLE) {
         if !handle.is_null() {
             // SAFETY: uchwyt otwarty w tym module, zamykany raz.
             unsafe {
@@ -932,7 +932,7 @@ pub fn zakoncz_z(
 }
 
 /// PID-y przodków procesu (rodzic, dziadek…) z jednej migawki; pętla PID-ów użytych ponownie się kończy.
-pub fn przodkowie(pid: i32, lista: &[Proces]) -> HashSet<i32> {
+pub(crate) fn przodkowie(pid: i32, lista: &[Proces]) -> HashSet<i32> {
     let rodzice: HashMap<i32, i32> = lista.iter().map(|p| (p.pid, p.rodzic)).collect();
     let mut wynik = HashSet::new();
     let mut biezacy = rodzice.get(&pid).copied();
@@ -948,7 +948,7 @@ pub fn przodkowie(pid: i32, lista: &[Proces]) -> HashSet<i32> {
 
 // ---------------------------------------------------------------- dopasowanie ścieżek
 
-pub fn postaci(p: &Path) -> Vec<String> {
+pub(crate) fn postaci(p: &Path) -> Vec<String> {
     let mut wynik: HashSet<String> = HashSet::new();
     let abspath = system::abspath(p.as_os_str())
         .map(|x| tekst_sciezki(&x))
@@ -1033,7 +1033,7 @@ fn czy_bezwzgledna(s: &str) -> bool {
 
 /// Czy plik `sciezka` (np. program procesu) leży w `katalog` (także po rozwinięciu krótkiej nazwy 8.3
 /// i dowiązań).
-pub fn w_katalogu(sciezka: &str, katalog: &Path) -> bool {
+pub(crate) fn w_katalogu(sciezka: &str, katalog: &Path) -> bool {
     if sciezka.is_empty() {
         return false;
     }
@@ -1084,7 +1084,7 @@ pub fn uzywaja(katalog: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> Vec<Pr
 
 /// (do zamknięcia, tylko wspominające): procesy z programem w korzeniu i ich potomkowie (rodzic starszy od
 /// dziecka, gdy oba czasy startu znamy) / procesy, które mają korzeń tylko w wierszu polecenia.
-pub fn procesy_jarva(korzen: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> (Vec<Proces>, Vec<Proces>) {
+pub(crate) fn procesy_jarva(korzen: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> (Vec<Proces>, Vec<Proces>) {
     let po_pid: HashMap<i32, &Proces> = lista.iter().map(|p| (p.pid, p)).collect();
     let mut jarva: HashSet<i32> = lista
         .iter()
@@ -1120,7 +1120,7 @@ pub fn procesy_jarva(korzen: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> (
 // ---------------------------------------------------------------- usuwanie plików
 
 /// Windows: ścieżka z przedrostkiem `\\?\` (bez limitu MAX_PATH, np. node_modules w checkoucie Hermesa).
-pub fn dluga(p: &Path) -> String {
+pub(crate) fn dluga(p: &Path) -> String {
     let s = system::abspath(p.as_os_str())
         .map(|x| tekst_sciezki(&x))
         .unwrap_or_else(|_| tekst_sciezki(p));
@@ -1134,7 +1134,7 @@ pub fn dluga(p: &Path) -> String {
     }
 }
 
-pub fn krotka(s: &str) -> String {
+pub(crate) fn krotka(s: &str) -> String {
     if let Some(bez) = s.strip_prefix("\\\\?\\UNC\\") {
         return format!("\\\\{bez}");
     }
@@ -1144,7 +1144,7 @@ pub fn krotka(s: &str) -> String {
     s.to_owned()
 }
 
-pub fn klucz(p: &Path) -> String {
+pub(crate) fn klucz(p: &Path) -> String {
     let dluga_sciezka = dluga(p);
     let skrocona = krotka(&dluga_sciezka);
     let os = os_z_tekstu(&skrocona);
@@ -1347,14 +1347,14 @@ pub fn rozmiar_z(p: &Path, limit: i64) -> i64 {
 // ---------------------------------------------------------------- zaplecze systemowe
 
 /// `str(odp or "").strip().casefold() in TAK`.
-pub fn czy_tak(odp: Option<&str>) -> bool {
+pub(crate) fn czy_tak(odp: Option<&str>) -> bool {
     let tekst = odp.unwrap_or("");
     let skrot = casefold(system::py_strip(tekst));
     TAK.contains(&skrot.as_str())
 }
 
 #[cfg(windows)]
-pub fn cred_windows(usun: bool) -> bool {
+pub(crate) fn cred_windows(usun: bool) -> bool {
     use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredDeleteW, CredFree, CredReadW};
     let cel = win::szeroki(MAGAZYN_KLUCZA);
     if usun {
@@ -1375,11 +1375,11 @@ pub fn cred_windows(usun: bool) -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn cred_windows(_usun: bool) -> bool {
+pub(crate) fn cred_windows(_usun: bool) -> bool {
     false
 }
 
-pub fn magazyn_posix(usun: bool, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, BladOd> {
+pub(crate) fn magazyn_posix(usun: bool, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, BladOd> {
     let argv: Vec<OsString> = if MACOS {
         vec![
             OsString::from("/usr/bin/security"),
@@ -1453,7 +1453,7 @@ pub fn usun_klucz_github_z(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Re
 }
 
 /// Jak usunąć klucz ręcznie (bez wartości klucza).
-pub fn rada_klucza() -> String {
+pub(crate) fn rada_klucza() -> String {
     if WINDOWS {
         format!("cmdkey /delete:{MAGAZYN_KLUCZA} (albo Menedżer poświadczeń > Poświadczenia systemu Windows)")
     } else if MACOS {
@@ -1772,7 +1772,7 @@ pub fn usun_wpis_aplikacji(nazwa: &str) -> Result<(), BladOd> {
 /// Układ, z którym działa instalacja. Procesy floty mają JARVO_ROOT w otoczeniu (rust/jarvo-logika-instalacji/src/srodowisko.rs), a na
 /// Linuksie JARVO_ROOT przenosi logi i cache z katalogów XDG do korzenia (sciezki.uklad). Polecenie jarvo i autostart
 /// podają korzeń tylko wtedy, gdy nie jest domyślny, więc dla domyślnego liczymy układ bez JARVO_ROOT, jak one.
-pub fn uklad_instalacji_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Uklad, BladOd> {
+pub(crate) fn uklad_instalacji_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Uklad, BladOd> {
     if env.get("JARVO_ROOT").is_some_and(prawdziwa) && s.korzen_domyslny(u, env)? {
         let mut bez = env.clone();
         bez.remove("JARVO_ROOT");
@@ -1833,7 +1833,7 @@ fn stara_instalacja_z(
 }
 
 /// Opis wykrytej instalacji WSL lub Docker albo None.
-pub fn stara_instalacja(
+pub(crate) fn stara_instalacja(
     u: &Uklad,
     env: Option<&Map<String, Value>>,
     s: &dyn Sasiedzi,
@@ -1844,7 +1844,7 @@ pub fn stara_instalacja(
 
 /// Inna instalacja Jarva na tym koncie, która korzysta z tego samego magazynu kluczy: stara z WSL albo Dockerem
 /// i instalacja w domyślnym korzeniu, gdy `u` nim nie jest. Opis albo None. Tylko odczyt.
-pub fn inna_instalacja_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Option<String>, BladOd> {
+pub(crate) fn inna_instalacja_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Option<String>, BladOd> {
     if let Some(stara) = stara_instalacja(u, Some(env), s)? {
         return Ok(Some(stara));
     }
@@ -1888,7 +1888,7 @@ fn zly_korzen_z(u: &Uklad, dom: &Path) -> Result<Option<String>, BladOd> {
 }
 
 /// Czy w korzeniu jest instalacja Jarva (current.json albo pliki stanu instalatora i nadzorcy).
-pub fn zainstalowane(u: &Uklad) -> bool {
+pub(crate) fn zainstalowane(u: &Uklad) -> bool {
     ZNACZNIKI_INSTALACJI.iter().any(|(czesc, plik)| {
         let katalog = match *czesc {
             "program" => &u.program,
@@ -1957,7 +1957,7 @@ fn zostaje(celowo: &mut Vec<Value>, rodzaj: &str, opis: String, powod: &str) {
 
 /// autostart.stan(u) z poleceniami systemu z zaplecza (także gdy `<stan>` już nie ma: instalator.stan_autostartu
 /// wtedy systemu nie pyta) albo {"sprawdzony": False, "powod"}.
-pub fn stan_autostartu_z(
+pub(crate) fn stan_autostartu_z(
     u: &Uklad,
     ot: &mut dyn Otoczenie,
     z: &mut dyn Zaplecze,
@@ -2246,7 +2246,7 @@ fn skan_sladow_z(
 
 /// Napis PowerShella w apostrofach: każdy znak, który PowerShell bierze za apostrof, podwojony (np. korzeń
 /// w profilu O’Brien). Bez cudzysłowów: powershell.exe 5.1 psuje je w argumencie -Command.
-pub fn ps_napis(tekst: &str) -> String {
+pub(crate) fn ps_napis(tekst: &str) -> String {
     let mut t = tekst.to_owned();
     for z in APOSTROFY {
         let podwojony = format!("{z}{z}");
@@ -2258,7 +2258,7 @@ pub fn ps_napis(tekst: &str) -> String {
 /// Wartość wpisu HKCU RunOnce, która przy następnym logowaniu usuwa `sciezka` (cmd.exe rmdir /s /q nie wchodzi
 /// w junction). Ze `znacznik` (`<program>\current.json`) tylko wtedy, gdy go nie ma: ponowna instalacja w tym samym
 /// korzeniu przed wylogowaniem zostaje nietknięta. Z `korzen` na końcu pusty korzeń (rmdir bez /s).
-pub fn polecenie_runonce(sciezka: &str, znacznik: Option<&str>, korzen: Option<&str>) -> String {
+pub(crate) fn polecenie_runonce(sciezka: &str, znacznik: Option<&str>, korzen: Option<&str>) -> String {
     let mut usun = format!("rmdir /s /q \"{sciezka}\"");
     if let Some(korzen) = korzen {
         usun.push_str(&format!(" & rmdir \"{korzen}\" 2>nul"));
@@ -2283,7 +2283,7 @@ fn sha256_krotki(tekst: &str) -> String {
 /// przenieść (inny dysk, katalog bieżący innego programu), dostaje wpis z warunkiem `znacznik` (domyślnie
 /// `<korzen>\program\current.json`, polecenie_runonce): przy ponownej instalacji nic nie znika. Bez `runonce` tylko
 /// zostawia: tak robią testy, żeby nie pisać do rejestru właściciela.
-pub fn skrypt_sprzatania(
+pub(crate) fn skrypt_sprzatania(
     pidy: &[i64],
     sciezki_do_usuniecia: &[String],
     korzen: &str,
@@ -2372,7 +2372,7 @@ pub fn skrypt_sprzatania(
     w.join("\n")
 }
 
-pub fn argv_sprzatania(skrypt: &str) -> Vec<String> {
+pub(crate) fn argv_sprzatania(skrypt: &str) -> Vec<String> {
     let baza = std::env::var_os("SystemRoot")
         .filter(|w| !w.is_empty())
         .unwrap_or_else(|| OsString::from("C:\\Windows"));
@@ -2421,7 +2421,7 @@ pub fn python_w_korzeniu_z(u: &Uklad, base_prefix: &str, executable: &str) -> Re
 
 /// Stan przebiegu odinstalowania (raport, listy, zebrane błędy).
 #[derive(Debug)]
-pub struct Stan {
+pub(crate) struct Stan {
     pub u: Uklad,
     pub wszystko: bool,
     pub tak: bool,
@@ -2438,7 +2438,7 @@ pub struct Stan {
 }
 
 impl Stan {
-    pub fn nowy(u: Uklad, wszystko: bool, tak: bool) -> Self {
+    pub(crate) fn nowy(u: Uklad, wszystko: bool, tak: bool) -> Self {
         let mut raport = Map::new();
         raport.insert("root".to_owned(), Value::String(tekst_sciezki(&u.root)));
         raport.insert("czas".to_owned(), Value::String(czas_lokalny().replacen(' ', "T", 1)));
@@ -2471,7 +2471,7 @@ impl Stan {
 }
 
 /// Przebieg odinstalowania z dostępem do otoczenia, zaplecza, sąsiadów, logu i przerwania.
-pub struct Przebieg<'a> {
+pub(crate) struct Przebieg<'a> {
     pub stan: &'a mut Stan,
     ot: &'a mut dyn Otoczenie,
     z: &'a mut dyn Zaplecze,
@@ -2489,7 +2489,7 @@ impl fmt::Debug for Przebieg<'_> {
 }
 
 impl<'a> Przebieg<'a> {
-    pub fn nowy(
+    pub(crate) fn nowy(
         stan: &'a mut Stan,
         ot: &'a mut dyn Otoczenie,
         z: &'a mut dyn Zaplecze,
@@ -2507,7 +2507,7 @@ impl<'a> Przebieg<'a> {
         }
     }
 
-    pub fn podlog(&mut self, tekst: &str) -> Result<(), BladOd> {
+    pub(crate) fn podlog(&mut self, tekst: &str) -> Result<(), BladOd> {
         (self.log)(&format!("    {tekst}"))
     }
 
@@ -2536,7 +2536,7 @@ impl<'a> Przebieg<'a> {
         }
     }
 
-    pub fn uruchom(&mut self) -> Result<i32, BladOd> {
+    pub(crate) fn uruchom(&mut self) -> Result<i32, BladOd> {
         let u = self.stan.u.clone();
         if let Some(powod) = zly_korzen_z(&u, &self.s.dom()?)? {
             let tekst = format!("BŁĄD: {powod}: tu niczego nie usuwam (JARVO_ROOT wskazuje zły katalog?).");
@@ -2597,7 +2597,7 @@ impl<'a> Przebieg<'a> {
         self.skan_i_koniec("odinstalowane")
     }
 
-    pub fn zgoda(&mut self) -> Result<bool, BladOd> {
+    pub(crate) fn zgoda(&mut self) -> Result<bool, BladOd> {
         if self.stan.tak {
             self.stan.usun_dane = self.stan.wszystko;
             return Ok(true);
@@ -2630,7 +2630,7 @@ impl<'a> Przebieg<'a> {
         Ok(true)
     }
 
-    pub fn zatrzymaj(&mut self) -> Result<(), BladOd> {
+    pub(crate) fn zatrzymaj(&mut self) -> Result<(), BladOd> {
         let u = self.stan.u.clone();
         if !u.stan.is_dir() {
             self.podlog("brak katalogu stanu: serwis nie działał")?;
@@ -2665,7 +2665,7 @@ impl<'a> Przebieg<'a> {
         Ok(())
     }
 
-    pub fn procesy(&mut self) -> Result<(), BladOd> {
+    pub(crate) fn procesy(&mut self) -> Result<(), BladOd> {
         let lista = self.z.procesy()?;
         self.stan.lista = lista;
         let pid = self.z.pid()?;
@@ -2710,7 +2710,7 @@ impl<'a> Przebieg<'a> {
         Ok(())
     }
 
-    pub fn autostart(&mut self) -> Result<(), BladOd> {
+    pub(crate) fn autostart(&mut self) -> Result<(), BladOd> {
         let u = self.stan.u.clone();
         let s = self.s;
         let ot = &mut *self.ot;
@@ -2735,7 +2735,7 @@ impl<'a> Przebieg<'a> {
         Ok(())
     }
 
-    pub fn dziennik(&mut self) -> Result<bool, BladOd> {
+    pub(crate) fn dziennik(&mut self) -> Result<bool, BladOd> {
         let u = self.stan.u.clone();
         let wpisy = self.s.wpisy_zmian_hosta(&u)?;
         let mut pliki_rc = Vec::new();
@@ -2805,7 +2805,7 @@ impl<'a> Przebieg<'a> {
         Ok(czy_tak(Some(&odp)))
     }
 
-    pub fn aplikacje(&mut self) -> Result<(), BladOd> {
+    pub(crate) fn aplikacje(&mut self) -> Result<(), BladOd> {
         match self.z.aplikacje(NAZWA_APLIKACJI)? {
             None => self.podlog("brak wpisu")?,
             Some(wpis) => {
@@ -2825,7 +2825,7 @@ impl<'a> Przebieg<'a> {
         Ok(())
     }
 
-    pub fn klucz(&mut self) -> Result<(), BladOd> {
+    pub(crate) fn klucz(&mut self) -> Result<(), BladOd> {
         let jest = self.z.klucz_jest()?;
         self.stan.klucz_github = Some(jest);
         if !jest {
@@ -2855,7 +2855,7 @@ impl<'a> Przebieg<'a> {
         Ok(())
     }
 
-    pub fn pliki(&mut self) -> Result<(), BladOd> {
+    pub(crate) fn pliki(&mut self) -> Result<(), BladOd> {
         let u = self.stan.u.clone();
         if WINDOWS && let Some(python) = self.s.python_w_korzeniu(&u)? {
             self.stan.na_pozniej.push(python);
@@ -2957,7 +2957,7 @@ impl<'a> Przebieg<'a> {
         Ok(())
     }
 
-    pub fn sprzatanie(&mut self) -> Result<(), BladOd> {
+    pub(crate) fn sprzatanie(&mut self) -> Result<(), BladOd> {
         if self.stan.na_pozniej.is_empty() {
             return Ok(());
         }
@@ -3038,7 +3038,7 @@ impl<'a> Przebieg<'a> {
         Ok(())
     }
 
-    pub fn skan_i_koniec(&mut self, wynik: &str) -> Result<i32, BladOd> {
+    pub(crate) fn skan_i_koniec(&mut self, wynik: &str) -> Result<i32, BladOd> {
         let u = self.stan.u.clone();
         let dane_zostaja = u.dane.exists() && !self.stan.usun_dane;
         let pomin = if self.stan.pomin.is_empty() {
@@ -3134,7 +3134,7 @@ impl<'a> Przebieg<'a> {
         self.koniec(wynik, &w.join("\n"), kod)
     }
 
-    pub fn koniec(&mut self, wynik: &str, tekst: &str, kod: i32) -> Result<i32, BladOd> {
+    pub(crate) fn koniec(&mut self, wynik: &str, tekst: &str, kod: i32) -> Result<i32, BladOd> {
         self.stan
             .raport
             .insert("wynik".to_owned(), Value::String(wynik.to_owned()));

@@ -7,7 +7,7 @@
 //! i wzorce sygnatur z `jarvo_skarbiec::lint`, a pliki i zamki z `jarvo-skarbiec`. Wejście modułu: [`wywolaj`]
 //! (operacje `wpisy`, `tekst_wyniku`, `kandydaci`, `dopasuj`, `policz`, `dopisek`, `stale`).
 
-pub use jarvo_fundament::wspolne::{
+pub(crate) use jarvo_fundament::wspolne::{
     BladPolicz, BlokadaPolicz, CZYTAJACE, Wpis, WpisCache, ZmianaWpisow, dopasuj, kandydaci, narzedzie_pasuje,
     pierwszy_raz, stempel, wpisy_ze_zmiana,
 };
@@ -29,29 +29,29 @@ use jarvo_skarbiec::pamiec::{ZamekPliku, zamek_pliku};
 use jarvo_skarbiec::skarbiec::{KSIEGA, zamien_plik};
 
 /// Najwyżej tyle notatek w dopisku pod wynikiem.
-pub const MAX_TRAFIEN: usize = 2;
+pub(crate) const MAX_TRAFIEN: usize = 2;
 /// Długość kroku „jak poprawnie” w bloku.
-pub const MAX_ZNAKOW_KROKU: usize = 360;
+pub(crate) const MAX_ZNAKOW_KROKU: usize = 360;
 /// Długość całego bloku dopisku (bez nagłówka).
-pub const MAX_ZNAKOW_BLOKU: usize = 1000;
+pub(crate) const MAX_ZNAKOW_BLOKU: usize = 1000;
 /// Tyle początku wyniku sprawdzamy.
-pub const MAX_SKAN: usize = 60_000;
+pub(crate) const MAX_SKAN: usize = 60_000;
 /// Tyle końca wyniku sprawdzamy.
-pub const KONIEC_SKAN: usize = 8_000;
+pub(crate) const KONIEC_SKAN: usize = 8_000;
 /// Wynik JSON do tej długości rozpakowany przed sprawdzeniem.
-pub const MAX_JSON: usize = 400_000;
+pub(crate) const MAX_JSON: usize = 400_000;
 /// Najwyżej tak często sprawdzamy, czy pliki księgi się zmieniły.
-pub const KONTROLA_S: f64 = 5.0;
+pub(crate) const KONTROLA_S: f64 = 5.0;
 /// Sesji pamiętanych w procesie (pełny blok raz na sesję).
-pub const MAX_SESJI: usize = 256;
+pub(crate) const MAX_SESJI: usize = 256;
 /// Plik zamka licznika przypomnień w `state/`.
-pub const PLIK_ZAMKA: &str = "bledy-licznik.lock";
+pub(crate) const PLIK_ZAMKA: &str = "bledy-licznik.lock";
 /// Narzędzia skarbca nigdy nie dostają dopisku.
-pub const WLASNE: &str = "wiedza_";
+pub(crate) const WLASNE: &str = "wiedza_";
 /// Nagłówek dopisku pod wynikiem narzędzia.
-pub const NAGLOWEK: &str = "\n\n[księga błędów] ";
+pub(crate) const NAGLOWEK: &str = "\n\n[księga błędów] ";
 /// Odpowiednik `_stempel`: posortowane `(nazwa, mtime_ns, rozmiar)` plików `.md` w katalogu.
-pub type Stempel = Vec<(String, i64, i64)>;
+pub(crate) type Stempel = Vec<(String, i64, i64)>;
 
 /// `json.loads` Pythona dla wyniku narzędzia: NaN, Infinity, wielkie liczby, `-0` i samotne surrogaty UTF-16
 /// (zamieniane na unikalne znaki z zakresu prywatnego, żeby nie kolidowały z prawdziwym tekstem) nie mogą
@@ -207,7 +207,7 @@ fn loads_json_pythona(s: &str) -> Option<Value> {
 }
 
 /// `tekst_wyniku`: wynik JSON rozpakowany (same napisy, bez ucieczek), długi przycięty do początku i końca.
-pub fn tekst_wyniku(result: &str) -> String {
+pub(crate) fn tekst_wyniku(result: &str) -> String {
     let mut t = result.to_owned();
     if (result.starts_with('{') || result.starts_with('['))
         && result.chars().count() <= MAX_JSON
@@ -221,7 +221,7 @@ pub fn tekst_wyniku(result: &str) -> String {
 }
 
 /// `_skroc`: białe znaki pojedynczo, przycięcie do `n` znaków z końcowym wielokropkiem.
-pub fn skroc(s: &str, n: isize) -> String {
+pub(crate) fn skroc(s: &str, n: isize) -> String {
     let oczyszczony = system::py_split(s).collect::<Vec<_>>().join(" ");
     let znaki: Vec<char> = oczyszczony.chars().collect();
     if znaki.len() as isize <= n {
@@ -242,7 +242,7 @@ pub fn skroc(s: &str, n: isize) -> String {
 }
 
 /// Operacje zewnętrzne `policz`: licznik z `lib`, czas lokalny, zamek, `zamien` i log.
-pub trait SrodowiskoPolicz {
+pub(crate) trait SrodowiskoPolicz {
     /// Błąd wywołania Pythona albo rdzenia.
     type Blad: From<Blad>;
     /// Uchwyt blokady `with zamek(...)`.
@@ -344,7 +344,7 @@ fn policz_licznik<S: SrodowiskoPolicz>(
 }
 
 /// `policz`: przypomnienie notatki +1 w `state/bledy-licznik.json` pod blokadą i zapisem atomowym.
-pub fn policz<S: SrodowiskoPolicz>(
+pub(crate) fn policz<S: SrodowiskoPolicz>(
     srodowisko: &mut S,
     stan: &Path,
     plik: &Path,
@@ -369,7 +369,7 @@ pub fn policz<S: SrodowiskoPolicz>(
 }
 
 /// Źródło notatek i operacji `dopisek`: implementowane w Ruście (`ZrodloRust`) i w testach.
-pub trait ZrodloWpisow {
+pub(crate) trait ZrodloWpisow {
     /// Błąd wywołania Pythona albo rdzenia.
     type Blad: From<Blad>;
     /// Typ notatki księgi.
@@ -389,7 +389,7 @@ pub trait ZrodloWpisow {
 }
 
 /// `dopisek`: tekst pod wynikiem narzędzia (zaczyna się pustą linią) albo pusty napis.
-pub fn dopisek<Z, R>(
+pub(crate) fn dopisek<Z, R>(
     zrodlo: &mut Z,
     narzedzie: &str,
     pobierz_result: R,
@@ -460,7 +460,7 @@ fn teraz_monotoniczny() -> f64 {
 
 /// Notatka księgi z JSON-a `metody_sk::wpisy_ksiegi` (pola jak w Pythonie; `wzorce` to napisy wzorców).
 #[derive(Debug, Clone)]
-pub struct Notatka {
+pub(crate) struct Notatka {
     dane: Value,
     sciezka: String,
     tytul: String,
@@ -802,7 +802,7 @@ fn stale_odpowiedz(obj: &Map<String, Value>) -> Value {
 
 /// Wywołanie funkcji księgi błędów po nazwie operacji (jak w `wiedza/plugin/ksiega_bledow.py`) i obiekcie
 /// nazwanych argumentów. `args.lib`, `args.zamek` i `args.zamien` nie są potrzebne: odpowiedniki są w Ruście.
-pub fn wywolaj(
+pub(crate) fn wywolaj(
     op: &str,
     args: &serde_json::Value,
     hermes: &crate::Hermes<'_>,

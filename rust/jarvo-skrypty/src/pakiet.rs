@@ -323,7 +323,7 @@ pub(crate) fn wczytaj_yaml(sciezka: &Path) -> Result<Value, Blad> {
 }
 
 /// Uruchamia `jarvo skrypt pakiet` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
     let mut przerwanie = || sygnaly::sprawdz().map_err(Blad::bez_sciezki);
     match rdzen::main::<Blad>(&mut zaleznosci, "jarvo skrypt pakiet", argv, &mut przerwanie) {

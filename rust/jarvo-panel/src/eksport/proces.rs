@@ -2,7 +2,7 @@
 //! wyjście linia po linii (`-progress`, `klatka`), uchwyt do przerwania z innej trasy, limit czasu i całe drzewo
 //! procesów (grupa procesów na POSIX, Job Object z KILL_ON_JOB_CLOSE na Windows).
 
-pub use crate::kolor::proces::katalog_wtyczki;
+pub(crate) use crate::kolor::proces::katalog_wtyczki;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -25,7 +25,7 @@ type Zadanie = Option<std::os::windows::io::OwnedHandle>;
 /// Błąd uruchomienia jak w `przenosne.uruchom`: limit czasu ma pusty komunikat (`asyncio.TimeoutError`), a `_proc`
 /// zamienia go na `"Przekroczony czas"` (patrz `uruchom_capture`).
 #[derive(Debug)]
-pub enum BladProcesu {
+pub(crate) enum BladProcesu {
     Timeout,
     Komunikat(String),
 }
@@ -80,7 +80,7 @@ impl Stan {
 }
 
 /// Uchwyt procesu, który trasy trzymają w zadaniu (anulowanie z `/edit/job/{jid}/cancel`).
-pub struct Proces {
+pub(crate) struct Proces {
     stan: Arc<Mutex<Stan>>,
 }
 
@@ -92,7 +92,7 @@ impl std::fmt::Debug for Proces {
 
 impl Proces {
     /// `zabij_drzewo`: zakończony pomija, żywy dostaje koniec całego drzewa.
-    pub fn zabij(&self) {
+    pub(crate) fn zabij(&self) {
         let mut g = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         g.zatrzymaj();
     }
@@ -174,7 +174,7 @@ fn uruchom_w_zadaniu(proces: &Child) -> std::io::Result<std::os::windows::io::Ow
 /// `przenosne.uruchom`: program w wątku blokującym → (kod, stdout, stderr). Z `na_linie` stdout czytany
 /// linia po linii (w wyniku pusty), `przy_starcie` dostaje uchwyt zaraz po starcie. Limit czasu kończy całe
 /// drzewo i zwraca `BladProcesu::Timeout` (puste `str()` jak `asyncio.TimeoutError`).
-pub fn uruchom(
+pub(crate) fn uruchom(
     argv: &[String],
     timeout: Option<f64>,
     na_linie: Option<Box<dyn Fn(Vec<u8>) + Send + 'static>>,
@@ -200,7 +200,7 @@ fn blad_startu(argv: &[String], e: &std::io::Error) -> String {
 }
 
 /// Jak `uruchom`, z dodatkowymi zmiennymi środowiska programu (`env` nadpisuje dziedziczone).
-pub fn uruchom_z_env(
+pub(crate) fn uruchom_z_env(
     argv: &[String],
     timeout: Option<f64>,
     na_linie: Option<Box<dyn Fn(Vec<u8>) + Send + 'static>>,
@@ -339,13 +339,13 @@ pub fn uruchom_z_env(
 }
 
 /// `_proc` z `plugin_api.py`: limit czasu kończy drzewo i daje `"Przekroczony czas"` (`RuntimeError`).
-pub fn uruchom_capture(argv: &[String], timeout: Option<f64>) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
+pub(crate) fn uruchom_capture(argv: &[String], timeout: Option<f64>) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
     uruchom(argv, timeout, None, None).map_err(|e| match e {
         BladProcesu::Timeout => "Przekroczony czas".to_owned(),
         BladProcesu::Komunikat(s) => s,
     })
 }
 
-pub fn zabij_drzewo(p: &Arc<Proces>) {
+pub(crate) fn zabij_drzewo(p: &Arc<Proces>) {
     p.zabij();
 }

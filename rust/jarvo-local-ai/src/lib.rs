@@ -27,7 +27,7 @@ use jarvo_logika_instalacji::lokalny_instalator::{self, BladL};
 use jarvo_logika_instalacji::nadzorca::{self, RestartZaleznosci};
 use jarvo_logika_instalacji::telefon;
 
-pub use crate::swiat::SwiatLokalny;
+pub(crate) use crate::swiat::SwiatLokalny;
 
 fn pisz_stdout(tekst: &str) -> Result<(), Blad> {
     let mut wyjscie = io::stdout().lock();

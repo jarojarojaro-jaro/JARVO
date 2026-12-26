@@ -15,7 +15,7 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 use jarvo_wiedza::zasiew;
 
 /// Zasiew skarbca z `<build>/wiedza` i kodu Jarva, potem indeks i wektory. Zwraca wiersze dla dziennika instalacji.
-pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path) -> Result<Vec<String>, Blad> {
+pub(crate) fn zasiej(jd: &Path, build: &Path, repo_app: &Path) -> Result<Vec<String>, Blad> {
     let root = jd.join("knowledge");
     let stan = jd.join("state");
     fs::create_dir_all(&root).map_err(|e| Blad::systemu(e, &root))?;
@@ -58,7 +58,7 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path) -> Result<Vec<String>, B
 }
 
 /// Lint skarbca (`wiedza.py lint --json`): raport z pól `lint`, albo `None`, gdy skarbca nie ma.
-pub fn lint_json(jd: &Path) -> Result<Option<Map<String, Value>>, Blad> {
+pub(crate) fn lint_json(jd: &Path) -> Result<Option<Map<String, Value>>, Blad> {
     let root = jd.join("knowledge");
     let stan = jd.join("state");
     if !root.is_dir() {

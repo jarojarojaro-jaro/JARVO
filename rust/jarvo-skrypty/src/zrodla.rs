@@ -1941,7 +1941,7 @@ fn glowny(argv: &[String]) -> Wynik<i32> {
 }
 
 /// Uruchamia `jarvo skrypt zrodla` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match glowny(argv) {
         Ok(kod) => kod,
         Err(BladSkryptu::Spis(msg)) | Err(BladSkryptu::Runtime(msg)) => {

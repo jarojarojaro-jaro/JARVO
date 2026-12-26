@@ -25,11 +25,11 @@ use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, wzgled
 use jarvo_fundament::system;
 use jarvo_fundament::{KROK_PRZERWANIA, limit_czasu, proces, sen_z_przerwaniem};
 
-pub const PUNKTY_BUILDU: [i64; 6] = [6, 7, 8, 13, 14, 16];
-pub const ROZSZERZENIA: [(&str, &str); 2] = [("ANDROID", "aab"), ("IOS", "ipa")];
+pub(crate) const PUNKTY_BUILDU: [i64; 6] = [6, 7, 8, 13, 14, 16];
+pub(crate) const ROZSZERZENIA: [(&str, &str); 2] = [("ANDROID", "aab"), ("IOS", "ipa")];
 
 /// Opis modułu i treść pomocy CLI (dawny `__doc__`).
-pub const DOKUMENTACJA: &str = r#"Wydanie aplikacji: od gotowego pakietu do TestFlight, ścieżki wewnętrznej Google i recenzji, zawsze z kont
+pub(crate) const DOKUMENTACJA: &str = r#"Wydanie aplikacji: od gotowego pakietu do TestFlight, ścieżki wewnętrznej Google i recenzji, zawsze z kont
 właściciela i na jego polecenie (A2).
 
     jarvo skrypt wydanie plan <app>                                   # bramki, jednorazowe przygotowanie kont, kolejne kroki
@@ -52,7 +52,7 @@ Pliki: `out/wydanie/` (PLAN.md, buildy.json, zgody.json, GOOGLE.md, RECENZJA.md)
 Kod: 0 = OK, 1 = bramka nie przeszła albo błąd EAS, 2 = złe wejście, 3 = brak tokenu albo projektu EAS.
 "#;
 
-pub const GOOGLE_MD: &str = r#"# Karta Google Play: {nazwa} (do wklejenia w Play Console)
+pub(crate) const GOOGLE_MD: &str = r#"# Karta Google Play: {nazwa} (do wklejenia w Play Console)
 
 Play Console → {nazwa} → Rozwój → Główna karta sklepu, język polski (pl-PL). Pliki obok: `out/sklep/google/pl-PL/`.
 
@@ -70,7 +70,7 @@ Zasady aplikacji (Treść aplikacji): polityka prywatności {prywatnosc}; usuwan
 deklaracje uprawnień: punkt 14 w `out/sklep/CHECK.md`; reklamy, grupa docelowa, IARC; grafiki z pomocą AI oznaczone.
 "#;
 
-pub const RECENZJA_MD: &str = r#"# Wysłanie do recenzji: {nazwa} {wersja}
+pub(crate) const RECENZJA_MD: &str = r#"# Wysłanie do recenzji: {nazwa} {wersja}
 
 Wysyła właściciel ze swoich kont (Apple 4.2.6). Agent przygotował build, kartę i listę kontrolną; tu są kliknięcia.
 
@@ -93,7 +93,7 @@ Wysyła właściciel ze swoich kont (Apple 4.2.6). Agent przygotował build, kar
 {lista}
 "#;
 
-pub const PLAN_MD: &str = r#"# Plan wydania: {nazwa} {wersja}
+pub(crate) const PLAN_MD: &str = r#"# Plan wydania: {nazwa} {wersja}
 
 ## Bramki
 {bramki}
@@ -458,7 +458,7 @@ pub fn wyd(kat: &Path) -> Result<PathBuf, Blad> {
 }
 
 /// Najnowszy `out/jakosc/werdykt-runda-N.json` (największe N) albo `{}`.
-pub fn werdykt_bramki<E>(kat: &Path, z: &mut dyn Zaleznosci<E>) -> Result<Value, BladWydania<E>> {
+pub(crate) fn werdykt_bramki<E>(kat: &Path, z: &mut dyn Zaleznosci<E>) -> Result<Value, BladWydania<E>> {
     let katalog = zlacz_wiele(kat, &["out", "jakosc"]);
     let mut pliki: Vec<PathBuf> = Vec::new();
     if let Ok(wpisy) = fs::read_dir(&katalog) {
@@ -555,7 +555,7 @@ fn jest_termin(v: &Value) -> bool {
 }
 
 /// Braki przed krokiem `build` albo `testy` (pusta lista = można).
-pub fn bramki<E>(kat: &Path, etap: &str, z: &mut dyn Zaleznosci<E>) -> Result<Vec<String>, BladWydania<E>> {
+pub(crate) fn bramki<E>(kat: &Path, etap: &str, z: &mut dyn Zaleznosci<E>) -> Result<Vec<String>, BladWydania<E>> {
     z.bramki(kat, etap)
 }
 
@@ -760,7 +760,7 @@ pub fn eas_rdzen<E>(
 }
 
 /// `_json_z_wyjscia`: JSON od pierwszego `[` albo `{` w wyjściu EAS.
-pub fn json_z_wyjscia<E>(tekst: &str) -> Result<Value, BladWydania<E>> {
+pub(crate) fn json_z_wyjscia<E>(tekst: &str) -> Result<Value, BladWydania<E>> {
     let nawias = tekst.find('[');
     let klamra = tekst.find('{');
     let start = match (nawias, klamra) {
@@ -776,7 +776,7 @@ pub fn json_z_wyjscia<E>(tekst: &str) -> Result<Value, BladWydania<E>> {
 }
 
 /// `build`: EAS Build production za zgodą właściciela, wpis w `buildy.json`.
-pub fn build<E>(
+pub(crate) fn build<E>(
     kat: &Path,
     platforma: &str,
     zgoda: &str,
@@ -1019,7 +1019,7 @@ pub fn pobierz_rdzen(
 }
 
 /// `status`: stan buildów, pobranie gotowych plików i lista kontrolna `jarvo skrypt sklep_check`.
-pub fn status<E>(
+pub(crate) fn status<E>(
     kat: &Path,
     czekaj_min: f64,
     z: &mut dyn Zaleznosci<E>,
@@ -1203,7 +1203,7 @@ pub fn status<E>(
 }
 
 /// `_ostatni`: ostatni ukończony build platformy z zapisanym plikiem.
-pub fn ostatni<E>(kat: &Path, platforma: &str, z: &mut dyn Zaleznosci<E>) -> Result<Option<Value>, BladWydania<E>> {
+pub(crate) fn ostatni<E>(kat: &Path, platforma: &str, z: &mut dyn Zaleznosci<E>) -> Result<Option<Value>, BladWydania<E>> {
     let dane = z
         .czytaj_json(&zlacz_wiele(kat, &["out", "wydanie", "buildy.json"]))
         .map_err(BladWydania::Inny)?;
@@ -1226,7 +1226,7 @@ pub fn ostatni<E>(kat: &Path, platforma: &str, z: &mut dyn Zaleznosci<E>) -> Res
 }
 
 /// `testy`: EAS Submit do TestFlight i ścieżki wewnętrznej Google za zgodą właściciela.
-pub fn testy<E>(
+pub(crate) fn testy<E>(
     kat: &Path,
     platforma: &str,
     zgoda: &str,
@@ -1356,7 +1356,7 @@ impl Drop for PrzywracaPlik<'_> {
 }
 
 /// `karta`: `eas metadata:push` za zgodą i `out/wydanie/GOOGLE.md` do wklejenia.
-pub fn karta<E>(
+pub(crate) fn karta<E>(
     kat: &Path,
     zgoda: &str,
     z: &mut dyn Zaleznosci<E>,
@@ -1542,7 +1542,7 @@ pub fn karta<E>(
 }
 
 /// `recenzja`: lista kliknięć właściciela do wysłania do recenzji i wydania.
-pub fn recenzja<E>(kat: &Path, z: &mut dyn Zaleznosci<E>) -> Result<Value, BladWydania<E>> {
+pub(crate) fn recenzja<E>(kat: &Path, z: &mut dyn Zaleznosci<E>) -> Result<Value, BladWydania<E>> {
     let app_v = app(kat, z)?;
     let check = z
         .czytaj_json(&zlacz_wiele(kat, &["out", "sklep", "check.json"]))
@@ -1615,7 +1615,7 @@ pub fn recenzja<E>(kat: &Path, z: &mut dyn Zaleznosci<E>) -> Result<Value, BladW
 }
 
 /// `plan`: bramki, przygotowanie kont i kolejne kroki w `out/wydanie/PLAN.md`.
-pub fn plan<E>(kat: &Path, z: &mut dyn Zaleznosci<E>) -> Result<Value, BladWydania<E>> {
+pub(crate) fn plan<E>(kat: &Path, z: &mut dyn Zaleznosci<E>) -> Result<Value, BladWydania<E>> {
     let app_v = app(kat, z)?;
     let braki = bramki(kat, "build", z)?;
     let funkcje = pobierz(&app_v, "funkcje")?;
@@ -1670,7 +1670,7 @@ pub fn plan<E>(kat: &Path, z: &mut dyn Zaleznosci<E>) -> Result<Value, BladWydan
 }
 
 /// `wersja`: podniesienie `X.Y.Z` w `jarvo.app.json` i znacznik `JARVO-TODO` w `releaseNotes`.
-pub fn wersja<E>(kat: &Path, podnies: &str, z: &mut dyn Zaleznosci<E>) -> Result<Value, BladWydania<E>> {
+pub(crate) fn wersja<E>(kat: &Path, podnies: &str, z: &mut dyn Zaleznosci<E>) -> Result<Value, BladWydania<E>> {
     let mut app_v = app(kat, z)?;
     let stara = match pobierz(&app_v, "wersja")? {
         Some(v) if prawdziwa(v) => match v {
@@ -1779,7 +1779,7 @@ pub fn wersja<E>(kat: &Path, podnies: &str, z: &mut dyn Zaleznosci<E>) -> Result
 const PODPOLECENIA: [&str; 7] = ["plan", "status", "recenzja", "build", "testy", "karta", "wersja"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Polecenie {
+pub(crate) enum Polecenie {
     Plan {
         app: String,
     },
@@ -1811,7 +1811,7 @@ pub enum Polecenie {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum WynikParsowania {
+pub(crate) enum WynikParsowania {
     Polecenie(Polecenie),
     Pomoc(String),
     Blad(String),
@@ -2222,7 +2222,7 @@ fn parsuj_pod(prog: &str, cmd: &str, reszta: &[String]) -> WynikSub {
 }
 
 /// Parsowanie argumentów CLI jak `argparse` z oryginału.
-pub fn parsuj_argumenty(argv: &[String], prog: &str) -> WynikParsowania {
+pub(crate) fn parsuj_argumenty(argv: &[String], prog: &str) -> WynikParsowania {
     let mut i = 0usize;
     let mut cmd: Option<(String, usize)> = None;
     let mut nieznane: Vec<String> = Vec::new();

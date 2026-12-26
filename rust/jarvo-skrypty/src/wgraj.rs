@@ -23,7 +23,7 @@ fn wypisz_blad(blad: &Blad) {
 }
 
 /// Uruchamia `jarvo skrypt wgraj` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt wgraj`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let env = Proces;
     // Ctrl+C i SIGTERM przerywają rsync przez `przerwanie`, a nie program: wpis w dzienniku z nazwą kopii do cofnięcia
     // powstaje także po przerwanym wgraniu

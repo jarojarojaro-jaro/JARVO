@@ -162,7 +162,7 @@ pub fn zloz_u64(hi: u32, lo: u32) -> u64 {
 }
 
 /// Zmienia tylko atrybut odczytu na otwartym wpisie, bez ponownego rozwiązywania ścieżki.
-pub fn zdejmij_tylko_odczyt(plik: &File) -> io::Result<()> {
+pub(crate) fn zdejmij_tylko_odczyt(plik: &File) -> io::Result<()> {
     use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_BASIC_INFO, FileBasicInfo, SetFileInformationByHandle,
@@ -215,7 +215,7 @@ fn wynik(ok: i32) -> io::Result<()> {
 }
 
 /// Krótka nazwa 8.3 istniejącej ścieżki (`GetShortPathNameW`); `None`, gdy system jej nie podał.
-pub fn krotka_nazwa(p: &Path) -> Option<PathBuf> {
+pub(crate) fn krotka_nazwa(p: &Path) -> Option<PathBuf> {
     let w = szeroki(p.as_os_str());
     let mut bufor = vec![0u16; 32768];
     // SAFETY: `w` kończy się zerem, `bufor` ma długość podaną funkcji.
@@ -224,7 +224,7 @@ pub fn krotka_nazwa(p: &Path) -> Option<PathBuf> {
 }
 
 /// `ntpath.normcase`: `/` na `\` i małe litery niezależne od języka (`LCMapStringEx`, `LOCALE_NAME_INVARIANT`).
-pub fn normcase(s: &OsStr) -> OsString {
+pub(crate) fn normcase(s: &OsStr) -> OsString {
     let zrodlo: Vec<u16> = s
         .encode_wide()
         .map(|z| if z == u16::from(b'/') { u16::from(b'\\') } else { z })
@@ -271,7 +271,7 @@ pub fn normcase(s: &OsStr) -> OsString {
 }
 
 /// Wartość `nazwa` z `HKLM\<klucz>` (napis REG_SZ), `None` przy błędzie albo pustej wartości.
-pub fn wartosc_rejestru(klucz: &str, nazwa: &str) -> Option<String> {
+pub(crate) fn wartosc_rejestru(klucz: &str, nazwa: &str) -> Option<String> {
     let klucz = szeroki(OsStr::new(klucz));
     let nazwa = szeroki(OsStr::new(nazwa));
     let mut rozmiar: u32 = 0;
@@ -314,7 +314,7 @@ pub fn wartosc_rejestru(klucz: &str, nazwa: &str) -> Option<String> {
 }
 
 /// Architektura procesora komputera (nie procesu w emulacji), jak `platform.machine()` z zapytania WMI.
-pub fn maszyna_natywna() -> Option<&'static str> {
+pub(crate) fn maszyna_natywna() -> Option<&'static str> {
     let mut proces: IMAGE_FILE_MACHINE = 0;
     let mut natywna: IMAGE_FILE_MACHINE = 0;
     // SAFETY: uchwyt bieżącego procesu i dwa wskaźniki na zmienne lokalne.
@@ -333,7 +333,7 @@ pub fn maszyna_natywna() -> Option<&'static str> {
 
 /// `NeedCurrentDirectoryForExePathW`: czy szukać programu także w katalogu bieżącym (bez zmiennej
 /// `NoDefaultCurrentDirectoryInExePath`).
-pub fn szukaj_w_biezacym(program: &OsStr) -> bool {
+pub(crate) fn szukaj_w_biezacym(program: &OsStr) -> bool {
     let w = szeroki(program);
     // SAFETY: napis zakończony zerem.
     unsafe { NeedCurrentDirectoryForExePathW(w.as_ptr()) != 0 }
@@ -354,7 +354,7 @@ fn wpis_katalogu(p: &Path) -> io::Result<WIN32_FIND_DATAW> {
 
 /// Znacznik punktu ponownej analizy samego wpisu (jak `os.lstat(p).st_reparse_tag`): 0 dla zwykłego pliku,
 /// `None`, gdy wpisu nie ma.
-pub fn znacznik_reparse(p: &Path) -> Option<u32> {
+pub(crate) fn znacznik_reparse(p: &Path) -> Option<u32> {
     let plik = OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
@@ -398,12 +398,12 @@ pub fn jest_symlinkiem(p: &Path) -> bool {
 }
 
 /// `os.path.isjunction`.
-pub fn jest_junction(p: &Path) -> bool {
+pub(crate) fn jest_junction(p: &Path) -> bool {
     znacznik_reparse(p) == Some(IO_REPARSE_TAG_MOUNT_POINT)
 }
 
 /// `os.unlink` z Pythona: dowiązanie albo junction do katalogu przez `RemoveDirectoryW`, reszta `DeleteFileW`.
-pub fn usun_plik(p: &Path) -> io::Result<()> {
+pub(crate) fn usun_plik(p: &Path) -> io::Result<()> {
     let w = szeroki(p.as_os_str());
     // SAFETY: zera to poprawna wartość tej struktury z liczb.
     let mut info: WIN32_FILE_ATTRIBUTE_DATA = unsafe { mem::zeroed() };
@@ -496,7 +496,7 @@ fn nakladka() -> OVERLAPPED {
 }
 
 /// Próba blokady pierwszego bajtu pliku (jak `msvcrt.locking(fd, LK_NBLCK, 1)` po `seek(0)`).
-pub fn zablokuj(plik: &File) -> io::Result<()> {
+pub(crate) fn zablokuj(plik: &File) -> io::Result<()> {
     let mut o = nakladka();
     // SAFETY: otwarty uchwyt pliku, struktura OVERLAPPED z przesunięciem 0.
     wynik(unsafe {
@@ -512,7 +512,7 @@ pub fn zablokuj(plik: &File) -> io::Result<()> {
 }
 
 /// Zwolnienie blokady pierwszego bajtu (`msvcrt.locking(fd, LK_UNLCK, 1)`).
-pub fn odblokuj(plik: &File) -> io::Result<()> {
+pub(crate) fn odblokuj(plik: &File) -> io::Result<()> {
     let mut o = nakladka();
     // SAFETY: otwarty uchwyt pliku, struktura OVERLAPPED z przesunięciem 0.
     wynik(unsafe { UnlockFileEx(plik.as_raw_handle(), 0, 1, 0, &mut o) })
@@ -619,7 +619,7 @@ fn sciezka_koncowa_luzna(mut sciezka: Vec<u8>) -> io::Result<Vec<u8>> {
 }
 
 /// `os.path.realpath(p)` (strict=False) z `ntpath` Pythona 3.13.
-pub fn realpath(p: &OsStr) -> io::Result<PathBuf> {
+pub(crate) fn realpath(p: &OsStr) -> io::Result<PathBuf> {
     const PREFIKS: &[u8] = b"\\\\?\\";
     const PREFIKS_UNC: &[u8] = b"\\\\?\\UNC\\";
     let mut sciezka = nt::normpath(bajty(p));

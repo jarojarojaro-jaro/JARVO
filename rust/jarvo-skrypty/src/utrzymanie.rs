@@ -467,7 +467,7 @@ fn wypisz_blad_utrzymania(blad: &rdzen::BladUtrzymania) -> i32 {
 }
 
 /// Uruchamia `jarvo skrypt utrzymanie` z argumentami bez nazwy programu (`sys.argv[1:]`).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut z = ZaleznosciNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main("jarvo skrypt utrzymanie", argv, &mut z, &mut przerwanie) {

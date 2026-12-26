@@ -193,7 +193,7 @@ fn wypisz_blad(blad: &Blad) {
 
 /// Link do pliku albo katalogu (`index.html`) w przeglądarce użytkownika, z czasem `teraz`.
 /// Tylko pliki z `<JARVO_DIR>/{workspaces,missions,knowledge,inbox}` i katalogów kanbana.
-pub fn link(plik: &Path, teraz: f64) -> Result<String, Blad> {
+pub(crate) fn link(plik: &Path, teraz: f64) -> Result<String, Blad> {
     let mut op = OperacjeLink::nowe()?;
     let roots = op.roots()?;
     let raw = tekst_sciezki(plik);
@@ -201,7 +201,7 @@ pub fn link(plik: &Path, teraz: f64) -> Result<String, Blad> {
 }
 
 /// Uruchamia `jarvo skrypt jarvo_link` z argumentami bez nazwy programu; zwraca kod wyjścia (0, 1 albo 2).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut op = match OperacjeLink::nowe() {
         Ok(op) => op,
         Err(blad) => {

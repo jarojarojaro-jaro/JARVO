@@ -11,11 +11,11 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 /// Tyle wstecz od ostatniego zapisanego końca czujnik sprawdza po starcie; powtórkę odrzuca klucz wpisu.
-pub const ZAPAS_S: f64 = 600.0;
+pub(crate) const ZAPAS_S: f64 = 600.0;
 /// Przerwana tura, która w tym czasie rusza dalej, nie jest końcem pracy.
-pub const ZWLOKA_S: f64 = 3.0;
+pub(crate) const ZWLOKA_S: f64 = 3.0;
 /// Po nieudanym zapisie następna próba.
-pub const PONOW_S: f64 = 5.0;
+pub(crate) const PONOW_S: f64 = 5.0;
 const WYNIK_MAKS: usize = 20_000;
 const SKROT_MAKS: usize = 300;
 /// Zdanie kończące się wcześniej zostawiłoby sam początek, np. „Gotowe.”.
@@ -86,7 +86,7 @@ pub struct StanKoncow {
 
 impl StanKoncow {
     /// `zapis` z poprzedniego startu; bez niego liczą się dopiero końce od teraz.
-    pub fn z_zapisu(zapis: Option<Value>, teraz: f64) -> Self {
+    pub(crate) fn z_zapisu(zapis: Option<Value>, teraz: f64) -> Self {
         let z = zapis.unwrap_or(Value::Null);
         StanKoncow {
             od: z["od"].as_f64().unwrap_or(teraz),
@@ -98,7 +98,7 @@ impl StanKoncow {
         }
     }
 
-    pub fn dodaj(&mut self, konce: Vec<KoniecPracy>) {
+    pub(crate) fn dodaj(&mut self, konce: Vec<KoniecPracy>) {
         for k in konce {
             if !self.kolejka.iter().any(|x| x.klucz == k.klucz) {
                 self.kolejka.push(k);
@@ -107,13 +107,13 @@ impl StanKoncow {
         }
     }
 
-    pub fn zapis(&self) -> Value {
+    pub(crate) fn zapis(&self) -> Value {
         json!({"od": self.od, "katalog": self.katalog, "prace": self.prace})
     }
 }
 
 /// Tekst odpowiedzi albo błędu z wpisu asystenta w transkrypcie omp.
-pub fn tekst_odpowiedzi(ln: &[u8]) -> String {
+pub(crate) fn tekst_odpowiedzi(ln: &[u8]) -> String {
     let Ok(v) = serde_json::from_slice::<Value>(ln) else {
         return String::new();
     };
@@ -153,7 +153,7 @@ fn tekst_bledu(blad: &str) -> String {
 }
 
 /// Ostatnia odpowiedź agenta z końca transkryptu.
-pub fn ostatnia_odpowiedz(plik: &Path) -> String {
+pub(crate) fn ostatnia_odpowiedz(plik: &Path) -> String {
     let mut dane = Vec::new();
     let odczyt = fs::File::open(plik).and_then(|mut f| {
         let od = f.metadata()?.len().saturating_sub(OGON_SESJI);
@@ -186,7 +186,7 @@ static SCIEZKA: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Adresy http z wyniku, bez powtórzeń i bez adresów tego komputera.
-pub fn linki(wynik: &str) -> Vec<String> {
+pub(crate) fn linki(wynik: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for m in ADRES.find_iter(wynik) {
         let adres = m.as_str().trim_end_matches(KONIEC_ADRESU);
@@ -251,7 +251,7 @@ pub(crate) fn zwykly_tekst(wiersz: &str) -> String {
 }
 
 /// Pierwsze zdania wyniku zwykłym tekstem.
-pub fn skrot_wyniku(wynik: &str) -> String {
+pub(crate) fn skrot_wyniku(wynik: &str) -> String {
     let mut out = String::new();
     let mut kod = false;
     for wiersz in wynik.lines().map(str::trim) {

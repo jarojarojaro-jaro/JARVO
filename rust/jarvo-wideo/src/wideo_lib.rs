@@ -4,8 +4,8 @@
 //! `crate::edytor`, a liczby w tekście w `jarvo_narzedzia::profiles_fakty` (ten sam zapis co Wideograf).
 //! Lektor lokalny idzie przez `jarvo-tts` i `jarvo-stt`; Edge TTS nie jest przeniesiony (jasny błąd).
 
-pub use crate::klipy::FPS;
-pub use crate::pomiar::Prostokat;
+pub(crate) use crate::klipy::FPS;
+pub(crate) use crate::pomiar::Prostokat;
 use jarvo_fundament::wspolne::KatalogTymczasowy;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -34,27 +34,27 @@ use crate::edytor::{self, Dane, ZasadyNapisy};
 // ------------------------------------------------------------------ formaty
 
 /// Proporcje → rozdzielczość finalna (szkic: połowa), w kolejności jak w Pythonie.
-pub const FORMATS: [(&str, (i64, i64)); 4] = [
+pub(crate) const FORMATS: [(&str, (i64, i64)); 4] = [
     ("9:16", (1080, 1920)),
     ("16:9", (1920, 1080)),
     ("1:1", (1080, 1080)),
     ("4:5", (1080, 1350)),
 ];
 /// Zakres „TV” (limited) + yuv420p.
-pub const TV_RANGE: &str = "scale=out_range=tv,format=yuv420p";
+pub(crate) const TV_RANGE: &str = "scale=out_range=tv,format=yuv420p";
 /// Sceny normalizowane naraz (`JARVO_WIDEO_ROWNOLEGLE`).
-pub static PARALLEL: LazyLock<i64> = LazyLock::new(|| {
+pub(crate) static PARALLEL: LazyLock<i64> = LazyLock::new(|| {
     std::env::var("JARVO_WIDEO_ROWNOLEGLE")
         .ok()
         .and_then(|s| system::py_strip(&s).parse::<i64>().ok())
         .map_or(1, |n| n.max(1))
 });
-pub const DEFAULT_VOICE: &str = "pl-PL-Matcha-Meski";
-pub const PL_VOICES: [(&str, &str); 2] = [
+pub(crate) const DEFAULT_VOICE: &str = "pl-PL-Matcha-Meski";
+pub(crate) const PL_VOICES: [(&str, &str); 2] = [
     ("pl-PL-MarekNeural", "męski, spokojny"),
     ("pl-PL-ZofiaNeural", "żeński, ciepły"),
 ];
-pub const LOCAL_VOICES: [(&str, &str); 3] = [
+pub(crate) const LOCAL_VOICES: [(&str, &str); 3] = [
     (
         "pl-PL-Matcha-Meski",
         "polski, męski, lokalny (Matcha, bez sieci, głos syntetyczny)",
@@ -65,16 +65,16 @@ pub const LOCAL_VOICES: [(&str, &str); 3] = [
     ),
     ("en-US-Paradee", "angielski, lokalny (Paradee, bez sieci)"),
 ];
-pub const EDGE_FALLBACK: [(&str, &str); 2] = [
+pub(crate) const EDGE_FALLBACK: [(&str, &str); 2] = [
     ("pl-PL-Matcha-Meski", "pl-PL-MarekNeural"),
     ("pl-PL-Matcha-Damski", "pl-PL-ZofiaNeural"),
 ];
 
-pub fn bez_klamer(text: &str) -> String {
+pub(crate) fn bez_klamer(text: &str) -> String {
     text.replace(['{', '}'], "")
 }
 
-pub fn parse_format(fmt: &str) -> Result<(i64, i64), Blad> {
+pub(crate) fn parse_format(fmt: &str) -> Result<(i64, i64), Blad> {
     let f = system::py_strip(fmt).replace(['x', '/'], ":");
     for (nazwa, rozmiar) in FORMATS {
         if nazwa == f {
@@ -92,11 +92,11 @@ pub fn parse_format(fmt: &str) -> Result<(i64, i64), Blad> {
     ))
 }
 
-pub fn fmt_slug(fmt: &str) -> String {
+pub(crate) fn fmt_slug(fmt: &str) -> String {
     fmt.replace(':', "x")
 }
 
-pub fn orientation(fmt: &str) -> Result<&'static str, Blad> {
+pub(crate) fn orientation(fmt: &str) -> Result<&'static str, Blad> {
     let (w, h) = parse_format(fmt)?;
     Ok(if h > w {
         "portrait"
@@ -108,14 +108,14 @@ pub fn orientation(fmt: &str) -> Result<&'static str, Blad> {
 }
 
 /// Pythonowe `int(round(n / 2)) * 2` (połówki do parzystej).
-pub fn even(n: f64) -> i64 {
+pub(crate) fn even(n: f64) -> i64 {
     edytor::zaokraglij_do_int(n / 2.0) * 2
 }
 
 // ------------------------------------------------------------------ cache i ścieżki
 
 /// Wspólny cache Wideografa (pobrane ujęcia, lektor, znormalizowane sceny).
-pub fn cache_dir(parts: &[&str]) -> Result<PathBuf, Blad> {
+pub(crate) fn cache_dir(parts: &[&str]) -> Result<PathBuf, Blad> {
     let mut baza: Option<OsString> = std::env::var_os("JARVO_WIDEO_CACHE").filter(|v| !v.is_empty());
     if baza.is_none()
         && let Some(dane) = std::env::var_os("JARVO_DATA_DIR").filter(|v| !v.is_empty())
@@ -138,7 +138,7 @@ pub fn cache_dir(parts: &[&str]) -> Result<PathBuf, Blad> {
 }
 
 /// Katalog na katalogi robocze renderu (`dir` dla tempfile); natywnie `<dane>/jarvo/cache/wideo/robocze`.
-pub fn baza_robocza() -> Result<Option<PathBuf>, Blad> {
+pub(crate) fn baza_robocza() -> Result<Option<PathBuf>, Blad> {
     if std::env::var_os("JARVO_DATA_DIR").is_some_and(|v| !v.is_empty()) {
         Ok(Some(cache_dir(&["robocze"])?))
     } else {
@@ -149,7 +149,7 @@ pub fn baza_robocza() -> Result<Option<PathBuf>, Blad> {
 static LICZNIK_TMP: AtomicU64 = AtomicU64::new(0);
 
 /// Nowy katalog na pliki robocze renderu w `baza_robocza()` (albo w katalogu tymczasowym systemu).
-pub fn katalog_roboczy(prefix: &str) -> Result<PathBuf, Blad> {
+pub(crate) fn katalog_roboczy(prefix: &str) -> Result<PathBuf, Blad> {
     let baza = baza_robocza()?;
     mkdtemp(prefix, baza.as_deref())
 }
@@ -204,10 +204,10 @@ fn mkdtemp(prefix: &str, katalog: Option<&Path>) -> Result<PathBuf, Blad> {
 
 // ------------------------------------------------------------------ miejsca renderu
 
-pub const RENDER_MIEJSCA: i64 = 2;
-pub const RENDER_WOLNA: f64 = 30.0;
+pub(crate) const RENDER_MIEJSCA: i64 = 2;
+pub(crate) const RENDER_WOLNA: f64 = 30.0;
 /// Windows: blokujemy bajt daleko za treścią, więc pid w pliku miejsca da się przeczytać.
-pub const BAJT_BLOKADY: i64 = 1 << 20;
+pub(crate) const BAJT_BLOKADY: i64 = 1 << 20;
 
 #[cfg(windows)]
 #[repr(C)]
@@ -230,7 +230,7 @@ unsafe extern "system" {
 }
 
 /// `(procent, GB)` dostępnej pamięci z GlobalMemoryStatusEx; None poza Windows.
-pub fn _pamiec_windows() -> Option<(f64, f64)> {
+pub(crate) fn _pamiec_windows() -> Option<(f64, f64)> {
     #[cfg(windows)]
     {
         let mut stan = MemoryStatusEx {
@@ -261,7 +261,7 @@ pub fn _pamiec_windows() -> Option<(f64, f64)> {
 }
 
 /// `(procent, GB)` dostępnej pamięci: cgroup v2, potem /proc/meminfo, na Windows GlobalMemoryStatusEx.
-pub fn wolna_pamiec() -> (f64, f64) {
+pub(crate) fn wolna_pamiec() -> (f64, f64) {
     if let Ok(limit_s) = fs::read_to_string("/sys/fs/cgroup/memory.max") {
         let limit_s = system::py_strip(&limit_s);
         if !limit_s.is_empty()
@@ -349,7 +349,7 @@ fn nakladka_blokady() -> Overlapped {
 
 /// Wyłączna blokada otwartego pliku: flock na POSIX, LockFileEx (bajt `BAJT_BLOKADY`) na Windows.
 /// `Ok(false)` przy `czekaj=false`, gdy plik trzyma ktoś inny.
-pub fn zablokuj(plik: &File, czekaj: bool) -> Result<bool, Blad> {
+pub(crate) fn zablokuj(plik: &File, czekaj: bool) -> Result<bool, Blad> {
     #[cfg(unix)]
     {
         use std::os::unix::io::AsRawFd;
@@ -397,7 +397,7 @@ pub fn zablokuj(plik: &File, czekaj: bool) -> Result<bool, Blad> {
 }
 
 /// Zwalnia blokadę z `zablokuj` (plik zostaje otwarty).
-pub fn odblokuj(plik: &File) -> Result<(), Blad> {
+pub(crate) fn odblokuj(plik: &File) -> Result<(), Blad> {
     #[cfg(unix)]
     {
         use std::os::unix::io::AsRawFd;
@@ -426,7 +426,7 @@ pub fn odblokuj(plik: &File) -> Result<(), Blad> {
 }
 
 /// Do nazwy katalogu miejsc renderu: uid na POSIX, nazwa konta na Windows.
-pub fn _uzytkownik() -> String {
+pub(crate) fn _uzytkownik() -> String {
     #[cfg(unix)]
     {
         // SAFETY: getuid() nie ma błędów i nie dotyka pamięci.
@@ -568,7 +568,7 @@ fn zajmij_miejsce(co: &str, czekaj_s: f64) -> Result<StrazMiejsca, Blad> {
 
 /// Najwyżej `JARVO_RENDER_MIEJSCA` renderów naraz; kolejny obok trwającego przy wolnej pamięci ≥ progu.
 /// Render z renderu (`JARVO_RENDER_ZAJETE=1`) nie zajmuje drugiego miejsca.
-pub fn z_miejscem_renderu<T>(co: &str, czekaj_s: f64, f: impl FnOnce() -> T) -> T {
+pub(crate) fn z_miejscem_renderu<T>(co: &str, czekaj_s: f64, f: impl FnOnce() -> T) -> T {
     match zajmij_miejsce(co, czekaj_s) {
         Ok(straz) => {
             let wynik = f();
@@ -585,7 +585,7 @@ pub fn z_miejscem_renderu<T>(co: &str, czekaj_s: f64, f: impl FnOnce() -> T) -> 
 // ------------------------------------------------------------------ skróty, klucze, slug
 
 /// `sha256(json.dumps(it, sort_keys=True, ensure_ascii=False, default=str) + "\0" ...)` obcięty do 20 znaków.
-pub fn digest(items: &[Value]) -> String {
+pub(crate) fn digest(items: &[Value]) -> String {
     let mut h = Sha256::new();
     for it in items {
         let s = fjson::dumps(it, false, true, None);
@@ -597,7 +597,7 @@ pub fn digest(items: &[Value]) -> String {
 }
 
 /// `[str(path.resolve()), st_size, int(st_mtime)]`.
-pub fn file_key(path: &Path) -> Result<Value, Blad> {
+pub(crate) fn file_key(path: &Path) -> Result<Value, Blad> {
     let meta = fs::metadata(path).map_err(|e| Blad::systemu(e, path))?;
     let rozwiazana = system::realpath(path.as_os_str()).map_err(Blad::bez_sciezki)?;
     let mtime = match meta.modified() {
@@ -615,7 +615,7 @@ pub fn file_key(path: &Path) -> Result<Value, Blad> {
 }
 
 /// NFKD, bez znaków łączących, małe litery, niealfanumeryczne → `-`; limit znaków, bez końcowego `-`.
-pub fn slugify(text: &str, limit: usize) -> String {
+pub(crate) fn slugify(text: &str, limit: usize) -> String {
     let zamienione = text.replace('ł', "l").replace('Ł', "L");
     let bez_znakow: String = zamienione
         .nfkd()
@@ -639,7 +639,7 @@ static RE_NIE_ALNUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+"
 
 /// Wynik uruchomienia ffmpeg/ffprobe (odpowiednik `subprocess.CompletedProcess`).
 #[derive(Debug, Clone)]
-pub struct Wynik {
+pub(crate) struct Wynik {
     pub args: Vec<String>,
     pub returncode: i32,
     pub stdout: String,
@@ -733,7 +733,7 @@ fn ogon_bledu(stderr: &str, stdout: &str) -> String {
 }
 
 /// Program z PATH albo SystemExit z komunikatem Jarva.
-pub fn need(tool: &str) -> Result<String, Blad> {
+pub(crate) fn need(tool: &str) -> Result<String, Blad> {
     match system::ktory(OsStr::new(tool), None) {
         Some(p) => Ok(p.to_string_lossy().into_owned()),
         None => Err(blad_wyjscie(format!(
@@ -743,7 +743,7 @@ pub fn need(tool: &str) -> Result<String, Blad> {
 }
 
 /// Uruchom FFmpeg/ffprobe; przy błędzie zwraca `Rodzaj::Runtime` z ogonem stderr (pierwsze i ostatnie 6 linii).
-pub fn run<S: AsRef<str>>(cmd: &[S], cwd: Option<&Path>, quiet: bool) -> Result<Wynik, Blad> {
+pub(crate) fn run<S: AsRef<str>>(cmd: &[S], cwd: Option<&Path>, quiet: bool) -> Result<Wynik, Blad> {
     let mut argv: Vec<String> = cmd.iter().map(|x| x.as_ref().to_owned()).collect();
     if argv.is_empty() {
         return Err(Blad::komunikat(Rodzaj::Indeks, "list index out of range"));
@@ -787,13 +787,13 @@ pub fn run<S: AsRef<str>>(cmd: &[S], cwd: Option<&Path>, quiet: bool) -> Result<
 }
 
 /// Obrót wyświetlania w stopniach: macierz obrotu albo stary tag `rotate`.
-pub fn obrot(v: &Value) -> i64 {
+pub(crate) fn obrot(v: &Value) -> i64 {
     let dane = edytor::dane_z_json(v);
     edytor::obrot(&dane)
 }
 
 /// Parametry pliku: te same klucze i wartości co w Pythonie.
-pub fn probe(path: &Path) -> Result<Value, Blad> {
+pub(crate) fn probe(path: &Path) -> Result<Value, Blad> {
     let show = format!(
         "stream=index,codec_type,codec_name,width,height,r_frame_rate,pix_fmt,sample_rate,channels,{}:stream_side_data={}:stream_tags=rotate:format=duration,size,format_name",
         edytor::PROBE_KOLOR,
@@ -923,24 +923,24 @@ pub fn probe(path: &Path) -> Result<Value, Blad> {
     Ok(Value::Object(wynik))
 }
 
-pub fn duration(path: &Path) -> Result<f64, Blad> {
+pub(crate) fn duration(path: &Path) -> Result<f64, Blad> {
     let p = probe(path)?;
     Ok(p.get("duration").and_then(Value::as_f64).unwrap_or(0.0))
 }
 
 /// `edytor.koder_wideo(crf, preset, limity, wymiar)` z bieżącego otoczenia (karta albo x264).
-pub fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<edytor::Koder, Blad> {
+pub(crate) fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<edytor::Koder, Blad> {
     edytor::koder_wideo(crf, preset, limity, wymiar)
 }
 
 /// Łańcuch HDR → zwykły obraz albo "" (zwykły film, zdjęcie, brak obrazu).
-pub fn sdr(path: &Path) -> Result<String, Blad> {
+pub(crate) fn sdr(path: &Path) -> Result<String, Blad> {
     let p = probe(path)?;
     sdr_z_probe(path, &p)
 }
 
 /// Jak `sdr`, na już odczytanym `probe` (bez drugiego ffprobe).
-pub fn sdr_z_probe(path: &Path, p: &Value) -> Result<String, Blad> {
+pub(crate) fn sdr_z_probe(path: &Path, p: &Value) -> Result<String, Blad> {
     let v = p.get("video").and_then(Value::as_object);
     let hdr = v
         .and_then(|m| m.get("hdr"))
@@ -967,14 +967,14 @@ pub fn sdr_z_probe(path: &Path, p: &Value) -> Result<String, Blad> {
 // ------------------------------------------------------------------ kroje
 
 /// Zmienne instalacji Jarva z krojami (kolejność ZMIENNE_KROJOW).
-pub const ZMIENNE_KROJOW: [&str; 4] = [
+pub(crate) const ZMIENNE_KROJOW: [&str; 4] = [
     "JARVO_FONTY_INTER",
     "JARVO_FONTY_DEJAVU",
     "JARVO_FONTY_NOTO_SANS",
     "JARVO_FONTY_NOTO_EMOJI",
 ];
 
-pub fn katalogi_krojow() -> Vec<PathBuf> {
+pub(crate) fn katalogi_krojow() -> Vec<PathBuf> {
     let mut out = Vec::new();
     for zmienna in ZMIENNE_KROJOW {
         if let Some(k) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
@@ -987,7 +987,7 @@ pub fn katalogi_krojow() -> Vec<PathBuf> {
     out
 }
 
-pub fn sciezka_filtra(p: &Path) -> Result<String, Blad> {
+pub(crate) fn sciezka_filtra(p: &Path) -> Result<String, Blad> {
     let s = if cfg!(windows) {
         edytor::as_posix(p)
     } else {
@@ -999,7 +999,7 @@ pub fn sciezka_filtra(p: &Path) -> Result<String, Blad> {
     Ok(format!("'{}'", s.replace(':', "\\:")))
 }
 
-pub fn kroje_napisow() -> Option<PathBuf> {
+pub(crate) fn kroje_napisow() -> Option<PathBuf> {
     let k = std::env::var_os("JARVO_FONTY_INTER")?;
     if k.is_empty() {
         return None;
@@ -1018,7 +1018,7 @@ pub fn kroje_napisow() -> Option<PathBuf> {
     if ma { Some(katalog) } else { None }
 }
 
-pub fn opcja_fontsdir(katalog: Option<&Path>) -> String {
+pub(crate) fn opcja_fontsdir(katalog: Option<&Path>) -> String {
     let kat = match katalog {
         Some(k) => Some(k.to_path_buf()),
         None => kroje_napisow(),
@@ -1045,7 +1045,7 @@ fn sciezka_fonts(p: &Path) -> String {
     xml_escape(&s)
 }
 
-pub fn fonts_conf(katalogi: &[PathBuf], cache: &Path) -> String {
+pub(crate) fn fonts_conf(katalogi: &[PathBuf], cache: &Path) -> String {
     let mut wiersze: Vec<String> = vec![
         "<?xml version=\"1.0\"?>".to_owned(),
         "<!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\">".to_owned(),
@@ -1072,9 +1072,9 @@ pub fn fonts_conf(katalogi: &[PathBuf], cache: &Path) -> String {
 }
 
 /// fonts.conf Jarva w cache Wideografa (`fontconfig/fonts.conf`, zapis tylko przy innej treści), raz na proces.
-pub static _FONTS_CONF: LazyLock<Mutex<Vec<Option<String>>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+pub(crate) static _FONTS_CONF: LazyLock<Mutex<Vec<Option<String>>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
-pub fn plik_fonts_conf() -> Result<Option<String>, Blad> {
+pub(crate) fn plik_fonts_conf() -> Result<Option<String>, Blad> {
     {
         let lista = _FONTS_CONF.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(w) = lista.first() {
@@ -1123,7 +1123,7 @@ pub fn plik_fonts_conf() -> Result<Option<String>, Blad> {
     Ok(wynik)
 }
 
-pub fn env_krojow(env: Option<&HashMap<String, String>>) -> Result<HashMap<String, String>, Blad> {
+pub(crate) fn env_krojow(env: Option<&HashMap<String, String>>) -> Result<HashMap<String, String>, Blad> {
     let mut out = match env {
         Some(e) => e.clone(),
         None => env_biezace(),
@@ -1136,9 +1136,9 @@ pub fn env_krojow(env: Option<&HashMap<String, String>>) -> Result<HashMap<Strin
     Ok(out)
 }
 
-pub const GNIAZDO_MAX: usize = 107;
-pub const _GNIAZDO_CHROME: &str = "/com.google.Chrome.XXXXXX/SingletonSocket";
-pub static _KATALOG_PRZEGLADARKI: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+pub(crate) const GNIAZDO_MAX: usize = 107;
+pub(crate) const _GNIAZDO_CHROME: &str = "/com.google.Chrome.XXXXXX/SingletonSocket";
+pub(crate) static _KATALOG_PRZEGLADARKI: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 fn zmienna_env(env: Option<&HashMap<String, String>>, nazwa: &str) -> Option<String> {
     match env {
@@ -1182,7 +1182,7 @@ fn zarejestruj_sprzatanie_przegladarki() {
 }
 
 /// Krótki katalog tymczasowy Chrome, jeden na proces, usuwany przy wyjściu; poza POSIX None.
-pub fn katalog_przegladarki(env: Option<&HashMap<String, String>>) -> Result<Option<String>, Blad> {
+pub(crate) fn katalog_przegladarki(env: Option<&HashMap<String, String>>) -> Result<Option<String>, Blad> {
     if !cfg!(unix) {
         return Ok(None);
     }
@@ -1219,7 +1219,7 @@ pub fn katalog_przegladarki(env: Option<&HashMap<String, String>>) -> Result<Opt
     Ok(None)
 }
 
-pub fn env_przegladarki(env: Option<&HashMap<String, String>>) -> Result<HashMap<String, String>, Blad> {
+pub(crate) fn env_przegladarki(env: Option<&HashMap<String, String>>) -> Result<HashMap<String, String>, Blad> {
     let mut out = match env {
         Some(e) => e.clone(),
         None => env_biezace(),
@@ -1230,7 +1230,7 @@ pub fn env_przegladarki(env: Option<&HashMap<String, String>>) -> Result<HashMap
     Ok(out)
 }
 
-pub fn pliki_krojow(gruby: bool) -> Vec<PathBuf> {
+pub(crate) fn pliki_krojow(gruby: bool) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(jarva) = std::env::var_os("JARVO_FONTY_DEJAVU").filter(|v| !v.is_empty()) {
         let baza = system::pathlib(jarva.as_os_str());
@@ -1242,7 +1242,7 @@ pub fn pliki_krojow(gruby: bool) -> Vec<PathBuf> {
     out
 }
 
-pub fn _kroje_systemu(gruby: bool) -> Vec<PathBuf> {
+pub(crate) fn _kroje_systemu(gruby: bool) -> Vec<PathBuf> {
     if system::SYS_PLATFORM == "darwin" {
         let sup = Path::new("/System/Library/Fonts/Supplemental");
         let mut out = Vec::new();
@@ -1281,7 +1281,7 @@ pub fn _kroje_systemu(gruby: bool) -> Vec<PathBuf> {
 
 /// Wybór kroju z polskimi znakami. PIL nie ma w Ruście: zwracamy ścieżkę pliku TTF/OTF,
 /// a rysowanie w `kadry.rs` robi biblioteka czcionek po stronie prowadzącego.
-pub fn czcionka(_rozmiar: i32, gruby: bool) -> Result<PathBuf, Blad> {
+pub(crate) fn czcionka(_rozmiar: i32, gruby: bool) -> Result<PathBuf, Blad> {
     let mut kandydaci = Vec::new();
     if gruby {
         kandydaci.extend(pliki_krojow(true));
@@ -1296,7 +1296,7 @@ pub fn czcionka(_rozmiar: i32, gruby: bool) -> Result<PathBuf, Blad> {
     ))
 }
 
-pub fn drawtext_kroj() -> String {
+pub(crate) fn drawtext_kroj() -> String {
     if system::SYS_PLATFORM.starts_with("linux") && std::env::var_os("JARVO_FONTY_DEJAVU").is_none_or(|v| v.is_empty())
     {
         return String::new();
@@ -1311,7 +1311,7 @@ pub fn drawtext_kroj() -> String {
 }
 
 /// `chain` + przeliczenie HDR (gdy jest), przecinkiem; pusty łańcuch zostaje pusty.
-pub fn z_sdr(chain: &str, sdr_vf: &str) -> String {
+pub(crate) fn z_sdr(chain: &str, sdr_vf: &str) -> String {
     [chain, sdr_vf]
         .into_iter()
         .filter(|x| !x.is_empty())
@@ -1320,15 +1320,15 @@ pub fn z_sdr(chain: &str, sdr_vf: &str) -> String {
 }
 
 /// Filtr: stały klatkaż `fps` bez gubienia końca filmu o zmiennym klatkażu (VFR).
-pub fn stala_klatka(fps: i64, sek: f64) -> String {
+pub(crate) fn stala_klatka(fps: i64, sek: f64) -> String {
     format!("fps={fps},tpad=stop_mode=clone:stop_duration={:.3}", sek.max(1.0))
 }
 
-pub const IMAGE_EXT: [&str; 6] = [".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"];
-pub const VIDEO_EXT: [&str; 7] = [".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".gif"];
-pub const AUDIO_EXT: [&str; 7] = [".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus"];
+pub(crate) const IMAGE_EXT: [&str; 6] = [".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"];
+pub(crate) const VIDEO_EXT: [&str; 7] = [".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".gif"];
+pub(crate) const AUDIO_EXT: [&str; 7] = [".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus"];
 
-pub fn is_image(path: &Path) -> bool {
+pub(crate) fn is_image(path: &Path) -> bool {
     let s = edytor::sufiks_sciezki(path).to_lowercase();
     IMAGE_EXT.contains(&s.as_str())
 }
@@ -1337,7 +1337,7 @@ pub fn is_image(path: &Path) -> bool {
 
 /// Słowo lektora z czasem.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Word {
+pub(crate) struct Word {
     pub start: f64,
     pub end: f64,
     pub text: String,
@@ -1346,7 +1346,7 @@ pub struct Word {
 }
 
 impl Word {
-    pub fn new(start: f64, end: f64, text: impl Into<String>) -> Self {
+    pub(crate) fn new(start: f64, end: f64, text: impl Into<String>) -> Self {
         Word {
             start,
             end,
@@ -1358,7 +1358,7 @@ impl Word {
 
 /// Wynik lektora dla jednego tekstu.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Speech {
+pub(crate) struct Speech {
     pub audio: PathBuf,
     pub duration: f64,
     pub words: Vec<Word>,
@@ -1398,7 +1398,7 @@ print(json.dumps([v for v in voices if v.get("Locale", "").lower().startswith(lo
 
 /// Lista głosów Edge TTS (filtr po `Locale`) przez cienki most do Pythona z pakietem `edge-tts`; bez pakietu
 /// ten sam komunikat co Python.
-pub fn list_voices(locale: &str) -> Result<Vec<Value>, crate::bledy::BladSkryptu> {
+pub(crate) fn list_voices(locale: &str) -> Result<Vec<Value>, crate::bledy::BladSkryptu> {
     let python = crate::narzedzia::sys_executable();
     let wyjscie = Command::new(&python)
         .arg("-c")
@@ -1430,7 +1430,7 @@ static RE_PROCENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A\s*([+-]?\d+(?:\.\d+)?)\s*%\s*\z").expect("wzorzec procentów"));
 
 /// Tempo Edge („+10%”) → szybkość lokalnego lektora (1.1), w granicach 0.5–2.0.
-pub fn _speed(rate: &str) -> f64 {
+pub(crate) fn _speed(rate: &str) -> f64 {
     let Some(m) = RE_PROCENT.captures(rate) else {
         return 1.0;
     };
@@ -1441,7 +1441,7 @@ pub fn _speed(rate: &str) -> f64 {
 }
 
 /// Głośność Edge („-50%”) → mnożnik lokalnego lektora (0.5), nie mniej niż 0.
-pub fn _volume(volume: &str) -> f64 {
+pub(crate) fn _volume(volume: &str) -> f64 {
     let Some(m) = RE_PROCENT.captures(volume) else {
         return 1.0;
     };
@@ -1551,7 +1551,7 @@ fn najdluzszy_wspolny(
 }
 
 /// Słowa tekstu lektora z czasem: dopasowanie do słów Parakeeta, luki proporcjonalnie.
-pub fn time_script_words(text: &str, heard: &[Word], sentences: &[(f64, f64, String)]) -> Vec<Word> {
+pub(crate) fn time_script_words(text: &str, heard: &[Word], sentences: &[(f64, f64, String)]) -> Vec<Word> {
     let toks: Vec<String> = system::py_split(text).map(str::to_owned).collect();
     let mut base = words_from_lines(sentences);
     if base.len() != toks.len() {
@@ -1718,7 +1718,7 @@ fn zapisz_wav(p: &Path, params: &WavParametry, dane: &[u8]) -> Result<(), Blad> 
 }
 
 /// Słowa usłyszane przez Parakeeta w każdym nagraniu (WAV-y sklejone z 0,6 s ciszy).
-pub fn _heard_per_item(wavs: &[PathBuf], tmp: &Path) -> Result<Vec<Vec<Word>>, Blad> {
+pub(crate) fn _heard_per_item(wavs: &[PathBuf], tmp: &Path) -> Result<Vec<Vec<Word>>, Blad> {
     const GAP: f64 = 0.6;
     let mut spans: Vec<(f64, f64)> = Vec::new();
     let mut frames: Vec<Vec<u8>> = Vec::new();
@@ -1793,7 +1793,7 @@ fn znajdz_bin(env_nazwa: &str, program: &str) -> Option<String> {
 
 /// Jedno zadanie lektora lokalnego dla `_speak_local`.
 #[derive(Debug, Clone)]
-pub struct LokalneZadanie {
+pub(crate) struct LokalneZadanie {
     pub indeks: usize,
     pub tekst: String,
     pub glos: String,
@@ -1822,7 +1822,7 @@ fn zapisz_tekst_platformowo(path: &Path, tekst: &str) -> Result<(), Blad> {
 }
 
 /// Lektor lokalny: jedno wywołanie jarvo-tts na wszystkie teksty, WAV → MP3, czasy z Parakeeta.
-pub fn _speak_local(todo: &[LokalneZadanie]) -> Result<Vec<(usize, Speech)>, Blad> {
+pub(crate) fn _speak_local(todo: &[LokalneZadanie]) -> Result<Vec<(usize, Speech)>, Blad> {
     let Some(tts) = znajdz_bin("JARVO_TTS_BIN", "jarvo-tts") else {
         return Err(blad_wyjscie(
             "Brak jarvo-tts (<program>/bin-floty): głosy lokalne działają tylko w instalacji Jarva.",
@@ -2184,7 +2184,7 @@ fn edge_tts_synteza(todo: &[EdgePozycja], out: &mut [Option<Speech>]) -> Result<
 
 /// Lektor dla wielu tekstów naraz z cache w `cache_dir("lektor")`: głosy lokalne przez `jarvo-tts`, głosy Edge
 /// przez cienki most do Pythona z pakietem `edge-tts` (albo ten sam komunikat co Python, gdy pakietu nie ma).
-pub fn speak_many(items: &[Value], _concurrency: usize) -> Result<Vec<Speech>, Blad> {
+pub(crate) fn speak_many(items: &[Value], _concurrency: usize) -> Result<Vec<Speech>, Blad> {
     let mut out: Vec<Option<Speech>> = vec![None; items.len()];
     let mut lokalne: Vec<PozycjaLektora> = Vec::new();
     let mut edge_todo: Vec<EdgePozycja> = Vec::new();
@@ -2363,7 +2363,7 @@ static RE_KONIEC_ALIGN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"[.!?…]["'”»)\]]*$"#).expect("wzorzec końca zdania"));
 
 /// Słowa z lektora → słowa do napisów w pisowni oryginału (z ? i !, bez przecinków i kropek, bez {klamer}).
-pub fn align_display(words: &[Word], text: &str) -> Vec<Word> {
+pub(crate) fn align_display(words: &[Word], text: &str) -> Vec<Word> {
     let toks: Vec<String> = system::py_split(&bez_klamer(text)).map(str::to_owned).collect();
     let mut j = 0usize;
     let mut out = Vec::with_capacity(words.len());
@@ -2396,7 +2396,7 @@ pub fn align_display(words: &[Word], text: &str) -> Vec<Word> {
 }
 
 /// Kolor `#RRGGBB` → ASS `&HAABBGGRR` (alpha na początku).
-pub fn hex_to_ass(color: &str, alpha: u32) -> Result<String, Blad> {
+pub(crate) fn hex_to_ass(color: &str, alpha: u32) -> Result<String, Blad> {
     let mut c = color.trim_start_matches('#').to_owned();
     if c.chars().count() == 3 {
         c = c.chars().flat_map(|ch| [ch, ch]).collect();
@@ -2414,7 +2414,7 @@ pub fn hex_to_ass(color: &str, alpha: u32) -> Result<String, Blad> {
     Ok(format!("&H{alpha:02X}{b}{g}{r}").to_uppercase())
 }
 
-pub fn ass_time(t: f64) -> String {
+pub(crate) fn ass_time(t: f64) -> String {
     let mut cs = edytor::zaokraglij_do_int(t * 100.0).max(0);
     let h = cs / 360_000;
     cs %= 360_000;
@@ -2425,7 +2425,7 @@ pub fn ass_time(t: f64) -> String {
     format!("{h}:{m:02}:{s:02}.{cs:02}")
 }
 
-pub fn ass_escape(text: &str) -> String {
+pub(crate) fn ass_escape(text: &str) -> String {
     text.replace('\\', "/")
         .replace('{', "(")
         .replace('}', ")")
@@ -2434,7 +2434,7 @@ pub fn ass_escape(text: &str) -> String {
 
 /// Styl napisów (domyślnie karaoke Inter biały z żółtym akcentem).
 #[derive(Debug, Clone, PartialEq)]
-pub struct SubStyle {
+pub(crate) struct SubStyle {
     pub styl: String,
     pub font: String,
     pub kolor: String,
@@ -2461,7 +2461,7 @@ impl Default for SubStyle {
 }
 
 impl SubStyle {
-    pub fn from_dict(d: Option<&Value>) -> SubStyle {
+    pub(crate) fn from_dict(d: Option<&Value>) -> SubStyle {
         let mut s = SubStyle::default();
         let m = match d {
             Some(Value::Object(m)) => m,
@@ -2489,13 +2489,13 @@ impl SubStyle {
 }
 
 /// Strefy interfejsu w kadrze 9:16: (góra, dół, lewo, prawo) jako ułamki kadru.
-pub const STREFY_UI: [(&str, Prostokat); 3] = [
+pub(crate) const STREFY_UI: [(&str, Prostokat); 3] = [
     ("tiktok", (0.068, 0.252, 0.041, 0.13)),
     ("reels", (0.14, 0.35, 0.06, 0.06)),
     ("shorts", (0.094, 0.203, 0.056, 0.111)),
 ];
 /// Nazwy platform skryptów → zestaw stref.
-pub const STREFY_PLATFORMY: [(&str, &str); 5] = [
+pub(crate) const STREFY_PLATFORMY: [(&str, &str); 5] = [
     ("ig-reel", "reels"),
     ("fb-reel", "reels"),
     ("ig-story", "reels"),
@@ -2521,7 +2521,7 @@ fn strefa_platformy(platforma: Option<&str>) -> String {
 }
 
 /// Prostokąty (nazwa, (x0, y0, x1, y1)) zasłaniane przez interfejs platformy; tylko kadr pionowy.
-pub fn strefy_ui(w: i64, h: i64, platforma: Option<&str>) -> Vec<(String, Prostokat)> {
+pub(crate) fn strefy_ui(w: i64, h: i64, platforma: Option<&str>) -> Vec<(String, Prostokat)> {
     if w as f64 / h as f64 > 0.65 {
         return Vec::new();
     }
@@ -2539,11 +2539,11 @@ pub fn strefy_ui(w: i64, h: i64, platforma: Option<&str>) -> Vec<(String, Prosto
     ]
 }
 
-pub const NAPIS_ODSTEP: f64 = 0.01;
-pub const NAPIS_ZAPAS_BOK: f64 = 0.02;
+pub(crate) const NAPIS_ODSTEP: f64 = 0.01;
+pub(crate) const NAPIS_ZAPAS_BOK: f64 = 0.02;
 
 /// Napisy lektora w kadrze pionowym 9:16 nad strefą interfejsu; w innym kadrze pusty obiekt.
-pub fn napisy_w_pionie(w: i64, h: i64, platforma: Option<&str>, kroj: f64) -> Value {
+pub(crate) fn napisy_w_pionie(w: i64, h: i64, platforma: Option<&str>, kroj: f64) -> Value {
     if strefy_ui(w, h, platforma).is_empty() {
         return Value::Object(Map::new());
     }
@@ -2600,7 +2600,7 @@ fn marginesy(w: i64, h: i64) -> Marginesy {
 }
 
 /// Marginesy napisów poza strefami interfejsu platform (9:16: nad opisem TikToka, szerszy margines przycisków).
-pub fn safe_margins(w: i64, h: i64) -> Value {
+pub(crate) fn safe_margins(w: i64, h: i64) -> Value {
     let m = marginesy(w, h);
     let mut o = Map::new();
     o.insert("dol".to_owned(), Value::Number(m.dol.into()));
@@ -2612,13 +2612,13 @@ pub fn safe_margins(w: i64, h: i64) -> Value {
 }
 
 /// Pas napisów lektora: część kadru, którą zakryją napisy.
-pub const PAS_NAPISOW: [(&str, Prostokat); 2] = [
+pub(crate) const PAS_NAPISOW: [(&str, Prostokat); 2] = [
     ("pion", (0.075, 1220.0 / 1920.0, 0.875, 1440.0 / 1920.0)),
     ("poziom", (0.055, 830.0 / 1080.0, 0.945, 1005.0 / 1080.0)),
 ];
 
 /// Prostokąt pasa napisów lektora w px kadru w×h.
-pub fn pas_napisow(w: i64, h: i64) -> Prostokat {
+pub(crate) fn pas_napisow(w: i64, h: i64) -> Prostokat {
     let klucz = if h > w { "pion" } else { "poziom" };
     let (x0, y0, x1, y1) = PAS_NAPISOW
         .iter()
@@ -2629,7 +2629,7 @@ pub fn pas_napisow(w: i64, h: i64) -> Prostokat {
 }
 
 /// Dolny margines treści (`safe.bottom` gramatyk), przy którym nic nie wchodzi w pas napisów.
-pub fn margines_napisow(w: i64, h: i64) -> i64 {
+pub(crate) fn margines_napisow(w: i64, h: i64) -> i64 {
     let y0 = pas_napisow(w, h).1;
     (h as f64 - y0 - 1e-6).ceil() as i64
 }
@@ -2645,7 +2645,7 @@ fn dane_f64(v: &Dane) -> f64 {
 
 /// Plik ASS: napisy z czasu słów (karaoke = aktywne słowo w kolorze akcentu) + teksty ekranowe scen.
 #[allow(clippy::too_many_arguments)]
-pub fn build_ass(
+pub(crate) fn build_ass(
     w: i64,
     h: i64,
     words: &[Word],
@@ -2827,7 +2827,7 @@ pub fn build_ass(
 }
 
 /// SRT do wgrania na platformę i do korekty przez człowieka: zasady Netflix z `edytor::lines_from_words`.
-pub fn build_srt(words: &[Word], fps: f64, ciecia: &[f64]) -> String {
+pub(crate) fn build_srt(words: &[Word], fps: f64, ciecia: &[f64]) -> String {
     let slowa_dane: Vec<Dane> = words
         .iter()
         .map(|w| {
@@ -2889,7 +2889,7 @@ fn czas_srt(s: &str) -> Result<f64, Blad> {
 static RE_BLOK_SRT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n\s*\n").expect("wzorzec bloku SRT"));
 
 /// SRT → `[(start, end, tekst)]`.
-pub fn parse_srt(text: &str) -> Result<Vec<(f64, f64, String)>, Blad> {
+pub(crate) fn parse_srt(text: &str) -> Result<Vec<(f64, f64, String)>, Blad> {
     let tekst = system::py_strip(text);
     let mut out = Vec::new();
     for blok in RE_BLOK_SRT.split(tekst) {
@@ -2918,7 +2918,7 @@ pub fn parse_srt(text: &str) -> Result<Vec<(f64, f64, String)>, Blad> {
 }
 
 /// Linie SRT → słowa z czasem rozłożonym proporcjonalnie do długości.
-pub fn words_from_lines<S: AsRef<str>>(lines: &[(f64, f64, S)]) -> Vec<Word> {
+pub(crate) fn words_from_lines<S: AsRef<str>>(lines: &[(f64, f64, S)]) -> Vec<Word> {
     let mut out: Vec<Word> = Vec::new();
     for (a, b, text) in lines {
         let a = *a;
@@ -2944,7 +2944,7 @@ pub fn words_from_lines<S: AsRef<str>>(lines: &[(f64, f64, S)]) -> Vec<Word> {
 }
 
 /// Słowa z czasem z nagrania: Parakeet przez jarvo-stt (SRT z jednym słowem na linię).
-pub fn transcribe_words(media: &Path) -> Result<Vec<Word>, Blad> {
+pub(crate) fn transcribe_words(media: &Path) -> Result<Vec<Word>, Blad> {
     let Some(stt) = znajdz_bin("JARVO_STT_BIN", "jarvo-stt") else {
         return Err(blad_wyjscie("Brak jarvo-stt (<program>/bin-floty)."));
     };
@@ -2987,7 +2987,7 @@ pub fn transcribe_words(media: &Path) -> Result<Vec<Word>, Blad> {
 }
 
 /// Zapis JSON z wcięciem 1 (jak `json.dumps(..., ensure_ascii=False, indent=1, default=str)`).
-pub fn write_json(path: &Path, data: &Value) -> Result<(), Blad> {
+pub(crate) fn write_json(path: &Path, data: &Value) -> Result<(), Blad> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -2998,7 +2998,7 @@ pub fn write_json(path: &Path, data: &Value) -> Result<(), Blad> {
 }
 
 /// `kontrola.json` obok filmu: wynik jednego narzędzia pod jego kluczem, reszta pliku zostaje.
-pub fn dopisz_kontrole(plik: &Path, klucz: &str, wynik: &Value) -> Result<(), Blad> {
+pub(crate) fn dopisz_kontrole(plik: &Path, klucz: &str, wynik: &Value) -> Result<(), Blad> {
     let mut d = if plik.is_file() {
         let tekst = przenosne::czytaj_tekst(plik, Kodowanie::Utf8, 10)?;
         json_parse(&tekst)?
@@ -3020,7 +3020,7 @@ pub fn dopisz_kontrole(plik: &Path, klucz: &str, wynik: &Value) -> Result<(), Bl
 }
 
 /// Plik z sekretem tylko dla właściciela: chmod 600 na POSIX, ACL przez icacls na Windows.
-pub fn tylko_dla_wlasciciela(plik: &Path) -> Result<(), Blad> {
+pub(crate) fn tylko_dla_wlasciciela(plik: &Path) -> Result<(), Blad> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -3058,11 +3058,11 @@ pub fn tylko_dla_wlasciciela(plik: &Path) -> Result<(), Blad> {
 
 // ------------------------------------------------------------------ fakty do filmu (brief Sherlocka: fakty.json)
 
-pub const _MNOZNIKI: [(&str, f64); 11] = profiles_fakty::MNOZNIKI;
-pub const LICZBY_STRUKTURALNE: [f64; 4] = [0.0, 1.0, 2.0, 3.0];
-pub const POLA_BEZ_FAKTOW: [&str; 4] = ["zrodla", "id", "tier", "wiarygodnosc"];
+pub(crate) const _MNOZNIKI: [(&str, f64); 11] = profiles_fakty::MNOZNIKI;
+pub(crate) const LICZBY_STRUKTURALNE: [f64; 4] = [0.0, 1.0, 2.0, 3.0];
+pub(crate) const POLA_BEZ_FAKTOW: [&str; 4] = ["zrodla", "id", "tier", "wiarygodnosc"];
 
-pub fn _mnoznik(slowo: Option<&str>) -> f64 {
+pub(crate) fn _mnoznik(slowo: Option<&str>) -> f64 {
     let s = slowo.unwrap_or("").trim_end_matches('.');
     for (klucz, wartosc) in _MNOZNIKI {
         if s == klucz {
@@ -3079,11 +3079,11 @@ pub fn _mnoznik(slowo: Option<&str>) -> f64 {
 }
 
 /// Liczby zapisane cyframi: `[(zapis, możliwe wartości)]` (wartości jak zbiór, posortowane i bez powtórek).
-pub fn liczby_w_tekscie(tekst: &str) -> Vec<(String, Vec<f64>)> {
+pub(crate) fn liczby_w_tekscie(tekst: &str) -> Vec<(String, Vec<f64>)> {
     profiles_fakty::liczby(tekst)
 }
 
-pub fn _napisy_w(obj: &Value) -> Vec<String> {
+pub(crate) fn _napisy_w(obj: &Value) -> Vec<String> {
     match obj {
         Value::String(s) => vec![s.clone()],
         Value::Object(m) => {
@@ -3114,7 +3114,7 @@ fn unikalne(mut v: Vec<f64>) -> Vec<f64> {
 }
 
 /// `fakty.json` → (liczby ze źródłem, liczby tylko z listy niepewnych).
-pub fn liczby_faktow(fakty: &Value) -> (Vec<f64>, Vec<f64>) {
+pub(crate) fn liczby_faktow(fakty: &Value) -> (Vec<f64>, Vec<f64>) {
     fn zbierz(obj: &Value) -> Vec<f64> {
         let mut vs: Vec<f64> = Vec::new();
         for s in _napisy_w(obj) {
@@ -3150,7 +3150,7 @@ pub fn liczby_faktow(fakty: &Value) -> (Vec<f64>, Vec<f64>) {
 }
 
 /// Liczby z tekstu bez pokrycia w faktach: `[(zapis, 'brak' | 'niepewna')]`; 0–3 pomijamy.
-pub fn sprawdz_liczby(tekst: &str, pewne: &[f64], niepewne: &[f64]) -> Vec<(String, String)> {
+pub(crate) fn sprawdz_liczby(tekst: &str, pewne: &[f64], niepewne: &[f64]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (zapis, vs) in liczby_w_tekscie(tekst) {
         if vs.iter().any(|v| LICZBY_STRUKTURALNE.contains(v)) {
@@ -3173,7 +3173,7 @@ pub fn sprawdz_liczby(tekst: &str, pewne: &[f64], niepewne: &[f64]) -> Vec<(Stri
 }
 
 /// `fakty.json` obok strony albo pliku narracji, albo katalog wyżej (out/wideo/src/).
-pub fn znajdz_fakty<I, P>(katalogi: I) -> Option<PathBuf>
+pub(crate) fn znajdz_fakty<I, P>(katalogi: I) -> Option<PathBuf>
 where
     I: IntoIterator<Item = P>,
     P: AsRef<Path>,

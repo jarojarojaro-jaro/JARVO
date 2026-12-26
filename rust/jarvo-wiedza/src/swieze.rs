@@ -31,7 +31,7 @@ const POKRYCIE_SZKICU: f64 = 0.5;
 const POKRYCIE_CYTATU: f64 = 0.4;
 
 #[derive(Debug)]
-pub struct Swiezy {
+pub(crate) struct Swiezy {
     pub sciezka: String,
     pub kiedy: String,
     pub tresc: String,
@@ -40,7 +40,7 @@ pub struct Swiezy {
 }
 
 impl Swiezy {
-    pub fn wpis(&self) -> Value {
+    pub(crate) fn wpis(&self) -> Value {
         let mut m = Map::new();
         for (k, v) in [
             ("sciezka", &self.sciezka),
@@ -136,7 +136,7 @@ pub(crate) fn ustala(zdanie: &str) -> bool {
 
 /// Zdanie właściciela z tej tury, z którego jest szkic. Pusty tekst, gdy treść wzięła się skądinąd (strona, plik,
 /// wynik narzędzia) albo właściciel o coś pytał lub prosił: „napisz maila, że 5 dni” niczego nie ustala.
-pub fn cytat(wiadomosc: &str, tresc: &str) -> String {
+pub(crate) fn cytat(wiadomosc: &str, tresc: &str) -> String {
     if wyciag::od_automatu(wiadomosc) {
         return String::new();
     }
@@ -228,7 +228,7 @@ fn o_tym(tekst: &str, szkic: &Swiezy) -> bool {
 
 /// Świeże słowa właściciela o tym, o co pyta wiadomość, od najnowszych. Same słowa, bez wektorów: liczone na miejscu
 /// kosztowały sekundę na turę i dokładały niezwiązane szkice.
-pub fn pasujace(sk: &Skarbiec, marka: &str, pytanie: &str, poprzednie: &[String]) -> Vec<Swiezy> {
+pub(crate) fn pasujace(sk: &Skarbiec, marka: &str, pytanie: &str, poprzednie: &[String]) -> Vec<Swiezy> {
     let mut szkice = czekajace(sk, marka);
     let moje = tresc_wlasciciela(pytanie);
     szkice.retain(|s| o_tym(&moje, s) || poprzednie.iter().any(|p| o_tym(p, s)));
@@ -240,7 +240,7 @@ const NAGLOWEK: &str = "## Świeżo od właściciela (nowsze, jeszcze niewpisane
 const NAGLOWEK_EN: &str = "## Fresh from the owner (newer, not yet in a note; when a topic or note below says otherwise, this holds, and the later of two entries wins)";
 
 /// Blok przypomnienia, nad tematem i notatkami.
-pub fn blok(szkice: &[Swiezy], angielski: bool) -> Vec<String> {
+pub(crate) fn blok(szkice: &[Swiezy], angielski: bool) -> Vec<String> {
     if szkice.is_empty() {
         return Vec::new();
     }

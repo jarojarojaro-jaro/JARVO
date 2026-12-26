@@ -20,7 +20,7 @@ use crate::filtr::{
     adresy_tego_komputera, edytor_panelu, host_port, na_latyn1, z_latyn1, zablokuj,
 };
 
-pub struct OpcjeProxy {
+pub(crate) struct OpcjeProxy {
     pub filtr: Option<Filtr>,
     pub host: String,
     pub port: u16,
@@ -71,7 +71,7 @@ struct StanWspolny {
     nastepny_id: AtomicU64,
 }
 
-pub struct Proxy {
+pub(crate) struct Proxy {
     wspolny: Arc<StanWspolny>,
     pub host: String,
     pub port: u16,
@@ -90,7 +90,7 @@ impl fmt::Debug for Proxy {
 }
 
 impl Proxy {
-    pub fn nowy(opcje: OpcjeProxy) -> Self {
+    pub(crate) fn nowy(opcje: OpcjeProxy) -> Self {
         let OpcjeProxy {
             filtr,
             host,
@@ -134,11 +134,11 @@ impl Proxy {
         }
     }
 
-    pub fn domyslny() -> Self {
+    pub(crate) fn domyslny() -> Self {
         Self::nowy(OpcjeProxy::default())
     }
 
-    pub fn start(&mut self) -> Result<u16, String> {
+    pub(crate) fn start(&mut self) -> Result<u16, String> {
         if self.watek.is_some() {
             self.zatrzymaj();
         }
@@ -161,7 +161,7 @@ impl Proxy {
         Ok(self.port)
     }
 
-    pub fn zatrzymaj(&mut self) {
+    pub(crate) fn zatrzymaj(&mut self) {
         let Some(watek) = self.watek.take() else {
             return;
         };

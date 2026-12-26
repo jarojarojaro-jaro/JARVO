@@ -217,7 +217,7 @@ fn kasowanie_fail_closed(kod: &str, wynik: &mut Vec<Kasowanie>) {
     }
 }
 
-pub fn kasowania_pythona(kod: &str, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
+pub(crate) fn kasowania_pythona(kod: &str, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
     let odpowiedz = match rozbierz_python(kod, cwd, dom) {
         Ok(Some(o)) => o,
         Ok(None) => {
@@ -368,7 +368,7 @@ fn kl_python_fail_closed(kod: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca, 
     }
 }
 
-pub fn kl_python(
+pub(crate) fn kl_python(
     kod: &str,
     cwd: Option<&str>,
     dom: &str,

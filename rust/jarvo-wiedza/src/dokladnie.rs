@@ -164,7 +164,7 @@ fn wykonaj(pliki: &[Plik], o: &Map<String, Value>) -> String {
 }
 
 /// `zwykle`: wynik zwykłego szukania (ścieżka i streszczenie), od którego model zaczyna.
-pub fn szukaj(sk: &Skarbiec, pytanie: &str, zwykle: &str, hermes: &Hermes<'_>) -> Result<Value, Blad> {
+pub(crate) fn szukaj(sk: &Skarbiec, pytanie: &str, zwykle: &str, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     let pliki = zbior(sk);
     let mut u = format!("PYTANIE: {pytanie}\n\nZWYKŁE SZUKANIE DAŁO:\n{zwykle}");
     let mut zadane: HashSet<String> = HashSet::new();

@@ -1,7 +1,7 @@
 //! Oś czasu wątku (docs/HQ.md „Rozmowy”): wpisy panelu i wiersze sesji Hermesa lub omp.
 //! Logika `hq/plugin/scalanie.py` bez Pythona; wartości JSON trzymają kolejność kluczy (`serde_json` preserve_order).
 
-pub use jarvo_fundament::wspolne::pole;
+pub(crate) use jarvo_fundament::wspolne::pole;
 use std::borrow::{Borrow, Cow};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
@@ -23,45 +23,45 @@ use sha2::{Digest, Sha256};
 use crate::hq_pamiec::{Blok, PamiecBajtow, koniec_pakowania, rozmiar};
 
 /// Domyślny limit pozycji strony osi.
-pub const LIMIT: i64 = 80;
+pub(crate) const LIMIT: i64 = 80;
 /// Największy limit pozycji strony osi.
 pub const LIMIT_MAKS: i64 = 200;
 /// Ile znaków wyniku narzędzia pokazuje podgląd kroku.
-pub const PODGLAD_KROKU: usize = 300;
+pub(crate) const PODGLAD_KROKU: usize = 300;
 /// Ile znaków wyniku narzędzia idzie do redakcji.
-pub const PRZED_PODGLADEM: usize = 4096;
+pub(crate) const PRZED_PODGLADEM: usize = 4096;
 /// Najwięcej gotowych podglądów w pamięci procesu.
-pub const PODGLADY_MAKS: usize = 8192;
+pub(crate) const PODGLADY_MAKS: usize = 8192;
 /// Ile znaków intencji kroku sesji omp pokazuje podgląd.
-pub const INTENCJA_KROKU: usize = 140;
+pub(crate) const INTENCJA_KROKU: usize = 140;
 /// Najwięcej gotowych intencji w pamięci procesu.
-pub const INTENCJE_MAKS: usize = 8192;
+pub(crate) const INTENCJE_MAKS: usize = 8192;
 /// Okno czasu między wysłaniem prośby a jej kopią w sesji.
-pub const OKNO_SHA: f64 = 2.0;
+pub(crate) const OKNO_SHA: f64 = 2.0;
 /// Ile znaków najwyżej idzie do redakcji w widoku kroku.
-pub const PRZED_REDAKCJA: usize = 262_144;
+pub(crate) const PRZED_REDAKCJA: usize = 262_144;
 /// Znacznik ukrytej treści pliku z poświadczeniami.
-pub const UKRYTE_POSWIADCZENIA: &str = "[ukryte: plik z poświadczeniami]";
+pub(crate) const UKRYTE_POSWIADCZENIA: &str = "[ukryte: plik z poświadczeniami]";
 /// Ile bajtów osi sesji omp trzyma proces (każda najwyżej 200 wpisów).
-pub const PAMIEC_OSI_OMP: usize = 6 << 20;
+pub(crate) const PAMIEC_OSI_OMP: usize = 6 << 20;
 /// Ile bajtów pozycji członków trzyma proces.
-pub const PAMIEC_CZLONKOW: usize = 16 << 20;
+pub(crate) const PAMIEC_CZLONKOW: usize = 16 << 20;
 /// Wzór początku błędu narzędzia.
-pub const WZOR_BLAD_NARZEDZIA: &str = r#"^\s*(?:\{\s*"(?:error|blad)"|Error\b|ERROR\b|Traceback\b)"#;
+pub(crate) const WZOR_BLAD_NARZEDZIA: &str = r#"^\s*(?:\{\s*"(?:error|blad)"|Error\b|ERROR\b|Traceback\b)"#;
 /// Wzór linii cichej odpowiedzi agenta.
-pub const WZOR_CISZA: &str = r"^[ \t]*`?\[SILENT\]`?[.!]?[ \t]*$";
+pub(crate) const WZOR_CISZA: &str = r"^[ \t]*`?\[SILENT\]`?[.!]?[ \t]*$";
 /// Wzór ścieżek floty (dalsza część dla `sciezki.wzorzec`).
-pub const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;\"'<>()\[\]{}`]+"#;
+pub(crate) const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;\"'<>()\[\]{}`]+"#;
 /// Wzór identyfikatora wywołania w adresie kroku.
-pub const ID_WYWOLANIA: &str = r"[A-Za-z0-9_.:|+=-]{1,160}";
+pub(crate) const ID_WYWOLANIA: &str = r"[A-Za-z0-9_.:|+=-]{1,160}";
 /// Wzór adresu kroku omp.
-pub const WZOR_REF_O: &str = r"o:([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_.:|+=-]{1,160})";
+pub(crate) const WZOR_REF_O: &str = r"o:([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_.:|+=-]{1,160})";
 /// Wzór adresu kroku członka Hermesa.
-pub const WZOR_REF_H: &str = r"h:([a-z0-9-]{1,64}):([a-z0-9_-]{1,32}):([A-Za-z0-9_.:|+=-]{1,160})";
+pub(crate) const WZOR_REF_H: &str = r"h:([a-z0-9-]{1,64}):([a-z0-9_-]{1,32}):([A-Za-z0-9_.:|+=-]{1,160})";
 /// Rodzaje dostaw tła.
-pub const DOSTAWY: [&str; 2] = ["async_delegation_complete", "process_complete"];
+pub(crate) const DOSTAWY: [&str; 2] = ["async_delegation_complete", "process_complete"];
 /// Polskie opisy rodzajów systemowych.
-pub const SYSTEMOWE: [(&str, &str); 5] = [
+pub(crate) const SYSTEMOWE: [(&str, &str); 5] = [
     ("auto_continue", "Automatyczna kontynuacja"),
     ("model_switch", "Zmiana modelu"),
     ("personality_switch", "Zmiana osobowości"),
@@ -69,9 +69,9 @@ pub const SYSTEMOWE: [(&str, &str); 5] = [
     ("internal_notification", "Komunikat systemowy"),
 ];
 /// Ukryte argumenty kroku w widoku.
-pub const UKRYTE_ARGUMENTY: [&str; 3] = ["i", "intent", "_i"];
+pub(crate) const UKRYTE_ARGUMENTY: [&str; 3] = ["i", "intent", "_i"];
 /// Stany przebiegu, które trzymają turę w toku.
-pub const AKTYWNE_STANY: [&str; 8] = [
+pub(crate) const AKTYWNE_STANY: [&str; 8] = [
     "kolejka",
     "wysylanie",
     "przyjety",
@@ -82,9 +82,9 @@ pub const AKTYWNE_STANY: [&str; 8] = [
     "dopisany",
 ];
 /// Limit widoku kroku: (linie, bajty).
-pub type LimityWidoku = (i64, i64);
+pub(crate) type LimityWidoku = (i64, i64);
 /// Limity widoku kroku: (linie, bajty) dla zwykłego widoku i po „Pokaż więcej”.
-pub const WIDOK_KROKU: [(&str, LimityWidoku, LimityWidoku); 4] = [
+pub(crate) const WIDOK_KROKU: [(&str, LimityWidoku, LimityWidoku); 4] = [
     ("wynik", (60, 4096), (2000, 65536)),
     ("pole", (60, 4096), (1000, 32768)),
     ("mysl", (40, 4096), (1000, 32768)),
@@ -92,19 +92,19 @@ pub const WIDOK_KROKU: [(&str, LimityWidoku, LimityWidoku); 4] = [
 ];
 
 /// Pusty obiekt JSON.
-pub fn pusty() -> Value {
+pub(crate) fn pusty() -> Value {
     Value::Object(Map::new())
 }
 
 /// Wstawia pole do obiektu (istniejący klucz zostaje na miejscu).
-pub fn ustaw(v: &mut Value, klucz: &str, wartosc: Value) {
+pub(crate) fn ustaw(v: &mut Value, klucz: &str, wartosc: Value) {
     if let Value::Object(m) = v {
         m.insert(klucz.to_owned(), wartosc);
     }
 }
 
 /// Liczba zmiennoprzecinkowa z wartości JSON.
-pub fn jako_f64(v: &Value) -> Result<f64, Blad> {
+pub(crate) fn jako_f64(v: &Value) -> Result<f64, Blad> {
     match v {
         Value::Number(n) => n
             .as_f64()
@@ -121,7 +121,7 @@ fn float_lub(v: Option<&Value>, domyslna: f64) -> Result<f64, Blad> {
 }
 
 /// Liczba całkowita z wartości JSON.
-pub fn jako_i64(v: &Value) -> Result<i64, Blad> {
+pub(crate) fn jako_i64(v: &Value) -> Result<i64, Blad> {
     match v {
         Value::Number(n) => n
             .as_i64()
@@ -166,13 +166,13 @@ fn systemowy(rodzaj: &Value) -> Value {
 
 /// Wartość pozycji osi z kolejnością kluczy jak `_pozycja` w Pythonie. Kopia dzieli pola, zmiana je rozdziela.
 #[derive(Debug, Clone)]
-pub struct Pozycja {
+pub(crate) struct Pozycja {
     pola: Arc<Map<String, Value>>,
     pliki_krotka: bool,
 }
 
 impl Pozycja {
-    pub fn nowa() -> Self {
+    pub(crate) fn nowa() -> Self {
         let mut p = Map::with_capacity(16);
         p.insert("id".to_owned(), Value::String(String::new()));
         p.insert("rodzaj".to_owned(), Value::String(String::new()));
@@ -191,7 +191,7 @@ impl Pozycja {
         }
     }
 
-    pub fn z_polami(pola: Vec<(String, Value)>, pliki_krotka: bool) -> Self {
+    pub(crate) fn z_polami(pola: Vec<(String, Value)>, pliki_krotka: bool) -> Self {
         let mut p = Pozycja::nowa();
         p.pliki_krotka = pliki_krotka;
         let wspolne = Arc::make_mut(&mut p.pola);
@@ -201,61 +201,61 @@ impl Pozycja {
         p
     }
 
-    pub fn z_mapy(pola: Map<String, Value>, pliki_krotka: bool) -> Self {
+    pub(crate) fn z_mapy(pola: Map<String, Value>, pliki_krotka: bool) -> Self {
         Pozycja {
             pola: Arc::new(pola),
             pliki_krotka,
         }
     }
 
-    pub fn pola(&self) -> &Map<String, Value> {
+    pub(crate) fn pola(&self) -> &Map<String, Value> {
         &self.pola
     }
 
-    pub fn do_mapy(&self) -> Map<String, Value> {
+    pub(crate) fn do_mapy(&self) -> Map<String, Value> {
         self.pola.as_ref().clone()
     }
 
-    pub fn do_value(&self) -> Value {
+    pub(crate) fn do_value(&self) -> Value {
         Value::Object(self.pola.as_ref().clone())
     }
 
-    pub fn pole(&self, klucz: &str) -> Option<&Value> {
+    pub(crate) fn pole(&self, klucz: &str) -> Option<&Value> {
         self.pola.get(klucz)
     }
 
-    pub fn pole_mut(&mut self, klucz: &str) -> Option<&mut Value> {
+    pub(crate) fn pole_mut(&mut self, klucz: &str) -> Option<&mut Value> {
         Arc::make_mut(&mut self.pola).get_mut(klucz)
     }
 
-    pub fn ustaw(&mut self, klucz: &str, wartosc: Value) {
+    pub(crate) fn ustaw(&mut self, klucz: &str, wartosc: Value) {
         Arc::make_mut(&mut self.pola).insert(klucz.to_owned(), wartosc);
     }
 
-    pub fn pliki_krotka(&self) -> bool {
+    pub(crate) fn pliki_krotka(&self) -> bool {
         self.pliki_krotka
     }
 
-    pub fn ustaw_pliki(&mut self, wartosc: Value, krotka: bool) {
+    pub(crate) fn ustaw_pliki(&mut self, wartosc: Value, krotka: bool) {
         Arc::make_mut(&mut self.pola).insert("pliki".to_owned(), wartosc);
         self.pliki_krotka = krotka;
     }
 }
 
 /// Pozycja z pól w kolejności jak `_pozycja(**pola)`.
-pub fn pozycja(pola: Vec<(String, Value)>) -> Pozycja {
+pub(crate) fn pozycja(pola: Vec<(String, Value)>) -> Pozycja {
     Pozycja::z_polami(pola, false)
 }
 
 /// Wynik `_pliki`: karty plików albo odłożone ścieżki (krotka).
 #[derive(Debug, Clone)]
-pub enum Pliki {
+pub(crate) enum Pliki {
     Lista(Vec<Value>),
     Krotka(Vec<String>),
 }
 
 impl Pliki {
-    pub fn do_wartosci(self) -> (Value, bool) {
+    pub(crate) fn do_wartosci(self) -> (Value, bool) {
         match self {
             Pliki::Lista(items) => (Value::Array(items), false),
             Pliki::Krotka(items) => (Value::Array(items.into_iter().map(Value::String).collect()), true),
@@ -384,7 +384,7 @@ impl Wiersze {
     }
 
     /// Wiersze od numeru `od`.
-    pub fn od(&self, od: usize) -> impl Iterator<Item = Value> {
+    pub(crate) fn od(&self, od: usize) -> impl Iterator<Item = Value> {
         let (paczka, w_paczce) = (od / PACZKA_WIERSZY, od % PACZKA_WIERSZY);
         let z_paczek = self.paczki.iter().skip(paczka).enumerate().flat_map(move |(i, p)| {
             let json = p.json.rozpakuj();
@@ -441,7 +441,7 @@ const PARTIA_BAJTOW: usize = 64 * 1024;
 
 /// Ostatnio rozpakowane partie: sąsiednie pozycje strony leżą w tych samych.
 #[derive(Debug, Default)]
-pub struct Rozpakowane(Vec<(Arc<Blok>, Vec<u8>)>);
+pub(crate) struct Rozpakowane(Vec<(Arc<Blok>, Vec<u8>)>);
 
 impl Rozpakowane {
     fn partia<'a>(&'a mut self, blok: &'a Arc<Blok>) -> &'a [u8] {
@@ -463,7 +463,7 @@ impl Rozpakowane {
 }
 
 impl Zwarta {
-    pub fn rozpakuj(&self, partie: &mut Rozpakowane) -> Pozycja {
+    pub(crate) fn rozpakuj(&self, partie: &mut Rozpakowane) -> Pozycja {
         let json = &partie.partia(&self.partia)[self.zakres.start as usize..self.zakres.end as usize];
         Pozycja::z_mapy(
             serde_json::from_slice(json).expect("własny zapis JSON"),
@@ -513,7 +513,7 @@ fn bajty_zwartych(pozycje: &[Zwarta]) -> usize {
 }
 
 /// Wiersz z rozmowy.db: niezmieniony dzielą kolejne odczyty i pamięć pozycji.
-pub type Wiersz = Arc<Value>;
+pub(crate) type Wiersz = Arc<Value>;
 
 /// Wpisy wątku dla osi: pola, z których korzystają pozycje członków, a całe wpisy raz, w pozycjach źródła `w`.
 #[derive(Debug, Default)]
@@ -536,7 +536,7 @@ impl Default for StanWpisow {
 }
 
 impl WpisyOsi {
-    pub fn nowe(cale: Vec<Value>) -> Self {
+    pub(crate) fn nowe(cale: Vec<Value>) -> Self {
         let lista = cale
             .iter()
             .map(|w| Arc::new(wybrane_pola(w, &["id", "tryb", "dane"])))
@@ -548,7 +548,7 @@ impl WpisyOsi {
     }
 
     /// Pamięć listy i wpisów (całych, dopóki pozycje nie są policzone i spakowane).
-    pub fn bajty(&self) -> usize {
+    pub(crate) fn bajty(&self) -> usize {
         let lista: usize = self.lista.iter().map(|w| rozmiar(w)).sum();
         lista
             + match &*self.stan.lock().unwrap_or_else(|e| e.into_inner()) {
@@ -601,7 +601,7 @@ pub struct SesjaCache<K> {
 }
 
 impl<K: Clone> SesjaCache<K> {
-    pub fn z_linii(s: &SesjaLinii<K>) -> Self {
+    pub(crate) fn z_linii(s: &SesjaLinii<K>) -> Self {
         SesjaCache {
             sesja_id: s.sesja_id.clone(),
             stan: s.stan.clone(),
@@ -613,13 +613,13 @@ impl<K: Clone> SesjaCache<K> {
 
 /// Indeks `wpisy_id` z `zrodla` i `_czlonek`.
 #[derive(Debug)]
-pub struct WpisyId<'a> {
+pub(crate) struct WpisyId<'a> {
     pub lista: &'a [Wiersz],
     pub mapa: HashMap<Cow<'a, str>, usize>,
 }
 
 impl<'a> WpisyId<'a> {
-    pub fn nowy(lista: &'a [Wiersz]) -> Result<Self, Blad> {
+    pub(crate) fn nowy(lista: &'a [Wiersz]) -> Result<Self, Blad> {
         let mut mapa = HashMap::new();
         for (i, w) in lista.iter().enumerate() {
             let id = pole(w, "id").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))?;
@@ -632,7 +632,7 @@ impl<'a> WpisyId<'a> {
         Ok(WpisyId { lista, mapa })
     }
 
-    pub fn pobierz(&self, klucz: &str) -> Option<&Value> {
+    pub(crate) fn pobierz(&self, klucz: &str) -> Option<&Value> {
         self.mapa.get(klucz).and_then(|i| self.lista.get(*i)).map(|w| &**w)
     }
 }
@@ -645,18 +645,18 @@ pub struct Lru<K, V> {
 }
 
 impl<K: Clone + Eq + Hash, V> Lru<K, V> {
-    pub fn nowa() -> Self {
+    pub(crate) fn nowa() -> Self {
         Lru {
             mapa: HashMap::new(),
             kolejnosc: VecDeque::new(),
         }
     }
 
-    pub fn pobierz(&self, klucz: &K) -> Option<&V> {
+    pub(crate) fn pobierz(&self, klucz: &K) -> Option<&V> {
         self.mapa.get(klucz)
     }
 
-    pub fn zapisz(&mut self, klucz: K, wartosc: V, maks: usize) {
+    pub(crate) fn zapisz(&mut self, klucz: K, wartosc: V, maks: usize) {
         if !self.mapa.contains_key(&klucz)
             && self.mapa.len() >= maks
             && let Some(stary) = self.kolejnosc.pop_front()
@@ -668,16 +668,16 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
         }
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.mapa.clear();
         self.kolejnosc.clear();
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.mapa.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.mapa.is_empty()
     }
 }
@@ -720,7 +720,7 @@ impl<K> WpisCache<K> {
 }
 
 /// Wątek, agent i rola.
-pub type SlotCzlonka = (String, String, String);
+pub(crate) type SlotCzlonka = (String, String, String);
 
 /// Wspólne pamięci procesu.
 #[derive(Debug)]
@@ -902,17 +902,17 @@ pub trait Kontekst: Sized {
 }
 
 /// Domyślna odpowiedź `zrodla`, gdy nie ma czytnika omp.
-pub fn brak_czytnika_omp() -> Value {
+pub(crate) fn brak_czytnika_omp() -> Value {
     wartosc_z_par(vec![("blad", Value::String("brak czytnika".to_owned()))])
 }
 
 /// Wartość `str(x)` dla liczb i napisów w `_sha`.
-pub fn sha_hex(tekst: &str) -> String {
+pub(crate) fn sha_hex(tekst: &str) -> String {
     sha256_hex(tekst.as_bytes())
 }
 
 /// Hermes 1.0.8 dodaje przed zrzutem ekranu ścieżki kopii, których nie było w prośbie panelu.
-pub fn projekcja_wiersza(tresc: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn projekcja_wiersza(tresc: &str) -> std::borrow::Cow<'_, str> {
     const WZOR: &str = r"\n\n(?:\[Image attached at: [^\n]*\]\n)+\[screenshot\]";
     static OBRAZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR).unwrap());
     if tresc.contains("[Image attached at: ") {
@@ -973,7 +973,7 @@ pub fn bez_ciszy(tekst: &str) -> String {
 }
 
 /// Początek błędu narzędzia (wzór `BLAD_NARZEDZIA`).
-pub fn blad_narzedzia(tekst: &str) -> bool {
+pub(crate) fn blad_narzedzia(tekst: &str) -> bool {
     let reszta = tekst.trim_start_matches(system::py_isspace);
     if let Some(po) = reszta.strip_prefix('{')
         && let Some(po) = po.trim_start_matches(system::py_isspace).strip_prefix('"')
@@ -1035,7 +1035,7 @@ fn znak_id_wywolania(c: char) -> bool {
 }
 
 /// `ref_kroku(rodzaj, *czesci)`: adres kroku na osi albo None.
-pub fn ref_kroku(rodzaj: &str, czesci: &[Value]) -> Option<String> {
+pub(crate) fn ref_kroku(rodzaj: &str, czesci: &[Value]) -> Option<String> {
     if rodzaj != "o" && rodzaj != "h" {
         return None;
     }
@@ -1068,7 +1068,7 @@ pub fn czytaj_ref(ref_: &str) -> Result<(String, Vec<String>), Blad> {
 
 /// Kursor osi: pokolenie kompresji i indeksy źródeł.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Kursor {
+pub(crate) struct Kursor {
     pub g: i64,
     pub z: Vec<(String, [i64; 2])>,
 }
@@ -1132,7 +1132,7 @@ fn base64_urlsafe_decode(tekst: &str) -> Vec<u8> {
 }
 
 /// `koduj_kursor(g, z)`: nieprzezroczysty kursor base64.
-pub fn koduj_kursor(g: i64, z: &[(String, [i64; 2])]) -> String {
+pub(crate) fn koduj_kursor(g: i64, z: &[(String, [i64; 2])]) -> String {
     let mut surowe = String::new();
     let _ = write!(&mut surowe, "{{\"g\":{g},\"z\":{{");
     for (i, (klucz, wartosc)) in z.iter().enumerate() {
@@ -1162,7 +1162,7 @@ fn liczba_kursora(v: &Value) -> Option<i64> {
 }
 
 /// `dekoduj_kursor(tekst)`: kursor osi albo None; zły kursor to ValueError.
-pub fn dekoduj_kursor(tekst: Option<&str>) -> Result<Option<Kursor>, Blad> {
+pub(crate) fn dekoduj_kursor(tekst: Option<&str>) -> Result<Option<Kursor>, Blad> {
     let Some(tekst) = tekst else {
         return Ok(None);
     };
@@ -1273,7 +1273,7 @@ fn czas_z_iso(tekst: &str) -> Option<f64> {
 
 /// `_czas(v)`: czas wpisu sesji omp (ISO 8601 albo liczba sekund / milisekund) w sekundach epoki.
 /// Napis ISO bez strefy to czas lokalny, jak `datetime.timestamp()`.
-pub fn czas(v: &Value) -> f64 {
+pub(crate) fn czas(v: &Value) -> f64 {
     match v {
         Value::Number(n) => {
             let f = n.as_f64().unwrap_or(0.0);
@@ -1286,7 +1286,7 @@ pub fn czas(v: &Value) -> f64 {
 }
 
 /// `_przytnij(tekst, linie, bajty)`: przycięcie wierszy i bajtów UTF-8.
-pub fn przytnij(tekst: &str, linie: i64, bajty: i64) -> (String, bool) {
+pub(crate) fn przytnij(tekst: &str, linie: i64, bajty: i64) -> (String, bool) {
     let wiersze: Vec<&str> = tekst.split('\n').collect();
     let mut przyciety = (wiersze.len() as i64) > linie;
     let mut wynik = if przyciety {
@@ -1319,7 +1319,7 @@ pub fn przytnij(tekst: &str, linie: i64, bajty: i64) -> (String, bool) {
 }
 
 /// `_etykieta_domyslna(nazwa, args=None)`: domyślny opis narzędzia.
-pub fn etykieta_domyslna(nazwa: Option<&str>) -> Value {
+pub(crate) fn etykieta_domyslna(nazwa: Option<&str>) -> Value {
     let nazwa = match nazwa {
         Some(s) if !s.is_empty() => s,
         _ => "?",
@@ -1334,7 +1334,7 @@ pub fn etykieta_domyslna(nazwa: Option<&str>) -> Value {
 }
 
 /// `_args(tc)`: argumenty wywołania narzędzia jako słownik.
-pub fn args(tc: &Value) -> Value {
+pub(crate) fn args(tc: &Value) -> Value {
     let f = pole(tc, "function").filter(|v| v.is_object());
     let f_truthy = f.is_some_and(prawdziwa);
     let raw = if f_truthy {
@@ -1358,7 +1358,7 @@ pub fn args(tc: &Value) -> Value {
 }
 
 /// `_nazwa_narzedzia(tc)`: nazwa narzędzia z wywołania.
-pub fn nazwa_narzedzia(tc: &Value) -> String {
+pub(crate) fn nazwa_narzedzia(tc: &Value) -> String {
     let f = pole(tc, "function").filter(|v| v.is_object());
     let kandydat = f
         .filter(|v| prawdziwa(v))
@@ -1372,7 +1372,7 @@ pub fn nazwa_narzedzia(tc: &Value) -> String {
 }
 
 /// `_kandydaci(tekst)`: ścieżki z tekstu w kolejności i bez powtórzeń.
-pub fn kandydaci<C: Kontekst>(c: &mut C, tekst: &str) -> Result<Vec<String>, C::Blad> {
+pub(crate) fn kandydaci<C: Kontekst>(c: &mut C, tekst: &str) -> Result<Vec<String>, C::Blad> {
     let mut out = Vec::new();
     let mut widziane = HashSet::new();
     for s in c.znajdz_sciezki(tekst)? {
@@ -1387,7 +1387,7 @@ pub fn kandydaci<C: Kontekst>(c: &mut C, tekst: &str) -> Result<Vec<String>, C::
 }
 
 /// `_z_kandydatow(sciezki, plik)`: karty plików z gotowych ścieżek, najwyżej 8.
-pub fn z_kandydatow<C: Kontekst>(c: &mut C, sciezki: &[String], plik: PlikArg) -> Result<Vec<Value>, C::Blad> {
+pub(crate) fn z_kandydatow<C: Kontekst>(c: &mut C, sciezki: &[String], plik: PlikArg) -> Result<Vec<Value>, C::Blad> {
     if plik == PlikArg::Brak {
         return Ok(Vec::new());
     }
@@ -1406,7 +1406,7 @@ pub fn z_kandydatow<C: Kontekst>(c: &mut C, sciezki: &[String], plik: PlikArg) -
 }
 
 /// `_pliki(tekst, plik)`: karty plików z tekstu albo odłożone ścieżki.
-pub fn pliki<C: Kontekst>(c: &mut C, tekst: &str, plik: PlikArg) -> Result<Pliki, C::Blad> {
+pub(crate) fn pliki<C: Kontekst>(c: &mut C, tekst: &str, plik: PlikArg) -> Result<Pliki, C::Blad> {
     match plik {
         PlikArg::Brak => Ok(Pliki::Lista(Vec::new())),
         PlikArg::Odlozone => Ok(Pliki::Krotka(kandydaci(c, tekst)?)),
@@ -1418,7 +1418,7 @@ pub fn pliki<C: Kontekst>(c: &mut C, tekst: &str, plik: PlikArg) -> Result<Pliki
 }
 
 /// `_rozwiaz_pliki(pliki, plik)`: zamiana odłożonej krotki ścieżek albo załączników na karty plików.
-pub fn rozwiaz_pliki<C: Kontekst>(
+pub(crate) fn rozwiaz_pliki<C: Kontekst>(
     c: &mut C,
     pliki: &Value,
     krotka: bool,
@@ -1467,7 +1467,7 @@ pub fn rozwiaz_pliki<C: Kontekst>(
 }
 
 /// `_podglad(tresc, utajnij)`: początek wyniku narzędzia po redakcji z pamięcią procesu.
-pub fn podglad<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, tresc: &str) -> Result<String, C::Blad> {
+pub(crate) fn podglad<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, tresc: &str) -> Result<String, C::Blad> {
     let poczatek = poczatek_znakow(tresc, PRZED_PODGLADEM);
     let Some(id) = c.utajnij_klucz() else {
         return Ok(poczatek_znakow(&poczatek, PODGLAD_KROKU));
@@ -1489,7 +1489,7 @@ pub fn podglad<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, tresc: &str)
 }
 
 /// `_intencja(tekst, utajnij)`: intencja kroku sesji omp po redakcji z pamięcią procesu.
-pub fn intencja<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, tekst: &str) -> Result<String, C::Blad> {
+pub(crate) fn intencja<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, tekst: &str) -> Result<String, C::Blad> {
     let Some(id) = c.utajnij_klucz() else {
         return Ok(poczatek_znakow(tekst, INTENCJA_KROKU));
     };
@@ -2394,7 +2394,7 @@ fn czlonek_wewnatrz<C: Kontekst>(
 }
 
 /// `_czlonek` bez wznowienia.
-pub fn czlonek<C: Kontekst>(
+pub(crate) fn czlonek<C: Kontekst>(
     c: &mut C,
     wejscie: CzlonekWejscie<'_, C::Klucz>,
 ) -> Result<(Vec<Pozycja>, Value), C::Blad> {
@@ -2591,7 +2591,7 @@ fn ogon<C: Kontekst>(
 
 /// `_wydanie(agent, rola, ...)`: wynik `_czlonek` z pamięci procesu, gdy dane wejściowe są te same.
 #[allow(clippy::too_many_arguments)]
-pub fn wydanie<C: Kontekst>(
+pub(crate) fn wydanie<C: Kontekst>(
     c: &mut C,
     pamieci: &Pamieci<C::Klucz>,
     agent: &str,
@@ -2721,7 +2721,7 @@ fn os_omp<C: Kontekst>(
 }
 
 /// `pozycje_omp(r, os_, utajnij, tury, dopisane)`: oś sesji omp jako pozycje osi.
-pub fn pozycje_omp<C: Kontekst>(
+pub(crate) fn pozycje_omp<C: Kontekst>(
     c: &mut C,
     pamieci: &Pamieci<C::Klucz>,
     r: &Value,
@@ -2979,7 +2979,7 @@ pub fn pozycje_sesji_omp<C: Kontekst>(
 }
 
 /// `_scal(zr)`: scalanie k-drożne źródeł po czasie następnej pozycji.
-pub fn scal_listy(zr: &[(String, Arc<Vec<Zwarta>>)]) -> Result<Vec<(&str, &Zwarta)>, Blad> {
+pub(crate) fn scal_listy(zr: &[(String, Arc<Vec<Zwarta>>)]) -> Result<Vec<(&str, &Zwarta)>, Blad> {
     let mut idx = vec![0usize; zr.len()];
     let mut out = Vec::with_capacity(zr.iter().map(|(_, pozycje)| pozycje.len()).sum());
     loop {
@@ -2999,7 +2999,7 @@ pub fn scal_listy(zr: &[(String, Arc<Vec<Zwarta>>)]) -> Result<Vec<(&str, &Zwart
 }
 
 /// `_gotowa_strona(strona, plik, utajnij)`: kopie pozycji tylko dla zwracanej strony.
-pub fn gotowa_strona<C: Kontekst>(
+pub(crate) fn gotowa_strona<C: Kontekst>(
     c: &mut C,
     pamieci: &Pamieci<C::Klucz>,
     strona: &[(&str, &Zwarta)],
@@ -3071,7 +3071,7 @@ fn aktywny(p: &Value) -> bool {
 
 /// Wynik `zrodla` (słowniki `zrodla` i `info`, pokolenie `g`, błędy członków).
 #[derive(Debug)]
-pub struct ZrodlaWynik {
+pub(crate) struct ZrodlaWynik {
     pub zrodla: Vec<(String, Arc<Vec<Zwarta>>)>,
     pub info: Vec<(String, Value)>,
     pub g: i64,
@@ -3100,7 +3100,7 @@ fn info_skompaktowane(inf: &Value) -> Result<i64, Blad> {
 }
 
 /// `zrodla(db, czytnik, wid, ...)`: źródła osi i informacje do kursora.
-pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) -> Result<ZrodlaWynik, C::Blad> {
+pub(crate) fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) -> Result<ZrodlaWynik, C::Blad> {
     let watek = c.watek(wid)?.filter(prawdziwa).unwrap_or_else(pusty);
     let wpisy_osi = c.wpisy_db(wid, 10_000)?;
     let wpisy_lista = &wpisy_osi.lista;
@@ -3402,7 +3402,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
 }
 
 /// Normalizacja limitu strony: `max(1, min(limit, LIMIT_MAKS))`.
-pub fn normalizuj_limit(limit: i64) -> i64 {
+pub(crate) fn normalizuj_limit(limit: i64) -> i64 {
     limit.clamp(1, LIMIT_MAKS)
 }
 
@@ -3968,7 +3968,7 @@ fn pozycje_wpisow<C: Kontekst>(c: &mut C, osi: &WpisyOsi) -> Result<Arc<Vec<Zwar
 }
 
 /// `_wpisy(wpisy)`: pozycje wpisów wątku.
-pub fn wpisy<C: Kontekst>(c: &mut C, wpisy: &[Value]) -> Result<Vec<Pozycja>, C::Blad> {
+pub(crate) fn wpisy<C: Kontekst>(c: &mut C, wpisy: &[Value]) -> Result<Vec<Pozycja>, C::Blad> {
     let mut out = Vec::with_capacity(wpisy.len());
     for (i, w) in wpisy.iter().enumerate() {
         let d = pole(w, "dane").filter(|v| prawdziwa(v)).cloned().unwrap_or_else(pusty);
@@ -4033,7 +4033,7 @@ pub fn wpisy<C: Kontekst>(c: &mut C, wpisy: &[Value]) -> Result<Vec<Pozycja>, C:
 
 /// Wejście `_czlonek`.
 #[derive(Debug)]
-pub struct CzlonekWejscie<'a, K: Clone + Eq + Hash + std::fmt::Debug + Send + Sync + 'static> {
+pub(crate) struct CzlonekWejscie<'a, K: Clone + Eq + Hash + std::fmt::Debug + Send + Sync + 'static> {
     pub agent: &'a str,
     pub rola: &'a str,
     pub linia: &'a Linia<K>,

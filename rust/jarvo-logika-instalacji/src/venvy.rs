@@ -58,13 +58,13 @@ use jarvo_fundament::system;
 use jarvo_fundament::{Prawa, proces, sprawdz_przerwanie, usun_drzewo};
 
 /// Znacznik gotowego venvu (zapisany na końcu budowy).
-pub const ZNACZNIK: &str = ".jarvo-venv.json";
+pub(crate) const ZNACZNIK: &str = ".jarvo-venv.json";
 /// Katalog venvów w `<program>`.
 pub const KATALOG: &str = "venvs";
 /// Zamek budowy venvu w `<stan>` (instalator i pierwsze użycie).
-pub const ZAMEK: &str = "venvy.lock";
+pub(crate) const ZAMEK: &str = "venvy.lock";
 /// Zamki instalatorów korzystających z cache uv, w kolejności brania.
-pub const ZAMKI_CACHE: [&str; 2] = [ZAMEK, "hermes.lock"];
+pub(crate) const ZAMKI_CACHE: [&str; 2] = [ZAMEK, "hermes.lock"];
 /// Zmienna procesów floty z interpreterem venvu.
 pub const ZMIENNE: [(&str, &str); 10] = [
     ("narzedzia", "JARVO_TOOLS_PYTHON"),
@@ -79,19 +79,19 @@ pub const ZMIENNE: [(&str, &str); 10] = [
     ("mlx-lm", "JARVO_MLX_PYTHON"),
 ];
 /// Venvy, których programy wchodzą do PATH procesów floty.
-pub const W_PATH: [&str; 1] = ["narzedzia"];
+pub(crate) const W_PATH: [&str; 1] = ["narzedzia"];
 /// Limit czasu `uv cache clean` w sekundach.
 pub const CZAS_SPRZATANIA: i64 = 120;
 /// Platforma, na której zmierzono `venv_mb`.
-pub const WZOR: &str = "windows-x64";
+pub(crate) const WZOR: &str = "windows-x64";
 /// Venv bez `venv_mb`: pobrane koła razy tyle.
-pub const WSP_VENVU: f64 = 4.5;
+pub(crate) const WSP_VENVU: f64 = 4.5;
 /// Cache uv w stosunku do venvu.
-pub const WSP_CACHE: f64 = 0.8;
+pub(crate) const WSP_CACHE: f64 = 0.8;
 
-pub const UV_ZOSTAJE: [&str; 2] = ["UV_NATIVE_TLS", "UV_HTTP_TIMEOUT"];
-pub const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
-pub type Env = Vec<(String, String)>;
+pub(crate) const UV_ZOSTAJE: [&str; 2] = ["UV_NATIVE_TLS", "UV_HTTP_TIMEOUT"];
+pub(crate) const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
+pub(crate) type Env = Vec<(String, String)>;
 
 fn element_klucz(dane: &Value, klucz: &str) -> Result<Value, Blad> {
     match dane {
@@ -183,7 +183,7 @@ fn python_venvu_dla(kat: &Path, windows: bool) -> PathBuf {
 }
 
 /// Katalog programów venvu: `<kat>/Scripts` na Windows, `<kat>/bin` gdzie indziej.
-pub fn bin_venvu(kat: &Path) -> PathBuf {
+pub(crate) fn bin_venvu(kat: &Path) -> PathBuf {
     bin_venvu_dla(kat, WINDOWS)
 }
 
@@ -222,7 +222,7 @@ pub fn katalog_dla(u: &Uklad, nazwa: &str, wpis: &Value, python: &Path) -> Resul
 }
 
 /// Wpis `venv-<nazwa>` dla narzedzia.json.
-pub fn wpis_spisu(nazwa: &str, wpis: &Value, kat: &Path) -> Result<Value, Blad> {
+pub(crate) fn wpis_spisu(nazwa: &str, wpis: &Value, kat: &Path) -> Result<Value, Blad> {
     let sha = element_klucz(wpis, "sha256")?;
     let py = python_venvu(kat);
     let py_tekst = sciezka_tekst(&py);
@@ -495,7 +495,7 @@ fn powod_bledu(ogon: &[String]) -> &'static str {
 }
 
 /// Polecenie uv z wyjściem w logu (paski co 5 s, linie paczek „ + …” pomijane), błąd = BladVenvu z ogonem.
-pub fn uruchom<E: From<Blad>>(
+pub(crate) fn uruchom<E: From<Blad>>(
     argv: &[String],
     env: &Env,
     cwd: &Path,

@@ -24,8 +24,8 @@ use crate::envfile;
 use crate::operacje;
 use crate::wiedza;
 
-pub const ORKIESTRATOR: &str = "jarvo";
-pub const WTYCZKI: [&str; 9] = [
+pub(crate) const ORKIESTRATOR: &str = "jarvo";
+pub(crate) const WTYCZKI: [&str; 9] = [
     "jarvo-hq",
     "jarvo-wiedza",
     "jarvo-komputer",
@@ -36,21 +36,21 @@ pub const WTYCZKI: [&str; 9] = [
     "jarvo-dostawcy",
     "jarvo-styl",
 ];
-pub const W_HOSCIE: [&str; 2] = ["jarvo-hq", "jarvo-wiedza"];
-pub const WE_WSZYSTKICH: [&str; 2] = ["jarvo-wiedza", "jarvo-dostawcy"];
-pub const TYLKO_PANEL: [&str; 1] = ["jarvo-hq"];
-pub const PANEL: [&str; 2] = ["jarvo-hq", "jarvo-wiedza"];
-pub const USUNIETE_PROFILE: [&str; 2] = ["jarvo-operator", "jarvo-reka"];
-pub const USUNIETE: &str = ".usuniete";
-pub const RUTYNY: [&str; 5] = [
+pub(crate) const W_HOSCIE: [&str; 2] = ["jarvo-hq", "jarvo-wiedza"];
+pub(crate) const WE_WSZYSTKICH: [&str; 2] = ["jarvo-wiedza", "jarvo-dostawcy"];
+pub(crate) const TYLKO_PANEL: [&str; 1] = ["jarvo-hq"];
+pub(crate) const PANEL: [&str; 2] = ["jarvo-hq", "jarvo-wiedza"];
+pub(crate) const USUNIETE_PROFILE: [&str; 2] = ["jarvo-operator", "jarvo-reka"];
+pub(crate) const USUNIETE: &str = ".usuniete";
+pub(crate) const RUTYNY: [&str; 5] = [
     "jarvo-patrol",
     "jarvo-daily-brief",
     "jarvo-weekly-review",
     "jarvo-knowledge-freshness",
     "jarvo-new-versions",
 ];
-pub const ZNACZNIK_PANELU: &str = ".odcisk-panelu";
-pub const PLIKI_PROFILU: [&str; 6] = [
+pub(crate) const ZNACZNIK_PANELU: &str = ".odcisk-panelu";
+pub(crate) const PLIKI_PROFILU: [&str; 6] = [
     "config.yaml",
     "SOUL.md",
     "KRYTYCZNE.md",
@@ -58,7 +58,7 @@ pub const PLIKI_PROFILU: [&str; 6] = [
     "mcp.json",
     ".env",
 ];
-pub const BEZ_HERMESA: [&str; 6] = [
+pub(crate) const BEZ_HERMESA: [&str; 6] = [
     "HERMES_HOME",
     "PYTHONHOME",
     "PYTHONPATH",
@@ -66,8 +66,8 @@ pub const BEZ_HERMESA: [&str; 6] = [
     "VIRTUAL_ENV",
     "HERMES_YOLO_MODE",
 ];
-pub const CZAS_HERMESA: f64 = 900.0;
-pub const ODCISKI_SOUL: &str = "odciski-soul.json";
+pub(crate) const CZAS_HERMESA: f64 = 900.0;
+pub(crate) const ODCISKI_SOUL: &str = "odciski-soul.json";
 
 static KLUCZ_API: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^API_SERVER_KEY=.{16,}").expect("KLUCZ_API"));
 static CZAS_INSTALACJI: LazyLock<Regex> =
@@ -140,20 +140,20 @@ fn liczba_f64(v: &Value) -> Option<f64> {
 }
 
 /// Log instalatora z maskowaniem znanych sekretów.
-pub struct Log<'a> {
+pub(crate) struct Log<'a> {
     wypisz: &'a mut dyn FnMut(&str) -> Result<(), Blad>,
     pub sekrety: Vec<String>,
 }
 
 impl<'a> Log<'a> {
-    pub fn nowy(wypisz: &'a mut dyn FnMut(&str) -> Result<(), Blad>) -> Self {
+    pub(crate) fn nowy(wypisz: &'a mut dyn FnMut(&str) -> Result<(), Blad>) -> Self {
         Log {
             wypisz,
             sekrety: Vec::new(),
         }
     }
 
-    pub fn maskuj(&self, tekst: &str) -> String {
+    pub(crate) fn maskuj(&self, tekst: &str) -> String {
         let mut wynik = tekst.to_owned();
         let mut posortowane = self.sekrety.clone();
         posortowane.sort_by_key(|a| std::cmp::Reverse(a.chars().count()));
@@ -165,12 +165,12 @@ impl<'a> Log<'a> {
         wynik
     }
 
-    pub fn pisz(&mut self, tekst: &str) -> Result<(), Blad> {
+    pub(crate) fn pisz(&mut self, tekst: &str) -> Result<(), Blad> {
         let zamaskowany = self.maskuj(tekst);
         (self.wypisz)(&zamaskowany)
     }
 
-    pub fn z_pliku(&mut self, plik: &Path) {
+    pub(crate) fn z_pliku(&mut self, plik: &Path) {
         for (nazwa, wartosc) in envfile::czytaj_env(plik) {
             if envfile::nazwa_sekretu(&nazwa) && wartosc.chars().count() >= 8 && !self.sekrety.contains(&wartosc) {
                 self.sekrety.push(wartosc);
@@ -178,7 +178,7 @@ impl<'a> Log<'a> {
         }
     }
 
-    pub fn dodaj_sekret(&mut self, wartosc: &str) {
+    pub(crate) fn dodaj_sekret(&mut self, wartosc: &str) {
         if !self.sekrety.iter().any(|s| s == wartosc) {
             self.sekrety.push(wartosc.to_owned());
         }
@@ -194,7 +194,7 @@ struct Zmiana {
 
 /// Opcje przebiegu instalacji floty.
 #[derive(Debug, Clone)]
-pub struct Opcje {
+pub(crate) struct Opcje {
     pub dane: String,
     pub build: String,
     pub repo: String,
@@ -209,7 +209,7 @@ pub struct Opcje {
     pub ustawienia_profili: Option<String>,
 }
 
-pub struct Flota<'a> {
+pub(crate) struct Flota<'a> {
     dane: PathBuf,
     build: PathBuf,
     repo: PathBuf,
@@ -239,7 +239,7 @@ pub struct Flota<'a> {
 }
 
 impl<'a> Flota<'a> {
-    pub fn nowy(app: &Path, opcje: Opcje, env: Vec<(String, String)>, log: Log<'a>) -> Result<Self, Blad> {
+    pub(crate) fn nowy(app: &Path, opcje: Opcje, env: Vec<(String, String)>, log: Log<'a>) -> Result<Self, Blad> {
         let abs =
             |s: &str| -> Result<PathBuf, Blad> { system::abspath(Path::new(s).as_os_str()).map_err(Blad::bez_sciezki) };
         let dane = abs(&opcje.dane)?;
@@ -298,15 +298,15 @@ impl<'a> Flota<'a> {
         })
     }
 
-    pub fn log_pisz(&mut self, tekst: &str) -> Result<(), Blad> {
+    pub(crate) fn log_pisz(&mut self, tekst: &str) -> Result<(), Blad> {
         self.log.pisz(tekst)
     }
 
-    pub fn krok(&mut self, tekst: &str) -> Result<(), Blad> {
+    pub(crate) fn krok(&mut self, tekst: &str) -> Result<(), Blad> {
         self.log.pisz(&format!("▶ {tekst}"))
     }
 
-    pub fn uwaga(&mut self, tekst: &str) -> Result<(), Blad> {
+    pub(crate) fn uwaga(&mut self, tekst: &str) -> Result<(), Blad> {
         self.ostrzezenia.push(self.log.maskuj(tekst));
         self.log.pisz(&format!("  ! {tekst}"))
     }
@@ -419,7 +419,7 @@ impl<'a> Flota<'a> {
         }
     }
 
-    pub fn sprawdz(&mut self) -> Result<(), Blad> {
+    pub(crate) fn sprawdz(&mut self) -> Result<(), Blad> {
         let build_json = self.build.join("BUILD.json");
         if !build_json.is_file() {
             return Err(flota_err(format!(
@@ -1545,7 +1545,7 @@ impl<'a> Flota<'a> {
         Ok(Value::Object(m))
     }
 
-    pub fn uruchom_wszystko(&mut self) -> Result<Value, Blad> {
+    pub(crate) fn uruchom_wszystko(&mut self) -> Result<Value, Blad> {
         self.sprawdz()?;
         let mut pliki = vec![self.dane.join(".env")];
         pliki.extend(self.pliki_env_profili()?);

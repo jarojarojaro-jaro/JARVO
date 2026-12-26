@@ -14,7 +14,7 @@ use jarvo_fundament::sciezka::zlacz_wiele;
 use jarvo_fundament::system;
 
 /// Etykiety stanów zlecenia na osi (kolejność jak w słowniku Pythona).
-pub const STANY: [(&str, &str); 6] = [
+pub(crate) const STANY: [(&str, &str); 6] = [
     ("w_toku", "w toku"),
     ("pytanie", "pytanie"),
     ("czeka", "czeka"),
@@ -97,7 +97,7 @@ fn trafien(n: i64) -> String {
 }
 
 /// Jedna linia skrótu: czas, stan, agent ← zlecił (kanał), tytuł, zasoby, id do --pelne.
-pub fn linia<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
+pub(crate) fn linia<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     let czas = format!(
         "{}-{}",
         czas_str(czas(z.get("start_at")), "%H:%M", "", zegar)?,
@@ -132,7 +132,7 @@ pub fn linia<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<Strin
 }
 
 /// Skrót dnia: nagłówek z liczbą zadań i dniami, potem otwarte i skończone.
-pub fn tekst_dnia<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
+pub(crate) fn tekst_dnia<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     let zadania = lista(pole(d, "zadania"));
     let otwarte: Vec<&Value> = zadania
         .iter()
@@ -175,7 +175,7 @@ pub fn tekst_dnia<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Result<
 }
 
 /// Trafienia szukania od najnowszego: dzień przed linią, pod nią fragment promptu albo wyniku.
-pub fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
+pub(crate) fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     let q = pole(d, "q");
     let liczba_trafien = liczba(pole(d, "trafien"));
     let zadania = lista(pole(d, "zadania"));
@@ -209,7 +209,7 @@ pub fn tekst_szukania<E: From<Blad>>(d: &Value, zegar: &mut dyn Zegar<E>) -> Res
 }
 
 /// Pełny wpis: tytuł, metadane, zasoby, powiązania, prompt i wynik.
-pub fn tekst_wpisu<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
+pub(crate) fn tekst_wpisu<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<String, E> {
     let mut w = vec![format!(
         "{}  {}",
         tekst_pythona(pole(z, "id")),

@@ -12,13 +12,13 @@ use serde_json::Value;
 
 /// Natywne adaptery dużych modułów poleceń dla `ot::Otoczenie`.
 #[derive(Debug, Clone)]
-pub struct ModulyNatywne {
+pub(crate) struct ModulyNatywne {
     app: PathBuf,
 }
 
 impl ModulyNatywne {
     /// `app` to katalog kodu Jarva (jak `instalator.APP`).
-    pub fn nowe(app: PathBuf) -> Self {
+    pub(crate) fn nowe(app: PathBuf) -> Self {
         Self { app }
     }
 }
@@ -175,7 +175,7 @@ impl crate::ot::Moduly for ModulyNatywne {
 }
 
 /// Wykonanie polecenia wybranego przez parser (`Zaplecze::uruchom_funkcje`).
-pub fn wykonaj(
+pub(crate) fn wykonaj(
     z: &crate::zaplecze::Zaplecze,
     a: &dyn ArgumentyCli,
     u: &Uklad,

@@ -1859,7 +1859,7 @@ fn uruchom_pola(pola: &Map<String, Value>) -> Result<i32, BladL> {
 }
 
 /// Uruchamia `jarvo skrypt leady` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let schemat = schemat();
     let pola = match parsuj_skrypt(&schemat, argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

@@ -47,24 +47,24 @@ use crate::szukanie::{ma_cytat, slowa_cytatu, wytnij_cytat, zlozone};
 
 // ------------------------------------------------------------------------------------------------ stałe
 
-pub const MIN_TUR: usize = 2;
-pub const MIN_ZNAKOW_TURY: usize = 300;
+pub(crate) const MIN_TUR: usize = 2;
+pub(crate) const MIN_ZNAKOW_TURY: usize = 300;
 /// Krótsza pojedyncza wiadomość wystarcza od tylu znaków, gdy poza prośbą jest w niej zdanie tej długości: „wigilia do 13,
 /// 25 i 26 zamknięte. napisz maila do klientów” mówi fakt, którego agent zajęty mailem sam nie zapisuje.
-pub const MIN_ZNAKOW_Z_FAKTEM: usize = 80;
-pub const MIN_ZNAKOW_FAKTU: usize = 25;
-pub const CISZA_S: u64 = 10 * 60;
-pub const BUFOR_DNI: i64 = 7;
-pub const PROBY_CISZY: i64 = 2;
+pub(crate) const MIN_ZNAKOW_Z_FAKTEM: usize = 80;
+pub(crate) const MIN_ZNAKOW_FAKTU: usize = 25;
+pub(crate) const CISZA_S: u64 = 10 * 60;
+pub(crate) const BUFOR_DNI: i64 = 7;
+pub(crate) const PROBY_CISZY: i64 = 2;
 /// Po błędzie wywołania modelu (sieć, limit konta) wyciąg tej sesji czeka tyle, zanim spróbuje znowu.
 const PRZERWA_PO_BLEDZIE_MODELU_S: f64 = 300.0;
-pub const MAX_ZNAKOW_ROZMOWY: usize = 24_000;
-pub const MIN_CYTATU: usize = 12;
-pub const ZGODNOSC_CYTATU: f64 = 0.9;
-pub const PROBY_PUSTEJ_ODPOWIEDZI: usize = 2;
-pub const POMINIETY_EKRAN: &str = "[praca na ekranie albo telefonie: treść pominięta]";
+pub(crate) const MAX_ZNAKOW_ROZMOWY: usize = 24_000;
+pub(crate) const MIN_CYTATU: usize = 12;
+pub(crate) const ZGODNOSC_CYTATU: f64 = 0.9;
+pub(crate) const PROBY_PUSTEJ_ODPOWIEDZI: usize = 2;
+pub(crate) const POMINIETY_EKRAN: &str = "[praca na ekranie albo telefonie: treść pominięta]";
 
-pub const SEKCJE_WYCIAGU: [&str; 6] = [
+pub(crate) const SEKCJE_WYCIAGU: [&str; 6] = [
     "Zasady właściciela",
     "Decyzje",
     "Fakty",
@@ -73,7 +73,7 @@ pub const SEKCJE_WYCIAGU: [&str; 6] = [
     "Pliki",
 ];
 
-pub const WYCIAG_SYSTEM: &str = concat!(
+pub(crate) const WYCIAG_SYSTEM: &str = concat!(
     "Jesteś sekretarzem floty agentów Jarvo. Dostajesz zapis rozmowy agenta. Etykieta na początku linii mówi, kto ",
     "mówi: WŁAŚCICIEL to słowa właściciela, OPERATOR to polecenia operatora floty (działa w imieniu właściciela), ",
     "AUTOMAT to komunikaty programów, AGENT to słowa agenta, NARZĘDZIE to dane. Wypisz wszystko, co przyda się w ",
@@ -1981,7 +1981,7 @@ fn wywolaj_model(system_tekst: &str, user: &str, max_tokens: u64, hermes: &crate
 
 /// Stan jednego dostawcy pamięci: bufory tur i odcisk plików pamięci (`SkarbiecProvider`).
 #[derive(Debug, Default)]
-pub struct Wyciag {
+pub(crate) struct Wyciag {
     bufor: Vec<(String, Bufor)>,
     odcisk_pamieci: Option<Vec<Option<(i128, u64)>>>,
     /// Sesje, przy których model nie odpowiedział (sieć, limit konta): do tej chwili wyciąg nie próbuje znowu,
@@ -1994,7 +1994,7 @@ fn zajmij(stan: &Mutex<Wyciag>) -> MutexGuard<'_, Wyciag> {
 }
 
 impl Wyciag {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
@@ -2538,7 +2538,7 @@ impl Wyciag {
         ))
     }
 
-    pub fn hak(
+    pub(crate) fn hak(
         stan: &Mutex<Self>,
         p: &crate::przed::Profil,
         nazwa: &str,
@@ -2910,7 +2910,7 @@ fn przypomnienie_bledu(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) ->
 
 // ------------------------------------------------------------------------------------------------ punkt wejścia modułu
 
-pub fn hak(home: &Path, nazwa: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
+pub(crate) fn hak(home: &Path, nazwa: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     match nazwa {
         "blokada_przed_tura" => blokada_przed_tura(home, args, hermes),
         "teraz_we_flocie" => teraz_we_flocie(home, args, hermes),

@@ -31,7 +31,7 @@ use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz};
 use jarvo_fundament::system;
 
-pub const DAY: i64 = 86400;
+pub(crate) const DAY: i64 = 86400;
 
 const CZAS_HERMESA: Duration = Duration::from_secs(120);
 
@@ -60,7 +60,7 @@ pub enum BladZaleznosci {
 }
 
 impl BladZaleznosci {
-    pub fn python(kategoria: KategoriaZaleznosci, komunikat: String, id: usize) -> Self {
+    pub(crate) fn python(kategoria: KategoriaZaleznosci, komunikat: String, id: usize) -> Self {
         Self::Python {
             kategoria,
             komunikat,
@@ -68,20 +68,20 @@ impl BladZaleznosci {
         }
     }
 
-    pub fn kategoria(&self) -> KategoriaZaleznosci {
+    pub(crate) fn kategoria(&self) -> KategoriaZaleznosci {
         match self {
             Self::Python { kategoria, .. } | Self::Rdzen { kategoria, .. } => *kategoria,
         }
     }
 
-    pub fn komunikat(&self) -> String {
+    pub(crate) fn komunikat(&self) -> String {
         match self {
             Self::Python { komunikat, .. } => komunikat.clone(),
             Self::Rdzen { blad, .. } => blad.to_string(),
         }
     }
 
-    pub fn python_id(&self) -> Option<usize> {
+    pub(crate) fn python_id(&self) -> Option<usize> {
         match self {
             Self::Python { id, .. } => Some(*id),
             Self::Rdzen { .. } => None,
@@ -156,7 +156,7 @@ pub struct Data {
 }
 
 impl Data {
-    pub fn nowy(rok: i32, miesiac: u32, dzien: u32) -> Option<Self> {
+    pub(crate) fn nowy(rok: i32, miesiac: u32, dzien: u32) -> Option<Self> {
         if !(1..=9999).contains(&rok) || !(1..=12).contains(&miesiac) {
             return None;
         }
@@ -166,11 +166,11 @@ impl Data {
         Some(Data { rok, miesiac, dzien })
     }
 
-    pub fn iso(&self) -> String {
+    pub(crate) fn iso(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.rok, self.miesiac, self.dzien)
     }
 
-    pub fn dodaj_dni(&self, dni: i64) -> Data {
+    pub(crate) fn dodaj_dni(&self, dni: i64) -> Data {
         let (rok, miesiac, dzien) = cywil_z_dni(dni_z_cywilu(self.rok, self.miesiac, self.dzien) + dni);
         Data { rok, miesiac, dzien }
     }
@@ -187,7 +187,7 @@ pub struct Czas {
 }
 
 impl Czas {
-    pub fn now_lokalny() -> Czas {
+    pub(crate) fn now_lokalny() -> Czas {
         Czas::z_epoch_lokalny(teraz_zegara()).unwrap_or(Czas {
             data: Data {
                 rok: 1970,
@@ -201,7 +201,7 @@ impl Czas {
         })
     }
 
-    pub fn dodaj_dni(&self, dni: i64) -> Czas {
+    pub(crate) fn dodaj_dni(&self, dni: i64) -> Czas {
         Czas {
             data: self.data.dodaj_dni(dni),
             ..*self
@@ -209,7 +209,7 @@ impl Czas {
     }
 
     /// `datetime.fromtimestamp(ts)` w czasie lokalnym.
-    pub fn z_epoch_lokalny(ts: f64) -> Result<Czas, Blad> {
+    pub(crate) fn z_epoch_lokalny(ts: f64) -> Result<Czas, Blad> {
         if !ts.is_finite() {
             return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Invalid value NaN or infinity"));
         }
@@ -241,7 +241,7 @@ impl Czas {
     }
 
     /// `datetime.fromisoformat(str(tekst)).replace(tzinfo=None)` dla typowych formatów ISO.
-    pub fn z_isoformat(tekst: &str) -> Option<Czas> {
+    pub(crate) fn z_isoformat(tekst: &str) -> Option<Czas> {
         let bajty = tekst.as_bytes();
         let (data, reszta) = parsuj_date_iso(bajty)?;
         if reszta.is_empty() {
@@ -319,7 +319,7 @@ pub trait Sciezki {
 
 /// Implementor z domyślnymi ścieżkami i poleceniem Hermesa z `profiles__sciezki`.
 #[derive(Debug)]
-pub struct SciezkiRust;
+pub(crate) struct SciezkiRust;
 
 impl Sciezki for SciezkiRust {}
 
@@ -443,7 +443,7 @@ fn liczby_dane_domyslne_rust() -> Result<PathBuf, BladZaleznosci> {
     crate::profiles_liczby::dane_domyslne(&SciezkiLiczb).map_err(BladZaleznosci::from)
 }
 
-pub fn liczby_policz_rust(
+pub(crate) fn liczby_policz_rust(
     dane: &Path,
     teraz: f64,
     dni: i64,
@@ -454,7 +454,7 @@ pub fn liczby_policz_rust(
     crate::profiles_liczby::policz(dane, teraz, dni, cisza_min, przerwanie).map_err(BladZaleznosci::from)
 }
 
-pub fn prosty_tydzien_rust(
+pub(crate) fn prosty_tydzien_rust(
     dane: &Path,
     teraz: f64,
     dni: i64,
@@ -464,7 +464,7 @@ pub fn prosty_tydzien_rust(
     crate::profiles_prosty::tydzien(dane, teraz, dni, &Proces, plik_skryptu, przerwanie).map_err(BladZaleznosci::from)
 }
 
-pub fn raport_strona_zapisz_rust(
+pub(crate) fn raport_strona_zapisz_rust(
     summary: &Value,
     teraz: f64,
     plik_skryptu: &Path,
@@ -497,13 +497,13 @@ fn data_briefy(data: &Data) -> crate::profiles_briefy::Data {
     }
 }
 
-pub fn briefy_synchronizuj_rust(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), BladZaleznosci> {
+pub(crate) fn briefy_synchronizuj_rust(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), BladZaleznosci> {
     crate::profiles_briefy::synchronizuj(&SciezkiBriefy, None, None, przerwanie)
         .map(|_| ())
         .map_err(BladZaleznosci::from)
 }
 
-pub fn briefy_otwarte_rust(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, BladZaleznosci> {
+pub(crate) fn briefy_otwarte_rust(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, BladZaleznosci> {
     crate::profiles_briefy::otwarte(&SciezkiBriefy, None, None, przerwanie).map_err(BladZaleznosci::from)
 }
 
@@ -512,7 +512,7 @@ fn briefy_identyfikator_rust(zadanie: &str, teraz: &Czas) -> Result<String, Blad
     crate::profiles_briefy::identyfikator(zadanie, &data).map_err(BladZaleznosci::from)
 }
 
-pub fn briefy_tydzien_rust(
+pub(crate) fn briefy_tydzien_rust(
     dzis: &Data,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Value, BladZaleznosci> {
@@ -1295,7 +1295,7 @@ fn hermes<S: Sciezki>(
 }
 
 /// `load_live(window_s)`: tablica, karty w oknie i dziennik misji.
-pub fn load_live<S: Sciezki>(
+pub(crate) fn load_live<S: Sciezki>(
     misje: &Path,
     window_s: i64,
     sciezki: &S,
@@ -1347,7 +1347,7 @@ pub fn load_live<S: Sciezki>(
 }
 
 /// `summarize(data, now, window_s)`: liczniki, karty w oknie, blokady i jakość wykonawców.
-pub fn summarize<Z: Zaleznosci>(data: &Value, now: f64, window_s: i64, zaleznosci: &Z) -> Result<Value, BladRaportu> {
+pub(crate) fn summarize<Z: Zaleznosci>(data: &Value, now: f64, window_s: i64, zaleznosci: &Z) -> Result<Value, BladRaportu> {
     let dane = obiekt(data, "data")?;
     let tasks_val = pole(dane, "tasks")?;
     let tasks = tasks_val.as_array().ok_or_else(|| {
@@ -1624,7 +1624,7 @@ fn kernel_z_pliku(plik: &Path) -> Result<Option<String>, BladRaportu> {
 }
 
 /// `agenci_biznesowi(teraz)`: linie o agentach z marką i szkice czekające na zgodę.
-pub fn agenci_biznesowi<S: Sciezki>(teraz: Option<&Czas>, sciezki: &S) -> Result<Value, BladRaportu> {
+pub(crate) fn agenci_biznesowi<S: Sciezki>(teraz: Option<&Czas>, sciezki: &S) -> Result<Value, BladRaportu> {
     let teraz = teraz.copied().unwrap_or_else(Czas::now_lokalny);
     let mut szkice = Map::new();
     let mut linie: Vec<String> = Vec::new();
@@ -1732,7 +1732,7 @@ fn pusto_map(mapa: &Map<String, Value>) -> Result<bool, BladRaportu> {
 }
 
 /// `pusto(summary)`: nic do powiedzenia, gdy nie ma kart, decyzji, wiadomości i szkiców.
-pub fn pusto(summary: &Value) -> Result<bool, BladRaportu> {
+pub(crate) fn pusto(summary: &Value) -> Result<bool, BladRaportu> {
     let mapa = obiekt(summary, "summary")?;
     pusto_map(mapa)
 }

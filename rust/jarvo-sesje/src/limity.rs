@@ -3,10 +3,10 @@
 use serde_json::{Map, Value};
 
 /// Okna konta w kolejności pokazywania.
-pub const OKNA: [&str; 2] = ["5h", "7d"];
+pub(crate) const OKNA: [&str; 2] = ["5h", "7d"];
 
 /// Nazwy dostawców w panelu i w linii modelu.
-pub const NAZWY: [(&str, &str); 10] = [
+pub(crate) const NAZWY: [(&str, &str); 10] = [
     ("anthropic", "Claude"),
     ("commandcode", "Command Code"),
     ("openai-codex", "ChatGPT"),
@@ -20,7 +20,7 @@ pub const NAZWY: [(&str, &str); 10] = [
 ];
 
 /// Mapa `NAZWY` jako obiekt JSON.
-pub fn nazwy_json() -> Value {
+pub(crate) fn nazwy_json() -> Value {
     let mut mapa = Map::new();
     for (k, v) in NAZWY {
         mapa.insert(k.to_owned(), Value::String(v.to_owned()));
@@ -42,7 +42,7 @@ fn round1(x: f64) -> f64 {
 }
 
 /// `_procent(amount)`: procent zużycia okna (0..100, zaokrąglony do 0,1) z `usedFraction` albo `used`/`limit`.
-pub fn procent(amount: &Value) -> Option<f64> {
+pub(crate) fn procent(amount: &Value) -> Option<f64> {
     let mapa = amount.as_object()?;
     if let Some(frakcja) = mapa.get("usedFraction").and_then(liczba_py) {
         return Some(round1(frakcja.clamp(0.0, 1.0) * 100.0));

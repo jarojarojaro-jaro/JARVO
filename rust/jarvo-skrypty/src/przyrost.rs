@@ -366,7 +366,7 @@ fn wykonaj(argv: &[String]) -> Result<i32, Blad> {
     })
 }
 
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match wykonaj(argv) {
         Ok(kod) => kod,
         Err(e) => {

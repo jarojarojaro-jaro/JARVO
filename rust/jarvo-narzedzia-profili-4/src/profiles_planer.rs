@@ -12,10 +12,10 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, repr_float};
 
 /// `Z = 1.959964 + 0.841621`: alfa 0,05 dwustronnie i moc 80%.
-pub const Z: f64 = 1.959964 + 0.841621;
+pub(crate) const Z: f64 = 1.959964 + 0.841621;
 
 /// Jednostka wyniku dla każdej metryki.
-pub const METR: [(&str, &str); 4] = [
+pub(crate) const METR: [(&str, &str); 4] = [
     ("hook", "wyświetleń"),
     ("ctr", "wyświetleń"),
     ("cvr", "kliknięć"),
@@ -23,7 +23,7 @@ pub const METR: [(&str, &str); 4] = [
 ];
 
 /// Opis z dokumentacji modułu; ta sama treść trafia do pomocy CLI.
-pub const OPIS_CLI: &str = concat!(
+pub(crate) const OPIS_CLI: &str = concat!(
     "Planer: czy test albo kampania przy danym budżecie coś rozstrzygnie i co przyniesie.\n",
     "\n",
     "  jarvo skrypt planer test --metryka hook --warianty 5 --budzet-dzienny 100 --dni 5 --bazowa 0.25 --roznica 0.2\n",
@@ -373,7 +373,7 @@ pub enum Liczba {
 
 impl Liczba {
     /// Wartość jako `float` do obliczeń.
-    pub fn jako_f64(self) -> f64 {
+    pub(crate) fn jako_f64(self) -> f64 {
         match self {
             Liczba::Calkowita(i) => i as f64,
             Liczba::Zmienna(f) => f,
@@ -381,7 +381,7 @@ impl Liczba {
     }
 
     /// Wartość w wyniku JSON z zachowanym typem.
-    pub fn do_json(self) -> Value {
+    pub(crate) fn do_json(self) -> Value {
         match self {
             Liczba::Calkowita(i) => Value::from(i),
             Liczba::Zmienna(f) => liczba_zmienna(f),
@@ -390,20 +390,20 @@ impl Liczba {
 }
 
 /// Liczebność na wariant dla dwóch proporcji: `Z ** 2 * (p1*(1-p1) + p2*(1-p2)) / (p2-p1) ** 2`.
-pub fn n_proporcje(p1: f64, p2: f64) -> Result<f64, Blad> {
+pub(crate) fn n_proporcje(p1: f64, p2: f64) -> Result<f64, Blad> {
     let licznik = Z.powf(2.0) * (p1 * (1.0 - p1) + p2 * (1.0 - p2));
     dziel(licznik, (p2 - p1).powf(2.0))
 }
 
 /// Liczebność na wariant dla dwóch częstości Poissona: `2 * (Z / log(stosunek)) ** 2`.
-pub fn n_poisson(stosunek: f64) -> Result<f64, Blad> {
+pub(crate) fn n_poisson(stosunek: f64) -> Result<f64, Blad> {
     let log = logarytm(stosunek)?;
     let iloraz = dziel(Z, log)?;
     Ok(2.0 * iloraz.powf(2.0))
 }
 
 /// Pola obiektu przekazywanego do `test` (w Pythonie `argparse.Namespace` albo dowolny obiekt z atrybutami).
-pub trait PolaTestu {
+pub(crate) trait PolaTestu {
     /// Błąd odczytu pola (w wiązaniu wyjątek Pythona, w rdzeniu `Blad`).
     type Blad;
 
@@ -428,7 +428,7 @@ pub trait PolaTestu {
 }
 
 /// Pola obiektu przekazywanego do `prognoza`.
-pub trait PolaPrognozy {
+pub(crate) trait PolaPrognozy {
     /// Błąd odczytu pola.
     type Blad;
 
@@ -614,7 +614,7 @@ pub fn parametry_prognozy_z_pol(pola: &Map<String, Value>) -> Result<PrognozaPar
 }
 
 /// Moc testu: czy przy budżecie i liczbie wariantów da się rozstrzygnąć różnicę w planowanym czasie.
-pub fn test<P: PolaTestu>(a: &P) -> Result<Value, P::Blad>
+pub(crate) fn test<P: PolaTestu>(a: &P) -> Result<Value, P::Blad>
 where
     P::Blad: From<Blad>,
 {
@@ -728,7 +728,7 @@ where
 }
 
 /// Prognoza wyświetleń, kliknięć, konwersji i kosztów przy zadanych CPM, CTR i CVR.
-pub fn prognoza<P: PolaPrognozy>(a: &P) -> Result<Value, P::Blad>
+pub(crate) fn prognoza<P: PolaPrognozy>(a: &P) -> Result<Value, P::Blad>
 where
     P::Blad: From<Blad>,
 {

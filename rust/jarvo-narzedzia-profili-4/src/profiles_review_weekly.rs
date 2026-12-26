@@ -10,7 +10,7 @@ use jarvo_fundament::blad::Blad;
 use jarvo_fundament::sprawdz_przerwanie;
 
 /// Tryb raportu, który wrapper przekazuje zawsze: `--mode weekly`.
-pub const TRYB: &str = "weekly";
+pub(crate) const TRYB: &str = "weekly";
 
 /// Argumenty dla `fleet_report.main`: `["--mode", "weekly", ...argv]`.
 pub fn argumenty(argv: &[String]) -> Vec<String> {
@@ -24,7 +24,7 @@ pub fn argumenty(argv: &[String]) -> Vec<String> {
 /// Uruchamia raport w trybie tygodniowym z argumentami wołającego (`sys.argv[1:]`).
 ///
 /// `main` dostaje gotowe argumenty razem z `--mode weekly`; błąd albo przerwanie sygnałem wraca bez zmiany.
-pub fn uruchom<T, E: From<Blad>>(
+pub(crate) fn uruchom<T, E: From<Blad>>(
     argv: &[String],
     main: impl FnOnce(&[String]) -> Result<T, E>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,

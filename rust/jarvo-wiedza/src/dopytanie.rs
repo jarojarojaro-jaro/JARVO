@@ -158,7 +158,7 @@ pub fn drobna(tekst: &str) -> bool {
 }
 
 /// Krótka wiadomość albo taka, która wskazuje na wcześniejszą rozmowę.
-pub fn dopytanie(tekst: &str) -> bool {
+pub(crate) fn dopytanie(tekst: &str) -> bool {
     let n = tekst.trim().chars().count();
     let wskazuje = || {
         let s = slowa_lista(tekst);
@@ -206,7 +206,7 @@ fn polacz(a: Vec<Value>, b: Vec<Value>, limit: usize) -> Vec<Value> {
 }
 
 /// Szukanie przypomnienia; dopytanie szuka drugi raz razem ze słowami poprzednich wiadomości.
-pub fn szukaj(
+pub(crate) fn szukaj(
     ix: &mut Indeks,
     tekst: &str,
     poprzednie: &[String],

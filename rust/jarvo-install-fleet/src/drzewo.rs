@@ -15,19 +15,19 @@ use jarvo_fundament::system;
 use jarvo_fundament::{Prawa, usun_drzewo};
 
 /// SHA-256 pliku jako małe litery hex.
-pub fn skrot_pliku(plik: &Path) -> Result<String, Blad> {
+pub(crate) fn skrot_pliku(plik: &Path) -> Result<String, Blad> {
     let mut nic = || Ok::<(), Blad>(());
     let dane = sha256_pliku(plik, &mut nic)?;
     Ok(hex(&dane))
 }
 
 /// SHA-256 pliku albo `None`, gdy pliku nie da się odczytać (`_soul`).
-pub fn skrot_albo_none(plik: &Path) -> Option<String> {
+pub(crate) fn skrot_albo_none(plik: &Path) -> Option<String> {
     skrot_pliku(plik).ok()
 }
 
 /// Symlink albo junction (Windows), także taki, którego cel zniknął.
-pub fn link(p: &Path) -> bool {
+pub(crate) fn link(p: &Path) -> bool {
     przenosne::jest_dowiazaniem(p)
 }
 
@@ -38,7 +38,7 @@ fn abspath_tekst(p: &Path) -> String {
 }
 
 /// `_klucz`: ścieżka bez `\\?\`, `normcase(abspath)`.
-pub fn klucz(p: &Path) -> String {
+pub(crate) fn klucz(p: &Path) -> String {
     let mut tekst = p.to_string_lossy().into_owned();
     if let Some(reszta) = tekst.strip_prefix("\\\\?\\") {
         tekst = reszta.to_owned();
@@ -47,7 +47,7 @@ pub fn klucz(p: &Path) -> String {
 }
 
 /// `_cel_linku`: cel dowiązania jako ścieżka bezwzględna i `normcase`.
-pub fn cel_linku(p: &Path) -> String {
+pub(crate) fn cel_linku(p: &Path) -> String {
     let cel = match fs::read_link(p) {
         Ok(c) => c,
         Err(_) => return String::new(),
@@ -74,11 +74,11 @@ fn klucz_sciezki(p: &Path) -> String {
 
 /// `spis`: treść drzewa `{ścieżka względna z "/": "f:<sha256>" | "l:<cel>"}`, bez wchodzenia w dowiązania
 /// i bez katalogów `pomin`.
-pub fn spis(korzen: &Path) -> Result<BTreeMap<String, String>, Blad> {
+pub(crate) fn spis(korzen: &Path) -> Result<BTreeMap<String, String>, Blad> {
     spis_z_pominem(korzen, &["__pycache__"])
 }
 
-pub fn spis_z_pominem(korzen: &Path, pomin: &[&str]) -> Result<BTreeMap<String, String>, Blad> {
+pub(crate) fn spis_z_pominem(korzen: &Path, pomin: &[&str]) -> Result<BTreeMap<String, String>, Blad> {
     let mut wynik = BTreeMap::new();
     if link(korzen) {
         wynik.insert(String::new(), format!("l:{}", cel_linku(korzen)));
@@ -130,7 +130,7 @@ fn idz(katalog: &Path, rel: &str, pomin: &[&str], wynik: &mut BTreeMap<String, S
 }
 
 /// `usun`: plik, katalog albo samo dowiązanie, bez wchodzenia w cel.
-pub fn usun(p: &Path) -> Result<(), Blad> {
+pub(crate) fn usun(p: &Path) -> Result<(), Blad> {
     if link(p) {
         return przenosne::usun_dowiazanie(p);
     }
@@ -145,7 +145,7 @@ pub fn usun(p: &Path) -> Result<(), Blad> {
 }
 
 /// `_zmien_nazwe`: `os.replace` z ponawianiem na Windows, komunikat jak w instalatorze.
-pub fn zmien_nazwe(z: &Path, cel: &Path) -> Result<(), Blad> {
+pub(crate) fn zmien_nazwe(z: &Path, cel: &Path) -> Result<(), Blad> {
     for i in 0..40 {
         match przenosne::zamien(z, cel) {
             Ok(()) => return Ok(()),
@@ -179,7 +179,7 @@ fn z_koncowka(p: &Path, koncowka: &str) -> PathBuf {
 }
 
 /// `podmien_katalog`: kopia `zrodlo` w miejsce `cel` przez `.new`/`.old` i dwie zmiany nazwy.
-pub fn podmien_katalog(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
+pub(crate) fn podmien_katalog(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
     let nowy = z_koncowka(cel, ".new");
     let stary = z_koncowka(cel, ".old");
     for resztka in [&nowy, &stary] {
@@ -197,7 +197,7 @@ pub fn podmien_katalog(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
 }
 
 /// `shutil.copytree(..., ignore=ignore_patterns("__pycache__"))`: kopiuje treść i prawa, pomija `__pycache__`.
-pub fn kopiuj_drzewo(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
+pub(crate) fn kopiuj_drzewo(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
     let meta = fs::metadata(zrodlo).map_err(|e| Blad::systemu(e, zrodlo))?;
     if !meta.is_dir() {
         return Err(Blad::komunikat(
@@ -237,7 +237,7 @@ pub fn kopiuj_drzewo(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
 }
 
 /// `_kopiuj_plik`: zapis tylko przy innej treści (`przenosne.zapisz_atomowo`, plik 0600 na POSIX).
-pub fn kopiuj_plik(zrodlo: &Path, cel: &Path) -> Result<bool, Blad> {
+pub(crate) fn kopiuj_plik(zrodlo: &Path, cel: &Path) -> Result<bool, Blad> {
     let dane = fs::read(zrodlo).map_err(|e| Blad::systemu(e, zrodlo))?;
     if cel.is_file()
         && let Ok(obecne) = fs::read(cel)

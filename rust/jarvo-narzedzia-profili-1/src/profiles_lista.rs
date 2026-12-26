@@ -27,16 +27,16 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::{linie, zloz};
 use jarvo_fundament::{KROK_PRZERWANIA, sprawdz_przerwanie};
 
-pub const TIMEOUT: f64 = 8.0;
-pub const WATKI: usize = 6;
-pub const STRONA_MAKS: usize = 3_000_000;
-pub const UDZIAL_GRUPY: f64 = 0.25;
-pub const PODLOGA_INNE: i64 = 15;
-pub const MIN_PROCENT: i64 = 95;
-pub const STEMPEL: &str = "Lista sprawdzona";
-pub const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
+pub(crate) const TIMEOUT: f64 = 8.0;
+pub(crate) const WATKI: usize = 6;
+pub(crate) const STRONA_MAKS: usize = 3_000_000;
+pub(crate) const UDZIAL_GRUPY: f64 = 0.25;
+pub(crate) const PODLOGA_INNE: i64 = 15;
+pub(crate) const MIN_PROCENT: i64 = 95;
+pub(crate) const STEMPEL: &str = "Lista sprawdzona";
+pub(crate) const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) \
                       Chrome/131.0.0.0 Safari/537.36";
-pub const NAGLOWKI: [(&str, &str); 3] = [
+pub(crate) const NAGLOWKI: [(&str, &str); 3] = [
     ("User-Agent", UA),
     (
         "Accept",
@@ -44,8 +44,8 @@ pub const NAGLOWKI: [(&str, &str); 3] = [
     ),
     ("Accept-Language", "pl-PL,pl;q=0.9,en;q=0.8"),
 ];
-pub const BLOKUJE: [u16; 4] = [401, 403, 429, 503];
-pub const ZRODLA_OGOLNE: [&str; 9] = [
+pub(crate) const BLOKUJE: [u16; 4] = [401, 403, 429, 503];
+pub(crate) const ZRODLA_OGOLNE: [&str; 9] = [
     "inne",
     "inne sklepy",
     "pozostale",
@@ -56,8 +56,8 @@ pub const ZRODLA_OGOLNE: [&str; 9] = [
     "etc",
     "wiecej",
 ];
-pub const SMIECI_SKLEPU: [&str; 9] = ["www", "pl", "com", "eu", "net", "shop", "sklep", "store", "outlet"];
-pub const GRUPY: [(&str, &[&str]); 3] = [
+pub(crate) const SMIECI_SKLEPU: [&str; 9] = ["www", "pl", "com", "eu", "net", "shop", "sklep", "store", "outlet"];
+pub(crate) const GRUPY: [(&str, &[&str]); 3] = [
     (
         "LPP",
         &["reserved", "house", "house brand", "cropp", "mohito", "sinsay"],
@@ -89,14 +89,14 @@ pub const GRUPY: [(&str, &[&str]); 3] = [
         ],
     ),
 ];
-pub const KOLORY_EN: [&str; 23] = [
+pub(crate) const KOLORY_EN: [&str; 23] = [
     "black", "white", "grey", "gray", "navy", "blue", "red", "green", "beige", "brown", "pink", "purple", "orange",
     "yellow", "olive", "cream", "charcoal", "khaki", "ecru", "camel", "lila", "jasno", "ciemno",
 ];
-pub const ROZMIARY: [&str; 12] = [
+pub(crate) const ROZMIARY: [&str; 12] = [
     "xxs", "xs", "s", "m", "l", "xl", "xxl", "xxxl", "2xl", "3xl", "rozmiar", "rozm",
 ];
-pub const WLOKNA: [(&str, &str, &str); 10] = [
+pub(crate) const WLOKNA: [(&str, &str, &str); 10] = [
     ("bawelna", r"bawel\w*|cotton|coton|baumwolle|algodon", "bawełny"),
     ("poliester", r"poliester\w*|polyester\w*", "poliestru"),
     ("elastan", r"elastan\w*|elastane|spandex|lycra", "elastanu"),
@@ -108,14 +108,14 @@ pub const WLOKNA: [(&str, &str, &str); 10] = [
     ("akryl", r"akryl\w*|acrylic", "akrylu"),
     ("lyocell", r"lyocell|tencel", "lyocellu"),
 ];
-pub const POLA: [&str; 7] = ["kategoria", "sklep", "model", "link", "cena", "sklad", "rozmiar"];
+pub(crate) const POLA: [&str; 7] = ["kategoria", "sklep", "model", "link", "cena", "sklad", "rozmiar"];
 
-pub const WZOR_KOLOR_PL: &str = r"^(?:jasno|ciemno)?(?:czarn|bial|szar|grafit|antracyt|granat|niebiesk|blekit|czerwon|bordow|burgund|zielon|oliwk|zolt|musztard|bezow|kremow|brazow|rozow|fiolet|pomarancz|turkus|mietow|melanz)\w*$";
-pub const WZOR_MATERIAL_W_ZLECENIU: &str = r"bawel|cotton";
-pub const WZOR_PROCENT: &str = r"(?<![\d.,])(\d{1,3}(?:[.,]\d+)?)\s*%";
-pub const WZOR_POWOD_ZAKAZANY: &str =
+pub(crate) const WZOR_KOLOR_PL: &str = r"^(?:jasno|ciemno)?(?:czarn|bial|szar|grafit|antracyt|granat|niebiesk|blekit|czerwon|bordow|burgund|zielon|oliwk|zolt|musztard|bezow|kremow|brazow|rozow|fiolet|pomarancz|turkus|mietow|melanz)\w*$";
+pub(crate) const WZOR_MATERIAL_W_ZLECENIU: &str = r"bawel|cotton";
+pub(crate) const WZOR_PROCENT: &str = r"(?<![\d.,])(\d{1,3}(?:[.,]\d+)?)\s*%";
+pub(crate) const WZOR_POWOD_ZAKAZANY: &str =
     r"\bkrok|\bczasu?\b|zajel|zajmie|dlugo|token|duzo pracy|zbyt wiel|za wiel|pracochlon";
-pub const WZOR_DUZE_ROZMIARY: &str = r"\bmen plus\b|\bplus ?size\b|\bbig (?:and|&)? ?tall\b|\bkingsize\b|\bking size\b|\bbig size\b|\bup to \d+ ?xl\b|\bstomach fit\b|\bduze rozmiary\b|\bdla puszystych\b|\bplus\s+\d+xl\b";
+pub(crate) const WZOR_DUZE_ROZMIARY: &str = r"\bmen plus\b|\bplus ?size\b|\bbig (?:and|&)? ?tall\b|\bkingsize\b|\bking size\b|\bbig size\b|\bup to \d+ ?xl\b|\bstomach fit\b|\bduze rozmiary\b|\bdla puszystych\b|\bplus\s+\d+xl\b";
 
 static KOLOR_PL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_KOLOR_PL).unwrap());
 static MATERIAL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_MATERIAL_W_ZLECENIU).unwrap());
@@ -135,7 +135,7 @@ static ZAKRES_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*(\d{1,4})\s*(?:[-–/]|do)?\s*(\d{1,4})?\s*$").unwrap());
 
 /// Domyslna sciezka planu: `out/lista-wyboru.json`.
-pub fn plik_domyslny() -> PathBuf {
+pub(crate) fn plik_domyslny() -> PathBuf {
     zlacz(Path::new("out"), "lista-wyboru.json")
 }
 
@@ -166,12 +166,12 @@ fn spacje(s: &str) -> String {
 }
 
 /// Male litery bez polskich znakow, reszta znakow bez zmian.
-pub fn bez_ogonkow(tekst: &str) -> String {
+pub(crate) fn bez_ogonkow(tekst: &str) -> String {
     zloz(tekst)
 }
 
 /// Male litery bez polskich znakow, wszystko poza literami i cyframi jako pojedyncza spacja.
-pub fn plasko(tekst: &str) -> String {
+pub(crate) fn plasko(tekst: &str) -> String {
     let z = zloz(tekst);
     let mut wynik = String::with_capacity(z.len());
     let mut w_slowie = false;
@@ -190,14 +190,14 @@ pub fn plasko(tekst: &str) -> String {
     wynik
 }
 
-pub fn klucz_sklepu(sklep: &str) -> String {
+pub(crate) fn klucz_sklepu(sklep: &str) -> String {
     let p = plasko(sklep);
     let slowa: Vec<&str> = system::py_split(&p).filter(|s| !SMIECI_SKLEPU.contains(s)).collect();
     if slowa.is_empty() { p } else { slowa.join(" ") }
 }
 
 /// Nazwa grupy wlascicielskiej sklepu (GRUPY) albo klucz samego sklepu.
-pub fn grupa(sklep: &str) -> String {
+pub(crate) fn grupa(sklep: &str) -> String {
     let k = klucz_sklepu(sklep);
     for (g, sklepy) in GRUPY {
         if sklepy.contains(&k.as_str()) {
@@ -208,7 +208,7 @@ pub fn grupa(sklep: &str) -> String {
 }
 
 /// Nazwa modelu bez koloru i rozmiaru: „Koszulka basic czarna L” i „Koszulka basic biala” to ten sam model.
-pub fn klucz_modelu(model: &str, kolor: &str) -> String {
+pub(crate) fn klucz_modelu(model: &str, kolor: &str) -> String {
     let kolor_plasko = plasko(kolor);
     let pomin: HashSet<&str> = system::py_split(&kolor_plasko).collect();
     let model_plasko = plasko(model);
@@ -222,7 +222,7 @@ pub fn klucz_modelu(model: &str, kolor: &str) -> String {
     slowa.join(" ")
 }
 
-pub fn wlokno(slowo: &str) -> &'static str {
+pub(crate) fn wlokno(slowo: &str) -> &'static str {
     for ((k, _, _), re) in WLOKNA.iter().zip(WLOKNA_RE.iter()) {
         if re.is_match(slowo) {
             return k;
@@ -256,7 +256,7 @@ fn okno_przed(t: &str, do_: usize, ile: usize) -> &str {
 }
 
 /// Pary procent + wlokno z tekstu skladu albo strony.
-pub fn sklad_procenty(tekst: &str) -> Vec<(String, Vec<f64>)> {
+pub(crate) fn sklad_procenty(tekst: &str) -> Vec<(String, Vec<f64>)> {
     let t = bez_ogonkow(tekst);
     let mut po: Vec<(String, f64)> = Vec::new();
     let mut przed: Vec<(String, f64)> = Vec::new();
@@ -2746,18 +2746,18 @@ fn html_unescape(s: &str) -> String {
 }
 
 /// Strona bez znacznikow HTML, z encjami i ucieczkami `\uXXXX` z JSON-a na znaki.
-pub fn tekst_strony(surowy: &str) -> String {
+pub(crate) fn tekst_strony(surowy: &str) -> String {
     let z_unicodami = podmien_u_escape(surowy);
     let bez_tagow = TAG_RE.replace_all(&z_unicodami, " ");
     html_unescape(&bez_tagow)
 }
 
-pub fn ogolne(zrodlo: &str) -> bool {
+pub(crate) fn ogolne(zrodlo: &str) -> bool {
     let k = plasko(zrodlo);
     ZRODLA_OGOLNE.contains(&k.as_str()) || k.starts_with("inne ")
 }
 
-pub fn zakres_repr(tekst: &str, repr: &str) -> Result<(i64, Option<i64>), Blad> {
+pub(crate) fn zakres_repr(tekst: &str, repr: &str) -> Result<(i64, Option<i64>), Blad> {
     let caps = ZAKRES_RE
         .captures(tekst)
         .ok_or_else(|| blad_listy(format!("--ile: {repr} to nie liczba ani zakres (np. 30-40)")))?;
@@ -2782,7 +2782,7 @@ pub fn zakres(tekst: &str) -> Result<(i64, Option<i64>), Blad> {
     zakres_repr(tekst, &system::repr_napisu(tekst))
 }
 
-pub fn lista_z_przecinkow(tekst: &str) -> Vec<String> {
+pub(crate) fn lista_z_przecinkow(tekst: &str) -> Vec<String> {
     let mut wynik: Vec<String> = Vec::new();
     let mut widziane: HashSet<String> = HashSet::new();
     for x in tekst.split([',', ';', '\n']) {
@@ -2926,7 +2926,7 @@ fn grupy_ref<'a>(pozycje: &'a [Value]) -> Result<Vec<(String, Vec<&'a Value>)>, 
     Ok(wynik)
 }
 
-pub fn po_grupach(pozycje: &[Value]) -> Result<Vec<(String, Vec<Value>)>, Blad> {
+pub(crate) fn po_grupach(pozycje: &[Value]) -> Result<Vec<(String, Vec<Value>)>, Blad> {
     let grupy = grupy_ref(pozycje)?;
     Ok(grupy
         .into_iter()
@@ -2950,7 +2950,7 @@ fn opis_grupy_ref(g: &str, pozycje: &[&Value]) -> Result<String, Blad> {
     Ok(format!("{nazwa} {}", pozycje.len()))
 }
 
-pub fn opis_grupy(g: &str, pozycje: &[Value]) -> Result<String, Blad> {
+pub(crate) fn opis_grupy(g: &str, pozycje: &[Value]) -> Result<String, Blad> {
     let refs: Vec<&Value> = pozycje.iter().collect();
     opis_grupy_ref(g, &refs)
 }
@@ -3234,7 +3234,7 @@ fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
     Ok(wartosc)
 }
 
-pub fn wczytaj(plik: &Path) -> Result<Value, Blad> {
+pub(crate) fn wczytaj(plik: &Path) -> Result<Value, Blad> {
     let p = system::pathlib(plik.as_os_str());
     let tekst = match przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 10) {
         Ok(t) => t,
@@ -3261,13 +3261,13 @@ pub fn wczytaj(plik: &Path) -> Result<Value, Blad> {
     }
 }
 
-pub fn zapisz(plik: &Path, plan: &Value) -> Result<(), Blad> {
+pub(crate) fn zapisz(plik: &Path, plan: &Value) -> Result<(), Blad> {
     let p = system::pathlib(plik.as_os_str());
     let tekst = format!("{}\n", dumps(plan, false, false, Some(2)));
     przenosne::zapisz_platformowo(&p, &tekst)
 }
 
-pub fn podpis(plan: &Value) -> Result<String, Blad> {
+pub(crate) fn podpis(plan: &Value) -> Result<String, Blad> {
     let mapa = jako_obiekt(plan)?;
     let mut tresc = Map::new();
     for k in [
@@ -3285,7 +3285,7 @@ pub fn podpis(plan: &Value) -> Result<String, Blad> {
     Ok(sha256_hex(tekst.as_bytes())[..16].to_owned())
 }
 
-pub fn kategoria_planu(plan: &Value, kategoria: &str) -> Result<String, Blad> {
+pub(crate) fn kategoria_planu(plan: &Value, kategoria: &str) -> Result<String, Blad> {
     let k = plasko(kategoria);
     if k.is_empty() {
         return Err(blad_listy("--kategoria jest pusta"));
@@ -3357,7 +3357,7 @@ fn opis_materialu_z(min: f64, dopelniacz: &str) -> String {
     format!("co najmniej {}% {dopelniacz}", format_g(min))
 }
 
-pub fn opis_materialu(m: &Value) -> Result<String, Blad> {
+pub(crate) fn opis_materialu(m: &Value) -> Result<String, Blad> {
     let w = tekst_pola(m, "wlokno")?;
     let min = liczba_f64(pobierz(m, "min")?)?;
     let dop = wlokna_dopelniacz(&w)?;
@@ -3394,7 +3394,7 @@ fn cywil_z_dni(dni: i64) -> (i64, u32, u32) {
 
 /// Argumenty polecenia `start`.
 #[derive(Debug, Clone)]
-pub struct ArgumentyStart {
+pub(crate) struct ArgumentyStart {
     pub plik: PathBuf,
     pub zlecenie: String,
     pub ile: String,
@@ -3408,7 +3408,7 @@ pub struct ArgumentyStart {
 
 /// Argumenty polecenia `dodaj`.
 #[derive(Debug, Clone)]
-pub struct ArgumentyDodaj {
+pub(crate) struct ArgumentyDodaj {
     pub plik: PathBuf,
     pub z_pliku: Option<PathBuf>,
     pub pola: [Option<String>; 7],
@@ -3418,13 +3418,13 @@ pub struct ArgumentyDodaj {
 
 /// Argumenty polecenia `pomin`.
 #[derive(Debug, Clone)]
-pub struct ArgumentyPomin {
+pub(crate) struct ArgumentyPomin {
     pub plik: PathBuf,
     pub zrodlo: String,
     pub powod: String,
 }
 
-pub fn start(a: &ArgumentyStart) -> Result<String, Blad> {
+pub(crate) fn start(a: &ArgumentyStart) -> Result<String, Blad> {
     let plik = system::pathlib(a.plik.as_os_str());
     if plik.exists() && !a.od_nowa {
         let stary = wczytaj(&plik)?;
@@ -3804,7 +3804,7 @@ fn dodaj_jedna(plan: &mut Value, poz: &Map<String, Value>) -> Result<String, Bla
     ))
 }
 
-pub fn dodaj(a: &ArgumentyDodaj) -> Result<(String, i32), Blad> {
+pub(crate) fn dodaj(a: &ArgumentyDodaj) -> Result<(String, i32), Blad> {
     let plik = system::pathlib(a.plik.as_os_str());
     let mut plan = wczytaj(&plik)?;
     let (wyniki, bledy);
@@ -3890,7 +3890,7 @@ pub fn dodaj(a: &ArgumentyDodaj) -> Result<(String, i32), Blad> {
     Ok((wyniki.join("\n"), bledy))
 }
 
-pub fn pomin(a: &ArgumentyPomin) -> Result<String, Blad> {
+pub(crate) fn pomin(a: &ArgumentyPomin) -> Result<String, Blad> {
     let plik = system::pathlib(a.plik.as_os_str());
     let mut plan = wczytaj(&plik)?;
     let k = klucz_sklepu(&a.zrodlo);
@@ -4077,7 +4077,7 @@ fn dekoduj_tekst(bajty: &[u8], charset: &str) -> Option<String> {
     }
 }
 
-pub type StanLinku = (String, String, String);
+pub(crate) type StanLinku = (String, String, String);
 type WierszOceny = (String, bool, String);
 
 fn ocena_statusu(kod: u16, url: &str, koniec: &str, tresc: String) -> StanLinku {
@@ -4225,7 +4225,7 @@ fn sprawdz_linki(
         .collect())
 }
 
-pub fn status_linku_z_przerwaniem(
+pub(crate) fn status_linku_z_przerwaniem(
     url: &str,
     timeout: f64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -4240,7 +4240,7 @@ pub fn status_linku_z_przerwaniem(
     }))
 }
 
-pub fn status_linku(url: &str, timeout: f64) -> StanLinku {
+pub(crate) fn status_linku(url: &str, timeout: f64) -> StanLinku {
     let mut brak = || Ok(());
     status_linku_z_przerwaniem(url, timeout, &mut brak).unwrap_or_else(|_| {
         (
@@ -4611,7 +4611,7 @@ fn sprawdz_z_planem(plik: &Path, mut plan: Value, stany: &[StanLinku]) -> Result
     Ok((linie.join("\n"), if ok { 0 } else { 1 }))
 }
 
-pub fn sprawdz_z_przerwaniem(
+pub(crate) fn sprawdz_z_przerwaniem(
     plik: &Path,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(String, i32), Blad> {
@@ -4621,7 +4621,7 @@ pub fn sprawdz_z_przerwaniem(
     sprawdz_z_planem(&plik, plan, &stany)
 }
 
-pub fn stempel(plan: &Value) -> Result<String, Blad> {
+pub(crate) fn stempel(plan: &Value) -> Result<String, Blad> {
     let pozycje = jako_tablica(pobierz(plan, "pozycje")?)?;
     let kategorie = jako_tablica(pobierz(plan, "kategorie")?)?;
     let mut czesci = Vec::new();
@@ -4644,7 +4644,7 @@ pub fn stempel(plan: &Value) -> Result<String, Blad> {
     ))
 }
 
-pub fn wynik(plik: &Path) -> Result<String, Blad> {
+pub(crate) fn wynik(plik: &Path) -> Result<String, Blad> {
     let plik = system::pathlib(plik.as_os_str());
     let plan = wczytaj(&plik)?;
     let mapa = jako_obiekt(&plan)?;

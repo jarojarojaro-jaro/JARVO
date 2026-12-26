@@ -521,7 +521,7 @@ mod zgodnosc {
         }
     }
 
-    pub fn ocen(p: &Value) -> Result<Value, Blad> {
+    pub(crate) fn ocen(p: &Value) -> Result<Value, Blad> {
         let mut bledy: Vec<String> = Vec::new();
         let mut ostrz: Vec<String> = Vec::new();
         let logowanie = lista_z_pola(p, "logowanie", &LOGOWANIE, &mut bledy)?;
@@ -933,7 +933,7 @@ mod zgodnosc {
         }
     }
 
-    pub fn raport_md(w: &Value) -> Result<String, Blad> {
+    pub(crate) fn raport_md(w: &Value) -> Result<String, Blad> {
         let mut l: Vec<String> = vec![
             "# Profil zgodności aplikacji".to_owned(),
             String::new(),
@@ -995,7 +995,7 @@ mod zgodnosc {
         Ok(l.join("\n"))
     }
 
-    pub fn modul_do_klucza() -> Vec<(String, String)> {
+    pub(crate) fn modul_do_klucza() -> Vec<(String, String)> {
         let mut lista: Vec<(String, String)> = Vec::new();
         for d in UPRAWNIENIA {
             if let Some(ios) = d.ios {
@@ -1009,7 +1009,7 @@ mod zgodnosc {
         lista
     }
 
-    pub fn moduly() -> Vec<String> {
+    pub(crate) fn moduly() -> Vec<String> {
         UPRAWNIENIA.iter().map(|d| d.modul.to_owned()).collect()
     }
 }
@@ -1064,7 +1064,7 @@ fn wypisz_blad(blad: &BladAplikacji) {
 }
 
 /// Uruchamia `jarvo skrypt aplikacja` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt aplikacja`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne::nowe();
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main("jarvo skrypt aplikacja", argv, &mut zaleznosci, &mut przerwanie) {

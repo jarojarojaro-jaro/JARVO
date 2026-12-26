@@ -101,7 +101,7 @@ fn tryb_pliku(_p: &Path) -> Option<u32> {
 fn przywroc_tryb(_p: &Path, _przed: Option<u32>) {}
 
 /// Uruchamia `jarvo skrypt merge_host_config` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let force_model = argv.iter().any(|a| a == "--force-model");
     let mut pozostale = argv.iter().filter(|a| a.as_str() != "--force-model");
     let Some(fleet_arg) = pozostale.next() else {

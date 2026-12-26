@@ -5,7 +5,7 @@
 const LIMIT: usize = 1 << 30;
 
 /// `ile` elementów po `krok` bajtów; `None`, gdy dane są uszkodzone.
-pub fn rozpakuj(d: &[u8], ile: usize, krok: usize, tryb: &str, filtr: &str) -> Option<Vec<u8>> {
+pub(crate) fn rozpakuj(d: &[u8], ile: usize, krok: usize, tryb: &str, filtr: &str) -> Option<Vec<u8>> {
     if ile.checked_mul(krok)? > LIMIT {
         return None;
     }

@@ -22,11 +22,11 @@ use jarvo_logika_instalacji::pobieracz;
 use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji};
 use serde_json::{Map, Value, json};
 
-pub const NAZWA: &str = "jarvo-pulpit";
-pub const BEZCZYNNOSC: f64 = 900.0;
-pub const ZAJETE_S: f64 = 120.0;
-pub const ZRZUTY: usize = 20;
-pub const DZIALANIA: &[&str] = &[
+pub(crate) const NAZWA: &str = "jarvo-pulpit";
+pub(crate) const BEZCZYNNOSC: f64 = 900.0;
+pub(crate) const ZAJETE_S: f64 = 120.0;
+pub(crate) const ZRZUTY: usize = 20;
+pub(crate) const DZIALANIA: &[&str] = &[
     "klik",
     "pisz",
     "klawisz",
@@ -37,7 +37,7 @@ pub const DZIALANIA: &[&str] = &[
     "uruchom",
     "kroki",
 ];
-pub const AKCJE: &[&str] = &[
+pub(crate) const AKCJE: &[&str] = &[
     "zobacz",
     "klik",
     "pisz",
@@ -51,9 +51,9 @@ pub const AKCJE: &[&str] = &[
     "czekaj",
     "kroki",
 ];
-pub const Z_MANIFESTU: &[&str] = &["kdenlive", "inkscape"];
+pub(crate) const Z_MANIFESTU: &[&str] = &["kdenlive", "inkscape"];
 
-pub fn schemat() -> Value {
+pub(crate) fn schemat() -> Value {
     json!({
         "name": "pulpit",
         "description": concat!(
@@ -107,7 +107,7 @@ fn env_str(env: &Value, klucz: &str) -> String {
     env.get(klucz).and_then(Value::as_str).unwrap_or("").to_owned()
 }
 
-pub fn katalog_stanu(env: &Value) -> Result<PathBuf, Blad> {
+pub(crate) fn katalog_stanu(env: &Value) -> Result<PathBuf, Blad> {
     let root = env_str(env, "JARVO_ROOT").trim().to_owned();
     let k = if !root.is_empty() {
         PathBuf::from(root).join("stan").join("pulpit")
@@ -125,7 +125,7 @@ pub fn katalog_stanu(env: &Value) -> Result<PathBuf, Blad> {
     Ok(k)
 }
 
-pub fn kto(env: &Value) -> String {
+pub(crate) fn kto(env: &Value) -> String {
     let hh = env_str(env, "HERMES_HOME");
     let dom = Path::new(if hh.is_empty() { "." } else { &hh });
     let profil = if dom.parent().and_then(Path::file_name).and_then(|n| n.to_str()) == Some("profiles") {
@@ -159,7 +159,7 @@ fn zablokuj_plik(_plik: &fs::File) -> io::Result<()> {
 }
 
 /// Pulpit dla zadania `klucz`; zwraca `Some(powód_odmowy)`, gdy inne zadanie działało w ostatnich `ZAJETE_S` s.
-pub fn zajmij(klucz: &str, teraz: Option<f64>, env: &Value) -> Result<Option<String>, Blad> {
+pub(crate) fn zajmij(klucz: &str, teraz: Option<f64>, env: &Value) -> Result<Option<String>, Blad> {
     let teraz = teraz.unwrap_or_else(teraz_epoch);
     let kat = katalog_stanu(env)?;
     let plik = kat.join("zamek.json");
@@ -227,7 +227,7 @@ impl Otoczenie for EnvMapa {
 }
 
 /// Pełna ścieżka programu `nazwa` (Kdenlive, Inkscape) przez istniejący w Ruście `przy_uzyciu` (zero Pythona).
-pub fn program_z_manifestu(nazwa: &str, env: &Value) -> Result<Vec<String>, Blad> {
+pub(crate) fn program_z_manifestu(nazwa: &str, env: &Value) -> Result<Vec<String>, Blad> {
     let root_raw = env_str(env, "JARVO_ROOT").trim().to_owned();
     let root = if !root_raw.is_empty() {
         system::pathlib(OsStr::new(&root_raw))
@@ -293,7 +293,7 @@ fn uuid4_hex() -> String {
 }
 
 /// Zapis kopii zrzutu w cache obrazów (najwyżej `ZRZUTY` plików `pulpit_*.jpg`).
-pub fn zapisz_zrzut(b64: &str, cache_dir: Option<&Path>, env: &Value) -> Option<String> {
+pub(crate) fn zapisz_zrzut(b64: &str, cache_dir: Option<&Path>, env: &Value) -> Option<String> {
     let k = match cache_dir {
         Some(p) => p.to_path_buf(),
         None => {
@@ -333,7 +333,7 @@ pub fn zapisz_zrzut(b64: &str, cache_dir: Option<&Path>, env: &Value) -> Option<
 }
 
 /// Formatowanie odpowiedzi silnika dla modelu (tekst błędu/odmowy albo koperta `_multimodal`).
-pub fn wynik(odp: &Value, obraz_natywnie: bool, cache_dir: Option<&Path>, env: &Value) -> Value {
+pub(crate) fn wynik(odp: &Value, obraz_natywnie: bool, cache_dir: Option<&Path>, env: &Value) -> Value {
     let ok = odp.get("ok").is_some_and(jarvo_fundament::json::prawdziwa);
     if !ok {
         let odmowa = odp.get("odmowa").is_some_and(jarvo_fundament::json::prawdziwa);
@@ -395,7 +395,7 @@ fn ma_biblioteki(spis: &[u8]) -> bool {
 
 /// Prawdziwy warunek dostępności nowego silnika `jarvo skrypt silnik` (bez dotykania ekranu `:0`,
 /// bez wymagania `/usr/bin/python3` ani `jarvo skrypt silnik`).
-pub fn dostepny(binarka: &str, env: &Value) -> bool {
+pub(crate) fn dostepny(binarka: &str, env: &Value) -> bool {
     if !cfg!(target_os = "linux") {
         return false;
     }

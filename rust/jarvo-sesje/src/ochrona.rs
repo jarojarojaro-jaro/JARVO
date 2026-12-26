@@ -40,7 +40,7 @@ fn przypisanie(caps: &Captures<'_>) -> String {
 }
 
 /// `utajnij(tekst)`: klucze, tokeny, klucze prywatne i numery kart (Luhn) znacznikiem `[ukryte]`.
-pub fn utajnij(tekst: &str) -> String {
+pub(crate) fn utajnij(tekst: &str) -> String {
     let mut wynik = SEKRETY_RE.replace_all(tekst, UKRYTE).into_owned();
     for numer in numery_kart(&wynik) {
         wynik = wynik.replace(&numer, UKRYTE);
@@ -49,7 +49,7 @@ pub fn utajnij(tekst: &str) -> String {
 }
 
 /// `utajnij_krok(tekst)`: `utajnij` i wzorce kroku (Bearer/Basic, przypisania, hasło w adresie).
-pub fn utajnij_krok(tekst: &str) -> String {
+pub(crate) fn utajnij_krok(tekst: &str) -> String {
     let tekst = utajnij(tekst);
     let tekst = BEARER_RE
         .replace_all(&tekst, |caps: &Captures<'_>| {

@@ -110,7 +110,7 @@ pub fn build(env: &impl Otoczenie) -> Result<PathBuf, Blad> {
 
 /// Polecenie hermes pełną ścieżką: JARVO_HERMES_BIN (natywnie `hermes` ze środowiska Hermesa) albo z PATH;
 /// na Windows nakładka bywa plikiem .cmd, którego CreateProcess nie znajdzie po samej nazwie.
-pub fn hermes(env: &impl Otoczenie) -> OsString {
+pub(crate) fn hermes(env: &impl Otoczenie) -> OsString {
     let prog = env
         .zmienna("JARVO_HERMES_BIN")
         .unwrap_or_else(|| OsString::from("hermes"));

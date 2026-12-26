@@ -13,14 +13,14 @@ use serde_json::Value;
 
 /// Wyjątek, który w Pythonie przerywał polecenie (`BŁĄD: <klasa>: <komunikat>`).
 #[derive(Debug, PartialEq, Eq)]
-pub struct Awaria {
+pub(crate) struct Awaria {
     pub klasa: &'static str,
     pub komunikat: String,
 }
 
 impl Awaria {
     /// Klasa wyjątku Pythona dla błędu rdzenia i jego komunikat.
-    pub fn z_bledu(blad: &Blad) -> Self {
+    pub(crate) fn z_bledu(blad: &Blad) -> Self {
         use jarvo_fundament::Rodzaj;
         let klasa = match blad {
             Blad::Utf8 { .. } => "UnicodeDecodeError",
@@ -49,7 +49,7 @@ impl Awaria {
 }
 
 /// Katalog aplikacji według bieżącej wersji albo kodu uruchomionego polecenia.
-pub fn katalog_aplikacji(program: &Path, kod: &Path) -> Result<PathBuf, Awaria> {
+pub(crate) fn katalog_aplikacji(program: &Path, kod: &Path) -> Result<PathBuf, Awaria> {
     let biezace = jarvo_logika_instalacji::srodowisko::biezace_programu(program);
     match biezace.get("app") {
         Some(Value::String(app)) if !app.is_empty() => {
@@ -97,7 +97,7 @@ fn szesnastkowy(s: &str, dlugosci: std::ops::RangeInclusive<usize>) -> bool {
 
 /// `instalator.head_gita`: SHA commitu HEAD w checkoucie bez uruchamiania gita: odłączony HEAD, gałąź w refs albo
 /// packed-refs, także w git worktree (plik .git z `gitdir:` i katalog wspólny z `commondir`).
-pub fn head_gita(katalog: &Path) -> Result<Option<String>, Awaria> {
+pub(crate) fn head_gita(katalog: &Path) -> Result<Option<String>, Awaria> {
     let mut git = katalog.join(".git");
     if git.is_file() {
         let Some(wskazanie) = tekst_pliku(&git)? else {
@@ -158,7 +158,7 @@ pub fn head_gita(katalog: &Path) -> Result<Option<String>, Awaria> {
 }
 
 /// `instalator.wersja_aplikacji`: `.jarvo-wersja` z bootstrapu (pełny SHA), w kopii repo HEAD gita, inaczej „dev”.
-pub fn wersja_aplikacji(app: &Path) -> Result<String, Awaria> {
+pub(crate) fn wersja_aplikacji(app: &Path) -> Result<String, Awaria> {
     let z_pliku = tekst_pliku(&app.join(".jarvo-wersja"))?.and_then(|t| system::py_split(&t).next().map(str::to_owned));
     let sha = match z_pliku {
         Some(sha) => sha,
@@ -172,7 +172,7 @@ pub fn wersja_aplikacji(app: &Path) -> Result<String, Awaria> {
 }
 
 /// Opis przypiętego Hermesa: `Hermes <wersja> (<tag>, <7 znaków commitu>)`, bez manifestu `Hermes: brak manifestu`.
-pub fn opis_hermesa(app: &Path) -> Result<String, Awaria> {
+pub(crate) fn opis_hermesa(app: &Path) -> Result<String, Awaria> {
     let pin = match manifest::hermes(app) {
         Ok(pin) => pin,
         Err(

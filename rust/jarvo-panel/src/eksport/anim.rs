@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use crate::linki::{self, PARAMETRY, schemat, wartosc};
 
 #[derive(Debug)]
-pub enum BladAnim {
+pub(crate) enum BladAnim {
     Param(String),
     Wewnetrzny,
 }
@@ -25,7 +25,7 @@ impl From<linki::BladAnim> for BladAnim {
     }
 }
 
-pub fn zapisz(anim: &Path, wartosci: &Value) -> Result<(), BladAnim> {
+pub(crate) fn zapisz(anim: &Path, wartosci: &Value) -> Result<(), BladAnim> {
     let rodzic = anim.parent().unwrap_or_else(|| Path::new("."));
     let f = rodzic.join(PARAMETRY);
     let tekst = fs::read_to_string(&f).map_err(|_| BladAnim::Wewnetrzny)?;

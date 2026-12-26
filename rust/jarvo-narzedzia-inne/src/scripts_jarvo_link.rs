@@ -21,10 +21,10 @@ use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::system;
 
 /// Pomoc polecenia `jarvo skrypt jarvo_link -h` (dawny `__doc__.strip()`).
-pub const POMOC: &str = "Link do obejrzenia wyniku w przeglądarce użytkownika (serwer podglądu Jarvo HQ, port 9120).\n\n    jarvo skrypt jarvo_link <plik albo katalog> [...]\n\nWypisuje adres, który działa w przeglądarce użytkownika: strona HTML z CSS/JS/obrazkami obok, obraz, PDF, wideo, tekst.\nKatalog oznacza jego index.html. Tylko pliki z <JARVO_DIR>/{workspaces,missions,knowledge,inbox}.\nLink jest ważny 7 dni; ten sam katalog dostaje ten sam link.\nPodgląd stron słucha na 127.0.0.1 i, gdy panel jest w sieci Tailscale, także na jego adresie w sieci (wtedy link\nma ten adres). Ekran telefonu pokazuje okno scrcpy na komputerze właściciela (`jarvo android ekran`).";
+pub(crate) const POMOC: &str = "Link do obejrzenia wyniku w przeglądarce użytkownika (serwer podglądu Jarvo HQ, port 9120).\n\n    jarvo skrypt jarvo_link <plik albo katalog> [...]\n\nWypisuje adres, który działa w przeglądarce użytkownika: strona HTML z CSS/JS/obrazkami obok, obraz, PDF, wideo, tekst.\nKatalog oznacza jego index.html. Tylko pliki z <JARVO_DIR>/{workspaces,missions,knowledge,inbox}.\nLink jest ważny 7 dni; ten sam katalog dostaje ten sam link.\nPodgląd stron słucha na 127.0.0.1 i, gdy panel jest w sieci Tailscale, także na jego adresie w sieci (wtedy link\nma ten adres). Ekran telefonu pokazuje okno scrcpy na komputerze właściciela (`jarvo android ekran`).";
 
 /// Adres podglądu, gdy nie ma zmiennej i pliku `state/preview.json`.
-pub const DOMYSLNY_URL: &str = "http://127.0.0.1:9120";
+pub(crate) const DOMYSLNY_URL: &str = "http://127.0.0.1:9120";
 
 /// Błąd wywołania zwrotnego albo błąd rdzenia; wiązanie PyO3 zwraca tu wyjątek Pythona.
 pub trait BladOperacji: From<Blad> {
@@ -98,7 +98,7 @@ fn base_url_z(env_wartosc: Option<&str>, klucz: &str, domyslny: &str, jarvo_dir:
 
 /// `base_url`: adres serwera podglądu, jak widzi go przeglądarka; gdy panel jest w sieci Tailscale, adres w sieci
 /// (`url_siec`), bo 127.0.0.1 nie otworzy się na telefonie właściciela.
-pub fn base_url(
+pub(crate) fn base_url(
     env: &impl Otoczenie,
     nazwa_env: &str,
     klucz: &str,

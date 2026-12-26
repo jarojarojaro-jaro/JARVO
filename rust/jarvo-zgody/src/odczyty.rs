@@ -1,7 +1,7 @@
 //! Strażnik kluczy zgód: odczyty, kopie i wysyłka miejsc poufnych.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 4067-4743. Bez Pythona i PyO3.
 
-pub use crate::kasowanie::{MAX_ZAGNIEZDZEN, POWLOKI, wartosci_opcji_powloki};
+pub(crate) use crate::kasowanie::{MAX_ZAGNIEZDZEN, POWLOKI, wartosci_opcji_powloki};
 use jarvo_fundament::wspolne::wartosc_lub;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -19,10 +19,10 @@ use crate::powloka::{
     Arg, KLUCZOWE, KOD_PYTHONA, MAX_POLECENIA, NAGLOWKI, ODGLOB, PRZYPISANIE, Polecenie, Slowo, Zmienne,
 };
 
-pub const RADA_KLUCZA: &str = "użyj klucza bez wypisywania go (w tym samym poleceniu `set -a; . plik.env; set +a; program` albo narzędzie, które samo bierze swój klucz, jak ssh, git, gh czy adb), a właścicielowi podaj nazwę zmiennej, nie jej wartość";
-pub const DRZEWO: &str = "w czytanym drzewie";
+pub(crate) const RADA_KLUCZA: &str = "użyj klucza bez wypisywania go (w tym samym poleceniu `set -a; . plik.env; set +a; program` albo narzędzie, które samo bierze swój klucz, jak ssh, git, gh czy adb), a właścicielowi podaj nazwę zmiennej, nie jej wartość";
+pub(crate) const DRZEWO: &str = "w czytanym drzewie";
 
-pub const KL_WYPISUJACE: &[&str] = &[
+pub(crate) const KL_WYPISUJACE: &[&str] = &[
     "cat", "tac", "nl", "head", "tail", "less", "more", "most", "view", "strings", "xxd", "od", "hexdump", "hd",
     "base64", "base32", "basenc", "uuencode", "grep", "egrep", "fgrep", "zgrep", "rgrep", "rg", "ag", "ack", "sed",
     "awk", "gawk", "mawk", "nawk", "cut", "sort", "uniq", "diff", "diff3", "sdiff", "comm", "paste", "join", "fold",
@@ -31,19 +31,19 @@ pub const KL_WYPISUJACE: &[&str] = &[
     "xclip", "xsel", "wl-copy", "pbcopy", "clip",
 ];
 
-pub const KL_KOPIUJACE: &[&str] = &[
+pub(crate) const KL_KOPIUJACE: &[&str] = &[
     "cp", "mv", "install", "scp", "rsync", "rclone", "tar", "bsdtar", "zip", "7z", "7za", "gzip", "bzip2", "xz",
     "zstd", "lz4", "pigz",
 ];
 
-pub const KL_GREPY: &[&str] = &["grep", "egrep", "fgrep", "zgrep", "rgrep", "rg", "ag", "ack"];
+pub(crate) const KL_GREPY: &[&str] = &["grep", "egrep", "fgrep", "zgrep", "rgrep", "rg", "ag", "ack"];
 
-pub const KL_WEJSCIE_DOZWOLONE: &[&str] = &[
+pub(crate) const KL_WEJSCIE_DOZWOLONE: &[&str] = &[
     "gh", "docker", "podman", "ssh-add", "npm", "pnpm", "yarn", "vault", "op", "kubectl", "helm", "gcloud", "aws",
     "az", "heroku", "vercel", "netlify", "wrangler", "flyctl", "doctl", "source", ".",
 ];
 
-pub static KL_OPCJE: LazyLock<HashMap<&'static str, (&'static str, Vec<&'static str>)>> = LazyLock::new(|| {
+pub(crate) static KL_OPCJE: LazyLock<HashMap<&'static str, (&'static str, Vec<&'static str>)>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     let grep = (
         "efmABCDd",
@@ -167,9 +167,9 @@ pub static KL_OPCJE: LazyLock<HashMap<&'static str, (&'static str, Vec<&'static 
     m
 });
 
-pub const KL_PY_CZYTA: &[&str] = &["read_text", "read_bytes"];
-pub const KL_PY_KOPIUJE: &[&str] = &["copy", "copy2", "copyfile", "copytree", "move"];
-pub const KL_PY_CZYTA_PLIK: &[&str] = &[
+pub(crate) const KL_PY_CZYTA: &[&str] = &["read_text", "read_bytes"];
+pub(crate) const KL_PY_KOPIUJE: &[&str] = &["copy", "copy2", "copyfile", "copytree", "move"];
+pub(crate) const KL_PY_CZYTA_PLIK: &[&str] = &[
     "dotenv_values",
     "loadtxt",
     "genfromtxt",
@@ -180,13 +180,13 @@ pub const KL_PY_CZYTA_PLIK: &[&str] = &[
     "fromfile",
 ];
 
-pub const WZOR_KL_OBCY_CZYTA: &str = r"readFileSync|readFile\b|createReadStream|Bun\.file|Deno\.read(?:Text)?File|File\.read|IO\.read|file_get_contents|fopen|slurp|copyFile|cpSync|\bopen\s*\(|File\.open|<\$?\w*>";
-pub static KL_OBCY_CZYTA: LazyLock<Regex> =
+pub(crate) const WZOR_KL_OBCY_CZYTA: &str = r"readFileSync|readFile\b|createReadStream|Bun\.file|Deno\.read(?:Text)?File|File\.read|IO\.read|file_get_contents|fopen|slurp|copyFile|cpSync|\bopen\s*\(|File\.open|<\$?\w*>";
+pub(crate) static KL_OBCY_CZYTA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(WZOR_KL_OBCY_CZYTA).expect("wzór odczytu w obcym kodzie"));
-pub const WZOR_KL_LITERAL: &str = r#"(['"`])([^'"`\n]{1,300}?)\1"#;
+pub(crate) const WZOR_KL_LITERAL: &str = r#"(['"`])([^'"`\n]{1,300}?)\1"#;
 
 // Stałe powłoki z sekcji kasowania (wiersze 1885-1889); do połączenia z `crate::kasowanie`.
-pub static PYTHON: LazyLock<Regex> =
+pub(crate) static PYTHON: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:python|pypy|py)(?:\d+(?:\.\d+)*)?w?(?:\n)?\z").expect("wzór Pythona"));
 const JEZYKI_NODE: &[&str] = &["-e", "--eval", "-p", "--print"];
 const JEZYKI_BUN: &[&str] = &["-e", "--eval", "-p", "--print"];
@@ -194,7 +194,7 @@ const JEZYKI_DENO: &[&str] = &["eval"];
 const JEZYKI_PERL: &[&str] = &["-e", "-E"];
 const JEZYKI_RUBY: &[&str] = &["-e"];
 const JEZYKI_PHP: &[&str] = &["-r"];
-pub static INNE_JEZYKI: LazyLock<HashMap<&'static str, &'static [&'static str]>> = LazyLock::new(|| {
+pub(crate) static INNE_JEZYKI: LazyLock<HashMap<&'static str, &'static [&'static str]>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("node", JEZYKI_NODE);
     m.insert("bun", JEZYKI_BUN);
@@ -224,14 +224,14 @@ static MEDIA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?:MEDIA:|file://)([^\s"'<>]+)"#).expect("wzór MEDIA/file"));
 
 #[derive(Clone, Debug, Default)]
-pub struct Odczyt {
+pub(crate) struct Odczyt {
     pub program: String,
     pub miejsce: String,
     pub pokaz: String,
 }
 
 impl Odczyt {
-    pub fn new(program: impl Into<String>, miejsce: impl Into<String>, pokaz: impl Into<String>) -> Self {
+    pub(crate) fn new(program: impl Into<String>, miejsce: impl Into<String>, pokaz: impl Into<String>) -> Self {
         Self {
             program: program.into(),
             miejsce: miejsce.into(),
@@ -329,7 +329,7 @@ fn podmien_home(s: &str, dom: &str) -> String {
     }
 }
 
-pub fn kl_literaly(tekst: &str) -> Vec<&str> {
+pub(crate) fn kl_literaly(tekst: &str) -> Vec<&str> {
     let znaki: Vec<(usize, char)> = tekst.char_indices().collect();
     let mut wynik = Vec::new();
     let mut p = 0usize;
@@ -365,7 +365,7 @@ pub fn kl_literaly(tekst: &str) -> Vec<&str> {
     wynik
 }
 
-pub fn kl_sciezki(arg: &Arg, cwd: Option<&str>, dom: &str) -> Vec<String> {
+pub(crate) fn kl_sciezki(arg: &Arg, cwd: Option<&str>, dom: &str) -> Vec<String> {
     let Some(tekst) = arg.tekst.as_deref() else {
         return Vec::new();
     };
@@ -385,7 +385,7 @@ pub fn kl_sciezki(arg: &Arg, cwd: Option<&str>, dom: &str) -> Vec<String> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Filtr<'a> {
+pub(crate) struct Filtr<'a> {
     pub drzewo: bool,
     pub ukryte: bool,
     pub wyklucz: &'a [String],
@@ -415,7 +415,7 @@ impl<'a> Filtr<'a> {
     }
 }
 
-pub fn kl_poufne(arg: &Arg, cwd: Option<&str>, dom: &str, mk: &Miejsca, filtr: &Filtr) -> Vec<(String, String)> {
+pub(crate) fn kl_poufne(arg: &Arg, cwd: Option<&str>, dom: &str, mk: &Miejsca, filtr: &Filtr) -> Vec<(String, String)> {
     let mut wynik = Vec::new();
     let sciezki = kl_sciezki(arg, cwd, dom);
     if sciezki.is_empty()
@@ -447,7 +447,7 @@ pub fn kl_poufne(arg: &Arg, cwd: Option<&str>, dom: &str, mk: &Miejsca, filtr: &
     wynik
 }
 
-pub fn kl_krotkie(teksty: &[Option<String>]) -> String {
+pub(crate) fn kl_krotkie(teksty: &[Option<String>]) -> String {
     let mut wynik = String::new();
     for t in teksty {
         if let Some(t) = t
@@ -462,7 +462,7 @@ pub fn kl_krotkie(teksty: &[Option<String>]) -> String {
     wynik
 }
 
-pub fn kl_wartosci(argi: &[Arg], nazwy: &[&str]) -> Vec<String> {
+pub(crate) fn kl_wartosci(argi: &[Arg], nazwy: &[&str]) -> Vec<String> {
     let mut wynik = Vec::new();
     for (i, a) in argi.iter().enumerate() {
         let t = a.plaski().unwrap_or_default();
@@ -485,7 +485,7 @@ pub fn kl_wartosci(argi: &[Arg], nazwy: &[&str]) -> Vec<String> {
     wynik
 }
 
-pub fn kl_podstawienia(
+pub(crate) fn kl_podstawienia(
     slowo: &Slowo,
     cwd: Option<&str>,
     dom: &str,
@@ -515,7 +515,7 @@ pub fn kl_podstawienia(
     }
 }
 
-pub fn kl_terminal(
+pub(crate) fn kl_terminal(
     polecenie: &str,
     cwd0: Option<&str>,
     dom: &str,
@@ -671,13 +671,13 @@ pub fn kl_terminal(
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Wejscie<'a> {
+pub(crate) struct Wejscie<'a> {
     pub prog: &'a str,
     pub argi: &'a [Arg],
     pub p: &'a Polecenie,
 }
 
-pub fn kl_polecenie(
+pub(crate) fn kl_polecenie(
     wejscie: Wejscie,
     cwd: Option<&str>,
     dom: &str,
@@ -846,7 +846,7 @@ pub fn kl_polecenie(
     }
 }
 
-pub fn kl_czytnik(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
+pub(crate) fn kl_czytnik(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     let puste: &[&str] = &[];
     let (krotkie, dlugie): (&str, &[&str]) = match KL_OPCJE.get(prog) {
         Some((k, d)) => (*k, d.as_slice()),
@@ -996,7 +996,7 @@ pub fn kl_czytnik(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &M
     }
 }
 
-pub fn kl_kopia(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
+pub(crate) fn kl_kopia(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
     let litery = kl_krotkie(&teksty);
     let wyklucz = kl_wartosci(argi, &["--exclude"]);
@@ -1221,7 +1221,7 @@ pub fn kl_kopia(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Mie
     }
 }
 
-pub fn kl_curl(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
+pub(crate) fn kl_curl(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     let mut pliki: Vec<String> = Vec::new();
     for v in kl_wartosci(argi, &["-d", "--data", "--data-binary", "--data-ascii", "--json"]) {
         if v.starts_with('@') && v.as_str() != "@-" {
@@ -1258,7 +1258,7 @@ pub fn kl_curl(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: 
     }
 }
 
-pub fn kl_git(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
+pub(crate) fn kl_git(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     let mut cwd: Option<String> = cwd.map(str::to_owned);
     let mut i = 0usize;
     while i < argi.len() {
@@ -1355,7 +1355,7 @@ pub fn kl_git(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &
     }
 }
 
-pub fn kl_find(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>, do_zmiennej: bool) {
+pub(crate) fn kl_find(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>, do_zmiennej: bool) {
     let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
     let mut i = 0usize;
     while i < teksty.len() {
@@ -1443,7 +1443,7 @@ pub fn kl_find(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: 
     }
 }
 
-pub fn kl_interpreter(
+pub(crate) fn kl_interpreter(
     wejscie: Wejscie,
     cwd: Option<&str>,
     dom: &str,
@@ -1510,7 +1510,7 @@ pub fn kl_interpreter(
     }
 }
 
-pub fn kl_literal_poufny(tekst: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca) -> Option<(String, String)> {
+pub(crate) fn kl_literal_poufny(tekst: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca) -> Option<(String, String)> {
     let t = system::py_strip(tekst);
     if t.is_empty() || t.chars().count() > 300 || t.contains('\n') {
         return None;
@@ -1528,7 +1528,7 @@ pub fn kl_literal_poufny(tekst: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca
     None
 }
 
-pub fn kl_obcy(kod: &str, prog: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
+pub(crate) fn kl_obcy(kod: &str, prog: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     if !KL_OBCY_CZYTA.is_match(kod) {
         return;
     }
@@ -1544,7 +1544,7 @@ pub fn kl_obcy(kod: &str, prog: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca
     }
 }
 
-pub fn kl_narzedzie(tool_name: &str, args: &Value, task_id: &str, mk: &Miejsca) -> Vec<Odczyt> {
+pub(crate) fn kl_narzedzie(tool_name: &str, args: &Value, task_id: &str, mk: &Miejsca) -> Vec<Odczyt> {
     let mut wynik: Vec<Odczyt> = Vec::new();
     let dom = crate::kontekst::dom();
     if matches!(tool_name, "read_file" | "search_files" | "patch") {
@@ -1665,7 +1665,7 @@ pub fn kl_narzedzie(tool_name: &str, args: &Value, task_id: &str, mk: &Miejsca) 
     wynik
 }
 
-pub fn straznik_kluczy(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
+pub(crate) fn straznik_kluczy(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
     let mk = miejsca_kluczy();
     let guard = mk.lock().unwrap_or_else(|e| e.into_inner());
     let odczyty = kl_narzedzie(tool_name, args, task_id, &guard);

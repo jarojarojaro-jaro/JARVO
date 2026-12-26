@@ -2425,7 +2425,7 @@ fn glowny(argv: &[String]) -> Wynik<i32> {
 }
 
 /// Uruchamia `jarvo skrypt komputer_natywny_test` z argumentami bez nazwy programu.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match glowny(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(blad),

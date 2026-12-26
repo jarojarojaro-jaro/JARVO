@@ -8,7 +8,7 @@ use jarvo_fundament::Blad;
 use jarvo_narzedzia::profiles_seo_check as rdzen;
 
 /// Uruchamia `jarvo skrypt seo_check` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut pobieranie = rdzen::PobieranieNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main_z_pobieraniem(argv, "jarvo skrypt seo_check", &mut pobieranie, &mut przerwanie) {

@@ -3,7 +3,7 @@
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use serde_json::{Value, json};
 
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let bez_modelu = |nazwa: &str, _: Value| -> Result<Value, Blad> {
         Err(Blad::komunikat(
             Rodzaj::Runtime,

@@ -72,7 +72,7 @@ fn utworz_katalog_tymczasowy() -> Wynik<KatalogTymczasowy> {
 }
 
 /// `build_cron(agent_dir, out_dir, tokens, hermes_src)`: liczba zadań albo błąd (SystemExit po polsku).
-pub fn zbuduj_cron(
+pub(crate) fn zbuduj_cron(
     env: &Env,
     agent_dir: &Path,
     out_dir: &Path,

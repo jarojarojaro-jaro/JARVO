@@ -29,8 +29,8 @@ use jarvo_fundament::system;
 /// Zmienna, którą bootstrap oddaje ekran; `0` = zwykłe wyjście linia po linii.
 pub const ZMIENNA: &str = "JARVO_EKRAN";
 /// Ile zwykle trwa cała instalacja od wklejenia polecenia (s): lekka i pełna.
-pub const CZAS_LEKKA: u32 = 310;
-pub const CZAS_PELNA: u32 = 460;
+pub(crate) const CZAS_LEKKA: u32 = 310;
+pub(crate) const CZAS_PELNA: u32 = 460;
 
 /// Najmniejszy terminal z żywą linią i od ilu kolumn rysujemy robota.
 const MIN_KOLUMN: usize = 50;
@@ -137,7 +137,7 @@ impl Jezyk {
         }
     }
 
-    pub fn wybierz<T>(self, pl: T, en: T) -> T {
+    pub(crate) fn wybierz<T>(self, pl: T, en: T) -> T {
         match self {
             Jezyk::Pl => pl,
             Jezyk::En => en,
@@ -155,7 +155,7 @@ pub enum Tryb {
 
 /// Co umie terminal i w jakim języku mówi ekran.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Wyglad {
+pub(crate) struct Wyglad {
     pub jezyk: Jezyk,
     /// Półbloki i polskie litery; bez nich ASCII.
     pub znaki: bool,
@@ -164,7 +164,7 @@ pub struct Wyglad {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Etap {
+pub(crate) enum Etap {
     Nowosci,
     Pobieranie,
     Miejsce,
@@ -464,7 +464,7 @@ pub struct Sukces {
 
 /// Stan przebiegu i napisy ekranu. Czas `t` to sekundy od wklejenia polecenia.
 #[derive(Debug)]
-pub struct Obraz {
+pub(crate) struct Obraz {
     pub wyglad: Wyglad,
     tryb: Tryb,
     lekka: bool,
@@ -490,7 +490,7 @@ pub struct Obraz {
 }
 
 impl Obraz {
-    pub fn nowy(wyglad: Wyglad, tryb: Tryb, lekka: bool, t: f64) -> Self {
+    pub(crate) fn nowy(wyglad: Wyglad, tryb: Tryb, lekka: bool, t: f64) -> Self {
         Obraz {
             wyglad,
             tryb,
@@ -550,7 +550,7 @@ impl Obraz {
     }
 
     /// Wiersz postępu (także wieloliniowy): etap, błąd, uwaga albo szczegół.
-    pub fn wiersz(&mut self, tekst: &str, t: f64) {
+    pub(crate) fn wiersz(&mut self, tekst: &str, t: f64) {
         for w in tekst.lines() {
             self.jeden_wiersz(w, t);
         }
@@ -687,7 +687,7 @@ impl Obraz {
     }
 
     /// Żywa część ekranu: linia postępu, a pod nią gotowe etapy.
-    pub fn region(&mut self, t: f64, kolumny: usize, wiersze: usize) -> Vec<String> {
+    pub(crate) fn region(&mut self, t: f64, kolumny: usize, wiersze: usize) -> Vec<String> {
         let w = self.wyglad;
         let prawa = kolumny.saturating_sub(2).min(96);
         let mut wynik = Vec::new();
@@ -747,7 +747,7 @@ impl Obraz {
     }
 
     /// Robot, napis i zdanie na początek.
-    pub fn naglowek(&self, kolumny: usize, przegladarka: bool) -> Vec<String> {
+    pub(crate) fn naglowek(&self, kolumny: usize, przegladarka: bool) -> Vec<String> {
         let pl = self.wyglad.jezyk == Jezyk::Pl;
         let minuty = (if self.lekka { CZAS_LEKKA } else { CZAS_PELNA } + 30) / 60;
         let zdania = match (self.tryb, pl) {
@@ -788,7 +788,7 @@ impl Obraz {
     }
 
     /// Ekran końcowy po udanej instalacji: ostatni etap gotowy, robot się cieszy, adres i co dalej.
-    pub fn sukces(&mut self, t: f64, s: &Sukces, log: &str, kolumny: usize, wiersze: usize) -> Vec<String> {
+    pub(crate) fn sukces(&mut self, t: f64, s: &Sukces, log: &str, kolumny: usize, wiersze: usize) -> Vec<String> {
         self.zamknij_etap(t);
         let w = self.wyglad;
         let mut wynik = self.gotowe_etapy(wiersze);
@@ -915,7 +915,7 @@ impl Obraz {
     }
 
     /// Ekran błędu: co się stało, co zrobić (jedno polecenie) i gdzie jest log.
-    pub fn niepowodzenie(&mut self, polecenie: &str, log: &str, kolumny: usize, wiersze: usize) -> Vec<String> {
+    pub(crate) fn niepowodzenie(&mut self, polecenie: &str, log: &str, kolumny: usize, wiersze: usize) -> Vec<String> {
         let w = self.wyglad;
         let pl = w.jezyk == Jezyk::Pl;
         let szer = kolumny.saturating_sub(6).min(90);
@@ -1321,7 +1321,7 @@ impl Wyglad {
     }
 
     /// Wygląd z otoczenia procesu.
-    pub fn z_otoczenia(env: &dyn Fn(&str) -> Option<String>) -> Self {
+    pub(crate) fn z_otoczenia(env: &dyn Fn(&str) -> Option<String>) -> Self {
         let pierwsza = |nazwy: &[&str]| {
             nazwy
                 .iter()
@@ -1386,7 +1386,7 @@ fn jezyk_windows() -> Jezyk {
 }
 
 /// Czy pokazywać żywy ekran: terminal, który umie kody sterujące, bez `NO_COLOR`, CI i `JARVO_EKRAN=0`.
-pub fn mozliwy(env: &dyn Fn(&str) -> Option<String>, terminal: bool) -> bool {
+pub(crate) fn mozliwy(env: &dyn Fn(&str) -> Option<String>, terminal: bool) -> bool {
     let jest = |n: &str| env(n).is_some_and(|x| !x.is_empty());
     let term = env("TERM").unwrap_or_default();
     terminal

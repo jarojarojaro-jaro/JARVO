@@ -1258,7 +1258,7 @@ fn kolumny_terminala() -> i64 {
 // ---------------------------------------------------------------- API publiczne
 
 /// Pomoc całego parsera (jak `ArgumentParser.format_help()`), z końcowym newline.
-pub fn pomoc(p: &serde_json::Value) -> String {
+pub(crate) fn pomoc(p: &serde_json::Value) -> String {
     let parser = parsuj_parser(p);
     let mut formatter = Formatter::new(&parser.prog, kolumny_terminala(), p);
     formatter.policz_maksimum(&parser);
@@ -1304,7 +1304,7 @@ pub fn pomoc(p: &serde_json::Value) -> String {
 }
 
 /// Linia użycia parsera (jak `ArgumentParser.format_usage()`), z końcowym newline.
-pub fn uzycie(p: &serde_json::Value) -> String {
+pub(crate) fn uzycie(p: &serde_json::Value) -> String {
     let parser = parsuj_parser(p);
     let formatter = Formatter::new(&parser.prog, kolumny_terminala(), p);
     let akcje = parser.wszystkie_akcje();
@@ -1313,7 +1313,7 @@ pub fn uzycie(p: &serde_json::Value) -> String {
 }
 
 /// Komunikat błędu parsera (jak `ArgumentParser.error(tekst)`): użycie, wiersz błędu, końcowy newline.
-pub fn blad(p: &serde_json::Value, tekst: &str) -> String {
+pub(crate) fn blad(p: &serde_json::Value, tekst: &str) -> String {
     let parser = parsuj_parser(p);
     let usage = uzycie(p);
     if crate::bool_pola(p, "skrypt") {

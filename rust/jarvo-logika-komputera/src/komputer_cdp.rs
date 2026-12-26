@@ -12,7 +12,7 @@
 //! słuchacz może sam wysłać polecenie i czekać na odpowiedź. Chrome nie odpowiada na polecenia sesji, która się
 //! odłączyła, więc `Target.detachedFromTarget` kończy od razu polecenia tej sesji (`KoniecCelu`).
 
-pub use crate::komputer_kanal::WINDOWS;
+pub(crate) use crate::komputer_kanal::WINDOWS;
 use std::collections::{HashMap, VecDeque};
 #[cfg(unix)]
 use std::ffi::CString;
@@ -28,7 +28,7 @@ use serde_json::{Map, Value};
 
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
 
-pub const MAKS_WIADOMOSC: usize = 64 << 20;
+pub(crate) const MAKS_WIADOMOSC: usize = 64 << 20;
 pub const CZAS_POLECENIA: f64 = 30.0;
 
 /// Uchwyt deskryptora (POSIX) albo uchwytu Windows, zawsze w jednym typie dla wspólnego stanu.
@@ -222,11 +222,11 @@ impl Proces {
         }
     }
 
-    pub fn pid(&self) -> i32 {
+    pub(crate) fn pid(&self) -> i32 {
         self.pid
     }
 
-    pub fn returncode(&self) -> Option<i32> {
+    pub(crate) fn returncode(&self) -> Option<i32> {
         *zablokuj(&self.stan)
     }
 
@@ -281,7 +281,7 @@ impl Proces {
         }
     }
 
-    pub fn sygnal(&self, sygnal: i32) -> Result<(), BladProcesu> {
+    pub(crate) fn sygnal(&self, sygnal: i32) -> Result<(), BladProcesu> {
         if self.poll()?.is_some() {
             return Ok(());
         }
@@ -294,7 +294,7 @@ impl Proces {
         Ok(())
     }
 
-    pub fn terminate(&self) -> Result<(), BladProcesu> {
+    pub(crate) fn terminate(&self) -> Result<(), BladProcesu> {
         self.sygnal(libc::SIGTERM)
     }
 
@@ -302,13 +302,13 @@ impl Proces {
         self.sygnal(libc::SIGKILL)
     }
 
-    pub fn dobij_grupe(&self) -> Result<(), BladProcesu> {
+    pub(crate) fn dobij_grupe(&self) -> Result<(), BladProcesu> {
         // SAFETY: pid to grupa procesów utworzona przy starcie; pusta grupa daje błąd, który ignorujemy.
         let _ = unsafe { libc::killpg(self.pid, libc::SIGKILL) };
         Ok(())
     }
 
-    pub fn jest_posix(&self) -> bool {
+    pub(crate) fn jest_posix(&self) -> bool {
         true
     }
 }
@@ -354,15 +354,15 @@ impl Proces {
         }
     }
 
-    pub fn pid(&self) -> i32 {
+    pub(crate) fn pid(&self) -> i32 {
         self.pid
     }
 
-    pub fn returncode(&self) -> Option<i32> {
+    pub(crate) fn returncode(&self) -> Option<i32> {
         *zablokuj(&self.stan)
     }
 
-    pub fn poll(&self) -> Result<Option<i32>, BladProcesu> {
+    pub(crate) fn poll(&self) -> Result<Option<i32>, BladProcesu> {
         use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
         use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
 
@@ -394,7 +394,7 @@ impl Proces {
         Err(BladProcesu::System(io::Error::last_os_error()))
     }
 
-    pub fn wait(
+    pub(crate) fn wait(
         &self,
         timeout: Option<f64>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -411,15 +411,15 @@ impl Proces {
         }
     }
 
-    pub fn sygnal(&self, _sygnal: i32) -> Result<(), BladProcesu> {
+    pub(crate) fn sygnal(&self, _sygnal: i32) -> Result<(), BladProcesu> {
         self.kill()
     }
 
-    pub fn terminate(&self) -> Result<(), BladProcesu> {
+    pub(crate) fn terminate(&self) -> Result<(), BladProcesu> {
         self.kill()
     }
 
-    pub fn kill(&self) -> Result<(), BladProcesu> {
+    pub(crate) fn kill(&self) -> Result<(), BladProcesu> {
         use windows_sys::Win32::System::Threading::TerminateProcess;
 
         if self.poll()?.is_some() {
@@ -438,24 +438,24 @@ impl Proces {
         Ok(())
     }
 
-    pub fn dobij_grupe(&self) -> Result<(), BladProcesu> {
+    pub(crate) fn dobij_grupe(&self) -> Result<(), BladProcesu> {
         Ok(())
     }
 
-    pub fn jest_posix(&self) -> bool {
+    pub(crate) fn jest_posix(&self) -> bool {
         false
     }
 }
 
 /// Kopia deskryptora o numerze >= 10 (z CLOEXEC), żeby dup2 na 3 i 4 zawsze tworzył nowy deskryptor.
 #[cfg(unix)]
-pub fn wyzej(fd: i32) -> Result<i32, io::Error> {
+pub(crate) fn wyzej(fd: i32) -> Result<i32, io::Error> {
     Ok(wyzej_fd(Fd::nowy(fd))?.oddaj())
 }
 
 /// CLOEXEC na każdym deskryptorze >= 3 tego procesu (PEP 446 zostawia własne, ale odziedziczone od rodzica mogą
 /// nie mieć CLOEXEC).
-pub fn bez_dziedziczenia() {
+pub(crate) fn bez_dziedziczenia() {
     #[cfg(unix)]
     {
         for katalog in ["/proc/self/fd", "/dev/fd"] {
@@ -674,7 +674,7 @@ fn ustaw_nieblokujacy(fd: i32) {
 
 /// Przeglądarka z poleceniami na fd 3 i odpowiedziami na fd 4 (POSIX).
 #[cfg(unix)]
-pub fn uruchom_posix(
+pub(crate) fn uruchom_posix(
     program: &str,
     argv: &[String],
     env: &[(String, String)],
@@ -834,7 +834,7 @@ impl Drop for ListaAtrybutow {
 }
 
 #[cfg(windows)]
-pub fn uruchom_windows(
+pub(crate) fn uruchom_windows(
     program: &str,
     argv: &[String],
     env: &[(String, String)],
@@ -1052,7 +1052,7 @@ impl Oczekiwanie {
         &self.metoda
     }
 
-    pub fn ident(&self) -> u64 {
+    pub(crate) fn ident(&self) -> u64 {
         self.ident
     }
 
@@ -1194,7 +1194,7 @@ impl Przegladarka {
         }
     }
 
-    pub fn koniec(&self) -> bool {
+    pub(crate) fn koniec(&self) -> bool {
         *zablokuj(&self.stan.koniec)
     }
 
@@ -1450,7 +1450,7 @@ impl Przegladarka {
     }
 
     /// Reszta `zamknij` po próbie `Browser.close`: czekanie, zabicie, dobicie grupy i zamknięcie deskryptorów.
-    pub fn zamknij_reszta(
+    pub(crate) fn zamknij_reszta(
         &self,
         czas: f64,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -1501,12 +1501,12 @@ impl Przegladarka {
     }
 
     /// Wiadomość z potoku (linia bez NUL): odpowiedź po `id` albo zdarzenie.
-    pub fn wiadomosc_z_bajtow(&self, linia: &[u8]) {
+    pub(crate) fn wiadomosc_z_bajtow(&self, linia: &[u8]) {
         wiadomosc_w_stanie(&self.stan, linia);
     }
 
     /// Polecenia odłączonej sesji kończą się od razu (KoniecCelu).
-    pub fn odlaczona_z_value(&self, sesja: &Value) {
+    pub(crate) fn odlaczona_z_value(&self, sesja: &Value) {
         odlaczona_w_stanie(&self.stan, sesja);
     }
 }

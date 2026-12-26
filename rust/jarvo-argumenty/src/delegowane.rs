@@ -34,7 +34,7 @@ fn wypisz_blad(blad: &Blad) {
 
 /// Parsowanie argumentów delegowanego polecenia (`serwis` albo `komputer`) jak `parse_known_args`.
 /// `argv` to argumenty po nazwie polecenia; pola są w `Argumenty::pola`.
-pub fn parsuj(polecenie: &str, argv: &[String]) -> Result<WynikParsowania, Blad> {
+pub(crate) fn parsuj(polecenie: &str, argv: &[String]) -> Result<WynikParsowania, Blad> {
     let parser = parser_dla(polecenie)?;
     match crate::parsuj_parser(parser, argv) {
         Ok((pola, reszta)) => Ok(WynikParsowania::Ok {

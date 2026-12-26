@@ -165,7 +165,7 @@ fn obsluz(args: &Value, hermes_home: &Path, program: &Path) -> Result<String, Bl
 }
 
 /// Wynik narzędzia `pobierz_link` agenta z domem `hermes_home`.
-pub fn narzedzie(args: &Value, hermes_home: &Path) -> Result<String, Blad> {
+pub(crate) fn narzedzie(args: &Value, hermes_home: &Path) -> Result<String, Blad> {
     let repo = std::env::var_os("JARVO_REPO").unwrap_or_default();
     let program = if WINDOWS { "jarvo.exe" } else { "jarvo" };
     obsluz(args, hermes_home, &Path::new(&repo).join("bin").join(program))

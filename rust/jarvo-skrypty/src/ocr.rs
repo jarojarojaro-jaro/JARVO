@@ -1278,7 +1278,7 @@ fn odczytaj(plik: &Path, pola: &Map<String, Value>, tmp: &Path) -> Result<Value,
 }
 
 /// Uruchamia `jarvo skrypt ocr` z argumentami bez nazwy skryptu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,
         Ok(WynikSkryptu::Wyjscie(kod)) => return kod,

@@ -2940,7 +2940,7 @@ fn zbuduj_plik(
 }
 
 /// Uruchamia `jarvo skrypt iso` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let przygotowane = przygotuj_argv(argv);
     let schemat = schemat_argumentow();
     let pola = match parsuj_skrypt(&schemat, &przygotowane.argv) {

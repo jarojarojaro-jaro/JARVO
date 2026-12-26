@@ -23,11 +23,11 @@ use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 
 /// Wzór nazwy paczki npm (z opcjonalnym zakresem `@scope/`).
-pub const NAZWA_WZOR: &str = r"^(@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*$";
+pub(crate) const NAZWA_WZOR: &str = r"^(@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*$";
 /// Skrypty instalacyjne npm, których obecność podnosi ryzyko.
-pub const SKRYPTY: [&str; 3] = ["preinstall", "install", "postinstall"];
+pub(crate) const SKRYPTY: [&str; 3] = ["preinstall", "install", "postinstall"];
 /// Popularne paczki aplikacji React Native i Expo poza listą Expo SDK (wzorce do wykrywania literówek).
-pub const POPULARNE_TEKST: &str = "react react-dom react-native react-native-web expo expo-router @expo/vector-icons @react-navigation/native
+pub(crate) const POPULARNE_TEKST: &str = "react react-dom react-native react-native-web expo expo-router @expo/vector-icons @react-navigation/native
 @react-navigation/bottom-tabs @react-navigation/native-stack @react-navigation/stack @react-navigation/drawer
 @react-native-async-storage/async-storage react-native-reanimated react-native-gesture-handler react-native-screens
 react-native-safe-area-context react-native-svg react-native-webview react-native-maps react-native-mmkv
@@ -44,10 +44,10 @@ expo-mail-composer expo-sms expo-store-review expo-tracking-transparency expo-cr
 expo-task-manager expo-background-task expo-dev-client expo-symbols expo-glass-effect expo-maps";
 
 /// Popularne paczki jako lista w kolejności z oryginału.
-pub static POPULARNE: LazyLock<Vec<&'static str>> = LazyLock::new(|| POPULARNE_TEKST.split_whitespace().collect());
+pub(crate) static POPULARNE: LazyLock<Vec<&'static str>> = LazyLock::new(|| POPULARNE_TEKST.split_whitespace().collect());
 
 /// Opis modułu i treść pomocy CLI (dawny `__doc__`).
-pub const OPIS_CLI: &str = concat!(
+pub(crate) const OPIS_CLI: &str = concat!(
     "Paczka npm przed `npx expo install`: czy to ta, o którą chodzi, i czy można jej zaufać w aplikacji ze sklepu.\n",
     "\n",
     "    jarvo skrypt paczki sprawdz <app> <paczka> [<paczka> …] [--bez-sieci]   # przed instalacją każdej nowej paczki\n",
@@ -99,7 +99,7 @@ impl Data {
     }
 
     /// Data z napisu ISO (`YYYY-MM-DD` albo `YYYYMMDD`), jak `date.fromisoformat` dla typowego zapisu.
-    pub fn z_iso(tekst: &str) -> Option<Self> {
+    pub(crate) fn z_iso(tekst: &str) -> Option<Self> {
         if !tekst.is_ascii() {
             return None;
         }
@@ -132,7 +132,7 @@ impl Data {
 }
 
 /// `(pozniej - wczesniej).days`.
-pub fn dni_miedzy(pozniej: Data, wczesniej: Data) -> i64 {
+pub(crate) fn dni_miedzy(pozniej: Data, wczesniej: Data) -> i64 {
     pozniej.dni_od_epoki() - wczesniej.dni_od_epoki()
 }
 
@@ -168,7 +168,7 @@ pub trait Zaleznosci {
 }
 
 /// Czy nazwy różnią się dokładnie jedną edycją (wstawienie, usunięcie, zamiana, przestawienie sąsiadów).
-pub fn odleglosc1(a: &str, b: &str) -> bool {
+pub(crate) fn odleglosc1(a: &str, b: &str) -> bool {
     if a == b {
         return false;
     }
@@ -195,7 +195,7 @@ pub fn odleglosc1(a: &str, b: &str) -> bool {
 }
 
 /// `expo-camera@~17.0.0` → `expo-camera`, `@scope/x@1` → `@scope/x`.
-pub fn nazwa_paczki(spec: &str) -> String {
+pub(crate) fn nazwa_paczki(spec: &str) -> String {
     let spec = system::py_strip(spec);
     let start = spec.char_indices().nth(1).map_or(spec.len(), |(i, _)| i);
     let wycieta = match spec[start..].find('@') {
@@ -314,7 +314,7 @@ fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
 }
 
 /// Lista Expo SDK z `node_modules` aplikacji (gdy jest), zależności szablonu JARVO i moduły profilu zgodności.
-pub fn zaufane(
+pub(crate) fn zaufane(
     kat: Option<&Path>,
     z: &mut dyn Zaleznosci,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -345,7 +345,7 @@ pub fn zaufane(
 }
 
 /// Zaufana albo popularna nazwa, pod którą `nazwa` się podszywa (`None` = brak podobieństwa).
-pub fn podszycie(nazwa: &str, wzorce: &BTreeSet<String>) -> Option<String> {
+pub(crate) fn podszycie(nazwa: &str, wzorce: &BTreeSet<String>) -> Option<String> {
     if wzorce.contains(nazwa) {
         return None;
     }
@@ -469,7 +469,7 @@ fn wynik_oceny(nazwa: &str, wynik: &str, powody: Vec<String>) -> Value {
 }
 
 /// Werdykt dla jednej paczki: `{paczka, wynik: ok|ostrz|blad|?, powody[]}`.
-pub fn ocen(
+pub(crate) fn ocen(
     nazwa: &str,
     kat: Option<&Path>,
     siec: bool,
@@ -649,7 +649,7 @@ pub fn ocen(
 }
 
 /// Wszystkie zależności z `package.json` aplikacji w kolejności: zależności, potem deweloperskie, bez powtórek.
-pub fn zaleznosci(
+pub(crate) fn zaleznosci(
     kat: &Path,
     siec: bool,
     z: &mut dyn Zaleznosci,

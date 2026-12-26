@@ -220,7 +220,7 @@ pub fn zapisz(plik: &Path, raporty: &Value, historia: impl FnOnce() -> Option<Va
 }
 
 /// Resety zapisane w pliku, bez pytania dostawcy.
-pub fn wczytaj(plik: &Path) -> Vec<Value> {
+pub(crate) fn wczytaj(plik: &Path) -> Vec<Value> {
     let stan = fs::read(plik)
         .ok()
         .and_then(|b| jarvo_fundament::json::z_bajtow(&b).ok());
@@ -237,7 +237,7 @@ pub fn aktualny<'a>(resety: &'a [Value], dostawca: &str, konto: &str, teraz: f64
 }
 
 /// „reset wykorzystany ok. 24.12 02:10” do linii modelu i `jarvo stan`.
-pub fn opis(reset: &Value, teraz: f64) -> String {
+pub(crate) fn opis(reset: &Value, teraz: f64) -> String {
     let okolo = if reset["okolo"] == true { "ok. " } else { "" };
     format!(
         "reset wykorzystany {okolo}{}",

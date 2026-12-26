@@ -45,9 +45,9 @@ const WYNIKI_BUDOWANIA: &[&str] = &[
 ];
 /// Tyle najwyżej trwa szukanie repozytorium w katalogu do skasowania; niesprawdzony do końca katalog nie idzie do kosza.
 const SKAN_CZAS: Duration = Duration::from_secs(3);
-pub const MAX_ZAGNIEZDZEN: usize = 4;
+pub(crate) const MAX_ZAGNIEZDZEN: usize = 4;
 /// Ile następnych słów zabiera opcja powłoki (`-o pipefail`, `-euo pipefail`, `--rcfile plik`).
-pub fn wartosci_opcji_powloki(opcja: &str) -> usize {
+pub(crate) fn wartosci_opcji_powloki(opcja: &str) -> usize {
     match opcja {
         "--rcfile" | "--init-file" => 1,
         o if o.starts_with("--") => 0,
@@ -55,7 +55,7 @@ pub fn wartosci_opcji_powloki(opcja: &str) -> usize {
     }
 }
 
-pub const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
+pub(crate) const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
 const KASUJACE_PROGRAMY: &[&str] = &["rm", "shred", "unlink"];
 const ZABIJAJACE: &[&str] = &["kill", "pkill", "killall"];
 /// Kasowanie w PowerShellu (`Remove-Item` i skróty) i w cmd (`del`, `rd`).
@@ -211,7 +211,7 @@ const PKILL_DLUGIE_Z_WARTOSCIA: &[&str] = &[
 ];
 
 // Zestawy z sekcji parsera Pythona (wiersze 1934-1937), używane przez `crate::python`.
-pub const PY_SCIEZKI: &[&str] = &[
+pub(crate) const PY_SCIEZKI: &[&str] = &[
     "Path",
     "PurePath",
     "PosixPath",
@@ -226,8 +226,8 @@ pub const PY_SCIEZKI: &[&str] = &[
     "expanduser",
     "join",
 ];
-pub const PY_METODY: &[&str] = &["expanduser", "resolve", "absolute", "as_posix", "__fspath__", "__str__"];
-pub const PY_POWLOKA: &[&str] = &[
+pub(crate) const PY_METODY: &[&str] = &["expanduser", "resolve", "absolute", "as_posix", "__fspath__", "__str__"];
+pub(crate) const PY_POWLOKA: &[&str] = &[
     "system",
     "popen",
     "run",
@@ -240,7 +240,7 @@ pub const PY_POWLOKA: &[&str] = &[
 ];
 
 #[derive(Clone, Debug, Default)]
-pub struct Kasowanie {
+pub(crate) struct Kasowanie {
     pub forma: String,
     pub rodzaj: String,
     pub sciezki: Option<Vec<String>>,
@@ -253,7 +253,7 @@ pub struct Kasowanie {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct Krytyczne {
+pub(crate) struct Krytyczne {
     pub cale: Vec<(String, String)>,
     pub wnetrze: Vec<(String, String)>,
     pub jarvo: Vec<(String, String)>,
@@ -594,7 +594,7 @@ fn oblicz_tempdir() -> String {
     std::env::temp_dir().to_string_lossy().to_string()
 }
 
-pub fn domy() -> Vec<String> {
+pub(crate) fn domy() -> Vec<String> {
     let mut wynik: Vec<String> = Vec::new();
     let kandydaci = [
         crate::kontekst::dom(),
@@ -615,7 +615,7 @@ pub fn domy() -> Vec<String> {
     wynik
 }
 
-pub fn tymczasowe() -> Vec<String> {
+pub(crate) fn tymczasowe() -> Vec<String> {
     let mut wynik: Vec<String> = Vec::new();
     let kandydaci = [
         tempdir_py(),
@@ -782,7 +782,7 @@ fn repo_w_srodku(katalog: &str, termin: Instant) -> Result<Option<String>, ()> {
     Ok(None)
 }
 
-pub fn nazwa_programu(nazwa: &str) -> String {
+pub(crate) fn nazwa_programu(nazwa: &str) -> String {
     let prog = nazwa.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase();
     for rozsz in [".exe", ".cmd", ".bat", ".com"] {
         if prog.ends_with(rozsz) && prog.chars().count() > rozsz.chars().count() {
@@ -848,14 +848,14 @@ fn lacze(plaski: &str, cwd: Option<&str>, dom: &str) -> Option<String> {
 // ------------------------------------------------------------------------------------------------ cele kasowania
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct FlagiCelu {
+pub(crate) struct FlagiCelu {
     pub rekurencyjne: bool,
     pub wymuszone: bool,
     pub pusto: bool,
 }
 
 impl FlagiCelu {
-    pub const fn nowe(rekurencyjne: bool, wymuszone: bool, pusto: bool) -> Self {
+    pub(crate) const fn nowe(rekurencyjne: bool, wymuszone: bool, pusto: bool) -> Self {
         Self {
             rekurencyjne,
             wymuszone,
@@ -864,7 +864,7 @@ impl FlagiCelu {
     }
 }
 
-pub fn dodaj_cel(
+pub(crate) fn dodaj_cel(
     wynik: &mut Vec<Kasowanie>,
     arg: &Arg,
     cwd: Option<&str>,
@@ -956,7 +956,7 @@ pub fn dodaj_cel(
     ));
 }
 
-pub fn kasowanie_nierozebrane(tekst: &str, powod: &str, wynik: &mut Vec<Kasowanie>) {
+pub(crate) fn kasowanie_nierozebrane(tekst: &str, powod: &str, wynik: &mut Vec<Kasowanie>) {
     if regex_kasujace().is_match(tekst).unwrap_or(false) {
         wynik.push(Kasowanie {
             forma: "kasowanie".to_string(),
@@ -972,7 +972,7 @@ pub fn kasowanie_nierozebrane(tekst: &str, powod: &str, wynik: &mut Vec<Kasowani
     }
 }
 
-pub fn zagniezdzone_polecenie(
+pub(crate) fn zagniezdzone_polecenie(
     tekst: &str,
     jezyk: Jezyk,
     cwd: Option<&str>,
@@ -987,7 +987,7 @@ pub fn zagniezdzone_polecenie(
     let _ = analizuj_kod(tekst, jezyk, cwd, dom, Some(wynik), glebokosc + 1);
 }
 
-pub fn kasowania_podstawien(p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
+pub(crate) fn kasowania_podstawien(p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
     for slowo in p.slowa.iter().chain(p.przekierowania.iter().map(|(_, s)| s)) {
         for (rodzaj, t) in &slowo.czesci {
             if *rodzaj != 'x' {
@@ -1005,7 +1005,7 @@ pub fn kasowania_podstawien(p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
     }
 }
 
-pub fn kod_z_wejscia(p: &Polecenie) -> Vec<String> {
+pub(crate) fn kod_z_wejscia(p: &Polecenie) -> Vec<String> {
     let mut wynik = p.heredoki.clone();
     for (op, slowo) in &p.przekierowania {
         if op.as_str() == "<<<"
@@ -1017,7 +1017,7 @@ pub fn kod_z_wejscia(p: &Polecenie) -> Vec<String> {
     wynik
 }
 
-pub fn bez_tresci(slowa: &[Slowo], zmienne: &HashMap<String, Option<String>>, dom: &str) -> bool {
+pub(crate) fn bez_tresci(slowa: &[Slowo], zmienne: &HashMap<String, Option<String>>, dom: &str) -> bool {
     if slowa.is_empty() {
         return true;
     }
@@ -1143,7 +1143,7 @@ fn owijka(prog: &str) -> Option<(&'static str, &'static [&'static str], usize)> 
     }
 }
 
-pub fn bez_owijek(prog: &str, argi: &[Arg], cwd: Option<&str>, _dom: &str) -> (String, Vec<Arg>, Option<String>, bool) {
+pub(crate) fn bez_owijek(prog: &str, argi: &[Arg], cwd: Option<&str>, _dom: &str) -> (String, Vec<Arg>, Option<String>, bool) {
     let mut prog = prog.to_string();
     let mut argi = argi;
     let mut cwd: Option<String> = cwd.map(|s| s.to_string());
@@ -1551,7 +1551,7 @@ fn git_cmd(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie
     }
 }
 
-pub fn kasowania_polecenia(
+pub(crate) fn kasowania_polecenia(
     prog: &str,
     argi: &[Arg],
     p: &Polecenie,
@@ -2738,7 +2738,7 @@ fn zabij(wynik: &mut Vec<Kasowanie>, forma: &str, pokaz: &str, powod: &str, kart
     });
 }
 
-pub fn zabijanie_pid<P: TryInto<i64>>(forma: &str, pid: Option<P>, pokaz: &str, wynik: &mut Vec<Kasowanie>) {
+pub(crate) fn zabijanie_pid<P: TryInto<i64>>(forma: &str, pid: Option<P>, pokaz: &str, wynik: &mut Vec<Kasowanie>) {
     let pid: Option<i64> = pid.and_then(|p| TryInto::<i64>::try_into(p).ok());
     zabijanie_pid_z(forma, pid, pokaz, wynik, None);
 }
@@ -3180,7 +3180,7 @@ fn regex_get_process() -> &'static FancyRegex {
 }
 
 /// `od` = ile wpisów dodało polecenie nadrzędne: te rozstrzyga jego własna treść.
-pub fn zabijanie_z_potoku(polecenie: &str, jezyk: Jezyk, kasowania: &mut Vec<Kasowanie>, od: usize) {
+pub(crate) fn zabijanie_z_potoku(polecenie: &str, jezyk: Jezyk, kasowania: &mut Vec<Kasowanie>, od: usize) {
     if !kasowania[od..].iter().any(|k| k.rodzaj == "zabij_xargs") {
         return;
     }
@@ -3485,7 +3485,7 @@ fn rada_kasowania(kasowania: &[&Kasowanie], m: &Miejsca) -> String {
     format!("{}.", rady.join("; "))
 }
 
-pub fn straznik_kasowania(narzedzie: &str, kasowania: &[Kasowanie], m: &Miejsca) -> Option<Value> {
+pub(crate) fn straznik_kasowania(narzedzie: &str, kasowania: &[Kasowanie], m: &Miejsca) -> Option<Value> {
     let zabicia: Vec<&Kasowanie> = kasowania.iter().filter(|k| k.rodzaj == "zabij").collect();
     if !zabicia.is_empty() {
         return Some(straznik_zabijania(narzedzie, &zabicia, m));
@@ -3531,7 +3531,7 @@ pub fn straznik_kasowania(narzedzie: &str, kasowania: &[Kasowanie], m: &Miejsca)
     Some(crate::blok(&komunikat))
 }
 
-pub fn kasowania_zapisu(narzedzie: &str, args: &Value, baza: Option<&str>, _dom: &str) -> Vec<Kasowanie> {
+pub(crate) fn kasowania_zapisu(narzedzie: &str, args: &Value, baza: Option<&str>, _dom: &str) -> Vec<Kasowanie> {
     let mut wynik: Vec<Kasowanie> = Vec::new();
     let p_val = args.get("path");
     let p_str = p_val.and_then(|v| v.as_str());

@@ -64,7 +64,7 @@ fn limit_sceny(waga: usize) -> usize {
         .min(LIMIT_SCENY_MAKS)
 }
 
-pub struct Bryla {
+pub(crate) struct Bryla {
     pub nazwa: String,
     pub poz: Vec<[f32; 3]>,
     pub norm: Vec<[f32; 3]>,
@@ -433,7 +433,7 @@ fn znane(r: &str) -> bool {
         )
 }
 
-pub fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
+pub(crate) fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
     if d.len() < 20 || !d.starts_with(b"glTF") {
         return zly!("to nie jest plik GLB", "this is not a GLB file");
     }
@@ -778,7 +778,7 @@ fn siatka(
     Ok(())
 }
 
-pub fn stl(v: &[Bryla]) -> Wynik<Vec<u8>> {
+pub(crate) fn stl(v: &[Bryla]) -> Wynik<Vec<u8>> {
     let ile: usize = v.iter().map(|b| b.tr.len()).sum();
     if ile as u64 > 0xFFFF_FFFF {
         return zly!("za dużo trójkątów na STL", "too many triangles for STL");
@@ -809,7 +809,7 @@ pub fn stl(v: &[Bryla]) -> Wynik<Vec<u8>> {
 }
 
 /// STL czytany od nowa: ta sama liczba trójkątów i te same punkty.
-pub fn sprawdz_stl(v: &[Bryla], o: &[u8]) -> Wynik<()> {
+pub(crate) fn sprawdz_stl(v: &[Bryla], o: &[u8]) -> Wynik<()> {
     let ile: usize = v.iter().map(|b| b.tr.len()).sum();
     if ile == 0 || o.len() != 84 + ile * 50 || le32(o, 80) as usize != ile {
         return zly!(
@@ -833,7 +833,7 @@ pub fn sprawdz_stl(v: &[Bryla], o: &[u8]) -> Wynik<()> {
     Ok(())
 }
 
-pub fn obj(v: &[Bryla]) -> String {
+pub(crate) fn obj(v: &[Bryla]) -> String {
     let mut o = String::from("# Jarvo OBJ\n");
     let (mut bp, mut bu, mut bn) = (1u64, 1u64, 1u64);
     let mut nr = 0;
@@ -891,7 +891,7 @@ pub fn obj(v: &[Bryla]) -> String {
 }
 
 /// OBJ czytany od nowa: te same punkty i trójkąty, numery w zakresie.
-pub fn sprawdz_obj(v: &[Bryla], o: &str) -> Wynik<()> {
+pub(crate) fn sprawdz_obj(v: &[Bryla], o: &str) -> Wynik<()> {
     let mut pkt: Vec<[f32; 3]> = Vec::new();
     let mut scian = 0usize;
     let mut poz = Vec::new();
@@ -947,7 +947,7 @@ pub fn sprawdz_obj(v: &[Bryla], o: &str) -> Wynik<()> {
     Ok(())
 }
 
-pub fn zamien(d: &[u8], na: &str) -> Wynik<Vec<u8>> {
+pub(crate) fn zamien(d: &[u8], na: &str) -> Wynik<Vec<u8>> {
     let v = czytaj_glb(d)?;
     match na {
         "stl" => {

@@ -22,7 +22,7 @@ use jarvo_fundament::system;
 use jarvo_fundament::{skrot, sprawdz_przerwanie};
 
 /// Pliki systemowe pomijane w odcisku, gdy występują jako element ścieżki względnej katalogu.
-pub const POMIN: [&str; 3] = [".DS_Store", "__pycache__", "Thumbs.db"];
+pub(crate) const POMIN: [&str; 3] = [".DS_Store", "__pycache__", "Thumbs.db"];
 /// Długość odcisku w znakach szesnastkowych.
 pub const DLUGOSC: usize = 12;
 /// Opis skryptu z oryginalnego modułu, używany przez `--help`.
@@ -40,7 +40,7 @@ Pliki systemowe (.DS_Store, __pycache__) nie wchodzą do odcisku.";
 
 /// Wynik `main`: normalne wypisanie z kodem albo żądanie zakończenia argparse (pomoc lub błąd argumentów).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikMain {
+pub(crate) enum WynikMain {
     /// Wypisz `tekst` na stdout i zwróć `kod` (0 albo 1).
     Kod { tekst: String, kod: i32 },
     /// `--help`: wypisz `tekst` na stdout i zakończ przez `SystemExit(0)`.
@@ -264,7 +264,7 @@ fn zbierz_katalog(
 
 /// Lista `(ścieżka względna, plik)` posortowana jak `sorted(out)` w Pythonie. Brak ścieżki to
 /// `SystemExit("nie ma: ...")` (`Rodzaj::SystemExit`), a nieczytelny katalog to błąd systemu.
-pub fn pliki_z_przerwaniem(
+pub(crate) fn pliki_z_przerwaniem(
     sciezki: &[PathBuf],
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Vec<(OsString, PathBuf)>, Blad> {
@@ -376,7 +376,7 @@ fn wyglada_na_wartosc(argument: &str) -> bool {
 
 /// Logika `main` skryptu: parsowanie argumentów jak argparse, odcisk i komunikaty. Wynik opisuje wypisanie i kod
 /// albo `SystemExit` (pomoc, błąd argumentów, brakująca ścieżka).
-pub fn main_z_przerwaniem(
+pub(crate) fn main_z_przerwaniem(
     argv0: &str,
     argv: &[String],
     przerwanie: &mut dyn FnMut() -> io::Result<()>,

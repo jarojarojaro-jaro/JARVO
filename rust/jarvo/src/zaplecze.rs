@@ -32,7 +32,7 @@ use jarvo_logika_instalacji::{panel_siec, programy_floty};
 
 /// Wykonanie zaplecza CLI dla jednej binarki `jarvo`.
 #[derive(Debug, Clone)]
-pub struct Zaplecze {
+pub(crate) struct Zaplecze {
     /// Katalog kodu Jarva (`jarvo/start.py`, `vendor/`), jak `instalator.APP`.
     pub app: PathBuf,
 }

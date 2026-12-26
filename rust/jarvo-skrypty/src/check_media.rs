@@ -9,7 +9,7 @@ use std::io::{self};
 use jarvo_narzedzia::profiles_check_media::{self as rdzen, WynikMain};
 
 /// Uruchamia `jarvo skrypt check_media` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt check_media`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     let wynik = match rdzen::main_z_przerwaniem(argv, "jarvo skrypt check_media", &mut przerwanie) {
         Ok(wynik) => wynik,

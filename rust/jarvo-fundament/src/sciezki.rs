@@ -41,7 +41,7 @@ pub const PLATFORMY: [&str; 5] = [
 ];
 
 /// Klucz rejestru Windows z architekturą procesora (jak w bootstrapie install.ps1).
-pub const KLUCZ_ARCHITEKTURY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+pub(crate) const KLUCZ_ARCHITEKTURY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
 
 /// Zmienne otoczenia, z których korzystają `uklad` i `korzen`.
 pub const ZMIENNE_UKLADU: [&str; 5] = [
@@ -53,7 +53,7 @@ pub const ZMIENNE_UKLADU: [&str; 5] = [
 ];
 
 /// Zmienne otoczenia, z których korzysta `nakladka`.
-pub const ZMIENNE_NAKLADKI: [&str; 1] = ["JARVO_NAKLADKA"];
+pub(crate) const ZMIENNE_NAKLADKI: [&str; 1] = ["JARVO_NAKLADKA"];
 
 /// Architektura procesora Windows z rejestru (jak bootstrap install.ps1), także z procesu x64 w emulacji na ARM64:
 /// Python Jarva na Windows arm64 to x64 (python-build-standalone), a architektura procesu zależy od otoczenia,

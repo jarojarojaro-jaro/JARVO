@@ -42,7 +42,7 @@ const FOLDERY_DODATKOWE: [&str; 7] = [
     "orzeczenia/marki",
 ];
 const LUSTRO_KATALOGI: [&str; 3] = ["profiles", "shared", "vendor"];
-pub const MAPA_NOTATKA: &str = "jarvo/jak działa jarvo";
+pub(crate) const MAPA_NOTATKA: &str = "jarvo/jak działa jarvo";
 
 static TYTUL_HUB_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^(# .+\n\n)\*\*(.+)\*\*$").expect("TYTUL_HUB_RE"));
@@ -258,7 +258,7 @@ fn nietknieta_ze_starego_zasiewu(obecna: &str, nowa: &str) -> bool {
 }
 
 /// `zasiej_bledy`: notatki księgi błędów z repo do `bledy/`, ze stanem skrótów w `state/bledy-zasiane.json`.
-pub fn zasiej_bledy(sk: &Skarbiec, katalog: Option<&Path>, ostrzezenia: &mut Vec<String>) -> Result<usize, Blad> {
+pub(crate) fn zasiej_bledy(sk: &Skarbiec, katalog: Option<&Path>, ostrzezenia: &mut Vec<String>) -> Result<usize, Blad> {
     let Some(katalog) = katalog.filter(|k| k.is_dir()) else {
         return Ok(0);
     };
@@ -348,7 +348,7 @@ pub fn zasiej_bledy(sk: &Skarbiec, katalog: Option<&Path>, ostrzezenia: &mut Vec
 }
 
 /// `notatka_skilla`: notatka-węzeł skilla floty (opis, agenci, powiązane skille, skrypty, materiały).
-pub fn notatka_skilla(
+pub(crate) fn notatka_skilla(
     s: &Map<String, Value>,
     agenci: &[(String, String, String)],
     znane: &HashSet<String>,
@@ -450,7 +450,7 @@ pub fn notatka_skilla(
 type SkilleFloty = BTreeMap<String, (Map<String, Value>, Vec<(String, String, String)>)>;
 
 /// `zasiej_skille`: węzły grafu `fleet/skille/<nazwa>.md` z danych floty; usunięte skille znikają.
-pub fn zasiej_skille(
+pub(crate) fn zasiej_skille(
     sk: &Skarbiec,
     skille: &SkilleFloty,
     w_lustrze: Option<&HashSet<String>>,
@@ -543,7 +543,7 @@ fn zbierz_katalogi(katalog: &Path, baza: &Path, out: &mut Vec<String>) -> Result
 
 /// `zasiej_lustro`: pliki profili z buildu (`wiedza/repo`) do `zrodla/jarvo-repo/` w układzie repo. Gdy części źródła
 /// nie da się przeczytać, dawne kopie zostają.
-pub fn zasiej_lustro(
+pub(crate) fn zasiej_lustro(
     sk: &Skarbiec,
     repo: &Path,
     ostrzezenia: &mut Vec<String>,
@@ -636,7 +636,7 @@ fn kopiuj_docs(docs: &Path, katalog_docs: &Path, ostrzezenia: &mut Vec<String>) 
 }
 
 /// `zasiej_marke`: hub marki i plik orzeczeń marki, gdy ich nie ma.
-pub fn zasiej_marke(sk: &Skarbiec, marka: &str, a: &Map<String, Value>, hub_agenta_rel: &str) -> Result<(), Blad> {
+pub(crate) fn zasiej_marke(sk: &Skarbiec, marka: &str, a: &Map<String, Value>, hub_agenta_rel: &str) -> Result<(), Blad> {
     let name = napis(a, "name");
     let short_txt = [napis(a, "short"), name]
         .into_iter()
@@ -669,7 +669,7 @@ fn czytaj_albo_ostrzez(p: &Path, ostrzezenia: &mut Vec<String>) -> Option<String
 }
 
 /// `zasiej_tozsamosc`: notatki `jarvo/*` z plików tożsamości buildu; zwraca zapisane ścieżki.
-pub fn zasiej_tozsamosc(
+pub(crate) fn zasiej_tozsamosc(
     sk: &Skarbiec,
     katalog: Option<&Path>,
     ostrzezenia: &mut Vec<String>,
@@ -753,7 +753,7 @@ fn sciezki_jarva(sk: &Skarbiec, profil: Option<&Path>) -> Vec<(String, String)> 
 }
 
 /// `zasiej_mape`: notatka `jarvo/jak działa jarvo` z MAPA.md, nakładki i bloków GEN.
-pub fn zasiej_mape(
+pub(crate) fn zasiej_mape(
     sk: &Skarbiec,
     katalog: Option<&Path>,
     fleet: Option<&Map<String, Value>>,
@@ -889,7 +889,7 @@ fn nazwy_agenta(agent: &str, meta: Option<&Map<String, Value>>) -> (String, Stri
 }
 
 /// `zasiej_tozsamosc_agentow`: tożsamość i mapa każdego agenta floty w `agenci/<agent>/`.
-pub fn zasiej_tozsamosc_agentow(
+pub(crate) fn zasiej_tozsamosc_agentow(
     sk: &Skarbiec,
     katalog: Option<&Path>,
     profile: Option<&Path>,
@@ -1019,7 +1019,7 @@ pub fn zasiej_tozsamosc_agentow(
 }
 
 /// `odswiez_hub_jarva`: blok GEN `tozsamosc` w hubie `jarvo/_hub-jarvo`.
-pub fn odswiez_hub_jarva(sk: &Skarbiec, orzeczenia_jarva: &str) -> Result<(), Blad> {
+pub(crate) fn odswiez_hub_jarva(sk: &Skarbiec, orzeczenia_jarva: &str) -> Result<(), Blad> {
     zapewnij_hub(sk, TOZSAMOSC)?;
     let hub = hub_folder(TOZSAMOSC).map(|(h, _)| h).unwrap_or("_hub-jarvo");
     let rel = format!("{TOZSAMOSC}/{hub}");

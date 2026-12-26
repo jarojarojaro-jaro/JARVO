@@ -11,7 +11,7 @@ use jarvo_logika_panelu::hq_hq_core::with_suffix;
 use serde_json::{Number, Value};
 
 /// `float(v)` z Pythona: `None`, gdy konwersja się nie udaje.
-pub fn float_py(v: &Value) -> Option<f64> {
+pub(crate) fn float_py(v: &Value) -> Option<f64> {
     match v {
         Value::Null | Value::Array(_) | Value::Object(_) => None,
         Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
@@ -21,7 +21,7 @@ pub fn float_py(v: &Value) -> Option<f64> {
 }
 
 /// `int(v)` z Pythona (liczby, bool, tekst z cyframi Unicode i podkreśleniami).
-pub fn int_py(v: &Value) -> Option<i128> {
+pub(crate) fn int_py(v: &Value) -> Option<i128> {
     match v {
         Value::Null | Value::Array(_) | Value::Object(_) => None,
         Value::Bool(b) => Some(if *b { 1 } else { 0 }),
@@ -48,12 +48,12 @@ pub fn int_py(v: &Value) -> Option<i128> {
     }
 }
 
-pub fn prawda_opt(v: Option<&Value>) -> bool {
+pub(crate) fn prawda_opt(v: Option<&Value>) -> bool {
     v.is_some_and(prawdziwa)
 }
 
 /// `str(v)` (brak = `"None"`).
-pub fn str_py(v: Option<&Value>) -> String {
+pub(crate) fn str_py(v: Option<&Value>) -> String {
     match v {
         Some(w) => tekst_pythona(w),
         None => "None".to_owned(),
@@ -61,7 +61,7 @@ pub fn str_py(v: Option<&Value>) -> String {
 }
 
 /// `round(x)` z Pythona jako liczba całkowita.
-pub fn py_round_int(x: f64) -> i64 {
+pub(crate) fn py_round_int(x: f64) -> i64 {
     let r = x.round_ties_even();
     if r.is_nan() {
         0
@@ -75,7 +75,7 @@ pub fn py_round_int(x: f64) -> i64 {
 }
 
 /// `f"{x:g}"` z Pythona (domyślna precyzja 6 cyfr znaczących).
-pub fn py_g(x: f64) -> String {
+pub(crate) fn py_g(x: f64) -> String {
     if x.is_nan() {
         return "nan".to_owned();
     }
@@ -119,7 +119,7 @@ pub fn py_g(x: f64) -> String {
     wynik
 }
 
-pub fn py_eq(a: &Value, b: &Value) -> bool {
+pub(crate) fn py_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Null, Value::Null) => true,
         (Value::Bool(x), Value::Bool(y)) => x == y,
@@ -149,7 +149,7 @@ fn num_eq(x: &Number, y: &Number) -> bool {
 }
 
 /// `len(v)` dla listy, napisu (liczba znaków) i słownika.
-pub fn py_len(v: &Value) -> Option<usize> {
+pub(crate) fn py_len(v: &Value) -> Option<usize> {
     match v {
         Value::Array(a) => Some(a.len()),
         Value::Object(o) => Some(o.len()),
@@ -158,7 +158,7 @@ pub fn py_len(v: &Value) -> Option<usize> {
     }
 }
 
-pub fn sufiks_py(p: &Path) -> String {
+pub(crate) fn sufiks_py(p: &Path) -> String {
     let name = nazwa_path(p);
     let Some(i) = name.rfind('.') else {
         return String::new();
@@ -172,7 +172,7 @@ pub fn sufiks_py(p: &Path) -> String {
     }
 }
 
-pub fn stem_py(p: &Path) -> String {
+pub(crate) fn stem_py(p: &Path) -> String {
     let name = nazwa_path(p);
     let suf = sufiks_py(p);
     if suf.is_empty() {
@@ -183,14 +183,14 @@ pub fn stem_py(p: &Path) -> String {
     znaki[..znaki.len() - dl].iter().collect()
 }
 
-pub fn with_name_py(p: &Path, nazwa: &str) -> PathBuf {
+pub(crate) fn with_name_py(p: &Path, nazwa: &str) -> PathBuf {
     match z_nazwa(p, nazwa) {
         Ok(v) => v,
         Err(_) => rodzic_pathlib(p).join(nazwa),
     }
 }
 
-pub fn with_suffix_py(p: &Path, sufiks: &str) -> PathBuf {
+pub(crate) fn with_suffix_py(p: &Path, sufiks: &str) -> PathBuf {
     match with_suffix(p, sufiks) {
         Ok(v) => v,
         Err(_) => {
@@ -201,7 +201,7 @@ pub fn with_suffix_py(p: &Path, sufiks: &str) -> PathBuf {
     }
 }
 
-pub fn czas_teraz() -> f64 {
+pub(crate) fn czas_teraz() -> f64 {
     crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
@@ -212,7 +212,7 @@ static LOSOWY_LICZNIK: AtomicU64 = AtomicU64::new(1);
 
 /// Identyfikator zadania edytora w próbie porównawczej (`ZEGAR_PROBY`) — ten sam ciąg co w Pythonie
 /// (`uuid.uuid4().hex[:12]` dla czterech tras zadań w `tests/porownanie_panelu/fastapi_hq.py`).
-pub fn jid_proby() -> String {
+pub(crate) fn jid_proby() -> String {
     if std::env::var_os("ZEGAR_PROBY").is_some() {
         static LICZNIK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = LICZNIK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -221,7 +221,7 @@ pub fn jid_proby() -> String {
     losowy_hex(6)
 }
 
-pub fn losowy_hex(bajtow: usize) -> String {
+pub(crate) fn losowy_hex(bajtow: usize) -> String {
     let mut b = vec![0u8; bajtow];
     if getrandom::getrandom(&mut b).is_err() {
         let n = LOSOWY_LICZNIK.fetch_add(1, Ordering::Relaxed);
@@ -241,7 +241,7 @@ pub fn losowy_hex(bajtow: usize) -> String {
 }
 
 /// `shutil.rmtree(p, ignore_errors=True)`.
-pub fn usun_katalog(p: &Path) {
+pub(crate) fn usun_katalog(p: &Path) {
     let Ok(meta) = std::fs::symlink_metadata(p) else {
         return;
     };

@@ -38,15 +38,15 @@ static SCHEMAT: LazyLock<Value> =
 static RE_KLATKI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^klatki-\d+\.jpg$").expect("wzorzec klatki-N.jpg"));
 static RE_KONIEC_ZDANIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?…]$").expect("wzorzec końca zdania"));
 
-pub const PROG_PRZEJSCIA: f64 = 5.0;
-pub const PRZERWA_KLATEK: i64 = 12;
-pub const BEZ_ZMIAN: f64 = 0.5;
-pub const PROG_RUCHU: i64 = 25;
-pub const NA_ARKUSZ: usize = 16;
-pub const OBEJRZYJ_ZAPAS: f64 = 0.5;
-pub const PAUZA_LINII: f64 = 0.7;
-pub const SLOW_W_LINII: usize = 12;
-pub const OBEJRZYJ_KROKI: [i64; 8] = [1, 2, 3, 5, 10, 15, 30, 60];
+pub(crate) const PROG_PRZEJSCIA: f64 = 5.0;
+pub(crate) const PRZERWA_KLATEK: i64 = 12;
+pub(crate) const BEZ_ZMIAN: f64 = 0.5;
+pub(crate) const PROG_RUCHU: i64 = 25;
+pub(crate) const NA_ARKUSZ: usize = 16;
+pub(crate) const OBEJRZYJ_ZAPAS: f64 = 0.5;
+pub(crate) const PAUZA_LINII: f64 = 0.7;
+pub(crate) const SLOW_W_LINII: usize = 12;
+pub(crate) const OBEJRZYJ_KROKI: [i64; 8] = [1, 2, 3, 5, 10, 15, 30, 60];
 
 const OBEJRZYJ_RADA: &str = "każdy arkusz przez vision_analyze obok transkrypcji: czy obraz pasuje do słów w tej chwili, hook w pierwszej klatce, napis albo logo w czerwonej ramce strefy bezpiecznej (9:16), czarna, pusta albo zamrożona klatka, tekst urwany na cięciu, ujęcie za krótkie albo za długie; błędy z `qa` poprawiasz przed oceną";
 
@@ -2276,7 +2276,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt kadry` z argumentami `argv` (bez nazwy skryptu).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(BladSkryptu::Traceback { typ, tekst }) if typ == "FFError" => {

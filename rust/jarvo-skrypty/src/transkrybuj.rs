@@ -50,7 +50,7 @@ static RE_CZAS: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").expect("wzorzec tagow VTT"));
 
-pub fn wypisz_stdout(tekst: &str) {
+pub(crate) fn wypisz_stdout(tekst: &str) {
     if tekst.is_empty() {
         return;
     }
@@ -60,7 +60,7 @@ pub fn wypisz_stdout(tekst: &str) {
     let _ = out.flush();
 }
 
-pub fn wypisz_stderr(tekst: &str) {
+pub(crate) fn wypisz_stderr(tekst: &str) {
     if tekst.is_empty() {
         return;
     }
@@ -674,7 +674,7 @@ fn uruchom_wew(zrodlo: &str, out_arg: &str, zawsze_mowa: bool, max_min: f64) -> 
 }
 
 /// Uruchamia `jarvo skrypt transkrybuj` z argumentami bez nazwy skryptu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,
         Ok(WynikSkryptu::Wyjscie(kod)) => return kod,

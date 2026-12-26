@@ -95,7 +95,7 @@ skarbca z 48 h, własne skille floty, wcześniejsze pomysły z briefów z odpowi
 ";
 
 /// Uruchamia `jarvo skrypt kopalnia` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "-h" || a == "--help") {
         wypisz(false, POMOC);
         return 0;

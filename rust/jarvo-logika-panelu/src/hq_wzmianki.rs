@@ -19,17 +19,17 @@ use jarvo_fundament::system::{py_isspace, py_strip};
 pub use jarvo_fundament::tekst::zloz;
 
 /// Znaki uchwytu: litery i cyfry Unicode, `_` i `-`.
-pub const ZNAK_UCHWYTU: &str = r"[\w-]";
+pub(crate) const ZNAK_UCHWYTU: &str = r"[\w-]";
 /// Wzór uchwytu profilu (`UCHWYT_RE`): mała litera, potem od 1 do 15 małych liter lub cyfr.
-pub const WZOR_UCHWYTU: &str = r"^[a-z][a-z0-9]{1,15}$";
+pub(crate) const WZOR_UCHWYTU: &str = r"^[a-z][a-z0-9]{1,15}$";
 /// Rodzaje odwołań Hermesa do kontekstu (`@file:…`, `@url:…`) i słowa „do wszystkich”: nigdy nie są wzmianką.
-pub const ZAREZERWOWANE: [&str; 10] = [
+pub(crate) const ZAREZERWOWANE: [&str; 10] = [
     "all", "everyone", "wszyscy", "here", "diff", "staged", "file", "folder", "git", "url",
 ];
 /// Koordynator wątku domyślnie.
-pub const KOORDYNATOR: &str = "jarvo";
+pub(crate) const KOORDYNATOR: &str = "jarvo";
 /// Powyżej tylu adresatów aplikacja pyta o potwierdzenie (ostrzeżenie `wielu:<n>`).
-pub const WIELU: usize = 3;
+pub(crate) const WIELU: usize = 3;
 
 /// Wynik parsowania jednej wiadomości (w Pythonie dataclass `Wynik`, zamrożony).
 #[derive(Debug, Clone)]
@@ -134,7 +134,7 @@ fn granica_po(znaki: &[char], j: usize) -> bool {
 
 /// Złożone aliasy jednego agenta: z surowych napisów (`aliasy` z fleet.json albo uchwyt i nazwa profilu).
 /// Słowa bez znaków uchwytu i powtórki odpadają, kolejność zostaje.
-pub fn aliasy_agenta(surowe: &[String]) -> Vec<String> {
+pub(crate) fn aliasy_agenta(surowe: &[String]) -> Vec<String> {
     let mut wynik: Vec<String> = Vec::new();
     for x in surowe {
         let a = zloz(x);
@@ -164,7 +164,7 @@ pub fn mapa_aliasow(agenci: &[(Vec<String>, String)]) -> Vec<(String, String)> {
 
 /// Nazwa wyświetlana agenta: `nazwy[agent]`, gdy mapa ma niepustą wartość, inaczej
 /// `agent.removeprefix("jarvo-").capitalize()`.
-pub fn nazwa(agent: &str, nazwy: Option<&HashMap<String, String>>) -> String {
+pub(crate) fn nazwa(agent: &str, nazwy: Option<&HashMap<String, String>>) -> String {
     if let Some(nazwy) = nazwy
         && let Some(wartosc) = nazwy.get(agent)
         && !wartosc.is_empty()
@@ -175,7 +175,7 @@ pub fn nazwa(agent: &str, nazwy: Option<&HashMap<String, String>>) -> String {
 }
 
 /// Treść z `@alias:x` → `@alias: x` (znane aliasy) i lista agentów wspomnianych w środku (`srodek:`).
-pub fn wzmianki_w_tresci(
+pub(crate) fn wzmianki_w_tresci(
     tresc: &str,
     aliasy: &HashMap<String, String>,
     pomin: &HashSet<String>,

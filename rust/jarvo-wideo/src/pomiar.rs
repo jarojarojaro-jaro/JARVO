@@ -24,26 +24,26 @@ use crate::bledy::{BladSkryptu, traceback};
 use crate::edytor;
 use crate::wideo_lib;
 
-pub const STATYKA_PROG: f64 = 0.06;
-pub const CZERN_PROG: f64 = 0.035;
-pub const OBIEKT_PUSTY: f64 = 0.15;
-pub const SPOKOJ: f64 = 0.006;
-pub const NOWE_UJECIE: f64 = 0.25;
-pub const UDERZENIE: f64 = 0.4;
-pub const ODDECH: f64 = 0.8;
-pub const PRZEJSCIE: f64 = 1.2;
-pub const NA_SOBIE: f64 = 0.3;
-pub const TRWALE: f64 = 0.3;
-pub const LEKTOR_OBOK: [&str; 4] = ["os_czasu.json", "*.slowa.json", "*.srt", "lektor*.wav"];
-pub const KAWALEK_SLOW: usize = 5;
-pub const KAWALEK_PRZERWA: f64 = 0.35;
-pub const NARAZ_SLOW: usize = 10;
-pub const NARAZ_Z_UI: usize = 14;
-pub const SLOW_NA_5S: usize = 10;
-pub const TEKST_UDZIAL: f64 = 0.8;
-pub const PRZERWA_OD_TEKSTU: f64 = 1.5;
-pub const TEKST_PREDKOSC: i64 = 1200;
-pub const GENERYCZNE: [&str; 17] = [
+pub(crate) const STATYKA_PROG: f64 = 0.06;
+pub(crate) const CZERN_PROG: f64 = 0.035;
+pub(crate) const OBIEKT_PUSTY: f64 = 0.15;
+pub(crate) const SPOKOJ: f64 = 0.006;
+pub(crate) const NOWE_UJECIE: f64 = 0.25;
+pub(crate) const UDERZENIE: f64 = 0.4;
+pub(crate) const ODDECH: f64 = 0.8;
+pub(crate) const PRZEJSCIE: f64 = 1.2;
+pub(crate) const NA_SOBIE: f64 = 0.3;
+pub(crate) const TRWALE: f64 = 0.3;
+pub(crate) const LEKTOR_OBOK: [&str; 4] = ["os_czasu.json", "*.slowa.json", "*.srt", "lektor*.wav"];
+pub(crate) const KAWALEK_SLOW: usize = 5;
+pub(crate) const KAWALEK_PRZERWA: f64 = 0.35;
+pub(crate) const NARAZ_SLOW: usize = 10;
+pub(crate) const NARAZ_Z_UI: usize = 14;
+pub(crate) const SLOW_NA_5S: usize = 10;
+pub(crate) const TEKST_UDZIAL: f64 = 0.8;
+pub(crate) const PRZERWA_OD_TEKSTU: f64 = 1.5;
+pub(crate) const TEKST_PREDKOSC: i64 = 1200;
+pub(crate) const GENERYCZNE: [&str; 17] = [
     "serif",
     "sans-serif",
     "monospace",
@@ -62,12 +62,12 @@ pub const GENERYCZNE: [&str; 17] = [
     "-apple-system",
     "blinkmacsystemfont",
 ];
-pub const POMIN_W_ODCISKU: [&str; 6] = ["out", "node_modules", ".git", "__pycache__", "klatki", "render"];
-pub const WYJSCIA_EXT: [&str; 5] = [".mp4", ".mov", ".webm", ".gif", ".mkv"];
-pub const LICZBA_WIDOCZNA: f64 = 0.5;
+pub(crate) const POMIN_W_ODCISKU: [&str; 6] = ["out", "node_modules", ".git", "__pycache__", "klatki", "render"];
+pub(crate) const WYJSCIA_EXT: [&str; 5] = [".mp4", ".mov", ".webm", ".gif", ".mkv"];
+pub(crate) const LICZBA_WIDOCZNA: f64 = 0.5;
 
 /// Sonda w przeglądarce: bloki tekstu, widoczna część, granice glifów, krycie, kolor, cień/obrys, rozmiar, krój.
-pub const SONDA_JS: &str = r#"() => {
+pub(crate) const SONDA_JS: &str = r#"() => {
   const W = innerWidth, H = innerHeight;
   const ids = window.__jarvoPomiar || (window.__jarvoPomiar = { m: new WeakMap(), n: 0 });
   const blocks = new Map();
@@ -145,25 +145,25 @@ pub const SONDA_JS: &str = r#"() => {
 }"#;
 
 /// Krój dostępny? Szerokość próbki w kroju z rezerwą A i B; ta sama co samej rezerwy = przeglądarka go nie ma.
-pub const CZCIONKI_JS: &str = r#"(rodziny) => {
+pub(crate) const CZCIONKI_JS: &str = r#"(rodziny) => {
   const c = document.createElement("canvas").getContext("2d"), probka = "Zażółć gęślą jaźń 0123 WMwmil";
   const w = (f) => { c.font = `48px ${f}`; return c.measureText(probka).width; };
   const bledne = [...(document.fonts || [])].filter((f) => f.status === "error").map((f) => f.family.replace(/["']/g, ""));
   return { brak: rodziny.filter((r) => w(`"${r}", monospace`) === w("monospace") && w(`"${r}", serif`) === w("serif")), bledne };
 }"#;
 
-pub type Kolor = (f64, f64, f64, f64);
-pub type Prostokat = (f64, f64, f64, f64);
+pub(crate) type Kolor = (f64, f64, f64, f64);
+pub(crate) type Prostokat = (f64, f64, f64, f64);
 
 /// Identyfikator tekstu z sondy: liczba z DOM albo napis (np. `c:...` z `__teksty`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum IdTekstu {
+pub(crate) enum IdTekstu {
     Liczba(i64),
     Tekst(String),
 }
 
 impl IdTekstu {
-    pub fn z_value(v: &Value) -> Option<Self> {
+    pub(crate) fn z_value(v: &Value) -> Option<Self> {
         match v {
             Value::Number(n) => {
                 if let Some(i) = n.as_i64() {
@@ -182,20 +182,20 @@ impl IdTekstu {
 
 /// Tło pod tekstem zmierzone na klatce (kolor RGB i chwila).
 #[derive(Clone, Debug)]
-pub struct Tlo {
+pub(crate) struct Tlo {
     pub kolor: [f64; 3],
     pub chwila: f64,
 }
 
 /// Zdekodowany obraz RGB (8 bit na kanał).
 #[derive(Clone, Debug)]
-pub struct ObrazRgb {
+pub(crate) struct ObrazRgb {
     pub w: usize,
     pub h: usize,
     pub px: Vec<u8>,
 }
 
-pub static SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\w\d]+(?:[-'’.,][\w\d]+)*").expect("regex słowa"));
+pub(crate) static SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\w\d]+(?:[-'’.,][\w\d]+)*").expect("regex słowa"));
 static RE_SLOWA_CZYTANIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\w\d]+(?:[-'’][\w\d]+)*").expect("regex czas czytania"));
 static RE_BIALE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("regex białych"));
@@ -276,7 +276,7 @@ fn procent0(x: f64) -> String {
 
 // ---------------------------------------------------------------- czyste funkcje
 
-pub fn czas_czytania(tekst: &str, jezyk: &str) -> f64 {
+pub(crate) fn czas_czytania(tekst: &str, jezyk: &str) -> f64 {
     let slowa = RE_SLOWA_CZYTANIE.find_iter(tekst).count();
     if slowa == 0 {
         return 0.0;
@@ -286,7 +286,7 @@ pub fn czas_czytania(tekst: &str, jezyk: &str) -> f64 {
     edytor::zaokraglij(minimum.max(0.4 + slowa as f64 / tempo), 2)
 }
 
-pub fn czas_wygodny(tekst: &str) -> f64 {
+pub(crate) fn czas_wygodny(tekst: &str) -> f64 {
     let znaki = RE_BIALE.replace_all(tekst, "").chars().count();
     if znaki == 0 {
         0.0
@@ -295,7 +295,7 @@ pub fn czas_wygodny(tekst: &str) -> f64 {
     }
 }
 
-pub fn kolor_css(s: &str) -> Option<Kolor> {
+pub(crate) fn kolor_css(s: &str) -> Option<Kolor> {
     if let Some(m) = RE_HEX_CSS.captures(s) {
         let x0 = m.get(1)?.as_str();
         let x = if x0.len() == 3 {
@@ -336,7 +336,7 @@ pub fn kolor_css(s: &str) -> Option<Kolor> {
     Some((r, g, b, alfa))
 }
 
-pub fn luminancja(rgb: &[f64]) -> f64 {
+pub(crate) fn luminancja(rgb: &[f64]) -> f64 {
     fn k(c: f64) -> f64 {
         let c = c / 255.0;
         if c <= 0.03928 {
@@ -351,20 +351,20 @@ pub fn luminancja(rgb: &[f64]) -> f64 {
     0.2126 * k(r) + 0.7152 * k(g) + 0.0722 * k(b)
 }
 
-pub fn kontrast(a: &[f64], b: &[f64]) -> f64 {
+pub(crate) fn kontrast(a: &[f64], b: &[f64]) -> f64 {
     let la = luminancja(a);
     let lb = luminancja(b);
     let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
     edytor::zaokraglij((hi + 0.05) / (lo + 0.05), 2)
 }
 
-pub fn nalozony(fg: &[f64], bg: &[f64]) -> (f64, f64, f64) {
+pub(crate) fn nalozony(fg: &[f64], bg: &[f64]) -> (f64, f64, f64) {
     let a = fg.get(3).copied().unwrap_or(1.0);
     let f = |i: usize| fg.get(i).copied().unwrap_or(0.0) * a + bg.get(i).copied().unwrap_or(0.0) * (1.0 - a);
     (f(0), f(1), f(2))
 }
 
-pub fn strefy(w: i64, h: i64, platforma: Option<&str>) -> Vec<(String, Prostokat)> {
+pub(crate) fn strefy(w: i64, h: i64, platforma: Option<&str>) -> Vec<(String, Prostokat)> {
     let pion = wideo_lib::strefy_ui(w, h, platforma);
     if !pion.is_empty() {
         return pion;
@@ -379,13 +379,13 @@ pub fn strefy(w: i64, h: i64, platforma: Option<&str>) -> Vec<(String, Prostokat
     ]
 }
 
-pub fn _przeciecie(a: Prostokat, b: Prostokat) -> f64 {
+pub(crate) fn _przeciecie(a: Prostokat, b: Prostokat) -> f64 {
     let w = a.2.min(b.2) - a.0.max(b.0);
     let h = a.3.min(b.3) - a.1.max(b.1);
     w.max(0.0) * h.max(0.0)
 }
 
-pub fn _ustalenie(
+pub(crate) fn _ustalenie(
     kod: &str,
     waga: &str,
     opis: impl Into<String>,
@@ -435,7 +435,7 @@ fn pasuje_wzorzec(nazwa: &str, wzorzec: &str) -> bool {
     w == wb.len()
 }
 
-pub fn napisy_auto(katalog: &Path) -> bool {
+pub(crate) fn napisy_auto(katalog: &Path) -> bool {
     let Ok(rd) = fs::read_dir(katalog) else {
         return false;
     };
@@ -448,7 +448,7 @@ pub fn napisy_auto(katalog: &Path) -> bool {
     false
 }
 
-pub fn _serie(chwile: &[f64], dt: f64) -> Vec<(f64, f64)> {
+pub(crate) fn _serie(chwile: &[f64], dt: f64) -> Vec<(f64, f64)> {
     let mut ts = chwile.to_vec();
     ts.sort_by(|a, b| a.total_cmp(b));
     let mut out: Vec<[f64; 2]> = Vec::new();
@@ -464,7 +464,7 @@ pub fn _serie(chwile: &[f64], dt: f64) -> Vec<(f64, f64)> {
     out.into_iter().map(|[a, b]| (a, b + dt)).collect()
 }
 
-pub fn nakladanie(probki: &[Value], dt: f64) -> Vec<Value> {
+pub(crate) fn nakladanie(probki: &[Value], dt: f64) -> Vec<Value> {
     let mut pary: IndexMap<(String, String), Vec<f64>> = IndexMap::new();
     let mut nazwy: HashMap<(String, String), (String, String)> = HashMap::new();
     for p in probki {
@@ -550,7 +550,7 @@ fn wartosci_rowne(a: Option<&Value>, b: Option<&Value>) -> bool {
     }
 }
 
-pub fn analiza(
+pub(crate) fn analiza(
     probki: &[Value],
     _dlugosc: f64,
     hz: f64,
@@ -906,7 +906,7 @@ pub fn analiza(
     out
 }
 
-pub fn _slowa(tekst: &str) -> usize {
+pub(crate) fn _slowa(tekst: &str) -> usize {
     if tekst.is_empty() {
         0
     } else {
@@ -914,7 +914,7 @@ pub fn _slowa(tekst: &str) -> usize {
     }
 }
 
-pub fn _czytelny(x: &Value, w: f64, h: f64) -> bool {
+pub(crate) fn _czytelny(x: &Value, w: f64, h: f64) -> bool {
     let (x0, y0, x1, y1) = (
         pole_f64_wymagane(x, "x0"),
         pole_f64_wymagane(x, "y0"),
@@ -927,7 +927,7 @@ pub fn _czytelny(x: &Value, w: f64, h: f64) -> bool {
         && _przeciecie((x0, y0, x1, y1), (0.0, 0.0, w, h)) > 0.0
 }
 
-pub fn kawalki(probki: &[Value], dt: f64, lektor: bool) -> Vec<Value> {
+pub(crate) fn kawalki(probki: &[Value], dt: f64, lektor: bool) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     if probki.is_empty() {
         return out;
@@ -1183,7 +1183,7 @@ pub fn kawalki(probki: &[Value], dt: f64, lektor: bool) -> Vec<Value> {
     out
 }
 
-pub fn _spokoj_przed(zm: &[Option<f64>], k: usize, okno: usize) -> usize {
+pub(crate) fn _spokoj_przed(zm: &[Option<f64>], k: usize, okno: usize) -> usize {
     let mut naj = 0usize;
     let mut j = k as i64 - 1;
     let k_i = k as i64;
@@ -1206,7 +1206,7 @@ pub fn _spokoj_przed(zm: &[Option<f64>], k: usize, okno: usize) -> usize {
     naj
 }
 
-pub fn liczby_ekranu(probki: &[Value], hz: f64, fakty: &Value) -> Vec<Value> {
+pub(crate) fn liczby_ekranu(probki: &[Value], hz: f64, fakty: &Value) -> Vec<Value> {
     let (pewne, niepewne) = wideo_lib::liczby_faktow(fakty);
     let dt = 1.0 / hz;
     let mut wersje: IndexMap<(IdTekstu, String), Vec<f64>> = IndexMap::new();
@@ -1260,7 +1260,7 @@ pub fn liczby_ekranu(probki: &[Value], hz: f64, fakty: &Value) -> Vec<Value> {
     out
 }
 
-pub fn fakty_info(sciezka: Option<&Path>) -> Result<Option<Value>, BladSkryptu> {
+pub(crate) fn fakty_info(sciezka: Option<&Path>) -> Result<Option<Value>, BladSkryptu> {
     let Some(sciezka) = sciezka else {
         return Ok(None);
     };
@@ -1276,7 +1276,7 @@ pub fn fakty_info(sciezka: Option<&Path>) -> Result<Option<Value>, BladSkryptu> 
     Ok(Some(Value::Object(m)))
 }
 
-pub fn kompozycja(probki: &[Value], dt: f64) -> Vec<Value> {
+pub(crate) fn kompozycja(probki: &[Value], dt: f64) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     let n = probki.len();
     if n == 0 {
@@ -1743,7 +1743,7 @@ pub(crate) fn paeth(a: u8, b: u8, c: u8) -> u8 {
 
 /// Dekoduje serię JPEG jednym procesem ffmpeg (`-f image2pipe -vcodec mjpeg`): setki miniatur pomiaru
 /// zamiast setek startów ffmpeg (kolejność i piksele te same co `dekoduj_obraz`).
-pub fn dekoduj_jpegi_wsadowo(lista: &[Vec<u8>]) -> Result<Vec<ObrazRgb>, BladSkryptu> {
+pub(crate) fn dekoduj_jpegi_wsadowo(lista: &[Vec<u8>]) -> Result<Vec<ObrazRgb>, BladSkryptu> {
     if lista.is_empty() {
         return Ok(Vec::new());
     }
@@ -1822,7 +1822,7 @@ pub fn dekoduj_jpegi_wsadowo(lista: &[Vec<u8>]) -> Result<Vec<ObrazRgb>, BladSkr
 }
 
 /// Dekoduje PNG (natywnie, zlib z `flate2`) albo JPEG (ffmpeg `image2pipe`).
-pub fn dekoduj_obraz(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
+pub(crate) fn dekoduj_obraz(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
     if dane.len() >= 8 && dane[..8] == b"\x89PNG\r\n\x1a\n"[..] {
         if let Ok(img) = dekoduj_png(dane) {
             return Ok(img);
@@ -1993,12 +1993,12 @@ fn rgb_do_l(r: u8, g: u8, b: u8) -> u8 {
     (((r as u32) * 19595 + (g as u32) * 38470 + (b as u32) * 7471 + 0x8000) >> 16) as u8
 }
 
-pub fn obiekt_glowny(jpg: &[u8]) -> Result<f64, BladSkryptu> {
+pub(crate) fn obiekt_glowny(jpg: &[u8]) -> Result<f64, BladSkryptu> {
     let img = dekoduj_obraz(jpg)?;
     obiekt_glowny_obraz(&img)
 }
 
-pub fn obiekt_glowny_obraz(img: &ObrazRgb) -> Result<f64, BladSkryptu> {
+pub(crate) fn obiekt_glowny_obraz(img: &ObrazRgb) -> Result<f64, BladSkryptu> {
     let min_side = img.w.min(img.h) as f64;
     if min_side <= 0.0 {
         return Ok(0.0);
@@ -2166,7 +2166,7 @@ fn roznica_miniatur(a: &[u8], b: &[u8]) -> f64 {
     suma as f64 / (255.0 * a.len().max(1) as f64)
 }
 
-pub fn ruch_kadru(miniatury: &[Vec<u8>]) -> Vec<Value> {
+pub(crate) fn ruch_kadru(miniatury: &[Vec<u8>]) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     for i in 0..miniatury.len() {
         let m = &miniatury[i];
@@ -2212,12 +2212,12 @@ pub fn ruch_kadru(miniatury: &[Vec<u8>]) -> Vec<Value> {
     out
 }
 
-pub fn tlo_wokol(jpg: &[u8], bbox: (f64, f64, f64, f64), skala: f64) -> Result<Option<(f64, f64, f64)>, BladSkryptu> {
+pub(crate) fn tlo_wokol(jpg: &[u8], bbox: (f64, f64, f64, f64), skala: f64) -> Result<Option<(f64, f64, f64)>, BladSkryptu> {
     let img = dekoduj_obraz(jpg)?;
     Ok(tlo_wokol_obraz(&img, bbox, skala))
 }
 
-pub fn tlo_wokol_obraz(img: &ObrazRgb, bbox: (f64, f64, f64, f64), skala: f64) -> Option<(f64, f64, f64)> {
+pub(crate) fn tlo_wokol_obraz(img: &ObrazRgb, bbox: (f64, f64, f64, f64), skala: f64) -> Option<(f64, f64, f64)> {
     let x0 = edytor::zaokraglij_do_int(bbox.0 * skala);
     let y0 = edytor::zaokraglij_do_int(bbox.1 * skala);
     let x1 = edytor::zaokraglij_do_int(bbox.2 * skala);
@@ -2255,14 +2255,14 @@ pub fn tlo_wokol_obraz(img: &ObrazRgb, bbox: (f64, f64, f64, f64), skala: f64) -
     Some((mediana_u8(pr), mediana_u8(pg), mediana_u8(pb)))
 }
 
-pub type LumaZmiana = (f64, Option<f64>, Option<f64>, Vec<u8>);
+pub(crate) type LumaZmiana = (f64, Option<f64>, Option<f64>, Vec<u8>);
 
-pub fn luma_i_zmiana(jpg: &[u8], poprzednia: Option<&[u8]>) -> Result<LumaZmiana, BladSkryptu> {
+pub(crate) fn luma_i_zmiana(jpg: &[u8], poprzednia: Option<&[u8]>) -> Result<LumaZmiana, BladSkryptu> {
     let img = dekoduj_obraz(jpg)?;
     luma_i_zmiana_obraz(&img, poprzednia)
 }
 
-pub fn luma_i_zmiana_obraz(img: &ObrazRgb, poprzednia: Option<&[u8]>) -> Result<LumaZmiana, BladSkryptu> {
+pub(crate) fn luma_i_zmiana_obraz(img: &ObrazRgb, poprzednia: Option<&[u8]>) -> Result<LumaZmiana, BladSkryptu> {
     if img.w == 0 || img.h == 0 {
         return Err(traceback("OSError", "pusty obraz"));
     }
@@ -2320,7 +2320,7 @@ fn zbierz_pliki(katalog: &Path, out: &mut Vec<PathBuf>) -> Result<(), BladSkrypt
     Ok(())
 }
 
-pub fn odcisk(anim: &Path, ustawienia: &Value) -> Result<String, BladSkryptu> {
+pub(crate) fn odcisk(anim: &Path, ustawienia: &Value) -> Result<String, BladSkryptu> {
     let resolved = edytor::resolve_sciezki(anim);
     let root = resolved
         .parent()
@@ -2360,7 +2360,7 @@ pub fn odcisk(anim: &Path, ustawienia: &Value) -> Result<String, BladSkryptu> {
     Ok(hex_bajty(&digest[..]))
 }
 
-pub fn wyjatki(lista: &[String]) -> Result<Vec<Value>, BladSkryptu> {
+pub(crate) fn wyjatki(lista: &[String]) -> Result<Vec<Value>, BladSkryptu> {
     let mut out = Vec::new();
     for w in lista {
         let (lewa, powod) = match w.split_once('=') {
@@ -2387,7 +2387,7 @@ pub fn wyjatki(lista: &[String]) -> Result<Vec<Value>, BladSkryptu> {
     Ok(out)
 }
 
-pub fn zastosuj_wyjatki(ustalenia: &mut [Value], wyj: &[Value]) {
+pub(crate) fn zastosuj_wyjatki(ustalenia: &mut [Value], wyj: &[Value]) {
     for u in ustalenia.iter_mut() {
         let (u_kod, u_tekst) = match u.as_object() {
             Some(u_obj) => (
@@ -2425,7 +2425,7 @@ pub fn zastosuj_wyjatki(ustalenia: &mut [Value], wyj: &[Value]) {
     }
 }
 
-pub fn werdykt(ustalenia: &[Value]) -> Value {
+pub(crate) fn werdykt(ustalenia: &[Value]) -> Value {
     let mut bledy = 0usize;
     let mut ostrzezenia = 0usize;
     let mut wyjatki_n = 0usize;
@@ -2515,7 +2515,7 @@ pub fn aktualnosc(anim: &Path, raport: &Value) -> Result<Vec<String>, BladSkrypt
     Ok(powody)
 }
 
-pub fn podsumowanie_md(raport: &Value) -> String {
+pub(crate) fn podsumowanie_md(raport: &Value) -> String {
     let w = raport.get("werdykt").cloned().unwrap_or(Value::Null);
     let ok = w.get("ok").is_some_and(fjson::prawdziwa);
     let znak = if ok { "✓" } else { "✗" };

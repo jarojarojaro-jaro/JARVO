@@ -12,7 +12,7 @@ use jarvo_fundament::wzor_py::wzor_py;
 use super::formaty::{nowy_rozmiar, parse_rozmiar, Opcje};
 use super::narzedzia::{poczatek, Blad};
 
-pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 const SVG_DOMYSLNY: (f64, f64) = (300.0, 150.0);
 const MAX_BOK_SVG: i64 = 16384;
 const MAX_PIKSELI_SVG: f64 = 64_000_000.0;
@@ -54,7 +54,7 @@ fn dlugosc_svg(v: Option<&str>) -> Option<f64> {
     if x > 0.0 { Some(x) } else { None }
 }
 
-pub fn rozmiar_svg(src: &Path) -> Result<(f64, f64), Blad> {
+pub(crate) fn rozmiar_svg(src: &Path) -> Result<(f64, f64), Blad> {
     let dane = poczatek(src, 1 << 16);
     let poczatek_tekst = String::from_utf8_lossy(&dane);
     let Some(m) = SVG_KORZEN.captures(&poczatek_tekst) else {
@@ -106,7 +106,7 @@ pub fn rozmiar_svg(src: &Path) -> Result<(f64, f64), Blad> {
     ))
 }
 
-pub fn wymiary_zrzutu(src: &Path, opt: &Opcje) -> Result<(i64, i64), Blad> {
+pub(crate) fn wymiary_zrzutu(src: &Path, opt: &Opcje) -> Result<(i64, i64), Blad> {
     let (w, h) = rozmiar_svg(src)?;
     let w0 = (w.round_ties_even() as i64).max(1);
     let h0 = (h.round_ties_even() as i64).max(1);

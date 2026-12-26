@@ -29,21 +29,21 @@ static SCHEMAT: LazyLock<Value> =
 static SCHEMAT_SPRAWDZ: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("schematy/rytm-sprawdz.json")).expect("schemat rytm-sprawdz.json")
 });
-pub const SR: i64 = 8000;
-pub const HOP: i64 = 80;
-pub const ENV_SR: f64 = 100.0;
-pub const TOL: f64 = 0.035;
-pub const NAJ_ODSTEP: i64 = 16;
+pub(crate) const SR: i64 = 8000;
+pub(crate) const HOP: i64 = 80;
+pub(crate) const ENV_SR: f64 = 100.0;
+pub(crate) const TOL: f64 = 0.035;
+pub(crate) const NAJ_ODSTEP: i64 = 16;
 
 #[derive(Debug)]
-pub struct Pasmo {
+pub(crate) struct Pasmo {
     pub nazwa: &'static str,
     pub filtry: &'static [&'static str],
     pub sr: i64,
 }
 
 /// Pasma perkusji w kolejności jak w `PASMA` Pythona: stopa, werbel (ciało i trzask), talerz.
-pub const PASMA: [Pasmo; 3] = [
+pub(crate) const PASMA: [Pasmo; 3] = [
     Pasmo {
         nazwa: "stopa",
         filtry: &["highpass=f=40,highpass=f=40,lowpass=f=160,lowpass=f=160"],
@@ -105,7 +105,7 @@ fn najblizszy(czasy: &[f64], t: f64) -> Option<f64> {
 
 // ---------------------------------------------------------------- obwiednia, uderzenia, tempo
 
-pub fn envelope(path: &Path, start: f64, end: Option<f64>, af: Option<&str>, sr: i64) -> Result<Vec<f64>, BladSkryptu> {
+pub(crate) fn envelope(path: &Path, start: f64, end: Option<f64>, af: Option<&str>, sr: i64) -> Result<Vec<f64>, BladSkryptu> {
     let mut cmd: Vec<String> = vec![
         "ffmpeg".to_owned(),
         "-nostdin".to_owned(),
@@ -165,7 +165,7 @@ pub fn envelope(path: &Path, start: f64, end: Option<f64>, af: Option<&str>, sr:
     Ok(out_env)
 }
 
-pub fn onsets(env: &[f64]) -> Vec<f64> {
+pub(crate) fn onsets(env: &[f64]) -> Vec<f64> {
     let lg: Vec<f64> = env.iter().map(|&x| x.ln_1p()).collect();
     let mut out = vec![0.0; lg.len()];
     for i in 1..lg.len() {
@@ -178,7 +178,7 @@ pub fn onsets(env: &[f64]) -> Vec<f64> {
     out
 }
 
-pub fn tempo(on: &[f64], lo: i64, hi: i64) -> Result<f64, BladSkryptu> {
+pub(crate) fn tempo(on: &[f64], lo: i64, hi: i64) -> Result<f64, BladSkryptu> {
     let n = on.len();
     if n == 0 {
         return Err(traceback("ZeroDivisionError", "division by zero"));
@@ -232,7 +232,7 @@ pub fn tempo(on: &[f64], lo: i64, hi: i64) -> Result<f64, BladSkryptu> {
     Ok(edytor::zaokraglij(best_fine, 1))
 }
 
-pub fn phase(on: &[f64], bpm: f64) -> f64 {
+pub(crate) fn phase(on: &[f64], bpm: f64) -> f64 {
     let period = ENV_SR * 60.0 / bpm;
     let mut best = -1.0f64;
     let mut best_off = 0.0f64;
@@ -263,7 +263,7 @@ pub fn phase(on: &[f64], bpm: f64) -> f64 {
     best_off / ENV_SR
 }
 
-pub fn refine(on: &[f64], first: f64, period: f64, dur: f64) -> (f64, f64) {
+pub(crate) fn refine(on: &[f64], first: f64, period: f64, dur: f64) -> (f64, f64) {
     let mut pts: Vec<(i64, f64, f64)> = Vec::new();
     let mut k = 0i64;
     while first + k as f64 * period < dur {
@@ -306,7 +306,7 @@ pub fn refine(on: &[f64], first: f64, period: f64, dur: f64) -> (f64, f64) {
     (f64::max(0.0, mt - per * mk), per)
 }
 
-pub fn downbeat(on: &[f64], beats: &[f64]) -> Result<i64, BladSkryptu> {
+pub(crate) fn downbeat(on: &[f64], beats: &[f64]) -> Result<i64, BladSkryptu> {
     let at = |t: f64| -> f64 {
         let i = edytor::zaokraglij_do_int(t * ENV_SR);
         let start = (i - 2).max(0) as usize;
@@ -344,7 +344,7 @@ pub fn downbeat(on: &[f64], beats: &[f64]) -> Result<i64, BladSkryptu> {
     Ok(best_k as i64)
 }
 
-pub fn drop(env: &[f64], bars: &[f64]) -> Option<f64> {
+pub(crate) fn drop(env: &[f64], bars: &[f64]) -> Option<f64> {
     if bars.len() < 5 {
         return None;
     }
@@ -374,7 +374,7 @@ pub fn drop(env: &[f64], bars: &[f64]) -> Option<f64> {
     if best >= 1.25 { best_t } else { None }
 }
 
-pub fn piki(on: &[f64], odstep: f64) -> Vec<(f64, f64)> {
+pub(crate) fn piki(on: &[f64], odstep: f64) -> Vec<(f64, f64)> {
     let mut dodatnie: Vec<f64> = on.iter().copied().filter(|&v| v > 0.0).collect();
     if dodatnie.is_empty() {
         return Vec::new();
@@ -422,7 +422,7 @@ pub fn piki(on: &[f64], odstep: f64) -> Vec<(f64, f64)> {
 }
 
 #[derive(Clone, Debug)]
-pub struct Uderzenie {
+pub(crate) struct Uderzenie {
     pub t: f64,
     pub s: f64,
     pub k: &'static str,
@@ -446,7 +446,7 @@ fn gora(x: &[f64]) -> f64 {
     s[idx.min(s.len() - 1)]
 }
 
-pub fn uderzenia_pasm(path: &Path, env: &[f64], start: f64, end: Option<f64>) -> Result<Vec<Uderzenie>, BladSkryptu> {
+pub(crate) fn uderzenia_pasm(path: &Path, env: &[f64], start: f64, end: Option<f64>) -> Result<Vec<Uderzenie>, BladSkryptu> {
     let caly = {
         let g = gora(env);
         if g == 0.0 { 1.0 } else { g }
@@ -519,7 +519,7 @@ pub fn uderzenia_pasm(path: &Path, env: &[f64], start: f64, end: Option<f64>) ->
 // ---------------------------------------------------------------- siatka
 
 #[derive(Clone, Debug)]
-pub struct Ocena {
+pub(crate) struct Ocena {
     pub trafienia: f64,
     pub na_bitach: f64,
     pub na_polbitach: f64,
@@ -550,7 +550,7 @@ impl Ocena {
     }
 }
 
-pub fn ocena_siatki(
+pub(crate) fn ocena_siatki(
     first: f64,
     period: f64,
     dur: f64,
@@ -672,7 +672,7 @@ pub fn ocena_siatki(
     })
 }
 
-pub fn dopasuj_siatke(first: f64, period: f64, uderzenia: &[Uderzenie], dur: f64, start: f64) -> (f64, f64) {
+pub(crate) fn dopasuj_siatke(first: f64, period: f64, uderzenia: &[Uderzenie], dur: f64, start: f64) -> (f64, f64) {
     let mut mocne: Vec<f64> = uderzenia
         .iter()
         .filter(|u| (u.k == "stopa" || u.k == "werbel") && u.s >= 0.3)
@@ -913,7 +913,7 @@ fn klasa_talerzy(n: i64) -> &'static str {
     }
 }
 
-pub fn opis_talerzy(info: &[Value]) -> Vec<String> {
+pub(crate) fn opis_talerzy(info: &[Value]) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0usize;
     while i < info.len() {
@@ -1045,11 +1045,11 @@ fn analizuj(path: &Path, start: f64, end: Option<f64>) -> Result<Analiza, BladSk
 }
 
 /// `analyze(path, start, end)` z `jarvo skrypt rytm`: wynik jako obiekt JSON.
-pub fn analyze(path: &Path, start: f64, end: Option<f64>) -> Result<Value, BladSkryptu> {
+pub(crate) fn analyze(path: &Path, start: f64, end: Option<f64>) -> Result<Value, BladSkryptu> {
     Ok(analizuj(path, start, end)?.to_value())
 }
 
-pub fn peak(path: &Path) -> Result<Value, BladSkryptu> {
+pub(crate) fn peak(path: &Path) -> Result<Value, BladSkryptu> {
     let size = fs::metadata(path)
         .map_err(|e| BladSkryptu::from(Blad::systemu(e, path)))?
         .len();
@@ -1093,7 +1093,7 @@ pub fn peak(path: &Path) -> Result<Value, BladSkryptu> {
 
 // ---------------------------------------------------------------- po renderze: sprawdz
 
-pub fn ciecia_obrazu(film: &Path, prog: f64) -> Result<Vec<f64>, BladSkryptu> {
+pub(crate) fn ciecia_obrazu(film: &Path, prog: f64) -> Result<Vec<f64>, BladSkryptu> {
     let vf = format!("scale=320:-2,select='gt(scene,{})',showinfo", py_float(prog));
     let cmd = vec![
         "ffmpeg".to_owned(),
@@ -1124,7 +1124,7 @@ pub fn ciecia_obrazu(film: &Path, prog: f64) -> Result<Vec<f64>, BladSkryptu> {
     Ok(cuts)
 }
 
-pub fn fps_filmu(film: &Path) -> Result<f64, BladSkryptu> {
+pub(crate) fn fps_filmu(film: &Path) -> Result<f64, BladSkryptu> {
     let cmd = vec![
         "ffprobe".to_owned(),
         "-v".to_owned(),
@@ -1172,7 +1172,7 @@ fn liczba_jak_float(v: &Value) -> Option<f64> {
     }
 }
 
-pub fn czasy_planu(dane: &Value) -> Result<Vec<f64>, BladSkryptu> {
+pub(crate) fn czasy_planu(dane: &Value) -> Result<Vec<f64>, BladSkryptu> {
     if let Value::Object(m) = dane {
         for k in ["ciecia", "cuts", "cues", "zdarzenia", "co_takt"] {
             if let Some(v) = m.get(k) {
@@ -1220,7 +1220,7 @@ pub fn czasy_planu(dane: &Value) -> Result<Vec<f64>, BladSkryptu> {
     Ok(out)
 }
 
-pub fn czasy_projektu(sciezka: &Path) -> Result<Vec<f64>, BladSkryptu> {
+pub(crate) fn czasy_projektu(sciezka: &Path) -> Result<Vec<f64>, BladSkryptu> {
     let proj = if edytor::nazwa_sciezki(sciezka).ends_with(".edycja.json") {
         let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 10)?;
         let v = parsuj_json(&tekst).map_err(BladSkryptu::from)?;
@@ -1638,7 +1638,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt rytm` z argumentami `argv` (bez nazwy skryptu).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

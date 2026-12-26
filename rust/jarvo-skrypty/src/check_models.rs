@@ -497,7 +497,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt check-models` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt check-models`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match uruchom_wewnetrznie(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(blad),

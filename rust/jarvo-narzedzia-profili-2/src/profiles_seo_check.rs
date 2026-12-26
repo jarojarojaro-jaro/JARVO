@@ -26,7 +26,7 @@ use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system;
 
 /// Opis modułu z `jarvo skrypt seo_check` (treść pomocy CLI).
-pub const OPIS_MODULU: &str = r#"Kontrola SEO on-page, „head” i widoczności: jedna strona albo cały build (tylko biblioteka standardowa).
+pub(crate) const OPIS_MODULU: &str = r#"Kontrola SEO on-page, „head” i widoczności: jedna strona albo cały build (tylko biblioteka standardowa).
 
     jarvo skrypt seo_check <url|plik.html> [--json] [--base-url https://domena.pl] [--podglad]
     jarvo skrypt seo_check --dir dist [--base-url https://domena.pl] [--json]
@@ -52,17 +52,17 @@ Sieć (crawl i pobranie obrazu OG) tylko dla adresu http(s) albo z --base-url; p
 Każda sekcja: errors/warnings/info; summary: liczba błędów i ostrzeżeń. Kod wyjścia 1, gdy są błędy.
 "#;
 
-pub const UA: &str = "Mozilla/5.0 jarvo-web-seo-check/1.1";
-pub const SEKCJE: [&str; 6] = ["head", "icons", "og", "jsonld", "content", "crawl"];
-pub const OG_ROZMIAR: (u32, u32) = (1200, 630);
+pub(crate) const UA: &str = "Mozilla/5.0 jarvo-web-seo-check/1.1";
+pub(crate) const SEKCJE: [&str; 6] = ["head", "icons", "og", "jsonld", "content", "crawl"];
+pub(crate) const OG_ROZMIAR: (u32, u32) = (1200, 630);
 /// landmark: tag HTML i odpowiadająca mu rola ARIA
-pub const LANDMARKI: [(&str, &str); 4] = [
+pub(crate) const LANDMARKI: [(&str, &str); 4] = [
     ("header", "banner"),
     ("nav", "navigation"),
     ("main", "main"),
     ("footer", "contentinfo"),
 ];
-pub const ALT_OGOLNE: [&str; 11] = [
+pub(crate) const ALT_OGOLNE: [&str; 11] = [
     "obraz",
     "obrazek",
     "zdjęcie",
@@ -75,20 +75,20 @@ pub const ALT_OGOLNE: [&str; 11] = [
     "picture",
     "placeholder",
 ];
-pub const POZIOM: [(&str, &str); 3] = [("errors", "ERROR"), ("warnings", "WARNING"), ("info", "INFO")];
-pub const BEZ_SIECI: &str = "robots.txt, sitemap, llms.txt, strona 404 i obraz OG nie sprawdzone (plik bez sieci): \
+pub(crate) const POZIOM: [(&str, &str); 3] = [("errors", "ERROR"), ("warnings", "WARNING"), ("info", "INFO")];
+pub(crate) const BEZ_SIECI: &str = "robots.txt, sitemap, llms.txt, strona 404 i obraz OG nie sprawdzone (plik bez sieci): \
                              podaj adres http(s), --base-url albo --dir";
 
 /// Poziom komunikatu w sekcji raportu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Poziom {
+pub(crate) enum Poziom {
     Errors,
     Warnings,
     Info,
 }
 
 impl Poziom {
-    pub fn klucz(self) -> &'static str {
+    pub(crate) fn klucz(self) -> &'static str {
         match self {
             Poziom::Errors => "errors",
             Poziom::Warnings => "warnings",
@@ -96,7 +96,7 @@ impl Poziom {
         }
     }
 
-    pub fn nazwa(self) -> &'static str {
+    pub(crate) fn nazwa(self) -> &'static str {
         match self {
             Poziom::Errors => "ERROR",
             Poziom::Warnings => "WARNING",
@@ -249,14 +249,14 @@ impl Strona {
         }
     }
 
-    pub fn licznik_landmarku(&self, tag: &str) -> usize {
+    pub(crate) fn licznik_landmarku(&self, tag: &str) -> usize {
         self.landmarki
             .iter()
             .find(|(nazwa, _)| *nazwa == tag)
             .map_or(0, |(_, liczba)| *liczba)
     }
 
-    pub fn liczniki_landmarkow(&self) -> Vec<(&'static str, usize)> {
+    pub(crate) fn liczniki_landmarkow(&self) -> Vec<(&'static str, usize)> {
         self.landmarki.clone()
     }
 
@@ -340,7 +340,7 @@ impl Strona {
         self.meta_content(key, attr).and_then(|v| v.as_str().map(str::to_owned))
     }
 
-    pub fn has_link(&self, rel: &str) -> Option<&Map<String, Value>> {
+    pub(crate) fn has_link(&self, rel: &str) -> Option<&Map<String, Value>> {
         for link in &self.links {
             let rels = link.get("rel").and_then(Value::as_str).unwrap_or("").to_lowercase();
             if system::py_split(&rels).any(|czesc| czesc == rel) {
@@ -350,7 +350,7 @@ impl Strona {
         None
     }
 
-    pub fn canonical_of(&self) -> String {
+    pub(crate) fn canonical_of(&self) -> String {
         let href = self
             .has_link("canonical")
             .and_then(|link| link.get("href"))
@@ -417,12 +417,12 @@ impl ParserHtml {
         Self::default()
     }
 
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.bufor.clear();
         self.cdata = None;
     }
 
-    pub fn zamknij(&mut self) -> Vec<Zdarzenie> {
+    pub(crate) fn zamknij(&mut self) -> Vec<Zdarzenie> {
         self.zdarzenia("", true)
     }
 
@@ -789,17 +789,17 @@ fn parsuj_starttag(bufor: &str, pos: usize) -> Option<WynikStart> {
 
 /// Sparsowana strona razem ze stanem parsera (do dalszego `feed`).
 #[derive(Debug, Clone, Default)]
-pub struct StronaParsera {
+pub(crate) struct StronaParsera {
     pub strona: Strona,
     pub parser: ParserHtml,
 }
 
 impl StronaParsera {
-    pub fn nowy() -> Self {
+    pub(crate) fn nowy() -> Self {
         Self::default()
     }
 
-    pub fn zastosuj(&mut self, zdarzenie: Zdarzenie) {
+    pub(crate) fn zastosuj(&mut self, zdarzenie: Zdarzenie) {
         match zdarzenie {
             Zdarzenie::Start {
                 tag,
@@ -816,7 +816,7 @@ impl StronaParsera {
         }
     }
 
-    pub fn wczytaj(&mut self, dane: &str, koniec: bool) {
+    pub(crate) fn wczytaj(&mut self, dane: &str, koniec: bool) {
         let zdarzenia = self.parser.zdarzenia(dane, koniec);
         for zdarzenie in zdarzenia {
             self.zastosuj(zdarzenie);
@@ -1599,7 +1599,7 @@ fn normuj(sciezka: &str) -> String {
     s.trim_end_matches('/').to_owned()
 }
 
-pub fn bezwzgledny(adres: &str) -> bool {
+pub(crate) fn bezwzgledny(adres: &str) -> bool {
     let reszta = if let Some(r) = adres.strip_prefix("https://") {
         r
     } else if let Some(r) = adres.strip_prefix("http://") {
@@ -1622,7 +1622,7 @@ fn opis(o: &Odpowiedz) -> String {
     }
 }
 
-pub fn wymiary_obrazu(b: &[u8]) -> Option<(u32, u32)> {
+pub(crate) fn wymiary_obrazu(b: &[u8]) -> Option<(u32, u32)> {
     let be16 = |i: usize| u16::from_be_bytes([b[i], b[i + 1]]);
     let le16 = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
     let be32 = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
@@ -1723,7 +1723,7 @@ fn skroc_znaki(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
-pub fn jest_mapa(dane: &[u8]) -> bool {
+pub(crate) fn jest_mapa(dane: &[u8]) -> bool {
     for wzor in [b"<urlset".as_slice(), b"<sitemapindex".as_slice()] {
         let mut od = 0;
         while let Some(off) = dane[od..].windows(wzor.len()).position(|w| w == wzor) {
@@ -1802,7 +1802,7 @@ fn dekoduj_tabele(tresc: &[u8], tabela: &[u16; 128]) -> String {
         .collect()
 }
 
-pub fn ocen_obraz_og_komunikaty(dane: &[u8], typ: &str, gdzie: &str) -> Vec<(Poziom, String)> {
+pub(crate) fn ocen_obraz_og_komunikaty(dane: &[u8], typ: &str, gdzie: &str) -> Vec<(Poziom, String)> {
     let mut wynik = Vec::new();
     if typ.to_lowercase().contains("svg") {
         wynik.push((
@@ -1853,7 +1853,7 @@ fn robots_blokuje(tekst: &str) -> bool {
     false
 }
 
-pub fn ocen_robots_komunikaty(tekst: &str) -> Vec<(Poziom, String)> {
+pub(crate) fn ocen_robots_komunikaty(tekst: &str) -> Vec<(Poziom, String)> {
     static RE_HTML: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<(!doctype|html)\b").unwrap());
     let poczatek = skroc_znaki(tekst, 1000);
     if RE_HTML.is_match(&poczatek) {
@@ -1873,7 +1873,7 @@ pub fn ocen_robots_komunikaty(tekst: &str) -> Vec<(Poziom, String)> {
     }
 }
 
-pub fn ocen_llms_komunikaty(tekst: &str) -> Vec<(Poziom, String)> {
+pub(crate) fn ocen_llms_komunikaty(tekst: &str) -> Vec<(Poziom, String)> {
     if tekst.trim_start_matches(system::py_isspace).starts_with('#') {
         Vec::new()
     } else {
@@ -1885,7 +1885,7 @@ pub fn ocen_llms_komunikaty(tekst: &str) -> Vec<(Poziom, String)> {
     }
 }
 
-pub fn meta_content_wartosc(meta: &Value, key: &str, attr: &str) -> Result<Option<Value>, Blad> {
+pub(crate) fn meta_content_wartosc(meta: &Value, key: &str, attr: &str) -> Result<Option<Value>, Blad> {
     let Some(lista) = meta.as_array() else {
         return Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
@@ -1907,7 +1907,7 @@ pub fn meta_content_wartosc(meta: &Value, key: &str, attr: &str) -> Result<Optio
     Ok(None)
 }
 
-pub fn has_link_indeks(linki: &Value, rel: &str) -> Result<Option<usize>, Blad> {
+pub(crate) fn has_link_indeks(linki: &Value, rel: &str) -> Result<Option<usize>, Blad> {
     let Some(lista) = linki.as_array() else {
         return Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
@@ -1929,7 +1929,7 @@ pub fn has_link_indeks(linki: &Value, rel: &str) -> Result<Option<usize>, Blad> 
     Ok(None)
 }
 
-pub fn canonical_of_linki(linki: &Value) -> Result<String, Blad> {
+pub(crate) fn canonical_of_linki(linki: &Value) -> Result<String, Blad> {
     let indeks = has_link_indeks(linki, "canonical")?;
     let Some(indeks) = indeks else {
         return Ok(String::new());
@@ -1946,7 +1946,7 @@ pub fn canonical_of_linki(linki: &Value) -> Result<String, Blad> {
     Ok(system::py_strip(href).to_owned())
 }
 
-pub fn podsumuj_wartosci(r: &Value) -> Result<Value, Blad> {
+pub(crate) fn podsumuj_wartosci(r: &Value) -> Result<Value, Blad> {
     let Some(mapa) = r.as_object() else {
         return Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
@@ -1994,7 +1994,7 @@ pub struct Odpowiedz {
 }
 
 impl Odpowiedz {
-    pub fn tekst(&self) -> String {
+    pub(crate) fn tekst(&self) -> String {
         odpowiedz_tekst(&self.tresc, &self.typ)
     }
 }
@@ -2288,7 +2288,7 @@ fn pobierz_bez_przerwania(url: &str, limit: i64) -> Result<Odpowiedz, BladSeo> {
     }
 }
 
-pub fn pobierz_z_przerwaniem(
+pub(crate) fn pobierz_z_przerwaniem(
     url: &str,
     limit: i64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -2832,7 +2832,7 @@ fn analizuj_wewnatrz(
     Ok((r, strona_parsera))
 }
 
-pub fn crawl_siec_komunikaty(
+pub(crate) fn crawl_siec_komunikaty(
     origin: &str,
     pobieranie: &mut dyn Pobieranie,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -2921,7 +2921,7 @@ pub fn crawl_siec_komunikaty(
     Ok(wynik)
 }
 
-pub fn analizuj_z_pobieraniem(
+pub(crate) fn analizuj_z_pobieraniem(
     html: &str,
     url: Option<&str>,
     podglad: bool,
@@ -2933,7 +2933,7 @@ pub fn analizuj_z_pobieraniem(
     Ok((sekcje.do_wartosci(), strona))
 }
 
-pub fn check_z_pobieraniem(
+pub(crate) fn check_z_pobieraniem(
     html: &str,
     url: Option<&str>,
     podglad: bool,

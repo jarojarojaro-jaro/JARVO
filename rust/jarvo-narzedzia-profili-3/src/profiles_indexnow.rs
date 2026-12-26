@@ -33,19 +33,19 @@ use jarvo_fundament::system;
 use jarvo_fundament::{KROK_PRZERWANIA, skrot};
 
 /// Nagłówek User-Agent zgłoszeń i pobrań.
-pub const UA: &str = "Mozilla/5.0 jarvo-web-indexnow/1.0";
+pub(crate) const UA: &str = "Mozilla/5.0 jarvo-web-indexnow/1.0";
 /// Adres API IndexNow.
-pub const API: &str = "https://api.indexnow.org/indexnow";
+pub(crate) const API: &str = "https://api.indexnow.org/indexnow";
 /// Limit adresów w jednym POST (protokół IndexNow).
-pub const PACZKA: usize = 10_000;
+pub(crate) const PACZKA: usize = 10_000;
 /// Sitemap może mieć do 50 MB po rozpakowaniu.
-pub const LIMIT_MAPY: usize = 50 * 1024 * 1024;
+pub(crate) const LIMIT_MAPY: usize = 50 * 1024 * 1024;
 /// Rozwinięte sitemapy z indeksu.
-pub const MAKS_MAP: usize = 50;
+pub(crate) const MAKS_MAP: usize = 50;
 /// Wzór klucza IndexNow (jak `re.compile` w Pythonie).
-pub const KLUCZ_WZOR: &str = r"^[A-Za-z0-9-]{8,128}$";
+pub(crate) const KLUCZ_WZOR: &str = r"^[A-Za-z0-9-]{8,128}$";
 /// Odpowiedzi API z opisem po polsku (kolejność jak w słowniku Pythona).
-pub const ODPOWIEDZI: [(u16, &str); 6] = [
+pub(crate) const ODPOWIEDZI: [(u16, &str); 6] = [
     (200, "przyjęte"),
     (
         202,
@@ -57,7 +57,7 @@ pub const ODPOWIEDZI: [(u16, &str); 6] = [
     (429, "za dużo zgłoszeń (spam); zgłaszaj tylko po zmianach"),
 ];
 /// Hosty podglądów i adresów lokalnych, których nie zgłaszamy.
-pub const PODGLADY: [&str; 4] = ["localhost", ".localhost", ".local", ".trycloudflare.com"];
+pub(crate) const PODGLADY: [&str; 4] = ["localhost", ".localhost", ".local", ".trycloudflare.com"];
 
 static SITEMAP_INDEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<sitemapindex\b").unwrap());
 static LOC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<loc>\s*(.*?)\s*</loc>").unwrap());
@@ -65,18 +65,18 @@ static ROBOTS_SITEMAP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?im)^\s*
 static TLS: LazyLock<Result<std::sync::Arc<rustls::ClientConfig>, String>> = LazyLock::new(konfiguracja_tls);
 
 /// Przerwanie pracy sygnałem (w wiązaniu `py.check_signals()`: Ctrl+C daje `KeyboardInterrupt`).
-pub type Przerwanie<'a, E> = dyn FnMut() -> Result<(), E> + 'a;
+pub(crate) type Przerwanie<'a, E> = dyn FnMut() -> Result<(), E> + 'a;
 
 /// Argumenty polecenia `klucz`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArgumentyKlucz {
+pub(crate) struct ArgumentyKlucz {
     pub katalog: PathBuf,
     pub json: bool,
 }
 
 /// Argumenty polecenia `zglos` (także obiekt `argparse.Namespace` w wiązaniu).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArgumentyZglos {
+pub(crate) struct ArgumentyZglos {
     pub strona: String,
     pub katalog: Option<PathBuf>,
     pub klucz: Option<String>,
@@ -87,7 +87,7 @@ pub struct ArgumentyZglos {
 
 /// Wynik parsowania poleceń CLI.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Parsowanie {
+pub(crate) enum Parsowanie {
     Klucz(ArgumentyKlucz),
     Zglos(ArgumentyZglos),
     Pomoc(String),
@@ -485,7 +485,7 @@ fn z_przerwaniem<T: Send + 'static, E>(
 
 /// Pobiera URL (GET, timeout 30 s): (status, pierwsze `limit` bajtów). Błąd HTTP oddaje kod z pustymi danymi,
 /// brak połączenia i błąd odczytu zero.
-pub fn pobierz<E: From<Blad>>(
+pub(crate) fn pobierz<E: From<Blad>>(
     url: &str,
     limit: usize,
     przerwanie: &mut Przerwanie<'_, E>,
@@ -495,7 +495,7 @@ pub fn pobierz<E: From<Blad>>(
 }
 
 /// Opis odpowiedzi API (albo "nieznana odpowiedź").
-pub fn opis_odpowiedzi(status: i64) -> &'static str {
+pub(crate) fn opis_odpowiedzi(status: i64) -> &'static str {
     ODPOWIEDZI
         .iter()
         .find(|(kod, _)| i64::from(*kod) == status)
@@ -526,7 +526,7 @@ fn cialo_zgloszenia(host: &str, klucz: &str, paczka: &[String]) -> Vec<u8> {
 }
 
 /// Wysyła adresy do API IndexNow po `PACZKA` (POST, timeout 60 s); zwraca wynik dla każdej porcji.
-pub fn wyslij<E: From<Blad>>(
+pub(crate) fn wyslij<E: From<Blad>>(
     host: &str,
     klucz: &str,
     adresy: &[String],
@@ -570,7 +570,7 @@ fn klucz_poprawny(s: &str) -> bool {
 }
 
 /// Plik klucza IndexNow: nazwa `<klucz>.txt`, treść = ten sam klucz.
-pub fn klucz_z_pliku(plik: &Path) -> Option<String> {
+pub(crate) fn klucz_z_pliku(plik: &Path) -> Option<String> {
     let plik = system::pathlib(plik.as_os_str());
     let (stem, suffix) = nazwa_rozszerzenie(&plik);
     if suffix != ".txt" || !klucz_poprawny(&stem) {
@@ -582,7 +582,7 @@ pub fn klucz_z_pliku(plik: &Path) -> Option<String> {
 }
 
 /// Najmniejszy poprawny klucz z plików `*.txt` w katalogu.
-pub fn znajdz_klucz(katalog: &Path) -> Option<String> {
+pub(crate) fn znajdz_klucz(katalog: &Path) -> Option<String> {
     let katalog = system::pathlib(katalog.as_os_str());
     let wpisy = std::fs::read_dir(&katalog).ok()?;
     let mut klucze = Vec::new();
@@ -596,7 +596,7 @@ pub fn znajdz_klucz(katalog: &Path) -> Option<String> {
 }
 
 /// Tworzy katalog i nowy klucz (`<klucz>.txt` z kluczem i nową linią) albo zwraca istniejący.
-pub fn utworz_klucz(katalog: &Path) -> Result<(String, PathBuf, bool), Blad> {
+pub(crate) fn utworz_klucz(katalog: &Path) -> Result<(String, PathBuf, bool), Blad> {
     let katalog = system::pathlib(katalog.as_os_str());
     std::fs::create_dir_all(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
     if let Some(istniejacy) = znajdz_klucz(&katalog) {
@@ -925,7 +925,7 @@ fn jest_ip(s: &str) -> bool {
 }
 
 /// Czy host to podgląd albo adres lokalny (nie zgłaszamy).
-pub fn adres_podgladu(host: &str) -> bool {
+pub(crate) fn adres_podgladu(host: &str) -> bool {
     let host = host.to_lowercase();
     let host = host.trim_end_matches('.');
     if host == "localhost" || PODGLADY.iter().any(|p| host.ends_with(p)) {
@@ -1082,7 +1082,7 @@ fn niepoprawny_kod(kod: u32) -> bool {
 }
 
 /// (czy indeks sitemap, adresy z <loc>).
-pub fn lokacje(dane: &[u8]) -> (bool, Vec<String>) {
+pub(crate) fn lokacje(dane: &[u8]) -> (bool, Vec<String>) {
     let tekst = String::from_utf8_lossy(dane);
     let indeks = SITEMAP_INDEX.is_match(&tekst);
     let locs = LOC_RE
@@ -1093,7 +1093,7 @@ pub fn lokacje(dane: &[u8]) -> (bool, Vec<String>) {
 }
 
 /// Rozpakowuje gzip (z limitem `LIMIT_MAPY`); zły gzip daje puste dane, inne dane wracają bez zmian.
-pub fn rozpakuj(dane: &[u8]) -> Vec<u8> {
+pub(crate) fn rozpakuj(dane: &[u8]) -> Vec<u8> {
     if !dane.starts_with(&[0x1f, 0x8b]) {
         return dane.to_vec();
     }
@@ -1133,7 +1133,7 @@ fn dedup(lista: Vec<String>) -> Vec<String> {
 
 /// Adresy sitemap startowych: wpisy `Sitemap:` z robots.txt (gdy 200) i standardowe /sitemap-index.xml,
 /// /sitemap.xml, bez powtórzeń.
-pub fn mapy_startowe<E: From<Blad>>(baza: &str, op: &mut dyn Operacje<E>) -> Result<Vec<String>, E> {
+pub(crate) fn mapy_startowe<E: From<Blad>>(baza: &str, op: &mut dyn Operacje<E>) -> Result<Vec<String>, E> {
     op.przerwanie()?;
     let adres_robots = urljoin(baza, "/robots.txt")?;
     let (status, robots) = op.pobierz(&adres_robots, None)?;
@@ -1152,7 +1152,7 @@ pub fn mapy_startowe<E: From<Blad>>(baza: &str, op: &mut dyn Operacje<E>) -> Res
 }
 
 /// Adresy stron z sitemap hosta: (adresy, przeczytane sitemapy).
-pub fn adresy_z_sitemap<E: From<Blad>>(baza: &str, op: &mut dyn Operacje<E>) -> Result<(Vec<String>, Vec<String>), E> {
+pub(crate) fn adresy_z_sitemap<E: From<Blad>>(baza: &str, op: &mut dyn Operacje<E>) -> Result<(Vec<String>, Vec<String>), E> {
     let host = podziel_url(baza)?.1;
     let startowe = mapy_startowe(baza, op)?;
     let mut kolejka: VecDeque<String> = startowe.into();
@@ -1190,7 +1190,7 @@ pub fn adresy_z_sitemap<E: From<Blad>>(baza: &str, op: &mut dyn Operacje<E>) -> 
 }
 
 /// Dzieli adresy na te z hosta (http/https) i obce, zachowując kolejność. Adres, którego nie da się rozebrać, jest obcy.
-pub fn tylko_host(adresy: &[String], host: &str) -> (Vec<String>, Vec<String>) {
+pub(crate) fn tylko_host(adresy: &[String], host: &str) -> (Vec<String>, Vec<String>) {
     adresy.iter().cloned().partition(|a| {
         podziel_url(a)
             .is_ok_and(|(scheme, h)| matches!(scheme.as_str(), "http" | "https") && h.as_deref() == Some(host))
@@ -1209,7 +1209,7 @@ fn push_tekst(mapa: &mut Map<String, Value>, klucz: &str, tekst: String) {
 }
 
 /// Zgłoszenie adresów strony do IndexNow: słownik z kluczami w kolejności jak w Pythonie.
-pub fn zglos<E: From<Blad>>(a: &ArgumentyZglos, op: &mut dyn Operacje<E>) -> Result<Value, E> {
+pub(crate) fn zglos<E: From<Blad>>(a: &ArgumentyZglos, op: &mut dyn Operacje<E>) -> Result<Value, E> {
     let baza = if a.strona.contains("://") {
         a.strona.clone()
     } else {
@@ -1619,7 +1619,7 @@ fn parsuj_zglos(prog: &str, argv: &[String]) -> Result<(ArgumentyZglos, Vec<Stri
 }
 
 /// Parsuje argumenty CLI jak `argparse` z oryginału (pomoc i błędy znak w znak).
-pub fn parsuj(prog: &str, argv: &[String]) -> Parsowanie {
+pub(crate) fn parsuj(prog: &str, argv: &[String]) -> Parsowanie {
     let uzycie = uzycie_top(prog);
     let mut top_leftover = Vec::new();
     let mut cmd = None;

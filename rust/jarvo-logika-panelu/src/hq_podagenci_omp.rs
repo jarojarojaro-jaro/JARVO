@@ -20,36 +20,36 @@ use crate::hq_opis_zlecenia::{opis_dalszy, opis_w_trakcie, opis_zlecenia};
 use crate::hq_prace_w_tle::{Ochrona, Prace, Zrodlo};
 
 /// Wspólny stan podagenta: rdzeń i obiekt Pythona widzą tę samą wartość.
-pub type WspolnyPodagent = Arc<Mutex<Podagent>>;
+pub(crate) type WspolnyPodagent = Arc<Mutex<Podagent>>;
 /// Wspólny deskryptor inotify: zamknięcie z Pythona zamyka obserwację katalogu.
-pub type WspolnyInotify = Arc<Mutex<Inotify>>;
+pub(crate) type WspolnyInotify = Arc<Mutex<Inotify>>;
 /// Wspólny katalog podagentów: czujnik i obiekt Pythona widzą ten sam stan.
-pub type WspolnyKatalog = Arc<Mutex<Katalog>>;
+pub(crate) type WspolnyKatalog = Arc<Mutex<Katalog>>;
 
 fn zablokuj<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub const GORACE_S: f64 = 600.0;
-pub const ZIMNE_OBIEG_S: f64 = 1.0;
-pub const PO_KONCU_S: f64 = 20.0;
-pub const STARY_S: f64 = 6.0 * 3600.0;
-pub const CISZA_S: f64 = 120.0;
-pub const SPRAWDZ_S: f64 = 60.0;
-pub const BEZ_PROC_S: f64 = 3.0 * 3600.0;
-pub const ZIARNO_S: f64 = 2.0;
-pub const OKNO_START: usize = 64 * 1024;
-pub const OKNO_MAKS: usize = 4 * 1024 * 1024;
-pub const GLOWA: usize = 4096;
-pub const PRZOD: usize = 1024;
-pub const TYL: usize = 4096;
+pub(crate) const GORACE_S: f64 = 600.0;
+pub(crate) const ZIMNE_OBIEG_S: f64 = 1.0;
+pub(crate) const PO_KONCU_S: f64 = 20.0;
+pub(crate) const STARY_S: f64 = 6.0 * 3600.0;
+pub(crate) const CISZA_S: f64 = 120.0;
+pub(crate) const SPRAWDZ_S: f64 = 60.0;
+pub(crate) const BEZ_PROC_S: f64 = 3.0 * 3600.0;
+pub(crate) const ZIARNO_S: f64 = 2.0;
+pub(crate) const OKNO_START: usize = 64 * 1024;
+pub(crate) const OKNO_MAKS: usize = 4 * 1024 * 1024;
+pub(crate) const GLOWA: usize = 4096;
+pub(crate) const PRZOD: usize = 1024;
+pub(crate) const TYL: usize = 4096;
 /// Tyle razy pod rząd to samo polecenie z tymi samymi argumentami: podagent kręci się w kółko.
 const POWTORZEN: u32 = 8;
 
-pub const WZOR_NAZWY: &str = r"[A-Za-z][A-Za-z0-9_-]{0,63}";
+pub(crate) const WZOR_NAZWY: &str = r"[A-Za-z][A-Za-z0-9_-]{0,63}";
 
-pub const POMIN: [&str; 1] = ["changes"];
-pub const KONIEC: [&str; 3] = ["gotowe", "przerwany", "blad"];
+pub(crate) const POMIN: [&str; 1] = ["changes"];
+pub(crate) const KONIEC: [&str; 3] = ["gotowe", "przerwany", "blad"];
 
 #[cfg(target_os = "linux")]
 use libc::{
@@ -139,7 +139,7 @@ pub struct Widok {
 }
 
 impl Widok {
-    pub fn json(&self) -> Value {
+    pub(crate) fn json(&self) -> Value {
         let mut mapa = Map::new();
         mapa.insert("nazwa".to_owned(), Value::String(self.nazwa.clone()));
         mapa.insert(
@@ -233,7 +233,7 @@ pub struct Podagent {
 }
 
 impl Podagent {
-    pub fn nowy(nazwa: String, sciezka: String) -> Self {
+    pub(crate) fn nowy(nazwa: String, sciezka: String) -> Self {
         Podagent {
             nazwa,
             sciezka,
@@ -303,7 +303,7 @@ impl Podagent {
     }
 
     /// Jeden wpis transkryptu (pełna linia, bez `\n`) do stanu i do końców biegów.
-    pub fn linia(&mut self, ln: &[u8], ruch: f64) {
+    pub(crate) fn linia(&mut self, ln: &[u8], ruch: f64) {
         let pracowal = self.stan.as_deref() == Some("pracuje");
         let po_koncu = self.po_koncu;
         self.wpis(ln, ruch);
@@ -585,14 +585,14 @@ impl Podagent {
         true
     }
 
-    pub fn ustaw_model(&mut self, ln: &[u8]) {
+    pub(crate) fn ustaw_model(&mut self, ln: &[u8]) {
         let tyl = if ln.len() > TYL { &ln[ln.len() - TYL..] } else { ln };
         if let Some(m) = szukaj_pola(tyl, b"\"model\":", Some(80), dozwolone_model, false) {
             self.model = String::from_utf8_lossy(m).into_owned();
         }
     }
 
-    pub fn pracuje(&mut self, faza: &str, narzedzie: Option<String>) {
+    pub(crate) fn pracuje(&mut self, faza: &str, narzedzie: Option<String>) {
         self.stan = Some("pracuje".to_string());
         self.faza = faza.to_string();
         self.koniec = None;
@@ -602,14 +602,14 @@ impl Podagent {
         }
     }
 
-    pub fn koniec(&mut self, stan: &str, kiedy: Option<f64>) {
+    pub(crate) fn koniec(&mut self, stan: &str, kiedy: Option<f64>) {
         self.stan = Some(stan.to_string());
         self.faza.clear();
         self.koniec = kiedy;
         self.po_koncu = true;
     }
 
-    pub fn widok(&self) -> Widok {
+    pub(crate) fn widok(&self) -> Widok {
         let od = opcjonalne_round(self.dalsze.map(|d| d.od).or(self.od));
         let koniec = opcjonalne_round(self.koniec);
         let model = if self.model.is_empty() {
@@ -654,7 +654,7 @@ fn opcjonalne_round(v: Option<f64>) -> Option<f64> {
 }
 
 /// Pełne linie z kawałka i liczba bajtów do nich (z `\n`); `z_przodu` = kawałek zaczyna się w środku linii.
-pub fn linie(dane: &[u8], z_przodu: bool) -> (Vec<Vec<u8>>, usize) {
+pub(crate) fn linie(dane: &[u8], z_przodu: bool) -> (Vec<Vec<u8>>, usize) {
     let Some(koniec) = dane.iter().rposition(|&b| b == b'\n') else {
         return (Vec::new(), 0);
     };
@@ -675,7 +675,7 @@ pub fn linie(dane: &[u8], z_przodu: bool) -> (Vec<Vec<u8>>, usize) {
 }
 
 /// Czas z wpisu omp (ISO 8601 z `Z` albo strefą; czas naiwny jako UTC).
-pub fn epoka(surowy: &[u8]) -> Option<f64> {
+pub(crate) fn epoka(surowy: &[u8]) -> Option<f64> {
     let tekst = std::str::from_utf8(surowy).ok()?;
     let czas = match DateTime::parse_from_rfc3339(tekst) {
         Ok(czas) => czas,
@@ -1161,7 +1161,7 @@ pub struct Inotify {
 
 impl Inotify {
     #[cfg(target_os = "linux")]
-    pub fn nowy(katalog: &str) -> Result<Self, Blad> {
+    pub(crate) fn nowy(katalog: &str) -> Result<Self, Blad> {
         // SAFETY: wywołanie systemowe inotify_init1 bez wskaźników.
         let fd = unsafe { libc::inotify_init1(libc::O_NONBLOCK | libc::O_CLOEXEC) };
         if fd < 0 {
@@ -1193,12 +1193,12 @@ impl Inotify {
     }
 
     #[cfg(not(target_os = "linux"))]
-    pub fn nowy(_katalog: &str) -> Result<Self, Blad> {
+    pub(crate) fn nowy(_katalog: &str) -> Result<Self, Blad> {
         Err(Blad::komunikat(Rodzaj::BrakAtrybutu, "inotify_init1"))
     }
 
     #[cfg(target_os = "linux")]
-    pub fn czytaj(&mut self) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>, String) {
+    pub(crate) fn czytaj(&mut self) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>, String) {
         let mut zm = BTreeSet::new();
         let mut nowe = BTreeSet::new();
         let mut usun = BTreeSet::new();
@@ -1255,7 +1255,7 @@ impl Inotify {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn zamknij(&mut self) {
+    pub(crate) fn zamknij(&mut self) {
         if self.fd >= 0 {
             // SAFETY: fd jest otwartym deskryptorem inotify.
             unsafe { libc::close(self.fd) };
@@ -1264,12 +1264,12 @@ impl Inotify {
     }
 
     #[cfg(not(target_os = "linux"))]
-    pub fn czytaj(&mut self) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>, String) {
+    pub(crate) fn czytaj(&mut self) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>, String) {
         (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), "koniec".to_string())
     }
 
     #[cfg(not(target_os = "linux"))]
-    pub fn zamknij(&mut self) {
+    pub(crate) fn zamknij(&mut self) {
         self.fd = -1;
     }
 }
@@ -1304,7 +1304,7 @@ pub struct Katalog {
 }
 
 impl Katalog {
-    pub fn nowy(katalog: String, proc: Option<PathBuf>, inotify: bool) -> Self {
+    pub(crate) fn nowy(katalog: String, proc: Option<PathBuf>, inotify: bool) -> Self {
         Katalog {
             katalog,
             proc: proc.filter(|p| p.is_dir()),
@@ -1327,7 +1327,7 @@ impl Katalog {
     }
 
     /// Podagenci sesji, której końce biegów po `od` trafiają do rozmowy.
-    pub fn z_koncami(katalog: String, proc: Option<PathBuf>, inotify: bool, od: f64) -> Self {
+    pub(crate) fn z_koncami(katalog: String, proc: Option<PathBuf>, inotify: bool, od: f64) -> Self {
         let mut k = Self::nowy(katalog, proc, inotify);
         k.konce_od = od;
         k
@@ -1340,7 +1340,7 @@ impl Katalog {
     }
 
     /// Nowe końce biegów bezpośrednich podagentów.
-    pub fn wez_konce(&mut self, teraz: f64) -> Vec<KoniecPracy> {
+    pub(crate) fn wez_konce(&mut self, teraz: f64) -> Vec<KoniecPracy> {
         let sesja = self.katalog.rsplit(['/', '\\']).next().unwrap_or("");
         let mut out = Vec::new();
         for (nazwa, uchwyt) in &self.podagenci {
@@ -1410,15 +1410,15 @@ impl Katalog {
         }
     }
 
-    pub fn tryb(&self) -> &'static str {
+    pub(crate) fn tryb(&self) -> &'static str {
         if self.in_.is_some() { "inotify" } else { "stat" }
     }
 
-    pub fn lista(&self) -> &[Widok] {
+    pub(crate) fn lista(&self) -> &[Widok] {
         &self.lista
     }
 
-    pub fn zamknij(&mut self) {
+    pub(crate) fn zamknij(&mut self) {
         if let Some(i) = self.in_.take() {
             zablokuj(&i).zamknij();
         }
@@ -1472,7 +1472,7 @@ impl Katalog {
         };
         sprawdz_jednego(&p, &mut self.gorace, &mut self.zimne)
     }
-    pub fn tik(&mut self, teraz: f64) -> bool {
+    pub(crate) fn tik(&mut self, teraz: f64) -> bool {
         let zmiana = if self.in_.is_some() {
             self.zdarzenia(teraz)
         } else {
@@ -1486,7 +1486,7 @@ impl Katalog {
         self.ustaw_liste(teraz)
     }
 
-    pub fn zdarzenia(&mut self, teraz: f64) -> bool {
+    pub(crate) fn zdarzenia(&mut self, teraz: f64) -> bool {
         let (mut zm, nowe, usun, tryb) = match self.in_.as_ref() {
             Some(i) => zablokuj(i).czytaj(),
             None => return self.odpytaj(teraz),
@@ -1523,7 +1523,7 @@ impl Katalog {
         zmiana
     }
 
-    pub fn wszystkie(&mut self, teraz: f64) -> bool {
+    pub(crate) fn wszystkie(&mut self, teraz: f64) -> bool {
         let nazwy: Vec<String> = self.podagenci.iter().map(|(n, _)| n.clone()).collect();
         let mut zmiana = false;
         for n in nazwy {
@@ -1532,7 +1532,7 @@ impl Katalog {
         zmiana
     }
 
-    pub fn odpytaj(&mut self, teraz: f64) -> bool {
+    pub(crate) fn odpytaj(&mut self, teraz: f64) -> bool {
         let mt = match stat_mtime_ns(&self.katalog) {
             Ok(mt) => mt,
             Err(_) => {
@@ -1597,7 +1597,7 @@ impl Katalog {
         zmiana
     }
 
-    pub fn przeglad(&mut self, teraz: f64) -> bool {
+    pub(crate) fn przeglad(&mut self, teraz: f64) -> bool {
         let Some(wejsciowe) = nazwy_katalogu(&self.katalog) else {
             return false;
         };
@@ -1651,7 +1651,7 @@ impl Katalog {
         zmiana
     }
 
-    pub fn ochlodz(&mut self, teraz: f64) {
+    pub(crate) fn ochlodz(&mut self, teraz: f64) {
         let do_przeniesienia: Vec<String> = self
             .gorace
             .iter()
@@ -1673,7 +1673,7 @@ impl Katalog {
 
     /// Podagent bez procesu nie dopisze już nic do transkryptu. Proces sesji trzyma transkrypty otwarte: jego koniec
     /// widać od razu, a gdy nie jest znany, po ciszy.
-    pub fn martwi(&mut self, teraz: f64) -> bool {
+    pub(crate) fn martwi(&mut self, teraz: f64) -> bool {
         let proces_padl = match (&self.proc, self.pid) {
             (Some(proc), Some(pid)) => !proc.join(pid.to_string()).exists(),
             _ => false,
@@ -1729,7 +1729,7 @@ impl Katalog {
         zmiana
     }
 
-    pub fn fd(&self, pid: &str, sciezki: &BTreeSet<String>) -> BTreeSet<String> {
+    pub(crate) fn fd(&self, pid: &str, sciezki: &BTreeSet<String>) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         let Some(proc_dir) = &self.proc else {
             return out;
@@ -1751,7 +1751,7 @@ impl Katalog {
     }
 
     /// Transkrypty otwarte przez jakiś proces. Jądro podaje prawdziwą ścieżkę, a katalog sesji może być dowiązaniem.
-    pub fn trzymane(&mut self, sciezki: &BTreeSet<String>) -> BTreeSet<String> {
+    pub(crate) fn trzymane(&mut self, sciezki: &BTreeSet<String>) -> BTreeSet<String> {
         let prawdziwa =
             |s: &String| fs::canonicalize(s).map_or_else(|_| s.clone(), |p| p.to_string_lossy().into_owned());
         let otwarte = self.otwarte(&sciezki.iter().map(prawdziwa).collect());
@@ -1796,7 +1796,7 @@ impl Katalog {
         out
     }
 
-    pub fn ustaw_liste(&mut self, teraz: f64) -> bool {
+    pub(crate) fn ustaw_liste(&mut self, teraz: f64) -> bool {
         let mut lista = Vec::new();
         let mut wygasa: Option<f64> = None;
         let gorace = self.gorace.clone();
@@ -1983,7 +1983,7 @@ impl Czujnik {
         Ok(zdarzenia)
     }
 
-    pub fn katalog_sesji<O: OtoczenieCzujnika>(
+    pub(crate) fn katalog_sesji<O: OtoczenieCzujnika>(
         &mut self,
         klucz: &str,
         syg: Option<SygKatalogu>,
@@ -2152,7 +2152,7 @@ impl Czujnik {
         self.prace.get(klucz)?.zrodlo(id)
     }
 
-    pub fn nadaj(&mut self, klucz: &str, lista: Vec<Value>, teraz: f64) -> Option<Zdarzenie> {
+    pub(crate) fn nadaj(&mut self, klucz: &str, lista: Vec<Value>, teraz: f64) -> Option<Zdarzenie> {
         let stary = self.stan.get(klucz).cloned();
         self.stan.insert(
             klucz.to_string(),

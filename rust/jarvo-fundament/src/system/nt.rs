@@ -2,10 +2,10 @@
 //! Separatorami są wyłącznie znaki ASCII, więc cięcie bajtów nie psuje znaków spoza ASCII. Testy na każdym systemie.
 
 /// Separator ścieżki.
-pub const SEP: u8 = b'\\';
+pub(crate) const SEP: u8 = b'\\';
 
 /// Czy bajt jest separatorem ścieżki (`\` albo `/`).
-pub fn jest_sep(b: u8) -> bool {
+pub(crate) fn jest_sep(b: u8) -> bool {
     b == b'\\' || b == b'/'
 }
 
@@ -14,7 +14,7 @@ fn znajdz_sep(p: &[u8], od: usize) -> Option<usize> {
 }
 
 /// `ntpath.splitroot`: (dysk, korzeń, reszta).
-pub fn splitroot(p: &[u8]) -> (&[u8], &[u8], &[u8]) {
+pub(crate) fn splitroot(p: &[u8]) -> (&[u8], &[u8], &[u8]) {
     let pusty = &p[..0];
     if p.first().is_some_and(|&b| jest_sep(b)) {
         if p.get(1).is_some_and(|&b| jest_sep(b)) {
@@ -53,7 +53,7 @@ pub fn isabs(p: &[u8]) -> bool {
 }
 
 /// `os.path.normpath`.
-pub fn normpath(p: &[u8]) -> Vec<u8> {
+pub(crate) fn normpath(p: &[u8]) -> Vec<u8> {
     let p: Vec<u8> = p.iter().map(|&b| if b == b'/' { SEP } else { b }).collect();
     let (dysk, korzen, reszta) = splitroot(&p);
     let mut czesci: Vec<&[u8]> = reszta.split(|&b| b == SEP).collect();
@@ -81,7 +81,7 @@ pub fn normpath(p: &[u8]) -> Vec<u8> {
 }
 
 /// `os.path.join(a, b)`.
-pub fn join(a: &[u8], b: &[u8]) -> Vec<u8> {
+pub(crate) fn join(a: &[u8], b: &[u8]) -> Vec<u8> {
     let (dysk_a, korzen_a, sciezka_a) = splitroot(a);
     let (dysk_b, korzen_b, sciezka_b) = splitroot(b);
     if !korzen_b.is_empty() {
@@ -121,7 +121,7 @@ fn zloz(dysk: &[u8], korzen: &[u8], sciezka: &[u8]) -> Vec<u8> {
 }
 
 /// `os.path.split`: (głowa bez końcowych separatorów, ostatni element).
-pub fn split(p: &[u8]) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn split(p: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let (dysk, korzen, reszta) = splitroot(p);
     let i = reszta.iter().rposition(|&b| jest_sep(b)).map_or(0, |i| i + 1);
     let (glowa, ogon) = reszta.split_at(i);
@@ -130,7 +130,7 @@ pub fn split(p: &[u8]) -> (Vec<u8>, Vec<u8>) {
 }
 
 /// `str(PureWindowsPath(p))`.
-pub fn pathlib(p: &[u8]) -> Vec<u8> {
+pub(crate) fn pathlib(p: &[u8]) -> Vec<u8> {
     if p.is_empty() {
         return b".".to_vec();
     }
@@ -164,7 +164,7 @@ pub fn pathlib(p: &[u8]) -> Vec<u8> {
 
 /// `os.path.expanduser` przy danych zmiennych `USERPROFILE`, `HOMEPATH`, `HOMEDRIVE` i `USERNAME`
 /// (`None`: zmiennej nie ma).
-pub fn expanduser(p: &[u8], zmienna: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<u8> {
+pub(crate) fn expanduser(p: &[u8], zmienna: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<u8> {
     if p.first() != Some(&b'~') {
         return p.to_vec();
     }
@@ -188,7 +188,7 @@ pub fn expanduser(p: &[u8], zmienna: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<u8
 }
 
 /// `Path(p).absolute()` przy danym katalogu bieżącym i katalogu bieżącym dysku (`os.path.abspath(dysk)`).
-pub fn absolute(p: &[u8], biezacy: &[u8], biezacy_dysku: impl Fn(&[u8]) -> Vec<u8>) -> Vec<u8> {
+pub(crate) fn absolute(p: &[u8], biezacy: &[u8], biezacy_dysku: impl Fn(&[u8]) -> Vec<u8>) -> Vec<u8> {
     let p = pathlib(p);
     if isabs(&p) {
         return p;

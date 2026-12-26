@@ -88,7 +88,7 @@ impl Drop for PrzechwycenieCtrlC {
 
 /// Przechwytuje Ctrl+C na czas życia strażnika: `SIGINT` (POSIX) albo `CTRL_C_EVENT` (Windows) przerywa
 /// `ot.czekaj` błędem `Przerwanie::Przerwane`; po `drop` wraca poprzedni handler.
-pub fn przechwyc_ctrl_c() -> Result<impl Drop, Blad> {
+pub(crate) fn przechwyc_ctrl_c() -> Result<impl Drop, Blad> {
     PRZERWANO.store(false, Ordering::SeqCst);
     #[cfg(unix)]
     {

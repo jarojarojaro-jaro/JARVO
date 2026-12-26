@@ -6,7 +6,7 @@ use crate::sources::{wypisz_blad, wypisz_stderr, wypisz_stdout};
 use jarvo_narzedzia::profiles_fakty as rdzen;
 
 /// Uruchamia `jarvo skrypt fakty` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let rejestr_env = std::env::var("JARVO_REJESTR_ZRODEL").ok();
     match rdzen::main("jarvo skrypt fakty", argv, rejestr_env.as_deref()) {
         Ok(rdzen::WynikMain::Kod { kod, wyjscie }) => {

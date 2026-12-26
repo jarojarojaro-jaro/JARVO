@@ -17,10 +17,10 @@ use jarvo_fundament::wspolne::{
 use crate::srodowisko::narzedzia_stanu;
 
 /// Narzędzie z manifestu z biblioteką arm64, instalowane tylko na Windows arm64.
-pub const WINDOWS_ARM64: &str = "onnxruntime-windows-arm64";
+pub(crate) const WINDOWS_ARM64: &str = "onnxruntime-windows-arm64";
 
 /// Biblioteka i dodatkowe katalogi, w których Windows szuka jej zależności.
-pub type Kandydat = (PathBuf, Vec<PathBuf>);
+pub(crate) type Kandydat = (PathBuf, Vec<PathBuf>);
 
 fn z_narzedzia(spis: &Value) -> Option<PathBuf> {
     let katalog = spis.get(WINDOWS_ARM64)?.get("katalog")?.as_str()?;
@@ -29,7 +29,7 @@ fn z_narzedzia(spis: &Value) -> Option<PathBuf> {
 
 /// Biblioteki do wypróbowania po kolei. Gdy któryś ze `spisy` (narzedzia.json) ma narzędzie z biblioteką arm64, to
 /// tylko ona: biblioteki x64 z `venvy` nie załadują się do programu arm64.
-pub fn biblioteki(spisy: &[Value], venvy: &[PathBuf]) -> Vec<Kandydat> {
+pub(crate) fn biblioteki(spisy: &[Value], venvy: &[PathBuf]) -> Vec<Kandydat> {
     if let Some(biblioteka) = spisy.iter().find_map(z_narzedzia) {
         return vec![(biblioteka, Vec::new())];
     }

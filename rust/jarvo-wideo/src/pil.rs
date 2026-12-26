@@ -144,21 +144,18 @@ mod natywne {
     // ---------------------------------------------------------------- FreeType
 
     #[repr(C)]
-    #[allow(dead_code)]
     struct FtVector {
         x: c_long,
         y: c_long,
     }
 
     #[repr(C)]
-    #[allow(dead_code)]
     struct FtGeneric {
         data: *mut c_void,
         finalizer: *mut c_void,
     }
 
     #[repr(C)]
-    #[allow(dead_code)]
     struct FtBbox {
         x_min: c_long,
         y_min: c_long,
@@ -167,7 +164,6 @@ mod natywne {
     }
 
     #[repr(C)]
-    #[allow(dead_code)]
     struct FtGlyphMetrics {
         width: c_long,
         height: c_long,
@@ -180,7 +176,6 @@ mod natywne {
     }
 
     #[repr(C)]
-    #[allow(dead_code)]
     struct FtBitmap {
         rows: c_uint,
         width: c_uint,
@@ -193,7 +188,6 @@ mod natywne {
     }
 
     #[repr(C)]
-    #[allow(dead_code)]
     struct FtGlyphSlot {
         library: *mut c_void,
         face: *mut c_void,
@@ -211,7 +205,6 @@ mod natywne {
     }
 
     #[repr(C)]
-    #[allow(dead_code)]
     struct FtFace {
         num_faces: c_long,
         face_index: c_long,

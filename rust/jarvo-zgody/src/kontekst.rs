@@ -1,7 +1,7 @@
 //! Kontekst zgód: zmienne startu, łącznik z Hermesem (cienki styk Pythona), tryby i maskowanie.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 282-598 oraz 4867-4975, plus `here` i `redaguj`.
 
-pub use crate::powloka::{DOMYSLNY_TRYB, NAZWA, OPISY_TRYBOW, SMART_LIMIT_S, TRYBY, ZMIENNA_FOLDERU, ZMIENNA_TRYBU};
+pub(crate) use crate::powloka::{DOMYSLNY_TRYB, NAZWA, OPISY_TRYBOW, SMART_LIMIT_S, TRYBY, ZMIENNA_FOLDERU, ZMIENNA_TRYBU};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io;
@@ -16,11 +16,11 @@ use unicode_normalization::{UnicodeNormalization, char::canonical_combining_clas
 use jarvo_fundament::sciezka::{tekst_sciezki, zlacz_wiele};
 use jarvo_fundament::system;
 
-pub use crate::wywolaj;
+pub(crate) use crate::wywolaj;
 
 // ------------------------------------------------------------------------------------------------ stałe
 
-pub const NIECZYTELNE_HERMESA: [&str; 2] = [
+pub(crate) const NIECZYTELNE_HERMESA: [&str; 2] = [
     "command parser limit exceeded",
     "command parser limit or malformed executable payload",
 ];
@@ -37,7 +37,7 @@ static STAN_CACHE: LazyLock<PamiecStanu> = LazyLock::new(|| Mutex::new(HashMap::
 // ------------------------------------------------------------------------------------------------ zmienne startu
 
 /// Zmienne trybu czytamy raz, przy rejestracji wtyczki (jak Hermes HERMES_YOLO_MODE, approval.py:43-45).
-pub fn zamroz(env: &Value) -> HashMap<String, String> {
+pub(crate) fn zamroz(env: &Value) -> HashMap<String, String> {
     let wartosc = |nazwa: &str| -> String {
         if env.is_null() {
             return std::env::var(nazwa).unwrap_or_default();
@@ -56,7 +56,7 @@ pub fn zamroz(env: &Value) -> HashMap<String, String> {
     start
 }
 
-pub fn start(klucz: &str) -> String {
+pub(crate) fn start(klucz: &str) -> String {
     {
         let g = START.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(mapa) = g.as_ref() {
@@ -67,12 +67,12 @@ pub fn start(klucz: &str) -> String {
     mapa.get(klucz).cloned().unwrap_or_default()
 }
 
-pub fn prawda(v: &str) -> bool {
+pub(crate) fn prawda(v: &str) -> bool {
     let s = system::py_strip(v).to_lowercase();
     matches!(s.as_str(), "1" | "true" | "yes" | "on")
 }
 
-pub fn norm_tryb(v: &str) -> Option<String> {
+pub(crate) fn norm_tryb(v: &str) -> Option<String> {
     let niski = system::py_strip(v).to_lowercase();
     let s: String = niski
         .as_str()
@@ -120,7 +120,7 @@ fn jako_opcja_tekstu(v: &Value) -> Option<String> {
     }
 }
 
-pub fn hermes_home() -> PathBuf {
+pub(crate) fn hermes_home() -> PathBuf {
     let w = wywolaj("hermes_home", json!([]));
     let s = jako_tekst(&w);
     if !s.is_empty() {
@@ -137,7 +137,7 @@ pub fn hermes_home() -> PathBuf {
     zlacz_wiele(&dom, &[".hermes"])
 }
 
-pub fn env_sesji(nazwa: &str) -> String {
+pub(crate) fn env_sesji(nazwa: &str) -> String {
     let w = wywolaj("env_sesji", json!([nazwa]));
     if w.is_null() {
         std::env::var(nazwa).unwrap_or_default()
@@ -146,7 +146,7 @@ pub fn env_sesji(nazwa: &str) -> String {
     }
 }
 
-pub fn podagent() -> bool {
+pub(crate) fn podagent() -> bool {
     let w = wywolaj("podagent", json!([]));
     if w.is_null() {
         let raw = std::env::var("HERMES_DELEGATED_CHILD_CONTEXT").unwrap_or_default();
@@ -156,12 +156,12 @@ pub fn podagent() -> bool {
     }
 }
 
-pub fn ktos_odpowie() -> bool {
+pub(crate) fn ktos_odpowie() -> bool {
     let w = wywolaj("ktos_odpowie", json!([]));
     if w.is_null() { true } else { jako_bool(&w) }
 }
 
-pub fn yolo() -> bool {
+pub(crate) fn yolo() -> bool {
     let w = wywolaj("yolo", json!([]));
     if w.is_null() {
         prawda(&start("yolo"))
@@ -170,32 +170,32 @@ pub fn yolo() -> bool {
     }
 }
 
-pub fn hermes_niebezpieczne(polecenie: &str) -> bool {
+pub(crate) fn hermes_niebezpieczne(polecenie: &str) -> bool {
     let w = wywolaj("hermes_niebezpieczne", json!([polecenie]));
     !w.is_null() && jako_bool(&w)
 }
 
-pub fn hermes_dozwolone_na_stale(polecenie: &str) -> bool {
+pub(crate) fn hermes_dozwolone_na_stale(polecenie: &str) -> bool {
     let w = wywolaj("hermes_dozwolone_na_stale", json!([polecenie]));
     !w.is_null() && jako_bool(&w)
 }
 
-pub fn hermes_pyta_o_instrukcje(sciezka: &str, task_id: &str) -> bool {
+pub(crate) fn hermes_pyta_o_instrukcje(sciezka: &str, task_id: &str) -> bool {
     let w = wywolaj("hermes_pyta_o_instrukcje", json!([sciezka, task_id]));
     !w.is_null() && jako_bool(&w)
 }
 
-pub fn hermes_odmowi_zapisu(sciezka: &str) -> bool {
+pub(crate) fn hermes_odmowi_zapisu(sciezka: &str) -> bool {
     let w = wywolaj("hermes_odmowi_zapisu", json!([sciezka]));
     !w.is_null() && jako_bool(&w)
 }
 
-pub fn hermes_pyta_o_zapis(sciezka: &str) -> bool {
+pub(crate) fn hermes_pyta_o_zapis(sciezka: &str) -> bool {
     let w = wywolaj("hermes_pyta_o_zapis", json!([sciezka]));
     !w.is_null() && jako_bool(&w)
 }
 
-pub fn hermes_pyta_o_kod() -> bool {
+pub(crate) fn hermes_pyta_o_kod() -> bool {
     let w = wywolaj("hermes_pyta_o_kod", json!([]));
     if w.is_null() {
         let raw = std::env::var("HERMES_EXEC_ASK").unwrap_or_default();
@@ -206,16 +206,16 @@ pub fn hermes_pyta_o_kod() -> bool {
 }
 
 /// Opis narzędzia z rejestru Hermesa; bez wpisu pusty.
-pub fn opis_narzedzia(nazwa: &str) -> String {
+pub(crate) fn opis_narzedzia(nazwa: &str) -> String {
     jako_tekst(&wywolaj("opis_narzedzia", json!([nazwa])))
 }
 
-pub fn hermes_nieczytelne(polecenie: &str) -> bool {
+pub(crate) fn hermes_nieczytelne(polecenie: &str) -> bool {
     let w = wywolaj("hermes_nieczytelne", json!([polecenie]));
     !w.is_null() && jako_bool(&w)
 }
 
-pub fn hermes_zapyta(narzedzie: &str, tresc: &str) -> Option<(String, String, String)> {
+pub(crate) fn hermes_zapyta(narzedzie: &str, tresc: &str) -> Option<(String, String, String)> {
     let w = wywolaj("hermes_zapyta", json!([narzedzie, tresc]));
     match w {
         Value::Null => None,
@@ -224,7 +224,7 @@ pub fn hermes_zapyta(narzedzie: &str, tresc: &str) -> Option<(String, String, St
     }
 }
 
-pub fn smart_werdykt(tresc: &str, opis: &str, klucz: &str, sesja: &str) -> String {
+pub(crate) fn smart_werdykt(tresc: &str, opis: &str, klucz: &str, sesja: &str) -> String {
     let w = wywolaj("smart_werdykt", json!([tresc, opis, klucz, sesja]));
     match w {
         Value::Null => "brak".to_owned(),
@@ -233,11 +233,11 @@ pub fn smart_werdykt(tresc: &str, opis: &str, klucz: &str, sesja: &str) -> Strin
     }
 }
 
-pub fn hermes_przepusc(sesja: &str, klucz: &str) {
+pub(crate) fn hermes_przepusc(sesja: &str, klucz: &str) {
     let _ = wywolaj("hermes_przepusc", json!([sesja, klucz]));
 }
 
-pub fn terminal_cwd() -> String {
+pub(crate) fn terminal_cwd() -> String {
     let w = wywolaj("terminal_cwd", json!([]));
     if w.is_null() {
         let raw = std::env::var("TERMINAL_CWD").unwrap_or_default();
@@ -247,11 +247,11 @@ pub fn terminal_cwd() -> String {
     }
 }
 
-pub fn baza(task_id: &str) -> Option<String> {
+pub(crate) fn baza(task_id: &str) -> Option<String> {
     jako_opcja_tekstu(&wywolaj("baza", json!([task_id])))
 }
 
-pub fn dom() -> String {
+pub(crate) fn dom() -> String {
     let w = wywolaj("dom", json!([]));
     let s = jako_tekst(&w);
     if !s.is_empty() {
@@ -262,12 +262,12 @@ pub fn dom() -> String {
         .unwrap_or_else(|_| "~".to_owned())
 }
 
-pub fn plik_konfigu() -> Option<String> {
+pub(crate) fn plik_konfigu() -> Option<String> {
     jako_opcja_tekstu(&wywolaj("plik_konfigu", json!([])))
 }
 
 /// Katalog pliku wtyczki (`_HERE` z Pythona); styk Pythona zwraca `str(Path(__file__).resolve().parent)`.
-pub fn here() -> PathBuf {
+pub(crate) fn here() -> PathBuf {
     match wywolaj("here", json!([])) {
         Value::String(s) => system::pathlib(OsStr::new(&s)),
         _ => panic!("kontekst::here: styk Pythona nie podał katalogu wtyczki"),
@@ -301,7 +301,7 @@ static MASKA_7: LazyLock<FancyRegex> =
     LazyLock::new(|| FancyRegex::new(r"(?<![\w/\\.-])[A-Za-z0-9_+=-]{40,}(?![\w/\\.-])").expect("wzór maski 7"));
 
 /// Redakcja Hermesa (`redact_sensitive_text(t, force=True)`), ze stratą tylko przy błędzie: zostaje tekst wejściowy.
-pub fn redaguj(tekst: &str) -> String {
+pub(crate) fn redaguj(tekst: &str) -> String {
     let w = wywolaj("redaguj", json!([tekst]));
     match w {
         Value::Null => tekst.to_owned(),
@@ -310,7 +310,7 @@ pub fn redaguj(tekst: &str) -> String {
     }
 }
 
-pub fn maskuj(tekst: &str) -> String {
+pub(crate) fn maskuj(tekst: &str) -> String {
     let mut t = redaguj(tekst);
     t = MASKA_1
         .replace_all(&t, |c: &Captures<'_, str>| {
@@ -353,7 +353,7 @@ pub fn maskuj(tekst: &str) -> String {
 
 // ------------------------------------------------------------------------------------------------ tryb i /tryb
 
-pub fn sciezka_stanu(home: Option<&Path>) -> PathBuf {
+pub(crate) fn sciezka_stanu(home: Option<&Path>) -> PathBuf {
     let baza = match home {
         Some(h) => system::pathlib(h.as_os_str()),
         None => hermes_home(),
@@ -379,7 +379,7 @@ fn mtime_ns(meta: &std::fs::Metadata) -> i128 {
     }
 }
 
-pub fn tryb_z_pliku(home: &Path) -> Option<String> {
+pub(crate) fn tryb_z_pliku(home: &Path) -> Option<String> {
     let p = sciezka_stanu(Some(home));
     let meta = match std::fs::metadata(&p) {
         Ok(m) => m,
@@ -445,7 +445,7 @@ fn nazwa_wyjatku_io(e: &io::Error) -> &'static str {
 
 // Windows: zdejmuje atrybut tylko do odczytu po kopii; gałąź unix ustawia tryb przez PermissionsExt.
 #[allow(clippy::permissions_set_readonly_false)]
-pub fn zapisz_tryb(home: &Path, tryb: &str) -> io::Result<PathBuf> {
+pub(crate) fn zapisz_tryb(home: &Path, tryb: &str) -> io::Result<PathBuf> {
     let p = sciezka_stanu(Some(home));
     if let Some(rodzic) = p.parent() {
         std::fs::create_dir_all(rodzic)?;
@@ -491,7 +491,7 @@ pub fn zapisz_tryb(home: &Path, tryb: &str) -> io::Result<PathBuf> {
     Ok(p)
 }
 
-pub fn tryb_zgod(home: Option<&Path>) -> (String, String) {
+pub(crate) fn tryb_zgod(home: Option<&Path>) -> (String, String) {
     let home = match home {
         Some(h) => system::pathlib(h.as_os_str()),
         None => hermes_home(),
@@ -516,7 +516,7 @@ pub fn tryb_zgod(home: Option<&Path>) -> (String, String) {
     (DOMYSLNY_TRYB.to_owned(), "domyślny".to_owned())
 }
 
-pub fn opis_stanu(home: &Path) -> String {
+pub(crate) fn opis_stanu(home: &Path) -> String {
     let (tryb, zrodlo) = tryb_zgod(Some(home));
     let yolo_wl = yolo();
     let folder = crate::sciezki::folder_projektu(None);
@@ -579,7 +579,7 @@ fn polecenie_tryb_wew(raw_args: &str) -> io::Result<String> {
     Ok("Użycie: /tryb [auto|projekt|pytaj|pelny]. Bez argumentu pokazuję bieżący tryb.".to_owned())
 }
 
-pub fn polecenie_tryb(raw_args: &str) -> String {
+pub(crate) fn polecenie_tryb(raw_args: &str) -> String {
     match polecenie_tryb_wew(raw_args) {
         Ok(odp) => odp,
         Err(e) => {

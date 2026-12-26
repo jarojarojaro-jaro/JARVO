@@ -31,15 +31,15 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_fundament::{KROK_PRZERWANIA, sen_z_przerwaniem, sprawdz_przerwanie, sqlite};
 
-pub const DZIEN: i64 = 86400;
-pub const CISZA_MIN_DOMYSLNA: i64 = 60;
-pub const AWARIE: [&str; 5] = ["crashed", "timed_out", "spawn_failed", "reclaimed", "gave_up"];
-pub const BRAKI_DNI: i64 = 30;
-pub const BRAKI_ILE: usize = 5;
-pub const START_PRACOWNIKA_S: i64 = 120;
+pub(crate) const DZIEN: i64 = 86400;
+pub(crate) const CISZA_MIN_DOMYSLNA: i64 = 60;
+pub(crate) const AWARIE: [&str; 5] = ["crashed", "timed_out", "spawn_failed", "reclaimed", "gave_up"];
+pub(crate) const BRAKI_DNI: i64 = 30;
+pub(crate) const BRAKI_ILE: usize = 5;
+pub(crate) const START_PRACOWNIKA_S: i64 = 120;
 
 /// Opis CLI: dokładnie dawny docstring modułu `jarvo skrypt liczby`, używany w `--help`.
-pub const OPIS_CLI: &str = r#"Liczby floty bez modelu (0 tokenów): jakość, eskalacje, awarie, cisza i tokeny z kanban.db i state.db.
+pub(crate) const OPIS_CLI: &str = r#"Liczby floty bez modelu (0 tokenów): jakość, eskalacje, awarie, cisza i tokeny z kanban.db i state.db.
 
     jarvo skrypt liczby [--dni 7] [--dane <katalog danych>] [--json]
 
@@ -58,7 +58,7 @@ pub trait Sciezki {
 
 /// Wartość SQL: parametr zapytania albo komórka wyniku.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Parametr {
+pub(crate) enum Parametr {
     Null,
     Tekst(String),
     Liczba(f64),
@@ -80,21 +80,21 @@ impl ToSql for Parametr {
 
 /// Parametry zapytania SQL: pozycyjne (`?`) albo nazwane (`:nazwa`).
 #[derive(Debug, Clone)]
-pub enum Parametry {
+pub(crate) enum Parametry {
     Pozycyjne(Vec<Parametr>),
     Nazwane(Vec<(String, Parametr)>),
 }
 
 /// Wynik zapytania SQL: nazwy kolumn i wiersze wartości w kolejności kolumn.
 #[derive(Debug, Clone, PartialEq)]
-pub struct WynikZapytania {
+pub(crate) struct WynikZapytania {
     pub kolumny: Vec<String>,
     pub wiersze: Vec<Vec<Parametr>>,
 }
 
 /// Błąd zapytania: błąd SQLite jest łapany w `policz`, inny (np. wyjątek Pythona z `conn.execute`) idzie dalej.
 #[derive(Debug)]
-pub enum BladZapytania<E> {
+pub(crate) enum BladZapytania<E> {
     Sqlite(rusqlite::Error),
     Inne(E),
 }
@@ -106,7 +106,7 @@ impl<E> From<rusqlite::Error> for BladZapytania<E> {
 }
 
 /// Źródło wierszy zapytania SQL: połączenie `rusqlite` albo `sqlite3.Connection` podany z Pythona.
-pub trait Zapytania<E> {
+pub(crate) trait Zapytania<E> {
     fn zapytanie(&mut self, sql: &str, parametry: &[Parametr]) -> Result<Vec<Value>, BladZapytania<E>>;
 }
 
@@ -246,7 +246,7 @@ fn z_ponowieniem<T>(
 }
 
 /// Połączenie SQLite tylko do odczytu (`_ro` w Pythonie): dowolne zapytania SQL, zapis odrzuca SQLite.
-pub struct PolaczenieRo {
+pub(crate) struct PolaczenieRo {
     conn: Mutex<Option<Connection>>,
 }
 
@@ -258,7 +258,7 @@ impl std::fmt::Debug for PolaczenieRo {
 
 impl PolaczenieRo {
     /// Wykonuje jedno zapytanie SQL z parametrami i zwraca nazwy kolumn oraz wiersze.
-    pub fn zapytanie(
+    pub(crate) fn zapytanie(
         &self,
         sql: &str,
         parametry: &Parametry,
@@ -309,14 +309,14 @@ impl PolaczenieRo {
     }
 
     /// Zamyka połączenie; kolejne wywołanie nic nie robi.
-    pub fn zamknij(&self) {
+    pub(crate) fn zamknij(&self) {
         let mut guard = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = guard.take();
     }
 }
 
 /// `_ro(path)`: połączenie SQLite tylko do odczytu albo `None`, gdy pliku nie ma.
-pub fn ro(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Option<PolaczenieRo>, Blad> {
+pub(crate) fn ro(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Option<PolaczenieRo>, Blad> {
     if !path.is_file() {
         return Ok(None);
     }
@@ -377,7 +377,7 @@ fn dodaj(mapa: &mut Map<String, Value>, klucz: &str, ile: i64) {
 }
 
 /// Zakończone karty → na wykonawcę: done, reviews, first_pass, changes_requested (rundy), with_changes (karty).
-pub fn jakosc(karty: &[Value], zdarzenia: &Map<String, Value>) -> Result<Value, Blad> {
+pub(crate) fn jakosc(karty: &[Value], zdarzenia: &Map<String, Value>) -> Result<Value, Blad> {
     let mut out = Map::new();
     for k in karty {
         let karta = obiekt(k)?;
@@ -447,7 +447,7 @@ fn wiersz_tekst(wiersz: &Value, kolumna: &str) -> String {
 }
 
 /// Wszystkie recenzje i poprawki tych kart, bez względu na wiek zdarzenia (nie tylko z okna).
-pub fn zdarzenia_jakosci<E, B: Zapytania<E>>(baza: &mut B, ids: &[String]) -> Result<Value, BladZapytania<E>> {
+pub(crate) fn zdarzenia_jakosci<E, B: Zapytania<E>>(baza: &mut B, ids: &[String]) -> Result<Value, BladZapytania<E>> {
     let mut grupy: Vec<(String, Vec<Value>)> = Vec::new();
     let mut indeksy: HashMap<String, usize> = HashMap::new();
     for part in ids.chunks(500) {
@@ -480,7 +480,7 @@ fn tekst_powodu(v: &Value) -> String {
 }
 
 /// Znane braki wykonawców z historii odesłań (`changes_requested.reason`, 30 dni, do 5 na agenta, od najnowszego).
-pub fn braki<E, B: Zapytania<E>>(baza: &mut B, teraz: f64) -> Result<Value, BladZapytania<E>> {
+pub(crate) fn braki<E, B: Zapytania<E>>(baza: &mut B, teraz: f64) -> Result<Value, BladZapytania<E>> {
     let sql = "SELECT task_id, kind, payload FROM task_events WHERE kind IN ('review_requested', \
                'changes_requested') AND created_at >= ? ORDER BY created_at, id";
     let od = teraz - (BRAKI_DNI as f64) * (DZIEN as f64);
@@ -743,7 +743,7 @@ impl StanKanbana {
 }
 
 /// Liczby floty: jakość, braki, eskalacje, awarie, cisza, tokeny i tokeny na kartę.
-pub fn policz(
+pub(crate) fn policz(
     dane: &Path,
     teraz: f64,
     dni: i64,
@@ -962,7 +962,7 @@ fn commit_z_wartosci(v: Option<&Value>) -> String {
 }
 
 /// Evals ze stagingu (`historia.jsonl`) → na agenta ostatni pełny przebieg i seria z n ostatnich pełnych przebiegów.
-pub fn evals(path: &Path, n: i64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
+pub(crate) fn evals(path: &Path, n: i64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
     sprawdz_przerwanie(przerwanie)?;
     let tekst = match przenosne::czytaj_tekst(path, Kodowanie::Utf8, 10) {
         Ok(tekst) => tekst,
@@ -1051,7 +1051,7 @@ pub fn evals(path: &Path, n: i64, przerwanie: &mut dyn FnMut() -> io::Result<()>
 }
 
 /// Domyślny katalog danych z sąsiedniego modułu `_sciezki`.
-pub fn dane_domyslne<S: Sciezki>(sciezki: &S) -> Result<PathBuf, Blad> {
+pub(crate) fn dane_domyslne<S: Sciezki>(sciezki: &S) -> Result<PathBuf, Blad> {
     sciezki.dane()
 }
 
@@ -1077,7 +1077,7 @@ fn dlugosc(v: &Value) -> usize {
 }
 
 /// Tekstowy opis liczb floty (linie dla właściciela); ostatnia linia wyjścia CLI to JSON.
-pub fn opis(w: &Value, cisza_min: i64) -> Result<Vec<String>, Blad> {
+pub(crate) fn opis(w: &Value, cisza_min: i64) -> Result<Vec<String>, Blad> {
     let w = obiekt(w)?;
     let z = obiekt(pole(w, "za_1_razem")?)?;
     let procent = pole(z, "procent")?;

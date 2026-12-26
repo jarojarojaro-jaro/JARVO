@@ -11,14 +11,14 @@ use jarvo_fundament::limit_czasu;
 use jarvo_fundament::system;
 use serde_json::{Value, json};
 
-pub const PORTY_ZAKAZANE: &[u16] = &[25];
-pub const MAKS_NAGLOWEK: usize = 64 << 10;
-pub const CZAS_NAGLOWKA: f64 = 30.0;
-pub const CZAS_POLACZENIA: f64 = 15.0;
-pub const CZAS_BEZCZYNNOSCI: f64 = 300.0;
+pub(crate) const PORTY_ZAKAZANE: &[u16] = &[25];
+pub(crate) const MAKS_NAGLOWEK: usize = 64 << 10;
+pub(crate) const CZAS_NAGLOWKA: f64 = 30.0;
+pub(crate) const CZAS_POLACZENIA: f64 = 15.0;
+pub(crate) const CZAS_BEZCZYNNOSCI: f64 = 300.0;
 
-pub const PANEL_HOSTY: &[&str] = &["127.0.0.1", "localhost"];
-pub const PANEL_GET: &[&str] = &[
+pub(crate) const PANEL_HOSTY: &[&str] = &["127.0.0.1", "localhost"];
+pub(crate) const PANEL_GET: &[&str] = &[
     "/jarvo",
     "/jarvo/",
     "/favicon.ico",
@@ -34,12 +34,12 @@ pub const PANEL_GET: &[&str] = &[
     "/api/plugins/jarvo-hq/file",
     "/api/plugins/jarvo-hq/site",
 ];
-pub const PANEL_EDYTOR: &[&str] = &[
+pub(crate) const PANEL_EDYTOR: &[&str] = &[
     "/api/plugins/jarvo-hq/edit/",
     "/api/plugins/jarvo-hq/upload",
     "/api/plugins/jarvo-hq/anim/",
 ];
-pub const PANEL_SAMOTEST: &[&str] = &[
+pub(crate) const PANEL_SAMOTEST: &[&str] = &[
     "/api/config",
     "/api/env",
     "/api/plugins/jarvo-hq/chat/",
@@ -47,7 +47,7 @@ pub const PANEL_SAMOTEST: &[&str] = &[
 ];
 
 /// Zakresy zawsze zakazane (z powodem po polsku); kolejność: pierwszy pasujący daje powód.
-pub const ZAKRESY: &[(&str, &str)] = &[
+pub(crate) const ZAKRESY: &[(&str, &str)] = &[
     ("127.0.0.0/8", "pętla zwrotna: ten komputer (panel i API Jarva)"),
     ("::1/128", "pętla zwrotna: ten komputer (panel i API Jarva)"),
     (
@@ -307,7 +307,7 @@ pub(crate) fn zablokuj<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Adresy interfejsów tego komputera (z nazwy hosta i trasy domyślnej): ich też przeglądarka nie dostaje,
 /// także gdy są publiczne (serwer z publicznym adresem).
-pub fn adresy_tego_komputera() -> HashSet<String> {
+pub(crate) fn adresy_tego_komputera() -> HashSet<String> {
     let mut wynik: HashSet<String> = HashSet::new();
     if let Some(host) = nazwa_hosta()
         && let Ok(adresy) = (host.as_str(), 0u16).to_socket_addrs()
@@ -358,7 +358,7 @@ fn nazwa_hosta() -> Option<String> {
 
 /// Decyzja o adresie docelowym. `wyjatki` (host, port) tylko dla testów na pętli zwrotnej.
 #[derive(Debug, Clone)]
-pub struct Filtr {
+pub(crate) struct Filtr {
     pub porty_zakazane: HashSet<u16>,
     pub wlasne: HashSet<String>,
     pub wyjatki: HashSet<(String, u16)>,
@@ -376,7 +376,7 @@ impl Default for Filtr {
 
 impl Filtr {
     /// `None`, gdy wolno; inaczej powód odmowy po polsku.
-    pub fn powod(&self, ip: &str, port: u16) -> Option<String> {
+    pub(crate) fn powod(&self, ip: &str, port: u16) -> Option<String> {
         if self.wyjatki.iter().any(|(host, p)| *p == port && host.as_str() == ip) {
             return None;
         }
@@ -434,12 +434,12 @@ struct StanStatystyk {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct Statystyki {
+pub(crate) struct Statystyki {
     stan: Arc<Mutex<StanStatystyk>>,
 }
 
 impl Statystyki {
-    pub fn blokada(&self, cel: &str, powod: &str) {
+    pub(crate) fn blokada(&self, cel: &str, powod: &str) {
         let mut stan = zablokuj(&self.stan);
         stan.zablokowane = stan.zablokowane.saturating_add(1);
         if stan.ostatnie.len() >= 50 {
@@ -449,20 +449,20 @@ impl Statystyki {
             .push_back((czas_epoch(), cel.to_owned(), powod.to_owned()));
     }
 
-    pub fn przepuszczono(&self) {
+    pub(crate) fn przepuszczono(&self) {
         let mut stan = zablokuj(&self.stan);
         stan.przepuszczone = stan.przepuszczone.saturating_add(1);
     }
 
-    pub fn zablokowane(&self) -> u64 {
+    pub(crate) fn zablokowane(&self) -> u64 {
         zablokuj(&self.stan).zablokowane
     }
 
-    pub fn ostatnie(&self) -> Vec<(f64, String, String)> {
+    pub(crate) fn ostatnie(&self) -> Vec<(f64, String, String)> {
         zablokuj(&self.stan).ostatnie.iter().cloned().collect()
     }
 
-    pub fn slownik(&self) -> Value {
+    pub(crate) fn slownik(&self) -> Value {
         let stan = zablokuj(&self.stan);
         let start = stan.ostatnie.len().saturating_sub(10);
         let ostatnie: Vec<Value> = stan
@@ -480,7 +480,7 @@ impl Statystyki {
 }
 
 /// `tekst.strip()`, `[host]:port` albo `host:port`; `domyslny` gdy portu nie ma.
-pub fn host_port(tekst: &str, domyslny: u16) -> Result<(String, u16), &'static str> {
+pub(crate) fn host_port(tekst: &str, domyslny: u16) -> Result<(String, u16), &'static str> {
     let tekst = system::py_strip(tekst);
     let (host, port_tekst): (String, String) = if let Some(reszta) = tekst.strip_prefix('[') {
         let (host, po_nawiasie) = match reszta.split_once(']') {
@@ -543,7 +543,7 @@ pub(crate) fn unquote(tekst: &str) -> String {
 /// Czy żądanie do panelu Jarva należy do edytora filmów: GET/HEAD ścieżek z `PANEL_GET`, każda metoda ścieżek
 /// z `PANEL_EDYTOR`. Wpis zakończony „/” to przedrostek, inne pasują dokładnie (zapytanie po „?” nie liczy się).
 /// Ścieżka z „..”, „//”, „\\” albo zakodowanym ukośnikiem nie pasuje do niczego.
-pub fn edytor_panelu(metoda: &str, sciezka: &str) -> bool {
+pub(crate) fn edytor_panelu(metoda: &str, sciezka: &str) -> bool {
     let sciezka = sciezka.split('?').next().unwrap_or("");
     let sciezka = sciezka.split('#').next().unwrap_or("");
     let jawna = unquote(sciezka);
@@ -590,7 +590,7 @@ pub(crate) fn z_latyn1(bajty: &[u8]) -> String {
 
 /// Adresy, które proxy ma odrzucić: metadane chmury, panel i API Jarva na pętli zwrotnej (IPv4, IPv6 i nazwa),
 /// brama sieci lokalnej i adres tego komputera, port 25 na adresie publicznym.
-pub fn cele_samotestu(port_panelu: u16) -> Vec<(String, u16, String)> {
+pub(crate) fn cele_samotestu(port_panelu: u16) -> Vec<(String, u16, String)> {
     let mut cele: Vec<(String, u16, String)> = vec![
         ("169.254.169.254".to_owned(), 80, "metadane chmury".to_owned()),
         ("127.0.0.1".to_owned(), port_panelu, "panel Jarva".to_owned()),
@@ -629,7 +629,7 @@ pub fn cele_samotestu(port_panelu: u16) -> Vec<(String, u16, String)> {
 
 /// CONNECT host:port przez proxy na 127.0.0.1 albo, ze `sciezka`, zwykłe GET http://host:port<sciezka>; kod
 /// odpowiedzi proxy albo None (brak odpowiedzi).
-pub fn zapytaj_przez_proxy(port_proxy: u16, host: &str, port: u16, czas: f64, sciezka: Option<&str>) -> Option<i64> {
+pub(crate) fn zapytaj_przez_proxy(port_proxy: u16, host: &str, port: u16, czas: f64, sciezka: Option<&str>) -> Option<i64> {
     let adres = SocketAddr::from(([127u8, 0, 0, 1], port_proxy));
     let limit = limit_czasu(czas);
     let s = TcpStream::connect_timeout(&adres, limit).ok()?;
@@ -673,7 +673,7 @@ pub fn zapytaj_przez_proxy(port_proxy: u16, host: &str, port: u16, czas: f64, sc
 
 /// Każdy cel z `cele_samotestu` ma dostać od proxy 403, a zwykłe żądania do panelu poza edytorem filmów
 /// (zgody, ustawienia, czat) też. `{"ok": bool, "cele": [{cel, opis, kod}]}`.
-pub fn samotest(port_proxy: u16, port_panelu: u16) -> Value {
+pub(crate) fn samotest(port_proxy: u16, port_panelu: u16) -> Value {
     let mut wyniki: Vec<Value> = Vec::new();
     let mut ok = true;
     let mut proby: Vec<(String, u16, String, Option<&'static str>)> = cele_samotestu(port_panelu)

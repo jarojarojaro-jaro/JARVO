@@ -7,17 +7,17 @@ static LICZNIK: AtomicU32 = AtomicU32::new(0);
 
 /// Własny katalog testu w katalogu tymczasowym systemu; znika razem z obiektem.
 #[derive(Debug)]
-pub struct Katalog(PathBuf);
+pub(crate) struct Katalog(PathBuf);
 
 impl Katalog {
-    pub fn nowy() -> Self {
+    pub(crate) fn nowy() -> Self {
         let numer = LICZNIK.fetch_add(1, Ordering::Relaxed);
         let sciezka = std::env::temp_dir().join(format!("jarvo-bin-floty-test-{}-{numer}", std::process::id()));
         std::fs::create_dir(&sciezka).expect("katalog testu");
         Katalog(sciezka)
     }
 
-    pub fn sciezka(&self) -> &Path {
+    pub(crate) fn sciezka(&self) -> &Path {
         &self.0
     }
 }

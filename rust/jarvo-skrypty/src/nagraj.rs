@@ -8,7 +8,7 @@ use std::path::Path;
 
 use jarvo_narzedzia::profiles_nagraj::{self as rdzen, ZegarSystemowy};
 
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(blad) => {

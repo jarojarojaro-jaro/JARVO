@@ -705,7 +705,7 @@ fn uruchom_main(argv: &[String]) -> Result<i32, BladLemo> {
     }
 }
 
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match uruchom_main(argv) {
         Ok(kod) => kod,
         Err(BladLemo::SystemExit(msg)) | Err(BladLemo::Blad(msg)) => {

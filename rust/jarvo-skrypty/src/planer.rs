@@ -15,7 +15,7 @@ fn wypisz_blad(blad: &Blad) {
 }
 
 /// Uruchamia `planer.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let schemat = rdzen::schemat_cli();
     let pola = match parsuj_skrypt(&schemat, argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

@@ -232,7 +232,7 @@ fn zapisz_tekst_ensure_false(p: &Path, v: &Value) -> Result<(), BladSkryptu> {
     zapisz_tekst(p, &fjson::dumps(v, false, false, Some(0)))
 }
 
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

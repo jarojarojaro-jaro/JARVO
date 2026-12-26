@@ -1,3 +1,3 @@
 //! Usługa wektorów skarbca wiedzy (uruchamia ją nadzorca).
 
-pub use jarvo_wektory::uruchom;
+pub(crate) use jarvo_wektory::uruchom;

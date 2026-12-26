@@ -29,7 +29,7 @@ const SRODEK_MIN: f64 = 0.75;
 const ZYSK_MAX: f64 = 0.15;
 const KONTRAST_MAX: f64 = 0.15;
 const SZAROSC_18: f64 = 0.49;
-pub const KOLOR_LUT_N: usize = 33;
+pub(crate) const KOLOR_LUT_N: usize = 33;
 
 const P_JASNOSC: (f64, f64) = (0.36, 0.55);
 const P_NOC: (f64, f64) = (0.22, 0.55);

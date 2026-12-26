@@ -37,13 +37,13 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
 /// Resolver Tailscale używany do wyznaczenia adresu trasy.
-pub const RESOLVER_TAILSCALE: &str = "100.100.100.100";
+pub(crate) const RESOLVER_TAILSCALE: &str = "100.100.100.100";
 /// Limit czasu `tailscale status --json`.
-pub const CZAS_TAILSCALE: f64 = 15.0;
+pub(crate) const CZAS_TAILSCALE: f64 = 15.0;
 /// Domyślny czas czekania, aż panel odpowie w sieci.
 pub const CZEKANIE_NA_PANEL: f64 = 15.0;
 /// Nazwa trybu sieci w wynikach `jarvo doctor`.
-pub const NAZWA: &str = "panel w sieci";
+pub(crate) const NAZWA: &str = "panel w sieci";
 
 /// Pliki trybu sieci w `<dane>/jarvo` (kopia atrybutów `Sciezki` z wtyczki HQ).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +65,7 @@ pub struct Tailscale {
 
 impl Tailscale {
     /// Słownik w kolejności kluczy Pythona: adres, nazwa, zrodlo.
-    pub fn do_json(&self) -> Value {
+    pub(crate) fn do_json(&self) -> Value {
         let mut mapa = Map::new();
         mapa.insert("adres".to_owned(), Value::String(self.adres.clone()));
         mapa.insert("nazwa".to_owned(), Value::String(self.nazwa.clone()));
@@ -284,7 +284,7 @@ fn tailscale_z_danych(dane: &Value) -> Result<Tailscale, Blad> {
 }
 
 /// Adres źródłowy trasy do resolvera Tailscale (connect UDP nie wysyła pakietu); "" bez trasy.
-pub fn adres_trasy() -> String {
+pub(crate) fn adres_trasy() -> String {
     let Ok(s) = UdpSocket::bind(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0))) else {
         return String::new();
     };
@@ -550,12 +550,12 @@ pub fn sprawdz_nasluch<E: BladOperacji, H: Http<E>>(
 }
 
 /// Ile ważnych kluczy jest w katalogu `<dane>/jarvo/wejscie` (pliki `.zuzyty` pomijane).
-pub fn wazne_klucze(katalog: &Path) -> i64 {
+pub(crate) fn wazne_klucze(katalog: &Path) -> i64 {
     wazne_klucze_w(katalog, teraz_epoch())
 }
 
 /// Jak `wazne_klucze` z podanym czasem (do testów).
-pub fn wazne_klucze_w(katalog: &Path, teraz: f64) -> i64 {
+pub(crate) fn wazne_klucze_w(katalog: &Path, teraz: f64) -> i64 {
     let Ok(wpisy) = fs::read_dir(katalog) else {
         return 0;
     };
@@ -740,7 +740,7 @@ pub fn sprawdzenia<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad) -> Res
 }
 
 /// Opis ustawień, nasłuchu i próby w sieci (bez CLI Tailscale).
-pub fn opis_stanu<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad, proba: bool) -> Result<Value, E> {
+pub(crate) fn opis_stanu<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad, proba: bool) -> Result<Value, E> {
     let dane = u.jarvo_dane();
     let sc = z.sciezki(&dane)?;
     let ust = z.ustawienia(&sc)?;
@@ -996,7 +996,7 @@ pub fn polecenie_wyloguj<E: BladOperacji, Z: Operacje<E>>(z: &mut Z, u: &Uklad) 
 }
 
 /// Długość ważności klucza w sekundach jako liczba dziesiętna (`30m` -> `"1800"`); zły tekst to `ValueError`.
-pub fn waznosc(tekst: Option<&str>) -> Result<String, Blad> {
+pub(crate) fn waznosc(tekst: Option<&str>) -> Result<String, Blad> {
     let surowy = tekst.unwrap_or("");
     let blad = || {
         let pokaz = match tekst {

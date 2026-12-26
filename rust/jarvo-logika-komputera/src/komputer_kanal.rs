@@ -28,11 +28,11 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system;
 
 /// Ten kod działa na Windows.
-pub const WINDOWS: bool = cfg!(windows);
+pub(crate) const WINDOWS: bool = cfg!(windows);
 /// Długość ścieżki gniazda POSIX (sun_path: 104 bajty na macOS, 108 na Linuksie; margines).
-pub const MAKS_GNIAZDA: usize = 100;
+pub(crate) const MAKS_GNIAZDA: usize = 100;
 /// Rozmiar porcji odczytu i zapisu potoku.
-pub const BUFOR: usize = 1 << 16;
+pub(crate) const BUFOR: usize = 1 << 16;
 
 /// Błąd kanału usługi Komputera (odpowiednik `BladKanalu`, OSError w Pythonie).
 fn blad_kanalu(tekst: impl Into<String>) -> Blad {
@@ -45,7 +45,7 @@ fn blad_timeout() -> io::Error {
 }
 
 /// `os.path.normcase` po `str(Path(root).expanduser().resolve(strict=False))`: 16 znaków sha256.
-pub fn skrot(root: &Path) -> Result<String, Blad> {
+pub(crate) fn skrot(root: &Path) -> Result<String, Blad> {
     let p = system::rozwin_dom(root.as_os_str())?;
     let p = system::realpath(p.as_os_str()).map_err(Blad::bez_sciezki)?;
     let p = system::pathlib(p.as_os_str());
@@ -218,7 +218,7 @@ fn utworz_katalog_0700(katalog: &Path) -> Result<(), Blad> {
 }
 
 /// Katalog gniazda 0700, nasz i nie dowiązanie (krótka ścieżka bywa we wspólnym katalogu tymczasowym).
-pub fn przygotuj_katalog_gniazda(sciezka: &Path) -> Result<(), Blad> {
+pub(crate) fn przygotuj_katalog_gniazda(sciezka: &Path) -> Result<(), Blad> {
     let katalog = rodzic_pathlib(sciezka);
     utworz_katalog_0700(&katalog)?;
     let st = std::fs::symlink_metadata(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
@@ -257,7 +257,7 @@ pub fn usun_gniazdo(sciezka: &str) {
 }
 
 /// Sen przerywalny sygnałem: w kawałkach po 10 ms woła `przerwanie`.
-pub fn spij(czas: Duration, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+pub(crate) fn spij(czas: Duration, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
     let koniec = Instant::now() + czas;
     loop {
         przerwanie().map_err(Blad::bez_sciezki)?;
@@ -671,7 +671,7 @@ impl Strumien {
 #[cfg(unix)]
 impl Strumien {
     /// Oddaje deskryptor gniazda z limitem czasu (dla wiązania PyO3: prawdziwy `socket.socket`).
-    pub fn przejmij_fd(self) -> Option<(i32, Option<f64>)> {
+    pub(crate) fn przejmij_fd(self) -> Option<(i32, Option<f64>)> {
         use std::os::unix::io::{AsRawFd, IntoRawFd};
         let timeout = self.limit();
         let gniazdo = self.gniazdo.lock().unwrap_or_else(|e| e.into_inner()).take()?;

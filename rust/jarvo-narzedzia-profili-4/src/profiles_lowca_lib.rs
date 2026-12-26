@@ -30,11 +30,11 @@ use jarvo_fundament::system;
 /// Uczciwy User-Agent Łowcy.
 pub const UA: &str = "Mozilla/5.0 (compatible; jarvo-lowca/1.0; +https://jarvo.pl)";
 /// Domyślna pauza między zapytaniami do jednego hosta (zmienna `LOWCA_PAUZA`).
-pub const PAUZA_DOMYSLNA: &str = "0.25";
+pub(crate) const PAUZA_DOMYSLNA: &str = "0.25";
 /// Ciężkie odpowiedzi (pełny HTML ogłoszeń): wolniej.
-pub const PAUZY_HOSTOW: [(&str, f64); 1] = [("ezamowienia.gov.pl", 4.0)];
+pub(crate) const PAUZY_HOSTOW: [(&str, f64); 1] = [("ezamowienia.gov.pl", 4.0)];
 /// Oznaki blokady w odpowiedzi HTML.
-pub const OZNAKI_BLOKADY: [&str; 5] = [
+pub(crate) const OZNAKI_BLOKADY: [&str; 5] = [
     "_Incapsula_Resource",
     "cf-chl",
     "Dostęp zablokowany",
@@ -61,7 +61,7 @@ pub const WOJ: [(&str, &str); 16] = [
     ("PL32", "ZACHODNIOPOMORSKIE"),
 ];
 /// Darmowe skrzynki: adres osobowy (dane osobowe).
-pub const DARMOWE: &[&str] = &[
+pub(crate) const DARMOWE: &[&str] = &[
     "gmail.com",
     "wp.pl",
     "o2.pl",
@@ -90,7 +90,7 @@ pub const DARMOWE: &[&str] = &[
     "buziaczek.pl",
 ];
 /// Ogólne skrzynki firmowe.
-pub const OGOLNE: &[&str] = &[
+pub(crate) const OGOLNE: &[&str] = &[
     "biuro",
     "kontakt",
     "contact",
@@ -115,7 +115,7 @@ pub const OGOLNE: &[&str] = &[
     "help",
 ];
 /// Skrzynki funkcyjne (rolowe).
-pub const ROLOWE: &[&str] = &[
+pub(crate) const ROLOWE: &[&str] = &[
     "sprzedaz",
     "sales",
     "handel",
@@ -151,11 +151,11 @@ pub const ROLOWE: &[&str] = &[
     "dpo",
 ];
 /// Części adresów, których nie traktujemy jak kontakt (zasoby, podglądy).
-pub const BEZ_SENSU: &[&str] = &[
+pub(crate) const BEZ_SENSU: &[&str] = &[
     "example.", "domain.", "email.", "sentry", "wixpress", "@2x", ".png", ".jpg", ".webp", ".svg", ".gif",
 ];
 /// Formy prawne i ich skróty (kolejność ma znaczenie).
-pub const FORMY: [(&str, &str); 7] = [
+pub(crate) const FORMY: [(&str, &str); 7] = [
     ("SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ", "sp. z o.o."),
     ("PROSTA SPÓŁKA AKCYJNA", "P.S.A."),
     ("SPÓŁKA KOMANDYTOWO-AKCYJNA", "S.K.A."),
@@ -166,14 +166,14 @@ pub const FORMY: [(&str, &str); 7] = [
 ];
 
 /// Wzór adresu e-mail (ten sam co `EMAIL_RE` w Pythonie).
-pub const WZOR_EMAIL: &str =
+pub(crate) const WZOR_EMAIL: &str =
     r"(?<![\w.+-])([a-z0-9][a-z0-9._%+-]{0,63})@([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24})(?![\w-])";
 /// Wzór telefonu (ten sam co `PHONE_RE` w Pythonie).
-pub const WZOR_TELEFON: &str = r"(?<![\d+])(?:\+?48[\s.-]?)?(?:\(?\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}|\d{3}[\s.-]?\d{3}[\s.-]?\d{3})(?!\d)";
+pub(crate) const WZOR_TELEFON: &str = r"(?<![\d+])(?:\+?48[\s.-]?)?(?:\(?\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}|\d{3}[\s.-]?\d{3}[\s.-]?\d{3})(?!\d)";
 /// Wzór zasłony `[at]` (ten sam co w `ZASLONY` w Pythonie).
-pub const WZOR_ZASLONA_AT: &str = r"\s*[\[\(\{<]\s*(?:at|małpa|malpa)\s*[\]\)\}>]\s*";
+pub(crate) const WZOR_ZASLONA_AT: &str = r"\s*[\[\(\{<]\s*(?:at|małpa|malpa)\s*[\]\)\}>]\s*";
 /// Wzór zasłony `[dot]` (ten sam co w `ZASLONY` w Pythonie).
-pub const WZOR_ZASLONA_DOT: &str = r"\s*[\[\(\{<]\s*(?:dot|kropka)\s*[\]\)\}>]\s*";
+pub(crate) const WZOR_ZASLONA_DOT: &str = r"\s*[\[\(\{<]\s*(?:dot|kropka)\s*[\]\)\}>]\s*";
 
 static ZASLONA_AT_RE: LazyLock<Regex> = LazyLock::new(|| {
     RegexBuilder::new(WZOR_ZASLONA_AT)
@@ -212,7 +212,7 @@ pub enum PoleLicznika {
 }
 
 /// Funkcja dekodująca bajty odpowiedzi w kodowaniu `charset` (z zastępowaniem błędnych znaków).
-pub type Dekoder<'a, E> = &'a mut dyn FnMut(&[u8], &str) -> Result<String, E>;
+pub(crate) type Dekoder<'a, E> = &'a mut dyn FnMut(&[u8], &str) -> Result<String, E>;
 
 /// Parametry pojedynczego zapytania HTTP (`http` i `json_z`).
 #[derive(Debug)]

@@ -7,7 +7,7 @@
 //! odczyt, wartości dozwolone, domyślna wartość i polecenia przywrócenia; dziennik przywróceń na dysku zna tylko
 //! nazwy ustawień i wartości o znanym kształcie, polecenia składa kod.
 
-pub use jarvo_fundament::wspolne::{OPISY, Wypis};
+pub(crate) use jarvo_fundament::wspolne::{OPISY, Wypis};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 #[cfg(unix)]
@@ -30,7 +30,7 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz_wiele};
 use jarvo_fundament::system;
 use jarvo_fundament::{limit_czasu, sen_z_przerwaniem, skrot};
 
-pub const OPIS: &str = r#"Telefon testowy z Androidem przez adb (warstwa 2 bramki aplikacji): instalacja, zrzuty, logi i testy wrogie na
+pub(crate) const OPIS: &str = r#"Telefon testowy z Androidem przez adb (warstwa 2 bramki aplikacji): instalacja, zrzuty, logi i testy wrogie na
 prawdziwym systemie Android (telefon właściciela przez USB albo Wi-Fi albo emulator z Android Studio).
 
     jarvo skrypt urzadzenie status [--json]                        # czy jest urządzenie, wersja Androida, ekran
@@ -75,21 +75,21 @@ test (lista na stderr i w wrogie.json, `telefon_zmieniony`: powiedz o tym właś
 "#;
 
 /// Ten kod działa na Windows.
-pub const WINDOWS: bool = jarvo_fundament::sciezki::WINDOWS;
+pub(crate) const WINDOWS: bool = jarvo_fundament::sciezki::WINDOWS;
 /// Pakiet Expo Go.
-pub const EXPO_GO: &str = "host.exp.exponent";
+pub(crate) const EXPO_GO: &str = "host.exp.exponent";
 /// Dziennik przywróceń ustawień telefonu w `<stan>`.
-pub const PLIK_PRZYWROCEN: &str = "android-przywroc.json";
+pub(crate) const PLIK_PRZYWROCEN: &str = "android-przywroc.json";
 /// Plik hierarchii widoku na urządzeniu, usuwany po odczycie.
-pub const ZRZUT_UI: &str = "/data/local/tmp/jarvo-ui.xml";
+pub(crate) const ZRZUT_UI: &str = "/data/local/tmp/jarvo-ui.xml";
 /// Limit czasu jednego polecenia przywracającego ustawienie.
-pub const CZAS_PRZYWROCENIA: i64 = 20;
+pub(crate) const CZAS_PRZYWROCENIA: i64 = 20;
 /// Komunikat, jak włączyć telefon testowy.
-pub const WLACZ: &str = "właściciel włącza go poleceniem `jarvo android on` (telefon z debugowaniem USB albo bezprzewodowym, emulator z Android Studio; bramka-aplikacji: references/wrogie.md, „Urządzenie z Androidem”)";
+pub(crate) const WLACZ: &str = "właściciel włącza go poleceniem `jarvo android on` (telefon z debugowaniem USB albo bezprzewodowym, emulator z Android Studio; bramka-aplikacji: references/wrogie.md, „Urządzenie z Androidem”)";
 /// Dozwolone tryby nocne Androida.
-pub const NOCNE: [&str; 6] = ["yes", "no", "auto", "custom", "custom_schedule", "custom_bedtime"];
+pub(crate) const NOCNE: [&str; 6] = ["yes", "no", "auto", "custom", "custom_schedule", "custom_bedtime"];
 /// Testy wrogie w kolejności uruchamiania.
-pub const SCENARIUSZE: [&str; 9] = [
+pub(crate) const SCENARIUSZE: [&str; 9] = [
     "start",
     "duza-czcionka",
     "maly-ekran",
@@ -101,14 +101,14 @@ pub const SCENARIUSZE: [&str; 9] = [
     "swieza-instalacja",
 ];
 /// Wzór awarii w buforze logów.
-pub const AWARIA_RE: &str =
+pub(crate) const AWARIA_RE: &str =
     r"FATAL EXCEPTION|ANR in|has stopped|przestała działać|Process: \S+, PID|ReactNativeJS.*(Error|Exception)";
 /// Wzór serialu adb przez sieć.
-pub const PRZEZ_SIEC: &str = r"^(?:\[[0-9A-Fa-f:.%]+\]|[A-Za-z0-9][A-Za-z0-9.\-]*):\d{1,5}$|\._adb-tls-";
+pub(crate) const PRZEZ_SIEC: &str = r"^(?:\[[0-9A-Fa-f:.%]+\]|[A-Za-z0-9][A-Za-z0-9.\-]*):\d{1,5}$|\._adb-tls-";
 /// Wzór komunikatu adb, po którym urządzenie zniknęło.
-pub const ZNIKNAL: &str = r"not found|offline|no devices|unauthorized|brak odpowiedzi|nie uruchomię";
+pub(crate) const ZNIKNAL: &str = r"not found|offline|no devices|unauthorized|brak odpowiedzi|nie uruchomię";
 /// Wartości domyślne, gdy na urządzeniu jednorazowym nie da się odczytać obecnej wartości.
-pub const DOMYSLNE: [(&str, &str); 8] = [
+pub(crate) const DOMYSLNE: [(&str, &str); 8] = [
     ("font_scale", "1.0"),
     ("wm_size", "-"),
     ("wm_density", "-"),
@@ -119,7 +119,7 @@ pub const DOMYSLNE: [(&str, &str); 8] = [
     ("demo_zgoda", "null"),
 ];
 /// Ustawienia, które umiemy odczytać z urządzenia (klucze `CZYTAJ`).
-pub const CZYTAJ_NAZWY: [&str; 8] = [
+pub(crate) const CZYTAJ_NAZWY: [&str; 8] = [
     "font_scale",
     "wm_size",
     "wm_density",
@@ -280,7 +280,7 @@ pub fn czekaj_s_z_otoczenia() -> Result<f64, Blad> {
 }
 
 /// Korzeń instalacji natywnej Jarva (`JARVO_ROOT` z `program/current.json`), albo None.
-pub fn korzen_natywny() -> Option<PathBuf> {
+pub(crate) fn korzen_natywny() -> Option<PathBuf> {
     let k = std::env::var("JARVO_ROOT").ok().filter(|s| !s.is_empty())?;
     let p = system::pathlib(OsStr::new(&k));
     if zlacz_wiele(&p, &["program", "current.json"]).is_file() {
@@ -291,7 +291,7 @@ pub fn korzen_natywny() -> Option<PathBuf> {
 }
 
 /// `<stan>/android.json` z `jarvo android on|off`: wlaczony, serial, wifi, telefon_testowy, log_adb.
-pub fn stan_natywny(korzen: &Path) -> Value {
+pub(crate) fn stan_natywny(korzen: &Path) -> Value {
     wczytaj_json(&zlacz_wiele(korzen, &["stan", "android.json"]))
 }
 
@@ -353,7 +353,7 @@ fn dom_z_bazy() -> Option<PathBuf> {
 }
 
 /// `~/.android/adbkey` z katalogu domowego konta (POSIX; nie z HOME profilu agenta).
-pub fn klucz_wlasciciela() -> Option<PathBuf> {
+pub(crate) fn klucz_wlasciciela() -> Option<PathBuf> {
     if WINDOWS {
         return None;
     }
@@ -369,7 +369,7 @@ pub fn klucz_wlasciciela() -> Option<PathBuf> {
 }
 
 /// HOME adb na macOS i Linuksie: `<stan>/adb-dom`; Windows: None.
-pub fn dom_adb(korzen: &Path) -> Option<PathBuf> {
+pub(crate) fn dom_adb(korzen: &Path) -> Option<PathBuf> {
     if WINDOWS {
         None
     } else {
@@ -387,7 +387,7 @@ fn set_env(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
 
 /// Otoczenie adb instalacji natywnej: zmienne platform-tools, ADB_MDNS=0, HOME adb Jarva, log serwera i klucz
 /// właściciela w ADB_VENDOR_KEYS.
-pub fn env_adb(korzen: &Path) -> Vec<(String, String)> {
+pub(crate) fn env_adb(korzen: &Path) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = std::env::vars_os()
         .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
         .collect();
@@ -455,7 +455,7 @@ fn dostep_do_zapisu(p: &Path) -> bool {
 }
 
 /// Dziennik przywróceń: `<stan>/android-przywroc.json`, albo `<JARVO_DATA_DIR>/state/android-przywroc.json`.
-pub fn plik_przywrocen(korzen: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn plik_przywrocen(korzen: Option<&Path>) -> Option<PathBuf> {
     if let Some(korzen) = korzen {
         return Some(zlacz_wiele(korzen, &["stan", PLIK_PRZYWROCEN]));
     }
@@ -901,7 +901,7 @@ fn opis_opisu(u: &str) -> String {
 }
 
 /// Polecenia `adb shell` przywracające ustawienie do wartości sprzed testu; ValueError dla nieznanych kształtów.
-pub fn polecenia_przywrocenia(ustawienie: &str, wartosc: &str) -> Result<Vec<String>, BladUrzadzenia> {
+pub(crate) fn polecenia_przywrocenia(ustawienie: &str, wartosc: &str) -> Result<Vec<String>, BladUrzadzenia> {
     let v = wartosc;
     let wynik = match ustawienie {
         "font_scale" if v == "null" || LICZBA_RE.is_match(v) => vec![if v == "null" {
@@ -954,7 +954,7 @@ pub fn polecenia_przywrocenia(ustawienie: &str, wartosc: &str) -> Result<Vec<Str
 }
 
 /// Opis wpisu dziennika przywróceń do komunikatu użytkownika.
-pub fn opis(wpis: &Value) -> String {
+pub(crate) fn opis(wpis: &Value) -> String {
     let u = pole_tekst(wpis, "ustawienie");
     let v = pole_tekst(wpis, "wartosc");
     if u == "uprawnienie" {
@@ -973,7 +973,7 @@ pub fn opis(wpis: &Value) -> String {
 }
 
 /// Czy wpis dziennika ma znane ustawienie i kształt wartości.
-pub fn znany(wpis: &Value) -> bool {
+pub(crate) fn znany(wpis: &Value) -> bool {
     let u = pole_tekst(wpis, "ustawienie");
     let v = pole_tekst(wpis, "wartosc");
     polecenia_przywrocenia(&u, &v).is_ok()
@@ -1026,7 +1026,7 @@ fn wm(adb: &mut dyn Urzadzenie, co: &str) -> Result<Option<String>, BladUrzadzen
 }
 
 /// Odczyt surowej wartości ustawienia z urządzenia (None, gdy nie da się jej odczytać).
-pub fn czytaj_ustawienie(adb: &mut dyn Urzadzenie, ustawienie: &str) -> Result<Option<String>, BladUrzadzenia> {
+pub(crate) fn czytaj_ustawienie(adb: &mut dyn Urzadzenie, ustawienie: &str) -> Result<Option<String>, BladUrzadzenia> {
     match ustawienie {
         "font_scale" => ustawienie_z_dozwolonymi(adb, "settings get system font_scale", None),
         "wm_size" => wm(adb, "size"),
@@ -1126,7 +1126,7 @@ fn przyznane(adb: &mut dyn Urzadzenie, pakiet: &str) -> Result<Vec<String>, Blad
 }
 
 /// Czy ustawienie ma już wartość sprzed testu (odczyt z urządzenia).
-pub fn przywrocone(adb: &mut dyn Urzadzenie, ustawienie: &str, wartosc: &str) -> Result<bool, BladUrzadzenia> {
+pub(crate) fn przywrocone(adb: &mut dyn Urzadzenie, ustawienie: &str, wartosc: &str) -> Result<bool, BladUrzadzenia> {
     if ustawienie == "uprawnienie" {
         let (pakiet, upr) = wartosc.split_once(' ').unwrap_or((wartosc, ""));
         let lista = przyznane(adb, pakiet)?;
@@ -1178,7 +1178,7 @@ fn zapisz_przywrocenia(plik: Option<&Path>, dane: &Map<String, Value>) -> Result
 }
 
 /// Wpisy dziennika przywróceń dla tego urządzenia (także nieznane: przywracanie je pomija i usuwa).
-pub fn zalegle_przywrocenia(adb: &mut dyn Urzadzenie) -> Result<Vec<Value>, BladUrzadzenia> {
+pub(crate) fn zalegle_przywrocenia(adb: &mut dyn Urzadzenie) -> Result<Vec<Value>, BladUrzadzenia> {
     let plik = adb.plik_przywrocen()?;
     let dane = wczytaj_przywrocenia(plik.as_deref());
     let serial = adb.serial()?.filter(|s| !s.is_empty()).unwrap_or_default();
@@ -1354,7 +1354,7 @@ fn przywroc_wpisy_wew(adb: &mut dyn Urzadzenie, wpisy: &[Value]) -> Result<(Vec<
 }
 
 /// Przywraca wpisy od końca, każdy osobno, i sprawdza odczytem; zwraca wpisy nieprzywrócone.
-pub fn przywroc_wpisy(adb: &mut dyn Urzadzenie, wpisy: &[Value]) -> Result<Vec<Value>, BladUrzadzenia> {
+pub(crate) fn przywroc_wpisy(adb: &mut dyn Urzadzenie, wpisy: &[Value]) -> Result<Vec<Value>, BladUrzadzenia> {
     Ok(przywroc_wpisy_wew(adb, wpisy)?.0)
 }
 
@@ -1448,7 +1448,7 @@ fn ostatni_token(tekst: &str) -> Result<String, BladUrzadzenia> {
 }
 
 /// Stan urządzenia do `status` i raportu.
-pub fn status(adb: &mut dyn Urzadzenie) -> Result<Value, BladUrzadzenia> {
+pub(crate) fn status(adb: &mut dyn Urzadzenie) -> Result<Value, BladUrzadzenia> {
     adb.polacz()?;
     let rozm = ostatni_token(&adb.sh("wm size", 60)?)?;
     let android = system::py_strip(&adb.sh("getprop ro.build.version.release", 60)?).to_owned();
@@ -1482,7 +1482,7 @@ pub fn status(adb: &mut dyn Urzadzenie) -> Result<Value, BladUrzadzenia> {
 }
 
 /// Uruchamia aplikację (pakiet) albo podgląd Expo Go (exp://…); zwraca pakiet na pierwszym planie.
-pub fn otworz(adb: &mut dyn Urzadzenie, cel: &str) -> Result<String, BladUrzadzenia> {
+pub(crate) fn otworz(adb: &mut dyn Urzadzenie, cel: &str) -> Result<String, BladUrzadzenia> {
     if cel.starts_with("exp://") || cel.starts_with("exps://") {
         adb.sh(
             &format!("am start -a android.intent.action.VIEW -d '{cel}' {EXPO_GO}"),
@@ -1495,7 +1495,7 @@ pub fn otworz(adb: &mut dyn Urzadzenie, cel: &str) -> Result<String, BladUrzadze
 }
 
 /// Pakiet na pierwszym planie z `dumpsys activity activities`.
-pub fn na_wierzchu(adb: &mut dyn Urzadzenie) -> Result<String, BladUrzadzenia> {
+pub(crate) fn na_wierzchu(adb: &mut dyn Urzadzenie) -> Result<String, BladUrzadzenia> {
     let out = adb.sh("dumpsys activity activities", 60)?;
     Ok(NA_WIERZCHU_RE
         .captures(&out)
@@ -1505,7 +1505,7 @@ pub fn na_wierzchu(adb: &mut dyn Urzadzenie) -> Result<String, BladUrzadzenia> {
 }
 
 /// Teksty z hierarchii widoku (uiautomator); plik zrzutu w /data/local/tmp usuwany od razu.
-pub fn tekst_ekranu(adb: &mut dyn Urzadzenie) -> Result<Vec<String>, BladUrzadzenia> {
+pub(crate) fn tekst_ekranu(adb: &mut dyn Urzadzenie) -> Result<Vec<String>, BladUrzadzenia> {
     let mut xml: Option<String> = None;
     let mut blad: Option<BladUrzadzenia> = None;
     match adb.sh(&format!("uiautomator dump {ZRZUT_UI}"), 30) {
@@ -1551,7 +1551,7 @@ fn czas_urzadzenia(adb: &mut dyn Urzadzenie) -> Result<Option<i64>, BladUrzadzen
 }
 
 /// Awarie z bufora crash i main; z pakietem tylko testowanej aplikacji i od chwili `od`.
-pub fn awarie(adb: &mut dyn Urzadzenie, pakiet: Option<&str>, od: Option<i64>) -> Result<Vec<String>, BladUrzadzenia> {
+pub(crate) fn awarie(adb: &mut dyn Urzadzenie, pakiet: Option<&str>, od: Option<i64>) -> Result<Vec<String>, BladUrzadzenia> {
     let (polecenie, tryb) = match pakiet {
         None => ("logcat -d -b crash -b main -v brief *:E", false),
         Some(_) => ("logcat -d -b crash -b main -v epoch *:E", true),
@@ -1725,7 +1725,7 @@ fn zmien_z_wpisami(
 }
 
 /// Jeden test wrogi. `urz` = urzadzenie_testowe(adb); bez niego traktuje urządzenie jak jednorazowe.
-pub fn scenariusz(
+pub(crate) fn scenariusz(
     adb: &mut dyn Urzadzenie,
     id_: &str,
     cel: &str,
@@ -1991,7 +1991,7 @@ fn zmien_z_wpisami_samolot(
 }
 
 /// Uruchamia wybrane testy wrogie, zapisuje `<outdir>/wrogie.json` i zwraca raport.
-pub fn wrogie(
+pub(crate) fn wrogie(
     adb: &mut dyn Urzadzenie,
     cel: &str,
     outdir: &Path,

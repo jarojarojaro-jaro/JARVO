@@ -48,7 +48,7 @@ const BRAK_GRANICY_SLOWA_PY: &str = concat!(
 
 /// Błąd silnika wyrażeń regularnych (np. przekroczony limit cofania).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BladWzorca {
+pub(crate) struct BladWzorca {
     komunikat: String,
 }
 
@@ -311,7 +311,7 @@ fn wiersz(w: &str) -> Result<String, BladWzorca> {
 }
 
 /// Tekst odpowiedzi bez myślników poza blokami kodu (trzy backticki) i fragmentami `kodu`.
-pub fn bez_myslnikow(tekst: &str) -> Result<String, BladWzorca> {
+pub(crate) fn bez_myslnikow(tekst: &str) -> Result<String, BladWzorca> {
     if tekst.is_empty() || !ZNAKI.iter().any(|znak| tekst.contains(znak)) {
         return Ok(tekst.to_string());
     }
@@ -333,7 +333,7 @@ pub fn bez_myslnikow(tekst: &str) -> Result<String, BladWzorca> {
 }
 
 /// Tekst odpowiedzi z „zadaniem” zamiast „karty” poza blokami kodu (trzy backticki), `kodem` i adresami URL.
-pub fn bez_karty(tekst: &str) -> Result<String, BladWzorca> {
+pub(crate) fn bez_karty(tekst: &str) -> Result<String, BladWzorca> {
     if tekst.is_empty() || !czy_dopasowanie(&SZUKAJ_KARTY, tekst)? {
         return Ok(tekst.to_string());
     }
@@ -377,7 +377,7 @@ pub fn bez_karty(tekst: &str) -> Result<String, BladWzorca> {
 
 /// Odpowiedź zaczęta od „Jestem, <imię właściciela>” zamiast przedstawiania się jego imieniem mówi wprost
 /// „Jestem tutaj, <imię>”.
-pub fn powitanie_bez_imienia(tekst: &str, imie: &str) -> Result<String, BladWzorca> {
+pub(crate) fn powitanie_bez_imienia(tekst: &str, imie: &str) -> Result<String, BladWzorca> {
     if tekst.is_empty() || imie.is_empty() {
         return Ok(tekst.to_string());
     }

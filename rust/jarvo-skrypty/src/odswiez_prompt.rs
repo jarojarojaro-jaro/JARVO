@@ -37,7 +37,7 @@ fn wypisz_traceback(blad: &Blad) -> i32 {
 }
 
 /// Uruchamia `jarvo skrypt odswiez_prompt` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     if argv.len() != 1 {
         wypisz_stderr(&format!("{}\n", rdzen::UZYCIE));
         return 2;

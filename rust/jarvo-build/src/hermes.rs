@@ -15,7 +15,7 @@ use crate::util::{self, BladBudowy, Env, Wynik, jako_tekst, wyjscie};
 
 /// Kod Pythona czytający z `approval.detection.patterns` tylko metadane do JSON: opisy `DANGEROUS_PATTERNS`
 /// (bez wyrażeń), klucze `_REMOVED_PATTERN_KEY_ALIASES` i nazwy z listami `_READ_TOOL_EXEC_FLAGS`.
-pub const METADANE_WZORCOW: &str = r#"
+pub(crate) const METADANE_WZORCOW: &str = r#"
 import json
 from approval.detection import patterns as d
 print(json.dumps({
@@ -32,7 +32,7 @@ print(json.dumps({
 /// venvu checkoutu (`srodowisko::hermes_python`); nigdy Python z PATH. Proces dostaje wyłącznie pary z `env` oraz
 /// jawnie ustawiony `PYTHONPATH` z checkoutem Hermesa na początku (jak w oryginale) i `-P -X utf8`; `przygotuj`
 /// ustawia argumenty i zmienne konkretnego wywołania.
-pub fn uruchom_python_hermesa(
+pub(crate) fn uruchom_python_hermesa(
     env: &Env,
     hermes_src: &Path,
     kod: &str,
@@ -92,7 +92,7 @@ fn wybierz_python_hermesa(env: &Env, hermes_src: &Path, kontekst: &str) -> Wynik
 /// Składa klucze groźnych wzorców z metadanych JSON w kolejności oryginału: opisy `DANGEROUS_PATTERNS`,
 /// klucze `_REMOVED_PATTERN_KEY_ALIASES`, opisy `SMART_MANUAL_ONLY_DESCRIPTIONS`, stałe `*_DESCRIPTION`, dwa stałe klucze bramy, a na końcu flagi `_READ_TOOL_EXEC_FLAGS`
 /// (narzędzia w kolejności, flagi posortowane); duplikaty usuwa, zostawiając pierwsze wystąpienie.
-pub fn klucze_z_metadanych(dane: &Value) -> Vec<String> {
+pub(crate) fn klucze_z_metadanych(dane: &Value) -> Vec<String> {
     let mut klucze: Vec<String> = Vec::new();
     let mut dodaj = |k: String| {
         if !klucze.contains(&k) {
@@ -145,7 +145,7 @@ pub fn klucze_z_metadanych(dane: &Value) -> Vec<String> {
 }
 
 /// Klucze groźnych wzorców terminala z `approval/detection/patterns.py` Hermesa przez jego własny Python.
-pub fn klucze_wzorcow(env: &Env, hermes_src: Option<&Path>) -> Wynik<Vec<String>> {
+pub(crate) fn klucze_wzorcow(env: &Env, hermes_src: Option<&Path>) -> Wynik<Vec<String>> {
     let Some(src) = hermes_src else {
         return Ok(Vec::new());
     };

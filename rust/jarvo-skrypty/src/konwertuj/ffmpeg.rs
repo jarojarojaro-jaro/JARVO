@@ -49,11 +49,11 @@ fn ma(enc: &str) -> bool {
         .is_some_and(|re| re.is_match(&KODEKI))
 }
 
-pub fn ffmpeg_dostepny() -> bool {
+pub(crate) fn ffmpeg_dostepny() -> bool {
     program("ffmpeg").is_some()
 }
 
-pub fn ffmpeg_krawedzie() -> Vec<(String, String, f64)> {
+pub(crate) fn ffmpeg_krawedzie() -> Vec<(String, String, f64)> {
     let mut k: Vec<(String, String, f64)> = Vec::new();
     let wid: Vec<&str> = WIDEO
         .iter()
@@ -373,7 +373,7 @@ fn polecenia(
     Ok(out)
 }
 
-pub fn ffmpeg_zamien(
+pub(crate) fn ffmpeg_zamien(
     src: &Path,
     dst: &Path,
     _z: &str,

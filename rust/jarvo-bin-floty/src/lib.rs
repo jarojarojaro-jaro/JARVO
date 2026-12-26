@@ -25,4 +25,4 @@ pub use przygotuj::{przygotuj, przygotuj_manimgx};
 pub use uruchom::{nazwa_z_argv0, uruchom};
 
 /// Plik w `bin-floty` z wybranym interpreterem Pythona (`{"python": "..."}`), zapisywany przez `przygotuj`.
-pub const METADANE: &str = ".jarvo-bin-floty.json";
+pub(crate) const METADANE: &str = ".jarvo-bin-floty.json";

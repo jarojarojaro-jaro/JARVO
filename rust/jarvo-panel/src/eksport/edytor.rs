@@ -9,7 +9,7 @@ use jarvo_wideo::edytor::{self, Dane, dane_z_json};
 use serde_json::Value;
 
 #[derive(Debug, Clone)]
-pub enum BladEdycji {
+pub(crate) enum BladEdycji {
     Projekt(String),
     Wartosc(String),
     Wewnetrzny(String),
@@ -17,7 +17,7 @@ pub enum BladEdycji {
 }
 
 impl BladEdycji {
-    pub fn komunikat(&self) -> String {
+    pub(crate) fn komunikat(&self) -> String {
         match self {
             Self::Projekt(s) | Self::Wartosc(s) | Self::Wewnetrzny(s) | Self::Wyjscie(s) => s.clone(),
         }
@@ -40,7 +40,7 @@ impl From<Blad> for BladEdycji {
 }
 
 /// Zły typ w projekcie z żądania to błąd serwera; `jarvo_wideo::edytor::normalize` czytałby go jak brak pola.
-pub fn sprawdz_ksztalt(projekt: &Value) -> Result<(), BladEdycji> {
+pub(crate) fn sprawdz_ksztalt(projekt: &Value) -> Result<(), BladEdycji> {
     let zle = |co: &str| BladEdycji::Wewnetrzny(co.to_owned());
     let pole = |k: &str| projekt.get(k).filter(|v| prawdziwa(v));
     if pole("canvas").is_some_and(|v| !v.is_object()) {
@@ -57,7 +57,7 @@ pub fn sprawdz_ksztalt(projekt: &Value) -> Result<(), BladEdycji> {
     Ok(())
 }
 
-pub fn normalize(projekt: &Value, resolve: &mut dyn FnMut(&str) -> Option<PathBuf>) -> Result<Dane, BladEdycji> {
+pub(crate) fn normalize(projekt: &Value, resolve: &mut dyn FnMut(&str) -> Option<PathBuf>) -> Result<Dane, BladEdycji> {
     sprawdz_ksztalt(projekt)?;
     Ok(edytor::normalize(&dane_z_json(projekt), resolve)?)
 }

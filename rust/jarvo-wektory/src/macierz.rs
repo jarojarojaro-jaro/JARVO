@@ -28,7 +28,7 @@ struct Stan {
 }
 
 impl Macierz {
-    pub fn nowa(stan: &Path, model: &str, wymiar: usize) -> Self {
+    pub(crate) fn nowa(stan: &Path, model: &str, wymiar: usize) -> Self {
         Self {
             baza: stan.join("wiedza.db"),
             model: model.to_owned(),

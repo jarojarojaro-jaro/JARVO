@@ -37,7 +37,7 @@ static RE_SRT_CZAS: LazyLock<Regex> =
 pub(crate) static RE_PTS_TIME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
 
-pub const OSIE: [&str; 7] = [
+pub(crate) const OSIE: [&str; 7] = [
     "hook",
     "telefon",
     "ruch",
@@ -46,7 +46,7 @@ pub const OSIE: [&str; 7] = [
     "marka",
     "dzwiek",
 ];
-pub const RUBRYKA: [(&str, i64); 10] = [
+pub(crate) const RUBRYKA: [(&str, i64); 10] = [
     ("hook", 8),
     ("przesl", 8),
     ("dopasow", 8),
@@ -58,7 +58,7 @@ pub const RUBRYKA: [(&str, i64); 10] = [
     ("kadr", 5),
     ("cta", 5),
 ];
-pub const RUBRYKA_INNE: [(&str, i64); 14] = [
+pub(crate) const RUBRYKA_INNE: [(&str, i64); 14] = [
     ("obraz", 2),
     ("ujeci", 2),
     ("tempo", 3),
@@ -75,12 +75,12 @@ pub const RUBRYKA_INNE: [(&str, i64); 14] = [
     ("zakoncz", 9),
 ];
 
-pub const SR: i64 = 48000;
-pub const CISZA_DB: f64 = -35.0;
-pub const TRZASK: f64 = 3.0;
-pub const ZAPAS_SLOWA: f64 = 0.04;
-pub const PRZESKOK: (f64, f64) = (2.0, 12.0);
-pub const KLATKA_W: i64 = 160;
+pub(crate) const SR: i64 = 48000;
+pub(crate) const CISZA_DB: f64 = -35.0;
+pub(crate) const TRZASK: f64 = 3.0;
+pub(crate) const ZAPAS_SLOWA: f64 = 0.04;
+pub(crate) const PRZESKOK: (f64, f64) = (2.0, 12.0);
+pub(crate) const KLATKA_W: i64 = 160;
 
 const ZDARZENIE: f64 = 1.5;
 const PRZESTOJ: (f64, f64) = (1.2, 2.0);
@@ -2865,7 +2865,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt krytyka` z argumentami `argv` (bez nazwy skryptu).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

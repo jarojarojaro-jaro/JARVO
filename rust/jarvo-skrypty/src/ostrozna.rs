@@ -1721,7 +1721,7 @@ fn glowny(argv: &[String]) -> Result<i32, BladOst> {
 }
 
 /// Uruchamia `jarvo skrypt ostrozna` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match glowny(argv) {
         Ok(kod) => kod,
         Err(BladOst::Traceback { typ, tekst }) => {

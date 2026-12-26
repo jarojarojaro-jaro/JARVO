@@ -4,7 +4,7 @@
 //! ocena trafności i zakres marek agentów biznesowych. Baza `wiedza.db` jest otwierana wyłącznie przez wspólny
 //! `jarvo_skarbiec::indeks::Indeks` (`baza()`); moduł nie otwiera żadnej bazy samodzielnie.
 
-pub use crate::zasiew::MAPA_NOTATKA;
+pub(crate) use crate::zasiew::MAPA_NOTATKA;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -24,39 +24,39 @@ use jarvo_skarbiec::skarbiec::{
 };
 use jarvo_skarbiec::wektory::Osadzacz;
 
-pub use jarvo_skarbiec::skarbiec::aliasy_notatki;
-pub use jarvo_skarbiec::wektory::{tekst_wektora, wektor_do_bajtow, wektor_z_bajtow};
+pub(crate) use jarvo_skarbiec::skarbiec::aliasy_notatki;
+pub(crate) use jarvo_skarbiec::wektory::{tekst_wektora, wektor_do_bajtow, wektor_z_bajtow};
 
 /// Maksymalna liczba słów zapytania FTS5.
-pub const MAX_SLOW_ZAPYTANIA: usize = 12;
+pub(crate) const MAX_SLOW_ZAPYTANIA: usize = 12;
 /// Tyle pierwszych słów długiego pytania liczymy w indeksie.
-pub const MAX_SLOW_OCENIANYCH: usize = 60;
+pub(crate) const MAX_SLOW_OCENIANYCH: usize = 60;
 /// Pytanie dłuższe niż tyle słów idzie zdaniami.
-pub const DLUGIE_ZAPYTANIE: usize = 25;
+pub(crate) const DLUGIE_ZAPYTANIE: usize = 25;
 /// Maksymalna liczba zdań długiego pytania.
-pub const MAX_ZDAN: usize = 8;
+pub(crate) const MAX_ZDAN: usize = 8;
 /// Krótszy kawałek długiego pytania nie dostaje wektora.
-pub const MIN_SLOW_ZDANIA: usize = 3;
+pub(crate) const MIN_SLOW_ZDANIA: usize = 3;
 /// Liczba wektorów w rankingu silnika `wektory`.
-pub const WEKTOROW_W_RANKINGU: usize = 30;
+pub(crate) const WEKTOROW_W_RANKINGU: usize = 30;
 /// Stała RRF dla silnika `wektory`.
-pub const RRF_K: usize = 60;
+pub(crate) const RRF_K: usize = 60;
 /// Liczba wektorów w hybrydzie.
-pub const WEKTOROW_HYBRYDY: usize = 60;
+pub(crate) const WEKTOROW_HYBRYDY: usize = 60;
 /// Stała RRF dla hybrydy.
-pub const RRF_K_HYBRYDY: usize = 30;
+pub(crate) const RRF_K_HYBRYDY: usize = 30;
 /// Dozwolone silniki wyszukiwania.
-pub const SILNIKI: [&str; 3] = ["wektory", "hybryda", "slowa"];
+pub(crate) const SILNIKI: [&str; 3] = ["wektory", "hybryda", "slowa"];
 /// Domyślny silnik wyszukiwania.
-pub const SILNIK: &str = "hybryda";
+pub(crate) const SILNIK: &str = "hybryda";
 /// Maksymalna liczba tytułów dopisanych do jednego zapytania.
-pub const MAX_DOPISKOW_ALIASOW: usize = 5;
+pub(crate) const MAX_DOPISKOW_ALIASOW: usize = 5;
 /// Alias wpisany w więcej notatek to słowo ogólne i nie rozszerza pytania.
-pub const MAX_NOTATEK_ALIASU: usize = 2;
+pub(crate) const MAX_NOTATEK_ALIASU: usize = 2;
 /// Waga kolumny `klucze` w bm25.
-pub const WAGA_KLUCZY: f64 = 1.0;
+pub(crate) const WAGA_KLUCZY: f64 = 1.0;
 /// Wspólne katalogi widoczne dla każdej marki.
-pub const WSPOLNE_DLA_MAREK: [&str; 3] = ["fleet/", "inspiracje/", "bledy/"];
+pub(crate) const WSPOLNE_DLA_MAREK: [&str; 3] = ["fleet/", "inspiracje/", "bledy/"];
 /// Od tylu punktów notatka księgi błędów wchodzi do przypomnienia, osobno dla skali hybrydy i samych słów.
 /// Bez progu na świeżej instalacji zajmowała ponad połowę miejsc.
 const PROG_BLEDU_HYBRYDY: f64 = 0.045;
@@ -70,7 +70,7 @@ static SLOWO_PY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_
 
 /// Opcje wyszukiwania i przypomnień (`Indeks.szukaj`, `notatki_przypomnienia`, `ocena`).
 #[derive(Debug, Clone, Copy)]
-pub struct Szukanie<'a> {
+pub(crate) struct Szukanie<'a> {
     pub limit: usize,
     pub folder: Option<&'a str>,
     pub agent: Option<&'a str>,
@@ -123,7 +123,7 @@ fn poprawna_marka(s: &str) -> bool {
 
 /// `sprawdz_marke(marka)`: brak przypisania (`None` albo `""`) to pełny zakres, uszkodzone przypisanie rzuca
 /// `ValueError` z komunikatem z oryginału.
-pub fn sprawdz_marke(marka: Option<&str>) -> Result<String, Blad> {
+pub(crate) fn sprawdz_marke(marka: Option<&str>) -> Result<String, Blad> {
     match marka {
         None | Some("") => Ok(String::new()),
         Some(m) if poprawna_marka(m) => Ok(m.to_owned()),
@@ -132,7 +132,7 @@ pub fn sprawdz_marke(marka: Option<&str>) -> Result<String, Blad> {
 }
 
 /// `sprawdz_marke` dla wartości z JSON-a (odróżnia brakujące `null` od złego typu).
-pub fn sprawdz_marke_wartosc(marka: Option<&Value>) -> Result<String, Blad> {
+pub(crate) fn sprawdz_marke_wartosc(marka: Option<&Value>) -> Result<String, Blad> {
     match marka {
         None | Some(Value::Null) => Ok(String::new()),
         Some(Value::String(s)) => sprawdz_marke(Some(s.as_str())),
@@ -141,7 +141,7 @@ pub fn sprawdz_marke_wartosc(marka: Option<&Value>) -> Result<String, Blad> {
 }
 
 /// `zakres_marki(marka, agent, orzeczenia)`: katalogi z `/` na końcu, pliki orzeczeń bez `.md`.
-pub fn zakres_marki(marka: &str, agent: &str, orzeczenia: &str) -> Result<Vec<String>, Blad> {
+pub(crate) fn zakres_marki(marka: &str, agent: &str, orzeczenia: &str) -> Result<Vec<String>, Blad> {
     if sprawdz_marke(Some(marka))?.is_empty() {
         return Ok(Vec::new());
     }
@@ -161,7 +161,7 @@ pub fn zakres_marki(marka: &str, agent: &str, orzeczenia: &str) -> Result<Vec<St
 }
 
 /// `marki_z_orzeczeniami(sk)`: marki z plikiem `orzeczenia/marki/<marka>.md`, posortowane.
-pub fn marki_z_orzeczeniami(sk: &Skarbiec) -> Vec<String> {
+pub(crate) fn marki_z_orzeczeniami(sk: &Skarbiec) -> Vec<String> {
     let katalog = sk.root.join("orzeczenia").join("marki");
     let Ok(wpisy) = std::fs::read_dir(&katalog) else {
         return Vec::new();
@@ -185,10 +185,10 @@ pub fn marki_z_orzeczeniami(sk: &Skarbiec) -> Vec<String> {
     marki
 }
 
-pub use jarvo_skarbiec::wektory::w_zakresie;
+pub(crate) use jarvo_skarbiec::wektory::w_zakresie;
 
 /// `folder_w_zakresie(folder, zakres)`: folder `wiedza_szukaj` w zakresie agenta.
-pub fn folder_w_zakresie(folder: &str, zakres: &[String]) -> bool {
+pub(crate) fn folder_w_zakresie(folder: &str, zakres: &[String]) -> bool {
     let przyciety = py_strip(folder);
     let f = przyciety.trim_matches('/');
     if zakres.is_empty() {
@@ -201,7 +201,7 @@ pub fn folder_w_zakresie(folder: &str, zakres: &[String]) -> bool {
 }
 
 /// `_warunek_zakresu(zakres)`: warunek SQL na kolumnę `sciezka` tabeli FTS5 i argumenty.
-pub fn warunek_zakresu(zakres: &[String]) -> (String, Vec<String>) {
+pub(crate) fn warunek_zakresu(zakres: &[String]) -> (String, Vec<String>) {
     let mut czesci = Vec::new();
     let mut arg = Vec::new();
     for z in zakres {
@@ -220,7 +220,7 @@ pub fn warunek_zakresu(zakres: &[String]) -> (String, Vec<String>) {
 // ------------------------------------------------------------------------------------------------ słowa i teksty
 
 /// `_slowa_lista(s)`: słowa po `bez_ogonkow` i `lower`, z zachowaniem kolejności i powtórzeń.
-pub fn slowa_lista(s: &str) -> Vec<String> {
+pub(crate) fn slowa_lista(s: &str) -> Vec<String> {
     let zlozone = bez_ogonkow(s).to_lowercase();
     SLOWO_PY_RE.find_iter(&zlozone).map(|m| m.as_str().to_owned()).collect()
 }
@@ -298,14 +298,14 @@ pub(crate) fn slowa_cytatu(s: &str) -> Vec<(String, std::ops::Range<usize>)> {
 }
 
 /// Słowa tekstu bez ogonków, wielkości liter i znaków przestankowych, z odstępem na brzegach: `ma_cytat` porównuje całe słowa.
-pub fn zlozone(s: &str) -> String {
+pub(crate) fn zlozone(s: &str) -> String {
     let slowa: Vec<String> = slowa_cytatu(s).into_iter().map(|(w, _)| w).collect();
     format!(" {} ", slowa.join(" "))
 }
 
 /// Czy cytat stoi w tekście z `zlozone` słowo w słowo; wielokropek w cytacie dzieli go na fragmenty.
 /// Za wzorem nod (`memory-ops.ts`, Apache-2.0) i iva (`night-input.ts`, MIT): docs/SOURCES.md.
-pub fn ma_cytat(zlozone_zrodlo: &str, cytat: &str) -> bool {
+pub(crate) fn ma_cytat(zlozone_zrodlo: &str, cytat: &str) -> bool {
     let mut fragmenty = fragmenty_cytatu(cytat).map(zlozone).filter(|c| c.len() > 2).peekable();
     fragmenty.peek().is_some() && fragmenty.all(|c| zlozone_zrodlo.contains(&c))
 }
@@ -331,7 +331,7 @@ pub(crate) fn wytnij_cytat(zrodlo: &str, cytat: &str) -> Option<String> {
 }
 
 /// `_ma_fraze(slowa, fraza)`: fraza aliasu w słowach pytania; słowo od 4 liter pasuje też w odmianie.
-pub fn ma_fraze(slowa: &[String], fraza: &[String]) -> bool {
+pub(crate) fn ma_fraze(slowa: &[String], fraza: &[String]) -> bool {
     fn pasuje(slowo: &str, f: &str) -> bool {
         if slowo == f {
             return true;
@@ -353,13 +353,13 @@ pub fn ma_fraze(slowa: &[String], fraza: &[String]) -> bool {
 }
 
 /// `_slowa_ascii(s)`: zbiór słów po `bez_ogonkow` i `lower`.
-pub fn slowa_ascii(s: &str) -> HashSet<String> {
+pub(crate) fn slowa_ascii(s: &str) -> HashSet<String> {
     let zlozone = bez_ogonkow(s).to_lowercase();
     SLOWO_PY_RE.find_iter(&zlozone).map(|m| m.as_str().to_owned()).collect()
 }
 
 /// `zdania_zapytania(q)`: krótkie pytanie w całości, długie zdaniami (najwyżej `MAX_ZDAN`).
-pub fn zdania_zapytania(q: &str) -> Vec<String> {
+pub(crate) fn zdania_zapytania(q: &str) -> Vec<String> {
     if py_split(q).count() <= DLUGIE_ZAPYTANIE {
         return vec![q.to_owned()];
     }
@@ -427,7 +427,7 @@ fn iloczyn(a: &[f32], b: &[f32]) -> f64 {
 }
 
 /// `najblizsze_wektory(wiersze, pytania, n, zakres)`: ranking kosinusowy wierszy z tabeli `wektory`.
-pub fn najblizsze_wektory(
+pub(crate) fn najblizsze_wektory(
     wiersze: &[(String, Vec<u8>)],
     pytania: &[Vec<f32>],
     n: usize,
@@ -465,7 +465,7 @@ pub fn najblizsze_wektory(
 // ------------------------------------------------------------------------------------------------ indeks: szukanie
 
 /// `Indeks.slowa(q)`: słowa zapytania bez stopsłów i powtórzeń, w kolejności z pytania.
-pub fn slowa(q: &str) -> Vec<String> {
+pub(crate) fn slowa(q: &str) -> Vec<String> {
     let male = q.to_lowercase();
     let mut widziane: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
@@ -479,7 +479,7 @@ pub fn slowa(q: &str) -> Vec<String> {
 }
 
 /// `Indeks.zapytanie(lista_slow)`: zapytanie FTS5 z prefiksami i rdzeniami słów.
-pub fn zapytanie_ze_slow(slowa: &[String]) -> String {
+pub(crate) fn zapytanie_ze_slow(slowa: &[String]) -> String {
     slowa
         .iter()
         .map(|w| {
@@ -502,14 +502,14 @@ pub fn zapytanie_ze_slow(slowa: &[String]) -> String {
 }
 
 /// `Indeks.zapytanie(q)`: zapytanie FTS5 z tekstu (najwyżej `MAX_SLOW_ZAPYTANIA` słów).
-pub fn zapytanie(q: &str) -> String {
+pub(crate) fn zapytanie(q: &str) -> String {
     let mut lista = slowa(q);
     lista.truncate(MAX_SLOW_ZAPYTANIA);
     zapytanie_ze_slow(&lista)
 }
 
 /// `Indeks.slowa_informacyjne(q, n)`: dla długiego pytania zostawia najrzadsze słowa w skarbcu.
-pub fn slowa_informacyjne(ix: &Indeks, q: &str, n: usize) -> Result<Vec<String>, Blad> {
+pub(crate) fn slowa_informacyjne(ix: &Indeks, q: &str, n: usize) -> Result<Vec<String>, Blad> {
     let lista = slowa(q);
     if lista.len() <= n {
         return Ok(lista);
@@ -615,7 +615,7 @@ fn rozszerz_aliasami(aliasy: &[Alias], q: &str, zakres: &[String]) -> String {
 }
 
 /// `Indeks.rozszerz(q, zakres)`: dopisuje tytuły notatek, których alias pada w pytaniu.
-pub fn rozszerz(ix: &Indeks, q: &str, zakres: &[String]) -> Result<String, Blad> {
+pub(crate) fn rozszerz(ix: &Indeks, q: &str, zakres: &[String]) -> Result<String, Blad> {
     let aliasy = wczytaj_aliasy(ix)?;
     Ok(rozszerz_aliasami(&aliasy, q, zakres))
 }
@@ -681,7 +681,7 @@ fn zakres_folderu(folder: Option<&str>, zakres: &[String]) -> Option<Vec<String>
 }
 
 /// `Indeks.szukaj_wektorami(osadzacz, q, n, zakres)`.
-pub fn szukaj_wektorami(
+pub(crate) fn szukaj_wektorami(
     ix: &Indeks,
     klient: &dyn Osadzacz,
     q: &str,
@@ -883,12 +883,12 @@ fn bm25(
 }
 
 /// `Indeks.szukaj(q, ...)`: notatki do pytania (BM25, wektory albo hybryda RRF).
-pub fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value>, Blad> {
+pub(crate) fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value>, Blad> {
     Ok(szukaj_i_tematy(ix, q, opcje, false)?.0)
 }
 
 /// Trafione sekcje głównych tematów z liczbą notatek przed nimi.
-pub type MiejscaTematow = Vec<(String, usize)>;
+pub(crate) type MiejscaTematow = Vec<(String, usize)>;
 
 /// Wyjmuje z listy wpisy głównych tematów i dolicza ich miejsca do `tematy` (najlepsze miejsce wygrywa).
 fn wyjmij_tematy<T>(lista: Vec<T>, sciezka: impl Fn(&T) -> &str, tematy: &mut HashMap<String, usize>) -> Vec<T> {
@@ -907,7 +907,7 @@ fn wyjmij_tematy<T>(lista: Vec<T>, sciezka: impl Fn(&T) -> &str, tematy: &mut Ha
 
 /// Szukanie bez głównych tematów na liście (`osobno`): notatki mają ten sam ranking, jakby tematów nie było, a obok
 /// wracają trafione sekcje tematów z liczbą notatek przed nimi.
-pub fn szukaj_i_tematy(
+pub(crate) fn szukaj_i_tematy(
     ix: &mut Indeks,
     q: &str,
     opcje: Szukanie<'_>,
@@ -1120,7 +1120,7 @@ pub fn szukaj_i_tematy(
 }
 
 /// `Indeks.terminy_notatek(wyniki)`: mapa pełnej ścieżki wyniku (także sekcji) → `wazne_do` z datą.
-pub fn terminy_notatek(ix: &Indeks, wyniki: &[Value]) -> Result<Map<String, Value>, Blad> {
+pub(crate) fn terminy_notatek(ix: &Indeks, wyniki: &[Value]) -> Result<Map<String, Value>, Blad> {
     let mut out = Map::new();
     if wyniki.is_empty() {
         return Ok(out);
@@ -1177,7 +1177,7 @@ fn odswiez_ix(ix: &mut Indeks) -> Result<Value, Blad> {
 
 /// `Indeks.odswiez_przed_tura()`: pomija przegląd plików, gdy dowolny proces odświeżył indeks niedawno;
 /// po zmianie notatek nie przelicza linków (szukanie ich nie czyta).
-pub fn odswiez_przed_tura(ix: &mut Indeks) -> Result<Option<Value>, Blad> {
+pub(crate) fn odswiez_przed_tura(ix: &mut Indeks) -> Result<Option<Value>, Blad> {
     if !ix.przebuduj() {
         let delta = czas_epoch() - odswiezono(ix);
         if (0.0..INDEKS_SWIEZY_S).contains(&delta) {
@@ -1205,7 +1205,7 @@ pub(crate) fn rdzenie(tekst: &str) -> HashSet<String> {
 
 /// `_ustaw_przypomnienia(ix, q, wyniki)`: dopasowanie do krótkiego kontekstu rozstrzyga między kandydatami hybrydy
 /// i słów (gdy usługa wektorów nie odpowie).
-pub fn ustaw_przypomnienia(ix: &Indeks, q: &str, wyniki: &mut [Value]) -> Result<(), Blad> {
+pub(crate) fn ustaw_przypomnienia(ix: &Indeks, q: &str, wyniki: &mut [Value]) -> Result<(), Blad> {
     if wyniki.len() < 2 || ix.przebuduj() {
         return Ok(());
     }
@@ -1280,7 +1280,7 @@ pub fn ustaw_przypomnienia(ix: &Indeks, q: &str, wyniki: &mut [Value]) -> Result
 }
 
 /// `hub_agenta_nazwany(sciezka, slowa_pytania)`.
-pub fn hub_agenta_nazwany(sciezka: &str, slowa_pytania: &HashSet<String>) -> bool {
+pub(crate) fn hub_agenta_nazwany(sciezka: &str, slowa_pytania: &HashSet<String>) -> bool {
     let (katalog, plik) = sciezka.rsplit_once("/_hub-").unwrap_or(("", sciezka));
     let agent = katalog.split_once('/').map_or(katalog, |(_, b)| b);
     let agent = agent.strip_prefix("jarvo-").unwrap_or(agent);
@@ -1289,7 +1289,7 @@ pub fn hub_agenta_nazwany(sciezka: &str, slowa_pytania: &HashSet<String>) -> boo
 }
 
 /// `tozsamosc_w_prompcie(sciezka, agent)`.
-pub fn tozsamosc_w_prompcie(sciezka: &str, agent: &str) -> bool {
+pub(crate) fn tozsamosc_w_prompcie(sciezka: &str, agent: &str) -> bool {
     let rel = sciezka.split_once('#').map_or(sciezka, |(a, _)| a);
     if agent == PROFIL_TOZSAMOSCI {
         return KOLEJNOSC_TOZSAMOSCI.contains(&rel) && rel != MAPA_NOTATKA;
@@ -1317,7 +1317,7 @@ fn imie_w_tozsamosci(plik: &str) -> Option<&str> {
 }
 
 /// `tozsamosc_obca(sciezka, agent, slowa_pytania)`.
-pub fn tozsamosc_obca(sciezka: &str, agent: &str, slowa_pytania: &HashSet<String>) -> bool {
+pub(crate) fn tozsamosc_obca(sciezka: &str, agent: &str, slowa_pytania: &HashSet<String>) -> bool {
     let rel = sciezka.split_once('#').map_or(sciezka, |(a, _)| a);
     if KOLEJNOSC_TOZSAMOSCI.contains(&rel) {
         let pamiec = NOTATKI_PAMIECI.iter().any(|n| n.1 == rel);
@@ -1358,7 +1358,7 @@ fn czy_hub_agenta(sciezka: &str) -> bool {
 }
 
 /// `notatki_przypomnienia(ix, q, ...)`: notatki „może się przydać” przed turą.
-pub fn notatki_przypomnienia(
+pub(crate) fn notatki_przypomnienia(
     ix: &mut Indeks,
     q: &str,
     opcje: Szukanie<'_>,
@@ -1369,7 +1369,7 @@ pub fn notatki_przypomnienia(
 
 /// Notatki przypomnienia i główny temat, którego dotyczy pytanie. Temat stoi obok listy, więc nie zabiera miejsca
 /// notatkom; agent biznesowy (zakres marki) tematów właściciela nie widzi.
-pub fn przypomnienie_z_tematem(
+pub(crate) fn przypomnienie_z_tematem(
     ix: &mut Indeks,
     q: &str,
     opcje: Szukanie<'_>,
@@ -1434,7 +1434,7 @@ pub fn przypomnienie_z_tematem(
 }
 
 /// `_ze_streszczeniem(sk, rel)`: hub ma blok STRESZCZENIE; błędy odczytu i ścieżki dają `false`.
-pub fn ze_streszczeniem(sk: &Skarbiec, rel: &str) -> Result<bool, Blad> {
+pub(crate) fn ze_streszczeniem(sk: &Skarbiec, rel: &str) -> Result<bool, Blad> {
     let p = match sk.plik(rel) {
         Ok(p) => p,
         Err(Blad::System { .. }) => return Ok(false),
@@ -1457,7 +1457,7 @@ pub fn ze_streszczeniem(sk: &Skarbiec, rel: &str) -> Result<bool, Blad> {
 }
 
 /// `trafia(sciezka, wzor)`: ta sama ścieżka albo sekcja pasuje do wzorca całej notatki.
-pub fn trafia(sciezka: &str, wzor: &[String]) -> bool {
+pub(crate) fn trafia(sciezka: &str, wzor: &[String]) -> bool {
     wzor.iter().any(|w| w.as_str() == sciezka)
         || (sciezka.contains('#')
             && sciezka
@@ -1499,7 +1499,7 @@ fn normalizuj_wzor(s: &Value) -> String {
 }
 
 /// `ocena(ix, zestaw, ...)`: trafność przypomnień (hit@k, MRR, czasy) na zestawie pytań.
-pub fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsamosc: &str) -> Result<Value, Blad> {
+pub(crate) fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsamosc: &str) -> Result<Value, Blad> {
     sprawdz_zestaw(zestaw)?;
     odswiez_ix(ix)?;
     let mut pytania: Vec<Value> = Vec::new();

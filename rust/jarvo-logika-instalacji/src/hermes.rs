@@ -35,31 +35,31 @@ use jarvo_fundament::tekst::{bez_sekretow, linie as podziel_linie};
 use jarvo_fundament::wzor_py::wzor_py_granice;
 
 /// Znacznik checkoutu Hermesa: commit, dodatki, Python uruchamiający pm i katalog środowiska.
-pub const ZNACZNIK: &str = srodowisko::ZNACZNIK_HERMESA;
+pub(crate) const ZNACZNIK: &str = srodowisko::ZNACZNIK_HERMESA;
 /// Pieczęć instalacji Hermesa w checkoucie (wersja i commit dla checkoutu bez .git).
-pub const PIECZEC: &str = "install-stamp.json";
+pub(crate) const PIECZEC: &str = "install-stamp.json";
 /// Plik .pth w paczkach środowiska: checkout pierwszy w sys.path.
-pub const PLIK_PTH: &str = "jarvo_hermes.pth";
+pub(crate) const PLIK_PTH: &str = "jarvo_hermes.pth";
 /// Narzędzia pm, których Jarvo nie bierze (przeglądarkę ma z systemu, sterownik pulpitu z manifestu).
-pub const BEZ_NARZEDZI_PM: [&str; 2] = ["chromium", "cua-driver"];
+pub(crate) const BEZ_NARZEDZI_PM: [&str; 2] = ["chromium", "cua-driver"];
 /// Kod Pythona pytający pm o katalog stanu instalacji.
-pub const STAN_PM: &str = "from pm.environments import install_state_dir; from pm.paths import repo_root; print(install_state_dir(repo_root()))";
+pub(crate) const STAN_PM: &str = "from pm.environments import install_state_dir; from pm.paths import repo_root; print(install_state_dir(repo_root()))";
 /// Znacznik zbudowanego frontu dashboardu w checkoucie.
 pub const ZNACZNIK_WEB: &str = ".jarvo-web-dist.json";
 /// Co znika z checkoutu po checkoucie (jak w obrazie Hermesa bez .git).
-pub const ODCHUDZANIE: [&str; 3] = [".git", "website", "tests"];
+pub(crate) const ODCHUDZANIE: [&str; 3] = [".git", "website", "tests"];
 /// Katalogi zamków pnpm w %LOCALAPPDATA%, które pnpm zakłada mimo zmiennej procesu.
-pub const ZAMKI_PNPM: [&str; 2] = ["pnpm-dir-locks", "pnpm-store-operation-locks"];
+pub(crate) const ZAMKI_PNPM: [&str; 2] = ["pnpm-dir-locks", "pnpm-store-operation-locks"];
 /// Liczba prób pnpm install frontu przy przerwaniu sieci.
-pub const PROBY_PNPM: i32 = 3;
+pub(crate) const PROBY_PNPM: i32 = 3;
 /// Przerwa przed kolejną próbą pnpm (sekundy).
-pub const PRZERWA_PNPM_S: f64 = 10.0;
+pub(crate) const PRZERWA_PNPM_S: f64 = 10.0;
 /// Liczba prób gita przy przerwaniu sieci.
-pub const PROBY_GIT: i32 = 3;
+pub(crate) const PROBY_GIT: i32 = 3;
 /// Przerwa przed kolejną próbą gita (sekundy).
-pub const PRZERWA_GIT_S: f64 = 10.0;
+pub(crate) const PRZERWA_GIT_S: f64 = 10.0;
 /// Pliki brandingu, od których zależy łatana kopia dista.
-pub const PLIKI_BRANDINGU: [&str; 7] = [
+pub(crate) const PLIKI_BRANDINGU: [&str; 7] = [
     "../rust/jarvo-branding/src/lib.rs",
     "../rust/jarvo-branding/src/wzory.rs",
     "powloka.json",
@@ -69,7 +69,7 @@ pub const PLIKI_BRANDINGU: [&str; 7] = [
     "favicon.svg",
 ];
 /// Stałe opcje gita: długie ścieżki i LF z repo na Windows, bez gc i maintenance w tle, niski limit prędkości.
-pub const GIT_C: [&str; 14] = [
+pub(crate) const GIT_C: [&str; 14] = [
     "-c",
     "core.longpaths=true",
     "-c",
@@ -86,19 +86,19 @@ pub const GIT_C: [&str; 14] = [
     "http.lowSpeedTime=120",
 ];
 /// Sekundy na jedno wywołanie CLI Hermesa (config, --version).
-pub const CZAS_CLI: i64 = 180;
+pub(crate) const CZAS_CLI: i64 = 180;
 /// Wzór komunikatu pm o dodatku bez paczek na ten system.
-pub const WZOR_BEZ_WSPARCIA: &str = r"extras \[([^\]]*)\] are not supported by this Python/platform";
+pub(crate) const WZOR_BEZ_WSPARCIA: &str = r"extras \[([^\]]*)\] are not supported by this Python/platform";
 /// Wzór błędów sieci przy pnpm install.
-pub const WZOR_SIEC_PNPM: &str = r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EPIPE|ERR_PNPM_META_FETCH_FAIL|ERR_PNPM_FETCH_\w+)\b|socket hang up";
+pub(crate) const WZOR_SIEC_PNPM: &str = r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EPIPE|ERR_PNPM_META_FETCH_FAIL|ERR_PNPM_FETCH_\w+)\b|socket hang up";
 /// Wzór błędów sieci przy git clone, fetch i checkout (bez wielkości liter).
-pub const WZOR_SIEC_GIT: &str = r"RPC failed|\bcurl \d+\b|early EOF|expected 'packfile'|unexpected disconnect|Could not resolve host|Connection (?:reset|timed out|refused)|Operation (?:timed out|too slow)|returned error: 5\d\d|TLS connection";
+pub(crate) const WZOR_SIEC_GIT: &str = r"RPC failed|\bcurl \d+\b|early EOF|expected 'packfile'|unexpected disconnect|Could not resolve host|Connection (?:reset|timed out|refused)|Operation (?:timed out|too slow)|returned error: 5\d\d|TLS connection";
 /// Wzór pełnego SHA commitu.
-pub const WZOR_SHA: &str = r"[0-9a-f]{40}";
+pub(crate) const WZOR_SHA: &str = r"[0-9a-f]{40}";
 /// Wzór nazwy dodatku (extras).
-pub const WZOR_DODATEK: &str = r"[a-z0-9][a-z0-9._-]*";
+pub(crate) const WZOR_DODATEK: &str = r"[a-z0-9][a-z0-9._-]*";
 /// Wzór wersji w pieczęci instalacji.
-pub const WZOR_PIECZEC: &str = r"\d+\.\d+\.\d+";
+pub(crate) const WZOR_PIECZEC: &str = r"\d+\.\d+\.\d+";
 
 static BEZ_WSPARCIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_BEZ_WSPARCIA).unwrap());
 static SIEC_PNPM: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(&wzor_py_granice(WZOR_SIEC_PNPM)).unwrap());
@@ -113,22 +113,22 @@ static DODATEK_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A
 static PIECZEC_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_PIECZEC}\z")).unwrap());
 
 /// Środowisko procesu jako mapa klucz -> wartość (wartości są napisami, jak w `os.environ`).
-pub type EnvMap = Map<String, Value>;
+pub(crate) type EnvMap = Map<String, Value>;
 
 /// Wywołanie zwrotne logu: `log(linia)`.
-pub type LogFn<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), E>;
+pub(crate) type LogFn<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), E>;
 /// Wywołanie zwrotne `przemilcz`: `przemilcz(linia)`.
-pub type PrzemilczFn<'a, E> = &'a mut dyn FnMut(&str) -> Result<bool, E>;
+pub(crate) type PrzemilczFn<'a, E> = &'a mut dyn FnMut(&str) -> Result<bool, E>;
 /// Wywołanie zwrotne przerwania (Ctrl+C): błąd kończy czekanie.
-pub type PrzerwanieFn<'a, E> = &'a mut dyn FnMut() -> Result<(), E>;
+pub(crate) type PrzerwanieFn<'a, E> = &'a mut dyn FnMut() -> Result<(), E>;
 /// Wywołanie zwrotne snu.
-pub type SenFn<'a, E> = &'a mut dyn FnMut(f64) -> Result<(), E>;
+pub(crate) type SenFn<'a, E> = &'a mut dyn FnMut(f64) -> Result<(), E>;
 /// Wywołanie zwrotne przed kolejną próbą gita.
-pub type PrzedProbaFn<'a, E> =
+pub(crate) type PrzedProbaFn<'a, E> =
     &'a mut dyn FnMut(&mut dyn Operacje<E>, &mut dyn FnMut() -> Result<(), E>) -> Result<(), E>;
 
 /// Sterowanie wywołaniem `_wywolaj`: konsola, sygnały i sen.
-pub struct Sterowanie<'a, E> {
+pub(crate) struct Sterowanie<'a, E> {
     pub ma_konsole: bool,
     pub przerwanie: PrzerwanieFn<'a, E>,
     pub sen: SenFn<'a, E>,
@@ -268,7 +268,7 @@ pub fn katalog_checkoutu(u: &Uklad, commit: &str) -> PathBuf {
 }
 
 /// Ustawia zmienną; na Windows usuwa najpierw tę samą nazwę inną wielkością liter.
-pub fn ustaw(env: &mut EnvMap, klucz: &str, wartosc: &str) {
+pub(crate) fn ustaw(env: &mut EnvMap, klucz: &str, wartosc: &str) {
     if WINDOWS {
         let duzy = klucz.to_uppercase();
         let do_usuniecia: Vec<String> = env.keys().filter(|k| k.to_uppercase() == duzy).cloned().collect();
@@ -280,7 +280,7 @@ pub fn ustaw(env: &mut EnvMap, klucz: &str, wartosc: &str) {
 }
 
 /// `_bez`: otoczenie bez zmiennych o podanych przedrostkach (z wyjątkiem `zostaw`), bez wielkości liter.
-pub fn bez(env: &EnvMap, przedrostki: &[&str], zostaw: &[&str]) -> EnvMap {
+pub(crate) fn bez(env: &EnvMap, przedrostki: &[&str], zostaw: &[&str]) -> EnvMap {
     env.iter()
         .filter(|(k, _)| zostaje(k, przedrostki, zostaw))
         .map(|(k, v)| (k.clone(), v.clone()))
@@ -288,7 +288,7 @@ pub fn bez(env: &EnvMap, przedrostki: &[&str], zostaw: &[&str]) -> EnvMap {
 }
 
 /// `_katalogi_path`: bezwzględne katalogi z PATH otoczenia.
-pub fn katalogi_path(env: &EnvMap) -> Vec<String> {
+pub(crate) fn katalogi_path(env: &EnvMap) -> Vec<String> {
     let path = match env.get("PATH") {
         Some(v) if prawdziwa(v) => wartosc_tekst(v),
         _ => String::new(),
@@ -298,7 +298,7 @@ pub fn katalogi_path(env: &EnvMap) -> Vec<String> {
 }
 
 /// `_baza`: os.environ bez zmiennych, które przestawiłyby narzędzia na cudzy Python, venv albo Hermesa.
-pub fn baza(env: &EnvMap) -> EnvMap {
+pub(crate) fn baza(env: &EnvMap) -> EnvMap {
     let pary: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), wartosc_tekst(v))).collect();
     baza_z(&pary, WINDOWS)
         .into_iter()
@@ -307,7 +307,7 @@ pub fn baza(env: &EnvMap) -> EnvMap {
 }
 
 /// `_ta_sama`: ta sama ścieżka po `os.path.abspath` i `os.path.normcase`.
-pub fn ta_sama(a: &Path, b: &Path) -> Result<bool, Blad> {
+pub(crate) fn ta_sama(a: &Path, b: &Path) -> Result<bool, Blad> {
     if a.as_os_str().is_empty() || b.as_os_str().is_empty() {
         return Ok(false);
     }
@@ -317,7 +317,7 @@ pub fn ta_sama(a: &Path, b: &Path) -> Result<bool, Blad> {
 }
 
 /// `_szukaj`: pełna ścieżka programu `nazwa` z podanych katalogów bezwzględnych albo None, nigdy z bieżącego.
-pub fn szukaj(nazwa: &str, katalogi: &[String]) -> Result<Option<String>, Blad> {
+pub(crate) fn szukaj(nazwa: &str, katalogi: &[String]) -> Result<Option<String>, Blad> {
     let jawne = jawne(katalogi.iter().map(String::as_str), WINDOWS);
     if jawne.is_empty() || nazwa.is_empty() || !system::dirname(OsStr::new(nazwa)).as_os_str().is_empty() {
         return Ok(None);
@@ -342,7 +342,7 @@ pub fn szukaj(nazwa: &str, katalogi: &[String]) -> Result<Option<String>, Blad> 
 
 /// `_program`: pełna ścieżka programu: podana ścieżka bezwzględna istniejącego pliku albo goła nazwa szukana
 /// tylko w katalogach bezwzględnych z PATH, nigdy w bieżącym katalogu.
-pub fn program<E: BladOperacji>(sciezka: Option<&str>, nazwa: &str, env: &EnvMap) -> Result<String, E> {
+pub(crate) fn program<E: BladOperacji>(sciezka: Option<&str>, nazwa: &str, env: &EnvMap) -> Result<String, E> {
     if let Some(tekst) = sciezka.filter(|s| !s.is_empty()) {
         if !system::dirname(OsStr::new(tekst)).as_os_str().is_empty() {
             if !system::isabs(OsStr::new(tekst)) {
@@ -448,7 +448,7 @@ fn przygotuj_command(argv: &[String], cwd: &Path, env: &EnvMap) -> Command {
     cmd
 }
 
-pub fn strumien_z_predykatem<E: BladOperacji>(
+pub(crate) fn strumien_z_predykatem<E: BladOperacji>(
     argv: &[String],
     cwd: &Path,
     env: &EnvMap,
@@ -468,7 +468,7 @@ pub fn strumien_z_predykatem<E: BladOperacji>(
 }
 
 /// `_wywolaj`: krótkie wywołanie z przechwyconym wyjściem i limitem czasu (stdin zamknięty).
-pub fn wywolaj<E: BladOperacji>(
+pub(crate) fn wywolaj<E: BladOperacji>(
     argv: &[String],
     env: &EnvMap,
     cwd: &Path,
@@ -495,7 +495,7 @@ pub fn wywolaj<E: BladOperacji>(
 }
 
 /// `_koncowka`: ostatnie `linie` niepustych linii bez sekretów, każda z wcięciem 4 spacji.
-pub fn koncowka(teksty: &[&str], linie: usize) -> String {
+pub(crate) fn koncowka(teksty: &[&str], linie: usize) -> String {
     let mut wszystkie: Vec<String> = Vec::new();
     for t in teksty {
         if t.is_empty() {
@@ -606,7 +606,7 @@ pub fn usun_drzewo<E: BladOperacji>(p: &Path, przerwanie: &mut dyn FnMut() -> Re
 }
 
 /// `_przenies`: zmiana nazwy katalogu; na Windows ponawia przy chwilowej odmowie dostępu.
-pub fn przenies<E: BladOperacji>(
+pub(crate) fn przenies<E: BladOperacji>(
     z: &Path,
     na: &Path,
     proby: i64,
@@ -643,7 +643,7 @@ pub fn przenies<E: BladOperacji>(
 }
 
 /// `_env_git`: bez GIT_* z otoczenia i bez okien z pytaniem o hasło.
-pub fn env_git(sufit: &Path, env: &EnvMap) -> EnvMap {
+pub(crate) fn env_git(sufit: &Path, env: &EnvMap) -> EnvMap {
     let mut wynik = bez(&baza(env), &["GIT_"], &[]);
     wynik.remove("SSH_ASKPASS");
     ustaw(&mut wynik, "GIT_TERMINAL_PROMPT", "0");
@@ -653,7 +653,7 @@ pub fn env_git(sufit: &Path, env: &EnvMap) -> EnvMap {
 }
 
 /// `_head`: commit HEAD checkoutu z gita albo None.
-pub fn head<E: BladOperacji>(
+pub(crate) fn head<E: BladOperacji>(
     git: &str,
     katalog: &Path,
     env: &EnvMap,
@@ -676,7 +676,7 @@ pub fn head<E: BladOperacji>(
 }
 
 /// `_odchudz`: commit w `.hermes_build_sha`, potem bez ODCHUDZANIE (plik commitu najpierw).
-pub fn odchudz<E: BladOperacji>(
+pub(crate) fn odchudz<E: BladOperacji>(
     katalog: &Path,
     commit: &str,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
@@ -697,7 +697,7 @@ pub fn odchudz<E: BladOperacji>(
 
 /// Polecenie gita do sieci (`_git_z_sieci`).
 #[derive(Debug)]
-pub struct PolecenieGita<'a> {
+pub(crate) struct PolecenieGita<'a> {
     pub argv: &'a [String],
     pub cwd: &'a Path,
     pub env: &'a EnvMap,
@@ -705,7 +705,7 @@ pub struct PolecenieGita<'a> {
 }
 
 /// `_git_z_sieci`: polecenie gita, które idzie do sieci; przerwane przez sieć (SIEC_GIT) dostaje kolejną próbę.
-pub fn git_z_sieci<E: BladOperacji>(
+pub(crate) fn git_z_sieci<E: BladOperacji>(
     polecenie: PolecenieGita<'_>,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     przed_proba: Option<PrzedProbaFn<'_, E>>,
@@ -734,7 +734,7 @@ pub fn git_z_sieci<E: BladOperacji>(
 }
 
 /// `_checkout`: checkout przypiętego commitu w `<docelowy>.new` i podmiana nazwy po kontroli HEAD.
-pub fn checkout<E: BladOperacji>(
+pub(crate) fn checkout<E: BladOperacji>(
     repo: &str,
     commit: &str,
     docelowy: &Path,
@@ -906,17 +906,17 @@ pub fn checkout<E: BladOperacji>(
 }
 
 /// `dom_pm`: katalog stanu pm dla checkoutu: jego rodzic (`<program>/hermes`).
-pub fn dom_pm(checkout: &Path) -> PathBuf {
+pub(crate) fn dom_pm(checkout: &Path) -> PathBuf {
     rodzic_pathlib(&system::pathlib(checkout.as_os_str()))
 }
 
 /// `sklep_pm`: sklep narzędzi pm, wspólny dla wersji Hermesa.
-pub fn sklep_pm(u: &Uklad) -> PathBuf {
+pub(crate) fn sklep_pm(u: &Uklad) -> PathBuf {
     dolacz(&u.program, "hermes-store")
 }
 
 /// `_env_pm`: otoczenie pm bez zmiennych właściciela; HERMES_HOME to dom pm.
-pub fn env_pm(checkout: &Path, env: &EnvMap) -> EnvMap {
+pub(crate) fn env_pm(checkout: &Path, env: &EnvMap) -> EnvMap {
     let mut wynik = bez(&baza(env), &["UV_", "HERMES_", "NPM_", "PNPM_", "PYTHON"], &UV_ZOSTAJE);
     ustaw(&mut wynik, "HERMES_HOME", &tekst_sciezki(&dom_pm(checkout)));
     // Windows ARM64: pm buduje OpenSSL przez vcpkg; bez cache archiwów vcpkg nie zapisuje nic poza drzewem instalacji.
@@ -927,7 +927,7 @@ pub fn env_pm(checkout: &Path, env: &EnvMap) -> EnvMap {
 }
 
 /// Katalogi zamków pnpm w %LOCALAPPDATA%, których przed naszym wywołaniem nie było.
-pub fn zamki_pnpm_nowe(env: &EnvMap, windows: bool) -> Vec<PathBuf> {
+pub(crate) fn zamki_pnpm_nowe(env: &EnvMap, windows: bool) -> Vec<PathBuf> {
     if !windows {
         return Vec::new();
     }
@@ -946,7 +946,7 @@ pub fn zamki_pnpm_nowe(env: &EnvMap, windows: bool) -> Vec<PathBuf> {
 }
 
 /// Usuwa katalogi zamków pnpm, które mają same pliki `.lock`; resztę i błędy (np. trzymany zamek) zostawia.
-pub fn zamki_pnpm_usun<E: BladOperacji>(
+pub(crate) fn zamki_pnpm_usun<E: BladOperacji>(
     nowe: &[PathBuf],
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<(), E> {
@@ -991,7 +991,7 @@ pub fn zamki_pnpm_usun<E: BladOperacji>(
 /// `_pm`: krok menedżera Hermesa (pm.cli) z sumami z locków.
 // 8 argumentów: sygnatura `_pm` z Pythona plus `przerwanie` do sprzątania zamków pnpm.
 #[allow(clippy::too_many_arguments)]
-pub fn pm<E: BladOperacji>(
+pub(crate) fn pm<E: BladOperacji>(
     python: &str,
     argumenty: &[String],
     opis: &str,
@@ -1022,7 +1022,7 @@ pub fn pm<E: BladOperacji>(
 }
 
 /// `_pieczec`: `install-stamp.json` skryptem Hermesa (wersja, commit, aktualizacje external, sklep pm).
-pub fn pieczec<E: BladOperacji>(
+pub(crate) fn pieczec<E: BladOperacji>(
     checkout: &Path,
     commit: &str,
     wersja: &str,
@@ -1097,7 +1097,7 @@ fn pobierz_or_pusty(v: &Value, klucz: &str) -> Result<Value, Blad> {
 }
 
 /// `_srodowisko_pm`: katalog środowiska (venv), które pm zbudował dla checkoutu, z jego zapisu stanu.
-pub fn srodowisko_pm<E: BladOperacji>(
+pub(crate) fn srodowisko_pm<E: BladOperacji>(
     checkout: &Path,
     python: &str,
     env: &EnvMap,
@@ -1126,7 +1126,7 @@ pub fn srodowisko_pm<E: BladOperacji>(
 }
 
 /// `_dopisz_sciezke`: plik .pth w środowisku: checkout pierwszy w sys.path.
-pub fn dopisz_sciezke<E: BladOperacji>(
+pub(crate) fn dopisz_sciezke<E: BladOperacji>(
     checkout: &Path,
     venv_python: &Path,
     env: &EnvMap,
@@ -1157,7 +1157,7 @@ pub fn dopisz_sciezke<E: BladOperacji>(
 }
 
 /// Argumenty kroków pm (`zaleznosci`).
-pub struct Zaleznosci<'a, E: BladOperacji> {
+pub(crate) struct Zaleznosci<'a, E: BladOperacji> {
     pub u: &'a Uklad,
     pub docelowy: &'a Path,
     pub commit: &'a str,
@@ -1180,7 +1180,7 @@ impl<E: BladOperacji> std::fmt::Debug for Zaleznosci<'_, E> {
 }
 
 /// `_zaleznosci`: kroki pm z docstringu modułu; zwraca katalog środowiska (do znacznika).
-pub fn zaleznosci<E: BladOperacji>(z: Zaleznosci<'_, E>) -> Result<PathBuf, E> {
+pub(crate) fn zaleznosci<E: BladOperacji>(z: Zaleznosci<'_, E>) -> Result<PathBuf, E> {
     let Zaleznosci {
         u,
         docelowy,
@@ -1301,7 +1301,7 @@ pub fn zaleznosci<E: BladOperacji>(z: Zaleznosci<'_, E>) -> Result<PathBuf, E> {
 }
 
 /// `_bajty`: rozmiar plików drzewa bez wchodzenia w dowiązania i punkty połączenia.
-pub fn bajty<E: BladOperacji>(katalog: &Path, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<u64, E> {
+pub(crate) fn bajty<E: BladOperacji>(katalog: &Path, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<u64, E> {
     let mut razem: u64 = 0;
     let mut stos: Vec<PathBuf> = vec![system::pathlib(katalog.as_os_str())];
     while let Some(kat) = stos.pop() {
@@ -1334,7 +1334,7 @@ pub fn bajty<E: BladOperacji>(katalog: &Path, przerwanie: &mut dyn FnMut() -> Re
 }
 
 /// `_usun_zbedne_srodowiska`: środowiska pm tego checkoutu, których nikt nie użyje.
-pub fn usun_zbedne_srodowiska<E: BladOperacji>(
+pub(crate) fn usun_zbedne_srodowiska<E: BladOperacji>(
     checkout: &Path,
     venv: &Path,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
@@ -1411,7 +1411,7 @@ pub fn usun_zbedne_srodowiska<E: BladOperacji>(
 }
 
 /// `_dowiaz_srodowisko`: `<checkout>/venv` wskazuje środowisko ze znacznika.
-pub fn dowiaz_srodowisko<E: BladOperacji>(
+pub(crate) fn dowiaz_srodowisko<E: BladOperacji>(
     checkout: &Path,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
 ) -> Result<(), E> {
@@ -1461,7 +1461,7 @@ pub fn dowiaz_srodowisko<E: BladOperacji>(
 }
 
 /// `_gotowy`: znacznik z tym commitem i dodatkami oraz Python środowiska na miejscu.
-pub fn gotowy<E: BladOperacji>(
+pub(crate) fn gotowy<E: BladOperacji>(
     checkout: &Path,
     commit: &str,
     dodatki: &[String],
@@ -1516,7 +1516,7 @@ fn url_z_logowaniem(repo: &str) -> bool {
 }
 
 /// `_pin`: sprawdza pin Hermesa (commit, repo https bez loginu, dodatki) i zwraca (commit, repo, dodatki, tag).
-pub fn pin(pin: &Map<String, Value>) -> Result<(String, String, Vec<String>, String), Blad> {
+pub(crate) fn pin(pin: &Map<String, Value>) -> Result<(String, String, Vec<String>, String), Blad> {
     let commit = wartosc_str_or_empty(pin.get("commit")).to_lowercase();
     let repo = wartosc_str_or_empty(pin.get("repo"));
     let dodatki_val = match pin.get("dodatki") {
@@ -1640,7 +1640,7 @@ pub fn zainstaluj<E: BladOperacji>(
 }
 
 /// `_env_pnpm`: (pnpm, otoczenie) z narzędzi pm tego checkoutu (`pm env`).
-pub fn env_pnpm<E: BladOperacji>(u: &Uklad, checkout: &Path, op: &mut dyn Operacje<E>) -> Result<(String, EnvMap), E> {
+pub(crate) fn env_pnpm<E: BladOperacji>(u: &Uklad, checkout: &Path, op: &mut dyn Operacje<E>) -> Result<(String, EnvMap), E> {
     let checkout = system::pathlib(checkout.as_os_str());
     let python = op.hermes_python(&checkout)?;
     let argv = vec![
@@ -1718,12 +1718,12 @@ pub fn env_pnpm<E: BladOperacji>(u: &Uklad, checkout: &Path, op: &mut dyn Operac
 }
 
 /// `_linia_vite`: wiersz z `web_dist/` albo `web_dist\` (lista plików vite).
-pub fn linia_vite(linia: &str) -> bool {
+pub(crate) fn linia_vite(linia: &str) -> bool {
     linia.contains("web_dist/") || linia.contains("web_dist\\")
 }
 
 /// `_web_gotowy`: front zbudowany dla tego commitu (znacznik i index.html).
-pub fn web_gotowy(checkout: &Path, dist: &Path, commit: &str) -> bool {
+pub(crate) fn web_gotowy(checkout: &Path, dist: &Path, commit: &str) -> bool {
     let checkout = system::pathlib(checkout.as_os_str());
     let z = wczytaj_json(&dolacz(&checkout, ZNACZNIK_WEB));
     let commit_ok = matches!(z.get("commit"), Some(Value::String(s)) if s == commit);
@@ -1738,7 +1738,7 @@ fn wzgledna_posix(p: &Path, przodek: &Path) -> String {
 }
 
 /// `_usun_node_modules`: node_modules po zbudowaniu frontu (korzeń checkoutu i web/).
-pub fn usun_node_modules<E: BladOperacji>(
+pub(crate) fn usun_node_modules<E: BladOperacji>(
     checkout: &Path,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
@@ -1962,7 +1962,7 @@ fn zbierz_pliki<E: BladOperacji>(
 }
 
 /// `_skrot_dista`: sha256 treści dista (ścieżki względne z `/` i skróty plików) i plików brandingu.
-pub fn skrot_dista<E: BladOperacji>(
+pub(crate) fn skrot_dista<E: BladOperacji>(
     dist: &Path,
     brand: &Path,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
@@ -2059,7 +2059,7 @@ fn dist_gotowy(docelowy: &Path, opis: &Path, skrot: &str) -> bool {
 }
 
 /// `dist_jarva`: kopia frontu `dist` z łatkami Jarva w `<program>/web-dist/<skrót>` i jej katalog.
-pub fn dist_jarva_core<E: BladOperacji>(
+pub(crate) fn dist_jarva_core<E: BladOperacji>(
     u: &Uklad,
     dist: &Path,
     brand: Option<&Path>,
@@ -2144,7 +2144,7 @@ pub fn dist_jarva_core<E: BladOperacji>(
 }
 
 /// `_env_cli`: środowisko CLI Hermesa bez zmiennych obcych, HERMES_HOME Jarva, UTF-8 i bez bieżącego katalogu.
-pub fn env_cli(env: &EnvMap, hermes_home: &str, u: Option<&Uklad>) -> EnvMap {
+pub(crate) fn env_cli(env: &EnvMap, hermes_home: &str, u: Option<&Uklad>) -> EnvMap {
     let obce: HashSet<String> = srodowisko::OBCE.iter().map(|o| o.to_uppercase()).collect();
     let mut wynik = Map::new();
     for (k, v) in env {
@@ -2172,12 +2172,12 @@ pub fn env_cli(env: &EnvMap, hermes_home: &str, u: Option<&Uklad>) -> EnvMap {
 }
 
 /// `_cytat_bash`: napis w apostrofach basha.
-pub fn cytat_bash(tekst: &str) -> String {
+pub(crate) fn cytat_bash(tekst: &str) -> String {
     format!("'{}'", tekst.replace('\'', "'\\''"))
 }
 
 /// `_dom_windows`: katalogi użytkownika dla programów Windows w terminalu agenta.
-pub fn dom_windows(dom: &Path) -> Vec<(String, PathBuf)> {
+pub(crate) fn dom_windows(dom: &Path) -> Vec<(String, PathBuf)> {
     let dom = system::pathlib(dom.as_os_str());
     let appdata = dolacz(&dolacz(&dom, "AppData"), "Roaming");
     vec![
@@ -2192,7 +2192,7 @@ pub fn dom_windows(dom: &Path) -> Vec<(String, PathBuf)> {
 }
 
 /// `_powloka_windows`: treść pliku terminal.shell_init_files dla Windows (eksporty z _dom_windows).
-pub fn powloka_windows(dom: &Path) -> String {
+pub(crate) fn powloka_windows(dom: &Path) -> String {
     let mut linie = vec![
         "# Jarvo (docs/NATYWNIE.md, H24 i sekcja d): plik zapisuje jarvo/hermes.py przy każdej instalacji.".to_owned(),
         "# Git Bash czyta go przed migawką środowiska terminala agenta (terminal.shell_init_files), więc".to_owned(),
@@ -2205,7 +2205,7 @@ pub fn powloka_windows(dom: &Path) -> String {
 }
 
 /// `_przygotuj_powloke`: `<stan>/powloka/<profil>.sh` i katalogi, na które wskazuje; ta sama treść = bez zapisu.
-pub fn przygotuj_powloke(u: &Uklad, profil: &str, dom: &Path) -> Result<PathBuf, Blad> {
+pub(crate) fn przygotuj_powloke(u: &Uklad, profil: &str, dom: &Path) -> Result<PathBuf, Blad> {
     let katalogi = dom_windows(dom);
     for nazwa in [
         "USERPROFILE",
@@ -2233,7 +2233,7 @@ pub fn przygotuj_powloke(u: &Uklad, profil: &str, dom: &Path) -> Result<PathBuf,
 
 /// Klucz bezpiecznej konfiguracji: (klucz, wartość dla `config set`, wartość oczekiwana, czy wymagany).
 #[derive(Debug, Clone)]
-pub struct Klawisz {
+pub(crate) struct Klawisz {
     pub klucz: String,
     pub tekst: String,
     pub oczekiwana: Value,
@@ -2241,7 +2241,7 @@ pub struct Klawisz {
 }
 
 /// `BEZPIECZNE`: bezpieczne wartości w config.yaml HERMES_HOME Jarva (na Windows dochodzi shell_init_files).
-pub fn bezpieczne() -> Vec<Klawisz> {
+pub(crate) fn bezpieczne() -> Vec<Klawisz> {
     vec![
         Klawisz {
             klucz: "security.allow_lazy_installs".to_owned(),
@@ -2277,7 +2277,7 @@ pub fn bezpieczne() -> Vec<Klawisz> {
 }
 
 /// BEZPIECZNE i, na Windows, terminal.shell_init_files z plikiem profilu `default` (H24).
-pub fn klucze_domyslnego(u: &Uklad) -> Result<Vec<Klawisz>, Blad> {
+pub(crate) fn klucze_domyslnego(u: &Uklad) -> Result<Vec<Klawisz>, Blad> {
     let mut klucze = bezpieczne();
     if WINDOWS {
         let plik = przygotuj_powloke(u, "default", &dolacz(&u.dane, "home"))?;
@@ -2294,7 +2294,7 @@ pub fn klucze_domyslnego(u: &Uklad) -> Result<Vec<Klawisz>, Blad> {
 }
 
 /// `_config_get`: (czy ta wersja zna klucz, wartość z config.yaml albo domyślna) przez `config get --json`.
-pub fn config_get<E: BladOperacji>(
+pub(crate) fn config_get<E: BladOperacji>(
     checkout: &Path,
     env: &EnvMap,
     klucz: &str,
@@ -2406,7 +2406,7 @@ pub fn konfiguracja_bezpieczna<E: BladOperacji>(
 }
 
 /// `_zmienna`: wartość zmiennej z env bez względu na wielkość liter albo "".
-pub fn zmienna(env: &EnvMap, nazwa: &str) -> String {
+pub(crate) fn zmienna(env: &EnvMap, nazwa: &str) -> String {
     for (k, v) in env {
         if k.to_uppercase() == nazwa && prawdziwa(v) {
             return wartosc_tekst(v);

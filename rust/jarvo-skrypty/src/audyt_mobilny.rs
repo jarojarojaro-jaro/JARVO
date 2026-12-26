@@ -169,7 +169,7 @@ fn wypisz_blad_mobilny(blad: &rdzen::BladMobilny) {
 }
 
 /// Uruchamia `jarvo skrypt audyt_mobilny` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mobilne = MobilneNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main(argv, "jarvo skrypt audyt_mobilny", &mobilne, &mut przerwanie) {

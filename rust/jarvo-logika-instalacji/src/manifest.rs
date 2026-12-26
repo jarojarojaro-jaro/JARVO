@@ -20,7 +20,7 @@ use jarvo_fundament::przenosne::nowe_linie;
 use jarvo_fundament::system;
 
 /// Ścieżka locka względem katalogu kodu Jarva, po elementach (`Path("vendor") / "natywne.lock.json"`).
-pub const LOCK: [&str; 2] = ["vendor", "natywne.lock.json"];
+pub(crate) const LOCK: [&str; 2] = ["vendor", "natywne.lock.json"];
 
 /// Pełna ścieżka locka w katalogu kodu Jarva `app` (korzeń repo albo rozpakowanej wersji).
 pub fn sciezka_locka(app: &Path) -> PathBuf {
@@ -137,7 +137,7 @@ fn sekcja(app: &Path, nazwa: &str) -> Result<Value, Blad> {
 
 /// Modele niezależne od platformy: {nazwa: {"rewizja", "katalog", "kiedy", "pliki": [{"cel", "url", "sha256",
 /// "rozmiar"}]}}.
-pub fn modele(app: &Path) -> Result<Value, Blad> {
+pub(crate) fn modele(app: &Path) -> Result<Value, Blad> {
     sekcja(app, "modele")
 }
 
@@ -145,18 +145,18 @@ pub fn modele(app: &Path) -> Result<Value, Blad> {
 /// "torch_backend"}}. `lock` to ścieżka od korzenia kodu, `sha256` = suma tego pliku (instalator sprawdza ją przed
 /// `uv pip install` i bierze 12 znaków do nazwy katalogu venvu); `torch_backend` przekazuje jako
 /// `uv pip install --torch-backend <wartość>`.
-pub fn venvy(app: &Path) -> Result<Value, Blad> {
+pub(crate) fn venvy(app: &Path) -> Result<Value, Blad> {
     sekcja(app, "venvy")
 }
 
 /// Lekka instalacja (JARVO_LEKKA=1): {"rdzen": {sekcja: [nazwy]}, "dodatki": {nazwa: {"opis", sekcja: [nazwy]}}},
 /// sekcje narzedzia, venvy, modele i kroki (tesseract, node-floty); {} = wersja bez profilu lekkiego.
-pub fn lekka(app: &Path) -> Result<Value, Blad> {
+pub(crate) fn lekka(app: &Path) -> Result<Value, Blad> {
     sekcja(app, "lekka")
 }
 
 /// Odczyt pól wartości JSON z kopią wyniku (`dodatki`); wartość innego typu niż słownik to błąd.
-pub trait Wartosc {
+pub(crate) trait Wartosc {
     /// `x.get(klucz)`; `None`, gdy klucza nie ma albo wartość to `null`.
     fn pobierz(&self, klucz: &str) -> Result<Option<Value>, Blad>;
     /// `klucz in x`.
@@ -195,7 +195,7 @@ fn pole<'a>(dane: &'a Value, klucz: &str) -> Result<Option<&'a Value>, Blad> {
 
 /// Błąd `plik`: narzędzia albo pliku platformy nie ma (`BrakNarzedzia`) albo błąd samej wartości.
 #[derive(Debug)]
-pub enum BladPliku {
+pub(crate) enum BladPliku {
     BrakNarzedzia(String),
     Wartosc(Blad),
 }
@@ -207,7 +207,7 @@ impl From<Blad> for BladPliku {
 }
 
 /// Wpis pliku narzędzia dla platformy; `BrakNarzedzia`, gdy narzędzia nie ma albo platforma ma `brak`.
-pub fn plik(narzedzia: &Value, nazwa: &str, platforma: &str) -> Result<Value, BladPliku> {
+pub(crate) fn plik(narzedzia: &Value, nazwa: &str, platforma: &str) -> Result<Value, BladPliku> {
     let Some(wpis) = pole(narzedzia, nazwa)? else {
         return Err(BladPliku::BrakNarzedzia(format!("{nazwa}: nie ma w manifeście")));
     };

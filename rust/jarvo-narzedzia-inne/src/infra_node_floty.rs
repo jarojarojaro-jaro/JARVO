@@ -15,7 +15,7 @@
 //! i PRODUCER_FORCE_SCREENSHOT=true. Cache npm: `<root>/cache/npm-floty`, osobno od cache frontu panelu; po udanej
 //! instalacji instalator go usuwa, bo gotowy katalog wersji go nie potrzebuje.
 
-pub use crate::manimgx::WINDOWS;
+pub(crate) use crate::manimgx::WINDOWS;
 use jarvo_fundament::wspolne::{Dopasowanie, linie_uzycia, ustaw_env, zawin};
 use std::borrow::Cow;
 use std::fs;
@@ -38,17 +38,17 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_pythona;
 
 /// Pierwszy akapit opisu modułu: opis dla argparse (`--help`) i podmodułu `jarvo_rdzen.infra_node_floty`.
-pub const OPIS: &str = "Narzędzia npm floty natywnie (docs/NATYWNIE.md P02, M02, I32): infra/node → \
+pub(crate) const OPIS: &str = "Narzędzia npm floty natywnie (docs/NATYWNIE.md P02, M02, I32): infra/node → \
                         `<program>/node-floty/<skrót locka>`.";
 
 /// Pliki kopiowane z kodu Jarva do katalogu wersji npm.
-pub const PLIKI: [&str; 2] = ["package.json", "package-lock.json"];
+pub(crate) const PLIKI: [&str; 2] = ["package.json", "package-lock.json"];
 /// Znacznik gotowego katalogu wersji npm z sumą locka.
-pub const ZNACZNIK: &str = ".jarvo-lock";
+pub(crate) const ZNACZNIK: &str = ".jarvo-lock";
 /// Katalog cache npm narzędzi floty w `<root>/cache`.
 pub const CACHE_NPM: &str = "npm-floty";
 /// Paczki, które muszą być po `npm ci` (three: podgląd warsztatu 3D, jarvo skrypt cad; playwright-core: skrypty .cjs floty).
-pub const SPRAWDZ: [&str; 6] = [
+pub(crate) const SPRAWDZ: [&str; 6] = [
     "hyperframes",
     "inspo-mcp",
     "lighthouse",
@@ -57,24 +57,24 @@ pub const SPRAWDZ: [&str; 6] = [
     "three",
 ];
 /// Wzór błędów sieci przy `npm ci` (ten sam co `rust/jarvo-logika-instalacji/src/hermes.rs` SIEC_NPM).
-pub const WZOR_SIEC_NPM: &str = concat!(
+pub(crate) const WZOR_SIEC_NPM: &str = concat!(
     r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|",
     r"ENETUNREACH|EPIPE)\b|npm error network|socket hang up"
 );
 /// Liczba prób `npm ci` przy przerwaniu sieci.
-pub const PROBY_NPM: i32 = 3;
+pub(crate) const PROBY_NPM: i32 = 3;
 /// Przerwa przed próbą n (n-1) × tyle sekund.
 pub const PRZERWA_NPM_S: f64 = 10.0;
 /// Globalny prefix npm procesów Jarva (`npm_config_prefix`) w `<katalog>/npm-prefix`.
-pub const PREFIX: &str = "npm-prefix";
+pub(crate) const PREFIX: &str = "npm-prefix";
 /// Programy globalne dla `npx` ze skilli HyperFrames.
-pub const GLOBALNE: [&str; 2] = ["hyperframes", "hyperframes-localize-fonts"];
+pub(crate) const GLOBALNE: [&str; 2] = ["hyperframes", "hyperframes-localize-fonts"];
 /// Szablon `<prefix>\<program>.cmd` na Windows: `%~dp0` w podprogramie z CALL to katalog skryptu.
-pub const CMD_GLOBALNY: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%..\\node_modules\\.bin\\{program}.cmd\" %*\r\n";
+pub(crate) const CMD_GLOBALNY: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%..\\node_modules\\.bin\\{program}.cmd\" %*\r\n";
 /// Stała ścieżka `<program>/node-floty/node_modules` do node_modules bieżącego locka.
-pub const ALIAS: &str = "node_modules";
+pub(crate) const ALIAS: &str = "node_modules";
 /// `subprocess.CREATE_NO_WINDOW` na Windows, gdzie indziej 0.
-pub const BEZ_OKNA: u32 = if WINDOWS { 0x0800_0000 } else { 0 };
+pub(crate) const BEZ_OKNA: u32 = if WINDOWS { 0x0800_0000 } else { 0 };
 
 static SIEC_NPM: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_SIEC_NPM).unwrap());
 
@@ -183,7 +183,7 @@ fn utworz_symlink_katalogu(cel: &str, link: &Path) -> Result<(), Blad> {
 /// `<katalog>/npm-prefix`: globalny bin npm z programami GLOBALNE tej kopii (Windows: `<prefix>\<program>.cmd`
 /// z CMD_GLOBALNY i plik bez rozszerzenia, który sprawdza npx; macOS i Linux: `<prefix>/bin/<program>`, dowiązanie
 /// względne do node_modules/.bin). True = coś zapisano.
-pub fn prefix_npm(katalog: &Path, windows: bool) -> Result<bool, Blad> {
+pub(crate) fn prefix_npm(katalog: &Path, windows: bool) -> Result<bool, Blad> {
     let katalog = system::pathlib(katalog.as_os_str());
     let p = zlacz(&katalog, PREFIX);
     let mut zmiana = false;
@@ -241,7 +241,7 @@ fn samefile(a: &Path, b: &Path) -> io::Result<bool> {
 /// `<program>/node-floty/node_modules` → `<katalog>/node_modules` (katalog wersji bieżącego locka): Windows
 /// junction (bez uprawnień administratora), macOS i Linux dowiązanie względne. Stary alias (inny lock, wiszący)
 /// zastępuje; zwykłego katalogu z plikami nie rusza (BladNodeFloty). True = coś zmieniono.
-pub fn alias_biezacy(katalog: &Path) -> Result<bool, Blad> {
+pub(crate) fn alias_biezacy(katalog: &Path) -> Result<bool, Blad> {
     let katalog = system::pathlib(katalog.as_os_str());
     let link = zlacz(&rodzic_pathlib(&katalog), ALIAS);
     let cel = zlacz(&katalog, "node_modules");
@@ -280,7 +280,7 @@ fn ustaw_w_mapie(mapa: &mut Map<String, Value>, klucz: &str, wartosc: impl Into<
 
 /// Wpis narzedzia.json dla gotowego katalogu (bez sprawdzania dysku); `cache` = `<root>/cache`, `stan` = katalog
 /// stanu instalacji.
-pub fn wpis(katalog: &Path, suma: &str, bin_ffmpeg: &[PathBuf], cache: Option<&Path>, stan: Option<&Path>) -> Value {
+pub(crate) fn wpis(katalog: &Path, suma: &str, bin_ffmpeg: &[PathBuf], cache: Option<&Path>, stan: Option<&Path>) -> Value {
     let katalog = system::pathlib(katalog.as_os_str());
     let nm = zlacz(&katalog, "node_modules");
     let mut env = Map::new();
@@ -398,7 +398,7 @@ fn env_npm_pary(
 
 /// npm bez konfiguracji właściciela (~/.npmrc i globalny npmrc zastępują puste pliki w `katalog`), bez pytania
 /// o nowszego npm, z cache Jarva; node obok npm na początku PATH (na POSIX npm to skrypt `#!/usr/bin/env node`).
-pub fn env_npm(npm: &Path, cache: &Path, katalog: &Path, baza: &[(String, String)]) -> Result<Value, Blad> {
+pub(crate) fn env_npm(npm: &Path, cache: &Path, katalog: &Path, baza: &[(String, String)]) -> Result<Value, Blad> {
     let pary = env_npm_pary(npm, cache, katalog, baza)?;
     let mut mapa = Map::new();
     for (k, v) in pary {

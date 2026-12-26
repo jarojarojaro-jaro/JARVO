@@ -27,10 +27,10 @@ use jarvo_fundament::tekst::linie;
 use jarvo_fundament::{limit_czasu, proces};
 
 /// Nagłówek CSP strony (bez skryptów i sieci).
-pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+pub(crate) const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 
 /// Opis modułu z `jarvo skrypt raport_strona` (treść pomocy CLI).
-pub const OPIS_CLI: &str = r#"Przegląd tygodnia jako strona (pomysł Karpathy'ego: liczby łatwiej zrozumieć z obrazu niż ze ściany tekstu).
+pub(crate) const OPIS_CLI: &str = r#"Przegląd tygodnia jako strona (pomysł Karpathy'ego: liczby łatwiej zrozumieć z obrazu niż ze ściany tekstu).
 
 Bez modelu (0 tokenów): z danych `jarvo skrypt fleet_report --mode weekly` (jakość, liczby floty, prosty polski) składa jedną
 stronę HTML z kaflami, paskami jakości i tokenów na agenta oraz listami kart. Zapis do
@@ -473,7 +473,7 @@ fn uwagi_html(aw: &Value, cis: &Value, pp: &Value) -> Result<String, Blad> {
 }
 
 /// HTML przeglądu tygodnia z danych fleet_report (klucze: finished, blocked, in_flight, quality, liczby, prosty_polski).
-pub fn strona(dane: &Value, od: &str, do_: &str) -> Result<String, Blad> {
+pub(crate) fn strona(dane: &Value, od: &str, do_: &str) -> Result<String, Blad> {
     let lz = lub_pusty(dane, "liczby")?;
     let jak = match prawdziwa_get(lz, "jakosc")? {
         Some(v) => v,
@@ -617,7 +617,7 @@ pub fn strona(dane: &Value, od: &str, do_: &str) -> Result<String, Blad> {
 }
 
 /// `<dane>/jarvo/workspaces/jarvo/raporty` (katalogi z HERMES_HOME, `_sciezki.py`) albo JARVO_RAPORTY_DIR.
-pub fn katalog_raportow(env: &impl Otoczenie) -> Result<PathBuf, Blad> {
+pub(crate) fn katalog_raportow(env: &impl Otoczenie) -> Result<PathBuf, Blad> {
     if let Some(dir) = env.zmienna("JARVO_RAPORTY_DIR") {
         return Ok(system::pathlib(dir.as_os_str()));
     }
@@ -672,7 +672,7 @@ fn zapisz_jak_write_text(cel: &Path, tekst: &str) -> Result<(), Blad> {
 }
 
 /// Zapisuje stronę tygodnia i zwraca {"plik", "link"} (link None, gdy podgląd HQ niedostępny).
-pub fn zapisz_z_przerwaniem(
+pub(crate) fn zapisz_z_przerwaniem(
     dane: &Value,
     now: f64,
     katalog: Option<&Path>,
@@ -1134,7 +1134,7 @@ fn parsuj_argumenty(argv: &[String], prog: &str) -> Result<Argumenty, WynikMain>
 }
 
 /// Polecenie CLI modułu: strona z fixture na stdout (albo do --out) i JSON z zapisem.
-pub fn main_z_przerwaniem(
+pub(crate) fn main_z_przerwaniem(
     argv: &[String],
     prog: &str,
     env: &impl Otoczenie,

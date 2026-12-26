@@ -7,17 +7,17 @@ static LICZNIK: AtomicU32 = AtomicU32::new(0);
 
 /// Własny katalog testu w katalogu tymczasowym systemu; znika razem z obiektem.
 #[derive(Debug)]
-pub struct Katalog(PathBuf);
+pub(crate) struct Katalog(PathBuf);
 
 impl Katalog {
-    pub fn nowy() -> Self {
+    pub(crate) fn nowy() -> Self {
         let numer = LICZNIK.fetch_add(1, Ordering::Relaxed);
         let sciezka = std::env::temp_dir().join(format!("jarvo-rdzen-test-{}-{numer}", std::process::id()));
         std::fs::create_dir_all(&sciezka).expect("katalog testu");
         Katalog(sciezka)
     }
 
-    pub fn sciezka(&self) -> &Path {
+    pub(crate) fn sciezka(&self) -> &Path {
         &self.0
     }
 }
@@ -30,7 +30,7 @@ impl Drop for Katalog {
 
 /// Ten sam test jeszcze raz w osobnym procesie z podanym otoczeniem: dla kodu, który czyta zmienne procesu
 /// (katalog pamięci, PATH) albo tylko pisze na ekran. W tamtym procesie zwraca `None` i test robi swoją część.
-pub fn w_osobnym_procesie(test: &str, otoczenie: &[(&str, &std::ffi::OsStr)]) -> Option<std::process::Output> {
+pub(crate) fn w_osobnym_procesie(test: &str, otoczenie: &[(&str, &std::ffi::OsStr)]) -> Option<std::process::Output> {
     const ZNAK: &str = "JARVO_TEST_OSOBNY_PROCES";
     if std::env::var_os(ZNAK).is_some() {
         return None;
@@ -51,7 +51,7 @@ pub fn w_osobnym_procesie(test: &str, otoczenie: &[(&str, &std::ffi::OsStr)]) ->
 }
 
 /// Maszyna bez ffmpeg (GitHub) pomija testy, które robią filmy.
-pub fn bez_ffmpeg() -> bool {
+pub(crate) fn bez_ffmpeg() -> bool {
     let brak = ["ffmpeg", "ffprobe"]
         .iter()
         .any(|p| jarvo_fundament::system::ktory(p.as_ref(), None).is_none());
@@ -62,7 +62,7 @@ pub fn bez_ffmpeg() -> bool {
 }
 
 /// Plik zrobiony przez `ffmpeg -f lavfi -i wejscie opcje…`.
-pub fn lavfi(wejscie: &str, opcje: &[&str], plik: &Path) {
+pub(crate) fn lavfi(wejscie: &str, opcje: &[&str], plik: &Path) {
     let wynik = std::process::Command::new("ffmpeg")
         .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", wejscie])
         .args(opcje)
@@ -75,7 +75,7 @@ pub fn lavfi(wejscie: &str, opcje: &[&str], plik: &Path) {
 /// Zapis ponad `bajtow` w jednym pliku kończy się błędem w połowie, jak na pełnym dysku. Limit obejmuje cały
 /// proces, więc tylko wewnątrz `w_osobnym_procesie`.
 #[cfg(unix)]
-pub fn na_pelnym_dysku<T>(bajtow: u64, zrob: impl FnOnce() -> T) -> T {
+pub(crate) fn na_pelnym_dysku<T>(bajtow: u64, zrob: impl FnOnce() -> T) -> T {
     let mut limit = libc::rlimit {
         rlim_cur: 0,
         rlim_max: 0,
@@ -101,7 +101,7 @@ pub fn na_pelnym_dysku<T>(bajtow: u64, zrob: impl FnOnce() -> T) -> T {
 
 /// Serwer HTTP, który na każde zapytanie oddaje `tresc`; zwraca swój adres.
 #[cfg(unix)]
-pub fn serwer(tresc: Vec<u8>) -> String {
+pub(crate) fn serwer(tresc: Vec<u8>) -> String {
     use std::io::{Read, Write};
 
     let nasluch = std::net::TcpListener::bind("127.0.0.1:0").expect("port testu");

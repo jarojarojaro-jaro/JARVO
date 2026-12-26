@@ -26,7 +26,7 @@ use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 
 /// Tekst pomocy CLI (dawny docstring modułu).
-pub const DOKUMENTACJA: &str = r#"Paczka kampanii do ręcznej publikacji: agent przygotowuje wszystko, człowiek wkleja i klika „Opublikuj”.
+pub(crate) const DOKUMENTACJA: &str = r#"Paczka kampanii do ręcznej publikacji: agent przygotowuje wszystko, człowiek wkleja i klika „Opublikuj”.
 
   jarvo skrypt paczka kampania.json -o out/paczka            # sprawdzenie + PUBLIKACJA.md, teksty.md, kreacje/, paczka.json
   jarvo skrypt paczka kampania.json --sprawdz                # samo sprawdzenie (bez plików)
@@ -43,13 +43,13 @@ kontrolną przed „Opublikuj”), `teksty.md` (każdy tekst w osobnym bloku do 
 z nazwami reklam), `paczka.json` (podsumowanie). Agent nie ma dostępu do konta: niczego nie publikuje i nie wydaje."#;
 
 /// Zalecane długości tekstów Meta: (pole, znaki).
-pub const META_ZALECANE: [(&str, i64); 3] = [("tekst", 125), ("naglowek", 40), ("opis", 30)];
+pub(crate) const META_ZALECANE: [(&str, i64); 3] = [("tekst", 125), ("naglowek", 40), ("opis", 30)];
 /// Twarde limity Google Ads: (pole, znaki).
-pub const GOOGLE_TWARDE: [(&str, i64); 3] = [("naglowek", 30), ("opis", 90), ("sciezka", 15)];
+pub(crate) const GOOGLE_TWARDE: [(&str, i64); 3] = [("naglowek", 30), ("opis", 90), ("sciezka", 15)];
 /// Liczby nagłówków i opisów RSA: (pole, (min, max)).
-pub const GOOGLE_ILE: [(&str, (i64, i64)); 2] = [("naglowki", (3, 15)), ("opisy", (2, 4))];
+pub(crate) const GOOGLE_ILE: [(&str, (i64, i64)); 2] = [("naglowki", (3, 15)), ("opisy", (2, 4))];
 /// Cele kampanii Meta: (objective API, (PL, EN)).
-pub const META_CELE: [(&str, (&str, &str)); 6] = [
+pub(crate) const META_CELE: [(&str, (&str, &str)); 6] = [
     ("OUTCOME_AWARENESS", ("Rozpoznawalność", "Awareness")),
     ("OUTCOME_TRAFFIC", ("Ruch", "Traffic")),
     ("OUTCOME_ENGAGEMENT", ("Aktywność", "Engagement")),
@@ -58,7 +58,7 @@ pub const META_CELE: [(&str, (&str, &str)); 6] = [
     ("OUTCOME_SALES", ("Sprzedaż", "Sales")),
 ];
 /// Wezwania do działania Meta: (API, (PL, EN)).
-pub const META_CTA: [(&str, (&str, &str)); 10] = [
+pub(crate) const META_CTA: [(&str, (&str, &str)); 10] = [
     ("LEARN_MORE", ("Dowiedz się więcej", "Learn more")),
     ("SIGN_UP", ("Zarejestruj się", "Sign up")),
     ("SHOP_NOW", ("Kup teraz", "Shop now")),
@@ -71,9 +71,9 @@ pub const META_CTA: [(&str, (&str, &str)); 10] = [
     ("ORDER_NOW", ("Zamów teraz", "Order now")),
 ];
 /// Typy kampanii Google Ads: (typ, (PL, EN)).
-pub const GOOGLE_TYPY: [(&str, (&str, &str)); 1] = [("search", ("Sieć wyszukiwania", "Search"))];
+pub(crate) const GOOGLE_TYPY: [(&str, (&str, &str)); 1] = [("search", ("Sieć wyszukiwania", "Search"))];
 /// Akceptowane proporcje kreacji: (nazwa, stosunek szerokość/wysokość).
-pub const PROPORCJE: [(&str, f64); 5] = [
+pub(crate) const PROPORCJE: [(&str, f64); 5] = [
     ("9:16", 9.0 / 16.0),
     ("4:5", 4.0 / 5.0),
     ("1:1", 1.0),
@@ -81,40 +81,40 @@ pub const PROPORCJE: [(&str, f64); 5] = [
     ("1.91:1", 1.91),
 ];
 /// Limity rozmiaru plików w MB: (rodzaj, MB).
-pub const MAX_MB: [(&str, i64); 2] = [("obraz", 30), ("wideo", 4096)];
+pub(crate) const MAX_MB: [(&str, i64); 2] = [("obraz", 30), ("wideo", 4096)];
 /// Rozszerzenia wideo.
-pub const WIDEO: [&str; 4] = [".mp4", ".mov", ".m4v", ".webm"];
+pub(crate) const WIDEO: [&str; 4] = [".mp4", ".mov", ".m4v", ".webm"];
 /// Rozszerzenia obrazu.
-pub const OBRAZ: [&str; 4] = [".jpg", ".jpeg", ".png", ".webp"];
+pub(crate) const OBRAZ: [&str; 4] = [".jpg", ".jpeg", ".png", ".webp"];
 /// Wzór nazwy kampanii (`<MARKA>_<platforma>_<cel>_<RRMMDD>`).
-pub const WZOR_NAZWY_KAMPANII: &str = r"^[A-Z0-9-]+_(meta|google)_[a-z0-9-]+_\d{6}$";
+pub(crate) const WZOR_NAZWY_KAMPANII: &str = r"^[A-Z0-9-]+_(meta|google)_[a-z0-9-]+_\d{6}$";
 
 static NAZWA_KAMPANII: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_NAZWY_KAMPANII).unwrap());
 
 /// Błędy i uwagi walidatora.
 #[derive(Debug, Clone, Default)]
-pub struct Wynik {
+pub(crate) struct Wynik {
     pub bledy: Vec<String>,
     pub uwagi: Vec<String>,
 }
 
 impl Wynik {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Wynik::default()
     }
 
-    pub fn blad(&mut self, msg: impl Into<String>) {
+    pub(crate) fn blad(&mut self, msg: impl Into<String>) {
         self.bledy.push(msg.into());
     }
 
-    pub fn uwaga(&mut self, msg: impl Into<String>) {
+    pub(crate) fn uwaga(&mut self, msg: impl Into<String>) {
         self.uwagi.push(msg.into());
     }
 }
 
 /// Data kalendarzowa (`datetime.date`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Data {
+pub(crate) struct Data {
     pub rok: i32,
     pub miesiac: u32,
     pub dzien: u32,
@@ -122,7 +122,7 @@ pub struct Data {
 
 impl Data {
     /// `date.fromisoformat`: `RRRR-MM-DD` albo `RRRRMMDD`.
-    pub fn z_iso(s: &str) -> Option<Self> {
+    pub(crate) fn z_iso(s: &str) -> Option<Self> {
         let b = s.as_bytes();
         let (rok, miesiac, dzien) = if b.len() == 10 && b[4] == b'-' && b[7] == b'-' {
             let r = s[0..4].parse::<i32>().ok()?;
@@ -147,7 +147,7 @@ impl Data {
     }
 
     /// Dzisiejsza data lokalna (`datetime.date.today()`).
-    pub fn dzis() -> Self {
+    pub(crate) fn dzis() -> Self {
         #[cfg(unix)]
         {
             // SAFETY: `time` i `localtime_r` używają lokalnego bufora `tm`.
@@ -194,7 +194,7 @@ impl Data {
         }
     }
 
-    pub fn iso(&self) -> String {
+    pub(crate) fn iso(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.rok, self.miesiac, self.dzien)
     }
 
@@ -505,7 +505,7 @@ fn liczba_arytmetyczna(v: &Value) -> Result<f64, Blad> {
 }
 
 /// Walidacja daty z pola specyfikacji; błąd trafia do `w`, a wynik to `None`.
-pub fn data(s: &Value, pole_nazwa: &str, w: &mut Wynik) -> Option<Data> {
+pub(crate) fn data(s: &Value, pole_nazwa: &str, w: &mut Wynik) -> Option<Data> {
     if !prawdziwa(s) {
         w.blad(format!(
             "brak daty `{pole_nazwa}`: kampania bez daty końca może wydawać bez końca"
@@ -523,7 +523,7 @@ pub fn data(s: &Value, pole_nazwa: &str, w: &mut Wynik) -> Option<Data> {
 }
 
 /// Sprawdzenie budżetu i dat kampanii.
-pub fn budzet(spec: &Value, w: &mut Wynik, limit: Option<f64>, dzis: Data) -> Result<Value, Blad> {
+pub(crate) fn budzet(spec: &Value, w: &mut Wynik, limit: Option<f64>, dzis: Data) -> Result<Value, Blad> {
     let k = pole_albo_pusty(spec, "kampania")?;
     let od_val = pole(&k, "od")?.cloned().unwrap_or(Value::Null);
     let do_val = pole(&k, "do")?.cloned().unwrap_or(Value::Null);
@@ -614,7 +614,7 @@ pub fn budzet(spec: &Value, w: &mut Wynik, limit: Option<f64>, dzis: Data) -> Re
 }
 
 /// `ffprobe` pliku: {w, h, sek} albo `None`.
-pub fn probe(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Option<Value>, Blad> {
+pub(crate) fn probe(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Option<Value>, Blad> {
     sprawdz_przerwanie(przerwanie)?;
     if przenosne::program(OsStr::new("ffprobe"), None).is_none() {
         return Ok(None);
@@ -689,7 +689,7 @@ pub fn probe(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Res
 }
 
 /// Nazwa proporcji z wymiarów `{w, h}`.
-pub fn proporcja(wym: &Value) -> Result<Option<&'static str>, Blad> {
+pub(crate) fn proporcja(wym: &Value) -> Result<Option<&'static str>, Blad> {
     let w = liczba_arytmetyczna(wymagane(wym, "w")?)?;
     let h = liczba_arytmetyczna(wymagane(wym, "h")?)?;
     if h == 0.0 {
@@ -705,7 +705,7 @@ pub fn proporcja(wym: &Value) -> Result<Option<&'static str>, Blad> {
 }
 
 /// Sprawdzenie jednego pliku kreacji.
-pub fn sprawdz_plik(
+pub(crate) fn sprawdz_plik(
     rel: &str,
     baza: &Path,
     reklama: &str,
@@ -794,7 +794,7 @@ pub fn sprawdz_plik(
 }
 
 /// Adres z dołączonymi UTM (albo błąd/uwaga w `w`).
-pub fn url_z_utm(url: &Value, utm: &Value, reklama: &str, w: &mut Wynik) -> Result<String, Blad> {
+pub(crate) fn url_z_utm(url: &Value, utm: &Value, reklama: &str, w: &mut Wynik) -> Result<String, Blad> {
     let url_tekst = if prawdziwa(url) { tekst_z(url) } else { String::new() };
     let (scheme, netloc, query) = urlsplit(&url_tekst);
     if scheme != "https" || netloc.is_empty() {
@@ -816,7 +816,7 @@ pub fn url_z_utm(url: &Value, utm: &Value, reklama: &str, w: &mut Wynik) -> Resu
 }
 
 /// Sprawdzenie kampanii Meta.
-pub fn sprawdz_meta(
+pub(crate) fn sprawdz_meta(
     spec: &Value,
     baza: &Path,
     w: &mut Wynik,
@@ -913,7 +913,7 @@ pub fn sprawdz_meta(
 }
 
 /// Sprawdzenie kampanii Google Ads.
-pub fn sprawdz_google(spec: &Value, w: &mut Wynik) -> Result<Vec<Value>, Blad> {
+pub(crate) fn sprawdz_google(spec: &Value, w: &mut Wynik) -> Result<Vec<Value>, Blad> {
     let k = pole_albo_pusty(spec, "kampania")?;
     let typ_ok = match pole(&k, "typ")? {
         Some(Value::String(s)) if !s.is_empty() => GOOGLE_TYPY.iter().any(|(t, _)| *t == s.as_str()),
@@ -994,7 +994,7 @@ pub fn sprawdz_google(spec: &Value, w: &mut Wynik) -> Result<Vec<Value>, Blad> {
 }
 
 /// Pełne sprawdzenie specyfikacji kampanii.
-pub fn sprawdz(
+pub(crate) fn sprawdz(
     spec: &Value,
     baza: &Path,
     limit: Option<f64>,
@@ -1032,12 +1032,12 @@ pub fn sprawdz(
 }
 
 /// Blok kodu do wklejenia.
-pub fn blok(t: &str) -> String {
+pub(crate) fn blok(t: &str) -> String {
     format!("```\n{}\n```", system::py_strip(t))
 }
 
 /// `blok` dla wartości z JSON (błąd jak `str.strip` na obiekcie bez tej metody).
-pub fn blok_wartosc(t: &Value) -> Result<String, Blad> {
+pub(crate) fn blok_wartosc(t: &Value) -> Result<String, Blad> {
     match t {
         Value::String(s) => Ok(blok(s)),
         inne => Err(Blad::komunikat(
@@ -1048,12 +1048,12 @@ pub fn blok_wartosc(t: &Value) -> Result<String, Blad> {
 }
 
 /// `**PL** (EN)`.
-pub fn pl_en(pl: &str, en: &str) -> String {
+pub(crate) fn pl_en(pl: &str, en: &str) -> String {
     format!("**{pl}** ({en})")
 }
 
 /// Kroki publikacji w Menedżerze reklam Meta.
-pub fn kroki_meta(spec: &Value, b: &Value, reklamy: &[Value]) -> Result<Vec<String>, Blad> {
+pub(crate) fn kroki_meta(spec: &Value, b: &Value, reklamy: &[Value]) -> Result<Vec<String>, Blad> {
     let k = wymagane(spec, "kampania")?;
     let zest = pole_albo_lista(spec, "zestawy")?;
     let cel = para_z_tablicy(&META_CELE, wymagane(k, "cel")?)?;
@@ -1155,7 +1155,7 @@ pub fn kroki_meta(spec: &Value, b: &Value, reklamy: &[Value]) -> Result<Vec<Stri
 }
 
 /// Kroki publikacji w Google Ads.
-pub fn kroki_google(spec: &Value, b: &Value, grupy: &[Value]) -> Result<Vec<String>, Blad> {
+pub(crate) fn kroki_google(spec: &Value, b: &Value, grupy: &[Value]) -> Result<Vec<String>, Blad> {
     let k = wymagane(spec, "kampania")?;
     let typ = match pole(k, "typ")? {
         Some(x) if prawdziwa(x) => para_z_tablicy(&GOOGLE_TYPY, x)?,
@@ -1215,7 +1215,7 @@ pub fn kroki_google(spec: &Value, b: &Value, grupy: &[Value]) -> Result<Vec<Stri
 }
 
 /// Nazwa pliku kreacji: nazwa reklamy, numer (od drugiego pliku) i rozszerzenie.
-pub fn nazwa_kreacji(r: &Value, i: i64, p: &Value) -> Result<String, Blad> {
+pub(crate) fn nazwa_kreacji(r: &Value, i: i64, p: &Value) -> Result<String, Blad> {
     let nazwa = pole_tekst(r, "nazwa")?;
     let plik = pole_tekst(p, "plik")?;
     let sufiks = sufiks_sciezki(&system::pathlib(OsStr::new(&plik)));
@@ -1228,7 +1228,7 @@ pub fn nazwa_kreacji(r: &Value, i: i64, p: &Value) -> Result<String, Blad> {
 }
 
 /// Teksty do wklejenia dla kampanii Meta.
-pub fn teksty_meta(reklamy: &[Value]) -> Result<String, Blad> {
+pub(crate) fn teksty_meta(reklamy: &[Value]) -> Result<String, Blad> {
     let mut out = vec!["# Teksty do wklejenia (Meta)".to_owned(), String::new()];
     for r in reklamy {
         let nazwa = pole_tekst(r, "nazwa")?;
@@ -1256,7 +1256,7 @@ pub fn teksty_meta(reklamy: &[Value]) -> Result<String, Blad> {
 }
 
 /// Teksty do wklejenia dla kampanii Google Ads.
-pub fn teksty_google(grupy: &[Value]) -> Result<String, Blad> {
+pub(crate) fn teksty_google(grupy: &[Value]) -> Result<String, Blad> {
     let mut out = vec!["# Teksty do wklejenia (Google Ads)".to_owned(), String::new()];
     for g in grupy {
         let rsa = pole_albo_pusty(g, "reklama")?;
@@ -1295,7 +1295,7 @@ pub fn teksty_google(grupy: &[Value]) -> Result<String, Blad> {
 }
 
 /// Lista kontrolna przed publikacją.
-pub fn lista_kontrolna(spec: &Value, b: &Value) -> Result<Vec<String>, Blad> {
+pub(crate) fn lista_kontrolna(spec: &Value, b: &Value) -> Result<Vec<String>, Blad> {
     let k = wymagane(spec, "kampania")?;
     let do_val = wymagane(k, "do")?;
     let typ = if matches!(wymagane(b, "typ")?, Value::String(s) if s == "laczny") {
@@ -1365,7 +1365,7 @@ fn kopiuj_plik_meta(zrodlo: &Path, cel: &Path, przerwanie: &mut dyn FnMut() -> i
 }
 
 /// Budowa folderu paczki: `PUBLIKACJA.md`, `teksty.md`, `kreacje/` i `paczka.json`.
-pub fn zbuduj(
+pub(crate) fn zbuduj(
     spec: &Value,
     b: &Value,
     elementy: &[Value],

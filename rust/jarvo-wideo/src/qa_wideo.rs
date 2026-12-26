@@ -44,7 +44,7 @@ static RE_PEAK: LazyLock<Regex> =
 static RE_LRA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"LRA:\s+(-?[\d.]+) LU\b").expect("regex LRA"));
 
 /// platforma: (format, maks. sekund, zalecany zakres sekund)
-pub const PLATFORMS: [(&str, &str, i64, (i64, i64)); 10] = [
+pub(crate) const PLATFORMS: [(&str, &str, i64, (i64, i64)); 10] = [
     ("tiktok", "9:16", 600, (15, 60)),
     ("ig-reel", "9:16", 180, (15, 60)),
     ("yt-short", "9:16", 180, (15, 60)),
@@ -56,39 +56,39 @@ pub const PLATFORMS: [(&str, &str, i64, (i64, i64)); 10] = [
     ("yt-video", "16:9", 43200, (60, 900)),
     ("kwadrat", "1:1", 600, (15, 60)),
 ];
-pub const LUFS_OK: (f64, f64) = (-16.0, -12.0);
-pub const TRUE_PEAK_MAX: f64 = -1.0;
-pub const LRA_MAX: f64 = 10.0;
+pub(crate) const LUFS_OK: (f64, f64) = (-16.0, -12.0);
+pub(crate) const TRUE_PEAK_MAX: f64 = -1.0;
+pub(crate) const LRA_MAX: f64 = 10.0;
 
-pub const POP_W: usize = 48;
-pub const POP_H: usize = 27;
-pub const KL_BOK: i64 = 480;
-pub const SKOK_MIN: f64 = 1.0;
-pub const SKOK_RAZY: f64 = 2.5;
-pub const SKOK_PLUS: f64 = 0.3;
-pub const SKOK_REGION: f64 = 1.5;
-pub const SKOK_TLO: f64 = 0.15;
-pub const CIECIE_UDZIAL: f64 = 0.5;
-pub const STOJ_MAX: f64 = 0.05;
-pub const STOJ_RAZY: f64 = 0.1;
-pub const STOJ_RUCH: f64 = 0.8;
-pub const DUCH_ROZNI: i16 = 80;
-pub const DUCH_ZGODNE: i16 = 30;
-pub const DUCH_UDZIAL: f64 = 2000.0 / (1920.0 * 1080.0);
-pub const DUCH_ZASIEG: f64 = 0.1;
-pub const DRG_SPOCZYNEK: f64 = 0.03;
-pub const DRG_SKOK: f64 = 0.08;
-pub const DRG_UDZIAL: f64 = 0.25;
-pub const DRG_PRZEJSCIA: usize = 4;
-pub const DRG_OKNA: usize = 6;
-pub const DRG_LATKA: usize = 256;
-pub const PASY_KAFEL: usize = 64;
-pub const PASY_ZAKRES: (i16, i16) = (1, 12);
-pub const PASY_UDZIAL: f64 = 0.03;
-pub const PASY_PROBKI: usize = 40;
-pub const SZEW_MIN: f64 = 0.4;
-pub const SZEW_RAZY: f64 = 1.5;
-pub const REGIONY: [&str; 9] = [
+pub(crate) const POP_W: usize = 48;
+pub(crate) const POP_H: usize = 27;
+pub(crate) const KL_BOK: i64 = 480;
+pub(crate) const SKOK_MIN: f64 = 1.0;
+pub(crate) const SKOK_RAZY: f64 = 2.5;
+pub(crate) const SKOK_PLUS: f64 = 0.3;
+pub(crate) const SKOK_REGION: f64 = 1.5;
+pub(crate) const SKOK_TLO: f64 = 0.15;
+pub(crate) const CIECIE_UDZIAL: f64 = 0.5;
+pub(crate) const STOJ_MAX: f64 = 0.05;
+pub(crate) const STOJ_RAZY: f64 = 0.1;
+pub(crate) const STOJ_RUCH: f64 = 0.8;
+pub(crate) const DUCH_ROZNI: i16 = 80;
+pub(crate) const DUCH_ZGODNE: i16 = 30;
+pub(crate) const DUCH_UDZIAL: f64 = 2000.0 / (1920.0 * 1080.0);
+pub(crate) const DUCH_ZASIEG: f64 = 0.1;
+pub(crate) const DRG_SPOCZYNEK: f64 = 0.03;
+pub(crate) const DRG_SKOK: f64 = 0.08;
+pub(crate) const DRG_UDZIAL: f64 = 0.25;
+pub(crate) const DRG_PRZEJSCIA: usize = 4;
+pub(crate) const DRG_OKNA: usize = 6;
+pub(crate) const DRG_LATKA: usize = 256;
+pub(crate) const PASY_KAFEL: usize = 64;
+pub(crate) const PASY_ZAKRES: (i16, i16) = (1, 12);
+pub(crate) const PASY_UDZIAL: f64 = 0.03;
+pub(crate) const PASY_PROBKI: usize = 40;
+pub(crate) const SZEW_MIN: f64 = 0.4;
+pub(crate) const SZEW_RAZY: f64 = 1.5;
+pub(crate) const REGIONY: [&str; 9] = [
     "lewa góra",
     "góra",
     "prawa góra",
@@ -100,21 +100,21 @@ pub const REGIONY: [&str; 9] = [
     "prawy dół",
 ];
 
-pub const KOLOR_PROBKI: usize = 24;
-pub const KOLOR_CIECIE: f64 = 0.12;
-pub const KOLOR_PRZEPALENIA: f64 = 2.0;
-pub const KOLOR_CZERNIE: f64 = 5.0;
-pub const KOLOR_SKORA_ODCIEN: (f64, f64) = (105.0, 138.0);
-pub const KOLOR_SKOK_JASNOSCI: f64 = 0.12;
-pub const KOLOR_SKOK_BARWY: f64 = 6.0;
+pub(crate) const KOLOR_PROBKI: usize = 24;
+pub(crate) const KOLOR_CIECIE: f64 = 0.12;
+pub(crate) const KOLOR_PRZEPALENIA: f64 = 2.0;
+pub(crate) const KOLOR_CZERNIE: f64 = 5.0;
+pub(crate) const KOLOR_SKORA_ODCIEN: (f64, f64) = (105.0, 138.0);
+pub(crate) const KOLOR_SKOK_JASNOSCI: f64 = 0.12;
+pub(crate) const KOLOR_SKOK_BARWY: f64 = 6.0;
 
-pub const NAPIS_BOK: i64 = 960;
-pub const NAPIS_HZ: f64 = 2.0;
-pub const NAPIS_JASNY: u8 = 190;
-pub const NAPIS_CIEMNY: u8 = 60;
-pub const NAPIS_ODCINKI: usize = 6;
-pub const NAPIS_SZER: f64 = 0.04;
-pub const NAPIS_UDZIAL: f64 = 0.1;
+pub(crate) const NAPIS_BOK: i64 = 960;
+pub(crate) const NAPIS_HZ: f64 = 2.0;
+pub(crate) const NAPIS_JASNY: u8 = 190;
+pub(crate) const NAPIS_CIEMNY: u8 = 60;
+pub(crate) const NAPIS_ODCINKI: usize = 6;
+pub(crate) const NAPIS_SZER: f64 = 0.04;
+pub(crate) const NAPIS_UDZIAL: f64 = 0.1;
 
 fn f64_value(x: f64) -> Value {
     serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
@@ -158,13 +158,13 @@ fn mediana(xs: &[f64]) -> f64 {
 }
 
 /// Nazwa jak w `jarvo skrypt qa_wideo`.
-pub fn _mediana(xs: &[f64]) -> f64 {
+pub(crate) fn _mediana(xs: &[f64]) -> f64 {
     mediana(xs)
 }
 
 // ---------------------------------------------------------------- kontener i przejście FFmpeg
 
-pub fn moov_first(path: &Path) -> Result<bool, BladSkryptu> {
+pub(crate) fn moov_first(path: &Path) -> Result<bool, BladSkryptu> {
     let mut f = fs::File::open(path).map_err(|e| BladSkryptu::from(Blad::systemu(e, path)))?;
     let size_total = fs::metadata(path)
         .map_err(|e| BladSkryptu::from(Blad::systemu(e, path)))?
@@ -210,7 +210,7 @@ pub fn moov_first(path: &Path) -> Result<bool, BladSkryptu> {
 }
 
 #[derive(Clone, Debug)]
-pub struct Analiza {
+pub(crate) struct Analiza {
     pub czarne: Vec<(f64, f64)>,
     pub zamrozone: Vec<(f64, Option<f64>)>,
     pub cisze: Vec<(f64, Option<f64>)>,
@@ -241,7 +241,7 @@ fn cisze_z_logu(log: &str) -> Vec<(f64, Option<f64>)> {
     ss.iter().enumerate().map(|(i, s)| (*s, se.get(i).copied())).collect()
 }
 
-pub fn analyze(path: &Path, has_audio: bool) -> Result<Analiza, BladSkryptu> {
+pub(crate) fn analyze(path: &Path, has_audio: bool) -> Result<Analiza, BladSkryptu> {
     let vf = "[0:v]blackdetect=d=0.4:pix_th=0.10,freezedetect=n=0.003:d=2[v]";
     let mut args: Vec<String> = vec![
         "ffmpeg".to_owned(),
@@ -328,7 +328,7 @@ pub fn analyze(path: &Path, has_audio: bool) -> Result<Analiza, BladSkryptu> {
     })
 }
 
-pub fn zones(w: i64, h: i64, platform: Option<&str>) -> Vec<(i64, i64, i64, i64)> {
+pub(crate) fn zones(w: i64, h: i64, platform: Option<&str>) -> Vec<(i64, i64, i64, i64)> {
     wideo_lib::strefy_ui(w, h, platform)
         .into_iter()
         .map(|(_, (x0, y0, x1, y1))| (x0 as i64, y0 as i64, (x1 - x0) as i64, (y1 - y0) as i64))
@@ -356,7 +356,7 @@ impl Drop for KatalogTymczasowy {
     }
 }
 
-pub fn sheet(
+pub(crate) fn sheet(
     path: &Path,
     dur: f64,
     w: i64,
@@ -455,7 +455,7 @@ pub fn sheet(
 
 // ---------------------------------------------------------------- mrugnięcia (bez numpy)
 
-pub fn gray_frames(path: &Path, max_frames: usize) -> Result<(Vec<Vec<u8>>, f64), BladSkryptu> {
+pub(crate) fn gray_frames(path: &Path, max_frames: usize) -> Result<(Vec<Vec<u8>>, f64), BladSkryptu> {
     let info = wideo_lib::probe(path).map_err(ff)?;
     let fps_v = info
         .get("video")
@@ -493,7 +493,7 @@ pub fn gray_frames(path: &Path, max_frames: usize) -> Result<(Vec<Vec<u8>>, f64)
     Ok((out, fps))
 }
 
-pub fn _diff(a: &[u8], b: &[u8]) -> f64 {
+pub(crate) fn _diff(a: &[u8], b: &[u8]) -> f64 {
     if a.is_empty() {
         return 0.0;
     }
@@ -504,11 +504,11 @@ pub fn _diff(a: &[u8], b: &[u8]) -> f64 {
     suma as f64 / a.len() as f64
 }
 
-pub fn single_frame_pops(frames: &[Vec<u8>], fps: f64) -> Vec<f64> {
+pub(crate) fn single_frame_pops(frames: &[Vec<u8>], fps: f64) -> Vec<f64> {
     single_frame_pops_z(frames, fps, 14.0, 3.0)
 }
 
-pub fn single_frame_pops_z(frames: &[Vec<u8>], fps: f64, min_jump: f64, ratio: f64) -> Vec<f64> {
+pub(crate) fn single_frame_pops_z(frames: &[Vec<u8>], fps: f64, min_jump: f64, ratio: f64) -> Vec<f64> {
     let mut out = Vec::new();
     if frames.len() < 3 || fps == 0.0 {
         return out;
@@ -532,13 +532,13 @@ pub fn single_frame_pops_z(frames: &[Vec<u8>], fps: f64, min_jump: f64, ratio: f
 // ---------------------------------------------------------------- klatki w skali szarości
 
 #[derive(Clone, Debug)]
-pub struct KlatkaSzara {
+pub(crate) struct KlatkaSzara {
     pub w: usize,
     pub h: usize,
     pub px: Vec<u8>,
 }
 
-pub struct StrumienKlatek {
+pub(crate) struct StrumienKlatek {
     child: Child,
     stdout: ChildStdout,
     w: usize,
@@ -590,7 +590,7 @@ impl Iterator for StrumienKlatek {
     }
 }
 
-pub fn _klatki(
+pub(crate) fn _klatki(
     path: &Path,
     w: usize,
     h: usize,
@@ -641,7 +641,7 @@ pub fn _klatki(
     })
 }
 
-pub fn _rozmiar(w: i64, h: i64, bok: i64) -> (usize, usize) {
+pub(crate) fn _rozmiar(w: i64, h: i64, bok: i64) -> (usize, usize) {
     if w <= 0 || h <= 0 {
         return (bok.max(2) as usize, 2);
     }
@@ -677,7 +677,7 @@ fn _regiony(diff: &[i16], w: usize, h: usize) -> Vec<f64> {
     out
 }
 
-pub fn duch(a: &KlatkaSzara, b: &KlatkaSzara, c: &KlatkaSzara) -> bool {
+pub(crate) fn duch(a: &KlatkaSzara, b: &KlatkaSzara, c: &KlatkaSzara) -> bool {
     let n = a.px.len();
     let w = a.w;
     let h = a.h;
@@ -764,7 +764,7 @@ pub fn duch(a: &KlatkaSzara, b: &KlatkaSzara, c: &KlatkaSzara) -> bool {
 }
 
 #[derive(Clone, Debug)]
-pub struct Zmiany {
+pub(crate) struct Zmiany {
     pub d: Vec<f64>,
     pub dr: Vec<Vec<f64>>,
     pub p: Vec<f64>,
@@ -839,7 +839,7 @@ fn zmiany_z_iter<I: Iterator<Item = KlatkaSzara>>(iter: I) -> Zmiany {
     }
 }
 
-pub fn zmiany(klatki: &[KlatkaSzara]) -> Zmiany {
+pub(crate) fn zmiany(klatki: &[KlatkaSzara]) -> Zmiany {
     zmiany_z_iter(klatki.iter().cloned())
 }
 
@@ -847,7 +847,7 @@ fn zmiany_ze_strumienia(s: &mut StrumienKlatek) -> Zmiany {
     zmiany_z_iter(s.by_ref())
 }
 
-pub fn skoki(
+pub(crate) fn skoki(
     d: &[f64],
     dr: &[Vec<f64>],
     p: &[f64],
@@ -925,7 +925,7 @@ pub fn skoki(
     (out, ciete)
 }
 
-pub fn zamrozenia(d: &[f64]) -> Vec<usize> {
+pub(crate) fn zamrozenia(d: &[f64]) -> Vec<usize> {
     let mut out = Vec::new();
     if d.len() < 3 {
         return out;
@@ -939,7 +939,7 @@ pub fn zamrozenia(d: &[f64]) -> Vec<usize> {
     out
 }
 
-pub fn schody(dr: &[Vec<f64>], fps: f64) -> Vec<(usize, usize, usize)> {
+pub(crate) fn schody(dr: &[Vec<f64>], fps: f64) -> Vec<(usize, usize, usize)> {
     let n = dr.len();
     let okno = 8usize.max(edytor::zaokraglij_do_int(fps).max(0) as usize);
     let mut out: Vec<(usize, usize, usize)> = Vec::new();
@@ -1200,7 +1200,7 @@ fn dokladnie(i: usize, n: usize, wartosc: impl Fn(usize) -> f64) -> f64 {
     if v > nf / 2.0 { v - nf } else { v }
 }
 
-pub fn przesuniecie(a: &[f32], b: &[f32], h: usize, w: usize) -> (f64, f64) {
+pub(crate) fn przesuniecie(a: &[f32], b: &[f32], h: usize, w: usize) -> (f64, f64) {
     if h == 0 || w == 0 {
         return (0.0, 0.0);
     }
@@ -1253,7 +1253,7 @@ pub fn przesuniecie(a: &[f32], b: &[f32], h: usize, w: usize) -> (f64, f64) {
 
 // ---------------------------------------------------------------- drgania, pasy, szew
 
-pub fn drgania(
+pub(crate) fn drgania(
     path: &Path,
     w: i64,
     h: i64,
@@ -1354,7 +1354,7 @@ pub fn drgania(
     Ok(out)
 }
 
-pub fn pasy_klatki(k: &KlatkaSzara) -> f64 {
+pub(crate) fn pasy_klatki(k: &KlatkaSzara) -> f64 {
     let s = PASY_KAFEL;
     let h = (k.h / s) * s;
     let w = (k.w / s) * s;
@@ -1448,7 +1448,7 @@ pub fn pasy_klatki(k: &KlatkaSzara) -> f64 {
     pas_count as f64 * (s * s) as f64 / (k.w * k.h) as f64
 }
 
-pub fn pasy(path: &Path, w: i64, h: i64, dur: f64) -> Result<Vec<(f64, f64)>, BladSkryptu> {
+pub(crate) fn pasy(path: &Path, w: i64, h: i64, dur: f64) -> Result<Vec<(f64, f64)>, BladSkryptu> {
     let co = 1.0f64.max(dur / PASY_PROBKI as f64);
     let vf = format!("fps=1/{},", edytor::py_g(co));
     let strum = _klatki(path, w.max(1) as usize, h.max(1) as usize, &vf, None, None, PASY_PROBKI)?;
@@ -1473,7 +1473,7 @@ fn konce_d(d: &[f64]) -> Vec<f64> {
     xs
 }
 
-pub fn szew(z: &Zmiany) -> (f64, f64) {
+pub(crate) fn szew(z: &Zmiany) -> (f64, f64) {
     let (Some(pierwsza), Some(ostatnia)) = (z.pierwsza.as_ref(), z.ostatnia.as_ref()) else {
         return (0.0, 0.0);
     };
@@ -1490,7 +1490,7 @@ pub fn szew(z: &Zmiany) -> (f64, f64) {
     )
 }
 
-pub fn _czasy(klatki: &[usize], fps: f64) -> String {
+pub(crate) fn _czasy(klatki: &[usize], fps: f64) -> String {
     let mut out = klatki
         .iter()
         .take(8)
@@ -1506,7 +1506,7 @@ pub fn _czasy(klatki: &[usize], fps: f64) -> String {
 type Kontrola = (Vec<String>, Vec<String>, Map<String, Value>);
 
 #[allow(clippy::too_many_arguments)]
-pub fn kontrola_klatek(
+pub(crate) fn kontrola_klatek(
     path: &Path,
     w: i64,
     h: i64,
@@ -1689,7 +1689,7 @@ fn roznica_miniatur(a: &[f32], b: &[f32]) -> f64 {
     suma / n as f64
 }
 
-pub fn kontrola_koloru(path: &Path, dur: f64, ciecia: &[(f64, f64)]) -> Result<Kontrola, BladSkryptu> {
+pub(crate) fn kontrola_koloru(path: &Path, dur: f64, ciecia: &[(f64, f64)]) -> Result<Kontrola, BladSkryptu> {
     let mut warns: Vec<String> = Vec::new();
     let n = (KOLOR_PROBKI as i64).min(dur as i64 + 1).max(2) as usize;
     let ts: Vec<f64> = (0..n)
@@ -1822,7 +1822,7 @@ pub fn kontrola_koloru(path: &Path, dur: f64, ciecia: &[(f64, f64)]) -> Result<K
 
 // ---------------------------------------------------------------- cięcia, projekt z kodu, napisy
 
-pub fn ciecia_z_argumentu(s: Option<&str>) -> Result<Vec<(f64, f64)>, BladSkryptu> {
+pub(crate) fn ciecia_z_argumentu(s: Option<&str>) -> Result<Vec<(f64, f64)>, BladSkryptu> {
     fn float_arg(s: &str) -> Result<f64, BladSkryptu> {
         let t = system::py_strip(s);
         if let Ok(v) = t.parse::<f64>() {
@@ -1850,9 +1850,9 @@ pub fn ciecia_z_argumentu(s: Option<&str>) -> Result<Vec<(f64, f64)>, BladSkrypt
     Ok(out)
 }
 
-pub fn wymagaj_numpy(_skrypt: &str) {}
+pub(crate) fn wymagaj_numpy(_skrypt: &str) {}
 
-pub fn numpy_jest() -> bool {
+pub(crate) fn numpy_jest() -> bool {
     true
 }
 
@@ -1865,7 +1865,7 @@ fn mtime(path: &Path) -> Result<f64, BladSkryptu> {
     })
 }
 
-pub fn projekt_z_kodu(path: &Path, dur: f64, wymagany: bool) -> Result<(Vec<String>, Vec<String>), BladSkryptu> {
+pub(crate) fn projekt_z_kodu(path: &Path, dur: f64, wymagany: bool) -> Result<(Vec<String>, Vec<String>), BladSkryptu> {
     let mut errors: Vec<String> = Vec::new();
     let mut warns: Vec<String> = Vec::new();
     let pp = edytor::project_path(path);
@@ -1946,7 +1946,7 @@ pub fn projekt_z_kodu(path: &Path, dur: f64, wymagany: bool) -> Result<(Vec<Stri
     Ok((errors, warns))
 }
 
-pub fn pasy_tekstu(k: &KlatkaSzara) -> Vec<(i64, i64, i64, i64)> {
+pub(crate) fn pasy_tekstu(k: &KlatkaSzara) -> Vec<(i64, i64, i64, i64)> {
     let h = k.h;
     let w = k.w;
     if h == 0 || w == 0 || k.px.len() < w * h {
@@ -2049,7 +2049,7 @@ fn percentyl(xs: &[i64], q: f64) -> f64 {
     xs[lo] as f64 + (xs[hi] - xs[lo]) as f64 * frac
 }
 
-pub fn _pokrycie(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> f64 {
+pub(crate) fn _pokrycie(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> f64 {
     let ix = a.2.min(b.2) - a.0.max(b.0);
     let iy = a.3.min(b.3) - a.1.max(b.1);
     let pole = (a.2 - a.0) * (a.3 - a.1);
@@ -2072,7 +2072,7 @@ fn unikalne_chwile(vals: impl Iterator<Item = f64>) -> Vec<f64> {
     out
 }
 
-pub fn napisy_w_strefach(
+pub(crate) fn napisy_w_strefach(
     path: &Path,
     w: i64,
     h: i64,
@@ -2148,7 +2148,7 @@ pub fn napisy_w_strefach(
 }
 
 /// Nazwa z zlecenia; port `napisy_w_strefach`.
-pub fn napisy_pod_ui(
+pub(crate) fn napisy_pod_ui(
     path: &Path,
     w: i64,
     h: i64,
@@ -2160,7 +2160,7 @@ pub fn napisy_pod_ui(
 // ---------------------------------------------------------------- check i CLI
 
 #[allow(clippy::too_many_arguments)]
-pub fn check(
+pub(crate) fn check(
     path: &Path,
     platform: Option<&str>,
     fmt: Option<&str>,
@@ -2538,7 +2538,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt qa_wideo` z argumentami `argv` (bez nazwy skryptu).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

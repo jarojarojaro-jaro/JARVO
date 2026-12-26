@@ -32,15 +32,15 @@ use crate::{instalator, local_ai};
 /// Nazwa profilu lekkiego.
 pub const PROFIL: &str = "jarvo-lekki";
 /// Wtyczka stylu odpowiedzi (bez myślników), jedyna ładowana w profilu lekkim.
-pub const WTYCZKA_STYLU: &str = "jarvo-styl";
+pub(crate) const WTYCZKA_STYLU: &str = "jarvo-styl";
 /// Hermes daje wtyczce 10 s na import i register(), a spóźnioną pomija do restartu bramy; 120 s mieści start pod
 /// obciążeniem.
 pub const CZAS_LADOWANIA_WTYCZKI_S: i64 = 120;
 /// Limit długości odpowiedzi małego modelu.
-pub const MAKS_TOKENOW_ODPOWIEDZI: i64 = 1024;
+pub(crate) const MAKS_TOKENOW_ODPOWIEDZI: i64 = 1024;
 
 /// Krótka instrukcja profilu lekkiego (SOUL.md).
-pub const SOUL: &str = "\
+pub(crate) const SOUL: &str = "\
 # Jarvo (tryb lekki)
 
 Jesteś Jarvo, osobistym asystentem właściciela w aplikacji Jarvo.
@@ -52,7 +52,7 @@ napisz wprost jednym zdaniem, że wymaga to przełączenia na tryb pełny (`/try
 ";
 
 /// Podpowiedź platformy `api_server` (Markdown działa).
-pub const WSKAZOWKA_PLATFORMY: &str = "Rozmawiasz z właścicielem w aplikacji Jarvo (Markdown działa).";
+pub(crate) const WSKAZOWKA_PLATFORMY: &str = "Rozmawiasz z właścicielem w aplikacji Jarvo (Markdown działa).";
 
 fn zlacz(p: &Path, element: &str) -> PathBuf {
     system::pathlib(p.join(element).as_os_str())
@@ -198,7 +198,7 @@ fn yaml_linie(val: &Value, wciecie: i64) -> Vec<String> {
 }
 
 /// `katalog(u)`: `<dane>/profiles/jarvo-lekki`.
-pub fn katalog(u: &Uklad) -> PathBuf {
+pub(crate) fn katalog(u: &Uklad) -> PathBuf {
     zlacz_wiele(&u.dane, &["profiles", PROFIL])
 }
 

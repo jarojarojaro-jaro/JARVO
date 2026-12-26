@@ -678,7 +678,7 @@ fn glowny(argv: &[String]) -> Result<i32, Blad> {
 }
 
 /// Uruchamia `jarvo skrypt konwertuj` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match glowny(argv) {
         Ok(kod) => kod,
         Err(e) => {

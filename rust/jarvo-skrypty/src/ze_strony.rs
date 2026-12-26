@@ -122,7 +122,7 @@ fn wypisz_blad_z(blad: &BladZ) {
 }
 
 /// Uruchamia `jarvo skrypt ze_strony` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
     match rdzen::main_cli::<BladZ>(argv, "jarvo skrypt ze_strony", &mut zaleznosci) {
         Ok(rdzen::WynikMain::Kod { kod, wyjscie, blad }) => {

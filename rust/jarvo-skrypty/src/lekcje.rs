@@ -10,7 +10,7 @@ use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_lekcje as rdzen;
 
 /// Uruchamia `jarvo skrypt lekcje` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt lekcje`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let env = Proces;
     let (plik, evals) = match rdzen::domyslne(&env) {
         Ok(pary) => pary,

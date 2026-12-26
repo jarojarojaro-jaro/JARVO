@@ -1577,7 +1577,7 @@ fn dump_do(v: &Value, szerokosc: usize) -> String {
 }
 
 /// Wczytuje YAML z pliku jak `fleetlib.load_yaml` (UTF-8, uniwersalne końce linii).
-pub fn wczytaj_plik(sciezka: &std::path::Path) -> Result<Value, BladYaml> {
+pub(crate) fn wczytaj_plik(sciezka: &std::path::Path) -> Result<Value, BladYaml> {
     let tekst = jarvo_fundament::przenosne::czytaj_tekst(sciezka, jarvo_fundament::przenosne::Kodowanie::Utf8, 10)
         .map_err(|e| BladYaml::nowy(format!("{}: {e}", system::pathlib(sciezka.as_os_str()).display())))?;
     parsuj(&tekst)

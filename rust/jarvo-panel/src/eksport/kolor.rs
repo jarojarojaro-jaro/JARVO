@@ -5,7 +5,7 @@ use std::path::Path;
 use jarvo_fundament::sciezka::tekst_sciezki;
 
 /// `_kolor_looki_wideografa` z `plugin_api.py`: dopisz katalog `looki` profilu Wideografa do `JARVO_LOOKI`.
-pub fn kolor_looki_wideografa(home: &Path, plugin_dir: &Path) {
+pub(crate) fn kolor_looki_wideografa(home: &Path, plugin_dir: &Path) {
     let Some(looki) = crate::jarvo_bin::katalog_lookow_wideografa(home, plugin_dir) else {
         return;
     };

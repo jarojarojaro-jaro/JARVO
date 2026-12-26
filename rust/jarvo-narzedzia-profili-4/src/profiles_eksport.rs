@@ -23,7 +23,7 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as podziel_linie;
 
 /// Treść dokumentacji modułu i opis pomocy CLI.
-pub const DOKUMENTACJA: &str = r#"Eksport CSV z Meta Ads Managera albo Google Ads → dane reklam (bez API i bez Skarbca).
+pub(crate) const DOKUMENTACJA: &str = r#"Eksport CSV z Meta Ads Managera albo Google Ads → dane reklam (bez API i bez Skarbca).
 
 Rozpoznaje nagłówki PL i EN (np. „Nazwa reklamy”/„Ad name”, „Wydana kwota (PLN)”/„Amount spent (PLN)”,
 „Wyświetlenia”/„Impressions”/„Impr.”, „Kliknięcia linku”/„Link clicks”/„Clicks”, „Wyniki”/„Results”/„Conversions”,
@@ -36,7 +36,7 @@ Kod wyjścia: 0 = ok, 2 = nie rozpoznano kolumn.
 "#;
 
 /// Pola eksportu i ich aliasy nagłówków (kolejność ma znaczenie: pierwsze dopasowanie wygrywa).
-pub const POLA: [(&str, &[&str]); 9] = [
+pub(crate) const POLA: [(&str, &[&str]); 9] = [
     (
         "reklama",
         &["nazwa reklamy", "ad name", "ad", "reklama", "headline", "ad group ad"],
@@ -90,14 +90,14 @@ static WZOR_SPACJE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap
 
 /// Dialekt CSV rozpoznany z pierwszej linii.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dialekt {
+pub(crate) enum Dialekt {
     Przecinek,
     Tab,
     Srednik,
 }
 
 impl Dialekt {
-    pub fn znak(self) -> char {
+    pub(crate) fn znak(self) -> char {
         match self {
             Dialekt::Przecinek => ',',
             Dialekt::Tab => '\t',
@@ -114,7 +114,7 @@ pub enum WynikMain {
 }
 
 /// Normalizacja nagłówka: NFKD, same znaki ASCII, małe litery, bez nawiasów i znaków poza `[a-z0-9 -]`.
-pub fn norm(s: &str) -> String {
+pub(crate) fn norm(s: &str) -> String {
     let ascii: String = s
         .nfkd()
         .filter(|c| c.is_ascii())
@@ -126,7 +126,7 @@ pub fn norm(s: &str) -> String {
 }
 
 /// Mapa pól na nazwy kolumn z nagłówków (dokładne dopasowanie przed prefiksem, kolumna użyta raz).
-pub fn mapuj(naglowki: &[String]) -> Map<String, Value> {
+pub(crate) fn mapuj(naglowki: &[String]) -> Map<String, Value> {
     let mut n: Vec<(String, String)> = Vec::new();
     let mut widziane = HashSet::new();
     for h in naglowki {
@@ -182,7 +182,7 @@ fn przecinek_dziesietny(s: &str) -> bool {
 
 /// Liczba z komórki CSV: spacje, `--` i `—` jako zero, zły zapis jako zero. `12,345` to tysiące, chyba że plik ma
 /// przecinek dziesiętny (`dziesietny`), a pole nie jest liczbą sztuk (`calkowita`).
-pub fn liczba(s: &str, calkowita: bool, dziesietny: bool) -> f64 {
+pub(crate) fn liczba(s: &str, calkowita: bool, dziesietny: bool) -> f64 {
     let mut t = znaki_liczby(s);
     if t.contains(',') && t.contains('.') {
         if t.rfind('.').unwrap() > t.rfind(',').unwrap() {
@@ -201,7 +201,7 @@ pub fn liczba(s: &str, calkowita: bool, dziesietny: bool) -> f64 {
 }
 
 /// Dialekt z linii: tab, średnik albo przecinek (przy remisie przecinek).
-pub fn sniff(linia: &str) -> Dialekt {
+pub(crate) fn sniff(linia: &str) -> Dialekt {
     let taby = linia.matches('\t').count();
     let przecinki = linia.matches(',').count();
     let sredniki = linia.matches(';').count();
@@ -271,11 +271,11 @@ fn liczba_value(x: f64) -> Value {
 }
 
 /// Wynik czytania eksportu: wiersze i mapa kolumn.
-pub type WynikCzytania = (Vec<Map<String, Value>>, Map<String, Value>);
+pub(crate) type WynikCzytania = (Vec<Map<String, Value>>, Map<String, Value>);
 
 /// Czytanie eksportu: (wiersze, mapa kolumn). `liczbowe` to kolejność pól liczbowych z iteracji zbioru `LICZBOWE`
 /// w tym procesie (przekazana z wiązania). Puste wejście jak `max()` w Pythonie: `ValueError`.
-pub fn czytaj(tekst: &str, liczbowe: &[String]) -> Result<WynikCzytania, Blad> {
+pub(crate) fn czytaj(tekst: &str, liczbowe: &[String]) -> Result<WynikCzytania, Blad> {
     let bez_bom = tekst.trim_start_matches('\u{feff}');
     let linie = podziel_linie(bez_bom);
     if linie.is_empty() {
@@ -402,7 +402,7 @@ fn indeks_klucza(v: &Value) -> Result<String, Blad> {
 }
 
 /// Grupowanie wierszy po kluczu (pusty klucz zastępuje `nazwa`), sumy pól liczbowych w kolejności `liczbowe`.
-pub fn grupuj(
+pub(crate) fn grupuj(
     wiersze: &[Map<String, Value>],
     klucz: &str,
     liczbowe: &[String],
@@ -477,7 +477,7 @@ fn dziel(a: Option<f64>, b: f64) -> Result<f64, Blad> {
 }
 
 /// Wskaźniki wiersza: CTR, CPC, CPA, CPM, hook rate i ROAS (brak mianownika daje `None`).
-pub fn wskazniki(w: &Map<String, Value>) -> Result<Map<String, Value>, Blad> {
+pub(crate) fn wskazniki(w: &Map<String, Value>) -> Result<Map<String, Value>, Blad> {
     let wy = pole_num(w, "wyswietlenia", 0.0)?;
     let kl = pole_num(w, "klikniecia", 0.0)?;
     let ko = pole_num(w, "konwersje", 0.0)?;
@@ -994,7 +994,7 @@ fn parsuj_argumenty(argv: &[String], prog: &str, szerokosc: usize) -> Result<Arg
 }
 
 /// Nazwa programu z `sys.argv[0]` jak `os.path.basename` w argparse.
-pub fn nazwa_programu(argv0: &str) -> String {
+pub(crate) fn nazwa_programu(argv0: &str) -> String {
     system::basename(OsStr::new(argv0)).to_string_lossy().into_owned()
 }
 

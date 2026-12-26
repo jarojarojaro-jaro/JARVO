@@ -15,12 +15,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 type Etykieta<'a, E> = &'a mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>;
 type Sql<T> = Result<rusqlite::Result<T>, Blad>;
-pub const WZOR_ID: &str = r"^t_[0-9a-f]{4,32}$";
-pub const NAJWIECEJ: usize = 40;
-pub const OKNO_SESJI: f64 = 120.0;
-pub const KROKI_PRZEBIEGU: usize = 80;
-pub const PODSUMOWANIE_MAKS: usize = 1600;
-pub const NOTATKA_MAKS: usize = 400;
+pub(crate) const WZOR_ID: &str = r"^t_[0-9a-f]{4,32}$";
+pub(crate) const NAJWIECEJ: usize = 40;
+pub(crate) const OKNO_SESJI: f64 = 120.0;
+pub(crate) const KROKI_PRZEBIEGU: usize = 80;
+pub(crate) const PODSUMOWANIE_MAKS: usize = 1600;
+pub(crate) const NOTATKA_MAKS: usize = 400;
 const SQL_SESJI: &str = "SELECT id, title, started_at FROM sessions WHERE source = 'kanban' AND started_at >= ? AND started_at <= ? ORDER BY started_at";
 const SQL_KROKU: &str = "SELECT content, tool_calls, timestamp FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1";
 const SQL_TYTUL: &str = "SELECT title FROM tasks WHERE id = ?";
@@ -34,7 +34,7 @@ const ISTOTNE: [&str; 8] = [
     "crashed",
     "timed_out",
 ];
-pub fn json(raw: &str) -> Map<String, Value> {
+pub(crate) fn json(raw: &str) -> Map<String, Value> {
     if raw.is_empty() {
         return Map::new();
     }
@@ -43,7 +43,7 @@ pub fn json(raw: &str) -> Map<String, Value> {
         _ => Map::new(),
     }
 }
-pub fn przytnij(tekst: &str, n: i64) -> String {
+pub(crate) fn przytnij(tekst: &str, n: i64) -> String {
     let mut t = system::py_split(tekst).collect::<Vec<_>>().join(" ");
     if n > NOTATKA_MAKS as i64 {
         t = system::py_strip(tekst).to_owned();
@@ -88,7 +88,7 @@ fn nieiterowalne(v: &Value) -> Blad {
     let tekst = format!("'{}' object is not iterable", typ_pythona(v));
     Blad::komunikat(Rodzaj::ZlyTyp, tekst)
 }
-pub fn pliki<'a>(metadane: impl IntoIterator<Item = &'a Map<String, Value>>) -> Result<Vec<String>, Blad> {
+pub(crate) fn pliki<'a>(metadane: impl IntoIterator<Item = &'a Map<String, Value>>) -> Result<Vec<String>, Blad> {
     let mut out: Vec<String> = Vec::new();
     for artefakty in metadane.into_iter().filter_map(artefakty) {
         match artefakty {
@@ -107,7 +107,7 @@ pub fn pliki<'a>(metadane: impl IntoIterator<Item = &'a Map<String, Value>>) -> 
     }
     Ok(out.into_iter().take(12).collect())
 }
-pub fn etap(status: &str, assignee: &str, wykonawca: &str, rec: Option<&str>, ost: Option<&str>) -> &'static str {
+pub(crate) fn etap(status: &str, assignee: &str, wykonawca: &str, rec: Option<&str>, ost: Option<&str>) -> &'static str {
     let zmiana = ost == Some("changes_requested");
     match status {
         "done" | "archived" => "gotowe",
@@ -127,7 +127,7 @@ pub trait BladKarty: From<Blad> {
     }
 }
 impl BladKarty for Blad {}
-pub struct Baza {
+pub(crate) struct Baza {
     conn: Connection,
 }
 impl fmt::Debug for Baza {
@@ -179,7 +179,7 @@ fn sql_z_ponowieniem<T>(mut operacja: impl FnMut() -> rusqlite::Result<T>, p: Pr
         }
     }
 }
-pub fn polacz(path: &Path, p: Przerwanie<'_>) -> Result<Option<Baza>, Blad> {
+pub(crate) fn polacz(path: &Path, p: Przerwanie<'_>) -> Result<Option<Baza>, Blad> {
     if !path.is_file() {
         return Ok(None);
     }
@@ -380,7 +380,7 @@ fn krok_z(row: &Row<'_>) -> rusqlite::Result<(Option<String>, Option<String>, Va
 fn tytul_z(row: &Row<'_>) -> rusqlite::Result<Option<String>> {
     row.get("title")
 }
-pub fn sesja_przebiegu(db: &Path, start: &Value, tytul: &str, p: Przerwanie<'_>) -> Result<Sesja, Blad> {
+pub(crate) fn sesja_przebiegu(db: &Path, start: &Value, tytul: &str, p: Przerwanie<'_>) -> Result<Sesja, Blad> {
     let Some(baza) = polacz(db, p)? else {
         return Ok((None, None));
     };
@@ -398,7 +398,7 @@ pub fn sesja_przebiegu(db: &Path, start: &Value, tytul: &str, p: Przerwanie<'_>)
         .map(|(id, _)| id.clone());
     Ok((wybrany, Some(baza)))
 }
-pub fn ostatni_krok_z_wiersza<E: From<Blad>>(
+pub(crate) fn ostatni_krok_z_wiersza<E: From<Blad>>(
     content: Option<&str>,
     tool_calls: Option<&str>,
     timestamp: &Value,
@@ -432,7 +432,7 @@ pub fn ostatni_krok_z_wiersza<E: From<Blad>>(
     Ok((!system::py_strip(tekst).is_empty())
         .then(|| serde_json::json!({"ts": timestamp, "tekst": przytnij(tekst, 200)})))
 }
-pub fn ostatni_krok<E: From<Blad>>(
+pub(crate) fn ostatni_krok<E: From<Blad>>(
     baza: &Baza,
     sesja: &str,
     etykieta: Etykieta<'_, E>,

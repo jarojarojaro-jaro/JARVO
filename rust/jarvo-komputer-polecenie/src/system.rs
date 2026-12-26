@@ -107,8 +107,8 @@ fn getpass_tty(napis: &str) -> String {
 mod konsola {
     use std::ffi::c_void;
 
-    pub const STD_INPUT_HANDLE: u32 = (-10i32) as u32;
-    pub const ENABLE_ECHO_INPUT: u32 = 0x0004;
+    pub(crate) const STD_INPUT_HANDLE: u32 = (-10i32) as u32;
+    pub(crate) const ENABLE_ECHO_INPUT: u32 = 0x0004;
 
     // SAFETY: deklaracje funkcji konsoli z poprawnymi sygnaturami typów C.
     #[link(name = "kernel32")]

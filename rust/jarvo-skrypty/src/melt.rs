@@ -291,7 +291,7 @@ fn main(argv: &[String]) -> Result<i32, BladMelt> {
 }
 
 /// Uruchamia `jarvo skrypt melt` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => {

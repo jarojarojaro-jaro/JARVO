@@ -44,9 +44,9 @@ use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 
 /// Wpis w `<stan>/narzedzia.json`.
-pub const SPIS: &str = "narzedzia.json";
+pub(crate) const SPIS: &str = "narzedzia.json";
 /// Zamek zapisu wpisu w `<stan>/narzedzia.json` (odczyt, zmiana, zapis atomowy).
-pub const ZAMEK_SPISU: &str = "narzedzia.lock";
+pub(crate) const ZAMEK_SPISU: &str = "narzedzia.lock";
 /// Jedno pobieranie narzędzia naraz (dwa terminale agentów przy pierwszym użyciu).
 pub const ZAMEK: &str = "przy-uzyciu.lock";
 
@@ -57,7 +57,7 @@ pub struct BladPrzyUzyciu {
 }
 
 impl BladPrzyUzyciu {
-    pub fn nowy(komunikat: impl Into<String>) -> Self {
+    pub(crate) fn nowy(komunikat: impl Into<String>) -> Self {
         BladPrzyUzyciu {
             komunikat: komunikat.into(),
         }
@@ -252,7 +252,7 @@ impl<E: BladPrzyUzyciuOps> Sasiedzi<E> for NatywniSasiedzi {
 /// domyślnym korzeniu pierwsze użycie z terminala agenta zapisałoby w srodowisko.json inne UV_CACHE_DIR, PIP_CACHE_DIR,
 /// npm_config_cache, HF_HOME i XDG_CACHE_HOME niż instalator. Cache bierzemy z zapisu instalatora:
 /// UV_CACHE_DIR = <cache>/uv w <stan>/srodowisko.json. Bez pliku (instalacja niedokończona) układ bez zmian.
-pub fn uklad_instalacji(u: &Uklad) -> Result<Option<Uklad>, Blad> {
+pub(crate) fn uklad_instalacji(u: &Uklad) -> Result<Option<Uklad>, Blad> {
     let zapis = wczytaj_json(&zlacz(&u.stan, "srodowisko.json"));
     let zapis = match zapis {
         Value::Object(mapa) => match mapa.get("UV_CACHE_DIR") {
@@ -404,7 +404,7 @@ pub fn program_narzedzia(wpis_narzedzia: Option<&Value>, nazwa: &str) -> Result<
 }
 
 /// python.exe (Windows) albo bin/python3 z wpisu Pythona z manifestu (python312, python313).
-pub fn python_narzedzia(wpis_narzedzia: Option<&Value>) -> Result<Option<PathBuf>, Blad> {
+pub(crate) fn python_narzedzia(wpis_narzedzia: Option<&Value>) -> Result<Option<PathBuf>, Blad> {
     let Some(Value::Object(mapa)) = wpis_narzedzia else {
         return Ok(None);
     };
@@ -516,7 +516,7 @@ fn sciezka_z_wartosci(b: &Value, katalog: &Path) -> Result<String, Blad> {
 }
 
 /// Wpis jak instalator._Instalacja.narzedzie: wersja, katalog, bin, env ({katalog} rozwinięty).
-pub fn spis_narzedzia(wersja: &str, plik: &Value, katalog: &Path) -> Result<Value, Blad> {
+pub(crate) fn spis_narzedzia(wersja: &str, plik: &Value, katalog: &Path) -> Result<Value, Blad> {
     let mapa = match plik {
         Value::Object(m) => m,
         inne => {
@@ -963,7 +963,7 @@ pub fn opis_venvu(
 
 /// `odswiez_srodowisko`: `<stan>/srodowisko.json` z nowym wpisem, ta sama treść, którą zapisałby krok
 /// „Środowisko procesów” instalatora (baza = ustawienia instalacji). Bez pliku (instalacja niedokończona) nic nie robi.
-pub fn odswiez_srodowisko<E: BladPrzyUzyciuOps, S: Sasiedzi<E>>(
+pub(crate) fn odswiez_srodowisko<E: BladPrzyUzyciuOps, S: Sasiedzi<E>>(
     u: &Uklad,
     narz: Option<&Value>,
     sasiedzi: &mut S,

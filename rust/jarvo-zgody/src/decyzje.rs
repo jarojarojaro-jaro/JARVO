@@ -2,7 +2,7 @@
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 3170-3217 (oprócz `_blok`), 3577-3758, 3844-4036,
 //! 4744-4865 oraz potrzebne stałe.
 
-pub use crate::powloka::{MAX_POLECENIA, NAZWA, TELEFON};
+pub(crate) use crate::powloka::{MAX_POLECENIA, NAZWA, TELEFON};
 use jarvo_fundament::wspolne::pierwsze_znaki;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -26,7 +26,7 @@ use crate::sciezki::{
     miejsca, ocen_sciezke, poczatek, pokaz, profil, realna, skladnik, wewnatrz,
 };
 
-pub const OBSLUGIWANE: [&str; 7] = [
+pub(crate) const OBSLUGIWANE: [&str; 7] = [
     "write_file",
     "patch",
     "terminal",
@@ -35,31 +35,31 @@ pub const OBSLUGIWANE: [&str; 7] = [
     "process_manage",
     "cronjob_manage",
 ];
-pub const KOD_PYTHONA: [&str; 2] = ["execute_code", "browser_exec"];
-pub const PROCESY_ODCZYT: [&str; 4] = ["list", "poll", "log", "wait"];
-pub const RUTYNY_ODCZYT: [&str; 1] = ["list"];
-pub const NARZEDZIA_EKRANU: [&str; 3] = ["computer_use", "komputer", "pulpit"];
-pub const TELEFON_POTWIERDZENIA: [&str; 2] = ["mcp__phone__act", "mcp__phone__batch"];
-pub const WERDYKTY_KART: [&str; 4] = [
+pub(crate) const KOD_PYTHONA: [&str; 2] = ["execute_code", "browser_exec"];
+pub(crate) const PROCESY_ODCZYT: [&str; 4] = ["list", "poll", "log", "wait"];
+pub(crate) const RUTYNY_ODCZYT: [&str; 1] = ["list"];
+pub(crate) const NARZEDZIA_EKRANU: [&str; 3] = ["computer_use", "komputer", "pulpit"];
+pub(crate) const TELEFON_POTWIERDZENIA: [&str; 2] = ["mcp__phone__act", "mcp__phone__batch"];
+pub(crate) const WERDYKTY_KART: [&str; 4] = [
     "kanban_complete",
     "kanban_request_review",
     "kanban_request_changes",
     "kanban_block",
 ];
-pub const KARTA_W_TOKU: [&str; 2] = ["running", "review"];
-pub const SCIEZKI_KART: [(&str, &str); 2] = [("kanban_create", "body"), ("kanban_comment", "body")];
+pub(crate) const KARTA_W_TOKU: [&str; 2] = ["running", "review"];
+pub(crate) const SCIEZKI_KART: [(&str, &str); 2] = [("kanban_create", "body"), ("kanban_comment", "body")];
 
-pub const BEZ_ZGODY: &str = " Zgody na to polecenie nie ma gdzie dać, więc nie prosisz o nią właściciela i nie zatrzymujesz zadania, tylko robisz to, co radzi ten komunikat.";
-pub const STALA_ZGODA: &str = " Stała zgoda tu nie działa: o chronione miejsce pytam przy każdym nowym pliku i poleceniu, a „Always” obejmie tylko ten sam plik albo to samo polecenie.";
+pub(crate) const BEZ_ZGODY: &str = " Zgody na to polecenie nie ma gdzie dać, więc nie prosisz o nią właściciela i nie zatrzymujesz zadania, tylko robisz to, co radzi ten komunikat.";
+pub(crate) const STALA_ZGODA: &str = " Stała zgoda tu nie działa: o chronione miejsce pytam przy każdym nowym pliku i poleceniu, a „Always” obejmie tylko ten sam plik albo to samo polecenie.";
 
-pub static PLATNOSC: LazyLock<FancyRegex> = LazyLock::new(|| {
+pub(crate) static PLATNOSC: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(
         r"(?i)(?<![\p{L}\p{N}_])(?:kup(?:uj[eę])?|zap[lł]a[cć]|p[lł]ac[eę]|p[lł]atno[sś][cć]|zam[oó]w(?:ienie)?|zamawiam|blik|przelew|do[lł]aduj|subskrybuj|wykup|buy|purchase|pay|check ?out|place (?:your )?order|subscribe|top ?up|usu[nń] konto|delete (?:my )?account|zamknij konto|close (?:my )?account)(?![\p{L}\p{N}_])",
     )
     .unwrap()
 });
 
-pub static USUN_KONTO: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static USUN_KONTO: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)usu[nń] konto|delete (?:my )?account|zamknij konto|close (?:my )?account").unwrap()
 });
 
@@ -174,13 +174,13 @@ fn pole_sciezek_kart(tool_name: &str) -> Option<&'static str> {
 }
 
 /// Losowy składnik klucza reguły, jak `os.urandom(8).hex()`.
-pub fn losowy_hex() -> String {
+pub(crate) fn losowy_hex() -> String {
     let los = crate::wywolaj("urandom", serde_json::json!([8]));
     let buf: [u8; 8] = serde_json::from_value(los).unwrap_or_else(|_| std::panic::resume_unwind(Box::new(())));
     jarvo_fundament::skrot::hex(&buf)
 }
 
-pub fn klucz_reguly(narzedzie: &str, m: &Miejsca, tresc: &str) -> String {
+pub(crate) fn klucz_reguly(narzedzie: &str, m: &Miejsca, tresc: &str) -> String {
     let folder = m.folder_k.as_deref().filter(|s| !s.is_empty()).unwrap_or("-");
     let odcisk = sha256_hex(folder.as_bytes());
     let bajty = crate::surogaty(tresc);
@@ -188,7 +188,7 @@ pub fn klucz_reguly(narzedzie: &str, m: &Miejsca, tresc: &str) -> String {
     format!("{}:{narzedzie}:{}:{}", NAZWA, &odcisk[..10], &skrot[..16])
 }
 
-pub fn lista(werdykty: &[&Werdykt], ile: usize) -> String {
+pub(crate) fn lista(werdykty: &[&Werdykt], ile: usize) -> String {
     let mut sciezki: Vec<&str> = Vec::new();
     for w in werdykty {
         if !sciezki.contains(&w.sciezka.as_str()) {
@@ -203,7 +203,7 @@ pub fn lista(werdykty: &[&Werdykt], ile: usize) -> String {
     }
 }
 
-pub fn porada_bez_czlowieka(m: &Miejsca) -> String {
+pub(crate) fn porada_bez_czlowieka(m: &Miejsca) -> String {
     if m.bez_czl.as_deref() == Some("kanban") {
         let gdzie = match m.karta.as_deref().filter(|s| !s.is_empty()) {
             Some(k) => pokaz(k, 110),
@@ -219,7 +219,7 @@ pub fn porada_bez_czlowieka(m: &Miejsca) -> String {
     "Zapisuj w skarbcu albo w misjach, a resztę opisz w odpowiedzi; zgodę da właściciel w czacie.".to_owned()
 }
 
-pub fn rada_floty(m: &Miejsca) -> String {
+pub(crate) fn rada_floty(m: &Miejsca) -> String {
     let zlecenia = system::join(OsStr::new(&m.misje), OsStr::new(ZLECENIE_FLOTY));
     if zlecenia.is_file() {
         let zlecenia_tekst = zlecenia.to_string_lossy();
@@ -231,7 +231,7 @@ pub fn rada_floty(m: &Miejsca) -> String {
     "Zmianę floty (nowy albo zmieniony skill, wtyczka, config agenta) przynosi repo JARVO przez `jarvo update` (skan bezpieczeństwa, wdrożenie), więc powiedz właścicielowi jednym zdaniem, co warto zmienić i po co; nikomu innemu tego nie zlecasz.".to_owned()
 }
 
-pub fn blok_werdyktow(werdykty: &[&Werdykt], m: &Miejsca, co: &str) -> Value {
+pub(crate) fn blok_werdyktow(werdykty: &[&Werdykt], m: &Miejsca, co: &str) -> Value {
     let flota: Vec<&Werdykt> = werdykty
         .iter()
         .copied()
@@ -332,7 +332,7 @@ pub fn blok_werdyktow(werdykty: &[&Werdykt], m: &Miejsca, co: &str) -> Value {
     crate::blok(&tekst)
 }
 
-pub fn prosba(narzedzie: &str, m: &Miejsca, opis: &str, tresc_klucza: &str, zawsze: bool) -> Value {
+pub(crate) fn prosba(narzedzie: &str, m: &Miejsca, opis: &str, tresc_klucza: &str, zawsze: bool) -> Value {
     let tryb = if m.yolo { "pełny" } else { m.tryb.as_str() };
     let uwaga = if zawsze { STALA_ZGODA } else { "" };
     let zamaskowany = crate::kontekst::maskuj(&format!("jarvo-zgody (tryb {tryb}): {opis}"));
@@ -346,7 +346,7 @@ pub fn prosba(narzedzie: &str, m: &Miejsca, opis: &str, tresc_klucza: &str, zaws
     })
 }
 
-pub fn opis_powodow(werdykty: &[&Werdykt]) -> String {
+pub(crate) fn opis_powodow(werdykty: &[&Werdykt]) -> String {
     let mut grupy: Vec<(&str, Vec<&Werdykt>)> = Vec::new();
     for w in werdykty {
         if let Some((_, ws)) = grupy.iter_mut().find(|(p, _)| *p == w.powod.as_str()) {
@@ -362,7 +362,7 @@ pub fn opis_powodow(werdykty: &[&Werdykt]) -> String {
         .join("; ")
 }
 
-pub fn zapis_plikow(narzedzie: &str, sciezki: &[String], m: &Miejsca, task_id: &str) -> Option<Value> {
+pub(crate) fn zapis_plikow(narzedzie: &str, sciezki: &[String], m: &Miejsca, task_id: &str) -> Option<Value> {
     if sciezki.is_empty() {
         return None;
     }
@@ -461,7 +461,7 @@ pub fn sciezki_latki(args: &Value) -> Vec<String> {
     wynik_unikalny
 }
 
-pub fn terminal(args: &Value, m: &Miejsca, task_id: &str) -> Option<Value> {
+pub(crate) fn terminal(args: &Value, m: &Miejsca, task_id: &str) -> Option<Value> {
     let polecenie = args.get("command").and_then(Value::as_str)?;
     if system::py_strip(polecenie).is_empty() {
         return None;
@@ -566,7 +566,7 @@ pub fn terminal(args: &Value, m: &Miejsca, task_id: &str) -> Option<Value> {
     ))
 }
 
-pub fn bez_czekania(narzedzie: &str, tresc: &str, m: &Miejsca) -> Option<Value> {
+pub(crate) fn bez_czekania(narzedzie: &str, tresc: &str, m: &Miejsca) -> Option<Value> {
     let (sesja, klucz, opis) = crate::kontekst::hermes_zapyta(narzedzie, tresc)?;
     let polecenie = if narzedzie == "terminal" {
         tresc.to_owned()
@@ -615,12 +615,12 @@ pub fn bez_czekania(narzedzie: &str, tresc: &str, m: &Miejsca) -> Option<Value> 
     Some(crate::blok(&tekst))
 }
 
-pub fn status_karty(tid: &str, tablica: Option<&str>) -> Option<String> {
+pub(crate) fn status_karty(tid: &str, tablica: Option<&str>) -> Option<String> {
     let wynik = crate::wywolaj("status_karty", serde_json::json!([tid, tablica]));
     wynik.as_str().map(str::to_owned)
 }
 
-pub fn werdykt_z_rozmowy(tool_name: &str, args: &Value) -> Option<Value> {
+pub(crate) fn werdykt_z_rozmowy(tool_name: &str, args: &Value) -> Option<Value> {
     if !system::py_strip(&std::env::var("HERMES_KANBAN_TASK").unwrap_or_default()).is_empty() {
         return None;
     }
@@ -684,7 +684,7 @@ fn find_podciag(znaki: &[char], pod: &[char], od: usize) -> Option<usize> {
     (od..=n - pod.len()).find(|&i| &znaki[i..i + pod.len()] == pod)
 }
 
-pub fn decyzje_bez_cytatu(tekst: &str, stary: &str) -> Vec<String> {
+pub(crate) fn decyzje_bez_cytatu(tekst: &str, stary: &str) -> Vec<String> {
     let stare: HashSet<String> = linie(stary)
         .into_iter()
         .map(|l| system::py_strip(l).to_owned())
@@ -732,7 +732,7 @@ pub fn decyzje_bez_cytatu(tekst: &str, stary: &str) -> Vec<String> {
     wynik
 }
 
-pub fn blok_przypisania(gdzie: &str, fragmenty: &[String]) -> Value {
+pub(crate) fn blok_przypisania(gdzie: &str, fragmenty: &[String]) -> Value {
     let profil_wartosc = profil(&crate::kontekst::hermes_home());
     let ja = if profil_wartosc == "jarvo" || profil_wartosc == "host" {
         "decyzja Jarva".to_owned()
@@ -753,7 +753,7 @@ pub fn blok_przypisania(gdzie: &str, fragmenty: &[String]) -> Value {
     crate::blok(&tekst)
 }
 
-pub fn przypisanie_w_kanbanie(tool_name: &str, args: &Value) -> Option<Value> {
+pub(crate) fn przypisanie_w_kanbanie(tool_name: &str, args: &Value) -> Option<Value> {
     let pola = teksty_kanbana(tool_name)?;
     let mut fragmenty: Vec<String> = Vec::new();
     for k in pola {
@@ -768,7 +768,7 @@ pub fn przypisanie_w_kanbanie(tool_name: &str, args: &Value) -> Option<Value> {
     }
 }
 
-pub fn przypisanie_w_zapisie(tool_name: &str, args: &Value, m: &Miejsca, task_id: &str) -> Option<Value> {
+pub(crate) fn przypisanie_w_zapisie(tool_name: &str, args: &Value, m: &Miejsca, task_id: &str) -> Option<Value> {
     let mut korzenie: Vec<String> = Vec::new();
     for k in [k_realny(&m.misje), k_realny(&m.wiedza)] {
         if let Some(k) = k
@@ -845,7 +845,7 @@ pub fn przypisanie_w_zapisie(tool_name: &str, args: &Value, m: &Miejsca, task_id
     Some(blok_przypisania(&gdzie, &fragmenty))
 }
 
-pub fn sciezki_wzgledne_karty(tool_name: &str, args: &Value) -> Option<Value> {
+pub(crate) fn sciezki_wzgledne_karty(tool_name: &str, args: &Value) -> Option<Value> {
     let pole = pole_sciezek_kart(tool_name)?;
     let tekst = args.get(pole).and_then(Value::as_str)?;
     let mut znalezione: Vec<String> = Vec::new();
@@ -892,9 +892,9 @@ fn znalezione_zawiera(lista: &[String], w: &str) -> bool {
 }
 
 #[derive(Debug)]
-pub struct BladRutyn;
+pub(crate) struct BladRutyn;
 
-pub fn rutyny_profilu() -> Result<Vec<Map<String, Value>>, BladRutyn> {
+pub(crate) fn rutyny_profilu() -> Result<Vec<Map<String, Value>>, BladRutyn> {
     let home = match std::env::var("HERMES_HOME") {
         Ok(h) if !h.is_empty() => h,
         _ => return Ok(Vec::new()),
@@ -941,7 +941,7 @@ fn blok_bledu_oceny(tool_name: &str, typ: &str) -> Value {
     crate::blok(&tekst)
 }
 
-pub fn straznik_rutyn(args: &Value) -> Option<Value> {
+pub(crate) fn straznik_rutyn(args: &Value) -> Option<Value> {
     let akcja = system::py_strip(&tekst_pola(args, "action")).to_lowercase();
     if akcja == "run" {
         return Some(crate::blok(
@@ -982,7 +982,7 @@ pub fn straznik_rutyn(args: &Value) -> Option<Value> {
     None
 }
 
-pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
+pub(crate) fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
     let yolo = crate::kontekst::yolo();
     if yolo && (NARZEDZIA_EKRANU.contains(&tool_name) || tool_name.starts_with("mcp__phone__")) {
         return Some(crate::blok(
@@ -1143,7 +1143,7 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
     None
 }
 
-pub fn bez_czlowieka() -> Option<String> {
+pub(crate) fn bez_czlowieka() -> Option<String> {
     if crate::kontekst::podagent() {
         return Some("podagent".to_owned());
     }
@@ -1221,7 +1221,7 @@ fn z_pamieci_zgod(pamiec: &mut PamiecZgod, nazwa: &str, argumenty: Value) -> Val
     crate::wywolaj(nazwa, argumenty)
 }
 
-pub fn straznik_zgod(tool_name: &str, args: &Value, task_id: &str, session_id: &str) -> Option<Value> {
+pub(crate) fn straznik_zgod(tool_name: &str, args: &Value, task_id: &str, session_id: &str) -> Option<Value> {
     let mut pamiec = PamiecZgod::default();
     let _kontekst = crate::ustaw_zwrotny(Box::new(move |nazwa, argumenty| {
         Ok(z_pamieci_zgod(&mut pamiec, nazwa, argumenty))

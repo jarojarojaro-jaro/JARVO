@@ -1,7 +1,7 @@
 //! Wspólne narzędzia konwertera: procesy, programy, katalogi tymczasowe, ścieżki, soffice, Chromium.
 
-pub use jarvo_fundament::wspolne::{WynikProcesu};
-pub use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
+pub(crate) use jarvo_fundament::wspolne::{WynikProcesu};
+pub(crate) use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read};
@@ -20,17 +20,17 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz};
 use jarvo_fundament::{proces, przenosne, system};
 
 /// Czy właściciel ma Jarva po angielsku (pole „Język” w jego profilu); bez profilu polski.
-pub fn angielski() -> bool {
+pub(crate) fn angielski() -> bool {
     static ANGIELSKI: LazyLock<bool> = LazyLock::new(|| {
         skarbiec(&Proces).is_ok_and(|k| fs::read_to_string(k.join(jezyk::PROFIL)).is_ok_and(|t| jezyk::po_angielsku(&t)))
     });
     *ANGIELSKI
 }
 
-pub const WINDOWS: bool = cfg!(windows);
+pub(crate) const WINDOWS: bool = cfg!(windows);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Blad(pub String);
+pub(crate) struct Blad(pub String);
 
 impl std::fmt::Display for Blad {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -38,11 +38,11 @@ impl std::fmt::Display for Blad {
     }
 }
 
-pub fn sciezka_arg(s: &str) -> PathBuf {
+pub(crate) fn sciezka_arg(s: &str) -> PathBuf {
     system::pathlib(OsStr::new(s))
 }
 
-pub fn as_posix(p: &Path) -> String {
+pub(crate) fn as_posix(p: &Path) -> String {
     let tekst = p.to_string_lossy();
     if WINDOWS {
         tekst.replace('\\', "/")
@@ -51,27 +51,27 @@ pub fn as_posix(p: &Path) -> String {
     }
 }
 
-pub fn rodzic(p: &Path) -> PathBuf {
+pub(crate) fn rodzic(p: &Path) -> PathBuf {
     rodzic_pathlib(p)
 }
 
-pub fn dolacz(p: &Path, element: &str) -> PathBuf {
+pub(crate) fn dolacz(p: &Path, element: &str) -> PathBuf {
     zlacz(p, element)
 }
 
-pub fn abspath(p: &Path) -> PathBuf {
+pub(crate) fn abspath(p: &Path) -> PathBuf {
     system::abspath(p.as_os_str()).unwrap_or_else(|_| p.to_path_buf())
 }
 
-pub fn realpath(p: &Path) -> PathBuf {
+pub(crate) fn realpath(p: &Path) -> PathBuf {
     system::realpath(p.as_os_str()).unwrap_or_else(|_| p.to_path_buf())
 }
 
-pub fn program(nazwa: &str) -> Option<String> {
+pub(crate) fn program(nazwa: &str) -> Option<String> {
     system::ktory(OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned())
 }
 
-pub fn argv(cmd: Vec<String>) -> Vec<String> {
+pub(crate) fn argv(cmd: Vec<String>) -> Vec<String> {
     let mut cmd = cmd;
     if let Some(pierwszy) = cmd.first_mut() {
         let dirname = system::dirname(OsStr::new(pierwszy.as_str()));
@@ -84,12 +84,12 @@ pub fn argv(cmd: Vec<String>) -> Vec<String> {
 }
 
 #[derive(Debug)]
-pub enum BladProcesu {
+pub(crate) enum BladProcesu {
     Timeout,
     Uruchomienie(io::Error),
 }
 
-pub fn proc(
+pub(crate) fn proc(
     cmd: &[String],
     timeout: Option<f64>,
     cwd: Option<&Path>,
@@ -123,7 +123,7 @@ pub fn proc(
     })
 }
 
-pub fn run(
+pub(crate) fn run(
     cmd: &[String],
     silnik: &str,
     timeout: i64,
@@ -177,12 +177,12 @@ pub fn run(
 }
 
 #[derive(Debug)]
-pub struct TempDir {
+pub(crate) struct TempDir {
     sciezka: PathBuf,
 }
 
 impl TempDir {
-    pub fn nowy(prefix: &str) -> io::Result<Self> {
+    pub(crate) fn nowy(prefix: &str) -> io::Result<Self> {
         let baza = std::env::temp_dir();
         let znaki: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
         for _ in 0..1000 {
@@ -212,7 +212,7 @@ impl TempDir {
         ))
     }
 
-    pub fn sciezka(&self) -> &Path {
+    pub(crate) fn sciezka(&self) -> &Path {
         &self.sciezka
     }
 }
@@ -223,15 +223,15 @@ impl Drop for TempDir {
     }
 }
 
-pub fn mkdir_p(p: &Path) -> Result<(), Blad> {
+pub(crate) fn mkdir_p(p: &Path) -> Result<(), Blad> {
     fs::create_dir_all(p).map_err(|e| Blad(jarvo_fundament::Blad::systemu(e, p).to_string()))
 }
 
-pub fn usun_plik(p: &Path) {
+pub(crate) fn usun_plik(p: &Path) {
     let _ = fs::remove_file(p);
 }
 
-pub fn przenies(src: &Path, dst: &Path) -> Result<(), Blad> {
+pub(crate) fn przenies(src: &Path, dst: &Path) -> Result<(), Blad> {
     let cel = if dst.is_dir() {
         let nazwa = src.file_name().unwrap_or_default().to_string_lossy().into_owned();
         zlacz(dst, nazwa.as_str())
@@ -246,29 +246,29 @@ pub fn przenies(src: &Path, dst: &Path) -> Result<(), Blad> {
     Ok(())
 }
 
-pub fn zamien_plik(src: &Path, dst: &Path) -> Result<(), Blad> {
+pub(crate) fn zamien_plik(src: &Path, dst: &Path) -> Result<(), Blad> {
     przenosne::zamien(src, dst).map_err(|e| Blad(e.to_string()))
 }
 
-pub fn zapisz_dane(p: &Path, dane: &[u8]) -> Result<(), Blad> {
+pub(crate) fn zapisz_dane(p: &Path, dane: &[u8]) -> Result<(), Blad> {
     fs::write(p, dane).map_err(|e| Blad(jarvo_fundament::Blad::systemu(e, p).to_string()))
 }
 
-pub fn zapisz_tekst(p: &Path, tekst: &str) -> Result<(), Blad> {
+pub(crate) fn zapisz_tekst(p: &Path, tekst: &str) -> Result<(), Blad> {
     zapisz_dane(p, tekst.as_bytes())
 }
 
-pub fn czytaj_dane(p: &Path) -> Result<Vec<u8>, Blad> {
+pub(crate) fn czytaj_dane(p: &Path) -> Result<Vec<u8>, Blad> {
     fs::read(p).map_err(|e| Blad(jarvo_fundament::Blad::systemu(e, p).to_string()))
 }
 
-pub fn czytaj_tekst_lossy(p: &Path) -> Result<String, Blad> {
+pub(crate) fn czytaj_tekst_lossy(p: &Path) -> Result<String, Blad> {
     let dane = czytaj_dane(p)?;
     let tekst = String::from_utf8_lossy(&dane).into_owned();
     Ok(przenosne::nowe_linie(&tekst).into_owned())
 }
 
-pub fn poczatek(p: &Path, n: usize) -> Vec<u8> {
+pub(crate) fn poczatek(p: &Path, n: usize) -> Vec<u8> {
     let Ok(mut f) = fs::File::open(p) else {
         return Vec::new();
     };
@@ -285,15 +285,15 @@ pub fn poczatek(p: &Path, n: usize) -> Vec<u8> {
     buf
 }
 
-pub fn env_niepusta(nazwa: &str) -> Option<String> {
+pub(crate) fn env_niepusta(nazwa: &str) -> Option<String> {
     std::env::var(nazwa).ok().filter(|v| !v.is_empty())
 }
 
-pub fn py_round2(sekundy: f64) -> f64 {
+pub(crate) fn py_round2(sekundy: f64) -> f64 {
     format!("{sekundy:.2}").parse().unwrap_or(sekundy)
 }
 
-pub fn os_pathsep() -> char {
+pub(crate) fn os_pathsep() -> char {
     if WINDOWS {
         ';'
     } else {
@@ -301,7 +301,7 @@ pub fn os_pathsep() -> char {
     }
 }
 
-pub fn as_uri(p: &Path) -> String {
+pub(crate) fn as_uri(p: &Path) -> String {
     let pelna = abspath(p);
     let tekst = pelna.to_string_lossy().replace('\\', "/");
     if WINDOWS {
@@ -317,7 +317,7 @@ pub fn as_uri(p: &Path) -> String {
     format!("file://{}", quote_url(&tekst))
 }
 
-pub fn quote_url(s: &str) -> String {
+pub(crate) fn quote_url(s: &str) -> String {
     const BEZPIECZNE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~/";
     let mut out = String::new();
     for &b in s.as_bytes() {
@@ -330,7 +330,7 @@ pub fn quote_url(s: &str) -> String {
     out
 }
 
-pub fn unquote_url(s: &str) -> String {
+pub(crate) fn unquote_url(s: &str) -> String {
     let bajty = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bajty.len());
     let mut i = 0usize;
@@ -358,15 +358,15 @@ pub fn unquote_url(s: &str) -> String {
 
 // --------------------------------------------------------------------------- Chromium
 
-pub fn w_kontenerze() -> bool {
+pub(crate) fn w_kontenerze() -> bool {
     !WINDOWS && Path::new("/.dockerenv").exists()
 }
 
-pub fn linux() -> bool {
+pub(crate) fn linux() -> bool {
     cfg!(target_os = "linux")
 }
 
-pub fn chromium() -> Option<String> {
+pub(crate) fn chromium() -> Option<String> {
     let kandydaci = [
         env_niepusta("CHROME_PATH"),
         program("google-chrome-stable"),
@@ -380,7 +380,7 @@ pub fn chromium() -> Option<String> {
         .find(|kandydat| Path::new(&kandydat).is_file())
 }
 
-pub fn brak_chrome() -> String {
+pub(crate) fn brak_chrome() -> String {
     env_niepusta("JARVO_CHROME_BRAK").unwrap_or_else(|| {
         dw!("Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.", "Google Chrome is missing: install it from https://www.google.com/chrome.")
     })
@@ -390,7 +390,7 @@ const USERNS_APPARMOR: &str = "/proc/sys/kernel/apparmor_restrict_unprivileged_u
 const USERNS_LIMIT: &str = "/proc/sys/user/max_user_namespaces";
 const USERNS_CLONE: &str = "/proc/sys/kernel/unprivileged_userns_clone";
 
-pub static PIASKOWNICA_BLAD: LazyLock<Regex> =
+pub(crate) static PIASKOWNICA_BLAD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)sandbox|namespace|zygote").unwrap());
 
 fn sysctl(p: &str) -> Option<String> {
@@ -414,7 +414,7 @@ fn czy_root() -> bool {
     }
 }
 
-pub fn bez_piaskownicy() -> bool {
+pub(crate) fn bez_piaskownicy() -> bool {
     if !linux() {
         return false;
     }
@@ -464,7 +464,7 @@ fn soffice_w(katalog: &Path) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-pub fn ze_snapa(sciezka: &str) -> bool {
+pub(crate) fn ze_snapa(sciezka: &str) -> bool {
     if !linux() {
         return false;
     }
@@ -549,7 +549,7 @@ fn soffice_systemu() -> Option<String> {
     None
 }
 
-pub fn soffice() -> Option<String> {
+pub(crate) fn soffice() -> Option<String> {
     if let Some(jawny) = env_niepusta("JARVO_SOFFICE")
         && Path::new(&jawny).is_file()
     {

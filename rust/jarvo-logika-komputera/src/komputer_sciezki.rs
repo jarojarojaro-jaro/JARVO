@@ -28,29 +28,29 @@ use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 
 pub const PLIK: &str = "sciezki-komputera.json";
-pub const WERSJA: i64 = 1;
+pub(crate) const WERSJA: i64 = 1;
 pub const MAKS_NAGRANIE: usize = 60;
-pub const MAKS_KROKOW: usize = 60;
-pub const MAKS_SCIEZEK: usize = 200;
-pub const MAKS_PACZKA: usize = 20;
-pub const CZAS_CELU: i64 = 8000;
-pub const CZAS_OPCJI: i64 = 1500;
-pub const CZAS_PO: i64 = 15000;
-pub const PONOWIENIA: usize = 5;
-pub const PRZERWA_PONOWIENIA: f64 = 0.4;
+pub(crate) const MAKS_KROKOW: usize = 60;
+pub(crate) const MAKS_SCIEZEK: usize = 200;
+pub(crate) const MAKS_PACZKA: usize = 20;
+pub(crate) const CZAS_CELU: i64 = 8000;
+pub(crate) const CZAS_OPCJI: i64 = 1500;
+pub(crate) const CZAS_PO: i64 = 15000;
+pub(crate) const PONOWIENIA: usize = 5;
+pub(crate) const PRZERWA_PONOWIENIA: f64 = 0.4;
 
-pub const NAZWA: &str = r"^[\w][\w .,:/+()-]{1,59}$";
-pub const ZNACZNIK: &str = r"\{([a-z_][a-z0-9_]{0,30})(\|-)?\}";
-pub const NAZWA_PARAMU: &str = r"^[a-z_][a-z0-9_]{0,30}$";
-pub const POLE_TAJNE: &str = r"hasł|hasl|password|passw|\bpass\b|\bpin\b|\bkod|code|otp|2fa|\bsms|cvv|cvc|blik|token|sekret|secret|weryfikac|verif";
-pub const POLE_HASLA: &str = r"hasł|hasl|password|passw|\bpass\b";
-pub const ROLE_TAJNE: [&str; 1] = ["password text"];
-pub const SEKRET_TEKST: &str = r"sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|(?<![\d])(?:\d[ -]?){12,18}\d(?![\d])";
-pub const DLUGI_TOKEN: &str = r"[A-Za-z0-9]{32,}";
-pub const PARAMY_TAJNE: &str = r"token|sess|^sid$|auth|key|^code$|kod|sig|password|passwd|hasl|otp|ticket|nonce|csrf|jwt|secret|^state$|access|refresh";
-pub const BANER: &str = r"^(?:akceptuj\w*|zaakceptuj\w*|zgadzam\w*|zgoda|accept\w*|agree|allow\w*|zezwól\w*|ok, rozumiem|rozumiem|odrzuć\w*|odrzucam|reject\w*|decline|tylko niezbędne|only necessary|zamknij|close|nie teraz|później|not now|nie, dziękuję|no thanks|x|×|✕)(?!\w)";
-pub const BANER_SLOWA: &str = r"cookie|ciasteczk|plików cookie|zgod";
-pub const OBCE: [&str; 6] = [
+pub(crate) const NAZWA: &str = r"^[\w][\w .,:/+()-]{1,59}$";
+pub(crate) const ZNACZNIK: &str = r"\{([a-z_][a-z0-9_]{0,30})(\|-)?\}";
+pub(crate) const NAZWA_PARAMU: &str = r"^[a-z_][a-z0-9_]{0,30}$";
+pub(crate) const POLE_TAJNE: &str = r"hasł|hasl|password|passw|\bpass\b|\bpin\b|\bkod|code|otp|2fa|\bsms|cvv|cvc|blik|token|sekret|secret|weryfikac|verif";
+pub(crate) const POLE_HASLA: &str = r"hasł|hasl|password|passw|\bpass\b";
+pub(crate) const ROLE_TAJNE: [&str; 1] = ["password text"];
+pub(crate) const SEKRET_TEKST: &str = r"sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|(?<![\d])(?:\d[ -]?){12,18}\d(?![\d])";
+pub(crate) const DLUGI_TOKEN: &str = r"[A-Za-z0-9]{32,}";
+pub(crate) const PARAMY_TAJNE: &str = r"token|sess|^sid$|auth|key|^code$|kod|sig|password|passwd|hasl|otp|ticket|nonce|csrf|jwt|secret|^state$|access|refresh";
+pub(crate) const BANER: &str = r"^(?:akceptuj\w*|zaakceptuj\w*|zgadzam\w*|zgoda|accept\w*|agree|allow\w*|zezwól\w*|ok, rozumiem|rozumiem|odrzuć\w*|odrzucam|reject\w*|decline|tylko niezbędne|only necessary|zamknij|close|nie teraz|później|not now|nie, dziękuję|no thanks|x|×|✕)(?!\w)";
+pub(crate) const BANER_SLOWA: &str = r"cookie|ciasteczk|plików cookie|zgod";
+pub(crate) const OBCE: [&str; 6] = [
     "pid",
     "window_id",
     "session",
@@ -58,8 +58,8 @@ pub const OBCE: [&str; 6] = [
     "element_token",
     "delivery_mode",
 ];
-pub const NUMERY: [&str; 3] = ["element_index", "from_element", "to_element"];
-pub const ALIASY: [(&str, &str); 6] = [
+pub(crate) const NUMERY: [&str; 3] = ["element_index", "from_element", "to_element"];
+pub(crate) const ALIASY: [(&str, &str); 6] = [
     ("type", "type_text"),
     ("key", "press_key"),
     ("press", "press_key"),
@@ -246,7 +246,7 @@ fn baner_slowa(s: &str) -> bool {
 }
 
 /// `_wyglada_na_token`: napis ma i cyfrę, i literę.
-pub fn wyglada_na_token(t: &str) -> bool {
+pub(crate) fn wyglada_na_token(t: &str) -> bool {
     t.chars().any(|c| c.is_numeric()) && t.chars().any(|c| c.is_alphabetic())
 }
 
@@ -309,7 +309,7 @@ fn plik_z(hermes_home: Option<&OsStr>, dom: Result<PathBuf, Blad>) -> Result<Pat
 }
 
 /// `<HERMES_HOME>/sciezki-komputera.json` albo `~/.hermes/sciezki-komputera.json`.
-pub fn plik() -> Result<PathBuf, BladSciezki> {
+pub(crate) fn plik() -> Result<PathBuf, BladSciezki> {
     let dom = std::env::var_os("HERMES_HOME");
     plik_z(dom.as_deref(), system::dom())
 }
@@ -376,14 +376,14 @@ fn napisy_mapy(mapa: &Map<String, Value>, out: &mut Vec<String>) {
 }
 
 /// `_napisy`: napisy z wartości (klucze i wartości słowników oraz elementy list).
-pub fn napisy(obj: &Value) -> Vec<String> {
+pub(crate) fn napisy(obj: &Value) -> Vec<String> {
     let mut out = Vec::new();
     napisy_wartosci(obj, &mut out);
     out
 }
 
 /// `BladSciezki`, gdy w czymkolwiek do zapisu jest coś jak klucz, token albo numer karty.
-pub fn sprawdz_bez_sekretow(obj: &Value) -> Result<(), BladSciezki> {
+pub(crate) fn sprawdz_bez_sekretow(obj: &Value) -> Result<(), BladSciezki> {
     for s in napisy(obj) {
         if zawiera_sekret_tekst(&s) || dlugie_toki(&s) {
             return Err(wiadomosc(
@@ -474,10 +474,10 @@ fn czekaj_sygnal(czas: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> R
     Ok(())
 }
 
-pub type Zmieniacz<'a, T, E> = dyn FnMut(&mut Map<String, Value>) -> Result<T, E> + 'a;
+pub(crate) type Zmieniacz<'a, T, E> = dyn FnMut(&mut Map<String, Value>) -> Result<T, E> + 'a;
 
 /// Odczyt, zmiana `fn(sciezki)` i zapis atomowy (plik tymczasowy obok i os.replace).
-pub fn zmien<T, E: From<BladSciezki>>(
+pub(crate) fn zmien<T, E: From<BladSciezki>>(
     fn_: &mut Zmieniacz<'_, T, E>,
     p: Option<&Path>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -855,7 +855,7 @@ pub fn czysty_adres(url: &str) -> String {
 }
 
 /// (postać wartości w adresie, filtr znacznika) od najdłuższej: zwykła, +, %20, -.
-pub fn odmiany(wartosc: &str) -> Vec<(String, String)> {
+pub(crate) fn odmiany(wartosc: &str) -> Vec<(String, String)> {
     let mut w = vec![
         (wartosc.to_string(), String::new()),
         (quote_plus(wartosc, ""), String::new()),
@@ -889,7 +889,7 @@ fn re_escape(pattern: &str) -> String {
 }
 
 /// Wartość jako całość: nie fragment słowa, liczby ani znacznika `{nazwa}`.
-pub fn granica(postac: &str) -> String {
+pub(crate) fn granica(postac: &str) -> String {
     let znaki = "0-9A-Za-ząćęłńóśźżĄĆĘŁŃÓŚŹŻ_{}|";
     format!("(?<![{znaki}]){}(?![{znaki}])", re_escape(postac))
 }
@@ -964,7 +964,7 @@ fn alias(nazwa: &str) -> Option<&'static str> {
     ALIASY.iter().find(|(z, _)| *z == nazwa).map(|(_, na)| *na)
 }
 
-pub type WynikRozbierz = (Option<String>, Map<String, Value>, Map<String, Value>);
+pub(crate) type WynikRozbierz = (Option<String>, Map<String, Value>, Map<String, Value>);
 
 /// (narzędzie albo None dla samego wait_for, argumenty, pola kroku wait_for/timeout_ms).
 pub fn rozbierz(krok: &Value) -> Result<WynikRozbierz, BladSciezki> {
@@ -1012,7 +1012,7 @@ pub fn rozbierz(krok: &Value) -> Result<WynikRozbierz, BladSciezki> {
     Ok((Some(nazwa), a_map.clone(), pola))
 }
 
-pub fn zloz(nazwa: Option<&str>, a: Map<String, Value>, pola: Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn zloz(nazwa: Option<&str>, a: Map<String, Value>, pola: Map<String, Value>) -> Map<String, Value> {
     let mut wynik = Map::new();
     if let Some(n) = nazwa
         && !n.is_empty()
@@ -1026,7 +1026,7 @@ pub fn zloz(nazwa: Option<&str>, a: Map<String, Value>, pola: Map<String, Value>
 }
 
 /// Napis celu kroku (cel napisem), pusty bez celu.
-pub fn cel_kroku(nazwa: Option<&str>, a: &Map<String, Value>) -> String {
+pub(crate) fn cel_kroku(nazwa: Option<&str>, a: &Map<String, Value>) -> String {
     if nazwa == Some("type_text") {
         return tekst_lub_pusty(a.get("name"));
     }
@@ -1040,7 +1040,7 @@ pub fn cel_kroku(nazwa: Option<&str>, a: &Map<String, Value>) -> String {
 }
 
 /// Klik w baner zgody albo okno: „Akceptuję”, „Odrzuć wszystkie”, „Zamknij”, przyciski z cookie/zgodą.
-pub fn opcjonalny(nazwa: Option<&str>, napis: &str, w_dialogu: bool) -> bool {
+pub(crate) fn opcjonalny(nazwa: Option<&str>, napis: &str, w_dialogu: bool) -> bool {
     if nazwa != Some("click") || napis.is_empty() {
         return false;
     }
@@ -1188,7 +1188,7 @@ fn wartosc_tekst(v: &Value) -> String {
 }
 
 /// Wartości parametrów na znaczniki. W adresie tylko ścieżka i zapytanie (host zostaje).
-pub fn zastap(s: &str, wartosci: &Map<String, Value>, adres: bool) -> String {
+pub(crate) fn zastap(s: &str, wartosci: &Map<String, Value>, adres: bool) -> String {
     let (poczatek, mut sciezka, mut reszta) = if adres {
         match URL_ZASTAP_RE.captures(s) {
             Some(caps) => (
@@ -1228,7 +1228,7 @@ pub fn zastap(s: &str, wartosci: &Map<String, Value>, adres: bool) -> String {
 }
 
 /// Krok z wartościami parametrów zamienionymi na znaczniki (role, klawisze i kierunki bez zmian).
-pub fn szablon(krok: &Value, wartosci: &Map<String, Value>) -> Result<Map<String, Value>, BladSciezki> {
+pub(crate) fn szablon(krok: &Value, wartosci: &Map<String, Value>) -> Result<Map<String, Value>, BladSciezki> {
     let (nazwa, mut a, mut pola) = rozbierz(krok)?;
     let klucze: Vec<String> = a.keys().cloned().collect();
     for k in klucze {
@@ -1253,7 +1253,7 @@ pub fn szablon(krok: &Value, wartosci: &Map<String, Value>) -> Result<Map<String
 }
 
 /// Krok ze znacznikami zastąpionymi wartościami (w adresie zakodowanymi); BrakParametru bez wartości.
-pub fn wypelnij_napis(
+pub(crate) fn wypelnij_napis(
     s: &str,
     wartosci: &Map<String, Value>,
     tajne: &HashSet<String>,
@@ -1883,7 +1883,7 @@ pub fn opis_sciezki(sc: &Value, z_krokami: bool) -> Vec<String> {
 
 /// Paczka run_steps: kroki, mapa (nr kroku ścieżki od 0, rodzaj: krok|po|sprawdz), czy opcjonalna.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Paczka {
+pub(crate) struct Paczka {
     pub steps: Vec<Value>,
     pub mapa: Vec<(i64, &'static str)>,
     pub opcja: bool,
@@ -1917,7 +1917,7 @@ fn zamknij_paczke(paczki: &mut Vec<Paczka>, biezaca: &mut Paczka) {
 }
 
 /// Paczki run_steps: `[{"steps", "mapa" [(nr kroku ścieżki od 0, rodzaj), "opcja"}]`.
-pub fn plan(sc: &Value, wartosci: &Map<String, Value>, od: i64) -> Result<Vec<Paczka>, BladSciezki> {
+pub(crate) fn plan(sc: &Value, wartosci: &Map<String, Value>, od: i64) -> Result<Vec<Paczka>, BladSciezki> {
     let sc_map = sc.as_object();
     let kroki: Vec<Value> = sc_map
         .and_then(|m| m.get("kroki"))

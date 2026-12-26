@@ -1,7 +1,7 @@
 //! Ścieżki zgód: realpath, klucze porównań, miejsca decyzji i werdykt jednej ścieżki.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 599-871.
 
-pub use crate::powloka::{HERMES_CZEKA, KOD_FLOTY, KOD_FLOTY_PROFILU, MACOS, NAZWA_KONFIGU, WINDOWS, ZLECENIE_FLOTY};
+pub(crate) use crate::powloka::{HERMES_CZEKA, KOD_FLOTY, KOD_FLOTY_PROFILU, MACOS, NAZWA_KONFIGU, WINDOWS, ZLECENIE_FLOTY};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -10,8 +10,8 @@ use jarvo_fundament::system;
 use jarvo_logika_instalacji::zmiany_hosta::casefold;
 use unicode_normalization::UnicodeNormalization;
 
-pub const CHRONIONE_KATALOGI: [&str; 5] = [".git", ".vscode", ".idea", ".claude", ".hermes"];
-pub const CHRONIONE_PLIKI: [&str; 12] = [
+pub(crate) const CHRONIONE_KATALOGI: [&str; 5] = [".git", ".vscode", ".idea", ".claude", ".hermes"];
+pub(crate) const CHRONIONE_PLIKI: [&str; 12] = [
     ".gitconfig",
     ".bashrc",
     ".zshrc",
@@ -25,8 +25,8 @@ pub const CHRONIONE_PLIKI: [&str; 12] = [
     ".zlogin",
     ".envrc",
 ];
-pub const PLIKI_INSTRUKCJI: [&str; 4] = ["agents.md", "claude.md", "soul.md", ".cursorrules"];
-pub const ROBOCZE_PROFILU: [&str; 7] = [
+pub(crate) const PLIKI_INSTRUKCJI: [&str; 4] = ["agents.md", "claude.md", "soul.md", ".cursorrules"];
+pub(crate) const ROBOCZE_PROFILU: [&str; 7] = [
     "cache",
     "home",
     "workspace",
@@ -35,7 +35,7 @@ pub const ROBOCZE_PROFILU: [&str; 7] = [
     "audio_cache",
     "image_cache",
 ];
-pub const URZADZENIA_PUSTE: [&str; 6] = [
+pub(crate) const URZADZENIA_PUSTE: [&str; 6] = [
     "/dev/null",
     "/dev/stdout",
     "/dev/stderr",
@@ -48,12 +48,12 @@ fn zawiera(lista: &[&str], s: &str) -> bool {
     lista.contains(&s)
 }
 
-pub fn urzadzenie_puste(s: &str) -> bool {
+pub(crate) fn urzadzenie_puste(s: &str) -> bool {
     zawiera(&URZADZENIA_PUSTE, s)
 }
 
 /// Git Bash `/c/Users/x`, `/cygdrive/c/...`, `/mnt/c/...` na `C:\Users\x` (tylko Windows; jak local.py:117-125).
-pub fn z_msys(s: &str) -> String {
+pub(crate) fn z_msys(s: &str) -> String {
     if !WINDOWS {
         return s.to_owned();
     }
@@ -93,17 +93,17 @@ pub fn z_msys(s: &str) -> String {
 }
 
 /// Przestrzeń NT (`\??\`, `\\.\`, `\\?\`) po zamianie `/` na `\`.
-pub fn przestrzen_nt(s: &str) -> bool {
+pub(crate) fn przestrzen_nt(s: &str) -> bool {
     let t = s.replace('/', "\\");
     t.starts_with("\\??\\") || t.starts_with("\\\\.\\") || t.starts_with("\\\\?\\")
 }
 
-pub fn unc(s: &str) -> bool {
+pub(crate) fn unc(s: &str) -> bool {
     WINDOWS && (s.starts_with("\\\\") || s.starts_with("//")) && !przestrzen_nt(s)
 }
 
 /// Postać do porównań: bez `\\?\`, bez wielkości liter na Windows i macOS (+ NFC na macOS), bez końcowego ukośnika.
-pub fn klucz(p: &str) -> String {
+pub(crate) fn klucz(p: &str) -> String {
     let mut s = p.to_owned();
     if WINDOWS {
         if let Some(reszta) = s.strip_prefix("\\\\?\\UNC\\") {
@@ -132,7 +132,7 @@ pub fn klucz(p: &str) -> String {
     s
 }
 
-pub fn wewnatrz(k: &str, korzen: &str) -> bool {
+pub(crate) fn wewnatrz(k: &str, korzen: &str) -> bool {
     if korzen.is_empty() {
         return false;
     }
@@ -149,7 +149,7 @@ pub fn wewnatrz(k: &str, korzen: &str) -> bool {
 }
 
 /// Rzeczywista ścieżka (realpath: dowiązania, junction, `..`); None = nie wiadomo, gdzie leży.
-pub fn realna(surowa: &str, baza: Option<&str>, powloka: bool, dom: Option<&str>) -> Option<String> {
+pub(crate) fn realna(surowa: &str, baza: Option<&str>, powloka: bool, dom: Option<&str>) -> Option<String> {
     let mut s = system::py_strip(surowa).to_owned();
     if s.is_empty() || s.contains('\0') || przestrzen_nt(&s) || crate::surogaty(&s).is_some() {
         return None;
@@ -207,7 +207,7 @@ pub fn realna(surowa: &str, baza: Option<&str>, powloka: bool, dom: Option<&str>
 }
 
 /// Nazwa do porównań: bez wielkości liter; na Windows bez strumienia ADS i bez końcowych kropek i spacji.
-pub fn skladnik(s: &str) -> String {
+pub(crate) fn skladnik(s: &str) -> String {
     let mut s = s;
     if WINDOWS {
         let przed = s.split(':').next().unwrap_or(s);
@@ -248,7 +248,7 @@ fn nt_splitdrive_tail(p: &str) -> &str {
     p
 }
 
-pub fn skladniki(k: &str, korzen: Option<&str>) -> Vec<String> {
+pub(crate) fn skladniki(k: &str, korzen: Option<&str>) -> Vec<String> {
     let rel: &str = match korzen {
         Some(kor) if !kor.is_empty() && wewnatrz(k, kor) => k.strip_prefix(kor).unwrap_or(k),
         _ => {
@@ -263,7 +263,7 @@ pub fn skladniki(k: &str, korzen: Option<&str>) -> Vec<String> {
 }
 
 /// Folder startu, który nie może być „projektem”: korzeń dysku, katalog domowy i jego przodkowie.
-pub fn zbyt_szeroki(k: &str) -> bool {
+pub(crate) fn zbyt_szeroki(k: &str) -> bool {
     if system::dirname(OsStr::new(k)).as_os_str() == OsStr::new(k) {
         return true;
     }
@@ -289,7 +289,7 @@ pub fn zbyt_szeroki(k: &str) -> bool {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct Miejsca {
+pub(crate) struct Miejsca {
     /// pytaj | projekt (pełny ocenia się jak projekt)
     pub tryb: String,
     /// None albo klucz KONTEKSTY
@@ -310,7 +310,7 @@ pub struct Miejsca {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct Werdykt {
+pub(crate) struct Werdykt {
     /// ok | pytaj | blokuj | hermes (Hermes zapyta albo odmówi sam) | nieznana
     pub rodzaj: String,
     /// do komunikatu
@@ -320,7 +320,7 @@ pub struct Werdykt {
     pub zawsze: bool,
 }
 
-pub fn profil(home: &Path) -> String {
+pub(crate) fn profil(home: &Path) -> String {
     let rodzic = rodzic_pathlib(home);
     if nazwa_path(&rodzic).to_lowercase() == "profiles" {
         nazwa_path(home)
@@ -329,7 +329,7 @@ pub fn profil(home: &Path) -> String {
     }
 }
 
-pub fn korzen_danych(home: &Path) -> PathBuf {
+pub(crate) fn korzen_danych(home: &Path) -> PathBuf {
     let rodzic = rodzic_pathlib(home);
     if nazwa_path(&rodzic).to_lowercase() == "profiles" {
         rodzic_pathlib(&rodzic)
@@ -339,7 +339,7 @@ pub fn korzen_danych(home: &Path) -> PathBuf {
 }
 
 /// Postać tekstu dla `k_realny`: `str` bez zmian (jak `str(p)` dla napisu), `Path` jak `str(Path(p))`.
-pub trait TekstKlucza {
+pub(crate) trait TekstKlucza {
     fn tekst_klucza(&self) -> String;
 }
 
@@ -373,7 +373,7 @@ impl<T: TekstKlucza + ?Sized> TekstKlucza for &T {
     }
 }
 
-pub fn k_realny<P: TekstKlucza + ?Sized>(p: &P) -> Option<String> {
+pub(crate) fn k_realny<P: TekstKlucza + ?Sized>(p: &P) -> Option<String> {
     let tekst = p.tekst_klucza();
     if tekst.is_empty() {
         return None;
@@ -386,7 +386,7 @@ fn k_realny_opcja(p: Option<&str>) -> Option<String> {
     p.filter(|s| !s.is_empty()).and_then(k_realny)
 }
 
-pub fn folder_projektu(karta: Option<&str>) -> Option<String> {
+pub(crate) fn folder_projektu(karta: Option<&str>) -> Option<String> {
     if let Some(k) = karta
         && !k.is_empty()
     {
@@ -452,7 +452,7 @@ fn dodaj_flote(lista: &mut Vec<(String, String)>, k: Option<String>, opis: &str)
     }
 }
 
-pub fn miejsca(tryb: &str, bez_czl: Option<&str>, yolo: bool) -> Miejsca {
+pub(crate) fn miejsca(tryb: &str, bez_czl: Option<&str>, yolo: bool) -> Miejsca {
     let home = crate::kontekst::hermes_home();
     let root = korzen_danych(&home);
     // Granica: crate::kontekst::here() to _HERE z Pythona (Path(__file__).resolve().parent).
@@ -592,7 +592,7 @@ pub fn miejsca(tryb: &str, bez_czl: Option<&str>, yolo: bool) -> Miejsca {
 }
 
 /// Ścieżka do komunikatu: zamaskowana, z końcem (nazwa pliku) zawsze widocznym.
-pub fn pokaz(p: &str, limit: usize) -> String {
+pub(crate) fn pokaz(p: &str, limit: usize) -> String {
     let s = crate::kontekst::maskuj(p);
     let n = s.chars().count();
     if n <= limit {
@@ -608,7 +608,7 @@ pub fn pokaz(p: &str, limit: usize) -> String {
 }
 
 /// Polecenie do komunikatu: zamaskowane, w jednej linii, z początkiem (program) zawsze widocznym.
-pub fn poczatek(tekst: &str, limit: usize) -> String {
+pub(crate) fn poczatek(tekst: &str, limit: usize) -> String {
     let polaczone = system::py_split(tekst).collect::<Vec<_>>().join(" ");
     let s = crate::kontekst::maskuj(&polaczone);
     let n = s.chars().count();
@@ -633,7 +633,7 @@ fn nowy_werdykt(rodzaj: &str, sciezka: String, powod: impl Into<String>, zawsze:
 }
 
 /// Werdykt dla jednej ścieżki zapisu (plikowe = write_file/patch, inaczej cel polecenia terminala).
-pub fn ocen_sciezke(realna: Option<&str>, surowa: &str, m: &Miejsca, plikowe: bool, task_id: &str) -> Werdykt {
+pub(crate) fn ocen_sciezke(realna: Option<&str>, surowa: &str, m: &Miejsca, plikowe: bool, task_id: &str) -> Werdykt {
     let Some(realna) = realna else {
         if plikowe && przestrzen_nt(surowa) {
             return nowy_werdykt("hermes", pokaz(surowa, 110), "przestrzeń NT (odrzuca Hermes)", false);

@@ -15,17 +15,17 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{parsuj as parsuj_wartosc, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::system;
 
-pub const BZP: &str = "https://ezamowienia.gov.pl/mo-board/api/v1/notice";
-pub const BZP_LINK: &str = "https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/id/{}";
-pub const TED: &str = "https://api.ted.europa.eu/v3/notices/search";
-pub const MAX_BZP: usize = 500;
+pub(crate) const BZP: &str = "https://ezamowienia.gov.pl/mo-board/api/v1/notice";
+pub(crate) const BZP_LINK: &str = "https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/id/{}";
+pub(crate) const TED: &str = "https://api.ted.europa.eu/v3/notices/search";
+pub(crate) const MAX_BZP: usize = 500;
 const STRON_TED: usize = 8;
 const NA_STRONE_TED: usize = 250;
-pub const CZAS_S: f64 = 240.0;
-pub const PAUZA_FRAZY_S: f64 = 3.0;
+pub(crate) const CZAS_S: f64 = 240.0;
+pub(crate) const PAUZA_FRAZY_S: f64 = 3.0;
 
 /// Opis CLI z oryginalnego modułu (pomoc argparse).
-pub const OPIS_CLI: &str = r#"Przetargi jako sygnały Łowcy: e-Zamówienia (BZP) i TED, oficjalne API bez klucza.
+pub(crate) const OPIS_CLI: &str = r#"Przetargi jako sygnały Łowcy: e-Zamówienia (BZP) i TED, oficjalne API bez klucza.
 
     jarvo skrypt przetargi bzp --od 2026-09-22 [--do 2026-09-29] [--cpv 72,48] [--woj PL14,ŚLĄSKIE] [--wyniki]
                      [--szukaj "sztuczna inteligencja|chatbot"] [--w-tresci] [--czas 300] [-o sygnaly.jsonl]
@@ -121,16 +121,16 @@ impl<E: Klasyfikuj> Klasyfikuj for BladPrzetargow<E> {
 
 /// Zegar domyślny: sekundy od startu wywołania (odpowiednik `time.monotonic`).
 #[derive(Debug)]
-pub struct Zegar {
+pub(crate) struct Zegar {
     start: Instant,
 }
 
 impl Zegar {
-    pub fn nowy() -> Self {
+    pub(crate) fn nowy() -> Self {
         Zegar { start: Instant::now() }
     }
 
-    pub fn sekundy(&self) -> f64 {
+    pub(crate) fn sekundy(&self) -> f64 {
         self.start.elapsed().as_secs_f64()
     }
 }
@@ -253,7 +253,7 @@ fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
 }
 
 /// Dni ISO od `od` do `do` włącznie (jak generator `dni` w Pythonie).
-pub fn dni(od: &str, do_: &str) -> Result<Vec<String>, Blad> {
+pub(crate) fn dni(od: &str, do_: &str) -> Result<Vec<String>, Blad> {
     let poczatek = Data::z_isoformat(od)?;
     let koniec = Data::z_isoformat(do_)?;
     let mut wynik = Vec::new();
@@ -381,7 +381,7 @@ fn html_unescape(tekst: &str) -> String {
 }
 
 /// Tekst ogłoszenia: znaczniki HTML na spację, ciągi spacji na jedną, encje odkodowane, obcięte do `n` znaków.
-pub fn tekst(html_body: Option<&str>, n: i64) -> String {
+pub(crate) fn tekst(html_body: Option<&str>, n: i64) -> String {
     let bez_tagow = TAGI_HTML.replace_all(html_body.unwrap_or(""), " ");
     let spacje = SPACJE.replace_all(&bez_tagow, " ");
     let odkodowany = html_unescape(&spacje);
@@ -389,14 +389,14 @@ pub fn tekst(html_body: Option<&str>, n: i64) -> String {
 }
 
 /// Kody CPV (8 cyfr z prefiksem i myślnikiem) z pola ogłoszenia.
-pub fn cpv_kody(pole: Option<&str>) -> Vec<String> {
+pub(crate) fn cpv_kody(pole: Option<&str>) -> Vec<String> {
     CPV_WZOR
         .captures_iter(pole.unwrap_or(""))
         .filter_map(|c| c.get(1).map(|m| m.as_str().to_owned()))
         .collect()
 }
 
-pub fn pasuje_cpv(kody: &[String], prefiksy: &[String]) -> bool {
+pub(crate) fn pasuje_cpv(kody: &[String], prefiksy: &[String]) -> bool {
     prefiksy.is_empty() || kody.iter().any(|k| prefiksy.iter().any(|p| k.starts_with(p.as_str())))
 }
 
@@ -588,7 +588,7 @@ fn sygnaly_bzp<Z: Zaleznosci>(
 }
 
 /// Sygnały z ogłoszenia BZP: zamawiający (bez `wyniki`) albo zwycięzcy (z `wyniki`).
-pub fn bzp_sygnaly<Z: Zaleznosci>(z: &mut Z, n: &Value, wyniki: bool) -> Result<Vec<Value>, BladPrzetargow<Z::Blad>> {
+pub(crate) fn bzp_sygnaly<Z: Zaleznosci>(z: &mut Z, n: &Value, wyniki: bool) -> Result<Vec<Value>, BladPrzetargow<Z::Blad>> {
     let dane = mapa(n)?;
     sygnaly_bzp(z, dane, wyniki)
 }
@@ -621,7 +621,7 @@ fn klucz_tekstowy(v: &Value) -> String {
 }
 
 #[derive(Debug)]
-pub struct ParametryBzp<'a> {
+pub(crate) struct ParametryBzp<'a> {
     pub od: &'a str,
     pub do_: &'a str,
     pub cpv: &'a [String],
@@ -728,13 +728,13 @@ fn pobierz_dzien<Z: Zaleznosci>(
 
 /// Sygnały z BZP i uwagi o pominiętych dniach albo pełnych stronach.
 #[derive(Debug)]
-pub struct SygnalyBzp {
+pub(crate) struct SygnalyBzp {
     pub wiersze: Vec<Value>,
     pub uwagi: Vec<String>,
 }
 
 /// Sygnały z BZP, najnowsze dni najpierw, z limitem czasu i przerwaniem.
-pub fn bzp<Z: Zaleznosci>(
+pub(crate) fn bzp<Z: Zaleznosci>(
     z: &mut Z,
     p: &ParametryBzp<'_>,
     zegar: &mut dyn FnMut() -> Result<f64, Z::Blad>,
@@ -881,7 +881,7 @@ fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
 }
 
 /// Ogłoszenia TED (UE): maksymalnie 8 stron po 250 ogłoszeń.
-pub fn ted<Z: Zaleznosci>(
+pub(crate) fn ted<Z: Zaleznosci>(
     z: &mut Z,
     od: &str,
     do_: &str,
@@ -1034,7 +1034,7 @@ pub fn ted<Z: Zaleznosci>(
 }
 
 /// Healthcheck: jedno małe zapytanie do źródła (BZP albo TED).
-pub fn sprawdz<Z: Zaleznosci>(z: &mut Z, zrodlo: &str) -> Result<String, BladPrzetargow<Z::Blad>> {
+pub(crate) fn sprawdz<Z: Zaleznosci>(z: &mut Z, zrodlo: &str) -> Result<String, BladPrzetargow<Z::Blad>> {
     if zrodlo == "bzp" {
         let dzis = Data::z_isoformat(&dzis_iso())?;
         let wczoraj = dzis.dodaj_dni(-1).to_isoformat();

@@ -27,7 +27,7 @@ use crate::szukanie::slowa_lista;
 use crate::wyciag;
 
 /// Koordynator rozmów z Jarvem.
-pub const JARVO: &str = "jarvo";
+pub(crate) const JARVO: &str = "jarvo";
 /// Tyle zdań przy zwykłym pytaniu i przy pytaniu o same słowa.
 const MAX_ZWYKLE: usize = 2;
 const MAX_O_SLOWA: usize = 5;
@@ -128,13 +128,13 @@ fn baza(e: &rusqlite::Error) -> String {
 
 /// Zdanie właściciela z datą jego wiadomości.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Zdanie {
+pub(crate) struct Zdanie {
     pub kiedy: String,
     pub tekst: String,
 }
 
 impl Zdanie {
-    pub fn wpis(&self) -> Value {
+    pub(crate) fn wpis(&self) -> Value {
         json!({"kiedy": self.kiedy, "slowa_wlasciciela": self.tekst})
     }
 }
@@ -441,7 +441,7 @@ fn usun(db: &Connection, wpis: &str) -> rusqlite::Result<()> {
 
 /// Dokłada nowe wiadomości i wyjmuje te, których rozmowy już nie ma. `wszystko` (zasiew, kompilacja) buduje też pierwszy
 /// indeks; przed turą zostaje to, co kosztuje kilka milisekund.
-pub fn odswiez(db: &Connection, stan: &Path, wszystko: bool) {
+pub(crate) fn odswiez(db: &Connection, stan: &Path, wszystko: bool) {
     let Some(rozmowy) = otworz(stan) else { return };
     if let Err(e) = odswiez_w(db, &rozmowy, wszystko) {
         eprintln!("{}", baza(&e));
@@ -587,13 +587,13 @@ fn okres(slowa: &[String], dzis: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
 
 /// Notatka pokazana w przypomnieniu: z którego jest dnia i jakie słowa mają jej linie.
 #[derive(Debug, Default)]
-pub struct Notatka {
+pub(crate) struct Notatka {
     data: String,
     linie: Vec<HashSet<String>>,
 }
 
 impl Notatka {
-    pub fn nowa(data: &str, tresc: &str) -> Self {
+    pub(crate) fn nowa(data: &str, tresc: &str) -> Self {
         let linie = tresc.lines().map(|l| rdzenie(l).into_iter().collect::<HashSet<_>>());
         Self {
             data: data.to_owned(),
@@ -609,7 +609,7 @@ impl Notatka {
 
 /// Kto i o co pyta.
 #[derive(Debug, Clone, Copy)]
-pub struct Pytanie<'a> {
+pub(crate) struct Pytanie<'a> {
     pub tekst: &'a str,
     /// Poprzednie wiadomości właściciela przy krótkim dopytaniu.
     pub poprzednie: &'a [String],
@@ -633,7 +633,7 @@ fn chwila(kiedy: f64) -> Option<DateTime<Local>> {
 }
 
 /// Zdania właściciela do pytania, od najstarszego. `notatki` woła dopiero wtedy, gdy jest co z nimi porównać.
-pub fn znajdz(
+pub(crate) fn znajdz(
     db: &Connection,
     stan: &Path,
     pytanie: &Pytanie<'_>,
@@ -867,12 +867,12 @@ fn mowi(tekst: &str) -> bool {
         .any(|z| rdzenie(z).len() >= DODAJE_SLOW && swieze::ustala(z))
 }
 
-pub const INFO: &str = "dosłowne słowa właściciela z rozmów, zapis z podanego dnia: gdy notatka mówi co innego, obowiązuje notatka, chyba że słowa są od niej nowsze; z dwóch zdań obowiązuje późniejsze";
+pub(crate) const INFO: &str = "dosłowne słowa właściciela z rozmów, zapis z podanego dnia: gdy notatka mówi co innego, obowiązuje notatka, chyba że słowa są od niej nowsze; z dwóch zdań obowiązuje późniejsze";
 const NAGLOWEK: &str = "## Słowa właściciela z rozmów (dosłownie, z dnia przy zdaniu; gdy notatka albo orzeczenie mówi co innego, obowiązuje ono, chyba że zdanie jest nowsze; z dwóch zdań późniejsze)";
 const NAGLOWEK_EN: &str = "## The owner's words from past conversations (verbatim, as of the date shown; when a note or ruling says otherwise, it holds unless the words are newer; of two sentences the later one wins)";
 
 /// Blok przypomnienia, pod notatkami.
-pub fn blok(zdania: &[Zdanie], angielski: bool) -> Vec<String> {
+pub(crate) fn blok(zdania: &[Zdanie], angielski: bool) -> Vec<String> {
     if zdania.is_empty() {
         return Vec::new();
     }

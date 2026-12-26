@@ -1711,7 +1711,7 @@ fn stale_odpowiedz(obj: &Map<String, Value>) -> Value {
 // ------------------------------------------------------------------------------------------------ wejście
 
 /// Wywołanie funkcji albo metody `Skarbiec` z `wiedza/wiedza.py` po nazwie operacji i obiekcie nazwanych argumentów.
-pub fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
+pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let operacja = op.strip_prefix("wiedza.").unwrap_or(op);
     let pusty = Map::new();
     let obj = match args {

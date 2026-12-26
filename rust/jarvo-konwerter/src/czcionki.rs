@@ -342,7 +342,7 @@ fn woff2(d: &[u8]) -> Option<Vec<u8>> {
     Some(o)
 }
 
-pub fn zamien(d: &[u8], na: &str) -> Wynik<Vec<u8>> {
+pub(crate) fn zamien(d: &[u8], na: &str) -> Wynik<Vec<u8>> {
     let rozpakowana = match d.get(..4) {
         Some(b"wOF2") => wuff::decompress_woff2(d).map(Some),
         Some(b"wOFF") => wuff::decompress_woff1(d).map(Some),

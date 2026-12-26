@@ -19,7 +19,7 @@ impl rdzen::Sciezki for SciezkiNatywne {
 }
 
 /// Uruchamia `jarvo skrypt liczby` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let cisza_min = match rdzen::cisza_min(std::env::var_os("JARVO_CISZA_MIN").as_deref()) {
         Ok(v) => v,
         Err(blad) => {

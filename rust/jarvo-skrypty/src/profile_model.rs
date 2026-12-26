@@ -124,7 +124,7 @@ fn tryb_pliku(_p: &Path) -> Option<u32> {
 fn przywroc_tryb(_p: &Path, _przed: Option<u32>) {}
 
 /// Uruchamia `jarvo skrypt profile_model` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     if argv.len() < 2 {
         return blad_indeksu();
     }

@@ -17,7 +17,7 @@ use jarvo_fundament::system;
 use jarvo_fundament::{sen_z_przerwaniem, sprawdz_przerwanie, sqlite};
 
 /// Najwyżej tyle pozycji trafia do `opis` stanu pracy.
-pub const OPIS_MAKS: usize = 12;
+pub(crate) const OPIS_MAKS: usize = 12;
 
 /// Ile czekamy na zajętą bazę kanbana (jak `timeout=2` w Pythonie).
 const CZAS_NA_BAZE: Duration = Duration::from_secs(2);
@@ -182,13 +182,13 @@ fn utworz_katalogi(p: &Path) -> Result<(), Blad> {
 /// Przygotowanie zapisu `praca.json`: znormalizowana ścieżka celu, utworzony katalog nadrzędny i ścieżka pliku
 /// tymczasowego `.<nazwa>.<pid>.tmp`. Robione przed konwersją `dane`, jak w oryginalnym `zapisz`.
 #[derive(Debug)]
-pub struct Przygotowanie {
+pub(crate) struct Przygotowanie {
     sciezka: PathBuf,
     tmp: PathBuf,
 }
 
 /// Normalizuje ścieżkę, tworzy katalog nadrzędny i ustala nazwę pliku tymczasowego `.<nazwa>.<pid>.tmp`.
-pub fn przygotuj(sciezka: &Path) -> Result<Przygotowanie, Blad> {
+pub(crate) fn przygotuj(sciezka: &Path) -> Result<Przygotowanie, Blad> {
     let sciezka = system::pathlib(sciezka.as_os_str());
     utworz_katalogi(&rodzic(&sciezka))?;
     let nazwa = format!(".{}.{}.tmp", nazwa_path(&sciezka), std::process::id());
@@ -199,7 +199,7 @@ pub fn przygotuj(sciezka: &Path) -> Result<Przygotowanie, Blad> {
 /// Zapisuje `dane` jako JSON do przygotowanego pliku tymczasowego i podmienia cel przez `przenosne::zamien`.
 /// Plik tymczasowy ma prawa z `std::fs::write` (0666 ograniczone maską użytkownika) i zostaje przy błędzie
 /// podmiany albo zerze prób. Na Windows ponawia podmianę po 50 ms przy odmowie dostępu, przerywalnie sygnałem.
-pub fn zapisz_przygotowane(
+pub(crate) fn zapisz_przygotowane(
     przygotowanie: &Przygotowanie,
     dane: &Value,
     proby: i64,

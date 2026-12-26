@@ -109,7 +109,7 @@ fn wypisz_blad(blad: &rdzen::BladStrony) {
 }
 
 /// Uruchamia `jarvo skrypt strona` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt strona`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let kontekst = Kontekst;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main_cli(

@@ -21,13 +21,13 @@ use crate::util::{
 };
 
 #[derive(Debug, Clone, Copy)]
-pub struct PakietDef {
+pub(crate) struct PakietDef {
     pub nazwa: &'static str,
     pub pliki: &'static [&'static str],
     pub zalezy: &'static [&'static str],
 }
 
-pub const PAKIETY: [PakietDef; 15] = [
+pub(crate) const PAKIETY: [PakietDef; 15] = [
     PakietDef {
         nazwa: "edytor",
         pliki: &[
@@ -112,19 +112,19 @@ pub const PAKIETY: [PakietDef; 15] = [
     },
 ];
 
-pub const BUDZET_GZIP: [(&str, i64); 3] = [
+pub(crate) const BUDZET_GZIP: [(&str, i64); 3] = [
     ("app-rdzen.js", 107 * 1024),
     ("app-rdzen.css", 18 * 1024),
     ("mozg.js", 27 * 1024),
 ];
-pub const ZAPAS_GZIP: f64 = 1.02;
-pub const ZNACZNIK_PAKIETOW: &str = "\"@@PAKIETY@@\"";
+pub(crate) const ZAPAS_GZIP: f64 = 1.02;
+pub(crate) const ZNACZNIK_PAKIETOW: &str = "\"@@PAKIETY@@\"";
 /// Miejsce w pakiecie „poznajmy” na mapę gotowych nagrań głosu Jarva (hq/web/glos/<język>/<kwestia>.mp3).
-pub const ZNACZNIK_NAGRAN: &str = "\"@@NAGRANIA@@\"";
-pub const LOADER_MAX: usize = 4096;
-pub const LOGOWANIE_SIECI: &str = "logowanie.html";
-pub const DO_DIST: &str = "../../../../dashboard-plugins/jarvo-hq/dist/";
-pub const KROJE_APLIKACJI: [&str; 6] = [
+pub(crate) const ZNACZNIK_NAGRAN: &str = "\"@@NAGRANIA@@\"";
+pub(crate) const LOADER_MAX: usize = 4096;
+pub(crate) const LOGOWANIE_SIECI: &str = "logowanie.html";
+pub(crate) const DO_DIST: &str = "../../../../dashboard-plugins/jarvo-hq/dist/";
+pub(crate) const KROJE_APLIKACJI: [&str; 6] = [
     "geist-latin-wght-normal.woff2",
     "geist-latin-ext-wght-normal.woff2",
     "geist-mono-latin-wght-normal.woff2",

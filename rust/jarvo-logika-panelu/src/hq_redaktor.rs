@@ -2047,7 +2047,7 @@ fn doprecyzuj_terminy(k: &mut Karta, teraz: f64) {
 
 /// Termin zapisany w zdaniu („do 24 grudnia 16:59”) już minął: zdanie znika z karty samo, bez czekania na redaktora.
 /// Data bez godziny liczy się do końca dnia, a data zdarzenia („wpłynęło 22 grudnia”) terminem nie jest.
-pub fn po_terminie(tekst: &str, teraz: f64) -> bool {
+pub(crate) fn po_terminie(tekst: &str, teraz: f64) -> bool {
     if !O_TERMINIE.is_match(tekst) {
         return false;
     }

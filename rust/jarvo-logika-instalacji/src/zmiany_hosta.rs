@@ -27,12 +27,12 @@ use jarvo_fundament::tekst::sekret;
 use jarvo_fundament::{limit_czasu, sprawdz_przerwanie};
 
 /// Polecenie systemu używane przez funkcje dziennika zmian hosta.
-pub type Wykonaj<'a, E> = dyn FnMut(&[String]) -> Result<(i32, String), E> + 'a;
+pub(crate) type Wykonaj<'a, E> = dyn FnMut(&[String]) -> Result<(i32, String), E> + 'a;
 /// Log komunikatów cofania.
 pub type Log<'a, E> = dyn FnMut(&str) -> Result<(), E> + 'a;
 
 /// Nazwa pliku dziennika w `<stan>`.
-pub const PLIK: &str = "zmiany-hosta.jsonl";
+pub(crate) const PLIK: &str = "zmiany-hosta.jsonl";
 /// Rodzaje zmian hosta znane tej wersji.
 pub const RODZAJE: [&str; 7] = [
     "autostart-windows",
@@ -44,9 +44,9 @@ pub const RODZAJE: [&str; 7] = [
     "katalog",
 ];
 /// Rodzaje autostartu cofane przez `autostart.cofnij_wpis`.
-pub const AUTOSTART: [&str; 3] = ["autostart-windows", "autostart-macos", "autostart-linux"];
+pub(crate) const AUTOSTART: [&str; 3] = ["autostart-windows", "autostart-macos", "autostart-linux"];
 /// Wyniki cofania i ich polskie opisy w logu.
-pub const WYNIKI: [(&str, &str); 5] = [
+pub(crate) const WYNIKI: [(&str, &str); 5] = [
     ("cofniete", "cofnięte"),
     ("brak", "już nie ma"),
     ("nie-nasze", "nie nasze"),
@@ -56,9 +56,9 @@ pub const WYNIKI: [(&str, &str); 5] = [
 /// Klucz HKCU ze zmiennymi użytkownika Windows.
 pub const ENV: &str = "Environment";
 /// Typ wartości tekstowej w rejestrze Windows.
-pub const REG_SZ: i64 = 1;
+pub(crate) const REG_SZ: i64 = 1;
 /// Typ wartości tekstowej z rozwijaniem zmiennych w rejestrze Windows.
-pub const REG_EXPAND_SZ: i64 = 2;
+pub(crate) const REG_EXPAND_SZ: i64 = 2;
 
 fn napis_z_bajtow(bajty: &[u8]) -> String {
     let mut kody = Vec::new();
@@ -99,7 +99,7 @@ fn bajty_z_napisu(s: &str) -> Vec<u8> {
 }
 
 /// `str(Path)` z pathlib.
-pub fn sciezka_tekst(p: &Path) -> String {
+pub(crate) fn sciezka_tekst(p: &Path) -> String {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -112,7 +112,7 @@ pub fn sciezka_tekst(p: &Path) -> String {
 }
 
 /// `Path(napis)` z pathlib.
-pub fn sciezka_z_tekstu(s: &str) -> PathBuf {
+pub(crate) fn sciezka_z_tekstu(s: &str) -> PathBuf {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt;
@@ -125,7 +125,7 @@ pub fn sciezka_z_tekstu(s: &str) -> PathBuf {
 }
 
 /// `str(sciezka)` dla `OsStr`.
-pub fn tekst_z_os(os: &OsStr) -> String {
+pub(crate) fn tekst_z_os(os: &OsStr) -> String {
     sciezka_tekst(Path::new(os))
 }
 
@@ -138,22 +138,22 @@ fn tekst(p: &Path) -> String {
 }
 
 /// `hashlib.sha256(dane).hexdigest()`.
-pub fn sha_bajtow(dane: &[u8]) -> String {
+pub(crate) fn sha_bajtow(dane: &[u8]) -> String {
     sha256_hex(dane)
 }
 
 /// `_sha(napis)`: SHA-256 tekstu w UTF-8.
-pub fn sha_napisu(s: &str) -> String {
+pub(crate) fn sha_napisu(s: &str) -> String {
     sha_bajtow(s.as_bytes())
 }
 
 /// `<stan>/zmiany-hosta.jsonl`.
-pub fn sciezka(u: &Uklad) -> PathBuf {
+pub(crate) fn sciezka(u: &Uklad) -> PathBuf {
     system::pathlib(u.stan.join(PLIK).as_os_str())
 }
 
 /// Plik zamka dziennika: `<stan>/zmiany-hosta.jsonl.zamek`.
-pub fn zamek(u: &Uklad) -> PathBuf {
+pub(crate) fn zamek(u: &Uklad) -> PathBuf {
     system::pathlib(u.stan.join(format!("{PLIK}.zamek")).as_os_str())
 }
 
@@ -188,7 +188,7 @@ impl<E: From<Blad>> Rejestr<E> for RejestrSystemu {
 }
 
 /// `_dekoduj`: ścisłe UTF-8, na Windows strony OEM i ANSI, na końcu UTF-8 z zamiennikami.
-pub fn dekoduj(dane: &[u8]) -> String {
+pub(crate) fn dekoduj(dane: &[u8]) -> String {
     if let Ok(tekst) = std::str::from_utf8(dane) {
         return tekst.to_owned();
     }
@@ -289,7 +289,7 @@ fn ma_znacznik(v: &Value) -> bool {
     }
 }
 
-pub fn wiersz_json(w: &Value) -> String {
+pub(crate) fn wiersz_json(w: &Value) -> String {
     let mut out = dumps(w, ma_znacznik(w), false, None);
     out.push('\n');
     out
@@ -325,7 +325,7 @@ pub fn wpisy(u: &Uklad) -> Result<Vec<Value>, Blad> {
     Ok(wynik)
 }
 
-pub fn zapisz_liste(u: &Uklad, lista: &[Value]) -> Result<(), Blad> {
+pub(crate) fn zapisz_liste(u: &Uklad, lista: &[Value]) -> Result<(), Blad> {
     let mut tekst = String::new();
     for w in lista {
         tekst.push_str(&wiersz_json(w));
@@ -536,7 +536,7 @@ pub fn cofnij<E: From<Blad>>(
 }
 
 /// Cofa jeden wpis dziennika.
-pub fn cofnij_jeden<E: From<Blad>>(
+pub(crate) fn cofnij_jeden<E: From<Blad>>(
     u: &Uklad,
     w: &Value,
     wykonaj: &mut Wykonaj<'_, E>,
@@ -594,7 +594,7 @@ fn wzgledna_posix(p: &Path) -> String {
 }
 
 /// `cel.relative_to(gora)` w zapisie POSIX, z doklejeniem ścieżek `dozwolone`.
-pub fn wzgledne(gora: &Path, cel: &Path, dozwolone: &[String]) -> Result<Vec<String>, Blad> {
+pub(crate) fn wzgledne(gora: &Path, cel: &Path, dozwolone: &[String]) -> Result<Vec<String>, Blad> {
     let gora = system::pathlib(gora.as_os_str());
     let cel = system::pathlib(cel.as_os_str());
     let rel = jarvo_fundament::sciezka::wzgledna(&cel, &gora).map_err(|_| {
@@ -701,7 +701,7 @@ pub fn katalog_przed_zmiana<E: From<Blad>>(
 }
 
 /// Usuwa katalog założony przez program Jarva, gdy są w nim tylko dozwolone ścieżki i ich przodkowie.
-pub fn cofnij_katalog(p: &Path, dozwolone: &[String]) -> Result<(String, String), Blad> {
+pub(crate) fn cofnij_katalog(p: &Path, dozwolone: &[String]) -> Result<(String, String), Blad> {
     let p = system::pathlib(p.as_os_str());
     if !p.exists() {
         return Ok(("brak".to_owned(), format!("{}: już nie ma", tekst(&p))));
@@ -772,7 +772,7 @@ pub fn zapisz_plik<E: From<Blad>>(
 }
 
 /// Cofa plik zapisany przez Jarva, gdy ma naszą sumę.
-pub fn cofnij_plik(p: &Path, sha: &str) -> Result<(String, String), Blad> {
+pub(crate) fn cofnij_plik(p: &Path, sha: &str) -> Result<(String, String), Blad> {
     let p = system::pathlib(p.as_os_str());
     if !p.exists() {
         return Ok(("brak".to_owned(), format!("{}: pliku już nie ma", tekst(&p))));
@@ -795,7 +795,7 @@ pub fn cofnij_plik(p: &Path, sha: &str) -> Result<(String, String), Blad> {
 }
 
 /// Blok w pliku startowym powłoki: wiersz `# >>> jarvo >>>`, treść, wiersz `# <<< jarvo <<<`.
-pub fn blok_rc(tresc: &str, znacznik: &str) -> String {
+pub(crate) fn blok_rc(tresc: &str, znacznik: &str) -> String {
     format!(
         "# >>> {znacznik} >>>\n{}\n# <<< {znacznik} <<<\n",
         tresc.trim_matches('\n')
@@ -811,7 +811,7 @@ fn znajdz_blok(tekst: &str, znacznik: &str) -> Option<(usize, usize)> {
 }
 
 /// `_czytaj_rc`: cały plik jako tekst z surrogateescape (końce wierszy bez zmian).
-pub fn czytaj_rc(p: &Path) -> Result<String, Blad> {
+pub(crate) fn czytaj_rc(p: &Path) -> Result<String, Blad> {
     let p = system::pathlib(p.as_os_str());
     if !p.exists() {
         return Ok(String::new());
@@ -878,7 +878,7 @@ pub fn dodaj_blok_rc<E: From<Blad>>(
 }
 
 /// Cofa blok w pliku startowym powłoki, gdy ma naszą sumę.
-pub fn cofnij_blok(p: &Path, znacznik: &str, sha: &str) -> Result<(String, String), Blad> {
+pub(crate) fn cofnij_blok(p: &Path, znacznik: &str, sha: &str) -> Result<(String, String), Blad> {
     let p = system::pathlib(p.as_os_str());
     if !p.is_file() {
         return Ok(("brak".to_owned(), format!("{}: pliku już nie ma", tekst(&p))));
@@ -982,7 +982,7 @@ pub fn dodaj_do_path<E: From<Blad>>(
 }
 
 /// Cofa wpis PATH użytkownika tylko wtedy, gdy jest to nasz wpis.
-pub fn cofnij_path<E: From<Blad>>(
+pub(crate) fn cofnij_path<E: From<Blad>>(
     wartosc: &str,
     rejestr: Option<&dyn Rejestr<E>>,
     srednik: bool,
@@ -1138,7 +1138,7 @@ pub fn rejestr_czytaj(klucz: &str, nazwa: &str) -> Result<Option<(String, i64)>,
 }
 
 /// Zapis wartości tekstowej w HKCU (tylko Windows).
-pub fn rejestr_zapisz(klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Result<(), Blad> {
+pub(crate) fn rejestr_zapisz(klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Result<(), Blad> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::ERROR_SUCCESS;
@@ -1196,7 +1196,7 @@ pub fn rejestr_zapisz(klucz: &str, nazwa: &str, wartosc: &str, typ: i64) -> Resu
 }
 
 /// Usuwa wartość z HKCU (tylko Windows).
-pub fn rejestr_usun(klucz: &str, nazwa: &str) -> Result<(), Blad> {
+pub(crate) fn rejestr_usun(klucz: &str, nazwa: &str) -> Result<(), Blad> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
@@ -1235,7 +1235,7 @@ pub fn rejestr_usun(klucz: &str, nazwa: &str) -> Result<(), Blad> {
 }
 
 /// WM_SETTINGCHANGE „Environment”: nowe okna i Eksplorator biorą PATH bez wylogowania.
-pub fn oglos_srodowisko() -> Result<(), Blad> {
+pub(crate) fn oglos_srodowisko() -> Result<(), Blad> {
     #[cfg(windows)]
     {
         #[link(name = "user32")]

@@ -43,16 +43,16 @@ use jarvo_fundament::tekst::linie;
 use jarvo_logika_instalacji::nadzorca::czas_lokalny_w;
 
 /// Domyślne progi patrolu (zmienne `JARVO_PATROL_*`).
-pub const READY_STALE_MIN_DOMYSLNA: i64 = 20;
-pub const REVIEW_STALE_MIN_DOMYSLNA: i64 = 60;
-pub const RUNNING_STALE_MIN_DOMYSLNA: i64 = 240;
-pub const REALERT_HOURS_DOMYSLNA: f64 = 12.0;
-pub const CHECK_LOOP_MIN_DOMYSLNA: i64 = 5;
+pub(crate) const READY_STALE_MIN_DOMYSLNA: i64 = 20;
+pub(crate) const REVIEW_STALE_MIN_DOMYSLNA: i64 = 60;
+pub(crate) const RUNNING_STALE_MIN_DOMYSLNA: i64 = 240;
+pub(crate) const REALERT_HOURS_DOMYSLNA: f64 = 12.0;
+pub(crate) const CHECK_LOOP_MIN_DOMYSLNA: i64 = 5;
 /// Liczba kolejnych notatek kontroli, po której patrol zgłasza pętlę.
-pub const CHECK_LOOP_ROUNDS: usize = 3;
+pub(crate) const CHECK_LOOP_ROUNDS: usize = 3;
 
 /// Limit czasu wywołania `hermes` w sekundach (jak `timeout=120` w `subprocess.run`).
-pub const CZAS_HERMESA: u64 = 120;
+pub(crate) const CZAS_HERMESA: u64 = 120;
 
 /// Katalog misji z otoczenia (`profiles__sciezki::misje`).
 pub fn misje(env: &impl Otoczenie) -> Result<PathBuf, Blad> {
@@ -619,7 +619,7 @@ fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
 
 /// MISSION.md ma raport końcowy: sekcja „## Raport końcowy” z treścią, nie pusta i nie znacznik szablonu
 /// („<wklejony przy zamknięciu>”). Raport w dzienniku = właściciel go dostał (mission-ledger: najpierw wiadomość).
-pub fn ma_raport(mission_md: &str) -> bool {
+pub(crate) fn ma_raport(mission_md: &str) -> bool {
     let Some(naglowek) = RAPORT_NAGLOWEK_RE.find(mission_md) else {
         return false;
     };
@@ -670,7 +670,7 @@ fn wiersze_indeksu(index_md: &str) -> Vec<Map<String, Value>> {
 }
 
 /// Wiersze sekcji „## Aktywne” z INDEX.md: id, tytuł, status, karty.
-pub fn parse_index(index_md: &str) -> Value {
+pub(crate) fn parse_index(index_md: &str) -> Value {
     Value::Array(wiersze_indeksu(index_md).into_iter().map(Value::Object).collect())
 }
 
@@ -698,7 +698,7 @@ fn last_event<'a>(events: &'a [Value], kind: &str) -> Result<Option<&'a Map<Stri
 
 /// Trzy kolejne notatki postępu z tym samym niepowodzeniem kontroli to dowód, inaczej None.
 /// Kontrolę rozpoznaje po nazwie z formatu kontraktu; notatki bez formatu liczą się, gdy są identyczne.
-pub fn check_loop(events: &[Value], ust: &Ustawienia) -> Result<Option<Value>, Blad> {
+pub(crate) fn check_loop(events: &[Value], ust: &Ustawienia) -> Result<Option<Value>, Blad> {
     let mut notatki: Vec<(f64, &Map<String, Value>, &Value)> = Vec::new();
     for e in events {
         let m = zdarzenie_slownik(e)?;
@@ -784,7 +784,7 @@ fn status_zadania(m: &Map<String, Value>) -> Option<&str> {
 }
 
 /// Zwraca listę anomalii: {key, severity, kind, task_id?, mission?, message}.
-pub fn analyze(data: &Value, now: f64, ust: &Ustawienia) -> Result<Value, Blad> {
+pub(crate) fn analyze(data: &Value, now: f64, ust: &Ustawienia) -> Result<Value, Blad> {
     let data_map = jako_map(data, "dane patrolu")?;
     let puste_listy: Vec<Value> = Vec::new();
     let tasks_arr: &[Value] = match data_map.get("tasks") {
@@ -1115,7 +1115,7 @@ pub fn analyze(data: &Value, now: f64, ust: &Ustawienia) -> Result<Value, Blad> 
 }
 
 /// Nowe anomalie: te, których nie było w stanie albo minęło okno ponownego alertu.
-pub fn select_new(anomalies: &[Value], state: &Value, now: f64, ust: &Ustawienia) -> Result<Value, Blad> {
+pub(crate) fn select_new(anomalies: &[Value], state: &Value, now: f64, ust: &Ustawienia) -> Result<Value, Blad> {
     let state_map = jako_map(state, "stan")?;
     let mut fresh = Vec::new();
     for a in anomalies {
@@ -1139,7 +1139,7 @@ pub fn select_new(anomalies: &[Value], state: &Value, now: f64, ust: &Ustawienia
 }
 
 /// Stan po patrolu: zapamiętane klucze żywych anomalii i czas zgłoszenia nowych; rozwiązane znikają.
-pub fn update_state(state: &Value, reported: &[Value], anomalies: &[Value], now: f64) -> Result<Value, Blad> {
+pub(crate) fn update_state(state: &Value, reported: &[Value], anomalies: &[Value], now: f64) -> Result<Value, Blad> {
     let state_map = jako_map(state, "stan")?;
     let mut live = HashSet::new();
     for a in anomalies {
@@ -1169,7 +1169,7 @@ pub fn update_state(state: &Value, reported: &[Value], anomalies: &[Value], now:
 }
 
 /// Czytelny raport anomalii posortowanych według wagi (stabilnie w obrębie wagi).
-pub fn render(anomalies: &[Value]) -> Result<String, Blad> {
+pub(crate) fn render(anomalies: &[Value]) -> Result<String, Blad> {
     let mut posortowane: Vec<&Value> = anomalies.iter().collect();
     posortowane.sort_by_key(|a| {
         let severity = a.as_object().and_then(|m| m.get("severity")).and_then(Value::as_str);
@@ -1196,7 +1196,7 @@ pub fn render(anomalies: &[Value]) -> Result<String, Blad> {
 
 /// Błąd wywołania `hermes`: zwykły błąd rdzenia albo przekroczenie limitu czasu (`subprocess.TimeoutExpired`).
 #[derive(Debug)]
-pub enum BladHermesa {
+pub(crate) enum BladHermesa {
     Blad(Blad),
     Timeout { argv: Vec<OsString>, timeout: u64 },
 }
@@ -1284,7 +1284,7 @@ fn hermes_json(
 }
 
 /// Dane na żywo z `hermes kanban list/show/diagnostics` i dziennika misji.
-pub fn load_live(
+pub(crate) fn load_live(
     misje: &Path,
     hermes_bin: &OsStr,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,

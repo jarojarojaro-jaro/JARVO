@@ -2156,7 +2156,7 @@ fn schemat_argumentow() -> Value {
 }
 
 /// Uruchamia `jarvo skrypt szybki_audyt` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     utf8();
     let schemat = schemat_argumentow();
     let pola = match parsuj_skrypt(&schemat, argv) {

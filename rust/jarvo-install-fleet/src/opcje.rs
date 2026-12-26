@@ -10,7 +10,7 @@ use jarvo_fundament::system;
 
 use crate::flota::Opcje;
 
-pub struct OtoczenieEnv<'a> {
+pub(crate) struct OtoczenieEnv<'a> {
     pub env: &'a [(String, String)],
 }
 
@@ -27,7 +27,7 @@ impl Otoczenie for OtoczenieEnv<'_> {
     }
 }
 
-pub enum Parsowanie {
+pub(crate) enum Parsowanie {
     Opcje(Opcje),
     Pomoc(String),
     Blad(String),
@@ -118,7 +118,7 @@ fn znajdz_opcje(arg: &str) -> Result<Option<String>, Parsowanie> {
     }
 }
 
-pub fn parsuj(app: &Path, env: &[(String, String)], argv: &[String]) -> Parsowanie {
+pub(crate) fn parsuj(app: &Path, env: &[(String, String)], argv: &[String]) -> Parsowanie {
     let ot = OtoczenieEnv { env };
     let u = match sciezki::uklad(&ot) {
         Ok(u) => u,

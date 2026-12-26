@@ -20,7 +20,7 @@ pub(crate) fn wypisz_blad(blad: &Blad) {
 }
 
 /// Uruchamia `patrol.py` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let env = Proces;
     let misje = match rdzen::misje(&env) {
         Ok(p) => p,

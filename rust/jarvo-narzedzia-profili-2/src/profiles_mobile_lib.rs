@@ -24,15 +24,15 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_fundament::{sen_z_przerwaniem, sprawdz_przerwanie};
 
-pub const UA: &str = "Mozilla/5.0 (compatible; jarvo-mobile/1.0; +https://jarvo.pl)";
-pub const PAUZA_DOMYSLNA: f64 = 0.3;
-pub const PAUZY_HOSTOW: [(&str, f64); 3] = [
+pub(crate) const UA: &str = "Mozilla/5.0 (compatible; jarvo-mobile/1.0; +https://jarvo.pl)";
+pub(crate) const PAUZA_DOMYSLNA: f64 = 0.3;
+pub(crate) const PAUZY_HOSTOW: [(&str, f64); 3] = [
     ("itunes.apple.com", 4.0),
     ("play.google.com", 1.5),
     ("apps.apple.com", 1.0),
 ];
-pub const LIMITY_ZWALNIAJ: [&str; 1] = ["itunes.apple.com"];
-pub const OZNAKI_BLOKADY: [&str; 7] = [
+pub(crate) const LIMITY_ZWALNIAJ: [&str; 1] = ["itunes.apple.com"];
+pub(crate) const OZNAKI_BLOKADY: [&str; 7] = [
     "_Incapsula_Resource",
     "cf-chl",
     "Dostęp zablokowany",
@@ -41,8 +41,8 @@ pub const OZNAKI_BLOKADY: [&str; 7] = [
     "/sorry/index",
     "unusual traffic",
 ];
-pub const EAS_CLI_DOMYSLNE: &str = "eas-cli@24.7.0";
-pub const MIESIACE_PL: [(&str, i64); 13] = [
+pub(crate) const EAS_CLI_DOMYSLNE: &str = "eas-cli@24.7.0";
+pub(crate) const MIESIACE_PL: [(&str, i64); 13] = [
     ("sty", 1),
     ("lut", 2),
     ("mar", 3),
@@ -73,7 +73,7 @@ pub const WAGA: [(&str, i64); 6] = [
     ("ok", 4),
     ("nd", 5),
 ];
-pub const ZNAKI_CMD: &str = "&|<>^%!\"\r\n";
+pub(crate) const ZNAKI_CMD: &str = "&|<>^%!\"\r\n";
 
 /// Odpowiedź HTTP z adresem końcowym i listą przekierowań.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,7 +129,7 @@ pub struct Data {
 
 /// Liczniki zapytań HTTP.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Licznik {
+pub(crate) struct Licznik {
     pub zapytania: u64,
     pub z_pamieci: u64,
     pub bledy: u64,
@@ -154,7 +154,7 @@ fn dodaj_licznik(zmiana: impl FnOnce(&mut Licznik)) {
     zmiana(&mut zablokuj(&LICZNIK_STAN));
 }
 
-pub fn licznik() -> Licznik {
+pub(crate) fn licznik() -> Licznik {
     *zablokuj(&LICZNIK_STAN)
 }
 
@@ -355,7 +355,7 @@ fn parsuj_date_iso(s: &str) -> Option<Data> {
 }
 
 impl Data {
-    pub fn nowa(rok: i32, miesiac: u32, dzien: u32) -> Option<Self> {
+    pub(crate) fn nowa(rok: i32, miesiac: u32, dzien: u32) -> Option<Self> {
         if !(1..=9999).contains(&rok) || !(1..=12).contains(&miesiac) {
             return None;
         }
@@ -365,7 +365,7 @@ impl Data {
         Some(Self { rok, miesiac, dzien })
     }
 
-    pub fn dni_od_epoki(self) -> i64 {
+    pub(crate) fn dni_od_epoki(self) -> i64 {
         dni_od_epoki(self.rok, i64::from(self.miesiac), i64::from(self.dzien))
     }
 }
@@ -400,14 +400,14 @@ pub fn md_komorka(tekst: &str) -> String {
     system::py_strip(&s).to_owned()
 }
 
-pub fn program(nazwa: &str) -> String {
+pub(crate) fn program(nazwa: &str) -> String {
     match przenosne::program(OsStr::new(nazwa), None) {
         Some(p) => p.to_string_lossy().into_owned(),
         None => nazwa.to_owned(),
     }
 }
 
-pub fn bez_wsadu(argv: &[String], os_name: &str) -> Result<(), BladPolecenia> {
+pub(crate) fn bez_wsadu(argv: &[String], os_name: &str) -> Result<(), BladPolecenia> {
     if os_name == "nt"
         && let Some(pierwszy) = argv.first()
     {
@@ -526,7 +526,7 @@ pub fn obraz(sciezka: &Path) -> Result<InfoObrazu, Blad> {
     Ok(info)
 }
 
-pub fn status_znany(status: &str) -> bool {
+pub(crate) fn status_znany(status: &str) -> bool {
     ZNAK.iter().any(|(k, _)| *k == status)
 }
 
@@ -1294,7 +1294,7 @@ pub fn json_z(
     Ok(jarvo_fundament::json::loads(&odp.tresc).ok())
 }
 
-pub fn wolno(
+pub(crate) fn wolno(
     url: &str,
     cache: &Path,
     pauza_s: f64,

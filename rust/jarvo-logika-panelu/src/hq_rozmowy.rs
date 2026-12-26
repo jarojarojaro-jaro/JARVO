@@ -7,7 +7,7 @@
 
 #![allow(clippy::too_many_arguments)]
 
-pub use crate::hq_agenci::WZOR_PROFILU;
+pub(crate) use crate::hq_agenci::WZOR_PROFILU;
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
@@ -38,28 +38,28 @@ use crate::hq_scalanie::{Wiersz, WpisyOsi};
 /// Kursor listy wątków: `(aktywnosc_at, id, strefa_przypietych)`.
 pub type KursorListy = (f64, String, i64);
 /// Strona listy wątków i kursor następnej strony.
-pub type StronaListy = (Vec<Map<String, Value>>, Option<KursorListy>);
+pub(crate) type StronaListy = (Vec<Map<String, Value>>, Option<KursorListy>);
 /// Wynik synchronizacji rozmowców: `(teraz, nowe, usuniete)`.
-pub type WynikRozmowcow = (f64, Vec<String>, Vec<(String, Option<String>)>);
+pub(crate) type WynikRozmowcow = (f64, Vec<String>, Vec<(String, Option<String>)>);
 
 /// Wątek w koszu tyle dni, potem usunięty na stałe (sesje i karty zostają jako nagrobki).
-pub const KOSZ_DNI: i64 = 30;
+pub(crate) const KOSZ_DNI: i64 = 30;
 /// Treść wysłana agentowi (payload) zerowana tyle dni po końcu przebiegu.
-pub const PAYLOAD_DNI: i64 = 90;
+pub(crate) const PAYLOAD_DNI: i64 = 90;
 /// Najdłuższy podgląd wątku.
-pub const PODGLAD_MAX: i64 = 140;
+pub(crate) const PODGLAD_MAX: i64 = 140;
 /// Najdłuższy tytuł wątku.
-pub const TYTUL_MAX: i64 = 120;
+pub(crate) const TYTUL_MAX: i64 = 120;
 /// Najdłuższy automatyczny tytuł z pierwszej wiadomości.
-pub const TYTUL_AUTO: i64 = 60;
+pub(crate) const TYTUL_AUTO: i64 = 60;
 /// Ilu ostatnich agentów pamięta wątek.
-pub const OSTATNI_MAX: usize = 2;
+pub(crate) const OSTATNI_MAX: usize = 2;
 /// Ile kopii bazy sprzed migracji zostaje.
-pub const KOPIE_MIGRACJI: usize = 2;
+pub(crate) const KOPIE_MIGRACJI: usize = 2;
 /// Ile wolnych połączeń odczytu trzyma pula.
-pub const PULA_ODCZYTU: usize = 4;
+pub(crate) const PULA_ODCZYTU: usize = 4;
 /// Klucz `meta` modelu członka z `/model` w panelu: model:<wątek>:<agent>.
-pub const MODEL_PREFIX: &str = "model:";
+pub(crate) const MODEL_PREFIX: &str = "model:";
 /// Stany aktywnego przebiegu.
 pub const STANY_AKTYWNE: [&str; 8] = [
     "kolejka",
@@ -72,7 +72,7 @@ pub const STANY_AKTYWNE: [&str; 8] = [
     "dopisany",
 ];
 /// Warunek wpisany w SQL wprost (indeks częściowy `przebiegi_aktywne`).
-pub const SQL_AKTYWNE: &str =
+pub(crate) const SQL_AKTYWNE: &str =
     "stan IN ('kolejka','wysylanie','przyjety','pracuje','czeka_na_ture','czeka_na_zgode','zatrzymywanie','dopisany')";
 /// Stany zakończonego przebiegu.
 pub const STANY_KONCOWE: [&str; 7] = [
@@ -94,7 +94,7 @@ pub const STANY_W_LIMICIE: [&str; 6] = [
     "zatrzymywanie",
 ];
 /// Pola przebiegu przyjmowane w `dodaj_przebieg` i `zmien_przebieg`.
-pub const POLA_PRZEBIEGU: [&str; 42] = [
+pub(crate) const POLA_PRZEBIEGU: [&str; 42] = [
     "watek_id",
     "wpis_id",
     "agent",
@@ -139,7 +139,7 @@ pub const POLA_PRZEBIEGU: [&str; 42] = [
     "lustro",
 ];
 /// Pola wątku przyjmowane w `zmien`.
-pub const POLA_WATKU_ZMIANA: [&str; 7] = [
+pub(crate) const POLA_WATKU_ZMIANA: [&str; 7] = [
     "tytul",
     "tytul_zrodlo",
     "przypiety",
@@ -149,11 +149,11 @@ pub const POLA_WATKU_ZMIANA: [&str; 7] = [
     "kanal",
 ];
 /// SELECT wątków z listą członków rozmowy (`_WATEK_SQL`).
-pub const WATEK_SQL: &str = "SELECT w.*, (SELECT json_group_array(agent) FROM (SELECT agent FROM czlonkowie c \
+pub(crate) const WATEK_SQL: &str = "SELECT w.*, (SELECT json_group_array(agent) FROM (SELECT agent FROM czlonkowie c \
 WHERE c.watek_id = w.id AND c.rola = 'rozmowa' ORDER BY c.dodany_at, c.agent)) AS czlonkowie_json FROM watki w";
 
 /// Migracja 1: pełny schemat.
-pub const MIGRACJA_1: &str = r#"
+pub(crate) const MIGRACJA_1: &str = r#"
 CREATE TABLE watki (
   id              TEXT PRIMARY KEY,
   tytul           TEXT NOT NULL DEFAULT '',
@@ -290,7 +290,7 @@ CREATE TABLE migracje (wersja INTEGER PRIMARY KEY, at REAL NOT NULL);
 "#;
 
 /// Migracja 2: rozmówcy.
-pub const MIGRACJA_2: &str = r#"
+pub(crate) const MIGRACJA_2: &str = r#"
 ALTER TABLE watki ADD COLUMN rozmowca TEXT;
 ALTER TABLE watki ADD COLUMN zaplecze TEXT NOT NULL DEFAULT 'hermes' CHECK (zaplecze IN ('hermes','omp'));
 CREATE UNIQUE INDEX watki_rozmowca ON watki (rozmowca) WHERE rozmowca IS NOT NULL;
@@ -317,14 +317,14 @@ CREATE TABLE rozmowcy (
 "#;
 
 /// Migracja 3: zwykła rozmowa (`czat`).
-pub const MIGRACJA_3: &str = "\nALTER TABLE watki ADD COLUMN czat INTEGER NOT NULL DEFAULT 0;\n";
+pub(crate) const MIGRACJA_3: &str = "\nALTER TABLE watki ADD COLUMN czat INTEGER NOT NULL DEFAULT 0;\n";
 
 /// Wszystkie migracje w kolejności.
 pub const MIGRACJE: [&str; 3] = [MIGRACJA_1, MIGRACJA_2, MIGRACJA_3];
 
 /// Domyślna wartość pola JSON przy braku albo błędzie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DomyslnaJson {
+pub(crate) enum DomyslnaJson {
     /// `None`.
     Brak,
     /// `[]`.
@@ -334,7 +334,7 @@ pub enum DomyslnaJson {
 }
 
 /// Pola JSON tabeli i ich domyślne wartości.
-pub fn json_pola(tabela: &str) -> &'static [(&'static str, DomyslnaJson)] {
+pub(crate) fn json_pola(tabela: &str) -> &'static [(&'static str, DomyslnaJson)] {
     match tabela {
         "watki" => &[("ostatni_agenci", DomyslnaJson::Lista)],
         "wpisy" => &[
@@ -357,7 +357,7 @@ pub fn json_pola(tabela: &str) -> &'static [(&'static str, DomyslnaJson)] {
 }
 
 /// Pola logiczne tabeli (dekodowane z 0/1 na bool).
-pub fn bool_pola(tabela: &str) -> &'static [&'static str] {
+pub(crate) fn bool_pola(tabela: &str) -> &'static [&'static str] {
     match tabela {
         "watki" => &["przypiety", "archiwum", "czat"],
         "przebiegi" => &["nadzorowany", "odlaczony", "stop_lokalny"],
@@ -384,7 +384,7 @@ pub enum Wartosc {
 
 impl Wartosc {
     /// Wartość jako JSON (do słowników zwracanych Pythonowi).
-    pub fn do_json(&self) -> Value {
+    pub(crate) fn do_json(&self) -> Value {
         match self {
             Wartosc::Null => Value::Null,
             Wartosc::Int(i) => Value::Number((*i).into()),
@@ -406,18 +406,18 @@ pub struct Wynik {
 
 impl Wynik {
     /// Pierwsza wartość pierwszego wiersza.
-    pub fn pierwsza(&self) -> Option<&Wartosc> {
+    pub(crate) fn pierwsza(&self) -> Option<&Wartosc> {
         self.wiersze.first().and_then(|w| w.first())
     }
 
     /// Wartość kolumny w wierszu (po nazwie).
-    pub fn kolumna(&self, wiersz: usize, nazwa: &str) -> Option<&Wartosc> {
+    pub(crate) fn kolumna(&self, wiersz: usize, nazwa: &str) -> Option<&Wartosc> {
         let idx = self.kolumny.iter().position(|k| k == nazwa)?;
         self.wiersze.get(wiersz).and_then(|w| w.get(idx))
     }
 
     /// Indeks kolumny po nazwie.
-    pub fn indeks(&self, nazwa: &str) -> Option<usize> {
+    pub(crate) fn indeks(&self, nazwa: &str) -> Option<usize> {
         self.kolumny.iter().position(|k| k == nazwa)
     }
 }
@@ -508,7 +508,7 @@ pub fn wartosc_tekst(v: &Wartosc) -> String {
 }
 
 /// Liczba całkowita z wartości SQLite (albo napisu/liczby zmiennoprzecinkowej jak `int(x)`).
-pub fn wartosc_i64(v: &Wartosc) -> Option<i64> {
+pub(crate) fn wartosc_i64(v: &Wartosc) -> Option<i64> {
     match v {
         Wartosc::Int(i) => Some(*i),
         Wartosc::Real(f) => Some(*f as i64),
@@ -557,7 +557,7 @@ fn wartosc_float(v: &Wartosc) -> Result<f64, Blad> {
 }
 
 /// Parametr SQL z wartości JSON.
-pub fn parametr_z_value(v: &Value) -> Wartosc {
+pub(crate) fn parametr_z_value(v: &Value) -> Wartosc {
     match v {
         Value::Null => Wartosc::Null,
         Value::Bool(b) => Wartosc::Int(if *b { 1 } else { 0 }),
@@ -578,7 +578,7 @@ pub fn parametr_z_value(v: &Value) -> Wartosc {
 }
 
 /// `zloz(s)`: wspólna normalizacja tekstu (`fundament::tekst::zloz`).
-pub use jarvo_fundament::tekst::zloz;
+pub(crate) use jarvo_fundament::tekst::zloz;
 
 /// `nowe_id(prefiks, teraz)`: `<prefiks>_<13 hex ms><8 hex losowo>`.
 pub fn nowe_id(prefiks: &str, teraz: f64, los_hex: &str) -> String {
@@ -592,7 +592,7 @@ pub fn json_wartosc(v: &Value) -> Option<String> {
 }
 
 /// Wartość domyślna jako JSON.
-pub fn domyslna_json(d: DomyslnaJson) -> Value {
+pub(crate) fn domyslna_json(d: DomyslnaJson) -> Value {
     match d {
         DomyslnaJson::Brak => Value::Null,
         DomyslnaJson::Lista => Value::Array(Vec::new()),
@@ -601,7 +601,7 @@ pub fn domyslna_json(d: DomyslnaJson) -> Value {
 }
 
 /// `_z_json(raw, domyslna)` dla tekstu z SQLite (`None` albo napis).
-pub fn z_json_wartosc(raw: Option<&Wartosc>, domyslna: DomyslnaJson) -> Value {
+pub(crate) fn z_json_wartosc(raw: Option<&Wartosc>, domyslna: DomyslnaJson) -> Value {
     let Some(raw) = raw else {
         return domyslna_json(domyslna);
     };
@@ -618,7 +618,7 @@ pub fn z_json_wartosc(raw: Option<&Wartosc>, domyslna: DomyslnaJson) -> Value {
 }
 
 /// `_z_json(raw, domyslna)` dla wartości JSON (np. z wiązania).
-pub fn z_json_value(raw: Option<&Value>, domyslna: DomyslnaJson) -> Value {
+pub(crate) fn z_json_value(raw: Option<&Value>, domyslna: DomyslnaJson) -> Value {
     let Some(raw) = raw else {
         return domyslna_json(domyslna);
     };
@@ -638,7 +638,7 @@ pub fn z_json_value(raw: Option<&Value>, domyslna: DomyslnaJson) -> Value {
 }
 
 /// `_wiersz(tabela, row)` z gotowego słownika (kolejność pól zostaje).
-pub fn wiersz_z_mapy(tabela: &str, mapa: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn wiersz_z_mapy(tabela: &str, mapa: &Map<String, Value>) -> Map<String, Value> {
     let mut d = mapa.clone();
     for (pole, domyslna) in json_pola(tabela) {
         if let Some(v) = d.get(*pole).cloned() {
@@ -657,7 +657,7 @@ pub fn wiersz_z_mapy(tabela: &str, mapa: &Map<String, Value>) -> Map<String, Val
 }
 
 /// `_watek_z(row)` z gotowego słownika wiersza (wiązanie PyO3).
-pub fn watek_z_mapy(mapa: &Map<String, Value>) -> Option<Map<String, Value>> {
+pub(crate) fn watek_z_mapy(mapa: &Map<String, Value>) -> Option<Map<String, Value>> {
     let mut d = wiersz_z_mapy("watki", mapa);
     let czlonkowie = match d.remove("czlonkowie_json") {
         Some(v) => z_json_value(Some(&v), DomyslnaJson::Lista),
@@ -669,7 +669,7 @@ pub fn watek_z_mapy(mapa: &Map<String, Value>) -> Option<Map<String, Value>> {
 }
 
 /// `_wiersz(tabela, row)` z kolumn i wartości SQLite.
-pub fn wiersz_z_wartosci(tabela: &str, kolumny: &[String], wartosci: &[Wartosc]) -> Map<String, Value> {
+pub(crate) fn wiersz_z_wartosci(tabela: &str, kolumny: &[String], wartosci: &[Wartosc]) -> Map<String, Value> {
     let mut d = Map::new();
     for (nazwa, w) in kolumny.iter().zip(wartosci.iter()) {
         d.insert(nazwa.clone(), w.do_json());
@@ -678,7 +678,7 @@ pub fn wiersz_z_wartosci(tabela: &str, kolumny: &[String], wartosci: &[Wartosc])
 }
 
 /// `_do_bazy(tabela, pola)`: koduje pola JSON i bool na wartości SQLite.
-pub fn do_bazy(tabela: &str, pola: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn do_bazy(tabela: &str, pola: &Map<String, Value>) -> Map<String, Value> {
     let mut out = Map::new();
     let json_fields = json_pola(tabela);
     for (k, v) in pola {
@@ -698,7 +698,7 @@ pub fn do_bazy(tabela: &str, pola: &Map<String, Value>) -> Map<String, Value> {
 }
 
 /// `_like(q)`: wzór LIKE z `%` i `_` ucieczkami.
-pub fn like(q: &str) -> String {
+pub(crate) fn like(q: &str) -> String {
     let z = zloz(q).replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
     format!("%{z}%")
 }
@@ -747,7 +747,7 @@ pub fn tytul_z_tresci(
 }
 
 /// `podglad_z`: złożone białe znaki i cięcie do `maks` znaków z „…”.
-pub fn podglad_z(tekst: &str, maks: i64) -> String {
+pub(crate) fn podglad_z(tekst: &str, maks: i64) -> String {
     let t = zloz_biale(tekst);
     let znaki: Vec<char> = t.chars().collect();
     if znaki.len() as i64 <= maks {
@@ -759,12 +759,12 @@ pub fn podglad_z(tekst: &str, maks: i64) -> String {
 }
 
 /// `podglad_z` dla wartości JSON (`str(tekst or "")`).
-pub fn podglad_z_value(v: &Value, maks: i64) -> String {
+pub(crate) fn podglad_z_value(v: &Value, maks: i64) -> String {
     podglad_z(&tekst_z_value(v), maks)
 }
 
 /// `int(x)` dla wartości JSON (liczby, logiczne, napisy).
-pub fn value_i64(v: &Value) -> Result<i64, Blad> {
+pub(crate) fn value_i64(v: &Value) -> Result<i64, Blad> {
     match v {
         Value::Null => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
@@ -799,7 +799,7 @@ pub fn value_i64(v: &Value) -> Result<i64, Blad> {
 }
 
 /// Reprezentacja listy napisów jak `sorted(set)` w Pythonie.
-pub fn repr_lista_napisow(items: &[String]) -> String {
+pub(crate) fn repr_lista_napisow(items: &[String]) -> String {
     let czesci: Vec<String> = items.iter().map(|s| system::repr_napisu(s)).collect();
     format!("[{}]", czesci.join(", "))
 }
@@ -877,7 +877,7 @@ fn zablokuj_mutex<'a, T>(
 
 /// Identyfikator pliku bazy (`os.stat`: st_dev, st_ino).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Identyfikator {
+pub(crate) struct Identyfikator {
     /// `st_dev`.
     pub dev: i64,
     /// `st_ino`.
@@ -901,14 +901,14 @@ pub struct WersjaDanych {
 
 impl WersjaDanych {
     /// Krotka jak zwraca Python: `(st_dev, st_ino, id(conn), data_version, zapisy)`.
-    pub fn krotka(&self) -> (i64, i64, i64, i64, i64) {
+    pub(crate) fn krotka(&self) -> (i64, i64, i64, i64, i64) {
         (self.dev, self.ino, self.id as i64, self.dv, self.zapisy as i64)
     }
 }
 
 /// Sesja z `state.db` profilu (`_sesja_w_profilu`).
 #[derive(Debug, Clone, PartialEq)]
-pub struct SesjaWProfilu {
+pub(crate) struct SesjaWProfilu {
     /// Czas ostatniej aktywności (`float(r[0] or 0)`).
     pub aktywnosc_at: f64,
     /// Liczba wiadomości właściciela.
@@ -926,7 +926,7 @@ fn identyfikator(sciezka: &Path) -> Option<Identyfikator> {
 }
 
 /// PRAGMY połączenia (jak `_polacz` w Pythonie).
-pub fn przygotuj_baze<B: Baza>(baza: &B, tylko_odczyt: bool) -> Result<(), B::Blad> {
+pub(crate) fn przygotuj_baze<B: Baza>(baza: &B, tylko_odczyt: bool) -> Result<(), B::Blad> {
     baza.wykonaj("PRAGMA busy_timeout = 5000", &[])?;
     baza.wykonaj("PRAGMA foreign_keys = ON", &[])?;
     if tylko_odczyt {
@@ -939,7 +939,7 @@ pub fn przygotuj_baze<B: Baza>(baza: &B, tylko_odczyt: bool) -> Result<(), B::Bl
 }
 
 /// Nowe połączenie przez otoczenie z PRAGMAMI.
-pub fn otworz_baze<O: Otoczenie>(
+pub(crate) fn otworz_baze<O: Otoczenie>(
     sciezka: &Path,
     tylko_odczyt: bool,
     k: &mut Kontekst<'_, O>,
@@ -950,7 +950,7 @@ pub fn otworz_baze<O: Otoczenie>(
 }
 
 /// `_plik_0600(sciezka)`: pusty plik 0600 przed otwarciem sqlite; istniejący zostaje.
-pub fn plik_0600<O: Otoczenie>(sciezka: &Path, k: &mut Kontekst<'_, O>) -> Result<(), O::Blad> {
+pub(crate) fn plik_0600<O: Otoczenie>(sciezka: &Path, k: &mut Kontekst<'_, O>) -> Result<(), O::Blad> {
     #[cfg(unix)]
     let wynik = {
         use std::os::unix::fs::OpenOptionsExt;
@@ -1058,7 +1058,7 @@ enum RodzajOdczytu {
 }
 
 /// Strażnik odczytu (`_odczyt`).
-pub struct OdczytGuard<B: Baza> {
+pub(crate) struct OdczytGuard<B: Baza> {
     conn: Option<B>,
     rodzaj: RodzajOdczytu,
 }
@@ -1071,7 +1071,7 @@ impl<B: Baza> fmt::Debug for OdczytGuard<B> {
 
 impl<B: Baza> OdczytGuard<B> {
     /// Połączenie, na którym można czytać.
-    pub fn polaczenie(&self) -> &B {
+    pub(crate) fn polaczenie(&self) -> &B {
         self.conn.as_ref().expect("połączenie odczytu")
     }
 }
@@ -1104,7 +1104,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Ścieżka bazy.
-    pub fn sciezka(&self) -> &Path {
+    pub(crate) fn sciezka(&self) -> &Path {
         &self.sciezka
     }
 
@@ -1114,7 +1114,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Zamyka pulę odczytu, połączenie wersji i połączenie piszące.
-    pub fn zamknij<O: Otoczenie<Baza = B, Blad = B::Blad>>(&self, k: &mut Kontekst<'_, O>) -> Result<(), O::Blad> {
+    pub(crate) fn zamknij<O: Otoczenie<Baza = B, Blad = B::Blad>>(&self, k: &mut Kontekst<'_, O>) -> Result<(), O::Blad> {
         let wolne = {
             let mut g = zablokuj_mutex(&self.wolne, k.przerwanie)?;
             std::mem::take(&mut *g)
@@ -1136,13 +1136,13 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Czy bieżący wątek ma otwartą transakcję na połączeniu piszącym.
-    pub fn w_transakcji(&self) -> bool {
+    pub(crate) fn w_transakcji(&self) -> bool {
         let g = self.pisze.lock().unwrap_or_else(|e| e.into_inner());
         *g == Some(thread::current().id())
     }
 
     /// Wejście do `zapis_wysylki`: tylko na wątku silnika i poza transakcją.
-    pub fn zapis_wysylki_wejscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
+    pub(crate) fn zapis_wysylki_wejscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
     ) -> Result<TxGuard, O::Blad> {
@@ -1235,7 +1235,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Wejście do `_odczyt`: połączenie piszące na wątku silnika albo z puli.
-    pub fn odczyt_wejscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
+    pub(crate) fn odczyt_wejscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
     ) -> Result<OdczytGuard<B>, O::Blad> {
@@ -1261,7 +1261,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Wyjście z `_odczyt`: zwrot do puli albo zamknięcie.
-    pub fn odczyt_wyjscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
+    pub(crate) fn odczyt_wyjscie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         mut guard: OdczytGuard<B>,
         ok: bool,
@@ -1365,7 +1365,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `wersja()`: numer schematu (`PRAGMA user_version`).
-    pub fn wersja(&self, baza: &B) -> Result<i64, B::Blad> {
+    pub(crate) fn wersja(&self, baza: &B) -> Result<i64, B::Blad> {
         let w = baza.zapytanie("PRAGMA user_version", &[])?;
         Ok(w.pierwsza().and_then(wartosc_i64).unwrap_or(0))
     }
@@ -1416,7 +1416,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// Kopia bazy sprzed migracji (`_kopia`).
-    pub fn kopia<O: Otoczenie<Baza = B, Blad = B::Blad>>(
+    pub(crate) fn kopia<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         wersja: i64,
         k: &mut Kontekst<'_, O>,
@@ -2665,7 +2665,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `wpis(eid)` na podanym połączeniu.
-    pub fn wpis_baza(&self, baza: &B, eid: &str) -> Result<Option<Map<String, Value>>, B::Blad> {
+    pub(crate) fn wpis_baza(&self, baza: &B, eid: &str) -> Result<Option<Map<String, Value>>, B::Blad> {
         let wynik = baza.zapytanie("SELECT * FROM wpisy WHERE id = ?", &[Wartosc::Text(eid.to_owned())])?;
         if wynik.wiersze.is_empty() {
             Ok(None)
@@ -2789,7 +2789,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `wpisy` z granicami czasu (`przed_at` / `po_at`).
-    pub fn wpisy_granice(
+    pub(crate) fn wpisy_granice(
         &self,
         baza: &B,
         wid: &str,
@@ -2972,7 +2972,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `usun_nagrobki`: usuwa nagrobki sesji jednego profilu.
-    pub fn usun_nagrobki<O: Otoczenie<Baza = B, Blad = B::Blad>>(
+    pub(crate) fn usun_nagrobki<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         agent: &str,
@@ -3408,7 +3408,7 @@ impl<B: Baza> Rozmowy<B> {
 }
 
 /// `_zapisz_meta(c, klucz, wartosc)` na połączeniu.
-pub fn zapisz_meta_baza<B: Baza>(baza: &B, klucz: &str, wartosc: &str) -> Result<(), B::Blad> {
+pub(crate) fn zapisz_meta_baza<B: Baza>(baza: &B, klucz: &str, wartosc: &str) -> Result<(), B::Blad> {
     baza.wykonaj(
         "INSERT INTO meta (klucz, wartosc) VALUES (?, ?) ON CONFLICT(klucz) DO UPDATE SET wartosc = excluded.wartosc",
         &[Wartosc::Text(klucz.to_owned()), Wartosc::Text(wartosc.to_owned())],
@@ -3417,7 +3417,7 @@ pub fn zapisz_meta_baza<B: Baza>(baza: &B, klucz: &str, wartosc: &str) -> Result
 }
 
 /// `_przesun_kursor(c, meta, klucz, numer)` na połączeniu.
-pub fn przesun_kursor_baza<B: Baza>(baza: &B, meta: &str, klucz: &str, numer: i64) -> Result<(), B::Blad> {
+pub(crate) fn przesun_kursor_baza<B: Baza>(baza: &B, meta: &str, klucz: &str, numer: i64) -> Result<(), B::Blad> {
     let r = baza.zapytanie(
         "SELECT wartosc FROM meta WHERE klucz=?",
         &[Wartosc::Text(meta.to_owned())],
@@ -3487,7 +3487,7 @@ const SQL_KROKOW_OSI: &str = "SELECT id, CASE WHEN json_valid(kroki) THEN (SELEC
 
 /// `_sql_przebiegow_osi(kolumny)`: SELECT przebiegów wątku z polami osi, `payload` tylko w dopiskach, a zamiast
 /// kroków ich znak (`ZNAK_KROKOW`).
-pub fn sql_przebiegow_osi(kolumny: &[String]) -> Option<String> {
+pub(crate) fn sql_przebiegow_osi(kolumny: &[String]) -> Option<String> {
     let wymagane = [
         "id",
         "watek_id",
@@ -3671,7 +3671,7 @@ impl<B: Baza> Rozmowy<B> {
     }
 
     /// `importuj_sesje`: stara rozmowa Bazy jako wątek `import`.
-    pub fn importuj_sesje<O: Otoczenie<Baza = B, Blad = B::Blad>>(
+    pub(crate) fn importuj_sesje<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         agent: &str,
@@ -3745,7 +3745,7 @@ pub fn kursor_zweryfikuj(ts: f64, id: String, strefa: i64) -> Result<(f64, Strin
 }
 
 /// Czy nazwa profilu pasuje do `^[a-z0-9-]+$`.
-pub fn profil_poprawny(agent: &str) -> bool {
+pub(crate) fn profil_poprawny(agent: &str) -> bool {
     !agent.is_empty()
         && agent
             .chars()
@@ -3753,7 +3753,7 @@ pub fn profil_poprawny(agent: &str) -> bool {
 }
 
 /// `agenci_z_fleet_json(sciezka)`: {profil: nazwa wyświetlana} z fleet.json.
-pub fn agenci_z_fleet_json_path(sciezka: &Path) -> Result<Map<String, Value>, Blad> {
+pub(crate) fn agenci_z_fleet_json_path(sciezka: &Path) -> Result<Map<String, Value>, Blad> {
     let tekst = match fs::read_to_string(sciezka) {
         Ok(t) => t,
         Err(_) => return Ok(Map::new()),
@@ -3804,7 +3804,7 @@ pub fn agenci_z_fleet_json_path(sciezka: &Path) -> Result<Map<String, Value>, Bl
 }
 
 /// `_sesja_w_profilu(state_db, sesja_id)`: tylko odczyt, limit 2 s, czekanie przerywalne.
-pub fn sesja_w_profilu<O: Otoczenie>(
+pub(crate) fn sesja_w_profilu<O: Otoczenie>(
     sciezka: &Path,
     sesja_id: &str,
     k: &mut Kontekst<'_, O>,
@@ -3858,7 +3858,7 @@ fn czy_pod_katalogiem(root: &Path, p: &Path) -> bool {
 }
 
 /// `migruj_hq_sessions`: stare rozmowy Bazy jako wątki `import` (idempotentnie per sesja).
-pub fn migruj_hq_sessions<B, O, Flog, Fzal>(
+pub(crate) fn migruj_hq_sessions<B, O, Flog, Fzal>(
     db: &Rozmowy<B>,
     k: &mut Kontekst<'_, O>,
     plik: &Path,
@@ -3960,7 +3960,7 @@ where
 
 /// Wynik polecenia `execute` (kursor Pythona): kolumny, wiersze i `rowcount`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct KursorWynik {
+pub(crate) struct KursorWynik {
     /// Nazwy kolumn w kolejności `SELECT`; puste dla poleceń bez wyniku.
     pub kolumny: Vec<String>,
     /// Wiersze wartości.
@@ -4037,7 +4037,7 @@ impl BazaSqlite {
     }
 
     /// Adapter na istniejącym połączeniu.
-    pub fn z_polaczenia(conn: Connection) -> Self {
+    pub(crate) fn z_polaczenia(conn: Connection) -> Self {
         BazaSqlite {
             conn: Arc::new(Mutex::new(Some(conn))),
         }
@@ -4054,7 +4054,7 @@ impl BazaSqlite {
     }
 
     /// Wykonuje jedno polecenie SQL i zwraca kolumny, wiersze oraz `rowcount`.
-    pub fn wykonaj_kursor(&self, sql: &str, parametry: &[Wartosc]) -> Result<KursorWynik, BladSqlite> {
+    pub(crate) fn wykonaj_kursor(&self, sql: &str, parametry: &[Wartosc]) -> Result<KursorWynik, BladSqlite> {
         let g = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let conn = g.as_ref().ok_or_else(blad_zamknietej)?;
         let mut stmt = conn.prepare(sql)?;

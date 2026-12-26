@@ -19,7 +19,7 @@ use crate::szukanie::{self, Szukanie, rdzenie};
 use crate::{dopytanie, doslownie, przed, szkic, tematy};
 
 /// Konfiguracja `panel.wiedza` sesji `klucz` z `konfig/sesje.json` obok katalogu stanu; `None`: nie ma takiej bazy.
-pub fn konfig(stan: &Path, klucz: &str) -> Result<Option<Konfig>, Blad> {
+pub(crate) fn konfig(stan: &Path, klucz: &str) -> Result<Option<Konfig>, Blad> {
     let Some(jarvo) = stan.parent() else {
         return Ok(None);
     };
@@ -33,13 +33,13 @@ pub fn konfig(stan: &Path, klucz: &str) -> Result<Option<Konfig>, Blad> {
     mozg_sesji::konfig(wpis["panel"].get("wiedza"), skrzynka.as_deref(), klucz)
 }
 
-pub fn skarbiec(cfg: &Konfig) -> Result<Skarbiec, Blad> {
+pub(crate) fn skarbiec(cfg: &Konfig) -> Result<Skarbiec, Blad> {
     std::fs::create_dir_all(&cfg.stan).map_err(|e| Blad::systemu(e, &cfg.stan))?;
     Skarbiec::nowy_z_pominem(&cfg.katalog, &cfg.stan, cfg.pomin.clone())
 }
 
 /// Notatka zastąpiona albo wycofana nie wraca do rozmowy.
-pub fn aktualna(n: &Value) -> bool {
+pub(crate) fn aktualna(n: &Value) -> bool {
     !n["status"].as_str().is_some_and(|s| NIEAKTUALNE.contains(&s))
 }
 

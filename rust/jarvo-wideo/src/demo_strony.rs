@@ -904,7 +904,7 @@ fn cmd_nagraj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     Ok(0)
 }
 
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

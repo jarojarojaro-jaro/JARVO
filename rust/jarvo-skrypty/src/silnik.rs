@@ -12,7 +12,7 @@
 #![allow(clippy::undocumented_unsafe_blocks)]
 
 /// Uruchamia `jarvo skrypt silnik` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     #[cfg(target_os = "linux")]
     {
         linuks::uruchom(argv)
@@ -90,7 +90,6 @@ mod linuks {
     ];
     const OPIS: &[&str] = &["label", "heading", "status bar", "alert"];
     const POLA: &[&str] = &["text", "entry", "password text", "spin button", "combo box", "document text"];
-    #[allow(dead_code)]
     const ROLE_PRZYCISKOW: &[&str] = &[
         "push button",
         "button",
@@ -787,7 +786,6 @@ mod linuks {
         }
     }
 
-    #[allow(dead_code)]
     #[repr(C)]
     struct GList {
         data: *mut c_void,
@@ -1738,14 +1736,12 @@ mod linuks {
         }
     }
 
-    #[allow(dead_code)]
     #[repr(C)]
     struct FtGeneric {
         data: *mut c_void,
         finalizer: *mut c_void,
     }
 
-    #[allow(dead_code)]
     #[repr(C)]
     struct FtBbox {
         x_min: c_long,
@@ -1754,7 +1750,6 @@ mod linuks {
         y_max: c_long,
     }
 
-    #[allow(dead_code)]
     #[repr(C)]
     struct FtBitmap {
         rows: c_uint,
@@ -1767,7 +1762,6 @@ mod linuks {
         palette: *mut c_void,
     }
 
-    #[allow(dead_code)]
     #[repr(C)]
     struct FtGlyphMetrics {
         width: c_long,
@@ -1780,14 +1774,12 @@ mod linuks {
         vert_advance: c_long,
     }
 
-    #[allow(dead_code)]
     #[repr(C)]
     struct FtVector {
         x: c_long,
         y: c_long,
     }
 
-    #[allow(dead_code)]
     #[repr(C)]
     struct FtGlyphSlot {
         library: *mut c_void,
@@ -1805,7 +1797,6 @@ mod linuks {
         bitmap_top: c_int,
     }
 
-    #[allow(dead_code)]
     #[repr(C)]
     struct FtFace {
         num_faces: c_long,
@@ -2043,7 +2034,6 @@ mod linuks {
         px: Vec<u8>,
     }
 
-    #[allow(dead_code)]
     struct Obraz {
         ft: FtLib,
         _ft_lib: *mut c_void,

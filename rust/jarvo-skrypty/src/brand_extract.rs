@@ -237,7 +237,7 @@ fn kopiuj_plik(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
 }
 
 /// Uruchamia `jarvo skrypt brand_extract` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     utf8();
     if argv.len() < 2 || argv[0] == "-h" || argv[0] == "--help" {
         return blad(UZYCIE, 2);

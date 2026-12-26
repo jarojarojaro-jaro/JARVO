@@ -25,11 +25,11 @@ use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use crate::kompilacja::SLOWA;
 use crate::kompilacja::tekst::{normalizuj_spacje, skroc};
 use jarvo_skarbiec::indeks::Indeks;
-pub use jarvo_skarbiec::lint::{
+pub(crate) use jarvo_skarbiec::lint::{
     MAX_SYGNATUR, MAX_ZNAKOW_SYGNATURY, jak_poprawnie, norm_komunikatu, sygnatury, wzorzec_sygnatury,
 };
 use jarvo_skarbiec::pamiec::hub_frontmatter;
-pub use jarvo_skarbiec::skarbiec::{
+pub(crate) use jarvo_skarbiec::skarbiec::{
     BEZ_KLUCZY, MAX_PYTAN_KLUCZY, MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, PLIK_KLUCZY, TYPY,
 };
 use jarvo_skarbiec::skarbiec::{
@@ -38,13 +38,13 @@ use jarvo_skarbiec::skarbiec::{
 
 /// Wiadomość właściciela dołączona do szkicu decyzji i tematu.
 const MAX_SLOW: usize = 1000;
-pub const KLUCZE_TRESC: usize = 1800;
-pub const KLUCZE_WATKI: usize = 3;
-pub const KLUCZE_PACZKA: usize = 20;
-pub const KLUCZE_CZEKAJ_S: f64 = 60.0;
-pub const MAX_ORZECZEN: usize = 60;
-pub const MAX_ORZECZEN_MARKI: usize = 30;
-pub const ZAMEK_ORZECZEN: &str = "wiedza-orzeczenia.zamek";
+pub(crate) const KLUCZE_TRESC: usize = 1800;
+pub(crate) const KLUCZE_WATKI: usize = 3;
+pub(crate) const KLUCZE_PACZKA: usize = 20;
+pub(crate) const KLUCZE_CZEKAJ_S: f64 = 60.0;
+pub(crate) const MAX_ORZECZEN: usize = 60;
+pub(crate) const MAX_ORZECZEN_MARKI: usize = 30;
+pub(crate) const ZAMEK_ORZECZEN: &str = "wiedza-orzeczenia.zamek";
 
 static WORD_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\w+").ok());
 static ZRODLO_ORZECZENIA_RE: LazyLock<Option<Regex>> =
@@ -52,7 +52,7 @@ static ZRODLO_ORZECZENIA_RE: LazyLock<Option<Regex>> =
 static LINIA_ORZECZENIA_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^- (\d{4}-\d{2}-\d{2}) · \[[^\]]*\] (.*)$").ok());
 /// Wzór słowa, którym orzeczenie uchyla starsze, po polsku i po angielsku.
-pub const UCHYLENIE: &str =
+pub(crate) const UCHYLENIE: &str =
     r"(?i)\buchyl|\b(?:revoked?|repealed|rescinded|superseded|withdrawn|no longer (?:applies|valid))\b";
 static UCHYLENIE_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(UCHYLENIE).ok());
 static CEL_UCHYLENIA_RE: LazyLock<Option<Regex>> =
@@ -137,7 +137,7 @@ fn wpis_z_kluczy(pytania: &[String], slowa: &[String]) -> Map<String, Value> {
 }
 
 /// `klucze_wpisu(pytania, slowa)` z `wiedza.py`.
-pub fn klucze_wpisu(pytania: Option<&Value>, slowa: Option<&Value>) -> Option<Map<String, Value>> {
+pub(crate) fn klucze_wpisu(pytania: Option<&Value>, slowa: Option<&Value>) -> Option<Map<String, Value>> {
     let p = lista_kluczy_wg_wartosci(pytania, MAX_PYTAN_KLUCZY, MAX_ZNAKOW_PYTANIA);
     let s = lista_kluczy_wg_wartosci(slowa, MAX_SLOW_KLUCZY, MAX_ZNAKOW_SLOWA);
     if p.is_empty() && s.is_empty() {
@@ -148,7 +148,7 @@ pub fn klucze_wpisu(pytania: Option<&Value>, slowa: Option<&Value>) -> Option<Ma
 }
 
 /// `scal_klucze(nowe, stare)` z `wiedza.py`.
-pub fn scal_klucze(nowe: Option<&Value>, stare: Option<&Value>) -> Option<Map<String, Value>> {
+pub(crate) fn scal_klucze(nowe: Option<&Value>, stare: Option<&Value>) -> Option<Map<String, Value>> {
     let p = lista_kluczy(
         elementy_klucza(stare, "pytania")
             .into_iter()
@@ -187,7 +187,7 @@ fn tekst_kluczy_map(wpis: &Map<String, Value>) -> String {
 }
 
 /// `tekst_kluczy(wpis)` z `wiedza.py`.
-pub fn tekst_kluczy(wpis: &Value) -> String {
+pub(crate) fn tekst_kluczy(wpis: &Value) -> String {
     match wpis {
         Value::Object(m) => tekst_kluczy_map(m),
         _ => String::new(),
@@ -195,13 +195,13 @@ pub fn tekst_kluczy(wpis: &Value) -> String {
 }
 
 /// `_odcisk_kluczy(tekst)` z `wiedza.py`.
-pub fn odcisk_kluczy(tekst: &str) -> String {
+pub(crate) fn odcisk_kluczy(tekst: &str) -> String {
     let hex = sha256_hex(tekst.as_bytes());
     hex.chars().take(16).collect()
 }
 
 /// `notatka_do_kluczy(rel)` z `wiedza.py`.
-pub fn notatka_do_kluczy(rel: &str) -> bool {
+pub(crate) fn notatka_do_kluczy(rel: &str) -> bool {
     if BEZ_KLUCZY.iter().any(|p| rel.starts_with(p)) {
         return false;
     }
@@ -224,7 +224,7 @@ fn nazwa_wyjatku(e: &Blad) -> String {
 }
 
 /// `czytaj_klucze(sk)` z `wiedza.py`.
-pub fn czytaj_klucze(sk: &Skarbiec) -> Map<String, Value> {
+pub(crate) fn czytaj_klucze(sk: &Skarbiec) -> Map<String, Value> {
     let p = sk.root.join(PLIK_KLUCZY);
     let tekst = match przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 1) {
         Ok(t) => t,
@@ -271,7 +271,7 @@ pub fn czytaj_klucze(sk: &Skarbiec) -> Map<String, Value> {
 }
 
 /// `zapisz_klucze(sk, zmiany)` z `wiedza.py`.
-pub fn zapisz_klucze(sk: &Skarbiec, zmiany: &Map<String, Value>) -> Result<Vec<String>, Blad> {
+pub(crate) fn zapisz_klucze(sk: &Skarbiec, zmiany: &Map<String, Value>) -> Result<Vec<String>, Blad> {
     let mut dane = czytaj_klucze(sk);
     let mut odrzucone: Vec<String> = Vec::new();
     for (rel, v) in zmiany {
@@ -316,7 +316,7 @@ pub fn zapisz_klucze(sk: &Skarbiec, zmiany: &Map<String, Value>) -> Result<Vec<S
 }
 
 /// `klucze_z_odpowiedzi(tekst)` z `wiedza.py`.
-pub fn klucze_z_odpowiedzi(tekst: &str) -> Option<Map<String, Value>> {
+pub(crate) fn klucze_z_odpowiedzi(tekst: &str) -> Option<Map<String, Value>> {
     let znaki: Vec<char> = tekst.chars().collect();
     let start = match znaki.iter().position(|&c| c == '{') {
         Some(i) => i,
@@ -420,7 +420,7 @@ fn zapisz_porcje(
 }
 
 /// `nadrob_klucze(sk, model, system, limit=0, watki=KLUCZE_WATKI, wypisz=print)` z `wiedza.py`.
-pub fn nadrob_klucze(
+pub(crate) fn nadrob_klucze(
     sk: &Skarbiec,
     model: &(dyn Fn(&str, &str) -> Result<String, Blad> + Sync),
     system: &str,
@@ -620,7 +620,7 @@ fn lista_wartosci_pythona(v: Option<&Value>) -> Result<Vec<Value>, Blad> {
 }
 
 /// `slug_ascii(tytul, n=40)` z `wiedza.py`.
-pub fn slug_ascii(tytul: &str, n: usize) -> String {
+pub(crate) fn slug_ascii(tytul: &str, n: usize) -> String {
     let bez = bez_ogonkow(tytul).to_lowercase();
     let mut s = String::new();
     let mut poprzednia_kreska = false;
@@ -698,7 +698,7 @@ fn sha1_hex(dane: &[u8]) -> String {
 }
 
 /// `zapisz_szkic(sk, args)` z `wiedza.py` (`args`: obiekt argumentów nazwanych z oryginału).
-pub fn zapisz_szkic(sk: &Skarbiec, args: &Value) -> Result<String, Blad> {
+pub(crate) fn zapisz_szkic(sk: &Skarbiec, args: &Value) -> Result<String, Blad> {
     sprawdz_argumenty(args, &["typ", "tytul", "tresc", "zrodlo"])?;
     let Some(typ_val) = argument(args, "typ") else {
         return Err(Blad::komunikat(
@@ -847,7 +847,7 @@ pub fn zapisz_szkic(sk: &Skarbiec, args: &Value) -> Result<String, Blad> {
 }
 
 /// `linie_orzeczen(sk, rel)` z `wiedza.py`.
-pub fn linie_orzeczen(sk: &Skarbiec, rel: &str) -> Result<Vec<String>, Blad> {
+pub(crate) fn linie_orzeczen(sk: &Skarbiec, rel: &str) -> Result<Vec<String>, Blad> {
     let p = match sk.plik(rel) {
         Ok(p) => p,
         Err(_) => return Ok(Vec::new()),
@@ -952,7 +952,7 @@ fn uchylone_pozycje(linie: &[String]) -> BTreeMap<usize, Vec<usize>> {
 }
 
 /// `uchylenia_orzeczen(linie)` z `wiedza.py`.
-pub fn uchylenia_orzeczen(linie: &[String]) -> Map<String, Value> {
+pub(crate) fn uchylenia_orzeczen(linie: &[String]) -> Map<String, Value> {
     let pozycje = uchylone_pozycje(linie);
     let mut wynik = Map::new();
     for (i, cele) in pozycje {
@@ -968,7 +968,7 @@ pub fn uchylenia_orzeczen(linie: &[String]) -> Map<String, Value> {
 }
 
 /// `orzeczenia_w_mocy(sk, pliki)` z `wiedza.py`: `[obowiązujące linie, uchylenia, pominięte]`.
-pub fn orzeczenia_w_mocy(sk: &Skarbiec, pliki: &[(String, usize)]) -> Result<Value, Blad> {
+pub(crate) fn orzeczenia_w_mocy(sk: &Skarbiec, pliki: &[(String, usize)]) -> Result<Value, Blad> {
     let mut z_plikow: Vec<(String, Vec<String>, usize)> = Vec::with_capacity(pliki.len());
     for (rel, limit) in pliki {
         let linie = linie_orzeczen(sk, rel)?;
@@ -1162,7 +1162,7 @@ fn json_ma_duplikaty(tekst: &str) -> bool {
 }
 
 /// `meta_agentow(stan)` z `wiedza.py`.
-pub fn meta_agentow(stan: &Path) -> Result<Map<String, Value>, Blad> {
+pub(crate) fn meta_agentow(stan: &Path) -> Result<Map<String, Value>, Blad> {
     let plik = stan.join("wiedza-agenci.json");
     let tekst = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) {
         Ok(t) => t,
@@ -1205,7 +1205,7 @@ pub fn meta_agentow(stan: &Path) -> Result<Map<String, Value>, Blad> {
 }
 
 /// `adresat_orzeczenia(sk, kogo)` z `wiedza.py`.
-pub fn adresat_orzeczenia(sk: &Skarbiec, kogo: &str) -> Result<(String, String), Blad> {
+pub(crate) fn adresat_orzeczenia(sk: &Skarbiec, kogo: &str) -> Result<(String, String), Blad> {
     let kogo = strip_pythona(kogo).to_lowercase();
     if let Some(reszta) = kogo.strip_prefix("marki/") {
         let rel = format!("orzeczenia/marki/{}", nazwa_pliku(reszta).replace(' ', "-"));
@@ -1304,7 +1304,7 @@ fn czas_ns() -> i128 {
 }
 
 /// `dodaj_orzeczenie(sk, kogo, tresc, zrodlo)` z `wiedza.py`.
-pub fn dodaj_orzeczenie(sk: &Skarbiec, kogo: &str, tresc: &str, zrodlo: &str) -> Result<String, Blad> {
+pub(crate) fn dodaj_orzeczenie(sk: &Skarbiec, kogo: &str, tresc: &str, zrodlo: &str) -> Result<String, Blad> {
     let tresc = scal_biale_pythona(tresc);
     if tresc.is_empty() || tresc.chars().count() > 400 {
         return Err(Blad::komunikat(

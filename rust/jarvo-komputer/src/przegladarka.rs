@@ -19,14 +19,14 @@ use jarvo_fundament::system;
 use jarvo_logika_instalacji::chrome;
 use serde_json::{Map, Value, json};
 
-pub const WINDOWS: bool = cfg!(windows);
-pub const MACOS: bool = cfg!(target_os = "macos");
-pub const LINUX: bool = cfg!(target_os = "linux");
-pub const EKRAN: (f64, f64) = (1440.0, 900.0);
-pub const ZMIENNA_PROBY: &str = "JARVO_KOMPUTER_CHROME_PROBA";
-pub const MYSZ_W_TLE: &str = "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
+pub(crate) const WINDOWS: bool = cfg!(windows);
+pub(crate) const MACOS: bool = cfg!(target_os = "macos");
+pub(crate) const LINUX: bool = cfg!(target_os = "linux");
+pub(crate) const EKRAN: (f64, f64) = (1440.0, 900.0);
+pub(crate) const ZMIENNA_PROBY: &str = "JARVO_KOMPUTER_CHROME_PROBA";
+pub(crate) const MYSZ_W_TLE: &str = "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
 
-pub static WYKONYWALNE: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+pub(crate) static WYKONYWALNE: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     "exe msi msix msixbundle appx appxbundle bat cmd com scr pif cpl vbs vbe js jse wsf wsh wsc ps1 psm1 psd1 ps1xml \
      hta lnk url reg jar dll sys drv ocx inf application appref-ms gadget chm msc msp mst iso img vhd vhdx \
      app dmg pkg mpkg command tool scpt applescript workflow terminal kext prefpane dylib \
@@ -36,14 +36,14 @@ pub static WYKONYWALNE: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         .collect()
 });
 
-pub const LIMIT_CPU: &str = "150%";
-pub const LIMIT_CPU_GLOWNY: &str = "50%";
-pub const WAGA_CPU: &str = "100";
-pub const WZOR_JEDNOSTKI: &str = "jarvo-komputer-przegladarka-";
+pub(crate) const LIMIT_CPU: &str = "150%";
+pub(crate) const LIMIT_CPU_GLOWNY: &str = "50%";
+pub(crate) const WAGA_CPU: &str = "100";
+pub(crate) const WZOR_JEDNOSTKI: &str = "jarvo-komputer-przegladarka-";
 
 /// Otoczenie ze słownika `HashMap<String, String>` (Python dict) jako `Otoczenie` rdzenia.
 #[derive(Debug)]
-pub struct Slownik<'a>(pub &'a HashMap<String, String>);
+pub(crate) struct Slownik<'a>(pub &'a HashMap<String, String>);
 
 impl Otoczenie for Slownik<'_> {
     fn surowa(&self, nazwa: &str) -> Option<OsString> {
@@ -72,7 +72,7 @@ fn znajdz_chrome<E: Otoczenie>(env: &E) -> Option<String> {
 
 /// Program przeglądarki: zmienna próby, przeglądarka próby z ustawień Komputera (`proba`), potem Google Chrome
 /// z systemu (`rust/jarvo-logika-instalacji/src/chrome.rs`). `None`, gdy Chrome nie ma.
-pub fn program(env: Option<&dyn Otoczenie>, ustawienia: Option<&Value>) -> Option<String> {
+pub(crate) fn program(env: Option<&dyn Otoczenie>, ustawienia: Option<&Value>) -> Option<String> {
     let z_env = match env {
         Some(otoczenie) => otoczenie.surowa(ZMIENNA_PROBY),
         None => Proces.surowa(ZMIENNA_PROBY),
@@ -101,7 +101,7 @@ pub fn program(env: Option<&dyn Otoczenie>, ustawienia: Option<&Value>) -> Optio
 }
 
 /// Przeglądarka x64 na Windows ARM64 (nagłówek PE pliku, bez uruchamiania): działa w emulacji Prism.
-pub fn x64_w_emulacji(program: &Path, maszyna: &str) -> bool {
+pub(crate) fn x64_w_emulacji(program: &Path, maszyna: &str) -> bool {
     if !WINDOWS && maszyna.is_empty() {
         return false;
     }
@@ -157,7 +157,7 @@ pub fn x64_w_emulacji(program: &Path, maszyna: &str) -> bool {
 }
 
 #[derive(Debug, Clone)]
-pub struct OpcjeFlag<'a> {
+pub(crate) struct OpcjeFlag<'a> {
     pub profil: &'a Path,
     pub port_proxy: Option<u16>,
     pub okno: bool,
@@ -177,7 +177,7 @@ fn liczba_ekranu(x: f64) -> String {
 }
 
 /// Argumenty startu przeglądarki Jarva (bez `--remote-debugging-pipe`, który dokłada cdp.Przegladarka).
-pub fn flagi(opcje: &OpcjeFlag<'_>) -> Vec<String> {
+pub(crate) fn flagi(opcje: &OpcjeFlag<'_>) -> Vec<String> {
     flagi_systemu(opcje, LINUX, gpu_linux)
 }
 
@@ -262,7 +262,7 @@ WebUIOmniboxAimPopup,SpareRendererForSitePerProcess,BackForwardCache"
 }
 
 /// User-agent jak Chrome z oknem tej samej wersji (`chrome.wersja`: katalog wersji, Info.plist albo `--version`).
-pub fn user_agent(program: Option<&Path>) -> Option<String> {
+pub(crate) fn user_agent(program: Option<&Path>) -> Option<String> {
     let program = program?;
     let wersja = chrome::wersja(program.as_os_str())?;
     let system = if WINDOWS {
@@ -279,7 +279,7 @@ pub fn user_agent(program: Option<&Path>) -> Option<String> {
 }
 
 /// Linux: karta graficzna dostępna dla tego użytkownika (`/dev/dri/renderD*`, odczyt i zapis).
-pub fn gpu_linux() -> bool {
+pub(crate) fn gpu_linux() -> bool {
     #[cfg(unix)]
     {
         use std::ffi::CString;
@@ -312,7 +312,7 @@ pub fn gpu_linux() -> bool {
 
 /// Polecenie przed programem przeglądarki, które zamyka ją we własnej jednostce systemd z limitem CPU; pusta lista
 /// poza Linuksem, bez `systemd-run` albo bez menedżera użytkownika (przeglądarka startuje wtedy jak dotąd).
-pub fn limit_cpu(otoczenie: Option<&dyn Otoczenie>, znajdz: Option<&dyn Fn(&str) -> Option<String>>) -> Vec<String> {
+pub(crate) fn limit_cpu(otoczenie: Option<&dyn Otoczenie>, znajdz: Option<&dyn Fn(&str) -> Option<String>>) -> Vec<String> {
     if !LINUX {
         return Vec::new();
     }
@@ -358,11 +358,11 @@ pub fn limit_cpu(otoczenie: Option<&dyn Otoczenie>, znajdz: Option<&dyn Fn(&str)
 
 /// Limit CPU dla procesu głównego przeglądarki: Chrome z paczki sam przenosi go do `app-com.google.Chrome-<pid>`
 /// `.scope`, więc ta druga jednostka dostaje własny, mniejszy limit. Zwraca nazwę jednostki albo "".
-pub fn ogranicz_cpu(pid: Option<i32>) -> String {
+pub(crate) fn ogranicz_cpu(pid: Option<i32>) -> String {
     ogranicz_cpu_z(pid, None)
 }
 
-pub fn ogranicz_cpu_z(pid: Option<i32>, uruchom: Option<&dyn Fn(&[String]) -> Option<i32>>) -> String {
+pub(crate) fn ogranicz_cpu_z(pid: Option<i32>, uruchom: Option<&dyn Fn(&[String]) -> Option<i32>>) -> String {
     if !LINUX {
         return String::new();
     }
@@ -406,7 +406,7 @@ pub fn ogranicz_cpu_z(pid: Option<i32>, uruchom: Option<&dyn Fn(&[String]) -> Op
 }
 
 /// Linux: przeglądarka nie wstała, bo jądro nie daje przestrzeni nazw użytkownika (AppArmor, I41).
-pub fn brak_piaskownicy(log: &Path) -> bool {
+pub(crate) fn brak_piaskownicy(log: &Path) -> bool {
     let bajty = match fs::read(log) {
         Ok(bajty) => bajty,
         Err(_) => return false,
@@ -423,7 +423,7 @@ pub fn brak_piaskownicy(log: &Path) -> bool {
 }
 
 /// PID-y procesów z `--user-data-dir=<profil>` w argumentach (Linux: /proc, macOS: ps; Windows: brak).
-pub fn procesy_profilu(profil: &Path) -> Vec<i32> {
+pub(crate) fn procesy_profilu(profil: &Path) -> Vec<i32> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -497,7 +497,7 @@ pub fn procesy_profilu(profil: &Path) -> Vec<i32> {
 
 /// Resztki przeglądarki Jarva na tym profilu (usługa zabita bez sprzątania, proces po fork bez exec): SIGTERM,
 /// po 3 s SIGKILL. Zwraca PID-y, które znalazła.
-pub fn sprzatnij_osierocone(profil: &Path, log: Option<&dyn Fn(&str)>) -> Vec<i32> {
+pub(crate) fn sprzatnij_osierocone(profil: &Path, log: Option<&dyn Fn(&str)>) -> Vec<i32> {
     let pidy = procesy_profilu(profil);
     if pidy.is_empty() {
         return Vec::new();
@@ -553,7 +553,7 @@ fn zyje(pid: i32) -> bool {
 }
 
 /// Część `Default/Preferences` profilu, którą ustawiamy przed każdym startem (reszta należy do przeglądarki).
-pub fn preferencje(pobrane: &Path) -> Value {
+pub(crate) fn preferencje(pobrane: &Path) -> Value {
     let pobrane = pobrane.to_string_lossy().into_owned();
     json!({
         "credentials_enable_service": true,
@@ -625,7 +625,7 @@ fn scal(baza: &mut Map<String, Value>, nowe: Map<String, Value>) {
 }
 
 /// Katalog profilu i preferencje Jarva (scalone z tym, co zapisała przeglądarka).
-pub fn przygotuj_profil(profil: &Path, pobrane: &Path) -> io::Result<()> {
+pub(crate) fn przygotuj_profil(profil: &Path, pobrane: &Path) -> io::Result<()> {
     let domyslny = profil.join("Default");
     fs::create_dir_all(&domyslny)?;
     fs::create_dir_all(pobrane)?;
@@ -651,7 +651,7 @@ pub fn przygotuj_profil(profil: &Path, pobrane: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub fn rozszerzenie(nazwa: &str) -> String {
+pub(crate) fn rozszerzenie(nazwa: &str) -> String {
     if let Some((_, rozsz)) = nazwa.rsplit_once('.') {
         rozsz.to_lowercase()
     } else {
@@ -660,7 +660,7 @@ pub fn rozszerzenie(nazwa: &str) -> String {
 }
 
 /// Plik, którego Komputer nie zapisuje: rozszerzenie programu albo skryptu (także „faktura.pdf.exe”).
-pub fn wykonywalny(nazwa: &str) -> bool {
+pub(crate) fn wykonywalny(nazwa: &str) -> bool {
     let oczyszczona = system::py_strip(nazwa).trim_end_matches(['.', ' ']);
     let rozsz = rozszerzenie(oczyszczona);
     WYKONYWALNE.contains(rozsz.as_str())
@@ -689,7 +689,7 @@ fn basename_py(tekst: &str) -> &str {
 }
 
 /// Nazwa pobranego pliku bez ścieżek, znaków zakazanych na Windows i nazw urządzeń, najwyżej 150 znaków.
-pub fn czysta_nazwa(nazwa: &str) -> String {
+pub(crate) fn czysta_nazwa(nazwa: &str) -> String {
     let z_ukosnikami = nazwa.replace('\\', "/");
     let basename = basename_py(&z_ukosnikami);
     let oczyszczona: String = basename
@@ -739,7 +739,7 @@ pub fn czysta_nazwa(nazwa: &str) -> String {
 }
 
 /// `czysta_nazwa`, unikalna w `katalog` („faktura (2).pdf”).
-pub fn bezpieczna_nazwa(nazwa: &str, katalog: &Path) -> String {
+pub(crate) fn bezpieczna_nazwa(nazwa: &str, katalog: &Path) -> String {
     let nazwa = czysta_nazwa(nazwa);
     let (rdzen, kropka, rozsz) = match nazwa.rsplit_once('.') {
         Some((rdzen, rozsz)) => (rdzen, ".", rozsz),

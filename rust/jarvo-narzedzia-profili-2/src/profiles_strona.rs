@@ -27,25 +27,25 @@ use jarvo_fundament::sciezka::rodzic_pathlib;
 use jarvo_fundament::skrot;
 
 /// Wzór podstron, które warto przejść ze strony głównej (jak w `PODSTRONY`).
-pub const WZOR_PODSTRONY: &str = r"kontakt|contact|o-nas|onas|about|zesp[oó]ł|zespol|team|ludzie|people|kariera|career|praca|jobs|rekrutacja|impressum|firma|company|polityka-prywatno|privacy|rodo";
+pub(crate) const WZOR_PODSTRONY: &str = r"kontakt|contact|o-nas|onas|about|zesp[oó]ł|zespol|team|ludzie|people|kariera|career|praca|jobs|rekrutacja|impressum|firma|company|polityka-prywatno|privacy|rodo";
 /// Wzór linków rekrutacyjnych (jak w `KARIERA`).
-pub const WZOR_KARIERA: &str = r"kariera|career|praca|jobs|rekrutacja|dołącz|dolacz|join-us|joinus";
+pub(crate) const WZOR_KARIERA: &str = r"kariera|career|praca|jobs|rekrutacja|dołącz|dolacz|join-us|joinus";
 /// Wzór formularza kontaktowego z treścią (jak w `FORMULARZ`; w rdzeniu sprawdzany ręcznie bez lookahead).
-pub const WZOR_FORMULARZ: &str = r"<form\b[^>]*>(?:(?!</form>).){0,4000}?(?:e-?mail|wiadomo|message|telefon)";
+pub(crate) const WZOR_FORMULARZ: &str = r"<form\b[^>]*>(?:(?!</form>).){0,4000}?(?:e-?mail|wiadomo|message|telefon)";
 /// Wzór skryptu HTML z atrybutami i treścią (jak w `SKRYPT`).
-pub const WZOR_SKRYPT: &str = r"<script\b([^>]*)>(.*?)</script\s*>";
+pub(crate) const WZOR_SKRYPT: &str = r"<script\b([^>]*)>(.*?)</script\s*>";
 /// Wzór fragmentu strumienia React Server Components (jak w `RSC`).
-pub const WZOR_RSC: &str = r#"self\.__next_f\.push\(\[\s*\d+\s*,\s*("(?:[^"\\]|\\.)*")\s*\]\)"#;
+pub(crate) const WZOR_RSC: &str = r#"self\.__next_f\.push\(\[\s*\d+\s*,\s*("(?:[^"\\]|\\.)*")\s*\]\)"#;
 /// Wzór klucz: wartość dla telefonu/NIP w skrypcie JS (jak w `K_TEKST`).
-pub const WZOR_K_TEKST: &str =
+pub(crate) const WZOR_K_TEKST: &str =
     r#"["']?(tel|telefon|telephone|phone|phoneNumber|mobile|nip|taxID|vatID)["']?\s*:\s*["']([^"'\n]{6,40})["']"#;
 /// Wzór numerów z etykietą REGON/KRS/NIP (jak w `IDENTYFIKATORY`).
-pub const WZOR_IDENTYFIKATORY: &str = "\\b(?:REGON|KRS|NIP|VAT(?:[\\s-]?(?:ID|UE|EU))?|BDO|EORI|PESEL)\\b[\\s:.#№-]*(?:[A-Z]{2})?[\\d \\t\u{00a0}-]{7,20}\\d";
+pub(crate) const WZOR_IDENTYFIKATORY: &str = "\\b(?:REGON|KRS|NIP|VAT(?:[\\s-]?(?:ID|UE|EU))?|BDO|EORI|PESEL)\\b[\\s:.#№-]*(?:[A-Z]{2})?[\\d \\t\u{00a0}-]{7,20}\\d";
 /// Odtęp między elementami HTML w tekście strony.
-pub const ODSTEP: char = '\x1f';
+pub(crate) const ODSTEP: char = '\x1f';
 
 /// Profile społecznościowe: nazwa i wzór adresu w HTML (kolejność jak w słowniku `SOCIAL`).
-pub const SOCIAL: [(&str, &str); 6] = [
+pub(crate) const SOCIAL: [(&str, &str); 6] = [
     ("linkedin", r#"linkedin\.com/(?:company|in|school)/[^"'\s<>?#]+"#),
     ("facebook", r#"facebook\.com/[^"'\s<>?#]+"#),
     ("instagram", r#"instagram\.com/[^"'\s<>?#]+"#),
@@ -55,7 +55,7 @@ pub const SOCIAL: [(&str, &str); 6] = [
 ];
 
 /// Sygnatury technologii w HTML: nazwa i wzór (kolejność jak w słowniku `TECH`).
-pub const TECH: [(&str, &str); 41] = [
+pub(crate) const TECH: [(&str, &str); 41] = [
     ("WordPress", r"wp-content/|wp-includes/"),
     ("WooCommerce", r"woocommerce"),
     ("Shopify", r"cdn\.shopify\.com|myshopify\.com"),
@@ -100,7 +100,7 @@ pub const TECH: [(&str, &str); 41] = [
 ];
 
 /// Klucze telefonu w danych ukrytych (po usunięciu `-`, `_` i spacji, małymi literami).
-pub const K_TEL: [&str; 9] = [
+pub(crate) const K_TEL: [&str; 9] = [
     "tel",
     "telefon",
     "telephone",
@@ -112,9 +112,9 @@ pub const K_TEL: [&str; 9] = [
     "numertelefonu",
 ];
 /// Klucze NIP w danych ukrytych.
-pub const K_NIP: [&str; 6] = ["nip", "taxid", "vatid", "vat", "vatnumber", "taxnumber"];
+pub(crate) const K_NIP: [&str; 6] = ["nip", "taxid", "vatid", "vat", "vatnumber", "taxnumber"];
 /// Typy schema.org, które nie są firmą.
-pub const TYPY_NIE_FIRMA: [&str; 18] = [
+pub(crate) const TYPY_NIE_FIRMA: [&str; 18] = [
     "person",
     "website",
     "webpage",
@@ -135,11 +135,11 @@ pub const TYPY_NIE_FIRMA: [&str; 18] = [
     "aggregaterating",
 ];
 /// Elementy blokowe: nowa linia w tekście.
-pub const BLOKI: [&str; 12] = [
+pub(crate) const BLOKI: [&str; 12] = [
     "br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "section", "footer", "address",
 ];
 /// Elementy liniowe: odtęp między elementami.
-pub const INLINE: [&str; 12] = [
+pub(crate) const INLINE: [&str; 12] = [
     "a", "td", "th", "button", "label", "h5", "h6", "header", "ul", "ol", "dd", "dt",
 ];
 
@@ -282,7 +282,7 @@ pub enum WynikMain {
 }
 
 /// Pomoc główna CLI (`jarvo skrypt strona --help`), z `{prog}` do podmiany.
-pub const POMOC_TOP: &str = r#"usage: {prog} [-h] {kontakt,zmiana} ...
+pub(crate) const POMOC_TOP: &str = r#"usage: {prog} [-h] {kontakt,zmiana} ...
 
 Strona firmy: kontakt, który firma sama opublikowała, kariera, technologia i odcisk strony (do wykrywania zmian).
 
@@ -310,7 +310,7 @@ options:
 "#;
 
 /// Pomoc podkomendy `kontakt`, z `{prog}` i `{wciecie}` do podmiany.
-pub const POMOC_KONTAKT: &str = r#"usage: {prog} kontakt [-h] [--max-stron MAX_STRON] [--json] [--z-html PLIK]
+pub(crate) const POMOC_KONTAKT: &str = r#"usage: {prog} kontakt [-h] [--max-stron MAX_STRON] [--json] [--z-html PLIK]
 {wciecie}url
 
 positional arguments:
@@ -325,7 +325,7 @@ options:
 "#;
 
 /// Pomoc podkomendy `zmiana`, z `{prog}` do podmiany.
-pub const POMOC_ZMIANA: &str = r#"usage: {prog} zmiana [-h] --baza BAZA url
+pub(crate) const POMOC_ZMIANA: &str = r#"usage: {prog} zmiana [-h] --baza BAZA url
 
 positional arguments:
   url
@@ -516,7 +516,7 @@ fn czy_spacja_html(b: u8) -> bool {
 
 /// Zdarzenie parsera HTML jak wywołania `HTMLParser`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Zdarzenie {
+pub(crate) enum Zdarzenie {
     Start {
         tag: String,
         atrybuty: Vec<(String, Option<String>)>,
@@ -528,26 +528,26 @@ pub enum Zdarzenie {
 
 /// Parser HTML przyrostowy jak `html.parser.HTMLParser(convert_charrefs=True)`.
 #[derive(Debug, Clone, Default)]
-pub struct ParserHtml {
+pub(crate) struct ParserHtml {
     bufor: String,
     cdata: Option<(String, bool)>,
 }
 
 impl ParserHtml {
-    pub fn nowy() -> Self {
+    pub(crate) fn nowy() -> Self {
         Self::default()
     }
 
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.bufor.clear();
         self.cdata = None;
     }
 
-    pub fn zamknij(&mut self) -> Vec<Zdarzenie> {
+    pub(crate) fn zamknij(&mut self) -> Vec<Zdarzenie> {
         self.zdarzenia("", true)
     }
 
-    pub fn zdarzenia(&mut self, dane: &str, koniec: bool) -> Vec<Zdarzenie> {
+    pub(crate) fn zdarzenia(&mut self, dane: &str, koniec: bool) -> Vec<Zdarzenie> {
         self.bufor.push_str(dane);
         let mut wyjscie = Vec::new();
         let mut cdata = self.cdata.clone();
@@ -838,7 +838,7 @@ fn parsuj_starttag(bufor: &str, pos: usize) -> Option<WynikStart> {
 
 /// Stan czytnika strony (jak klasa `Czytnik` w Pythonie).
 #[derive(Debug, Clone, Default)]
-pub struct Czytnik {
+pub(crate) struct Czytnik {
     pub linki: Vec<(String, String)>,
     pub tekst: Vec<String>,
     pomin: usize,
@@ -850,11 +850,11 @@ pub struct Czytnik {
 }
 
 impl Czytnik {
-    pub fn nowy() -> Self {
+    pub(crate) fn nowy() -> Self {
         Self::default()
     }
 
-    pub fn handle_starttag(&mut self, tag: &str, attrs: &[(String, Option<String>)]) {
+    pub(crate) fn handle_starttag(&mut self, tag: &str, attrs: &[(String, Option<String>)]) {
         let mut href: Option<&str> = None;
         let mut name: Option<&str> = None;
         let mut content: Option<&str> = None;
@@ -883,7 +883,7 @@ impl Czytnik {
         }
     }
 
-    pub fn handle_endtag(&mut self, tag: &str) {
+    pub(crate) fn handle_endtag(&mut self, tag: &str) {
         if BLOKI.contains(&tag) || INLINE.contains(&tag) {
             self.tekst.push(ODSTEP.to_string());
         }
@@ -897,7 +897,7 @@ impl Czytnik {
         }
     }
 
-    pub fn handle_data(&mut self, data: &str) {
+    pub(crate) fn handle_data(&mut self, data: &str) {
         if self.pomin > 0 {
             return;
         }
@@ -910,7 +910,7 @@ impl Czytnik {
         }
     }
 
-    pub fn zastosuj(&mut self, zdarzenie: &Zdarzenie) {
+    pub(crate) fn zastosuj(&mut self, zdarzenie: &Zdarzenie) {
         match zdarzenie {
             Zdarzenie::Start {
                 tag,
@@ -927,7 +927,7 @@ impl Czytnik {
         }
     }
 
-    pub fn feed(&mut self, dane: &str) {
+    pub(crate) fn feed(&mut self, dane: &str) {
         let mut parser = ParserHtml::nowy();
         for zdarzenie in parser.zdarzenia(dane, false) {
             self.zastosuj(&zdarzenie);
@@ -1204,57 +1204,57 @@ pub struct Robots {
 }
 
 impl Robots {
-    pub fn nowy() -> Self {
+    pub(crate) fn nowy() -> Self {
         Self::default()
     }
 
-    pub fn ustaw_url(&mut self, url: &str) {
+    pub(crate) fn ustaw_url(&mut self, url: &str) {
         let czesci = urlsplit(url);
         self.url = url.to_owned();
         self.host = czesci.netloc;
         self.path = czesci.path;
     }
 
-    pub fn url(&self) -> &str {
+    pub(crate) fn url(&self) -> &str {
         &self.url
     }
 
-    pub fn host(&self) -> &str {
+    pub(crate) fn host(&self) -> &str {
         &self.host
     }
 
-    pub fn path(&self) -> &str {
+    pub(crate) fn path(&self) -> &str {
         &self.path
     }
 
-    pub fn disallow_all(&self) -> bool {
+    pub(crate) fn disallow_all(&self) -> bool {
         self.disallow_all
     }
 
-    pub fn allow_all(&self) -> bool {
+    pub(crate) fn allow_all(&self) -> bool {
         self.allow_all
     }
 
-    pub fn last_checked(&self) -> f64 {
+    pub(crate) fn last_checked(&self) -> f64 {
         self.last_checked
     }
 
-    pub fn sitemaps(&self) -> &[String] {
+    pub(crate) fn sitemaps(&self) -> &[String] {
         &self.sitemaps
     }
 
-    pub fn modified(&mut self) {
+    pub(crate) fn modified(&mut self) {
         self.last_checked = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs_f64())
             .unwrap_or(0.0);
     }
 
-    pub fn mtime(&self) -> f64 {
+    pub(crate) fn mtime(&self) -> f64 {
         self.last_checked
     }
 
-    pub fn parsuj_linie<'a>(&mut self, linie: impl IntoIterator<Item = &'a str>) {
+    pub(crate) fn parsuj_linie<'a>(&mut self, linie: impl IntoIterator<Item = &'a str>) {
         self.modified();
         let mut state = 0u8;
         let mut entry = WpisRobotow::default();
@@ -1394,7 +1394,7 @@ impl Robots {
         true
     }
 
-    pub fn crawl_delay(&self, useragent: &str) -> Option<i64> {
+    pub(crate) fn crawl_delay(&self, useragent: &str) -> Option<i64> {
         if self.last_checked == 0.0 {
             return None;
         }
@@ -1406,7 +1406,7 @@ impl Robots {
         self.default_entry.as_ref().and_then(|entry| entry.delay)
     }
 
-    pub fn request_rate(&self, useragent: &str) -> Option<(i64, i64)> {
+    pub(crate) fn request_rate(&self, useragent: &str) -> Option<(i64, i64)> {
         if self.last_checked == 0.0 {
             return None;
         }
@@ -1418,7 +1418,7 @@ impl Robots {
         self.default_entry.as_ref().and_then(|entry| entry.req_rate)
     }
 
-    pub fn site_maps(&self) -> Option<&[String]> {
+    pub(crate) fn site_maps(&self) -> Option<&[String]> {
         if self.sitemaps.is_empty() {
             None
         } else {
@@ -1440,7 +1440,7 @@ impl std::fmt::Display for Robots {
 // ------------------------------------------------------------------ funkcje strony
 
 /// Fragment tekstu wokół `fraza` (jak `kontekst`).
-pub fn kontekst(tekst: &str, fraza: &str, n: i64) -> String {
+pub(crate) fn kontekst(tekst: &str, fraza: &str, n: i64) -> String {
     let Some(bajt) = tekst.find(fraza) else {
         return String::new();
     };
@@ -1458,7 +1458,7 @@ pub fn kontekst(tekst: &str, fraza: &str, n: i64) -> String {
 }
 
 /// Odcisk treści strony: bez liczb i spacji, SHA-256 (16 znaków hex).
-pub fn odcisk(tekst: &str) -> String {
+pub(crate) fn odcisk(tekst: &str) -> String {
     let bez_spacji = SPACJE.replace_all(tekst, " ");
     let bez_cyfr = CYFRY.replace_all(&bez_spacji, "");
     let norm = bez_cyfr.trim().to_lowercase();
@@ -1466,7 +1466,7 @@ pub fn odcisk(tekst: &str) -> String {
 }
 
 /// Dane ukryte w HTML: lista (skąd, dane).
-pub fn ladunki(surowy: &str) -> Vec<(String, Value)> {
+pub(crate) fn ladunki(surowy: &str) -> Vec<(String, Value)> {
     let mut out = Vec::new();
     let mut rsc = Vec::new();
     for m in SKRYPT.captures_iter(surowy) {
@@ -1503,7 +1503,7 @@ pub fn ladunki(surowy: &str) -> Vec<(String, Value)> {
 
 /// Wynik zbierania ukrytych danych z jednego ładunku.
 #[derive(Debug, Clone, Default)]
-pub struct Ukryte {
+pub(crate) struct Ukryte {
     pub emaile: Vec<(String, String)>,
     pub telefony: Vec<String>,
     pub nip: Vec<String>,
@@ -1690,7 +1690,7 @@ fn adres_z_mapy(d: &Map<String, Value>) -> String {
 }
 
 /// Z jednego ładunku: e-maile (z kontekstem węzła), telefony, NIP, adres i nazwa firmy (JSON-LD), profile social.
-pub fn zbierz_ukryte(dane: &Value, skad: &str, lowca: &dyn Lowca) -> Result<Ukryte, BladStrony> {
+pub(crate) fn zbierz_ukryte(dane: &Value, skad: &str, lowca: &dyn Lowca) -> Result<Ukryte, BladStrony> {
     let mut zb = Zbieracz {
         z: Ukryte::nowe(),
         skad,
@@ -1770,7 +1770,7 @@ fn slownik_wyniku<'a>(
 }
 
 /// Dopisuje do wyniku strony to, czego nie było w widocznym tekście; `ukryte` mówi, co który ładunek zawierał.
-pub fn dolacz_ukryte(
+pub(crate) fn dolacz_ukryte(
     wynik: &mut Map<String, Value>,
     z: &Ukryte,
     skad: &str,
@@ -1871,7 +1871,7 @@ pub fn dolacz_ukryte(
 }
 
 /// `czytaj(url)`: pobiera stronę i parsuje ją czytnikiem.
-pub fn czytaj(
+pub(crate) fn czytaj(
     url: &str,
     lowca: &dyn Lowca,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -1887,7 +1887,7 @@ pub fn czytaj(
 }
 
 /// Linie `robots.txt` dla `start` (pusta lista przy braku odpowiedzi, błędzie transportu albo blokadzie).
-pub fn robots_linie(
+pub(crate) fn robots_linie(
     start: &str,
     lowca: &dyn Lowca,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -1904,7 +1904,7 @@ pub fn robots_linie(
 }
 
 /// Reguły `robots.txt` dla `start` jako obiekt `Robots`.
-pub fn robots(
+pub(crate) fn robots(
     start: &str,
     lowca: &dyn Lowca,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -1945,7 +1945,7 @@ fn odczytano(wynik: &Map<String, Value>) -> usize {
 }
 
 /// Kontakt ze strony `start` (jak `kontakt`). Pole `blokada` mówi, że serwer odmówił w trakcie i wynik jest niepełny.
-pub fn kontakt(
+pub(crate) fn kontakt(
     start: &str,
     max_stron: i64,
     z_html: Option<&str>,

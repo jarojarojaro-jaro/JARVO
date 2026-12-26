@@ -80,7 +80,7 @@ fn blad_modelu(e: impl fmt::Display) -> Blad {
 }
 
 impl Model {
-    pub fn wczytaj(katalog: &Path, biblioteka: &Path, watki: usize) -> Result<Self, Blad> {
+    pub(crate) fn wczytaj(katalog: &Path, biblioteka: &Path, watki: usize) -> Result<Self, Blad> {
         let srodowisko = ort::init_from(biblioteka)
             .map_err(blad_modelu)?
             .with_telemetry(false)
@@ -117,21 +117,21 @@ impl Model {
         Ok(model)
     }
 
-    pub fn id(&self) -> &str {
+    pub(crate) fn id(&self) -> &str {
         &self.id
     }
 
-    pub fn wymiar(&self) -> usize {
+    pub(crate) fn wymiar(&self) -> usize {
         self.wymiar
     }
 
     /// Wektory pytania, na które czeka przypomnienie: wyprzedzają wektory notatek.
-    pub fn osadz_pytanie(&self, teksty: &[String]) -> Result<Vec<Vec<f32>>, Blad> {
+    pub(crate) fn osadz_pytanie(&self, teksty: &[String]) -> Result<Vec<Vec<f32>>, Blad> {
         self.pytania.pytanie(|| self.osadz(teksty))
     }
 
     /// Wektory notatek po jednym tekście, żeby pytanie czekało najwyżej na jeden.
-    pub fn osadz_notatki(&self, teksty: &[String]) -> Result<Vec<Vec<f32>>, Blad> {
+    pub(crate) fn osadz_notatki(&self, teksty: &[String]) -> Result<Vec<Vec<f32>>, Blad> {
         let mut wektory = Vec::with_capacity(teksty.len());
         for tekst in teksty {
             self.pytania.ustap();

@@ -28,17 +28,17 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_logika_instalacji::hermes;
 
-pub const PROG: f64 = 0.03;
-pub const DNI_WAZNOSCI: i64 = 60;
-pub const WAGI: [&str; 5] = ["bezpieczeństwo", "bezpieczenstwo", "pieniądze", "pieniadze", "a2"];
-pub const WPIS_WZOR: &str = r"^\s*-\s*\[(?P<agent>[a-z0-9-]+)\]\s*(?P<tresc>.+)$";
-pub const DATA_WZOR: &str = r"(\d{4}-\d{2}-\d{2})";
+pub(crate) const PROG: f64 = 0.03;
+pub(crate) const DNI_WAZNOSCI: i64 = 60;
+pub(crate) const WAGI: [&str; 5] = ["bezpieczeństwo", "bezpieczenstwo", "pieniądze", "pieniadze", "a2"];
+pub(crate) const WPIS_WZOR: &str = r"^\s*-\s*\[(?P<agent>[a-z0-9-]+)\]\s*(?P<tresc>.+)$";
+pub(crate) const DATA_WZOR: &str = r"(\d{4}-\d{2}-\d{2})";
 
 static WPIS: LazyLock<Regex> = LazyLock::new(|| Regex::new(WPIS_WZOR).unwrap());
 static DATA: LazyLock<Regex> = LazyLock::new(|| Regex::new(DATA_WZOR).unwrap());
 
 /// Opis modułu z oryginalnego skryptu, używany jako `description=__doc__` pomocy CLI.
-pub const OPIS_CLI: &str = r#"Księga lekcji floty bez modelu (0 tokenów): co jest gotowe do propozycji, co wypada i czy wdrożona zmiana
+pub(crate) const OPIS_CLI: &str = r#"Księga lekcji floty bez modelu (0 tokenów): co jest gotowe do propozycji, co wypada i czy wdrożona zmiana
 pomogła (docs/RSI.md §R1, skill `fleet-improvement`).
 
     jarvo skrypt lekcje [--plik <knowledge>/fleet/lekcje.md] [--evals <jarvo>/evals/historia.jsonl] [--json]
@@ -66,7 +66,7 @@ pub struct Data {
 }
 
 impl Data {
-    pub fn nowy(rok: i32, miesiac: u32, dzien: u32) -> Option<Self> {
+    pub(crate) fn nowy(rok: i32, miesiac: u32, dzien: u32) -> Option<Self> {
         if !(1..=9999).contains(&rok) || !(1..=12).contains(&miesiac) {
             return None;
         }
@@ -155,7 +155,7 @@ fn pole_str<'a>(pola: &'a Map<String, Value>, nazwa: &str) -> Option<&'a str> {
 }
 
 /// `(lekcje, linie z błędem formatu)`. Linie spoza listy (nagłówki, opisy) pomija.
-pub fn wczytaj(tekst: &str) -> (Vec<Value>, Vec<String>) {
+pub(crate) fn wczytaj(tekst: &str) -> (Vec<Value>, Vec<String>) {
     let mut lekcje = Vec::new();
     let mut bledy = Vec::new();
     for (indeks, linia) in linie(tekst).into_iter().enumerate() {
@@ -372,7 +372,7 @@ fn liczba(v: &Value) -> Result<f64, Blad> {
 }
 
 /// Pomiar wdrożonej lekcji: wynik evals przed i po dacie wdrożenia, zmiana, werdykt, powroty błędu.
-pub fn skutek(lekcja: &Value, historia: &Value) -> Result<Value, Blad> {
+pub(crate) fn skutek(lekcja: &Value, historia: &Value) -> Result<Value, Blad> {
     let d = data_z_wartosci(Some(pole(lekcja, "wdrozone")?))?;
     let agent = pole(lekcja, "agent")?;
     let seria = evals_agenta(historia, agent)?;
@@ -421,7 +421,7 @@ pub fn skutek(lekcja: &Value, historia: &Value) -> Result<Value, Blad> {
     Ok(Value::Object(out))
 }
 
-pub fn ocen(lekcje: &Value, historia: &Value, dzis: Data) -> Result<Value, Blad> {
+pub(crate) fn ocen(lekcje: &Value, historia: &Value, dzis: Data) -> Result<Value, Blad> {
     let lista = match lekcje {
         Value::Array(lista) => lista,
         inne => {

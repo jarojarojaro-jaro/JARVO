@@ -3,8 +3,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
-pub const WZOR_SEKRETU: &str = r"TOKEN|KEY|SECRET|PASS|HASLO|KLUCZ|AUTH|COOKIE";
-pub const WZOR_URL_Z_HASLEM: &str = r"(\w+://)[^/\s@]+@";
+pub(crate) const WZOR_SEKRETU: &str = r"TOKEN|KEY|SECRET|PASS|HASLO|KLUCZ|AUTH|COOKIE";
+pub(crate) const WZOR_URL_Z_HASLEM: &str = r"(\w+://)[^/\s@]+@";
 static URL_Z_HASLEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_URL_Z_HASLEM).unwrap());
 
 pub fn sekret(nazwa: &str) -> bool {

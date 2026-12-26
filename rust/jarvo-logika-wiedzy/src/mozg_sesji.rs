@@ -30,48 +30,48 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_pythona;
 
 /// Wzór adresu w tekście (to samo co `URL = re.compile(...)` w Pythonie).
-pub const URL_WZOR: &str = r#"https?://[^\s<>\"')\]|]+"#;
+pub(crate) const URL_WZOR: &str = r#"https?://[^\s<>\"')\]|]+"#;
 /// Nagłówek sekcji rejestru linków od właściciela.
-pub const SEKCJA_LINKOW: &str = "## Linki od właściciela (wpisywane automatycznie)";
+pub(crate) const SEKCJA_LINKOW: &str = "## Linki od właściciela (wpisywane automatycznie)";
 /// Nagłówek tabeli rejestru.
-pub const NAGLOWEK_TABELI: &str =
+pub(crate) const NAGLOWEK_TABELI: &str =
     "| źródło | wersja / data | raport, notatka | werdykt | liczby | następnym razem |\n|---|---|---|---|---|---|";
 /// Werdykt wiersza zastępczego.
-pub const CZEKA: &str = "czeka na analizę";
+pub(crate) const CZEKA: &str = "czeka na analizę";
 /// Werdykt wiersza z wyciągiem odpowiedzi bez notatki.
-pub const BEZ_ANALIZY: &str = "bez analizy w wiki";
+pub(crate) const BEZ_ANALIZY: &str = "bez analizy w wiki";
 /// Tyle przypomnień dostaje link bez analizy, potem tylko dziennik.
-pub const POWTORZEN_LINKU: i64 = 3;
+pub(crate) const POWTORZEN_LINKU: i64 = 3;
 /// Znaków odpowiedzi w werdykcie wiersza bez analizy.
-pub const WYCIAG: usize = 240;
+pub(crate) const WYCIAG: usize = 240;
 /// Znaków notatek w bloku, gdy wpis nie podaje `znakow` (tyle co u Jarva; główny temat ma własne miejsce).
-pub const ZNAKOW: i64 = 3000;
+pub(crate) const ZNAKOW: i64 = 3000;
 /// Dalsze notatki bloku: sama ścieżka.
-pub const DALSZYCH: i64 = 5;
+pub(crate) const DALSZYCH: i64 = 5;
 /// Tyle notatek bierzemy z silnika do fuzji z rankingiem bazy.
 const Z_SILNIKA: usize = 15;
 /// Znaków tekstu, po którym szukamy (wiadomości + treść linków).
-pub const ZAPYTANIE: usize = 1500;
+pub(crate) const ZAPYTANIE: usize = 1500;
 /// Znaków pobranej treści jednego linku w zapytaniu.
-pub const TRESC_LINKU: usize = 300;
+pub(crate) const TRESC_LINKU: usize = 300;
 /// Stała fuzji RRF.
-pub const RRF_K: i64 = 60;
+pub(crate) const RRF_K: i64 = 60;
 /// Notatka z `pierwszenstwo` z miejsc notatek+1…12 dochodzi jako jedna linia ponad limit.
-pub const PIERWSZENSTWO_DO: usize = 12;
+pub(crate) const PIERWSZENSTWO_DO: usize = 12;
 /// Statusy notatek poza przypomnieniem (Kernel, skarbiec Jarva).
 pub const NIEAKTUALNE: [&str; 3] = ["nieaktualne", "wycofana", "przestarzala"];
 /// Plik dziennika przypomnień w stanie sesji.
-pub const DZIENNIK: &str = "przypomnienia.jsonl";
+pub(crate) const DZIENNIK: &str = "przypomnienia.jsonl";
 /// Plik linków czekających w stanie sesji.
-pub const CZEKAJACE: &str = "linki-czekajace.json";
+pub(crate) const CZEKAJACE: &str = "linki-czekajace.json";
 /// Maksymalny rozmiar dziennika przed obcięciem do ostatnich 2000 linii.
-pub const DZIENNIK_MAX_B: u64 = 2_000_000;
+pub(crate) const DZIENNIK_MAX_B: u64 = 2_000_000;
 /// Plik blokady rejestru i linków czekających w stanie sesji.
-pub const BLOKADA: &str = ".linki.lock";
+pub(crate) const BLOKADA: &str = ".linki.lock";
 /// Domyślne źródła wiadomości, z których linki trafiają do rejestru.
-pub const LINKI_Z: [&str; 3] = ["telegram", "panel", "terminal"];
+pub(crate) const LINKI_Z: [&str; 3] = ["telegram", "panel", "terminal"];
 /// Nazwy kanałów w wierszu rejestru.
-pub const KANALY: [(&str, &str); 3] = [("telegram", "Telegram"), ("panel", "panel"), ("terminal", "terminal")];
+pub(crate) const KANALY: [(&str, &str); 3] = [("telegram", "Telegram"), ("panel", "panel"), ("terminal", "terminal")];
 const ZNAKI_KONCA_URL: [char; 6] = ['.', ',', ';', ':', '!', '?'];
 /// Porcja odczytu pliku i liczba linii między sprawdzeniami przerwania przy skanowaniu bazy.
 const PORCJA_ODCZYTU: usize = 64 * 1024;
@@ -109,7 +109,7 @@ pub struct WierszPliku {
 
 impl WierszPliku {
     /// Wiersz jako słownik Pythona (`{"sciezka": ..., "tytul": ..., ...}`).
-    pub fn do_wartosci(&self) -> Value {
+    pub(crate) fn do_wartosci(&self) -> Value {
         let mut mapa = Map::new();
         mapa.insert("sciezka".to_owned(), self.sciezka.clone());
         mapa.insert("tytul".to_owned(), self.tytul.clone());
@@ -333,7 +333,7 @@ fn czytaj_tekst_utf8_zastepca<E>(p: &Path, przerwanie: &mut dyn FnMut() -> Resul
 }
 
 /// Zapis tekstu jak `Path.write_text(..., encoding="utf-8", newline="\n")`: bez tłumaczenia końców linii.
-pub fn zapisz_tekst(p: &Path, tekst: &str) -> Result<(), Blad> {
+pub(crate) fn zapisz_tekst(p: &Path, tekst: &str) -> Result<(), Blad> {
     #[cfg(unix)]
     let tryb = {
         use std::os::unix::fs::PermissionsExt;
@@ -644,7 +644,7 @@ pub fn sciezka(s: Option<&Value>, baza: Option<&Path>) -> Result<Option<PathBuf>
 }
 
 /// Katalog stanu wektorów instalacji (`uklad().jarvo_dane / "state"`).
-pub fn stan_wektorow_instalacji(env: &impl Otoczenie) -> Result<PathBuf, Blad> {
+pub(crate) fn stan_wektorow_instalacji(env: &impl Otoczenie) -> Result<PathBuf, Blad> {
     let u = sciezki::uklad(env)?;
     let p = zlacz_pathlib(&u.jarvo_dane(), Path::new("state"));
     Ok(p)
@@ -671,7 +671,7 @@ fn lista_ranking(v: &Value) -> Result<Vec<String>, Blad> {
 }
 
 /// `Konfig.z_panelu(d, skrzynka, klucz="")`: wpis `panel.wiedza` jako konfiguracja (albo `None` bez katalogu).
-pub fn konfig_z_panelu(d: &Value, skrzynka: Option<&Path>, klucz: &str) -> Result<Option<Konfig>, Blad> {
+pub(crate) fn konfig_z_panelu(d: &Value, skrzynka: Option<&Path>, klucz: &str) -> Result<Option<Konfig>, Blad> {
     if !matches!(d, Value::Object(_)) {
         return Ok(None);
     }
@@ -733,7 +733,7 @@ fn url_znak_stop(c: char) -> bool {
 }
 
 /// Wszystkie adresy z tekstu (`URL.findall`).
-pub fn url_findall(tekst: &str) -> Vec<String> {
+pub(crate) fn url_findall(tekst: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0usize;
     while i < tekst.len() {
@@ -908,7 +908,7 @@ fn znajdz_v_youtube(zapytanie: &str) -> Option<String> {
 }
 
 /// `klucz_linku`: postać linku do porównań (wpis X = `status/<id>`, reszta host bez www + ścieżka, `?v=` z YouTube).
-pub fn klucz_linku(url: &str) -> String {
+pub(crate) fn klucz_linku(url: &str) -> String {
     let u = system::py_strip(url).trim_end_matches(&ZNAKI_KONCA_URL[..]).to_owned();
     if let Some(status) = znajdz_status(&u) {
         return format!("status/{status}");
@@ -929,7 +929,7 @@ pub fn klucz_linku(url: &str) -> String {
 }
 
 /// `_igla`: część klucza do szukania w treści.
-pub fn igla(klucz: &str) -> String {
+pub(crate) fn igla(klucz: &str) -> String {
     klucz.strip_prefix("status/").unwrap_or(klucz).to_owned()
 }
 
@@ -940,13 +940,13 @@ fn klucz_sortowania(p: &Path) -> Vec<String> {
 }
 
 /// `_pliki_bazy`: wszystkie pliki `.md` w katalogu (bez katalogów z kropką), posortowane.
-pub fn pliki_bazy(cfg: &Konfig) -> Vec<PathBuf> {
+pub(crate) fn pliki_bazy(cfg: &Konfig) -> Vec<PathBuf> {
     pliki_bazy_z_przerwaniem(cfg, &mut || Ok::<(), Blad>(())).unwrap_or_default()
 }
 
 /// Jak `_pliki_bazy`, z przerwaniem sprawdzanym przy wpisach katalogów; dowiązania do katalogów pomijane jak
 /// `os.walk` (bez wchodzenia).
-pub fn pliki_bazy_z_przerwaniem<E>(
+pub(crate) fn pliki_bazy_z_przerwaniem<E>(
     cfg: &Konfig,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<Vec<PathBuf>, E> {
@@ -1015,7 +1015,7 @@ pub fn pliki_bazy_z_przerwaniem<E>(
 }
 
 /// `gdzie_link`: pierwsze miejsce linku w bazie: (plik względem katalogu, nr linii, linia) albo `None`.
-pub fn gdzie_link(
+pub(crate) fn gdzie_link(
     cfg: &Konfig,
     klucz: &str,
     pliki: Option<&[PathBuf]>,
@@ -1025,7 +1025,7 @@ pub fn gdzie_link(
 }
 
 /// Jak `gdzie_link`, z przerwaniem sprawdzanym między plikami, porcjami odczytu i co `PORCJA_LINII` linii.
-pub fn gdzie_link_z_przerwaniem<E: From<Blad>>(
+pub(crate) fn gdzie_link_z_przerwaniem<E: From<Blad>>(
     cfg: &Konfig,
     klucz: &str,
     pliki: Option<&[PathBuf]>,
@@ -1068,12 +1068,12 @@ pub fn gdzie_link_z_przerwaniem<E: From<Blad>>(
 }
 
 /// `_komorka`: komórka tabeli bez `|` i ze zwiniętymi odstępami.
-pub fn komorka(s: &str) -> String {
+pub(crate) fn komorka(s: &str) -> String {
     zlep_slowa(&s.replace('|', "/"))
 }
 
 /// `_komorki`: komórki wiersza tabeli Markdown.
-pub fn komorki(wiersz: &str) -> Vec<String> {
+pub(crate) fn komorki(wiersz: &str) -> Vec<String> {
     system::py_strip(wiersz)
         .trim_matches('|')
         .split('|')
@@ -1088,7 +1088,7 @@ fn zrodla_obowiazkowe(cfg: &Konfig) -> Result<&Path, Blad> {
 }
 
 /// `dopisz_wiersz`: wiersz zastępczy w rejestrze (sekcja tworzona przy pierwszym linku); zwraca dopisaną linię.
-pub fn dopisz_wiersz(cfg: &Konfig, url: &str, kanal: &str, data: &str) -> Result<String, Blad> {
+pub(crate) fn dopisz_wiersz(cfg: &Konfig, url: &str, kanal: &str, data: &str) -> Result<String, Blad> {
     let wiersz = format!(
         "| {} ({} {}) | {} | – | {} | – | – |",
         komorka(url),
@@ -1144,7 +1144,7 @@ pub fn dopisz_wiersz(cfg: &Konfig, url: &str, kanal: &str, data: &str) -> Result
 }
 
 /// `_wiersz_rejestru`: (indeks linii, linia) wiersza linku w sekcji rejestru albo `None`.
-pub fn wiersz_rejestru(cfg: &Konfig, klucz: &str) -> Result<Option<(usize, String)>, Blad> {
+pub(crate) fn wiersz_rejestru(cfg: &Konfig, klucz: &str) -> Result<Option<(usize, String)>, Blad> {
     let Some(p) = cfg.zrodla.as_deref() else {
         return Ok(None);
     };
@@ -1169,7 +1169,7 @@ pub fn wiersz_rejestru(cfg: &Konfig, klucz: &str) -> Result<Option<(usize, Strin
 }
 
 /// `_zmien_wiersz`: podmiana albo usunięcie wiersza rejestru.
-pub fn zmien_wiersz(cfg: &Konfig, i: usize, nowy: Option<&str>) -> Result<(), Blad> {
+pub(crate) fn zmien_wiersz(cfg: &Konfig, i: usize, nowy: Option<&str>) -> Result<(), Blad> {
     let p = zrodla_obowiazkowe(cfg)?;
     let tekst = czytaj_tekst_utf8(p)?;
     let mut linie: Vec<String> = linie_pythona(&tekst).into_iter().map(str::to_owned).collect();
@@ -1196,7 +1196,7 @@ fn zrodlo_wiadomosci(m: &Value) -> Result<String, Blad> {
 }
 
 /// `linki_wiadomosci` z indeksami wiadomości: [(url, indeks wiadomości)].
-pub fn linki_wiadomosci_indeksy(cfg: &Konfig, wiadomosci: &[Value]) -> Result<Vec<(String, usize)>, Blad> {
+pub(crate) fn linki_wiadomosci_indeksy(cfg: &Konfig, wiadomosci: &[Value]) -> Result<Vec<(String, usize)>, Blad> {
     let mut out = Vec::new();
     let mut widziane: HashSet<String> = HashSet::new();
     for (idx, m) in wiadomosci.iter().enumerate() {
@@ -1220,7 +1220,7 @@ pub fn linki_wiadomosci_indeksy(cfg: &Konfig, wiadomosci: &[Value]) -> Result<Ve
 }
 
 /// `linki_wiadomosci`: [(url, wiadomość)] bez powtórzeń po kluczu.
-pub fn linki_wiadomosci(cfg: &Konfig, wiadomosci: &[Value]) -> Result<Vec<(String, Value)>, Blad> {
+pub(crate) fn linki_wiadomosci(cfg: &Konfig, wiadomosci: &[Value]) -> Result<Vec<(String, Value)>, Blad> {
     let indeksy = linki_wiadomosci_indeksy(cfg, wiadomosci)?;
     Ok(indeksy
         .into_iter()
@@ -1229,7 +1229,7 @@ pub fn linki_wiadomosci(cfg: &Konfig, wiadomosci: &[Value]) -> Result<Vec<(Strin
 }
 
 /// `_rel_rejestru`: ścieżka rejestru względem katalogu wiedzy (albo dosłowna, gdy poza katalogiem).
-pub fn rel_rejestru(cfg: &Konfig) -> String {
+pub(crate) fn rel_rejestru(cfg: &Konfig) -> String {
     let Some(p) = cfg.zrodla.as_deref() else {
         return String::new();
     };
@@ -1244,12 +1244,12 @@ pub fn rel_rejestru(cfg: &Konfig) -> String {
 }
 
 /// `stan_linku`: {url, klucz, stan, gdzie, linia}: czeka, znany albo nowy.
-pub fn stan_linku(cfg: &Konfig, url: &str, pliki: Option<&[PathBuf]>) -> Result<Value, Blad> {
+pub(crate) fn stan_linku(cfg: &Konfig, url: &str, pliki: Option<&[PathBuf]>) -> Result<Value, Blad> {
     stan_linku_z_przerwaniem(cfg, url, pliki, &mut || Ok(()))
 }
 
 /// Jak `stan_linku`, z przerwaniem przy skanowaniu bazy.
-pub fn stan_linku_z_przerwaniem<E: From<Blad>>(
+pub(crate) fn stan_linku_z_przerwaniem<E: From<Blad>>(
     cfg: &Konfig,
     url: &str,
     pliki: Option<&[PathBuf]>,
@@ -1296,12 +1296,12 @@ fn kanal_wiersza(zrodlo: &str) -> &'static str {
 }
 
 /// `zarejestruj`: linki z wiadomości (stan_linku); nowy dostaje wiersz zastępczy w rejestrze.
-pub fn zarejestruj(cfg: &Konfig, wiadomosci: &[Value]) -> Result<Vec<Value>, Blad> {
+pub(crate) fn zarejestruj(cfg: &Konfig, wiadomosci: &[Value]) -> Result<Vec<Value>, Blad> {
     zarejestruj_z_przerwaniem(cfg, wiadomosci, &mut || Ok(()))
 }
 
 /// Jak `zarejestruj`, z przerwaniem przy skanowaniu bazy.
-pub fn zarejestruj_z_przerwaniem<E: From<Blad>>(
+pub(crate) fn zarejestruj_z_przerwaniem<E: From<Blad>>(
     cfg: &Konfig,
     wiadomosci: &[Value],
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
@@ -1336,7 +1336,7 @@ pub fn zarejestruj_z_przerwaniem<E: From<Blad>>(
 }
 
 /// `_czekajace`: słownik linków czekających ze stanu (brak pliku, zły JSON albo nie-słownik to `{}`).
-pub fn czekajace(cfg: &Konfig) -> Map<String, Value> {
+pub(crate) fn czekajace(cfg: &Konfig) -> Map<String, Value> {
     let p = zlacz_pathlib(&cfg.stan, Path::new(CZEKAJACE));
     let Ok(tekst) = czytaj_tekst_utf8(&p) else {
         return Map::new();
@@ -1348,13 +1348,13 @@ pub fn czekajace(cfg: &Konfig) -> Map<String, Value> {
 }
 
 /// `_zapisz_czekajace`: zapis słownika linków czekających przez plik tymczasowy.
-pub fn zapisz_czekajace(cfg: &Konfig, d: &Value) -> Result<(), Blad> {
+pub(crate) fn zapisz_czekajace(cfg: &Konfig, d: &Value) -> Result<(), Blad> {
     let tekst = format!("{}\n", dumps(d, false, false, Some(1)));
     przenosne::zapisz_platformowo(&cfg.stan.join(CZEKAJACE), &tekst)
 }
 
 /// `_blokada`: blokada rejestru i linków czekających. Czekanie na nią da się przerwać.
-pub fn zablokuj<E: From<Blad>>(
+pub(crate) fn zablokuj<E: From<Blad>>(
     cfg: &Konfig,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<przenosne::Blokada, E> {
@@ -1428,12 +1428,12 @@ fn dodaj_jeden(v: &mut Value) -> Result<(), Blad> {
 }
 
 /// `_sprawdz_linki`: sprawdzenie po turze bez blokady (wyciąg odpowiedzi, usunięcie wiersza zastępczego, porzucenie).
-pub fn sprawdz_linki_wewnatrz(cfg: &Konfig, wiadomosci: &[Value], odpowiedz: &str) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_linki_wewnatrz(cfg: &Konfig, wiadomosci: &[Value], odpowiedz: &str) -> Result<Value, Blad> {
     sprawdz_linki_wewnatrz_z_przerwaniem(cfg, wiadomosci, odpowiedz, &mut || Ok(()))
 }
 
 /// Jak `_sprawdz_linki`, z przerwaniem przy skanowaniu bazy.
-pub fn sprawdz_linki_wewnatrz_z_przerwaniem<E: From<Blad>>(
+pub(crate) fn sprawdz_linki_wewnatrz_z_przerwaniem<E: From<Blad>>(
     cfg: &Konfig,
     wiadomosci: &[Value],
     odpowiedz: &str,
@@ -1543,7 +1543,7 @@ pub fn sprawdz_linki_wewnatrz_z_przerwaniem<E: From<Blad>>(
 }
 
 /// `sprawdz_linki`: po turze, pod blokadą rejestru (albo `{}`, gdy brak rejestru).
-pub fn sprawdz_linki<E: From<Blad>>(
+pub(crate) fn sprawdz_linki<E: From<Blad>>(
     cfg: &Konfig,
     wiadomosci: &[Value],
     odpowiedz: &str,
@@ -1626,7 +1626,7 @@ fn regex_tresci_linkow(tekst: &str) -> Vec<String> {
 
 /// `_tresci_linkow`: teksty pobranych linków z JSON (`{"linki": [{tytul?, tekst?, opis?}]}`), z odczytem pól
 /// także dla uciętego JSON.
-pub fn tresci_linkow(surowy: &Value) -> Vec<String> {
+pub(crate) fn tresci_linkow(surowy: &Value) -> Vec<String> {
     if let Value::String(s) = surowy
         && let Ok(dane) = jarvo_fundament::json::loads(s)
         && let Value::Object(mapa) = dane
@@ -1662,7 +1662,7 @@ pub fn tresci_linkow(surowy: &Value) -> Vec<String> {
 }
 
 /// `tekst_zapytania`: słowa właściciela i początek pobranej treści linków.
-pub fn tekst_zapytania(wiadomosci: &[Value], linki_json: Option<&[Value]>) -> Result<String, Blad> {
+pub(crate) fn tekst_zapytania(wiadomosci: &[Value], linki_json: Option<&[Value]>) -> Result<String, Blad> {
     let mut czesci: Vec<String> = Vec::new();
     for m in wiadomosci {
         let tekst = str_or_empty(pobierz(m, "tekst")?);
@@ -1713,7 +1713,7 @@ fn wycinek_do<T: Clone>(v: &[T], koniec: i64) -> Vec<T> {
 }
 
 /// `_ostatnie`: ścieżki notatek i tematów z ostatnich `powtorka_tur` linii dziennika (bez sekcji `#`).
-pub fn ostatnie(cfg: &Konfig) -> Result<HashSet<String>, Blad> {
+pub(crate) fn ostatnie(cfg: &Konfig) -> Result<HashSet<String>, Blad> {
     if cfg.powtorka_tur == 0 {
         return Ok(HashSet::new());
     }
@@ -1756,7 +1756,7 @@ pub fn ostatnie(cfg: &Konfig) -> Result<HashSet<String>, Blad> {
 }
 
 /// `blok`: `<memory-context>` z głównym tematem, notatkami, linkami tej wiadomości i linkami czekającymi.
-pub fn blok(temat: &str, notatki: &[String], linki: &[Value], czekajace: &[Value]) -> Result<String, Blad> {
+pub(crate) fn blok(temat: &str, notatki: &[String], linki: &[Value], czekajace: &[Value]) -> Result<String, Blad> {
     let mut czesci: Vec<String> = Vec::new();
     if !temat.is_empty() {
         czesci.push(temat.to_owned());
@@ -1813,7 +1813,7 @@ pub fn blok(temat: &str, notatki: &[String], linki: &[Value], czekajace: &[Value
 }
 
 /// `notatki_bloku`: ścieżki notatek z linii bloku `<memory-context>` (po nich data albo opis, nie werdykt linku).
-pub fn notatki_bloku(tekst: &str) -> Vec<String> {
+pub(crate) fn notatki_bloku(tekst: &str) -> Vec<String> {
     tekst
         .lines()
         .filter_map(|l| l.strip_prefix("- `")?.split_once('`'))
@@ -1824,7 +1824,7 @@ pub fn notatki_bloku(tekst: &str) -> Vec<String> {
 
 /// `_dziennik`: dopisanie wpisu do dziennika (z obcięciem do ostatnich 2000 linii ponad `DZIENNIK_MAX_B`); błędy
 /// zapisu są połykane jak w Pythonie.
-pub fn dziennik(cfg: &Konfig, wpis: &Value) {
+pub(crate) fn dziennik(cfg: &Konfig, wpis: &Value) {
     let p = zlacz_pathlib(&cfg.stan, Path::new(DZIENNIK));
     if p.exists() {
         let Ok(meta) = fs::metadata(&p) else {
@@ -1861,7 +1861,7 @@ pub fn dziennik(cfg: &Konfig, wpis: &Value) {
 }
 
 /// `skarbiec`: skarbiec wiedza.py nad katalogiem sesji z filtrem `pomin`.
-pub fn skarbiec<W: Wiedza>(w: &W, cfg: &Konfig) -> Result<W::Skarbiec, W::Blad> {
+pub(crate) fn skarbiec<W: Wiedza>(w: &W, cfg: &Konfig) -> Result<W::Skarbiec, W::Blad> {
     w.wczytaj_wiedze()?;
     fs::create_dir_all(&cfg.stan).map_err(|e| W::Blad::from(Blad::systemu(e, &cfg.stan)))?;
     w.nowy_skarbiec(&cfg.katalog, &cfg.stan, &cfg.pomin)
@@ -1964,7 +1964,7 @@ fn ranking_zewnetrzny_ogolne<E: From<Blad>>(
 }
 
 /// `_ranking_zewnetrzny`: drugi ranking bazy (program z argumentami pytania, JSON `{"results": [{"path"}]}`).
-pub fn ranking_zewnetrzny<E: From<Blad>>(
+pub(crate) fn ranking_zewnetrzny<E: From<Blad>>(
     cfg: &Konfig,
     q: &str,
     wynik: &mut Vec<String>,
@@ -1975,7 +1975,7 @@ pub fn ranking_zewnetrzny<E: From<Blad>>(
 
 /// Czego szukamy przed turą.
 #[derive(Debug, Clone, Copy)]
-pub struct Pytanie<'a> {
+pub(crate) struct Pytanie<'a> {
     pub tekst: &'a str,
     pub poprzednie: &'a [String],
     /// Notatki wybrane, gdy właściciel pisał tę wiadomość.
@@ -1984,7 +1984,7 @@ pub struct Pytanie<'a> {
 
 /// `szukaj`: notatki do pytania (silnik Jarva i drugi ranking bazy, łączone RRF; wybór ze szkicu, pierwszeństwo
 /// i statusy), ile pierwszych idzie z opisem, i główny temat.
-pub fn szukaj<W: Wiedza>(
+pub(crate) fn szukaj<W: Wiedza>(
     w: &W,
     cfg: &Konfig,
     ix: &mut W::Indeks,
@@ -2332,7 +2332,7 @@ pub fn odswiez_po_turze<W: Wiedza>(
 }
 
 /// `graf`: graf Mózgu z indeksu z `opis` ze streszczenia i `hub` dla typ `hub`.
-pub fn graf<W: Wiedza>(w: &W, ix: &mut W::Indeks) -> Result<Value, W::Blad> {
+pub(crate) fn graf<W: Wiedza>(w: &W, ix: &mut W::Indeks) -> Result<Value, W::Blad> {
     let g = w.graf(ix)?;
     let opisy = w.streszczenia(ix)?;
     match g {
@@ -2366,7 +2366,7 @@ pub fn graf<W: Wiedza>(w: &W, ix: &mut W::Indeks) -> Result<Value, W::Blad> {
 }
 
 /// `zapisz_graf`: zapis grafu do `cfg.graf`, gdy treść się zmieniła; `true` = zapisano.
-pub fn zapisz_graf<W: Wiedza>(w: &W, cfg: &Konfig, ix: &mut W::Indeks) -> Result<bool, W::Blad> {
+pub(crate) fn zapisz_graf<W: Wiedza>(w: &W, cfg: &Konfig, ix: &mut W::Indeks) -> Result<bool, W::Blad> {
     let g = graf(w, ix)?;
     let tekst = dumps(&g, false, true, None);
     let Some(cel) = cfg.graf.as_deref() else {
@@ -2427,7 +2427,7 @@ fn skrot_zasobu(linia: &str) -> String {
 }
 
 /// `_arsenal`: spis zasobów floty z sekcji `## Zasoby`; szczegóły sesja czyta z pliku.
-pub fn arsenal<W: Wiedza>(w: &W, plik: Option<&Path>) -> Result<String, W::Blad> {
+pub(crate) fn arsenal<W: Wiedza>(w: &W, plik: Option<&Path>) -> Result<String, W::Blad> {
     let Some(p) = plik else {
         return Ok(String::new());
     };
@@ -2448,7 +2448,7 @@ pub fn arsenal<W: Wiedza>(w: &W, plik: Option<&Path>) -> Result<String, W::Blad>
 }
 
 /// `zloz_tozsamosc`: (stała część promptu, notatka mapy).
-pub fn zloz_tozsamosc<W: Wiedza>(w: &W, t: &Value) -> Result<(String, String), W::Blad> {
+pub(crate) fn zloz_tozsamosc<W: Wiedza>(w: &W, t: &Value) -> Result<(String, String), W::Blad> {
     w.wczytaj_mape()?;
     let soul = sciezka(pobierz(t, "soul")?, None)?;
     let zasady = sciezka(pobierz(t, "zasady")?, None)?;
@@ -2511,7 +2511,7 @@ pub fn zloz_tozsamosc<W: Wiedza>(w: &W, t: &Value) -> Result<(String, String), W
 }
 
 /// `_notatka_mapy`: ścieżka notatki mapy w katalogu wiedzy.
-pub fn notatka_mapy_cel(t: &Value, cfg: Option<&Konfig>) -> Result<Option<PathBuf>, Blad> {
+pub(crate) fn notatka_mapy_cel(t: &Value, cfg: Option<&Konfig>) -> Result<Option<PathBuf>, Blad> {
     let Some(cfg) = cfg else {
         return Ok(None);
     };

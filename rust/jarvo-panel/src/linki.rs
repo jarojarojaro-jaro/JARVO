@@ -37,7 +37,7 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_perc
 use regex::Regex;
 use serde_json::{Map, Value};
 
-pub const PARAMETRY: &str = "parametry.json";
+pub(crate) const PARAMETRY: &str = "parametry.json";
 const MAKS_POL: usize = 40;
 const MAKS_TEKST: usize = 400;
 const TYPY: [&str; 6] = ["liczba", "kolor", "tekst", "przelacznik", "wybor", "krzywa"];

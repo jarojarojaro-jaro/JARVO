@@ -30,33 +30,33 @@ use jarvo_fundament::sciezki::{LINUX, MACOS, Uklad, WINDOWS};
 use jarvo_fundament::system;
 
 /// EX_TEMPFAIL: brama (i panel przy zajętym porcie) prosi o restart.
-pub const KOD_RESTART: i32 = 75;
+pub(crate) const KOD_RESTART: i32 = 75;
 /// EX_CONFIG: błąd konfiguracji, ponowienie nic nie zmieni.
-pub const KOD_POSTOJ: i32 = 78;
-pub const PORT_PANELU: i64 = 9119;
-pub const WERSJA_STANU: i64 = 1;
-pub const LIMIT_STOPU_BRAMY: f64 = 70.0;
-pub const LIMIT_STOPU_PANELU: f64 = 30.0;
-pub const LIMIT_STOPU_POMOCNIKA: f64 = 10.0;
-pub const POMOCNIK: &str = "aktualizacje";
-pub const WEKTORY: &str = "wektory";
-pub const MODEL_WEKTOROW: &str = "e5-small";
-pub const LIMIT_STOPU_WEKTOROW: f64 = 10.0;
-pub const KOMPUTER: &str = "komputer";
-pub const LIMIT_STOPU_KOMPUTERA: f64 = 30.0;
+pub(crate) const KOD_POSTOJ: i32 = 78;
+pub(crate) const PORT_PANELU: i64 = 9119;
+pub(crate) const WERSJA_STANU: i64 = 1;
+pub(crate) const LIMIT_STOPU_BRAMY: f64 = 70.0;
+pub(crate) const LIMIT_STOPU_PANELU: f64 = 30.0;
+pub(crate) const LIMIT_STOPU_POMOCNIKA: f64 = 10.0;
+pub(crate) const POMOCNIK: &str = "aktualizacje";
+pub(crate) const WEKTORY: &str = "wektory";
+pub(crate) const MODEL_WEKTOROW: &str = "e5-small";
+pub(crate) const LIMIT_STOPU_WEKTOROW: f64 = 10.0;
+pub(crate) const KOMPUTER: &str = "komputer";
+pub(crate) const LIMIT_STOPU_KOMPUTERA: f64 = 30.0;
 pub const LLAMA: &str = "llama";
-pub const LIMIT_STOPU_LLAMA: f64 = 20.0;
-pub const WATKI_WEKTOROW: &str = "2";
+pub(crate) const LIMIT_STOPU_LLAMA: f64 = 20.0;
+pub(crate) const WATKI_WEKTOROW: &str = "2";
 pub const CZAS_ZATRZYMANIA: f64 = LIMIT_STOPU_BRAMY + 40.0;
-pub const ZNACZNIK_ZATRZYMANIA: &str = "zatrzymany.json";
+pub(crate) const ZNACZNIK_ZATRZYMANIA: &str = "zatrzymany.json";
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 pub const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-pub const MAKS_GNIAZDA: usize = 100;
-pub const MAKS_WIADOMOSCI: usize = 1 << 20;
-pub const LIMIT_ROZMOWY: f64 = 10.0;
+pub(crate) const MAKS_GNIAZDA: usize = 100;
+pub(crate) const MAKS_WIADOMOSCI: usize = 1 << 20;
+pub(crate) const LIMIT_ROZMOWY: f64 = 10.0;
 pub const TAKT_KANALU: f64 = 0.5;
-pub const ADRES_LAMY: &str = "http://127.0.0.1:8080/v1";
+pub(crate) const ADRES_LAMY: &str = "http://127.0.0.1:8080/v1";
 /// Funkcja logu (w wiązaniu: wywołanie Pythona).
 pub type FunkcjaLogu = Arc<dyn Fn(&str) + Send + Sync>;
 /// Zewnętrzny log nadzorcy (opcjonalny).
@@ -97,7 +97,7 @@ pub fn blad_nadzorcy(tekst: impl Into<String>) -> Blad {
 }
 
 /// Inny nadzorca trzyma już blokadę tego korzenia Jarva.
-pub fn blad_juz_dziala(tekst: impl Into<String>) -> Blad {
+pub(crate) fn blad_juz_dziala(tekst: impl Into<String>) -> Blad {
     Blad::komunikat(Rodzaj::NadzorcaJuzDziala, tekst)
 }
 
@@ -107,7 +107,7 @@ pub fn blad_nie_dziala(tekst: impl Into<String>) -> Blad {
 }
 
 /// Flota jest trwale zatrzymana (`<stan>/zatrzymany.json`): nadzorca nie startuje usług.
-pub fn blad_zatrzymany(tekst: impl Into<String>) -> Blad {
+pub(crate) fn blad_zatrzymany(tekst: impl Into<String>) -> Blad {
     Blad::komunikat(Rodzaj::NadzorcaZatrzymany, tekst)
 }
 
@@ -124,7 +124,7 @@ pub fn tekst_bledu(blad: &Blad) -> String {
 }
 
 /// Czy błąd oznacza przerwanie sygnałem Pythona.
-pub fn jest_przerwanie(blad: &Blad) -> bool {
+pub(crate) fn jest_przerwanie(blad: &Blad) -> bool {
     matches!(
         blad,
         Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted
@@ -209,13 +209,13 @@ pub fn czas_lokalny_w(epoch: i64, format: &str) -> String {
 }
 
 /// `_iso(t)`: czas epoki jako ISO 8601 w UTC z sekundami albo None.
-pub fn iso(t: Option<f64>) -> Option<String> {
+pub(crate) fn iso(t: Option<f64>) -> Option<String> {
     chrono::DateTime::from_timestamp(t?.floor() as i64, 0)
         .map(|c| c.to_rfc3339_opts(chrono::SecondsFormat::Secs, false))
 }
 
 /// `_kod_tekst(kod)`: kod wyjścia procesu z sygnałem albo szesnastkowo powyżej 65535.
-pub fn kod_tekst(kod: i32) -> String {
+pub(crate) fn kod_tekst(kod: i32) -> String {
     if kod < 0 {
         return format!("{kod} (sygnał {})", -kod);
     }
@@ -226,7 +226,7 @@ pub fn kod_tekst(kod: i32) -> String {
 }
 
 /// `_bez_sekretow`: tokeny, klucze i długie ciągi w tekście zamienione na wielokropek.
-pub fn bez_sekretow(tekst: &str) -> String {
+pub(crate) fn bez_sekretow(tekst: &str) -> String {
     let znaki: Vec<char> = tekst.chars().collect();
     let slowo = |z: char| z.is_alphanumeric() || z == '_';
     let dozwolony = |z: char| z.is_ascii_alphanumeric() || z == '_' || z == '-';
@@ -292,7 +292,7 @@ pub fn bez_sekretow(tekst: &str) -> String {
 }
 
 /// `_skrot(sciezka)`: 16 znaków sha256 znormalizowanej, rozwiązanej ścieżki.
-pub fn skrot(sciezka: &Path) -> String {
+pub(crate) fn skrot(sciezka: &Path) -> String {
     let rozwinieta = system::rozwin_dom_os(sciezka.as_os_str());
     let pelna = system::realpath(&rozwinieta).unwrap_or_else(|_| system::pathlib(&rozwinieta));
     let norm = system::normcase(pelna.as_os_str());
@@ -308,12 +308,12 @@ pub fn skrot(sciezka: &Path) -> String {
 }
 
 /// 16 znaków sha256 znormalizowanej, rozwiązanej ścieżki.
-pub fn skrot_sciezki(sciezka: &Path) -> String {
+pub(crate) fn skrot_sciezki(sciezka: &Path) -> String {
     skrot(sciezka)
 }
 
 /// `potok_bramy(dane)`: nazwa potoku sterującego bramy Hermesa.
-pub fn potok_bramy(dane: &Path) -> String {
+pub(crate) fn potok_bramy(dane: &Path) -> String {
     format!("\\\\.\\pipe\\hermes-gateway-{}", skrot(dane))
 }
 
@@ -342,7 +342,7 @@ fn katalog_tymczasowy() -> PathBuf {
 }
 
 /// `adres_kanalu(u)`: (adres, rodzina) kanału nadzorcy.
-pub fn adres_kanalu(u: &Uklad) -> (String, String) {
+pub(crate) fn adres_kanalu(u: &Uklad) -> (String, String) {
     let s = skrot(&u.root);
     if WINDOWS {
         return (format!("\\\\.\\pipe\\jarvo-nadzorca-{s}"), "AF_PIPE".to_owned());
@@ -401,7 +401,7 @@ fn przygotuj_gniazdo(sciezka: &Path) -> Result<(), Blad> {
 
 /// SID bieżącego użytkownika jako tekst `S-1-5-...` (tylko Windows).
 #[cfg(windows)]
-pub fn sid_uzytkownika() -> Option<String> {
+pub(crate) fn sid_uzytkownika() -> Option<String> {
     use std::ffi::c_void;
     use std::ptr;
     use windows_sys::Win32::Foundation::{CloseHandle, LocalFree};
@@ -585,7 +585,7 @@ pub mod potoki {
                 .ok_or_else(|| BladPol::Ose("handle is closed".to_owned()))
         }
 
-        pub fn send_bytes(&self, dane: &[u8]) -> Result<(), BladPol> {
+        pub(crate) fn send_bytes(&self, dane: &[u8]) -> Result<(), BladPol> {
             let handle = self.raw()?;
             let len = u32::try_from(dane.len()).map_err(|_| BladPol::Ose("message too large".to_owned()))?;
             let mut op = Operacja::nowa().map_err(|e| BladPol::Ose(e.to_string()))?;
@@ -602,7 +602,7 @@ pub mod potoki {
             Ok(())
         }
 
-        pub fn recv_bytes(&self, maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
+        pub(crate) fn recv_bytes(&self, maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
             let handle = self.raw()?;
             // W trybie komunikatów interesuje nas rozmiar jednego komunikatu, nie całej kolejki.
             let mut bufor = Vec::new();
@@ -647,7 +647,7 @@ pub mod potoki {
             }
         }
 
-        pub fn poll(&self, timeout: f64) -> Result<bool, BladPol> {
+        pub(crate) fn poll(&self, timeout: f64) -> Result<bool, BladPol> {
             let handle = self.raw()?;
             let koniec = Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
             loop {
@@ -674,7 +674,7 @@ pub mod potoki {
             }
         }
 
-        pub fn close(&self) -> Result<(), BladPol> {
+        pub(crate) fn close(&self) -> Result<(), BladPol> {
             let uchwyt = self.handle.lock().unwrap_or_else(|e| e.into_inner()).take();
             if let Some(uchwyt) = uchwyt {
                 let raw = uchwyt.as_raw_handle();
@@ -914,7 +914,7 @@ pub mod potoki {
 }
 
 /// `_ZLimitem`: połączenie z terminem (deadline w sekundach monotonicznych).
-pub struct ZLimitem {
+pub(crate) struct ZLimitem {
     c: Box<dyn Polaczenie>,
     koniec: Instant,
 }
@@ -926,15 +926,15 @@ impl std::fmt::Debug for ZLimitem {
 }
 
 impl ZLimitem {
-    pub fn nowy(c: Box<dyn Polaczenie>, koniec: Instant) -> Self {
+    pub(crate) fn nowy(c: Box<dyn Polaczenie>, koniec: Instant) -> Self {
         ZLimitem { c, koniec }
     }
 
-    pub fn send_bytes(&self, dane: &[u8]) -> Result<(), BladPol> {
+    pub(crate) fn send_bytes(&self, dane: &[u8]) -> Result<(), BladPol> {
         self.c.send_bytes(dane)
     }
 
-    pub fn recv_bytes(&self, maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
+    pub(crate) fn recv_bytes(&self, maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
         let pozostalo = self.koniec.saturating_duration_since(Instant::now()).as_secs_f64();
         if !self.c.poll(pozostalo)? {
             return Err(BladPol::Timeout);
@@ -942,7 +942,7 @@ impl ZLimitem {
         self.c.recv_bytes(maks)
     }
 
-    pub fn close(&self) {
+    pub(crate) fn close(&self) {
         let _ = self.c.close();
     }
 }
@@ -960,7 +960,7 @@ pub enum BladPol {
 
 impl BladPol {
     /// Nazwa wyjątku Pythona dla komunikatu "dopiero startuje".
-    pub fn nazwa(&self) -> String {
+    pub(crate) fn nazwa(&self) -> String {
         match self {
             BladPol::Timeout => "TimeoutError".to_owned(),
             BladPol::Uwierzytelnienie => "AuthenticationError".to_owned(),
@@ -1039,7 +1039,7 @@ fn losowe_40(z: &dyn KanalZaleznosci) -> Result<Vec<u8>, Blad> {
 }
 
 /// Strona serwera: wysyła wyzwanie i sprawdza odpowiedź klienta.
-pub fn deliver_challenge(z: &ZLimitem, klucz: &[u8], zal: &dyn KanalZaleznosci) -> Result<(), BladPol> {
+pub(crate) fn deliver_challenge(z: &ZLimitem, klucz: &[u8], zal: &dyn KanalZaleznosci) -> Result<(), BladPol> {
     let mut losowe = match losowe_40(zal) {
         Ok(l) => l,
         Err(_) => return Err(BladPol::Inny("Błąd".to_owned())),
@@ -1063,7 +1063,7 @@ pub fn deliver_challenge(z: &ZLimitem, klucz: &[u8], zal: &dyn KanalZaleznosci) 
 }
 
 /// Strona klienta: odpowiada na wyzwanie serwera i sprawdza odpowiedź.
-pub fn answer_challenge(z: &ZLimitem, klucz: &[u8]) -> Result<(), BladPol> {
+pub(crate) fn answer_challenge(z: &ZLimitem, klucz: &[u8]) -> Result<(), BladPol> {
     let message = z.recv_bytes(Some(256))?;
     if !message.starts_with(CHALLENGE) {
         return Err(BladPol::Uwierzytelnienie);
@@ -1123,7 +1123,7 @@ fn zamien_plik(stara: &Path, nowa: &Path) -> io::Result<()> {
 
 /// Otwiera plik logu tylko do dopisywania: POSIX 0600 i O_APPEND, Windows `FILE_APPEND_DATA` z
 /// `FILE_SHARE_READ | WRITE | DELETE` (rotacja i podgląd działają, gdy usługa pisze).
-pub fn otworz_plik_logu(sciezka: &Path) -> Result<fs::File, Blad> {
+pub(crate) fn otworz_plik_logu(sciezka: &Path) -> Result<fs::File, Blad> {
     if let Some(katalog) = sciezka.parent()
         && !katalog.as_os_str().is_empty()
     {
@@ -1262,34 +1262,34 @@ pub trait Procesy: Send + Sync {
 
 /// `Zdarzenie`: znacznik z warunkiem (threading.Event).
 #[derive(Debug, Default)]
-pub struct Zdarzenie {
+pub(crate) struct Zdarzenie {
     stan: Mutex<bool>,
     cv: Condvar,
 }
 
 impl Zdarzenie {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Zdarzenie::default()
     }
 }
 
 impl Zdarzenie {
-    pub fn set(&self) {
+    pub(crate) fn set(&self) {
         let mut s = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         *s = true;
         self.cv.notify_all();
     }
 
-    pub fn clear(&self) {
+    pub(crate) fn clear(&self) {
         let mut s = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         *s = false;
     }
 
-    pub fn is_set(&self) -> bool {
+    pub(crate) fn is_set(&self) -> bool {
         *self.stan.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn wait(&self, timeout: Option<Duration>) -> bool {
+    pub(crate) fn wait(&self, timeout: Option<Duration>) -> bool {
         let s = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         if *s {
             return true;
@@ -1306,7 +1306,7 @@ impl Zdarzenie {
         }
     }
 
-    pub fn wait_przerwanie(&self, timeout: Duration, przerwanie: &dyn Przerwanie) -> Result<bool, Blad> {
+    pub(crate) fn wait_przerwanie(&self, timeout: Duration, przerwanie: &dyn Przerwanie) -> Result<bool, Blad> {
         let koniec = Instant::now() + timeout;
         loop {
             sprawdz(przerwanie)?;
@@ -1323,7 +1323,7 @@ impl Zdarzenie {
 }
 
 /// `_Kanal`: wątek kanału sterowania.
-pub struct KanalCore {
+pub(crate) struct KanalCore {
     pub adres: String,
     pub rodzina: String,
     plik_klucza: PathBuf,
@@ -1349,7 +1349,7 @@ impl std::fmt::Debug for KanalCore {
 
 impl KanalCore {
     #[allow(clippy::too_many_arguments)]
-    pub fn nowy(
+    pub(crate) fn nowy(
         adres: String,
         rodzina: String,
         plik_klucza: PathBuf,
@@ -1374,7 +1374,7 @@ impl KanalCore {
         })
     }
 
-    pub fn start(self: &Arc<Self>) -> Result<(), Blad> {
+    pub(crate) fn start(self: &Arc<Self>) -> Result<(), Blad> {
         let klucz = self.zaleznosci.losowe_bajty(32)?;
         *self.klucz.lock().unwrap_or_else(|e| e.into_inner()) = klucz.clone();
         przenosne::zapisz_atomowo(&self.plik_klucza, &klucz, Some(0o600), 20)?;
@@ -1461,7 +1461,7 @@ impl KanalCore {
         z.close();
     }
 
-    pub fn zamknij(&self, przerwanie: &dyn Przerwanie) -> Result<(), Blad> {
+    pub(crate) fn zamknij(&self, przerwanie: &dyn Przerwanie) -> Result<(), Blad> {
         self.koniec.set();
         for _ in 0..3 {
             let zywy = self
@@ -1546,7 +1546,7 @@ pub struct Klient {
 }
 
 impl Klient {
-    pub fn nowy(u: Uklad, limit: f64) -> Self {
+    pub(crate) fn nowy(u: Uklad, limit: f64) -> Self {
         let (adres, rodzina) = adres_kanalu(&u);
         Klient {
             u,
@@ -1556,7 +1556,7 @@ impl Klient {
         }
     }
 
-    pub fn klucz(&self) -> Result<Vec<u8>, Blad> {
+    pub(crate) fn klucz(&self) -> Result<Vec<u8>, Blad> {
         let plik = self.u.stan.join("nadzorca.klucz");
         fs::read(&plik).map_err(|_| {
             blad_nie_dziala(format!(
@@ -1579,7 +1579,7 @@ impl Klient {
         }
     }
 
-    pub fn zapytaj(&self, zadanie: Value, z: &dyn KanalZaleznosci, przerwanie: &dyn Przerwanie) -> Result<Value, Blad> {
+    pub(crate) fn zapytaj(&self, zadanie: Value, z: &dyn KanalZaleznosci, przerwanie: &dyn Przerwanie) -> Result<Value, Blad> {
         let klucz = self.klucz()?;
         let koniec = Instant::now() + Duration::from_secs_f64(self.limit);
         let polaczenie = z
@@ -1663,7 +1663,7 @@ pub fn polacz_klient(u: Uklad, limit: f64) -> Result<Klient, Blad> {
 
 /// Wynik odcisku z libproc na macOS.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikOdcisk {
+pub(crate) enum WynikOdcisk {
     Napis(String),
     Brak,
     Niedostepne,
@@ -1673,18 +1673,18 @@ pub enum WynikOdcisk {
 mod win_proc {
     use std::ffi::c_void;
 
-    pub type Handle = *mut c_void;
-    pub const INVALID_HANDLE: Handle = usize::MAX as Handle;
+    pub(crate) type Handle = *mut c_void;
+    pub(crate) const INVALID_HANDLE: Handle = usize::MAX as Handle;
 
     #[repr(C)]
     #[derive(Clone, Copy)]
-    pub struct Filetime {
+    pub(crate) struct Filetime {
         pub low: u32,
         pub high: u32,
     }
 
     #[repr(C)]
-    pub struct ProcessEntry32W {
+    pub(crate) struct ProcessEntry32W {
         pub size: u32,
         pub usage: u32,
         pub process_id: u32,
@@ -1716,7 +1716,7 @@ mod win_proc {
         pub fn CloseHandle(h: Handle) -> i32;
     }
 
-    pub fn nazwa_z_szerokiej(s: &[u16]) -> String {
+    pub(crate) fn nazwa_z_szerokiej(s: &[u16]) -> String {
         let koniec = s.iter().position(|&z| z == 0).unwrap_or(s.len());
         String::from_utf16_lossy(&s[..koniec])
     }
@@ -1828,7 +1828,7 @@ fn info_bsd(pid: i64) -> Option<libc::proc_bsdinfo> {
 }
 
 /// macOS: czas startu z jądra (libproc), niezależny od locale i strefy.
-pub fn odcisk_bsd(pid: i64) -> WynikOdcisk {
+pub(crate) fn odcisk_bsd(pid: i64) -> WynikOdcisk {
     #[cfg(target_os = "macos")]
     {
         static DOSTEPNE: std::sync::LazyLock<bool> =
@@ -1852,7 +1852,7 @@ pub fn odcisk_bsd(pid: i64) -> WynikOdcisk {
 }
 
 /// Odcisk z `ps` w locale C i strefie UTC (macOS bez libproc).
-pub fn odcisk_ps(pid: i64) -> Option<String> {
+pub(crate) fn odcisk_ps(pid: i64) -> Option<String> {
     let ps = if Path::new("/bin/ps").exists() { "/bin/ps" } else { "ps" };
     let mut polecenie = Command::new(ps);
     polecenie
@@ -1875,7 +1875,7 @@ pub fn odcisk_ps(pid: i64) -> Option<String> {
 }
 
 /// Nazwa programu procesu (Windows: plik .exe, Linux: comm, macOS: nazwa z jądra) albo None.
-pub fn nazwa_procesu(pid: i64) -> Option<String> {
+pub(crate) fn nazwa_procesu(pid: i64) -> Option<String> {
     if WINDOWS {
         #[cfg(windows)]
         {
@@ -1921,7 +1921,7 @@ pub fn nazwa_procesu(pid: i64) -> Option<String> {
 }
 
 /// Bezpośrednie dzieci procesu na Windows jako (pid, odcisk), bez conhost.exe i starszych od rodzica.
-pub fn dzieci(pid: i64) -> Vec<(i64, String)> {
+pub(crate) fn dzieci(pid: i64) -> Vec<(i64, String)> {
     if !WINDOWS {
         return Vec::new();
     }
@@ -2006,7 +2006,7 @@ pub fn zabij_pid(pid: i64, odcisk: Option<&str>) -> bool {
 }
 
 /// Prośba o zakończenie: POSIX SIGTERM, Windows Ctrl+Break do grupy procesów.
-pub fn lagodnie(pid: i64) -> bool {
+pub(crate) fn lagodnie(pid: i64) -> bool {
     if !WINDOWS {
         #[cfg(unix)]
         {
@@ -2039,7 +2039,7 @@ pub fn lagodnie(pid: i64) -> bool {
 }
 
 /// Czy argv[0] usługi jest launcher em (Windows: `Scripts\\python.exe` venvu).
-pub fn czy_launcher(usluga: &Usluga) -> bool {
+pub(crate) fn czy_launcher(usluga: &Usluga) -> bool {
     if !WINDOWS {
         return false;
     }
@@ -2205,7 +2205,7 @@ fn pid_portu_macos(port: i64) -> (Option<i64>, Option<String>) {
 }
 
 /// Kto słucha na 127.0.0.1:<port>: (PID, nazwa), (None, None), gdy port zajęty bez właściciela, albo None.
-pub fn wlasciciel_portu(port: i64) -> Option<(Option<i64>, Option<String>)> {
+pub(crate) fn wlasciciel_portu(port: i64) -> Option<(Option<i64>, Option<String>)> {
     let adres = SocketAddr::from(([127, 0, 0, 1], port as u16));
     let Ok(_polaczenie) = TcpStream::connect_timeout(&adres, Duration::from_secs(1)) else {
         return None;
@@ -2225,7 +2225,7 @@ pub fn wlasciciel_portu(port: i64) -> Option<(Option<i64>, Option<String>)> {
 }
 
 /// Opis właściciela portu do komunikatu kodu 75.
-pub fn opis_wlasciciela(pid: Option<i64>, nazwa: Option<&str>) -> String {
+pub(crate) fn opis_wlasciciela(pid: Option<i64>, nazwa: Option<&str>) -> String {
     let Some(pid) = pid else {
         return "system nie podał, który".to_owned();
     };
@@ -2371,17 +2371,17 @@ fn http_get(
 }
 
 /// GET `adres` (pętla zwrotna, bez proxy systemu) zwraca 200.
-pub fn http_gotowa_z(adres: &str, limit: f64, przerwanie: &dyn Przerwanie) -> Result<bool, Blad> {
+pub(crate) fn http_gotowa_z(adres: &str, limit: f64, przerwanie: &dyn Przerwanie) -> Result<bool, Blad> {
     Ok(matches!(http_get(adres, limit, przerwanie, false)?, Some((200, _))))
 }
 
 /// GET `adres` zwraca 200.
-pub fn http_gotowa(adres: &str, limit: f64) -> bool {
+pub(crate) fn http_gotowa(adres: &str, limit: f64) -> bool {
     http_gotowa_z(adres, limit, &BezPrzerwania).unwrap_or(false)
 }
 
 /// `_ta_sama_sciezka`: porównanie po normcase, expanduser i realpath.
-pub fn ta_sama_sciezka(a: &str, b: &str) -> bool {
+pub(crate) fn ta_sama_sciezka(a: &str, b: &str) -> bool {
     let pelna = |s: &str| -> Option<String> {
         let rozwinieta = system::rozwin_dom_os(std::ffi::OsStr::new(s));
         let p = system::pathlib(&rozwinieta);
@@ -2395,7 +2395,7 @@ pub fn ta_sama_sciezka(a: &str, b: &str) -> bool {
 }
 
 /// Panel TEGO HERMES_HOME odpowiada: 200 i `hermes_home` wskazuje `dane` albo `auth_required`.
-pub fn panel_gotowy_z(adres: &str, dane: &Path, limit: f64, przerwanie: &dyn Przerwanie) -> Result<bool, Blad> {
+pub(crate) fn panel_gotowy_z(adres: &str, dane: &Path, limit: f64, przerwanie: &dyn Przerwanie) -> Result<bool, Blad> {
     let Some((kod, cialo)) = http_get(adres, limit, przerwanie, true)? else {
         return Ok(false);
     };
@@ -2417,7 +2417,7 @@ pub fn panel_gotowy_z(adres: &str, dane: &Path, limit: f64, przerwanie: &dyn Prz
 }
 
 /// Panel TEGO HERMES_HOME odpowiada.
-pub fn panel_gotowy(adres: &str, dane: &Path, limit: f64) -> bool {
+pub(crate) fn panel_gotowy(adres: &str, dane: &Path, limit: f64) -> bool {
     panel_gotowy_z(adres, dane, limit, &BezPrzerwania).unwrap_or(false)
 }
 
@@ -2470,7 +2470,7 @@ where
 }
 
 /// Jedno pytanie do kanału sterującego bramy; None, gdy brama nie odpowiada.
-pub fn zapytaj_brame_z(
+pub(crate) fn zapytaj_brame_z(
     dane: &Path,
     polecenie: &str,
     limit: f64,
@@ -2573,12 +2573,12 @@ fn potok_bramy_sciezka(dane: &Path) -> String {
 }
 
 /// Jedno pytanie do kanału sterującego bramy.
-pub fn zapytaj_brame(dane: &Path, polecenie: &str, limit: f64) -> Option<Value> {
+pub(crate) fn zapytaj_brame(dane: &Path, polecenie: &str, limit: f64) -> Option<Value> {
     zapytaj_brame_z(dane, polecenie, limit, &BezPrzerwania).unwrap_or(None)
 }
 
 /// Port API bramy z `<dane>/.env` albo None bez klucza API.
-pub fn port_api_bramy(dane: &Path) -> Option<i64> {
+pub(crate) fn port_api_bramy(dane: &Path) -> Option<i64> {
     api_bramy(dane).map(|(port, _)| port)
 }
 
@@ -2606,7 +2606,7 @@ pub fn api_bramy(dane: &Path) -> Option<(i64, String)> {
 }
 
 /// Brama tego HERMES_HOME odpowiada na `identify`, a z włączonym API także na `/health`.
-pub fn brama_gotowa_z(dane: &Path, przerwanie: &dyn Przerwanie) -> Result<bool, Blad> {
+pub(crate) fn brama_gotowa_z(dane: &Path, przerwanie: &dyn Przerwanie) -> Result<bool, Blad> {
     if zapytaj_brame_z(dane, "identify", 2.0, przerwanie)?.is_none() {
         return Ok(false);
     }
@@ -2622,7 +2622,7 @@ pub fn brama_gotowa(dane: &Path) -> bool {
 }
 
 /// `_powod_bramy`: powód zatrzymania z gateway_state.json bez tokenów.
-pub fn powod_bramy(dane: &Path) -> Option<String> {
+pub(crate) fn powod_bramy(dane: &Path) -> Option<String> {
     let dane_json = wczytaj_json(&dane.join("gateway_state.json"));
     let powod = dane_json.get("exit_reason").filter(|v| prawdziwa(v));
     powod.map(|v| {
@@ -2801,12 +2801,12 @@ pub struct ZmianaLamy {
     pub kv: String,
 }
 
-pub type FGotowa = Arc<dyn Fn() -> Result<bool, String> + Send + Sync>;
-pub type FPrzedStopem = Arc<dyn Fn(Vec<i64>) -> Result<(), String> + Send + Sync>;
-pub type FPowodPostoju = Arc<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
-pub type FWlaczona = Arc<dyn Fn() -> Result<bool, String> + Send + Sync>;
-pub type FPrzygotuj = Arc<dyn Fn() -> Result<Przygotowanie, String> + Send + Sync>;
-pub type FSamonaprawa = Arc<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
+pub(crate) type FGotowa = Arc<dyn Fn() -> Result<bool, String> + Send + Sync>;
+pub(crate) type FPrzedStopem = Arc<dyn Fn(Vec<i64>) -> Result<(), String> + Send + Sync>;
+pub(crate) type FPowodPostoju = Arc<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
+pub(crate) type FWlaczona = Arc<dyn Fn() -> Result<bool, String> + Send + Sync>;
+pub(crate) type FPrzygotuj = Arc<dyn Fn() -> Result<Przygotowanie, String> + Send + Sync>;
+pub(crate) type FSamonaprawa = Arc<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
 
 /// Proces pod nadzorem.
 #[derive(Clone)]
@@ -2845,7 +2845,7 @@ impl std::fmt::Debug for Usluga {
 
 impl Usluga {
     /// Pusta usługa z nazwą i argv.
-    pub fn nowa(nazwa: impl Into<String>, argv: Vec<String>) -> Self {
+    pub(crate) fn nowa(nazwa: impl Into<String>, argv: Vec<String>) -> Self {
         Usluga {
             nazwa: nazwa.into(),
             argv,
@@ -2951,7 +2951,7 @@ fn ustaw_zmienna(pary: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
 }
 
 /// `_port_panelu(env)`.
-pub fn port_panelu(env: &[(String, String)]) -> Result<i64, Blad> {
+pub(crate) fn port_panelu(env: &[(String, String)]) -> Result<i64, Blad> {
     let tekst = match mapa_get(env, "JARVO_PANEL_PORT").filter(|s| !s.is_empty()) {
         Some(s) => s.to_owned(),
         None => PORT_PANELU.to_string(),
@@ -2972,7 +2972,7 @@ pub fn port_panelu(env: &[(String, String)]) -> Result<i64, Blad> {
 }
 
 /// Pomocnik aktualizacji z kodu bieżącej wersji albo None.
-pub fn usluga_pomocnika(
+pub(crate) fn usluga_pomocnika(
     z: &Arc<dyn Sasiedzi>,
     u: &Uklad,
     env: &[(String, String)],
@@ -3007,12 +3007,12 @@ pub fn usluga_pomocnika(
 }
 
 /// Usługa wektorów odpowiada na /zdrowie z tokenem.
-pub fn wektory_gotowe(z: &dyn Sasiedzi, app: &Path, stan: &Path) -> Result<bool, Blad> {
+pub(crate) fn wektory_gotowe(z: &dyn Sasiedzi, app: &Path, stan: &Path) -> Result<bool, Blad> {
     z.wektory_zdrowie(app, stan)
 }
 
 /// Usługa `wektory` z kodu bieżącej wersji, biblioteki ONNX Runtime i modelu e5-small.
-pub fn usluga_wektorow(
+pub(crate) fn usluga_wektorow(
     z: &Arc<dyn Sasiedzi>,
     u: &Uklad,
     env: &[(String, String)],
@@ -3038,12 +3038,12 @@ pub fn usluga_wektorow(
 }
 
 /// Usługa Komputera odpowiada na `stan` na kanale `ster`.
-pub fn komputer_gotowy(z: &dyn Sasiedzi, u: &Uklad) -> Result<bool, Blad> {
+pub(crate) fn komputer_gotowy(z: &dyn Sasiedzi, u: &Uklad) -> Result<bool, Blad> {
     z.komputer_dziala(u)
 }
 
 /// Usługa `komputer` z kodu bieżącej wersji albo None.
-pub fn usluga_komputera(
+pub(crate) fn usluga_komputera(
     z: &Arc<dyn Sasiedzi>,
     u: &Uklad,
     env: &[(String, String)],
@@ -3102,7 +3102,7 @@ struct StanSondy {
 }
 
 /// Usługa `llama` z bramką i samonaprawą.
-pub fn usluga_llama(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) -> Result<Usluga, Blad> {
+pub(crate) fn usluga_llama(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) -> Result<Usluga, Blad> {
     let sondy = Arc::new(StanSondy {
         logi_od: Mutex::new(Value::Null),
         zweryfikowany: AtomicBool::new(false),
@@ -3655,7 +3655,7 @@ impl Nadzorca {
         self.ster.kanal.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    pub fn log(&self, tekst: &str) {
+    pub(crate) fn log(&self, tekst: &str) {
         let linia = format!("{} {}", czas_lokalny(), tekst);
         {
             let _g = self.ster.blokada_logu.lock().unwrap_or_else(|e| e.into_inner());
@@ -3671,7 +3671,7 @@ impl Nadzorca {
         self.ster.budzik.set();
     }
 
-    pub fn restart(&self, nazwa: &str) -> Result<(), Blad> {
+    pub(crate) fn restart(&self, nazwa: &str) -> Result<(), Blad> {
         if !self.nazwy.iter().any(|n| n == nazwa) {
             return Err(blad_nadzorcy(format!(
                 "Nie ma usługi {}; są: {}.",
@@ -4728,7 +4728,7 @@ impl Nadzorca {
         }
     }
 
-    pub fn kompiluj_skarbiec(&self) -> Result<(), Blad> {
+    pub(crate) fn kompiluj_skarbiec(&self) -> Result<(), Blad> {
         {
             let mut kompilacja = self.ster.kompilacja.lock().unwrap_or_else(|e| e.into_inner());
             let kod = if let Some(proces) = kompilacja.as_ref() {
@@ -4772,7 +4772,7 @@ impl Nadzorca {
         Ok(())
     }
 
-    pub fn wlacz_rutyny(&self, teraz: f64) -> Result<(), Blad> {
+    pub(crate) fn wlacz_rutyny(&self, teraz: f64) -> Result<(), Blad> {
         let zywy = self
             .ster
             .rutyny

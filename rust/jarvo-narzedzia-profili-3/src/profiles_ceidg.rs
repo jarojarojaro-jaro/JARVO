@@ -28,16 +28,16 @@ use jarvo_fundament::system;
 use jarvo_logika_instalacji::nadzorca::czas_lokalny_w;
 
 /// Adresy API CEIDG v3: produkcja i środowisko testowe.
-pub const API: [(&str, &str); 2] = [
+pub(crate) const API: [(&str, &str); 2] = [
     ("produkcja", "https://dane.biznes.gov.pl/api/ceidg/v3"),
     ("test", "https://test-dane.biznes.gov.pl/api/ceidg/v3"),
 ];
 /// Adres wpisu w wyszukiwarce firm biznes.gov.pl.
-pub const WPIS: &str = "https://www.biznes.gov.pl/pl/wyszukiwarka-firm/wpis/ceidg/{}";
+pub(crate) const WPIS: &str = "https://www.biznes.gov.pl/pl/wyszukiwarka-firm/wpis/ceidg/{}";
 /// Adres wyszukiwarki firm biznes.gov.pl.
-pub const WYSZUKIWARKA: &str = "https://www.biznes.gov.pl/pl/wyszukiwarka-firm/";
+pub(crate) const WYSZUKIWARKA: &str = "https://www.biznes.gov.pl/pl/wyszukiwarka-firm/";
 /// Dozwolone statusy wpisu CEIDG.
-pub const STATUSY: [&str; 5] = [
+pub(crate) const STATUSY: [&str; 5] = [
     "AKTYWNY",
     "WYKRESLONY",
     "ZAWIESZONY",
@@ -45,33 +45,33 @@ pub const STATUSY: [&str; 5] = [
     "WYLACZNIE_W_FORMIE_SPOLKI",
 ];
 /// Minimalny odstęp między zapytaniami (1000 zapytań na 60 min = 3,6 s, z zapasem).
-pub const ODSTEP_S: f64 = 4.0;
+pub(crate) const ODSTEP_S: f64 = 4.0;
 /// Domyślna pauza po 429 liczona od ostatniego żądania.
-pub const PAUZA_429_S: i64 = 180;
+pub(crate) const PAUZA_429_S: i64 = 180;
 /// Dłuższe Retry-After oznacza wyczerpany limit godzinowy i stop zamiast czekania.
-pub const MAX_PAUZA_429_S: i64 = 600;
+pub(crate) const MAX_PAUZA_429_S: i64 = 600;
 /// Liczba ponowień po 429.
-pub const PROBY_429: i32 = 2;
+pub(crate) const PROBY_429: i32 = 2;
 /// Odczekanie przed drugą i trzecią próbą po 5xx albo zerwanym połączeniu.
-pub const PAUZY_5XX: [i64; 2] = [10, 30];
+pub(crate) const PAUZY_5XX: [i64; 2] = [10, 30];
 /// Firm na stronę `/firmy`.
-pub const STRONA: i64 = 50;
+pub(crate) const STRONA: i64 = 50;
 /// Identyfikatorów na jedno `/firma?ids=…`.
-pub const PARTIA_IDS: usize = 25;
+pub(crate) const PARTIA_IDS: usize = 25;
 /// Dni, przez które działalność jest „nowa”.
-pub const NOWA_DNI: i64 = 30;
+pub(crate) const NOWA_DNI: i64 = 30;
 /// Limit odpowiedzi API w megabajtach.
-pub const MAX_MB: usize = 20;
+pub(crate) const MAX_MB: usize = 20;
 /// NIP używany w `sprawdz`.
-pub const TEST_NIP: &str = "5250000251";
+pub(crate) const TEST_NIP: &str = "5250000251";
 /// Wzór identyfikatora wpisu CEIDG (GUID).
-pub const WZOR_GUID: &str = r"^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$";
+pub(crate) const WZOR_GUID: &str = r"^[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$";
 /// Wzór pełnego kodu podklasy PKD.
-pub const WZOR_PKD: &str = r"^\d{4}[A-Z]$";
+pub(crate) const WZOR_PKD: &str = r"^\d{4}[A-Z]$";
 /// Gdzie wpisać token CEIDG.
-pub const GDZIE_TOKEN: &str = "Jarvo HQ: w lewym górnym rogu wybierz profil jarvo-lowca → Klucze → Własne klucze → Dodaj własny klucz, nazwa CEIDG_TOKEN. Token jest darmowy: dane.biznes.gov.pl, kroki w docs/LEADY.md („Token CEIDG”).";
+pub(crate) const GDZIE_TOKEN: &str = "Jarvo HQ: w lewym górnym rogu wybierz profil jarvo-lowca → Klucze → Własne klucze → Dodaj własny klucz, nazwa CEIDG_TOKEN. Token jest darmowy: dane.biznes.gov.pl, kroki w docs/LEADY.md („Token CEIDG”).";
 /// Informacja o zgodzie na kontakt handlowy.
-pub const ZGODA: &str = "e-mail i telefon z CEIDG to dane przedsiębiorcy (osoby fizycznej): informacja handlowa tymi kanałami wymaga jego wcześniejszej zgody (art. 398 PKE); nic nie zostało wysłane";
+pub(crate) const ZGODA: &str = "e-mail i telefon z CEIDG to dane przedsiębiorcy (osoby fizycznej): informacja handlowa tymi kanałami wymaga jego wcześniejszej zgody (art. 398 PKE); nic nie zostało wysłane";
 
 /// Pomoc główna CLI (`jarvo skrypt ceidg --help`), z `{prog}` do podmiany na nazwę programu.
 pub const POMOC_TOP: &str = r#"usage: {prog} [-h] {szukaj,firma,sprawdz} ...
@@ -126,7 +126,7 @@ options:
 "#;
 
 /// Pomoc podkomendy `szukaj`, z `{prog}` do podmiany.
-pub const POMOC_SZUKAJ: &str = r#"usage: {prog} szukaj [-h] [--srodowisko {produkcja,test}]
+pub(crate) const POMOC_SZUKAJ: &str = r#"usage: {prog} szukaj [-h] [--srodowisko {produkcja,test}]
                        [--z-pliku ODPOWIEDZ.json] [-o O] [--pkd PKD]
                        [--miasto MIASTO] [--woj WOJ] [--powiat POWIAT]
                        [--gmina GMINA] [--status STATUS] [--od-daty OD_DATY]
@@ -160,7 +160,7 @@ options:
 "#;
 
 /// Pomoc podkomendy `firma`, z `{prog}` do podmiany.
-pub const POMOC_FIRMA: &str = r#"usage: {prog} firma [-h] [--srodowisko {produkcja,test}]
+pub(crate) const POMOC_FIRMA: &str = r#"usage: {prog} firma [-h] [--srodowisko {produkcja,test}]
                       [--z-pliku ODPOWIEDZ.json] [-o O] [--nip NIP]
                       [--regon REGON] [--id ID] [--json]
 
@@ -180,7 +180,7 @@ options:
 "#;
 
 /// Pomoc podkomendy `sprawdz`, z `{prog}` do podmiany.
-pub const POMOC_SPRAWDZ: &str = r#"usage: {prog} sprawdz [-h] [--srodowisko {produkcja,test}]
+pub(crate) const POMOC_SPRAWDZ: &str = r#"usage: {prog} sprawdz [-h] [--srodowisko {produkcja,test}]
 
 options:
   -h, --help            show this help message and exit
@@ -188,13 +188,13 @@ options:
 "#;
 
 /// Nagłówki odpowiedzi HTTP małymi literami (wewnętrznie używany jest `retry-after`).
-pub type Naglowki = BTreeMap<String, String>;
+pub(crate) type Naglowki = BTreeMap<String, String>;
 /// Wynik jednego GET: (kod, treść, nagłówki).
 pub type WynikHttp = (i64, String, Naglowki);
 /// Wynik `lista` i `szukaj`: (wpisy, statystyki).
-pub type WynikListy = (Vec<Value>, Value);
+pub(crate) type WynikListy = (Vec<Value>, Value);
 /// Wynik `z_pliku`: (wpisy, data pliku jako ISO).
-pub type WynikPliku = (Vec<Value>, String);
+pub(crate) type WynikPliku = (Vec<Value>, String);
 
 /// Błąd modułu CEIDG z rodzajem wyjątku Pythona.
 #[derive(Debug)]
@@ -224,7 +224,7 @@ impl From<Blad> for BladCeidg {
 }
 
 /// Komunikat `BladZapytania` znak w znak jak w Pythonie.
-pub fn komunikat_zapytania(kod: i64, kod_api: Option<&Value>, komunikat: &str) -> String {
+pub(crate) fn komunikat_zapytania(kod: i64, kod_api: Option<&Value>, komunikat: &str) -> String {
     let dodatek = match kod_api {
         Some(v) if prawdziwa(v) => format!(" {}", tekst_pythona(v)),
         _ => String::new(),
@@ -295,7 +295,7 @@ pub struct Data {
 }
 
 impl Data {
-    pub fn iso(&self) -> String {
+    pub(crate) fn iso(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.rok, self.miesiac, self.dzien)
     }
 
@@ -304,7 +304,7 @@ impl Data {
     }
 
     /// Data z tekstu ISO `RRRR-MM-DD` (albo `RRRRMMDD`), z zakresem jak `datetime.date`.
-    pub fn z_iso(tekst: &str) -> Result<Data, BladCeidg> {
+    pub(crate) fn z_iso(tekst: &str) -> Result<Data, BladCeidg> {
         let b = tekst.as_bytes();
         let (rok, miesiac, dzien) = if b.len() == 10 && b[4] == b'-' && b[7] == b'-' {
             if !b
@@ -332,7 +332,7 @@ impl Data {
     }
 
     /// Data z roku, miesiąca i dnia z zakresem jak `datetime.date`.
-    pub fn z_czesci(rok: i64, miesiac: i64, dzien: i64) -> Result<Data, BladCeidg> {
+    pub(crate) fn z_czesci(rok: i64, miesiac: i64, dzien: i64) -> Result<Data, BladCeidg> {
         if !(1..=9999).contains(&rok) {
             return Err(BladCeidg::Wartosc(format!("year {rok} is out of range")));
         }
@@ -406,7 +406,7 @@ fn data_z_epoch_utc(sek: i64) -> Option<Data> {
 }
 
 /// `CEIDG_TOKEN` ze środowiska bez „Bearer ”, cudzysłowów i spacji; brak = `BladTokenu`.
-pub fn token(env: &impl Otoczenie) -> Result<String, BladCeidg> {
+pub(crate) fn token(env: &impl Otoczenie) -> Result<String, BladCeidg> {
     let surowa = env.surowa("CEIDG_TOKEN").unwrap_or_default();
     let tekst = surowa.to_string_lossy();
     let bez_cytatow = system::py_strip(system::py_strip(&tekst).trim_matches(|c| c == '"' || c == '\''));
@@ -502,7 +502,7 @@ fn int_z_json(v: &Value) -> Option<i64> {
 }
 
 /// Data z pola `exp` tokenu JWT (bez sprawdzania podpisu: tylko podpowiedź w komunikacie).
-pub fn wygasa(t: &str) -> Option<Data> {
+pub(crate) fn wygasa(t: &str) -> Option<Data> {
     let czesc = t.split('.').nth(1)?;
     let bajty = base64_urlsafe_decode(czesc)?;
     let tekst = String::from_utf8(bajty).ok()?;
@@ -513,7 +513,7 @@ pub fn wygasa(t: &str) -> Option<Data> {
 }
 
 /// Ostatnia zapora: token nigdy nie trafia do komunikatu.
-pub fn bez_tokenu(tekst: &str, t: Option<&str>) -> String {
+pub(crate) fn bez_tokenu(tekst: &str, t: Option<&str>) -> String {
     match t {
         Some(t) if !t.is_empty() && t.chars().count() >= 8 => tekst.replace(t, "***"),
         _ => tekst.to_owned(),
@@ -792,7 +792,7 @@ pub fn http_get(
 }
 
 /// Jeden GET do API z opcjonalnym adresem transportu (tylko pętla lokalna 127.0.0.1); błędy podają host z `url`.
-pub fn http_get_z_adresem(
+pub(crate) fn http_get_z_adresem(
     url: &str,
     adres: Option<&str>,
     tok: &str,
@@ -842,7 +842,7 @@ pub fn http_get_z_adresem(
 
 /// Klient API CEIDG v3: token w nagłówku, przerwa między zapytaniami, ponowienia, jeden host.
 #[derive(Debug)]
-pub struct Klient {
+pub(crate) struct Klient {
     tok: String,
     baza: String,
     netloc: String,
@@ -851,7 +851,7 @@ pub struct Klient {
 }
 
 impl Klient {
-    pub fn nowy(tok: &str, srodowisko: &str) -> Result<Self, BladCeidg> {
+    pub(crate) fn nowy(tok: &str, srodowisko: &str) -> Result<Self, BladCeidg> {
         let baza = API
             .iter()
             .find(|(nazwa, _)| *nazwa == srodowisko)
@@ -867,11 +867,11 @@ impl Klient {
         })
     }
 
-    pub fn baza(&self) -> &str {
+    pub(crate) fn baza(&self) -> &str {
         &self.baza
     }
 
-    pub fn url(&self, sciezka: &str, parametry: Option<&[(String, String)]>) -> String {
+    pub(crate) fn url(&self, sciezka: &str, parametry: Option<&[(String, String)]>) -> String {
         let mut wynik = format!("{}{sciezka}", self.baza);
         if let Some(p) = parametry
             && !p.is_empty()
@@ -883,7 +883,7 @@ impl Klient {
     }
 
     /// Adres z `links.*` przepisany na host i ścieżkę API: token nie wychodzi poza dane.biznes.gov.pl.
-    pub fn z_linku(&self, link: Option<&str>) -> Option<String> {
+    pub(crate) fn z_linku(&self, link: Option<&str>) -> Option<String> {
         let link = link.filter(|l| !l.is_empty())?;
         let czysty = usun_biale_znaki(link);
         let u = urlsplit(&czysty);
@@ -914,7 +914,7 @@ impl Klient {
     }
 
     /// JSON odpowiedzi; None przy 204 i 404 (brak danych dla kryteriów).
-    pub fn get(
+    pub(crate) fn get(
         &mut self,
         kontekst: &dyn Kontekst,
         url: &str,
@@ -1011,7 +1011,7 @@ impl Klient {
 
 /// Filtry wyszukiwania (po normalizacji argumentów CLI).
 #[derive(Debug, Clone, Default)]
-pub struct Filtry {
+pub(crate) struct Filtry {
     pub pkd: Vec<String>,
     pub miasto: Vec<String>,
     pub woj: Vec<String>,
@@ -1023,7 +1023,7 @@ pub struct Filtry {
 }
 
 impl Filtry {
-    pub fn to_value(&self) -> Value {
+    pub(crate) fn to_value(&self) -> Value {
         let mut m = Map::new();
         m.insert("pkd".to_owned(), lista_wartosci(&self.pkd));
         m.insert("miasto".to_owned(), lista_wartosci(&self.miasto));
@@ -1036,7 +1036,7 @@ impl Filtry {
         Value::Object(m)
     }
 
-    pub fn z_value(v: &Value) -> Result<Filtry, BladCeidg> {
+    pub(crate) fn z_value(v: &Value) -> Result<Filtry, BladCeidg> {
         let mapa = v
             .as_object()
             .ok_or_else(|| BladCeidg::Rdzen(Blad::komunikat(Rodzaj::ZlyTyp, "filtry muszą być słownikiem")))?;
@@ -1082,7 +1082,7 @@ fn lista_wartosci(lista: &[String]) -> Value {
 
 /// Argumenty filtrów z `argparse.Namespace` albo parsera CLI.
 #[derive(Debug, Clone, Default)]
-pub struct FiltryArg {
+pub(crate) struct FiltryArg {
     pub pkd: Option<String>,
     pub miasto: Option<String>,
     pub woj: Option<String>,
@@ -1095,7 +1095,7 @@ pub struct FiltryArg {
 }
 
 #[derive(Debug, Clone)]
-pub struct ArgumentySzukaj {
+pub(crate) struct ArgumentySzukaj {
     pub filtry: FiltryArg,
     pub limit: i64,
     pub srodowisko: String,
@@ -1104,7 +1104,7 @@ pub struct ArgumentySzukaj {
 }
 
 #[derive(Debug, Clone)]
-pub struct ArgumentyFirma {
+pub(crate) struct ArgumentyFirma {
     pub z_pliku: Option<String>,
     pub nip: Option<String>,
     pub regon: Option<String>,
@@ -1115,12 +1115,12 @@ pub struct ArgumentyFirma {
 }
 
 #[derive(Debug, Clone)]
-pub struct ArgumentySprawdz {
+pub(crate) struct ArgumentySprawdz {
     pub srodowisko: String,
 }
 
 /// `parametry`: pary zapytania `/firmy` w kolejności pól.
-pub fn parametry(filtry: &Filtry, na_strone: i64) -> Vec<(String, String)> {
+pub(crate) fn parametry(filtry: &Filtry, na_strone: i64) -> Vec<(String, String)> {
     let mut p = Vec::new();
     for k in &filtry.pkd {
         p.push(("pkd".to_owned(), k.clone()));
@@ -1192,7 +1192,7 @@ fn wycinek_do<T: Clone>(lista: &[T], limit: i64) -> Vec<T> {
 }
 
 /// Wpisy z `/firmy` (bez szczegółów) do `limit`, strona po stronie za `links.next`.
-pub fn lista(
+pub(crate) fn lista(
     kl: &mut Klient,
     filtry: &Filtry,
     limit: i64,
@@ -1287,7 +1287,7 @@ pub fn lista(
 }
 
 /// Pełne wpisy z `/firma?ids=…` partiami; za dużą partię dzielimy na pół.
-pub fn szczegoly(
+pub(crate) fn szczegoly(
     kl: &mut Klient,
     ids: &[String],
     kontekst: &dyn Kontekst,
@@ -1345,7 +1345,7 @@ pub fn szczegoly(
 }
 
 /// Surowe wpisy (lista, a gdy `pelne`, podmienione na szczegóły) i statystyki.
-pub fn szukaj(
+pub(crate) fn szukaj(
     kl: &mut Klient,
     filtry: &Filtry,
     limit: i64,
@@ -1386,7 +1386,7 @@ pub fn szukaj(
 }
 
 /// Wpis po NIP, REGON albo identyfikatorze.
-pub fn firma(
+pub(crate) fn firma(
     kl: &mut Klient,
     nip: Option<&str>,
     regon: Option<&str>,
@@ -1428,7 +1428,7 @@ pub fn firma(
 }
 
 /// Zapisana odpowiedź `/firmy` albo `/firma` (offline, bez tokenu); stan na dzień = data pliku.
-pub fn z_pliku(plik: &str) -> Result<WynikPliku, BladCeidg> {
+pub(crate) fn z_pliku(plik: &str) -> Result<WynikPliku, BladCeidg> {
     let p = system::pathlib(OsStr::new(plik));
     let tekst = match przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 10) {
         Ok(t) => t,
@@ -1549,7 +1549,7 @@ fn usun_nie_cyfry(tekst: &str) -> String {
 }
 
 /// Biała lista pól wpisu CEIDG: tylko to, co potrzebne do leada.
-pub fn normalizuj(f: &Value, stan_na: &str, lowca: &dyn Lowca) -> Result<Value, BladCeidg> {
+pub(crate) fn normalizuj(f: &Value, stan_na: &str, lowca: &dyn Lowca) -> Result<Value, BladCeidg> {
     let fm = jako_obiekt(f)?;
     let adr = obiekt_lub_pusty(fm.get("adresDzialalnosci"))?;
     let wl = obiekt_lub_pusty(fm.get("wlasciciel"))?;
@@ -1666,7 +1666,7 @@ fn casefold(s: &str) -> String {
 }
 
 /// Filtry sprawdzone też lokalnie (offline i na wypadek luźniejszego dopasowania w API).
-pub fn pasuje(f: &Value, filtry: &Filtry) -> bool {
+pub(crate) fn pasuje(f: &Value, filtry: &Filtry) -> bool {
     let Some(fm) = f.as_object() else {
         return false;
     };
@@ -1743,7 +1743,7 @@ pub fn pasuje(f: &Value, filtry: &Filtry) -> bool {
 }
 
 /// Rozpoczęcie najwyżej `NOWA_DNI` przed stanem na dzień albo w przyszłości.
-pub fn nowa(f: &Value) -> bool {
+pub(crate) fn nowa(f: &Value) -> bool {
     let Some(fm) = f.as_object() else {
         return false;
     };
@@ -1765,7 +1765,7 @@ fn pole_obowiazkowe<'a>(m: &'a Map<String, Value>, klucz: &str) -> Result<&'a Va
 }
 
 /// Wiersz `sygnaly.jsonl` w formacie Łowcy.
-pub fn sygnal(f: &Value) -> Result<Value, BladCeidg> {
+pub(crate) fn sygnal(f: &Value) -> Result<Value, BladCeidg> {
     let fm = jako_obiekt(f)?;
     let jest_nowa = nowa(f);
     let pkd_opis = fm.get("pkd_opis");
@@ -1873,7 +1873,7 @@ fn tekst_lub(v: Option<&Value>, domyslny: &str) -> String {
 }
 
 /// Jedna linia opisu wpisu do wypisania w `firma`.
-pub fn linia(f: &Value) -> Result<String, BladCeidg> {
+pub(crate) fn linia(f: &Value) -> Result<String, BladCeidg> {
     let fm = jako_obiekt(f)?;
     let mut czesci = Vec::new();
     if fm.get("email").map(prawdziwa).unwrap_or(false) {
@@ -1922,7 +1922,7 @@ fn prawdziwy_tekst(v: &Option<String>) -> bool {
 }
 
 /// Filtry z argumentów; zły argument = `ValueError` z komunikatem dla agenta.
-pub fn filtry_z(arg: &FiltryArg, lowca: &dyn Lowca) -> Result<Filtry, BladCeidg> {
+pub(crate) fn filtry_z(arg: &FiltryArg, lowca: &dyn Lowca) -> Result<Filtry, BladCeidg> {
     let mut pkd = Vec::new();
     for k in lista_arg(arg.pkd.as_deref()) {
         let n: String = k
@@ -2031,7 +2031,7 @@ fn ostrzez_o_zgodzie(wynik: &[Value], kontekst: &dyn Kontekst) -> Result<(), Bla
 }
 
 /// `szukaj`: wyszukiwanie firm i zapis sygnałów.
-pub fn cmd_szukaj(
+pub(crate) fn cmd_szukaj(
     args: &ArgumentySzukaj,
     env: &impl Otoczenie,
     kontekst: &dyn Kontekst,
@@ -2115,7 +2115,7 @@ fn bez_pelne(f: &Value) -> Value {
 }
 
 /// `firma`: wpis po NIP, REGON albo identyfikatorze.
-pub fn cmd_firma(
+pub(crate) fn cmd_firma(
     args: &ArgumentyFirma,
     env: &impl Otoczenie,
     kontekst: &dyn Kontekst,
@@ -2199,7 +2199,7 @@ pub fn cmd_firma(
 }
 
 /// `sprawdz`: jedno zapytanie, czy token działa.
-pub fn cmd_sprawdz(
+pub(crate) fn cmd_sprawdz(
     args: &ArgumentySprawdz,
     env: &impl Otoczenie,
     kontekst: &dyn Kontekst,

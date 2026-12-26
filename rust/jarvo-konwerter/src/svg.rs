@@ -33,7 +33,7 @@ impl FontResolver for Czcionki {
     }
 }
 
-pub fn czytaj(d: &[u8], skala: Option<Skala>) -> Wynik<Obraz> {
+pub(crate) fn czytaj(d: &[u8], skala: Option<Skala>) -> Wynik<Obraz> {
     let czcionki = Czcionki {
         system: usvg::FontdbResolver::system(),
         brak: AtomicBool::new(false),

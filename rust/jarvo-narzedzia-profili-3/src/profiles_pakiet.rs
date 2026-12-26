@@ -26,23 +26,23 @@ use jarvo_fundament::sen_z_przerwaniem;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
-pub const TODO: &str = "JARVO-TODO";
-pub const CELE: [(&str, &str, i64, i64, &str); 3] = [
+pub(crate) const TODO: &str = "JARVO-TODO";
+pub(crate) const CELE: [(&str, &str, i64, i64, &str); 3] = [
     ("ios-6.9", "apple/pl-PL/ios-6.9", 1320, 2868, "iphone"),
     ("ipad-13", "apple/pl-PL/ipad-13", 2064, 2752, "ipad"),
     ("google", "google/pl-PL/images/phoneScreenshots", 1080, 1920, "pixel"),
 ];
-pub const POMIN_TRASY: [&str; 5] = ["prywatnosc", "usun-konto", "+not-found", "kontakt", "_layout"];
-pub const WZOR_SIEROTKI: &str = r"(?<!\S)([aiouwzAIOUWZ]|[a-zA-Z]{1}\.)\s+";
+pub(crate) const POMIN_TRASY: [&str; 5] = ["prywatnosc", "usun-konto", "+not-found", "kontakt", "_layout"];
+pub(crate) const WZOR_SIEROTKI: &str = r"(?<!\S)([aiouwzAIOUWZ]|[a-zA-Z]{1}\.)\s+";
 
-pub const SCENARIUSZ: &str = r#"# Kadry do sklepów (jarvo skrypt pakiet zrzuty): 2–8, kolejność jak w karcie. Każdy kadr = jedna korzyść dla klienta,
+pub(crate) const SCENARIUSZ: &str = r#"# Kadry do sklepów (jarvo skrypt pakiet zrzuty): 2–8, kolejność jak w karcie. Każdy kadr = jedna korzyść dla klienta,
 # z ekranem, który ją pokazuje w użyciu (nie logowanie, nie ekran startowy: Apple 2.3.3). Nagłówek ≤ 40 znaków,
 # po polsku, od Studia; podtytuł opcjonalny. Dane na ekranach: realistyczne, bez danych prawdziwych klientów.
 motyw: jasny
 kadry:
 {kadry}"#;
 
-pub const NOTATKI: &str = r#"This app is published by {firma} ({strona}) for its own customers in Poland. The interface is in Polish.
+pub(crate) const NOTATKI: &str = r#"This app is published by {firma} ({strona}) for its own customers in Poland. The interface is in Polish.
 
 Main features:
 - {TODO}: feature 1 (what the customer does and on which screen)
@@ -55,13 +55,13 @@ How to test:
 Updates: we use EAS Update only for bug fixes. New features ship in new App Store versions.
 Contact for the review team: {email}, {telefon}."#;
 
-pub const KONTO_TAK: &str =
+pub(crate) const KONTO_TAK: &str =
     "3. Sign in with the demo account from the App Review Information fields (no SMS code, no 2FA).
 4. Account deletion: More (Więcej) → Delete account (Usuń konto); the account and its data are removed.
 ";
-pub const KONTO_NIE: &str = "The app has no user accounts; everything is available without signing in.\n";
+pub(crate) const KONTO_NIE: &str = "The app has no user accounts; everything is available without signing in.\n";
 
-pub const STYL: &str = r##"<!doctype html><html lang="pl"><meta charset="utf-8"><style>
+pub(crate) const STYL: &str = r##"<!doctype html><html lang="pl"><meta charset="utf-8"><style>
 html,body{{margin:0;width:{w}px;height:{h}px;overflow:hidden}}
 body{{background:linear-gradient(170deg,{tlo} 0%,{tlo2} 100%);font-family:Inter,'Inter Display',system-ui,sans-serif;
   color:{tekst};display:flex;flex-direction:column;align-items:center}}
@@ -112,7 +112,7 @@ padding:10px 14px;border-radius:6px}} li{{margin:6px 0}} a{{color:{link}}}
 </style><header><h1>{nazwa}: pakiet do sklepów</h1><div>{opis}</div></header>
 <main>{tresc}</main></html>"##;
 
-pub const DOKUMENTACJA: &str = "Pakiet do sklepów: metadane, grafiki i zrzuty, które sprawdza potem `jarvo skrypt sklep_check`.
+pub(crate) const DOKUMENTACJA: &str = "Pakiet do sklepów: metadane, grafiki i zrzuty, które sprawdza potem `jarvo skrypt sklep_check`.
 
     jarvo skrypt pakiet szkic <app> [--nadpisz]               # store.config.json (EAS Metadata), karta Google, scenariusz zrzutów
     jarvo skrypt pakiet grafiki <app>                         # Google: ikona 512×512 i grafika promocyjna 1024×500
@@ -466,7 +466,7 @@ fn bez_sierotek_impl(t: &str) -> String {
 }
 
 /// Polska typografia: jednoliterowe spójniki i przyimki (w, z, i, a, o, u) nie zostają na końcu linii.
-pub fn bez_sierotek(t: &str) -> String {
+pub(crate) fn bez_sierotek(t: &str) -> String {
     bez_sierotek_impl(t)
 }
 
@@ -539,7 +539,7 @@ fn zbierz_tsx(katalog: &Path, wynik: &mut Vec<PathBuf>) -> Result<(), Blad> {
     Ok(())
 }
 
-pub fn trasy_aplikacji(kat: &Path) -> Result<Vec<String>, Blad> {
+pub(crate) fn trasy_aplikacji(kat: &Path) -> Result<Vec<String>, Blad> {
     let kat = system::pathlib(kat.as_os_str());
     let app_dir = zlacz_wiele(&kat, &["src", "app"]);
     let mut pliki = Vec::new();
@@ -630,7 +630,7 @@ fn html_promo_impl(app: &Value, ikona: &Path, kolory: &Value) -> Result<String, 
     )
 }
 
-pub fn html_promo(app: &Value, ikona: &Path, kolory: &Value) -> Result<String, Blad> {
+pub(crate) fn html_promo(app: &Value, ikona: &Path, kolory: &Value) -> Result<String, Blad> {
     html_promo_impl(app, ikona, kolory)
 }
 
@@ -844,7 +844,7 @@ fn paleta<E: From<Blad>>(z: &mut dyn Zaleznosci<E>, app: &Value) -> Result<Value
     z.aplikacja_paleta(&kolor).map_err(BladZ::Inny)
 }
 
-pub fn szkic<E: From<Blad>>(z: &mut dyn Zaleznosci<E>, kat: &Path, nadpisz: bool) -> Result<Value, BladZ<E>> {
+pub(crate) fn szkic<E: From<Blad>>(z: &mut dyn Zaleznosci<E>, kat: &Path, nadpisz: bool) -> Result<Value, BladZ<E>> {
     let kat = system::pathlib(kat.as_os_str());
     let app = wczytaj_app(&kat)?;
     let puste = Value::Object(Map::new());
@@ -999,7 +999,7 @@ pub fn szkic<E: From<Blad>>(z: &mut dyn Zaleznosci<E>, kat: &Path, nadpisz: bool
     ]))
 }
 
-pub fn html_kadru<E: From<Blad>>(
+pub(crate) fn html_kadru<E: From<Blad>>(
     z: &mut dyn Zaleznosci<E>,
     cel: &str,
     obraz: &Path,
@@ -1102,7 +1102,7 @@ pub fn html_kadru<E: From<Blad>>(
     Ok(wynik)
 }
 
-pub fn grafiki<E: From<Blad>>(
+pub(crate) fn grafiki<E: From<Blad>>(
     z: &mut dyn Zaleznosci<E>,
     kat: &Path,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
@@ -1143,7 +1143,7 @@ pub fn grafiki<E: From<Blad>>(
     Ok(obiekt([("pliki", Value::Array(pliki))]))
 }
 
-pub fn ekrany_web<E: From<Blad>>(
+pub(crate) fn ekrany_web<E: From<Blad>>(
     z: &mut dyn Zaleznosci<E>,
     kat: &Path,
     trasy: &[String],
@@ -1228,7 +1228,7 @@ pub fn ekrany_web<E: From<Blad>>(
     Ok(out)
 }
 
-pub fn ekrany_ios(kat: &Path, trasy: &[String]) -> Result<Vec<(String, PathBuf)>, Blad> {
+pub(crate) fn ekrany_ios(kat: &Path, trasy: &[String]) -> Result<Vec<(String, PathBuf)>, Blad> {
     let kat = system::pathlib(kat.as_os_str());
     let art = zlacz_wiele(&kat, &["out", "jakosc", "ios"]);
     let mut out = Vec::new();
@@ -1257,7 +1257,7 @@ fn blad_adb<E: From<Blad>>(b: BladAdb<E>) -> BladZ<E> {
     }
 }
 
-pub fn ekrany_android<E: From<Blad>>(
+pub(crate) fn ekrany_android<E: From<Blad>>(
     z: &mut dyn Zaleznosci<E>,
     kat: &Path,
     trasy: &[String],
@@ -1395,7 +1395,7 @@ fn zrodlo_ekranu(zrodlo: &str, cel: &str) -> Option<&'static str> {
     }
 }
 
-pub fn zrzuty<E: From<Blad>>(
+pub(crate) fn zrzuty<E: From<Blad>>(
     z: &mut dyn Zaleznosci<E>,
     kat: &Path,
     zrodlo: &str,

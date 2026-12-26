@@ -35,7 +35,7 @@ fn slowa(words: &Value) -> Result<Vec<Dane>, BladEdycji> {
 }
 
 /// Dane mowy filmu (słowa, cisze, wtrącenia, linie napisów, plan cięcia) ze słów i zmierzonych cisz.
-pub fn speech_data(words: &Value, duration: &Value, cisze: &[Vec<f64>], fps: f64) -> Result<Value, BladEdycji> {
+pub(crate) fn speech_data(words: &Value, duration: &Value, cisze: &[Vec<f64>], fps: f64) -> Result<Value, BladEdycji> {
     let words = slowa(words)?;
     let dur = if prawda(duration) {
         Some(float_py(duration).ok_or_else(|| BladEdycji::Wewnetrzny("duration".to_owned()))?)
@@ -52,11 +52,11 @@ pub fn speech_data(words: &Value, duration: &Value, cisze: &[Vec<f64>], fps: f64
     Ok(out)
 }
 
-pub fn mowa_v2(data: &Value, cisze: &[Vec<f64>]) -> Result<Value, BladEdycji> {
+pub(crate) fn mowa_v2(data: &Value, cisze: &[Vec<f64>]) -> Result<Value, BladEdycji> {
     speech_data(&data["words"], &data["duration"], cisze, 24.0)
 }
 
-pub fn mowa_z_pliku(src: &Path) -> Option<Value> {
+pub(crate) fn mowa_z_pliku(src: &Path) -> Option<Value> {
     let tekst = fs::read_to_string(speech_path(src)).ok()?;
     serde_json::from_str(&tekst).ok().filter(|v: &Value| !v.is_null())
 }

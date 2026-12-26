@@ -17,7 +17,7 @@
 //! przez cechę [`Obiekty`], implementowaną w wiązaniu PyO3. Dzięki temu zachowanie (kolejność odczytów, wyjątki,
 //! monkeypatch) zostaje w rdzeniu, a wiązanie tylko tłumaczy obiekty.
 
-pub use crate::hq_wzmianki::KOORDYNATOR;
+pub(crate) use crate::hq_wzmianki::KOORDYNATOR;
 use jarvo_fundament::wspolne::dlugosc;
 use std::cmp::Ordering;
 use std::fmt::Write as _;
@@ -29,29 +29,29 @@ use jarvo_fundament::blad::Blad;
 use jarvo_fundament::system;
 
 /// Najwięcej wpisów w bloku (zostają najnowsze).
-pub const LIMIT_WPISOW: usize = 12;
+pub(crate) const LIMIT_WPISOW: usize = 12;
 /// Najwięcej znaków w całym bloku kontekstu.
-pub const LIMIT_BLOKU: usize = 4000;
+pub(crate) const LIMIT_BLOKU: usize = 4000;
 /// Najwięcej znaków w jednym wpisie.
-pub const LIMIT_WPISU: usize = 400;
+pub(crate) const LIMIT_WPISU: usize = 400;
 /// Najwięcej ścieżek floty w jednym wpisie.
-pub const LIMIT_SCIEZEK: usize = 3;
+pub(crate) const LIMIT_SCIEZEK: usize = 3;
 /// Limit sekcji ciągłości w trybie lekkim (ok. 1 200 tokenów historii).
-pub const LIMIT_CIAGLOSCI_LEKKI: usize = 4800;
+pub(crate) const LIMIT_CIAGLOSCI_LEKKI: usize = 4800;
 /// Limit sekcji ciągłości przy powrocie na pełnego Jarva (ok. 6 000 tokenów pominiętych tur lekkich).
-pub const LIMIT_CIAGLOSCI_PELNY: usize = 24000;
+pub(crate) const LIMIT_CIAGLOSCI_PELNY: usize = 24000;
 /// Najwięcej znaków jednej wiadomości w sekcji ciągłości.
-pub const LIMIT_WPISU_CIAGLOSCI: usize = 800;
+pub(crate) const LIMIT_WPISU_CIAGLOSCI: usize = 800;
 /// Początki znaczników aplikacji po złożeniu (bez polskich znaków, małe litery).
-pub const PODOBNE: [&str; 5] = ["[jarvo", "[koniec", "[wiadomosc", "[zlecenie", "[odpowiedz na pytanie"];
+pub(crate) const PODOBNE: [&str; 5] = ["[jarvo", "[koniec", "[wiadomosc", "[zlecenie", "[odpowiedz na pytanie"];
 /// `[` i nawiasy, które model może wziąć za `[` znacznika.
-pub const OTWARCIA: &str = "[【〚⟦〔⁅﹝❲";
+pub(crate) const OTWARCIA: &str = "[【〚⟦〔⁅﹝❲";
 /// Wypełniacze hangul i pusty znak Braille'a (kategorie Lo i So, nie Cf).
-pub const NIEWIDOCZNE: [char; 5] = ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}', '\u{2800}'];
+pub(crate) const NIEWIDOCZNE: [char; 5] = ['\u{115f}', '\u{1160}', '\u{3164}', '\u{ffa0}', '\u{2800}'];
 /// Rodzaje pozycji pomijane w bloku kontekstu.
-pub const POMIJANE: [&str; 3] = ["kroki", "kompresja", "obca"];
+pub(crate) const POMIJANE: [&str; 3] = ["kroki", "kompresja", "obca"];
 /// Etykiety trybu pracy w linii koordynatora.
-pub const TRYBY: [(&str, &str); 3] = [
+pub(crate) const TRYBY: [(&str, &str); 3] = [
     ("bezposrednio", "bezpośrednio"),
     ("jarvo", "przez Jarva"),
     ("przekaz", "przekazane przez Jarva"),
@@ -91,7 +91,7 @@ fn jest_cf(c: char) -> bool {
 /// Postać do porównań: NFKD bez znaków diakrytycznych i niewidocznych (kategoria M i Cf, wypełniacze hangul,
 /// pusty znak Braille'a), `ł` i `Ł` na `l`, małe litery. Normalizację NFKD, znaki łączące i małe litery robi
 /// wspólny `fundament::tekst::zloz`; tu zostaje filtr kategorii Cf i wypełniaczy.
-pub fn zloz(s: &str) -> String {
+pub(crate) fn zloz(s: &str) -> String {
     let bez_niewidocznych: String = s
         .chars()
         .filter(|&c| !jest_cf(c) && !NIEWIDOCZNE.contains(&c))
@@ -131,7 +131,7 @@ fn podobny_znacznik_znaki(znaki: &[char], od: usize) -> bool {
 }
 
 /// Losowy kod bloku z trzech bajtów jako 6 znaków hex.
-pub fn kod_z_bajtami(bajty: [u8; 3]) -> String {
+pub(crate) fn kod_z_bajtami(bajty: [u8; 3]) -> String {
     let mut wynik = String::with_capacity(6);
     for b in bajty {
         let _ = write!(&mut wynik, "{b:02x}");
@@ -170,7 +170,7 @@ pub fn neutralizuj(tekst: &str) -> String {
 }
 
 /// Najwyżej `maks` znaków, cięcie na granicy słowa z „…”.
-pub fn przytnij(tekst: &str, maks: i64) -> String {
+pub(crate) fn przytnij(tekst: &str, maks: i64) -> String {
     let znaki: Vec<char> = tekst.chars().collect();
     if (znaki.len() as i64) <= maks {
         return tekst.to_owned();
@@ -193,7 +193,7 @@ pub fn przytnij(tekst: &str, maks: i64) -> String {
 /// Czas w Warszawie z reguły UE: CET (UTC+1), a od ostatniej niedzieli marca do ostatniej niedzieli października
 /// (zmiana o 1:00 UTC) CEST (UTC+2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CzasWarszawy {
+pub(crate) struct CzasWarszawy {
     /// Rok lokalny.
     pub rok: i64,
     /// Miesiąc lokalny (1 do 12).
@@ -250,7 +250,7 @@ fn ostatnia_niedziela_dni(rok: i64, miesiac: u32) -> i64 {
 
 /// Czas w Warszawie bez bazy stref: CET (UTC+1), a od ostatniej niedzieli marca do ostatniej niedzieli
 /// października (zmiana o 1:00 UTC) CEST (UTC+2); reguła UE od 1996 roku.
-pub fn czas_warszawy(ts: f64) -> CzasWarszawy {
+pub(crate) fn czas_warszawy(ts: f64) -> CzasWarszawy {
     let total_us = (ts * 1_000_000.0).round_ties_even() as i128;
     let sekundy_utc = total_us.div_euclid(1_000_000) as i64;
     let dni_utc = sekundy_utc.div_euclid(86400);
@@ -274,7 +274,7 @@ pub fn czas_warszawy(ts: f64) -> CzasWarszawy {
 }
 
 /// Format godziny: `HH:MM`, a z datą `DD.MM HH:MM`, gdy to nie ten sam dzień.
-pub fn formatuj_godzine(d: &CzasWarszawy, dzis: &CzasWarszawy) -> String {
+pub(crate) fn formatuj_godzine(d: &CzasWarszawy, dzis: &CzasWarszawy) -> String {
     if d.rok == dzis.rok && d.miesiac == dzis.miesiac && d.dzien == dzis.dzien {
         format!("{:02}:{:02}", d.godzina, d.minuta)
     } else {
@@ -283,7 +283,7 @@ pub fn formatuj_godzine(d: &CzasWarszawy, dzis: &CzasWarszawy) -> String {
 }
 
 /// HH:MM w Europe/Warsaw; z datą `DD.MM` przed godziną, gdy nie dziś.
-pub fn godzina(ts: f64, teraz: f64) -> String {
+pub(crate) fn godzina(ts: f64, teraz: f64) -> String {
     formatuj_godzine(&czas_warszawy(ts), &czas_warszawy(teraz))
 }
 
@@ -374,7 +374,7 @@ fn czysc_z<O: Obiekty>(
 }
 
 /// Nazwa wyświetlana agenta (nigdy uchwyt): jedna linia, bez znaczników-podróbek (to też dane).
-pub fn nazwa<O: Obiekty>(ot: &mut O, agent: &str, nazwy: Option<&O::Obiekt>) -> Result<String, O::Blad> {
+pub(crate) fn nazwa<O: Obiekty>(ot: &mut O, agent: &str, nazwy: Option<&O::Obiekt>) -> Result<String, O::Blad> {
     if let Some(nazwy) = nazwy
         && ot.prawda(nazwy)?
     {
@@ -405,7 +405,7 @@ fn dodaj_sciezke(out: &mut Vec<String>, surowa: &str) {
 }
 
 /// Ścieżki floty: podane wprost, potem znalezione w tekście (bez powtórzeń).
-pub fn sciezki<O: Obiekty>(ot: &mut O, tekst: &str, pliki: Option<&O::Obiekt>) -> Result<Vec<String>, O::Blad> {
+pub(crate) fn sciezki<O: Obiekty>(ot: &mut O, tekst: &str, pliki: Option<&O::Obiekt>) -> Result<Vec<String>, O::Blad> {
     let mut out = Vec::new();
     if let Some(pliki) = pliki {
         for p in ot.iteruj(pliki)? {
@@ -420,7 +420,7 @@ pub fn sciezki<O: Obiekty>(ot: &mut O, tekst: &str, pliki: Option<&O::Obiekt>) -
 }
 
 /// To, co Hermes zapisze jako treść wiersza użytkownika: tekst i `[screenshot]` za każdy obraz.
-pub fn projekcja_trwala(tekst: &str, obrazy: i64) -> String {
+pub(crate) fn projekcja_trwala(tekst: &str, obrazy: i64) -> String {
     if obrazy > 0 {
         let mut wynik = String::from(tekst);
         for _ in 0..obrazy {
@@ -446,7 +446,7 @@ pub fn payload_sha(tekst: &str, obrazy: i64) -> String {
 }
 
 /// Pozycje, których członek (agent i rola) nie widział, w kolejności czasu.
-pub fn przegapione<O: Obiekty>(
+pub(crate) fn przegapione<O: Obiekty>(
     ot: &mut O,
     pozycje: &O::Obiekt,
     agent: &str,
@@ -519,7 +519,7 @@ fn tekst_wlasciciela<O: Obiekty>(ot: &mut O, p: &O::Obiekt, tekst: String) -> Re
 }
 
 /// Jedna linia bloku (najwyżej 400 znaków; ścieżki floty w całości).
-pub fn wpis<O: Obiekty>(
+pub(crate) fn wpis<O: Obiekty>(
     ot: &mut O,
     p: &O::Obiekt,
     nazwy: Option<&O::Obiekt>,
@@ -619,7 +619,7 @@ fn wpis_z<O: Obiekty>(
 }
 
 /// `Ostatnia praca w rozmowie: Web (bezpośrednio, 14:32) · w toku: —` (nagłówek bloku koordynatora).
-pub fn linia_koordynatora<O: Obiekty>(
+pub(crate) fn linia_koordynatora<O: Obiekty>(
     ot: &mut O,
     ostatnia: Option<&O::Obiekt>,
     w_toku: Option<&O::Obiekt>,
@@ -848,7 +848,7 @@ pub fn rozmowa_do_tej_pory<O: Obiekty>(
 }
 
 /// Prośba właściciela do jednego agenta: stała linia, gdy ta sama wiadomość poszła do kilku agentów naraz.
-pub fn prosba_wlasciciela<O: Obiekty>(
+pub(crate) fn prosba_wlasciciela<O: Obiekty>(
     ot: &mut O,
     tresc: &str,
     inni: &O::Obiekt,
@@ -870,7 +870,7 @@ pub fn prosba_wlasciciela<O: Obiekty>(
 }
 
 /// Całe `payload.tekst`: blok (gdy jest) i prośba z etykietą.
-pub fn tekst_przebiegu<O: Obiekty>(
+pub(crate) fn tekst_przebiegu<O: Obiekty>(
     ot: &mut O,
     blok_kontekstu: &str,
     prosba: &str,

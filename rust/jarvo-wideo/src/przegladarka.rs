@@ -21,7 +21,7 @@ use crate::projekt;
 use crate::wideo_lib as wl;
 
 /// Argumenty Chrome headless (te same co w `jarvo skrypt html_wideo`: płótno 2D na CPU, WebGL SwiftShader, autoplay).
-pub const ARGS_PRZEGLADARKI: [&str; 7] = [
+pub(crate) const ARGS_PRZEGLADARKI: [&str; 7] = [
     "--enable-webgl",
     "--ignore-gpu-blocklist",
     "--use-angle=swiftshader",

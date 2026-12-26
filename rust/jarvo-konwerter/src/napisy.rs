@@ -3,13 +3,13 @@
 use crate::Wynik;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Rodzaj {
+pub(crate) enum Rodzaj {
     Srt,
     Vtt,
     Ass,
 }
 
-pub struct Kwestia {
+pub(crate) struct Kwestia {
     pub od: u64,
     pub do_: u64,
     /// Tekst z prostymi znacznikami <b>, <i>, <u>; reszta to zwykłe znaki.
@@ -18,7 +18,7 @@ pub struct Kwestia {
 }
 
 /// Bajty na tekst: UTF-8, UTF-16 ze znacznikiem albo polskie strony kodowe (Windows-1250, ISO 8859-2).
-pub fn na_tekst(d: &[u8]) -> Wynik<String> {
+pub(crate) fn na_tekst(d: &[u8]) -> Wynik<String> {
     if let Some((kod, ile)) = encoding_rs::Encoding::for_bom(d) {
         return Ok(kod.decode_without_bom_handling(&d[ile..]).0.into_owned());
     }
@@ -430,7 +430,7 @@ fn z_ass(t: &str) -> String {
     o
 }
 
-pub fn rozpoznaj(s: &str) -> Option<Rodzaj> {
+pub(crate) fn rozpoznaj(s: &str) -> Option<Rodzaj> {
     if s.starts_with("WEBVTT") {
         return Some(Rodzaj::Vtt);
     }
@@ -443,7 +443,7 @@ pub fn rozpoznaj(s: &str) -> Option<Rodzaj> {
     None
 }
 
-pub fn czytaj(s: &str, r: Rodzaj) -> Wynik<Vec<Kwestia>> {
+pub(crate) fn czytaj(s: &str, r: Rodzaj) -> Wynik<Vec<Kwestia>> {
     let mut v = match r {
         Rodzaj::Srt => czytaj_bloki(s, false)?,
         Rodzaj::Vtt => czytaj_bloki(s, true)?,
@@ -528,7 +528,7 @@ fn bez_pustych(t: &str) -> String {
 
 const GLOWA_ASS: &str = "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,3,1,2,60,60,50,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
 
-pub fn zapisz(v: &[Kwestia], r: Rodzaj) -> String {
+pub(crate) fn zapisz(v: &[Kwestia], r: Rodzaj) -> String {
     let mut o = String::new();
     match r {
         Rodzaj::Vtt => o.push_str("WEBVTT\n\n"),
@@ -589,7 +589,7 @@ pub fn zapisz(v: &[Kwestia], r: Rodzaj) -> String {
 }
 
 /// Wynik czytany od nowa musi mieć te same kwestie: liczba, czasy i tekst.
-pub fn sprawdz(v: &[Kwestia], wynik: &str, r: Rodzaj) -> Wynik<()> {
+pub(crate) fn sprawdz(v: &[Kwestia], wynik: &str, r: Rodzaj) -> Wynik<()> {
     let w = czytaj(wynik, r)?;
     if w.len() != v.len() {
         return zly!(
@@ -621,7 +621,7 @@ pub fn sprawdz(v: &[Kwestia], wynik: &str, r: Rodzaj) -> Wynik<()> {
     Ok(())
 }
 
-pub fn zamien(d: &[u8], na: &str) -> Wynik<Vec<u8>> {
+pub(crate) fn zamien(d: &[u8], na: &str) -> Wynik<Vec<u8>> {
     let r = match na {
         "srt" => Rodzaj::Srt,
         "vtt" => Rodzaj::Vtt,

@@ -33,11 +33,11 @@ fn otworz(d: Vec<u8>) -> Wynik<Pdf> {
     }
 }
 
-pub fn stron(d: &[u8]) -> Wynik<u32> {
+pub(crate) fn stron(d: &[u8]) -> Wynik<u32> {
     Ok(otworz(d.to_vec())?.pages().len() as u32)
 }
 
-pub fn na_obrazy(d: &[u8], na: &str, opt: &Opcje) -> Wynik<Vec<(u32, Vec<u8>)>> {
+pub(crate) fn na_obrazy(d: &[u8], na: &str, opt: &Opcje) -> Wynik<Vec<(u32, Vec<u8>)>> {
     if na != "png" && na != "jpg" {
         return nie!("stron PDF nie zapisuję jako {na}", "cannot save PDF pages as {na}");
     }
@@ -153,7 +153,7 @@ fn macierz(obrot: u8, pw: f32, ph: f32) -> [f32; 6] {
 }
 
 /// Jedna strona na obraz, w wymiarach obrazu przy `dpi`. JPEG bez zmian wchodzi do środka bajt w bajt.
-pub fn z_obrazow(v: &[(&[u8], Obraz)], opt: &Opcje) -> Wynik<Vec<u8>> {
+pub(crate) fn z_obrazow(v: &[(&[u8], Obraz)], opt: &Opcje) -> Wynik<Vec<u8>> {
     let pkt = 72.0 / opt.dpi.unwrap_or(150).max(1) as f32;
     let mut pdf = pdf_writer::Pdf::new();
     let (kat, drzewo) = (Ref::new(1), Ref::new(2));

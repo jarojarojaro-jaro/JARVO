@@ -19,7 +19,7 @@ use super::edytor::{BladEdycji, normalize};
 use super::util::{czas_teraz, float_py, int_py, py_eq, py_g, stem_py, str_py, sufiks_py, with_name_py};
 
 #[derive(Debug)]
-pub struct Przygotowanie {
+pub(crate) struct Przygotowanie {
     pub cmd: Vec<String>,
     pub tmp: PathBuf,
     pub proj: Value,
@@ -343,7 +343,7 @@ fn wstaw_ujecie(
     Ok(cel)
 }
 
-pub fn przygotuj(
+pub(crate) fn przygotuj(
     film: &Path,
     clip_id: &str,
     strona: &Path,
@@ -446,7 +446,7 @@ pub fn przygotuj(
 
 /// Wstawia wyrenderowane ujęcie do projektu takiego, jaki leży na dysku po renderze: render trwa minuty i w tym
 /// czasie projekt mógł zmienić edytor. `przed` to projekt, z którego zakresu powstał render.
-pub fn po_renderze(film: &Path, clip_id: &str, strona: &Path, tmp: &Path, od: f64, przed: Value) -> Result<(), String> {
+pub(crate) fn po_renderze(film: &Path, clip_id: &str, strona: &Path, tmp: &Path, od: f64, przed: Value) -> Result<(), String> {
     let wynik = (|| {
         let mut proj = zaladuj_projekt(film)?;
         let idx = klip_po_id(&proj, clip_id)?;

@@ -356,7 +356,7 @@ fn uruchom_z_opcjami(argv: &[String]) -> i32 {
 }
 
 /// Uruchamia `jarvo skrypt ceidg` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match argv.first() {
         Some(pierwszy)
             if pierwszy.starts_with('-')

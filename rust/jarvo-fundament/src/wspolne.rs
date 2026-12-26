@@ -156,7 +156,7 @@ pub fn katalog_kodu() -> PathBuf {
     program.parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
-pub fn env_do_os(env: &[(String, String)]) -> HashMap<String, OsString> {
+pub(crate) fn env_do_os(env: &[(String, String)]) -> HashMap<String, OsString> {
     env.iter()
         .map(|(klucz, wartosc)| (klucz.clone(), OsString::from(wartosc.as_str())))
         .collect()
@@ -227,7 +227,7 @@ pub fn host_z_adresu(url: &str) -> Option<&str> {
 }
 
 /// `host:port` jak `urllib.request._splitport`: port tylko z cyfr, inaczej całość to host.
-pub fn podziel_host_port(host: &str) -> (&str, Option<&str>) {
+pub(crate) fn podziel_host_port(host: &str) -> (&str, Option<&str>) {
     if let Some((przed, po)) = host.rsplit_once(':')
         && !po.is_empty()
         && po.bytes().all(|b| b.is_ascii_digit())
@@ -680,7 +680,7 @@ pub struct WpisCache<W> {
 }
 
 /// Odpowiednik `_stempel`: posortowane `(nazwa, mtime_ns, rozmiar)` plików `.md` w katalogu.
-pub type Stempel = Vec<(String, i64, i64)>;
+pub(crate) type Stempel = Vec<(String, i64, i64)>;
 
 /// `_stempel(katalog)`: posortowane `(nazwa, st_mtime_ns, st_size)` plików `.md`; błąd odczytu to pusta lista.
 pub fn stempel(katalog: &Path) -> Stempel {
@@ -848,7 +848,7 @@ pub fn dopasuj<W: Wpis>(lista: &[W], tekst: &str) -> Result<Vec<W>, W::Blad> {
 }
 
 /// Najwyżej tyle notatek w dopisku pod wynikiem.
-pub const MAX_TRAFIEN: usize = 2;
+pub(crate) const MAX_TRAFIEN: usize = 2;
 
 /// `_pierwszy_raz`: czy klucz pada w tej sesji pierwszy raz; sesje w kolejności wejścia, najwyżej MAX_SESJI.
 pub fn pierwszy_raz(sesje: &mut VecDeque<(String, HashSet<String>)>, sesja: &str, klucz: &str) -> bool {
@@ -872,7 +872,7 @@ pub fn pierwszy_raz(sesje: &mut VecDeque<(String, HashSet<String>)>, sesja: &str
 }
 
 /// Sesji pamiętanych w procesie (pełny blok raz na sesję).
-pub const MAX_SESJI: usize = 256;
+pub(crate) const MAX_SESJI: usize = 256;
 
 /// Błąd `zamien` w `policz`: `OSError` (log i wynik 0) albo inny błąd, który idzie dalej.
 #[derive(Debug)]
@@ -977,7 +977,7 @@ pub fn schema() -> Value {
 pub const MAX_LINKOW: usize = 5;
 
 /// `Path(p).with_suffix("")` z pathlib: usuwa ostatni sufiks (także samą kropkę na końcu nazwy).
-pub fn bez_rozszerzenia(p: &Path) -> PathBuf {
+pub(crate) fn bez_rozszerzenia(p: &Path) -> PathBuf {
     let p = system::pathlib(p.as_os_str());
     let nazwa = nazwa_path(&p);
     let bez_kropek = nazwa.trim_start_matches('.');
@@ -990,7 +990,7 @@ pub fn bez_rozszerzenia(p: &Path) -> PathBuf {
 }
 
 /// `Path(hermes_home or os.environ.get("HERMES_HOME") or ".")` z `parent.parent` dla `profiles/<agent>`.
-pub fn korzen(hermes_home: Option<&Path>, env: &HashMap<String, OsString>) -> PathBuf {
+pub(crate) fn korzen(hermes_home: Option<&Path>, env: &HashMap<String, OsString>) -> PathBuf {
     let wybrany = match hermes_home {
         Some(p) => system::pathlib(p.as_os_str()),
         None => match env.zmienna("HERMES_HOME") {
@@ -1048,7 +1048,7 @@ pub fn klucz_linku(url: &str) -> String {
     u.to_owned()
 }
 
-pub fn pasuje_md(nazwa: &OsStr) -> bool {
+pub(crate) fn pasuje_md(nazwa: &OsStr) -> bool {
     let tekst = nazwa.to_string_lossy();
     if WINDOWS {
         tekst.to_lowercase().ends_with(".md")
@@ -1105,7 +1105,7 @@ pub fn sprawdz_linki(linki: &[String], max_linkow: usize) -> Option<String> {
     }
 }
 
-pub fn linki_z_mapy(mapa: &Map<String, Value>) -> Result<Vec<String>, Blad> {
+pub(crate) fn linki_z_mapy(mapa: &Map<String, Value>) -> Result<Vec<String>, Blad> {
     let Some(surowe) = mapa.get("linki") else {
         return Ok(Vec::new());
     };
@@ -1195,7 +1195,7 @@ pub const KARTA: [(&str, &str); 9] = [
 ];
 
 /// Przymiotniki przy „karcie” (ta, ona, moja...) i ich postać przy „zadaniu”.
-pub const PRZYMIOTNIK: [(&str, &str); 6] = [
+pub(crate) const PRZYMIOTNIK: [(&str, &str); 6] = [
     ("ta", "to"),
     ("ona", "ono"),
     ("moja", "moje"),
@@ -1220,21 +1220,21 @@ pub const WZOR_ROZMOWA_O_PLATNOSCI: &str = concat!(
 pub const WZOR_FRAZA_O_ZADANIU: &str =
     r"\bt_?[0-9a-f]{4,}\b|\bocen\w*|\bw toku\b|\bkanban\w*|\bspecjalist\w*|\blist\w+ zadań\b";
 
-pub fn bez_ostatniego(tekst: &str) -> &str {
+pub(crate) fn bez_ostatniego(tekst: &str) -> &str {
     match tekst.char_indices().next_back() {
         Some((i, _)) => &tekst[..i],
         None => "",
     }
 }
 
-pub fn odmiana_karty(male: &str) -> Option<&'static str> {
+pub(crate) fn odmiana_karty(male: &str) -> Option<&'static str> {
     KARTA
         .iter()
         .find(|(odmiana, _)| *odmiana == male)
         .map(|(_, zamiana)| *zamiana)
 }
 
-pub fn zamiana_przymiotnika(male: &str) -> Option<&'static str> {
+pub(crate) fn zamiana_przymiotnika(male: &str) -> Option<&'static str> {
     PRZYMIOTNIK
         .iter()
         .find(|(odmiana, _)| *odmiana == male)
@@ -1242,7 +1242,7 @@ pub fn zamiana_przymiotnika(male: &str) -> Option<&'static str> {
 }
 
 /// Pierwszy znak `slowo` wielką literą, gdy `wzor` zaczyna się wielką literą.
-pub fn jak(wzor: &str, slowo: &str) -> String {
+pub(crate) fn jak(wzor: &str, slowo: &str) -> String {
     if wzor.chars().next().is_some_and(char::is_uppercase) {
         let mut wynik = String::with_capacity(slowo.len());
         let mut znaki = slowo.chars();
@@ -1425,7 +1425,7 @@ pub fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
     }
 }
 
-pub fn przestepny(rok: i32) -> bool {
+pub(crate) fn przestepny(rok: i32) -> bool {
     (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
 }
 
@@ -1439,7 +1439,7 @@ pub fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     era * 146_097 + doe as i64 - 719_468
 }
 
-pub fn zawin_opt(poczatek: &str, opt: &[&str], indent: &str, szerokosc: usize) -> Vec<String> {
+pub(crate) fn zawin_opt(poczatek: &str, opt: &[&str], indent: &str, szerokosc: usize) -> Vec<String> {
     let mut linie = Vec::new();
     let mut linia = poczatek.to_owned();
     for t in opt {
@@ -1456,7 +1456,7 @@ pub fn zawin_opt(poczatek: &str, opt: &[&str], indent: &str, szerokosc: usize) -
     linie
 }
 
-pub fn zawin_pos(pos: &[&str], indent: &str, szerokosc: usize) -> Vec<String> {
+pub(crate) fn zawin_pos(pos: &[&str], indent: &str, szerokosc: usize) -> Vec<String> {
     let mut linie = Vec::new();
     let mut linia = indent.to_owned();
     let mut pusto = true;
@@ -1992,7 +1992,7 @@ pub fn rozmiar(w: usize, h: usize) -> (usize, usize) {
     (nw, nh)
 }
 
-pub const BOK: usize = 640;
+pub(crate) const BOK: usize = 640;
 
 #[derive(Clone, Debug)]
 pub struct Klatka {
@@ -2095,7 +2095,7 @@ pub fn median_sorted(v: &[f32]) -> f32 {
 }
 
 /// Suma parami jak `pairwise_sum` NumPy dla float32 (bloki 128, 8 akumulatorów, podział na pół).
-pub fn pairwise_sum_f32(a: &[f32]) -> f32 {
+pub(crate) fn pairwise_sum_f32(a: &[f32]) -> f32 {
     let n = a.len();
     if n < 8 {
         let mut res = 0.0f32;
@@ -2126,7 +2126,7 @@ pub fn pairwise_sum_f32(a: &[f32]) -> f32 {
     pairwise_sum_f32(&a[..n2]) + pairwise_sum_f32(&a[n2..])
 }
 
-pub const PW_BLOCKSIZE: usize = 128;
+pub(crate) const PW_BLOCKSIZE: usize = 128;
 
 pub fn mean_f32(values: &[f32]) -> f32 {
     if values.is_empty() {

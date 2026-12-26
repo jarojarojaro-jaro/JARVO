@@ -31,16 +31,16 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_fundament::{KROK_PRZERWANIA, sen_z_przerwaniem, sprawdz_przerwanie};
 
-pub const GODZIN: i64 = 48;
-pub const POMIJANE_ZRODLA: [&str; 5] = ["kanban", "cli", "tui", "cron", "oneshot"];
-pub const MAX_WIADOMOSCI: usize = 60;
-pub const MAX_ZNAKOW_WIADOMOSCI: usize = 400;
-pub const MAX_ZNAKOW_RAZEM: usize = 12000;
-pub const MAX_NOTATEK: usize = 40;
-pub const MAX_OPISU_SKILLA: usize = 70;
-pub const DNI_POMYSLOW: i64 = 30;
-pub const ZNAK_POMYSLU: &str = "🛠";
-pub const POMIJANE_W_SKARBCU: [&str; 7] = [
+pub(crate) const GODZIN: i64 = 48;
+pub(crate) const POMIJANE_ZRODLA: [&str; 5] = ["kanban", "cli", "tui", "cron", "oneshot"];
+pub(crate) const MAX_WIADOMOSCI: usize = 60;
+pub(crate) const MAX_ZNAKOW_WIADOMOSCI: usize = 400;
+pub(crate) const MAX_ZNAKOW_RAZEM: usize = 12000;
+pub(crate) const MAX_NOTATEK: usize = 40;
+pub(crate) const MAX_OPISU_SKILLA: usize = 70;
+pub(crate) const DNI_POMYSLOW: i64 = 30;
+pub(crate) const ZNAK_POMYSLU: &str = "🛠";
+pub(crate) const POMIJANE_W_SKARBCU: [&str; 7] = [
     "zrodla/",
     "skrzynka/",
     "briefy/",
@@ -49,13 +49,13 @@ pub const POMIJANE_W_SKARBCU: [&str; 7] = [
     ".git/",
     ".obsidian/",
 ];
-pub const TECHNICZNE: [&str; 4] = ["INDEX.md", "LOG.md", "LINT.md", "SCHEMA.md"];
+pub(crate) const TECHNICZNE: [&str; 4] = ["INDEX.md", "LOG.md", "LINT.md", "SCHEMA.md"];
 /// Wzorce `KLUCZ` i `HASLO` z Pythona (re-eksport dla wywołujących); rdzeń używa własnych regexów bez lookbehind
 /// i z pythonowym `\w` (`[\p{L}\p{N}_]`, bez znaków łączących); cyfra po ciągu ASCII może być kategorią Nd.
-pub const WZOR_KLUCZ: &str = r"(?<![/\w=.-])(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{32,}";
-pub const SYSTEMOWE: [&str; 5] = ["[Cron delivery:", "[kanban]", "[System", "[SYSTEM", "[Background"];
-pub const DOPISEK_BRAMY: &str = "Do not guess a reply destination when these fields are insufficient.";
-pub const WZOR_HASLO: &str = r"(?i)\b(hasł?o|haslo|password|passwd|token|api[_ -]?key)\b(\s*[:=]\s*)\S+";
+pub(crate) const WZOR_KLUCZ: &str = r"(?<![/\w=.-])(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{32,}";
+pub(crate) const SYSTEMOWE: [&str; 5] = ["[Cron delivery:", "[kanban]", "[System", "[SYSTEM", "[Background"];
+pub(crate) const DOPISEK_BRAMY: &str = "Do not guess a reply destination when these fields are insufficient.";
+pub(crate) const WZOR_HASLO: &str = r"(?i)\b(hasł?o|haslo|password|passwd|token|api[_ -]?key)\b(\s*[:=]\s*)\S+";
 
 const SQL_WIADOMOSCI: &str = "SELECT s.source, m.timestamp, m.content, s.id FROM messages m \
 JOIN sessions s ON s.id = m.session_id \
@@ -148,7 +148,7 @@ impl Baza {
     }
 
     /// Wykonuje dowolne zapytanie SQL i zwraca wiersze jako wartości JSON (kolumna po kolumnie).
-    pub fn zapytanie(&self, sql: &str, parametry: &[Parametr]) -> Result<Vec<Vec<Value>>, Blad> {
+    pub(crate) fn zapytanie(&self, sql: &str, parametry: &[Parametr]) -> Result<Vec<Vec<Value>>, Blad> {
         let mut nic = || -> io::Result<()> { Ok(()) };
         self.zapytanie_z_przerwaniem(sql, parametry, &mut nic)
     }
@@ -184,18 +184,18 @@ impl Baza {
 
 /// Data (rok, miesiąc, dzień) bez strefy czasowej.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Data {
+pub(crate) struct Data {
     pub rok: i32,
     pub miesiac: u32,
     pub dzien: u32,
 }
 
 impl Data {
-    pub fn iso(&self) -> String {
+    pub(crate) fn iso(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.rok, self.miesiac, self.dzien)
     }
 
-    pub fn dodaj_dni(&self, dni: i64) -> Data {
+    pub(crate) fn dodaj_dni(&self, dni: i64) -> Data {
         let (rok, miesiac, dzien) = cywil_z_dni(dni_z_cywilu(self.rok, self.miesiac, self.dzien) + dni);
         Data { rok, miesiac, dzien }
     }
@@ -203,7 +203,7 @@ impl Data {
 
 /// Czas lokalny (data i godzina).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Czas {
+pub(crate) struct Czas {
     pub data: Data,
     pub godzina: u32,
     pub minuta: u32,
@@ -212,12 +212,12 @@ pub struct Czas {
 }
 
 impl Czas {
-    pub fn now() -> Czas {
+    pub(crate) fn now() -> Czas {
         teraz_lokalny()
     }
 
     /// `datetime.timestamp()` dla czasu lokalnego bez strefy.
-    pub fn timestamp(&self) -> f64 {
+    pub(crate) fn timestamp(&self) -> f64 {
         czas_na_epoch(self)
     }
 }
@@ -334,7 +334,7 @@ fn maskuj(tekst: &str) -> String {
 
 /// Słowa właściciela bez opakowań Hermesa (wiadomość w trakcie tury i adres bramy); dostarczenie rutyny
 /// albo zdarzenie tablicy = pusto.
-pub fn tresc_wlasciciela(tekst: &str) -> String {
+pub(crate) fn tresc_wlasciciela(tekst: &str) -> String {
     let mut t = system::py_strip(tekst);
     if t.starts_with("[OUT-OF-BAND USER MESSAGE")
         && let Some(i) = t.find(']')
@@ -380,7 +380,7 @@ struct Wiadomosc {
 }
 
 /// Wiadomości właściciela (rola user) od `od`, najnowsze ostatnie; razem najwyżej MAX_ZNAKOW_RAZEM znaków.
-pub fn wiadomosci_wlasciciela<S: Sciezki>(
+pub(crate) fn wiadomosci_wlasciciela<S: Sciezki>(
     dane: &Path,
     od: f64,
     sciezki: &S,
@@ -520,7 +520,7 @@ fn zbierz_md(
 }
 
 /// Ścieżki notatek skarbca nowych albo zmienionych od `od` (najnowsze najpierw) i ich liczba.
-pub fn notatki_zmienione(
+pub(crate) fn notatki_zmienione(
     skarbiec: &Path,
     od: f64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -621,7 +621,7 @@ fn zbierz_skill_md(
 }
 
 /// Własne skille floty na agenta: „nazwa: opis” (z `metadata.jarvo` we frontmatterze; skille Hermesa pomijane).
-pub fn skille_floty(dane: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
+pub(crate) fn skille_floty(dane: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
     let dane = system::pathlib(dane.as_os_str());
     let profile_dir = zlacz(&dane, "profiles");
     let Ok(wpisy) = fs::read_dir(&profile_dir) else {
@@ -711,7 +711,7 @@ fn glob_b_md(katalog: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> 
 }
 
 /// Pozycje „🛠” z briefów z 30 dni: numer, treść, odpowiedź właściciela, co zrobione (najstarsze najpierw).
-pub fn pomysly_wczesniej<B: Briefy>(
+pub(crate) fn pomysly_wczesniej<B: Briefy>(
     skarbiec: &Path,
     dzis: &Data,
     briefy: &B,
@@ -762,7 +762,7 @@ pub fn pomysly_wczesniej<B: Briefy>(
 }
 
 /// Wszystkie źródła kopalni: wiadomości, notatki, skille i wcześniejsze pomysły.
-pub fn zbierz<S: Sciezki, B: Briefy>(
+pub(crate) fn zbierz<S: Sciezki, B: Briefy>(
     dane: Option<&Path>,
     skarbiec: Option<&Path>,
     teraz: Option<&Czas>,

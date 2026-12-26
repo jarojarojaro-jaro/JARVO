@@ -5,7 +5,7 @@
 //! `jarvo skrypt liczby` (domyślny katalog danych) pochodzą wprost z sąsiednich modułów rdzenia
 //! (`crate::profiles__sciezki`, `crate::profiles_liczby`).
 
-pub use crate::profiles_kopalnia::Parametr;
+pub(crate) use crate::profiles_kopalnia::Parametr;
 use crate::profiles_kopalnia::{otworz_ro_z_przerwaniem, tekst_sqlita, wartosc_sqlita, wykonaj_z_przerwaniem};
 use std::cell::RefCell;
 use std::fmt;
@@ -29,17 +29,17 @@ use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
-pub const AKAPIT_MAX: usize = 6;
-pub const LANCUCH_MAX: usize = 2;
-pub const POMIJAJ: [&str; 4] = ["```", "|", "#", ">"];
-pub const POMIJANE_ZRODLA: [&str; 3] = ["kanban", "cli", "tui"];
-pub const WZOR_SKROTY: &str =
+pub(crate) const AKAPIT_MAX: usize = 6;
+pub(crate) const LANCUCH_MAX: usize = 2;
+pub(crate) const POMIJAJ: [&str; 4] = ["```", "|", "#", ">"];
+pub(crate) const POMIJANE_ZRODLA: [&str; 3] = ["kanban", "cli", "tui"];
+pub(crate) const WZOR_SKROTY: &str =
     r"\b(np|m\.in|tj|itd|itp|ok|godz|zł|tzw|wg|ul|nr|ds|r|s|min|tys|mln|mld|pkt|str|ang|por|dot|jw|ww)\.";
-pub const WZOR_KONIEC: &str = r"(?<=[.!?…])\s+(?=\S)";
-pub const WZOR_BIERNA: &str =
+pub(crate) const WZOR_KONIEC: &str = r"(?<=[.!?…])\s+(?=\S)";
+pub(crate) const WZOR_BIERNA: &str =
     r"\bzosta(?:ł|ła|ło|ły|li|nie|ną|wać|ć)\s+\w+(?:ny|na|ne|ni|ty|ta|te|ci|ony|ona|one|eni)\b";
-pub const WZOR_RZECZOWNIK: &str = r"^\w{4,}(?:nia|niu|nie|cia|ciu|cie|ości|ość)$";
-pub const WZOR_LISTA: &str = r"^\s*(?:[-*•]|\d+[.)])\s+";
+pub(crate) const WZOR_RZECZOWNIK: &str = r"^\w{4,}(?:nia|niu|nie|cia|ciu|cie|ości|ość)$";
+pub(crate) const WZOR_LISTA: &str = r"^\s*(?:[-*•]|\d+[.)])\s+";
 
 /// Opis CLI: dokładnie dawny docstring modułu `jarvo skrypt prosty`, używany w `--help`.
 const OPIS_CLI: &str = r#"Prosty polski bez modelu (skill `prosty-polski`, wzór ASD-STE100 „w 80%”): długość akapitów, słowa urzędowe,
@@ -81,7 +81,7 @@ enum MatcherWpisu {
 
 /// Wpis słownika: wzorzec, słowo urzędowe i zamiennik.
 #[derive(Debug)]
-pub struct Wpis {
+pub(crate) struct Wpis {
     pub wzorzec: String,
     pub zamiast: String,
     pub pisz: String,
@@ -151,7 +151,7 @@ fn dopasuj_tabele<'a>(tekst: &'a str, slowa: &[String], gwiazdka: bool) -> Vec<&
 }
 
 impl Wpis {
-    pub fn z_wzorca(wzorzec: &str, zamiast: &str, pisz: &str, ignoruj_wielkosc: bool) -> Result<Self, Blad> {
+    pub(crate) fn z_wzorca(wzorzec: &str, zamiast: &str, pisz: &str, ignoruj_wielkosc: bool) -> Result<Self, Blad> {
         let regex = RegexBuilder::new(wzorzec)
             .case_insensitive(ignoruj_wielkosc)
             .build()
@@ -233,7 +233,7 @@ pub enum WynikMain {
 }
 
 /// Połączenie SQLite tylko do odczytu dla adaptera dzieci sesji `_sciezki`.
-pub struct Baza {
+pub(crate) struct Baza {
     conn: Connection,
 }
 
@@ -249,13 +249,13 @@ impl Baza {
     }
 
     /// Wykonuje zapytanie SQL i zwraca wiersze jako wartości JSON (kolumna po kolumnie).
-    pub fn zapytanie(&self, sql: &str, parametry: &[Parametr]) -> Result<Vec<Vec<Value>>, Blad> {
+    pub(crate) fn zapytanie(&self, sql: &str, parametry: &[Parametr]) -> Result<Vec<Vec<Value>>, Blad> {
         let mut nic = || -> io::Result<()> { Ok(()) };
         self.zapytanie_z_przerwaniem(sql, parametry, &mut nic)
     }
 
     /// Jak `zapytanie`, ale czeka do 5 s na zwolnienie blokady SQLite i przerywa czekanie sygnałem.
-    pub fn zapytanie_z_przerwaniem(
+    pub(crate) fn zapytanie_z_przerwaniem(
         &self,
         sql: &str,
         parametry: &[Parametr],
@@ -403,7 +403,7 @@ fn podziel_zdania(tekst: &str) -> Vec<String> {
 }
 
 /// Zdania tekstu: skróty z kropką nie kończą zdania, koniec zdania to `[.!?…]` i odstęp przed treścią.
-pub fn zdania(tekst: &str) -> Vec<String> {
+pub(crate) fn zdania(tekst: &str) -> Vec<String> {
     let bez_skrotow = zamien_skroty(tekst);
     podziel_zdania(&bez_skrotow)
 }
@@ -425,7 +425,7 @@ fn czysty(linia: &str) -> String {
 }
 
 /// Akapity jako listy linii; bloki kodu, tabele i nagłówki pominięte, punkt listy to osobny akapit.
-pub fn akapity(tekst: &str) -> Vec<Vec<String>> {
+pub(crate) fn akapity(tekst: &str) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
     let mut cur: Vec<String> = Vec::new();
     let mut kod = false;
@@ -457,7 +457,7 @@ pub fn akapity(tekst: &str) -> Vec<Vec<String>> {
 }
 
 /// Tabela „| Zamiast | Pisz |” ze słownika; `*` = dowolna końcówka.
-pub fn slownik(md: &Path) -> Result<Vec<Wpis>, Blad> {
+pub(crate) fn slownik(md: &Path) -> Result<Vec<Wpis>, Blad> {
     let md = system::pathlib(md.as_os_str());
     if !md.is_file() {
         return Ok(Vec::new());
@@ -577,12 +577,12 @@ fn sprawdz_wewnetrznie(tekst: &str, slow: &[Wpis]) -> WynikSprawdz {
 }
 
 /// Sprawdza tekst z podanym słownikiem i zwraca słownik wyniku (`zdania`, `uwagi`, `ok`).
-pub fn sprawdz_ze_slowami(tekst: &str, slow: &[Wpis]) -> Value {
+pub(crate) fn sprawdz_ze_slowami(tekst: &str, slow: &[Wpis]) -> Value {
     sprawdz_wewnetrznie(tekst, slow).do_wartosci()
 }
 
 /// Sprawdza tekst ze słownikiem z `domyslny_md`.
-pub fn sprawdz(tekst: &str, domyslny_md: &Path) -> Result<Value, Blad> {
+pub(crate) fn sprawdz(tekst: &str, domyslny_md: &Path) -> Result<Value, Blad> {
     let slow = slownik(domyslny_md)?;
     Ok(sprawdz_ze_slowami(tekst, &slow))
 }
@@ -595,7 +595,7 @@ struct Wiadomosc {
 
 /// Końcowe odpowiedzi Jarva (bez wywołań narzędzi) z ostatnich dni: rozmowy i rutyny, bez tablicy i terminala
 /// i bez zwykłych rozmów panelu (`_sciezki.sesje_zwyklej_rozmowy`).
-pub fn wiadomosci_tygodnia(
+pub(crate) fn wiadomosci_tygodnia(
     dane: &Path,
     now: f64,
     dni: i64,
@@ -664,7 +664,7 @@ pub fn wiadomosci_tygodnia(
 }
 
 /// Statystyki tygodnia: liczba wiadomości, ile w normie i najczęstsze potknięcia (3).
-pub fn tydzien(
+pub(crate) fn tydzien(
     dane: &Path,
     now: f64,
     dni: i64,
@@ -951,7 +951,7 @@ pub fn main_cli(
 }
 
 /// Ścieżka słownika względem rzeczywistego pliku skryptu (`Path(__file__).resolve().parent.parent`).
-pub fn slownik_md_z_pliku(plik: &Path) -> PathBuf {
+pub(crate) fn slownik_md_z_pliku(plik: &Path) -> PathBuf {
     let pelna = system::realpath(plik.as_os_str()).unwrap_or_else(|_| plik.to_path_buf());
     let pelna = system::pathlib(pelna.as_os_str());
     let katalog_skryptow = rodzic_pathlib(&pelna);

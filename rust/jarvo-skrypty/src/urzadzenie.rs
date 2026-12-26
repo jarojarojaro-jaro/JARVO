@@ -139,7 +139,7 @@ impl rdzen::Urzadzenie for Adb {
 }
 
 /// Uruchamia `jarvo skrypt urzadzenie` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let czekaj = match rdzen::czekaj_s_z_otoczenia() {
         Ok(wartosc) => wartosc,
         Err(blad) => {

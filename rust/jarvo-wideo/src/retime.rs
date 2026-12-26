@@ -51,12 +51,12 @@ static COMP_RE: LazyLock<Regex> =
 static AUDIO_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(<audio\b[^>]*?data-duration=")[\d.]+(")"#).unwrap());
 
 #[derive(Debug, Clone)]
-pub struct Timemap {
+pub(crate) struct Timemap {
     pts: Vec<(f64, f64)>,
 }
 
 impl Timemap {
-    pub fn new(anchors: &[(f64, f64)]) -> Result<Self, BladSkryptu> {
+    pub(crate) fn new(anchors: &[(f64, f64)]) -> Result<Self, BladSkryptu> {
         for para in anchors.windows(2) {
             let (a0, b0) = para[0];
             let (a1, b1) = para[1];
@@ -73,7 +73,7 @@ impl Timemap {
         Ok(Timemap { pts: anchors.to_vec() })
     }
 
-    pub fn mapuj(&self, t: f64) -> f64 {
+    pub(crate) fn mapuj(&self, t: f64) -> f64 {
         let p = &self.pts;
         if p.is_empty() {
             return t.max(0.0);
@@ -194,7 +194,7 @@ fn format_3(x: f64) -> String {
     format!("{x:.3}")
 }
 
-pub fn inject(html: &str, anchors: &Value, ds: f64, total: f64) -> Result<String, BladSkryptu> {
+pub(crate) fn inject(html: &str, anchors: &Value, ds: f64, total: f64) -> Result<String, BladSkryptu> {
     if html.contains("const ANCH =") {
         return Err(BladSkryptu::SystemExit(
             "Kompozycja ma już mapę czasu (retime uruchamiaj na oryginale, np. index.v1.html).".to_owned(),
@@ -220,7 +220,7 @@ pub fn inject(html: &str, anchors: &Value, ds: f64, total: f64) -> Result<String
     Ok(html)
 }
 
-pub fn patch_structure(html: &str, tm: &Timemap, total: f64, overlap: f64) -> (String, Vec<Value>) {
+pub(crate) fn patch_structure(html: &str, tm: &Timemap, total: f64, overlap: f64) -> (String, Vec<Value>) {
     let mut secs: Vec<(usize, f64, f64)> = Vec::new();
     for m in SEC_RE.captures_iter(html) {
         let start = m.get(2).and_then(|x| x.as_str().parse::<f64>().ok()).unwrap_or(0.0);
@@ -338,7 +338,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt retime` z argumentami `argv` (bez nazwy skryptu).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

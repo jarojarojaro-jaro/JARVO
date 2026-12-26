@@ -19,9 +19,9 @@ use jarvo_logika_instalacji::local_ai;
 static LINIA_ENV: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$").expect("LINIA_ENV"));
 
-pub const BEGIN: &str = "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
-pub const END: &str = "# <<< Jarvo: klucze wspólne";
-pub const STATE: &str = ".jarvo-shared-keys.json";
+pub(crate) const BEGIN: &str = "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
+pub(crate) const END: &str = "# <<< Jarvo: klucze wspólne";
+pub(crate) const STATE: &str = ".jarvo-shared-keys.json";
 /// Wpis w `STATE` obok profili: nazwy, których Hermes nie pozwala dać agentom.
 const ZABLOKOWANE: &str = ".zablokowane";
 fn rstrip_py(s: &str) -> &str {
@@ -39,7 +39,7 @@ fn splitlines(text: &str) -> Vec<String> {
 
 /// `czytaj_env`: `{nazwa: wartość}` z `.env` (cudzysłowy zdjęte, komentarz po wartości bez cudzysłowu obcięty);
 /// brak pliku = pusty słownik. Zachowuje kolejność pierwszego wystąpienia klucza.
-pub fn czytaj_env(plik: &Path) -> Vec<(String, String)> {
+pub(crate) fn czytaj_env(plik: &Path) -> Vec<(String, String)> {
     let tekst = match przenosne::czytaj_tekst(plik, Kodowanie::Utf8Sig, 10) {
         Ok(t) => t,
         Err(_) => return Vec::new(),
@@ -388,7 +388,7 @@ pub fn share_keys(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad>
 }
 
 /// Zapis kluczy: przez plik tymczasowy tylko dla właściciela, więc treści ani przez chwilę nie czyta nikt inny.
-pub fn zapisz_env(plik: &Path, tekst: &str) -> Result<(), Blad> {
+pub(crate) fn zapisz_env(plik: &Path, tekst: &str) -> Result<(), Blad> {
     przenosne::zapisz_atomowo(plik, tekst.as_bytes(), None, 20)?;
     match przenosne::chron(plik, Some(false)) {
         Ok(()) => Ok(()),
@@ -432,7 +432,7 @@ pub fn ustaw_w_env(plik: &Path, nazwa: &str, wartosc: &str) -> Result<bool, Blad
 }
 
 /// Zmienne o nazwach sekretów (`SEKRET` z instalatora).
-pub fn nazwa_sekretu(nazwa: &str) -> bool {
+pub(crate) fn nazwa_sekretu(nazwa: &str) -> bool {
     let gora = nazwa.to_uppercase();
     ["TOKEN", "KEY", "SECRET", "PASS", "HASLO", "KLUCZ", "AUTH", "COOKIE"]
         .iter()

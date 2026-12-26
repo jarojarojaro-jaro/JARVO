@@ -17,7 +17,7 @@ pub use unicode::{dodaj_utf8, kody_z_napisu, napis_z_kodow, napis_z_wtf8, wtf8_z
 const NAN: &str = "-0";
 const NIESKONCZONOSC: &str = "1e400";
 
-pub fn zmiennoprzecinkowa(x: f64) -> Value {
+pub(crate) fn zmiennoprzecinkowa(x: f64) -> Value {
     Value::Number(Number::from_f64(x).unwrap_or_else(|| {
         let zapis = if x.is_nan() {
             NAN

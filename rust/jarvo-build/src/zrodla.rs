@@ -21,7 +21,7 @@ use crate::fleet::{self, Fleet};
 use crate::skan::Straznik;
 use crate::util::{self, BladBudowy, Env, Wynik, czytaj_tekst, prawda, wyjscie, zapisz};
 
-pub const COPY_IGNORE: [&str; 9] = [
+pub(crate) const COPY_IGNORE: [&str; 9] = [
     "__pycache__",
     "*.pyc",
     ".DS_Store",
@@ -303,7 +303,7 @@ pub(crate) struct SourceResolver {
 }
 
 impl SourceResolver {
-    pub fn nowy(
+    pub(crate) fn nowy(
         app: &Path,
         env: &Env,
         lock: &Value,
@@ -324,7 +324,7 @@ impl SourceResolver {
         }
     }
 
-    pub fn katalog(&self, name: &str) -> Wynik<PathBuf> {
+    pub(crate) fn katalog(&self, name: &str) -> Wynik<PathBuf> {
         let spec = self
             .lock
             .get("sources")
@@ -334,7 +334,7 @@ impl SourceResolver {
         Ok(katalog_w_cache(&self.cache, name, &rev))
     }
 
-    pub fn resolve(&mut self, name: &str) -> Wynik<PathBuf> {
+    pub(crate) fn resolve(&mut self, name: &str) -> Wynik<PathBuf> {
         if let Some(p) = self.resolved.get(name) {
             return Ok(p.clone());
         }
@@ -384,7 +384,7 @@ impl SourceResolver {
     /// Klony źródeł gita, których potrzebują `agenci`, po kilka naraz: świeża instalacja pobiera ich ok. 30, a jeden po
     /// drugim trwały 45 s na Linuksie i 110 s na Windowsie. `resolve` zastaje je w cache. Błąd: pierwszy w kolejności
     /// locka, jak przy pobieraniu po kolei.
-    pub fn pobierz_naraz(&self, agenci: &[&str]) -> Wynik<()> {
+    pub(crate) fn pobierz_naraz(&self, agenci: &[&str]) -> Wynik<()> {
         let mut nazwy: Vec<&str> = Vec::new();
         for agent in agenci {
             let wpisy = self
@@ -538,7 +538,7 @@ impl SourceResolver {
         Ok(())
     }
 
-    pub fn sprzataj(&self) -> Wynik<Vec<String>> {
+    pub(crate) fn sprzataj(&self) -> Wynik<Vec<String>> {
         if !self.cache.is_dir() {
             return Ok(Vec::new());
         }
@@ -583,7 +583,7 @@ impl SourceResolver {
 }
 
 /// `_hermes_rev(root)`: commit drzewa Hermesa z `install-stamp.json`, `.hermes_build_sha` albo gita.
-pub fn hermes_rev(root: &Path, env: &Env) -> Wynik<String> {
+pub(crate) fn hermes_rev(root: &Path, env: &Env) -> Wynik<String> {
     let stamp = root.join("install-stamp.json");
     if stamp.exists()
         && let Ok(tekst) = czytaj_tekst(&stamp)
@@ -609,7 +609,7 @@ pub fn hermes_rev(root: &Path, env: &Env) -> Wynik<String> {
     }
 }
 
-pub fn pliki_md(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn pliki_md(root: &Path) -> Vec<PathBuf> {
     fn zbierz(dir: &Path, out: &mut Vec<PathBuf>) {
         let Ok(wpisy) = fs::read_dir(dir) else {
             return;
@@ -858,7 +858,7 @@ pub(crate) fn vendor_skills(
 }
 
 /// `write_category_descriptions(skills_root)`.
-pub fn write_category_descriptions(skills_root: &Path) -> Wynik<()> {
+pub(crate) fn write_category_descriptions(skills_root: &Path) -> Wynik<()> {
     if !skills_root.is_dir() {
         return Ok(());
     }
@@ -886,7 +886,7 @@ pub fn write_category_descriptions(skills_root: &Path) -> Wynik<()> {
 }
 
 /// `render_roster_skill(fleet, bez_zrodel)`.
-pub fn render_roster_skill(app: &Path, env: &Env, fleet: &Fleet, bez_zrodel: &HashSet<String>) -> Wynik<String> {
+pub(crate) fn render_roster_skill(app: &Path, env: &Env, fleet: &Fleet, bez_zrodel: &HashSet<String>) -> Wynik<String> {
     let orchestrator = fleet.orchestrator();
     let mut lines: Vec<String> = vec![
         "---".to_owned(),

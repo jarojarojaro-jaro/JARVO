@@ -70,11 +70,11 @@ RawBlock = surowy
 "#;
 
 
-pub fn pandoc_dostepny() -> bool {
+pub(crate) fn pandoc_dostepny() -> bool {
     super::narzedzia::program("pandoc").is_some()
 }
 
-pub fn pandoc_krawedzie() -> Vec<(String, String, f64)> {
+pub(crate) fn pandoc_krawedzie() -> Vec<(String, String, f64)> {
     let mut k = Vec::new();
     for (a, _) in PANDOC_CZYTA {
         for (b, _) in PANDOC_PISZE {
@@ -140,7 +140,7 @@ fn pandoc_polecenie(
     cmd
 }
 
-pub fn pandoc_zamien(
+pub(crate) fn pandoc_zamien(
     src: &Path,
     dst: &Path,
     z: &str,
@@ -330,11 +330,11 @@ where
     }
 }
 
-pub fn chromium_dostepny() -> bool {
+pub(crate) fn chromium_dostepny() -> bool {
     chromium().is_some()
 }
 
-pub fn chromium_krawedzie() -> Vec<(String, String, f64)> {
+pub(crate) fn chromium_krawedzie() -> Vec<(String, String, f64)> {
     vec![
         ("html".to_owned(), "pdf".to_owned(), 1.0),
         ("svg".to_owned(), "png".to_owned(), 1.0),
@@ -409,7 +409,7 @@ fn zrzut(dst: &Path, adres: &str, bez: bool, w: i64, h: i64) -> Result<(), Blad>
     Ok(())
 }
 
-pub fn chromium_zamien(
+pub(crate) fn chromium_zamien(
     src: &Path,
     dst: &Path,
     z: &str,
@@ -462,11 +462,11 @@ const LO_WYJ_TEKST: &[&str] = &["pdf", "docx", "odt", "rtf"];
 const LO_WYJ_ARKUSZ: &[&str] = &["pdf", "xlsx", "ods", "csv"];
 const LO_WYJ_SLAJDY: &[&str] = &["pdf", "pptx", "odp"];
 
-pub fn lo_dostepny() -> bool {
+pub(crate) fn lo_dostepny() -> bool {
     soffice().is_some()
 }
 
-pub fn lo_krawedzie() -> Vec<(String, String, f64)> {
+pub(crate) fn lo_krawedzie() -> Vec<(String, String, f64)> {
     let mut k = Vec::new();
     for (grupa, wyj) in [
         (LO_TEKST, LO_WYJ_TEKST),
@@ -484,7 +484,7 @@ pub fn lo_krawedzie() -> Vec<(String, String, f64)> {
     k
 }
 
-pub fn lo_zamien(
+pub(crate) fn lo_zamien(
     src: &Path,
     dst: &Path,
     z: &str,

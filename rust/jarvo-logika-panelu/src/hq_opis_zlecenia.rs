@@ -51,7 +51,7 @@ static SKROT: LazyLock<Regex> =
     LazyLock::new(|| wzor(r"(?i)(?:^|\s|\()(?:ok|np|m\.in|tys|mln|min|godz|tzn|itp|e\.g|i\.e|approx)\.$"));
 
 /// `task` i `context` z wpisu `session_init`; puste, gdy zlecenie nie mówi niczego zwykłym zdaniem.
-pub fn opis_zlecenia(task: &str, context: &str) -> String {
+pub(crate) fn opis_zlecenia(task: &str, context: &str) -> String {
     let task = task.trim_start();
     let task = task
         .strip_prefix("Complete assignment thoroughly:")
@@ -103,7 +103,7 @@ fn rozdzialy(tekst: &str) -> Vec<(&str, Vec<&str>)> {
 
 /// Kolejne zlecenie dla podagenta, który skończył i rusza od nowa: zdanie z poleceniem albo pilną sprawą. Puste, gdy
 /// wiadomość tylko coś oznajmia (pochwała, zgoda, zmiana adresu): robota jest wtedy ta sama co przedtem.
-pub fn opis_dalszy(wiadomosc: &str) -> String {
+pub(crate) fn opis_dalszy(wiadomosc: &str) -> String {
     let wiersze: Vec<&str> = wiadomosc.lines().map(str::trim).filter(|w| !w.is_empty()).collect();
     let mut zdania = wiersze.iter().flat_map(|w| zdania(w));
     let Some(z) = zdania.find(|z| PILNE.is_match(z) || POLECENIE.is_match(z)) else {
@@ -124,7 +124,7 @@ fn z_duzej(z: &str) -> String {
 
 /// Nowa robota dosłana pracującemu podagentowi, jednym zdaniem. Puste, gdy to krótka odpowiedź, zgoda albo pytanie
 /// o postęp: zlecenie zostaje to samo.
-pub fn opis_w_trakcie(wiadomosc: &str) -> String {
+pub(crate) fn opis_w_trakcie(wiadomosc: &str) -> String {
     let ile = wiadomosc.chars().count();
     let poczatek: String = wiadomosc.chars().take(200).collect();
     let pytanie = PYTANIE.is_match(&poczatek) || wiadomosc.contains("Main?progress");

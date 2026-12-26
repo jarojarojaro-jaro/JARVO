@@ -28,7 +28,7 @@ use crate::edytor::{self, Dane, Kontekst};
 /// Formaty przekazania w kolejności zapisu folderu.
 pub const FORMATY: [&str; 5] = ["fcpxml", "otio", "srt", "vtt", "rozdzialy"];
 /// Rozszerzenia plików w folderze przekazania.
-pub const ROZSZERZENIA: [(&str, &str); 5] = [
+pub(crate) const ROZSZERZENIA: [(&str, &str); 5] = [
     ("fcpxml", ".fcpxml"),
     ("otio", ".otio"),
     ("srt", ".srt"),
@@ -44,18 +44,18 @@ pub const OBOK_FILMU: [(&str, &str); 5] = [
     ("rozdzialy", ".rozdzialy.txt"),
 ];
 /// Najkrótszy rozdział YouTube w sekundach.
-pub const ROZDZIAL_MIN: i64 = 10;
+pub(crate) const ROZDZIAL_MIN: i64 = 10;
 /// Najdłuższy tytuł rozdziału w znakach.
-pub const ROZDZIAL_TYTUL: usize = 68;
+pub(crate) const ROZDZIAL_TYTUL: usize = 68;
 /// Efekt przejścia w Final Cut.
-pub const CROSS_DISSOLVE: (&str, &str) = ("Cross Dissolve", "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265");
+pub(crate) const CROSS_DISSOLVE: (&str, &str) = ("Cross Dissolve", "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265");
 /// Efekt tytułu w Final Cut.
-pub const BASIC_TITLE: (&str, &str) = (
+pub(crate) const BASIC_TITLE: (&str, &str) = (
     "Basic Title",
     ".../Titles.localized/Bumper:Opener.localized/Basic Title.localized/Basic Title.moti",
 );
 /// Początkowe słowa, które nie niosą tematu rozdziału.
-pub const WTRACENIA: [&str; 25] = [
+pub(crate) const WTRACENIA: [&str; 25] = [
     "no",
     "więc",
     "wiec",
@@ -83,9 +83,9 @@ pub const WTRACENIA: [&str; 25] = [
     "generalnie",
 ];
 /// Nazwy formatów Final Cut: raster.
-pub const FCP_RASTRY: [(i64, i64, &str); 3] = [(1920, 1080, "1080p"), (1280, 720, "720p"), (3840, 2160, "3840x2160p")];
+pub(crate) const FCP_RASTRY: [(i64, i64, &str); 3] = [(1920, 1080, "1080p"), (1280, 720, "720p"), (3840, 2160, "3840x2160p")];
 /// Nazwy formatów Final Cut: tempo (licznik, mianownik, nazwa).
-pub const FCP_TEMPA: [(i64, i64, &str); 8] = [
+pub(crate) const FCP_TEMPA: [(i64, i64, &str); 8] = [
     (24000, 1001, "2398"),
     (24, 1, "24"),
     (25, 1, "25"),
@@ -96,18 +96,18 @@ pub const FCP_TEMPA: [(i64, i64, &str); 8] = [
     (60, 1, "60"),
 ];
 /// Znaki sterujące spoza XML 1.0 (tabulator i końce linii zostają).
-pub const NIE_XML: &str = r"[\x00-\x08\x0b\x0c\x0e-\x1f]";
+pub(crate) const NIE_XML: &str = r"[\x00-\x08\x0b\x0c\x0e-\x1f]";
 /// Tempa NTSC jako ułamki.
-pub const NTSC: [(i64, i64); 3] = [(24000, 1001), (30000, 1001), (60000, 1001)];
+pub(crate) const NTSC: [(i64, i64); 3] = [(24000, 1001), (30000, 1001), (60000, 1001)];
 
 /// Klucz znacznika ścieżki w wartości rdzenia (tłumaczony na `pathlib.Path` w wiązaniu).
-pub const ZNACZNIK_SCIEZKI: &str = "\u{0}sciezka";
+pub(crate) const ZNACZNIK_SCIEZKI: &str = "\u{0}sciezka";
 /// Klucz znacznika ułamka w wartości rdzenia (tłumaczony na `fractions.Fraction` w wiązaniu).
-pub const ZNACZNIK_ULAMKA: &str = "\u{0}ulamek";
+pub(crate) const ZNACZNIK_ULAMKA: &str = "\u{0}ulamek";
 /// Klucz znacznika krotki w wartości rdzenia (tłumaczony na `tuple` w wiązaniu).
-pub const ZNACZNIK_KROTKI: &str = "\u{0}krotka";
+pub(crate) const ZNACZNIK_KROTKI: &str = "\u{0}krotka";
 /// Klucz znacznika nieskończonej liczby zmiennoprzecinkowej (tłumaczony na `float` w wiązaniu).
-pub const ZNACZNIK_FLOAT: &str = "\u{0}float";
+pub(crate) const ZNACZNIK_FLOAT: &str = "\u{0}float";
 
 /// Czy wartość jest znacznikiem obiektu Pythona (ścieżka, ułamek, krotka, float), a nie słownikiem.
 fn jest_znacznikiem(v: &Value) -> bool {
@@ -122,12 +122,12 @@ fn jest_znacznikiem(v: &Value) -> bool {
 }
 
 /// Czy wartość jest słownikiem (bez znaczników obiektów Pythona).
-pub fn jest_slownikiem(v: &Value) -> bool {
+pub(crate) fn jest_slownikiem(v: &Value) -> bool {
     matches!(v, Value::Object(_)) && !jest_znacznikiem(v)
 }
 
 /// Krotka Pythona jako wartość rdzenia.
-pub fn wartosc_krotki(lista: Vec<Value>) -> Value {
+pub(crate) fn wartosc_krotki(lista: Vec<Value>) -> Value {
     let mut m = Map::new();
     m.insert(ZNACZNIK_KROTKI.to_owned(), Value::Array(lista));
     Value::Object(m)
@@ -142,7 +142,7 @@ fn krotka_z_wartosci(v: &Value) -> Option<&Vec<Value>> {
 }
 
 /// Elementy listy albo krotki (sekwencja, po której Python iteruje).
-pub fn sekwencja(v: &Value) -> Option<&Vec<Value>> {
+pub(crate) fn sekwencja(v: &Value) -> Option<&Vec<Value>> {
     match v {
         Value::Array(a) => Some(a),
         _ => krotka_z_wartosci(v),
@@ -150,12 +150,12 @@ pub fn sekwencja(v: &Value) -> Option<&Vec<Value>> {
 }
 
 /// Czy wartość jest listą Pythona (bez krotki).
-pub fn jest_lista(v: &Value) -> bool {
+pub(crate) fn jest_lista(v: &Value) -> bool {
     matches!(v, Value::Array(_))
 }
 
 /// Nieskończona liczba zmiennoprzecinkowa jako wartość rdzenia.
-pub fn wartosc_float(f: f64) -> Value {
+pub(crate) fn wartosc_float(f: f64) -> Value {
     let tekst = if f.is_nan() {
         "nan"
     } else if f > 0.0 {
@@ -609,7 +609,7 @@ fn bigint_z_wartosci(v: &Value) -> Result<BigInt, Blad> {
 
 /// Ułamek zwykły jak `fractions.Fraction` w Pythonie, z liczbami dowolnej precyzji.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Ulamek {
+pub(crate) struct Ulamek {
     l: BigInt,
     m: BigInt,
 }
@@ -631,12 +631,12 @@ impl Ulamek {
     }
 
     /// Ułamek w postaci skróconej z dodatnim mianownikiem.
-    pub fn nowy(l: i128, m: i128) -> Self {
+    pub(crate) fn nowy(l: i128, m: i128) -> Self {
         Self::nowy_big(BigInt::z_i128(l), BigInt::z_i128(m))
     }
 
     /// Ułamek z napisów licznika i mianownika (dowolna precyzja, jak Python `int`).
-    pub fn z_napisow(l: &str, m: &str) -> Result<Self, Blad> {
+    pub(crate) fn z_napisow(l: &str, m: &str) -> Result<Self, Blad> {
         let licznik =
             BigInt::z_tekstu(l).ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("zły ułamek: {l}/{m}")))?;
         let mianownik =
@@ -650,7 +650,7 @@ impl Ulamek {
         Ok(Self::nowy_big(licznik, mianownik))
     }
 
-    pub fn z_i64(i: i64) -> Self {
+    pub(crate) fn z_i64(i: i64) -> Self {
         Ulamek {
             l: BigInt::z_i64(i),
             m: BigInt::jeden(),
@@ -658,7 +658,7 @@ impl Ulamek {
     }
 
     /// Dokładny ułamek z liczby zmiennoprzecinkowej (jak `Fraction(float)` w Pythonie).
-    pub fn z_f64(x: f64) -> Result<Self, Blad> {
+    pub(crate) fn z_f64(x: f64) -> Result<Self, Blad> {
         if !x.is_finite() {
             return Err(Blad::komunikat(
                 Rodzaj::ZlaWartosc,
@@ -686,7 +686,7 @@ impl Ulamek {
     }
 
     /// Ułamek z wartości rdzenia: znacznik, liczba albo napis ułamkowy.
-    pub fn z_wartosci(v: &Value) -> Result<Self, Blad> {
+    pub(crate) fn z_wartosci(v: &Value) -> Result<Self, Blad> {
         if let Some(a) = v
             .as_object()
             .and_then(|m| m.get(ZNACZNIK_ULAMKA))
@@ -719,7 +719,7 @@ impl Ulamek {
         }
     }
 
-    pub fn do_wartosci(&self) -> Value {
+    pub(crate) fn do_wartosci(&self) -> Value {
         let mut mapa = Map::new();
         mapa.insert(
             ZNACZNIK_ULAMKA.to_owned(),
@@ -728,35 +728,35 @@ impl Ulamek {
         Value::Object(mapa)
     }
 
-    pub fn licznik(&self) -> String {
+    pub(crate) fn licznik(&self) -> String {
         self.l.to_str()
     }
 
-    pub fn mianownik(&self) -> String {
+    pub(crate) fn mianownik(&self) -> String {
         self.m.to_str()
     }
 
-    pub fn do_f64(&self) -> f64 {
+    pub(crate) fn do_f64(&self) -> f64 {
         self.l.to_f64() / self.m.to_f64()
     }
 
-    pub fn dodaj(&self, o: &Self) -> Self {
+    pub(crate) fn dodaj(&self, o: &Self) -> Self {
         Ulamek::nowy_big(self.l.mul(&o.m).add(&o.l.mul(&self.m)), self.m.mul(&o.m))
     }
 
-    pub fn odejmij(&self, o: &Self) -> Self {
+    pub(crate) fn odejmij(&self, o: &Self) -> Self {
         Ulamek::nowy_big(self.l.mul(&o.m).sub(&o.l.mul(&self.m)), self.m.mul(&o.m))
     }
 
-    pub fn mnoz(&self, o: &Self) -> Self {
+    pub(crate) fn mnoz(&self, o: &Self) -> Self {
         Ulamek::nowy_big(self.l.mul(&o.l), self.m.mul(&o.m))
     }
 
-    pub fn dziel(&self, o: &Self) -> Self {
+    pub(crate) fn dziel(&self, o: &Self) -> Self {
         Ulamek::nowy_big(self.l.mul(&o.m), self.m.mul(&o.l))
     }
 
-    pub fn abs(&self) -> Self {
+    pub(crate) fn abs(&self) -> Self {
         Ulamek {
             l: self.l.abs(),
             m: self.m.clone(),
@@ -772,7 +772,7 @@ impl Ulamek {
     }
 
     /// `Fraction.limit_denominator(max_denominator)` z Pythona 3.13.
-    pub fn limit_denominator(&self, maks: i128) -> Self {
+    pub(crate) fn limit_denominator(&self, maks: i128) -> Self {
         let maks_big = BigInt::z_i128(maks);
         if self.m.cmp(&maks_big) != Ordering::Greater {
             return self.clone();
@@ -864,7 +864,7 @@ fn parsuj_ulamek(s: &str) -> Result<Ulamek, Blad> {
 }
 
 /// Wartość znacznika ścieżki.
-pub fn wartosc_sciezki(p: &Path) -> Value {
+pub(crate) fn wartosc_sciezki(p: &Path) -> Value {
     let mut mapa = Map::new();
     mapa.insert(
         ZNACZNIK_SCIEZKI.to_owned(),
@@ -874,7 +874,7 @@ pub fn wartosc_sciezki(p: &Path) -> Value {
 }
 
 /// Ścieżka z wartości rdzenia (znacznika albo napisu).
-pub fn sciezka_z_wartosci(v: &Value) -> Option<PathBuf> {
+pub(crate) fn sciezka_z_wartosci(v: &Value) -> Option<PathBuf> {
     let tekst = if let Some(mapa) = v.as_object() {
         match mapa.get(ZNACZNIK_SCIEZKI) {
             Some(Value::String(s)) => Some(s.as_str()),
@@ -914,7 +914,7 @@ fn mapa_wartosci_mut(v: &mut Value) -> Result<&mut Map<String, Value>, Blad> {
 }
 
 /// `bool(x)` dla wartości rdzenia.
-pub fn prawda(v: &Value) -> bool {
+pub(crate) fn prawda(v: &Value) -> bool {
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,
@@ -940,7 +940,7 @@ pub fn prawda(v: &Value) -> bool {
 }
 
 /// `float(x)` dla wartości rdzenia.
-pub fn f64_z_wartosci(v: &Value) -> Result<f64, Blad> {
+pub(crate) fn f64_z_wartosci(v: &Value) -> Result<f64, Blad> {
     if let Some(f) = float_z_markera(v) {
         return Ok(f);
     }
@@ -960,7 +960,7 @@ pub fn f64_z_wartosci(v: &Value) -> Result<f64, Blad> {
 }
 
 /// `int(x)` dla wartości rdzenia.
-pub fn i64_z_wartosci(v: &Value) -> Result<i64, Blad> {
+pub(crate) fn i64_z_wartosci(v: &Value) -> Result<i64, Blad> {
     if v.as_object().is_some_and(|m| m.contains_key(ZNACZNIK_ULAMKA)) {
         let u = Ulamek::z_wartosci(v)?;
         return u
@@ -1065,7 +1065,7 @@ fn repr_wartosci(v: &Value) -> String {
 }
 
 /// `str(x)` dla wartości rdzenia.
-pub fn tekst_z_wartosci(v: &Value) -> String {
+pub(crate) fn tekst_z_wartosci(v: &Value) -> String {
     if let Some(s) = v
         .as_object()
         .and_then(|m| m.get(ZNACZNIK_SCIEZKI))
@@ -1147,7 +1147,7 @@ fn liczba_i64(i: i64) -> Value {
     Value::Number(Number::from(i))
 }
 
-pub fn liczba_f64(f: f64) -> Value {
+pub(crate) fn liczba_f64(f: f64) -> Value {
     if f.is_finite() {
         Number::from_f64(f).map(Value::Number).unwrap_or(Value::Null)
     } else {
@@ -1168,7 +1168,7 @@ fn pusty_slownik() -> Value {
 }
 
 /// Liczba z rzeczownikiem w dobrej formie: 1 klip, 3 klipy, 5 klipów, 22 klipy, 12 klipów.
-pub fn ile(n: i64, jeden: &str, kilka: &str, wiele: &str) -> String {
+pub(crate) fn ile(n: i64, jeden: &str, kilka: &str, wiele: &str) -> String {
     if n == 1 {
         return format!("1 {jeden}");
     }
@@ -1181,12 +1181,12 @@ pub fn ile(n: i64, jeden: &str, kilka: &str, wiele: &str) -> String {
 }
 
 /// Najbliższa liczba całkowita, połówka w górę (round w Pythonie zaokrągla połówki do parzystej).
-pub fn blisko(x: f64) -> i64 {
+pub(crate) fn blisko(x: f64) -> i64 {
     (x + 0.5 + 1e-9).floor() as i64
 }
 
 /// Klatki na sekundę pliku jako ułamek (29,97 → 30000/1001); nieznane = klatki projektu.
-pub fn tempo_zrodla(fps: Option<f64>, domyslne: i64) -> Result<Ulamek, Blad> {
+pub(crate) fn tempo_zrodla(fps: Option<f64>, domyslne: i64) -> Result<Ulamek, Blad> {
     let Some(fps) = fps else {
         return Ok(Ulamek::z_i64(domyslne));
     };
@@ -1207,7 +1207,7 @@ pub fn tempo_zrodla(fps: Option<f64>, domyslne: i64) -> Result<Ulamek, Blad> {
 }
 
 /// Czas FCPXML: ułamek sekundy („0s”, „2s”, „1001/30000s”).
-pub fn czas(q: Ulamek) -> String {
+pub(crate) fn czas(q: Ulamek) -> String {
     if q.l.jest_zero() {
         "0s".to_owned()
     } else if q.m.jest_jeden() {
@@ -1218,7 +1218,7 @@ pub fn czas(q: Ulamek) -> String {
 }
 
 /// Formatowanie liczby do czterech miejsc po przecinku bez zer na końcu.
-pub fn liczba(v: f64) -> String {
+pub(crate) fn liczba(v: f64) -> String {
     if v.abs() >= 5e-5 {
         let mut s = format!("{v:.4}");
         while s.ends_with('0') {
@@ -1234,7 +1234,7 @@ pub fn liczba(v: f64) -> String {
 }
 
 /// Głośność edytora (0–2, liniowo) jako wzmocnienie FCPXML; cisza = −96 dB.
-pub fn decybele(glosnosc: f64) -> String {
+pub(crate) fn decybele(glosnosc: f64) -> String {
     if glosnosc <= 0.0000158 {
         "-96dB".to_owned()
     } else {
@@ -1243,7 +1243,7 @@ pub fn decybele(glosnosc: f64) -> String {
 }
 
 /// Kolor w zapisie FCPXML z `#RRGGBB` albo domyślny.
-pub fn kolor_fcp(hexa: &Value, domyslny: &str) -> String {
+pub(crate) fn kolor_fcp(hexa: &Value, domyslny: &str) -> String {
     let h = match hexa {
         Value::String(s) if s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()) => {
             s.as_str()
@@ -1422,7 +1422,7 @@ fn podmien_nieskonczone(tekst: &str) -> String {
 }
 
 /// `json.loads(Path(p).read_text(encoding="utf-8"))` z pominięciem błędów (OSError, ValueError).
-pub fn mowa_z_pliku(p: &Path) -> Option<Value> {
+pub(crate) fn mowa_z_pliku(p: &Path) -> Option<Value> {
     if !czy_plik(p) {
         return None;
     }
@@ -1436,7 +1436,7 @@ fn czy_plik(p: &Path) -> bool {
 }
 
 /// Element audio projektu do każdego elementu po normalize: to samo źródło, ten sam fragment i najbliższy start.
-pub fn dopasuj_audio<E: From<Blad>>(
+pub(crate) fn dopasuj_audio<E: From<Blad>>(
     raw: &[Value],
     norm: &[Value],
     resolve: &mut dyn FnMut(&str) -> Result<Option<WartoscSciezki>, E>,
@@ -1499,7 +1499,7 @@ pub fn dopasuj_audio<E: From<Blad>>(
 }
 
 /// Każdy element dostaje `warstwa`: najniższą, na której nie zachodzi na inny.
-pub fn warstwy(elementy: &mut [Value]) -> Result<i64, Blad> {
+pub(crate) fn warstwy(elementy: &mut [Value]) -> Result<i64, Blad> {
     let mut kolejnosc: Vec<(usize, f64, f64)> = Vec::with_capacity(elementy.len());
     for (i, x) in elementy.iter().enumerate() {
         let od = f64_z_wartosci(pole(x, "od")?)?;
@@ -1710,7 +1710,7 @@ fn podnies_pierwsza(s: &str) -> String {
 }
 
 /// Tytuł rozdziału z pierwszego zdania: do 6 słów od pierwszego, które nie jest wtrąceniem.
-pub fn tytul(s: &str, zapas: &str) -> String {
+pub(crate) fn tytul(s: &str, zapas: &str) -> String {
     let po_nl = s.replace('\n', " ");
     let mut zwinięte = String::with_capacity(po_nl.len());
     let mut w_odstepie = false;
@@ -1748,7 +1748,7 @@ pub fn tytul(s: &str, zapas: &str) -> String {
 }
 
 /// Tytuł z pierwszego zdania słów (do 6 słów od pierwszego, które nie jest wtrąceniem).
-pub fn tytul_ze_slow(slowa: &[Value], zapas: &str) -> Result<String, Blad> {
+pub(crate) fn tytul_ze_slow(slowa: &[Value], zapas: &str) -> Result<String, Blad> {
     let mut zdanie: Vec<String> = Vec::new();
     for w in slowa.iter().take(14) {
         let tekst = tekst_z_wartosci(pole(w, "tekst")?);
@@ -1781,7 +1781,7 @@ pub fn tytul_ze_slow(slowa: &[Value], zapas: &str) -> Result<String, Blad> {
 }
 
 /// Chwila w zapisie rozdziałów YouTube: 0:00, 2:15, 1:04:12.
-pub fn czas_youtube(s: f64) -> String {
+pub(crate) fn czas_youtube(s: f64) -> String {
     let t = ((s + 1e-6).floor() as i64).max(0);
     let h = t / 3600;
     let m = (t / 60) % 60;
@@ -1794,7 +1794,7 @@ pub fn czas_youtube(s: f64) -> String {
 }
 
 /// Reguły YouTube: pierwszy w 0:00, rosnące pełne sekundy, każdy rozdział co najmniej 10 s.
-pub fn uporzadkuj(surowe: &[(f64, String)], dlugosc: f64) -> Vec<Value> {
+pub(crate) fn uporzadkuj(surowe: &[(f64, String)], dlugosc: f64) -> Vec<Value> {
     let maks = (dlugosc - 0.5).floor().max(0.0) as i64;
     let mut xs: Vec<(i64, String)> = surowe
         .iter()
@@ -1834,7 +1834,7 @@ fn napisy_z_wartosci(o: &Value) -> Result<&Vec<Value>, Blad> {
 }
 
 /// Napisy (`cap`) do pliku; projekt bez napisów oddaje wszystkie teksty.
-pub fn linie_napisow(o: &Value) -> Result<Vec<Value>, Blad> {
+pub(crate) fn linie_napisow(o: &Value) -> Result<Vec<Value>, Blad> {
     let wszystkie = napisy_z_wartosci(o)?;
     let mut wybrane = Vec::new();
     for n in wszystkie {
@@ -1850,7 +1850,7 @@ pub fn linie_napisow(o: &Value) -> Result<Vec<Value>, Blad> {
 }
 
 /// Znacznik czasu SRT/VTT z klatki i tempa.
-pub fn znacznik_czasu(klatka: i64, fps: i64, sep: &str) -> String {
+pub(crate) fn znacznik_czasu(klatka: i64, fps: i64, sep: &str) -> String {
     let ms = (klatka as f64 * 1000.0 / fps as f64).round_ties_even() as i64;
     let h = ms.div_euclid(3600000);
     let m = ms.div_euclid(60000).rem_euclid(60);
@@ -1860,7 +1860,7 @@ pub fn znacznik_czasu(klatka: i64, fps: i64, sep: &str) -> String {
 }
 
 /// Napisy SRT; „-->” w tekście zostaje strzałką.
-pub fn srt(o: &Value) -> Result<String, Blad> {
+pub(crate) fn srt(o: &Value) -> Result<String, Blad> {
     let fps = i64_z_wartosci(pole(o, "fps")?)?;
     let linie = linie_napisow(o)?;
     let mut wynik = String::new();
@@ -1880,7 +1880,7 @@ pub fn srt(o: &Value) -> Result<String, Blad> {
 }
 
 /// Napisy WebVTT; &, < i > jako encje.
-pub fn vtt(o: &Value) -> Result<String, Blad> {
+pub(crate) fn vtt(o: &Value) -> Result<String, Blad> {
     let fps = i64_z_wartosci(pole(o, "fps")?)?;
     let linie = linie_napisow(o)?;
     let mut wynik = String::from("WEBVTT\n\n");
@@ -1902,7 +1902,7 @@ pub fn vtt(o: &Value) -> Result<String, Blad> {
 }
 
 /// Bez transkrypcji: słowa z napisów (czasy słów karaoke albo tekst rozłożony równo po linii).
-pub fn slowa_z_napisow(o: &Value) -> Result<Vec<Value>, Blad> {
+pub(crate) fn slowa_z_napisow(o: &Value) -> Result<Vec<Value>, Blad> {
     let fps = f64_z_wartosci(pole(o, "fps")?)?;
     let mut out = Vec::new();
     for n in napisy_z_wartosci(o)? {
@@ -1958,7 +1958,7 @@ pub fn slowa_z_napisow(o: &Value) -> Result<Vec<Value>, Blad> {
 }
 
 /// Rozdziały YouTube na zegarze gotowego filmu [{t, czas, tytul}].
-pub fn rozdzialy(o: &Value) -> Result<Vec<Value>, Blad> {
+pub(crate) fn rozdzialy(o: &Value) -> Result<Vec<Value>, Blad> {
     let dl = f64_z_wartosci(pole(o, "dlugosc")?)?;
     let slowa_val = pole(o, "slowa")?;
     let slowa: Vec<Value> = if prawda(slowa_val) {
@@ -2091,7 +2091,7 @@ pub fn ostrzezenie_rozdzialow(o: &Value) -> Result<Option<String>, Blad> {
     }
 }
 
-pub fn rt(wartosc: f64, tempo: f64) -> Value {
+pub(crate) fn rt(wartosc: f64, tempo: f64) -> Value {
     slownik(vec![
         ("OTIO_SCHEMA", Value::String("RationalTime.1".to_owned())),
         ("rate", liczba_f64(tempo)),
@@ -2099,7 +2099,7 @@ pub fn rt(wartosc: f64, tempo: f64) -> Value {
     ])
 }
 
-pub fn tr(start: f64, dlugosc: f64, tempo: f64) -> Value {
+pub(crate) fn tr(start: f64, dlugosc: f64, tempo: f64) -> Value {
     slownik(vec![
         ("OTIO_SCHEMA", Value::String("TimeRange.1".to_owned())),
         ("duration", rt(dlugosc, tempo)),
@@ -2107,7 +2107,7 @@ pub fn tr(start: f64, dlugosc: f64, tempo: f64) -> Value {
     ])
 }
 
-pub fn luka(klatki: i64, fps: i64) -> Value {
+pub(crate) fn luka(klatki: i64, fps: i64) -> Value {
     slownik(vec![
         ("OTIO_SCHEMA", Value::String("Gap.1".to_owned())),
         ("metadata", pusty_slownik()),
@@ -2124,7 +2124,7 @@ fn round_miejsca(x: f64, miejsca: i32) -> f64 {
     (x * k).round_ties_even() / k
 }
 
-pub fn klip_otio(x: &Value, fps: i64, dzwiek: bool) -> Result<Value, Blad> {
+pub(crate) fn klip_otio(x: &Value, fps: i64, dzwiek: bool) -> Result<Value, Blad> {
     let z = pole(x, "zrodlo")?;
     let in_ = f64_z_wartosci(pole(x, "in")?)?;
     let mut start = in_ * fps as f64;
@@ -2202,7 +2202,7 @@ pub fn klip_otio(x: &Value, fps: i64, dzwiek: bool) -> Result<Value, Blad> {
     ]))
 }
 
-pub fn przejscie_otio(n: i64, fps: i64) -> Value {
+pub(crate) fn przejscie_otio(n: i64, fps: i64) -> Value {
     slownik(vec![
         ("OTIO_SCHEMA", Value::String("Transition.1".to_owned())),
         ("metadata", pusty_slownik()),
@@ -2213,7 +2213,7 @@ pub fn przejscie_otio(n: i64, fps: i64) -> Value {
     ])
 }
 
-pub fn sciezka_otio(nazwa: &str, rodzaj: &str, dzieci: Vec<Value>) -> Value {
+pub(crate) fn sciezka_otio(nazwa: &str, rodzaj: &str, dzieci: Vec<Value>) -> Value {
     slownik(vec![
         ("OTIO_SCHEMA", Value::String("Track.1".to_owned())),
         ("metadata", pusty_slownik()),
@@ -2239,7 +2239,7 @@ fn znacznik_otio(nazwa: &str, od: i64, dl: i64, kolor: &str, meta: Value, fps: i
 }
 
 /// Oś → OpenTimelineIO (Timeline.1).
-pub fn otio(o: &Value) -> Result<Value, Blad> {
+pub(crate) fn otio(o: &Value) -> Result<Value, Blad> {
     let fps = i64_z_wartosci(pole(o, "fps")?)?;
     let obraz = tablica(pole(o, "obraz")?, "obraz musi być listą")?;
     let dzwiek = tablica(pole(o, "dzwiek")?, "dzwiek musi być listą")?;
@@ -2746,7 +2746,7 @@ fn zaczep_idx(elementy: &[ElementOsi], klatka: i64, fps: i64) -> Result<(usize, 
 }
 
 /// Warstwy napisów (`cap`) i tytułów w kolejności `o["napisy"]`: (indeks, warstwa).
-pub fn fcpxml_warstwy(o: &Value) -> Result<Vec<(usize, i64)>, Blad> {
+pub(crate) fn fcpxml_warstwy(o: &Value) -> Result<Vec<(usize, i64)>, Blad> {
     let napisy_all = tablica(pole(o, "napisy")?, "napisy muszą być listą")?;
     let mut napisy_idx = Vec::new();
     let mut tytuly_idx = Vec::new();
@@ -2770,7 +2770,7 @@ pub fn fcpxml_warstwy(o: &Value) -> Result<Vec<(usize, i64)>, Blad> {
 }
 
 /// Oś → FCPXML 1.10.
-pub fn fcpxml(o: &Value) -> Result<String, Blad> {
+pub(crate) fn fcpxml(o: &Value) -> Result<String, Blad> {
     let fps = i64_z_wartosci(pole(o, "fps")?)?;
     let w = i64_z_wartosci(pole(o, "w")?)?;
     let h = i64_z_wartosci(pole(o, "h")?)?;
@@ -3188,7 +3188,7 @@ fn dumps_py(v: &Value, poziom: usize) -> Result<String, Blad> {
 }
 
 /// Treść pliku przekazania w formacie.
-pub fn tresc(o: &Value, fmt: &str) -> Result<String, Blad> {
+pub(crate) fn tresc(o: &Value, fmt: &str) -> Result<String, Blad> {
     match fmt {
         "fcpxml" => fcpxml(o),
         "otio" => {
@@ -3216,7 +3216,7 @@ pub fn zapisz<E: From<Blad>>(o: &Value, fmt: &str, cel: &Path, ed: &mut dyn Edyt
 }
 
 /// Oś z mediami skopiowanymi do `media/` (dowiązanie twarde, gdy ten sam dysk; ta sama nazwa = przedrostek).
-pub fn z_kopiami(o: &Value, media: &Path) -> Result<Value, Blad> {
+pub(crate) fn z_kopiami(o: &Value, media: &Path) -> Result<Value, Blad> {
     utworz_katalog(media, true, true)?;
     let zrodla = tablica(pole(o, "zrodla")?, "zrodla muszą być listą")?;
     let mut nowe = Map::new();
@@ -3295,7 +3295,7 @@ pub fn z_kopiami(o: &Value, media: &Path) -> Result<Value, Blad> {
 }
 
 /// Notatka dla montażysty: co przechodzi 1:1, czego nie ma i lista mediów.
-pub fn notatka(o: &Value, pliki: &[String], kopie: bool, luty: Option<&[String]>) -> Result<String, Blad> {
+pub(crate) fn notatka(o: &Value, pliki: &[String], kopie: bool, luty: Option<&[String]>) -> Result<String, Blad> {
     let dlugosc = f64_z_wartosci(pole(o, "dlugosc")?)?;
     let sekundy = dlugosc.round_ties_even() as i64;
     let m = sekundy.div_euclid(60);
@@ -3578,7 +3578,7 @@ pub fn os_nle<E: From<Blad>>(projekt: &Value, ed: &mut dyn Edytor<Blad = E>, naz
 }
 
 /// Projekt edytora → oś do przekazania i indeksy surowych tekstów dla każdego napisu (do wiązania PyO3).
-pub fn os_nle_z_tekstami<E: From<Blad>>(
+pub(crate) fn os_nle_z_tekstami<E: From<Blad>>(
     projekt: &Value,
     ed: &mut dyn Edytor<Blad = E>,
     nazwa: &str,

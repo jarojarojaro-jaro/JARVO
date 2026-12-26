@@ -195,7 +195,7 @@ pub(crate) fn katalog_repo() -> PathBuf {
 }
 
 /// Uruchamia `jarvo skrypt install_fleet` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(_)) => {}
         Ok(WynikSkryptu::Wyjscie(kod)) => return kod,

@@ -13,7 +13,7 @@ use jarvo_fundament::sciezka::{
 use super::narzedzia::Blad;
 
 /// (format, grupa, nazwa, opis) w kolejności `FORMATY` z oryginału.
-pub const FORMATY: &[(&str, &str, &str, &str)] = &[
+pub(crate) const FORMATY: &[(&str, &str, &str, &str)] = &[
     ("jpg", "obraz", "JPG", "zdjęcia, mały plik"),
     ("png", "obraz", "PNG", "bez strat, przezroczystość"),
     ("webp", "obraz", "WebP", "mały, na strony"),
@@ -68,7 +68,7 @@ pub const FORMATY: &[(&str, &str, &str, &str)] = &[
     ("woff", "czcionka", "WOFF", "czcionka na stare strony"),
 ];
 
-pub const ALIASY: &[(&str, &str)] = &[
+pub(crate) const ALIASY: &[(&str, &str)] = &[
     ("jpeg", "jpg"),
     ("jpe", "jpg"),
     ("jfif", "jpg"),
@@ -82,7 +82,7 @@ pub const ALIASY: &[(&str, &str)] = &[
     ("psb", "psd"),
 ];
 
-pub const GRUPY: &[&str] = &[
+pub(crate) const GRUPY: &[&str] = &[
     "obraz",
     "wideo",
     "audio",
@@ -96,17 +96,17 @@ pub const GRUPY: &[&str] = &[
     "czcionka",
 ];
 
-pub const PRZEJSCIOWE: &[&str] = &["html", "pdf", "png", "docx"];
-pub const MAX_KROKOW: usize = 3;
-pub const MAX_STRON: i64 = 200;
+pub(crate) const PRZEJSCIOWE: &[&str] = &["html", "pdf", "png", "docx"];
+pub(crate) const MAX_KROKOW: usize = 3;
+pub(crate) const MAX_STRON: i64 = 200;
 /// Koniec zakresu `--strony 5-`, gdy liczby stron w PDF nie da się odczytać.
 const OSTATNIA_STRONA: i64 = 100_000;
-pub const WIDEO: &[&str] = &["mp4", "mov", "webm", "mkv", "avi"];
-pub const AUDIO: &[&str] = &["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac"];
-pub const FF_BEZ_METADANYCH: &[&str] = &["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact"];
+pub(crate) const WIDEO: &[&str] = &["mp4", "mov", "webm", "mkv", "avi"];
+pub(crate) const AUDIO: &[&str] = &["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac"];
+pub(crate) const FF_BEZ_METADANYCH: &[&str] = &["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact"];
 
 #[derive(Debug, Clone)]
-pub struct Opcje {
+pub(crate) struct Opcje {
     pub jakosc: Option<i64>,
     pub rozmiar: Option<String>,
     pub strony: Option<String>,
@@ -121,7 +121,7 @@ impl Default for Opcje {
 }
 
 impl Opcje {
-    pub fn domyslne() -> Self {
+    pub(crate) fn domyslne() -> Self {
         Self {
             jakosc: None,
             rozmiar: None,
@@ -131,39 +131,39 @@ impl Opcje {
         }
     }
 
-    pub fn zmienia(&self) -> bool {
+    pub(crate) fn zmienia(&self) -> bool {
         self.jakosc.is_some() || self.rozmiar.as_deref().is_some_and(|r| !r.is_empty())
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Rozmiar {
+pub(crate) enum Rozmiar {
     Dluzszy(i64),
     Krotszy(i64),
     Proc(f64),
     Pole(i64, i64),
 }
 
-pub fn format_info(fmt: &str) -> Option<(&'static str, &'static str, &'static str)> {
+pub(crate) fn format_info(fmt: &str) -> Option<(&'static str, &'static str, &'static str)> {
     FORMATY
         .iter()
         .find(|(f, _, _, _)| *f == fmt)
         .map(|(_, g, n, o)| (*g, *n, *o))
 }
 
-pub fn format_znany(fmt: &str) -> bool {
+pub(crate) fn format_znany(fmt: &str) -> bool {
     FORMATY.iter().any(|(f, _, _, _)| *f == fmt)
 }
 
-pub fn indeks_formatu(fmt: &str) -> Option<usize> {
+pub(crate) fn indeks_formatu(fmt: &str) -> Option<usize> {
     FORMATY.iter().position(|(f, _, _, _)| *f == fmt)
 }
 
-pub fn indeks_grupy(grupa: &str) -> Option<usize> {
+pub(crate) fn indeks_grupy(grupa: &str) -> Option<usize> {
     GRUPY.iter().position(|g| *g == grupa)
 }
 
-pub fn norm(fmt: &str) -> String {
+pub(crate) fn norm(fmt: &str) -> String {
     let f = fmt.trim().to_lowercase();
     let f = f.trim_start_matches('.');
     ALIASY
@@ -172,12 +172,12 @@ pub fn norm(fmt: &str) -> String {
         .map_or_else(|| f.to_owned(), |(_, b)| (*b).to_owned())
 }
 
-pub fn nazwa_pliku(p: &Path) -> String {
+pub(crate) fn nazwa_pliku(p: &Path) -> String {
     nazwa_path(p)
 }
 
 /// `Path(p).suffix` z pathlib: `.bashrc` bez końcówki, `a.` z końcówką `.`, `a.tar.gz` z `.gz`.
-pub fn sufiks(p: &Path) -> String {
+pub(crate) fn sufiks(p: &Path) -> String {
     let nazwa = nazwa_path(p);
     match nazwa.rfind('.') {
         Some(i) if i > 0 => nazwa[i..].to_owned(),
@@ -186,7 +186,7 @@ pub fn sufiks(p: &Path) -> String {
 }
 
 /// `Path(p).stem` z pathlib.
-pub fn rdzen(p: &Path) -> String {
+pub(crate) fn rdzen(p: &Path) -> String {
     let nazwa = nazwa_path(p);
     let s = sufiks(p);
     if s.is_empty() {
@@ -197,7 +197,7 @@ pub fn rdzen(p: &Path) -> String {
 }
 
 /// `Path(p).with_suffix(sufiks)`.
-pub fn ze_sufiksem(p: &Path, nowy: &str) -> Result<PathBuf, Blad> {
+pub(crate) fn ze_sufiksem(p: &Path, nowy: &str) -> Result<PathBuf, Blad> {
     let nazwa = nazwa_path(p);
     if nazwa.is_empty() {
         return Err(Blad(format!("{} has an empty name", p.to_string_lossy())));
@@ -207,11 +207,11 @@ pub fn ze_sufiksem(p: &Path, nowy: &str) -> Result<PathBuf, Blad> {
     z_nazwa(p, &nowa_nazwa).map_err(|e| Blad(e.to_string()))
 }
 
-pub fn z_nazwa(p: &Path, nowa: &str) -> Result<PathBuf, Blad> {
+pub(crate) fn z_nazwa(p: &Path, nowa: &str) -> Result<PathBuf, Blad> {
     z_nazwa_sciezki(p, nowa).map_err(|e| Blad(e.to_string()))
 }
 
-pub fn format_pliku(p: &Path) -> Result<String, Blad> {
+pub(crate) fn format_pliku(p: &Path) -> Result<String, Blad> {
     let s = sufiks(p);
     let f = norm(&s);
     if !format_znany(&f) {
@@ -227,7 +227,7 @@ pub fn format_pliku(p: &Path) -> Result<String, Blad> {
     Ok(f)
 }
 
-pub fn format_g(x: f64) -> String {
+pub(crate) fn format_g(x: f64) -> String {
     if x == 0.0 {
         return "0".to_owned();
     }
@@ -280,7 +280,7 @@ static RE_POLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{1,5})x(\d{1
 static RE_STRONA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d+)(?:-(\d*))?$").unwrap());
 static RE_BAZA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^krok\d+-\d+-").unwrap());
 
-pub fn parse_rozmiar(s: Option<&str>) -> Result<Option<Rozmiar>, Blad> {
+pub(crate) fn parse_rozmiar(s: Option<&str>) -> Result<Option<Rozmiar>, Blad> {
     let Some(s) = s else {
         return Ok(None);
     };
@@ -318,7 +318,7 @@ pub fn parse_rozmiar(s: Option<&str>) -> Result<Option<Rozmiar>, Blad> {
     )))
 }
 
-pub fn nowy_rozmiar(w: i64, h: i64, spec: Option<Rozmiar>) -> (i64, i64) {
+pub(crate) fn nowy_rozmiar(w: i64, h: i64, spec: Option<Rozmiar>) -> (i64, i64) {
     let Some(spec) = spec else {
         return (w, h);
     };
@@ -340,7 +340,7 @@ pub fn nowy_rozmiar(w: i64, h: i64, spec: Option<Rozmiar>) -> (i64, i64) {
     )
 }
 
-pub fn skala_ffmpeg(spec: Option<Rozmiar>, parzyste: bool) -> String {
+pub(crate) fn skala_ffmpeg(spec: Option<Rozmiar>, parzyste: bool) -> String {
     let ev = |e: String| -> String {
         if parzyste {
             format!("trunc(({e})/2)*2")
@@ -392,7 +392,7 @@ pub fn skala_ffmpeg(spec: Option<Rozmiar>, parzyste: bool) -> String {
     }
 }
 
-pub fn strony_lista(spec: Option<&str>, liczba: Option<i64>) -> Result<Option<Vec<i64>>, Blad> {
+pub(crate) fn strony_lista(spec: Option<&str>, liczba: Option<i64>) -> Result<Option<Vec<i64>>, Blad> {
     let Some(spec) = spec else {
         return Ok(None);
     };
@@ -438,7 +438,7 @@ pub fn strony_lista(spec: Option<&str>, liczba: Option<i64>) -> Result<Option<Ve
     Ok(Some(out))
 }
 
-pub fn wolna_sciezka(p: &Path) -> PathBuf {
+pub(crate) fn wolna_sciezka(p: &Path) -> PathBuf {
     if !p.exists() {
         return p.to_path_buf();
     }
@@ -461,7 +461,7 @@ pub fn wolna_sciezka(p: &Path) -> PathBuf {
     }
 }
 
-pub fn cel_sciezka(
+pub(crate) fn cel_sciezka(
     src: &Path,
     na: &str,
     dst: Option<&Path>,
@@ -480,11 +480,11 @@ pub fn cel_sciezka(
     Ok(wolna_sciezka(&zlacz(&katalog, &nazwa)))
 }
 
-pub fn baza_kroku(p: &Path) -> String {
+pub(crate) fn baza_kroku(p: &Path) -> String {
     RE_BAZA.replace(&rdzen(p), "").into_owned()
 }
 
-pub fn rozmiar_plikow(pliki: &[PathBuf]) -> i64 {
+pub(crate) fn rozmiar_plikow(pliki: &[PathBuf]) -> i64 {
     pliki
         .iter()
         .filter(|p| p.exists())

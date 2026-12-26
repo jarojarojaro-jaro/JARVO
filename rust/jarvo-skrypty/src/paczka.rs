@@ -14,7 +14,7 @@ fn wypisz_blad(blad: &Blad) {
 }
 
 /// Uruchamia `jarvo skrypt paczka` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main(argv, "jarvo skrypt paczka", &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod { stdout, kod }) => {

@@ -20,14 +20,14 @@ use jarvo_fundament::{Blad, przenosne};
 use crate::zuzycie::{Obraz, Pomiar, Reguly, Zdalna};
 
 pub const PLIK_OBRAZU: &str = "flota-teraz.json";
-pub const PLIK_REZERWACJI: &str = "flota-rezerwacje.json";
-pub const PLIK_MASZYN: &str = "flota-maszyny.json";
-pub const PLIK_ZDALNYCH: &str = "flota-zdalne.json";
+pub(crate) const PLIK_REZERWACJI: &str = "flota-rezerwacje.json";
+pub(crate) const PLIK_MASZYN: &str = "flota-maszyny.json";
+pub(crate) const PLIK_ZDALNYCH: &str = "flota-zdalne.json";
 pub const SERWER: &str = "serwer";
 /// Kod wyjścia `jarvo flota miejsce`, gdy nie ma miejsca (jak EX_TEMPFAIL: spróbuj później albo gdzie indziej).
-pub const KOD_ZAJETE: i32 = 75;
+pub(crate) const KOD_ZAJETE: i32 = 75;
 /// Ile maszyny wolno zająć pracom floty, gdy konfiguracja nie mówi inaczej.
-pub const LIMIT: f64 = 0.8;
+pub(crate) const LIMIT: f64 = 0.8;
 /// Od takiej części czasu spędzonej na czekaniu na procesor Jarvo odpowiada wolniej (na co dzień 0,01 do 0,03).
 const JARVO_CZEKA: f64 = 0.15;
 const SWIEZY_S: f64 = 20.0;
@@ -119,7 +119,7 @@ pub fn czytaj(plik: &Path) -> Value {
 }
 
 /// Stan maszyny jednym słowem: `pelna` (praca na całym limicie floty), `zajeta`, `wolna`.
-pub fn stan_maszyny(zajete: f64, rdzenie: f64, limit: f64) -> &'static str {
+pub(crate) fn stan_maszyny(zajete: f64, rdzenie: f64, limit: f64) -> &'static str {
     let udzial = zajete / (rdzenie * limit).max(0.1);
     if udzial >= 0.9 {
         "pelna"
@@ -132,7 +132,7 @@ pub fn stan_maszyny(zajete: f64, rdzenie: f64, limit: f64) -> &'static str {
 
 /// O co pyta ciężka praca.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Prosba {
+pub(crate) struct Prosba {
     /// Właściciel w obrazie (`s:op/Nazwa`, `karta:t_…`, `sesja:…`), pusty = nieznany.
     pub kto: String,
     pub nazwa: String,
@@ -146,7 +146,7 @@ pub struct Prosba {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Odpowiedz {
+pub(crate) enum Odpowiedz {
     /// Rusza tutaj; tyle rdzeni jest wolnych.
     Wolne { wolne: f64 },
     /// Idź na wolną maszynę; tutaj zajęte przez tych.
@@ -156,7 +156,7 @@ pub enum Odpowiedz {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Zajete {
+pub(crate) struct Zajete {
     pub kto: String,
     pub opis: String,
     pub rdzenie: f64,
@@ -173,7 +173,7 @@ fn nazwana(p: &Value) -> bool {
 }
 
 /// Czyste rozstrzygnięcie: obraz floty, żywe rezerwacje i pytanie → odpowiedź.
-pub fn rozstrzygnij(obraz: &Value, rezerwacje: &[Value], p: &Prosba, konf: &Konfiguracja, teraz: f64) -> Odpowiedz {
+pub(crate) fn rozstrzygnij(obraz: &Value, rezerwacje: &[Value], p: &Prosba, konf: &Konfiguracja, teraz: f64) -> Odpowiedz {
     let serwer = lista(obraz, "maszyny")
         .iter()
         .find(|m| m["id"] == SERWER)
@@ -333,7 +333,7 @@ pub fn rezerwacje(stan: &Path, teraz: f64) -> Vec<Value> {
 
 /// Jedna funkcja dla programów Jarva: zapytaj o miejsce i od razu je zajmij. Odczyt i zapis rezerwacji idą pod
 /// jedną blokadą, więc dwa pytania naraz nie dostaną tego samego miejsca.
-pub fn zapytaj(stan: &Path, konf: &Konfiguracja, p: &Prosba) -> Result<Odpowiedz, Blad> {
+pub(crate) fn zapytaj(stan: &Path, konf: &Konfiguracja, p: &Prosba) -> Result<Odpowiedz, Blad> {
     let blokada = stan.join("flota-rezerwacje.lock");
     let zamek = File::options()
         .create(true)
@@ -506,7 +506,7 @@ pub fn zaokr(x: f64) -> f64 {
 }
 
 /// Kto pyta: podagent i sesja omp z `PI_SESSION_FILE`, karta i sesja Hermesa z otoczenia; nazwa z obrazu.
-pub fn pytajacy(env: &std::collections::HashMap<String, String>, sesje: &Value, obraz: &Value) -> (String, String) {
+pub(crate) fn pytajacy(env: &std::collections::HashMap<String, String>, sesje: &Value, obraz: &Value) -> (String, String) {
     let jest = |k: &str| env.get(k).map(String::as_str).filter(|v| !v.is_empty());
     let dom = jest("HOME").unwrap_or("");
     let kto = jest("PI_SESSION_FILE")
@@ -527,7 +527,7 @@ pub fn pytajacy(env: &std::collections::HashMap<String, String>, sesje: &Value, 
 }
 
 /// Sesje omp z `sesje.json`: klucz i katalog transkryptów z rozwiniętym `~`.
-pub fn sesje_omp(d: &Value, dom: &str) -> Vec<crate::zuzycie::Sesja> {
+pub(crate) fn sesje_omp(d: &Value, dom: &str) -> Vec<crate::zuzycie::Sesja> {
     let puste = Map::new();
     d.as_object()
         .unwrap_or(&puste)

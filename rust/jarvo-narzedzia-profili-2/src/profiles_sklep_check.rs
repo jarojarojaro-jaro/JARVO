@@ -27,7 +27,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
-pub const DOC: &str = r##"Lista kontrolna przed wysłaniem do App Store i Google Play: 44 punkty z docs/MOBILE.md §8, każdy z dowodem,
+pub(crate) const DOC: &str = r##"Lista kontrolna przed wysłaniem do App Store i Google Play: 44 punkty z docs/MOBILE.md §8, każdy z dowodem,
 najmniejszą poprawką i podstawą (numer wytycznej albo zasada sklepu).
 
     jarvo skrypt sklep_check <app> [--aab plik.aab] [--ipa plik.ipa] [--apk plik.apk] [--zgodnosc zgodnosc.yaml]
@@ -48,7 +48,7 @@ ręcznie = punkt dla właściciela w konsoli sklepu. Potwierdzenia: `out/sklep/p
 Wynik: `out/sklep/check.json` i `out/sklep/CHECK.md`. Kod: 0 = brak błędów auto, 1 = są błędy auto, 2 = złe wejście.
 "##;
 
-pub const PUNKTY: [(i64, &str, &str, &str, &str); 44] = [
+pub(crate) const PUNKTY: [(i64, &str, &str, &str, &str); 44] = [
     (
         1,
         "A",
@@ -347,7 +347,7 @@ pub const PUNKTY: [(i64, &str, &str, &str, &str); 44] = [
     ),
 ];
 
-pub const GRUPY: [(&str, &str); 8] = [
+pub(crate) const GRUPY: [(&str, &str); 8] = [
     ("A", "Konto i tożsamość"),
     ("B", "Build i konfiguracja"),
     ("C", "Uprawnienia i prywatność"),
@@ -358,9 +358,9 @@ pub const GRUPY: [(&str, &str); 8] = [
     ("N", "Wyuczone z odrzuceń"),
 ];
 
-pub const ZNAKI: [(&str, &str); 4] = [("ok", "✓"), ("blad", "✗"), ("?", "?"), ("recznie", "☐")];
+pub(crate) const ZNAKI: [(&str, &str); 4] = [("ok", "✓"), ("blad", "✗"), ("?", "?"), ("recznie", "☐")];
 
-pub const SZABLON: [&str; 7] = [
+pub(crate) const SZABLON: [&str; 7] = [
     "pl.mojafirma.app",
     "Moja Firma",
     "Moja Firma sp. z o.o.",
@@ -370,22 +370,22 @@ pub const SZABLON: [&str; 7] = [
     "Krótki opis, co klient załatwi w aplikacji.",
 ];
 
-pub const WZOR_PRZYKLADOWE_ID: &str = r"^(com|org|pl)\.(example|mojafirma|test|demo|myapp|yourcompany)\b|^host\.exp\.";
-pub const WZOR_LOKALNE: &str = r"\b(localhost|127\.0\.0\.1|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[\w-]+\.ngrok(-free)?\.(io|app|dev)|[\w-]+\.loca\.lt|[\w.-]+\.local\b|staging\.|\.test\b|:8081\b)";
-pub const WZOR_ZASTEPCZE: &str = r"lorem ipsum|\bTODO\b|\bFIXME\b|JARVO-TODO|\bwkrótce\b|coming soon|example\.(com|org)|\bplaceholder\b|\bXXX\b|tekst zastępczy|tu pojawi(ą)? się";
-pub const WZOR_POLSKIE: &str = r"[ąćęłńóśźż]|\b(się|jest|nie|aby|oraz|dla|przy|twoje|twój|w|z|na|do)\b";
-pub const WZOR_ANGIELSKIE: &str = r"\b(the|and|to|of|with|tap|open|login|log in|account|screen|test|you)\b";
-pub const WZOR_POLSKIE_SLOWA: &str = r"\b(się|jest|nie|aby|oraz|dla|przy|że|jak|lub|który|która|można|będzie|twoje)\b";
-pub const WZOR_DWA_ETAPY: &str =
+pub(crate) const WZOR_PRZYKLADOWE_ID: &str = r"^(com|org|pl)\.(example|mojafirma|test|demo|myapp|yourcompany)\b|^host\.exp\.";
+pub(crate) const WZOR_LOKALNE: &str = r"\b(localhost|127\.0\.0\.1|0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[\w-]+\.ngrok(-free)?\.(io|app|dev)|[\w-]+\.loca\.lt|[\w.-]+\.local\b|staging\.|\.test\b|:8081\b)";
+pub(crate) const WZOR_ZASTEPCZE: &str = r"lorem ipsum|\bTODO\b|\bFIXME\b|JARVO-TODO|\bwkrótce\b|coming soon|example\.(com|org)|\bplaceholder\b|\bXXX\b|tekst zastępczy|tu pojawi(ą)? się";
+pub(crate) const WZOR_POLSKIE: &str = r"[ąćęłńóśźż]|\b(się|jest|nie|aby|oraz|dla|przy|twoje|twój|w|z|na|do)\b";
+pub(crate) const WZOR_ANGIELSKIE: &str = r"\b(the|and|to|of|with|tap|open|login|log in|account|screen|test|you)\b";
+pub(crate) const WZOR_POLSKIE_SLOWA: &str = r"\b(się|jest|nie|aby|oraz|dla|przy|że|jak|lub|który|która|można|będzie|twoje)\b";
+pub(crate) const WZOR_DWA_ETAPY: &str =
     r"(?<!no )(?<!without )(?<!bez )(?<!not )\b(sms|2fa|one[- ]time code|otp|verification code)\b";
-pub const WZOR_DWA_ETAPY_BAZA: &str = r"\b(sms|2fa|one[- ]time code|otp|verification code)\b";
-pub const WZOR_OBCE_PLATFORMY: &str =
+pub(crate) const WZOR_DWA_ETAPY_BAZA: &str = r"\b(sms|2fa|one[- ]time code|otp|verification code)\b";
+pub(crate) const WZOR_OBCE_PLATFORMY: &str =
     r"\bandroid\w*|google play|play store|sklep\w* play|\bwindows\b|\bhuawei\w*|appgallery";
-pub const WZOR_ZAKAZANE: &str = r"#\s?1\b|\bnr\s?1\b|\bnumer jeden\b|najlepsz\w*|\bnajtańsz\w*|\bbest\b|\btop\b|darmow\w*|za darmo|\bfree\b|\bgratis\b|rabat\w*|promocj\w*|zniżk\w*|-\s?\d{1,2}\s?%|\bsale\b|\bdiscount\b|\bbeta\b|\bnowość\b|\bnew\b|\bhit\b";
-pub const WZOR_EMOJI: &str = r"[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F000}-\u{1F2FF}\u{1F900}-\u{1F9FF}]";
-pub const WZOR_AI_WZORCE: &str = r"api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.mistral\.ai|openrouter\.ai|api\.groq\.com|api\.deepseek\.com|bedrock|vertexai";
+pub(crate) const WZOR_ZAKAZANE: &str = r"#\s?1\b|\bnr\s?1\b|\bnumer jeden\b|najlepsz\w*|\bnajtańsz\w*|\bbest\b|\btop\b|darmow\w*|za darmo|\bfree\b|\bgratis\b|rabat\w*|promocj\w*|zniżk\w*|-\s?\d{1,2}\s?%|\bsale\b|\bdiscount\b|\bbeta\b|\bnowość\b|\bnew\b|\bhit\b";
+pub(crate) const WZOR_EMOJI: &str = r"[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F000}-\u{1F2FF}\u{1F900}-\u{1F9FF}]";
+pub(crate) const WZOR_AI_WZORCE: &str = r"api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.mistral\.ai|openrouter\.ai|api\.groq\.com|api\.deepseek\.com|bedrock|vertexai";
 
-pub const KONKURENCJA: [&str; 22] = [
+pub(crate) const KONKURENCJA: [&str; 22] = [
     "booksy",
     "wolt",
     "pyszne",
@@ -410,12 +410,12 @@ pub const KONKURENCJA: [&str; 22] = [
     "docplanner",
 ];
 
-pub const SKROTY: [&str; 32] = [
+pub(crate) const SKROTY: [&str; 32] = [
     "SMS", "QR", "PDF", "BLIK", "VAT", "NIP", "PIN", "GPS", "USB", "FAQ", "RODO", "SPA", "AI", "IT", "PLN", "EUR",
     "CEO", "HR", "SEO", "UX", "UI", "API", "B2B", "DIY", "LED", "TV", "DJ", "PZU", "ZUS", "NFZ", "PKO", "IKE",
 ];
 
-pub const TRYBY_TLA: [(&str, &[&str]); 7] = [
+pub(crate) const TRYBY_TLA: [(&str, &[&str]); 7] = [
     ("location", &["expo-location", "expo-task-manager"]),
     ("remote-notification", &["expo-notifications"]),
     ("audio", &["expo-audio", "expo-av", "react-native-track-player"]),
@@ -428,7 +428,7 @@ pub const TRYBY_TLA: [(&str, &[&str]); 7] = [
     ("bluetooth-central", &["react-native-ble-plx"]),
 ];
 
-pub const ANDROID_MODULY: [(&str, &[&str]); 21] = [
+pub(crate) const ANDROID_MODULY: [(&str, &[&str]); 21] = [
     (
         "CAMERA",
         &["expo-camera", "expo-image-picker", "react-native-vision-camera"],
@@ -461,7 +461,7 @@ pub const ANDROID_MODULY: [(&str, &[&str]); 21] = [
     ),
 ];
 
-pub const DEKLAROWANE: [(&str, &str); 15] = [
+pub(crate) const DEKLAROWANE: [(&str, &str); 15] = [
     ("ACCESS_BACKGROUND_LOCATION", "lokalizacja w tle (formularz z filmem)"),
     ("READ_MEDIA_IMAGES", "zdjęcia i filmy (selektor zdjęć zwykle wystarcza)"),
     ("READ_MEDIA_VIDEO", "zdjęcia i filmy"),
@@ -479,9 +479,9 @@ pub const DEKLAROWANE: [(&str, &str); 15] = [
     ("USE_FULL_SCREEN_INTENT", "powiadomienia pełnoekranowe"),
 ];
 
-pub const FOREGROUND_TYPY: &str = "FOREGROUND_SERVICE_";
+pub(crate) const FOREGROUND_TYPY: &str = "FOREGROUND_SERVICE_";
 
-pub const AI_PACZKI: [&str; 9] = [
+pub(crate) const AI_PACZKI: [&str; 9] = [
     "openai",
     "@anthropic-ai/sdk",
     "@google/generative-ai",
@@ -492,19 +492,19 @@ pub const AI_PACZKI: [&str; 9] = [
     "@ai-sdk/anthropic",
     "groq-sdk",
 ];
-pub const IAP_PACZKI: [&str; 4] = [
+pub(crate) const IAP_PACZKI: [&str; 4] = [
     "react-native-iap",
     "expo-iap",
     "react-native-purchases",
     "expo-in-app-purchases",
 ];
-pub const PLATNOSCI_ZEWN: [&str; 4] = [
+pub(crate) const PLATNOSCI_ZEWN: [&str; 4] = [
     "@stripe/stripe-react-native",
     "react-native-payu",
     "react-native-przelewy24",
     "@adyen/react-native",
 ];
-pub const SLEDZENIE_PACZKI: [&str; 8] = [
+pub(crate) const SLEDZENIE_PACZKI: [&str; 8] = [
     "react-native-google-mobile-ads",
     "react-native-fbsdk-next",
     "@react-native-firebase/analytics",
@@ -514,13 +514,13 @@ pub const SLEDZENIE_PACZKI: [&str; 8] = [
     "expo-ads-admob",
     "react-native-branch",
 ];
-pub const LOGOWANIE_ZEWN: [(&str, &str); 4] = [
+pub(crate) const LOGOWANIE_ZEWN: [(&str, &str); 4] = [
     ("@react-native-google-signin/google-signin", "Google"),
     ("react-native-fbsdk-next", "Facebook"),
     ("expo-auth-session", "OAuth (Google/Facebook?)"),
     ("@invertase/react-native-apple-authentication", "Apple"),
 ];
-pub const INWENTARZ: [(&str, &[&str]); 17] = [
+pub(crate) const INWENTARZ: [(&str, &[&str]); 17] = [
     ("expo-location", &["lokalizacja dokładna"]),
     ("expo-camera", &["zdjęcia lub filmy (tylko na urządzeniu?)"]),
     ("expo-image-picker", &["zdjęcia lub filmy"]),
@@ -552,27 +552,27 @@ pub const INWENTARZ: [(&str, &[&str]); 17] = [
     ),
 ];
 
-pub const LIMITY_APPLE: [(&str, usize); 5] = [
+pub(crate) const LIMITY_APPLE: [(&str, usize); 5] = [
     ("title", 30),
     ("subtitle", 30),
     ("promoText", 170),
     ("description", 4000),
     ("releaseNotes", 4000),
 ];
-pub const LIMITY_GOOGLE: [(&str, usize); 3] = [
+pub(crate) const LIMITY_GOOGLE: [(&str, usize); 3] = [
     ("title.txt", 30),
     ("short_description.txt", 80),
     ("full_description.txt", 4000),
 ];
-pub const ZRZUTY_APPLE: [(&str, &[(i64, i64)]); 3] = [
+pub(crate) const ZRZUTY_APPLE: [(&str, &[(i64, i64)]); 3] = [
     ("ios-6.9", &[(1320, 2868), (1290, 2796)]),
     ("ios-6.5", &[(1284, 2778), (1242, 2688)]),
     ("ipad-13", &[(2064, 2752), (2048, 2732)]),
 ];
-pub const MIN_IOS_DOMYSLNE: &str = "16.4";
-pub const TARGET_SDK_MIN: i64 = 36;
+pub(crate) const MIN_IOS_DOMYSLNE: &str = "16.4";
+pub(crate) const TARGET_SDK_MIN: i64 = 36;
 
-pub const RECZNE_PODPOWIEDZI: [(i64, &str); 5] = [
+pub(crate) const RECZNE_PODPOWIEDZI: [(i64, &str); 5] = [
     (
         1,
         "App Store Connect → Użytkownicy: agent jako członek zespołu; Play Console → Użytkownicy i uprawnienia",
@@ -607,7 +607,7 @@ static ZAKAZANE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){WZ
 static EMOJI: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_EMOJI).unwrap());
 static AI_WZORCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){WZOR_AI_WZORCE}")).unwrap());
 
-pub fn prawda(v: &Value) -> bool {
+pub(crate) fn prawda(v: &Value) -> bool {
     json::prawdziwa(v)
 }
 
@@ -675,7 +675,7 @@ fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
     })
 }
 
-pub const LIMIT_NPX: i64 = 180;
+pub(crate) const LIMIT_NPX: i64 = 180;
 
 fn blad_limitu_czasu(argv: &[String], limit: i64) -> Blad {
     let dane = Value::Array(vec![
@@ -686,7 +686,7 @@ fn blad_limitu_czasu(argv: &[String], limit: i64) -> Blad {
 }
 
 /// Polecenie i limit z komunikatu błędu `Rodzaj::Timeout` (wiązanie buduje z nich `subprocess.TimeoutExpired`).
-pub fn odkoduj_limit(tekst: &str) -> (Vec<String>, i64) {
+pub(crate) fn odkoduj_limit(tekst: &str) -> (Vec<String>, i64) {
     match jarvo_fundament::json::loads(tekst) {
         Ok(Value::Array(lista)) if lista.len() == 2 => {
             let limit = lista[0].as_i64().unwrap_or(LIMIT_NPX);
@@ -890,7 +890,7 @@ fn wartosc_do_lower(v: &Value) -> String {
     }
 }
 
-pub fn bez_komentarzy(kod: &str) -> String {
+pub(crate) fn bez_komentarzy(kod: &str) -> String {
     static BLOK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)/\*.*?\*/").unwrap());
     static LINIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?m)(^|[^:\\'"])//.*$"#).unwrap());
     let bez_blokow = BLOK.replace_all(kod, " ");
@@ -937,7 +937,7 @@ fn znajdz_ascii_ci(haystack: &str, needle: &str) -> Option<usize> {
     None
 }
 
-pub fn http_domyslny<Z: Zaleznosci>(
+pub(crate) fn http_domyslny<Z: Zaleznosci>(
     url: &str,
     ctx: &Kontekst,
     z: &mut Z,
@@ -968,7 +968,7 @@ fn post_json_core(url: &str, body: &str) -> Result<i64, String> {
     }
 }
 
-pub fn ocr_domyslny(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
+pub(crate) fn ocr_domyslny(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
     let mut cmd = Command::new("tesseract");
     cmd.arg(p);
     cmd.arg("-");
@@ -1397,7 +1397,7 @@ pub struct Build {
 }
 
 impl Build {
-    pub fn nowy(rodzaj: String, sciezka: PathBuf) -> Self {
+    pub(crate) fn nowy(rodzaj: String, sciezka: PathBuf) -> Self {
         Build {
             rodzaj,
             sciezka,
@@ -1412,7 +1412,7 @@ impl Build {
 }
 
 #[derive(Debug, Clone)]
-pub struct Wynik {
+pub(crate) struct Wynik {
     pub nr: i64,
     pub stan: String,
     pub dowod: String,
@@ -1420,7 +1420,7 @@ pub struct Wynik {
 }
 
 impl Wynik {
-    pub fn nowy(nr: i64, stan: &str, dowod: impl Into<String>, poprawka: impl Into<String>) -> Self {
+    pub(crate) fn nowy(nr: i64, stan: &str, dowod: impl Into<String>, poprawka: impl Into<String>) -> Self {
         Wynik {
             nr,
             stan: stan.to_owned(),
@@ -1455,7 +1455,7 @@ pub struct Kontekst {
 }
 
 impl Kontekst {
-    pub fn nowy<Z: Zaleznosci>(
+    pub(crate) fn nowy<Z: Zaleznosci>(
         kat: &Path,
         siec: bool,
         builds: Vec<(String, Build)>,
@@ -1558,15 +1558,15 @@ impl Kontekst {
         })
     }
 
-    pub fn build(&self, rodzaj: &str) -> Option<&Build> {
+    pub(crate) fn build(&self, rodzaj: &str) -> Option<&Build> {
         self.builds.iter().find(|(k, _)| k == rodzaj).map(|(_, b)| b)
     }
 
-    pub fn public(&self) -> Value {
+    pub(crate) fn public(&self) -> Value {
         lub_pusty(pole(&self.cfg, "public"))
     }
 
-    pub fn plist(&self) -> Value {
+    pub(crate) fn plist(&self) -> Value {
         if let Some(ipa) = self.build("ipa") {
             return ipa.plist.clone();
         }
@@ -1575,7 +1575,7 @@ impl Kontekst {
         lub_pusty(pole(&ios, "infoPlist"))
     }
 
-    pub fn uzywa(&self, modul: &str) -> bool {
+    pub(crate) fn uzywa(&self, modul: &str) -> bool {
         if self.deps.contains(modul) {
             return true;
         }
@@ -1583,7 +1583,7 @@ impl Kontekst {
         self.importy.iter().any(|i| i == modul || i.starts_with(&prefiks))
     }
 
-    pub fn wtyczki(&self) -> Map<String, Value> {
+    pub(crate) fn wtyczki(&self) -> Map<String, Value> {
         let public = self.public();
         let plugins = lub_pusta_lista(pole(&public, "plugins"));
         let mut out = Map::new();
@@ -1607,7 +1607,7 @@ impl Kontekst {
         out
     }
 
-    pub fn uprawnienia_android(&self) -> BTreeSet<String> {
+    pub(crate) fn uprawnienia_android(&self) -> BTreeSet<String> {
         if let Some(aab) = self.build("aab")
             && let Some(manifest) = &aab.manifest
         {
@@ -1631,7 +1631,7 @@ impl Kontekst {
         out
     }
 
-    pub fn metadane_teksty(&self) -> Map<String, Value> {
+    pub(crate) fn metadane_teksty(&self) -> Map<String, Value> {
         let mut out = Map::new();
         if let Some(m) = self.apple_pl.as_object() {
             for (k, v) in m {
@@ -1686,7 +1686,7 @@ fn zbierz_pliki_z_rozszerzeniem(kat: &Path, rozszerzenie: &str) -> Vec<PathBuf> 
         .collect()
 }
 
-pub fn znajdz<'a>(el: &'a Value, nazwa: &str) -> Vec<&'a Value> {
+pub(crate) fn znajdz<'a>(el: &'a Value, nazwa: &str) -> Vec<&'a Value> {
     fn rek<'a>(el: &'a Value, nazwa: &str, out: &mut Vec<&'a Value>) {
         if pole_tekst(el, "nazwa") == Some(nazwa) {
             out.push(el);
@@ -1880,7 +1880,7 @@ fn element_aab(b: &[u8]) -> Result<Value, Blad> {
     ]))
 }
 
-pub fn manifest_aab(dane: &[u8]) -> Result<Value, Blad> {
+pub(crate) fn manifest_aab(dane: &[u8]) -> Result<Value, Blad> {
     for (nr, _, v) in pola(dane)? {
         if nr == 1
             && let Some(bytes) = v.jako_bajty()
@@ -1911,7 +1911,7 @@ fn czytaj_int(dane: &[u8], o: usize, n: usize, little: bool) -> u64 {
     }
 }
 
-pub fn elf_wyrownanie(dane: &[u8]) -> Option<(u8, u64)> {
+pub(crate) fn elf_wyrownanie(dane: &[u8]) -> Option<(u8, u64)> {
     if dane.get(..4) != Some(b"\x7fELF") {
         return None;
     }
@@ -1971,7 +1971,7 @@ fn extra_len_lokalnego_naglowka(p: &Path, header_start: u64) -> Result<usize, Bl
     Ok(u16::from_le_bytes([naglowek[28], naglowek[29]]) as usize)
 }
 
-pub fn czytaj_build(p: &Path) -> Result<Build, Blad> {
+pub(crate) fn czytaj_build(p: &Path) -> Result<Build, Blad> {
     let nazwa = nazwa_path(p);
     let rodzaj = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     let plik = File::open(p).map_err(|e| Blad::systemu(e, p))?;
@@ -2239,7 +2239,7 @@ fn plist_odczyt_binarny(dane: &[u8]) -> Result<Value, Blad> {
     plist_odczyt_obiekt(dane, &offsety, ref_size, top_object, 0)
 }
 
-pub fn wczytaj_plist(dane: &[u8]) -> Result<Value, Blad> {
+pub(crate) fn wczytaj_plist(dane: &[u8]) -> Result<Value, Blad> {
     if dane.starts_with(b"bplist00") {
         plist_odczyt_binarny(dane)
     } else {
@@ -2439,7 +2439,7 @@ fn odkoduj_encje(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
-pub fn znajdz_buildy(
+pub(crate) fn znajdz_buildy(
     kat: &Path,
     aab: Option<&Path>,
     ipa: Option<&Path>,
@@ -2476,7 +2476,7 @@ pub fn znajdz_buildy(
     Ok(out)
 }
 
-pub fn wczytaj_profil<Z: Zaleznosci>(kat: &Path, sciezka: Option<&str>, z: &mut Z) -> Result<Value, Z::Blad> {
+pub(crate) fn wczytaj_profil<Z: Zaleznosci>(kat: &Path, sciezka: Option<&str>, z: &mut Z) -> Result<Value, Z::Blad> {
     let kandydaci: Vec<PathBuf> = match sciezka {
         Some(s) if !s.is_empty() => vec![PathBuf::from(s)],
         _ => vec![
@@ -2639,7 +2639,7 @@ fn publiczny(url: &str) -> String {
     String::new()
 }
 
-pub fn p3<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p3<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let branza = match pole(&ctx.profil, "branza") {
         Some(v) if prawda(v) => tekst(v),
         _ => "zwykla".to_owned(),
@@ -2660,7 +2660,7 @@ pub fn p3<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     ))
 }
 
-pub fn p4<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p4<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let public = ctx.public();
     let ios_el = lub_pusty(pole(&public, "ios"));
     let android_el = lub_pusty(pole(&public, "android"));
@@ -2711,7 +2711,7 @@ pub fn p4<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     Ok(Wynik::nowy(4, "ok", format!("iOS {ios}, Android {android}"), ""))
 }
 
-pub fn p5<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p5<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let public = ctx.public();
     let wersja_val = match pole(&public, "version") {
         Some(v) if prawda(v) => v.clone(),
@@ -2784,7 +2784,7 @@ fn wersja_ok(v: &str) -> bool {
     WZOR.is_match(v)
 }
 
-pub fn p6<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p6<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let mut dowody = Vec::new();
     let mut zle = Vec::new();
     let mut nie_wiem = Vec::new();
@@ -2904,7 +2904,7 @@ pub fn p6<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     Ok(Wynik::nowy(6, stan, razem.join("; "), ""))
 }
 
-pub fn p7<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p7<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let mut libs = Vec::new();
     for b in ["aab", "apk"] {
         if let Some(build) = ctx.build(b) {
@@ -2960,7 +2960,7 @@ pub fn p7<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     ))
 }
 
-pub fn p8<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p8<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let mut zle = Vec::new();
     let mut dowody = Vec::new();
     if let Some(aab) = ctx.build("aab")
@@ -3045,7 +3045,7 @@ pub fn p8<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     Ok(Wynik::nowy(8, "ok", dowody.join("; "), ""))
 }
 
-pub fn p9<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p9<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let intro = lub_pusty(pole(&ctx.cfg, "introspect"));
     let ios = lub_pusty(pole(&intro, "ios"));
     let config = lub_pusty(pole(&ios, "config"));
@@ -3080,7 +3080,7 @@ pub fn p9<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     }
 }
 
-pub fn p10<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z, sprawdz: Option<&Value>) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p10<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z, sprawdz: Option<&Value>) -> Result<Wynik, Z::Blad> {
     let spr = match sprawdz {
         Some(v) => v.clone(),
         None => z.czytaj_json(&zlacz_wiele(&ctx.kat, &["out", "jakosc", "sprawdz.json"]))?,
@@ -3152,7 +3152,7 @@ pub fn p10<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z, sprawdz: Option<&Value>) ->
     ))
 }
 
-pub fn p11<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p11<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let plist = ctx.plist();
     let klucze = klucze_modulow(ctx, z)?;
     let mut braki = Vec::new();
@@ -3190,7 +3190,7 @@ pub fn p11<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     ))
 }
 
-pub fn p12<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p12<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let lokalne = z.czytaj_json(&zlacz_wiele(&ctx.kat, &["locales", "pl.json"]))?;
     let lokalne_mapa = wymagaj_obiekt(&lokalne, "get")?;
     let plist = ctx.plist();
@@ -3238,7 +3238,7 @@ pub fn p12<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     Ok(Wynik::nowy(12, "ok", "opisy po polsku, konkretne", ""))
 }
 
-pub fn p13<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p13<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let klucze = klucze_modulow(ctx, z)?;
     let potrzebne: BTreeSet<String> = klucze.iter().flat_map(|(_, ks)| ks.iter().cloned()).collect();
     let uprawnienia = z.zgodnosc_uprawnienia()?;
@@ -3339,7 +3339,7 @@ pub fn p13<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     ))
 }
 
-pub fn p14<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p14<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let mut wrazliwe = Vec::new();
     for perm in ctx.uprawnienia_android() {
         let krotka = perm.rsplit('.').next().unwrap_or(perm.as_str());
@@ -3373,7 +3373,7 @@ pub fn p14<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p15<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p15<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let plist = ctx.plist();
     let tryby_val = pole(&plist, "UIBackgroundModes")
         .cloned()
@@ -3415,7 +3415,7 @@ pub fn p15<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p16<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p16<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let public = ctx.public();
     let ios_el = lub_pusty(pole(&public, "ios"));
     if ctx.build("ipa").is_none() {
@@ -3479,7 +3479,7 @@ pub fn p16<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn szkic_prywatnosci(ctx: &Kontekst) -> Value {
+pub(crate) fn szkic_prywatnosci(ctx: &Kontekst) -> Value {
     let mut dane: Map<String, Value> = Map::new();
     for (paczka, typy) in INWENTARZ {
         if ctx.uzywa(paczka) {
@@ -3522,7 +3522,7 @@ pub fn szkic_prywatnosci(ctx: &Kontekst) -> Value {
     ])
 }
 
-pub fn p17<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p17<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let s = szkic_prywatnosci(ctx);
     z.zapisz(
         &zlacz(&ctx.sklep, "prywatnosc-szkic.json"),
@@ -3570,7 +3570,7 @@ pub fn p17<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     ))
 }
 
-pub fn p18<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p18<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let ai = prawda(pole(&ctx.funkcje, "ai").unwrap_or(&NULL))
         || AI_PACZKI.iter().any(|p| ctx.uzywa(p))
         || ctx.src.iter().any(|(_, t)| AI_WZORCE.is_match(t));
@@ -3607,7 +3607,7 @@ pub fn p18<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p19<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p19<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     static PROSBY: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"request\w*Permissions?Async|requestPermission\b|requestTrackingPermissionsAsync").unwrap()
     });
@@ -3634,7 +3634,7 @@ pub fn p19<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p20<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p20<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let url = tekst_lub_pusty(pole(&ctx.firma, "prywatnosc_url"));
     let sklep = pole(&ctx.apple_pl, "privacyPolicyUrl").cloned().unwrap_or(Value::Null);
     let mut zle = Vec::new();
@@ -3721,7 +3721,7 @@ pub fn p20<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     Ok(Wynik::nowy(20, stan, dowody.join("; "), ""))
 }
 
-pub fn p21<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p21<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let url = match pole(&ctx.apple_pl, "supportUrl") {
         Some(v) if prawda(v) => tekst(v),
         _ => tekst_lub_pusty(pole(&ctx.firma, "strona")),
@@ -3789,7 +3789,7 @@ pub fn p21<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     ))
 }
 
-pub fn p22<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p22<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     if !prawda(pole(&ctx.funkcje, "konta").unwrap_or(&NULL)) {
         return Ok(Wynik::nowy(22, "ok", "aplikacja bez kont", ""));
     }
@@ -3850,7 +3850,7 @@ pub fn p22<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     ))
 }
 
-pub fn p23<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p23<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let zewn: Vec<&str> = LOGOWANIE_ZEWN
         .iter()
         .filter(|(p, n)| ctx.uzywa(p) && *n != "Apple")
@@ -3883,7 +3883,7 @@ pub fn p23<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p24<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p24<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     if !prawda(pole(&ctx.funkcje, "konta").unwrap_or(&NULL)) {
         return Ok(Wynik::nowy(24, "ok", "aplikacja bez kont", ""));
     }
@@ -3914,7 +3914,7 @@ pub fn p24<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p25<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p25<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     if !prawda(pole(&ctx.funkcje, "konta").unwrap_or(&NULL)) {
         return Ok(Wynik::nowy(25, "ok", "aplikacja bez kont: konto demo niepotrzebne", ""));
     }
@@ -3983,7 +3983,7 @@ pub fn p25<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p26<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p26<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let mut trafienia = Vec::new();
     for (rel, t) in &ctx.src {
         for m in ZASTEPCZE.find_iter(t) {
@@ -4038,7 +4038,7 @@ pub fn p26<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p27<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p27<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"https?://[^\s'"`<>)]+"#).unwrap());
     let mut adresy: HashSet<String> = HashSet::new();
     let metadane = ctx.metadane_teksty();
@@ -4158,7 +4158,7 @@ pub fn p27<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     Ok(Wynik::nowy(27, "ok", format!("{}: działają", dowody.join("; ")), ""))
 }
 
-pub fn p28<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p28<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let ekrany: Vec<&String> = ctx
         .src
         .iter()
@@ -4289,7 +4289,7 @@ fn glob_aplikacje(korzen: &Path) -> Vec<PathBuf> {
     out
 }
 
-pub fn p29<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p29<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let profil = rodzic_pathlib(&z.katalog_profilu());
     let szablon = odcisk(&zlacz_wiele(&profil, &["templates", "expo-jarvo"]), z)?;
     let nasz: HashSet<String> = odcisk(&ctx.kat, z)?.difference(&szablon).cloned().collect();
@@ -4358,7 +4358,7 @@ pub fn p29<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     Ok(Wynik::nowy(29, "?", dowod, ""))
 }
 
-pub fn p30<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p30<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let plat: BTreeSet<String> = klucze_wartosci(pole(&ctx.profil, "platnosci"));
     let iap: Vec<&str> = {
         let mut v: Vec<&str> = IAP_PACZKI.iter().copied().filter(|p| ctx.uzywa(p)).collect();
@@ -4447,7 +4447,7 @@ pub fn p30<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p31<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p31<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     if !prawda(pole(&ctx.funkcje, "tresci_uzytkownikow").unwrap_or(&NULL))
         && !prawda(pole(&ctx.profil, "tresci_uzytkownikow").unwrap_or(&NULL))
     {
@@ -4483,7 +4483,7 @@ pub fn p31<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p32<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p32<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let public = ctx.public();
     let rv = pole(&public, "runtimeVersion")
         .filter(|v| prawda(v))
@@ -4524,7 +4524,7 @@ pub fn p32<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     ))
 }
 
-pub fn p34<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p34<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let mut zle = Vec::new();
     let mut dowody = Vec::new();
     let a = zlacz(&ctx.kat, "assets");
@@ -4568,7 +4568,7 @@ pub fn p34<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     Ok(Wynik::nowy(34, "ok", dowody.join(", "), ""))
 }
 
-pub fn p35<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p35<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let obr = zlacz(&ctx.google_dir, "images");
     let mut zle = Vec::new();
     let mut dowody = Vec::new();
@@ -4623,7 +4623,7 @@ pub fn p35<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     Ok(Wynik::nowy(35, "ok", dowody.join(", "), ""))
 }
 
-pub fn p36<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p36<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     let mut zle = Vec::new();
     let mut dowody = Vec::new();
     let apple = zlacz_wiele(&ctx.sklep, &["apple", "pl-PL"]);
@@ -4716,7 +4716,7 @@ pub fn p36<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
     Ok(Wynik::nowy(36, "ok", dowody.join(", "), ""))
 }
 
-pub fn p37<Z: Zaleznosci>(
+pub(crate) fn p37<Z: Zaleznosci>(
     ctx: &Kontekst,
     z: &mut Z,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -4815,7 +4815,7 @@ pub fn p37<Z: Zaleznosci>(
     ))
 }
 
-pub fn p39<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p39<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let mut zle = Vec::new();
     for (k, lim) in LIMITY_APPLE {
         if let Some(Value::String(v)) = pole(&ctx.apple_pl, k)
@@ -4874,7 +4874,7 @@ pub fn p39<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p40<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p40<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let slowa = pole(&ctx.apple_pl, "keywords").cloned().unwrap_or(Value::Null);
     if !prawda(&slowa) {
         return Ok(Wynik::nowy(
@@ -4939,7 +4939,7 @@ pub fn p40<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p41<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p41<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let mut zle = Vec::new();
     let metadane = ctx.metadane_teksty();
     static WIELKIE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[A-ZĄĆĘŁŃÓŚŹŻ]{4,}\b").unwrap());
@@ -5000,7 +5000,7 @@ pub fn p41<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p42<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p42<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let mut zle = Vec::new();
     if !prawda(&ctx.apple_pl) {
         zle.push("brak apple.info.pl-PL w store.config.json".to_owned());
@@ -5053,7 +5053,7 @@ pub fn p42<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn p44<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
+pub(crate) fn p44<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
     let notatki = tekst_lub_pusty(pole(&ctx.review, "notes"));
     if notatki.is_empty() {
         return Ok(Wynik::nowy(
@@ -5095,7 +5095,7 @@ pub fn p44<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     ))
 }
 
-pub fn sprawdz_punkt<Z: Zaleznosci>(
+pub(crate) fn sprawdz_punkt<Z: Zaleznosci>(
     nr: i64,
     ctx: &Kontekst,
     z: &mut Z,
@@ -5145,11 +5145,11 @@ pub fn sprawdz_punkt<Z: Zaleznosci>(
     }
 }
 
-pub fn czy_sprawdzany(nr: i64) -> bool {
+pub(crate) fn czy_sprawdzany(nr: i64) -> bool {
     !matches!(nr, 1 | 2 | 33 | 38 | 43)
 }
 
-pub fn punkty_wyuczone<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Vec<Value>, Z::Blad> {
+pub(crate) fn punkty_wyuczone<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Vec<Value>, Z::Blad> {
     let kontrole = match z.wyuczone()? {
         Ok(k) => k,
         Err(e) => {
@@ -5244,7 +5244,7 @@ pub fn punkty_wyuczone<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Vec<V
     Ok(out)
 }
 
-pub fn sprawdz<Z: Zaleznosci>(
+pub(crate) fn sprawdz<Z: Zaleznosci>(
     ctx: &Kontekst,
     z: &mut Z,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -5356,7 +5356,7 @@ pub fn sprawdz<Z: Zaleznosci>(
     ]))
 }
 
-pub fn raport_md<Z: Zaleznosci>(r: &Value, z: &mut Z) -> Result<String, Z::Blad> {
+pub(crate) fn raport_md<Z: Zaleznosci>(r: &Value, z: &mut Z) -> Result<String, Z::Blad> {
     let aplikacja = wymagaj(r, "aplikacja")?;
     let data = wymagaj(r, "data")?;
     let podsumowanie = wymagaj(r, "podsumowanie")?;
@@ -5457,7 +5457,7 @@ pub fn raport_md<Z: Zaleznosci>(r: &Value, z: &mut Z) -> Result<String, Z::Blad>
     Ok(format!("{}\n", l.join("\n")))
 }
 
-pub fn potwierdz<Z: Zaleznosci>(kat: &Path, nr: i64, kto: &str, uwaga: &str, z: &mut Z) -> Result<Value, Z::Blad> {
+pub(crate) fn potwierdz<Z: Zaleznosci>(kat: &Path, nr: i64, kto: &str, uwaga: &str, z: &mut Z) -> Result<Value, Z::Blad> {
     let tryb = PUNKTY
         .iter()
         .find(|p| p.0 == nr)
@@ -5501,7 +5501,7 @@ pub fn potwierdz<Z: Zaleznosci>(kat: &Path, nr: i64, kto: &str, uwaga: &str, z: 
     Ok(wpis)
 }
 
-pub fn rozwin_sciezke(tekst: &str) -> Result<PathBuf, Blad> {
+pub(crate) fn rozwin_sciezke(tekst: &str) -> Result<PathBuf, Blad> {
     system::realpath(std::ffi::OsStr::new(tekst)).map_err(Blad::bez_sciezki)
 }
 
@@ -5752,7 +5752,7 @@ pub fn uruchom_potwierdz<Z: Zaleznosci, W: Wyjscie<Z::Blad>>(
     wyjscie.wypisz(&dumps(&v, false, false, None))?;
     Ok(0)
 }
-pub fn konfiguracja<Z: Zaleznosci>(
+pub(crate) fn konfiguracja<Z: Zaleznosci>(
     kat: &Path,
     z: &mut Z,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,

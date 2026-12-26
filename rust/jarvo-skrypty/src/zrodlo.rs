@@ -302,7 +302,7 @@ fn wypisz_blad(blad: &rdzen::BladZrodla) {
 }
 
 /// Uruchamia `jarvo skrypt zrodlo` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt zrodlo`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let kontekst = Kontekst;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main_cli(

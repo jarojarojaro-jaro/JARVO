@@ -22,7 +22,7 @@ use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
 
 /// Opis modułu z `jarvo skrypt check_media` (treść pomocy CLI).
-pub const OPIS_MODULU: &str = "\
+pub(crate) const OPIS_MODULU: &str = "\
 Kontrola plików mediów względem specyfikacji platform (ffprobe; bez dodatkowych bibliotek).
 
     jarvo skrypt check_media <plik|katalog> [--spec ig-post] [--auto] [--max-mb 8] [--json]
@@ -34,7 +34,7 @@ Tabela jest zsynchronizowana z skills/studio/formaty-platform/references/specs.m
 ";
 
 /// Tabela specyfikacji platform: klucz, szerokość, wysokość, limit sekund wideo (None bez limitu).
-pub const SPECS: [(&str, i64, i64, Option<i64>); 14] = [
+pub(crate) const SPECS: [(&str, i64, i64, Option<i64>); 14] = [
     ("ig-post", 1080, 1350, None),
     ("ig-square", 1080, 1080, None),
     ("ig-story", 1080, 1920, Some(60)),
@@ -52,7 +52,7 @@ pub const SPECS: [(&str, i64, i64, Option<i64>); 14] = [
 ];
 
 /// Rozszerzenia plików mediów sprawdzanych w katalogu.
-pub const MEDIA_EXT: [&str; 9] = [
+pub(crate) const MEDIA_EXT: [&str; 9] = [
     ".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".mp4", ".mov", ".webm",
 ];
 
@@ -169,7 +169,7 @@ fn specyfikacja(nazwa: &str) -> Option<(i64, i64, Option<i64>)> {
 }
 
 /// Klucze SPECS pasujące do wymiarów (kolejność tabeli SPECS).
-pub fn match_spec(w: i64, h: i64) -> Vec<&'static str> {
+pub(crate) fn match_spec(w: i64, h: i64) -> Vec<&'static str> {
     SPECS
         .iter()
         .filter(|(_, szer, wys, _)| *szer == w && *wys == h)
@@ -314,7 +314,7 @@ fn uzupelnij(
 }
 
 /// Wynik `check_file` dla gotowego słownika `info` (także z podmienionego `probe` w Pythonie).
-pub fn check_file_z_info(
+pub(crate) fn check_file_z_info(
     path: &Path,
     info: &Value,
     spec: Option<&str>,
@@ -338,7 +338,7 @@ pub fn check_file_z_info(
 }
 
 /// `check_file(path, spec, auto, max_mb)` z `probe` jako wywołaniem zwrotnym.
-pub fn check_file_z_probe<P>(
+pub(crate) fn check_file_z_probe<P>(
     path: &Path,
     spec: Option<&str>,
     auto: bool,
@@ -362,7 +362,7 @@ where
 }
 
 /// `check_file` z natywnym `probe` i przerwaniem sygnałem Pythona.
-pub fn check_file_z_przerwaniem(
+pub(crate) fn check_file_z_przerwaniem(
     path: &Path,
     spec: Option<&str>,
     auto: bool,
@@ -464,7 +464,7 @@ fn uruchom_z_przerwaniem(
 }
 
 /// `ffprobe` na pliku: wymiary, kodek, czas (zaokrąglony do 2 miejsc dla wideo), ścieżka audio, waga.
-pub fn probe_z_przerwaniem(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, BladMediow> {
+pub(crate) fn probe_z_przerwaniem(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, BladMediow> {
     let path = system::pathlib(path.as_os_str());
     let mut cmd = Command::new("ffprobe");
     cmd.args([
@@ -902,7 +902,7 @@ fn podsumuj_wyniki(results: &[Value], json: bool) -> (String, i32) {
 }
 
 /// `main(argv)` z `probe` jako wywołaniem zwrotnym.
-pub fn main_z_probe<P>(argv: &[String], prog: &str, mut probe: P) -> Result<WynikMain, BladMediow>
+pub(crate) fn main_z_probe<P>(argv: &[String], prog: &str, mut probe: P) -> Result<WynikMain, BladMediow>
 where
     P: FnMut(&Path) -> Result<Value, BladMediow>,
 {

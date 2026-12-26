@@ -5,7 +5,7 @@
 //! przekazuje wywołanie do rzeczywistego modułu Pythona leniwie, tylko gdy argument ścieżki jest pusty.
 
 use crate::profiles_fleet_report::dni_w_miesiacu;
-pub use crate::profiles_kopalnia::WynikMain;
+pub(crate) use crate::profiles_kopalnia::WynikMain;
 use crate::profiles_kopalnia::stem_path;
 use crate::profiles_swiezosc::{blad_isoformat, dni_z_cywilu};
 use std::collections::{HashMap, HashSet};
@@ -26,29 +26,29 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
 pub const FOLDER: &str = "briefy";
-pub const RUTYNY: [(&str, (&str, &str)); 2] = [
+pub(crate) const RUTYNY: [(&str, (&str, &str)); 2] = [
     ("jarvo-daily-brief", ("B", "Poranny brief")),
     ("jarvo-weekly-review", ("T", "Przegląd tygodnia")),
 ];
-pub const DNI_OTWARTYCH: i64 = 14;
-pub const DNI_USTALONYCH: i64 = 30;
-pub const PROG_PODOBNE: f64 = 0.4;
-pub const NIE_SLOWA: [&str; 13] = [
+pub(crate) const DNI_OTWARTYCH: i64 = 14;
+pub(crate) const DNI_USTALONYCH: i64 = 30;
+pub(crate) const PROG_PODOBNE: f64 = 0.4;
+pub(crate) const NIE_SLOWA: [&str; 13] = [
     "rekom", "tego", "jest", "przed", "przez", "albo", "żeby", "czy", "nadal", "aktua", "wisi", "powie", "dzięk",
 ];
 
-pub const WZOR_NUMER_BRIEFU: &str = r"\b([BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2}))(?:/(\d{1,2}))?\b";
-pub const WZOR_SEGMENT: &str = r"(?:^|(?<=[\n,;])|(?<=\.\s))[ \t]*(\d{1,2})(?:[ \t]*[-–.):]+[ \t]*|[ \t]+)(?=\S)";
-pub const WZOR_CYTAT: &str = r#"^\s*(?:(?:>[^\n]*\n)+|\[Replying to.*?\"\]\s*\n)\s*"#;
-pub const WZOR_NAGLOWEK_DECYZJI: &str = r"(czeka na ciebie|potrzebuj\w* \d+ decyzj|do decyzji|decyzje)";
-pub const WZOR_POZYCJA: &str = r"^\s*(\d{1,2})[.)]\s+(.+)$";
-pub const WZOR_BLOK_RAPORTU: &str = r"^(?:SEDNO\s*:|•)";
-pub const WZOR_POWTORKA: &str = r"\(z ((?:B|T)-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+)\)";
+pub(crate) const WZOR_NUMER_BRIEFU: &str = r"\b([BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2}))(?:/(\d{1,2}))?\b";
+pub(crate) const WZOR_SEGMENT: &str = r"(?:^|(?<=[\n,;])|(?<=\.\s))[ \t]*(\d{1,2})(?:[ \t]*[-–.):]+[ \t]*|[ \t]+)(?=\S)";
+pub(crate) const WZOR_CYTAT: &str = r#"^\s*(?:(?:>[^\n]*\n)+|\[Replying to.*?\"\]\s*\n)\s*"#;
+pub(crate) const WZOR_NAGLOWEK_DECYZJI: &str = r"(czeka na ciebie|potrzebuj\w* \d+ decyzj|do decyzji|decyzje)";
+pub(crate) const WZOR_POZYCJA: &str = r"^\s*(\d{1,2})[.)]\s+(.+)$";
+pub(crate) const WZOR_BLOK_RAPORTU: &str = r"^(?:SEDNO\s*:|•)";
+pub(crate) const WZOR_POWTORKA: &str = r"\(z ((?:B|T)-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+)\)";
 pub const WZOR_WIERSZ: &str = r"^\| ((?:B|T)-[\dW-]+/\d+) \| (.*) \| (.*) \| (.*) \| (.*) \|$";
-pub const WZOR_NAZWA_WYJSCIA: &str = r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.md$";
+pub(crate) const WZOR_NAZWA_WYJSCIA: &str = r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.md$";
 
 /// Opis modułu z `jarvo skrypt briefy` (treść pomocy CLI).
-pub const OPIS_CLI: &str = r#"Archiwum briefów w skarbcu (folder `briefy/`, decyzja właściciela 12.11): każdy poranny brief i przegląd tygodnia
+pub(crate) const OPIS_CLI: &str = r#"Archiwum briefów w skarbcu (folder `briefy/`, decyzja właściciela 12.11): każdy poranny brief i przegląd tygodnia
 dostaje numer i notatkę z treścią i tabelą decyzji, do której Jarvo dopisuje odpowiedzi właściciela.
 
 Numer = data: poranny brief `B-RRRR-MM-DD` (jeden na dzień roboczy), przegląd tygodnia `T-RRRR-Wtt` (tydzień ISO);
@@ -112,24 +112,24 @@ static PLURAL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+\s+decyzj\w
 static ODPOWIEDZ_NP_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\**\s*Odpowiedz np\.").unwrap());
 
 impl Data {
-    pub fn now() -> Data {
+    pub(crate) fn now() -> Data {
         teraz_lokalny().data
     }
 
-    pub fn iso(&self) -> String {
+    pub(crate) fn iso(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.rok, self.miesiac, self.dzien)
     }
 
-    pub fn dodaj_dni(&self, dni: i64) -> Data {
+    pub(crate) fn dodaj_dni(&self, dni: i64) -> Data {
         let (rok, miesiac, dzien) = cywil_z_dni(dni_z_cywilu(self.rok, self.miesiac, self.dzien) + dni);
         Data { rok, miesiac, dzien }
     }
 
-    pub fn roznica_dni(&self, inna: &Data) -> i64 {
+    pub(crate) fn roznica_dni(&self, inna: &Data) -> i64 {
         dni_z_cywilu(self.rok, self.miesiac, self.dzien) - dni_z_cywilu(inna.rok, inna.miesiac, inna.dzien)
     }
 
-    pub fn z_iso(tekst: &str) -> Result<Data, Blad> {
+    pub(crate) fn z_iso(tekst: &str) -> Result<Data, Blad> {
         let znaki: Vec<char> = tekst.chars().collect();
         let ksztalt = znaki.len() == 10
             && znaki[4] == '-'
@@ -154,18 +154,18 @@ impl Data {
 }
 
 impl Czas {
-    pub fn now() -> Czas {
+    pub(crate) fn now() -> Czas {
         teraz_lokalny()
     }
 
-    pub fn format_data_czas(&self) -> String {
+    pub(crate) fn format_data_czas(&self) -> String {
         format!(
             "{:04}-{:02}-{:02} {:02}:{:02}",
             self.data.rok, self.data.miesiac, self.data.dzien, self.godzina, self.minuta
         )
     }
 
-    pub fn format_dzien_miesiac(&self) -> String {
+    pub(crate) fn format_dzien_miesiac(&self) -> String {
         format!(
             "{:02}.{:02} {:02}:{:02}",
             self.data.dzien, self.data.miesiac, self.godzina, self.minuta
@@ -379,7 +379,7 @@ fn rutynowy_blad(zadanie: &str) -> Blad {
 }
 
 /// Numer briefu albo przeglądu tygodnia (`B-RRRR-MM-DD`, `T-RRRR-Wtt`).
-pub fn identyfikator(zadanie: &str, czas: &Data) -> Result<String, Blad> {
+pub(crate) fn identyfikator(zadanie: &str, czas: &Data) -> Result<String, Blad> {
     let (litera, _) = rutynowy(zadanie).ok_or_else(|| rutynowy_blad(zadanie))?;
     if litera == "T" {
         let (rok, tydzien) = iso_tydzien(czas);
@@ -390,7 +390,7 @@ pub fn identyfikator(zadanie: &str, czas: &Data) -> Result<String, Blad> {
 }
 
 /// Treść wysłana właścicielowi: sekcja `## Response` pliku wyjścia rutyny; `[SILENT]` i brak = pusto.
-pub fn odpowiedz(tekst: &str) -> String {
+pub(crate) fn odpowiedz(tekst: &str) -> String {
     let tresc = match ODPOWIEDZ_RE.find(tekst) {
         Some(m) => system::py_strip(&tekst[m.end()..]),
         None => "",
@@ -403,7 +403,7 @@ pub fn odpowiedz(tekst: &str) -> String {
 }
 
 /// Numerowane pozycje pod nagłówkiem decyzji.
-pub fn decyzje(tresc: &str) -> Vec<(i64, String)> {
+pub(crate) fn decyzje(tresc: &str) -> Vec<(i64, String)> {
     let mut wynik: Vec<(i64, String)> = Vec::new();
     let mut w_sekcji = false;
     for linia in linie(tresc) {
@@ -432,7 +432,7 @@ pub fn decyzje(tresc: &str) -> Vec<(i64, String)> {
 }
 
 /// Treść notatki Markdown briefu z tabelą decyzji.
-pub fn notatka(
+pub(crate) fn notatka(
     numer: &str,
     zadanie: &str,
     czas: &Czas,
@@ -578,7 +578,7 @@ fn slowa(tekst: &str) -> HashSet<String> {
 }
 
 /// Ta sama decyzja innymi słowami (Jaccard rdzeni słów ≥ PROG_PODOBNE).
-pub fn podobne(a: &str, b: &str) -> bool {
+pub(crate) fn podobne(a: &str, b: &str) -> bool {
     let sa = slowa(a);
     let sb = slowa(b);
     if sa.is_empty() || sb.is_empty() {
@@ -692,7 +692,7 @@ fn ustalone_wiersze<S: Sciezki>(
 }
 
 /// Decyzje z odpowiedzią właściciela z ostatnich 30 dni.
-pub fn ustalone<S: Sciezki>(
+pub(crate) fn ustalone<S: Sciezki>(
     sciezki: &S,
     skarbiec: Option<&Path>,
     dzis: Option<&Data>,
@@ -715,7 +715,7 @@ fn pole_tekst<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, 
 
 /// Ustalona sprawa, o którą pyta `decyzja`: odwołanie `(z …)` w jedną albo drugą stronę albo ta sama decyzja
 /// innymi słowami.
-pub fn juz_ustalona(decyzja: &str, lista: &[Value], numer: &str) -> Result<Option<Value>, Blad> {
+pub(crate) fn juz_ustalona(decyzja: &str, lista: &[Value], numer: &str) -> Result<Option<Value>, Blad> {
     let mut pary: Vec<(String, String)> = Vec::with_capacity(lista.len());
     for u in lista {
         let mapa = u
@@ -1047,7 +1047,7 @@ fn numer_pozycji(numer: &str) -> Result<i64, Blad> {
 }
 
 /// Odpowiedź właściciela → {numer wiersza: jego słowa}.
-pub fn przypisz(tekst: &str, wiersze: &[Value]) -> Result<Value, Blad> {
+pub(crate) fn przypisz(tekst: &str, wiersze: &[Value]) -> Result<Value, Blad> {
     let mut po_nr: HashMap<i64, String> = HashMap::new();
     let mut dane: Vec<(String, String)> = Vec::with_capacity(wiersze.len());
     for w in wiersze {
@@ -1153,7 +1153,7 @@ fn ustaw_wiersz(
 }
 
 /// Wiadomość właściciela w odpowiedzi na brief `numer`.
-pub fn zapisz_odpowiedz(
+pub(crate) fn zapisz_odpowiedz(
     skarbiec: &Path,
     numer: &str,
     tekst: &str,
@@ -1308,13 +1308,13 @@ pub fn odpowiedz_z_wiadomosci<S: Sciezki>(
 }
 
 /// Domyślne wyjścia rutyn: `<dane>/profiles/jarvo/cron/output`.
-pub fn wyjscia_domyslne<S: Sciezki>(sciezki: &S) -> Result<PathBuf, Blad> {
+pub(crate) fn wyjscia_domyslne<S: Sciezki>(sciezki: &S) -> Result<PathBuf, Blad> {
     let dane = sciezki.dane()?;
     Ok(zlacz_wiele(&dane, &["profiles", "jarvo", "cron", "output"]))
 }
 
 /// Notatki dla wysłanych briefów i przeglądów, których jeszcze nie ma; zwraca nowe numery (najstarsze najpierw).
-pub fn synchronizuj<S: Sciezki>(
+pub(crate) fn synchronizuj<S: Sciezki>(
     sciezki: &S,
     skarbiec: Option<&Path>,
     wyjscia: Option<&Path>,
@@ -1417,7 +1417,7 @@ pub fn synchronizuj<S: Sciezki>(
 }
 
 /// Decyzje z briefów z ostatnich 14 dni bez odpowiedzi i bez przeniesienia, bez spraw już ustalonych.
-pub fn otwarte<S: Sciezki>(
+pub(crate) fn otwarte<S: Sciezki>(
     sciezki: &S,
     skarbiec: Option<&Path>,
     dzis: Option<&Data>,
@@ -1456,7 +1456,7 @@ pub fn otwarte<S: Sciezki>(
 }
 
 /// Briefy z ostatnich 7 dni do przeglądu tygodnia: numer, ile decyzji, ile z odpowiedzią, ile przeniesionych.
-pub fn tydzien<S: Sciezki>(
+pub(crate) fn tydzien<S: Sciezki>(
     sciezki: &S,
     dzis: Option<&Data>,
     skarbiec: Option<&Path>,

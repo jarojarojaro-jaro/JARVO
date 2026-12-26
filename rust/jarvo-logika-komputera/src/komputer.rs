@@ -26,12 +26,12 @@ use jarvo_logika_instalacji::chrome;
 use jarvo_logika_instalacji::nadzorca::fmt_g;
 use jarvo_logika_instalacji::srodowisko;
 
-pub const CZAS_STARTU: f64 = 120.0;
-pub const CZAS_STOPU: f64 = 40.0;
-pub const LOG: &str = "komputer.log";
-pub const ZMIENNE_EKRANU: [&str; 3] = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
-pub const PIN_CFT: [&str; 3] = ["chrome", "wersja", "sha256"];
-pub const ZMIENNA_PROBY: &str = "JARVO_KOMPUTER_CHROME_PROBA";
+pub(crate) const CZAS_STARTU: f64 = 120.0;
+pub(crate) const CZAS_STOPU: f64 = 40.0;
+pub(crate) const LOG: &str = "komputer.log";
+pub(crate) const ZMIENNE_EKRANU: [&str; 3] = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
+pub(crate) const PIN_CFT: [&str; 3] = ["chrome", "wersja", "sha256"];
+pub(crate) const ZMIENNA_PROBY: &str = "JARVO_KOMPUTER_CHROME_PROBA";
 
 static WAZNOSC_KARTY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(0?[1-9]|1[0-2]) ?/ ?(20\d{2}|\d{2})").expect("wzorzec ważności karty"));
@@ -87,7 +87,7 @@ pub trait Zaleznosci {
 
 /// Katalogi Komputera (stan i dane przeżywają aktualizacje).
 #[derive(Debug, Clone)]
-pub struct Katalogi {
+pub(crate) struct Katalogi {
     pub stan: PathBuf,
     pub dane: PathBuf,
     pub ustawienia: PathBuf,
@@ -101,7 +101,7 @@ pub struct Katalogi {
     pub log: PathBuf,
 }
 
-pub fn katalogi(u: &Uklad) -> Katalogi {
+pub(crate) fn katalogi(u: &Uklad) -> Katalogi {
     let stan = u.stan.join("komputer");
     let dane = u.jarvo_dane().join("komputer");
     Katalogi {
@@ -119,12 +119,12 @@ pub fn katalogi(u: &Uklad) -> Katalogi {
     }
 }
 
-pub fn ustawienia(u: &Uklad) -> Value {
+pub(crate) fn ustawienia(u: &Uklad) -> Value {
     wczytaj_json(&katalogi(u).ustawienia)
 }
 
 /// Dopisuje `zmiany` do ustawień; wartość `None` usuwa klucz.
-pub fn zapisz_ustawienia(u: &Uklad, zmiany: &[(String, Option<Value>)]) -> Result<Value, Blad> {
+pub(crate) fn zapisz_ustawienia(u: &Uklad, zmiany: &[(String, Option<Value>)]) -> Result<Value, Blad> {
     let biezace = ustawienia(u);
     let mut mapa = match biezace {
         Value::Object(mapa) => mapa,
@@ -184,7 +184,7 @@ fn zapytaj(u: &Uklad, mut polecenie: Value, czas: f64, wlasciciel: bool, z: &dyn
 }
 
 /// Stan usługi z kanału (None, gdy nie działa).
-pub fn dziala(u: &Uklad, z: &dyn Zaleznosci) -> Option<Value> {
+pub(crate) fn dziala(u: &Uklad, z: &dyn Zaleznosci) -> Option<Value> {
     z.kanal_pid_uslugi(u)?;
     let odp = zapytaj(u, serde_json::json!({"polecenie": "stan"}), 5.0, false, z).ok()?;
     if odp.get("ok").is_some_and(prawdziwa) {
@@ -243,7 +243,7 @@ fn program_z_ustawien(env: &HashMap<String, String>, ust: &Value) -> Option<Stri
 }
 
 /// Przeglądarka Jarva (zmienna próby, próba z ustawień, Google Chrome z systemu) albo None.
-pub fn program_przegladarki(u: &Uklad, env: &HashMap<String, String>) -> Result<Option<String>, Blad> {
+pub(crate) fn program_przegladarki(u: &Uklad, env: &HashMap<String, String>) -> Result<Option<String>, Blad> {
     let p = program_z_ustawien(env, &ustawienia(u));
     Ok(match p {
         Some(p) if Path::new(&p).is_file() => Some(p),
@@ -252,13 +252,13 @@ pub fn program_przegladarki(u: &Uklad, env: &HashMap<String, String>) -> Result<
 }
 
 /// Bramka usługi `komputer` nadzorcy: właściciel włączył Komputer i przeglądarka jest w systemie.
-pub fn do_startu(u: &Uklad, env: &HashMap<String, String>) -> Result<bool, Blad> {
+pub(crate) fn do_startu(u: &Uklad, env: &HashMap<String, String>) -> Result<bool, Blad> {
     let wlaczony = ustawienia(u).get("wlaczony").is_some_and(prawdziwa);
     Ok(wlaczony && program_przegladarki(u, env)?.is_some())
 }
 
 /// Program przeglądarki dla usługi; błąd z jednym zdaniem dla właściciela, gdy go nie ma.
-pub fn przegladarka_do_startu(env: &HashMap<String, String>) -> Result<String, String> {
+pub(crate) fn przegladarka_do_startu(env: &HashMap<String, String>) -> Result<String, String> {
     let proba = env_strip(env, ZMIENNA_PROBY);
     if !proba.is_empty() {
         if !Path::new(&proba).is_file() {
@@ -351,7 +351,7 @@ fn czekaj_na_nadzorce(u: &Uklad, czas: f64, z: &dyn Zaleznosci) -> Wynik<(Option
 }
 
 /// Domyślne okno przy pierwszym `on`: Windows i macOS mają pulpit, Linux tylko ze zmiennymi pulpitu.
-pub fn ma_pulpit(env: &HashMap<String, String>) -> bool {
+pub(crate) fn ma_pulpit(env: &HashMap<String, String>) -> bool {
     !sciezki::LINUX || !env_strip(env, "DISPLAY").is_empty() || !env_strip(env, "WAYLAND_DISPLAY").is_empty()
 }
 
@@ -575,7 +575,7 @@ fn polecenie_off(u: &Uklad, pola: &Value, z: &dyn Zaleznosci) -> Wynik<i32> {
 }
 
 /// Stan Komputera (JSON jak `status --json`).
-pub fn zbierz_stan(u: &Uklad, z: &dyn Zaleznosci) -> Result<Value, Blad> {
+pub(crate) fn zbierz_stan(u: &Uklad, z: &dyn Zaleznosci) -> Result<Value, Blad> {
     let k = katalogi(u);
     let ust = ustawienia(u);
     let stan = dziala(u, z);
@@ -650,7 +650,7 @@ fn tekst_pola(w: &Value, klucz: &str, domyslna: &str) -> String {
 }
 
 /// Opis stanu Komputera dla `status` i po starcie.
-pub fn opis_stanu(u: &Uklad, z: &dyn Zaleznosci) -> Result<String, Blad> {
+pub(crate) fn opis_stanu(u: &Uklad, z: &dyn Zaleznosci) -> Result<String, Blad> {
     let s = zbierz_stan(u, z)?;
     let dziala = s.get("dziala").is_some_and(prawdziwa);
     let wlaczony = s.get("wlaczony").is_some_and(prawdziwa);
@@ -1134,7 +1134,7 @@ fn jeden_rozny(lista: &[String]) -> Option<String> {
 }
 
 /// Dane karty z pliku sejfu konfiguracji: numer, ważność MM/RR, CVC i imię, gdy jest.
-pub fn karta_z_sejfu_tekstu(tekst: &str) -> (Option<Value>, String) {
+pub(crate) fn karta_z_sejfu_tekstu(tekst: &str) -> (Option<Value>, String) {
     let pary = pary_sejfu(tekst);
     let mut numery: Vec<(String, Vec<String>)> = Vec::new();
     for (klucz, wartosc) in &pary {
@@ -1526,7 +1526,7 @@ fn hostname_z_url(tekst: &str) -> Option<String> {
 }
 
 /// Normalizacja domeny albo adresu z `jarvo komputer hasla <domena>`.
-pub fn domena_zapytania(tekst: &str) -> String {
+pub(crate) fn domena_zapytania(tekst: &str) -> String {
     let tekst = system::py_strip(tekst);
     if tekst.is_empty() {
         return String::new();

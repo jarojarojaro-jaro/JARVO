@@ -4,7 +4,7 @@
 //! (wiersze 1793-2246) z wyroczni c69cbc2b. Bazy Hermesa nie są otwierane przez `rusqlite`: odczyty
 //! idą przez przekazany styk `hermes(nazwa, argumenty)` (zasada 15).
 
-pub use crate::narzedzia::{ODMOWA_CZATU, ODMOWA_PROBY, ZAPISY_CZATU, ZAPISY_PROBY};
+pub(crate) use crate::narzedzia::{ODMOWA_CZATU, ODMOWA_PROBY, ZAPISY_CZATU, ZAPISY_PROBY};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
@@ -31,34 +31,34 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_skarbiec::skarbiec::{as_posix, zawiera_sekret};
 
-pub use crate::przed::{korzen, profil, sciezki};
+pub(crate) use crate::przed::{korzen, profil, sciezki};
 use crate::przed::{marka_z_meta, poza_zakresem};
-pub use crate::szukanie::{WSPOLNE_DLA_MAREK, w_zakresie, zakres_marki};
-pub use crate::zapisy::meta_agentow;
+pub(crate) use crate::szukanie::{WSPOLNE_DLA_MAREK, w_zakresie, zakres_marki};
+pub(crate) use crate::zapisy::meta_agentow;
 
 // ------------------------------------------------------------------------------------------------ stałe
 
-pub const PO_ZAPYTANIU_S: f64 = 120.0;
-pub const NAJDLUZEJ_S: f64 = 2.0 * 3600.0;
-pub const ES_CONTINUOUS: u32 = 0x8000_0000;
-pub const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+pub(crate) const PO_ZAPYTANIU_S: f64 = 120.0;
+pub(crate) const NAJDLUZEJ_S: f64 = 2.0 * 3600.0;
+pub(crate) const ES_CONTINUOUS: u32 = 0x8000_0000;
+pub(crate) const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
 
-pub const ZNACZNIK_RUTYN: &str = "_jarvo_rutyny_po_wybudzeniu";
-pub const STAN_SNU_S: f64 = 10.0;
+pub(crate) const ZNACZNIK_RUTYN: &str = "_jarvo_rutyny_po_wybudzeniu";
+pub(crate) const STAN_SNU_S: f64 = 10.0;
 
-pub const STATUS_BLOKADY: &str = "blocked; needs attention";
-pub const MAKS_CZEKA: usize = 64;
+pub(crate) const STATUS_BLOKADY: &str = "blocked; needs attention";
+pub(crate) const MAKS_CZEKA: usize = 64;
 
-pub const ORKIESTRATOR: &str = "jarvo";
-pub const LIMITY_GENERACJI: [(&str, &str, i64); 2] = [
+pub(crate) const ORKIESTRATOR: &str = "jarvo";
+pub(crate) const LIMITY_GENERACJI: [(&str, &str, i64); 2] = [
     ("video_generate", "JARVO_LIMIT_WIDEO_AI", 3),
     ("image_generate", "JARVO_LIMIT_OBRAZY_AI", 12),
 ];
-pub const BUDZET_WZROKU: [(&str, i64); 1] = [("szybki-audyt", 2)];
-pub const NARZEDZIA_WZROKU: [&str; 1] = ["vision_analyze"];
-pub const BUDZET_RESEARCHU_W_ROZMOWIE: usize = 12;
-pub const NARZEDZIA_RESEARCHU: [&str; 2] = ["web_search", "web_extract"];
-pub const WOLNE_W_SKARBCU: [&str; 7] = [
+pub(crate) const BUDZET_WZROKU: [(&str, i64); 1] = [("szybki-audyt", 2)];
+pub(crate) const NARZEDZIA_WZROKU: [&str; 1] = ["vision_analyze"];
+pub(crate) const BUDZET_RESEARCHU_W_ROZMOWIE: usize = 12;
+pub(crate) const NARZEDZIA_RESEARCHU: [&str; 2] = ["web_search", "web_extract"];
+pub(crate) const WOLNE_W_SKARBCU: [&str; 7] = [
     "brands/",
     "inspiracje/",
     "wideo/",
@@ -67,8 +67,8 @@ pub const WOLNE_W_SKARBCU: [&str; 7] = [
     "user/USER.md",
     "briefy/",
 ];
-pub const NARZEDZIA_EKRANU: [&str; 2] = ["computer_use", "komputer"];
-pub const NARZEDZIA_TELEFONU: &str = "mcp__phone__";
+pub(crate) const NARZEDZIA_EKRANU: [&str; 2] = ["computer_use", "komputer"];
+pub(crate) const NARZEDZIA_TELEFONU: &str = "mcp__phone__";
 
 const TEKSTOWE: [&str; 13] = [
     ".html", ".htm", ".css", ".js", ".jsx", ".ts", ".tsx", ".md", ".txt", ".csv", ".svg", ".srt", ".ass",
@@ -228,7 +228,7 @@ impl fmt::Debug for CzuwanieRdzen {
 }
 
 #[derive(Clone)]
-pub struct Czuwanie {
+pub(crate) struct Czuwanie {
     rdzen: Arc<CzuwanieRdzen>,
 }
 
@@ -242,12 +242,12 @@ impl fmt::Debug for Czuwanie {
 }
 
 impl Czuwanie {
-    pub fn nowy(system: &str) -> Self {
+    pub(crate) fn nowy(system: &str) -> Self {
         let start = Instant::now();
         Self::z_zegarem(system, Box::new(move || start.elapsed().as_secs_f64()))
     }
 
-    pub fn z_zegarem(system: &str, zegar: Box<dyn Fn() -> f64 + Send + Sync>) -> Self {
+    pub(crate) fn z_zegarem(system: &str, zegar: Box<dyn Fn() -> f64 + Send + Sync>) -> Self {
         Self {
             rdzen: Arc::new(CzuwanieRdzen {
                 system: system.to_owned(),
@@ -266,28 +266,28 @@ impl Czuwanie {
         }
     }
 
-    pub fn wspierane(&self) -> bool {
+    pub(crate) fn wspierane(&self) -> bool {
         self.rdzen.system == "darwin" || self.rdzen.system == "win32"
     }
 
-    pub fn trzyma(&self) -> bool {
+    pub(crate) fn trzyma(&self) -> bool {
         let stan = self.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         stan.chce
     }
 
-    pub fn start(&self, api_request_id: &str) {
+    pub(crate) fn start(&self, api_request_id: &str) {
         start_rdzen(&self.rdzen, api_request_id);
     }
 
-    pub fn stop(&self, api_request_id: &str) {
+    pub(crate) fn stop(&self, api_request_id: &str) {
         stop_rdzen(&self.rdzen, api_request_id);
     }
 
-    pub fn zwolnij(&self) {
+    pub(crate) fn zwolnij(&self) {
         zwolnij_rdzen(&self.rdzen);
     }
 
-    pub fn pilnuj_limit(&self) {
+    pub(crate) fn pilnuj_limit(&self) {
         pilnuj_limit_rdzen(&self.rdzen);
     }
 }
@@ -296,7 +296,7 @@ impl Czuwanie {
 #[path = "czuwanie_testy.rs"]
 mod testy;
 
-pub static CZUWANIE: LazyLock<Czuwanie> = LazyLock::new(|| Czuwanie::nowy(system::SYS_PLATFORM));
+pub(crate) static CZUWANIE: LazyLock<Czuwanie> = LazyLock::new(|| Czuwanie::nowy(system::SYS_PLATFORM));
 
 fn przytnij(stan: &mut StanCzuwania, teraz: f64) {
     stan.zapytania.retain(|_, t| teraz - *t <= NAJDLUZEJ_S);
@@ -583,7 +583,7 @@ impl fmt::Debug for StanSnuRdzen {
 }
 
 #[derive(Clone)]
-pub struct StanSnu {
+pub(crate) struct StanSnu {
     rdzen: Arc<StanSnuRdzen>,
 }
 
@@ -594,7 +594,7 @@ impl fmt::Debug for StanSnu {
 }
 
 impl StanSnu {
-    pub fn nowy(system: &str) -> Self {
+    pub(crate) fn nowy(system: &str) -> Self {
         let start = Instant::now();
         Self::z_funkcjami(
             system,
@@ -603,7 +603,7 @@ impl StanSnu {
         )
     }
 
-    pub fn z_funkcjami(
+    pub(crate) fn z_funkcjami(
         system: &str,
         zegar: Box<dyn Fn() -> f64 + Send + Sync>,
         wykonaj: Box<dyn Fn() -> String + Send + Sync>,
@@ -631,11 +631,11 @@ impl StanSnu {
         }
     }
 
-    pub fn system(&self) -> &str {
+    pub(crate) fn system(&self) -> &str {
         &self.rdzen.system
     }
 
-    pub fn ciemne(&self) -> bool {
+    pub(crate) fn ciemne(&self) -> bool {
         if self.rdzen.system != "darwin" {
             return false;
         }
@@ -656,16 +656,16 @@ impl StanSnu {
     }
 }
 
-pub static STAN_SNU: LazyLock<StanSnu> = LazyLock::new(|| StanSnu::nowy(system::SYS_PLATFORM));
+pub(crate) static STAN_SNU: LazyLock<StanSnu> = LazyLock::new(|| StanSnu::nowy(system::SYS_PLATFORM));
 
-pub fn ciemne(stan: Option<&StanSnu>) -> bool {
+pub(crate) fn ciemne(stan: Option<&StanSnu>) -> bool {
     match stan {
         Some(s) => s.ciemne(),
         None => STAN_SNU.ciemne(),
     }
 }
 
-pub fn rutyny_czekaja(stan: Option<&StanSnu>) -> bool {
+pub(crate) fn rutyny_czekaja(stan: Option<&StanSnu>) -> bool {
     let s = match stan {
         Some(s) => s,
         None => &*STAN_SNU,
@@ -676,11 +676,11 @@ pub fn rutyny_czekaja(stan: Option<&StanSnu>) -> bool {
     s.ciemne()
 }
 
-pub fn przed_zapytaniem(args: &Value) {
+pub(crate) fn przed_zapytaniem(args: &Value) {
     CZUWANIE.start(&ident_zapytania(args));
 }
 
-pub fn po_zapytaniu(args: &Value) {
+pub(crate) fn po_zapytaniu(args: &Value) {
     CZUWANIE.stop(&ident_zapytania(args));
 }
 
@@ -690,7 +690,7 @@ type WpisCzeka = (String, String, String);
 
 static CZEKA: LazyLock<Mutex<Vec<(String, WpisCzeka)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
-pub fn blokada_z_budzenia(tekst: &Value) -> Option<(String, String, String)> {
+pub(crate) fn blokada_z_budzenia(tekst: &Value) -> Option<(String, String, String)> {
     let tekst = str_or_empty(tekst);
     let m = BUDZENIE_RE.captures(&tekst)?;
     let status = m.get(2)?.as_str();
@@ -703,7 +703,7 @@ pub fn blokada_z_budzenia(tekst: &Value) -> Option<(String, String, String)> {
     Some((karta, tytul, tablica))
 }
 
-pub fn powod_needs_input(
+pub(crate) fn powod_needs_input(
     hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>,
     tablica: &str,
     task_id: &str,
@@ -716,7 +716,7 @@ pub fn powod_needs_input(
         .then(|| system::py_strip(&str_or_empty(&dane["reason"])).to_owned()))
 }
 
-pub fn przed_tura(
+pub(crate) fn przed_tura(
     session_id: &str,
     turn_id: &str,
     user_message: &Value,
@@ -753,7 +753,7 @@ pub fn przed_tura(
     Some(Value::Object(m))
 }
 
-pub fn cisza(tekst: &str, hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>) -> bool {
+pub(crate) fn cisza(tekst: &str, hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>) -> bool {
     if let Ok(v) = hermes("is_autonomous_silence_response", json!([tekst]))
         && !v.is_null()
     {
@@ -773,7 +773,7 @@ pub fn cisza(tekst: &str, hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>) -
     linie_tekstu[0].starts_with("[SILENT]") || linie_tekstu.last().is_some_and(|x| x.as_str() == "[SILENT]")
 }
 
-pub fn po_odpowiedzi(
+pub(crate) fn po_odpowiedzi(
     response_text: &Value,
     session_id: &str,
     turn_id: &str,
@@ -812,7 +812,7 @@ fn parametry_limitu(tool_name: &str) -> Option<(&'static str, i64)> {
     None
 }
 
-pub fn numer_karty(tekst: &str) -> bool {
+pub(crate) fn numer_karty(tekst: &str) -> bool {
     if !KARTA_RE.is_match(tekst) {
         return false;
     }
@@ -872,7 +872,7 @@ fn dekoduj_utf8_ignoruj(bajty: &[u8]) -> String {
     out
 }
 
-pub fn dziury_w_wyniku(out: &Path) -> Vec<String> {
+pub(crate) fn dziury_w_wyniku(out: &Path) -> Vec<String> {
     let mut znalezione = Vec::new();
     if !out.is_dir() {
         return znalezione;
@@ -1000,7 +1000,7 @@ fn task_id_zgadza(args: &Map<String, Value>, karta: &str) -> bool {
     system::py_strip(&wartosc) == karta
 }
 
-pub fn sprawdz_zamkniecie_karty(home: &Path, args: &Value) -> Option<Value> {
+pub(crate) fn sprawdz_zamkniecie_karty(home: &Path, args: &Value) -> Option<Value> {
     let env_karta = env_tekst("HERMES_KANBAN_TASK").unwrap_or_default();
     let karta = system::py_strip(&env_karta).to_owned();
     let pusta = Map::new();
@@ -1066,7 +1066,7 @@ pub fn sprawdz_zamkniecie_karty(home: &Path, args: &Value) -> Option<Value> {
     }
 }
 
-pub fn bez_etapu_oceny(home: &Path, tool_name: &str, args: &Value) -> Option<Value> {
+pub(crate) fn bez_etapu_oceny(home: &Path, tool_name: &str, args: &Value) -> Option<Value> {
     let env_karta = env_tekst("HERMES_KANBAN_TASK").unwrap_or_default();
     let karta = system::py_strip(&env_karta).to_owned();
     let pusta = Map::new();
@@ -1079,7 +1079,7 @@ pub fn bez_etapu_oceny(home: &Path, tool_name: &str, args: &Value) -> Option<Val
     )))
 }
 
-pub fn teksty_pamieci(args: &Value) -> Vec<String> {
+pub(crate) fn teksty_pamieci(args: &Value) -> Vec<String> {
     let pusta = Map::new();
     let mapa = args.as_object().unwrap_or(&pusta);
     let ops: Vec<&Value> = match mapa.get("operations") {
@@ -1134,7 +1134,7 @@ fn zamien_z_ponowieniem(tmp: &Path, plik: &Path) -> Result<(), Blad> {
 
 static GENERACJE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
-pub fn limit_generacji(home: &Path, tool_name: &str, task_id: &str, session_id: &str) -> Result<Option<Value>, Blad> {
+pub(crate) fn limit_generacji(home: &Path, tool_name: &str, task_id: &str, session_id: &str) -> Result<Option<Value>, Blad> {
     let (zmienna, domyslny) =
         parametry_limitu(tool_name).ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, tool_name.to_owned()))?;
     let limit = match env_tekst(zmienna) {
@@ -1262,7 +1262,7 @@ struct WzrokStan {
 static WZROK_STAN: LazyLock<Mutex<WzrokStan>> = LazyLock::new(|| Mutex::new(WzrokStan::default()));
 static RESEARCH_LICZNIK: LazyLock<Mutex<HashMap<String, i64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-pub fn json_lista(v: &Value) -> Vec<String> {
+pub(crate) fn json_lista(v: &Value) -> Vec<String> {
     let lista_val: Value = match v {
         Value::String(s) => match serde_json::from_str::<Value>(s) {
             Ok(w) => w,
@@ -1286,7 +1286,7 @@ pub fn json_lista(v: &Value) -> Vec<String> {
     out
 }
 
-pub fn karta_z_bazy(
+pub(crate) fn karta_z_bazy(
     db: &Path,
     task_id: &str,
     hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>,
@@ -1308,7 +1308,7 @@ fn limit_wzroku(skill: &str) -> Option<i64> {
         .map(|(_, limit)| *limit)
 }
 
-pub fn budzet_wzroku(
+pub(crate) fn budzet_wzroku(
     home: &Path,
     tool_name: &str,
     session_id: &str,
@@ -1354,7 +1354,7 @@ pub fn budzet_wzroku(
     )))
 }
 
-pub fn budzet_researchu(home: &Path, tool_name: &str, session_id: &str, turn_id: &str) -> Option<Value> {
+pub(crate) fn budzet_researchu(home: &Path, tool_name: &str, session_id: &str, turn_id: &str) -> Option<Value> {
     let env_karta = env_tekst("HERMES_KANBAN_TASK").unwrap_or_default();
     if !system::py_strip(&env_karta).is_empty() || profil(home) != ORKIESTRATOR {
         return None;
@@ -1411,7 +1411,7 @@ fn rel_w_skarbcu(s: &str, korzen: &Path) -> Option<String> {
     }
 }
 
-pub fn zapis_w_skarbcu(home: &Path, args: &Value) -> Option<Value> {
+pub(crate) fn zapis_w_skarbcu(home: &Path, args: &Value) -> Option<Value> {
     let (skarbiec, _stan) = sciezki(home);
     let Ok(realny) = system::realpath(skarbiec.as_os_str()) else {
         return None;
@@ -1437,7 +1437,7 @@ pub fn zapis_w_skarbcu(home: &Path, args: &Value) -> Option<Value> {
     None
 }
 
-pub fn poza_zakresem_marki(home: &Path, args: &Value) -> Option<Value> {
+pub(crate) fn poza_zakresem_marki(home: &Path, args: &Value) -> Option<Value> {
     let agent = profil(home);
     let (skarbiec, stan) = sciezki(home);
     let meta = match meta_agentow(&stan) {
@@ -1489,11 +1489,11 @@ pub fn poza_zakresem_marki(home: &Path, args: &Value) -> Option<Value> {
 
 static SESJE_EKRANU: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
-pub fn narzedzie_ekranu(nazwa: &str) -> bool {
+pub(crate) fn narzedzie_ekranu(nazwa: &str) -> bool {
     NARZEDZIA_EKRANU.contains(&nazwa) || nazwa.starts_with(NARZEDZIA_TELEFONU)
 }
 
-pub fn oznacz_ekran(sid: &str) {
+pub(crate) fn oznacz_ekran(sid: &str) {
     if !sid.is_empty() {
         SESJE_EKRANU
             .lock()
@@ -1502,19 +1502,19 @@ pub fn oznacz_ekran(sid: &str) {
     }
 }
 
-pub fn zdejmij_ekran(sid: &str) -> bool {
+pub(crate) fn zdejmij_ekran(sid: &str) -> bool {
     if sid.is_empty() {
         return false;
     }
     SESJE_EKRANU.lock().unwrap_or_else(|e| e.into_inner()).remove(sid)
 }
 
-pub fn czat_sesji(home: &Path, sid: &str, hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>) -> (bool, bool) {
+pub(crate) fn czat_sesji(home: &Path, sid: &str, hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>) -> (bool, bool) {
     let (_skarbiec, stan) = sciezki(home);
     crate::przed::czat_sesji(sid, &stan, hermes).unwrap_or((false, false))
 }
 
-pub fn straznik(
+pub(crate) fn straznik(
     home: &Path,
     tool_name: &str,
     args: &Value,
@@ -1587,7 +1587,7 @@ fn straznik_wewnatrz(
 
 // ------------------------------------------------------------------------------------------------ punkt wejścia
 
-pub fn hak(
+pub(crate) fn hak(
     home: &Path,
     nazwa: &str,
     args: &Value,

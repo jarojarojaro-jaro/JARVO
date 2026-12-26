@@ -26,7 +26,7 @@ pub const ZNACZNIK: &str = ".jarvo-model.json";
 /// Plik ze źródłem, rewizją i licencją modelu obok plików.
 pub const ZRODLO: &str = "JARVO-ZRODLO.txt";
 /// Zmienne procesów Jarva z katalogiem modelu (domyślne wartości skryptów to ścieżki obrazu /opt/jarvo/models).
-pub const ZMIENNE: [(&str, &str); 5] = [
+pub(crate) const ZMIENNE: [(&str, &str); 5] = [
     ("matcha-pl", "JARVO_TTS_MATCHA_DIR"),
     ("paradee", "JARVO_TTS_MODEL_DIR"),
     ("indra-ocr", "INDRA_OCR_MODEL_DIR"),
@@ -151,7 +151,7 @@ pub fn opis(nazwa: &str, model: &Value) -> Result<String, Blad> {
 
 /// Znacznik gotowego modelu: `{"rewizja": ..., "pliki": {cel: [sha256, rozmiar]}}`; model MLX (plik ma `git_oid`)
 /// dostaje `"format": "mlx"` i sumę z `sha256` albo `git_oid`, jak w `lokalny_instalator._znacznik_mlx`.
-pub fn znacznik(model: &Value) -> Result<Value, Blad> {
+pub(crate) fn znacznik(model: &Value) -> Result<Value, Blad> {
     let m = obiekt(model)?;
     let pliki = pliki(m)?;
     let mlx = pliki.iter().any(|p| p.contains_key("git_oid"));
@@ -200,7 +200,7 @@ pub fn gotowy(kat: &Path, model: &Value) -> Result<bool, Blad> {
 }
 
 /// Wpis `model-<nazwa>` dla narzedzia.json.
-pub fn wpis_spisu(nazwa: &str, model: &Value, kat: &Path) -> Result<Value, Blad> {
+pub(crate) fn wpis_spisu(nazwa: &str, model: &Value, kat: &Path) -> Result<Value, Blad> {
     let kat = tekst(kat);
     let rewizja = obiekt(model)?
         .get("rewizja")

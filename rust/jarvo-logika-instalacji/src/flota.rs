@@ -30,26 +30,26 @@ use jarvo_fundament::system as sys;
 use jarvo_fundament::tekst::linie as linie_pythona;
 
 /// Nazwa profilu Jarva: jego profil jest znakiem, że flota już zainstalowana.
-pub const ORKIESTRATOR: &str = "jarvo";
+pub(crate) const ORKIESTRATOR: &str = "jarvo";
 /// `<dane>/plugins`: odcisk wtyczek panelu po jego restarcie.
-pub const ZNACZNIK_PANELU: &str = ".odcisk-panelu";
+pub(crate) const ZNACZNIK_PANELU: &str = ".odcisk-panelu";
 /// `<stan>`: klucze configu profili zależne od instalacji.
-pub const USTAWIENIA_PROFILI: &str = "flota-ustawienia.json";
+pub(crate) const USTAWIENIA_PROFILI: &str = "flota-ustawienia.json";
 /// Pierwszy build klonuje rzadko 34 repo skilli, kolejne biorą je z cache.
-pub const CZAS_BUILDU: f64 = 3600.0;
+pub(crate) const CZAS_BUILDU: f64 = 3600.0;
 /// Profile update kopiuje skille 10 profili, zasiew skarbca i lint.
-pub const CZAS_INSTALACJI: f64 = 3600.0;
+pub(crate) const CZAS_INSTALACJI: f64 = 3600.0;
 /// Zmienna nakładki prywatnej, jak rust/jarvo-build/src/fleet.rs.
-pub const NAKLADKA_ENV: &str = "JARVO_NAKLADKA";
+pub(crate) const NAKLADKA_ENV: &str = "JARVO_NAKLADKA";
 /// Zmienna agentów właściciela, jak rust/jarvo-build/src/fleet.rs.
-pub const AGENCI_ENV: &str = "JARVO_AGENCI";
+pub(crate) const AGENCI_ENV: &str = "JARVO_AGENCI";
 /// Git pull nakładki: dłużej nie czekamy, aktualizacja idzie dalej.
 pub const CZAS_PULL: f64 = 120.0;
 /// Lekka instalacja: bez skilli z tych źródeł.
-pub const OPCJA_BEZ_ZRODLA: &str = "--bez-zrodla";
+pub(crate) const OPCJA_BEZ_ZRODLA: &str = "--bez-zrodla";
 
 /// Tokeny ścieżek E4 i opcje jarvo skrypt build, które je ustawiają.
-pub const OPCJE_BUILDU: [(&str, &str); 5] = [
+pub(crate) const OPCJE_BUILDU: [(&str, &str); 5] = [
     ("DATA_DIR", "--dane"),
     ("REPO_DIR", "--repo-dir"),
     ("TOOLS_DIR", "--tools-dir"),
@@ -58,7 +58,7 @@ pub const OPCJE_BUILDU: [(&str, &str); 5] = [
 ];
 
 /// Modele z obrazem dla dostawców floty (27.11): DeepSeek V4 Pro gubi obraz bez błędu.
-pub const MODELE_Z_OBRAZEM: [(&str, &[(&str, bool)]); 1] = [(
+pub(crate) const MODELE_Z_OBRAZEM: [(&str, &[(&str, bool)]); 1] = [(
     "commandcode",
     &[
         ("deepseek/deepseek-v4.1-flash", true),
@@ -233,7 +233,7 @@ fn lista_tekstow_json(v: &Value) -> Option<Vec<String>> {
 
 /// `env` bez zmiennych obcych (srodowisko.OBCE) + HERMES_HOME Jarva, Python Hermesa dla budowy crona i wyjście
 /// w UTF-8. Na Windows nazwy zmiennych nie rozróżniają wielkości liter.
-pub fn _env(u: &Uklad, env: &[(String, String)], python: &Path) -> Vec<(String, String)> {
+pub(crate) fn _env(u: &Uklad, env: &[(String, String)], python: &Path) -> Vec<(String, String)> {
     let obce: HashSet<String> = srodowisko::OBCE.iter().map(|o| o.to_uppercase()).collect();
     let mut wynik: Vec<(String, String)> = Vec::new();
     for (klucz, wartosc) in env {
@@ -321,7 +321,7 @@ pub fn python_floty(u: &Uklad, hermes_py: &Path) -> Result<PathBuf, Blad> {
 
 /// Kod Jarva widziany przez flotę (token @@REPO_DIR@@): `<program>/app/current`, gdy wskazuje `app`, inaczej sam
 /// `app` (M5: prompty i skille bez skrótu wersji).
-pub fn kod_floty(u: &Uklad, app: &Path) -> Result<PathBuf, Blad> {
+pub(crate) fn kod_floty(u: &Uklad, app: &Path) -> Result<PathBuf, Blad> {
     srodowisko::stala_sciezka(u, app)
 }
 
@@ -353,7 +353,7 @@ pub fn wartosci_tokenow(u: &Uklad, app: &Path, py: &Path) -> Result<Vec<(String,
 }
 
 /// Argumenty jarvo skrypt build.
-pub fn argv_buildu(u: &Uklad, app: &Path, checkout: &Path, py_floty: &Path) -> Result<Vec<String>, Blad> {
+pub(crate) fn argv_buildu(u: &Uklad, app: &Path, checkout: &Path, py_floty: &Path) -> Result<Vec<String>, Blad> {
     let jd = jarvo_dane(u);
     let mut argv = vec![
         "--hermes-src".to_owned(),
@@ -392,7 +392,7 @@ pub fn argv_buildu(u: &Uklad, app: &Path, checkout: &Path, py_floty: &Path) -> R
 }
 
 /// System tej instalacji w nazwach jarvo skrypt build (`--system`): windows, macos albo linux.
-pub fn system() -> &'static str {
+pub(crate) fn system() -> &'static str {
     if WINDOWS {
         "windows"
     } else if MACOS {
@@ -481,7 +481,7 @@ pub fn agenci_buildu(u: &Uklad) -> Result<Vec<String>, Blad> {
 }
 
 /// `<stan>/powloka/<agent>.sh`: plik terminal.shell_init_files profilu na Windows.
-pub fn plik_powloki(u: &Uklad, agent: &str) -> PathBuf {
+pub(crate) fn plik_powloki(u: &Uklad, agent: &str) -> PathBuf {
     let nazwa = format!("{agent}.sh");
     zlacz_wiele(&u.stan, &["powloka", &nazwa])
 }
@@ -638,7 +638,7 @@ fn polecenie_gita(git: &Path, n: &Path, argumenty: &[&str], env: &[(String, Stri
 
 /// Commity nakładki prywatnej, których nie ma w ostatniej budowie floty: (skrót, temat), od najnowszego. Pobiera je
 /// (`git fetch`), ale nie zmienia plików; bez sieci porównuje to, co jest na dysku. Pusto także bez gita i bez budowy.
-pub fn zmiany_nakladki(
+pub(crate) fn zmiany_nakladki(
     u: &Uklad,
     env: &[(String, String)],
     przerwanie: &mut dyn FnMut() -> io::Result<()>,

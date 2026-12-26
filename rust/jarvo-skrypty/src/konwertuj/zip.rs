@@ -10,7 +10,7 @@ const ZIP64_EOCD: u32 = 0x0606_4b50;
 const ZIP64_LOCATOR: u32 = 0x0706_4b50;
 
 #[derive(Debug, Clone)]
-pub struct WpisZip {
+pub(crate) struct WpisZip {
     pub nazwa: String,
     pub kompresja: u16,
     pub crc: u32,
@@ -21,7 +21,7 @@ pub struct WpisZip {
 }
 
 #[derive(Debug)]
-pub struct ArchiwumZip {
+pub(crate) struct ArchiwumZip {
     dane: Vec<u8>,
     pub wpisy: Vec<WpisZip>,
     pub komentarz: Vec<u8>,
@@ -73,12 +73,12 @@ fn dekoduj_nazwe(b: &[u8], flagi: u16) -> String {
 }
 
 impl ArchiwumZip {
-    pub fn otworz(p: &Path) -> Result<Self, String> {
+    pub(crate) fn otworz(p: &Path) -> Result<Self, String> {
         let dane = fs::read(p).map_err(|e| e.to_string())?;
         Self::z_bajtow(dane)
     }
 
-    pub fn z_bajtow(dane: Vec<u8>) -> Result<Self, String> {
+    pub(crate) fn z_bajtow(dane: Vec<u8>) -> Result<Self, String> {
         let len = dane.len();
         if len < 22 {
             return Err("File is not a zip file".to_owned());
@@ -182,11 +182,11 @@ impl ArchiwumZip {
         })
     }
 
-    pub fn znajdz(&self, nazwa: &str) -> Option<&WpisZip> {
+    pub(crate) fn znajdz(&self, nazwa: &str) -> Option<&WpisZip> {
         self.wpisy.iter().rev().find(|w| w.nazwa == nazwa)
     }
 
-    pub fn odczyt(&self, wpis: &WpisZip) -> Result<Vec<u8>, String> {
+    pub(crate) fn odczyt(&self, wpis: &WpisZip) -> Result<Vec<u8>, String> {
         let off = wpis.offset as usize;
         if le32(&self.dane, off) != Some(LOCAL) {
             return Err("Bad magic number for file header".to_owned());
@@ -215,14 +215,14 @@ impl ArchiwumZip {
 }
 
 #[derive(Debug)]
-pub struct WpisDoZapisu {
+pub(crate) struct WpisDoZapisu {
     pub nazwa: String,
     pub kompresja: u16,
     pub external_attr: u32,
     pub dane: Vec<u8>,
 }
 
-pub fn crc32(dane: &[u8]) -> u32 {
+pub(crate) fn crc32(dane: &[u8]) -> u32 {
     let mut crc = 0xffff_ffffu32;
     for &b in dane {
         crc ^= u32::from(b);
@@ -241,7 +241,7 @@ fn deflate_raw(dane: &[u8]) -> Result<Vec<u8>, String> {
     Ok(gz[10..gz.len() - 8].to_vec())
 }
 
-pub fn zbuduj_zip(wpisy: &[WpisDoZapisu]) -> Result<Vec<u8>, String> {
+pub(crate) fn zbuduj_zip(wpisy: &[WpisDoZapisu]) -> Result<Vec<u8>, String> {
     if wpisy.len() > 0xffff {
         return Err(dw!("zbyt wiele wpisów ZIP", "too many ZIP entries"));
     }
@@ -546,7 +546,7 @@ fn inflate_raw(dane: &[u8]) -> Result<Vec<u8>, String> {
 // --------------------------------------------------------------------------- XML
 
 #[derive(Debug, Clone)]
-pub struct Element {
+pub(crate) struct Element {
     pub nazwa: String,
     pub atrybuty: Vec<(String, String)>,
     pub dzieci: Vec<Element>,
@@ -555,7 +555,7 @@ pub struct Element {
 }
 
 impl Element {
-    pub fn atrybut(&self, nazwa: &str) -> Option<&str> {
+    pub(crate) fn atrybut(&self, nazwa: &str) -> Option<&str> {
         self.atrybuty
             .iter()
             .find(|(k, _)| k == nazwa)
@@ -838,7 +838,7 @@ fn dekoduj_encje(s: &str) -> Result<String, String> {
     Ok(out)
 }
 
-pub fn parsuj_xml(tekst: &str) -> Result<Element, String> {
+pub(crate) fn parsuj_xml(tekst: &str) -> Result<Element, String> {
     ParserXml::nowy(tekst).dokument()
 }
 

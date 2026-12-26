@@ -9,7 +9,7 @@ use super::formaty::{rdzen, strony_lista, sufiks, Opcje, MAX_STRON};
 use super::narzedzia::{abspath, dolacz, mkdir_p, program, przenies, run, zapisz_tekst, Blad};
 
 /// Strony (numer, plik) pod nazwami wyniku: jedna bez numeru, kilka z numerem strony.
-pub fn strony_z_numerami(pary: Vec<(i64, PathBuf)>, dst: &Path) -> Result<Vec<PathBuf>, Blad> {
+pub(crate) fn strony_z_numerami(pary: Vec<(i64, PathBuf)>, dst: &Path) -> Result<Vec<PathBuf>, Blad> {
     if pary.is_empty() {
         return Err(Blad(
             dw!("Nie powstała żadna strona (PDF uszkodzony albo zaszyfrowany?).", "No page was created (is the PDF damaged or encrypted?)."),
@@ -39,7 +39,7 @@ pub fn strony_z_numerami(pary: Vec<(i64, PathBuf)>, dst: &Path) -> Result<Vec<Pa
     Ok(out)
 }
 
-pub fn liczba_stron(pdf: &Path) -> Option<i64> {
+pub(crate) fn liczba_stron(pdf: &Path) -> Option<i64> {
     program("qpdf")?;
     let cmd = vec![
         "qpdf".to_owned(),
@@ -60,11 +60,11 @@ pub fn liczba_stron(pdf: &Path) -> Option<i64> {
 
 // --------------------------------------------------------------------------- qpdf
 
-pub fn qpdf_dostepny() -> bool {
+pub(crate) fn qpdf_dostepny() -> bool {
     program("qpdf").is_some()
 }
 
-pub fn qpdf_krawedzie() -> Vec<(String, String, f64)> {
+pub(crate) fn qpdf_krawedzie() -> Vec<(String, String, f64)> {
     vec![("pdf".to_owned(), "pdf".to_owned(), 1.3)]
 }
 
@@ -84,7 +84,7 @@ fn qpdf_opt(src: &Path, dst: &Path, jakosc: Option<i64>) -> Result<(), Blad> {
     Ok(())
 }
 
-pub fn qpdf_zamien(
+pub(crate) fn qpdf_zamien(
     src: &Path,
     dst: &Path,
     _z: &str,
@@ -98,11 +98,11 @@ pub fn qpdf_zamien(
 
 // --------------------------------------------------------------------------- Ghostscript
 
-pub fn gs_dostepny() -> bool {
+pub(crate) fn gs_dostepny() -> bool {
     program("gs").is_some()
 }
 
-pub fn gs_krawedzie() -> Vec<(String, String, f64)> {
+pub(crate) fn gs_krawedzie() -> Vec<(String, String, f64)> {
     vec![
         ("pdf".to_owned(), "png".to_owned(), 1.5),
         ("pdf".to_owned(), "jpg".to_owned(), 1.5),
@@ -111,7 +111,7 @@ pub fn gs_krawedzie() -> Vec<(String, String, f64)> {
     ]
 }
 
-pub fn gs_zamien(
+pub(crate) fn gs_zamien(
     src: &Path,
     dst: &Path,
     _z: &str,
@@ -212,11 +212,11 @@ pub fn gs_zamien(
 
 // --------------------------------------------------------------------------- PDFium
 
-pub fn pdfium_dostepny() -> bool {
+pub(crate) fn pdfium_dostepny() -> bool {
     crate::ocr::styk_pdf_gotowy()
 }
 
-pub fn pdfium_krawedzie() -> Vec<(String, String, f64)> {
+pub(crate) fn pdfium_krawedzie() -> Vec<(String, String, f64)> {
     vec![
         ("pdf".to_owned(), "png".to_owned(), 1.0),
         ("pdf".to_owned(), "jpg".to_owned(), 1.0),
@@ -344,7 +344,7 @@ fn wykonaj_pdfium(z: &Value) -> Value {
     }
 }
 
-pub fn pdfium_zamien(
+pub(crate) fn pdfium_zamien(
     src: &Path,
     dst: &Path,
     _z: &str,

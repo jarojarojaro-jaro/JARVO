@@ -240,7 +240,6 @@ impl EkranNatywny {
     }
 
     /// Sesja patrzy na stronę albo ją zmienia. `None`: wolno, ekran jest odtąd jej.
-    #[allow(dead_code)]
     pub(crate) fn zajmij(&self, klucz: &KluczEkranu, opis: &str, widok: bool) -> Option<WynikZajecia> {
         let teraz = czas();
         let pauza = self.wstrzymane();
@@ -317,7 +316,6 @@ impl EkranNatywny {
     }
 
     /// Wynik `zajmij` jako słownik JSON dla próby starego wejścia (te same pola co w Pythonie).
-    #[allow(dead_code)]
     pub(crate) fn zajmij_wynik(&self, klucz: &KluczEkranu, opis: &str, widok: bool) -> Option<Value> {
         match self.zajmij(klucz, opis, widok) {
             None => None,

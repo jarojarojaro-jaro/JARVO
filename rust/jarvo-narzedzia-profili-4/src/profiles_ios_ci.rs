@@ -26,15 +26,15 @@ use jarvo_fundament::{proces, sen_z_przerwaniem, tekst};
 /// Nazwa workflow w repo aplikacji.
 pub const WORKFLOW: &str = "jarvo-ios.yml";
 /// Gałąź repozytorium aplikacji, na którą idzie kod testowy.
-pub const GALAZ: &str = "jarvo/ci";
+pub(crate) const GALAZ: &str = "jarvo/ci";
 /// Domyślny adres API GitHuba (`GITHUB_API` go nadpisuje).
 pub const DOMYSLNY_API: &str = "https://api.github.com";
 /// Limit czasu jednego wywołania `git` w `wypchnij` (jak `timeout=300` w oryginale).
-pub const LIMIT_GITA: i64 = 300;
+pub(crate) const LIMIT_GITA: i64 = 300;
 /// Komunikat braku tokenu (znak w znak jak w oryginale).
-pub const KOMUNIKAT_TOKENU: &str = "brak GITHUB_TOKEN (token fine-grained właściciela do repozytorium aplikacji: Contents i Actions read/write) w .env profilu jarvo-mobile";
+pub(crate) const KOMUNIKAT_TOKENU: &str = "brak GITHUB_TOKEN (token fine-grained właściciela do repozytorium aplikacji: Contents i Actions read/write) w .env profilu jarvo-mobile";
 /// Opis modułu i treść pomocy CLI (dawny `__doc__`).
-pub const OPIS: &str = concat!(
+pub(crate) const OPIS: &str = concat!(
     "iPhone bez Maca: testy i zrzuty aplikacji w symulatorze iOS na GitHub Actions (runner macos-26).\n",
     "\n",
     "    jarvo skrypt ios_ci przygotuj <app>                                   # workflow .github/workflows/jarvo-ios.yml w repo aplikacji\n",
@@ -112,7 +112,7 @@ impl Api for ApiWlasne<'_> {
 
 /// Ścieżka szablonu workflow względem rzeczywistego pliku skryptu (`Path(__file__).resolve().parent.parent /
 /// "templates" / "ci" / WORKFLOW`).
-pub fn szablon_z_pliku(plik: &Path) -> PathBuf {
+pub(crate) fn szablon_z_pliku(plik: &Path) -> PathBuf {
     let pelna = system::realpath(plik.as_os_str()).unwrap_or_else(|_| plik.to_path_buf());
     let pelna = system::pathlib(pelna.as_os_str());
     let katalog_skryptow = jarvo_fundament::sciezka::rodzic_pathlib(&pelna);
@@ -121,12 +121,12 @@ pub fn szablon_z_pliku(plik: &Path) -> PathBuf {
 }
 
 /// Ścieżka szablonu workflow w kodzie Jarva (`profiles/jarvo-mobile/templates/ci/jarvo-ios.yml`).
-pub fn szablon_z_repo(repo: &Path) -> PathBuf {
+pub(crate) fn szablon_z_repo(repo: &Path) -> PathBuf {
     zlacz_wiele(repo, &["profiles", "jarvo-mobile", "templates", "ci", WORKFLOW])
 }
 
 /// Token GitHub z otoczenia (`os.environ.get("GITHUB_TOKEN", "").strip()`).
-pub fn token() -> Result<String, BladIos> {
+pub(crate) fn token() -> Result<String, BladIos> {
     let t = std::env::var_os("GITHUB_TOKEN")
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -134,7 +134,7 @@ pub fn token() -> Result<String, BladIos> {
 }
 
 /// Token z podanego tekstu: puste albo same odstępy to `BrakTokenu`.
-pub fn token_z(t: &str) -> Result<String, BladIos> {
+pub(crate) fn token_z(t: &str) -> Result<String, BladIos> {
     let t = system::py_strip(t);
     if t.is_empty() {
         return Err(BladIos::Token(KOMUNIKAT_TOKENU.to_owned()));
@@ -384,7 +384,7 @@ fn json_blad(tekst: &str, e: &serde_json::Error) -> Blad {
 }
 
 /// `api` z oryginału: żądanie do API GitHuba z tokenem, `RuntimeError` z treścią błędu HTTP.
-pub fn api_wlasne(
+pub(crate) fn api_wlasne(
     api_base: &str,
     metoda: &str,
     sciezka: &str,
@@ -524,7 +524,7 @@ fn skopiuj_z_metadanymi(
 }
 
 /// `.github/workflows/jarvo-ios.yml` w repo aplikacji z szablonu (`shutil.copy2`).
-pub fn przygotuj(
+pub(crate) fn przygotuj(
     app: &Path,
     szablon: &Path,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -642,7 +642,7 @@ fn zatwierdz(
 }
 
 /// Commit bieżącego stanu i wypchnięcie na gałąź `jarvo/ci` (nie main właściciela).
-pub fn wypchnij(app: &Path, repo: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, BladIos> {
+pub(crate) fn wypchnij(app: &Path, repo: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, BladIos> {
     let token = token()?;
     let basic = base64_koduj(format!("x-access-token:{token}").as_bytes());
     let env = [
@@ -852,7 +852,7 @@ fn pierwszy_element(v: &Value) -> Result<Value, BladIos> {
 }
 
 /// Wysłanie workflow (`workflow_dispatch`) i zwrócenie numeru przebiegu.
-pub fn uruchom(
+pub(crate) fn uruchom(
     api: &mut dyn Api,
     repo: &str,
     tryb: &str,
@@ -898,7 +898,7 @@ pub fn uruchom(
 }
 
 /// Czekanie na zakończenie przebiegu (domyślnie co 20 s, limit w minutach).
-pub fn czekaj(
+pub(crate) fn czekaj(
     api: &mut dyn Api,
     repo: &str,
     run_id: i64,
@@ -1052,7 +1052,7 @@ fn zapisz_wynik(cel: &Path, tresc: &str) -> Result<(), Blad> {
 }
 
 /// Ocena zrzutów z artefaktu i zapis `wynik.json` w formacie warstw bramki.
-pub fn ocen_artefakt(out: &Path, run: &Value) -> Result<Value, BladIos> {
+pub(crate) fn ocen_artefakt(out: &Path, run: &Value) -> Result<Value, BladIos> {
     let mut pliki: Vec<String> = Vec::new();
     if out.is_dir() {
         let wpisy = fs::read_dir(out).map_err(|e| BladIos::Rdzen(Blad::systemu(e, out)))?;
@@ -1160,7 +1160,7 @@ pub fn ocen_artefakt(out: &Path, run: &Value) -> Result<Value, BladIos> {
 }
 
 /// Pobranie artefaktu zakończonego przebiegu, rozpakowanie i ocena.
-pub fn wynik(
+pub(crate) fn wynik(
     api: &mut dyn Api,
     app: &Path,
     repo: &str,
@@ -1220,7 +1220,7 @@ pub fn wynik(
 
 /// Polecenie CLI po sparsowaniu.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Polecenie {
+pub(crate) enum Polecenie {
     Przygotuj {
         app: String,
     },
@@ -1244,7 +1244,7 @@ pub enum Polecenie {
 
 /// Wynik parsowania argumentów: polecenie, pomoc albo błąd argparse (kod 2).
 #[derive(Debug, PartialEq, Eq)]
-pub enum WynikParsowania {
+pub(crate) enum WynikParsowania {
     Polecenie(Polecenie),
     Pomoc(String),
     Blad(String),
@@ -1545,7 +1545,7 @@ fn parsuj_polecenie(prog: &str, polecenie: &str, reszta: &[String]) -> WynikPars
 }
 
 /// Parsowanie argumentów CLI jak `argparse` z oryginału.
-pub fn parsuj(argv: &[String], prog: &str) -> WynikParsowania {
+pub(crate) fn parsuj(argv: &[String], prog: &str) -> WynikParsowania {
     let mut i = 0;
     while i < argv.len() {
         let arg = &argv[i];

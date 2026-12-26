@@ -9,7 +9,7 @@ use std::io::{self};
 use jarvo_narzedzia::profiles_lista::{self as rdzen, WynikMain};
 
 /// Uruchamia `jarvo skrypt lista` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt lista`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     let wynik = match rdzen::main_z_przerwaniem(argv, "jarvo skrypt lista", &mut przerwanie) {
         Ok(wynik) => wynik,

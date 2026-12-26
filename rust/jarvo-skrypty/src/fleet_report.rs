@@ -146,7 +146,7 @@ impl raport::Zaleznosci for Srodowisko {
 
 /// Uruchamia `fleet_report.main` z nazwą programu `prog` (dla `jarvo skrypt fleet_report`, `brief_daily.py` i
 /// `review_weekly.py`) oraz argumentami bez nazwy skryptu. Zwraca kod wyjścia.
-pub fn z_programem(prog: &str, argv: &[String]) -> i32 {
+pub(crate) fn z_programem(prog: &str, argv: &[String]) -> i32 {
     let misje = match raport::misje() {
         Ok(p) => p,
         Err(blad) => {
@@ -177,6 +177,6 @@ pub fn z_programem(prog: &str, argv: &[String]) -> i32 {
 }
 
 /// Uruchamia `jarvo skrypt fleet_report` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     z_programem("jarvo skrypt fleet_report", argv)
 }

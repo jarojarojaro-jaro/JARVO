@@ -66,9 +66,9 @@ Zasady (8 GB RAM, bez dubli):
   dowiązanie (na Windows junction), `env` na Windows wypisuje ścieżki dla Git Bash; `uruchom` działa wszędzie.
 "##;
 
-pub const WINDOWS: bool = cfg!(windows);
+pub(crate) const WINDOWS: bool = cfg!(windows);
 
-pub static ROOT: LazyLock<PathBuf> = LazyLock::new(|| {
+pub(crate) static ROOT: LazyLock<PathBuf> = LazyLock::new(|| {
     let surowa = match std::env::var_os("JARVO_NARZEDZIA").filter(|v| !v.is_empty()) {
         Some(v) => PathBuf::from(v),
         None => {
@@ -78,7 +78,7 @@ pub static ROOT: LazyLock<PathBuf> = LazyLock::new(|| {
     };
     system::pathlib(surowa.as_os_str())
 });
-pub static NODE: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "node"));
+pub(crate) static NODE: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "node"));
 
 /// Moduły Node z Playwrightem: narzędzia npm floty z instalacji (NODE_PATH), a gdy ich nie ma, wspólne `instaluj html`.
 /// `None`: nie ma go nigdzie.
@@ -89,13 +89,13 @@ pub(crate) fn node_z_playwrightem() -> Option<PathBuf> {
         .find(|k| k.join("playwright").is_dir() || k.join("playwright-core").is_dir())
 }
 
-pub static VENV: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "venv"));
-pub const PW_VERSION: &str = "1.63.0";
+pub(crate) static VENV: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "venv"));
+pub(crate) const PW_VERSION: &str = "1.63.0";
 
-pub static LEMO: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "lemo-opuscar"));
-pub const LEMO_REPO: &str = "https://github.com/lemomo-ai/lemo-opuscar.git";
-pub const LEMO_REV: &str = "b65efe6ea393fdc71212898ea4c57c754cfefa46";
-pub const LEMO_POMIN: &[&str] = &[
+pub(crate) static LEMO: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "lemo-opuscar"));
+pub(crate) const LEMO_REPO: &str = "https://github.com/lemomo-ai/lemo-opuscar.git";
+pub(crate) const LEMO_REV: &str = "b65efe6ea393fdc71212898ea4c57c754cfefa46";
+pub(crate) const LEMO_POMIN: &[&str] = &[
     "/styles/*/demo/",
     "/styleboard/",
     "/docs/frames/",
@@ -103,28 +103,28 @@ pub const LEMO_POMIN: &[&str] = &[
     "/docs/opuscar98.jpg",
     "/styles/*/poster.jpg",
 ];
-pub static LEMO_DODANE: LazyLock<Regex> =
+pub(crate) static LEMO_DODANE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"/styles/[^/*]+/(demo/|poster\.jpg)").expect("regex LEMO_DODANE"));
-pub const LEMO_POZIOMY: &[(&str, &str)] = &[
+pub(crate) const LEMO_POZIOMY: &[(&str, &str)] = &[
     ("core", "requirements.txt"),
     ("music", "requirements-music.txt"),
     ("voice", "requirements-voice.txt"),
 ];
 
-pub static SHOTCRAFT: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "video-shotcraft"));
-pub const SHOTCRAFT_REPO: &str = "https://github.com/Vincentwei1021/video-shotcraft.git";
-pub const SHOTCRAFT_REV: &str = "e2d8928c57ef84701f9b0119ca4a1c28a62050c1";
-pub const SHOTCRAFT_POMIN: &[&str] = &[
+pub(crate) static SHOTCRAFT: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "video-shotcraft"));
+pub(crate) const SHOTCRAFT_REPO: &str = "https://github.com/Vincentwei1021/video-shotcraft.git";
+pub(crate) const SHOTCRAFT_REV: &str = "e2d8928c57ef84701f9b0119ca4a1c28a62050c1";
+pub(crate) const SHOTCRAFT_POMIN: &[&str] = &[
     "/gallery/media/",
     "/gallery/og-image.jpg",
     "/workbench/",
     "/jianying-export/",
 ];
 
-pub static MGSTYLES: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "mg-styles-15"));
-pub const MGSTYLES_REPO: &str = "https://github.com/Vincentwei1021/mg-styles-15.git";
-pub const MGSTYLES_REV: &str = "49052d80bfaf9fa8412cc9710530e5e95a3b8d8c";
-pub const MGSTYLES_POMIN: &[&str] = &[
+pub(crate) static MGSTYLES: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "mg-styles-15"));
+pub(crate) const MGSTYLES_REPO: &str = "https://github.com/Vincentwei1021/mg-styles-15.git";
+pub(crate) const MGSTYLES_REV: &str = "49052d80bfaf9fa8412cc9710530e5e95a3b8d8c";
+pub(crate) const MGSTYLES_POMIN: &[&str] = &[
     "/videos/*.mp4",
     "/docs/",
     "/site/",
@@ -136,15 +136,15 @@ pub const MGSTYLES_POMIN: &[&str] = &[
     "/demos/19-paperclip/assets/stickers/",
     "/lib/audio/samples/",
 ];
-pub const MG_LIBS: &[&str] = &[
+pub(crate) const MG_LIBS: &[&str] = &[
     "d3@7.9.0",
     "opentype.js@2.0.0",
     "simplex-noise@4.0.3",
     "topojson-client@3.1.0",
 ];
 
-pub static MGAUDIO_VENV: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "venv-mgaudio"));
-pub const MGAUDIO_PY: &[&str] = &[
+pub(crate) static MGAUDIO_VENV: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "venv-mgaudio"));
+pub(crate) const MGAUDIO_PY: &[&str] = &[
     "numpy==2.4.6",
     "scipy==1.16.3",
     "soundfile==0.14.0",
@@ -153,10 +153,10 @@ pub const MGAUDIO_PY: &[&str] = &[
     "pyloudnorm==0.2.0",
 ];
 
-pub static EARSHOT: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "earshot"));
-pub const EARSHOT_REPO: &str = "https://github.com/Leonxlnx/earshot.git";
-pub const EARSHOT_REV: &str = "7a7f7c5c70d4a763a1eca4b3666af7c77e313f97";
-pub const EARSHOT_POMIN: &[&str] = &[
+pub(crate) static EARSHOT: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "earshot"));
+pub(crate) const EARSHOT_REPO: &str = "https://github.com/Leonxlnx/earshot.git";
+pub(crate) const EARSHOT_REV: &str = "7a7f7c5c70d4a763a1eca4b3666af7c77e313f97";
+pub(crate) const EARSHOT_POMIN: &[&str] = &[
     "/docs/",
     "/tests/",
     "/eval/",
@@ -165,51 +165,51 @@ pub const EARSHOT_POMIN: &[&str] = &[
     "/.claude-plugin/",
     "/.github/",
 ];
-pub static EARSHOT_VENV: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "venv-earshot"));
-pub const EARSHOT_PY: &[&str] = &[
+pub(crate) static EARSHOT_VENV: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "venv-earshot"));
+pub(crate) const EARSHOT_PY: &[&str] = &[
     "numpy==2.4.6",
     "scipy==1.16.3",
     "soundfile==0.14.0",
     "numba==0.66.0",
     "soxr==1.2.0",
 ];
-pub const MG_SAMPLE: &str = "/lib/audio/samples/";
-pub static MG_DODANE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/lib/audio/samples/").expect("regex MG_DODANE"));
+pub(crate) const MG_SAMPLE: &str = "/lib/audio/samples/";
+pub(crate) static MG_DODANE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/lib/audio/samples/").expect("regex MG_DODANE"));
 
-pub static HUASHU: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "huashu-art-motion"));
-pub const HUASHU_REPO: &str = "https://github.com/alchaincyf/huashu-art-motion.git";
-pub const HUASHU_REV: &str = "26dba25b2b495c2138848c29a2c90df356a20325";
-pub const HUASHU_POMIN: &[&str] = &[
+pub(crate) static HUASHU: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "huashu-art-motion"));
+pub(crate) const HUASHU_REPO: &str = "https://github.com/alchaincyf/huashu-art-motion.git";
+pub(crate) const HUASHU_REV: &str = "26dba25b2b495c2138848c29a2c90df356a20325";
+pub(crate) const HUASHU_POMIN: &[&str] = &[
     "/assets/",
     "/scripts/engine/reference_films/spacex/spacex_wb/assets/strokes.js",
 ];
 
-pub static SILNIKJAVA: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "silnikjava"));
-pub const SILNIKJAVA_REPO: &str = "https://github.com/jarojarojaro-jaro/silnikjava.git";
-pub const SILNIKJAVA_REV: &str = "f63c0947d5ca055a039183e5fe53f3a75b7eab35";
-pub const SILNIKJAVA_POMIN: &[&str] = &[
+pub(crate) static SILNIKJAVA: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "silnikjava"));
+pub(crate) const SILNIKJAVA_REPO: &str = "https://github.com/jarojarojaro-jaro/silnikjava.git";
+pub(crate) const SILNIKJAVA_REV: &str = "f63c0947d5ca055a039183e5fe53f3a75b7eab35";
+pub(crate) const SILNIKJAVA_POMIN: &[&str] = &[
     "/docs/img/",
     "/examples/voice/*/*.ogg",
     "/tools/",
     "/.claude/skills/malarz/film.mjs",
 ];
-pub static MALARZ: LazyLock<PathBuf> =
+pub(crate) static MALARZ: LazyLock<PathBuf> =
     LazyLock::new(|| zlacz_wiele(&zlacz_wiele(SILNIKJAVA.as_path(), &[".claude", "skills"]), &["malarz"]));
-pub static VOXEL: LazyLock<PathBuf> = LazyLock::new(|| {
+pub(crate) static VOXEL: LazyLock<PathBuf> = LazyLock::new(|| {
     zlacz_wiele(
         &zlacz_wiele(SILNIKJAVA.as_path(), &[".claude", "skills"]),
         &["voxel-ascii"],
     )
 });
-pub const SILNIKJAVA_KROJE: &str = "kroje";
-pub const VOXEL_PY: &[&str] = &["scipy==1.16.3"];
+pub(crate) const SILNIKJAVA_KROJE: &str = "kroje";
+pub(crate) const VOXEL_PY: &[&str] = &["scipy==1.16.3"];
 
-pub static LOTTIE: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "lottie-player"));
-pub const LOTTIE_REPO: &str = "https://github.com/diffusionstudio/lottie.git";
-pub const LOTTIE_REV: &str = "3c72912fad543897f90045ed4d355813837927fc";
+pub(crate) static LOTTIE: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "lottie-player"));
+pub(crate) const LOTTIE_REPO: &str = "https://github.com/diffusionstudio/lottie.git";
+pub(crate) const LOTTIE_REV: &str = "3c72912fad543897f90045ed4d355813837927fc";
 
-pub const REMOTION_VERSION: &str = "4.0.529";
-pub static REMOTION_PKGS: LazyLock<Vec<String>> = LazyLock::new(|| {
+pub(crate) const REMOTION_VERSION: &str = "4.0.529";
+pub(crate) static REMOTION_PKGS: LazyLock<Vec<String>> = LazyLock::new(|| {
     vec![
         format!("remotion@{REMOTION_VERSION}"),
         format!("@remotion/cli@{REMOTION_VERSION}"),
@@ -217,11 +217,11 @@ pub static REMOTION_PKGS: LazyLock<Vec<String>> = LazyLock::new(|| {
         "react-dom@19.2.3".to_owned(),
     ]
 });
-pub const PUPPETEER: &str = "puppeteer@24.43.1";
-pub const HTML_LIBS: &[&str] = &["three@0.188.0", "gsap@3.15.0", "p5@2.3.4"];
+pub(crate) const PUPPETEER: &str = "puppeteer@24.43.1";
+pub(crate) const HTML_LIBS: &[&str] = &["three@0.188.0", "gsap@3.15.0", "p5@2.3.4"];
 
-pub static JARVO_JS: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "jarvo-js"));
-pub const JARVO_JS_PLIKI: &[&str] = &[
+pub(crate) static JARVO_JS: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "jarvo-js"));
+pub(crate) const JARVO_JS_PLIKI: &[&str] = &[
     "ruch.js",
     "kreska.js",
     "morph.js",
@@ -234,43 +234,43 @@ pub const JARVO_JS_PLIKI: &[&str] = &[
     "tokeny.js",
     "huashu_pl.js",
 ];
-pub const PY_BASE: &[&str] = &["numpy", "pillow"];
-pub static PY_HTML: LazyLock<Vec<String>> =
+pub(crate) const PY_BASE: &[&str] = &["numpy", "pillow"];
+pub(crate) static PY_HTML: LazyLock<Vec<String>> =
     LazyLock::new(|| vec![format!("playwright=={PW_VERSION}"), "imageio".to_owned()]);
-pub const PY_MODULES: &[(&str, &str)] = &[
+pub(crate) const PY_MODULES: &[(&str, &str)] = &[
     ("pillow", "PIL"),
     ("kokoro-onnx", "kokoro_onnx"),
     ("faster-whisper", "faster_whisper"),
 ];
-pub const NO_DOWNLOAD: &[(&str, &str)] = &[
+pub(crate) const NO_DOWNLOAD: &[(&str, &str)] = &[
     ("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1"),
     ("PUPPETEER_SKIP_DOWNLOAD", "1"),
 ];
 
-pub static CHROME_WRAPPER: LazyLock<PathBuf> =
+pub(crate) static CHROME_WRAPPER: LazyLock<PathBuf> =
     LazyLock::new(|| zlacz_wiele(ROOT.as_path(), &["bin", "chrome-no-sandbox"]));
-pub const CHROME_WRAPPER_SH: &str = "#!/bin/sh\n# Chromium z obrazu Hermesa z --no-sandbox (jarvo skrypt narzedzia env ustawia JARVO_CHROME_REAL)\nexec \"${JARVO_CHROME_REAL:?brak JARVO_CHROME_REAL: najpierw eval jarvo skrypt narzedzia env html}\" --no-sandbox \"$@\"\n";
+pub(crate) const CHROME_WRAPPER_SH: &str = "#!/bin/sh\n# Chromium z obrazu Hermesa z --no-sandbox (jarvo skrypt narzedzia env ustawia JARVO_CHROME_REAL)\nexec \"${JARVO_CHROME_REAL:?brak JARVO_CHROME_REAL: najpierw eval jarvo skrypt narzedzia env html}\" --no-sandbox \"$@\"\n";
 
 #[cfg(target_os = "macos")]
-pub const SHELL_LAYOUTS: &[(&str, &str)] = &[
+pub(crate) const SHELL_LAYOUTS: &[(&str, &str)] = &[
     ("chrome-headless-shell-mac-arm64", "chrome-headless-shell"),
     ("chrome-headless-shell-mac-x64", "chrome-headless-shell"),
     ("chrome-mac", "headless_shell"),
 ];
 #[cfg(windows)]
-pub const SHELL_LAYOUTS: &[(&str, &str)] = &[
+pub(crate) const SHELL_LAYOUTS: &[(&str, &str)] = &[
     ("chrome-headless-shell-win64", "chrome-headless-shell.exe"),
     ("chrome-win", "headless_shell.exe"),
 ];
 #[cfg(not(any(target_os = "macos", windows)))]
-pub const SHELL_LAYOUTS: &[(&str, &str)] = &[
+pub(crate) const SHELL_LAYOUTS: &[(&str, &str)] = &[
     ("chrome-headless-shell-linux64", "chrome-headless-shell"),
     ("chrome-linux", "headless_shell"),
 ];
 
-pub const ZNAKI_CMD: &[char] = &['&', '|', '<', '>', '^', '%', '!', '"', '\r', '\n'];
+pub(crate) const ZNAKI_CMD: &[char] = &['&', '|', '<', '>', '^', '%', '!', '"', '\r', '\n'];
 
-pub static ANIMACJA_SKILL: LazyLock<PathBuf> = LazyLock::new(|| {
+pub(crate) static ANIMACJA_SKILL: LazyLock<PathBuf> = LazyLock::new(|| {
     let baza = match std::env::var_os("HERMES_HOME") {
         Some(v) => system::pathlib(v.as_os_str()),
         None => system::dom().unwrap_or_else(|_| PathBuf::from("")),
@@ -278,7 +278,7 @@ pub static ANIMACJA_SKILL: LazyLock<PathBuf> = LazyLock::new(|| {
     zlacz_wiele(&baza, &["skills", "video", "claude-animation"])
 });
 
-pub const TOOLS: &[&str] = &[
+pub(crate) const TOOLS: &[&str] = &[
     "motion",
     "lemo",
     "anidoodle",
@@ -294,12 +294,12 @@ pub const TOOLS: &[&str] = &[
     "silnikjava",
 ];
 
-pub const POLSKIE: &str = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ";
-pub const GOOGLE_FONTS_REPO: &str = "https://github.com/google/fonts.git";
-pub const MG_CJK: &str = "assets/fonts/cjk/notosanssc/NotoSansSC-VF.ttf";
-pub const MG_BEZ_POBIERANIA: &[&str] = &["notoserifsc"];
+pub(crate) const POLSKIE: &str = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ";
+pub(crate) const GOOGLE_FONTS_REPO: &str = "https://github.com/google/fonts.git";
+pub(crate) const MG_CJK: &str = "assets/fonts/cjk/notosanssc/NotoSansSC-VF.ttf";
+pub(crate) const MG_BEZ_POBIERANIA: &[&str] = &["notoserifsc"];
 
-pub static _ODWROC_BITY: LazyLock<[u8; 256]> = LazyLock::new(|| {
+pub(crate) static _ODWROC_BITY: LazyLock<[u8; 256]> = LazyLock::new(|| {
     let mut tablica = [0u8; 256];
     for (i, miejsce) in tablica.iter_mut().enumerate() {
         *miejsce = (i as u8).reverse_bits();
@@ -558,21 +558,21 @@ fn relpath_posix(path: &Path, start: &Path) -> Result<String, BladSkryptu> {
     }
 }
 
-pub fn browsers_path() -> String {
+pub(crate) fn browsers_path() -> String {
     std::env::var_os("PLAYWRIGHT_BROWSERS_PATH")
         .map(|v| v.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
-pub fn venv_bin(venv: &Path) -> PathBuf {
+pub(crate) fn venv_bin(venv: &Path) -> PathBuf {
     zlacz(venv, if WINDOWS { "Scripts" } else { "bin" })
 }
 
-pub fn venv_python(venv: &Path) -> PathBuf {
+pub(crate) fn venv_python(venv: &Path) -> PathBuf {
     zlacz(&venv_bin(venv), if WINDOWS { "python.exe" } else { "python" })
 }
 
-pub fn site_packages(venv: &Path) -> Vec<PathBuf> {
+pub(crate) fn site_packages(venv: &Path) -> Vec<PathBuf> {
     if WINDOWS {
         return vec![zlacz(&zlacz(venv, "Lib"), "site-packages")];
     }
@@ -595,7 +595,7 @@ pub fn site_packages(venv: &Path) -> Vec<PathBuf> {
     wynik
 }
 
-pub fn bash() -> Option<String> {
+pub(crate) fn bash() -> Option<String> {
     if !WINDOWS {
         return system::ktory(OsStr::new("bash"), None).map(|p| p.to_string_lossy().into_owned());
     }
@@ -634,7 +634,7 @@ pub fn bash() -> Option<String> {
     None
 }
 
-pub fn sh() -> Result<String, BladSkryptu> {
+pub(crate) fn sh() -> Result<String, BladSkryptu> {
     if !WINDOWS {
         return Ok("sh".to_owned());
     }
@@ -646,7 +646,7 @@ pub fn sh() -> Result<String, BladSkryptu> {
     }
 }
 
-pub fn bez_wsadu(argv: &[String]) -> Result<&[String], BladSkryptu> {
+pub(crate) fn bez_wsadu(argv: &[String]) -> Result<&[String], BladSkryptu> {
     if WINDOWS && let Some(pierwszy) = argv.first() {
         let maly = pierwszy.to_lowercase();
         if maly.ends_with(".cmd") || maly.ends_with(".bat") {
@@ -664,7 +664,7 @@ pub fn bez_wsadu(argv: &[String]) -> Result<&[String], BladSkryptu> {
     Ok(argv)
 }
 
-pub fn program(nazwa: &str, path: Option<&str>) -> Result<String, BladSkryptu> {
+pub(crate) fn program(nazwa: &str, path: Option<&str>) -> Result<String, BladSkryptu> {
     if !WINDOWS || !system::dirname(OsStr::new(nazwa)).is_empty() {
         return Ok(nazwa.to_owned());
     }
@@ -678,7 +678,7 @@ pub fn program(nazwa: &str, path: Option<&str>) -> Result<String, BladSkryptu> {
     }
 }
 
-pub fn _build_no(d: &Path) -> i128 {
+pub(crate) fn _build_no(d: &Path) -> i128 {
     static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-(\d+)(?:\n)?\z").expect("regex numeru buildu"));
     let nazwa = nazwa_path(d);
     let Some(caps) = RE.captures(&nazwa) else {
@@ -693,7 +693,7 @@ pub fn _build_no(d: &Path) -> i128 {
     wartosc
 }
 
-pub fn przegladarka() -> Option<String> {
+pub(crate) fn przegladarka() -> Option<String> {
     let p = std::env::var_os("CHROME_PATH")
         .map(|v| v.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -726,7 +726,7 @@ pub fn przegladarka() -> Option<String> {
     None
 }
 
-pub fn wymagaj_przegladarki() -> Result<String, BladSkryptu> {
+pub(crate) fn wymagaj_przegladarki() -> Result<String, BladSkryptu> {
     match przegladarka() {
         Some(p) => Ok(p),
         None => Err(BladSkryptu::SystemExit(
@@ -737,7 +737,7 @@ pub fn wymagaj_przegladarki() -> Result<String, BladSkryptu> {
     }
 }
 
-pub fn dodatek(nazwa: &str) -> bool {
+pub(crate) fn dodatek(nazwa: &str) -> bool {
     let s = std::env::var_os("JARVO_EXTRAS")
         .map(|v| v.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -745,11 +745,11 @@ pub fn dodatek(nazwa: &str) -> bool {
     system::py_split(&s).any(|czesc| czesc == nazwa)
 }
 
-pub fn full_extras() -> bool {
+pub(crate) fn full_extras() -> bool {
     dodatek("lemo")
 }
 
-pub fn run(cmd: &[String], cwd: Option<&Path>, env: Option<&[(&str, &str)]>) -> Result<(), BladSkryptu> {
+pub(crate) fn run(cmd: &[String], cwd: Option<&Path>, env: Option<&[(&str, &str)]>) -> Result<(), BladSkryptu> {
     wypisz_linie(&format!("▶ {}", cmd.join(" ")));
     let pierwszy = cmd
         .first()
@@ -778,13 +778,13 @@ pub fn run(cmd: &[String], cwd: Option<&Path>, env: Option<&[(&str, &str)]>) -> 
     Ok(())
 }
 
-pub fn py() -> String {
+pub(crate) fn py() -> String {
     tekst_sciezki(&venv_python(VENV.as_path()))
 }
 
 /// Python z pakietami skryptów (edge-tts, numpy): `JARVO_TOOLS_PYTHON`. Panel HQ ma w środowisku też Pythona Hermesa,
 /// który ich nie ma, więc `JARVO_HERMES_PYTHON` jest dopiero drugi; na końcu `python3` z PATH (Windows: `python`).
-pub fn sys_executable() -> String {
+pub(crate) fn sys_executable() -> String {
     for zmienna in ["JARVO_TOOLS_PYTHON", "JARVO_HERMES_PYTHON"] {
         if let Some(py) = zmienna_niepusta(zmienna).filter(|p| Path::new(p).is_file()) {
             return py;
@@ -797,7 +797,7 @@ pub fn sys_executable() -> String {
 }
 
 /// Program `node`: z PATH, a gdy próba ma zawężony PATH, znane ścieżki systemowe (także `node` z instalacji).
-pub fn node_program() -> String {
+pub(crate) fn node_program() -> String {
     if let Some(p) = system::ktory(OsStr::new("node"), None) {
         return p.to_string_lossy().into_owned();
     }
@@ -809,12 +809,12 @@ pub fn node_program() -> String {
     "node".to_owned()
 }
 
-pub fn node_dostepny() -> bool {
+pub(crate) fn node_dostepny() -> bool {
     let p = node_program();
     p == "node" || Path::new(&p).is_file()
 }
 
-pub fn wymagaj_playwright(_skrypt: &str, _flaga: &str, komunikat: &str, dopisek: &str) -> Result<(), BladSkryptu> {
+pub(crate) fn wymagaj_playwright(_skrypt: &str, _flaga: &str, komunikat: &str, dopisek: &str) -> Result<(), BladSkryptu> {
     // Chrome sprawdza dopiero start przeglądarki (`wymagaj_przegladarki`).
     if !node_dostepny() || node_z_playwrightem().is_none() {
         return Err(BladSkryptu::SystemExit(format!(
@@ -824,13 +824,13 @@ pub fn wymagaj_playwright(_skrypt: &str, _flaga: &str, komunikat: &str, dopisek:
     Ok(())
 }
 
-pub fn py_name(spec: &str) -> String {
+pub(crate) fn py_name(spec: &str) -> String {
     static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[=<>!~\[]").expect("regex specyfikacji pip"));
     let pierwsza = RE.split(spec).next().unwrap_or("");
     system::py_strip(pierwsza).to_owned()
 }
 
-pub fn py_module(spec: &str) -> String {
+pub(crate) fn py_module(spec: &str) -> String {
     let name = py_name(spec);
     match name.as_str() {
         "pillow" => "PIL".to_owned(),
@@ -840,7 +840,7 @@ pub fn py_module(spec: &str) -> String {
     }
 }
 
-pub fn uv_exempt<S: AsRef<str>>(pkgs: &[S]) -> Vec<String> {
+pub(crate) fn uv_exempt<S: AsRef<str>>(pkgs: &[S]) -> Vec<String> {
     let mut out = Vec::new();
     for p in pkgs {
         let spec: &str = p.as_ref();
@@ -852,7 +852,7 @@ pub fn uv_exempt<S: AsRef<str>>(pkgs: &[S]) -> Vec<String> {
     out
 }
 
-pub fn pip_install<S: AsRef<str>>(python: &str, pkgs: &[S]) -> Result<(), BladSkryptu> {
+pub(crate) fn pip_install<S: AsRef<str>>(python: &str, pkgs: &[S]) -> Result<(), BladSkryptu> {
     if system::ktory(OsStr::new("uv"), None).is_some() {
         let mut cmd = vec![
             "uv".to_owned(),
@@ -884,7 +884,7 @@ pub fn pip_install<S: AsRef<str>>(python: &str, pkgs: &[S]) -> Result<(), BladSk
     }
 }
 
-pub fn py_ma(python: &Path, spec: &str) -> Result<bool, BladSkryptu> {
+pub(crate) fn py_ma(python: &Path, spec: &str) -> Result<bool, BladSkryptu> {
     let python_s = tekst_sciezki(python);
     if let Some((_, wersja)) = spec.split_once("==") {
         let kod = format!(
@@ -912,7 +912,7 @@ pub fn py_ma(python: &Path, spec: &str) -> Result<bool, BladSkryptu> {
     }
 }
 
-pub fn ensure_venv<S: AsRef<str>>(pkgs: &[S], venv: Option<&Path>) -> Result<(), BladSkryptu> {
+pub(crate) fn ensure_venv<S: AsRef<str>>(pkgs: &[S], venv: Option<&Path>) -> Result<(), BladSkryptu> {
     let venv = venv.unwrap_or(VENV.as_path());
     let python = venv_python(venv);
     if !python.exists() {
@@ -941,14 +941,14 @@ pub fn ensure_venv<S: AsRef<str>>(pkgs: &[S], venv: Option<&Path>) -> Result<(),
     Ok(())
 }
 
-pub fn npm_name(spec: &str) -> String {
+pub(crate) fn npm_name(spec: &str) -> String {
     let scoped = spec.starts_with('@');
     let body = if scoped { &spec[1..] } else { spec };
     let head = body.split_once('@').map(|(h, _)| h).unwrap_or(body);
     if scoped { format!("@{head}") } else { head.to_owned() }
 }
 
-pub fn npm_installed(spec: &str, node_modules: &Path) -> Result<bool, BladSkryptu> {
+pub(crate) fn npm_installed(spec: &str, node_modules: &Path) -> Result<bool, BladSkryptu> {
     let name = npm_name(spec);
     let meta = zlacz(&zlacz(node_modules, name.as_str()), "package.json");
     if !meta.exists() {
@@ -985,7 +985,7 @@ pub fn npm_installed(spec: &str, node_modules: &Path) -> Result<bool, BladSkrypt
     }
 }
 
-pub fn ensure_node<S: AsRef<str>>(pkgs: &[S]) -> Result<(), BladSkryptu> {
+pub(crate) fn ensure_node<S: AsRef<str>>(pkgs: &[S]) -> Result<(), BladSkryptu> {
     fs::create_dir_all(NODE.as_path()).map_err(|e| Blad::systemu(e, NODE.as_path()))?;
     let package = zlacz(NODE.as_path(), "package.json");
     if !package.exists() {
@@ -1007,13 +1007,13 @@ pub fn ensure_node<S: AsRef<str>>(pkgs: &[S]) -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-pub fn git_head(dest: &Path) -> Result<String, BladSkryptu> {
+pub(crate) fn git_head(dest: &Path) -> Result<String, BladSkryptu> {
     let out = uruchom_przechwyc(&git_cmd(dest, &["rev-parse", "HEAD"]))?;
     let tekst = proces::tekst(&out.stdout);
     Ok(system::py_strip(&tekst).to_owned())
 }
 
-pub fn git_sparse(dest: &Path) -> Result<String, BladSkryptu> {
+pub(crate) fn git_sparse(dest: &Path) -> Result<String, BladSkryptu> {
     let out = uruchom_przechwyc(&git_cmd(dest, &["sparse-checkout", "list"]))?;
     Ok(proces::tekst(&out.stdout))
 }
@@ -1022,7 +1022,7 @@ fn pelne_dopasowanie(re: &Regex, tekst: &str) -> bool {
     re.find_iter(tekst).any(|m| m.start() == 0 && m.end() == tekst.len())
 }
 
-pub fn clone_pinned<S: AsRef<str>>(
+pub(crate) fn clone_pinned<S: AsRef<str>>(
     repo: &str,
     rev: &str,
     dest: &Path,
@@ -1084,12 +1084,12 @@ pub fn clone_pinned<S: AsRef<str>>(
     Ok(())
 }
 
-pub fn install_motion() -> Result<(), BladSkryptu> {
+pub(crate) fn install_motion() -> Result<(), BladSkryptu> {
     ensure_node(&[format!("playwright@{PW_VERSION}")])?;
     ensure_venv(PY_BASE, None)
 }
 
-pub fn ensure_chrome_wrapper() -> Result<Option<PathBuf>, BladSkryptu> {
+pub(crate) fn ensure_chrome_wrapper() -> Result<Option<PathBuf>, BladSkryptu> {
     if WINDOWS {
         return Ok(None);
     }
@@ -1112,7 +1112,7 @@ pub fn ensure_chrome_wrapper() -> Result<Option<PathBuf>, BladSkryptu> {
     Ok(Some(CHROME_WRAPPER.as_path().to_path_buf()))
 }
 
-pub fn install_html() -> Result<(), BladSkryptu> {
+pub(crate) fn install_html() -> Result<(), BladSkryptu> {
     let _ = ensure_chrome_wrapper()?;
     let mut pkgs: Vec<String> = PY_BASE.iter().map(|s| (*s).to_owned()).collect();
     pkgs.extend(PY_HTML.iter().cloned());
@@ -1128,7 +1128,7 @@ pub fn install_html() -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-pub fn _zastap(tmp: &Path, cel: &Path, tresc: &[u8]) -> Result<(), BladSkryptu> {
+pub(crate) fn _zastap(tmp: &Path, cel: &Path, tresc: &[u8]) -> Result<(), BladSkryptu> {
     for proba in 0..50 {
         match przenosne::zamien(tmp, cel) {
             Ok(()) => return Ok(()),
@@ -1149,7 +1149,7 @@ pub fn _zastap(tmp: &Path, cel: &Path, tresc: &[u8]) -> Result<(), BladSkryptu> 
     Ok(())
 }
 
-pub fn sync_jarvo_js() -> Result<PathBuf, BladSkryptu> {
+pub(crate) fn sync_jarvo_js() -> Result<PathBuf, BladSkryptu> {
     fs::create_dir_all(JARVO_JS.as_path()).map_err(|e| Blad::systemu(e, JARVO_JS.as_path()))?;
     let zrodlo_dir = katalog_skryptow_wideo();
     for nazwa in JARVO_JS_PLIKI {
@@ -1214,7 +1214,7 @@ pub fn sync_jarvo_js() -> Result<PathBuf, BladSkryptu> {
     Ok(JARVO_JS.as_path().to_path_buf())
 }
 
-pub fn cksum(dane: &[u8]) -> u32 {
+pub(crate) fn cksum(dane: &[u8]) -> u32 {
     let mut n = dane.len() as u64;
     let mut dlugosc = Vec::new();
     while n != 0 {
@@ -1243,7 +1243,7 @@ pub fn cksum(dane: &[u8]) -> u32 {
     (!crc).reverse_bits()
 }
 
-pub fn lemo_sig(files: &[&Path]) -> Result<String, BladSkryptu> {
+pub(crate) fn lemo_sig(files: &[&Path]) -> Result<String, BladSkryptu> {
     let mut dane = Vec::new();
     for &f in files {
         if fs::metadata(f).map(|m| m.is_file()).unwrap_or(false) {
@@ -1254,7 +1254,7 @@ pub fn lemo_sig(files: &[&Path]) -> Result<String, BladSkryptu> {
     Ok(cksum(&dane).to_string())
 }
 
-pub fn lemo_znacznik(poziom: Option<&str>) -> Result<(PathBuf, String), BladSkryptu> {
+pub(crate) fn lemo_znacznik(poziom: Option<&str>) -> Result<(PathBuf, String), BladSkryptu> {
     let Some(poziom) = poziom else {
         let plik = zlacz_wiele(LEMO.as_path(), &["node_modules", ".lemo-ok"]);
         let p1 = zlacz(LEMO.as_path(), "package.json");
@@ -1285,7 +1285,7 @@ pub fn lemo_znacznik(poziom: Option<&str>) -> Result<(PathBuf, String), BladSkry
     Ok((plik, tresc))
 }
 
-pub fn lemo_gotowe(poziom: Option<&str>) -> Result<bool, BladSkryptu> {
+pub(crate) fn lemo_gotowe(poziom: Option<&str>) -> Result<bool, BladSkryptu> {
     let (plik, tresc) = lemo_znacznik(poziom)?;
     if !plik.exists() {
         return Ok(false);
@@ -1294,7 +1294,7 @@ pub fn lemo_gotowe(poziom: Option<&str>) -> Result<bool, BladSkryptu> {
     Ok(system::py_strip(&zawartosc) == tresc.as_str())
 }
 
-pub fn lemo_poziomy() -> Vec<String> {
+pub(crate) fn lemo_poziomy() -> Vec<String> {
     let mut wynik = vec!["core".to_owned(), "music".to_owned()];
     if full_extras() {
         wynik.push("voice".to_owned());
@@ -1302,7 +1302,7 @@ pub fn lemo_poziomy() -> Vec<String> {
     wynik
 }
 
-pub fn install_lemo() -> Result<(), BladSkryptu> {
+pub(crate) fn install_lemo() -> Result<(), BladSkryptu> {
     clone_pinned(LEMO_REPO, LEMO_REV, LEMO.as_path(), LEMO_POMIN, Some(&*LEMO_DODANE))?;
     let _ = uruchom_przechwyc(&git_cmd(LEMO.as_path(), &["config", "--unset", "lemo.managed"]))?;
     if !lemo_gotowe(None)? {
@@ -1366,11 +1366,11 @@ pub fn install_lemo() -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-pub fn install_remotion() -> Result<(), BladSkryptu> {
+pub(crate) fn install_remotion() -> Result<(), BladSkryptu> {
     ensure_node(REMOTION_PKGS.as_slice())
 }
 
-pub fn install_shotcraft() -> Result<(), BladSkryptu> {
+pub(crate) fn install_shotcraft() -> Result<(), BladSkryptu> {
     install_remotion()?;
     ensure_node(&[PUPPETEER])?;
     let _ = ensure_chrome_wrapper()?;
@@ -1399,7 +1399,7 @@ pub fn install_shotcraft() -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-pub fn install_mg() -> Result<(), BladSkryptu> {
+pub(crate) fn install_mg() -> Result<(), BladSkryptu> {
     install_html()?;
     ensure_node(MG_LIBS)?;
     clone_pinned(
@@ -1416,12 +1416,12 @@ pub fn install_mg() -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-pub fn install_huashu() -> Result<(), BladSkryptu> {
+pub(crate) fn install_huashu() -> Result<(), BladSkryptu> {
     install_html()?;
     clone_pinned(HUASHU_REPO, HUASHU_REV, HUASHU.as_path(), HUASHU_POMIN, None)
 }
 
-pub fn huashu_gotowe() -> Result<bool, BladSkryptu> {
+pub(crate) fn huashu_gotowe() -> Result<bool, BladSkryptu> {
     if !zlacz(HUASHU.as_path(), ".git").exists() {
         return Ok(false);
     }
@@ -1434,7 +1434,7 @@ pub fn huashu_gotowe() -> Result<bool, BladSkryptu> {
         && zlacz(&silnik, "clip.js").exists())
 }
 
-pub fn install_silnikjava() -> Result<(), BladSkryptu> {
+pub(crate) fn install_silnikjava() -> Result<(), BladSkryptu> {
     install_html()?;
     let mut pkgs: Vec<String> = PY_BASE.iter().map(|s| (*s).to_owned()).collect();
     pkgs.extend(PY_HTML.iter().cloned());
@@ -1453,7 +1453,7 @@ pub fn install_silnikjava() -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-pub fn silnikjava_gotowe() -> Result<bool, BladSkryptu> {
+pub(crate) fn silnikjava_gotowe() -> Result<bool, BladSkryptu> {
     if !zlacz(SILNIKJAVA.as_path(), ".git").exists() {
         return Ok(false);
     }
@@ -1467,7 +1467,7 @@ pub fn silnikjava_gotowe() -> Result<bool, BladSkryptu> {
         && venv_has("scipy"))
 }
 
-pub fn sample_mg() -> PathBuf {
+pub(crate) fn sample_mg() -> PathBuf {
     zlacz(MGSTYLES.as_path(), MG_SAMPLE.trim_matches('/'))
 }
 
@@ -1522,7 +1522,7 @@ fn indeks_jako_obj<'a>(indeks: &'a Value, atrybut: &str) -> Result<&'a Map<Strin
     }
 }
 
-pub fn napraw_indeks_sampli(katalog: Option<&Path>) -> Result<i64, BladSkryptu> {
+pub(crate) fn napraw_indeks_sampli(katalog: Option<&Path>) -> Result<i64, BladSkryptu> {
     let domyslny = sample_mg();
     let katalog = katalog.unwrap_or(domyslny.as_path());
     let plik = zlacz(katalog, "index.json");
@@ -1560,7 +1560,7 @@ pub fn napraw_indeks_sampli(katalog: Option<&Path>) -> Result<i64, BladSkryptu> 
     Ok(usuniete)
 }
 
-pub fn indeks_sampli_zgodny(katalog: Option<&Path>) -> Result<bool, BladSkryptu> {
+pub(crate) fn indeks_sampli_zgodny(katalog: Option<&Path>) -> Result<bool, BladSkryptu> {
     let domyslny = sample_mg();
     let katalog = katalog.unwrap_or(domyslny.as_path());
     let plik = zlacz(katalog, "index.json");
@@ -1587,7 +1587,7 @@ pub fn indeks_sampli_zgodny(katalog: Option<&Path>) -> Result<bool, BladSkryptu>
     Ok(true)
 }
 
-pub fn mgaudio_gotowe() -> Result<bool, BladSkryptu> {
+pub(crate) fn mgaudio_gotowe() -> Result<bool, BladSkryptu> {
     if !zlacz(MGSTYLES.as_path(), ".git").exists() {
         return Ok(false);
     }
@@ -1618,7 +1618,7 @@ pub fn mgaudio_gotowe() -> Result<bool, BladSkryptu> {
     Ok(true)
 }
 
-pub fn install_mgaudio() -> Result<(), BladSkryptu> {
+pub(crate) fn install_mgaudio() -> Result<(), BladSkryptu> {
     clone_pinned(
         MGSTYLES_REPO,
         MGSTYLES_REV,
@@ -1638,7 +1638,7 @@ pub fn install_mgaudio() -> Result<(), BladSkryptu> {
     ensure_venv(MGAUDIO_PY, Some(MGAUDIO_VENV.as_path()))
 }
 
-pub fn earshot_gotowe() -> Result<bool, BladSkryptu> {
+pub(crate) fn earshot_gotowe() -> Result<bool, BladSkryptu> {
     if !zlacz(EARSHOT.as_path(), ".git").exists() {
         return Ok(false);
     }
@@ -1666,12 +1666,12 @@ pub fn earshot_gotowe() -> Result<bool, BladSkryptu> {
     Ok(true)
 }
 
-pub fn install_earshot() -> Result<(), BladSkryptu> {
+pub(crate) fn install_earshot() -> Result<(), BladSkryptu> {
     clone_pinned(EARSHOT_REPO, EARSHOT_REV, EARSHOT.as_path(), EARSHOT_POMIN, None)?;
     ensure_venv(EARSHOT_PY, Some(EARSHOT_VENV.as_path()))
 }
 
-pub fn install_lottie() -> Result<(), BladSkryptu> {
+pub(crate) fn install_lottie() -> Result<(), BladSkryptu> {
     install_html()?;
     clone_pinned(
         LOTTIE_REPO,
@@ -1690,7 +1690,7 @@ pub fn install_lottie() -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-pub fn install_anidoodle() -> Result<(), BladSkryptu> {
+pub(crate) fn install_anidoodle() -> Result<(), BladSkryptu> {
     let pkgs = [
         format!("playwright-core@{PW_VERSION}"),
         "esbuild@0.25.12".to_owned(),
@@ -1699,7 +1699,7 @@ pub fn install_anidoodle() -> Result<(), BladSkryptu> {
     ensure_node(&pkgs)
 }
 
-pub fn install_animacja() -> Result<(), BladSkryptu> {
+pub(crate) fn install_animacja() -> Result<(), BladSkryptu> {
     ensure_node(&["@napi-rs/canvas@0.1.80"])?;
     if ANIMACJA_SKILL.is_dir() {
         let _ = link(ANIMACJA_SKILL.as_path())?;
@@ -1707,11 +1707,11 @@ pub fn install_animacja() -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-pub fn canvaskit_dir() -> PathBuf {
+pub(crate) fn canvaskit_dir() -> PathBuf {
     zlacz_wiele(LOTTIE.as_path(), &["node_modules", "canvaskit-wasm", "bin", "full"])
 }
 
-pub fn venv_has(module: &str) -> bool {
+pub(crate) fn venv_has(module: &str) -> bool {
     for sp in site_packages(VENV.as_path()) {
         if zlacz(&zlacz(&sp, module), "__init__.py").exists() {
             return true;
@@ -1720,7 +1720,7 @@ pub fn venv_has(module: &str) -> bool {
     false
 }
 
-pub fn _wyjscie(cmd: &[String]) -> Result<String, BladSkryptu> {
+pub(crate) fn _wyjscie(cmd: &[String]) -> Result<String, BladSkryptu> {
     let pierwszy = cmd
         .first()
         .ok_or_else(|| traceback("IndexError", "list index out of range"))?;
@@ -1734,7 +1734,7 @@ pub fn _wyjscie(cmd: &[String]) -> Result<String, BladSkryptu> {
     Ok(proces::tekst(&out.stdout))
 }
 
-pub fn status() -> Result<Value, BladSkryptu> {
+pub(crate) fn status() -> Result<Value, BladSkryptu> {
     let ff = _wyjscie(&lista(&["ffmpeg", "-hide_banner", "-encoders"]))?;
     let node_v = if system::ktory(OsStr::new("node"), None).is_some() {
         let out = _wyjscie(&lista(&["node", "--version"]))?;
@@ -1875,7 +1875,7 @@ pub fn status() -> Result<Value, BladSkryptu> {
     Ok(Value::Object(mapa))
 }
 
-pub fn _path_z_venv() -> String {
+pub(crate) fn _path_z_venv() -> String {
     let sep = if WINDOWS { ";" } else { ":" };
     let path = std::env::var_os("PATH")
         .map(|v| v.to_string_lossy().into_owned())
@@ -1901,7 +1901,7 @@ fn env_base() -> Vec<(String, String)> {
     env
 }
 
-pub fn env_for(tool: &str) -> Result<Vec<(String, String)>, BladSkryptu> {
+pub(crate) fn env_for(tool: &str) -> Result<Vec<(String, String)>, BladSkryptu> {
     let shell = przegladarka().unwrap_or_default();
     let chrome = if !shell.is_empty() && CHROME_WRAPPER.exists() {
         tekst_sciezki(CHROME_WRAPPER.as_path())
@@ -2038,11 +2038,11 @@ pub fn env_for(tool: &str) -> Result<Vec<(String, String)>, BladSkryptu> {
     )))
 }
 
-pub fn jest_dowiazaniem(p: &Path) -> bool {
+pub(crate) fn jest_dowiazaniem(p: &Path) -> bool {
     przenosne::jest_dowiazaniem(p)
 }
 
-pub fn dowiaz_katalog(link_: &Path, cel: &Path) -> Result<(), BladSkryptu> {
+pub(crate) fn dowiaz_katalog(link_: &Path, cel: &Path) -> Result<(), BladSkryptu> {
     let cel_norm = system::pathlib(cel.as_os_str());
     #[cfg(unix)]
     {
@@ -2058,7 +2058,7 @@ pub fn dowiaz_katalog(link_: &Path, cel: &Path) -> Result<(), BladSkryptu> {
     }
 }
 
-pub fn link(target: &Path) -> Result<PathBuf, BladSkryptu> {
+pub(crate) fn link(target: &Path) -> Result<PathBuf, BladSkryptu> {
     fs::create_dir_all(target).map_err(|e| Blad::systemu(e, target))?;
     let nm = zlacz(target, "node_modules");
     if jest_dowiazaniem(&nm) || !nm.exists() {
@@ -2136,7 +2136,7 @@ fn u32x2_be(dane: &[u8], offset: usize) -> Result<(u32, u32), BladSkryptu> {
     Ok((a, b))
 }
 
-pub fn znaki_kroju(path: &Path) -> Result<HashSet<u32>, BladSkryptu> {
+pub(crate) fn znaki_kroju(path: &Path) -> Result<HashSet<u32>, BladSkryptu> {
     let dane = fs::read(path).map_err(|e| Blad::systemu(e, path))?;
     let liczba_tabel = u16_be(&dane, 4)? as usize;
     let mut cmap: Option<(u32, u32)> = None;
@@ -2211,13 +2211,13 @@ pub fn znaki_kroju(path: &Path) -> Result<HashSet<u32>, BladSkryptu> {
 }
 
 #[derive(Debug)]
-pub struct GoogleFonts {
+pub(crate) struct GoogleFonts {
     pub repo: PathBuf,
     pub odswiezone: bool,
 }
 
 impl GoogleFonts {
-    pub fn new(repo: Option<&Path>) -> Self {
+    pub(crate) fn new(repo: Option<&Path>) -> Self {
         let repo = match repo {
             Some(p) => system::pathlib(p.as_os_str()),
             None => zlacz(ROOT.as_path(), "google-fonts"),
@@ -2228,7 +2228,7 @@ impl GoogleFonts {
         }
     }
 
-    pub fn _git(&self, args: &[&str]) -> Result<Output, BladSkryptu> {
+    pub(crate) fn _git(&self, args: &[&str]) -> Result<Output, BladSkryptu> {
         Command::new("git")
             .arg("-C")
             .arg(tekst_sciezki(&self.repo))
@@ -2237,11 +2237,11 @@ impl GoogleFonts {
             .map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new("git"))))
     }
 
-    pub fn pliki(&mut self, rodzina: &str) -> Result<Vec<String>, BladSkryptu> {
+    pub(crate) fn pliki(&mut self, rodzina: &str) -> Result<Vec<String>, BladSkryptu> {
         self.pliki_z(rodzina, "ofl")
     }
 
-    pub fn pliki_z(&mut self, rodzina: &str, licencja: &str) -> Result<Vec<String>, BladSkryptu> {
+    pub(crate) fn pliki_z(&mut self, rodzina: &str, licencja: &str) -> Result<Vec<String>, BladSkryptu> {
         if !zlacz(&self.repo, "HEAD").exists() {
             let rodzic = rodzic_pathlib(&self.repo);
             fs::create_dir_all(&rodzic).map_err(|e| Blad::systemu(e, &rodzic))?;
@@ -2279,11 +2279,11 @@ impl GoogleFonts {
         Ok(wynik)
     }
 
-    pub fn plik(&self, rodzina: &str, nazwa: &str) -> Result<Vec<u8>, BladSkryptu> {
+    pub(crate) fn plik(&self, rodzina: &str, nazwa: &str) -> Result<Vec<u8>, BladSkryptu> {
         self.plik_z(rodzina, nazwa, "ofl")
     }
 
-    pub fn plik_z(&self, rodzina: &str, nazwa: &str, licencja: &str) -> Result<Vec<u8>, BladSkryptu> {
+    pub(crate) fn plik_z(&self, rodzina: &str, nazwa: &str, licencja: &str) -> Result<Vec<u8>, BladSkryptu> {
         let spec = format!("HEAD:{licencja}/{rodzina}/{nazwa}");
         let p = self._git(&["cat-file", "blob", spec.as_str()])?;
         if proces::kod(p.status) != 0 {
@@ -2300,7 +2300,7 @@ impl GoogleFonts {
     }
 }
 
-pub fn dopasuj_kroj(nazwa: &str, pliki: &[String]) -> Option<String> {
+pub(crate) fn dopasuj_kroj(nazwa: &str, pliki: &[String]) -> Option<String> {
     if pliki.iter().any(|p| p.as_str() == nazwa) {
         return Some(nazwa.to_owned());
     }
@@ -2348,7 +2348,7 @@ pub fn dopasuj_kroj(nazwa: &str, pliki: &[String]) -> Option<String> {
     }
 }
 
-pub fn kroje(katalog: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<String>, BladSkryptu> {
+pub(crate) fn kroje(katalog: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<String>, BladSkryptu> {
     let css = czytaj_tekst(&zlacz(katalog, "fonts.css"))?;
     let mut domyslne = GoogleFonts::new(None);
     let zrodlo: &mut GoogleFonts = match zrodlo {
@@ -2413,7 +2413,7 @@ pub fn kroje(katalog: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<Str
     Ok(uwagi)
 }
 
-pub fn kroje_mg(mg: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<String>, BladSkryptu> {
+pub(crate) fn kroje_mg(mg: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<String>, BladSkryptu> {
     let mut domyslne = GoogleFonts::new(None);
     let zrodlo: &mut GoogleFonts = match zrodlo {
         Some(z) => z,
@@ -2527,7 +2527,7 @@ pub fn kroje_mg(mg: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<Strin
     Ok(uwagi)
 }
 
-pub fn rodziny_stylow(themes_js: &str) -> Vec<String> {
+pub(crate) fn rodziny_stylow(themes_js: &str) -> Vec<String> {
     static RE_BLOK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"fonts:\s*\{([^}]*)\}").expect("regex bloku fonts"));
     static RE_CYTAT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r##""([^"]+)""##).expect("regex cytatu"));
     let mut out: Vec<String> = Vec::new();
@@ -2546,7 +2546,7 @@ pub fn rodziny_stylow(themes_js: &str) -> Vec<String> {
     out
 }
 
-pub fn pliki_rodziny(pliki: &[String]) -> Vec<(String, String)> {
+pub(crate) fn pliki_rodziny(pliki: &[String]) -> Vec<(String, String)> {
     let mut ttf: Vec<String> = pliki
         .iter()
         .filter(|p| {
@@ -2588,7 +2588,7 @@ pub fn pliki_rodziny(pliki: &[String]) -> Vec<(String, String)> {
     wynik
 }
 
-pub fn kroje_silnikjava(sj: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<String>, BladSkryptu> {
+pub(crate) fn kroje_silnikjava(sj: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<String>, BladSkryptu> {
     let katalog = zlacz(sj, SILNIKJAVA_KROJE);
     let css_plik = zlacz(&katalog, "fonts.css");
     let rodziny = rodziny_stylow(&czytaj_tekst(&zlacz_wiele(sj, &["src", "themes.js"]))?);
@@ -2676,7 +2676,7 @@ pub fn kroje_silnikjava(sj: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<V
     Ok(uwagi)
 }
 
-pub fn msys(sciezka: &str) -> String {
+pub(crate) fn msys(sciezka: &str) -> String {
     static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Za-z]):[\\/]?(.*)").expect("regex msys"));
     let wynik = match RE.captures(sciezka) {
         Some(caps) => {
@@ -2689,7 +2689,7 @@ pub fn msys(sciezka: &str) -> String {
     wynik.replace('\\', "/")
 }
 
-pub fn dla_powloki(nazwa: &str, wartosc: &str) -> String {
+pub(crate) fn dla_powloki(nazwa: &str, wartosc: &str) -> String {
     if !WINDOWS {
         return wartosc.to_owned();
     }
@@ -2704,7 +2704,7 @@ pub fn dla_powloki(nazwa: &str, wartosc: &str) -> String {
     wartosc.replace('\\', "/")
 }
 
-pub fn uruchom_polecenie(tool: &str, polecenie: &[String]) -> Result<i32, BladSkryptu> {
+pub(crate) fn uruchom_polecenie(tool: &str, polecenie: &[String]) -> Result<i32, BladSkryptu> {
     let zmienne = env_for(tool)?;
     let path_szukania: Option<String> = zmienne
         .iter()
@@ -2895,7 +2895,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt narzedzia` z argumentami `argv` (bez nazwy skryptu).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

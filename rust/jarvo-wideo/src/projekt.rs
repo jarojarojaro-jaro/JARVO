@@ -914,7 +914,6 @@ pub(crate) fn total(proj: &Dane) -> f64 {
 }
 
 /// `layout(clips)` z `jarvo skrypt projekt`: ta sama oś co w edytorze HQ.
-#[allow(dead_code)]
 pub(crate) fn layout(clips: &[Dane]) -> Vec<(Dane, f64, f64)> {
     edytor::layout_clips(clips)
 }
@@ -6726,7 +6725,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt projekt` z argumentami `argv` (bez nazwy skryptu).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

@@ -39,9 +39,9 @@ pub const OPEN: [&str; 7] = ["triage", "todo", "ready", "running", "blocked", "r
 /// Domyślny limit osi aktywności.
 pub const ACTIVITY_LIMIT: i64 = 40;
 /// Katalogi floty widoczne w podglądzie.
-pub const PREVIEW_ROOTS: [&str; 4] = ["workspaces", "missions", "knowledge", "inbox"];
+pub(crate) const PREVIEW_ROOTS: [&str; 4] = ["workspaces", "missions", "knowledge", "inbox"];
 /// Katalogi kanbana widoczne w podglądzie: załączniki i katalogi robocze zadań.
-pub const PREVIEW_KANBAN: [(&str, &str); 2] = [("kanban", "attachments"), ("kanban", "workspaces")];
+pub(crate) const PREVIEW_KANBAN: [(&str, &str); 2] = [("kanban", "attachments"), ("kanban", "workspaces")];
 /// Rodzaj pliku po rozszerzeniu.
 pub const KIND_BY_EXT: [(&str, &str); 29] = [
     (".png", "image"),
@@ -75,7 +75,7 @@ pub const KIND_BY_EXT: [(&str, &str); 29] = [
     (".pptx", "doc"),
 ];
 /// Kolumny zadania czytane z tablicy kanbana.
-pub const TASK_COLS: [&str; 17] = [
+pub(crate) const TASK_COLS: [&str; 17] = [
     "id",
     "title",
     "body",
@@ -95,7 +95,7 @@ pub const TASK_COLS: [&str; 17] = [
     "last_failure_error",
 ];
 /// Opisy narzędzi: (nazwa, ikona, czasownik po polsku, czasownik po angielsku).
-pub const NARZEDZIA: [(&str, &str, &str, &str); 42] = [
+pub(crate) const NARZEDZIA: [(&str, &str, &str, &str); 42] = [
     ("web_search", "search", "szuka", "searching"),
     ("web_extract", "page", "czyta stronę", "reading page"),
     ("web_crawl", "page", "przegląda stronę", "browsing site"),
@@ -155,23 +155,23 @@ pub const NARZEDZIA: [(&str, &str, &str, &str); 42] = [
     ("wait", "clock", "czeka na pracę w tle", "waiting for background work"),
 ];
 /// Znacznik załącznika w wiadomości do agenta.
-pub const ATTACH_MARK: &str = "📎 ";
+pub(crate) const ATTACH_MARK: &str = "📎 ";
 /// Największy załącznik czatu w bajtach.
 pub const UPLOAD_MAX: i64 = 50 * 1024 * 1024;
 /// Nazwy urządzeń Windows, których nie da się zapisać jako plik.
-pub const ZAREZERWOWANE: [&str; 30] = [
+pub(crate) const ZAREZERWOWANE: [&str; 30] = [
     "con", "prn", "aux", "nul", "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "com¹",
     "com²", "com³", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9", "lpt¹", "lpt²",
     "lpt³",
 ];
 /// Katalogi, od których liczymy stronę podglądu.
-pub const SITE_DIRS: [&str; 7] = ["out", "dist", "build", "public", "site", "_site", "www"];
+pub(crate) const SITE_DIRS: [&str; 7] = ["out", "dist", "build", "public", "site", "_site", "www"];
 /// Ważność linku podglądu w sekundach.
 pub const LINK_TTL: i64 = 7 * 86400;
 /// Najwyżej tyle linków podglądu w pliku.
-pub const LINKS_MAX: usize = 500;
+pub(crate) const LINKS_MAX: usize = 500;
 /// Typy MIME plików serwera podglądu.
-pub const TYPY_MIME: [(&str, &str); 40] = [
+pub(crate) const TYPY_MIME: [(&str, &str); 40] = [
     (".html", "text/html"),
     (".htm", "text/html"),
     (".js", "text/javascript"),
@@ -214,7 +214,7 @@ pub const TYPY_MIME: [(&str, &str); 40] = [
     (".zip", "application/zip"),
 ];
 /// Typy tekstowe, które dostają `; charset=utf-8`.
-pub const TEKSTOWE: [&str; 5] = [
+pub(crate) const TEKSTOWE: [&str; 5] = [
     "application/javascript",
     "application/json",
     "application/xml",
@@ -226,7 +226,7 @@ pub const TEKSTOWE: [&str; 5] = [
 const KLUCZ_BAJTY: &str = "\u{1f}jarvo:bajty";
 
 /// Wartość bajtów przenoszona przez `serde_json::Value` do wiązania (w Pythonie `bytes`).
-pub fn wartosc_bajtow(bajty: &[u8]) -> Value {
+pub(crate) fn wartosc_bajtow(bajty: &[u8]) -> Value {
     let mut mapa = Map::new();
     mapa.insert(
         KLUCZ_BAJTY.to_owned(),
@@ -236,7 +236,7 @@ pub fn wartosc_bajtow(bajty: &[u8]) -> Value {
 }
 
 /// Bajty z wewnętrznej wartości `wartosc_bajtow`.
-pub fn bajty_z_wartosci(v: &Value) -> Option<Vec<u8>> {
+pub(crate) fn bajty_z_wartosci(v: &Value) -> Option<Vec<u8>> {
     let Value::Object(mapa) = v else { return None };
     if mapa.len() != 1 {
         return None;
@@ -837,14 +837,14 @@ pub fn links_file(jarvo_dir: &Path) -> PathBuf {
 }
 
 /// `Path(__file__).resolve().parent` (`_TU`).
-pub fn tu_wtyczki(plik_wtyczki: &Path) -> Result<PathBuf, Blad> {
+pub(crate) fn tu_wtyczki(plik_wtyczki: &Path) -> Result<PathBuf, Blad> {
     let p = system::pathlib(plik_wtyczki.as_os_str());
     let r = system::realpath(p.as_os_str()).map_err(|e| Blad::systemu(e, &p))?;
     Ok(rodzic_pathlib(&system::pathlib(r.as_os_str())))
 }
 
 /// `KROJE_ROOT`: `dist/fonts/kroje` albo `../web/fonts/kroje` obok wtyczki, gdy mają `kroje.css`.
-pub fn kroje_root(plik_wtyczki: &Path) -> Result<PathBuf, Blad> {
+pub(crate) fn kroje_root(plik_wtyczki: &Path) -> Result<PathBuf, Blad> {
     let tu = tu_wtyczki(plik_wtyczki)?;
     let pierwszy = zlacz_wiele(&tu, &["dist", "fonts", "kroje"]);
     let drugi = zlacz_wiele(&rodzic_pathlib(&tu), &["web", "fonts", "kroje"]);
@@ -871,7 +871,7 @@ pub fn allowed(jarvo_dir: &Path) -> Result<Vec<PathBuf>, Blad> {
 }
 
 /// `_payload(raw)`: słownik JSON z wartości SQLite albo opakowanie `{"value": ...}` / `{"text": ...}`.
-pub fn payload(raw: &Value) -> Value {
+pub(crate) fn payload(raw: &Value) -> Value {
     if let Some(b) = bajty_z_wartosci(raw) {
         if b.is_empty() {
             return Value::Object(Map::new());
@@ -906,7 +906,7 @@ pub fn payload(raw: &Value) -> Value {
 }
 
 /// `_clip(text, n)`: tekst bez białych znaków na brzegach, przycięty do n znaków z wielokropkiem.
-pub fn clip(text: &str, n: i64) -> String {
+pub(crate) fn clip(text: &str, n: i64) -> String {
     let t = system::py_strip(text);
     let znaki: Vec<char> = t.chars().collect();
     if znaki.len() as i64 <= n {
@@ -1564,7 +1564,7 @@ fn sufiks_maly(p: &Path) -> String {
 }
 
 /// `safe_upload_name(raw)`: bezpieczna nazwa pliku w inbox (NFC, bez katalogów, z „_” przed nazwą urządzenia).
-pub fn safe_upload_name(raw: &str) -> String {
+pub(crate) fn safe_upload_name(raw: &str) -> String {
     let nfc: String = raw.nfc().collect();
     let zamieniony = nfc.replace('\\', "/");
     let p = system::pathlib(OsStr::new(&zamieniony));
@@ -1600,7 +1600,7 @@ pub fn safe_upload_name(raw: &str) -> String {
 }
 
 /// `safe_upload_name(raw)` dla wartości Pythona jako JSON.
-pub fn safe_upload_name_z(raw: &Value) -> String {
+pub(crate) fn safe_upload_name_z(raw: &Value) -> String {
     let s = if prawdziwa_hq(raw) {
         str_python(raw)
     } else {
@@ -1632,7 +1632,7 @@ pub fn upload_target(inbox: &Path, raw_name: &str, dzien: &str) -> PathBuf {
 }
 
 /// `upload_target` z nazwą jako wartością JSON.
-pub fn upload_target_z(inbox: &Path, raw_name: &Value, dzien: &str) -> PathBuf {
+pub(crate) fn upload_target_z(inbox: &Path, raw_name: &Value, dzien: &str) -> PathBuf {
     upload_target(inbox, &safe_upload_name_z(raw_name), dzien)
 }
 
@@ -1726,7 +1726,7 @@ pub fn compose_message(text: &str, attachments: &[String]) -> String {
 }
 
 /// `compose_message` z argumentami Pythona jako wartości JSON.
-pub fn compose_message_z(text: &Value, attachments: &[Value]) -> Result<String, Blad> {
+pub(crate) fn compose_message_z(text: &Value, attachments: &[Value]) -> Result<String, Blad> {
     let tekst = if prawdziwa_hq(text) {
         match text {
             Value::String(s) => s.clone(),
@@ -1767,7 +1767,7 @@ pub fn site_root(file: &Path, allowed: &[PathBuf]) -> PathBuf {
 }
 
 /// `links_load(path)`: słownik linków podglądu; brak pliku albo zły JSON = {}.
-pub fn links_load(path: &Path) -> Value {
+pub(crate) fn links_load(path: &Path) -> Value {
     let p = system::pathlib(path.as_os_str());
     let tekst = match przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 1) {
         Ok(t) => t,

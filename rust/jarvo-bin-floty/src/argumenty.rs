@@ -20,7 +20,7 @@ pub(crate) fn blad(tekst: impl Into<String>) -> Blad {
 
 impl Argumenty {
     /// `None`: proszono o pomoc.
-    pub fn czytaj(opis: &Opis, argv: &[String]) -> Result<Option<Self>, Blad> {
+    pub(crate) fn czytaj(opis: &Opis, argv: &[String]) -> Result<Option<Self>, Blad> {
         let mut wynik = Self::default();
         let mut reszta = argv.iter();
         while let Some(arg) = reszta.next() {
@@ -70,14 +70,14 @@ impl Argumenty {
         Ok(Some(wynik))
     }
 
-    pub fn wszystkie<'a>(&'a self, nazwa: &'a str) -> impl Iterator<Item = &'a str> {
+    pub(crate) fn wszystkie<'a>(&'a self, nazwa: &'a str) -> impl Iterator<Item = &'a str> {
         self.opcje
             .iter()
             .filter(move |(n, _)| *n == nazwa)
             .map(|(_, w)| w.as_str())
     }
 
-    pub fn opcja(&self, nazwa: &str) -> Option<&str> {
+    pub(crate) fn opcja(&self, nazwa: &str) -> Option<&str> {
         self.opcje
             .iter()
             .rev()
@@ -85,11 +85,11 @@ impl Argumenty {
             .map(|(_, w)| w.as_str())
     }
 
-    pub fn jest(&self, nazwa: &str) -> bool {
+    pub(crate) fn jest(&self, nazwa: &str) -> bool {
         self.opcja(nazwa).is_some()
     }
 
-    pub fn liczba<T: std::str::FromStr>(&self, nazwa: &str, domyslna: T) -> Result<T, Blad> {
+    pub(crate) fn liczba<T: std::str::FromStr>(&self, nazwa: &str, domyslna: T) -> Result<T, Blad> {
         match self.opcja(nazwa) {
             None => Ok(domyslna),
             Some(w) => w.parse().map_err(|_| blad(format!("{nazwa}: „{w}” to nie liczba"))),

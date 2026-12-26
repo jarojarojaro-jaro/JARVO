@@ -94,7 +94,7 @@ fn same_slowa(tekst: &str) -> String {
 /// Do `ile` zdań notatki, od najlepszego: najwięcej słów pytania (rzadkie w notatce ważą więcej), przy równych
 /// rozstrzygnięcie i wcześniejsze miejsce. Zdania widocznego w `pokazane` nie powtarza. `dopelnij` dokłada początek
 /// notatki, gdy trafionych zdań brakuje.
-pub fn pasujace(
+pub(crate) fn pasujace(
     pytanie: &HashSet<String>,
     tresc: &str,
     pokazane: &str,

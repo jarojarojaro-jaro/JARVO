@@ -13,7 +13,7 @@ fn wypisz_blad(blad: &Blad) {
 }
 
 /// Uruchamia `eksport.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let liczbowe: Vec<String> = rdzen::LICZBOWE.iter().map(|s| (*s).to_owned()).collect();
     match rdzen::main(argv, "jarvo skrypt eksport", &liczbowe) {
         Ok(wynik) => {

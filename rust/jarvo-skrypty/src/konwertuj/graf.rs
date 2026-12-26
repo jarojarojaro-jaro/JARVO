@@ -20,7 +20,7 @@ use super::narzedzia::{
 use super::pdf;
 use super::wbudowane;
 
-pub const SILNIKI: &[&str] = &[
+pub(crate) const SILNIKI: &[&str] = &[
     wbudowane::SILNIK,
     "pillow",
     "ffmpeg",
@@ -35,7 +35,7 @@ pub const SILNIKI: &[&str] = &[
 
 const TYLKO_PIERWSZY: &[(&str, &str)] = &[("pdf", "txt")];
 
-pub fn dostepny(nazwa: &str) -> bool {
+pub(crate) fn dostepny(nazwa: &str) -> bool {
     match nazwa {
         wbudowane::SILNIK => true,
         "pillow" => biblioteki::pillow_dostepny(),
@@ -67,10 +67,10 @@ fn krawedzie(nazwa: &str) -> Vec<(String, String, f64)> {
     }
 }
 
-pub type Krawedz = (String, f64, &'static str);
+pub(crate) type Krawedz = (String, f64, &'static str);
 
 /// (z, na, silnik)
-pub type Krok = (String, String, String);
+pub(crate) type Krok = (String, String, String);
 
 /// Krawędzie dostępnych silników oprócz `bez`.
 fn graf(bez: Option<&str>) -> HashMap<String, Vec<Krawedz>> {
@@ -172,7 +172,7 @@ fn trasy(z: &str, bez: Option<&str>) -> HashMap<String, Vec<Krok>> {
 }
 
 /// Najtańsza droga z `z` na `na`; `bez` pomija silnik, który ten plik już odrzucił.
-pub fn trasa(
+pub(crate) fn trasa(
     z: &str,
     na: &str,
     opt: Option<&Opcje>,
@@ -206,7 +206,7 @@ pub fn trasa(
     trasy(z, bez).remove(na)
 }
 
-pub fn podpowiedz(z: &str, na: &str) -> String {
+pub(crate) fn podpowiedz(z: &str, na: &str) -> String {
     let wymaga_lo = |f: &str| {
         matches!(
             f,
@@ -239,7 +239,7 @@ pub fn podpowiedz(z: &str, na: &str) -> String {
     String::new()
 }
 
-pub fn rada_libreoffice() -> String {
+pub(crate) fn rada_libreoffice() -> String {
     for nazwa in ["soffice", "libreoffice"] {
         if let Some(p) = program(nazwa)
             && ze_snapa(&p)
@@ -250,7 +250,7 @@ pub fn rada_libreoffice() -> String {
     dw!("zainstaluj go na tym komputerze zwykłym instalatorem z libreoffice.org; Jarvo znajdzie go sam (Program Files, Aplikacje, pakiet systemu albo /opt), bez żadnych ustawień.", "install it on this computer with the regular installer from libreoffice.org; Jarvo will find it on its own (Program Files, Applications, a system package or /opt), no settings needed.")
 }
 
-pub fn cele(src_fmt: &str) -> Result<Vec<Value>, Blad> {
+pub(crate) fn cele(src_fmt: &str) -> Result<Vec<Value>, Blad> {
     let z = norm(src_fmt);
     if !format_znany(&z) {
         return Err(Blad(dw!("Nie znam formatu „{src_fmt}”.", "Unknown format “{src_fmt}”.")));
@@ -284,7 +284,7 @@ pub fn cele(src_fmt: &str) -> Result<Vec<Value>, Blad> {
     Ok(out)
 }
 
-pub fn formaty() -> Value {
+pub(crate) fn formaty() -> Value {
     let g = graf(None);
     let wej: BTreeSet<&str> = g.keys().map(String::as_str).collect();
     let wyj: BTreeSet<&str> = g
@@ -328,7 +328,7 @@ pub fn formaty() -> Value {
 
 /// Jeden krok trasy: pliki wyniku i kroki, które naprawdę je zrobiły. Gdy zamiana wbudowana mówi, że pliku nie umie,
 /// ten sam krok idzie programem z zewnątrz, o ile jest zainstalowany.
-pub fn krok(
+pub(crate) fn krok(
     (z, na, sil): &Krok,
     src: &Path,
     dst: &Path,
@@ -384,7 +384,7 @@ fn zamien(
 }
 
 /// Obrazy jako strony jednego PDF; `false`, gdy któryś plik nie jest obrazem.
-pub fn obrazy_do_pdf(srcs: &[(PathBuf, String)], dst: &Path, opt: &Opcje) -> Result<bool, Blad> {
+pub(crate) fn obrazy_do_pdf(srcs: &[(PathBuf, String)], dst: &Path, opt: &Opcje) -> Result<bool, Blad> {
     let pillow = biblioteki::pillow_dostepny();
     if !srcs.iter().all(|(_, f)| wbudowane::otwiera_obraz(f) || (pillow && biblioteki::pillow_otwiera(f))) {
         return Ok(false);

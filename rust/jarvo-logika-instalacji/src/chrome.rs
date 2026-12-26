@@ -31,15 +31,15 @@ use jarvo_fundament::sciezka::rodzic_pathlib as rodzic;
 use jarvo_fundament::system;
 
 /// Zmienna próby: ścieżka przeglądarki, która wygrywa zawsze (także plik, którego nie ma).
-pub const ZMIENNA_PROBY: &str = "JARVO_CHROME_PROBA";
+pub(crate) const ZMIENNA_PROBY: &str = "JARVO_CHROME_PROBA";
 /// Zmienna ze zdaniem dla właściciela, gdy Chrome nie ma.
-pub const ZMIENNA_BRAKU: &str = "JARVO_CHROME_BRAK";
+pub(crate) const ZMIENNA_BRAKU: &str = "JARVO_CHROME_BRAK";
 /// Zmienne, z których skrypty floty, Puppeteer, HyperFrames i Lighthouse (chrome-launcher) biorą przeglądarkę.
-pub const ZMIENNE_FLOTY: [&str; 3] = ["CHROME_PATH", "PUPPETEER_EXECUTABLE_PATH", "HYPERFRAMES_BROWSER_PATH"];
+pub(crate) const ZMIENNE_FLOTY: [&str; 3] = ["CHROME_PATH", "PUPPETEER_EXECUTABLE_PATH", "HYPERFRAMES_BROWSER_PATH"];
 /// Strona Google Chrome dla Windows i macOS.
-pub const STRONA: &str = "https://www.google.com/chrome";
+pub(crate) const STRONA: &str = "https://www.google.com/chrome";
 /// Paczka .deb Google Chrome stable dla Linuksa (`{arch}`: amd64 albo arm64).
-pub const DEB: &str = "https://dl.google.com/linux/direct/google-chrome-stable_current_{arch}.deb";
+pub(crate) const DEB: &str = "https://dl.google.com/linux/direct/google-chrome-stable_current_{arch}.deb";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Rodzina {
@@ -64,11 +64,11 @@ fn rodzina(system: Option<&str>) -> Rodzina {
 }
 
 /// Szukanie programu `(nazwa, path)` jak `shutil.which`: ścieżka albo `None`, błąd z wywołania Pythona.
-pub type Ktory<'a, E> = dyn FnMut(&str, Option<&OsStr>) -> Result<Option<OsString>, E> + 'a;
+pub(crate) type Ktory<'a, E> = dyn FnMut(&str, Option<&OsStr>) -> Result<Option<OsString>, E> + 'a;
 
 /// Miejsca Google Chrome stable dla systemu, w kolejności szukania (bez zmiennej próby). `ktory(nazwa, path)`
 /// szuka programu jak `shutil.which` (domyślnie `system::ktory`), `dom` zastępuje katalog domowy dla macOS.
-pub fn kandydaci<E: From<Blad>>(
+pub(crate) fn kandydaci<E: From<Blad>>(
     env: &impl Otoczenie,
     system: Option<&str>,
     ktory: &mut Ktory<'_, E>,

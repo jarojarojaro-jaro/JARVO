@@ -254,7 +254,6 @@ impl Px {
         }
     }
 
-    #[allow(dead_code)]
     fn bitmap(&mut self, x: i32, y: i32, rows: &[&str], pal: &[(char, Kolor)], s: i32) {
         for (j, row) in rows.iter().enumerate() {
             for (i, ch) in row.chars().enumerate() {
@@ -2208,7 +2207,7 @@ fn glowny() -> Result<(), BladSwiat> {
 }
 
 /// Uruchamia `jarvo skrypt swiat` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(_argv: &[String]) -> i32 {
+pub(crate) fn uruchom(_argv: &[String]) -> i32 {
     match glowny() {
         Ok(()) => 0,
         Err(BladSwiat::Traceback { typ, tekst }) => {

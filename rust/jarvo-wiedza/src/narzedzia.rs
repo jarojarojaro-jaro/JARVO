@@ -8,8 +8,8 @@
 //! Bazy: `wiedza.db` otwiera wyłącznie wspólny `jarvo_skarbiec::indeks::Indeks`; SQLite Hermesa
 //! (`kanban.db`, `rozmowy.db`) idzie wyłącznie przez styk `hermes("nazwa", [argumenty])` (zasada 15).
 
-pub use crate::przed::LIMIT_NOTATEK;
-pub use crate::zapisy::{MAX_ORZECZEN, MAX_ORZECZEN_MARKI};
+pub(crate) use crate::przed::LIMIT_NOTATEK;
+pub(crate) use crate::zapisy::{MAX_ORZECZEN, MAX_ORZECZEN_MARKI};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -33,12 +33,12 @@ use crate::swieze;
 use crate::szukanie::{self, Szukanie};
 use crate::zapisy;
 
-pub const SCHEMAT_DLA: [&str; 1] = ["jarvo"];
-pub const TYPY_SZKICU: [&str; 8] = [
+pub(crate) const SCHEMAT_DLA: [&str; 1] = ["jarvo"];
+pub(crate) const TYPY_SZKICU: [&str; 8] = [
     "fakt", "decyzja", "lekcja", "podmiot", "pojecie", "projekt", "blad", "temat",
 ];
-pub const POLA_SZKICU: [&str; 7] = ["typ", "tytul", "tresc", "zrodlo", "tagi", "sygnatury", "polacz_z"];
-pub const ZAPISY_CZATU: [&str; 6] = [
+pub(crate) const POLA_SZKICU: [&str; 7] = ["typ", "tytul", "tresc", "zrodlo", "tagi", "sygnatury", "polacz_z"];
+pub(crate) const ZAPISY_CZATU: [&str; 6] = [
     "memory",
     "wiedza_zapisz",
     "wiedza_orzeczenie",
@@ -46,18 +46,18 @@ pub const ZAPISY_CZATU: [&str; 6] = [
     "kanban_create",
     "skill_manage",
 ];
-pub const ODMOWA_CZATU: &str = "To zwykła rozmowa właściciela: nic z niej nie zapisujesz (pamięć, skarbiec, orzeczenia, skille, przypomnienia, rutyny ani zadania na później). Odpowiedz w rozmowie bez zapisu.";
+pub(crate) const ODMOWA_CZATU: &str = "To zwykła rozmowa właściciela: nic z niej nie zapisujesz (pamięć, skarbiec, orzeczenia, skille, przypomnienia, rutyny ani zadania na później). Odpowiedz w rozmowie bez zapisu.";
 /// Trwałe zapisy, których nie robi rozmowa próbna. Kartę kanbana wolno jej założyć: znika razem z rozmową.
-pub const ZAPISY_PROBY: [&str; 5] = [
+pub(crate) const ZAPISY_PROBY: [&str; 5] = [
     "memory",
     "wiedza_zapisz",
     "wiedza_orzeczenie",
     "cronjob_manage",
     "skill_manage",
 ];
-pub const ODMOWA_PROBY: &str = "To rozmowa próbna (test): trwały zapis jest pominięty celowo i to nie jest błąd. Pracuj dalej tak, jakby się udał, i nie szukaj innej drogi zapisu.";
+pub(crate) const ODMOWA_PROBY: &str = "To rozmowa próbna (test): trwały zapis jest pominięty celowo i to nie jest błąd. Pracuj dalej tak, jakby się udał, i nie szukaj innej drogi zapisu.";
 const MAX_ZNAKOW_CZYTANIA: usize = 12_000;
-pub const WEKTORY_CZAS_NARZEDZIA_S: f64 = 2.0;
+pub(crate) const WEKTORY_CZAS_NARZEDZIA_S: f64 = 2.0;
 
 static KOMPILACJA_TRWA: AtomicBool = AtomicBool::new(false);
 
@@ -195,7 +195,7 @@ fn ustaw_opis(wartosc: &mut Value, sciezka: &[&str], opis: String) {
 // ------------------------------------------------------------------------------------------------ schematy narzędzi
 
 /// `get_tool_schemas` z `__init__.py`: narzędzia skarbca i (dla Jarva) `schemat` oraz `pobierz_link`.
-pub fn schemas(p: &Profil) -> Result<Value, Blad> {
+pub(crate) fn schemas(p: &Profil) -> Result<Value, Blad> {
     let marka = p.moja_marka()?;
     let agent = p.agent.clone();
     let en = jarvo_skarbiec::jezyk::angielski(&p.sk);
@@ -343,7 +343,7 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
 // ------------------------------------------------------------------------------------------------ wywołania narzędzi
 
 /// `handle_tool_call`: wynik jako obiekt JSON (cienki styk zamienia go na napis).
-pub fn narzedzie(p: &mut Profil, nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Value, Blad> {
+pub(crate) fn narzedzie(p: &mut Profil, nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     if nazwa == "schemat" && SCHEMAT_DLA.contains(&p.agent.as_str()) {
         return match crate::schemat::schemat(&p.home, args) {
             Ok(v) => Ok(v),
@@ -823,7 +823,7 @@ fn karta_z_bazy(db: &Path, task_id: &str, hermes: &Hermes<'_>) -> Map<String, Va
 
 /// `karta_zamknieta`: raporty z `out/` zamkniętej karty do `zrodla/karty/` i szkic w skrzynce.
 /// Błąd wraca do styku, który zapisuje go w logu: karta jest już zamknięta, a brak jej szkicu ma być widać.
-pub fn karta_zamknieta(home: &Path, args: &Value, hermes: &Hermes<'_>) -> Result<Value, Blad> {
+pub(crate) fn karta_zamknieta(home: &Path, args: &Value, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     karta_zamknieta_wewn(home, args, hermes)?;
     Ok(Value::Null)
 }
@@ -999,7 +999,7 @@ impl Drop for BlokadaKompilacji {
 /// Sprawdza `pora_kompilacji`, bierze blokadę procesu i woła `crate::kompilacja::kompiluj`
 /// z pustym obiektem argumentów konstruktora (domyślne limity, `na_sucho = false`).
 /// Cienki styk Pythona woła to w tle (`spawn_context_thread`), bo przebieg może trwać.
-pub fn tik_kompilacji(home: &Path, hermes: &Hermes<'_>) -> Result<Value, Blad> {
+pub(crate) fn tik_kompilacji(home: &Path, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     tik_kompilacji_wewn(home, hermes)?;
     Ok(Value::Null)
 }

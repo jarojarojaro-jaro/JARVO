@@ -15,15 +15,15 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz};
 use jarvo_fundament::system;
 
 /// Wersja formatu briefu.
-pub const WERSJA: i64 = 1;
+pub(crate) const WERSJA: i64 = 1;
 /// Oceny wiarygodności źródła od najlepszej do najsłabszej.
-pub const TIERY: [&str; 4] = ["A", "B", "C", "D"];
+pub(crate) const TIERY: [&str; 4] = ["A", "B", "C", "D"];
 /// Ile liczb do wyboru potrzeba na długość filmu (lektor użyje części; reszta to zapas na ekran i pytania).
-pub const LICZBY_NA_DLUGOSC: [(i64, (i64, i64)); 4] = [(90, (3, 6)), (180, (8, 10)), (300, (10, 16)), (480, (18, 24))];
+pub(crate) const LICZBY_NA_DLUGOSC: [(i64, (i64, i64)); 4] = [(90, (3, 6)), (180, (8, 10)), (300, (10, 16)), (480, (18, 24))];
 /// Cel liczby analogii do wyboru.
-pub const ANALOGII_CEL: i64 = 5;
+pub(crate) const ANALOGII_CEL: i64 = 5;
 /// Górny limit terminów słowniczka.
-pub const SLOWNICZEK_MAX: usize = 30;
+pub(crate) const SLOWNICZEK_MAX: usize = 30;
 /// Mnożniki liczb w zapisie polskim i angielskim.
 pub const MNOZNIKI: [(&str, f64); 11] = [
     ("tys", 1e3),
@@ -39,10 +39,10 @@ pub const MNOZNIKI: [(&str, f64); 11] = [
     ("B", 1e9),
 ];
 /// Wzór niewypełnionego pola z szablonu (publiczny `ZNACZNIK` modułu Pythona).
-pub const WZOR_ZNACZNIKA: &str = r"<[^<>]{3,}>";
+pub(crate) const WZOR_ZNACZNIKA: &str = r"<[^<>]{3,}>";
 
 /// Opis CLI (dawny `__doc__` modułu Pythona); argparse wstawia go w pomoc główną.
-pub const OPIS_CLI: &str = "\
+pub(crate) const OPIS_CLI: &str = "\
 Brief do filmu (`out/fakty.json`): fakty, liczby ze źródłem, analogie i słowniczek dla Wideografa.
 
     jarvo skrypt fakty szablon [-o out/fakty.json] [--temat \"Jak działa kolejka\"] [--dlugosc 90]
@@ -360,7 +360,7 @@ fn rowne(a: f64, b: f64) -> bool {
 }
 
 /// Czy liczba z briefu stoi w tekście źródła (dowolny zapis tej samej wartości).
-pub fn wartosc_w_tekscie(wartosc: &str, tekst: &str) -> bool {
+pub(crate) fn wartosc_w_tekscie(wartosc: &str, tekst: &str) -> bool {
     let dopasowania = wszystkie_dopasowania(wartosc);
     let Some(pierwsze) = dopasowania.first() else {
         return false;
@@ -388,7 +388,7 @@ fn napis(tekst: &str) -> Value {
 }
 
 /// Pusty brief z opisem pól.
-pub fn szablon(temat: &str, dlugosc: i64) -> Value {
+pub(crate) fn szablon(temat: &str, dlugosc: i64) -> Value {
     let temat = if temat.is_empty() { "<temat filmu>" } else { temat };
     obiekt(vec![
         ("wersja", Value::Number(WERSJA.into())),
@@ -485,7 +485,7 @@ pub fn szablon(temat: &str, dlugosc: i64) -> Value {
 }
 
 /// Zakres liczby liczb do wyboru na długość filmu.
-pub fn zakres_liczb(dlugosc: f64) -> (i64, i64) {
+pub(crate) fn zakres_liczb(dlugosc: f64) -> (i64, i64) {
     for (do_, zakres) in LICZBY_NA_DLUGOSC {
         if dlugosc <= do_ as f64 {
             return zakres;
@@ -1094,7 +1094,7 @@ fn liczba_z_json(v: Option<&Value>) -> Option<f64> {
 
 /// Sposób podania długości filmu w `sprawdz`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Dlugosc {
+pub(crate) enum Dlugosc {
     /// Brak albo wartość fałszywa: bierzemy `dlugosc_s` z briefu.
     Brak,
     /// Liczba (także NaN i nieskończoność jak w Pythonie).
@@ -1421,7 +1421,7 @@ fn sprawdz_fakty(fakty: &Value, rejestr_norm: Option<&Path>, dlugosc: Dlugosc) -
 }
 
 /// Sprawdza brief: pola obowiązkowe, znaczniki szablonu, liczby wobec rejestru źródeł, analogie i słowniczek.
-pub fn sprawdz(fakty: &Value, rejestr: Option<&Path>, dlugosc: Dlugosc) -> Result<Value, Blad> {
+pub(crate) fn sprawdz(fakty: &Value, rejestr: Option<&Path>, dlugosc: Dlugosc) -> Result<Value, Blad> {
     let rejestr_norm = rejestr.map(|r| system::pathlib(r.as_os_str()));
     sprawdz_fakty(fakty, rejestr_norm.as_deref(), dlugosc)
 }
@@ -1432,7 +1432,7 @@ fn as_posix(p: &Path) -> String {
 }
 
 /// `_rejestr`: jawny plik, potem `$JARVO_REJESTR_ZRODEL`, potem `zrodla.json` obok briefu.
-pub fn rejestr(jawna: Option<&str>, env: Option<&str>, fakty: &Path) -> Option<PathBuf> {
+pub(crate) fn rejestr(jawna: Option<&str>, env: Option<&str>, fakty: &Path) -> Option<PathBuf> {
     for p in [jawna, env] {
         if let Some(s) = p
             && !s.is_empty()

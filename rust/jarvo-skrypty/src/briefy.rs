@@ -26,7 +26,7 @@ impl rdzen::Sciezki for Sciezki {
 }
 
 /// Uruchamia `jarvo skrypt briefy` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let domyslne;
     let argumenty = if argv.is_empty() {
         domyslne = ["synchronizuj".to_owned()];

@@ -9,10 +9,10 @@ use super::formaty::{MAX_STRON, Opcje, Rozmiar, parse_rozmiar, strony_lista};
 use super::narzedzia::{Blad, angielski, dolacz, zapisz_dane};
 use super::pdf::strony_z_numerami;
 
-pub const SILNIK: &str = "wbudowany";
+pub(crate) const SILNIK: &str = "wbudowany";
 
 /// [`jarvo_konwerter::Powod`] w języku właściciela.
-pub enum Powod {
+pub(crate) enum Powod {
     Zly(String),
     Nie(String),
 }
@@ -32,7 +32,7 @@ impl From<Blad> for Powod {
 }
 
 /// Tańsze niż każdy program z zewnątrz, więc ta sama zamiana idzie najpierw tędy.
-pub fn krawedzie() -> Vec<(String, String, f64)> {
+pub(crate) fn krawedzie() -> Vec<(String, String, f64)> {
     jarvo_konwerter::pary().map(|(a, b)| (a.to_owned(), b.to_owned(), 0.8)).collect()
 }
 
@@ -57,7 +57,7 @@ fn czytaj(p: &Path) -> Result<Vec<u8>, Powod> {
 }
 
 /// `Powod::Nie` znaczy: plik jest dobry, ale tej odmiany nie umiemy, więc niech spróbuje inny silnik.
-pub fn zamien(src: &Path, dst: &Path, z: &str, na: &str, opt: &Opcje, tmp: &Path) -> Result<Vec<PathBuf>, Powod> {
+pub(crate) fn zamien(src: &Path, dst: &Path, z: &str, na: &str, opt: &Opcje, tmp: &Path) -> Result<Vec<PathBuf>, Powod> {
     let d = czytaj(src)?;
     if z != "pdf" {
         let o = jarvo_konwerter::zamien(&d, z, na, &opcje(opt, None)?)?;
@@ -80,7 +80,7 @@ pub fn zamien(src: &Path, dst: &Path, z: &str, na: &str, opt: &Opcje, tmp: &Path
 }
 
 /// Obrazy (ścieżka, format) jako strony jednego PDF.
-pub fn obrazy_do_pdf(srcs: &[(PathBuf, String)], dst: &Path, opt: &Opcje) -> Result<(), Powod> {
+pub(crate) fn obrazy_do_pdf(srcs: &[(PathBuf, String)], dst: &Path, opt: &Opcje) -> Result<(), Powod> {
     let mut pliki = Vec::with_capacity(srcs.len());
     for (p, z) in srcs {
         pliki.push((czytaj(p)?, z.clone()));
@@ -89,6 +89,6 @@ pub fn obrazy_do_pdf(srcs: &[(PathBuf, String)], dst: &Path, opt: &Opcje) -> Res
     Ok(zapisz_dane(dst, &o)?)
 }
 
-pub fn otwiera_obraz(fmt: &str) -> bool {
+pub(crate) fn otwiera_obraz(fmt: &str) -> bool {
     jarvo_konwerter::pary().any(|(a, b)| a == fmt && a != "pdf" && b == "pdf")
 }

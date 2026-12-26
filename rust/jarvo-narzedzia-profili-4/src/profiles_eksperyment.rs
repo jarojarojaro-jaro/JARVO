@@ -4,7 +4,7 @@
 //! (MT19937 i rozkłady Beta oraz Gamma jak w `random.Random`), reguły werdyktu i czytelny raport.
 //! Wiązanie z Pythonem: `rust/jarvo-py/src/profiles_eksperyment.rs`.
 
-pub use crate::profiles_eksport::nazwa_programu;
+pub(crate) use crate::profiles_eksport::nazwa_programu;
 use jarvo_fundament::wspolne::poczatek_niedomknietego_napisu;
 use std::cmp::Ordering;
 use std::io::{self, Read};
@@ -19,7 +19,7 @@ use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 
 /// Metryki w kolejności `METRYKI`: nazwa, pole liczby, pole mianownika, etykieta.
-pub const METRYKI: [(&str, (&str, &str, &str)); 4] = [
+pub(crate) const METRYKI: [(&str, (&str, &str, &str)); 4] = [
     ("hook", ("obejrzenia3s", "wyswietlenia", "hook rate")),
     ("ctr", ("klikniecia", "wyswietlenia", "CTR")),
     ("cvr", ("konwersje", "klikniecia", "CVR")),
@@ -27,10 +27,10 @@ pub const METRYKI: [(&str, (&str, &str, &str)); 4] = [
 ];
 
 /// Minimalny mianownik w wariancie w kolejności `METRYKI`.
-pub const MIN_MIANOWNIK: [(&str, i64); 4] = [("hook", 1000), ("ctr", 1000), ("cvr", 100), ("cpa", 0)];
+pub(crate) const MIN_MIANOWNIK: [(&str, i64); 4] = [("hook", 1000), ("ctr", 1000), ("cvr", 100), ("cpa", 0)];
 
 /// Opis CLI: dokładnie docstring `jarvo skrypt eksperyment`, używany w `--help`.
-pub const OPIS_CLI: &str = r#"Werdykt testu reklam (A/B/C/...): P(najlepszy), oczekiwana strata, przedział, decyzja.
+pub(crate) const OPIS_CLI: &str = r#"Werdykt testu reklam (A/B/C/...): P(najlepszy), oczekiwana strata, przedział, decyzja.
 
 Wejście: JSON (plik albo stdin), np. wynik `jarvo skrypt eksport --json`:
   {"metryka": "ctr", "dni": 5, "min_dni": 4,
@@ -51,7 +51,7 @@ Kod wyjścia: 0 = policzone, 2 = złe dane.
 "#;
 
 /// Generator liczb losowych dla jednego losowania wariantu.
-pub trait Rozklad {
+pub(crate) trait Rozklad {
     type Blad;
 
     fn gammavariate(&mut self, alpha: f64, beta: f64) -> Result<f64, Self::Blad>;
@@ -237,7 +237,7 @@ fn sprawdz_parametry(alpha: f64, beta: f64) -> Result<(), Blad> {
 
 /// Jedno losowanie wariantu: Gamma(1 + sukcesy, wydatek) dla `cpa`, Beta(1 + sukcesy, 1 + max(proby - sukcesy, 0))
 /// dla pozostałych metryk.
-pub fn losuj<G: Rozklad>(m: &str, sukcesy: f64, proby: f64, rng: &mut G) -> Result<f64, G::Blad>
+pub(crate) fn losuj<G: Rozklad>(m: &str, sukcesy: f64, proby: f64, rng: &mut G) -> Result<f64, G::Blad>
 where
     G::Blad: From<Blad>,
 {
@@ -294,12 +294,12 @@ fn element_listy(s: &[f64], indeks: i64) -> Result<f64, Blad> {
 }
 
 /// Ocena testu: waliduje dane, liczy Monte Carlo i stosuje reguły werdyktu.
-pub fn policz(dane: &Value, n: usize, seed: i64) -> Result<Value, Blad> {
+pub(crate) fn policz(dane: &Value, n: usize, seed: i64) -> Result<Value, Blad> {
     policz_z_przerwaniem(dane, n, seed, &mut || Ok(()))
 }
 
 /// Jak `policz`, z przerwaniem sprawdzanym co 128 losowań (Ctrl+C w Pythonie).
-pub fn policz_z_przerwaniem(
+pub(crate) fn policz_z_przerwaniem(
     dane: &Value,
     n: usize,
     seed: i64,
@@ -560,7 +560,7 @@ fn pobierz<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a Value, B
 }
 
 /// Czytelny raport z wyniku `policz`.
-pub fn czytelnie(r: &Value) -> Result<String, Blad> {
+pub(crate) fn czytelnie(r: &Value) -> Result<String, Blad> {
     let mapa = r.as_object().ok_or_else(|| {
         Blad::komunikat(
             Rodzaj::ZlyTyp,

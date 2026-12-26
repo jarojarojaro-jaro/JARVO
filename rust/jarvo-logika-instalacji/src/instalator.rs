@@ -6,7 +6,7 @@
 //! `rust/jarvo-logika-instalacji/src/modele.rs`, `rust/jarvo-logika-instalacji/src/nadzorca.rs`, `rust/jarvo-logika-instalacji/src/przy_uzyciu.rs`, `rust/jarvo-logika-instalacji/src/zmiany_hosta.rs` i pozostałe). Logika,
 //! komunikaty, kolejność kroków, bilans miejsca i przebieg instalacji zostają tutaj.
 
-pub use crate::nadzorca::PORT_PANELU;
+pub(crate) use crate::nadzorca::PORT_PANELU;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -37,11 +37,11 @@ use jarvo_fundament::system;
 pub const WINDOWS: bool = sciezki::WINDOWS;
 pub const MACOS: bool = sciezki::MACOS;
 
-pub const PORT_API: i64 = 8642;
-pub const SCIEZKA_PANELU: &str = "/";
+pub(crate) const PORT_API: i64 = 8642;
+pub(crate) const SCIEZKA_PANELU: &str = "/";
 pub const ZNACZNIK: &str = "Jarvo natywnie (jarvo instaluj)";
-pub const PIERWSZE: [&str; 5] = ["uv", "python313", "python312", "git", "node"];
-pub const OPISY: [(&str, &str); 5] = [
+pub(crate) const PIERWSZE: [&str; 5] = ["uv", "python313", "python312", "git", "node"];
+pub(crate) const OPISY: [(&str, &str); 5] = [
     ("uv", "uv"),
     ("python313", "Python 3.13"),
     ("python312", "Python 3.12"),
@@ -50,15 +50,15 @@ pub const OPISY: [(&str, &str); 5] = [
 ];
 pub const CZAS_PANELU: f64 = 180.0;
 /// Padnięcia panelu z rzędu (nadzorca ponawia po 5, 10 i 20 s), po których instalator już na niego nie czeka.
-pub const PADNIEC_PANELU: i64 = 4;
+pub(crate) const PADNIEC_PANELU: i64 = 4;
 pub const CZAS_TUR: f64 = 1800.0;
 pub const CZAS_NADZORCY: f64 = 30.0;
 pub const CZAS_STOPU: f64 = 120.0;
-pub const PATH_RC: &str = concat!(
+pub(crate) const PATH_RC: &str = concat!(
     "case \":$PATH:\" in *\":$HOME/.local/bin:\"*) ;; *) export PATH=\"$HOME/.local/bin:$PATH\" ;; esac  ",
     "# polecenie jarvo (usunie je jarvo uninstall)"
 );
-pub const W_KORZENIU: [&str; 12] = [
+pub(crate) const W_KORZENIU: [&str; 12] = [
     "program",
     "dane",
     "stan",
@@ -73,24 +73,24 @@ pub const W_KORZENIU: [&str; 12] = [
     ".ds_store",
 ];
 pub const PRZYKLAD_KORZENIA: &str = if WINDOWS { "D:\\Jarvo" } else { "~/jarvo-natywnie" };
-pub const PORTY_USTAWIEN: [&str; 2] = ["JARVO_PANEL_PORT", "JARVO_API_PORT"];
+pub(crate) const PORTY_USTAWIEN: [&str; 2] = ["JARVO_PANEL_PORT", "JARVO_API_PORT"];
 pub const ZMIENNA_LEKKA: &str = "JARVO_LEKKA";
-pub const ZMIENNA_DODATKOW: &str = "JARVO_DODATKI";
-pub const WSZYSTKIE_DODATKI: &str = "wszystkie";
-pub const USTAWIENIA: [&str; 4] = [PORTY_USTAWIEN[0], PORTY_USTAWIEN[1], ZMIENNA_LEKKA, ZMIENNA_DODATKOW];
-pub const SEKCJE_CZESCI: [&str; 5] = ["narzedzia", "venvy", "modele", "kroki", "zrodla_skilli"];
-pub const ZATRZYMANIE: &str = "zatrzymany.json";
+pub(crate) const ZMIENNA_DODATKOW: &str = "JARVO_DODATKI";
+pub(crate) const WSZYSTKIE_DODATKI: &str = "wszystkie";
+pub(crate) const USTAWIENIA: [&str; 4] = [PORTY_USTAWIEN[0], PORTY_USTAWIEN[1], ZMIENNA_LEKKA, ZMIENNA_DODATKOW];
+pub(crate) const SEKCJE_CZESCI: [&str; 5] = ["narzedzia", "venvy", "modele", "kroki", "zrodla_skilli"];
+pub(crate) const ZATRZYMANIE: &str = "zatrzymany.json";
 pub const MECHANIZMY_STARTU: [&str; 3] = ["harmonogram", "launchagent", "systemd"];
 pub const LOG_STARTU: &str = "serwis-start.log";
 pub const MAKS_LOGU_STARTU: i64 = 5 * 2i64.pow(20);
-pub const LOKALNE_FS: [&str; 10] = [
+pub(crate) const LOKALNE_FS: [&str; 10] = [
     "ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "jfs", "reiserfs", "bcachefs", "zfs",
 ];
-pub const MACOS_FS: [&str; 2] = ["apfs", "hfs"];
-pub const WINDOWS_FS: [&str; 2] = ["ntfs", "refs"];
-pub const BEZ_UPRAWNIEN: [&str; 6] = ["vfat", "msdos", "exfat", "ntfs", "ntfs3", "fuseblk"];
-pub const FILE_PERSISTENT_ACLS: u32 = 0x8;
-pub const TYPY_NAPEDU: [(i64, &str); 5] = [
+pub(crate) const MACOS_FS: [&str; 2] = ["apfs", "hfs"];
+pub(crate) const WINDOWS_FS: [&str; 2] = ["ntfs", "refs"];
+pub(crate) const BEZ_UPRAWNIEN: [&str; 6] = ["vfat", "msdos", "exfat", "ntfs", "ntfs3", "fuseblk"];
+pub(crate) const FILE_PERSISTENT_ACLS: u32 = 0x8;
+pub(crate) const TYPY_NAPEDU: [(i64, &str); 5] = [
     (2, "wymienny"),
     (3, "staly"),
     (4, "sieciowy"),
@@ -108,7 +108,7 @@ pub const ODSWIEZ_PATH_PS: &str = "$env:Path = [Environment]::GetEnvironmentVari
                                   [Environment]::GetEnvironmentVariable('Path','Machine')";
 pub const MB: i64 = 1_000_000;
 pub const GB: i64 = 1_000_000_000;
-pub const ROZPAKOWANIE: [(&str, f64); 7] = [
+pub(crate) const ROZPAKOWANIE: [(&str, f64); 7] = [
     ("zip", 3.0),
     ("tar.gz", 3.0),
     ("tgz", 3.0),
@@ -117,7 +117,7 @@ pub const ROZPAKOWANIE: [(&str, f64); 7] = [
     ("tar", 1.0),
     ("plik", 1.0),
 ];
-pub const HERMES_MB: [(&str, i64); 6] = [
+pub(crate) const HERMES_MB: [(&str, i64); 6] = [
     ("checkout", 1350),
     ("sklep", 1200),
     ("pobrane", 500),
@@ -125,7 +125,7 @@ pub const HERMES_MB: [(&str, i64); 6] = [
     ("sklep_pnpm", 1200),
     ("front", 80),
 ];
-pub const KATALOGI_HYPERFRAMES: [(&str, &[&str]); 2] = [
+pub(crate) const KATALOGI_HYPERFRAMES: [(&str, &[&str]); 2] = [
     (
         ".hyperframes",
         &[
@@ -165,15 +165,15 @@ pub const KATALOGI_HYPERFRAMES: [(&str, &[&str]); 2] = [
         ],
     ),
 ];
-pub const FLOTA_MB: [(&str, i64); 3] = [("zrodla", 150), ("build", 100), ("profile", 150)];
-pub const NODE_FLOTY_MB: [(&str, i64); 2] = [("katalog", 490), ("cache", 260)];
-pub const ZAPAS: f64 = 0.1;
+pub(crate) const FLOTA_MB: [(&str, i64); 3] = [("zrodla", 150), ("build", 100), ("profile", 150)];
+pub(crate) const NODE_FLOTY_MB: [(&str, i64); 2] = [("katalog", 490), ("cache", 260)];
+pub(crate) const ZAPAS: f64 = 0.1;
 pub const ZAPAS_MB: i64 = 500;
-pub const MIN_WOLNEGO_GB: i64 = 2;
-pub const ZALECANE_WOLNE_GB: i64 = 10;
-pub const CZESCI: [&str; 4] = ["program", "dane", "cache", "build"];
-pub const PROG_SPRZATANIA: i64 = MB;
-pub const SWIEZE_S: f64 = 15.0 * 60.0;
+pub(crate) const MIN_WOLNEGO_GB: i64 = 2;
+pub(crate) const ZALECANE_WOLNE_GB: i64 = 10;
+pub(crate) const CZESCI: [&str; 4] = ["program", "dane", "cache", "build"];
+pub(crate) const PROG_SPRZATANIA: i64 = MB;
+pub(crate) const SWIEZE_S: f64 = 15.0 * 60.0;
 
 /// Rodzina błędu, z której instalator wybiera obsługę.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -206,7 +206,7 @@ impl From<Blad> for BladI {
 }
 
 impl BladI {
-    pub fn instalator(tekst: impl Into<String>) -> Self {
+    pub(crate) fn instalator(tekst: impl Into<String>) -> Self {
         BladI::Instalator(tekst.into())
     }
 
@@ -258,15 +258,15 @@ impl BladI {
         self.kategoria() == Some(Kategoria::System)
     }
 
-    pub fn czy_value_error(&self) -> bool {
+    pub(crate) fn czy_value_error(&self) -> bool {
         self.kategoria() == Some(Kategoria::Wartosc)
     }
 
-    pub fn czy_key_error(&self) -> bool {
+    pub(crate) fn czy_key_error(&self) -> bool {
         self.kategoria() == Some(Kategoria::BrakKlucza)
     }
 
-    pub fn czy_blad_ukladu(&self) -> bool {
+    pub(crate) fn czy_blad_ukladu(&self) -> bool {
         matches!(
             self,
             BladI::Rdzen(Blad::Komunikat {
@@ -703,7 +703,7 @@ pub fn isabs(p: &str) -> bool {
     system::isabs(OsStr::new(p))
 }
 
-pub fn klucz(p: &Path) -> Result<String, BladI> {
+pub(crate) fn klucz(p: &Path) -> Result<String, BladI> {
     let pelna = system::abspath(p.as_os_str()).map_err(|e| BladI::from(Blad::bez_sciezki(e)))?;
     let norm = system::normcase(pelna.as_os_str());
     Ok(norm.to_string_lossy().into_owned())
@@ -999,7 +999,7 @@ pub fn port_zajety(port: i64, czas: f64, przerwanie: &mut dyn FnMut() -> io::Res
 }
 
 /// `_sluchacz_proc(port)` na Linuksie: gniazdo LISTEN z /proc/net/tcp{,6}.
-pub fn sluchacz_proc(port: i64) -> Option<(i64, String)> {
+pub(crate) fn sluchacz_proc(port: i64) -> Option<(i64, String)> {
     let mut inody = HashSet::new();
     for plik in ["/proc/net/tcp", "/proc/net/tcp6"] {
         let Ok(tekst) = fs::read_to_string(plik) else {
@@ -2326,7 +2326,7 @@ pub fn dyski_lokalne_core(
 }
 
 #[cfg(windows)]
-pub fn dyski_windows_core() -> Vec<PathBuf> {
+pub(crate) fn dyski_windows_core() -> Vec<PathBuf> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
     let mut wynik = Vec::new();
@@ -2352,7 +2352,7 @@ pub fn dyski_windows_core() -> Vec<PathBuf> {
 }
 
 #[cfg(not(windows))]
-pub fn dyski_windows_core() -> Vec<PathBuf> {
+pub(crate) fn dyski_windows_core() -> Vec<PathBuf> {
     Vec::new()
 }
 
@@ -3828,7 +3828,7 @@ pub fn potrzebne_miejsce(
 }
 
 /// `miejsce_przy_uzyciu(app, platforma)`.
-pub fn miejsce_przy_uzyciu(app: &Path, platforma: &str, swiat: &dyn Swiat) -> Result<i64, BladI> {
+pub(crate) fn miejsce_przy_uzyciu(app: &Path, platforma: &str, swiat: &dyn Swiat) -> Result<i64, BladI> {
     let mut razem = 0i64;
     let narz = manifest::wczytaj(app)?;
     if let Some(mapa) = obiekt(&narz) {
@@ -4590,7 +4590,7 @@ pub fn oznacz_zatrzymanie(u: &Uklad, swiat: &dyn Swiat, powod: &str) -> Result<(
 }
 
 /// `zdejmij_zatrzymanie(u, ot)`.
-pub fn zdejmij_zatrzymanie(u: &Uklad, swiat: &dyn Swiat) -> Result<(), BladI> {
+pub(crate) fn zdejmij_zatrzymanie(u: &Uklad, swiat: &dyn Swiat) -> Result<(), BladI> {
     swiat.nadzorca_zdejmij(u).map_err(|e| {
         if !e.czy_oserror() {
             return e;
@@ -5081,7 +5081,7 @@ impl Stan {
         Ok(0)
     }
 
-    pub fn opis_profilu(
+    pub(crate) fn opis_profilu(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -5120,7 +5120,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn po_bledzie(
+    pub(crate) fn po_bledzie(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -5139,7 +5139,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn zatrzymaj(
+    pub(crate) fn zatrzymaj(
         &mut self,
         powod: &str,
         swiat: &dyn Swiat,
@@ -5151,7 +5151,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn slad(
+    pub(crate) fn slad(
         &mut self,
         swiat: &dyn Swiat,
         _log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -5298,7 +5298,7 @@ fn ustaw_w_objekcie(obj: &mut Value, klucz: &str, wartosc: Value) {
 }
 
 impl Stan {
-    pub fn sprzatanie(
+    pub(crate) fn sprzatanie(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -5405,7 +5405,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn archiwa_przebiegu(&self, _swiat: &dyn Swiat) -> Result<HashSet<String>, BladI> {
+    pub(crate) fn archiwa_przebiegu(&self, _swiat: &dyn Swiat) -> Result<HashSet<String>, BladI> {
         let narz = match manifest::wczytaj(&self.app) {
             Ok(n) => n,
             Err(Blad::System { .. })
@@ -5434,7 +5434,7 @@ impl Stan {
         Ok(wynik)
     }
 
-    pub fn pod_zamkiem(
+    pub(crate) fn pod_zamkiem(
         &mut self,
         zamek: &str,
         katalog: &Path,
@@ -5463,7 +5463,7 @@ impl Stan {
         }
     }
 
-    pub fn sprawdzenie(
+    pub(crate) fn sprawdzenie(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -5509,7 +5509,7 @@ impl Stan {
         self.bilans_miejsca(swiat, log)
     }
 
-    pub fn bilans_miejsca(
+    pub(crate) fn bilans_miejsca(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -5619,7 +5619,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn narzedzie(
+    pub(crate) fn narzedzie(
         &mut self,
         nazwa: &str,
         swiat: &dyn Swiat,
@@ -5682,7 +5682,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn venv(
+    pub(crate) fn venv(
         &mut self,
         nazwa: &str,
         swiat: &dyn Swiat,
@@ -5717,7 +5717,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn model(
+    pub(crate) fn model(
         &mut self,
         nazwa: &str,
         swiat: &dyn Swiat,
@@ -5789,7 +5789,7 @@ fn czytaj_tekst_replace(p: &Path) -> Result<String, BladI> {
 }
 
 impl Stan {
-    pub fn tesseract(
+    pub(crate) fn tesseract(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -5856,7 +5856,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn node_floty(
+    pub(crate) fn node_floty(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -5914,7 +5914,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn spis_narzedzi(
+    pub(crate) fn spis_narzedzi(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -5946,7 +5946,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn wersja_jarva(&mut self, log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
+    pub(crate) fn wersja_jarva(&mut self, log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
         if !ma_kod(&self.app) {
             return Err(BladI::Instalator(format!(
                 "{} nie wygląda na kod Jarva (brak vendor/natywne.lock.json ani jarvo/start.py)",
@@ -5975,7 +5975,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn bin_narzedzia(&self, nazwa: &str, windows: bool) -> Result<PathBuf, BladI> {
+    pub(crate) fn bin_narzedzia(&self, nazwa: &str, windows: bool) -> Result<PathBuf, BladI> {
         let wpis = klucz_wymagany_obj(&self.narz, nazwa)?;
         let katalog = pobierz(wpis, "katalog")
             .map(tekst_pythona)
@@ -6017,7 +6017,7 @@ impl Stan {
         Ok(None)
     }
 
-    pub fn git(
+    pub(crate) fn git(
         &mut self,
         swiat: &dyn Swiat,
         _log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -6066,7 +6066,7 @@ impl Stan {
         )))
     }
 
-    pub fn hermes(&mut self, swiat: &dyn Swiat, log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
+    pub(crate) fn hermes(&mut self, swiat: &dyn Swiat, log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
         let pin = manifest::hermes(&self.app)?;
         let git = self.git(swiat, log)?;
         let python = self.bin_narzedzia("python313", swiat.windows())?;
@@ -6081,13 +6081,13 @@ impl Stan {
         Ok(())
     }
 
-    pub fn checkout(&self) -> Result<PathBuf, BladI> {
+    pub(crate) fn checkout(&self) -> Result<PathBuf, BladI> {
         self.checkout
             .clone()
             .ok_or_else(|| BladI::Instalator("brak checkoutu Hermesa (krok „Hermes” się nie wykonał)".to_owned()))
     }
 
-    pub fn front(&mut self, swiat: &dyn Swiat, _log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
+    pub(crate) fn front(&mut self, swiat: &dyn Swiat, _log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
         let checkout = self.checkout()?;
         if self.web_lokalnie {
             let p = zlacz(&checkout, &swiat.hermes_znacznik_web()?);
@@ -6102,12 +6102,12 @@ impl Stan {
         Ok(())
     }
 
-    pub fn narz(&self, swiat: &dyn Swiat) -> Result<Value, BladI> {
+    pub(crate) fn narz(&self, swiat: &dyn Swiat) -> Result<Value, BladI> {
         let _ = swiat;
         Ok(scalona_mapa(&srodowisko::narzedzia(&self.u), &self.narz))
     }
 
-    pub fn env_instalacji(&self, swiat: &dyn Swiat) -> Result<Value, BladI> {
+    pub(crate) fn env_instalacji(&self, swiat: &dyn Swiat) -> Result<Value, BladI> {
         let env = swiat.env()?;
         let env_val = wartosc_z_par(&env);
         let narz = self.narz(swiat)?;
@@ -6115,7 +6115,7 @@ impl Stan {
         srodowisko::srodowisko(&self.u, &env_val, Some(&biez), Some(&narz), None).map_err(BladI::from)
     }
 
-    pub fn konfiguracja(
+    pub(crate) fn konfiguracja(
         &mut self,
         swiat: &dyn Swiat,
         _log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -6125,7 +6125,7 @@ impl Stan {
         swiat.hermes_konfiguracja(&self.u, &checkout, &env)
     }
 
-    pub fn klucz_api(
+    pub(crate) fn klucz_api(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -6185,7 +6185,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn przelaczenie(
+    pub(crate) fn przelaczenie(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -6236,7 +6236,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn stale_sciezki(
+    pub(crate) fn stale_sciezki(
         &mut self,
         biez: &Value,
         swiat: &dyn Swiat,
@@ -6255,7 +6255,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn zapis_srodowiska(
+    pub(crate) fn zapis_srodowiska(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -6298,7 +6298,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn programy_floty(
+    pub(crate) fn programy_floty(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -6365,7 +6365,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn manimgx(&self, swiat: &dyn Swiat) -> Result<Vec<String>, BladI> {
+    pub(crate) fn manimgx(&self, swiat: &dyn Swiat) -> Result<Vec<String>, BladI> {
         if !obiekt(&self.narz).is_some_and(|m| m.contains_key("python313")) {
             return Ok(Vec::new());
         }
@@ -6373,7 +6373,7 @@ impl Stan {
         swiat.manimgx_zainstaluj(&self.app, &self.u.bin_floty(), &python)
     }
 
-    pub fn flota(&mut self, swiat: &dyn Swiat, log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
+    pub(crate) fn flota(&mut self, swiat: &dyn Swiat, log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
         let env_par = swiat.env()?;
         let env_val = wartosc_z_par(&env_par);
         let narz = self.narz(swiat)?;
@@ -6414,7 +6414,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn uslugi_floty(&self, swiat: &dyn Swiat) -> Result<Vec<String>, BladI> {
+    pub(crate) fn uslugi_floty(&self, swiat: &dyn Swiat) -> Result<Vec<String>, BladI> {
         let Some(wynik) = &self.wynik_floty else {
             return Ok(Vec::new());
         };
@@ -6424,7 +6424,7 @@ impl Stan {
         swiat.flota_uslugi_do_restartu(wynik)
     }
 
-    pub fn polecenie(
+    pub(crate) fn polecenie(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -6605,7 +6605,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn wlacz_autostart(
+    pub(crate) fn wlacz_autostart(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -6661,7 +6661,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn przeladuj_agenta(
+    pub(crate) fn przeladuj_agenta(
         &mut self,
         argv: &[String],
         swiat: &dyn Swiat,
@@ -6683,7 +6683,7 @@ impl Stan {
         }
     }
 
-    pub fn serwis(
+    pub(crate) fn serwis(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -6721,7 +6721,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn restart_uslug(
+    pub(crate) fn restart_uslug(
         &mut self,
         stan: &Value,
         uslugi: &[String],
@@ -6791,7 +6791,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn czekaj_na_tury(
+    pub(crate) fn czekaj_na_tury(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
@@ -6843,7 +6843,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn panel(
+    pub(crate) fn panel(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,

@@ -11,7 +11,7 @@ use zune_jpeg::zune_core::options::DecoderOptions;
 
 use crate::{Wynik, psd, svg};
 
-pub const MAKS_PIKSELI: u64 = 64_000_000;
+pub(crate) const MAKS_PIKSELI: u64 = 64_000_000;
 
 /// Docelowy rozmiar; nigdy nie powiększa.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -23,7 +23,7 @@ pub enum Skala {
 }
 
 impl Skala {
-    pub fn wymiary(self, w: u32, h: u32) -> (u32, u32) {
+    pub(crate) fn wymiary(self, w: u32, h: u32) -> (u32, u32) {
         let (wf, hf) = (f64::from(w), f64::from(h));
         let k = match self {
             Self::Dluzszy(n) => f64::from(n) / wf.max(hf),
@@ -38,14 +38,14 @@ impl Skala {
 }
 
 /// RGB albo RGBA po 8 bitów, już obrócony; `icc` tylko, gdy opisuje kolory RGB.
-pub struct Obraz {
+pub(crate) struct Obraz {
     pub ob: DynamicImage,
     pub icc: Option<Vec<u8>>,
     /// Niezmienione zdjęcie JPEG RGB i jego obrót z EXIF (1 do 8): do PDF idzie bez ponownej kompresji.
     pub surowy_jpg: Option<u8>,
 }
 
-pub fn sprawdz_wymiary(w: u64, h: u64) -> Wynik<()> {
+pub(crate) fn sprawdz_wymiary(w: u64, h: u64) -> Wynik<()> {
     if w == 0 || h == 0 {
         return zly!("obraz ma zerowy wymiar", "the image has zero size");
     }
@@ -64,7 +64,7 @@ fn profil_rgb(icc: Option<Vec<u8>>) -> Option<Vec<u8>> {
 }
 
 impl Obraz {
-    pub fn z_rgba(w: u32, h: u32, px: Vec<u8>, icc: Option<Vec<u8>>) -> Wynik<Self> {
+    pub(crate) fn z_rgba(w: u32, h: u32, px: Vec<u8>, icc: Option<Vec<u8>>) -> Wynik<Self> {
         match RgbaImage::from_raw(w, h, px) {
             Some(o) => Ok(Self {
                 ob: bez_alfy(o),
@@ -75,7 +75,7 @@ impl Obraz {
         }
     }
 
-    pub fn zmniejsz(&mut self, skala: Option<Skala>) -> Wynik<()> {
+    pub(crate) fn zmniejsz(&mut self, skala: Option<Skala>) -> Wynik<()> {
         let (w, h) = (self.ob.width(), self.ob.height());
         let (nw, nh) = skala.map_or((w, h), |s| s.wymiary(w, h));
         if (nw, nh) == (w, h) {
@@ -105,7 +105,7 @@ impl Obraz {
     }
 
     /// Przezroczyste miejsca na białym tle.
-    pub fn na_bialym(&self) -> RgbImage {
+    pub(crate) fn na_bialym(&self) -> RgbImage {
         let DynamicImage::ImageRgba8(o) = &self.ob else {
             return self.ob.to_rgb8();
         };
@@ -158,7 +158,7 @@ fn format(z: &str) -> Option<ImageFormat> {
 }
 
 /// Obraz z pliku, już zmniejszony do `skala`; SVG od razu rysowany w tym rozmiarze.
-pub fn czytaj(d: &[u8], z: &str, skala: Option<Skala>) -> Wynik<Obraz> {
+pub(crate) fn czytaj(d: &[u8], z: &str, skala: Option<Skala>) -> Wynik<Obraz> {
     if z == "svg" && !d.starts_with(b"\x89PNG") {
         return svg::czytaj(d, skala);
     }
@@ -297,7 +297,7 @@ fn animowany(d: &[u8], f: ImageFormat) -> bool {
     }
 }
 
-pub fn zapisz(o: &Obraz, na: &str, jakosc: u8) -> Wynik<Vec<u8>> {
+pub(crate) fn zapisz(o: &Obraz, na: &str, jakosc: u8) -> Wynik<Vec<u8>> {
     match koduj(o, na, jakosc, false) {
         // stratny zapis za bardzo psuje mały, kolorowy albo zaszumiony obraz: drugi raz dokładniej
         Err(_) if na == "jpg" || na == "webp" => koduj(o, na, jakosc.max(92), true),

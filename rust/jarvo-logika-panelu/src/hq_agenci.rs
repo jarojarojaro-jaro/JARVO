@@ -2,7 +2,7 @@
 //! `JARVO_E2E=1`, agenci testowi z `<dane>/jarvo/state/agenci.json` (wpisy `"test": true`, profile `test-e2e-*`).
 //! Inne wpisy agenci.json są pomijane; własni agenci są w fleet.json. Kolejność kluczy JSON zostaje (preserve_order).
 
-pub use crate::hq_wzmianki::WZOR_UCHWYTU;
+pub(crate) use crate::hq_wzmianki::WZOR_UCHWYTU;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,10 +17,10 @@ use jarvo_fundament::sciezka as fsciezka;
 
 type Wynik<T> = Result<T, Blad>;
 
-pub const WZOR_PROFILU: &str = r"^[a-z0-9-]+$";
-pub const WZOR_TESTU: &str = r"^test-e2e-[a-z0-9]{1,12}$";
-pub const WZOR_KLUCZA_SESJI: &str = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
-pub const POKOJE: [&str; 10] = [
+pub(crate) const WZOR_PROFILU: &str = r"^[a-z0-9-]+$";
+pub(crate) const WZOR_TESTU: &str = r"^test-e2e-[a-z0-9]{1,12}$";
+pub(crate) const WZOR_KLUCZA_SESJI: &str = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
+pub(crate) const POKOJE: [&str; 10] = [
     "bridge",
     "study",
     "devlab",
@@ -39,21 +39,21 @@ pub fn profil_pasuje(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-pub fn uchwyt_pasuje(s: &str) -> bool {
+pub(crate) fn uchwyt_pasuje(s: &str) -> bool {
     let b = s.as_bytes();
     (2..=16).contains(&b.len())
         && b[0].is_ascii_lowercase()
         && b[1..].iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
-pub fn test_pasuje(s: &str) -> bool {
+pub(crate) fn test_pasuje(s: &str) -> bool {
     let Some(r) = s.strip_prefix("test-e2e-") else {
         return false;
     };
     (1..=12).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
-pub fn klucz_sesji_pasuje(s: &str) -> bool {
+pub(crate) fn klucz_sesji_pasuje(s: &str) -> bool {
     let b = s.as_bytes();
     (1..=64).contains(&b.len())
         && b[0].is_ascii_alphanumeric()
@@ -67,14 +67,14 @@ pub fn e2e_z_wartosci(wartosc: Option<&str>) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sciezki {
+pub(crate) struct Sciezki {
     pub home: PathBuf,
     pub jarvo_dir: PathBuf,
     pub agenci_json: PathBuf,
     pub fleet_json: PathBuf,
 }
 
-pub fn sciezki(plik: &Path, home: &Path, env_data_dir: Option<&Path>) -> Result<Sciezki, Blad> {
+pub(crate) fn sciezki(plik: &Path, home: &Path, env_data_dir: Option<&Path>) -> Result<Sciezki, Blad> {
     let home = jarvo_fundament::system::pathlib(home.as_os_str());
     let jarvo_dir = match env_data_dir {
         Some(v) => jarvo_fundament::system::pathlib(v.as_os_str()),
@@ -89,7 +89,7 @@ pub fn sciezki(plik: &Path, home: &Path, env_data_dir: Option<&Path>) -> Result<
     })
 }
 
-pub fn czytaj_json(sciezka: &Path) -> Option<Value> {
+pub(crate) fn czytaj_json(sciezka: &Path) -> Option<Value> {
     let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 1).ok()?;
     jarvo_fundament::json::loads(&tekst).ok()
 }
@@ -98,7 +98,7 @@ fn rozmiar_sciezki(p: &Path) -> u64 {
     fs::metadata(p).map(|m| m.len()).unwrap_or(0)
 }
 
-pub fn mtime_sciezki(p: &Path) -> i64 {
+pub(crate) fn mtime_sciezki(p: &Path) -> i64 {
     let Ok(meta) = fs::metadata(p) else {
         return -1;
     };
@@ -185,7 +185,7 @@ fn na_i64(v: &Value) -> Wynik<i64> {
 fn tablica(v: &Value) -> Wynik<&Vec<Value>> {
     v.as_array().ok_or_else(|| nieiterowalne(v))
 }
-pub fn z_floty(dane: &Value) -> Wynik<Vec<Value>> {
+pub(crate) fn z_floty(dane: &Value) -> Wynik<Vec<Value>> {
     let Some(obj) = dane.as_object() else {
         return Ok(Vec::new());
     };
@@ -226,7 +226,7 @@ pub fn z_floty(dane: &Value) -> Wynik<Vec<Value>> {
     Ok(out)
 }
 
-pub fn testowi(dane: &Value, zajete: &mut HashSet<String>) -> Wynik<Vec<Value>> {
+pub(crate) fn testowi(dane: &Value, zajete: &mut HashSet<String>) -> Wynik<Vec<Value>> {
     let mut out = Vec::new();
     let Some(obj) = dane.as_object() else { return Ok(out) };
     let mut klucze: Vec<&String> = obj.keys().collect();
@@ -265,7 +265,7 @@ pub fn testowi(dane: &Value, zajete: &mut HashSet<String>) -> Wynik<Vec<Value>> 
     Ok(out)
 }
 
-pub fn rozmowcy_floty(lista: &Value) -> Wynik<Vec<Value>> {
+pub(crate) fn rozmowcy_floty(lista: &Value) -> Wynik<Vec<Value>> {
     let arr = tablica(lista)?;
     let mut kandydaci: Vec<&Value> = Vec::new();
     for x in arr {
@@ -316,7 +316,7 @@ pub fn rozmowcy_floty(lista: &Value) -> Wynik<Vec<Value>> {
     Ok(out)
 }
 
-pub fn rozmowcy_sesji(wpisy: &Value) -> Wynik<Vec<Value>> {
+pub(crate) fn rozmowcy_sesji(wpisy: &Value) -> Wynik<Vec<Value>> {
     let arr = tablica(wpisy)?;
     let mut out = Vec::new();
     for w in arr {
@@ -387,7 +387,7 @@ impl Agenci {
         }
     }
 
-    pub fn mtime(&self, p: &Path) -> i64 {
+    pub(crate) fn mtime(&self, p: &Path) -> i64 {
         mtime_sciezki(p)
     }
 
@@ -476,7 +476,7 @@ impl Agenci {
         Ok(None)
     }
 
-    pub fn profil(&mut self, nazwa: &Value, tryb: bool) -> Wynik<Value> {
+    pub(crate) fn profil(&mut self, nazwa: &Value, tryb: bool) -> Wynik<Value> {
         let ok = profil_wymaga_listy(nazwa);
         let znaleziony = if ok { self.agent(nazwa, tryb)? } else { None };
         if !ok || znaleziony.is_none() {
@@ -539,7 +539,7 @@ impl Agenci {
 }
 
 /// Czy `profil(nazwa)` w ogóle sięga po listę agentów (a więc po `e2e()`), czy od razu odrzuca nazwę.
-pub fn profil_wymaga_listy(nazwa: &Value) -> bool {
+pub(crate) fn profil_wymaga_listy(nazwa: &Value) -> bool {
     let tekst = if json::prawdziwa(nazwa) {
         json::tekst_pythona(nazwa)
     } else {
@@ -549,7 +549,7 @@ pub fn profil_wymaga_listy(nazwa: &Value) -> bool {
 }
 
 /// Czy nazwa to koordynator `jarvo` (odpowiedź `moze_koordynowac` bez pytania `e2e()`).
-pub fn koordynator_po_nazwie(nazwa: &Value) -> bool {
+pub(crate) fn koordynator_po_nazwie(nazwa: &Value) -> bool {
     jest(Some(nazwa), "jarvo")
 }
 

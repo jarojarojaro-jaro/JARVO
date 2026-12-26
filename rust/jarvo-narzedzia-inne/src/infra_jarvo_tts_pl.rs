@@ -305,12 +305,12 @@ static ZENSKIE: LazyLock<HashSet<String>> = LazyLock::new(|| {
 });
 
 /// Częste rzeczowniki żeńskie po liczbie (mianownik liczby pojedynczej i mnogiej).
-pub fn zenskie() -> &'static HashSet<String> {
+pub(crate) fn zenskie() -> &'static HashSet<String> {
     &ZENSKIE
 }
 
 /// Jednostki po liczbie: (1, 2-4, 5+, dopełniacz po ułamku, rodzaj liczebnika).
-pub const JEDNOSTKI: [(&str, [&str; 5]); 33] = [
+pub(crate) const JEDNOSTKI: [(&str, [&str; 5]); 33] = [
     ("zł", ["złoty", "złote", "złotych", "złotego", "m"]),
     ("pln", ["złoty", "złote", "złotych", "złotego", "m"]),
     ("gr", ["grosz", "grosze", "groszy", "grosza", "m"]),
@@ -365,10 +365,10 @@ pub const JEDNOSTKI: [(&str, [&str; 5]); 33] = [
 ];
 
 /// Mnożniki liczbowe i ich rząd wielkości.
-pub const MNOZNIKI: [(&str, usize); 5] = [("tys.", 1), ("tys", 1), ("mln", 2), ("mld", 3), ("bln", 4)];
+pub(crate) const MNOZNIKI: [(&str, usize); 5] = [("tys.", 1), ("tys", 1), ("mln", 2), ("mld", 3), ("bln", 4)];
 
 /// Przyimki z dopełniaczem: liczba po nich w dopełniaczu.
-pub const PRZYIMKI_D: [&str; 23] = [
+pub(crate) const PRZYIMKI_D: [&str; 23] = [
     "od",
     "do",
     "około",
@@ -395,7 +395,7 @@ pub const PRZYIMKI_D: [&str; 23] = [
 ];
 
 /// Nazwy miesięcy w dopełniaczu.
-pub const MIESIACE: [&str; 12] = [
+pub(crate) const MIESIACE: [&str; 12] = [
     "stycznia",
     "lutego",
     "marca",
@@ -411,10 +411,10 @@ pub const MIESIACE: [&str; 12] = [
 ];
 
 /// Przyimki z miejscownikiem: w 2026 roku.
-pub const PRZYIMKI_MS: [&str; 5] = ["w", "we", "o", "przy", "po"];
+pub(crate) const PRZYIMKI_MS: [&str; 5] = ["w", "we", "o", "przy", "po"];
 
 /// Skróty i ich rozwinięcia.
-pub const SKROTY: [(&str, &str); 40] = [
+pub(crate) const SKROTY: [(&str, &str); 40] = [
     ("np.", "na przykład"),
     ("m.in.", "między innymi"),
     ("itd.", "i tak dalej"),
@@ -458,10 +458,10 @@ pub const SKROTY: [(&str, &str); 40] = [
 ];
 
 /// Skróty, po których kropka często kończy zdanie.
-pub const SKROTY_KONCOWE: [&str; 8] = ["itd.", "itp.", "etc.", "jw.", "tys.", "proc.", "maks.", "min."];
+pub(crate) const SKROTY_KONCOWE: [&str; 8] = ["itd.", "itp.", "etc.", "jw.", "tys.", "proc.", "maks.", "min."];
 
 /// Skróty z inną formą po przyimku.
-pub const SKROTY_PO: [((&str, &str), &str); 19] = [
+pub(crate) const SKROTY_PO: [((&str, &str), &str); 19] = [
     (("ul.", "na"), "ulicy"),
     (("ul.", "przy"), "ulicy"),
     (("ul.", "z"), "ulicy"),
@@ -484,7 +484,7 @@ pub const SKROTY_PO: [((&str, &str), &str); 19] = [
 ];
 
 /// Litery po polsku do czytania skrótowców.
-pub const LITERY: [(char, &str); 35] = [
+pub(crate) const LITERY: [(char, &str); 35] = [
     ('A', "a"),
     ('Ą', "ą"),
     ('B', "be"),
@@ -523,7 +523,7 @@ pub const LITERY: [(char, &str); 35] = [
 ];
 
 /// Skrótowce czytane inaczej niż litera po literze.
-pub const SKROTOWCE: [(&str, &str); 24] = [
+pub(crate) const SKROTOWCE: [(&str, &str); 24] = [
     ("AI", "ej aj"),
     ("OK", "okej"),
     ("CEO", "si i oł"),
@@ -690,12 +690,12 @@ fn odmiana_wybor_i64(n: i64) -> usize {
 }
 
 /// Indeks formy rzeczownika po liczbie: (1, 2-4, 5+).
-pub fn odmiana_indeks(n: i64) -> usize {
+pub(crate) fn odmiana_indeks(n: i64) -> usize {
     odmiana_wybor_i64(n)
 }
 
 /// Forma rzeczownika po liczbie: (1, 2-4, 5+); 12-14 i 22, 25... jak 5+.
-pub fn odmiana(n: i64, formy: &[String; 3]) -> String {
+pub(crate) fn odmiana(n: i64, formy: &[String; 3]) -> String {
     formy[odmiana_wybor_i64(n)].clone()
 }
 
@@ -852,7 +852,7 @@ fn liczebnik_dodatnie(cyfry: &str, dop: bool, rodzaj: RodzajLiczby) -> String {
 }
 
 /// Liczebnik główny: mianownik (dop=false) albo dopełniacz; rodzaj m/z/n wpływa na 1 i 2.
-pub fn liczebnik(n: i64, dop: bool, rodzaj: &str) -> Result<String, Blad> {
+pub(crate) fn liczebnik(n: i64, dop: bool, rodzaj: &str) -> Result<String, Blad> {
     if (n == 1 || n == -1) && !matches!(rodzaj, "m" | "z" | "n") {
         return Err(Blad::komunikat(Rodzaj::BrakKlucza, rodzaj.to_owned()));
     }
@@ -863,7 +863,7 @@ pub fn liczebnik(n: i64, dop: bool, rodzaj: &str) -> Result<String, Blad> {
 }
 
 /// Cyfra po cyfrze: "007" na "zero zero siedem".
-pub fn cyfry(s: &str) -> String {
+pub(crate) fn cyfry(s: &str) -> String {
     s.chars()
         .filter_map(wartosc_cyfry)
         .map(|d| JEDN[d as usize])
@@ -882,7 +882,7 @@ fn grupa_cyfr(s: &str) -> String {
 }
 
 /// Grupa cyfr numeru telefonu: zera z przodu osobno ("05" na "zero pięć"), reszta jako liczba.
-pub fn grupa(s: &str) -> Result<String, Blad> {
+pub(crate) fn grupa(s: &str) -> Result<String, Blad> {
     let zera = s.bytes().take_while(|&b| b == b'0').count();
     let reszta = &s[zera..];
     let mut czesci = vec!["zero".to_owned(); zera];
@@ -966,7 +966,7 @@ fn porzadkowy_wew(n: i64, forma: Forma) -> String {
 }
 
 /// Liczebnik porządkowy (1-9999).
-pub fn porzadkowy(n: i64, forma: &str) -> Result<String, Blad> {
+pub(crate) fn porzadkowy(n: i64, forma: &str) -> Result<String, Blad> {
     if !(0 < n && n < 10000) {
         return Ok(liczebnik_cyfr(
             &n.unsigned_abs().to_string(),
@@ -995,7 +995,7 @@ fn wartosc_rzymska(c: char) -> Option<i64> {
 }
 
 /// Wartość liczby rzymskiej.
-pub fn rzymska(s: &str) -> Result<i64, Blad> {
+pub(crate) fn rzymska(s: &str) -> Result<i64, Blad> {
     let znaki: Vec<char> = s.chars().collect();
     let mut n = 0;
     for (i, &a) in znaki.iter().enumerate() {
@@ -1015,7 +1015,7 @@ fn litera(c: char) -> Option<&'static str> {
 }
 
 /// Skrótowiec litera po literze po polsku: "PDF" na "pe de ef".
-pub fn literuj(s: &str) -> String {
+pub(crate) fn literuj(s: &str) -> String {
     s.chars()
         .map(|c| match litera(c) {
             Some(v) => v.to_owned(),

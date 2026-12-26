@@ -489,7 +489,7 @@ fn podsumuj_z(dane: &Path, teraz: Option<f64>) -> Result<Value, Blad> {
 
 /// Port `poczekalnia.podsumuj` z `jarvo skrypt poczekalnia`: wpisy poczekalni skilli i profile
 /// z wyłączoną bramą (`skills.write_approval`). Skan treści idzie tym samym `jarvo_build::skan` co `jarvo skrypt skan_skilli`.
-pub fn podsumuj(dane: &std::path::Path) -> Result<serde_json::Value, jarvo_fundament::Blad> {
+pub(crate) fn podsumuj(dane: &std::path::Path) -> Result<serde_json::Value, jarvo_fundament::Blad> {
     podsumuj_z(dane, None)
 }
 
@@ -940,7 +940,7 @@ fn schemat_argumentow() -> Value {
 }
 
 /// Uruchamia `jarvo skrypt poczekalnia` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,
         Ok(WynikSkryptu::Wyjscie(kod)) => return kod,

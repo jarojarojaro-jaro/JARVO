@@ -40,26 +40,26 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
 /// Typ wpisu naprawy dopisywanego do pliku sesji.
-pub const TYP_NAPRAWY: &str = "jarvo-straz-konca";
+pub(crate) const TYP_NAPRAWY: &str = "jarvo-straz-konca";
 /// Domyślny czas między SIGTERM a SIGKILL w `zamknij`.
 pub const ZAMKNIJ_S: f64 = 20.0;
 /// Wzór znacznika czasu wpisu (`_CZAS` w Pythonie).
-pub const WZOR_CZAS: &[u8] = b"\"timestamp\":\"([0-9T:.Z-]+)\"";
+pub(crate) const WZOR_CZAS: &[u8] = b"\"timestamp\":\"([0-9T:.Z-]+)\"";
 /// Wzór wersji omp w wpisie (`_WERSJA` w Pythonie).
-pub const WZOR_WERSJA: &[u8] = b"\"runtime\":\\{\"version\":\"([0-9.]+)\"";
+pub(crate) const WZOR_WERSJA: &[u8] = b"\"runtime\":\\{\"version\":\"([0-9.]+)\"";
 /// Wzór id i rodzica wpisu (`_WPIS` w Pythonie).
-pub const WZOR_WPIS: &[u8] = b"\"id\":\"([0-9a-f]{8})\",\"parentId\":(?:null|\"([0-9a-f]{8})\")";
+pub(crate) const WZOR_WPIS: &[u8] = b"\"id\":\"([0-9a-f]{8})\",\"parentId\":(?:null|\"([0-9a-f]{8})\")";
 /// Wzór typu wpisu na początku linii (`_TYP` w Pythonie).
-pub const WZOR_TYP: &[u8] = b"^\\{\"type\":\"([a-z_]+)\"";
+pub(crate) const WZOR_TYP: &[u8] = b"^\\{\"type\":\"([a-z_]+)\"";
 /// Wzór id sesji w nazwie pliku (`_ID_SESJI` w Pythonie).
-pub const WZOR_ID_SESJI: &str = r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
+pub(crate) const WZOR_ID_SESJI: &str = r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
 /// Nazwy procesów apt/dpkg, które blokują restart pakietów (`_APT` w Pythonie).
-pub const APT: [&str; 5] = ["apt", "apt-get", "aptitude", "dpkg", "unattended-upgr"];
+pub(crate) const APT: [&str; 5] = ["apt", "apt-get", "aptitude", "dpkg", "unattended-upgr"];
 /// Porcja pliku czytana naraz z przerwaniem (`koniec`, `napraw`).
 const PORCJA_ODCZYTU: usize = 64 * 1024;
 
 /// Katalog plików terminal-sessions omp (`~/.omp/agent/terminal-sessions`).
-pub fn terminale() -> Result<PathBuf, Blad> {
+pub(crate) fn terminale() -> Result<PathBuf, Blad> {
     let sciezka = system::dom()?.join(".omp").join("agent").join("terminal-sessions");
     Ok(system::pathlib(sciezka.as_os_str()))
 }
@@ -74,7 +74,7 @@ fn opis_bledu(e: &io::Error) -> String {
 // ---------------------------------------------------------------- procesy
 
 /// `_czytaj`: cały plik jako tekst UTF-8 z zamianą złych bajtów i uniwersalnymi końcami linii; błąd odczytu to "".
-pub fn czytaj(sciezka: &Path) -> String {
+pub(crate) fn czytaj(sciezka: &Path) -> String {
     match fs::read(sciezka) {
         Ok(dane) => {
             let tekst = String::from_utf8_lossy(&dane);
@@ -85,7 +85,7 @@ pub fn czytaj(sciezka: &Path) -> String {
 }
 
 /// Argumenty procesu z `/proc/<pid>/cmdline` (bez pustych elementów).
-pub fn argumenty(pid: i64) -> Vec<String> {
+pub(crate) fn argumenty(pid: i64) -> Vec<String> {
     czytaj(Path::new(&format!("/proc/{pid}/cmdline")))
         .split('\0')
         .filter(|a| !a.is_empty())
@@ -94,7 +94,7 @@ pub fn argumenty(pid: i64) -> Vec<String> {
 }
 
 /// Czas startu systemu z `/proc/stat` (`btime`), 0.0 gdy brak.
-pub fn start_systemu() -> f64 {
+pub(crate) fn start_systemu() -> f64 {
     let tekst = czytaj(Path::new("/proc/stat"));
     for linia in tekst.split('\n') {
         if let Some(reszta) = linia.strip_prefix("btime ") {
@@ -120,14 +120,14 @@ pub fn stat(pid: i64) -> Vec<String> {
 }
 
 /// Numer `/dev/pts/N` z tty_nr jądra (główne 136..143 = pts).
-pub fn pts(tty_nr: i64) -> Option<i64> {
+pub(crate) fn pts(tty_nr: i64) -> Option<i64> {
     let glowny = (tty_nr >> 8) & 0xFFF;
     let poboczny = (tty_nr & 0xFF) | ((tty_nr >> 12) & 0xFFF00);
     (136..=143).contains(&glowny).then_some((glowny - 136) * 256 + poboczny)
 }
 
 /// Sesja z argumentów omp: `--resume`, `--restore` albo `-r` (osobno albo `=wartość`).
-pub fn sesja_z_argumentow(argv: &[String]) -> Option<String> {
+pub(crate) fn sesja_z_argumentow(argv: &[String]) -> Option<String> {
     for (i, a) in argv.iter().enumerate() {
         for (flaga, z_rownaniem) in [("--resume", "--resume="), ("--restore", "--restore="), ("-r", "-r=")] {
             if a == flaga && i + 1 < argv.len() {
@@ -177,7 +177,7 @@ fn znajdz_id_sesji(tekst: &str) -> Option<String> {
 }
 
 /// Id sesji z id (także przedrostka) albo ze ścieżki pliku `<czas>_<id>.jsonl`.
-pub fn id_sesji(sesja: Option<&str>) -> Option<String> {
+pub(crate) fn id_sesji(sesja: Option<&str>) -> Option<String> {
     let sesja = sesja.filter(|s| !s.is_empty())?;
     let nazwa = nazwa_path(Path::new(sesja));
     if let Some(id) = znajdz_id_sesji(&nazwa) {
@@ -191,7 +191,7 @@ pub fn id_sesji(sesja: Option<&str>) -> Option<String> {
 
 /// Katalog sesji procesu: `--session-dir` (względny od katalogu roboczego procesu), inaczej katalog pliku sesji
 /// (omp w terminalu, `--resume <plik>`); None = omp z domyślnym katalogiem, którego stąd nie wiadomo.
-pub fn katalog_sesji(pid: i64, argv: &[String], sesja: Option<&str>) -> Result<Option<String>, Blad> {
+pub(crate) fn katalog_sesji(pid: i64, argv: &[String], sesja: Option<&str>) -> Result<Option<String>, Blad> {
     for (i, a) in argv.iter().enumerate() {
         let k = if a == "--session-dir" && i + 1 < argv.len() {
             Some(argv[i + 1].as_str())
@@ -225,7 +225,7 @@ pub fn katalog_sesji(pid: i64, argv: &[String], sesja: Option<&str>) -> Result<O
 }
 
 /// Sesja omp w terminalu z pliku `~/.omp/agent/terminal-sessions/pts-N` (drugi wiersz z ścieżką `.jsonl`).
-pub fn sesja_terminala(terminale: &Path, _pid: i64, start: f64, pola: &[String]) -> Option<String> {
+pub(crate) fn sesja_terminala(terminale: &Path, _pid: i64, start: f64, pola: &[String]) -> Option<String> {
     let n = pts(pola.get(4)?.parse::<i64>().ok()?)?;
     let plik = terminale.join(format!("pts-{n}"));
     let meta = fs::metadata(&plik).ok()?;
@@ -277,7 +277,7 @@ pub fn procesy(terminale: &Path) -> Result<Vec<Proces>, Blad> {
 }
 
 /// Jak `procesy`, z przerwaniem sprawdzanym przy każdym wpisie `/proc`.
-pub fn procesy_z_przerwaniem(
+pub(crate) fn procesy_z_przerwaniem(
     terminale: &Path,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Vec<Proces>, Blad> {
@@ -348,7 +348,7 @@ fn nazwa_programu(p: &OsStr) -> bool {
 }
 
 /// Czy id procesu pasuje do sesji: id albo jego przedrostek w którąkolwiek stronę.
-pub fn pasuje_id(id: &str, sesja: &str) -> bool {
+pub(crate) fn pasuje_id(id: &str, sesja: &str) -> bool {
     !id.is_empty() && (id.starts_with(sesja) || sesja.starts_with(id))
 }
 
@@ -373,7 +373,7 @@ pub fn procesy_sesji(sesja: &str, wszystkie: &[Proces], katalog: Option<&Path>) 
 }
 
 /// Czy proces żyje (jest wpis w `/proc/<pid>/stat` i nie jest zombie).
-pub fn zyje(pid: i64) -> bool {
+pub(crate) fn zyje(pid: i64) -> bool {
     let pola = stat(pid);
     !pola.is_empty() && pola[0] != "Z"
 }
@@ -455,7 +455,7 @@ pub fn apt_pracuje() -> Vec<String> {
 }
 
 /// Jak `apt_pracuje`, z przerwaniem sprawdzanym przy każdym wpisie `/proc`.
-pub fn apt_pracuje_z_przerwaniem(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<String>, Blad> {
+pub(crate) fn apt_pracuje_z_przerwaniem(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<String>, Blad> {
     przerwanie().map_err(Blad::bez_sciezki)?;
     if !Path::new("/proc").is_dir() {
         return Ok(Vec::new());
@@ -490,7 +490,7 @@ pub fn apt_pracuje_z_przerwaniem(przerwanie: &mut dyn FnMut() -> io::Result<()>)
 // ---------------------------------------------------------------- koniec pliku sesji
 
 /// Wersja omp z tekstu: do trzech pierwszych ciągów cyfr jako liczby.
-pub fn wersja(tekst: &str) -> Vec<u64> {
+pub(crate) fn wersja(tekst: &str) -> Vec<u64> {
     let mut wynik = Vec::new();
     let b = tekst.as_bytes();
     let mut i = 0;
@@ -520,7 +520,7 @@ fn wersja_z_json(v: Option<&Value>) -> Vec<u64> {
 }
 
 /// Ścieżka w grafie rodziców od wpisu `od` do korzenia (bez cykli).
-pub fn sciezka(rodzic: &HashMap<String, Option<String>>, od: &str) -> HashSet<String> {
+pub(crate) fn sciezka(rodzic: &HashMap<String, Option<String>>, od: &str) -> HashSet<String> {
     let mut widziane = HashSet::new();
     let mut i = od.to_owned();
     while !i.is_empty() && !widziane.contains(&i) {
@@ -825,7 +825,7 @@ fn koniec_z_ogona(czytnik: &mut fs::File) -> Option<Value> {
 
 /// Jak `koniec`, z przerwaniem sprawdzanym co porcję odczytu pliku sesji; błąd przerwania nie jest wynikiem
 /// „brak pliku sesji”.
-pub fn koniec_z_przerwaniem(plik: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
+pub(crate) fn koniec_z_przerwaniem(plik: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
     if system::bajty(plik.as_os_str()).contains(&0) {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "embedded null byte"));
     }
@@ -1027,7 +1027,7 @@ pub fn napraw(plik: &Path) -> Result<Value, Blad> {
 }
 
 /// Jak `napraw`, z przerwaniem sprawdzanym przy odczycie i przed dopisaniem wpisu.
-pub fn napraw_z_przerwaniem(plik: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
+pub(crate) fn napraw_z_przerwaniem(plik: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
     let k = koniec_z_przerwaniem(plik, &mut *przerwanie)?;
     let mut wynik = match k {
         Value::Object(m) => m,

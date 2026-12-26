@@ -25,34 +25,34 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
 pub const PLIK_KONFIGURACJI: &str = "sesje.json";
-pub const STANY: [&str; 6] = ["pracuje", "terminal", "kolejka", "wolny", "w_tle", "offline"];
-pub const DZIERZAWA_S: f64 = 2.0;
-pub const DZIERZAWA_WOLNA_S: f64 = 60.0;
+pub(crate) const STANY: [&str; 6] = ["pracuje", "terminal", "kolejka", "wolny", "w_tle", "offline"];
+pub(crate) const DZIERZAWA_S: f64 = 2.0;
+pub(crate) const DZIERZAWA_WOLNA_S: f64 = 60.0;
 pub const W_TLE_S: f64 = 60.0;
-pub const START_S: f64 = 30.0;
-pub const PLIK_LICZNIKA: &str = "licznik.json";
-pub const PLIK_ZATRZYMAJ: &str = "zatrzymaj";
-pub const PLIK_ZWOLNIJ: &str = "zwolnij";
-pub const PLIK_PRZYGOTUJ: &str = "przygotuj";
-pub const BUDZIK: &str = ".budzik";
-pub const OPIS_KOMENDY_COMPACT: &str = "Skompresuj kontekst sesji; po spacji możesz dodać, na czym się skupić";
-pub const ALIASY_COMPACT: [&str; 1] = ["compress"];
+pub(crate) const START_S: f64 = 30.0;
+pub(crate) const PLIK_LICZNIKA: &str = "licznik.json";
+pub(crate) const PLIK_ZATRZYMAJ: &str = "zatrzymaj";
+pub(crate) const PLIK_ZWOLNIJ: &str = "zwolnij";
+pub(crate) const PLIK_PRZYGOTUJ: &str = "przygotuj";
+pub(crate) const BUDZIK: &str = ".budzik";
+pub(crate) const OPIS_KOMENDY_COMPACT: &str = "Skompresuj kontekst sesji; po spacji możesz dodać, na czym się skupić";
+pub(crate) const ALIASY_COMPACT: [&str; 1] = ["compress"];
 pub const MYSLENIE: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-pub const PLIK_MODELU: &str = "model.json";
-pub const PLIK_SILNIKA: &str = "silnik.json";
-pub const PLIK_OBCYCH: &str = "obce.jsonl";
+pub(crate) const PLIK_MODELU: &str = "model.json";
+pub(crate) const PLIK_SILNIKA: &str = "silnik.json";
+pub(crate) const PLIK_OBCYCH: &str = "obce.jsonl";
 pub const SILNIKI: [&str; 3] = ["omp", "grok", "agy"];
 pub const ZMIENNA_SKRZYNKI: &str = "JARVO_SKRZYNKA_SILNIKA";
 
 pub const KLUCZ_WZOR: &str = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
-pub const SESJA_WZOR: &str = r"[0-9A-Za-z][0-9A-Za-z-]{5,63}";
+pub(crate) const SESJA_WZOR: &str = r"[0-9A-Za-z][0-9A-Za-z-]{5,63}";
 pub const TURA_WZOR: &str = r"\d{8}-\d{6}-[0-9a-f]{6}";
-pub const VENV_HASZ_WZOR: &str = r"^(?P<venvs>.*[/\\]venvs)[/\\]narzedzia-[0-9a-f]{12}(?P<reszta>[/\\].*)$";
-pub const NAZWA_ZMIENNEJ_WZOR: &str = r"[A-Z_][A-Z0-9_]*";
-pub const NAZWA_KOMENDY_WZOR: &str = r"[a-z][a-z0-9-]{1,30}";
-pub const ZMIENNA_RE_WZOR: &str = r"^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$";
-pub const GLOWA_WZOR: &str = r#"\{"type": ?"[^"]+", ?"id": ?"([^"]+)", ?"parentId": ?(?:"([^"]+)"|null)"#;
-pub const ZMIANY: [&[u8]; 4] = [
+pub(crate) const VENV_HASZ_WZOR: &str = r"^(?P<venvs>.*[/\\]venvs)[/\\]narzedzia-[0-9a-f]{12}(?P<reszta>[/\\].*)$";
+pub(crate) const NAZWA_ZMIENNEJ_WZOR: &str = r"[A-Z_][A-Z0-9_]*";
+pub(crate) const NAZWA_KOMENDY_WZOR: &str = r"[a-z][a-z0-9-]{1,30}";
+pub(crate) const ZMIENNA_RE_WZOR: &str = r"^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$";
+pub(crate) const GLOWA_WZOR: &str = r#"\{"type": ?"[^"]+", ?"id": ?"([^"]+)", ?"parentId": ?(?:"([^"]+)"|null)"#;
+pub(crate) const ZMIANY: [&[u8]; 4] = [
     br#"{"type":"compaction""#,
     br#"{"type":"thinking_level_change""#,
     br#"{"type":"service_tier_change""#,
@@ -60,7 +60,7 @@ pub const ZMIANY: [&[u8]; 4] = [
 ];
 
 /// Typ przerywania czekania (sygnał Pythona sprawdzany w wiązaniu).
-pub type Przerwanie<'a> = &'a mut dyn FnMut() -> io::Result<()>;
+pub(crate) type Przerwanie<'a> = &'a mut dyn FnMut() -> io::Result<()>;
 
 /// Wpis sesji omp; pola jak dataclass `Wpis` w Pythonie.
 #[derive(Debug, Clone)]
@@ -640,7 +640,7 @@ fn rfind_slice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .find(|&i| &haystack[i..i + needle.len()] == needle)
 }
 
-pub fn napis_po(linia: &[u8], klucz: &[u8], przed: usize) -> String {
+pub(crate) fn napis_po(linia: &[u8], klucz: &[u8], przed: usize) -> String {
     let koniec = przed.min(linia.len());
     let Some(i) = rfind_slice(&linia[..koniec], klucz) else {
         return String::new();
@@ -765,7 +765,7 @@ pub fn bezpieczna(surowa: &str, dom: Option<&Path>) -> Result<Option<PathBuf>, B
 }
 
 /// `os.path.expanduser` dla argumentów zaczynających się od `~/`.
-pub fn arg(a: &str) -> String {
+pub(crate) fn arg(a: &str) -> String {
     if a.starts_with("~/") {
         system::rozwin_dom_os(OsStr::new(a)).to_string_lossy().into_owned()
     } else {
@@ -811,7 +811,7 @@ fn parsuj_venv_hash(a: &str) -> Option<(String, String)> {
 }
 
 /// Python venvu narzędzi wpisany ze skrótem wersji po aktualizacji: stała ścieżka albo najnowszy venv.
-pub fn program_narzedzi(a: &str) -> Result<String, Blad> {
+pub(crate) fn program_narzedzi(a: &str) -> Result<String, Blad> {
     let Some((venvs, reszta)) = parsuj_venv_hash(a) else {
         return Ok(a.to_owned());
     };
@@ -851,7 +851,7 @@ pub fn program_narzedzi(a: &str) -> Result<String, Blad> {
 }
 
 /// `_sekrety_z(panel, dom)`.
-pub fn sekrety_z(panel: &Value, dom: Option<&Path>, z: &dyn Wywolania) -> Result<Vec<(String, PathBuf)>, Blad> {
+pub(crate) fn sekrety_z(panel: &Value, dom: Option<&Path>, z: &dyn Wywolania) -> Result<Vec<(String, PathBuf)>, Blad> {
     let Some(mapa) = panel.as_object() else {
         return Ok(Vec::new());
     };
@@ -1160,7 +1160,7 @@ pub fn rozmowcy(dane: &Path, dom: Option<&Path>, z: &dyn Wywolania) -> Result<Ve
 }
 
 /// omp z podanego otoczenia (testy bez zmiany zmiennych procesu).
-pub fn program_omp_z(jarvo_omp: Option<&OsStr>, which: Option<&OsStr>, dom: &Path) -> Option<String> {
+pub(crate) fn program_omp_z(jarvo_omp: Option<&OsStr>, which: Option<&OsStr>, dom: &Path) -> Option<String> {
     if let Some(v) = jarvo_omp.filter(|v| !v.is_empty()) {
         return Some(v.to_string_lossy().into_owned());
     }
@@ -1201,7 +1201,7 @@ pub fn blokada_zajeta(w: &Wpis) -> Result<bool, Blad> {
 }
 
 /// `_slad_sesji(w)`.
-pub fn slad_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Option<(i64, u64)>, Blad> {
+pub(crate) fn slad_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Option<(i64, u64)>, Blad> {
     let plik = z.plik_sesji(w)?;
     let Some(plik) = plik else {
         return Ok(None);
@@ -1425,7 +1425,7 @@ fn nazwa_sygnalu(sig: i64) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn sygnal_z_nazwa(
+pub(crate) fn sygnal_z_nazwa(
     w: &Wpis,
     pid: &Value,
     sig: i64,
@@ -1638,7 +1638,7 @@ pub fn ostatni_ruch_s(w: &Wpis, z: &dyn Wywolania) -> Result<f64, Blad> {
 }
 
 /// `_rodzic(pid)`.
-pub fn rodzic_procesu(pid: i64) -> i64 {
+pub(crate) fn rodzic_procesu(pid: i64) -> i64 {
     let Ok(dane) = fs::read(format!("/proc/{pid}/stat")) else {
         return 0;
     };
@@ -1707,7 +1707,7 @@ pub fn terminal_w_tle(pid: &Value, przerwanie: Przerwanie<'_>) -> Result<bool, B
 }
 
 /// `_wybor_skrzynki(w)`.
-pub fn wybor_skrzynki(w: &Wpis) -> Result<Value, Blad> {
+pub(crate) fn wybor_skrzynki(w: &Wpis) -> Result<Value, Blad> {
     let Some(skrzynka) = &w.skrzynka else {
         return Ok(Value::Object(Map::new()));
     };
@@ -1719,7 +1719,7 @@ pub fn wybor_skrzynki(w: &Wpis) -> Result<Value, Blad> {
 }
 
 /// `_zapisz_wybor(w, d)`.
-pub fn zapisz_wybor(w: &Wpis, d: &Value, z: &dyn Wywolania) -> Result<(), Blad> {
+pub(crate) fn zapisz_wybor(w: &Wpis, d: &Value, z: &dyn Wywolania) -> Result<(), Blad> {
     let Some(skrzynka) = &w.skrzynka else {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "wpis bez skrzynki"));
     };
@@ -1872,7 +1872,7 @@ pub fn argumenty_tury(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<String>, Blad> 
     Ok(out)
 }
 
-pub fn podsumowanie_puste() -> Value {
+pub(crate) fn podsumowanie_puste() -> Value {
     let mut m = Map::new();
     m.insert("model".to_owned(), Value::String(String::new()));
     m.insert("dostawca".to_owned(), Value::String(String::new()));
@@ -1891,7 +1891,7 @@ pub fn podsumowanie_puste() -> Value {
     Value::Object(m)
 }
 
-pub fn licznik_pusty() -> Value {
+pub(crate) fn licznik_pusty() -> Value {
     let mut m = Map::new();
     m.insert("model".to_owned(), Value::String(String::new()));
     m.insert("kontekst".to_owned(), Value::from(0));
@@ -1910,11 +1910,11 @@ pub fn licznik_pusty() -> Value {
     Value::Object(m)
 }
 
-pub fn epoka(kiedy: &str) -> f64 {
+pub(crate) fn epoka(kiedy: &str) -> f64 {
     iso_epoch(kiedy).unwrap_or(0.0)
 }
 
-pub fn liczba_json(u: &Value, k: &str) -> i64 {
+pub(crate) fn liczba_json(u: &Value, k: &str) -> i64 {
     let Some(v) = u.get(k) else {
         return 0;
     };
@@ -2310,7 +2310,7 @@ pub fn podsumowanie_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Value, Blad> {
 }
 
 /// Wartość ZMIENNA_SKRZYNKI procesu (Linux: /proc/<pid>/environ); bez /proc pusty tekst.
-pub fn znak_skrzynki(pid: Option<i64>) -> String {
+pub(crate) fn znak_skrzynki(pid: Option<i64>) -> String {
     let Some(pid) = pid else {
         return String::new();
     };
@@ -2455,7 +2455,7 @@ pub fn proces_skrzynki(w: &Wpis, s: Option<&Value>, z: &dyn Wywolania) -> Result
     }
 }
 
-pub fn bez_tury(nowe_len: usize, wynik: &Value) -> &'static str {
+pub(crate) fn bez_tury(nowe_len: usize, wynik: &Value) -> &'static str {
     if nowe_len == 0 {
         return "wolny";
     }
@@ -2659,7 +2659,7 @@ pub fn w_tle(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<Value>, Blad> {
 }
 
 /// `_plik_klucza(klucz)`.
-pub fn plik_klucza(klucz: &str) -> Result<String, Blad> {
+pub(crate) fn plik_klucza(klucz: &str) -> Result<String, Blad> {
     if !pelny_klucz(klucz) {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "zły klucz wiadomości"));
     }
@@ -2667,7 +2667,7 @@ pub fn plik_klucza(klucz: &str) -> Result<String, Blad> {
 }
 
 /// `_znajdz(w, nazwa)`.
-pub fn znajdz(w: &Wpis, nazwa: &str) -> Result<Option<(String, PathBuf)>, Blad> {
+pub(crate) fn znajdz(w: &Wpis, nazwa: &str) -> Result<Option<(String, PathBuf)>, Blad> {
     for gdzie in ["nowe", "zrobione", "bledy", "wycofane"] {
         let p = katalog_skrzynki(w, gdzie)?.join(nazwa);
         if exists(&p) {
@@ -2731,7 +2731,7 @@ pub fn wyslij(
 }
 
 /// `_tura_trwa(w)`.
-pub fn tura_trwa(w: &Wpis, z: &dyn Wywolania) -> Result<bool, Blad> {
+pub(crate) fn tura_trwa(w: &Wpis, z: &dyn Wywolania) -> Result<bool, Blad> {
     let s = z.czytaj_stan(w)?;
     let tura = match s.get("tura") {
         Some(Value::Object(m)) => Some(m),
@@ -3609,22 +3609,22 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
 }
 
 /// Czyści pamięć dzierżaw (testy i moduły wtyczki).
-pub fn wyczysc_dzierzawy() {
+pub(crate) fn wyczysc_dzierzawy() {
     DZIERZAWY.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// Liczba wpisów pamięci dzierżaw.
-pub fn dlugosc_dzierzaw() -> usize {
+pub(crate) fn dlugosc_dzierzaw() -> usize {
     DZIERZAWY.lock().unwrap_or_else(|e| e.into_inner()).len()
 }
 
 /// Czyści pamięć podsumowań sesji.
-pub fn wyczysc_podsumowania() {
+pub(crate) fn wyczysc_podsumowania() {
     PODSUMOWANIA.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// Liczba wpisów pamięci podsumowań sesji.
-pub fn dlugosc_podsumowan() -> usize {
+pub(crate) fn dlugosc_podsumowan() -> usize {
     PODSUMOWANIA.lock().unwrap_or_else(|e| e.into_inner()).len()
 }
 

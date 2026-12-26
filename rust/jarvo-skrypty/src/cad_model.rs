@@ -670,7 +670,7 @@ fn uruchom_zadanie(argv: &[String]) -> Result<i32, BladP> {
 }
 
 /// Uruchamia `cad_model.py` z argumentami bez nazwy programu (argv[0] to plik zadania JSON).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match uruchom_zadanie(argv) {
         Ok(kod) => kod,
         Err(blad) => {

@@ -26,21 +26,21 @@ use jarvo_fundament::sciezka::zlacz;
 use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 
-pub const KRAJ: &str = "pl";
-pub const WZOR_IOS_LINK: &str =
+pub(crate) const KRAJ: &str = "pl";
+pub(crate) const WZOR_IOS_LINK: &str =
     r#"(?:apps|itunes)\.apple\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?app/(?:[^/\"'?#\s]+/)?id(\d{6,12})"#;
-pub const WZOR_PLAY_LINK: &str =
+pub(crate) const WZOR_PLAY_LINK: &str =
     r#"play\.google\.com/store/apps/details\?(?:[^\"'\s#]*?&(?:amp;)?)?id=([A-Za-z][\w]*(?:\.[\w]+)+)"#;
-pub const WZOR_ANDROID_APP: &str = r"android-app://([A-Za-z][\w]*(?:\.[\w]+)+)/";
-pub const WZOR_PRYWATNOSC: &str = r"prywatno|privacy|rodo|gdpr";
-pub const WZOR_USUWANIE: &str =
+pub(crate) const WZOR_ANDROID_APP: &str = r"android-app://([A-Za-z][\w]*(?:\.[\w]+)+)/";
+pub(crate) const WZOR_PRYWATNOSC: &str = r"prywatno|privacy|rodo|gdpr";
+pub(crate) const WZOR_USUWANIE: &str =
     r"usu[nń]\w*[\s_-]*kont|usuwani\w*[\s_-]*kont|delete[\s_-]*(?:my[\s_-]*)?account|account[\s_-]*deletion";
-pub const WZOR_OGOLNIKI: &str =
+pub(crate) const WZOR_OGOLNIKI: &str =
     r"poprawk|usprawnie|ulepsze|b[lł][eę]d|stabilno|wydajno|bug|fix|improvement|performance";
-pub const WZOR_KONKRETY: &str = r"dodali[śs]my|dodano|now[aey]\w* (?:funkcj|opcj|ekran|zak[lł]adk)|teraz mo[zż]esz|mo[zż]esz teraz|\bnowo[śs][ćc]|we added|you can now|new feature";
-pub const WZOR_PL_SLOWA: &str = r"\b(?:jest|się|oraz|dla|aplikacj\w*|możesz|twoj\w*|zamów\w*|rezerw\w*)\b";
-pub const WZOR_FORMY_PRAWNE: &str = r"\b(?:sp(?:[oó][lł]ka)?\.?\s*z\s*o\.?\s*o\.?|s\.?\s*a\.?|sp\.?\s*[kj]\.?|spółka\s+\w+|ltd|inc|llc|gmbh|polska|poland)\b";
-pub const WZOR_TEMATY_SKARG: [(&str, &str); 8] = [
+pub(crate) const WZOR_KONKRETY: &str = r"dodali[śs]my|dodano|now[aey]\w* (?:funkcj|opcj|ekran|zak[lł]adk)|teraz mo[zż]esz|mo[zż]esz teraz|\bnowo[śs][ćc]|we added|you can now|new feature";
+pub(crate) const WZOR_PL_SLOWA: &str = r"\b(?:jest|się|oraz|dla|aplikacj\w*|możesz|twoj\w*|zamów\w*|rezerw\w*)\b";
+pub(crate) const WZOR_FORMY_PRAWNE: &str = r"\b(?:sp(?:[oó][lł]ka)?\.?\s*z\s*o\.?\s*o\.?|s\.?\s*a\.?|sp\.?\s*[kj]\.?|spółka\s+\w+|ltd|inc|llc|gmbh|polska|poland)\b";
+pub(crate) const WZOR_TEMATY_SKARG: [(&str, &str); 8] = [
     (
         "awarie",
         r"crash|zawiesz|wywal|zamyka się|nie dzia[lł]a|nie otwiera|b[lł][aą]d|bug",
@@ -59,15 +59,15 @@ pub const WZOR_TEMATY_SKARG: [(&str, &str); 8] = [
         r"brakuje|brak\w* funkcj|nie ma opcji|dodajcie|prosz[eę] o dodanie",
     ),
 ];
-pub const TYPOWE_PRYWATNOSC: [&str; 5] = [
+pub(crate) const TYPOWE_PRYWATNOSC: [&str; 5] = [
     "/polityka-prywatnosci",
     "/polityka-prywatnosci/",
     "/privacy-policy",
     "/privacy",
     "/rodo",
 ];
-pub const MALO_LINKOW: i64 = 3;
-pub const KTO_NAZWA: [(&str, &str); 4] = [
+pub(crate) const MALO_LINKOW: i64 = 3;
+pub(crate) const KTO_NAZWA: [(&str, &str); 4] = [
     ("jarvo-web", "Web"),
     ("jarvo-studio", "Studio"),
     ("jarvo-mobile", "Twórca aplikacji"),
@@ -138,7 +138,7 @@ pub struct Data {
 }
 
 impl Data {
-    pub fn iso(&self) -> String {
+    pub(crate) fn iso(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.rok, self.miesiac, self.dzien)
     }
 }
@@ -156,7 +156,7 @@ const DATA_API_35: Data = Data {
 
 /// Wynik jednej kontroli (odpowiada `mobile_lib.Kontrola`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Kontrola {
+pub(crate) struct Kontrola {
     pub id: String,
     pub obszar: String,
     pub tytul: String,
@@ -169,7 +169,7 @@ pub struct Kontrola {
 }
 
 impl Kontrola {
-    pub fn do_wartosci(&self) -> Value {
+    pub(crate) fn do_wartosci(&self) -> Value {
         let mut mapa = Map::new();
         mapa.insert("id".to_owned(), Value::String(self.id.clone()));
         mapa.insert("obszar".to_owned(), Value::String(self.obszar.clone()));
@@ -1174,7 +1174,7 @@ fn parsuj_html(html: &str) -> Strona {
 
 // strona firmy
 
-pub fn czytaj_strone(url: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
+pub(crate) fn czytaj_strone(url: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
     let odp = mobilne.pobierz(url, None, true)?;
     if odp.kod >= 400 {
         return Err(BladMobilny::Polaczenie(format!("{url}: HTTP {}", odp.kod)));
@@ -1259,7 +1259,7 @@ pub fn czytaj_strone(url: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobi
     Ok(Value::Object(mapa))
 }
 
-pub fn szukaj_prywatnosci(
+pub(crate) fn szukaj_prywatnosci(
     s: &mut Map<String, Value>,
     ios: &Value,
     dom: &str,
@@ -1314,7 +1314,7 @@ pub fn szukaj_prywatnosci(
     Ok(None)
 }
 
-pub fn czytaj_manifest(url: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
+pub(crate) fn czytaj_manifest(url: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
     let dane = mobilne.json_z(url, None)?;
     let Some(d) = dane.as_ref().and_then(|v| v.as_object()) else {
         let mut mapa = Map::new();
@@ -1401,7 +1401,7 @@ pub fn ios_lookup(klucz: &str, mobilne: &dyn Mobilne) -> Result<Vec<Value>, Blad
     Ok(wynik)
 }
 
-pub fn ios_szukaj(fraza: &str, limit: i64, mobilne: &dyn Mobilne) -> Result<Vec<Value>, BladMobilny> {
+pub(crate) fn ios_szukaj(fraza: &str, limit: i64, mobilne: &dyn Mobilne) -> Result<Vec<Value>, BladMobilny> {
     let limit_s = limit.to_string();
     let q = urlencode_py(&[
         ("term", fraza),
@@ -1420,7 +1420,7 @@ pub fn ios_szukaj(fraza: &str, limit: i64, mobilne: &dyn Mobilne) -> Result<Vec<
         .unwrap_or_default())
 }
 
-pub fn ios_strona(url: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
+pub(crate) fn ios_strona(url: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
     let h = match mobilne.pobierz(url, None, true) {
         Ok(o) => o.tresc,
         Err(BladMobilny::Polaczenie(e)) | Err(BladMobilny::Blokada(e)) => {
@@ -1620,7 +1620,7 @@ pub fn ios_opinie(app_id: &str, ile: i64, mobilne: &dyn Mobilne) -> Result<Value
 
 // Google Play
 
-pub fn android_strona(pakiet: &str, mobilne: &dyn Mobilne) -> Result<Option<Value>, BladMobilny> {
+pub(crate) fn android_strona(pakiet: &str, mobilne: &dyn Mobilne) -> Result<Option<Value>, BladMobilny> {
     let url = format!(
         "https://play.google.com/store/apps/details?id={}&hl=pl&gl=PL",
         quote_py(pakiet, "/")
@@ -1729,7 +1729,7 @@ pub fn android_strona(pakiet: &str, mobilne: &dyn Mobilne) -> Result<Option<Valu
 
 // linki strona → aplikacja
 
-pub fn aasa(host: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
+pub(crate) fn aasa(host: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
     let url = format!("https://{host}/.well-known/apple-app-site-association");
     let odp = match mobilne.pobierz(&url, Some(1.0), false) {
         Ok(o) => o,
@@ -1811,7 +1811,7 @@ pub fn aasa(host: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
     Ok(Value::Object(mapa))
 }
 
-pub fn aasa_ids(d: &Value) -> HashSet<String> {
+pub(crate) fn aasa_ids(d: &Value) -> HashSet<String> {
     let mut ids = HashSet::new();
     let Some(detale) = d
         .as_object()
@@ -1840,7 +1840,7 @@ pub fn aasa_ids(d: &Value) -> HashSet<String> {
     ids
 }
 
-pub fn assetlinks(host: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
+pub(crate) fn assetlinks(host: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobilny> {
     let url = format!("https://{host}/.well-known/assetlinks.json");
     let odp = match mobilne.pobierz(&url, Some(1.0), false) {
         Ok(o) => o,
@@ -1944,7 +1944,7 @@ pub fn assetlinks(host: &str, mobilne: &dyn Mobilne) -> Result<Value, BladMobiln
     Ok(Value::Object(mapa))
 }
 
-pub fn najlepszy<F, D>(sprawdz: F, host: &str, dobry: D) -> Result<Value, BladMobilny>
+pub(crate) fn najlepszy<F, D>(sprawdz: F, host: &str, dobry: D) -> Result<Value, BladMobilny>
 where
     F: Fn(&str) -> Result<Value, BladMobilny>,
     D: Fn(&Value) -> Result<bool, BladMobilny>,
@@ -1988,7 +1988,7 @@ fn wiek(dni: Option<i64>) -> String {
     }
 }
 
-pub fn popr_oceny(st: &str, ocena: f64, ile: i64) -> String {
+pub(crate) fn popr_oceny(st: &str, ocena: f64, ile: i64) -> String {
     if st == "ok" {
         return String::new();
     }
@@ -2016,7 +2016,7 @@ fn nasza_wartosci(
     nasza(a.as_deref(), b.as_deref(), c.as_deref(), firma, dom, mobilne)
 }
 
-pub fn kontrole_ios(
+pub(crate) fn kontrole_ios(
     app: &Value,
     strona_app: &Value,
     host: Option<&str>,
@@ -2310,7 +2310,7 @@ pub fn kontrole_ios(
     Ok(k)
 }
 
-pub fn kontrole_android(app: &Value, host: Option<&str>, mobilne: &dyn Mobilne) -> Result<Vec<Kontrola>, BladMobilny> {
+pub(crate) fn kontrole_android(app: &Value, host: Option<&str>, mobilne: &dyn Mobilne) -> Result<Vec<Kontrola>, BladMobilny> {
     let n = if prawda(pole(app, "nazwa")) {
         tekst(pole(app, "nazwa"))
     } else {
@@ -2496,7 +2496,7 @@ pub fn kontrole_android(app: &Value, host: Option<&str>, mobilne: &dyn Mobilne) 
     Ok(k)
 }
 
-pub fn kontrole_linkow(host: &str, ios: &Value, android: &Value, a: &Value, g: &Value) -> Vec<Kontrola> {
+pub(crate) fn kontrole_linkow(host: &str, ios: &Value, android: &Value, a: &Value, g: &Value) -> Vec<Kontrola> {
     let mut k = Vec::new();
     let ios_lista = ios.as_array().cloned().unwrap_or_default();
     let android_lista = android.as_array().cloned().unwrap_or_default();
@@ -2775,7 +2775,7 @@ pub fn kontrole_linkow(host: &str, ios: &Value, android: &Value, a: &Value, g: &
     k
 }
 
-pub fn kontrole_strony(s: &Value, ios: &Value, android: &Value, manifest: Option<&Value>) -> Vec<Kontrola> {
+pub(crate) fn kontrole_strony(s: &Value, ios: &Value, android: &Value, manifest: Option<&Value>) -> Vec<Kontrola> {
     let src = tekst(pole_z(s, "url_koncowy"));
     if prawda(pole(s, "blad")) {
         return vec![kontrola(
@@ -3083,7 +3083,7 @@ fn norm(tekst: Option<&str>) -> String {
         .collect()
 }
 
-pub fn nasza(
+pub(crate) fn nasza(
     nazwa_app: Option<&str>,
     sprzedawca: Option<&str>,
     strona_sprzedawcy: Option<&str>,
@@ -3128,7 +3128,7 @@ fn sprawdz_sygnal(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), 
     }
 }
 
-pub fn audyt(
+pub(crate) fn audyt(
     url: &str,
     nazwa: Option<&str>,
     ios_klucze: &[String],
@@ -3623,7 +3623,7 @@ pub fn audyt(
 
 // raport
 
-pub fn raport_md(w: &Value, mobilne: &dyn Mobilne) -> Result<String, BladMobilny> {
+pub(crate) fn raport_md(w: &Value, mobilne: &dyn Mobilne) -> Result<String, BladMobilny> {
     let tytul = if prawda(pole(w, "firma")) {
         tekst(pole(w, "firma"))
     } else {
@@ -3855,7 +3855,7 @@ pub fn raport_md(w: &Value, mobilne: &dyn Mobilne) -> Result<String, BladMobilny
 
 // CLI
 
-pub const OPIS_CLI: &str = r#"Darmowy audyt mobilny firmy: aplikacje w App Store i Google Play, linki strona → aplikacja, PWA i wymogi widoczne
+pub(crate) const OPIS_CLI: &str = r#"Darmowy audyt mobilny firmy: aplikacje w App Store i Google Play, linki strona → aplikacja, PWA i wymogi widoczne
 publicznie. Bez logowania i bez dostępu do kont firmy.
 
     jarvo skrypt audyt_mobilny audyt https://firma.pl [--nazwa "Firma sp. z o.o."] [--ios ID|bundle] [--android pakiet]

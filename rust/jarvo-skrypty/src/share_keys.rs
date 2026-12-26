@@ -73,7 +73,7 @@ fn watch(home: &Path) -> i32 {
 }
 
 /// Uruchamia `jarvo skrypt share_keys` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     if argv.is_empty() {
         return blad_indeksu();
     }

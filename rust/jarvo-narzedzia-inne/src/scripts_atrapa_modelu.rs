@@ -28,17 +28,17 @@ use jarvo_fundament::system;
 use jarvo_fundament::{sen_z_przerwaniem, sprawdz_przerwanie};
 
 /// Wywołanie narzędzia w treści wiadomości: `[narzedzie:NAZWA {argumenty}]` (argumenty JSON, mogą być w wielu liniach).
-pub const POLECENIE_NARZEDZIA: &str = r"\[narzedzie:([A-Za-z0-9_.-]+)\s*(\{.*?\})?\]";
+pub(crate) const POLECENIE_NARZEDZIA: &str = r"\[narzedzie:([A-Za-z0-9_.-]+)\s*(\{.*?\})?\]";
 /// Tempo odpowiedzi: `[wolno]` albo `[wolno:<s>]`.
-pub const POLECENIE_WOLNO: &str = r"\[wolno(?::(\d+(?:[.,]\d+)?))?\]";
+pub(crate) const POLECENIE_WOLNO: &str = r"\[wolno(?::(\d+(?:[.,]\d+)?))?\]";
 /// Karta pliku: `[plik:<ścieżka>]`.
-pub const POLECENIE_PLIK: &str = r"\[plik:([^\]\n]+)\]";
+pub(crate) const POLECENIE_PLIK: &str = r"\[plik:([^\]\n]+)\]";
 /// Polecenie do wycięcia z echa: `[wolno]`, `[wolno:5]`, `[plik:/x]`.
-pub const POLECENIE: &str = r"\[[a-z]+(?::[^\]\n]*)?\]";
+pub(crate) const POLECENIE: &str = r"\[[a-z]+(?::[^\]\n]*)?\]";
 /// Górny limit czasu strumienia z `[wolno:<s>]`.
-pub const WOLNO_MAKS: f64 = 600.0;
+pub(crate) const WOLNO_MAKS: f64 = 600.0;
 /// Długa odpowiedź z nagłówkami, listą, tabelą i kodem (test renderowania).
-pub const DLUGI_TEKST: &str = "## Plan strony
+pub(crate) const DLUGI_TEKST: &str = "## Plan strony
 
 Zrobię to w trzech krokach:
 
@@ -89,12 +89,12 @@ pub enum Plan {
 
 impl Plan {
     /// Czy to celowy błąd dostawcy (`[blad]`).
-    pub fn blad(&self) -> bool {
+    pub(crate) fn blad(&self) -> bool {
         matches!(self, Plan::Blad)
     }
 
     /// Tekst odpowiedzi, jeśli plan go ma.
-    pub fn tekst(&self) -> Option<&str> {
+    pub(crate) fn tekst(&self) -> Option<&str> {
         match self {
             Plan::Tekst { tekst } | Plan::TekstWolno { tekst, .. } => Some(tekst),
             Plan::Blad | Plan::Narzedzie { .. } => None,
@@ -278,7 +278,7 @@ fn kawalki_tekstu(tekst: &str, wolno_s: Option<f64>, wolno: bool) -> Result<(Vec
 }
 
 /// Kawałki strumienia i pauza po każdym; `[wolno:<s>]` rozkłada tekst na s sekund, co najmniej 2 kawałki na sekundę.
-pub fn kawalki(plan: &Value) -> Result<(Vec<String>, f64), Blad> {
+pub(crate) fn kawalki(plan: &Value) -> Result<(Vec<String>, f64), Blad> {
     let mapa = plan.as_object();
     let tekst = match mapa.and_then(|m| m.get("tekst")) {
         Some(v) if prawdziwa(v) => match v {
@@ -305,7 +305,7 @@ fn kawalki_planu(plan: &Plan) -> Result<(Vec<String>, f64), Blad> {
 
 /// Argumenty programu `jarvo skrypt atrapa_modelu`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Argumenty {
+pub(crate) struct Argumenty {
     pub host: String,
     pub port: i64,
     pub dziennik: Option<String>,
@@ -314,14 +314,14 @@ pub struct Argumenty {
 
 /// Wynik parsowania argumentów: uruchomienie serwera, pomoc albo błąd użycia.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikArgumentow {
+pub(crate) enum WynikArgumentow {
     Uruchom(Argumenty),
     Pomoc(String),
     Blad(String),
 }
 
 /// Parsuje argumenty w stylu argparse (`--host`, `--port`, `--dziennik`, `--odpowiedzi`, `-h`).
-pub fn parsuj_argumenty(argv: &[String]) -> WynikArgumentow {
+pub(crate) fn parsuj_argumenty(argv: &[String]) -> WynikArgumentow {
     let prog = argv
         .first()
         .and_then(|a| Path::new(a).file_name())
@@ -1179,7 +1179,7 @@ impl Serwer {
     }
 
     /// Jak `nowy`, z jawnym nagłówkiem `Server` (jak `BaseHTTPRequestHandler.version_string()`).
-    pub fn nowy_z_serwerem(
+    pub(crate) fn nowy_z_serwerem(
         host: &str,
         port: u16,
         dziennik: Option<PathBuf>,
@@ -1203,7 +1203,7 @@ impl Serwer {
     }
 
     /// Adres nasłuchu `(host, port)` po związaniu (jak `server_address`).
-    pub fn adres(&self) -> (String, u16) {
+    pub(crate) fn adres(&self) -> (String, u16) {
         self.adres.clone()
     }
 
@@ -1269,7 +1269,7 @@ impl Serwer {
     }
 
     /// Zatrzymuje pętlę `serve_forever` i czeka na jej koniec.
-    pub fn shutdown(&self) {
+    pub(crate) fn shutdown(&self) {
         self.stop.store(true, Ordering::SeqCst);
         let mut pracuje = self.pracuje.lock().unwrap_or_else(|e| e.into_inner());
         while *pracuje {
@@ -1278,7 +1278,7 @@ impl Serwer {
     }
 
     /// Zamyka gniazdo nasłuchu (jak `server_close`).
-    pub fn server_close(&self) {
+    pub(crate) fn server_close(&self) {
         self.stop.store(true, Ordering::SeqCst);
         let mut gniazdo = self.gniazdo.lock().unwrap_or_else(|e| e.into_inner());
         *gniazdo = None;

@@ -100,7 +100,7 @@ fn wypisz_blad(blad: &rdzen::BladBramki) {
 }
 
 /// Uruchamia `jarvo skrypt bramka` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt bramka`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let plik = plik_skryptu();
     let mut zaleznosci = ZaleznosciNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };

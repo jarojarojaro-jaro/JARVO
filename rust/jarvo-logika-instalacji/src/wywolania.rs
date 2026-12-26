@@ -122,7 +122,7 @@ pub fn kompilacja(python: &Path, app: &Path, skarbiec: &Path, stan: &Path, argum
 }
 
 /// Polecenie usługi wektorów: program tej wersji, model z `narzedzia.json` i biblioteka wybrana przez `onnx`.
-pub fn wektory_usluga(u: &Uklad, app: &Path, model_klucz: &str, watki: &str) -> Option<Vec<String>> {
+pub(crate) fn wektory_usluga(u: &Uklad, app: &Path, model_klucz: &str, watki: &str) -> Option<Vec<String>> {
     let narz = crate::srodowisko::narzedzia(u);
     let pole = |wpis: &str, pole: &str| {
         let wartosc = narz.get(wpis)?.get(pole)?.as_str()?;
@@ -207,7 +207,7 @@ pub fn domyslna_sciezka_mlx(u: &Uklad) -> PathBuf {
 }
 
 /// Ścieżka skryptu serwera MLX: z `app`, gdy tam jest, inaczej `domyslny`.
-pub fn skrypt_serwera_mlx(app: Option<&Path>, domyslny: impl FnOnce() -> PathBuf) -> PathBuf {
+pub(crate) fn skrypt_serwera_mlx(app: Option<&Path>, domyslny: impl FnOnce() -> PathBuf) -> PathBuf {
     if let Some(app) = app {
         let kand = zlacz_wiele(app, &["jarvo", "mlx_serwer.py"]);
         if kand.is_file() {
@@ -218,7 +218,7 @@ pub fn skrypt_serwera_mlx(app: Option<&Path>, domyslny: impl FnOnce() -> PathBuf
 }
 
 /// `python -u <skrypt> <reszta>` — program serwera MLX zawsze Python.
-pub fn mlx_serwer_z_argumentami(python_mlx: &str, skrypt: &Path, reszta: &[String]) -> Vec<String> {
+pub(crate) fn mlx_serwer_z_argumentami(python_mlx: &str, skrypt: &Path, reszta: &[String]) -> Vec<String> {
     let mut argv = Vec::with_capacity(reszta.len() + 3);
     argv.push(python_mlx.to_owned());
     argv.push("-u".to_owned());
@@ -228,7 +228,7 @@ pub fn mlx_serwer_z_argumentami(python_mlx: &str, skrypt: &Path, reszta: &[Strin
 }
 
 /// `python -u <app>/jarvo/mlx_serwer.py --model M --host H --port P [parametry]`.
-pub fn mlx_serwer(
+pub(crate) fn mlx_serwer(
     python_mlx: &str,
     skrypt: &Path,
     katalog_modelu: &str,

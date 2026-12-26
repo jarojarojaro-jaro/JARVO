@@ -1470,7 +1470,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt run-evals` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     // wejścia egzaminu wpadek z wnętrza piaskownicy i dla egzaminu innych silników
     let wynik = match argv {
         [a, kat] if a == "--robotnik" => Some(evals_wpadki::robotnik(Path::new(kat))),

@@ -1,6 +1,6 @@
 //! Proste zapytania HTTP dla lokalnych usług Jarva i publicznego pobierania (Hugging Face).
 
-pub use jarvo_fundament::wspolne::OdpowiedzHttp;
+pub(crate) use jarvo_fundament::wspolne::OdpowiedzHttp;
 use jarvo_fundament::wspolne::{czas_limitu, dekoduj_chunked};
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};

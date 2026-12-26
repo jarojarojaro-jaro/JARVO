@@ -22,10 +22,10 @@ use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 
 /// Próg przestarzałości skilla w dniach (ten sam co `fleetlib.SWIEZOSC_DNI`).
-pub const SWIEZOSC_DNI: i64 = 120;
+pub(crate) const SWIEZOSC_DNI: i64 = 120;
 
 /// Opis modułu z `profiles/jarvo/scripts/swiezosc.py` (treść pomocy CLI).
-pub const OPIS_CLI: &str = r#"Rutyna „Świeżość wiedzy” bez modelu: skille floty z `metadata.jarvo.reviewed` starszym niż 120 dni oraz notatki
+pub(crate) const OPIS_CLI: &str = r#"Rutyna „Świeżość wiedzy” bez modelu: skille floty z `metadata.jarvo.reviewed` starszym niż 120 dni oraz notatki
 skarbca po terminie `wazne_do` albo ze `status: do-sprawdzenia` (docs/WIEDZA.md).
 
     jarvo skrypt swiezosc [--build <build floty>] [--skarbiec <dane>/jarvo/knowledge] [--dzis RRRR-MM-DD]
@@ -35,10 +35,10 @@ wyjście to cisza. Ten sam próg co ostrzeżenie walidatora (fleetlib.SWIEZOSC_D
 i JARVO_*_DIR (_sciezki.py)."#;
 
 /// Wzory z oryginalnego modułu (publiczne stałe `*_RE` w Pythonie).
-pub const WZOR_FRONT: &str = r"\A---\n(.*?)\n---";
-pub const WZOR_REVIEWED: &str = r#"^\s+reviewed:\s*[\"']?(\d{4}-\d{2}-\d{2})"#;
-pub const WZOR_WAZNE: &str = r#"^wazne_do:\s*[\"']?(\d{4}-\d{2}-\d{2})"#;
-pub const WZOR_STATUS: &str = r#"^status:\s*[\"']?do-sprawdzenia"#;
+pub(crate) const WZOR_FRONT: &str = r"\A---\n(.*?)\n---";
+pub(crate) const WZOR_REVIEWED: &str = r#"^\s+reviewed:\s*[\"']?(\d{4}-\d{2}-\d{2})"#;
+pub(crate) const WZOR_WAZNE: &str = r#"^wazne_do:\s*[\"']?(\d{4}-\d{2}-\d{2})"#;
+pub(crate) const WZOR_STATUS: &str = r#"^status:\s*[\"']?do-sprawdzenia"#;
 
 static FRONT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?s){WZOR_FRONT}")).unwrap());
 static REVIEWED_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?m){WZOR_REVIEWED}")).unwrap());
@@ -47,7 +47,7 @@ static STATUS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?m){W
 
 /// Data (rok, miesiąc, dzień) bez strefy czasowej.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Data {
+pub(crate) struct Data {
     pub rok: i32,
     pub miesiac: u32,
     pub dzien: u32,
@@ -229,7 +229,7 @@ fn zbierz_pliki(
 }
 
 /// (agent/skill, data, dni) dla własnych skilli floty (z metadata.jarvo), najstarsze pierwsze.
-pub fn stare(
+pub(crate) fn stare(
     build: &Path,
     dzis: Data,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -298,7 +298,7 @@ pub fn stare(
 }
 
 /// Notatki skarbca do przejrzenia: po terminie ważności albo oznaczone do sprawdzenia.
-pub fn notatki(
+pub(crate) fn notatki(
     skarbiec: &Path,
     dzis: Data,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,

@@ -21,7 +21,7 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
 pub const TYTUL: &str = "Jarvo od A do Z";
-pub const ZNAKOW_NA_TOKEN: f64 = 3.5;
+pub(crate) const ZNAKOW_NA_TOKEN: f64 = 3.5;
 const DNI: [&str; 8] = [
     "niedziela",
     "poniedziałek",
@@ -137,8 +137,7 @@ fn wartosc_prawdziwa(m: &Map<String, Value>, klucz: &str) -> Option<String> {
     m.get(klucz).filter(|v| prawdziwa(v)).map(tekst_pythona)
 }
 
-#[allow(dead_code)]
-pub fn tokeny(tekst: &str) -> i64 {
+pub(crate) fn tokeny(tekst: &str) -> i64 {
     (tekst.chars().count() as f64 / ZNAKOW_NA_TOKEN) as i64
 }
 
@@ -167,7 +166,7 @@ pub fn sekcje(tekst: Option<&str>) -> Vec<(String, String)> {
 }
 
 /// `mapa.zloz(mapa_repo, mapa_nakladka)`: SEKCJE w stałej kolejności (repo, pod nim nakładka), potem pozostałe.
-pub fn zloz(mapa_repo: &str, mapa_nakladka: Option<&str>) -> Vec<(String, String)> {
+pub(crate) fn zloz(mapa_repo: &str, mapa_nakladka: Option<&str>) -> Vec<(String, String)> {
     let repo = sekcje(Some(mapa_repo));
     let nakl = sekcje(mapa_nakladka);
     let mut kolejnosc: Vec<String> = SEKCJE.iter().map(|s| (*s).to_owned()).collect();
@@ -251,7 +250,7 @@ fn godzina(minuta: &str, godzina: &str) -> String {
 }
 
 /// `mapa.czas_po_polsku`: harmonogram zadania Hermesa po polsku.
-pub fn czas_po_polsku(kiedy: &str) -> String {
+pub(crate) fn czas_po_polsku(kiedy: &str) -> String {
     let k = system::py_split(kiedy).collect::<Vec<_>>().join(" ");
     if let Some(m) = RE_INTERVAL.captures(&k) {
         let n = m
@@ -662,7 +661,7 @@ pub fn notatka(
 }
 
 /// `mapa.rdzen`: rdzeń mapy do promptu Jarva.
-pub fn rdzen(
+pub(crate) fn rdzen(
     mapa_repo: &str,
     mapa_nakladka: Option<&str>,
     cron: &[Map<String, Value>],

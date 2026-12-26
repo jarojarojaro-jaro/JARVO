@@ -36,7 +36,7 @@ fn wypisz_traceback(blad: &Blad) -> i32 {
 }
 
 /// Uruchamia `jarvo skrypt prune_skills` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     if argv.len() < 2 {
         wypisz_stderr("Traceback (most recent call last):\n  IndexError: list index out of range\n");
         return 1;

@@ -28,13 +28,13 @@ use crate::sesja_omp;
 use crate::szukanie::{self, Szukanie, rdzenie};
 use crate::zdanie;
 
-pub const WAZNOSC_S: u64 = 60;
+pub(crate) const WAZNOSC_S: u64 = 60;
 const MAX_SZKICOW: usize = 16;
 /// Dłuższy tekst to wklejka, nie pisanie: zostaje zwykłe szukanie.
-pub const MAX_ZNAKOW: usize = 4_000;
+pub(crate) const MAX_ZNAKOW: usize = 4_000;
 const MIN_SLOW: usize = 2;
 /// Najwięcej pytań do modelu o jedną wiadomość (panel pilnuje tempa, to jest granica kosztu).
-pub const MAX_PYTAN: u32 = 10;
+pub(crate) const MAX_PYTAN: u32 = 10;
 /// Szukanie takie jak przy pomiarze wyboru: 50 wyników, modelowi pokazujemy pierwsze 30.
 const LIMIT_SZUKANIA: usize = 50;
 const KANDYDATOW: usize = 30;
@@ -127,7 +127,7 @@ struct Szkic {
 
 /// Co wyszło ze szkicu dla tej tury; `nazwa` idzie do dziennika przypomnień.
 #[derive(Debug, PartialEq)]
-pub enum Gotowe {
+pub(crate) enum Gotowe {
     /// Szkicu nie było.
     Brak,
     /// Szkic pasuje, ale model nie zdążył.
@@ -138,7 +138,7 @@ pub enum Gotowe {
 }
 
 impl Gotowe {
-    pub fn nazwa(&self) -> Option<&'static str> {
+    pub(crate) fn nazwa(&self) -> Option<&'static str> {
         match self {
             Self::Brak => None,
             Self::Niegotowe => Some("nie zdążył"),
@@ -198,7 +198,7 @@ fn zgodne(szkic: &HashSet<String>, wiadomosc: &HashSet<String>) -> bool {
 
 /// Wiadomość bez bloku kontekstu, ścieżek załączników i linii dopisku, które dokłada panel, i bez wklejonych cytatów.
 /// Jedno miejsce dla całej pamięci: wyciąg, przypomnienie, orzeczenia i dosłowne słowa biorą słowa właściciela stąd.
-pub fn tresc_wlasciciela(wiadomosc: &str) -> Cow<'_, str> {
+pub(crate) fn tresc_wlasciciela(wiadomosc: &str) -> Cow<'_, str> {
     let tresc = bez_kontekstu(wiadomosc);
     let tresc = tresc.split(ZALACZNIKI).next().unwrap_or(tresc);
     if tresc.contains(hq_scalanie::ZNAK_DOPISKU) {
@@ -209,7 +209,7 @@ pub fn tresc_wlasciciela(wiadomosc: &str) -> Cow<'_, str> {
 }
 
 /// Wiadomość bez bloku kontekstu, który panel stawia przed znacznikiem treści właściciela.
-pub fn bez_kontekstu(wiadomosc: &str) -> &str {
+pub(crate) fn bez_kontekstu(wiadomosc: &str) -> &str {
     WIADOMOSC_RE
         .find_iter(wiadomosc)
         .last()
@@ -217,13 +217,13 @@ pub fn bez_kontekstu(wiadomosc: &str) -> &str {
 }
 
 /// Klucz pamięci sesji omp w szkicach (tak samo nazywa ją panel).
-pub fn mozg_sesji(klucz: &str) -> String {
+pub(crate) fn mozg_sesji(klucz: &str) -> String {
     format!("s:{klucz}")
 }
 
 /// Bierze i kasuje szkic wysłanej wiadomości do tej pamięci: ten, z którym ma najwięcej wspólnych słów. Szkice innych rozmów zostają,
 /// także gdy w tym czasie rusza inna tura.
-pub fn wez(mozg: &str, wiadomosc: &str) -> Gotowe {
+pub(crate) fn wez(mozg: &str, wiadomosc: &str) -> Gotowe {
     let mut szkice = szkice();
     if szkice.is_empty() {
         return Gotowe::Brak;
@@ -486,13 +486,13 @@ fn wybor(klucz: &str, nr: u64, odpowiedz: &str) {
 }
 
 /// Lista tekstów z Pythona; brak albo zły typ to pusta lista.
-pub fn teksty(v: Option<&Value>) -> Vec<String> {
+pub(crate) fn teksty(v: Option<&Value>) -> Vec<String> {
     v.and_then(Value::as_array)
         .map(|l| l.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
         .unwrap_or_default()
 }
 
-pub fn wywolaj(operacja: &str, mapa: &Map<String, Value>) -> Result<Value, Blad> {
+pub(crate) fn wywolaj(operacja: &str, mapa: &Map<String, Value>) -> Result<Value, Blad> {
     let nr = || {
         mapa.get("nr")
             .and_then(Value::as_u64)

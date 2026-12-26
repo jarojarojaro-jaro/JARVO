@@ -18,7 +18,7 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::zloz;
 
 /// Opis modułu i pomoc główna CLI, dokładnie jak w oryginalnym `jarvo skrypt ze_strony`.
-pub const OPIS: &str = "Strona firmy → plan aplikacji: treści, dane firmy, sygnały funkcji i funkcje natywne, które dadzą więcej niż strona.
+pub(crate) const OPIS: &str = "Strona firmy → plan aplikacji: treści, dane firmy, sygnały funkcji i funkcje natywne, które dadzą więcej niż strona.
 
     jarvo skrypt ze_strony analizuj <url> [--strony 12] [--out out/ze-strony/<domena>]
 
@@ -40,7 +40,7 @@ wrócić do `natywna-czy-pwa`. Kod: 0 = OK, 1 = strona nie odpowiada, 3 = robots
 ";
 
 /// Sygnały funkcji: nazwa i wzorzec w tekście albo adresach strony.
-pub const SYGNALY: [(&str, &str); 11] = [
+pub(crate) const SYGNALY: [(&str, &str); 11] = [
     (
         "rezerwacje",
         r"rezerwac|umów (się|wizyt)|umow wizyt|zarezerwuj|booksy|moment\.pl|versum|termin wizyty|book now|zapisy",
@@ -73,7 +73,7 @@ pub const SYGNALY: [(&str, &str); 11] = [
 ];
 
 /// Funkcja natywna: sygnały, opis dla właściciela, moduły, uprawnienie z profilu zgodności.
-pub type Funkcja = (
+pub(crate) type Funkcja = (
     &'static str,
     &'static [&'static str],
     &'static str,
@@ -82,7 +82,7 @@ pub type Funkcja = (
 );
 
 /// Funkcje natywne w kolejności z oryginału.
-pub const FUNKCJE: [Funkcja; 9] = [
+pub(crate) const FUNKCJE: [Funkcja; 9] = [
     (
         "przypomnienia",
         &["rezerwacje", "wydarzenia"],
@@ -149,7 +149,7 @@ pub const FUNKCJE: [Funkcja; 9] = [
 ];
 
 /// Sygnały, które mogą uzasadniać mocną funkcję natywną.
-pub const GLOWNE_SYGNALY: [&str; 7] = [
+pub(crate) const GLOWNE_SYGNALY: [&str; 7] = [
     "rezerwacje",
     "sklep",
     "zamowienia",
@@ -160,30 +160,30 @@ pub const GLOWNE_SYGNALY: [&str; 7] = [
 ];
 
 /// Progi mocnego sygnału, gdy pojedyncze słowo bywa w stopce albo na jednej podstronie.
-pub const PROG_MOCNY: [(&str, i64); 3] = [("wydarzenia", 3), ("zamowienia", 2), ("sklep", 2)];
+pub(crate) const PROG_MOCNY: [(&str, i64); 3] = [("wydarzenia", 3), ("zamowienia", 2), ("sklep", 2)];
 
 /// Domyślne kolory frameworków i CMS-ów: nie są kolorem marki.
-pub const DOMYSLNE_KOLORY: [&str; 36] = [
+pub(crate) const DOMYSLNE_KOLORY: [&str; 36] = [
     "#337AB7", "#286090", "#23527C", "#5BC0DE", "#5CB85C", "#F0AD4E", "#D9534F", "#31B0D5", "#2E6DA4", "#007BFF",
     "#0D6EFD", "#6C757D", "#28A745", "#198754", "#DC3545", "#FFC107", "#17A2B8", "#0DCAF0", "#6610F2", "#6F42C1",
     "#E83E8C", "#D63384", "#FD7E14", "#20C997", "#0073AA", "#2271B1", "#135E96", "#0000EE", "#551A8B", "#3498DB",
     "#2196F3", "#4CAF50", "#F44336", "#FF5722", "#9C27B0", "#3F51B5",
 ];
 
-pub const WZOR_WEZWANIA: &str =
+pub(crate) const WZOR_WEZWANIA: &str =
     r"^(zobacz|sprawdź|sprawdz|zapraszamy|zamów teraz|kliknij|dowiedz się więcej|czytaj więcej)\W*$";
-pub const WZOR_STREFA_MENU: &str = r"(^|[\s_-])(menu|nav|navbar|navigation|sidenav|nawigacja)([\s_-]|$)";
-pub const WZOR_TELEFON: &str =
+pub(crate) const WZOR_STREFA_MENU: &str = r"(^|[\s_-])(menu|nav|navbar|navigation|sidenav|nawigacja)([\s_-]|$)";
+pub(crate) const WZOR_TELEFON: &str =
     r"(?<![\d+])(?:\+48[\s-]?)?(?:\(?\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}|\d{3}[\s-]\d{3}[\s-]\d{3})(?!\d)";
 const WZOR_TELEFON_RDZEN: &str =
     r"(?:\+48[\s-]?)?(?:\(?\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}|\d{3}[\s-]\d{3}[\s-]\d{3})";
-pub const WZOR_EMAIL: &str = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}";
-pub const WZOR_OZDOBNIKI: &str = r"[\U0001F000-\U0001FAFF\u2190-\u21FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200d]+";
+pub(crate) const WZOR_EMAIL: &str = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}";
+pub(crate) const WZOR_OZDOBNIKI: &str = r"[\U0001F000-\U0001FAFF\u2190-\u21FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200d]+";
 const WZOR_OZDOBNIKI_RDZEN: &str =
     r"[\x{1F000}-\x{1FAFF}\x{2190}-\x{21FF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{200D}]+";
-pub const WZOR_POMIN_LINKI: &str = r"\.(pdf|jpe?g|png|gif|svg|webp|zip|docx?|xlsx?|mp4)(\?|$)|mailto:|tel:|javascript:|#$|/wp-admin|/feed|/tag/|/author/";
-pub const WZOR_CENA: &str = r"(\d{1,4}(?:[ ,.]\d{2})?)\s?(zł|pln)\b";
-pub const WZOR_PRIORYTET_LINKOW: &str = r"kontakt|contact|o-nas|about|oferta|menu|cennik|karta|lokal|salon|sklepy|cukierni|restauracj|punkty|godzin|zamow|zamów|rezerw|umow|umów|uslug|usług|produkt";
+pub(crate) const WZOR_POMIN_LINKI: &str = r"\.(pdf|jpe?g|png|gif|svg|webp|zip|docx?|xlsx?|mp4)(\?|$)|mailto:|tel:|javascript:|#$|/wp-admin|/feed|/tag/|/author/";
+pub(crate) const WZOR_CENA: &str = r"(\d{1,4}(?:[ ,.]\d{2})?)\s?(zł|pln)\b";
+pub(crate) const WZOR_PRIORYTET_LINKOW: &str = r"kontakt|contact|o-nas|about|oferta|menu|cennik|karta|lokal|salon|sklepy|cukierni|restauracj|punkty|godzin|zamow|zamów|rezerw|umow|umów|uslug|usług|produkt";
 
 const WZOR_KONTAKT_URL: &str = r"kontakt|contact";
 const WZOR_PRIVACY: &str = r"prywatno|privacy|rodo";
@@ -299,7 +299,7 @@ enum Tryb {
 
 /// Stan strony zbierany przez zdarzenia parsera HTML (jak klasa `Strona` w oryginale).
 #[derive(Debug, Clone, Default)]
-pub struct Strona {
+pub(crate) struct Strona {
     pub tytul: String,
     pub meta: Vec<(String, String)>,
     pub linki: Vec<(String, String)>,
@@ -336,7 +336,7 @@ impl Strona {
         }
     }
 
-    pub fn meta_get(&self, klucz: &str) -> Option<&str> {
+    pub(crate) fn meta_get(&self, klucz: &str) -> Option<&str> {
         self.meta.iter().find(|(k, _)| k == klucz).map(|(_, v)| v.as_str())
     }
 
@@ -348,11 +348,11 @@ impl Strona {
         }
     }
 
-    pub fn link_rel_get(&self, rel: &str) -> Option<&Vec<String>> {
+    pub(crate) fn link_rel_get(&self, rel: &str) -> Option<&Vec<String>> {
         self.link_rel.iter().find(|(k, _)| k == rel).map(|(_, v)| v)
     }
 
-    pub fn handle_starttag(&mut self, tag: &str, attrs: &[(String, Option<String>)]) {
+    pub(crate) fn handle_starttag(&mut self, tag: &str, attrs: &[(String, Option<String>)]) {
         if tag == "ul" || tag == "ol" {
             self.listy += 1;
         }
@@ -405,7 +405,7 @@ impl Strona {
         }
     }
 
-    pub fn handle_endtag(&mut self, tag: &str) {
+    pub(crate) fn handle_endtag(&mut self, tag: &str) {
         if (tag == "ul" || tag == "ol") && self.listy > 0 {
             self.listy -= 1;
         }
@@ -441,7 +441,7 @@ impl Strona {
         }
     }
 
-    pub fn handle_data(&mut self, data: &str) {
+    pub(crate) fn handle_data(&mut self, data: &str) {
         match self.w {
             Tryb::Title => self.tytul.push_str(data),
             Tryb::JsonLd => self.jsonld.push(data.to_owned()),
@@ -1092,7 +1092,7 @@ fn znajdz_koniec_cdata(raw: &str, od: usize, element: &str) -> Option<usize> {
 
 /// Stan parsera HTML (zachowanie parsera Pythona z `convert_charrefs=True`, bez Pythona).
 #[derive(Debug, Clone)]
-pub struct CzytnikHtml {
+pub(crate) struct CzytnikHtml {
     strona: Strona,
     rawdata: String,
     cdata: Option<String>,
@@ -1111,35 +1111,35 @@ impl Default for CzytnikHtml {
 }
 
 impl CzytnikHtml {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn ze_strony(strona: Strona) -> Self {
+    pub(crate) fn ze_strony(strona: Strona) -> Self {
         CzytnikHtml {
             strona,
             ..Self::default()
         }
     }
 
-    pub fn strona(&self) -> &Strona {
+    pub(crate) fn strona(&self) -> &Strona {
         &self.strona
     }
 
-    pub fn strona_mut(&mut self) -> &mut Strona {
+    pub(crate) fn strona_mut(&mut self) -> &mut Strona {
         &mut self.strona
     }
 
-    pub fn into_strona(self) -> Strona {
+    pub(crate) fn into_strona(self) -> Strona {
         self.strona
     }
 
-    pub fn feed(&mut self, dane: &str) {
+    pub(crate) fn feed(&mut self, dane: &str) {
         self.rawdata.push_str(dane);
         self.goahead(false);
     }
 
-    pub fn close(&mut self) {
+    pub(crate) fn close(&mut self) {
         self.goahead(true);
     }
 
@@ -1306,7 +1306,7 @@ impl CzytnikHtml {
     }
 }
 
-pub fn parsuj_html(html: &str) -> Strona {
+pub(crate) fn parsuj_html(html: &str) -> Strona {
     let mut czytnik = CzytnikHtml::new();
     czytnik.feed(html);
     czytnik.into_strona()
@@ -1443,7 +1443,7 @@ fn nasycenie(hex_: &str) -> (f64, f64) {
     (if mx == 0.0 { 0.0 } else { (mx - mn) / mx }, mx)
 }
 
-pub fn dominujacy(tekst: &str) -> Option<String> {
+pub(crate) fn dominujacy(tekst: &str) -> Option<String> {
     let mut kolejnosc: Vec<String> = Vec::new();
     let mut liczby: HashMap<String, usize> = HashMap::new();
     for caps in HEX_RE.captures_iter(tekst) {
@@ -1480,7 +1480,7 @@ pub fn dominujacy(tekst: &str) -> Option<String> {
     najlepszy.map(|(k, _)| k)
 }
 
-pub fn kolor_z_css<E: BladZaleznosci>(
+pub(crate) fn kolor_z_css<E: BladZaleznosci>(
     glowna: &Strona,
     baza: &str,
     host: &str,
@@ -1507,7 +1507,7 @@ pub fn kolor_z_css<E: BladZaleznosci>(
     Ok(dominujacy(&css))
 }
 
-pub fn kolor_z_logo<E: BladZaleznosci>(
+pub(crate) fn kolor_z_logo<E: BladZaleznosci>(
     logo: Option<&str>,
     zaleznosci: &mut dyn Zaleznosci<Blad = E>,
 ) -> Result<Option<String>, E> {
@@ -1524,7 +1524,7 @@ pub fn kolor_z_logo<E: BladZaleznosci>(
     }
 }
 
-pub fn czytaj<E: BladZaleznosci>(
+pub(crate) fn czytaj<E: BladZaleznosci>(
     url: &str,
     zaleznosci: &mut dyn Zaleznosci<Blad = E>,
 ) -> Result<(Strona, Odpowiedz), E> {
@@ -1779,7 +1779,7 @@ fn zakres_do(max_stron: Option<i64>, dlugosc: usize) -> usize {
     }
 }
 
-pub fn analizuj<E: BladZaleznosci>(
+pub(crate) fn analizuj<E: BladZaleznosci>(
     url: &str,
     max_stron: Option<i64>,
     zaleznosci: &mut dyn Zaleznosci<Blad = E>,
@@ -2237,7 +2237,7 @@ fn prefiks_python(s: &str, limit: i64) -> String {
     s.chars().take(koniec as usize).collect()
 }
 
-pub fn czysty_opis(t: &str, limit: i64, nazwa: &str) -> String {
+pub(crate) fn czysty_opis(t: &str, limit: i64, nazwa: &str) -> String {
     let mut zdania: Vec<String> = Vec::new();
     for z in OZDOBNIKI_RE.split(t) {
         let z = system::py_split(z).collect::<Vec<_>>().join(" ");
@@ -2284,7 +2284,7 @@ pub fn czysty_opis(t: &str, limit: i64, nazwa: &str) -> String {
     t
 }
 
-pub fn ml_ascii(t: &str) -> String {
+pub(crate) fn ml_ascii(t: &str) -> String {
     zloz(t).chars().filter(|c| c.is_ascii()).collect()
 }
 
@@ -2362,7 +2362,7 @@ fn pierwszy_element(v: Option<&Value>) -> Option<&Value> {
     }
 }
 
-pub fn aplikacja_yaml(r: &Value) -> Result<String, Blad> {
+pub(crate) fn aplikacja_yaml(r: &Value) -> Result<String, Blad> {
     let firma = pole(r, "firma")?;
     let nazwa_val = pole(r, "nazwa")?;
     let domena_val = pole(r, "domena")?;
@@ -2447,7 +2447,7 @@ firma:
     ))
 }
 
-pub fn zgodnosc_yaml(r: &Value) -> Result<String, Blad> {
+pub(crate) fn zgodnosc_yaml(r: &Value) -> Result<String, Blad> {
     let funkcje = tablica(pole(r, "funkcje")?)?;
     let mut uprawnienia: Vec<String> = Vec::new();
     for f in funkcje {
@@ -2508,7 +2508,7 @@ tablet: false
     ))
 }
 
-pub fn plan_md(r: &Value) -> Result<String, Blad> {
+pub(crate) fn plan_md(r: &Value) -> Result<String, Blad> {
     let nazwa = tekst_pythona(pole(r, "nazwa")?);
     let url_koncowy = tekst_pythona(pole(r, "url_koncowy")?);
     let stron = tekst_pythona(pole(r, "stron")?);

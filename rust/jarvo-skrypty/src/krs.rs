@@ -175,7 +175,7 @@ impl Lowca for Kontekst {
 }
 
 /// Uruchamia `jarvo skrypt krs` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let cache = match ll::pamiec(&Proces) {
         Ok(cache) => cache,
         Err(blad) => {

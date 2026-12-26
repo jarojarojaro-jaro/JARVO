@@ -107,7 +107,7 @@ fn katalog_infra_node() -> PathBuf {
 }
 
 /// Uruchamia `jarvo skrypt node_floty` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let tu = katalog_infra_node();
     let dane = rdzen::MainDane {
         argv,

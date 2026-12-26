@@ -31,7 +31,7 @@ use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst;
 
-pub const TEMATY: [&str; 10] = [
+pub(crate) const TEMATY: [&str; 10] = [
     "serwis",
     "rutyny",
     "raporty",
@@ -43,7 +43,7 @@ pub const TEMATY: [&str; 10] = [
     "porty",
     "polecenia",
 ];
-pub const INNE_NAZWY: [(&str, &str); 20] = [
+pub(crate) const INNE_NAZWY: [(&str, &str); 20] = [
     ("panel", "serwis"),
     ("siec", "serwis"),
     ("sieć", "serwis"),
@@ -65,8 +65,8 @@ pub const INNE_NAZWY: [(&str, &str); 20] = [
     ("uslugi", "porty"),
     ("usługi", "porty"),
 ];
-pub const NAJWYZEJ_RAPORTOW: usize = 8;
-pub const DNI: [&str; 7] = [
+pub(crate) const NAJWYZEJ_RAPORTOW: usize = 8;
+pub(crate) const DNI: [&str; 7] = [
     "poniedziałek",
     "wtorek",
     "środa",
@@ -75,8 +75,8 @@ pub const DNI: [&str; 7] = [
     "sobota",
     "niedziela",
 ];
-pub const STANY_OTWARTE: [&str; 6] = ["running", "ready", "todo", "blocked", "review", "triage"];
-pub const NAZWY_STANOW: [(&str, &str); 6] = [
+pub(crate) const STANY_OTWARTE: [&str; 6] = ["running", "ready", "todo", "blocked", "review", "triage"];
+pub(crate) const NAZWY_STANOW: [(&str, &str); 6] = [
     ("running", "w toku"),
     ("ready", "gotowe do startu"),
     ("todo", "czeka"),
@@ -84,7 +84,7 @@ pub const NAZWY_STANOW: [(&str, &str); 6] = [
     ("review", "do oceny"),
     ("triage", "do rozpisania"),
 ];
-pub const NAJWYZEJ_ZADAN: i64 = 12;
+pub(crate) const NAJWYZEJ_ZADAN: i64 = 12;
 
 /// Opisy części w kolejności `CZESCI`: temat, tytuł, źródło.
 pub const OPISY_CZESCI: [(&str, &str, &str); 10] = [
@@ -253,7 +253,7 @@ fn czytaj_baze<E, T>(
 }
 
 /// Wywołanie programu z systemu (`Wolaj`: lista argumentów, wynik to wyjście albo pusty napis).
-pub type Wolaj<'a, E> = dyn FnMut(&[String]) -> Result<String, E> + 'a;
+pub(crate) type Wolaj<'a, E> = dyn FnMut(&[String]) -> Result<String, E> + 'a;
 /// Sprawdzenie sygnału Pythona (`py.check_signals`): Ctrl+C daje `KeyboardInterrupt`.
 pub type Przerwanie<'a, E> = dyn FnMut() -> Result<(), E> + 'a;
 
@@ -389,7 +389,7 @@ fn dzien_tygodnia(c: &impl Datelike) -> &'static str {
 }
 
 /// Pora względem dziś: „dziś 14:00”, „jutro 07:50”, dalej dzień tygodnia i data.
-pub fn kiedy(ts: f64, teraz: f64) -> String {
+pub(crate) fn kiedy(ts: f64, teraz: f64) -> String {
     if ts == 0.0 {
         return "nigdy".to_owned();
     }
@@ -525,7 +525,7 @@ fn parsuj_iso(tekst: &str) -> Option<f64> {
 }
 
 /// `datetime.fromisoformat(str(napis)).timestamp()`; zły zapis to `0.0` (jak `ValueError` w Pythonie).
-pub fn iso_timestamp(tekst: &str) -> f64 {
+pub(crate) fn iso_timestamp(tekst: &str) -> f64 {
     parsuj_iso(tekst).unwrap_or(0.0)
 }
 
@@ -795,7 +795,7 @@ fn znajdz<'a>(lista: &'a [WlasciwosciWpis], klucz: &str) -> Option<&'a [(String,
 }
 
 /// Zadania cron Hermesa ze wszystkich profili (`<dane>/profiles/*/cron/jobs.json`).
-pub fn rutyny_profili(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan> {
+pub(crate) fn rutyny_profili(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan> {
     let mut w = Vec::new();
     for (profil, plik) in lista_plikow_profili(&u.dane, &["cron", "jobs.json"]) {
         let dane = wczytaj_wartosc_json(&plik).unwrap_or(Value::Null);
@@ -870,7 +870,7 @@ pub fn rutyny_profili(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan> {
 }
 
 /// Zegary użytkownika z systemd (`~/.config/systemd/user`): opis jednostki, ostatni i następny bieg.
-pub fn zegary_systemu<E: BladModulu>(wolaj: &mut Wolaj<'_, E>, teraz: f64) -> Result<Vec<String>, E> {
+pub(crate) fn zegary_systemu<E: BladModulu>(wolaj: &mut Wolaj<'_, E>, teraz: f64) -> Result<Vec<String>, E> {
     let surowa = wolaj(&lista_argow(&[
         "systemctl",
         "--user",
@@ -1417,7 +1417,7 @@ pub fn czesc_porty<E: BladModulu>(wolaj: &mut Wolaj<'_, E>) -> Result<Vec<String
     }
 }
 
-pub fn katalog_polecen(u: &Uklad) -> PathBuf {
+pub(crate) fn katalog_polecen(u: &Uklad) -> PathBuf {
     zlacz(&u.jarvo_dane(), "polecenia")
 }
 

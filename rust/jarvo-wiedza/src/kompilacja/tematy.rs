@@ -26,9 +26,9 @@ use super::{AKTUALIZACJA, BladZapisu, Kompilacja, NOWY_TEMAT, SLOWA, SPRZECZNOSC
 /// Limit odpowiedzi modelu, gdy oddaje wpisy do tematów.
 pub(super) const TOKENY_TEMATOW: i64 = 8000;
 /// Próg tagu, od którego kod pyta model, czy to nowy temat: notatki, różne dni oraz rozmowy (orzeczenie liczy się jak rozmowa).
-pub const PROG_NOTATEK: usize = 6;
-pub const PROG_DNI: usize = 4;
-pub const PROG_ROZMOW: usize = 4;
+pub(crate) const PROG_NOTATEK: usize = 6;
+pub(crate) const PROG_DNI: usize = 4;
+pub(crate) const PROG_ROZMOW: usize = 4;
 /// Najwięcej tagów w jednym pytaniu i tematów, które powstają same w ciągu doby.
 const TAGOW_NA_RAZ: usize = 12;
 const NOWYCH_NA_DOBE: i64 = 2;

@@ -28,33 +28,33 @@ use jarvo_fundament::system;
 use jarvo_fundament::{sqlite, tekst};
 
 /// Wzór nazwy scope'a pracownika karty (jak `re.compile` w Pythonie).
-pub const WZOR_SCOPE: &str = r"hermes-worker-kanban-(t_[0-9a-f]+)-run-(\d+|missing)\.scope";
+pub(crate) const WZOR_SCOPE: &str = r"hermes-worker-kanban-(t_[0-9a-f]+)-run-(\d+|missing)\.scope";
 /// Sekundy po końcu przebiegu: agent kończy zapisy, Hermes zamyka sesję.
 pub const ZAPAS: f64 = 120.0;
 /// Statusy karty, po których scope bez numeru przebiegu (`run-missing`) można zatrzymać.
-pub const STANY_ZAMKNIETE: [&str; 2] = ["done", "archived"];
+pub(crate) const STANY_ZAMKNIETE: [&str; 2] = ["done", "archived"];
 /// Wzór numeru karty (jak `re.compile` w Pythonie).
-pub const KARTA: &str = r"t_[0-9a-f]{4,32}";
+pub(crate) const KARTA: &str = r"t_[0-9a-f]{4,32}";
 /// Plik odwołanych zadań względem katalogu danych, po elementach.
-pub const PLIK_ODWOLANYCH: [&str; 3] = ["jarvo", "state", "odwolane-zadania.json"];
+pub(crate) const PLIK_ODWOLANYCH: [&str; 3] = ["jarvo", "state", "odwolane-zadania.json"];
 /// Sekundy na SIGTERM przy odwołaniu, potem SIGKILL całego scope'a.
 pub const CZAS_NA_KONIEC: f64 = 4.0;
 /// Łączny czas czekania na zajętą bazę kanbana (jak `timeout=2` w Pythonie).
 const CZAS_NA_BAZE: Duration = Duration::from_secs(2);
 
 /// Źródło ścieżki `systemctl` (`_systemctl` w wiązaniu; testy podmieniają je na stałą ścieżkę).
-pub type Systemctl<'a, E> = dyn FnMut() -> Result<Option<OsString>, E> + 'a;
+pub(crate) type Systemctl<'a, E> = dyn FnMut() -> Result<Option<OsString>, E> + 'a;
 /// Bieżący czas epoch (`time.time`).
-pub type Czas<'a, E> = dyn FnMut() -> Result<f64, E> + 'a;
+pub(crate) type Czas<'a, E> = dyn FnMut() -> Result<f64, E> + 'a;
 /// Sen (`time.sleep`).
-pub type Spij<'a, E> = dyn FnMut(f64) -> Result<(), E> + 'a;
+pub(crate) type Spij<'a, E> = dyn FnMut(f64) -> Result<(), E> + 'a;
 /// Zegar w sekundach (`time.monotonic`).
-pub type Zegar<'a, E> = dyn FnMut() -> Result<f64, E> + 'a;
+pub(crate) type Zegar<'a, E> = dyn FnMut() -> Result<f64, E> + 'a;
 /// Sprawdzenie sygnału Pythona (`py.check_signals`): Ctrl+C daje `KeyboardInterrupt`.
-pub type Przerwanie<'a, E> = dyn FnMut() -> Result<(), E> + 'a;
+pub(crate) type Przerwanie<'a, E> = dyn FnMut() -> Result<(), E> + 'a;
 /// Czekanie z przerwaniem sygnałem: `None` sprawdza sygnał, `Some(sekundy)` śpi (w wiązaniu bez GIL) i sprawdza
 /// sygnał.
-pub type Czekanie<'a, E> = dyn FnMut(Option<f64>) -> Result<(), E> + 'a;
+pub(crate) type Czekanie<'a, E> = dyn FnMut(Option<f64>) -> Result<(), E> + 'a;
 
 /// Kod wyjścia i wyjście `subprocess.CompletedProcess` (to, czego używają `scope_kart` i `sprzataj`).
 #[derive(Debug, Clone, PartialEq)]
@@ -91,13 +91,13 @@ pub fn systemctl() -> Option<OsString> {
 }
 
 /// `kanban.db` tablicy domyślnej (korzeń danych) i tablic w `kanban/boards/<tablica>/`.
-pub fn bazy_kanbana(dane: &Path) -> Vec<PathBuf> {
+pub(crate) fn bazy_kanbana(dane: &Path) -> Vec<PathBuf> {
     let mut przerwanie = || Ok::<(), ()>(());
     bazy_kanbana_z_przerwaniem(dane, &mut przerwanie).unwrap_or_default()
 }
 
 /// Jak `bazy_kanbana`, z przerwaniem sprawdzanym między wpisami katalogu tablic.
-pub fn bazy_kanbana_z_przerwaniem<E>(dane: &Path, przerwanie: &mut Przerwanie<'_, E>) -> Result<Vec<PathBuf>, E> {
+pub(crate) fn bazy_kanbana_z_przerwaniem<E>(dane: &Path, przerwanie: &mut Przerwanie<'_, E>) -> Result<Vec<PathBuf>, E> {
     let dane = system::pathlib(dane.as_os_str());
     let mut bazy = Vec::new();
     let domyslna = zlacz(&dane, "kanban.db");
@@ -195,7 +195,7 @@ fn koniec_w_bazie<E>(
 }
 
 /// Czas końca przebiegu (epoch) albo None: przebieg trwa, karty nie ma albo bazy nie da się odczytać.
-pub fn koniec_przebiegu(bazy: &[PathBuf], karta: &str, przebieg: &str) -> Option<f64> {
+pub(crate) fn koniec_przebiegu(bazy: &[PathBuf], karta: &str, przebieg: &str) -> Option<f64> {
     let mut czekanie = |sekundy: Option<f64>| -> Result<(), ()> {
         if let Some(sekundy) = sekundy {
             std::thread::sleep(Duration::from_secs_f64(sekundy));
@@ -208,7 +208,7 @@ pub fn koniec_przebiegu(bazy: &[PathBuf], karta: &str, przebieg: &str) -> Option
 }
 
 /// Czas końca przebiegu z przerwaniem między bazami; na zajętą bazę czeka do 2 s odcinkami do 100 ms.
-pub fn koniec_przebiegu_z_przerwaniem<E>(
+pub(crate) fn koniec_przebiegu_z_przerwaniem<E>(
     bazy: &[PathBuf],
     karta: &str,
     przebieg: &str,
@@ -225,7 +225,7 @@ pub fn koniec_przebiegu_z_przerwaniem<E>(
 }
 
 /// Zadania odwołane przez właściciela: {numer: {"t": epoch, "powod": str}} (tylko wartości będące słownikami).
-pub fn odwolane(dane: &Path) -> Map<String, Value> {
+pub(crate) fn odwolane(dane: &Path) -> Map<String, Value> {
     let plik = sciezka_odwolanych(dane);
     let Ok(bajty) = fs::read(&plik) else {
         return Map::new();
@@ -290,7 +290,7 @@ fn dopasuj_scope(nazwa: &str) -> Option<(&str, &str)> {
 }
 
 /// Działające scope'y pracowników kart (nazwy jednostek). Gdy systemd nie odpowiada, to błąd, a nie pusta lista.
-pub fn scope_kart<E: From<Blad>, U: Uruchom<E>>(
+pub(crate) fn scope_kart<E: From<Blad>, U: Uruchom<E>>(
     systemctl: &mut Systemctl<'_, E>,
     uruchom: &mut U,
 ) -> Result<Vec<String>, E> {
@@ -341,7 +341,7 @@ fn lista_scope<E, U: Uruchom<E>>(systemctl: &mut Systemctl<'_, E>, uruchom: &mut
 }
 
 /// Działające scope'y pracowników jednego zadania.
-pub fn scope_karty<E: From<Blad>, U: Uruchom<E>>(
+pub(crate) fn scope_karty<E: From<Blad>, U: Uruchom<E>>(
     karta: &str,
     systemctl: &mut Systemctl<'_, E>,
     uruchom: &mut U,
@@ -444,7 +444,7 @@ where
 
 /// Jak `sprzataj`, z przerwaniem między kolejnymi zadaniami, bazami i wpisami katalogu tablic oraz czekaniem bez GIL
 /// na zajętą bazę (`czekanie`).
-pub fn sprzataj_z_przerwaniem<E, U: Uruchom<E>>(
+pub(crate) fn sprzataj_z_przerwaniem<E, U: Uruchom<E>>(
     dane: &Path,
     teraz: Option<f64>,
     zapas: f64,

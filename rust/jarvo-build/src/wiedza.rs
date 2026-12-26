@@ -72,7 +72,7 @@ fn rozszerzenie_skryptu(p: &Path) -> Option<String> {
         .filter(|e| SKRYPT_EXT.contains(&e.as_str()))
 }
 
-pub fn punkty_listy(tresc: &str) -> Vec<String> {
+pub(crate) fn punkty_listy(tresc: &str) -> Vec<String> {
     let mut punkty: Vec<String> = Vec::new();
     let mut otwarty = false;
     for ln in linie_pythona(tresc) {
@@ -95,7 +95,7 @@ pub fn punkty_listy(tresc: &str) -> Vec<String> {
         .collect()
 }
 
-pub fn ostatnie_zmiany(changelog: &Path) -> Wynik<(String, Vec<String>)> {
+pub(crate) fn ostatnie_zmiany(changelog: &Path) -> Wynik<(String, Vec<String>)> {
     if !changelog.is_file() {
         return Ok((String::new(), Vec::new()));
     }
@@ -125,7 +125,7 @@ pub fn ostatnie_zmiany(changelog: &Path) -> Wynik<(String, Vec<String>)> {
     Ok((String::new(), Vec::new()))
 }
 
-pub fn skrypty_skilla(katalog: &Path) -> Vec<String> {
+pub(crate) fn skrypty_skilla(katalog: &Path) -> Vec<String> {
     let d = katalog.join("scripts");
     if !d.is_dir() {
         return Vec::new();
@@ -152,7 +152,7 @@ fn polecenia_z_tekstu(tekst: &str) -> impl Iterator<Item = String> + '_ {
         .filter_map(|m| Some(m.get(1)?.as_str().replace('-', "_")))
 }
 
-pub fn opis_skilla(app: &Path, env: &Env, path: &Path) -> Wynik<Value> {
+pub(crate) fn opis_skilla(app: &Path, env: &Env, path: &Path) -> Wynik<Value> {
     let (fm, body) = fleet::read_skill(path)?;
     let meta = fm
         .get("metadata")
@@ -229,7 +229,7 @@ pub fn opis_skilla(app: &Path, env: &Env, path: &Path) -> Wynik<Value> {
     Ok(Value::Object(out))
 }
 
-pub fn serwery_mcp(config: &Path) -> Wynik<Vec<Value>> {
+pub(crate) fn serwery_mcp(config: &Path) -> Wynik<Vec<Value>> {
     let cfg = if config.is_file() {
         util::wczytaj_yaml(config)?
     } else {
@@ -265,7 +265,7 @@ pub fn serwery_mcp(config: &Path) -> Wynik<Vec<Value>> {
     Ok(out)
 }
 
-pub fn zmienne_srodowiska(agent_dir: &Path) -> Wynik<Vec<String>> {
+pub(crate) fn zmienne_srodowiska(agent_dir: &Path) -> Wynik<Vec<String>> {
     let dist_p = agent_dir.join("distribution.yaml");
     let dist = if dist_p.is_file() {
         util::wczytaj_yaml(&dist_p)?
@@ -302,7 +302,7 @@ pub fn zmienne_srodowiska(agent_dir: &Path) -> Wynik<Vec<String>> {
     Ok(out)
 }
 
-pub fn evale_agenta(agent: &Agent) -> Wynik<Vec<Value>> {
+pub(crate) fn evale_agenta(agent: &Agent) -> Wynik<Vec<Value>> {
     let plik = agent.evals_file();
     let dane = if plik.is_file() {
         util::wczytaj_yaml(&plik)?
@@ -327,7 +327,7 @@ pub fn evale_agenta(agent: &Agent) -> Wynik<Vec<Value>> {
     Ok(out)
 }
 
-pub fn narzedzia_agenta(agent_dir: &Path) -> Wynik<Vec<String>> {
+pub(crate) fn narzedzia_agenta(agent_dir: &Path) -> Wynik<Vec<String>> {
     let p = agent_dir.join("toolbox.yaml");
     let dane = if p.is_file() {
         util::wczytaj_yaml(&p)?
@@ -347,7 +347,7 @@ pub fn narzedzia_agenta(agent_dir: &Path) -> Wynik<Vec<String>> {
     Ok(out)
 }
 
-pub fn zrodla_zewnetrzne(app: &Path) -> Wynik<Vec<Value>> {
+pub(crate) fn zrodla_zewnetrzne(app: &Path) -> Wynik<Vec<Value>> {
     let dane = util::wczytaj_yaml(&app.join("vendor").join("zrodla.yaml"))?;
     let zrodla = dane
         .get("zrodla")
@@ -398,7 +398,7 @@ fn rodzic_posix(path: &str) -> String {
     }
 }
 
-pub fn repo_do_skarbca(app: &Path, env: &Env, fleet: &Fleet, out: &Path, dane: &Value) -> Wynik<i64> {
+pub(crate) fn repo_do_skarbca(app: &Path, env: &Env, fleet: &Fleet, out: &Path, dane: &Value) -> Wynik<i64> {
     if out.exists() {
         util::usun_drzewo(out).map_err(BladBudowy::Rdzen)?;
     }
@@ -481,7 +481,7 @@ pub fn repo_do_skarbca(app: &Path, env: &Env, fleet: &Fleet, out: &Path, dane: &
     Ok(pliki)
 }
 
-pub fn data_zmiany_w_repo(plik: &Path, env: &Env) -> String {
+pub(crate) fn data_zmiany_w_repo(plik: &Path, env: &Env) -> String {
     let rodzic = plik
         .parent()
         .map(|p| {
@@ -657,7 +657,7 @@ fn zapisz_w_skarbcu(out: &Path, nazwa: &str, tekst: &str) -> Wynik<()> {
     zapisz(&out.join(nazwa), &format!("{}\n", system::py_strip(tekst)))
 }
 
-pub fn tozsamosc_do_skarbca(env: &Env, fleet: &Fleet, out: &Path, uklad: &UkladBudowy, env_plik: &Env) -> Wynik<i64> {
+pub(crate) fn tozsamosc_do_skarbca(env: &Env, fleet: &Fleet, out: &Path, uklad: &UkladBudowy, env_plik: &Env) -> Wynik<i64> {
     if out.exists() {
         util::usun_drzewo(out).map_err(BladBudowy::Rdzen)?;
     }
@@ -675,7 +675,7 @@ pub fn tozsamosc_do_skarbca(env: &Env, fleet: &Fleet, out: &Path, uklad: &UkladB
     Ok(suma)
 }
 
-pub fn wiedza_fleet(app: &Path, env: &Env, fleet: &Fleet, profiles_out: &Path) -> Wynik<Value> {
+pub(crate) fn wiedza_fleet(app: &Path, env: &Env, fleet: &Fleet, profiles_out: &Path) -> Wynik<Value> {
     let mut skrypty_repo: BTreeSet<String> = BTreeSet::new();
     if let Ok(wpisy) = fs::read_dir(app.join("scripts")) {
         for w in wpisy.flatten() {
@@ -820,7 +820,7 @@ pub fn wiedza_fleet(app: &Path, env: &Env, fleet: &Fleet, profiles_out: &Path) -
     Ok(Value::Object(out))
 }
 
-pub fn build_wiedza_plugin(app: &Path, out: &Path, log: &mut dyn FnMut(&str) -> Result<(), Blad>) -> Wynik<PathBuf> {
+pub(crate) fn build_wiedza_plugin(app: &Path, out: &Path, log: &mut dyn FnMut(&str) -> Result<(), Blad>) -> Wynik<PathBuf> {
     if out.exists() {
         util::remove_tree(out, log)?;
     }

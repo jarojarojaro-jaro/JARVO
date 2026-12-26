@@ -1606,7 +1606,7 @@ fn cmd_ocena(sk: &Skarbiec, ix: &mut Indeks, o: &Opcje) -> Result<i32, Blad> {
 
 /// Wykonuje polecenie `wiedza.py` (`argv` bez nazwy programu). Zwraca kod wyjścia albo błąd
 /// nieobsłużony w oryginale; wyjście i błędy trafiają na stdout/stderr tak jak w Pythonie.
-pub fn uruchom(argv: &[String], hermes: &crate::Hermes<'_>) -> Result<i32, Blad> {
+pub(crate) fn uruchom(argv: &[String], hermes: &crate::Hermes<'_>) -> Result<i32, Blad> {
     let opcje = match parsuj_opcje(argv) {
         Ok(o) => o,
         Err(kod) => return Ok(kod),

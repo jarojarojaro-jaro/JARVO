@@ -4,9 +4,9 @@
 //! `Pc` i ZWJ (U+FE0F po emoji byłby częścią słowa), a nie bierze `No` (`²`, `½`, `①`). `wzor_py` zamienia te klasy na pythonowe.
 
 /// Zawartość klasy znaków równej pythonowemu `\w`.
-pub const SLOWO: &str = r"\p{L}\p{N}_";
+pub(crate) const SLOWO: &str = r"\p{L}\p{N}_";
 /// Granica słowa jak pythonowe `\b`, tylko dla `fancy_regex`.
-pub const GRANICA: &str = r"(?:(?<=[\p{L}\p{N}_])(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])(?=[\p{L}\p{N}_]))";
+pub(crate) const GRANICA: &str = r"(?:(?<=[\p{L}\p{N}_])(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])(?=[\p{L}\p{N}_]))";
 
 /// `\w`, `\W`, `\s` i `\S` jak w Pythonie. Fragmentów z `(?-u` nie zmienia. `\b` zostaje: gdy przy granicy może stać emoji,
 /// znak łączący albo `²`, użyj `wzor_py_granice` z `fancy_regex`.

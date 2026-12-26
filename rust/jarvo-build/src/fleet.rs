@@ -22,27 +22,27 @@ use crate::util::{
 };
 
 pub const NAKLADKA_ENV: &str = "JARVO_NAKLADKA";
-pub const AGENCI_ENV: &str = "JARVO_AGENCI";
-pub const NAKLADKA_WZORCE: &str = "wzorce.md";
-pub const WLASNY_SZABLON: &str = "shared/templates/agent-wlasny";
-pub const PATTERNS_FILE: &str = "skills/fleet/dispatch-playbook/references/patterns.md";
+pub(crate) const AGENCI_ENV: &str = "JARVO_AGENCI";
+pub(crate) const NAKLADKA_WZORCE: &str = "wzorce.md";
+pub(crate) const WLASNY_SZABLON: &str = "shared/templates/agent-wlasny";
+pub(crate) const PATTERNS_FILE: &str = "skills/fleet/dispatch-playbook/references/patterns.md";
 pub const PROTOCOL_MARKER: &str = "<!-- Jarvo:PROTOCOL -->";
 pub const ROSTER_MARKER: &str = "<!-- Jarvo:ROSTER -->";
 pub const MAPA_MARKER: &str = "<!-- Jarvo:MAPA -->";
 pub const MAPA_FILE: &str = "MAPA.md";
 pub const ZASADY_FILE: &str = "ZASADY.md";
-pub const KRYTYCZNE_FILE: &str = "KRYTYCZNE.md";
+pub(crate) const KRYTYCZNE_FILE: &str = "KRYTYCZNE.md";
 pub const ODDAJ_MARKER: &str = "<!-- Jarvo:ODDAJ -->";
-pub const WLASCICIEL_KLUCZ_ODMIANY: &str = "odmiana";
-pub const WLASCICIEL_DOMYSLNIE: [(&str, &str); 3] =
+pub(crate) const WLASCICIEL_KLUCZ_ODMIANY: &str = "odmiana";
+pub(crate) const WLASCICIEL_DOMYSLNIE: [(&str, &str); 3] =
     [("imie", "właściciel"), ("marka", ""), ("cel", "jego firma ma rosnąć")];
-pub const WLASCICIEL_ODMIANA: [(&str, &str); 4] = [
+pub(crate) const WLASCICIEL_ODMIANA: [(&str, &str); 4] = [
     ("d", "właściciela"),
     ("c", "właścicielowi"),
     ("n", "właścicielem"),
     ("ms", "właścicielu"),
 ];
-pub const ISO_KROJE: [&str; 3] = [
+pub(crate) const ISO_KROJE: [&str; 3] = [
     "jetbrains-mono-latin-wght-normal.woff2",
     "jetbrains-mono-latin-ext-wght-normal.woff2",
     "OFL-JetBrainsMono.txt",
@@ -69,7 +69,7 @@ static RE_DYSK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z]:").exp
 
 /// Układ instalacji używany przez build (pola `Uklad` z `jarvo skrypt build`, ścieżki zawsze z `/`).
 #[derive(Debug, Clone)]
-pub struct UkladBudowy {
+pub(crate) struct UkladBudowy {
     pub system: String,
     pub dane: String,
     pub repo: String,
@@ -100,7 +100,7 @@ impl Default for UkladBudowy {
 }
 
 impl UkladBudowy {
-    pub fn windows(&self) -> bool {
+    pub(crate) fn windows(&self) -> bool {
         self.system == "windows"
     }
 }
@@ -145,7 +145,7 @@ impl Agent {
         }
     }
 
-    pub fn korzen(&self) -> PathBuf {
+    pub(crate) fn korzen(&self) -> PathBuf {
         self.root.clone().unwrap_or_else(|| self.app.clone())
     }
 
@@ -352,7 +352,7 @@ impl Fleet {
             .to_owned()
     }
 
-    pub fn fallback(&self) -> Option<Value> {
+    pub(crate) fn fallback(&self) -> Option<Value> {
         let models = pole(&self.raw, "models")?;
         let fb = pole(models, "fallback")?.get(self.provider())?;
         let obj = fb.as_object()?;
@@ -437,7 +437,7 @@ impl Fleet {
         Ok(())
     }
 
-    pub fn apply_app_choice(&mut self, env: &mut Env, choice: Option<&Value>) -> bool {
+    pub(crate) fn apply_app_choice(&mut self, env: &mut Env, choice: Option<&Value>) -> bool {
         let Some(choice) = choice.and_then(Value::as_object) else {
             return false;
         };
@@ -515,7 +515,7 @@ impl Fleet {
             .ok_or_else(|| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, tier)))
     }
 
-    pub fn dostawcy(&self) -> Vec<(String, Map<String, Value>)> {
+    pub(crate) fn dostawcy(&self) -> Vec<(String, Map<String, Value>)> {
         pole(&self.raw, "models")
             .and_then(|m| pole(m, "dostawcy"))
             .and_then(Value::as_object)
@@ -527,7 +527,7 @@ impl Fleet {
             .unwrap_or_default()
     }
 
-    pub fn ustaw_dostepnych(&mut self, konfig: Option<&Path>) -> HashSet<String> {
+    pub(crate) fn ustaw_dostepnych(&mut self, konfig: Option<&Path>) -> HashSet<String> {
         let mut dostepni = HashSet::new();
         for (n, d) in self.dostawcy() {
             let plik = d.get("plik_klucza").filter(|v| prawda(v));
@@ -542,7 +542,7 @@ impl Fleet {
         dostepni
     }
 
-    pub fn providers_hermesa(&self) -> Map<String, Value> {
+    pub(crate) fn providers_hermesa(&self) -> Map<String, Value> {
         let mut out = Map::new();
         for (n, d) in self.dostawcy() {
             if !self.dostepni.contains(&n) {
@@ -561,7 +561,7 @@ impl Fleet {
         out
     }
 
-    pub fn wlasny_aktywny(&self, agent: &Agent) -> bool {
+    pub(crate) fn wlasny_aktywny(&self, agent: &Agent) -> bool {
         if agent.model_wlasny.is_empty() {
             return false;
         }
@@ -572,7 +572,7 @@ impl Fleet {
             .is_some_and(|p| self.dostepni.contains(&p))
     }
 
-    pub fn model_agenta(&self, agent: &Agent) -> Wynik<(String, String)> {
+    pub(crate) fn model_agenta(&self, agent: &Agent) -> Wynik<(String, String)> {
         if self.wlasny_aktywny(agent) {
             let dostawca = agent.model_wlasny.get("provider").map(jako_tekst).unwrap_or_default();
             let model = agent.model_wlasny.get("default").map(jako_tekst).unwrap_or_default();
@@ -581,7 +581,7 @@ impl Fleet {
         Ok((self.provider(), self.model_for(&agent.model_tier)?))
     }
 
-    pub fn zapasowe(&self, agent: &Agent) -> Wynik<Vec<Value>> {
+    pub(crate) fn zapasowe(&self, agent: &Agent) -> Wynik<Vec<Value>> {
         let mut out: Vec<Value> = Vec::new();
         if self.wlasny_aktywny(agent) {
             let mut m = Map::new();
@@ -1079,7 +1079,7 @@ pub fn read_skill(path: &Path) -> Wynik<(Map<String, Value>, String)> {
 }
 
 /// `skill_names(root)`: nazwa z frontmattera (albo katalog) → ścieżka SKILL.md.
-pub fn skill_names(root: &Path) -> Wynik<Vec<(String, PathBuf)>> {
+pub(crate) fn skill_names(root: &Path) -> Wynik<Vec<(String, PathBuf)>> {
     let mut out: Vec<(String, PathBuf)> = Vec::new();
     for path in iter_skill_files(root) {
         let (fm, _) = read_skill(&path)?;
@@ -1135,7 +1135,7 @@ pub fn protocol_for(tekst: &str, orchestrator: bool) -> String {
 }
 
 /// `kopiuj_kroje_izometrii(scripts)`: krój figur obok `jarvo skrypt iso`.
-pub fn kopiuj_kroje_izometrii(app: &Path, scripts: &Path) -> Wynik<()> {
+pub(crate) fn kopiuj_kroje_izometrii(app: &Path, scripts: &Path) -> Wynik<()> {
     let kroje = zlacz(scripts, "kroje");
     fs::create_dir_all(&kroje).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &kroje)))?;
     for name in ISO_KROJE {
@@ -1202,7 +1202,7 @@ fn calibration_block(app: &Path, model_id: &str, orchestrator: bool) -> Wynik<St
 }
 
 /// `fleetlib.render_roster_summary(fleet)`.
-pub fn render_roster_summary(fleet: &Fleet) -> String {
+pub(crate) fn render_roster_summary(fleet: &Fleet) -> String {
     let mut linie = Vec::new();
     for a in fleet.aktywni() {
         if a.name == fleet.orchestrator() {
@@ -1272,7 +1272,7 @@ pub fn mapa_zrodla(fleet: &Fleet, agent: &str) -> Wynik<(String, String)> {
 }
 
 /// `fleetlib.zadania_cron_floty(fleet)`: rutyny aktywnych agentów z ich `cron/jobs.yaml`.
-pub fn zadania_cron_floty(fleet: &Fleet) -> Wynik<Vec<Map<String, Value>>> {
+pub(crate) fn zadania_cron_floty(fleet: &Fleet) -> Wynik<Vec<Map<String, Value>>> {
     let mut out = Vec::new();
     for a in fleet.aktywni() {
         let plik = zlacz_wiele(&a.dir(), &["cron", "jobs.yaml"]);
@@ -1313,7 +1313,7 @@ pub fn zadania_cron_floty(fleet: &Fleet) -> Wynik<Vec<Map<String, Value>>> {
 }
 
 /// `fleetlib.sciezki_mapy(tokeny, agent)`.
-pub fn sciezki_mapy(tokeny: &[(String, String)], agent: &str) -> Vec<(String, String)> {
+pub(crate) fn sciezki_mapy(tokeny: &[(String, String)], agent: &str) -> Vec<(String, String)> {
     let tok = |k: &str| -> String {
         tokeny
             .iter()
@@ -1335,7 +1335,7 @@ pub fn sciezki_mapy(tokeny: &[(String, String)], agent: &str) -> Vec<(String, St
 }
 
 /// `fleetlib.rdzen_mapy(fleet, sciezki, agent)`.
-pub fn rdzen_mapy(fleet: &Fleet, sciezki: &[(String, String)], agent: &str) -> Wynik<String> {
+pub(crate) fn rdzen_mapy(fleet: &Fleet, sciezki: &[(String, String)], agent: &str) -> Wynik<String> {
     let nazwa = if agent.is_empty() {
         fleet.orchestrator()
     } else {
@@ -1433,7 +1433,7 @@ pub fn soul_zrodlo(katalog: &Path) -> Wynik<String> {
 }
 
 /// `fleetlib.wydziel_koniec(soul)`: (SOUL bez zamykającego `<critical>`, ten blok).
-pub fn wydziel_koniec(soul: &str) -> (String, String) {
+pub(crate) fn wydziel_koniec(soul: &str) -> (String, String) {
     let tekst = soul.trim_end_matches(system::py_isspace);
     if !tekst.ends_with("</critical>") || tekst.matches("<critical>").count() < 2 {
         return (soul.to_owned(), String::new());
@@ -1446,7 +1446,7 @@ pub fn wydziel_koniec(soul: &str) -> (String, String) {
 }
 
 /// `fleetlib.render_handoff_table(fleet, agent)`.
-pub fn render_handoff_table(fleet: &Fleet, agent: &Agent) -> String {
+pub(crate) fn render_handoff_table(fleet: &Fleet, agent: &Agent) -> String {
     let mut rows = vec!["| Sygnał | Właściwy agent |".to_owned(), "|---|---|".to_owned()];
     for a in fleet.aktywni() {
         if a.name == agent.name || a.name == fleet.orchestrator() || a.kind != "specialist" {
@@ -1482,7 +1482,7 @@ pub fn w_repo_albo_nakladce(app: &Path, env: &Env, rel: &str) -> Wynik<PathBuf> 
 }
 
 /// `fleetlib.sciezka_w_repo(path)`: ścieżka względem repo albo nakładki z `/`.
-pub fn sciezka_w_repo(app: &Path, env: &Env, path: &Path) -> Wynik<String> {
+pub(crate) fn sciezka_w_repo(app: &Path, env: &Env, path: &Path) -> Wynik<String> {
     let pelna = sciezka_resolve(path)?;
     let app_res = sciezka_resolve(app)?;
     if let Some(rel) = util::wzgledna_posix(&pelna, &app_res) {
@@ -1498,7 +1498,7 @@ pub fn sciezka_w_repo(app: &Path, env: &Env, path: &Path) -> Wynik<String> {
 }
 
 /// `jarvo skrypt build: sciezki_floty(fleet, u)`: tokeny ścieżek w kolejności kontraktu E4.
-pub fn sciezki_floty(fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<(String, String)>> {
+pub(crate) fn sciezki_floty(fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<(String, String)>> {
     const KATALOGI: [(&str, &str, &str); 5] = [
         ("JARVO_DIR", "jarvo_dir", "jarvo"),
         ("KNOWLEDGE_DIR", "knowledge_dir", "jarvo/knowledge"),
@@ -1539,7 +1539,7 @@ pub fn sciezki_floty(fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<(String, Strin
 }
 
 /// `jarvo skrypt build: render_tokens(text, tokens)`.
-pub fn render_tokens(tekst: &str, tokeny: &[(String, String)]) -> String {
+pub(crate) fn render_tokens(tekst: &str, tokeny: &[(String, String)]) -> String {
     let mut out = tekst.to_owned();
     for (k, v) in tokeny {
         out = out.replace(&format!("@@{k}@@"), v);
@@ -1548,7 +1548,7 @@ pub fn render_tokens(tekst: &str, tokeny: &[(String, String)]) -> String {
 }
 
 /// `jarvo skrypt build: base_tokens(fleet, agent, runtime_build_dir, env, uklad)`.
-pub fn base_tokens(
+pub(crate) fn base_tokens(
     fleet: &Fleet,
     agent: &Agent,
     runtime_build_dir: &str,
@@ -1593,7 +1593,7 @@ pub fn base_tokens(
 }
 
 /// `jarvo skrypt build: domyslny_uklad_budowy(runtime_build_dir)` (bez argumentów CLI).
-pub fn domyslny_uklad_budowy(fleet: &Fleet, runtime_build_dir: &str) -> UkladBudowy {
+pub(crate) fn domyslny_uklad_budowy(fleet: &Fleet, runtime_build_dir: &str) -> UkladBudowy {
     let baza = {
         let b = runtime_build_dir.trim_end_matches('/');
         if b.is_empty() { "." } else { b }
@@ -1618,7 +1618,7 @@ pub fn domyslny_uklad_budowy(fleet: &Fleet, runtime_build_dir: &str) -> UkladBud
 }
 
 /// `system_tego_komputera()`: windows, macos albo linux.
-pub fn system_tego_komputera() -> &'static str {
+pub(crate) fn system_tego_komputera() -> &'static str {
     if cfg!(windows) {
         "windows"
     } else if cfg!(target_os = "macos") {
@@ -1629,22 +1629,22 @@ pub fn system_tego_komputera() -> &'static str {
 }
 
 /// `jarvo skrypt build: program(u, nazwa)`: program floty w cudzysłowie, z klamrami podwojonymi.
-pub fn program(u: &UkladBudowy, nazwa: &str) -> String {
+pub(crate) fn program(u: &UkladBudowy, nazwa: &str) -> String {
     let exe = if u.system == "windows" { ".exe" } else { "" };
     let sciezka = format!("{}/{nazwa}{exe}", u.bin);
     format!("\"{}\"", sciezka.replace('{', "{{").replace('}', "}}"))
 }
 
-pub const STT_ARGUMENTY: &str = "{input_path} --output-dir {output_dir} --language {language}";
-pub const PROGRAMY_FLOTY: [&str; 2] = ["jarvo-tts", "jarvo-stt"];
+pub(crate) const STT_ARGUMENTY: &str = "{input_path} --output-dir {output_dir} --language {language}";
+pub(crate) const PROGRAMY_FLOTY: [&str; 2] = ["jarvo-tts", "jarvo-stt"];
 
 /// `jarvo skrypt build: polecenie_stt(u)`.
-pub fn polecenie_stt(u: &UkladBudowy) -> String {
+pub(crate) fn polecenie_stt(u: &UkladBudowy) -> String {
     format!("{} {STT_ARGUMENTY}", program(u, "jarvo-stt"))
 }
 
 /// `jarvo skrypt build: polecenie_programu(polecenie, u)`.
-pub fn polecenie_programu(polecenie: &str, u: &UkladBudowy) -> String {
+pub(crate) fn polecenie_programu(polecenie: &str, u: &UkladBudowy) -> String {
     let (pierwsze, reszta) = polecenie.trim().split_once(' ').unwrap_or((polecenie.trim(), ""));
     if !PROGRAMY_FLOTY.contains(&pierwsze) {
         return polecenie.to_owned();
@@ -1653,7 +1653,7 @@ pub fn polecenie_programu(polecenie: &str, u: &UkladBudowy) -> String {
 }
 
 /// `jarvo skrypt build: pisownie(sciezka, u)`.
-pub fn pisownie(sciezka: &str, u: &UkladBudowy) -> Vec<String> {
+pub(crate) fn pisownie(sciezka: &str, u: &UkladBudowy) -> Vec<String> {
     let mut out = vec![sciezka.to_owned()];
     if u.system == "windows" {
         out.push(sciezka.replace('/', "\\"));
@@ -1703,7 +1703,7 @@ fn glob_liter(tekst: &str) -> String {
 }
 
 /// `jarvo skrypt build: zakazy(deny, fleet, u)`: approvals.deny w układzie.
-pub fn zakazy(deny: &[String], fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<String>> {
+pub(crate) fn zakazy(deny: &[String], fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<String>> {
     let tokeny = sciezki_floty(fleet, u)?;
     let re_token = Regex::new(r"@@(DATA_DIR|JARVO_DIR|KNOWLEDGE_DIR|MISSIONS_DIR|WORKSPACES_DIR|INBOX_DIR)@@")
         .expect("wzorzec tokenu zakazu");
@@ -1771,7 +1771,7 @@ pub fn zakazy(deny: &[String], fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<Stri
 }
 
 /// `jarvo skrypt build: ustaw_glos(cfg, u)`.
-pub fn ustaw_glos(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
+pub(crate) fn ustaw_glos(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
     if let Some(Value::Object(tts)) = cfg.get_mut("tts")
         && let Some(Value::Object(providers)) = tts.get_mut("providers")
     {
@@ -1787,7 +1787,7 @@ pub fn ustaw_glos(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
 }
 
 /// `jarvo skrypt build: ustaw_bezpieczenstwo(cfg)`.
-pub fn ustaw_bezpieczenstwo(cfg: &mut Map<String, Value>) {
+pub(crate) fn ustaw_bezpieczenstwo(cfg: &mut Map<String, Value>) {
     fn sekcja<'a>(cfg: &'a mut Map<String, Value>, klucz: &str) -> &'a mut Map<String, Value> {
         if !matches!(cfg.get(klucz), Some(Value::Object(_))) {
             cfg.insert(klucz.to_owned(), Value::Object(Map::new()));
@@ -1805,7 +1805,7 @@ pub fn ustaw_bezpieczenstwo(cfg: &mut Map<String, Value>) {
 }
 
 /// `jarvo skrypt build: ustaw_mcp(cfg, u)`.
-pub fn ustaw_mcp(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
+pub(crate) fn ustaw_mcp(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
     let Some(Value::Object(serwery)) = cfg.get_mut("mcp_servers") else {
         return;
     };
@@ -1847,7 +1847,7 @@ pub fn ustaw_mcp(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
 }
 
 /// `jarvo skrypt build: ustaw_natywnie(cfg, fleet, u, czat, agent)`.
-pub fn ustaw_natywnie(cfg: &mut Map<String, Value>, _fleet: &Fleet, u: &UkladBudowy, czat: bool, agent: &str) {
+pub(crate) fn ustaw_natywnie(cfg: &mut Map<String, Value>, _fleet: &Fleet, u: &UkladBudowy, czat: bool, agent: &str) {
     if let Some(Value::Object(browser)) = cfg.get_mut("browser") {
         browser.remove("backend");
         if browser.get("engine").map(jako_tekst).as_deref() == Some("lightpanda") {
@@ -1875,7 +1875,7 @@ pub fn ustaw_natywnie(cfg: &mut Map<String, Value>, _fleet: &Fleet, u: &UkladBud
 }
 
 /// Pomocnicze: `Uklad` z rdzenia z otoczenia (do domyślnego `--dane`).
-pub fn uklad_rdzenia(env: &Env) -> Result<jarvo_fundament::sciezki::Uklad, Blad> {
+pub(crate) fn uklad_rdzenia(env: &Env) -> Result<jarvo_fundament::sciezki::Uklad, Blad> {
     let mut mapa: HashMap<String, std::ffi::OsString> = HashMap::new();
     for (k, v) in env.pary() {
         mapa.insert(k.clone(), std::ffi::OsString::from(v));

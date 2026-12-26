@@ -361,7 +361,7 @@ impl rdzen::Zaleznosci<Blad> for ZaleznosciNatywne {
 }
 
 /// Uruchamia `jarvo skrypt wydanie` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
     // Ctrl+C i SIGTERM przerywają polecenie w toku przez `przerwanie`, a nie program: `store.config.json` wraca do
     // postaci bez hasła konta demo, zanim program się skończy

@@ -25,9 +25,9 @@ use crate::yaml;
 
 pub const WAGI: [(&str, i32); 4] = [("low", 0), ("medium", 1), ("high", 2), ("critical", 3)];
 pub const BLOKUJE: i32 = 2;
-pub const MAX_PLIK: u64 = 2 * 1024 * 1024;
-pub const SKANER_WERSJA: &str = "jarvo-skan-2";
-pub const ZAUFANE_TYPY: [&str; 1] = ["hermes-tree"];
+pub(crate) const MAX_PLIK: u64 = 2 * 1024 * 1024;
+pub(crate) const SKANER_WERSJA: &str = "jarvo-skan-2";
+pub(crate) const ZAUFANE_TYPY: [&str; 1] = ["hermes-tree"];
 
 /// Jedno ustalenie skanu (`skan_skilli.Ustalenie`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -812,7 +812,7 @@ pub fn skanuj(env: &Env, katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec
 }
 
 /// `skan_skilli.wczytaj_wyjatki(path)`.
-pub fn wczytaj_wyjatki(app: &Path) -> Wynik<Vec<Value>> {
+pub(crate) fn wczytaj_wyjatki(app: &Path) -> Wynik<Vec<Value>> {
     let path = app.join("vendor").join("skan-wyjatki.yaml");
     if !path.exists() {
         return Ok(Vec::new());
@@ -847,7 +847,7 @@ fn pasuje(w: &Value, zrodlo: &str, rev: &str, sciezka: &str, u: &Ustalenie) -> b
 }
 
 /// `skan_skilli.ocen(ustalenia, zrodlo, rev, sciezka, wyjatki)`.
-pub fn ocen(
+pub(crate) fn ocen(
     ustalenia: &[Ustalenie],
     zrodlo: &str,
     rev: &str,
@@ -904,7 +904,7 @@ fn odcisk(katalog: &Path, hermes_src: Option<&Path>) -> Wynik<String> {
 
 /// `skan_skilli.Straznik`: skan każdego skilla zewnętrznego w buildzie.
 #[derive(Debug)]
-pub struct Straznik<'a> {
+pub(crate) struct Straznik<'a> {
     env: &'a Env,
     hermes_src: Option<PathBuf>,
     cache_dir: Option<PathBuf>,
@@ -917,7 +917,7 @@ pub struct Straznik<'a> {
 }
 
 impl<'a> Straznik<'a> {
-    pub fn nowy(
+    pub(crate) fn nowy(
         env: &'a Env,
         app: &Path,
         hermes_src: Option<&Path>,
@@ -964,7 +964,7 @@ impl<'a> Straznik<'a> {
         Ok(wynik)
     }
 
-    pub fn sprawdz(
+    pub(crate) fn sprawdz(
         &mut self,
         katalog: &Path,
         agent: &str,
@@ -999,7 +999,7 @@ impl<'a> Straznik<'a> {
         Ok(())
     }
 
-    pub fn nieuzyte(&self) -> Vec<String> {
+    pub(crate) fn nieuzyte(&self) -> Vec<String> {
         let mut out = Vec::new();
         for (i, w) in self.wyjatki.iter().enumerate() {
             let zrodlo = pole(w, "zrodlo").map(jako_tekst).unwrap_or_else(|| "None".to_owned());
@@ -1023,7 +1023,7 @@ impl<'a> Straznik<'a> {
         out
     }
 
-    pub fn raport(&self) -> Value {
+    pub(crate) fn raport(&self) -> Value {
         let mut m = Map::new();
         m.insert("skaner".to_owned(), Value::String(SKANER_WERSJA.to_owned()));
         m.insert(
@@ -1045,7 +1045,7 @@ impl<'a> Straznik<'a> {
         Value::Object(m)
     }
 
-    pub fn blad(&self) -> Option<String> {
+    pub(crate) fn blad(&self) -> Option<String> {
         if self.blokujace.is_empty() {
             return None;
         }

@@ -34,38 +34,38 @@ use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
 
 pub const PROFIL: &str = "jarvo";
-pub const RUTYNY: [&str; 4] = [
+pub(crate) const RUTYNY: [&str; 4] = [
     "jarvo-patrol",
     "jarvo-daily-brief",
     "jarvo-weekly-review",
     "jarvo-knowledge-freshness",
 ];
 pub const POWOD_MOZGU: &str = "mózg podłączony";
-pub const SKRYPT_MOZGU: &str = "import importlib.util, json, sys\n\
+pub(crate) const SKRYPT_MOZGU: &str = "import importlib.util, json, sys\n\
 s = importlib.util.spec_from_file_location('jarvo_hq_aplikacja', sys.argv[1])\n\
 m = importlib.util.module_from_spec(s)\n\
 s.loader.exec_module(m)\n\
 print(json.dumps(m.stan_modelu(sys.argv[2])))\n";
-pub const WZOR_ID_RUTYNY: &str = r#"^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#;
-pub const WZOR_SEKRETU_W_TEKSCIE: &str = r"\d{5,16}:[A-Za-z0-9_-]{30,64}";
-pub const KOMPILACJA_STARA_S: i64 = 26 * 3600;
-pub const SCIEZKA_KORZENIA_MAKS: usize = 100;
-pub const CZAS_HERMESA: f64 = 120.0;
+pub(crate) const WZOR_ID_RUTYNY: &str = r#"^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#;
+pub(crate) const WZOR_SEKRETU_W_TEKSCIE: &str = r"\d{5,16}:[A-Za-z0-9_-]{30,64}";
+pub(crate) const KOMPILACJA_STARA_S: i64 = 26 * 3600;
+pub(crate) const SCIEZKA_KORZENIA_MAKS: usize = 100;
+pub(crate) const CZAS_HERMESA: f64 = 120.0;
 
 /// Wywołanie programu zwracające samo stdout.
-pub type UruchomProsty<'a, E> = dyn Fn(&[String]) -> Result<String, E> + 'a;
+pub(crate) type UruchomProsty<'a, E> = dyn Fn(&[String]) -> Result<String, E> + 'a;
 /// Wywołanie programu zwracające kod wyjścia.
-pub type UruchomKod<'a, E> = dyn Fn(&[String], &Value, Option<&Path>) -> Result<i32, E> + 'a;
+pub(crate) type UruchomKod<'a, E> = dyn Fn(&[String], &Value, Option<&Path>) -> Result<i32, E> + 'a;
 /// Wywołanie programu zwracające pełny wynik.
-pub type UruchomWynik<'a, E> = dyn Fn(&[String], &Value, Option<&Path>) -> Result<Wynik, E> + Sync + 'a;
+pub(crate) type UruchomWynik<'a, E> = dyn Fn(&[String], &Value, Option<&Path>) -> Result<Wynik, E> + Sync + 'a;
 /// Odczyt wartości z rejestru długich ścieżek.
-pub type RejestrDlugi<'a, E> = dyn Fn() -> Result<Option<i64>, E> + 'a;
+pub(crate) type RejestrDlugi<'a, E> = dyn Fn() -> Result<Option<i64>, E> + 'a;
 /// Sprawdzenie przerwania (sygnał użytkownika).
-pub type Przerwanie<'a, E> = dyn Fn() -> Result<(), E> + Sync + 'a;
+pub(crate) type Przerwanie<'a, E> = dyn Fn() -> Result<(), E> + Sync + 'a;
 
 /// Zmiana stanu rutyn zlecona przez `jarvo rutyny on|off`.
 #[derive(Debug, Clone, Copy)]
-pub struct ZmianaRutyn<'a> {
+pub(crate) struct ZmianaRutyn<'a> {
     pub wlacz: bool,
     pub powod: &'a str,
     pub reczne: bool,
@@ -254,7 +254,7 @@ pub trait Operacje<E: BladOperacji> {
 }
 
 /// Wspólny wynik sprawdzenia: nazwa, stan (ok|uwaga|blad), opis i rada.
-pub fn wynik(nazwa: &str, stan: &str, opis: impl Into<String>, rada: impl Into<String>) -> Value {
+pub(crate) fn wynik(nazwa: &str, stan: &str, opis: impl Into<String>, rada: impl Into<String>) -> Value {
     let mut m = Map::new();
     m.insert("nazwa".into(), Value::String(nazwa.to_owned()));
     m.insert("stan".into(), Value::String(stan.to_owned()));
@@ -347,7 +347,7 @@ pub fn stan_skarbca(u: &Uklad) -> PathBuf {
     zlacz(&u.jarvo_dane(), "state")
 }
 
-pub fn konfig(u: &Uklad) -> PathBuf {
+pub(crate) fn konfig(u: &Uklad) -> PathBuf {
     zlacz(&u.jarvo_dane(), "konfig")
 }
 
@@ -355,7 +355,7 @@ pub fn profil(u: &Uklad) -> PathBuf {
     zlacz_wiele(&u.dane, &["profiles", PROFIL])
 }
 
-pub fn instalator_rada() -> &'static str {
+pub(crate) fn instalator_rada() -> &'static str {
     "Zainstaluj Jarvo jednym poleceniem (README, „Instalacja”); w kopii repo: python3 jarvo/start.py instaluj. Inny katalog: ustaw JARVO_ROOT."
 }
 
@@ -368,7 +368,7 @@ pub fn checkout(u: &Uklad) -> Option<PathBuf> {
     }
 }
 
-pub fn python_hermesa<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Option<PathBuf>, E> {
+pub(crate) fn python_hermesa<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Option<PathBuf>, E> {
     let Some(c) = checkout(u) else {
         return Ok(None);
     };
@@ -397,7 +397,7 @@ pub fn srodowisko_z_modelem(u: &Uklad, env: &Value) -> Result<Value, Blad> {
     Ok(e)
 }
 
-pub fn archiwizuj_briefy<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
+pub(crate) fn archiwizuj_briefy<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
     let plik = zlacz_wiele(&profil(u), &["scripts", "briefy.py"]);
     if !(plik.is_file() && skarbiec(u).is_dir()) {
         return Ok(Vec::new());
@@ -414,7 +414,7 @@ pub fn archiwizuj_briefy<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O)
     op.synchronizuj_briefy(&plik, &znacznik, &skarbiec(u), &output)
 }
 
-pub fn szkice(u: &Uklad) -> usize {
+pub(crate) fn szkice(u: &Uklad) -> usize {
     let kat = zlacz(&skarbiec(u), "skrzynka");
     let Ok(wpisy) = fs::read_dir(&kat) else {
         return 0;
@@ -425,13 +425,13 @@ pub fn szkice(u: &Uklad) -> usize {
         .count()
 }
 
-pub fn zainstalowane(u: &Uklad) -> bool {
+pub(crate) fn zainstalowane(u: &Uklad) -> bool {
     jarvo_logika_instalacji::srodowisko::biezace(u)
         .get("app")
         .is_some_and(prawdziwa)
 }
 
-pub fn brak_instalacji<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<i32, E> {
+pub(crate) fn brak_instalacji<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<i32, E> {
     op.wypisz(
         &format!(
             "Jarvo nie jest zainstalowane w {}.\n{}",
@@ -444,7 +444,7 @@ pub fn brak_instalacji<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -
     Ok(1)
 }
 
-pub fn proces_z_modelem<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn proces_z_modelem<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     env: &Value,
     zadanie: &str,
@@ -469,7 +469,7 @@ pub fn proces_z_modelem<E: BladOperacji, O: Operacje<E>>(
     Ok((argv, e, cwd))
 }
 
-pub fn polecenie_kompilacji<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn polecenie_kompilacji<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     env: &Value,
     argumenty: &[String],
@@ -480,7 +480,7 @@ pub fn polecenie_kompilacji<E: BladOperacji, O: Operacje<E>>(
     proces_z_modelem(u, env, "kompilacja", &wszystkie, op)
 }
 
-pub fn pora_kompilacji<E: BladOperacji, O: Operacje<E>>(u: &Uklad, teraz: Option<f64>, op: &mut O) -> Result<bool, E> {
+pub(crate) fn pora_kompilacji<E: BladOperacji, O: Operacje<E>>(u: &Uklad, teraz: Option<f64>, op: &mut O) -> Result<bool, E> {
     if !(skarbiec(u).is_dir() && profil(u).is_dir() && zainstalowane(u) && python_hermesa(u, op)?.is_some()) {
         return Ok(false);
     }
@@ -549,7 +549,7 @@ fn command_z_env(argv: &[String], env: &Value, cwd: Option<&Path>) -> Result<Com
     Ok(cmd)
 }
 
-pub fn uruchom_na_pierwszym_planie<E: BladOperacji>(
+pub(crate) fn uruchom_na_pierwszym_planie<E: BladOperacji>(
     argv: &[String],
     env: &Value,
     cwd: Option<&Path>,
@@ -1255,7 +1255,7 @@ fn czas_lokalny_z_epoch(sek: i64) -> CzasLokalny {
     czas_z_sekund_utc(sek)
 }
 
-pub fn kiedy(t: f64) -> String {
+pub(crate) fn kiedy(t: f64) -> String {
     if t == 0.0 {
         return "nigdy".to_owned();
     }
@@ -1523,7 +1523,7 @@ pub fn polecenie_wiedza_doctor<E: BladOperacji, O: Operacje<E>>(
     Ok(if ma_blad { 1 } else { 0 })
 }
 
-pub fn synchronizowany(p: &Path, env: &Value) -> Result<Option<String>, Blad> {
+pub(crate) fn synchronizowany(p: &Path, env: &Value) -> Result<Option<String>, Blad> {
     let tekst = tekst_sciezki(p).replace('\\', "/").to_lowercase();
     for zmienna in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
         let katalog = match pobierz(env, zmienna)? {
@@ -1555,7 +1555,7 @@ pub fn synchronizowany(p: &Path, env: &Value) -> Result<Option<String>, Blad> {
 }
 
 #[cfg(windows)]
-pub fn dysk_sieciowy(p: &Path) -> bool {
+pub(crate) fn dysk_sieciowy(p: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
     let s = tekst_sciezki(p);
@@ -1579,7 +1579,7 @@ pub fn dysk_sieciowy(p: &Path) -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn dysk_sieciowy(_p: &Path) -> bool {
+pub(crate) fn dysk_sieciowy(_p: &Path) -> bool {
     false
 }
 
@@ -1615,7 +1615,7 @@ fn liczba_notatek(k: &Path) -> usize {
     out
 }
 
-pub fn sprawdz_skarbiec(u: &Uklad, env: &Value) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_skarbiec(u: &Uklad, env: &Value) -> Result<Value, Blad> {
     let k = skarbiec(u);
     if !k.is_dir() {
         return Ok(wynik(
@@ -1658,7 +1658,7 @@ pub fn sprawdz_skarbiec(u: &Uklad, env: &Value) -> Result<Value, Blad> {
     ))
 }
 
-pub fn sprawdz_fts5_hermesa<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn sprawdz_fts5_hermesa<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     op: &mut O,
     uruchom: Option<&UruchomProsty<'_, E>>,
@@ -1720,7 +1720,7 @@ pub fn sprawdz_fts5_hermesa<E: BladOperacji, O: Operacje<E>>(
     }
 }
 
-pub fn git_skarbca<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn git_skarbca<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     ot: &O::Otoczenie,
     op: &mut O,
@@ -1753,7 +1753,7 @@ pub fn git_skarbca<E: BladOperacji, O: Operacje<E>>(
     Ok(None)
 }
 
-pub fn sprawdz_git_skarbca<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn sprawdz_git_skarbca<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     ot: &O::Otoczenie,
     op: &mut O,
@@ -1784,7 +1784,7 @@ pub fn sprawdz_git_skarbca<E: BladOperacji, O: Operacje<E>>(
     ))
 }
 
-pub fn long_paths<E: BladOperacji>(rejestr: Option<&RejestrDlugi<'_, E>>) -> Result<Option<i64>, E> {
+pub(crate) fn long_paths<E: BladOperacji>(rejestr: Option<&RejestrDlugi<'_, E>>) -> Result<Option<i64>, E> {
     if let Some(f) = rejestr {
         return f();
     }
@@ -1827,7 +1827,7 @@ fn czytaj_long_paths_windows() -> Option<i64> {
     None
 }
 
-pub fn najdluzsza_sciezka(k: &Path) -> usize {
+pub(crate) fn najdluzsza_sciezka(k: &Path) -> usize {
     fn zbierz(katalog: &Path, dl: &mut usize) {
         let Ok(wpisy) = fs::read_dir(katalog) else {
             return;
@@ -1863,7 +1863,7 @@ pub fn najdluzsza_sciezka(k: &Path) -> usize {
     dl
 }
 
-pub fn sprawdz_dlugie_sciezki<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn sprawdz_dlugie_sciezki<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     rejestr: Option<&RejestrDlugi<'_, E>>,
     op: &mut O,
@@ -1903,7 +1903,7 @@ pub fn sprawdz_dlugie_sciezki<E: BladOperacji, O: Operacje<E>>(
     }
 }
 
-pub fn sprawdz_kompilacje<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn sprawdz_kompilacje<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     teraz: Option<f64>,
     op: &mut O,
@@ -1971,7 +1971,7 @@ pub fn sprawdz_kompilacje<E: BladOperacji, O: Operacje<E>>(
     ))
 }
 
-pub fn sprawdz_lint(u: &Uklad) -> Value {
+pub(crate) fn sprawdz_lint(u: &Uklad) -> Value {
     if !skarbiec(u).is_dir() {
         return wynik("lint skarbca", "uwaga", "nie sprawdzony (brak skarbca)", "");
     }
@@ -2047,7 +2047,7 @@ pub fn sprawdz_lint(u: &Uklad) -> Value {
     }
 }
 
-pub fn sprawdz_brame<E: BladOperacji, O: Operacje<E>>(u: &Uklad, ot: &O::Otoczenie, op: &mut O) -> Result<Value, E> {
+pub(crate) fn sprawdz_brame<E: BladOperacji, O: Operacje<E>>(u: &Uklad, ot: &O::Otoczenie, op: &mut O) -> Result<Value, E> {
     let (stan, powod) = op.stan_serwisu(u, ot)?;
     let Some(stan) = stan else {
         let p = if powod.is_empty() {
@@ -2135,7 +2135,7 @@ fn pokrycie_wektorow<E: BladOperacji>(
     })
 }
 
-pub fn sprawdz_wektory<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn sprawdz_wektory<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     ot: &O::Otoczenie,
     op: &mut O,
@@ -2274,7 +2274,7 @@ pub fn sprawdz_wektory<E: BladOperacji, O: Operacje<E>>(
     Ok(wynik(nazwa, "ok", opis, ""))
 }
 
-pub fn linger<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn linger<E: BladOperacji, O: Operacje<E>>(
     op: &mut O,
     uzytkownik: Option<String>,
     uruchom: Option<&UruchomProsty<'_, E>>,
@@ -2319,7 +2319,7 @@ pub fn linger<E: BladOperacji, O: Operacje<E>>(
         .map(|m| m.as_str() == "yes"))
 }
 
-pub fn sprawdz_rutyny<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn sprawdz_rutyny<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     linux: bool,
     op: &mut O,
@@ -2409,7 +2409,7 @@ pub fn sprawdz_rutyny<E: BladOperacji, O: Operacje<E>>(
     Ok(wyniki)
 }
 
-pub fn catch_up_wylaczony(u: &Uklad) -> bool {
+pub(crate) fn catch_up_wylaczony(u: &Uklad) -> bool {
     static WZOR: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?mi)^\s+catch_up_missed:\s*(false|no|off)\b").unwrap());
     for p in [zlacz(&u.dane, "config.yaml"), zlacz(&profil(u), "config.yaml")] {
@@ -2477,7 +2477,7 @@ pub fn rutyny_ids(app: &Path) -> Result<Vec<String>, Blad> {
     }
 }
 
-pub fn uruchamialna(job: &Value) -> Result<bool, Blad> {
+pub(crate) fn uruchamialna(job: &Value) -> Result<bool, Blad> {
     let wlaczona = match pobierz(job, "enabled")? {
         None => true,
         Some(v) => prawdziwa(v),
@@ -2568,14 +2568,14 @@ pub fn stan_rutyn_z_danych(plik: &Path, ids: &[String]) -> Result<Value, Blad> {
     Ok(Value::Object(m))
 }
 
-pub fn stan_rutyn<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Value, E> {
+pub(crate) fn stan_rutyn<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Value, E> {
     let plik = zlacz_wiele(&profil(u), &["cron", "jobs.json"]);
     let app = op.katalog_aplikacji(u)?;
     let ids = rutyny_ids(&app)?;
     Ok(stan_rutyn_z_danych(&plik, &ids)?)
 }
 
-pub fn bez_tokenu(tekst: &str) -> String {
+pub(crate) fn bez_tokenu(tekst: &str) -> String {
     static WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_SEKRETU_W_TEKSCIE).unwrap());
     WZOR.replace_all(tekst, "***").into_owned()
 }
@@ -2589,7 +2589,7 @@ fn ostatnie_znaki(s: &str, n: usize) -> String {
     }
 }
 
-pub fn hermes_cron<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn hermes_cron<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     env: &Value,
     akcja: &str,
@@ -2627,7 +2627,7 @@ pub fn hermes_cron<E: BladOperacji, O: Operacje<E>>(
     }
 }
 
-pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     env: &Value,
     zmiana: &ZmianaRutyn<'_>,
@@ -2761,14 +2761,14 @@ pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
     Ok(Value::Object(stan))
 }
 
-pub fn rutyny_dzialaja<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<bool, E> {
+pub(crate) fn rutyny_dzialaja<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<bool, E> {
     let r = stan_rutyn(u, op)?;
     Ok(lista(&r, "lista")?
         .iter()
         .any(|x| pobierz(x, "wlaczona").ok().flatten().is_some_and(prawdziwa)))
 }
 
-pub fn rutyny_czekaja<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<bool, E> {
+pub(crate) fn rutyny_czekaja<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<bool, E> {
     let r = stan_rutyn(u, op)?;
     let mut jest = Vec::new();
     for x in lista(&r, "lista")? {
@@ -2791,7 +2791,7 @@ pub fn rutyny_czekaja<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) ->
     })
 }
 
-pub fn mozg_podlaczony<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn mozg_podlaczony<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     env: &Value,
     op: &mut O,
@@ -2860,7 +2860,7 @@ pub fn mozg_podlaczony<E: BladOperacji, O: Operacje<E>>(
     Ok(mapa.get("polaczony").is_some_and(prawdziwa))
 }
 
-pub fn wlacz_po_mozgu<E: BladOperacji, O: Operacje<E>>(
+pub(crate) fn wlacz_po_mozgu<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     env: &Value,
     mozg: Option<bool>,
@@ -2893,7 +2893,7 @@ pub fn wlacz_po_mozgu<E: BladOperacji, O: Operacje<E>>(
     .map(Some)
 }
 
-pub fn opis_rutyn<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
+pub(crate) fn opis_rutyn<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
     let r = stan_rutyn(u, op)?;
     if !prawdziwa(get_lub(&r, "zainstalowane", &Value::Bool(false))) {
         return Ok(vec![format!(
@@ -3020,7 +3020,7 @@ pub fn polecenie_rutyny<E: BladOperacji, O: Operacje<E>>(
     Ok(if wszystkie_ok { 0 } else { 1 })
 }
 
-pub fn wdroz_flote<E: BladOperacji, O: Operacje<E>>(u: &Uklad, ot: &O::Otoczenie, op: &mut O) -> Result<Value, E> {
+pub(crate) fn wdroz_flote<E: BladOperacji, O: Operacje<E>>(u: &Uklad, ot: &O::Otoczenie, op: &mut O) -> Result<Value, E> {
     let env = op.env_otoczenia(ot)?;
     let srod = srodowisko_env(u, &env)?;
     let mut wynik = op.flota_zainstaluj(u, ot, &srod)?;

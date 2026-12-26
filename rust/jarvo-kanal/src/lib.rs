@@ -29,7 +29,7 @@ pub fn zaleznosci() -> Arc<dyn KanalZaleznosci> {
 }
 
 /// Klient kanału działającego nadzorcy; `NadzorcaNieDziala`, gdy brak klucza kanału.
-pub fn polacz(u: &Uklad) -> Result<Klient, Blad> {
+pub(crate) fn polacz(u: &Uklad) -> Result<Klient, Blad> {
     nadzorca::polacz_klient(u.clone(), LIMIT_DOMYSLNY)
 }
 

@@ -295,11 +295,11 @@ impl Zamek {
         }
     }
 
-    pub fn sciezka(&self) -> &Path {
+    pub(crate) fn sciezka(&self) -> &Path {
         &self.sciezka
     }
 
-    pub fn czekaj(&self) -> bool {
+    pub(crate) fn czekaj(&self) -> bool {
         self.czekaj
     }
 

@@ -14,23 +14,23 @@ thread_local! {
 }
 
 /// Zwalnia bufor pakowania tego wątku po serii bloków.
-pub fn koniec_pakowania() {
+pub(crate) fn koniec_pakowania() {
     PAKOWANIE.with(|p| p.borrow_mut().take());
 }
 
 /// Bajty w pamięci: krótkie wprost, dłuższe spakowane.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Blok {
+pub(crate) enum Blok {
     Surowy(Box<[u8]>),
     Spakowany { dane: Box<[u8]>, dlugosc: u32 },
 }
 
 impl Blok {
-    pub fn surowy(dane: &[u8]) -> Self {
+    pub(crate) fn surowy(dane: &[u8]) -> Self {
         Blok::Surowy(dane.into())
     }
 
-    pub fn spakowany(dane: &[u8]) -> Self {
+    pub(crate) fn spakowany(dane: &[u8]) -> Self {
         let Ok(dlugosc) = u32::try_from(dane.len()) else {
             return Blok::surowy(dane);
         };
@@ -53,7 +53,7 @@ impl Blok {
     }
 
     /// Cały blok; `None`, gdy leży wprost (`wprost`).
-    pub fn rozpakuj(&self) -> Option<Vec<u8>> {
+    pub(crate) fn rozpakuj(&self) -> Option<Vec<u8>> {
         let Blok::Spakowany { dane, dlugosc } = self else {
             return None;
         };
@@ -64,14 +64,14 @@ impl Blok {
         Some(out)
     }
 
-    pub fn wprost(&self) -> Option<&[u8]> {
+    pub(crate) fn wprost(&self) -> Option<&[u8]> {
         match self {
             Blok::Surowy(b) => Some(b),
             Blok::Spakowany { .. } => None,
         }
     }
 
-    pub fn bajty(&self) -> usize {
+    pub(crate) fn bajty(&self) -> usize {
         match self {
             Blok::Surowy(b) => b.len(),
             Blok::Spakowany { dane, .. } => dane.len(),
@@ -80,7 +80,7 @@ impl Blok {
 }
 
 /// Przybliżona pamięć wartości JSON na stercie.
-pub fn rozmiar(v: &Value) -> usize {
+pub(crate) fn rozmiar(v: &Value) -> usize {
     const WARTOSC: usize = size_of::<Value>();
     match v {
         Value::Null | Value::Bool(_) => 0,
@@ -123,7 +123,7 @@ impl<K: PartialEq, V> PamiecBajtow<K, V> {
         self.znajdz(|k, _| k == klucz)
     }
 
-    pub fn zabierz(&mut self, klucz: &K) -> Option<V> {
+    pub(crate) fn zabierz(&mut self, klucz: &K) -> Option<V> {
         let i = self.wpisy.iter().position(|(k, _, _)| k == klucz)?;
         let (_, wartosc, bajty) = self.wpisy.remove(i);
         self.suma -= bajty;
@@ -143,21 +143,21 @@ impl<K: PartialEq, V> PamiecBajtow<K, V> {
         self.wpisy.drain(..ile).map(|(k, _, _)| k).collect()
     }
 
-    pub fn zostaw(&mut self, zostaje: impl Fn(&K) -> bool) {
+    pub(crate) fn zostaw(&mut self, zostaje: impl Fn(&K) -> bool) {
         self.wpisy.retain(|(k, _, _)| zostaje(k));
         self.suma = self.wpisy.iter().map(|(_, _, b)| b).sum();
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.wpisy.clear();
         self.suma = 0;
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.wpisy.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.wpisy.is_empty()
     }
 }

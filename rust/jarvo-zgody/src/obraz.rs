@@ -16,17 +16,17 @@ use crate::wywolaj;
 
 // ------------------------------------------------------------------------------------------------ obraz z MCP
 
-pub const PREFIKS_MCP: &str = "mcp__";
-pub const DLUZSZY_BOK: usize = 1280;
-pub const JAKOSC_JPEG: usize = 80;
-pub const MAKS_OBRAZOW: usize = 2;
-pub const MAKS_BAJTOW: u64 = 8 * 1024 * 1024;
+pub(crate) const PREFIKS_MCP: &str = "mcp__";
+pub(crate) const DLUZSZY_BOK: usize = 1280;
+pub(crate) const JAKOSC_JPEG: usize = 80;
+pub(crate) const MAKS_OBRAZOW: usize = 2;
+pub(crate) const MAKS_BAJTOW: u64 = 8 * 1024 * 1024;
 
 static MEDIA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?im)^MEDIA:(\S[^\n]*?\.(?:jpe?g|png|webp))[ \t]*$").expect("wzór MEDIA"));
 
 /// Ta sama bramka co zrzut `computer_use` (False = model główny dostaje opis z modelu pomocniczego).
-pub fn obraz_natywny() -> bool {
+pub(crate) fn obraz_natywny() -> bool {
     match wywolaj("obraz_natywny", json!([])) {
         Value::Bool(b) => b,
         _ => false,
@@ -34,7 +34,7 @@ pub fn obraz_natywny() -> bool {
 }
 
 /// Plik obrazu jako `data:image/jpeg;base64,...` (dłuższy bok najwyżej `dluzszy_bok`); None, gdy się nie da.
-pub fn jpeg_data_url(sciezka: &str, dluzszy_bok: usize) -> Option<String> {
+pub(crate) fn jpeg_data_url(sciezka: &str, dluzszy_bok: usize) -> Option<String> {
     let p = system::pathlib(OsStr::new(sciezka));
     let meta = std::fs::metadata(&p).ok()?;
     if !meta.is_file() || meta.len() > MAKS_BAJTOW {
@@ -48,7 +48,7 @@ pub fn jpeg_data_url(sciezka: &str, dluzszy_bok: usize) -> Option<String> {
 }
 
 /// Wynik narzędzia MCP (JSON `{"result": "...MEDIA:<plik>..."}`) jako koperta `_multimodal`; None bez obrazu.
-pub fn koperta(wynik: &Value) -> Option<Value> {
+pub(crate) fn koperta(wynik: &Value) -> Option<Value> {
     let wynik_tekst = match wynik {
         Value::String(s) => s,
         _ => return None,
@@ -91,7 +91,7 @@ pub fn koperta(wynik: &Value) -> Option<Value> {
 
 /// Middleware `tool_execution`: wynik narzędzia MCP z obrazem jako koperta `_multimodal` dla modelu z obrazem.
 /// Oddaje kopertę albo None (wtedy styk Pythona zwraca wynik bez zmian).
-pub fn obraz_mcp(tool_name: &str, wynik: &Value) -> Option<Value> {
+pub(crate) fn obraz_mcp(tool_name: &str, wynik: &Value) -> Option<Value> {
     if !tool_name.starts_with(PREFIKS_MCP) {
         return None;
     }
@@ -110,13 +110,13 @@ pub fn obraz_mcp(tool_name: &str, wynik: &Value) -> Option<Value> {
 
 // ------------------------------------------------------------------------------------------------ ciągłość tury
 
-pub const ZNACZNIK: &str = "_jarvo_ciaglosc";
-pub const OSTATNIE: usize = 5;
+pub(crate) const ZNACZNIK: &str = "_jarvo_ciaglosc";
+pub(crate) const OSTATNIE: usize = 5;
 
 /// Decyzja `finish_text_response`: samo rozumowanie w trakcie pracy idzie drabiną pustej odpowiedzi
 /// (`samo_rozumowanie` i `w_trakcie_pracy` z `ciaglosc.py`). Słownik: `finish_reason`, `content`,
 /// `tool_calls` (bool), `role` (lista ostatnich ról).
-pub fn kontynuuj(dane: &Value) -> bool {
+pub(crate) fn kontynuuj(dane: &Value) -> bool {
     let Some(obj) = dane.as_object() else {
         return false;
     };

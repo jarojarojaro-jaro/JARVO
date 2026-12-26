@@ -135,7 +135,7 @@ fn wypisz_blad(blad: &rdzen::BladIos) {
 }
 
 /// Uruchamia `jarvo skrypt ios_ci` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt ios_ci`.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let szablon = szablon_workflow();
     let base = std::env::var("GITHUB_API").unwrap_or_else(|_| rdzen::DOMYSLNY_API.to_owned());
     let mut api = rdzen::ApiWlasne { api_base: &base };

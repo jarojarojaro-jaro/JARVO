@@ -11,14 +11,14 @@ use jarvo_fundament::Blad;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_raport_strona as rdzen;
 
-pub fn zapisz(dane: &Value, teraz: f64) -> Result<Value, rdzen::BladStrony> {
+pub(crate) fn zapisz(dane: &Value, teraz: f64) -> Result<Value, rdzen::BladStrony> {
     rdzen::zapisz_z_linkiem(dane, teraz, None, &Proces, |plik| {
         // Raport pozostaje dostępny z pliku także przy niedostępnym podglądzie.
         Ok(crate::jarvo_link::link(plik, teraz).ok())
     })
 }
 
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match rdzen::main_z_zapisem(argv, "jarvo skrypt raport_strona", zapisz) {
         Ok(rdzen::WynikMain::Wynik { kod, stdout, stderr }) => {
             wypisz_stdout(&stdout);

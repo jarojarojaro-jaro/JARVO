@@ -21,34 +21,34 @@ use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
-pub use jarvo_fundament::tekst::zloz;
+pub(crate) use jarvo_fundament::tekst::zloz;
 
 use crate::ekran::Jezyk;
 
 /// Katalog agentów właściciela w `<dane>/jarvo`.
-pub const KATALOG: &str = "agenci";
+pub(crate) const KATALOG: &str = "agenci";
 /// Prośba o wdrożenie dla pomocnika aktualizacji, względem `<dane>/jarvo`.
-pub const PROSBA: [&str; 2] = ["state", "agenci-request"];
+pub(crate) const PROSBA: [&str; 2] = ["state", "agenci-request"];
 /// Ostatnie wdrożenie agentów właściciela, względem `<dane>/jarvo`.
-pub const STAN: [&str; 2] = ["state", "agenci-wdrozenie.json"];
+pub(crate) const STAN: [&str; 2] = ["state", "agenci-wdrozenie.json"];
 /// Wyjście wdrożenia uruchomionego przez pomocnika, względem `<logi>`.
-pub const LOG: &str = "agenci-wdrozenie.log";
+pub(crate) const LOG: &str = "agenci-wdrozenie.log";
 /// Najdłuższa nazwa agenta.
-pub const NAZWA_MAKS: usize = 40;
+pub(crate) const NAZWA_MAKS: usize = 40;
 /// Najdłuższy opis roli.
-pub const ROLA_MAKS: usize = 200;
+pub(crate) const ROLA_MAKS: usize = 200;
 /// Najdłuższa instrukcja agenta.
-pub const INSTRUKCJA_MAKS: usize = 60_000;
+pub(crate) const INSTRUKCJA_MAKS: usize = 60_000;
 /// Odstęp między sprawdzeniami, czy agenci skończyli pracę.
-pub const CZEKAJ_S: f64 = 30.0;
+pub(crate) const CZEKAJ_S: f64 = 30.0;
 /// Najdłuższe czekanie na koniec pracy agentów.
-pub const CZEKAJ_MAKS_S: f64 = 6.0 * 3600.0;
+pub(crate) const CZEKAJ_MAKS_S: f64 = 6.0 * 3600.0;
 /// Znacznik protokołu floty w `SOUL.md`.
-pub const ZNACZNIK: &str = "<!-- Jarvo:PROTOCOL -->";
+pub(crate) const ZNACZNIK: &str = "<!-- Jarvo:PROTOCOL -->";
 /// Nagłówek pliku `fleet.yaml` z komentarzem i opisem formatu.
-pub const NAGLOWEK: &str = "# Agenci właściciela (jarvo agent nowy, panel: Ustawienia › Zespół › Nowy agent). Plik pisze Jarvo:\n# JSON, który jest też poprawnym YAML (scripts/fleetlib.py wlasni_agenci). Usunięcie wpisu = agent znika\n# przy następnym wdrożeniu (jego dane w <dane>/profiles zostają).\n";
+pub(crate) const NAGLOWEK: &str = "# Agenci właściciela (jarvo agent nowy, panel: Ustawienia › Zespół › Nowy agent). Plik pisze Jarvo:\n# JSON, który jest też poprawnym YAML (scripts/fleetlib.py wlasni_agenci). Usunięcie wpisu = agent znika\n# przy następnym wdrożeniu (jego dane w <dane>/profiles zostają).\n";
 /// Słowa zajęte w rozmowie poza nazwami floty z buildu.
-pub const ZAREZERWOWANE: [&str; 8] = ["jarvo", "wszyscy", "all", "ja", "ty", "agent", "agenci", "flota"];
+pub(crate) const ZAREZERWOWANE: [&str; 8] = ["jarvo", "wszyscy", "all", "ja", "ty", "agent", "agenci", "flota"];
 const ZLECENIE: &str = "Wdrożenie zlecone: Jarvo zbuduje flotę, gdy agenci skończą bieżącą pracę (kilka minut). Potem agent ma własną rozmowę w lewej kolumnie panelu. Stan: jarvo agent lista.";
 
 /// Zły wpis nowego agenta: komunikat po polsku (`pl`) i angielsku (`en`) dla panelu i terminala.
@@ -68,7 +68,7 @@ fn blad_agenta(pl: String, en: String, kod: &str) -> BladAgenta {
 }
 
 impl BladAgenta {
-    pub fn w_jezyku(&self, jezyk: Jezyk) -> &str {
+    pub(crate) fn w_jezyku(&self, jezyk: Jezyk) -> &str {
         jezyk.wybierz(&self.pl, &self.en)
     }
 }
@@ -110,7 +110,7 @@ impl<E> Wywolanie<E> {
 }
 
 impl<E: From<Blad>> Wywolanie<E> {
-    pub fn z_bladu(blad: Blad) -> Self {
+    pub(crate) fn z_bladu(blad: Blad) -> Self {
         let tekst = blad.to_string();
         let oserror = matches!(blad, Blad::System { .. }).then(|| oserror_tekst(&blad));
         Self::nowe(E::from(blad), "OSError", tekst, oserror)
@@ -208,7 +208,7 @@ fn nazwy_val(nazwy: &[String]) -> Value {
 }
 
 /// „Future Doze!” → „future-doze” (litery i cyfry ASCII, myślnik między słowami, najwyżej 30 znaków).
-pub fn slug(nazwa: &str) -> String {
+pub(crate) fn slug(nazwa: &str) -> String {
     static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+").unwrap());
     let zlozona = zloz(nazwa);
     let z = RE.replace_all(&zlozona, "-");
@@ -217,7 +217,7 @@ pub fn slug(nazwa: &str) -> String {
 }
 
 /// `<dane>/jarvo/agenci`.
-pub fn katalog(u: &Uklad) -> PathBuf {
+pub(crate) fn katalog(u: &Uklad) -> PathBuf {
     sciezka_w(u, &[KATALOG])
 }
 
@@ -296,12 +296,12 @@ fn zajete(agenci: &[Value], u: &Uklad) -> HashSet<String> {
 }
 
 /// Jedna linia tekstu: `str(tekst or "")` z odstępami złożonymi do jednej spacji.
-pub fn jedna_linia(tekst: &str) -> String {
+pub(crate) fn jedna_linia(tekst: &str) -> String {
     system::py_split(tekst).collect::<Vec<_>>().join(" ")
 }
 
 /// `SOUL.md` agenta: kim jest, rola, instrukcja właściciela i znacznik protokołu floty.
-pub fn soul(nazwa: &str, rola: &str, instrukcja: &str) -> String {
+pub(crate) fn soul(nazwa: &str, rola: &str, instrukcja: &str) -> String {
     let bez = instrukcja.replace(ZNACZNIK, "");
     let instrukcja = system::py_strip(&bez);
     let mut wynik = format!(
@@ -419,7 +419,7 @@ pub fn stan(u: &Uklad) -> Value {
 }
 
 /// Zapis stanu wdrożenia (`_zapisz_stan`): łączy z poprzednim stanem, ustawia `at` i zapisuje plik.
-pub fn zapisz_stan(u: &Uklad, pola: &[(&str, Value)], teraz: f64) -> Result<Value, Blad> {
+pub(crate) fn zapisz_stan(u: &Uklad, pola: &[(&str, Value)], teraz: f64) -> Result<Value, Blad> {
     let _zamek = zamek_zapisu(u, "agenci-wdrozenie.lock")?;
     let d = stan(u);
     let Value::Object(mut mapa) = d else {
@@ -713,7 +713,7 @@ pub fn uruchom_w_tle<E: From<Blad>>(u: &Uklad, uruchom: UruchomW<'_, E>) -> Resu
 }
 
 /// Treść instrukcji z pliku (ścieżka z `~`), UTF-8 z zamianą błędnych bajtów i uniwersalnymi końcami linii.
-pub fn instrukcja_z_pliku(zrodlo: &str) -> Result<String, Blad> {
+pub(crate) fn instrukcja_z_pliku(zrodlo: &str) -> Result<String, Blad> {
     let p = system::rozwin_dom(std::ffi::OsStr::new(zrodlo))?;
     let dane = std::fs::read(&p).map_err(|e| Blad::systemu(e, &p))?;
     let tekst = String::from_utf8_lossy(&dane).into_owned();
@@ -721,7 +721,7 @@ pub fn instrukcja_z_pliku(zrodlo: &str) -> Result<String, Blad> {
 }
 
 /// `_instrukcja`: pusty dla braku źródła, `-` czyta wejście, inaczej plik.
-pub fn instrukcja<E: From<Blad>>(
+pub(crate) fn instrukcja<E: From<Blad>>(
     zrodlo: Option<&str>,
     stdin: &mut dyn FnMut() -> Result<String, BladInstrukcji<E>>,
 ) -> Result<String, BladInstrukcji<E>> {

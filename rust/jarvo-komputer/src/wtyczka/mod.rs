@@ -13,6 +13,6 @@ pub(crate) mod stale;
 mod strona;
 
 /// Wejście trybu `jarvo-komputer wtyczka`: obsługuje żądania JSON Lines do końca wejścia.
-pub fn main() -> i32 {
+pub(crate) fn main() -> i32 {
     protokol::uruchom()
 }

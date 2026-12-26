@@ -7,7 +7,7 @@
 
 use crate::profiles_ios_ci::usage;
 use crate::profiles_lowca_lib::parsuj_json;
-pub use jarvo_fundament::wspolne::Wypis;
+pub(crate) use jarvo_fundament::wspolne::Wypis;
 use jarvo_fundament::wspolne::{dopasuj_opcje, element, ogon, pobierz};
 use std::borrow::Cow;
 use std::fs;
@@ -28,7 +28,7 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, wzgledna, zlacz, z
 use jarvo_fundament::system;
 
 /// Opis modułu i treść pomocy CLI (dawny `__doc__`).
-pub const OPIS: &str = r#"Bramka aplikacji: jeden werdykt z kontroli kodu, zrzutów, testów wrogich (web, Android, iOS) i oceny rubryką.
+pub(crate) const OPIS: &str = r#"Bramka aplikacji: jeden werdykt z kontroli kodu, zrzutów, testów wrogich (web, Android, iOS) i oceny rubryką.
 
     jarvo skrypt bramka wrogie <app> [--trasy / /wiecej …]          # warstwa web: eksport już zrobiony przez `jarvo skrypt aplikacja podglad`
     jarvo skrypt bramka ocena-szablon > <app>/out/jakosc/ocena-runda-1.json
@@ -46,7 +46,7 @@ Wynik: `out/jakosc/werdykt-runda-N.json` i `WERDYKT.md`. Kod: 0 = PASS, 1 = REVI
 "#;
 
 /// Osie rubryki w kolejności oceny.
-pub const OSIE: [(i64, &str); 10] = [
+pub(crate) const OSIE: [(i64, &str); 10] = [
     (1, "Pierwsze 30 sekund"),
     (2, "Nawigacja wg platformy"),
     (3, "Kciuk i cele dotyku"),
@@ -60,10 +60,10 @@ pub const OSIE: [(i64, &str); 10] = [
 ];
 
 /// Najwyższa dozwolona runda poprawek.
-pub const MAKS_RUND: i64 = 3;
+pub(crate) const MAKS_RUND: i64 = 3;
 
 /// Domyślne trasy testów wrogich warstwy web.
-pub const TRASY_DOMYSLNE: [&str; 4] = ["/", "/wiecej", "/kontakt", "/prywatnosc"];
+pub(crate) const TRASY_DOMYSLNE: [&str; 4] = ["/", "/wiecej", "/kontakt", "/prywatnosc"];
 
 static PREFIKS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"src="(/[^"/]+)/_expo/"#).expect("poprawny wzór"));
 
@@ -179,7 +179,7 @@ fn wyodrebnij_prefiks(html: &str) -> String {
 }
 
 /// Szablon oceny rubryką z pustymi dowodami i różnicami.
-pub fn ocena_szablon() -> Value {
+pub(crate) fn ocena_szablon() -> Value {
     let osie: Vec<Value> = OSIE
         .iter()
         .map(|(n, nazwa)| {
@@ -200,7 +200,7 @@ pub fn ocena_szablon() -> Value {
 }
 
 /// Werdykt rundy z kontroli kodu, zrzutów, testów wrogich i oceny rubryką (10 osi).
-pub fn werdykt(app: &Path, runda: i64, ocena: &Value) -> Result<Value, Blad> {
+pub(crate) fn werdykt(app: &Path, runda: i64, ocena: &Value) -> Result<Value, Blad> {
     let jak = zlacz_wiele(app, &["out", "jakosc"]);
     let mut blokady: Vec<String> = Vec::new();
     let mut problemy: Vec<String> = Vec::new();
@@ -388,7 +388,7 @@ pub fn werdykt(app: &Path, runda: i64, ocena: &Value) -> Result<Value, Blad> {
 }
 
 /// Markdown werdyktu (`WERDYKT.md`).
-pub fn werdykt_md(w: &Value) -> Result<String, Blad> {
+pub(crate) fn werdykt_md(w: &Value) -> Result<String, Blad> {
     let runda = element(w, "runda")?;
     let werdykt = element(w, "werdykt")?;
     let wynik = element(w, "wynik")?;
@@ -485,7 +485,7 @@ fn uruchom_proces(argv: &[String], przerwanie: &mut dyn FnMut() -> io::Result<()
 }
 
 /// `Path(__file__).resolve().parent` dla pliku skryptu (dowiązania rozwiązane).
-pub fn katalog_skryptu(plik_skryptu: &Path) -> Result<PathBuf, Blad> {
+pub(crate) fn katalog_skryptu(plik_skryptu: &Path) -> Result<PathBuf, Blad> {
     let real = system::realpath(plik_skryptu.as_os_str()).map_err(|e| Blad::systemu(e, plik_skryptu))?;
     let real = system::pathlib(real.as_os_str());
     Ok(rodzic_pathlib(&real))
@@ -510,7 +510,7 @@ fn argv_wrogie(
 }
 
 /// Warstwa web na eksporcie z `dist-web` (serwer zrzutów z `jarvo skrypt aplikacja`, bez HQ).
-pub fn wrogie_web<Z: Zaleznosci>(
+pub(crate) fn wrogie_web<Z: Zaleznosci>(
     app: &Path,
     trasy: &[String],
     plik_skryptu: &Path,
@@ -627,7 +627,7 @@ fn wartosc_opcji(reszta: &[String], i: &mut usize, nazwa: &str, w_tej: Option<St
 
 /// Polecenie CLI po sparsowaniu.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Polecenie {
+pub(crate) enum Polecenie {
     Wrogie {
         app: String,
         trasy: Vec<String>,
@@ -643,7 +643,7 @@ pub enum Polecenie {
 
 /// Wynik parsowania argumentów: polecenie, pomoc albo błąd argparse (kod 2).
 #[derive(Debug, PartialEq, Eq)]
-pub enum WynikParsowania {
+pub(crate) enum WynikParsowania {
     Polecenie(Polecenie),
     Pomoc(String),
     Blad(String),
@@ -905,7 +905,7 @@ fn parsuj_polecenie(prog: &str, polecenie: &str, reszta: &[String]) -> WynikSub 
 }
 
 /// Parsowanie argumentów CLI jak `argparse` z oryginału.
-pub fn parsuj_argumenty(argv: &[String], prog: &str) -> WynikParsowania {
+pub(crate) fn parsuj_argumenty(argv: &[String], prog: &str) -> WynikParsowania {
     let mut i = 0usize;
     let mut cmd: Option<(String, usize)> = None;
     let mut nieznane: Vec<String> = Vec::new();

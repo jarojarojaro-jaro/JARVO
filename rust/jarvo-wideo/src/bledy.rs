@@ -37,7 +37,7 @@ impl From<Blad> for BladSkryptu {
     }
 }
 
-pub fn nazwa_wyjatku(blad: &Blad) -> String {
+pub(crate) fn nazwa_wyjatku(blad: &Blad) -> String {
     match blad {
         Blad::System { zrodlo, .. } => match zrodlo.kind() {
             io::ErrorKind::NotFound => "FileNotFoundError",
@@ -66,19 +66,19 @@ pub fn nazwa_wyjatku(blad: &Blad) -> String {
     }
 }
 
-pub fn traceback(typ: &str, tekst: impl Into<String>) -> BladSkryptu {
+pub(crate) fn traceback(typ: &str, tekst: impl Into<String>) -> BladSkryptu {
     BladSkryptu::Traceback {
         typ: typ.to_owned(),
         tekst: tekst.into(),
     }
 }
 
-pub fn lancuch(ogniwa: Vec<(String, String)>) -> BladSkryptu {
+pub(crate) fn lancuch(ogniwa: Vec<(String, String)>) -> BladSkryptu {
     BladSkryptu::Lancuch(ogniwa)
 }
 
 /// Łańcuch wyjątków Pythona dla błędu DNS z `urllib.request.urlopen`: `socket.gaierror` → `urllib.error.URLError`.
-pub fn lancuch_dns(tekst: &str) -> Option<Vec<(String, String)>> {
+pub(crate) fn lancuch_dns(tekst: &str) -> Option<Vec<(String, String)>> {
     if !(tekst.contains("Dns Failed") || tekst.contains("failed to lookup address information")) {
         return None;
     }
@@ -99,7 +99,7 @@ pub fn lancuch_dns(tekst: &str) -> Option<Vec<(String, String)>> {
     ])
 }
 
-pub fn wypisz_blad(blad: &BladSkryptu) -> i32 {
+pub(crate) fn wypisz_blad(blad: &BladSkryptu) -> i32 {
     let tekst = match blad {
         BladSkryptu::SystemExit(tekst) => format!("{tekst}\n"),
         BladSkryptu::SystemExitKod(kod) => return *kod,

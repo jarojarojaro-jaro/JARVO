@@ -937,7 +937,7 @@ fn uruchom_pola(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt decyzja` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,
         Ok(WynikSkryptu::Wyjscie(kod)) => return kod,

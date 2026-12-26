@@ -430,7 +430,7 @@ fn score(item: &Value, w: i64, h: i64, min_sec: f64) -> f64 {
     s
 }
 
-pub fn search(query: &str, kind: &str, fmt: &str, n: usize, min_sec: f64) -> Result<Vec<Value>, BladSkryptu> {
+pub(crate) fn search(query: &str, kind: &str, fmt: &str, n: usize, min_sec: f64) -> Result<Vec<Value>, BladSkryptu> {
     let ks = keys();
     if ks.is_empty() {
         return Err(stock_err(
@@ -707,7 +707,7 @@ fn _deliver(
     Ok((target, meta))
 }
 
-pub fn download(
+pub(crate) fn download(
     item: &Value,
     fmt: &str,
     kind: &str,

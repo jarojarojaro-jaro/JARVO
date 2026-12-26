@@ -8,7 +8,7 @@
 //! `hermes("nazwa", [argumenty])`, nigdy przez `rusqlite` w tym procesie.
 
 use crate::main_wiedzy::str_or_empty;
-pub use crate::zapisy::{MAX_ORZECZEN, MAX_ORZECZEN_MARKI};
+pub(crate) use crate::zapisy::{MAX_ORZECZEN, MAX_ORZECZEN_MARKI};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -48,22 +48,22 @@ use crate::szkic::{self, Gotowe};
 use crate::szukanie::{self, Szukanie};
 use crate::zdanie;
 
-pub use crate::zapisy::meta_agentow;
+pub(crate) use crate::zapisy::meta_agentow;
 
-pub type Uchylenia = Vec<(String, Vec<String>)>;
+pub(crate) type Uchylenia = Vec<(String, Vec<String>)>;
 type WynikOrzeczen = (Vec<String>, Uchylenia, Vec<(String, usize)>);
 
-pub const MAX_ZNAKOW_ORZECZENIA: usize = 600;
-pub const ODCISKI_PROMPTU: &str = "wiedza-orzeczenia-promptu.json";
-pub const ODCISKI_MAX_SESJI: usize = 400;
-pub const ODCISKI_MAX_S: f64 = 30.0 * 86400.0;
-pub const LIMIT_NOTATEK: usize = 5;
+pub(crate) const MAX_ZNAKOW_ORZECZENIA: usize = 600;
+pub(crate) const ODCISKI_PROMPTU: &str = "wiedza-orzeczenia-promptu.json";
+pub(crate) const ODCISKI_MAX_SESJI: usize = 400;
+pub(crate) const ODCISKI_MAX_S: f64 = 30.0 * 86400.0;
+pub(crate) const LIMIT_NOTATEK: usize = 5;
 /// Dalsze notatki przypomnienia: sama ścieżka, bo nazwa pliku jest tytułem.
-pub const LIMIT_DALSZYCH: usize = 5;
-pub const DZIENNIK_PRZYPOMNIEN: &str = "wiedza-przypomnienia.jsonl";
-pub const DZIENNIK_MAX_B: u64 = 5_000_000;
-pub const MAX_PRZYPOMNIENIA: usize = 3_000;
-pub const MAX_STRESZCZENIA: usize = 140;
+pub(crate) const LIMIT_DALSZYCH: usize = 5;
+pub(crate) const DZIENNIK_PRZYPOMNIEN: &str = "wiedza-przypomnienia.jsonl";
+pub(crate) const DZIENNIK_MAX_B: u64 = 5_000_000;
+pub(crate) const MAX_PRZYPOMNIENIA: usize = 3_000;
+pub(crate) const MAX_STRESZCZENIA: usize = 140;
 /// (znaków streszczenia, zdań pasujących do pytania) kolejnych notatek; dalsze pokazują tylko streszczenie.
 const NA_NOTATKE: [(usize, usize); LIMIT_NOTATEK] = [
     (300, 4),
@@ -74,11 +74,11 @@ const NA_NOTATKE: [(usize, usize); LIMIT_NOTATEK] = [
 ];
 const ZNAKOW_ZDANIA: usize = 240;
 const ZNAKOW_SEKCJI: usize = 40;
-pub const ARSENAL: &str = "fleet/arsenal.md";
-pub const MAX_ARSENAL: usize = 1_600;
-pub const PROFIL_WLASCICIELA: &str = "user/USER.md";
-pub const SEKCJA_FORMULARZY: &str = "Dane do formularzy i kont";
-pub const MAX_ZNAKOW_KARTY: usize = 4_000;
+pub(crate) const ARSENAL: &str = "fleet/arsenal.md";
+pub(crate) const MAX_ARSENAL: usize = 1_600;
+pub(crate) const PROFIL_WLASCICIELA: &str = "user/USER.md";
+pub(crate) const SEKCJA_FORMULARZY: &str = "Dane do formularzy i kont";
+pub(crate) const MAX_ZNAKOW_KARTY: usize = 4_000;
 
 const NAGLOWEK_NOTATEK: &str =
     "## Skarbiec wiedzy: może się przydać (data = ostatnie źródło; gdy notatki się wykluczają, obowiązuje nowsza)";
@@ -162,14 +162,14 @@ fn env_os(nazwa: &str) -> Option<OsString> {
 }
 
 /// `_dane_bez_hermesa`: katalog danych w układzie natywnym, bez Hermesa.
-pub fn dane_bez_hermesa() -> Result<PathBuf, Blad> {
+pub(crate) fn dane_bez_hermesa() -> Result<PathBuf, Blad> {
     let os_name = if WINDOWS { "nt" } else { "posix" };
     jarvo_logika_panelu::hq_sciezki::domyslne_dane(&Proces, os_name, system::SYS_PLATFORM)
 }
 
 /// `_hermes_home` bez Hermesa: `HERMES_HOME` procesu albo katalog danych w układzie natywnym.
 /// Nadpisanie z kontekstu Hermesa (`get_hermes_home_override`) przekazuje cienki styk jako `home`.
-pub fn hermes_home() -> Result<PathBuf, Blad> {
+pub(crate) fn hermes_home() -> Result<PathBuf, Blad> {
     if let Some(h) = env_os("HERMES_HOME") {
         return Ok(system::pathlib(h.as_os_str()));
     }
@@ -177,7 +177,7 @@ pub fn hermes_home() -> Result<PathBuf, Blad> {
 }
 
 /// `_korzen`: korzeń danych floty (`<root>/profiles/<agent>` → `<root>`).
-pub fn korzen(hermes_home: &Path) -> PathBuf {
+pub(crate) fn korzen(hermes_home: &Path) -> PathBuf {
     let h = system::pathlib(hermes_home.as_os_str());
     let rodzic = rodzic_pathlib(&h);
     if nazwa_path(&rodzic) == "profiles" {
@@ -188,7 +188,7 @@ pub fn korzen(hermes_home: &Path) -> PathBuf {
 }
 
 /// `_profil`: nazwa profilu z HERMES_HOME albo `host`.
-pub fn profil(hermes_home: &Path) -> String {
+pub(crate) fn profil(hermes_home: &Path) -> String {
     let h = system::pathlib(hermes_home.as_os_str());
     let rodzic = rodzic_pathlib(&h);
     if nazwa_path(&rodzic) == "profiles" {
@@ -199,7 +199,7 @@ pub fn profil(hermes_home: &Path) -> String {
 }
 
 /// `_sciezki`: `(katalog skarbca, katalog stanu)` z nadpisaniami środowiska.
-pub fn sciezki(hermes_home: &Path) -> (PathBuf, PathBuf) {
+pub(crate) fn sciezki(hermes_home: &Path) -> (PathBuf, PathBuf) {
     let root = korzen(hermes_home);
     let skarbiec = match env_os("JARVO_KNOWLEDGE_DIR") {
         Some(v) => system::pathlib(v.as_os_str()),
@@ -213,7 +213,7 @@ pub fn sciezki(hermes_home: &Path) -> (PathBuf, PathBuf) {
 }
 
 /// `_marka`: marka agenta biznesowego z `meta`; pusto = cały skarbiec.
-pub fn marka_z_meta(meta: &Map<String, Value>, agent: &str) -> Result<String, Blad> {
+pub(crate) fn marka_z_meta(meta: &Map<String, Value>, agent: &str) -> Result<String, Blad> {
     match meta.get(agent) {
         None => szukanie::sprawdz_marke_wartosc(None),
         Some(Value::Object(wpis)) => szukanie::sprawdz_marke_wartosc(wpis.get("marka")),
@@ -225,7 +225,7 @@ pub fn marka_z_meta(meta: &Map<String, Value>, agent: &str) -> Result<String, Bl
 }
 
 /// `_marka` dla `Value` z JSON-a (wymagany obiekt przypisań).
-pub fn marka(meta: &Value, agent: &str) -> Result<String, Blad> {
+pub(crate) fn marka(meta: &Value, agent: &str) -> Result<String, Blad> {
     match meta {
         Value::Object(mapa) => marka_z_meta(mapa, agent),
         v => Err(Blad::komunikat(
@@ -236,7 +236,7 @@ pub fn marka(meta: &Value, agent: &str) -> Result<String, Blad> {
 }
 
 /// `_poza_zakresem`: komunikat odmowy dla ścieżki poza zakresem marki.
-pub fn poza_zakresem(rel: &str, marka: &str, zakres: &[String]) -> String {
+pub(crate) fn poza_zakresem(rel: &str, marka: &str, zakres: &[String]) -> String {
     let widzi = zakres.iter().map(|z| format!("`{z}`")).collect::<Vec<_>>().join(", ");
     format!(
         "`{rel}` jest poza Twoim zakresem skarbca (agent marki `{marka}`). Widzisz tylko: {widzi}. Wiedzę bierz przez wiedza_szukaj i wiedza_czytaj w tym zakresie."
@@ -244,7 +244,7 @@ pub fn poza_zakresem(rel: &str, marka: &str, zakres: &[String]) -> String {
 }
 
 /// `_bez_ogonkow`: NFKD bez znaków łączących, `ł` → `l`, małe litery (kolejność jak w oryginale).
-pub fn bez_ogonkow(s: &str) -> String {
+pub(crate) fn bez_ogonkow(s: &str) -> String {
     s.nfkd()
         .filter(|&c| unicode_normalization::char::canonical_combining_class(c) == 0)
         .map(|c| if c == 'ł' { 'l' } else { c })
@@ -253,7 +253,7 @@ pub fn bez_ogonkow(s: &str) -> String {
 }
 
 /// `_slowa`: zbiór słów z co najmniej trzema znakami po `_bez_ogonkow`.
-pub fn slowa(s: &str) -> HashSet<String> {
+pub(crate) fn slowa(s: &str) -> HashSet<String> {
     SLOWO_RE
         .find_iter(&bez_ogonkow(s))
         .map(|m| m.as_str())
@@ -263,13 +263,13 @@ pub fn slowa(s: &str) -> HashSet<String> {
 }
 
 /// `_bez_zrodla`: linia orzeczenia bez dopisku „(źródło: …)”, najwyżej `MAX_ZNAKOW_ORZECZENIA`.
-pub fn bez_zrodla(linia: &str) -> String {
+pub(crate) fn bez_zrodla(linia: &str) -> String {
     let bez = ZRODLO_ORZECZENIA_RE.replace(linia, "");
     przytnij(bez.as_ref(), MAX_ZNAKOW_ORZECZENIA)
 }
 
 /// `_rdzen`: słowa po `_bez_ogonkow` złączone pojedynczymi odstępami.
-pub fn rdzen(tekst: &str) -> String {
+pub(crate) fn rdzen(tekst: &str) -> String {
     SLOWO_RE
         .find_iter(&bez_ogonkow(tekst))
         .map(|m| m.as_str())
@@ -278,13 +278,13 @@ pub fn rdzen(tekst: &str) -> String {
 }
 
 /// `_odcisk`: pierwsze 12 znaków skrótu SHA-1 linii (UTF-8).
-pub fn odcisk(linia: &str) -> String {
+pub(crate) fn odcisk(linia: &str) -> String {
     let skrot = Sha1::digest(linia.as_bytes());
     hex(&skrot[..6])
 }
 
 /// `_soul_critical`: `KRYTYCZNE.md` profilu, a bez niego ostatni blok `<critical>…</critical>` z `SOUL.md`.
-pub fn soul_critical(hermes_home: &Path) -> String {
+pub(crate) fn soul_critical(hermes_home: &Path) -> String {
     if hermes_home.as_os_str().is_empty() {
         return String::new();
     }
@@ -303,7 +303,7 @@ pub fn soul_critical(hermes_home: &Path) -> String {
 }
 
 /// `_przytnij`: najwyżej `limit` znaków, cięcie na granicy słowa z „…” i bez rozbitego `kodu`.
-pub fn przytnij(tekst: &str, limit: usize) -> String {
+pub(crate) fn przytnij(tekst: &str, limit: usize) -> String {
     let tekst = py_split(tekst).collect::<Vec<_>>().join(" ");
     if tekst.chars().count() <= limit {
         return tekst;
@@ -342,7 +342,7 @@ fn podziel_arsenal_opis(s: &str) -> String {
 }
 
 /// `_zasob_arsenalu`: `(nazwa, co; kiedy)` z wpisu arsenału, bez adresów e-mail.
-pub fn zasob_arsenalu(wpis: &str) -> (String, String) {
+pub(crate) fn zasob_arsenalu(wpis: &str) -> (String, String) {
     let od_dwoch: String = wpis.chars().skip(2).collect();
     let bez_email = EMAIL_RE.replace_all(&od_dwoch, "");
     let wpis = py_split(bez_email.as_ref()).collect::<Vec<_>>().join(" ");
@@ -402,7 +402,7 @@ pub fn zasob_arsenalu(wpis: &str) -> (String, String) {
 }
 
 /// `_arsenal`: indeks sekcji „## Zasoby” z `fleet/arsenal.md`, całość ≤ `MAX_ARSENAL`.
-pub fn arsenal(sk: &Skarbiec) -> String {
+pub(crate) fn arsenal(sk: &Skarbiec) -> String {
     let Ok(p) = sk.plik(ARSENAL) else {
         return String::new();
     };
@@ -520,7 +520,7 @@ pub fn pola_wlasciciela(skarbiec: Option<&Path>) -> Value {
 }
 
 /// `_wlasciciel_i_ja`: stały blok tożsamości właściciela, agenta i Jarva.
-pub fn wlasciciel_i_ja(skarbiec: Option<&Path>, nazwa: &str, marka: &str) -> String {
+pub(crate) fn wlasciciel_i_ja(skarbiec: Option<&Path>, nazwa: &str, marka: &str) -> String {
     let pola = pola_wlasciciela(skarbiec);
     let imie = pola.get("imie").and_then(Value::as_str).unwrap_or("");
     let poczatek = if !imie.is_empty() {
@@ -567,7 +567,7 @@ pub fn wlasciciel_i_ja(skarbiec: Option<&Path>, nazwa: &str, marka: &str) -> Str
 }
 
 /// `prompt_rutyny`: prompt zadania rutyny bez opakowania harmonogramu.
-pub fn prompt_rutyny(tekst: &str) -> String {
+pub(crate) fn prompt_rutyny(tekst: &str) -> String {
     let Some(m) = CRON_RE.find(tekst) else {
         return tekst.to_owned();
     };
@@ -731,7 +731,7 @@ fn surowa_marka(meta: &Value, agent: &str) -> String {
 
 /// Stan profilu agenta dla stałego bloku promptu i przypomnienia przed turą.
 #[derive(Debug, Clone)]
-pub struct Profil {
+pub(crate) struct Profil {
     pub home: PathBuf,
     pub agent: String,
     pub sid: String,
@@ -750,7 +750,7 @@ pub struct Profil {
 
 /// Wpis dziennika przypomnień (`zapisz_przypomnienie`).
 #[derive(Debug, Clone, Copy)]
-pub struct WpisPrzypomnienia<'a> {
+pub(crate) struct WpisPrzypomnienia<'a> {
     pub query: &'a str,
     pub wynik: &'a str,
     pub sid: &'a str,
@@ -764,7 +764,7 @@ pub struct WpisPrzypomnienia<'a> {
 
 impl Profil {
     /// `initialize` bez cyklu życia (pamięć, bufory, wątek ciszy robi inny moduł).
-    pub fn nowy(home: &Path, sid: &str, kontekst: &str, platforma: &str) -> Result<Self, Blad> {
+    pub(crate) fn nowy(home: &Path, sid: &str, kontekst: &str, platforma: &str) -> Result<Self, Blad> {
         let home: PathBuf = if home.as_os_str().is_empty() {
             env_os("HERMES_HOME").map(PathBuf::from).unwrap_or_default()
         } else {
@@ -797,7 +797,7 @@ impl Profil {
     }
 
     /// `_sk`: skarbiec, gdy katalog istnieje.
-    pub fn skarbiec(&self) -> Option<&Skarbiec> {
+    pub(crate) fn skarbiec(&self) -> Option<&Skarbiec> {
         if self.sk.root.is_dir() { Some(&self.sk) } else { None }
     }
 
@@ -806,7 +806,7 @@ impl Profil {
     }
 
     /// `_moj_hub`: hub agenta z `wiedza-agenci.json` albo domyślny.
-    pub fn moj_hub(&self) -> String {
+    pub(crate) fn moj_hub(&self) -> String {
         if let Some(v) = self.wpis_meta().and_then(|m| m.get("hub"))
             && prawdziwa(v)
         {
@@ -816,7 +816,7 @@ impl Profil {
     }
 
     /// `_moje_orzeczenia`: plik orzeczeń agenta z `wiedza-agenci.json` albo domyślny.
-    pub fn moje_orzeczenia(&self) -> String {
+    pub(crate) fn moje_orzeczenia(&self) -> String {
         if let Some(v) = self.wpis_meta().and_then(|m| m.get("orzeczenia"))
             && prawdziwa(v)
         {
@@ -826,7 +826,7 @@ impl Profil {
     }
 
     /// `_moja_marka`: marka agenta biznesowego (pusta = cały skarbiec); zła marka to błąd przy użyciu.
-    pub fn moja_marka(&self) -> Result<String, Blad> {
+    pub(crate) fn moja_marka(&self) -> Result<String, Blad> {
         marka(&self.meta, &self.agent)
     }
 
@@ -840,13 +840,13 @@ impl Profil {
     }
 
     /// `_zakres`: zakres skarbca agenta biznesowego; pusta lista = cały skarbiec.
-    pub fn zakres(&self) -> Result<Vec<String>, Blad> {
+    pub(crate) fn zakres(&self) -> Result<Vec<String>, Blad> {
         let marka = self.moja_marka()?;
         szukanie::zakres_marki(&marka, &self.agent, &self.moje_orzeczenia())
     }
 
     /// `_orzeczenia`: obowiązujące orzeczenia własne, `wszyscy` i marek.
-    pub fn orzeczenia(&self, sk: &Skarbiec) -> Result<(Vec<String>, Uchylenia), Blad> {
+    pub(crate) fn orzeczenia(&self, sk: &Skarbiec) -> Result<(Vec<String>, Uchylenia), Blad> {
         let marka = self.moja_marka()?;
         let marki: Vec<String> = if marka.is_empty() {
             szukanie::marki_z_orzeczeniami(sk)
@@ -863,7 +863,7 @@ impl Profil {
     }
 
     /// `_wczytaj_odciski`: zawartość pliku odcisków orzeczeń promptu (błąd = pusty słownik).
-    pub fn wczytaj_odciski(&self) -> Map<String, Value> {
+    pub(crate) fn wczytaj_odciski(&self) -> Map<String, Value> {
         let plik = self.sk.stan.join(ODCISKI_PROMPTU);
         let Ok(dane) = fs::read(&plik) else {
             return Map::new();
@@ -878,7 +878,7 @@ impl Profil {
     }
 
     /// `_odciski_sesji`: odciski orzeczeń stojące w prompcie sesji `sid`; `None`, gdy nieznane.
-    pub fn odciski_sesji(&self, sid: &str) -> Option<HashSet<String>> {
+    pub(crate) fn odciski_sesji(&self, sid: &str) -> Option<HashSet<String>> {
         if sid.is_empty() || self.sk.stan.as_os_str().is_empty() {
             return None;
         }
@@ -894,7 +894,7 @@ impl Profil {
         Some(lista.iter().filter_map(Value::as_str).map(str::to_owned).collect())
     }
 
-    pub fn on_turn_start(&mut self, tekst: &str) {
+    pub(crate) fn on_turn_start(&mut self, tekst: &str) {
         if !tekst.is_empty() {
             self.ostatnia.clear();
             self.ostatnia.push_str(tekst);
@@ -904,12 +904,12 @@ impl Profil {
         }
     }
 
-    pub fn biezaca_wiadomosc(&self) -> &str {
+    pub(crate) fn biezaca_wiadomosc(&self) -> &str {
         self.biezace.get(&self.sid).unwrap_or(&self.ostatnia)
     }
 
     /// Po kompresji nowa sesja dostaje odciski orzeczeń z bloku poprzedniej.
-    pub fn on_session_switch(&mut self, new_sid: &str, hermes: &Hermes<'_>) {
+    pub(crate) fn on_session_switch(&mut self, new_sid: &str, hermes: &Hermes<'_>) {
         // sesja po kompresji ma własne id, a jej rodowód mógł już zniknąć razem z rozmową
         self.proba |= proba_sesji(&self.home, new_sid, hermes);
         let stara = std::mem::replace(&mut self.sid, new_sid.to_owned());
@@ -924,7 +924,7 @@ impl Profil {
     }
 
     /// `_zapisz_odciski`: zapis odcisków orzeczeń sesji w `state/` (błąd tylko w logu, jak w oryginale).
-    pub fn zapisz_odciski(&self, sid: &str, odciski: &HashSet<String>, nadpisz: bool) {
+    pub(crate) fn zapisz_odciski(&self, sid: &str, odciski: &HashSet<String>, nadpisz: bool) {
         if sid.is_empty() || self.sk.stan.as_os_str().is_empty() || self.kontekst != "primary" || self.proba {
             return;
         }
@@ -1002,7 +1002,7 @@ impl Profil {
     }
 
     /// `system_prompt_block`: stały blok promptu (Hermes buduje go raz na sesję i po kompresji).
-    pub fn system_prompt_block(&mut self) -> Result<String, Blad> {
+    pub(crate) fn system_prompt_block(&mut self) -> Result<String, Blad> {
         if self.skarbiec().is_none() {
             return Ok(String::new());
         }
@@ -1058,7 +1058,7 @@ impl Profil {
     }
 
     /// `_tekst_zapytania`: (tekst do wyszukania, skąd) dla karty kanbana, rutyny albo wiadomości.
-    pub fn tekst_zapytania(&self, query: &str, hermes: &Hermes<'_>) -> Result<(String, String), Blad> {
+    pub(crate) fn tekst_zapytania(&self, query: &str, hermes: &Hermes<'_>) -> Result<(String, String), Blad> {
         if let Some(caps) = KANBAN_RE.captures(query) {
             let z_grupy = caps.get(1).map_or("", |m| m.as_str());
             let task_id = if !z_grupy.is_empty() {
@@ -1105,7 +1105,7 @@ impl Profil {
     }
 
     /// `_zapisz_przypomnienie`: jedna linia JSON do dziennika przypomnień (błąd tylko w logu).
-    pub fn zapisz_przypomnienie(&self, wpis: &WpisPrzypomnienia<'_>) {
+    pub(crate) fn zapisz_przypomnienie(&self, wpis: &WpisPrzypomnienia<'_>) {
         if self.sk.stan.as_os_str().is_empty() {
             return;
         }
@@ -1173,7 +1173,7 @@ impl Profil {
     }
 
     /// `_przypomnienie`: (blok przypomnienia, silnik szukania).
-    pub fn przypomnienie(
+    pub(crate) fn przypomnienie(
         &self,
         sk: &Skarbiec,
         query: &str,
@@ -1295,7 +1295,7 @@ impl Profil {
     }
 
     /// `prefetch`: notatki i orzeczenia przed turą (Hermes woła po `is_trivial_prompt` cienkiej wtyczki).
-    pub fn prefetch(&mut self, q: &str, sid: &str, hermes: &Hermes<'_>) -> Result<String, Blad> {
+    pub(crate) fn prefetch(&mut self, q: &str, sid: &str, hermes: &Hermes<'_>) -> Result<String, Blad> {
         if q.is_empty() || dopytanie::drobna(q) || self.skarbiec().is_none() {
             return Ok(String::new());
         }
@@ -1412,7 +1412,7 @@ pub(crate) fn do_porownania(
 
 /// Notatki przypomnienia, wspólne dla Jarva i sesji omp: ścieżka, data, streszczenie i zdania pasujące do pytania.
 /// Pierwsze `dokladnych` z opisem, dalsze samą ścieżką, całość z nagłówkiem do `znakow`; bez notatek pusto.
-pub fn linie_notatek(
+pub(crate) fn linie_notatek(
     sk: &Skarbiec,
     notatki: &[Value],
     terminy: &Map<String, Value>,
@@ -1539,7 +1539,7 @@ fn czat_w_wartosci(wartosc: &Value) -> bool {
 /// `_czat_sesji`: (sesja z wątku zwykłej rozmowy, jej ostatnia tura jest zwykła).
 /// Python przekazuje surowy wynik `fetchone()` z `rozmowy.db` przez `hermes("wiersz_czatu", [sid, stan])`:
 /// `null` (brak sesji albo błąd SQLite), `[null]` albo `[tekst]`, gdzie `tekst` to JSON `[payload, dane]`.
-pub fn czat_sesji(sid: &str, stan: &Path, hermes: &Hermes<'_>) -> Result<(bool, bool), Blad> {
+pub(crate) fn czat_sesji(sid: &str, stan: &Path, hermes: &Hermes<'_>) -> Result<(bool, bool), Blad> {
     if sid.is_empty() {
         return Ok((false, false));
     }
@@ -1569,7 +1569,7 @@ pub fn czat_sesji(sid: &str, stan: &Path, hermes: &Hermes<'_>) -> Result<(bool, 
 
 /// Czy sesja należy do rozmowy próbnej (`fundament::proba`): jest jej sesją, wyrosła z niej (kompresja, podagent)
 /// albo wykonuje kartę, którą próba założyła.
-pub fn proba_sesji(home: &Path, sid: &str, hermes: &Hermes<'_>) -> bool {
+pub(crate) fn proba_sesji(home: &Path, sid: &str, hermes: &Hermes<'_>) -> bool {
     if proba::sesja(sid) {
         return true;
     }

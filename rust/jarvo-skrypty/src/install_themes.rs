@@ -47,7 +47,7 @@ fn sciezka(arg: &str) -> PathBuf {
 }
 
 /// Uruchamia `jarvo skrypt install_themes` z argumentami bez nazwy programu. Zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     if argv.len() < 2 {
         return blad_indeksu();
     }

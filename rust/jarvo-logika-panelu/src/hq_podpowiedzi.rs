@@ -28,26 +28,26 @@ use jarvo_fundament::sqlite::{klasa_sqlite, otworz_ro};
 use jarvo_fundament::system;
 
 /// Najwyżej rzeczy pod polem wiadomości na ekranie startu.
-pub const BUDZET: i64 = 4;
+pub(crate) const BUDZET: i64 = 4;
 /// Najwyżej starterów „Na początek”.
-pub const STARTERY_MAKS: i64 = 3;
+pub(crate) const STARTERY_MAKS: i64 = 3;
 /// Najwyżej wierszy „Czeka na Ciebie”.
 pub const CZEKA_MAKS: i64 = 4;
 /// Okres połowicznego rozpadu wagi reakcji (30 dni).
-pub const POLOWICZNY_S: f64 = 30.0 * 86400.0;
+pub(crate) const POLOWICZNY_S: f64 = 30.0 * 86400.0;
 /// Priorytet typu `start`: (alfa, beta).
-pub const PRIORY_START: (f64, f64) = (1.0, 3.0);
+pub(crate) const PRIORY_START: (f64, f64) = (1.0, 3.0);
 /// Siła ściągania startera do średniej typu.
-pub const SILA_K: f64 = 4.0;
+pub(crate) const SILA_K: f64 = 4.0;
 /// Próg „nad progiem” dla rankingu.
-pub const PROG: f64 = 0.25;
+pub(crate) const PROG: f64 = 0.25;
 /// Uśpienie startera po dwóch odrzuceniach bez kliknięcia (14 dni).
-pub const USPIENIE_S: f64 = 14.0 * 86400.0;
+pub(crate) const USPIENIE_S: f64 = 14.0 * 86400.0;
 /// Wersja generatora starterów.
-pub const GENERATOR: &str = "n0-1";
+pub(crate) const GENERATOR: &str = "n0-1";
 
 /// Wagi (sukces, porażka) reakcji, w kolejności jak w słowniku Pythona.
-pub const WAGI: [(&str, (f64, f64)); 9] = [
+pub(crate) const WAGI: [(&str, (f64, f64)); 9] = [
     ("kliknieta", (0.2, 0.0)),
     ("wyslana", (0.5, 0.0)),
     ("ukonczona", (0.3, 0.0)),
@@ -61,7 +61,7 @@ pub const WAGI: [(&str, (f64, f64)); 9] = [
 
 /// Starter: klucz, agent, (tytuł, powód, tekst do pola) PL i EN.
 #[derive(Debug, Clone, Copy)]
-pub struct Starter {
+pub(crate) struct Starter {
     pub klucz: &'static str,
     pub agent: &'static str,
     pub pl: (&'static str, &'static str, &'static str),
@@ -69,7 +69,7 @@ pub struct Starter {
 }
 
 /// Stała lista starterów, kolejność = kolejność przy remisie.
-pub const STARTERY: [Starter; 8] = [
+pub(crate) const STARTERY: [Starter; 8] = [
     Starter {
         klucz: "strona",
         agent: "jarvo-web",
@@ -185,7 +185,7 @@ pub const STARTERY: [Starter; 8] = [
 ];
 
 /// Schemat bazy `nawyki.db` etapu N0.
-pub const SCHEMAT: &str = r#"
+pub(crate) const SCHEMAT: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS podpowiedzi (
   id TEXT PRIMARY KEY, nawyk_id INTEGER, typ TEXT NOT NULL, regula TEXT NOT NULL,
@@ -304,18 +304,18 @@ fn otworz_zapis(sciezka: &Path) -> rusqlite::Result<Connection> {
 }
 
 /// Waga wyniku reakcji po czasie `dt` sekund: `2^(-max(0, dt) / 30 dni)`.
-pub fn waga(dt: f64) -> f64 {
+pub(crate) fn waga(dt: f64) -> f64 {
     // CPython woła pow(2, x). Uproszczenie LLVM do exp2(x) potrafi zmienić ostatni bit wyniku.
     std::hint::black_box(2.0_f64).powf(-0.0_f64.max(dt) / POLOWICZNY_S)
 }
 
 /// Średnia Beta `alfa / (alfa + beta)`, a przy zerowej sumie 0.0.
-pub fn srednia(alfa: f64, beta: f64) -> f64 {
+pub(crate) fn srednia(alfa: f64, beta: f64) -> f64 {
     if alfa + beta > 0.0 { alfa / (alfa + beta) } else { 0.0 }
 }
 
 /// Stały identyfikator startera `pd_<21 hex>`: `sha256("start:<klucz>")`.
-pub fn id_startera(klucz: &str) -> String {
+pub(crate) fn id_startera(klucz: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"start:");
     hasher.update(klucz.as_bytes());
@@ -617,22 +617,22 @@ impl Nawyki {
     }
 
     /// Ścieżka bazy (postać `pathlib.Path`).
-    pub fn sciezka(&self) -> PathBuf {
+    pub(crate) fn sciezka(&self) -> PathBuf {
         self.sciezka.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Ustawia ścieżkę bazy.
-    pub fn ustaw_sciezke(&self, sciezka: &Path) {
+    pub(crate) fn ustaw_sciezke(&self, sciezka: &Path) {
         *self.sciezka.lock().unwrap_or_else(|e| e.into_inner()) = system::pathlib(sciezka.as_os_str());
     }
 
     /// Czy schemat jest już gotowy.
-    pub fn gotowa(&self) -> bool {
+    pub(crate) fn gotowa(&self) -> bool {
         self.gotowa.load(Ordering::Acquire)
     }
 
     /// Ustawia znacznik schematu.
-    pub fn ustaw_gotowa(&self, gotowa: bool) {
+    pub(crate) fn ustaw_gotowa(&self, gotowa: bool) {
         self.gotowa.store(gotowa, Ordering::Release);
     }
 
@@ -899,7 +899,7 @@ impl Nawyki {
     }
 
     /// Stan bazy dla `/health`: `{reakcje, zakazy}` albo `{blad}` z nazwą klasy `sqlite3.Error`.
-    pub fn zdrowie(&self, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, BladPodpowiedzi> {
+    pub(crate) fn zdrowie(&self, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, BladPodpowiedzi> {
         let sciezka = self.sciezka();
         if !sciezka.is_file() {
             return Ok(liczniki(0, 0));

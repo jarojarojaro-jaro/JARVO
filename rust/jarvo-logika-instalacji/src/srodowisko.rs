@@ -30,12 +30,12 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::sekret;
 
 /// Ścieżka pliku zmiennych buildu względem `<root>/build` (`host/srodowisko.json`).
-pub const ENV_BUILDU: [&str; 2] = ["host", "srodowisko.json"];
+pub(crate) const ENV_BUILDU: [&str; 2] = ["host", "srodowisko.json"];
 
 /// Zmienne, których nie przenosimy z otoczenia właściciela do procesów floty (inny Hermes, inny Python, cudze cache,
 /// konfiguracja ripgrepa właściciela w search_files Hermesa); porównanie bez wielkości liter, bo na Windows klucze
 /// os.environ są wielkimi literami (NPM_CONFIG_PREFIX).
-pub const OBCE: [&str; 19] = [
+pub(crate) const OBCE: [&str; 19] = [
     "HERMES_HOME",
     "HERMES_GATEWAY_LOCK_DIR",
     "PYTHONHOME",
@@ -59,10 +59,10 @@ pub const OBCE: [&str; 19] = [
 
 /// Zmienne otoczenia, które wyglądają na sekrety właściciela (klucze, tokeny, agent ssh), też nie przechodzą: flota
 /// dostaje swoje klucze z .env Jarva (mózg), a nie z powłoki właściciela; wyjątki to zmienne pulpitu bez sekretu.
-pub const POTRZEBNE_MIMO_NAZWY: [&str; 1] = ["XAUTHORITY"];
+pub(crate) const POTRZEBNE_MIMO_NAZWY: [&str; 1] = ["XAUTHORITY"];
 
 /// Część Jarva w `srodowisko.json` po przedrostku albo nazwie, do tego każdy klucz `env` narzędzi z narzedzia.json.
-pub const PRZEDROSTKI_PLIKU: [&str; 10] = [
+pub(crate) const PRZEDROSTKI_PLIKU: [&str; 10] = [
     "HERMES_",
     "JARVO_",
     "PYTHON",
@@ -76,7 +76,7 @@ pub const PRZEDROSTKI_PLIKU: [&str; 10] = [
 ];
 
 /// Nazwy zmiennych w `srodowisko.json` (oprócz przedrostków), w tym zmienne przeglądarki.
-pub const NAZWY_PLIKU: [&str; 7] = [
+pub(crate) const NAZWY_PLIKU: [&str; 7] = [
     "PATH",
     "NODE_PATH",
     chrome::ZMIENNE_FLOTY[0],
@@ -89,30 +89,30 @@ pub const NAZWY_PLIKU: [&str; 7] = [
 /// Katalogi modeli w `<dane>/jarvo/models` (vendor/natywne.yaml, modele.<nazwa>.katalog) dla programów, które je
 /// czytają: jarvo-tts (Paradee, Matcha) i jarvo skrypt ocr (Indra); Tesseract osobno, bo bez swoich danych nie wraca do
 /// domyślnych.
-pub const MODELE: [(&str, &str); 3] = [
+pub(crate) const MODELE: [(&str, &str); 3] = [
     ("JARVO_TTS_MODEL_DIR", "paradee"),
     ("JARVO_TTS_MATCHA_DIR", "matcha-pl"),
     ("INDRA_OCR_MODEL_DIR", "indra-ocr"),
 ];
 
 /// Katalog danych Tesseracta w modelach (gdy są w nim zainstalowane języki).
-pub const TESSDATA: &str = "tessdata-fast";
+pub(crate) const TESSDATA: &str = "tessdata-fast";
 
 /// Stała ścieżka aktywnej wersji kodu (M5): build floty wpisuje ją w prompty i skille (`@@REPO_DIR@@`, `@@PY@@`,
 /// rust/jarvo-logika-instalacji/src/flota.rs) zamiast katalogów ze skrótem wersji.
-pub const STALY_KOD: [&str; 2] = ["app", "current"];
+pub(crate) const STALY_KOD: [&str; 2] = ["app", "current"];
 
 /// Stała ścieżka aktywnego venvu narzędzi (M5).
-pub const STALY_VENV: [&str; 2] = ["venvs", "narzedzia"];
+pub(crate) const STALY_VENV: [&str; 2] = ["venvs", "narzedzia"];
 
 /// Znacznik checkoutu Hermesa: commit, dodatki, Python i środowisko (rust/jarvo-logika-instalacji/src/hermes.rs).
 pub const ZNACZNIK_HERMESA: &str = ".jarvo-hermes.json";
 
 /// Commit checkoutu Hermesa bez .git (rust/jarvo-logika-instalacji/src/hermes.rs, jak obraz Hermesa).
-pub const PLIK_COMMITU_HERMESA: &str = ".hermes_build_sha";
+pub(crate) const PLIK_COMMITU_HERMESA: &str = ".hermes_build_sha";
 
 /// Zmienne, po których widać, że polecenie wywołał proces Jarva (agent z terminalem, rutyna, karta kanbana).
-pub const ZNACZNIKI_FLOTY: [&str; 8] = [
+pub(crate) const ZNACZNIKI_FLOTY: [&str; 8] = [
     "HERMES_GATEWAY_LOCK_DIR",
     "HERMES_WRITE_SAFE_ROOT",
     "JARVO_DATA_DIR",
@@ -234,7 +234,7 @@ pub fn narzedzia_stanu(stan: &Path) -> Value {
 }
 
 /// `{stała ścieżka: katalog aktywnej wersji albo None, gdy go jeszcze nie ma}` w kolejności: kod, venv.
-pub fn stale_cele(
+pub(crate) fn stale_cele(
     u: &Uklad,
     biez: Option<&Value>,
     narz: Option<&Value>,
@@ -261,7 +261,7 @@ pub fn stale_cele(
 /// Stałe ścieżki na katalogi aktywnej wersji (current.json, narzedzia.json): (zmienione, błędy po polsku).
 /// Katalogu, którego nie ma, nie wskazujemy (dowiązanie zostaje). Błąd (system plików bez dowiązań, w miejscu
 /// dowiązania cudzy katalog) nie zatrzymuje instalacji: wtedy stala_sciezka() daje ścieżkę z wersją, jak dawniej.
-pub fn uzgodnij_stale(
+pub(crate) fn uzgodnij_stale(
     u: &Uklad,
     biez: Option<&Value>,
     narz: Option<&Value>,
@@ -290,7 +290,7 @@ pub fn uzgodnij_stale(
 /// `sciezka` przez stałą ścieżkę, gdy ta wskazuje katalog wersji, w którym ona leży (np. `<program>/venvs/
 /// narzedzia-<skrót>/bin/python` → `<program>/venvs/narzedzia/bin/python`); inaczej bez zmian. Bez realpath samej
 /// `sciezka`: Python venvu to dowiązanie do Pythona bazowego.
-pub fn stala_sciezka(u: &Uklad, sciezka: &Path) -> Result<PathBuf, Blad> {
+pub(crate) fn stala_sciezka(u: &Uklad, sciezka: &Path) -> Result<PathBuf, Blad> {
     let p = system::pathlib(sciezka.as_os_str());
     for link in [staly_kod(u), staly_venv(u)] {
         let Some(cel) = przenosne::cel_dowiazania(&link)? else {
@@ -317,7 +317,7 @@ pub fn stala_sciezka(u: &Uklad, sciezka: &Path) -> Result<PathBuf, Blad> {
 /// `<program>/venvs/narzedzia-*`), albo None. Sprzątanie starych wersji (aktualizacja.sprzataj) traktuje proces ze
 /// stałą ścieżką w wierszu polecenia jak proces z każdej takiej wersji: nie wiadomo, na którą wskazywała przy jego
 /// starcie.
-pub fn stala_wersji(u: &Uklad, katalog: &Path) -> Option<PathBuf> {
+pub(crate) fn stala_wersji(u: &Uklad, katalog: &Path) -> Option<PathBuf> {
     let k = system::pathlib(katalog.as_os_str());
     let kod = staly_kod(u);
     let venv = staly_venv(u);
@@ -339,7 +339,7 @@ pub fn stala_wersji(u: &Uklad, katalog: &Path) -> Option<PathBuf> {
 
 /// Zmienne bramy z buildu floty (`<root>/build/host/srodowisko.json`, np. HERMES_LOCAL_STT_COMMAND): same napisy,
 /// nazwy WIELKIMI literami, bez nazw sekretów i bez zmiennych, które ustawia tylko Jarvo (PATH, HERMES_HOME…).
-pub fn env_buildu(u: &Uklad) -> Value {
+pub(crate) fn env_buildu(u: &Uklad) -> Value {
     let plik = zlacz_wiele(&u.build, &ENV_BUILDU);
     let mut wynik = Map::new();
     if let Value::Object(mapa) = wczytaj_json(&plik) {
@@ -357,7 +357,7 @@ pub fn env_buildu(u: &Uklad) -> Value {
 }
 
 /// Nazwany katalog stanu menedżera Hermesa dla procesów Jarva (HERMES_INSTALL_STATE_DIR).
-pub fn stan_pm(u: &Uklad) -> PathBuf {
+pub(crate) fn stan_pm(u: &Uklad) -> PathBuf {
     zlacz(&u.stan, "hermes-pm")
 }
 
@@ -384,7 +384,7 @@ pub fn hermes_python(checkout: &Path) -> PathBuf {
 
 /// Commit checkoutu Hermesa bez .git z `.hermes_build_sha` (ten sam plik czyta Hermes: hermes_cli/build_info.py)
 /// albo None. Błąd odczytu to None, błąd dekodowania UTF-8 idzie dalej (jak UnicodeDecodeError w Pythonie).
-pub fn commit_hermesa(checkout: &Path) -> Result<Option<String>, Blad> {
+pub(crate) fn commit_hermesa(checkout: &Path) -> Result<Option<String>, Blad> {
     let plik = zlacz(&system::pathlib(checkout.as_os_str()), PLIK_COMMITU_HERMESA);
     let dane = match std::fs::read(&plik) {
         Ok(dane) => dane,
@@ -693,7 +693,7 @@ pub fn proces_floty(env: &Value, dane: &Path) -> Result<Option<String>, Blad> {
 /// PIXI_NO_TELEMETRY, i zmienne bramy z buildu (`build`, domyślnie env_buildu(u): HERMES_LOCAL_STT_COMMAND…).
 /// Instalator podaje `env` z bazą z samych ustawień instalacji (ustawienia.json), więc PATH i zmienne właściciela
 /// nie trafiają do pliku, a drugi przebieg z innego okna niczego nie zmienia.
-pub fn zapisz(u: &Uklad, env: &Value, narz: Option<&Value>, build: Option<&Value>) -> Result<PathBuf, Blad> {
+pub(crate) fn zapisz(u: &Uklad, env: &Value, narz: Option<&Value>, build: Option<&Value>) -> Result<PathBuf, Blad> {
     let narz = narz.cloned().unwrap_or_else(|| narzedzia(u));
     let mapa_narz = jako_mapa(&narz, "values")?;
     let mut z_narzedzi: HashSet<String> = HashSet::new();

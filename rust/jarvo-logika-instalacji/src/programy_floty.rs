@@ -43,7 +43,7 @@ pub const POZIOMY: usize = 5;
 
 /// Wpis lekkiej instalacji: dodatek, co to, wpisy narzedzia.json potrzebne wszystkie i z których wystarczy jeden.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Dodatek {
+pub(crate) struct Dodatek {
     pub dodatek: &'static str,
     pub co: &'static str,
     pub wszystkie: &'static [&'static str],
@@ -52,7 +52,7 @@ pub struct Dodatek {
 
 /// Lekka instalacja (JARVO_LEKKA=1, docs/INSTALER.md): część, bez której program nie ruszy, i dodatek `jarvo dodatki`,
 /// który ją daje.
-pub const DODATKI: [(&str, Dodatek); 3] = [
+pub(crate) const DODATKI: [(&str, Dodatek); 3] = [
     (
         "jarvo-stt",
         Dodatek {
@@ -210,7 +210,7 @@ fn uzupelnij_srodowisko_dla(program: &Path, env: &mut Vec<(OsString, OsString)>,
 }
 
 /// `<app>/infra/bin/<nazwa>` aktywnej wersji Jarva.
-pub fn skrypt(nazwa: &str, program: &Path) -> Result<PathBuf, Blad> {
+pub(crate) fn skrypt(nazwa: &str, program: &Path) -> Result<PathBuf, Blad> {
     let program = normalizuj(program);
     let biezacy = dolacz(&program, "current.json");
     let dane = wczytaj_json(&biezacy);
@@ -246,7 +246,7 @@ pub fn skrypt(nazwa: &str, program: &Path) -> Result<PathBuf, Blad> {
 }
 
 /// Wpis lekkiej instalacji dla programu `nazwa`.
-pub fn dodatek(nazwa: &str) -> Option<&'static Dodatek> {
+pub(crate) fn dodatek(nazwa: &str) -> Option<&'static Dodatek> {
     DODATKI
         .iter()
         .find(|(program, _)| *program == nazwa)
@@ -255,7 +255,7 @@ pub fn dodatek(nazwa: &str) -> Option<&'static Dodatek> {
 
 /// Lekka instalacja (JARVO_LEKKA=1 w `<stan>/ustawienia.json`) bez części, której program `nazwa` potrzebuje
 /// (DODATKI): komunikat z poleceniem `jarvo dodatki <dodatek>`; inaczej None (pełna instalacja: bez zmian).
-pub fn brak_dodatku(nazwa: &str, program: &Path) -> Option<String> {
+pub(crate) fn brak_dodatku(nazwa: &str, program: &Path) -> Option<String> {
     let wpis = dodatek(nazwa)?;
     let program = normalizuj(program);
     let stan = dolacz(&rodzic(&program), "stan");

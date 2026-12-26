@@ -2,7 +2,7 @@
 //! z `wiedza/wiedza.py`.
 
 use jarvo_fundament::wspolne::HUB_LINIA_RE;
-pub use jarvo_fundament::wspolne::{norm, zbierz_pliki};
+pub(crate) use jarvo_fundament::wspolne::{norm, zbierz_pliki};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -29,12 +29,12 @@ static POWIAZANE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^## Powiązane[ \t]*\n").expect("POWIAZANE_RE"));
 
 #[derive(Debug, Clone)]
-pub struct WynikPorzadkow {
+pub(crate) struct WynikPorzadkow {
     pub pola: Map<String, Value>,
     pub mapa: Vec<(String, String)>,
 }
 
-pub fn przepisz_linki<F: Fn(&str) -> Option<String>>(
+pub(crate) fn przepisz_linki<F: Fn(&str) -> Option<String>>(
     text: &str,
     cele: &HashMap<String, String>,
     rozwiaz: F,
@@ -75,7 +75,7 @@ pub fn przepisz_linki<F: Fn(&str) -> Option<String>>(
     (out, ile)
 }
 
-pub fn hub_notatki(sk: &Skarbiec, rel: &str) -> Result<Option<String>, Blad> {
+pub(crate) fn hub_notatki(sk: &Skarbiec, rel: &str) -> Result<Option<String>, Blad> {
     let Some((katalog, _)) = rel.rsplit_once('/') else {
         return Ok(None);
     };
@@ -109,7 +109,7 @@ pub fn hub_notatki(sk: &Skarbiec, rel: &str) -> Result<Option<String>, Blad> {
     Ok(None)
 }
 
-pub fn popraw_hub(
+pub(crate) fn popraw_hub(
     sk: &Skarbiec,
     rel: &str,
     tekst: &str,
@@ -215,7 +215,7 @@ pub fn popraw_hub(
     Ok(out)
 }
 
-pub fn napraw_huby(sk: &Skarbiec) -> Result<WynikPorzadkow, Blad> {
+pub(crate) fn napraw_huby(sk: &Skarbiec) -> Result<WynikPorzadkow, Blad> {
     let (zbior, znane) = sk.mapa();
     let mut rels: Vec<String> = zbior.iter().cloned().collect();
     rels.sort();
@@ -245,7 +245,7 @@ pub fn napraw_huby(sk: &Skarbiec) -> Result<WynikPorzadkow, Blad> {
     Ok(WynikPorzadkow { pola, mapa: Vec::new() })
 }
 
-pub fn przenies_notatki(
+pub(crate) fn przenies_notatki(
     sk: &Skarbiec,
     mapa: &[(String, String)],
     fm_dodaj: Option<&HashMap<String, Map<String, Value>>>,
@@ -403,7 +403,7 @@ pub fn przenies_notatki(
     })
 }
 
-pub fn chronione(rel: &str) -> Option<&'static str> {
+pub(crate) fn chronione(rel: &str) -> Option<&'static str> {
     let gora = rel.split('/').next().unwrap_or(rel);
     if folder_info(rel).is_some()
         || hub_folder(gora).is_some_and(|(hub, _)| rel == format!("{gora}/{hub}").as_str())
@@ -423,7 +423,7 @@ pub fn chronione(rel: &str) -> Option<&'static str> {
     None
 }
 
-pub fn archiwizuj(
+pub(crate) fn archiwizuj(
     sk: &Skarbiec,
     sciezki: &[String],
     powod: &str,
@@ -519,7 +519,7 @@ pub fn archiwizuj(
     przenies_notatki(sk, &mapa, Some(&fm_dodaj), przekieruj.as_ref(), Some(&zalaczniki))
 }
 
-pub fn przenies(sk: &Skarbiec, sciezka: &str, folder: &str) -> Result<WynikPorzadkow, Blad> {
+pub(crate) fn przenies(sk: &Skarbiec, sciezka: &str, folder: &str) -> Result<WynikPorzadkow, Blad> {
     let s = norm(sciezka);
     let folder = norm(folder);
     if let Some(blad) = chronione(&s) {
@@ -564,7 +564,7 @@ pub fn przenies(sk: &Skarbiec, sciezka: &str, folder: &str) -> Result<WynikPorza
     przenies_notatki(sk, &[(s, nowa)], None, None, None)
 }
 
-pub fn hub_do_streszczenia(sk: &Skarbiec, hub: &str) -> Result<String, Blad> {
+pub(crate) fn hub_do_streszczenia(sk: &Skarbiec, hub: &str) -> Result<String, Blad> {
     let s = norm(hub);
     if let Some((h, _)) = hub_folder(&s) {
         return Ok(if s.is_empty() { h.to_owned() } else { format!("{s}/{h}") });
@@ -605,7 +605,7 @@ pub fn hub_do_streszczenia(sk: &Skarbiec, hub: &str) -> Result<String, Blad> {
     ))
 }
 
-pub fn streszczenie(sk: &Skarbiec, hub: &str, tekst: &str) -> Result<String, Blad> {
+pub(crate) fn streszczenie(sk: &Skarbiec, hub: &str, tekst: &str) -> Result<String, Blad> {
     let rel = hub_do_streszczenia(sk, hub)?;
     let surowy = tekst.replace("\r\n", "\n");
     let surowy = surowy.trim();
@@ -645,7 +645,7 @@ pub fn streszczenie(sk: &Skarbiec, hub: &str, tekst: &str) -> Result<String, Bla
     Ok(rel)
 }
 
-pub fn porzadki<F>(sk: &Skarbiec, rodzaj: &str, opis: &str, operacja: F, czekaj_s: f64) -> Result<WynikPorzadkow, Blad>
+pub(crate) fn porzadki<F>(sk: &Skarbiec, rodzaj: &str, opis: &str, operacja: F, czekaj_s: f64) -> Result<WynikPorzadkow, Blad>
 where
     F: FnOnce(&Skarbiec) -> Result<WynikPorzadkow, Blad>,
 {
@@ -707,7 +707,7 @@ where
     }
 }
 
-pub fn domyslny_skarbiec() -> PathBuf {
+pub(crate) fn domyslny_skarbiec() -> PathBuf {
     if let Ok(v) = std::env::var("JARVO_KNOWLEDGE_DIR")
         && !v.is_empty()
     {

@@ -30,7 +30,7 @@ Kod wyjścia jest kodem polecenia.
 ";
 
 #[cfg(not(target_os = "linux"))]
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "-h" || a == "--help") {
         print!("{POMOC}");
         return 0;
@@ -40,7 +40,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::uruchom;
+pub(crate) use linux::uruchom;
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -952,7 +952,7 @@ mod linux {
 
     const WEWNATRZ: &str = "--wewnatrz";
 
-    pub fn uruchom(argv: &[String]) -> i32 {
+    pub(crate) fn uruchom(argv: &[String]) -> i32 {
         let wynik = match argv.split_first() {
             Some((a, reszta)) if a == WEWNATRZ => wewnatrz(reszta),
             _ => Opcje::czytaj(argv).and_then(|o| match o {

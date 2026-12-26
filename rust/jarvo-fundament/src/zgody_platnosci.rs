@@ -56,7 +56,7 @@ static PROSBA: LazyLock<Regex> = LazyLock::new(|| {
     .expect("wzór prośby o płatność")
 });
 
-pub type Zgoda = Map<String, Value>;
+pub(crate) type Zgoda = Map<String, Value>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BladRejestru {

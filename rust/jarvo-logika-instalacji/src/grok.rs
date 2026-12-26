@@ -21,7 +21,7 @@ pub(crate) fn wartosc_tekstu(v: Option<&Value>, domyslna: &str) -> String {
 }
 
 /// `_aktualizacja(typ, **pola)`: zdarzenie `message_update` ze słownikiem `assistantMessageEvent`.
-pub fn aktualizacja(typ: &str, pola: Map<String, Value>) -> Value {
+pub(crate) fn aktualizacja(typ: &str, pola: Map<String, Value>) -> Value {
     let mut zdarzenie = Map::new();
     zdarzenie.insert("type".to_owned(), Value::String(typ.to_owned()));
     for (klucz, wartosc) in pola {
@@ -85,14 +85,14 @@ impl Tlumacz {
     }
 
     /// Koniec bloku tekstu: bieżące delty trafiają do `bloki`.
-    pub fn granica(&mut self) {
+    pub(crate) fn granica(&mut self) {
         if !self.delty.is_empty() {
             self.bloki.push(std::mem::take(&mut self.delty));
         }
     }
 
     /// Skleja oczekujące bloki tekstu, oddzielając je pustą linią i pomijając puste po `strip`.
-    pub fn tekst(&mut self) -> String {
+    pub(crate) fn tekst(&mut self) -> String {
         self.granica();
         let bloki = std::mem::take(&mut self.bloki);
         bloki

@@ -1,16 +1,16 @@
 //! `posixpath` i `pathlib.PurePosixPath` z Pythona 3.13 na bajtach ścieżki (Linux i macOS; testy na każdym systemie).
 
 /// Separator ścieżki.
-pub const SEP: u8 = b'/';
+pub(crate) const SEP: u8 = b'/';
 
 /// Czy bajt jest separatorem ścieżki.
-pub fn jest_sep(b: u8) -> bool {
+pub(crate) fn jest_sep(b: u8) -> bool {
     b == SEP
 }
 
 /// `posixpath.splitroot` bez dysku: (korzeń, reszta). Jeden albo co najmniej trzy ukośniki to korzeń `/`, dokładnie
 /// dwa to korzeń `//` (POSIX zostawia jego znaczenie systemowi).
-pub fn splitroot(p: &[u8]) -> (&[u8], &[u8]) {
+pub(crate) fn splitroot(p: &[u8]) -> (&[u8], &[u8]) {
     if p.first() != Some(&SEP) {
         (&p[..0], p)
     } else if p.get(1) != Some(&SEP) || p.get(2) == Some(&SEP) {
@@ -26,7 +26,7 @@ pub fn isabs(p: &[u8]) -> bool {
 }
 
 /// `os.path.normpath`.
-pub fn normpath(p: &[u8]) -> Vec<u8> {
+pub(crate) fn normpath(p: &[u8]) -> Vec<u8> {
     if p.is_empty() {
         return b".".to_vec();
     }
@@ -48,7 +48,7 @@ pub fn normpath(p: &[u8]) -> Vec<u8> {
 }
 
 /// `os.path.join(a, b)`.
-pub fn join(a: &[u8], b: &[u8]) -> Vec<u8> {
+pub(crate) fn join(a: &[u8], b: &[u8]) -> Vec<u8> {
     if isabs(b) || a.is_empty() {
         b.to_vec()
     } else if a.ends_with(&[SEP]) {
@@ -59,7 +59,7 @@ pub fn join(a: &[u8], b: &[u8]) -> Vec<u8> {
 }
 
 /// `os.path.split`: (głowa bez końcowych ukośników, chyba że to same ukośniki; ostatni element).
-pub fn split(p: &[u8]) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn split(p: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let i = p.iter().rposition(|&b| b == SEP).map_or(0, |i| i + 1);
     let (glowa, ogon) = p.split_at(i);
     let glowa = if !glowa.is_empty() && glowa.iter().any(|&b| b != SEP) {
@@ -72,7 +72,7 @@ pub fn split(p: &[u8]) -> (Vec<u8>, Vec<u8>) {
 }
 
 /// `str(PurePosixPath(p))`: bez `.` i pustych elementów, `..` zostaje, `//` na początku też.
-pub fn pathlib(p: &[u8]) -> Vec<u8> {
+pub(crate) fn pathlib(p: &[u8]) -> Vec<u8> {
     let (korzen, reszta) = splitroot(p);
     let czesci: Vec<&[u8]> = reszta
         .split(|&b| b == SEP)
@@ -85,7 +85,7 @@ pub fn pathlib(p: &[u8]) -> Vec<u8> {
 
 /// `os.path.expanduser` przy danym `$HOME` (`None`: zmiennej nie ma) i bazie użytkowników (`uzytkownik(None)` to
 /// bieżący, `uzytkownik(Some(nazwa))` to podany); bez wpisu w bazie ścieżka zostaje bez zmian.
-pub fn expanduser(p: &[u8], home: Option<&[u8]>, uzytkownik: impl Fn(Option<&[u8]>) -> Option<Vec<u8>>) -> Vec<u8> {
+pub(crate) fn expanduser(p: &[u8], home: Option<&[u8]>, uzytkownik: impl Fn(Option<&[u8]>) -> Option<Vec<u8>>) -> Vec<u8> {
     if p.first() != Some(&b'~') {
         return p.to_vec();
     }
@@ -110,7 +110,7 @@ pub fn expanduser(p: &[u8], home: Option<&[u8]>, uzytkownik: impl Fn(Option<&[u8
 }
 
 /// `Path(p).absolute()` przy danym katalogu bieżącym: ścieżka względna doklejona do niego, bez rozwijania `..`.
-pub fn absolute(p: &[u8], biezacy: &[u8]) -> Vec<u8> {
+pub(crate) fn absolute(p: &[u8], biezacy: &[u8]) -> Vec<u8> {
     let p = pathlib(p);
     if isabs(&p) {
         return p;

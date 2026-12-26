@@ -17,7 +17,7 @@ use jarvo_fundament::json::{dumps, parsuj as parsuj_liczbe, prawdziwa, tekst_pyt
 use jarvo_fundament::{Blad, Rodzaj, system};
 
 /// Opis modułu i treść pomocy CLI (`description=__doc__`).
-pub const OPIS: &str = "\
+pub(crate) const OPIS: &str = "\
 KRS (API Ministerstwa Sprawiedliwości, bez klucza): odpisy firm i dzienny biuletyn wpisów → sygnały Łowcy.
 
     jarvo skrypt krs odpis 0000019193 [1269896 …] [--json]           # dane firmy: NIP, PKD, adres, województwo, kapitał, e-mail, www
@@ -30,10 +30,10 @@ Nazwiska zarządu API maskuje: w odpisie są tylko funkcje. E-mail z KRS dostaje
 ";
 
 /// Publiczne API KRS.
-pub const API: &str = "https://api-krs.ms.gov.pl/api";
+pub(crate) const API: &str = "https://api-krs.ms.gov.pl/api";
 
 /// Ile kolejnych starszych wpisów kończy szukanie nowych firm.
-pub const KONIEC_NOWYCH: i64 = 40;
+pub(crate) const KONIEC_NOWYCH: i64 = 40;
 
 /// Sąsiad `lowca_lib`: wszystko, czego moduł nie liczy sam.
 pub trait Lowca: Sync {
@@ -61,14 +61,14 @@ pub trait Lowca: Sync {
 
 /// Liczniki biuletynu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Staty {
+pub(crate) struct Staty {
     pub w_biuletynie: i64,
     pub sprawdzone: i64,
     pub pasuje: i64,
 }
 
 impl Staty {
-    pub fn jako_value(&self) -> Value {
+    pub(crate) fn jako_value(&self) -> Value {
         let mut mapa = Map::new();
         mapa.insert("w_biuletynie".to_owned(), Value::from(self.w_biuletynie));
         mapa.insert("sprawdzone".to_owned(), Value::from(self.sprawdzone));
@@ -79,7 +79,7 @@ impl Staty {
 
 /// Argumenty `biuletyn` po odczytaniu z CLI lub z Pythona.
 #[derive(Debug, Clone, Copy)]
-pub struct ParametryBiuletynu<'a> {
+pub(crate) struct ParametryBiuletynu<'a> {
     pub data: &'a str,
     pub nowe: bool,
     pub pkd: &'a [String],
@@ -190,7 +190,7 @@ fn int_z_wartosci(v: &Value) -> Result<i128, Blad> {
 }
 
 /// `url_odpisu(krs, rejestr)` z wartości JSON: `int(krs)` i format `:010d`.
-pub fn url_odpisu_wartosc(krs: &Value, rejestr: &Value) -> Result<String, Blad> {
+pub(crate) fn url_odpisu_wartosc(krs: &Value, rejestr: &Value) -> Result<String, Blad> {
     let numer = int_z_wartosci(krs)?;
     Ok(format!(
         "{API}/krs/OdpisAktualny/{numer:010}?rejestr={}&format=json",
@@ -199,7 +199,7 @@ pub fn url_odpisu_wartosc(krs: &Value, rejestr: &Value) -> Result<String, Blad> 
 }
 
 /// `url_odpisu(krs: str, rejestr: str)`.
-pub fn url_odpisu(krs: &str, rejestr: &str) -> Result<String, Blad> {
+pub(crate) fn url_odpisu(krs: &str, rejestr: &str) -> Result<String, Blad> {
     url_odpisu_wartosc(&Value::String(krs.to_owned()), &Value::String(rejestr.to_owned()))
 }
 
@@ -260,7 +260,7 @@ fn lower_lub_puste(v: &Value) -> Result<String, Blad> {
 }
 
 /// `normalizuj(odpis, rejestr)`: odpis KRS → słownik firmy w kolejności kluczy Pythona.
-pub fn normalizuj<Z: Lowca>(odpis: &Value, rejestr: &str, zrodlo: &Z) -> Result<Value, Z::Blad> {
+pub(crate) fn normalizuj<Z: Lowca>(odpis: &Value, rejestr: &str, zrodlo: &Z) -> Result<Value, Z::Blad> {
     let n = indeks(odpis, "naglowekA")?;
     let dane = indeks(odpis, "dane")?;
     let d1 = get_or(dane, "dzial1", Value::Object(Map::new()))?;
@@ -398,7 +398,7 @@ pub fn normalizuj<Z: Lowca>(odpis: &Value, rejestr: &str, zrodlo: &Z) -> Result<
 }
 
 /// `odpis(krs)`: odpis z rejestru P, a gdy go nie ma, z S.
-pub fn odpis_wartosc<Z: Lowca>(krs: &Value, zrodlo: &Z) -> Result<Option<Value>, Z::Blad> {
+pub(crate) fn odpis_wartosc<Z: Lowca>(krs: &Value, zrodlo: &Z) -> Result<Option<Value>, Z::Blad> {
     for rejestr in ["P", "S"] {
         let url = url_odpisu_wartosc(krs, &Value::String(rejestr.to_owned()))?;
         let d = zrodlo.json_z(&url, 20)?;
@@ -413,7 +413,7 @@ pub fn odpis_wartosc<Z: Lowca>(krs: &Value, zrodlo: &Z) -> Result<Option<Value>,
 }
 
 /// `pasuje(f, pkd, woj)`: prefiksy PKD (bez kropek) i województwo (wielkimi literami).
-pub fn pasuje(f: &Value, pkd: &[String], woj: &[String]) -> Result<bool, Blad> {
+pub(crate) fn pasuje(f: &Value, pkd: &[String], woj: &[String]) -> Result<bool, Blad> {
     if !pkd.is_empty() {
         let pkd_v = get_opt(f, "pkd")?;
         let pierwszy = if prawdziwa(&pkd_v) {
@@ -469,7 +469,7 @@ pub fn pasuje(f: &Value, pkd: &[String], woj: &[String]) -> Result<bool, Blad> {
 }
 
 /// `sygnal(f, data)`: sygnał `krs-nowa-firma` albo `krs-wpis` w formacie Łowcy.
-pub fn sygnal<Z: Lowca>(f: &Value, data: &str, zrodlo: &Z) -> Result<Value, Z::Blad> {
+pub(crate) fn sygnal<Z: Lowca>(f: &Value, data: &str, zrodlo: &Z) -> Result<Value, Z::Blad> {
     let data_rejestracji = get_opt(f, "data_rejestracji")?;
     let nowa = matches!(&data_rejestracji, Value::String(s) if s.as_str() == data);
     let zrodlo_url = url_odpisu_wartosc(indeks(f, "krs")?, indeks(f, "rejestr")?)?;
@@ -533,7 +533,7 @@ pub fn sygnal<Z: Lowca>(f: &Value, data: &str, zrodlo: &Z) -> Result<Value, Z::B
 }
 
 /// `lista(arg, upper)`: elementy po przecinku bez pustych, opcjonalnie przez `lowca_lib.WOJ`.
-pub fn lista<Z: Lowca>(arg: Option<&str>, upper: bool, zrodlo: &Z) -> Result<Vec<String>, Z::Blad> {
+pub(crate) fn lista<Z: Lowca>(arg: Option<&str>, upper: bool, zrodlo: &Z) -> Result<Vec<String>, Z::Blad> {
     let tekst = arg.unwrap_or("");
     let mut wynik: Vec<String> = tekst
         .split(',')
@@ -553,7 +553,7 @@ pub fn lista<Z: Lowca>(arg: Option<&str>, upper: bool, zrodlo: &Z) -> Result<Vec
 }
 
 /// `lista(arg, upper)` z argumentem Pythona: fałszywa wartość to pusty napis, inna niż napis to AttributeError.
-pub fn lista_wartosc<Z: Lowca>(arg: &Value, upper: bool, zrodlo: &Z) -> Result<Vec<String>, Z::Blad> {
+pub(crate) fn lista_wartosc<Z: Lowca>(arg: &Value, upper: bool, zrodlo: &Z) -> Result<Vec<String>, Z::Blad> {
     if !prawdziwa(arg) {
         return lista(None, upper, zrodlo);
     }
@@ -686,7 +686,7 @@ where
 }
 
 /// `biuletyn` ze statystykami jako struktura.
-pub fn biuletyn_stat<Z: Lowca>(
+pub(crate) fn biuletyn_stat<Z: Lowca>(
     parametry: &ParametryBiuletynu<'_>,
     zrodlo: &Z,
     przerwanie: &mut dyn FnMut() -> Result<(), Z::Blad>,
@@ -768,7 +768,7 @@ pub fn biuletyn_stat<Z: Lowca>(
 }
 
 /// `biuletyn(data, nowe, pkd, woj, limit, watki=4)`: (sygnały, statystyki).
-pub fn biuletyn<Z: Lowca>(
+pub(crate) fn biuletyn<Z: Lowca>(
     parametry: &ParametryBiuletynu<'_>,
     zrodlo: &Z,
     przerwanie: &mut dyn FnMut() -> Result<(), Z::Blad>,

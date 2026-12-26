@@ -55,7 +55,7 @@ pub(super) fn var_os_niepuste(nazwa: &str) -> Option<OsString> {
 }
 
 /// Katalog wtyczki w instalacji: `<home>/plugins/jarvo-hq/dashboard`.
-pub fn katalog_wtyczki(home: &Path) -> PathBuf {
+pub(crate) fn katalog_wtyczki(home: &Path) -> PathBuf {
     let p = home.join("plugins").join("jarvo-hq").join("dashboard");
     system::realpath(p.as_os_str())
         .map(|r| system::pathlib(r.as_os_str()))

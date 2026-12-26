@@ -24,7 +24,7 @@ use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::{KROK_PRZERWANIA, sen_z_przerwaniem, sprawdz_przerwanie};
 
 /// Powody zamknięcia, po których brama wznawia rozmowę (Hermes: `persistence/sqlite/_state/common.py`).
-pub const WZNAWIANE: [&str; 4] = [
+pub(crate) const WZNAWIANE: [&str; 4] = [
     "agent_close",
     "ws_orphan_reap",
     "superseded_by_resume",
@@ -63,7 +63,7 @@ pub fn odswiez(baza: &Path) -> Result<i64, Blad> {
 }
 
 /// Jak `odswiez`, z czekaniem na zajętą bazę przerywalnym sygnałem (Ctrl+C daje `KeyboardInterrupt`).
-pub fn odswiez_z_przerwaniem(baza: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<i64, Blad> {
+pub(crate) fn odswiez_z_przerwaniem(baza: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<i64, Blad> {
     odswiez_z_przerwaniem_czas(baza, CZAS_NA_BAZE, przerwanie)
 }
 

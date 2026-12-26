@@ -5,7 +5,7 @@
 //! koder H.264 przez VA-API albo x264). Ten moduł przenosi całą logikę z `hq/plugin/edytor.py` do Rusta; wiązanie
 //! PyO3 tłumaczy wartości, ścieżki, wyjątki i monkeypatch, a `hq/plugin/edytor.py` re-eksportuje nazwy.
 
-pub use crate::kolor_math::KOLOR_LUT_N;
+pub(crate) use crate::kolor_math::KOLOR_LUT_N;
 use jarvo_fundament::wspolne::czas_mtime_ns;
 pub use jarvo_fundament::wspolne::{GLOSY, NAZYWO_ETAPY, PRZEJSCIA, kamera_krzywa, zgodny_poczatek};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -32,15 +32,15 @@ use jarvo_fundament::skrot;
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
 
-pub const VIDEO_EXT: [&str; 5] = [".mp4", ".webm", ".mov", ".mkv", ".m4v"];
-pub const IMAGE_EXT: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
-pub const AUDIO_EXT: [&str; 7] = [".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus"];
+pub(crate) const VIDEO_EXT: [&str; 5] = [".mp4", ".webm", ".mov", ".mkv", ".m4v"];
+pub(crate) const IMAGE_EXT: [&str; 4] = [".png", ".jpg", ".jpeg", ".webp"];
+pub(crate) const AUDIO_EXT: [&str; 7] = [".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus"];
 
-pub const MAX_CLIPS: usize = 200;
-pub const MAX_TEXTS: usize = 60;
-pub const MAX_TYPO: usize = 400;
-pub const MAX_TYPO_WORDS: usize = 14;
-pub const TYPO_MOTYWY: [&str; 14] = [
+pub(crate) const MAX_CLIPS: usize = 200;
+pub(crate) const MAX_TEXTS: usize = 60;
+pub(crate) const MAX_TYPO: usize = 400;
+pub(crate) const MAX_TYPO_WORDS: usize = 14;
+pub(crate) const TYPO_MOTYWY: [&str; 14] = [
     "czysty",
     "kino",
     "ulica",
@@ -56,11 +56,11 @@ pub const TYPO_MOTYWY: [&str; 14] = [
     "neon",
     "show",
 ];
-pub const TYPO_UKLADY: [&str; 7] = ["kolumna", "schodki", "srodek", "skos", "3d", "za", "rozrzut"];
-pub const TYPO_WEJSCIA: [&str; 7] = ["ciecie", "pop", "kontur", "maska", "pisanie", "zjazd", "skok"];
-pub const TYPO_WYJSCIA: [&str; 3] = ["ciecie", "zanik", "smuga"];
-pub const TYPO_STYLE: [&str; 7] = ["wypelnij", "kontur", "3d", "blask", "tlo", "obrys", "show"];
-pub const TYPO_KROJE: &[&str] = &[
+pub(crate) const TYPO_UKLADY: [&str; 7] = ["kolumna", "schodki", "srodek", "skos", "3d", "za", "rozrzut"];
+pub(crate) const TYPO_WEJSCIA: [&str; 7] = ["ciecie", "pop", "kontur", "maska", "pisanie", "zjazd", "skok"];
+pub(crate) const TYPO_WYJSCIA: [&str; 3] = ["ciecie", "zanik", "smuga"];
+pub(crate) const TYPO_STYLE: [&str; 7] = ["wypelnij", "kontur", "3d", "blask", "tlo", "obrys", "show"];
+pub(crate) const TYPO_KROJE: &[&str] = &[
     "bricolage",
     "bricolageL",
     "montserrat",
@@ -145,30 +145,30 @@ pub const TYPO_KROJE: &[&str] = &[
     "spaceMono",
     "majorMono",
 ];
-pub const TYPO_KAMERY: [&str; 3] = ["brak", "spokojna", "dynamiczna"];
-pub const TYPO_RUCHY: [&str; 4] = ["najazd", "odjazd", "przesuniecie", "brak"];
-pub const TYPO_KIERUNKI: [&str; 4] = ["lewo", "prawo", "gora", "dol"];
-pub const TYPO_KRZYWE: [&str; 2] = ["plynnie", "uderzenie"];
-pub const TYPO_OSTROSC: [&str; 2] = ["napis", "osoba"];
-pub const KAMERA_Z: [(&str, f64); 2] = [("przod", 0.8), ("tyl", 1.3)];
-pub const KAMERA_ZMAX: f64 = 0.25;
-pub const KAMERA_SILA: [(&str, f64); 2] = [("spokojna", 0.35), ("dynamiczna", 0.6)];
-pub const KAMERA_UDERZENIE: f64 = 0.4;
-pub const KAMERA_MIN_BLOK: f64 = 0.6;
-pub const KAMERA_TRZYMAJ: f64 = 2.5;
-pub const KAMERA_SKALA: f64 = 1.15;
-pub const TYPO_LEAD: f64 = 0.03;
-pub const TYPO_EFEKTY: [&str; 2] = ["pierscien", "przejscie"];
-pub const EFEKT_KIERUNKI: [&str; 2] = ["lewo", "prawo"];
-pub const EFEKT_KOLEJNOSC: [&str; 2] = ["za-przod", "przod-za"];
-pub const EFEKT_PREDKOSC: (f64, f64, f64) = (5.0, 40.0, 180.0);
-pub const EFEKT_NACHYLENIE: (f64, f64) = (40.0, 14.0);
-pub const EFEKT_SLEDZ: usize = 40;
-pub const PRZEJSCIE_D: f64 = 0.5;
-pub const ROZMYCIE_PRZEJSCIA: f64 = 40.0;
+pub(crate) const TYPO_KAMERY: [&str; 3] = ["brak", "spokojna", "dynamiczna"];
+pub(crate) const TYPO_RUCHY: [&str; 4] = ["najazd", "odjazd", "przesuniecie", "brak"];
+pub(crate) const TYPO_KIERUNKI: [&str; 4] = ["lewo", "prawo", "gora", "dol"];
+pub(crate) const TYPO_KRZYWE: [&str; 2] = ["plynnie", "uderzenie"];
+pub(crate) const TYPO_OSTROSC: [&str; 2] = ["napis", "osoba"];
+pub(crate) const KAMERA_Z: [(&str, f64); 2] = [("przod", 0.8), ("tyl", 1.3)];
+pub(crate) const KAMERA_ZMAX: f64 = 0.25;
+pub(crate) const KAMERA_SILA: [(&str, f64); 2] = [("spokojna", 0.35), ("dynamiczna", 0.6)];
+pub(crate) const KAMERA_UDERZENIE: f64 = 0.4;
+pub(crate) const KAMERA_MIN_BLOK: f64 = 0.6;
+pub(crate) const KAMERA_TRZYMAJ: f64 = 2.5;
+pub(crate) const KAMERA_SKALA: f64 = 1.15;
+pub(crate) const TYPO_LEAD: f64 = 0.03;
+pub(crate) const TYPO_EFEKTY: [&str; 2] = ["pierscien", "przejscie"];
+pub(crate) const EFEKT_KIERUNKI: [&str; 2] = ["lewo", "prawo"];
+pub(crate) const EFEKT_KOLEJNOSC: [&str; 2] = ["za-przod", "przod-za"];
+pub(crate) const EFEKT_PREDKOSC: (f64, f64, f64) = (5.0, 40.0, 180.0);
+pub(crate) const EFEKT_NACHYLENIE: (f64, f64) = (40.0, 14.0);
+pub(crate) const EFEKT_SLEDZ: usize = 40;
+pub(crate) const PRZEJSCIE_D: f64 = 0.5;
+pub(crate) const ROZMYCIE_PRZEJSCIA: f64 = 40.0;
 
 /// Style koloru (`KOLOR_STYLE`): nazwa, pola z liczbami.
-pub const KOLOR_STYLE_DANE: [(&str, &[(&str, f64)]); 7] = [
+pub(crate) const KOLOR_STYLE_DANE: [(&str, &[(&str, f64)]); 7] = [
     ("naturalny", &[("contrast", 8.0), ("saturation", 6.0), ("krzywa", 0.5)]),
     (
         "cieply",
@@ -199,11 +199,11 @@ pub const KOLOR_STYLE_DANE: [(&str, &[(&str, f64)]); 7] = [
         &[("contrast", -18.0), ("saturation", -24.0), ("lift", 0.07)],
     ),
 ];
-pub const KOLOR_SUWAKI: [&str; 4] = ["brightness", "contrast", "saturation", "temperature"];
-pub const KOLOR_X: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
-pub const KOLOR_S: [f64; 5] = [0.0, -0.04, 0.0, 0.04, 0.0];
-pub const KOLOR_WEJSCIA: [&str; 4] = ["rec709", "hlg", "pq", "log"];
-pub const KOLOR_LICZBY_DANE: [(&str, f64, f64, f64); 6] = [
+pub(crate) const KOLOR_SUWAKI: [&str; 4] = ["brightness", "contrast", "saturation", "temperature"];
+pub(crate) const KOLOR_X: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+pub(crate) const KOLOR_S: [f64; 5] = [0.0, -0.04, 0.0, 0.04, 0.0];
+pub(crate) const KOLOR_WEJSCIA: [&str; 4] = ["rec709", "hlg", "pq", "log"];
+pub(crate) const KOLOR_LICZBY_DANE: [(&str, f64, f64, f64); 6] = [
     ("ekspozycja", -3.0, 3.0, 0.0),
     ("odcien", -100.0, 100.0, 0.0),
     ("pivot", 0.2, 0.8, 0.5),
@@ -211,15 +211,15 @@ pub const KOLOR_LICZBY_DANE: [(&str, f64, f64, f64); 6] = [
     ("vibrance", -100.0, 100.0, 0.0),
     ("skora", 0.0, 1.0, 0.6),
 ];
-pub const KOLOR_TROJKI_DANE: [(&str, f64, f64, f64); 4] = [
+pub(crate) const KOLOR_TROJKI_DANE: [(&str, f64, f64, f64); 4] = [
     ("balans", 0.5, 2.0, 1.0),
     ("cienie", -0.2, 0.2, 0.0),
     ("srodek", 0.5, 2.0, 1.0),
     ("swiatla", 0.5, 2.0, 1.0),
 ];
-pub const KOLOR_KRZYWE: [&str; 4] = ["master", "r", "g", "b"];
-pub const KOLOR_KRZYWA_MAX: usize = 16;
-pub const KOLOR_ODCIENIE_DANE: [(&str, f64); 8] = [
+pub(crate) const KOLOR_KRZYWE: [&str; 4] = ["master", "r", "g", "b"];
+pub(crate) const KOLOR_KRZYWA_MAX: usize = 16;
+pub(crate) const KOLOR_ODCIENIE_DANE: [(&str, f64); 8] = [
     ("czerwien", 0.0),
     ("pomarancz", 30.0),
     ("zolc", 60.0),
@@ -229,122 +229,122 @@ pub const KOLOR_ODCIENIE_DANE: [(&str, f64); 8] = [
     ("fiolet", 270.0),
     ("magenta", 315.0),
 ];
-pub const KOLOR_ODCIEN_SZER: f64 = 45.0;
-pub const KOLOR_WYKONCZENIE_DANE: [(&str, f64, f64); 5] = [
+pub(crate) const KOLOR_ODCIEN_SZER: f64 = 45.0;
+pub(crate) const KOLOR_WYKONCZENIE_DANE: [(&str, f64, f64); 5] = [
     ("poswiata", 0.0, 1.0),
     ("deband", 0.0, 1.0),
     ("winieta", 0.0, 1.0),
     ("ostrosc", -1.0, 1.0),
     ("ziarno", 0.0, 1.0),
 ];
-pub const KOLOR_LOOK_SILA: f64 = 0.35;
-pub const SKORA_ODCIEN: (f64, f64) = (18.0, 35.0);
-pub const SKORA_CHROMA: f64 = 0.12;
-pub const SKORA_JASNOSC: f64 = 0.02;
-pub const KOLOR_WERSJA: i64 = 3;
-pub const MAX_AUDIO: usize = 64;
-pub const ZANIK_MAX: f64 = 10.0;
-pub const MAX_WORDS: usize = 40;
+pub(crate) const KOLOR_LOOK_SILA: f64 = 0.35;
+pub(crate) const SKORA_ODCIEN: (f64, f64) = (18.0, 35.0);
+pub(crate) const SKORA_CHROMA: f64 = 0.12;
+pub(crate) const SKORA_JASNOSC: f64 = 0.02;
+pub(crate) const KOLOR_WERSJA: i64 = 3;
+pub(crate) const MAX_AUDIO: usize = 64;
+pub(crate) const ZANIK_MAX: f64 = 10.0;
+pub(crate) const MAX_WORDS: usize = 40;
 pub const MAX_DURATION: f64 = 3.0 * 3600.0;
-pub const MIN_CLIP: f64 = 0.04;
-pub const CICHE_CIECIE: f64 = 0.025;
-pub const FPS_ALLOWED: [i64; 5] = [24, 25, 30, 50, 60];
-pub const LIMIT_EKSPORTU: f64 = 0.79;
-pub const LIMITER_EKSPORTU: &str = "aresample=192000,alimiter=limit=0.79:level=false,aresample=48000";
-pub const SCISZANIE_DB: f64 = 14.0;
-pub const SCISZANIE_ZAKRES: (f64, f64) = (6.0, 24.0);
-pub const SCISZANIE_WYPRZEDZENIE: f64 = 0.3;
-pub const SCISZANIE_KLUCZ: &str = "highpass=f=120,lowpass=f=5000";
-pub const SCISZANIE_KOMPRESOR: &str = "sidechaincompress=threshold=0.006:ratio=20:attack=400:release=1500:knee=2";
-pub const ROLE_AUDIO: [&str; 3] = ["muzyka", "mowa", "efekt"];
-pub const MUZYKA_MIN: f64 = 10.0;
+pub(crate) const MIN_CLIP: f64 = 0.04;
+pub(crate) const CICHE_CIECIE: f64 = 0.025;
+pub(crate) const FPS_ALLOWED: [i64; 5] = [24, 25, 30, 50, 60];
+pub(crate) const LIMIT_EKSPORTU: f64 = 0.79;
+pub(crate) const LIMITER_EKSPORTU: &str = "aresample=192000,alimiter=limit=0.79:level=false,aresample=48000";
+pub(crate) const SCISZANIE_DB: f64 = 14.0;
+pub(crate) const SCISZANIE_ZAKRES: (f64, f64) = (6.0, 24.0);
+pub(crate) const SCISZANIE_WYPRZEDZENIE: f64 = 0.3;
+pub(crate) const SCISZANIE_KLUCZ: &str = "highpass=f=120,lowpass=f=5000";
+pub(crate) const SCISZANIE_KOMPRESOR: &str = "sidechaincompress=threshold=0.006:ratio=20:attack=400:release=1500:knee=2";
+pub(crate) const ROLE_AUDIO: [&str; 3] = ["muzyka", "mowa", "efekt"];
+pub(crate) const MUZYKA_MIN: f64 = 10.0;
 pub const KLUCZ_KROK: f64 = 0.05;
-pub const KLUCZ_CISZA: i64 = -100;
-pub const ROLA_VAD_S: f64 = 60.0;
-pub const ROLA_VAD_MOWA: f64 = 0.5;
+pub(crate) const KLUCZ_CISZA: i64 = -100;
+pub(crate) const ROLA_VAD_S: f64 = 60.0;
+pub(crate) const ROLA_VAD_MOWA: f64 = 0.5;
 
-pub const RECENZJA_LISTY: [&str; 3] = ["clips", "texts", "audio"];
-pub const RECENZJA_SLOWNIKI: [&str; 1] = ["typo"];
-pub const RECENZJA_POMIN: [&str; 4] = ["rev", "zmienil", "notes", "version"];
-pub const RECENZJA_REGULY: &str = "recenzja-reguly.md";
-pub const RECENZJA_ZRODLO: &str = "edytor HQ";
-pub const MAX_ZMIAN: usize = 200;
-pub const RECENZJA_LISTA: [&str; 9] = ["id", "op", "powod", "kto", "kiedy", "status", "od", "do", "notatka"];
+pub(crate) const RECENZJA_LISTY: [&str; 3] = ["clips", "texts", "audio"];
+pub(crate) const RECENZJA_SLOWNIKI: [&str; 1] = ["typo"];
+pub(crate) const RECENZJA_POMIN: [&str; 4] = ["rev", "zmienil", "notes", "version"];
+pub(crate) const RECENZJA_REGULY: &str = "recenzja-reguly.md";
+pub(crate) const RECENZJA_ZRODLO: &str = "edytor HQ";
+pub(crate) const MAX_ZMIAN: usize = 200;
+pub(crate) const RECENZJA_LISTA: [&str; 9] = ["id", "op", "powod", "kto", "kiedy", "status", "od", "do", "notatka"];
 
-pub const MAX_KROTSZY: f64 = 1080.0;
-pub const WINIETA_ROG: f64 = 0.555;
-pub const WINIETA_Y0: f64 = 0.42;
-pub const WINIETA_MASKA: i64 = 128;
-pub const POSWIATA_SKALA: f64 = 4.0;
+pub(crate) const MAX_KROTSZY: f64 = 1080.0;
+pub(crate) const WINIETA_ROG: f64 = 0.555;
+pub(crate) const WINIETA_Y0: f64 = 0.42;
+pub(crate) const WINIETA_MASKA: i64 = 128;
+pub(crate) const POSWIATA_SKALA: f64 = 4.0;
 
 pub const GLOS: [&str; 3] = ["lekki", "sredni", "mocny"];
-pub const GLOS_ZAPAS: f64 = 1.0;
-pub const GLOS_OPOZNIENIE: f64 = 0.025;
-pub const GLOS_TLO: f64 = -50.0;
-pub const SZUM_OKNO: f64 = 0.05;
-pub const SZUM_MAX: f64 = 600.0;
+pub(crate) const GLOS_ZAPAS: f64 = 1.0;
+pub(crate) const GLOS_OPOZNIENIE: f64 = 0.025;
+pub(crate) const GLOS_TLO: f64 = -50.0;
+pub(crate) const SZUM_OKNO: f64 = 0.05;
+pub(crate) const SZUM_MAX: f64 = 600.0;
 
-pub const KODER_ENV: &str = "JARVO_WIDEO_KODER";
-pub const KODERY: [&str; 3] = ["auto", "vaapi", "cpu"];
-pub const KARTA_DOMYSLNA: &str = "/dev/dri/renderD128";
-pub const VAAPI_KONIEC: &str = "format=nv12,hwupload";
-pub const PRZEPLYWNOSC_1080: (f64, f64) = (10.0, 12.0);
+pub(crate) const KODER_ENV: &str = "JARVO_WIDEO_KODER";
+pub(crate) const KODERY: [&str; 3] = ["auto", "vaapi", "cpu"];
+pub(crate) const KARTA_DOMYSLNA: &str = "/dev/dri/renderD128";
+pub(crate) const VAAPI_KONIEC: &str = "format=nv12,hwupload";
+pub(crate) const PRZEPLYWNOSC_1080: (f64, f64) = (10.0, 12.0);
 
 pub const TONEMAP: &str = "mobius:param=0.5:desat=0";
-pub const PROBE_KOLOR: &str = "color_transfer,color_primaries,color_space,color_range";
-pub const PROBE_SIDE: &str = "rotation,side_data_type,dv_profile,dv_bl_signal_compatibility_id";
-pub const SDR_KONIEC: &str = "format=yuv420p";
+pub(crate) const PROBE_KOLOR: &str = "color_transfer,color_primaries,color_space,color_range";
+pub(crate) const PROBE_SIDE: &str = "rotation,side_data_type,dv_profile,dv_bl_signal_compatibility_id";
+pub(crate) const SDR_KONIEC: &str = "format=yuv420p";
 
-pub const ZNACZNIK_EKSPORTU: &str = "eksport.json";
-pub const DZWIEKI_DIR: &str = "dzwieki";
-pub const LEKTOR_DIR: &str = "lektor";
+pub(crate) const ZNACZNIK_EKSPORTU: &str = "eksport.json";
+pub(crate) const DZWIEKI_DIR: &str = "dzwieki";
+pub(crate) const LEKTOR_DIR: &str = "lektor";
 pub const GLOSY_LOKALNE: [&str; 3] = ["pl-PL-Matcha-Meski", "pl-PL-Matcha-Damski", "en-US-Paradee"];
 pub const LEKTOR_MAX: usize = 3000;
 
-pub const SILENCE_DB: i64 = -35;
-pub const SILENCE_MIN: f64 = 0.35;
+pub(crate) const SILENCE_DB: i64 = -35;
+pub(crate) const SILENCE_MIN: f64 = 0.35;
 pub const NAPIS_ZNAKI: i64 = 42;
 pub const NAPIS_ZNAKI_PION: i64 = 22;
 pub const NAPIS_LINIE: i64 = 2;
-pub const NAPIS_CPS: f64 = 17.0;
-pub const NAPIS_MIN: f64 = 0.83;
-pub const NAPIS_MAX: f64 = 7.0;
-pub const NAPIS_PRZERWA: i64 = 2;
-pub const NAPIS_DOMKNIJ: i64 = 12;
-pub const NAPIS_PAUZA: f64 = 0.8;
-pub const NAPIS_WEJSCIE: f64 = 0.25;
-pub const NAPIS_WYJSCIE: f64 = 0.5;
+pub(crate) const NAPIS_CPS: f64 = 17.0;
+pub(crate) const NAPIS_MIN: f64 = 0.83;
+pub(crate) const NAPIS_MAX: f64 = 7.0;
+pub(crate) const NAPIS_PRZERWA: i64 = 2;
+pub(crate) const NAPIS_DOMKNIJ: i64 = 12;
+pub(crate) const NAPIS_PAUZA: f64 = 0.8;
+pub(crate) const NAPIS_WEJSCIE: f64 = 0.25;
+pub(crate) const NAPIS_WYJSCIE: f64 = 0.5;
 
-pub const CISZA: f64 = 0.5;
-pub const PLAN_CISZA: f64 = 0.3;
-pub const CISZA_SLOWA: f64 = 0.08;
-pub const DOCIAGNIJ: f64 = 0.15;
-pub const ZAPAS_MIN: f64 = 0.03;
-pub const ZAPAS_MAX: f64 = 0.2;
-pub const FRAZA: f64 = 0.25;
-pub const DUBEL_SLOWA: usize = 20;
-pub const DUBEL_ODSTEP: f64 = 6.0;
-pub const MIN_KAWALEK: f64 = 0.1;
-pub const W_SLOWIE: f64 = 0.01;
-pub const KROTKI_KAWALEK: f64 = 1.0;
-pub const CISZA_ZOSTAJE: f64 = 1.5;
+pub(crate) const CISZA: f64 = 0.5;
+pub(crate) const PLAN_CISZA: f64 = 0.3;
+pub(crate) const CISZA_SLOWA: f64 = 0.08;
+pub(crate) const DOCIAGNIJ: f64 = 0.15;
+pub(crate) const ZAPAS_MIN: f64 = 0.03;
+pub(crate) const ZAPAS_MAX: f64 = 0.2;
+pub(crate) const FRAZA: f64 = 0.25;
+pub(crate) const DUBEL_SLOWA: usize = 20;
+pub(crate) const DUBEL_ODSTEP: f64 = 6.0;
+pub(crate) const MIN_KAWALEK: f64 = 0.1;
+pub(crate) const W_SLOWIE: f64 = 0.01;
+pub(crate) const KROTKI_KAWALEK: f64 = 1.0;
+pub(crate) const CISZA_ZOSTAJE: f64 = 1.5;
 
-pub const NAZYWO_SPOCZYNEK: f64 = 4.0;
-pub const NAZYWO_GLEBIA: usize = 3;
-pub const POWTORZENIA_WZOR: &str = r"^(.*?)(?: \(×(\d+)\))?$";
-pub const ROBOCZE_WZOR: &str =
+pub(crate) const NAZYWO_SPOCZYNEK: f64 = 4.0;
+pub(crate) const NAZYWO_GLEBIA: usize = 3;
+pub(crate) const POWTORZENIA_WZOR: &str = r"^(.*?)(?: \(×(\d+)\))?$";
+pub(crate) const ROBOCZE_WZOR: &str =
     r"^(qa|arkusz|klatk[ai]|kandydaci|porownanie|galeria|wzor)\b|[-_](qa|arkusz|telefon|pasek)\b";
-pub const ROLE_EFEKT_WZOR: &str = r"efekt|sfx|whoosh";
-pub const ROLE_MOWA_WZOR: &str = r"(^|[^a-ząćęłńóśźż])(lektor|nagranie|glos|głos|voice|mowa)|-dzwiek$";
-pub const ROLE_MUZYKA_WZOR: &str = r"muzyk|music|podklad|podkład|soundtrack";
-pub const HEX_WZOR: &str = r"^#[0-9A-Fa-f]{6}$";
-pub const FILLER_WZOR: &str = r"^(y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)$";
-pub const PRZECINEK_WZOR: &str = r#"[,;:–—]["'”»)\]]*\n?$"#;
-pub const KONIEC_ZDANIA_WZOR: &str = r"[.!?…]\n?$";
-pub const SRT_TIME_WZOR: &str = r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})";
-pub const NAZYWO_ID_WZOR: &str = r"^t_[0-9a-f]{4,32}$";
-pub const NAZYWO_POMIN_WZOR: &str = r"^(qa|dzwieki|lektor|node_modules)$|\.maska$|-sciezki$";
-pub const NAZYWO_WZORY_DANE: [(&str, &str); 7] = [
+pub(crate) const ROLE_EFEKT_WZOR: &str = r"efekt|sfx|whoosh";
+pub(crate) const ROLE_MOWA_WZOR: &str = r"(^|[^a-ząćęłńóśźż])(lektor|nagranie|glos|głos|voice|mowa)|-dzwiek$";
+pub(crate) const ROLE_MUZYKA_WZOR: &str = r"muzyk|music|podklad|podkład|soundtrack";
+pub(crate) const HEX_WZOR: &str = r"^#[0-9A-Fa-f]{6}$";
+pub(crate) const FILLER_WZOR: &str = r"^(y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)$";
+pub(crate) const PRZECINEK_WZOR: &str = r#"[,;:–—]["'”»)\]]*\n?$"#;
+pub(crate) const KONIEC_ZDANIA_WZOR: &str = r"[.!?…]\n?$";
+pub(crate) const SRT_TIME_WZOR: &str = r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})";
+pub(crate) const NAZYWO_ID_WZOR: &str = r"^t_[0-9a-f]{4,32}$";
+pub(crate) const NAZYWO_POMIN_WZOR: &str = r"^(qa|dzwieki|lektor|node_modules)$|\.maska$|-sciezki$";
+pub(crate) const NAZYWO_WZORY_DANE: [(&str, &str); 7] = [
     ("kontrola", r"^qa\b|kontrol|sprawdz"),
     ("napisy", r"napis|(?<!\.auto)\.srt$"),
     ("glosnosc", r"glos|dzwiek|lufs|loud"),
@@ -354,7 +354,7 @@ pub const NAZYWO_WZORY_DANE: [(&str, &str); 7] = [
     ("stabilizacja", r"stabil|drzen|ruch"),
 ];
 
-pub const NIE_NA_KONCU_DANE: &[&str] = &[
+pub(crate) const NIE_NA_KONCU_DANE: &[&str] = &[
     "a", "i", "o", "u", "w", "z", "we", "ze", "do", "na", "od", "po", "za", "ku", "przy", "przez", "pod", "nad", "bez",
     "dla", "przed", "między", "oraz", "lub", "albo", "ani", "czy", "ale", "lecz", "że", "żeby", "aby", "bo", "by",
     "gdy", "kiedy", "jeśli", "jeżeli", "niż", "jak", "nie", "który", "która", "które", "którzy", "którego", "której",
@@ -364,12 +364,12 @@ pub const NIE_NA_KONCU_DANE: &[&str] = &[
     "lub", "albo", "ani", "czy", "ale", "lecz", "że", "żeby", "aby", "bo", "by", "gdy", "kiedy", "jeśli", "jeżeli",
     "niż", "jak", "nie", "który", "która", "które", "którzy", "którego", "której", "którym",
 ];
-pub const NOWA_FRAZA_DANE: &[&str] = &[
+pub(crate) const NOWA_FRAZA_DANE: &[&str] = &[
     "a", "i", "ale", "bo", "że", "żeby", "aby", "gdy", "kiedy", "jeśli", "który", "która", "które", "którzy", "oraz",
     "lub", "albo", "czyli", "and", "but", "or", "because", "so", "when", "while", "if", "which", "who", "that",
     "where", "although", "a", "i", "ale",
 ];
-pub const LICZEBNIKI_DANE: &[&str] = &[
+pub(crate) const LICZEBNIKI_DANE: &[&str] = &[
     "zero",
     "one",
     "two",
@@ -453,8 +453,8 @@ pub const LICZEBNIKI_DANE: &[&str] = &[
     "dwa",
 ];
 
-pub const HDR_TRC_DANE: [(&str, &str); 2] = [("smpte2084", "HDR10 (PQ)"), ("arib-std-b67", "HLG")];
-pub const ZSCALE_TRC_DANE: [&str; 8] = [
+pub(crate) const HDR_TRC_DANE: [(&str, &str); 2] = [("smpte2084", "HDR10 (PQ)"), ("arib-std-b67", "HLG")];
+pub(crate) const ZSCALE_TRC_DANE: [&str; 8] = [
     "bt709",
     "bt2020-10",
     "bt2020-12",
@@ -464,7 +464,7 @@ pub const ZSCALE_TRC_DANE: [&str; 8] = [
     "smpte240m",
     "iec61966-2-1",
 ];
-pub const ZSCALE_MAT_DANE: [&str; 8] = [
+pub(crate) const ZSCALE_MAT_DANE: [&str; 8] = [
     "bt709",
     "bt2020nc",
     "bt2020c",
@@ -475,8 +475,8 @@ pub const ZSCALE_MAT_DANE: [&str; 8] = [
     "ycgco",
 ];
 
-pub const _JOB_KILL_ON_JOB_CLOSE: u32 = 0x2000;
-pub const _JOB_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+pub(crate) const _JOB_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+pub(crate) const _JOB_EXTENDED_LIMIT_INFORMATION: i32 = 9;
 
 /// Wartość dynamiczna jak w JSON-owych projektach edytora: zachowuje typy Pythona (int, float, bool, napis, ścieżka,
 /// lista, krotka, słownik z kolejnością kluczy), żeby rdzeń nie potrzebował Pythona.
@@ -498,7 +498,7 @@ impl Dane {
         Dane::Dict(IndexMap::new())
     }
 
-    pub fn slownik(pary: impl IntoIterator<Item = (&'static str, Dane)>) -> Self {
+    pub(crate) fn slownik(pary: impl IntoIterator<Item = (&'static str, Dane)>) -> Self {
         let mut m = IndexMap::new();
         for (k, v) in pary {
             m.insert(k.to_owned(), v);
@@ -506,23 +506,23 @@ impl Dane {
         Dane::Dict(m)
     }
 
-    pub fn lista(v: Vec<Dane>) -> Self {
+    pub(crate) fn lista(v: Vec<Dane>) -> Self {
         Dane::List(v)
     }
 
-    pub fn krotka(v: Vec<Dane>) -> Self {
+    pub(crate) fn krotka(v: Vec<Dane>) -> Self {
         Dane::Tuple(v)
     }
 
-    pub fn napis(s: impl Into<String>) -> Self {
+    pub(crate) fn napis(s: impl Into<String>) -> Self {
         Dane::Str(s.into())
     }
 
-    pub fn liczba_f(x: f64) -> Self {
+    pub(crate) fn liczba_f(x: f64) -> Self {
         Dane::Float(x)
     }
 
-    pub fn liczba_i(x: i64) -> Self {
+    pub(crate) fn liczba_i(x: i64) -> Self {
         Dane::Int(x)
     }
 
@@ -533,7 +533,7 @@ impl Dane {
         }
     }
 
-    pub fn get_mut(&mut self, klucz: &str) -> Option<&mut Dane> {
+    pub(crate) fn get_mut(&mut self, klucz: &str) -> Option<&mut Dane> {
         match self {
             Dane::Dict(m) => m.get_mut(klucz),
             _ => None,
@@ -546,14 +546,14 @@ impl Dane {
         }
     }
 
-    pub fn usun(&mut self, klucz: &str) -> Option<Dane> {
+    pub(crate) fn usun(&mut self, klucz: &str) -> Option<Dane> {
         match self {
             Dane::Dict(m) => m.shift_remove(klucz),
             _ => None,
         }
     }
 
-    pub fn ma_klucz(&self, klucz: &str) -> bool {
+    pub(crate) fn ma_klucz(&self, klucz: &str) -> bool {
         matches!(self, Dane::Dict(m) if m.contains_key(klucz))
     }
 
@@ -565,46 +565,46 @@ impl Dane {
         self.jako_str()
     }
 
-    pub fn as_lista(&self) -> Option<&Vec<Dane>> {
+    pub(crate) fn as_lista(&self) -> Option<&Vec<Dane>> {
         self.jako_lista()
     }
 
-    pub fn jako_dict(&self) -> Option<&IndexMap<String, Dane>> {
+    pub(crate) fn jako_dict(&self) -> Option<&IndexMap<String, Dane>> {
         match self {
             Dane::Dict(m) => Some(m),
             _ => None,
         }
     }
 
-    pub fn jako_dict_mut(&mut self) -> Option<&mut IndexMap<String, Dane>> {
+    pub(crate) fn jako_dict_mut(&mut self) -> Option<&mut IndexMap<String, Dane>> {
         match self {
             Dane::Dict(m) => Some(m),
             _ => None,
         }
     }
 
-    pub fn jako_lista(&self) -> Option<&Vec<Dane>> {
+    pub(crate) fn jako_lista(&self) -> Option<&Vec<Dane>> {
         match self {
             Dane::List(v) | Dane::Tuple(v) => Some(v),
             _ => None,
         }
     }
 
-    pub fn jako_lista_tylko(&self) -> Option<&Vec<Dane>> {
+    pub(crate) fn jako_lista_tylko(&self) -> Option<&Vec<Dane>> {
         match self {
             Dane::List(v) => Some(v),
             _ => None,
         }
     }
 
-    pub fn jako_str(&self) -> Option<&str> {
+    pub(crate) fn jako_str(&self) -> Option<&str> {
         match self {
             Dane::Str(s) => Some(s),
             _ => None,
         }
     }
 
-    pub fn jako_sciezka(&self) -> Option<&Path> {
+    pub(crate) fn jako_sciezka(&self) -> Option<&Path> {
         match self {
             Dane::Path(p) => Some(p),
             _ => None,
@@ -624,7 +624,7 @@ impl Dane {
         }
     }
 
-    pub fn dlugosc(&self) -> usize {
+    pub(crate) fn dlugosc(&self) -> usize {
         match self {
             Dane::Str(s) => s.chars().count(),
             Dane::List(v) | Dane::Tuple(v) => v.len(),
@@ -679,14 +679,14 @@ impl Dane {
         }
     }
 
-    pub fn repr(&self) -> String {
+    pub(crate) fn repr(&self) -> String {
         match self {
             Dane::Str(s) => system::repr_napisu(s),
             _ => self.tekst(),
         }
     }
 
-    pub fn rownosc(&self, inny: &Dane) -> bool {
+    pub(crate) fn rownosc(&self, inny: &Dane) -> bool {
         match (self, inny) {
             (Dane::Null, Dane::Null) => true,
             (Dane::Bool(a), Dane::Bool(b)) => a == b,
@@ -707,11 +707,11 @@ impl Dane {
         }
     }
 
-    pub fn rowny_str(&self, s: &str) -> bool {
+    pub(crate) fn rowny_str(&self, s: &str) -> bool {
         matches!(self, Dane::Str(x) if x == s)
     }
 
-    pub fn w_zbiorze<'a>(&self, zbior: impl IntoIterator<Item = &'a str>) -> bool {
+    pub(crate) fn w_zbiorze<'a>(&self, zbior: impl IntoIterator<Item = &'a str>) -> bool {
         match self {
             Dane::Str(s) => zbior.into_iter().any(|x| x == s),
             _ => false,
@@ -741,7 +741,7 @@ impl Kontekst {
 }
 
 /// Pythonowy `str(float)`.
-pub fn py_float_str(x: f64) -> String {
+pub(crate) fn py_float_str(x: f64) -> String {
     if x.is_nan() {
         return "nan".to_owned();
     }
@@ -757,7 +757,7 @@ pub fn py_float_str(x: f64) -> String {
 }
 
 /// Pythonowe `round(x, n)` dla liczby zmiennoprzecinkowej (formatowanie zaokrągla połówki do parzystej).
-pub fn zaokraglij(x: f64, n: usize) -> f64 {
+pub(crate) fn zaokraglij(x: f64, n: usize) -> f64 {
     if !x.is_finite() {
         return x;
     }
@@ -765,7 +765,7 @@ pub fn zaokraglij(x: f64, n: usize) -> f64 {
 }
 
 /// Pythonowe `round(x)` jako liczba całkowita.
-pub fn zaokraglij_do_int(x: f64) -> i64 {
+pub(crate) fn zaokraglij_do_int(x: f64) -> i64 {
     if !x.is_finite() {
         return 0;
     }
@@ -773,7 +773,7 @@ pub fn zaokraglij_do_int(x: f64) -> i64 {
 }
 
 /// Pythonowe `format(x, "g")` dla wartości używanych w tym module.
-pub fn py_g(x: f64) -> String {
+pub(crate) fn py_g(x: f64) -> String {
     if x == 0.0 {
         return "0".to_owned();
     }
@@ -805,7 +805,7 @@ pub fn py_g(x: f64) -> String {
 }
 
 /// Pythonowe `float(v)` dla wartości dynamicznej.
-pub fn float_z_dane(v: &Dane) -> Result<f64, Blad> {
+pub(crate) fn float_z_dane(v: &Dane) -> Result<f64, Blad> {
     match v {
         Dane::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
         Dane::Int(i) => Ok(*i as f64),
@@ -846,7 +846,7 @@ fn parsuj_float(s: &str) -> Result<f64, Blad> {
 }
 
 /// Pythonowe `int(v)`.
-pub fn int_z_dane(v: &Dane) -> Result<i64, Blad> {
+pub(crate) fn int_z_dane(v: &Dane) -> Result<i64, Blad> {
     match v {
         Dane::Bool(b) => Ok(i64::from(*b)),
         Dane::Int(i) => Ok(*i),
@@ -879,12 +879,12 @@ pub fn int_or(v: Option<&Dane>, domyslna: i64) -> i64 {
     v.and_then(|x| int_z_dane(x).ok()).unwrap_or(domyslna)
 }
 
-pub fn tekst_sciezki(p: &Path) -> String {
+pub(crate) fn tekst_sciezki(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
 /// `Path(p).name` z pathlib.
-pub fn nazwa_sciezki(p: &Path) -> String {
+pub(crate) fn nazwa_sciezki(p: &Path) -> String {
     match p.file_name() {
         Some(n) => n.to_string_lossy().into_owned(),
         None => String::new(),
@@ -892,7 +892,7 @@ pub fn nazwa_sciezki(p: &Path) -> String {
 }
 
 /// `Path(p).parent` z pathlib (`"."` dla samej nazwy).
-pub fn rodzic_sciezki(p: &Path) -> PathBuf {
+pub(crate) fn rodzic_sciezki(p: &Path) -> PathBuf {
     match p.parent() {
         Some(r) if !r.as_os_str().is_empty() => r.to_path_buf(),
         Some(_) => PathBuf::from("."),
@@ -906,7 +906,7 @@ fn rodzic_join(p: &Path) -> Option<&Path> {
 }
 
 /// `Path(p).suffix` z pathlib.
-pub fn sufiks_sciezki(p: &Path) -> String {
+pub(crate) fn sufiks_sciezki(p: &Path) -> String {
     let nazwa = nazwa_sciezki(p);
     let Some(kropka) = nazwa.rfind('.') else {
         return String::new();
@@ -921,7 +921,7 @@ pub fn sufiks_sciezki(p: &Path) -> String {
 }
 
 /// `Path(p).stem` z pathlib.
-pub fn rdzen_sciezki(p: &Path) -> String {
+pub(crate) fn rdzen_sciezki(p: &Path) -> String {
     let nazwa = nazwa_sciezki(p);
     let sufiks = sufiks_sciezki(p);
     if sufiks.is_empty() {
@@ -932,7 +932,7 @@ pub fn rdzen_sciezki(p: &Path) -> String {
 }
 
 /// `p.with_name(nazwa)` z pathlib.
-pub fn z_nazwa(p: &Path, nazwa: &str) -> PathBuf {
+pub(crate) fn z_nazwa(p: &Path, nazwa: &str) -> PathBuf {
     match rodzic_join(p) {
         Some(r) => r.join(nazwa),
         None => PathBuf::from(nazwa),
@@ -940,18 +940,18 @@ pub fn z_nazwa(p: &Path, nazwa: &str) -> PathBuf {
 }
 
 /// `Path(p).as_posix()`.
-pub fn as_posix(p: &Path) -> String {
+pub(crate) fn as_posix(p: &Path) -> String {
     let s = tekst_sciezki(p);
     if cfg!(windows) { s.replace('\\', "/") } else { s }
 }
 
 /// Pythonowe `Path(p).resolve()` (strict=False).
-pub fn resolve_sciezki(p: &Path) -> PathBuf {
+pub(crate) fn resolve_sciezki(p: &Path) -> PathBuf {
     system::realpath(p.as_os_str()).unwrap_or_else(|_| p.to_path_buf())
 }
 
 /// Nazwa katalogu rodzica (`Path(p).parent.name`).
-pub fn nazwa_rodzica(p: &Path) -> String {
+pub(crate) fn nazwa_rodzica(p: &Path) -> String {
     match p.parent() {
         Some(r) if !r.as_os_str().is_empty() => nazwa_sciezki(r),
         _ => String::new(),
@@ -959,7 +959,7 @@ pub fn nazwa_rodzica(p: &Path) -> String {
 }
 
 /// Ścieżka z wartości dynamicznej (napis albo Path).
-pub fn sciezka_z_dane(v: &Dane) -> Option<PathBuf> {
+pub(crate) fn sciezka_z_dane(v: &Dane) -> Option<PathBuf> {
     match v {
         Dane::Path(p) => Some(p.clone()),
         Dane::Str(s) => Some(PathBuf::from(s)),
@@ -968,12 +968,12 @@ pub fn sciezka_z_dane(v: &Dane) -> Option<PathBuf> {
 }
 
 /// Pythonowe `str(x)` dla wartości opcjonalnej (`None` -> `"None"`).
-pub fn tekst_opcji(v: Option<&Dane>) -> String {
+pub(crate) fn tekst_opcji(v: Option<&Dane>) -> String {
     v.map(Dane::tekst).unwrap_or_else(|| "None".to_owned())
 }
 
 /// `x or {}` dla słowników.
-pub fn slownik_albo_pusty(v: Option<&Dane>) -> IndexMap<String, Dane> {
+pub(crate) fn slownik_albo_pusty(v: Option<&Dane>) -> IndexMap<String, Dane> {
     match v {
         Some(Dane::Dict(m)) if !m.is_empty() => m.clone(),
         _ => IndexMap::new(),
@@ -989,7 +989,7 @@ pub fn lista_albo_pusta(v: Option<&Dane>) -> Vec<Dane> {
 }
 
 /// `_num(v, lo, hi, default)`.
-pub fn num(v: Option<&Dane>, lo: f64, hi: f64, domyslna: f64) -> f64 {
+pub(crate) fn num(v: Option<&Dane>, lo: f64, hi: f64, domyslna: f64) -> f64 {
     let Ok(x) = v.map(float_z_dane).unwrap_or(Ok(domyslna)) else {
         return domyslna;
     };
@@ -1001,7 +1001,7 @@ pub fn num(v: Option<&Dane>, lo: f64, hi: f64, domyslna: f64) -> f64 {
 
 /// Pythonowe `min(hi, max(lo, x))` z zachowaniem typu liczby (int/float) jak w Pythonie: przy równości
 /// z granicą `max`/`min` zwraca pierwszy argument, więc granica całkowita daje int w JSON.
-pub fn liczba_dane(v: Option<&Dane>, lo: &Dane, hi: &Dane, dom: &Dane) -> Dane {
+pub(crate) fn liczba_dane(v: Option<&Dane>, lo: &Dane, hi: &Dane, dom: &Dane) -> Dane {
     let Ok(x) = v.map(float_z_dane).unwrap_or(Ok(float_or(Some(dom), 0.0))) else {
         return dom.clone();
     };
@@ -1016,7 +1016,7 @@ pub fn liczba_dane(v: Option<&Dane>, lo: &Dane, hi: &Dane, dom: &Dane) -> Dane {
 }
 
 /// Pythonowe `round(x, n)`: int zostaje intem, float floatem.
-pub fn zaokraglij_dane(d: &Dane, n: usize) -> Dane {
+pub(crate) fn zaokraglij_dane(d: &Dane, n: usize) -> Dane {
     match d {
         Dane::Int(i) => Dane::Int(*i),
         Dane::Float(f) => Dane::Float(zaokraglij(*f, n)),
@@ -1025,7 +1025,7 @@ pub fn zaokraglij_dane(d: &Dane, n: usize) -> Dane {
 }
 
 /// Pythonowe odejmowanie liczb z zachowaniem int/float.
-pub fn odejmij_dane(a: &Dane, b: &Dane) -> Dane {
+pub(crate) fn odejmij_dane(a: &Dane, b: &Dane) -> Dane {
     match (a, b) {
         (Dane::Int(x), Dane::Int(y)) => Dane::Int(x - y),
         _ => Dane::Float(float_or(Some(a), 0.0) - float_or(Some(b), 0.0)),
@@ -1033,7 +1033,7 @@ pub fn odejmij_dane(a: &Dane, b: &Dane) -> Dane {
 }
 
 /// `_bez_bool(v)`: prawda/fałsz to nie liczba.
-pub fn bez_bool(v: Option<&Dane>) -> Option<&Dane> {
+pub(crate) fn bez_bool(v: Option<&Dane>) -> Option<&Dane> {
     match v {
         Some(Dane::Bool(_)) => None,
         _ => v,
@@ -1041,7 +1041,7 @@ pub fn bez_bool(v: Option<&Dane>) -> Option<&Dane> {
 }
 
 /// `_liczba(v)`: liczba skończona, bez bool.
-pub fn liczba(v: Option<&Dane>) -> bool {
+pub(crate) fn liczba(v: Option<&Dane>) -> bool {
     match v {
         Some(Dane::Int(_)) => true,
         Some(Dane::Float(f)) => f.is_finite(),
@@ -1050,7 +1050,7 @@ pub fn liczba(v: Option<&Dane>) -> bool {
 }
 
 /// `_f(x)`: do czterech miejsc po przecinku, bez zbędnych zer.
-pub fn f_liczba(x: f64) -> String {
+pub(crate) fn f_liczba(x: f64) -> String {
     let s = format!("{x:.4}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s.is_empty() || s == "-0" {
@@ -1061,7 +1061,7 @@ pub fn f_liczba(x: f64) -> String {
 }
 
 /// `json.loads` na tekście jako wartość dynamiczna.
-pub fn json_wczytaj(tekst: &str) -> Result<Dane, Blad> {
+pub(crate) fn json_wczytaj(tekst: &str) -> Result<Dane, Blad> {
     let v: Value = serde_json::from_str(tekst)
         .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, format!("JSONDecodeError: {e}")))?;
     Ok(dane_z_json(&v))
@@ -1218,14 +1218,14 @@ fn json_pisz(v: &Dane, wynik: &mut String, poziom: usize, indent: Option<usize>,
 }
 
 /// `json.dumps(v, ensure_ascii=False, indent=indent, sort_keys=sort_keys)`.
-pub fn json_dumps(v: &Dane, indent: Option<usize>, sort_keys: bool) -> String {
+pub(crate) fn json_dumps(v: &Dane, indent: Option<usize>, sort_keys: bool) -> String {
     let mut wynik = String::new();
     json_pisz(v, &mut wynik, 0, indent, sort_keys);
     wynik
 }
 
 /// Bieżący czas w sekundach (jak `time.time()`).
-pub fn czas_teraz() -> f64 {
+pub(crate) fn czas_teraz() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
@@ -1233,7 +1233,7 @@ pub fn czas_teraz() -> f64 {
 }
 
 /// `time.localtime(ts)` -> (rok, miesiąc, dzień, godzina, minuta, sekunda).
-pub fn czas_lokalny(ts: f64) -> (i32, u32, u32, u32, u32, u32) {
+pub(crate) fn czas_lokalny(ts: f64) -> (i32, u32, u32, u32, u32, u32) {
     #[cfg(unix)]
     {
         let t = ts as libc::time_t;
@@ -1277,18 +1277,18 @@ fn czas_utc(ts: f64) -> (i32, u32, u32, u32, u32, u32) {
     (rok, m, d, godzina, minuta, sekunda)
 }
 
-pub fn data_iso(ts: f64) -> String {
+pub(crate) fn data_iso(ts: f64) -> String {
     let (r, m, d, _, _, _) = czas_lokalny(ts);
     format!("{r:04}-{m:02}-{d:02}")
 }
 
-pub fn data_czas_nazwa(ts: f64) -> String {
+pub(crate) fn data_czas_nazwa(ts: f64) -> String {
     let (r, m, d, g, mi, s) = czas_lokalny(ts);
     format!("{r:04}{m:02}{d:02}-{g:02}{mi:02}{s:02}")
 }
 
 /// `hashlib.sha256(...).hexdigest()`.
-pub fn sha256_hex(dane: &[u8]) -> String {
+pub(crate) fn sha256_hex(dane: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(dane);
     let wynik = h.finalize();
@@ -1305,7 +1305,7 @@ pub fn sha1_hex(dane: &[u8]) -> String {
 }
 
 /// Losowy ciąg hex (uuid4().hex): 16 losowych bajtów z generatora systemu, z bitami wersji 4 jak `uuid.uuid4()`.
-pub fn losowy_hex(ile: usize) -> String {
+pub(crate) fn losowy_hex(ile: usize) -> String {
     // 32 bajty: próba podaje wspólną próbkę dla getrandom(32), a losowanie HashMap w std (16 bajtów) jej nie zużywa.
     let mut buf = [0u8; 32];
     if getrandom::getrandom(&mut buf).is_err() {
@@ -1337,7 +1337,7 @@ pub fn losowy_hex(ile: usize) -> String {
 }
 
 /// `base64.b64encode(...).decode()`.
-pub fn base64(dane: &[u8]) -> String {
+pub(crate) fn base64(dane: &[u8]) -> String {
     const ALFABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut wynik = String::with_capacity(dane.len().div_ceil(3) * 4);
     for blok in dane.chunks(3) {
@@ -1362,7 +1362,7 @@ pub fn base64(dane: &[u8]) -> String {
 }
 
 /// CRC-32 (PNG, jak `zlib.crc32`).
-pub fn crc32(dane: &[u8]) -> u32 {
+pub(crate) fn crc32(dane: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for &b in dane {
         crc ^= b as u32;
@@ -1378,7 +1378,7 @@ pub fn crc32(dane: &[u8]) -> u32 {
 }
 
 /// Adler-32 (stopka strumienia zlib).
-pub fn adler32(dane: &[u8]) -> u32 {
+pub(crate) fn adler32(dane: &[u8]) -> u32 {
     let (mut a, mut b) = (1u32, 0u32);
     for &x in dane {
         a = (a + x as u32) % 65521;
@@ -1388,7 +1388,7 @@ pub fn adler32(dane: &[u8]) -> u32 {
 }
 
 /// Strumień zlib z blokami bez kompresji (dekodowany przez zlib/PNG/ffmpeg).
-pub fn zlib_stored(dane: &[u8]) -> Vec<u8> {
+pub(crate) fn zlib_stored(dane: &[u8]) -> Vec<u8> {
     let mut wynik = vec![0x78, 0x01];
     if dane.is_empty() {
         wynik.extend_from_slice(&[0x01, 0x00, 0x00, 0xFF, 0xFF]);
@@ -1509,7 +1509,7 @@ pub fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), Blad> {
 }
 
 /// Zamek recenzji filmu (jak `zamek_zmian`): blokada na `.film.zmiany.lock`.
-pub fn zajmij_zamek_zmian(video: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Blokada, Blad> {
+pub(crate) fn zajmij_zamek_zmian(video: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Blokada, Blad> {
     let nazwa = format!(".{}.zmiany.lock", rdzen_sciezki(video));
     let sciezka = z_nazwa(video, &nazwa);
     let zamek = Zamek::new(&sciezka, true);
@@ -1525,7 +1525,7 @@ pub fn project_path(video: &Path) -> PathBuf {
 }
 
 /// `media_kind(p)` z rozszerzenia (bez wielkości liter).
-pub fn media_kind(p: &Path) -> Option<&'static str> {
+pub(crate) fn media_kind(p: &Path) -> Option<&'static str> {
     let ext = sufiks_sciezki(p).to_lowercase();
     if VIDEO_EXT.contains(&ext.as_str()) {
         Some("video")
@@ -1577,7 +1577,7 @@ static RE_POMIAR: LazyLock<Regex> =
 static RE_REGUŁA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^- \[(\d{4}-\d{2}-\d{2})\] (.+)$").unwrap());
 
 /// `_rdzen(slowo)`.
-pub fn _rdzen(slowo: &str) -> String {
+pub(crate) fn _rdzen(slowo: &str) -> String {
     RE_NIE_WORD.replace_all(&slowo.to_lowercase(), "").into_owned()
 }
 
@@ -1613,12 +1613,12 @@ fn blad_wyjscie(tekst: impl Into<String>) -> Blad {
 }
 
 /// `media_kind(Path(p))` dla napisu/ścieżki z dynamicznej wartości.
-pub fn media_kind_dane(p: &Path) -> Option<&'static str> {
+pub(crate) fn media_kind_dane(p: &Path) -> Option<&'static str> {
     media_kind(p)
 }
 
 /// `_lista_id(v)`: lista słowników z niepustymi, unikalnymi napisowymi id.
-pub fn _lista_id(v: &Dane) -> bool {
+pub(crate) fn _lista_id(v: &Dane) -> bool {
     let Dane::List(v) = v else {
         return false;
     };
@@ -1640,7 +1640,7 @@ pub fn _lista_id(v: &Dane) -> bool {
 }
 
 /// Fragment klucza `s` słowników d0 → d1 pod nazwą `k`.
-pub fn _fragment(
+pub(crate) fn _fragment(
     k: &str,
     d0: &Dane,
     d1: &Dane,
@@ -1738,7 +1738,7 @@ pub fn _fragment(
 }
 
 /// `zmiana_fragmenty(p0, p1)`: fragmenty przed i po jednej zmianie.
-pub fn zmiana_fragmenty(p0: &Dane, p1: &Dane) -> (Dane, Dane) {
+pub(crate) fn zmiana_fragmenty(p0: &Dane, p1: &Dane) -> (Dane, Dane) {
     let mut przed = IndexMap::new();
     let mut po = IndexMap::new();
     let mut klucze = Vec::new();
@@ -1815,7 +1815,7 @@ fn opcje_rowne(a: Option<&Dane>, b: Option<&Dane>) -> bool {
 }
 
 /// `_scal(cur, cel, wzor)`: bieżąca wartość po zmianie wzor → cel, bez ruszania późniejszych poprawek.
-pub fn _scal(cur: &Dane, cel: &Dane, wzor: &Dane) -> Dane {
+pub(crate) fn _scal(cur: &Dane, cel: &Dane, wzor: &Dane) -> Dane {
     if let (Dane::Dict(cm), Dane::Dict(ce), Dane::Dict(wz)) = (cur, cel, wzor) {
         let mut out = cm.clone();
         let mut pola = Vec::new();
@@ -1854,7 +1854,7 @@ pub fn _scal(cur: &Dane, cel: &Dane, wzor: &Dane) -> Dane {
 }
 
 /// `_zastosuj_klucz(d, k, f, w)`: nałożenie fragmentu jednego klucza na słownik.
-pub fn _zastosuj_klucz(d: &mut Dane, k: &str, f: &Dane, w: Option<&Dane>) {
+pub(crate) fn _zastosuj_klucz(d: &mut Dane, k: &str, f: &Dane, w: Option<&Dane>) {
     let Some(fd) = f.jako_dict() else {
         return;
     };
@@ -1996,7 +1996,7 @@ pub fn _zastosuj_klucz(d: &mut Dane, k: &str, f: &Dane, w: Option<&Dane>) {
 }
 
 /// `zmiana_zastosuj(proj, frag, wzor)`: projekt z nałożonym fragmentem.
-pub fn zmiana_zastosuj(proj: &Dane, frag: &Dane, wzor: Option<&Dane>) -> Dane {
+pub(crate) fn zmiana_zastosuj(proj: &Dane, frag: &Dane, wzor: Option<&Dane>) -> Dane {
     let mut out = proj.clone();
     let Some(frag_d) = frag.jako_dict() else {
         return out;
@@ -2019,7 +2019,7 @@ pub fn zmiana_zastosuj(proj: &Dane, frag: &Dane, wzor: Option<&Dane>) -> Dane {
 }
 
 /// `_zakres_el(k, x, lay)`.
-pub fn _zakres_el(k: &str, x: &Dane, lay: &HashMap<String, (f64, f64)>) -> Option<(f64, f64)> {
+pub(crate) fn _zakres_el(k: &str, x: &Dane, lay: &HashMap<String, (f64, f64)>) -> Option<(f64, f64)> {
     if k == "clips" {
         let id = x.get("id").and_then(Dane::as_str)?;
         return lay.get(id).copied();
@@ -2059,7 +2059,7 @@ fn layout_mapa(p: &Dane) -> HashMap<String, (f64, f64)> {
 }
 
 /// `zmiana_zakres(p0, p1, przed, po)`: zakres osi zmiany.
-pub fn zmiana_zakres(p0: &Dane, p1: &Dane, przed: &Dane, po: &Dane) -> (f64, f64) {
+pub(crate) fn zmiana_zakres(p0: &Dane, p1: &Dane, przed: &Dane, po: &Dane) -> (f64, f64) {
     let l0 = layout_mapa(p0);
     let l1 = layout_mapa(p1);
     let mut span: Vec<f64> = Vec::new();
@@ -2102,7 +2102,7 @@ pub fn zmiana_zakres(p0: &Dane, p1: &Dane, przed: &Dane, po: &Dane) -> (f64, f64
 }
 
 /// `zmiany_wczytaj(video)`.
-pub fn zmiany_wczytaj(video: &Path) -> Vec<Dane> {
+pub(crate) fn zmiany_wczytaj(video: &Path) -> Vec<Dane> {
     let p = zmiany_path(video);
     let Ok(tekst) = czytaj_tekst(&p) else {
         return Vec::new();
@@ -2124,7 +2124,7 @@ pub fn zmiany_wczytaj(video: &Path) -> Vec<Dane> {
 }
 
 /// `zmiana_na_liste(z)`.
-pub fn zmiana_na_liste(z: &Dane) -> Dane {
+pub(crate) fn zmiana_na_liste(z: &Dane) -> Dane {
     let mut out = IndexMap::new();
     for k in RECENZJA_LISTA {
         if let Some(v) = z.get(k) {
@@ -2135,7 +2135,7 @@ pub fn zmiana_na_liste(z: &Dane) -> Dane {
 }
 
 /// `zmiana_stany(video, zid)`.
-pub fn zmiana_stany(video: &Path, zid: &str) -> Option<Dane> {
+pub(crate) fn zmiana_stany(video: &Path, zid: &str) -> Option<Dane> {
     let z = zmiany_wczytaj(video)
         .into_iter()
         .find(|x| x.get("id").is_some_and(|id| id.rownosc(&Dane::Str(zid.to_owned()))))?;
@@ -2156,7 +2156,7 @@ pub fn zmiana_stany(video: &Path, zid: &str) -> Option<Dane> {
     ]))
 }
 
-pub fn zmiany_zapisz(video: &Path, zmiany: &[Dane]) -> Result<(), Blad> {
+pub(crate) fn zmiany_zapisz(video: &Path, zmiany: &[Dane]) -> Result<(), Blad> {
     let start = zmiany.len().saturating_sub(MAX_ZMIAN);
     let ostatnie = zmiany[start..].to_vec();
     let d = Dane::slownik([("wersja", Dane::Int(1)), ("zmiany", Dane::List(ostatnie))]);
@@ -2213,7 +2213,7 @@ pub fn zmiana_dodaj(
 }
 
 /// `recenzja_regula(z, decyzja, notatka)`.
-pub fn recenzja_regula(z: &Dane, decyzja: &str, notatka: &str) -> String {
+pub(crate) fn recenzja_regula(z: &Dane, decyzja: &str, notatka: &str) -> String {
     let utnij = |t: &str, n: usize| -> String {
         let znaki: Vec<char> = t.chars().collect();
         if znaki.len() <= n {
@@ -2239,14 +2239,14 @@ pub fn recenzja_regula(z: &Dane, decyzja: &str, notatka: &str) -> String {
 }
 
 /// `_rdzen_reguly(t)`.
-pub fn _rdzen_reguly(t: &str) -> String {
+pub(crate) fn _rdzen_reguly(t: &str) -> String {
     let male = t.to_lowercase();
     let slowa: Vec<&str> = RE_WORD.find_iter(&male).map(|m| m.as_str()).collect();
     slowa.join(" ")
 }
 
 /// `regula_filmu(video, tresc)`.
-pub fn regula_filmu(video: &Path, tresc: &str) -> Result<i64, Blad> {
+pub(crate) fn regula_filmu(video: &Path, tresc: &str) -> Result<i64, Blad> {
     let reg = z_nazwa(video, RECENZJA_REGULY);
     let mut linie: Vec<String> = if reg.is_file() {
         czytaj_tekst(&reg)?.split('\n').map(ToOwned::to_owned).collect()
@@ -2291,13 +2291,13 @@ pub fn regula_filmu(video: &Path, tresc: &str) -> Result<i64, Blad> {
 
 /// Wynik `recenzja_decyzja` bez wywołania zewnętrznej reguły skarbca.
 #[derive(Debug)]
-pub struct WynikRecenzji {
+pub(crate) struct WynikRecenzji {
     pub wynik: Dane,
     pub regula: Option<(String, String)>,
 }
 
 /// `recenzja_decyzja(video, zid, decyzja, notatka, regula)`: decyzja właściciela o zmianie.
-pub fn recenzja_decyzja_core(
+pub(crate) fn recenzja_decyzja_core(
     video: &Path,
     zid: &str,
     decyzja: &str,
@@ -2391,7 +2391,7 @@ fn zmiany_idx_set(d: &mut Dane, k: &str, v: Dane) {
 }
 
 /// `plik_roboczy(p)`.
-pub fn plik_roboczy(p: &Path) -> bool {
+pub(crate) fn plik_roboczy(p: &Path) -> bool {
     RE_ROBOCZE.is_match(&rdzen_sciezki(p))
 }
 
@@ -2426,7 +2426,7 @@ pub fn zakres_strony(proj: &Dane, c: &Dane) -> Option<(f64, f64)> {
 }
 
 /// `_num` jako funkcja publiczna.
-pub fn _num(v: Option<&Dane>, lo: f64, hi: f64, domyslna: f64) -> f64 {
+pub(crate) fn _num(v: Option<&Dane>, lo: f64, hi: f64, domyslna: f64) -> f64 {
     num(v, lo, hi, domyslna)
 }
 
@@ -2437,13 +2437,13 @@ pub fn _even(n: f64) -> i64 {
 }
 
 /// `kadr_eksportu(w, h)`.
-pub fn kadr_eksportu(w: i64, h: i64) -> (i64, i64) {
+pub(crate) fn kadr_eksportu(w: i64, h: i64) -> (i64, i64) {
     let k = (MAX_KROTSZY / (1.max(w.min(h)) as f64)).min(1.0);
     (_even((w as f64 * k + 0.5).floor()), _even((h as f64 * k + 0.5).floor()))
 }
 
 /// `zanik(x, d)`.
-pub fn zanik(x: &Dane, d: f64) -> (Dane, Dane) {
+pub(crate) fn zanik(x: &Dane, d: f64) -> (Dane, Dane) {
     let lim = 0.0f64.max(ZANIK_MAX.min(d / 2.0));
     let z = |k: &str| {
         let v = liczba_albo(x.get(k), &Dane::Int(0), &Dane::Float(ZANIK_MAX), &Dane::Int(0));
@@ -2462,12 +2462,12 @@ fn liczba_albo(v: Option<&Dane>, lo: &Dane, hi: &Dane, dom: &Dane) -> Dane {
 }
 
 /// `ciche_ciecie(d)`.
-pub fn ciche_ciecie(d: f64) -> f64 {
+pub(crate) fn ciche_ciecie(d: f64) -> f64 {
     CICHE_CIECIE.min(0.0f64.max(d) / 4.0)
 }
 
 /// `ciagly(a, b)`.
-pub fn ciagly(a: Option<&Dane>, b: Option<&Dane>) -> bool {
+pub(crate) fn ciagly(a: Option<&Dane>, b: Option<&Dane>) -> bool {
     let (Some(a), Some(b)) = (a, b) else {
         return false;
     };
@@ -2505,7 +2505,7 @@ pub fn ciagly(a: Option<&Dane>, b: Option<&Dane>) -> bool {
 }
 
 /// `ciagle_audio(a, b)`.
-pub fn ciagle_audio(a: &Dane, b: &Dane) -> bool {
+pub(crate) fn ciagle_audio(a: &Dane, b: &Dane) -> bool {
     let src_rowne = a.get("src").map(Dane::tekst) == b.get("src").map(Dane::tekst);
     let in_b = num(b.get("in"), f64::NEG_INFINITY, f64::INFINITY, 0.0);
     let out_a = num(a.get("out"), f64::NEG_INFINITY, f64::INFINITY, 0.0);
@@ -2530,7 +2530,7 @@ pub fn ciagle_audio(a: &Dane, b: &Dane) -> bool {
 }
 
 /// `afade(fi, fo, st, d)`.
-pub fn afade(fi: f64, fo: f64, st: f64, d: f64) -> String {
+pub(crate) fn afade(fi: f64, fo: f64, st: f64, d: f64) -> String {
     let mut out = Vec::new();
     if fi > 0.0 {
         out.push(format!("afade=t=in:st={}:d={}:curve=tri", f_liczba(st), f_liczba(fi)));
@@ -2546,7 +2546,7 @@ pub fn afade(fi: f64, fo: f64, st: f64, d: f64) -> String {
 }
 
 /// `sciszanie_norm(raw)`.
-pub fn sciszanie_norm(raw: Option<&Dane>) -> Option<Dane> {
+pub(crate) fn sciszanie_norm(raw: Option<&Dane>) -> Option<Dane> {
     let raw = match raw {
         Some(Dane::Dict(m)) => Dane::Dict(m.clone()),
         _ => Dane::pusty(),
@@ -2559,7 +2559,7 @@ pub fn sciszanie_norm(raw: Option<&Dane>) -> Option<Dane> {
 }
 
 /// `_rola_z_nazwy(m, path)`.
-pub fn _rola_z_nazwy(m: &Dane, path: &Path) -> Option<&'static str> {
+pub(crate) fn _rola_z_nazwy(m: &Dane, path: &Path) -> Option<&'static str> {
     let label = m
         .get("label")
         .filter(|x| x.prawda())
@@ -2580,7 +2580,7 @@ pub fn _rola_z_nazwy(m: &Dane, path: &Path) -> Option<&'static str> {
 }
 
 /// `rola_audio(m, path, d)`.
-pub fn rola_audio(m: &Dane, path: &Path, d: f64) -> String {
+pub(crate) fn rola_audio(m: &Dane, path: &Path, d: f64) -> String {
     if let Some(rola) = m.get("rola").and_then(Dane::as_str)
         && ROLE_AUDIO.contains(&rola)
     {
@@ -2603,7 +2603,7 @@ pub fn rola_audio(m: &Dane, path: &Path, d: f64) -> String {
 }
 
 /// `rola_niepewna(m, path, d)`.
-pub fn rola_niepewna(m: &Dane, path: &Path, d: f64) -> bool {
+pub(crate) fn rola_niepewna(m: &Dane, path: &Path, d: f64) -> bool {
     let rola_w_zbiorze = m
         .get("rola")
         .and_then(Dane::as_str)
@@ -2683,10 +2683,10 @@ pub fn klucz_z_wyjscia(tekst: &str) -> Result<Vec<i64>, Blad> {
         .collect()
 }
 
-pub type PlanSciszania = (Vec<(i64, String)>, Vec<String>);
+pub(crate) type PlanSciszania = (Vec<(i64, String)>, Vec<String>);
 
 /// `sciszanie_graf(p, mowa_klipow)`.
-pub fn sciszanie_graf(p: &Dane, mowa_klipow: bool) -> Option<PlanSciszania> {
+pub(crate) fn sciszanie_graf(p: &Dane, mowa_klipow: bool) -> Option<PlanSciszania> {
     if !prawda_opcji(p.get("sciszanie")) {
         return None;
     }
@@ -2717,7 +2717,7 @@ pub fn normalize(project: &Dane, resolve: &mut dyn FnMut(&str) -> Option<PathBuf
 }
 
 /// `normalize`, które z `calkowite` zostawia głośność, kadr i zaniki na granicy zakresu jako liczby całkowite.
-pub fn normalize_z(
+pub(crate) fn normalize_z(
     project: &Dane,
     resolve: &mut dyn FnMut(&str) -> Option<PathBuf>,
     calkowite: bool,
@@ -2922,13 +2922,13 @@ pub fn normalize_z(
 }
 
 /// `glos_norm(raw)`.
-pub fn glos_norm(raw: Option<&Dane>) -> Option<String> {
+pub(crate) fn glos_norm(raw: Option<&Dane>) -> Option<String> {
     let s = raw?.as_str()?;
     if GLOS.contains(&s) { Some(s.to_owned()) } else { None }
 }
 
 /// `normalize_typo(raw, total)`.
-pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
+pub(crate) fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
     let raw = match raw {
         Some(Dane::Dict(m)) => Dane::Dict(m.clone()),
         _ => Dane::pusty(),
@@ -3195,7 +3195,7 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
 }
 
 /// `efekt_norm(raw)`.
-pub fn efekt_norm(raw: Option<&Dane>) -> Option<Dane> {
+pub(crate) fn efekt_norm(raw: Option<&Dane>) -> Option<Dane> {
     let raw = raw?;
     let rd = raw.jako_dict()?;
     let rodzaj = rd.get("rodzaj").and_then(Dane::as_str)?;
@@ -3284,7 +3284,7 @@ pub fn efekt_norm(raw: Option<&Dane>) -> Option<Dane> {
 }
 
 /// `typo_warstwy(b)`.
-pub fn typo_warstwy(b: &Dane) -> Vec<&'static str> {
+pub(crate) fn typo_warstwy(b: &Dane) -> Vec<&'static str> {
     if let Some(ef) = b.get("efekt").filter(|x| x.jako_dict().is_some())
         && ef
             .get("rodzaj")
@@ -3311,7 +3311,7 @@ pub fn typo_warstwy(b: &Dane) -> Vec<&'static str> {
 }
 
 /// `kamera_ruch_norm(raw, n_slow)`.
-pub fn kamera_ruch_norm(raw: Option<&Dane>, n_slow: usize) -> Option<Dane> {
+pub(crate) fn kamera_ruch_norm(raw: Option<&Dane>, n_slow: usize) -> Option<Dane> {
     let raw = raw?;
     let rd = raw.jako_dict()?;
     let ruch = rd.get("ruch").and_then(Dane::as_str)?;
@@ -3354,7 +3354,7 @@ pub fn kamera_ruch_norm(raw: Option<&Dane>, n_slow: usize) -> Option<Dane> {
 }
 
 /// `kamera_z(b)`.
-pub fn kamera_z(b: &Dane) -> f64 {
+pub(crate) fn kamera_z(b: &Dane) -> f64 {
     if let Some(z) = b.get("z")
         && matches!(z, Dane::Int(_) | Dane::Float(_))
     {
@@ -3368,7 +3368,7 @@ pub fn kamera_z(b: &Dane) -> f64 {
 }
 
 /// `kamera_auto(b, styl, stan)`.
-pub fn kamera_auto(b: &Dane, styl: &str, stan: &mut Dane) -> Option<Dane> {
+pub(crate) fn kamera_auto(b: &Dane, styl: &str, stan: &mut Dane) -> Option<Dane> {
     let start = float_or(b.get("start"), 0.0);
     let end = float_or(b.get("end"), 0.0);
     if end - start < KAMERA_MIN_BLOK {
@@ -3434,7 +3434,7 @@ pub fn kamera_auto(b: &Dane, styl: &str, stan: &mut Dane) -> Option<Dane> {
 }
 
 /// `kamera_ruchy(typo)`.
-pub fn kamera_ruchy(typo: &Dane) -> Vec<(Dane, Dane)> {
+pub(crate) fn kamera_ruchy(typo: &Dane) -> Vec<(Dane, Dane)> {
     let styl = typo
         .get("kamera")
         .and_then(Dane::as_dict)
@@ -3480,7 +3480,7 @@ pub fn kamera_ruchy(typo: &Dane) -> Vec<(Dane, Dane)> {
 }
 
 /// `kamera_stan(odc, t)`.
-pub fn kamera_stan(odc: &[Dane], t: f64) -> (f64, f64, f64) {
+pub(crate) fn kamera_stan(odc: &[Dane], t: f64) -> (f64, f64, f64) {
     let mut stan = (0.0, 0.0, 0.0);
     for o in odc {
         let a = float_or(o.get("a"), 0.0);
@@ -3514,7 +3514,7 @@ fn triple(v: Option<&Dane>) -> (f64, f64, f64) {
 }
 
 /// `kamera_odcinki(typo)`.
-pub fn kamera_odcinki(typo: &Dane) -> Vec<Dane> {
+pub(crate) fn kamera_odcinki(typo: &Dane) -> Vec<Dane> {
     let mut odc: Vec<Dane> = Vec::new();
     for (b, r) in kamera_ruchy(typo) {
         let mut a = float_or(b.get("start"), 0.0);
@@ -3614,7 +3614,7 @@ pub fn kamera_odcinki(typo: &Dane) -> Vec<Dane> {
 }
 
 /// `_kamera_suma(odc, wsp, F)`.
-pub fn _kamera_suma(odc: &[Dane], wsp: (f64, f64, f64), f: f64) -> String {
+pub(crate) fn _kamera_suma(odc: &[Dane], wsp: (f64, f64, f64), f: f64) -> String {
     let lin = |s: (f64, f64, f64)| wsp.0 * s.0 + wsp.1 * s.1 + wsp.2 * s.2;
     let mut czesci: Vec<String> = Vec::new();
     let mut przed = 0.0;
@@ -3650,7 +3650,7 @@ pub fn _kamera_suma(odc: &[Dane], wsp: (f64, f64, f64), f: f64) -> String {
 }
 
 /// `kamera_filter(typo, F)`.
-pub fn kamera_filter(typo: &Dane, f: f64) -> String {
+pub(crate) fn kamera_filter(typo: &Dane, f: f64) -> String {
     let odc = kamera_odcinki(typo);
     if odc.is_empty() {
         return String::new();
@@ -3694,7 +3694,7 @@ x3='W*(1+{xp})':y3='H*(1+{yd})':interpolation=linear:eval=frame:enable='{enable}
 }
 
 /// `plik_listy(p)`: wpis `file …` listy demuxera concat.
-pub fn plik_listy(p: &Path) -> String {
+pub(crate) fn plik_listy(p: &Path) -> String {
     format!("file '{}'", tekst_sciezki(p).replace('\'', "'\\''"))
 }
 
@@ -3718,7 +3718,7 @@ pub fn typo_concat(segments: &[(f64, Option<PathBuf>)], blank: &Path, dest: &Pat
 }
 
 /// `layout_clips(clips)`.
-pub fn layout_clips(clips: &[Dane]) -> Vec<(Dane, f64, f64)> {
+pub(crate) fn layout_clips(clips: &[Dane]) -> Vec<(Dane, f64, f64)> {
     let mut out = Vec::new();
     let mut t = 0.0;
     for c in clips {
@@ -3737,7 +3737,7 @@ pub fn layout_clips(clips: &[Dane]) -> Vec<(Dane, f64, f64)> {
 }
 
 /// `przejscia_osi(clips, fps)`.
-pub fn przejscia_osi(clips: &[Dane], fps: i64) -> Vec<Option<Dane>> {
+pub(crate) fn przejscia_osi(clips: &[Dane], fps: i64) -> Vec<Option<Dane>> {
     let dl = |x: &Dane| -> f64 {
         let out = float_or(x.get("out"), 0.0);
         let in_ = float_or(x.get("in"), 0.0);
@@ -3777,7 +3777,7 @@ pub fn przejscia_osi(clips: &[Dane], fps: i64) -> Vec<Option<Dane>> {
 }
 
 /// `przypiete(m, l0, l1, ids0, uzyte)`.
-pub fn przypiete(
+pub(crate) fn przypiete(
     m: &Dane,
     l0: &[(Dane, f64, f64)],
     l1: &[(Dane, f64, f64)],
@@ -3942,7 +3942,7 @@ fn mapuj_czas(t: f64, l0: &[(Dane, f64, f64)], l1: &[(Dane, f64, f64)], ids0: &[
 }
 
 /// `remap_times(p0, p1)`: oś magnetyczna.
-pub fn remap_times(p0: &Dane, p1: &Dane) -> Dane {
+pub(crate) fn remap_times(p0: &Dane, p1: &Dane) -> Dane {
     let clips0 = lista_albo_pusta(p0.get("clips"));
     let clips1 = lista_albo_pusta(p1.get("clips"));
     let l0 = layout_clips(&clips0);
@@ -4078,7 +4078,7 @@ pub fn remap_times(p0: &Dane, p1: &Dane) -> Dane {
 }
 
 /// `karaoke_words(t)`.
-pub fn karaoke_words(t: &Dane) -> Option<Vec<String>> {
+pub(crate) fn karaoke_words(t: &Dane) -> Option<Vec<String>> {
     let tekst = t
         .get("text")
         .filter(|x| x.prawda())
@@ -4098,7 +4098,7 @@ pub fn karaoke_words(t: &Dane) -> Option<Vec<String>> {
 }
 
 /// `karaoke_windows(t, s, e)`.
-pub fn karaoke_windows(t: &Dane, s: f64, e: f64) -> Option<Dane> {
+pub(crate) fn karaoke_windows(t: &Dane, s: f64, e: f64) -> Option<Dane> {
     karaoke_words(t)?;
     let words = t.get("words")?.as_lista()?;
     let mut starts = Vec::new();
@@ -4184,7 +4184,7 @@ pub fn karaoke_concat(
 }
 
 /// `_atempo(speed)`.
-pub fn _atempo(speed: f64) -> String {
+pub(crate) fn _atempo(speed: f64) -> String {
     let mut parts = Vec::new();
     let mut s = speed;
     while s > 2.0 {
@@ -4202,12 +4202,12 @@ pub fn _atempo(speed: f64) -> String {
 }
 
 /// `_f(x)`.
-pub fn _f(x: f64) -> String {
+pub(crate) fn _f(x: f64) -> String {
     f_liczba(x)
 }
 
 /// `cover_filter(W, H, c)`.
-pub fn cover_filter(w: i64, h: i64, c: &Dane) -> String {
+pub(crate) fn cover_filter(w: i64, h: i64, c: &Dane) -> String {
     let z = float_or(c.get("zoom"), 1.0);
     let fx = float_or(c.get("fx"), 0.5);
     let fy = float_or(c.get("fy"), 0.5);
@@ -4224,7 +4224,7 @@ pub fn cover_filter(w: i64, h: i64, c: &Dane) -> String {
 }
 
 /// `_r4(v)`.
-pub fn _r4(v: f64) -> f64 {
+pub(crate) fn _r4(v: f64) -> f64 {
     (v * 10000.0 + 0.5).floor() / 10000.0
 }
 
@@ -4251,7 +4251,7 @@ fn kolor_styl_wartosc_dane(nazwa: &str) -> Option<Dane> {
 }
 
 /// `KOLOR_STYLE` jako wartość dynamiczna (dla wiązania).
-pub fn kolor_style_dane() -> Dane {
+pub(crate) fn kolor_style_dane() -> Dane {
     let mut out = IndexMap::new();
     for (nazwa, _) in KOLOR_STYLE_DANE {
         out.insert(
@@ -4263,7 +4263,7 @@ pub fn kolor_style_dane() -> Dane {
 }
 
 /// `kolor_norm(raw)`.
-pub fn kolor_norm(raw: Option<&Dane>) -> Option<Dane> {
+pub(crate) fn kolor_norm(raw: Option<&Dane>) -> Option<Dane> {
     let raw = raw?;
     let rd = raw.jako_dict()?;
     let mut out = IndexMap::new();
@@ -4433,7 +4433,7 @@ fn krzywa_norm_dane(raw: Option<&Dane>) -> Option<Vec<Dane>> {
 }
 
 /// `_krzywa_norm(raw)`.
-pub fn _krzywa_norm(raw: Option<&Dane>) -> Option<Vec<(f64, f64)>> {
+pub(crate) fn _krzywa_norm(raw: Option<&Dane>) -> Option<Vec<(f64, f64)>> {
     let raw = raw?.as_lista()?;
     let mut pts: Vec<(f64, f64)> = Vec::new();
     for p in raw.iter().take(KOLOR_KRZYWA_MAX) {
@@ -4464,7 +4464,7 @@ pub fn _krzywa_norm(raw: Option<&Dane>) -> Option<Vec<(f64, f64)>> {
 }
 
 /// `kolor_domyslne(look)`.
-pub fn kolor_domyslne(look: &str) -> Dane {
+pub(crate) fn kolor_domyslne(look: &str) -> Dane {
     let mut out = IndexMap::new();
     if let Some(pola) = style_kolor(look) {
         for (k, v) in pola {
@@ -4482,7 +4482,7 @@ pub fn kolor_domyslne(look: &str) -> Dane {
 }
 
 /// `kolor_tabele(raw)`.
-pub fn kolor_tabele(raw: Option<&Dane>) -> Option<(Dane, f64)> {
+pub(crate) fn kolor_tabele(raw: Option<&Dane>) -> Option<(Dane, f64)> {
     let k = kolor_norm(raw)?;
     let kd = k.jako_dict()?;
     let ma_look_str = matches!(kd.get("look"), Some(Dane::Str(_)));
@@ -4514,7 +4514,7 @@ pub fn kolor_tabele(raw: Option<&Dane>) -> Option<(Dane, f64)> {
 }
 
 /// `kolor_macierz(s)`.
-pub fn kolor_macierz(s: f64) -> Vec<Vec<f64>> {
+pub(crate) fn kolor_macierz(s: f64) -> Vec<Vec<f64>> {
     vec![
         vec![0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s],
         vec![0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s],
@@ -4523,7 +4523,7 @@ pub fn kolor_macierz(s: f64) -> Vec<Vec<f64>> {
 }
 
 /// `_krzywa_tab(pts, n)`.
-pub fn _krzywa_tab(pts: &[(f64, f64)], n: usize) -> Vec<f64> {
+pub(crate) fn _krzywa_tab(pts: &[(f64, f64)], n: usize) -> Vec<f64> {
     let xs: Vec<f64> = pts.iter().map(|p| p.0).collect();
     let ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
     let m = xs.len();
@@ -4583,7 +4583,7 @@ pub fn _krzywa_tab(pts: &[(f64, f64)], n: usize) -> Vec<f64> {
 }
 
 /// `_z_tabeli(tab, v)`.
-pub fn _z_tabeli(tab: &[f64], v: f64) -> f64 {
+pub(crate) fn _z_tabeli(tab: &[f64], v: f64) -> f64 {
     let n = tab.len().saturating_sub(1);
     if n == 0 {
         return tab.first().copied().unwrap_or(0.0);
@@ -4598,14 +4598,14 @@ pub fn _z_tabeli(tab: &[f64], v: f64) -> f64 {
 }
 
 /// `_odcinki(ys, v)`.
-pub fn _odcinki(ys: &[f64], v: f64) -> f64 {
+pub(crate) fn _odcinki(ys: &[f64], v: f64) -> f64 {
     let x = v.clamp(0.0, 1.0) * 4.0;
     let i = (x as usize).min(3);
     ys[i] + (ys[i + 1] - ys[i]) * (x - i as f64)
 }
 
 /// `_hsv(r, g, b)`.
-pub fn _hsv(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+pub(crate) fn _hsv(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
     let mx = r.max(g).max(b);
     let mn = r.min(g).min(b);
     let c = mx - mn;
@@ -4623,7 +4623,7 @@ pub fn _hsv(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
 }
 
 /// `skora_waga(r, g, b)`.
-pub fn skora_waga(r: f64, g: f64, b: f64) -> f64 {
+pub(crate) fn skora_waga(r: f64, g: f64, b: f64) -> f64 {
     let (h, s, v) = _hsv(r, g, b);
     let d = ((h - SKORA_ODCIEN.0 + 180.0).rem_euclid(360.0) - 180.0).abs();
     if d >= SKORA_ODCIEN.1 || !(0.08 < s && s < 0.85) || v <= 0.1 {
@@ -4636,7 +4636,7 @@ pub fn skora_waga(r: f64, g: f64, b: f64) -> f64 {
 }
 
 /// `_apple_log(r, g, b)`.
-pub fn _apple_log(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+pub(crate) fn _apple_log(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
     let lin = |p: f64| -> f64 {
         if p >= 0.20856 {
             2f64.powf((p - 0.69336945) / 0.08550479) - 0.00964052
@@ -4729,7 +4729,7 @@ fn sila_na_granicy(v: Option<&Dane>) -> bool {
 }
 
 /// `kolor_look_domyslne(nazwa)`.
-pub fn kolor_look_domyslne(nazwa: &str, ctx: &Kontekst) -> Dane {
+pub(crate) fn kolor_look_domyslne(nazwa: &str, ctx: &Kontekst) -> Dane {
     let p = kolor_look_plik(nazwa, ctx);
     let mut rec = Dane::pusty();
     if let Some(p) = p
@@ -4755,7 +4755,7 @@ pub fn kolor_look_domyslne(nazwa: &str, ctx: &Kontekst) -> Dane {
 }
 
 /// `kolor_z_lookiem(grade, nazwa, sila)`.
-pub fn kolor_z_lookiem(grade: Option<&Dane>, nazwa: &str, sila: Option<f64>, ctx: &Kontekst) -> Dane {
+pub(crate) fn kolor_z_lookiem(grade: Option<&Dane>, nazwa: &str, sila: Option<f64>, ctx: &Kontekst) -> Dane {
     let dom = kolor_look_domyslne(nazwa, ctx);
     let dom_sila = dom.get("sila").cloned().unwrap_or_else(|| Dane::Float(KOLOR_LOOK_SILA));
     let mut g = match grade {
@@ -4776,7 +4776,7 @@ pub fn kolor_z_lookiem(grade: Option<&Dane>, nazwa: &str, sila: Option<f64>, ctx
 }
 
 /// `kolor_cube_tekst(lut, n, tytul)`.
-pub fn kolor_cube_tekst(lut: &[(f64, f64, f64)], n: usize, tytul: &str) -> String {
+pub(crate) fn kolor_cube_tekst(lut: &[(f64, f64, f64)], n: usize, tytul: &str) -> String {
     let mut out = format!("TITLE \"{tytul}\"\nLUT_3D_SIZE {n}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n");
     for (r, g, b) in lut {
         let _ = writeln!(out, "{r:.6} {g:.6} {b:.6}");
@@ -4787,7 +4787,7 @@ pub fn kolor_cube_tekst(lut: &[(f64, f64, f64)], n: usize, tytul: &str) -> Strin
 pub type Lut3D = Vec<(f64, f64, f64)>;
 
 /// `kolor_cube_wczytaj(path)`.
-pub fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, Lut3D), Blad> {
+pub(crate) fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, Lut3D), Blad> {
     let tekst = czytaj_tekst_lossy(path)?;
     let mut n = 0i64;
     let mut lut = Vec::new();
@@ -4833,7 +4833,7 @@ pub enum FunkcjaPunktowa {
 }
 
 impl FunkcjaPunktowa {
-    pub fn f(&self, r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    pub(crate) fn f(&self, r: f64, g: f64, b: f64) -> (f64, f64, f64) {
         match self {
             FunkcjaPunktowa::Kolor(k) => k.f(r, g, b),
             FunkcjaPunktowa::Lut { n, lut } => lut_probka(*n, lut, r, g, b),
@@ -4884,11 +4884,11 @@ fn lut_probka(n: usize, lut: &[(f64, f64, f64)], r: f64, g: f64, b: f64) -> (f64
 }
 
 /// `kolor_cube_probka(n, lut)` jako funkcja punktowa.
-pub fn kolor_cube_probka(n: usize, lut: Lut3D) -> FunkcjaPunktowa {
+pub(crate) fn kolor_cube_probka(n: usize, lut: Lut3D) -> FunkcjaPunktowa {
     FunkcjaPunktowa::Lut { n, lut }
 }
 
-pub type StareKoloru = ([Vec<f64>; 3], Option<[[f64; 3]; 3]>);
+pub(crate) type StareKoloru = ([Vec<f64>; 3], Option<[[f64; 3]; 3]>);
 
 /// Od tej jasności zysk powyżej 1 zagina się łagodnie do bieli.
 const KOLANO: f64 = 0.8;
@@ -4936,7 +4936,7 @@ fn tab_z_dane(tab: &Dane) -> Option<[Vec<f64>; 3]> {
 }
 
 impl KolorPunkt {
-    pub fn nowy(k: &Dane, ctx: &Kontekst) -> Option<KolorPunkt> {
+    pub(crate) fn nowy(k: &Dane, ctx: &Kontekst) -> Option<KolorPunkt> {
         if !k.prawda() {
             return None;
         }
@@ -5022,7 +5022,7 @@ impl KolorPunkt {
         })
     }
 
-    pub fn f(&self, r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    pub(crate) fn f(&self, r: f64, g: f64, b: f64) -> (f64, f64, f64) {
         let mut r = r;
         let mut g = g;
         let mut b = b;
@@ -5162,7 +5162,7 @@ impl KolorPunkt {
 }
 
 /// `_kolor_punkt(k)`.
-pub fn _kolor_punkt(k: Option<&Dane>, ctx: &Kontekst) -> Option<KolorPunkt> {
+pub(crate) fn _kolor_punkt(k: Option<&Dane>, ctx: &Kontekst) -> Option<KolorPunkt> {
     let k = k?;
     KolorPunkt::nowy(k, ctx)
 }
@@ -5173,7 +5173,7 @@ type WpisLook = (KluczLook, Arc<FunkcjaPunktowa>);
 static CACHE_LOOK: LazyLock<Mutex<VecDeque<WpisLook>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
 
 /// `_look_fn_plik(path, _mtime, _size)` z pamięcią 32 ostatnich.
-pub fn _look_fn_plik(path: &Path, mtime: i64, size: i64, ctx: &Kontekst) -> Result<Arc<FunkcjaPunktowa>, Blad> {
+pub(crate) fn _look_fn_plik(path: &Path, mtime: i64, size: i64, ctx: &Kontekst) -> Result<Arc<FunkcjaPunktowa>, Blad> {
     let klucz = (tekst_sciezki(path), mtime, size);
     let z_pamieci = CACHE_LOOK.lock();
     if let Ok(cache) = z_pamieci
@@ -5232,7 +5232,7 @@ pub fn _look_fn(nazwa: &str, ctx: &Kontekst) -> Option<Arc<FunkcjaPunktowa>> {
 }
 
 /// `kolor_lut(raw, n)`.
-pub fn kolor_lut(raw: Option<&Dane>, n: usize, ctx: &Kontekst) -> Option<Lut3D> {
+pub(crate) fn kolor_lut(raw: Option<&Dane>, n: usize, ctx: &Kontekst) -> Option<Lut3D> {
     let k = kolor_norm(raw)?;
     let f = _kolor_punkt(Some(&k), ctx)?;
     let s: Vec<f64> = (0..n).map(|i| i as f64 / (n - 1) as f64).collect();
@@ -5257,7 +5257,7 @@ fn calkowite_na_float(d: &mut Dane) {
 }
 
 /// `kolor_klucz(raw)`.
-pub fn kolor_klucz(raw: Option<&Dane>, ctx: &Kontekst) -> Option<String> {
+pub(crate) fn kolor_klucz(raw: Option<&Dane>, ctx: &Kontekst) -> Option<String> {
     let mut k = kolor_norm(raw)?;
     if let Dane::Dict(m) = &mut k {
         m.shift_remove("wykonczenie");
@@ -5295,7 +5295,7 @@ pub fn kolor_klucz(raw: Option<&Dane>, ctx: &Kontekst) -> Option<String> {
 
 /// Plik LUT z korekcją koloru albo `None`, gdy nic nie zmienia obrazu. Nieudany zapis to błąd: bez niego film
 /// wychodziłby po cichu bez kolorów z edytora.
-pub fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst) -> Result<Option<PathBuf>, Blad> {
+pub(crate) fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst) -> Result<Option<PathBuf>, Blad> {
     let Some(klucz) = kolor_klucz(raw, ctx) else {
         return Ok(None);
     };
@@ -5327,7 +5327,7 @@ pub fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst
 }
 
 /// `kolor_lut_png(raw, n)`.
-pub fn kolor_lut_png(raw: Option<&Dane>, n: usize, ctx: &Kontekst) -> Vec<u8> {
+pub(crate) fn kolor_lut_png(raw: Option<&Dane>, n: usize, ctx: &Kontekst) -> Vec<u8> {
     let s: Vec<f64> = (0..n).map(|i| i as f64 / (n - 1) as f64).collect();
     let lut = kolor_lut(raw, n, ctx).unwrap_or_else(|| {
         let mut v = Vec::with_capacity(n * n * n);
@@ -5361,7 +5361,7 @@ pub fn kolor_lut_png(raw: Option<&Dane>, n: usize, ctx: &Kontekst) -> Vec<u8> {
 }
 
 /// `_sciezka_filtra(p)`.
-pub fn _sciezka_filtra(p: &Path) -> Result<String, Blad> {
+pub(crate) fn _sciezka_filtra(p: &Path) -> Result<String, Blad> {
     let s = if cfg!(windows) { as_posix(p) } else { tekst_sciezki(p) };
     if s.contains('\'') {
         return Err(blad_wartosc(format!("apostrof w ścieżce: {s}")));
@@ -5370,7 +5370,7 @@ pub fn _sciezka_filtra(p: &Path) -> Result<String, Blad> {
 }
 
 /// `kolor_wykonczenie(wyk, etykieta, bok)`.
-pub fn kolor_wykonczenie(wyk: Option<&Dane>, etykieta: &str, bok: i64) -> String {
+pub(crate) fn kolor_wykonczenie(wyk: Option<&Dane>, etykieta: &str, bok: i64) -> String {
     let w = wyk.filter(|x| x.jako_dict().is_some());
     let e = etykieta;
     let mut out = Vec::new();
@@ -5437,7 +5437,7 @@ scale=iw/{s}:ih/{s}:flags=area,format=gbrp16le,gblur=sigma={},colorchannelmixer=
 }
 
 /// `kolor_filter(raw, etykieta, bok)`.
-pub fn kolor_filter(raw: Option<&Dane>, etykieta: &str, bok: i64, ctx: &Kontekst) -> Result<String, Blad> {
+pub(crate) fn kolor_filter(raw: Option<&Dane>, etykieta: &str, bok: i64, ctx: &Kontekst) -> Result<String, Blad> {
     let Some(k) = kolor_norm(raw) else {
         return Ok(String::new());
     };
@@ -5457,7 +5457,7 @@ pub fn kolor_filter(raw: Option<&Dane>, etykieta: &str, bok: i64, ctx: &Kontekst
 }
 
 /// `kolor_wejscie(raw, sdr)`.
-pub fn kolor_wejscie(raw: Option<&Dane>, sdr: &str) -> String {
+pub(crate) fn kolor_wejscie(raw: Option<&Dane>, sdr: &str) -> String {
     let w = kolor_norm(raw)
         .and_then(|k| k.get("wejscie").cloned())
         .and_then(|x| x.as_str().map(ToOwned::to_owned));
@@ -5485,7 +5485,7 @@ pub fn kolor_wejscie(raw: Option<&Dane>, sdr: &str) -> String {
 }
 
 /// `kolor_lancuch(raw, sdr, bok, etykieta)`.
-pub fn kolor_lancuch(raw: Option<&Dane>, sdr: &str, bok: i64, etykieta: &str, ctx: &Kontekst) -> Result<String, Blad> {
+pub(crate) fn kolor_lancuch(raw: Option<&Dane>, sdr: &str, bok: i64, etykieta: &str, ctx: &Kontekst) -> Result<String, Blad> {
     let mut hd = kolor_wejscie(raw, sdr);
     let kol = kolor_filter(raw, etykieta, bok, ctx)?;
     if !kol.is_empty() && !hd.is_empty() {
@@ -5502,7 +5502,7 @@ pub fn kolor_lancuch(raw: Option<&Dane>, sdr: &str, bok: i64, etykieta: &str, ct
 }
 
 /// `kolor_scopes_vf(raw, sdr)`.
-pub fn kolor_scopes_vf(raw: Option<&Dane>, sdr: &str, ctx: &Kontekst) -> Result<String, Blad> {
+pub(crate) fn kolor_scopes_vf(raw: Option<&Dane>, sdr: &str, ctx: &Kontekst) -> Result<String, Blad> {
     let g = kolor_lancuch(raw, sdr, 360, "k", ctx)?;
     let g_part = if g.is_empty() { String::new() } else { format!(",{g}") };
     Ok(format!(
@@ -5516,7 +5516,7 @@ pub fn kolor_scopes_vf(raw: Option<&Dane>, sdr: &str, ctx: &Kontekst) -> Result<
 }
 
 /// `kolor_pomiar_cmd(src, a, b, ffmpeg, sdr)`.
-pub fn kolor_pomiar_cmd(src: &Path, a: f64, b: f64, ffmpeg: &str, sdr: &str) -> Vec<String> {
+pub(crate) fn kolor_pomiar_cmd(src: &Path, a: f64, b: f64, ffmpeg: &str, sdr: &str) -> Vec<String> {
     if media_kind(src) == Some("image") {
         return vec![
             ffmpeg.to_owned(),
@@ -5567,7 +5567,7 @@ pub fn kolor_pomiar_cmd(src: &Path, a: f64, b: f64, ffmpeg: &str, sdr: &str) -> 
 }
 
 /// `kolor_z_pomiaru(log)`.
-pub fn kolor_z_pomiaru(log: &str) -> Option<Dane> {
+pub(crate) fn kolor_z_pomiaru(log: &str) -> Option<Dane> {
     let mut v: HashMap<&str, Vec<f64>> = HashMap::new();
     for k in ["YAVG", "YLOW", "YHIGH", "SATAVG"] {
         v.insert(k, Vec::new());
@@ -5628,7 +5628,7 @@ pub fn kolor_z_pomiaru(log: &str) -> Option<Dane> {
 }
 
 /// `glos_filter(poziom, tlo)`.
-pub fn glos_filter(poziom: Option<&str>, tlo: Option<f64>) -> String {
+pub(crate) fn glos_filter(poziom: Option<&str>, tlo: Option<f64>) -> String {
     let Some(poziom) = poziom else {
         return String::new();
     };
@@ -5656,7 +5656,7 @@ pub fn glos_filter(poziom: Option<&str>, tlo: Option<f64>) -> String {
 }
 
 /// `glos_opoznienie(poziom)`.
-pub fn glos_opoznienie(poziom: Option<&str>) -> f64 {
+pub(crate) fn glos_opoznienie(poziom: Option<&str>) -> f64 {
     if matches!(poziom, Some("sredni") | Some("mocny")) {
         GLOS_OPOZNIENIE
     } else {
@@ -5746,7 +5746,7 @@ pub fn szum_zakresy(p: &Dane) -> Dane {
 }
 
 /// `glos_wejscie(od, dl, poziom, tlo)`.
-pub fn glos_wejscie(od: f64, dl: f64, poziom: Option<&str>, tlo: Option<f64>) -> (Vec<String>, String) {
+pub(crate) fn glos_wejscie(od: f64, dl: f64, poziom: Option<&str>, tlo: Option<f64>) -> (Vec<String>, String) {
     let z = GLOS_ZAPAS.min(0.0f64.max(od));
     let lat = glos_opoznienie(poziom);
     (
@@ -5797,7 +5797,7 @@ pub fn glos_probka_cmd(
 }
 
 /// `blur_filter(W, H, i)`.
-pub fn blur_filter(w: i64, h: i64, i: usize) -> String {
+pub(crate) fn blur_filter(w: i64, h: i64, i: usize) -> String {
     let r = 2.max(zaokraglij_do_int(w.min(h) as f64 * 0.022));
     format!(
         "split[bg{i}][fg{i}];[bg{i}]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur={r}:2,eq=brightness=-0.08[bb{i}];\
@@ -5806,7 +5806,7 @@ pub fn blur_filter(w: i64, h: i64, i: usize) -> String {
 }
 
 /// `rozmycie_przejscia(i, L, F, smax, glowa, ogon)`.
-pub fn rozmycie_przejscia(i: usize, l: f64, f: i64, smax: f64, glowa: f64, ogon: f64) -> String {
+pub(crate) fn rozmycie_przejscia(i: usize, l: f64, f: i64, smax: f64, glowa: f64, ogon: f64) -> String {
     let mut cmds: Vec<(f64, f64)> = Vec::new();
     let mut okna: Vec<String> = Vec::new();
     if glowa != 0.0 {
@@ -5833,12 +5833,12 @@ pub fn rozmycie_przejscia(i: usize, l: f64, f: i64, smax: f64, glowa: f64, ogon:
 }
 
 /// `maska_dir(video)`.
-pub fn maska_dir(video: &Path) -> PathBuf {
+pub(crate) fn maska_dir(video: &Path) -> PathBuf {
     z_nazwa(video, &format!("{}.maska", rdzen_sciezki(video)))
 }
 
 /// `_k3(x, d)`.
-pub fn _k3(x: Option<&Dane>, d: f64) -> String {
+pub(crate) fn _k3(x: Option<&Dane>, d: f64) -> String {
     match x {
         Some(v) if !matches!(v, Dane::Null) => match float_z_dane(v) {
             Ok(f) => format!("{f:.3}"),
@@ -5849,7 +5849,7 @@ pub fn _k3(x: Option<&Dane>, d: f64) -> String {
 }
 
 /// `maska_klucz(p)`.
-pub fn maska_klucz(p: &Dane) -> String {
+pub(crate) fn maska_klucz(p: &Dane) -> String {
     let mut parts = Vec::new();
     for c in lista_albo_pusta(p.get("clips")) {
         let fit = c
@@ -5894,7 +5894,7 @@ pub fn maska_klucz(p: &Dane) -> String {
 }
 
 /// `maska_indeks(video, raw)`.
-pub fn maska_indeks(video: &Path, raw: &Dane) -> Option<Dane> {
+pub(crate) fn maska_indeks(video: &Path, raw: &Dane) -> Option<Dane> {
     let tekst = czytaj_tekst(&maska_dir(video).join("indeks.json")).ok()?;
     let idx = json_wczytaj(&tekst).ok()?;
     let id = idx.jako_dict()?;
@@ -5975,7 +5975,7 @@ pub fn maska_concat(video: &Path, raw: &Dane, p: &Dane, tmpdir: &Path) -> Result
 }
 
 /// `xfade_graph(tr, dlug, F)`.
-pub fn xfade_graph(tr: &[Dane], dlug: &[f64], f: i64) -> Vec<String> {
+pub(crate) fn xfade_graph(tr: &[Dane], dlug: &[f64], f: i64) -> Vec<String> {
     let mut grupy: Vec<Vec<usize>> = vec![vec![0]];
     for i in 1..dlug.len() {
         if tr.get(i - 1).is_some_and(Dane::prawda) {
@@ -6037,7 +6037,7 @@ pub struct Koder {
 }
 
 impl Koder {
-    pub fn obraz(&self, lancuch: &str) -> String {
+    pub(crate) fn obraz(&self, lancuch: &str) -> String {
         [lancuch, &self.koniec]
             .into_iter()
             .filter(|x| !x.is_empty())
@@ -6047,7 +6047,7 @@ impl Koder {
 }
 
 /// `przeplywnosc(w, h)`.
-pub fn przeplywnosc(w: i64, h: i64) -> (f64, f64) {
+pub(crate) fn przeplywnosc(w: i64, h: i64) -> (f64, f64) {
     let k = (1.max(w * h) as f64 / (1920.0 * 1080.0)).powf(0.75);
     (
         zaokraglij(PRZEPLYWNOSC_1080.0 * k, 1).clamp(2.0, 40.0),
@@ -6056,7 +6056,7 @@ pub fn przeplywnosc(w: i64, h: i64) -> (f64, f64) {
 }
 
 /// `vaapi_qp(crf, preset)`.
-pub fn vaapi_qp(crf: i64, preset: &str) -> i64 {
+pub(crate) fn vaapi_qp(crf: i64, preset: &str) -> i64 {
     let plus = match preset {
         "medium" => 2,
         "veryfast" => 4,
@@ -6067,7 +6067,7 @@ pub fn vaapi_qp(crf: i64, preset: &str) -> i64 {
 }
 
 /// `_vaapi_wyjscie(crf, preset, limity, wymiar)`.
-pub fn _vaapi_wyjscie(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Vec<String> {
+pub(crate) fn _vaapi_wyjscie(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Vec<String> {
     let rc: Vec<String> = if let Some((w, h)) = wymiar.filter(|_| preset != "ultrafast") {
         let (cel, szczyt) = przeplywnosc(w, h);
         vec![
@@ -6097,7 +6097,7 @@ pub fn _vaapi_wyjscie(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64,
 }
 
 /// `karty_vaapi()`.
-pub fn karty_vaapi() -> Vec<String> {
+pub(crate) fn karty_vaapi() -> Vec<String> {
     let d = Path::new("/dev/dri");
     if !d.is_dir() {
         return Vec::new();
@@ -6116,7 +6116,7 @@ pub fn karty_vaapi() -> Vec<String> {
 }
 
 /// `THREADS`/`ENC_LIMITS` z bieżącego otoczenia.
-pub fn enc_limits() -> Vec<String> {
+pub(crate) fn enc_limits() -> Vec<String> {
     let threads = std::env::var("JARVO_WIDEO_WATKI").unwrap_or_else(|_| "2".to_owned());
     vec![
         "-threads".to_owned(),
@@ -6129,7 +6129,7 @@ pub fn enc_limits() -> Vec<String> {
 }
 
 /// Tryb kodera z otoczenia (`JARVO_WIDEO_KODER`).
-pub fn tryb_kodera() -> String {
+pub(crate) fn tryb_kodera() -> String {
     let raw = std::env::var(KODER_ENV)
         .ok()
         .filter(|x| !x.is_empty())
@@ -6138,7 +6138,7 @@ pub fn tryb_kodera() -> String {
 }
 
 /// `koder_wideo(...)` po wybraniu karty.
-pub fn koder_wideo_z(
+pub(crate) fn koder_wideo_z(
     crf: i64,
     preset: &str,
     limity: bool,
@@ -6713,7 +6713,7 @@ pub fn build_command(
 }
 
 /// `sciszanie_miks(graph, plan, db)`.
-pub fn sciszanie_miks(graph: &mut Vec<String>, plan: &PlanSciszania, db: f64) -> Vec<String> {
+pub(crate) fn sciszanie_miks(graph: &mut Vec<String>, plan: &PlanSciszania, db: f64) -> Vec<String> {
     let (role, mowa) = plan;
     let g = 10f64.powf(-db / 20.0);
     let mut wejscia: Vec<String> = Vec::new();
@@ -6763,7 +6763,7 @@ pub fn sciszanie_miks(graph: &mut Vec<String>, plan: &PlanSciszania, db: f64) ->
 }
 
 /// `obrot(v)`.
-pub fn obrot(v: &Dane) -> i64 {
+pub(crate) fn obrot(v: &Dane) -> i64 {
     for sd in lista_albo_pusta(v.get("side_data_list")) {
         if let Some(r) = sd.get("rotation").filter(|x| !matches!(x, Dane::Null)) {
             if let Ok(f) = float_z_dane(r) {
@@ -6785,7 +6785,7 @@ pub fn obrot(v: &Dane) -> i64 {
 }
 
 /// `hdr(v)`.
-pub fn hdr(v: &Dane) -> Option<Dane> {
+pub(crate) fn hdr(v: &Dane) -> Option<Dane> {
     let trc_we = v
         .get("color_transfer")
         .filter(|x| x.prawda())
@@ -6879,7 +6879,7 @@ pub fn hdr(v: &Dane) -> Option<Dane> {
 }
 
 /// `sdr_filter(h)`.
-pub fn sdr_filter(h: Option<&Dane>) -> String {
+pub(crate) fn sdr_filter(h: Option<&Dane>) -> String {
     let Some(h) = h.filter(|x| x.prawda()) else {
         return String::new();
     };
@@ -6898,7 +6898,7 @@ pub fn sdr_filter(h: Option<&Dane>) -> String {
 }
 
 /// `sdr_16bit(sdr)`.
-pub fn sdr_16bit(sdr: &str) -> String {
+pub(crate) fn sdr_16bit(sdr: &str) -> String {
     if let Some(prefix) = sdr.strip_suffix(SDR_KONIEC) {
         format!("{prefix}format=yuv444p16le")
     } else {
@@ -6907,7 +6907,7 @@ pub fn sdr_16bit(sdr: &str) -> String {
 }
 
 /// `probe(path, ffprobe)` z wywołaniem procesu przez funkcję.
-pub fn probe_z<F>(
+pub(crate) fn probe_z<F>(
     path: &Path,
     ffprobe: &str,
     mut uruchom: F,
@@ -7043,7 +7043,7 @@ pub fn parse_progress(chunk: &str) -> Option<f64> {
     val
 }
 
-pub fn srt_sec(tekst: &str) -> Result<Option<f64>, Blad> {
+pub(crate) fn srt_sec(tekst: &str) -> Result<Option<f64>, Blad> {
     let Some(c) = RE_SRT_TIME.captures(tekst) else {
         return Ok(None);
     };
@@ -7090,7 +7090,7 @@ pub fn parse_srt(text: &str, limit: i64) -> Result<Vec<Dane>, Blad> {
     Ok(out)
 }
 
-pub fn srt_ts(t: f64) -> String {
+pub(crate) fn srt_ts(t: f64) -> String {
     let ms = zaokraglij_do_int(t * 1000.0);
     format!(
         "{:02}:{:02}:{:02},{:03}",
@@ -7122,7 +7122,7 @@ pub fn auto_srt_path(src: &Path) -> PathBuf {
 }
 
 /// `stt_bin()` z `which` podanym przez wiązanie.
-pub fn stt_bin_z<F: FnMut(&str) -> Option<String>>(mut which: F) -> Option<String> {
+pub(crate) fn stt_bin_z<F: FnMut(&str) -> Option<String>>(mut which: F) -> Option<String> {
     if let Ok(env) = std::env::var("JARVO_STT_BIN")
         && !env.is_empty()
     {
@@ -7132,12 +7132,12 @@ pub fn stt_bin_z<F: FnMut(&str) -> Option<String>>(mut which: F) -> Option<Strin
 }
 
 /// `stt_bin()`.
-pub fn stt_bin() -> Option<String> {
+pub(crate) fn stt_bin() -> Option<String> {
     stt_bin_z(|n| system::ktory(OsStr::new(n), None).map(|x| x.to_string_lossy().into_owned()))
 }
 
 /// `kroje_css(root, rodziny)`.
-pub fn kroje_css(root: Option<&Path>, rodziny: Option<&HashSet<String>>) -> Result<String, Blad> {
+pub(crate) fn kroje_css(root: Option<&Path>, rodziny: Option<&HashSet<String>>) -> Result<String, Blad> {
     let Some(root) = root else {
         return Ok(String::new());
     };
@@ -7180,7 +7180,7 @@ pub fn kroje_css(root: Option<&Path>, rodziny: Option<&HashSet<String>>) -> Resu
 }
 
 /// `tools()` z `which` podanym przez wiązanie.
-pub fn tools_z<F: FnMut(&str) -> Option<String>>(mut which: F) -> Dane {
+pub(crate) fn tools_z<F: FnMut(&str) -> Option<String>>(mut which: F) -> Dane {
     let ffmpeg = which("ffmpeg");
     let ffprobe = which("ffprobe");
     let mut w2 = which;
@@ -7194,7 +7194,7 @@ pub fn tools_z<F: FnMut(&str) -> Option<String>>(mut which: F) -> Dane {
 }
 
 /// `tools()`.
-pub fn tools() -> Dane {
+pub(crate) fn tools() -> Dane {
     tools_z(|n| system::ktory(OsStr::new(n), None).map(|x| x.to_string_lossy().into_owned()))
 }
 
@@ -7273,7 +7273,7 @@ pub fn dzwiek_do_filmu(root: Option<&Path>, id_: &str, film: &Path) -> Result<Pa
 }
 
 /// `_nazwa_pliku(stem, limit)`.
-pub fn _nazwa_pliku(stem: &str, limit: usize) -> String {
+pub(crate) fn _nazwa_pliku(stem: &str, limit: usize) -> String {
     let s = RE_NAZWA_PLIKU.replace_all(stem, "-");
     let s = s.trim_matches(|c| c == '-' || c == '_');
     let s: String = s.chars().take(limit).collect();
@@ -7368,7 +7368,7 @@ pub fn nagranie_cmd(src: &Path, dest: &Path, ffmpeg: &str) -> Vec<String> {
 }
 
 /// `is_filler(word)`.
-pub fn is_filler(word: &str) -> bool {
+pub(crate) fn is_filler(word: &str) -> bool {
     let w = RE_NIE_WORD.replace_all(&word.to_lowercase(), "").into_owned();
     !w.is_empty() && RE_FILLER.is_match(&w)
 }
@@ -7425,7 +7425,7 @@ impl Default for ZasadyNapisy {
     }
 }
 
-pub fn koszt_podzialu(slowo: &str, nastepne: Option<&str>) -> f64 {
+pub(crate) fn koszt_podzialu(slowo: &str, nastepne: Option<&str>) -> f64 {
     if RE_KONIEC_ZDANIA.is_match(slowo) {
         return 0.0;
     }
@@ -7443,7 +7443,7 @@ pub fn koszt_podzialu(slowo: &str, nastepne: Option<&str>) -> f64 {
     }
 }
 
-pub fn podzial_linii(
+pub(crate) fn podzial_linii(
     p: &[i64],
     kp: &[f64],
     i: usize,
@@ -7488,7 +7488,7 @@ fn slowo_tekst(w: &Dane) -> String {
 }
 
 /// `lines_from_words(words, ...)`; chwile spoza zakresu klatek są przycinane.
-pub fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
+pub(crate) fn lines_from_words(words: &[Dane], zasady: &ZasadyNapisy) -> Vec<Dane> {
     napisy_ze_slow(words, zasady, |x| Ok(x as i128)).unwrap_or_default()
 }
 
@@ -7775,7 +7775,7 @@ fn napisy_ze_slow(
 
 /// `sprawdz_napisy(...)`.
 #[allow(clippy::too_many_arguments)]
-pub fn sprawdz_napisy(
+pub(crate) fn sprawdz_napisy(
     napisy: &[Dane],
     fps: f64,
     ciecia: &[f64],
@@ -7936,7 +7936,7 @@ fn powody_push(powody: &mut Vec<String>, s: &str) {
 }
 
 /// `napisy_przelozone(napisy, teksty, **zasady)`.
-pub fn napisy_przelozone(napisy: &[Dane], teksty: &[String], zasady: &ZasadyNapisy) -> Result<Vec<Dane>, Blad> {
+pub(crate) fn napisy_przelozone(napisy: &[Dane], teksty: &[String], zasady: &ZasadyNapisy) -> Result<Vec<Dane>, Blad> {
     if napisy.len() != teksty.len() {
         return Err(blad_wartosc(format!(
             "przekładów {}, napisów {}: ma być tyle samo",
@@ -7983,7 +7983,7 @@ fn znajdz_z_granica(tekst: &str, wzor: &str) -> bool {
 }
 
 /// `bledy_glosariusza(zrodlo, cel, glosariusz)`.
-pub fn bledy_glosariusza(zrodlo: &[String], cel: &[String], glosariusz: &Dane) -> Vec<Dane> {
+pub(crate) fn bledy_glosariusza(zrodlo: &[String], cel: &[String], glosariusz: &Dane) -> Vec<Dane> {
     let mut out = Vec::new();
     let pary: Vec<(String, String)> = glosariusz
         .jako_dict()
@@ -8039,7 +8039,7 @@ pub fn cisze_cmd(src: &Path, ffmpeg: &str) -> Vec<String> {
 }
 
 /// `dociagnij(words, cisze)`.
-pub fn dociagnij(words: &[Dane], cisze: &[Dane]) -> Vec<Dane> {
+pub(crate) fn dociagnij(words: &[Dane], cisze: &[Dane]) -> Vec<Dane> {
     let mut cisze_f: Vec<(f64, f64)> = cisze
         .iter()
         .filter_map(|s| {
@@ -8093,7 +8093,7 @@ pub fn dociagnij(words: &[Dane], cisze: &[Dane]) -> Vec<Dane> {
 }
 
 /// `przerwa(words, k, dur)`.
-pub fn przerwa(words: &[Dane], k: i64, dur: f64) -> f64 {
+pub(crate) fn przerwa(words: &[Dane], k: i64, dur: f64) -> f64 {
     let a = if k >= 0 {
         slowo_wartosc(&words[k as usize], 1)
     } else {
@@ -8108,7 +8108,7 @@ pub fn przerwa(words: &[Dane], k: i64, dur: f64) -> f64 {
 }
 
 /// `krawedz_po(words, k, dur)`.
-pub fn krawedz_po(words: &[Dane], k: i64, dur: f64) -> (f64, bool) {
+pub(crate) fn krawedz_po(words: &[Dane], k: i64, dur: f64) -> (f64, bool) {
     let g = przerwa(words, k, dur);
     let w1 = slowo_wartosc(&words[k as usize], 1);
     if g < 2.0 * ZAPAS_MIN {
@@ -8119,7 +8119,7 @@ pub fn krawedz_po(words: &[Dane], k: i64, dur: f64) -> (f64, bool) {
 }
 
 /// `krawedz_przed(words, k, dur)`.
-pub fn krawedz_przed(words: &[Dane], k: i64, dur: f64) -> (f64, bool) {
+pub(crate) fn krawedz_przed(words: &[Dane], k: i64, dur: f64) -> (f64, bool) {
     let g = przerwa(words, k - 1, dur);
     let w0 = slowo_wartosc(&words[k as usize], 0);
     if g < 2.0 * ZAPAS_MIN {
@@ -8130,7 +8130,7 @@ pub fn krawedz_przed(words: &[Dane], k: i64, dur: f64) -> (f64, bool) {
 }
 
 /// `zakres_slow(words, i, j, dur)`.
-pub fn zakres_slow(words: &[Dane], i: i64, j: i64, dur: f64) -> (f64, f64, bool) {
+pub(crate) fn zakres_slow(words: &[Dane], i: i64, j: i64, dur: f64) -> (f64, f64, bool) {
     let (od, c1) = if i > 0 {
         krawedz_po(words, i - 1, dur)
     } else {
@@ -8145,7 +8145,7 @@ pub fn zakres_slow(words: &[Dane], i: i64, j: i64, dur: f64) -> (f64, f64, bool)
 }
 
 /// `zakres_ciszy(words, k, dur)`.
-pub fn zakres_ciszy(words: &[Dane], k: i64, dur: f64) -> (f64, f64) {
+pub(crate) fn zakres_ciszy(words: &[Dane], k: i64, dur: f64) -> (f64, f64) {
     let g = przerwa(words, k, dur);
     let zap = ZAPAS_MAX.min(ZAPAS_MIN.max(g / 4.0));
     let od = if k >= 0 {
@@ -8162,7 +8162,7 @@ pub fn zakres_ciszy(words: &[Dane], k: i64, dur: f64) -> (f64, f64) {
 }
 
 /// `frazy(words)`.
-pub fn frazy(words: &[Dane]) -> Vec<Vec<usize>> {
+pub(crate) fn frazy(words: &[Dane]) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = Vec::new();
     for (i, w) in words.iter().enumerate() {
         let nowa = match out.last() {
@@ -8183,11 +8183,11 @@ pub fn frazy(words: &[Dane]) -> Vec<Vec<usize>> {
 }
 
 /// `_slowo_norm(t)`.
-pub fn _slowo_norm(t: &str) -> String {
+pub(crate) fn _slowo_norm(t: &str) -> String {
     RE_NIE_WORD.replace_all(&t.to_lowercase(), "").into_owned()
 }
 
-pub fn znak_nazwy(t: &str) -> bool {
+pub(crate) fn znak_nazwy(t: &str) -> bool {
     let s = RE_NIE_WORD.replace_all(t, "").into_owned();
     if s.is_empty() {
         return false;
@@ -8198,7 +8198,7 @@ pub fn znak_nazwy(t: &str) -> bool {
 }
 
 /// `wtracenie_w_nazwie(words, i, j)`.
-pub fn wtracenie_w_nazwie(words: &[Dane], i: i64, j: i64) -> Option<String> {
+pub(crate) fn wtracenie_w_nazwie(words: &[Dane], i: i64, j: i64) -> Option<String> {
     for k in i..=j {
         if _slowo_norm(&slowo_tekst(&words[k as usize])).chars().count() > 2 {
             return None;
@@ -8236,7 +8236,7 @@ fn slowo_tekst_bezpieczne(words: &[Dane], k: i64) -> String {
 }
 
 /// `duble(words)`.
-pub fn duble(words: &[Dane]) -> Vec<(usize, usize, usize, String)> {
+pub(crate) fn duble(words: &[Dane]) -> Vec<(usize, usize, usize, String)> {
     let tresc = |f: &[usize]| -> Vec<usize> {
         f.iter()
             .copied()
@@ -8314,7 +8314,7 @@ pub fn duble(words: &[Dane]) -> Vec<(usize, usize, usize, String)> {
 }
 
 /// `audyt_zlaczy(words, segs, dur)`.
-pub fn audyt_zlaczy(words: &[Dane], segs: &[(f64, f64)], dur: f64) -> Vec<Dane> {
+pub(crate) fn audyt_zlaczy(words: &[Dane], segs: &[(f64, f64)], dur: f64) -> Vec<Dane> {
     let zostaje = |w: &Dane| -> bool {
         let sr = (slowo_wartosc(w, 0) + slowo_wartosc(w, 1)) / 2.0;
         segs.iter().any(|(a, b)| *a <= sr && sr < *b)
@@ -8417,7 +8417,7 @@ pub fn audyt_zlaczy(words: &[Dane], segs: &[(f64, f64)], dur: f64) -> Vec<Dane> 
 }
 
 /// `decyzja(words, dur, rodzaj, i, j, powod)`.
-pub fn decyzja(words: &[Dane], dur: f64, rodzaj: &str, i: i64, j: i64, powod: &str) -> Dane {
+pub(crate) fn decyzja(words: &[Dane], dur: f64, rodzaj: &str, i: i64, j: i64, powod: &str) -> Dane {
     let (od, do_, ciasno) = zakres_slow(words, i, j, dur);
     let tekst = words[i as usize..=j as usize]
         .iter()
@@ -8444,7 +8444,7 @@ pub fn decyzja(words: &[Dane], dur: f64, rodzaj: &str, i: i64, j: i64, powod: &s
 }
 
 /// `plan_decyzji(words, dur, cisza, dubel, wypelniacze)`.
-pub fn plan_decyzji(words: &[Dane], dur: f64, cisza: f64, dubel_wl: bool, wypelniacze: bool) -> Vec<Dane> {
+pub(crate) fn plan_decyzji(words: &[Dane], dur: f64, cisza: f64, dubel_wl: bool, wypelniacze: bool) -> Vec<Dane> {
     let mut out: Vec<Dane> = Vec::new();
     for k in -1..words.len() as i64 {
         let g = przerwa(words, k, dur);
@@ -8528,7 +8528,7 @@ pub fn plan_decyzji(words: &[Dane], dur: f64, cisza: f64, dubel_wl: bool, wypeln
 }
 
 /// `segmenty_ciec(dur, words, decyzje)`.
-pub fn segmenty_ciec(dur: f64, words: &[Dane], decyzje: &[Dane]) -> Vec<Vec<f64>> {
+pub(crate) fn segmenty_ciec(dur: f64, words: &[Dane], decyzje: &[Dane]) -> Vec<Vec<f64>> {
     let mut wyc: Vec<(f64, f64)> = decyzje
         .iter()
         .filter(|d| d.get("aktywna").is_none_or(Dane::prawda))
@@ -8569,7 +8569,7 @@ pub fn segmenty_ciec(dur: f64, words: &[Dane], decyzje: &[Dane]) -> Vec<Vec<f64>
 }
 
 /// `w_slowie(words, segs, dur)`.
-pub fn w_slowie(words: &[Dane], segs: &[Vec<f64>], dur: f64) -> Vec<Dane> {
+pub(crate) fn w_slowie(words: &[Dane], segs: &[Vec<f64>], dur: f64) -> Vec<Dane> {
     let mut out = Vec::new();
     for s in segs {
         let (a, b) = (s[0], s[1]);
@@ -8668,7 +8668,7 @@ pub fn speech_data(
 }
 
 /// `mowa_v2(data, cisze)`.
-pub fn mowa_v2(data: &Dane, cisze: &[Dane]) -> Dane {
+pub(crate) fn mowa_v2(data: &Dane, cisze: &[Dane]) -> Dane {
     let words = lista_albo_pusta(data.get("words"));
     let silences = lista_albo_pusta(data.get("silences"));
     let duration = data
@@ -8741,7 +8741,7 @@ pub fn proxy_command(src: &Path, out: &Path, ffmpeg: &str, sdr: &str) -> Vec<Str
 }
 
 /// `nazywo_etap(nazwa)`.
-pub fn nazywo_etap(nazwa: &str) -> Option<&'static str> {
+pub(crate) fn nazywo_etap(nazwa: &str) -> Option<&'static str> {
     let niz = nazwa.to_lowercase();
     if RE_NAZYWO_KONTROLA.is_match(nazwa) {
         return Some("kontrola");
@@ -8768,7 +8768,7 @@ pub fn nazywo_etap(nazwa: &str) -> Option<&'static str> {
 }
 
 /// `nazywo_katalog(ws, korzenie)`.
-pub fn nazywo_katalog(ws: &Path, korzenie: &[PathBuf]) -> Option<PathBuf> {
+pub(crate) fn nazywo_katalog(ws: &Path, korzenie: &[PathBuf]) -> Option<PathBuf> {
     let meta = fs::metadata(ws).ok()?;
     if !meta.is_dir() {
         return None;
@@ -8786,7 +8786,7 @@ pub fn nazywo_katalog(ws: &Path, korzenie: &[PathBuf]) -> Option<PathBuf> {
 
 /// Wpis katalogu roboczego dla `NaZywo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WpisNazywo {
+pub(crate) struct WpisNazywo {
     pub nazwa: String,
     pub sciezka: PathBuf,
     pub katalog: bool,
@@ -8795,7 +8795,7 @@ pub struct WpisNazywo {
 }
 
 /// `_nazywo_wpisy(d)`.
-pub fn _nazywo_wpisy(d: &Path) -> Vec<WpisNazywo> {
+pub(crate) fn _nazywo_wpisy(d: &Path) -> Vec<WpisNazywo> {
     let Ok(rd) = fs::read_dir(d) else {
         return Vec::new();
     };
@@ -8830,7 +8830,7 @@ pub fn _nazywo_wpisy(d: &Path) -> Vec<WpisNazywo> {
 }
 
 /// `_nazywo_film(out)`.
-pub fn _nazywo_film(out: &Path) -> (Option<PathBuf>, Vec<WpisNazywo>) {
+pub(crate) fn _nazywo_film(out: &Path) -> (Option<PathBuf>, Vec<WpisNazywo>) {
     let mut kolejka: Vec<(PathBuf, usize)> = vec![(out.to_path_buf(), 0)];
     let mut wpisy_wg: IndexMap<PathBuf, Vec<WpisNazywo>> = IndexMap::new();
     while let Some((d, gl)) = kolejka.pop() {
@@ -8897,7 +8897,7 @@ pub fn _nazywo_film(out: &Path) -> (Option<PathBuf>, Vec<WpisNazywo>) {
 }
 
 /// `_nazywo_plan(edl)`.
-pub fn _nazywo_plan(edl: &Dane) -> Dane {
+pub(crate) fn _nazywo_plan(edl: &Dane) -> Dane {
     let w = edl
         .get("wynik")
         .filter(|x| x.prawda())
@@ -8913,7 +8913,7 @@ pub fn _nazywo_plan(edl: &Dane) -> Dane {
 }
 
 /// Pusty wynik `NaZywo.stan` (brak katalogu filmu).
-pub fn nazywo_pusty() -> Dane {
+pub(crate) fn nazywo_pusty() -> Dane {
     Dane::slownik([
         ("katalog", Dane::Null),
         ("etapy", Dane::List(Vec::new())),
@@ -8926,12 +8926,12 @@ pub fn nazywo_pusty() -> Dane {
     ])
 }
 
-pub type PodpisNazywo = Vec<(String, bool, i64, i64)>;
-pub type WpisSkanu = (PodpisNazywo, Dane);
-pub type WpisEdl = (Vec<i64>, Option<Dane>);
+pub(crate) type PodpisNazywo = Vec<(String, bool, i64, i64)>;
+pub(crate) type WpisSkanu = (PodpisNazywo, Dane);
+pub(crate) type WpisEdl = (Vec<i64>, Option<Dane>);
 
 /// Podpis wpisów katalogu do pamięci `NaZywo` (jak `tuple(sorted(wpisy))`).
-pub fn nazywo_podpis(wpisy: &[WpisNazywo]) -> PodpisNazywo {
+pub(crate) fn nazywo_podpis(wpisy: &[WpisNazywo]) -> PodpisNazywo {
     let mut podpis: PodpisNazywo = wpisy
         .iter()
         .map(|w| (w.nazwa.clone(), w.katalog, w.mtime_ns, w.rozmiar))
@@ -8946,7 +8946,7 @@ pub fn nazywo_podpis(wpisy: &[WpisNazywo]) -> PodpisNazywo {
 }
 
 /// Wynik `NaZywo.stan` z gotowością liczona od zegara (`teraz`).
-pub fn nazywo_na_zywo(baza: &Dane, teraz: f64) -> Dane {
+pub(crate) fn nazywo_na_zywo(baza: &Dane, teraz: f64) -> Dane {
     let wideo: Vec<Dane> = baza
         .get("wideo")
         .and_then(Dane::as_lista)
@@ -8975,18 +8975,18 @@ pub fn nazywo_na_zywo(baza: &Dane, teraz: f64) -> Dane {
 
 /// Stan `NaZywo` w rdzeniu: skan katalogów i cache planu EDL.
 #[derive(Default, Debug)]
-pub struct NaZywoRdzen {
+pub(crate) struct NaZywoRdzen {
     pub skan: std::collections::HashMap<String, WpisSkanu>,
     pub edl: std::collections::HashMap<String, WpisEdl>,
 }
 
 impl NaZywoRdzen {
-    pub fn nowy() -> Self {
+    pub(crate) fn nowy() -> Self {
         NaZywoRdzen::default()
     }
 
     /// `_wczytaj_edl(p, klucz)`.
-    pub fn wczytaj_edl(&mut self, p: &Path, klucz: (i64, i64)) -> Option<Dane> {
+    pub(crate) fn wczytaj_edl(&mut self, p: &Path, klucz: (i64, i64)) -> Option<Dane> {
         let k = tekst_sciezki(p);
         if !p.is_file() {
             self.edl.remove(&k);
@@ -9011,7 +9011,7 @@ impl NaZywoRdzen {
     }
 
     /// `_zbuduj(katalog, wpisy)`.
-    pub fn zbuduj(&mut self, katalog: &Path, wpisy: &[WpisNazywo]) -> Dane {
+    pub(crate) fn zbuduj(&mut self, katalog: &Path, wpisy: &[WpisNazywo]) -> Dane {
         let mut posortowane: Vec<&WpisNazywo> = wpisy.iter().collect();
         posortowane.sort_by_key(|w| w.mtime_ns);
         let nazwa_kat = nazwa_sciezki(katalog);
@@ -9204,7 +9204,7 @@ mod winjob {
         fn CloseHandle(handle: isize) -> i32;
     }
 
-    pub fn przypnij(handle: usize) -> Option<usize> {
+    pub(crate) fn przypnij(handle: usize) -> Option<usize> {
         // SAFETY: wywołania WinAPI z poprawnymi typami i sprawdzanymi uchwytami.
         unsafe {
             let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
@@ -9227,14 +9227,14 @@ mod winjob {
         }
     }
 
-    pub fn zamknij(job: usize) {
+    pub(crate) fn zamknij(job: usize) {
         // SAFETY: zamykamy uchwyt zadania utworzony przez `przypnij`.
         unsafe {
             CloseHandle(job as isize);
         }
     }
 
-    pub fn zabij(job: usize) {
+    pub(crate) fn zabij(job: usize) {
         // SAFETY: kończymy procesy przypięte do zadania utworzonego przez `przypnij`.
         unsafe {
             TerminateJobObject(job as isize, 1);
@@ -9243,7 +9243,7 @@ mod winjob {
 }
 
 /// Przypina proces do zadania Windows (na innych systemach nic nie robi).
-pub fn przypnij_drzewo_handle(handle: usize) -> Option<usize> {
+pub(crate) fn przypnij_drzewo_handle(handle: usize) -> Option<usize> {
     #[cfg(windows)]
     {
         winjob::przypnij(handle)
@@ -9256,7 +9256,7 @@ pub fn przypnij_drzewo_handle(handle: usize) -> Option<usize> {
 }
 
 /// Zamyka uchwyt zadania Windows.
-pub fn zamknij_zadanie(handle: usize) {
+pub(crate) fn zamknij_zadanie(handle: usize) {
     #[cfg(windows)]
     {
         winjob::zamknij(handle);
@@ -9268,7 +9268,7 @@ pub fn zamknij_zadanie(handle: usize) {
 }
 
 /// Zabija całe drzewo procesu Windows.
-pub fn zabij_zadanie(handle: usize) {
+pub(crate) fn zabij_zadanie(handle: usize) {
     #[cfg(windows)]
     {
         winjob::zabij(handle);

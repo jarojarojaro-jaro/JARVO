@@ -550,7 +550,7 @@ impl Drop for TmpDir {
 }
 
 /// Uruchamia `jarvo skrypt napisy` z argumentami `argv` (bez nazwy skryptu).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

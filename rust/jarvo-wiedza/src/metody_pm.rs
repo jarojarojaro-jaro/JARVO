@@ -45,11 +45,11 @@ use jarvo_skarbiec::skarbiec::{
 };
 
 /// `STAN_KOMPILACJI` z `wiedza.py` (stała w `jarvo-skarbiec::skarbiec` nie jest publiczna).
-pub const STAN_KOMPILACJI: &str = "wiedza-kompilacja.json";
+pub(crate) const STAN_KOMPILACJI: &str = "wiedza-kompilacja.json";
 
 /// `BladPamieci` z `wiedza.py`: zapis pamięci odrzucony (`kod`, `opis`, `status` HTTP i `dane` dla panelu).
 #[derive(Debug, Clone)]
-pub struct BladPamieci {
+pub(crate) struct BladPamieci {
     pub kod: String,
     pub opis: String,
     pub status: i64,
@@ -57,7 +57,7 @@ pub struct BladPamieci {
 }
 
 impl BladPamieci {
-    pub fn nowy(kod: impl Into<String>, opis: impl Into<String>, status: i64, dane: Map<String, Value>) -> Self {
+    pub(crate) fn nowy(kod: impl Into<String>, opis: impl Into<String>, status: i64, dane: Map<String, Value>) -> Self {
         Self {
             kod: kod.into(),
             opis: opis.into(),
@@ -67,7 +67,7 @@ impl BladPamieci {
     }
 
     /// `BladPamieci.jako_json()` z oryginału: `{"blad": {"kod", "opis", **dane}}`.
-    pub fn jako_json(&self) -> Value {
+    pub(crate) fn jako_json(&self) -> Value {
         let mut blad = Map::new();
         blad.insert("kod".to_owned(), Value::String(self.kod.clone()));
         blad.insert("opis".to_owned(), Value::String(self.opis.clone()));
@@ -81,7 +81,7 @@ impl BladPamieci {
 
     /// Wynik `wywolaj` dla `BladPamieci`, zgodny z `panel.rs`: styk robi z tego
     /// `BladPamieci(kod, blad, status, **dane)`.
-    pub fn jako_wynik(&self) -> Value {
+    pub(crate) fn jako_wynik(&self) -> Value {
         let mut out = Map::new();
         out.insert("blad".to_owned(), Value::String(self.opis.clone()));
         out.insert("kod".to_owned(), Value::String(self.kod.clone()));
@@ -894,7 +894,7 @@ fn op_limity_pamieci_const() -> Value {
 // ------------------------------------------------------------------------------------------------ dyspozytor
 
 /// Wywołanie funkcji z `wiedza/wiedza.py` po nazwie (`op`) i obiekcie nazwanych parametrów (`args`).
-pub fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
+pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let operacja = op.strip_prefix("wiedza.").unwrap_or(op);
     let obj = obiekt(args)?;
     let z = |r: Result<Value, Blad>| r.map_err(BladPm::Zwykly);

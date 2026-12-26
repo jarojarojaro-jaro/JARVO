@@ -14,7 +14,7 @@ pub mod python;
 pub mod sciezki;
 pub mod urzadzenia;
 
-pub use decyzje::sciezki_latki;
+pub(crate) use decyzje::sciezki_latki;
 
 use std::cell::RefCell;
 use std::marker::PhantomData;
@@ -25,7 +25,7 @@ use jarvo_fundament::sciezka::tekst_sciezki;
 use serde_json::{Map, Value};
 
 /// Wywołanie zwrotne z Rusta do cienkiego styku Pythona: `[nazwa, lista_argumentów]` → goły JSON.
-pub type Zwrotny = Box<dyn FnMut(&str, Value) -> Result<Value, String>>;
+pub(crate) type Zwrotny = Box<dyn FnMut(&str, Value) -> Result<Value, String>>;
 
 thread_local! {
     static ZWROTNE: RefCell<Vec<Zwrotny>> = RefCell::new(Vec::new());
@@ -70,7 +70,7 @@ impl Drop for Ochrona {
 
 /// Woła cienki styk Pythona bieżącego wątku. Błąd wywołania albo brak kontekstu przerywa hak (panika
 /// wychwytywana na granicy C ABI, która zwraca wskaźnik NULL).
-pub fn wywolaj(nazwa: &str, argumenty: Value) -> Value {
+pub(crate) fn wywolaj(nazwa: &str, argumenty: Value) -> Value {
     if !argumenty.is_array() {
         std::panic::resume_unwind(Box::new(BladWywołania));
     }
@@ -98,7 +98,7 @@ fn surogaty(tekst: &str) -> Option<Vec<u8>> {
 }
 
 /// Odpowiedź blokująca `_blok` z Pythona.
-pub fn blok(tresc: &str) -> Value {
+pub(crate) fn blok(tresc: &str) -> Value {
     let mut mapa = Map::new();
     mapa.insert("action".to_owned(), Value::String("block".to_owned()));
     mapa.insert(

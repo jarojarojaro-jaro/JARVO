@@ -21,7 +21,7 @@ fn chunk(typ: &[u8; 4], dane: &[u8]) -> Vec<u8> {
 }
 
 /// Zapis PNG 8-bit RGB (`channels == 3`) albo RGBA (`channels == 4`) tak jak `PIL.Image.save(path)`.
-pub fn zapisz_pil(path: &Path, w: usize, h: usize, channels: usize, dane: &[u8]) -> Result<(), BladSkryptu> {
+pub(crate) fn zapisz_pil(path: &Path, w: usize, h: usize, channels: usize, dane: &[u8]) -> Result<(), BladSkryptu> {
     let bpp = channels;
     let stride = w * bpp;
     let mut surowe = Vec::with_capacity(h * (stride + 1));
@@ -221,7 +221,7 @@ fn kompresuj_zlib(_dane: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Odczyt PNG 8-bit (L, LA, RGB, RGBA, paleta) bez przeplotu; zwraca (szerokość, wysokość, kanały, dane).
-pub fn czytaj_png(path: &Path) -> Result<(usize, usize, usize, Vec<u8>), BladSkryptu> {
+pub(crate) fn czytaj_png(path: &Path) -> Result<(usize, usize, usize, Vec<u8>), BladSkryptu> {
     let blad = |s: &str| BladSkryptu::SystemExit(format!("nie mogę odczytać PNG {}: {s}", path.display()));
     let dane = std::fs::read(path).map_err(|e| BladSkryptu::from(jarvo_fundament::blad::Blad::systemu(e, path)))?;
     if dane.len() < 8 || &dane[..8] != b"\x89PNG\r\n\x1a\n" {

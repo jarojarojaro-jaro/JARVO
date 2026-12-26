@@ -18,9 +18,9 @@ pub const TEMATY: &str = "tematy";
 /// Najstarsze linie tematów, przeniesione dosłownie, gdy sekcja przekroczy limit.
 pub const DZIENNIKI: &str = "tematy/dziennik";
 /// Decyzje o tagach i licznik wpisów, w skarbcu (kopia i git razem z notatkami).
-pub const PLIK_TEMATOW: &str = ".tematy.json";
+pub(crate) const PLIK_TEMATOW: &str = ".tematy.json";
 /// Tyle rozmów o temacie bez żadnego wpisu oznacza, że temat stoi.
-pub const STOI_ROZMOW: i64 = 3;
+pub(crate) const STOI_ROZMOW: i64 = 3;
 const LICZNIK_DNI: f64 = 7.0;
 
 /// Stała sekcja tematu: klucz we wpisie modelu, nagłówek i limit linii (nadmiar idzie do Dziennika).
@@ -112,7 +112,7 @@ pub fn sekcja_modelu(nazwa: &str) -> &'static str {
 
 /// Zdania, które kod dopisuje do linii tematu, w języku właściciela.
 pub mod napisy {
-    pub const ZASTEPUJE: [&str; 2] = [" (zastępuje wpis z ", " (replaces the entry from "];
+    pub(crate) const ZASTEPUJE: [&str; 2] = [" (zastępuje wpis z ", " (replaces the entry from "];
 
     pub fn cytat(en: bool, c: &str) -> String {
         if en {

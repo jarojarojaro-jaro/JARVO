@@ -32,13 +32,13 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system;
 
 /// Wzór plików statycznych (obrazy, fonty, skrypty, media).
-pub const WZOR_STATYCZNE: &str = r"\.(?:js|mjs|css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp4|webm|mp3|map)$";
+pub(crate) const WZOR_STATYCZNE: &str = r"\.(?:js|mjs|css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp4|webm|mp3|map)$";
 /// Wzór adresów analityki i reklam.
-pub const WZOR_ANALITYKA: &str = r"google-analytics|googletagmanager|doubleclick|facebook\.(?:com|net)/tr|connect\.facebook|hotjar|clarity\.ms|sentry|segment\.(?:io|com)|mixpanel|analytics\.tiktok|px\.ads\.linkedin|bat\.bing|cookiebot|cookieyes|onetrust|pinterest\.com/(?:v3|user)|analytics\.twitter|ads-twitter|snapchat\.com|reddit\.com/rp|hs-analytics|track\.hubspot|plausible\.io|matomo|criteo|taboola";
+pub(crate) const WZOR_ANALITYKA: &str = r"google-analytics|googletagmanager|doubleclick|facebook\.(?:com|net)/tr|connect\.facebook|hotjar|clarity\.ms|sentry|segment\.(?:io|com)|mixpanel|analytics\.tiktok|px\.ads\.linkedin|bat\.bing|cookiebot|cookieyes|onetrust|pinterest\.com/(?:v3|user)|analytics\.twitter|ads-twitter|snapchat\.com|reddit\.com/rp|hs-analytics|track\.hubspot|plausible\.io|matomo|criteo|taboola";
 /// Wzór pikseli i telemetrii spoza listy.
-pub const WZOR_SLEDZENIE: &str = r"(?:^|[/_.-])(?:pixel|track|tracking|collect|beacon|telemetry)(?:[/_.-]|$)";
+pub(crate) const WZOR_SLEDZENIE: &str = r"(?:^|[/_.-])(?:pixel|track|tracking|collect|beacon|telemetry)(?:[/_.-]|$)";
 /// Nagłówki odpowiedzi do pobierania przyrostowego (kolejność jak w oryginale).
-pub const PRZYROST: [&str; 6] = [
+pub(crate) const PRZYROST: [&str; 6] = [
     "etag",
     "last-modified",
     "cache-control",
@@ -47,9 +47,9 @@ pub const PRZYROST: [&str; 6] = [
     "link",
 ];
 /// Poniżej tylu odpowiedzi schemat ostrzega o małej próbce.
-pub const MALO_PROBEK: usize = 20;
+pub(crate) const MALO_PROBEK: usize = 20;
 /// Nazwa grupy dla plików `.json` bez żądania HAR.
-pub const PLIKI_JSON: &str = "pliki JSON";
+pub(crate) const PLIKI_JSON: &str = "pliki JSON";
 
 static STATYCZNE_RE: LazyLock<Regex> = LazyLock::new(|| regex_ci(WZOR_STATYCZNE));
 static ANALITYKA_RE: LazyLock<Regex> = LazyLock::new(|| regex_ci(WZOR_ANALITYKA));
@@ -90,7 +90,7 @@ fn blad_strony(blad: profiles_strona::BladStrony) -> BladZrodla {
 }
 
 /// `strona.ladunki(html)` z natywnego sąsiada `profiles_strona`.
-pub fn ladunki_strony(html: &str) -> Vec<(String, Value)> {
+pub(crate) fn ladunki_strony(html: &str) -> Vec<(String, Value)> {
     profiles_strona::ladunki(html)
 }
 
@@ -439,7 +439,7 @@ fn base64_dekoduj(tekst: &str) -> Option<Vec<u8>> {
 // ------------------------------------------------------------------ HAR
 
 /// `json.loads(Path(plik).read_text(encoding="utf-8"))["log"]["entries"]`.
-pub fn wczytaj_har(plik: &Path) -> Result<Vec<Value>, BladZrodla> {
+pub(crate) fn wczytaj_har(plik: &Path) -> Result<Vec<Value>, BladZrodla> {
     let p = system::pathlib(plik.as_os_str());
     let tekst = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 10)?;
     let dokument = parsuj_json(&tekst)?;
@@ -456,7 +456,7 @@ pub fn wczytaj_har(plik: &Path) -> Result<Vec<Value>, BladZrodla> {
 }
 
 /// Treść odpowiedzi z HAR, z dekodowaniem base64 (zastępczo UTF-8 z błędami).
-pub fn tresc(content: &Value) -> Result<String, BladZrodla> {
+pub(crate) fn tresc(content: &Value) -> Result<String, BladZrodla> {
     let pusty = Value::String(String::new());
     let t = lub_pusty(get_opt(content, "text")?, &pusty);
     let t_tekst = match t {
@@ -474,7 +474,7 @@ pub fn tresc(content: &Value) -> Result<String, BladZrodla> {
 }
 
 /// Ciało żądania z HAR: JSON, parametry albo formularz.
-pub fn cialo_zadania(req: &Value) -> Result<Value, BladZrodla> {
+pub(crate) fn cialo_zadania(req: &Value) -> Result<Value, BladZrodla> {
     let puste = Value::Object(Map::new());
     let pusty_napis = Value::String(String::new());
     let pd = lub_pusty(get_opt(req, "postData")?, &puste);
@@ -525,7 +525,7 @@ pub fn cialo_zadania(req: &Value) -> Result<Value, BladZrodla> {
 }
 
 /// Host i ścieżka z identyfikatorami zamienionymi na `{id}`.
-pub fn szablon(url: &str) -> Result<String, BladZrodla> {
+pub(crate) fn szablon(url: &str) -> Result<String, BladZrodla> {
     let u = urlsplit(url);
     let czesci: Vec<String> = u
         .path
@@ -542,7 +542,7 @@ pub fn szablon(url: &str) -> Result<String, BladZrodla> {
 }
 
 /// Czy wpis HAR to żądanie z danymi (bez analityki, pikseli, statycznych plików i obrazów).
-pub fn czy_dane(e: &Value) -> Result<bool, BladZrodla> {
+pub(crate) fn czy_dane(e: &Value) -> Result<bool, BladZrodla> {
     let req = indeks(e, "request")?;
     let url_val = indeks(req, "url")?;
     let url = jako_napis(url_val)?;
@@ -572,7 +572,7 @@ pub fn czy_dane(e: &Value) -> Result<bool, BladZrodla> {
 }
 
 /// Krótki opis struktury wartości JSON.
-pub fn ksztalt(v: &Value, gl: i64) -> String {
+pub(crate) fn ksztalt(v: &Value, gl: i64) -> String {
     match v {
         Value::Object(mapa) => {
             if gl >= 2 {
@@ -598,7 +598,7 @@ pub fn ksztalt(v: &Value, gl: i64) -> String {
 }
 
 /// Nazwa typu wartości JSON po polsku.
-pub fn nazwa_typu(v: &Value) -> &'static str {
+pub(crate) fn nazwa_typu(v: &Value) -> &'static str {
     match v {
         Value::Null => "null",
         Value::Bool(_) => "logiczna",
@@ -610,7 +610,7 @@ pub fn nazwa_typu(v: &Value) -> &'static str {
 }
 
 /// Wpis HAR z żądaniem z danymi: metoda, parametry, ciało, kształt odpowiedzi, nagłówki przyrostowe.
-pub fn wpis(e: &Value) -> Result<Value, BladZrodla> {
+pub(crate) fn wpis(e: &Value) -> Result<Value, BladZrodla> {
     let req = indeks(e, "request")?;
     let res = indeks(e, "response")?;
     let puste = Value::Object(Map::new());
@@ -746,7 +746,7 @@ fn nazwa_zadania(w: &Value) -> Result<String, Blad> {
 }
 
 /// Parametr albo pole ciała żądania, którego wartość pojawiła się wcześniej w odpowiedzi innego żądania.
-pub fn zaleznosci(wpisy: &[Value]) -> Result<Value, BladZrodla> {
+pub(crate) fn zaleznosci(wpisy: &[Value]) -> Result<Value, BladZrodla> {
     let mut out = Vec::new();
     let mut wyslane: HashSet<String> = HashSet::new();
     for (i, w) in wpisy.iter().enumerate() {
@@ -796,7 +796,7 @@ pub fn zaleznosci(wpisy: &[Value]) -> Result<Value, BladZrodla> {
 }
 
 /// Pełna analiza nagrania HAR: dokumenty, żądania z danymi, zależności, odmowy.
-pub fn analiza_har(plik: &Path, opis: &str, strona: &dyn Strona) -> Result<Value, BladZrodla> {
+pub(crate) fn analiza_har(plik: &Path, opis: &str, strona: &dyn Strona) -> Result<Value, BladZrodla> {
     let wpisy_all = wczytaj_har(plik)?;
     let mut dokumenty = Vec::new();
     for e in &wpisy_all {
@@ -989,7 +989,7 @@ fn kolejnosc(dane: &[Value]) -> Result<Vec<String>, Blad> {
 }
 
 /// Różnice dwóch nagrań HAR: parametry, ciało, odpowiedź, nowe i zniknięte żądania, kolejność wywołań.
-pub fn roznice(plik_a: &Path, plik_b: &Path, strona: &dyn Strona) -> Result<Value, BladZrodla> {
+pub(crate) fn roznice(plik_a: &Path, plik_b: &Path, strona: &dyn Strona) -> Result<Value, BladZrodla> {
     let a = analiza_har(plik_a, &tekst_sciezki(plik_a), strona)?;
     let b = analiza_har(plik_b, &tekst_sciezki(plik_b), strona)?;
     let dane_a = tablica(indeks(&a, "dane")?)?;
@@ -1132,7 +1132,7 @@ fn dodaj_grupe(grupy: &mut Vec<(String, Vec<Value>)>, klucz: String, wartosc: Va
 }
 
 /// Odpowiedzi pogrupowane po żądaniu („GET host/ścieżka/{id}”); pliki `.json` to jedna grupa.
-pub fn dokumenty_json(
+pub(crate) fn dokumenty_json(
     zrodla: &[PathBuf],
     zadanie: Option<&str>,
     strona: &dyn Strona,
@@ -1312,7 +1312,7 @@ impl SchematStan<'_> {
 }
 
 /// Schemat sumy odpowiedzi JSON: typy, pola opcjonalne, null, niespójne typy, przykłady.
-pub fn schemat(dokumenty: &[Value], lowca: &dyn Lowca) -> Result<Value, BladZrodla> {
+pub(crate) fn schemat(dokumenty: &[Value], lowca: &dyn Lowca) -> Result<Value, BladZrodla> {
     let mut stan = SchematStan {
         lowca,
         typy: Vec::new(),
@@ -1412,7 +1412,7 @@ pub fn schemat(dokumenty: &[Value], lowca: &dyn Lowca) -> Result<Value, BladZrod
 }
 
 /// Jedna grupa = pełny schemat; kilka = lista żądań do wyboru.
-pub fn schemat_zrodel(
+pub(crate) fn schemat_zrodel(
     zrodla: &[PathBuf],
     zadanie: Option<&str>,
     lowca: &dyn Lowca,
@@ -1484,7 +1484,7 @@ fn milisekundy(czekaj: f64) -> Result<i64, Blad> {
 }
 
 /// Zależności nagrywania HAR: sąsiedzi z Pythona i wyjście tekstowe.
-pub struct Nagrywanie<'a> {
+pub(crate) struct Nagrywanie<'a> {
     pub lowca: &'a dyn Lowca,
     pub strona: &'a dyn Strona,
     pub wypisz: &'a dyn Wyjscie,
@@ -1750,7 +1750,7 @@ fn uruchom_strumien(
 }
 
 /// Nagranie ruchu strony do HAR przez Node i `har.cjs`; najpierw sprawdza `robots.txt`.
-pub fn nagraj(
+pub(crate) fn nagraj(
     url: &str,
     plik_wyjscia: &str,
     czekaj: f64,
@@ -1822,7 +1822,7 @@ fn bez_prywatnych(v: &Value) -> Value {
 }
 
 /// Wydruk analizy HAR dla człowieka.
-pub fn drukuj_har(a: &Value, wypisz: &dyn Wyjscie) -> Result<(), BladZrodla> {
+pub(crate) fn drukuj_har(a: &Value, wypisz: &dyn Wyjscie) -> Result<(), BladZrodla> {
     let dane = tablica(indeks(a, "dane")?)?;
     wypisz.linia(
         false,
@@ -1968,7 +1968,7 @@ pub fn drukuj_har(a: &Value, wypisz: &dyn Wyjscie) -> Result<(), BladZrodla> {
 }
 
 /// Wydruk różnic dwóch nagrań HAR.
-pub fn drukuj_roznice(r: &Value, wypisz: &dyn Wyjscie) -> Result<(), BladZrodla> {
+pub(crate) fn drukuj_roznice(r: &Value, wypisz: &dyn Wyjscie) -> Result<(), BladZrodla> {
     let pary = tablica(indeks(r, "pary")?)?;
     let tylko_a = tablica(indeks(r, "tylko_a")?)?;
     let tylko_b = tablica(indeks(r, "tylko_b")?)?;
@@ -2046,7 +2046,7 @@ fn object_entries(v: &Value) -> Result<&Map<String, Value>, Blad> {
 }
 
 /// Wydruk schematu odpowiedzi JSON.
-pub fn drukuj_schemat(s: &Value, wypisz: &dyn Wyjscie) -> Result<(), BladZrodla> {
+pub(crate) fn drukuj_schemat(s: &Value, wypisz: &dyn Wyjscie) -> Result<(), BladZrodla> {
     if let Some(zadania) = s.get("zadania") {
         for z in tablica(zadania)? {
             let ile = indeks(z, "odpowiedzi")?.as_i64().unwrap_or(0);
@@ -2125,7 +2125,7 @@ pub fn drukuj_schemat(s: &Value, wypisz: &dyn Wyjscie) -> Result<(), BladZrodla>
 // ------------------------------------------------------------------ CLI
 
 /// Pomoc główna CLI (`jarvo skrypt zrodlo --help`), z `{prog}` do podmiany.
-pub const POMOC_TOP: &str = r#"usage: {prog} [-h] {nagraj,har,roznice,schemat} ...
+pub(crate) const POMOC_TOP: &str = r#"usage: {prog} [-h] {nagraj,har,roznice,schemat} ...
 
 Rozpoznanie nowego publicznego źródła danych, zanim powstanie skrypt (skill `rozpoznanie-zrodla`, 0 tokenów).
 
@@ -2156,7 +2156,7 @@ options:
 "#;
 
 /// Pomoc podkomendy `nagraj`.
-pub const POMOC_NAGRAJ: &str = r#"usage: {prog} nagraj [-h] -o WYJSCIE [--czekaj CZEKAJ] [--przewin] url
+pub(crate) const POMOC_NAGRAJ: &str = r#"usage: {prog} nagraj [-h] -o WYJSCIE [--czekaj CZEKAJ] [--przewin] url
 
 positional arguments:
   url
@@ -2169,7 +2169,7 @@ options:
 "#;
 
 /// Pomoc podkomendy `har`.
-pub const POMOC_HAR: &str = r#"usage: {prog} har [-h] [--json] plik
+pub(crate) const POMOC_HAR: &str = r#"usage: {prog} har [-h] [--json] plik
 
 positional arguments:
   plik
@@ -2180,7 +2180,7 @@ options:
 "#;
 
 /// Pomoc podkomendy `roznice`.
-pub const POMOC_ROZNICE: &str = r#"usage: {prog} roznice [-h] [--json] a b
+pub(crate) const POMOC_ROZNICE: &str = r#"usage: {prog} roznice [-h] [--json] a b
 
 positional arguments:
   a
@@ -2192,7 +2192,7 @@ options:
 "#;
 
 /// Pomoc podkomendy `schemat`.
-pub const POMOC_SCHEMAT: &str = r#"usage: {prog} schemat [-h] [--zadanie ZADANIE] [--json] zrodla [zrodla ...]
+pub(crate) const POMOC_SCHEMAT: &str = r#"usage: {prog} schemat [-h] [--zadanie ZADANIE] [--json] zrodla [zrodla ...]
 
 positional arguments:
   zrodla

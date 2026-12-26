@@ -7,7 +7,7 @@ use jarvo_fundament::Blad;
 use jarvo_narzedzia::profiles_indexnow as rdzen;
 
 /// Uruchamia `jarvo skrypt indexnow` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut przerwanie = || -> Result<(), Blad> { Ok(()) };
     let mut op: rdzen::Siec<'_, '_, Blad> = rdzen::Siec::nowa(&mut przerwanie);
     match rdzen::main_z::<Blad>("jarvo skrypt indexnow", argv, &mut op) {

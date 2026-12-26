@@ -16,18 +16,18 @@ use jarvo_fundament::system;
 use jarvo_fundament::system::py_strip as strip_py;
 
 pub const BUDZET_HISTORII: i64 = 40_000;
-pub const BUDZET_POWROTU: i64 = 30_000;
-pub const WPIS_MAKS: i64 = 2000;
-pub const KROKI_WYNIKI: usize = 5;
-pub const WYNIK_ZNAKOW: usize = 500;
-pub const ZNACZNIK_TAK: &str = "[[czeka-na-tak]]";
-pub const NAGLOWEK: &str = "# Przejęcie rozmowy\n\nPrzejmujesz rozmowę, którą dotąd prowadził inny model. Nie masz jego \
+pub(crate) const BUDZET_POWROTU: i64 = 30_000;
+pub(crate) const WPIS_MAKS: i64 = 2000;
+pub(crate) const KROKI_WYNIKI: usize = 5;
+pub(crate) const WYNIK_ZNAKOW: usize = 500;
+pub(crate) const ZNACZNIK_TAK: &str = "[[czeka-na-tak]]";
+pub(crate) const NAGLOWEK: &str = "# Przejęcie rozmowy\n\nPrzejmujesz rozmowę, którą dotąd prowadził inny model. Nie masz jego \
 myśli ani wyników narzędzi: prawdą są pliki na dysku, więc sprawdź w nich stan, zanim coś zmienisz. Do właściciela \
 piszesz poleceniem `jarvo oddaj <<'EOF'` (tekst, potem linia `EOF`).";
-pub const WSTEP_POWROTU: &str = "Niżej tury tej rozmowy, które wykonał inny silnik, gdy Ciebie nie było. Nie masz \
+pub(crate) const WSTEP_POWROTU: &str = "Niżej tury tej rozmowy, które wykonał inny silnik, gdy Ciebie nie było. Nie masz \
 wyników jego narzędzi: prawdą są pliki na dysku.";
-pub const STRESZCZENIE_MAKS: i64 = 30_000;
-pub const KONCE_TURY: [(&str, &str); 2] = [
+pub(crate) const STRESZCZENIE_MAKS: i64 = 30_000;
+pub(crate) const KONCE_TURY: [(&str, &str); 2] = [
     ("zatrzymana", ", ZATRZYMANA przez właściciela przed końcem"),
     ("blad", ", PRZERWANA błędem przed końcem"),
 ];
@@ -197,7 +197,7 @@ fn parsuj_iso(tekst: &str) -> Option<(f64, bool)> {
 }
 
 /// Tekst dłuższy niż `maks` cięty w środku (początek i koniec zostają).
-pub fn utnij(tekst: &str, maks: i64) -> String {
+pub(crate) fn utnij(tekst: &str, maks: i64) -> String {
     let dlugosc = znakow(tekst) as i64;
     if dlugosc <= maks {
         return tekst.to_owned();
@@ -230,7 +230,7 @@ fn mapa(pary: Vec<(&str, Value)>) -> Map<String, Value> {
 }
 
 /// Wpis osi jako tekst: wiadomość właściciela, tekst asystenta, kroki po jednej linii (`→ bash: opis`).
-pub fn tekst_wpisu(w: Option<&Value>, maks: Option<i64>) -> String {
+pub(crate) fn tekst_wpisu(w: Option<&Value>, maks: Option<i64>) -> String {
     let t = match pobierz(w, "typ").and_then(Value::as_str) {
         Some("uzytkownik") => format!(
             "Właściciel ({}, {}):\n{}",
@@ -279,7 +279,7 @@ pub fn tekst_wpisu(w: Option<&Value>, maks: Option<i64>) -> String {
 
 /// Koniec historii od najnowszych wstecz do budżetu. Zawsze w całości: ostatnia wiadomość właściciela, trzy
 /// ostatnie teksty asystenta i otwarte [[czeka-na-tak]].
-pub fn historia(wpisy: &[Value], budzet: i64, wpis_maks: i64) -> String {
+pub(crate) fn historia(wpisy: &[Value], budzet: i64, wpis_maks: i64) -> String {
     use std::collections::{BTreeMap, BTreeSet};
     let wpisy: Vec<&Value> = wpisy
         .iter()
@@ -341,7 +341,7 @@ pub fn historia(wpisy: &[Value], budzet: i64, wpis_maks: i64) -> String {
 }
 
 /// Paczka w Markdown: nagłówek, zasady sesji, stan pracy, streszczenie kompresji, koniec historii, wyniki kroków.
-pub fn zloz(
+pub(crate) fn zloz(
     zasady: &str,
     stan: &str,
     streszczenie: &str,
@@ -375,7 +375,7 @@ pub fn zloz(
 }
 
 /// Treść plików z argumentów omp po `--append-system-prompt` (to samo, co dostaje omp).
-pub fn zasady_sesji(argumenty: &[String]) -> String {
+pub(crate) fn zasady_sesji(argumenty: &[String]) -> String {
     let mut teksty = Vec::new();
     for (i, a) in argumenty.iter().enumerate() {
         let sciezka = if a == "--append-system-prompt" && i + 1 < argumenty.len() {
@@ -401,7 +401,7 @@ pub fn zasady_sesji(argumenty: &[String]) -> String {
 }
 
 /// Pliki zasad, które omp wczytuje sam (bez argumentów): `~/.omp/agent/AGENTS.md` i `AGENTS.md` katalogu pracy.
-pub fn zasady_kontekstu(cwd: &Path, dom: Option<&Path>) -> Result<String, Blad> {
+pub(crate) fn zasady_kontekstu(cwd: &Path, dom: Option<&Path>) -> Result<String, Blad> {
     let dom = match dom {
         Some(d) => d.to_path_buf(),
         None => system::dom()?,
@@ -503,7 +503,7 @@ fn ostatni_wpis_kompakcji(plik: &Path) -> Option<Value> {
 }
 
 /// Pełne streszczenie ostatniej kompresji omp (pole `summary` wpisu `compaction`); oś niesie tylko krótkie.
-pub fn pelne_streszczenie(plik: Option<&Path>) -> String {
+pub(crate) fn pelne_streszczenie(plik: Option<&Path>) -> String {
     let Some(plik) = plik else {
         return String::new();
     };
@@ -568,7 +568,7 @@ pub fn przejecie<W: Sasiad>(swiat: &W, w: &W::Obiekt, budzet: i64) -> Result<Str
 }
 
 /// Czas wpisu (ISO, UTC) jako lokalny `DD.MM HH:MM`; nieczytelny zostaje, jak jest.
-pub fn czas_lokalny(iso: Option<&Value>) -> String {
+pub(crate) fn czas_lokalny(iso: Option<&Value>) -> String {
     let tekst = match iso {
         Some(Value::String(s)) => s.clone(),
         Some(v) if prawdziwa(v) => tekst_pythona(v),
@@ -591,7 +591,7 @@ fn koniec_tury(wynik: &str) -> &'static str {
 
 /// Blok `<tury-innego-silnika>` z wpisów obce.jsonl od indeksu `od`; ponad budżet z najstarszych tur zostaje sama
 /// odpowiedź. Bez nowych wpisów pusty tekst.
-pub fn blok_powrotny(obce: &[Value], od: i64, budzet: i64) -> String {
+pub(crate) fn blok_powrotny(obce: &[Value], od: i64, budzet: i64) -> String {
     let dlugosc = obce.len() as i64;
     let start = if od < 0 {
         (dlugosc + od).max(0) as usize

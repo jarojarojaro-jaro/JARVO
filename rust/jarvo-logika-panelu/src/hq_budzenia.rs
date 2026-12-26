@@ -21,7 +21,7 @@ use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_fundament::{sen_z_przerwaniem, sqlite};
 
-pub const ZDARZENIA: [(&str, &str, &str, &str, &str); 8] = [
+pub(crate) const ZDARZENIA: [(&str, &str, &str, &str, &str); 8] = [
     ("completed", "completed", "zakończona", "completed", "ok"),
     (
         "gave_up",
@@ -74,15 +74,15 @@ pub const ZDARZENIA: [(&str, &str, &str, &str, &str); 8] = [
     ),
 ];
 
-pub const WZOR: &str = r"^\[kanban\] Task (\S+) (.+?)\.\nTitle: (.*)\nAssignee: @(\S+)\nBoard: (\S+)";
-pub const WYNIK: &str = r"^Result: (.*)$";
-pub const UWAGI: &str = r"^Review feedback: (.*)$";
-pub const RUTYNA: &str = r"^\[Cron delivery: ([^\]\n]{1,200})\]\n?";
+pub(crate) const WZOR: &str = r"^\[kanban\] Task (\S+) (.+?)\.\nTitle: (.*)\nAssignee: @(\S+)\nBoard: (\S+)";
+pub(crate) const WYNIK: &str = r"^Result: (.*)$";
+pub(crate) const UWAGI: &str = r"^Review feedback: (.*)$";
+pub(crate) const RUTYNA: &str = r"^\[Cron delivery: ([^\]\n]{1,200})\]\n?";
 
 static WZOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?s){}", wzor_py(WZOR))).unwrap());
 static RUTYNA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(RUTYNA).unwrap());
 
-pub const STATUS_ZMIANA: (&str, (&str, &str), &str) = ("status changed", ("zmiana statusu", "info"), "status changed");
+pub(crate) const STATUS_ZMIANA: (&str, (&str, &str), &str) = ("status changed", ("zmiana statusu", "info"), "status changed");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Budzenie {
@@ -105,7 +105,7 @@ pub struct RaportRutyny {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ZdarzenieBudzenia {
+pub(crate) struct ZdarzenieBudzenia {
     pub kind: String,
     pub payload: Map<String, Value>,
 }
@@ -226,7 +226,7 @@ fn przytnij(tekst: &str, limit: Option<i64>) -> String {
     tekst.chars().take(brac as usize).collect()
 }
 
-pub fn pierwsza_linia(tekst: &str, limit: Option<i64>) -> String {
+pub(crate) fn pierwsza_linia(tekst: &str, limit: Option<i64>) -> String {
     let obcieta = system::py_strip(tekst);
     if obcieta.is_empty() {
         return przytnij(tekst, limit);
@@ -238,7 +238,7 @@ pub fn pierwsza_linia(tekst: &str, limit: Option<i64>) -> String {
     przytnij(pierwsza, limit)
 }
 
-pub fn formatuj_budzenie(
+pub(crate) fn formatuj_budzenie(
     task_id: &str,
     zdarzenia: &[ZdarzenieBudzenia],
     title: &str,
@@ -324,7 +324,7 @@ fn opoznienie_busy(numer: usize) -> u64 {
     OPOZNIENIA.get(numer).copied().unwrap_or(100)
 }
 
-pub fn ponawiaj<T>(
+pub(crate) fn ponawiaj<T>(
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
     mut proba: impl FnMut() -> Result<T, BladBudzenia>,
 ) -> Result<T, BladBudzenia> {
@@ -473,7 +473,7 @@ fn zadanie_z_bazy(
 }
 
 /// Czy plik bazy kanbana istnieje (jak `Path(kanban_db).is_file()`).
-pub fn baza_istnieje(kanban_db: &Path) -> bool {
+pub(crate) fn baza_istnieje(kanban_db: &Path) -> bool {
     system::pathlib(kanban_db.as_os_str()).is_file()
 }
 

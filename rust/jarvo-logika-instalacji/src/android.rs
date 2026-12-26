@@ -33,31 +33,31 @@ use jarvo_fundament::system;
 use jarvo_fundament::{limit_czasu, proces, sen_z_przerwaniem, sprawdz_przerwanie};
 
 /// Plik stanu telefonu w `<stan>`.
-pub const STAN: &str = "android.json";
+pub(crate) const STAN: &str = "android.json";
 /// Dziennik ustawień telefonu do przywrócenia (jarvo skrypt urzadzenie).
 pub const PRZYWROCENIA: &str = "android-przywroc.json";
 /// Klucz adb w katalogu konta.
-pub const KLUCZE_ADB: [&str; 2] = ["adbkey", "adbkey.pub"];
+pub(crate) const KLUCZE_ADB: [&str; 2] = ["adbkey", "adbkey.pub"];
 /// Telefony sparowane przez Wi-Fi (`adb pair`).
-pub const ZNANE_HOSTY: &str = "adb_known_hosts.pb";
+pub(crate) const ZNANE_HOSTY: &str = "adb_known_hosts.pb";
 /// Suma w dzienniku zmian hosta, zanim adb zapisze plik.
-pub const OCZEKUJE: &str = "oczekuje-na-adb";
+pub(crate) const OCZEKUJE: &str = "oczekuje-na-adb";
 /// Nazwa narzędzia platform-tools w manifeście.
-pub const PLATFORM_TOOLS: &str = "platform-tools";
+pub(crate) const PLATFORM_TOOLS: &str = "platform-tools";
 /// Nazwa narzędzia scrcpy w manifeście.
-pub const SCRCPY: &str = "scrcpy";
+pub(crate) const SCRCPY: &str = "scrcpy";
 /// Adres licencji Android SDK.
-pub const LICENCJA_URL: &str = "https://developer.android.com/studio/terms";
+pub(crate) const LICENCJA_URL: &str = "https://developer.android.com/studio/terms";
 /// Wzór adresu host:port (IPv6 w nawiasach).
-pub const ADRES_WZOR: &str = r"^(?:\[[0-9A-Fa-f:.%]+\]|[A-Za-z0-9][A-Za-z0-9.\-]*):\d{1,5}$";
+pub(crate) const ADRES_WZOR: &str = r"^(?:\[[0-9A-Fa-f:.%]+\]|[A-Za-z0-9][A-Za-z0-9.\-]*):\d{1,5}$";
 /// Wzór numeru urządzenia z `adb devices`.
-pub const SERIAL_WZOR: &str = r"^[A-Za-z0-9][A-Za-z0-9._:\-\[\]%]{0,127}$";
+pub(crate) const SERIAL_WZOR: &str = r"^[A-Za-z0-9][A-Za-z0-9._:\-\[\]%]{0,127}$";
 /// Wzór kodu parowania (6 cyfr).
-pub const KOD_WZOR: &str = r"^\d{6}$";
+pub(crate) const KOD_WZOR: &str = r"^\d{6}$";
 /// Domyślny czas jednego polecenia adb w sekundach.
-pub const CZAS_ADB: f64 = 60.0;
+pub(crate) const CZAS_ADB: f64 = 60.0;
 /// Stany urządzenia z `adb devices` po polsku.
-pub const STANY: [(&str, &str); 9] = [
+pub(crate) const STANY: [(&str, &str); 9] = [
     ("device", "gotowy"),
     ("unauthorized", "czeka na zgodę na telefonie"),
     ("offline", "nie odpowiada"),
@@ -69,7 +69,7 @@ pub const STANY: [(&str, &str); 9] = [
     ("bootloader", "bootloader"),
 ];
 /// Rady dla błędnych stanów urządzenia.
-pub const RADY: [(&str, &str); 3] = [
+pub(crate) const RADY: [(&str, &str); 3] = [
     (
         "unauthorized",
         "odblokuj telefon i zaakceptuj okno „Zezwolić na debugowanie USB?” (zaznacz „Zawsze zezwalaj z tego komputera”), potem jarvo android on jeszcze raz",
@@ -84,11 +84,11 @@ pub const RADY: [(&str, &str); 3] = [
     ),
 ];
 /// Instrukcja podłączenia telefonu.
-pub const JAK_PODLACZYC: &str = "Telefon: Ustawienia → Informacje o telefonie → 7 razy „Numer kompilacji” (opcje programisty), potem Opcje programisty → Debugowanie USB i kabel do tego komputera (Windows: przy niektórych telefonach sterownik USB producenta). Bez kabla (Android 11+): Debugowanie bezprzewodowe → Parowanie kodem i jarvo android on --paruj ADRES:PORT --kod KOD, potem --wifi ADRES:PORT z ekranu debugowania. Emulator z Android Studio adb widzi sam.";
+pub(crate) const JAK_PODLACZYC: &str = "Telefon: Ustawienia → Informacje o telefonie → 7 razy „Numer kompilacji” (opcje programisty), potem Opcje programisty → Debugowanie USB i kabel do tego komputera (Windows: przy niektórych telefonach sterownik USB producenta). Bez kabla (Android 11+): Debugowanie bezprzewodowe → Parowanie kodem i jarvo android on --paruj ADRES:PORT --kod KOD, potem --wifi ADRES:PORT z ekranu debugowania. Emulator z Android Studio adb widzi sam.";
 /// Opis podglądu w HQ.
-pub const PODGLAD_HQ: &str = "ekran telefonu pokazuje okno scrcpy: `jarvo android ekran`";
+pub(crate) const PODGLAD_HQ: &str = "ekran telefonu pokazuje okno scrcpy: `jarvo android ekran`";
 /// Co testy Twórcy aplikacji zmieniają na telefonie.
-pub const CO_ZMIENIAJA: &str = "Co testy Twórcy aplikacji robią na tym urządzeniu: instalują i uruchamiają testowaną aplikację, robią zrzuty ekranu i na chwilę zmieniają ustawienia (rozmiar czcionki i ekranu, tryb ciemny, tryb samolotowy z Wi-Fi i danymi tylko przy kablu USB, uprawnienia testowanej aplikacji, tryb demo paska stanu przy zrzutach do sklepów). Każdą wartość zapisują przed zmianą i przywracają po teście, także po błędzie; czego nie zdążą (telefon odłączony w trakcie), przywróci następne użycie albo jarvo android off. Danych aplikacji nie czyszczą na Twoim telefonie, tylko na emulatorze albo telefonie oznaczonym jako testowy (jarvo android on --telefon-testowy). Najlepiej podłącz telefon testowy, nie prywatny.";
+pub(crate) const CO_ZMIENIAJA: &str = "Co testy Twórcy aplikacji robią na tym urządzeniu: instalują i uruchamiają testowaną aplikację, robią zrzuty ekranu i na chwilę zmieniają ustawienia (rozmiar czcionki i ekranu, tryb ciemny, tryb samolotowy z Wi-Fi i danymi tylko przy kablu USB, uprawnienia testowanej aplikacji, tryb demo paska stanu przy zrzutach do sklepów). Każdą wartość zapisują przed zmianą i przywracają po teście, także po błędzie; czego nie zdążą (telefon odłączony w trakcie), przywróci następne użycie albo jarvo android off. Danych aplikacji nie czyszczą na Twoim telefonie, tylko na emulatorze albo telefonie oznaczonym jako testowy (jarvo android on --telefon-testowy). Najlepiej podłącz telefon testowy, nie prywatny.";
 
 const PATHSEP: &str = if cfg!(windows) { ";" } else { ":" };
 
@@ -133,7 +133,7 @@ pub enum WynikOkna {
 }
 
 /// Wywołanie bieżącej `uruchom_okno(argv, **kw)` (funkcja publiczna modułu, podmieniana w testach).
-pub fn uruchom_okno<S: Sasiad>(s: &mut S, argv: &[String], kw: &OknoKw) -> Result<WynikOkna, BladOkna<S::Blad>> {
+pub(crate) fn uruchom_okno<S: Sasiad>(s: &mut S, argv: &[String], kw: &OknoKw) -> Result<WynikOkna, BladOkna<S::Blad>> {
     s.uruchom_okno(argv, kw)
 }
 
@@ -514,18 +514,18 @@ impl Drop for Tymczasowy {
 }
 
 /// `time.strftime("%Y-%m-%dT%H:%M:%S")`.
-pub fn _teraz() -> String {
+pub(crate) fn _teraz() -> String {
     let teraz = crate::hermes::teraz();
     teraz.get(..19).unwrap_or(teraz.as_str()).to_owned()
 }
 
 /// `hashlib.sha256(Path(p).read_bytes()).hexdigest()`.
-pub fn _sha(p: &Path) -> Result<String, Blad> {
+pub(crate) fn _sha(p: &Path) -> Result<String, Blad> {
     plik_hex(p, &mut || Ok(()))
 }
 
 /// Wynik `jarvo doctor`: `{"nazwa", "stan", "opis", "rada"}`.
-pub fn _wynik(nazwa: &str, stan: &str, opis: &str, rada: &str) -> Value {
+pub(crate) fn _wynik(nazwa: &str, stan: &str, opis: &str, rada: &str) -> Value {
     let mut m = Map::new();
     m.insert("nazwa".to_owned(), Value::String(nazwa.to_owned()));
     m.insert("stan".to_owned(), Value::String(stan.to_owned()));
@@ -535,7 +535,7 @@ pub fn _wynik(nazwa: &str, stan: &str, opis: &str, rada: &str) -> Value {
 }
 
 /// `<stan>/android.json` jako słownik (brak albo błąd to `{}`).
-pub fn stan_androida(u: &Uklad) -> Value {
+pub(crate) fn stan_androida(u: &Uklad) -> Value {
     wczytaj_json(&zlacz(&u.stan, STAN))
 }
 
@@ -547,7 +547,7 @@ fn stan_map(u: &Uklad) -> Map<String, Value> {
 }
 
 /// Zapis `<stan>/android.json` atomowo, `ensure_ascii=False, indent=2, sort_keys=True`.
-pub fn zapisz_stan(u: &Uklad, dane: &Value) -> Result<(), Blad> {
+pub(crate) fn zapisz_stan(u: &Uklad, dane: &Value) -> Result<(), Blad> {
     let mut tekst = dumps(dane, false, true, Some(2));
     tekst.push('\n');
     przenosne::zapisz_atomowo(&zlacz(&u.stan, STAN), tekst.as_bytes(), None, 20)
@@ -627,7 +627,7 @@ pub fn katalog_adb() -> Option<PathBuf> {
 }
 
 /// HOME serwera adb Jarva na POSIX: `<stan>/adb-dom`; Windows: None.
-pub fn dom_adb(u: &Uklad) -> Option<PathBuf> {
+pub(crate) fn dom_adb(u: &Uklad) -> Option<PathBuf> {
     if WINDOWS { None } else { Some(zlacz(&u.stan, "adb-dom")) }
 }
 
@@ -651,7 +651,7 @@ pub fn klucz_wlasciciela<S: Sasiad>(s: &mut S) -> Result<Option<PathBuf>, S::Bla
 }
 
 /// Czy ścieżka leży w korzeniu instalacji (`os.path.abspath` i `normcase`).
-pub fn _w_korzeniu(p: &Path, u: &Uklad) -> Result<bool, Blad> {
+pub(crate) fn _w_korzeniu(p: &Path, u: &Uklad) -> Result<bool, Blad> {
     let a = system::abspath(p.as_os_str()).map_err(Blad::bez_sciezki)?;
     let b = system::abspath(u.root.as_os_str()).map_err(Blad::bez_sciezki)?;
     let a = system::normcase(a.as_os_str());
@@ -672,7 +672,7 @@ pub fn _w_korzeniu(p: &Path, u: &Uklad) -> Result<bool, Blad> {
 }
 
 /// Pliki adb poza katalogiem Jarva, które polecenie adb może założyć albo zmienić, z wpisem w dzienniku PRZED zmianą.
-pub fn slady_przed<S: Sasiad>(s: &mut S, u: &Uklad, nazwy: &[String]) -> Result<Vec<(PathBuf, String)>, S::Blad> {
+pub(crate) fn slady_przed<S: Sasiad>(s: &mut S, u: &Uklad, nazwy: &[String]) -> Result<Vec<(PathBuf, String)>, S::Blad> {
     let Some(k) = s.katalog_klucza(u)? else {
         return Ok(Vec::new());
     };
@@ -723,7 +723,7 @@ pub fn slady_przed<S: Sasiad>(s: &mut S, u: &Uklad, nazwy: &[String]) -> Result<
 }
 
 /// Po poleceniu adb: wpis z prawdziwą sumą pliku, wpis OCZEKUJE bez pliku znika.
-pub fn slady_po<S: Sasiad>(s: &mut S, u: &Uklad, przed: &[(PathBuf, String)]) -> Result<Vec<PathBuf>, S::Blad> {
+pub(crate) fn slady_po<S: Sasiad>(s: &mut S, u: &Uklad, przed: &[(PathBuf, String)]) -> Result<Vec<PathBuf>, S::Blad> {
     if przed.is_empty() {
         return Ok(Vec::new());
     }
@@ -753,7 +753,7 @@ pub fn slady_po<S: Sasiad>(s: &mut S, u: &Uklad, przed: &[(PathBuf, String)]) ->
 }
 
 /// Wpisy OCZEKUJE z przerwanego `jarvo android on`: plik nowszy niż wpis dostaje sumę, reszta traci wpis.
-pub fn dokoncz_slady<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<(), S::Blad> {
+pub(crate) fn dokoncz_slady<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<(), S::Blad> {
     for w in s.wpisy(u)? {
         let Some(obj) = w.as_object() else { continue };
         if obj.get("rodzaj").and_then(Value::as_str) != Some("plik") {
@@ -792,7 +792,7 @@ pub fn dokoncz_slady<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<(), S::Blad> {
 }
 
 /// Otoczenie adb: ADB_MDNS=0, log serwera w `<logi>/adb.log`, HOME adb i klucz właściciela.
-pub fn env_adb<S: Sasiad>(
+pub(crate) fn env_adb<S: Sasiad>(
     s: &mut S,
     u: &Uklad,
     baza: Option<&[(String, String)]>,
@@ -841,7 +841,7 @@ pub fn env_adb<S: Sasiad>(
 }
 
 /// `<logi>/adb.log` (na Windows krótka nazwa 8.3, gdy ścieżka ma znaki spoza ASCII).
-pub fn plik_logu_adb<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<PathBuf, S::Blad> {
+pub(crate) fn plik_logu_adb<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<PathBuf, S::Blad> {
     let mut logi = u.logi.clone();
     if WINDOWS && !system::ascii(logi.as_os_str()) && logi.exists() {
         logi = s.krotka_sciezka(&logi)?;
@@ -850,7 +850,7 @@ pub fn plik_logu_adb<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<PathBuf, S::Blad
 }
 
 /// Katalog logu i HOME adb na POSIX.
-pub fn _katalogi_adb(u: &Uklad) -> Result<(), Blad> {
+pub(crate) fn _katalogi_adb(u: &Uklad) -> Result<(), Blad> {
     fs::create_dir_all(&u.logi).map_err(|e| Blad::systemu(e, &u.logi))?;
     if let Some(dom) = dom_adb(u) {
         fs::create_dir_all(&dom).map_err(|e| Blad::systemu(e, &dom))?;
@@ -947,7 +947,7 @@ fn wersja_z_tekstu(tekst: &str) -> Option<String> {
 }
 
 /// Wersja platform-tools z `adb version` bez uruchamiania serwera.
-pub fn wersja_adb<S: Sasiad>(
+pub(crate) fn wersja_adb<S: Sasiad>(
     s: &mut S,
     program: &str,
     env: &[(String, String)],
@@ -983,7 +983,7 @@ fn podziel_pierwszy(s: &str) -> Option<(String, String)> {
 }
 
 /// Wiersze `adb devices -l`: [{"serial", "stan", "model", "usb", "transport"}].
-pub fn urzadzenia(tekst: &str) -> Vec<Value> {
+pub(crate) fn urzadzenia(tekst: &str) -> Vec<Value> {
     let mut wynik = Vec::new();
     for linia in jarvo_fundament::tekst::linie(tekst) {
         let linia = system::py_strip(linia);
@@ -1047,7 +1047,7 @@ pub fn urzadzenia(tekst: &str) -> Vec<Value> {
 }
 
 /// (urządzenia, błąd): `adb devices -l`.
-pub fn lista_urzadzen<S: Sasiad>(
+pub(crate) fn lista_urzadzen<S: Sasiad>(
     s: &mut S,
     program: &str,
     env: &[(String, String)],
@@ -1073,7 +1073,7 @@ pub fn lista_urzadzen<S: Sasiad>(
 }
 
 /// (serial, powód): wskazany, jedyny gotowy albo poprzedni, gdy wciąż jest gotowy.
-pub fn wybierz(lista: &[Value], chce: Option<&str>, poprzedni: Option<&str>) -> Result<(Option<String>, String), Blad> {
+pub(crate) fn wybierz(lista: &[Value], chce: Option<&str>, poprzedni: Option<&str>) -> Result<(Option<String>, String), Blad> {
     let mut gotowe = Vec::new();
     let mut seriale = Vec::new();
     for d in lista {
@@ -1111,7 +1111,7 @@ pub fn wybierz(lista: &[Value], chce: Option<&str>, poprzedni: Option<&str>) -> 
 }
 
 /// Opis urządzenia do wydruku.
-pub fn _opis_urzadzenia(d: &Value) -> Result<String, Blad> {
+pub(crate) fn _opis_urzadzenia(d: &Value) -> Result<String, Blad> {
     let stan_val = pole_wartosc(d, "stan")?;
     let stan = match stan_val {
         Value::String(s) => STANY
@@ -1143,7 +1143,7 @@ pub fn _opis_urzadzenia(d: &Value) -> Result<String, Blad> {
 }
 
 /// Wersja Androida urządzenia z `getprop ro.build.version.release`.
-pub fn _android_wersja<S: Sasiad>(
+pub(crate) fn _android_wersja<S: Sasiad>(
     s: &mut S,
     program: &str,
     serial: &str,
@@ -1175,7 +1175,7 @@ pub fn _android_wersja<S: Sasiad>(
 }
 
 /// {numer urządzenia: opisy ustawień} z `<stan>/android-przywroc.json`.
-pub fn zalegle_przywrocenia<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<Vec<(String, Vec<String>)>, S::Blad> {
+pub(crate) fn zalegle_przywrocenia<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<Vec<(String, Vec<String>)>, S::Blad> {
     let dane = wczytaj_json(&zlacz(&u.stan, PRZYWROCENIA));
     let Some(mapa) = dane.as_object() else {
         return Ok(Vec::new());
@@ -1211,7 +1211,7 @@ pub fn zalegle_przywrocenia<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<Vec<(Stri
 }
 
 /// Przywraca zaległe ustawienia telefonów (serwer adb już działa); `widoczne` zawęża do gotowych.
-pub fn przywroc_zalegle<S: Sasiad>(
+pub(crate) fn przywroc_zalegle<S: Sasiad>(
     s: &mut S,
     u: &Uklad,
     program: &Path,
@@ -1260,7 +1260,7 @@ pub fn przywroc_zalegle<S: Sasiad>(
 }
 
 /// Kod 1 z komunikatem, gdy polecenie wywołał proces Jarva, a nie właściciel.
-pub fn _odmowa_floty<S: Sasiad>(s: &mut S, u: &Uklad, co: &str) -> Result<Option<i32>, S::Blad> {
+pub(crate) fn _odmowa_floty<S: Sasiad>(s: &mut S, u: &Uklad, co: &str) -> Result<Option<i32>, S::Blad> {
     let env = env_value(&s.env_os()?);
     let znak = srodowisko::proces_floty(&env, &u.dane).map_err(S::Blad::from)?;
     let Some(znak) = znak else {
@@ -1277,7 +1277,7 @@ pub fn _odmowa_floty<S: Sasiad>(s: &mut S, u: &Uklad, co: &str) -> Result<Option
 }
 
 /// Tekst licencji Android SDK Platform-Tools.
-pub fn tekst_licencji<S: Sasiad>(s: &mut S, app: Option<&Path>, u: Option<&Uklad>) -> Result<String, S::Blad> {
+pub(crate) fn tekst_licencji<S: Sasiad>(s: &mut S, app: Option<&Path>, u: Option<&Uklad>) -> Result<String, S::Blad> {
     let mb = match (app, u) {
         (Some(a), _) => s.rozmiar_mb(a, PLATFORM_TOOLS)?,
         (None, Some(u)) => {
@@ -1296,7 +1296,7 @@ pub fn tekst_licencji<S: Sasiad>(s: &mut S, app: Option<&Path>, u: Option<&Uklad
 }
 
 /// Zgoda właściciela na licencję SDK przed pierwszym pobraniem.
-pub fn zgoda_na_licencje<S: Sasiad>(s: &mut S, u: &Uklad, akceptuje_licencje: bool) -> Result<bool, S::Blad> {
+pub(crate) fn zgoda_na_licencje<S: Sasiad>(s: &mut S, u: &Uklad, akceptuje_licencje: bool) -> Result<bool, S::Blad> {
     let mut st = stan_map(u);
     if st.get("licencja_sdk").is_some_and(prawdziwa) {
         return Ok(true);
@@ -1350,7 +1350,7 @@ pub fn zgoda_na_licencje<S: Sasiad>(s: &mut S, u: &Uklad, akceptuje_licencje: bo
 }
 
 /// Komunikat i kod 1, gdy nie ma instalacji natywnej.
-pub fn _bez_instalacji<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<i32, S::Blad> {
+pub(crate) fn _bez_instalacji<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<i32, S::Blad> {
     wypisz(
         s,
         Wyjscie::Stderr,
@@ -1360,7 +1360,7 @@ pub fn _bez_instalacji<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<i32, S::Blad> 
 }
 
 /// Zapewnia adb: gotowy z instalacji, adb z systemu na Linux arm64 albo pobranie po zgodzie na licencję.
-pub fn _zapewnij_adb<S: Sasiad>(s: &mut S, u: &Uklad, akceptuje_licencje: bool) -> Result<Option<PathBuf>, S::Blad> {
+pub(crate) fn _zapewnij_adb<S: Sasiad>(s: &mut S, u: &Uklad, akceptuje_licencje: bool) -> Result<Option<PathBuf>, S::Blad> {
     if let Some(p) = s.adb(u)? {
         return Ok(Some(p));
     }
@@ -1930,7 +1930,7 @@ fn lista_z_value(v: Option<&Value>) -> Result<Vec<Value>, Blad> {
 }
 
 /// Stan telefonu testowego jako słownik.
-pub fn opis_stanu<S: Sasiad>(
+pub(crate) fn opis_stanu<S: Sasiad>(
     s: &mut S,
     u: &Uklad,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,

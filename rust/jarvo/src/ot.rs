@@ -7,7 +7,7 @@ mod panel;
 mod pomoc;
 
 use jarvo_fundament::wspolne::bez_prefixu_nt;
-pub use pomoc::przechwyc_ctrl_c;
+pub(crate) use pomoc::przechwyc_ctrl_c;
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -23,7 +23,7 @@ use serde_json::{Map, Value};
 
 /// Duże adaptery poleceń, których nie da się wykonać w tym module: instalacja, aktualizacja, odinstalowanie,
 /// nadzorca na pierwszym planie, Komputer, wiedza, Android i telefon. Implementacje dostarczają inne skrzynie.
-pub trait Moduly: 'static {
+pub(crate) trait Moduly: 'static {
     fn instaluj(
         &self,
         u: &Uklad,
@@ -54,7 +54,7 @@ pub trait Moduly: 'static {
 ///
 /// `app` to katalog kodu Jarva (jak `instalator.APP`) albo ścieżka natywnego programu `jarvo`; gdy jest plikiem,
 /// służy też jako program usługi i autostartu, inaczej używany jest bieżący plik wykonywalny.
-pub struct Otoczenie<M: Moduly> {
+pub(crate) struct Otoczenie<M: Moduly> {
     app: PathBuf,
     env: RefCell<HashMap<String, String>>,
     moduly: M,
@@ -71,7 +71,7 @@ impl<M: Moduly> fmt::Debug for Otoczenie<M> {
 
 impl<M: Moduly> Otoczenie<M> {
     /// Tworzy otoczenie z migawką bieżącego środowiska procesu i implementacją dużych adapterów.
-    pub fn nowe(app: PathBuf, moduly: M) -> Self {
+    pub(crate) fn nowe(app: PathBuf, moduly: M) -> Self {
         let mut env = HashMap::new();
         for (klucz, wartosc) in std::env::vars_os() {
             env.insert(
@@ -87,7 +87,7 @@ impl<M: Moduly> Otoczenie<M> {
     }
 
     /// Kopia bieżących zmiennych środowiska otoczenia (po `env_ustaw`).
-    pub fn zmienne(&self) -> HashMap<String, String> {
+    pub(crate) fn zmienne(&self) -> HashMap<String, String> {
         self.env.borrow().clone()
     }
 

@@ -33,7 +33,7 @@ pub const KLUCZ: &str = "local-ai";
 /// Domyślna nazwa dostawcy w wyborze modelu.
 pub const NAZWA: &str = "Local AI";
 /// Domyślny adres API (tunel xtx-tunel.service do llama-swap na jaroserverai).
-pub const ADRES: &str = "http://127.0.0.1:18080/v1";
+pub(crate) const ADRES: &str = "http://127.0.0.1:18080/v1";
 /// Domyślny czas połączenia z `<adres>/models` w sekundach.
 pub const CZAS_S: f64 = 3.0;
 /// Opcjonalny klucz serwera (panel): w .env, rozdany profilom jak inne klucze API.
@@ -407,7 +407,7 @@ pub fn wpis<I: Interfejs>(d: &Value, lista: Option<&Value>, i: &mut I) -> Result
 }
 
 /// Wpis `providers.local-ai` z ustawienia `d` i gotowej listy modeli.
-pub fn wpis_z_lista(d: &Value, lista: Value) -> Result<Value, Blad> {
+pub(crate) fn wpis_z_lista(d: &Value, lista: Value) -> Result<Value, Blad> {
     let adres = tekst_lub(pobierz(d, "adres")?, ADRES);
     let nazwa = tekst_lub(pobierz(d, "nazwa")?, NAZWA);
     let mut w = Map::new();

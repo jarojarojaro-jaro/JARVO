@@ -1292,7 +1292,7 @@ fn czy_blad_sqlite_bladu(e: &Blad) -> bool {
 
 /// Wywołanie operacji modułu. `op` to nazwa metody lub funkcji z `wiedza/wiedza.py`
 /// (dla `KlientWektorow` z prefiksem `klient.`), `args` to obiekt nazwanych parametrów.
-pub fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
+pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let mapa = mapa_argumentow(args)?;
     if let Some(metoda) = op.strip_prefix("klient.") {
         return klient_wywolaj(metoda, mapa);

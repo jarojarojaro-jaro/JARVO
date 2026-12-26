@@ -23,24 +23,24 @@ use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
 
 /// Maksymalna liczba linii bloku razem z nagłówkiem.
-pub const MAKS_LINII: usize = 12;
+pub(crate) const MAKS_LINII: usize = 12;
 /// Maksymalna długość tytułu zadania w znakach.
-pub const TYTUL_MAKS: usize = 80;
+pub(crate) const TYTUL_MAKS: usize = 80;
 /// Okno wpisów „w toku” w sekundach.
-pub const OKNO_S: i64 = 24 * 3600;
+pub(crate) const OKNO_S: i64 = 24 * 3600;
 /// Okno zajętości urządzenia w sekundach.
-pub const ZAJETY_S: f64 = 600.0;
+pub(crate) const ZAJETY_S: f64 = 600.0;
 /// Nagłówek bloku.
-pub const NAGLOWEK: &str = "Teraz we flocie (inne zadania; zajętego urządzenia nie dotykaj):";
+pub(crate) const NAGLOWEK: &str = "Teraz we flocie (inne zadania; zajętego urządzenia nie dotykaj):";
 /// Dopiski do zadań tego samego profilu z innego klucza.
-pub const TWOJE: [(&str, &str); 2] = [("sesja", "twoja inna rozmowa"), ("karta", "twoja karta")];
+pub(crate) const TWOJE: [(&str, &str); 2] = [("sesja", "twoja inna rozmowa"), ("karta", "twoja karta")];
 
 /// Nazwa operacji styku Pythona, który zwraca wiersze `zadania` z `os-floty.db`.
-pub const STYK_W_TOKU: &str = "flota_teraz_w_toku";
+pub(crate) const STYK_W_TOKU: &str = "flota_teraz_w_toku";
 
 /// Wartość kolumny SQLite przeniesiona przez styk Pythona.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub enum WartoscSql {
+pub(crate) enum WartoscSql {
     #[default]
     Null,
     Integer(i64),
@@ -51,7 +51,7 @@ pub enum WartoscSql {
 
 /// Wiersz tabeli `zadania` w kolejności kolumn zapytania.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Wiersz {
+pub(crate) struct Wiersz {
     pub id: WartoscSql,
     pub agent: WartoscSql,
     pub tytul: WartoscSql,
@@ -62,7 +62,7 @@ pub struct Wiersz {
 }
 
 /// Urządzenie z `telefon-zadania.json`: nazwa urządzenia, klucz zadania i czas ostatniego kroku.
-pub type Zajete = Vec<(String, (String, f64))>;
+pub(crate) type Zajete = Vec<(String, (String, f64))>;
 
 fn przepelnienie_czasu() -> Blad {
     // W tym worktree `jarvo_fundament::blad::Rodzaj` nie ma jeszcze `Przepelnienie` (OverflowError)
@@ -86,7 +86,7 @@ fn czas_poza_zakresem_platformy() -> Blad {
 }
 
 /// `_godz(ts)` z Pythona: `time.strftime("%H:%M", time.localtime(float(ts)))`.
-pub fn godz(ts: f64) -> Result<String, Blad> {
+pub(crate) fn godz(ts: f64) -> Result<String, Blad> {
     if ts.is_nan() {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Invalid value NaN (not a number)"));
     }
@@ -105,7 +105,7 @@ pub fn godz(ts: f64) -> Result<String, Blad> {
 }
 
 /// `_tytul(t)` z Pythona: zwija białe znaki, skraca do `TYTUL_MAKS` i dokleja wielokropek.
-pub fn tytul(t: &str) -> String {
+pub(crate) fn tytul(t: &str) -> String {
     let zlozony = system::py_split(t).collect::<Vec<_>>().join(" ");
     if zlozony.chars().count() <= TYTUL_MAKS {
         return zlozony;
@@ -210,7 +210,7 @@ fn float_sql(v: &WartoscSql) -> Result<f64, Blad> {
 }
 
 /// `zajete(telefony, wlasne, teraz)` z Pythona: urządzenia z krokiem innego zadania w ostatnich `ZAJETY_S` sekundach.
-pub fn zajete(telefony: &Path, wlasne: &HashSet<String>, teraz: f64) -> Result<Zajete, Blad> {
+pub(crate) fn zajete(telefony: &Path, wlasne: &HashSet<String>, teraz: f64) -> Result<Zajete, Blad> {
     let Ok(tekst) = przenosne::czytaj_tekst(telefony, Kodowanie::Utf8, 10) else {
         return Ok(Vec::new());
     };
@@ -407,7 +407,7 @@ fn w_zbiorze(v: &WartoscSql, zbior: &HashSet<String>) -> bool {
 /// `w_toku(baza, wlasne, teraz)` z Pythona: wpisy w toku i z pytaniem poza zadaniami o kluczach `wlasne`,
 /// od najstarszego startu. Wiersze czyta Python `sqlite3` przez styk `hermes("flota_teraz_w_toku", [baza, prog])`;
 /// Rust filtruje klucze własne i nakłada limit `MAKS_LINII`.
-pub fn w_toku(
+pub(crate) fn w_toku(
     baza: &Path,
     wlasne: &HashSet<String>,
     teraz: f64,
@@ -492,7 +492,7 @@ fn prefiks_klucza(v: &WartoscSql) -> String {
 }
 
 /// `blok(baza, telefony, profil, wlasne, teraz)` z Pythona: tekst bloku albo pusty napis.
-pub fn blok(
+pub(crate) fn blok(
     baza: &Path,
     telefony: &Path,
     profil: &str,
@@ -586,7 +586,7 @@ pub fn blok(
 
 /// Dwie linie o serwerze z obrazu panelu (`flota-teraz.json`), tylko gdy jest zajęty: kto go zajmuje, gdzie jest
 /// miejsce i że ciężka praca najpierw pyta. Wolny serwer, brak obrazu albo obraz starszy niż minuta nic nie dodaje.
-pub fn maszyna(obraz: &Path, wlasne: &HashSet<String>, teraz: f64) -> String {
+pub(crate) fn maszyna(obraz: &Path, wlasne: &HashSet<String>, teraz: f64) -> String {
     let Some(d) = std::fs::read(obraz)
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -709,7 +709,7 @@ fn stale_json() -> Value {
 /// Dyspozytor funkcji `wiedza/plugin/flota_teraz.py` po nazwie (`op` bez prefiksu, dopuszczalne `wiedza.`
 /// i `flota_teraz.`) i obiekcie nazwanych argumentów. Obsługuje `w_toku`, `zajete`, `blok`, `_godz`/`godz`,
 /// `_tytul`/`tytul` i `stale`.
-pub fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
+pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let bez_wiedzy = op.strip_prefix("wiedza.").unwrap_or(op);
     let operacja = bez_wiedzy.strip_prefix("flota_teraz.").unwrap_or(bez_wiedzy);
     let mapa = obiekt(args)?;

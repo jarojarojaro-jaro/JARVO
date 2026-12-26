@@ -41,10 +41,10 @@ use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
-pub const HOST_DOMYSLNY: &str = "seohost";
-pub const METADANE: [&str; 4] = ["/.git", "/.github/", "/.gitignore", "/.strona.json"];
-pub const ROZSZERZENIA_TEKSTU: [&str; 5] = [".html", ".js", ".json", ".txt", ".xml"];
-pub const KLUCZE: [(&str, &str); 9] = [
+pub(crate) const HOST_DOMYSLNY: &str = "seohost";
+pub(crate) const METADANE: [&str; 4] = ["/.git", "/.github/", "/.gitignore", "/.strona.json"];
+pub(crate) const ROZSZERZENIA_TEKSTU: [&str; 5] = [".html", ".js", ".json", ".txt", ".xml"];
+pub(crate) const KLUCZE: [(&str, &str); 9] = [
     ("domena", "str"),
     ("katalog_na_serwerze", "str"),
     ("zrodlo", "str"),
@@ -55,12 +55,12 @@ pub const KLUCZE: [(&str, &str); 9] = [
     ("zakazane_wzorce", "list"),
     ("wymagane_teksty", "dict"),
 ];
-pub const BEZPIECZNA_SCIEZKA_WZOR: &str = r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*";
-pub const DOMENA_WZOR: &str = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+";
-pub const KOPIA_WZOR: &str = r"\d{8}-\d{6}\.tar\.gz";
-pub const POKAZ_MAX: usize = 100;
-pub const KOD_WERYFIKACJI: i32 = 3;
-pub const SUMA: &str =
+pub(crate) const BEZPIECZNA_SCIEZKA_WZOR: &str = r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*";
+pub(crate) const DOMENA_WZOR: &str = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+";
+pub(crate) const KOPIA_WZOR: &str = r"\d{8}-\d{6}\.tar\.gz";
+pub(crate) const POKAZ_MAX: usize = 100;
+pub(crate) const KOD_WERYFIKACJI: i32 = 3;
+pub(crate) const SUMA: &str =
     r#"if command -v sha256sum >/dev/null 2>&1; then S="sha256sum --"; else S="shasum -a 256 --"; fi"#;
 
 static BEZPIECZNA_RE: LazyLock<Regex> =
@@ -157,7 +157,7 @@ fn wzorzec_re(wz: &str) -> String {
 /// korzeniu, `/` w środku albo `**` = dopasowanie do końcówki ścieżki od granicy katalogu, bez `/` = do nazwy na
 /// każdym poziomie, `/` na końcu = tylko katalog. Styl gitignore różni się jednym: `/` w środku kotwiczy w korzeniu.
 #[derive(Debug, Clone)]
-pub struct Wzorzec {
+pub(crate) struct Wzorzec {
     pub tekst: String,
     pub katalog: bool,
     pub pelna: bool,
@@ -167,7 +167,7 @@ pub struct Wzorzec {
 }
 
 impl Wzorzec {
-    pub fn nowy(tekst: &str, gitignore: bool) -> Result<Wzorzec, Blad> {
+    pub(crate) fn nowy(tekst: &str, gitignore: bool) -> Result<Wzorzec, Blad> {
         let katalog = tekst.ends_with('/');
         let p = tekst.trim_end_matches('/');
         let zakotwiczony = p.starts_with('/') || (gitignore && p.contains('/'));
@@ -210,7 +210,7 @@ impl Wzorzec {
         self.regex.is_match(cel)
     }
 
-    pub fn pasuje(&self, sciezka: &str) -> bool {
+    pub(crate) fn pasuje(&self, sciezka: &str) -> bool {
         let mut poczatek = 0usize;
         while let Some(i) = sciezka[poczatek..].find('/') {
             let koniec = poczatek + i;
@@ -234,7 +234,7 @@ static WZ_METADANE_STATIC: LazyLock<Vec<Wzorzec>> = LazyLock::new(|| {
         .collect()
 });
 
-pub fn wz_metadane() -> &'static [Wzorzec] {
+pub(crate) fn wz_metadane() -> &'static [Wzorzec] {
     WZ_METADANE_STATIC.as_slice()
 }
 
@@ -243,7 +243,7 @@ fn pasuje_metadane(sciezka: &str) -> bool {
 }
 
 /// Proste wzorce `.gitignore` (nazwy, `*`, ścieżki z `/`); komentarze, puste linie i negacje pomijane.
-pub fn wzorce_gitignore(tekst: &str) -> Result<Vec<Wzorzec>, Blad> {
+pub(crate) fn wzorce_gitignore(tekst: &str) -> Result<Vec<Wzorzec>, Blad> {
     let mut wynik = Vec::new();
     for linia in linie(tekst) {
         let linia = system::py_strip(linia);
@@ -470,7 +470,7 @@ impl Wyrazenie {
 // ---------------------------------------------------------------- konfiguracja strony
 
 #[derive(Debug, Clone)]
-pub struct Konfiguracja {
+pub(crate) struct Konfiguracja {
     pub domena: String,
     pub katalog_na_serwerze: String,
     pub zrodlo: String,
@@ -546,7 +546,7 @@ fn pole_wartosci<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a Va
 }
 
 impl Konfiguracja {
-    pub fn z_wartosci(v: &Value) -> Result<Konfiguracja, Blad> {
+    pub(crate) fn z_wartosci(v: &Value) -> Result<Konfiguracja, Blad> {
         let mapa = v
             .as_object()
             .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, ".strona.json: oczekiwany obiekt JSON"))?;
@@ -589,7 +589,7 @@ impl Konfiguracja {
     }
 }
 
-pub fn wczytaj_konfiguracje(tekst: &str) -> Result<Konfiguracja, Blad> {
+pub(crate) fn wczytaj_konfiguracje(tekst: &str) -> Result<Konfiguracja, Blad> {
     let k = match parsuj_json(tekst) {
         Ok(v) => v,
         Err(e) => return Err(odmowa(format!(".strona.json nie jest poprawnym JSON: {e}"))),
@@ -768,21 +768,21 @@ pub fn wczytaj_konfiguracje(tekst: &str) -> Result<Konfiguracja, Blad> {
 // ---------------------------------------------------------------- git
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Plik {
+pub(crate) struct Plik {
     pub sha256: String,
     pub rozmiar: i64,
     pub sha_git: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PlikDrzewa {
+pub(crate) struct PlikDrzewa {
     pub tryb: String,
     pub sha: String,
     pub rozmiar: i64,
 }
 
 #[derive(Debug, Clone)]
-pub struct Stan {
+pub(crate) struct Stan {
     pub repo: PathBuf,
     pub konf: Konfiguracja,
     pub rev: String,
@@ -887,12 +887,12 @@ fn uruchom_bez_limitu(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikGit {
+pub(crate) enum WynikGit {
     Tekst(String),
     Proces(WynikUruchomienia),
 }
 
-pub fn git(
+pub(crate) fn git(
     repo: &Path,
     args: &[String],
     wejscie: Option<&[u8]>,
@@ -976,13 +976,13 @@ fn rev_commit(repo: &Path, rev: &str, przerwanie: &mut dyn FnMut() -> io::Result
     Ok(system::py_strip(&tekst).to_owned())
 }
 
-pub fn odcisk_wersji(repo: &Path, rev: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
+pub(crate) fn odcisk_wersji(repo: &Path, rev: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
     let arg = format!("{rev}^{{tree}}");
     let out = git_tekst(repo, &["rev-parse", arg.as_str()], true, przerwanie)?;
     Ok(system::py_strip(&out).to_owned())
 }
 
-pub fn pliki_wersji(
+pub(crate) fn pliki_wersji(
     repo: &Path,
     rev: &str,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -1031,7 +1031,7 @@ pub fn pliki_wersji(
 }
 
 /// Zawartość obiektów git jednym procesem `git cat-file --batch` na całą serię.
-pub struct Bloby {
+pub(crate) struct Bloby {
     dziecko: Option<Child>,
     wejscie: Option<ChildStdin>,
     odbiornik: Option<mpsc::Receiver<io::Result<Vec<u8>>>>,
@@ -1047,7 +1047,7 @@ impl std::fmt::Debug for Bloby {
 }
 
 impl Bloby {
-    pub fn nowy(repo: &Path) -> Result<Bloby, Blad> {
+    pub(crate) fn nowy(repo: &Path) -> Result<Bloby, Blad> {
         let mut cmd = Command::new("git");
         cmd.arg("-C").arg(repo.as_os_str()).args(["cat-file", "--batch"]);
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -1146,7 +1146,7 @@ impl Bloby {
         Ok(dane)
     }
 
-    pub fn czytaj(&mut self, sha: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<u8>, Blad> {
+    pub(crate) fn czytaj(&mut self, sha: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<u8>, Blad> {
         let wejscie = self
             .wejscie
             .as_mut()
@@ -1176,7 +1176,7 @@ impl Bloby {
         Ok(dane)
     }
 
-    pub fn zamknij(&mut self, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+    pub(crate) fn zamknij(&mut self, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
         if self.zamkniete {
             return Ok(());
         }
@@ -1251,7 +1251,7 @@ struct WynikSprawdzenia {
 
 // ---------------------------------------------------------------- sprawdz (lokalnie)
 
-pub fn sprawdz(
+pub(crate) fn sprawdz(
     repo: &Path,
     rev: &str,
     czyste: bool,
@@ -1423,7 +1423,7 @@ fn ustaw_prawa(p: &Path, katalog: bool) -> Result<(), Blad> {
     }
 }
 
-pub fn eksportuj_pliki(
+pub(crate) fn eksportuj_pliki(
     repo: &Path,
     pliki: &[(String, Plik)],
     cel: &Path,
@@ -1467,7 +1467,7 @@ pub fn eksportuj_pliki(
     Ok(())
 }
 
-pub fn eksportuj(
+pub(crate) fn eksportuj(
     repo: &Path,
     stan: &Stan,
     cel: &Path,
@@ -1481,14 +1481,14 @@ pub fn eksportuj(
 /// Jedno połączenie OpenSSH (ControlMaster) na przebieg; jedna próba logowania, bez ponawiania. Polecenia przez
 /// gniazdo mają `ProxyCommand=false`, więc gdy połączenie główne padnie, ssh nie spróbuje zalogować się drugi raz.
 #[derive(Debug, Clone)]
-pub struct PolaczenieSSH {
+pub(crate) struct PolaczenieSSH {
     pub host: String,
     pub katalog: Option<PathBuf>,
     pub gniazdo: Option<PathBuf>,
 }
 
 impl PolaczenieSSH {
-    pub fn nowe(host: String) -> Self {
+    pub(crate) fn nowe(host: String) -> Self {
         PolaczenieSSH {
             host,
             katalog: None,
@@ -1689,7 +1689,7 @@ impl Polaczenie for PolaczenieSSH {
     }
 }
 
-pub fn wymagane_programy<P: Polaczenie + ?Sized>(pol: &P) -> Result<(), Blad> {
+pub(crate) fn wymagane_programy<P: Polaczenie + ?Sized>(pol: &P) -> Result<(), Blad> {
     let mut potrzebne = vec!["git".to_owned()];
     potrzebne.extend(pol.potrzebne()?);
     let brak: Vec<String> = potrzebne
@@ -1769,7 +1769,7 @@ fn shlex_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\"'\"'"))
 }
 
-pub fn lista_zdalna<P: Polaczenie + ?Sized>(
+pub(crate) fn lista_zdalna<P: Polaczenie + ?Sized>(
     pol: &mut P,
     katalog: &str,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -1830,7 +1830,7 @@ pub fn lista_zdalna<P: Polaczenie + ?Sized>(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Porownanie {
+pub(crate) struct Porownanie {
     pub dodane: Vec<String>,
     pub zmienione: Vec<String>,
     pub usuniete: Vec<String>,
@@ -1838,7 +1838,7 @@ pub struct Porownanie {
 }
 
 impl Porownanie {
-    pub fn do_wartosci(&self) -> Value {
+    pub(crate) fn do_wartosci(&self) -> Value {
         let mut mapa = Map::new();
         mapa.insert(
             "dodane".to_owned(),
@@ -1857,7 +1857,7 @@ impl Porownanie {
     }
 }
 
-pub fn porownaj(stan: &Stan, zdalne: &Map<String, Value>) -> Result<Porownanie, Blad> {
+pub(crate) fn porownaj(stan: &Stan, zdalne: &Map<String, Value>) -> Result<Porownanie, Blad> {
     let chronione: Vec<Wzorzec> = stan
         .konf
         .chronione
@@ -1893,7 +1893,7 @@ pub fn porownaj(stan: &Stan, zdalne: &Map<String, Value>) -> Result<Porownanie, 
 
 // ---------------------------------------------------------------- blokada floty i dziennik
 
-pub fn zajmij_blokade<E: Otoczenie>(
+pub(crate) fn zajmij_blokade<E: Otoczenie>(
     env: &E,
     czekaj: f64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -2360,7 +2360,7 @@ fn wdroz<P: Polaczenie + ?Sized, E: Otoczenie>(
     })
 }
 
-pub fn cmd_sprawdz(
+pub(crate) fn cmd_sprawdz(
     repo: &str,
     wersja: &str,
     info: &mut Vec<String>,
@@ -2371,7 +2371,7 @@ pub fn cmd_sprawdz(
     Ok(Value::Object(podsumowanie_map(&stan)))
 }
 
-pub fn cmd_plan<P: Polaczenie + ?Sized>(
+pub(crate) fn cmd_plan<P: Polaczenie + ?Sized>(
     repo: &str,
     wersja: &str,
     pol: &mut P,
@@ -2409,7 +2409,7 @@ pub fn cmd_plan<P: Polaczenie + ?Sized>(
 }
 
 #[allow(clippy::too_many_arguments)] // 8 argumentów: repo, wersja, odcisk, połączenie, czekaj, środowisko, komunikaty i przerwanie.
-pub fn cmd_wgraj<P: Polaczenie + ?Sized, E: Otoczenie>(
+pub(crate) fn cmd_wgraj<P: Polaczenie + ?Sized, E: Otoczenie>(
     repo: &str,
     wersja: &str,
     odcisk: &str,
@@ -2433,7 +2433,7 @@ pub fn cmd_wgraj<P: Polaczenie + ?Sized, E: Otoczenie>(
 }
 
 #[allow(clippy::too_many_arguments)] // 8 argumentów: repo, tag, odcisk, połączenie, czekaj, środowisko, komunikaty i przerwanie.
-pub fn cmd_cofnij<P: Polaczenie + ?Sized, E: Otoczenie>(
+pub(crate) fn cmd_cofnij<P: Polaczenie + ?Sized, E: Otoczenie>(
     repo: &str,
     do_tag: &str,
     odcisk: &str,
@@ -2497,7 +2497,7 @@ fn podziel_na_dwie(linia: &str) -> Option<(&str, &str)> {
     Some((pierwsza, reszta))
 }
 
-pub fn cmd_kopie<P: Polaczenie + ?Sized>(
+pub(crate) fn cmd_kopie<P: Polaczenie + ?Sized>(
     repo: &str,
     pol: &mut P,
     info: &mut Vec<String>,
@@ -2601,7 +2601,7 @@ fn kopiuj_drzewo(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
     Ok(())
 }
 
-pub fn cmd_z_buildu(
+pub(crate) fn cmd_z_buildu(
     repo: &str,
     build_arg: &str,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -2684,7 +2684,7 @@ fn utworz_dowiazanie(_link: &Path, _cel: &str) -> io::Result<()> {
     Err(io::Error::new(io::ErrorKind::Unsupported, "brak dowiązań"))
 }
 
-pub fn cmd_podglad<E: Otoczenie>(
+pub(crate) fn cmd_podglad<E: Otoczenie>(
     repo: &str,
     wersja: &str,
     robocze: bool,

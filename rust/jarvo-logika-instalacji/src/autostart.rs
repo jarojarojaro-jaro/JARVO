@@ -5,7 +5,7 @@
 //! Linux: jednostka `jarvo.service` w katalogu menedżera `systemd --user`.
 //! Logika bez Pythona; wiązanie PyO3 w `rust/jarvo-py/src/autostart.rs`.
 
-pub use crate::zmiany_hosta::{Log, Wykonaj};
+pub(crate) use crate::zmiany_hosta::{Log, Wykonaj};
 use crate::zmiany_hosta::{casefold, pole, pole_napis};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -27,33 +27,33 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_pythona;
 
 /// Znane systemy.
-pub const SYSTEMY: [&str; 3] = ["windows", "macos", "linux"];
+pub(crate) const SYSTEMY: [&str; 3] = ["windows", "macos", "linux"];
 /// Znacznik w opisie zadania i w nagłówku jednostki.
-pub const ZNACZNIK: &str = "[jarvo-autostart]";
+pub(crate) const ZNACZNIK: &str = "[jarvo-autostart]";
 /// Przestrzeń nazw schematu Harmonogramu zadań.
-pub const NS: &str = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+pub(crate) const NS: &str = "http://schemas.microsoft.com/windows/2004/02/mit/task";
 /// Opóźnienie wyzwalacza logowania.
-pub const OPOZNIENIE: &str = "PT15S";
+pub(crate) const OPOZNIENIE: &str = "PT15S";
 /// Powtarzanie wyzwalacza czasu.
-pub const CO_ILE: &str = "PT5M";
+pub(crate) const CO_ILE: &str = "PT5M";
 /// Stały początek cyklu.
-pub const POCZATEK_CYKLU: &str = "2026-01-01T00:00:00";
+pub(crate) const POCZATEK_CYKLU: &str = "2026-01-01T00:00:00";
 /// Etykieta LaunchAgenta.
-pub const ETYKIETA: &str = "pl.jarvo.nadzorca";
+pub(crate) const ETYKIETA: &str = "pl.jarvo.nadzorca";
 /// Nazwa jednostki systemd.
-pub const JEDNOSTKA: &str = "jarvo";
+pub(crate) const JEDNOSTKA: &str = "jarvo";
 /// Czas na zatrzymanie nadzorcy.
-pub const LIMIT_ZATRZYMANIA: i64 = 45;
+pub(crate) const LIMIT_ZATRZYMANIA: i64 = 45;
 /// Klucz HKCU Run.
-pub const KLUCZ_RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+pub(crate) const KLUCZ_RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Ścieżka launchctl.
-pub const LAUNCHCTL: &str = "/bin/launchctl";
+pub(crate) const LAUNCHCTL: &str = "/bin/launchctl";
 /// Przerwa między próbami bootstrap launchctl.
-pub const PRZERWA_LAUNCHCTL: f64 = 1.0;
+pub(crate) const PRZERWA_LAUNCHCTL: f64 = 1.0;
 /// Wynik SCHED_S_TASK_RUNNING w kolumnie Last Result.
-pub const WYNIK_DZIALA: &str = "267009";
+pub(crate) const WYNIK_DZIALA: &str = "267009";
 /// Domyślne wartości ustawień Harmonogramu (eksport ich nie zapisuje).
-pub const DOMYSLNE: [(&str, &str); 5] = [
+pub(crate) const DOMYSLNE: [(&str, &str); 5] = [
     ("MultipleInstancesPolicy", "IgnoreNew"),
     ("DisallowStartIfOnBatteries", "true"),
     ("StopIfGoingOnBatteries", "true"),
@@ -61,13 +61,13 @@ pub const DOMYSLNE: [(&str, &str); 5] = [
     ("Priority", "7"),
 ];
 /// Polskie nazwy wyzwalaczy w opisie stanu.
-pub const WYZWALACZE: [(&str, &str); 3] = [
+pub(crate) const WYZWALACZE: [(&str, &str); 3] = [
     ("LogonTrigger", "logowanie"),
     ("SessionStateChangeTrigger", "odblokowanie sesji"),
     ("TimeTrigger", "co 5 minut"),
 ];
 /// Katalogi XDG, od których zależy układ Jarva na Linuksie.
-pub const XDG: [(&str, &[&str]); 4] = [
+pub(crate) const XDG: [(&str, &[&str]); 4] = [
     ("XDG_DATA_HOME", &[".local", "share"]),
     ("XDG_STATE_HOME", &[".local", "state"]),
     ("XDG_CACHE_HOME", &[".cache"]),
@@ -133,7 +133,7 @@ fn napisy_z_value(v: Option<&Value>) -> Result<Vec<String>, Blad> {
 }
 
 /// Pierwszy niepusty wiersz wyjścia programu, do komunikatu (najwyżej 300 znaków).
-pub fn linia(tekst: &str) -> String {
+pub(crate) fn linia(tekst: &str) -> String {
     for w in linie_pythona(tekst) {
         let s = system::py_strip(w);
         if !s.is_empty() {
@@ -144,7 +144,7 @@ pub fn linia(tekst: &str) -> String {
 }
 
 /// `system_biezacy`: windows, macos albo linux.
-pub fn system_biezacy() -> Result<&'static str, Blad> {
+pub(crate) fn system_biezacy() -> Result<&'static str, Blad> {
     if WINDOWS {
         Ok("windows")
     } else if MACOS {
@@ -157,7 +157,7 @@ pub fn system_biezacy() -> Result<&'static str, Blad> {
 }
 
 /// `_system`: pusty albo None wybiera bieżący system; nieznany to ValueError.
-pub fn system_wybierz(system: Option<&str>) -> Result<String, Blad> {
+pub(crate) fn system_wybierz(system: Option<&str>) -> Result<String, Blad> {
     let s = match system {
         Some(s) if !s.is_empty() => s.to_owned(),
         _ => system_biezacy()?.to_owned(),
@@ -196,7 +196,7 @@ fn posix_pelna(sciezka: &str) -> bool {
 }
 
 /// `_argv`: argumenty jako napisy, pełna ścieżka programu, bez znaków nowej linii i NUL.
-pub fn sprawdz_argv(argv: &[String], system: &str) -> Result<Vec<String>, Blad> {
+pub(crate) fn sprawdz_argv(argv: &[String], system: &str) -> Result<Vec<String>, Blad> {
     if argv.is_empty() {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "autostart: puste polecenie"));
     }
@@ -237,13 +237,13 @@ pub fn sprawdz_argv(argv: &[String], system: &str) -> Result<Vec<String>, Blad> 
     Ok(argv.to_vec())
 }
 
-pub fn klucz_korzenia(p: &Path) -> Result<String, Blad> {
+pub(crate) fn klucz_korzenia(p: &Path) -> Result<String, Blad> {
     let abs = system::abspath(p.as_os_str()).map_err(Blad::bez_sciezki)?;
     let norm = system::normcase(abs.as_os_str());
     Ok(zmiany_hosta::tekst_z_os(&norm))
 }
 
-pub fn przyrostek(u: &Uklad, env: &HashMap<String, OsString>) -> Result<String, Blad> {
+pub(crate) fn przyrostek(u: &Uklad, env: &HashMap<String, OsString>) -> Result<String, Blad> {
     let bez = Bez {
         otoczenie: env,
         nazwa: "JARVO_ROOT",
@@ -273,7 +273,7 @@ fn sid_podobny(s: &str) -> bool {
             .all(|c| !c.is_empty() && c.chars().all(|z| z.is_ascii_digit()))
 }
 
-pub fn konto_w_nazwie(kto: &str) -> Result<String, Blad> {
+pub(crate) fn konto_w_nazwie(kto: &str) -> Result<String, Blad> {
     if sid_podobny(kto) {
         return Ok(kto.to_owned());
     }
@@ -301,22 +301,22 @@ pub fn konto_w_nazwie(kto: &str) -> Result<String, Blad> {
 }
 
 /// Windows: "Jarvo-<SID>" albo z przyrostkiem korzenia (JARVO_ROOT).
-pub fn nazwa_zadania(u: &Uklad, env: &HashMap<String, OsString>, kto: &str) -> Result<String, Blad> {
+pub(crate) fn nazwa_zadania(u: &Uklad, env: &HashMap<String, OsString>, kto: &str) -> Result<String, Blad> {
     Ok(format!("Jarvo-{}{}", konto_w_nazwie(kto)?, przyrostek(u, env)?))
 }
 
 /// macOS: etykieta LaunchAgenta.
-pub fn etykieta_agenta(u: &Uklad, env: &HashMap<String, OsString>) -> Result<String, Blad> {
+pub(crate) fn etykieta_agenta(u: &Uklad, env: &HashMap<String, OsString>) -> Result<String, Blad> {
     Ok(format!("{ETYKIETA}{}", przyrostek(u, env)?))
 }
 
 /// Linux: jednostka systemd --user.
-pub fn nazwa_jednostki(u: &Uklad, env: &HashMap<String, OsString>) -> Result<String, Blad> {
+pub(crate) fn nazwa_jednostki(u: &Uklad, env: &HashMap<String, OsString>) -> Result<String, Blad> {
     Ok(format!("{JEDNOSTKA}{}.service", przyrostek(u, env)?))
 }
 
 /// Środowisko LaunchAgenta i jednostki systemd z chwili instalacji.
-pub fn zmienne_uslugi(
+pub(crate) fn zmienne_uslugi(
     u: &Uklad,
     system: &str,
     env: &HashMap<String, OsString>,
@@ -349,7 +349,7 @@ fn nazwa_zmiennej_ok(nazwa: &str) -> bool {
 }
 
 /// `_zmienne`: walidacja zmiennych środowiska usługi.
-pub fn zmienne(zmienne: Option<&[(String, String)]>) -> Result<Vec<(String, String)>, Blad> {
+pub(crate) fn zmienne(zmienne: Option<&[(String, String)]>) -> Result<Vec<(String, String)>, Blad> {
     let mut wynik = Vec::new();
     if let Some(zmienne) = zmienne {
         for (nazwa, wartosc) in zmienne {
@@ -366,7 +366,7 @@ pub fn zmienne(zmienne: Option<&[(String, String)]>) -> Result<Vec<(String, Stri
 }
 
 /// Pusty stan autostartu.
-pub fn pusty_stan(system: &str, nazwa: &str, plik: Option<&Path>) -> Value {
+pub(crate) fn pusty_stan(system: &str, nazwa: &str, plik: Option<&Path>) -> Value {
     let mut m = Map::new();
     m.insert("system".to_owned(), Value::String(system.to_owned()));
     m.insert("mechanizm".to_owned(), Value::Null);
@@ -380,7 +380,7 @@ pub fn pusty_stan(system: &str, nazwa: &str, plik: Option<&Path>) -> Value {
 }
 
 /// Jeden wiersz dla `jarvo status`.
-pub fn opis(s: &Value) -> Result<String, Blad> {
+pub(crate) fn opis(s: &Value) -> Result<String, Blad> {
     let mechanizm = mapa_get(s, "mechanizm").filter(|v| prawdziwa(v)).map(wartosc_tekst);
     let blad = mapa_get(s, "blad").filter(|v| prawdziwa(v)).map(wartosc_tekst);
     let Some(mechanizm) = mechanizm else {
@@ -464,7 +464,7 @@ pub fn opis(s: &Value) -> Result<String, Blad> {
 }
 
 /// `_schtasks`: pełna ścieżka schtasks.exe (z SystemRoot albo C:\Windows).
-pub fn schtasks() -> String {
+pub(crate) fn schtasks() -> String {
     let root = std::env::var("SystemRoot")
         .ok()
         .filter(|s| !s.is_empty())
@@ -489,7 +489,7 @@ fn nt_join(a: &str, b: &str) -> String {
 #[cfg(windows)]
 mod win {
     use std::ffi::c_void;
-    pub type Handle = *mut c_void;
+    pub(crate) type Handle = *mut c_void;
     #[link(name = "kernel32")]
     // SAFETY: deklaracje funkcji systemowych z poprawnymi sygnaturami typów C.
     unsafe extern "system" {
@@ -507,7 +507,7 @@ mod win {
 }
 
 /// SID bieżącego użytkownika z tokenu procesu.
-pub fn sid() -> Result<String, Blad> {
+pub(crate) fn sid() -> Result<String, Blad> {
     #[cfg(windows)]
     {
         use std::ffi::c_void;
@@ -571,7 +571,7 @@ pub fn sid() -> Result<String, Blad> {
 }
 
 /// SID bieżącego użytkownika albo zapas DOMENA\użytkownik z otoczenia procesu.
-pub fn uzytkownik_windows() -> Result<String, Blad> {
+pub(crate) fn uzytkownik_windows() -> Result<String, Blad> {
     if WINDOWS {
         match sid() {
             Ok(sid) => return Ok(sid),
@@ -800,7 +800,7 @@ fn xml_tekst(argv: &[String], uzytkownik: &str, katalog: Option<&Path>, zapasowe
 }
 
 /// Definicja zadania Harmonogramu (XML w UTF-16 z BOM) i jej odcisk.
-pub fn xml_i_odcisk(
+pub(crate) fn xml_i_odcisk(
     argv: &[String],
     uzytkownik: &str,
     katalog: Option<&Path>,
@@ -1029,7 +1029,7 @@ fn pusty_xml() -> Value {
 }
 
 /// `_czytaj_xml`: najważniejsze pola z eksportu `schtasks /Query /XML`.
-pub fn czytaj_xml(tekst: &str) -> Value {
+pub(crate) fn czytaj_xml(tekst: &str) -> Value {
     let Ok(korzen) = parsuj_xml(tekst) else {
         return pusty_xml();
     };
@@ -1107,7 +1107,7 @@ fn csv_parsuj(tekst: &str) -> Vec<Vec<String>> {
 }
 
 /// `_zadanie`: ("jest", pola) / ("brak", None) / ("nieczytelne", powód) / ("blad", powód).
-pub fn zadanie<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, nazwa: &str) -> Result<(String, Option<Value>), E> {
+pub(crate) fn zadanie<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, nazwa: &str) -> Result<(String, Option<Value>), E> {
     let sch = schtasks();
     let (kod, wyj) = wykonaj(&[sch.clone(), "/Query".into(), "/TN".into(), nazwa.into(), "/XML".into()])?;
     if kod == 0 && wyj.contains("<Task") {
@@ -1130,7 +1130,7 @@ pub fn zadanie<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, nazwa: &str) -> Resu
 }
 
 /// `_dziala_windows`: czy zadanie jest uruchomione.
-pub fn dziala_windows<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, nazwa: &str) -> Result<Option<bool>, E> {
+pub(crate) fn dziala_windows<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, nazwa: &str) -> Result<Option<bool>, E> {
     let sch = schtasks();
     let (kod, wyj) = wykonaj(&[
         sch,
@@ -1155,12 +1155,12 @@ pub fn dziala_windows<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, nazwa: &str) 
     Ok(None)
 }
 
-pub fn run_nasz(wartosc: &str, u: &Uklad) -> bool {
+pub(crate) fn run_nasz(wartosc: &str, u: &Uklad) -> bool {
     let w = casefold(wartosc);
     w.contains(&casefold(&tekst(&u.program))) || w.contains(&casefold(&tekst(&u.root)))
 }
 
-pub fn usun_run<E: From<Blad>>(u: &Uklad, nazwa: &str, rejestr: &dyn Rejestr<E>) -> Result<bool, E> {
+pub(crate) fn usun_run<E: From<Blad>>(u: &Uklad, nazwa: &str, rejestr: &dyn Rejestr<E>) -> Result<bool, E> {
     let obecna = rejestr.czytaj(KLUCZ_RUN, nazwa)?;
     let Some((wartosc, _)) = obecna else {
         return Ok(false);
@@ -1174,7 +1174,7 @@ pub fn usun_run<E: From<Blad>>(u: &Uklad, nazwa: &str, rejestr: &dyn Rejestr<E>)
 
 /// Włącza autostart na Windows (Harmonogram, zapasowo wpis HKCU Run).
 #[allow(clippy::too_many_arguments)]
-pub fn windows_wlacz<E: From<Blad>>(
+pub(crate) fn windows_wlacz<E: From<Blad>>(
     u: &Uklad,
     argv: &[String],
     wykonaj: &mut Wykonaj<'_, E>,
@@ -1333,7 +1333,7 @@ pub fn windows_wlacz<E: From<Blad>>(
 
 /// Zapas gdy polityka blokuje Harmonogram: wpis HKCU Run.
 #[allow(clippy::too_many_arguments)]
-pub fn windows_run<E: From<Blad>>(
+pub(crate) fn windows_run<E: From<Blad>>(
     u: &Uklad,
     argv: &[String],
     nazwa: &str,
@@ -1383,7 +1383,7 @@ pub fn windows_run<E: From<Blad>>(
 }
 
 /// Wyłącza autostart na Windows.
-pub fn windows_wylacz<E: From<Blad>>(
+pub(crate) fn windows_wylacz<E: From<Blad>>(
     u: &Uklad,
     wykonaj: &mut Wykonaj<'_, E>,
     rejestr: Option<&dyn Rejestr<E>>,
@@ -1443,7 +1443,7 @@ pub fn windows_wylacz<E: From<Blad>>(
 }
 
 /// Stan autostartu na Windows.
-pub fn windows_stan<E: From<Blad>>(
+pub(crate) fn windows_stan<E: From<Blad>>(
     u: &Uklad,
     wykonaj: &mut Wykonaj<'_, E>,
     rejestr: Option<&dyn Rejestr<E>>,
@@ -1519,7 +1519,7 @@ pub fn windows_stan<E: From<Blad>>(
 }
 
 /// Cofnięcie wpisu autostartu Windows z dziennika.
-pub fn cofnij_windows<E: From<Blad>>(
+pub(crate) fn cofnij_windows<E: From<Blad>>(
     s: &Value,
     wykonaj: &mut Wykonaj<'_, E>,
     rejestr: Option<&dyn Rejestr<E>>,
@@ -1595,7 +1595,7 @@ pub fn uid() -> i64 {
 }
 
 /// `_plik_agenta`: `~/Library/LaunchAgents/<etykieta>.plist`.
-pub fn plik_agenta(dom: Option<&Path>, etykieta: &str) -> Result<PathBuf, Blad> {
+pub(crate) fn plik_agenta(dom: Option<&Path>, etykieta: &str) -> Result<PathBuf, Blad> {
     let dom = dom_sciezka(dom)?;
     Ok(zlacz_wiele(
         &dom,
@@ -1679,7 +1679,7 @@ fn plist_serializuj(v: &Value, poziom: usize, out: &mut String) -> Result<(), Bl
 }
 
 /// `plist_agenta`: LaunchAgent nadzorcy w formacie plist XML.
-pub fn plist_agenta(
+pub(crate) fn plist_agenta(
     argv: &[String],
     u: &Uklad,
     etykieta: &str,
@@ -1723,7 +1723,7 @@ fn spij(sekundy: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<
 }
 
 /// `_bootstrap`: launchctl bootstrap z ponawianiem i przerwą.
-pub fn bootstrap<E: From<Blad>>(
+pub(crate) fn bootstrap<E: From<Blad>>(
     wykonaj: &mut Wykonaj<'_, E>,
     domena: &str,
     plik: &Path,
@@ -1753,7 +1753,7 @@ pub fn bootstrap<E: From<Blad>>(
 }
 
 /// `_wylaczony_w_launchd`: czy usługa jest wyłączona w launchd.
-pub fn wylaczony_w_launchd<E: From<Blad>>(
+pub(crate) fn wylaczony_w_launchd<E: From<Blad>>(
     wykonaj: &mut Wykonaj<'_, E>,
     domena: &str,
     etykieta: &str,
@@ -1805,7 +1805,7 @@ fn plist_label(dane: &[u8]) -> Option<String> {
 
 /// Włącza autostart na macOS (LaunchAgent).
 #[allow(clippy::too_many_arguments)]
-pub fn macos_wlacz<E: From<Blad>>(
+pub(crate) fn macos_wlacz<E: From<Blad>>(
     u: &Uklad,
     argv: &[String],
     wykonaj: &mut Wykonaj<'_, E>,
@@ -1906,7 +1906,7 @@ pub fn macos_wlacz<E: From<Blad>>(
 }
 
 /// Wyłącza autostart na macOS.
-pub fn macos_wylacz<E: From<Blad>>(
+pub(crate) fn macos_wylacz<E: From<Blad>>(
     u: &Uklad,
     wykonaj: &mut Wykonaj<'_, E>,
     dom: Option<&Path>,
@@ -1938,7 +1938,7 @@ pub fn macos_wylacz<E: From<Blad>>(
 }
 
 /// Stan autostartu na macOS.
-pub fn macos_stan<E: From<Blad>>(
+pub(crate) fn macos_stan<E: From<Blad>>(
     u: &Uklad,
     wykonaj: &mut Wykonaj<'_, E>,
     dom: Option<&Path>,
@@ -1989,7 +1989,7 @@ pub fn macos_stan<E: From<Blad>>(
 }
 
 /// Cofnięcie LaunchAgenta z dziennika.
-pub fn cofnij_macos<E: From<Blad>>(s: &Value, wykonaj: &mut Wykonaj<'_, E>, uid: i64) -> Result<(String, String), E> {
+pub(crate) fn cofnij_macos<E: From<Blad>>(s: &Value, wykonaj: &mut Wykonaj<'_, E>, uid: i64) -> Result<(String, String), E> {
     let plik = sciezka_py(pole_napis(s, "sciezka").map_err(E::from)?);
     let etykieta = pole_napis(s, "etykieta").map_err(E::from)?;
     if !plik.is_file() {
@@ -2012,7 +2012,7 @@ pub fn cofnij_macos<E: From<Blad>>(s: &Value, wykonaj: &mut Wykonaj<'_, E>, uid:
 }
 
 /// `_systemctl`: pełna ścieżka systemctl.
-pub fn systemctl() -> String {
+pub(crate) fn systemctl() -> String {
     match system::ktory(std::ffi::OsStr::new("systemctl"), None) {
         Some(p) => p.to_string_lossy().into_owned(),
         None => "/usr/bin/systemctl".to_owned(),
@@ -2020,7 +2020,7 @@ pub fn systemctl() -> String {
 }
 
 /// `_loginctl`: pełna ścieżka loginctl.
-pub fn loginctl() -> String {
+pub(crate) fn loginctl() -> String {
     match system::ktory(std::ffi::OsStr::new("loginctl"), None) {
         Some(p) => p.to_string_lossy().into_owned(),
         None => "/usr/bin/loginctl".to_owned(),
@@ -2028,7 +2028,7 @@ pub fn loginctl() -> String {
 }
 
 /// `_menedzer`: środowisko menedżera usług użytkownika.
-pub fn menedzer<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>) -> Result<(Option<HashMap<String, String>>, String), E> {
+pub(crate) fn menedzer<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>) -> Result<(Option<HashMap<String, String>>, String), E> {
     let (kod, wyj) = wykonaj(&[systemctl(), "--user".into(), "show-environment".into()])?;
     if kod != 0 {
         return Ok((None, wyj));
@@ -2045,7 +2045,7 @@ pub fn menedzer<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>) -> Result<(Option<H
 }
 
 /// Ścieżka od korzenia: `X:\` albo `\` na Windows, `/` w innych systemach.
-pub fn czy_bezwzgledna(p: &str) -> bool {
+pub(crate) fn czy_bezwzgledna(p: &str) -> bool {
     if WINDOWS {
         let b = p.as_bytes();
         if b.first().is_some_and(|c| *c == b'\\' || *c == b'/') {
@@ -2058,7 +2058,7 @@ pub fn czy_bezwzgledna(p: &str) -> bool {
 }
 
 /// `_kandydaci_jednostek`: katalogi jednostek użytkownika do sprawdzenia.
-pub fn kandydaci_jednostek(
+pub(crate) fn kandydaci_jednostek(
     env: &HashMap<String, OsString>,
     dom: Option<&Path>,
     menedzer: Option<&HashMap<String, String>>,
@@ -2090,7 +2090,7 @@ pub fn kandydaci_jednostek(
 }
 
 /// `_katalog_jednostek`: katalog, w którym menedżer naprawdę szuka jednostki.
-pub fn katalog_jednostek<E: From<Blad>>(
+pub(crate) fn katalog_jednostek<E: From<Blad>>(
     wykonaj: &mut Wykonaj<'_, E>,
     env: &HashMap<String, OsString>,
     dom: Option<&Path>,
@@ -2133,7 +2133,7 @@ pub fn katalog_jednostek<E: From<Blad>>(
 }
 
 /// `_obca_jednostka`: dlaczego nie wolno zapisać jednostki (None: wolno).
-pub fn obca_jednostka<E: From<Blad>>(
+pub(crate) fn obca_jednostka<E: From<Blad>>(
     wykonaj: &mut Wykonaj<'_, E>,
     plik: &Path,
     nazwa: &str,
@@ -2188,14 +2188,14 @@ pub fn obca_jednostka<E: From<Blad>>(
 }
 
 /// `_slowo_systemd`: jedno słowo wiersza systemd w cudzysłowie.
-pub fn slowo_systemd(s: &str, dolar: bool) -> String {
+pub(crate) fn slowo_systemd(s: &str, dolar: bool) -> String {
     let s = s.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%");
     let s = if dolar { s.replace('$', "$$") } else { s };
     format!("\"{s}\"")
 }
 
 /// `jednostka_systemd`: treść jednostki systemd --user.
-pub fn jednostka_systemd(argv: &[String], u: &Uklad, zmienne: Option<&[(String, String)]>) -> Result<String, Blad> {
+pub(crate) fn jednostka_systemd(argv: &[String], u: &Uklad, zmienne: Option<&[(String, String)]>) -> Result<String, Blad> {
     let argv = sprawdz_argv(argv, "linux")?;
     let root = tekst(&u.root);
     if root != system::py_strip(&root) {
@@ -2249,7 +2249,7 @@ pub fn jednostka_systemd(argv: &[String], u: &Uklad, zmienne: Option<&[(String, 
 }
 
 /// `_bez_busa`: komunikat braku usług systemd użytkownika.
-pub fn bez_busa(wyj: &str) -> String {
+pub(crate) fn bez_busa(wyj: &str) -> String {
     format!(
         "Brak usług systemd użytkownika: `systemctl --user` nie odpowiada ({}). Tak bywa w WSL bez systemd, w \
          kontenerze, w sesji z su albo sudo i w systemie bez systemd. Zaloguj się zwykłą sesją (pulpit, konsola albo \
@@ -2260,7 +2260,7 @@ pub fn bez_busa(wyj: &str) -> String {
 
 /// Włącza autostart na Linuksie (jednostka systemd --user).
 #[allow(clippy::too_many_arguments)]
-pub fn linux_wlacz<E: From<Blad>>(
+pub(crate) fn linux_wlacz<E: From<Blad>>(
     u: &Uklad,
     argv: &[String],
     wykonaj: &mut Wykonaj<'_, E>,
@@ -2346,7 +2346,7 @@ pub fn linux_wlacz<E: From<Blad>>(
     Ok(Value::Object(wynik))
 }
 
-pub fn usun_jednostke<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, plik: &Path, nazwa: &str) -> Result<(), E> {
+pub(crate) fn usun_jednostke<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, plik: &Path, nazwa: &str) -> Result<(), E> {
     let _ = wykonaj(&[
         systemctl(),
         "--user".into(),
@@ -2364,7 +2364,7 @@ pub fn usun_jednostke<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, plik: &Path, 
 }
 
 /// Wyłącza autostart na Linuksie.
-pub fn linux_wylacz<E: From<Blad>>(
+pub(crate) fn linux_wylacz<E: From<Blad>>(
     u: &Uklad,
     wykonaj: &mut Wykonaj<'_, E>,
     dom: Option<&Path>,
@@ -2400,7 +2400,7 @@ pub fn linux_wylacz<E: From<Blad>>(
 }
 
 /// Stan autostartu na Linuksie.
-pub fn linux_stan<E: From<Blad>>(
+pub(crate) fn linux_stan<E: From<Blad>>(
     u: &Uklad,
     wykonaj: &mut Wykonaj<'_, E>,
     dom: Option<&Path>,
@@ -2469,7 +2469,7 @@ pub fn linux_stan<E: From<Blad>>(
 }
 
 /// Cofnięcie jednostki systemd z dziennika.
-pub fn cofnij_linux<E: From<Blad>>(s: &Value, wykonaj: &mut Wykonaj<'_, E>) -> Result<(String, String), E> {
+pub(crate) fn cofnij_linux<E: From<Blad>>(s: &Value, wykonaj: &mut Wykonaj<'_, E>) -> Result<(String, String), E> {
     let plik = sciezka_py(pole_napis(s, "sciezka").map_err(E::from)?);
     let nazwa = pole_napis(s, "jednostka").map_err(E::from)?;
     if !plik.is_file() {
@@ -2501,7 +2501,7 @@ fn uzytkownik_posix_fallback(env: &dyn Fn(&str) -> Option<String>) -> Result<Str
 }
 
 /// `_uzytkownik_posix`: nazwa bieżącego użytkownika POSIX (pwd, potem getpass.getuser z Pythona 3.13).
-pub fn uzytkownik_posix() -> Result<String, Blad> {
+pub(crate) fn uzytkownik_posix() -> Result<String, Blad> {
     #[cfg(unix)]
     {
         // SAFETY: getuid nie przyjmuje wskaźników i zawsze zwraca identyfikator.
@@ -2533,7 +2533,7 @@ pub fn uzytkownik_posix() -> Result<String, Blad> {
 }
 
 /// `_linger`: czy użytkownik ma włączony linger.
-pub fn linger<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, kto: &str) -> Result<Option<bool>, E> {
+pub(crate) fn linger<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, kto: &str) -> Result<Option<bool>, E> {
     let (kod, wyj) = wykonaj(&[
         loginctl(),
         "show-user".into(),
@@ -2550,7 +2550,7 @@ pub fn linger<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>, kto: &str) -> Result<
 
 /// Włącza autostart nadzorcy (wybór systemu, log komunikatów).
 #[allow(clippy::too_many_arguments)]
-pub fn wlacz<E: From<Blad>>(
+pub(crate) fn wlacz<E: From<Blad>>(
     u: &Uklad,
     argv: &[String],
     wykonaj: &mut Wykonaj<'_, E>,
@@ -2592,7 +2592,7 @@ pub fn wlacz<E: From<Blad>>(
 
 /// Wyłącza autostart nadzorcy.
 #[allow(clippy::too_many_arguments)]
-pub fn wylacz<E: From<Blad>>(
+pub(crate) fn wylacz<E: From<Blad>>(
     u: &Uklad,
     wykonaj: &mut Wykonaj<'_, E>,
     system: Option<&str>,
@@ -2658,7 +2658,7 @@ pub fn stan<E: From<Blad>>(
 }
 
 /// Cofnięcie jednego wpisu autostartu z dziennika.
-pub fn cofnij_wpis<E: From<Blad>>(
+pub(crate) fn cofnij_wpis<E: From<Blad>>(
     _u: &Uklad,
     wpis: &Value,
     wykonaj: &mut Wykonaj<'_, E>,

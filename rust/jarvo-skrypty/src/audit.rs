@@ -811,7 +811,7 @@ fn usun_stare_raporty(out: &Path) -> Result<(), Blad> {
 }
 
 /// Uruchamia `jarvo skrypt audit` z argumentami bez nazwy programu; kod 1, gdy któreś narzędzie nie oddało wyniku.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     utf8();
     if argv.is_empty() || argv[0] == "-h" || argv[0] == "--help" {
         wypisz_stderr("Użycie: jarvo skrypt audit <url> [outdir]\n");

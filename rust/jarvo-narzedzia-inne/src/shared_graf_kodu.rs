@@ -27,8 +27,8 @@ use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
-pub const VERSION: &str = "0.11.0";
-pub const SHA256: [(&str, &str); 2] = [
+pub(crate) const VERSION: &str = "0.11.0";
+pub(crate) const SHA256: [(&str, &str); 2] = [
     (
         "amd64",
         "1f9e8293eb2bc5c05cfa27a7e8fc033da6d729ffad525ccfcdaa3fd606306683",
@@ -38,9 +38,9 @@ pub const SHA256: [(&str, &str); 2] = [
         "d62eeb224d5ee3eba3070938ec62cf1033f10b041ec1c4b2fb67f7aef390cc7b",
     ),
 ];
-pub const URL: &str = "https://github.com/DeusData/codebase-memory-mcp/releases/download/v{v}/codebase-memory-mcp-linux-{a}-portable.tar.gz";
+pub(crate) const URL: &str = "https://github.com/DeusData/codebase-memory-mcp/releases/download/v{v}/codebase-memory-mcp-linux-{a}-portable.tar.gz";
 
-pub const OPIS: &str = r#"Mapa kodu (graf wywołań) dla dużego, istniejącego repo: kto woła funkcję, co się posypie po zmianie.
+pub(crate) const OPIS: &str = r#"Mapa kodu (graf wywołań) dla dużego, istniejącego repo: kto woła funkcję, co się posypie po zmianie.
 
     jarvo skrypt graf_kodu indeks <repo>                        # zbuduj albo odśwież mapę (na początku zadania i po większych zmianach)
     jarvo skrypt graf_kodu kto-wola <repo> <funkcja> [--glebokosc 2]   # wywołujący (skąd się tu trafia)
@@ -71,7 +71,7 @@ const WYBOR_PODPOLECEN: &str = "{indeks,kto-wola,co-wola,szukaj,architektura,wpl
 
 /// Wynik `subprocess.CompletedProcess` z `run`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WynikProcesu {
+pub(crate) struct WynikProcesu {
     pub args: Vec<String>,
     pub returncode: i32,
     pub stdout: String,
@@ -91,7 +91,7 @@ fn ustaw_parę(pary: &mut Vec<(String, String)>, klucz: &str, wartosc: String) {
 }
 
 /// Katalog narzędzia na trwałym dysku floty (przeżywa aktualizacje obrazu).
-pub fn home(env: &[(String, String)]) -> Result<PathBuf, Blad> {
+pub(crate) fn home(env: &[(String, String)]) -> Result<PathBuf, Blad> {
     if let Some(wartosc) = zmienna(env, "JARVO_GRAF_KODU").filter(|w| !w.is_empty()) {
         return Ok(system::pathlib(OsStr::new(wartosc)));
     }
@@ -128,7 +128,7 @@ fn arch_z_maszyny(platforma: &str, maszyna: &str) -> Result<String, Blad> {
 }
 
 /// Architektura wydania silnika: `amd64` albo `arm64`.
-pub fn arch() -> Result<String, Blad> {
+pub(crate) fn arch() -> Result<String, Blad> {
     arch_z_maszyny(system::SYS_PLATFORM, &system::maszyna())
 }
 
@@ -145,7 +145,7 @@ fn env_pary(env: &[(String, String)]) -> Result<Vec<(String, String)>, Blad> {
 }
 
 /// Środowisko silnika z własnym HOME i katalogiem cache w katalogu narzędzia.
-pub fn env(env: &[(String, String)]) -> Result<Value, Blad> {
+pub(crate) fn env(env: &[(String, String)]) -> Result<Value, Blad> {
     let pary = env_pary(env)?;
     let mut mapa = Map::new();
     for (klucz, wartosc) in pary {
@@ -290,11 +290,11 @@ fn pobierz_z_przerwaniem<E: From<Blad>>(
 }
 
 /// Program w przypiętej wersji, pobierany raz i sprawdzany sumą SHA-256.
-pub fn binary(env: &[(String, String)]) -> Result<PathBuf, Blad> {
+pub(crate) fn binary(env: &[(String, String)]) -> Result<PathBuf, Blad> {
     binary_z_przerwaniem(env, &mut || Ok(()))
 }
 
-pub fn binary_z_przerwaniem<E: From<Blad>>(
+pub(crate) fn binary_z_przerwaniem<E: From<Blad>>(
     env: &[(String, String)],
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<PathBuf, E> {
@@ -396,11 +396,11 @@ fn instaluj_archiwum<E: From<Blad>>(
 }
 
 /// Wywołanie silnika z przechwyconym wyjściem, limitem 1800 s i przerwaniem sygnałem.
-pub fn run(env: &[(String, String)], args: &[String], quiet: bool) -> Result<WynikProcesu, Blad> {
+pub(crate) fn run(env: &[(String, String)], args: &[String], quiet: bool) -> Result<WynikProcesu, Blad> {
     run_z_przerwaniem(env, args, quiet, &mut || Ok(()))
 }
 
-pub fn run_z_przerwaniem<E: From<Blad>>(
+pub(crate) fn run_z_przerwaniem<E: From<Blad>>(
     env: &[(String, String)],
     args: &[String],
     quiet: bool,
@@ -470,11 +470,11 @@ fn znajdz_projekt(out: &str, repo: &Path) -> Option<String> {
 }
 
 /// Nazwa projektu w mapie dla katalogu repo albo None, gdy jeszcze nie zindeksowany.
-pub fn project(env: &[(String, String)], repo: &Path) -> Result<Option<String>, Blad> {
+pub(crate) fn project(env: &[(String, String)], repo: &Path) -> Result<Option<String>, Blad> {
     project_z_przerwaniem(env, repo, &mut || Ok(()))
 }
 
-pub fn project_z_przerwaniem<E: From<Blad>>(
+pub(crate) fn project_z_przerwaniem<E: From<Blad>>(
     env: &[(String, String)],
     repo: &Path,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
@@ -483,11 +483,11 @@ pub fn project_z_przerwaniem<E: From<Blad>>(
     Ok(znajdz_projekt(&wynik.stdout, repo))
 }
 
-pub fn ensure(env: &[(String, String)], repo: &Path, refresh: bool) -> Result<String, Blad> {
+pub(crate) fn ensure(env: &[(String, String)], repo: &Path, refresh: bool) -> Result<String, Blad> {
     ensure_z_przerwaniem(env, repo, refresh, &mut || Ok(()))
 }
 
-pub fn ensure_z_przerwaniem<E: From<Blad>>(
+pub(crate) fn ensure_z_przerwaniem<E: From<Blad>>(
     env: &[(String, String)],
     repo: &Path,
     refresh: bool,
@@ -592,7 +592,7 @@ fn odpowiedz_trace(repo: &Path, funkcja: &str, out: &str, returncode: i32) -> Re
     Ok(out.to_owned())
 }
 
-pub fn trace(
+pub(crate) fn trace(
     env: &[(String, String)],
     repo: &Path,
     funkcja: &str,
@@ -602,7 +602,7 @@ pub fn trace(
     trace_z_przerwaniem(env, repo, funkcja, kierunek, glebokosc, &mut || Ok(()))
 }
 
-pub fn trace_z_przerwaniem<E: From<Blad>>(
+pub(crate) fn trace_z_przerwaniem<E: From<Blad>>(
     env: &[(String, String)],
     repo: &Path,
     funkcja: &str,
@@ -1275,7 +1275,7 @@ pub fn main(env: &[(String, String)], argv0: &str, args: &[String]) -> Result<i3
     main_z_przerwaniem(env, argv0, args, &mut || Ok(()))
 }
 
-pub fn main_z_przerwaniem<E: From<Blad>>(
+pub(crate) fn main_z_przerwaniem<E: From<Blad>>(
     env: &[(String, String)],
     argv0: &str,
     args: &[String],

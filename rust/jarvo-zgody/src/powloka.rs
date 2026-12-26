@@ -19,16 +19,16 @@ mod windows;
 
 // ------------------------------------------------------------------------------------------------ stałe z początku pliku
 
-pub const NAZWA: &str = "jarvo-zgody";
-pub const TRYBY: [&str; 4] = ["pytaj", "projekt", "auto", "pelny"];
-pub const DOMYSLNY_TRYB: &str = "auto";
-pub const ZMIENNA_TRYBU: &str = "JARVO_TRYB_ZGOD";
-pub const ZMIENNA_FOLDERU: &str = "JARVO_FOLDER_PROJEKTU";
+pub(crate) const NAZWA: &str = "jarvo-zgody";
+pub(crate) const TRYBY: [&str; 4] = ["pytaj", "projekt", "auto", "pelny"];
+pub(crate) const DOMYSLNY_TRYB: &str = "auto";
+pub(crate) const ZMIENNA_TRYBU: &str = "JARVO_TRYB_ZGOD";
+pub(crate) const ZMIENNA_FOLDERU: &str = "JARVO_FOLDER_PROJEKTU";
 
-pub const WINDOWS: bool = cfg!(windows);
-pub const MACOS: bool = cfg!(target_os = "macos");
+pub(crate) const WINDOWS: bool = cfg!(windows);
+pub(crate) const MACOS: bool = cfg!(target_os = "macos");
 
-pub const OBSLUGIWANE: &[&str] = &[
+pub(crate) const OBSLUGIWANE: &[&str] = &[
     "write_file",
     "patch",
     "terminal",
@@ -37,7 +37,7 @@ pub const OBSLUGIWANE: &[&str] = &[
     "process_manage",
     "cronjob_manage",
 ];
-pub static POLE_KODU: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+pub(crate) static POLE_KODU: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("terminal", "command");
     m.insert("execute_code", "code");
@@ -45,19 +45,19 @@ pub static POLE_KODU: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::
     m.insert("process_manage", "data");
     m
 });
-pub const KOD_PYTHONA: &[&str] = &["execute_code", "browser_exec"];
-pub const PROCESY_ODCZYT: &[&str] = &["list", "poll", "log", "wait"];
-pub const RUTYNY_ODCZYT: &[&str] = &["list"];
-pub const NARZEDZIA_EKRANU: &[&str] = &["computer_use", "komputer", "pulpit"];
-pub const TELEFON: &str = "phone";
-pub const TELEFON_POTWIERDZENIA: &[&str] = &["mcp__phone__act", "mcp__phone__batch"];
-pub const NIE: &[&str] = &["", "false", "0", "no", "off", "none", "null", "nie"];
+pub(crate) const KOD_PYTHONA: &[&str] = &["execute_code", "browser_exec"];
+pub(crate) const PROCESY_ODCZYT: &[&str] = &["list", "poll", "log", "wait"];
+pub(crate) const RUTYNY_ODCZYT: &[&str] = &["list"];
+pub(crate) const NARZEDZIA_EKRANU: &[&str] = &["computer_use", "komputer", "pulpit"];
+pub(crate) const TELEFON: &str = "phone";
+pub(crate) const TELEFON_POTWIERDZENIA: &[&str] = &["mcp__phone__act", "mcp__phone__batch"];
+pub(crate) const NIE: &[&str] = &["", "false", "0", "no", "off", "none", "null", "nie"];
 
-pub const WZOR_PLATNOSC: &str = r#"(?i)(?<!\w)(?:kup(?:uj[eę])?|zap[lł]a[cć]|p[lł]ac[eę]|p[lł]atno[sś][cć]|zam[oó]w(?:ienie)?|zamawiam|blik|przelew|do[lł]aduj|subskrybuj|wykup|buy|purchase|pay|check ?out|place (?:your )?order|subscribe|top ?up|usu[nń] konto|delete (?:my )?account|zamknij konto|close (?:my )?account)(?!\w)"#;
-pub static PLATNOSC: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(WZOR_PLATNOSC).expect("wzór płatności"));
+pub(crate) const WZOR_PLATNOSC: &str = r#"(?i)(?<!\w)(?:kup(?:uj[eę])?|zap[lł]a[cć]|p[lł]ac[eę]|p[lł]atno[sś][cć]|zam[oó]w(?:ienie)?|zamawiam|blik|przelew|do[lł]aduj|subskrybuj|wykup|buy|purchase|pay|check ?out|place (?:your )?order|subscribe|top ?up|usu[nń] konto|delete (?:my )?account|zamknij konto|close (?:my )?account)(?!\w)"#;
+pub(crate) static PLATNOSC: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(WZOR_PLATNOSC).expect("wzór płatności"));
 
-pub const CHRONIONE_KATALOGI: &[&str] = &[".git", ".vscode", ".idea", ".claude", ".hermes"];
-pub const CHRONIONE_PLIKI: &[&str] = &[
+pub(crate) const CHRONIONE_KATALOGI: &[&str] = &[".git", ".vscode", ".idea", ".claude", ".hermes"];
+pub(crate) const CHRONIONE_PLIKI: &[&str] = &[
     ".gitconfig",
     ".bashrc",
     ".zshrc",
@@ -71,9 +71,9 @@ pub const CHRONIONE_PLIKI: &[&str] = &[
     ".zlogin",
     ".envrc",
 ];
-pub const PLIKI_INSTRUKCJI: &[&str] = &["agents.md", "claude.md", "soul.md", ".cursorrules"];
-pub const NAZWA_KONFIGU: &str = "config.yaml";
-pub const ROBOCZE_PROFILU: &[&str] = &[
+pub(crate) const PLIKI_INSTRUKCJI: &[&str] = &["agents.md", "claude.md", "soul.md", ".cursorrules"];
+pub(crate) const NAZWA_KONFIGU: &str = "config.yaml";
+pub(crate) const ROBOCZE_PROFILU: &[&str] = &[
     "cache",
     "home",
     "workspace",
@@ -82,7 +82,7 @@ pub const ROBOCZE_PROFILU: &[&str] = &[
     "audio_cache",
     "image_cache",
 ];
-pub const KOD_FLOTY_PROFILU: [(&str, &str); 6] = [
+pub(crate) const KOD_FLOTY_PROFILU: [(&str, &str); 6] = [
     ("skills", "zainstalowane skille"),
     ("plugins", "wtyczki"),
     ("hooks", "haki bramy"),
@@ -90,17 +90,17 @@ pub const KOD_FLOTY_PROFILU: [(&str, &str); 6] = [
     ("SOUL.md", "instrukcja agenta"),
     ("mcp.json", "serwery MCP"),
 ];
-pub const ZLECENIE_FLOTY: &str = "DLA-CLAUDE.md";
-pub const KOD_FLOTY: &str = "kod floty";
-pub const HERMES_CZEKA: &str = "zapis, o który Hermes pyta człowieka";
-pub const SMART_LIMIT_S: f64 = 20.0;
+pub(crate) const ZLECENIE_FLOTY: &str = "DLA-CLAUDE.md";
+pub(crate) const KOD_FLOTY: &str = "kod floty";
+pub(crate) const HERMES_CZEKA: &str = "zapis, o który Hermes pyta człowieka";
+pub(crate) const SMART_LIMIT_S: f64 = 20.0;
 
-pub const WZOR_NAGRYWANIE_EKRANU: &str = r#"(?is)\b(?:ffmpeg|avconv)(?:\.exe)?\b.*?-f[\s"',]*(?:x11grab|gdigrab|avfoundation|kmsgrab|fbdev)\b|\b(?:ddagrab|ximagesrc|wf-recorder|recordmydesktop|byzanz-record|simplescreenrecorder|vokoscreen(?:ng)?|kazam)\b"#;
-pub static NAGRYWANIE_EKRANU: LazyLock<Regex> =
+pub(crate) const WZOR_NAGRYWANIE_EKRANU: &str = r#"(?is)\b(?:ffmpeg|avconv)(?:\.exe)?\b.*?-f[\s"',]*(?:x11grab|gdigrab|avfoundation|kmsgrab|fbdev)\b|\b(?:ddagrab|ximagesrc|wf-recorder|recordmydesktop|byzanz-record|simplescreenrecorder|vokoscreen(?:ng)?|kazam)\b"#;
+pub(crate) static NAGRYWANIE_EKRANU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(WZOR_NAGRYWANIE_EKRANU).expect("wzór nagrywania ekranu"));
-pub const NAGRAJ: &str = "$HERMES_HOME/skills/ekran/praca-na-ekranie/scripts/nagraj.py";
+pub(crate) const NAGRAJ: &str = "$HERMES_HOME/skills/ekran/praca-na-ekranie/scripts/nagraj.py";
 
-pub static KONTEKSTY: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+pub(crate) static KONTEKSTY: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("kanban", "karta kanbana");
     m.insert("cron", "rutyna (cron)");
@@ -110,7 +110,7 @@ pub static KONTEKSTY: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::
     m.insert("brak", "sesja bez człowieka");
     m
 });
-pub static OPISY_TRYBOW: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+pub(crate) static OPISY_TRYBOW: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert(
         "pytaj",
@@ -128,13 +128,13 @@ pub static OPISY_TRYBOW: LazyLock<HashMap<&'static str, &'static str>> = LazyLoc
     m
 });
 
-pub const MAX_POLECENIA: usize = 100_000;
-pub const MAX_WARIANTOW: usize = 64;
-pub const MAX_DOPASOWAN: usize = 100;
+pub(crate) const MAX_POLECENIA: usize = 100_000;
+pub(crate) const MAX_WARIANTOW: usize = 64;
+pub(crate) const MAX_DOPASOWAN: usize = 100;
 
 // ------------------------------------------------------------------------------------------------ stałe powłoki
 
-pub const URZADZENIA_PUSTE: &[&str] = &[
+pub(crate) const URZADZENIA_PUSTE: &[&str] = &[
     "/dev/null",
     "/dev/stdout",
     "/dev/stderr",
@@ -143,26 +143,26 @@ pub const URZADZENIA_PUSTE: &[&str] = &[
     "/dev/fd/2",
 ];
 
-pub const SEPARATORY: [&str; 9] = ["&&", "||", ";;", "|&", ";", "|", "&", "(", ")"];
-pub const PRZEKIEROWANIA: [&str; 12] = ["&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "<", ">"];
-pub const ZAPISUJACE: &[&str] = &[">", ">>", ">|", "&>", "&>>", ">&", "<>"];
+pub(crate) const SEPARATORY: [&str; 9] = ["&&", "||", ";;", "|&", ";", "|", "&", "(", ")"];
+pub(crate) const PRZEKIEROWANIA: [&str; 12] = ["&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "<", ">"];
+pub(crate) const ZAPISUJACE: &[&str] = &[">", ">>", ">|", "&>", "&>>", ">&", "<>"];
 
-pub const WZOR_NAZWA_ZM: &str = r"[A-Za-z_][A-Za-z0-9_]*";
-pub static NAZWA_ZM: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_NAZWA_ZM).expect("wzór nazwy zmiennej"));
-pub const GLOB: [(char, char); 3] = [('*', '\u{e000}'), ('?', '\u{e001}'), ('[', '\u{e002}')];
-pub const ODGLOB: [(char, char); 3] = [('\u{e000}', '*'), ('\u{e001}', '?'), ('\u{e002}', '[')];
+pub(crate) const WZOR_NAZWA_ZM: &str = r"[A-Za-z_][A-Za-z0-9_]*";
+pub(crate) static NAZWA_ZM: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_NAZWA_ZM).expect("wzór nazwy zmiennej"));
+pub(crate) const GLOB: [(char, char); 3] = [('*', '\u{e000}'), ('?', '\u{e001}'), ('[', '\u{e002}')];
+pub(crate) const ODGLOB: [(char, char); 3] = [('\u{e000}', '*'), ('\u{e001}', '?'), ('\u{e002}', '[')];
 /// Przecinek poza cudzysłowem w kodzie cmd i PowerShella: rozdziela cele, a ten w cudzysłowie należy do nazwy.
-pub const PRZECINEK: char = '\u{e003}';
-pub const WZOR_PRZYPISANIE: &str = r"^([A-Za-z_][A-Za-z0-9_]*)\+?=";
-pub static PRZYPISANIE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_PRZYPISANIE).expect("wzór przypisania"));
-pub const WZOR_ZMIENNE_ZNANE: &str = r"^(?:HERMES_\w+|JARVO_\w+|TERMINAL_CWD)\n?$";
-pub static ZMIENNE_ZNANE: LazyLock<Regex> =
+pub(crate) const PRZECINEK: char = '\u{e003}';
+pub(crate) const WZOR_PRZYPISANIE: &str = r"^([A-Za-z_][A-Za-z0-9_]*)\+?=";
+pub(crate) static PRZYPISANIE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_PRZYPISANIE).expect("wzór przypisania"));
+pub(crate) const WZOR_ZMIENNE_ZNANE: &str = r"^(?:HERMES_\w+|JARVO_\w+|TERMINAL_CWD)\n?$";
+pub(crate) static ZMIENNE_ZNANE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(WZOR_ZMIENNE_ZNANE).expect("wzór znanych zmiennych"));
-pub const WZOR_ZMIENNE_GROZNE: &str = r"(?i)^(?:PATH|LD_\w*|DYLD_\w*|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|IFS|CDPATH|GLOBIGNORE|PS4|PROMPT_COMMAND|LESS\w*|PAGER|MANPAGER|MANOPT|GIT_\w*|EDITOR|VISUAL|PYTHON\w*|NODE_\w*|NPM_CONFIG_\w*|PERL\w*|RUBY\w*|HOME|USERPROFILE|XDG_CONFIG_\w*|GCONV_PATH|LOCPATH|SSH_ASKPASS|SUDO_ASKPASS|BROWSER|TERMINFO\w*|INPUTRC|ZDOTDIR|COMSPEC|PATHEXT|MSYS\w*|CYGWIN)\n?$";
-pub static ZMIENNE_GROZNE: LazyLock<Regex> =
+pub(crate) const WZOR_ZMIENNE_GROZNE: &str = r"(?i)^(?:PATH|LD_\w*|DYLD_\w*|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|IFS|CDPATH|GLOBIGNORE|PS4|PROMPT_COMMAND|LESS\w*|PAGER|MANPAGER|MANOPT|GIT_\w*|EDITOR|VISUAL|PYTHON\w*|NODE_\w*|NPM_CONFIG_\w*|PERL\w*|RUBY\w*|HOME|USERPROFILE|XDG_CONFIG_\w*|GCONV_PATH|LOCPATH|SSH_ASKPASS|SUDO_ASKPASS|BROWSER|TERMINFO\w*|INPUTRC|ZDOTDIR|COMSPEC|PATHEXT|MSYS\w*|CYGWIN)\n?$";
+pub(crate) static ZMIENNE_GROZNE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(WZOR_ZMIENNE_GROZNE).expect("wzór groźnych zmiennych"));
 
-pub const ODCZYT: &[&str] = &[
+pub(crate) const ODCZYT: &[&str] = &[
     "ls",
     "dir",
     "vdir",
@@ -242,21 +242,21 @@ pub const ODCZYT: &[&str] = &[
     "free",
     "groups",
 ];
-pub const ODCZYT_ZAKAZANE_OPCJE: [(&str, &str, &[&str]); 3] = [
+pub(crate) const ODCZYT_ZAKAZANE_OPCJE: [(&str, &str, &[&str]); 3] = [
     ("tree", "o", &["--output"]),
     ("file", "C", &["--compile"]),
     ("less", "oO", &["--log-file", "--LOG-FILE"]),
 ];
-pub const PLIKOWE: &[&str] = &["mkdir", "touch", "cp", "mv", "rm", "rmdir", "tee"];
-pub const STAN_POWLOKI: &[&str] = &[
+pub(crate) const PLIKOWE: &[&str] = &["mkdir", "touch", "cp", "mv", "rm", "rmdir", "tee"];
+pub(crate) const STAN_POWLOKI: &[&str] = &[
     "export", "unset", "set", "shopt", "declare", "typeset", "local", "readonly", "umask",
 ];
-pub const KLUCZOWE: &[&str] = &[
+pub(crate) const KLUCZOWE: &[&str] = &[
     "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function",
     "time", "!", "coproc", "]]", "in",
 ];
-pub const NAGLOWKI: &[&str] = &["for", "select", "case", "function"];
-pub const GIT_ODCZYT: &[&str] = &[
+pub(crate) const NAGLOWKI: &[&str] = &["for", "select", "case", "function"];
+pub(crate) const GIT_ODCZYT: &[&str] = &[
     "status",
     "log",
     "diff",
@@ -281,7 +281,7 @@ pub const GIT_ODCZYT: &[&str] = &[
     "version",
     "whatchanged",
 ];
-pub const GIT_BRANCH_ODCZYT: &[&str] = &[
+pub(crate) const GIT_BRANCH_ODCZYT: &[&str] = &[
     "-a",
     "-r",
     "-v",
@@ -297,11 +297,11 @@ pub const GIT_BRANCH_ODCZYT: &[&str] = &[
     "--no-column",
     "--column",
 ];
-pub const FIND_ZAPIS: &[&str] = &[
+pub(crate) const FIND_ZAPIS: &[&str] = &[
     "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls",
 ];
-pub const WERSJA: &[&str] = &["--version", "-V", "-v", "--help", "-h"];
-pub const OPCJE_Z_WARTOSCIA: [(&str, &str, &[&str]); 7] = [
+pub(crate) const WERSJA: &[&str] = &["--version", "-V", "-v", "--help", "-h"];
+pub(crate) const OPCJE_Z_WARTOSCIA: [(&str, &str, &[&str]); 7] = [
     ("mkdir", "m", &["--mode"]),
     ("touch", "dtr", &["--date", "--reference", "--time"]),
     ("cp", "tS", &["--target-directory", "--suffix"]),
@@ -325,7 +325,7 @@ impl Slowo {
         self.czesci.iter().map(|(_, t)| t.as_str()).collect()
     }
 
-    pub fn zwykle(&self) -> Option<String> {
+    pub(crate) fn zwykle(&self) -> Option<String> {
         if self.czesci.iter().any(|(r, _)| *r == 'x') {
             return None;
         }
@@ -354,13 +354,13 @@ pub struct Polecenie {
 
 /// Jedno słowo po rozwinięciu (wariant klamer to osobny argument, jak w bash).
 #[derive(Clone, Debug, Default)]
-pub struct Arg {
+pub(crate) struct Arg {
     pub tekst: Option<String>,
     pub pokaz: String,
 }
 
 impl Arg {
-    pub fn plaski(&self) -> Option<String> {
+    pub(crate) fn plaski(&self) -> Option<String> {
         self.tekst
             .as_ref()
             .map(|t| t.chars().map(|ch| odglob_znak(ch).unwrap_or(ch)).collect())
@@ -369,7 +369,7 @@ impl Arg {
 
 /// Wynik analizy jednego polecenia terminala.
 #[derive(Clone, Debug)]
-pub struct Analiza {
+pub(crate) struct Analiza {
     pub cele: Vec<(String, Option<Vec<String>>)>,
     pub inne: Vec<String>,
     pub nieznane: bool,
@@ -387,11 +387,11 @@ impl Default for Analiza {
     }
 }
 
-pub type Zmienne = HashMap<String, Option<String>>;
+pub(crate) type Zmienne = HashMap<String, Option<String>>;
 
 // ------------------------------------------------------------------------------------------------ znaki i liczby
 
-pub fn glob_znak(c: char) -> Option<char> {
+pub(crate) fn glob_znak(c: char) -> Option<char> {
     for &(a, b) in GLOB.iter() {
         if a == c {
             return Some(b);
@@ -400,7 +400,7 @@ pub fn glob_znak(c: char) -> Option<char> {
     None
 }
 
-pub fn odglob_znak(c: char) -> Option<char> {
+pub(crate) fn odglob_znak(c: char) -> Option<char> {
     if c == PRZECINEK {
         return Some(',');
     }
@@ -1186,7 +1186,7 @@ fn parsuj_zakres_liter(s: &str) -> Option<(u32, u32)> {
 
 // ------------------------------------------------------------------------------------------------ powłoka: rozwinięcie
 
-pub fn dom_powloki(dom: &str) -> String {
+pub(crate) fn dom_powloki(dom: &str) -> String {
     if !WINDOWS {
         return dom.to_string();
     }
@@ -1204,7 +1204,7 @@ pub fn dom_powloki(dom: &str) -> String {
     s
 }
 
-pub fn wartosc(nazwa: &str, zmienne: &Zmienne, dom: &str) -> Option<String> {
+pub(crate) fn wartosc(nazwa: &str, zmienne: &Zmienne, dom: &str) -> Option<String> {
     if let Some(w) = zmienne.get(nazwa) {
         return w.clone();
     }
@@ -1244,7 +1244,7 @@ fn nazwa_zm_na(znaki: &[char], start: usize) -> Option<(String, usize)> {
     Some((znaki[start..i].iter().collect(), i))
 }
 
-pub fn zmienne_w(t: &str, zmienne: &Zmienne, dom: &str, nieosloniete: bool) -> Option<String> {
+pub(crate) fn zmienne_w(t: &str, zmienne: &Zmienne, dom: &str, nieosloniete: bool) -> Option<String> {
     if !t.contains('$') {
         return Some(t.to_string());
     }
@@ -1375,7 +1375,7 @@ fn pierwsza_klamra_znaki(znaki: &[char]) -> Option<(usize, usize, Vec<String>)> 
     None
 }
 
-pub fn pierwsza_klamra(t: &str) -> Option<(usize, usize, Vec<String>)> {
+pub(crate) fn pierwsza_klamra(t: &str) -> Option<(usize, usize, Vec<String>)> {
     pierwsza_klamra_znaki(&t.chars().collect::<Vec<char>>())
 }
 
@@ -1424,7 +1424,7 @@ pub fn klamry(t: &str, glebokosc: usize) -> Option<Vec<String>> {
     klamry_znaki(&t.chars().collect::<Vec<char>>(), glebokosc)
 }
 
-pub fn rozwin(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<Vec<String>> {
+pub(crate) fn rozwin(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<Vec<String>> {
     let mut warianty: Vec<String> = vec![String::new()];
     for (idx, (rodzaj, t)) in slowo.czesci.iter().enumerate() {
         if *rodzaj == 'x' {
@@ -1494,7 +1494,7 @@ pub fn rozwin(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<Vec<String>
     Some(warianty)
 }
 
-pub fn argumenty(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Vec<Arg> {
+pub(crate) fn argumenty(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Vec<Arg> {
     let surowe = slowo.surowe();
     let pokaz = przyciagnij_znaki(&maskuj(&surowe), 120);
     let warianty = rozwin(slowo, zmienne, dom);
@@ -1510,7 +1510,7 @@ pub fn argumenty(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Vec<Arg> {
     }
 }
 
-pub fn plaski(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<String> {
+pub(crate) fn plaski(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<String> {
     let w = rozwin(slowo, zmienne, dom)?;
     if w.len() != 1 {
         return None;
@@ -1830,7 +1830,7 @@ fn podziel_plus(s: &[char]) -> Vec<String> {
     wynik
 }
 
-pub fn sciezki_celu(tekst: &str, cwd: Option<&str>, dom: &str) -> Option<Vec<String>> {
+pub(crate) fn sciezki_celu(tekst: &str, cwd: Option<&str>, dom: &str) -> Option<Vec<String>> {
     let niski = tekst.to_lowercase();
     if URZADZENIA_PUSTE.contains(&tekst) || (WINDOWS && matches!(niski.as_str(), "nul" | "nul:")) {
         return Some(Vec::new());
@@ -1909,7 +1909,7 @@ pub fn sciezki_celu(tekst: &str, cwd: Option<&str>, dom: &str) -> Option<Vec<Str
     Some(wynik)
 }
 
-pub fn sciezki_arg(arg: &Arg, cwd: Option<&str>, dom: &str) -> Option<Vec<String>> {
+pub(crate) fn sciezki_arg(arg: &Arg, cwd: Option<&str>, dom: &str) -> Option<Vec<String>> {
     let tekst = arg.tekst.as_deref()?;
     if tekst.is_empty() {
         return Some(Vec::new());
@@ -1917,7 +1917,7 @@ pub fn sciezki_arg(arg: &Arg, cwd: Option<&str>, dom: &str) -> Option<Vec<String
     sciezki_celu(tekst, cwd, dom)
 }
 
-pub fn opcje(argi: &[Arg], krotkie: &str, dlugie: &[&str]) -> (Vec<Arg>, HashMap<String, Vec<Arg>>, bool) {
+pub(crate) fn opcje(argi: &[Arg], krotkie: &str, dlugie: &[&str]) -> (Vec<Arg>, HashMap<String, Vec<Arg>>, bool) {
     let mut pozycyjne: Vec<Arg> = Vec::new();
     let mut wartosci: HashMap<String, Vec<Arg>> = HashMap::new();
     let mut nieznane = false;
@@ -2131,7 +2131,7 @@ pub fn sed_bezpieczny(skrypt: &str) -> bool {
     }
 }
 
-pub fn plikowe(prog: &str, argi: &[Arg]) -> (Vec<Arg>, bool) {
+pub(crate) fn plikowe(prog: &str, argi: &[Arg]) -> (Vec<Arg>, bool) {
     let (krotkie, dlugie): (&str, &[&str]) = match prog {
         "mkdir" => ("m", &["--mode"]),
         "touch" => ("dtr", &["--date", "--reference", "--time"]),
@@ -2205,7 +2205,7 @@ pub fn plikowe(prog: &str, argi: &[Arg]) -> (Vec<Arg>, bool) {
     (cele, nieznane)
 }
 
-pub fn sed(argi: &[Arg]) -> (&'static str, Vec<Arg>, bool) {
+pub(crate) fn sed(argi: &[Arg]) -> (&'static str, Vec<Arg>, bool) {
     let mut w_miejscu = false;
     let mut skrypty: Vec<Option<String>> = Vec::new();
     let mut z_pliku = false;
@@ -2397,7 +2397,7 @@ pub fn git_odczyt(teksty: &[Option<String>]) -> bool {
     }
 }
 
-pub fn klasyfikuj(prog: &str, goly: bool, argi: &[Arg]) -> (&'static str, Vec<Arg>, bool) {
+pub(crate) fn klasyfikuj(prog: &str, goly: bool, argi: &[Arg]) -> (&'static str, Vec<Arg>, bool) {
     let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
     if !goly {
         return ("inne", Vec::new(), false);
@@ -2522,7 +2522,7 @@ pub fn klasyfikuj(prog: &str, goly: bool, argi: &[Arg]) -> (&'static str, Vec<Ar
     ("inne", Vec::new(), false)
 }
 
-pub fn jedno_slowo(slowo: &Slowo, wartosci: &[&str]) -> bool {
+pub(crate) fn jedno_slowo(slowo: &Slowo, wartosci: &[&str]) -> bool {
     slowo.czesci.len() == 1 && slowo.czesci[0].0 == 'u' && wartosci.contains(&slowo.czesci[0].1.as_str())
 }
 
@@ -2560,7 +2560,7 @@ fn przypisanie(s: &str) -> Option<Przypisanie> {
     Some(Przypisanie { nazwa, koniec: i, plus })
 }
 
-pub fn analizuj_terminal(
+pub(crate) fn analizuj_terminal(
     polecenie: &str,
     cwd0: Option<&str>,
     dom: &str,
@@ -2570,7 +2570,7 @@ pub fn analizuj_terminal(
     analizuj_kod(polecenie, Jezyk::Powloka, cwd0, dom, kasowania, glebokosc)
 }
 
-pub fn analizuj_kod(
+pub(crate) fn analizuj_kod(
     polecenie: &str,
     jezyk: Jezyk,
     cwd0: Option<&str>,

@@ -1,0 +1,108 @@
+#!/bin/sh
+# Dług w rust/ może tylko maleć: każdą liczbę z rust/dlug.txt wolno zmniejszyć, nie zwiększyć. Nowy dług wstrzymuje push i ci,
+# nigdy budowę ani instalację.
+#   dlug-tylko-w-dol [punkt odniesienia]     domyślnie miejsce odejścia od origin/main
+#   dlug-tylko-w-dol --liczby                same liczby, „nazwa ile”
+#   dlug-tylko-w-dol --zapisz                po zmniejszeniu: nowe liczby do rust/dlug.txt
+# Liczby:
+#   wylaczenia-martwego-kodu   atrybuty allow i expect dla dead_code i unused…
+#   wylaczenia-calych-plikow   atrybuty #![allow(…)] i #![expect(…)]
+#   wylaczenia-bez-powodu      te z obu grup, które nie mają komentarza z powodem w tym samym wierszu albo tuż nad sobą
+#   zbedne-zaleznosci          wpisy w Cargo.toml, których nie używa kod skrzynki (wyjątek: komentarz „bez użycia w kodzie: powód”)
+#   pub-na-wyrost              pozycje `pub` biblioteki, których nazwy nie ma w żadnej innej skrzynce: kompilator nie
+#                              zgłosi ich, gdy będą martwe, więc mają być pub(crate)
+#   skrzynki-bez-lintow        Cargo.toml bez [lints] workspace = true
+export LC_ALL=C
+cd "$(git rev-parse --show-toplevel)" || exit 1
+plik=rust/dlug.txt
+roboczy=$(mktemp -d) || exit 1
+trap 'rm -rf "$roboczy"' EXIT
+
+git ls-files -co --exclude-standard 'rust/*.rs' | while IFS= read -r p; do [ -f "$p" ] && echo "$p"; done > "$roboczy/pliki"
+git ls-files -co --exclude-standard 'rust/*/Cargo.toml' > "$roboczy/skrzynki"
+
+xargs awk '
+  FNR == 1 { nad = "" }
+  { w = $0; sub(/^[ \t]+/, "", w) }
+  w !~ /^\/\// && w ~ /(^|\[|,)[ \t]*(allow|expect)\([a-z_]+/ {
+    martwy = w ~ /(allow|expect)\([^)]*(dead_code|unused)/
+    caly = w ~ /^#!\[/
+    if (martwy) print "wylaczenia-martwego-kodu", FILENAME ":" FNR
+    if (caly) print "wylaczenia-calych-plikow", FILENAME ":" FNR
+    if ((martwy || caly) && w !~ /\/\/ *[^ ]/ && nad !~ /^\/\/[^\/!]/) print "wylaczenia-bez-powodu", FILENAME ":" FNR
+  }
+  { if (w !~ /^#!?\[/) nad = w }
+' < "$roboczy/pliki" > "$roboczy/miejsca"
+
+# słowa każdej skrzynki (bez komentarzy) i jej pozycje `pub`; w programie (main.rs) kompilator widzi i tak wszystko
+xargs awk '
+  FNR == 1 { split(FILENAME, c, "/"); s = c[2]; lib = FILENAME ~ /^rust\/[^\/]+\/src\// ; zew = FILENAME ~ /^rust\/[^\/]+\/tests\// }
+  {
+    w = $0; sub(/^[ \t]+/, "", w)
+    if (w ~ /^\/\//) next
+    sub(/[ \t]\/\/ .*$/, "", w)
+    if (lib && match(w, /^pub (const |async |unsafe |extern "C" )*(fn|struct|enum|union|const|static|trait|type) (mut )?[A-Za-z_][A-Za-z0-9_]*/)) {
+      n = substr(w, RSTART, RLENGTH); sub(/^.* /, "", n)
+      print "P", s, n, FILENAME ":" FNR
+    }
+    k = split(w, t, /[^A-Za-z0-9_]+/)
+    for (i = 1; i <= k; i++) if (t[i] != "" && !((s, zew, t[i]) in byl)) { byl[s, zew, t[i]]; print "S", (zew ? s "/tests" : s), t[i] }
+  }
+' < "$roboczy/pliki" > "$roboczy/slowa"
+bez_biblioteki=$(sed 's|/Cargo.toml$||' "$roboczy/skrzynki" | while IFS= read -r k; do
+  { [ -f "$k/src/lib.rs" ] && ! grep -q '"cdylib"' "$k/Cargo.toml"; } || printf ' %s' "${k#rust/}"; done)
+awk -v bez="$bez_biblioteki " '
+  $1 == "S" { ile[$3]++; if (!(($2, $3) in m)) m[$2, $3]; next }
+  index(bez, " " $2 " ") == 0 { p[++n] = $0 }
+  END { for (i = 1; i <= n; i++) { split(p[i], a, " "); if (ile[a[3]] - ((a[2], a[3]) in m) <= 0) print "pub-na-wyrost", a[4], a[3] } }
+' "$roboczy/slowa" >> "$roboczy/miejsca"
+
+while IFS= read -r c; do
+  k=${c%/Cargo.toml}
+  grep -A1 '^\[lints\]' "$c" | grep -q '^workspace = true' || echo "skrzynki-bez-lintow $c"
+  grep "^$k/" "$roboczy/pliki" | xargs grep -hoE '(^|[^A-Za-z0-9_:])(::)?(r#)?[a-z][a-z0-9_]*(::|;| as )' | grep -oE '[a-z][a-z0-9_]*' | sort -u > "$roboczy/uzyte"
+  awk -v c="$c" '
+    NR == FNR { uzyte[$1]; next }
+    /^\[/ { sekcja = $0; wpis = "" }
+    sekcja ~ /dependencies\]$/ && /^[A-Za-z0-9_-]+[. ]/ {
+      wpis = $1; sub(/\..*/, "", wpis); n = wpis; gsub(/-/, "_", n)
+      if (!(n in uzyte) && nad !~ /bez użycia w kodzie: ./) print "zbedne-zaleznosci", c ":" FNR, wpis
+    }
+    { nad = $0 }
+  ' "$roboczy/uzyte" "$c"
+done < "$roboczy/skrzynki" >> "$roboczy/miejsca"
+
+for n in wylaczenia-martwego-kodu wylaczenia-calych-plikow wylaczenia-bez-powodu zbedne-zaleznosci pub-na-wyrost skrzynki-bez-lintow; do
+  echo "$n $(grep -c "^$n " "$roboczy/miejsca")"
+done > "$roboczy/liczby"
+
+case ${1:-} in
+  (--liczby) cat "$roboczy/liczby"; exit 0 ;;
+esac
+
+# najpierw stan zapisany w punkcie odniesienia: podniesienie liczby w samym pliku niczego nie otwiera
+if [ "${1:-}" = --zapisz ]; then baza=; else baza=${1:-}; fi
+[ -n "$baza" ] || baza=$(git merge-base origin/main HEAD 2>/dev/null)
+git show "$baza:$plik" > "$roboczy/baza" 2>/dev/null || : > "$roboczy/baza"
+touch "$plik" 2>/dev/null
+bledy=$(awk '
+  FILENAME ~ /baza$/ { b[$1] = $2; next }
+  FILENAME ~ /dlug\.txt$/ { z[$1] = $2; next }
+  $1 in b && $2 > b[$1] + 0 { print $1, "było", b[$1] ", jest", $2; next }
+  !($1 in b) && $1 in z && $2 > z[$1] + 0 { print $1, "zapisane", z[$1] ", jest", $2 }
+' "$roboczy/baza" "$plik" "$roboczy/liczby")
+if [ -n "$bledy" ]; then
+  {
+    echo "Dług w rust/ może tylko maleć, a tu urósł:"
+    echo "$bledy" | while read -r n reszta; do
+      echo "  $n: $reszta"
+      grep "^$n " "$roboczy/miejsca" | cut -d' ' -f2- | head -n 40 | sed 's/^/    /'
+    done
+    echo "Co znaczy która liczba: scripts/hooks/dlug-tylko-w-dol, opis na górze."
+  } >&2
+  exit 1
+fi
+if [ "${1:-}" = --zapisz ]; then cat "$roboczy/liczby" > "$plik"; exit 0; fi
+cmp -s "$roboczy/liczby" "$plik" && exit 0
+{ echo "Dług w rust/ zmalał, a $plik ma stare liczby. Zapisz: scripts/hooks/dlug-tylko-w-dol --zapisz"; diff "$plik" "$roboczy/liczby"; } >&2
+exit 1

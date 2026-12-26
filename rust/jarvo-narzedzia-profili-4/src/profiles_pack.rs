@@ -21,7 +21,7 @@ use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 
 /// Opis modułu z `jarvo skrypt pack` (treść pomocy CLI).
-pub const OPIS_MODULU: &str = "\
+pub(crate) const OPIS_MODULU: &str = "\
 Składa wyniki kart misji w jeden pakiet.
 
     jarvo skrypt pack <katalog-misji> --out <katalog-wyjściowy> [--skip zlozenie]
@@ -31,7 +31,7 @@ Zbiera <katalog-misji>/<rola>/out/ (każda karta misji ma własny katalog robocz
 Nie zmienia treści plików. INDEX.md pisze agent (skill zlozenie-pakietu).";
 
 /// Domyślna rola pomijana przy pakowaniu (`--skip` dopisuje kolejne role).
-pub const DOMYSLNY_SKIP: &str = "zlozenie";
+pub(crate) const DOMYSLNY_SKIP: &str = "zlozenie";
 
 const PORCJA: usize = 64 * 1024;
 
@@ -46,7 +46,7 @@ pub enum BladPack {
 
 impl BladPack {
     /// Błąd systemu z wariantu `Rdzen` (do testów i zgodności z `Blad`).
-    pub fn zrodlo_systemu(&self) -> Option<&io::Error> {
+    pub(crate) fn zrodlo_systemu(&self) -> Option<&io::Error> {
         match self {
             BladPack::Rdzen(blad) => blad.zrodlo_systemu(),
             BladPack::Shutil(_) => None,
@@ -257,22 +257,22 @@ fn parsuj_argumenty(argv: &[String], argv0: &str) -> Result<Opcje, WynikMain> {
 }
 
 /// Usuwa drzewo jak `shutil.rmtree(p, onexc=zdejmij)`: pliki tylko do odczytu też.
-pub fn usun_katalog(p: &Path) -> Result<(), Blad> {
+pub(crate) fn usun_katalog(p: &Path) -> Result<(), Blad> {
     usun_katalog_z_przerwaniem(p, &mut || Ok(()))
 }
 
 /// Jak `usun_katalog`, z przerwaniem sprawdzanym przy wpisach usuwanego drzewa.
-pub fn usun_katalog_z_przerwaniem(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+pub(crate) fn usun_katalog_z_przerwaniem(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
     jarvo_logika_instalacji::pobieracz::usun_drzewo(p, przerwanie)
 }
 
 /// SHA-256 pliku małymi literami (64 znaki hex).
-pub fn sha256(path: &Path) -> Result<String, Blad> {
+pub(crate) fn sha256(path: &Path) -> Result<String, Blad> {
     sha256_z_przerwaniem(path, &mut || Ok(()))
 }
 
 /// Jak `sha256`, z przerwaniem sprawdzanym przy porcjach pliku.
-pub fn sha256_z_przerwaniem(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
+pub(crate) fn sha256_z_przerwaniem(path: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
     plik_hex(&system::pathlib(path.as_os_str()), przerwanie)
 }
 
@@ -822,7 +822,7 @@ fn zapisz_zip(pack: &Path, zip_sciezka: &Path, przerwanie: &mut dyn FnMut() -> i
 }
 
 /// `main(argv=None)`: pakuje misję i zwraca wynik CLI (pomoc albo błąd argumentów jak `SystemExit`).
-pub fn main(argv: &[String], argv0: &str) -> Result<WynikMain, BladPack> {
+pub(crate) fn main(argv: &[String], argv0: &str) -> Result<WynikMain, BladPack> {
     main_z_przerwaniem(argv, argv0, &mut || Ok(()))
 }
 

@@ -39,11 +39,11 @@ pub const WINDOWS: bool = cfg!(windows);
 /// Wpis `venvy.manimgx` w vendor/natywne.yaml.
 pub const VENV: &str = "manimgx";
 /// Nagłówek programu w bin-floty.
-pub const NAGLOWEK_SH: &str = "# Jarvo: ManimGX (jarvo/manimgx.py); plik pisze instalacja Jarva, zmiany znikną";
+pub(crate) const NAGLOWEK_SH: &str = "# Jarvo: ManimGX (jarvo/manimgx.py); plik pisze instalacja Jarva, zmiany znikną";
 /// Argumenty Pythona programu: bez PYTHONPATH, site-packages i katalogu bieżącego; UTF-8 zawsze.
-pub const ARGUMENTY_PYTHONA: [&str; 4] = ["-I", "-S", "-X", "utf8"];
+pub(crate) const ARGUMENTY_PYTHONA: [&str; 4] = ["-I", "-S", "-X", "utf8"];
 /// Maszyna z nagłówka PE python.exe → launcher distlib.
-pub const LAUNCHERY: [(u16, &str); 2] = [(0x8664, "t64.exe"), (0xAA64, "t64-arm.exe")];
+pub(crate) const LAUNCHERY: [(u16, &str); 2] = [(0x8664, "t64.exe"), (0xAA64, "t64-arm.exe")];
 /// Rozmiar porcji odczytu i zapisu, przy której sprawdzamy przerwanie sygnałem.
 const PORCJA: usize = 64 * 1024;
 
@@ -82,7 +82,7 @@ impl std::error::Error for BladManimgx {}
 
 /// Błąd operacji manimgx: błąd domenowy `BladManimgx` albo inny błąd rdzenia (OSError, ValueError…).
 #[derive(Debug)]
-pub enum BladOperacji {
+pub(crate) enum BladOperacji {
     Manimgx(BladManimgx),
     Rdzen(Blad),
 }
@@ -196,7 +196,7 @@ pub fn sciezka_aplikacji(repo: Option<&str>, current_json: &Value) -> Option<Pat
 }
 
 /// Program manimgx venvu.
-pub fn program_venvu(katalog: &Path) -> PathBuf {
+pub(crate) fn program_venvu(katalog: &Path) -> PathBuf {
     let katalog = system::pathlib(katalog.as_os_str());
     let p = if WINDOWS {
         katalog.join("Scripts").join("manimgx.exe")
@@ -207,7 +207,7 @@ pub fn program_venvu(katalog: &Path) -> PathBuf {
 }
 
 /// Błąd „jeszcze nie zainstalowany” z tym, ile pobierze pierwsza instalacja (manifest tej wersji, bez sieci).
-pub fn przed_instalacja(pobranie_mb: Option<&str>, venv_mb: Option<&str>) -> BladManimgx {
+pub(crate) fn przed_instalacja(pobranie_mb: Option<&str>, venv_mb: Option<&str>) -> BladManimgx {
     let opis = format!(
         "ManimGX nie jest jeszcze zainstalowany na tym komputerze: pierwsza instalacja pobierze ok. {} MB (ok. {} MB \
          na dysku, zwykle 1–2 min).",
@@ -310,7 +310,7 @@ pub fn katalog_cache<E: From<Blad> + From<BladManimgx>>(
 
 /// Katalog pliku z `render … -o out/szkic/scena.mp4`: ManimGX go nie zakłada (Windows: „os error 3”), a skille
 /// podają ścieżki z podkatalogami out/.
-pub fn katalog_wyniku(args: &[String]) -> Option<PathBuf> {
+pub(crate) fn katalog_wyniku(args: &[String]) -> Option<PathBuf> {
     if args.first().map(String::as_str) != Some("render") {
         return None;
     }
@@ -385,7 +385,7 @@ pub fn pytanie_zgody(opis: &str) -> String {
 }
 
 /// Odpowiedź właściciela na pytanie o zgodę: `(readline() or "").strip().lower() in ("t", "tak", "y", "yes")`.
-pub fn odpowiedz_zgody(linia: &str) -> bool {
+pub(crate) fn odpowiedz_zgody(linia: &str) -> bool {
     matches!(
         system::py_strip(linia).to_lowercase().as_str(),
         "t" | "tak" | "y" | "yes"
@@ -402,14 +402,14 @@ pub fn zgoda_w_terminalu(terminal: bool, flota: Option<&str>, odpowiedz: &str) -
 
 /// Pierwszy argument wybiera tryb `main`.
 #[derive(Debug)]
-pub enum Tryb {
+pub(crate) enum Tryb {
     JarvoStan,
     JarvoZainstaluj,
     Normalny,
 }
 
 /// Tryb `main` z pierwszego argumentu (`args[:1] == [...]`).
-pub fn tryb_args(args: &[String]) -> Tryb {
+pub(crate) fn tryb_args(args: &[String]) -> Tryb {
     match args.first().map(String::as_str) {
         Some("--jarvo-stan") => Tryb::JarvoStan,
         Some("--jarvo-zainstaluj") => Tryb::JarvoZainstaluj,
@@ -418,7 +418,7 @@ pub fn tryb_args(args: &[String]) -> Tryb {
 }
 
 /// Katalogi do założenia przed uruchomieniem: cache i katalog pliku z `-o`, bez `""` i `"."`.
-pub fn katalogi_do_zalozenia(cache: &Path, wynik: Option<&Path>) -> Vec<PathBuf> {
+pub(crate) fn katalogi_do_zalozenia(cache: &Path, wynik: Option<&Path>) -> Vec<PathBuf> {
     let mut katalogi = Vec::new();
     for katalog in [Some(cache), wynik].into_iter().flatten() {
         let s = tekst(katalog);
@@ -523,7 +523,7 @@ fn bez_przerwania() -> io::Result<()> {
 }
 
 /// Zip z kodem jako __main__.py (stała data: ta sama treść daje te same bajty, drugi przebieg nic nie zmienia).
-pub fn zip_kodu_z_przerwaniem(
+pub(crate) fn zip_kodu_z_przerwaniem(
     kod: &[u8],
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Vec<u8>, BladOperacji> {
@@ -544,7 +544,7 @@ pub fn zip_kodu_z_przerwaniem(
 }
 
 /// Zip z kodem jako __main__.py, bez przerwania (dla wołających spoza Pythona).
-pub fn zip_kodu(kod: &[u8]) -> Result<Vec<u8>, BladOperacji> {
+pub(crate) fn zip_kodu(kod: &[u8]) -> Result<Vec<u8>, BladOperacji> {
     zip_kodu_z_przerwaniem(kod, &mut bez_przerwania)
 }
 
@@ -625,7 +625,7 @@ fn otworz_katalog(
 }
 
 /// Typ maszyny z nagłówka PE (0x8664 x64, 0xAA64 arm64): Windows arm64 bierze Pythona x64 w emulacji (I27).
-pub fn maszyna_pe_z_przerwaniem(
+pub(crate) fn maszyna_pe_z_przerwaniem(
     exe: &Path,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<u16, BladOperacji> {
@@ -660,7 +660,7 @@ pub fn maszyna_pe_z_przerwaniem(
 }
 
 /// Typ maszyny z nagłówka PE, bez przerwania (dla wołających spoza Pythona).
-pub fn maszyna_pe(exe: &Path) -> Result<u16, BladOperacji> {
+pub(crate) fn maszyna_pe(exe: &Path) -> Result<u16, BladOperacji> {
     maszyna_pe_z_przerwaniem(exe, &mut bez_przerwania)
 }
 
@@ -675,7 +675,7 @@ fn dopasuj_wheel(nazwa: &str) -> bool {
 
 /// Launcher distlib z koła pip, które Python ma w ensurepip (Lib/ensurepip/_bundled/pip-*.whl), dla maszyny tego
 /// python.exe. Ten sam plik buduje każdy skrypt z `pip install` na Windows; przyszedł w archiwum Pythona z sumą.
-pub fn launcher_windows_z_przerwaniem(
+pub(crate) fn launcher_windows_z_przerwaniem(
     python: &Path,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Vec<u8>, BladOperacji> {
@@ -730,19 +730,19 @@ pub fn launcher_windows_z_przerwaniem(
 }
 
 /// Launcher distlib z koła pip, bez przerwania (dla wołających spoza Pythona).
-pub fn launcher_windows(python: &Path) -> Result<Vec<u8>, BladOperacji> {
+pub(crate) fn launcher_windows(python: &Path) -> Result<Vec<u8>, BladOperacji> {
     launcher_windows_z_przerwaniem(python, &mut bez_przerwania)
 }
 
 /// `_sh`: pojedynczy napis w cudzysłowie sh.
-pub fn sh_cytuj(tekst: &str) -> String {
+pub(crate) fn sh_cytuj(tekst: &str) -> String {
     format!("'{}'", tekst.replace('\'', "'\\''"))
 }
 
 /// Bajty samodzielnego programu z kodu Pythona: nagłówek uruchamiający `python` z ARGUMENTY_PYTHONA na tym samym
 /// pliku i zip z kodem jako __main__.py (Python uruchamia zip także z dopisanym z przodu nagłówkiem). Windows:
 /// launcher distlib i wiersz #!; macOS i Linux: dwa wiersze sh.
-pub fn program_z_przerwaniem(
+pub(crate) fn program_z_przerwaniem(
     python: &Path,
     kod: &[u8],
     windows: bool,
@@ -776,12 +776,12 @@ pub fn program_z_przerwaniem(
 }
 
 /// Bajty samodzielnego programu z kodu Pythona, bez przerwania (dla wołających spoza Pythona).
-pub fn program(python: &Path, kod: &[u8], windows: bool, opis: &str) -> Result<Vec<u8>, BladOperacji> {
+pub(crate) fn program(python: &Path, kod: &[u8], windows: bool, opis: &str) -> Result<Vec<u8>, BladOperacji> {
     program_z_przerwaniem(python, kod, windows, opis, &mut bez_przerwania)
 }
 
 /// Program podmieniamy tylko przy zmianie treści.
-pub fn zapisz_program_z_przerwaniem(
+pub(crate) fn zapisz_program_z_przerwaniem(
     cel: &Path,
     tresc: &[u8],
     tryb: u32,
@@ -799,7 +799,7 @@ pub fn zapisz_program_z_przerwaniem(
 }
 
 /// Zapis programu bez przerwania (dla wołających spoza Pythona).
-pub fn zapisz_program(cel: &Path, tresc: &[u8], tryb: u32) -> Result<bool, BladOperacji> {
+pub(crate) fn zapisz_program(cel: &Path, tresc: &[u8], tryb: u32) -> Result<bool, BladOperacji> {
     zapisz_program_z_przerwaniem(cel, tresc, tryb, &mut bez_przerwania)
 }
 
@@ -807,7 +807,7 @@ pub fn zapisz_program(cel: &Path, tresc: &[u8], tryb: u32) -> Result<bool, BladO
 /// Zwraca zmienione pliki; ta sama treść = bez zapisu (drugi przebieg instalacji niczego nie zmienia).
 /// `zrodlo` to plik manimgx.py wkładany do zipa jako __main__.py; `modul` to moduł natywny kopiowany obok programu,
 /// żeby zip z -I -S mógł go zaimportować.
-pub fn zainstaluj_z_przerwaniem(
+pub(crate) fn zainstaluj_z_przerwaniem(
     bin_floty: &Path,
     python: &Path,
     zrodlo: &Path,
@@ -846,7 +846,7 @@ pub fn zainstaluj_z_przerwaniem(
 }
 
 /// Instalacja programu bez przerwania (dla wołających spoza Pythona).
-pub fn zainstaluj(
+pub(crate) fn zainstaluj(
     bin_floty: &Path,
     python: &Path,
     zrodlo: &Path,

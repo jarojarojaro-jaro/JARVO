@@ -67,15 +67,15 @@ fn rozmiar(opt: &Opcje) -> Result<Value, Blad> {
 
 // --------------------------------------------------------------------------- zdjęcia (Pillow)
 
-pub fn pillow_dostepny() -> bool {
+pub(crate) fn pillow_dostepny() -> bool {
     python_zdjec().is_some() && styk().is_some()
 }
 
-pub fn pillow_otwiera(fmt: &str) -> bool {
+pub(crate) fn pillow_otwiera(fmt: &str) -> bool {
     ZDJECIA.contains(&fmt)
 }
 
-pub fn pillow_krawedzie() -> Vec<(String, String, f64)> {
+pub(crate) fn pillow_krawedzie() -> Vec<(String, String, f64)> {
     let mut k = Vec::new();
     for a in ZDJECIA {
         for b in ZDJECIA.iter().filter(|f| **f != "psd").chain(&["pdf"]) {
@@ -85,7 +85,7 @@ pub fn pillow_krawedzie() -> Vec<(String, String, f64)> {
     k
 }
 
-pub fn pillow_zamien(src: &Path, dst: &Path, na: &str, opt: &Opcje) -> Result<Vec<PathBuf>, Blad> {
+pub(crate) fn pillow_zamien(src: &Path, dst: &Path, na: &str, opt: &Opcje) -> Result<Vec<PathBuf>, Blad> {
     if na == "pdf" {
         obrazy_do_pdf(&[src.to_path_buf()], dst, opt)?;
     } else {
@@ -102,7 +102,7 @@ pub fn pillow_zamien(src: &Path, dst: &Path, na: &str, opt: &Opcje) -> Result<Ve
     Ok(vec![dst.to_path_buf()])
 }
 
-pub fn obrazy_do_pdf(srcs: &[PathBuf], dst: &Path, opt: &Opcje) -> Result<(), Blad> {
+pub(crate) fn obrazy_do_pdf(srcs: &[PathBuf], dst: &Path, opt: &Opcje) -> Result<(), Blad> {
     let zrodla: Vec<_> = srcs.iter().map(|p| p.to_string_lossy()).collect();
     let z = json!({
         "zadanie": "pdf-z-obrazow",
@@ -116,15 +116,15 @@ pub fn obrazy_do_pdf(srcs: &[PathBuf], dst: &Path, opt: &Opcje) -> Result<(), Bl
 
 // --------------------------------------------------------------------------- mniejszy PDF (pikepdf)
 
-pub fn pikepdf_dostepny() -> bool {
+pub(crate) fn pikepdf_dostepny() -> bool {
     python_narzedzi().is_some() && styk().is_some()
 }
 
-pub fn pikepdf_krawedzie() -> Vec<(String, String, f64)> {
+pub(crate) fn pikepdf_krawedzie() -> Vec<(String, String, f64)> {
     vec![("pdf".to_owned(), "pdf".to_owned(), 1.0)]
 }
 
-pub fn pikepdf_zamien(src: &Path, dst: &Path, opt: &Opcje) -> Result<Vec<PathBuf>, Blad> {
+pub(crate) fn pikepdf_zamien(src: &Path, dst: &Path, opt: &Opcje) -> Result<Vec<PathBuf>, Blad> {
     let z = json!({
         "zadanie": "mniejszy-pdf",
         "zrodlo": src.to_string_lossy(),

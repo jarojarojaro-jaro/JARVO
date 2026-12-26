@@ -26,41 +26,41 @@ use jarvo_fundament::system;
 use jarvo_fundament::{KROK_PRZERWANIA, proces, sen_z_przerwaniem, sprawdz_przerwanie};
 
 /// Twardy limit jednego segmentu w sekundach (`ffmpeg -t`).
-pub const MAKS_SEGMENT: i64 = 75;
+pub(crate) const MAKS_SEGMENT: i64 = 75;
 /// Sekundy bez kroku w dzienniku Komputera: koniec segmentu.
-pub const CISZA: i64 = 20;
+pub(crate) const CISZA: i64 = 20;
 /// Maksimum segmentów w jednym katalogu nagrania.
-pub const MAKS_SEGMENTOW: i64 = 40;
+pub(crate) const MAKS_SEGMENTOW: i64 = 40;
 /// Najdłuższe ujęcie w filmie w sekundach (dłuższy segment jest przyspieszany).
-pub const MAKS_UJECIE: i64 = 5;
+pub(crate) const MAKS_UJECIE: i64 = 5;
 /// Sekundy obrazu po ostatnim kroku, gdy segment zamknęła cisza.
-pub const ZAPAS_PO_KROKU: i64 = 3;
+pub(crate) const ZAPAS_PO_KROKU: i64 = 3;
 /// Klatki na sekundę w nagraniu.
-pub const KLATKI: i64 = 10;
+pub(crate) const KLATKI: i64 = 10;
 /// Krok pętli strażnika w sekundach.
-pub const CO_ILE: f64 = 0.5;
+pub(crate) const CO_ILE: f64 = 0.5;
 /// Sekundy bez znaku życia strażnika: segment uznany za przerwany.
-pub const MARTWY: i64 = 10;
+pub(crate) const MARTWY: i64 = 10;
 /// Sekundy, które `stop` czeka na zamknięcie segmentu.
-pub const CZAS_ZAMKNIECIA: i64 = 25;
+pub(crate) const CZAS_ZAMKNIECIA: i64 = 25;
 /// Szerokość filmu w pikselach.
-pub const FILM_SZER: i64 = 1280;
+pub(crate) const FILM_SZER: i64 = 1280;
 /// Wysokość filmu w pikselach.
-pub const FILM_WYS: i64 = 720;
+pub(crate) const FILM_WYS: i64 = 720;
 /// Klatki na sekundę w filmie.
-pub const FILM_KLATKI: i64 = 30;
+pub(crate) const FILM_KLATKI: i64 = 30;
 /// Decyzje wejścia Komputera (`zasady.py`) oznaczające krok, który nie wyszedł.
-pub const NIEUDANE: [&str; 3] = ["odmowa", "czlowiek", "wstrzymane"];
+pub(crate) const NIEUDANE: [&str; 3] = ["odmowa", "czlowiek", "wstrzymane"];
 /// Wpisy kanału `ster`: Komputer stoi albo ma go właściciel.
-pub const PRZEJECIE: [&str; 2] = ["pauza", "przejmij"];
+pub(crate) const PRZEJECIE: [&str; 2] = ["pauza", "przejmij"];
 /// Ten kod działa na Windows.
-pub const WINDOWS: bool = sciezki::WINDOWS;
+pub(crate) const WINDOWS: bool = sciezki::WINDOWS;
 /// Ten kod działa na macOS.
-pub const MACOS: bool = sciezki::MACOS;
+pub(crate) const MACOS: bool = sciezki::MACOS;
 /// Nazwa pliku stanu nagrania w katalogu roboczym.
-pub const PLIK_STANU: &str = "stan.json";
+pub(crate) const PLIK_STANU: &str = "stan.json";
 /// Nazwa gotowego filmu w katalogu roboczym.
-pub const PLIK_FILMU: &str = "film.mp4";
+pub(crate) const PLIK_FILMU: &str = "film.mp4";
 
 const OPIS_MODULU: &str = r#"Film z pracy na ekranie Komputera Jarva: krótkie segmenty tylko z kroków, które działają, i film z szybkimi cięciami.
 
@@ -319,7 +319,7 @@ fn program(nazwa: &str) -> Option<String> {
     przenosne::program(OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned())
 }
 
-pub fn flagi_procesu(w_tle: bool) -> u32 {
+pub(crate) fn flagi_procesu(w_tle: bool) -> u32 {
     if !WINDOWS {
         return 0;
     }
@@ -332,7 +332,7 @@ pub fn flagi_procesu(w_tle: bool) -> u32 {
 
 /// Korzeń instalacji (rust/jarvo-fundament/src/sciezki.rs): JARVO_ROOT, a bez niego z JARVO_DATA_DIR (`<root>/dane/jarvo`)
 /// albo HERMES_HOME (`<root>/dane` lub `<root>/dane/profiles/<agent>`), na końcu domyślny korzeń systemu.
-pub fn korzen() -> Result<PathBuf, Blad> {
+pub(crate) fn korzen() -> Result<PathBuf, Blad> {
     let env = Proces;
     if env.zmienna("JARVO_ROOT").is_some() {
         return sciezki::korzen(&env);
@@ -353,7 +353,7 @@ pub fn korzen() -> Result<PathBuf, Blad> {
 }
 
 /// `<dane>/jarvo/komputer`: dziennik decyzji i plik pauzy (komputer/usluga.py katalogi).
-pub fn dane_komputera() -> Result<PathBuf, Blad> {
+pub(crate) fn dane_komputera() -> Result<PathBuf, Blad> {
     let baza = match Proces.zmienna("JARVO_DATA_DIR") {
         Some(jd) => system::pathlib(jd.as_os_str()),
         None => zlacz_wiele(&korzen()?, &["dane", "jarvo"]),
@@ -374,13 +374,13 @@ fn wczytaj_json_strict(p: &Path) -> Value {
 }
 
 /// `<stan>/komputer/ustawienia.json`: wlaczony, okno, na Linuksie `ekran` (zmienne pulpitu).
-pub fn ustawienia_komputera() -> Result<Value, Blad> {
+pub(crate) fn ustawienia_komputera() -> Result<Value, Blad> {
     let plik = zlacz_wiele(&korzen()?, &["stan", "komputer", "ustawienia.json"]);
     Ok(wczytaj_json_strict(&plik))
 }
 
 /// Argumenty wejścia ffmpeg dla ekranu z oknem Komputera i zmienne środowiska dla ffmpeg.
-pub fn wejscie_ekranu(ust: &Value, env: Option<&Value>) -> Result<(Vec<String>, Value), Blad> {
+pub(crate) fn wejscie_ekranu(ust: &Value, env: Option<&Value>) -> Result<(Vec<String>, Value), Blad> {
     let mapa = jako_slownik(ust, "get")?;
     if !prawdziwa(mapa.get("okno").unwrap_or(&Value::Null)) {
         return Err(blad_nagraj(
@@ -511,7 +511,7 @@ fn polecenie_ffmpeg_z(
 }
 
 /// Nagranie jednego segmentu: twardy limit `-t MAKS_SEGMENT`, h264 ultrafast (parzyste wymiary dla yuv420p).
-pub fn polecenie_ffmpeg(ffmpeg: &str, wejscie: &[String], plik: &Path) -> Vec<String> {
+pub(crate) fn polecenie_ffmpeg(ffmpeg: &str, wejscie: &[String], plik: &Path) -> Vec<String> {
     let mut znajdz = |nazwa: &str| program(nazwa);
     polecenie_ffmpeg_z(ffmpeg, wejscie, plik, &mut znajdz)
 }
@@ -523,7 +523,7 @@ fn stan_pusty() -> Value {
 }
 
 /// Stan nagrania z `stan.json`; brak, zły JSON albo zły kształt to `{"segmenty": []}`.
-pub fn wczytaj(k: &Path) -> Value {
+pub(crate) fn wczytaj(k: &Path) -> Value {
     let dane = wczytaj_json_strict(&zlacz(k, Path::new(PLIK_STANU)));
     match dane {
         Value::Object(mapa) if matches!(mapa.get("segmenty"), Some(Value::Array(_))) => Value::Object(mapa),
@@ -532,12 +532,12 @@ pub fn wczytaj(k: &Path) -> Value {
 }
 
 /// Zapis stanu nagrania przez plik tymczasowy i podmianę (`json.dumps(..., indent=1) + "\n"`).
-pub fn zapisz(k: &Path, stan: &Value) -> Result<(), Blad> {
+pub(crate) fn zapisz(k: &Path, stan: &Value) -> Result<(), Blad> {
     let mut brak = || -> io::Result<()> { Ok(()) };
     zapisz_z_przerwaniem(k, stan, &mut brak)
 }
 
-pub fn zapisz_z_przerwaniem(
+pub(crate) fn zapisz_z_przerwaniem(
     k: &Path,
     stan: &Value,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -634,7 +634,7 @@ fn status_ok(s: &Value) -> Result<bool, Blad> {
 }
 
 /// Zapis końca segmentu (jedyne miejsce, które ustawia status ok/nieudany); nagranie nieudanego idzie do kosza.
-pub fn zakoncz_segment(
+pub(crate) fn zakoncz_segment(
     k: &Path,
     nr: i64,
     status: &str,
@@ -646,7 +646,7 @@ pub fn zakoncz_segment(
     zakoncz_segment_z(k, nr, status, powod, ostatni_krok, kroki, &mut zegar)
 }
 
-pub fn zakoncz_segment_z(
+pub(crate) fn zakoncz_segment_z(
     k: &Path,
     nr: i64,
     status: &str,
@@ -742,12 +742,12 @@ fn zabij(pid: Option<&Value>) {
 }
 
 /// Segment „nagrywa”, którego strażnik nie daje znaku życia (awaria, restart komputera): nieudany.
-pub fn odswiez(k: &Path) -> Result<Value, Blad> {
+pub(crate) fn odswiez(k: &Path) -> Result<Value, Blad> {
     let mut zegar = ZegarSystemowy;
     odswiez_z(k, &mut zegar)
 }
 
-pub fn odswiez_z(k: &Path, zegar: &mut dyn Zegar) -> Result<Value, Blad> {
+pub(crate) fn odswiez_z(k: &Path, zegar: &mut dyn Zegar) -> Result<Value, Blad> {
     let mut stan = wczytaj(k);
     if let Some(s) = nagrywany(&stan)? {
         let nr = nr_z(&s)?;
@@ -768,7 +768,7 @@ pub fn odswiez_z(k: &Path, zegar: &mut dyn Zegar) -> Result<Value, Blad> {
 }
 
 /// Prosi strażnika o koniec bieżącego segmentu i czeka na jego zapis; None, gdy nic się nie nagrywa.
-pub fn zatrzymaj_z_przerwaniem(
+pub(crate) fn zatrzymaj_z_przerwaniem(
     k: &Path,
     nieudany: bool,
     zegar: &mut dyn Zegar,
@@ -933,7 +933,7 @@ fn start_wewnatrz(
 }
 
 /// Start jednego kroku: nagrywa segment (najwyżej `MAKS_SEGMENT` s), poprzedni zamyka.
-pub fn start_z_przerwaniem(
+pub(crate) fn start_z_przerwaniem(
     k: &Path,
     opis: &str,
     straznik: &[&Path],
@@ -956,7 +956,7 @@ fn dodaj_krotko(wynik: &mut Map<String, Value>, s: &Value) -> Result<(), Blad> {
 }
 
 /// Koniec kroku: segment udany (chyba że strażnik już zamknął go jako nieudany).
-pub fn stop_z_przerwaniem(
+pub(crate) fn stop_z_przerwaniem(
     k: &Path,
     nieudany: bool,
     zegar: &mut dyn Zegar,
@@ -1011,7 +1011,7 @@ fn podziel_bajty_linie(dane: &[u8]) -> Vec<&[u8]> {
 }
 
 /// Nowe pełne wiersze dziennika od bajtu `od`; po rotacji (plik krótszy) od początku.
-pub fn czytaj_dziennik(sciezka: &Path, od: i64) -> Result<(Vec<Value>, i64), Blad> {
+pub(crate) fn czytaj_dziennik(sciezka: &Path, od: i64) -> Result<(Vec<Value>, i64), Blad> {
     let rozmiar = match fs::metadata(sciezka) {
         Ok(m) => m.len() as i64,
         Err(_) => return Ok((Vec::new(), od)),
@@ -1323,7 +1323,7 @@ fn pilnuj_z_procesem(
 }
 
 /// Strażnik segmentu: uruchamia ffmpeg i zamyka segment na `stop`, przy odmowie, pauzie, ciszy albo limicie.
-pub fn pilnuj_z_przerwaniem(
+pub(crate) fn pilnuj_z_przerwaniem(
     k: &Path,
     nr: i64,
     zegar: &mut dyn Zegar,
@@ -1420,7 +1420,7 @@ fn polecenie_filmu_z(
 
 /// Jedno wywołanie ffmpeg: każdy segment przycięty do części z pracą, przyspieszony do najwyżej `MAKS_UJECIE` s,
 /// wpasowany w 1280×720 i sklejony (concat) bez przejść; h264 yuv420p, bez dźwięku.
-pub fn polecenie_filmu(ffmpeg: &str, k: &Path, segmenty: &[Value], cel: &Path) -> Result<(Vec<String>, f64), Blad> {
+pub(crate) fn polecenie_filmu(ffmpeg: &str, k: &Path, segmenty: &[Value], cel: &Path) -> Result<(Vec<String>, f64), Blad> {
     let mut znajdz = |nazwa: &str| program(nazwa);
     polecenie_filmu_z(ffmpeg, k, segmenty, cel, &mut znajdz)
 }
@@ -1433,7 +1433,7 @@ fn stem_pathlib(nazwa: &str) -> &str {
 }
 
 /// Film z udanych segmentów, każdy przyspieszony do `MAKS_UJECIE` s; błąd to brak udanych segmentów.
-pub fn film_z_przerwaniem(
+pub(crate) fn film_z_przerwaniem(
     k: &Path,
     wyjscie: Option<&Path>,
     zegar: &mut dyn Zegar,
@@ -1554,12 +1554,12 @@ pub fn film_z_przerwaniem(
 }
 
 /// Stan nagrania: nagrywany segment, udane, lista segmentów, film i limity.
-pub fn stan_nagrania(k: &Path) -> Result<Value, Blad> {
+pub(crate) fn stan_nagrania(k: &Path) -> Result<Value, Blad> {
     let mut zegar = ZegarSystemowy;
     stan_nagrania_z(k, &mut zegar)
 }
 
-pub fn stan_nagrania_z(k: &Path, zegar: &mut dyn Zegar) -> Result<Value, Blad> {
+pub(crate) fn stan_nagrania_z(k: &Path, zegar: &mut dyn Zegar) -> Result<Value, Blad> {
     let stan = odswiez_z(k, zegar)?;
     let s = nagrywany(&stan)?;
     let lista = segmenty(&stan)?;
@@ -1603,12 +1603,12 @@ pub fn stan_nagrania_z(k: &Path, zegar: &mut dyn Zegar) -> Result<Value, Blad> {
 }
 
 /// Po wysłaniu filmu: usuwa robocze nagrania (i film z `--z-filmem`).
-pub fn wyczysc(k: &Path, z_filmem: bool) -> Result<Value, Blad> {
+pub(crate) fn wyczysc(k: &Path, z_filmem: bool) -> Result<Value, Blad> {
     let mut zegar = ZegarSystemowy;
     wyczysc_z(k, z_filmem, &mut zegar)
 }
 
-pub fn wyczysc_z(k: &Path, z_filmem: bool, zegar: &mut dyn Zegar) -> Result<Value, Blad> {
+pub(crate) fn wyczysc_z(k: &Path, z_filmem: bool, zegar: &mut dyn Zegar) -> Result<Value, Blad> {
     if nagrywany(&odswiez_z(k, zegar)?)?.is_some() {
         return Err(blad_nagraj("trwa nagrywanie: najpierw stop"));
     }

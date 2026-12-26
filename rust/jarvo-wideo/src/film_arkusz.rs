@@ -24,7 +24,7 @@ const SCENORYS_KLATKA: i64 = 760;
 const SCENORYS_P: i64 = 28;
 
 #[derive(Debug, Clone)]
-pub struct Karta {
+pub(crate) struct Karta {
     pub obraz: Option<PathBuf>,
     pub nr: i64,
     pub czas: String,
@@ -35,7 +35,7 @@ pub struct Karta {
 }
 
 #[derive(Debug, Clone)]
-pub struct Arkusz {
+pub(crate) struct Arkusz {
     pub plik: String,
     pub sceny: Vec<i64>,
 }
@@ -370,7 +370,7 @@ fn obraz_rgb(ffmpeg: &str, path: &Path, fw: i64, fh: i64) -> Result<Vec<u8>, Bla
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn arkusze_scenorysu(
+pub(crate) fn arkusze_scenorysu(
     karty: &[Karta],
     naglowek: &str,
     podpis: &str,

@@ -51,7 +51,7 @@ pub(crate) fn sprawdz_sigterm() -> io::Result<()> {
 
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant)] // obiekt Pythona: każdy wariant trzyma własny stan uchwytu
-pub enum Obiekt {
+pub(crate) enum Obiekt {
     Wpis(Arc<Mutex<hq_omp_sesje::Wpis>>),
     Rpc(Arc<RpcRdzen<SwiatNatywny>>),
     Tura(Arc<TuraRdzen<SwiatNatywny>>),
@@ -89,7 +89,7 @@ impl Obiekt {
 }
 
 #[derive(Clone)]
-pub struct SwiatNatywny {
+pub(crate) struct SwiatNatywny {
     pub u: Uklad,
     pub env: Arc<HashMap<String, String>>,
     pub czytnik: Arc<Mutex<hq_czytnik_omp::Czytnik>>,
@@ -104,7 +104,7 @@ impl std::fmt::Debug for SwiatNatywny {
 }
 
 impl SwiatNatywny {
-    pub fn nowy(u: Uklad, env: HashMap<String, String>) -> Self {
+    pub(crate) fn nowy(u: Uklad, env: HashMap<String, String>) -> Self {
         PRZERWANO.store(false, Ordering::SeqCst);
         SwiatNatywny {
             u,
@@ -127,7 +127,7 @@ impl SwiatNatywny {
         }
     }
 
-    pub fn wg_wpisu(&self, o: &Obiekt) -> Result<Arc<Mutex<hq_omp_sesje::Wpis>>, Blad> {
+    pub(crate) fn wg_wpisu(&self, o: &Obiekt) -> Result<Arc<Mutex<hq_omp_sesje::Wpis>>, Blad> {
         o.wpis_arc()
             .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "oczekiwano wpisu sesji"))
     }

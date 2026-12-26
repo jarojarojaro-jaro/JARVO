@@ -14,14 +14,14 @@ use jarvo_fundament::system;
 use crate::edytor::{self, Dane, Kontekst};
 
 /// Ścieżka programu z PATH (albo sama nazwa, gdy nie ma).
-pub fn program(nazwa: &str) -> String {
+pub(crate) fn program(nazwa: &str) -> String {
     system::ktory(OsStr::new(nazwa), None)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| nazwa.to_owned())
 }
 
 /// `edytor.probe(path)`: te same pola i zachowanie (błąd ffprobe → `{"ok": false}`).
-pub fn probe_edytor(path: &Path) -> Dane {
+pub(crate) fn probe_edytor(path: &Path) -> Dane {
     let ffprobe = program("ffprobe");
     let mut uruchom = |cmd: &[String]| -> Result<String, Blad> {
         let wyjscie = Command::new(&cmd[0])
@@ -42,7 +42,7 @@ pub fn probe_edytor(path: &Path) -> Dane {
 }
 
 /// `edytor.probe(path)` jako `serde_json::Value`.
-pub fn probe_json(path: &Path) -> Value {
+pub(crate) fn probe_json(path: &Path) -> Value {
     edytor::json_z_dane(&probe_edytor(path))
 }
 
@@ -51,7 +51,7 @@ fn szukaj_edytora(katalog: &Path) -> Option<Kontekst> {
 }
 
 /// Katalog `hq/plugin` (albo katalog skryptów profilu z lookami), od którego szuka się biblioteki looków.
-pub fn kontekst_edytora() -> Kontekst {
+pub(crate) fn kontekst_edytora() -> Kontekst {
     if let Ok(repo) = std::env::var("JARVO_REPO")
         && !repo.is_empty()
     {
@@ -90,23 +90,23 @@ pub fn kontekst_edytora() -> Kontekst {
 }
 
 /// Wartość `tools()["ffmpeg"]` (albo `"ffmpeg"`).
-pub fn ffmpeg() -> String {
+pub(crate) fn ffmpeg() -> String {
     program("ffmpeg")
 }
 
 /// Wartość `tools()["ffprobe"]` (albo `"ffprobe"`).
-pub fn ffprobe() -> String {
+pub(crate) fn ffprobe() -> String {
     program("ffprobe")
 }
 
 /// Katalog skryptów profilu `jarvo-wideo` (jak `Path(__file__).resolve().parent` w Pythonie).
-pub fn here() -> PathBuf {
+pub(crate) fn here() -> PathBuf {
     crate::narzedzia::katalog_skryptow_wideo()
 }
 
 /// Plik skillu zewnętrznego z zainstalowanego profilu `jarvo-wideo`: w repo go nie ma, dokłada go budowa profilu.
 /// `HERMES_HOME` to dane instalacji albo profil agenta (także innego); bez pliku pierwszy kandydat (do komunikatu).
-pub fn z_profilu(wzgledna: &[&str]) -> PathBuf {
+pub(crate) fn z_profilu(wzgledna: &[&str]) -> PathBuf {
     z_profilu_dla(std::env::var_os("HERMES_HOME").filter(|v| !v.is_empty()), wzgledna)
 }
 
@@ -128,7 +128,7 @@ fn z_profilu_dla(hermes_home: Option<OsString>, wzgledna: &[&str]) -> PathBuf {
 }
 
 /// Kroje OFL z polskimi znakami (kopia `hq/web/fonts/kroje` albo `kroje` obok skryptów).
-pub fn kroje_dir() -> Option<PathBuf> {
+pub(crate) fn kroje_dir() -> Option<PathBuf> {
     let h = here();
     let r = h.ancestors().nth(3).map(Path::to_path_buf).unwrap_or_else(|| h.clone());
     [h.join("kroje"), r.join("hq").join("web").join("fonts").join("kroje")]
@@ -137,7 +137,7 @@ pub fn kroje_dir() -> Option<PathBuf> {
 }
 
 /// Krój z polskimi znakami do podpisów (bez PIL: pierwszy istniejący plik TTF/OTF z `wideo_lib::pliki_krojow`).
-pub fn czcionka_plik(gruby: bool) -> Option<PathBuf> {
+pub(crate) fn czcionka_plik(gruby: bool) -> Option<PathBuf> {
     let mut pliki = Vec::new();
     if gruby {
         pliki.extend(crate::wideo_lib::pliki_krojow(true));

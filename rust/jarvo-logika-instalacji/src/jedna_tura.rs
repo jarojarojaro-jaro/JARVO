@@ -33,19 +33,19 @@ pub const CZAS_TERM_S: f64 = 10.0;
 /// Czas na dołączenie wątku stderr w `bledy` (sekundy).
 pub const CZAS_BLEDY_S: f64 = 2.0;
 /// Czas po SIGTERM w `dobij_grupe` (sekundy).
-pub const CZAS_DOBIJ_TERM_S: f64 = 2.0;
+pub(crate) const CZAS_DOBIJ_TERM_S: f64 = 2.0;
 /// Odstęp sprawdzania grupy procesów w `dobij_grupe` (sekundy).
-pub const KROK_DOBIJ_S: f64 = 0.05;
+pub(crate) const KROK_DOBIJ_S: f64 = 0.05;
 /// Maksymalna liczba linii stderr w ogonie.
-pub const STDERR_MAKS: usize = 40;
+pub(crate) const STDERR_MAKS: usize = 40;
 /// Sygnał Stop tury (POSIX i Windows: 2).
-pub const SIGINT: i32 = 2;
+pub(crate) const SIGINT: i32 = 2;
 /// Sygnał zakończenia procesu (POSIX i Windows: 15).
 pub const SIGTERM: i32 = 15;
 /// Sygnał wymuszonego zakończenia (POSIX: 9).
 pub const SIGKILL: i32 = 9;
 /// Czy system ma `killpg` (POSIX).
-pub const MA_KILLPG: bool = cfg!(unix);
+pub(crate) const MA_KILLPG: bool = cfg!(unix);
 
 /// Krok snu w pętli czekania na proces (sekundy).
 const KROK_CZEKANIA_S: f64 = 0.01;
@@ -95,12 +95,12 @@ pub fn linia_modelu(etykieta: &str, model: &str) -> String {
 }
 
 /// Plik promptu w skrzynce: `.prompt-<nazwa>.md`.
-pub fn plik_promptu(skrzynka: &Path, nazwa: &str) -> PathBuf {
+pub(crate) fn plik_promptu(skrzynka: &Path, nazwa: &str) -> PathBuf {
     zlacz(skrzynka, &format!(".prompt-{nazwa}.md"))
 }
 
 /// `str(cfg.get("model") or "")` dla słownika konfiguracji z JSON.
-pub fn model_z_cfg(cfg: &Value) -> String {
+pub(crate) fn model_z_cfg(cfg: &Value) -> String {
     match cfg {
         Value::Object(mapa) => match mapa.get("model") {
             Some(v) if prawdziwa(v) => tekst_pythona(v),
@@ -122,7 +122,7 @@ pub fn sekrety_wlaczone(cfg: &Value) -> bool {
 }
 
 /// `int(cfg.get("okno") or 0)` z łapaniem `TypeError` i `ValueError` jak w Pythonie.
-pub fn okno(cfg: &Value) -> i64 {
+pub(crate) fn okno(cfg: &Value) -> i64 {
     let Some(v) = cfg.as_object().and_then(|m| m.get("okno")) else {
         return 0;
     };
@@ -387,7 +387,7 @@ impl OgonBledow {
         Self::default()
     }
 
-    pub fn dodaj(&self, linia: &str) {
+    pub(crate) fn dodaj(&self, linia: &str) {
         if system::py_strip(linia).is_empty() {
             return;
         }
@@ -452,7 +452,7 @@ impl CzytnikLinii {
     }
 
     /// Następna linia albo `None` na końcu strumienia; czekanie przerywalne sygnałem.
-    pub fn nastepna(&self, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Option<String>, Blad> {
+    pub(crate) fn nastepna(&self, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Option<String>, Blad> {
         loop {
             sprawdz_przerwanie(przerwanie)?;
             match self.odbiornik.recv_timeout(Duration::from_secs_f64(KROK_LINII_S)) {
@@ -672,7 +672,7 @@ impl Proces {
 }
 
 /// `os.killpg(pid, sig)`; `false`, gdy grupa nie istnieje albo brak `killpg`.
-pub fn grupa(pid: u32, sig: i32) -> bool {
+pub(crate) fn grupa(pid: u32, sig: i32) -> bool {
     #[cfg(unix)]
     {
         // SAFETY: killpg przyjmuje numer grupy procesów i numer sygnału; błędny pid zwraca ESRCH.
@@ -686,7 +686,7 @@ pub fn grupa(pid: u32, sig: i32) -> bool {
 }
 
 /// Nazwa sygnału w komunikacie logu (jak `signal.Signals(sig).name` dla używanych sygnałów).
-pub fn nazwa_sygnalu(sig: i32) -> String {
+pub(crate) fn nazwa_sygnalu(sig: i32) -> String {
     match sig {
         SIGINT => "SIGINT".into(),
         SIGTERM => "SIGTERM".into(),

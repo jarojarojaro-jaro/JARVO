@@ -22,17 +22,17 @@ use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_fundament::{Blad, system};
 
 /// Domyślny model Agy, gdy konfiguracja skrzynki go nie podaje.
-pub const MODEL: &str = "gemini-4-neon-medium";
+pub(crate) const MODEL: &str = "gemini-4-neon-medium";
 /// Bajty UTF-8 promptu w argumencie (limit jednego argumentu: 131072).
-pub const PROMPT_MAKS: usize = 100_000;
+pub(crate) const PROMPT_MAKS: usize = 100_000;
 /// Ile sekund czeka blokada konta na zwolnienie poprzedniej tury.
 pub const CZEKAJ_BLOKADY_S: f64 = 60.0;
 /// Przerwa między próbami blokady konta.
-pub const KROK_BLOKADY_S: f64 = 0.2;
+pub(crate) const KROK_BLOKADY_S: f64 = 0.2;
 /// Komunikat `Odmowa` po zajętej blokadzie konta.
 pub const ZAJETE: &str = "agy zajęte przez inną rozmowę";
 /// Wzór nagłówka `run_command` z kodem wyjścia i opcjonalnym wyjściem.
-pub const WZOR_WYNIKU: &str =
+pub(crate) const WZOR_WYNIKU: &str =
     r"(?s)\ACommand exited with code (-?\d+)\.\n\n(?:Command output:\n(.*)|No output from the command\.\s*)\z";
 
 static WYNIK: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(WZOR_WYNIKU)).unwrap());
@@ -51,7 +51,7 @@ fn int_python(s: &str) -> (bool, String) {
 }
 
 /// Wyjście `run_command` bez nagłówka agy i czy to błąd (kod różny od zera); nieznany kształt zostaje bez zmian.
-pub fn wynik_polecenia(surowy: &str) -> (String, bool) {
+pub(crate) fn wynik_polecenia(surowy: &str) -> (String, bool) {
     let t = surowy.replace("\r\n", "\n");
     let Some(m) = WYNIK.captures(&t) else {
         return (t, false);

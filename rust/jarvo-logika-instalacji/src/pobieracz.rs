@@ -24,14 +24,14 @@ use jarvo_fundament::system;
 use jarvo_fundament::{KROK_PRZERWANIA, sen_z_przerwaniem, sprawdz_przerwanie};
 
 /// Rozmiar kawałka czytanego z sieci i z pliku.
-pub const PORCJA: usize = 1 << 16;
+pub(crate) const PORCJA: usize = 1 << 16;
 /// Nazwa programu w nagłówku User-Agent.
 pub const AGENT: &str = "jarvo-instalator/1";
 /// Najdłuższa treść wpisu-dowiązania w zipie (to ścieżka celu, nie dane).
-pub const DOWIAZANIE_MAX: u64 = 4096;
+pub(crate) const DOWIAZANIE_MAX: u64 = 4096;
 
 /// Wywołanie zwrotne postępu: `(mam, razem, nazwa)`.
-pub type Postep<'a, E> = &'a mut dyn FnMut(i64, i64, &str) -> Result<(), E>;
+pub(crate) type Postep<'a, E> = &'a mut dyn FnMut(i64, i64, &str) -> Result<(), E>;
 
 /// Wyjście paska postępu: strumień Pythona (`write`, `flush`, `isatty`) albo błąd standardowy w Ruście.
 pub trait Wyjscie<E> {
@@ -114,7 +114,7 @@ pub struct WpisPliku {
 
 /// Jeden plik modelu z manifestu.
 #[derive(Debug, Clone, Default)]
-pub struct PlikModelu {
+pub(crate) struct PlikModelu {
     pub cel: String,
     pub url: String,
     pub sha256: String,
@@ -123,7 +123,7 @@ pub struct PlikModelu {
 
 /// Model z manifestu używany przez `zainstaluj_model`.
 #[derive(Debug, Clone, Default)]
-pub struct Model {
+pub(crate) struct Model {
     pub katalog: String,
     pub pliki: Vec<PlikModelu>,
 }
@@ -145,7 +145,7 @@ fn skroc(s: &str, n: usize) -> String {
 }
 
 /// Suma SHA-256 pliku (małymi literami).
-pub fn sha256_pliku(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
+pub(crate) fn sha256_pliku(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
     plik_hex(p, przerwanie)
 }
 
@@ -576,7 +576,7 @@ pub fn pobierz<E: From<Blad>>(
 }
 
 /// Czy ścieżka leży w katalogu, bez względu na wielkość liter na Windows (`_wewnatrz`).
-pub fn wewnatrz(katalog: &Path, sciezka: &Path) -> Result<bool, Blad> {
+pub(crate) fn wewnatrz(katalog: &Path, sciezka: &Path) -> Result<bool, Blad> {
     let k = system::normcase(
         &system::abspath(katalog.as_os_str())
             .map_err(Blad::bez_sciezki)?
@@ -603,7 +603,7 @@ pub fn wewnatrz(katalog: &Path, sciezka: &Path) -> Result<bool, Blad> {
 }
 
 /// Ścieżka z manifestu albo z dowiązania: względna, bez „..” i bez litery dysku (`_wzgledna`).
-pub fn wzgledna(rel: &str) -> bool {
+pub(crate) fn wzgledna(rel: &str) -> bool {
     let r = rel.replace('\\', "/");
     !r.is_empty() && !r.starts_with('/') && !r.contains(':') && !r.split('/').any(|c| c == "..")
 }
@@ -1225,7 +1225,7 @@ pub fn rozpakuj(
 }
 
 /// Ścieżka z manifestu w katalogu narzędzia, bez rozwiązywania samego wpisu (`_w_katalogu`).
-pub fn w_katalogu(katalog: &Path, rel: &str, pole: &str) -> Result<PathBuf, Blad> {
+pub(crate) fn w_katalogu(katalog: &Path, rel: &str, pole: &str) -> Result<PathBuf, Blad> {
     if !wzgledna(rel) {
         return Err(blad_pobierania(format!(
             "{pole}: {} ma być ścieżką względną w katalogu narzędzia",
@@ -1245,7 +1245,7 @@ pub fn w_katalogu(katalog: &Path, rel: &str, pole: &str) -> Result<PathBuf, Blad
 
 /// Kroki z manifestu po rozpakowaniu: najpierw `usun` (zbędne programy, np. sqlite3 z błędem WAL-reset
 /// w platform-tools), potem `zmien_nazwe` (np. exiftool(-k).exe → exiftool.exe). Brak pliku = błąd manifestu.
-pub fn po_rozpakowaniu(
+pub(crate) fn po_rozpakowaniu(
     katalog: &Path,
     usun: &[String],
     zmien_nazwe: &[(String, String)],
@@ -1313,7 +1313,7 @@ fn unquote(s: &str) -> String {
 }
 
 /// Nazwa pliku z końcówki adresu, zdekodowana (cpython-3.13.17%2B… → cpython-3.13.17+…), bez zapytania.
-pub fn nazwa_z_adresu(url: &str) -> String {
+pub(crate) fn nazwa_z_adresu(url: &str) -> String {
     let bez_zapytania = url.split_once('?').map_or(url, |(przed, _)| przed);
     let koncowka = bez_zapytania.rsplit('/').next().unwrap_or("");
     let odkodowana = unquote(koncowka);
@@ -1330,7 +1330,7 @@ pub fn katalog_wersji(wersja: &str) -> String {
 /// a zmiana nazwy katalogu daje wtedy WinError 5.
 #[allow(clippy::too_many_arguments)] // 8 argumentów: ścieżki, próby, Windows, podmiana, odmowa, czekanie i przerwanie sygnałem.
 #[allow(clippy::type_complexity)] // Czekanie dostaje sprawdzenie przerwania, żeby sen dało się przerwać co 100 ms.
-pub fn zamien_ponawiaj<E: From<Blad>>(
+pub(crate) fn zamien_ponawiaj<E: From<Blad>>(
     z: &Path,
     na: &Path,
     prob: i64,
@@ -1362,7 +1362,7 @@ pub fn zamien_ponawiaj<E: From<Blad>>(
 }
 
 /// `os.replace` z ponowieniem na Windows (domyślne wywołanie systemu).
-pub fn zamien(z: &Path, na: &Path, prob: i64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+pub(crate) fn zamien(z: &Path, na: &Path, prob: i64, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
     let windows = cfg!(windows);
     let mut podmien =
         |z: &Path, na: &Path| -> Result<(), Blad> { zamien_os(z, na).map_err(|e| Blad::systemu2(e, z, na)) };
@@ -1492,7 +1492,7 @@ pub fn zainstaluj<E: From<Blad>>(
 
 /// Wszystkie pliki modelu z manifestu do `katalog_modeli/<katalog>/<cel>`, każdy ze sprawdzoną sumą. Plik już
 /// obecny z dobrą sumą zostaje (bez sieci). Zwraca katalog modelu.
-pub fn zainstaluj_model<E: From<Blad>>(
+pub(crate) fn zainstaluj_model<E: From<Blad>>(
     nazwa: &str,
     model: &Model,
     katalog_modeli: &Path,

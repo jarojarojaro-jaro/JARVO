@@ -20,7 +20,7 @@ use jarvo_fundament::{KROK_PRZERWANIA, sprawdz_przerwanie};
 pub type Okno = c_ulong;
 
 /// Stan mapy okna `IsViewable`.
-pub const MAPA_WIDOCZNE: c_int = 2;
+pub(crate) const MAPA_WIDOCZNE: c_int = 2;
 
 /// XWindowAttributes (Xlib.h).
 #[repr(C)]

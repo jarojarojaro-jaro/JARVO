@@ -3,7 +3,7 @@
 //! Port `zgody/plugin/klucze.py` (commit c69cbc2b) bez rejestracji w Hermesie. Decyzje, kolejność
 //! i teksty są te same co w Pythonie; redakcję Hermesa wołamy przez `crate::kontekst::redaguj`.
 
-pub use crate::powloka::{MACOS, WINDOWS};
+pub(crate) use crate::powloka::{MACOS, WINDOWS};
 pub use jarvo_fundament::wspolne::WZORY_SEKRETOW;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
@@ -28,7 +28,7 @@ use jarvo_fundament::tekst::linie as linie_py;
 // ------------------------------------------------------------------------------------------------ miejsca poufne
 
 /// Katalogi w domu (każdego z domów: właściciela i HOME terminala), poufne w całości.
-pub const KATALOGI_DOMU: &[(&str, &str)] = &[
+pub(crate) const KATALOGI_DOMU: &[(&str, &str)] = &[
     (".ssh", "~/.ssh"),
     (".config/gh", "~/.config/gh"),
     (".secrets", "~/.secrets"),
@@ -40,10 +40,10 @@ pub const KATALOGI_DOMU: &[(&str, &str)] = &[
 ];
 
 /// Sejf konfiguracji Jarva względem korzenia danych.
-pub const SEJF: (&str, &str) = ("jarvo", "konfig");
+pub(crate) const SEJF: (&str, &str) = ("jarvo", "konfig");
 
 /// Katalogi, których nie przeglądamy, szukając plików poufnych w drzewie.
-pub const POMIJANE: &[&str] = &[
+pub(crate) const POMIJANE: &[&str] = &[
     "node_modules",
     ".git",
     "__pycache__",
@@ -63,12 +63,12 @@ pub const POMIJANE: &[&str] = &[
     "site-packages",
 ];
 
-pub const SKAN_KATALOGOW: usize = 1500;
-pub const SKAN_GLEBOKOSC: usize = 8;
-pub const SKAN_TTL_S: f64 = 20.0;
+pub(crate) const SKAN_KATALOGOW: usize = 1500;
+pub(crate) const SKAN_GLEBOKOSC: usize = 8;
+pub(crate) const SKAN_TTL_S: f64 = 20.0;
 
 /// Nazwy typowe dla katalogów poufnych: zawężenie odczytu hurtowego.
-pub const NAZWY_W_KATALOGACH: &[&str] = &[
+pub(crate) const NAZWY_W_KATALOGACH: &[&str] = &[
     "id_ed25519",
     "id_rsa",
     "hosts.yml",
@@ -88,14 +88,14 @@ pub const NAZWY_W_KATALOGACH: &[&str] = &[
 
 // ------------------------------------------------------------------------------------------------ wartości z sejfu
 
-pub const ZNACZNIK: &str = "[klucz ukryty: {}]";
-pub const UKRYTE: &str = "[klucz ukryty]";
-pub const MIN_DLUGOSC: usize = 12;
-pub const MAKS_PLIK: usize = 256 * 1024;
-pub const MAKS_PLIKOW: usize = 400;
-pub const MAKS_WARTOSCI: usize = 3000;
+pub(crate) const ZNACZNIK: &str = "[klucz ukryty: {}]";
+pub(crate) const UKRYTE: &str = "[klucz ukryty]";
+pub(crate) const MIN_DLUGOSC: usize = 12;
+pub(crate) const MAKS_PLIK: usize = 256 * 1024;
+pub(crate) const MAKS_PLIKOW: usize = 400;
+pub(crate) const MAKS_WARTOSCI: usize = 3000;
 
-pub const BANALNE: &[&str] = &[
+pub(crate) const BANALNE: &[&str] = &[
     "true",
     "false",
     "none",
@@ -114,7 +114,7 @@ pub const BANALNE: &[&str] = &[
     "default",
 ];
 
-pub const CZLONY_KLUCZA: &[&str] = &[
+pub(crate) const CZLONY_KLUCZA: &[&str] = &[
     "key",
     "apikey",
     "token",
@@ -158,7 +158,7 @@ pub const CZLONY_KLUCZA: &[&str] = &[
     "pat",
 ];
 
-pub const BRAMKI: &[&[&str]] = &[
+pub(crate) const BRAMKI: &[&[&str]] = &[
     &["PRIVATE KEY-----"],
     &["sk-"],
     &["sk-"],
@@ -177,7 +177,7 @@ pub const BRAMKI: &[&[&str]] = &[
     &["apikey_"],
 ];
 
-pub const HERMES_DO: usize = 64 * 1024;
+pub(crate) const HERMES_DO: usize = 64 * 1024;
 
 // ------------------------------------------------------------------------------------------------ wzorce
 
@@ -278,7 +278,7 @@ fn slowo_py(c: char) -> bool {
 // ------------------------------------------------------------------------------------------------ ścieżki
 
 /// `_k`: postać do porównań bez końcowego ukośnika, bez wielkości liter na Windows i macOS.
-pub fn k(p: &str) -> String {
+pub(crate) fn k(p: &str) -> String {
     let mut s = p.to_owned();
     if WINDOWS {
         s = system::normcase(OsStr::new(s.as_str())).to_string_lossy().into_owned();
@@ -299,7 +299,7 @@ pub fn k(p: &str) -> String {
     s
 }
 
-pub fn wewnatrz(k: &str, korzen: &str) -> bool {
+pub(crate) fn wewnatrz(k: &str, korzen: &str) -> bool {
     if k == korzen {
         return true;
     }
@@ -317,11 +317,11 @@ pub fn wewnatrz(k: &str, korzen: &str) -> bool {
     }
 }
 
-pub fn nazwa_poufna(nazwa: &str) -> bool {
+pub(crate) fn nazwa_poufna(nazwa: &str) -> bool {
     NAZWY_RE.is_match(nazwa) && !SZABLONY_RE.is_match(nazwa)
 }
 
-pub fn realna(p: &str) -> Option<String> {
+pub(crate) fn realna(p: &str) -> Option<String> {
     if p.is_empty() || p.contains('\0') {
         return None;
     }
@@ -354,7 +354,7 @@ fn dom_z_bazy() -> Option<String> {
 }
 
 /// Domy właściciela procesu (pwd, ~, $HOME, %USERPROFILE%) po realpath.
-pub fn domy() -> Vec<String> {
+pub(crate) fn domy() -> Vec<String> {
     let mut kandydaci: Vec<String> = vec![
         system::rozwin_dom_os(OsStr::new("~")).to_string_lossy().into_owned(),
         std::env::var_os("HOME")
@@ -382,7 +382,7 @@ pub fn domy() -> Vec<String> {
 }
 
 /// Korzeń danych Hermesa/Jarva (HERMES_HOME bez `profiles/<profil>`).
-pub fn korzen_danych() -> Option<String> {
+pub(crate) fn korzen_danych() -> Option<String> {
     let env_home = std::env::var_os("HERMES_HOME")
         .map(|v| v.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -409,7 +409,7 @@ pub fn korzen_danych() -> Option<String> {
 }
 
 /// Katalogi sejfu konfiguracji: <dane>/jarvo/konfig i <JARVO_DIR>/konfig.
-pub fn sejfy(korzen: Option<&str>) -> Vec<String> {
+pub(crate) fn sejfy(korzen: Option<&str>) -> Vec<String> {
     let pierwsza: Option<String> = match korzen {
         Some(x) if !x.is_empty() => Some(x.to_owned()),
         _ => korzen_danych(),
@@ -450,7 +450,7 @@ pub fn sejfy(korzen: Option<&str>) -> Vec<String> {
 
 // ------------------------------------------------------------------------------------------------ Miejsca
 
-pub type KluczSkanu = (String, bool, Vec<String>, Vec<String>, Vec<String>);
+pub(crate) type KluczSkanu = (String, bool, Vec<String>, Vec<String>, Vec<String>);
 
 #[derive(Debug, Default)]
 pub struct Miejsca {
@@ -576,7 +576,7 @@ impl Miejsca {
     }
 
     /// Cel zapisu w miejscu poufnym (sejf, ~/.ssh, ~/.secrets): kopia klucza tam nie wynosi go na zewnątrz.
-    pub fn w_sejfie(&self, sciezka: &str) -> bool {
+    pub(crate) fn w_sejfie(&self, sciezka: &str) -> bool {
         if sciezka.is_empty() {
             return false;
         }
@@ -587,7 +587,7 @@ impl Miejsca {
     }
 
     /// Opis miejsca poufnego w drzewie `katalog` (odczyt hurtowy) albo None.
-    pub fn zawiera(
+    pub(crate) fn zawiera(
         &self,
         katalog: &str,
         ukryte: bool,
@@ -650,7 +650,7 @@ impl Miejsca {
     }
 
     /// Katalogi poufne w całości: katalogi domu i sejfy.
-    pub fn znane(&self) -> Vec<(String, String)> {
+    pub(crate) fn znane(&self) -> Vec<(String, String)> {
         let mut wynik = self.katalogi.clone();
         for s in &self.sejfy {
             wynik.push((s.clone(), "sejf konfig/".to_owned()));
@@ -659,7 +659,7 @@ impl Miejsca {
     }
 
     /// Plik o nazwie poufnej w drzewie (BFS, najwyżej SKAN_KATALOGOW katalogów).
-    pub fn skanuj(&self, katalog: &str, pominiety: &dyn Fn(&str, bool) -> bool) -> Option<String> {
+    pub(crate) fn skanuj(&self, katalog: &str, pominiety: &dyn Fn(&str, bool) -> bool) -> Option<String> {
         let znane: HashSet<String> = self.znane().into_iter().map(|(k, _)| k).collect();
         let mut kolejka: VecDeque<(String, usize)> = VecDeque::new();
         kolejka.push_back((katalog.to_owned(), 0));
@@ -889,7 +889,7 @@ fn przetlumacz_fnmatch(pat: &str) -> Option<String> {
 // ------------------------------------------------------------------------------------------------ wartości z tekstu
 
 /// Wartość, którą maskujemy: co najmniej MIN_DLUGOSC znaków, nie banalna, nie ścieżka, nie adres bez hasła.
-pub fn wartosc_ok(v: &str) -> bool {
+pub(crate) fn wartosc_ok(v: &str) -> bool {
     let v = system::py_strip(v);
     let male = v.to_lowercase();
     if v.chars().count() < MIN_DLUGOSC
@@ -923,7 +923,7 @@ fn wyglada_na_dysk(v: &str) -> bool {
     matches!(it.next(), Some('\\') | Some('/'))
 }
 
-pub fn losowa(v: &str) -> bool {
+pub(crate) fn losowa(v: &str) -> bool {
     v.chars().count() >= 20
         && !v.chars().any(system::py_isspace)
         && ND_RE.is_match(v)
@@ -932,7 +932,7 @@ pub fn losowa(v: &str) -> bool {
 }
 
 /// Czy nazwa zmiennej albo pola mówi, że wartość jest kluczem.
-pub fn nazwa_klucza(nazwa: &str) -> bool {
+pub(crate) fn nazwa_klucza(nazwa: &str) -> bool {
     let znaki: Vec<char> = nazwa.chars().collect();
     let mut z_podkresleniami = String::with_capacity(nazwa.len() + 4);
     for (i, &c) in znaki.iter().enumerate() {
@@ -951,7 +951,7 @@ pub fn nazwa_klucza(nazwa: &str) -> bool {
     czlony.any(|c| CZLONY_KLUCZA.contains(&c) || FRAGMENTY.iter().any(|s| c.contains(*s)))
 }
 
-pub fn bez_cudzyslowu(v: &str) -> String {
+pub(crate) fn bez_cudzyslowu(v: &str) -> String {
     let v = system::py_strip(v);
     let znaki: Vec<char> = v.chars().collect();
     if znaki.len() >= 2 && znaki[0] == znaki[znaki.len() - 1] && (znaki[0] == '\'' || znaki[0] == '"') {
@@ -1118,7 +1118,7 @@ fn json_escape_content(s: &str, ensure_ascii: bool) -> String {
 }
 
 /// ([(postać tekstowa, czy bezpieczna w tekście JSON)], fragmenty base64).
-pub fn warianty(v: &str) -> (Vec<(String, bool)>, Vec<String>) {
+pub(crate) fn warianty(v: &str) -> (Vec<(String, bool)>, Vec<String>) {
     let sama_ok = !v.chars().any(|c| c == '"' || c == '\\' || (c as u32) < 0x20);
     let teksty = [
         (v.to_owned(), sama_ok),
@@ -1173,7 +1173,7 @@ pub fn warianty(v: &str) -> (Vec<(String, bool)>, Vec<String>) {
 }
 
 /// (katalogi przeglądane w głąb, pojedyncze pliki) z wartościami kluczy dla maskowania.
-pub fn zrodla_domyslne() -> (Vec<String>, Vec<String>) {
+pub(crate) fn zrodla_domyslne() -> (Vec<String>, Vec<String>) {
     let korzen = korzen_danych();
     let mut katalogi: Vec<String> = sejfy(korzen.as_deref());
     let mut pliki: Vec<String> = Vec::new();
@@ -1241,7 +1241,7 @@ pub fn zrodla_domyslne() -> (Vec<String>, Vec<String>) {
     (katalogi, pliki)
 }
 
-pub fn podpis(p: &str) -> Option<(i128, u64)> {
+pub(crate) fn podpis(p: &str) -> Option<(i128, u64)> {
     if p.contains('\0') {
         return None;
     }
@@ -1669,8 +1669,8 @@ struct StanSejfu {
     b64: Vec<(String, String)>,
 }
 
-pub type ZrodlaFn = Arc<dyn Fn() -> (Vec<String>, Vec<String>) + Send + Sync>;
-pub type MiejscaFn = Arc<dyn Fn() -> Miejsca + Send + Sync>;
+pub(crate) type ZrodlaFn = Arc<dyn Fn() -> (Vec<String>, Vec<String>) + Send + Sync>;
+pub(crate) type MiejscaFn = Arc<dyn Fn() -> Miejsca + Send + Sync>;
 
 /// Wartości kluczy z plików (odświeżane po zmianie mtime albo rozmiaru) i igły do maskowania.
 pub struct Sejf {
@@ -1711,7 +1711,7 @@ impl Default for Sejf {
 }
 
 impl Sejf {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let zrodla: ZrodlaFn = Arc::new(zrodla_domyslne);
         Self {
             zrodla,
@@ -1734,7 +1734,7 @@ impl Sejf {
         }
     }
 
-    pub fn z_zrodlami_i_miejscami<F, G>(zrodla: F, miejsca: G) -> Self
+    pub(crate) fn z_zrodlami_i_miejscami<F, G>(zrodla: F, miejsca: G) -> Self
     where
         F: Fn() -> (Vec<String>, Vec<String>) + Send + Sync + 'static,
         G: Fn() -> Miejsca + Send + Sync + 'static,
@@ -1749,7 +1749,7 @@ impl Sejf {
         }
     }
 
-    pub fn z_miejscami<G>(miejsca: G) -> Self
+    pub(crate) fn z_miejscami<G>(miejsca: G) -> Self
     where
         G: Fn() -> Miejsca + Send + Sync + 'static,
     {
@@ -1767,16 +1767,16 @@ impl Sejf {
         zablokuj(&self.stan).teksty.clone()
     }
 
-    pub fn b64(&self) -> Vec<(String, String)> {
+    pub(crate) fn b64(&self) -> Vec<(String, String)> {
         zablokuj(&self.stan).b64.clone()
     }
 
-    pub fn lista(&self, katalog: &str, gl: usize) -> Vec<String> {
+    pub(crate) fn lista(&self, katalog: &str, gl: usize) -> Vec<String> {
         let mut stan = zablokuj(&self.stan);
         self.lista_wew(&mut stan, katalog, gl)
     }
 
-    pub fn z_pliku(&self, p: &str) -> Vec<(String, String)> {
+    pub(crate) fn z_pliku(&self, p: &str) -> Vec<(String, String)> {
         let mut stan = zablokuj(&self.stan);
         self.z_pliku_wew(&mut stan, p)
     }
@@ -1851,7 +1851,7 @@ impl Sejf {
     }
 
     /// Odśwież wartości z plików i zmiennych otoczenia, jeśli zmienił się odcisk.
-    pub fn odswiez(&self) {
+    pub(crate) fn odswiez(&self) {
         let _kolejka = zablokuj(&self.odswiezanie);
         let (katalogi, pliki) = (*self.zrodla)();
         let m = self.miejsca.as_ref().map(|f| (**f)());
@@ -1965,7 +1965,7 @@ static SEJF_INSTANCJA: LazyLock<Sejf> = LazyLock::new(|| {
     }
 });
 
-pub fn sejf() -> &'static Sejf {
+pub(crate) fn sejf() -> &'static Sejf {
     &SEJF_INSTANCJA
 }
 
@@ -2038,7 +2038,7 @@ fn znajdz_trafienia(tekst: &str, teksty: &[(String, String, bool)], tab: &[u32],
 }
 
 /// Wartości z sejfu w tekście → [klucz ukryty: NAZWA] (sama, JSON, URL-encoded, fragment base64).
-pub fn maskuj_wartosci(tekst: &str, sejf: &Sejf, json_tekst: bool) -> String {
+pub(crate) fn maskuj_wartosci(tekst: &str, sejf: &Sejf, json_tekst: bool) -> String {
     let stan = zablokuj(&sejf.stan);
     let mut wynik = tekst.to_owned();
     if stan.tab.len() == 1 << 16 {
@@ -2142,7 +2142,7 @@ static SEKRETY_OSOBNO: LazyLock<Vec<(Vec<&'static str>, Wzor)>> = LazyLock::new(
 });
 
 /// Wzorce znanych kluczy: redakcja Hermesa (gdy jest), SEKRETY, Bearer/Basic, hasło w adresie.
-pub fn maskuj_wzorce(tekst: &str, json_tekst: bool) -> String {
+pub(crate) fn maskuj_wzorce(tekst: &str, json_tekst: bool) -> String {
     let mut wynik = tekst.to_owned();
     if !json_tekst
         && wynik.chars().count() <= HERMES_DO
@@ -2199,7 +2199,7 @@ pub fn maskuj_wzorce(tekst: &str, json_tekst: bool) -> String {
     wynik
 }
 
-pub fn dane_obrazu(t: &str) -> bool {
+pub(crate) fn dane_obrazu(t: &str) -> bool {
     if !t.starts_with("data:") {
         return false;
     }
@@ -2312,7 +2312,7 @@ pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
 }
 
 /// Struktura wyniku narzędzia (słownik, lista) z zamaskowanymi tekstami.
-pub fn maskuj_strukture(x: &Value, s: &Sejf) -> Value {
+pub(crate) fn maskuj_strukture(x: &Value, s: &Sejf) -> Value {
     match x {
         Value::String(t) => {
             if dane_obrazu(t) {
@@ -2380,7 +2380,7 @@ fn maskuj_awaryjnie(wynik: &Value) -> Value {
 }
 
 /// Hak transform_tool_result: zamaskowany wynik albo None.
-pub fn hak_wyniku(_tool_name: &str, result: &Value) -> Option<String> {
+pub(crate) fn hak_wyniku(_tool_name: &str, result: &Value) -> Option<String> {
     let Value::String(s) = result else {
         return None;
     };
@@ -2394,7 +2394,7 @@ pub fn hak_wyniku(_tool_name: &str, result: &Value) -> Option<String> {
 }
 
 /// Hak transform_terminal_output: zamaskowane wyjście albo None.
-pub fn hak_terminala(_command: &str, output: &Value) -> Option<String> {
+pub(crate) fn hak_terminala(_command: &str, output: &Value) -> Option<String> {
     let Value::String(s) = output else {
         return None;
     };
@@ -2408,7 +2408,7 @@ pub fn hak_terminala(_command: &str, output: &Value) -> Option<String> {
 }
 
 /// Middleware tool_execution: maskuje wynik, zanim zobaczą go haki innych wtyczek.
-pub fn middleware<F>(_tool_name: &str, args: &Value, next_call: F) -> Value
+pub(crate) fn middleware<F>(_tool_name: &str, args: &Value, next_call: F) -> Value
 where
     F: FnOnce(&Value) -> Value,
 {

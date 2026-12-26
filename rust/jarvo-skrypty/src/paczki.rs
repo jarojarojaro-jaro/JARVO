@@ -171,7 +171,7 @@ impl rdzen::Zaleznosci for ZaleznosciNatywne {
 }
 
 /// Uruchamia `jarvo skrypt paczki` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main("jarvo skrypt paczki", argv, &mut zaleznosci, &mut przerwanie) {

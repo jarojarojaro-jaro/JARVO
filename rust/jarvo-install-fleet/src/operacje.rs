@@ -35,7 +35,7 @@ fn lista_str(v: Option<&Value>) -> Vec<String> {
 }
 
 /// Włączone i wyłączone wtyczki z `config.yaml` (`plugins.enabled`, `plugins.disabled`).
-pub fn wlaczone(config: &Path) -> Result<(Vec<String>, Vec<String>), Blad> {
+pub(crate) fn wlaczone(config: &Path) -> Result<(Vec<String>, Vec<String>), Blad> {
     let mapa = yaml::wczytaj_mape(config)?;
     let lista = |klucz: &str| lista_str(mapa.get("plugins").and_then(|w| w.get(klucz)));
     Ok((lista("enabled"), lista("disabled")))
@@ -58,7 +58,7 @@ fn wezel_mut<'a>(mapa: &'a mut Map<String, Value>, sciezka: &[&str]) -> &'a mut 
 
 /// `ustaw_klucze`: wpisuje klucze ze ścieżkami z kropkami do configu; `+`/`-` na końcu dopisuje/usuwa wpisy listy
 /// według `provider`. Zwraca `true`, gdy coś się zmieniło.
-pub fn ustaw_klucze(cfg: &mut Map<String, Value>, klucze: &Map<String, Value>) -> bool {
+pub(crate) fn ustaw_klucze(cfg: &mut Map<String, Value>, klucze: &Map<String, Value>) -> bool {
     let mut pary: Vec<(&String, &Value)> = klucze.iter().collect();
     pary.sort_by(|a, b| a.0.cmp(b.0));
     let mut zmiana = false;

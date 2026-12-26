@@ -32,31 +32,31 @@ use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_pythona;
 
-pub const REPO_GH: &str = "jarojarojaro-jaro/JARVO";
+pub(crate) const REPO_GH: &str = "jarojarojaro-jaro/JARVO";
 pub const API: &str = "https://api.github.com";
 pub const KOD: &str = "https://codeload.github.com";
-pub const REF_DOMYSLNY: &str = "stabilna";
-pub const REF_PRACY: &str = "main";
-pub const PLIK_WERSJI: &str = ".jarvo-wersja";
-pub const PLIK_REFU: &str = ".jarvo-ref";
-pub const STAN: &str = "aktualizacja.json";
+pub(crate) const REF_DOMYSLNY: &str = "stabilna";
+pub(crate) const REF_PRACY: &str = "main";
+pub(crate) const PLIK_WERSJI: &str = ".jarvo-wersja";
+pub(crate) const PLIK_REFU: &str = ".jarvo-ref";
+pub(crate) const STAN: &str = "aktualizacja.json";
 pub const ZAMEK: &str = "aktualizacja.lock";
-pub const LOG: &str = "aktualizacja.log";
-pub const LOG_PANELU: &str = "aktualizacja-panel.log";
-pub const STAN_PANELU: [&str; 2] = ["state", "update.json"];
-pub const PROSBA_PANELU: [&str; 2] = ["state", "update-request"];
+pub(crate) const LOG: &str = "aktualizacja.log";
+pub(crate) const LOG_PANELU: &str = "aktualizacja-panel.log";
+pub(crate) const STAN_PANELU: [&str; 2] = ["state", "update.json"];
+pub(crate) const PROSBA_PANELU: [&str; 2] = ["state", "update-request"];
 pub const MAGAZYN: &str = "jarvo-github";
-pub const CZAS_INSTALATORA: f64 = 3600.0;
-pub const CZAS_DOCTORA: f64 = 600.0;
-pub const CZAS_ROZGRZEWKI: f64 = 120.0;
-pub const CO_ILE_ROZGRZEWKA: f64 = 10.0;
-pub const CO_ILE_SPRAWDZAC: f64 = 3600.0;
-pub const CO_ILE_PULS: f64 = 60.0;
-pub const CO_ILE_PROSBA: f64 = 3.0;
-pub const CO_ILE_STAN: f64 = 15.0;
-pub const CZAS_STARTU: f64 = 120.0;
-pub const PROBY_ARCHIWUM: usize = 2;
-pub const PROGRAMY_JARVA: [&str; 10] = [
+pub(crate) const CZAS_INSTALATORA: f64 = 3600.0;
+pub(crate) const CZAS_DOCTORA: f64 = 600.0;
+pub(crate) const CZAS_ROZGRZEWKI: f64 = 120.0;
+pub(crate) const CO_ILE_ROZGRZEWKA: f64 = 10.0;
+pub(crate) const CO_ILE_SPRAWDZAC: f64 = 3600.0;
+pub(crate) const CO_ILE_PULS: f64 = 60.0;
+pub(crate) const CO_ILE_PROSBA: f64 = 3.0;
+pub(crate) const CO_ILE_STAN: f64 = 15.0;
+pub(crate) const CZAS_STARTU: f64 = 120.0;
+pub(crate) const PROBY_ARCHIWUM: usize = 2;
+pub(crate) const PROGRAMY_JARVA: [&str; 10] = [
     "python.exe",
     "pythonw.exe",
     "hermes.exe",
@@ -68,11 +68,11 @@ pub const PROGRAMY_JARVA: [&str; 10] = [
     "bash.exe",
     "sh.exe",
 ];
-pub const OGON: usize = 40;
-pub const ZMIANY_NAJWYZEJ: usize = 50;
-pub const FAKE: &str = "JARVO_FAKE_KOD";
-pub const CZEKAJ_NA_KARTY_S: f64 = 30.0;
-pub const PRZEBIEGI_W_TOKU: [&str; 7] = [
+pub(crate) const OGON: usize = 40;
+pub(crate) const ZMIANY_NAJWYZEJ: usize = 50;
+pub(crate) const FAKE: &str = "JARVO_FAKE_KOD";
+pub(crate) const CZEKAJ_NA_KARTY_S: f64 = 30.0;
+pub(crate) const PRZEBIEGI_W_TOKU: [&str; 7] = [
     "kolejka",
     "wysylanie",
     "przyjety",
@@ -81,10 +81,10 @@ pub const PRZEBIEGI_W_TOKU: [&str; 7] = [
     "zatrzymywanie",
     "dopisany",
 ];
-pub const PRZEBIEG_SWIEZY_S: f64 = 1800.0;
-pub const PRACA_SWIEZA_S: f64 = 120.0;
-pub const MAX_PLIKU: usize = 1 << 20;
-pub const GRANICA: &str = "\"'` \t,;=()[]{}<>";
+pub(crate) const PRZEBIEG_SWIEZY_S: f64 = 1800.0;
+pub(crate) const PRACA_SWIEZA_S: f64 = 120.0;
+pub(crate) const MAX_PLIKU: usize = 1 << 20;
+pub(crate) const GRANICA: &str = "\"'` \t,;=()[]{}<>";
 
 /// Błąd sąsiada spoza rdzenia (typ i treść jak wyjątek Pythona).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,11 +175,11 @@ impl From<Blad> for BladAkt {
     }
 }
 
-pub type LogFn<'a> = dyn FnMut(&str) -> Result<(), BladAkt> + 'a;
-pub type MagazynFn<'a> = dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt> + 'a;
+pub(crate) type LogFn<'a> = dyn FnMut(&str) -> Result<(), BladAkt> + 'a;
+pub(crate) type MagazynFn<'a> = dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt> + 'a;
 pub type LogBox = Box<dyn FnMut(&str) -> Result<(), BladAkt>>;
 pub type MagazynBox = Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>;
-pub type WynikDoctora = (Option<Value>, Vec<String>, Vec<String>);
+pub(crate) type WynikDoctora = (Option<Value>, Vec<String>, Vec<String>);
 
 /// Otoczenie instalatora (jarvo/instalator.Otoczenie): zmienne, zegar, czekanie i start procesu w tle.
 pub trait Otoczenie {
@@ -318,7 +318,7 @@ pub trait Zaleznosci {
 
 /// Dane wycofania przy nieudanej aktualizacji.
 #[derive(Debug, Clone)]
-pub struct DaneNieudanej {
+pub(crate) struct DaneNieudanej {
     pub powod: String,
     pub stara: PathBuf,
     pub opcje: Vec<String>,
@@ -412,7 +412,7 @@ fn normcase_abspath(s: &str) -> Option<String> {
 }
 
 /// `_w_uzyciu`: czy katalog albo cos w nim jest w biezacej instalacji.
-pub fn w_uzyciu(k: &Path, zostaja: &HashSet<String>) -> bool {
+pub(crate) fn w_uzyciu(k: &Path, zostaja: &HashSet<String>) -> bool {
     let Some(klucz) = normcase_abspath(&tekst_sciezki(k)) else {
         return false;
     };
@@ -422,7 +422,7 @@ pub fn w_uzyciu(k: &Path, zostaja: &HashSet<String>) -> bool {
 }
 
 /// `_sciezki_w`: wszystkie bezwzgledne sciezki z wartosci.
-pub fn sciezki_w(dane: &Value) -> HashSet<String> {
+pub(crate) fn sciezki_w(dane: &Value) -> HashSet<String> {
     let mut wynik = HashSet::new();
     fn zbierz(dane: &Value, wynik: &mut HashSet<String>) {
         match dane {
@@ -453,7 +453,7 @@ pub fn sciezki_w(dane: &Value) -> HashSet<String> {
 }
 
 /// `_katalogi_w`: podkatalogi bez dowiazan i junction.
-pub fn katalogi_w(katalog: &Path) -> Vec<PathBuf> {
+pub(crate) fn katalogi_w(katalog: &Path) -> Vec<PathBuf> {
     let Ok(wpisy) = fs::read_dir(katalog) else {
         return Vec::new();
     };
@@ -532,7 +532,7 @@ fn glob_w(katalog: &Path, wzor: &str) -> Vec<PathBuf> {
 }
 
 /// `wersja_kodu`: pelny SHA kodu z `.jarvo-wersja` albo HEAD gita.
-pub fn wersja_kodu(ctx: &mut Kontekst<'_>, app: Option<&Path>) -> Result<Option<String>, BladAkt> {
+pub(crate) fn wersja_kodu(ctx: &mut Kontekst<'_>, app: Option<&Path>) -> Result<Option<String>, BladAkt> {
     let Some(app) = app else { return Ok(None) };
     let plik = sciezka_join(app, PLIK_WERSJI);
     let mut sha: Option<String> = None;
@@ -554,7 +554,7 @@ pub fn wersja_kodu(ctx: &mut Kontekst<'_>, app: Option<&Path>) -> Result<Option<
 }
 
 /// `ref_kodu`: ref z `.jarvo-ref` kodu.
-pub fn ref_kodu(app: Option<&Path>) -> Option<String> {
+pub(crate) fn ref_kodu(app: Option<&Path>) -> Option<String> {
     let app = app?;
     let plik = sciezka_join(app, PLIK_REFU);
     let tekst = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10).ok()?;
@@ -568,7 +568,7 @@ pub fn stan(u: &Uklad) -> Value {
 }
 
 /// Zapis stanu z polaczeniem starych pol i zapisem atomowym.
-pub fn zapisz_stan(u: &Uklad, pola: &Map<String, Value>) {
+pub(crate) fn zapisz_stan(u: &Uklad, pola: &Map<String, Value>) {
     // jak w `zapisz_panel`: sprawdzanie wersji i aktualizacja to osobne procesy; `ZAMEK` trzyma cała aktualizacja,
     // więc zapis ma własny
     let zamek = Zamek::new(&sciezka_join(&u.stan, "aktualizacja-stan.lock"), true);
@@ -585,7 +585,7 @@ pub fn zapisz_stan(u: &Uklad, pola: &Map<String, Value>) {
 }
 
 /// Ref aktualizacji: --ref, JARVO_REF, nowszy z `.jarvo-ref` i zapamietanego --ref, inaczej `stabilna`.
-pub fn ustal_ref(
+pub(crate) fn ustal_ref(
     _ctx: &mut Kontekst<'_>,
     u: &Uklad,
     env: &Map<String, Value>,
@@ -647,7 +647,7 @@ pub fn ustal_ref(
 }
 
 /// `jarvo update --ref REF`: zapamietanie wybranego refu.
-pub fn zapamietaj_ref(ctx: &mut Kontekst<'_>, u: &Uklad, r: &str) -> Result<(), BladAkt> {
+pub(crate) fn zapamietaj_ref(ctx: &mut Kontekst<'_>, u: &Uklad, r: &str) -> Result<(), BladAkt> {
     let teraz = ctx.d.teraz()?;
     let mut pola = Map::new();
     pola.insert("ref_jawny".into(), Value::String(r.to_owned()));
@@ -703,7 +703,7 @@ pub fn magazyn_windows() -> Option<String> {
 }
 
 /// `klucz_github`: JARVO_TOKEN ze zmiennej albo z magazynu systemu; JARVO_FAKE_KOD nie czyta magazynu.
-pub fn klucz_github(
+pub(crate) fn klucz_github(
     _ctx: &mut Kontekst<'_>,
     u: &Uklad,
     env: &Map<String, Value>,
@@ -722,7 +722,7 @@ pub fn klucz_github(
 }
 
 /// `_otworz`: walidacja adresu i naglowki zadania HTTP (klucz tylko do API, bez przekierowania).
-pub fn otworz_zadanie(
+pub(crate) fn otworz_zadanie(
     url: &str,
     klucz: Option<&str>,
     accept: &str,
@@ -828,7 +828,7 @@ fn urzadzenie_http_blad(e: BladHttp, co: &str, klucz: Option<&str>) -> BladAkt {
 }
 
 /// `zdalna_wersja`: pelny SHA refu z JARVO_FAKE_KOD, wprost albo z API GitHuba.
-pub fn zdalna_wersja(
+pub(crate) fn zdalna_wersja(
     ctx: &mut Kontekst<'_>,
     r: &str,
     klucz: Option<&str>,
@@ -886,7 +886,7 @@ fn quote_py(s: &str, safe: char) -> String {
 }
 
 /// `wyprzedza`: czy zainstalowana wersja jest nowsza od celu (status `ahead`).
-pub fn wyprzedza(
+pub(crate) fn wyprzedza(
     ctx: &mut Kontekst<'_>,
     obecna: Option<&str>,
     cel: &str,
@@ -921,7 +921,7 @@ pub fn wyprzedza(
 }
 
 /// `nowe_zmiany`: (ile commitow brakuje, do 20 najnowszych, czy liczba pelna).
-pub fn nowe_zmiany(
+pub(crate) fn nowe_zmiany(
     ctx: &mut Kontekst<'_>,
     baza: Option<&str>,
     cel: &str,
@@ -1035,7 +1035,7 @@ fn zamien_z_przerwaniem(z: &Path, na: &Path, przerwanie: &mut Przerwanie<'_>) ->
 }
 
 /// `_pobierz_plik`: archiwum kodu strumieniem do pliku, 3 proby z przerwa.
-pub fn pobierz_plik(
+pub(crate) fn pobierz_plik(
     ctx: &mut Kontekst<'_>,
     adres: &str,
     cel: &Path,
@@ -1193,7 +1193,7 @@ pub fn pobierz_plik(
 }
 
 /// `pobierz_kod`: kod wersji `sha` w `<program>/app/<sha12>`.
-pub fn pobierz_kod(
+pub(crate) fn pobierz_kod(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     sha: &str,
@@ -1289,7 +1289,7 @@ pub fn pobierz_kod(
 }
 
 /// `plik_panelu`: `<dane>/jarvo/state/update.json`.
-pub fn plik_panelu(u: &Uklad) -> PathBuf {
+pub(crate) fn plik_panelu(u: &Uklad) -> PathBuf {
     panel_sciezka(u)
 }
 
@@ -1299,7 +1299,7 @@ pub fn stan_panelu(u: &Uklad) -> Value {
 }
 
 /// `zapisz_panel`: scalenie i zapis update.json dla panelu.
-pub fn zapisz_panel(u: &Uklad, pola: &Map<String, Value>) {
+pub(crate) fn zapisz_panel(u: &Uklad, pola: &Map<String, Value>) {
     if !u.jarvo_dane().is_dir() {
         return;
     }
@@ -1320,7 +1320,7 @@ pub fn zapisz_panel(u: &Uklad, pola: &Map<String, Value>) {
 }
 
 /// `_stan_po_sprawdzeniu`: „done” zostaje, „failed” tylko przy wersji starszej.
-pub fn stan_po_sprawdzeniu(u: &Uklad, aktualne: bool) -> String {
+pub(crate) fn stan_po_sprawdzeniu(u: &Uklad, aktualne: bool) -> String {
     let s = stan_panelu(u);
     let stan_str = s
         .as_object()
@@ -1335,7 +1335,7 @@ pub fn stan_po_sprawdzeniu(u: &Uklad, aktualne: bool) -> String {
 }
 
 /// `uzgodnij_wynik`: sprawdzenie najnowszej wersji zastepuje nieaktualny wynik „aktualne”.
-pub fn uzgodnij_wynik(ctx: &mut Kontekst<'_>, u: &Uklad, obecna: &str, r: &str) -> Result<(), BladAkt> {
+pub(crate) fn uzgodnij_wynik(ctx: &mut Kontekst<'_>, u: &Uklad, obecna: &str, r: &str) -> Result<(), BladAkt> {
     let s = stan(u);
     let mapa = s.as_object();
     let wynik = mapa.and_then(|m| m.get("wynik")).and_then(Value::as_str);
@@ -1403,7 +1403,7 @@ fn hex8(s: &str) -> bool {
 
 /// `do_sprzatniecia`: katalogi wersji, ktorych nie uzywa biezaca instalacja. Z `<program>/hermes` tylko
 /// checkouty Hermesa i resztki po nich (`checkout_hermesa`), nie katalogi menedżera pm ani obce wpisy.
-pub fn do_sprzatniecia(u: &Uklad) -> Vec<PathBuf> {
+pub(crate) fn do_sprzatniecia(u: &Uklad) -> Vec<PathBuf> {
     let mut zostaja = sciezki_w(&srodowisko::biezace(u));
     if let Value::Object(mapa) = srodowisko::narzedzia(u) {
         for wpis in mapa.values() {
@@ -1438,7 +1438,7 @@ pub fn do_sprzatniecia(u: &Uklad) -> Vec<PathBuf> {
 }
 
 /// `stare_node_floty`: `<program>/node-floty/<skrot locka>` poza biezacym i poprzednim.
-pub fn stare_node_floty(u: &Uklad, zostaja: &HashSet<String>) -> Vec<PathBuf> {
+pub(crate) fn stare_node_floty(u: &Uklad, zostaja: &HashSet<String>) -> Vec<PathBuf> {
     let mut wynik = Vec::new();
     let mut wersje = Vec::new();
     for k in katalogi_w(&sciezka_join(&u.program, "node-floty")) {
@@ -1488,7 +1488,7 @@ fn zbierz_sha256(v: &Value, wynik: &mut HashSet<String>) {
 
 /// `stare_archiwa`: pliki w `<cache>/pobrane` nieznane manifestowi i resztki pobran, poza swiezymi (`SWIEZE_S`), ktore
 /// moze wlasnie pobierac inny proces.
-pub fn stare_archiwa(u: &Uklad, app: &Path, teraz: f64) -> Vec<PathBuf> {
+pub(crate) fn stare_archiwa(u: &Uklad, app: &Path, teraz: f64) -> Vec<PathBuf> {
     let lock_path = crate::manifest::sciezka_locka(app);
     let dane = match przenosne::czytaj_tekst(&lock_path, przenosne::Kodowanie::Utf8, 10) {
         Ok(d) => d,
@@ -1539,7 +1539,7 @@ pub fn stare_archiwa(u: &Uklad, app: &Path, teraz: f64) -> Vec<PathBuf> {
 }
 
 /// `programy_wersji`: nazwy programow, ktore daja wersje Jarva (bez wielkosci liter).
-pub fn programy_wersji(u: &Uklad) -> HashSet<String> {
+pub(crate) fn programy_wersji(u: &Uklad) -> HashSet<String> {
     let mut nazwy: HashSet<String> = PROGRAMY_JARVA.iter().map(|x| (*x).to_owned()).collect();
     if let Value::Object(mapa) = srodowisko::narzedzia(u) {
         for wpis in mapa.values() {
@@ -1571,7 +1571,7 @@ pub fn programy_wersji(u: &Uklad) -> HashSet<String> {
 }
 
 /// `niewidoczne`: Windows procesy bez widocznej sciezki o nazwie programu Jarva.
-pub fn niewidoczne(u: &Uklad, lista: &[Proces], z: &mut dyn Zaplecze) -> Result<Vec<Proces>, BladAkt> {
+pub(crate) fn niewidoczne(u: &Uklad, lista: &[Proces], z: &mut dyn Zaplecze) -> Result<Vec<Proces>, BladAkt> {
     if !cfg!(windows) {
         return Ok(Vec::new());
     }
@@ -1598,7 +1598,7 @@ pub fn niewidoczne(u: &Uklad, lista: &[Proces], z: &mut dyn Zaplecze) -> Result<
 }
 
 /// `wolno_czytac`: czy skaner odwolan moze otworzyc plik o tej nazwie.
-pub fn wolno_czytac(p: &Path) -> bool {
+pub(crate) fn wolno_czytac(p: &Path) -> bool {
     let n = nazwa_path(p).to_lowercase();
     if n == "env"
         || n.ends_with(".env")
@@ -1618,7 +1618,7 @@ pub fn wolno_czytac(p: &Path) -> bool {
 }
 
 /// `miejsca_odwolan`: pliki, w ktorych moze stac bezwzgledna sciezka wersji: (plik, tylko czytelne dla innych).
-pub fn miejsca_odwolan(u: &Uklad, dom: &Path) -> Vec<(PathBuf, bool)> {
+pub(crate) fn miejsca_odwolan(u: &Uklad, dom: &Path) -> Vec<(PathBuf, bool)> {
     let konfig = sciezka_join(&u.jarvo_dane(), "konfig");
     let mut pliki: Vec<(PathBuf, bool)> = Vec::new();
     for wzor in ["*.json", "*.yaml", "*.yml"] {
@@ -1661,7 +1661,7 @@ pub fn miejsca_odwolan(u: &Uklad, dom: &Path) -> Vec<(PathBuf, bool)> {
     pliki.into_iter().filter(|(p, _)| wolno_czytac(p)).collect()
 }
 
-pub fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<Vec<String>, BladAkt> {
+pub(crate) fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<Vec<String>, BladAkt> {
     if !wolno_czytac(p) {
         return Ok(Vec::new());
     }
@@ -1697,7 +1697,7 @@ pub fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<
 }
 
 /// `odwolania`: (zrodlo, numer linii, linia) z plikow i harmonogramow; nieczytelny plik pomija i mówi o tym w logu.
-pub fn odwolania(
+pub(crate) fn odwolania(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     z: &mut dyn Zaplecze,
@@ -1750,7 +1750,7 @@ pub fn odwolania(
 }
 
 /// `odwolanie_do`: pierwsze odwolanie do katalogu `k` (lub czegos w nim).
-pub fn odwolanie_do(
+pub(crate) fn odwolanie_do(
     ctx: &mut Kontekst<'_>,
     k: &Path,
     linie: &[(String, usize, String)],
@@ -1808,7 +1808,7 @@ fn nazwa_venvu(nazwa: &str) -> Option<String> {
 }
 
 /// `rada_odwolania`: jak naprawic odwolanie do wersji `k`.
-pub fn rada_odwolania(ctx: &mut Kontekst<'_>, u: &Uklad, k: &Path) -> Result<String, BladAkt> {
+pub(crate) fn rada_odwolania(ctx: &mut Kontekst<'_>, u: &Uklad, k: &Path) -> Result<String, BladAkt> {
     if let Some(stala) = srodowisko::stala_wersji(u, k) {
         return Ok(format!(
             "wpisz tam stałą ścieżkę {} zamiast {}",
@@ -1835,7 +1835,7 @@ pub fn rada_odwolania(ctx: &mut Kontekst<'_>, u: &Uklad, k: &Path) -> Result<Str
 }
 
 /// `sprzataj`: usuniecie starych wersji poza uzywanymi i stare archiwa.
-pub fn sprzataj(
+pub(crate) fn sprzataj(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     z: &mut dyn Zaplecze,
@@ -2034,7 +2034,7 @@ pub fn sprzataj(
 }
 
 /// `_przez_stala`: procesy ze stala sciezka w programie albo wierszu polecenia.
-pub fn przez_stala(
+pub(crate) fn przez_stala(
     _ctx: &mut Kontekst<'_>,
     link: &Path,
     lista: &[Proces],
@@ -2083,7 +2083,7 @@ pub fn przez_stala(
 }
 
 /// `_json_z`: pierwszy obiekt JSON w tekscie (np. w wyjsciu doctora).
-pub fn json_z(tekst: &str) -> Option<Value> {
+pub(crate) fn json_z(tekst: &str) -> Option<Value> {
     let bajty = tekst.as_bytes();
     let mut i = 0;
     while i < bajty.len() {
@@ -2101,7 +2101,7 @@ pub fn json_z(tekst: &str) -> Option<Value> {
 }
 
 /// `opis_liczby_zmian`: polska odmiana liczby zmian.
-pub fn opis_liczby_zmian(n: i64, pelna: bool) -> String {
+pub(crate) fn opis_liczby_zmian(n: i64, pelna: bool) -> String {
     let rzeczownik = if n == 1 {
         "nowa zmiana"
     } else if (2..=4).contains(&n.rem_euclid(10)) && !(12..=14).contains(&n.rem_euclid(100)) {
@@ -2113,7 +2113,7 @@ pub fn opis_liczby_zmian(n: i64, pelna: bool) -> String {
 }
 
 /// `regresje`: (regresje, nowe bledy) z wynikow doctora.
-pub fn regresje(przed: Option<&Value>, po: Option<&Value>) -> (Vec<String>, Vec<String>) {
+pub(crate) fn regresje(przed: Option<&Value>, po: Option<&Value>) -> (Vec<String>, Vec<String>) {
     fn stany(d: Option<&Value>) -> BTreeMap<String, String> {
         let mut wynik = BTreeMap::new();
         let Some(Value::Object(mapa)) = d else {
@@ -2328,12 +2328,12 @@ pub fn karty_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>, Bl
 }
 
 /// `_klucz_pracy`: staly klucz pracy z wpisu `karty_w_toku`.
-pub fn klucz_pracy(wpis: &str) -> String {
+pub(crate) fn klucz_pracy(wpis: &str) -> String {
     wpis.split(':').next().unwrap_or("").to_owned()
 }
 
 /// `praca_poza_panelem`: tury agentow spoza panelu z `praca.json`.
-pub fn praca_poza_panelem(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>, BladAkt> {
+pub(crate) fn praca_poza_panelem(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>, BladAkt> {
     let plik = sciezka_wiele(&u.dane, &["jarvo", "state", "praca.json"]);
     let meta = match fs::metadata(&plik) {
         Ok(m) => m,
@@ -2534,7 +2534,7 @@ fn czesci_sciezki(p: &Path) -> Vec<String> {
 }
 
 /// `podagenci_w_toku`: delegacje Hermesa z zadaniem bez konca w manifeście i dzienniku.
-pub fn podagenci_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>, BladAkt> {
+pub(crate) fn podagenci_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>, BladAkt> {
     let start_bramy = fs::metadata(sciezka_join(&u.dane, "gateway.pid"))
         .and_then(|m| m.modified())
         .ok()
@@ -2609,7 +2609,7 @@ pub fn podagenci_w_toku(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Vec<String>
 }
 
 /// `opcje_instalacji`: opcje instalatora jak przy instalacji i czy serwis dzialal.
-pub fn opcje_instalacji(
+pub(crate) fn opcje_instalacji(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     ot: &mut dyn Otoczenie,
@@ -2731,7 +2731,7 @@ fn ustaw_klucz_wspolnego(wsp: &WspolneRef, klucz: Option<String>) {
 }
 
 /// Wiersz dziennika przebiegu: ukrycie klucza, wywolanie logu, ogon i plik logu.
-pub fn log_przebiegu(wsp: &WspolneRef, tekst: &str) -> Result<(), BladAkt> {
+pub(crate) fn log_przebiegu(wsp: &WspolneRef, tekst: &str) -> Result<(), BladAkt> {
     let klucz = klucz_ze_wspolnego(wsp);
     let tekst = bez_klucza(tekst, klucz.as_deref());
     {
@@ -2759,7 +2759,7 @@ pub fn podlog_przebiegu(wsp: &WspolneRef, tekst: &str) -> Result<(), BladAkt> {
 }
 
 /// Zapis śladu do pliku logu, bez klucza.
-pub fn slad_przebiegu_tekst(wsp: &WspolneRef, tekst: &str) {
+pub(crate) fn slad_przebiegu_tekst(wsp: &WspolneRef, tekst: &str) {
     let u = wsp.borrow().u.clone();
     if !u.logi.is_dir() {
         return;
@@ -2783,7 +2783,7 @@ fn przebieg_slad(p: &Przebieg, blad: &BladAkt) {
 
 /// Opcje utworzenia przebiegu aktualizacji.
 #[derive(Debug, Clone, Default)]
-pub struct OpcjePrzebiegu {
+pub(crate) struct OpcjePrzebiegu {
     pub ref_jawny: Option<String>,
     pub tylko_sprawdz: bool,
     pub mimo_kart: bool,
@@ -2791,7 +2791,7 @@ pub struct OpcjePrzebiegu {
 }
 
 /// Stan jednego przebiegu `jarvo update`.
-pub struct Przebieg {
+pub(crate) struct Przebieg {
     pub u: Uklad,
     pub wynik: Map<String, Value>,
     pub wspolne: WspolneRef,
@@ -2820,13 +2820,13 @@ impl fmt::Debug for Przebieg {
 }
 
 #[derive(Debug)]
-pub struct PulsHandle {
+pub(crate) struct PulsHandle {
     stop: Arc<(Mutex<bool>, Condvar)>,
     watek: Option<JoinHandle<()>>,
 }
 
 /// Nowy przebieg z poczatkowym raportem i wspolnym dziennikiem.
-pub fn przebieg_nowy(
+pub(crate) fn przebieg_nowy(
     d: &mut dyn Zaleznosci,
     u: Uklad,
     log: LogBox,
@@ -2876,7 +2876,7 @@ pub fn przebieg_nowy(
 }
 
 /// Start watku pulsu panelu.
-pub fn przebieg_start_pulsu(p: &mut Przebieg) {
+pub(crate) fn przebieg_start_pulsu(p: &mut Przebieg) {
     if p.puls.is_some() {
         przebieg_stop_pulsu(p);
     }
@@ -2914,7 +2914,7 @@ pub fn przebieg_start_pulsu(p: &mut Przebieg) {
 }
 
 /// Stop watku pulsu panelu.
-pub fn przebieg_stop_pulsu(p: &mut Przebieg) {
+pub(crate) fn przebieg_stop_pulsu(p: &mut Przebieg) {
     let Some(mut puls) = p.puls.take() else { return };
     {
         let (lock, cv) = &*puls.stop;
@@ -2967,27 +2967,27 @@ fn env_float(env: &Map<String, Value>, nazwa: &str, domyslna: f64) -> Result<f64
 }
 
 /// Klucz przebiegu (wspolny z dziennikiem).
-pub fn przebieg_klucz(p: &Przebieg) -> Option<String> {
+pub(crate) fn przebieg_klucz(p: &Przebieg) -> Option<String> {
     klucz_ze_wspolnego(&p.wspolne)
 }
 
 /// Ogon logu przebiegu.
-pub fn przebieg_ogon(p: &Przebieg) -> Vec<String> {
+pub(crate) fn przebieg_ogon(p: &Przebieg) -> Vec<String> {
     ogon_ze_wspolnego(&p.wspolne)
 }
 
 /// Wpis do dziennika przebiegu.
-pub fn przebieg_log(p: &Przebieg, tekst: &str) -> Result<(), BladAkt> {
+pub(crate) fn przebieg_log(p: &Przebieg, tekst: &str) -> Result<(), BladAkt> {
     log_przebiegu(&p.wspolne, tekst)
 }
 
 /// Wpis z wcieciem do dziennika przebiegu.
-pub fn przebieg_podlog(p: &Przebieg, tekst: &str) -> Result<(), BladAkt> {
+pub(crate) fn przebieg_podlog(p: &Przebieg, tekst: &str) -> Result<(), BladAkt> {
     podlog_przebiegu(&p.wspolne, tekst)
 }
 
 /// `_env`: otoczenie podprocesu bez sekretow.
-pub fn przebieg_env(
+pub(crate) fn przebieg_env(
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
     p: &mut Przebieg,
@@ -2998,7 +2998,7 @@ pub fn przebieg_env(
 }
 
 /// `_argv`: polecenie `jarvo` wersji z katalogu `app`.
-pub fn przebieg_argv(
+pub(crate) fn przebieg_argv(
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
     p: &mut Przebieg,
@@ -3024,7 +3024,7 @@ fn klucz_github_przebiegu(
 }
 
 /// `_koniec`: raport koncowy i kod wyjscia.
-pub fn przebieg_koniec(
+pub(crate) fn przebieg_koniec(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     wynik: &str,
@@ -3043,7 +3043,7 @@ pub fn przebieg_koniec(
 }
 
 /// `_zapisz_wynik`: komplet wyniku w `aktualizacja.json`.
-pub fn przebieg_zapisz_wynik(
+pub(crate) fn przebieg_zapisz_wynik(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     wynik: &str,
@@ -3069,7 +3069,7 @@ pub fn przebieg_zapisz_wynik(
 }
 
 /// `_stale_sciezki`: stale sciezki na wersje z current.json po powrocie.
-pub fn przebieg_stale_sciezki(p: &mut Przebieg, _ctx: &mut Kontekst<'_>) -> Result<(), BladAkt> {
+pub(crate) fn przebieg_stale_sciezki(p: &mut Przebieg, _ctx: &mut Kontekst<'_>) -> Result<(), BladAkt> {
     let u = p.u.clone();
     let wynik = srodowisko::uzgodnij_stale(&u, None, None);
     let (zmienione, bledy) = match wynik {
@@ -3089,7 +3089,7 @@ pub fn przebieg_stale_sciezki(p: &mut Przebieg, _ctx: &mut Kontekst<'_>) -> Resu
 }
 
 /// `_awaryjnie`: current.json i narzedzia.json sprzed aktualizacji oraz start serwisu.
-pub fn przebieg_awaryjnie(
+pub(crate) fn przebieg_awaryjnie(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -3114,7 +3114,7 @@ pub fn przebieg_awaryjnie(
 }
 
 /// `_sprzatanie`: sprzatanie starych wersji, blad to tylko uwaga.
-pub fn przebieg_sprzatanie(
+pub(crate) fn przebieg_sprzatanie(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     z: &mut dyn Zaplecze,
@@ -3144,7 +3144,7 @@ pub fn przebieg_sprzatanie(
 }
 
 /// `_nieudana`: komunikat, powrot instalatorem poprzedniej wersji albo awaryjnie.
-pub fn przebieg_nieudana(
+pub(crate) fn przebieg_nieudana(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -3232,7 +3232,7 @@ pub fn przebieg_nieudana(
 }
 
 /// `_instalator`: instalator nowej wersji z opcjami tej instalacji.
-pub fn przebieg_instalator(
+pub(crate) fn przebieg_instalator(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -3281,7 +3281,7 @@ pub fn przebieg_instalator(
 }
 
 /// `_doctor`: `jarvo doctor --json` z odczytem wyniku.
-pub fn przebieg_doctor(
+pub(crate) fn przebieg_doctor(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -3327,7 +3327,7 @@ pub fn przebieg_doctor(
 }
 
 /// `_doctor_po`: doctor nowej wersji z rozgrzewka uslug.
-pub fn przebieg_doctor_po(
+pub(crate) fn przebieg_doctor_po(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -3362,7 +3362,7 @@ pub fn przebieg_doctor_po(
 }
 
 /// `_opcje`: opcje instalatora jak przy instalacji.
-pub fn przebieg_opcje(
+pub(crate) fn przebieg_opcje(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -3372,7 +3372,7 @@ pub fn przebieg_opcje(
 }
 
 /// `_kroki`: pobranie, instalator, doctor, sprzatanie.
-pub fn przebieg_kroki(
+pub(crate) fn przebieg_kroki(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -3616,7 +3616,7 @@ pub fn przebieg_kroki(
 }
 
 /// `_aktualizuj`: przebieg pod pulsem panelu i z obsluga przerwania.
-pub fn przebieg_aktualizuj(
+pub(crate) fn przebieg_aktualizuj(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -3830,7 +3830,7 @@ struct StanStartu {
 }
 
 /// `uruchom`: sprawdzenie wersji, decyzja o aktualizacji i przebieg krokow.
-pub fn przebieg_uruchom(
+pub(crate) fn przebieg_uruchom(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -4027,7 +4027,7 @@ pub fn przebieg_uruchom(
 
 /// Opcje `jarvo update`.
 #[derive(Debug, Clone, Default)]
-pub struct OpcjeAktualizacji<'a> {
+pub(crate) struct OpcjeAktualizacji<'a> {
     pub r#ref: Option<&'a str>,
     pub tylko_sprawdz: bool,
     pub mimo_kart: bool,
@@ -4047,7 +4047,7 @@ fn wersja_z_biez(ctx: &mut Kontekst<'_>, biez: &Value) -> Result<String, BladAkt
 }
 
 /// `_bezpiecznie`: przebieg bez surowego sladu stosu na ekranie.
-pub fn bezpiecznie(
+pub(crate) fn bezpiecznie(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -4101,7 +4101,7 @@ pub fn bezpiecznie(
 }
 
 /// Uklad instalacji po `odinstalowanie.uklad_instalacji` i `instalator.bezwzgledny`.
-pub fn przygotuj_uklad(ctx: &mut Kontekst<'_>, u: &Uklad, ot: &mut dyn Otoczenie) -> Result<Uklad, BladAkt> {
+pub(crate) fn przygotuj_uklad(ctx: &mut Kontekst<'_>, u: &Uklad, ot: &mut dyn Otoczenie) -> Result<Uklad, BladAkt> {
     let env = ot.env()?;
     let u1 = z_d(ctx, |d, _| d.uklad_instalacji(u, &env))?;
     z_d(ctx, |d, _| d.bezwzgledny(&u1))
@@ -4117,7 +4117,7 @@ impl Drop for KatalogBiezacy {
 }
 
 /// Przebieg `jarvo update` z blokada, katalogiem biezacym i raportem.
-pub fn aktualizuj_stan(
+pub(crate) fn aktualizuj_stan(
     p: &mut Przebieg,
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -4173,7 +4173,7 @@ pub fn aktualizuj_stan(
 }
 
 /// `aktualizuj`: `jarvo update` z blokada i raportem.
-pub fn aktualizuj(
+pub(crate) fn aktualizuj(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     ot: &mut dyn Otoczenie,
@@ -4194,7 +4194,7 @@ pub fn aktualizuj(
 }
 
 /// `trwa`: czy dziala aktualizacja tej instalacji (blokada zajeta).
-pub fn trwa(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<bool, BladAkt> {
+pub(crate) fn trwa(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<bool, BladAkt> {
     if !u.stan.is_dir() {
         return Ok(false);
     }
@@ -4214,7 +4214,7 @@ pub fn trwa(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<bool, BladAkt> {
 }
 
 /// `_wez_prosbe`: tresc prosby panelu „check” albo „update”.
-pub fn wez_prosbe(u: &Uklad) -> Option<String> {
+pub(crate) fn wez_prosbe(u: &Uklad) -> Option<String> {
     let p = prosba_sciezka(u);
     let dane = match przenosne::czytaj(&p, 10) {
         Ok(d) => d,
@@ -4232,12 +4232,12 @@ pub fn wez_prosbe(u: &Uklad) -> Option<String> {
 }
 
 /// `_usun_prosbe`: usuniecie prosby panelu.
-pub fn usun_prosbe(u: &Uklad) {
+pub(crate) fn usun_prosbe(u: &Uklad) {
     let _ = fs::remove_file(prosba_sciezka(u));
 }
 
 /// `sprawdz_dla_panelu`: sprawdzenie wersji dla panelu (bez aktualizacji).
-pub fn sprawdz_dla_panelu(
+pub(crate) fn sprawdz_dla_panelu(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     ot: &mut dyn Otoczenie,
@@ -4355,12 +4355,12 @@ pub fn w_jednostce_jarva(cgroup: Option<&str>) -> bool {
 }
 
 /// `argv_aktualizacji`: polecenie `jarvo update` tej instalacji do tla.
-pub fn argv_aktualizacji(ctx: &mut Kontekst<'_>, u: &Uklad, env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
+pub(crate) fn argv_aktualizacji(ctx: &mut Kontekst<'_>, u: &Uklad, env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
     argv_w_tle(ctx, u, env, &["update".to_owned()])
 }
 
 /// `argv_w_tle`: polecenie jarvo tej instalacji, w jednostce systemd przez systemd-run --scope.
-pub fn argv_w_tle(
+pub(crate) fn argv_w_tle(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     env: &Map<String, Value>,
@@ -4387,7 +4387,7 @@ pub fn argv_w_tle(
 }
 
 /// `zlec_aktualizacje`: prosba „update” z panelu i start `jarvo update` w tle.
-pub fn zlec_aktualizacje(ctx: &mut Kontekst<'_>, u: &Uklad, ot: &mut dyn Otoczenie) -> Result<Option<i32>, BladAkt> {
+pub(crate) fn zlec_aktualizacje(ctx: &mut Kontekst<'_>, u: &Uklad, ot: &mut dyn Otoczenie) -> Result<Option<i32>, BladAkt> {
     if trwa(ctx, u)? {
         usun_prosbe(u);
         return Ok(None);
@@ -4435,7 +4435,7 @@ pub fn zlec_aktualizacje(ctx: &mut Kontekst<'_>, u: &Uklad, ot: &mut dyn Otoczen
 }
 
 /// `przerwana_aktualizacja`: „updating” bez blokady po CZAS_STARTU s = „failed”.
-pub fn przerwana_aktualizacja(ctx: &mut Kontekst<'_>, u: &Uklad, teraz: Option<f64>) -> Result<bool, BladAkt> {
+pub(crate) fn przerwana_aktualizacja(ctx: &mut Kontekst<'_>, u: &Uklad, teraz: Option<f64>) -> Result<bool, BladAkt> {
     if trwa(ctx, u)? {
         return Ok(false);
     }
@@ -4467,7 +4467,7 @@ pub fn przerwana_aktualizacja(ctx: &mut Kontekst<'_>, u: &Uklad, teraz: Option<f
 }
 
 /// `pierwsze_sprawdzenie`: za ile sekund pierwsze sprawdzenie pomocnika.
-pub fn pierwsze_sprawdzenie(
+pub(crate) fn pierwsze_sprawdzenie(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     co_ile: f64,
@@ -4499,7 +4499,7 @@ pub fn pierwsze_sprawdzenie(
 }
 
 /// `pomocnik`: petla pomocnika aktualizacji dla panelu.
-pub fn pomocnik(
+pub(crate) fn pomocnik(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     ot: &mut dyn Otoczenie,

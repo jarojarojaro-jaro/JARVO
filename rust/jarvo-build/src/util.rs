@@ -48,12 +48,12 @@ impl From<Blad> for BladBudowy {
 pub type Wynik<T> = Result<T, BladBudowy>;
 
 /// `SystemExit(komunikat)` jak w Pythonie.
-pub fn wyjscie<T>(komunikat: impl Into<String>) -> Wynik<T> {
+pub(crate) fn wyjscie<T>(komunikat: impl Into<String>) -> Wynik<T> {
     Err(BladBudowy::SystemExit(komunikat.into()))
 }
 
 /// Błąd YAML jako `Blad` (ValueError z komunikatem parsera).
-pub fn blad_yaml(blad: yaml::BladYaml) -> BladBudowy {
+pub(crate) fn blad_yaml(blad: yaml::BladYaml) -> BladBudowy {
     BladBudowy::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, blad.to_string()))
 }
 
@@ -63,19 +63,19 @@ pub fn czytaj_tekst(p: &Path) -> Result<String, Blad> {
 }
 
 /// Odczyt UTF-8 z zamianą złych bajtów na U+FFFD (`errors="replace"`).
-pub fn czytaj_tekst_zamien(p: &Path) -> Result<String, Blad> {
+pub(crate) fn czytaj_tekst_zamien(p: &Path) -> Result<String, Blad> {
     let dane = przenosne::czytaj(p, 10)?;
     let tekst = String::from_utf8_lossy(&dane);
     Ok(przenosne::nowe_linie(&tekst).into_owned())
 }
 
 /// Zapis tekstu UTF-8 z LF (`path.write_text(..., encoding="utf-8", newline="\n")`).
-pub fn zapisz(p: &Path, tekst: &str) -> Wynik<()> {
+pub(crate) fn zapisz(p: &Path, tekst: &str) -> Wynik<()> {
     fs::write(p, tekst.as_bytes()).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, p)))
 }
 
 /// `fl.write_json`: `json.dumps(data, ensure_ascii=False, indent=2) + "\n"` i katalogi rodziców.
-pub fn write_json(p: &Path, dane: &Value) -> Wynik<()> {
+pub(crate) fn write_json(p: &Path, dane: &Value) -> Wynik<()> {
     if let Some(rodzic) = p.parent() {
         fs::create_dir_all(rodzic).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, rodzic)))?;
     }
@@ -92,7 +92,7 @@ pub fn kopiuj_plik(src: &Path, dst: &Path) -> Wynik<()> {
 }
 
 /// `shutil.copytree`: kopia drzewa z pomijaniem nazw wg `pomin`.
-pub fn kopiuj_drzewo(src: &Path, dst: &Path, pomin: &dyn Fn(&str) -> bool, dirs_exist_ok: bool) -> Wynik<()> {
+pub(crate) fn kopiuj_drzewo(src: &Path, dst: &Path, pomin: &dyn Fn(&str) -> bool, dirs_exist_ok: bool) -> Wynik<()> {
     if dst.exists() && !dirs_exist_ok {
         let e = std::io::Error::from_raw_os_error(17);
         return Err(BladBudowy::Rdzen(Blad::systemu(e, dst)));
@@ -131,7 +131,7 @@ pub fn usun_drzewo(p: &Path) -> Result<(), Blad> {
 
 /// `jarvo skrypt build: remove_tree(path)`: usuwa stary wynik budowy, a przy braku praw (pliki innego użytkownika)
 /// odkłada katalog na bok i próbuje dosprzątać starsze `.nazwa.old-*`.
-pub fn remove_tree(path: &Path, log: &mut dyn FnMut(&str) -> Result<(), Blad>) -> Result<(), Blad> {
+pub(crate) fn remove_tree(path: &Path, log: &mut dyn FnMut(&str) -> Result<(), Blad>) -> Result<(), Blad> {
     if !path.exists() {
         return Ok(());
     }
@@ -177,28 +177,28 @@ pub fn remove_tree(path: &Path, log: &mut dyn FnMut(&str) -> Result<(), Blad>) -
 }
 
 /// `fleetlib.load_yaml`: odczyt i parsowanie YAML.
-pub fn wczytaj_yaml(p: &Path) -> Wynik<Value> {
+pub(crate) fn wczytaj_yaml(p: &Path) -> Wynik<Value> {
     let tekst = czytaj_tekst(p)?;
     yaml::parsuj(&tekst).map_err(blad_yaml)
 }
 
 /// `fleetlib.loads_yaml`.
-pub fn parsuj_yaml(tekst: &str) -> Wynik<Value> {
+pub(crate) fn parsuj_yaml(tekst: &str) -> Wynik<Value> {
     yaml::parsuj(tekst).map_err(blad_yaml)
 }
 
 /// `fleetlib.dump_yaml`.
-pub fn dump_yaml(v: &Value) -> String {
+pub(crate) fn dump_yaml(v: &Value) -> String {
     yaml::dump(v)
 }
 
 /// `str(x)` z JSON.
-pub fn jako_tekst(v: &Value) -> String {
+pub(crate) fn jako_tekst(v: &Value) -> String {
     tekst_pythona(v)
 }
 
 /// Pole tekstowe mapy (tylko gdy napis).
-pub fn pole_str<'a>(v: &'a Value, klucz: &str) -> Option<&'a str> {
+pub(crate) fn pole_str<'a>(v: &'a Value, klucz: &str) -> Option<&'a str> {
     pole(v, klucz).and_then(Value::as_str)
 }
 
@@ -226,7 +226,7 @@ pub fn rowne_py(a: &Value, b: &Value) -> bool {
 }
 
 /// `fnmatch.fnmatchcase` (bez względu na system, wielkość liter znacząca): `*`, `?`, `[abc]`, `[!abc]`, `[a-z]`.
-pub fn fnmatchcase(nazwa: &str, wzor: &str) -> bool {
+pub(crate) fn fnmatchcase(nazwa: &str, wzor: &str) -> bool {
     let n: Vec<char> = nazwa.chars().collect();
     let w: Vec<char> = wzor.chars().collect();
     let mut pamiec: HashMap<(usize, usize), bool> = HashMap::new();
@@ -301,7 +301,7 @@ static RE_SLOWO: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_./:@%+=,-]+$").expect("wzorzec słowa polecenia"));
 
 /// `build.slowo_polecenia`: program bez zmian, gdy ma same bezpieczne znaki, inaczej w podwójnym cudzysłowie.
-pub fn slowo_polecenia(sciezka: &str) -> String {
+pub(crate) fn slowo_polecenia(sciezka: &str) -> String {
     if RE_SLOWO.is_match(sciezka) {
         sciezka.to_owned()
     } else {
@@ -324,7 +324,7 @@ impl Env {
         env
     }
 
-    pub fn pary(&self) -> &[(String, String)] {
+    pub(crate) fn pary(&self) -> &[(String, String)] {
         &self.pary
     }
 
@@ -338,7 +338,7 @@ impl Env {
         })
     }
 
-    pub fn get(&self, klucz: &str) -> Option<&str> {
+    pub(crate) fn get(&self, klucz: &str) -> Option<&str> {
         self.szukaj(klucz).map(|i| self.pary[i].1.as_str())
     }
 
@@ -350,7 +350,7 @@ impl Env {
         }
     }
 
-    pub fn bez_prefiksu(&self, prefiks: &str) -> Env {
+    pub(crate) fn bez_prefiksu(&self, prefiks: &str) -> Env {
         Env {
             pary: self
                 .pary
@@ -368,10 +368,10 @@ impl Env {
 
 /// Limit jednego programu w budowie (git, Python Hermesa). Pobranie źródła na wolnym łączu trwa minuty, a program,
 /// który stoi pół godziny, już nie skończy i zatrzymałby instalację na zawsze.
-pub const CZAS_PROCESU: Duration = Duration::from_secs(30 * 60);
+pub(crate) const CZAS_PROCESU: Duration = Duration::from_secs(30 * 60);
 
 /// `subprocess.run` bez powłoki z przechwyceniem wyjścia i środowiskiem `env`.
-pub fn uruchom_program(program: &str, argumenty: &[String], cwd: Option<&Path>, env: &Env) -> Result<Output, Blad> {
+pub(crate) fn uruchom_program(program: &str, argumenty: &[String], cwd: Option<&Path>, env: &Env) -> Result<Output, Blad> {
     let mut cmd = Command::new(program);
     cmd.args(argumenty);
     if let Some(cwd) = cwd {
@@ -387,7 +387,7 @@ pub fn uruchom_program(program: &str, argumenty: &[String], cwd: Option<&Path>, 
 }
 
 /// Wyjście programu bez wejścia; po limicie giną też jego procesy potomne.
-pub fn wyjscie_w_limicie(cmd: &mut Command, limit: Duration) -> Result<Output, Blad> {
+pub(crate) fn wyjscie_w_limicie(cmd: &mut Command, limit: Duration) -> Result<Output, Blad> {
     let wynik = proces::proba(cmd.stdin(Stdio::null()), limit);
     let program = Path::new(cmd.get_program());
     wynik.map_err(|e| Blad::systemu(e, program))?.ok_or_else(|| {
@@ -400,7 +400,7 @@ pub fn wyjscie_w_limicie(cmd: &mut Command, limit: Duration) -> Result<Output, B
 }
 
 /// `_git` z `jarvo skrypt build`: `git …` z przechwyconym wyjściem (kod wyjścia sprawdza wołający).
-pub fn git(argumenty: &[String], cwd: Option<&Path>, env: &Env) -> Result<Output, Blad> {
+pub(crate) fn git(argumenty: &[String], cwd: Option<&Path>, env: &Env) -> Result<Output, Blad> {
     uruchom_program("git", argumenty, cwd, env)
 }
 
@@ -412,7 +412,7 @@ pub fn gzip_dane(dane: &[u8], poziom: u32) -> Result<Vec<u8>, Blad> {
 }
 
 /// Base64 standardowe z dopełnieniem (jak `base64.b64encode`).
-pub fn base64(dane: &[u8]) -> String {
+pub(crate) fn base64(dane: &[u8]) -> String {
     const ALFABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(dane.len().div_ceil(3) * 4);
     for porcja in dane.chunks(3) {
@@ -437,7 +437,7 @@ pub fn base64(dane: &[u8]) -> String {
 }
 
 /// `str.splitlines()` Pythona.
-pub fn linie(s: &str) -> Vec<&str> {
+pub(crate) fn linie(s: &str) -> Vec<&str> {
     linie_pythona(s)
 }
 
@@ -447,13 +447,13 @@ pub fn sciezka_resolve(p: &Path) -> Wynik<PathBuf> {
 }
 
 /// `os.path.expanduser` + `Path.resolve()` dla napisu.
-pub fn rozwin_i_resolve(tekst: &str) -> Wynik<PathBuf> {
+pub(crate) fn rozwin_i_resolve(tekst: &str) -> Wynik<PathBuf> {
     let rozwin = system::rozwin_dom(OsStr::new(tekst)).map_err(BladBudowy::Rdzen)?;
     sciezka_resolve(&rozwin)
 }
 
 /// Nazwa pliku/katalogu (`Path.name`).
-pub fn nazwa_path(p: &Path) -> String {
+pub(crate) fn nazwa_path(p: &Path) -> String {
     jarvo_fundament::sciezka::nazwa_path(p)
 }
 

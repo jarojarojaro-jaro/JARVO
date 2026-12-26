@@ -9,15 +9,15 @@ use std::sync::LazyLock;
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 
-pub const STANY: [&str; 8] = [
+pub(crate) const STANY: [&str; 8] = [
     "pracuje", "czeka", "wolny", "w_tle", "terminal", "kolejka", "offline", "limit",
 ];
-pub const AKTYWNE: [&str; 5] = ["wysylanie", "przyjety", "pracuje", "czeka_na_ture", "zatrzymywanie"];
-pub const POWIADOM_PO_S: f64 = 120.0;
-pub const SYNCHRONIZUJ_S: f64 = 60.0;
-pub const TEMAT_S: f64 = 10.0;
-pub const TYLKO_DECYZJE: [&str; 1] = ["jarvo-patrol"];
-pub const WZOR_DECYZJA: &str = r"^[\s>*_-]*(?:do decyzji|decision needed)[*_]*\s*:[*_]*\s*(.+?)\s*$";
+pub(crate) const AKTYWNE: [&str; 5] = ["wysylanie", "przyjety", "pracuje", "czeka_na_ture", "zatrzymywanie"];
+pub(crate) const POWIADOM_PO_S: f64 = 120.0;
+pub(crate) const SYNCHRONIZUJ_S: f64 = 60.0;
+pub(crate) const TEMAT_S: f64 = 10.0;
+pub(crate) const TYLKO_DECYZJE: [&str; 1] = ["jarvo-patrol"];
+pub(crate) const WZOR_DECYZJA: &str = r"^[\s>*_-]*(?:do decyzji|decision needed)[*_]*\s*:[*_]*\s*(.+?)\s*$";
 const WZOR_DECYZJA_RDZEN: &str = concat!(
     r"^[\s\x1c-\x1f>*_-]*(?:do decyzji|decision needed)[*_]*",
     r"[\s\x1c-\x1f]*:[*_]*[\s\x1c-\x1f]*(.+?)[\s\x1c-\x1f]*$"
@@ -317,7 +317,7 @@ fn stat_lub_none<Z: Zaleznosci>(z: &mut Z, p: &Path) -> Result<Option<Stat>, Z::
         Err(e) => Err(e),
     }
 }
-pub fn zdanie_bledu(tekst: &str, nazwa: &str, jednorazowa: bool) -> String {
+pub(crate) fn zdanie_bledu(tekst: &str, nazwa: &str, jednorazowa: bool) -> String {
     let linie: Vec<&str> = splitlines_py(tekst)
         .into_iter()
         .map(strip_py)
@@ -352,7 +352,7 @@ pub fn zdanie_bledu(tekst: &str, nazwa: &str, jednorazowa: bool) -> String {
     let skrot = ostatnia.chars().take(160).collect::<String>();
     format!("{nazwa}: nie zrobiłem jej ({}).", skrot.trim_end_matches(['.', ' ']))
 }
-pub fn do_rozmowy(tekst: &str, nazwa: &str, rodzaj: &str, blad: bool, jednorazowa: bool) -> String {
+pub(crate) fn do_rozmowy(tekst: &str, nazwa: &str, rodzaj: &str, blad: bool, jednorazowa: bool) -> String {
     if !TYLKO_DECYZJE.contains(&rodzaj) {
         return match blad {
             true => zdanie_bledu(tekst, nazwa, jednorazowa),
@@ -386,7 +386,7 @@ fn wpis_sciezka<Z: Zaleznosci>(
         }))
     })
 }
-pub fn konfiguracja<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Vec<Value>, Z::Blad> {
+pub(crate) fn konfiguracja<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Vec<Value>, Z::Blad> {
     let mut wpisy = Vec::new();
     if z.ma(Cecha::Omp) {
         match z.omp_rozmowcy(&stan.dane) {
@@ -599,7 +599,7 @@ pub fn raporty<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, raporty: &[V
     }
     Ok(dodane)
 }
-pub fn stan_hermes<Z: Zaleznosci>(z: &mut Z, r: &Value) -> Result<Value, Z::Blad> {
+pub(crate) fn stan_hermes<Z: Zaleznosci>(z: &mut Z, r: &Value) -> Result<Value, Z::Blad> {
     let watek_get = r.get("watek_id");
     let wid = if prawda(watek_get) {
         Some(tekst_py(watek_get.unwrap()))
@@ -674,7 +674,7 @@ pub fn stan_hermes<Z: Zaleznosci>(z: &mut Z, r: &Value) -> Result<Value, Z::Blad
         ("inne", Value::from(inne.len())),
     ]))
 }
-pub fn stan_omp<Z: Zaleznosci>(
+pub(crate) fn stan_omp<Z: Zaleznosci>(
     stan: &mut Stan<Z::Wpisy>,
     z: &mut Z,
     r: &Value,
@@ -727,7 +727,7 @@ pub fn stan_omp<Z: Zaleznosci>(
 pub fn tury_omp<W>(stan: &Stan<W>) -> Vec<Value> {
     stan.tury.values().cloned().collect()
 }
-pub fn wpisy_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Z::Wpisy, Z::Blad> {
+pub(crate) fn wpisy_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Z::Wpisy, Z::Blad> {
     if !z.ma(Cecha::Omp) {
         return Ok(z.wpisy_puste());
     }
@@ -747,7 +747,7 @@ pub fn wpisy_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<
         None => Ok(z.wpisy_puste()),
     }
 }
-pub fn plik_sesji<Z: Zaleznosci>(
+pub(crate) fn plik_sesji<Z: Zaleznosci>(
     stan: &mut Stan<Z::Wpisy>,
     z: &mut Z,
     w: &Z::Wpis,
@@ -872,7 +872,7 @@ pub fn stany<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, tylko_omp: boo
     }
     Ok(zmienione)
 }
-pub fn os_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, r: &Value, w: &Z::Wpis) -> Result<(), Z::Blad> {
+pub(crate) fn os_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, r: &Value, w: &Z::Wpis) -> Result<(), Z::Blad> {
     let plik = match plik_sesji(stan, z, w) {
         Ok(p) => p,
         Err(e) if e.czy_oserror() => None,

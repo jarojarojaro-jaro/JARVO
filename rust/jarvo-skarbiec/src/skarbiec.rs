@@ -60,7 +60,6 @@ const KROK_ZAMIANY_MS: u64 = 50;
 
 /// Opis folderu skarbca (`FOLDERY_SKARBCA` z `wiedza.py`).
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code)]
 pub struct OpisFolderu {
     pub nazwa: &'static str,
     pub tytul: &'static str,
@@ -387,7 +386,7 @@ static ELEMENT_LISTY_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^,]*)\s*(?:,|$)"#).expect("ELEMENT_LISTY_RE"));
 static SEPARATOR_TABELI_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^:?-{2,}:?$").expect("SEPARATOR_TABELI_RE"));
-pub static SLOWO_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w+").expect("SLOWO_RE"));
+pub(crate) static SLOWO_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w+").expect("SLOWO_RE"));
 const ZAREZERWOWANE: [&str; 24] = [
     "con", "prn", "aux", "nul", "conin$", "conout$", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
@@ -749,7 +748,7 @@ pub fn wartosc_str_or_empty(fm: &Map<String, Value>, klucz: &str) -> String {
 }
 
 /// `str(fm.get("typ") or ("hub" if hub else ""))`.
-pub fn typ_notatki(fm: &Map<String, Value>, hub: bool) -> String {
+pub(crate) fn typ_notatki(fm: &Map<String, Value>, hub: bool) -> String {
     match fm.get("typ") {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => {
@@ -1034,7 +1033,7 @@ pub fn bez_gen(tresc: &str) -> String {
 }
 
 /// Usuwa bloki `GEN lista` (jak `LISTA_RE.sub("", tresc)`).
-pub fn bez_listy_gen(tresc: &str) -> String {
+pub(crate) fn bez_listy_gen(tresc: &str) -> String {
     LISTA_RE.replace_all(tresc, "").into_owned()
 }
 
@@ -1591,7 +1590,6 @@ impl Skarbiec {
     }
 
     /// `Skarbiec.git_init()`.
-    #[allow(dead_code)]
     pub fn git_init(&self) -> Result<bool, Blad> {
         if self.root.join(".git").exists() {
             self.gitignore_systemu()?;

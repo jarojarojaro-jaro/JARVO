@@ -36,37 +36,37 @@ use jarvo_fundament::{limit_czasu, sprawdz_przerwanie};
 use crate::ekran::Jezyk;
 
 /// Plik stanu w `<stan>`.
-pub const STAN: &str = "telefon.json";
+pub(crate) const STAN: &str = "telefon.json";
 /// Nazwa serwera MCP: narzędzia `mcp__phone__<narzędzie>`.
-pub const SERWER: &str = "phone";
+pub(crate) const SERWER: &str = "phone";
 /// Klucz serwera w config.yaml profilu.
-pub const KLUCZ: &str = "mcp_servers.phone";
+pub(crate) const KLUCZ: &str = "mcp_servers.phone";
 /// Profile z serwerem phone (wszystkie narzędzia).
-pub const PROFILE: [&str; 1] = ["jarvo"];
+pub(crate) const PROFILE: [&str; 1] = ["jarvo"];
 /// Zmienna katalogu domowego (`os.path.expanduser`).
-pub const DOM: &str = if WINDOWS { "USERPROFILE" } else { "HOME" };
+pub(crate) const DOM: &str = if WINDOWS { "USERPROFILE" } else { "HOME" };
 /// Wymagane SDK MCP.
-pub const SDK: &str = "mcp>=2.3,<3";
+pub(crate) const SDK: &str = "mcp>=2.3,<3";
 /// Limit czasu sprawdzenia SDK (sekundy).
-pub const CZAS_SDK: f64 = 60.0;
+pub(crate) const CZAS_SDK: f64 = 60.0;
 /// Kod sprawdzający MCP SDK 2.x (import jak phone_mcp.load_sdk).
-pub const KOD_SDK: &str = "import importlib.metadata as m, mcp.server.mcpserver; print(m.version('mcp'))";
+pub(crate) const KOD_SDK: &str = "import importlib.metadata as m, mcp.server.mcpserver; print(m.version('mcp'))";
 /// Wykonawca `task` (wykonawca kroków na telefonie): dostawca głównego modelu profilu, URL API i zmienna klucza.
-pub const WYKONAWCA: [(&str, &str, &str); 1] = [(
+pub(crate) const WYKONAWCA: [(&str, &str, &str); 1] = [(
     "commandcode",
     "https://api.commandcode.ai/provider/v1",
     "COMMANDCODE_API_KEY",
 )];
 /// Notatka spisu telefonów względem `<dane>`.
-pub const NOTATKA_SPISU: [&str; 4] = ["jarvo", "knowledge", "fleet", "telefony.md"];
+pub(crate) const NOTATKA_SPISU: [&str; 4] = ["jarvo", "knowledge", "fleet", "telefony.md"];
 /// Początek bloku spisu w notatce.
-pub const POCZATEK_SPISU: &str = "<!-- spis:start -->";
+pub(crate) const POCZATEK_SPISU: &str = "<!-- spis:start -->";
 /// Koniec bloku spisu w notatce.
-pub const KONIEC_SPISU: &str = "<!-- spis:koniec -->";
+pub(crate) const KONIEC_SPISU: &str = "<!-- spis:koniec -->";
 /// Limit czasu jednego polecenia adb (sekundy).
-pub const CZAS_SPISU: f64 = 20.0;
+pub(crate) const CZAS_SPISU: f64 = 20.0;
 /// Nazwy usług znanych kont.
-pub const USLUGI: [(&str, &str); 10] = [
+pub(crate) const USLUGI: [(&str, &str); 10] = [
     ("com.google", "Google"),
     ("com.github.android", "GitHub"),
     ("com.reddit.account", "Reddit"),
@@ -79,7 +79,7 @@ pub const USLUGI: [(&str, &str); 10] = [
     ("com.microsoft.workaccount", "Microsoft"),
 ];
 /// Typy kont pomijane w spisie.
-pub const POMIJANE_TYPY: [&str; 5] = [
+pub(crate) const POMIJANE_TYPY: [&str; 5] = [
     "com.google.android.apps.tachyon",
     "USIM Account",
     "com.android.localphone",
@@ -87,19 +87,19 @@ pub const POMIJANE_TYPY: [&str; 5] = [
     "com.google.android.apps.meetings",
 ];
 /// Nazwy kont pomijane w spisie.
-pub const POMIJANE_NAZWY: [&str; 6] = ["Reddit for Android", "Meet", "USIM1", "USIM2", "SIM1", "SIM2"];
+pub(crate) const POMIJANE_NAZWY: [&str; 6] = ["Reddit for Android", "Meet", "USIM1", "USIM2", "SIM1", "SIM2"];
 /// Linia telefonu, który nie odpowiadał w ostatnim spisie.
-pub const NIE_ODPOWIADA: &str = "- nie odpowiada, dane z poprzedniego spisu";
+pub(crate) const NIE_ODPOWIADA: &str = "- nie odpowiada, dane z poprzedniego spisu";
 /// Wzór konta w `dumpsys account`.
-pub const WZOR_KONTA: &str = r"Account \{name=(.*?), type=([^}]*)\}";
+pub(crate) const WZOR_KONTA: &str = r"Account \{name=(.*?), type=([^}]*)\}";
 /// Wzór subskrypcji SIM w `dumpsys isub`.
-pub const WZOR_SUBSKRYPCJI: &str = r"^\s*(?:\{|\[SubscriptionInfoInternal:\s*)id=(\d+)\b";
+pub(crate) const WZOR_SUBSKRYPCJI: &str = r"^\s*(?:\{|\[SubscriptionInfoInternal:\s*)id=(\d+)\b";
 /// Wzór gniazda subskrypcji SIM.
-pub const WZOR_SLOTU: &str = r"\bsimSlotIndex=(-?\d+)";
+pub(crate) const WZOR_SLOTU: &str = r"\bsimSlotIndex=(-?\d+)";
 /// Wzór nazwy operatora SIM.
-pub const WZOR_NAZWY_SIM: &str = r"\bdisplayName=(.*?)\s+\w+=";
+pub(crate) const WZOR_NAZWY_SIM: &str = r"\bdisplayName=(.*?)\s+\w+=";
 /// Stany SIM widoczne dla telefonu.
-pub const WIDOCZNA: [&str; 2] = ["READY", "LOADED"];
+pub(crate) const WIDOCZNA: [&str; 2] = ["READY", "LOADED"];
 
 static KONTO_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_KONTA).unwrap());
 static SUBSKRYPCJA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_SUBSKRYPCJI).unwrap());
@@ -297,7 +297,7 @@ fn przydzialy_map(st: &Value) -> Result<BTreeMap<String, String>, Blad> {
 }
 
 /// Poprawne przydziały z telefon.json (zły wpis, np. ręczna edycja, nie daje serwera nikomu).
-pub fn przydzialy(st: &Value) -> Result<Value, Blad> {
+pub(crate) fn przydzialy(st: &Value) -> Result<Value, Blad> {
     let mapa = przydzialy_map(st)?;
     let mut wynik = Map::new();
     for (p, t) in mapa {
@@ -314,13 +314,13 @@ pub fn profile_z_telefonem(st: &Value) -> Result<Vec<String>, Blad> {
 }
 
 /// Zapis `<stan>/telefon.json` atomowo, z posortowanymi kluczami i wcięciem 2.
-pub fn zapisz_stan(u: &Uklad, dane: &Value) -> Result<(), Blad> {
+pub(crate) fn zapisz_stan(u: &Uklad, dane: &Value) -> Result<(), Blad> {
     let tekst = format!("{}\n", dumps(dane, false, true, Some(2)));
     przenosne::zapisz_atomowo(&zlacz(&u.stan, STAN), tekst.as_bytes(), None, 20)
 }
 
 /// Venv, który zakłada PHONEUSE tools/mcp_setup.py: ~/.phoneuse/mcp-venv.
-pub fn python_domyslny() -> Result<PathBuf, Blad> {
+pub(crate) fn python_domyslny() -> Result<PathBuf, Blad> {
     let dom = system::dom()?;
     let venv = zlacz(&zlacz(&dom, ".phoneuse"), "mcp-venv");
     let program = if WINDOWS { "Scripts/python.exe" } else { "bin/python" };
@@ -329,7 +329,7 @@ pub fn python_domyslny() -> Result<PathBuf, Blad> {
 
 /// Katalog domowy, w którym PHONEUSE ma `~/.phoneuse/`: zapisany przy `on`, a bez niego katalog domowy procesu,
 /// chyba że to dom profilu pod <dane> (proces floty): wtedy None.
-pub fn dom_wlasciciela(u: &Uklad, st: &Value) -> Result<Option<String>, Blad> {
+pub(crate) fn dom_wlasciciela(u: &Uklad, st: &Value) -> Result<Option<String>, Blad> {
     let mapa = mapa_get(st)?;
     if let Some(dom) = mapa.get("dom")
         && prawdziwa(dom)
@@ -347,17 +347,17 @@ pub fn dom_wlasciciela(u: &Uklad, st: &Value) -> Result<Option<String>, Blad> {
 }
 
 /// adb serwera telefonu: ten sam co `jarvo android` (platform-tools Jarva), albo None.
-pub fn adb_floty<E: BladOperacji>(op: &mut impl Operacje<E>) -> Result<Option<PathBuf>, E> {
+pub(crate) fn adb_floty<E: BladOperacji>(op: &mut impl Operacje<E>) -> Result<Option<PathBuf>, E> {
     op.adb()
 }
 
 /// Lista szybkich dostawców wykonawcy `task` względem `<dane>` (JSON, opis w PHONEUSE `tools/README.md`); klucze
 /// wskazuje polem `key_file`, więc wpis profilu ich nie zawiera.
-pub const DOSTAWCY_WYKONAWCY: [&str; 3] = ["jarvo", "konfig", "telefon-wykonawcy.json"];
+pub(crate) const DOSTAWCY_WYKONAWCY: [&str; 3] = ["jarvo", "konfig", "telefon-wykonawcy.json"];
 
 /// Zmienne modelu dla `task`: lista `DOSTAWCY_WYKONAWCY` (gdy plik jest) i dostawca głównego modelu profilu jako zapas
 /// (PHONEUSE_TASK_URL, _MODEL, _KEY; tylko dostawca z `WYKONAWCA`).
-pub fn wykonawca_env<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad, agent: &str) -> Result<Value, E> {
+pub(crate) fn wykonawca_env<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad, agent: &str) -> Result<Value, E> {
     let mut mapa = Map::new();
     let lista = DOSTAWCY_WYKONAWCY.iter().fold(u.dane.clone(), |p, c| p.join(c));
     if lista.is_file() {
@@ -380,7 +380,7 @@ pub fn wykonawca_env<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad, agen
 }
 
 /// Wpis `mcp_servers.phone` profilu (jeden wzór dla `jarvo telefon on` i flota.ustawienia_profili).
-pub fn wpis_serwera(
+pub(crate) fn wpis_serwera(
     st: &Value,
     adb: Option<&str>,
     dom: Option<&str>,
@@ -496,7 +496,7 @@ fn lista_repr(argv: &[String]) -> String {
 }
 
 /// (wersja mcp, błąd): import MCP SDK 2.x tym Pythonem (-I: bez zmiennych i katalogu bieżącego).
-pub fn wersja_sdk(
+pub(crate) fn wersja_sdk(
     python: &Path,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(Option<String>, String), Blad> {
@@ -561,7 +561,7 @@ pub fn wersja_sdk(
 }
 
 /// Błąd z radą albo None, gdy serwer jest, a Python ma MCP SDK 2.x.
-pub fn sprawdz_pliki(
+pub(crate) fn sprawdz_pliki(
     python: &Path,
     serwer: &Path,
     phoneuse: Option<&Path>,
@@ -596,12 +596,12 @@ pub fn sprawdz_pliki(
 }
 
 /// `<dane>/profiles/<agent>/config.yaml`.
-pub fn config_profilu(u: &Uklad, agent: &str) -> PathBuf {
+pub(crate) fn config_profilu(u: &Uklad, agent: &str) -> PathBuf {
     zlacz_wiele(&u.dane, &["profiles", agent, "config.yaml"])
 }
 
 /// Zainstalowane profile, które mogą mieć serwer phone (jarvo i agenci z przydziałem).
-pub fn zainstalowane(u: &Uklad) -> Result<Vec<String>, Blad> {
+pub(crate) fn zainstalowane(u: &Uklad) -> Result<Vec<String>, Blad> {
     let st = stan_telefonu(u);
     Ok(profile_z_telefonem(&st)?
         .into_iter()
@@ -816,7 +816,7 @@ pub fn restart_gdy_wolno<E: BladOperacji>(op: &mut impl Operacje<E>, _u: &Uklad,
 }
 
 /// Kod 1 z komunikatem, gdy polecenie wywołał proces Jarva (agent, rutyna, karta kanbana), a nie właściciel.
-pub fn odmowa_floty<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad, co: &str) -> Result<Option<i32>, E> {
+pub(crate) fn odmowa_floty<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad, co: &str) -> Result<Option<i32>, E> {
     let env = op.env_procesu()?;
     let znak = crate::srodowisko::proces_floty(&env, &u.dane)?;
     let Some(znak) = znak else {
@@ -833,7 +833,7 @@ pub fn odmowa_floty<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad, co: &
 }
 
 /// Komunikat o braku instalacji natywnej; kod 1.
-pub fn bez_instalacji<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad) -> Result<i32, E> {
+pub(crate) fn bez_instalacji<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad) -> Result<i32, E> {
     op.wypisz(
         &format!(
             "Jarvo nie jest zainstalowane natywnie w {}: telefon przez PHONEUSE działa w instalacji natywnej.",
@@ -1244,7 +1244,7 @@ pub fn polecenie_zabierz<E: BladOperacji>(
 }
 
 /// Stan telefonu dla statusu i JSON.
-pub fn opis_stanu<E: BladOperacji>(
+pub(crate) fn opis_stanu<E: BladOperacji>(
     op: &mut impl Operacje<E>,
     u: &Uklad,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -1470,7 +1470,7 @@ pub fn polecenie_status<E: BladOperacji>(
 }
 
 /// `adb -s ADRES shell POLECENIE`: wyjście albo None (telefon nie odpowiada, błąd, przekroczony czas).
-pub fn powloka(
+pub(crate) fn powloka(
     adb: &str,
     adres: &str,
     polecenie: &str,
@@ -1528,7 +1528,7 @@ fn konta_z_dumpsys_pary(tekst: &str) -> (Vec<String>, Vec<(String, String)>) {
 }
 
 /// Konta Google i konta w aplikacjach z `dumpsys account` (bez powtórzeń i kont systemowych).
-pub fn konta_z_dumpsys(tekst: &str) -> (Vec<String>, Vec<Value>) {
+pub(crate) fn konta_z_dumpsys(tekst: &str) -> (Vec<String>, Vec<Value>) {
     let (google, aplikacje) = konta_z_dumpsys_pary(tekst);
     let aplikacje = aplikacje
         .into_iter()
@@ -1544,14 +1544,14 @@ pub fn konta_z_dumpsys(tekst: &str) -> (Vec<String>, Vec<Value>) {
 
 /// Subskrypcja SIM z `dumpsys isub`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Subskrypcja {
+pub(crate) struct Subskrypcja {
     pub id: String,
     pub slot: i64,
     pub nazwa: String,
 }
 
 /// Subskrypcje SIM z `dumpsys isub` bez powtórzeń; wygrywa wpis z gniazdem (slot >= 0).
-pub fn subskrypcje_z_isub(tekst: &str) -> Result<Vec<Subskrypcja>, Blad> {
+pub(crate) fn subskrypcje_z_isub(tekst: &str) -> Result<Vec<Subskrypcja>, Blad> {
     let mut kolejka: Vec<Subskrypcja> = Vec::new();
     let mut indeks: BTreeMap<String, usize> = BTreeMap::new();
     for linia in podziel_linie(tekst) {
@@ -1595,7 +1595,7 @@ pub fn subskrypcje_z_isub(tekst: &str) -> Result<Vec<Subskrypcja>, Blad> {
 }
 
 /// Tekst SIM: „SIM X”, „SIM niewidoczna dla telefonu (…)” albo None (bez SIM).
-pub fn opis_sim(subs: &[Subskrypcja], stany: &[String], operator: &str) -> Option<String> {
+pub(crate) fn opis_sim(subs: &[Subskrypcja], stany: &[String], operator: &str) -> Option<String> {
     let widoczna = stany.iter().any(|s| WIDOCZNA.contains(&s.as_str()));
     if widoczna {
         let znaleziona = subs.iter().find_map(|s| {
@@ -1621,7 +1621,7 @@ pub fn opis_sim(subs: &[Subskrypcja], stany: &[String], operator: &str) -> Optio
 }
 
 /// Pomiar jednego telefonu adb: konta, SIM, model, numer i czas.
-pub fn zmierz_telefon<E: BladOperacji>(
+pub(crate) fn zmierz_telefon<E: BladOperacji>(
     op: &mut impl Operacje<E>,
     adb: &str,
     nazwa: &str,
@@ -1784,7 +1784,7 @@ fn stare_sekcje(notatka: &str) -> Result<Map<String, Value>, Blad> {
 }
 
 /// Blok spisu telefonów między znacznikami; stara notatka zachowuje sekcje telefonów, które nie odpowiadają.
-pub fn blok_spisu(pomiar: &[Value], stara_notatka: &str) -> Result<String, Blad> {
+pub(crate) fn blok_spisu(pomiar: &[Value], stara_notatka: &str) -> Result<String, Blad> {
     let stare = stare_sekcje(stara_notatka)?;
     let mut czesci = Vec::new();
     for t in pomiar {
@@ -1813,7 +1813,7 @@ pub fn blok_spisu(pomiar: &[Value], stara_notatka: &str) -> Result<String, Blad>
 }
 
 /// Nowa notatka spisu telefonów z datą `dzis` (YYYY-MM-DD).
-pub fn nowa_notatka(blok: &str, dzis: &str) -> String {
+pub(crate) fn nowa_notatka(blok: &str, dzis: &str) -> String {
     format!(
         "---\ntyp: fakt\ntagi: [telefony, flota, konta, sim]\nutworzono: {dzis}\nzmieniono: {dzis}\nstatus: \
          aktualna\nzrodlo: pomiar `jarvo telefon spis` (adb dumpsys account, getprop) i wpisy agentów\n---\n# \
@@ -1825,7 +1825,7 @@ pub fn nowa_notatka(blok: &str, dzis: &str) -> String {
 }
 
 /// Zapis spisu do notatki: istniejący blok między znacznikami, dopisanie na końcu albo nowa notatka.
-pub fn zapisz_spis<E: BladOperacji>(op: &mut impl Operacje<E>, sciezka: &Path, pomiar: &[Value]) -> Result<(), E> {
+pub(crate) fn zapisz_spis<E: BladOperacji>(op: &mut impl Operacje<E>, sciezka: &Path, pomiar: &[Value]) -> Result<(), E> {
     let stara = if sciezka.is_file() {
         przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 10)?
     } else {

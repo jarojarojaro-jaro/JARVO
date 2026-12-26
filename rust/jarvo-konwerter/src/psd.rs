@@ -23,7 +23,7 @@ impl<'a> Czytnik<'a> {
     }
 }
 
-pub fn czytaj(d: &[u8]) -> Wynik<Obraz> {
+pub(crate) fn czytaj(d: &[u8]) -> Wynik<Obraz> {
     let mut r = Czytnik(d);
     r.wez(4)?;
     let duzy = match r.u16()? {

@@ -25,7 +25,7 @@ use jarvo_fundament::json::{float_json, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::sciezki::{self, Uklad};
 
 /// Nazwa polecenia w komunikatach.
-pub const POLECENIE: &str = "jarvo dodatki";
+pub(crate) const POLECENIE: &str = "jarvo dodatki";
 
 /// Błąd, po którym `stan` oddaje sam profil zamiast odmowy (nieczytelny manifest albo spis).
 fn w_stanie_ignorowany(blad: &Blad) -> bool {
@@ -134,7 +134,7 @@ fn platforma() -> Result<Option<String>, Blad> {
 
 /// Bajty, które zostaną na dysku po doinstalowaniu dodatków `nazwy` (części, których jeszcze nie ma; wspólne,
 /// np. Python 3.12 i venv narzędzi, liczone raz): instalator.potrzebne_miejsce bez Hermesa i floty.
-pub fn miejsce<I: Zaleznosci>(
+pub(crate) fn miejsce<I: Zaleznosci>(
     u: &Uklad,
     app: &Path,
     platforma: &str,
@@ -298,7 +298,7 @@ pub fn sprawdzenie<I: Zaleznosci>(u: &Uklad, z: &mut I) -> Result<Value, Blad> {
 }
 
 /// Lista dodatków dla `jarvo dodatki` bez nazw (tylko odczyt).
-pub fn wypisz_liste<I: Zaleznosci>(st: &Value, z: &mut I) -> Result<(), Blad> {
+pub(crate) fn wypisz_liste<I: Zaleznosci>(st: &Value, z: &mut I) -> Result<(), Blad> {
     let profil = st.element("profil")?;
     let lekka = profil.as_str() == Some("lekka");
     let naglowek = if lekka {

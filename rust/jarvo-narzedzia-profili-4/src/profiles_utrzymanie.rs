@@ -27,13 +27,13 @@ use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 
 /// Google: od 31.08.2026 nowe aplikacje i aktualizacje celują w API 36.
-pub const TARGET_SDK_2026: i64 = 36;
+pub(crate) const TARGET_SDK_2026: i64 = 36;
 /// Apple: od 28.04.2026 wysyłka tylko z Xcode 26.
-pub const XCODE_2026: i64 = 26;
+pub(crate) const XCODE_2026: i64 = 26;
 /// Ogólniki, których nie przyjmuje bramka opisu aktualizacji.
-pub const WZOR_OGOLNIKI: &str = r"^(poprawki|fix(es)?|bug ?fix(es)?|drobne zmiany|update|aktualizacja|ulepszenia)\.?$";
+pub(crate) const WZOR_OGOLNIKI: &str = r"^(poprawki|fix(es)?|bug ?fix(es)?|drobne zmiany|update|aktualizacja|ulepszenia)\.?$";
 /// Opis modułu i treść pomocy CLI (dawny `__doc__`).
-pub const OPIS_CLI: &str = r#"Utrzymanie aplikacji po wydaniu: stan (SDK, terminy, wersja w sklepie, opinie), kalendarz terminów sklepów,
+pub(crate) const OPIS_CLI: &str = r#"Utrzymanie aplikacji po wydaniu: stan (SDK, terminy, wersja w sklepie, opinie), kalendarz terminów sklepów,
 poprawka przez EAS Update (A2) i plan podniesienia Expo SDK.
 
     jarvo skrypt utrzymanie stan <app> [--bez-sieci]                     # out/utrzymanie/STAN.md
@@ -69,7 +69,7 @@ pub struct Data {
 }
 
 impl Data {
-    pub fn iso(&self) -> String {
+    pub(crate) fn iso(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.rok, self.miesiac, self.dzien)
     }
 
@@ -126,7 +126,7 @@ fn teraz_utc() -> String {
 
 /// Termin w kalendarzu sklepów.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Termin {
+pub(crate) struct Termin {
     pub data: Data,
     pub sklep: String,
     pub co: String,
@@ -566,7 +566,7 @@ pub fn runtime(
 }
 
 /// Terminy sklepów od `dzis` na `lata` lat naprzód.
-pub fn terminy(dzis: Data, lata: i64, sdk_aplikacji: Option<i64>, sdk_najnowszy: Option<i64>) -> Vec<Termin> {
+pub(crate) fn terminy(dzis: Data, lata: i64, sdk_aplikacji: Option<i64>, sdk_najnowszy: Option<i64>) -> Vec<Termin> {
     let mut t = Vec::new();
     let koniec = i64::from(dzis.rok) + lata + 1;
     let mut rok = i64::from(dzis.rok);
@@ -656,7 +656,7 @@ pub fn terminy(dzis: Data, lata: i64, sdk_aplikacji: Option<i64>, sdk_najnowszy:
 }
 
 /// Kalendarz iCalendar z terminami sklepów.
-pub fn ics(t: &[Termin], nazwa: &str) -> String {
+pub(crate) fn ics(t: &[Termin], nazwa: &str) -> String {
     let teraz = teraz_utc();
     let mut l = vec![
         "BEGIN:VCALENDAR".to_owned(),
@@ -778,7 +778,7 @@ fn max_sdk(sdk_info: Option<&Value>) -> Result<Option<i64>, BladUtrzymania> {
 }
 
 /// Kalendarz terminów: zapisuje `out/utrzymanie/KALENDARZ.md` i `terminy.ics`.
-pub fn kalendarz(
+pub(crate) fn kalendarz(
     kat: &Path,
     lata: i64,
     sdk_info: Option<&Value>,
@@ -1104,7 +1104,7 @@ pub fn stan(
 }
 
 /// Poprawka JS przez EAS Update po bramkach A2.
-pub fn aktualizacja(
+pub(crate) fn aktualizacja(
     kat: &Path,
     wiadomosc: &str,
     zgoda: &str,
@@ -1226,7 +1226,7 @@ pub fn aktualizacja(
 }
 
 /// Plan podniesienia Expo SDK; zapisuje `out/utrzymanie/SDK.md`.
-pub fn sdk(
+pub(crate) fn sdk(
     kat: &Path,
     z: &mut dyn Zaleznosci,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,

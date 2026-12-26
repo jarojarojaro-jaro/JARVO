@@ -51,7 +51,7 @@ pub(crate) struct Wykonanie<Z = ZapisyWiedzy> {
 }
 
 impl<Z> Wykonanie<Z> {
-    pub fn nowe(env: HashMap<String, String>, wyjscie: Wyjscie, zapisy: Z, python_zastepczy: Option<PathBuf>) -> Self {
+    pub(crate) fn nowe(env: HashMap<String, String>, wyjscie: Wyjscie, zapisy: Z, python_zastepczy: Option<PathBuf>) -> Self {
         Self {
             env,
             wyjscie,
@@ -60,7 +60,7 @@ impl<Z> Wykonanie<Z> {
         }
     }
 
-    pub fn przechwycone(&self) -> String {
+    pub(crate) fn przechwycone(&self) -> String {
         match &self.wyjscie {
             Wyjscie::Przechwyc { bufor } => String::from_utf8_lossy(bufor).into_owned(),
             _ => String::new(),

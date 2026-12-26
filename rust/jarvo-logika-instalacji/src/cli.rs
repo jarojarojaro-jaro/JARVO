@@ -30,11 +30,11 @@ use jarvo_fundament::tekst::linie as linie_pythona;
 /// Minimalna wersja SQLite (błąd WAL-reset naprawiony w 3.51.3).
 pub const SQLITE_MIN: [i64; 3] = [3, 51, 3];
 /// Porty Jarva: (nazwa, stały port albo None dla dynamicznego).
-pub const PORTY: [(&str, Option<i64>); 3] = [("panel", None), ("API bramy", None), ("podgląd HQ", Some(9120))];
+pub(crate) const PORTY: [(&str, Option<i64>); 3] = [("panel", None), ("API bramy", None), ("podgląd HQ", Some(9120))];
 /// Porty, które bez działającego serwisu muszą być wolne.
-pub const NASZE_PORTY: [&str; 2] = ["panel", "API bramy"];
+pub(crate) const NASZE_PORTY: [&str; 2] = ["panel", "API bramy"];
 /// Polecenia, którym reszta argumentów idzie dalej bez błędu.
-pub const Z_RESZTA: [&str; 4] = ["chat", "serwis", "komputer", "sesja"];
+pub(crate) const Z_RESZTA: [&str; 4] = ["chat", "serwis", "komputer", "sesja"];
 /// Adres bootstrapu Jarva.
 pub const BOOTSTRAP: &str = "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap";
 /// Rada instalacji zależna od systemu.
@@ -45,7 +45,7 @@ pub const RADA_INSTALACJI: &str = if WINDOWS {
 };
 
 /// Tłumaczenia argparse (użycie, opcje, błędy) po polsku.
-pub const PO_POLSKU: [(&str, &str); 13] = [
+pub(crate) const PO_POLSKU: [(&str, &str); 13] = [
     ("usage: ", "użycie: "),
     ("positional arguments", "argumenty"),
     ("options", "opcje"),
@@ -475,7 +475,7 @@ fn zbierz_logi(katalog: &Path, prefiks: &str, wynik: &mut Vec<(String, PathBuf)>
 }
 
 /// Logi nadzorcy i usług (`<logi>/*.log`) i Hermesa (`<dane>/logs/*.log` jako `hermes-<nazwa>`).
-pub fn pliki_logow(u: &Uklad) -> Vec<(String, PathBuf)> {
+pub(crate) fn pliki_logow(u: &Uklad) -> Vec<(String, PathBuf)> {
     let mut logi = Vec::new();
     if u.logi.is_dir() {
         zbierz_logi(&u.logi, "", &mut logi);
@@ -488,7 +488,7 @@ pub fn pliki_logow(u: &Uklad) -> Vec<(String, PathBuf)> {
 }
 
 /// Ostatnie `n` wierszy pliku bez czytania całości.
-pub fn ogon(p: &Path, n: i64) -> Result<Vec<String>, Blad> {
+pub(crate) fn ogon(p: &Path, n: i64) -> Result<Vec<String>, Blad> {
     let mut plik = File::open(p).map_err(|e| Blad::systemu(e, p))?;
     if n <= 0 {
         return Ok(Vec::new());
@@ -535,7 +535,7 @@ pub fn sqlite_ok(wersja: &[i64]) -> bool {
 }
 
 /// `bool(srodowisko.biezace(u).get("app"))`.
-pub fn zainstalowane(u: &Uklad) -> bool {
+pub(crate) fn zainstalowane(u: &Uklad) -> bool {
     let biez = srodowisko::biezace(u);
     match biez {
         Value::Object(mapa) => mapa.get("app").map(prawdziwa).unwrap_or(false),
@@ -544,7 +544,7 @@ pub fn zainstalowane(u: &Uklad) -> bool {
 }
 
 /// `_zdejmij_korzen`: `--korzen` na początku argv.
-pub fn zdejmij_korzen(argv: Vec<String>) -> (Option<String>, Vec<String>) {
+pub(crate) fn zdejmij_korzen(argv: Vec<String>) -> (Option<String>, Vec<String>) {
     if argv.len() >= 2 && argv[0] == "--korzen" {
         return (Some(argv[1].clone()), argv[2..].to_vec());
     }
@@ -558,7 +558,7 @@ pub fn zdejmij_korzen(argv: Vec<String>) -> (Option<String>, Vec<String>) {
 }
 
 /// `_przygotuj_proces`: na Windows wyłącza szukanie programów w katalogu bieżącym.
-pub fn przygotuj_proces(z: &dyn Zaplecze) -> Result<(), Blad> {
+pub(crate) fn przygotuj_proces(z: &dyn Zaplecze) -> Result<(), Blad> {
     if WINDOWS {
         z.ustaw_os_env("NoDefaultCurrentDirectoryInExePath", "1")?;
     }
@@ -566,7 +566,7 @@ pub fn przygotuj_proces(z: &dyn Zaplecze) -> Result<(), Blad> {
 }
 
 /// `_ustal_korzen`: `--korzen` albo JARVO_ROOT jako ścieżka bezwzględna.
-pub fn ustal_korzen(
+pub(crate) fn ustal_korzen(
     ot: &dyn OtoczenieCli,
     korzen: Option<&str>,
     prawdziwy: bool,
@@ -594,7 +594,7 @@ pub fn ustal_korzen(
 }
 
 /// `_uklad`: układ katalogów, bez tworzenia korzenia dla poleceń innych niż instaluj i up.
-pub fn uklad(ot: &dyn OtoczenieCli, polecenie: Option<&str>, z: &dyn Zaplecze) -> Result<Option<Uklad>, Blad> {
+pub(crate) fn uklad(ot: &dyn OtoczenieCli, polecenie: Option<&str>, z: &dyn Zaplecze) -> Result<Option<Uklad>, Blad> {
     let env = ot.env()?;
     let mapa = env_do_mapy(&env, &sciezki::ZMIENNE_UKLADU)?;
     let blad = match sciezki::uklad(&mapa) {
@@ -631,7 +631,7 @@ pub fn uklad(ot: &dyn OtoczenieCli, polecenie: Option<&str>, z: &dyn Zaplecze) -
 }
 
 /// `_log_bez_konsoli`: `<logi>/serwis-start.log` instalacji albo plik w katalogu tymczasowym.
-pub fn log_bez_konsoli(env: &Value, z: &dyn Zaplecze) -> Result<PathBuf, Blad> {
+pub(crate) fn log_bez_konsoli(env: &Value, z: &dyn Zaplecze) -> Result<PathBuf, Blad> {
     let mapa = env_do_mapy(env, &sciezki::ZMIENNE_UKLADU)?;
     match sciezki::uklad(&mapa) {
         Ok(u) => {
@@ -649,7 +649,7 @@ pub fn log_bez_konsoli(env: &Value, z: &dyn Zaplecze) -> Result<PathBuf, Blad> {
 }
 
 /// `_brak_instalacji`: komunikat o braku instalacji i kod 1.
-pub fn brak_instalacji(u: &Uklad, z: &dyn Zaplecze) -> Result<i32, Blad> {
+pub(crate) fn brak_instalacji(u: &Uklad, z: &dyn Zaplecze) -> Result<i32, Blad> {
     z.wypisz_blad(&format!(
         "Jarvo nie jest zainstalowane w {}.\n{}",
         tekst_sciezki(&u.root),
@@ -711,7 +711,7 @@ pub fn polecenie_update(u: &Uklad, a: &dyn ArgumentyCli, ot: &dyn OtoczenieCli, 
 }
 
 /// Program interaktywny w tym terminalu.
-pub fn uruchom_na_pierwszym_planie(argv: &[String], env: &Value, z: &dyn Zaplecze) -> Result<i32, Blad> {
+pub(crate) fn uruchom_na_pierwszym_planie(argv: &[String], env: &Value, z: &dyn Zaplecze) -> Result<i32, Blad> {
     z.flush_wyjscia()?;
     if !WINDOWS {
         z.execvpe(argv, env)?;
@@ -797,7 +797,7 @@ pub fn polecenie_chat(
 }
 
 /// `_serwis_z_panelem`: adres działającego panelu albo uruchomienie serwisu w tle.
-pub fn serwis_z_panelem(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<Option<String>, Blad> {
+pub(crate) fn serwis_z_panelem(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<Option<String>, Blad> {
     match ot.zdejmij_zatrzymanie(u) {
         Ok(()) => {}
         Err(BladInstalatora::Instalacji(e)) => {
@@ -921,7 +921,7 @@ pub fn polecenie_down(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Res
 }
 
 /// `_porty`: porty panelu, API bramy i podglądu HQ.
-pub fn porty(u: &Uklad, env: &Value, z: &dyn Zaplecze) -> Result<Vec<(String, i64)>, Blad> {
+pub(crate) fn porty(u: &Uklad, env: &Value, z: &dyn Zaplecze) -> Result<Vec<(String, i64)>, Blad> {
     let dynamiczne_panel = z.port_panelu(env)?;
     let dynamiczne_api = z.port_api(u, env)?;
     let dynamiczne = [("panel", dynamiczne_panel), ("API bramy", dynamiczne_api)];
@@ -941,7 +941,7 @@ pub fn porty(u: &Uklad, env: &Value, z: &dyn Zaplecze) -> Result<Vec<(String, i6
 }
 
 /// `stan_nakladki`: nakładka prywatna ostatniego buildu floty.
-pub fn stan_nakladki(u: &Uklad) -> Option<Value> {
+pub(crate) fn stan_nakladki(u: &Uklad) -> Option<Value> {
     let plik = system::pathlib(u.build.join("BUILD.json").as_os_str());
     let dane = wczytaj_json(&plik);
     let mapa = dane.as_object()?;
@@ -955,7 +955,7 @@ pub fn stan_nakladki(u: &Uklad) -> Option<Value> {
 }
 
 /// `_pidy_jarva`: PID-y nadzorcy i jego usług z kanału nadzorcy.
-pub fn pidy_jarva(stan: &Value) -> HashSet<i64> {
+pub(crate) fn pidy_jarva(stan: &Value) -> HashSet<i64> {
     let mut pidy = HashSet::new();
     let Some(mapa) = stan.as_object() else {
         return pidy;
@@ -989,7 +989,7 @@ pub fn pidy_jarva(stan: &Value) -> HashSet<i64> {
 }
 
 /// `_opis_uslug`: usługi nadzorcy w wierszach statusu.
-pub fn opis_uslug(stan: &Value) -> Result<Vec<String>, Blad> {
+pub(crate) fn opis_uslug(stan: &Value) -> Result<Vec<String>, Blad> {
     let mapa = jako_mapa(stan, "get")?;
     let uslugi_val = mapa.get("uslugi").cloned().unwrap_or(Value::Null);
     let uslugi: Vec<Value> = if let Value::Object(obj) = &uslugi_val {
@@ -1055,7 +1055,7 @@ pub fn opis_uslug(stan: &Value) -> Result<Vec<String>, Blad> {
 }
 
 /// `_opis_autostartu`: wiersz autostartu w statusie.
-pub fn opis_autostartu(a: &Value) -> Result<String, Blad> {
+pub(crate) fn opis_autostartu(a: &Value) -> Result<String, Blad> {
     let mapa = jako_mapa(a, "get")?;
     if matches!(mapa.get("sprawdzony"), Some(Value::Bool(false))) {
         let powod = get_tekst_domyslna(a, "powod", "?")?;
@@ -1082,7 +1082,7 @@ pub fn opis_autostartu(a: &Value) -> Result<String, Blad> {
 }
 
 /// `_opis_panelu`: wiersz panelu w statusie.
-pub fn opis_panelu(p: &Value) -> Result<String, Blad> {
+pub(crate) fn opis_panelu(p: &Value) -> Result<String, Blad> {
     let mapa = jako_mapa(p, "get")?;
     match mapa.get("stan").and_then(Value::as_str) {
         Some("nasz") => Ok("odpowiada panel Jarva".to_owned()),
@@ -1394,7 +1394,7 @@ pub fn polecenie_logs(u: &Uklad, a: &dyn ArgumentyCli, ot: &dyn OtoczenieCli, z:
 }
 
 /// `sledz_logi`: `tail -f` dla kilku plików naraz; plik przycięty przy rotacji czytamy od nowa.
-pub fn sledz_logi(
+pub(crate) fn sledz_logi(
     pliki: &[(String, PathBuf)],
     ot: &dyn OtoczenieCli,
     obiegi: Option<i64>,
@@ -1491,7 +1491,7 @@ pub fn polecenie_autostart(
 }
 
 /// `_bin`: program narzędzia z narzedzia.json sprawdzany wprost w katalogach `bin` albo wersji.
-pub fn bin(narz: &Value, nazwa: &str, program: &str) -> Result<Option<PathBuf>, Blad> {
+pub(crate) fn bin(narz: &Value, nazwa: &str, program: &str) -> Result<Option<PathBuf>, Blad> {
     let mapa = jako_mapa(narz, "get")?;
     let pusty = Value::Object(Map::new());
     let wpis = match mapa.get(nazwa) {
@@ -1577,7 +1577,7 @@ fn temp_plik_doctora(root: &Path) -> io::Result<TempPlik> {
 }
 
 /// `sprawdz_korzen`: czy korzeń istnieje, zapisuje się i nie leży w synchronizowanym folderze.
-pub fn sprawdz_korzen(u: &Uklad) -> Value {
+pub(crate) fn sprawdz_korzen(u: &Uklad) -> Value {
     let root_s = tekst_sciezki(&u.root);
     if !u.root.is_dir() {
         return wynik(
@@ -1619,7 +1619,7 @@ pub fn sprawdz_korzen(u: &Uklad) -> Value {
 }
 
 /// `sprawdz_miejsce`: zajęte przez Jarvo i wolne miejsce.
-pub fn sprawdz_miejsce(u: &Uklad, z: &dyn Zaplecze) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_miejsce(u: &Uklad, z: &dyn Zaplecze) -> Result<Value, Blad> {
     z.sprawdz_miejsce(u)
 }
 
@@ -1643,7 +1643,7 @@ fn czy_wersja_sqlite(w: &str) -> Option<[i64; 3]> {
 }
 
 /// `sprawdz_sqlite`: wersja SQLite z FTS5 i SQLite środowiska Hermesa.
-pub fn sprawdz_sqlite(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad> {
+pub(crate) fn sprawdz_sqlite(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad> {
     let mut wyniki = vec![z.sqlite_doctor()?];
     let biez = srodowisko::biezace(u);
     let checkout_val = match &biez {
@@ -1684,7 +1684,7 @@ pub fn sprawdz_sqlite(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad> {
 }
 
 /// `sprawdz_uv`: uv z narzedzia.json i zgodność wersji z manifestem.
-pub fn sprawdz_uv(u: &Uklad, app: &Path, z: &dyn Zaplecze) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_uv(u: &Uklad, app: &Path, z: &dyn Zaplecze) -> Result<Value, Blad> {
     let narz = srodowisko::narzedzia(u);
     let uv = bin(&narz, "uv", "uv")?;
     let Some(uv) = uv else {
@@ -1725,7 +1725,7 @@ pub fn sprawdz_uv(u: &Uklad, app: &Path, z: &dyn Zaplecze) -> Result<Value, Blad
 }
 
 /// `sprawdz_hermesa`: checkout Hermesa wobec pinu i środowisko.
-pub fn sprawdz_hermesa(u: &Uklad, app: &Path, z: &dyn Zaplecze) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_hermesa(u: &Uklad, app: &Path, z: &dyn Zaplecze) -> Result<Value, Blad> {
     let biez = srodowisko::biezace(u);
     let checkout_val = match &biez {
         Value::Object(mapa) => mapa.get("hermes").cloned(),
@@ -1799,7 +1799,7 @@ pub fn sprawdz_hermesa(u: &Uklad, app: &Path, z: &dyn Zaplecze) -> Result<Value,
 }
 
 /// `sprawdz_porty`: porty Jarva wolne albo zajęte przez Jarvo.
-pub fn sprawdz_porty(
+pub(crate) fn sprawdz_porty(
     u: &Uklad,
     ot: &dyn OtoczenieCli,
     stan: Option<&Value>,
@@ -1890,7 +1890,7 @@ pub fn sprawdz_porty(
 }
 
 /// `sprawdz_autostart`: wynik autostartu dla doctora.
-pub fn sprawdz_autostart(u: &Uklad, ot: &dyn OtoczenieCli) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_autostart(u: &Uklad, ot: &dyn OtoczenieCli) -> Result<Value, Blad> {
     if !zainstalowane(u) {
         return Ok(wynik(
             "autostart",
@@ -1923,7 +1923,7 @@ pub fn sprawdz_autostart(u: &Uklad, ot: &dyn OtoczenieCli) -> Result<Value, Blad
 }
 
 /// `sprawdz_polecenie`: czy polecenie `jarvo` w PATH wskazuje tę instalację.
-pub fn sprawdz_polecenie(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_polecenie(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<Value, Blad> {
     if !zainstalowane(u) {
         return Ok(wynik(
             "polecenie jarvo",
@@ -2011,7 +2011,7 @@ pub fn sprawdz_polecenie(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> 
 }
 
 /// `sprawdz_git`: git z manifestu (Windows) albo z systemu.
-pub fn sprawdz_git(u: &Uklad, ot: &dyn OtoczenieCli) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_git(u: &Uklad, ot: &dyn OtoczenieCli) -> Result<Value, Blad> {
     let narz = srodowisko::narzedzia(u);
     let narz_mapa = jako_mapa(&narz, "get")?;
     if let Some(git_wpis) = narz_mapa.get("git") {
@@ -2086,7 +2086,7 @@ impl jarvo_fundament::otoczenie::Otoczenie for EnvWartosci<'_> {
 }
 
 /// `sprawdz_chrome`: Google Chrome z systemu.
-pub fn sprawdz_chrome(ot: &dyn OtoczenieCli) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_chrome(ot: &dyn OtoczenieCli) -> Result<Value, Blad> {
     let env = ot.env()?;
     let mapa = jako_mapa(&env, "get")?;
     let mut szukaj = |nazwa: &str, sciezka: Option<&OsStr>| -> Result<Option<OsString>, Blad> {
@@ -2112,7 +2112,7 @@ pub fn sprawdz_chrome(ot: &dyn OtoczenieCli) -> Result<Value, Blad> {
 }
 
 /// `sprawdz_narzedzia`: narzędzia, venvy, modele i programy floty z narzedzia.json.
-pub fn sprawdz_narzedzia(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad> {
+pub(crate) fn sprawdz_narzedzia(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad> {
     if !zainstalowane(u) {
         return Ok(Vec::new());
     }
@@ -2231,7 +2231,7 @@ pub fn sprawdz_narzedzia(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad
 }
 
 /// `sprawdz_brame`: klucz API bramy i GET /health.
-pub fn sprawdz_brame(u: &Uklad, ot: &dyn OtoczenieCli, stan: Option<&Value>, z: &dyn Zaplecze) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_brame(u: &Uklad, ot: &dyn OtoczenieCli, stan: Option<&Value>, z: &dyn Zaplecze) -> Result<Value, Blad> {
     let nazwa = "API bramy";
     if !zainstalowane(u) {
         return Ok(wynik(
@@ -2311,7 +2311,7 @@ pub fn sprawdz_brame(u: &Uklad, ot: &dyn OtoczenieCli, stan: Option<&Value>, z: 
 }
 
 /// `zbierz_diagnoze`: pełna diagnoza dla `jarvo doctor`.
-pub fn zbierz_diagnoze(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<Value, Blad> {
+pub(crate) fn zbierz_diagnoze(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<Value, Blad> {
     let app = z.katalog_aplikacji(u)?;
     let (stan, _) = ot.stan_serwisu(u)?;
     let mut wyniki = Vec::new();
@@ -2361,7 +2361,7 @@ pub fn zbierz_diagnoze(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Re
 }
 
 /// `opis_diagnozy`: wieloliniowy opis diagnozy dla człowieka.
-pub fn opis_diagnozy(d: &Value) -> Result<String, Blad> {
+pub(crate) fn opis_diagnozy(d: &Value) -> Result<String, Blad> {
     jako_mapa(d, "get")?;
     let mut w = vec![format!("Jarvo doctor: {}", tekst_pythona(element_ref(d, "root")?))];
     let wyniki = element_ref(d, "wyniki")?;

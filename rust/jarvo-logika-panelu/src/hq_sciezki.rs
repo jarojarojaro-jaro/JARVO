@@ -18,13 +18,13 @@ use jarvo_fundament::otoczenie::Otoczenie;
 use jarvo_fundament::system;
 
 /// Alias ścieżek w starych rozmowach i projektach.
-pub const ALIAS: &str = "/opt/data";
+pub(crate) const ALIAS: &str = "/opt/data";
 
 /// Klasa separatora ścieżki z literą dysku w wyrażeniu: `\` albo `/`.
 const SEPARATOR_DYSKU: &[u8] = br"[\\/]";
 
 /// Zmienne otoczenia, z których korzystają `domyslne_dane` i `korzen_danych`.
-pub const ZMIENNE: [&str; 5] = [
+pub(crate) const ZMIENNE: [&str; 5] = [
     "HERMES_HOME",
     "JARVO_ROOT",
     "LOCALAPPDATA",
@@ -81,7 +81,7 @@ pub fn jako_tekst(korzen: &OsStr) -> OsString {
 }
 
 /// Czy korzeń ma literę dysku.
-pub fn z_dyskiem(korzen: &OsStr) -> bool {
+pub(crate) fn z_dyskiem(korzen: &OsStr) -> bool {
     let s = jako_tekst(korzen);
     dysk_match(system::bajty(&s))
 }

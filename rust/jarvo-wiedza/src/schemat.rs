@@ -21,14 +21,14 @@ use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::rodzic_pathlib;
 use jarvo_fundament::system;
 
-pub const MAX_ZNAKOW: usize = 200_000;
-pub const BOK: (u32, u32) = (200, 2400);
-pub const DOMYSLNY: (u32, u32) = (1200, 800);
-pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
-pub const CHROMIUM: [&str; 4] = ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"];
-pub const WINDOWS: bool = cfg!(windows);
-pub const CHROMIUM_WINDOWS: [&str; 3] = ["chrome", "msedge", "chromium"];
-pub const INSTALACJE_WINDOWS: [(&str, &str, &str, &str, &str); 5] = [
+pub(crate) const MAX_ZNAKOW: usize = 200_000;
+pub(crate) const BOK: (u32, u32) = (200, 2400);
+pub(crate) const DOMYSLNY: (u32, u32) = (1200, 800);
+pub(crate) const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+pub(crate) const CHROMIUM: [&str; 4] = ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"];
+pub(crate) const WINDOWS: bool = cfg!(windows);
+pub(crate) const CHROMIUM_WINDOWS: [&str; 3] = ["chrome", "msedge", "chromium"];
+pub(crate) const INSTALACJE_WINDOWS: [(&str, &str, &str, &str, &str); 5] = [
     ("PROGRAMFILES", "Google", "Chrome", "Application", "chrome.exe"),
     ("PROGRAMFILES(X86)", "Google", "Chrome", "Application", "chrome.exe"),
     ("LOCALAPPDATA", "Google", "Chrome", "Application", "chrome.exe"),
@@ -54,7 +54,7 @@ static RE_WYMIAR_ATRYBUT: LazyLock<Regex> = LazyLock::new(|| {
 static RE_POCZATEK_SVG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\A<svg").expect("wzór początku <svg"));
 
 /// Schemat narzędzia `schemat` (`SCHEMA` z oryginału).
-pub fn schemat_narzedzia() -> Value {
+pub(crate) fn schemat_narzedzia() -> Value {
     let mut svg = Map::new();
     svg.insert("type".to_owned(), Value::String("string".to_owned()));
     svg.insert(
@@ -194,7 +194,7 @@ fn podziel_viewbox(s: &str) -> Vec<&str> {
 }
 
 /// Rozmiar logiczny rysunku z width/height (px) albo viewBox; brak obu = 1200×800.
-pub fn rozmiar(svg: &str) -> Result<(f64, f64), Blad> {
+pub(crate) fn rozmiar(svg: &str) -> Result<(f64, f64), Blad> {
     let atr = atrybuty(svg);
     let w = liczba(atr.get("width").map(String::as_str))?;
     let h = liczba(atr.get("height").map(String::as_str))?;
@@ -242,7 +242,7 @@ pub fn rozmiar(svg: &str) -> Result<(f64, f64), Blad> {
 }
 
 /// Rozmiar zrzutu: rozmiar logiczny, za duży zmniejszony z zachowaniem proporcji, boki w granicach BOK.
-pub fn wymiary(svg: &str) -> Result<(u32, u32), Blad> {
+pub(crate) fn wymiary(svg: &str) -> Result<(u32, u32), Blad> {
     let (w, h) = rozmiar(svg)?;
     let (bok_min, bok_max) = BOK;
     let maks = match h.partial_cmp(&w) {
@@ -400,7 +400,7 @@ fn otwarcie_tag(tag: &str, w: u32, h: u32, vb: &str) -> String {
 }
 
 /// Strona do zrzutu: tylko rysunek, białe tło, CSP bez sieci i skryptów, SVG rozciągnięty na całe okno.
-pub fn strona(svg: &str, w: u32, h: u32) -> Result<String, Blad> {
+pub(crate) fn strona(svg: &str, w: u32, h: u32) -> Result<String, Blad> {
     let (w0, h0) = rozmiar(svg)?;
     let atr = atrybuty(svg);
     let vb = if atr.contains_key("viewBox") {
@@ -422,7 +422,7 @@ pub fn strona(svg: &str, w: u32, h: u32) -> Result<String, Blad> {
 }
 
 /// Nazwa pliku z tytułu: litery i cyfry ASCII, myślnik między słowami, najwyżej 48 znaków.
-pub fn slug(tekst: &str) -> String {
+pub(crate) fn slug(tekst: &str) -> String {
     let podmienione = tekst.replace('ł', "l").replace('Ł', "L");
     let s: String = podmienione.as_str().nfkd().filter(|c| c.is_ascii()).collect();
     let maly = s.to_ascii_lowercase();
@@ -445,7 +445,7 @@ pub fn slug(tekst: &str) -> String {
 
 /// JARVO_CHROMIUM, CHROME_PATH (Google Chrome z systemu) albo przeglądarka z PATH; na Windows także Chrome lub Edge
 /// z typowych miejsc.
-pub fn chromium() -> Option<String> {
+pub(crate) fn chromium() -> Option<String> {
     if let Some(v) = std::env::var_os("JARVO_CHROMIUM").filter(|v| !v.is_empty()) {
         return Some(v.to_string_lossy().into_owned());
     }
@@ -502,7 +502,7 @@ fn dane_bez_hermesa() -> Result<PathBuf, Blad> {
 }
 
 /// `<dane>/jarvo/workspaces/jarvo/schematy` z HERMES_HOME profilu, który woła narzędzie; bez niego HERMES_HOME procesu.
-pub fn katalog_schematow(hermes_home: Option<&Path>) -> Result<PathBuf, Blad> {
+pub(crate) fn katalog_schematow(hermes_home: Option<&Path>) -> Result<PathBuf, Blad> {
     let h = match hermes_home.filter(|p| !p.as_os_str().is_empty()) {
         Some(p) => system::pathlib(p.as_os_str()),
         None => hermes_home_z_env()?,
@@ -726,7 +726,7 @@ fn dekoduj_base64(v: &Value) -> Result<Vec<u8>, Blad> {
 }
 
 /// Cały PNG: nagłówek i końcowy blok IEND (plik zapisany do końca).
-pub fn pelny_png(plik: &Path) -> bool {
+pub(crate) fn pelny_png(plik: &Path) -> bool {
     let Ok(mut f) = File::open(plik) else {
         return false;
     };
@@ -811,7 +811,7 @@ mod posix {
         Ok((fds[0], fds[1]))
     }
 
-    pub struct Potok {
+    pub(crate) struct Potok {
         dziecko: Child,
         pisz_fd: Option<i32>,
         czyt_fd: Option<i32>,
@@ -819,7 +819,7 @@ mod posix {
     }
 
     impl Potok {
-        pub fn nowy(argv: &[String], err: &File) -> Result<Self, Blad> {
+        pub(crate) fn nowy(argv: &[String], err: &File) -> Result<Self, Blad> {
             let Some(program) = argv.first() else {
                 return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "brak programu do uruchomienia"));
             };
@@ -888,7 +888,7 @@ mod posix {
             }
         }
 
-        pub fn pisz(&mut self, dane: &[u8]) -> Result<(), Blad> {
+        pub(crate) fn pisz(&mut self, dane: &[u8]) -> Result<(), Blad> {
             let Some(fd) = self.pisz_fd else {
                 return Err(Blad::bez_sciezki(std::io::Error::from_raw_os_error(9)));
             };
@@ -914,7 +914,7 @@ mod posix {
             Ok(())
         }
 
-        pub fn kawalek(&mut self, zostalo: f64) -> Result<Option<Vec<u8>>, Blad> {
+        pub(crate) fn kawalek(&mut self, zostalo: f64) -> Result<Option<Vec<u8>>, Blad> {
             let Some(fd) = self.czyt_fd else {
                 return Ok(Some(Vec::new()));
             };
@@ -969,7 +969,7 @@ mod posix {
             }
         }
 
-        pub fn poll(&mut self) -> Option<i32> {
+        pub(crate) fn poll(&mut self) -> Option<i32> {
             if let Some(k) = self.kod_wyjscia {
                 return Some(k);
             }
@@ -983,7 +983,7 @@ mod posix {
             }
         }
 
-        pub fn zamknij(&mut self) -> Result<(), Blad> {
+        pub(crate) fn zamknij(&mut self) -> Result<(), Blad> {
             if let Some(fd) = self.pisz_fd.take() {
                 zamknij_fd(fd);
             }
@@ -1090,7 +1090,7 @@ mod win {
         Ok(())
     }
 
-    pub struct Potok {
+    pub(crate) struct Potok {
         dziecko: Child,
         pisz: Option<File>,
         odbiornik: Receiver<Vec<u8>>,
@@ -1099,7 +1099,7 @@ mod win {
     }
 
     impl Potok {
-        pub fn nowy(argv: &[String], err: &File) -> Result<Self, Blad> {
+        pub(crate) fn nowy(argv: &[String], err: &File) -> Result<Self, Blad> {
             let (do_chrome, my_pisz_h) = utworz_potok()?;
             let (my_czyt_h, od_chrome) = utworz_potok()?;
             nie_dziedzicz(my_pisz_h.as_raw_handle())?;
@@ -1176,14 +1176,14 @@ mod win {
             }
         }
 
-        pub fn pisz(&mut self, dane: &[u8]) -> Result<(), Blad> {
+        pub(crate) fn pisz(&mut self, dane: &[u8]) -> Result<(), Blad> {
             let Some(plik) = self.pisz.as_mut() else {
                 return Err(Blad::bez_sciezki(std::io::Error::from_raw_os_error(9)));
             };
             plik.write_all(dane).map_err(Blad::bez_sciezki)
         }
 
-        pub fn kawalek(&mut self, zostalo: f64) -> Result<Option<Vec<u8>>, Blad> {
+        pub(crate) fn kawalek(&mut self, zostalo: f64) -> Result<Option<Vec<u8>>, Blad> {
             let czas = if zostalo.is_finite() && zostalo > 0.0 {
                 Duration::from_secs_f64(zostalo)
             } else {
@@ -1196,7 +1196,7 @@ mod win {
             }
         }
 
-        pub fn poll(&mut self) -> Option<i32> {
+        pub(crate) fn poll(&mut self) -> Option<i32> {
             if let Some(k) = self.kod_wyjscia {
                 return Some(k);
             }
@@ -1228,7 +1228,7 @@ mod win {
             let _ = self.dziecko.wait();
         }
 
-        pub fn zamknij(&mut self) -> Result<(), Blad> {
+        pub(crate) fn zamknij(&mut self) -> Result<(), Blad> {
             let _ = self.pisz.take();
             if self.kod_wyjscia.is_none() {
                 let start = Instant::now();
@@ -1623,7 +1623,7 @@ fn lapany_obsluz(e: &Blad) -> bool {
 }
 
 /// Renderuje SVG do PNG i zwraca ścieżkę pliku (jak `renderuj` z oryginału).
-pub fn renderuj(svg: &str, tytul: &str, katalog: &Path, przegladarka: Option<&str>) -> Result<PathBuf, Blad> {
+pub(crate) fn renderuj(svg: &str, tytul: &str, katalog: &Path, przegladarka: Option<&str>) -> Result<PathBuf, Blad> {
     let przegladarka = match przegladarka {
         Some(p) if !p.is_empty() => p.to_owned(),
         _ => match chromium() {
@@ -1696,7 +1696,7 @@ fn obiekt_bledu(tresc: &str) -> Value {
 }
 
 /// Handler narzędzia: walidacja, render, wynik JSON z linią MEDIA:.
-pub fn obsluz(args: &Value, hermes_home: Option<&Path>) -> Result<Value, Blad> {
+pub(crate) fn obsluz(args: &Value, hermes_home: Option<&Path>) -> Result<Value, Blad> {
     let mapa = if prawdziwa(args) {
         match args {
             Value::Object(m) => Some(m),
@@ -1756,7 +1756,7 @@ pub fn obsluz(args: &Value, hermes_home: Option<&Path>) -> Result<Value, Blad> {
 }
 
 /// `obsluz` z katalogiem HERMES_HOME podanym przez wtyczkę (pusta ścieżka = HERMES_HOME procesu).
-pub fn schemat(home: &Path, args: &Value) -> Result<Value, Blad> {
+pub(crate) fn schemat(home: &Path, args: &Value) -> Result<Value, Blad> {
     let hermes_home = if home.as_os_str().is_empty() { None } else { Some(home) };
     obsluz(args, hermes_home)
 }

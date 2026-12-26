@@ -53,7 +53,7 @@ fn blad_http(kod: u16, tekst: &str) -> Odpowiedz {
 }
 
 impl Serwer {
-    pub fn nowy(model: Arc<Model>, macierz: Macierz, stan: &Path) -> Result<Self, Blad> {
+    pub(crate) fn nowy(model: Arc<Model>, macierz: Macierz, stan: &Path) -> Result<Self, Blad> {
         let gniazdo = TcpListener::bind(("127.0.0.1", 0)).map_err(Blad::bez_sciezki)?;
         let port = gniazdo.local_addr().map_err(Blad::bez_sciezki)?.port();
         let mut losowe = [0u8; 32];
@@ -78,11 +78,11 @@ impl Serwer {
         })
     }
 
-    pub fn port(&self) -> u16 {
+    pub(crate) fn port(&self) -> u16 {
         self.port
     }
 
-    pub fn dzialaj(&self) -> Result<(), Blad> {
+    pub(crate) fn dzialaj(&self) -> Result<(), Blad> {
         for polaczenie in self.gniazdo.incoming() {
             match polaczenie {
                 Ok(strumien) => {

@@ -749,7 +749,7 @@ pub struct Prace {
 
 impl Prace {
     /// `znane` to `zapis` z poprzedniego startu.
-    pub fn nowe(katalog: PathBuf, proc: Option<PathBuf>, znane: Vec<Value>) -> Self {
+    pub(crate) fn nowe(katalog: PathBuf, proc: Option<PathBuf>, znane: Vec<Value>) -> Self {
         Prace {
             katalog,
             proc,
@@ -765,12 +765,12 @@ impl Prace {
     }
 
     /// Nowe końce agentów do rozmowy.
-    pub fn wez_konce(&mut self) -> Vec<KoniecPracy> {
+    pub(crate) fn wez_konce(&mut self) -> Vec<KoniecPracy> {
         std::mem::take(&mut self.konce)
     }
 
     /// Pracujący agenci do zapisu między startami, gdy ich zbiór się zmienił.
-    pub fn zapis(&mut self) -> Option<Vec<Value>> {
+    pub(crate) fn zapis(&mut self) -> Option<Vec<Value>> {
         if !std::mem::take(&mut self.zmiana_zapisu) {
             return None;
         }
@@ -782,20 +782,20 @@ impl Prace {
         Some(self.znane.iter().cloned().chain(agenci).collect())
     }
 
-    pub fn katalog(&self) -> &Path {
+    pub(crate) fn katalog(&self) -> &Path {
         &self.katalog
     }
 
-    pub fn lista(&self) -> &[Value] {
+    pub(crate) fn lista(&self) -> &[Value] {
         &self.lista
     }
 
-    pub fn zrodlo(&self, id: &str) -> Option<Zrodlo> {
+    pub(crate) fn zrodlo(&self, id: &str) -> Option<Zrodlo> {
         self.prace.iter().find(|p| p.id() == id)?.zrodlo()
     }
 
     /// Jeden obieg, najwyżej co `CO_ILE_S`; bez żywych prac to sam `stat` katalogu. Zwraca, czy zmieniła się lista.
-    pub fn tik(&mut self, teraz: f64, ot: &mut dyn Ochrona) -> bool {
+    pub(crate) fn tik(&mut self, teraz: f64, ot: &mut dyn Ochrona) -> bool {
         if teraz < self.nastepny {
             return false;
         }

@@ -42,7 +42,7 @@ pub(crate) static RE_EBUR_I: LazyLock<Regex> =
 static RE_EBUR_PK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Peak:\s+(-?[\d.]+) dBFS").expect("regex peak"));
 
 const FORMATY: [(&str, (i64, i64)); 2] = [("9:16", (1080, 1920)), ("16:9", (1920, 1080))];
-pub const FPS: i64 = 30;
+pub(crate) const FPS: i64 = 30;
 const ODDECH: f64 = 0.12;
 const PRZED: f64 = 0.08;
 const PO: f64 = 0.25;
@@ -3631,7 +3631,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 }
 
 /// Uruchamia `jarvo skrypt klipy` z argumentami `argv` (bez nazwy skryptu).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

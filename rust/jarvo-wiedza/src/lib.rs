@@ -49,7 +49,7 @@ use jarvo_skarbiec::skarbiec::Skarbiec;
 use jarvo_skarbiec::wektory::KlientWektorow;
 
 /// Wywołanie zwrotne z Rusta do cienkiego styku Pythona: `[nazwa, lista_argumentów]` -> goły JSON.
-pub type Hermes<'a> = dyn Fn(&str, Value) -> Result<Value, Blad> + 'a;
+pub(crate) type Hermes<'a> = dyn Fn(&str, Value) -> Result<Value, Blad> + 'a;
 
 /// Jeden dostawca pamięci. Haki sesji przychodzą z kilku wątków, a wyciąg po ciszy i pobranie linku trwają minuty:
 /// profil jest zajęty tylko na przypomnienie i prompt, a długie operacje pracują na jego kopii.

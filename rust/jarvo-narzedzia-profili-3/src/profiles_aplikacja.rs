@@ -34,7 +34,7 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
 /// Opis modułu i treść pomocy CLI (dawny `__doc__`).
-pub const OPIS_CLI: &str = r#"Aplikacja Expo z szablonu JARVO: założenie, konfiguracja, kontrole, eksport webowy, podgląd w HQ i w Expo Go.
+pub(crate) const OPIS_CLI: &str = r#"Aplikacja Expo z szablonu JARVO: założenie, konfiguracja, kontrole, eksport webowy, podgląd w HQ i w Expo Go.
 
     jarvo skrypt aplikacja konfiguracja > out/aplikacja.yaml                 # szablon tożsamości aplikacji i danych firmy
     jarvo skrypt aplikacja nowa <katalog> --aplikacja out/aplikacja.yaml --zgodnosc out/zgodnosc.yaml [--logo logo.png|svg]
@@ -53,7 +53,7 @@ Kod wyjścia: 0 = OK, 1 = błąd albo nieudana kontrola, 2 = złe wejście.
 "#;
 
 /// Szablon `aplikacja.yaml` wypisywany przez `konfiguracja`.
-pub const KONFIGURACJA: &str = r##"# Tożsamość aplikacji i dane firmy (jarvo skrypt aplikacja nowa/ustaw). Identyfikatora `bundle` nie da się zmienić
+pub(crate) const KONFIGURACJA: &str = r##"# Tożsamość aplikacji i dane firmy (jarvo skrypt aplikacja nowa/ustaw). Identyfikatora `bundle` nie da się zmienić
 # po pierwszym wgraniu do sklepu: odwrotna domena firmy + nazwa, np. pl.salonola.app.
 nazwa: "Salon Ola"                 # pod ikoną widać ~12 znaków, w sklepie ≤ 30
 slug: salon-ola
@@ -71,12 +71,12 @@ firma:
   usuwanie_konta_url: ""           # wymagane, gdy aplikacja ma konta (Google Play): strona z instrukcją usunięcia konta
 "##;
 
-pub const EAS_DOMYSLNE: &str = "eas-cli@24.7.0";
+pub(crate) const EAS_DOMYSLNE: &str = "eas-cli@24.7.0";
 pub const DOCTOR_DOMYSLNE: &str = "expo-doctor@1.21.1";
-pub const WZOR_BUNDLE: &str = r"^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){1,}$";
-pub const WZOR_SLUG: &str = r"^[a-z0-9][a-z0-9-]{1,40}$";
-pub const WZOR_HEX: &str = r"^#[0-9A-Fa-f]{6}$";
-pub const WYMAGANE: [&str; 12] = [
+pub(crate) const WZOR_BUNDLE: &str = r"^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){1,}$";
+pub(crate) const WZOR_SLUG: &str = r"^[a-z0-9][a-z0-9-]{1,40}$";
+pub(crate) const WZOR_HEX: &str = r"^#[0-9A-Fa-f]{6}$";
+pub(crate) const WYMAGANE: [&str; 12] = [
     "src/app/_layout.tsx",
     "src/app/(tabs)/wiecej.tsx",
     "src/app/prywatnosc.tsx",
@@ -90,7 +90,7 @@ pub const WYMAGANE: [&str; 12] = [
     ".gitignore",
     "locales/pl.json",
 ];
-pub const SEKRETY: [(&str, &str); 7] = [
+pub(crate) const SEKRETY: [(&str, &str); 7] = [
     (r"sk_live_[0-9A-Za-z]{10,}", "klucz Stripe (live)"),
     (r"AIza[0-9A-Za-z_-]{35}", "klucz Google API"),
     (r"service_role", "klucz service_role Supabase"),
@@ -99,8 +99,8 @@ pub const SEKRETY: [(&str, &str); 7] = [
     (r"ghp_[0-9A-Za-z]{30,}", "token GitHub"),
     (r"sk-[A-Za-z0-9]{32,}", "klucz API modelu AI"),
 ];
-pub const TRASY_DOMYSLNE: [&str; 4] = ["/", "/wiecej", "/kontakt", "/prywatnosc"];
-pub const WIERSZ_PRZYPOMNIEN: &str = "        <Wiersz tytul=\"Przypomnienia\" opis=\"Wizyty, odbiory, wydarzenia\" ikona=\"notifications-outline\" onPress={() => router.push('/przypomnienia')} />\n";
+pub(crate) const TRASY_DOMYSLNE: [&str; 4] = ["/", "/wiecej", "/kontakt", "/prywatnosc"];
+pub(crate) const WIERSZ_PRZYPOMNIEN: &str = "        <Wiersz tytul=\"Przypomnienia\" opis=\"Wizyty, odbiory, wydarzenia\" ikona=\"notifications-outline\" onPress={() => router.push('/przypomnienia')} />\n";
 
 static BUNDLE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_BUNDLE).expect("poprawny wzór"));
 static SLUG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_SLUG).expect("poprawny wzór"));
@@ -600,12 +600,12 @@ fn lin(c: f64) -> f64 {
     }
 }
 
-pub fn luminancja(h: &str) -> Result<f64, BladAplikacji> {
+pub(crate) fn luminancja(h: &str) -> Result<f64, BladAplikacji> {
     let [r, g, b] = rgb(h)?;
     Ok(0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b))
 }
 
-pub fn kontrast(a: &str, b: &str) -> Result<f64, BladAplikacji> {
+pub(crate) fn kontrast(a: &str, b: &str) -> Result<f64, BladAplikacji> {
     let la = luminancja(a)?;
     let lb = luminancja(b)?;
     let (jasniejsza, ciemniejsza) = if la >= lb { (la, lb) } else { (lb, la) };
@@ -622,7 +622,7 @@ fn miesz(a: &str, b: &str, t: f64) -> Result<String, BladAplikacji> {
     ]))
 }
 
-pub fn dostosuj(kolor: &str, tlo: &str, minimum: f64) -> Result<String, BladAplikacji> {
+pub(crate) fn dostosuj(kolor: &str, tlo: &str, minimum: f64) -> Result<String, BladAplikacji> {
     if kontrast(kolor, tlo)? >= minimum {
         return Ok(kolor.to_uppercase());
     }
@@ -702,7 +702,7 @@ pub fn paleta(marka: &str) -> Result<Value, BladAplikacji> {
     Ok(Value::Object(p))
 }
 
-pub fn kolory_ts(p: &Value) -> Result<String, BladAplikacji> {
+pub(crate) fn kolory_ts(p: &Value) -> Result<String, BladAplikacji> {
     let mapa_p = mapa(p, "get")?;
     let jasny = mapa_p
         .get("jasny")
@@ -729,7 +729,7 @@ pub fn kolory_ts(p: &Value) -> Result<String, BladAplikacji> {
 
 // ------------------------------------------------------------------ konfiguracja
 
-pub fn sprawdz_konfiguracje(a: &Value, konta: bool) -> Result<Vec<String>, BladAplikacji> {
+pub(crate) fn sprawdz_konfiguracje(a: &Value, konta: bool) -> Result<Vec<String>, BladAplikacji> {
     let m = mapa(a, "get")?;
     let mut b = Vec::new();
     match m.get("nazwa") {
@@ -781,7 +781,7 @@ pub fn sprawdz_konfiguracje(a: &Value, konta: bool) -> Result<Vec<String>, BladA
     Ok(b)
 }
 
-pub fn inicjaly(nazwa: &str) -> String {
+pub(crate) fn inicjaly(nazwa: &str) -> String {
     let mut wynik = String::new();
     let mut ile = 0usize;
     for s in SPLIT_INICJALY_RE.split(nazwa) {
@@ -805,7 +805,7 @@ pub fn inicjaly(nazwa: &str) -> String {
     wynik
 }
 
-pub fn jarvo_app(a: &Value, kz: &Value) -> Result<Value, BladAplikacji> {
+pub(crate) fn jarvo_app(a: &Value, kz: &Value) -> Result<Value, BladAplikacji> {
     let m = mapa(a, "get")?;
     let f = pole_firmy(a)?;
     let mut wynik = Map::new();
@@ -1358,7 +1358,7 @@ fn zainstaluj_paczki(
     Ok(())
 }
 
-pub fn zasady_jarvo(
+pub(crate) fn zasady_jarvo(
     kat: &Path,
     z: &mut dyn Zaleznosci,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -1720,7 +1720,7 @@ pub fn sprawdz(
     Ok(Value::Object(m))
 }
 
-pub fn eksport(
+pub(crate) fn eksport(
     kat: &Path,
     baza: Option<&str>,
     z: &mut dyn Zaleznosci,
@@ -1771,7 +1771,7 @@ fn jarvo_link(z: &mut dyn Zaleznosci, program: String) -> Result<Vec<String>, Bl
     Err(blad("nie znaleziono scripts/jarvo_link.py (repo floty)"))
 }
 
-pub fn link_z_procesu(
+pub(crate) fn link_z_procesu(
     sciezka: &Path,
     program: String,
     z: &mut dyn Zaleznosci,
@@ -1791,7 +1791,7 @@ pub fn link_z_procesu(
         .ok_or_else(|| BladAplikacji::IndexError("list index out of range".to_owned()))
 }
 
-pub fn link_aplikacji(url: &str) -> String {
+pub(crate) fn link_aplikacji(url: &str) -> String {
     if url.ends_with("/index.html") {
         url[..url.len() - "index.html".len()].to_owned()
     } else {
@@ -1819,7 +1819,7 @@ fn urlsplit_path(url: &str) -> &str {
     bez_zapytania
 }
 
-pub fn token_z_linku(url: &str) -> String {
+pub(crate) fn token_z_linku(url: &str) -> String {
     let sciezka = urlsplit_path(url).trim_start_matches('/');
     sciezka.split('/').next().unwrap_or("").to_owned()
 }
@@ -1867,7 +1867,7 @@ fn quote_plus(s: &str) -> String {
 }
 
 /// `_Spa.translate_path`: `/<prefiks>/…` → `dist-web/…`, nieznane trasy → `index.html`.
-pub fn spa_sciezka(katalog: &str, prefiks: &str, path: &str) -> String {
+pub(crate) fn spa_sciezka(katalog: &str, prefiks: &str, path: &str) -> String {
     let sciezka_bez = procent_odkoduj(urlsplit_path(path));
     let sciezka = if !prefiks.is_empty() && sciezka_bez.starts_with(prefiks) {
         let reszta = &sciezka_bez[prefiks.len()..];
@@ -2045,7 +2045,7 @@ fn typ_zawartosci(p: &Path) -> &'static str {
     }
 }
 
-pub fn zrzuty(
+pub(crate) fn zrzuty(
     url_bazowy: &str,
     out: &Path,
     trasy: &[String],
@@ -2072,7 +2072,7 @@ pub fn zrzuty(
     czytaj_json(&plik)
 }
 
-pub fn podglad(
+pub(crate) fn podglad(
     kat: &Path,
     trasy: &[String],
     z_eksportem: bool,
@@ -2114,7 +2114,7 @@ pub fn podglad(
     Ok(Value::Object(m))
 }
 
-pub fn eas(
+pub(crate) fn eas(
     args: &[String],
     kat: &Path,
     env: Option<&[(String, String)]>,
@@ -2166,7 +2166,7 @@ impl Drop for TempKatalog {
     }
 }
 
-pub fn projekt_expo(
+pub(crate) fn projekt_expo(
     kat: &Path,
     z: &mut dyn Zaleznosci,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -2251,7 +2251,7 @@ pub fn projekt_expo(
     Ok(pid)
 }
 
-pub fn linki_expo_go(projekt: &str, grupa: &str) -> Value {
+pub(crate) fn linki_expo_go(projekt: &str, grupa: &str) -> Value {
     let q = format!(
         "slug=exp&projectId={}&groupId={}",
         quote_plus(projekt),
@@ -2389,7 +2389,7 @@ fn url_tekst(
     pobierz_tekst_klientem(klient, url, timeout, przerwanie)
 }
 
-pub fn strona_expo_go(
+pub(crate) fn strona_expo_go(
     out: &Path,
     nazwa: &str,
     exp_url: &str,
@@ -2407,7 +2407,7 @@ pub fn strona_expo_go(
     Ok(p)
 }
 
-pub fn expo_go(
+pub(crate) fn expo_go(
     kat: &Path,
     kanal: &str,
     wiadomosc: &str,

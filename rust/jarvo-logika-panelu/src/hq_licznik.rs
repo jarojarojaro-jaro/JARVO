@@ -22,10 +22,10 @@ struct Odczyt {
 
 /// Jedna pamięć na czytnik. Ścieżkę podaje czytnik po sprawdzeniu profilu względem floty.
 #[derive(Debug, Default)]
-pub struct Prompty(Mutex<HashMap<PathBuf, HashMap<String, Odczyt>>>);
+pub(crate) struct Prompty(Mutex<HashMap<PathBuf, HashMap<String, Odczyt>>>);
 
 impl Prompty {
-    pub fn prompt_z_logu(&self, plik: &Path, sesja: &str) -> u64 {
+    pub(crate) fn prompt_z_logu(&self, plik: &Path, sesja: &str) -> u64 {
         if sesja.is_empty() {
             return 0;
         }
@@ -77,7 +77,7 @@ fn odczytaj(plik: &Path, sesja: &str) -> io::Result<u64> {
 }
 
 /// Wspólny wynik dla licznika i decyzji o streszczeniu historii: (kontekst, szacunek).
-pub fn kontekst(prompt: u64, znaki: u64) -> (u64, bool) {
+pub(crate) fn kontekst(prompt: u64, znaki: u64) -> (u64, bool) {
     if prompt == 0 {
         (znaki.div_ceil(4), true)
     } else {
@@ -86,7 +86,7 @@ pub fn kontekst(prompt: u64, znaki: u64) -> (u64, bool) {
 }
 
 /// Pusta nazwa oznacza automatyczny wybór modelu profilu razem z jego oknem.
-pub fn inne_okno(profil: (&str, &str), wybrany: (&str, &str)) -> bool {
+pub(crate) fn inne_okno(profil: (&str, &str), wybrany: (&str, &str)) -> bool {
     !wybrany.0.is_empty() && wybrany != profil
 }
 

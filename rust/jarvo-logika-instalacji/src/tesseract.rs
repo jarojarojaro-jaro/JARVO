@@ -40,19 +40,19 @@ use jarvo_fundament::system;
 use jarvo_fundament::{limit_czasu, proces, skrot};
 
 /// Projekt pixi w kodzie Jarva (`vendor/pixi/tesseract`).
-pub const PROJEKT: [&str; 3] = ["vendor", "pixi", "tesseract"];
+pub(crate) const PROJEKT: [&str; 3] = ["vendor", "pixi", "tesseract"];
 /// Pliki projektu pixi kopiowane do katalogu instalacji.
-pub const PLIKI_PROJEKTU: [&str; 3] = ["pixi.toml", "pixi.lock", ".pixi/config.toml"];
+pub(crate) const PLIKI_PROJEKTU: [&str; 3] = ["pixi.toml", "pixi.lock", ".pixi/config.toml"];
 /// Znacznik gotowej instalacji z sumą locka.
-pub const ZNACZNIK: &str = ".jarvo-tesseract.json";
+pub(crate) const ZNACZNIK: &str = ".jarvo-tesseract.json";
 /// Zamek w `<stan>`: `pixi install` i sprzątanie cache pixi.
-pub const ZAMEK: &str = "tesseract.lock";
+pub(crate) const ZAMEK: &str = "tesseract.lock";
 /// Elementy z share/tessdata paczki kopiowane do katalogu TESSDATA_PREFIX.
-pub const KONFIGURACJE: [&str; 3] = ["configs", "tessconfigs", "pdf.ttf"];
+pub(crate) const KONFIGURACJE: [&str; 3] = ["configs", "tessconfigs", "pdf.ttf"];
 /// Katalog modelu języków w `<dane>/jarvo/models`.
-pub const MODEL: &str = "tessdata-fast";
+pub(crate) const MODEL: &str = "tessdata-fast";
 /// Platforma manifestu Jarva na platformę pixi.lock (Windows arm64 bierze paczki win-64 w emulacji, I27).
-pub const PLATFORMY_PIXI: [(&str, &str); 5] = [
+pub(crate) const PLATFORMY_PIXI: [(&str, &str); 5] = [
     ("windows-x64", "win-64"),
     ("windows-arm64", "win-64"),
     ("macos-arm64", "osx-arm64"),
@@ -60,21 +60,21 @@ pub const PLATFORMY_PIXI: [(&str, &str); 5] = [
     ("linux-arm64", "linux-aarch64"),
 ];
 /// Rozpakowana paczka conda ≈ jej `size` z pixi.lock × WSP_CONDA.
-pub const WSP_CONDA: f64 = 2.5;
+pub(crate) const WSP_CONDA: f64 = 2.5;
 /// Języki paczki tesseract ≈ jej `size` × WSP_JEZYKOW (zmierzone 2026-10-25 na Windows 11 x64).
-pub const WSP_JEZYKOW: f64 = 2.0;
+pub(crate) const WSP_JEZYKOW: f64 = 2.0;
 
 /// Ścieżka projektu pixi względem katalogu kodu Jarva (`Path("vendor") / "pixi" / "tesseract"`).
-pub fn sciezka_projektu() -> PathBuf {
+pub(crate) fn sciezka_projektu() -> PathBuf {
     zlacz_wiele(Path::new(PROJEKT[0]), &[PROJEKT[1], PROJEKT[2]])
 }
 
-pub fn sha256(p: &Path) -> Result<String, Blad> {
+pub(crate) fn sha256(p: &Path) -> Result<String, Blad> {
     skrot::plik_hex(&system::pathlib(p.as_os_str()), &mut || Ok(()))
 }
 
 /// Projekt pixi w kodzie Jarva albo None (wersja bez Tesseracta z pixi).
-pub fn projekt(app: &Path) -> Option<PathBuf> {
+pub(crate) fn projekt(app: &Path) -> Option<PathBuf> {
     let app = system::pathlib(app.as_os_str());
     let p = zlacz_wiele(&app, &PROJEKT);
     if PLIKI_PROJEKTU.iter().all(|f| zlacz(&p, f).is_file()) {
@@ -85,7 +85,7 @@ pub fn projekt(app: &Path) -> Option<PathBuf> {
 }
 
 /// Wersja Tesseracta z pixi.toml (`tesseract = "==5.5.3"`).
-pub fn wersja(app: &Path) -> Result<String, Blad> {
+pub(crate) fn wersja(app: &Path) -> Result<String, Blad> {
     let app = system::pathlib(app.as_os_str());
     let p = zlacz_wiele(&app, &[PROJEKT[0], PROJEKT[1], PROJEKT[2], "pixi.toml"]);
     let dane = match fs::read(&p) {
@@ -112,7 +112,7 @@ pub fn wersja(app: &Path) -> Result<String, Blad> {
 }
 
 /// `<program>/narzedzia/tesseract/<12 znaków sha256 locka>`.
-pub fn katalog(u: &Uklad, app: &Path) -> Result<PathBuf, Blad> {
+pub(crate) fn katalog(u: &Uklad, app: &Path) -> Result<PathBuf, Blad> {
     let app = system::pathlib(app.as_os_str());
     let lock = zlacz_wiele(&app, &[PROJEKT[0], PROJEKT[1], PROJEKT[2], "pixi.lock"]);
     let suma = sha256(&lock)?;
@@ -120,13 +120,13 @@ pub fn katalog(u: &Uklad, app: &Path) -> Result<PathBuf, Blad> {
 }
 
 /// Katalog środowiska pixi w katalogu instalacji.
-pub fn srodowisko_pixi(kat: &Path) -> PathBuf {
+pub(crate) fn srodowisko_pixi(kat: &Path) -> PathBuf {
     let kat = system::pathlib(kat.as_os_str());
     zlacz_wiele(&kat, &[".pixi", "envs", "default"])
 }
 
 /// Program Tesseracta w środowisku pixi.
-pub fn program(kat: &Path) -> PathBuf {
+pub(crate) fn program(kat: &Path) -> PathBuf {
     let env = srodowisko_pixi(kat);
     if WINDOWS {
         zlacz_wiele(&env, &["Library", "bin", "tesseract.exe"])
@@ -137,7 +137,7 @@ pub fn program(kat: &Path) -> PathBuf {
 
 /// Katalogi tessdata paczki: na Windows conda ma konfiguracje w Library/share/tessdata, a języki w share/tessdata
 /// (sprawdzone 2026-10-25, tesseract 5.5.3 he87eeb8_0); na POSIX jedno share/tessdata.
-pub fn katalogi_tessdata(kat: &Path) -> Vec<PathBuf> {
+pub(crate) fn katalogi_tessdata(kat: &Path) -> Vec<PathBuf> {
     let env = srodowisko_pixi(kat);
     let kandydaci = [
         zlacz_wiele(&env, &["Library", "share", "tessdata"]),
@@ -164,10 +164,10 @@ fn ustaw_do_zapisu(p: &Path) -> io::Result<()> {
 }
 
 /// Wspólny typ błędu wywołania logu w funkcjach rdzenia.
-pub type Log<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), E>;
+pub(crate) type Log<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), E>;
 
 /// Konfiguracje paczki obok języków z modelu, języki paczki usunięte. True = coś zmieniono.
-pub fn porzadki<E: From<Blad>>(kat: &Path, modele: &Path, mut log: Option<Log<'_, E>>) -> Result<bool, E> {
+pub(crate) fn porzadki<E: From<Blad>>(kat: &Path, modele: &Path, mut log: Option<Log<'_, E>>) -> Result<bool, E> {
     let mut zmiana = false;
     for tessdata in katalogi_tessdata(kat) {
         zmiana |= kopiuj_konfiguracje(&tessdata, &zlacz_wiele(&system::pathlib(modele.as_os_str()), &[MODEL]))?;
@@ -185,7 +185,7 @@ pub fn porzadki<E: From<Blad>>(kat: &Path, modele: &Path, mut log: Option<Log<'_
 }
 
 /// Wpis `tesseract` dla narzedzia.json: bez katalogu w PATH (bin-floty ma shim `tesseract`), program i języki.
-pub fn wpis_spisu(app: &Path, kat: &Path, modele: &Path) -> Result<Value, Blad> {
+pub(crate) fn wpis_spisu(app: &Path, kat: &Path, modele: &Path) -> Result<Value, Blad> {
     let mut env = Map::new();
     env.insert(
         "TESSDATA_PREFIX".to_owned(),
@@ -210,7 +210,7 @@ pub(crate) fn ustaw_zmienna(env: &mut Vec<(String, String)>, klucz: &str, wartos
 
 /// Środowisko pixi: bez PIXI_*, RATTLER_*, CONDA_* i MAMBA_* właściciela, zmienne z manifestu (PIXI_NO_TELEMETRY,
 /// PIXI_NO_CONFIG), cache i PIXI_HOME w katalogu Jarva.
-pub fn env_pixi(u: &Uklad, env_narzedzia: &[(String, String)], baza: &[(String, String)]) -> Vec<(String, String)> {
+pub(crate) fn env_pixi(u: &Uklad, env_narzedzia: &[(String, String)], baza: &[(String, String)]) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = Vec::new();
     for (k, v) in baza {
         let duza = k.to_uppercase();
@@ -249,7 +249,7 @@ pub fn env_pixi(u: &Uklad, env_narzedzia: &[(String, String)], baza: &[(String, 
 }
 
 /// Tesseract z pixi.lock tej wersji już jest (znacznik z sumą locka i program).
-pub fn gotowy(kat: &Path, suma_locka: &str) -> bool {
+pub(crate) fn gotowy(kat: &Path, suma_locka: &str) -> bool {
     let kat = system::pathlib(kat.as_os_str());
     let znacznik = wczytaj_json(&zlacz(&kat, ZNACZNIK));
     let zgadza_sie = znacznik
@@ -261,7 +261,7 @@ pub fn gotowy(kat: &Path, suma_locka: &str) -> bool {
 }
 
 /// Tesseract z pixi.lock tej wersji już jest (znacznik z sumą locka i program).
-pub fn zainstalowany(u: &Uklad, app: &Path) -> Result<bool, Blad> {
+pub(crate) fn zainstalowany(u: &Uklad, app: &Path) -> Result<bool, Blad> {
     let Some(zrodlo) = projekt(app) else {
         return Ok(false);
     };
@@ -335,7 +335,7 @@ fn platforma_pixi(platforma: &str) -> &str {
 
 /// (wszystkie paczki, sama paczka tesseract) w bajtach z pixi.lock: paczki środowiska default dla platformy pixi
 /// (PLATFORMY_PIXI) i ich pole `size`. Bez locka albo bez pól size: (0, 0).
-pub fn rozmiary_paczek(app: &Path, platforma: &str) -> Result<(i64, i64), Blad> {
+pub(crate) fn rozmiary_paczek(app: &Path, platforma: &str) -> Result<(i64, i64), Blad> {
     let app = system::pathlib(app.as_os_str());
     let lock = zlacz_wiele(&app, &[PROJEKT[0], PROJEKT[1], PROJEKT[2], "pixi.lock"]);
     let dane = match fs::read(&lock) {
@@ -389,7 +389,7 @@ pub fn rozmiary_paczek(app: &Path, platforma: &str) -> Result<(i64, i64), Blad> 
 /// cache to paczki rozpakowane (× WSP_CONDA). Środowisko dzieli pliki z cache (pixi robi twarde dowiązania na NTFS
 /// i ext4, klony na APFS; zmierzone 2026-10-25 na Windows 11: 166 z 169 MB), więc w trakcie zajmuje najwyżej tyle,
 /// ile zostaje po porządkach: paczki bez języków paczki tesseract (× WSP_JEZYKOW), które usuwa usun_jezyki.
-pub fn miejsce(app: &Path, platforma: &str) -> Result<(i64, i64, i64), Blad> {
+pub(crate) fn miejsce(app: &Path, platforma: &str) -> Result<(i64, i64, i64), Blad> {
     let (razem, sam) = rozmiary_paczek(app, platforma)?;
     let cache = (razem as f64 * WSP_CONDA) as i64;
     let zostaje = ((razem as f64 * WSP_CONDA - sam as f64 * WSP_JEZYKOW) as i64).max(0);
@@ -565,7 +565,7 @@ fn zbierz_pliki(katalog: &Path, wzgledna: &Path, wynik: &mut Vec<(PathBuf, PathB
 }
 
 /// configs/, tessconfigs/ i pdf.ttf z paczki do katalogu języków (tylko przy innej treści). True = zmiana.
-pub fn kopiuj_konfiguracje(zrodlo: &Path, cel: &Path) -> Result<bool, Blad> {
+pub(crate) fn kopiuj_konfiguracje(zrodlo: &Path, cel: &Path) -> Result<bool, Blad> {
     let zrodlo = system::pathlib(zrodlo.as_os_str());
     let cel = system::pathlib(cel.as_os_str());
     let mut zmiana = false;
@@ -602,7 +602,7 @@ fn zaokraglij_python(x: f64) -> i64 {
 }
 
 /// Usuwa pliki .traineddata ze środowiska pixi (języki bierzemy z modelu tessdata-fast); zwraca liczbę MB.
-pub fn usun_jezyki(tessdata: &Path) -> Result<i64, Blad> {
+pub(crate) fn usun_jezyki(tessdata: &Path) -> Result<i64, Blad> {
     let tessdata = system::pathlib(tessdata.as_os_str());
     let Ok(wpisy) = fs::read_dir(&tessdata) else {
         return Ok(0);
@@ -672,7 +672,7 @@ fn uruchom_strumien<E: From<Blad>>(
 
 /// Tesseract z pixi.lock do `<program>/narzedzia/tesseract/<skrót locka>`; zwraca (wpis narzedzia.json, czy
 /// coś zainstalowano). Gotowa instalacja (znacznik z tą samą sumą locka) = bez pixi i bez sieci.
-pub fn zainstaluj<E: From<Blad>>(dane: &Instalacja<'_>, log: Log<'_, E>) -> Result<(Value, bool), E> {
+pub(crate) fn zainstaluj<E: From<Blad>>(dane: &Instalacja<'_>, log: Log<'_, E>) -> Result<(Value, bool), E> {
     zainstaluj_z_przerwaniem(dane, log, &mut || Ok(()))
 }
 

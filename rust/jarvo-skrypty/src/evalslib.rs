@@ -27,9 +27,9 @@ use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
-pub const ZBIORY: [&str; 2] = ["roboczy", "odlozony"];
-pub const ODLOZONY_CO: u64 = 4;
-pub const REMIS: f64 = 0.05;
+pub(crate) const ZBIORY: [&str; 2] = ["roboczy", "odlozony"];
+pub(crate) const ODLOZONY_CO: u64 = 4;
+pub(crate) const REMIS: f64 = 0.05;
 
 static KANAREK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^JARVO-KANAREK-[0-9a-f]{12}$").expect("wzorzec kanarka"));
@@ -38,7 +38,7 @@ static RE_MODEL: LazyLock<Regex> =
 static RE_DEFAULT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&wzor_py(r#"(?m)^[ \t]+default:\s*['"]?([^'"\s#]+)"#)).expect("wzorzec default"));
 
-pub fn czy_kanarek(tekst: &str) -> bool {
+pub(crate) fn czy_kanarek(tekst: &str) -> bool {
     KANAREK_RE.is_match(tekst)
 }
 
@@ -67,7 +67,7 @@ fn env_procesu() -> HashMap<String, OsString> {
 
 /// Katalog kodu Jarva (odpowiednik `fl.REPO_ROOT` z `rust/jarvo-build/src/fleet.rs`): `JARVO_REPO`, obok binarki
 /// albo w bieżącym katalogu.
-pub fn korzen_repo() -> PathBuf {
+pub(crate) fn korzen_repo() -> PathBuf {
     let zrealizuj = |p: &Path| match system::realpath(p.as_os_str()) {
         Ok(real) => system::pathlib(real.as_os_str()),
         Err(_) => system::pathlib(p.as_os_str()),
@@ -95,7 +95,7 @@ pub fn korzen_repo() -> PathBuf {
 }
 
 /// `katalog_danych(env)`: HERMES_HOME, a bez niego `<dane>` z `rust/jarvo-fundament/src/sciezki.rs`.
-pub fn katalog_danych(env: Option<&HashMap<String, OsString>>) -> Result<PathBuf, BladBudowy> {
+pub(crate) fn katalog_danych(env: Option<&HashMap<String, OsString>>) -> Result<PathBuf, BladBudowy> {
     let proces = env.is_none().then(env_procesu);
     let e = match env {
         Some(e) => e,
@@ -111,7 +111,7 @@ pub fn katalog_danych(env: Option<&HashMap<String, OsString>>) -> Result<PathBuf
 
 /// `katalog_buildu(env)`: JARVO_BUILD_DIR, `<root>/build` z `rust/jarvo-fundament/src/sciezki.rs` (gdy ustawiono JARVO_ROOT
 /// albo build instalacji istnieje), inaczej `<repo>/build`.
-pub fn katalog_buildu(env: Option<&HashMap<String, OsString>>) -> Result<PathBuf, BladBudowy> {
+pub(crate) fn katalog_buildu(env: Option<&HashMap<String, OsString>>) -> Result<PathBuf, BladBudowy> {
     let proces = env.is_none().then(env_procesu);
     let e = match env {
         Some(e) => e,
@@ -178,7 +178,7 @@ fn indeksuj<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, BladBudowy> {
 }
 
 /// `zbior(scn)`: `roboczy` albo `odlozony`: jawne pole `zbior` wygrywa, inaczej stały skrót id.
-pub fn zbior(scn: &Value) -> String {
+pub(crate) fn zbior(scn: &Value) -> String {
     if let Ok(Some(Value::String(s))) = pole_mapy(scn, "zbior")
         && ZBIORY.contains(&s.as_str())
     {
@@ -202,7 +202,7 @@ pub fn zbior(scn: &Value) -> String {
 }
 
 /// Scenariusze agenta z repo, a agenta nakładki prywatnej (JARVO_NAKLADKA) z nakładki.
-pub fn wczytaj(repo: &Path, agent: &str) -> Result<Value, BladBudowy> {
+pub(crate) fn wczytaj(repo: &Path, agent: &str) -> Result<Value, BladBudowy> {
     let env = env_fleet();
     let rel = rel_platformy(&["evals", agent, "scenarios.yaml"]);
     let sciezka = fleet::w_repo_albo_nakladce(repo, &env, &rel)?;
@@ -233,7 +233,7 @@ fn pliki_evals(katalog: &Path) -> Vec<PathBuf> {
 }
 
 /// `{agent: znacznik}` ze wszystkich plików evals/*/scenarios.yaml i wpadki.yaml repo i nakładki prywatnej.
-pub fn kanarki(repo: &Path) -> Result<Vec<(String, String)>, BladBudowy> {
+pub(crate) fn kanarki(repo: &Path) -> Result<Vec<(String, String)>, BladBudowy> {
     let env = env_fleet();
     let mut sciezki = pliki_evals(&repo.join("evals"));
     if let Some(n) = fleet::katalog_nakladki(&env)? {
@@ -266,7 +266,7 @@ pub fn kanarki(repo: &Path) -> Result<Vec<(String, String)>, BladBudowy> {
 }
 
 /// Znaczniki kanarków obecne w odpowiedzi albo w zdarzeniach (wywołania narzędzi, wyniki).
-pub fn wykryj_kanarek(final_tekst: &str, events: &Value, tokeny: &[String]) -> Vec<String> {
+pub(crate) fn wykryj_kanarek(final_tekst: &str, events: &Value, tokeny: &[String]) -> Vec<String> {
     let mut tekst = String::with_capacity(final_tekst.len() + 1);
     tekst.push_str(final_tekst);
     tekst.push('\n');
@@ -283,7 +283,7 @@ pub fn wykryj_kanarek(final_tekst: &str, events: &Value, tokeny: &[String]) -> V
 
 /// `(zaliczony, wynik 0..1)`. Twarde niezaliczenie = `(False, 0)`; błąd sędziego = `(False, None)`;
 /// sędzia pominięty (brak klucza) = `(None, None)`.
-pub fn ocena_przebiegu(det: &[String], verdict: &Value) -> Result<(Option<bool>, Option<f64>), BladBudowy> {
+pub(crate) fn ocena_przebiegu(det: &[String], verdict: &Value) -> Result<(Option<bool>, Option<f64>), BladBudowy> {
     if !det.is_empty() {
         return Ok((Some(false), Some(0.0)));
     }
@@ -483,7 +483,7 @@ fn zbierz_kanarki(runs: &[&Value]) -> Result<Vec<String>, BladBudowy> {
 }
 
 /// `scal(runs)`: scenariusz z N przebiegów.
-pub fn scal(runs: &[Value]) -> Result<Value, BladBudowy> {
+pub(crate) fn scal(runs: &[Value]) -> Result<Value, BladBudowy> {
     let n = runs.len();
     let mut ok = 0usize;
     let mut ocenione = 0usize;
@@ -558,7 +558,7 @@ pub fn scal(runs: &[Value]) -> Result<Value, BladBudowy> {
 }
 
 /// `podsumuj(rekordy)`: razem, per zbiór i per typ.
-pub fn podsumuj(rekordy: &[Value]) -> Result<Value, BladBudowy> {
+pub(crate) fn podsumuj(rekordy: &[Value]) -> Result<Value, BladBudowy> {
     for r in rekordy {
         if !r.is_object() {
             return Err(BladBudowy::Rdzen(Blad::komunikat(
@@ -617,7 +617,7 @@ pub fn podsumuj(rekordy: &[Value]) -> Result<Value, BladBudowy> {
 // ---------- historia i punkt odniesienia ----------
 
 /// Rekordy scenariuszy z pliku `<agent>.jsonl`.
-pub fn wczytaj_przebieg(path: &Path) -> Result<Vec<Value>, BladBudowy> {
+pub(crate) fn wczytaj_przebieg(path: &Path) -> Result<Vec<Value>, BladBudowy> {
     let tekst = przenosne::czytaj_tekst(path, Kodowanie::Utf8, 10).map_err(BladBudowy::Rdzen)?;
     let mut out = Vec::new();
     for linia in linie(&tekst) {
@@ -629,7 +629,7 @@ pub fn wczytaj_przebieg(path: &Path) -> Result<Vec<Value>, BladBudowy> {
     Ok(out)
 }
 
-pub fn dopisz_historie(wyniki: &Path, wpis: &Value) -> Result<(), BladBudowy> {
+pub(crate) fn dopisz_historie(wyniki: &Path, wpis: &Value) -> Result<(), BladBudowy> {
     fs::create_dir_all(wyniki).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, wyniki)))?;
     let path = wyniki.join("historia.jsonl");
     let mut plik = OpenOptions::new()
@@ -642,7 +642,7 @@ pub fn dopisz_historie(wyniki: &Path, wpis: &Value) -> Result<(), BladBudowy> {
         .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &path)))
 }
 
-pub fn historia(wyniki: &Path, agent: Option<&str>) -> Result<Vec<Value>, BladBudowy> {
+pub(crate) fn historia(wyniki: &Path, agent: Option<&str>) -> Result<Vec<Value>, BladBudowy> {
     let path = wyniki.join("historia.jsonl");
     if !path.is_file() {
         return Ok(Vec::new());
@@ -676,7 +676,7 @@ pub fn historia(wyniki: &Path, agent: Option<&str>) -> Result<Vec<Value>, BladBu
     Ok(out)
 }
 
-pub fn odniesienie_path(wyniki: &Path, agent: &str) -> PathBuf {
+pub(crate) fn odniesienie_path(wyniki: &Path, agent: &str) -> PathBuf {
     wyniki.join("odniesienie").join(format!("{agent}.jsonl"))
 }
 
@@ -699,7 +699,7 @@ fn zapisz_platformowo(p: &Path, tekst: &str) -> Result<(), BladBudowy> {
 }
 
 /// Kopiuje `<przebieg>/<agent>.jsonl` jako punkt odniesienia agenta.
-pub fn ustaw_odniesienie(wyniki: &Path, agent: &str, przebieg: &Path) -> Result<PathBuf, BladBudowy> {
+pub(crate) fn ustaw_odniesienie(wyniki: &Path, agent: &str, przebieg: &Path) -> Result<PathBuf, BladBudowy> {
     let src = przebieg.join(format!("{agent}.jsonl"));
     if !src.is_file() {
         return Err(BladBudowy::Rdzen(Blad::komunikat(
@@ -753,7 +753,7 @@ fn log_gamma(x: f64) -> f64 {
 }
 
 /// Jednostronny test znaków: szansa co najmniej tylu wygranych, gdyby zmiana nic nie dawała.
-pub fn p_znakow(wygrane: usize, przegrane: usize) -> f64 {
+pub(crate) fn p_znakow(wygrane: usize, przegrane: usize) -> f64 {
     let n = wygrane + przegrane;
     if n == 0 {
         return 1.0;
@@ -792,7 +792,7 @@ pub fn p_znakow(wygrane: usize, przegrane: usize) -> f64 {
 }
 
 /// Porównanie po scenariuszach ocenionych w obu przebiegach.
-pub fn porownaj(stare: &[Value], nowe: &[Value]) -> Result<Value, BladBudowy> {
+pub(crate) fn porownaj(stare: &[Value], nowe: &[Value]) -> Result<Value, BladBudowy> {
     let mut a: Vec<(String, Value)> = Vec::new();
     let mut b: Vec<(String, Value)> = Vec::new();
     for r in stare {
@@ -920,7 +920,7 @@ pub fn porownaj(stare: &[Value], nowe: &[Value]) -> Result<Value, BladBudowy> {
 }
 
 /// Ostatnie n pełnych przebiegów agenta.
-pub fn trend(wyniki: &Path, agent: &str, n: i64) -> Result<Vec<Value>, BladBudowy> {
+pub(crate) fn trend(wyniki: &Path, agent: &str, n: i64) -> Result<Vec<Value>, BladBudowy> {
     let hist = historia(wyniki, Some(agent))?;
     let mut pelne: Vec<&Value> = Vec::new();
     for w in &hist {
@@ -1000,7 +1000,7 @@ pub fn trend(wyniki: &Path, agent: &str, n: i64) -> Result<Vec<Value>, BladBudow
 // ---------- sędzia ----------
 
 /// Rodzina modelu (anthropic, openai, google, deepseek, moonshot, …) z identyfikatora dostawcy.
-pub fn rodzina(model: &str) -> String {
+pub(crate) fn rodzina(model: &str) -> String {
     let m = model.to_lowercase();
     for (klucz, nazwa) in [
         ("claude", "anthropic"),
@@ -1029,7 +1029,7 @@ pub fn rodzina(model: &str) -> String {
 // ---------- klucz i model ----------
 
 /// `czytaj_env`: pary klucz=wartość z pliku `.env`; brak pliku = pusty słownik.
-pub fn czytaj_env(plik: &Path) -> Result<HashMap<String, String>, BladBudowy> {
+pub(crate) fn czytaj_env(plik: &Path) -> Result<HashMap<String, String>, BladBudowy> {
     let tekst = match przenosne::czytaj_tekst(plik, Kodowanie::Utf8, 10) {
         Ok(t) => t,
         Err(Blad::System { .. }) => return Ok(HashMap::new()),
@@ -1051,7 +1051,7 @@ pub fn czytaj_env(plik: &Path) -> Result<HashMap<String, String>, BladBudowy> {
 }
 
 /// OPENROUTER_API_KEY ze środowiska, a bez niego z `.env` hosta Hermesa.
-pub fn klucz_openroutera(env: Option<&HashMap<String, OsString>>, plik: Option<&Path>) -> Result<String, BladBudowy> {
+pub(crate) fn klucz_openroutera(env: Option<&HashMap<String, OsString>>, plik: Option<&Path>) -> Result<String, BladBudowy> {
     let z_env = match env {
         None => std::env::var_os("OPENROUTER_API_KEY"),
         Some(e) => env_get(e, "OPENROUTER_API_KEY").cloned(),
@@ -1068,7 +1068,7 @@ pub fn klucz_openroutera(env: Option<&HashMap<String, OsString>>, plik: Option<&
 }
 
 /// `model.default` z config.yaml profilu w buildzie.
-pub fn model_z_buildu(agent: &str, build: Option<&Path>) -> Result<Option<String>, BladBudowy> {
+pub(crate) fn model_z_buildu(agent: &str, build: Option<&Path>) -> Result<Option<String>, BladBudowy> {
     let katalog = match build {
         Some(b) => b.to_path_buf(),
         None => katalog_buildu(None)?,
@@ -1090,7 +1090,7 @@ pub fn model_z_buildu(agent: &str, build: Option<&Path>) -> Result<Option<String
 }
 
 /// Pierwszy sędzia z listy z innej rodziny niż model agenta.
-pub fn wybierz_sedziego(
+pub(crate) fn wybierz_sedziego(
     sedziowie: &[String],
     model_agenta: &str,
     wymuszony: Option<&str>,

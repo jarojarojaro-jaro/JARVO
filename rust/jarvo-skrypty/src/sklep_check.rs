@@ -66,8 +66,8 @@ fn wypisz_blad(blad: &Blad) {
 pub(crate) mod zgodnosc {
     use super::*;
 
-    pub const POWOD_MIN: i64 = 40;
-    pub const WZOR_OGOLNIKI: &str = r"potrzebuje dost[eę]pu|requires access|needs access|\$\(PRODUCT_NAME\)|allow .* to access|w celu działania aplikacji|do działania aplikacji|aby aplikacja działała";
+    pub(crate) const POWOD_MIN: i64 = 40;
+    pub(crate) const WZOR_OGOLNIKI: &str = r"potrzebuje dost[eę]pu|requires access|needs access|\$\(PRODUCT_NAME\)|allow .* to access|w celu działania aplikacji|do działania aplikacji|aby aplikacja działała";
 
     static OGOLNIKI: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(&format!("(?i){WZOR_OGOLNIKI}")).expect("poprawny wzór"));
@@ -145,19 +145,19 @@ pub(crate) mod zgodnosc {
         })
     });
 
-    pub fn uprawnienia() -> Value {
+    pub(crate) fn uprawnienia() -> Value {
         UPRAWNIENIA.clone()
     }
 
-    pub fn zawsze_blokuj() -> &'static [&'static str] {
+    pub(crate) fn zawsze_blokuj() -> &'static [&'static str] {
         &ZAWSZE_BLOKUJ
     }
 
-    pub fn ogolniki(tekst: &str) -> bool {
+    pub(crate) fn ogolniki(tekst: &str) -> bool {
         OGOLNIKI.is_match(tekst)
     }
 
-    pub fn wczytaj(sciezka: &Path) -> Result<Value, Blad> {
+    pub(crate) fn wczytaj(sciezka: &Path) -> Result<Value, Blad> {
         let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 10)?;
         let v = yaml::parsuj(&tekst).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.komunikat))?;
         if prawda(&v) {
@@ -695,7 +695,7 @@ fn uruchom_do<W: rdzen::Wyjscie<Blad>>(argv: &[String], wyjscie: &mut W) -> i32 
 }
 
 /// Uruchamia `jarvo skrypt sklep_check` z argumentami bez nazwy programu (`sys.argv[1:]`).
-pub fn uruchom(argv: &[String]) -> i32 {
+pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let mut wyjscie = WyjscieIO;
     uruchom_do(argv, &mut wyjscie)
 }

@@ -619,7 +619,7 @@ fn pokaz(k: &str, tagi: &Map<String, Value>, klucze: &[String]) -> String {
     tekst(dom, 60)
 }
 
-pub fn opisz(tagi: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn opisz(tagi: &Map<String, Value>) -> Map<String, Value> {
     let kat = kategorie(tagi);
     let mut out = Map::new();
     for (k, o, _) in WRAZLIWE {
@@ -638,7 +638,7 @@ pub fn opisz(tagi: &Map<String, Value>) -> Map<String, Value> {
     out
 }
 
-pub fn metadane(src: &Path) -> Result<Map<String, Value>, Blad> {
+pub(crate) fn metadane(src: &Path) -> Result<Map<String, Value>, Blad> {
     let src = jarvo_fundament::system::pathlib(src.as_os_str());
     if !src.is_file() {
         return Err(Blad(dw!("Nie ma pliku: {}", "No such file: {}", src.to_string_lossy())));
@@ -820,7 +820,7 @@ fn sprawdz(p: &Path) -> Result<Map<String, Value>, Blad> {
     Ok(tagi)
 }
 
-pub fn usun_metadane(
+pub(crate) fn usun_metadane(
     src: &Path,
     dst: Option<&Path>,
     katalog: Option<&Path>,
@@ -968,7 +968,7 @@ pub fn usun_metadane(
     Ok(wynik)
 }
 
-pub fn dopilnuj(pliki: &[PathBuf]) -> Result<(), Blad> {
+pub(crate) fn dopilnuj(pliki: &[PathBuf]) -> Result<(), Blad> {
     if program("exiftool").is_none() {
         return Ok(());
     }
