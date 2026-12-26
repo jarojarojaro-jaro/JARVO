@@ -741,7 +741,7 @@ impl Archiwum {
             .query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?
             .collect::<Result<_, _>>()?;
         // polecenia, które stoją już przy pytaniach raportów
-        let uzyte: RefCell<HashSet<(String, String)>> = RefCell::default();
+        let uzyte: RefCell<HashSet<i64>> = RefCell::default();
         let przy_raporcie: RefCell<HashMap<(String, String), String>> = RefCell::default();
         let pytanie = |raport: &str, profil: &str, ts: f64, tresc: &str| -> Result<Value, BladArchiwum> {
             let wpis = Wpis {
@@ -787,7 +787,7 @@ impl Archiwum {
             if let Some(z) = polecenie {
                 let klucz = (z.klucz.clone(), z.pytanie.clone());
                 if z_pytaniem.is_none_or(|(id, ..)| z_raportow.get(&klucz) == Some(&id)) {
-                    uzyte.borrow_mut().insert(klucz);
+                    uzyte.borrow_mut().insert(z.id);
                 }
             }
             if z_pytaniem.is_none()
@@ -795,7 +795,7 @@ impl Archiwum {
             {
                 let z = ostatnie(&polecenia, pierwsze, &imiona);
                 let (praca, los) = self.los_polecenia(db, z, &imiona)?;
-                uzyte.borrow_mut().insert((z.klucz.clone(), z.pytanie.clone()));
+                uzyte.borrow_mut().insert(z.id);
                 // starszy raport tego agenta pyta o to samo: los stoi przy nowszym
                 let mut przy_raporcie = przy_raporcie.borrow_mut();
                 let pierwszy = przy_raporcie.entry((z.klucz.clone(), z.pytanie.clone()));
@@ -902,17 +902,17 @@ impl Archiwum {
             (b.glowny["tekst"], b.glowny["pytania"]) = (r["tekst"].take(), r["pytania"].take());
         }
         let odpowiedzi = self.odpowiedzi_briefu(db, &b.dzien)?;
-        let uzyte = uzyte.into_inner();
+        let mut uzyte = uzyte.into_inner();
         let mut sami = Vec::new();
-        for z in polecenia
-            .iter()
-            .rev()
-            .filter(|z| z.at > b.od - DZIEN_S && z.at <= b.od)
-            .filter(|z| !uzyte.contains(&(z.klucz.clone(), z.pytanie.clone())))
-        {
-            let (praca, los) = self.los_polecenia(db, z, &imiona)?;
+        for z in polecenia.iter().rev().filter(|z| z.at > b.od - DZIEN_S && z.at <= b.od) {
+            let ost = ostatnie(&polecenia, z, &imiona);
+            if uzyte.contains(&z.id) || !uzyte.insert(ost.id) {
+                continue;
+            }
+            // W Historii pytanie zostaje z tamtego dnia, tylko wynik może być późniejszy.
+            let (praca, los) = self.los_polecenia(db, ost, &imiona)?;
             sami.push(
-                json!({"profil": z.profil, "pytanie": z.pytanie, "zasada": z.zasada, "at": z.at, "klucz": z.klucz,
+                json!({"profil": z.profil, "pytanie": z.pytanie, "zasada": z.zasada, "at": ost.at, "klucz": ost.klucz,
                 "praca": praca, "los": los}),
             );
         }
@@ -2960,6 +2960,67 @@ mod testy {
             tresc.contains(zdanie) && !tresc.contains("SEDNO") && !tresc.contains("Kit"),
             "{tresc}"
         );
+    }
+
+    #[test]
+    fn brief_pokazuje_ostatni_wynik_raz_takze_po_zamrozeniu() {
+        for (raport, pozniej) in [(false, false), (false, true), (true, false)] {
+            let p = Proba::nowa();
+            let t = o(&p, 9.0);
+            let pierwsze = "Czy zrobić plan AI4Life?";
+            let drugie = "Czy wysłać plan AI4Life?";
+            let tekst = if raport {
+                "Do decyzji:\n1. AI4Life: wysłać plan?"
+            } else {
+                "Dzisiaj bez pytań."
+            };
+            p.wpis("w1", t - 900.0, tekst, false);
+            p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+            polecenie(
+                &p,
+                "akt-1",
+                "jarvo-hacker",
+                &[pierwsze],
+                t - 600.0,
+                "WYNIK 1: nie udało się | reCAPTCHA",
+            );
+            if pozniej {
+                assert!(p.a.krok_briefu(None, 0, false).unwrap());
+                o(&p, 33.0);
+            }
+            polecenie(
+                &p,
+                "akt-2",
+                "jarvo-hacker",
+                &[drugie],
+                p.a.zegar() - 100.0,
+                "Wysłane.\nWYNIK 1: zrobione",
+            );
+            if !pozniej {
+                assert!(p.a.krok_briefu(None, 0, false).unwrap());
+            }
+            let b = p.a.brief_z_dnia("2026-12-24").unwrap().unwrap();
+            let sami = b["sami"].as_array().unwrap();
+            if raport {
+                assert!(sami.is_empty(), "{sami:?}");
+                let r = b["cisi"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .chain(b["ekrany"].as_array().unwrap())
+                    .next()
+                    .unwrap();
+                assert_eq!(r["raporty"][0]["pytania"][0]["los"]["stan"], "zamkniete");
+            } else {
+                assert_eq!(sami.len(), 1);
+                let z = &sami[0];
+                assert_eq!(z["pytanie"], if pozniej { pierwsze } else { drugie });
+                assert_eq!(
+                    (&z["klucz"], &z["los"]["stan"], &z["praca"]["wynik"]),
+                    (&json!("akt-2"), &json!("zamkniete"), &json!("Wysłane."))
+                );
+            }
+        }
     }
 
     #[test]

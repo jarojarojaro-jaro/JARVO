@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po udanej kolejnej próbie sprawa znika z „Jeszcze nieskończone” także w briefie otwartym z Historii.
+
 - Pilny krok wraca na listę, nawet jeśli wcześniej zamknąłeś inną sprawę o tej nazwie albo pierwszy krok tego samego polecenia jest już na liście.
 
 - Aktualizacje rozróżniają konkursy także wtedy, gdy w obu nazwach występuje „Challenge” albo oba terminy przypadają w tym samym miesiącu.
