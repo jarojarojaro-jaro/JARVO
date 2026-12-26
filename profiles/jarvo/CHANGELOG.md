@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Aktualizacje odświeżają się ponad cztery razy lżejszą odpowiedzią, a pełne raporty przychodzą dopiero z otwartym briefem.
+- Przejrzenie starszego briefu nie chowa już dzisiejszego, a odpowiedź zostaje w archiwum także wtedy, gdy agent zapyta znowu.
 - Każde pytanie z porannego briefu ma przyciski odpowiedzi, a te, które agenci rozstrzygnęli sami, pokazują, kto i kiedy to zrobił i według której Twojej zasady.
 - Po ostatniej odpowiedzi brief czeka na „Dalej”, a „Cofnij” oddaje wpisany tekst.
 - Skończone zadanie w Aktualizacjach pokazuje od razu wynik zamiast powtórzonego tytułu, a pełny tekst raportu jest w jednym miejscu.

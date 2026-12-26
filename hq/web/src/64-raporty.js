@@ -462,7 +462,9 @@ const slowoAkt = (p, odp) => (odp === "tak" ? T(p && p.powod === "reka" ? "akt.z
 // tytuł i pytanie pisze model z cudzych treści: nowa linia w środku wyszłaby poza cytat i udawała słowa właściciela
 const liniaAkt = (x) => jezykAkt(x).replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ");
 const tekstOdpowiedzi = (k, p, odp) => `> ${T("akt.cytat_naglowek")}\n> ${T("akt.cytat")}: ${liniaAkt(k.tytul)}\n${[].concat(p || []).map((x) => `> ${liniaAkt(x)}\n`).join("")}\n${slowoAkt([].concat(p || [])[0], odp)}${odp === "tak" || odp === "nie" ? "." : ""}`;
-const obrazek = (l) => /\.(png|jpe?g|webp|gif|avif)$/i.test(l || "");
+// obrazek z dysku ma podgląd na karcie; link do strony, także do obrazka, otwiera się przyciskiem
+const obrazekAkt = (l) => /\.(png|jpe?g|webp|gif|avif)$/i.test(l || "") && !/^https?:/.test(l);
+const ObrazekAkt = ({ link }) => obrazekAkt(link) && html`<div class="j-pliki"><${KartaPliku} plik=${fileFromPath(link)}/></div>`;
 
 // ------------------------------------------------------------------------------------------------- lista
 // Odpowiedzi w drodze: 5 s na „Cofnij”, potem jedno żądanie z wiadomością do agenta i zapisem na karcie. Żyją poza
@@ -529,6 +531,11 @@ const Odpowiedzi = (() => {
 // ostatnia lista w pamięci karty: wejście w widok rysuje ją od razu, świeża podmienia ją w tle
 const ListaAkt = { dane: null, sluchacze: new Set() };
 function ustawListe(d) { ListaAkt.dane = d; ListaAkt.sluchacze.forEach((f) => f(d)); }
+function useListaAkt() {
+  const [d, setD] = useState(ListaAkt.dane);
+  useEffect(() => { ListaAkt.sluchacze.add(setD); setD(ListaAkt.dane); return () => ListaAkt.sluchacze.delete(setD); }, []);
+  return d;
+}
 const wczytajListe = () => api.aktualizacje.lista().then((d) => { ustawListe(d); return d; });
 // `przed`: ślad po karcie, zapisany jeszcze przy starej liście (zna jej miejsce)
 async function zmienSprawe(id, zmiana, przed) {
@@ -646,10 +653,10 @@ function KartaAkt({ k, rozmowca, cicha, nowosc, wBriefie }) {
     </header>
     <h3 id=${id}>${jezykAkt(k.tytul)}</h3>${k.tytul.pl === k.tytul.en && html`<${Oryginal} tekst=${k.pytania.map((p) => p.pl).join(" ") || k.tytul.pl}/>`}
     ${k.zdania.slice(0, wBriefie ? 4 : 2).map((z, i) => html`<p key=${i} class="j-akt-z">${jezykAkt(z)}</p>`)}
-    ${obrazek(k.link) && !/^https?:/.test(k.link) && html`<div class="j-pliki"><${KartaPliku} plik=${fileFromPath(k.link)}/></div>`}
+    ${ObrazekAkt({ link: k.link })}
     ${pytania.length > 0 && html`<div class="j-akt-pyt">${razemAkt(pytania).map((nry) => html`<${PytanieAkt} key=${kluczAkt(k, nry)} k=${k} nry=${nry} rozmowca=${rozmowca} kto=${kto} termin=${pytania.length > 1}/>`)}</div>`}
     <footer>
-      ${k.link && !obrazek(k.link) && html`<${LinkAkt} link=${k.link} rodzaj=${k.rodzaj === "decyzja" ? "zwykly" : "glowny"}/>`}
+      ${k.link && !obrazekAkt(k.link) && html`<${LinkAkt} link=${k.link} rodzaj=${k.rodzaj === "decyzja" ? "zwykly" : "glowny"}/>`}
       ${k.rodzaj === "zepsute" && rozmowca && (naprawa ? html`<span class="j-akt-naprawa" role="status">${T("akt.wysylam", { kto })}</span><${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, null)}>${T("akt.cofnij")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="glowny" ikona="wrench" onClick=${() => Odpowiedzi.dodaj(k, null, T("akt.napraw_tekst"), rozmowca)}>${T("akt.napraw")}</${Przycisk}>`)}
       ${k.rodzaj !== "decyzja" && cicha !== "zalatwione" && !(wBriefie && k.rodzaj !== "zepsute" && !k.pytania.length) && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, T("akt.zalatwione_ok"))}>${T("akt.mam")}</${Przycisk}>`}
@@ -665,10 +672,11 @@ function KartaAkt({ k, rozmowca, cicha, nowosc, wBriefie }) {
   </article>`;
 }
 
-// kto robi to, na co odpowiedział: agent z pracy, a gdy jej jeszcze nie ma, agent karty
+// kto robi to, na co odpowiedział: agent z pracy, a zanim ktoś ją weźmie, rozmówca, do którego poszła odpowiedź
 function useRobi(praca, profil, rozmowca) {
-  const cel = praca.kto || profil, agent = useSklep((s) => s.agenci[cel]), robi = useSklep((s) => s.rozmowcy).find((x) => x.cel === cel) || rozmowca;
-  return { robi, agent: agent || (robi && { name: agentRozmowcy(robi) }) || { name: cel }, kto: robi ? imieRozmowcy(robi) : nazwaRaportu(cel) };
+  const zPracy = useSklep((s) => s.rozmowcy).find((x) => praca.kto && x.cel === praca.kto), robi = zPracy || rozmowca;
+  const cel = praca.kto || (rozmowca && rozmowca.cel) || profil, agent = useSklep((s) => s.agenci[cel]);
+  return { robi, agent: agent || (robi && { name: agentRozmowcy(robi) }) || { name: cel }, kto: robi ? imieRozmowcy(robi) : imieAgenta(cel) };
 }
 function PracaAkt({ praca, profil, rozmowca }) {
   const { kto } = useRobi(praca, profil, rozmowca), stan = praca.stan;
@@ -706,10 +714,9 @@ const Zwiniete = ({ tytul, children }) => html`<details class="j-rap-system">
 function Lista({ dzienBriefu }) {
   const wersja = useSklep((s) => s.raporty.wersja);
   const rozmowcy = useSklep((s) => s.rozmowcy);
-  const [d, setD] = useState(ListaAkt.dane);
+  const d = useListaAkt();
   const [blad, setBlad] = useState(null);
   const [, odswiez] = useState(0);
-  useEffect(() => { ListaAkt.sluchacze.add(setD); return () => ListaAkt.sluchacze.delete(setD); }, []);
   useEffect(() => Odpowiedzi.sluchaj(() => odswiez((n) => n + 1)), []);
   useEffect(() => () => Slady.mapa.clear(), []);
   const wczytaj = () => wczytajListe().then((n) => {
@@ -720,15 +727,18 @@ function Lista({ dzienBriefu }) {
   const wToku = d && d.w_toku ? d.w_toku : [];
   const praca = wToku.length ? rozmowcy.map((r) => `${r.cel}:${r.stan}`).join() : "";
   useEffect(() => { wczytaj(); }, [wersja, praca]);
-  // brief z adresu, gdy to nie najnowszy; po każdej zmianie listy świeże odpowiedzi
-  const najnowszy = d && d.brief, zAdresu = dzienBriefu && !(najnowszy && najnowszy.dzien === dzienBriefu);
-  const [dawny, setDawny] = useState(null);
+  // lista zna z briefu tylko miejsce i pytania; raporty i losy pytań przychodzą z otwartym briefem, a potem tylko po zmianie
+  const najnowszy = d && d.brief, zAdresu = dzienBriefu && !(najnowszy && najnowszy.dzien === dzienBriefu), czeka = !!najnowszy && !najnowszy.koniec;
+  const otwarty = dzienBriefu || (czeka && dniaBrief.lista !== najnowszy.dzien ? najnowszy.dzien : null);
+  // sam krok nic w nim nie zmienia, tylko pierwszy: do „Zaczynamy” skład szedł za nowymi raportami
+  const znak = d && otwarty ? JSON.stringify([najnowszy && { ...najnowszy, krok: najnowszy.krok != null }, wToku.map((k) => k.prace)]) : null;
+  const [caly, setCaly] = useState(null);
   useEffect(() => {
-    if (!d || !zAdresu) return;
+    if (!znak) return;
     let zywe = true;
-    api.aktualizacje.briefDnia(dzienBriefu).then((b) => zywe && setDawny({ dzien: dzienBriefu, b }), (e) => zywe && setBlad(e.tekst ? e.tekst() : String(e)));
+    api.aktualizacje.briefDnia(otwarty).then((b) => zywe && setCaly({ dzien: otwarty, b }), (e) => zywe && setBlad(e.tekst ? e.tekst() : String(e)));
     return () => { zywe = false; };
-  }, [d, dzienBriefu]);
+  }, [znak, otwarty]);
   useEffect(() => {
     if (!wToku.some((k) => k.prace.some((p) => p.stan === "czeka" || p.stan === "pracuje"))) return;
     const t = setInterval(wczytaj, 15000);
@@ -746,12 +756,16 @@ function Lista({ dzienBriefu }) {
   const grupa = ([g, l]) => html`<section key=${g} class="j-akt-g" aria-label=${T(`akt.${g}`)}>
     ${grupy.length > 1 && html`<h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>`}${l.map((x) => (x.slad ? html`<${SladAkt} key=${x.k.id} s=${x.slad}/>` : g === "w_toku" ? html`<${KartaWToku} key=${x.k.id} k=${x.k} rozmowca=${rozmowcaKarty(x.k)}/>` : karta(x.k, false)))}</section>`;
   // poranny brief: czeka do „Gotowe”, chyba że woli dziś zwykłą listę
-  const brief = zAdresu ? (dawny && dawny.dzien === dzienBriefu ? dawny.b : null) : najnowszy, czeka = !!najnowszy && !najnowszy.koniec;
-  if (d && brief && !brief.archiwum && (dzienBriefu || (czeka && dniaBrief.lista !== brief.dzien))) {
+  const brief = briefDoWidoku(zAdresu ? null : najnowszy, caly && caly.dzien === otwarty ? caly.b : null);
+  // brief z archiwum raportów nie ma ekranów, tylko stronę dnia
+  const archiwalny = !!brief && !!brief.archiwum;
+  useEffect(() => { if (archiwalny) Trasa.idz({ widok: "aktualizacje", dzien: dzienBriefu }, { zastap: true }); }, [archiwalny, dzienBriefu]);
+  if (d && brief && !archiwalny && (dzienBriefu || (czeka && dniaBrief.lista !== brief.dzien))) {
     const karta = (x) => { const { m, k, g } = x, slad = !brief.koniec && Slady.mapa.get(m.id);
       return slad && g !== "wierzch" ? html`<${SladAkt} key=${m.id} s=${slad}/>` : !k ? html`<${KartaZBriefu} key=${m.id} x=${x} b=${brief} d=${d}/>`
         : g === "w_toku" ? html`<${KartaWToku} key=${m.id} k=${k} rozmowca=${rozmowcaKarty(k)}/>` : html`<${KartaAkt} key=${m.id} k=${k} wBriefie=${true} rozmowca=${rozmowcaKarty(k)}/>`; };
-    const naListe = () => { if (najnowszy) dniaBrief.lista = najnowszy.dzien; if (dzienBriefu) Trasa.idz({ widok: "aktualizacje" }); odswiez((n) => n + 1); };
+    // starszy brief zamyka się sam: najnowszy dalej czeka z gazetą
+    const naListe = () => { if (najnowszy && !zAdresu) dniaBrief.lista = najnowszy.dzien; if (dzienBriefu) Trasa.idz({ widok: "aktualizacje" }); odswiez((n) => n + 1); };
     const naDzien = () => Trasa.idz({ widok: "aktualizacje", dzien: brief.dzien });
     return html`<section class="j-rap is-lista is-brief" aria-label=${T("rap.tytul")}>
       <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.aktualizacje} tytul=${T("rap.tytul")} opis=${dzienBriefu ? nazwaDnia(brief.dzien).pod : null}><div class="j-rap-nawig">
@@ -771,8 +785,8 @@ function Lista({ dzienBriefu }) {
     </${NaglowekWidoku}>
     <div class="j-rap-tresc">
       ${blad && html`<p class="j-pasek-pusto" role="alert">${blad} <button type="button" class="j-link" onClick=${wczytaj}>${T("ui.ponow")}</button></p>`}
-      ${(!d || (zAdresu && !(dawny && dawny.dzien === dzienBriefu))) && !blad && html`<${LadujeAkt}/>`}
-      ${d && zAdresu && dawny && dawny.dzien === dzienBriefu && html`<${Pusto} ikona="repeat" tytul=${T("brief.brak_dnia")}/>`}
+      ${(!d || archiwalny || (zAdresu && !(caly && caly.dzien === dzienBriefu))) && !blad && html`<${LadujeAkt}/>`}
+      ${d && zAdresu && caly && caly.dzien === dzienBriefu && !caly.b && html`<${Pusto} ikona="repeat" tytul=${T("brief.brak_dnia")}/>`}
       ${d && !dzienBriefu && html`<div class="j-akt-lista">
           <p class="j-akt-zdanie">${zdanieListy(d)}</p>
           ${brief && html`<p class="j-akt-brief"><button type="button" class="j-link" onClick=${() => { if (!czeka) return Trasa.idz(trasaBriefu(brief.dzien)); dniaBrief.lista = null; odswiez((n) => n + 1); }}>${T(czeka ? "brief.wroc" : "brief.jeszcze_raz")}</button>${d.na_rano > 0 && html`<span>${T("brief.na_rano", { n: d.na_rano })}</span>`}</p>`}
@@ -853,10 +867,12 @@ function Historia({ trasa }) {
     setSt((s) => (zPamieci && s.dzien !== dzien ? { ...zPamieci, laduje: true } : { ...s, laduje: true, blad: null }));
     try {
       const { od, przed } = granicyDnia(dzien);
-      // brief i wpisy razem, żeby strona dnia nie skakała
-      const [d, brief] = await Promise.all([api.raporty.lista({ od, przed, rodzaj: rodzaj || undefined, limit: DZIEN_MAKS }), api.aktualizacje.briefDnia(dzien)]);
-      const nowy = { raporty: czekajacePytania(d.raporty || [], brief), brief: rodzaj ? null : brief, poprzedni: d.poprzedni || null, nastepny: d.nastepny || null, laduje: false, blad: null, dzien };
-      RAP_PAMIEC.dzien.set(klucz, nowy);
+      // brief i wpisy razem, żeby strona dnia nie skakała; bez briefu wpisy i tak stoją, a pod nimi błąd z „Ponów”
+      let blad = null;
+      const [d, brief] = await Promise.all([api.raporty.lista({ od, przed, rodzaj: rodzaj || undefined, limit: DZIEN_MAKS }),
+        api.aktualizacje.briefDnia(dzien).catch((e) => { blad = e.tekst ? e.tekst() : e.message || String(e); return null; })]);
+      const nowy = { raporty: czekajacePytania(d.raporty || [], brief), brief: rodzaj ? null : brief, poprzedni: d.poprzedni || null, nastepny: d.nastepny || null, laduje: false, blad, dzien };
+      if (!blad) RAP_PAMIEC.dzien.set(klucz, nowy);
       if (!zywy.current) return;
       setSt(nowy);
       sklep.zmien("raporty", { nieprzeczytane: d.nieprzeczytane || 0 });

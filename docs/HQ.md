@@ -2158,7 +2158,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
 - **Miejsce sprawy** (`miejsce`): wynik i wiadomość schodzą po 36 h, awaria po 3 dniach bez nowego wpisu, decyzja po
   terminie; odłożona wraca o swojej porze albo z nowym wpisem.
 - **Dane** w `<jarvo>/state/raporty.db`: `raporty` (wpisy), `sprawy` (karty z odpowiedziami), `losy` (co stało się
-  z każdym wpisem: `sprawa`, `powtorka`, `zlecenie`, `reszta`), `zlecenia`, `wyciszone`, `briefy`, `briefy_odpowiedzi`, `prace`. Trasy: `GET /aktualizacje` (`{w_toku, wierzch, dawno,
+  z każdym wpisem: `sprawa`, `powtorka`, `zlecenie`, `reszta`), `zlecenia`, `wyciszone`, `briefy`, `briefy_odpowiedzi`, `pytania_kart`, `prace`. Trasy: `GET /aktualizacje` (`{w_toku, wierzch, dawno,
   odlozone, zalatwione, zlecone, ulozone_at, dzis, brief, nieprzejrzane, na_rano}`), `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}` (`{akcja: odpowiedz | odloz |
   zalatwione | przywroc | wycisz, …}`; `odpowiedz` podaje treść pytań, a gdy karta ich już nie ma, jest 409; `wiadomosc: {watek, tekst}` z `klucz` idzie najpierw do agenta), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
 - **Historia** (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`, bez dnia ostatni dzień z briefem): na górze
@@ -2207,7 +2207,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   zwykłą listę, a po przejściu lista ma „Zobacz brief jeszcze raz”.
   - Gotowy jest przed 8:00 tylko wtedy, gdy przyszedł dzisiejszy główny brief (`jarvo-daily-brief`), nie brakuje
     niczyjego codziennego raportu i redaktor przejrzał wszystko; o 8:00 rusza zawsze i mówi, czyjego raportu nie ma.
-  - Ułożony od razu stoi w tabeli `briefy` (klucz to dzień; zapisuje go pętla redaktora i odczyt listy): skład ekranów
+  - Ułożony od razu stoi w tabeli `briefy` (klucz to dzień; zapisuje go pętla redaktora i pierwszy krok właściciela): skład ekranów
     z treścią kart, numery raportów, główny brief, „cisi”, „brakuje”, krok i koniec. Do „Zaczynamy” skład idzie za nowymi
     raportami, a karty, które właściciel załatwił z listy, zostają; pierwszy krok go zamraża (`POST /aktualizacje/brief
     {dzien?, krok, koniec?}`). Nowy dzień dokłada wiersz i nie rusza starszych, więc brief czeka, aż właściciel go przejdzie.
@@ -2217,6 +2217,11 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
     z jego losem (`pytania[].stan`: `karta`, `agent`, `termin`, `notatka`, `bez`): otwarte stoją w głównym briefie pod
     „Czeka na Ciebie”, reszta pod „Już rozstrzygnięte” (kto, kiedy, według której zasady i co zrobił).
   - Zdanie na górze listy i „Odpowiedziałeś na N z M” liczą otwarte pytania, nie karty.
+  - Odczyt listy niczego nie układa ani nie zapisuje. `GET /aktualizacje` niesie skrót briefu (`dzien, od, krok, koniec,
+    brakuje, odpowiedzi`, a w `ekrany` profil i pytania kart), a raporty, główny brief i losy pytań daje
+    `GET /aktualizacje/brief/{dzien}`, gdy właściciel brief otworzy.
+  - Karta powstała z pytania raportu jest w `pytania_kart` (wpis i treść pytania), więc po przepisaniu przez redaktora nie
+    dostaje bliźniaczki. Odpowiedź wysłana do agenta zostaje przy swoim briefie, także gdy karta zapyta znowu.
   - `GET /aktualizacje` daje `brief` (najnowszy) i `nieprzejrzane` (starsze dni bez „Gotowe”): na liście i pod gazetą stoi
     „Nieprzejrzane: 24.12, 23.12”, a data otwiera tamten brief (`#/aktualizacje/<dzień>/brief`).
   - Archiwum: `GET /aktualizacje/brief/{dzien}` (`null`, gdy briefu nie było; dzień sprzed tabeli `briefy` składa się przy

@@ -926,6 +926,7 @@ impl Archiwum {
                 m.insert("briefy".to_owned(), Value::Array(Vec::new()));
                 m.insert("rodzaje".to_owned(), Value::Array(Vec::new()));
                 m.insert("najnowszy".to_owned(), Value::Null);
+                m.insert("ostatni_brief".to_owned(), Value::Null);
                 return Ok(Value::Object(m));
             }
             let db = self.baza(&mut wewn.db)?;
