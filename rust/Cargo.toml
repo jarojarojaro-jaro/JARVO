@@ -29,7 +29,6 @@ markup5ever = "0.40"
 entities = "1.0.1"
 bzip2 = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-crc32fast = "1"
 # Koło programów floty musi być identyczne bajtowo z zipfile Pythona.
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
 futures-util = "0.3"
@@ -94,6 +93,10 @@ windows-sys = { version = "0.101.0", features = [
 ] }
 
 [workspace.lints.rust]
+# Nieużywany kod usuwamy, a nie wyciszamy (liczby w dlug.txt mogą tylko maleć: scripts/hooks/dlug-tylko-w-dol). Budowa
+# wydania i budowa u użytkownika mają --cap-lints=warn, więc tam to tylko ostrzeżenie.
+dead_code = "deny"
+unused = { level = "deny", priority = -1 }
 unsafe_op_in_unsafe_fn = "deny"
 missing_debug_implementations = "warn"
 

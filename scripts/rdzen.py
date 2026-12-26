@@ -378,7 +378,7 @@ def zbuduj(app: Path, argumenty: list[str] | None = None, log: Callable[[str], N
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(cargo) + os.pathsep + env.get("PATH", "")
     argv = [cargo, "build", "--release", "-p", "jarvo-wtyczki", "-p", "jarvo-komputer",
-            "--message-format=json-render-diagnostics", *(argumenty or [])]
+            "--config=build.rustflags=['--cap-lints=warn']", "--message-format=json-render-diagnostics", *(argumenty or [])]
     log(f"moduł jarvo_rdzen: buduję lokalnie ({' '.join(argv[1:])})")
     wynik = subprocess.run(argv, cwd=app / "rust", env=env, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     if wynik.returncode:
