@@ -290,8 +290,8 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
 
     fn ma(&self, co: Cecha) -> bool {
         match co {
-            Cecha::Podagenci => self.podagenci,
-            Cecha::Omp | Cecha::Czytnik | Cecha::CzytnikOmp => true,
+            Cecha::Omp => true,
+            Cecha::Podagenci | Cecha::Czytnik | Cecha::CzytnikOmp => self.podagenci,
         }
     }
 
