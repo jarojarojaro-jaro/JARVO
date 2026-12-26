@@ -20,7 +20,7 @@ git worktree add --quiet --detach "$praca/drzewo" "$wzor"
 panel=rust/jarvo-panel/src
 cp "$panel/zgodnosc_filmu.rs" "$praca/drzewo/$panel/"
 grep -q '^mod zgodnosc_filmu;' "$praca/drzewo/$panel/main.rs" ||
-  sed -i 's/^mod zbieracz;$/&\n#[cfg(all(test, target_os = "linux"))]\nmod zgodnosc_filmu;/' "$praca/drzewo/$panel/main.rs"
+  sed -i 's/^mod zbieracz;$/&\n#[cfg(test)]\nmod zgodnosc_filmu;/' "$praca/drzewo/$panel/main.rs"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/rust/target}
 (cd "$praca/drzewo/rust" && JARVO_ZGODNOSC=zapisz JARVO_ZGODNOSC_ZRZUT="$praca/bylo" cargo test -q -p jarvo-panel -- "${filtry[@]}")
 (cd rust && JARVO_ZGODNOSC=pelna JARVO_ZGODNOSC_ZRZUT="$praca/jest" cargo test -q -p jarvo-panel -- "${filtry[@]}") || true

@@ -58,7 +58,10 @@ prev=; for a; do [ "$prev" = -o ] && echo lektor > "$a"; prev=$a; done
 
 /// Katalog programów i narzędzi floty o nazwie spoza UTF-8; pusty poza grupą `sciezki`.
 fn spoza_utf8() -> &'static OsStr {
-    std::os::unix::ffi::OsStrExt::from_bytes(b"narzedzia\xff")
+    #[cfg(unix)]
+    return std::os::unix::ffi::OsStrExt::from_bytes(b"narzedzia\xff");
+    #[cfg(not(unix))]
+    OsStr::new("narzedzia")
 }
 
 fn skrot(t: &[u8]) -> String {
@@ -68,15 +71,26 @@ fn skrot(t: &[u8]) -> String {
 fn plik(p: &Path, tresc: impl AsRef<[u8]>) {
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(p, tresc).unwrap();
-    let czas = std::time::UNIX_EPOCH + std::time::Duration::from_secs(CZAS);
+    ustaw_czas(p, CZAS);
+}
+
+fn ustaw_czas(p: &Path, sekundy: u64) {
+    let czas = std::time::UNIX_EPOCH + std::time::Duration::from_secs(sekundy);
     let f = std::fs::File::options().write(true).open(p).unwrap();
     f.set_modified(czas).unwrap();
 }
 
+/// Pliki katalogu po nazwie: kolejność `read_dir` jest inna na tmpfs, inna na ext4.
+fn po_nazwie(kat: &Path) -> Vec<PathBuf> {
+    let mut l: Vec<PathBuf> = std::fs::read_dir(kat).unwrap().map(|e| e.unwrap().path()).collect();
+    l.sort_unstable();
+    l
+}
+
 fn program(p: &Path, tresc: &str) {
-    use std::os::unix::fs::PermissionsExt;
     plik(p, tresc);
-    std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 }
 
 struct Proba {
@@ -779,6 +793,7 @@ fn nle(p: &Proba, film: &str, format: &str, projekt: &Value) -> String {
 // ------------------------------------------------------------------------------------------------- grupy
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn projekty() {
     grupa("projekty", |p| {
         let mowa: Vec<Value> =
@@ -812,13 +827,11 @@ fn projekty() {
             let nle = p.film.join("a-nle");
             t += &p.pliki(&nle);
             let _ = std::fs::remove_dir_all(nle);
-            for e in std::fs::read_dir(&p.film).unwrap().flatten() {
-                let n = e.file_name().into_string().unwrap();
-                if n.starts_with("a.")
-                    && !["a.mp4", "a.mp4.probe", "a.mp4.wyjscie", "a.mowa.json"].contains(&n.as_str())
-                {
-                    t += &format!("== {n}\n{}", p.bez_losu(&std::fs::read_to_string(e.path()).unwrap()));
-                    std::fs::remove_file(e.path()).unwrap();
+            for e in po_nazwie(&p.film) {
+                let n = e.file_name().unwrap().to_str().unwrap();
+                if n.starts_with("a.") && !["a.mp4", "a.mp4.probe", "a.mp4.wyjscie", "a.mowa.json"].contains(&n) {
+                    t += &format!("== {n}\n{}", p.bez_losu(&std::fs::read_to_string(&e).unwrap()));
+                    std::fs::remove_file(e).unwrap();
                 }
             }
             let _ = std::fs::remove_file(p.film.join("a-edycja.mp4"));
@@ -828,6 +841,7 @@ fn projekty() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn kolor() {
     grupa("kolor", |p| {
         let mut r = Los(0x1234_5678_9abc);
@@ -854,6 +868,7 @@ fn kolor() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn mowa() {
     grupa("mowa", |p| {
         let mut r = Los(0xabc_def1_2345);
@@ -887,6 +902,7 @@ fn mowa() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn dzwiek() {
     grupa("dzwiek", |p| {
         let film = p.f("a.mp4");
@@ -993,6 +1009,7 @@ fn dzwiek() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn looki() {
     grupa("looki", |p| {
         let src = p.f("a.mp4");
@@ -1066,6 +1083,7 @@ fn looki() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn nauka() {
     grupa("nauka", |p| {
         let kat = p.dom.join("jarvo/state/edytor/looki");
@@ -1087,6 +1105,7 @@ fn nauka() {
         };
         p.wynik("zwykła", zwykla + &p.pliki(&kat));
         std::fs::create_dir(kat.join("katalog.json")).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink("/nie/ma/tego", kat.join("zerwane.json")).unwrap();
         let t = naucz(p);
         p.wynik("wpisy niebędące plikami", t);
@@ -1122,6 +1141,7 @@ fn szukaj(kat: &Path, nazwa: &str) -> Option<PathBuf> {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn ksztalty() {
     grupa("ksztalty", |p| {
         let film = p.f("a.mp4");
@@ -1184,6 +1204,7 @@ fn ksztalty() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn mowa_obok() {
     grupa("mowa_obok", |p| {
         let film = p.f("a.mp4");
@@ -1216,6 +1237,7 @@ fn mowa_obok() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn sciezki() {
     grupa("sciezki", |p| {
         let kat = p.dom.join(spoza_utf8());
@@ -1246,6 +1268,7 @@ fn sciezki() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn chwile() {
     grupa("chwile", |p| {
         // Napisy z chwilami, których nie da się zamienić na klatki.
@@ -1296,6 +1319,7 @@ fn chwile() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn sonda() {
     grupa("sonda", |p| {
         let film = p.f("a.mp4");
@@ -1317,6 +1341,10 @@ fn sonda() {
                 plik(Path::new(n), "x");
                 plik(Path::new(&format!("{n}.probe")), o);
             }
+            // panel układa pliki od najnowszych; przy równych czasach decydowałaby kolejność `read_dir`
+            for (k, x) in po_nazwie(&p.film).into_iter().filter(|x| x.is_file()).enumerate() {
+                ustaw_czas(&x, CZAS + k as u64);
+            }
             let mut t = p.post("/edit/wyodrebnij", &json!({"path": film, "src": v}))
                 + &p.get("/edit/muzyka", &[])
                 + &p.get("/edit/media", &[("path", m)])
@@ -1337,6 +1365,7 @@ fn sonda() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn tresc() {
     grupa("tresc", |p| {
         let film = p.f("a.mp4");
@@ -1364,6 +1393,7 @@ fn tresc() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn recenzja() {
     grupa("recenzja", |p| {
         let film = p.f("a.mp4");

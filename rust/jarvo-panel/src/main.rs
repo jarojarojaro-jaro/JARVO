@@ -57,7 +57,7 @@ mod wiedza;
 mod wklejki;
 mod zapisy;
 mod zbieracz;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod zgodnosc_filmu;
 
 #[inline]
