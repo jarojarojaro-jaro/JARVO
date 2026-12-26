@@ -13,7 +13,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{self, dumps, tekst_pythona};
+use jarvo_fundament::json::{dumps, parsuj_json_pythona, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::{limit_czasu, proces, system};
@@ -467,7 +467,7 @@ impl<'a> Flota<'a> {
                 build_json.display()
             ))
         })?;
-        let dane: Value = match json::loads(&tekst) {
+        let dane: Value = match parsuj_json_pythona(&tekst) {
             Ok(v) => v,
             Err(e) => {
                 return Err(flota_err(format!(
@@ -798,7 +798,7 @@ impl<'a> Flota<'a> {
             if let Some(plik) = self.plik_ustawien.clone() {
                 let tekst = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8Sig, 10)
                     .map_err(|e| flota_err(format!("{}: nie czytam ustawień profili ({e})", plik.display())))?;
-                let dane: Value = json::loads(&tekst)
+                let dane: Value = parsuj_json_pythona(&tekst)
                     .map_err(|e| flota_err(format!("{}: nie czytam ustawień profili ({e})", plik.display())))?;
                 if let Value::Object(m) = dane {
                     mapa = m;
@@ -1704,5 +1704,21 @@ mod testy {
         assert!(skarbiec.join("zrodla/jarvo-repo/profiles/jarvo-web/KATALOG.md/w-srodku.md").is_file());
         assert!(skarbiec.join("agenci/zepsuty/_hub-zepsuty.md/x.txt").is_file());
         assert!(linie.iter().any(|l| l.contains("! nie czytam huba agenci/zepsuty/_hub-zepsuty")), "{linie:?}");
+    }
+
+    /// Błąd składni w plikach floty brzmi jak dotąd, z miejscem i powodem.
+    #[test]
+    fn zepsuty_fleet_json_ma_opis_i_miejsce_bledu() {
+        let k = tempfile::tempdir().unwrap();
+        let plik = k.path().join("wiedza").join("fleet.json");
+        fs::create_dir_all(plik.parent().unwrap()).unwrap();
+        for (tresc, opis) in [
+            ("{\"agents\": [1,]}", "Illegal trailing comma before end of array: line 1 column 15 (char 14)"),
+            ("\u{feff}{}", "Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)"),
+        ] {
+            fs::write(&plik, tresc).unwrap();
+            let blad = wiedza::zasiej(&k.path().join("jarvo"), k.path(), k.path()).unwrap_err();
+            assert_eq!(blad.to_string(), format!("{}: {opis}", plik.display()));
+        }
     }
 }

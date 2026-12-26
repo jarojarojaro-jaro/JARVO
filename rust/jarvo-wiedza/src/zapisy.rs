@@ -1,7 +1,7 @@
 //! Zapisy skarbca wiedzy: klucze notatek, szkice i orzeczenia z `wiedza/wiedza.py`
 //! (c69cbc2b, linie 1153–1315 i 3866–4076 wraz z potrzebnymi funkcjami i stałymi).
 
-use crate::main_wiedzy::{czy_brak_pliku, poczatek_niedomknietego_napisu};
+use crate::main_wiedzy::czy_brak_pliku;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io;
@@ -15,7 +15,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
+use jarvo_fundament::json::{blad_json_pythona, dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::skrot::sha256_hex;
@@ -52,7 +52,8 @@ static ZRODLO_ORZECZENIA_RE: LazyLock<Option<Regex>> =
 static LINIA_ORZECZENIA_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^- (\d{4}-\d{2}-\d{2}) · \[[^\]]*\] (.*)$").ok());
 /// Wzór słowa, którym orzeczenie uchyla starsze, po polsku i po angielsku.
-pub const UCHYLENIE: &str = r"(?i)\buchyl|\b(?:revoked?|repealed|rescinded|superseded|withdrawn|no longer (?:applies|valid))\b";
+pub const UCHYLENIE: &str =
+    r"(?i)\buchyl|\b(?:revoked?|repealed|rescinded|superseded|withdrawn|no longer (?:applies|valid))\b";
 static UCHYLENIE_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(UCHYLENIE).ok());
 static CEL_UCHYLENIA_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(\d{4}-\d{2}-\d{2})[^„“"]{0,40}[„“"]([^”"]{6,})[”"]"#).ok());
@@ -241,7 +242,7 @@ pub fn czytaj_klucze(sk: &Skarbiec) -> Map<String, Value> {
     let dane: Value = match serde_json::from_str(&tekst) {
         Ok(v) => v,
         Err(e) => {
-            let blad = blad_json_z_tekstu(e, &tekst);
+            let blad = blad_json_pythona(e, &tekst);
             eprintln!(
                 "wiedza: plik kluczy {} nieczytelny ({}: {}); szukanie bez kluczy",
                 tekst_sciezki(&p),
@@ -1487,92 +1488,6 @@ pub fn dodaj_orzeczenie_raz(sk: &Skarbiec, kogo: &str, tresc: &str, zrodlo: &str
     }
 }
 
-// ------------------------------------------------------------------------------------------------ błędy JSON jak w Pythonie
-
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
-}
-
-fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
-    let pelny = e.to_string();
-    let ogon = format!(" at line {} column {}", e.line(), e.column());
-    let kod = pelny.strip_suffix(&ogon).unwrap_or(&pelny);
-    let koniec = tekst.chars().count();
-    let pozycja = pozycja_bledu(tekst, e.line(), e.column());
-    let ostatni = tekst.trim_end().chars().last();
-    let (komunikat, pozycja): (String, usize) = match kod {
-        "expected value" | "expected ident" | "invalid number" | "number out of range" => {
-            ("Expecting value".to_owned(), pozycja)
-        }
-        "key must be a string" | "expected `\"`" => {
-            ("Expecting property name enclosed in double quotes".to_owned(), pozycja)
-        }
-        "expected `:`" => ("Expecting ':' delimiter".to_owned(), pozycja),
-        "expected `,` or `}`" | "expected `,` or `]`" => ("Expecting ',' delimiter".to_owned(), pozycja),
-        "trailing characters" => ("Extra data".to_owned(), pozycja),
-        "trailing comma" => {
-            let znak = tekst.chars().nth(pozycja);
-            let komunikat = match znak {
-                Some(']') => "Illegal trailing comma before end of array",
-                _ => "Illegal trailing comma before end of object",
-            };
-            (komunikat.to_owned(), pozycja)
-        }
-        "invalid escape" => ("Invalid \\escape".to_owned(), pozycja),
-        "control character (\\u0000-\\u001F) found while parsing a string" => {
-            ("Invalid control character at".to_owned(), pozycja)
-        }
-        "EOF while parsing a string" => (
-            "Unterminated string starting at".to_owned(),
-            poczatek_niedomknietego_napisu(tekst),
-        ),
-        "EOF while parsing a value" => ("Expecting value".to_owned(), koniec),
-        "EOF while parsing a list" => {
-            let komunikat = match ostatni {
-                Some('[' | ',') => "Expecting value",
-                _ => "Expecting ',' delimiter",
-            };
-            (komunikat.to_owned(), koniec)
-        }
-        "EOF while parsing an object" => {
-            let komunikat = match ostatni {
-                Some('{') | Some(',') => "Expecting property name enclosed in double quotes",
-                Some(':') => "Expecting value",
-                Some('"') => "Expecting ':' delimiter",
-                _ => "Expecting ',' delimiter",
-            };
-            (komunikat.to_owned(), koniec)
-        }
-        _ => (kod.to_owned(), pozycja),
-    };
-    Blad::Json {
-        komunikat,
-        dokument: tekst.to_owned(),
-        pozycja,
-    }
-}
-
-fn blad_json_z_tekstu(e: serde_json::Error, tekst: &str) -> Blad {
-    if tekst.starts_with('\u{feff}') {
-        return Blad::Json {
-            komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),
-            dokument: tekst.to_owned(),
-            pozycja: 0,
-        };
-    }
-    blad_json_pythona(e, tekst)
-}
-
 #[cfg(test)]
 mod testy_uchylen {
     use super::*;
@@ -1581,9 +1496,18 @@ mod testy_uchylen {
     fn orzeczenie_uchyla_starsze_po_polsku_i_po_angielsku() {
         let linia = |data: &str, tresc: &str| format!("- {data} · [jarvo] {tresc} (źródło: człowiek; zapis=1)");
         for (stare, uchylenie) in [
-            ("Raporty wysyłaj co tydzień w piątek.", "Orzeczenie z 2026-12-01 „Raporty wysyłaj co tydzień” jest uchylone."),
-            ("Always send weekly reports on Friday.", "Ruling from 2026-12-01 “Always send weekly reports” is revoked."),
-            ("Always send weekly reports on Friday.", "The rule from 2026-12-01 \"Always send weekly reports\" no longer applies."),
+            (
+                "Raporty wysyłaj co tydzień w piątek.",
+                "Orzeczenie z 2026-12-01 „Raporty wysyłaj co tydzień” jest uchylone.",
+            ),
+            (
+                "Always send weekly reports on Friday.",
+                "Ruling from 2026-12-01 “Always send weekly reports” is revoked.",
+            ),
+            (
+                "Always send weekly reports on Friday.",
+                "The rule from 2026-12-01 \"Always send weekly reports\" no longer applies.",
+            ),
         ] {
             let linie = vec![linia("2026-12-01", stare), linia("2026-12-20", uchylenie)];
             assert_eq!(uchylone_pozycje(&linie), BTreeMap::from([(1, vec![0])]), "{uchylenie}");
@@ -1591,7 +1515,10 @@ mod testy_uchylen {
         // zwykłe orzeczenie z cytatem i datą niczego nie uchyla
         let linie = vec![
             linia("2026-12-01", "Always send weekly reports on Friday."),
-            linia("2026-12-20", "On 2026-12-01 you said “Always send weekly reports”, keep doing it."),
+            linia(
+                "2026-12-20",
+                "On 2026-12-01 you said “Always send weekly reports”, keep doing it.",
+            ),
         ];
         assert!(uchylone_pozycje(&linie).is_empty());
     }
