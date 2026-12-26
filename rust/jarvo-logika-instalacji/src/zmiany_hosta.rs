@@ -1004,7 +1004,7 @@ pub fn cofnij_path<E: From<Blad>>(
 }
 
 fn czas_iso() -> String {
-    chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+    crate::stan::lokalny_albo_utc(chrono::Utc::now()).to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
 }
 
 #[cfg(windows)]

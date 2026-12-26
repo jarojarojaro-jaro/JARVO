@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use chrono::{DateTime, Datelike, Local, NaiveDate};
+use chrono::{DateTime, Datelike, FixedOffset, Local, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc};
 
 use regex::Regex;
 use rusqlite::params;
@@ -265,7 +265,29 @@ fn czas_lokalny(sek: f64) -> Option<DateTime<Local>> {
     if !sek.is_finite() {
         return None;
     }
-    DateTime::from_timestamp(sek as i64, 0).map(|c| c.with_timezone(&Local))
+    w_strefie(DateTime::from_timestamp(sek as i64, 0)?, &Local)
+}
+
+/// `czas` w strefie `strefa`; `None`, gdy system jej nie poda albo wynik wypada poza kalendarz. `with_timezone(&Local)`
+/// wtedy panikuje: na Windows strefa roku bywa nieczytelna, co widać tylko w pytaniu o czas lokalny (dwie pory roku,
+/// bo godzina pominięta przy zmianie czasu też daje brak).
+fn w_strefie<T: TimeZone>(czas: DateTime<Utc>, strefa: &T) -> Option<DateTime<T>> {
+    let znana = [1, 7].into_iter().any(|miesiac| {
+        NaiveDate::from_ymd_opt(czas.year(), miesiac, 15)
+            .and_then(|d| d.and_hms_opt(12, 0, 0))
+            .is_some_and(|c| strefa.offset_from_local_datetime(&c).earliest().is_some())
+    });
+    if !znana {
+        return None;
+    }
+    let lokalny = czas.with_timezone(strefa);
+    czas.naive_utc().checked_add_offset(lokalny.offset().fix())?;
+    Some(lokalny)
+}
+
+/// `czas` w strefie systemu, a gdy system jej nie poda, w UTC.
+pub(crate) fn lokalny_albo_utc(czas: DateTime<Utc>) -> DateTime<FixedOffset> {
+    w_strefie(czas, &Local).map_or_else(|| czas.fixed_offset(), |c| c.fixed_offset())
 }
 
 #[cfg(windows)]
@@ -362,7 +384,7 @@ fn lokalny_epoch(rok: i32, miesiac: u32, dzien: u32, godzina: u32, minuta: u32, 
     Some(filetime_do_sek(&ft))
 }
 
-fn dzien_tygodnia(c: &DateTime<Local>) -> &'static str {
+fn dzien_tygodnia(c: &impl Datelike) -> &'static str {
     DNI[c.weekday().num_days_from_monday() as usize]
 }
 
@@ -1699,7 +1721,7 @@ pub trait Czesci<E> {
 }
 
 pub fn raport<E, C: Czesci<E>>(u: &Uklad, tematy: &[String], teraz: f64, czesci: &mut C) -> Result<String, E> {
-    let c = czas_lokalny(teraz).unwrap_or_default();
+    let c = czas_lokalny(teraz).map_or_else(NaiveDateTime::default, |c| c.naive_local());
     let mut w = vec![format!(
         "Jarvo stan · {} {} {} · odczyt na żywo w tej chwili, źródło przy każdej części (ścieżki względem {})",
         dzien_tygodnia(&c),
@@ -1800,6 +1822,96 @@ mod testy {
         assert_eq!(kiedy(0.0, 1_795_527_780.0), "nigdy");
         let teraz = 1_795_527_780.0;
         assert!(kiedy(teraz, teraz).starts_with("dziś "));
+    }
+
+    /// Strefa, której system nie umie podać: jak `chrono::Local` na Windows po błędzie odczytu strefy.
+    #[derive(Clone)]
+    struct Nieczytelna;
+
+    impl TimeZone for Nieczytelna {
+        type Offset = FixedOffset;
+
+        fn from_offset(_: &FixedOffset) -> Self {
+            Nieczytelna
+        }
+        fn offset_from_local_date(&self, _: &NaiveDate) -> chrono::MappedLocalTime<FixedOffset> {
+            chrono::MappedLocalTime::None
+        }
+        fn offset_from_local_datetime(&self, _: &NaiveDateTime) -> chrono::MappedLocalTime<FixedOffset> {
+            chrono::MappedLocalTime::None
+        }
+        fn offset_from_utc_date(&self, _: &NaiveDate) -> FixedOffset {
+            panic!("strefa nieczytelna")
+        }
+        fn offset_from_utc_datetime(&self, _: &NaiveDateTime) -> FixedOffset {
+            panic!("strefa nieczytelna")
+        }
+    }
+
+    #[test]
+    fn czas_bez_strefy_i_na_koncu_kalendarza_nie_panikuje() {
+        let teraz = DateTime::from_timestamp(1_782_945_000, 0).unwrap();
+        assert!(w_strefie(teraz, &Nieczytelna).is_none());
+        let warszawa = FixedOffset::east_opt(7200).unwrap();
+        let lokalny = w_strefie(teraz, &warszawa).unwrap();
+        assert_eq!(lokalny.format("%Y-%m-%d %H:%M").to_string(), "2026-07-02 00:30");
+        assert!(w_strefie(DateTime::<Utc>::MAX_UTC, &warszawa).is_none());
+        for czas in [DateTime::<Utc>::MIN_UTC, teraz, DateTime::<Utc>::MAX_UTC] {
+            assert!(!lokalny_albo_utc(czas).format("%d.%m %H:%M").to_string().is_empty());
+        }
+    }
+
+    #[cfg(unix)]
+    struct BezCzesci;
+
+    #[cfg(unix)]
+    impl Czesci<Blad> for BezCzesci {
+        type Funkcja = ();
+
+        fn pobierz(&mut self, temat: &str) -> Result<(OpisCzesci, ()), Blad> {
+            let opis = OpisCzesci {
+                tytul: temat.to_owned(),
+                zrodlo: String::new(),
+            };
+            Ok((opis, ()))
+        }
+        fn uruchom(&mut self, _funkcja: ()) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
+        }
+        fn opis_bledu(&self, blad: &Blad) -> String {
+            blad.to_string()
+        }
+        fn lapac(&self, _blad: &Blad) -> bool {
+            true
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn raport_przy_zlym_zegarze_pokazuje_poczatek_1970() {
+        const NAZWA: &str = "stan::testy::raport_przy_zlym_zegarze_pokazuje_poczatek_1970";
+        if std::env::var_os("JARVO_PROBA_RAPORTU").is_some() {
+            let t = Katalog::nowy();
+            let u = Uklad::z_pol(std::array::from_fn(|_| t.sciezka().to_path_buf()));
+            for teraz in [f64::NAN, f64::INFINITY, 1e18] {
+                let tekst = raport(&u, &[], teraz, &mut BezCzesci).unwrap();
+                assert!(tekst.starts_with("Jarvo stan · czwartek 1970-01-01 00:00 "), "{tekst}");
+            }
+            let tekst = raport(&u, &[], 1_782_945_000.0, &mut BezCzesci).unwrap();
+            assert!(
+                tekst.starts_with("Jarvo stan · czwartek 2026-07-02 00:30 CEST "),
+                "{tekst}"
+            );
+            return;
+        }
+        // strefa jest w zmiennej procesu, więc próba idzie w osobnym
+        let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAZWA, "--nocapture"])
+            .env("JARVO_PROBA_RAPORTU", "1")
+            .env("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")
+            .output()
+            .unwrap();
+        assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
     }
 
     #[test]
