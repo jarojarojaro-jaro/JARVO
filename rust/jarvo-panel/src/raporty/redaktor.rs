@@ -57,6 +57,8 @@ pub(super) struct Wejscie {
     tlo: Tlo,
     /// Wpisy, z których pochodzą zdania i pytania otwartych spraw: sędzia sprawdza stare karty razem z nowymi.
     dawne: Vec<Wpis>,
+    /// Karty ze spraw, których agent nie skończył: zdejmuje je wynik albo termin, a nie sędzia zdaniem „agent zrobi to sam”.
+    z_polecen: HashSet<i64>,
 }
 
 fn sprawy(db: &Connection, od: f64) -> Result<Vec<(Sprawa, f64)>, BladArchiwum> {
@@ -144,19 +146,6 @@ fn jego_slowa(tekst: &str) -> String {
     jarvo_wiedza::doslownie::bez_bloku(&tekst).trim().to_owned()
 }
 
-/// Co agenci dostali do zrobienia zamiast pytać właściciela, najnowsze pierwsze.
-fn zlecone(db: &Connection, od: f64, stan: impl Fn(&str) -> Value) -> Result<Value, BladArchiwum> {
-    let mut stmt =
-        db.prepare("SELECT profil, pytanie, at, klucz FROM zlecenia WHERE wyslane >= ? AND pytanie NOT LIKE 'Fakty o właścicielu%' ORDER BY id DESC LIMIT 12")?;
-    let wiersze: Vec<(String, String, f64, String)> = stmt
-        .query_map([od], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-        .collect::<Result<_, _>>()?;
-    Ok(wiersze
-        .into_iter()
-        .map(|(profil, pytanie, at, klucz)| json!({"profil": profil, "pytanie": pytanie, "at": at, "praca": stan(&klucz)}))
-        .collect())
-}
-
 type Pytaj<'a> = &'a mut dyn FnMut(&str, &str) -> Result<String, String>;
 
 /// Karty z nowych wpisów, po sprawdzeniu przez kod i najwyżej dwóch poprawkach modelu.
@@ -233,6 +222,7 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
         .sprawy
         .iter()
         .filter(|s| matches!(red::miejsce(s, teraz), Miejsce::Wierzch | Miejsce::Dawno))
+        .filter(|s| !w.z_polecen.contains(&s.id))
         .filter(|s| !zamkniete.contains(&s.id) && !nowe.iter().any(|(id, _)| *id == Some(s.id)))
         .filter_map(|s| Some((s.id, red::aktualna(&s.karta, teraz)?)))
         .collect();
@@ -634,6 +624,10 @@ impl Archiwum {
                 })
                 .collect()
         };
+        let z_polecen = tx
+            .prepare("SELECT sprawa FROM pytania_kart WHERE wpis IN (SELECT klucz FROM zlecenia)")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         // jeden raport „PIENIĄDZE: tryb PAPIER” na dobę, a alarmy tego samego agenta w ciągu dnia już tego nie mówią
         let na_papierze: Vec<String> = tx
             .prepare("SELECT profil, tekst FROM raporty WHERE ts BETWEEN ? AND ? AND profil <> 'jarvo' AND tekst LIKE '%papier%'")?
@@ -671,6 +665,7 @@ impl Archiwum {
             wyciszone,
             tlo,
             dawne,
+            z_polecen,
         }))
     }
 
@@ -983,7 +978,7 @@ impl Archiwum {
             }
             wynik[nazwa] = Value::Array(lista.into_iter().map(&mut widok).collect::<Result<_, _>>()?);
         }
-        wynik["zlecone"] = zlecone(db, teraz - 2.0 * DZIEN_S, |klucz| self.stan_pracy(klucz))?;
+        wynik["zlecone"] = self.zlecone_na_liste(db, teraz)?;
         wynik["ulozone_at"] = json!(ulozone_at(db)?);
         let (razem, powtorki): (i64, i64) = db.query_row(
             "SELECT COUNT(*), COALESCE(SUM(l.los = 'powtorka'), 0) FROM raporty r LEFT JOIN losy l ON l.raport_id = r.id \
@@ -1247,8 +1242,11 @@ impl Archiwum {
             .collect::<Result<_, _>>()?;
         let mut wynik: Vec<Polecenie> = Vec::new();
         for (id, profil, pytanie, zasada, klucz) in wiersze {
-            let linia = format!("\n- Pytanie: „{pytanie}”\n  {zasada}");
-            match wynik.iter_mut().find(|p| p.agent == profil) {
+            let agenta = wynik.iter_mut().find(|p| p.agent == profil);
+            // po tym numerze panel czyta linię „WYNIK n: …”
+            let nr = agenta.as_ref().map_or(1, |p| p.zlecenia.len() + 1);
+            let linia = format!("\n{nr}. Pytanie: „{pytanie}”\n   {zasada}");
+            match agenta {
                 Some(p) => {
                     p.zlecenia.push(id);
                     p.tekst.push_str(&linia);
@@ -1268,7 +1266,13 @@ impl Archiwum {
                 "[Aktualizacje, nie właściciel] W raporcie zapytałeś właściciela o rzeczy, które według jego zasad \
                  rozstrzygasz sam:\n{tekst}\n\nNie czekaj na niego: zdecyduj, zrób to albo odpuść, i w następnym raporcie \
                  napisz wynik zamiast pytania. Jego nowsze decyzje są ważniejsze od tej wiadomości. Zapytaj go tylko \
-                 przy płatności, zakupie, danych o nim albo czymś, czego nie da się cofnąć."
+                 przy płatności, zakupie, danych o nim albo czymś, czego nie da się cofnąć.\n\nNa samym końcu odpowiedzi \
+                 dopisz po jednej linii na każde pytanie, dokładnie w jednym z tych kształtów:\n\
+                 WYNIK 1: zrobione\nWYNIK 1: odpuszczone\nWYNIK 1: w toku | co zostało | RRRR-MM-DD GG:MM\n\
+                 WYNIK 1: nie udało się | co i dlaczego | RRRR-MM-DD GG:MM\n\
+                 WYNIK 1: czeka na właściciela | jaki jeden krok jest jego | RRRR-MM-DD GG:MM\n\
+                 Data to termin sprawy w czasie właściciela; bez terminu ją pomiń. Zrobione jest tylko to, co naprawdę \
+                 zamknąłeś: niewysłany formularz to „nie udało się”, a nie „zrobione”."
             );
         }
         Ok(wynik)
@@ -1602,6 +1606,14 @@ pub(super) fn petla(
             if let Err(e) = archiwum.zapisz_prace() {
                 log_hq!("jarvo-hq: wyniki prac niezapisane: {e}");
             }
+            match archiwum.karty_z_wynikow() {
+                Ok(true) => {
+                    nowa_lista = true;
+                    gotowe();
+                }
+                Ok(false) => {}
+                Err(e) => log_hq!("jarvo-hq: karty z niedokończonych spraw: {e}"),
+            }
         }
         if glowny.pora(teraz) {
             match archiwum.uloz_glowny(&mut zapytaj_model) {
@@ -1715,7 +1727,7 @@ mod testy {
             l
         }
 
-        fn grupa(&self, nazwa: &str) -> Vec<Value> {
+        pub(super) fn grupa(&self, nazwa: &str) -> Vec<Value> {
             self.lista()[nazwa].as_array().unwrap().clone()
         }
 
@@ -2437,7 +2449,10 @@ mod testy {
         );
         let tekst = &polecenie.tekst;
         assert!(
-            tekst.contains("Zapisujemy się bez pytania") && tekst.starts_with("[Aktualizacje"),
+            tekst.contains("Zapisujemy się bez pytania")
+                && tekst.starts_with("[Aktualizacje")
+                && tekst.contains("1. Pytanie: „Czy zapisać nas na Sarvam?”")
+                && tekst.contains("WYNIK 1: nie udało się |"),
             "{tekst}"
         );
         p.a.wyslane(&polecenie).unwrap();
