@@ -167,6 +167,14 @@ pub fn rozstrzyga(zlecenie: &str, agent: &str, pytanie: &str) -> bool {
         && wspolne >= TO_SAMO * slowa.len() as f64
 }
 
+/// Zdanie redaktora powtarza treść tego pytania: mówi o tym samym agencie i tymi samymi słowami.
+pub fn zdanie_o_pytaniu(zdanie: &str, pytanie: &str) -> bool {
+    let (w_zdaniu, w_pytaniu) = (agenci(zdanie), agenci(pytanie));
+    !w_zdaniu.is_empty()
+        && w_zdaniu.iter().all(|n| w_pytaniu.iter().any(|p| ta_sama_nazwa(n, p)))
+        && rdzenie(zdanie).intersection(&rdzenie(pytanie)).count() >= 4
+}
+
 /// Które pytanie z karty (`pytania`, potem `dawne`) to to samo pytanie co `pytanie` z raportu. Karta bez pytań o tej
 /// samej sprawie daje `Some(None)`.
 pub fn na_karcie(k: &Karta, pytanie: &str) -> Option<Option<usize>> {
@@ -389,6 +397,22 @@ mod testy {
             ..Karta::default()
         };
         assert_eq!(na_karcie(&karta, epoch), Some(Some(0)));
+    }
+
+    #[test]
+    fn zdanie_mowi_o_pytaniu_swojego_agenta() {
+        let pytanie = |kto: &str| {
+            format!(
+                "Brand kit {kto}a: zatwierdzić jako wiążący? Rekomenduję tak, bo bez zatwierdzenia {kto} traktuje kit jako szkic."
+            )
+        };
+        let zdanie = "Bez Twojego zatwierdzenia Trader traktuje swój wygląd marki jako szkic.";
+        assert!(zdanie_o_pytaniu(zdanie, &pytanie("Trader")));
+        assert!(!zdanie_o_pytaniu(zdanie, &pytanie("Translator")));
+        assert!(!zdanie_o_pytaniu(
+            "Trader i Translator mają gotowe zestawy marki.",
+            &pytanie("Trader")
+        ));
     }
 
     #[test]

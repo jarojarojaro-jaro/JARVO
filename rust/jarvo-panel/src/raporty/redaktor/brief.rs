@@ -598,6 +598,20 @@ impl Archiwum {
             e["raporty"] = Value::Array(pelne);
         }
         if let Some(mut r) = glowny {
+            // zdanie o pytaniu, które agent już rozstrzygnął, mówiłoby, że ono dalej czeka
+            let zamkniete: Vec<&str> = r["pytania"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|p| p["stan"] == "agent")
+                .filter_map(|p| p["calosc"].as_str())
+                .collect();
+            if let Some(zdania) = b.glowny["zdania"].as_array_mut() {
+                zdania.retain(|z| {
+                    let z = z["pl"].as_str().unwrap_or_default();
+                    !zamkniete.iter().any(|p| red::zdanie_o_pytaniu(z, p))
+                });
+            }
             (b.glowny["tekst"], b.glowny["pytania"]) = (r["tekst"].take(), r["pytania"].take());
         }
         let odpowiedzi: Vec<(i64, String, String, f64, Option<String>)> = db

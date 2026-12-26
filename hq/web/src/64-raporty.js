@@ -854,8 +854,8 @@ function Historia({ trasa }) {
     try {
       const { od, przed } = granicyDnia(dzien);
       // brief i wpisy razem, żeby strona dnia nie skakała
-      const [d, brief] = await Promise.all([api.raporty.lista({ od, przed, rodzaj: rodzaj || undefined, limit: DZIEN_MAKS }), rodzaj ? null : api.aktualizacje.briefDnia(dzien)]);
-      const nowy = { raporty: d.raporty || [], brief, poprzedni: d.poprzedni || null, nastepny: d.nastepny || null, laduje: false, blad: null, dzien };
+      const [d, brief] = await Promise.all([api.raporty.lista({ od, przed, rodzaj: rodzaj || undefined, limit: DZIEN_MAKS }), api.aktualizacje.briefDnia(dzien)]);
+      const nowy = { raporty: czekajacePytania(d.raporty || [], brief), brief: rodzaj ? null : brief, poprzedni: d.poprzedni || null, nastepny: d.nastepny || null, laduje: false, blad: null, dzien };
       RAP_PAMIEC.dzien.set(klucz, nowy);
       if (!zywy.current) return;
       setSt(nowy);

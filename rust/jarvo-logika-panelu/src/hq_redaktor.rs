@@ -17,7 +17,7 @@ use serde_json::Value;
 mod pytania;
 mod rezygnacja;
 
-pub use pytania::{karta_z_pytania, na_karcie, popraw_jednostki, prosi, rozstrzyga, termin_pytania};
+pub use pytania::{karta_z_pytania, na_karcie, popraw_jednostki, prosi, rozstrzyga, termin_pytania, zdanie_o_pytaniu};
 
 pub use rezygnacja::cos_odpuszcza;
 use rezygnacja::odpuszcza;

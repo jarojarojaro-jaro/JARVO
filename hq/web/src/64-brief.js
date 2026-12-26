@@ -80,6 +80,13 @@ function losPytania(b, d, p) {
   const o = b.odpowiedzi.find((y) => y.sprawa === p.sprawa && y.pytanie.pl === pl) || (p.odp ? { odp: p.odp, at: p.at } : null);
   return o ? { los: "odp", odp: o.odp, at: o.at, praca: o.praca } : { los: b.koniec ? "bez_odpowiedzi" : "nieaktualne" };
 }
+// wpis w Historii liczy przy sobie tylko pytania, które dalej czekają: rozstrzygnięte mają wynik w „Brief dnia”
+function czekajacePytania(raporty, b) {
+  if (!b) return raporty;
+  const czeka = (p) => p.stan === "karta" && !p.odp && !b.odpowiedzi.some((o) => o.sprawa === p.sprawa && o.pytanie.pl === (p.pytanie || {}).pl);
+  const ile = new Map([...b.ekrany, ...b.cisi].flatMap((e) => e.raporty).concat({ id: b.glowny.wpis, pytania: b.glowny.pytania || [] }).map((r) => [r.id, r.pytania.filter(czeka).length]));
+  return raporty.map((r) => (r.stan !== "decyzja" || !ile.has(r.id) ? r : { ...r, decyzje: ile.get(r.id), stan: ile.get(r.id) ? "decyzja" : "info" }));
+}
 // „Zasada właściciela: „2026-12-01 · [hacker] Zapisujemy się…”” bez daty i adresata, jak ją powiedział
 const slowaZasady = (z) => (/^[^„]*„(?:\d{4}-\d\d-\d\d\s*·\s*)?(?:\[[^\]]*\]\s*)?([\s\S]*)”$/.exec(z || "") || [null, z || ""])[1];
 const jezykTekstu = (t) => (/[ąćęłńóśźż]/i.test(t) ? "pl" : /\b(?:the|and|is|of|to)\b/i.test(t) ? "en" : null);
