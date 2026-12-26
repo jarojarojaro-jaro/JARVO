@@ -213,7 +213,8 @@ Object.assign(api, {
     wpisy: (id) => zadanie("GET", `/aktualizacje/${id}/wpisy`),
     // {akcja: odpowiedz | odloz | zalatwione | przywroc | wycisz, …}; z `wiadomosc` {watek, tekst} idzie też do agenta
     zmien: (id, zmiana) => zadanie("POST", `/aktualizacje/${id}`, zmiana, { ponawiaj: true, przezZamkniecie: true }),
-    brief: (gdzie) => zadanie("POST", "/aktualizacje/brief", gdzie),            // {krok, koniec}
+    brief: (gdzie) => zadanie("POST", "/aktualizacje/brief", gdzie),            // {dzien, krok, koniec}
+    briefDnia: (dzien) => zadanie("GET", `/aktualizacje/brief/${dzien}`),       // brief z archiwum albo null
     obejrzane: () => zadanie("POST", "/aktualizacje/obejrzane", {}),
   },
   raporty: {

@@ -1,6 +1,11 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Każdy poranny brief zapisuje się od razu i czeka, aż go przejdziesz; starsze nieprzejrzane stoją na liście z datami.
+- Historia ma archiwum briefów: kalendarz oznacza dni z briefem, a strona dnia zaczyna się od „Brief dnia” z Twoimi odpowiedziami i tym, co agenci zrobili potem.
+- W briefie przeczytasz cały raport każdego agenta i pełny brief Jarva bez wychodzenia z ekranu.
+- W briefie wiadomości bez pytania nie trzeba odklikiwać: przejście dalej znaczy „przeczytane”.
+- Lista, brief i Historia w Aktualizacjach stoją na środku i nie przesuwają się przy przełączaniu, a przyciski mają co najmniej 44 px.
 - Poranny brief z Jarvem i gazetą nie znika o północy: nieprzejrzany czeka w Aktualizacjach do rana, aż ułoży się nowy.
 - Lista Aktualizacji na szerokim ekranie stoi na środku z marginesem, a nie przy lewej krawędzi.
 - Aktualizacje nie pokazują już końców prac pomocników Operatora i Kernela („audyt gotowy”, „poprawki gotowe”): zostają raporty rutyn, pytania agentów i skończone zadania floty.

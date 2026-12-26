@@ -15,7 +15,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "64-raporty.js", "64-brief.js", "65-os-floty.js", "65-os-teraz.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
+const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -1119,6 +1119,7 @@ test("Aktualizacje: trasa listy i Historii, dni kalendarza, kolory rodzajów, cy
   eq(Trasa.parsuj("#/aktualizacje/historia/2026-11-18/jarvo-patrol"), { widok: "aktualizacje", historia: true, dzien: "2026-11-18", rodzaj: "jarvo-patrol" });
   eq(Trasa.parsuj("#/aktualizacje/jarvo-patrol"), { widok: "aktualizacje", rodzaj: "jarvo-patrol" });
   eq(Trasa.parsuj("#/aktualizacje/2026-11-18"), { widok: "aktualizacje", dzien: "2026-11-18" });
+  eq(Trasa.parsuj("#/aktualizacje/2026-11-18/brief"), { widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "brief" });
   eq(Trasa.parsuj("#/aktualizacje/2026-11-18/jarvo-patrol"), { widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol" });
   eq(Trasa.parsuj("#/aktualizacje/2026-13-40"), { widok: "aktualizacje", rodzaj: "2026-13-40" });
   eq(Trasa.parsuj("#/aktualizacje/..%2Fx"), { widok: "aktualizacje" });
@@ -1294,6 +1295,39 @@ test("Aktualizacje: zdanie na górze listy, kiedy i do kiedy, wiadomość do age
   // nazwy: wyłącznie nazwy agentów wersalikami, u Jarva PORANNY BRIEF
   eq([M.nazwaRaportu("jarvo-stevejobs", "stevejobs-raport"), M.nazwaRaportu("jarvo", "jarvo-daily-brief"), M.nazwaRaportu("jarvo", "jarvo-patrol")],
     ["STEVEJOBS", "PORANNY BRIEF", "JARVO"]);
+});
+
+test("Brief: na nieprzejrzanym działają karty z listy, przejrzany ma treść i odpowiedzi z tamtego dnia", () => {
+  T.wymus = "pl";
+  const teraz = Date.now() / 1000, p = (pl, x) => ({ pl, en: pl, ...x });
+  const m = { id: 7, rodzaj: "decyzja", pytania: [p("Zapłacić?", { po_tak: { pl: "Web zapłaci.", en: "Web pays." } }), p("Miasto?", { dane: true }), p("Telefon?", { dane: true })] };
+  const k = { ...m, tytul: { pl: "Nowszy" }, pytania: [...m.pytania.slice(0, 1), p("Po terminie?", { termin: teraz - 60 })] };
+  const b = { koniec: null, ekrany: [{ profil: "jarvo-web", karty: [m, { id: 8, rodzaj: "gotowe", pytania: [] }], niepewne: [], raporty: [] }], glowny: null,
+    odpowiedzi: [{ sprawa: 7, pytanie: p("Miasto?"), odp: "Gdynia", at: 100, praca: { stan: "gotowe" } }, { sprawa: 7, pytanie: p("Telefon?"), odp: "Gdynia", at: 100, praca: null }, { sprawa: 9, pytanie: p("Zapłacić?"), odp: "nie", at: 5 }] };
+  const d = { wierzch: [k], dawno: [], w_toku: [], zalatwione: [{ id: 8 }] };
+  const [ekran, glowny] = M.ekranyBriefu(b, d);
+  assert.strictEqual(ekran.karty[0].k, k);
+  assert.strictEqual(ekran.karty[1].k, undefined, "załatwiona pokazuje treść z briefu");
+  assert.strictEqual(glowny.glowny, true);
+  const skrot = (l) => l.map((x) => [x.pytania.map((y) => y.pl).join("+"), x.odp, x.at, x.czeka]);
+  eq(skrot(M.pytaniaKarty(b, ekran.karty[0])), [["Zapłacić?", null, null, true]]);        // pytanie po terminie zeszło z listy
+  assert.strictEqual(M.zdanieBriefu(b, d), "1 agent, 1 pytanie, ok. 1 minuta.");
+  // przejrzany: karta z listy nie ma już wpływu, dwie odpowiedzi z jednej wiadomości stoją razem, cudza sprawa się nie miesza
+  const byl = { ...b, koniec: teraz }, [stary] = M.ekranyBriefu(byl, d);
+  assert.strictEqual(stary.karty[0].k, undefined);
+  const pytania = M.pytaniaKarty(byl, stary.karty[0]);
+  eq(skrot(pytania), [["Zapłacić?", null, null, false], ["Miasto?+Telefon?", "Gdynia", 100, false]]);
+  assert.strictEqual(pytania[1].praca.stan, "gotowe");
+  assert.strictEqual(M.zdanieBriefu(byl, d), "1 agent, bez pytań, ok. 1 minuta.");
+  eq([M.potemBriefu({ pytania: [m.pytania[0]], odp: "tak" }), M.potemBriefu({ pytania: [m.pytania[0]], odp: "nie" })], ["Web zapłaci.", null]);
+  eq([{ stan: "gotowe", od: 5 }, { stan: "pracuje", od: teraz - 60 }, { stan: "pracuje", od: 5 }, { stan: "czeka" }, null].map(M.znanaPraca), [true, true, false, false, false]);
+  const raport = "SEDNO: Dwie oferty.\n\n• pierwsza\n•druga";
+  eq([M.doCzytania(raport, true), M.doCzytania(raport, false)], ["- pierwsza\n- druga", "Dwie oferty.\n\n- pierwsza\n- druga"]);
+  assert.strictEqual(M.dzienKrotko("2026-12-05"), "5.12");
+  T.wymus = "en";
+  assert.strictEqual(M.dzienKrotko("2026-12-05"), "5 Dec");
+  assert.strictEqual(M.zdanieBriefu(b, d), "1 agent, 1 question, about 1 minute.");
+  T.wymus = null;
 });
 
 // ------------------------------------------------------------------------------------------------ oś floty

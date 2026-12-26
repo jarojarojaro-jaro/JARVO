@@ -7,6 +7,7 @@
 //   #/aktualizacje         Aktualizacje: lista spraw (pakiet „raporty”)
 //   #/aktualizacje/historia[/<dzień RRRR-MM-DD>][/<rodzaj>]   wszystkie wpisy dnia z kalendarzem (domyślnie najnowszy
 //                          dzień), filtr = agent albo jarvo-daily-brief; adres z dniem albo rodzajem działa też bez „historia”
+//   #/aktualizacje/<dzień>/brief   poranny brief z tego dnia jako ekrany
 //   #/os[/<dzień RRRR-MM-DD>][?q=<fraza>]  Oś floty: zadania floty z dnia (domyślnie dziś), z q szukanie we wszystkich
 //                          dniach; pakiet „osfloty”
 //   #/ustawienia[/<sekcja>[/<pod>]]   strona Ustawień      …?n=<narzędzie>&p=<ścieżka>   narzędzie na pełny ekran
