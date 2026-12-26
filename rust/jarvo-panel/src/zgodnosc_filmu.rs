@@ -58,7 +58,10 @@ prev=; for a; do [ "$prev" = -o ] && echo lektor > "$a"; prev=$a; done
 
 /// Katalog programów i narzędzi floty o nazwie spoza UTF-8; pusty poza grupą `sciezki`.
 fn spoza_utf8() -> &'static OsStr {
-    std::os::unix::ffi::OsStrExt::from_bytes(b"narzedzia\xff")
+    #[cfg(unix)]
+    return std::os::unix::ffi::OsStrExt::from_bytes(b"narzedzia\xff");
+    #[cfg(not(unix))]
+    OsStr::new("narzedzia")
 }
 
 fn skrot(t: &[u8]) -> String {
@@ -86,6 +89,7 @@ fn po_nazwie(kat: &Path) -> Vec<PathBuf> {
 
 fn program(p: &Path, tresc: &str) {
     plik(p, tresc);
+    #[cfg(unix)]
     std::fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
 }
 
@@ -789,6 +793,7 @@ fn nle(p: &Proba, film: &str, format: &str, projekt: &Value) -> String {
 // ------------------------------------------------------------------------------------------------- grupy
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn projekty() {
     grupa("projekty", |p| {
         let mowa: Vec<Value> =
@@ -836,6 +841,7 @@ fn projekty() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn kolor() {
     grupa("kolor", |p| {
         let mut r = Los(0x1234_5678_9abc);
@@ -862,6 +868,7 @@ fn kolor() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn mowa() {
     grupa("mowa", |p| {
         let mut r = Los(0xabc_def1_2345);
@@ -895,6 +902,7 @@ fn mowa() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn dzwiek() {
     grupa("dzwiek", |p| {
         let film = p.f("a.mp4");
@@ -1001,6 +1009,7 @@ fn dzwiek() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn looki() {
     grupa("looki", |p| {
         let src = p.f("a.mp4");
@@ -1074,6 +1083,7 @@ fn looki() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn nauka() {
     grupa("nauka", |p| {
         let kat = p.dom.join("jarvo/state/edytor/looki");
@@ -1095,6 +1105,7 @@ fn nauka() {
         };
         p.wynik("zwykła", zwykla + &p.pliki(&kat));
         std::fs::create_dir(kat.join("katalog.json")).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink("/nie/ma/tego", kat.join("zerwane.json")).unwrap();
         let t = naucz(p);
         p.wynik("wpisy niebędące plikami", t);
@@ -1130,6 +1141,7 @@ fn szukaj(kat: &Path, nazwa: &str) -> Option<PathBuf> {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn ksztalty() {
     grupa("ksztalty", |p| {
         let film = p.f("a.mp4");
@@ -1192,6 +1204,7 @@ fn ksztalty() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn mowa_obok() {
     grupa("mowa_obok", |p| {
         let film = p.f("a.mp4");
@@ -1224,6 +1237,7 @@ fn mowa_obok() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn sciezki() {
     grupa("sciezki", |p| {
         let kat = p.dom.join(spoza_utf8());
@@ -1254,6 +1268,7 @@ fn sciezki() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn chwile() {
     grupa("chwile", |p| {
         // Napisy z chwilami, których nie da się zamienić na klatki.
@@ -1304,6 +1319,7 @@ fn chwile() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn sonda() {
     grupa("sonda", |p| {
         let film = p.f("a.mp4");
@@ -1349,6 +1365,7 @@ fn sonda() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn tresc() {
     grupa("tresc", |p| {
         let film = p.f("a.mp4");
@@ -1376,6 +1393,7 @@ fn tresc() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "atrapy programów i ścieżki wzorców są linuksowe")]
 fn recenzja() {
     grupa("recenzja", |p| {
         let film = p.f("a.mp4");
