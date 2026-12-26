@@ -25,16 +25,6 @@ impl BladProby {
         }
     }
 
-    pub(crate) fn z_danymi(mut self, dane: Value) -> Self {
-        self.dane = dane;
-        self
-    }
-
-    pub(crate) fn z_kodem(mut self, kod: &str) -> Self {
-        self.kod = Some(kod.to_owned());
-        self
-    }
-
     pub(crate) fn z_bladu(b: &crate::sterownik::Blad) -> Self {
         Self {
             rodzaj: "BladSterownika".to_owned(),

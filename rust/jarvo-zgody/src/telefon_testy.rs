@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
-use jarvo_zgody::{KontekstZwrotny, urzadzenia, ustaw_zwrotny};
+use crate::{KontekstZwrotny, urzadzenia, ustaw_zwrotny};
 use serde_json::{Value, json};
 
 static LICZNIK: AtomicU32 = AtomicU32::new(0);

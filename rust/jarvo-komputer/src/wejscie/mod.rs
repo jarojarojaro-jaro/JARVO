@@ -119,9 +119,12 @@ pub(crate) const WEWNETRZNE: &str = "jarvo-wejscie:";
 pub(crate) const CZAS_MIGAWKI: f64 = 30.0;
 pub(crate) const GRUPA: &str = "notifications/jarvo/grupa";
 pub(crate) const MAKS_PRZODKOWIE: usize = 200;
+#[cfg(feature = "proby")]
 pub(crate) const ZAJETE_S: f64 = 120.0;
 pub(crate) const KOLEJKA_S: f64 = 30.0;
+#[cfg(feature = "proby")]
 pub(crate) const MAKS_KOLEJKA: usize = 16;
+#[cfg(feature = "proby")]
 pub(crate) const MAKS_STRACONYCH: usize = 64;
 pub(crate) const MAKS_POWOD: usize = 300;
 

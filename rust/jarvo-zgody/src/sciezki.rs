@@ -1,7 +1,9 @@
 //! Ścieżki zgód: realpath, klucze porównań, miejsca decyzji i werdykt jednej ścieżki.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 599-871.
 
-pub(crate) use crate::powloka::{HERMES_CZEKA, KOD_FLOTY, KOD_FLOTY_PROFILU, MACOS, NAZWA_KONFIGU, WINDOWS, ZLECENIE_FLOTY};
+pub(crate) use crate::powloka::{
+    HERMES_CZEKA, KOD_FLOTY, KOD_FLOTY_PROFILU, MACOS, NAZWA_KONFIGU, WINDOWS, ZLECENIE_FLOTY,
+};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -35,21 +37,9 @@ pub(crate) const ROBOCZE_PROFILU: [&str; 7] = [
     "audio_cache",
     "image_cache",
 ];
-pub(crate) const URZADZENIA_PUSTE: [&str; 6] = [
-    "/dev/null",
-    "/dev/stdout",
-    "/dev/stderr",
-    "/dev/tty",
-    "/dev/fd/1",
-    "/dev/fd/2",
-];
 
 fn zawiera(lista: &[&str], s: &str) -> bool {
     lista.contains(&s)
-}
-
-pub(crate) fn urzadzenie_puste(s: &str) -> bool {
-    zawiera(&URZADZENIA_PUSTE, s)
 }
 
 /// Git Bash `/c/Users/x`, `/cygdrive/c/...`, `/mnt/c/...` na `C:\Users\x` (tylko Windows; jak local.py:117-125).

@@ -24,7 +24,8 @@ pub(crate) const MACOS: bool = cfg!(target_os = "macos");
 pub(crate) const LINUX: bool = cfg!(target_os = "linux");
 pub(crate) const EKRAN: (f64, f64) = (1440.0, 900.0);
 pub(crate) const ZMIENNA_PROBY: &str = "JARVO_KOMPUTER_CHROME_PROBA";
-pub(crate) const MYSZ_W_TLE: &str = "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
+pub(crate) const MYSZ_W_TLE: &str =
+    "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
 
 pub(crate) static WYKONYWALNE: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     "exe msi msix msixbundle appx appxbundle bat cmd com scr pif cpl vbs vbe js jse wsf wsh wsc ps1 psm1 psd1 ps1xml \
@@ -312,7 +313,10 @@ pub(crate) fn gpu_linux() -> bool {
 
 /// Polecenie przed programem przeglądarki, które zamyka ją we własnej jednostce systemd z limitem CPU; pusta lista
 /// poza Linuksem, bez `systemd-run` albo bez menedżera użytkownika (przeglądarka startuje wtedy jak dotąd).
-pub(crate) fn limit_cpu(otoczenie: Option<&dyn Otoczenie>, znajdz: Option<&dyn Fn(&str) -> Option<String>>) -> Vec<String> {
+pub(crate) fn limit_cpu(
+    otoczenie: Option<&dyn Otoczenie>,
+    znajdz: Option<&dyn Fn(&str) -> Option<String>>,
+) -> Vec<String> {
     if !LINUX {
         return Vec::new();
     }

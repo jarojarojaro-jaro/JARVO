@@ -24,12 +24,15 @@ impl DostepnoscNatywna {
 struct StanEkranu {
     dzialania: VecDeque<f64>,
     zajete: Option<(KluczEkranu, f64, String)>,
+    #[cfg(feature = "proby")]
     ostatni: Option<KluczEkranu>,
+    #[cfg(feature = "proby")]
     stracili: IndexMap<KluczEkranu, String>,
     kolejka: IndexMap<KluczEkranu, f64>,
 }
 
 #[derive(Debug, Clone)]
+#[cfg(feature = "proby")]
 pub(crate) enum WynikZajecia {
     Zajete {
         przez: String,
@@ -47,19 +50,27 @@ pub(crate) struct EkranNatywny {
     plik_pauzy: PathBuf,
     pauza: Mutex<Option<Map<String, Value>>>,
     stan_sesji: Mutex<StanEkranu>,
+    #[cfg(feature = "proby")]
     zajete_s: f64,
     limit_dzialan: usize,
 }
 
 impl EkranNatywny {
     pub(crate) fn nowy(sterownik: Arc<Mutex<Option<Arc<dyn SterownikWejscia>>>>, plik_pauzy: PathBuf) -> Self {
-        Self::nowy_z_ustawieniami(sterownik, plik_pauzy, ZAJETE_S, LIMIT_DZIALAN, true)
+        Self::nowy_z_ustawieniami(
+            sterownik,
+            plik_pauzy,
+            #[cfg(feature = "proby")]
+            ZAJETE_S,
+            LIMIT_DZIALAN,
+            true,
+        )
     }
 
     pub(crate) fn nowy_z_ustawieniami(
         sterownik: Arc<Mutex<Option<Arc<dyn SterownikWejscia>>>>,
         plik_pauzy: PathBuf,
-        zajete_s: f64,
+        #[cfg(feature = "proby")] zajete_s: f64,
         limit_dzialan: usize,
         czytaj_pauze: bool,
     ) -> Self {
@@ -69,6 +80,7 @@ impl EkranNatywny {
             plik_pauzy,
             pauza: Mutex::new(pauza),
             stan_sesji: Mutex::new(StanEkranu::default()),
+            #[cfg(feature = "proby")]
             zajete_s,
             limit_dzialan,
         }
@@ -240,6 +252,7 @@ impl EkranNatywny {
     }
 
     /// Sesja patrzy na stronę albo ją zmienia. `None`: wolno, ekran jest odtąd jej.
+    #[cfg(feature = "proby")]
     pub(crate) fn zajmij(&self, klucz: &KluczEkranu, opis: &str, widok: bool) -> Option<WynikZajecia> {
         let teraz = czas();
         let pauza = self.wstrzymane();
@@ -316,6 +329,7 @@ impl EkranNatywny {
     }
 
     /// Wynik `zajmij` jako słownik JSON dla próby starego wejścia (te same pola co w Pythonie).
+    #[cfg(feature = "proby")]
     pub(crate) fn zajmij_wynik(&self, klucz: &KluczEkranu, opis: &str, widok: bool) -> Option<Value> {
         match self.zajmij(klucz, opis, widok) {
             None => None,

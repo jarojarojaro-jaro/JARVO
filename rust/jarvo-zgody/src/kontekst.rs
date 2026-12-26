@@ -1,7 +1,7 @@
 //! Kontekst zgód: zmienne startu, łącznik z Hermesem (cienki styk Pythona), tryby i maskowanie.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 282-598 oraz 4867-4975, plus `here` i `redaguj`.
 
-pub(crate) use crate::powloka::{DOMYSLNY_TRYB, NAZWA, OPISY_TRYBOW, SMART_LIMIT_S, TRYBY, ZMIENNA_FOLDERU, ZMIENNA_TRYBU};
+pub(crate) use crate::powloka::{DOMYSLNY_TRYB, NAZWA, OPISY_TRYBOW, TRYBY, ZMIENNA_FOLDERU, ZMIENNA_TRYBU};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io;
@@ -19,11 +19,6 @@ use jarvo_fundament::system;
 pub(crate) use crate::wywolaj;
 
 // ------------------------------------------------------------------------------------------------ stałe
-
-pub(crate) const NIECZYTELNE_HERMESA: [&str; 2] = [
-    "command parser limit exceeded",
-    "command parser limit or malformed executable payload",
-];
 
 // ------------------------------------------------------------------------------------------------ stan
 

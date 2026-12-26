@@ -551,7 +551,7 @@ def test_adb_ekranu_tylko_telefony_profilu(cialo):
 def test_sonda_ciala_bez_serwera_falsz(w):
     w.telefon_json(adresy={"third": "127.0.0.1:5555"}, wlaczony=True)
     assert w.hak("terminal", command="adb -s 127.0.0.1:5555 shell input tap 1 2") is None
-    # Bezpośrednie cialo_odpowiada("third") i cialo_odpowiada("nieznany") sprawdza rust/jarvo-zgody/tests/t.rs.
+    # Bezpośrednie cialo_odpowiada("third") i cialo_odpowiada("nieznany") sprawdza rust/jarvo-zgody/src/telefon_testy.rs.
 
 
 # ------------------------------------------------------------------- narzędzie pulpitu (wtyczka jarvo-pulpit)

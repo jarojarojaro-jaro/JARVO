@@ -85,7 +85,11 @@ pub(crate) fn pathlib(p: &[u8]) -> Vec<u8> {
 
 /// `os.path.expanduser` przy danym `$HOME` (`None`: zmiennej nie ma) i bazie użytkowników (`uzytkownik(None)` to
 /// bieżący, `uzytkownik(Some(nazwa))` to podany); bez wpisu w bazie ścieżka zostaje bez zmian.
-pub(crate) fn expanduser(p: &[u8], home: Option<&[u8]>, uzytkownik: impl Fn(Option<&[u8]>) -> Option<Vec<u8>>) -> Vec<u8> {
+pub(crate) fn expanduser(
+    p: &[u8],
+    home: Option<&[u8]>,
+    uzytkownik: impl Fn(Option<&[u8]>) -> Option<Vec<u8>>,
+) -> Vec<u8> {
     if p.first() != Some(&b'~') {
         return p.to_vec();
     }

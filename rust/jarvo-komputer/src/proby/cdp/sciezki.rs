@@ -70,7 +70,6 @@ pub(crate) fn ustaw_plik(link: &Path, cel: &Path) -> Result<(), BladProby> {
 }
 
 pub(crate) struct SciezkiTestowe {
-    pub(crate) katalog: PathBuf,
     pub(crate) sejf_kart: PathBuf,
     pub(crate) sejf_hasel: PathBuf,
     pub(crate) strona_testowa: PathBuf,
@@ -97,7 +96,6 @@ impl SciezkiTestowe {
         utworz_katalog(&puste_hasel)?;
         utworz_katalog(&puste_strona)?;
         let s = Self {
-            katalog: katalog.clone(),
             sejf_kart: katalog.join("sejf_kart"),
             sejf_hasel: katalog.join("sejf_hasel"),
             strona_testowa: katalog.join("strona_testowa"),

@@ -21,7 +21,6 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
 pub const TYTUL: &str = "Jarvo od A do Z";
-pub(crate) const ZNAKOW_NA_TOKEN: f64 = 3.5;
 const DNI: [&str; 8] = [
     "niedziela",
     "poniedziałek",
@@ -135,10 +134,6 @@ fn pole_tekst(m: &Map<String, Value>, klucz: &str) -> String {
 
 fn wartosc_prawdziwa(m: &Map<String, Value>, klucz: &str) -> Option<String> {
     m.get(klucz).filter(|v| prawdziwa(v)).map(tekst_pythona)
-}
-
-pub(crate) fn tokeny(tekst: &str) -> i64 {
-    (tekst.chars().count() as f64 / ZNAKOW_NA_TOKEN) as i64
 }
 
 /// `mapa.sekcje(tekst)`: sekcje `## ` w kolejności pliku: nazwa → treść (bez nagłówka).
@@ -1182,10 +1177,6 @@ mod testy {
             r,
             "### Kim jestem\n- rdzeń\n\n### Gdzie co jest\n- skarbiec `/x/knowledge`\n\n### Kiedy\n- codziennie 07:50: poranny (web)"
         );
-        assert_eq!(tokeny(""), 0);
-        assert_eq!(tokeny("abc"), 0);
-        assert_eq!(tokeny("abcd"), 1);
-        assert_eq!(tokeny("abcdefg"), 2);
     }
 
     #[test]

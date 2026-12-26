@@ -10,9 +10,7 @@ use crate::json::repr_float;
 use crate::json::tekst_pythona;
 use crate::json::typ_pythona;
 use crate::json::wartosc_cyfry;
-use crate::otoczenie::Otoczenie;
 use crate::proces;
-use crate::sciezka::nazwa_path;
 use crate::sciezka::rodzic_pathlib;
 use crate::sciezka::tekst_sciezki;
 use crate::sciezka::zlacz;
@@ -26,7 +24,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::ffi::OsStr;
-use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::Component;
@@ -154,12 +151,6 @@ pub fn katalog_kodu() -> PathBuf {
         return k.to_path_buf();
     }
     program.parent().map(Path::to_path_buf).unwrap_or_default()
-}
-
-pub(crate) fn env_do_os(env: &[(String, String)]) -> HashMap<String, OsString> {
-    env.iter()
-        .map(|(klucz, wartosc)| (klucz.clone(), OsString::from(wartosc.as_str())))
-        .collect()
 }
 
 /// Ustawienia pośrednika z otoczenia, jak `urllib.request.getproxies_environment`.
@@ -975,36 +966,6 @@ pub fn schema() -> Value {
 
 /// Najwyżej tyle linków w jednym wywołaniu.
 pub const MAX_LINKOW: usize = 5;
-
-/// `Path(p).with_suffix("")` z pathlib: usuwa ostatni sufiks (także samą kropkę na końcu nazwy).
-pub(crate) fn bez_rozszerzenia(p: &Path) -> PathBuf {
-    let p = system::pathlib(p.as_os_str());
-    let nazwa = nazwa_path(&p);
-    let bez_kropek = nazwa.trim_start_matches('.');
-    if let Some(i) = bez_kropek.rfind('.') {
-        let dlugosc_sufiksu = bez_kropek.len() - i;
-        let nowa = &nazwa[..nazwa.len() - dlugosc_sufiksu];
-        return zlacz(&rodzic_pathlib(&p), nowa);
-    }
-    p
-}
-
-/// `Path(hermes_home or os.environ.get("HERMES_HOME") or ".")` z `parent.parent` dla `profiles/<agent>`.
-pub(crate) fn korzen(hermes_home: Option<&Path>, env: &HashMap<String, OsString>) -> PathBuf {
-    let wybrany = match hermes_home {
-        Some(p) => system::pathlib(p.as_os_str()),
-        None => match env.zmienna("HERMES_HOME") {
-            Some(w) => system::pathlib(&w),
-            None => system::pathlib(Path::new(".").as_os_str()),
-        },
-    };
-    let rodzic = rodzic_pathlib(&wybrany);
-    if nazwa_path(&rodzic) == "profiles" {
-        rodzic_pathlib(&rodzic)
-    } else {
-        wybrany
-    }
-}
 
 /// Katalog linków w workspace Jarva: `<korzen>/jarvo/workspaces/jarvo/linki`.
 pub fn katalog_linkow(korzen: &Path) -> PathBuf {

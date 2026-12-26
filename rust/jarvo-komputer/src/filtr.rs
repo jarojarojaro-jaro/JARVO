@@ -629,7 +629,13 @@ pub(crate) fn cele_samotestu(port_panelu: u16) -> Vec<(String, u16, String)> {
 
 /// CONNECT host:port przez proxy na 127.0.0.1 albo, ze `sciezka`, zwykłe GET http://host:port<sciezka>; kod
 /// odpowiedzi proxy albo None (brak odpowiedzi).
-pub(crate) fn zapytaj_przez_proxy(port_proxy: u16, host: &str, port: u16, czas: f64, sciezka: Option<&str>) -> Option<i64> {
+pub(crate) fn zapytaj_przez_proxy(
+    port_proxy: u16,
+    host: &str,
+    port: u16,
+    czas: f64,
+    sciezka: Option<&str>,
+) -> Option<i64> {
     let adres = SocketAddr::from(([127u8, 0, 0, 1], port_proxy));
     let limit = limit_czasu(czas);
     let s = TcpStream::connect_timeout(&adres, limit).ok()?;

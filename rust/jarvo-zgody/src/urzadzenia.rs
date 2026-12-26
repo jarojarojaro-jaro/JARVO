@@ -3,7 +3,6 @@
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 3218-3576. Bez Pythona i PyO3.
 
 use crate::decyzje::tekst_pola;
-pub(crate) use crate::decyzje::{KARTA_W_TOKU, WERDYKTY_KART};
 use jarvo_fundament::wspolne::czas_unix;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -64,7 +63,7 @@ pub(crate) static ADB_AKCJA: LazyLock<Regex> = LazyLock::new(|| {
 pub(crate) static IP: LazyLock<FancyRegex> =
     LazyLock::new(|| FancyRegex::new(r"(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d.])").expect("wzór IP"));
 pub(crate) const MAPA_TTL: f64 = 60.0;
-pub const ZAJETY_S: f64 = 600.0;
+pub(crate) const ZAJETY_S: f64 = 600.0;
 pub(crate) const PO_TURZE_S: f64 = 60.0;
 
 #[derive(Clone, Debug, Default)]
@@ -373,7 +372,7 @@ fn zajmij_zasoby(zasoby: &[String], klucz: &str) -> Result<Option<Zajety>, Blad>
 }
 
 /// `None`: zasób jest zarezerwowany dla `klucz`; inaczej kto go trzyma i od ilu sekund. Błąd jak w `zajmij_zasoby`.
-pub fn zajmij_zasob(zasob: &str, klucz: &str) -> Result<Option<(String, i64)>, Blad> {
+pub(crate) fn zajmij_zasob(zasob: &str, klucz: &str) -> Result<Option<(String, i64)>, Blad> {
     let zajety = zajmij_zasoby(&[zasob.to_owned()], klucz)?;
     Ok(zajety.map(|z| (z.klucz, z.temu)))
 }
@@ -443,7 +442,7 @@ fn bez_rezerwacji(zasob: &str, blad: &Blad) -> Value {
     ))
 }
 
-pub fn telefon_wolny(tool_name: &str, args: &Value, task_id: &str, session_id: &str) -> Option<Value> {
+pub(crate) fn telefon_wolny(tool_name: &str, args: &Value, task_id: &str, session_id: &str) -> Option<Value> {
     let telefony = telefony_wywolania(tool_name, args);
     if telefony.is_empty() {
         return None;
@@ -464,7 +463,7 @@ pub fn telefon_wolny(tool_name: &str, args: &Value, task_id: &str, session_id: &
 
 pub(crate) const PULPIT_ODCZYT: [&str; 3] = ["zobacz", "okna", "czekaj"];
 
-pub fn jeden_pulpit(tool_name: &str, args: &Value, task_id: &str, session_id: &str) -> Option<Value> {
+pub(crate) fn jeden_pulpit(tool_name: &str, args: &Value, task_id: &str, session_id: &str) -> Option<Value> {
     if tool_name != "pulpit" {
         return None;
     }
@@ -521,7 +520,8 @@ pub fn jeden_pulpit(tool_name: &str, args: &Value, task_id: &str, session_id: &s
 // ------------------------------------------------------------------------------------------------ prywatne numery
 
 pub(crate) const PRYWATNE_NUMERY: [&str; 3] = ["jarvo", "konfig", "prywatne-numery.json"];
-pub(crate) static PROFILE_NUMERU: LazyLock<PathBuf> = LazyLock::new(|| crate::kontekst::here().join("prywatny-numer.json"));
+pub(crate) static PROFILE_NUMERU: LazyLock<PathBuf> =
+    LazyLock::new(|| crate::kontekst::here().join("prywatny-numer.json"));
 pub(crate) const NARZEDZIA_TEKSTU: [&str; 10] = [
     "terminal",
     "execute_code",
@@ -534,7 +534,8 @@ pub(crate) const NARZEDZIA_TEKSTU: [&str; 10] = [
     "write_file",
     "patch",
 ];
-pub(crate) static CIAG_CYFR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d[\d\s().-]{7,}\d").expect("wzór ciągu cyfr"));
+pub(crate) static CIAG_CYFR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\d[\d\s().-]{7,}\d").expect("wzór ciągu cyfr"));
 static NIE_CYFRA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\D").expect("wzór nie-cyfry"));
 type SygnaturaPliku = (i64, u64);
 type WpisNumerow = (SygnaturaPliku, HashSet<String>);
@@ -766,7 +767,7 @@ pub(crate) fn telefony_profilu() -> HashSet<String> {
     }
 }
 
-pub fn cialo_odpowiada(nazwa: &str) -> bool {
+pub(crate) fn cialo_odpowiada(nazwa: &str) -> bool {
     let ip = mapa_ip()
         .into_iter()
         .find(|(_, n)| n == nazwa)

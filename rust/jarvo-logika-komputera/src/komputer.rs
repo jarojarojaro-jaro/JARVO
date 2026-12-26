@@ -88,7 +88,6 @@ pub trait Zaleznosci {
 /// Katalogi Komputera (stan i dane przeżywają aktualizacje).
 #[derive(Debug, Clone)]
 pub(crate) struct Katalogi {
-    pub stan: PathBuf,
     pub dane: PathBuf,
     pub ustawienia: PathBuf,
     pub usluga: PathBuf,
@@ -114,7 +113,6 @@ pub(crate) fn katalogi(u: &Uklad) -> Katalogi {
         dziennik: dane.join("dziennik.jsonl"),
         pauza: dane.join("pauza"),
         log: u.logi.join(LOG),
-        stan,
         dane,
     }
 }
@@ -249,12 +247,6 @@ pub(crate) fn program_przegladarki(u: &Uklad, env: &HashMap<String, String>) -> 
         Some(p) if Path::new(&p).is_file() => Some(p),
         _ => None,
     })
-}
-
-/// Bramka usługi `komputer` nadzorcy: właściciel włączył Komputer i przeglądarka jest w systemie.
-pub(crate) fn do_startu(u: &Uklad, env: &HashMap<String, String>) -> Result<bool, Blad> {
-    let wlaczony = ustawienia(u).get("wlaczony").is_some_and(prawdziwa);
-    Ok(wlaczony && program_przegladarki(u, env)?.is_some())
 }
 
 /// Program przeglądarki dla usługi; błąd z jednym zdaniem dla właściciela, gdy go nie ma.

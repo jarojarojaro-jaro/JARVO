@@ -1170,7 +1170,7 @@ def test_zwykle_konstrukcje_bez_pytania(sr, polecenie):
 
 
 def test_rozbior_polecen_powloki():
-    # Wewnętrzny rozbiór powłoki, klamry i sed są w Rust (rust/jarvo-zgody/tests/z.rs); tu zostaje ścieżka wtyczki.
+    # Wewnętrzny rozbiór powłoki, klamry i sed są w Rust (rust/jarvo-zgody/src/powloka_testy.rs); tu zostaje ścieżka wtyczki.
     assert z.sciezki_latki({"mode": "patch", "patch": "*** Move File: a.py -> b/c.py\n*** Update File: d.py\n"}) == \
         ["d.py", "a.py", "b/c.py"]
 

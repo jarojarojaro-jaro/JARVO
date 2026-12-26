@@ -110,7 +110,6 @@ pub(crate) fn obraz_mcp(tool_name: &str, wynik: &Value) -> Option<Value> {
 
 // ------------------------------------------------------------------------------------------------ ciągłość tury
 
-pub(crate) const ZNACZNIK: &str = "_jarvo_ciaglosc";
 pub(crate) const OSTATNIE: usize = 5;
 
 /// Decyzja `finish_text_response`: samo rozumowanie w trakcie pracy idzie drabiną pustej odpowiedzi

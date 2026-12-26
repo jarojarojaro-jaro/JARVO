@@ -52,10 +52,6 @@ pub(crate) fn logiczna(wiadomosc: &Value, klucz: &str, domyslnie: bool) -> bool 
     wiadomosc.get(klucz).and_then(Value::as_bool).unwrap_or(domyslnie)
 }
 
-pub(crate) fn prawda(v: &Value) -> bool {
-    jarvo_fundament::json::prawdziwa(v)
-}
-
 pub(crate) struct Most {
     zapis: Mutex<()>,
     pytania: Mutex<HashMap<u64, SyncSender<Option<Value>>>>,

@@ -12,7 +12,6 @@
 //! słuchacz może sam wysłać polecenie i czekać na odpowiedź. Chrome nie odpowiada na polecenia sesji, która się
 //! odłączyła, więc `Target.detachedFromTarget` kończy od razu polecenia tej sesji (`KoniecCelu`).
 
-pub(crate) use crate::komputer_kanal::WINDOWS;
 use std::collections::{HashMap, VecDeque};
 #[cfg(unix)]
 use std::ffi::CString;
@@ -226,6 +225,7 @@ impl Proces {
         self.pid
     }
 
+    #[cfg(test)]
     pub(crate) fn returncode(&self) -> Option<i32> {
         *zablokuj(&self.stan)
     }
@@ -294,6 +294,7 @@ impl Proces {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn terminate(&self) -> Result<(), BladProcesu> {
         self.sygnal(libc::SIGTERM)
     }
@@ -358,10 +359,6 @@ impl Proces {
         self.pid
     }
 
-    pub(crate) fn returncode(&self) -> Option<i32> {
-        *zablokuj(&self.stan)
-    }
-
     pub(crate) fn poll(&self) -> Result<Option<i32>, BladProcesu> {
         use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
         use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
@@ -411,14 +408,6 @@ impl Proces {
         }
     }
 
-    pub(crate) fn sygnal(&self, _sygnal: i32) -> Result<(), BladProcesu> {
-        self.kill()
-    }
-
-    pub(crate) fn terminate(&self) -> Result<(), BladProcesu> {
-        self.kill()
-    }
-
     pub(crate) fn kill(&self) -> Result<(), BladProcesu> {
         use windows_sys::Win32::System::Threading::TerminateProcess;
 
@@ -448,6 +437,7 @@ impl Proces {
 }
 
 /// Kopia deskryptora o numerze >= 10 (z CLOEXEC), żeby dup2 na 3 i 4 zawsze tworzył nowy deskryptor.
+#[cfg(test)]
 #[cfg(unix)]
 pub(crate) fn wyzej(fd: i32) -> Result<i32, io::Error> {
     Ok(wyzej_fd(Fd::nowy(fd))?.oddaj())
@@ -455,8 +445,8 @@ pub(crate) fn wyzej(fd: i32) -> Result<i32, io::Error> {
 
 /// CLOEXEC na każdym deskryptorze >= 3 tego procesu (PEP 446 zostawia własne, ale odziedziczone od rodzica mogą
 /// nie mieć CLOEXEC).
+#[cfg(unix)]
 pub(crate) fn bez_dziedziczenia() {
-    #[cfg(unix)]
     {
         for katalog in ["/proc/self/fd", "/dev/fd"] {
             let Ok(wpisy) = std::fs::read_dir(katalog) else {
@@ -1052,6 +1042,7 @@ impl Oczekiwanie {
         &self.metoda
     }
 
+    #[cfg(test)]
     pub(crate) fn ident(&self) -> u64 {
         self.ident
     }
@@ -1501,11 +1492,13 @@ impl Przegladarka {
     }
 
     /// Wiadomość z potoku (linia bez NUL): odpowiedź po `id` albo zdarzenie.
+    #[cfg(test)]
     pub(crate) fn wiadomosc_z_bajtow(&self, linia: &[u8]) {
         wiadomosc_w_stanie(&self.stan, linia);
     }
 
     /// Polecenia odłączonej sesji kończą się od razu (KoniecCelu).
+    #[cfg(test)]
     pub(crate) fn odlaczona_z_value(&self, sesja: &Value) {
         odlaczona_w_stanie(&self.stan, sesja);
     }

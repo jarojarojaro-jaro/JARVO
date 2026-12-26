@@ -4,7 +4,7 @@
 //! i teksty są te same co w Pythonie; redakcję Hermesa wołamy przez `crate::kontekst::redaguj`.
 
 pub(crate) use crate::powloka::{MACOS, WINDOWS};
-pub use jarvo_fundament::wspolne::WZORY_SEKRETOW;
+pub(crate) use jarvo_fundament::wspolne::WZORY_SEKRETOW;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -453,7 +453,7 @@ pub(crate) fn sejfy(korzen: Option<&str>) -> Vec<String> {
 pub(crate) type KluczSkanu = (String, bool, Vec<String>, Vec<String>, Vec<String>);
 
 #[derive(Debug, Default)]
-pub struct Miejsca {
+pub(crate) struct Miejsca {
     pub katalogi: Vec<(String, String)>,
     pub sejfy: Vec<String>,
     pub pamiec: Mutex<HashMap<KluczSkanu, (f64, Option<String>)>>,
@@ -478,7 +478,7 @@ fn monotonic() -> f64 {
 
 impl Miejsca {
     /// Miejsca poufne dla danych domów i sejfów: `poufna(ścieżka)` i `zawiera(katalog)`.
-    pub fn new(domy: Vec<String>, sejfy: Vec<String>) -> Self {
+    pub(crate) fn new(domy: Vec<String>, sejfy: Vec<String>) -> Self {
         let mut miejsca = Miejsca::default();
         let mut widziane_d: HashSet<String> = HashSet::new();
         for d in domy {
@@ -523,7 +523,7 @@ impl Miejsca {
     }
 
     /// Opis miejsca poufnego (np. „~/.ssh”, „plik .env”) albo None.
-    pub fn poufna(&self, sciezka: &str) -> Option<String> {
+    pub(crate) fn poufna(&self, sciezka: &str) -> Option<String> {
         if sciezka.is_empty() {
             return None;
         }
@@ -961,7 +961,7 @@ pub(crate) fn bez_cudzyslowu(v: &str) -> String {
 }
 
 /// (nazwa, wartość) z treści pliku poufnego.
-pub fn wartosci_z_tekstu(nazwa_pliku: &str, tekst: &str) -> Vec<(String, String)> {
+pub(crate) fn wartosci_z_tekstu(nazwa_pliku: &str, tekst: &str) -> Vec<(String, String)> {
     let mut wynik: Vec<(String, String)> = Vec::new();
     let t = tekst.trim_start_matches('\u{feff}');
     let pierwszy = t.trim_start_matches(system::py_isspace).chars().next();
@@ -1673,7 +1673,7 @@ pub(crate) type ZrodlaFn = Arc<dyn Fn() -> (Vec<String>, Vec<String>) + Send + S
 pub(crate) type MiejscaFn = Arc<dyn Fn() -> Miejsca + Send + Sync>;
 
 /// Wartości kluczy z plików (odświeżane po zmianie mtime albo rozmiaru) i igły do maskowania.
-pub struct Sejf {
+pub(crate) struct Sejf {
     pub zrodla: ZrodlaFn,
     pub miejsca: Option<MiejscaFn>,
     stan: Mutex<StanSejfu>,
@@ -1721,7 +1721,8 @@ impl Sejf {
         }
     }
 
-    pub fn z_zrodlami<F>(zrodla: F) -> Self
+    #[cfg(test)]
+    pub(crate) fn z_zrodlami<F>(zrodla: F) -> Self
     where
         F: Fn() -> (Vec<String>, Vec<String>) + Send + Sync + 'static,
     {
@@ -1732,53 +1733,6 @@ impl Sejf {
             stan: Mutex::new(StanSejfu::default()),
             odswiezanie: Mutex::new(()),
         }
-    }
-
-    pub(crate) fn z_zrodlami_i_miejscami<F, G>(zrodla: F, miejsca: G) -> Self
-    where
-        F: Fn() -> (Vec<String>, Vec<String>) + Send + Sync + 'static,
-        G: Fn() -> Miejsca + Send + Sync + 'static,
-    {
-        let zrodla: ZrodlaFn = Arc::new(zrodla);
-        let miejsca: MiejscaFn = Arc::new(miejsca);
-        Self {
-            zrodla,
-            miejsca: Some(miejsca),
-            stan: Mutex::new(StanSejfu::default()),
-            odswiezanie: Mutex::new(()),
-        }
-    }
-
-    pub(crate) fn z_miejscami<G>(miejsca: G) -> Self
-    where
-        G: Fn() -> Miejsca + Send + Sync + 'static,
-    {
-        let zrodla: ZrodlaFn = Arc::new(zrodla_domyslne);
-        let miejsca: MiejscaFn = Arc::new(miejsca);
-        Self {
-            zrodla,
-            miejsca: Some(miejsca),
-            stan: Mutex::new(StanSejfu::default()),
-            odswiezanie: Mutex::new(()),
-        }
-    }
-
-    pub fn teksty(&self) -> Vec<(String, String, bool)> {
-        zablokuj(&self.stan).teksty.clone()
-    }
-
-    pub(crate) fn b64(&self) -> Vec<(String, String)> {
-        zablokuj(&self.stan).b64.clone()
-    }
-
-    pub(crate) fn lista(&self, katalog: &str, gl: usize) -> Vec<String> {
-        let mut stan = zablokuj(&self.stan);
-        self.lista_wew(&mut stan, katalog, gl)
-    }
-
-    pub(crate) fn z_pliku(&self, p: &str) -> Vec<(String, String)> {
-        let mut stan = zablokuj(&self.stan);
-        self.z_pliku_wew(&mut stan, p)
     }
 
     fn lista_wew(&self, stan: &mut StanSejfu, katalog: &str, gl: usize) -> Vec<String> {
@@ -2248,7 +2202,7 @@ const UKRYTE_PO_AWARII: &str = "[ukryte: maskowanie nie powiodło się]";
 
 /// Tekst wyniku bez wartości kluczy i bez znanych wzorców; tekst JSON zostaje poprawnym JSON-em.
 /// Po awarii maskowania cały tekst znika: oryginał nigdy nie wraca.
-pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
+pub(crate) fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
     if tekst.is_empty() || dane_obrazu(tekst) {
         return tekst.to_owned();
     }
@@ -2344,7 +2298,7 @@ pub(crate) fn maskuj_strukture(x: &Value, s: &Sejf) -> Value {
 }
 
 /// Wynik narzędzia (napis, koperta _multimodal, lista części) z zamaskowanymi tekstami.
-pub fn maskuj_wynik(wynik: &Value) -> Value {
+pub(crate) fn maskuj_wynik(wynik: &Value) -> Value {
     let maskuj = || match wynik {
         Value::String(s) => Value::String(maskuj_tekst(s, None)),
         Value::Array(_) | Value::Object(_) => {
@@ -2407,20 +2361,16 @@ pub(crate) fn hak_terminala(_command: &str, output: &Value) -> Option<String> {
     }
 }
 
-/// Middleware tool_execution: maskuje wynik, zanim zobaczą go haki innych wtyczek.
-pub(crate) fn middleware<F>(_tool_name: &str, args: &Value, next_call: F) -> Value
-where
-    F: FnOnce(&Value) -> Value,
-{
-    maskuj_wynik(&next_call(args))
-}
-
 #[cfg(test)]
-mod testy {
+pub(crate) mod testy {
     use super::*;
+
+    /// Test, który psuje wspólny sejf, i testy, które z niego czytają, idą po kolei.
+    pub(crate) static WSPOLNY_SEJF: Mutex<()> = Mutex::new(());
 
     #[test]
     fn awaria_maskowania_nie_oddaje_oryginalu() {
+        let _sejf = zablokuj(&WSPOLNY_SEJF);
         // pierwsze wczytanie sejfu, żeby kolejne nie naprawiło tablicy
         let _ = bez_paniki(|| sejf().odswiez());
         // uszkodzona tablica igieł: maskowanie wartości z sejfu kończy się paniką
@@ -2444,5 +2394,6 @@ mod testy {
             assert!(!po.contains(&klucz) && !po.contains("abcdef"), "{po}");
             assert!(po.contains("[ukryte: maskowanie nie powiodło się]"), "{po}");
         }
+        *zablokuj(&sejf().stan) = StanSejfu::default();
     }
 }

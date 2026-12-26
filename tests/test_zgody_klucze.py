@@ -402,13 +402,13 @@ def test_middleware_maskuje_przed_innymi_hakami(sr):
 
 
 # test_blad_maskowania_nie_wywraca_narzedzia i test_czas_maskowania_200_kb_150_wartosci sprawdzają wnętrze Rusta
-# (Sejf z własnymi źródłami) i są w rust/jarvo-zgody/tests/k.rs.
+# (Sejf z własnymi źródłami) i są w rust/jarvo-zgody/src/klucze_testy.rs.
 
 
 # ------------------------------------------------------------------------------------------------ zgodność list
 
 
-# test_sekrety_to_kopia_wzorcow_komputera porównuje WZORY_SEKRETOW z infra/komputer/zasady.py w rust/jarvo-zgody/tests/k.rs.
+# test_sekrety_to_kopia_wzorcow_komputera porównuje WZORY_SEKRETOW z infra/komputer/zasady.py w rust/jarvo-zgody/src/klucze_testy.rs.
 
 
 def test_rejestracja_maskowania():
@@ -435,7 +435,7 @@ def test_rejestracja_maskowania():
 def test_jawne_dane_konta_zostaja_widoczne(sr):
     """Z pliku sejfu maskujemy klucze, nie dane, po których agent rozpoznaje konto i urządzenie (e-mail, adres telefonu,
     domena, data, opis); wartość pod nazwą klucza i losowy ciąg bez nazwy klucza są maskowane. Dokładne pary
-    wartosci_z_tekstu sprawdza rust/jarvo-zgody/tests/k.rs."""
+    wartosci_z_tekstu sprawdza rust/jarvo-zgody/src/klucze_testy.rs."""
     klucz = "nm" + "-" + "q7" * 14
     losowy = "Zx9" + "kLm2" * 6
     fraza = " ".join(["lampa", "rzeka", "okno", "zegar"] * 3)

@@ -2,7 +2,7 @@
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 3170-3217 (oprócz `_blok`), 3577-3758, 3844-4036,
 //! 4744-4865 oraz potrzebne stałe.
 
-pub(crate) use crate::powloka::{MAX_POLECENIA, NAZWA, TELEFON};
+pub(crate) use crate::powloka::{MAX_POLECENIA, NAZWA};
 use jarvo_fundament::wspolne::pierwsze_znaki;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -421,7 +421,7 @@ pub(crate) fn zapis_plikow(narzedzie: &str, sciezki: &[String], m: &Miejsca, tas
     ))
 }
 
-pub fn sciezki_latki(args: &Value) -> Vec<String> {
+pub(crate) fn sciezki_latki(args: &Value) -> Vec<String> {
     let mut wynik: Vec<String> = Vec::new();
     if let Some(p) = args.get("path").and_then(Value::as_str) {
         let s = system::py_strip(p);

@@ -1,7 +1,7 @@
 //! Testy wewnętrznego rozbioru powłoki i ścieżek łaty przeniesione z tests/test_zgody.py.
 
-use jarvo_zgody::decyzje::sciezki_latki;
-use jarvo_zgody::powloka::{git_odczyt, klamry, rozbierz, sed_bezpieczny};
+use crate::decyzje::sciezki_latki;
+use crate::powloka::{git_odczyt, klamry, rozbierz, sed_bezpieczny};
 use serde_json::json;
 
 #[test]

@@ -295,10 +295,7 @@ impl Zamek {
         }
     }
 
-    pub(crate) fn sciezka(&self) -> &Path {
-        &self.sciezka
-    }
-
+    #[cfg(test)]
     pub(crate) fn czekaj(&self) -> bool {
         self.czekaj
     }

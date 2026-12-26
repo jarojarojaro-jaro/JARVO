@@ -21,7 +21,6 @@ use std::time::Duration;
 
 pub use blad::{Blad, Rodzaj};
 pub use drzewo::{Prawa, usun_drzewo};
-pub(crate) use otoczenie::Otoczenie;
 
 pub const KROK_PRZERWANIA: Duration = Duration::from_millis(100);
 

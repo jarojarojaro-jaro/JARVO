@@ -20,9 +20,7 @@ pub(crate) struct WejscieTest {
 
 pub(crate) struct SesjaTest {
     pub(crate) sesja: Arc<SesjaNatywna>,
-    pub(crate) wejscie_id: u64,
     pub(crate) client: Strumien,
-    pub(crate) root: PathBuf,
 }
 
 type Strumien = kanal::Strumien;
@@ -192,15 +190,10 @@ pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Val
             let sesja = nowa.ok_or_else(|| ("RuntimeError".to_owned(), "sesja się nie otworzyła".to_owned()))?;
             let info = info_sesji(sesja.as_ref());
             let nr = sesja.numer();
-            stan.sesje_test.lock().unwrap_or_else(|e| e.into_inner()).insert(
-                nr,
-                SesjaTest {
-                    sesja,
-                    wejscie_id,
-                    client,
-                    root,
-                },
-            );
+            stan.sesje_test
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(nr, SesjaTest { sesja, client });
             Ok(info)
         }
         "sesja_od_agenta" => {

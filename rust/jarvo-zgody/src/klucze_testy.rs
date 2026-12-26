@@ -10,8 +10,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
-use jarvo_zgody::klucze::{Miejsca, Sejf, WZORY_SEKRETOW, maskuj_tekst, maskuj_wynik, wartosci_z_tekstu};
-use jarvo_zgody::ustaw_zwrotny;
+use crate::klucze::testy::WSPOLNY_SEJF;
+use crate::klucze::{Miejsca, Sejf, WZORY_SEKRETOW, maskuj_tekst, maskuj_wynik, wartosci_z_tekstu};
+use crate::ustaw_zwrotny;
 
 const PRZYKLADY_POUFNE: &[&str] = &[
     "/home/x/.ssh/id_ed25519",
@@ -198,6 +199,7 @@ fn wzorce_bez_sejfu() {
 /// Klucz schowany głęboko w wyniku jest tak samo ukryty jak na wierzchu, a zwykła treść obok zostaje.
 #[test]
 fn klucz_w_glebokim_zagniezdzeniu_jest_ukryty() {
+    let _sejf = WSPOLNY_SEJF.lock().unwrap_or_else(|e| e.into_inner());
     let klucz = format!("sk-ant-{}", "G".repeat(30));
     for poziomy in [10, 65, 100] {
         let mut wynik = json!({"tresc": format!("adres kowalska {klucz}"), "n": 7});

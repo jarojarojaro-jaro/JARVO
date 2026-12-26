@@ -696,7 +696,7 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
     if przelew_licz || opis_placi(&opis) { tu() } else { None }
 }
 
-pub fn narzedzie(tool_name: &str, args: &Value) -> Option<Value> {
+pub(crate) fn narzedzie(tool_name: &str, args: &Value) -> Option<Value> {
     let (cel, dane) = platnosc(tool_name, args, 0)?;
     let ile = opisz_kwote(&dane, args);
     let ilosc = pole(&dane, "quantity ilosc", |v| {

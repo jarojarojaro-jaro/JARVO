@@ -202,8 +202,8 @@ pub(crate) const ALT_DOZWOLONE: &[&str] = &[
 ];
 
 pub(crate) const WZOR_PRZEGLADARKI: &str = r"^(chromium|chromium[- ]browser|chromium web browser|chromium\.desktop)$";
-pub(crate) const WZOR_WRAZLIWE_CALE: &str = r"^\s*(?:allow|allow access|zezw[oó]l|zezw[oó]l na dost[eę]p|grant access)\s*$";
-pub(crate) const WZOR_KARTA: &str = r"(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])";
+pub(crate) const WZOR_WRAZLIWE_CALE: &str =
+    r"^\s*(?:allow|allow access|zezw[oó]l|zezw[oó]l na dost[eę]p|grant access)\s*$";
 pub(crate) const WZOR_ADRES_ZAKAZANY: &str = r"\b(?:javascript|vbscript|data|file|chrome|devtools|view-source)\s*:";
 
 const PLATNOSC: &[&str] = &[
@@ -371,31 +371,8 @@ fn regex_wzorcow(alternatywy: &[&str]) -> Regex {
     Regex::new(&wzor).expect("wzorzec granic słów")
 }
 
-/// Wzór `_wzorce(*w)` z Pythona (jawny napis dla re.compile w wiązaniu).
-fn wzor_wzorcow(alternatywy: &[&str]) -> String {
-    format!(r"(?<!\w)(?:{})(?!\w)", alternatywy.join("|"))
-}
-
 pub fn wzor_sekretow() -> String {
     WZORY_SEKRETOW.join("|")
-}
-
-pub(crate) fn wzor_platnosci() -> String {
-    wzor_wzorcow(PLATNOSC)
-}
-
-pub(crate) fn wzor_pola_platnosci() -> String {
-    wzor_wzorcow(POLE_PLATNOSCI_WZORY)
-}
-
-pub(crate) fn wzor_wrazliwe() -> String {
-    let mut wzory = Vec::new();
-    wzory.extend_from_slice(PLATNOSC);
-    wzory.extend_from_slice(LOGOWANIE);
-    wzory.extend_from_slice(WYSYLKA);
-    wzory.extend_from_slice(PUBLIKACJA);
-    wzory.extend_from_slice(USUNIECIE_KONTA);
-    wzor_wzorcow(&wzory)
 }
 
 fn unia(zbiory: &[&'static [&'static str]]) -> Vec<&'static str> {
@@ -450,20 +427,6 @@ pub fn widok() -> Vec<&'static str> {
         }
     }
     wynik
-}
-
-pub(crate) fn klawisze_aktywujace() -> Vec<&'static str> {
-    let mut wynik = KLAWISZE_ENTER.to_vec();
-    for element in ["space", "kp_space", " "] {
-        if !wynik.contains(&element) {
-            wynik.push(element);
-        }
-    }
-    wynik
-}
-
-pub(crate) fn alt_dozwolone() -> Vec<&'static str> {
-    ALT_DOZWOLONE.to_vec()
 }
 
 pub fn nieznany() -> Value {
@@ -964,12 +927,14 @@ pub(crate) trait ZgodyApi {
 }
 
 /// Widok na stan zgód i kontekst dla funkcji przyjmujących `Zgody` z Pythona.
+#[cfg(test)]
 #[derive(Debug)]
 pub(crate) struct Zgody<'a, K: Kontekst> {
     pub stan: &'a mut ZgodyStan,
     pub ctx: &'a K,
 }
 
+#[cfg(test)]
 impl<K: Kontekst> ZgodyApi for Zgody<'_, K> {
     type Blad = K::Blad;
 
@@ -1249,7 +1214,10 @@ fn sprawdz_enter<K: Kontekst>(
 }
 
 /// `formularz_wrazliwy(el, z)`: Enter w polu formularza wysyła formularz.
-pub(crate) fn formularz_wrazliwy<Z: ZgodyApi>(el: Option<&Value>, z: &mut Z) -> Result<Option<(String, String)>, Z::Blad> {
+pub(crate) fn formularz_wrazliwy<Z: ZgodyApi>(
+    el: Option<&Value>,
+    z: &mut Z,
+) -> Result<Option<(String, String)>, Z::Blad> {
     let Some(el) = el else {
         return Ok(None);
     };

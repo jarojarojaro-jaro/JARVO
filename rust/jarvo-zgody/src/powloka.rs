@@ -28,15 +28,6 @@ pub(crate) const ZMIENNA_FOLDERU: &str = "JARVO_FOLDER_PROJEKTU";
 pub(crate) const WINDOWS: bool = cfg!(windows);
 pub(crate) const MACOS: bool = cfg!(target_os = "macos");
 
-pub(crate) const OBSLUGIWANE: &[&str] = &[
-    "write_file",
-    "patch",
-    "terminal",
-    "execute_code",
-    "browser_exec",
-    "process_manage",
-    "cronjob_manage",
-];
 pub(crate) static POLE_KODU: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
     let mut m = HashMap::new();
     m.insert("terminal", "command");
@@ -46,17 +37,13 @@ pub(crate) static POLE_KODU: LazyLock<HashMap<&'static str, &'static str>> = Laz
     m
 });
 pub(crate) const KOD_PYTHONA: &[&str] = &["execute_code", "browser_exec"];
-pub(crate) const PROCESY_ODCZYT: &[&str] = &["list", "poll", "log", "wait"];
-pub(crate) const RUTYNY_ODCZYT: &[&str] = &["list"];
-pub(crate) const NARZEDZIA_EKRANU: &[&str] = &["computer_use", "komputer", "pulpit"];
 pub(crate) const TELEFON: &str = "phone";
-pub(crate) const TELEFON_POTWIERDZENIA: &[&str] = &["mcp__phone__act", "mcp__phone__batch"];
 pub(crate) const NIE: &[&str] = &["", "false", "0", "no", "off", "none", "null", "nie"];
 
 pub(crate) const WZOR_PLATNOSC: &str = r#"(?i)(?<!\w)(?:kup(?:uj[eę])?|zap[lł]a[cć]|p[lł]ac[eę]|p[lł]atno[sś][cć]|zam[oó]w(?:ienie)?|zamawiam|blik|przelew|do[lł]aduj|subskrybuj|wykup|buy|purchase|pay|check ?out|place (?:your )?order|subscribe|top ?up|usu[nń] konto|delete (?:my )?account|zamknij konto|close (?:my )?account)(?!\w)"#;
-pub(crate) static PLATNOSC: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(WZOR_PLATNOSC).expect("wzór płatności"));
+pub(crate) static PLATNOSC: LazyLock<FancyRegex> =
+    LazyLock::new(|| FancyRegex::new(WZOR_PLATNOSC).expect("wzór płatności"));
 
-pub(crate) const CHRONIONE_KATALOGI: &[&str] = &[".git", ".vscode", ".idea", ".claude", ".hermes"];
 pub(crate) const CHRONIONE_PLIKI: &[&str] = &[
     ".gitconfig",
     ".bashrc",
@@ -73,15 +60,6 @@ pub(crate) const CHRONIONE_PLIKI: &[&str] = &[
 ];
 pub(crate) const PLIKI_INSTRUKCJI: &[&str] = &["agents.md", "claude.md", "soul.md", ".cursorrules"];
 pub(crate) const NAZWA_KONFIGU: &str = "config.yaml";
-pub(crate) const ROBOCZE_PROFILU: &[&str] = &[
-    "cache",
-    "home",
-    "workspace",
-    "plans",
-    "sandboxes",
-    "audio_cache",
-    "image_cache",
-];
 pub(crate) const KOD_FLOTY_PROFILU: [(&str, &str); 6] = [
     ("skills", "zainstalowane skille"),
     ("plugins", "wtyczki"),
@@ -93,7 +71,6 @@ pub(crate) const KOD_FLOTY_PROFILU: [(&str, &str); 6] = [
 pub(crate) const ZLECENIE_FLOTY: &str = "DLA-CLAUDE.md";
 pub(crate) const KOD_FLOTY: &str = "kod floty";
 pub(crate) const HERMES_CZEKA: &str = "zapis, o który Hermes pyta człowieka";
-pub(crate) const SMART_LIMIT_S: f64 = 20.0;
 
 pub(crate) const WZOR_NAGRYWANIE_EKRANU: &str = r#"(?is)\b(?:ffmpeg|avconv)(?:\.exe)?\b.*?-f[\s"',]*(?:x11grab|gdigrab|avfoundation|kmsgrab|fbdev)\b|\b(?:ddagrab|ximagesrc|wf-recorder|recordmydesktop|byzanz-record|simplescreenrecorder|vokoscreen(?:ng)?|kazam)\b"#;
 pub(crate) static NAGRYWANIE_EKRANU: LazyLock<Regex> =
@@ -147,14 +124,13 @@ pub(crate) const SEPARATORY: [&str; 9] = ["&&", "||", ";;", "|&", ";", "|", "&",
 pub(crate) const PRZEKIEROWANIA: [&str; 12] = ["&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "<", ">"];
 pub(crate) const ZAPISUJACE: &[&str] = &[">", ">>", ">|", "&>", "&>>", ">&", "<>"];
 
-pub(crate) const WZOR_NAZWA_ZM: &str = r"[A-Za-z_][A-Za-z0-9_]*";
-pub(crate) static NAZWA_ZM: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_NAZWA_ZM).expect("wzór nazwy zmiennej"));
 pub(crate) const GLOB: [(char, char); 3] = [('*', '\u{e000}'), ('?', '\u{e001}'), ('[', '\u{e002}')];
 pub(crate) const ODGLOB: [(char, char); 3] = [('\u{e000}', '*'), ('\u{e001}', '?'), ('\u{e002}', '[')];
 /// Przecinek poza cudzysłowem w kodzie cmd i PowerShella: rozdziela cele, a ten w cudzysłowie należy do nazwy.
 pub(crate) const PRZECINEK: char = '\u{e003}';
 pub(crate) const WZOR_PRZYPISANIE: &str = r"^([A-Za-z_][A-Za-z0-9_]*)\+?=";
-pub(crate) static PRZYPISANIE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_PRZYPISANIE).expect("wzór przypisania"));
+pub(crate) static PRZYPISANIE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(WZOR_PRZYPISANIE).expect("wzór przypisania"));
 pub(crate) const WZOR_ZMIENNE_ZNANE: &str = r"^(?:HERMES_\w+|JARVO_\w+|TERMINAL_CWD)\n?$";
 pub(crate) static ZMIENNE_ZNANE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(WZOR_ZMIENNE_ZNANE).expect("wzór znanych zmiennych"));
@@ -301,27 +277,18 @@ pub(crate) const FIND_ZAPIS: &[&str] = &[
     "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls",
 ];
 pub(crate) const WERSJA: &[&str] = &["--version", "-V", "-v", "--help", "-h"];
-pub(crate) const OPCJE_Z_WARTOSCIA: [(&str, &str, &[&str]); 7] = [
-    ("mkdir", "m", &["--mode"]),
-    ("touch", "dtr", &["--date", "--reference", "--time"]),
-    ("cp", "tS", &["--target-directory", "--suffix"]),
-    ("mv", "tS", &["--target-directory", "--suffix"]),
-    ("rm", "", &[]),
-    ("rmdir", "", &[]),
-    ("tee", "", &[]),
-];
 
 // ------------------------------------------------------------------------------------------------ typy powłoki
 
 /// Jedno słowo polecenia: części (`u` bez cudzysłowu, `d` w cudzysłowie, `s` dosłownie, `x` podstawienie,
 /// `,` przecinek listy).
 #[derive(Clone, Debug, Default)]
-pub struct Slowo {
+pub(crate) struct Slowo {
     pub czesci: Vec<(char, String)>,
 }
 
 impl Slowo {
-    pub fn surowe(&self) -> String {
+    pub(crate) fn surowe(&self) -> String {
         self.czesci.iter().map(|(_, t)| t.as_str()).collect()
     }
 
@@ -335,7 +302,7 @@ impl Slowo {
 
 /// Język, w którym napisany jest kod: ten sam wyraz znaczy w nich co innego (`ri` to w PowerShellu `Remove-Item`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Jezyk {
+pub(crate) enum Jezyk {
     #[default]
     Powloka,
     Cmd,
@@ -344,7 +311,7 @@ pub enum Jezyk {
 
 /// Proste polecenie po rozbiorze powłoki.
 #[derive(Clone, Debug, Default)]
-pub struct Polecenie {
+pub(crate) struct Polecenie {
     pub slowa: Vec<Slowo>,
     pub przekierowania: Vec<(String, Slowo)>,
     pub lacznik: String,
@@ -930,7 +897,7 @@ impl Rozbieracz {
 }
 
 /// Rozbiór polecenia powłoki na (proste polecenia, złożone).
-pub fn rozbierz(tekst: &str) -> Result<(Vec<Polecenie>, bool), String> {
+pub(crate) fn rozbierz(tekst: &str) -> Result<(Vec<Polecenie>, bool), String> {
     Rozbieracz::nowy(tekst).uruchom()
 }
 
@@ -1375,10 +1342,6 @@ fn pierwsza_klamra_znaki(znaki: &[char]) -> Option<(usize, usize, Vec<String>)> 
     None
 }
 
-pub(crate) fn pierwsza_klamra(t: &str) -> Option<(usize, usize, Vec<String>)> {
-    pierwsza_klamra_znaki(&t.chars().collect::<Vec<char>>())
-}
-
 static BEZ_ZMIENNYCH_KLAMER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\$\{[^}]*\}").expect("wzór bez zmiennych w klamrach"));
 
@@ -1420,7 +1383,7 @@ fn klamry_znaki(t: &[char], glebokosc: usize) -> Option<Vec<String>> {
     }
 }
 
-pub fn klamry(t: &str, glebokosc: usize) -> Option<Vec<String>> {
+pub(crate) fn klamry(t: &str, glebokosc: usize) -> Option<Vec<String>> {
     klamry_znaki(&t.chars().collect::<Vec<char>>(), glebokosc)
 }
 
@@ -2062,7 +2025,7 @@ fn sed_adres(s: &[char], mut i: usize) -> Option<usize> {
     Some(i)
 }
 
-pub fn sed_bezpieczny(skrypt: &str) -> bool {
+pub(crate) fn sed_bezpieczny(skrypt: &str) -> bool {
     let s: Vec<char> = skrypt.chars().collect();
     let n = s.len();
     let mut i = 0usize;
@@ -2315,7 +2278,7 @@ fn git_opcja_z_dzialaniem(sub: &str, opcja: &str) -> bool {
                 .any(|c| c == 'O'))
 }
 
-pub fn git_odczyt(teksty: &[Option<String>]) -> bool {
+pub(crate) fn git_odczyt(teksty: &[Option<String>]) -> bool {
     let mut i = 0usize;
     while i < teksty.len() && teksty[i].as_deref().unwrap_or("").starts_with('-') {
         let o = teksty[i].as_deref().unwrap_or("");

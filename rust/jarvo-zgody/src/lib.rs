@@ -14,6 +14,15 @@ pub mod python;
 pub mod sciezki;
 pub mod urzadzenia;
 
+#[cfg(test)]
+mod klucze_testy;
+#[cfg(test)]
+mod platnosci_testy;
+#[cfg(test)]
+mod powloka_testy;
+#[cfg(test)]
+mod telefon_testy;
+
 pub(crate) use decyzje::sciezki_latki;
 
 use std::cell::RefCell;

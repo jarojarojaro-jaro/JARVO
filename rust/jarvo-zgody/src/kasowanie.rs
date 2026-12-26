@@ -210,23 +210,6 @@ const PKILL_DLUGIE_Z_WARTOSCIA: &[&str] = &[
     "--env",
 ];
 
-// Zestawy z sekcji parsera Pythona (wiersze 1934-1937), używane przez `crate::python`.
-pub(crate) const PY_SCIEZKI: &[&str] = &[
-    "Path",
-    "PurePath",
-    "PosixPath",
-    "WindowsPath",
-    "PurePosixPath",
-    "PureWindowsPath",
-    "fspath",
-    "str",
-    "abspath",
-    "realpath",
-    "normpath",
-    "expanduser",
-    "join",
-];
-pub(crate) const PY_METODY: &[&str] = &["expanduser", "resolve", "absolute", "as_posix", "__fspath__", "__str__"];
 pub(crate) const PY_POWLOKA: &[&str] = &[
     "system",
     "popen",
@@ -987,7 +970,13 @@ pub(crate) fn zagniezdzone_polecenie(
     let _ = analizuj_kod(tekst, jezyk, cwd, dom, Some(wynik), glebokosc + 1);
 }
 
-pub(crate) fn kasowania_podstawien(p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
+pub(crate) fn kasowania_podstawien(
+    p: &Polecenie,
+    cwd: Option<&str>,
+    dom: &str,
+    wynik: &mut Vec<Kasowanie>,
+    glebokosc: usize,
+) {
     for slowo in p.slowa.iter().chain(p.przekierowania.iter().map(|(_, s)| s)) {
         for (rodzaj, t) in &slowo.czesci {
             if *rodzaj != 'x' {
@@ -1143,7 +1132,12 @@ fn owijka(prog: &str) -> Option<(&'static str, &'static [&'static str], usize)> 
     }
 }
 
-pub(crate) fn bez_owijek(prog: &str, argi: &[Arg], cwd: Option<&str>, _dom: &str) -> (String, Vec<Arg>, Option<String>, bool) {
+pub(crate) fn bez_owijek(
+    prog: &str,
+    argi: &[Arg],
+    cwd: Option<&str>,
+    _dom: &str,
+) -> (String, Vec<Arg>, Option<String>, bool) {
     let mut prog = prog.to_string();
     let mut argi = argi;
     let mut cwd: Option<String> = cwd.map(|s| s.to_string());

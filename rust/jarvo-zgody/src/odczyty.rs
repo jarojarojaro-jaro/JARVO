@@ -183,7 +183,6 @@ pub(crate) const KL_PY_CZYTA_PLIK: &[&str] = &[
 pub(crate) const WZOR_KL_OBCY_CZYTA: &str = r"readFileSync|readFile\b|createReadStream|Bun\.file|Deno\.read(?:Text)?File|File\.read|IO\.read|file_get_contents|fopen|slurp|copyFile|cpSync|\bopen\s*\(|File\.open|<\$?\w*>";
 pub(crate) static KL_OBCY_CZYTA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(WZOR_KL_OBCY_CZYTA).expect("wzór odczytu w obcym kodzie"));
-pub(crate) const WZOR_KL_LITERAL: &str = r#"(['"`])([^'"`\n]{1,300}?)\1"#;
 
 // Stałe powłoki z sekcji kasowania (wiersze 1885-1889); do połączenia z `crate::kasowanie`.
 pub(crate) static PYTHON: LazyLock<Regex> =
@@ -228,16 +227,6 @@ pub(crate) struct Odczyt {
     pub program: String,
     pub miejsce: String,
     pub pokaz: String,
-}
-
-impl Odczyt {
-    pub(crate) fn new(program: impl Into<String>, miejsce: impl Into<String>, pokaz: impl Into<String>) -> Self {
-        Self {
-            program: program.into(),
-            miejsce: miejsce.into(),
-            pokaz: pokaz.into(),
-        }
-    }
 }
 
 type KluczMiejsc = (Vec<String>, Vec<String>);
@@ -846,7 +835,14 @@ pub(crate) fn kl_polecenie(
     }
 }
 
-pub(crate) fn kl_czytnik(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
+pub(crate) fn kl_czytnik(
+    prog: &str,
+    argi: &[Arg],
+    cwd: Option<&str>,
+    dom: &str,
+    mk: &Miejsca,
+    wynik: &mut Vec<Odczyt>,
+) {
     let puste: &[&str] = &[];
     let (krotkie, dlugie): (&str, &[&str]) = match KL_OPCJE.get(prog) {
         Some((k, d)) => (*k, d.as_slice()),
@@ -1355,7 +1351,14 @@ pub(crate) fn kl_git(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, w
     }
 }
 
-pub(crate) fn kl_find(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>, do_zmiennej: bool) {
+pub(crate) fn kl_find(
+    argi: &[Arg],
+    cwd: Option<&str>,
+    dom: &str,
+    mk: &Miejsca,
+    wynik: &mut Vec<Odczyt>,
+    do_zmiennej: bool,
+) {
     let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
     let mut i = 0usize;
     while i < teksty.len() {

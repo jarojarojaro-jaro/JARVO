@@ -371,7 +371,12 @@ impl Env {
 pub(crate) const CZAS_PROCESU: Duration = Duration::from_secs(30 * 60);
 
 /// `subprocess.run` bez powłoki z przechwyceniem wyjścia i środowiskiem `env`.
-pub(crate) fn uruchom_program(program: &str, argumenty: &[String], cwd: Option<&Path>, env: &Env) -> Result<Output, Blad> {
+pub(crate) fn uruchom_program(
+    program: &str,
+    argumenty: &[String],
+    cwd: Option<&Path>,
+    env: &Env,
+) -> Result<Output, Blad> {
     let mut cmd = Command::new(program);
     cmd.args(argumenty);
     if let Some(cwd) = cwd {

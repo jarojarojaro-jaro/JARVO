@@ -657,7 +657,13 @@ fn zapisz_w_skarbcu(out: &Path, nazwa: &str, tekst: &str) -> Wynik<()> {
     zapisz(&out.join(nazwa), &format!("{}\n", system::py_strip(tekst)))
 }
 
-pub(crate) fn tozsamosc_do_skarbca(env: &Env, fleet: &Fleet, out: &Path, uklad: &UkladBudowy, env_plik: &Env) -> Wynik<i64> {
+pub(crate) fn tozsamosc_do_skarbca(
+    env: &Env,
+    fleet: &Fleet,
+    out: &Path,
+    uklad: &UkladBudowy,
+    env_plik: &Env,
+) -> Wynik<i64> {
     if out.exists() {
         util::usun_drzewo(out).map_err(BladBudowy::Rdzen)?;
     }
@@ -820,7 +826,11 @@ pub(crate) fn wiedza_fleet(app: &Path, env: &Env, fleet: &Fleet, profiles_out: &
     Ok(Value::Object(out))
 }
 
-pub(crate) fn build_wiedza_plugin(app: &Path, out: &Path, log: &mut dyn FnMut(&str) -> Result<(), Blad>) -> Wynik<PathBuf> {
+pub(crate) fn build_wiedza_plugin(
+    app: &Path,
+    out: &Path,
+    log: &mut dyn FnMut(&str) -> Result<(), Blad>,
+) -> Wynik<PathBuf> {
     if out.exists() {
         util::remove_tree(out, log)?;
     }

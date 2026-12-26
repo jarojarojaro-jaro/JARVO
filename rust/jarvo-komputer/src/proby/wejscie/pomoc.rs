@@ -8,7 +8,7 @@ use jarvo_fundament::json::prawdziwa as prawda;
 use jarvo_logika_komputera::infra_zasady::Werdykt;
 use serde_json::{Map, Value, json};
 
-use crate::wejscie::{KluczEkranu, pole_z_domyslna, rpartition, tekst_py};
+use crate::wejscie::{KluczEkranu, tekst_py};
 
 pub(crate) fn tekst_opcjonalny(wiadomosc: &Value, klucz: &str) -> String {
     match wiadomosc.get(klucz) {
@@ -218,12 +218,4 @@ pub(crate) fn pole_sc_lub_args(sc: &Value, args: &Value, klucz: &str) -> Option<
         }
     }
     args.get(klucz).cloned()
-}
-
-pub(crate) fn rpartition_string(tekst: &str, separator: char) -> (String, String) {
-    rpartition(tekst, separator)
-}
-
-pub(crate) fn pole(args: &Value, klucz: &str, domyslna: Option<&Value>) -> Option<Value> {
-    pole_z_domyslna(args, klucz, domyslna).cloned()
 }

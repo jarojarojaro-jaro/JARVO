@@ -17,19 +17,6 @@ pub use unicode::{dodaj_utf8, kody_z_napisu, napis_z_kodow, napis_z_wtf8, wtf8_z
 const NAN: &str = "-0";
 const NIESKONCZONOSC: &str = "1e400";
 
-pub(crate) fn zmiennoprzecinkowa(x: f64) -> Value {
-    Value::Number(Number::from_f64(x).unwrap_or_else(|| {
-        let zapis = if x.is_nan() {
-            NAN
-        } else if x.is_sign_negative() {
-            "-1e400"
-        } else {
-            NIESKONCZONOSC
-        };
-        zapis.parse().unwrap()
-    }))
-}
-
 /// `None` oznacza int, niezależnie od liczby cyfr. `Number::as_f64` pomija nieskończoności.
 pub fn jako_float(n: &Number) -> Option<f64> {
     let s = n.as_str();

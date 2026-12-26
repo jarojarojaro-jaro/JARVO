@@ -24,7 +24,9 @@ use sha2::{Digest, Sha256};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::dumps;
-use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
+#[cfg(unix)]
+use jarvo_fundament::sciezka::rodzic_pathlib;
+use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
 
 /// Ten kod działa na Windows.
@@ -171,12 +173,8 @@ fn utworz_katalog(katalog: &Path) -> io::Result<()> {
     budowniczy.create(katalog)
 }
 
-#[cfg(not(unix))]
-fn utworz_katalog(katalog: &Path) -> io::Result<()> {
-    std::fs::create_dir(katalog)
-}
-
 /// `Path(p).mkdir(parents=True, exist_ok=True)` dla rodziców (bez specjalnych praw).
+#[cfg(unix)]
 fn utworz_rodzica(p: &Path) -> Result<(), Blad> {
     match std::fs::create_dir(p) {
         Ok(()) => Ok(()),
@@ -197,6 +195,7 @@ fn utworz_rodzica(p: &Path) -> Result<(), Blad> {
 }
 
 /// `Path(p).mkdir(parents=True, exist_ok=True, mode=0o700)`.
+#[cfg(unix)]
 fn utworz_katalog_0700(katalog: &Path) -> Result<(), Blad> {
     match utworz_katalog(katalog) {
         Ok(()) => Ok(()),
@@ -218,20 +217,14 @@ fn utworz_katalog_0700(katalog: &Path) -> Result<(), Blad> {
 }
 
 /// Katalog gniazda 0700, nasz i nie dowiązanie (krótka ścieżka bywa we wspólnym katalogu tymczasowym).
+#[cfg(unix)]
 pub(crate) fn przygotuj_katalog_gniazda(sciezka: &Path) -> Result<(), Blad> {
     let katalog = rodzic_pathlib(sciezka);
     utworz_katalog_0700(&katalog)?;
     let st = std::fs::symlink_metadata(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
     let nasz = {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            !st.file_type().is_symlink() && st.is_dir() && st.uid() == uid_uzytkownika()
-        }
-        #[cfg(not(unix))]
-        {
-            !st.file_type().is_symlink() && st.is_dir()
-        }
+        use std::os::unix::fs::MetadataExt;
+        !st.file_type().is_symlink() && st.is_dir() && st.uid() == uid_uzytkownika()
     };
     if !nasz {
         return Err(blad_kanalu(format!(
@@ -239,7 +232,6 @@ pub(crate) fn przygotuj_katalog_gniazda(sciezka: &Path) -> Result<(), Blad> {
             tekst_sciezki(&katalog)
         )));
     }
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&katalog, std::fs::Permissions::from_mode(0o700))
@@ -665,39 +657,6 @@ impl Strumien {
     #[cfg(target_os = "linux")]
     fn gniazdo_lock(&self) -> std::sync::MutexGuard<'_, Option<Arc<std::os::unix::net::UnixStream>>> {
         self.gniazdo.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
-#[cfg(unix)]
-impl Strumien {
-    /// Oddaje deskryptor gniazda z limitem czasu (dla wiązania PyO3: prawdziwy `socket.socket`).
-    pub(crate) fn przejmij_fd(self) -> Option<(i32, Option<f64>)> {
-        use std::os::unix::io::{AsRawFd, IntoRawFd};
-        let timeout = self.limit();
-        let gniazdo = self.gniazdo.lock().unwrap_or_else(|e| e.into_inner()).take()?;
-        match Arc::try_unwrap(gniazdo) {
-            Ok(stream) => {
-                if ustaw_cloexec(stream.as_raw_fd()).is_err() {
-                    return None;
-                }
-                Some((stream.into_raw_fd(), timeout))
-            }
-            Err(arc) => {
-                // SAFETY: deskryptor otwartego gniazda; dup zwraca nowy deskryptor.
-                let fd = unsafe { libc::dup(arc.as_raw_fd()) };
-                if fd < 0 {
-                    return None;
-                }
-                if ustaw_cloexec(fd).is_err() {
-                    // SAFETY: fd jest nowym deskryptorem z dup.
-                    unsafe {
-                        libc::close(fd);
-                    }
-                    return None;
-                }
-                Some((fd, timeout))
-            }
-        }
     }
 }
 
@@ -2107,23 +2066,6 @@ mod testy {
         );
         assert!(parsuj_json(b"{}").is_some());
         assert!(parsuj_json(b"nie-json").is_none());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn przejmij_fd_gniazda() {
-        let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
-        let strumien = Strumien::z_gniazda(a, Some(1.5)).unwrap();
-        let (fd, timeout) = strumien.przejmij_fd().unwrap();
-        assert_eq!(timeout, Some(1.5));
-        // SAFETY: fd jest otwartym deskryptorem.
-        let flagi = unsafe { libc::fcntl(fd, libc::F_GETFD) };
-        assert!(flagi >= 0);
-        assert_ne!(flagi & libc::FD_CLOEXEC, 0);
-        // SAFETY: zamykamy deskryptor przejęty z testu.
-        unsafe {
-            libc::close(fd);
-        }
     }
 
     #[cfg(unix)]

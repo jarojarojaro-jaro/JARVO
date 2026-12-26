@@ -39,15 +39,11 @@ pub(crate) const CZAS_PO: i64 = 15000;
 pub(crate) const PONOWIENIA: usize = 5;
 pub(crate) const PRZERWA_PONOWIENIA: f64 = 0.4;
 
-pub(crate) const NAZWA: &str = r"^[\w][\w .,:/+()-]{1,59}$";
 pub(crate) const ZNACZNIK: &str = r"\{([a-z_][a-z0-9_]{0,30})(\|-)?\}";
-pub(crate) const NAZWA_PARAMU: &str = r"^[a-z_][a-z0-9_]{0,30}$";
 pub(crate) const POLE_TAJNE: &str = r"hasł|hasl|password|passw|\bpass\b|\bpin\b|\bkod|code|otp|2fa|\bsms|cvv|cvc|blik|token|sekret|secret|weryfikac|verif";
 pub(crate) const POLE_HASLA: &str = r"hasł|hasl|password|passw|\bpass\b";
 pub(crate) const ROLE_TAJNE: [&str; 1] = ["password text"];
-pub(crate) const SEKRET_TEKST: &str = r"sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|(?<![\d])(?:\d[ -]?){12,18}\d(?![\d])";
 pub(crate) const DLUGI_TOKEN: &str = r"[A-Za-z0-9]{32,}";
-pub(crate) const PARAMY_TAJNE: &str = r"token|sess|^sid$|auth|key|^code$|kod|sig|password|passwd|hasl|otp|ticket|nonce|csrf|jwt|secret|^state$|access|refresh";
 pub(crate) const BANER: &str = r"^(?:akceptuj\w*|zaakceptuj\w*|zgadzam\w*|zgoda|accept\w*|agree|allow\w*|zezwól\w*|ok, rozumiem|rozumiem|odrzuć\w*|odrzucam|reject\w*|decline|tylko niezbędne|only necessary|zamknij|close|nie teraz|później|not now|nie, dziękuję|no thanks|x|×|✕)(?!\w)";
 pub(crate) const BANER_SLOWA: &str = r"cookie|ciasteczk|plików cookie|zgod";
 pub(crate) const OBCE: [&str; 6] = [
@@ -874,24 +870,6 @@ pub(crate) fn odmiany(wartosc: &str) -> Vec<(String, String)> {
         }
     }
     wynik
-}
-
-fn re_escape(pattern: &str) -> String {
-    const SPECJALNE: &str = "()[]{}?*+-|^$\\.&~# \t\n\r\u{0b}\u{0c}";
-    let mut wynik = String::new();
-    for z in pattern.chars() {
-        if SPECJALNE.contains(z) {
-            wynik.push('\\');
-        }
-        wynik.push(z);
-    }
-    wynik
-}
-
-/// Wartość jako całość: nie fragment słowa, liczby ani znacznika `{nazwa}`.
-pub(crate) fn granica(postac: &str) -> String {
-    let znaki = "0-9A-Za-ząćęłńóśźżĄĆĘŁŃÓŚŹŻ_{}|";
-    format!("(?<![{znaki}]){}(?![{znaki}])", re_escape(postac))
 }
 
 fn zamien_granice(tekst: &str, postac: &str, zamiennik: &str) -> String {
@@ -2756,10 +2734,6 @@ mod testy {
                 ("rower+miejski".to_owned(), String::new()),
                 ("rower-miejski".to_owned(), "|-".to_owned()),
             ]
-        );
-        assert_eq!(
-            granica("a b"),
-            "(?<![0-9A-Za-ząćęłńóśźżĄĆĘŁŃÓŚŹŻ_{}|])a\\ b(?![0-9A-Za-ząćęłńóśźżĄĆĘŁŃÓŚŹŻ_{}|])"
         );
         let w = wartosci(&[("fraza", "telefon"), ("cena_od", "60")]);
         assert_eq!(

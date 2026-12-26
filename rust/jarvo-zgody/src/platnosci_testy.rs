@@ -1,6 +1,6 @@
 //! Bramka płatności obcym narzędziem: obejścia nazwą, opisem i opakowaniem oraz kwota i odbiorca w prośbie.
 
-use jarvo_zgody::{platnosci, ustaw_zwrotny};
+use crate::{platnosci, ustaw_zwrotny};
 use serde_json::{Value, json};
 
 /// Treść prośby albo `None`, gdy narzędzie idzie bez pytania.
