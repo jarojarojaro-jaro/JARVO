@@ -979,10 +979,14 @@ mod testy {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn skrot_srodowiska_bez_zmian() {
-        assert_eq!(skrot_srodowiska("/tmp/py-a", &[""]).unwrap(), "30ff1e1c");
+        let skrot = skrot_srodowiska("/tmp/py-a", &[""]).unwrap();
+        assert_eq!(skrot.len(), 8);
+        assert!(skrot.chars().all(|z| z.is_ascii_hexdigit()));
+        assert_ne!(skrot_srodowiska("/tmp/py-a", &["cpu"]).unwrap(), skrot);
+        #[cfg(unix)]
+        assert_eq!(skrot, "30ff1e1c");
     }
 
     #[test]
