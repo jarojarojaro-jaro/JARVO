@@ -38,7 +38,7 @@ Object.assign(SLOWNIK.pl, {
   "akt.nic": "Nic nie czeka na Ciebie.", "akt.nic_pod": "Gdy coś będzie wymagało Ciebie, pojawi się tutaj.",
   "akt.przejrzane": { one: "Dziś {n} wpis od agentów", few: "Dziś {n} wpisy od agentów", many: "Dziś {n} wpisów od agentów", other: "Dziś {n} wpisu od agentów" },
   "akt.w_tym": "w tym {n}", "akt.ulozone": "Sprawdzone {kiedy}",
-  "akt.w_toku": "Robi się", "akt.zlecone": "Agenci rozstrzygają sami", "akt.zlecone_pod": "O to agenci chcieli Cię zapytać. Twoje zasady już na to odpowiadają, więc nic nie musisz robić.", "akt.decyzja": "Czeka na Ciebie", "akt.zepsute": "Nie działa", "akt.gotowe": "Dobre wiadomości", "akt.wiedz": "Warto wiedzieć",
+  "akt.w_toku": "Robi się", "akt.zlecone": "Agenci rozstrzygają sami", "akt.zlecone_pod": "O to agenci chcieli Cię zapytać. Twoje zasady już na to odpowiadają, więc nic nie musisz robić.", "akt.zlecone_pod_otwarte": "O to agenci chcieli Cię zapytać, a Twoje zasady już na to odpowiadają. Przy niedokończonych stoi, co wyszło i do kiedy.", "akt.decyzja": "Czeka na Ciebie", "akt.zepsute": "Nie działa", "akt.gotowe": "Dobre wiadomości", "akt.wiedz": "Warto wiedzieć",
   "akt.tak": "Tak", "akt.zrobione": "Zrobione", "akt.gdzie": "Zrób to na {gdzie}", "akt.wyslane": "Wysłane do: {kto}", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.podaj": "Podaj", "akt.podaj_razem": "Potrzebne od Ciebie, w jednej wiadomości:", "akt.radzi": "radzi {kto}", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
   "akt.pole": "Twoja odpowiedź", "akt.wysylam": "Wyślę za chwilę do: {kto}", "akt.cofnij": "Cofnij",
   "akt.po_tak": "Po „Tak”: {co}", "akt.po_podaniu": "Gdy podasz: {co}", "akt.po_zrobieniu": "Gdy zrobisz: {co}", "akt.pr_czeka": "{kto} zaraz zacznie", "akt.pr_pracuje": "{kto} już to robi, od {g}",
@@ -79,7 +79,7 @@ Object.assign(SLOWNIK.en, {
   "akt.nic": "Nothing is waiting for you.", "akt.nic_pod": "When something needs you, it will show up here.",
   "akt.przejrzane": { one: "{n} post from your agents today", other: "{n} posts from your agents today" },
   "akt.w_tym": "including {n}", "akt.ulozone": "Checked {kiedy}",
-  "akt.w_toku": "In progress", "akt.zlecone": "Agents decide these themselves", "akt.zlecone_pod": "Agents wanted to ask you this. Your rules already answer it, so there is nothing for you to do.", "akt.decyzja": "Waiting for you", "akt.zepsute": "Not working", "akt.gotowe": "Good news", "akt.wiedz": "Good to know",
+  "akt.w_toku": "In progress", "akt.zlecone": "Agents decide these themselves", "akt.zlecone_pod": "Agents wanted to ask you this. Your rules already answer it, so there is nothing for you to do.", "akt.zlecone_pod_otwarte": "Agents wanted to ask you this and your rules already answer it. Unfinished ones say what came of them and the deadline.", "akt.decyzja": "Waiting for you", "akt.zepsute": "Not working", "akt.gotowe": "Good news", "akt.wiedz": "Good to know",
   "akt.tak": "Yes", "akt.zrobione": "Done", "akt.gdzie": "Do it at {gdzie}", "akt.wyslane": "Sent to: {kto}", "akt.nie": "No", "akt.napisz": "Write", "akt.podaj": "Tell them", "akt.podaj_razem": "Needed from you, in one message:", "akt.radzi": "{kto} suggests", "akt.wyslij": "Send", "akt.anuluj": "Cancel",
   "akt.pole": "Your answer", "akt.wysylam": "Sending shortly to: {kto}", "akt.cofnij": "Undo",
   "akt.po_tak": "After “Yes”: {co}", "akt.po_podaniu": "Once you answer: {co}", "akt.po_zrobieniu": "Once done: {co}", "akt.pr_czeka": "{kto} is about to start", "akt.pr_pracuje": "{kto} is on it since {g}",
@@ -112,6 +112,8 @@ const imieRozmowcy = (r) => nazwaRozmowcy(r).split(":")[0].trim();
 // nazwa agenta wersalikami w Historii, w języku widoku; `techniczny`: końce prac pomocników sesji omp
 const etykietaAgenta = (profil, rodzaj, techniczny) => (rodzaj === RODZAJ_GLOWNY || profil === RODZAJ_GLOWNY ? T("rap.poranny") : techniczny ? T("rap.prace", { kto: imieAgenta(profil) }).toUpperCase() : imieAgenta(profil || rodzaj).toUpperCase());
 const kluczGrupy = (r) => (r.rodzaj === RODZAJ_GLOWNY ? RODZAJ_GLOWNY : r.profil || r.rodzaj);
+// punkt streszczenia skrócony wielokropkiem: jego pełne zdanie jest w treści
+const uciete = (r) => (r.punkty || []).some((p) => /…$/.test(p.wartosc));
 const maCalosc = (r) => Boolean(String(r.szczegoly ?? r.tekst ?? "").trim());
 
 // ------------------------------------------------------------------------------------------------- daty (czyste)
@@ -297,12 +299,16 @@ function Punkty({ punkty }) {
 }
 
 // pytania raportu, który czeka na decyzję: widoczne bez rozwijania (styl decyzji z pełnej treści)
-const Pytania = ({ r }) => (stanRaportu(r) === "decyzja" && (r.pytania || []).length
+const Pytania = ({ r }) => (r.losy ? html`
+    ${r.czeka.length > 0 && html`<section class="j-rap-r-t j-rap-pytania" aria-label=${T("rap.pytania")}><${TrescMd} klasa="j-msg-t" tekst=${ukladRaportu(r.czeka.map(({ p }, i) => `${i + 1}. ${p.calosc}`).join("\n"))}/></section>`}
+    ${r.losy.length > r.czeka.length && html`<ul class="j-rap-losy">${r.losy.filter((y) => !r.czeka.includes(y)).map(({ p, x }, i) => html`<li key=${i}><span>${jezykAkt(p.tresc)}</span>
+      <b class=${ZAMKNIETE.includes(x.los) ? "is-ok" : ""}><${Ikona} n=${ikonaLosu(x)} r=${14}/>${zdanieLosu(p, x, r.profil)}</b></li>`)}</ul>`}`
+  : stanRaportu(r) === "decyzja" && (r.pytania || []).length
   ? html`<section class="j-rap-r-t j-rap-pytania" aria-label=${T("rap.pytania")}>
       <${TrescMd} klasa="j-msg-t" tekst=${ukladRaportu(r.pytania.map((p, i) => `${i + 1}. ${p}`).join("\n"))}/></section>`
   : null);
 
-const TrescRaportu = ({ r }) => html`<div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(r.szczegoly ?? r.tekst)} klasa="j-msg-t"/></div>`;
+const TrescRaportu = ({ r }) => html`<div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(doCzytania(r.szczegoly ?? r.tekst))} klasa="j-msg-t"/></div>`;
 
 function useKopiuj(tekst) {
   const [ok, setOk] = useState(false);
@@ -312,7 +318,8 @@ function useKopiuj(tekst) {
   return html`<${Przycisk} rodzaj="cichy" ikona=${ok ? "check" : "copy"} etykieta=${T(ok ? "md.skopiowano" : "msg.kopiuj")} klasa="j-rap-kopiuj" onClick=${kopiuj}/>`;
 }
 
-const PrzyciskOdpowiedz = ({ r, rozmowca }) => rozmowca && html`<${Przycisk} rodzaj=${stanRaportu(r) === "decyzja" ? "glowny" : "zwykly"} ikona="turn" data-odpowiedz=""
+// na raport, którego pytania są już zamknięte, nie ma czego odpowiadać
+const PrzyciskOdpowiedz = ({ r, rozmowca }) => rozmowca && !r.zamkniete && html`<${Przycisk} rodzaj=${stanRaportu(r) === "decyzja" ? "glowny" : "zwykly"} ikona="turn" data-odpowiedz=""
   etykieta=${T("rap.odpowiedz_tip", { kto: imieRozmowcy(rozmowca) })} onClick=${() => odpowiedzNaRaport(r, rozmowca)}>${T("rap.odpowiedz")}</${Przycisk}>`;
 
 // Raport zwinięty (sedno, punkty, pytania przy decyzji); „Całość” rozwija treść w miejscu, a szeroko wybiera raport do
@@ -353,7 +360,7 @@ function RaportPelny({ r, rozmowca, kolor }) {
   return html`<article class=${cx("j-rap-pelny", `is-${stanRaportu(r)}`)} style=${{ "--j-rap-kolor": kolor }} aria-labelledby="rap-pelny-tytul" aria-live="polite">
     <${NaglowekRaportu} r=${r} id="rap-pelny-tytul"/><${Oryginal} tekst=${r.tekst}/>
     <p class="j-rap-sedno">${r.sedno || nazwaRaportu(r.profil, r.rodzaj)}</p>
-    <${Punkty} punkty=${r.punkty}/>
+    ${!(uciete(r) && maCalosc(r)) && html`<${Punkty} punkty=${r.punkty}/>`}
     <${Pytania} r=${r}/>
     <footer class="j-rap-r-s"><${PrzyciskOdpowiedz} r=${r} rozmowca=${rozmowca}/>${kopiuj}</footer>
     ${maCalosc(r) && html`<${TrescRaportu} r=${r}/>`}
@@ -454,6 +461,7 @@ function terminAkt(ts, teraz = Date.now() / 1000) {
   const kiedy = dni <= 0 ? T("akt.dzis_do", { g }) : dni === 1 ? T("akt.jutro_g", { g }) : `${Czas.data(ts, teraz)} ${g}`;
   return T("akt.do", { kiedy: kiedy.trim() });
 }
+const niedokonczoneZlecenie = (x) => ["wlasciciel", "nie_wyszlo"].includes((x.los || {}).stan);
 const jutroRano = (teraz = Date.now() / 1000) => granicyDnia(kluczDnia(teraz)).przed + 7 * 3600;
 // wiadomość do agenta: cytat sprawy i pytania, pod nim odpowiedź
 // ruch jego ręką kończy „Zrobione”, a nie „Tak”: „Tak” na „Czy podłączysz telefon?” brzmiało jak obietnica
@@ -801,8 +809,9 @@ function Lista({ dzienBriefu }) {
             <div>${(dwie ? lewe : grupy).map(grupa)}</div>
             <div>${dwie && grupy.filter((g) => !lewe.includes(g)).map(grupa)}
               ${reszta.map(([n, cicha]) => html`<${Zwiniete} key=${n} tytul=${`${T(`akt.${n}`)} (${d[n].length})`}><div class="j-akt-w">${d[n].map((k) => karta(k, cicha))}</div></${Zwiniete}>`)}
-              ${(d.zlecone || []).length > 0 && html`<${Zwiniete} tytul=${`${T("akt.zlecone")} (${d.zlecone.length})`}><p class="j-akt-zlec">${T("akt.zlecone_pod")}</p><ul>${d.zlecone.map((x, i) => html`<li key=${i}>
-                <time datetime=${new Date(x.at * 1000).toISOString()}>${Czas.godzina(x.at)}</time><span><b>${imieAgenta(x.profil).toUpperCase()}</b>${x.pytanie}</span></li>`)}</ul></${Zwiniete}>`}
+  ${(d.zlecone || []).length > 0 && html`<${Zwiniete} tytul=${`${T("akt.zlecone")} (${d.zlecone.length})`}><p class="j-akt-zlec">${T(d.zlecone.some(niedokonczoneZlecenie) ? "akt.zlecone_pod_otwarte" : "akt.zlecone_pod")}</p><ul class="j-akt-zlec-l">${d.zlecone.map((x, i) => html`<li key=${i}>
+                <time datetime=${new Date(x.at * 1000).toISOString()}>${kiedyAkt(x.at)}</time><span><b>${imieAgenta(x.profil).toUpperCase()}</b>${x.pytanie}
+                ${niedokonczoneZlecenie(x) && html`<em>${zdanieLosu(null, { los: "niedokonczone", sprawa: x.los }, x.profil)}</em>`}</span></li>`)}</ul></${Zwiniete}>`}
               <a class="j-akt-stopka" href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true })}>${T("akt.przejrzane", { n: d.dzis.wpisy })}${d.dzis.powtorki > 0 ? `, ${T("akt.w_tym", { n: T("rap.powtorki", { n: d.dzis.powtorki }) })}` : ""} →</a></div>
           </div>
         </div>`}
