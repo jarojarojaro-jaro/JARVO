@@ -2459,14 +2459,16 @@ fn hostname() -> String {
 }
 
 /// Klient lokalnego serwera modeli: bez proxy i przekierowań, każde pytanie na osobnym połączeniu.
-static KLIENT_MODELI: LazyLock<reqwest::blocking::Client> = LazyLock::new(|| {
-    reqwest::blocking::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .pool_max_idle_per_host(0)
-        .timeout(Duration::from_millis(350))
+/// Osobny limit na połączenie i na każdy odczyt: serwer zajęty modelem oddaje odpowiedź po kawałku.
+static KLIENT_MODELI: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    let limit = Duration::from_millis(350);
+    ureq::AgentBuilder::new()
+        .redirects(0)
+        .max_idle_connections(0)
+        .timeout_connect(limit)
+        .timeout_read(limit)
+        .timeout_write(limit)
         .build()
-        .expect("budowa klienta HTTP serwera modeli")
 });
 
 /// `GET` JSON-a z lokalnego serwera modeli: kod (0 bez odpowiedzi) i treść do 256 KB, gdy jest JSON-em.
@@ -2477,25 +2479,52 @@ fn http_json(host: &str, port: i64, sciezka: &str) -> (i64, Option<Value>) {
         host.to_owned()
     };
     let odp = KLIENT_MODELI
-        .get(format!("http://{host}:{port}{sciezka}"))
-        .header(header::CONNECTION, "close")
-        .send();
-    let Ok(odp) = odp else {
+        .get(&format!("http://{host}:{port}{sciezka}"))
+        .set("Connection", "close")
+        .call();
+    let (Ok(odp) | Err(ureq::Error::Status(_, odp))) = odp else {
         return (0, None);
     };
-    let kod = i64::from(odp.status().as_u16());
+    let kod = i64::from(odp.status());
     let mut cialo = Vec::new();
-    if odp.take(256 * 1024).read_to_end(&mut cialo).is_err() {
+    if odp.into_reader().take(256 * 1024).read_to_end(&mut cialo).is_err() {
         return (0, None);
     }
-    let dane = serde_json::from_slice(&cialo).ok().filter(|v: &Value| !v.is_null());
-    (kod, dane)
+    let dane = serde_json::from_str(&String::from_utf8_lossy(&cialo));
+    (kod, dane.ok().filter(|v: &Value| !v.is_null()))
 }
 
 #[cfg(test)]
 mod testy {
     use super::*;
+    use std::io::Write;
     use tower::ServiceExt;
+
+    /// Serwer modeli zajęty liczeniem: każdy kawałek w limicie, cała odpowiedź dłużej, a w nazwie urwany znak.
+    #[test]
+    fn odpowiedz_serwera_modeli_w_kawalkach_i_ze_zlym_bajtem() {
+        let serwer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = i64::from(serwer.local_addr().unwrap().port());
+        let watek = std::thread::spawn(move || {
+            let (mut c, _) = serwer.accept().unwrap();
+            let _ = c.read(&mut [0; 4096]).unwrap();
+            for kawalek in [
+                &b"HTTP/1.1 503 Zajety\r\n"[..],
+                b"Content-Length: 10\r\n\r\n",
+                b"{\"a\":",
+                b"\"x\xc4\"}",
+            ] {
+                std::thread::sleep(Duration::from_millis(200));
+                c.write_all(kawalek).unwrap();
+            }
+        });
+        assert_eq!(
+            http_json("127.0.0.1", port, "/slots"),
+            (503, Some(json!({"a": "x\u{fffd}"})))
+        );
+        watek.join().unwrap();
+        assert_eq!(http_json("127.0.0.1", port, "/slots"), (0, None));
+    }
 
     /// Brama odpowiada na wiadomość błędem w JSON, który nie jest obiektem.
     #[tokio::test]
