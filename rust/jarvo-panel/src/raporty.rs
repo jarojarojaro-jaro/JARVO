@@ -1063,6 +1063,18 @@ fn do_widoku(w: &Wiersz, granica: f64) -> Value {
             Value::String(system::py_strip(&tresc).to_owned()),
         );
     }
+    // punkt streszczenia skrócony do kilku słów: treść ma jego pełne zdanie, bez sedna i pytań, które stoją obok
+    let uciete = |p: &Value| p["wartosc"].as_str().is_some_and(|w| w.ends_with('…'));
+    if m["punkty"].as_array().is_some_and(|l| l.iter().any(uciete)) {
+        let (tresc, _) = streszczenie::bez_pytan(&w.tekst);
+        let bez_sedna = match tresc.split_once('\n') {
+            Some((pierwsza, reszta)) if pierwsza.trim_start().to_uppercase().starts_with("SEDNO") => {
+                reszta.trim_start()
+            }
+            _ => &tresc,
+        };
+        m.insert("szczegoly".to_owned(), Value::String(bez_sedna.to_owned()));
+    }
     Value::Object(m)
 }
 

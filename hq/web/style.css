@@ -3075,12 +3075,28 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-brief-czeka, .j-brief-los { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px 14px; background: var(--j-tlo-karta); }
 .j-brief-czeka { box-shadow: inset 4px 0 0 var(--j-uwaga), inset 0 0 0 1px var(--j-linia); padding-left: 18px; }
 .j-brief-los { box-shadow: inset 4px 0 0 var(--j-wolny), inset 0 0 0 1px var(--j-linia); padding-left: 18px; }
-.j-brief-los.is-bez { box-shadow: inset 4px 0 0 var(--j-tekst-2), inset 0 0 0 1px var(--j-linia); }
+.j-brief-los.is-niedokonczone { box-shadow: inset 4px 0 0 var(--j-uwaga), inset 0 0 0 1px var(--j-linia); }
+.j-brief-los-g { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.j-brief-los-g + .j-brief-los-g { padding-top: 12px; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-brief-los-k.is-otwarte .j-i, .j-brief-mimo .j-i { color: var(--j-uwaga); }
+.j-brief-mimo { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 14px 14px; font: 500 15px/22px var(--j-font-ui); color: var(--j-tekst); }
+.j-brief-wyn > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; font: 400 14px/20px var(--j-font-ui); color: var(--j-tekst-2); cursor: pointer; list-style: none; }
+.j-brief-wyn > summary::-webkit-details-marker { display: none; }
+.j-brief-wyn > summary > span { font-weight: 500; color: var(--j-link); }
+.j-brief-wyn[open] > summary .j-i { transform: rotate(180deg); }
+.j-brief-sami > .j-brief-los { box-shadow: none; }
+.j-rap-losy { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font: 400 14px/20px var(--j-font-ui); color: var(--j-tekst-2); }
+.j-rap-losy li > b { display: flex; align-items: center; gap: 6px; font-weight: 500; color: var(--j-tekst); }
+.j-rap-losy li > b .j-i { flex: none; }
+.j-rap-losy li > b.is-ok .j-i { color: var(--j-wolny); }
+.j-rap-system .j-akt-zlec-l li { grid-template-columns: 104px minmax(0, 1fr); }
+.j-akt-zlec-l em { display: block; font-style: normal; font-weight: 500; color: var(--j-uwaga); }
+.j-brief-los.is-bez_odpowiedzi { box-shadow: inset 4px 0 0 var(--j-tekst-2), inset 0 0 0 1px var(--j-linia); }
 .j-brief-czeka > div { display: grid; gap: 6px; }
 .j-brief-czeka h3, .j-brief-los h3 { margin: 0; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-brief-los ul, .j-brief-gl .j-brief-los ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .j-brief-los li p { margin: 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tresc); overflow-wrap: anywhere; }
-.j-brief-los li .j-brief-los-k { display: flex; align-items: center; gap: 6px; font-weight: 500; color: var(--j-tekst); }
+.j-brief-los li .j-brief-los-k, .j-akt-p > .j-brief-los-k { display: flex; align-items: center; gap: 6px; font-weight: 500; color: var(--j-tekst); }
 .j-brief-los-k .j-i { flex: none; color: var(--j-wolny); }
 .j-brief-los li .j-brief-zasada { font-size: 13.5px; line-height: 20px; color: var(--j-tekst-2); }
 .j-oryg { font: 400 12.5px/18px var(--j-font-ui); letter-spacing: 0; text-transform: none; color: var(--j-tekst-2); }

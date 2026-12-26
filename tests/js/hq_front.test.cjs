@@ -16,7 +16,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
 const PRZED = `const React = { useSyncExternalStore: (_, f) => f() }; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const EFEKTY = [], useEffect = (f, od) => { EFEKTY.push(Object.assign(f, { od })); };
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };
 const nazwaRozmowcy = (r) => (!isPL() && r.nazwa_en) || r.nazwa;\n`;
-const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, briefDoWidoku, Brief, BladAkt, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
+const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, Raport, RaportPelny, briefDoWidoku, Brief, BladAkt, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -1342,11 +1342,12 @@ test("Brief: pytanie z raportu ma przyciski, dopóki czeka, a potem wynik", () =
   const p = (x) => ({ stan: "karta", sprawa: 7, pytanie: { pl: "Zatwierdzić?" }, ...x }), k = { id: 7, pytania: [{ pl: "Zatwierdzić?" }] };
   const b = { koniec: null, odpowiedzi: [] }, d = { wierzch: [k], dawno: [], w_toku: [] }, pusta = { wierzch: [], dawno: [], w_toku: [] };
   eq(M.losPytania(b, d, p()), { los: "otwarte", k, nry: [0] });
-  eq(M.losPytania({ ...b, koniec: 1 }, d, p()), { los: "bez_odpowiedzi" });
+  eq(M.losPytania({ ...b, koniec: 1 }, d, p()), { los: "czeka" });
+  eq(M.losPytania({ ...b, koniec: 1 }, pusta, p()), { los: "bez_odpowiedzi" });
   eq(M.losPytania(b, pusta, p()), { los: "nieaktualne" });
   const odp = { sprawa: 7, pytanie: { pl: "Zatwierdzić?" }, odp: "tak", at: 5, praca: { stan: "gotowe" } };
   eq(M.losPytania({ ...b, odpowiedzi: [odp] }, pusta, p()), { los: "odp", odp: "tak", at: 5, praca: { stan: "gotowe" } });
-  eq(M.losPytania(b, d, { stan: "agent", at: 9, zasada: "z", praca: null }), { los: "agent", at: 9, praca: null, zasada: "z" });
+  eq(M.losPytania(b, d, { stan: "agent", at: 9, zasada: "z", praca: null, klucz: "k" }), { los: "agent", at: 9, praca: null, zasada: "z", klucz: "k" });
   // Historia: przy wpisie liczą się tylko pytania, które dalej czekają
   const wpisy = [{ id: "a", stan: "decyzja", decyzje: 2 }, { id: "b", stan: "decyzja", decyzje: 1 }, { id: "c", stan: "decyzja", decyzje: 4 }];
   const zBriefu = { odpowiedzi: [], cisi: [], glowny: null, ekrany: [{ raporty: [{ id: "a", pytania: [p(), { stan: "agent" }] }, { id: "b", pytania: [p({ odp: "tak" })] }] }] };
@@ -1507,6 +1508,98 @@ test("Brief dnia: przycisk „Odpowiedz na liście” pojawia się, gdy lista do
   const m = { id: 1, rodzaj: "gotowe", zmieniona: 5, tytul: { pl: "Logo", en: "Logo" }, zdania: [], pytania: [] };
   const karta = (link) => { const x = widokAkt(M.KartaZBriefu, { x: { m: { ...m, link } }, b: briefAkt("2026-12-24"), d: null }); x.koniec(); return [x.jest("KartaPliku"), x.wezly.some(([k, v]) => k === "link" && v === link)]; };
   eq([karta("/home/x/logo.png"), karta("/home/x/RAPORT.md"), karta("https://a.pl/logo.png")], [[true, false], [false, true], [false, true]]);
+  T.wymus = null;
+});
+
+// tekst widoku razem z tym, co rysują jego komponenty (atrapy z nazwą dają tylko swoją treść)
+const tekstAkt = (K, wlasciwosci) => {
+  widokAkt(K, wlasciwosci).koniec();                             // podstawia atrapy
+  kontekst.useState = (v) => [typeof v === "function" ? v() : v, () => {}];
+  const tekst = (x) => {
+    if (Array.isArray(x)) return x.map(tekst).join(" ");
+    if (x == null || typeof x === "boolean" || typeof x === "function") return "";
+    if (!x.s) return String(x);
+    let out = "", wTagu = false, k = null;
+    x.s.forEach((t, i) => {
+      if (wTagu && t.includes(">")) { if (k) out += ` ${tekst([k.K, k.K.name].includes("TrescMd") ? k.p.tekst : typeof k.K === "function" && k.K(k.p))} `; k = null; wTagu = false; t = t.slice(t.indexOf(">") + 1); }
+      if (!wTagu) { out += ` ${t.replace(/<[^>]*(>|$)/g, " ")} `; wTagu = t.lastIndexOf("<") > t.lastIndexOf(">"); }
+      if (i >= x.v.length) return;
+      const v = x.v[i], nazwa = /([\w-]+)=$/.exec(t);
+      if (/<$/.test(t)) { assert.ok(v, "znacznik bez komponentu: React też go nie narysuje"); k = { K: v, p: {} }; }
+      else if (wTagu) { if (k && nazwa) k.p[nazwa[1]] = v; } else out += tekst(v);
+    });
+    return out;
+  };
+  return tekst(K(wlasciwosci)).replace(/\s+/g, " ").trim();
+};
+const raportAkt = (x) => ({ id: "h", profil: "jarvo-hacker", rodzaj: "hacker", nazwa: "HACKER", ts: 5, tekst: "Raport.", sedno: "Jeden konkurs.", pytania: [], ...x });
+const razy = (t, co) => t.split(co).length - 1;
+
+test("Brief dnia: sprawa, której agent nie skończył, stoi z terminem jako nieskończona, a wynik jest raz", () => {
+  T.wymus = "pl";
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [{ cel: "jarvo-hacker", nazwa: "Hacker" }], agenci: {} }));
+  const praca = { stan: "gotowe", kto: "jarvo-hacker", od: 5, do: 10, wynik: "Długi wynik Hackera." }, termin = Date.now() / 1000 + 86400;
+  const p = (pl, x) => ({ tresc: { pl, en: pl }, calosc: pl, at: 5, zasada: "Robisz sam.", klucz: "akt-1", praca, ...x });
+  const pytania = [p("AI4Life: robimy?", { stan: "otwarte", los: { stan: "wlasciciel", co: ["reCAPTCHA zatrzymała formularz."], termin } }), p("Zoo: budujemy?", { stan: "agent", praca: { ...praca, wynik: "" } })];
+  const sami = [{ profil: "jarvo-hacker", pytanie: "Czy Sarvam?", zasada: "z", at: 5, klucz: "akt-2", praca: { ...praca, wynik: "" }, los: { stan: "zamkniete" } }];
+  const b = briefAkt("2026-12-24", { cisi: [{ profil: "jarvo-hacker", raporty: [raportAkt({ pytania })] }], sami, glowny: { wpis: "g", ts: 5, zdania: [], plan: [], tekst: "Nic nie czeka.", pytania: [], mimo_to_czeka: true } });
+  const t = tekstAkt(M.BriefDnia, { b });
+  assert.ok(t.includes("Jeszcze nieskończone") && t.includes("Został jeden Twój krok, termin ") && t.includes("reCAPTCHA zatrzymała formularz."), t);
+  assert.ok(t.includes("Już rozstrzygnięte Zoo: budujemy?") && !t.split("Już rozstrzygnięte Zoo")[1].includes("AI4Life") && !t.includes("Nic ważnego nie mieli: Hacker") && t.includes("sprawy poniżej dalej czekają"), t);
+  eq([razy(t, "Długi wynik Hackera."), razy(t, "Twoja zasada: Robisz sam."), razy(t, "Czy Sarvam?")], [1, 1, 1]);
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [] }));
+  T.wymus = null;
+});
+
+test("Brief z wcześniejszego dnia nie dokłada pytań, które karta dostała później", () => {
+  const p = (pl) => ({ pl, en: pl }), m = { id: 7, tytul: p("Dawny"), zdania: [p("dawne")], pytania: [p("Miasto?")] };
+  const k = { ...m, tytul: p("Nowy"), zdania: [p("nowe")], pytania: [p("Miasto?"), p("Rozmowa AI?")] }, b = briefAkt("2026-12-01", { ekrany: [{ profil: "jarvo-web", karty: [m], niepewne: [], raporty: [] }] });
+  const karta = (d) => M.ekranyBriefu(b, d)[0].karty[0];
+  const { k: widok } = karta(listaAkt({ wierzch: [k] }));
+  eq([widok.pytania.map((x) => x.pl), widok.tytul.pl, widok.zdania[0].pl], [["Miasto?"], "Dawny", "dawne"]);
+  assert.strictEqual(karta(listaAkt({ wierzch: [{ ...k, pytania: [p("Rozmowa AI?")] }] })).k, undefined, "o to pyta już co innego");
+});
+
+test("Historia: przy zamkniętych pytaniach stoi wynik bez „Odpowiedz”, a w ramce tylko te, które czekają", () => {
+  T.wymus = "pl";
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [], agenci: {} }));
+  const p = (pl, x) => ({ tresc: { pl, en: pl }, calosc: pl, at: 5, ...x });
+  const r = raportAkt({ stan: "decyzja", decyzje: 2, punkty: [], pytania: ["Kit: zatwierdzić?", "Rozmowa AI: odbyć?"] });
+  const wpis = (pytania, wierzch = []) => { M.ListaAkt.dane = listaAkt({ wierzch }); const [x] = M.czekajacePytania([r], briefAkt("2026-12-24", { ekrany: [{ profil: "jarvo-hacker", karty: [], raporty: [raportAkt({ pytania })] }] }));
+    return [x.stan, x.decyzje, tekstAkt(M.Raport, { r: x, rozmowca: { cel: "jarvo-hacker", nazwa: "Hacker" }, kolor: "" })]; };
+  const kit = p("Kit: zatwierdzić?", { stan: "zamkniete", wynik: { pl: "Jarvo zatwierdził." } });
+  let [stan, ile, t] = wpis([kit]);
+  eq([stan, ile, t.includes("Zamknięte "), t.includes("Odpowiedz")], ["info", 0, true, false]);
+  const k = { id: 9, pytania: [{ pl: "Rozmowa AI: odbyć?" }] };
+  [stan, ile, t] = wpis([kit, p("Rozmowa AI: odbyć?", { stan: "karta", sprawa: 9, pytanie: { pl: "Rozmowa AI: odbyć?" } })], [k]);
+  eq([stan, ile, t.includes("Odpowiedz"), razy(t, "Zamknięte ")], ["decyzja", 1, true, 1]);
+  const ile1 = (q, lista = {}) => { M.ListaAkt.dane = listaAkt(lista); return M.czekajacePytania([r], briefAkt("2026-12-24", { ekrany: [{ profil: "jarvo-hacker", karty: [], raporty: [raportAkt({ pytania: [q] })] }] }))[0].decyzje; };
+  eq(ile1(p("Miasto?", { stan: "bez" })), 1, "nikt się nim nie zajął, więc czeka");
+  const robi = p("Miasto?", { stan: "karta", sprawa: 9, pytanie: { pl: "Miasto?" }, odp: "tak" });
+  eq([ile1(robi, { w_toku: [{ id: 9, pytania: [{ pl: "Miasto?", odp: "tak" }] }] }), ile1(p("Miasto?", { stan: "oddane" }))], [0, 0], "robi to agent");
+  M.ListaAkt.dane = null;
+  T.wymus = null;
+});
+
+test("Historia: podgląd wpisu pokazuje pełne zdania zamiast uciętych punktów", () => {
+  T.wymus = "pl";
+  const t = (x) => tekstAkt(M.RaportPelny, { r: raportAkt({ punkty: [{ etykieta: "Agenci", wartosc: "Trader działa na rutynach i nie ma…" }], ...x }), kolor: "" });
+  assert.ok(!t({ szczegoly: "Trader działa na rutynach i nie ma telefonu." }).includes("ma…"));
+  assert.ok(t({ szczegoly: "" }).includes("ma…"), "bez treści zostaje punkt");
+  const tekst = "SEDNO: Trader działa.\n\n• Telefon: brak";
+  assert.ok(!t({ tekst }).includes("SEDNO:") && t({ tekst }).includes("- Telefon"), "treść zamiast uciętych punktów czyta się jak w briefie");
+  assert.ok(t({ tekst, punkty: [] }).includes("SEDNO:") && t({ tekst, punkty: [] }).includes("• Telefon"), "zwykły wpis ma układ agenta");
+  T.wymus = null;
+});
+
+test("Lista: polecenia dla agentów mówią, z którego są dnia i co nie wyszło", () => {
+  T.wymus = "pl";
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [], agenci: {} }));
+  const wczoraj = M.granicyDnia(M.kluczDnia(Date.now() / 1000)).od - 3600, z = (x) => ({ profil: "jarvo-web", pytanie: "Czy A?", at: wczoraj, praca: { stan: "gotowe" }, los: { stan: "zamkniete" }, ...x });
+  M.ListaAkt.dane = listaAkt({ zlecone: [z(), z({ los: { stan: "nie_wyszlo", termin: Date.now() / 1000 + 86400 } })] });
+  const t = tekstAkt(M.Lista, {});
+  assert.ok(razy(t, "wczoraj 23:00") === 2 && razy(t, "Nie udało się, termin ") === 1 && !t.includes("nic nie musisz robić"), t);
+  M.ListaAkt.dane = null;
   T.wymus = null;
 });
 
