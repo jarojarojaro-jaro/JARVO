@@ -1272,7 +1272,8 @@ impl Archiwum {
                  WYNIK 1: nie udało się | co i dlaczego | RRRR-MM-DD GG:MM\n\
                  WYNIK 1: czeka na właściciela | jaki jeden krok jest jego | RRRR-MM-DD GG:MM\n\
                  Data to termin sprawy w czasie właściciela; bez terminu ją pomiń. Zrobione jest tylko to, co naprawdę \
-                 zamknąłeś: niewysłany formularz to „nie udało się”, a nie „zrobione”."
+                 zamknąłeś: niewysłany formularz to „nie udało się”, a nie „zrobione”. Gdy piszesz po angielsku, te same linie \
+                 mają kształt RESULT 1: done, dropped, in progress, failed albo waiting for owner."
             );
         }
         Ok(wynik)
@@ -2452,7 +2453,8 @@ mod testy {
             tekst.contains("Zapisujemy się bez pytania")
                 && tekst.starts_with("[Aktualizacje")
                 && tekst.contains("1. Pytanie: „Czy zapisać nas na Sarvam?”")
-                && tekst.contains("WYNIK 1: nie udało się |"),
+                && tekst.contains("WYNIK 1: nie udało się |")
+                && tekst.contains("RESULT 1: done"),
             "{tekst}"
         );
         p.a.wyslane(&polecenie).unwrap();
