@@ -1831,9 +1831,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wykonawca span { display: block; }
 .j-msg-czas { font-variant-numeric: tabular-nums; }
 .j-msg-akcje { display: flex; align-items: center; gap: 2px; margin: 4px 0 0 -8px; min-height: 30px; opacity: 0; transition: opacity .16s; }
-/* z myszą: akcje nie rezerwują wiersza, pojawiają się w odstępie pod wiadomością (na dotyku zostają w wierszu) */
+/* Z myszą akcje korzystają z odstępu pod wiadomością, ale przed krokami potrzebują własnego wiersza. */
 @media (hover: hover) {
-  .j-msg-ag > .j-msg-akcje { position: absolute; top: 100%; left: -8px; margin: 0; min-height: 26px; z-index: 1; }
+  .j-msg-ag:not(:has(+ .j-msg-kroki)) > .j-msg-akcje { position: absolute; top: 100%; left: -8px; margin: 0; min-height: 26px; z-index: 1; }
 }
 .j-msg:hover .j-msg-akcje, .j-msg-akcje:focus-within { opacity: 1; }
 .j-msg-akcje .j-msg-odp { color: var(--j-tekst-2); }

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Pod wiadomością oddaną w trakcie pracy przyciski „Kopiuj tekst” i „Odpowiedz” mają własny wiersz i nie zasłaniają kroków.
+
 - Praca pomocnika, która skończyła się normalnie, stoi w rozmowie jako „skończył”, także gdy model dopisał po odpowiedzi dużo własnych danych (wcześniej część takich prac miała podpis „zatrzymany”, a ich tokeny nie wchodziły do licznika).
 
 - Pasek limitu przy rozmówcy nie znika, gdy dostawca chwilowo nie odpowie na pytanie o zużycie: zostaje ostatni znany stan (do kwadransa).

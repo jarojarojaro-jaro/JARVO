@@ -1724,6 +1724,21 @@ async function etap3(browser) {
     return { babel_ms: babelMs, odpowiedz_ms: odpowiedzMs, ...s, szkic: "wraca z wątkiem", zrzut: process.env.JARVO_E2E_ZRZUT ? "zapisany" : "w katalogu testu" };
   });
 
+  await krok("10a", "Kopiuj i Odpowiedz nie zasłaniają kroków po oddanej części tury", async () => {
+    // Chromium bez ekranu na Linuksie potrafi zgłaszać brak myszy nawet na szerokim ekranie.
+    const mysz = await chromium.launch({ executablePath: PRZEGLADARKA, args: ["--no-sandbox",
+      "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"] });
+    try {
+      const storageState = await ctx.storageState();
+      for (const width of [1568, 1366, 390]) {
+        const p = await mysz.newPage({ storageState, viewport: { width, height: 900 }, hasTouch: width === 390 });
+        musi(await p.evaluate(() => matchMedia("(hover: hover)").matches) === (width !== 390), `Tryb wskaźnika dla ${width} px`);
+        await require("./uklad_krokow.cjs")(p, BASE, wK, J, A);
+        await p.close();
+      }
+    } finally { await mysz.close(); }
+  });
+
   await krok("11", "Markdown odpowiedzi ([dlugo]: nagłówek, lista, tabela, kod); echo <img onerror>, javascript: i <script> zostaje tekstem", async () => {
     musi(wK, "brak wątku z punktu 10");
     await page.fill(POLE, "[dlugo]");
