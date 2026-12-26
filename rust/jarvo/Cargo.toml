@@ -33,6 +33,9 @@ regex.workspace = true
 rusqlite.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 
+[dev-dependencies]
+jarvo-fundament = { workspace = true, features = ["testowe"] }
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 

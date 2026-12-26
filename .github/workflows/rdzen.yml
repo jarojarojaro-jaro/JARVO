@@ -115,14 +115,12 @@ jobs:
       - name: Budowa (${{ matrix.programy }})
         run: |
           python scripts/pamiec_cargo.py odtworz
-          # nieużywany kod zatrzymuje testy cargo, a nie wydanie
-          export RUSTFLAGS="--cap-lints=warn"
           x=; budowa="cargo build"; cel="${{ matrix.cel }}"
           case "$RUNNER_OS" in
             Linux)
               python -m pip install --disable-pip-version-check "ziglang>=0.13,<0.16" "cargo-zigbuild>=0.20,<1"
               budowa="cargo zigbuild"; cel="$cel.2.28"; modul=libjarvo_rdzen.so; koniec=so ;;
-            Windows) RUSTFLAGS="$RUSTFLAGS -C target-feature=+crt-static"; x=.exe; modul=jarvo_rdzen.dll; koniec=pyd ;;
+            Windows) export RUSTFLAGS="-C target-feature=+crt-static"; x=.exe; modul=jarvo_rdzen.dll; koniec=pyd ;;
             *) modul=libjarvo_rdzen.dylib; koniec=so ;;
           esac
           mkdir dist
@@ -217,6 +215,9 @@ jobs:
           restore-keys: testy-${{ matrix.platforma }}-
       # bez testów w dokumentacji: nie ma ani jednego, a samo ich szukanie trwa do 10 s
       - name: Testy cargo
+        env:
+          # nieużywany kod zatrzymuje testy, nie wydanie (jarvo/tests/linty.rs)
+          RUSTFLAGS: -D dead_code -D unused
         run: |
           python scripts/pamiec_cargo.py odtworz
           (cd rust && cargo test --workspace --locked --no-fail-fast --lib --bins --tests)

@@ -93,10 +93,10 @@ windows-sys = { version = "0.101.0", features = [
 ] }
 
 [workspace.lints.rust]
-# Nieużywany kod usuwamy, a nie wyciszamy (liczby w dlug.txt mogą tylko maleć: scripts/hooks/dlug-tylko-w-dol). Budowa
-# wydania i budowa u użytkownika mają --cap-lints=warn, więc tam to tylko ostrzeżenie.
-dead_code = "deny"
-unused = { level = "deny", priority = -1 }
+# Nieużywany kod usuwamy, a nie wyciszamy (liczby w dlug.txt mogą tylko maleć: scripts/hooks/dlug-tylko-w-dol). Tu jest
+# tylko ostrzeżenie, żeby nie zatrzymał budowy wydania ani u użytkownika; błędem robi go krok „Testy cargo” w rdzen.yml.
+dead_code = "warn"
+unused = { level = "warn", priority = -1 }
 unsafe_op_in_unsafe_fn = "deny"
 missing_debug_implementations = "warn"
 
