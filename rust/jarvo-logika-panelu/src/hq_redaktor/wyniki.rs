@@ -203,8 +203,11 @@ fn dokladny(linia: &str, ts: f64) -> Option<f64> {
     let tam = &linia[..po_polsku
         .as_ref()
         .map_or(linia.len(), |c| c.get(0).map_or(0, |m| m.start()))];
-    let w_strefie = STREFA.captures(tam).and_then(|c| {
-        let chwila = z_godzina(&tam[..c.get(1)?.start()])?;
+    let mut od = 0;
+    let strefy = STREFA.captures_iter(tam).filter_map(|c| {
+        let tekst = &tam[od..c.get(1)?.start()];
+        od = c.get(0)?.end();
+        let chwila = z_godzina(tekst)?;
         if c[2].starts_with("CE") {
             return Some(czas_polski(chwila));
         }
@@ -217,6 +220,11 @@ fn dokladny(linia: &str, ts: f64) -> Option<f64> {
                 obok
             };
         Some((chwila.and_utc().timestamp() - godzin * 3600) as f64)
+    });
+    // Najbliższa przyszła chwila, a gdy wszystkie minęły, ostatnia z nich.
+    let w_strefie = strefy.min_by(|a, b| match (*a > ts, *b > ts) {
+        (true, true) => a.total_cmp(b),
+        _ => b.total_cmp(a),
     });
     let przeliczony = po_polsku.and_then(|c| {
         if let Some(chwila) = z_godzina(&c[1]) {
@@ -829,6 +837,37 @@ mod testy {
             nazwa("AI4Life Hackathon (KRAS): stoi na reCAPTCHA."),
             "AI4Life Hackathon"
         );
+    }
+
+    #[test]
+    fn godzina_sprawdzenia_nie_zaslania_terminu_w_innej_strefie() {
+        for (opis, oczekiwany) in [
+            (
+                "Sprawdziłem o 08:15 CET; rejestracja do 29.12 23:59 EST.",
+                1_798_606_740.0,
+            ),
+            (
+                "Checked at 08:15 CET; registration closes Dec 29, 11:59 PM EST.",
+                1_798_606_740.0,
+            ),
+            ("Stan z 26.12 08:15 CET: oddanie do 27.12 23:59 SGT.", 1_798_387_140.0),
+            (
+                "As of Dec 26, 08:15 CET: submit by Dec 27, 11:59 PM SGT.",
+                1_798_387_140.0,
+            ),
+            (
+                "Do 29.12 23:59 EST lub do 27.12 23:59 SGT = 17:59 CET.",
+                1_798_387_140.0,
+            ),
+            (
+                "Submit by Dec 27, 11:59 PM SGT; results Dec 29, 11:59 PM EST.",
+                1_798_387_140.0,
+            ),
+        ] {
+            let wynik = format!("Turnstile: {opis}");
+            let l = los_zlecenia(&wynik, (1, true), "", "jarvo-hacker", &[], TS + 4.0 * 3600.0);
+            assert_eq!(l.termin, Some(oczekiwany), "{opis}");
+        }
     }
 
     #[test]

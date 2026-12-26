@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Aktualizacje przeliczają termin na właściwą godzinę także wtedy, gdy agent wcześniej w tym samym zdaniu podał godzinę sprawdzenia w innej strefie.
+
 - Po zmianie konta lub przejściu na klucz API w omp pasek zużycia nie pokazuje już limitu poprzedniego konta.
 
 - Po udanej kolejnej próbie sprawa znika z „Jeszcze nieskończone” także w briefie otwartym z Historii.
