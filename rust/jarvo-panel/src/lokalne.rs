@@ -10,7 +10,6 @@ use crate::aplikacja::{czas_teraz, http_status_200, parametr};
 use crate::cialo;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
 use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -1903,6 +1902,7 @@ fn port_api_bramy(dane: &Path) -> Option<u16> {
 
 #[cfg(unix)]
 fn zapytaj_brame(dane: &Path) -> Option<Value> {
+    use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
     let bezposrednie = dane.join("gateway.sock");
     let sciezka = if bezposrednie.exists() {
