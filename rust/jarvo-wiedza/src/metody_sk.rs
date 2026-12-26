@@ -2255,7 +2255,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
         "zasiej_lustro" => {
             let sk = skarbiec_z_obj(obj)?;
             let repo = sciezka_wymagana(obj, "repo")?;
-            let (n, zbior) = zasiew::zasiej_lustro(&sk, &repo)?;
+            let (n, zbior) = zasiew::zasiej_lustro(&sk, &repo, &mut Vec::new())?;
             let mut lista: Vec<String> = zbior.into_iter().collect();
             lista.sort();
             Ok(Value::Array(vec![

@@ -966,7 +966,6 @@ mod testy {
         );
     }
 
-    /// Skrót jest w nazwie katalogu venvu: inna wartość przebudowałaby venvy każdej instalacji.
     #[test]
     fn zmienne_i_przedrostki_bez_wielkosci_liter() {
         for (klucz, wynik) in [
@@ -979,6 +978,7 @@ mod testy {
         }
     }
 
+    /// Skrót jest w nazwie katalogu venvu: inna wartość przebudowałaby venvy każdej instalacji.
     #[test]
     fn skrot_srodowiska_bez_zmian() {
         let skrot = skrot_srodowiska("/tmp/py-a", &[""]).unwrap();
