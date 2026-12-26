@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po ponownym otwarciu panelu widać wynik pracy pomocnika także wtedy, gdy przed zamknięciem sesji oddał bardzo długą odpowiedź.
+
 - Lista Aktualizacji szybciej wczytuje polecenia, nad którymi agenci jeszcze pracują.
 
 - Aktualizacje przeliczają termin na właściwą godzinę także wtedy, gdy agent wcześniej w tym samym zdaniu podał godzinę sprawdzenia w innej strefie.

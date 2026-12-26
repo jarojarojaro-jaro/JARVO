@@ -270,7 +270,7 @@ impl Podagent {
         }
     }
 
-    /// Licznik i końce biegów z całego transkryptu; stan czyta się z ogona, więc długi plik wymaga osobnego przejścia.
+    /// Ostatnia odpowiedź może się zaczynać przed oknem odczytu, nawet gdy mieści się w nim wyjście z sesji.
     fn policz_od_poczatku(&mut self) {
         let Ok(plik) = fs::File::open(&self.sciezka) else {
             return;
@@ -283,21 +283,13 @@ impl Podagent {
             calosc.linia(ln.strip_suffix(b"\n").unwrap_or(&ln), self.ruch);
             ln.clear();
         }
-        self.opis = calosc.opis;
-        if !calosc.model.is_empty() {
-            self.model = calosc.model;
-            self.poziom = calosc.poziom;
-        }
-        self.kroki = calosc.kroki;
-        self.zuzycie = calosc.zuzycie;
-        self.dalsze = calosc.dalsze;
-        self.krok_at = calosc.krok_at;
-        self.polecenie = calosc.polecenie;
-        self.po_koncu = calosc.po_koncu;
-        self.konce = calosc.konce;
-        self.bieg_od = calosc.bieg_od;
-        self.bieg_ruszyl = calosc.bieg_ruszyl;
-        self.policzone = true;
+        calosc.nazwa = std::mem::take(&mut self.nazwa);
+        calosc.sciezka = std::mem::take(&mut self.sciezka);
+        calosc.syg = self.syg;
+        calosc.bajt = self.bajt;
+        calosc.ruch = self.ruch;
+        calosc.zauwazony = self.zauwazony;
+        *self = calosc;
     }
 
     /// Jeden wpis transkryptu (pełna linia, bez `\n`) do stanu i do końców biegów.
@@ -993,11 +985,11 @@ pub(crate) fn odswiez(p: &mut Podagent) -> Option<bool> {
     p.syg = Some(syg);
     p.ruch = info.ruch;
     czytaj_podagenta(p, syg.rozmiar);
+    if !p.policzone && (matches!(p.stan.as_deref(), None | Some("pracuje")) || p.ruch > p.konce_od) {
+        p.policz_od_poczatku();
+    }
     if !p.glowa && p.stan.is_some() {
         glowa_podagenta(p);
-    }
-    if !p.policzone && (p.stan.as_deref() == Some("pracuje") || p.ruch > p.konce_od) {
-        p.policz_od_poczatku();
     }
     Some(p.widok() != przed)
 }
@@ -1018,6 +1010,7 @@ fn czytaj_podagenta(p: &mut Podagent, rozmiar: i64) {
         (l, i, start)
     } else {
         let start1 = (rozmiar - OKNO_START as i64).max(0) as usize;
+        p.stan = None;
         p.kroki = 0;
         p.zuzycie = Zuzycie::default();
         p.dalsze = None;
@@ -2375,6 +2368,38 @@ mod testy {
         p.linia(br#"{"type":"custom","customType":"session_exit"}"#, t);
         assert_eq!(p.stan.as_deref(), Some("gotowe"));
         assert_eq!(p.zuzycie.wyjscie, 11);
+    }
+
+    #[test]
+    fn dluga_odpowiedz_przed_wyjsciem_z_sesji_zachowuje_wynik() {
+        let katalog = TempKatalog::nowy("dluga");
+        for (rozmiar, stan, koniec) in [(OKNO_START, "stop", "gotowe"), (OKNO_MAKS, "error", "blad")] {
+            let plik = nowy_plik(&katalog, "Raport");
+            let mut na_zywo = Podagent::nowy("Raport".into(), plik.to_string_lossy().into_owned());
+            odswiez(&mut na_zywo);
+            dopisz(
+                &plik,
+                &format!(
+                    r#"{{"type":"message","message":{{"role":"assistant","usage":{{"output":11}},"stopReason":"{stan}","providerPayload":"{}"}}}}"#,
+                    "x".repeat(rozmiar)
+                ),
+            );
+            dopisz(&plik, r#"{"type":"custom","customType":"session_exit"}"#);
+            for od in [f64::INFINITY, 0.0] {
+                let mut p = Podagent::nowy("Raport".into(), na_zywo.sciezka.clone());
+                p.konce_od = od;
+                odswiez(&mut p);
+                assert_eq!(p.stan.as_deref(), Some(koniec));
+                assert_eq!(p.zuzycie.wyjscie, 11);
+                assert!(p.od.is_some() && p.koniec.is_some());
+                if od == 0.0 {
+                    assert_eq!(p.konce.len(), 1);
+                    assert_eq!(p.konce[0].stan, koniec);
+                }
+            }
+            odswiez(&mut na_zywo);
+            assert_eq!(na_zywo.stan.as_deref(), Some(koniec));
+        }
     }
 
     #[test]
