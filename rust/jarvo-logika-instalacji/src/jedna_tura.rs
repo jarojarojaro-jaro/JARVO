@@ -24,8 +24,6 @@ use jarvo_fundament::sciezka::zlacz;
 use jarvo_fundament::system;
 use jarvo_fundament::{sen_z_przerwaniem, sprawdz_przerwanie};
 
-/// Proces w osobnej grupie: Stop i zamknięcie sięgają też jego potomków.
-pub const NOWA_GRUPA: bool = true;
 /// Czas na wyjście procesu w `kod` (sekundy).
 pub const CZAS_KOD_S: f64 = 10.0;
 /// Czas na spokojne wyjście procesu w `zamknij` (sekundy).
@@ -579,11 +577,11 @@ pub struct Proces {
 
 impl Proces {
     /// Startuje proces z argv, katalogiem i środowiskiem; stdin DEVNULL, stdout i stderr jako potoki.
+    /// Na Uniksie w osobnej grupie: Stop i zamknięcie sięgają też jego potomków.
     pub fn start(
         argv: &[OsString],
         cwd: &Path,
         env: &[(OsString, OsString)],
-        nowa_grupa: bool,
     ) -> Result<(Proces, ChildStdout, ChildStderr), Blad> {
         let Some(program) = argv.first() else {
             return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "brak programu"));
@@ -599,10 +597,7 @@ impl Proces {
             cmd.env(k, w);
         }
         #[cfg(unix)]
-        if nowa_grupa {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         let mut dziecko = cmd.spawn().map_err(|e| Blad::systemu(e, Path::new(program)))?;
         let stdout = dziecko
             .stdout
@@ -703,13 +698,12 @@ pub fn nazwa_sygnalu(sig: i32) -> String {
 /// Potomkowie, którzy przeżyli lidera grupy: SIGTERM, po 2 s SIGKILL; pusta grupa: nic.
 pub fn dobij_grupe<E: From<Blad>>(
     pid: Option<u32>,
-    nowa_grupa: bool,
     nazwa: &str,
     dlaczego: &str,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), E> {
-    if !(nowa_grupa && MA_KILLPG) {
+    if !MA_KILLPG {
         return Ok(());
     }
     let Some(pid) = pid.filter(|&p| p != 0) else {
@@ -1018,7 +1012,6 @@ mod testy {
             &[OsString::from("sh"), OsString::from("-c"), OsString::from("exit 7")],
             Path::new("."),
             &[],
-            true,
         )
         .unwrap();
         assert_eq!(
@@ -1027,14 +1020,13 @@ mod testy {
         );
         assert_eq!(proces.poll(), Some(7));
 
-        let blad = Proces::start(&[OsString::from("/nie/ma/takiego/programu")], Path::new("."), &[], true).unwrap_err();
+        let blad = Proces::start(&[OsString::from("/nie/ma/takiego/programu")], Path::new("."), &[]).unwrap_err();
         assert!(matches!(blad, Blad::System { .. }));
 
         let (proces, _out, _err) = Proces::start(
             &[OsString::from("sh"), OsString::from("-c"), OsString::from("sleep 30")],
             Path::new("."),
             &[],
-            true,
         )
         .unwrap();
         let mut przerwanie = || -> io::Result<()> { Err(io::Error::new(io::ErrorKind::Interrupted, "Ctrl+C")) };
@@ -1044,6 +1036,6 @@ mod testy {
         assert!(proces.czekaj(Some(Duration::from_secs(5)), &mut ok).unwrap().is_some());
         let mut log = |_tekst: &str| -> Result<(), Blad> { Ok(()) };
         let mut przerwanie = || -> io::Result<()> { Ok(()) };
-        dobij_grupe::<Blad>(Some(proces.pid()), true, "grok", "test", &mut log, &mut przerwanie).unwrap();
+        dobij_grupe::<Blad>(Some(proces.pid()), "grok", "test", &mut log, &mut przerwanie).unwrap();
     }
 }

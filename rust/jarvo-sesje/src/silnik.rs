@@ -151,7 +151,7 @@ fn dobij_grupe(sw: &SwiatNatywny, w: &Obiekt, pid: Option<u32>, nazwa: &str, dla
         let wg = wpis.lock().unwrap_or_else(|e| e.into_inner());
         hq_omp_sesje::log(&wg, tekst)
     };
-    jedna_tura::dobij_grupe::<Blad>(pid, jedna_tura::NOWA_GRUPA, nazwa, dlaczego, &mut log, &mut || Ok(()))
+    jedna_tura::dobij_grupe::<Blad>(pid, nazwa, dlaczego, &mut log, &mut || Ok(()))
 }
 
 impl SilnikRpc {
@@ -236,14 +236,7 @@ impl SilnikRpc {
         if let (Some(pid), true) = (pid, zywy) {
             let wpis = self.sw.wg_wpisu(&self.w)?;
             let wg = wpis.lock().unwrap_or_else(|e| e.into_inner());
-            hq_omp_sesje::sygnal(
-                &wg,
-                &Value::from(i64::from(pid)),
-                i64::from(sig),
-                kto,
-                dlaczego,
-                jedna_tura::NOWA_GRUPA,
-            )?;
+            hq_omp_sesje::sygnal(&wg, &Value::from(i64::from(pid)), i64::from(sig), kto, dlaczego, true)?;
         }
         Ok(())
     }
@@ -358,7 +351,7 @@ impl SilnikRpc {
         };
 
         let argv_os: Vec<OsString> = argv.into_iter().map(OsString::from).collect();
-        let start = jedna_tura::Proces::start(&argv_os, &cwd, &env, jedna_tura::NOWA_GRUPA);
+        let start = jedna_tura::Proces::start(&argv_os, &cwd, &env);
         let (proces, stdout, stderr) = match start {
             Ok(v) => v,
             Err(e) => {
