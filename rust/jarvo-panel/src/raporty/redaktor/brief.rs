@@ -1033,7 +1033,7 @@ impl Archiwum {
             let dawne: Vec<String> = stmt
                 .query_map(params![r.wpis.profil, r.rodzaj, r.wpis.ts], |x| x.get(0))?
                 .collect::<Result<_, _>>()?;
-            // pytania mają własne karty (`dopisz_pytania`)
+            // pytania mają własne karty (`pytania_na_karty`)
             let bez = Wpis {
                 tekst: streszczenie::bez_pytan(&r.wpis.tekst).0,
                 ..r.wpis.clone()

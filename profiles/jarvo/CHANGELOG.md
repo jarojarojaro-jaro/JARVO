@@ -3,6 +3,7 @@
 ## Niewydane
 - Kod Jarva jest krótszy o ok. 32 tys. linii bez zmiany działania: usunięte martwe moduły i kopie tego samego kodu w panelu, instalacji i module wideo; każda zmiana sprawdzona przez dwa inne modele niż autor.
 - Na Macu zatrzymana aktualizacja kończy też uparte polecenia (pół sekundy liczy zegar, nie liczba drzemek).
+- Gdy raporty briefu się nie wczytają, zamiast ciągłego kółka widać powód i „Ponów”, a „Dalej” czeka, aż będzie co czytać.
 - Aktualizacje odświeżają się ponad cztery razy lżejszą odpowiedzią, a pełne raporty przychodzą dopiero z otwartym briefem.
 - Przejrzenie starszego briefu nie chowa już dzisiejszego, a odpowiedź zostaje w archiwum także wtedy, gdy agent zapyta znowu.
 - Każde pytanie z porannego briefu ma przyciski odpowiedzi, a te, które agenci rozstrzygnęli sami, pokazują, kto i kiedy to zrobił i według której Twojej zasady.

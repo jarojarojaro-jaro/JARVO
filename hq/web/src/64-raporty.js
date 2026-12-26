@@ -707,6 +707,7 @@ function SladAkt({ s }) {
 }
 
 const LadujeAkt = () => html`<p class="j-akt-laduje" role="status"><${Spinner} r=${22}/></p>`;
+const BladAkt = ({ blad, onPonow }) => html`<p class="j-pasek-pusto" role="alert">${blad} <button type="button" class="j-link" onClick=${onPonow}>${T("ui.ponow")}</button></p>`;
 const Zwiniete = ({ tytul, children }) => html`<details class="j-rap-system">
   <summary><${Ikona} n="right" r=${14} klasa="j-rap-system-i"/><b>${tytul}</b></summary>${children}</details>`;
 
@@ -728,17 +729,21 @@ function Lista({ dzienBriefu }) {
   const praca = wToku.length ? rozmowcy.map((r) => `${r.cel}:${r.stan}`).join() : "";
   useEffect(() => { wczytaj(); }, [wersja, praca]);
   // lista zna z briefu tylko miejsce i pytania; raporty i losy pytań przychodzą z otwartym briefem, a potem tylko po zmianie
-  const najnowszy = d && d.brief, zAdresu = dzienBriefu && !(najnowszy && najnowszy.dzien === dzienBriefu), czeka = !!najnowszy && !najnowszy.koniec;
+  const najnowszy = d && d.brief, zAdresu = dzienBriefu && !(najnowszy && najnowszy.dzien === dzienBriefu), czeka = !!najnowszy && !najnowszy.koniec && !najnowszy.archiwum;
   const otwarty = dzienBriefu || (czeka && dniaBrief.lista !== najnowszy.dzien ? najnowszy.dzien : null);
-  // sam krok nic w nim nie zmienia, tylko pierwszy: do „Zaczynamy” skład szedł za nowymi raportami
-  const znak = d && otwarty ? JSON.stringify([najnowszy && { ...najnowszy, krok: najnowszy.krok != null }, wToku.map((k) => k.prace)]) : null;
+  // miejsce w briefie (`krok`, `koniec`) nic w nim nie zmienia; skład z pierwszego kroku poznaje się po nowym `od`
+  const znak = d && otwarty ? JSON.stringify([najnowszy && { ...najnowszy, krok: null, koniec: null }, wToku.map((k) => k.prace)]) : null;
   const [caly, setCaly] = useState(null);
+  const [proba, setProba] = useState(0);
+  const [bezBriefu, setBezBriefu] = useState(null);       // {dzien, blad}: cały brief się nie wczytał
   useEffect(() => {
     if (!znak) return;
     let zywe = true;
-    api.aktualizacje.briefDnia(otwarty).then((b) => zywe && setCaly({ dzien: otwarty, b }), (e) => zywe && setBlad(e.tekst ? e.tekst() : String(e)));
+    api.aktualizacje.briefDnia(otwarty).then((b) => { if (zywe) { setCaly({ dzien: otwarty, b }); setBezBriefu(null); } }, (e) => zywe && setBezBriefu({ dzien: otwarty, blad: e.tekst ? e.tekst() : String(e) }));
     return () => { zywe = false; };
-  }, [znak, otwarty]);
+  }, [znak, otwarty, proba]);
+  const bladBriefu = bezBriefu && bezBriefu.dzien === otwarty ? bezBriefu.blad : null;
+  const ponow = () => { setBezBriefu(null); setProba((n) => n + 1); wczytaj(); };
   useEffect(() => {
     if (!wToku.some((k) => k.prace.some((p) => p.stan === "czeka" || p.stan === "pracuje"))) return;
     const t = setInterval(wczytaj, 15000);
@@ -758,7 +763,7 @@ function Lista({ dzienBriefu }) {
   // poranny brief: czeka do „Gotowe”, chyba że woli dziś zwykłą listę
   const brief = briefDoWidoku(zAdresu ? null : najnowszy, caly && caly.dzien === otwarty ? caly.b : null);
   // brief z archiwum raportów nie ma ekranów, tylko stronę dnia
-  const archiwalny = !!brief && !!brief.archiwum;
+  const archiwalny = !!dzienBriefu && !!brief && !!brief.archiwum;
   useEffect(() => { if (archiwalny) Trasa.idz({ widok: "aktualizacje", dzien: dzienBriefu }, { zastap: true }); }, [archiwalny, dzienBriefu]);
   if (d && brief && !archiwalny && (dzienBriefu || (czeka && dniaBrief.lista !== brief.dzien))) {
     const karta = (x) => { const { m, k, g } = x, slad = !brief.koniec && Slady.mapa.get(m.id);
@@ -772,7 +777,7 @@ function Lista({ dzienBriefu }) {
         ${dzienBriefu ? html`<${Przycisk} rodzaj="cichy" ikona="x" etykieta=${T("rap.lista_tip")} data-lista="" onClick=${naListe}/>
           <${Przycisk} rodzaj="cichy" klasa="j-rap-najnowsze" onClick=${naDzien}>${T("brief.strona_dnia")}</${Przycisk}>`
           : html`<${Przycisk} rodzaj="cichy" klasa="j-rap-najnowsze" onClick=${naListe}>${T("brief.lista")}</${Przycisk}>`}</div></${NaglowekWidoku}>
-      <${Brief} key=${brief.dzien} b=${brief} d=${d} karta=${karta} powitanie=${!dzienBriefu}
+      <${Brief} key=${brief.dzien} b=${brief} d=${d} karta=${karta} powitanie=${!dzienBriefu} blad=${bladBriefu} onPonow=${ponow}
         pytanie=${(k, nry) => { const r = rozmowcaKarty(k); return html`<${PytanieAkt} k=${k} nry=${nry} rozmowca=${r} kto=${r ? imieRozmowcy(r) : nazwaRaportu(k.profil)} termin=${true}/>`; }} onLista=${naListe} onKoniec=${dzienBriefu && brief.koniec ? naDzien : naListe}/>
     </section>`;
   }
@@ -784,8 +789,8 @@ function Lista({ dzienBriefu }) {
         onClick=${() => Trasa.idz({ widok: "aktualizacje", historia: true })}>${T("rap.historia")}</${Przycisk}></div>
     </${NaglowekWidoku}>
     <div class="j-rap-tresc">
-      ${blad && html`<p class="j-pasek-pusto" role="alert">${blad} <button type="button" class="j-link" onClick=${wczytaj}>${T("ui.ponow")}</button></p>`}
-      ${(!d || archiwalny || (zAdresu && !(caly && caly.dzien === dzienBriefu))) && !blad && html`<${LadujeAkt}/>`}
+      ${(blad || (zAdresu && bladBriefu)) && html`<${BladAkt} blad=${blad || bladBriefu} onPonow=${ponow}/>`}
+      ${(!d || archiwalny || (zAdresu && !(caly && caly.dzien === dzienBriefu))) && !blad && !bladBriefu && html`<${LadujeAkt}/>`}
       ${d && zAdresu && caly && caly.dzien === dzienBriefu && !caly.b && html`<${Pusto} ikona="repeat" tytul=${T("brief.brak_dnia")}/>`}
       ${d && !dzienBriefu && html`<div class="j-akt-lista">
           <p class="j-akt-zdanie">${zdanieListy(d)}</p>
