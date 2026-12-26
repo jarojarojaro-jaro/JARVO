@@ -9,7 +9,7 @@ cd "$korzen" || exit 1
 if ! git -C "$korzen" diff --quiet HEAD 2>/dev/null; then
   echo "pre-push: w katalogu są niezacommitowane zmiany; kontrola sprawdza go razem z nimi" >&2
 fi
-"$korzen/scripts/hooks/python-tylko-w-dol" || { echo "pre-push: push wstrzymany" >&2; exit 1; }
+{ "$korzen/scripts/hooks/python-tylko-w-dol" && "$korzen/scripts/hooks/dlug-tylko-w-dol"; } || { echo "pre-push: push wstrzymany" >&2; exit 1; }
 if [ -f "$korzen/scripts/testy.py" ]; then
   wynik=$(python3 -X utf8 "$korzen/scripts/testy.py" szybko 2>&1)
 else                                    # gałąź sprzed scripts/testy.py: sama walidacja zainstalowanym Jarvem

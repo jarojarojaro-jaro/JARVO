@@ -1,0 +1,6 @@
+wylaczenia-martwego-kodu 0
+wylaczenia-calych-plikow 12
+wylaczenia-bez-powodu 0
+zbedne-zaleznosci 0
+pub-na-wyrost 39
+skrzynki-bez-lintow 0

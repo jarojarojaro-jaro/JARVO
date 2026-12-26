@@ -270,11 +270,12 @@ fn brak_nowych_wywolan_pythona_w_zrodlach() {
                 .to_string_lossy()
                 .replace('\\', "/");
             let tekst = fs::read_to_string(&plik).expect("odczyt źródła .rs");
-            let mut w_testach = false;
+            // koniec pliku to `#[cfg(test)] mod … {`; pojedyncza pozycja tylko dla testów niczego nie kończy
+            let (mut w_testach, mut dla_testow) = (false, false);
             for (nr, linia) in tekst.lines().enumerate() {
-                if linia.trim().starts_with("#[cfg(test)]") {
-                    w_testach = true;
-                }
+                let t = linia.trim();
+                w_testach |= dla_testow && t.starts_with("mod ") && t.ends_with('{');
+                dla_testow = t == "#[cfg(test)]" || dla_testow && t.starts_with("#[");
                 if w_testach || !podejrzana_linia(linia) {
                     continue;
                 }

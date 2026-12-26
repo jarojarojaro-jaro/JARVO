@@ -70,11 +70,12 @@ fn zmiana_pliku_czytanego_przez_testy_uruchamia_testy_cargo() {
         // bez_pythona.rs czyta nazwy plików .py całego repo
         "profiles/jarvo/scripts/nowy.py",
         "hq/web/nowy.py",
-        // rejestr/testy.rs, hq_wzmianki.rs, wtyczka_hermesa.rs, hak_python.rs i ten test
+        // rejestr/testy.rs, hq_wzmianki.rs, wtyczka_hermesa.rs, haki.rs i ten test
         "tests/data/hermes_state_schema.sql",
         "tests/data/wzmianki.json",
         "komputer/plugin/__init__.py",
         "scripts/hooks/python-tylko-w-dol",
+        "scripts/hooks/dlug-tylko-w-dol",
         "scripts/testy.py",
         // sposób budowania i puszczania testów
         "scripts/pamiec_cargo.py",

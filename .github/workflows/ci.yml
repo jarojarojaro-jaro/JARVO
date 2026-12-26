@@ -36,8 +36,11 @@ jobs:
       - uses: ./.github/actions/programy
         with:
           buduj: ${{ needs.plan.outputs.buduj }}
-      - name: Pythona nie przybywa
-        run: git fetch -q --depth=1 origin stabilna && scripts/hooks/python-tylko-w-dol FETCH_HEAD
+      - name: Pythona i długu w rust/ nie przybywa
+        run: |
+          git fetch -q --depth=1 origin stabilna
+          scripts/hooks/python-tylko-w-dol FETCH_HEAD
+          scripts/hooks/dlug-tylko-w-dol FETCH_HEAD
       # w niej też składnia każdego skryptu .sh (bash -n)
       - name: Walidacja repo
         run: programy-prob/jarvo skrypt validate

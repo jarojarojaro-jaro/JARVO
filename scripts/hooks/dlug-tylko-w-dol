@@ -9,7 +9,7 @@
 #   wylaczenia-calych-plikow   atrybuty #![allow(…)] i #![expect(…)]
 #   wylaczenia-bez-powodu      te z obu grup, które nie mają komentarza z powodem w tym samym wierszu albo tuż nad sobą
 #   zbedne-zaleznosci          wpisy w Cargo.toml, których nie używa kod skrzynki (wyjątek: komentarz „bez użycia w kodzie: powód”)
-#   pub-na-wyrost              pozycje `pub` biblioteki, których nazwy nie ma w żadnej innej skrzynce: kompilator nie
+#   pub-na-wyrost              pozycje `pub` biblioteki, których nazwy nie ma w innej skrzynce ani w tests/: kompilator nie
 #                              zgłosi ich, gdy będą martwe, więc mają być pub(crate)
 #   skrzynki-bez-lintow        Cargo.toml bez [lints] workspace = true
 export LC_ALL=C
@@ -22,7 +22,7 @@ git ls-files -co --exclude-standard 'rust/*.rs' | while IFS= read -r p; do [ -f 
 git ls-files -co --exclude-standard 'rust/*/Cargo.toml' > "$roboczy/skrzynki"
 
 xargs awk '
-  FNR == 1 { nad = "" }
+  FNR == 1 { nad = ""; w_atrybucie = 0 }
   { w = $0; sub(/^[ \t]+/, "", w) }
   w !~ /^\/\// && w ~ /(^|\[|,)[ \t]*(allow|expect)\([a-z_]+/ {
     martwy = w ~ /(allow|expect)\([^)]*(dead_code|unused)/
@@ -31,7 +31,11 @@ xargs awk '
     if (caly) print "wylaczenia-calych-plikow", FILENAME ":" FNR
     if ((martwy || caly) && w !~ /\/\/ *[^ ]/ && nad !~ /^\/\/[^\/!]/) print "wylaczenia-bez-powodu", FILENAME ":" FNR
   }
-  { if (w !~ /^#!?\[/) nad = w }
+  {
+    if (w ~ /^#!?\[/) w_atrybucie = 1
+    if (!w_atrybucie) nad = w
+    if (w ~ /\]([ \t]*\/\/.*)?$/) w_atrybucie = 0
+  }
 ' < "$roboczy/pliki" > "$roboczy/miejsca"
 
 # słowa każdej skrzynki (bez komentarzy) i jej pozycje `pub`; w programie (main.rs) kompilator widzi i tak wszystko
@@ -52,7 +56,7 @@ xargs awk '
 bez_biblioteki=$(sed 's|/Cargo.toml$||' "$roboczy/skrzynki" | while IFS= read -r k; do
   { [ -f "$k/src/lib.rs" ] && ! grep -q '"cdylib"' "$k/Cargo.toml"; } || printf ' %s' "${k#rust/}"; done)
 awk -v bez="$bez_biblioteki " '
-  $1 == "S" { ile[$3]++; if (!(($2, $3) in m)) m[$2, $3]; next }
+  $1 == "S" { if (!(($2, $3) in m)) { m[$2, $3]; ile[$3]++ } next }
   index(bez, " " $2 " ") == 0 { p[++n] = $0 }
   END { for (i = 1; i <= n; i++) { split(p[i], a, " "); if (ile[a[3]] - ((a[2], a[3]) in m) <= 0) print "pub-na-wyrost", a[4], a[3] } }
 ' "$roboczy/slowa" >> "$roboczy/miejsca"
@@ -60,7 +64,7 @@ awk -v bez="$bez_biblioteki " '
 while IFS= read -r c; do
   k=${c%/Cargo.toml}
   grep -A1 '^\[lints\]' "$c" | grep -q '^workspace = true' || echo "skrzynki-bez-lintow $c"
-  grep "^$k/" "$roboczy/pliki" | xargs grep -hoE '(^|[^A-Za-z0-9_:])(::)?(r#)?[a-z][a-z0-9_]*(::|;| as )' | grep -oE '[a-z][a-z0-9_]*' | sort -u > "$roboczy/uzyte"
+  grep "^$k/" "$roboczy/pliki" | xargs grep -hoE '(^|[^A-Za-z0-9_:])(::)?[a-z][a-z0-9_]*::|use (::)?[a-z][a-z0-9_]*(;| as )' | sed 's/^use //; s/ as $//' | grep -oE '[a-z][a-z0-9_]*' | sort -u > "$roboczy/uzyte"
   awk -v c="$c" '
     NR == FNR { uzyte[$1]; next }
     /^\[/ { sekcja = $0; wpis = "" }
@@ -82,7 +86,7 @@ esac
 
 # najpierw stan zapisany w punkcie odniesienia: podniesienie liczby w samym pliku niczego nie otwiera
 if [ "${1:-}" = --zapisz ]; then baza=; else baza=${1:-}; fi
-[ -n "$baza" ] || baza=$(git merge-base origin/main HEAD 2>/dev/null)
+[ -n "$baza" ] || baza=$(git merge-base origin/main HEAD 2>/dev/null) || baza=HEAD
 git show "$baza:$plik" > "$roboczy/baza" 2>/dev/null || : > "$roboczy/baza"
 touch "$plik" 2>/dev/null
 bledy=$(awk '

@@ -116,7 +116,17 @@ trafiają do skryptu.
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
+../scripts/hooks/dlug-tylko-w-dol --liczby
 ```
+
+Nieużywany kod jest błędem (`dead_code` i `unused` w `[workspace.lints.rust]`), a `pub` ma tylko to, czego używa inna
+skrzynka: reszta jest `pub(crate)`, bo martwej pozycji `pub` kompilator nie zgłosi. Budowa wydania i budowa lokalna przez
+`scripts/rdzen.py` mają `--cap-lints=warn`, więc nowe ostrzeżenie ich nie zatrzyma.
+
+[`dlug.txt`](dlug.txt) trzyma liczby długu: wyłączenia ostrzeżeń, zbędne zależności i `pub` na wyrost. Mogą tylko maleć;
+pilnuje tego [`scripts/hooks/dlug-tylko-w-dol`](../scripts/hooks/dlug-tylko-w-dol) przy każdym pushu i w `ci` (opis liczb
+jest na górze skryptu). Po zmniejszeniu zapisz nowe: `scripts/hooks/dlug-tylko-w-dol --zapisz`. Wyłączenie potrzebuje
+komentarza z powodem, a zależność potrzebna bez użycia w kodzie komentarza `# bez użycia w kodzie: powód` nad wpisem.
 
 Testy Komputera w pytest: `cargo build -p jarvo-komputer --features proby` i `JARVO_KOMPUTER_PROBY` z pełną ścieżką
 programu z `target/debug`. Programy, które pobiera instalacja, nie mają styków testowych.

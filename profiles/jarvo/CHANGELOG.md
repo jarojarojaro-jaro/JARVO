@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Kod Jarva jest krótszy o kolejne 5,9 tys. linii, których nic nie używało (wskazał je sam kompilator), i ma o 39 zbędnych wpisów zależności mniej; działanie bez zmian.
+- Nieużywany kod i zbędne zależności nie wejdą już do repo: zatrzymuje je kontrola przy każdej wysyłce, a budowy i instalacji u użytkownika nie dotyka.
 - Kod Jarva jest krótszy o ok. 32 tys. linii bez zmiany działania: usunięte martwe moduły i kopie tego samego kodu w panelu, instalacji i module wideo; każda zmiana sprawdzona przez dwa inne modele niż autor.
 - Na Macu zatrzymana aktualizacja kończy też uparte polecenia (pół sekundy liczy zegar, nie liczba drzemek).
 - Gdy raporty briefu się nie wczytają, zamiast ciągłego kółka widać powód i „Ponów”, a „Dalej” czeka, aż będzie co czytać.

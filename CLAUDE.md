@@ -44,6 +44,9 @@
 - **Pythona w repo może tylko ubywać.** Nowy test i skrypt powstaje w Ruście, a poprawka starego pliku `.py` go nie
   wydłuża; pilnuje tego `scripts/hooks/python-tylko-w-dol` przy każdym pushu i w `ci`. Wyjątek to łącznik obok
   `plugin.yaml`, który ładuje Hermes.
+- **Długu w `rust/` może tylko ubywać.** Nieużywany kod usuwamy, zamiast go wyciszać; `pub` ma tylko to, czego używa inna
+  skrzynka. Liczby są w `rust/dlug.txt`, pilnuje ich `scripts/hooks/dlug-tylko-w-dol` przy każdym pushu i w `ci`
+  (`--liczby` je pokazuje, `--zapisz` zapisuje mniejsze); opis w `rust/README.md`, sekcja „Kontrole”.
 - Przed commitem raz: testy zmienionych części (`python -m pytest -q tests/<plik>`, `cargo test -p <skrzynia>`)
   i `JARVO_REPO=$PWD jarvo skrypt validate`; po czerwonym wyniku tylko to, co padło. Pełny zestaw idzie raz, na
   końcowym kodzie przed wdrożeniem, na maszynie bez działającej floty (na Windows i macOS z
