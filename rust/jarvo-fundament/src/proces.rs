@@ -67,18 +67,43 @@ mod grupy {
     use std::time::Instant;
 
     static GRUPY: [AtomicI32; 64] = [const { AtomicI32::new(0) }; 64];
+    static STARTUJE: AtomicI32 = AtomicI32::new(0);
+    static ODLOZONY: AtomicI32 = AtomicI32::new(0);
 
-    /// Miejsce grupy w spisie, zwalniane razem z poleceniem.
-    pub(super) struct Wpis(Option<&'static AtomicI32>);
+    /// Uruchamianie polecenia: od `spawn` do wpisu w `GRUPY` polecenie już pracuje, a obsługa sygnału go nie zna. Sygnał
+    /// z tej chwili czeka więc na wpis; inaczej program ginął, a polecenie pracowało dalej bez nadzoru.
+    pub(super) struct Start;
 
-    impl Wpis {
-        pub(super) fn nowy(pid: u32) -> Self {
+    impl Start {
+        pub(super) fn nowy() -> Self {
+            STARTUJE.fetch_add(1, Ordering::SeqCst);
             for sygnal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
                 if obsluga(sygnal) == Some(libc::SIG_DFL) {
                     // SAFETY: `zakoncz` woła tylko funkcje dozwolone w obsłudze sygnału.
                     unsafe { libc::signal(sygnal, zakoncz as *const () as libc::sighandler_t) };
                 }
             }
+            Start
+        }
+    }
+
+    impl Drop for Start {
+        fn drop(&mut self) {
+            if STARTUJE.fetch_sub(1, Ordering::SeqCst) == 1 {
+                let sygnal = ODLOZONY.swap(0, Ordering::SeqCst);
+                if sygnal > 0 {
+                    // SAFETY: `raise` nie ma warunków wstępnych.
+                    unsafe { libc::raise(sygnal) };
+                }
+            }
+        }
+    }
+
+    /// Miejsce grupy w spisie, zwalniane razem z poleceniem.
+    pub(super) struct Wpis(Option<&'static AtomicI32>);
+
+    impl Wpis {
+        pub(super) fn nowy(pid: u32) -> Self {
             let wolne = |g: &&AtomicI32| {
                 g.compare_exchange(0, pid as i32, Ordering::SeqCst, Ordering::SeqCst)
                     .is_ok()
@@ -107,6 +132,12 @@ mod grupy {
     extern "C" fn zakoncz(sygnal: libc::c_int) {
         // Obsługa założona później (np. przez tokio) może wołać poprzednią: wtedy o końcu programu decyduje tamta.
         if obsluga(sygnal) != Some(zakoncz as *const () as libc::sighandler_t) {
+            return;
+        }
+        // Najpierw zapis, potem pytanie o start: `Start::drop` w innym wątku liczy w odwrotnej kolejności, więc sygnał
+        // bierze dokładnie jedno z nich.
+        ODLOZONY.store(sygnal, Ordering::SeqCst);
+        if STARTUJE.load(Ordering::SeqCst) > 0 || ODLOZONY.swap(0, Ordering::SeqCst) == 0 {
             return;
         }
         let kazda = |zrob: &mut dyn FnMut(libc::pid_t)| {
@@ -170,6 +201,7 @@ impl Drzewo {
         {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
+            let _start = grupy::Start::nowy();
             let dziecko = cmd.spawn();
             // Darwin: posix_spawnp gubi ENOTDIR. Dla ścieżki bez wyszukiwania w PATH
             // zwróć dokładny błąd wpisu jak execve w subprocess.
@@ -665,6 +697,44 @@ mod testy {
         // SAFETY: sprząta grupę polecenia z tego testu.
         unsafe { libc::killpg(polecenie, libc::SIGKILL) };
         assert!(skonczone.is_some(), "polecenie żyje po Ctrl+C");
+    }
+
+    /// Sygnał, który przychodzi w trakcie uruchamiania polecenia (wysyła go samo polecenie tuż przed `exec`), kończy program
+    /// i to polecenie.
+    #[cfg(unix)]
+    #[test]
+    fn ctrl_c_w_trakcie_uruchamiania_konczy_tez_polecenie() {
+        use std::os::unix::process::{CommandExt, ExitStatusExt};
+        const TA: &str = "proces::testy::ctrl_c_w_trakcie_uruchamiania_konczy_tez_polecenie";
+        const PROGRAM: &str = "JARVO_TEST_CTRL_C_START";
+        if std::env::var_os(PROGRAM).is_some() {
+            // SAFETY: domyślna obsługa w osobnym procesie tego testu.
+            unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
+            let mut cmd = Command::new("sleep");
+            cmd.arg("30");
+            // SAFETY: między `fork` i `exec` idą tylko `getppid`, `kill` i `usleep`.
+            unsafe {
+                cmd.pre_exec(|| {
+                    libc::kill(libc::getppid(), libc::SIGINT);
+                    libc::usleep(200_000);
+                    Ok(())
+                });
+            }
+            let _ = proba(&mut cmd, Duration::from_secs(30));
+            return;
+        }
+        let mut program = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TA])
+            .env(PROGRAM, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut wejscie = program.stdin.take().unwrap();
+        assert_eq!(program.wait().unwrap().signal(), Some(libc::SIGINT));
+        let skonczone = czekaj_az(|| wejscie.write_all(b"x").is_err().then_some(()));
+        assert!(skonczone.is_some(), "polecenie żyje po Ctrl+C z chwili uruchamiania");
     }
 
     /// Trzy poziomy, jak `jarvo update`: program nad instalatorem, instalator i jego polecenie, każde we własnej grupie.
