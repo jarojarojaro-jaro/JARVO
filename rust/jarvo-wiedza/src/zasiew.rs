@@ -82,81 +82,78 @@ fn podstaw_szablon(szablon: &str, s: &str, plik: &str) -> String {
     out
 }
 
-fn nazwa_agenta_pole(a: &Map<String, Value>) -> Result<String, Blad> {
-    match a.get("name") {
-        None => Err(Blad::komunikat(Rodzaj::BrakKlucza, "name")),
-        Some(v) => Ok(tekst_pythona(v)),
-    }
+/// Agenci z `fleet.json`: wpisy, które są słownikami.
+fn agenci_floty(fleet: Option<&Map<String, Value>>) -> Vec<&Map<String, Value>> {
+    fleet.map(|f| obiekty(f, "agents")).unwrap_or_default()
 }
 
-fn tytul_huba_agenta(a: &Map<String, Value>) -> Result<String, Blad> {
-    let name_val = a
-        .get("name")
-        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "name"))?;
-    let name = tekst_pythona(name_val);
-    let emoji = match a.get("emoji") {
-        None => String::new(),
-        Some(v) if !prawdziwa(v) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(v) => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("sequence item 0: expected str instance, {} found", typ_pythona(v)),
-            ));
-        }
-    };
-    let srodek = match a.get("short").filter(|v| prawdziwa(v)) {
-        Some(Value::String(s)) => s.clone(),
-        Some(v) => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("sequence item 1: expected str instance, {} found", typ_pythona(v)),
-            ));
-        }
-        None => match a.get("title").filter(|v| prawdziwa(v)) {
-            Some(Value::String(s)) => s.clone(),
-            Some(v) => {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!("sequence item 1: expected str instance, {} found", typ_pythona(v)),
-                ));
+/// Pole wpisu z `fleet.json`; brak albo zły typ to pusta wartość, bo zasiew nie może przez to zatrzymać instalacji.
+fn napis<'a>(m: &'a Map<String, Value>, klucz: &str) -> &'a str {
+    m.get(klucz).and_then(Value::as_str).unwrap_or("")
+}
+
+fn obiekty<'a>(m: &'a Map<String, Value>, klucz: &str) -> Vec<&'a Map<String, Value>> {
+    let lista = m.get(klucz).and_then(Value::as_array);
+    lista.into_iter().flatten().filter_map(Value::as_object).collect()
+}
+
+fn teksty(m: &Map<String, Value>, klucz: &str) -> Vec<String> {
+    let lista = m.get(klucz).and_then(Value::as_array);
+    lista.into_iter().flatten().map(tekst_pythona).collect()
+}
+
+fn w_kodzie(lista: &[String]) -> String {
+    lista.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")
+}
+
+/// Wpisy katalogu; to, czego nie da się przeczytać, trafia do ostrzeżeń i zasiew idzie dalej.
+fn wpisy_katalogu(katalog: &Path, ostrzezenia: &mut Vec<String>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut nie_czytam = |e: std::io::Error| ostrzezenia.push(format!("! nie czytam {}: {e}", katalog.display()));
+    match fs::read_dir(katalog) {
+        Ok(wpisy) => {
+            for w in wpisy {
+                match w {
+                    Ok(w) => out.push(w.path()),
+                    Err(e) => nie_czytam(e),
+                }
             }
-            None => name.clone(),
-        },
-    };
-    let czesci: Vec<String> = [emoji, srodek, format!("({name})")]
+        }
+        Err(e) => nie_czytam(e),
+    }
+    out
+}
+
+fn nazwa(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+fn tytul_huba_agenta(a: &Map<String, Value>) -> String {
+    let name = napis(a, "name");
+    let srodek = ["short", "title"]
+        .map(|k| napis(a, k))
+        .into_iter()
+        .find(|x| !x.is_empty())
+        .unwrap_or(name);
+    let czesci = [napis(a, "emoji").to_owned(), srodek.to_owned(), format!("({name})")];
+    czesci
         .into_iter()
         .filter(|x| !x.is_empty())
-        .collect();
-    Ok(czesci.join(" "))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-fn hub_agenta(a: &Map<String, Value>) -> Result<(String, String), Blad> {
-    let name_val = a
-        .get("name")
-        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "name"))?;
-    let name = tekst_pythona(name_val);
-    let baza = match a.get("short").filter(|v| prawdziwa(v)) {
-        Some(Value::String(s)) => s.clone(),
-        Some(v) => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("normalize() argument 1 must be str, not {}", typ_pythona(v)),
-            ));
-        }
-        None => {
-            let Value::String(name_s) = name_val else {
-                return Err(Blad::komunikat(
-                    Rodzaj::BrakAtrybutu,
-                    format!("'{}' object has no attribute 'replace'", typ_pythona(name_val)),
-                ));
-            };
-            let po = name_s.replace("jarvo-", "");
-            if po.is_empty() { name_s.clone() } else { po }
-        }
-    };
-    let krotki = nazwa_pliku(&baza).replace(' ', "-");
-    Ok((format!("agenci/{name}/_hub-{krotki}"), krotki))
+/// Hub agenta i jego krótka nazwa.
+fn hub_agenta(name: &str, a: &Map<String, Value>) -> (String, String) {
+    let bez = name.replace("jarvo-", "");
+    let baza = [napis(a, "short"), bez.as_str()]
+        .into_iter()
+        .find(|x| !x.is_empty())
+        .unwrap_or(name);
+    let krotki = nazwa_pliku(baza).replace(' ', "-");
+    (format!("agenci/{name}/_hub-{krotki}"), krotki)
 }
 
 fn dla_czytelnika(tekst: &str) -> String {
@@ -226,7 +223,7 @@ fn nietknieta_ze_starego_zasiewu(obecna: &str, nowa: &str) -> bool {
 }
 
 /// `zasiej_bledy`: notatki księgi błędów z repo do `bledy/`, ze stanem skrótów w `state/bledy-zasiane.json`.
-pub fn zasiej_bledy(sk: &Skarbiec, katalog: Option<&Path>) -> Result<usize, Blad> {
+pub fn zasiej_bledy(sk: &Skarbiec, katalog: Option<&Path>, ostrzezenia: &mut Vec<String>) -> Result<usize, Blad> {
     let Some(katalog) = katalog.filter(|k| k.is_dir()) else {
         return Ok(0);
     };
@@ -248,15 +245,8 @@ pub fn zasiej_bledy(sk: &Skarbiec, katalog: Option<&Path>) -> Result<usize, Blad
         Err(_) => Map::new(),
     };
     let mut zmienione = 0usize;
-    let mut pliki: Vec<PathBuf> = Vec::new();
-    let czytanie = fs::read_dir(katalog).map_err(|e| Blad::systemu(e, katalog))?;
-    for wpis in czytanie {
-        let wpis = wpis.map_err(|e| Blad::systemu(e, katalog))?;
-        let nazwa = wpis.file_name().to_string_lossy().into_owned();
-        if nazwa.ends_with(".md") {
-            pliki.push(wpis.path());
-        }
-    }
+    let mut pliki = wpisy_katalogu(katalog, ostrzezenia);
+    pliki.retain(|p| p.is_file() && p.extension().is_some_and(|e| e == "md"));
     pliki.sort();
     for p in pliki {
         let stem = p
@@ -328,18 +318,15 @@ pub fn notatka_skilla(
     agenci: &[(String, String, String)],
     znane: &HashSet<String>,
     w_lustrze: Option<&HashSet<String>>,
-) -> Result<String, Blad> {
-    let nazwa_val = s
-        .get("name")
-        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "name"))?;
-    let nazwa_s = tekst_pythona(nazwa_val);
+) -> String {
+    let nazwa_s = napis(s, "name");
     let mut powiazane: Vec<String> = Vec::new();
     for klucz in ["related", "mentions"] {
         if let Some(Value::Array(a)) = s.get(klucz) {
             for v in a {
                 if let Some(n) = v.as_str()
                     && znane.contains(n)
-                    && n != nazwa_s.as_str()
+                    && n != nazwa_s
                     && !powiazane.iter().any(|x| x == n)
                 {
                     powiazane.push(n.to_owned());
@@ -383,28 +370,20 @@ pub fn notatka_skilla(
             .collect();
         wiersze.push(format!("- {}", czesci.join(" · ")));
     }
-    let skrypty_lista: Vec<String> = match s.get("scripts") {
-        Some(Value::Array(skrypty)) => skrypty.iter().map(|x| format!("`{}`", tekst_pythona(x))).collect(),
-        Some(Value::String(skrypty)) => skrypty.chars().map(|c| format!("`{c}`")).collect(),
-        _ => Vec::new(),
-    };
-    if !skrypty_lista.is_empty() {
-        wiersze.push(format!("- skrypty: {}", skrypty_lista.join(", ")));
+    let skrypty = teksty(s, "scripts");
+    if !skrypty.is_empty() {
+        wiersze.push(format!("- skrypty: {}", w_kodzie(&skrypty)));
     }
     if !powiazane.is_empty() || !obce.is_empty() {
         let mut czesci: Vec<String> = powiazane.iter().map(|n| format!("[[{SKILLE}/{n}|{n}]]")).collect();
         czesci.extend(obce.iter().map(|n| format!("`{n}`")));
         wiersze.push(format!("- powiązane skille: {}", czesci.join(", ")));
     }
-    let sekcje_lista: Vec<String> = match s.get("sections") {
-        Some(Value::Array(sekcje)) => sekcje.iter().map(tekst_pythona).collect(),
-        Some(Value::String(sekcje)) => sekcje.chars().map(|c| c.to_string()).collect(),
-        _ => Vec::new(),
-    };
-    if !sekcje_lista.is_empty() {
-        wiersze.push(format!("- sekcje: {}", sekcje_lista.join(" · ")));
+    let sekcje = teksty(s, "sections");
+    if !sekcje.is_empty() {
+        wiersze.push(format!("- sekcje: {}", sekcje.join(" · ")));
     }
-    let sciezka_s = s.get("path").and_then(Value::as_str).unwrap_or("");
+    let sciezka_s = napis(s, "path");
     let katalog = sciezka_s.rsplit_once('/').map_or(sciezka_s, |(a, _)| a);
     if let Some(Value::Array(referencje)) = s.get("references").filter(|v| prawdziwa(v)) {
         let materialy: Vec<String> = referencje
@@ -430,20 +409,25 @@ pub fn notatka_skilla(
         "skill",
         &format!("## Z repo (SKILL.md i fleet.yaml)\n{}", wiersze.join("\n")),
     );
-    Ok(format!("# {nazwa_s}\n\n**{opis}**\n\n{}\n", system::py_strip(&blok)))
+    format!("# {nazwa_s}\n\n**{opis}**\n\n{}\n", system::py_strip(&blok))
 }
 
 type SkilleFloty = BTreeMap<String, (Map<String, Value>, Vec<(String, String, String)>)>;
 
 /// `zasiej_skille`: węzły grafu `fleet/skille/<nazwa>.md` z danych floty; usunięte skille znikają.
-pub fn zasiej_skille(sk: &Skarbiec, skille: &SkilleFloty, w_lustrze: Option<&HashSet<String>>) -> Result<usize, Blad> {
+pub fn zasiej_skille(
+    sk: &Skarbiec,
+    skille: &SkilleFloty,
+    w_lustrze: Option<&HashSet<String>>,
+    ostrzezenia: &mut Vec<String>,
+) -> Result<usize, Blad> {
     let katalog = zlacz(&sk.root, SKILLE);
     fs::create_dir_all(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
     let znane: HashSet<String> = skille.keys().cloned().collect();
     let mut zmienione = 0usize;
     for (nazwa, (s, agenci)) in skille {
         let rel = format!("{SKILLE}/{nazwa}");
-        let tresc = notatka_skilla(s, agenci, &znane, w_lustrze)?;
+        let tresc = notatka_skilla(s, agenci, &znane, w_lustrze);
         let (stare_fm, stara) = if sk.istnieje(&rel)? {
             let p = sk.plik(&rel)?;
             let tekst = czytaj_tekst_zastepczo(&p)?;
@@ -475,22 +459,14 @@ pub fn zasiej_skille(sk: &Skarbiec, skille: &SkilleFloty, w_lustrze: Option<&Has
         sk.zapisz_plik(&rel, &sklej(&fm, &tresc))?;
         zmienione += 1;
     }
-    let wpisy = fs::read_dir(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
-    for wpis in wpisy {
-        let wpis = wpis.map_err(|e| Blad::systemu(e, &katalog))?;
-        let nazwa = wpis.file_name().to_string_lossy().into_owned();
-        if !nazwa.ends_with(".md") {
-            continue;
+    for p in wpisy_katalogu(&katalog, ostrzezenia) {
+        if nazwa(&p)
+            .strip_suffix(".md")
+            .is_some_and(|stem| !skille.contains_key(stem))
+        {
+            fs::remove_file(&p).map_err(|e| Blad::systemu(e, &p))?;
+            zmienione += 1;
         }
-        let Some(stem) = Path::new(&nazwa).file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if skille.contains_key(stem) {
-            continue;
-        }
-        let p = wpis.path();
-        fs::remove_file(&p).map_err(|e| Blad::systemu(e, &p))?;
-        zmienione += 1;
     }
     Ok(zmienione)
 }
@@ -508,13 +484,11 @@ fn zbierz_md(katalog: &Path, baza: &Path, out: &mut Vec<String>) -> Result<(), B
     }
     wpisy.sort_by(|a, b| a.0.cmp(&b.0));
     for (nazwa, p) in wpisy {
-        let nazwa_s = nazwa.to_string_lossy();
-        if nazwa_s.ends_with(".md") {
-            let rel = p.strip_prefix(baza).map(as_posix).unwrap_or_else(|_| as_posix(&p));
-            out.push(rel);
-        }
         if p.is_dir() {
             zbierz_md(&p, baza, out)?;
+        } else if nazwa.to_string_lossy().ends_with(".md") {
+            let rel = p.strip_prefix(baza).map(as_posix).unwrap_or_else(|_| as_posix(&p));
+            out.push(rel);
         }
     }
     Ok(())
@@ -557,13 +531,7 @@ pub fn zasiej_lustro(sk: &Skarbiec, repo: &Path) -> Result<(usize, HashSet<Strin
         let src = zlacz(repo, rel.as_str());
         let dst = zlacz(&cel, rel.as_str());
         let dane = fs::read(&src).map_err(|e| Blad::systemu(e, &src))?;
-        let rozne = if !dst.exists() {
-            true
-        } else {
-            let obecne = fs::read(&dst).map_err(|e| Blad::systemu(e, &dst))?;
-            obecne != dane
-        };
-        if rozne {
+        if !fs::read(&dst).is_ok_and(|obecne| obecne == dane) {
             if let Some(rodzic) = dst.parent() {
                 fs::create_dir_all(rodzic).map_err(|e| Blad::systemu(e, rodzic))?;
             }
@@ -602,19 +570,16 @@ pub fn zasiej_lustro(sk: &Skarbiec, repo: &Path) -> Result<(usize, HashSet<Strin
 
 /// `zasiej_marke`: hub marki i plik orzeczeń marki, gdy ich nie ma.
 pub fn zasiej_marke(sk: &Skarbiec, marka: &str, a: &Map<String, Value>, hub_agenta_rel: &str) -> Result<(), Blad> {
-    let name_val = a
-        .get("name")
-        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "name"))?;
-    let name = tekst_pythona(name_val);
-    let short_txt = match a.get("short").filter(|v| prawdziwa(v)) {
-        Some(v) => tekst_pythona(v),
-        None => name.clone(),
-    };
+    let name = napis(a, "name");
+    let short_txt = [napis(a, "short"), name]
+        .into_iter()
+        .find(|x| !x.is_empty())
+        .unwrap_or("");
     let hub = hub_marki(marka);
     let orz = format!("orzeczenia/marki/{marka}");
     if !sk.istnieje(&hub)? {
         let mut fm = hub_frontmatter("hub", "fleet.yaml");
-        fm.insert("agent".to_owned(), Value::String(name.clone()));
+        fm.insert("agent".to_owned(), Value::String(name.to_owned()));
         let body = format!(
             "# Marka {marka}\n\n**Wiedza marki `{marka}`: brand kit i notatki z pracy agenta `{name}`; kompilacja kładzie tu notatki z jego szkiców.**\n\n## Powiązane\n- hub: [[brands/_hub-marki|Marki]]\n- [[{hub_agenta_rel}|{short_txt}]]\n- [[{orz}|Orzeczenia marki {marka}]]\n"
         );
@@ -630,8 +595,18 @@ pub fn zasiej_marke(sk: &Skarbiec, marka: &str, a: &Map<String, Value>, hub_agen
     Ok(())
 }
 
+fn czytaj_albo_ostrzez(p: &Path, ostrzezenia: &mut Vec<String>) -> Option<String> {
+    czytaj_tekst_zastepczo(p)
+        .map_err(|e| ostrzezenia.push(format!("! notatka zostaje jak była: {e}")))
+        .ok()
+}
+
 /// `zasiej_tozsamosc`: notatki `jarvo/*` z plików tożsamości buildu; zwraca zapisane ścieżki.
-pub fn zasiej_tozsamosc(sk: &Skarbiec, katalog: Option<&Path>) -> Result<Vec<String>, Blad> {
+pub fn zasiej_tozsamosc(
+    sk: &Skarbiec,
+    katalog: Option<&Path>,
+    ostrzezenia: &mut Vec<String>,
+) -> Result<Vec<String>, Blad> {
     let Some(katalog) = katalog else {
         return Ok(Vec::new());
     };
@@ -673,7 +648,9 @@ pub fn zasiej_tozsamosc(sk: &Skarbiec, katalog: Option<&Path>) -> Result<Vec<Str
             .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .unwrap_or_else(|| plik_repo.to_owned());
-        let tresc = czytaj_tekst_zastepczo(&src)?;
+        let Some(tresc) = czytaj_albo_ostrzez(&src, ostrzezenia) else {
+            continue;
+        };
         let body = format!(
             "# {tytul}\n\n**{opis}. Zmiana przez repo: w Mózgu „Edytuj”.**\n\n{}\n\n## Powiązane\n- hub: [[{TOZSAMOSC}/{hub_jarvo}|Jarvo]]\n",
             dla_czytelnika(&tresc)
@@ -736,11 +713,10 @@ pub fn zasiej_mape(
         String::new()
     };
     let mut agenci: Vec<Map<String, Value>> = Vec::new();
-    for obj in lista_agentow(fleet)? {
-        let name = nazwa_agenta_pole(obj)?;
+    for obj in agenci_floty(fleet) {
         let mut kopia = obj.clone();
         let hub = agenci_meta
-            .and_then(|m| m.get(&name))
+            .and_then(|m| m.get(napis(obj, "name")))
             .and_then(Value::as_object)
             .and_then(|m| m.get("hub"))
             .cloned()
@@ -851,6 +827,7 @@ pub fn zasiej_tozsamosc_agentow(
     katalog: Option<&Path>,
     profile: Option<&Path>,
     agenci_meta: Option<&Map<String, Value>>,
+    ostrzezenia: &mut Vec<String>,
 ) -> Result<Vec<String>, Blad> {
     let Some(katalog) = katalog else {
         return Ok(Vec::new());
@@ -867,37 +844,16 @@ pub fn zasiej_tozsamosc_agentow(
     let profile_dir = profile.filter(|p| p.is_dir());
     let cron = profile_dir.map(mapa::zadania_cron_profili).unwrap_or_default();
     let mut out: Vec<String> = Vec::new();
-    let czytanie = fs::read_dir(&baza).map_err(|e| Blad::systemu(e, &baza))?;
-    let mut katalogi: Vec<PathBuf> = Vec::new();
-    for w in czytanie {
-        let w = w.map_err(|e| Blad::systemu(e, &baza))?;
-        let p = w.path();
-        if p.is_dir() {
-            katalogi.push(p);
-        }
-    }
+    let mut katalogi = wpisy_katalogu(&baza, ostrzezenia);
+    katalogi.retain(|p| p.is_dir());
     katalogi.sort();
     for kat in katalogi {
-        let agent = kat
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let agent = nazwa(&kat);
         if agent == PROFIL_TOZSAMOSCI {
             continue;
         }
-        let Some(meta_val) = agenci_meta.and_then(|m| m.get(&agent)) else {
+        let Some(meta) = agenci_meta.and_then(|m| m.get(&agent)).and_then(Value::as_object) else {
             continue;
-        };
-        let pusta = Map::new();
-        let meta: &Map<String, Value> = match meta_val {
-            Value::Object(o) => o,
-            v if !prawdziwa(v) => &pusta,
-            v => {
-                return Err(Blad::komunikat(
-                    Rodzaj::BrakAtrybutu,
-                    format!("'{}' object has no attribute 'get'", typ_pythona(v)),
-                ));
-            }
         };
         let (hub, k, s) = nazwy_agenta(&agent, Some(meta));
         let folder = hub.rsplit_once('/').map_or(hub.as_str(), |(a, _)| a);
@@ -936,7 +892,9 @@ pub fn zasiej_tozsamosc_agentow(
             let (zmieniono, plik) = zmiana(nazwa);
             let tytul_f = tytul.replace("{s}", &s);
             let opis_f = podstaw_szablon(opis, &s, &plik);
-            let tresc = czytaj_tekst_zastepczo(&zrodlo)?;
+            let Some(tresc) = czytaj_albo_ostrzez(&zrodlo, ostrzezenia) else {
+                continue;
+            };
             let body = format!(
                 "# {tytul_f}\n\n**{opis_f}. Zmiana przez repo: w Mózgu „Edytuj”.**\n\n{}\n{powiazane}",
                 dla_czytelnika(&tresc)
@@ -1029,93 +987,22 @@ pub fn odswiez_hub_jarva(sk: &Skarbiec, orzeczenia_jarva: &str) -> Result<(), Bl
     Ok(())
 }
 
-fn serwer_mcp(m: &Map<String, Value>) -> Result<String, Blad> {
-    let nazwa_val = m
-        .get("name")
-        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "name"))?;
-    let nazwa = tekst_pythona(nazwa_val);
+fn serwer_mcp(m: &Map<String, Value>) -> String {
+    let nazwa = m.get("name").map(tekst_pythona).unwrap_or_default();
     let mut czesci: Vec<String> = Vec::new();
     if let Some(trust) = m.get("trust").filter(|v| prawdziwa(v)) {
         czesci.push(format!("trust: {}", tekst_pythona(trust)));
     }
     if let Some(tools) = m.get("tools").filter(|v| prawdziwa(v)) {
-        let lista: Vec<String> = match tools {
-            Value::Array(a) => a.iter().map(tekst_pythona).collect(),
-            Value::String(s) => s.chars().map(|c| c.to_string()).collect(),
-            inne => {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!("'{}' object is not iterable", typ_pythona(inne)),
-                ));
-            }
-        };
-        czesci.push(lista.join(", "));
+        czesci.push(match tools {
+            Value::Array(_) => teksty(m, "tools").join(", "),
+            inne => tekst_pythona(inne),
+        });
     }
-    let podstawa = format!("`{nazwa}`");
     if czesci.is_empty() {
-        Ok(podstawa)
+        format!("`{nazwa}`")
     } else {
-        Ok(format!("{podstawa} ({})", czesci.join(" · ")))
-    }
-}
-
-fn tablica_obj(v: Option<&Value>) -> Result<Vec<&Map<String, Value>>, Blad> {
-    match v {
-        None => Ok(Vec::new()),
-        Some(Value::Array(lista)) => {
-            let mut out = Vec::with_capacity(lista.len());
-            for x in lista {
-                match x {
-                    Value::Object(m) => out.push(m),
-                    inne => {
-                        return Err(Blad::komunikat(
-                            Rodzaj::ZlyTyp,
-                            format!("'{}' object is not a mapping", typ_pythona(inne)),
-                        ));
-                    }
-                }
-            }
-            Ok(out)
-        }
-        Some(Value::Null) => Err(Blad::komunikat(Rodzaj::ZlyTyp, "'NoneType' object is not iterable")),
-        Some(v) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not iterable", typ_pythona(v)),
-        )),
-    }
-}
-
-fn lista_agentow(fleet: Option<&Map<String, Value>>) -> Result<Vec<&Map<String, Value>>, Blad> {
-    let Some(fleet) = fleet else {
-        return Ok(Vec::new());
-    };
-    match fleet.get("agents") {
-        None => Ok(Vec::new()),
-        Some(Value::Array(lista)) => {
-            let mut out = Vec::with_capacity(lista.len());
-            for x in lista {
-                match x {
-                    Value::Object(m) => out.push(m),
-                    inne => {
-                        return Err(Blad::komunikat(
-                            Rodzaj::BrakAtrybutu,
-                            format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-                        ));
-                    }
-                }
-            }
-            Ok(out)
-        }
-        Some(Value::Object(m)) if m.is_empty() => Ok(Vec::new()),
-        Some(Value::String(s)) if s.is_empty() => Ok(Vec::new()),
-        Some(Value::Object(_)) | Some(Value::String(_)) => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            "'str' object has no attribute 'get'",
-        )),
-        Some(v) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not iterable", typ_pythona(v)),
-        )),
+        format!("`{nazwa}` ({})", czesci.join(" · "))
     }
 }
 
@@ -1126,18 +1013,6 @@ fn sciezka_arg(args: &Map<String, Value>, klucz: &str) -> Result<Option<PathBuf>
         Some(v) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(v)),
-        )),
-    }
-}
-
-fn sprawdz_liste_tekstow(v: Option<&Value>) -> Result<Vec<String>, Blad> {
-    match v {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(lista)) => Ok(lista.iter().map(tekst_pythona).collect()),
-        Some(Value::String(s)) => Ok(s.chars().map(|c| c.to_string()).collect()),
-        Some(inne) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not iterable", typ_pythona(inne)),
         )),
     }
 }
@@ -1176,7 +1051,8 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
     let tozsamosc = sciezka_arg(mapa_args, "tozsamosc")?;
     let profile = sciezka_arg(mapa_args, "profile")?;
 
-    let agenci = lista_agentow(fleet)?;
+    let agenci = agenci_floty(fleet);
+    let mut ostrzezenia: Vec<String> = Vec::new();
     for a in agenci.iter() {
         sprawdz_marke_wartosc(a.get("marka"))?;
     }
@@ -1241,193 +1117,87 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
     let fleet_prawdziwa = fleet.is_some_and(|m| !m.is_empty());
     if fleet_prawdziwa {
         for a in agenci.iter().copied() {
-            let (rel, krotki) = hub_agenta(a)?;
-            let name = nazwa_agenta_pole(a)?;
+            let name = a
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "agent bez nazwy w fleet.json"))?
+                .to_owned();
+            let (rel, krotki) = hub_agenta(&name, a);
             let orz = format!("orzeczenia/{krotki}");
-            let description_raw = match a.get("description") {
-                None => "",
-                Some(Value::String(s)) => s.as_str(),
-                Some(Value::Null) => {
-                    return Err(Blad::komunikat(
-                        Rodzaj::BrakAtrybutu,
-                        "'NoneType' object has no attribute 'split'",
-                    ));
-                }
-                Some(v) => {
-                    return Err(Blad::komunikat(
-                        Rodzaj::BrakAtrybutu,
-                        format!("'{}' object has no attribute 'split'", typ_pythona(v)),
-                    ));
-                }
-            };
-            let opis = system::py_split(description_raw).collect::<Vec<_>>().join(" ");
+            let description = napis(a, "description");
+            let opis = system::py_split(description).collect::<Vec<_>>().join(" ");
             let marka = sprawdz_marke_wartosc(a.get("marka"))?;
-            let short_val = match a.get("short").filter(|v| prawdziwa(v)) {
-                Some(v) => v.clone(),
-                None => Value::String(krotki.clone()),
+            let short_txt = match napis(a, "short") {
+                "" => krotki,
+                short => short.to_owned(),
             };
-            let short_txt = tekst_pythona(&short_val);
-            let title_val = a.get("title").cloned().unwrap_or_else(|| Value::String(String::new()));
             let mut meta = Map::new();
             meta.insert("hub".to_owned(), Value::String(rel.clone()));
             meta.insert("orzeczenia".to_owned(), Value::String(orz.clone()));
-            meta.insert("short".to_owned(), short_val);
-            meta.insert("title".to_owned(), title_val);
+            meta.insert("short".to_owned(), Value::String(short_txt.clone()));
+            meta.insert(
+                "title".to_owned(),
+                a.get("title").cloned().unwrap_or_else(|| Value::String(String::new())),
+            );
             meta.insert("opis".to_owned(), Value::String(opis.clone()));
             if !marka.is_empty() {
                 meta.insert("marka".to_owned(), Value::String(marka.clone()));
             }
             agenci_meta.insert(name.clone(), Value::Object(meta));
+            let tytul = tytul_huba_agenta(a);
             if !sk.istnieje(&rel)? {
-                let tytul = tytul_huba_agenta(a)?;
                 let body = format!(
                     "# {tytul}\n\n**{}**\n\n## Powiązane\n- hub: [[agenci/_hub-agenci|Agenci]]\n- [[{orz}|Orzeczenia: {short_txt}]]\n- [[fleet/lekcje|Księga lekcji floty]]\n",
-                    system::py_strip(description_raw)
+                    system::py_strip(description)
                 );
                 let mut fm = hub_frontmatter("agent", "fleet.yaml");
                 fm.insert("agent".to_owned(), Value::String(name.clone()));
                 sk.zapisz_plik(&rel, &sklej(&fm, &body))?;
                 raport_agenci += 1;
             }
-            let skills_arr = tablica_obj(a.get("skills"))?;
-            let skille_txt = if skills_arr.is_empty() {
+            let skille = obiekty(a, "skills");
+            let skille_txt = if skille.is_empty() {
                 "_brak_".to_owned()
             } else {
-                let mut wiersze: Vec<String> = Vec::new();
-                for s in &skills_arr {
-                    let s_name_val = s
-                        .get("name")
-                        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "name"))?;
-                    let s_name = tekst_pythona(s_name_val);
-                    let s_desc = match s.get("description") {
-                        None => "",
-                        Some(Value::String(st)) => st.as_str(),
-                        Some(Value::Null) => {
-                            return Err(Blad::komunikat(
-                                Rodzaj::BrakAtrybutu,
-                                "'NoneType' object has no attribute 'strip'",
-                            ));
-                        }
-                        Some(v) => {
-                            return Err(Blad::komunikat(
-                                Rodzaj::BrakAtrybutu,
-                                format!("'{}' object has no attribute 'strip'", typ_pythona(v)),
-                            ));
-                        }
-                    };
-                    wiersze.push(format!(
-                        "- [[{SKILLE}/{s_name}|{s_name}]]: {}",
-                        system::py_strip(s_desc)
-                    ));
-                }
-                wiersze.join("\n")
-            };
-            let skrypty = match a.get("scripts") {
-                None => "_brak_".to_owned(),
-                Some(Value::Array(lista)) if lista.is_empty() => "_brak_".to_owned(),
-                Some(Value::Array(lista)) => lista
+                skille
                     .iter()
-                    .map(|v| format!("`{}`", tekst_pythona(v)))
+                    .map(|s| {
+                        let n = napis(s, "name");
+                        format!("- [[{SKILLE}/{n}|{n}]]: {}", system::py_strip(napis(s, "description")))
+                    })
                     .collect::<Vec<_>>()
-                    .join(", "),
-                Some(Value::String(s)) if s.is_empty() => "_brak_".to_owned(),
-                Some(Value::String(s)) => s.chars().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", "),
-                Some(Value::Null) => {
-                    return Err(Blad::komunikat(Rodzaj::ZlyTyp, "'NoneType' object is not iterable"));
-                }
-                Some(v) => {
-                    return Err(Blad::komunikat(
-                        Rodzaj::ZlyTyp,
-                        format!("'{}' object is not iterable", typ_pythona(v)),
-                    ));
-                }
+                    .join("\n")
             };
-            let mcp = match a.get("mcp").filter(|v| prawdziwa(v)) {
-                None => String::new(),
-                Some(Value::Array(lista)) => {
-                    let mut out_mcp: Vec<String> = Vec::new();
-                    for m in lista {
-                        let Some(m_obj) = m.as_object() else {
-                            return Err(Blad::komunikat(
-                                Rodzaj::BrakAtrybutu,
-                                format!("'{}' object has no attribute 'get'", typ_pythona(m)),
-                            ));
-                        };
-                        out_mcp.push(serwer_mcp(m_obj)?);
-                    }
-                    out_mcp.join("; ")
-                }
-                Some(v) => {
-                    return Err(Blad::komunikat(
-                        Rodzaj::ZlyTyp,
-                        format!("'{}' object is not iterable", typ_pythona(v)),
-                    ));
-                }
+            let skrypty = match teksty(a, "scripts") {
+                lista if lista.is_empty() => "_brak_".to_owned(),
+                lista => w_kodzie(&lista),
             };
-            let mut mcp_linia = if !mcp.is_empty() {
-                format!("\n- serwery MCP: {mcp}")
-            } else {
-                String::new()
-            };
-            if let Some(env) = a.get("env").filter(|v| prawdziwa(v)) {
-                let lista: Vec<String> = match env {
-                    Value::Array(a_env) => a_env.iter().map(|e| format!("`{}`", tekst_pythona(e))).collect(),
-                    Value::String(s) => s.chars().map(|c| format!("`{c}`")).collect(),
-                    v => {
-                        return Err(Blad::komunikat(
-                            Rodzaj::ZlyTyp,
-                            format!("'{}' object is not iterable", typ_pythona(v)),
-                        ));
-                    }
-                };
-                if !lista.is_empty() {
-                    mcp_linia.push_str(&format!(
-                        "\n- zmienne środowiska (same nazwy, wartości w .env): {}",
-                        lista.join(", ")
-                    ));
-                }
+            let mut mcp_linia = String::new();
+            let mcp: Vec<String> = obiekty(a, "mcp").into_iter().map(serwer_mcp).collect();
+            if !mcp.is_empty() {
+                mcp_linia.push_str(&format!("\n- serwery MCP: {}", mcp.join("; ")));
             }
-            if let Some(tools) = a.get("tools").filter(|v| prawdziwa(v)) {
-                let lista: Vec<String> = match tools {
-                    Value::Array(a_tools) => a_tools.iter().map(|x| format!("`{}`", tekst_pythona(x))).collect(),
-                    Value::String(s) => s.chars().map(|c| format!("`{c}`")).collect(),
-                    v => {
-                        return Err(Blad::komunikat(
-                            Rodzaj::ZlyTyp,
-                            format!("'{}' object is not iterable", typ_pythona(v)),
-                        ));
-                    }
-                };
+            let env = teksty(a, "env");
+            if !env.is_empty() {
                 mcp_linia.push_str(&format!(
-                    "\n- narzędzia (toolbox.yaml, {}): {}",
-                    lista.len(),
-                    lista.join(", ")
+                    "\n- zmienne środowiska (same nazwy, wartości w .env): {}",
+                    w_kodzie(&env)
                 ));
             }
-            if let Some(evals) = a.get("evals").filter(|v| prawdziwa(v)) {
-                let lista: Vec<&Value> = match evals {
-                    Value::Array(a_evals) => a_evals.iter().collect(),
-                    v => {
-                        return Err(Blad::komunikat(
-                            Rodzaj::ZlyTyp,
-                            format!("'{}' object is not iterable", typ_pythona(v)),
-                        ));
-                    }
-                };
-                let mut ids: Vec<String> = Vec::new();
-                for e in &lista {
-                    let Some(e_obj) = e.as_object() else {
-                        return Err(Blad::komunikat(
-                            Rodzaj::ZlyTyp,
-                            format!("'{}' object is not a mapping", typ_pythona(e)),
-                        ));
-                    };
-                    let id_val = e_obj
-                        .get("id")
-                        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))?;
-                    ids.push(format!("`{}`", tekst_pythona(id_val)));
-                }
-                mcp_linia.push_str(&format!("\n- evals ({}): {}", lista.len(), ids.join(", ")));
+            let narzedzia = teksty(a, "tools");
+            if !narzedzia.is_empty() {
+                mcp_linia.push_str(&format!(
+                    "\n- narzędzia (toolbox.yaml, {}): {}",
+                    narzedzia.len(),
+                    w_kodzie(&narzedzia)
+                ));
+            }
+            let evals: Vec<String> = obiekty(a, "evals")
+                .into_iter()
+                .map(|e| e.get("id").map(tekst_pythona).unwrap_or_default())
+                .collect();
+            if !evals.is_empty() {
+                mcp_linia.push_str(&format!("\n- evals ({}): {}", evals.len(), w_kodzie(&evals)));
             }
             let pliki_repo = [
                 ("SOUL.md", "postać (SOUL)"),
@@ -1446,100 +1216,34 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
             if !z_repo.is_empty() {
                 mcp_linia.push_str(&format!("\n- z repo: {}", z_repo.join(" · ")));
             }
-            let mut zewn_linia = match a.get("external_skills").filter(|v| prawdziwa(v)) {
-                None => String::new(),
-                Some(Value::Array(lista)) => {
-                    if lista.is_empty() {
-                        String::new()
-                    } else {
-                        format!(
-                            "\n- skille zewnętrzne ({}): {}",
-                            lista.len(),
-                            lista
-                                .iter()
-                                .map(|s| format!("`{}`", tekst_pythona(s)))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )
-                    }
-                }
-                Some(Value::String(s)) => {
-                    let znaki: Vec<String> = s.chars().map(|c| format!("`{c}`")).collect();
-                    if znaki.is_empty() {
-                        String::new()
-                    } else {
-                        format!("\n- skille zewnętrzne ({}): {}", znaki.len(), znaki.join(", "))
-                    }
-                }
-                Some(v) => {
-                    return Err(Blad::komunikat(
-                        Rodzaj::ZlyTyp,
-                        format!("'{}' object is not iterable", typ_pythona(v)),
-                    ));
-                }
-            };
-            let wsp_arr: Vec<&Map<String, Value>> = match a.get("shared_skills").filter(|v| prawdziwa(v)) {
-                None => Vec::new(),
-                Some(Value::Array(lista)) => {
-                    let mut out_wsp = Vec::with_capacity(lista.len());
-                    for x in lista {
-                        match x {
-                            Value::Object(m) => out_wsp.push(m),
-                            inne => {
-                                return Err(Blad::komunikat(
-                                    Rodzaj::ZlyTyp,
-                                    format!("'{}' object is not a mapping", typ_pythona(inne)),
-                                ));
-                            }
-                        }
-                    }
-                    out_wsp
-                }
-                Some(v) => {
-                    return Err(Blad::komunikat(
-                        Rodzaj::ZlyTyp,
-                        format!("'{}' object is not iterable", typ_pythona(v)),
-                    ));
-                }
-            };
-            if !wsp_arr.is_empty() {
-                let mut czesci: Vec<String> = Vec::new();
-                for s in &wsp_arr {
-                    let s_name_val = s
-                        .get("name")
-                        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "name"))?;
-                    let s_name = tekst_pythona(s_name_val);
-                    czesci.push(format!("[[{SKILLE}/{s_name}|{s_name}]]"));
-                }
-                zewn_linia = format!(
-                    "\n- skille wspólne floty ({}): {}{}",
-                    wsp_arr.len(),
-                    czesci.join(", "),
-                    zewn_linia
-                );
+            let zewnetrzne = teksty(a, "external_skills");
+            let mut zewn_linia = String::new();
+            let wspolne = obiekty(a, "shared_skills");
+            if !wspolne.is_empty() {
+                let linki: Vec<String> = wspolne
+                    .iter()
+                    .map(|s| format!("[[{SKILLE}/{0}|{0}]]", napis(s, "name")))
+                    .collect();
+                zewn_linia.push_str(&format!(
+                    "\n- skille wspólne floty ({}): {}",
+                    wspolne.len(),
+                    linki.join(", ")
+                ));
             }
-            for s in skills_arr.iter().copied().chain(wsp_arr.iter().copied()) {
-                let s_name_val = s
-                    .get("name")
-                    .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "name"))?;
-                let s_name = tekst_pythona(s_name_val);
-                let wejscie = skille_floty.entry(s_name).or_insert_with(|| ((*s).clone(), Vec::new()));
+            if !zewnetrzne.is_empty() {
+                zewn_linia.push_str(&format!(
+                    "\n- skille zewnętrzne ({}): {}",
+                    zewnetrzne.len(),
+                    w_kodzie(&zewnetrzne)
+                ));
+            }
+            for s in skille.iter().chain(&wspolne).copied() {
+                let wejscie = skille_floty
+                    .entry(napis(s, "name").to_owned())
+                    .or_insert_with(|| (s.clone(), Vec::new()));
                 wejscie.1.push((rel.clone(), short_txt.clone(), name.clone()));
             }
-            let zmiany = match a.get("changes").filter(|v| prawdziwa(v)) {
-                None => String::new(),
-                Some(Value::Array(lista)) => lista
-                    .iter()
-                    .map(|z| format!("\n  - {}", tekst_pythona(z)))
-                    .collect::<String>(),
-                Some(Value::String(s)) => s.chars().map(|c| format!("\n  - {c}")).collect(),
-                Some(v) => {
-                    return Err(Blad::komunikat(
-                        Rodzaj::ZlyTyp,
-                        format!("'{}' object is not iterable", typ_pythona(v)),
-                    ));
-                }
-            };
+            let zmiany = teksty(a, "changes");
             let zmiany_linia = if zmiany.is_empty() {
                 String::new()
             } else {
@@ -1547,7 +1251,10 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
                     Some(v) => tekst_pythona(v),
                     None => "najnowsze".to_owned(),
                 };
-                format!("\n- ostatnie zmiany (CHANGELOG profilu, {sekcja}):{zmiany}")
+                format!(
+                    "\n- ostatnie zmiany (CHANGELOG profilu, {sekcja}):\n  - {}",
+                    zmiany.join("\n  - ")
+                )
             };
             let mut uchwyt = match a.get("handle").filter(|v| prawdziwa(v)) {
                 Some(v) => format!("uchwyt: @{} · ", tekst_pythona(v)),
@@ -1582,7 +1289,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
             };
             let generuj = format!(
                 "## Z rejestru floty (fleet.yaml)\n- rola: {rola} · autonomia: {autonomia} · {uchwyt}pokój HQ: {pokoj} (`{room}`){rozmowa}\n- skille ({}):\n{skille_txt}{zewn_linia}\n- skrypty: {skrypty}{mcp_linia}{zmiany_linia}",
-                skills_arr.len()
+                skille.len()
             );
             let plik_hub = sk.plik(&rel)?;
             let mut tekst = czytaj_tekst_zastepczo(&plik_hub)?;
@@ -1590,16 +1297,15 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
                 .get(&name)
                 .and_then(Value::as_object)
                 .and_then(|m| m.get("opis"))
-                .filter(|v| !v.is_null());
+                .and_then(Value::as_str);
             if let Some(m) = TYTUL_HUB_RE.captures(&tekst) {
                 let obecny = m.get(2).map_or("", |x| x.as_str());
-                if !opis.is_empty() && obecny != opis && stary.is_none_or(|s| s == &Value::String(obecny.to_owned())) {
+                if !opis.is_empty() && obecny != opis && stary.is_none_or(|s| s == obecny) {
                     let start = m.get(2).map_or(0, |x| x.start());
                     let end = m.get(2).map_or(0, |x| x.end());
                     tekst = format!("{}**{opis}**{}", &tekst[..start.saturating_sub(2)], &tekst[end + 2..]);
                 }
             }
-            let tytul = tytul_huba_agenta(a)?;
             let wzor_tytul = Regex::new(&format!(r"(?m)^# .*\({}\)[ \t]*$", regex::escape(&name))).expect("tytul huba");
             tekst = wzor_tytul
                 .replacen(&tekst, 1, |_: &regex::Captures<'_>| format!("# {tytul}"))
@@ -1618,40 +1324,32 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
                 zasiej_marke(sk, &marka, a, &rel)?;
             }
         }
-        let w_flocie: HashSet<String> = agenci
-            .iter()
-            .copied()
-            .map(nazwa_agenta_pole)
-            .collect::<Result<HashSet<_>, _>>()?;
+        let w_flocie: HashSet<&str> = agenci.iter().map(|a| napis(a, "name")).collect();
         let agenci_dir = zlacz(&sk.root, "agenci");
         let mut huby_agentow: Vec<PathBuf> = Vec::new();
-        if agenci_dir.is_dir() {
-            let czytanie = fs::read_dir(&agenci_dir).map_err(|e| Blad::systemu(e, &agenci_dir))?;
-            for w in czytanie {
-                let w = w.map_err(|e| Blad::systemu(e, &agenci_dir))?;
-                let p = w.path();
-                if !p.is_dir() {
-                    continue;
-                }
-                let czytanie2 = fs::read_dir(&p).map_err(|e| Blad::systemu(e, &p))?;
-                for w2 in czytanie2 {
-                    let w2 = w2.map_err(|e| Blad::systemu(e, &p))?;
-                    let nazwa = w2.file_name().to_string_lossy().into_owned();
-                    if nazwa.starts_with("_hub-") && nazwa.ends_with(".md") {
-                        huby_agentow.push(w2.path());
-                    }
-                }
+        for p in wpisy_katalogu(&agenci_dir, &mut ostrzezenia) {
+            if p.is_dir() {
+                huby_agentow.extend(wpisy_katalogu(&p, &mut ostrzezenia).into_iter().filter(|h| {
+                    let nazwa = nazwa(h);
+                    nazwa.starts_with("_hub-") && nazwa.ends_with(".md")
+                }));
             }
         }
         huby_agentow.sort();
         for hub_path in huby_agentow {
             let rel_h = sk.rel(&hub_path);
-            let notatka = sk.wczytaj(&rel_h)?;
-            let agent = match notatka.fm.get("agent") {
-                Some(v) if prawdziwa(v) => tekst_pythona(v),
-                _ => String::new(),
+            let agent = match sk.wczytaj(&rel_h) {
+                Ok(n) => match n.fm.get("agent") {
+                    Some(v) if prawdziwa(v) => tekst_pythona(v),
+                    _ => String::new(),
+                },
+                Err(e) => {
+                    ostrzezenia.push(format!("! nie czytam huba {rel_h}: {e}"));
+                    continue;
+                }
             };
-            if agent.is_empty() || w_flocie.contains(&agent) || rel_h.split('/').nth(1) != Some(agent.as_str()) {
+            if agent.is_empty() || w_flocie.contains(agent.as_str()) || rel_h.split('/').nth(1) != Some(agent.as_str())
+            {
                 continue;
             }
             let tekst = czytaj_tekst_zastepczo(&hub_path)?;
@@ -1684,15 +1382,8 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
         fs::create_dir_all(&sk.stan).map_err(|e| Blad::systemu(e, &sk.stan))?;
         let tresc_meta = dumps(&Value::Object(agenci_meta.clone()), false, false, Some(1));
         przenosne::zapisz_tekst(&zlacz(&sk.stan, "wiedza-agenci.json"), &tresc_meta, None)?;
-        let mut znane_skrypty: Vec<String> = Vec::new();
-        for a in agenci.iter() {
-            znane_skrypty.extend(sprawdz_liste_tekstow(a.get("scripts"))?);
-        }
-        if let Some(fleet) = fleet
-            && let Some(v) = fleet.get("repo_scripts").filter(|v| prawdziwa(v))
-        {
-            znane_skrypty.extend(sprawdz_liste_tekstow(Some(v))?);
-        }
+        let mut znane_skrypty: Vec<String> = agenci.iter().flat_map(|a| teksty(a, "scripts")).collect();
+        znane_skrypty.extend(fleet.map(|f| teksty(f, "repo_scripts")).unwrap_or_default());
         znane_skrypty.sort();
         znane_skrypty.dedup();
         let mut kod_m = Map::new();
@@ -1703,7 +1394,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
         let tresc_kod = dumps(&Value::Object(kod_m), false, false, Some(1));
         let plik_kod = zlacz(&sk.stan, "wiedza-kod.json");
         przenosne::zapisz_tekst(&plik_kod, &tresc_kod, None)?;
-        raport_skille = zasiej_skille(sk, &skille_floty, Some(&w_lustrze))?;
+        raport_skille = zasiej_skille(sk, &skille_floty, Some(&w_lustrze), &mut ostrzezenia)?;
     }
     if !sk.istnieje("orzeczenia/wszyscy")? {
         let fm = hub_frontmatter("orzeczenia", "człowiek");
@@ -1715,48 +1406,32 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
         let body = "# Księga lekcji floty\n\n**Obserwacje z pracy floty: jedna linia = jedna sprawdzalna reguła z licznikiem potwierdzeń.**\n\n## Powiązane\n- hub: [[agenci/_hub-agenci|Agenci]]\n";
         sk.zapisz_plik("fleet/lekcje", &sklej(&fm, body))?;
     }
-    let raport_bledy = zasiej_bledy(sk, bledy.as_deref())?;
+    let raport_bledy = zasiej_bledy(sk, bledy.as_deref(), &mut ostrzezenia)?;
+    let katalog_docs = zlacz(&sk.root, LUSTRO_REPO);
     if let Some(docs) = docs.as_deref().filter(|p| p.is_dir()) {
-        let katalog_docs = zlacz(&sk.root, LUSTRO_REPO);
-        let czytanie = fs::read_dir(docs).map_err(|e| Blad::systemu(e, docs))?;
-        let mut pliki: Vec<(String, PathBuf)> = Vec::new();
-        for w in czytanie {
-            let w = w.map_err(|e| Blad::systemu(e, docs))?;
-            let nazwa = w.file_name().to_string_lossy().into_owned();
-            if nazwa.ends_with(".md") {
-                pliki.push((nazwa, w.path()));
-            }
-        }
-        pliki.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut pliki = wpisy_katalogu(docs, &mut ostrzezenia);
+        pliki.retain(|p| nazwa(p).ends_with(".md") && p.is_file());
+        pliki.sort();
         let mut nazwy: HashSet<String> = HashSet::new();
-        for (nazwa, src) in pliki {
+        for src in pliki {
+            let nazwa = nazwa(&src);
             let cel = zlacz(&katalog_docs, nazwa.as_str());
             fs::copy(&src, &cel).map_err(|e| Blad::systemu(e, &src))?;
             nazwy.insert(nazwa);
             raport_docs += 1;
         }
-        let czytanie = fs::read_dir(&katalog_docs).map_err(|e| Blad::systemu(e, &katalog_docs))?;
-        for w in czytanie {
-            let w = w.map_err(|e| Blad::systemu(e, &katalog_docs))?;
-            let nazwa = w.file_name().to_string_lossy().into_owned();
+        for p in wpisy_katalogu(&katalog_docs, &mut ostrzezenia) {
+            let nazwa = nazwa(&p);
             if nazwa.ends_with(".md") && !nazwy.contains(&nazwa) {
-                let _ = fs::remove_file(w.path());
+                let _ = fs::remove_file(p);
             }
         }
     }
-    let katalog_docs = zlacz(&sk.root, LUSTRO_REPO);
     let mut docs_w: Vec<String> = Vec::new();
     if katalog_docs.is_dir() {
-        let czytanie = fs::read_dir(&katalog_docs).map_err(|e| Blad::systemu(e, &katalog_docs))?;
-        for w in czytanie {
-            let w = w.map_err(|e| Blad::systemu(e, &katalog_docs))?;
-            let nazwa = w.file_name().to_string_lossy().into_owned();
-            if nazwa.ends_with(".md") {
-                let stem = Path::new(&nazwa)
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                docs_w.push(stem);
+        for p in wpisy_katalogu(&katalog_docs, &mut ostrzezenia) {
+            if let Some(stem) = nazwa(&p).strip_suffix(".md") {
+                docs_w.push(stem.to_owned());
             }
         }
     }
@@ -1777,19 +1452,21 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
         );
         sk.zapisz_plik(hub_main, &nowy)?;
     }
-    let lista_toz = zasiej_tozsamosc(sk, tozsamosc.as_deref())?;
+    let lista_toz = zasiej_tozsamosc(sk, tozsamosc.as_deref(), &mut ostrzezenia)?;
     let mapa_zapisana = zasiej_mape(sk, tozsamosc.as_deref(), fleet, profile.as_deref(), Some(&agenci_meta))?;
-    let lista_agentow_toz = zasiej_tozsamosc_agentow(sk, tozsamosc.as_deref(), profile.as_deref(), Some(&agenci_meta))?;
+    let lista_agentow_toz = zasiej_tozsamosc_agentow(
+        sk,
+        tozsamosc.as_deref(),
+        profile.as_deref(),
+        Some(&agenci_meta),
+        &mut ostrzezenia,
+    )?;
     let mut raport_tozsamosc = lista_toz.len() + if mapa_zapisana { 1 } else { 0 } + lista_agentow_toz.len();
     if let Some(profile) = profile.as_deref().filter(|p| p.is_dir()) {
         let lista: Vec<String> = if agenci.is_empty() {
             vec![PROFIL_TOZSAMOSCI.to_owned()]
         } else {
-            agenci
-                .iter()
-                .copied()
-                .map(nazwa_agenta_pole)
-                .collect::<Result<Vec<_>, _>>()?
+            agenci.iter().map(|a| napis(a, "name").to_owned()).collect()
         };
         for agent in lista {
             let marka = agenci_meta
@@ -1858,21 +1535,36 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
     raport.insert("tozsamosc".to_owned(), Value::from(raport_tozsamosc as i64));
     raport.insert("pamiec".to_owned(), Value::from(raport_pamiec as i64));
     raport.insert("git".to_owned(), Value::Bool(git));
+    if !ostrzezenia.is_empty() {
+        raport.insert(
+            "ostrzezenia".to_owned(),
+            Value::Array(ostrzezenia.into_iter().map(Value::String).collect()),
+        );
+    }
     Ok(Value::Object(raport))
 }
 
 /// Indeks po zasiewie: pełne odświeżenie, `INDEX.md`, listy hubów i drugi punkt zapisu. Zwraca wiersz podsumowania
-/// z `raport` zasiewu.
+/// z `raport` zasiewu. Ostrzeżenia zasiewu i pierwszego przejścia idą do `ostrzezenia`; drugie przejście czyta te same
+/// pliki, więc milczy.
 pub fn zaindeksuj(
     sk: &Skarbiec,
     ix: &mut Indeks,
     raport: &Value,
     ostrzezenia: &mut dyn FnMut(&str),
 ) -> Result<String, Blad> {
+    for o in raport
+        .get("ostrzezenia")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        ostrzezenia(&tekst_pythona(o));
+    }
     ix.odswiez(true, ostrzezenia)?;
     let n = indeks::zbuduj_index(sk, ix)?;
     let _ = indeks::odswiez_listy_hubow(sk, ix)?;
-    ix.odswiez(false, ostrzezenia)?;
+    ix.odswiez(false, &mut |_| {})?;
     let _ = sk.punkt_zapisu("zasiew skarbca: indeks");
     let pole = |klucz: &str| raport.get(klucz).map(tekst_pythona).unwrap_or_default();
     let archiwum: Vec<&str> = raport
@@ -2130,7 +1822,8 @@ pub(crate) mod testy {
                 &sk,
                 Some(katalog.as_path()),
                 Some(profile.as_path()),
-                Some(&agenci_meta)
+                Some(&agenci_meta),
+                &mut Vec::new()
             )
             .unwrap()
             .len(),
@@ -2163,7 +1856,8 @@ pub(crate) mod testy {
                 &sk,
                 Some(katalog.as_path()),
                 Some(profile.as_path()),
-                Some(&agenci_meta)
+                Some(&agenci_meta),
+                &mut Vec::new()
             )
             .unwrap()
             .len(),

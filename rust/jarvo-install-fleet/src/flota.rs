@@ -1593,6 +1593,7 @@ fn zasiej_pod_zamkiem(
 mod testy {
     use super::*;
     use crate::opcje;
+    use serde_json::json;
     use std::time::Duration;
 
     /// Polecenie Hermesa zostawia proces w tle z odziedziczonym wyjściem.
@@ -1648,5 +1649,60 @@ mod testy {
         kompilacja.zwolnij().unwrap();
         flota.zasiej_skarbiec().unwrap();
         assert_ne!(flota.skarbiec["zasiany"], Value::Bool(false), "{}", flota.skarbiec);
+    }
+
+    /// Dziwne wpisy w skarbcu, kopii repo, dokumentach i `fleet.json` nie zatrzymują instalacji: zasiew je pomija,
+    /// mówi o tym w dzienniku i robi resztę.
+    #[test]
+    fn dziwne_wpisy_nie_zatrzymuja_zasiewu_w_instalacji() {
+        let k = tempfile::tempdir().unwrap();
+        let plik = |rel: &str, tekst: &str| {
+            let p = k.path().join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, tekst).unwrap();
+        };
+        let flota_json = |opis: &str| {
+            json!({"agents": [
+                "nie słownik",
+                {"name": "jarvo-web", "short": 5, "emoji": null, "description": opis, "scripts": 7,
+                 "skills": [{"description": null}, 3], "evals": [{"bez": "id"}], "mcp": "nie lista"},
+                {"name": "jarvo-inny", "title": 1, "description": null, "skills": [{"name": "graf"}]}
+            ]})
+            .to_string()
+        };
+        plik("wiedza/fleet.json", &flota_json("dawny opis"));
+        plik("wiedza/repo/profiles/jarvo-web/AGENTS.md", "# Web\n");
+        plik("wiedza/repo/profiles/jarvo-web/KATALOG.md/w-srodku.md", "# W środku\n");
+        plik("repo/docs/OPIS.md", "# Opis\n");
+        plik("repo/docs/KATALOG.md/x.txt", "x");
+        plik("repo/wiedza/SCHEMA.md", "# Umowa\n");
+        plik("repo/wiedza/bledy/katalog.md/x.txt", "x");
+        plik("jarvo/knowledge/agenci/zepsuty/_hub-zepsuty.md/x.txt", "x");
+        let dane = k.path().to_string_lossy().into_owned();
+        let repo = k.path().join("repo").to_string_lossy().into_owned();
+        let argv = ["--dane", &dane, "--build", &dane, "--repo", &repo, "--bez-sekretow"].map(str::to_owned);
+        let opcje::Parsowanie::Opcje(opcje) = opcje::parsuj(k.path(), &[], &argv) else {
+            panic!("opcje");
+        };
+        let mut linie = Vec::new();
+        let mut log = |l: &str| {
+            linie.push(l.to_owned());
+            Ok(())
+        };
+        let mut flota = Flota::nowy(k.path(), opcje, std::env::vars().collect(), Log::nowy(&mut log)).unwrap();
+        flota.zasiej_skarbiec().unwrap();
+        // drugie wdrożenie: poprzedni opis agenta w stanie nie jest napisem
+        plik("wiedza/fleet.json", &flota_json("nowy opis"));
+        plik("jarvo/state/wiedza-agenci.json", r#"{"jarvo-web": {"opis": 123}}"#);
+        flota.zasiej_skarbiec().unwrap();
+        assert_eq!(flota.skarbiec["zasiany"], Value::Bool(true));
+        drop(flota);
+        let skarbiec = k.path().join("jarvo/knowledge");
+        let hub = fs::read_to_string(skarbiec.join("agenci/jarvo-web/_hub-web.md")).unwrap();
+        assert!(hub.contains("**nowy opis**"), "{hub}");
+        assert!(skarbiec.join("zrodla/jarvo-repo/OPIS.md").is_file());
+        assert!(skarbiec.join("zrodla/jarvo-repo/profiles/jarvo-web/KATALOG.md/w-srodku.md").is_file());
+        assert!(skarbiec.join("agenci/zepsuty/_hub-zepsuty.md/x.txt").is_file());
+        assert!(linie.iter().any(|l| l.contains("! nie czytam huba agenci/zepsuty/_hub-zepsuty")), "{linie:?}");
     }
 }

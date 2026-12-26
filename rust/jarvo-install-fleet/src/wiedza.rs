@@ -30,7 +30,8 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path) -> Result<Vec<String>, B
     let raport = zasiew::zasiej(
         &sk,
         &json!({
-            "fleet": fleet,
+            // wartość innego typu niż słownik to flota bez agentów, a nie powód do przerwania instalacji
+            "fleet": fleet.as_object(),
             "repo": tekst_sciezki(&wiedza.join("repo")),
             "tozsamosc": tekst_sciezki(&wiedza.join("tozsamosc")),
             "schema": tekst_sciezki(&repo_app.join("wiedza").join("SCHEMA.md")),
@@ -41,11 +42,7 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path) -> Result<Vec<String>, B
     )?;
     let mut ix = Indeks::nowy(sk.clone())?;
     let mut wyjscie: Vec<String> = Vec::new();
-    let podsumowanie = zasiew::zaindeksuj(&sk, &mut ix, &raport, &mut |t| {
-        if !wyjscie.iter().any(|x| x == t) {
-            wyjscie.push(t.to_owned());
-        }
-    })?;
+    let podsumowanie = zasiew::zaindeksuj(&sk, &mut ix, &raport, &mut |t| wyjscie.push(t.to_owned()))?;
     wyjscie.push(podsumowanie);
     let klient = KlientWektorow::nowy(&sk.stan, Some(120.0));
     let w = ix.odswiez_wektory(&klient, Some(120.0), 0.0)?;
