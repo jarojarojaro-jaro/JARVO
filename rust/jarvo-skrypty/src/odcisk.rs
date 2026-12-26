@@ -217,7 +217,7 @@ pub(crate) fn uruchom(argv: &[String]) -> i32 {
 
 #[cfg(test)]
 mod testy {
-    use super::uruchom;
+    use super::{rdzen, uruchom};
 
     #[test]
     fn pusty_odcisk_ze_zgody_nie_jest_zgoda() {
@@ -230,5 +230,9 @@ mod testy {
         assert_eq!(uruchom(&arg(&[&plik, "--sprawdz", ""])), 1, "pusta zgoda niczego nie potwierdza");
         assert_eq!(uruchom(&arg(&[&plik, "--sprawdz", "   "])), 1);
         assert_eq!(uruchom(&arg(&[&plik, "--sprawdz", "000000000000"])), 1);
+        // zgoda przepisana ręcznie: wielkie litery i spacje wokół to ten sam odcisk
+        let (odcisk, _) = rdzen::odcisk_z_przerwaniem(&[plik.clone().into()], &mut || Ok(())).unwrap();
+        let ze_zgody = format!("  {}  ", odcisk.to_uppercase());
+        assert_eq!(uruchom(&arg(&[&plik, "--sprawdz", &ze_zgody])), 0);
     }
 }

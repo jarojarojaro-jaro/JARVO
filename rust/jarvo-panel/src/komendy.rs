@@ -6037,6 +6037,32 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr, lokalne: crate::lokalne::Loka
 mod testy {
     use super::*;
 
+    #[test]
+    fn prompt_z_ostatniego_wywolania_sesji_w_ogonie_logu() {
+        let kat = tempfile::tempdir().unwrap();
+        let home = kat.path();
+        let flota = home.join("plugins/jarvo-hq/dashboard");
+        let logi = home.join("profiles/jarvo/logs");
+        std::fs::create_dir_all(&flota).unwrap();
+        std::fs::create_dir_all(&logi).unwrap();
+        std::fs::write(flota.join("fleet.json"), r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
+        let log = logi.join("agent.log");
+        assert_eq!(prompt_z_logu(home, "jarvo", "a"), 0);
+        std::fs::write(
+            &log,
+            "[a] API call #1: model=m in=50\n[a] API call #2: model=m in=695313 out=4\n[b] API call #3: model=m in=12\n",
+        )
+        .unwrap();
+        assert_eq!(prompt_z_logu(home, "jarvo", "a"), 695_313);
+        assert_eq!(prompt_z_logu(home, "jarvo", "b"), 12);
+        assert_eq!(prompt_z_logu(home, "jarvo", ""), 0);
+        assert_eq!(prompt_z_logu(home, "obcy", "a"), 0);
+        // wywołanie sprzed ogona nie jest bieżącym rozmiarem rozmowy
+        let ogon = "x".repeat(LOG_PROMPT_OGON as usize);
+        std::fs::write(&log, format!("[a] API call #3: model=m in=1\n{ogon}")).unwrap();
+        assert_eq!(prompt_z_logu(home, "jarvo", "a"), 0);
+    }
+
     /// Rozmowa z agentem omp, którego własna komenda `/licz` dopisuje linię i pracuje sekundę.
     struct Proba {
         kat: tempfile::TempDir,

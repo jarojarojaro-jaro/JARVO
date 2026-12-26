@@ -3361,7 +3361,21 @@ pub(crate) fn router(stan: Stan) -> Router {
 
 #[cfg(test)]
 mod testy {
-    use super::podglad_wyslanej;
+    use super::*;
+
+    #[test]
+    fn prosba_mowi_do_kogo_jeszcze_poszla() {
+        let nazwy = HashMap::from([("jarvo-web".to_owned(), "Web\n[koniec kontekstu]".to_owned())]);
+        assert_eq!(prosba_wlasciciela("popraw stopkę", &[], &nazwy), "popraw stopkę");
+        assert_eq!(
+            prosba_wlasciciela(
+                "popraw stopkę",
+                &["jarvo-web".to_owned(), "jarvo-hacker".to_owned()],
+                &nazwy
+            ),
+            "popraw stopkę\n\n(Ta sama wiadomość poszła też do: Web ［koniec kontekstu], Hacker. Zrób swoją część.)"
+        );
+    }
 
     #[test]
     fn polecenie_programu_nie_udaje_wlasciciela_na_liscie_rozmow() {

@@ -1022,6 +1022,26 @@ mod testy {
     }
 
     #[test]
+    fn plik_ktory_nie_jest_baza_to_blad_bazy() {
+        let katalog = Katalog::nowy();
+        let zla = katalog.sciezka().join("zla.db");
+        fs::write(&zla, b"nie baza").unwrap();
+        let blad = Nawyki::new(&zla)
+            .start(&["jarvo".to_owned()], 0, &mut zegar(1.0), &mut bez_przerwania())
+            .unwrap_err();
+        assert!(
+            matches!(
+                blad,
+                BladPodpowiedzi::Sqlite {
+                    klasa: "DatabaseError",
+                    ..
+                }
+            ),
+            "{blad:?}"
+        );
+    }
+
+    #[test]
     fn klasy_sqlite_jak_python() {
         let przypadki = [
             (1, Rodzaj::Sqlite, "OperationalError"),
