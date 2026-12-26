@@ -1682,11 +1682,9 @@ dependencies = [
  "jarvo-narzedzia",
  "jarvo-skarbiec",
  "jarvo-wiedza",
- "libc",
  "regex",
  "serde_json",
  "tempfile",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1720,7 +1718,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "unicode-normalization",
- "url",
  "windows-sys 0.101.0",
 ]
 
@@ -1735,7 +1732,6 @@ dependencies = [
  "jarvo-logika-komputera",
  "libc",
  "serde_json",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1886,46 +1882,28 @@ name = "jarvo-narzedzia-inne"
 version = "0.1.0"
 dependencies = [
  "flate2",
- "getrandom 0.2.17",
  "jarvo-fundament",
  "libc",
  "regex",
  "rusqlite",
- "rustls",
- "rustls-native-certs",
  "serde_json",
  "sha2 0.10.9",
  "tar",
- "unicode-normalization",
- "ureq",
- "url",
- "webpki-roots 0.26.11",
- "windows-sys 0.101.0",
- "zip",
 ]
 
 [[package]]
 name = "jarvo-narzedzia-profili-1"
 version = "0.1.0"
 dependencies = [
- "flate2",
- "getrandom 0.2.17",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
  "regex",
  "rusqlite",
- "rustls",
- "rustls-native-certs",
  "serde_json",
- "sha2 0.10.9",
- "tar",
- "unicode-normalization",
  "ureq",
  "url",
- "webpki-roots 0.26.11",
  "windows-sys 0.101.0",
- "zip",
 ]
 
 [[package]]
@@ -1933,17 +1911,14 @@ name = "jarvo-narzedzia-profili-2"
 version = "0.1.0"
 dependencies = [
  "entities",
- "flate2",
  "getrandom 0.2.17",
  "jarvo-fundament",
  "libc",
  "markup5ever",
  "regex",
- "rusqlite",
  "rustls",
  "rustls-native-certs",
  "serde_json",
- "sha2 0.10.9",
  "unicode-normalization",
  "ureq",
  "url",
@@ -1963,41 +1938,29 @@ dependencies = [
  "libc",
  "markup5ever",
  "regex",
- "rusqlite",
  "rustls",
  "rustls-native-certs",
  "serde_json",
- "sha2 0.10.9",
- "tar",
  "unicode-normalization",
  "ureq",
  "url",
  "webpki-roots 0.26.11",
  "windows-sys 0.101.0",
- "zip",
 ]
 
 [[package]]
 name = "jarvo-narzedzia-profili-4"
 version = "0.1.0"
 dependencies = [
- "flate2",
- "getrandom 0.2.17",
  "htmlize",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
  "regex",
- "rusqlite",
- "rustls",
- "rustls-native-certs",
  "serde_json",
  "sha2 0.10.9",
- "tar",
  "unicode-normalization",
  "ureq",
- "url",
- "webpki-roots 0.26.11",
  "windows-sys 0.101.0",
  "zip",
 ]
@@ -2036,7 +1999,6 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
- "crc32fast",
  "fancy-regex 0.21.0",
  "flate2",
  "futures-util",
@@ -2231,7 +2193,6 @@ dependencies = [
 name = "jarvo-wiedza"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "chrono",
  "fancy-regex 0.21.0",
  "jarvo-build",

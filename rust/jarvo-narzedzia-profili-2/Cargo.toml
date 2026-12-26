@@ -8,16 +8,13 @@ publish.workspace = true
 
 [dependencies]
 entities.workspace = true
-flate2.workspace = true
 getrandom.workspace = true
 jarvo-fundament.workspace = true
 markup5ever.workspace = true
 regex.workspace = true
-rusqlite.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 unicode-normalization.workspace = true
 ureq.workspace = true
 url.workspace = true

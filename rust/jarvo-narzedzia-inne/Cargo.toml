@@ -8,26 +8,15 @@ publish.workspace = true
 
 [dependencies]
 flate2.workspace = true
-getrandom.workspace = true
 jarvo-fundament.workspace = true
 regex.workspace = true
 rusqlite.workspace = true
-rustls.workspace = true
-rustls-native-certs.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tar.workspace = true
-unicode-normalization.workspace = true
-ureq.workspace = true
-url.workspace = true
-webpki-roots.workspace = true
-zip.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
 
 [dev-dependencies]
 jarvo-fundament = { workspace = true, features = ["testowe"] }
