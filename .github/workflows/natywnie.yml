@@ -173,6 +173,8 @@ jobs:
         run: |
           try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { Write-Verbose "OutputEncoding: $_" }
           $log = Join-Path $env:RUNNER_TEMP 'natywnie-artefakty\instalacja-1.log'
+          # GitHub potrafi chwilowo oddać 503 dla pliku z raw; czekamy, aż adres odpowiada, a instalację puszczamy tym samym poleceniem co użytkownik
+          foreach ($i in 1..6) { try { irm "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$env:JARVO_REF/jarvo/bootstrap/install.ps1" | Out-Null; break } catch { Start-Sleep -Seconds 15 } }
           irm "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$env:JARVO_REF/jarvo/bootstrap/install.ps1" | iex 6>&1 | Tee-Object -FilePath $log
 
       # macOS: najpierw katalogi systemu, jak na Macu bez Homebrew: `bash` to /bin/bash 3.2, git z narzędzi Xcode
@@ -184,6 +186,8 @@ jobs:
           JARVO_NO_AUTOSTART: ${{ matrix.bez_autostartu }}
         run: |
           if [ "$RUNNER_OS" = macOS ]; then export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; fi
+          # GitHub potrafi chwilowo oddać 503 dla pliku z raw; czekamy, aż adres odpowiada, a instalację puszczamy tym samym poleceniem co użytkownik
+          for i in 1 2 3 4 5 6; do curl -fsSL -o /dev/null "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$JARVO_REF/jarvo/bootstrap/install.sh" && break; sleep 15; done
           curl -fsSL "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$JARVO_REF/jarvo/bootstrap/install.sh" | bash 2>&1 | tee "$RUNNER_TEMP/natywnie-artefakty/instalacja-1.log"
 
       # bez działającej instalacji kroki na żywo nic nie mówią: zostają logi, migawka i artefakty
@@ -261,6 +265,8 @@ jobs:
         run: |
           try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { Write-Verbose "OutputEncoding: $_" }
           $log = Join-Path $env:RUNNER_TEMP 'natywnie-artefakty\instalacja-2.log'
+          # GitHub potrafi chwilowo oddać 503 dla pliku z raw; czekamy, aż adres odpowiada, a instalację puszczamy tym samym poleceniem co użytkownik
+          foreach ($i in 1..6) { try { irm "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$env:JARVO_REF/jarvo/bootstrap/install.ps1" | Out-Null; break } catch { Start-Sleep -Seconds 15 } }
           irm "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$env:JARVO_REF/jarvo/bootstrap/install.ps1" | iex 6>&1 | Tee-Object -FilePath $log
 
       - name: Drugi przebieg instalacji (macOS i Linux, curl | bash)
@@ -271,6 +277,8 @@ jobs:
           JARVO_NO_AUTOSTART: ${{ matrix.bez_autostartu }}
         run: |
           if [ "$RUNNER_OS" = macOS ]; then export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; fi
+          # GitHub potrafi chwilowo oddać 503 dla pliku z raw; czekamy, aż adres odpowiada, a instalację puszczamy tym samym poleceniem co użytkownik
+          for i in 1 2 3 4 5 6; do curl -fsSL -o /dev/null "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$JARVO_REF/jarvo/bootstrap/install.sh" && break; sleep 15; done
           curl -fsSL "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$JARVO_REF/jarvo/bootstrap/install.sh" | bash 2>&1 | tee "$RUNNER_TEMP/natywnie-artefakty/instalacja-2.log"
 
       - name: Drugi przebieg niczego nie zmienił
