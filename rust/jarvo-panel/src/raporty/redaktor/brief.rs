@@ -988,7 +988,7 @@ impl Archiwum {
             let mut praca = self.praca(db, &z.klucz)?;
             // lista pokazuje stan, a odpowiedź agenta stoi w briefie i w rozmowie
             praca["wynik"] = json!("");
-            lista.push(json!({"profil": z.profil, "pytanie": z.pytanie, "at": z.at, "praca": praca, "los": los}));
+            lista.push(json!({"profil": z.profil, "pytanie": z.pytanie, "at": z.at, "praca": praca, "los": {"stan": los.stan, "termin": los.termin}}));
         }
         Ok(Value::Array(lista))
     }

@@ -66,6 +66,10 @@ static PRZY_OKAZJI: LazyLock<Regex> = LazyLock::new(|| {
 static ADRES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https://[^\s)>\]„”,]+").expect("stały wzorzec"));
 static DATA_ISO: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?").expect("stały wzorzec"));
+/// Numer z bazy agenta („oferta f6f396aecf”): właścicielowi nic nie mówi.
+static NUMER_Z_BAZY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r" \b(?:[0-9a-f]*\d[a-f][0-9a-f]*|[0-9a-f]*[a-f]\d[0-9a-f]*)\b").expect("stały wzorzec")
+});
 static KONIEC_ZDANIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?](?:\s+|$)|\n").expect("stały wzorzec"));
 static NAGLOWEK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[-•*\s]*([^:(\n]{2,60}?)\s*(?:\([^)\n]*\))?:").expect("stały wzorzec"));
@@ -273,7 +277,12 @@ pub fn los_zlecenia(
         .flatten()
         .filter(|z| widziane.insert(*z))
         .take(2)
-        .map(|z| skroc(z, ZDANIE_MAKS))
+        .map(|z| {
+            let bez_numeru = NUMER_Z_BAZY.replace_all(z, |c: &regex::Captures| {
+                if c[0].len() > 8 { "" } else { &c[0] }.to_owned()
+            });
+            skroc(&bez_numeru, ZDANIE_MAKS)
+        })
         .collect();
     let najblizszy = |czytaj: fn(&str, f64) -> Option<f64>| {
         let chwile = tresc.lines().filter_map(|l| czytaj(l, ts));
@@ -524,6 +533,18 @@ mod testy {
             los("Dobra.", (1, true), "Czy iść?", "jarvo-hacker").stan,
             LosZlecenia::BezWyniku,
             "nie wiadomo, więc nie „rozstrzygnięte”"
+        );
+    }
+
+    #[test]
+    fn zdanie_nie_ma_numeru_z_bazy_agenta() {
+        let w = "Wild Card: oferta f6f396aecf ma krok „ręcznie z innej przeglądarki”, stanowisko a100 zostaje.";
+        let l = los(w, (1, true), "Wild Card: wysłać formularz ręcznie?", "steveJOBS");
+        assert_eq!(l.stan, LosZlecenia::Wlasciciel);
+        assert!(
+            l.co[0].contains("oferta ma krok") && l.co[0].contains("a100"),
+            "{:?}",
+            l.co
         );
     }
 
