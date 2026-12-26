@@ -1247,9 +1247,15 @@ fn stan_instalatora_katalogi_i_kroki() {
         &mut || Ok(()),
     )
     .unwrap();
-    for krok in ["Sprawdzenie komputera", "Katalogi", "uv"] {
-        assert!(log.iter().any(|l| l.ends_with(&format!("  {krok}"))), "{krok}: {log:?}");
-    }
+    let kroki: Vec<&str> = log
+        .iter()
+        .filter(|l| l.starts_with('['))
+        .filter_map(|l| l.rsplit("  ").next())
+        .collect();
+    assert!(
+        kroki.starts_with(&["Sprawdzenie komputera", "Katalogi", "uv"]),
+        "{log:?}"
+    );
     let p = st.polecenia(&s).unwrap();
     assert!(p.starts_with("Polecenia: jarvo panel"));
     assert!(p.contains(", jarvo chat --profil default (") && !p.contains("E4"));
