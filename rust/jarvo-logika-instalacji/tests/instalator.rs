@@ -510,7 +510,7 @@ fn polecenia_i_sciezki_startowe() {
             .enumerate()
             .any(|(i, b)| *b == b'\n' && (i == 0 || cmd[i - 1] != b'\r'))
     );
-    assert!(String::from_utf8_lossy(&cmd).contains(" --korzen \"/home/a/j\" %*"));
+    assert!(String::from_utf8_lossy(&cmd).contains("\"/home/a/bin/jarvo\" --korzen \"/home/a/j\" %*"));
     assert!(matches!(
         tresc_jarvo_bin_cmd(Path::new("/home/a/ż"), &korzen),
         Err(BladI::Instalator(_))
