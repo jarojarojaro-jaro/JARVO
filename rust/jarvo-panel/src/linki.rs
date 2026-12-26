@@ -6,9 +6,10 @@
 //! Lokalny nasłuch rusza przy tworzeniu routera (start procesu), a `dostep::uruchom` włącza i wyłącza jego
 //! drugi nasłuch na adresie panelu w sieci (`state/preview.json` dostaje wtedy `url_siec`).
 
-use crate::pliki::{DETAIL_PLIK, ENCODINGS_KLUCZE, SUFFIX_MAP, dekoduj_json, sufiks_pythona};
+use crate::cialo;
+use crate::pliki::{DETAIL_PLIK, sufiks_pythona, zgadnij_typ_mime};
 use jarvo_fundament::wspolne::poczatek_niedomknietego_napisu;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read};
@@ -286,6 +287,23 @@ fn odpowiedz_detail(status: u16, detail: &str) -> Response {
     crate::odpowiedz_json(status, &Value::Object(m))
 }
 
+/// Typ pliku w podglądzie: jak w panelu, a do tego typy, które zna tylko podgląd.
+fn typ_podgladu(nazwa: &str) -> Option<String> {
+    const DODATKOWE: [(&str, &str); 6] = [
+        (".ics", "text/calendar"),
+        (".jar", "application/java-archive"),
+        (".jsonld", "application/ld+json"),
+        (".rss", "application/rss+xml"),
+        (".ts", "video/mp2t"),
+        (".wma", "audio/x-ms-wma"),
+    ];
+    zgadnij_typ_mime(nazwa).or_else(|| {
+        let sufiks = sufiks_pythona(Path::new(nazwa));
+        let (_, typ) = DODATKOWE.iter().find(|(s, _)| sufiks.eq_ignore_ascii_case(s))?;
+        Some((*typ).to_owned())
+    })
+}
+
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
@@ -317,11 +335,11 @@ async fn czytaj_cialo_json(request: Request) -> Result<Value, Response> {
         Ok(b) => b,
         Err(_) => return Err(blad_wewnetrzny()),
     };
-    let tekst = match dekoduj_json(&bajty) {
+    let tekst = match cialo::dekoduj_json(&bajty) {
         Some(t) => t,
         None => return Err(blad_wewnetrzny()),
     };
-    match parsuj_json_ciala(&tekst) {
+    match cialo::json_napisy_bez_bom(tekst.as_bytes()) {
         Some(v) => Ok(v),
         None => Err(blad_wewnetrzny()),
     }
@@ -516,8 +534,6 @@ fn serwuj_podglad(listener: TcpListener, stan: StanPodgladu, stop: Option<tokio:
             Err(_) => return,
         };
         let app = Router::new().fallback(podglad_obsluz).with_state(stan);
-        #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
-        let app = crate::zegar::http(app);
         match stop {
             Some(stop_rx) => {
                 tokio::select! {
@@ -713,7 +729,7 @@ async fn podglad_obsluz(State(stan): State<StanPodgladu>, request: Request) -> R
             )?;
             let dane = fs::read(&lib).ok()?;
             let nazwa = nazwa_path(&lib);
-            let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(zgadnij_mime(n)) };
+            let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(typ_podgladu(n)) };
             let typ = hq_hq_core::typ_pliku(&nazwa, &mut zgadnij).ok()?;
             Some((dane, typ))
         })
@@ -752,7 +768,7 @@ async fn podglad_obsluz(State(stan): State<StanPodgladu>, request: Request) -> R
             _ => return WynikPodgladu::Blad(MSG_PLIK),
         };
         let nazwa = nazwa_path(&p);
-        let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(zgadnij_mime(n)) };
+        let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(typ_podgladu(n)) };
         let ctype = match hq_hq_core::typ_pliku(&nazwa, &mut zgadnij) {
             Ok(t) => t,
             Err(_) => return WynikPodgladu::Blad(MSG_PLIK),
@@ -1595,7 +1611,7 @@ pub(crate) fn jako_posix(p: &Path) -> String {
     if cfg!(windows) { s.replace('\\', "/") } else { s }
 }
 
-fn json_pythona(tekst: &str) -> Result<Value, String> {
+pub(crate) fn json_pythona(tekst: &str) -> Result<Value, String> {
     if tekst.starts_with('\u{feff}') {
         return Err(Blad::Json {
             komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),
@@ -1680,236 +1696,44 @@ fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
     }
 }
 
-fn parsuj_json_ciala(tekst: &str) -> Option<Value> {
-    if let Ok(v) = serde_json::from_str::<Value>(tekst) {
-        return Some(v);
-    }
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some(("-Infinity", "\"-inf\""))
-        } else if reszta.starts_with("Infinity") {
-            Some(("Infinity", "\"inf\""))
-        } else if reszta.starts_with("NaN") {
-            Some(("NaN", "\"nan\""))
-        } else {
-            None
-        };
-        if let Some((szukane, zamiana)) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + szukane.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str(zamiana);
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
-}
-
-// ------------------------------------------------------------------------------- mimetypes Pythona
-
-const MIME_WBUDOWANE: [(&str, &str); 79] = [
-    (".3g2", "audio/3gpp2"),
-    (".3gp", "audio/3gpp"),
-    (".7z", "application/x-7z-compressed"),
-    (".aif", "audio/x-aiff"),
-    (".aiff", "audio/x-aiff"),
-    (".avi", "video/vnd.avi"),
-    (".bin", "application/octet-stream"),
-    (".c", "text/plain"),
-    (".doc", "application/msword"),
-    (
-        ".docx",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ),
-    (".eot", "application/vnd.ms-fontobject"),
-    (".epub", "application/epub+zip"),
-    (".exe", "application/octet-stream"),
-    (".gz", "application/gzip"),
-    (".h", "text/plain"),
-    (".heic", "image/heic"),
-    (".heif", "image/heif"),
-    (".ics", "text/calendar"),
-    (".jar", "application/java-archive"),
-    (".jpe", "image/jpeg"),
-    (".jp2", "image/jp2"),
-    (".jsonld", "application/ld+json"),
-    (".m3u8", "application/vnd.apple.mpegurl"),
-    (".m4v", "video/x-m4v"),
-    (".markdown", "text/markdown"),
-    (".mkv", "video/matroska"),
-    (".mp2", "audio/mpeg"),
-    (".mpeg", "video/mpeg"),
-    (".mpg", "video/mpeg"),
-    (".odp", "application/vnd.oasis.opendocument.presentation"),
-    (".ods", "application/vnd.oasis.opendocument.spreadsheet"),
-    (".odt", "application/vnd.oasis.opendocument.text"),
-    (".ogv", "video/ogg"),
-    (".ogx", "application/ogg"),
-    (".ppt", "application/vnd.ms-powerpoint"),
-    (
-        ".pptx",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ),
-    (".py", "text/x-python"),
-    (".rar", "application/vnd.rar"),
-    (".rss", "application/rss+xml"),
-    (".rtf", "text/rtf"),
-    (".sh", "application/x-sh"),
-    (".srt", "text/plain"),
-    (".tar", "application/x-tar"),
-    (".tif", "image/tiff"),
-    (".tiff", "image/tiff"),
-    (".ts", "video/mp2t"),
-    (".tsv", "text/tab-separated-values"),
-    (".vcf", "text/x-vcard"),
-    (".vtt", "text/vtt"),
-    (".webmanifest", "application/manifest+json"),
-    (".wma", "audio/x-ms-wma"),
-    (".wmv", "video/x-ms-wmv"),
-    (".xls", "application/vnd.ms-excel"),
-    (
-        ".xlsx",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ),
-    (".yaml", "application/yaml"),
-    (".yml", "application/yaml"),
-    (".3gpp", "audio/3gpp"),
-    (".3gpp2", "audio/3gpp2"),
-    (".adts", "audio/aac"),
-    (".a", "application/octet-stream"),
-    (".aifc", "audio/x-aiff"),
-    (".ass", "audio/aac"),
-    (".au", "audio/basic"),
-    (".bat", "text/plain"),
-    (".csh", "application/x-csh"),
-    (".dll", "application/octet-stream"),
-    (".eml", "message/rfc822"),
-    (".eps", "application/postscript"),
-    (".fits", "image/fits"),
-    (".g3", "image/g3fax"),
-    (".h5", "application/x-hdf5"),
-    (".ksh", "text/plain"),
-    (".latex", "application/x-latex"),
-    (".m3u", "application/vnd.apple.mpegurl"),
-    (".mht", "message/rfc822"),
-    (".mhtml", "message/rfc822"),
-    (".pl", "text/plain"),
-    (".rst", "text/x-rst"),
-    (".xml", "text/xml"),
-];
-
-static MIME_MAPA: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
-    let mut mapa: HashMap<String, String> = HashMap::with_capacity(256);
-    for (ext, typ) in MIME_WBUDOWANE {
-        mapa.insert(ext.to_owned(), typ.to_owned());
-    }
-    const PLIKI: [&str; 9] = [
-        "/etc/mime.types",
-        "/etc/httpd/mime.types",
-        "/etc/httpd/conf/mime.types",
-        "/etc/apache/mime.types",
-        "/etc/apache2/mime.types",
-        "/usr/local/etc/httpd/conf/mime.types",
-        "/usr/local/lib/netscape/mime.types",
-        "/usr/local/etc/httpd/conf/mime.types",
-        "/usr/local/etc/mime.types",
-    ];
-    for plik in PLIKI {
-        let Ok(tekst) = fs::read_to_string(plik) else {
-            continue;
-        };
-        for linia in tekst.lines() {
-            let mut slowa: Vec<&str> = Vec::new();
-            for slowo in linia.split_whitespace() {
-                if slowo.starts_with('#') {
-                    break;
-                }
-                slowa.push(slowo);
-            }
-            if slowa.len() < 2 {
-                continue;
-            }
-            let typ = slowa[0];
-            for sufiks in &slowa[1..] {
-                mapa.insert(format!(".{}", *sufiks), typ.to_owned());
-            }
-        }
-    }
-    mapa
-});
-
-fn podziel_rozszerzenie(s: &str) -> (String, String) {
-    let suf = sufiks_pythona(Path::new(s));
-    if suf.is_empty() {
-        (s.to_owned(), String::new())
-    } else {
-        let koniec = s.len().saturating_sub(suf.len());
-        (s[..koniec].to_owned(), suf)
-    }
-}
-
-fn zgadnij_mime(nazwa: &str) -> Option<String> {
-    let (mut baza, mut ext) = podziel_rozszerzenie(nazwa);
-    loop {
-        let nizszy = ext.to_lowercase();
-        let mut mapowany = None;
-        for (k, v) in SUFFIX_MAP {
-            if k == nizszy.as_str() {
-                mapowany = Some(v);
-                break;
-            }
-        }
-        let Some(mapowany) = mapowany else {
-            break;
-        };
-        let zlozony = format!("{baza}{mapowany}");
-        let (b, e) = podziel_rozszerzenie(&zlozony);
-        baza = b;
-        ext = e;
-    }
-    if ENCODINGS_KLUCZE.contains(&ext.as_str()) {
-        let (_, e) = podziel_rozszerzenie(&baza);
-        ext = e;
-    }
-    MIME_MAPA.get(&ext.to_lowercase()).cloned()
-}
-
 #[cfg(test)]
 mod testy {
     use super::*;
     use axum::body::to_bytes;
     use tower::ServiceExt;
+
+    #[test]
+    fn podglad_zna_typy_spoza_panelu() {
+        // sam typ może nadpisać `/etc/mime.types`
+        for nazwa in [
+            "film.TS",
+            "a.ics",
+            "a.jar",
+            "a.jsonld",
+            "kanal.rss",
+            "a.wma",
+            "strona.html",
+        ] {
+            assert!(typ_podgladu(nazwa).is_some(), "{nazwa}");
+        }
+        for nazwa in ["a.nieznane-rozszerzenie", "ts"] {
+            assert_eq!(typ_podgladu(nazwa), None, "{nazwa}");
+        }
+        let panel: Vec<&str> = crate::pliki::WBUDOWANE_MIME.iter().map(|(s, _)| *s).collect();
+        assert!(
+            ![".ts", ".ics", ".jar", ".jsonld", ".rss", ".wma"]
+                .iter()
+                .any(|s| panel.contains(s))
+        );
+    }
+
+    #[tokio::test]
+    async fn cialo_z_podwojnym_bom_nie_jest_json_em() {
+        for (tekst, dobre) in [("\u{feff}{}", true), ("\u{feff}\u{feff}{}", false)] {
+            let wynik = czytaj_cialo_json(Request::new(Body::from(tekst))).await;
+            assert_eq!(wynik.is_ok(), dobre, "{tekst:?}");
+        }
+    }
 
     #[tokio::test]
     async fn film_z_linku_przewija_sie_i_zostaje_w_piaskownicy() {

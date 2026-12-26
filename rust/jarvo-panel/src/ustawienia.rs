@@ -3,7 +3,8 @@
 //! wtyczki; rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu. `home` to już korzeń `HERMES_HOME`
 //! po normalizacji w `main.rs`; katalog danych Jarva uwzględnia `JARVO_DATA_DIR`.
 
-use crate::aplikacja::{CIALO_MAKS, czy_niefinit, dlugosc_ciala, parsuj_json};
+use crate::aplikacja::CIALO_MAKS;
+use crate::cialo;
 use std::convert::Infallible;
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -37,6 +38,7 @@ const CIALO_AGENTA_MAKS: usize = 200_000;
 
 const GLOSY: [(&str, &str); 2] = [("meski", "pl-PL-Matcha-Meski"), ("damski", "pl-PL-Matcha-Damski")];
 const GLOS_EN: &str = "en-US-Paradee";
+const LIMIT_ZAKRESOW: usize = 100;
 const PLIK_MATCHA: &str = "matcha_pl_t2.onnx";
 const PLIK_PARADEE: &str = "paradee_int8.onnx";
 const TEMPA: [(&str, f64); 3] = [("spokojnie", 0.9), ("normalnie", 1.0), ("zwawo", 1.12)];
@@ -52,8 +54,8 @@ const GLOS_BLAD_EN: &str = "The voice did not respond.";
 const PUSTY_TEKST_PL: &str = "Pusty tekst.";
 const PUSTY_TEKST_EN: &str = "Empty text.";
 
-pub(crate) const UPDATER_STALE_S: f64 = 300.0;
-pub(crate) const PRACA_STALE_S: f64 = 120.0;
+const UPDATER_STALE_S: f64 = 300.0;
+const PRACA_STALE_S: f64 = 120.0;
 const RADA_PL: &str = concat!(
     "Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje ",
     "(gdy serwis Jarva stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update."
@@ -109,23 +111,6 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> Router {
 
 // ----------------------------------------------------------------------------------------------- wspólne
 
-pub(crate) fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
-    naglowki
-        .get(nazwa)
-        .map(|v| match v.to_str() {
-            Ok(s) => s.to_owned(),
-            Err(_) => v.as_bytes().iter().map(|&b| b as char).collect(),
-        })
-        .unwrap_or_default()
-}
-
-pub(crate) fn wartosc_naglowka(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
-    naglowki.get(nazwa).map(|v| match v.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => v.as_bytes().iter().map(|&b| b as char).collect(),
-    })
-}
-
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
@@ -163,46 +148,14 @@ fn blad_zle_dane(pole: &str) -> Response {
     crate::odpowiedz_json(422, &Value::Object(out))
 }
 
-fn za_duze() -> Response {
-    crate::blad(
-        413,
-        "za_duze",
-        "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.",
-        "The message is too large: send smaller or fewer images.",
-    )
-}
-
 async fn czytaj_cialo<T>(
     naglowki: &HeaderMap,
     cialo: Body,
     maks: usize,
     waliduj: fn(&Value) -> Result<T, String>,
 ) -> Result<T, Response> {
-    let typ = naglowek_latin1(naglowki, "content-type");
-    let typ = typ.split(';').next().unwrap_or("");
-    if system::py_strip(typ).to_lowercase() != "application/json" {
-        return Err(crate::blad(
-            415,
-            "zly_typ",
-            "Treść musi być w JSON.",
-            "The body must be JSON.",
-        ));
-    }
-    let dlugosc = dlugosc_ciala(&naglowek_latin1(naglowki, "content-length"));
-    if dlugosc > maks as i128 {
-        return Err(za_duze());
-    }
-    let bajty = match to_bytes(cialo, maks).await {
-        Ok(b) => b,
-        Err(_) => return Err(za_duze()),
-    };
-    let wartosc = if bajty.is_empty() {
-        Value::Object(Map::new())
-    } else {
-        match parsuj_json(&bajty) {
-            Some(v) => v,
-            None => return Err(blad_zle_dane("")),
-        }
+    let Some(wartosc) = cialo::json(naglowki, cialo, maks).await? else {
+        return Err(blad_zle_dane(""));
     };
     waliduj(&wartosc).map_err(|pole| blad_zle_dane(&pole))
 }
@@ -259,7 +212,7 @@ struct PrzygotujDane {
 }
 
 fn waliduj_glos(v: &Value) -> Result<GlosDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -278,7 +231,7 @@ fn waliduj_glos(v: &Value) -> Result<GlosDane, String> {
 }
 
 fn waliduj_przygotuj(v: &Value) -> Result<PrzygotujDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -463,6 +416,13 @@ fn glos_bin(glos: &str, jezyk: &str) -> Result<PathBuf, BladGlos> {
     Ok(program)
 }
 
+/// Czy lektor powie cokolwiek: jest program i model choć jednego głosu (`JARVO_TTS` wskazuje program z własnym modelem).
+pub(crate) fn glos_dostepny() -> bool {
+    [("meski", "pl"), ("damski", "pl"), ("meski", "en")]
+        .into_iter()
+        .any(|(glos, jezyk)| glos_bin(glos, jezyk).is_ok())
+}
+
 fn uruchom_tts(argv: &[OsString], limit_s: f64) -> WynikProcesu {
     let Some((program, args)) = argv.split_first() else {
         return WynikProcesu::Blad;
@@ -617,7 +577,6 @@ fn glos_mow(katalog: &Path, dane: &GlosDane) -> Result<PlikWav, BladGlos> {
         let _ = std::fs::remove_file(&tmp);
         return Err(BladGlos::Lektor);
     }
-    crate::media::ustaw_czas_proby(&cel);
     let _ = std::fs::remove_file(&tmp);
     sprzataj(katalog, PLIKI_MAKS).map_err(|_| BladGlos::Lektor)?;
     wczytaj_wav(&cel)
@@ -766,7 +725,7 @@ pub(crate) fn format_http_date(mtime: f64) -> String {
     }
 }
 
-fn md5_hex(dane: &[u8]) -> String {
+pub(crate) fn md5_hex(dane: &[u8]) -> String {
     const S: [u32; 64] = [
         7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14,
         20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6,
@@ -868,14 +827,14 @@ pub(crate) fn parsuj_int_py(tekst: &str) -> Option<i128> {
     Some(wartosc.saturating_mul(znak))
 }
 
-fn parsuj_zakres(naglowek: &str, rozmiar: u64) -> Result<Vec<(u64, u64)>, BladZakresu> {
+pub(crate) fn parsuj_zakres(naglowek: &str, rozmiar: u64) -> Result<Vec<(u64, u64)>, BladZakresu> {
     let Some((jednostki, zakres)) = naglowek.split_once('=') else {
         return Err(BladZakresu::Zly("Malformed range header."));
     };
     if jednostki.trim().to_lowercase() != "bytes" {
         return Err(BladZakresu::Zly("Only support bytes range"));
     }
-    if zakres.matches(',').count() + 1 > 100 {
+    if zakres.matches(',').count() + 1 > LIMIT_ZAKRESOW {
         return Ok(Vec::new());
     }
     let rozmiar_i = i128::from(rozmiar);
@@ -988,8 +947,8 @@ fn odpowiedz_wav(plik: PlikWav, naglowki_req: &HeaderMap) -> Response {
     if let Ok(v) = HeaderValue::from_str(&etag) {
         naglowki.insert(header::ETAG, v);
     }
-    if let Some(zakres_h) = wartosc_naglowka(naglowki_req, "range") {
-        let uzyj = match wartosc_naglowka(naglowki_req, "if-range") {
+    if let Some(zakres_h) = cialo::naglowek(naglowki_req, "range") {
+        let uzyj = match cialo::naglowek(naglowki_req, "if-range") {
             None => true,
             Some(ir) => !ir.starts_with("W/") && (ir == last_modified || ir == etag),
         };
@@ -1059,7 +1018,7 @@ struct AgentDane {
 }
 
 fn waliduj_agenta(v: &Value) -> Result<AgentDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -1184,13 +1143,11 @@ async fn trasa_agenci_nowy(State(stan): State<Stan>, request: Request) -> Respon
 
 // ----------------------------------------------------------------------------------------------- aktualizacja
 
-fn silnik_wlaczony(naglowki: &HeaderMap) -> bool {
-    let env_wylaczony = std::env::var("JARVO_HQ_SILNIK").ok().as_deref() == Some("0");
-    let naglowek = naglowek_latin1(naglowki, "x-jarvo-silnik");
-    !env_wylaczony && system::py_strip(&naglowek) != "0"
+fn silnik_wlaczony() -> bool {
+    std::env::var("JARVO_HQ_SILNIK").ok().as_deref() != Some("0")
 }
 
-pub(crate) fn domyslny_stan_aktualizacji() -> Map<String, Value> {
+fn domyslny_stan_aktualizacji() -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("online".to_owned(), Value::Bool(false));
     m.insert("state".to_owned(), Value::String("unknown".to_owned()));
@@ -1198,7 +1155,7 @@ pub(crate) fn domyslny_stan_aktualizacji() -> Map<String, Value> {
     m
 }
 
-pub(crate) fn int_python(v: &Value) -> Option<Value> {
+fn int_python(v: &Value) -> Option<Value> {
     match v {
         Value::Bool(b) => Some(Value::from(if *b { 1i64 } else { 0i64 })),
         Value::Number(n) => {
@@ -1229,7 +1186,7 @@ pub(crate) fn int_python(v: &Value) -> Option<Value> {
     }
 }
 
-fn praca_floty(jarvo_dir: &Path) -> Result<Value, ()> {
+fn praca_floty(jarvo_dir: &Path) -> Value {
     let domyslne = || {
         let mut m = Map::new();
         m.insert("aktywne".to_owned(), Value::from(0i64));
@@ -1237,44 +1194,27 @@ fn praca_floty(jarvo_dir: &Path) -> Result<Value, ()> {
         Value::Object(m)
     };
     let plik = jarvo_dir.join("state").join("praca.json");
-    let tekst = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) {
-        Ok(t) => t,
-        Err(_) => return Ok(domyslne()),
+    let Ok(tekst) = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) else {
+        return domyslne();
     };
-    let dane: Value = match serde_json::from_str(&tekst) {
-        Ok(v) => v,
-        Err(_) => return Ok(domyslne()),
+    let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
+        return domyslne();
     };
-    let Some(d) = dane.as_object() else {
-        return Err(());
-    };
-    let now = hq_prace::teraz_epoch();
     let at = match d.get("at") {
-        Some(v) if fjson::prawdziwa(v) => match v {
-            Value::Bool(b) => {
-                if *b {
-                    1.0
-                } else {
-                    0.0
-                }
-            }
-            Value::Number(n) => n.as_f64().ok_or(())?,
-            Value::String(s) => match fjson::parsuj::<f64>(s) {
-                Some(f) => f,
-                None => return Ok(domyslne()),
-            },
-            _ => return Ok(domyslne()),
+        Some(v) if fjson::prawdziwa(v) => match fjson::float_json(v) {
+            Ok(f) => f,
+            Err(_) => return domyslne(),
         },
         _ => 0.0,
     };
-    let swieze = now - at < PRACA_STALE_S;
+    let swieze = hq_prace::teraz_epoch() - at < PRACA_STALE_S;
     if !swieze {
-        return Ok(domyslne());
+        return domyslne();
     }
     let aktywne = match d.get("aktywne") {
         Some(v) if fjson::prawdziwa(v) => match int_python(v) {
             Some(i) => i,
-            None => return Ok(domyslne()),
+            None => return domyslne(),
         },
         _ => Value::from(0i64),
     };
@@ -1291,14 +1231,14 @@ fn praca_floty(jarvo_dir: &Path) -> Result<Value, ()> {
                 .take(12)
                 .map(|k| Value::String(k.chars().take(120).collect()))
                 .collect(),
-            _ => return Ok(domyslne()),
+            _ => return domyslne(),
         },
         _ => Vec::new(),
     };
     let mut m = Map::new();
     m.insert("aktywne".to_owned(), aktywne);
     m.insert("opis".to_owned(), Value::Array(opis));
-    Ok(Value::Object(m))
+    Value::Object(m)
 }
 
 fn ustaw_meta_po_pracy(home: &Path, wartosc: &str) -> Result<(), hq_rozmowy::BladSqlite> {
@@ -1332,9 +1272,11 @@ fn po_pracy(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Value {
     if !jarvo_dir.join("state").join("rozmowy.db").is_file() {
         return Value::Null;
     }
-    let Ok(db) = crate::rozmowy::baza(home) else {
-        return Value::Null;
-    };
+    crate::rozmowy::baza(home).map_or(Value::Null, |db| po_pracy_z_bazy(&db))
+}
+
+/// Od kiedy aktualizacja czeka na koniec pracy (`aktualizacja_po_pracy` w `rozmowy.db`).
+pub(crate) fn po_pracy_z_bazy(db: &hq_rozmowy::Rozmowy<hq_rozmowy::BazaSqlite>) -> Value {
     let Ok(Some(v)) = db.meta(db.polaczenie(), "aktualizacja_po_pracy", None) else {
         return Value::Null;
     };
@@ -1348,6 +1290,12 @@ fn po_pracy(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Value {
 }
 
 pub(crate) fn update_state(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Result<Value, ()> {
+    stan_aktualizacji(jarvo_dir, po_pracy(home, jarvo_dir, engine_on), false)
+}
+
+/// Stan aktualizacji z `update.json`, prośby i pracy floty. Bez czytelnego `update.json` trasa oddaje sam stan
+/// domyślny, a obserwator (`bez_pliku`) dokłada do niego prośbę i ciszę pomocnika.
+pub(crate) fn stan_aktualizacji(jarvo_dir: &Path, po_pracy: Value, bez_pliku: bool) -> Result<Value, ()> {
     let update_file = jarvo_dir.join("state").join("update.json");
     let request_file = jarvo_dir.join("state").join("update-request");
     let (mut stan, z_pliku) = match przenosne::czytaj_tekst(&update_file, Kodowanie::Utf8, 1) {
@@ -1359,7 +1307,7 @@ pub(crate) fn update_state(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Re
         Err(_) => (domyslny_stan_aktualizacji(), false),
     };
     let now = hq_prace::teraz_epoch();
-    if z_pliku {
+    if z_pliku || bez_pliku {
         let mut last_opt: Option<f64> = None;
         for k in ["checked_at", "started_at", "finished_at", "beat"] {
             let val = match stan.get(k) {
@@ -1414,8 +1362,8 @@ pub(crate) fn update_state(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Re
         rada.insert("polecenie".to_owned(), Value::String(RADA_POLECENIE.to_owned()));
         stan.insert("rada".to_owned(), Value::Object(rada));
     }
-    stan.insert("praca".to_owned(), praca_floty(jarvo_dir)?);
-    stan.insert("po_pracy".to_owned(), po_pracy(home, jarvo_dir, engine_on));
+    stan.insert("praca".to_owned(), praca_floty(jarvo_dir));
+    stan.insert("po_pracy".to_owned(), po_pracy);
     Ok(Value::Object(stan))
 }
 
@@ -1430,8 +1378,8 @@ fn blad_update(status: u16, kod: &str, pl: &str, en: &str) -> Response {
     crate::odpowiedz_json(status, &Value::Object(out))
 }
 
-async fn trasa_update_stan(State(stan): State<Stan>, request: Request) -> Response {
-    let engine_on = silnik_wlaczony(request.headers());
+async fn trasa_update_stan(State(stan): State<Stan>) -> Response {
+    let engine_on = silnik_wlaczony();
     let home = (*stan.home).clone();
     let jarvo_dir = (*stan.jarvo_dir).clone();
     let wynik = tokio::task::spawn_blocking(move || update_state(&home, &jarvo_dir, engine_on)).await;
@@ -1443,17 +1391,17 @@ async fn trasa_update_stan(State(stan): State<Stan>, request: Request) -> Respon
 }
 
 async fn trasa_update(State(stan): State<Stan>, request: Request) -> Response {
-    let engine_on = silnik_wlaczony(request.headers());
+    let engine_on = silnik_wlaczony();
     let (_, cialo) = request.into_parts();
     let bajty = match to_bytes(cialo, usize::MAX).await {
         Ok(b) => b,
         Err(_) => return blad_update(422, "zle_dane", ZLE_CIALO_PL, ZLE_CIALO_EN),
     };
-    let wartosc = match parsuj_json(&bajty) {
+    let wartosc = match cialo::parsuj_json(&bajty) {
         Some(v) => v,
         None => return blad_update(422, "zle_dane", ZLE_CIALO_PL, ZLE_CIALO_EN),
     };
-    if czy_niefinit(&wartosc) {
+    if cialo::czy_niefinit(&wartosc) {
         return blad_update(422, "zle_dane", ZLE_CIALO_PL, ZLE_CIALO_EN);
     }
     let Some(mapa) = wartosc.as_object() else {

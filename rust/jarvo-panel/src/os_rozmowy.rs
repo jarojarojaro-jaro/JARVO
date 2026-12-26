@@ -1,15 +1,14 @@
 //! Oś rozmowy, szczegóły kroku, podagenci w tle i eksport (trasy_rozmow.py):
 //! `GET /rozmowy/{wid}/os`, `/krok`, `/podagenci`, `/podagenci/{did}/{nr}`, `/eksport`
 //! oraz `GET /eksport/rozmowy`, bez prefiksu wtyczki. Rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu;
-//! tu jest odczyt tylko z tej strony (`crate::odmowa_odczytu`), stan silnika z nagłówka `x-jarvo-silnik`
-//! (`0` = niedostępny) i odpowiedzi 1:1 z Pythonem. Logika osi, kroku i widoku kroku jest w `hq_scalanie`;
+//! tu jest odczyt tylko z tej strony (`crate::odmowa_odczytu`) i odpowiedzi 1:1 z Pythonem. Logika osi, kroku
+//! i widoku kroku jest w `hq_scalanie`;
 //! ten plik wykonuje `hq_scalanie::Kontekst` na `hq_rozmowy::Rozmowy`, `hq_hq_core`, `hq_budzenia`,
 //! `hq_omp_sesje`, `hq_czytnik_omp` i `hq_podagenci_omp` (oraz `obserwator.py` dla podagentów w tle).
 
 use crate::aplikacja::{fleet_file, parametr, pary_zapytania};
-use crate::platnosci::{WZOR_SCIEZKI, budzenie_value, z_bladem};
 use crate::ustawienia::mtime_f64;
-use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, SILNIK_EN, SILNIK_PL};
+use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL};
 use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::ffi::OsStr;
@@ -22,7 +21,7 @@ use std::time::UNIX_EPOCH;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use chrono::{Datelike, TimeZone, Timelike};
@@ -30,6 +29,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_fundament::proba;
 use jarvo_fundament::proces;
+use jarvo_fundament::sciezka::nazwa_path;
 use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::zloz;
@@ -46,6 +46,7 @@ use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value, json};
+use zip::write::SimpleFileOptions;
 
 const BRAK_KROKU_PL: &str = "Nie ma takiego kroku.";
 const BRAK_KROKU_EN: &str = "No such step.";
@@ -55,6 +56,7 @@ const ZLY_KURSOR_PL: &str = "Zły kursor osi czasu.";
 const ZLY_KURSOR_EN: &str = "Bad timeline cursor.";
 const PUSTO_PL: &str = "Wybierz rozmowy do eksportu.";
 const PUSTO_EN: &str = "Select conversations to export.";
+const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;"'<>()\[\]{}`]+"#;
 pub(crate) const PODAGENCI_OKNO_S: f64 = 86400.0;
 pub(crate) const DELEGACJA_WZOR: &str = r"deleg_[0-9a-f]{6,32}";
 use crate::redakcja::{poufny_krok, utajnij_krok};
@@ -257,6 +259,13 @@ fn zbuduj_re_sciezek(home: &Path) -> Regex {
     Regex::new(&tekst).unwrap_or_else(|_| Regex::new(WZOR_SCIEZKI).expect("wzór ścieżek"))
 }
 
+/// Ostatnie `limit` pozycji osi rozmowy, w których płatność szuka prośby agenta.
+pub(crate) fn os_prosby(home: &Path, db: &Rozmowy<BazaSqlite>, wid: &str, limit: i64) -> Result<Value, Blad> {
+    let re = zbuduj_re_sciezek(home);
+    let mut k = KontekstRozmow::nowy(home, db, db.polaczenie(), &re, false, false);
+    hq_scalanie::os_watku(&mut k, &PAMIECI, wid, None, None, limit, PlikArg::Funkcja)
+}
+
 /// `pozycje_kontekstu(db, czytnik, wid)`: pozycje osi w kształcie wejścia `hq_kontekst::blok`.
 pub(crate) fn pozycje_kontekstu(home: &Path, db: &Rozmowy<BazaSqlite>, wid: &str) -> Result<Vec<Value>, Blad> {
     let re = zbuduj_re_sciezek(home);
@@ -281,17 +290,6 @@ fn na_odpowiedz(blad: BladTrasy) -> Response {
         BladTrasy::BrakKroku => crate::blad(404, "brak", BRAK_KROKU_PL, BRAK_KROKU_EN),
         BladTrasy::BrakPodagenta => crate::blad(404, "brak", BRAK_PODAGENTA_PL, BRAK_PODAGENTA_EN),
     }
-}
-
-fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
-    let wartosc = naglowki
-        .get("x-jarvo-silnik")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if system::py_strip(wartosc) == "0" {
-        return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
-    }
-    None
 }
 
 fn parametr_sciezki(request: &Request, od_konca: usize) -> String {
@@ -327,6 +325,31 @@ fn zbior_z_parametru(pary: &[(String, String)], nazwa: &str) -> HashSet<String> 
 }
 
 // ----------------------------------------------------------------------------------------------- pliki i omp
+
+fn z_bladem(tekst: &str) -> Value {
+    let mut m = Map::new();
+    m.insert("blad".to_owned(), Value::String(tekst.to_owned()));
+    Value::Object(m)
+}
+
+fn budzenie_value(b: hq_budzenia::Budzenie) -> Value {
+    let mut m = Map::new();
+    m.insert("task_id".to_owned(), Value::String(b.task_id));
+    m.insert("status".to_owned(), Value::String(b.status));
+    m.insert("status_pl".to_owned(), Value::String(b.status_pl));
+    m.insert("status_en".to_owned(), Value::String(b.status_en));
+    m.insert("ton".to_owned(), Value::String(b.ton));
+    m.insert("tytul".to_owned(), Value::String(b.tytul));
+    m.insert("wykonawca".to_owned(), Value::String(b.wykonawca));
+    m.insert("tablica".to_owned(), Value::String(b.tablica));
+    if let Some(wynik) = b.wynik {
+        m.insert("wynik".to_owned(), Value::String(wynik));
+    }
+    if let Some(uwagi) = b.uwagi {
+        m.insert("uwagi".to_owned(), Value::String(uwagi));
+    }
+    Value::Object(m)
+}
 
 fn plik_z(home: &Path, raw: &str) -> Result<Option<Value>, Blad> {
     let jarvo_dir = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
@@ -854,24 +877,39 @@ fn start_manifestu(dane: &Map<String, Value>) -> Option<f64> {
     Some(dt.timestamp() as f64)
 }
 
-fn stan_delegacji(katalog: &Path, start_bramy: Option<f64>) -> Option<StanDelegacji> {
+/// Podagent z `manifest.json` delegacji; stan niekońcowy uzupełnia dziennik `task-<nr>.log`.
+pub(crate) struct Podagent {
+    nr: i64,
+    pub(crate) cel: String,
+    pub(crate) stan: String,
+}
+
+/// Delegacja z `manifest.json` i dzienników podagentów, wspólna dla osi rozmowy i obserwatora.
+pub(crate) struct Delegacja {
+    pub(crate) id: String,
+    pub(crate) podagenci: Vec<Podagent>,
+    pub(crate) gotowe: i64,
+    pub(crate) razem: i64,
+    pub(crate) koniec: bool,
+    pub(crate) przerwana: bool,
+    start: Option<f64>,
+    pub(crate) mtime: f64,
+}
+
+pub(crate) fn delegacja(katalog: &Path) -> Option<Delegacja> {
     let plik = katalog.join("manifest.json");
     let tekst = std::fs::read_to_string(&plik).ok()?;
     let dane_val: Value = serde_json::from_str(&tekst).ok()?;
     let Value::Object(dane) = dane_val else {
         return None;
     };
-    let meta = std::fs::metadata(&plik).ok()?;
-    let mut mtime = mtime_f64(&meta);
-    let start_bramy = match start_bramy {
-        Some(v) => v,
-        None => rodzic_n(katalog, 6)
-            .map(|h| h.join("gateway.pid"))
-            .and_then(|p| std::fs::metadata(p).ok())
-            .map_or(0.0, |m| mtime_f64(&m)),
-    };
-    let mut zadania: Vec<ZadanieDelegacji> = Vec::new();
-    if let Some(Value::Array(lista)) = dane.get("tasks").filter(|v| prawdziwa(v)) {
+    let mut mtime = mtime_f64(&std::fs::metadata(&plik).ok()?);
+    let start_bramy = rodzic_n(katalog, 6)
+        .map(|h| h.join("gateway.pid"))
+        .and_then(|p| std::fs::metadata(p).ok())
+        .map_or(0.0, |m| mtime_f64(&m));
+    let mut podagenci: Vec<Podagent> = Vec::new();
+    if let Some(Value::Array(lista)) = dane.get("tasks") {
         for (i, t) in lista.iter().enumerate() {
             let Some(t) = t.as_object() else {
                 continue;
@@ -892,17 +930,16 @@ fn stan_delegacji(katalog: &Path, start_bramy: Option<f64>) -> Option<StanDelega
                 }
                 None => i as i64,
             };
-            let mut stan = t
-                .get("status")
-                .filter(|v| prawdziwa(v))
-                .map(tekst_pythona)
-                .unwrap_or_default();
+            let pole = |nazwa: &str| {
+                t.get(nazwa)
+                    .filter(|v| prawdziwa(v))
+                    .map(tekst_pythona)
+                    .unwrap_or_default()
+            };
+            let mut stan = pole("status");
             let dziennik = katalog.join(format!("task-{nr}.log"));
             if let Ok(m) = std::fs::metadata(&dziennik) {
-                let tm = mtime_f64(&m);
-                if tm > mtime {
-                    mtime = tm;
-                }
+                mtime = mtime.max(mtime_f64(&m));
             }
             if !koncowy_stan(&stan) {
                 let z_dziennika = koniec_z_dziennika(&dziennik);
@@ -910,51 +947,70 @@ fn stan_delegacji(katalog: &Path, start_bramy: Option<f64>) -> Option<StanDelega
                     stan = z_dziennika;
                 }
             }
-            let postep = postep_podagenta(&dziennik);
-            let cel = t
-                .get("goal")
-                .filter(|v| prawdziwa(v))
-                .map(tekst_pythona)
-                .unwrap_or_default();
-            zadania.push(ZadanieDelegacji {
+            podagenci.push(Podagent {
                 nr,
-                cel: cel.chars().take(300).collect(),
+                cel: pole("goal").chars().take(300).collect(),
                 stan,
-                etykieta: String::new(),
+            });
+        }
+    }
+    if podagenci.is_empty() {
+        return None;
+    }
+    if start_bramy > mtime {
+        for p in podagenci.iter_mut().filter(|p| !koncowy_stan(&p.stan)) {
+            p.stan = "interrupted".to_owned();
+        }
+    }
+    let gotowe = podagenci.iter().filter(|p| koncowy_stan(&p.stan)).count() as i64;
+    let razem = podagenci.len() as i64;
+    Some(Delegacja {
+        id: match dane.get("delegation_id") {
+            Some(v) if prawdziwa(v) => tekst_pythona(v),
+            _ => nazwa_path(katalog),
+        },
+        gotowe,
+        razem,
+        koniec: gotowe == razem,
+        przerwana: podagenci.iter().any(|p| p.stan == "interrupted"),
+        start: start_manifestu(&dane),
+        mtime,
+        podagenci,
+    })
+}
+
+/// Delegacja z etykietami i postępem podagentów do osi rozmowy.
+fn stan_delegacji(katalog: &Path) -> Option<StanDelegacji> {
+    let d = delegacja(katalog)?;
+    let cele: Vec<String> = d.podagenci.iter().map(|p| p.cel.clone()).collect();
+    let (cel_wspolny, etykiety) = etykiety_delegacji(katalog, &cele);
+    let zadania = d
+        .podagenci
+        .into_iter()
+        .zip(etykiety)
+        .map(|(p, etykieta)| {
+            let postep = postep_podagenta(&katalog.join(format!("task-{}.log", p.nr)));
+            ZadanieDelegacji {
+                nr: p.nr,
+                cel: p.cel,
+                stan: p.stan,
+                etykieta,
                 czynnosc: postep.czynnosc,
                 narzedzia: postep.narzedzia,
                 bledy: postep.bledy,
                 wynik: postep.wynik,
                 czas_s: postep.czas_s,
-            });
-        }
-    }
-    if zadania.is_empty() {
-        return None;
-    }
-    if start_bramy > mtime && zadania.iter().any(|z| !koncowy_stan(&z.stan)) {
-        for z in &mut zadania {
-            if !koncowy_stan(&z.stan) {
-                z.stan = "interrupted".to_owned();
             }
-        }
-    }
-    let gotowe = zadania.iter().filter(|z| koncowy_stan(&z.stan)).count() as i64;
-    let razem = zadania.len() as i64;
-    let start = start_manifestu(&dane);
-    let cele: Vec<String> = zadania.iter().map(|z| z.cel.clone()).collect();
-    let (cel_wspolny, wyrozniki) = etykiety_delegacji(katalog, &cele);
-    for (z, w) in zadania.iter_mut().zip(wyrozniki) {
-        z.etykieta = w;
-    }
+        })
+        .collect();
     Some(StanDelegacji {
         zadania,
-        gotowe,
-        razem,
-        koniec: gotowe == razem,
+        gotowe: d.gotowe,
+        razem: d.razem,
+        koniec: d.koniec,
         cel_wspolny,
-        start,
-        mtime,
+        start: d.start,
+        mtime: d.mtime,
     })
 }
 
@@ -987,7 +1043,7 @@ fn delegacje_przebiegow(home: &Path, przebiegi: &[Value]) -> Vec<Value> {
             let Some(katalog) = katalog_delegacji(home, &agent, &did) else {
                 continue;
             };
-            let Some(d) = stan_delegacji(&katalog, None) else {
+            let Some(d) = stan_delegacji(&katalog) else {
                 continue;
             };
             let mut mapa = Map::new();
@@ -1323,229 +1379,26 @@ fn odpowiedz_md(nazwa: &str, tresc: &str) -> Response {
     odp
 }
 
-const ZIP_LIMIT64: u64 = (1 << 31) - 1;
-const ZIP_LIMIT_PLIKOW: u64 = (1 << 16) - 1;
-const ZIP_WERSJA: u8 = 20;
-const ZIP_WERSJA64: u8 = 45;
-const ZIP_EXT_ATTR: u32 = 0o600 << 16;
-const ZIP_UTF8: u16 = 0x800;
-
-#[derive(Debug)]
-struct WpisZip {
-    nazwa: Vec<u8>,
-    flagi: u16,
-    crc: u32,
-    skompresowany: u64,
-    rozmiar: u64,
-    offset: u64,
-    czas: u16,
-    data: u16,
-    wersja: u8,
-}
-
-struct LicznikZip<'a> {
-    plik: &'a mut std::fs::File,
-    ile: u64,
-}
-
-impl Write for LicznikZip<'_> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let n = self.plik.write(buf)?;
-        self.ile += n as u64;
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.plik.flush()
-    }
-}
-
-fn zip_czas_lokalny() -> std::io::Result<(u16, u16)> {
-    let teraz = chrono::DateTime::<chrono::Local>::from(crate::teraz());
-    let rok = teraz.year();
-    if !(1980..=2107).contains(&rok) {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "rok spoza ZIP"));
-    }
-    let data = ((((rok - 1980) as u32) << 9) | (teraz.month() << 5) | teraz.day()) as u16;
-    let czas = ((teraz.hour() << 11) | (teraz.minute() << 5) | (teraz.second() / 2)) as u16;
-    Ok((czas, data))
-}
-
-fn zip_extra_lokalny(rozmiar: u64, skompresowany: u64) -> Vec<u8> {
-    let mut e = Vec::with_capacity(20);
-    e.extend_from_slice(&1u16.to_le_bytes());
-    e.extend_from_slice(&16u16.to_le_bytes());
-    e.extend_from_slice(&rozmiar.to_le_bytes());
-    e.extend_from_slice(&skompresowany.to_le_bytes());
-    e
-}
-
-fn zip_naglowek_lokalny(wpis: &WpisZip, crc: u32, skompresowany: u64, rozmiar: u64, zip64: bool) -> Vec<u8> {
-    let extra = if zip64 {
-        zip_extra_lokalny(rozmiar, skompresowany)
-    } else {
-        Vec::new()
-    };
-    let mut h = Vec::with_capacity(30 + wpis.nazwa.len() + extra.len());
-    h.extend_from_slice(b"PK\x03\x04");
-    h.push(wpis.wersja);
-    h.push(0);
-    h.extend_from_slice(&wpis.flagi.to_le_bytes());
-    h.extend_from_slice(&8u16.to_le_bytes());
-    h.extend_from_slice(&wpis.czas.to_le_bytes());
-    h.extend_from_slice(&wpis.data.to_le_bytes());
-    h.extend_from_slice(&crc.to_le_bytes());
-    h.extend_from_slice(&(if zip64 { u32::MAX } else { skompresowany as u32 }).to_le_bytes());
-    h.extend_from_slice(&(if zip64 { u32::MAX } else { rozmiar as u32 }).to_le_bytes());
-    h.extend_from_slice(&(wpis.nazwa.len() as u16).to_le_bytes());
-    h.extend_from_slice(&(extra.len() as u16).to_le_bytes());
-    h.extend_from_slice(&wpis.nazwa);
-    h.extend_from_slice(&extra);
-    h
-}
-
-fn zip_dodaj(plik: &mut std::fs::File, nazwa: &str, tresc: &[u8]) -> std::io::Result<WpisZip> {
-    let (czas, data) = zip_czas_lokalny()?;
-    let nazwa = if cfg!(windows) {
-        nazwa.replace('\\', "/")
-    } else {
-        nazwa.to_owned()
-    };
-    let nazwa = nazwa.split('\0').next().unwrap_or("");
-    let flagi = if nazwa.is_ascii() { 0 } else { ZIP_UTF8 };
-    let rozmiar = tresc.len() as u64;
-    let zip64 = (rozmiar as f64) * 1.05 > ZIP_LIMIT64 as f64;
-    let wersja = if zip64 { ZIP_WERSJA64 } else { ZIP_WERSJA };
-    let offset = plik.stream_position()?;
-    let mut wpis = WpisZip {
-        nazwa: nazwa.as_bytes().to_vec(),
-        flagi,
-        crc: 0,
-        skompresowany: 0,
-        rozmiar,
-        offset,
-        czas,
-        data,
-        wersja,
-    };
-    let start = zip_naglowek_lokalny(&wpis, 0, 0, rozmiar, zip64);
-    plik.write_all(&start)?;
-    let crc = crc32fast::hash(tresc);
-    let skompresowany = {
-        let mut licznik = LicznikZip {
-            plik: &mut *plik,
-            ile: 0,
-        };
-        let mut koder = flate2::write::DeflateEncoder::new(&mut licznik, flate2::Compression::new(6));
-        koder.write_all(tresc)?;
-        let _ = koder.finish()?;
-        licznik.ile
-    };
-    if !zip64 && (rozmiar > ZIP_LIMIT64 || skompresowany > ZIP_LIMIT64) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "plik wymaga ZIP64",
-        ));
-    }
-    let koniec = offset + start.len() as u64 + skompresowany;
-    plik.seek(SeekFrom::Start(offset))?;
-    let finalny = zip_naglowek_lokalny(&wpis, crc, skompresowany, rozmiar, zip64);
-    plik.write_all(&finalny)?;
-    plik.seek(SeekFrom::Start(koniec))?;
-    wpis.crc = crc;
-    wpis.skompresowany = skompresowany;
-    Ok(wpis)
-}
-
-fn zip_zakoncz(plik: &mut std::fs::File, wpisy: &[WpisZip]) -> std::io::Result<u64> {
-    let start = plik.stream_position()?;
-    for wpis in wpisy {
-        let mut wartosci64: Vec<u64> = Vec::new();
-        let (rozmiar_pole, skompresowany_pole) = if wpis.rozmiar > ZIP_LIMIT64 || wpis.skompresowany > ZIP_LIMIT64 {
-            wartosci64.push(wpis.rozmiar);
-            wartosci64.push(wpis.skompresowany);
-            (u32::MAX, u32::MAX)
-        } else {
-            (wpis.rozmiar as u32, wpis.skompresowany as u32)
-        };
-        let offset_pole = if wpis.offset > ZIP_LIMIT64 {
-            wartosci64.push(wpis.offset);
-            u32::MAX
-        } else {
-            wpis.offset as u32
-        };
-        let mut extra = Vec::new();
-        if !wartosci64.is_empty() {
-            extra.extend_from_slice(&1u16.to_le_bytes());
-            extra.extend_from_slice(&((wartosci64.len() * 8) as u16).to_le_bytes());
-            for v in &wartosci64 {
-                extra.extend_from_slice(&v.to_le_bytes());
-            }
-        }
-        let wersja = if extra.is_empty() {
-            wpis.wersja
-        } else {
-            ZIP_WERSJA64.max(wpis.wersja)
-        };
-        let mut h = Vec::with_capacity(46 + wpis.nazwa.len() + extra.len());
-        h.extend_from_slice(b"PK\x01\x02");
-        h.push(wersja);
-        h.push(if cfg!(windows) { 0 } else { 3 });
-        h.push(wersja);
-        h.push(0);
-        h.extend_from_slice(&wpis.flagi.to_le_bytes());
-        h.extend_from_slice(&8u16.to_le_bytes());
-        h.extend_from_slice(&wpis.czas.to_le_bytes());
-        h.extend_from_slice(&wpis.data.to_le_bytes());
-        h.extend_from_slice(&wpis.crc.to_le_bytes());
-        h.extend_from_slice(&skompresowany_pole.to_le_bytes());
-        h.extend_from_slice(&rozmiar_pole.to_le_bytes());
-        h.extend_from_slice(&(wpis.nazwa.len() as u16).to_le_bytes());
-        h.extend_from_slice(&(extra.len() as u16).to_le_bytes());
-        h.extend_from_slice(&0u16.to_le_bytes());
-        h.extend_from_slice(&0u16.to_le_bytes());
-        h.extend_from_slice(&0u16.to_le_bytes());
-        h.extend_from_slice(&ZIP_EXT_ATTR.to_le_bytes());
-        h.extend_from_slice(&offset_pole.to_le_bytes());
-        h.extend_from_slice(&wpis.nazwa);
-        h.extend_from_slice(&extra);
-        plik.write_all(&h)?;
-    }
-    let koniec_katalogu = plik.stream_position()?;
-    let rozmiar_katalogu = koniec_katalogu - start;
-    let liczba = wpisy.len() as u64;
-    if liczba > ZIP_LIMIT_PLIKOW || start > ZIP_LIMIT64 || rozmiar_katalogu > ZIP_LIMIT64 {
-        let mut rek = Vec::with_capacity(56);
-        rek.extend_from_slice(b"PK\x06\x06");
-        rek.extend_from_slice(&44u64.to_le_bytes());
-        rek.extend_from_slice(&(ZIP_WERSJA64 as u16).to_le_bytes());
-        rek.extend_from_slice(&(ZIP_WERSJA64 as u16).to_le_bytes());
-        rek.extend_from_slice(&0u32.to_le_bytes());
-        rek.extend_from_slice(&0u32.to_le_bytes());
-        rek.extend_from_slice(&liczba.to_le_bytes());
-        rek.extend_from_slice(&liczba.to_le_bytes());
-        rek.extend_from_slice(&rozmiar_katalogu.to_le_bytes());
-        rek.extend_from_slice(&start.to_le_bytes());
-        plik.write_all(&rek)?;
-        let mut loc = Vec::with_capacity(20);
-        loc.extend_from_slice(b"PK\x06\x07");
-        loc.extend_from_slice(&0u32.to_le_bytes());
-        loc.extend_from_slice(&koniec_katalogu.to_le_bytes());
-        loc.extend_from_slice(&1u32.to_le_bytes());
-        plik.write_all(&loc)?;
-    }
-    let liczba32 = liczba.min(0xFFFF) as u16;
-    let mut eocd = Vec::with_capacity(22);
-    eocd.extend_from_slice(b"PK\x05\x06");
-    eocd.extend_from_slice(&0u16.to_le_bytes());
-    eocd.extend_from_slice(&0u16.to_le_bytes());
-    eocd.extend_from_slice(&liczba32.to_le_bytes());
-    eocd.extend_from_slice(&liczba32.to_le_bytes());
-    eocd.extend_from_slice(&(rozmiar_katalogu.min(0xFFFF_FFFF) as u32).to_le_bytes());
-    eocd.extend_from_slice(&(start.min(0xFFFF_FFFF) as u32).to_le_bytes());
-    eocd.extend_from_slice(&0u16.to_le_bytes());
-    plik.write_all(&eocd)?;
-    plik.stream_position()
+/// Pliki rozmów w archiwum: prawa 0600 i chwila eksportu w czasie lokalnym.
+fn opcje_zip(rozmiar: usize) -> SimpleFileOptions {
+    let t = chrono::DateTime::<chrono::Local>::from(crate::teraz());
+    let czas = u16::try_from(t.year()).ok().and_then(|rok| {
+        zip::DateTime::from_date_and_time(
+            rok,
+            t.month() as u8,
+            t.day() as u8,
+            t.hour() as u8,
+            t.minute() as u8,
+            t.second() as u8,
+        )
+        .ok()
+    });
+    SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .compression_level(Some(6))
+        .unix_permissions(0o600)
+        .last_modified_time(czas.unwrap_or_default())
+        .large_file(rozmiar > i32::MAX as usize)
 }
 
 fn odpowiedz_zip(nazwa: &str, plik: std::fs::File, rozmiar: u64) -> Response {
@@ -1741,9 +1594,6 @@ async fn os_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
-        return odp;
-    }
     if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
@@ -1773,9 +1623,6 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     };
     let ref_ = parametr(&pary, "ref").unwrap_or("").to_owned();
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
-        return odp;
-    }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
     if !proba::id_watku(&wid) {
@@ -1973,9 +1820,6 @@ async fn podagenci_watku(State(stan): State<Stan>, request: Request) -> Response
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
-        return odp;
-    }
     if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
@@ -2012,9 +1856,6 @@ async fn dziennik_podagenta(State(stan): State<Stan>, request: Request) -> Respo
         return domyslny_404();
     }
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
-        return odp;
-    }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
     if !proba::id_watku(&wid) {
@@ -2086,9 +1927,6 @@ async fn eksport_rozmowy(State(stan): State<Stan>, request: Request) -> Response
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
-        return odp;
-    }
     if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
@@ -2114,9 +1952,6 @@ async fn eksport_rozmowy(State(stan): State<Stan>, request: Request) -> Response
 
 async fn eksport_wielu(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
-        return odp;
-    }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
     let pary = pary_zapytania(request.uri().query());
@@ -2148,15 +1983,17 @@ async fn eksport_wielu(State(stan): State<Stan>, request: Request) -> Response {
             .map(|w| w.get("tytul").map(hq_rozmowy::tekst_z_value).unwrap_or_default())
             .collect();
         let nazwy = nazwy_plikow_eksportu(&tytuly);
-        let mut plik = tempfile::tempfile().map_err(|_| BladTrasy::Wewnetrzny)?;
-        let mut wpisy = Vec::with_capacity(watki.len());
+        let plik = tempfile::tempfile().map_err(|_| BladTrasy::Wewnetrzny)?;
+        let mut zip = zip::ZipWriter::new(plik);
         for (w, nazwa) in watki.iter().zip(nazwy.iter()) {
             let tresc = md_watku(stan.home.as_path(), db.as_ref(), baza, w, &stan.sciezka_re)
                 .map_err(|_| BladTrasy::Wewnetrzny)?;
-            let wpis = zip_dodaj(&mut plik, nazwa, tresc.as_bytes()).map_err(|_| BladTrasy::Wewnetrzny)?;
-            wpisy.push(wpis);
+            zip.start_file(nazwa.as_str(), opcje_zip(tresc.len()))
+                .map_err(|_| BladTrasy::Wewnetrzny)?;
+            zip.write_all(tresc.as_bytes()).map_err(|_| BladTrasy::Wewnetrzny)?;
         }
-        let rozmiar = zip_zakoncz(&mut plik, &wpisy).map_err(|_| BladTrasy::Wewnetrzny)?;
+        let mut plik = zip.finish().map_err(|_| BladTrasy::Wewnetrzny)?;
+        let rozmiar = plik.seek(SeekFrom::End(0)).map_err(|_| BladTrasy::Wewnetrzny)?;
         plik.seek(SeekFrom::Start(0)).map_err(|_| BladTrasy::Wewnetrzny)?;
         let data = lokalna_data(teraz_epoch());
         Ok(WynikEksportu::Zip {
@@ -2172,5 +2009,25 @@ async fn eksport_wielu(State(stan): State<Stan>, request: Request) -> Response {
         Ok(Ok(WynikEksportu::Zip { nazwa, plik, rozmiar })) => odpowiedz_zip(&nazwa, plik, rozmiar),
         Ok(Err(b)) => na_odpowiedz(b),
         Err(_) => blad_wewnetrzny(),
+    }
+}
+
+#[cfg(test)]
+mod testy_eksportu {
+    use super::*;
+
+    #[test]
+    fn nazwa_w_zipie_nie_ma_ukosnikow_ani_zer() {
+        let tytuly = ["a\\b", "..\\..\\x", "a/b", "a\0b", "a b"].map(str::to_owned);
+        assert_eq!(
+            nazwy_plikow_eksportu(&tytuly),
+            [
+                "rozmowa-a-b.md",
+                "rozmowa-x.md",
+                "rozmowa-a-b-2.md",
+                "rozmowa-a-b-3.md",
+                "rozmowa-a-b-4.md"
+            ]
+        );
     }
 }

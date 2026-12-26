@@ -2069,8 +2069,10 @@ dependencies = [
  "tokio-util",
  "tower",
  "unicode-normalization",
+ "ureq",
  "url",
  "windows-sys 0.101.0",
+ "zip",
 ]
 
 [[package]]

@@ -124,11 +124,9 @@ fn utajnij_wzorce_ochrony(tekst: &str) -> String {
         }
     }
     wynik.push_str(&tekst[ostatni..]);
-    for numer in karta_matches(&wynik) {
-        let cyfry: String = numer.chars().filter(|c| wartosc_cyfry(*c).is_some()).collect();
-        let dlugosc = cyfry.chars().count();
-        let unikalne: HashSet<char> = cyfry.chars().collect();
-        if (13..=19).contains(&dlugosc) && unikalne.len() > 1 && infra_zasady::luhn(&cyfry).unwrap_or(false) {
+    let cyfry = wynik.chars().filter(|z| wartosc_cyfry(*z).is_some());
+    if cyfry.take(13).count() == 13 {
+        for numer in infra_zasady::numery_kart(&wynik) {
             wynik = wynik.replace(&numer, UKRYTE);
         }
     }
@@ -264,68 +262,6 @@ fn ma_ssh_bez_wykluczenia(tekst: &str) -> bool {
         }
     }
     false
-}
-
-fn karta_matches(tekst: &str) -> Vec<String> {
-    let cyfra = |z: &char| wartosc_cyfry(*z).is_some();
-    if tekst.chars().filter(cyfra).take(13).count() < 13 {
-        return Vec::new();
-    }
-    let chars: Vec<char> = tekst.chars().collect();
-    let mut wynik = Vec::new();
-    let mut i = 0usize;
-    while i < chars.len() {
-        if wartosc_cyfry(chars[i]).is_some() {
-            let lewa_ok = i == 0 || (wartosc_cyfry(chars[i - 1]).is_none() && chars[i - 1] != '-');
-            if lewa_ok {
-                let mut digits = Vec::new();
-                let mut j = i;
-                while j < chars.len() && digits.len() < 19 {
-                    if wartosc_cyfry(chars[j]).is_none() {
-                        break;
-                    }
-                    digits.push(j);
-                    j += 1;
-                    if j < chars.len() && (chars[j] == ' ' || chars[j] == '-') {
-                        if j + 1 < chars.len() && wartosc_cyfry(chars[j + 1]).is_some() {
-                            j += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                }
-                if digits.len() >= 13 {
-                    let mut wybrany: Option<usize> = None;
-                    let max_k = digits.len().min(19);
-                    for k in (13..=max_k).rev() {
-                        let end_digit = digits[k - 1];
-                        let nastepny = if end_digit + 1 < chars.len() {
-                            Some(chars[end_digit + 1])
-                        } else {
-                            None
-                        };
-                        let ok = match nastepny {
-                            None => true,
-                            Some(c) => wartosc_cyfry(c).is_none() && c != '-',
-                        };
-                        if ok {
-                            wybrany = Some(k);
-                            break;
-                        }
-                    }
-                    if let Some(k) = wybrany {
-                        let end_digit = digits[k - 1];
-                        let numer: String = chars[i..=end_digit].iter().collect();
-                        wynik.push(numer);
-                        i = end_digit + 1;
-                        continue;
-                    }
-                }
-            }
-        }
-        i += 1;
-    }
-    wynik
 }
 
 // --------------------------------------------------------------------------- pomocnicze
@@ -852,8 +788,8 @@ fn hermes_redact_sensitive_text_force(tekst: &str) -> String {
         text = redact_zhipu(&text);
         text = redact_discord_tokens(&text);
     }
-    text = redact_assignments(&text, false);
-    text = redact_cli_secrets(&text, false);
+    text = redact_assignments(&text);
+    text = redact_cli_secrets(&text);
     text = redact_labelled_fields(&text);
     if text.contains('=') && text.contains(':') {
         text = redact_basic_pairs(&text);
@@ -864,13 +800,13 @@ fn hermes_redact_sensitive_text_force(tekst: &str) -> String {
         text = redact_telegram_tokens(&text);
     }
     if text.contains("://") {
-        text = redact_url_credentials(&text, false, false);
+        text = redact_url_credentials(&text);
     }
     if text.contains("//") {
         text = redact_network_path_userinfo(&text);
     }
     if kv_connstr_gate_re().is_match(&text) {
-        text = redact_kv_connection_strings(&text, false);
+        text = redact_kv_connection_strings(&text);
     }
     if text.contains("eyJ") {
         text = jwt_re()
@@ -2175,7 +2111,7 @@ fn may_have_assignment_key(text: &str) -> bool {
         .any(|w| low.contains(w))
 }
 
-fn redact_assignments(text: &str, _mask_nonreusable: bool) -> String {
+fn redact_assignments(text: &str) -> String {
     let mut text = text.to_owned();
     if text.contains('=') && may_have_assignment_key(&text) {
         text = redact_cookie_assignments(&text);
@@ -5020,7 +4956,7 @@ fn redact_connstr_secret_keys(text: &str) -> String {
     replace_scanning(text, try_connstr_secret_at)
 }
 
-fn redact_cli_secrets(text: &str, _file_read: bool) -> String {
+fn redact_cli_secrets(text: &str) -> String {
     let mut text = text.to_owned();
     if text.contains('=') || text.contains(' ') {
         if cli_flag_gate_re().is_match(&text) {
@@ -6257,7 +6193,7 @@ fn redact_userinfo_passwords(text: &str) -> String {
         .into_owned()
 }
 
-fn redact_url_credentials(text: &str, _code_file: bool, _file_read: bool) -> String {
+fn redact_url_credentials(text: &str) -> String {
     let mut t = replace_scanning(text, try_db_connstr_at);
     t = redact_db_url_query_passwords(&t);
     t = replace_scanning(&t, try_webhook_at);
@@ -6503,19 +6439,15 @@ fn redact_phone_numbers(text: &str) -> String {
         let max_k = digits.len().min(14);
         let mut wybrany = None;
         for k in (6..=max_k).rev() {
-            let end_pos = if k == 0 {
-                digits_start
-            } else {
-                digits[k - 1].0 + digits[k - 1].1.len_utf8()
-            };
+            let end_pos = digits[k - 1].0 + digits[k - 1].1.len_utf8();
             let next = s[end_pos..].chars().next();
             let ok = next.is_none_or(|n| !n.is_ascii_alphanumeric());
             if ok {
-                wybrany = Some((k, end_pos));
+                wybrany = Some(end_pos);
                 break;
             }
         }
-        let (_k, end_pos) = wybrany?;
+        let end_pos = wybrany?;
         let phone_chars: Vec<char> = s[pos..end_pos].chars().collect();
         let keep = if phone_chars.len() <= 8 { 2 } else { 4 };
         let mut repl = String::new();
@@ -6712,7 +6644,7 @@ fn find_kv_pw_match(chars: &[char], from: usize) -> Option<(usize, usize, usize)
     None
 }
 
-fn redact_kv_connection_line(line: &str, code_file: bool) -> String {
+fn redact_kv_connection_line(line: &str) -> String {
     if !kv_connstr_gate_re().is_match(line) || !kv_connstr_companion_re().is_match(line) {
         return line.to_owned();
     }
@@ -6744,7 +6676,6 @@ fn redact_kv_connection_line(line: &str, code_file: bool) -> String {
         } else {
             "***".to_owned()
         };
-        let _ = code_file;
         push_chars(&mut out, &chars[pos..vstart]);
         out.push_str(&masked);
         pos = vend;
@@ -6756,10 +6687,72 @@ fn redact_kv_connection_line(line: &str, code_file: bool) -> String {
     out
 }
 
-fn redact_kv_connection_strings(text: &str, code_file: bool) -> String {
+fn redact_kv_connection_strings(text: &str) -> String {
     let mut out = String::new();
     for line in splitlines_keepends(text) {
-        out.push_str(&redact_kv_connection_line(&line, code_file));
+        out.push_str(&redact_kv_connection_line(&line));
     }
     out
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    /// Wzorce kluczy są przepisane z tego commitu Hermesa: po jego podbiciu trzeba je porównać z nowym wydaniem.
+    #[test]
+    fn pin_hermesa() {
+        let manifest = include_str!("../../../vendor/natywne.yaml");
+        let commit = manifest
+            .lines()
+            .skip_while(|l| l.trim_end() != "hermes:")
+            .skip(1)
+            .take_while(|l| l.is_empty() || l.starts_with(char::is_whitespace))
+            .find_map(|l| l.trim_start().strip_prefix("commit:"));
+        assert_eq!(commit.map(str::trim), Some("a6a705983d77be85fa50121eb5f7768f4f6c321d"));
+    }
+
+    #[test]
+    fn utajnij_chowa_klucze_i_karty_a_zwykle_liczby_zostawia() {
+        for (tekst, wynik) in [
+            ("", ""),
+            ("Cześć, żółć! 😀 e\u{0301}", "Cześć, żółć! 😀 e\u{0301}"),
+            (
+                concat!("-----BEGIN ", "PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"),
+                "[REDACTED PRIVATE KEY]",
+            ),
+            ("klucz pk_live_AAAAAAAAAAAAAAAAAAAAAAAA", "klucz [ukryte]"),
+            ("karta 4111 1111 1111 1111 koniec", "karta [ukryte] koniec"),
+            ("numer 4111 1111 1111 1112", "numer 4111 1111 1111 1112"),
+            ("numer 12345678901234567890", "numer 12345678901234567890"),
+        ] {
+            assert_eq!(utajnij(tekst), wynik);
+        }
+    }
+
+    #[test]
+    fn utajnij_krok_chowa_hasla_a_licznik_tokenow_zostawia() {
+        for (tekst, wynik) in [
+            ("Bearer abcdefgh1234", "Bearer [ukryte]"),
+            ("https://user:haslo123@example.com", "https://user:[ukryte]@example.com"),
+            ("max_tokens: 4096", "max_tokens: 4096"),
+        ] {
+            assert_eq!(utajnij_krok(tekst), wynik);
+        }
+    }
+
+    #[test]
+    fn poufny_krok_tylko_dla_plikow_z_sekretami() {
+        for (tekst, poufny) in [
+            ("cat ~/.ssh/id_rsa", true),
+            ("open /home/test/.env", true),
+            ("state.db-wal", true),
+            ("/proc/123/environ", true),
+            ("cat ~/.ssh/config", false),
+            ("cat ~/.ssh/id_ed25519.pub", false),
+            ("echo Cześć", false),
+        ] {
+            assert_eq!(poufny_krok(tekst), poufny, "{tekst}");
+        }
+    }
 }

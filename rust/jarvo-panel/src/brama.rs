@@ -14,11 +14,12 @@
 //!   bez przekierowań, więc klucz nie wyjdzie przez obce proxy.
 
 use std::fmt;
-use std::fmt::Write as _;
 use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::system;
 use regex::Regex;
 use reqwest::Method;
 use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
@@ -211,7 +212,7 @@ impl Brama {
         } else if PROFIL_RE.is_match(agent) {
             format!("{}/p/{agent}", self.api_base)
         } else {
-            let nazwa = repr_py_str(agent);
+            let nazwa = system::repr_napisu(agent);
             return Err(BladBramy::nowy("odrzucone", format!("zła nazwa profilu {nazwa}")));
         };
         let klucz = match self.czytaj_klucz(agent) {
@@ -344,7 +345,7 @@ impl Brama {
                 None
             };
             if let Some(tytul) = tytul {
-                let tekst = na_napis_py(&tytul);
+                let tekst = tekst_pythona(&tytul);
                 let sufiks = losowy_sufiks()?;
                 p.insert("title".to_owned(), Value::String(format!("{tekst} · {sufiks}")));
             }
@@ -457,7 +458,7 @@ impl Brama {
         let mut cialo = Map::new();
         cialo.insert("choice".to_owned(), Value::String(wybor.to_owned()));
         cialo.insert("request_id".to_owned(), Value::String(request_id.to_owned()));
-        if let Some(pokolenie) = stan.get("execution_generation").filter(|v| jest_int_py(v)) {
+        if let Some(pokolenie) = stan.get("execution_generation").filter(|v| v.is_i64() || v.is_u64()) {
             cialo.insert("execution_generation".to_owned(), Value::clone(pokolenie));
         }
         sprawdz_przebieg(run_id)?;
@@ -656,19 +657,19 @@ pub(crate) fn cialo(
     if let Some(tekst) = instrukcje.filter(|t| !t.is_empty()) {
         out.insert("instructions".to_owned(), Value::String(tekst.to_owned()));
     }
-    if let Some(a) = autor.filter(|v| prawda(v)) {
+    if let Some(a) = autor.filter(|v| prawdziwa(v)) {
         out.insert("author".to_owned(), Value::clone(a));
     }
-    if let Some(m) = model.filter(|v| prawda(v)) {
-        if let Some(wartosc) = m.get("model").filter(|v| prawda(v)) {
-            out.insert("model".to_owned(), Value::String(na_napis_py(wartosc)));
-            if let Some(dostawca) = m.get("provider").filter(|v| prawda(v)) {
-                out.insert("provider".to_owned(), Value::String(na_napis_py(dostawca)));
+    if let Some(m) = model.filter(|v| prawdziwa(v)) {
+        if let Some(wartosc) = m.get("model").filter(|v| prawdziwa(v)) {
+            out.insert("model".to_owned(), Value::String(tekst_pythona(wartosc)));
+            if let Some(dostawca) = m.get("provider").filter(|v| prawdziwa(v)) {
+                out.insert("provider".to_owned(), Value::String(tekst_pythona(dostawca)));
             }
         }
         let mut opcje = Map::new();
-        if let Some(wysilek) = m.get("wysilek").filter(|v| prawda(v)) {
-            opcje.insert("reasoning_effort".to_owned(), Value::String(na_napis_py(wysilek)));
+        if let Some(wysilek) = m.get("wysilek").filter(|v| prawdziwa(v)) {
+            opcje.insert("reasoning_effort".to_owned(), Value::String(tekst_pythona(wysilek)));
         }
         if let Some(Value::Bool(fast)) = m.get("fast") {
             opcje.insert("fast".to_owned(), Value::Bool(*fast));
@@ -716,108 +717,18 @@ fn posortuj_klucze(v: &Value) -> Value {
     }
 }
 
-fn jest_int_py(v: &Value) -> bool {
-    match v {
-        Value::Number(n) => n.is_i64() || n.is_u64(),
-        Value::Bool(_) => true,
-        _ => false,
-    }
-}
-
-fn prawda(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(m) => !m.is_empty(),
-    }
-}
-
-fn na_napis_py(v: &Value) -> String {
-    match v {
-        Value::Null => "None".to_owned(),
-        Value::Bool(true) => "True".to_owned(),
-        Value::Bool(false) => "False".to_owned(),
-        Value::Number(n) => n.to_string(),
-        Value::String(s) => s.clone(),
-        Value::Array(lista) => {
-            let czesci: Vec<String> = lista.iter().map(repr_py).collect();
-            let srodek = czesci.join(", ");
-            format!("[{srodek}]")
-        }
-        Value::Object(mapa) => {
-            let czesci: Vec<String> = mapa
-                .iter()
-                .map(|(k, v)| {
-                    let klucz = repr_py_str(k);
-                    let wartosc = repr_py(v);
-                    format!("{klucz}: {wartosc}")
-                })
-                .collect();
-            let srodek = czesci.join(", ");
-            format!("{{{srodek}}}")
-        }
-    }
-}
-
-fn repr_py(v: &Value) -> String {
-    match v {
-        Value::String(s) => repr_py_str(s),
-        _ => na_napis_py(v),
-    }
-}
-
-fn repr_py_str(s: &str) -> String {
-    let cudzyslow = if s.contains('\'') && !s.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push(cudzyslow);
-    for znak in s.chars() {
-        match znak {
-            '\\' => wynik.push_str("\\\\"),
-            '\n' => wynik.push_str("\\n"),
-            '\r' => wynik.push_str("\\r"),
-            '\t' => wynik.push_str("\\t"),
-            c if c == cudzyslow => {
-                wynik.push('\\');
-                wynik.push(c);
-            }
-            c if c.is_control() => {
-                let kod = c as u32;
-                if kod <= 0xff {
-                    let _ = write!(wynik, "\\x{kod:02x}");
-                } else {
-                    let _ = write!(wynik, "\\u{kod:04x}");
-                }
-            }
-            c => wynik.push(c),
-        }
-    }
-    wynik.push(cudzyslow);
-    wynik
-}
-
 fn skroc_znaki(tekst: &str, ile: usize) -> String {
     tekst.chars().take(ile).collect()
 }
 
-fn pierwsza_prawda<'a>(a: Option<&'a Value>, b: Option<&'a Value>) -> Option<&'a Value> {
+fn pierwsza_prawdziwa<'a>(a: Option<&'a Value>, b: Option<&'a Value>) -> Option<&'a Value> {
     match a {
-        Some(v) if prawda(v) => Some(v),
+        Some(v) if prawdziwa(v) => Some(v),
         _ => match b {
-            Some(v) if prawda(v) => Some(v),
+            Some(v) if prawdziwa(v) => Some(v),
             _ => None,
         },
     }
-}
-
-fn na_napis_py_opcja(v: Option<&Value>) -> String {
-    v.map(na_napis_py).unwrap_or_default()
 }
 
 fn blad_z(odp: &Odpowiedz) -> (String, String) {
@@ -830,7 +741,7 @@ fn blad_z(odp: &Odpowiedz) -> (String, String) {
     };
     let mapa = match &d {
         Value::Object(m) => m,
-        _ => return (skroc_znaki(&na_napis_py(&d), 300), String::new()),
+        _ => return (skroc_znaki(&tekst_pythona(&d), 300), String::new()),
     };
     let mut e = mapa.get("error");
     if matches!(e, None | Some(Value::Null)) && mapa.contains_key("detail") {
@@ -838,15 +749,15 @@ fn blad_z(odp: &Odpowiedz) -> (String, String) {
     }
     match e {
         Some(Value::Object(m)) => {
-            let wiadomosc = pierwsza_prawda(m.get("message"), m.get("detail"));
-            let komunikat = skroc_znaki(&na_napis_py_opcja(wiadomosc), 300);
-            let kod = pierwsza_prawda(m.get("code"), m.get("type"));
-            let typ = na_napis_py_opcja(kod);
+            let wiadomosc = pierwsza_prawdziwa(m.get("message"), m.get("detail"));
+            let komunikat = skroc_znaki(&wiadomosc.map(tekst_pythona).unwrap_or_default(), 300);
+            let kod = pierwsza_prawdziwa(m.get("code"), m.get("type"));
+            let typ = kod.map(tekst_pythona).unwrap_or_default();
             (komunikat, typ)
         }
         Some(v) => {
-            let komunikat = if prawda(v) {
-                skroc_znaki(&na_napis_py(v), 300)
+            let komunikat = if prawdziwa(v) {
+                skroc_znaki(&tekst_pythona(v), 300)
             } else {
                 String::new()
             };

@@ -123,7 +123,7 @@ fn z_otoczeniem<T>(env: Option<&Map<String, Value>>, f: impl FnOnce() -> T) -> T
 #[cfg(unix)]
 fn z_awaria_zapisu<T>(dane: &Path, f: impl FnOnce() -> Result<T, BladZgody>) -> Result<T, BladZgody> {
     use std::os::unix::fs::PermissionsExt;
-    let plik = zgoda::plik_platnosci(dane);
+    let plik = jarvo_fundament::zgody_platnosci::plik(dane);
     let katalog = plik
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -148,7 +148,7 @@ fn z_awaria_zapisu<T>(dane: &Path, f: impl FnOnce() -> Result<T, BladZgody>) -> 
 fn z_awaria_zapisu<T>(dane: &Path, f: impl FnOnce() -> Result<T, BladZgody>) -> Result<T, BladZgody> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
-    let plik = zgoda::plik_platnosci(dane);
+    let plik = jarvo_fundament::zgody_platnosci::plik(dane);
     let uchwyt = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -176,10 +176,10 @@ fn z_moze_awaria_zapisu<T>(
 fn obsluz_zadanie(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
     match op {
         "stale" => Ok(json!({
-            "WAZNOSC_PLATNOSCI_S": zgoda::WAZNOSC_PLATNOSCI_S,
-            "DOKONCZENIE_PLATNOSCI_S": zgoda::DOKONCZENIE_PLATNOSCI_S,
-            "PLIK_PLATNOSCI": zgoda::PLIK_PLATNOSCI,
-            "POSREDNICY": zgoda::POSREDNICY,
+            "WAZNOSC_PLATNOSCI_S": jarvo_fundament::zgody_platnosci::WAZNOSC_PLATNOSCI_S,
+            "DOKONCZENIE_PLATNOSCI_S": jarvo_fundament::zgody_platnosci::DOKONCZENIE_PLATNOSCI_S,
+            "PLIK_PLATNOSCI": jarvo_fundament::zgody_platnosci::PLIK_PLATNOSCI,
+            "POSREDNICY": jarvo_fundament::zgody_platnosci::POSREDNICY,
         })),
         "polecenie_rozmowy" => Ok(json!(zgoda::polecenie_rozmowy(
             wiadomosc["dane"].as_str().map(Path::new),
@@ -264,7 +264,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
             let teraz = liczba_f64_opcjonalna(wiadomosc, "teraz")?;
             let wynik = match teraz {
                 Some(teraz) => match zgoda::zgody_platnosci(dane) {
-                    Ok(zgody) => Ok(zgoda::aktywne_zgody(&zgody, teraz)),
+                    Ok(zgody) => Ok(jarvo_fundament::zgody_platnosci::aktywne(&zgody, teraz)),
                     Err(blad) => Err(blad),
                 },
                 None => zgoda::zgody_do_przekazania(dane),

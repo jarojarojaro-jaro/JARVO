@@ -4,13 +4,10 @@
 //! klucz panelu i globalny CSRF zapisu. Wysyłka trafia do kolejki silnika rozmów w bazie `hq_rozmowy`
 //! (`wpisy` + `przebiegi`), odbiera ją oddzielny dyspozytor.
 
-use crate::aplikacja::{
-    CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, bez_tresci, fleet_file, pole_z, watek_krotki,
-};
+use crate::aplikacja::{CIALO_MAKS, bez_tresci, fleet_file, pole_z, watek_krotki};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
-use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -18,7 +15,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -28,6 +25,7 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use jarvo_fundament::blad::Blad as RdzBlad;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::proba;
+use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
@@ -40,11 +38,7 @@ use jarvo_logika_panelu::hq_wzmianki;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
-pub(crate) const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-pub(crate) const SILNIK_EN: &str =
-    "The conversation engine is not running: reload the page or check Settings › Status.";
 pub(crate) const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
 pub(crate) const BRAK_ROZMOWY_EN: &str = "No such conversation.";
 const BRAK_ROZMOWCY_PL: &str = "Nie ma takiego rozmówcy.";
@@ -128,6 +122,7 @@ static STERUJACE: LazyLock<Regex> =
 pub(crate) static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&wzor_py(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$")).expect("wzór komendy")
 });
+use crate::cialo;
 use crate::redakcja::poufny_krok;
 use crate::wklejki;
 
@@ -170,13 +165,13 @@ pub(crate) struct TempoRez {
     pub(crate) czas: Instant,
 }
 
-struct TempoGuard {
+pub(crate) struct TempoGuard {
     tempo: Arc<Mutex<TempoStan>>,
     rez: Option<TempoRez>,
 }
 
 impl TempoGuard {
-    fn keep(mut self) {
+    pub(crate) fn keep(mut self) {
         self.rez = None;
     }
 }
@@ -335,164 +330,16 @@ fn blad_pydantic_query(typ: &str, msg: &str, wartosc: &str) -> Response {
     crate::odpowiedz_json(422, &Value::Object(cialo))
 }
 
-fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
-    naglowki.get(nazwa).map(|wartosc| match wartosc.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
-    })
-}
-
-fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
-    let stan = naglowek_str(naglowki, "x-jarvo-silnik").unwrap_or_default();
-    if system::py_strip(&stan) == "0" {
-        return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
-    }
-    None
-}
-
-fn poprawny_int(s: &str) -> bool {
-    let s = system::py_strip(s);
-    let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
-        znaki.next();
-    }
-    let mut ostatnia_cyfra = false;
-    let mut jakakolwiek = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !ostatnia_cyfra
-                || znaki
-                    .peek()
-                    .copied()
-                    .and_then(jarvo_fundament::json::wartosc_cyfry)
-                    .is_none()
-            {
-                return false;
-            }
-            ostatnia_cyfra = false;
-        } else if jarvo_fundament::json::wartosc_cyfry(c).is_some() {
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-        } else {
-            return false;
-        }
-    }
-    jakakolwiek && ostatnia_cyfra
-}
-
-fn dlugosc_ciala(naglowek: Option<&str>) -> i64 {
-    let Some(s) = naglowek else {
-        return 0;
-    };
-    if s.is_empty() {
-        return 0;
-    }
-    match jarvo_fundament::json::parsuj::<i128>(s) {
-        Some(n) => n.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
-        None if poprawny_int(s) => {
-            if system::py_strip(s).starts_with('-') {
-                i64::MIN
-            } else {
-                i64::MAX
-            }
-        }
-        None => 0,
-    }
-}
-
 async fn czytaj_cialo<T>(
     naglowki: &HeaderMap,
     cialo: Body,
     maks: usize,
     waliduj: fn(&Value) -> Result<T, String>,
 ) -> Result<T, Response> {
-    let typ = naglowek_str(naglowki, "content-type").unwrap_or_default();
-    let typ = typ.split(';').next().unwrap_or("");
-    if system::py_strip(typ).to_lowercase() != "application/json" {
-        return Err(crate::blad(415, "zly_typ", ZLY_TYP_PL, ZLY_TYP_EN));
-    }
-    let dlugosc = naglowek_str(naglowki, "content-length");
-    if dlugosc_ciala(dlugosc.as_deref()) > maks as i64 {
-        return Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN));
-    }
-    let bajty = match to_bytes(cialo, maks).await {
-        Ok(b) => b,
-        Err(_) => return Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN)),
-    };
-    let wartosc: Value = if bajty.is_empty() {
-        Value::Object(Map::new())
-    } else {
-        match parsuj_json(&bajty) {
-            Some(v) => v,
-            None => return Err(blad_pole("")),
-        }
+    let Some(wartosc) = cialo::json(naglowki, cialo, maks).await? else {
+        return Err(blad_pole(""));
     };
     waliduj(&wartosc).map_err(|pole| blad_pole(&pole))
-}
-
-/// JSON jak parser Pydantic (jiter): poza napisami przyjmuje `NaN`, `Infinity` i `-Infinity`;
-/// takie wartości zamieniamy na znacznik, który walidatory odrzucają jak złą wartość pola
-/// (dodatkowe pola są ignorowane jak w Pydantic).
-pub(crate) fn parsuj_json(bajty: &[u8]) -> Option<Value> {
-    if let Ok(v) = serde_json::from_slice(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some("-Infinity")
-        } else if reszta.starts_with("Infinity") {
-            Some("Infinity")
-        } else if reszta.starts_with("NaN") {
-            Some("NaN")
-        } else {
-            None
-        };
-        if let Some(token) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str("{\"__jarvo_niefinit\":true}");
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
-}
-
-fn czy_niefinit(v: &Value) -> bool {
-    v.as_object()
-        .is_some_and(|m| m.len() == 1 && m.get("__jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
 }
 
 fn waliduj_tekst(
@@ -623,77 +470,6 @@ fn waliduj_int_ograniczony(v: &Value, min: i128, max: i128) -> Option<i64> {
     }
 }
 
-fn parsuj_float_pydantic(tekst: &str) -> Option<f64> {
-    let t = tekst.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let b = t.as_bytes();
-    let znak_ujemny = b.first() == Some(&b'-');
-    let i = if matches!(b.first().copied(), Some(b'+' | b'-')) {
-        1
-    } else {
-        0
-    };
-    let reszta = &t[i..];
-    if reszta.eq_ignore_ascii_case("inf") || reszta.eq_ignore_ascii_case("infinity") {
-        return Some(if znak_ujemny { f64::NEG_INFINITY } else { f64::INFINITY });
-    }
-    if reszta.eq_ignore_ascii_case("nan") {
-        return Some(f64::NAN);
-    }
-    let mut cyfry = 0usize;
-    let mut kropka = false;
-    let mut wykladnik = false;
-    let mut j = i;
-    while j < b.len() {
-        match b[j] {
-            b'0'..=b'9' => {
-                cyfry += 1;
-                j += 1;
-            }
-            b'.' if !kropka && !wykladnik => {
-                kropka = true;
-                j += 1;
-            }
-            b'e' | b'E' if !wykladnik && cyfry > 0 => {
-                wykladnik = true;
-                j += 1;
-                if j < b.len() && matches!(b[j], b'+' | b'-') {
-                    j += 1;
-                }
-                if j >= b.len() || !b[j].is_ascii_digit() {
-                    return None;
-                }
-            }
-            _ => return None,
-        }
-    }
-    if cyfry == 0 {
-        return None;
-    }
-    let znak = if i == 1 { &t[..1] } else { "" };
-    let (mantysa, wykl) = match reszta.find(['e', 'E']) {
-        Some(pos) => (&reszta[..pos], Some(&reszta[pos..])),
-        None => (reszta, None),
-    };
-    let mut normal = String::with_capacity(t.len() + 2);
-    normal.push_str(znak);
-    if let Some(bez) = mantysa.strip_prefix('.') {
-        normal.push_str("0.");
-        normal.push_str(bez);
-    } else if let Some(bez) = mantysa.strip_suffix('.') {
-        normal.push_str(bez);
-        normal.push_str(".0");
-    } else {
-        normal.push_str(mantysa);
-    }
-    if let Some(w) = wykl {
-        normal.push_str(w);
-    }
-    normal.parse::<f64>().ok()
-}
-
 fn waliduj_lista_napisow(
     v: Option<&Value>,
     prefiks: &str,
@@ -731,7 +507,7 @@ fn waliduj_obrazy(v: Option<&Value>, prefiks: &str) -> Result<Vec<Obraz>, String
     let mut wynik = Vec::with_capacity(lista.len());
     for (i, item) in lista.iter().enumerate() {
         let prefiks_item = pole_z(prefiks, &format!("obrazy.{i}"));
-        if czy_niefinit(item) {
+        if cialo::czy_niefinit(item) {
             return Err(prefiks_item);
         }
         let Value::Object(mapa) = item else {
@@ -757,7 +533,7 @@ fn waliduj_obrazy(v: Option<&Value>, prefiks: &str) -> Result<Vec<Obraz>, String
 }
 
 fn waliduj_wyslij(v: &Value, prefiks: &str) -> Result<WyslijBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(prefiks.to_owned());
     }
     let Some(mapa) = v.as_object() else {
@@ -842,7 +618,7 @@ fn waliduj_model_startu(mapa: &Map<String, Value>, prefiks: &str) -> Result<Mode
 }
 
 fn waliduj_nowy_watek(v: &Value) -> Result<NowyWatekBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -861,7 +637,7 @@ fn waliduj_nowy_watek(v: &Value) -> Result<NowyWatekBody, String> {
     let model = match mapa.get("model") {
         None | Some(Value::Null) => None,
         Some(v @ Value::Object(_)) => {
-            if czy_niefinit(v) {
+            if cialo::czy_niefinit(v) {
                 return Err("model".to_owned());
             }
             let Value::Object(mm) = v else {
@@ -874,7 +650,7 @@ fn waliduj_nowy_watek(v: &Value) -> Result<NowyWatekBody, String> {
     let wiadomosc = match mapa.get("wiadomosc") {
         None | Some(Value::Null) => None,
         Some(v @ Value::Object(_)) => {
-            if czy_niefinit(v) {
+            if cialo::czy_niefinit(v) {
                 return Err("wiadomosc".to_owned());
             }
             Some(waliduj_wyslij(v, "wiadomosc")?)
@@ -892,14 +668,14 @@ fn waliduj_nowy_watek(v: &Value) -> Result<NowyWatekBody, String> {
 }
 
 fn waliduj_wyslij_body(v: &Value) -> Result<WyslijBody, String> {
-    if !v.is_object() || czy_niefinit(v) {
+    if !v.is_object() || cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     waliduj_wyslij(v, "")
 }
 
 fn waliduj_zmiane_watku(v: &Value) -> Result<ZmianaWatkuBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -938,7 +714,7 @@ fn waliduj_zmiane_watku(v: &Value) -> Result<ZmianaWatkuBody, String> {
 }
 
 fn waliduj_zmiane_rozmowcy(v: &Value) -> Result<ZmianaRozmowcyBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -952,7 +728,7 @@ fn waliduj_zmiane_rozmowcy(v: &Value) -> Result<ZmianaRozmowcyBody, String> {
 }
 
 fn waliduj_przeczytane(v: &Value) -> Result<PrzeczytaneBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -963,7 +739,7 @@ fn waliduj_przeczytane(v: &Value) -> Result<PrzeczytaneBody, String> {
     };
     let do_at = match wartosc {
         Value::Number(n) => n.as_f64().filter(|f| f.is_finite() && *f >= 0.0),
-        Value::String(s) => parsuj_float_pydantic(s).filter(|f| f.is_finite() && *f >= 0.0),
+        Value::String(s) => cialo::parsuj_float_pydantic(s).filter(|f| f.is_finite() && *f >= 0.0),
         _ => None,
     };
     let Some(do_at) = do_at else {
@@ -1013,18 +789,15 @@ pub(crate) fn domyslny_404_po_slaszu(segment: &str) -> Option<Response> {
 }
 
 fn tempo_klucz(naglowki: &HeaderMap, rodzaj: &str) -> String {
-    let cookie = naglowek_str(naglowki, "cookie").unwrap_or_default();
-    let mut skrot = Sha256::new();
-    skrot.update(cookie.as_bytes());
-    let wynik = skrot.finalize();
-    let mut hex = String::with_capacity(16);
-    for &b in wynik.iter().take(8) {
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    format!("{rodzaj}:{hex}")
+    let cookie = cialo::naglowek(naglowki, "cookie").unwrap_or_default();
+    format!("{rodzaj}:{}", &sha256_hex(cookie.as_bytes())[..16])
 }
 
-fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap, rodzaj: &str) -> Result<TempoGuard, Response> {
+pub(crate) fn rezerwuj_tempo(
+    tempo: &Arc<Mutex<TempoStan>>,
+    naglowki: &HeaderMap,
+    rodzaj: &str,
+) -> Result<TempoGuard, Response> {
     let granice = if rodzaj == "watek" {
         TEMPO_WATKOW
     } else {
@@ -1077,7 +850,7 @@ fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap, rodzaj: &
     })
 }
 
-fn tryb_e2e() -> bool {
+pub(crate) fn tryb_e2e() -> bool {
     hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref())
 }
 
@@ -1121,7 +894,7 @@ fn moze_koordynowac(stan: &Stan, koord: &str) -> Result<bool, BladAkcji> {
     }
 }
 
-fn wartosc_jako_napis(v: &Value) -> String {
+pub(crate) fn wartosc_jako_napis(v: &Value) -> String {
     if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
 }
 
@@ -1144,7 +917,7 @@ fn mapa_aliasow_agentow(lista: &[Value]) -> HashMap<String, String> {
     hq_wzmianki::mapa_aliasow(&pary).into_iter().collect()
 }
 
-fn czy_komenda(tekst: &str) -> bool {
+pub(crate) fn czy_komenda(tekst: &str) -> bool {
     KOMENDA_RE.is_match(system::py_strip(tekst))
 }
 
@@ -1576,17 +1349,6 @@ fn wartosc_nowego(b: &NowyWatekBody) -> Value {
     Value::Object(m)
 }
 
-fn sha256_hex(dane: &[u8]) -> String {
-    let mut skrot = Sha256::new();
-    skrot.update(dane);
-    let wynik = skrot.finalize();
-    let mut hex = String::with_capacity(wynik.len() * 2);
-    for &b in wynik.iter() {
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    hex
-}
-
 fn odcisk_wyslij(b: &WyslijBody) -> String {
     let tekst = hq_rozmowy::json_wartosc(&wartosc_wyslij(b)).unwrap_or_default();
     sha256_hex(tekst.as_bytes())
@@ -1597,7 +1359,7 @@ fn odcisk_nowego(b: &NowyWatekBody) -> String {
     sha256_hex(tekst.as_bytes())
 }
 
-fn watek_pelny(
+pub(crate) fn watek_pelny(
     db: &Rozmowy<BazaSqlite>,
     baza: &BazaSqlite,
     w: &Map<String, Value>,
@@ -1646,7 +1408,7 @@ fn watek_pelny(
     Ok(out)
 }
 
-fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
+pub(crate) fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
     let Some(w) = w else {
         return Err(BladAkcji::Http(crate::blad(
             404,
@@ -1661,7 +1423,7 @@ fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String
     Ok(w)
 }
 
-fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
+pub(crate) fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
     if !proba::id_watku(wid) {
         return Err(BladAkcji::Http(crate::blad(
             404,
@@ -1674,7 +1436,7 @@ fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> Result<Map<
     sprawdz_watek(w, kosz)
 }
 
-fn powtorka(
+pub(crate) fn powtorka(
     db: &Rozmowy<BazaSqlite>,
     baza: &BazaSqlite,
     wid: &str,
@@ -1749,7 +1511,7 @@ fn sprawdz_powtorke(wynik: &Map<String, Value>, tekst: &str, podpis: &str) -> Re
     Ok(())
 }
 
-fn status_watku(
+pub(crate) fn status_watku(
     db: &Rozmowy<BazaSqlite>,
     k: &mut Kontekst<'_, crate::rozmowy::System>,
     hub: &crate::strumien::Hub,
@@ -1979,7 +1741,7 @@ async fn porzadek_pracy(stan: &Stan, wid: &str, praca: Option<&str>) -> Result<(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn zlec(
+pub(crate) fn zlec(
     db: &Rozmowy<BazaSqlite>,
     k: &mut Kontekst<'_, crate::rozmowy::System>,
     wid: &str,
@@ -2308,7 +2070,7 @@ fn wyslij_zapisz_sync(
             return Ok(ZapisFaza::Powtorka(out));
         }
         if dopisane.is_empty() {
-            let out = dalej_po_zapisie(db, k, ctx.stan, ctx.wid, w, nowe, dolaczyli, &ostrzezenia)?;
+            let out = dalej_po_zapisie(db, k, &ctx.stan.rej, ctx.wid, w, nowe, dolaczyli, &ostrzezenia)?;
             return Ok(ZapisFaza::Gotowe(out));
         }
         Ok(ZapisFaza::Zapisane(Box::new(Zapisane {
@@ -2391,7 +2153,7 @@ async fn wyslij_zakoncz(stan: &Stan, faza: ZapisFaza) -> Result<(Map<String, Val
             ot: &mut ot,
             przerwanie: &mut przerwanie,
         };
-        dalej_po_zapisie(&db, &mut k, &stan2, &wid, w, nowe, dolaczyli, &ostrzezenia)
+        dalej_po_zapisie(&db, &mut k, &stan2.rej, &wid, w, nowe, dolaczyli, &ostrzezenia)
     })
     .await?;
     Ok((out, true))
@@ -2402,17 +2164,17 @@ fn nazwy_lub(wartosc: Option<&String>, zapas: &str) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn dalej_po_zapisie(
+pub(crate) fn dalej_po_zapisie(
     db: &Rozmowy<BazaSqlite>,
     k: &mut Kontekst<'_, crate::rozmowy::System>,
-    stan: &Stan,
+    rej: &crate::rejestr::Rejestr,
     wid: &str,
     w: Map<String, Value>,
     nowe: Vec<Map<String, Value>>,
     dolaczyli: Vec<Map<String, Value>>,
     ostrzezenia: &[String],
 ) -> Result<Map<String, Value>, BladAkcji> {
-    let hub = stan.rej.hub();
+    let hub = rej.hub();
     let mut dane_wpisu = Map::new();
     dane_wpisu.insert("watek_id".to_owned(), Value::String(wid.to_owned()));
     dane_wpisu.insert("wpis".to_owned(), Value::Object(w.clone()));
@@ -2428,7 +2190,7 @@ fn dalej_po_zapisie(
         .filter(|q| q.get("stan").and_then(Value::as_str) == Some("kolejka"))
     {
         let mut dane = Map::new();
-        dane.insert("przebieg".to_owned(), Value::Object(stan.rej.widok(p, false)));
+        dane.insert("przebieg".to_owned(), Value::Object(rej.widok(p, false)));
         hub.nadaj("przebieg.stan", Value::Object(dane), Some(wid));
     }
     status_watku(db, k, hub, wid)?;
@@ -2437,8 +2199,8 @@ fn dalej_po_zapisie(
         dane.insert("watek".to_owned(), Value::Object(watek_krotki(&nowy)));
         hub.nadaj("watek.zmiana", Value::Object(dane), None);
     }
-    stan.rej.obudz();
-    let przebiegi: Vec<Value> = nowe.iter().map(|p| Value::Object(stan.rej.widok(p, false))).collect();
+    rej.obudz();
+    let przebiegi: Vec<Value> = nowe.iter().map(|p| Value::Object(rej.widok(p, false))).collect();
     let mut out = Map::new();
     out.insert("wpis".to_owned(), Value::Object(w));
     out.insert("przebiegi".to_owned(), Value::Array(przebiegi));
@@ -2568,9 +2330,6 @@ async fn czy_blokada_floty(
 async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
     let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let guard_watek = match rezerwuj_tempo(&stan.tempo, &naglowki, "watek") {
         Ok(g) => g,
         Err(r) => return r,
@@ -3054,9 +2813,6 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = domyslny_404_po_slaszu(&wid) {
         return r;
     }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let watek = match watek_do_wysylki(&stan, &wid).await {
         Ok(w) => w,
         Err(r) => return r,
@@ -3089,9 +2845,6 @@ pub(crate) async fn wyslij_z_karty(
     tekst: &str,
     klucz: &str,
 ) -> Result<(), Response> {
-    if let Some(odp) = sprawdz_silnik(naglowki) {
-        return Err(odp);
-    }
     let watek = watek_do_wysylki(stan, wid).await?;
     let body = waliduj_wyslij_body(&serde_json::json!({"tekst": tekst, "klucz": klucz, "tryb_kolejki": "dopisz"}))
         .map_err(|pole| blad_pole(&pole))?;
@@ -3228,9 +2981,6 @@ async fn zmien_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = domyslny_404_po_slaszu(&wid) {
         return r;
     }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
     if let Err(e) = w_tle(move || -> Result<(), BladAkcji> {
@@ -3362,11 +3112,6 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
         .find(|(k, _)| k.as_str() == "praca")
         .map(|(_, v)| v.as_str().to_owned())
         .unwrap_or_default();
-    let (czesci, _cialo) = request.into_parts();
-    let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let _blokada = stan.zapis.lock().await;
     let wid_klon = wid.clone();
     let praca_klon = praca.clone();
@@ -3453,15 +3198,9 @@ fn poprawny_ascii_int(t: &str) -> bool {
 }
 
 async fn przywroc_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
-    let (czesci, _cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    let wid = segment_sciezki(&sciezka, 1);
+    let wid = segment_sciezki(request.uri().path(), 1);
     if let Some(r) = domyslny_404_po_slaszu(&wid) {
         return r;
-    }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
     }
     let _blokada = stan.zapis.lock().await;
     let wid_klon = wid.clone();
@@ -3503,9 +3242,6 @@ async fn przeczytane(State(stan): State<Stan>, request: Request) -> Response {
     let wid = segment_sciezki(&sciezka, 1);
     if let Some(r) = domyslny_404_po_slaszu(&wid) {
         return r;
-    }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
     }
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
@@ -3558,9 +3294,6 @@ async fn zmien_rozmowce(State(stan): State<Stan>, request: Request) -> Response 
     let klucz = segment_sciezki(&sciezka, 0);
     if let Some(r) = domyslny_404_po_slaszu(&klucz) {
         return r;
-    }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
     }
     if !poprawny_rozmowca(&klucz) {
         return crate::blad(404, "brak", BRAK_ROZMOWCY_PL, BRAK_ROZMOWCY_EN);

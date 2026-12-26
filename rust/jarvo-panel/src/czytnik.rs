@@ -1,21 +1,16 @@
 //! Czytnik sesji Hermesa do osi rozmów panelu (`hq/plugin/czytnik.py`): wiersze jednej sesji ze `state.db`
 //! profilu, tylko do odczytu, bez Pythona.
 //!
-//! Drogą główną jest projekcja Hermesa 1.0.8 przeniesiona do Rusta (`projekcja::projektuj`, widoczna też
-//! jako `projektuj`): wiersze widoku DISPLAY ze `state.db` (widoczne, bez `model_only`, grupowanie po
+//! Projekcja Hermesa 1.0.8 jest w `projekcja::projektuj`: wiersze widoku DISPLAY ze `state.db` (widoczne, bez
+//! `model_only`, grupowanie po
 //! `display_order` przy pełnym indeksie albo deduplikacja po tożsamości w starych sesjach), streszczenia
-//! kompresji, sterowanie, komentarze historii, nieudane tury i kontekst tury w wierszu użytkownika. Gdy
-//! projekcja zawiedzie, czytnik przechodzi na drogę zapasową (`czytaj_zapasowo`). Wyjście tekstowe jest
-//! redagowane `crate::utajnij`.
+//! kompresji, nieudane tury i kontekst tury w wierszu użytkownika. Wyjście tekstowe jest redagowane
+//! `crate::utajnij`.
 
 mod projekcja;
 mod przyrost;
 
-pub(crate) fn rozgrzej() {
-    projekcja::rozgrzej();
-}
-
-use crate::obserwator::{PREFIKS_JSON, bez_kontekstu_tury, repr_bajtow};
+use crate::lokalne::PROFIL_LEKKI;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -37,11 +32,10 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Number, Value};
 
+const PREFIKS_JSON: &str = "\0json:";
+const KONTEKST_TURY: &str = "\n<memory-context>";
 const PRZEDROSTKI_STRESZCZENIA: [&str; 2] = ["[CONTEXT COMPACTION — ", "[CONTEXT SUMMARY]:"];
 const GRANICA_SCALENIA: &str = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]";
-const NAGLOWEK_SCALENIA: &str = "[PRIOR CONTEXT — for reference only; not a new message]";
-const KONIEC_STRESZCZENIA: &str =
-    "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---";
 const NIEUDANA_TURA: [&str; 4] = [
     concat!(
         "Your request was not processed. ",
@@ -106,13 +100,6 @@ const SCHEMAT_WYMAGANY: [(&str, &[&str]); 3] = [
         &["conversation_id", "holder", "acquired_at", "expires_at"],
     ),
 ];
-
-/// Projekcja wiadomości Hermesa 1.0.8 (`_project_for_display`) na wierszach z `state.db`, do porównań
-/// z Hermesem; bez argumentu `home` czyta `HERMES_HOME/config.yaml`, gdy jest ustawione.
-#[cfg(test)]
-pub(crate) fn projektuj(wiersze: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
-    projekcja::projektuj(wiersze, None)
-}
 
 /// Tożsamość pliku i `PRAGMA data_version`.
 type WersjaBazy = ((u64, u64), i64);
@@ -272,13 +259,10 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Ve
             format!("{agent}: brak kolumn {}", brak.join(", ")),
         ));
     }
-    let katalog = sciezka.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     let mut out = Vec::with_capacity(sesje.len());
     for sid in sesje {
-        out.push(match przyrost::czytaj(&conn, &sciezka, sid, Some(katalog.as_path())) {
-            Ok(sesja) => sesja,
-            Err(_) => SesjaCzytnika::nowa(sid, czytaj_zapasowo(&conn, sid)?),
-        });
+        // zły wiersz spoza widoku psuje tylko pamięć przyrostu, a rozmowa ma się dalej czytać
+        out.push(przyrost::czytaj(&conn, &sciezka, sid).or_else(|_| przyrost::bez_pamieci(&conn, sid))?);
     }
     let out = Arc::new(out);
     if let Some(wersja) = wersja {
@@ -387,7 +371,7 @@ pub(crate) fn odpowiedz_tury(home: &Path, agent: &str, sesje: &[String], po_id: 
     let Ok(conn) = otworz_baze(&sciezka) else {
         return Ok(String::new());
     };
-    let Ok(tekst) = tekst_tury(&conn, sesje, po_id, 400) else {
+    let Ok(tekst) = tekst_tury(&conn, sesje, po_id, 400, true) else {
         return Ok(String::new());
     };
     Ok(crate::utajnij(&tekst))
@@ -407,7 +391,7 @@ fn tekst_steera_surowy(tresc: &str) -> String {
     bez_dopisku(t)
 }
 
-fn znani_agenci(home: &Path) -> Result<HashSet<String>, Blad> {
+pub(crate) fn znani_agenci(home: &Path) -> Result<HashSet<String>, Blad> {
     let fleet_json = home
         .join("plugins")
         .join("jarvo-hq")
@@ -418,17 +402,34 @@ fn znani_agenci(home: &Path) -> Result<HashSet<String>, Blad> {
     let agenci_json = jarvo_dir.join("state").join("agenci.json");
     let mut agenci = hq_agenci::Agenci::nowy(fleet_json, agenci_json);
     let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
-    let lista = agenci.nazwy(tryb)?;
-    let mut znani = HashSet::new();
-    for v in lista {
-        if let Value::String(s) = v {
-            znani.insert(s);
-        }
-    }
+    Ok(z_lekkim(agenci.nazwy(tryb)?))
+}
+
+/// Nazwy agentów floty razem z lekkim profilem Jarva.
+pub(crate) fn z_lekkim(lista: Vec<Value>) -> HashSet<String> {
+    let mut znani: HashSet<String> = lista
+        .into_iter()
+        .filter_map(|v| match v {
+            Value::String(s) => Some(s),
+            _ => None,
+        })
+        .collect();
     if znani.contains("jarvo") {
-        znani.insert("jarvo-lekki".to_owned());
+        znani.insert(PROFIL_LEKKI.to_owned());
     }
-    Ok(znani)
+    znani
+}
+
+/// `state.db` profilu po rozwiązaniu dowiązań; `None`: zła nazwa albo plik poza katalogiem profili.
+pub(crate) fn plik_state_db(home: &Path, agent: &str) -> Option<PathBuf> {
+    if !hq_agenci::profil_pasuje(agent) {
+        return None;
+    }
+    let root = home.join("profiles");
+    let root_r = rozwiaz_sciezke(&root);
+    let katalog = rozwiaz_sciezke(&root.join(agent));
+    let sciezka = rozwiaz_sciezke(&katalog.join("state.db"));
+    (katalog.starts_with(&root_r) && sciezka != root_r && sciezka.starts_with(&root_r)).then_some(sciezka)
 }
 
 fn state_db_dla_agenta(home: &Path, agent: &str) -> Result<PathBuf, Blad> {
@@ -439,21 +440,16 @@ fn state_db_dla_agenta(home: &Path, agent: &str) -> Result<PathBuf, Blad> {
             format!("nieznany profil {}", system::repr_napisu(agent)),
         ));
     }
-    let root = home.join("profiles");
-    let root_r = rozwiaz_sciezke(&root);
-    let plik = root.join(agent).join("state.db");
-    let sciezka = rozwiaz_sciezke(&plik);
-    if sciezka == root_r || !sciezka.starts_with(&root_r) {
-        return Err(Blad::komunikat(
+    plik_state_db(home, agent).ok_or_else(|| {
+        Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!("profil {} poza katalogiem profili", system::repr_napisu(agent)),
-        ));
-    }
-    Ok(sciezka)
+        )
+    })
 }
 
 /// `Path.resolve()` bez wymagania istnienia końcowego pliku (dowiązania w istniejącym prefiksie są rozwiązywane).
-fn rozwiaz_sciezke(p: &Path) -> PathBuf {
+pub(crate) fn rozwiaz_sciezke(p: &Path) -> PathBuf {
     let abs = if p.is_absolute() {
         p.to_path_buf()
     } else {
@@ -570,32 +566,6 @@ pub(crate) fn stan_sesji(conn: &Connection, sesje: &[String]) -> rusqlite::Resul
     Ok((max_id, stmt.query_row(rusqlite::params_from_iter(sesje), |r| r.get(0))?))
 }
 
-fn czytaj_zapasowo(conn: &Connection, sesja_id: &str) -> Result<Option<Vec<Value>>, Blad> {
-    let istnieje = conn
-        .query_row(
-            "SELECT 1 FROM sessions WHERE id = ?",
-            rusqlite::params![sesja_id],
-            |_| Ok(1i64),
-        )
-        .optional()?
-        .is_some();
-    if !istnieje {
-        return Ok(None);
-    }
-    conn.execute_batch("BEGIN")?;
-    let wiersze = wiersze_widoku(conn, sesja_id);
-    let _ = conn.execute_batch("ROLLBACK");
-    let wiersze = wiersze?;
-    let mut out = Vec::with_capacity(wiersze.len());
-    for w in wiersze {
-        let m = jak_hermes(w);
-        let m = projektuj_zapasowo(m);
-        out.push(normalizuj(m, sesja_id)?);
-    }
-    Ok(Some(out))
-}
-
-/// Droga główna czytnika: wiersze widoku DISPLAY (jak `open_persistence_reader`) i pełna projekcja Hermesa.
 fn ma_pelny_indeks(conn: &Connection, sesja_id: &str, kolumny: &HashSet<String>) -> Result<bool, Blad> {
     if !kolumny.contains("display_order") || !kolumny.contains("display_identity") {
         return Ok(false);
@@ -697,7 +667,7 @@ fn pobierz_wiersze(conn: &Connection, sql: &str, parametry: Vec<SqlValue>) -> Re
     Ok(wynik)
 }
 
-fn wartosc_z_ref(v: ValueRef<'_>) -> Result<Value, Blad> {
+pub(crate) fn wartosc_z_ref(v: ValueRef<'_>) -> Result<Value, Blad> {
     match v {
         ValueRef::Null => Ok(Value::Null),
         ValueRef::Integer(i) => Ok(Value::from(i)),
@@ -708,6 +678,32 @@ fn wartosc_z_ref(v: ValueRef<'_>) -> Result<Value, Blad> {
         },
         ValueRef::Blob(b) => Ok(Value::String(repr_bajtow(b))),
     }
+}
+
+fn repr_bajtow(b: &[u8]) -> String {
+    let cudzyslow = if b.contains(&b'\'') && !b.contains(&b'"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut wynik = String::from("b");
+    wynik.push(cudzyslow);
+    for &z in b {
+        match z {
+            b'\\' => wynik.push_str("\\\\"),
+            b'\n' => wynik.push_str("\\n"),
+            b'\r' => wynik.push_str("\\r"),
+            b'\t' => wynik.push_str("\\t"),
+            z if z == cudzyslow as u8 => {
+                wynik.push('\\');
+                wynik.push(z as char);
+            }
+            0x20..=0x7e => wynik.push(z as char),
+            z => wynik.push_str(&format!("\\x{z:02x}")),
+        }
+    }
+    wynik.push(cudzyslow);
+    wynik
 }
 
 fn liczba_z_f64(f: f64) -> Value {
@@ -797,7 +793,7 @@ fn aktywnosc_id(r: &Map<String, Value>) -> (i64, i64) {
     (active, id)
 }
 
-fn meta(raw: &Value) -> Option<Map<String, Value>> {
+pub(crate) fn meta(raw: &Value) -> Option<Map<String, Value>> {
     let mut m = raw.clone();
     for _ in 0..2 {
         if let Value::String(s) = &m {
@@ -835,15 +831,24 @@ fn dekoduj_tresc(raw: &Value) -> Value {
     raw.clone()
 }
 
-fn tresc_wiersza(raw: &Value) -> String {
-    let dekodowane = if let Value::String(s) = raw
-        && let Some(reszta) = s.strip_prefix(PREFIKS_JSON)
-    {
-        json_py(reszta).unwrap_or_else(|| raw.clone())
-    } else {
-        raw.clone()
-    };
-    tekst_tresci(&dekodowane)
+/// Tekst kolumny `content`: treści z wielu części Hermes zapisuje jako JSON za `PREFIKS_JSON`.
+pub(crate) fn tresc_tekstu(raw: &str) -> String {
+    match raw.strip_prefix(PREFIKS_JSON).and_then(json_py) {
+        Some(tresc) => tekst_tresci(&tresc),
+        None => raw.to_owned(),
+    }
+}
+
+pub(crate) fn tresc_wiersza(raw: &Value) -> String {
+    match raw {
+        Value::String(s) => tresc_tekstu(s),
+        inne => tekst_tresci(inne),
+    }
+}
+
+/// Wiadomość użytkownika bez kontekstu tury, który Hermes dopisuje na końcu.
+pub(crate) fn bez_kontekstu_tury(tekst: &str) -> &str {
+    tekst.split_once(KONTEKST_TURY).map_or(tekst, |(przed, _)| przed)
 }
 
 fn tekst_tresci(content: &Value) -> String {
@@ -910,44 +915,24 @@ fn czy_streszczenie(content: &Value) -> bool {
     PRZEDROSTKI_STRESZCZENIA.iter().any(|poczatek| t.starts_with(poczatek))
 }
 
-fn bez_przekazania(content: &Value) -> Option<String> {
-    let Value::String(s) = content else {
-        return None;
-    };
-    let przed = if let Some((lewo, _)) = s.split_once(GRANICA_SCALENIA) {
-        let mut p = system::py_strip(lewo).to_owned();
-        if p.starts_with(NAGLOWEK_SCALENIA) {
-            let reszta = p[NAGLOWEK_SCALENIA.len()..]
-                .trim_start_matches(system::py_isspace)
-                .to_owned();
-            p = reszta;
-        }
-        p
-    } else if let Some((_, prawo)) = s.split_once(KONIEC_STRESZCZENIA) {
-        prawo.trim_start_matches(system::py_isspace).to_owned()
-    } else {
-        String::new()
-    };
-    if przed.is_empty() { None } else { Some(przed) }
+/// Wiersz ze streszczeniem kompresji: jego treść to `display_content` z projekcji.
+fn jest_podsumowaniem(m: &Map<String, Value>) -> bool {
+    m.get("_compressed_summary").is_some_and(prawdziwa) || m.get("content").is_some_and(czy_streszczenie)
 }
 
-fn rodzaj_wiersza(rola: &Value, display_kind: &Value, meta: Option<&Map<String, Value>>) -> Value {
-    let rodzaj = if prawdziwa(display_kind) {
-        Some(tekst_pythona(display_kind))
-    } else {
-        None
-    };
-    let rola_user = matches!(rola, Value::String(s) if s == "user");
-    if rola_user && rodzaj.as_deref() == Some("internal_notification") {
-        let submission = meta
+/// Rodzaj wiersza rozmowy; zlecenie panelu (`submission_id` od `run_`) to zwykła wiadomość użytkownika.
+pub(crate) fn rodzaj_wiersza(
+    uzytkownik: bool,
+    display_kind: &Value,
+    meta: Option<&Map<String, Value>>,
+) -> Option<String> {
+    let rodzaj = prawdziwa(display_kind).then(|| tekst_pythona(display_kind))?;
+    let zlecenie_panelu = uzytkownik
+        && rodzaj == "internal_notification"
+        && meta
             .and_then(|m| m.get("submission_id"))
-            .map(|v| if prawdziwa(v) { tekst_pythona(v) } else { String::new() })
-            .unwrap_or_default();
-        if submission.starts_with("run_") {
-            return Value::Null;
-        }
-    }
-    rodzaj.map_or(Value::Null, Value::String)
+            .is_some_and(|v| prawdziwa(v) && tekst_pythona(v).starts_with("run_"));
+    (!zlecenie_panelu).then_some(rodzaj)
 }
 
 fn jak_hermes(mut m: Map<String, Value>) -> Map<String, Value> {
@@ -972,35 +957,6 @@ fn jak_hermes(mut m: Map<String, Value>) -> Map<String, Value> {
         && !v.is_null()
     {
         *v = meta(v).map_or(Value::Null, Value::Object);
-    }
-    m
-}
-
-fn projektuj_zapasowo(mut m: Map<String, Value>) -> Map<String, Value> {
-    let tresc = m.get("content").cloned().unwrap_or(Value::Null);
-    let brak_rodzaju = !m.get("display_kind").is_some_and(prawdziwa);
-    let assistant = matches!(m.get("role"), Some(Value::String(s)) if s == "assistant");
-    let nieudana = match &tresc {
-        Value::String(s) => NIEUDANA_TURA.iter().any(|komunikat| system::py_strip(s) == *komunikat),
-        _ => false,
-    };
-    if brak_rodzaju && assistant && nieudana {
-        m.insert("display_kind".to_owned(), Value::String("failed_turn".to_owned()));
-    }
-    let podsumowanie = m.get("_compressed_summary").is_some_and(prawdziwa) || czy_streszczenie(&tresc);
-    if !podsumowanie {
-        return m;
-    }
-    match bez_przekazania(&tresc) {
-        None => {
-            if !m.get("display_kind").is_some_and(prawdziwa) {
-                m.insert("display_kind".to_owned(), Value::String("hidden".to_owned()));
-            }
-        }
-        Some(widok) => {
-            m.insert("display_content".to_owned(), Value::String(widok));
-            m.remove("display_kind");
-        }
     }
     m
 }
@@ -1066,13 +1022,13 @@ fn float_to_json(x: f64) -> Value {
 }
 
 fn normalizuj(mut m: Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> {
+    let podsumowanie = jest_podsumowaniem(&m);
     let mut tool_calls = m.remove("tool_calls").unwrap_or(Value::Null);
     if let Value::String(s) = &tool_calls {
         let nowe = json_py(s).unwrap_or_else(|| Value::Array(Vec::new()));
         tool_calls = nowe;
     }
     let content = m.remove("content").unwrap_or(Value::Null);
-    let podsumowanie = m.get("_compressed_summary").is_some_and(prawdziwa) || czy_streszczenie(&content);
     let mut tresc = if podsumowanie {
         match m.get("display_content") {
             Some(v) => tekst_tresci(v),
@@ -1126,7 +1082,12 @@ fn normalizuj(mut m: Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> 
     };
     let display_metadata = m.get("display_metadata").cloned().unwrap_or(Value::Null);
     let meta_map = meta(&display_metadata);
-    let rodzaj = rodzaj_wiersza(&rola, m.get("display_kind").unwrap_or(&Value::Null), meta_map.as_ref());
+    let rodzaj = rodzaj_wiersza(
+        rola_user,
+        m.get("display_kind").unwrap_or(&Value::Null),
+        meta_map.as_ref(),
+    )
+    .map_or(Value::Null, Value::String);
     let meta_wyjscie = meta_map.map_or(Value::Null, Value::Object);
     let aktywny = m.get("active").is_none_or(prawdziwa);
     let skompaktowany = m.get("compacted").is_some_and(prawdziwa);
@@ -1154,7 +1115,15 @@ fn normalizuj(mut m: Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> 
     Ok(Value::Object(out))
 }
 
-fn tekst_tury(conn: &Connection, sesje: &[String], po_id: i64, maks: i64) -> Result<String, Blad> {
+/// Ostatni tekst asystenta w turze po wierszu `po_id`, do najbliższej wiadomości użytkownika (dopiski turę niosą
+/// dalej). Bez `z_bledem` tura zakończona `failed_turn` nie ma tekstu.
+pub(crate) fn tekst_tury(
+    conn: &Connection,
+    sesje: &[String],
+    po_id: i64,
+    maks: i64,
+    z_bledem: bool,
+) -> Result<String, Blad> {
     let miejsca = vec!["?"; sesje.len()].join(", ");
     let sql = format!(
         "SELECT role, content, tool_calls, display_kind, display_metadata FROM messages \
@@ -1164,45 +1133,49 @@ fn tekst_tury(conn: &Connection, sesje: &[String], po_id: i64, maks: i64) -> Res
     let mut parametry: Vec<SqlValue> = sesje.iter().map(|s| SqlValue::Text(s.clone())).collect();
     parametry.push(SqlValue::Integer(po_id));
     parametry.push(SqlValue::Integer(maks));
-    let wiersze = pobierz_wiersze(conn, &sql, parametry)?;
+    let mut stmt = conn.prepare(&sql)?;
+    let mut rows = stmt.query(params_from_iter(parametry))?;
     let mut wynik = String::new();
-    for r in &wiersze {
-        let meta_val = r.get("display_metadata").unwrap_or(&Value::Null);
-        let meta_map = meta(meta_val);
-        if meta_map
-            .as_ref()
-            .and_then(|m| m.get("model_only"))
-            .is_some_and(prawdziwa)
+    while let Some(r) = rows.next()? {
+        if meta(&wartosc_z_ref(r.get_ref(4)?)?)
+            .and_then(|m| m.get("model_only").map(prawdziwa))
+            .unwrap_or(false)
         {
             continue;
         }
-        let dk = r.get("display_kind").unwrap_or(&Value::Null);
-        let rodzaj = if prawdziwa(dk) {
-            tekst_pythona(dk)
+        let dk = wartosc_z_ref(r.get_ref(3)?)?;
+        let rodzaj = if prawdziwa(&dk) {
+            tekst_pythona(&dk)
         } else {
             String::new()
         };
-        let rola = r.get("role").unwrap_or(&Value::Null);
-        if matches!(rola, Value::String(s) if s == "user") {
-            if rodzaj != "steer" && !tresc_wiersza(r.get("content").unwrap_or(&Value::Null)).contains(ZNAK_DOPISKU) {
+        let tresc = || -> Result<String, Blad> {
+            Ok(tresc_wiersza(&match r.get_ref(1)? {
+                ValueRef::Text(b) => Value::String(String::from_utf8_lossy(b).into_owned()),
+                inna => wartosc_z_ref(inna)?,
+            }))
+        };
+        if wartosc_z_ref(r.get_ref(0)?)?.as_str() == Some("user") {
+            if rodzaj != "steer" && !tresc()?.contains(ZNAK_DOPISKU) {
                 break;
             }
             continue;
         }
+        if rodzaj == "failed_turn" && !z_bledem {
+            return Ok(String::new());
+        }
         if !matches!(rodzaj.as_str(), "" | "failed_turn") {
             continue;
         }
-        let tool_calls = r.get("tool_calls").unwrap_or(&Value::Null);
-        let tc = match tool_calls {
-            Value::String(s) => json_py(s).unwrap_or(Value::Null),
-            _ => Value::Null,
+        let ma_narzedzia = match wartosc_z_ref(r.get_ref(2)?)? {
+            Value::String(s) => json_py(&s).is_some_and(|v| prawdziwa(&v)),
+            _ => false,
         };
-        if prawdziwa(&tc) {
+        if ma_narzedzia {
             continue;
         }
-        let content = r.get("content").unwrap_or(&Value::Null);
-        let tekst = tresc_wiersza(content);
-        let tekst = system::py_strip(&tekst);
+        let tresc = tresc()?;
+        let tekst = system::py_strip(&tresc);
         if !tekst.is_empty() && tekst != "[SILENT]" {
             wynik = tekst.to_owned();
         }
@@ -1235,6 +1208,99 @@ mod testy_wersji {
         );
         // baza po naprawie numeruje od nowa
         assert_eq!(teksty_od(&conn, Some(90), 10.0).unwrap().1.len(), 2);
+    }
+
+    #[test]
+    fn tekst_tury_konczy_sie_na_nastepnej_wiadomosci_a_dopisek_ja_niesie() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT,
+                   display_kind TEXT, display_metadata TEXT, active INT, compacted INT);
+               INSERT INTO messages VALUES
+                   (1, 's', 'user', 'zlecenie', NULL, NULL, NULL, 1, 0),
+                   (2, 's', 'assistant', 'szukam', '[{"id": "a"}]', NULL, NULL, 1, 0),
+                   (3, 's', 'user', 'dopisek', NULL, 'steer', NULL, 1, 0),
+                   (4, 's', 'assistant', ' gotowe ', NULL, NULL, NULL, 1, 0),
+                   (5, 's', 'assistant', 'dla modelu', NULL, NULL, '{"model_only": 1}', 1, 0),
+                   (6, 's', 'assistant', 'przerwane', NULL, 'failed_turn', NULL, 1, 0),
+                   (7, 's', 'user', 'następne', NULL, NULL, NULL, 1, 0),
+                   (8, 's', 'assistant', 'inna tura', NULL, NULL, NULL, 1, 0);"#,
+        )
+        .unwrap();
+        let sesje = ["s".to_owned()];
+        let tekst = |maks, z_bledem| tekst_tury(&conn, &sesje, 1, maks, z_bledem).unwrap();
+        assert_eq!(tekst(4, false), "gotowe");
+        assert_eq!(tekst(-1, true), "przerwane");
+        assert_eq!(tekst(-1, false), "");
+    }
+
+    #[test]
+    fn tekst_tury_znosi_zle_utf8_w_wierszach() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT,
+                   display_kind TEXT, display_metadata TEXT, active INT, compacted INT);
+               INSERT INTO messages VALUES
+                   (1, 's', 'assistant', CAST(X'ff' AS TEXT), '[{"id": "a"}]', NULL, NULL, 1, 0),
+                   (2, 's', 'assistant', CAST(X'676f746f7765ff' AS TEXT), NULL, NULL, NULL, 1, 0);"#,
+        )
+        .unwrap();
+        let sesje = ["s".to_owned()];
+        assert_eq!(tekst_tury(&conn, &sesje, 0, -1, false).unwrap(), "gotowe\u{fffd}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn baza_agenta_spoza_profili_jest_odrzucona_takze_gdy_wraca_dowiazaniem() {
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().canonicalize().unwrap();
+        for k in ["profiles/dobry", "obcy"] {
+            std::fs::create_dir_all(home.join(k)).unwrap();
+        }
+        let baza = home.join("profiles/dobry/state.db");
+        std::fs::write(&baza, "").unwrap();
+        std::os::unix::fs::symlink(&baza, home.join("obcy/state.db")).unwrap();
+        std::os::unix::fs::symlink(home.join("obcy"), home.join("profiles/zly")).unwrap();
+        assert_eq!(plik_state_db(&home, "dobry"), Some(baza));
+        assert_eq!(plik_state_db(&home, "zly"), None);
+    }
+
+    /// Odczyt rozmowy, gdy pamięć przyrostu zawodzi (zły `message_uid` w ukrytym wierszu), i gdy inny program trzyma bazę.
+    #[test]
+    fn rozmowa_czyta_sie_mimo_zlego_wiersza_i_zajetej_bazy() {
+        let dom = tempfile::tempdir().unwrap();
+        let profil = dom.path().join("profiles/jarvo");
+        let flota = dom.path().join("plugins/jarvo-hq/dashboard");
+        for k in [&profil, &flota] {
+            std::fs::create_dir_all(k).unwrap();
+        }
+        std::fs::write(flota.join("fleet.json"), r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
+        let zapis = Connection::open(profil.join("state.db")).unwrap();
+        zapis
+            .execute_batch(concat!(
+                include_str!("../../../tests/data/hermes_state_schema.sql"),
+                "\nINSERT INTO sessions (id, source, started_at) VALUES ('zajeta', 'api_server', 0);
+                 INSERT INTO messages (session_id, role, content, timestamp, active, message_uid) VALUES
+                     ('zajeta', 'user', 'pytanie', 1, 1, NULL), ('zajeta', 'user', 'cofnięte', 1, 0, CAST(X'ff' AS TEXT));"
+            ))
+            .unwrap();
+        let sesje = ["zajeta".to_owned()];
+        let ile = || linia(dom.path(), "jarvo", &sesje).unwrap()[0].wiersze.len();
+        assert_eq!(ile(), 1);
+        zapis
+            .execute_batch(
+                "UPDATE messages SET message_uid = NULL;
+                 INSERT INTO messages (session_id, role, content, timestamp) VALUES ('zajeta', 'assistant', 'tak', 2);
+                 BEGIN EXCLUSIVE;",
+            )
+            .unwrap();
+        std::thread::scope(|s| {
+            let czytelnik = s.spawn(ile);
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(!czytelnik.is_finished(), "baza nie była zajęta");
+            zapis.execute_batch("COMMIT").unwrap();
+            assert_eq!(czytelnik.join().unwrap(), 2);
+        });
     }
 
     #[test]

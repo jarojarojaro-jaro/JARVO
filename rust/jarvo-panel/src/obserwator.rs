@@ -9,21 +9,22 @@
 //!
 //! Bez Pythona; czyta `rozmowy.db` przez `Rejestr::db`, `state.db` tylko do odczytu, a zdarzenia nadaje przez `Hub`.
 
-use crate::os_rozmowy::{DELEGACJA_WZOR, PODAGENCI_OKNO_S, koncowy_stan, rodzic_n};
-use crate::ustawienia::{PRACA_STALE_S, UPDATER_STALE_S, domyslny_stan_aktualizacji};
+use crate::czytnik::{self, bez_kontekstu_tury, rodzaj_wiersza, rozwiaz_sciezke, tresc_wiersza, wartosc_z_ref};
+use crate::os_rozmowy::{DELEGACJA_WZOR, Delegacja, PODAGENCI_OKNO_S, delegacja};
+use crate::ustawienia::{po_pracy_z_bazy, stan_aktualizacji};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::fs::{self, File};
-use std::io::{self, Read, Seek, SeekFrom};
-use std::path::{Component, Path, PathBuf};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, repr_float, tekst_pythona};
-use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::sciezka::{nazwa_path, tekst_sciezki};
+use jarvo_fundament::json::{dumps, prawdziwa, repr_float, tekst_pythona};
+use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
@@ -35,7 +36,7 @@ use jarvo_logika_panelu::hq_prace;
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy, WersjaDanych};
 use jarvo_logika_panelu::hq_scalanie;
 use regex::Regex;
-use rusqlite::types::{Value as SqlValue, ValueRef};
+use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
@@ -50,22 +51,8 @@ const PO_PRACY_CISZA_S: f64 = 30.0;
 const PODAGENCI_S: f64 = 15.0;
 const BUDZENIA_KANBANA_META: &str = "kanban_budzenie_kursory";
 const BUDZENIA_PO_BLEDZIE_S: f64 = 10.0;
-const KONIEC_W_DZIENNIKU_WZOR: &str = r"(?m)^\S+ final\s*\|\s*(?:end )?status=(\w+)";
-pub(crate) const PREFIKS_JSON: &str = "\0json:";
-pub(crate) const KONTEKST_TURY: &str = "\n<memory-context>";
-const RADA_POMOCNIKA_PL: &str = concat!(
-    "Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje (gdy serwis Jarva ",
-    "stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update.",
-);
-const RADA_POMOCNIKA_EN: &str = concat!(
-    "The update helper is not running. In a terminal run: jarvo serwis --restart aktualizacje (if the Jarvo ",
-    "service is stopped: jarvo up). You can also update with: jarvo update.",
-);
-const RADA_POMOCNIKA_POLECENIE: &str = "jarvo serwis --restart aktualizacje";
 
 static DELEGACJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(DELEGACJA_WZOR).expect("wzór delegacji"));
-static KONIEC_W_DZIENNIKU: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(KONIEC_W_DZIENNIKU_WZOR).expect("wzór końca dziennika"));
 static PLATFORMA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r":platform=([^:]+)$").expect("wzór platformy"));
 
 fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -242,15 +229,6 @@ fn mtime_ns_meta(meta: &fs::Metadata) -> i64 {
     }
 }
 
-fn mtime_f64_meta(meta: &fs::Metadata) -> f64 {
-    let ns = mtime_ns_meta(meta);
-    if ns % 1_000_000_000 == 0 {
-        (ns / 1_000_000_000) as f64
-    } else {
-        ns as f64 / 1_000_000_000.0
-    }
-}
-
 fn z_nazwa_sufiks(p: &Path, sufiks: &str) -> PathBuf {
     let nazwa = p
         .file_name()
@@ -339,56 +317,6 @@ fn syg_sciezki_profilu(katalog: &Path, plik: &Path) -> SygSciezkiProfilu {
         None
     };
     (sk, sp, cel)
-}
-
-fn rozwiaz_sciezke(p: &Path) -> PathBuf {
-    let abs = if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        match std::env::current_dir() {
-            Ok(cwd) => cwd.join(p),
-            Err(_) => p.to_path_buf(),
-        }
-    };
-    let mut wynik = PathBuf::new();
-    if rozwiaz_sciezke_wew(&abs, &mut wynik, 0).is_none() {
-        return fs::canonicalize(&abs).unwrap_or(abs);
-    }
-    if wynik.as_os_str().is_empty() { abs } else { wynik }
-}
-
-fn rozwiaz_sciezke_wew(p: &Path, wynik: &mut PathBuf, glebokosc: usize) -> Option<()> {
-    if glebokosc > 40 {
-        return None;
-    }
-    for comp in p.components() {
-        match comp {
-            Component::Prefix(pre) => wynik.push(pre.as_os_str()),
-            Component::RootDir => {
-                if !wynik.has_root() {
-                    wynik.push(comp.as_os_str());
-                }
-            }
-            Component::CurDir => {}
-            Component::ParentDir => {
-                wynik.pop();
-            }
-            Component::Normal(czesc) => {
-                let kandydat = wynik.join(czesc);
-                match fs::symlink_metadata(&kandydat) {
-                    Ok(meta) if meta.file_type().is_symlink() => {
-                        let cel = fs::read_link(&kandydat).ok()?;
-                        if cel.is_absolute() {
-                            wynik.clear();
-                        }
-                        rozwiaz_sciezke_wew(&cel, wynik, glebokosc + 1)?;
-                    }
-                    _ => *wynik = kandydat,
-                }
-            }
-        }
-    }
-    Some(())
 }
 
 // ------------------------------------------------------------------------------------------- czytnik state.db
@@ -516,50 +444,6 @@ fn parametry_sesji(sesje: &[String]) -> Vec<SqlValue> {
     sesje.iter().map(|s| SqlValue::Text(s.clone())).collect()
 }
 
-pub(crate) fn repr_bajtow(b: &[u8]) -> String {
-    let cudzyslow = if b.contains(&b'\'') && !b.contains(&b'"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut wynik = String::from("b");
-    wynik.push(cudzyslow);
-    for &z in b {
-        match z {
-            b'\\' => wynik.push_str("\\\\"),
-            b'\n' => wynik.push_str("\\n"),
-            b'\r' => wynik.push_str("\\r"),
-            b'\t' => wynik.push_str("\\t"),
-            z if z == cudzyslow as u8 => {
-                wynik.push('\\');
-                wynik.push(z as char);
-            }
-            0x20..=0x7e => wynik.push(z as char),
-            z => wynik.push_str(&format!("\\x{z:02x}")),
-        }
-    }
-    wynik.push(cudzyslow);
-    wynik
-}
-
-fn wartosc_sql(v: ValueRef<'_>) -> Result<Value, BladObs> {
-    match v {
-        ValueRef::Null => Ok(Value::Null),
-        ValueRef::Integer(i) => Ok(Value::from(i)),
-        ValueRef::Real(f) => Ok(serde_json::Number::from_f64(f)
-            .map(Value::Number)
-            .unwrap_or_else(|| Value::String(repr_float(f)))),
-        ValueRef::Text(b) => match std::str::from_utf8(b) {
-            Ok(s) => Ok(Value::String(s.to_owned())),
-            Err(_) => Err(BladObs::from(Blad::komunikat(
-                Rodzaj::Sqlite,
-                "Could not decode to UTF-8",
-            ))),
-        },
-        ValueRef::Blob(b) => Ok(Value::String(repr_bajtow(b))),
-    }
-}
-
 #[derive(Debug, Clone)]
 struct Dzierzawa {
     sesja_id: String,
@@ -579,9 +463,9 @@ fn dzierzawy_profilu_conn(conn: &Connection, teraz: f64) -> Result<Vec<Dzierzawa
     let mut rows = stmt.query([teraz])?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
-        let conversation = wartosc_sql(row.get_ref(0)?)?;
+        let conversation = wartosc_z_ref(row.get_ref(0)?)?;
         let sesja_id = tekst_wartosci(Some(&conversation));
-        let holder = wartosc_sql(row.get_ref(1)?)?;
+        let holder = wartosc_z_ref(row.get_ref(1)?)?;
         let holder_tekst = if prawdziwa(&holder) {
             tekst_pythona(&holder)
         } else {
@@ -608,8 +492,8 @@ fn dzieci_kompresji_conn(conn: &Connection, sesje: &[String]) -> Result<Vec<(Str
     let mut rows = stmt.query(params_from_iter(parametry_sesji(sesje)))?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
-        let id = wartosc_sql(row.get_ref(0)?)?;
-        let rodzic_val = wartosc_sql(row.get_ref(1)?)?;
+        let id = wartosc_z_ref(row.get_ref(0)?)?;
+        let rodzic_val = wartosc_z_ref(row.get_ref(1)?)?;
         out.push((tekst_wartosci(Some(&id)), tekst_wartosci(Some(&rodzic_val))));
     }
     Ok(out)
@@ -622,93 +506,8 @@ struct StanSesji {
 }
 
 fn stan_sesji_conn(conn: &Connection, sesje: &[String]) -> Result<StanSesji, BladObs> {
-    let (max_id, skompaktowane) = crate::czytnik::stan_sesji(conn, sesje)?;
+    let (max_id, skompaktowane) = czytnik::stan_sesji(conn, sesje)?;
     Ok(StanSesji { max_id, skompaktowane })
-}
-
-fn meta_json(raw: &Value) -> Option<Map<String, Value>> {
-    let mut m = raw.clone();
-    for _ in 0..2 {
-        if let Value::String(s) = &m {
-            m = serde_json::from_str::<Value>(s).unwrap_or(Value::Null);
-        }
-    }
-    match m {
-        Value::Object(mapa) => Some(mapa),
-        _ => None,
-    }
-}
-
-pub(crate) fn bez_kontekstu_tury(tekst: &str) -> &str {
-    match tekst.split_once(KONTEKST_TURY) {
-        Some((przed, _)) => przed,
-        None => tekst,
-    }
-}
-
-fn tekst_tresci(content: &Value) -> String {
-    match content {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => {
-            let mut out: Vec<String> = Vec::new();
-            for p in items {
-                match p {
-                    Value::String(s) => out.push(s.clone()),
-                    Value::Object(mapa) => {
-                        let obraz = matches!(
-                            mapa.get("type"),
-                            Some(Value::String(s))
-                                if s == "image_url" || s == "input_image" || s == "image"
-                        );
-                        if obraz {
-                            out.push("[screenshot]".to_owned());
-                        } else if let Some(Value::String(s)) = mapa.get("text") {
-                            out.push(s.clone());
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            out.join("\n")
-        }
-        inne => tekst_pythona(inne),
-    }
-}
-
-fn tresc_wiersza(raw: &Value, uzytkownik: bool) -> String {
-    let dekodowane = if let Value::String(s) = raw
-        && let Some(reszta) = s.strip_prefix(PREFIKS_JSON)
-    {
-        serde_json::from_str::<Value>(reszta).unwrap_or_else(|_| raw.clone())
-    } else {
-        raw.clone()
-    };
-    let tekst = tekst_tresci(&dekodowane);
-    if uzytkownik {
-        bez_kontekstu_tury(&tekst).to_owned()
-    } else {
-        tekst
-    }
-}
-
-fn rodzaj_wiersza(rola: &str, display_kind: &Value, meta: Option<&Map<String, Value>>) -> Option<String> {
-    let rodzaj = if prawdziwa(display_kind) {
-        Some(tekst_pythona(display_kind))
-    } else {
-        None
-    };
-    if rola == "user" && rodzaj.as_deref() == Some("internal_notification") {
-        let submission = meta
-            .and_then(|m| m.get("submission_id"))
-            .filter(|v| prawdziwa(v))
-            .map(tekst_pythona)
-            .unwrap_or_default();
-        if submission.starts_with("run_") {
-            return None;
-        }
-    }
-    rodzaj
 }
 
 fn json_prawda(raw: &Value) -> bool {
@@ -761,12 +560,12 @@ fn ostatni_uzytkownika_conn(conn: &Connection, sesje: &[String]) -> Result<(Stri
     let Some(row) = rows.next()? else {
         return Ok((String::new(), String::new()));
     };
-    let content = wartosc_sql(row.get_ref(0)?)?;
-    let display_kind = wartosc_sql(row.get_ref(1)?)?;
-    let display_metadata = wartosc_sql(row.get_ref(2)?)?;
-    let tresc = tresc_wiersza(&content, true);
-    let meta = meta_json(&display_metadata);
-    let rodzaj = rodzaj_wiersza("user", &display_kind, meta.as_ref()).unwrap_or_default();
+    let content = wartosc_z_ref(row.get_ref(0)?)?;
+    let display_kind = wartosc_z_ref(row.get_ref(1)?)?;
+    let display_metadata = wartosc_z_ref(row.get_ref(2)?)?;
+    let tresc = bez_kontekstu_tury(&tresc_wiersza(&content)).to_owned();
+    let meta = czytnik::meta(&display_metadata);
+    let rodzaj = rodzaj_wiersza(true, &display_kind, meta.as_ref()).unwrap_or_default();
     Ok((tresc, rodzaj))
 }
 
@@ -787,17 +586,17 @@ fn wiadomosci_po_conn(conn: &Connection, sesje: &[String], po_id: i64) -> Result
     let mut out: Vec<(String, String)> = Vec::new();
     let mut pozycje: HashSet<(String, i64)> = HashSet::new();
     while let Some(row) = rows.next()? {
-        let session_val = wartosc_sql(row.get_ref(0)?)?;
-        let role_val = wartosc_sql(row.get_ref(1)?)?;
+        let session_val = wartosc_z_ref(row.get_ref(0)?)?;
+        let role_val = wartosc_z_ref(row.get_ref(1)?)?;
         let session_id = tekst_wartosci(Some(&session_val));
         let role = tekst_wartosci(Some(&role_val));
-        let content = wartosc_sql(row.get_ref(2)?)?;
-        let tool_calls = wartosc_sql(row.get_ref(3)?)?;
-        let display_kind = wartosc_sql(row.get_ref(4)?)?;
-        let display_metadata = wartosc_sql(row.get_ref(5)?)?;
-        let display_order = wartosc_sql(row.get_ref(6)?)?;
-        let meta = meta_json(&display_metadata).unwrap_or_default();
-        let rodzaj = rodzaj_wiersza(&role, &display_kind, Some(&meta)).unwrap_or_default();
+        let content = wartosc_z_ref(row.get_ref(2)?)?;
+        let tool_calls = wartosc_z_ref(row.get_ref(3)?)?;
+        let display_kind = wartosc_z_ref(row.get_ref(4)?)?;
+        let display_metadata = wartosc_z_ref(row.get_ref(5)?)?;
+        let display_order = wartosc_z_ref(row.get_ref(6)?)?;
+        let meta = czytnik::meta(&display_metadata).unwrap_or_default();
+        let rodzaj = rodzaj_wiersza(role == "user", &display_kind, Some(&meta)).unwrap_or_default();
         if role == "assistant" && (!rodzaj.is_empty() && rodzaj != "failed_turn" || json_prawda(&tool_calls)) {
             continue;
         }
@@ -807,7 +606,13 @@ fn wiadomosci_po_conn(conn: &Connection, sesje: &[String], po_id: i64) -> Result
         if meta.get("model_only").is_some_and(prawdziwa) {
             continue;
         }
-        let tekst = system::py_strip(&tresc_wiersza(&content, role == "user")).to_owned();
+        let tresc = tresc_wiersza(&content);
+        let tresc = if role == "user" {
+            bez_kontekstu_tury(&tresc)
+        } else {
+            &tresc
+        };
+        let tekst = system::py_strip(tresc).to_owned();
         if tekst.is_empty() {
             continue;
         }
@@ -933,82 +738,6 @@ fn stan_pracy_value(s: &hq_prace::StanPracy) -> Value {
 
 // ------------------------------------------------------------------------------------------- stan aktualizacji
 
-fn int_python(v: &Value) -> Option<i64> {
-    match v {
-        Value::Bool(b) => Some(i64::from(*b)),
-        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f.trunc() as i64)),
-        Value::String(s) => s.trim().parse::<i64>().ok(),
-        _ => None,
-    }
-}
-
-fn praca_z_pliku(jarvo_dir: &Path, now: f64) -> Value {
-    let domyslne = || {
-        let mut m = Map::new();
-        m.insert("aktywne".to_owned(), Value::from(0i64));
-        m.insert("opis".to_owned(), Value::Array(Vec::new()));
-        Value::Object(m)
-    };
-    let plik = jarvo_dir.join("state").join("praca.json");
-    let Ok(tekst) = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) else {
-        return domyslne();
-    };
-    let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
-        return domyslne();
-    };
-    let at = match d.get("at") {
-        Some(v) if prawdziwa(v) => match float_json(v) {
-            Ok(f) => f,
-            Err(_) => return domyslne(),
-        },
-        _ => 0.0,
-    };
-    if (now - at).partial_cmp(&PRACA_STALE_S) != Some(std::cmp::Ordering::Less) {
-        return domyslne();
-    }
-    let aktywne = match d.get("aktywne") {
-        Some(v) if prawdziwa(v) => match int_python(v) {
-            Some(i) => i,
-            None => return domyslne(),
-        },
-        _ => 0,
-    };
-    let opis: Vec<Value> = match d.get("opis") {
-        Some(v) if prawdziwa(v) => match v {
-            Value::Array(a) => a
-                .iter()
-                .take(12)
-                .map(|x| Value::String(tekst_pythona(x).chars().take(120).collect()))
-                .collect(),
-            Value::String(s) => s.chars().take(12).map(|c| Value::String(c.to_string())).collect(),
-            Value::Object(m) => m
-                .keys()
-                .take(12)
-                .map(|k| Value::String(k.chars().take(120).collect()))
-                .collect(),
-            _ => return domyslne(),
-        },
-        _ => Vec::new(),
-    };
-    let mut m = Map::new();
-    m.insert("aktywne".to_owned(), Value::from(aktywne));
-    m.insert("opis".to_owned(), Value::Array(opis));
-    Value::Object(m)
-}
-
-fn po_pracy_meta(db: &Arc<Rozmowy<BazaSqlite>>) -> Value {
-    let Ok(Some(v)) = db.meta(db.polaczenie(), "aktualizacja_po_pracy", None) else {
-        return Value::Null;
-    };
-    if v.is_empty() {
-        return Value::Null;
-    }
-    match parsuj::<f64>(&v) {
-        Some(f) if f.is_finite() => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
-        _ => Value::Null,
-    }
-}
-
 fn zapisz_prosbe(plik: &Path) -> Result<(), BladObs> {
     if let Some(rodzic) = plik.parent() {
         fs::create_dir_all(rodzic).map_err(|e| BladObs::from(Blad::systemu(e, rodzic)))?;
@@ -1021,153 +750,19 @@ fn zapisz_prosbe(plik: &Path) -> Result<(), BladObs> {
 
 // ------------------------------------------------------------------------------------------- podagenci w tle
 
-fn koniec_z_dziennika(plik: &Path) -> String {
-    let Ok(mut f) = File::open(plik) else {
-        return String::new();
-    };
-    let Ok(rozmiar) = f.seek(SeekFrom::End(0)) else {
-        return String::new();
-    };
-    let od = rozmiar.saturating_sub(8192);
-    if f.seek(SeekFrom::Start(od)).is_err() {
-        return String::new();
-    }
-    let mut dane = Vec::new();
-    if f.read_to_end(&mut dane).is_err() {
-        return String::new();
-    }
-    let tekst = String::from_utf8_lossy(&dane);
-    let mut ostatni = String::new();
-    for caps in KONIEC_W_DZIENNIKU.captures_iter(tekst.as_ref()) {
-        if let Some(m) = caps.get(1) {
-            ostatni = m.as_str().to_owned();
-        }
-    }
-    ostatni
-}
-
-#[derive(Debug, Clone)]
-struct ZadanieDelegacji {
-    cel: String,
-    stan: String,
-}
-
-#[derive(Debug, Clone)]
-struct StanDelegacji {
-    id: String,
-    zadania: Vec<ZadanieDelegacji>,
-    gotowe: i64,
-    razem: i64,
-    koniec: bool,
-    przerwana: bool,
-    mtime: f64,
-    katalog: String,
-}
-
-fn stan_delegacji(katalog: &Path, start_bramy: Option<f64>) -> Option<StanDelegacji> {
-    let plik = katalog.join("manifest.json");
-    let tekst = fs::read_to_string(&plik).ok()?;
-    let dane_val: Value = serde_json::from_str(&tekst).ok()?;
-    let Value::Object(dane) = dane_val else {
-        return None;
-    };
-    let mut mtime = mtime_f64_meta(&fs::metadata(&plik).ok()?);
-    let start_bramy = match start_bramy {
-        Some(v) => v,
-        None => rodzic_n(katalog, 6)
-            .map(|p| p.join("gateway.pid"))
-            .and_then(|p| fs::metadata(p).ok())
-            .map(|m| mtime_f64_meta(&m))
-            .unwrap_or(0.0),
-    };
-    let mut zadania: Vec<ZadanieDelegacji> = Vec::new();
-    if let Some(Value::Array(lista)) = dane.get("tasks").filter(|v| prawdziwa(v)) {
-        for (i, t) in lista.iter().enumerate() {
-            let Some(t) = t.as_object() else {
-                continue;
-            };
-            let nr = match t.get("index") {
-                Some(v) => {
-                    let s = tekst_pythona(v);
-                    if !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) {
-                        s.parse::<i64>().unwrap_or(i as i64)
-                    } else {
-                        i as i64
-                    }
-                }
-                None => i as i64,
-            };
-            let mut stan = match t.get("status") {
-                Some(v) if prawdziwa(v) => tekst_pythona(v),
-                _ => String::new(),
-            };
-            let dziennik = katalog.join(format!("task-{nr}.log"));
-            if let Ok(meta) = fs::metadata(&dziennik) {
-                let tm = mtime_f64_meta(&meta);
-                if tm > mtime {
-                    mtime = tm;
-                }
-            }
-            if !koncowy_stan(&stan) {
-                let z_dziennika = koniec_z_dziennika(&dziennik);
-                if !z_dziennika.is_empty() {
-                    stan = z_dziennika;
-                }
-            }
-            let cel = match t.get("goal") {
-                Some(v) if prawdziwa(v) => tekst_pythona(v),
-                _ => String::new(),
-            };
-            zadania.push(ZadanieDelegacji {
-                cel: cel.chars().take(300).collect(),
-                stan,
-            });
-        }
-    }
-    if zadania.is_empty() {
-        return None;
-    }
-    let mut przerwana = false;
-    if start_bramy > mtime && zadania.iter().any(|z| !koncowy_stan(&z.stan)) {
-        przerwana = true;
-        for z in &mut zadania {
-            if !koncowy_stan(&z.stan) {
-                z.stan = "interrupted".to_owned();
-            }
-        }
-    }
-    przerwana = przerwana || zadania.iter().any(|z| z.stan == "interrupted");
-    let gotowe = zadania.iter().filter(|z| koncowy_stan(&z.stan)).count() as i64;
-    let razem = zadania.len() as i64;
-    let id = match dane.get("delegation_id") {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => nazwa_path(katalog),
-    };
-    Some(StanDelegacji {
-        id,
-        zadania,
-        gotowe,
-        razem,
-        koniec: gotowe == razem,
-        przerwana,
-        mtime,
-        katalog: tekst_sciezki(katalog),
-    })
-}
-
-fn tekst_budzenia_podagentow(d: &StanDelegacji) -> String {
+fn tekst_budzenia_podagentow(d: &Delegacja, katalog: &Path) -> String {
     let mut linie = vec![format!(
         "[podagenci] Delegacja {}: {} z {} skończonych.",
         d.id, d.gotowe, d.razem
     )];
-    for z in &d.zadania {
+    for z in &d.podagenci {
         let cel: String = z.cel.chars().take(140).collect();
         linie.push(format!("- {cel} ({})", z.stan));
     }
     linie.push(String::new());
     linie.push(format!(
         "Wyniki i dzienniki podagentów: {}/ (task-<n>.log, ostatnie linie to podsumowanie).",
-        d.katalog
+        tekst_sciezki(katalog)
     ));
     if d.przerwana {
         linie.push(
@@ -1330,80 +925,8 @@ impl Obserwator {
         zablokuj(&self.wewn.stan)
     }
 
-    fn stan_aktualizacji(&self, db: &Arc<Rozmowy<BazaSqlite>>) -> Result<Value, BladObs> {
-        let update_file = self.wewn.jarvo_dir.join("state").join("update.json");
-        let request_file = self.wewn.jarvo_dir.join("state").join("update-request");
-        let mut stan = match przenosne::czytaj_tekst(&update_file, Kodowanie::Utf8, 1) {
-            Ok(tekst) => match serde_json::from_str::<Value>(&tekst) {
-                Ok(Value::Object(mapa)) => mapa,
-                Ok(_) => return Err(BladObs::new("AttributeError")),
-                Err(_) => domyslny_stan_aktualizacji(),
-            },
-            Err(_) => domyslny_stan_aktualizacji(),
-        };
-        let now = hq_prace::teraz_epoch();
-        let mut last: Option<f64> = None;
-        for k in ["checked_at", "started_at", "finished_at", "beat"] {
-            let val = match stan.get(k) {
-                None | Some(Value::Null) => 0.0,
-                Some(Value::Bool(b)) => {
-                    if *b {
-                        1.0
-                    } else {
-                        0.0
-                    }
-                }
-                Some(Value::Number(n)) => n.as_f64().ok_or_else(|| BladObs::new("TypeError"))?,
-                Some(Value::String(s)) if s.is_empty() => 0.0,
-                Some(Value::Array(a)) if a.is_empty() => 0.0,
-                Some(Value::Object(m)) if m.is_empty() => 0.0,
-                Some(_) => return Err(BladObs::new("TypeError")),
-            };
-            last = Some(match last {
-                None => val,
-                Some(cur) => {
-                    if val > cur {
-                        val
-                    } else {
-                        cur
-                    }
-                }
-            });
-        }
-        let last = last.unwrap_or(0.0);
-        if last.is_nan() {
-            return Err(BladObs::new("ValueError"));
-        }
-        if last.is_infinite() {
-            return Err(BladObs::new("OverflowError"));
-        }
-        let online = now - last < UPDATER_STALE_S;
-        let pending = request_file.exists();
-        let silent_for = if last != 0.0 {
-            Value::from((now - last) as i64)
-        } else {
-            Value::Null
-        };
-        stan.insert("online".to_owned(), Value::Bool(online));
-        stan.insert("pending".to_owned(), Value::Bool(pending));
-        stan.insert("silent_for".to_owned(), silent_for);
-        if !online && (stan.get("state").and_then(Value::as_str) == Some("updating") || pending) {
-            stan.insert("state".to_owned(), Value::String("stalled".to_owned()));
-        }
-        stan.insert("natywnie".to_owned(), Value::Bool(true));
-        if !online {
-            let mut rada = Map::new();
-            rada.insert("komunikat".to_owned(), Value::String(RADA_POMOCNIKA_PL.to_owned()));
-            rada.insert("komunikat_en".to_owned(), Value::String(RADA_POMOCNIKA_EN.to_owned()));
-            rada.insert(
-                "polecenie".to_owned(),
-                Value::String(RADA_POMOCNIKA_POLECENIE.to_owned()),
-            );
-            stan.insert("rada".to_owned(), Value::Object(rada));
-        }
-        stan.insert("praca".to_owned(), praca_z_pliku(&self.wewn.jarvo_dir, now));
-        stan.insert("po_pracy".to_owned(), po_pracy_meta(db));
-        Ok(Value::Object(stan))
+    fn stan_aktualizacji(&self, db: &Rozmowy<BazaSqlite>) -> Result<Value, BladObs> {
+        stan_aktualizacji(&self.wewn.jarvo_dir, po_pracy_z_bazy(db), true).map_err(|()| BladObs::new("TypeError"))
     }
 
     // ------------------------------------------------------------------------------------------- pętla
@@ -2307,7 +1830,7 @@ impl Obserwator {
                     .join("delegation")
                     .join("live")
                     .join(did.as_str());
-                let Some(d) = stan_delegacji(&katalog, None) else {
+                let Some(d) = delegacja(&katalog) else {
                     continue;
                 };
                 if !d.koniec {
@@ -2336,7 +1859,7 @@ impl Obserwator {
                 } else {
                     format!("Podagenci skończyli: {} z {}", d.gotowe, d.razem)
                 };
-                let prosba = tekst_budzenia_podagentow(&d);
+                let prosba = tekst_budzenia_podagentow(&d, &katalog);
                 let lancuch_id = p
                     .get("lancuch_id")
                     .filter(|v| prawdziwa(v))

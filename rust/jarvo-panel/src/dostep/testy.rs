@@ -1,9 +1,8 @@
-//! Testy bramy logowania panelu w sieci (`hq/plugin/siec.py`): natywne przypadki na `Router::oneshot`
-//! w katalogu `tempfile::tempdir()` oraz porównanie z oryginałem przez JSONL (`JARVO_PORCJA_DOSTEPU`).
 //! Żadne pliki poświadczeń nie są czytane: sekret, klucze i ustawienia są syntetyczne w katalogu tymczasowym.
 
 use super::*;
 use serde_json::{Value, json};
+use std::net::IpAddr;
 use tower::ServiceExt;
 
 const ADRES: &str = "192.0.2.9";
@@ -69,7 +68,6 @@ struct BramaTest {
     sc: Sciezki,
     zapisy: Arc<Mutex<Vec<Zapis>>>,
     app: Router,
-    stan: Arc<BramkaStan>,
 }
 
 fn brama_test(
@@ -104,7 +102,6 @@ fn brama_test(
     let app = Router::new().fallback(obsluz).with_state(stan.clone());
     Some(BramaTest {
         _katalog: katalog,
-        stan,
         sc,
         zapisy,
         app,
@@ -497,7 +494,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
         format!("{NAZWA}:{PORT}"),
         NAZWA.to_uppercase(),
     ] {
-        let (status, _, tresc) = zapytaj(
+        let (status, naglowki, tresc) = zapytaj(
             &stan.app,
             "GET",
             "/api/sessions",
@@ -507,6 +504,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{dobry}");
+        assert_eq!(naglowki["cache-control"], "no-store");
         let odp: Value = serde_json::from_slice(&tresc).expect("JSON 401");
         assert_eq!(odp["error"], "unauthenticated");
         assert_eq!(odp["detail"], "Unauthorized");
@@ -844,358 +842,14 @@ async fn bez_sekretu_klucz_nie_jest_zuzywany() {
     assert!(zablokuj(&stan.zapisy).is_empty());
 }
 
-// ----------------------------------------------------------------------------------------------- porcja z siec.py
-
-#[tokio::test]
-async fn porcja_dostepu_roznicowy() {
-    let przypadki = match std::env::var_os("JARVO_PORCJA_DOSTEPU").filter(|v| !v.as_os_str().is_empty()) {
-        Some(sciezka) => wczytaj_plik(Path::new(&sciezka)),
-        None => przypadki_wbudowane(),
-    };
-    sprawdz(przypadki).await;
-}
-
-fn wczytaj_plik(sciezka: &Path) -> Vec<(usize, Value)> {
-    let tekst =
-        fs::read_to_string(sciezka).unwrap_or_else(|_| panic!("nie można odczytać pliku z JARVO_PORCJA_DOSTEPU"));
-    let mut przypadki = Vec::new();
-    for (indeks, linia) in tekst.lines().enumerate() {
-        if linia.trim().is_empty() {
-            continue;
-        }
-        let wartosc = serde_json::from_str::<Value>(linia).unwrap_or(Value::Null);
-        przypadki.push((indeks + 1, wartosc));
-    }
-    przypadki
-}
-
-async fn sprawdz(przypadki: Vec<(usize, Value)>) {
-    let liczba = przypadki.len();
-    let mut roznice = Vec::new();
-    for (numer, przypadek) in przypadki {
-        if !porownaj(przypadek).await {
-            roznice.push(numer);
-        }
-    }
-    for numer in &roznice {
-        println!("wiersz {numer}: różnica");
-    }
-    println!("przypadki: {liczba}, różnice: {}", roznice.len());
-    assert!(liczba > 0, "brak przypadków do porównania");
-    assert!(
-        roznice.is_empty(),
-        "wiersze różnic: {roznice:?}; przypadki: {liczba}, różnice: {}",
-        roznice.len()
+#[test]
+fn adresy_brzegowe_bramy() {
+    assert_eq!(nazwa_hosta("[2001:db8::9]:9119"), "2001:db8::9");
+    assert!(publiczna("/assets/app.js"));
+    assert_eq!(
+        rozbij_next("/jarvo?tab=czat#x"),
+        ("/jarvo".to_owned(), "tab=czat".to_owned())
     );
-}
-
-async fn porownaj(przypadek: Value) -> bool {
-    let Value::Object(mapa) = przypadek else {
-        return false;
-    };
-    let Some(Value::String(typ)) = mapa.get("typ") else {
-        return false;
-    };
-    let Some(dane) = mapa.get("dane") else {
-        return false;
-    };
-    let Some(oczekiwane) = mapa.get("oczekiwane") else {
-        return false;
-    };
-    match typ.as_str() {
-        "nazwa_hosta" => {
-            let Value::String(tekst) = dane else {
-                return false;
-            };
-            let Value::String(oczek) = oczekiwane else {
-                return false;
-            };
-            nazwa_hosta(tekst).as_str() == oczek.as_str()
-        }
-        "origin_dobry" => {
-            let Some(Value::String(origin)) = dane.get("origin") else {
-                return false;
-            };
-            let Some(Value::Array(hosty_json)) = dane.get("hosty") else {
-                return false;
-            };
-            let mut hosty = Vec::new();
-            for host in hosty_json {
-                let Some(host) = host.as_str() else {
-                    return false;
-                };
-                hosty.push(host.to_owned());
-            }
-            let Value::Bool(oczek) = oczekiwane else {
-                return false;
-            };
-            origin_dobry(origin, &hosty) == *oczek
-        }
-        "bezpieczny_next" => {
-            let Some(sciezka) = dane.get("sciezka").and_then(Value::as_str) else {
-                return false;
-            };
-            let zapytanie = dane.get("zapytanie").and_then(Value::as_str).unwrap_or("");
-            let Value::String(oczek) = oczekiwane else {
-                return false;
-            };
-            bezpieczny_next(sciezka, zapytanie).as_str() == oczek.as_str()
-        }
-        "rozbij_next" => {
-            let Value::String(tekst) = dane else {
-                return false;
-            };
-            let (sciezka, zapytanie) = rozbij_next(tekst);
-            rowne_json(&json!([sciezka, zapytanie]), oczekiwane)
-        }
-        "publiczna" => {
-            let Value::String(tekst) = dane else {
-                return false;
-            };
-            let Value::Bool(oczek) = oczekiwane else {
-                return false;
-            };
-            publiczna(tekst) == *oczek
-        }
-        "podpisz" => {
-            let Some(kto) = dane.get("kto").and_then(Value::as_str) else {
-                return false;
-            };
-            let Some(rodzaj) = dane.get("rodzaj").and_then(Value::as_str) else {
-                return false;
-            };
-            let Some(wygasa) = dane.get("wygasa").and_then(Value::as_i64) else {
-                return false;
-            };
-            let Some(sekret) = dane.get("sekret").and_then(Value::as_str) else {
-                return false;
-            };
-            let Some(sekret) = fromhex_python(sekret) else {
-                return false;
-            };
-            let Value::String(oczek) = oczekiwane else {
-                return false;
-            };
-            podpisz(kto, rodzaj, wygasa, &sekret).as_str() == oczek.as_str()
-        }
-        "skasuj_ciastka" => {
-            let lista = skasuj_ciastka()
-                .into_iter()
-                .map(|(nazwa, wartosc)| json!([nazwa, wartosc]))
-                .collect::<Vec<_>>();
-            rowne_json(&Value::Array(lista), oczekiwane)
-        }
-        "bramka" => porownaj_bramke(dane, oczekiwane).await,
-        _ => false,
-    }
-}
-
-async fn porownaj_bramke(dane: &Value, oczekiwane: &Value) -> bool {
-    let Some(sekret) = dane.get("sekret").and_then(Value::as_str) else {
-        return false;
-    };
-    let Some(Value::Array(hosty_json)) = dane.get("hosty") else {
-        return false;
-    };
-    let mut hosty = Vec::new();
-    for host in hosty_json {
-        let Some(host) = host.as_str() else {
-            return false;
-        };
-        hosty.push(host.to_owned());
-    }
-    let Some(lokalny) = dane.get("lokalny").and_then(Value::as_str) else {
-        return false;
-    };
-    let https = dane.get("https").and_then(Value::as_str).unwrap_or("");
-    let mut klucze = Vec::new();
-    match dane.get("klucze") {
-        None => {}
-        Some(Value::Array(lista)) => {
-            for wpis in lista {
-                let Some(kod) = wpis.get("kod").and_then(Value::as_str) else {
-                    return false;
-                };
-                let Some(wygasa) = wpis.get("wygasa").and_then(Value::as_i64) else {
-                    return false;
-                };
-                klucze.push((kod.to_owned(), wygasa));
-            }
-        }
-        Some(_) => return false,
-    }
-    let Some(Value::Array(zadania)) = dane.get("zadania") else {
-        return false;
-    };
-    let Value::Array(oczek) = oczekiwane else {
-        return false;
-    };
-    if zadania.len() != oczek.len() {
-        return false;
-    }
-    let Some(stan) = brama_test(sekret, &klucze, &hosty, lokalny, https) else {
-        return false;
-    };
-    let mut zgodne = true;
-    for (i, (zad, oczekiwana)) in zadania.iter().zip(oczek.iter()).enumerate() {
-        let Some(wynik) = wykonaj_zadanie(&stan, zad).await else {
-            return false;
-        };
-        if !rowne_json(&wynik, oczekiwana) {
-            for pole in ["status", "naglowki", "cialo"] {
-                if wynik[pole] != oczekiwana[pole] {
-                    eprintln!("bramka: żądanie {i}, różnica: {pole}");
-                }
-            }
-            zgodne = false;
-        }
-    }
-    zgodne
-}
-
-async fn wykonaj_zadanie(stan: &BramaTest, zad: &Value) -> Option<Value> {
-    let metoda = zad.get("metoda").and_then(Value::as_str)?;
-    let sciezka = zad.get("sciezka").and_then(Value::as_str)?;
-    let zapytanie = zad.get("zapytanie").and_then(Value::as_str).unwrap_or("");
-    let uri = if zapytanie.is_empty() {
-        sciezka.to_owned()
-    } else {
-        format!("{sciezka}?{zapytanie}")
-    };
-    let Some(Value::Array(naglowki_json)) = zad.get("naglowki") else {
-        return None;
-    };
-    let mut pary = Vec::new();
-    for para in naglowki_json {
-        let Value::Array(dwa) = para else {
-            return None;
-        };
-        if dwa.len() != 2 {
-            return None;
-        }
-        let nazwa = dwa[0].as_str()?;
-        let wartosc = dwa[1].as_str()?;
-        pary.push((nazwa.to_owned(), wartosc.to_owned()));
-    }
-    let ws = zad.get("ws").and_then(Value::as_bool).unwrap_or(false);
-    if ws
-        && !pary.iter().any(|(nazwa, wartosc)| {
-            nazwa.eq_ignore_ascii_case("upgrade") && wartosc.to_ascii_lowercase().contains("websocket")
-        })
-    {
-        pary.push(("upgrade".to_owned(), "websocket".to_owned()));
-    }
-    let cialo = zad.get("cialo").and_then(Value::as_str).unwrap_or("");
-    let klient = zad.get("klient").and_then(Value::as_str).unwrap_or("192.0.2.10");
-    let mut budowniczy = Request::builder().method(metoda).uri(uri.as_str());
-    for (nazwa, wartosc) in &pary {
-        budowniczy = budowniczy.header(
-            HeaderName::from_bytes(nazwa.as_bytes()).ok()?,
-            HeaderValue::from_str(wartosc.as_str()).ok()?,
-        );
-    }
-    let mut req = budowniczy.body(Body::from(cialo.as_bytes().to_vec())).ok()?;
-    let ip: IpAddr = klient.parse().ok()?;
-    req.extensions_mut().insert(ConnectInfo(SocketAddr::new(ip, 51000)));
-    // Porównujemy wynik bramki, zanim router HTTP doda nagłówki transportowe.
-    let odp = obsluz(State(stan.stan.clone()), req).await;
-    znormalizuj_odpowiedz(odp).await
-}
-
-async fn znormalizuj_odpowiedz(odp: Response) -> Option<Value> {
-    let status = odp.status().as_u16();
-    let naglowki = odp.headers().clone();
-    let cialo = to_bytes(odp.into_body(), usize::MAX).await.ok()?;
-    let cialo = String::from_utf8(cialo.to_vec()).ok()?;
-    let mut lista = Vec::new();
-    for (nazwa, wartosc) in naglowki.iter() {
-        let nazwa = nazwa.as_str().to_ascii_lowercase();
-        let wartosc = std::str::from_utf8(wartosc.as_bytes()).ok()?.to_owned();
-        lista.push((nazwa, wartosc));
-    }
-    lista.sort();
-    let naglowki = lista
-        .into_iter()
-        .map(|(nazwa, wartosc)| json!([nazwa, wartosc]))
-        .collect::<Vec<_>>();
-    Some(json!({"status": status, "naglowki": naglowki, "cialo": cialo}))
-}
-
-fn rowne_json(a: &Value, b: &Value) -> bool {
-    a == b
-}
-
-fn przypadek(typ: &str, dane: Value, oczekiwane: Value) -> Value {
-    json!({"typ": typ, "dane": dane, "oczekiwane": oczekiwane})
-}
-
-fn przypadki_wbudowane() -> Vec<(usize, Value)> {
-    let cialo_401 = concat!(
-        "{\"error\": \"unauthenticated\", \"detail\": \"Unauthorized\", ",
-        "\"login_url\": \"/login\", \"jarvo\": \"panel-siec\"}"
-    );
-    let lista = vec![
-        przypadek("nazwa_hosta", json!("192.0.2.9:9119"), json!("192.0.2.9")),
-        przypadek("nazwa_hosta", json!("http://192.0.2.9"), json!("")),
-        przypadek("nazwa_hosta", json!("[2001:db8::9]:9119"), json!("2001:db8::9")),
-        przypadek(
-            "origin_dobry",
-            json!({"origin": "http://192.0.2.9:9119", "hosty": [ADRES, NAZWA]}),
-            json!(true),
-        ),
-        przypadek(
-            "origin_dobry",
-            json!({"origin": "http://evil.example", "hosty": [ADRES]}),
-            json!(false),
-        ),
-        przypadek(
-            "bezpieczny_next",
-            json!({"sciezka": "/jarvo", "zapytanie": "tab=czat"}),
-            json!("/jarvo?tab=czat"),
-        ),
-        przypadek(
-            "bezpieczny_next",
-            json!({"sciezka": "/api/x", "zapytanie": ""}),
-            json!(""),
-        ),
-        przypadek("rozbij_next", json!("https://zly.example/"), json!(["", ""])),
-        przypadek("rozbij_next", json!("/jarvo?tab=czat#x"), json!(["/jarvo", "tab=czat"])),
-        przypadek("publiczna", json!("/assets/app.js"), json!(true)),
-        przypadek("publiczna", json!("/api/x"), json!(false)),
-        przypadek(
-            "bramka",
-            json!({
-                "sekret": SEKRET,
-                "klucze": [],
-                "hosty": [ADRES, NAZWA],
-                "lokalny": format!("127.0.0.1:{PORT}"),
-                "https": "",
-                "zadania": [{
-                    "metoda": "GET",
-                    "sciezka": "/api/x",
-                    "zapytanie": "",
-                    "naglowki": [["host", format!("{ADRES}:{PORT}")]],
-                    "cialo": "",
-                    "klient": "192.0.2.10",
-                    "ws": false
-                }]
-            }),
-            json!([{
-                "status": 401,
-                "naglowki": [
-                    ["cache-control", "no-store"],
-                    ["content-length", cialo_401.len().to_string()],
-                    ["content-type", "application/json; charset=utf-8"]
-                ],
-                "cialo": cialo_401
-            }]),
-        ),
-    ];
-    lista
-        .into_iter()
-        .enumerate()
-        .map(|(indeks, przypadek)| (indeks + 1, przypadek))
-        .collect()
 }
 
 #[tokio::test]

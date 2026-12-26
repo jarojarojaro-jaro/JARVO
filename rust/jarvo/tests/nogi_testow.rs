@@ -62,7 +62,7 @@ fn push_samych_opisow_nie_uruchamia_budowy() {
 fn zmiana_pliku_czytanego_przez_testy_uruchamia_testy_cargo() {
     let czytane = [
         "rust/jarvo/src/main.rs",
-        // manifest i profile: porownanie.rs, manifest.rs, venvy.rs, yaml.rs, aplikacja/testy.rs, main_wiedzy.rs
+        // manifest i profile: manifest.rs, venvy.rs, yaml.rs, aplikacja/testy.rs, main_wiedzy.rs
         "vendor/natywne.yaml",
         "profiles/jarvo-web/config.yaml",
         "profiles/jarvo/skills/fleet/onboarding-interview/references/USER.template.md",

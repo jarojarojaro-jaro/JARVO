@@ -1,20 +1,18 @@
 //! Komendy po `/` w panelu Jarvo (`hq/plugin/komendy.py`): `GET /komendy`, `POST /komendy`,
 //! `GET /rozmowy/{wid}/licznik`, `GET /rozmowy/{wid}/opcje` i `GET /opcje`, bez prefiksu wtyczki.
 //! Rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu; tu jest odczyt tylko z panelu
-//! (`crate::odmowa_odczytu`) i stan silnika z nagłówka `x-jarvo-silnik`. Stan rozmów jest w bazie
+//! (`crate::odmowa_odczytu`). Stan rozmów jest w bazie
 //! `hq_rozmowy`, sesje omp w `hq_omp_sesje`, a rzeczy blokujące (SQLite, `state.db`, `omp`, pliki)
 //! idą w `spawn_blocking`. Wywołania Hermesa w procesie panelu idą przez `crate::hermes::wywolaj`
 //! (pomocnik w Pythonie), a okno modelu z lokalnego `config.yaml` profilu i cache; pomocnik `model_info`
 //! zasila cache przy starcie i zmianie/wyborze modelu, nigdy w gorącej ścieżce licznika. Tryb rozmowy,
 //! dostawcy lokalni i sekcja „Na tym komputerze” korzystają z uchwytu `crate::lokalne::Lokalne`.
 
-use crate::aplikacja::{
-    CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file, parametr, pary_zapytania,
-};
-use crate::lokalne::{PROFIL_LEKKI, czy_niefinit};
-use crate::zapisy::{
-    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, SILNIK_EN, SILNIK_PL, W_KOSZU_EN, W_KOSZU_PL, parsuj_json, segment_sciezki,
-};
+use crate::aplikacja::{CIALO_MAKS, fleet_file, parametr, pary_zapytania};
+use crate::cialo;
+use crate::czytnik;
+use crate::lokalne::PROFIL_LEKKI;
+use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, W_KOSZU_EN, W_KOSZU_PL, segment_sciezki};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -25,13 +23,13 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps as json_dumps, parsuj as parsuj_fund, prawdziwa, tekst_pythona, zaokraglij};
+use jarvo_fundament::json::{dumps as json_dumps, prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
@@ -321,22 +319,6 @@ fn blad_pole(pole: &str) -> Response {
     crate::odpowiedz_json(422, &Value::Object(m))
 }
 
-fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
-    naglowki.get(nazwa).map(|wartosc| match wartosc.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
-    })
-}
-
-fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
-    let stan = naglowek_str(naglowki, "x-jarvo-silnik").unwrap_or_default();
-    if system::py_strip(&stan) == "0" {
-        Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN))
-    } else {
-        None
-    }
-}
-
 fn prawda(v: Option<&Value>) -> bool {
     v.is_some_and(prawdziwa)
 }
@@ -451,56 +433,6 @@ fn waliduj_bool(v: &Value) -> Option<bool> {
             _ => None,
         },
         _ => None,
-    }
-}
-
-fn poprawny_int(s: &str) -> bool {
-    let s = system::py_strip(s);
-    let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
-        znaki.next();
-    }
-    let mut ostatnia_cyfra = false;
-    let mut jakakolwiek = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !ostatnia_cyfra
-                || znaki
-                    .peek()
-                    .copied()
-                    .and_then(jarvo_fundament::json::wartosc_cyfry)
-                    .is_none()
-            {
-                return false;
-            }
-            ostatnia_cyfra = false;
-        } else if jarvo_fundament::json::wartosc_cyfry(c).is_some() {
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-        } else {
-            return false;
-        }
-    }
-    jakakolwiek && ostatnia_cyfra
-}
-
-fn dlugosc_ciala(naglowek: Option<&str>) -> i64 {
-    let Some(s) = naglowek else {
-        return 0;
-    };
-    if s.is_empty() {
-        return 0;
-    }
-    match parsuj_fund::<i128>(s) {
-        Some(n) => n.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
-        None if poprawny_int(s) => {
-            if system::py_strip(s).starts_with('-') {
-                i64::MIN
-            } else {
-                i64::MAX
-            }
-        }
-        None => 0,
     }
 }
 
@@ -1671,56 +1603,11 @@ struct Zuzycie {
     znaki: i64,
 }
 
-fn znani_agenci(home: &Path) -> HashSet<String> {
-    let fleet = home
-        .join("plugins")
-        .join("jarvo-hq")
-        .join("dashboard")
-        .join("fleet.json");
-    let jarvo_dir = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
-    let agenci_json = jarvo_dir.join("state").join("agenci.json");
-    let mut agenci = Agenci::nowy(fleet, agenci_json);
-    let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
-    let mut znani = HashSet::new();
-    if let Ok(lista) = agenci.nazwy(tryb) {
-        for v in lista {
-            if let Value::String(s) = v {
-                znani.insert(s);
-            }
-        }
-    }
-    if znani.contains("jarvo") {
-        znani.insert(PROFIL_LEKKI.to_owned());
-    }
-    znani
-}
-
-fn rozwiaz_sciezke(p: &Path) -> PathBuf {
-    if let Ok(c) = std::fs::canonicalize(p) {
-        return c;
-    }
-    if let Some(parent) = p.parent()
-        && let Ok(par) = std::fs::canonicalize(parent)
-        && let Some(nazwa) = p.file_name()
-    {
-        return par.join(nazwa);
-    }
-    p.to_path_buf()
-}
-
 fn state_db_path(home: &Path, profil: &str) -> Option<PathBuf> {
-    let znani = znani_agenci(home);
-    if !hq_agenci::profil_pasuje(profil) || !znani.contains(profil) {
+    if !czytnik::znani_agenci(home).ok()?.contains(profil) {
         return None;
     }
-    let root = home.join("profiles");
-    let root_r = rozwiaz_sciezke(&root);
-    let plik = root.join(profil).join("state.db");
-    let sciezka = rozwiaz_sciezke(&plik);
-    if sciezka == root_r || !sciezka.starts_with(&root_r) {
-        return None;
-    }
-    Some(sciezka)
+    czytnik::plik_state_db(home, profil)
 }
 
 fn odcisk_bazy(sciezka: &Path) -> Vec<String> {
@@ -5700,7 +5587,7 @@ struct KomendaBody {
 }
 
 fn waliduj_komende(v: &Value) -> Result<KomendaBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -5747,26 +5634,8 @@ fn waliduj_komende(v: &Value) -> Result<KomendaBody, String> {
 }
 
 async fn czytaj_komende(naglowki: &HeaderMap, cialo: Body) -> Result<KomendaBody, Response> {
-    let typ = naglowek_str(naglowki, "content-type").unwrap_or_default();
-    let typ = typ.split(';').next().unwrap_or("");
-    if system::py_strip(typ).to_lowercase() != "application/json" {
-        return Err(crate::blad(415, "zly_typ", ZLY_TYP_PL, ZLY_TYP_EN));
-    }
-    let dlugosc = naglowek_str(naglowki, "content-length");
-    if dlugosc_ciala(dlugosc.as_deref()) > CIALO_MAKS as i64 {
-        return Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN));
-    }
-    let bajty = match to_bytes(cialo, CIALO_MAKS).await {
-        Ok(b) => b,
-        Err(_) => return Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN)),
-    };
-    let wartosc: Value = if bajty.is_empty() {
-        Value::Object(Map::new())
-    } else {
-        match parsuj_json(&bajty) {
-            Some(v) => v,
-            None => return Err(blad_pole("")),
-        }
+    let Some(wartosc) = cialo::json(naglowki, cialo, CIALO_MAKS).await? else {
+        return Err(blad_pole(""));
     };
     waliduj_komende(&wartosc).map_err(|pole| blad_pole(&pole))
 }
@@ -5941,9 +5810,6 @@ async fn lista_komend(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = crate::odmowa_odczytu(request.headers()) {
         return r;
     }
-    if let Some(r) = sprawdz_silnik(request.headers()) {
-        return r;
-    }
     let pary = pary_zapytania(request.uri().query());
     let watek = parametr(&pary, "watek").unwrap_or("").to_owned();
     let agent = parametr(&pary, "agent").unwrap_or("").to_owned();
@@ -5974,9 +5840,6 @@ async fn licznik_route(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = crate::odmowa_odczytu(request.headers()) {
         return r;
     }
-    if let Some(r) = sprawdz_silnik(request.headers()) {
-        return r;
-    }
     let (k, _) = match kontekst(&stan, Some(wid.as_str()), None, String::new()).await {
         Ok(v) => v,
         Err(r) => return r,
@@ -5995,9 +5858,6 @@ async fn opcje_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = crate::odmowa_odczytu(request.headers()) {
         return r;
     }
-    if let Some(r) = sprawdz_silnik(request.headers()) {
-        return r;
-    }
     let (k, _) = match kontekst(&stan, Some(wid.as_str()), None, String::new()).await {
         Ok(v) => v,
         Err(r) => return r,
@@ -6014,9 +5874,6 @@ async fn opcje_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
 
 async fn opcje_startu(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = crate::odmowa_odczytu(request.headers()) {
-        return r;
-    }
-    if let Some(r) = sprawdz_silnik(request.headers()) {
         return r;
     }
     let pary = pary_zapytania(request.uri().query());
@@ -6065,9 +5922,6 @@ async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
             "This is not a command (a command starts with “/”).",
         );
     };
-    if let Some(r) = sprawdz_silnik(&naglowki) {
-        return r;
-    }
     let watek_val = body.watek.as_deref().filter(|w| !w.is_empty());
     if let Some(w) = watek_val
         && WATEK_RE.is_match(w)
@@ -6240,7 +6094,7 @@ mod testy {
             .await
             .expect("komenda czeka bez końca")
             .unwrap();
-        String::from_utf8(to_bytes(odp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
+        String::from_utf8(axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
     }
 
     #[tokio::test]

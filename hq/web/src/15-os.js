@@ -608,7 +608,7 @@ const Os = (() => {
     return { zdanie: (/^.*?[.!?](?=\s|$)|^.*/.exec(t) || [""])[0], tekst: t };
   }
   const ZNACZNIK_ODDAJ = "[[oddaj]]";
-  // prośba agenta o zgodę na płatność (rust/jarvo-komputer/src/zgoda.rs PROSBA_PLATNOSCI): [[zgoda-platnosc: kwota | domena]]
+  // prośba agenta o zgodę na płatność (rust/jarvo-fundament/src/zgody_platnosci.rs PROSBA): [[zgoda-platnosc: kwota | domena]]
   const PROSBA_PLATNOSCI = /\[\[zgoda-platnosc:\s*([^|\]\n]{1,120}?)\s*\|\s*([^|\]\s]{4,253})\s*\]\]/;
   const DOMENA = /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
   function prosbaPlatnosci(tekst) {

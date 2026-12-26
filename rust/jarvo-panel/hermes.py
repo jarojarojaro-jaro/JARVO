@@ -1,4 +1,4 @@
-"""Prywatne wywołania API Hermesa. Jedno żądanie z procesu panelu na stdin (albo pętla z `--serwer`), bez serwera HTTP."""
+"""Prywatne wywołania API Hermesa dla panelu: jedno żądanie i jedna odpowiedź w każdym wierszu, bez serwera HTTP."""
 import contextlib
 import json
 import os
@@ -118,7 +118,7 @@ def usun_karty_sesji(sesje):
 
 
 # operacje czytające sekrety poza własnym zakresem profilu
-Z_SEKRETAMI = {'mozg_narzedzia', 'mozg_sprawdz_cli', 'mozg_status', 'status', 'dostawca', 'plan', 'model_info'}
+Z_SEKRETAMI = {'mozg_narzedzia', 'mozg_sprawdz_cli', 'status', 'dostawca', 'plan', 'model_info'}
 
 
 def zakres(operacja, dane):
@@ -147,7 +147,7 @@ def wywolaj(operacja, dane):
         for p in list_providers():
             nazwy.update(getattr(p, 'env_vars', ()) or ())
         return {'nazwy': sorted(nazwy - blokada), 'zablokowane': sorted(wykluczone)}
-    if operacja in ('status', 'mozg_status', 'dostawca'):
+    if operacja in ('status', 'dostawca'):
         from hermes_cli import auth
         wpis = auth._registry_lookup(dostawca)
         typ = getattr(wpis, 'auth_type', '') or ''
@@ -247,12 +247,9 @@ def _obsluz(tekst):
 
 
 def main():
-    if '--serwer' in sys.argv[1:]:
-        for linia in sys.stdin:
-            if linia.strip():
-                print(_obsluz(linia), flush=True)
-        return
-    print(_obsluz(sys.stdin.read()))
+    for linia in sys.stdin:
+        if linia.strip():
+            print(_obsluz(linia), flush=True)
 
 
 if __name__ == '__main__':

@@ -16,6 +16,19 @@ pub fn hex(bajty: &[u8]) -> String {
     wynik
 }
 
+/// Bajty z zapisu szesnastkowego; białe znaki ASCII nie liczą się.
+pub fn z_hex(tekst: &str) -> Option<Vec<u8>> {
+    let cyfry: Vec<u8> = tekst
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'))
+        .map(|c| c.to_digit(16).map(|d| d as u8))
+        .collect::<Option<_>>()?;
+    let (pary, reszta) = cyfry.as_chunks::<2>();
+    reszta
+        .is_empty()
+        .then(|| pary.iter().map(|[a, b]| (a << 4) | b).collect())
+}
+
 pub fn sha256_hex(dane: &[u8]) -> String {
     hex(&Sha256::digest(dane))
 }

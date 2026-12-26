@@ -1,7 +1,6 @@
 //! Lokalne wejście panelu Jarva (`127.0.0.1:port`): strażnik Host/Origin i sesji Hermesa
 //! (`web_server.py` + lokalny token z `siec.py`), trasy `hq` bez zmian, a strony, API i WS
-//! Hermesa przekazywane na prywatny `127.0.0.1:hermes_port`. W próbach nieprzeniesione trasy
-//! pluginów Jarva (`jarvo-hq`, `jarvo-wiedza`) idą do Hermesa i są liczone (`przekazane`).
+//! Hermesa przekazywane na prywatny `127.0.0.1:hermes_port`; tras pluginów Jarva Hermes nie dostaje (404).
 //! Ochrona sesji i normalizacja `HEAD`/404/405 działają przed dispatch całego routera; normalizacja
 //! dotyczy tylko ścieżek pluginów Jarva, a bilety plikowe Hermesa trafiają wyłącznie do Hermesa.
 
@@ -10,7 +9,6 @@ use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 
 use axum::Router;
@@ -46,14 +44,11 @@ const PUBLICZNE_API: [&str; 8] = [
 ];
 const BILETY_HERMESA: [&str; 2] = ["/api/fs/download", "/api/files/stream"];
 
-static PRZEKAZANE: AtomicU64 = AtomicU64::new(0);
-
 #[derive(Debug, Clone)]
 struct Stan {
     hermes_port: u16,
     port: u16,
     klucz: Arc<String>,
-    proba: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -79,28 +74,16 @@ impl tower::Service<Request> for Przelot {
 }
 
 /// Warstwa lokalnego frontu: `hq` ma już prefiks i CSRF; tu dostaje ochronę sesji/Host i fallback
-/// do Hermesa. `proba` włącza przekazywanie nieprzeniesionych tras pluginów Jarva z licznikiem.
-pub(crate) fn router(
-    hq: axum::Router,
-    hermes_port: u16,
-    port: u16,
-    klucz: std::sync::Arc<String>,
-    proba: bool,
-) -> axum::Router {
+/// do Hermesa.
+pub(crate) fn router(hq: axum::Router, hermes_port: u16, port: u16, klucz: std::sync::Arc<String>) -> axum::Router {
     let stan = Arc::new(Stan {
         hermes_port,
         port,
         klucz,
-        proba,
     });
     Router::new()
         .fallback_service(hq.fallback_service(Przelot { stan: stan.clone() }))
         .layer(middleware::from_fn_with_state(stan, brama))
-}
-
-/// Liczba żądań do nieprzeniesionych tras pluginów Jarva przekazanych do Hermesa w próbach.
-pub(crate) fn przekazane() -> u64 {
-    PRZEKAZANE.load(Ordering::Relaxed)
 }
 
 async fn brama(State(stan): State<Arc<Stan>>, mut req: Request, next: Next) -> Response {
@@ -138,9 +121,6 @@ async fn brama(State(stan): State<Arc<Stan>>, mut req: Request, next: Next) -> R
     }
     if !ws && wymaga && !sesja_ok && !bilet {
         return crate::odpowiedz_json(401, &json!({"detail": "Unauthorized"}));
-    }
-    if req.headers().contains_key("x-jarvo-silnik") && (!sesja_ok || std::env::var("JARVO_E2E").as_deref() != Ok("1")) {
-        return odmowa_silnika(ws);
     }
     if jest_plugin && *req.method() == Method::HEAD {
         *req.method_mut() = Method::from_bytes(METODA_SONDY.as_bytes()).expect("metoda sondy");
@@ -232,13 +212,6 @@ fn odmowa_originu(ws: bool) -> Response {
 
 fn odmowa_ws() -> Response {
     pusta(StatusCode::FORBIDDEN)
-}
-
-fn odmowa_silnika(ws: bool) -> Response {
-    if ws {
-        return odmowa_ws();
-    }
-    crate::odpowiedz_json(403, &json!({"detail": "Forbidden"}))
 }
 
 fn blad_hermesa() -> Response {
@@ -479,10 +452,7 @@ async fn przelot(stan: Arc<Stan>, req: Request) -> Response {
         jest_sciezka_pluginu_jarva(req.uri().path()) || jest_sciezka_pluginu_jarva(sciezka.as_ref())
     };
     if jest_plugin {
-        if !stan.proba {
-            return crate::odpowiedz_json(404, &json!({"detail": "Not Found"}));
-        }
-        PRZEKAZANE.fetch_add(1, Ordering::Relaxed);
+        return crate::odpowiedz_json(404, &json!({"detail": "Not Found"}));
     }
     if jest_ws(&req) {
         przelot_ws(stan, req).await

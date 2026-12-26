@@ -12,6 +12,7 @@ mod start;
 mod zapis;
 
 use crate::aplikacja::watek_krotki;
+use crate::czytnik;
 use crate::komendy::{TRYBY_WYBOR, WYSILKI_HERMESA};
 use crate::lokalne::PROFIL_LEKKI;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -52,7 +53,7 @@ const CZEKA_NA_TURE_S: f64 = 5.0;
 const CISZA_S: f64 = 90.0;
 const ZGUBIONY_404_S: f64 = 60.0;
 const ZGUBIONY_S: f64 = 600.0;
-const ODPYTANIE_S: f64 = 2.0;
+const ODPYTANIE: Duration = Duration::from_secs(2);
 const DELTA_S: f64 = 0.016;
 const CISZA_POSTEP_S: f64 = 5.0;
 const TURA_OMP: &str = "tura:";
@@ -506,18 +507,6 @@ fn przejscie_dozwolone(stary: &str, nowy: &str) -> bool {
     }
 }
 
-fn odstep_odpytania() -> f64 {
-    std::env::var("JARVO_HQ_ODPYTANIE_S")
-        .ok()
-        .and_then(|s| s.trim().parse::<f64>().ok())
-        .filter(|v| *v > 0.0)
-        .unwrap_or(ODPYTANIE_S)
-}
-
-fn auto_dopisek_wlaczony() -> bool {
-    std::env::var("JARVO_HQ_AUTO_DOPISEK").ok().as_deref() != Some("0")
-}
-
 fn dlugo_s() -> f64 {
     std::env::var("JARVO_HQ_DLUGO_S")
         .ok()
@@ -664,7 +653,6 @@ struct StanWewnetrzny {
     pierwsza_o: HashMap<String, f64>,
     stop_proby: HashMap<String, StopProby>,
     stop_w_locie: HashSet<String>,
-    brak_404: HashMap<String, f64>,
     wiersze: HashMap<String, (i64, f64)>,
     dlugo: HashSet<String>,
     auto_proby: HashMap<String, String>,
@@ -693,7 +681,6 @@ struct Dziennik {
     kroki: VecDeque<Map<String, Value>>,
     liczba_krokow: i64,
     otwarte: HashMap<String, VecDeque<u64>>,
-    zdarzenia: VecDeque<Map<String, Value>>,
     ostatnie_at: Option<f64>,
     ostatnie: Option<String>,
     zapisane_at: f64,
@@ -734,7 +721,6 @@ impl Dziennik {
             kroki: VecDeque::new(),
             liczba_krokow: 0,
             otwarte: HashMap::new(),
-            zdarzenia: VecDeque::new(),
             ostatnie_at: None,
             ostatnie: None,
             zapisane_at: 0.0,
@@ -1192,7 +1178,6 @@ impl Rejestr {
         }
         out.insert("odlaczony".to_owned(), Value::Bool(jako_prawda(p.get("odlaczony"))));
         out.insert("dlugo".to_owned(), Value::Bool(st.dlugo.contains(&pid)));
-        out.insert("lustro_nie".to_owned(), Value::Bool(false));
         let tryb = payload_get(p, "tryb")
             .filter(|v| prawdziwa(v))
             .map(hq_rozmowy::tekst_z_value)
@@ -2056,16 +2041,6 @@ impl Rejestr {
             let dz = st.dziennik(pid);
             dz.ostatnie_at = Some(ts);
             dz.ostatnie = Some(typ.clone());
-            let mut z = Map::new();
-            z.insert("event".to_owned(), Value::String(typ.clone()));
-            z.insert("ts".to_owned(), liczba(ts));
-            if let Some(tool) = ev.get("tool").filter(|v| prawdziwa(v)) {
-                z.insert("tool".to_owned(), tool.clone());
-            }
-            dz.zdarzenia.push_back(z);
-            if dz.zdarzenia.len() > 500 {
-                dz.zdarzenia.pop_front();
-            }
             let ma_postep = dz
                 .postep
                 .as_ref()
@@ -2900,7 +2875,6 @@ impl Rejestr {
         }
         st.odpytywane.remove(&pid);
         st.konflikty.remove(&pid);
-        st.brak_404.remove(&pid);
         st.pierwszy_blad.remove(&pid);
         st.pierwszy_429.remove(&pid);
         st.stop_proby.remove(&pid);
@@ -3370,66 +3344,9 @@ fn sql_tekst(v: rusqlite::types::ValueRef<'_>) -> String {
     }
 }
 
-fn tekst_tresci_json(v: &Value) -> String {
-    match v {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => {
-            let mut out: Vec<String> = Vec::new();
-            for p in items {
-                match p {
-                    Value::String(s) => out.push(s.clone()),
-                    Value::Object(m) => {
-                        let typ = m.get("type").and_then(Value::as_str).unwrap_or("");
-                        if matches!(typ, "image_url" | "input_image" | "image") {
-                            out.push("[screenshot]".to_owned());
-                        } else if let Some(Value::String(t)) = m.get("text") {
-                            out.push(t.clone());
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            out.join("\n")
-        }
-        inne => hq_rozmowy::tekst_z_value(inne),
-    }
-}
-
-fn tresc_wiersza(raw: &str) -> String {
-    if let Some(reszta) = raw.strip_prefix("\0json:")
-        && let Ok(v) = serde_json::from_str::<Value>(reszta)
-    {
-        return tekst_tresci_json(&v);
-    }
-    raw.to_owned()
-}
-
-fn bez_kontekstu_tury(tekst: &str) -> &str {
-    tekst
-        .split_once("\n<memory-context>")
-        .map(|(przed, _)| przed)
-        .unwrap_or(tekst)
-}
-
 impl Rejestr {
     fn state_db_path(&self, agent: &str) -> Option<PathBuf> {
-        if !hq_agenci::profil_pasuje(agent) {
-            return None;
-        }
-        let root = self.wewn.home.join("profiles");
-        let root_r = std::fs::canonicalize(&root).ok()?;
-        let katalog = root.join(agent);
-        let katalog_r = std::fs::canonicalize(&katalog).ok()?;
-        if !katalog_r.starts_with(&root_r) {
-            return None;
-        }
-        let plik = katalog_r.join("state.db");
-        let plik_r = std::fs::canonicalize(&plik).ok()?;
-        if !plik_r.starts_with(&root_r) || !plik_r.is_file() {
-            return None;
-        }
-        Some(plik_r)
+        czytnik::plik_state_db(&self.wewn.home, agent).filter(|p| p.is_file())
     }
 
     fn otworz_state(&self, agent: &str) -> Option<Connection> {
@@ -3475,8 +3392,7 @@ AND timestamp >= ? ORDER BY id"
         while let Ok(Some(row)) = rows.next() {
             let id: i64 = row.get(0).unwrap_or(0);
             let raw = row.get_ref(1).map(sql_tekst).unwrap_or_default();
-            let tekst = bez_kontekstu_tury(&tresc_wiersza(&raw)).to_owned();
-            if sha256_hex(tekst.as_bytes()) == sha {
+            if sha256_hex(czytnik::bez_kontekstu_tury(&czytnik::tresc_tekstu(&raw)).as_bytes()) == sha {
                 return Some(id);
             }
         }
@@ -3487,66 +3403,9 @@ AND timestamp >= ? ORDER BY id"
         if sesje.is_empty() || po_id <= 0 {
             return String::new();
         }
-        let Some(conn) = self.otworz_state(agent) else {
-            return String::new();
-        };
-        let miejsca = vec!["?"; sesje.len()].join(", ");
-        let sql = format!(
-            "SELECT role, content, tool_calls, display_kind, display_metadata FROM messages \
-WHERE session_id IN ({miejsca}) AND id > ? AND role IN ('assistant', 'user') \
-AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
-        );
-        let mut args: Vec<SqlValue> = sesje.iter().map(|s| SqlValue::Text(s.clone())).collect();
-        args.push(SqlValue::Integer(po_id));
-        args.push(SqlValue::Integer(maks));
-        let Ok(mut stmt) = conn.prepare(&sql) else {
-            return String::new();
-        };
-        let Ok(mut rows) = stmt.query(params_from_iter(args)) else {
-            return String::new();
-        };
-        let mut wynik = String::new();
-        while let Ok(Some(row)) = rows.next() {
-            let meta_raw = row.get_ref(4).map(sql_tekst).unwrap_or_default();
-            let meta = serde_json::from_str::<Value>(&meta_raw)
-                .ok()
-                .and_then(|v| v.as_object().cloned())
-                .unwrap_or_default();
-            if meta.get("model_only").is_some_and(prawdziwa) {
-                continue;
-            }
-            let rola = row.get_ref(0).map(sql_tekst).unwrap_or_default();
-            let display_kind = row.get_ref(3).map(sql_tekst).unwrap_or_default();
-            if rola == "user" {
-                let nasz = || {
-                    row.get_ref(1)
-                        .map(sql_tekst)
-                        .unwrap_or_default()
-                        .contains(jarvo_logika_panelu::hq_scalanie::ZNAK_DOPISKU)
-                };
-                if display_kind != "steer" && !nasz() {
-                    break;
-                }
-                continue;
-            }
-            if display_kind == "failed_turn" && !z_bledem {
-                return String::new();
-            }
-            let tc_raw = row.get_ref(2).map(sql_tekst).unwrap_or_default();
-            let ma_tool_calls = if tc_raw.is_empty() {
-                false
-            } else {
-                serde_json::from_str::<Value>(&tc_raw).is_ok_and(|v| prawdziwa(&v))
-            };
-            if (display_kind.is_empty() || display_kind == "failed_turn") && !ma_tool_calls {
-                let raw = row.get_ref(1).map(sql_tekst).unwrap_or_default();
-                let tekst = tresc_wiersza(&raw).trim().to_owned();
-                if !tekst.is_empty() && tekst != "[SILENT]" {
-                    wynik = tekst;
-                }
-            }
-        }
-        wynik
+        self.otworz_state(agent)
+            .and_then(|conn| czytnik::tekst_tury(&conn, sesje, po_id, maks, z_bledem).ok())
+            .unwrap_or_default()
     }
 
     fn odpowiedz_po(&self, agent: &str, sesje: &[String], po_id: i64) -> bool {
@@ -4222,19 +4081,11 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
             }
             let profil = self.profil_bramy(&p);
             match self.wewn.brama.stan(&profil, &run_id).await {
-                Err(e) => {
-                    if e.kod == "brak" {
-                        let mut st = self.stan_lock();
-                        st.brak_404.entry(pid.to_owned()).or_insert(zegar());
-                    }
-                    tokio::time::sleep(Duration::from_secs_f64(odstep_odpytania())).await;
+                Err(_) => {
+                    tokio::time::sleep(ODPYTANIE).await;
                     continue;
                 }
                 Ok(status) => {
-                    {
-                        let mut st = self.stan_lock();
-                        st.brak_404.remove(pid);
-                    }
                     let Some(p) = self.przebieg(pid) else {
                         break;
                     };
@@ -4253,7 +4104,7 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
                     if hq_rozmowy_koncowy(&p) {
                         break;
                     }
-                    tokio::time::sleep(Duration::from_secs_f64(odstep_odpytania())).await;
+                    tokio::time::sleep(ODPYTANIE).await;
                 }
             }
         }
@@ -4772,9 +4623,6 @@ impl Rejestr {
     }
 
     fn auto_dopisz_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> bool {
-        if !auto_dopisek_wlaczony() {
-            return false;
-        }
         let zrodlo = {
             let z = jako_tekst(p.get("zrodlo"));
             if z.is_empty() { "wlasciciel".to_owned() } else { z }
@@ -5807,8 +5655,7 @@ impl Rejestr {
                 let mut st = self.stan_lock();
                 self.runda_wew(&mut st);
             }
-            let _ =
-                tokio::time::timeout(Duration::from_secs_f64(odstep_odpytania()), self.wewn.budzik.notified()).await;
+            let _ = tokio::time::timeout(ODPYTANIE, self.wewn.budzik.notified()).await;
         }
     }
 
@@ -6443,8 +6290,6 @@ impl Rejestr {
                             continue;
                         }
                         brak = true;
-                        let mut st = self.stan_lock();
-                        st.brak_404.entry(pid.clone()).or_insert(teraz);
                     }
                 }
             }
@@ -6501,7 +6346,6 @@ impl Rejestr {
             let mut st = self.stan_lock();
             if !istnieje {
                 st.konflikty.remove(&pid);
-                st.brak_404.remove(&pid);
                 st.pierwszy_blad.remove(&pid);
                 st.pierwszy_429.remove(&pid);
                 st.stop_ponowiony.remove(&pid);

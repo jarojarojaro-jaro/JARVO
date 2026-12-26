@@ -6,43 +6,38 @@
 //! tej samej wersji, start i samonaprawa serwera przez `jarvo-local-ai`, a plan i Hugging Face mają własną logikę. `router` zwraca też uchwyt
 //! `Lokalne` (Clone) z metodami serwerów, rozmiarów, trybu lekkiego i metryk; ten sam stan widzi `komendy.rs`.
 
-use crate::aplikacja::{
-    _czysty, OAUTH_ZNANI, config_yaml, klucze_dostawcy, parametr, yaml_get, yaml_prawdziwa, zdrowie_bramy,
-    zmienna_obecna,
-};
-use jarvo_fundament::wspolne::GGUF_POLA;
+use crate::aplikacja::{czas_teraz, http_status_200, parametr};
+use crate::cialo;
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::net::{IpAddr, Ipv4Addr, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::body::to_bytes;
 use axum::extract::{RawQuery, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wczytaj_json, zaokraglij};
+use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, wczytaj_json, zaokraglij};
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
-use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_install_fleet::envfile::klucz_local_ai;
-use jarvo_logika_instalacji::lokalny_instalator::{BladL, parsuj_link_hf};
+use jarvo_logika_instalacji::lekki_profil;
+use jarvo_logika_instalacji::local_ai::{self, KLUCZ as DOSTAWCA, KLUCZ_ENV};
+use jarvo_logika_instalacji::lokalny_instalator::{self, BladL, parsuj_link_hf};
+use jarvo_logika_instalacji::przy_uzyciu;
 use jarvo_logika_instalacji::telefon::karty_w_toku;
 use jarvo_logika_panelu::hq_hq_core;
 use regex::Regex;
 use serde_json::{Map, Value};
-use serde_yaml::Value as Yaml;
 use url::form_urlencoded;
 
 mod samonaprawa;
@@ -56,31 +51,15 @@ const PORTY: [(u16, &str); 7] = [
     (8000, "vLLM"),
     (18080, "llama-swap"),
 ];
-const DOSTAWCA: &str = "local-ai";
 const CZAS_WYKRYCIA_S: f64 = 0.5;
 const PAMIEC_S: f64 = 45.0;
 const CZAS_SPRAWDZENIA_S: f64 = 5.0;
 const MODELE_MAKS: usize = 200;
 const ODPOWIEDZ_MAKS: usize = 2_000_000;
-const KLUCZ_ENV: &str = "LOCAL_AI_API_KEY";
 const PORT: u16 = 8080;
 const ADRES: &str = "http://127.0.0.1:8080/v1";
 const PLIK_USLUGI: &str = "llama-server.json";
-const PLIK_LOCAL_AI: &str = "local-ai.json";
-const NAZWA: &str = "Local AI";
-pub(crate) const PROFIL_LEKKI: &str = "jarvo-lekki";
-const WTYCZKA_STYLU: &str = "jarvo-styl";
-const SOUL: &str = "# Jarvo (tryb lekki)\n\n\
-Jesteś Jarvo, osobistym asystentem właściciela w aplikacji Jarvo.\n\
-Odpowiadasz po polsku (albo w języku wiadomości właściciela), krótko, rzeczowo i naturalnie.\n\
-Działasz w trybie lekkim na lokalnym modelu: odpowiadasz bezpośrednio na pytania, pomagasz myśleć,\n\
-redagować i planować, bez uruchamiania narzędzi i bez delegowania zadań do innych agentów floty.\n\
-Gdy właściciel prosi o pracę floty, operacje na plikach, terminalu, ekranie lub w internecie,\n\
-napisz wprost jednym zdaniem, że wymaga to przełączenia na tryb pełny (`/tryb pelny`) albo modelu w chmurze.\n";
-const WSKAZOWKA_PLATFORMY: &str = "Rozmawiasz z właścicielem w aplikacji Jarvo (Markdown działa).";
-const KLUCZ_API_RE: &str = r"^API_SERVER_KEY=.{16,}";
-const LOCAL_KEY_RE: &str = r"^LOCAL_AI_API_KEY=(.+)$";
-const PROSTY_KLUCZ_RE: &str = r"^[A-Za-z0-9_.-]+$";
+pub(crate) const PROFIL_LEKKI: &str = lekki_profil::PROFIL;
 
 const BLEDY_BRAK_INSTALACJI_PL: &str =
     "Ta instalacja nie ma kodu Jarva do zapisu ustawień modelu (testy albo brak instalacji).";
@@ -201,20 +180,7 @@ impl BladInstalacji {
 #[derive(Debug)]
 enum BladAkcji {
     Lokalny(BladLokalnego),
-    Instalacji(BladInstalacji),
     Wewnetrzny,
-}
-
-impl From<BladLokalnego> for BladAkcji {
-    fn from(b: BladLokalnego) -> Self {
-        BladAkcji::Lokalny(b)
-    }
-}
-
-impl From<BladInstalacji> for BladAkcji {
-    fn from(b: BladInstalacji) -> Self {
-        BladAkcji::Instalacji(b)
-    }
 }
 
 struct Stan {
@@ -537,9 +503,7 @@ impl Lokalne {
             return false;
         };
         tokio::task::spawn_blocking(move || {
-            let d = wczytaj_json(&u.stan.join(PLIK_LOCAL_AI));
-            let lista = Map::new();
-            lekki_profil_zapewnij(&u, &d, &lista).unwrap_or(false)
+            jarvo_local_ai::zapewnij_lekki(&u).is_ok_and(|w| w.get("zmieniony").is_some_and(prawdziwa))
         })
         .await
         .unwrap_or(false)
@@ -570,13 +534,6 @@ fn stan_instalacji_poczatkowy() -> Value {
     m.insert("kod_bledu".to_owned(), Value::String(String::new()));
     m.insert("wynik".to_owned(), Value::Null);
     Value::Object(m)
-}
-
-fn czas_teraz() -> f64 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
 }
 
 fn int_pythona(v: &Value) -> Option<i64> {
@@ -617,96 +574,6 @@ fn zaokr(x: f64, miejsca: usize) -> f64 {
     zaokraglij(x, miejsca)
 }
 
-struct UrlPy {
-    scheme: String,
-    netloc: String,
-    path: String,
-    query: String,
-    fragment: String,
-    hostname: Option<String>,
-    auth: bool,
-}
-
-fn port_poprawny(p: &str) -> bool {
-    p.is_empty() || p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok()
-}
-
-fn parsuj_url_py(tekst: &str) -> Result<UrlPy, ()> {
-    let mut scheme = String::new();
-    let mut rest = tekst;
-    if let Some(i) = tekst.find(':') {
-        let prefix = &tekst[..i];
-        let mut ok = !prefix.is_empty();
-        for (n, c) in prefix.chars().enumerate() {
-            if n == 0 {
-                if !c.is_ascii_alphabetic() {
-                    ok = false;
-                    break;
-                }
-            } else if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
-                ok = false;
-                break;
-            }
-        }
-        if ok {
-            scheme = prefix.to_ascii_lowercase();
-            rest = &tekst[i + 1..];
-        }
-    }
-    let mut netloc = String::new();
-    let mut path_part = rest;
-    if let Some(after) = rest.strip_prefix("//") {
-        let koniec = after.find(['/', '?', '#']).unwrap_or(after.len());
-        netloc = after[..koniec].to_owned();
-        path_part = &after[koniec..];
-    }
-    let (bez_fragmentu, fragment) = match path_part.find('#') {
-        Some(i) => (&path_part[..i], path_part[i + 1..].to_owned()),
-        None => (path_part, String::new()),
-    };
-    let (path, query) = match bez_fragmentu.find('?') {
-        Some(i) => (bez_fragmentu[..i].to_owned(), bez_fragmentu[i + 1..].to_owned()),
-        None => (bez_fragmentu.to_owned(), String::new()),
-    };
-    let (userinfo, hostport) = match netloc.rfind('@') {
-        Some(i) => (&netloc[..i], &netloc[i + 1..]),
-        None => ("", netloc.as_str()),
-    };
-    let mut auth = false;
-    if !userinfo.is_empty() {
-        let (u, p) = match userinfo.find(':') {
-            Some(i) => (&userinfo[..i], Some(&userinfo[i + 1..])),
-            None => (userinfo, None),
-        };
-        auth = !u.is_empty() || p.is_some_and(|x| !x.is_empty());
-    }
-    let (host, port) = match hostport.strip_prefix('[') {
-        Some(bez) => {
-            let (host, reszta) = bez.split_once(']').ok_or(())?;
-            let port = if reszta.is_empty() {
-                ""
-            } else {
-                reszta.strip_prefix(':').ok_or(())?
-            };
-            (host, port)
-        }
-        None => hostport.rsplit_once(':').unwrap_or((hostport, "")),
-    };
-    if !port_poprawny(port) || !hostport.starts_with('[') && host.contains(':') {
-        return Err(());
-    }
-    let hostname = (!host.is_empty()).then(|| host.to_ascii_lowercase());
-    Ok(UrlPy {
-        scheme,
-        netloc,
-        path,
-        query,
-        fragment,
-        hostname,
-        auth,
-    })
-}
-
 fn prywatny_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => prywatny_v4(v4),
@@ -744,31 +611,33 @@ fn host_lokalny(host: &str) -> bool {
 }
 
 fn adres_serwera(tekst: &str) -> Result<String, BladLokalnego> {
-    let t0 = system::py_strip(tekst);
-    if t0.is_empty() || t0.chars().count() > 300 || t0.chars().any(system::py_isspace) {
-        return Err(BladLokalnego::nowy("zly_adres", ""));
+    let zly = || BladLokalnego::nowy("zly_adres", "");
+    let t = system::py_strip(tekst);
+    if t.is_empty() || t.chars().count() > 300 || t.chars().any(system::py_isspace) {
+        return Err(zly());
     }
-    let t = if t0.contains("://") {
-        t0.to_owned()
+    let adres = if t.contains("://") {
+        url::Url::parse(t)
     } else {
-        format!("http://{t0}")
-    };
-    let p = parsuj_url_py(&t).map_err(|_| BladLokalnego::nowy("zly_adres", ""))?;
-    let host = p.hostname.as_deref().unwrap_or("");
-    if !matches!(p.scheme.as_str(), "http" | "https")
-        || host.is_empty()
-        || p.auth
-        || !p.query.is_empty()
-        || !p.fragment.is_empty()
-    {
-        return Err(BladLokalnego::nowy("zly_adres", ""));
+        url::Url::parse(&format!("http://{t}"))
     }
-    if p.scheme == "http" && !host_lokalny(host) {
+    .map_err(|_| zly())?;
+    let host = adres.host_str().unwrap_or("");
+    if !matches!(adres.scheme(), "http" | "https")
+        || host.is_empty()
+        || !adres.username().is_empty()
+        || adres.password().is_some()
+        || adres.query().is_some_and(|q| !q.is_empty())
+        || adres.fragment().is_some_and(|f| !f.is_empty())
+    {
+        return Err(zly());
+    }
+    if adres.scheme() == "http" && !host_lokalny(host.trim_matches(['[', ']'])) {
         return Err(BladLokalnego::nowy("adres_zewnetrzny", ""));
     }
-    let path = p.path.trim_end_matches('/');
+    let path = adres.path().trim_end_matches('/');
     let path = if path.is_empty() { "/v1" } else { path };
-    Ok(format!("{}://{}{}", p.scheme, p.netloc, path))
+    Ok(format!("{}{path}", &adres[..url::Position::BeforePath]))
 }
 
 fn okno_z_katalogu_mlx(model_id: &str) -> i64 {
@@ -1268,291 +1137,42 @@ fn parametry_z_configu_mlx(katalog: &Path) -> ParametryPliku {
     out
 }
 
-#[derive(Default)]
-struct GgufMeta {
-    architektura: Option<String>,
-    rozmiar_etykieta: Option<String>,
-    warstwy: i64,
-    wymiar: i64,
-    glowy: i64,
-    glowy_kv: i64,
-    wymiar_klucza: i64,
-    wymiar_wartosci: i64,
-    okno_treningu: i64,
-    ffn: i64,
-    eksperci: i64,
-    eksperci_aktywni: i64,
-    ffn_eksperta: i64,
-    ffn_wspolny: i64,
-}
-
-impl GgufMeta {
-    fn is_empty(&self) -> bool {
-        self.architektura.is_none()
-            && self.rozmiar_etykieta.is_none()
-            && self.warstwy == 0
-            && self.wymiar == 0
-            && self.glowy == 0
-            && self.glowy_kv == 0
-            && self.wymiar_klucza == 0
-            && self.wymiar_wartosci == 0
-            && self.okno_treningu == 0
-            && self.ffn == 0
-            && self.eksperci == 0
-            && self.eksperci_aktywni == 0
-            && self.ffn_eksperta == 0
-            && self.ffn_wspolny == 0
-    }
-}
-
-fn ustaw_pole_gguf(w: &mut GgufMeta, pole: &str, v: i64) {
-    let slot = match pole {
-        "warstwy" => &mut w.warstwy,
-        "wymiar" => &mut w.wymiar,
-        "glowy" => &mut w.glowy,
-        "glowy_kv" => &mut w.glowy_kv,
-        "wymiar_klucza" => &mut w.wymiar_klucza,
-        "wymiar_wartosci" => &mut w.wymiar_wartosci,
-        "okno_treningu" => &mut w.okno_treningu,
-        "ffn" => &mut w.ffn,
-        "eksperci" => &mut w.eksperci,
-        "eksperci_aktywni" => &mut w.eksperci_aktywni,
-        "ffn_eksperta" => &mut w.ffn_eksperta,
-        "ffn_wspolny" => &mut w.ffn_wspolny,
-        _ => return,
-    };
-    if *slot == 0 {
-        *slot = v;
-    }
-}
-
-struct CzytnikGguf<R: Read + Seek> {
-    r: R,
-}
-
-impl<R: Read + Seek> CzytnikGguf<R> {
-    fn czytaj_buf(&mut self, buf: &mut [u8]) -> Result<(), ()> {
-        self.r.read_exact(buf).map_err(|_| ())
-    }
-
-    fn pomin(&mut self, n: u64) -> Result<(), ()> {
-        let n = i64::try_from(n).map_err(|_| ())?;
-        self.r.seek(SeekFrom::Current(n)).map_err(|_| ())?;
-        Ok(())
-    }
-
-    fn u8(&mut self) -> Result<u8, ()> {
-        let mut b = [0u8; 1];
-        self.czytaj_buf(&mut b)?;
-        Ok(b[0])
-    }
-
-    fn u16(&mut self) -> Result<u16, ()> {
-        let mut b = [0u8; 2];
-        self.czytaj_buf(&mut b)?;
-        Ok(u16::from_le_bytes(b))
-    }
-
-    fn u32(&mut self) -> Result<u32, ()> {
-        let mut b = [0u8; 4];
-        self.czytaj_buf(&mut b)?;
-        Ok(u32::from_le_bytes(b))
-    }
-
-    fn i32(&mut self) -> Result<i32, ()> {
-        Ok(self.u32()? as i32)
-    }
-
-    fn u64(&mut self) -> Result<u64, ()> {
-        let mut b = [0u8; 8];
-        self.czytaj_buf(&mut b)?;
-        Ok(u64::from_le_bytes(b))
-    }
-
-    fn i64(&mut self) -> Result<i64, ()> {
-        Ok(self.u64()? as i64)
-    }
-
-    fn napis(&mut self) -> Result<String, ()> {
-        let n = self.u64()?;
-        if n > (1 << 24) {
-            return Err(());
-        }
-        let mut b = vec![0u8; n as usize];
-        self.czytaj_buf(&mut b)?;
-        Ok(String::from_utf8_lossy(&b).into_owned())
-    }
-
-    fn wartosc(&mut self, typ: u32, glebokosc: usize) -> Result<WartoscGguf, ()> {
-        if glebokosc > 64 {
-            return Err(());
-        }
-        match typ {
-            0 => Ok(WartoscGguf::Int(self.u8()? as i64)),
-            1 => Ok(WartoscGguf::Int(self.u8()? as i8 as i64)),
-            2 => Ok(WartoscGguf::Int(self.u16()? as i64)),
-            3 => Ok(WartoscGguf::Int(self.u16()? as i16 as i64)),
-            4 => Ok(WartoscGguf::Int(self.u32()? as i64)),
-            5 => Ok(WartoscGguf::Int(self.i32()? as i64)),
-            6 => {
-                self.pomin(4)?;
-                Ok(WartoscGguf::Float)
-            }
-            7 => {
-                let _ = self.u8()?;
-                Ok(WartoscGguf::Bool)
-            }
-            8 => Ok(WartoscGguf::Str(self.napis()?)),
-            9 => {
-                let typ_el = self.u32()?;
-                let ile = self.u64()?;
-                if let Some(rozm) = wielkosc_skalara(typ_el) {
-                    let pierwsze = ile.min(256) as usize;
-                    let mut lista = Vec::with_capacity(pierwsze);
-                    for _ in 0..pierwsze {
-                        let w = self.wartosc(typ_el, glebokosc + 1)?;
-                        lista.push(match w {
-                            WartoscGguf::Int(v) => Some(v),
-                            _ => None,
-                        });
-                    }
-                    let pozostale = ile - pierwsze as u64;
-                    let bajty = pozostale.checked_mul(rozm).ok_or(())?;
-                    self.pomin(bajty)?;
-                    Ok(WartoscGguf::Lista(lista))
-                } else {
-                    for _ in 0..ile {
-                        let _ = self.wartosc(typ_el, glebokosc + 1)?;
-                    }
-                    Ok(WartoscGguf::Inne)
-                }
-            }
-            10 => {
-                let v = self.u64()?;
-                Ok(i64::try_from(v).map(WartoscGguf::Int).unwrap_or(WartoscGguf::Inne))
-            }
-            11 => Ok(WartoscGguf::Int(self.i64()?)),
-            12 => {
-                self.pomin(8)?;
-                Ok(WartoscGguf::Float)
-            }
-            _ => Err(()),
-        }
-    }
-}
-
-enum WartoscGguf {
-    Int(i64),
-    Bool,
-    Float,
-    Str(String),
-    Lista(Vec<Option<i64>>),
-    Inne,
-}
-
-fn wielkosc_skalara(typ: u32) -> Option<u64> {
-    match typ {
-        0 | 1 | 7 => Some(1),
-        2 | 3 => Some(2),
-        4..=6 => Some(4),
-        10..=12 => Some(8),
-        _ => None,
-    }
-}
-
-fn metadane_gguf(sciezka: &Path) -> GgufMeta {
-    let Ok(plik) = fs::File::open(sciezka) else {
-        return GgufMeta::default();
-    };
-    let mut r = CzytnikGguf { r: plik };
-    let czytaj_meta = |r: &mut CzytnikGguf<fs::File>| -> Result<GgufMeta, ()> {
-        let mut magic = [0u8; 4];
-        r.czytaj_buf(&mut magic)?;
-        if &magic != b"GGUF" {
-            return Err(());
-        }
-        let wersja = r.u32()?;
-        if wersja < 2 {
-            return Err(());
-        }
-        let _tensory = r.u64()?;
-        let ile = r.u64()?;
-        let mut wynik = GgufMeta::default();
-        static ARCH_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[\w.-]{1,40}\z").expect("wzór architektury"));
-        for _ in 0..ile.min(10_000) {
-            let klucz = r.napis()?;
-            let typ = r.u32()?;
-            let w = r.wartosc(typ, 0)?;
-            match (&klucz, &w) {
-                (k, WartoscGguf::Str(s)) if k.as_str() == "general.architecture" && ARCH_RE.is_match(s) => {
-                    wynik.architektura = Some(s.to_owned());
-                }
-                (k, WartoscGguf::Str(s)) if k.as_str() == "general.size_label" => {
-                    let t = s.trim();
-                    if !t.is_empty() && t.chars().count() <= 40 {
-                        wynik.rozmiar_etykieta = Some(t.to_owned());
-                    }
-                }
-                _ => {}
-            }
-            let pole = GGUF_POLA
-                .iter()
-                .find_map(|(k, pole)| if klucz_w_polu(&klucz, k) { Some(*pole) } else { None });
-            let Some(pole) = pole else {
-                continue;
-            };
-            let wartosc = match w {
-                WartoscGguf::Int(v) if v > 0 => Some(v),
-                WartoscGguf::Lista(lista) => lista.into_iter().flatten().filter(|v| *v > 0).max(),
-                _ => None,
-            };
-            if let Some(v) = wartosc {
-                ustaw_pole_gguf(&mut wynik, pole, v);
-            }
-        }
-        Ok(wynik)
-    };
-    czytaj_meta(&mut r).unwrap_or_default()
-}
-
-fn klucz_w_polu(klucz: &str, pole: &str) -> bool {
-    !klucz.starts_with("tokenizer.") && !klucz.starts_with("general.") && klucz.ends_with(&format!(".{pole}"))
-}
-
 fn parametry_z_gguf(sciezka: &Path) -> ParametryPliku {
     if !sciezka.is_file() {
         return ParametryPliku::default();
     }
-    let meta = metadane_gguf(sciezka);
-    if meta.is_empty() {
+    let meta = lokalny_instalator::metadane_gguf(sciezka);
+    if meta.as_object().is_none_or(Map::is_empty) {
         return ParametryPliku::default();
     }
+    let liczba = |pole: &str| meta.get(pole).and_then(Value::as_i64).unwrap_or(0);
     let mut out = ParametryPliku::default();
-    if meta.okno_treningu > 0 {
-        out.okno_treningowe = Some(meta.okno_treningu);
+    let okno = liczba("okno_treningu");
+    if okno > 0 {
+        out.okno_treningowe = Some(okno);
     }
-    let eksperci = meta.eksperci;
-    let akt_e = meta.eksperci_aktywni;
+    let eksperci = liczba("eksperci");
+    let akt_e = liczba("eksperci_aktywni");
     let mut cal = None;
     let mut akt = None;
-    if let Some(etykieta) = meta.rozmiar_etykieta.as_deref() {
+    if let Some(etykieta) = meta.get("rozmiar_etykieta").and_then(Value::as_str) {
         let (c, a) = parsuj_parametry_z_nazwy(etykieta);
         cal = c;
         akt = a;
     }
     if cal.is_none() {
         let (c, a) = parametry_z_architektury(&ArchParametry {
-            warstwy: meta.warstwy,
-            wymiar: meta.wymiar,
-            glowy: meta.glowy,
-            glowy_kv: meta.glowy_kv,
-            wymiar_glowy: meta.wymiar_klucza,
-            ffn: meta.ffn,
+            warstwy: liczba("warstwy"),
+            wymiar: liczba("wymiar"),
+            glowy: liczba("glowy"),
+            glowy_kv: liczba("glowy_kv"),
+            wymiar_glowy: liczba("wymiar_klucza"),
+            ffn: liczba("ffn"),
             vocab: 128_000,
             eksperci,
             eksperci_aktywni: akt_e,
-            ffn_eksperta: meta.ffn_eksperta,
-            ffn_wspolny: meta.ffn_wspolny,
+            ffn_eksperta: liczba("ffn_eksperta"),
+            ffn_wspolny: liczba("ffn_wspolny"),
             tied: false,
         });
         cal = c;
@@ -2156,7 +1776,7 @@ fn ustawienie(stan: &Stan) -> Value {
     let Some(u) = uklad_instalacji() else {
         return Value::Object(Map::new());
     };
-    wczytaj_json(&u.stan.join(PLIK_LOCAL_AI))
+    local_ai::ustawienie(&u)
 }
 
 fn podlaczony_z_ustawienia(d: &Value) -> String {
@@ -2177,747 +1797,19 @@ pub(crate) fn uklad_panelu() -> Option<Uklad> {
     uklad_instalacji()
 }
 
-fn uklad_instalacji() -> Option<Uklad> {
-    let mut u = sciezki::uklad(&Proces).ok()?;
-    let zapis = wczytaj_json(&u.stan.join("srodowisko.json"));
-    if let Some(Value::String(s)) = zapis.get("UV_CACHE_DIR") {
-        let p = Path::new(s);
-        if p.is_absolute()
-            && p.file_name() == Some(OsStr::new("uv"))
-            && let Some(cache) = p.parent()
-        {
-            let a = system::abspath(cache.as_os_str()).ok();
-            let b = system::abspath(u.cache.as_os_str()).ok();
-            if let (Some(a), Some(b)) = (a, b)
-                && system::normcase(a.as_os_str()) != system::normcase(b.as_os_str())
-            {
-                u.cache = cache.to_path_buf();
-            }
-        }
-    }
-    Some(u)
-}
-
-fn model_zapasowy(u: &Uklad, d: &Value, lista: Option<&Map<String, Value>>) -> String {
-    if let Some(l) = lista
-        && !l.is_empty()
-        && let Some((k, _)) = l.iter().next()
-    {
-        return k.clone();
-    }
-    if let Some(v) = d.get("model")
-        && prawdziwa(v)
-    {
-        return tekst_pythona(v);
-    }
-    let stan_u = wczytaj_json(&u.stan.join(PLIK_USLUGI));
-    if let Some(Value::Array(argv)) = stan_u.get("argv")
-        && argv.len() >= 2
-        && let Some(pos) = argv[..argv.len() - 1]
-            .iter()
-            .position(|x| x.as_str() == Some("--alias"))
-    {
-        return tekst_pythona(&argv[pos + 1]);
-    }
-    if let Some(v) = stan_u.get("model_api_id")
-        && prawdziwa(v)
-    {
-        return tekst_pythona(v);
-    }
-    if let Some(Value::Array(argv)) = stan_u.get("argv")
-        && argv.len() >= 2
-        && let Some(pos) = argv[..argv.len() - 1]
-            .iter()
-            .position(|x| x.as_str() == Some("--model"))
-    {
-        return tekst_pythona(&argv[pos + 1]);
-    }
-    String::new()
-}
-
-fn wpis_local_ai(d: &Value, lista: Option<&Map<String, Value>>, z_kluczem: bool) -> Value {
-    let nazwa = d
-        .get("nazwa")
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona)
-        .unwrap_or_else(|| NAZWA.to_owned());
-    let adres = d
-        .get("adres")
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona)
-        .unwrap_or_else(|| ADRES.to_owned());
-    let wlaczony = d.get("wlaczony").is_some_and(prawdziwa);
-    let mut w = Map::new();
-    w.insert("name".to_owned(), Value::String(nazwa));
-    w.insert("base_url".to_owned(), Value::String(adres));
-    w.insert("api_mode".to_owned(), Value::String("chat_completions".to_owned()));
-    w.insert("discover_models".to_owned(), Value::Bool(true));
-    w.insert("enabled".to_owned(), Value::Bool(wlaczony));
-    if z_kluczem {
-        w.insert("key_env".to_owned(), Value::String(KLUCZ_ENV.to_owned()));
-    }
-    if let Some(l) = lista
-        && !l.is_empty()
-    {
-        w.insert("models".to_owned(), Value::Object(l.clone()));
-    }
-    Value::Object(w)
-}
-
-fn linia_env_nazwa(linia: &str) -> Option<String> {
-    let mut s = linia.trim_start_matches(system::py_isspace);
-    if let Some(reszta) = s.strip_prefix("export")
-        && reszta.starts_with(system::py_isspace)
-    {
-        s = reszta.trim_start_matches(system::py_isspace);
-    }
-    let mut znaki = s.char_indices();
-    let (_, pierwszy) = znaki.next()?;
-    if !(pierwszy.is_ascii_alphabetic() || pierwszy == '_') {
-        return None;
-    }
-    let mut koniec = pierwszy.len_utf8();
-    for (i, c) in znaki {
-        if c.is_ascii_alphanumeric() || c == '_' {
-            koniec = i + c.len_utf8();
-        } else {
-            break;
-        }
-    }
-    let nazwa = &s[..koniec];
-    let reszta = s[koniec..].trim_start_matches(system::py_isspace);
-    if reszta.starts_with('=') {
-        Some(nazwa.to_owned())
-    } else {
-        None
-    }
-}
-
-fn ustaw_zmienna(env_path: &Path, nazwa: &str, wartosc: &str) -> Result<(), ()> {
-    let tekst = match fs::read(env_path) {
-        Ok(dane) => String::from_utf8(dane).map_err(|_| ())?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(_) => return Err(()),
-    };
-    let mut wynik: Vec<String> = Vec::new();
-    let mut jest = false;
-    for linia in ftekst::linie(&tekst) {
-        if linia_env_nazwa(linia).as_deref() == Some(nazwa) {
-            if !jest {
-                wynik.push(format!("{nazwa}={wartosc}"));
-                jest = true;
-            }
-            continue;
-        }
-        wynik.push(linia.to_owned());
-    }
-    if !jest {
-        wynik.push(format!("{nazwa}={wartosc}"));
-    }
-    let tresc = format!("{}\n", wynik.join("\n"));
-    przenosne::zapisz_atomowo(env_path, tresc.as_bytes(), Some(0o600), 20).map_err(|_| ())?;
-    przenosne::chron(env_path, Some(false)).map_err(|_| ())
-}
-
-fn json_do_yaml(v: &Value) -> Yaml {
-    match v {
-        Value::Null => Yaml::Null,
-        Value::Bool(b) => Yaml::Bool(*b),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Yaml::Number(i.into())
-            } else if let Some(u) = n.as_u64() {
-                Yaml::Number(u.into())
-            } else if let Some(f) = n.as_f64() {
-                Yaml::Number(f.into())
-            } else {
-                Yaml::Null
-            }
-        }
-        Value::String(s) => Yaml::String(s.clone()),
-        Value::Array(a) => Yaml::Sequence(a.iter().map(json_do_yaml).collect()),
-        Value::Object(m) => {
-            let mut mapa = serde_yaml::Mapping::new();
-            for (k, v) in m {
-                mapa.insert(Yaml::String(k.clone()), json_do_yaml(v));
-            }
-            Yaml::Mapping(mapa)
-        }
-    }
-}
-
-fn yaml_do_json(v: &Yaml) -> Value {
-    match v {
-        Yaml::Null => Value::Null,
-        Yaml::Bool(b) => Value::Bool(*b),
-        Yaml::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Value::from(i)
-            } else if let Some(u) = n.as_u64() {
-                Value::from(u)
-            } else if let Some(f) = n.as_f64() {
-                Value::from(f)
-            } else {
-                Value::Null
-            }
-        }
-        Yaml::String(s) => Value::String(s.clone()),
-        Yaml::Sequence(a) => Value::Array(a.iter().map(yaml_do_json).collect()),
-        Yaml::Mapping(m) => {
-            let mut mapa = Map::new();
-            for (k, v) in m {
-                let klucz = match k {
-                    Yaml::String(s) => s.clone(),
-                    inne => match yaml_do_json(inne) {
-                        Value::String(s) => s,
-                        inne => tekst_pythona(&inne),
-                    },
-                };
-                mapa.insert(klucz, yaml_do_json(v));
-            }
-            Value::Object(mapa)
-        }
-        Yaml::Tagged(t) => yaml_do_json(&t.value),
-    }
-}
-
-fn json_porownanie(v: &Value) -> String {
-    dumps(v, false, true, None)
-}
-
-fn ustaw_sciezke_json(wezel: &mut Value, czesci: &[&str], wartosc: &Value) -> bool {
-    if czesci.is_empty() {
-        return false;
-    }
-    if !wezel.is_object() {
-        *wezel = Value::Object(Map::new());
-    }
-    let Some(obj) = wezel.as_object_mut() else {
-        return false;
-    };
-    if czesci.len() > 1 {
-        let klucz = czesci[0];
-        if !matches!(obj.get(klucz), Some(Value::Object(_))) {
-            obj.insert(klucz.to_owned(), Value::Object(Map::new()));
-        }
-        let Some(dziecko) = obj.get_mut(klucz) else {
-            return false;
-        };
-        return ustaw_sciezke_json(dziecko, &czesci[1..], wartosc);
-    }
-    let ostatni_oryg = czesci[0];
-    let plus_minus = ostatni_oryg.ends_with('+') || ostatni_oryg.ends_with('-');
-    let usun = ostatni_oryg.ends_with('-');
-    let ostatni = if plus_minus {
-        &ostatni_oryg[..ostatni_oryg.len() - 1]
-    } else {
-        ostatni_oryg
-    };
-
-    let nowa = if plus_minus {
-        let stara_lista: Vec<Value> = match obj.get(ostatni) {
-            Some(Value::Array(a)) => a.clone(),
-            _ => Vec::new(),
-        };
-        let stara_pusta = stara_lista.is_empty();
-        let kogo: HashSet<String> = match wartosc {
-            Value::Array(a) => {
-                if usun {
-                    a.iter()
-                        .map(|x| match x {
-                            Value::String(s) => s.clone(),
-                            inne => tekst_pythona(inne),
-                        })
-                        .collect()
-                } else {
-                    a.iter()
-                        .filter_map(|x| x.as_object())
-                        .filter_map(|m| m.get("provider"))
-                        .map(|p| match p {
-                            Value::String(s) => s.clone(),
-                            inne => tekst_pythona(inne),
-                        })
-                        .collect()
-                }
-            }
-            _ => HashSet::new(),
-        };
-        let mut wynik: Vec<Value> = stara_lista
-            .into_iter()
-            .filter(|e| {
-                let provider = e.as_object().and_then(|m| m.get("provider"));
-                let kogo_klucz = provider.map(|p| match p {
-                    Value::String(s) => s.clone(),
-                    inne => tekst_pythona(inne),
-                });
-                !kogo_klucz.is_some_and(|k| kogo.contains(&k))
-            })
-            .collect();
-        if !usun && let Value::Array(a) = wartosc {
-            wynik.extend(a.iter().cloned());
-        }
-        if wynik.is_empty() && stara_pusta {
-            return false;
-        }
-        Value::Array(wynik)
-    } else {
-        wartosc.clone()
-    };
-    let obecna = obj.get(ostatni).cloned().unwrap_or(Value::Null);
-    if json_porownanie(&obecna) != json_porownanie(&nowa) {
-        obj.insert(ostatni.to_owned(), nowa);
-        true
-    } else {
-        false
-    }
-}
-
-fn ustaw_klucze_json(cfg: &mut Value, klucze: &Map<String, Value>) -> bool {
-    let mut zmiana = false;
-    let mut pary: Vec<(&String, &Value)> = klucze.iter().collect();
-    pary.sort_by(|a, b| a.0.cmp(b.0));
-    for (klucz, wartosc) in pary {
-        let czesci: Vec<&str> = klucz.split('.').collect();
-        if czesci.is_empty() {
-            continue;
-        }
-        if ustaw_sciezke_json(cfg, &czesci, wartosc) {
-            zmiana = true;
-        }
-    }
-    zmiana
-}
-
-fn ustaw_w_profilach(u: &Uklad, klucze: &Map<String, Value>) -> Result<Vec<String>, ()> {
-    let mut agenci: Vec<&String> = klucze
-        .keys()
-        .filter(|a| u.dane.join("profiles").join(a.as_str()).join("config.yaml").is_file())
-        .collect();
-    if agenci.is_empty() {
-        return Ok(Vec::new());
-    }
-    agenci.sort();
-    let mut przed: Vec<(String, Vec<u8>)> = Vec::new();
-    for agent in &agenci {
-        let config = u.dane.join("profiles").join(agent.as_str()).join("config.yaml");
-        przed.push(((*agent).clone(), fs::read(&config).map_err(|_| ())?));
-    }
-    let mut zmienione = Vec::new();
-    for (agent, stare) in przed {
-        let config = u.dane.join("profiles").join(agent.as_str()).join("config.yaml");
-        let tekst = przenosne::czytaj_tekst(&config, Kodowanie::Utf8, 10).map_err(|_| ())?;
-        let cfg_yaml = serde_yaml::from_str::<Yaml>(&tekst).map_err(|_| ())?;
-        let mut cfg = if matches!(cfg_yaml, Yaml::Null) {
-            Value::Object(Map::new())
-        } else {
-            yaml_do_json(&cfg_yaml)
-        };
-        let Some(Value::Object(klucze_agenta)) = klucze.get(&agent) else {
-            continue;
-        };
-        if ustaw_klucze_json(&mut cfg, klucze_agenta) {
-            let yaml_nowy = json_do_yaml(&cfg);
-            let mut nowy = serde_yaml::to_string(&yaml_nowy).map_err(|_| ())?;
-            if !nowy.ends_with('\n') {
-                nowy.push('\n');
-            }
-            #[cfg(unix)]
-            let tryb = {
-                use std::os::unix::fs::PermissionsExt;
-                fs::metadata(&config).ok().map(|m| m.permissions().mode() & 0o777)
-            };
-            #[cfg(not(unix))]
-            let tryb: Option<u32> = None;
-            przenosne::zapisz_tekst(&config, &nowy, tryb).map_err(|_| ())?;
-            let po = fs::read(&config).map_err(|_| ())?;
-            if po != stare {
-                zmienione.push(agent);
-            }
-        }
-    }
-    Ok(zmienione)
-}
-
-fn as_posix(p: &Path) -> String {
-    p.to_string_lossy().replace('\\', "/")
-}
-
-fn losowy_hex(ile: usize) -> String {
-    let mut bajty = vec![0u8; ile];
-    let _ = getrandom::getrandom(&mut bajty);
-    let mut out = String::with_capacity(ile * 2);
-    for b in bajty {
-        use std::fmt::Write as _;
-        let _ = write!(out, "{b:02x}");
-    }
-    out
-}
-
-fn yaml_skalar(v: &Value) -> String {
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => (if *b { "true" } else { "false" }).to_owned(),
-        Value::Number(_) => tekst_pythona(v),
-        Value::String(s) => serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_owned()),
-        _ => "null".to_owned(),
-    }
-}
-
-fn yaml_klucz(k: &str) -> String {
-    static PROSTY: LazyLock<Regex> = LazyLock::new(|| Regex::new(PROSTY_KLUCZ_RE).unwrap());
-    if PROSTY.is_match(k) {
-        k.to_owned()
-    } else {
-        serde_json::to_string(k).unwrap_or_else(|_| "\"\"".to_owned())
-    }
-}
-
-fn yaml_linie(val: &Value, wciecie: usize) -> Vec<String> {
-    let pref = "  ".repeat(wciecie);
-    match val {
-        Value::Object(m) => {
-            if m.is_empty() {
-                return vec![format!("{pref}{{}}")];
-            }
-            let mut out = Vec::new();
-            for (k, v) in m {
-                let kk = yaml_klucz(k);
-                match v {
-                    Value::Object(m2) if !m2.is_empty() => {
-                        out.push(format!("{pref}{kk}:"));
-                        out.extend(yaml_linie(v, wciecie + 1));
-                    }
-                    Value::Array(a) if !a.is_empty() => {
-                        out.push(format!("{pref}{kk}:"));
-                        out.extend(yaml_linie(v, wciecie + 1));
-                    }
-                    Value::Object(_) => out.push(format!("{pref}{kk}: {{}}")),
-                    Value::Array(_) => out.push(format!("{pref}{kk}: []")),
-                    _ => out.push(format!("{pref}{kk}: {}", yaml_skalar(v))),
-                }
-            }
-            out
-        }
-        Value::Array(a) => {
-            if a.is_empty() {
-                return vec![format!("{pref}[]")];
-            }
-            let mut out = Vec::new();
-            for item in a {
-                let zlozone = matches!(item, Value::Object(m) if !m.is_empty())
-                    || matches!(item, Value::Array(x) if !x.is_empty());
-                if zlozone {
-                    out.push(format!("{pref}-"));
-                    out.extend(yaml_linie(item, wciecie + 1));
-                } else {
-                    out.push(format!("{pref}- {}", yaml_skalar(item)));
-                }
-            }
-            out
-        }
-        _ => vec![format!("{pref}{}", yaml_skalar(val))],
-    }
-}
-
-fn wpis_local_ai_lekkiego(d: &Value, lista: &Map<String, Value>) -> Value {
-    let mut baza = if prawdziwa(d) {
-        match wpis_local_ai(d, Some(lista), d.get("z_kluczem").is_some_and(prawdziwa)) {
-            Value::Object(m) => m,
-            _ => Map::new(),
-        }
-    } else {
-        let mut m = Map::new();
-        m.insert("name".to_owned(), Value::String(NAZWA.to_owned()));
-        m.insert("base_url".to_owned(), Value::String(ADRES.to_owned()));
-        m.insert("api_mode".to_owned(), Value::String("chat_completions".to_owned()));
-        m.insert("discover_models".to_owned(), Value::Bool(true));
-        m.insert("enabled".to_owned(), Value::Bool(false));
-        m
-    };
-    let mut extra = Map::new();
-    extra.insert("max_tokens".to_owned(), Value::from(1024));
-    let mut chat = Map::new();
-    chat.insert("enable_thinking".to_owned(), Value::Bool(false));
-    extra.insert("chat_template_kwargs".to_owned(), Value::Object(chat));
-    extra.insert("reasoning_budget".to_owned(), Value::from(0));
-    baza.insert("extra_body".to_owned(), Value::Object(extra));
-    Value::Object(baza)
-}
-
-fn konfig_lekkiego(u: &Uklad, d: &Value, lista: &Map<String, Value>) -> Value {
-    let model = {
-        let m = model_zapasowy(u, d, Some(lista));
-        if m.is_empty() { "local-model".to_owned() } else { m }
-    };
-    let mut model_map = Map::new();
-    model_map.insert("provider".to_owned(), Value::String(DOSTAWCA.to_owned()));
-    model_map.insert("default".to_owned(), Value::String(model));
-    let mut providers = Map::new();
-    providers.insert(DOSTAWCA.to_owned(), wpis_local_ai_lekkiego(d, lista));
-    let mut agent = Map::new();
-    agent.insert("reasoning_effort".to_owned(), Value::String("none".to_owned()));
-    agent.insert("max_turns".to_owned(), Value::from(4));
-    agent.insert("execution_guidance".to_owned(), Value::Bool(false));
-    agent.insert("task_completion_guidance".to_owned(), Value::Bool(false));
-    agent.insert("parallel_tool_call_guidance".to_owned(), Value::Bool(false));
-    agent.insert("tool_use_enforcement".to_owned(), Value::Bool(false));
-    agent.insert("environment_probe".to_owned(), Value::Bool(false));
-    agent.insert("bot_mode_protocol".to_owned(), Value::Bool(false));
-    agent.insert("stall_guards".to_owned(), Value::Bool(false));
-    let mut memory = Map::new();
-    memory.insert("memory_enabled".to_owned(), Value::Bool(false));
-    memory.insert("user_profile_enabled".to_owned(), Value::Bool(false));
-    let mut skills = Map::new();
-    skills.insert("creation_nudge_interval".to_owned(), Value::from(0));
-    let mut toolsets = Map::new();
-    toolsets.insert("api_server".to_owned(), Value::Array(Vec::new()));
-    let mut hints_api = Map::new();
-    hints_api.insert("replace".to_owned(), Value::String(WSKAZOWKA_PLATFORMY.to_owned()));
-    let mut hints = Map::new();
-    hints.insert("api_server".to_owned(), Value::Object(hints_api));
-    let mut terminal = Map::new();
-    terminal.insert("backend".to_owned(), Value::String("local".to_owned()));
-    terminal.insert(
-        "cwd".to_owned(),
-        Value::String(as_posix(&u.dane.join("profiles").join(PROFIL_LEKKI))),
-    );
-    let mut security = Map::new();
-    security.insert("protected_instruction_files".to_owned(), Value::Bool(false));
-    let mut updates = Map::new();
-    updates.insert("check".to_owned(), Value::Bool(false));
-    let mut plugins = Map::new();
-    plugins.insert(
-        "enabled".to_owned(),
-        Value::Array(vec![Value::String(WTYCZKA_STYLU.to_owned())]),
-    );
-    plugins.insert("load_timeout_seconds".to_owned(), Value::from(120));
-    let mut cfg = Map::new();
-    cfg.insert("model".to_owned(), Value::Object(model_map));
-    cfg.insert("providers".to_owned(), Value::Object(providers));
-    cfg.insert("agent".to_owned(), Value::Object(agent));
-    cfg.insert("memory".to_owned(), Value::Object(memory));
-    cfg.insert("skills".to_owned(), Value::Object(skills));
-    cfg.insert("platform_toolsets".to_owned(), Value::Object(toolsets));
-    cfg.insert("platform_hints".to_owned(), Value::Object(hints));
-    cfg.insert("terminal".to_owned(), Value::Object(terminal));
-    cfg.insert("security".to_owned(), Value::Object(security));
-    cfg.insert("updates".to_owned(), Value::Object(updates));
-    cfg.insert("plugins".to_owned(), Value::Object(plugins));
-    Value::Object(cfg)
-}
-
-fn konfig_yaml_lekkiego(u: &Uklad, d: &Value, lista: &Map<String, Value>) -> String {
-    let naglowek = "# Profil pomocniczy trybu lekkiego (jarvo/lekki_profil.py): nie jest agentem floty.\n\
-# Krótka instrukcja, zero narzędzi, bez pamięci i skilli, wyłączone myślenie i limit max_tokens.\n";
-    let cfg = konfig_lekkiego(u, d, lista);
-    format!("{naglowek}{}\n", yaml_linie(&cfg, 0).join("\n"))
-}
-
-fn zapisz_jesli_inny(plik: &Path, tresc: &str, tryb: Option<u32>) -> Result<bool, ()> {
-    if plik.is_file()
-        && let Ok(stara) = fs::read_to_string(plik)
-    {
-        let stara = przenosne::nowe_linie(&stara);
-        if &*stara == tresc {
-            return Ok(false);
-        }
-    }
-    if let Some(kat) = plik.parent() {
-        fs::create_dir_all(kat).map_err(|_| ())?;
-    }
-    przenosne::zapisz_atomowo(plik, tresc.as_bytes(), None, 20).map_err(|_| ())?;
-    if let Some(tryb) = tryb {
-        if tryb == 0o600 {
-            let _ = przenosne::chron(plik, Some(false));
-        } else if !jarvo_fundament::sciezki::WINDOWS {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = fs::set_permissions(plik, fs::Permissions::from_mode(tryb));
-            }
-        }
-    }
-    Ok(true)
-}
-
-fn zapewnij_env_lekkiego(u: &Uklad, kat: &Path, d: &Value) -> Result<bool, ()> {
-    static KLUCZ_API: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?m){KLUCZ_API_RE}")).unwrap());
-    static LOCAL_KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?m){LOCAL_KEY_RE}")).unwrap());
-    let plik = kat.join(".env");
-    let tekst_raw = if plik.is_file() {
-        fs::read_to_string(&plik).unwrap_or_default()
-    } else {
-        String::new()
-    };
-    let tekst = przenosne::nowe_linie(&tekst_raw).into_owned();
-    let mut nowy = tekst.clone();
-    if !KLUCZ_API.is_match(&nowy) {
-        if !nowy.is_empty() && !nowy.ends_with('\n') {
-            nowy.push('\n');
-        }
-        nowy.push_str(&format!("API_SERVER_KEY={}\n", losowy_hex(32)));
-    }
-    if d.get("z_kluczem").is_some_and(prawdziwa) {
-        let glowny = u.dane.join(".env");
-        let g_tekst = fs::read_to_string(&glowny).unwrap_or_default();
-        if let Some(m) = LOCAL_KEY.captures(&g_tekst)
-            && let Some(wartosc) = m.get(1)
-        {
-            let linia = format!("LOCAL_AI_API_KEY={}", wartosc.as_str());
-            if LOCAL_KEY.is_match(&nowy) {
-                nowy = LOCAL_KEY
-                    .replacen(&nowy, 1, regex::NoExpand(linia.as_str()))
-                    .into_owned();
-            } else {
-                if !nowy.is_empty() && !nowy.ends_with('\n') {
-                    nowy.push('\n');
-                }
-                nowy.push_str(&linia);
-                nowy.push('\n');
-            }
-        }
-    }
-    if nowy == tekst {
-        return Ok(false);
-    }
-    zapisz_jesli_inny(&plik, &nowy, Some(0o600))
-}
-
-fn lekki_profil_zapewnij(u: &Uklad, d: &Value, lista: &Map<String, Value>) -> Result<bool, ()> {
-    let kat = u.dane.join("profiles").join(PROFIL_LEKKI);
-    fs::create_dir_all(&kat).map_err(|_| ())?;
-    let mut zm = false;
-    zm |= zapisz_jesli_inny(&kat.join("SOUL.md"), SOUL, None)?;
-    zm |= zapisz_jesli_inny(&kat.join("config.yaml"), &konfig_yaml_lekkiego(u, d, lista), None)?;
-    zm |= zapewnij_env_lekkiego(u, &kat, d)?;
-    let wtyczka = u.dane.join("plugins").join(WTYCZKA_STYLU);
-    if wtyczka.is_dir()
-        && let Ok(true) = przenosne::ustaw_dowiazanie(&kat.join("plugins").join(WTYCZKA_STYLU), &wtyczka)
-    {
-        zm = true;
-    }
-    let wtyczki = kat.join("plugins");
-    if wtyczki.is_dir()
-        && let Ok(rd) = fs::read_dir(&wtyczki)
-    {
-        for wpis in rd.flatten() {
-            let p = wpis.path();
-            if p.file_name().and_then(|s| s.to_str()) != Some(WTYCZKA_STYLU)
-                && przenosne::jest_dowiazaniem(&p)
-                && przenosne::usun_dowiazanie(&p).is_ok()
-            {
-                zm = true;
-            }
-        }
-    }
-    Ok(zm)
-}
-
-fn zapasowy_klucze(u: &Uklad, d: &Value, lista: Option<&Map<String, Value>>) -> Map<String, Value> {
-    let mut out = Map::new();
-    let model = if d.get("wlaczony").is_some_and(prawdziwa) {
-        model_zapasowy(u, d, lista)
-    } else {
-        String::new()
-    };
-    if !model.is_empty() {
-        let mut wpis = Map::new();
-        wpis.insert("provider".to_owned(), Value::String(DOSTAWCA.to_owned()));
-        wpis.insert("model".to_owned(), Value::String(model));
-        out.insert(
-            "fallback_providers+".to_owned(),
-            Value::Array(vec![Value::Object(wpis)]),
-        );
-    } else {
-        out.insert(
-            "fallback_providers-".to_owned(),
-            Value::Array(vec![Value::String(DOSTAWCA.to_owned())]),
-        );
-    }
-    out
-}
-
-type WynikWlaczenia = Result<(Vec<String>, Vec<String>, (String, String)), ()>;
-
-pub(crate) fn wlacz_local_ai(
-    u: &Uklad,
-    adres: &str,
-    lista: &Map<String, Value>,
-    z_kluczem: bool,
-    domyslny: bool,
-) -> WynikWlaczenia {
-    let mut d = Map::new();
-    d.insert("wlaczony".to_owned(), Value::Bool(true));
-    d.insert("nazwa".to_owned(), Value::String(NAZWA.to_owned()));
-    d.insert("adres".to_owned(), Value::String(adres.to_owned()));
-    if z_kluczem {
-        d.insert("z_kluczem".to_owned(), Value::Bool(true));
-    }
-    let d_val = Value::Object(d);
-    let model = model_zapasowy(u, &d_val, Some(lista));
-    let mut d_zm = match d_val {
-        Value::Object(m) => m,
-        _ => Map::new(),
-    };
-    if !model.is_empty() {
-        d_zm.insert("model".to_owned(), Value::String(model.clone()));
-    }
-    if domyslny {
-        d_zm.insert("domyslny".to_owned(), Value::Bool(true));
-    }
-    let d_final = Value::Object(d_zm);
-    let tresc = format!("{}\n", dumps(&d_final, false, false, Some(2)));
-    przenosne::zapisz_atomowo(&u.stan.join(PLIK_LOCAL_AI), tresc.as_bytes(), None, 20).map_err(|_| ())?;
-    let mut agenci: Vec<String> = Vec::new();
-    if let Ok(rd) = fs::read_dir(u.dane.join("profiles")) {
-        for wpis in rd.flatten() {
-            let nazwa = wpis.file_name().to_string_lossy().into_owned();
-            if nazwa == PROFIL_LEKKI {
-                continue;
-            }
-            if wpis.path().join("config.yaml").symlink_metadata().is_ok() {
-                agenci.push(nazwa);
-            }
-        }
-    }
-    agenci.sort();
-    let w = wpis_local_ai(&d_final, Some(lista), z_kluczem);
-    let mut zmiany = Map::new();
-    zmiany.insert(format!("providers.{DOSTAWCA}"), w);
-    for (k, v) in zapasowy_klucze(u, &d_final, Some(lista)) {
-        zmiany.insert(k, v);
-    }
-    let mut pierwszy = lista.keys().next().cloned().unwrap_or_default();
-    if pierwszy.is_empty() {
-        pierwszy = model;
-    }
-    if domyslny && !pierwszy.is_empty() {
-        zmiany.insert("model.provider".to_owned(), Value::String(DOSTAWCA.to_owned()));
-        zmiany.insert("model.default".to_owned(), Value::String(pierwszy));
-    }
-    let mut mapa_agentow = Map::new();
-    for agent in &agenci {
-        mapa_agentow.insert(agent.clone(), Value::Object(zmiany.clone()));
-    }
-    let zmienione = ustaw_w_profilach(u, &mapa_agentow)?;
-    let lekki = lekki_profil_zapewnij(u, &d_final, lista)?;
-    let mut profile = zmienione;
-    if lekki {
-        profile.push(PROFIL_LEKKI.to_owned());
-    }
-    let restart = if profile.is_empty() {
-        ("bez_zmian".to_owned(), String::new())
-    } else {
-        restart_bramy_gdy_wolno(u)
-    };
-    Ok((profile, agenci, restart))
+pub(crate) fn uklad_instalacji() -> Option<Uklad> {
+    przy_uzyciu::uklad(&Proces).ok()
 }
 
 fn zapisz_klucz(home: &Path, klucz: &str) -> Result<(), ()> {
-    ustaw_zmienna(&home.join(".env"), KLUCZ_ENV, klucz)?;
+    crate::mozg::ustaw_zmienna(&home.join(".env"), KLUCZ_ENV, klucz, false)?;
     jarvo_install_fleet::envfile::share_keys(home, &HashSet::new())
         .map(|_| ())
         .map_err(|_| ())
+}
+
+fn gotowosc_po_zmianie(home: &Path, jarvo_dir: &Path) -> Value {
+    crate::mozg::po_zmianie_mozgu(home, jarvo_dir, &crate::brama::adres_api(home))
 }
 
 async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) -> Result<Value, BladAkcji> {
@@ -2943,17 +1835,21 @@ async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) 
     let lista_k = lista.clone();
     let klucz_k = klucz.clone();
     let z_kluczem = !klucz.is_empty();
-    let (restart, opis, _profile, _agenci) =
-        tokio::task::spawn_blocking(move || -> Result<(String, String, Vec<String>, Vec<String>), ()> {
-            if z_kluczem {
-                zapisz_klucz(&home, &klucz_k)?;
-            }
-            let (profile, agenci, (wynik, opis)) = wlacz_local_ai(&u, &adres_k, &lista_k, z_kluczem, domyslny)?;
-            Ok((wynik, opis, profile, agenci))
+    let (restart, opis) = tokio::task::spawn_blocking(move || -> Result<(String, String), ()> {
+        if z_kluczem {
+            zapisz_klucz(&home, &klucz_k)?;
+        }
+        let wynik =
+            jarvo_local_ai::wlacz(&u, &adres_k, &Value::Object(lista_k), z_kluczem, domyslny).map_err(|_| ())?;
+        Ok(if wynik.get("profile").is_some_and(prawdziwa) {
+            restart_bramy_gdy_wolno(&u)
+        } else {
+            ("bez_zmian".to_owned(), String::new())
         })
-        .await
-        .map_err(|_| BladAkcji::Wewnetrzny)?
-        .map_err(|_| BladAkcji::Wewnetrzny)?;
+    })
+    .await
+    .map_err(|_| BladAkcji::Wewnetrzny)?
+    .map_err(|_| BladAkcji::Wewnetrzny)?;
     {
         let mut cache = stan.serwery_cache.lock().unwrap_or_else(|e| e.into_inner());
         *cache = None;
@@ -2971,14 +1867,7 @@ async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) 
     if domyslny {
         let home2 = stan.home.clone();
         let jd = stan.jarvo_dir.clone();
-        tokio::task::spawn_blocking(move || {
-            rutyny_po_mozgu(&home2, &jd);
-        })
-        .await
-        .map_err(|_| BladAkcji::Wewnetrzny)?;
-        let home3 = stan.home.clone();
-        let jd2 = stan.jarvo_dir.clone();
-        let got = tokio::task::spawn_blocking(move || gotowosc_calosc(&home3, &jd2))
+        let got = tokio::task::spawn_blocking(move || gotowosc_po_zmianie(&home2, &jd))
             .await
             .map_err(|_| BladAkcji::Wewnetrzny)?;
         wynik.insert("domyslny".to_owned(), Value::Bool(true));
@@ -3011,87 +1900,9 @@ fn port_api_bramy(dane: &Path) -> Option<u16> {
     }
 }
 
-fn http_status_200(url: &url::Url, timeout: Duration) -> bool {
-    let Some(host_obj) = url.host() else {
-        return false;
-    };
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    let port = url.port_or_known_default().unwrap_or(80);
-    let poczatek = Instant::now();
-    let (adresy, host_naglowek): (Vec<std::net::SocketAddr>, String) = match host_obj {
-        url::Host::Ipv4(ip) => {
-            let hh = if url.port().is_some() {
-                format!("{host}:{port}")
-            } else {
-                host.to_owned()
-            };
-            (vec![std::net::SocketAddr::new(IpAddr::V4(ip), port)], hh)
-        }
-        url::Host::Ipv6(ip) => {
-            let hh = if url.port().is_some() {
-                format!("[{ip}]:{port}")
-            } else {
-                format!("[{ip}]")
-            };
-            (vec![std::net::SocketAddr::new(IpAddr::V6(ip), port)], hh)
-        }
-        url::Host::Domain(domena) => {
-            let hh = if url.port().is_some() {
-                format!("{host}:{port}")
-            } else {
-                host.to_owned()
-            };
-            let adresy = match (domena, port).to_socket_addrs() {
-                Ok(a) => a.collect(),
-                Err(_) => return false,
-            };
-            (adresy, hh)
-        }
-    };
-    let mut polaczenie = None;
-    for adres in adresy {
-        let pozostalo = timeout.saturating_sub(poczatek.elapsed());
-        if pozostalo.is_zero() {
-            break;
-        }
-        if let Ok(s) = TcpStream::connect_timeout(&adres, pozostalo) {
-            polaczenie = Some(s);
-            break;
-        }
-    }
-    let Some(mut strumien) = polaczenie else {
-        return false;
-    };
-    let pozostalo = timeout.saturating_sub(poczatek.elapsed());
-    if pozostalo.is_zero() {
-        return false;
-    }
-    let _ = strumien.set_read_timeout(Some(pozostalo));
-    let _ = strumien.set_write_timeout(Some(pozostalo));
-    let sciezka = match url.query() {
-        Some(q) => format!("{}?{}", url.path(), q),
-        None => url.path().to_owned(),
-    };
-    let zapytanie = format!(
-        "GET {sciezka} HTTP/1.1\r\nHost: {host_naglowek}\r\nConnection: close\r\nUser-Agent: jarvo-panel\r\n\r\n"
-    );
-    if strumien.write_all(zapytanie.as_bytes()).is_err() {
-        return false;
-    }
-    let mut czytnik = BufReader::new(strumien);
-    let mut linia = String::new();
-    if czytnik.read_line(&mut linia).is_err() {
-        return false;
-    }
-    let mut czesci = linia.split_whitespace();
-    let _wersja = czesci.next();
-    matches!(czesci.next().and_then(|s| s.parse::<u16>().ok()), Some(200))
-}
-
 #[cfg(unix)]
 fn zapytaj_brame(dane: &Path) -> Option<Value> {
+    use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
     let bezposrednie = dane.join("gateway.sock");
     let sciezka = if bezposrednie.exists() {
@@ -3238,205 +2049,6 @@ fn restart_bramy_gdy_wolno(u: &Uklad) -> (String, String) {
     ("blad".to_owned(), opis)
 }
 
-fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
-    let p = home.join("gateway-starts.log");
-    let mut plik = fs::File::open(&p).ok()?;
-    let dlugosc = plik.seek(SeekFrom::End(0)).ok()?;
-    plik.seek(SeekFrom::Start(dlugosc.saturating_sub(512))).ok()?;
-    let mut dane = Vec::new();
-    plik.read_to_end(&mut dane).ok()?;
-    let tekst: String = dane
-        .iter()
-        .map(|&b| if b < 0x80 { b as char } else { '\u{fffd}' })
-        .collect();
-    let slowa: Vec<&str> = tekst.split(system::py_isspace).filter(|s| !s.is_empty()).collect();
-    for s in slowa.iter().rev() {
-        let Some(t) = parsuj::<f64>(s) else {
-            continue;
-        };
-        return Some((teraz - t).max(0.0));
-    }
-    None
-}
-
-fn brama_mloda(home: &Path, teraz: f64) -> bool {
-    wiek_bramy(home, teraz).is_some_and(|w| w < 120.0)
-}
-
-fn stan_bramy_wstaje(home: &Path, teraz: f64) -> bool {
-    let p = home.join("gateway_state.json");
-    let Ok(meta) = fs::metadata(&p) else {
-        return false;
-    };
-    if meta.len() > 65536 {
-        return false;
-    }
-    let Ok(tekst) = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 1) else {
-        return false;
-    };
-    let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
-        return false;
-    };
-    let Ok(meta) = fs::metadata(&p) else {
-        return false;
-    };
-    let wiek = match meta.modified() {
-        Ok(t) => match t.duration_since(UNIX_EPOCH) {
-            Ok(d) => teraz - d.as_secs_f64(),
-            Err(e) => teraz + e.duration().as_secs_f64(),
-        },
-        Err(_) => return false,
-    };
-    if matches!(
-        d.get("gateway_state"),
-        Some(Value::String(s)) if s == "starting" || s == "restarting"
-    ) {
-        return true;
-    }
-    d.get("desired_state").and_then(Value::as_str) == Some("running") && (-5.0..120.0).contains(&wiek)
-}
-
-fn lstrip_py(s: &str) -> &str {
-    s.trim_start_matches(system::py_isspace)
-}
-
-fn _pole(tekst: &str, etykieta: &str) -> Option<String> {
-    let etykieta_mala = etykieta.to_lowercase();
-    let etykieta_dl = etykieta.chars().count();
-    for linia in ftekst::linie(tekst) {
-        let s = system::py_strip(linia);
-        if !s.starts_with('-') {
-            continue;
-        }
-        let rest = lstrip_py(&s[1..]);
-        if !rest.to_lowercase().starts_with(&etykieta_mala) {
-            continue;
-        }
-        let po = rest.chars().skip(etykieta_dl).collect::<String>();
-        let wartosc = system::py_strip(po.trim_start_matches([' ', ':']));
-        if wartosc.starts_with('<') && wartosc.ends_with('>') {
-            return Some(String::new());
-        }
-        return Some(wartosc.to_owned());
-    }
-    None
-}
-
-fn wlasciciel_sciezka(sciezka: &Path) -> Value {
-    static FIRMA_SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\s*(?:→|->|\||;)\s*")).unwrap());
-    let mut imie = String::new();
-    let mut firma = String::new();
-    if let Ok(dane) = fs::read(sciezka) {
-        let tekst = String::from_utf8_lossy(&dane);
-        let tekst = przenosne::nowe_linie(&tekst);
-        let tekst: String = tekst.chars().take(20_000).collect();
-        let imie_raw = _pole(&tekst, "Imię / jak się zwracać").unwrap_or_default();
-        let imie_czesc = imie_raw.split(',').next().unwrap_or("").split('(').next().unwrap_or("");
-        imie = _czysty(imie_czesc, 40);
-        let firma_raw = match _pole(&tekst, "Firma / marki (nazwa → strona → brand kit)") {
-            Some(v) => v,
-            None => _pole(&tekst, "Firma / marki").unwrap_or_default(),
-        };
-        let pierwsza = FIRMA_SPLIT.split(&firma_raw).next().unwrap_or("");
-        firma = _czysty(pierwsza, 60);
-    }
-    let mut out = Map::new();
-    out.insert("imie".to_owned(), Value::String(imie));
-    out.insert("firma".to_owned(), Value::String(firma));
-    Value::Object(out)
-}
-
-fn pierwsza_sesja_id(sciezka: &Path) -> Option<String> {
-    let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 1).ok()?;
-    let dane: Value = serde_json::from_str(&tekst).ok()?;
-    let mapa = dane.as_object()?;
-    mapa.get("watek_id").and_then(Value::as_str).map(str::to_owned)
-}
-
-fn yaml_str_or_empty(v: &Yaml) -> String {
-    if !yaml_prawdziwa(v) {
-        return String::new();
-    }
-    match v {
-        Yaml::String(s) => s.clone(),
-        Yaml::Bool(b) => (if *b { "True" } else { "False" }).to_owned(),
-        Yaml::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                i.to_string()
-            } else if let Some(u) = n.as_u64() {
-                u.to_string()
-            } else if let Some(f) = n.as_f64() {
-                jarvo_fundament::json::repr_float(f)
-            } else {
-                String::new()
-            }
-        }
-        _ => String::new(),
-    }
-}
-
-fn dostawca(profil: &Path) -> (String, String) {
-    let cfg = config_yaml(profil);
-    let Some(m) = yaml_get(&cfg, "model") else {
-        return (String::new(), String::new());
-    };
-    if !matches!(m, Yaml::Mapping(_)) {
-        return (String::new(), String::new());
-    }
-    let provider = yaml_get(m, "provider").map(yaml_str_or_empty).unwrap_or_default();
-    let provider = system::py_strip(&provider).to_lowercase();
-    let base_url = yaml_get(m, "base_url").map(yaml_str_or_empty).unwrap_or_default();
-    let base_url = system::py_strip(&base_url).to_owned();
-    (provider, base_url)
-}
-
-fn stan_modelu(profil: &Path) -> Value {
-    let (d, base_url) = dostawca(profil);
-    let mut out = Map::new();
-    if d.is_empty() {
-        out.insert("dostawca".to_owned(), Value::String(String::new()));
-        out.insert("polaczony".to_owned(), Value::Bool(false));
-        out.insert("sposob".to_owned(), Value::String("brak".to_owned()));
-        return Value::Object(out);
-    }
-    if d == "custom" {
-        out.insert("dostawca".to_owned(), Value::String(d));
-        out.insert("polaczony".to_owned(), Value::Bool(!base_url.is_empty()));
-        out.insert("sposob".to_owned(), Value::String("klucz".to_owned()));
-        return Value::Object(out);
-    }
-    if d == "local-ai" || d == "custom:local-ai" {
-        let cfg = config_yaml(profil);
-        let lok = yaml_get(&cfg, "providers").and_then(|p| yaml_get(p, "local-ai"));
-        let ok = !base_url.is_empty()
-            || lok.is_some_and(|l| {
-                matches!(l, Yaml::Mapping(_))
-                    && yaml_get(l, "enabled").is_none_or(yaml_prawdziwa)
-                    && yaml_get(l, "base_url").is_some_and(yaml_prawdziwa)
-            });
-        out.insert("dostawca".to_owned(), Value::String("local-ai".to_owned()));
-        out.insert("polaczony".to_owned(), Value::Bool(ok));
-        out.insert("sposob".to_owned(), Value::String("lokalny".to_owned()));
-        return Value::Object(out);
-    }
-    if OAUTH_ZNANI.contains(&d.as_str()) {
-        let ok = profil.join("auth.json").is_file();
-        out.insert("dostawca".to_owned(), Value::String(d));
-        out.insert("polaczony".to_owned(), Value::Bool(ok));
-        out.insert("sposob".to_owned(), Value::String("oauth".to_owned()));
-        return Value::Object(out);
-    }
-    let mut zmienne: Vec<String> = klucze_dostawcy(&d).iter().map(|s| (*s).to_owned()).collect();
-    if zmienne.is_empty() {
-        zmienne.push(format!("{}_API_KEY", d.to_uppercase().replace('-', "_")));
-    }
-    let polaczony = zmienna_obecna(profil, &zmienne);
-    out.insert("dostawca".to_owned(), Value::String(d));
-    out.insert("polaczony".to_owned(), Value::Bool(polaczony));
-    out.insert("sposob".to_owned(), Value::String("klucz".to_owned()));
-    Value::Object(out)
-}
-
 fn app_repo() -> Option<PathBuf> {
     let _root = std::env::var_os("JARVO_ROOT").filter(|v| !v.is_empty())?;
     let raw = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty())?;
@@ -3446,165 +2058,6 @@ fn app_repo() -> Option<PathBuf> {
     } else {
         None
     }
-}
-
-fn dane_instalacji(home: &Path) -> PathBuf {
-    uklad_instalacji().map(|u| u.dane).unwrap_or_else(|| home.to_path_buf())
-}
-
-fn rutyny_ids(app: Option<&Path>) -> Vec<String> {
-    static ID_RUTYNY: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(?m)^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#).unwrap());
-    let mut ids: Vec<String> = Vec::new();
-    if let Some(app) = app {
-        let plik = app.join("profiles").join("jarvo").join("cron").join("jobs.yaml");
-        if let Ok(dane) = fs::read(&plik) {
-            let tekst = String::from_utf8_lossy(&dane);
-            let tekst = przenosne::nowe_linie(&tekst);
-            for caps in ID_RUTYNY.captures_iter(tekst.as_ref()) {
-                if let Some(m) = caps.get(1) {
-                    let s = m.as_str().to_owned();
-                    if !ids.contains(&s) {
-                        ids.push(s);
-                    }
-                }
-            }
-        }
-    }
-    if ids.is_empty() {
-        ids = vec![
-            "jarvo-patrol".to_owned(),
-            "jarvo-daily-brief".to_owned(),
-            "jarvo-weekly-review".to_owned(),
-            "jarvo-knowledge-freshness".to_owned(),
-        ];
-    }
-    ids
-}
-
-struct RutynaStan {
-    jest: bool,
-    wlaczona: bool,
-    biegla: bool,
-}
-
-fn stan_rutyn(home: &Path, app: Option<&Path>) -> (bool, Vec<RutynaStan>) {
-    let dane = dane_instalacji(home);
-    let plik = dane.join("profiles").join("jarvo").join("cron").join("jobs.json");
-    let dane_json = wczytaj_json(&plik);
-    let jobs = match dane_json.get("jobs") {
-        Some(Value::Array(a)) => a.clone(),
-        _ => Vec::new(),
-    };
-    let mut mapa: HashMap<String, Map<String, Value>> = HashMap::new();
-    for j in jobs {
-        if let Value::Object(m) = j {
-            let id = m.get("id").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
-            mapa.insert(id, m);
-        }
-    }
-    let mut lista = Vec::new();
-    for id in rutyny_ids(app) {
-        if let Some(j) = mapa.get(&id) {
-            let enabled = j.get("enabled").map(prawdziwa).unwrap_or(true);
-            let state = j
-                .get("state")
-                .filter(|v| prawdziwa(v))
-                .map(tekst_pythona)
-                .unwrap_or_default();
-            let paused = system::py_strip(&state) == "paused" || j.get("paused_at").is_some_and(prawdziwa);
-            let wlaczona = enabled && !paused;
-            let biegla = j.get("last_run_at").is_some_and(prawdziwa);
-            lista.push(RutynaStan {
-                jest: true,
-                wlaczona,
-                biegla,
-            });
-        } else {
-            lista.push(RutynaStan {
-                jest: false,
-                wlaczona: false,
-                biegla: false,
-            });
-        }
-    }
-    (plik.is_file(), lista)
-}
-
-fn rutyny_dzialaja(home: &Path, _jarvo_dir: &Path) -> bool {
-    let Some(app) = app_repo() else {
-        return false;
-    };
-    let (_, lista) = stan_rutyn(home, Some(&app));
-    lista.iter().any(|r| r.wlaczona)
-}
-
-fn rutyny_po_mozgu(home: &Path, jarvo_dir: &Path) {
-    let Some(app) = app_repo() else {
-        return;
-    };
-    let (_, lista) = stan_rutyn(home, Some(&app));
-    let jest: Vec<&RutynaStan> = lista.iter().filter(|r| r.jest).collect();
-    if jest.is_empty() || jest.iter().any(|r| r.wlaczona || r.biegla) {
-        return;
-    }
-    let zapis = wczytaj_json(&jarvo_dir.join("state").join("rutyny.json"));
-    if zapis.get("wlaczone").is_some() {
-        return;
-    }
-    let mut cmd = crate::jarvo_bin::polecenie();
-    cmd.args(["rutyny", "on"]);
-    cmd.stdin(Stdio::null());
-    let _ = proces::proba(&mut cmd, Duration::from_secs(120));
-}
-
-fn historia_jest(pierwsza: &Path, jarvo_dir: &Path) -> bool {
-    if pierwsza_sesja_id(pierwsza).is_some() {
-        return true;
-    }
-    let db = jarvo_dir.join("state").join("rozmowy.db");
-    let Ok(conn) = rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else {
-        return false;
-    };
-    let przed = czas_teraz() - 7.0 * 86400.0;
-    let wynik: Result<i64, _> = conn.query_row(
-        "SELECT count(*) FROM (SELECT 1 FROM watki w WHERE w.rodzaj != 'test' AND w.czat = 0 AND substr(w.id, 1, 3) != 'wp_' \
-         AND w.utworzony_at < ?1 AND EXISTS (SELECT 1 FROM przebiegi p WHERE p.watek_id = w.id \
-         AND p.stan = 'gotowe') LIMIT ?2)",
-        rusqlite::params![przed, 5i64],
-        |row| row.get(0),
-    );
-    wynik.map(|n| n >= 5).unwrap_or(false)
-}
-
-fn gotowosc_calosc(home: &Path, jarvo_dir: &Path) -> Value {
-    let profil = home.join("profiles").join("jarvo");
-    let user_md = jarvo_dir.join("knowledge").join("user").join("USER.md");
-    let pierwsza = home.join("jarvo").join("state").join("pierwsza-sesja.json");
-    let api_base = crate::brama::adres_api(home);
-    let w = wlasciciel_sciezka(&user_md);
-    let ps = pierwsza_sesja_id(&pierwsza);
-    let model = stan_modelu(&profil);
-    let teraz = czas_teraz();
-    let brama = if zdrowie_bramy(&api_base) {
-        "ok"
-    } else if brama_mloda(home, teraz) || stan_bramy_wstaje(home, teraz) {
-        "startuje"
-    } else {
-        "niedostepna"
-    };
-    let imie_ok = w.get("imie").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
-    let pierwsza_id = ps.clone().unwrap_or_default();
-    let rutyny = rutyny_dzialaja(home, jarvo_dir);
-    let historia = historia_jest(&pierwsza, jarvo_dir);
-    let mut got = Map::new();
-    got.insert("model".to_owned(), model);
-    got.insert("brama".to_owned(), Value::String(brama.to_owned()));
-    got.insert("profil_wlasciciela".to_owned(), Value::Bool(imie_ok));
-    got.insert("pierwsza_sesja".to_owned(), Value::String(pierwsza_id));
-    got.insert("rutyny".to_owned(), Value::Bool(rutyny));
-    got.insert("historia".to_owned(), Value::Bool(historia));
-    Value::Object(got)
 }
 
 fn typ_bledu_rdzenia(blad: &jarvo_fundament::Blad) -> String {
@@ -3732,8 +2185,7 @@ fn zainstaluj_w_tle(
     let koniec = match wynik.map_err(blad_logiki) {
         Ok(mut wynik) => {
             if domyslny {
-                rutyny_po_mozgu(&stan.home, &stan.jarvo_dir);
-                wynik["gotowosc"] = gotowosc_calosc(&stan.home, &stan.jarvo_dir);
+                wynik["gotowosc"] = gotowosc_po_zmianie(&stan.home, &stan.jarvo_dir);
             }
             let (model, model_en) = match wynik["model"].as_str() {
                 None | Some("") => ("model lokalny", "the local model"),
@@ -3770,7 +2222,7 @@ struct LokalnyInstalujBody {
 }
 
 fn waliduj_lokalny(v: &Value) -> Result<LokalnyBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(obj) = v.as_object() else {
@@ -3804,7 +2256,7 @@ fn waliduj_lokalny(v: &Value) -> Result<LokalnyBody, String> {
 }
 
 fn waliduj_instaluj(v: &Value) -> Result<LokalnyInstalujBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(obj) = v.as_object() else {
@@ -3853,89 +2305,11 @@ fn waliduj_instaluj(v: &Value) -> Result<LokalnyInstalujBody, String> {
 }
 
 fn waliduj_puste(v: &Value) -> Result<(), String> {
-    if v.is_object() && !czy_niefinit(v) {
+    if v.is_object() && !cialo::czy_niefinit(v) {
         Ok(())
     } else {
         Err(String::new())
     }
-}
-
-pub(crate) fn czy_niefinit(v: &Value) -> bool {
-    v.as_object()
-        .is_some_and(|m| m.len() == 1 && m.get("__jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
-}
-
-fn parsuj_json_cialo(bajty: &[u8]) -> Option<Value> {
-    if bajty.is_empty() {
-        return Some(Value::Object(Map::new()));
-    }
-    if let Ok(v) = serde_json::from_slice::<Value>(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let mut out = String::with_capacity(tekst.len());
-    let b = tekst.as_bytes();
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some("-Infinity")
-        } else if reszta.starts_with("Infinity") {
-            Some("Infinity")
-        } else if reszta.starts_with("NaN") {
-            Some("NaN")
-        } else {
-            None
-        };
-        if let Some(token) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str("{\"__jarvo_niefinit\":true}");
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str::<Value>(&out).ok()
-}
-
-fn blad_415() -> Response {
-    crate::blad(415, "zly_typ", "Treść musi być w JSON.", "The body must be JSON.")
-}
-
-fn blad_413() -> Response {
-    crate::blad(
-        413,
-        "za_duze",
-        "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.",
-        "The message is too large: send smaller or fewer images.",
-    )
 }
 
 fn blad_pole(pole: &str) -> Response {
@@ -3962,43 +2336,17 @@ fn blad_pole(pole: &str) -> Response {
 
 async fn czytaj_cialo<T>(req: Request, maks: usize, waliduj: fn(&Value) -> Result<T, String>) -> Result<T, Response> {
     let (czesci, body) = req.into_parts();
-    let typ = czesci
-        .headers
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let typ = typ.split(';').next().unwrap_or("").trim().to_lowercase();
-    if typ != "application/json" {
-        return Err(blad_415());
-    }
-    let dlugosc = czesci
-        .headers
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| parsuj::<i128>(s).unwrap_or(0))
-        .unwrap_or(0);
-    if dlugosc > maks as i128 {
-        return Err(blad_413());
-    }
-    let bajty = match to_bytes(body, maks).await {
-        Ok(b) => b,
-        Err(_) => return Err(blad_413()),
-    };
-    let Some(wartosc) = parsuj_json_cialo(&bajty) else {
+    let Some(wartosc) = cialo::json(&czesci.headers, body, maks).await? else {
         return Err(blad_pole(""));
     };
     waliduj(&wartosc).map_err(|pole| blad_pole(&pole))
 }
 
-fn odpowiedz_bledu_akcji(blad: BladAkcji, hf: bool) -> Response {
+fn odpowiedz_bledu_akcji(blad: BladAkcji) -> Response {
     match blad {
         BladAkcji::Lokalny(e) => {
             let status = if e.kod == "brak_instalacji" { 503 } else { 422 };
             crate::blad(status, e.kod, &e.pl, &e.en)
-        }
-        BladAkcji::Instalacji(e) => {
-            let status = if hf && e.kod == "hf_blad_polaczenia" { 503 } else { 422 };
-            crate::blad(status, &e.kod, &e.pl, &e.en)
         }
         BladAkcji::Wewnetrzny => (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response(),
     }
@@ -4168,7 +2516,7 @@ async fn lokalne_podlacz(State(stan): State<Arc<Stan>>, req: Request) -> Respons
     pod_zamkiem(&stan, async move {
         match praca.await {
             Ok(v) => crate::odpowiedz_json(200, &v),
-            Err(b) => odpowiedz_bledu_akcji(b, false),
+            Err(b) => odpowiedz_bledu_akcji(b),
         }
     })
     .await
@@ -4421,6 +2769,29 @@ mod testy {
         assert!(env.contains("\nFOO_TOKEN=b\nLOCAL_AI_API_KEY=k\n"), "{env}");
     }
 
+    #[test]
+    fn adres_serwera_dostaje_v1_a_http_tylko_w_sieci_domowej() {
+        let dobry = |t: &str| adres_serwera(t).ok();
+        assert_eq!(
+            dobry(" 192.168.1.5:8080 ").as_deref(),
+            Some("http://192.168.1.5:8080/v1")
+        );
+        assert_eq!(dobry("localhost:1234/v1/").as_deref(), Some("http://localhost:1234/v1"));
+        assert_eq!(dobry("http://[::1]:9000").as_deref(), Some("http://[::1]:9000/v1"));
+        assert_eq!(dobry("https://8.8.8.8/api").as_deref(), Some("https://8.8.8.8/api"));
+        for zly in [
+            "",
+            "a b",
+            "ftp://127.0.0.1",
+            "http://u:p@127.0.0.1",
+            "127.0.0.1:1?x=1",
+            "127.0.0.1:99999",
+        ] {
+            assert!(adres_serwera(zly).is_err_and(|b| b.kod == "zly_adres"), "{zly}");
+        }
+        assert!(adres_serwera("8.8.8.8:80").is_err_and(|b| b.kod == "adres_zewnetrzny"));
+    }
+
     fn uklad_proby(root: &Path) -> Uklad {
         let p = |n: &str| root.join(n);
         let u = Uklad {
@@ -4435,6 +2806,27 @@ mod testy {
         fs::create_dir_all(&u.dane).unwrap();
         fs::create_dir_all(&u.stan).unwrap();
         u
+    }
+
+    /// Ustawienia agenta, które są dowiązaniem: zapis kładzie w profilu własny plik, a cel dowiązania zostaje nietknięty.
+    #[cfg(unix)]
+    #[test]
+    fn podlaczenie_modelu_zastepuje_dowiazane_ustawienia_agenta() {
+        use std::os::unix::fs::PermissionsExt;
+        let dom = tempfile::tempdir().unwrap();
+        let u = uklad_proby(dom.path());
+        let cel = dom.path().join("wspolny.yaml");
+        fs::write(&cel, "model:\n  provider: a\n").unwrap();
+        let config = u.dane.join("profiles/jarvo/config.yaml");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&cel, &config).unwrap();
+        let lista = serde_json::json!({"m": {"context_length": 8192}});
+        jarvo_local_ai::wlacz(&u, "http://127.0.0.1:1/v1", &lista, false, true).unwrap();
+        let stan = fs::symlink_metadata(&config).unwrap();
+        assert!(stan.is_file());
+        assert_eq!(stan.permissions().mode() & 0o777, 0o600);
+        assert!(fs::read_to_string(&config).unwrap().contains("local-ai"));
+        assert_eq!(fs::read_to_string(&cel).unwrap(), "model:\n  provider: a\n");
     }
 
     #[test]
@@ -4503,7 +2895,7 @@ mod testy {
             fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=dobry\n").unwrap();
             let adres = serwer_z_kluczem().await;
             let ust = serde_json::json!({"wlaczony": true, "adres": adres, "z_kluczem": true, "model": "qwen-8b"});
-            fs::write(u.stan.join(PLIK_LOCAL_AI), ust.to_string()).unwrap();
+            fs::write(u.stan.join(local_ai::PLIK), ust.to_string()).unwrap();
             let port: u16 = adres.split([':', '/']).nth(4).unwrap().parse().unwrap();
             fs::write(u.stan.join(PLIK_USLUGI), format!("{{\"port\": {port}}}")).unwrap();
             let (_, lokalne) = router(u.dane.clone(), crate::strumien::Hub::default());
@@ -4520,7 +2912,7 @@ mod testy {
             // ponowne podłączenie tym samym adresem bez wpisywania klucza (menu modeli podaje sam adres)
             podlacz(lokalne.stan.clone(), adres.clone(), String::new(), false)
                 .await
-                .map_err(|e| odpowiedz_bledu_akcji(e, false).status())
+                .map_err(|e| odpowiedz_bledu_akcji(e).status())
                 .unwrap();
             assert_eq!(lokalne.ustawienie()["z_kluczem"], true);
         });

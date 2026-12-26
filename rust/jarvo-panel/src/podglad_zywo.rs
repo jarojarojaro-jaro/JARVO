@@ -5,6 +5,7 @@
 //! Bez Pythona: stan czytany z plików instalacji, obraz z adb + scrcpy-server, kanału `ster` usługi
 //! Komputera, `ffmpeg` (X11) i natywnego HTTP PhoneUse.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::future::Future;
@@ -24,16 +25,20 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::get;
+use base64::DecodeError;
+use base64::alphabet::STANDARD;
+use base64::engine::{DecodePaddingMode, Engine as _, GeneralPurpose, GeneralPurposeConfig};
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use futures_util::future::poll_fn;
-use jarvo_fundament::json::{dumps, parsuj, prawdziwa, repr_float, tekst_pythona, wczytaj_json};
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, repr_float, tekst_pythona};
 use jarvo_fundament::otoczenie::{Otoczenie, Proces};
 use jarvo_fundament::proces;
-use jarvo_fundament::sciezka::{tekst_sciezki, zlacz};
-use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
+use jarvo_logika_instalacji::pobieracz;
+use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji};
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Number, Value};
@@ -94,8 +99,6 @@ const FLAGA_KONFIG: u64 = 1 << 62;
 const FLAGA_KLUCZ: u64 = 1 << 61;
 const MASKA_PTS: u64 = FLAGA_KLUCZ - 1;
 const PORT_CIALA: u16 = 18888;
-const USTAWIENIA: [&str; 4] = ["JARVO_PANEL_PORT", "JARVO_API_PORT", "JARVO_LEKKA", "JARVO_DODATKI"];
-
 static NAZWA_TELEFONU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\n?\z").expect("wzór nazwy telefonu"));
 static WYMIARY_FFMPEG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+)x(\d+)").expect("wzór wymiarów"));
@@ -183,39 +186,27 @@ fn liczba_g(x: f64) -> String {
     }
 }
 
+/// Base64 klatki; telefony dzielą tekst na wiersze albo pomijają wypełnienie.
 fn base64_dekoduj(s: &str) -> Result<Vec<u8>, String> {
-    let mut wynik = Vec::with_capacity(s.len() * 3 / 4);
-    let mut bufor: u32 = 0;
-    let mut bity: u32 = 0;
-    let mut padding = 0usize;
-    for b in s.bytes() {
-        if b == b'=' {
-            padding += 1;
-            continue;
-        }
-        if matches!(b, b'\n' | b'\r' | b' ' | b'\t') {
-            continue;
-        }
-        let v = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return Err("zły znak base64".to_owned()),
-        };
-        bufor = (bufor << 6) | u32::from(v);
-        bity += 6;
-        if bity >= 8 {
-            bity -= 8;
-            wynik.push((bufor >> bity) as u8);
-            bufor &= (1 << bity) - 1;
-        }
-    }
-    if padding > 2 || bity >= 6 {
+    const SILNIK: GeneralPurpose = GeneralPurpose::new(
+        &STANDARD,
+        GeneralPurposeConfig::new()
+            .with_decode_allow_trailing_bits(true)
+            .with_decode_padding_mode(DecodePaddingMode::RequireNone),
+    );
+    let pomijany = |c: char| matches!(c, '=' | '\n' | '\r' | ' ' | '\t');
+    if s.matches('=').count() > 2 {
         return Err("złe wypełnienie base64".to_owned());
     }
-    Ok(wynik)
+    let same_znaki: Cow<'_, str> = if s.contains(pomijany) {
+        s.replace(pomijany, "").into()
+    } else {
+        s.into()
+    };
+    SILNIK.decode(same_znaki.as_bytes()).map_err(|e| match e {
+        DecodeError::InvalidByte(..) => "zły znak base64".to_owned(),
+        _ => "złe wypełnienie base64".to_owned(),
+    })
 }
 
 fn int_z_wartosci(v: &Value) -> Result<i64, String> {
@@ -842,7 +833,6 @@ enum ZdarzenieScrcpy {
 }
 
 enum Etap {
-    Proba,
     Urzadzenie,
     Kodek,
     Naglowek,
@@ -854,10 +844,10 @@ struct ParserScrcpy {
 }
 
 impl ParserScrcpy {
-    fn nowy(bajt_proby: bool) -> Self {
+    fn nowy() -> Self {
         Self {
             bufor: Vec::new(),
-            etap: if bajt_proby { Etap::Proba } else { Etap::Urzadzenie },
+            etap: Etap::Urzadzenie,
         }
     }
 
@@ -868,13 +858,6 @@ impl ParserScrcpy {
         loop {
             let zostalo = self.bufor.len() - poz;
             match self.etap {
-                Etap::Proba => {
-                    if zostalo < 1 {
-                        break;
-                    }
-                    poz += 1;
-                    self.etap = Etap::Urzadzenie;
-                }
                 Etap::Urzadzenie => {
                     if zostalo < 64 {
                         break;
@@ -1762,7 +1745,7 @@ async fn czytaj_strumien(
     ogon: &Arc<Mutex<VecDeque<String>>>,
     tx: &UnboundedSender<Result<Zdarzenie, BladZrodla>>,
 ) -> Result<(), BladZrodla> {
-    let mut parser = ParserScrcpy::nowy(false);
+    let mut parser = ParserScrcpy::nowy();
     let mut bufor = vec![0u8; 1 << 18];
     loop {
         let n = czytnik
@@ -2269,11 +2252,7 @@ impl Podglad {
             return Self::pusty();
         }
         let telefony = Telefony::z_konfiguracji(&root.join("stan")).map(Arc::new);
-        let komputer = if crate::jarvo_bin::jest_katalog_jarva(&app) {
-            Some(Arc::new(Komputer { root: root.clone() }))
-        } else {
-            None
-        };
+        let komputer = Some(Arc::new(Komputer { root: root.clone() }));
         let pulpit = Pulpit::z_otoczenia(&root).map(Arc::new);
         Self {
             telefony,
@@ -2386,9 +2365,6 @@ impl Podglad {
             dlaczego = "iPhone nie daje obrazu przez adb".to_owned();
         } else if info.serial.as_deref().is_none_or(str::is_empty) {
             dlaczego = "telefon nie ma połączenia adb w PhoneUse".to_owned();
-        }
-        if dlaczego.is_empty() && self.app.is_none() {
-            dlaczego = "podgląd H.264 działa w instalacji natywnej Jarva".to_owned();
         }
         if dlaczego.is_empty() {
             match self.narzedzia().await {
@@ -2670,267 +2646,54 @@ pub(crate) fn router(home: PathBuf) -> Router {
     Router::new().route("/podglad/ws", get(podglad_ws)).with_state(podglad)
 }
 
-fn uklad_natywny() -> Result<Uklad, String> {
-    let mut u = sciezki::uklad(&Proces).map_err(|e| e.to_string())?;
-    let zapis = wczytaj_json(&u.stan.join("srodowisko.json"));
-    if let Some(Value::String(s)) = zapis.as_object().and_then(|m| m.get("UV_CACHE_DIR"))
-        && system::isabs(OsStr::new(s))
-    {
-        let p = system::pathlib(OsStr::new(s));
-        if jarvo_fundament::sciezka::nazwa_path(&p) == "uv" {
-            let cache = jarvo_fundament::sciezka::rodzic_pathlib(&p);
-            let a = system::abspath(cache.as_os_str()).map_err(|e| e.to_string())?;
-            let b = system::abspath(u.cache.as_os_str()).map_err(|e| e.to_string())?;
-            if system::normcase(a.as_os_str()) != system::normcase(b.as_os_str()) {
-                u.cache = system::pathlib(cache.as_os_str());
-            }
-        }
-    }
-    Ok(u)
-}
-
-fn manifest_plik(app: &Path, nazwa: &str) -> Result<(String, Value), String> {
-    let lock = jarvo_logika_instalacji::manifest::sciezka_locka(app);
-    let narz = jarvo_logika_instalacji::manifest::wczytaj(app).map_err(|e| {
-        format!(
-            "manifest narzędzi {} jest nieczytelny ({e}): uruchom instalację Jarva jeszcze raz",
-            tekst_sciezki(&lock)
-        )
-    })?;
-    let platforma = sciezki::platforma(None, None).map_err(|e| format!("{nazwa}: {e}"))?;
-    let plik = match jarvo_logika_instalacji::manifest::plik(&narz, nazwa, &platforma) {
-        Ok(v) => v,
-        Err(jarvo_logika_instalacji::manifest::BladPliku::BrakNarzedzia(k)) => return Err(k),
-        Err(jarvo_logika_instalacji::manifest::BladPliku::Wartosc(e)) => {
-            return Err(format!(
-                "{nazwa}: wpis w manifeście {} jest niepełny ({e}): uruchom instalację Jarva jeszcze raz",
-                tekst_sciezki(&lock)
-            ));
-        }
-    };
-    let wersja = jarvo_logika_instalacji::manifest::wersja(&narz, nazwa).map_err(|e| {
-        format!(
-            "{nazwa}: wpis w manifeście {} jest niepełny ({e}): uruchom instalację Jarva jeszcze raz",
-            tekst_sciezki(&lock)
-        )
-    })?;
-    let ma_sume = plik.as_object().and_then(|m| m.get("sha256")).is_some_and(prawdziwa);
-    if !ma_sume {
-        return Err(format!("{nazwa}: wpis w manifeście bez pliku z sumą dla tej platformy"));
-    }
-    Ok((wersja, plik))
-}
-
-fn gotowy_katalog(katalog: &Path, plik: &Value) -> bool {
-    let suma = match plik.as_object().and_then(|m| m.get("sha256")) {
-        Some(Value::String(s)) => s,
-        _ => return false,
-    };
-    match std::fs::read_to_string(katalog.join(".jarvo-suma")) {
-        Ok(tekst) => system::py_strip(&tekst) == suma.as_str(),
-        Err(_) => false,
-    }
-}
-
-fn spis_narzedzia(wersja: &str, plik: &Value, katalog: &Path) -> Result<Value, String> {
-    let mapa = plik
-        .as_object()
-        .ok_or_else(|| "wpis narzędzia nie jest słownikiem".to_owned())?;
-    let katalog_tekst = tekst_sciezki(katalog);
-    let mut bin = Vec::new();
-    if let Some(Value::Array(lista)) = mapa.get("bin") {
-        for b in lista {
-            if let Value::String(s) = b {
-                bin.push(Value::String(tekst_sciezki(&zlacz(katalog, s.as_str()))));
-            }
-        }
-    }
-    let mut env = Map::new();
-    if let Some(Value::Object(mapa_env)) = mapa.get("env") {
-        for (k, v) in mapa_env {
-            env.insert(
-                k.clone(),
-                Value::String(tekst_pythona(v).replace("{katalog}", &katalog_tekst)),
-            );
-        }
-    }
-    let mut wynik = Map::new();
-    wynik.insert("wersja".to_owned(), Value::String(wersja.to_owned()));
-    wynik.insert("katalog".to_owned(), Value::String(katalog_tekst));
-    wynik.insert("bin".to_owned(), Value::Array(bin));
-    wynik.insert("env".to_owned(), Value::Object(env));
-    Ok(Value::Object(wynik))
-}
-
-fn wpis_narzedzia(u: &Uklad, klucz: &str) -> Option<Value> {
-    match jarvo_logika_instalacji::srodowisko::narzedzia(u) {
-        Value::Object(mut mapa) => mapa.remove(klucz).filter(|v| v.is_object()),
-        _ => None,
-    }
-}
-
-fn zapisz_wpis(u: &Uklad, klucz: &str, nowy: &Value) -> Result<bool, String> {
-    let zamek = jarvo_fundament::przenosne::Zamek::new(&u.stan.join("narzedzia.lock"), true);
-    let _blokada = zamek.zajmij(&mut || Ok(())).map_err(|e| e.to_string())?;
-    let mut dane = match jarvo_logika_instalacji::srodowisko::narzedzia(u) {
-        Value::Object(m) => m,
-        _ => Map::new(),
-    };
-    if dane.get(klucz) == Some(nowy) {
-        return Ok(false);
-    }
-    dane.insert(klucz.to_owned(), nowy.clone());
-    let tekst = format!("{}\n", dumps(&Value::Object(dane), false, true, Some(2)));
-    jarvo_fundament::przenosne::zapisz_atomowo(&u.stan.join("narzedzia.json"), tekst.as_bytes(), None, 20)
-        .map_err(|e| e.to_string())?;
-    let cel = u.stan.join("srodowisko.json");
-    if cel.is_file() {
-        let ust = wczytaj_json(&u.stan.join("ustawienia.json"));
-        let mut baza = Map::new();
-        if let Value::Object(m) = ust {
-            for k in USTAWIENIA {
-                if let Some(v) = m.get(k).filter(|v| prawdziwa(v)) {
-                    let s = system::py_strip(&tekst_pythona(v)).to_owned();
-                    if !s.is_empty() {
-                        baza.insert(k.to_owned(), Value::String(s));
-                    }
-                }
-            }
-        }
-        let narz = jarvo_logika_instalacji::srodowisko::narzedzia(u);
-        let env = jarvo_logika_instalacji::srodowisko::srodowisko(u, &Value::Object(baza), None, Some(&narz), None)
-            .map_err(|e| e.to_string())?;
-        jarvo_logika_instalacji::srodowisko::zapisz(u, &env, Some(&narz), None).map_err(|e| e.to_string())?;
-    }
-    Ok(true)
-}
-
-fn wpis_pliku(plik: &Value) -> Result<jarvo_logika_instalacji::pobieracz::WpisPliku, String> {
-    let mapa = plik
-        .as_object()
-        .ok_or_else(|| "wpis pliku nie jest słownikiem".to_owned())?;
-    let tekst = |klucz: &str| -> Result<String, String> {
-        match mapa.get(klucz) {
-            Some(Value::String(s)) => Ok(s.clone()),
-            Some(inne) => Err(format!("{klucz}: oczekiwano tekstu, jest {}", tekst_pythona(inne))),
-            None => Err(format!("brak {klucz}")),
-        }
-    };
-    let opcjonalny_tekst = |klucz: &str| -> Option<String> {
-        mapa.get(klucz)
-            .and_then(|v| if prawdziwa(v) { Some(tekst_pythona(v)) } else { None })
-    };
-    let liczba = |klucz: &str| -> i64 {
-        mapa.get(klucz)
-            .and_then(|v| if prawdziwa(v) { int_z_wartosci(v).ok() } else { None })
-            .unwrap_or(0)
-    };
-    let mut usun = Vec::new();
-    if let Some(Value::Array(lista)) = mapa.get("usun") {
-        for v in lista {
-            if let Value::String(s) = v {
-                usun.push(s.clone());
-            }
-        }
-    }
-    let mut zmien_nazwe = Vec::new();
-    if let Some(Value::Object(m)) = mapa.get("zmien_nazwe") {
-        for (k, v) in m {
-            if let Value::String(s) = v {
-                zmien_nazwe.push((k.clone(), s.clone()));
-            }
-        }
-    }
-    Ok(jarvo_logika_instalacji::pobieracz::WpisPliku {
-        url: tekst("url")?,
-        sha256: tekst("sha256")?,
-        rozmiar: mapa
-            .get("rozmiar")
-            .and_then(|v| if prawdziwa(v) { int_z_wartosci(v).ok() } else { None }),
-        format: opcjonalny_tekst("format"),
-        usun_poziom: liczba("usun_poziom"),
-        nazwa_pliku: opcjonalny_tekst("nazwa_pliku"),
-        usun,
-        zmien_nazwe,
-    })
-}
-
+/// `adb` i `scrcpy-server.jar` z manifestu instalacji; serwer pobiera się przy pierwszym podglądzie.
 fn narzedzia_natywne(app: &Path) -> Result<(String, PathBuf), String> {
-    let u = uklad_natywny()?;
-    let katalog_pt = match manifest_plik(app, "platform-tools") {
-        Ok((wersja, plik)) => {
-            let katalog = u
-                .program
-                .join("narzedzia")
-                .join("platform-tools")
-                .join(jarvo_logika_instalacji::pobieracz::katalog_wersji(&wersja));
-            if gotowy_katalog(&katalog, &plik) {
-                Some(katalog)
-            } else {
-                None
-            }
-        }
-        Err(_) => None,
-    };
-    let Some(katalog_pt) = katalog_pt else {
+    let u = przy_uzyciu::uklad(&Proces).map_err(|e| e.to_string())?;
+    let plik = |wpis: Value, nazwa: &str| Path::new(wpis["katalog"].as_str().unwrap_or_default()).join(nazwa);
+    let Ok(Some(narzedzia)) = przy_uzyciu::gotowe_narzedzie(&u, "platform-tools", Some(app), None, app) else {
         return Err("Brak adb Jarva. Zainstaluje go polecenie jarvo android (z licencją Google).".to_owned());
     };
-    let adb = katalog_pt.join(if cfg!(windows) { "adb.exe" } else { "adb" });
-    let adb_tekst = tekst_sciezki(&adb);
-    if !u.program.join("current.json").is_file() {
-        return Err(format!(
-            "Nie pobrałem scrcpy-server: scrcpy-server: brak instalacji natywnej Jarva w {} (instalacja przy pierwszym użyciu działa tylko w niej)",
-            tekst_sciezki(&u.root)
-        ));
-    }
-    let (wersja, plik) =
-        manifest_plik(app, NARZEDZIE_SERWERA).map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
-    let katalog = u
-        .program
-        .join("narzedzia")
-        .join(NARZEDZIE_SERWERA)
-        .join(jarvo_logika_instalacji::pobieracz::katalog_wersji(&wersja));
-    let spis = spis_narzedzia(&wersja, &plik, &katalog).map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
-    if !gotowy_katalog(&katalog, &plik) {
-        let zamek = jarvo_fundament::przenosne::Zamek::new(&u.stan.join("przy-uzyciu.lock"), true);
-        let _blokada = zamek
-            .zajmij(&mut || Ok(()))
-            .map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
-        if !gotowy_katalog(&katalog, &plik) {
-            let wpis = wpis_pliku(&plik).map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
-            let mut wyjscie = jarvo_logika_instalacji::pobieracz::Stderr;
-            let mut opcje = jarvo_logika_instalacji::pobieracz::OpcjeInstalacji::<jarvo_fundament::blad::Blad> {
-                pasek: false,
-                wyjscie: &mut wyjscie,
-                usun_archiwum: true,
-                postep: None,
-            };
-            jarvo_logika_instalacji::pobieracz::zainstaluj::<jarvo_fundament::blad::Blad>(
-                NARZEDZIE_SERWERA,
-                &wersja,
-                &wpis,
-                &u.program.join("narzedzia"),
-                &u.cache.join("pobrane"),
-                &mut opcje,
-                &mut || Ok(()),
-            )
-            .map_err(|e| {
-                let tekst = e.to_string();
-                let bez = tekst.trim_end_matches('.');
-                format!(
-                    "Nie pobrałem scrcpy-server: {bez}. Przy błędzie sieci spróbuj jeszcze raz (pobieranie wznowi się); inna suma albo uszkodzone archiwum to sprawa do zgłoszenia, nie do obejścia."
-                )
-            })?;
+    let adb = plik(narzedzia, if cfg!(windows) { "adb.exe" } else { "adb" });
+    let zadanie = przy_uzyciu::Zadanie {
+        u: &u,
+        nazwa: NARZEDZIE_SERWERA,
+        app: Some(app),
+        platforma: None,
+        app_domyslny: app,
+        pasek: false,
+    };
+    let serwer = przy_uzyciu::narzedzie::<BladOperacji, _>(
+        &zadanie,
+        &mut |_| Ok(()),
+        &mut pobieracz::Stderr,
+        &mut przy_uzyciu::NatywniSasiedzi,
+        &mut || Ok(()),
+    )
+    .map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
+    Ok((tekst_sciezki(&adb), plik(serwer, PLIK_SERWERA)))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn klatka_base64_w_wierszach_i_bez_wypelnienia() {
+        for tekst in ["/9j/4AA=", "/9j/\r\n4A A=\n", "/9j/4AA"] {
+            assert_eq!(
+                base64_dekoduj(tekst).as_deref(),
+                Ok(&[0xff, 0xd8, 0xff, 0xe0, 0x00][..]),
+                "{tekst}"
+            );
+        }
+        assert_eq!(base64_dekoduj("AA=A"), Ok(vec![0, 0]));
+        assert_eq!(base64_dekoduj("AAAA="), Ok(vec![0, 0, 0]));
+        assert_eq!(base64_dekoduj("="), Ok(vec![]));
+        for zly in ["/9j-", "AA\u{c}AA"] {
+            assert_eq!(base64_dekoduj(zly), Err("zły znak base64".to_owned()), "{zly:?}");
+        }
+        for zly in ["/9j/4", "A===", "AA==="] {
+            assert_eq!(base64_dekoduj(zly), Err("złe wypełnienie base64".to_owned()), "{zly}");
         }
     }
-    if wpis_narzedzia(&u, NARZEDZIE_SERWERA).as_ref() != Some(&spis) {
-        zapisz_wpis(&u, NARZEDZIE_SERWERA, &spis).map_err(|e| {
-            format!(
-                "Nie pobrałem scrcpy-server: scrcpy-server: instalacja w {} albo zapis w {} się nie udał ({e}): sprawdź miejsce na dysku i uprawnienia, potem spróbuj jeszcze raz",
-                tekst_sciezki(&katalog),
-                tekst_sciezki(&u.stan)
-            )
-        })?;
-    }
-    Ok((adb_tekst, katalog.join(PLIK_SERWERA)))
 }

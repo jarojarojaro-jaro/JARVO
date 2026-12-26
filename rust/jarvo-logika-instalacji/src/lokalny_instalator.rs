@@ -2485,7 +2485,10 @@ fn gguf_rozmiar(typ: u32) -> Option<(usize, bool, bool)> {
     }
 }
 
-fn gguf_czytaj_wartosc(f: &mut fs::File, typ: u32) -> Result<GgufVal, ()> {
+fn gguf_czytaj_wartosc(f: &mut fs::File, typ: u32, glebokosc: usize) -> Result<GgufVal, ()> {
+    if glebokosc > 64 {
+        return Err(());
+    }
     if let Some((rozm, czy_int, czy_float)) = gguf_rozmiar(typ) {
         let mut b = vec![0u8; rozm];
         f.read_exact(&mut b).map_err(|_| ())?;
@@ -2532,16 +2535,17 @@ fn gguf_czytaj_wartosc(f: &mut fs::File, typ: u32) -> Result<GgufVal, ()> {
             let pierwsze_ile = ile.min(256) as usize;
             let mut pierwsze = Vec::with_capacity(pierwsze_ile);
             for _ in 0..pierwsze_ile {
-                pierwsze.push(gguf_czytaj_wartosc(f, typ_el)?);
+                pierwsze.push(gguf_czytaj_wartosc(f, typ_el, glebokosc + 1)?);
             }
-            let pomin = rozm as u64 * (ile - pierwsze_ile as u64);
+            let pomin = (rozm as u64).checked_mul(ile - pierwsze_ile as u64).ok_or(())?;
             if pomin > 0 {
-                f.seek(SeekFrom::Current(pomin as i64)).map_err(|_| ())?;
+                f.seek(SeekFrom::Current(i64::try_from(pomin).map_err(|_| ())?))
+                    .map_err(|_| ())?;
             }
             return Ok(GgufVal::List(pierwsze));
         }
         for _ in 0..ile {
-            let _ = gguf_czytaj_wartosc(f, typ_el)?;
+            let _ = gguf_czytaj_wartosc(f, typ_el, glebokosc + 1)?;
         }
         return Ok(GgufVal::Null);
     }
@@ -2578,7 +2582,7 @@ pub fn metadane_gguf(sciezka: &Path) -> Value {
     };
     let ile = u64::from_le_bytes(ile_b);
     for _ in 0..ile.min(10_000) {
-        let klucz = match gguf_czytaj_wartosc(&mut f, 8) {
+        let klucz = match gguf_czytaj_wartosc(&mut f, 8, 0) {
             Ok(GgufVal::Str(s)) => s,
             _ => return json!({}),
         };
@@ -2587,7 +2591,7 @@ pub fn metadane_gguf(sciezka: &Path) -> Value {
             return json!({});
         }
         let typ = u32::from_le_bytes(bt);
-        let w = match gguf_czytaj_wartosc(&mut f, typ) {
+        let w = match gguf_czytaj_wartosc(&mut f, typ, 0) {
             Ok(w) => w,
             Err(_) => return json!({}),
         };
@@ -8605,6 +8609,24 @@ mod testy {
         let (flagi, okno) = parametry_ogolne(2 * 1024 * 1024 * 1024, &rtx5070(), false);
         assert!(flagi.iter().any(|x| x == "-fa"));
         assert_eq!(okno, KONTEKST_MIN);
+    }
+
+    #[test]
+    fn plik_gguf_z_glebokimi_tablicami_nie_przepelnia_stosu() {
+        let t = Katalog::nowy();
+        let plik = t.sciezka().join("tablice.gguf");
+        let mut b = b"GGUF\x03\0\0\0".to_vec();
+        b.extend(0u64.to_le_bytes());
+        b.extend(1u64.to_le_bytes());
+        b.extend(1u64.to_le_bytes());
+        b.push(b'k');
+        b.extend(9u32.to_le_bytes());
+        for _ in 0..200_000 {
+            b.extend(9u32.to_le_bytes());
+            b.extend(1u64.to_le_bytes());
+        }
+        fs::write(&plik, b).unwrap();
+        assert_eq!(metadane_gguf(&plik), json!({}));
     }
 
     #[test]

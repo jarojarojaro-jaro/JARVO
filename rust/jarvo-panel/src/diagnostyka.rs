@@ -3,12 +3,12 @@
 //! Klucze profili pochodzą z `crate::brama::Brama` (Rust nie otwiera plików poświadczeń); odpowiedzi i kolejność
 //! kluczy jak w Pythonie.
 
+use crate::cialo;
 use crate::eksport::util::as_posix;
 use crate::raporty::MSG_FLOAT;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -128,65 +128,6 @@ fn blad_wewnetrzny() -> Response {
 
 fn nie_znaleziono() -> Response {
     crate::odpowiedz_json(404, &json!({"detail": "Not Found"}))
-}
-
-/// JSON jak `json.loads`: UTF-8 z BOM, `NaN`, `Infinity` i `-Infinity` poza napisami.
-fn parsuj_json_py(bajty: &[u8]) -> Option<Value> {
-    let bajty = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty);
-    if let Ok(v) = serde_json::from_slice(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some(("-Infinity", "\"-inf\""))
-        } else if reszta.starts_with("Infinity") {
-            Some(("Infinity", "\"inf\""))
-        } else if reszta.starts_with("NaN") {
-            Some(("NaN", "\"nan\""))
-        } else {
-            None
-        };
-        if let Some((token, zamiana)) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str(zamiana);
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
 }
 
 fn flota_blokujaco(home: &Path, cache: &CacheFloty) -> Result<Arc<Vec<Value>>, ()> {
@@ -523,7 +464,7 @@ fn api_error(status: u16, body: &[u8], name: &str) -> String {
     if status == 401 {
         return format!("Gateway odrzucił klucz profilu {name} (API_SERVER_KEY w jego .env). Uruchom deploy ponownie.");
     }
-    let parsed = parsuj_json_py(body);
+    let parsed = cialo::parsuj_json_napisy(body);
     let detail = match parsed {
         Some(Value::Object(obj)) => match obj.get("error") {
             Some(Value::Object(m)) => m.get("message").cloned().unwrap_or(Value::Null),
@@ -607,7 +548,7 @@ async fn zapewnij_sesje(
     if status >= 300 {
         return Err(detail(502, &api_error(status, &bajty, name)));
     }
-    let body = match parsuj_json_py(&bajty) {
+    let body = match cialo::parsuj_json_napisy(&bajty) {
         Some(Value::Object(m)) => Value::Object(m),
         _ => return Err(blad_wewnetrzny()),
     };
@@ -671,7 +612,7 @@ async fn chat_send(State(stan): State<Stan>, request: Request) -> Response {
         Ok(b) => b,
         Err(_) => return blad_wewnetrzny(),
     };
-    let body = match parsuj_json_py(&bajty) {
+    let body = match cialo::parsuj_json_napisy(&bajty) {
         Some(Value::Object(m)) => m,
         _ => return blad_wewnetrzny(),
     };
@@ -847,77 +788,6 @@ async fn chat_send(State(stan): State<Stan>, request: Request) -> Response {
 
 // ------------------------------------------------------------------------------------------- GET /diag/profil
 
-fn parsuj_float_pydantic(tekst: &str) -> Option<f64> {
-    let t = tekst.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let b = t.as_bytes();
-    let znak_ujemny = b.first() == Some(&b'-');
-    let i = if matches!(b.first().copied(), Some(b'+' | b'-')) {
-        1
-    } else {
-        0
-    };
-    let reszta = &t[i..];
-    if reszta.eq_ignore_ascii_case("inf") || reszta.eq_ignore_ascii_case("infinity") {
-        return Some(if znak_ujemny { f64::NEG_INFINITY } else { f64::INFINITY });
-    }
-    if reszta.eq_ignore_ascii_case("nan") {
-        return Some(f64::NAN);
-    }
-    let mut cyfry = 0usize;
-    let mut kropka = false;
-    let mut wykladnik = false;
-    let mut j = i;
-    while j < b.len() {
-        match b[j] {
-            b'0'..=b'9' => {
-                cyfry += 1;
-                j += 1;
-            }
-            b'.' if !kropka && !wykladnik => {
-                kropka = true;
-                j += 1;
-            }
-            b'e' | b'E' if !wykladnik && cyfry > 0 => {
-                wykladnik = true;
-                j += 1;
-                if j < b.len() && matches!(b[j], b'+' | b'-') {
-                    j += 1;
-                }
-                if j >= b.len() || !b[j].is_ascii_digit() {
-                    return None;
-                }
-            }
-            _ => return None,
-        }
-    }
-    if cyfry == 0 {
-        return None;
-    }
-    let znak = if i == 1 { &t[..1] } else { "" };
-    let (mantysa, wykl) = match reszta.find(['e', 'E']) {
-        Some(pos) => (&reszta[..pos], Some(&reszta[pos..])),
-        None => (reszta, None),
-    };
-    let mut normal = String::with_capacity(t.len() + 2);
-    normal.push_str(znak);
-    if let Some(bez) = mantysa.strip_prefix('.') {
-        normal.push_str("0.");
-        normal.push_str(bez);
-    } else if let Some(bez) = mantysa.strip_suffix('.') {
-        normal.push_str(bez);
-        normal.push_str(".0");
-    } else {
-        normal.push_str(mantysa);
-    }
-    if let Some(w) = wykl {
-        normal.push_str(w);
-    }
-    normal.parse::<f64>().ok()
-}
-
 fn odpowiedz_walidacji_float(pole: &str, wartosc: &str) -> Response {
     let mut element = Map::new();
     element.insert("type".to_owned(), Value::String("float_parsing".to_owned()));
@@ -1058,7 +928,7 @@ async fn diag_profil(State(stan): State<Stan>, request: Request) -> Response {
     }
     let sekundy = match wartosc {
         None => 10.0,
-        Some(s) => match parsuj_float_pydantic(&s) {
+        Some(s) => match cialo::parsuj_float_pydantic(&s) {
             Some(v) => v,
             None => return odpowiedz_walidacji_float("sekundy", &s),
         },
@@ -2311,7 +2181,7 @@ impl ReaktorLokalny {
         {
             return (p.3, p.4.clone());
         }
-        let (kod, dane) = http_json(host, port, "/v1/models", 0.35);
+        let (kod, dane) = http_json(host, port, "/v1/models");
         self.modele_pamiec = Some((host.to_owned(), port, teraz, kod, dane.clone()));
         (kod, dane)
     }
@@ -2396,7 +2266,7 @@ impl ReaktorLokalny {
                 laduje = true;
             }
         } else {
-            let (kod, dane) = http_json(&host, port, "/slots", 0.35);
+            let (kod, dane) = http_json(&host, port, "/slots");
             if kod == 200 {
                 if let Some(Value::Array(lista)) = &dane {
                     dziala = true;
@@ -2588,158 +2458,73 @@ fn hostname() -> String {
     std::env::var("HOSTNAME").unwrap_or_default()
 }
 
-fn znajdz_koniec_naglowkow(dane: &[u8]) -> Option<(&[u8], usize)> {
-    if let Some(i) = znajdz(dane, b"\r\n\r\n") {
-        return Some((&dane[..i], i + 4));
-    }
-    if let Some(i) = znajdz(dane, b"\n\n") {
-        return Some((&dane[..i], i + 2));
-    }
-    None
-}
+/// Klient lokalnego serwera modeli: bez proxy i przekierowań, każde pytanie na osobnym połączeniu.
+/// Osobny limit na połączenie i na każdy odczyt: serwer zajęty modelem oddaje odpowiedź po kawałku.
+static KLIENT_MODELI: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    let limit = Duration::from_millis(350);
+    ureq::AgentBuilder::new()
+        .redirects(0)
+        .max_idle_connections(0)
+        .timeout_connect(limit)
+        .timeout_read(limit)
+        .timeout_write(limit)
+        .build()
+});
 
-fn dekoduj_chunked(dane: &[u8]) -> Option<Vec<u8>> {
-    let mut wynik = Vec::new();
-    let mut i = 0usize;
-    loop {
-        let koniec_linii = znajdz(&dane[i..], b"\r\n")?;
-        let linia = &dane[i..i + koniec_linii];
-        let rozmiar_tekst = std::str::from_utf8(linia).ok()?.split(';').next()?.trim();
-        let rozmiar = usize::from_str_radix(rozmiar_tekst, 16).ok()?;
-        i += koniec_linii + 2;
-        if rozmiar == 0 {
-            if dane.len() >= i + 2 && &dane[i..i + 2] == b"\r\n" {
-                return Some(wynik);
-            }
-            if znajdz(&dane[i..], b"\r\n\r\n").is_some() {
-                return Some(wynik);
-            }
-            return None;
-        }
-        if dane.len() < i + rozmiar + 2 {
-            return None;
-        }
-        if &dane[i + rozmiar..i + rozmiar + 2] != b"\r\n" {
-            return None;
-        }
-        wynik.extend_from_slice(&dane[i..i + rozmiar]);
-        if wynik.len() > 256 * 1024 {
-            wynik.truncate(256 * 1024);
-        }
-        i += rozmiar + 2;
-    }
-}
-
-fn sparsuj_http_odpowiedz(dane: &[u8], eof: bool) -> Option<(i64, Vec<u8>)> {
-    let (naglowki, start) = znajdz_koniec_naglowkow(dane)?;
-    let tekst = String::from_utf8_lossy(naglowki);
-    let mut linie = tekst.split('\n').map(|l| l.trim_end_matches('\r'));
-    let status_linia = linie.next()?;
-    let mut czesci = status_linia.split_whitespace();
-    let _proto = czesci.next()?;
-    let status: i64 = czesci.next()?.parse().ok()?;
-    let mut content_length: Option<usize> = None;
-    let mut chunked = false;
-    for linia in linie {
-        let Some((k, v)) = linia.split_once(':') else {
-            continue;
-        };
-        let k = k.trim().to_ascii_lowercase();
-        let v = v.trim();
-        if k == "content-length" {
-            content_length = v.parse::<usize>().ok();
-        } else if k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked") {
-            chunked = true;
-        }
-    }
-    let cialo = &dane[start..];
-    if chunked {
-        return dekoduj_chunked(cialo).map(|c| (status, c));
-    }
-    if let Some(dl) = content_length {
-        if cialo.len() < dl {
-            return None;
-        }
-        let dl = dl.min(256 * 1024);
-        return Some((status, cialo[..dl].to_vec()));
-    }
-    if eof {
-        let dl = cialo.len().min(256 * 1024);
-        return Some((status, cialo[..dl].to_vec()));
-    }
-    None
-}
-
-fn parsuj_json_cialo(cialo: &[u8]) -> Option<Value> {
-    if cialo.is_empty() {
-        return None;
-    }
-    let tekst = String::from_utf8_lossy(cialo);
-    match serde_json::from_str::<Value>(&tekst) {
-        Ok(Value::Null) => None,
-        Ok(v) => Some(v),
-        Err(_) => None,
-    }
-}
-
-fn http_json(host: &str, port: i64, sciezka: &str, timeout_s: f64) -> (i64, Option<Value>) {
-    let Ok(port_u) = u16::try_from(port) else {
+/// `GET` JSON-a z lokalnego serwera modeli: kod (0 bez odpowiedzi) i treść do 256 KB, gdy jest JSON-em.
+fn http_json(host: &str, port: i64, sciezka: &str) -> (i64, Option<Value>) {
+    let host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    let odp = KLIENT_MODELI
+        .get(&format!("http://{host}:{port}{sciezka}"))
+        .set("Connection", "close")
+        .call();
+    let (Ok(odp) | Err(ureq::Error::Status(_, odp))) = odp else {
         return (0, None);
     };
-    let adresy: Vec<SocketAddr> = match (host, port_u).to_socket_addrs() {
-        Ok(it) => it.collect(),
-        Err(_) => return (0, None),
-    };
-    let limit = Duration::from_secs_f64(if timeout_s > 0.0 { timeout_s } else { 0.001 });
-    let mut strumien = None;
-    for adres in adresy {
-        if let Ok(s) = TcpStream::connect_timeout(&adres, limit) {
-            strumien = Some(s);
-            break;
-        }
-    }
-    let Some(mut s) = strumien else {
-        return (0, None);
-    };
-    let _ = s.set_read_timeout(Some(limit));
-    let _ = s.set_write_timeout(Some(limit));
-    let zadanie = format!(
-        "GET {sciezka} HTTP/1.1\r\nHost: {host}:{port}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
-    );
-    if s.write_all(zadanie.as_bytes()).is_err() {
+    let kod = i64::from(odp.status());
+    let mut cialo = Vec::new();
+    if odp.into_reader().take(256 * 1024).read_to_end(&mut cialo).is_err() {
         return (0, None);
     }
-    let mut dane: Vec<u8> = Vec::new();
-    let mut bufor = [0u8; 8192];
-    let mut eof = false;
-    loop {
-        if let Some((status, cialo)) = sparsuj_http_odpowiedz(&dane, false) {
-            return (status, parsuj_json_cialo(&cialo));
-        }
-        match s.read(&mut bufor) {
-            Ok(0) => {
-                eof = true;
-                break;
-            }
-            Ok(n) => {
-                dane.extend_from_slice(&bufor[..n]);
-                if dane.len() > 1024 * 1024 {
-                    break;
-                }
-            }
-            Err(_) => return (0, None),
-        }
-    }
-    match sparsuj_http_odpowiedz(&dane, eof) {
-        Some((status, cialo)) => (status, parsuj_json_cialo(&cialo)),
-        None => (0, None),
-    }
+    let dane = serde_json::from_str(&String::from_utf8_lossy(&cialo));
+    (kod, dane.ok().filter(|v: &Value| !v.is_null()))
 }
 
 #[cfg(test)]
 mod testy {
     use super::*;
+    use std::io::Write;
     use tower::ServiceExt;
+
+    /// Serwer modeli zajęty liczeniem: każdy kawałek w limicie, cała odpowiedź dłużej, a w nazwie urwany znak.
+    #[test]
+    fn odpowiedz_serwera_modeli_w_kawalkach_i_ze_zlym_bajtem() {
+        let serwer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = i64::from(serwer.local_addr().unwrap().port());
+        let watek = std::thread::spawn(move || {
+            let (mut c, _) = serwer.accept().unwrap();
+            let _ = c.read(&mut [0; 4096]).unwrap();
+            for kawalek in [
+                &b"HTTP/1.1 503 Zajety\r\n"[..],
+                b"Content-Length: 10\r\n\r\n",
+                b"{\"a\":",
+                b"\"x\xc4\"}",
+            ] {
+                std::thread::sleep(Duration::from_millis(200));
+                c.write_all(kawalek).unwrap();
+            }
+        });
+        assert_eq!(
+            http_json("127.0.0.1", port, "/slots"),
+            (503, Some(json!({"a": "x\u{fffd}"})))
+        );
+        watek.join().unwrap();
+        assert_eq!(http_json("127.0.0.1", port, "/slots"), (0, None));
+    }
 
     /// Brama odpowiada na wiadomość błędem w JSON, który nie jest obiektem.
     #[tokio::test]

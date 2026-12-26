@@ -191,8 +191,8 @@ fn stale(stan: &Stan) -> Value {
     json!({
         "CZEKANIE_WARUNKU_MAKS": crate::sterownik::CZEKANIE_WARUNKU_MAKS,
         "KARTA": crate::wejscie::KARTA,
-        "DOKONCZENIE_PLATNOSCI_S": crate::zgoda::DOKONCZENIE_PLATNOSCI_S,
-        "WAZNOSC_PLATNOSCI_S": crate::zgoda::WAZNOSC_PLATNOSCI_S,
+        "DOKONCZENIE_PLATNOSCI_S": jarvo_fundament::zgody_platnosci::DOKONCZENIE_PLATNOSCI_S,
+        "WAZNOSC_PLATNOSCI_S": jarvo_fundament::zgody_platnosci::WAZNOSC_PLATNOSCI_S,
         "OKNOWE": oknowe,
         "CUDZE_OKNO": crate::sterownik::CUDZE_OKNO,
         "PASEK": crate::sterownik::PASEK,

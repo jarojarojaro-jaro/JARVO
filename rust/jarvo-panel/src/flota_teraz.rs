@@ -589,26 +589,6 @@ mod testy {
     use super::*;
     use jarvo_os::zuzycie::Proces;
 
-    /// Podgląd na prawdziwych procesach i danych bez żywego panelu: zbiera do `OSF_DANE` (dowiązania do baz tylko do
-    /// odczytu, własna oś), listy sesji czyta przez `OSF_REJESTR` (osobna kopia) i co rundę odkłada odpowiedzi tras do
-    /// `OSF_WYJSCIE`. Na końcu mówi, ile kosztowało zbieranie i o ile suma prac różniła się od systemu.
-    #[cfg(target_os = "linux")]
-    #[tokio::test]
-    #[ignore = "podgląd ręczny: OSF_DANE, OSF_REJESTR, OSF_WYJSCIE, OSF_RUND"]
-    async fn podglad_na_prawdziwych_danych() {
-        let kat = |k: &str| PathBuf::from(std::env::var(k).unwrap());
-        let (dane, rejestr, wyjscie) = (kat("OSF_DANE"), kat("OSF_REJESTR"), kat("OSF_WYJSCIE"));
-        let rund: u32 = std::env::var("OSF_RUND").map_or(12, |r| r.parse().unwrap());
-        let hub = crate::strumien::Hub::default();
-        let brama = crate::brama::Brama::z_profilami(rejestr.clone());
-        let (_, lokalne) = crate::lokalne::router(rejestr.clone(), hub.clone());
-        let rej = crate::rejestr::Rejestr::nowy(rejestr, hub, brama, lokalne);
-        let wynik = tokio::task::spawn_blocking(move || crate::zbieracz::podglad(&dane, &rej, &wyjscie, rund))
-            .await
-            .unwrap();
-        println!("{wynik}");
-    }
-
     #[test]
     fn usluga_ma_nazwe_z_opisu_jednostki() {
         let o = |opis: &str| opis_uslugi(opis, "kopia-jarva.service");

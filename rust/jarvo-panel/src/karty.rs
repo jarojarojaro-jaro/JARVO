@@ -1,11 +1,9 @@
 //! Karty pracy w wątku (trasy_rozmow.py:1507): `GET /karty` i `GET /karty/{tid}` bez prefiksu.
 //! Rodzic dokłada prefiks i wewnętrzne uwierzytelnienie. Odczyt tylko z tej strony (`crate::odmowa_odczytu`),
-//! stan silnika z nagłówka wewnętrznego `x-jarvo-silnik` (`0` = niedostępny), odpowiedzi i kolejność kluczy
-//! jak w Pythonie.
+//! odpowiedzi i kolejność kluczy jak w Pythonie.
 
 use crate::aplikacja::fleet_file;
-use crate::zapisy::{SILNIK_EN, SILNIK_PL};
-use std::borrow::Cow;
+use crate::czytnik::{plik_state_db, z_lekkim};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -15,7 +13,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jarvo_fundament::blad::Blad;
-use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_karty::{self, PrzebiegZrodla, StanZrodla};
@@ -34,17 +31,7 @@ fn agencja(home: &Path) -> Agencja {
     let agenci_json = jarvo_dir.join("state").join("agenci.json");
     let mut agenci = Agenci::nowy(fleet_file(home), agenci_json);
     let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
-    let mut znani = HashSet::new();
-    if let Ok(lista) = agenci.nazwy(tryb) {
-        for v in lista {
-            if let Value::String(s) = v {
-                znani.insert(s);
-            }
-        }
-    }
-    if znani.contains("jarvo") {
-        znani.insert("jarvo-lekki".to_owned());
-    }
+    let znani = agenci.nazwy(tryb).map(z_lekkim).unwrap_or_default();
     Agencja {
         recenzent: agenci.recenzent(),
         znani,
@@ -54,17 +41,10 @@ fn agencja(home: &Path) -> Agencja {
 /// `czytnik.Czytnik.state_db` + `_state_db` z trasy: nazwa profilu z listy agentów, `state.db` po rozwiązaniu
 /// dowiązań musi leżeć w `<home>/profiles` i być plikiem; inaczej `None`.
 fn state_db(home: &Path, znani: &HashSet<String>, profil: &str) -> Option<PathBuf> {
-    if !hq_agenci::profil_pasuje(profil) || !znani.contains(profil) {
+    if !znani.contains(profil) {
         return None;
     }
-    let root = home.join("profiles");
-    let root_r = std::fs::canonicalize(&root).ok()?;
-    let plik = root.join(profil).join("state.db");
-    let sciezka = std::fs::canonicalize(&plik).ok()?;
-    if sciezka == root_r || !sciezka.starts_with(&root_r) || !sciezka.is_file() {
-        return None;
-    }
-    Some(sciezka)
+    plik_state_db(home, profil).filter(|p| p.is_file())
 }
 
 /// Query FastAPI/Starlette: `parse_qsl(..., keep_blank_values=True)`, powtórzone `id` = ostatnia wartość.
@@ -76,24 +56,6 @@ fn id_z_zapytania(query: Option<&str>) -> String {
         }
     }
     id
-}
-
-fn naglowek<'a>(request: &'a Request, nazwa: &str) -> Cow<'a, str> {
-    let Some(wartosc) = request.headers().get(nazwa) else {
-        return Cow::Borrowed("");
-    };
-    match wartosc.to_str() {
-        Ok(s) => Cow::Borrowed(s),
-        Err(_) => Cow::Owned(wartosc.as_bytes().iter().map(|&b| b as char).collect()),
-    }
-}
-
-fn sprawdz_silnik(request: &Request) -> Option<Response> {
-    let stan = naglowek(request, "x-jarvo-silnik");
-    if system::py_strip(stan.as_ref()) == "0" {
-        return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
-    }
-    None
 }
 
 fn domyslny_404() -> Response {
@@ -167,9 +129,6 @@ async fn karty(State(home): State<PathBuf>, request: Request) -> Response {
     if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
         return odmowa;
     }
-    if let Some(odmowa) = sprawdz_silnik(&request) {
-        return odmowa;
-    }
     let id = id_z_zapytania(request.uri().query());
     let ids: Vec<String> = id.split(',').map(str::to_owned).collect();
     let wynik = tokio::task::spawn_blocking(move || {
@@ -194,9 +153,6 @@ async fn karta(State(home): State<PathBuf>, request: Request) -> Response {
         return domyslny_404();
     }
     if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
-        return odmowa;
-    }
-    if let Some(odmowa) = sprawdz_silnik(&request) {
         return odmowa;
     }
     if hq_karty::poprawne_id([tid.as_ref()]).is_empty() {

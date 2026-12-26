@@ -236,7 +236,7 @@ fn dopisek(nowe: Vec<Map<String, Value>>, stan: &mut Stan) -> Option<Vec<Map<Str
                 return None;
             }
         }
-        // streszczenia kompresji i komentarze Codex zależą od sąsiednich wierszy
+        // streszczenie zmienia dobór sąsiednich wierszy; wiersz z danymi Codeksa też idzie pełnym odczytem
         if przekazanie(&r) || niepuste(&r, "codex_message_items").is_some() {
             return None;
         }
@@ -245,17 +245,10 @@ fn dopisek(nowe: Vec<Map<String, Value>>, stan: &mut Stan) -> Option<Vec<Map<Str
     Some(wynik)
 }
 
-fn pozycje(wiersze: Vec<Map<String, Value>>, sesja_id: &str, home: Option<&Path>) -> Result<Vec<Value>, Blad> {
-    let wire = wiersze.into_iter().map(|w| Value::Object(jak_hermes(w))).collect();
-    projekcja::projektuj(wire, home)
+fn pozycje(wiersze: Vec<Map<String, Value>>, sesja_id: &str) -> Result<Vec<Value>, Blad> {
+    wiersze
         .into_iter()
-        .map(|w| match w {
-            Value::Object(m) => normalizuj(m, sesja_id),
-            _ => Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                "projekcja zwróciła wiersz spoza słownika".to_owned(),
-            )),
-        })
+        .map(|w| normalizuj(projekcja::projektuj(jak_hermes(w)), sesja_id))
         .collect()
 }
 
@@ -263,7 +256,6 @@ fn pozycje(wiersze: Vec<Map<String, Value>>, sesja_id: &str, home: Option<&Path>
 fn doczytaj(
     conn: &Connection,
     sesja_id: &str,
-    home: Option<&Path>,
     mut stary: Stan,
     kolumny: &HashSet<String>,
     ma_trigger: bool,
@@ -292,19 +284,13 @@ fn doczytaj(
     let Some(nowe) = dopisek(nowe, &mut stary) else {
         return Ok(None);
     };
-    stary.sesja.dopisz(pozycje(nowe, sesja_id, home)?);
+    stary.sesja.dopisz(pozycje(nowe, sesja_id)?);
     stary.max_id = max_id;
     stary.znak = znak(conn, sesja_id, max_id)?;
     Ok(Some(stary))
 }
 
-fn pelny(
-    conn: &Connection,
-    sesja_id: &str,
-    home: Option<&Path>,
-    kolumny: HashSet<String>,
-    ma_trigger: bool,
-) -> Result<Stan, Blad> {
+fn pelny(conn: &Connection, sesja_id: &str, kolumny: HashSet<String>, ma_trigger: bool) -> Result<Stan, Blad> {
     #[cfg(test)]
     if sesja_id == "s" {
         testy::PELNE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -350,17 +336,12 @@ fn pelny(
         tozsamosci,
         nosnik,
         uids,
-        sesja: SesjaCzytnika::nowa(sesja_id, Some(pozycje(wiersze, sesja_id, home)?)),
+        sesja: SesjaCzytnika::nowa(sesja_id, Some(pozycje(wiersze, sesja_id)?)),
     })
 }
 
 /// Sesja z bazy: tylko nowe wiersze, gdy stare się nie zmieniły.
-pub(super) fn czytaj(
-    conn: &Connection,
-    plik: &Path,
-    sesja_id: &str,
-    home: Option<&Path>,
-) -> Result<SesjaCzytnika, Blad> {
+pub(super) fn czytaj(conn: &Connection, plik: &Path, sesja_id: &str) -> Result<SesjaCzytnika, Blad> {
     let klucz = (plik.to_owned(), sesja_id.to_owned());
     let wpis = {
         let mut stany = STANY.lock().unwrap_or_else(|e| e.into_inner());
@@ -394,11 +375,11 @@ pub(super) fn czytaj(
             .optional()?
             .is_some();
         if let Some(stary) = stary
-            && let Some(stan) = doczytaj(conn, sesja_id, home, stary, &kolumny, ma_trigger)?
+            && let Some(stan) = doczytaj(conn, sesja_id, stary, &kolumny, ma_trigger)?
         {
             return Ok(stan);
         }
-        pelny(conn, sesja_id, home, kolumny, ma_trigger)
+        pelny(conn, sesja_id, kolumny, ma_trigger)
     })();
     let _ = conn.execute_batch("ROLLBACK");
     let stan: Stan = stan.map_err(|e: Blad| e)?;
@@ -415,6 +396,20 @@ pub(super) fn czytaj(
         linie.retain(|((p, sesje), _, _)| !wypadly.iter().any(|(w, s)| w == p && sesje.contains(s)));
     }
     Ok(sesja)
+}
+
+/// Pełny odczyt bez odcisków i znaku, na których opiera się dopisywanie.
+pub(super) fn bez_pamieci(conn: &Connection, sesja_id: &str) -> Result<SesjaCzytnika, Blad> {
+    let istnieje = conn
+        .query_row("SELECT 1 FROM sessions WHERE id = ?", [sesja_id], |_| Ok(()))
+        .optional()?;
+    if istnieje.is_none() {
+        return Ok(SesjaCzytnika::nowa(sesja_id, None));
+    }
+    conn.execute_batch("BEGIN")?;
+    let wiersze = wiersze_widoku(conn, sesja_id);
+    let _ = conn.execute_batch("ROLLBACK");
+    Ok(SesjaCzytnika::nowa(sesja_id, Some(pozycje(wiersze?, sesja_id)?)))
 }
 
 #[cfg(test)]
@@ -452,7 +447,7 @@ mod testy {
             for _ in 0..4 {
                 s.spawn(|| {
                     let conn = Connection::open(&plik).unwrap();
-                    czytaj(&conn, &plik, "s", None).unwrap();
+                    czytaj(&conn, &plik, "s").unwrap();
                 });
             }
         });
@@ -523,8 +518,8 @@ mod testy {
         ];
         for (i, zmiana) in zmiany.iter().enumerate() {
             conn.execute_batch(zmiana).unwrap();
-            let przyrostowo = czytaj(&conn, &plik, "z", None).unwrap();
-            let calosc = czytaj(&conn, &katalog.join(format!("inny-{i}")), "z", None).unwrap();
+            let przyrostowo = czytaj(&conn, &plik, "z").unwrap();
+            let calosc = czytaj(&conn, &katalog.join(format!("inny-{i}")), "z").unwrap();
             assert_eq!(przyrostowo.wiersze, calosc.wiersze, "{zmiana}");
         }
         drop(conn);

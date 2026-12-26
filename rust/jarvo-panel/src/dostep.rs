@@ -13,11 +13,11 @@
 //! Włączenie i zatrzymanie nasłuchu sieciowego włącza i zatrzymuje drugi nasłuch podglądu stron
 //! (`crate::linki::podglad_w_sieci`).
 
-use crate::aplikacja::NAZWA_SIECI_RE;
+use crate::cialo;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -35,8 +35,9 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use hmac::{Hmac, Mac};
 use jarvo_fundament::json::{self as fjson, prawdziwa, tekst_pythona};
+use jarvo_fundament::panel_siec::Ustawienia;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::skrot as skrot_rdzen;
+use jarvo_fundament::skrot::{self as skrot_rdzen, z_hex};
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_hq_core;
 use regex::Regex;
@@ -206,40 +207,6 @@ fn usun_plik(p: &Path) -> io::Result<()> {
     }
 }
 
-fn parsuj_ip(adres: &str) -> Option<IpAddr> {
-    if let Ok(ip) = adres.parse::<IpAddr>() {
-        return Some(ip);
-    }
-    let (baza, zona) = adres.split_once('%')?;
-    if zona.is_empty() || zona.contains('%') {
-        return None;
-    }
-    baza.parse::<Ipv6Addr>().ok().map(IpAddr::V6)
-}
-
-fn adres_poprawny(adres: &str) -> bool {
-    let adres = system::py_strip(adres);
-    let Some(ip) = parsuj_ip(adres) else {
-        return false;
-    };
-    match ip {
-        IpAddr::V4(v4) => !v4.is_unspecified() && !v4.is_loopback() && !v4.is_multicast(),
-        IpAddr::V6(v6) => !v6.is_unspecified() && !v6.is_loopback() && !v6.is_multicast(),
-    }
-}
-
-fn nazwa_poprawna(nazwa: &str) -> bool {
-    let dlugosc = nazwa.chars().count();
-    (1..=253).contains(&dlugosc) && NAZWA_SIECI_RE.is_match(nazwa)
-}
-
-fn tekst_wartosci(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
-}
-
 fn tekst_lub(v: Option<&Value>, domyslny: &str) -> String {
     match v {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
@@ -247,30 +214,8 @@ fn tekst_lub(v: Option<&Value>, domyslny: &str) -> String {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Ustawienia {
-    wlaczony: bool,
-    adres: String,
-    nazwa: String,
-    https: bool,
-}
-
 fn ustawienia(sc: &Sciezki) -> Ustawienia {
-    let d = czytaj_json_dict(&sc.ustawienia);
-    let adres = system::py_strip(&tekst_wartosci(d.get("adres"))).to_owned();
-    let nazwa = system::py_strip(&tekst_wartosci(d.get("nazwa")))
-        .to_lowercase()
-        .trim_end_matches('.')
-        .to_owned();
-    let nazwa = if nazwa_poprawna(&nazwa) { nazwa } else { String::new() };
-    let wlaczony = matches!(d.get("wlaczony"), Some(Value::Bool(true))) && adres_poprawny(&adres);
-    let https = matches!(d.get("https"), Some(Value::Bool(true))) && !nazwa.is_empty();
-    Ustawienia {
-        wlaczony,
-        adres,
-        nazwa,
-        https,
-    }
+    Ustawienia::z_mapy(&czytaj_json_dict(&sc.ustawienia))
 }
 
 fn teraz_iso() -> String {
@@ -364,21 +309,6 @@ fn odcisk_pliku(meta: &fs::Metadata) -> Odcisk {
         size: meta.len(),
         ino,
     }
-}
-
-fn fromhex_python(tekst: &str) -> Option<Vec<u8>> {
-    let mut cyfry: Vec<u8> = Vec::new();
-    for c in tekst.chars() {
-        if matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c') {
-            continue;
-        }
-        let d = c.to_digit(16)?;
-        cyfry.push(d as u8);
-    }
-    if !cyfry.len().is_multiple_of(2) {
-        return None;
-    }
-    Some(cyfry.as_chunks::<2>().0.iter().map(|p| (p[0] << 4) | p[1]).collect())
 }
 
 fn napis_json_ascii(s: &str, out: &mut String) {
@@ -485,7 +415,7 @@ impl Sesje {
         let odcisk = odcisk_pliku(&meta);
         if self.odcisk != Some(odcisk) {
             let surowy = match przenosne::czytaj_tekst(&self.sc.sekret, Kodowanie::Utf8, 20) {
-                Ok(tekst) => fromhex_python(system::py_strip(&tekst)).unwrap_or_default(),
+                Ok(tekst) => z_hex(system::py_strip(&tekst)).unwrap_or_default(),
                 Err(_) => Vec::new(),
             };
             self.sekret_cache = if surowy.len() >= 16 { Some(surowy) } else { None };
@@ -633,17 +563,10 @@ fn ustaw_ciastka(sesja: &Sesja) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
-    naglowki
-        .get(nazwa)
-        .map(|v| v.as_bytes().iter().map(|&b| b as char).collect())
-        .unwrap_or_default()
-}
-
 /// Sesja z ciasteczek żądania, jak `Bramka._sesja`: (ważna sesja, nowa sesja do ciasteczek po odświeżeniu).
 /// `odswiez = false` (WebSocket) przyjmuje ważny token odświeżenia bez wydawania nowego.
 fn sesja_z_naglowkow(sesje: &mut Sesje, naglowki: &HeaderMap, odswiez: bool) -> (bool, Option<Sesja>) {
-    let cookie = naglowek_latin1(naglowki, "cookie");
+    let cookie = cialo::naglowek(naglowki, "cookie").unwrap_or_default();
     let c = ciasteczka(&cookie);
     let at = ciastko(&c, CIASTKO_AT);
     let rt = ciastko(&c, CIASTKO_RT);
@@ -1085,14 +1008,20 @@ fn na_https(req: &Request, sciezka: &str) -> bool {
     if !(metoda == "GET" || metoda == "HEAD") || sciezka.starts_with("/api/") {
         return false;
     }
-    if naglowek_latin1(req.headers(), "x-forwarded-proto").to_lowercase() == "https" {
+    if cialo::naglowek(req.headers(), "x-forwarded-proto")
+        .unwrap_or_default()
+        .to_lowercase()
+        == "https"
+    {
         return false;
     }
-    let cel = naglowek_latin1(req.headers(), "sec-fetch-dest");
+    let cel = cialo::naglowek(req.headers(), "sec-fetch-dest").unwrap_or_default();
     if !cel.is_empty() {
         cel == "document"
     } else {
-        naglowek_latin1(req.headers(), "accept").contains("text/html")
+        cialo::naglowek(req.headers(), "accept")
+            .unwrap_or_default()
+            .contains("text/html")
     }
 }
 
@@ -1152,64 +1081,6 @@ fn bez_sesji(sciezka: &str, zapytanie: &str, metoda: &str) -> Response {
     }
 }
 
-fn parsuj_json_py(bajty: &[u8]) -> Option<Value> {
-    let bajty = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty);
-    if let Ok(v) = serde_json::from_slice(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some(("-Infinity", "\"-inf\""))
-        } else if reszta.starts_with("Infinity") {
-            Some(("Infinity", "\"inf\""))
-        } else if reszta.starts_with("NaN") {
-            Some(("NaN", "\"nan\""))
-        } else {
-            None
-        };
-        if let Some((token, zamiana)) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str(zamiana);
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
-}
-
 async fn logowanie(stan: Arc<BramkaStan>, req: Request) -> Response {
     let klient = req
         .extensions()
@@ -1238,7 +1109,7 @@ async fn logowanie(stan: Arc<BramkaStan>, req: Request) -> Response {
             return json_python(400, &json!({"detail": "Oczekiwany JSON z polem password"}));
         }
     };
-    let dane = match parsuj_json_py(&cialo) {
+    let dane = match cialo::parsuj_json_napisy(&cialo) {
         Some(Value::Object(m)) => m,
         _ => {
             return json_python(400, &json!({"detail": "Oczekiwany JSON z polem password"}));
@@ -1323,7 +1194,7 @@ async fn obsluz_logowanie(
 
 async fn obsluz(State(stan): State<Arc<BramkaStan>>, req: Request) -> Response {
     let ws = jest_ws(&req);
-    let host = naglowek_latin1(req.headers(), "host");
+    let host = cialo::naglowek(req.headers(), "host").unwrap_or_default();
     let host_nazwa = nazwa_hosta(&host);
     if !stan.hosty.iter().any(|h| h == &host_nazwa) {
         return if ws {
@@ -1332,7 +1203,7 @@ async fn obsluz(State(stan): State<Arc<BramkaStan>>, req: Request) -> Response {
             json_python(400, &json!({"detail": ODMOWA_HOSTA}))
         };
     }
-    let origin = naglowek_latin1(req.headers(), "origin");
+    let origin = cialo::naglowek(req.headers(), "origin").unwrap_or_default();
     if !origin_dobry(&origin, &stan.hosty) {
         return if ws {
             pusta(StatusCode::FORBIDDEN)

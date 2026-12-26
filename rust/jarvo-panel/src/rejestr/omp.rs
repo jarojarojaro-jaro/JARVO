@@ -260,12 +260,17 @@ fn tekst_z_payload(payload: &Map<String, Value>) -> String {
 
 pub(super) struct ZaleznosciOmp<'a> {
     rej: &'a Rejestr,
-    db: &'a std::sync::Arc<Rozmowy<BazaSqlite>>,
+    db: &'a Rozmowy<BazaSqlite>,
+    podagenci: bool,
 }
 
 impl<'a> ZaleznosciOmp<'a> {
-    pub(super) fn nowy(rej: &'a Rejestr, db: &'a std::sync::Arc<Rozmowy<BazaSqlite>>) -> Self {
-        ZaleznosciOmp { rej, db }
+    pub(super) fn nowy(rej: &'a Rejestr, db: &'a Rozmowy<BazaSqlite>) -> Self {
+        ZaleznosciOmp {
+            rej,
+            db,
+            podagenci: true,
+        }
     }
 }
 
@@ -285,7 +290,8 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
 
     fn ma(&self, co: Cecha) -> bool {
         match co {
-            Cecha::Omp | Cecha::Podagenci | Cecha::Czytnik | Cecha::CzytnikOmp => true,
+            Cecha::Omp => true,
+            Cecha::Podagenci | Cecha::Czytnik | Cecha::CzytnikOmp => self.podagenci,
         }
     }
 
@@ -1668,6 +1674,14 @@ impl Rejestr {
         let db = self.db().map_err(|e| BladOmp::from(e).nazwa())?;
         let mut stan = zablokuj(&self.wewn.omp.rozmowcy);
         let mut z = ZaleznosciOmp::nowy(self, &db);
+        hq_rozmowcy::lista(&mut stan, &mut z).map_err(|e| e.nazwa())
+    }
+
+    /// Rozmówcy z samej bazy, gdy silnik panelu nie działa: bez stanu procesów i bez pól podagentów.
+    pub(crate) fn lista_rozmowcow_z_bazy(&self, db: &Rozmowy<BazaSqlite>) -> Result<Vec<Value>, String> {
+        let mut stan = hq_rozmowcy::Stan::nowy(self.home().to_path_buf());
+        let mut z = ZaleznosciOmp::nowy(self, db);
+        z.podagenci = false;
         hq_rozmowcy::lista(&mut stan, &mut z).map_err(|e| e.nazwa())
     }
 

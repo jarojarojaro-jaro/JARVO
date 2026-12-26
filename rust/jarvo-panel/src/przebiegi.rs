@@ -4,36 +4,32 @@
 //! globalny CSRF zapisu. Akcje, przejścia i widok wykonuje `Rejestr`; tu jest tylko walidacja HTTP,
 //! tempo, zapis nowego wpisu dopisku i odpowiedź.
 
-use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, watek_krotki};
+use crate::aplikacja::{CIALO_MAKS, watek_krotki};
+use crate::cialo;
 use crate::platnosci::{DECYZJA_EN, DECYZJA_PL, parsuj_json_python};
 use crate::wklejki;
-use crate::zapisy::{
-    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, BladAkcji, SILNIK_EN, SILNIK_PL, TEMPO_WIADOMIEN, TempoRez, TempoStan,
-    W_KOSZU_EN, W_KOSZU_PL, blad_pole,
-};
+use crate::zapisy::{BladAkcji, TempoStan, blad_pole, rezerwuj_tempo, sprawdz_watek, w_tle};
 use std::borrow::Cow;
 use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::UNIX_EPOCH;
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, wartosc_cyfry};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
 use percent_encoding::percent_decode_str;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 pub(crate) const BRAK_PRACY_PL: &str = "Nie ma takiej pracy.";
 pub(crate) const BRAK_PRACY_EN: &str = "No such run.";
-const ZA_SZYBKO_PL: &str = "Za dużo wiadomości naraz, poczekaj chwilę.";
-const ZA_SZYBKO_EN: &str = "Too many messages at once, wait a moment.";
 const NIE_MA_DOPISAC_PL: &str = "Nie ma czego dopisać.";
 const NIE_MA_DOPISAC_EN: &str = "There is nothing to add.";
 const DOPISZ_NIEAKTYWNY_PL: &str = "Agent teraz nie pracuje.";
@@ -73,25 +69,8 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
         .with_state(stan)
 }
 
-fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
-}
-
-fn blad_dane(status: u16, kod: &str, pl: &str, en: &str, dane: &[(&str, Value)]) -> Response {
-    let mut wewnatrz = Map::new();
-    wewnatrz.insert("kod".to_owned(), Value::String(kod.to_owned()));
-    wewnatrz.insert("komunikat".to_owned(), Value::String(pl.to_owned()));
-    wewnatrz.insert("komunikat_en".to_owned(), Value::String(en.to_owned()));
-    for (klucz, wartosc) in dane {
-        wewnatrz.insert((*klucz).to_owned(), wartosc.clone());
-    }
-    let mut mapa = Map::new();
-    mapa.insert("blad".to_owned(), Value::Object(wewnatrz));
-    crate::odpowiedz_json(status, &Value::Object(mapa))
 }
 
 fn blad_decyzja() -> Response {
@@ -102,81 +81,6 @@ fn blad_z_akcji(blad: BladAkcji) -> Response {
     match blad {
         BladAkcji::Http(r) => r,
         BladAkcji::Sqlite(_) => blad_wewnetrzny(),
-    }
-}
-
-fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
-    naglowki.get(nazwa).map(|wartosc| match wartosc.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
-    })
-}
-
-fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
-    let stan = naglowek_str(naglowki, "x-jarvo-silnik").unwrap_or_default();
-    if system::py_strip(&stan) == "0" {
-        return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
-    }
-    None
-}
-
-fn poprawny_int(s: &str) -> bool {
-    let s = system::py_strip(s);
-    let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
-        znaki.next();
-    }
-    let mut ostatnia_cyfra = false;
-    let mut jakakolwiek = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !ostatnia_cyfra || znaki.peek().copied().and_then(wartosc_cyfry).is_none() {
-                return false;
-            }
-            ostatnia_cyfra = false;
-        } else if wartosc_cyfry(c).is_some() {
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-        } else {
-            return false;
-        }
-    }
-    jakakolwiek && ostatnia_cyfra
-}
-
-fn dlugosc_ciala(naglowek: Option<&str>) -> i64 {
-    let Some(s) = naglowek else {
-        return 0;
-    };
-    if s.is_empty() {
-        return 0;
-    }
-    match parsuj::<i128>(s) {
-        Some(n) => n.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
-        None if poprawny_int(s) => {
-            if system::py_strip(s).starts_with('-') {
-                i64::MIN
-            } else {
-                i64::MAX
-            }
-        }
-        None => 0,
-    }
-}
-
-async fn czytaj_bajty(naglowki: &HeaderMap, cialo: Body, maks: usize) -> Result<Vec<u8>, Response> {
-    let typ = naglowek_str(naglowki, "content-type").unwrap_or_default();
-    let typ = typ.split(';').next().unwrap_or("");
-    if system::py_strip(typ).to_lowercase().as_str() != "application/json" {
-        return Err(crate::blad(415, "zly_typ", ZLY_TYP_PL, ZLY_TYP_EN));
-    }
-    let dlugosc = naglowek_str(naglowki, "content-length");
-    if dlugosc_ciala(dlugosc.as_deref()) > maks as i64 {
-        return Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN));
-    }
-    match to_bytes(cialo, maks).await {
-        Ok(bajty) => Ok(bajty.to_vec()),
-        Err(_) => Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN)),
     }
 }
 
@@ -209,7 +113,7 @@ fn waliduj_zgode(v: &Value) -> Result<ZgodaBody, Response> {
 }
 
 async fn czytaj_zgoda(naglowki: &HeaderMap, cialo: Body) -> Result<ZgodaBody, Response> {
-    let dane = czytaj_bajty(naglowki, cialo, CIALO_MAKS).await?;
+    let dane = cialo::bajty_json(naglowki, cialo, CIALO_MAKS).await?;
     if dane.is_empty() {
         return Err(blad_decyzja());
     }
@@ -240,7 +144,7 @@ fn waliduj_dopisz(v: &Value) -> Result<DopiszBody, Response> {
 }
 
 async fn czytaj_dopisz(naglowki: &HeaderMap, cialo: Body) -> Result<DopiszBody, Response> {
-    let dane = czytaj_bajty(naglowki, cialo, CIALO_MAKS).await?;
+    let dane = cialo::bajty_json(naglowki, cialo, CIALO_MAKS).await?;
     let wartosc: Value = if dane.is_empty() {
         Value::Object(Map::new())
     } else {
@@ -250,18 +154,6 @@ async fn czytaj_dopisz(naglowki: &HeaderMap, cialo: Body) -> Result<DopiszBody, 
         }
     };
     waliduj_dopisz(&wartosc)
-}
-
-fn sha256_hex(dane: &[u8]) -> String {
-    use std::fmt::Write as _;
-    let mut skrot = Sha256::new();
-    skrot.update(dane);
-    let wynik = skrot.finalize();
-    let mut hex = String::with_capacity(wynik.len() * 2);
-    for &b in wynik.iter() {
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    hex
 }
 
 fn odcisk_dopisz(b: &DopiszBody) -> String {
@@ -276,72 +168,6 @@ fn odcisk_dopisz(b: &DopiszBody) -> String {
     );
     let tekst = jarvo_logika_panelu::hq_rozmowy::json_wartosc(&Value::Object(mapa)).unwrap_or_default();
     sha256_hex(tekst.as_bytes())
-}
-
-// ------------------------------------------------------------------------------------------- tempo
-
-struct TempoGuard {
-    tempo: Arc<Mutex<TempoStan>>,
-    rez: Option<TempoRez>,
-}
-
-impl TempoGuard {
-    fn keep(mut self) {
-        self.rez = None;
-    }
-}
-
-impl Drop for TempoGuard {
-    fn drop(&mut self) {
-        if let Some(rez) = self.rez.take() {
-            let mut g = zablokuj(&self.tempo);
-            if let Some(okno) = g.okna.get_mut(&rez.klucz)
-                && let Some(pos) = okno.iter().position(|t| *t == rez.czas)
-            {
-                okno.remove(pos);
-            }
-        }
-    }
-}
-
-fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap) -> Result<TempoGuard, Response> {
-    let (limit, okno_s) = TEMPO_WIADOMIEN;
-    let cookie = naglowek_str(naglowki, "cookie").unwrap_or_default();
-    let skrot = sha256_hex(cookie.as_bytes());
-    let klucz = format!("wysylka:{}", &skrot[..16]);
-    let teraz = Instant::now();
-    let mut g = zablokuj(tempo);
-    if g.okna.len() > 1000 {
-        let granica = teraz - Duration::from_secs_f64(60.0);
-        g.okna.retain(|_, v| v.back().is_some_and(|t| *t > granica));
-    }
-    let okno = g.okna.entry(klucz.clone()).or_default();
-    while let Some(&pierwszy) = okno.front() {
-        if teraz.duration_since(pierwszy).as_secs_f64() > okno_s {
-            okno.pop_front();
-        } else {
-            break;
-        }
-    }
-    if okno.len() >= limit {
-        let wiek = okno
-            .front()
-            .map(|t| teraz.duration_since(*t).as_secs_f64())
-            .unwrap_or(okno_s);
-        let za = ((okno_s - wiek).floor() as i64 + 1).max(1);
-        return Err(blad_dane(
-            429,
-            "za_szybko",
-            ZA_SZYBKO_PL,
-            ZA_SZYBKO_EN,
-            &[("ponow_za_s", Value::from(za))],
-        ));
-    }
-    okno.push_back(teraz);
-    Ok(TempoGuard {
-        tempo: tempo.clone(),
-        rez: Some(TempoRez { klucz, czas: teraz }),
-    })
 }
 
 // ------------------------------------------------------------------------------------------- pomocnicze
@@ -409,28 +235,6 @@ fn z_tx_akcji<T>(
             Err(e)
         }
     }
-}
-
-async fn w_tle<T: Send + 'static>(f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static) -> Result<T, BladAkcji> {
-    match tokio::task::spawn_blocking(f).await {
-        Ok(v) => v,
-        Err(_) => Err(BladAkcji::Http(blad_wewnetrzny())),
-    }
-}
-
-fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
-    let Some(w) = w else {
-        return Err(BladAkcji::Http(crate::blad(
-            404,
-            "brak",
-            BRAK_ROZMOWY_PL,
-            BRAK_ROZMOWY_EN,
-        )));
-    };
-    if !kosz && w.get("usuniety_at").is_some_and(prawdziwa) {
-        return Err(BladAkcji::Http(crate::blad(409, "w_koszu", W_KOSZU_PL, W_KOSZU_EN)));
-    }
-    Ok(w)
 }
 
 struct ZlecenieDopisu<'a> {
@@ -655,13 +459,7 @@ async fn stop(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn stop_impl(stan: Stan, request: Request) -> Response {
-    let (czesci, _cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
-    let pid = pid_z_sciezki(&sciezka);
+    let pid = pid_z_sciezki(request.uri().path());
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }
@@ -679,13 +477,7 @@ async fn zatrzymaj(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn anuluj(State(stan): State<Stan>, request: Request) -> Response {
-    let (czesci, _cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
-    let pid = pid_z_sciezki(&sciezka);
+    let pid = pid_z_sciezki(request.uri().path());
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }
@@ -703,13 +495,7 @@ async fn wyslij(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn wyslij_impl(stan: Stan, request: Request) -> Response {
-    let (czesci, _cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
-    let pid = pid_z_sciezki(&sciezka);
+    let pid = pid_z_sciezki(request.uri().path());
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }
@@ -734,9 +520,6 @@ async fn zgoda(State(stan): State<Stan>, request: Request) -> Response {
         Ok(b) => b,
         Err(r) => return r,
     };
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let pid = pid_z_sciezki(&sciezka);
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
@@ -751,7 +534,7 @@ async fn dopisz(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
     let sciezka = czesci.uri.path().to_owned();
     let naglowki = czesci.headers;
-    let guard = match rezerwuj_tempo(&stan.tempo, &naglowki) {
+    let guard = match rezerwuj_tempo(&stan.tempo, &naglowki, "wysylka") {
         Ok(g) => g,
         Err(r) => return r,
     };
@@ -759,9 +542,6 @@ async fn dopisz(State(stan): State<Stan>, request: Request) -> Response {
         Ok(b) => b,
         Err(r) => return r,
     };
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let pid = pid_z_sciezki(&sciezka);
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
@@ -813,13 +593,7 @@ async fn dopisz(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn ponow(State(stan): State<Stan>, request: Request) -> Response {
-    let (czesci, _cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
-    let pid = pid_z_sciezki(&sciezka);
+    let pid = pid_z_sciezki(request.uri().path());
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }

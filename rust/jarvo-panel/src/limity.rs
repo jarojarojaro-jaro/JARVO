@@ -176,7 +176,7 @@ fn procent_used_limit(used: Option<&Value>, limit: Option<&Value>) -> Option<f64
 
 // ----------------------------------------------------------------------------------------------- omp i flota
 
-fn z_raportow(dane: &Value, wszystkie: bool) -> Vec<Value> {
+fn z_raportow(dane: &Value) -> Vec<Value> {
     let mut dostawcy = Vec::new();
     let Some(raporty) = dane
         .as_object()
@@ -223,9 +223,6 @@ fn z_raportow(dane: &Value, wszystkie: bool) -> Vec<Value> {
                 w.insert("reset".to_owned(), reset);
                 okna.insert(oid.to_owned(), Value::Object(w));
             }
-        }
-        if okna.is_empty() && !wszystkie {
-            continue;
         }
         let pid = str_or_empty(rmapa.get("provider"));
         let meta = rmapa.get("metadata").and_then(Value::as_object);
@@ -803,126 +800,47 @@ fn bez_ansi(dane: &[u8]) -> String {
     system::py_split(bez.as_ref()).collect::<Vec<_>>().join(" ")
 }
 
-// ---- dopasowanie nazwy miesiąca jak difflib.get_close_matches(cutoff=0.6) ----
-
+/// Litery wspólnych kawałków: najdłuższy (przy remisie najwcześniejszy), potem to samo po jego lewej i prawej stronie.
 #[cfg(unix)]
-fn najdluzszy_blok(
-    a: &[char],
-    b: &[char],
-    b2j: &HashMap<char, Vec<usize>>,
-    alo: usize,
-    ahi: usize,
-    blo: usize,
-    bhi: usize,
-) -> (usize, usize, usize) {
-    let mut besti = alo;
-    let mut bestj = blo;
-    let mut bestsize = 0usize;
-    let mut j2len: HashMap<usize, usize> = HashMap::new();
-    for (i, znak) in a.iter().enumerate().take(ahi).skip(alo) {
-        let mut nowe: HashMap<usize, usize> = HashMap::new();
-        if let Some(js) = b2j.get(znak) {
-            for &j in js {
-                if j < blo {
-                    continue;
-                }
-                if j >= bhi {
-                    break;
-                }
-                let k = j2len.get(&j.wrapping_sub(1)).copied().unwrap_or(0) + 1;
-                nowe.insert(j, k);
-                if k > bestsize {
-                    besti = i + 1 - k;
-                    bestj = j + 1 - k;
-                    bestsize = k;
-                }
-            }
-        }
-        j2len = nowe;
-    }
-    while besti > alo && bestj > blo && a[besti - 1] == b[bestj - 1] {
-        besti -= 1;
-        bestj -= 1;
-        bestsize += 1;
-    }
-    while besti + bestsize < ahi && bestj + bestsize < bhi && a[besti + bestsize] == b[bestj + bestsize] {
-        bestsize += 1;
-    }
-    (besti, bestj, bestsize)
-}
-
-#[cfg(unix)]
-fn wspolne_znaki(a: &[char], b: &[char]) -> usize {
-    let mut b2j: HashMap<char, Vec<usize>> = HashMap::new();
-    for (j, &z) in b.iter().enumerate() {
-        b2j.entry(z).or_default().push(j);
-    }
-    let mut kolejka = vec![(0usize, a.len(), 0usize, b.len())];
-    let mut bloki: Vec<(usize, usize, usize)> = Vec::new();
-    while let Some((alo, ahi, blo, bhi)) = kolejka.pop() {
-        let (i, j, k) = najdluzszy_blok(a, b, &b2j, alo, ahi, blo, bhi);
-        if k > 0 {
-            bloki.push((i, j, k));
-            if alo < i && blo < j {
-                kolejka.push((alo, i, blo, j));
-            }
-            if i + k < ahi && j + k < bhi {
-                kolejka.push((i + k, ahi, j + k, bhi));
+fn wspolne_litery(a: &[char], b: &[char]) -> usize {
+    let (mut od_a, mut od_b, mut ile) = (0, 0, 0);
+    for i in 0..a.len() {
+        for j in 0..b.len() {
+            let n = a[i..].iter().zip(&b[j..]).take_while(|(x, y)| x == y).count();
+            if n > ile {
+                (od_a, od_b, ile) = (i, j, n);
             }
         }
     }
-    bloki.sort_unstable();
-    let mut suma = 0usize;
-    let mut i1 = 0usize;
-    let mut j1 = 0usize;
-    let mut k1 = 0usize;
-    for (i2, j2, k2) in bloki {
-        if i1 + k1 == i2 && j1 + k1 == j2 {
-            k1 += k2;
-        } else {
-            suma += k1;
-            i1 = i2;
-            j1 = j2;
-            k1 = k2;
-        }
+    if ile == 0 {
+        return 0;
     }
-    suma += k1;
-    suma
+    ile + wspolne_litery(&a[..od_a], &b[..od_b]) + wspolne_litery(&a[od_a + ile..], &b[od_b + ile..])
 }
 
-#[cfg(unix)]
-fn stosunek(a: &[char], b: &[char]) -> f64 {
-    let dlugosc = a.len() + b.len();
-    if dlugosc == 0 {
-        return 1.0;
-    }
-    2.0 * wspolne_znaki(a, b) as f64 / dlugosc as f64
-}
-
+/// Miesiąc z odczytu terminala, w którym mogło zabraknąć liter: pierwsze trzy litery albo najbardziej podobna nazwa.
 #[cfg(unix)]
 fn miesiac(slowo: &str) -> Option<u32> {
     let s = slowo.to_lowercase();
     let pref: String = s.chars().take(3).collect();
-    for (i, m) in MIESIACE.iter().enumerate() {
-        if m.starts_with(&pref) {
-            return Some(i as u32 + 1);
-        }
+    if let Some(i) = MIESIACE.iter().position(|m| m.starts_with(&pref)) {
+        return Some(i as u32 + 1);
     }
-    let s_znaki: Vec<char> = s.chars().collect();
-    let mut kandydaci: Vec<(f64, &str, usize)> = Vec::new();
-    for (i, m) in MIESIACE.iter().enumerate() {
-        let m_znaki: Vec<char> = m.chars().collect();
-        let r = stosunek(&m_znaki, &s_znaki);
-        if r >= 0.6 {
-            kandydaci.push((r, m, i));
-        }
-    }
-    kandydaci.sort_by(|a, b| {
-        a.0.partial_cmp(&b.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.1.cmp(b.1))
-    });
-    kandydaci.last().map(|(_, _, i)| *i as u32 + 1)
+    let s: Vec<char> = s.chars().collect();
+    MIESIACE
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let znaki: Vec<char> = m.chars().collect();
+            (
+                2.0 * wspolne_litery(&znaki, &s) as f64 / (znaki.len() + s.len()) as f64,
+                *m,
+                i as u32 + 1,
+            )
+        })
+        .filter(|(podobne, _, _)| *podobne >= 0.6)
+        .max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)))
+        .map(|(_, _, numer)| numer)
 }
 
 fn rok_lokalny(teraz: f64) -> i32 {
@@ -1748,7 +1666,7 @@ impl Limity {
         let resety = limity_resety::zapisz(&limity_resety::plik(&self.home), &dane, || {
             omp_usage(&omp, &["--history", "--json", "--days", "7"]).and_then(|b| json_z_bom(&b))
         });
-        let mut konta = z_raportow(&dane, true);
+        let mut konta = z_raportow(&dane);
         let raporty = dane.get("reports").and_then(Value::as_array);
         let raporty = raporty.into_iter().flatten().filter(|r| r.is_object());
         for (konto, raport) in konta.iter_mut().zip(raporty) {
@@ -1919,4 +1837,27 @@ async fn limity_planow(State(limity): State<Arc<Limity>>, request: Request) -> R
 pub(crate) fn router(home: PathBuf) -> Router {
     let limity = instancja(&home);
     Router::new().route("/limity", get(limity_planow)).with_state(limity)
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn miesiac_z_nazwy_bez_liter() {
+        for (i, m) in MIESIACE.iter().enumerate() {
+            assert_eq!(miesiac(m), Some(i as u32 + 1), "{m}");
+            assert_eq!(miesiac(&m.to_uppercase()[..3]), Some(i as u32 + 1), "{m}");
+        }
+        for (slowo, numer) in [
+            ("ecember", Some(12)),
+            ("Janary", Some(1)),
+            ("member", Some(11)),
+            ("peber", Some(11)),
+            ("coe", None),
+            ("xyz", None),
+        ] {
+            assert_eq!(miesiac(slowo), numer, "{slowo}");
+        }
+    }
 }
