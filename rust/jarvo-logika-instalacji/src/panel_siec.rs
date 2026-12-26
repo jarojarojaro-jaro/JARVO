@@ -304,11 +304,12 @@ fn nazwa_bledu_os(e: &io::Error) -> &'static str {
     if system::odmowa_dostepu(e) {
         return "PermissionError";
     }
-    // tych dwóch kodów `ErrorKind` nie nazywa
+    // tych kodów `ErrorKind` nie nazywa
     #[cfg(unix)]
     match e.raw_os_error() {
         Some(libc::ECHILD) => return "ChildProcessError",
         Some(libc::ESRCH) => return "ProcessLookupError",
+        Some(libc::EINPROGRESS) => return "BlockingIOError",
         _ => {}
     }
     match e.kind() {
@@ -1760,6 +1761,8 @@ mod testy {
             (libc::EEXIST, "FileExistsError"),
             (libc::EPIPE, "BrokenPipeError"),
             (libc::EAGAIN, "BlockingIOError"),
+            (libc::EWOULDBLOCK, "BlockingIOError"),
+            (libc::EINPROGRESS, "BlockingIOError"),
             (libc::EINTR, "InterruptedError"),
             (libc::ETIMEDOUT, "TimeoutError"),
             (libc::ECONNREFUSED, "ConnectionRefusedError"),
