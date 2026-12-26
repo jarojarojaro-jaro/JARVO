@@ -52,6 +52,8 @@ const ekranyBriefu = (b, d) => {
   const zywe = b.koniec ? new Map() : zyweKarty(d);
   return [...b.ekrany.map((e) => ({ ...e, karty: e.karty.map((m) => ({ m, ...zywe.get(m.id) })) })), { glowny: true, karty: [] }];
 };
+// Cały brief z miejscem i odpowiedziami ze świeższej listy; zanim przyjdzie, wystarcza jej skrót (bez raportów i `sami`)
+const briefDoWidoku = (skrot, caly) => (skrot && caly ? { ...caly, krok: skrot.krok, koniec: skrot.koniec, odpowiedzi: skrot.odpowiedzi } : caly || skrot);
 // pytania karty z odpowiedziami: {pytania: pytania z jednej odpowiedzi, odp, at, praca, idzie}; idzie = 5 s na „Cofnij”
 function pytaniaKarty(b, { m, k, g }) {
   const teraz = Date.now() / 1000;
@@ -234,12 +236,12 @@ function Brief({ b, d, karta, pytanie, powitanie, onLista, onKoniec }) {
     if (n >= ile) { zapisz(ile - 1, true).then(onKoniec); return; }
     dniaBrief.otwarty = b.dzien; setKrok(n); zapisz(n);
   };
-  const e = ekrany[krok];
+  const e = ekrany[krok], wczytany = !!b.sami;
   useEffect(() => {
     if (!tresc.current) return;
     tresc.current.scrollTop = 0;
     const h = tresc.current.querySelector("h2"); if (h && krok >= 0) h.focus({ preventScroll: true });
-  }, [krok]);
+  }, [krok, wczytany]);
   useEffect(() => {
     const f = (ev) => {
       if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest("textarea, input, select, [role=menu]")) return;
@@ -263,7 +265,7 @@ function Brief({ b, d, karta, pytanie, powitanie, onLista, onKoniec }) {
   return html`<div class="j-brief" ...${gest}>
     <div class="j-brief-postep" role="progressbar" aria-valuemin="1" aria-valuemax=${ile} aria-valuenow=${krok + 1} aria-label=${T("brief.ekran", { n: krok + 1, z: ile })}>
       ${ekrany.map((_, i) => html`<i key=${i} class=${i <= krok ? "is-byl" : ""}></i>`)}</div>
-    <div class="j-brief-tresc" ref=${tresc} key=${krok}>${e.glowny ? html`<${GlownyBrief} b=${b} d=${d} ekran=${true} pytanie=${pytanie}/>`
+    <div class="j-brief-tresc" ref=${tresc} key=${krok}>${!wczytany ? html`<${LadujeAkt}/>` : e.glowny ? html`<${GlownyBrief} b=${b} d=${d} ekran=${true} pytanie=${pytanie}/>`
       : html`<${EkranAgenta} e=${e} b=${b} d=${d} karta=${karta}/>`}</div>
     <footer><${Przycisk} rodzaj="cichy" disabled=${krok === 0} onClick=${() => idz(krok - 1)}>${T("brief.wstecz")}</${Przycisk}>
       <${Przycisk} rodzaj="glowny" data-brief-dalej="" onClick=${() => idz(krok + 1)}>${T(krok === ile - 1 ? "brief.koniec" : "brief.dalej")}</${Przycisk}></footer>

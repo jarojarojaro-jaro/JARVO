@@ -16,7 +16,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
 const PRZED = `const React = { useSyncExternalStore: (_, f) => f() }; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const EFEKTY = [], useEffect = (f) => { EFEKTY.push(f); };
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };
 const nazwaRozmowcy = (r) => (!isPL() && r.nazwa_en) || r.nazwa;\n`;
-const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
+const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, briefDoWidoku, Brief, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -1349,7 +1349,7 @@ test("Brief: pytanie z raportu ma przyciski, dopóki czeka, a potem wynik", () =
   eq(M.losPytania(b, d, { stan: "agent", at: 9, zasada: "z", praca: null }), { los: "agent", at: 9, praca: null, zasada: "z" });
   // Historia: przy wpisie liczą się tylko pytania, które dalej czekają
   const wpisy = [{ id: "a", stan: "decyzja", decyzje: 2 }, { id: "b", stan: "decyzja", decyzje: 1 }, { id: "c", stan: "decyzja", decyzje: 4 }];
-  const zBriefu = { odpowiedzi: [], cisi: [], glowny: {}, ekrany: [{ raporty: [{ id: "a", pytania: [p(), { stan: "agent" }] }, { id: "b", pytania: [p({ odp: "tak" })] }] }] };
+  const zBriefu = { odpowiedzi: [], cisi: [], glowny: null, ekrany: [{ raporty: [{ id: "a", pytania: [p(), { stan: "agent" }] }, { id: "b", pytania: [p({ odp: "tak" })] }] }] };
   eq(M.czekajacePytania(wpisy, zBriefu).map((r) => [r.stan, r.decyzje]), [["decyzja", 1], ["info", 0], ["decyzja", 4]]);
   assert.strictEqual(M.slowaZasady("Zasada właściciela: „2026-12-01 · [hacker] Zapisujemy się od razu.”"), "Zapisujemy się od razu.");
   assert.strictEqual(M.slowaZasady("Zapisujemy się."), "Zapisujemy się.");
@@ -1419,6 +1419,29 @@ test("Brief: zamknięty starszy brief nie wycisza dzisiejszego, a dzień z archi
   T.wymus = null;
 });
 
+test("Brief: lista niesie skrót, a raporty dochodzą z otwartym briefem", () => {
+  T.wymus = "pl";
+  const skrot = { dzien: "2026-12-26", krok: 0, koniec: null, brakuje: [], ekrany: [{ profil: "jarvo-web", karty: [] }], odpowiedzi: [{ sprawa: 1, odp: "tak" }] };
+  const caly = { ...briefAkt("2026-12-26"), ekrany: [{ profil: "jarvo-web", karty: [], niepewne: [], raporty: [] }] };
+  eq([M.briefDoWidoku(skrot, null), M.briefDoWidoku(null, caly), M.briefDoWidoku(null, null)], [skrot, caly, null]);
+  const b = M.briefDoWidoku(skrot, caly);
+  eq([b.krok, b.odpowiedzi, b.sami], [0, skrot.odpowiedzi, []]);
+  // odpowiedź doszła, a raport jeszcze nie: ekran czeka, zamiast się wywrócić
+  const d = listaAkt({ brief: skrot });
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [], agenci: {} }));
+  const kolejne = (x) => { const w = widokAkt(M.Brief, { b: x, d, karta: () => null, powitanie: false }); w.koniec(); return w.jest("Spinner") || w.wezly.some(([, v]) => typeof v === "function" && v.name === "LadujeAkt"); };
+  eq([kolejne(skrot), kolejne(b)], [true, false]);
+  // lista pyta o cały brief raz, a nie po każdym odświeżeniu
+  const pytania = [];
+  kontekst.api = { aktualizacje: { lista: async () => d, briefDnia: async (dz) => { pytania.push(dz); return caly; } } };
+  M.dniaBrief.lista = null;
+  const w = widokAkt(M.Lista, {}, [d]);
+  w.efekty.forEach((f) => { try { f(); } catch (_) { /* bez przeglądarki */ } }); w.koniec(); delete kontekst.api;
+  eq(pytania, ["2026-12-26"]);
+  M.ListaAkt.sluchacze.clear(); M.ListaAkt.dane = null;
+  T.wymus = null;
+});
+
 test("Brief: raport bez pola pytań da się przeczytać", () => {
   T.wymus = "pl";
   const r = { id: "a", profil: "jarvo-web", nazwa: "WEB", ts: 5, tekst: "Działa.", sedno: "" }, b = briefAkt("2026-12-24");
@@ -1426,7 +1449,7 @@ test("Brief: raport bez pola pytań da się przeczytać", () => {
   const w = widokAkt(M.GlownyBrief, { b: { ...b, glowny: { wpis: "g", ts: 5, zdania: [], plan: [], tekst: "Działa." } }, d: null }); w.koniec();
   const [, i] = w.wezly.map(([, v], nr) => [v, nr]).find(([v]) => v === M.Notatki);
   assert.ok(!M.Notatki({ pytania: w.wezly.slice(i).find(([k]) => k === "pytania")[1] }));
-  eq(M.czekajacePytania([{ id: "a", stan: "ok" }], { ...b, glowny: {}, ekrany: [{ raporty: [r] }] }), [{ id: "a", stan: "ok" }]);
+  eq(M.czekajacePytania([{ id: "a", stan: "ok" }], { ...b, ekrany: [{ raporty: [r] }] }), [{ id: "a", stan: "ok" }]);
   T.wymus = null;
 });
 
