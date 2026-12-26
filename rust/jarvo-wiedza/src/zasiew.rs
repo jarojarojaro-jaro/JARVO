@@ -258,7 +258,11 @@ fn nietknieta_ze_starego_zasiewu(obecna: &str, nowa: &str) -> bool {
 }
 
 /// `zasiej_bledy`: notatki księgi błędów z repo do `bledy/`, ze stanem skrótów w `state/bledy-zasiane.json`.
-pub(crate) fn zasiej_bledy(sk: &Skarbiec, katalog: Option<&Path>, ostrzezenia: &mut Vec<String>) -> Result<usize, Blad> {
+pub(crate) fn zasiej_bledy(
+    sk: &Skarbiec,
+    katalog: Option<&Path>,
+    ostrzezenia: &mut Vec<String>,
+) -> Result<usize, Blad> {
     let Some(katalog) = katalog.filter(|k| k.is_dir()) else {
         return Ok(0);
     };
@@ -636,7 +640,12 @@ fn kopiuj_docs(docs: &Path, katalog_docs: &Path, ostrzezenia: &mut Vec<String>) 
 }
 
 /// `zasiej_marke`: hub marki i plik orzeczeń marki, gdy ich nie ma.
-pub(crate) fn zasiej_marke(sk: &Skarbiec, marka: &str, a: &Map<String, Value>, hub_agenta_rel: &str) -> Result<(), Blad> {
+pub(crate) fn zasiej_marke(
+    sk: &Skarbiec,
+    marka: &str,
+    a: &Map<String, Value>,
+    hub_agenta_rel: &str,
+) -> Result<(), Blad> {
     let name = napis(a, "name");
     let short_txt = [napis(a, "short"), name]
         .into_iter()

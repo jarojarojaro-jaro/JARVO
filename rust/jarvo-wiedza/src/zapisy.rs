@@ -25,9 +25,7 @@ use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use crate::kompilacja::SLOWA;
 use crate::kompilacja::tekst::{normalizuj_spacje, skroc};
 use jarvo_skarbiec::indeks::Indeks;
-pub(crate) use jarvo_skarbiec::lint::{
-    MAX_SYGNATUR, MAX_ZNAKOW_SYGNATURY, jak_poprawnie, norm_komunikatu, sygnatury, wzorzec_sygnatury,
-};
+pub(crate) use jarvo_skarbiec::lint::{MAX_SYGNATUR, jak_poprawnie, sygnatury, wzorzec_sygnatury};
 use jarvo_skarbiec::pamiec::hub_frontmatter;
 pub(crate) use jarvo_skarbiec::skarbiec::{
     BEZ_KLUCZY, MAX_PYTAN_KLUCZY, MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, PLIK_KLUCZY, TYPY,

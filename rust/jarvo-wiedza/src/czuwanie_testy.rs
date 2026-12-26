@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::{Czuwanie, ES_CONTINUOUS, ES_SYSTEM_REQUIRED, NAJDLUZEJ_S, STAN_SNU_S, StanSnu, ciemne, rutyny_czekaja};
+use super::{Czuwanie, ES_CONTINUOUS, ES_SYSTEM_REQUIRED, NAJDLUZEJ_S, STAN_SNU_S, StanSnu, ciemne};
 
 struct Zegar {
     czas: Arc<Mutex<f64>>,
@@ -517,7 +517,7 @@ fn czuwanie_windows_watek_i_uszkodzony_junction() {
 
 #[test]
 fn rutyny_na_macu_czekaja_na_pelne_wybudzenie() {
-    // Owinięcie cron.scheduler.get_due_jobs zostaje w cienkim Pythonie; tutaj StanSnu, ciemne i rutyny_czekaja.
+    // Owinięcie cron.scheduler.get_due_jobs zostaje w cienkim Pythonie; tutaj StanSnu i ciemne.
     let wyjscie = Arc::new(Mutex::new(
         "Current System Capabilities are: CPU Network \nCurrent Power State: 4\n".to_owned(),
     ));
@@ -530,31 +530,27 @@ fn rutyny_na_macu_czekaja_na_pelne_wybudzenie() {
     });
     let zegar = Zegar::nowy(100.0);
     let stan = StanSnu::z_funkcjami("darwin", zegar.f(), wykonaj);
-    assert!(rutyny_czekaja(Some(&stan)));
     assert!(ciemne(Some(&stan)));
     assert_eq!(*wolania.lock().unwrap_or_else(|e| e.into_inner()), 1);
     // Drugie wywołanie w tym samym czasie korzysta z pamięci stanu 10 s.
-    assert!(rutyny_czekaja(Some(&stan)));
+    assert!(ciemne(Some(&stan)));
     assert_eq!(*wolania.lock().unwrap_or_else(|e| e.into_inner()), 1);
     *wyjscie.lock().unwrap_or_else(|e| e.into_inner()) =
         "Current System Capabilities are: CPU Graphics Audio Network \n".to_owned();
-    assert!(rutyny_czekaja(Some(&stan)));
+    assert!(ciemne(Some(&stan)));
     assert_eq!(*wolania.lock().unwrap_or_else(|e| e.into_inner()), 1);
     zegar.dodaj(STAN_SNU_S);
-    assert!(!rutyny_czekaja(Some(&stan)));
     assert!(!ciemne(Some(&stan)));
     assert_eq!(*wolania.lock().unwrap_or_else(|e| e.into_inner()), 2);
     *wyjscie.lock().unwrap_or_else(|e| e.into_inner()) =
         "Current System Capabilities are: CPU Audio Network \n".to_owned();
     zegar.dodaj(STAN_SNU_S);
-    assert!(!rutyny_czekaja(Some(&stan)));
     assert!(!ciemne(Some(&stan)));
     assert_eq!(*wolania.lock().unwrap_or_else(|e| e.into_inner()), 3);
     let wykonaj_zle: Box<dyn Fn() -> String + Send + Sync> = Box::new(|| panic!("brak pmset"));
     let zle = StanSnu::z_funkcjami("darwin", Zegar::nowy(0.0).f(), wykonaj_zle);
     assert!(!zle.ciemne());
-    assert!(!rutyny_czekaja(Some(&zle)));
+    assert!(!ciemne(Some(&zle)));
     let linux = StanSnu::nowy("linux");
-    assert!(!rutyny_czekaja(Some(&linux)));
     assert!(!ciemne(Some(&linux)));
 }

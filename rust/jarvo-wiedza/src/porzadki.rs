@@ -645,7 +645,13 @@ pub(crate) fn streszczenie(sk: &Skarbiec, hub: &str, tekst: &str) -> Result<Stri
     Ok(rel)
 }
 
-pub(crate) fn porzadki<F>(sk: &Skarbiec, rodzaj: &str, opis: &str, operacja: F, czekaj_s: f64) -> Result<WynikPorzadkow, Blad>
+pub(crate) fn porzadki<F>(
+    sk: &Skarbiec,
+    rodzaj: &str,
+    opis: &str,
+    operacja: F,
+    czekaj_s: f64,
+) -> Result<WynikPorzadkow, Blad>
 where
     F: FnOnce(&Skarbiec) -> Result<WynikPorzadkow, Blad>,
 {

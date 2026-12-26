@@ -1,4 +1,4 @@
-#![allow(clippy::type_complexity)]
+#![allow(clippy::type_complexity)] // krotki i domknięcia cechy `Operacje`: osobna nazwa typu niczego by nie wyjaśniła
 
 //! `jarvo wiedza` i `jarvo rutyny` natywnie, bez Pythona.
 //!

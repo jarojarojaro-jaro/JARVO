@@ -67,8 +67,6 @@ pub(crate) static LIMIT_KONTA: LazyLock<Regex> =
 
 static RE_H1_SZKIC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^# [^\n]*\n").expect("RE_H1_SZKIC"));
 
-pub(crate) const OBJASNIENIE_KLUCZY: &str = r#""pytania" (3 do 5) to wiadomości, którymi właściciel mógłby kiedyś zapytać o tę notatkę, nie znając jej tytułu: potocznie, krótko, często bez polskich znaków, innymi słowami niż tytuł; "slowa" (do 8) to synonimy, nazwy potoczne i odpowiedniki angielskie, których w notatce nie ma."#;
-
 pub(crate) const SYSTEM: &str = r#"Jesteś kompilatorem skarbca wiedzy floty agentów Jarvo: jedynym, kto pisze notatki. Dostajesz jeden szkic i istniejące
 notatki-kandydatów. Zasady skarbca:
 - jedna notatka = jeden fakt, decyzja, lekcja albo rzecz; 50–150 słów; tytuł, jak się go mówi; pierwsze zdanie = streszczenie;

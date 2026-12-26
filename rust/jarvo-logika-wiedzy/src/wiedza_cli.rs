@@ -16,7 +16,7 @@ use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -41,11 +41,6 @@ pub(crate) const RUTYNY: [&str; 4] = [
     "jarvo-knowledge-freshness",
 ];
 pub const POWOD_MOZGU: &str = "mózg podłączony";
-pub(crate) const SKRYPT_MOZGU: &str = "import importlib.util, json, sys\n\
-s = importlib.util.spec_from_file_location('jarvo_hq_aplikacja', sys.argv[1])\n\
-m = importlib.util.module_from_spec(s)\n\
-s.loader.exec_module(m)\n\
-print(json.dumps(m.stan_modelu(sys.argv[2])))\n";
 pub(crate) const WZOR_ID_RUTYNY: &str = r#"^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#;
 pub(crate) const WZOR_SEKRETU_W_TEKSCIE: &str = r"\d{5,16}:[A-Za-z0-9_-]{30,64}";
 pub(crate) const KOMPILACJA_STARA_S: i64 = 26 * 3600;
@@ -347,10 +342,6 @@ pub fn stan_skarbca(u: &Uklad) -> PathBuf {
     zlacz(&u.jarvo_dane(), "state")
 }
 
-pub(crate) fn konfig(u: &Uklad) -> PathBuf {
-    zlacz(&u.jarvo_dane(), "konfig")
-}
-
 pub fn profil(u: &Uklad) -> PathBuf {
     zlacz_wiele(&u.dane, &["profiles", PROFIL])
 }
@@ -395,23 +386,6 @@ pub fn srodowisko_z_modelem(u: &Uklad, env: &Value) -> Result<Value, Blad> {
     ustaw_w_env(&mut e, "PYTHONIOENCODING", "utf-8");
     ustaw_w_env(&mut e, "JARVO_WIEDZA_PROFIL", PROFIL);
     Ok(e)
-}
-
-pub(crate) fn archiwizuj_briefy<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
-    let plik = zlacz_wiele(&profil(u), &["scripts", "briefy.py"]);
-    if !(plik.is_file() && skarbiec(u).is_dir()) {
-        return Ok(Vec::new());
-    }
-    let resolved = system::realpath(plik.as_os_str()).unwrap_or_else(|_| plik.clone());
-    let meta = fs::metadata(&plik).map_err(|e| Blad::systemu(e, &plik))?;
-    let zmodyfikowany = meta.modified().map_err(|e| Blad::systemu(e, &plik))?;
-    let mtime_ns = match zmodyfikowany.duration_since(UNIX_EPOCH) {
-        Ok(d) => i64::try_from(d.as_nanos()).unwrap_or(i64::MAX),
-        Err(e) => -i64::try_from(e.duration().as_nanos()).unwrap_or(i64::MAX),
-    };
-    let znacznik = (tekst_sciezki(&resolved), mtime_ns);
-    let output = zlacz_wiele(&profil(u), &["cron", "output"]);
-    op.synchronizuj_briefy(&plik, &znacznik, &skarbiec(u), &output)
 }
 
 pub(crate) fn szkice(u: &Uklad) -> usize {
@@ -478,15 +452,6 @@ pub(crate) fn polecenie_kompilacji<E: BladOperacji, O: Operacje<E>>(
     let mut wszystkie = vec!["--profil".to_owned(), PROFIL.to_owned()];
     wszystkie.extend(argumenty.iter().cloned());
     proces_z_modelem(u, env, "kompilacja", &wszystkie, op)
-}
-
-pub(crate) fn pora_kompilacji<E: BladOperacji, O: Operacje<E>>(u: &Uklad, teraz: Option<f64>, op: &mut O) -> Result<bool, E> {
-    if !(skarbiec(u).is_dir() && profil(u).is_dir() && zainstalowane(u) && python_hermesa(u, op)?.is_some()) {
-        return Ok(false);
-    }
-    let app = op.katalog_aplikacji(u)?;
-    op.wczytaj_wiedze(&app)?;
-    op.pora_kompilacji(&skarbiec(u), &stan_skarbca(u), teraz.unwrap_or_else(czas_epoch))
 }
 
 pub fn opis_kompilacji(u: &Uklad, kod: i64) -> String {
@@ -2047,7 +2012,11 @@ pub(crate) fn sprawdz_lint(u: &Uklad) -> Value {
     }
 }
 
-pub(crate) fn sprawdz_brame<E: BladOperacji, O: Operacje<E>>(u: &Uklad, ot: &O::Otoczenie, op: &mut O) -> Result<Value, E> {
+pub(crate) fn sprawdz_brame<E: BladOperacji, O: Operacje<E>>(
+    u: &Uklad,
+    ot: &O::Otoczenie,
+    op: &mut O,
+) -> Result<Value, E> {
     let (stan, powod) = op.stan_serwisu(u, ot)?;
     let Some(stan) = stan else {
         let p = if powod.is_empty() {
@@ -2589,44 +2558,6 @@ fn ostatnie_znaki(s: &str, n: usize) -> String {
     }
 }
 
-pub(crate) fn hermes_cron<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    env: &Value,
-    akcja: &str,
-    ident: &str,
-    op: &mut O,
-    uruchom: Option<&UruchomWynik<'_, E>>,
-    przerwanie: &Przerwanie<'_, E>,
-) -> Result<(i32, String), E> {
-    let checkout = checkout(u);
-    let Some(checkout) = checkout else {
-        return Err(Blad::komunikat(Rodzaj::BrakDomu, "brak środowiska Hermesa: uruchom instalację ponownie").into());
-    };
-    let python = op.hermes_python(&checkout)?;
-    let argumenty = vec![
-        "-p".to_owned(),
-        PROFIL.to_owned(),
-        "cron".to_owned(),
-        akcja.to_owned(),
-        ident.to_owned(),
-    ];
-    let argv = jarvo_logika_instalacji::hermes::argv_hermesa_z_python(&python, &argumenty);
-    let wynik = match uruchom {
-        Some(f) => f(&argv, env, Some(checkout.as_path())),
-        None => uruchom_hermesa(&argv, env, Some(checkout.as_path()), przerwanie),
-    };
-    match wynik {
-        Ok(r) => Ok((
-            r.returncode,
-            system::py_strip(&format!("{}{}", r.stdout, r.stderr)).to_owned(),
-        )),
-        Err(e) => match e.oserror() {
-            Some(tekst) => Ok((1, tekst)),
-            None => Err(e),
-        },
-    }
-}
-
 pub(crate) fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     env: &Value,
@@ -2761,13 +2692,6 @@ pub(crate) fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
     Ok(Value::Object(stan))
 }
 
-pub(crate) fn rutyny_dzialaja<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<bool, E> {
-    let r = stan_rutyn(u, op)?;
-    Ok(lista(&r, "lista")?
-        .iter()
-        .any(|x| pobierz(x, "wlaczona").ok().flatten().is_some_and(prawdziwa)))
-}
-
 pub(crate) fn rutyny_czekaja<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<bool, E> {
     let r = stan_rutyn(u, op)?;
     let mut jest = Vec::new();
@@ -2789,108 +2713,6 @@ pub(crate) fn rutyny_czekaja<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mu
         Value::Object(m) => !m.contains_key("wlaczone"),
         _ => true,
     })
-}
-
-pub(crate) fn mozg_podlaczony<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    env: &Value,
-    op: &mut O,
-    uruchom: Option<&UruchomWynik<'_, E>>,
-    przerwanie: &Przerwanie<'_, E>,
-) -> Result<bool, E> {
-    let python = python_hermesa(u, op)?;
-    let app = op.katalog_aplikacji(u)?;
-    let plik = zlacz_wiele(&app, &["hq", "plugin", "aplikacja.py"]);
-    let Some(python) = python else {
-        return Ok(false);
-    };
-    if !plik.is_file() || !profil(u).is_dir() {
-        return Ok(false);
-    }
-    let mut e = srodowisko_env(u, env)?;
-    usun_z_env(&mut e, "HERMES_YOLO_MODE");
-    let argv = vec![
-        tekst_sciezki(&python),
-        "-I".to_owned(),
-        "-X".to_owned(),
-        "utf8".to_owned(),
-        "-c".to_owned(),
-        SKRYPT_MOZGU.to_owned(),
-        tekst_sciezki(&plik),
-        tekst_sciezki(&profil(u)),
-    ];
-    let cwd = checkout(u);
-    let wynik = match uruchom {
-        Some(f) => match f(&argv, &e, cwd.as_deref()) {
-            Ok(r) => r,
-            Err(err) => {
-                if err.ignorowany_mozgu() {
-                    return Ok(false);
-                }
-                return Err(err);
-            }
-        },
-        None => match uruchom_hermesa(&argv, &e, cwd.as_deref(), przerwanie) {
-            Ok(r) => r,
-            Err(err) => {
-                if err.ignorowany_mozgu() {
-                    return Ok(false);
-                }
-                return Err(err);
-            }
-        },
-    };
-    if wynik.returncode != 0 {
-        return Ok(false);
-    }
-    let stdout = system::py_strip(&wynik.stdout);
-    if stdout.is_empty() {
-        return Ok(false);
-    }
-    let linie = jarvo_fundament::tekst::linie(stdout);
-    let Some(ostatnia) = linie.last() else {
-        return Ok(false);
-    };
-    let Ok(parsed) = jarvo_fundament::json::loads(ostatnia) else {
-        return Ok(false);
-    };
-    let Value::Object(mapa) = parsed else {
-        return Ok(false);
-    };
-    Ok(mapa.get("polaczony").is_some_and(prawdziwa))
-}
-
-pub(crate) fn wlacz_po_mozgu<E: BladOperacji, O: Operacje<E>>(
-    u: &Uklad,
-    env: &Value,
-    mozg: Option<bool>,
-    op: &mut O,
-    uruchom: Option<&UruchomWynik<'_, E>>,
-    przerwanie: &Przerwanie<'_, E>,
-) -> Result<Option<Value>, E> {
-    if !rutyny_czekaja(u, op)? {
-        return Ok(None);
-    }
-    let jest = match mozg {
-        Some(m) => m,
-        None => mozg_podlaczony(u, env, op, uruchom, przerwanie)?,
-    };
-    if !jest {
-        return Ok(None);
-    }
-    przelacz_rutyny(
-        u,
-        env,
-        &ZmianaRutyn {
-            wlacz: true,
-            powod: POWOD_MOZGU,
-            reczne: false,
-        },
-        op,
-        uruchom,
-        przerwanie,
-    )
-    .map(Some)
 }
 
 pub(crate) fn opis_rutyn<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
@@ -3018,46 +2840,6 @@ pub fn polecenie_rutyny<E: BladOperacji, O: Operacje<E>>(
         _ => false,
     };
     Ok(if wszystkie_ok { 0 } else { 1 })
-}
-
-pub(crate) fn wdroz_flote<E: BladOperacji, O: Operacje<E>>(u: &Uklad, ot: &O::Otoczenie, op: &mut O) -> Result<Value, E> {
-    let env = op.env_otoczenia(ot)?;
-    let srod = srodowisko_env(u, &env)?;
-    let mut wynik = op.flota_zainstaluj(u, ot, &srod)?;
-    let (stan, _powod) = op.stan_serwisu(u, ot)?;
-    {
-        let mapa = match &mut wynik {
-            Value::Object(m) => m,
-            inne => {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!("'{}' object does not support item assignment", typ_pythona(inne)),
-                )
-                .into());
-            }
-        };
-        mapa.insert("zrestartowane".into(), Value::Array(Vec::new()));
-        mapa.insert("serwis_dziala".into(), Value::Bool(stan.is_some()));
-    }
-    if stan.is_some() {
-        let mut klient = op.nadzorca_klient(ot, u)?;
-        let biezacy = wynik.clone();
-        let nazwy = op.flota_uslugi_do_restartu(ot, &biezacy)?;
-        let mut zrestartowane = Vec::new();
-        for nazwa in nazwy {
-            op.nadzorca_restart(&mut klient, &nazwa)?;
-            zrestartowane.push(Value::String(nazwa));
-        }
-        let panel = zrestartowane.iter().any(|v| v.as_str() == Some("panel"));
-        if let Value::Object(mapa) = &mut wynik {
-            mapa.insert("zrestartowane".into(), Value::Array(zrestartowane));
-        }
-        if panel {
-            let odcisk = get_or_empty(&wynik, "odcisk_panelu");
-            op.flota_potwierdz_restart_panelu(ot, u, &odcisk)?;
-        }
-    }
-    Ok(wynik)
 }
 
 #[cfg(test)]

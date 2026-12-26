@@ -1994,6 +1994,7 @@ fn zajmij(stan: &Mutex<Wyciag>) -> MutexGuard<'_, Wyciag> {
 }
 
 impl Wyciag {
+    #[cfg(test)]
     pub(crate) fn new() -> Self {
         Self::default()
     }

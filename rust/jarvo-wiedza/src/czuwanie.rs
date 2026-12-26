@@ -33,7 +33,7 @@ use jarvo_skarbiec::skarbiec::{as_posix, zawiera_sekret};
 
 pub(crate) use crate::przed::{korzen, profil, sciezki};
 use crate::przed::{marka_z_meta, poza_zakresem};
-pub(crate) use crate::szukanie::{WSPOLNE_DLA_MAREK, w_zakresie, zakres_marki};
+pub(crate) use crate::szukanie::{w_zakresie, zakres_marki};
 pub(crate) use crate::zapisy::meta_agentow;
 
 // ------------------------------------------------------------------------------------------------ stałe
@@ -43,7 +43,6 @@ pub(crate) const NAJDLUZEJ_S: f64 = 2.0 * 3600.0;
 pub(crate) const ES_CONTINUOUS: u32 = 0x8000_0000;
 pub(crate) const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
 
-pub(crate) const ZNACZNIK_RUTYN: &str = "_jarvo_rutyny_po_wybudzeniu";
 pub(crate) const STAN_SNU_S: f64 = 10.0;
 
 pub(crate) const STATUS_BLOKADY: &str = "blocked; needs attention";
@@ -266,10 +265,7 @@ impl Czuwanie {
         }
     }
 
-    pub(crate) fn wspierane(&self) -> bool {
-        self.rdzen.system == "darwin" || self.rdzen.system == "win32"
-    }
-
+    #[cfg(test)]
     pub(crate) fn trzyma(&self) -> bool {
         let stan = self.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         stan.chce
@@ -283,10 +279,12 @@ impl Czuwanie {
         stop_rdzen(&self.rdzen, api_request_id);
     }
 
+    #[cfg(test)]
     pub(crate) fn zwolnij(&self) {
         zwolnij_rdzen(&self.rdzen);
     }
 
+    #[cfg(test)]
     pub(crate) fn pilnuj_limit(&self) {
         pilnuj_limit_rdzen(&self.rdzen);
     }
@@ -631,10 +629,6 @@ impl StanSnu {
         }
     }
 
-    pub(crate) fn system(&self) -> &str {
-        &self.rdzen.system
-    }
-
     pub(crate) fn ciemne(&self) -> bool {
         if self.rdzen.system != "darwin" {
             return false;
@@ -663,17 +657,6 @@ pub(crate) fn ciemne(stan: Option<&StanSnu>) -> bool {
         Some(s) => s.ciemne(),
         None => STAN_SNU.ciemne(),
     }
-}
-
-pub(crate) fn rutyny_czekaja(stan: Option<&StanSnu>) -> bool {
-    let s = match stan {
-        Some(s) => s,
-        None => &*STAN_SNU,
-    };
-    if s.system() != "darwin" {
-        return false;
-    }
-    s.ciemne()
 }
 
 pub(crate) fn przed_zapytaniem(args: &Value) {
@@ -1134,7 +1117,12 @@ fn zamien_z_ponowieniem(tmp: &Path, plik: &Path) -> Result<(), Blad> {
 
 static GENERACJE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
-pub(crate) fn limit_generacji(home: &Path, tool_name: &str, task_id: &str, session_id: &str) -> Result<Option<Value>, Blad> {
+pub(crate) fn limit_generacji(
+    home: &Path,
+    tool_name: &str,
+    task_id: &str,
+    session_id: &str,
+) -> Result<Option<Value>, Blad> {
     let (zmienna, domyslny) =
         parametry_limitu(tool_name).ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, tool_name.to_owned()))?;
     let limit = match env_tekst(zmienna) {

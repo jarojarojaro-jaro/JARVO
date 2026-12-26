@@ -25,11 +25,9 @@ use unicode_normalization::UnicodeNormalization;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
-use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::proba;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
-use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system::{self, py_isspace, py_split, py_strip};
 use jarvo_fundament::tekst::linie;
@@ -159,21 +157,6 @@ fn lock_profilu() -> MutexGuard<'static, ()> {
 
 fn env_os(nazwa: &str) -> Option<OsString> {
     std::env::var_os(nazwa).filter(|w| !w.is_empty())
-}
-
-/// `_dane_bez_hermesa`: katalog danych w układzie natywnym, bez Hermesa.
-pub(crate) fn dane_bez_hermesa() -> Result<PathBuf, Blad> {
-    let os_name = if WINDOWS { "nt" } else { "posix" };
-    jarvo_logika_panelu::hq_sciezki::domyslne_dane(&Proces, os_name, system::SYS_PLATFORM)
-}
-
-/// `_hermes_home` bez Hermesa: `HERMES_HOME` procesu albo katalog danych w układzie natywnym.
-/// Nadpisanie z kontekstu Hermesa (`get_hermes_home_override`) przekazuje cienki styk jako `home`.
-pub(crate) fn hermes_home() -> Result<PathBuf, Blad> {
-    if let Some(h) = env_os("HERMES_HOME") {
-        return Ok(system::pathlib(h.as_os_str()));
-    }
-    dane_bez_hermesa()
 }
 
 /// `_korzen`: korzeń danych floty (`<root>/profiles/<agent>` → `<root>`).
@@ -719,16 +702,6 @@ pub fn orzeczenia_obowiazujace(sk: &Skarbiec, pliki: &[(String, usize)]) -> Resu
     Ok((wynik_linii, uchylenia_wynik))
 }
 
-/// Wartość pola `marka` dla wyciągów (pole publiczne `Profil::marka`): przy niepoprawnej marce zostaje niepusta,
-/// żeby żaden kod nie potraktował jej jak braku marki (pełnego zakresu).
-fn surowa_marka(meta: &Value, agent: &str) -> String {
-    match meta.get(agent).and_then(Value::as_object).and_then(|m| m.get("marka")) {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Null) | None => String::new(),
-        Some(v) => format!("!{}", tekst_pythona(v)),
-    }
-}
-
 /// Stan profilu agenta dla stałego bloku promptu i przypomnienia przed turą.
 #[derive(Debug, Clone)]
 pub(crate) struct Profil {
@@ -736,7 +709,6 @@ pub(crate) struct Profil {
     pub agent: String,
     pub sid: String,
     pub sk: Skarbiec,
-    pub marka: String,
     pub meta: Value,
     pub kontekst: String,
     pub platforma: String,
@@ -773,10 +745,6 @@ impl Profil {
         let agent = profil(&home);
         let (skarbiec, stan) = sciezki(&home);
         let meta = Value::Object(meta_agentow(&stan)?);
-        let marka = match marka(&meta, &agent) {
-            Ok(m) => m,
-            Err(_) => surowa_marka(&meta, &agent),
-        };
         let sk = Skarbiec::nowy(&skarbiec, &stan)?;
         let kontekst = if kontekst.is_empty() { "primary" } else { kontekst };
         Ok(Self {
@@ -784,7 +752,6 @@ impl Profil {
             agent,
             sid: sid.to_owned(),
             sk,
-            marka,
             meta,
             kontekst: kontekst.to_owned(),
             platforma: platforma.to_owned(),

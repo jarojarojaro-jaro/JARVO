@@ -8,8 +8,8 @@
 //! (operacje `wpisy`, `tekst_wyniku`, `kandydaci`, `dopasuj`, `policz`, `dopisek`, `stale`).
 
 pub(crate) use jarvo_fundament::wspolne::{
-    BladPolicz, BlokadaPolicz, CZYTAJACE, Wpis, WpisCache, ZmianaWpisow, dopasuj, kandydaci, narzedzie_pasuje,
-    pierwszy_raz, stempel, wpisy_ze_zmiana,
+    BladPolicz, BlokadaPolicz, CZYTAJACE, Wpis, WpisCache, ZmianaWpisow, dopasuj, kandydaci, pierwszy_raz, stempel,
+    wpisy_ze_zmiana,
 };
 use jarvo_fundament::wspolne::{NOWY_BLAD, int_z_json, napisy_json, plik_tymczasowy, przytnij_tekst};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1227,6 +1227,7 @@ mod testy {
 
     #[test]
     fn narzedzie_pasuje_wzory() {
+        use jarvo_fundament::wspolne::narzedzie_pasuje;
         let wzory = vec!["komputer".to_owned(), "mcp__phone__*".to_owned()];
         assert!(narzedzie_pasuje(&wzory, "komputer"));
         assert!(narzedzie_pasuje(&wzory, "mcp__phone__act"));

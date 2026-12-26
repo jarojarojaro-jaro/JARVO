@@ -21,7 +21,6 @@ use serde_json::{Map, Number, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
-use jarvo_fundament::otoczenie::Otoczenie;
 use jarvo_fundament::proces;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{rodzic_pathlib, wzgledna, zlacz as zlacz_pathlib};
@@ -29,8 +28,6 @@ use jarvo_fundament::sciezki;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_pythona;
 
-/// Wzór adresu w tekście (to samo co `URL = re.compile(...)` w Pythonie).
-pub(crate) const URL_WZOR: &str = r#"https?://[^\s<>\"')\]|]+"#;
 /// Nagłówek sekcji rejestru linków od właściciela.
 pub(crate) const SEKCJA_LINKOW: &str = "## Linki od właściciela (wpisywane automatycznie)";
 /// Nagłówek tabeli rejestru.
@@ -643,13 +640,6 @@ pub fn sciezka(s: Option<&Value>, baza: Option<&Path>) -> Result<Option<PathBuf>
     }
 }
 
-/// Katalog stanu wektorów instalacji (`uklad().jarvo_dane / "state"`).
-pub(crate) fn stan_wektorow_instalacji(env: &impl Otoczenie) -> Result<PathBuf, Blad> {
-    let u = sciezki::uklad(env)?;
-    let p = zlacz_pathlib(&u.jarvo_dane(), Path::new("state"));
-    Ok(p)
-}
-
 fn lista_ranking(v: &Value) -> Result<Vec<String>, Blad> {
     let mut out = Vec::new();
     if !prawdziwa(v) {
@@ -940,6 +930,7 @@ fn klucz_sortowania(p: &Path) -> Vec<String> {
 }
 
 /// `_pliki_bazy`: wszystkie pliki `.md` w katalogu (bez katalogów z kropką), posortowane.
+#[cfg(test)]
 pub(crate) fn pliki_bazy(cfg: &Konfig) -> Vec<PathBuf> {
     pliki_bazy_z_przerwaniem(cfg, &mut || Ok::<(), Blad>(())).unwrap_or_default()
 }
@@ -1015,6 +1006,7 @@ pub(crate) fn pliki_bazy_z_przerwaniem<E>(
 }
 
 /// `gdzie_link`: pierwsze miejsce linku w bazie: (plik względem katalogu, nr linii, linia) albo `None`.
+#[cfg(test)]
 pub(crate) fn gdzie_link(
     cfg: &Konfig,
     klucz: &str,
@@ -1243,11 +1235,6 @@ pub(crate) fn rel_rejestru(cfg: &Konfig) -> String {
     }
 }
 
-/// `stan_linku`: {url, klucz, stan, gdzie, linia}: czeka, znany albo nowy.
-pub(crate) fn stan_linku(cfg: &Konfig, url: &str, pliki: Option<&[PathBuf]>) -> Result<Value, Blad> {
-    stan_linku_z_przerwaniem(cfg, url, pliki, &mut || Ok(()))
-}
-
 /// Jak `stan_linku`, z przerwaniem przy skanowaniu bazy.
 pub(crate) fn stan_linku_z_przerwaniem<E: From<Blad>>(
     cfg: &Konfig,
@@ -1293,11 +1280,6 @@ fn kanal_wiersza(zrodlo: &str) -> &'static str {
         .find(|(k, _)| *k == zrodlo)
         .map(|(_, v)| *v)
         .unwrap_or("Telegram")
-}
-
-/// `zarejestruj`: linki z wiadomości (stan_linku); nowy dostaje wiersz zastępczy w rejestrze.
-pub(crate) fn zarejestruj(cfg: &Konfig, wiadomosci: &[Value]) -> Result<Vec<Value>, Blad> {
-    zarejestruj_z_przerwaniem(cfg, wiadomosci, &mut || Ok(()))
 }
 
 /// Jak `zarejestruj`, z przerwaniem przy skanowaniu bazy.
@@ -1425,11 +1407,6 @@ fn dodaj_jeden(v: &mut Value) -> Result<(), Blad> {
         }
         inne => Err(attr_get(inne)),
     }
-}
-
-/// `_sprawdz_linki`: sprawdzenie po turze bez blokady (wyciąg odpowiedzi, usunięcie wiersza zastępczego, porzucenie).
-pub(crate) fn sprawdz_linki_wewnatrz(cfg: &Konfig, wiadomosci: &[Value], odpowiedz: &str) -> Result<Value, Blad> {
-    sprawdz_linki_wewnatrz_z_przerwaniem(cfg, wiadomosci, odpowiedz, &mut || Ok(()))
 }
 
 /// Jak `_sprawdz_linki`, z przerwaniem przy skanowaniu bazy.
@@ -1964,6 +1941,7 @@ fn ranking_zewnetrzny_ogolne<E: From<Blad>>(
 }
 
 /// `_ranking_zewnetrzny`: drugi ranking bazy (program z argumentami pytania, JSON `{"results": [{"path"}]}`).
+#[cfg(all(test, unix))]
 pub(crate) fn ranking_zewnetrzny<E: From<Blad>>(
     cfg: &Konfig,
     q: &str,
@@ -2735,7 +2713,6 @@ mod testy {
     use serde_json::{Value, json};
 
     use super::*;
-    use jarvo_fundament::otoczenie::slownik;
     use jarvo_fundament::testowe::Katalog;
 
     fn notatka(
@@ -3625,15 +3602,6 @@ mod testy {
                 .unwrap()
                 .is_some()
         );
-    }
-
-    #[test]
-    fn stan_wektorow_instalacji_z_jarvo_root() {
-        let t = Katalog::nowy();
-        let root = t.sciezka().join("root");
-        let env = slownik([("JARVO_ROOT", root.as_os_str())]);
-        let p = stan_wektorow_instalacji(&env).unwrap();
-        assert_eq!(p, root.join("dane").join("jarvo").join("state"));
     }
 
     #[test]

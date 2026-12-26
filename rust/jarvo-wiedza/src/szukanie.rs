@@ -24,7 +24,6 @@ use jarvo_skarbiec::skarbiec::{
 };
 use jarvo_skarbiec::wektory::Osadzacz;
 
-pub(crate) use jarvo_skarbiec::skarbiec::aliasy_notatki;
 pub(crate) use jarvo_skarbiec::wektory::{tekst_wektora, wektor_do_bajtow, wektor_z_bajtow};
 
 /// Maksymalna liczba słów zapytania FTS5.
@@ -1499,7 +1498,12 @@ fn normalizuj_wzor(s: &Value) -> String {
 }
 
 /// `ocena(ix, zestaw, ...)`: trafność przypomnień (hit@k, MRR, czasy) na zestawie pytań.
-pub(crate) fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsamosc: &str) -> Result<Value, Blad> {
+pub(crate) fn ocena(
+    ix: &mut Indeks,
+    zestaw: &[Value],
+    opcje: Szukanie<'_>,
+    pomin_tozsamosc: &str,
+) -> Result<Value, Blad> {
     sprawdz_zestaw(zestaw)?;
     odswiez_ix(ix)?;
     let mut pytania: Vec<Value> = Vec::new();

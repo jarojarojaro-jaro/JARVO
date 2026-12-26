@@ -66,19 +66,6 @@ impl BladPamieci {
         }
     }
 
-    /// `BladPamieci.jako_json()` z oryginału: `{"blad": {"kod", "opis", **dane}}`.
-    pub(crate) fn jako_json(&self) -> Value {
-        let mut blad = Map::new();
-        blad.insert("kod".to_owned(), Value::String(self.kod.clone()));
-        blad.insert("opis".to_owned(), Value::String(self.opis.clone()));
-        for (klucz, wartosc) in &self.dane {
-            blad.insert(klucz.clone(), wartosc.clone());
-        }
-        let mut out = Map::new();
-        out.insert("blad".to_owned(), Value::Object(blad));
-        Value::Object(out)
-    }
-
     /// Wynik `wywolaj` dla `BladPamieci`, zgodny z `panel.rs`: styk robi z tego
     /// `BladPamieci(kod, blad, status, **dane)`.
     pub(crate) fn jako_wynik(&self) -> Value {

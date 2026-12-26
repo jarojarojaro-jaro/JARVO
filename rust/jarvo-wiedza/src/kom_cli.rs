@@ -92,7 +92,12 @@ use crate::kompilacja::tekst::{bez_ramy, json_z_odpowiedzi, liczba, partie_lustr
 
 /// Wywołanie modelu przez styk Hermesa `hermes("model", [system, user, max_tokens])`, ten sam co w
 /// `kompilacja.rs`. Wynik niebędący napisem (poza `null`/falsy) jest błędem jak `str.strip` w Pythonie.
-pub(crate) fn wywolaj_model(system: &str, user: &str, max_tokens: i64, hermes: &crate::Hermes<'_>) -> Result<String, Blad> {
+pub(crate) fn wywolaj_model(
+    system: &str,
+    user: &str,
+    max_tokens: i64,
+    hermes: &crate::Hermes<'_>,
+) -> Result<String, Blad> {
     let wynik = hermes("model", json!([system, user, max_tokens]))?;
     match wynik {
         Value::String(s) => Ok(s),
@@ -103,79 +108,6 @@ pub(crate) fn wywolaj_model(system: &str, user: &str, max_tokens: i64, hermes: &
             format!("'{}' object has no attribute 'strip'", typ_pythona(&v)),
         )),
     }
-}
-
-/// Wiązanie modelu zadania `jarvo_wiedza` z przekazanym stykiem Hermesa (`model_hermes`/`model_profilu`
-/// w Pythonie). `home` to wynik `home_profilu` (albo `None`); ustawienie `HERMES_HOME`, `sys.path` i
-/// `.env` profilu należy do cienkiego styku Pythona.
-#[derive(Clone)]
-pub(crate) struct ModelHermes<'a, 'h>
-where
-    'a: 'h,
-{
-    hermes: &'h crate::Hermes<'a>,
-    max_tokens: i64,
-    home: Option<String>,
-}
-
-impl<'a, 'h> std::fmt::Debug for ModelHermes<'a, 'h>
-where
-    'a: 'h,
-{
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ModelHermes")
-            .field("max_tokens", &self.max_tokens)
-            .field("home", &self.home)
-            .finish_non_exhaustive()
-    }
-}
-
-impl<'a, 'h> ModelHermes<'a, 'h>
-where
-    'a: 'h,
-{
-    /// Woła model przez `hermes("model", ...)`.
-    pub(crate) fn wywolaj(&self, system: &str, user: &str) -> Result<String, Blad> {
-        wywolaj_model(system, user, self.max_tokens, self.hermes)
-    }
-
-    pub(crate) fn max_tokens(&self) -> i64 {
-        self.max_tokens
-    }
-
-    pub(crate) fn home(&self) -> Option<&str> {
-        self.home.as_deref()
-    }
-}
-
-/// `model_hermes(max_tokens=2000)` z `wiedza/kompilacja.py`: model przez styk Hermesa.
-pub(crate) fn model_hermes<'a, 'h>(max_tokens: i64, hermes: &'h crate::Hermes<'a>) -> ModelHermes<'a, 'h>
-where
-    'a: 'h,
-{
-    ModelHermes {
-        hermes,
-        max_tokens,
-        home: None,
-    }
-}
-
-/// `model_profilu(profil, max_tokens=2000)` z `wiedza/kompilacja.py`: jak `model_hermes`, z rozwiązaniem
-/// `home_profilu(profil)`. Nie zmienia zmiennych procesu i nie importuje Hermesa.
-pub(crate) fn model_profilu<'a, 'h>(
-    profil: &str,
-    max_tokens: i64,
-    hermes: &'h crate::Hermes<'a>,
-) -> Result<ModelHermes<'a, 'h>, Blad>
-where
-    'a: 'h,
-{
-    let home = home_profilu(profil, None)?;
-    Ok(ModelHermes {
-        hermes,
-        max_tokens,
-        home,
-    })
 }
 
 // ------------------------------------------------------------------------------------------------ argparse
