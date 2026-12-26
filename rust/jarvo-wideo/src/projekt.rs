@@ -1862,7 +1862,7 @@ fn rola_z_vad(src: &Path, od: f64) -> Option<String> {
     let linia = stdout.trim().lines().last()?.to_owned();
     let v = parsuj_json(&linia).ok()?;
     let dane = edytor::dane_z_json(&v);
-    Some(edytor::rola_z_vad(&dane))
+    Some(edytor::rola_z_vad(&dane).unwrap_or("muzyka").to_owned())
 }
 
 fn cmd_dodaj_audio(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {

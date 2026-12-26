@@ -2624,18 +2624,13 @@ pub fn vad_cmd(src: &Path, od: f64, stt: &str) -> Vec<String> {
     ]
 }
 
-/// `rola_z_vad(wynik)`.
-pub fn rola_z_vad(wynik: &Dane) -> String {
+/// `rola_z_vad(wynik)`; błąd, gdy `czesc` nie jest liczbą.
+pub fn rola_z_vad(wynik: &Dane) -> Result<&'static str, Blad> {
     let czesc = wynik
         .get("czesc")
         .filter(|x| x.prawda())
-        .and_then(|x| float_z_dane(x).ok())
-        .unwrap_or(0.0);
-    if czesc >= ROLA_VAD_MOWA {
-        "mowa".to_owned()
-    } else {
-        "muzyka".to_owned()
-    }
+        .map_or(Ok(0.0), float_z_dane)?;
+    Ok(if czesc >= ROLA_VAD_MOWA { "mowa" } else { "muzyka" })
 }
 
 /// `klucz_cmd(src, ffmpeg)`.
@@ -2665,18 +2660,20 @@ ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-"
     ]
 }
 
-/// `klucz_z_wyjscia(tekst)`.
-pub fn klucz_z_wyjscia(tekst: &str) -> Vec<i64> {
+/// `klucz_z_wyjscia(tekst)`; błąd przy nieczytelnym poziomie.
+pub fn klucz_z_wyjscia(tekst: &str) -> Result<Vec<i64>, Blad> {
     RE_RMS
         .captures_iter(tekst)
         .map(|m| {
             let v = m.get(1).map(|x| x.as_str()).unwrap_or("");
             if v.contains("inf") || v.contains("nan") {
-                KLUCZ_CISZA
-            } else {
-                let x = v.parse::<f64>().unwrap_or(KLUCZ_CISZA as f64);
-                KLUCZ_CISZA.max(zaokraglij_do_int(x))
+                return Ok(KLUCZ_CISZA);
             }
+            let x = parsuj_float(v)?;
+            if x.is_infinite() {
+                return Err(blad_wartosc("cannot convert float infinity to integer"));
+            }
+            Ok(KLUCZ_CISZA.max(x.round_ties_even() as i64))
         })
         .collect()
 }
@@ -7312,7 +7309,7 @@ pub fn tempo_tts(v: &Dane) -> Option<String> {
     if x.is_infinite() {
         return None;
     }
-    Some(format!("{:+}%", zaokraglij_do_int(x).clamp(-50, 50)))
+    Some(format!("{:+}%", zaokraglij_do_int(x.clamp(-50.0, 50.0))))
 }
 
 /// `nagranie_cel(film, now)`.
@@ -9965,8 +9962,8 @@ mod testy {
 
     #[test]
     fn test_rola_z_vad() {
-        assert_eq!(rola_z_vad(&d(r#"{"czesc":0.6}"#)), "mowa");
-        assert_eq!(rola_z_vad(&d(r#"{"czesc":0.2}"#)), "muzyka");
+        assert_eq!(rola_z_vad(&d(r#"{"czesc":0.6}"#)).unwrap(), "mowa");
+        assert_eq!(rola_z_vad(&d(r#"{"czesc":0.2}"#)).unwrap(), "muzyka");
     }
 
     #[test]
@@ -9979,7 +9976,7 @@ mod testy {
     #[test]
     fn test_klucz_z_wyjscia() {
         assert_eq!(
-            klucz_z_wyjscia("RMS_level=-20\nRMS_level=-inf\nRMS_level=-101.5"),
+            klucz_z_wyjscia("RMS_level=-20\nRMS_level=-inf\nRMS_level=-101.5").unwrap(),
             vec![-20, -100, -100]
         );
     }

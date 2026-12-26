@@ -288,10 +288,30 @@ async fn media_entry_async(p: PathBuf) -> Result<Value, Response> {
 
 async fn edit_dzwieki(State(stan): State<Stan>) -> Response {
     let root = stan.dzwieki.clone();
-    match tokio::task::spawn_blocking(move || edytor::dzwieki_katalog(root.as_deref())).await {
-        Ok(katalog) => crate::odpowiedz_json(200, &json_z_dane(&katalog)),
-        Err(_) => blad_wewnetrzny(),
+    let katalog = tokio::task::spawn_blocking(move || {
+        biblioteka_czytelna(root.as_deref(), None).map(|()| edytor::dzwieki_katalog(root.as_deref()))
+    });
+    match katalog.await {
+        Ok(Ok(katalog)) => crate::odpowiedz_json(200, &json_z_dane(&katalog)),
+        _ => blad_wewnetrzny(),
     }
+}
+
+/// Zepsuty wpis w `katalog.json` to błąd, nie pusta biblioteka. Z `id` sprawdza wpisy aż do szukanego dźwięku.
+fn biblioteka_czytelna(root: Option<&Path>, id: Option<&str>) -> Result<(), ()> {
+    let tekst = root.and_then(|r| std::fs::read_to_string(r.join("katalog.json")).ok());
+    let Some(katalog) = tekst.and_then(|t| py::json_z_tekstu(&t)) else {
+        return Ok(());
+    };
+    let wpisy = katalog.as_object().ok_or(())?.get("dzwieki").filter(|v| prawdziwa(v));
+    if let (Some(id), Some(wpisy)) = (id, wpisy) {
+        for w in wpisy.as_array().ok_or(())? {
+            if w.as_object().ok_or(())?.get("id").and_then(Value::as_str) == Some(id) {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn edit_dzwiek_plik(State(stan): State<Stan>, request: Request) -> Response {
@@ -303,11 +323,13 @@ async fn edit_dzwiek_plik(State(stan): State<Stan>, request: Request) -> Respons
     };
     let id = id.to_owned();
     let root = stan.dzwieki.clone();
-    let hit = tokio::task::spawn_blocking(move || edytor::dzwiek_plik(root.as_deref(), &id)).await;
-    let plik = match hit {
-        Ok(Some((_w, p))) => p,
-        Ok(None) => return detail(404, "Nie ma takiego dźwięku w bibliotece"),
-        Err(_) => return blad_wewnetrzny(),
+    let hit = tokio::task::spawn_blocking(move || {
+        biblioteka_czytelna(root.as_deref(), Some(&id)).map(|()| edytor::dzwiek_plik(root.as_deref(), &id))
+    });
+    let plik = match hit.await {
+        Ok(Ok(Some((_w, p)))) => p,
+        Ok(Ok(None)) => return detail(404, "Nie ma takiego dźwięku w bibliotece"),
+        Ok(Err(())) | Err(_) => return blad_wewnetrzny(),
     };
     crate::pliki::plik_http(
         plik,
@@ -336,13 +358,15 @@ async fn edit_dzwiek(State(stan): State<Stan>, request: Request) -> Response {
         Err(r) => return r,
     };
     let root = stan.dzwieki.clone();
-    let wynik = tokio::task::spawn_blocking(move || edytor::dzwiek_do_filmu(root.as_deref(), &id, &film)).await;
-    let dest = match wynik {
-        Ok(Ok(p)) => p,
-        Ok(Err(Blad::Komunikat {
+    let wynik = tokio::task::spawn_blocking(move || {
+        biblioteka_czytelna(root.as_deref(), Some(&id)).map(|()| edytor::dzwiek_do_filmu(root.as_deref(), &id, &film))
+    });
+    let dest = match wynik.await {
+        Ok(Ok(Ok(p))) => p,
+        Ok(Ok(Err(Blad::Komunikat {
             rodzaj: Rodzaj::Projekt,
             tekst,
-        })) => return detail(404, &tekst),
+        }))) => return detail(404, &tekst),
         _ => return blad_wewnetrzny(),
     };
     match media_entry_async(dest).await {
@@ -1664,7 +1688,9 @@ async fn edit_klucz(State(stan): State<Stan>, request: Request) -> Response {
         }
     }
     let tekst = String::from_utf8_lossy(&out);
-    let db = edytor::klucz_z_wyjscia(&tekst);
+    let Ok(db) = edytor::klucz_z_wyjscia(&tekst) else {
+        return blad_wewnetrzny();
+    };
     let mut m = Map::new();
     m.insert("krok".to_owned(), f64_value(edytor::KLUCZ_KROK));
     m.insert("db".to_owned(), Value::Array(db.into_iter().map(Value::from).collect()));
@@ -1756,9 +1782,11 @@ async fn edit_rola(State(stan): State<Stan>, request: Request) -> Response {
             g.clear();
         }
     }
-    let rola = edytor::rola_z_vad(&dane_z_json(&Value::Object(wmap.clone())));
+    let Ok(rola) = edytor::rola_z_vad(&dane_z_json(&Value::Object(wmap.clone()))) else {
+        return blad_wewnetrzny();
+    };
     let mut m = Map::new();
-    m.insert("rola".to_owned(), Value::String(rola));
+    m.insert("rola".to_owned(), Value::String(rola.to_owned()));
     m.insert("czesc".to_owned(), wmap.get("czesc").cloned().unwrap_or(Value::Null));
     let wartosc = Value::Object(m);
     {
