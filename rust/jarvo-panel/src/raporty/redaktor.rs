@@ -57,8 +57,6 @@ pub(super) struct Wejscie {
     tlo: Tlo,
     /// Wpisy, z których pochodzą zdania i pytania otwartych spraw: sędzia sprawdza stare karty razem z nowymi.
     dawne: Vec<Wpis>,
-    /// Karty ze spraw, których agent nie skończył: zdejmuje je wynik albo termin, a nie sędzia zdaniem „agent zrobi to sam”.
-    z_polecen: HashSet<i64>,
 }
 
 fn sprawy(db: &Connection, od: f64) -> Result<Vec<(Sprawa, f64)>, BladArchiwum> {
@@ -222,7 +220,6 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
         .sprawy
         .iter()
         .filter(|s| matches!(red::miejsce(s, teraz), Miejsce::Wierzch | Miejsce::Dawno))
-        .filter(|s| !w.z_polecen.contains(&s.id))
         .filter(|s| !zamkniete.contains(&s.id) && !nowe.iter().any(|(id, _)| *id == Some(s.id)))
         .filter_map(|s| Some((s.id, red::aktualna(&s.karta, teraz)?)))
         .collect();
@@ -573,9 +570,15 @@ impl Archiwum {
                 }
             }
         }
+        // Kartę z polecenia zdejmuje wynik, więc redaktor nie może dopisać do niej cudzych pytań.
+        let z_polecen = tx
+            .prepare("SELECT sprawa FROM pytania_kart WHERE wpis IN (SELECT klucz FROM zlecenia)")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<HashSet<i64>, _>>()?;
         let sprawy: Vec<Sprawa> = sprawy(&tx, teraz - PAMIEC_SPRAW_S)?
             .into_iter()
             .map(|(s, _)| s)
+            .filter(|s| !z_polecen.contains(&s.id))
             .collect();
         for id in sprawy.iter().flat_map(|s| &s.karta.zrodla) {
             if !pelne.contains_key(id)
@@ -624,10 +627,6 @@ impl Archiwum {
                 })
                 .collect()
         };
-        let z_polecen = tx
-            .prepare("SELECT sprawa FROM pytania_kart WHERE wpis IN (SELECT klucz FROM zlecenia)")?
-            .query_map([], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
         // jeden raport „PIENIĄDZE: tryb PAPIER” na dobę, a alarmy tego samego agenta w ciągu dnia już tego nie mówią
         let na_papierze: Vec<String> = tx
             .prepare("SELECT profil, tekst FROM raporty WHERE ts BETWEEN ? AND ? AND profil <> 'jarvo' AND tekst LIKE '%papier%'")?
@@ -665,7 +664,6 @@ impl Archiwum {
             wyciszone,
             tlo,
             dawne,
-            z_polecen,
         }))
     }
 

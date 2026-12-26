@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Gdy agent kończy sprawę, pozostałe pytania na tej samej karcie, w tym prośby o zgodę na płatność, nadal czekają na Twoją odpowiedź.
+
 - Pod wiadomością oddaną w trakcie pracy przyciski „Kopiuj tekst” i „Odpowiedz” mają własny wiersz i nie zasłaniają kroków.
 
 - Praca pomocnika, która skończyła się normalnie, stoi w rozmowie jako „skończył”, także gdy model dopisał po odpowiedzi dużo własnych danych (wcześniej część takich prac miała podpis „zatrzymany”, a ich tokeny nie wchodziły do licznika).

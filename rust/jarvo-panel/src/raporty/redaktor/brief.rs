@@ -1120,15 +1120,29 @@ impl Archiwum {
         }
         let mut wewn = self.blokada();
         let tx = self.baza(&mut wewn.db)?.unchecked_transaction()?;
-        zapisz_pytania(&tx, gotowe, teraz, teraz)?;
-        for id in zamkniete.into_keys() {
-            tx.execute(
-                "UPDATE sprawy SET stan = 'zalatwiona', zmieniona = ? WHERE id = ? AND stan <> 'zalatwiona'",
-                params![teraz, id],
-            )?;
+        let mut zmiana = !zapisz_pytania(&tx, gotowe, teraz, teraz)?.is_empty();
+        if !zamkniete.is_empty() {
+            for (mut s, _) in sprawy(&tx, teraz)? {
+                if s.stan == Stan::Zalatwiona || !zamkniete.contains_key(&s.id) {
+                    continue;
+                }
+                let krok = |p: &red::Pytanie| p.od == s.od && p.krok_z_polecenia();
+                if s.karta.pytania.iter().any(|p| p.odp.is_none() && !krok(p)) {
+                    let przed = s.karta.pytania.len();
+                    s.karta.pytania.retain(|p| p.odp.is_some() || !krok(p));
+                    if s.karta.pytania.len() == przed {
+                        continue;
+                    }
+                } else {
+                    s.stan = Stan::Zalatwiona;
+                }
+                s.zmieniona = teraz;
+                zapisz_sprawe(&tx, &s)?;
+                zmiana = true;
+            }
         }
         tx.commit()?;
-        Ok(true)
+        Ok(zmiana)
     }
 
     /// Stan pracy po wiadomości o tym kluczu: skończona z `prace`, trwająca z rozmów.
@@ -2390,6 +2404,63 @@ mod testy {
             .chain(b["ekrany"].as_array().unwrap())
             .find(|e| e["profil"] == "jarvo-hacker");
         assert_eq!(r.unwrap()["raporty"][0]["pytania"][0]["stan"], "agent");
+    }
+
+    #[test]
+    fn zamkniecie_polecenia_nie_zdejmuje_pytania_o_platnosc() {
+        for wspolna in [false, true] {
+            let p = Proba::nowa();
+            let t = o(&p, 9.0);
+            polecenie(
+                &p,
+                "akt-1",
+                "jarvo-hacker",
+                &["Czy Hacker ma zrobić plan AI4Life?"],
+                t - 600.0,
+                "WYNIK 1: czeka na właściciela | kliknij obrazki",
+            );
+            assert!(p.a.karty_z_wynikow().unwrap());
+            let mut s = p.sprawa(1);
+            if wspolna {
+                // Już scalona karta ze starszej wersji panelu.
+                s.karta.pytania.push(red::Pytanie {
+                    t: Tekst {
+                        pl: "Zasilić portfel agenta 20 USDC?".into(),
+                        en: "Fund the wallet with 20 USDC?".into(),
+                    },
+                    powod: "platnosc".into(),
+                    od: t,
+                    ..Default::default()
+                });
+                p.zapisz(&s);
+            } else {
+                p.wpis(
+                    "w1",
+                    t,
+                    "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+                    false,
+                );
+                p.a.redaguj(t, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+            }
+            polecenie(
+                &p,
+                "akt-2",
+                "jarvo-hacker",
+                &["Czy Hacker ma wysłać plan AI4Life?"],
+                t - 100.0,
+                "WYNIK 1: zrobione",
+            );
+            assert!(p.a.karty_z_wynikow().unwrap());
+            assert!(!p.a.karty_z_wynikow().unwrap());
+            let lista = p.grupa("wierzch");
+            assert_eq!(lista.len(), 1, "wspólna: {wspolna}");
+            let id = lista[0]["id"].as_i64().unwrap();
+            let pytania = p.sprawa(id).karta.pytania;
+            assert_eq!(pytania.len(), 1);
+            assert!(pytania[0].t.pl.contains("20 USDC") && pytania[0].odp.is_none());
+            p.odpowiedz(id, 0, "nie", json!("karta-0001"));
+            assert_eq!(p.sprawa(id).karta.pytania[0].odp.as_deref(), Some("nie"));
+        }
     }
 
     #[test]

@@ -17,6 +17,17 @@ use super::{
 const ZDANIE_MAKS: usize = 220;
 /// Pytanie o krok właściciela po polsku i po angielsku; sam krok stoi w zdaniu nad nim.
 const ZROBISZ: (&str, &str) = ("zrobisz ten jeden krok sam?", "will you do this one step yourself?");
+const SAM: (&str, &str) = ("Zrobisz to sam?", "Will you do it yourself?");
+
+impl Pytanie {
+    /// Starsze karty mogły zawierać też pytania redaktora, bez oznaczenia źródła.
+    pub fn krok_z_polecenia(&self) -> bool {
+        self.powod == "reka"
+            && [ZROBISZ, SAM]
+                .iter()
+                .any(|(pl, en)| self.t.pl.ends_with(pl) && self.t.en.ends_with(en))
+    }
+}
 
 static LINIA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?mi)^[ \t>*_`-]*(?:WYNIK|RESULT)(?:[ \t]+(\d+))?[ \t*_]*:[ \t*_]*(.+?)[ \t*_`]*$")
@@ -480,8 +491,8 @@ pub fn jedna_karta(mut karty: Vec<Karta>) -> Karta {
                         krok.trim_end_matches(['.', ';', ' '])
                     )
                 };
-                p.t.pl = z_krokiem(&p.t.pl, ZROBISZ.0, &krok.pl, "Zrobisz to sam?");
-                p.t.en = z_krokiem(&p.t.en, ZROBISZ.1, &krok.en, "Will you do it yourself?");
+                p.t.pl = z_krokiem(&p.t.pl, ZROBISZ.0, &krok.pl, SAM.0);
+                p.t.en = z_krokiem(&p.t.en, ZROBISZ.1, &krok.en, SAM.1);
             }
         }
     }
