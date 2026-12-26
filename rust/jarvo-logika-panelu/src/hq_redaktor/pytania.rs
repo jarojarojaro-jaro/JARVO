@@ -167,7 +167,7 @@ fn agenci<'a>(tekst: &str, imiona: &'a [String]) -> Vec<&'a String> {
 }
 
 /// Nazwy w pytaniu razem z agentami, których `pelne_nazwy` pomija jako znanych.
-fn nazwy_i_agenci(tekst: &str, imiona: &[String]) -> Vec<String> {
+pub(super) fn nazwy_i_agenci(tekst: &str, imiona: &[String]) -> Vec<String> {
     let nazwy = pelne_nazwy(tekst).into_iter().filter(|n| imie(n, imiona).is_none());
     nazwy.chain(agenci(tekst, imiona).into_iter().cloned()).collect()
 }
