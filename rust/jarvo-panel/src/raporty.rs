@@ -1,7 +1,7 @@
 //! Raporty rutyn (hq/plugin/raporty.py): archiwum raportów rutyn floty dla kanału „Aktualizacje”, bez Pythona.
 //! Trasy: `GET /raporty`, `GET /raporty/kalendarz`, `POST /raporty/przeczytane` (Historia), `GET /aktualizacje`,
-//! `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}`, `POST /aktualizacje/obejrzane` (lista redaktora); bez
-//! prefiksu wtyczki, rodzic dokłada prefiks i wewnętrzne uwierzytelnienie.
+//! `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}`, `POST /aktualizacje/obejrzane` (lista redaktora),
+//! `GET /aktualizacje/brief/{dzien}`, `POST /aktualizacje/brief` (poranny brief i jego archiwum); bez prefiksu wtyczki, rodzic dokłada prefiks i wewnętrzne uwierzytelnienie.
 //! Streszczenie raportu i parsowanie zapisu przebiegu crona są w podmodule `streszczenie`.
 
 mod redaktor;
@@ -347,6 +347,7 @@ impl Archiwum {
         db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         db.execute_batch(SCHEMAT)?;
         db.execute_batch(redaktor::SCHEMAT)?;
+        db.execute_batch(redaktor::SCHEMAT_BRIEFOW)?;
         let mut kolumny = HashSet::new();
         {
             let mut stmt = db.prepare("PRAGMA table_info(raporty)")?;
@@ -364,6 +365,7 @@ impl Archiwum {
                  ALTER TABLE raporty ADD COLUMN jednorazowa INTEGER NOT NULL DEFAULT 0;",
             )?;
         }
+        self.przenies_brief(&db)?;
         Ok(db)
     }
 
@@ -435,7 +437,9 @@ impl Archiwum {
     }
 
     fn rodzaje(&self, db: &Connection) -> Result<Value, BladArchiwum> {
+        let omp = self.profile_omp();
         struct Grupa {
+            techniczny: bool,
             klucz: String,
             rodzaj: String,
             nazwa: String,
@@ -459,13 +463,16 @@ impl Archiwum {
             for w in wiersze {
                 let (profil, rodzaj, liczba, ostatni) = w?;
                 let klucz = grupa_raportu(&profil, &rodzaj);
+                let techniczny = rodzaj == "praca" && omp.contains(&profil);
                 if let Some(g) = grupy.iter_mut().find(|g| g.klucz == klucz) {
+                    g.techniczny &= techniczny;
                     g.liczba += liczba;
                     if ostatni > g.ostatni {
                         g.ostatni = ostatni;
                     }
                 } else {
                     grupy.push(Grupa {
+                        techniczny,
                         nazwa: nazwa_raportu(&profil, &rodzaj),
                         rodzaj: klucz.clone(),
                         klucz,
@@ -484,10 +491,19 @@ impl Archiwum {
                 m.insert("nazwa".to_owned(), Value::String(g.nazwa));
                 m.insert("liczba".to_owned(), Value::from(g.liczba));
                 m.insert("ostatni".to_owned(), Value::from(g.ostatni));
+                m.insert("techniczny".to_owned(), Value::Bool(g.techniczny));
                 Value::Object(m)
             })
             .collect();
         Ok(Value::Array(out))
+    }
+
+    /// Końce prac pomocników sesji omp z czasu, gdy jeszcze były wpisami: widać je dopiero po wybraniu ich filtra.
+    fn bez_technicznych(&self) -> (String, Vec<SqlValue>) {
+        (
+            "NOT (rodzaj = 'praca' AND profil IN (SELECT value FROM json_each(?)))".to_owned(),
+            vec![SqlValue::Text(serde_json::json!(self.profile_omp()).to_string())],
+        )
     }
 
     fn filtr_rodzaju(rodzaj: &str) -> (String, Vec<SqlValue>) {
@@ -823,11 +839,12 @@ impl Archiwum {
             let db = self.baza(&mut wewn.db)?;
             let mut gdzie: Vec<String> = Vec::new();
             let mut arg: Vec<SqlValue> = Vec::new();
-            if let Some(r) = rodzaj.filter(|r| !r.is_empty()) {
-                let (war, w_arg) = Self::filtr_rodzaju(r);
-                gdzie.push(war);
-                arg.extend(w_arg);
-            }
+            let (warunek, tyl) = match rodzaj.filter(|r| !r.is_empty()) {
+                Some(r) => Self::filtr_rodzaju(r),
+                None => self.bez_technicznych(),
+            };
+            gdzie.push(warunek.clone());
+            arg.extend(tyl.iter().cloned());
             if let Some(p) = przed {
                 gdzie.push("ts < ?".to_owned());
                 arg.push(SqlValue::Real(p));
@@ -837,10 +854,8 @@ impl Archiwum {
                 arg.push(SqlValue::Real(o));
             }
             let mut sql = String::from(WYBOR);
-            if !gdzie.is_empty() {
-                sql.push_str(" WHERE ");
-                sql.push_str(&gdzie.join(" AND "));
-            }
+            sql.push_str(" WHERE ");
+            sql.push_str(&gdzie.join(" AND "));
             sql.push_str(" ORDER BY ts DESC, id DESC LIMIT ?");
             arg.push(SqlValue::Integer(limit + 1));
             let wiersze = self.wiersze(db, &sql, &arg)?;
@@ -849,16 +864,9 @@ impl Archiwum {
             let nieprzeczytane = self.nieobejrzane(db)?;
             let mut sasiedzi: Vec<(&'static str, Value)> = Vec::new();
             if let Some(o) = od {
-                let (warunek, tyl) = match rodzaj.filter(|r| !r.is_empty()) {
-                    Some(r) => {
-                        let (w, a) = Self::filtr_rodzaju(r);
-                        (format!(" AND {w}"), a)
-                    }
-                    None => (String::new(), Vec::new()),
-                };
                 let mut arg_pop = vec![SqlValue::Real(o)];
                 arg_pop.extend(tyl.iter().cloned());
-                let sql_pop = format!("SELECT MAX(ts) FROM raporty WHERE ts < ?{warunek}");
+                let sql_pop = format!("SELECT MAX(ts) FROM raporty WHERE ts < ? AND {warunek}");
                 let poprzedni: Option<f64> =
                     db.query_row(&sql_pop, rusqlite::params_from_iter(arg_pop.iter()), |r| r.get(0))?;
                 sasiedzi.push((
@@ -871,7 +879,7 @@ impl Archiwum {
                 if let Some(p) = przed {
                     let mut arg_nas = vec![SqlValue::Real(p)];
                     arg_nas.extend(tyl);
-                    let sql_nas = format!("SELECT MIN(ts) FROM raporty WHERE ts >= ?{warunek}");
+                    let sql_nas = format!("SELECT MIN(ts) FROM raporty WHERE ts >= ? AND {warunek}");
                     let nastepny: Option<f64> =
                         db.query_row(&sql_nas, rusqlite::params_from_iter(arg_nas.iter()), |r| r.get(0))?;
                     sasiedzi.push((
@@ -909,11 +917,13 @@ impl Archiwum {
     }
 
     pub(crate) fn kalendarz(&self, od: f64, do_: f64) -> Result<Value, BladArchiwum> {
-        let (wpisy, rodzaje) = {
+        let omp = self.profile_omp();
+        let (wpisy, rodzaje, briefy, ostatni_brief) = {
             let mut wewn = self.blokada();
             if wewn.db.is_none() && !self.plik.exists() {
                 let mut m = Map::new();
                 m.insert("wpisy".to_owned(), Value::Array(Vec::new()));
+                m.insert("briefy".to_owned(), Value::Array(Vec::new()));
                 m.insert("rodzaje".to_owned(), Value::Array(Vec::new()));
                 m.insert("najnowszy".to_owned(), Value::Null);
                 return Ok(Value::Object(m));
@@ -941,11 +951,18 @@ impl Archiwum {
                     m.insert("rodzaj".to_owned(), Value::String(grupa_raportu(&profil, &rodzaj)));
                     m.insert("nowy".to_owned(), Value::Bool(ts > granica));
                     m.insert("blad".to_owned(), Value::Bool(blad != 0));
+                    let techniczny = rodzaj == "praca" && omp.contains(&profil);
+                    m.insert("techniczny".to_owned(), Value::Bool(techniczny));
                     wpisy.push(Value::Object(m));
                 }
             }
             let rodzaje = self.rodzaje(db)?;
-            (wpisy, rodzaje)
+            (
+                wpisy,
+                rodzaje,
+                Self::dni_briefow(db, od, do_)?,
+                Self::ostatni_brief(db)?,
+            )
         };
         let najnowszy = rodzaje
             .as_array()
@@ -955,6 +972,8 @@ impl Archiwum {
             .unwrap_or(Value::Null);
         let mut wynik = Map::new();
         wynik.insert("wpisy".to_owned(), Value::Array(wpisy));
+        wynik.insert("briefy".to_owned(), Value::Array(briefy));
+        wynik.insert("ostatni_brief".to_owned(), Value::from(ostatni_brief));
         wynik.insert("rodzaje".to_owned(), rodzaje);
         wynik.insert("najnowszy".to_owned(), najnowszy);
         Ok(Value::Object(wynik))
@@ -997,7 +1016,10 @@ fn do_widoku(w: &Wiersz, granica: f64) -> Value {
     m.insert("nowy".to_owned(), Value::Bool(w.ts > granica));
     m.insert(
         "sedno".to_owned(),
-        s.get("sedno").cloned().unwrap_or_else(|| Value::String(String::new())),
+        streszczenie::skrot_wyniku(&w.tekst)
+            .map(Value::String)
+            .or_else(|| s.get("sedno").cloned())
+            .unwrap_or_else(|| Value::String(String::new())),
     );
     m.insert(
         "punkty".to_owned(),
@@ -1438,7 +1460,20 @@ async fn zmien_sprawe(
     }
 }
 
-/// `{krok, koniec}`: gdzie właściciel jest w porannym briefie.
+/// Brief z tego dnia, `null`, gdy go nie było.
+async fn aktualizacje_brief_dnia(
+    State(stan): State<Stan>,
+    axum::extract::Path(dzien): axum::extract::Path<String>,
+    request: Request,
+) -> Response {
+    if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
+        return odmowa;
+    }
+    let archiwum = stan.archiwum.clone();
+    odpowiedz_archiwum(w_tle(move || Ok(archiwum.brief_z_dnia(&dzien)?.unwrap_or(Value::Null))).await)
+}
+
+/// `{dzien?, krok, koniec}`: gdzie właściciel jest w briefie z tego dnia, bez dnia w najnowszym.
 async fn aktualizacje_brief(State(stan): State<Stan>, request: Request) -> Response {
     let Ok(bajty) = axum::body::to_bytes(request.into_body(), usize::MAX).await else {
         return blad_wewnetrzny();
@@ -1448,9 +1483,10 @@ async fn aktualizacje_brief(State(stan): State<Stan>, request: Request) -> Respo
         return crate::blad(422, "zle_dane", "Niepoprawne dane (krok).", "Invalid data (krok).");
     };
     let koniec = v.get("koniec").and_then(Value::as_bool) == Some(true);
+    let dzien = v.get("dzien").and_then(Value::as_str).map(str::to_owned);
     let (archiwum, hub) = (stan.archiwum.clone(), stan.hub.clone());
     let wynik = w_tle(move || {
-        if !archiwum.krok_briefu(krok, koniec)? {
+        if !archiwum.krok_briefu(dzien.as_deref(), krok, koniec)? {
             return Ok(Value::Null);
         }
         odswiez_liste(&archiwum, &hub);
@@ -1458,12 +1494,7 @@ async fn aktualizacje_brief(State(stan): State<Stan>, request: Request) -> Respo
     })
     .await;
     match wynik {
-        Ok(Value::Null) => crate::blad(
-            404,
-            "brak",
-            "Brief jeszcze nie jest gotowy.",
-            "The brief is not ready yet.",
-        ),
+        Ok(Value::Null) => crate::blad(404, "brak", "Nie ma takiego briefu.", "There is no such brief."),
         wynik => odpowiedz_archiwum(wynik),
     }
 }
@@ -1501,6 +1532,7 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, zapisy: crate::za
         .route("/aktualizacje", get(aktualizacje))
         .route("/aktualizacje/obejrzane", post(aktualizacje_obejrzane))
         .route("/aktualizacje/brief", post(aktualizacje_brief))
+        .route("/aktualizacje/brief/{dzien}", get(aktualizacje_brief_dnia))
         .route("/aktualizacje/{id}", post(aktualizacje_zmien))
         .route("/aktualizacje/{id}/wpisy", get(aktualizacje_wpisy))
         .with_state(Stan { archiwum, hub, zapisy })

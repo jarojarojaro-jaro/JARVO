@@ -18,6 +18,7 @@ use super::{Archiwum, BladArchiwum, streszczenie};
 
 mod brief;
 
+pub(super) const SCHEMAT_BRIEFOW: &str = brief::SCHEMAT;
 pub(super) const SCHEMAT: &str = r#"
 CREATE TABLE IF NOT EXISTS sprawy (
   id INTEGER PRIMARY KEY, stan TEXT NOT NULL, karta TEXT NOT NULL, od REAL NOT NULL, zmieniona REAL NOT NULL,
@@ -171,6 +172,15 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
             &w.dopiski,
             w.tlo.zasada_ogolna(),
         )?;
+        for (_, k) in &mut wynik.karty {
+            let zrodla: Vec<&str> = k
+                .zrodla
+                .iter()
+                .filter_map(|z| w.pelne.get(z))
+                .map(String::as_str)
+                .collect();
+            red::popraw_jednostki(k, &zrodla);
+        }
         // straty na papierze to nie jego pieniądze
         wynik
             .karty
@@ -858,6 +868,24 @@ impl Archiwum {
         Ok(blad)
     }
 
+    /// Rozmówcy, którymi są sesje omp (Operator, Kernel): ich pomocnicy kończą dziesiątki prac dziennie.
+    pub(super) fn profile_omp(&self) -> Vec<String> {
+        let odczyt = || -> rusqlite::Result<Vec<String>> {
+            let db = do_odczytu(&self.plik.with_file_name("rozmowy.db"))?;
+            let mut stmt = db.prepare("SELECT cel FROM rozmowcy WHERE zaplecze = 'omp'")?;
+            stmt.query_map([], |r| r.get(0))?.collect()
+        };
+        odczyt().unwrap_or_default()
+    }
+
+    /// Bez kart, które powstały z samych końców prac pomocników, zanim te przestały być wpisami.
+    fn bez_prac_omp(&self, wszystkie: &mut Vec<(Sprawa, f64)>) {
+        if wszystkie.iter().any(|(s, _)| techniczna(&s.karta)) {
+            let omp = self.profile_omp();
+            wszystkie.retain(|(s, _)| !(techniczna(&s.karta) && omp.contains(&s.karta.profil)));
+        }
+    }
+
     /// Lista i brief czytają też rozmowy i stan prac, a te potrafią czekać na zapis. Mają więc własne połączenie, żeby
     /// reszta panelu nie stała za ich blokadą; ta służy tylko założeniu bazy.
     fn do_czytania(&self) -> Result<Connection, BladArchiwum> {
@@ -867,11 +895,16 @@ impl Archiwum {
 
     /// Lista dla widoku: sprawy według miejsca, od najważniejszej. Wszystko z jednej migawki.
     pub(super) fn aktualizacje(&self) -> Result<Value, BladArchiwum> {
+        // zajęta baza nie zabiera listy: brief zapisze następny odczyt albo pętla redaktora
+        if let Err(e) = self.zapisz_brief() {
+            log_hq!("jarvo-hq: brief niezapisany: {e}");
+        }
         let teraz = self.zegar();
         let polaczenie = self.do_czytania()?;
         let db = &*polaczenie.unchecked_transaction()?;
         let mut wszystkie = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
-        let brief = self.brief(db, &wszystkie, teraz)?;
+        self.bez_prac_omp(&mut wszystkie);
+        let (brief, nieprzejrzane) = self.briefy(db, teraz)?;
         let na_rano = self.na_rano(db, teraz)?;
         let bylo = wszystkie.len();
         wszystkie.retain(|(s, _)| !na_rano(s));
@@ -957,11 +990,12 @@ impl Archiwum {
         wynik["ulozone_at"] = json!(ulozone_at(db)?);
         let (razem, powtorki): (i64, i64) = db.query_row(
             "SELECT COUNT(*), COALESCE(SUM(l.los = 'powtorka'), 0) FROM raporty r LEFT JOIN losy l ON l.raport_id = r.id \
-             WHERE r.ts >= ? AND r.ts <= ?",
-            [super::granice_dnia(teraz).0, teraz],
+             WHERE r.ts >= ? AND r.ts <= ? AND NOT (r.rodzaj = 'praca' AND r.profil IN (SELECT value FROM json_each(?)))",
+            params![super::granice_dnia(teraz).0, teraz, json!(self.profile_omp()).to_string()],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         wynik["brief"] = brief;
+        wynik["nieprzejrzane"] = json!(nieprzejrzane);
         wynik["na_rano"] = json!(ile_na_rano);
         wynik["dzis"] = json!({"wpisy": razem, "powtorki": powtorki});
         Ok(wynik)
@@ -982,6 +1016,11 @@ pub(super) enum Akcja {
     Przywroc,
     /// Załatwione i żadnych podobnych na wierzchu.
     Wycisz,
+}
+
+/// Karta z samych końców prac.
+fn techniczna(k: &Karta) -> bool {
+    !k.zrodla.is_empty() && k.zrodla.iter().all(|z| z.starts_with("praca/"))
 }
 
 /// Temat z „Nie pokazuj takich spraw” słowami dla modelu.
@@ -1076,6 +1115,7 @@ impl Archiwum {
             return Ok(Zmiana::BrakSprawy);
         };
         s.odlozona_do = None;
+        let mut wyslana = None;
         match akcja {
             Akcja::Odpowiedz(pytania, odp, klucz) => {
                 for tresc in pytania {
@@ -1085,6 +1125,7 @@ impl Archiwum {
                     p.odp_at = odp.is_some().then_some(teraz);
                     p.odp.clone_from(&odp);
                 }
+                wyslana.clone_from(&klucz);
                 s.karta
                     .praca
                     .extend(klucz.map(|klucz| PracaPoOdpowiedzi { klucz, at: teraz }));
@@ -1125,6 +1166,7 @@ impl Archiwum {
         }
         s.zmieniona = teraz;
         zapisz_sprawe(&tx, &s)?;
+        brief::zapisz_odpowiedzi(&tx, &s, wyslana.as_deref(), teraz)?;
         tx.execute("UPDATE sprawy SET obejrzana = ? WHERE id = ?", params![teraz, id])?;
         tx.commit()?;
         Ok(Zmiana::Zapisana)
@@ -1262,7 +1304,9 @@ impl Archiwum {
     pub(super) fn nieobejrzane(&self, db: &Connection) -> Result<i64, BladArchiwum> {
         let teraz = self.zegar();
         let na_rano = self.na_rano(db, teraz)?;
-        let nowe = sprawy(db, teraz - PAMIEC_SPRAW_S)?
+        let mut wszystkie = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
+        self.bez_prac_omp(&mut wszystkie);
+        let nowe = wszystkie
             .iter()
             .filter(|(s, _)| !na_rano(s))
             .filter(|(s, obejrzana)| s.zmieniona > *obejrzana && red::miejsce(s, teraz) == Miejsce::Wierzch)
@@ -1535,8 +1579,20 @@ pub(super) fn petla(
     let mut bledy = 0;
     let mut nie_przed = 0.0;
     let mut glowny = Ponawianie::default();
+    let mut nowa_lista = false;
+    let mut prace_at = 0.0;
     loop {
         std::thread::sleep(Duration::from_secs(20));
+        if std::mem::take(&mut nowa_lista) || !archiwum.jest_dzisiejszy_brief() {
+            match archiwum.zapisz_brief() {
+                Ok(true) => gotowe(),
+                Ok(false) => {}
+                Err(e) => {
+                    log_hq!("jarvo-hq: brief niezapisany: {e}");
+                    nowa_lista = true;
+                }
+            }
+        }
         for p in archiwum.do_wyslania().unwrap_or_default() {
             match wyslij(&p.agent, &p.tekst, &p.klucz) {
                 Ok(()) => drop(archiwum.wyslane(&p)),
@@ -1544,11 +1600,18 @@ pub(super) fn petla(
             }
         }
         let teraz = archiwum.zegar();
+        if teraz - prace_at >= CZEKA_MAKS_S {
+            prace_at = teraz;
+            if let Err(e) = archiwum.zapisz_prace() {
+                log_hq!("jarvo-hq: wyniki prac niezapisane: {e}");
+            }
+        }
         if glowny.pora(teraz) {
             match archiwum.uloz_glowny(&mut zapytaj_model) {
                 Ok(false) => {}
                 Ok(true) => {
                     glowny = Ponawianie::default();
+                    nowa_lista = true;
                     gotowe();
                 }
                 Err(e) => {
@@ -1570,10 +1633,12 @@ pub(super) fn petla(
         match archiwum.redaguj(teraz, bledy > 0, &mut zapytaj_model) {
             Ok(None) => {
                 bledy = 0;
+                nowa_lista = true;
                 gotowe();
             }
             Ok(Some(e)) => {
                 log_hq!("jarvo-hq: redaktor: {e}");
+                nowa_lista = true;
                 gotowe();
                 bledy = if bledy > 0 { 0 } else { 1 };
                 nie_przed = teraz + PONOW_S;
@@ -1593,7 +1658,7 @@ mod testy {
     pub(super) const TERAZ: f64 = 1_798_104_000.0;
 
     pub(super) struct Proba {
-        kat: tempfile::TempDir,
+        pub(super) kat: tempfile::TempDir,
         pub(super) a: Archiwum,
         zegar: std::sync::Arc<std::sync::atomic::AtomicU64>,
     }
@@ -1648,12 +1713,12 @@ mod testy {
         }
 
         /// Odpowiedź z widoku na pytanie o tym numerze.
-        fn odpowiedz(&self, id: i64, nr: usize, odp: &str, klucz: Value) {
+        pub(super) fn odpowiedz(&self, id: i64, nr: usize, odp: &str, klucz: Value) {
             let akcja = json!({"akcja": "odpowiedz", "pytanie": [self.sprawa(id).karta.pytania[nr].t.pl], "odp": odp, "klucz": klucz});
             self.a.zmien_sprawe(id, Akcja::z_json(&akcja).unwrap()).unwrap();
         }
 
-        fn sprawa(&self, id: i64) -> Sprawa {
+        pub(super) fn sprawa(&self, id: i64) -> Sprawa {
             let mut wewn = self.a.blokada();
             let db = self.a.baza(&mut wewn.db).unwrap();
             sprawy(db, 0.0)
@@ -1664,7 +1729,7 @@ mod testy {
                 .0
         }
 
-        fn zapisz(&self, s: &Sprawa) {
+        pub(super) fn zapisz(&self, s: &Sprawa) {
             let mut wewn = self.a.blokada();
             zapisz_sprawe(self.a.baza(&mut wewn.db).unwrap(), s).unwrap();
         }
@@ -2160,7 +2225,7 @@ mod testy {
         std::thread::scope(|s| {
             let lista = s.spawn(|| {
                 if brief {
-                    p.a.krok_briefu(0, false).unwrap();
+                    p.a.krok_briefu(None, 0, false).unwrap();
                 } else {
                     p.a.aktualizacje().unwrap();
                 }

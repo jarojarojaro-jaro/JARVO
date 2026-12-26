@@ -17,6 +17,7 @@ const PUNKTY_MAKS: usize = 3;
 const SEDNO_MAKS: usize = 160;
 const WARTOSC_MAKS: usize = 48;
 const PYTANIA_MAKS: usize = 10;
+const SKROT_MAKS: usize = 320;
 
 static NAGLOWEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^# Cron Job: (.+)$").unwrap());
 static STATUS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\*\*Status:\*\* (.*)$").unwrap());
@@ -64,6 +65,10 @@ static SUKCES: LazyLock<Regex> = LazyLock::new(|| {
 static PROBLEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(?:awaria|błąd|problem|nie działa)").unwrap());
 static ODNOSNIK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(z [BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+\)").unwrap());
+
+static JAK_ODPISAC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^\s*(?:odpowiedz|odpisz|reply) (?:np\.|e\.g\.)").unwrap());
+static W_NAWIASIE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*\([^()]*\)").unwrap());
 
 static BEZ_MD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*|__").unwrap());
 static HASH_PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\s\x1c-\x1f]*(?:#+|>)[\s\x1c-\x1f]*").unwrap());
@@ -225,6 +230,53 @@ pub(super) fn zapis(tekst: &str, blad: bool) -> String {
         mapa.insert(k, v);
     }
     dumps(&Value::Object(mapa), false, false, None)
+}
+
+/// Raport bez sekcji decyzji i podpowiedzi, jak na nią odpisać, oraz same pytania z tej sekcji: widok daje im przyciski
+/// albo wynik. Gdy pytań jest więcej, niż mieści streszczenie, tekst zostaje cały.
+pub(super) fn bez_pytan(tekst: &str) -> (String, Vec<String>) {
+    let linie = linie_py(py_strip(tekst));
+    let od = _blok(&linie).map_or(0, |b| b.2);
+    let (_, pytania, sekcje) = _decyzje(&linie[od..]);
+    if pytania.is_empty() || pytania.len() == PYTANIA_MAKS {
+        return (py_strip(tekst).to_owned(), pytania);
+    }
+    let reszta: Vec<&str> = linie
+        .iter()
+        .enumerate()
+        .filter(|(i, l)| !(*i >= od && sekcje.contains(&(i - od))) && !JAK_ODPISAC.is_match(l))
+        .map(|(_, l)| *l)
+        .collect();
+    (
+        py_strip(&super::zwij_puste_linie(&reszta.join("\n"))).to_owned(),
+        pytania,
+    )
+}
+
+/// Skończone zadanie zaczyna się od tytułu, który stoi już nad nim: skrót to pierwsze zdania wyniku, bez nazw plików
+/// i wyliczeń w nawiasach. `None` dla raportu rutyny, który ma własne sedno.
+pub(super) fn skrot_wyniku(tekst: &str) -> Option<String> {
+    let (tytul, wynik) = tekst.trim().split_once('\n')?;
+    if !tytul.starts_with("Skończone zadanie: ") {
+        return None;
+    }
+    let akapit = wynik.trim().split("\n\n").next()?;
+    let mut bez = W_NAWIASIE.replace_all(akapit, "").into_owned();
+    while W_NAWIASIE.is_match(&bez) {
+        bez = W_NAWIASIE.replace_all(&bez, "").into_owned();
+    }
+    let bez = _czysc(&bez);
+    let mut skrot = String::new();
+    for z in zdania(&bez).into_iter().take(3) {
+        if !skrot.is_empty() && skrot.chars().count() + z.chars().count() > SKROT_MAKS {
+            break;
+        }
+        if !skrot.is_empty() {
+            skrot.push(' ');
+        }
+        skrot.push_str(z);
+    }
+    (!skrot.is_empty()).then(|| _przytnij(&skrot, SKROT_MAKS))
 }
 
 fn _bez_md(s: &str) -> String {
@@ -708,4 +760,31 @@ fn streszczenie(tekst: &str, blad: bool) -> Map<String, Value> {
         Value::Array(pomin.into_iter().map(|i| Value::Number(i.into())).collect()),
     );
     wynik
+}
+
+#[cfg(test)]
+mod testy_widoku {
+    use super::*;
+
+    #[test]
+    fn raport_bez_pytan_zachowuje_reszte_tresci() {
+        let raport = "SEDNO: dwie rzeczy gotowe.\n\n• Gotowe: kit.\n\nCzeka na Ciebie:\n1. Kit: zatwierdzić? (z B-2026-12-24/3)\n2. Drugi: kto?\n\nOdpowiedz np. „1 ok, 2 ok”.\n\nDalej: praca.";
+        let (tekst, pytania) = bez_pytan(raport);
+        assert_eq!(tekst, "SEDNO: dwie rzeczy gotowe.\n\n• Gotowe: kit.\n\nDalej: praca.");
+        assert_eq!(pytania, ["Kit: zatwierdzić?", "Drugi: kto?"]);
+        assert_eq!(
+            bez_pytan("Wszystko działa."),
+            ("Wszystko działa.".to_owned(), Vec::new())
+        );
+    }
+
+    #[test]
+    fn skrot_zadania_to_wynik_a_nie_tytul() {
+        let zadanie = "Skończone zadanie: Brand kit marki Trader\n\nPrzygotowałem kit w `knowledge/x/`: BRAND.md (ton (głos), oferta) i znak. Znak ma 3 warianty. Nic nie opublikowano. Czwarte zdanie.\n\nPliki:\n/home/x";
+        assert_eq!(
+            skrot_wyniku(zadanie).as_deref(),
+            Some("Przygotowałem kit w knowledge/x/: BRAND.md i znak. Znak ma 3 warianty. Nic nie opublikowano.")
+        );
+        assert_eq!(skrot_wyniku("SEDNO: wszystko działa.\n• a: b"), None);
+    }
 }
