@@ -124,8 +124,9 @@ impl Brief {
 
 /// Karta tak, jak wyglądała w chwili `teraz`.
 fn migawka(s: &Sprawa, teraz: f64) -> Value {
+    let zmieniona = if s.zmieniona <= teraz { s.zmieniona } else { s.od };
     let k = red::aktualna(&s.karta, teraz).unwrap_or_else(|| s.karta.clone());
-    json!({"id": s.id, "od": s.od, "zmieniona": s.zmieniona, "rodzaj": k.rodzaj, "tytul": k.tytul, "zdania": k.zdania,
+    json!({"id": s.id, "od": s.od, "zmieniona": zmieniona, "rodzaj": k.rodzaj, "tytul": k.tytul, "zdania": k.zdania,
         "pytania": k.pytania, "link": k.link, "profil": k.profil})
 }
 
@@ -426,7 +427,9 @@ impl Archiwum {
                         .filter_map(|id| wszystkie.iter().find(|(s, _)| json!(s.id) == *id))
                         .map(|(s, _)| migawka(s, od))
                         .collect();
-                    e["raporty"] = json!(raporty_agenta(&raporty, e["profil"].as_str().unwrap_or_default()));
+                    let niepewne = e["niepewne"].as_array().map_or(&[][..], Vec::as_slice);
+                    let ich = raporty_agenta(&raporty, e["profil"].as_str().unwrap_or_default(), niepewne);
+                    e["raporty"] = json!(ich);
                     e["karty"] = Value::Array(karty);
                     e
                 })
@@ -436,7 +439,7 @@ impl Archiwum {
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
-                .map(|p| json!({"profil": p, "raporty": raporty_agenta(&raporty, p)}))
+                .map(|p| json!({"profil": p, "raporty": raporty_agenta(&raporty, p, &[])}))
                 .collect();
             let koniec_dnia = (granice_dnia(od).1 - 1.0).min(self.zegar());
             let glowny = dzisiejszy_glowny(&tx, koniec_dnia)?
@@ -536,11 +539,16 @@ impl Archiwum {
             .iter()
             .map(|p| {
                 let ich = |x: &str| x == *p;
+                let niepewne: Vec<Value> = niepewne
+                    .iter()
+                    .filter(|(x, _)| ich(x))
+                    .map(|(_, v)| v.clone())
+                    .collect();
                 json!({
                     "profil": p,
                     "karty": migawki.iter().filter(|k| k["profil"].as_str().is_some_and(ich)).collect::<Vec<_>>(),
-                    "niepewne": niepewne.iter().filter(|(x, _)| ich(x)).map(|(_, v)| v).collect::<Vec<_>>(),
-                    "raporty": raporty_agenta(&raporty, p),
+                    "raporty": raporty_agenta(&raporty, p, &niepewne),
+                    "niepewne": niepewne,
                 })
             })
             .collect();
@@ -564,7 +572,7 @@ impl Archiwum {
         }
         let cisi: Vec<Value> = cisi
             .into_iter()
-            .map(|p| json!({"profil": p, "raporty": raporty_agenta(&raporty, p)}))
+            .map(|p| json!({"profil": p, "raporty": raporty_agenta(&raporty, p, &[])}))
             .collect();
         Ok(Some(Brief {
             dzien: dzis,
@@ -780,11 +788,18 @@ fn dzisiejszy_glowny(db: &Connection, teraz: f64) -> Result<Option<Wpis>, BladAr
         .optional()?)
 }
 
-/// Numery raportów agenta, od najnowszego; główny brief ma swój ekran.
-fn raporty_agenta<'a>(raporty: &'a [Raport], profil: &str) -> Vec<&'a str> {
+/// Numery raportów agenta, od najnowszego: ostatni z każdej rutyny i ten, z którego pochodzi zdanie z `niepewne`. Skończone
+/// zadania i prace to każde co innego, więc zostają wszystkie, a główny brief ma swój ekran.
+fn raporty_agenta<'a>(raporty: &'a [Raport], profil: &str, niepewne: &[Value]) -> Vec<&'a str> {
+    let mut rutyny: HashSet<&str> = HashSet::new();
     raporty
         .iter()
         .filter(|r| r.wpis.profil == profil && r.rodzaj != GLOWNY)
+        .filter(|r| {
+            rutyny.insert(&r.rodzaj)
+                || matches!(r.rodzaj.as_str(), "karta" | "praca")
+                || niepewne.iter().any(|n| n["ts"] == json!(r.wpis.ts))
+        })
         .map(|r| r.wpis.id.as_str())
         .collect()
 }
@@ -993,7 +1008,8 @@ mod testy {
     /// JARO 26.12 01:04: „jak ktoś nie przejrzy, to nie usuwa się i są zapisywane briefy”.
     #[test]
     fn brief_zapisuje_sie_od_razu_a_nowy_dzien_go_nie_rusza() {
-        let (p, _) = z_karta();
+        let (p, t) = z_karta();
+        p.wpis("w0", t - 7200.0, "Wszystko działa.", false);
         assert!(p.a.zapisz_brief().unwrap(), "bez wejścia w Aktualizacje");
         assert!(!p.a.zapisz_brief().unwrap(), "drugi raz nie ma czego zapisać");
         let pierwszy = p.a.brief_z_dnia("2026-12-24").unwrap().unwrap();
@@ -1001,7 +1017,12 @@ mod testy {
             (&pierwszy["krok"], &pierwszy["ekrany"][0]["karty"][0]["tytul"]["pl"]),
             (&Value::Null, &json!("Konkurs OOBE"))
         );
-        assert_eq!(pierwszy["ekrany"][0]["raporty"][0]["tekst"], OOBE);
+        let raporty = pierwszy["ekrany"][0]["raporty"].as_array().unwrap();
+        assert_eq!(
+            (raporty.len(), &raporty[0]["tekst"]),
+            (1, &json!(OOBE)),
+            "sam najnowszy z rutyny"
+        );
         for (dzien, godzina) in [("2026-12-25", 32.5), ("2026-12-26", 56.5)] {
             let t = o(&p, godzina);
             p.wpis(dzien, t - 60.0, "Wszystko działa.", false);
