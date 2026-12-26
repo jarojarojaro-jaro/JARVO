@@ -167,3 +167,14 @@ pub(super) fn naucz_klip(stan: &Stan, klip: &Value, kat: &Path, nazwa: &str) -> 
     })?;
     Ok(())
 }
+
+#[cfg(test)]
+mod testy {
+    #[test]
+    fn opis_kodu_http_jak_w_axum() {
+        for kod in 100..600 {
+            let axum = axum::http::StatusCode::from_u16(kod).unwrap().canonical_reason();
+            assert_eq!(jarvo_wideo::maska::powod_http(kod), axum.unwrap_or("???"), "{kod}");
+        }
+    }
+}
