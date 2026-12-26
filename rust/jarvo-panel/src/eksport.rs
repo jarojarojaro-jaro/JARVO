@@ -951,7 +951,7 @@ async fn edit_nle(State(stan): State<Arc<Stan>>, request: Request) -> Response {
     }
     let stan2 = stan.clone();
     let wynik = spawn_blocking(move || -> Result<Value, BladNle> {
-        let proj = match body.get("project") {
+        let mut proj = match body.get("project") {
             None | Some(Value::Null) => {
                 let tekst = fs::read_to_string(project_path(&film))
                     .map_err(|_| BladNle::Http(404, "Film nie ma zapisanego projektu edytora".to_owned()))?;
@@ -961,6 +961,12 @@ async fn edit_nle(State(stan): State<Arc<Stan>>, request: Request) -> Response {
             Some(v) => v.clone(),
         };
         sprawdz_ksztalt(&proj).map_err(BladNle::Edycja)?;
+        // uwagi, które nie są listą, nie wstrzymują eksportu
+        if let Some(p) = proj.as_object_mut()
+            && p.get("notes").is_some_and(|n| !n.is_array())
+        {
+            p.shift_remove("notes");
+        }
         let blad = |e: Blad| BladNle::Edycja(e.into());
         let mut znane: HashMap<String, Option<PathBuf>> = HashMap::new();
         let mut edytor = eksport_nle::EdytorFilmu {
@@ -974,6 +980,7 @@ async fn edit_nle(State(stan): State<Arc<Stan>>, request: Request) -> Response {
                 }
             },
             info: &mut |p: &Path| probe(p),
+            mowa: mowa_z_pliku,
             calkowite: true,
         };
         let os = eksport_nle::os_nle(&proj, &mut edytor, &stem_py(&film)).map_err(blad)?;

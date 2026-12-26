@@ -4407,6 +4407,7 @@ fn cmd_eksport_nle(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSk
         ctx: util::kontekst_edytora(),
         resolve: &mut |s: &str| resolve(s),
         info: &mut |p: &Path| util::probe_json(p),
+        mowa: |src| eksport_nle::mowa_z_pliku(&edytor::speech_path(src)),
         calkowite: false,
     };
     let o = match eksport_nle::os_nle(&proj_val, &mut adapter, &nazwa) {
@@ -6751,6 +6752,7 @@ mod testy_eksportu {
             ctx: edytor::Kontekst::nowy(t.sciezka()),
             resolve: &mut |s: &str| resolve(s),
             info: &mut |p: &Path| util::probe_json(p),
+            mowa: |_| None,
             calkowite: false,
         };
         let norma = ed.normalize(&projekt).unwrap();

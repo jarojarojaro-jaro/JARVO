@@ -1291,10 +1291,7 @@ pub trait Edytor {
         Ok(pusty_slownik())
     }
 
-    fn mowa(&mut self, src: &Path) -> Result<Option<Value>, Self::Blad> {
-        let p = self.speech_path(src)?;
-        Ok(mowa_z_pliku(&p))
-    }
+    fn mowa(&mut self, src: &Path) -> Result<Option<Value>, Self::Blad>;
 }
 
 /// Eksport projektu przez `edytor`. Dostęp do plików i pomiar mediów podaje wołający.
@@ -1302,6 +1299,7 @@ pub struct EdytorFilmu<'a> {
     pub ctx: Kontekst,
     pub resolve: &'a mut dyn FnMut(&str) -> Option<PathBuf>,
     pub info: &'a mut dyn FnMut(&Path) -> Value,
+    pub mowa: fn(&Path) -> Option<Value>,
     /// Głośność, kadr i zaniki na granicy zakresu jako liczby całkowite (`1`, nie `1.0`), jak w Pythonie.
     pub calkowite: bool,
 }
@@ -1359,6 +1357,10 @@ impl Edytor for EdytorFilmu<'_> {
 
     fn info(&mut self, src: &Path) -> Result<Value, Blad> {
         Ok((self.info)(src))
+    }
+
+    fn mowa(&mut self, src: &Path) -> Result<Option<Value>, Blad> {
+        Ok((self.mowa)(src))
     }
 }
 
