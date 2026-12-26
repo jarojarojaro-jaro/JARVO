@@ -1,6 +1,11 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Sprawa, której agent nie dokończył, wraca w Aktualizacjach jako „Czeka na Ciebie” albo „Nie działa” z terminem, zamiast stać jako rozstrzygnięta.
+- Brief dnia pokazuje tylko to, co było wiadomo, gdy powstał; późniejszy jest w nim tylko wynik pytania z datą.
+- W Historii plakietka liczy tylko pytania, które dalej czekają, a przy zamkniętych stoi, kto i kiedy je zamknął.
+- Odpowiedź agenta na kilka pytań stoi w briefie raz, zwinięta, a podgląd wpisu na szerokim ekranie ma pełne zdania.
+- „Agenci rozstrzygają sami” idzie od najnowszego i mówi, z którego dnia jest sprawa i co nie wyszło.
 - Kod Jarva jest krótszy o ok. 32 tys. linii bez zmiany działania: usunięte martwe moduły i kopie tego samego kodu w panelu, instalacji i module wideo; każda zmiana sprawdzona przez dwa inne modele niż autor.
 - Na Macu zatrzymana aktualizacja kończy też uparte polecenia (pół sekundy liczy zegar, nie liczba drzemek).
 - Gdy raporty briefu się nie wczytają, zamiast ciągłego kółka widać powód i „Ponów”, a „Dalej” czeka, aż będzie co czytać.

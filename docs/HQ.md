@@ -2153,6 +2153,13 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
      Zlecenie o pieniądzach albo kasowaniu nie wychodzi nigdy. Zgodę (`zlecenie_dozwolone`) kod sprawdza, zanim
      zdejmie pytanie z karty, więc to, czego nie wolno zlecić, stoi dalej u właściciela. Bez takiej zasady w orzeczeniach pytanie zostaje
      u właściciela.
+  6. **Los zlecenia** (`hq_redaktor/wyniki.rs`): koniec tury agenta to jeszcze nie załatwiona sprawa. Polecenie prosi o linię
+     `WYNIK <nr>: zrobione | odpuszczone | w toku | nie udało się | czeka na właściciela` na każde pytanie; bez niej los
+     wynika z akapitu odpowiedzi o tym pytaniu (`zamkniete`, `robi_dalej`, `nie_wyszlo`, `wlasciciel`), a gdy i tam nic nie
+     ma, sprawa jest tylko „oddana” (`bez_wyniku`). O tej samej sprawie mówi ostatnie polecenie (`ta_sama_sprawa`).
+     Krok właściciela i nieudana sprawa z terminem do 7 dni (bez terminu przez 3 dni) wraca na listę jako karta
+     (`karty_z_wynikow`), której sędzia nie zdejmuje; zamyka ją nowsza odpowiedź agenta. Dalszy termin stoi tylko w briefie.
+     Zwinięte „Agenci rozstrzygają sami” to polecenia z 2 dni od najnowszego, z dniem i z tym, co nie wyszło.
   Zdanie z terminem („do 24 grudnia 16:59”) i pytanie po terminie znikają same co do minuty (`po_terminie`), bez czekania
   na redaktora. Teksty powstają od razu po polsku i angielsku.
 - **Miejsce sprawy** (`miejsce`): wynik i wiadomość schodzą po 36 h, awaria po 3 dniach bez nowego wpisu, decyzja po
@@ -2214,8 +2221,12 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   - Pytania z raportów (`hq_redaktor/pytania.rs`): gdy redaktor nie zrobił z pytania karty, a agent nie rozstrzygnął go
     według zasady i termin nie minął, układanie briefu zapisuje je jako zwykłą kartę, więc ma „Tak”, „Nie” albo „Podaj”
     i liczy się wszędzie tak samo. Zapisany raport zostaje cały, a widok wyjmuje z niego sekcję decyzji i daje każde pytanie
-    z jego losem (`pytania[].stan`: `karta`, `agent`, `termin`, `notatka`, `bez`): otwarte stoją w głównym briefie pod
-    „Czeka na Ciebie”, reszta pod „Już rozstrzygnięte” (kto, kiedy, według której zasady i co zrobił).
+    z jego losem (`pytania[].stan`: `karta`, `agent`, `otwarte`, `oddane`, `zamkniete`, `termin`, `notatka`, `bez`): czekające
+    na niego stoją w głównym briefie pod „Czeka na Ciebie”, niezałatwione przez agenta pod „Jeszcze nieskończone” z terminem, a
+    pod „Już rozstrzygnięte” tylko zamknięte (kto, kiedy, według której zasady). Odpowiedź agenta na kilka pytań stoi raz.
+  - Zapisany brief ma tylko to, co istniało, gdy powstał (`bez_pozniejszych`): karty, zdania, pytania i raporty nowsze od niego
+    nie wchodzą. Nowszy może być tylko los pytania: kto je zamknął i kiedy.
+  - Wpis w Historii liczy w plakietce tylko pytania, które dalej czekają; przy zamkniętych stoi wynik i nie ma „Odpowiedz”.
   - Zdanie na górze listy i „Odpowiedziałeś na N z M” liczą otwarte pytania, nie karty.
   - Odczyt listy niczego nie układa ani nie zapisuje. `GET /aktualizacje` niesie skrót briefu (`dzien, od, krok, koniec,
     brakuje, odpowiedzi`, a w `ekrany` profil i pytania kart), a raporty, główny brief i losy pytań daje
