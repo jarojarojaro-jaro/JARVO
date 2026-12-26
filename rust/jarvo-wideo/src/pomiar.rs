@@ -6,7 +6,7 @@
 pub(crate) use jarvo_fundament::wspolne::ostatnie_znaki;
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -195,7 +195,8 @@ pub(crate) struct ObrazRgb {
     pub px: Vec<u8>,
 }
 
-pub(crate) static SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\w\d]+(?:[-'’.,][\w\d]+)*").expect("regex słowa"));
+pub(crate) static SLOWO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\w\d]+(?:[-'’.,][\w\d]+)*").expect("regex słowa"));
 static RE_SLOWA_CZYTANIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\w\d]+(?:[-'’][\w\d]+)*").expect("regex czas czytania"));
 static RE_BIALE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("regex białych"));
@@ -1461,15 +1462,6 @@ fn hex_bajty(b: &[u8]) -> String {
     s
 }
 
-fn wymiary_png(dane: &[u8]) -> Option<(usize, usize)> {
-    if dane.len() < 24 || dane[12..16] != b"IHDR"[..] {
-        return None;
-    }
-    let w = u32::from_be_bytes([dane[16], dane[17], dane[18], dane[19]]) as usize;
-    let h = u32::from_be_bytes([dane[20], dane[21], dane[22], dane[23]]) as usize;
-    if w > 0 && h > 0 { Some((w, h)) } else { None }
-}
-
 fn wymiary_jpeg(dane: &[u8]) -> Option<(usize, usize)> {
     let n = dane.len();
     if n < 4 || dane[0] != 0xFF || dane[1] != 0xD8 {
@@ -1519,212 +1511,8 @@ fn wymiary_jpeg(dane: &[u8]) -> Option<(usize, usize)> {
     None
 }
 
-fn dekoduj_ffmpeg(dane: &[u8], codec: &str, w: usize, h: usize) -> Result<ObrazRgb, BladSkryptu> {
-    let ffmpeg = wideo_lib::need("ffmpeg").map_err(BladSkryptu::from)?;
-    let mut child = Command::new(&ffmpeg)
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-f",
-            "image2pipe",
-            "-vcodec",
-            codec,
-            "-i",
-            "-",
-            "-frames:v",
-            "1",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new(&ffmpeg))))?;
-    let Some(mut stdin) = child.stdin.take() else {
-        return Err(traceback("OSError", "brak strumienia wejścia ffmpeg"));
-    };
-    let dane_w = dane.to_vec();
-    let pisarz = std::thread::spawn(move || {
-        let _ = stdin.write_all(&dane_w);
-    });
-    let wyjscie = child
-        .wait_with_output()
-        .map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new(&ffmpeg))))?;
-    let _ = pisarz.join();
-    let oczekiwane = w
-        .checked_mul(h)
-        .and_then(|x| x.checked_mul(3))
-        .ok_or_else(|| traceback("OSError", "obraz ma zbyt duże wymiary"))?;
-    if !wyjscie_ok(&wyjscie) || wyjscie.stdout.len() < oczekiwane {
-        let err = String::from_utf8_lossy(&wyjscie.stderr);
-        return Err(traceback(
-            "OSError",
-            format!("ffmpeg nie zdekodował obrazu: {}", ostatnie_znaki(&err, 300)),
-        ));
-    }
-    Ok(ObrazRgb {
-        w,
-        h,
-        px: wyjscie.stdout[..oczekiwane].to_vec(),
-    })
-}
-
 fn wyjscie_ok(w: &std::process::Output) -> bool {
     w.status.success()
-}
-
-fn dekoduj_png(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
-    if dane.len() < 8 || dane[..8] != b"\x89PNG\r\n\x1a\n"[..] {
-        return Err(traceback("OSError", "to nie jest PNG"));
-    }
-    let mut pos = 8usize;
-    let mut width = 0usize;
-    let mut height = 0usize;
-    let mut bit_depth = 0u8;
-    let mut color_type = 0u8;
-    let mut idat: Vec<u8> = Vec::new();
-    let mut plte: Vec<u8> = Vec::new();
-    while pos + 8 <= dane.len() {
-        let len = u32::from_be_bytes([dane[pos], dane[pos + 1], dane[pos + 2], dane[pos + 3]]) as usize;
-        let typ = &dane[pos + 4..pos + 8];
-        let start = pos + 8;
-        let end = start
-            .checked_add(len)
-            .ok_or_else(|| traceback("OSError", "uszkodzony PNG"))?;
-        let end_crc = end
-            .checked_add(4)
-            .ok_or_else(|| traceback("OSError", "uszkodzony PNG"))?;
-        if end_crc > dane.len() {
-            return Err(traceback("OSError", "uszkodzony PNG"));
-        }
-        let data = &dane[start..end];
-        if typ == &b"IHDR"[..] {
-            if data.len() < 13 {
-                return Err(traceback("OSError", "uszkodzony IHDR"));
-            }
-            width = u32::from_be_bytes([data[0], data[1], data[2], data[3]]) as usize;
-            height = u32::from_be_bytes([data[4], data[5], data[6], data[7]]) as usize;
-            bit_depth = data[8];
-            color_type = data[9];
-            let compression = data[10];
-            let filter = data[11];
-            let interlace = data[12];
-            if compression != 0 || filter != 0 || interlace != 0 {
-                return Err(traceback("OSError", "nieobsługiwany PNG"));
-            }
-        } else if typ == &b"PLTE"[..] {
-            plte = data.to_vec();
-        } else if typ == &b"IDAT"[..] {
-            idat.extend_from_slice(data);
-        } else if typ == &b"IEND"[..] {
-            break;
-        }
-        pos = end_crc;
-    }
-    if width == 0 || height == 0 || bit_depth == 0 || idat.is_empty() {
-        return Err(traceback("OSError", "uszkodzony PNG"));
-    }
-    let channels = match color_type {
-        0 => 1usize,
-        2 => 3,
-        3 => 1,
-        4 => 2,
-        6 => 4,
-        _ => return Err(traceback("OSError", "nieobsługiwany typ koloru PNG")),
-    };
-    if bit_depth != 8 && bit_depth != 16 {
-        return Err(traceback("OSError", "nieobsługiwana głębia PNG"));
-    }
-    let bytes_pp = (bit_depth as usize) / 8;
-    let bpp = channels * bytes_pp;
-    let row_bytes = width
-        .checked_mul(bpp)
-        .ok_or_else(|| traceback("OSError", "uszkodzony PNG"))?;
-    let expected = (row_bytes + 1)
-        .checked_mul(height)
-        .ok_or_else(|| traceback("OSError", "uszkodzony PNG"))?;
-    let mut zlib = flate2::read::ZlibDecoder::new(&idat[..]);
-    let mut raw = Vec::new();
-    zlib.read_to_end(&mut raw)
-        .map_err(|e| traceback("OSError", format!("zlib: {e}")))?;
-    if raw.len() < expected {
-        return Err(traceback("OSError", "za krótkie dane PNG"));
-    }
-    let mut prev = vec![0u8; row_bytes];
-    let mut rgb = Vec::with_capacity(width * height * 3);
-    for y in 0..height {
-        let base = y * (row_bytes + 1);
-        let filtr = raw[base];
-        let line = &raw[base + 1..base + 1 + row_bytes];
-        let mut cur = vec![0u8; row_bytes];
-        for i in 0..row_bytes {
-            let x = line[i];
-            let a = if i >= bpp { cur[i - bpp] } else { 0 };
-            let b = prev[i];
-            let c = if i >= bpp { prev[i - bpp] } else { 0 };
-            cur[i] = match filtr {
-                0 => x,
-                1 => x.wrapping_add(a),
-                2 => x.wrapping_add(b),
-                3 => x.wrapping_add(((a as u16 + b as u16) / 2) as u8),
-                4 => x.wrapping_add(paeth(a, b, c)),
-                _ => return Err(traceback("OSError", "zły filtr PNG")),
-            };
-        }
-        for x in 0..width {
-            let base = x * bpp;
-            let sample = |ch: usize| -> u8 {
-                let off = base + ch * bytes_pp;
-                cur[off]
-            };
-            match color_type {
-                0 => {
-                    let g = sample(0);
-                    rgb.push(g);
-                    rgb.push(g);
-                    rgb.push(g);
-                }
-                2 => {
-                    rgb.push(sample(0));
-                    rgb.push(sample(1));
-                    rgb.push(sample(2));
-                }
-                3 => {
-                    let idx = sample(0) as usize;
-                    let p = idx * 3;
-                    if p + 3 > plte.len() {
-                        return Err(traceback("OSError", "zły indeks palety PNG"));
-                    }
-                    rgb.push(plte[p]);
-                    rgb.push(plte[p + 1]);
-                    rgb.push(plte[p + 2]);
-                }
-                4 => {
-                    let g = sample(0);
-                    rgb.push(g);
-                    rgb.push(g);
-                    rgb.push(g);
-                }
-                6 => {
-                    rgb.push(sample(0));
-                    rgb.push(sample(1));
-                    rgb.push(sample(2));
-                }
-                _ => return Err(traceback("OSError", "nieobsługiwany typ koloru PNG")),
-            }
-        }
-        prev = cur;
-    }
-    Ok(ObrazRgb {
-        w: width,
-        h: height,
-        px: rgb,
-    })
 }
 
 pub(crate) fn paeth(a: u8, b: u8, c: u8) -> u8 {
@@ -1819,24 +1607,6 @@ pub(crate) fn dekoduj_jpegi_wsadowo(lista: &[Vec<u8>]) -> Result<Vec<ObrazRgb>, 
         off += n;
     }
     Ok(out)
-}
-
-/// Dekoduje PNG (natywnie, zlib z `flate2`) albo JPEG (ffmpeg `image2pipe`).
-pub(crate) fn dekoduj_obraz(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
-    if dane.len() >= 8 && dane[..8] == b"\x89PNG\r\n\x1a\n"[..] {
-        if let Ok(img) = dekoduj_png(dane) {
-            return Ok(img);
-        }
-        if let Some((w, h)) = wymiary_png(dane) {
-            return dekoduj_ffmpeg(dane, "png", w, h);
-        }
-        return Err(traceback("OSError", "uszkodzony PNG"));
-    }
-    if dane.len() >= 3 && dane[0] == 0xFF && dane[1] == 0xD8 {
-        let (w, h) = wymiary_jpeg(dane).ok_or_else(|| traceback("OSError", "nieczytelny nagłówek JPEG"))?;
-        return dekoduj_ffmpeg(dane, "mjpeg", w, h);
-    }
-    Err(traceback("OSError", "nieznany format obrazu (PNG/JPEG)"))
 }
 
 pub(crate) fn cubic_filter(x: f64, a: f64) -> f64 {
@@ -1991,11 +1761,6 @@ fn mediana_u8(mut vals: Vec<u8>) -> f64 {
 
 fn rgb_do_l(r: u8, g: u8, b: u8) -> u8 {
     (((r as u32) * 19595 + (g as u32) * 38470 + (b as u32) * 7471 + 0x8000) >> 16) as u8
-}
-
-pub(crate) fn obiekt_glowny(jpg: &[u8]) -> Result<f64, BladSkryptu> {
-    let img = dekoduj_obraz(jpg)?;
-    obiekt_glowny_obraz(&img)
 }
 
 pub(crate) fn obiekt_glowny_obraz(img: &ObrazRgb) -> Result<f64, BladSkryptu> {
@@ -2212,11 +1977,6 @@ pub(crate) fn ruch_kadru(miniatury: &[Vec<u8>]) -> Vec<Value> {
     out
 }
 
-pub(crate) fn tlo_wokol(jpg: &[u8], bbox: (f64, f64, f64, f64), skala: f64) -> Result<Option<(f64, f64, f64)>, BladSkryptu> {
-    let img = dekoduj_obraz(jpg)?;
-    Ok(tlo_wokol_obraz(&img, bbox, skala))
-}
-
 pub(crate) fn tlo_wokol_obraz(img: &ObrazRgb, bbox: (f64, f64, f64, f64), skala: f64) -> Option<(f64, f64, f64)> {
     let x0 = edytor::zaokraglij_do_int(bbox.0 * skala);
     let y0 = edytor::zaokraglij_do_int(bbox.1 * skala);
@@ -2256,11 +2016,6 @@ pub(crate) fn tlo_wokol_obraz(img: &ObrazRgb, bbox: (f64, f64, f64, f64), skala:
 }
 
 pub(crate) type LumaZmiana = (f64, Option<f64>, Option<f64>, Vec<u8>);
-
-pub(crate) fn luma_i_zmiana(jpg: &[u8], poprzednia: Option<&[u8]>) -> Result<LumaZmiana, BladSkryptu> {
-    let img = dekoduj_obraz(jpg)?;
-    luma_i_zmiana_obraz(&img, poprzednia)
-}
 
 pub(crate) fn luma_i_zmiana_obraz(img: &ObrazRgb, poprzednia: Option<&[u8]>) -> Result<LumaZmiana, BladSkryptu> {
     if img.w == 0 || img.h == 0 {

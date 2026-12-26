@@ -157,11 +157,6 @@ fn mediana(xs: &[f64]) -> f64 {
     (s[n / 2] + s[(n - 1) / 2]) / 2.0
 }
 
-/// Nazwa jak w `jarvo skrypt qa_wideo`.
-pub(crate) fn _mediana(xs: &[f64]) -> f64 {
-    mediana(xs)
-}
-
 // ---------------------------------------------------------------- kontener i przejście FFmpeg
 
 pub(crate) fn moov_first(path: &Path) -> Result<bool, BladSkryptu> {
@@ -837,10 +832,6 @@ fn zmiany_z_iter<I: Iterator<Item = KlatkaSzara>>(iter: I) -> Zmiany {
         ostatnia,
         n,
     }
-}
-
-pub(crate) fn zmiany(klatki: &[KlatkaSzara]) -> Zmiany {
-    zmiany_z_iter(klatki.iter().cloned())
 }
 
 fn zmiany_ze_strumienia(s: &mut StrumienKlatek) -> Zmiany {
@@ -2145,16 +2136,6 @@ pub(crate) fn napisy_w_strefach(
         ));
     }
     Ok((zgl, met))
-}
-
-/// Nazwa z zlecenia; port `napisy_w_strefach`.
-pub(crate) fn napisy_pod_ui(
-    path: &Path,
-    w: i64,
-    h: i64,
-    platform: Option<&str>,
-) -> Result<(Vec<String>, Map<String, Value>), BladSkryptu> {
-    napisy_w_strefach(path, w, h, platform)
 }
 
 // ---------------------------------------------------------------- check i CLI

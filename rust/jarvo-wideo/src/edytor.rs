@@ -249,13 +249,13 @@ pub const MAX_DURATION: f64 = 3.0 * 3600.0;
 pub(crate) const MIN_CLIP: f64 = 0.04;
 pub(crate) const CICHE_CIECIE: f64 = 0.025;
 pub(crate) const FPS_ALLOWED: [i64; 5] = [24, 25, 30, 50, 60];
-pub(crate) const LIMIT_EKSPORTU: f64 = 0.79;
 pub(crate) const LIMITER_EKSPORTU: &str = "aresample=192000,alimiter=limit=0.79:level=false,aresample=48000";
 pub(crate) const SCISZANIE_DB: f64 = 14.0;
 pub(crate) const SCISZANIE_ZAKRES: (f64, f64) = (6.0, 24.0);
 pub(crate) const SCISZANIE_WYPRZEDZENIE: f64 = 0.3;
 pub(crate) const SCISZANIE_KLUCZ: &str = "highpass=f=120,lowpass=f=5000";
-pub(crate) const SCISZANIE_KOMPRESOR: &str = "sidechaincompress=threshold=0.006:ratio=20:attack=400:release=1500:knee=2";
+pub(crate) const SCISZANIE_KOMPRESOR: &str =
+    "sidechaincompress=threshold=0.006:ratio=20:attack=400:release=1500:knee=2";
 pub(crate) const ROLE_AUDIO: [&str; 3] = ["muzyka", "mowa", "efekt"];
 pub(crate) const MUZYKA_MIN: f64 = 10.0;
 pub const KLUCZ_KROK: f64 = 0.05;
@@ -267,9 +267,7 @@ pub(crate) const RECENZJA_LISTY: [&str; 3] = ["clips", "texts", "audio"];
 pub(crate) const RECENZJA_SLOWNIKI: [&str; 1] = ["typo"];
 pub(crate) const RECENZJA_POMIN: [&str; 4] = ["rev", "zmienil", "notes", "version"];
 pub(crate) const RECENZJA_REGULY: &str = "recenzja-reguly.md";
-pub(crate) const RECENZJA_ZRODLO: &str = "edytor HQ";
 pub(crate) const MAX_ZMIAN: usize = 200;
-pub(crate) const RECENZJA_LISTA: [&str; 9] = ["id", "op", "powod", "kto", "kiedy", "status", "od", "do", "notatka"];
 
 pub(crate) const MAX_KROTSZY: f64 = 1080.0;
 pub(crate) const WINIETA_ROG: f64 = 0.555;
@@ -329,11 +327,6 @@ pub(crate) const W_SLOWIE: f64 = 0.01;
 pub(crate) const KROTKI_KAWALEK: f64 = 1.0;
 pub(crate) const CISZA_ZOSTAJE: f64 = 1.5;
 
-pub(crate) const NAZYWO_SPOCZYNEK: f64 = 4.0;
-pub(crate) const NAZYWO_GLEBIA: usize = 3;
-pub(crate) const POWTORZENIA_WZOR: &str = r"^(.*?)(?: \(×(\d+)\))?$";
-pub(crate) const ROBOCZE_WZOR: &str =
-    r"^(qa|arkusz|klatk[ai]|kandydaci|porownanie|galeria|wzor)\b|[-_](qa|arkusz|telefon|pasek)\b";
 pub(crate) const ROLE_EFEKT_WZOR: &str = r"efekt|sfx|whoosh";
 pub(crate) const ROLE_MOWA_WZOR: &str = r"(^|[^a-ząćęłńóśźż])(lektor|nagranie|glos|głos|voice|mowa)|-dzwiek$";
 pub(crate) const ROLE_MUZYKA_WZOR: &str = r"muzyk|music|podklad|podkład|soundtrack";
@@ -342,17 +335,6 @@ pub(crate) const FILLER_WZOR: &str = r"^(y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|e
 pub(crate) const PRZECINEK_WZOR: &str = r#"[,;:–—]["'”»)\]]*\n?$"#;
 pub(crate) const KONIEC_ZDANIA_WZOR: &str = r"[.!?…]\n?$";
 pub(crate) const SRT_TIME_WZOR: &str = r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})";
-pub(crate) const NAZYWO_ID_WZOR: &str = r"^t_[0-9a-f]{4,32}$";
-pub(crate) const NAZYWO_POMIN_WZOR: &str = r"^(qa|dzwieki|lektor|node_modules)$|\.maska$|-sciezki$";
-pub(crate) const NAZYWO_WZORY_DANE: [(&str, &str); 7] = [
-    ("kontrola", r"^qa\b|kontrol|sprawdz"),
-    ("napisy", r"napis|(?<!\.auto)\.srt$"),
-    ("glosnosc", r"glos|dzwiek|lufs|loud"),
-    ("kadr", r"pion|kadr|przytnij|rozmyte|poziom|kwadrat|9x16|16x9|4x5|1x1"),
-    ("kolor", r"kolor|grade|look"),
-    ("ciecie", r"ciec|^edl\b|\.mowa\.json$|\.slowa\.json$|\.auto\.srt$"),
-    ("stabilizacja", r"stabil|drzen|ruch"),
-];
 
 pub(crate) const NIE_NA_KONCU_DANE: &[&str] = &[
     "a", "i", "o", "u", "w", "z", "we", "ze", "do", "na", "od", "po", "za", "ku", "przy", "przez", "pod", "nad", "bez",
@@ -475,9 +457,6 @@ pub(crate) const ZSCALE_MAT_DANE: [&str; 8] = [
     "ycgco",
 ];
 
-pub(crate) const _JOB_KILL_ON_JOB_CLOSE: u32 = 0x2000;
-pub(crate) const _JOB_EXTENDED_LIMIT_INFORMATION: i32 = 9;
-
 /// Wartość dynamiczna jak w JSON-owych projektach edytora: zachowuje typy Pythona (int, float, bool, napis, ścieżka,
 /// lista, krotka, słownik z kolejnością kluczy), żeby rdzeń nie potrzebował Pythona.
 #[derive(Clone, Debug)]
@@ -504,26 +483,6 @@ impl Dane {
             m.insert(k.to_owned(), v);
         }
         Dane::Dict(m)
-    }
-
-    pub(crate) fn lista(v: Vec<Dane>) -> Self {
-        Dane::List(v)
-    }
-
-    pub(crate) fn krotka(v: Vec<Dane>) -> Self {
-        Dane::Tuple(v)
-    }
-
-    pub(crate) fn napis(s: impl Into<String>) -> Self {
-        Dane::Str(s.into())
-    }
-
-    pub(crate) fn liczba_f(x: f64) -> Self {
-        Dane::Float(x)
-    }
-
-    pub(crate) fn liczba_i(x: i64) -> Self {
-        Dane::Int(x)
     }
 
     pub fn get(&self, klucz: &str) -> Option<&Dane> {
@@ -576,13 +535,6 @@ impl Dane {
         }
     }
 
-    pub(crate) fn jako_dict_mut(&mut self) -> Option<&mut IndexMap<String, Dane>> {
-        match self {
-            Dane::Dict(m) => Some(m),
-            _ => None,
-        }
-    }
-
     pub(crate) fn jako_lista(&self) -> Option<&Vec<Dane>> {
         match self {
             Dane::List(v) | Dane::Tuple(v) => Some(v),
@@ -590,23 +542,9 @@ impl Dane {
         }
     }
 
-    pub(crate) fn jako_lista_tylko(&self) -> Option<&Vec<Dane>> {
-        match self {
-            Dane::List(v) => Some(v),
-            _ => None,
-        }
-    }
-
     pub(crate) fn jako_str(&self) -> Option<&str> {
         match self {
             Dane::Str(s) => Some(s),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn jako_sciezka(&self) -> Option<&Path> {
-        match self {
-            Dane::Path(p) => Some(p),
             _ => None,
         }
     }
@@ -621,15 +559,6 @@ impl Dane {
             Dane::Path(_) => true,
             Dane::List(v) | Dane::Tuple(v) => !v.is_empty(),
             Dane::Dict(m) => !m.is_empty(),
-        }
-    }
-
-    pub(crate) fn dlugosc(&self) -> usize {
-        match self {
-            Dane::Str(s) => s.chars().count(),
-            Dane::List(v) | Dane::Tuple(v) => v.len(),
-            Dane::Dict(m) => m.len(),
-            _ => 0,
         }
     }
 
@@ -958,15 +887,6 @@ pub(crate) fn nazwa_rodzica(p: &Path) -> String {
     }
 }
 
-/// Ścieżka z wartości dynamicznej (napis albo Path).
-pub(crate) fn sciezka_z_dane(v: &Dane) -> Option<PathBuf> {
-    match v {
-        Dane::Path(p) => Some(p.clone()),
-        Dane::Str(s) => Some(PathBuf::from(s)),
-        _ => None,
-    }
-}
-
 /// Pythonowe `str(x)` dla wartości opcjonalnej (`None` -> `"None"`).
 pub(crate) fn tekst_opcji(v: Option<&Dane>) -> String {
     v.map(Dane::tekst).unwrap_or_else(|| "None".to_owned())
@@ -1277,11 +1197,6 @@ fn czas_utc(ts: f64) -> (i32, u32, u32, u32, u32, u32) {
     (rok, m, d, godzina, minuta, sekunda)
 }
 
-pub(crate) fn data_iso(ts: f64) -> String {
-    let (r, m, d, _, _, _) = czas_lokalny(ts);
-    format!("{r:04}-{m:02}-{d:02}")
-}
-
 pub(crate) fn data_czas_nazwa(ts: f64) -> String {
     let (r, m, d, g, mi, s) = czas_lokalny(ts);
     format!("{r:04}{m:02}{d:02}-{g:02}{mi:02}{s:02}")
@@ -1509,7 +1424,10 @@ pub fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), Blad> {
 }
 
 /// Zamek recenzji filmu (jak `zamek_zmian`): blokada na `.film.zmiany.lock`.
-pub(crate) fn zajmij_zamek_zmian(video: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Blokada, Blad> {
+pub(crate) fn zajmij_zamek_zmian(
+    video: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Blokada, Blad> {
     let nazwa = format!(".{}.zmiany.lock", rdzen_sciezki(video));
     let sciezka = z_nazwa(video, &nazwa);
     let zamek = Zamek::new(&sciezka, true);
@@ -1539,7 +1457,6 @@ pub(crate) fn media_kind(p: &Path) -> Option<&'static str> {
 }
 
 // Regexy używane w rdzeniu (Python `re` z flagami I dla części wzorów).
-static RE_ROBOCZE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){ROBOCZE_WZOR}")).unwrap());
 static RE_ROLA_EFEKT: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){ROLE_EFEKT_WZOR}")).unwrap());
 static RE_ROLA_MOWA: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){ROLE_MOWA_WZOR}")).unwrap());
 static RE_ROLA_MUZYKA: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){ROLE_MUZYKA_WZOR}")).unwrap());
@@ -1548,23 +1465,11 @@ static RE_FILLER: LazyLock<Regex> = LazyLock::new(|| Regex::new(FILLER_WZOR).unw
 static RE_PRZECINEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(PRZECINEK_WZOR).unwrap());
 static RE_KONIEC_ZDANIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(KONIEC_ZDANIA_WZOR).unwrap());
 static RE_SRT_TIME: LazyLock<Regex> = LazyLock::new(|| Regex::new(SRT_TIME_WZOR).unwrap());
-static RE_POWTORZENIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(POWTORZENIA_WZOR).unwrap());
-static RE_NAZYWO_POMIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){NAZYWO_POMIN_WZOR}")).unwrap());
-static RE_NAZYWO_KONTROLA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^qa\b|kontrol|sprawdz").unwrap());
-static RE_NAZYWO_GLOSNOSC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)glos|dzwiek|lufs|loud").unwrap());
-static RE_NAZYWO_KADR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)pion|kadr|przytnij|rozmyte|poziom|kwadrat|9x16|16x9|4x5|1x1").unwrap());
-static RE_NAZYWO_KOLOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)kolor|grade|look").unwrap());
-static RE_NAZYWO_CIECIE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)ciec|^edl\b|\.mowa\.json$|\.slowa\.json$|\.auto\.srt$").unwrap());
-static RE_NAZYWO_STABILIZACJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)stabil|drzen|ruch").unwrap());
-static RE_NAZYWO_NAPISY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)napis").unwrap());
 static RE_EDYCJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-edycja(-\d+)?$").unwrap());
 static RE_SILENCE_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"silence_start: (-?[\d.]+)").unwrap());
 static RE_SILENCE_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"silence_end: ([\d.]+)").unwrap());
 static RE_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
 static RE_BLOK_SRT: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\n\s*\n")).unwrap());
-static RE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w+").unwrap());
 static RE_NIE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"[^\w]")).unwrap());
 static RE_NAZWA_PLIKU: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"[^\w-]+")).unwrap());
 static RE_FONT_FAMILY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"font-family: "([^"]+)""#).unwrap());
@@ -1572,9 +1477,6 @@ static RE_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"url\(([\w.-]+)\)"
 static RE_RMS: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"RMS_level=(\S+)")).unwrap());
 static RE_SZUM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?)").unwrap());
-static RE_POMIAR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"lavfi\.signalstats\.(YAVG|YLOW|YHIGH|SATAVG)=([\d.]+)").unwrap());
-static RE_REGUŁA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^- \[(\d{4}-\d{2}-\d{2})\] (.+)$").unwrap());
 
 /// `_rdzen(slowo)`.
 pub(crate) fn _rdzen(slowo: &str) -> String {
@@ -1610,11 +1512,6 @@ fn blad_wartosc(tekst: impl Into<String>) -> Blad {
 
 fn blad_wyjscie(tekst: impl Into<String>) -> Blad {
     Blad::komunikat(Rodzaj::Wyjscie, tekst)
-}
-
-/// `media_kind(Path(p))` dla napisu/ścieżki z dynamicznej wartości.
-pub(crate) fn media_kind_dane(p: &Path) -> Option<&'static str> {
-    media_kind(p)
 }
 
 /// `_lista_id(v)`: lista słowników z niepustymi, unikalnymi napisowymi id.
@@ -1814,210 +1711,6 @@ fn opcje_rowne(a: Option<&Dane>, b: Option<&Dane>) -> bool {
     }
 }
 
-/// `_scal(cur, cel, wzor)`: bieżąca wartość po zmianie wzor → cel, bez ruszania późniejszych poprawek.
-pub(crate) fn _scal(cur: &Dane, cel: &Dane, wzor: &Dane) -> Dane {
-    if let (Dane::Dict(cm), Dane::Dict(ce), Dane::Dict(wz)) = (cur, cel, wzor) {
-        let mut out = cm.clone();
-        let mut pola = Vec::new();
-        for p in ce.keys() {
-            if !pola.contains(p) {
-                pola.push(p.clone());
-            }
-        }
-        for p in wz.keys() {
-            if !pola.contains(p) {
-                pola.push(p.clone());
-            }
-        }
-        for p in pola {
-            let a = ce.get(&p);
-            let b = wz.get(&p);
-            if opcje_rowne(a, b) {
-                continue;
-            }
-            let c = cm.get(&p);
-            if !opcje_rowne(c, b) {
-                continue;
-            }
-            match a {
-                None => {
-                    out.shift_remove(&p);
-                }
-                Some(v) => {
-                    out.insert(p, v.clone());
-                }
-            }
-        }
-        return Dane::Dict(out);
-    }
-    if cur.rownosc(wzor) { cel.clone() } else { cur.clone() }
-}
-
-/// `_zastosuj_klucz(d, k, f, w)`: nałożenie fragmentu jednego klucza na słownik.
-pub(crate) fn _zastosuj_klucz(d: &mut Dane, k: &str, f: &Dane, w: Option<&Dane>) {
-    let Some(fd) = f.jako_dict() else {
-        return;
-    };
-    if !fd.contains_key("el") {
-        let brak_f = fd.get("brak").is_some_and(Dane::prawda);
-        let cel: Option<Dane> = if brak_f {
-            None
-        } else {
-            Some(fd.get("v").cloned().unwrap_or(Dane::Null))
-        };
-        let cel = if let Some(w) = w.filter(|w| !w.ma_klucz("el")) {
-            let wzor: Option<Dane> = if w.get("brak").is_some_and(Dane::prawda) {
-                None
-            } else {
-                Some(w.get("v").cloned().unwrap_or(Dane::Null))
-            };
-            let biezacy = d.get(k);
-            match (biezacy, cel.as_ref(), wzor.as_ref()) {
-                (Some(cur), Some(c), Some(wz)) => Some(_scal(cur, c, wz)),
-                (Some(cur), None, Some(wz)) => {
-                    if cur.rownosc(wz) {
-                        None
-                    } else {
-                        Some(cur.clone())
-                    }
-                }
-                (None, Some(c), None) => Some(c.clone()),
-                (None, Some(_), Some(_)) => None,
-                (Some(cur), Some(_), None) => Some(cur.clone()),
-                (Some(cur), None, None) => Some(cur.clone()),
-                (None, None, _) => None,
-            }
-        } else {
-            cel
-        };
-        match cel {
-            None => {
-                d.usun(k);
-            }
-            Some(v) => {
-                d.set(k, v);
-            }
-        }
-        return;
-    }
-    let el = fd.get("el").and_then(Dane::as_dict);
-    let Some(el) = el else { return };
-    let ids: Vec<String> = fd
-        .get("ids")
-        .and_then(Dane::as_lista)
-        .map(|l| l.iter().filter_map(|x| x.as_str().map(ToOwned::to_owned)).collect())
-        .unwrap_or_default();
-    let wel: Option<&IndexMap<String, Dane>> = w.and_then(|w| w.get("el")).and_then(Dane::as_dict);
-    let pos: HashMap<String, usize> = ids.iter().enumerate().map(|(n, i)| (i.clone(), n)).collect();
-    let mut cur: Vec<Dane> = Vec::new();
-    if let Some(Dane::List(lista)) = d.get(k) {
-        for x in lista {
-            let id = x.get("id").and_then(Dane::as_str);
-            let w_el = id.and_then(|i| el.get(i));
-            if w_el.is_some_and(|v| matches!(v, Dane::Null)) {
-                continue;
-            }
-            if let (Some(i), Some(v)) = (id, w_el) {
-                let nowy = if let Some(ww) = wel.and_then(|w| w.get(i)).filter(|x| !matches!(x, Dane::Null)) {
-                    _scal(x, v, ww)
-                } else {
-                    v.clone()
-                };
-                cur.push(nowy);
-            } else {
-                cur.push(x.clone());
-            }
-        }
-    } else if d.get(k).is_some_and(Dane::prawda) {
-        // nie-lista: w Pythonie pętla po wartości; w praktyce listy mają poprawne kształty
-    }
-    let jest: HashSet<String> = cur
-        .iter()
-        .filter_map(|x| x.get("id").and_then(Dane::as_str).map(ToOwned::to_owned))
-        .collect();
-    let braki: Vec<(usize, String)> = ids
-        .iter()
-        .enumerate()
-        .filter(|(_, i)| el.get(*i).is_some_and(|x| !matches!(x, Dane::Null)) && !jest.contains(*i))
-        .map(|(n, i)| (n, i.clone()))
-        .collect();
-    if !braki.is_empty() {
-        let mut ost: Vec<i64> = vec![-1; ids.len()];
-        for (m, x) in cur.iter().enumerate() {
-            if let Some(&n) = x.get("id").and_then(Dane::as_str).and_then(|id| pos.get(id)) {
-                ost[n] = m as i64;
-            }
-        }
-        let mut przerwy: HashMap<usize, Vec<Dane>> = HashMap::new();
-        let (mut g, mut za, mut v) = (0usize, -1i64, 0usize);
-        for (n, i) in &braki {
-            while v < *n {
-                za = za.max(ost[v]);
-                v += 1;
-            }
-            g = g.max((za + 1) as usize);
-            if let Some(w) = el.get(i) {
-                przerwy.entry(g).or_default().push(w.clone());
-            }
-        }
-        let mut nowy_cur = Vec::new();
-        for (m, x) in cur.iter().enumerate() {
-            if let Some(p) = przerwy.get(&m) {
-                nowy_cur.extend(p.iter().cloned());
-            }
-            nowy_cur.push(x.clone());
-        }
-        if let Some(p) = przerwy.get(&cur.len()) {
-            nowy_cur.extend(p.iter().cloned());
-        }
-        cur = nowy_cur;
-    }
-    if fd.get("przestaw").is_some_and(Dane::prawda) {
-        let miejsca: Vec<usize> = cur
-            .iter()
-            .enumerate()
-            .filter_map(|(m, x)| {
-                x.get("id")
-                    .and_then(Dane::as_str)
-                    .is_some_and(|i| pos.contains_key(i))
-                    .then_some(m)
-            })
-            .collect();
-        let mut znane: Vec<Dane> = miejsca.iter().map(|&m| cur[m].clone()).collect();
-        znane.sort_by_key(|x| {
-            let id = x.get("id").and_then(Dane::as_str).unwrap_or("");
-            pos.get(id).copied().unwrap_or(usize::MAX)
-        });
-        for (m, x) in miejsca.into_iter().zip(znane) {
-            cur[m] = x;
-        }
-    }
-    d.set(k, Dane::List(cur));
-}
-
-/// `zmiana_zastosuj(proj, frag, wzor)`: projekt z nałożonym fragmentem.
-pub(crate) fn zmiana_zastosuj(proj: &Dane, frag: &Dane, wzor: Option<&Dane>) -> Dane {
-    let mut out = proj.clone();
-    let Some(frag_d) = frag.jako_dict() else {
-        return out;
-    };
-    let wzor_d = wzor.and_then(Dane::as_dict);
-    for (k, f) in frag_d {
-        let w = wzor_d.and_then(|m| m.get(k));
-        if let Some((top, sub)) = k.split_once('.') {
-            let mut pod = match out.get(top) {
-                Some(Dane::Dict(m)) => Dane::Dict(m.clone()),
-                _ => Dane::Dict(IndexMap::new()),
-            };
-            _zastosuj_klucz(&mut pod, sub, f, w);
-            out.set(top, pod);
-        } else {
-            _zastosuj_klucz(&mut out, k, f, w);
-        }
-    }
-    out
-}
-
 /// `_zakres_el(k, x, lay)`.
 pub(crate) fn _zakres_el(k: &str, x: &Dane, lay: &HashMap<String, (f64, f64)>) -> Option<(f64, f64)> {
     if k == "clips" {
@@ -2123,39 +1816,6 @@ pub(crate) fn zmiany_wczytaj(video: &Path) -> Vec<Dane> {
         .collect()
 }
 
-/// `zmiana_na_liste(z)`.
-pub(crate) fn zmiana_na_liste(z: &Dane) -> Dane {
-    let mut out = IndexMap::new();
-    for k in RECENZJA_LISTA {
-        if let Some(v) = z.get(k) {
-            out.insert(k.to_owned(), v.clone());
-        }
-    }
-    Dane::Dict(out)
-}
-
-/// `zmiana_stany(video, zid)`.
-pub(crate) fn zmiana_stany(video: &Path, zid: &str) -> Option<Dane> {
-    let z = zmiany_wczytaj(video)
-        .into_iter()
-        .find(|x| x.get("id").is_some_and(|id| id.rownosc(&Dane::Str(zid.to_owned()))))?;
-    let przed = z
-        .get("przed")
-        .filter(|x| x.prawda())
-        .cloned()
-        .unwrap_or_else(|| Dane::Dict(IndexMap::new()));
-    let po = z
-        .get("po")
-        .filter(|x| x.prawda())
-        .cloned()
-        .unwrap_or_else(|| Dane::Dict(IndexMap::new()));
-    Some(Dane::slownik([
-        ("id", Dane::Str(zid.to_owned())),
-        ("przed", przed),
-        ("po", po),
-    ]))
-}
-
 pub(crate) fn zmiany_zapisz(video: &Path, zmiany: &[Dane]) -> Result<(), Blad> {
     let start = zmiany.len().saturating_sub(MAX_ZMIAN);
     let ostatnie = zmiany[start..].to_vec();
@@ -2212,189 +1872,6 @@ pub fn zmiana_dodaj(
     Ok(Some(z))
 }
 
-/// `recenzja_regula(z, decyzja, notatka)`.
-pub(crate) fn recenzja_regula(z: &Dane, decyzja: &str, notatka: &str) -> String {
-    let utnij = |t: &str, n: usize| -> String {
-        let znaki: Vec<char> = t.chars().collect();
-        if znaki.len() <= n {
-            t.to_owned()
-        } else {
-            let mut s: String = znaki.into_iter().take(n - 1).collect();
-            s.push('…');
-            s
-        }
-    };
-    let powod = utnij(&tekst_opcji(z.get("powod")), 160);
-    let nota = utnij(notatka, 200);
-    let op = tekst_opcji(z.get("op"));
-    if decyzja == "odrzuc" {
-        let mut s = format!("Odrzucone w edytorze HQ: {op} „{powod}”");
-        if !nota.is_empty() {
-            s.push_str(&format!(": {nota}"));
-        }
-        s
-    } else {
-        format!("Do poprawy w edytorze HQ: {op} „{powod}”: {nota}")
-    }
-}
-
-/// `_rdzen_reguly(t)`.
-pub(crate) fn _rdzen_reguly(t: &str) -> String {
-    let male = t.to_lowercase();
-    let slowa: Vec<&str> = RE_WORD.find_iter(&male).map(|m| m.as_str()).collect();
-    slowa.join(" ")
-}
-
-/// `regula_filmu(video, tresc)`.
-pub(crate) fn regula_filmu(video: &Path, tresc: &str) -> Result<i64, Blad> {
-    let reg = z_nazwa(video, RECENZJA_REGULY);
-    let mut linie: Vec<String> = if reg.is_file() {
-        czytaj_tekst(&reg)?.split('\n').map(ToOwned::to_owned).collect()
-    } else {
-        vec![
-            "# Reguły z recenzji właściciela".to_owned(),
-            String::new(),
-            "Odrzucone i poprawione zmiany Wideografa w edytorze HQ. Nie powtarzaj ich.".to_owned(),
-            String::new(),
-        ]
-    };
-    let mut ile = 1i64;
-    let mut znaleziono = false;
-    for linia in &mut linie {
-        if let Some(m) = RE_REGUŁA.captures(linia) {
-            let data = m.get(1).map(|x| x.as_str()).unwrap_or("");
-            let reszta = m.get(2).map(|x| x.as_str()).unwrap_or("");
-            if let Some(c) = RE_POWTORZENIA.captures(reszta) {
-                let tekst = c.get(1).map(|x| x.as_str()).unwrap_or("");
-                if _rdzen_reguly(tekst) == _rdzen_reguly(tresc) {
-                    let licznik = c
-                        .get(2)
-                        .and_then(|x| x.as_str().parse::<i64>().ok())
-                        .filter(|_| c.get(2).is_some())
-                        .unwrap_or(1);
-                    ile = licznik + 1;
-                    *linia = format!("- [{data}] {tekst} (×{ile})");
-                    znaleziono = true;
-                    break;
-                }
-            }
-        }
-    }
-    if !znaleziono {
-        linie.push(format!("- [{}] {tresc}", data_iso(czas_teraz())));
-    }
-    let mut tekst = linie.join("\n");
-    tekst.push('\n');
-    zapisz_atomowo(&reg, &tekst)?;
-    Ok(ile)
-}
-
-/// Wynik `recenzja_decyzja` bez wywołania zewnętrznej reguły skarbca.
-#[derive(Debug)]
-pub(crate) struct WynikRecenzji {
-    pub wynik: Dane,
-    pub regula: Option<(String, String)>,
-}
-
-/// `recenzja_decyzja(video, zid, decyzja, notatka, regula)`: decyzja właściciela o zmianie.
-pub(crate) fn recenzja_decyzja_core(
-    video: &Path,
-    zid: &str,
-    decyzja: &str,
-    notatka: &str,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<WynikRecenzji, Blad> {
-    let decyzje = [
-        ("zostaw", "zostawiona"),
-        ("popraw", "poprawka"),
-        ("odrzuc", "odrzucona"),
-    ];
-    let status = decyzje
-        .iter()
-        .find_map(|(k, v)| (*k == decyzja).then_some(*v))
-        .ok_or_else(|| blad_projekt(format!("Nieznana decyzja: {decyzja}")))?;
-    let notatka = system::py_split(notatka).collect::<Vec<_>>().join(" ");
-    let notatka: String = notatka.chars().take(600).collect();
-    if decyzja == "popraw" && notatka.chars().count() < 3 {
-        return Err(blad_projekt("Popraw: napisz, co agent ma zmienić."));
-    }
-    let (wynik, regula) = {
-        let blokada = zajmij_zamek_zmian(video, przerwanie)?;
-        let mut zmiany = zmiany_wczytaj(video);
-        let idx = zmiany
-            .iter()
-            .position(|x| x.get("id").is_some_and(|id| id.rownosc(&Dane::Str(zid.to_owned()))));
-        let Some(idx) = idx else {
-            return Err(blad_projekt(format!("Nie ma zmiany {zid}")));
-        };
-        if zmiany[idx]
-            .get("status")
-            .is_some_and(|s| s.rownosc(&Dane::Str("odrzucona".to_owned())))
-        {
-            return Err(blad_projekt("Ta zmiana jest już odrzucona."));
-        }
-        if decyzja == "odrzuc" {
-            let pp = project_path(video);
-            let tekst = czytaj_tekst(&pp)?;
-            let proj_we = json_wczytaj(&tekst)?;
-            let przed = zmiany[idx]
-                .get("przed")
-                .filter(|x| x.prawda())
-                .cloned()
-                .unwrap_or_else(|| Dane::Dict(IndexMap::new()));
-            let po = zmiany[idx]
-                .get("po")
-                .filter(|x| x.prawda())
-                .cloned()
-                .unwrap_or_else(|| Dane::Dict(IndexMap::new()));
-            let mut proj = zmiana_zastosuj(&proj_we, &przed, Some(&po));
-            let rev = proj
-                .get("rev")
-                .map_or(0, |v| if v.prawda() { int_or(Some(v), 0) } else { 0 });
-            proj.set("rev", Dane::Int(rev + 1));
-            proj.set(
-                "zmienil",
-                Dane::slownik([
-                    ("kto", Dane::Str("hq-recenzja".to_owned())),
-                    ("kiedy", Dane::Float(czas_teraz())),
-                ]),
-            );
-            zapisz_atomowo(&pp, &json_dumps(&proj, Some(1), false))?;
-        }
-        let teraz = czas_teraz();
-        zmiany[idx].set("status", Dane::Str(status.to_owned()));
-        zmiany_idx_set(&mut zmiany[idx], "decyzja_kiedy", Dane::Float(teraz));
-        if !notatka.is_empty() {
-            zmiany[idx].set("notatka", Dane::Str(notatka.clone()));
-        }
-        zmiany_zapisz(video, &zmiany)?;
-        let z = zmiany[idx].clone();
-        let mut wynik = Dane::slownik([("zmiana", z.clone()), ("zmiany", Dane::List(zmiany))]);
-        let mut regula = None;
-        if decyzja != "zostaw" {
-            let tresc = recenzja_regula(&z, decyzja, &notatka);
-            let film = regula_filmu(video, &tresc)?;
-            wynik.set(
-                "regula",
-                Dane::slownik([("tresc", Dane::Str(tresc.clone())), ("film", Dane::Int(film))]),
-            );
-            regula = Some((tresc, format!("{RECENZJA_ZRODLO}, film {}", nazwa_sciezki(video))));
-        }
-        drop(blokada);
-        (wynik, regula)
-    };
-    Ok(WynikRecenzji { wynik, regula })
-}
-
-fn zmiany_idx_set(d: &mut Dane, k: &str, v: Dane) {
-    d.set(k, v);
-}
-
-/// `plik_roboczy(p)`.
-pub(crate) fn plik_roboczy(p: &Path) -> bool {
-    RE_ROBOCZE.is_match(&rdzen_sciezki(p))
-}
-
 /// `zakres_strony(proj, c)`.
 pub fn zakres_strony(proj: &Dane, c: &Dane) -> Option<(f64, f64)> {
     let zk = proj
@@ -2423,11 +1900,6 @@ pub fn zakres_strony(proj: &Dane, c: &Dane) -> Option<(f64, f64)> {
     let c_out = c.get("out").and_then(|v| float_z_dane(v).ok())?;
     let od = od + c_in;
     Some((zaokraglij(od, 3), zaokraglij(od + c_out - c_in, 3)))
-}
-
-/// `_num` jako funkcja publiczna.
-pub(crate) fn _num(v: Option<&Dane>, lo: f64, hi: f64, domyslna: f64) -> f64 {
-    num(v, lo, hi, domyslna)
 }
 
 /// `_even(n)`.
@@ -4236,32 +3708,6 @@ fn styl_wert(nazwa: &str, pole: &str) -> Option<f64> {
     style_kolor(nazwa)?.iter().find_map(|(k, v)| (*k == pole).then_some(*v))
 }
 
-fn kolor_styl_wartosc_dane(nazwa: &str) -> Option<Dane> {
-    let pola = style_kolor(nazwa)?;
-    let mut m = IndexMap::new();
-    for (k, v) in pola {
-        let d = if v.fract() == 0.0 {
-            Dane::Int(*v as i64)
-        } else {
-            Dane::Float(*v)
-        };
-        m.insert((*k).to_owned(), d);
-    }
-    Some(Dane::Dict(m))
-}
-
-/// `KOLOR_STYLE` jako wartość dynamiczna (dla wiązania).
-pub(crate) fn kolor_style_dane() -> Dane {
-    let mut out = IndexMap::new();
-    for (nazwa, _) in KOLOR_STYLE_DANE {
-        out.insert(
-            nazwa.to_owned(),
-            kolor_styl_wartosc_dane(nazwa).unwrap_or_else(Dane::pusty),
-        );
-    }
-    Dane::Dict(out)
-}
-
 /// `kolor_norm(raw)`.
 pub(crate) fn kolor_norm(raw: Option<&Dane>) -> Option<Dane> {
     let raw = raw?;
@@ -4883,11 +4329,6 @@ fn lut_probka(n: usize, lut: &[(f64, f64, f64)], r: f64, g: f64, b: f64) -> (f64
     (mieszaj(0), mieszaj(1), mieszaj(2))
 }
 
-/// `kolor_cube_probka(n, lut)` jako funkcja punktowa.
-pub(crate) fn kolor_cube_probka(n: usize, lut: Lut3D) -> FunkcjaPunktowa {
-    FunkcjaPunktowa::Lut { n, lut }
-}
-
 pub(crate) type StareKoloru = ([Vec<f64>; 3], Option<[[f64; 3]; 3]>);
 
 /// Od tej jasności zysk powyżej 1 zagina się łagodnie do bieli.
@@ -5295,7 +4736,11 @@ pub(crate) fn kolor_klucz(raw: Option<&Dane>, ctx: &Kontekst) -> Option<String> 
 
 /// Plik LUT z korekcją koloru albo `None`, gdy nic nie zmienia obrazu. Nieudany zapis to błąd: bez niego film
 /// wychodziłby po cichu bez kolorów z edytora.
-pub(crate) fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst) -> Result<Option<PathBuf>, Blad> {
+pub(crate) fn kolor_lut_plik(
+    raw: Option<&Dane>,
+    katalog: Option<&Path>,
+    ctx: &Kontekst,
+) -> Result<Option<PathBuf>, Blad> {
     let Some(klucz) = kolor_klucz(raw, ctx) else {
         return Ok(None);
     };
@@ -5485,7 +4930,13 @@ pub(crate) fn kolor_wejscie(raw: Option<&Dane>, sdr: &str) -> String {
 }
 
 /// `kolor_lancuch(raw, sdr, bok, etykieta)`.
-pub(crate) fn kolor_lancuch(raw: Option<&Dane>, sdr: &str, bok: i64, etykieta: &str, ctx: &Kontekst) -> Result<String, Blad> {
+pub(crate) fn kolor_lancuch(
+    raw: Option<&Dane>,
+    sdr: &str,
+    bok: i64,
+    etykieta: &str,
+    ctx: &Kontekst,
+) -> Result<String, Blad> {
     let mut hd = kolor_wejscie(raw, sdr);
     let kol = kolor_filter(raw, etykieta, bok, ctx)?;
     if !kol.is_empty() && !hd.is_empty() {
@@ -5513,118 +4964,6 @@ pub(crate) fn kolor_scopes_vf(raw: Option<&Dane>, sdr: &str, ctx: &Kontekst) -> 
 [c]format=yuv444p,vectorscope=mode=color3:graticule=color:flags=name,scale=360:360,pad=640:360:140:0[v];\
 [o2][w][p][v]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0"
     ))
-}
-
-/// `kolor_pomiar_cmd(src, a, b, ffmpeg, sdr)`.
-pub(crate) fn kolor_pomiar_cmd(src: &Path, a: f64, b: f64, ffmpeg: &str, sdr: &str) -> Vec<String> {
-    if media_kind(src) == Some("image") {
-        return vec![
-            ffmpeg.to_owned(),
-            "-nostdin".to_owned(),
-            "-hide_banner".to_owned(),
-            "-nostats".to_owned(),
-            "-loglevel".to_owned(),
-            "info".to_owned(),
-            "-i".to_owned(),
-            tekst_sciezki(src),
-            "-vf".to_owned(),
-            "scale=320:-2,signalstats,metadata=print".to_owned(),
-            "-frames:v".to_owned(),
-            "1".to_owned(),
-            "-f".to_owned(),
-            "null".to_owned(),
-            "-".to_owned(),
-        ];
-    }
-    let d = 0.1f64.max(b - a);
-    let fps = 4.0f64.min(0.5f64.max(12.0 / d));
-    let sdr_czesc = if sdr.is_empty() {
-        String::new()
-    } else {
-        format!("{sdr},")
-    };
-    let vf = format!("fps={fps:.3},scale=320:-2,{sdr_czesc}signalstats,metadata=print");
-    vec![
-        ffmpeg.to_owned(),
-        "-nostdin".to_owned(),
-        "-hide_banner".to_owned(),
-        "-nostats".to_owned(),
-        "-loglevel".to_owned(),
-        "info".to_owned(),
-        "-ss".to_owned(),
-        _f(a),
-        "-t".to_owned(),
-        _f(d),
-        "-i".to_owned(),
-        tekst_sciezki(src),
-        "-vf".to_owned(),
-        vf,
-        "-an".to_owned(),
-        "-f".to_owned(),
-        "null".to_owned(),
-        "-".to_owned(),
-    ]
-}
-
-/// `kolor_z_pomiaru(log)`.
-pub(crate) fn kolor_z_pomiaru(log: &str) -> Option<Dane> {
-    let mut v: HashMap<&str, Vec<f64>> = HashMap::new();
-    for k in ["YAVG", "YLOW", "YHIGH", "SATAVG"] {
-        v.insert(k, Vec::new());
-    }
-    for m in RE_POMIAR.captures_iter(log) {
-        let k = m.get(1).map(|x| x.as_str()).unwrap_or("");
-        let x = m.get(2).and_then(|x| x.as_str().parse::<f64>().ok()).unwrap_or(0.0);
-        if let Some(lista) = v.get_mut(k) {
-            lista.push(x);
-        }
-    }
-    if v.values().any(|x| x.is_empty()) {
-        return None;
-    }
-    let sr = |k: &str| -> f64 {
-        let l = v.get(k).unwrap();
-        l.iter().sum::<f64>() / l.len() as f64
-    };
-    let y = (sr("YAVG") - 16.0) / 219.0;
-    let zakres = (sr("YHIGH") - sr("YLOW")) / 219.0;
-    let sat = sr("SATAVG");
-    let jas = if y < 0.40 {
-        zaokraglij_do_int((0.45 - y) / 0.2 * 100.0).min(30)
-    } else if y > 0.62 {
-        zaokraglij_do_int((0.58 - y) / 0.2 * 100.0).max(-15)
-    } else {
-        0
-    };
-    let kon = if zakres < 0.55 {
-        zaokraglij_do_int((0.62 / zakres.max(0.2) - 1.0) / 0.35 * 100.0).min(30)
-    } else {
-        0
-    };
-    let nas = if sat < 14.0 {
-        15
-    } else if sat > 55.0 {
-        -10
-    } else {
-        0
-    };
-    let kol = Dane::slownik([
-        ("brightness", Dane::Int(jas)),
-        ("contrast", Dane::Int(kon)),
-        ("saturation", Dane::Int(nas)),
-    ]);
-    let color = kolor_norm(Some(&kol)).unwrap_or(Dane::Null);
-    Some(Dane::slownik([
-        ("color", color),
-        (
-            "pomiar",
-            Dane::slownik([
-                ("jasnosc", Dane::Float(zaokraglij(y, 3))),
-                ("rozpietosc", Dane::Float(zaokraglij(zakres, 3))),
-                ("nasycenie", Dane::Float(zaokraglij(sat, 1))),
-            ]),
-        ),
-    ]))
 }
 
 /// `glos_filter(poziom, tlo)`.
@@ -8740,545 +8079,6 @@ pub fn proxy_command(src: &Path, out: &Path, ffmpeg: &str, sdr: &str) -> Vec<Str
     ]
 }
 
-/// `nazywo_etap(nazwa)`.
-pub(crate) fn nazywo_etap(nazwa: &str) -> Option<&'static str> {
-    let niz = nazwa.to_lowercase();
-    if RE_NAZYWO_KONTROLA.is_match(nazwa) {
-        return Some("kontrola");
-    }
-    if RE_NAZYWO_NAPISY.is_match(nazwa) || (niz.ends_with(".srt") && !niz.ends_with(".auto.srt")) {
-        return Some("napisy");
-    }
-    if RE_NAZYWO_GLOSNOSC.is_match(nazwa) {
-        return Some("glosnosc");
-    }
-    if RE_NAZYWO_KADR.is_match(nazwa) {
-        return Some("kadr");
-    }
-    if RE_NAZYWO_KOLOR.is_match(nazwa) {
-        return Some("kolor");
-    }
-    if RE_NAZYWO_CIECIE.is_match(nazwa) {
-        return Some("ciecie");
-    }
-    if RE_NAZYWO_STABILIZACJA.is_match(nazwa) {
-        return Some("stabilizacja");
-    }
-    None
-}
-
-/// `nazywo_katalog(ws, korzenie)`.
-pub(crate) fn nazywo_katalog(ws: &Path, korzenie: &[PathBuf]) -> Option<PathBuf> {
-    let meta = fs::metadata(ws).ok()?;
-    if !meta.is_dir() {
-        return None;
-    }
-    let p = resolve_sciezki(ws);
-    if !p.is_dir() {
-        return None;
-    }
-    if korzenie.iter().any(|r| p.strip_prefix(r).is_ok()) {
-        Some(p)
-    } else {
-        None
-    }
-}
-
-/// Wpis katalogu roboczego dla `NaZywo`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WpisNazywo {
-    pub nazwa: String,
-    pub sciezka: PathBuf,
-    pub katalog: bool,
-    pub mtime_ns: i64,
-    pub rozmiar: i64,
-}
-
-/// `_nazywo_wpisy(d)`.
-pub(crate) fn _nazywo_wpisy(d: &Path) -> Vec<WpisNazywo> {
-    let Ok(rd) = fs::read_dir(d) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for e in rd.flatten() {
-        let nazwa = e.file_name().to_string_lossy().into_owned();
-        if nazwa.starts_with('.') {
-            continue;
-        }
-        let Ok(ft) = e.file_type() else { continue };
-        if ft.is_symlink() {
-            continue;
-        }
-        let Ok(meta) = fs::symlink_metadata(e.path()) else {
-            continue;
-        };
-        let mtime_ns = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos() as i64)
-            .unwrap_or(0);
-        out.push(WpisNazywo {
-            nazwa,
-            sciezka: e.path(),
-            katalog: ft.is_dir(),
-            mtime_ns,
-            rozmiar: meta.len() as i64,
-        });
-    }
-    out
-}
-
-/// `_nazywo_film(out)`.
-pub(crate) fn _nazywo_film(out: &Path) -> (Option<PathBuf>, Vec<WpisNazywo>) {
-    let mut kolejka: Vec<(PathBuf, usize)> = vec![(out.to_path_buf(), 0)];
-    let mut wpisy_wg: IndexMap<PathBuf, Vec<WpisNazywo>> = IndexMap::new();
-    while let Some((d, gl)) = kolejka.pop() {
-        let mut wpisy = Vec::new();
-        for e in _nazywo_wpisy(&d) {
-            let katalog = e.katalog;
-            let nazwa = e.nazwa.clone();
-            let sciezka = e.sciezka.clone();
-            wpisy.push(e);
-            if katalog && gl < NAZYWO_GLEBIA && !RE_NAZYWO_POMIN.is_match(&nazwa) && !nazwa.ends_with("-ciecia") {
-                kolejka.push((sciezka, gl + 1));
-            }
-        }
-        wpisy_wg.insert(d, wpisy);
-    }
-    let mut najlepszy: Option<PathBuf> = None;
-    let mut czas: i64 = -1;
-    for (d, wpisy) in &wpisy_wg {
-        let podkatalogi: Vec<String> = wpisy
-            .iter()
-            .filter(|w| w.katalog && wpisy_wg.contains_key(&d.join(&w.nazwa)))
-            .map(|w| w.nazwa.clone())
-            .collect();
-        for w in wpisy {
-            if w.katalog {
-                continue;
-            }
-            let n = &w.nazwa;
-            let ext = sufiks_sciezki(Path::new(n)).to_lowercase();
-            if !VIDEO_EXT.contains(&ext.as_str()) {
-                continue;
-            }
-            let cel = podkatalogi
-                .iter()
-                .find_map(|s| (n.starts_with(&format!("{s}-")) || n.starts_with(&format!("{s}."))).then(|| d.join(s)))
-                .unwrap_or_else(|| d.clone());
-            if w.mtime_ns > czas {
-                czas = w.mtime_ns;
-                najlepszy = Some(cel);
-            }
-        }
-    }
-    let Some(najlepszy) = najlepszy else {
-        return (None, Vec::new());
-    };
-    let nazwa_naj = nazwa_sciezki(&najlepszy);
-    let mut gora = Vec::new();
-    if let Some(rodzic) = najlepszy.parent()
-        && let Some(wpisy_gora) = wpisy_wg.get(rodzic)
-    {
-        for w in wpisy_gora {
-            if !w.katalog
-                && najlepszy.as_path() != out
-                && (w.nazwa.starts_with(&format!("{nazwa_naj}-")) || w.nazwa.starts_with(&format!("{nazwa_naj}.")))
-                && media_kind(Path::new(&w.nazwa)) == Some("video")
-            {
-                gora.push(w.clone());
-            }
-        }
-    }
-    let mut wynik = wpisy_wg.get(&najlepszy).cloned().unwrap_or_default();
-    wynik.extend(gora);
-    (Some(najlepszy), wynik)
-}
-
-/// `_nazywo_plan(edl)`.
-pub(crate) fn _nazywo_plan(edl: &Dane) -> Dane {
-    let w = edl
-        .get("wynik")
-        .filter(|x| x.prawda())
-        .cloned()
-        .unwrap_or_else(Dane::pusty);
-    let bierz = |k: &str| w.get(k).cloned().unwrap_or(Dane::Null);
-    Dane::slownik([
-        ("ciec", bierz("ciec")),
-        ("wyciete_s", bierz("wyciete_s")),
-        ("przed_s", bierz("przed_s")),
-        ("po_s", bierz("po_s")),
-    ])
-}
-
-/// Pusty wynik `NaZywo.stan` (brak katalogu filmu).
-pub(crate) fn nazywo_pusty() -> Dane {
-    Dane::slownik([
-        ("katalog", Dane::Null),
-        ("etapy", Dane::List(Vec::new())),
-        ("wideo", Dane::List(Vec::new())),
-        ("film", Dane::Null),
-        ("plan", Dane::Null),
-        ("edl", Dane::Null),
-        ("mowa", Dane::Null),
-        ("projekt", Dane::Null),
-    ])
-}
-
-pub(crate) type PodpisNazywo = Vec<(String, bool, i64, i64)>;
-pub(crate) type WpisSkanu = (PodpisNazywo, Dane);
-pub(crate) type WpisEdl = (Vec<i64>, Option<Dane>);
-
-/// Podpis wpisów katalogu do pamięci `NaZywo` (jak `tuple(sorted(wpisy))`).
-pub(crate) fn nazywo_podpis(wpisy: &[WpisNazywo]) -> PodpisNazywo {
-    let mut podpis: PodpisNazywo = wpisy
-        .iter()
-        .map(|w| (w.nazwa.clone(), w.katalog, w.mtime_ns, w.rozmiar))
-        .collect();
-    podpis.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then(a.1.cmp(&b.1))
-            .then(a.2.cmp(&b.2))
-            .then(a.3.cmp(&b.3))
-    });
-    podpis
-}
-
-/// Wynik `NaZywo.stan` z gotowością liczona od zegara (`teraz`).
-pub(crate) fn nazywo_na_zywo(baza: &Dane, teraz: f64) -> Dane {
-    let wideo: Vec<Dane> = baza
-        .get("wideo")
-        .and_then(Dane::as_lista)
-        .map(|l| {
-            l.iter()
-                .map(|w| {
-                    let mut w = w.clone();
-                    let gotowy = teraz - float_or(w.get("mtime"), 0.0) >= NAZYWO_SPOCZYNEK;
-                    w.set("gotowy", Dane::Bool(gotowy));
-                    w
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let film = wideo
-        .iter()
-        .rev()
-        .find(|w| w.get("gotowy").is_some_and(Dane::prawda))
-        .cloned()
-        .unwrap_or(Dane::Null);
-    let mut wynik = baza.clone();
-    wynik.set("wideo", Dane::List(wideo));
-    wynik.set("film", film);
-    wynik
-}
-
-/// Stan `NaZywo` w rdzeniu: skan katalogów i cache planu EDL.
-#[derive(Default, Debug)]
-pub(crate) struct NaZywoRdzen {
-    pub skan: std::collections::HashMap<String, WpisSkanu>,
-    pub edl: std::collections::HashMap<String, WpisEdl>,
-}
-
-impl NaZywoRdzen {
-    pub(crate) fn nowy() -> Self {
-        NaZywoRdzen::default()
-    }
-
-    /// `_wczytaj_edl(p, klucz)`.
-    pub(crate) fn wczytaj_edl(&mut self, p: &Path, klucz: (i64, i64)) -> Option<Dane> {
-        let k = tekst_sciezki(p);
-        if !p.is_file() {
-            self.edl.remove(&k);
-            return None;
-        }
-        let klucz_v = vec![klucz.0, klucz.1];
-        if let Some((zapisany, dane)) = self.edl.get(&k)
-            && *zapisany == klucz_v
-        {
-            return dane.clone();
-        }
-        let dane = czytaj_tekst(p)
-            .ok()
-            .and_then(|t| json_wczytaj(&t).ok())
-            .filter(|d| d.jako_dict().is_some())
-            .map(|d| _nazywo_plan(&d));
-        if self.edl.len() > 64 {
-            self.edl.clear();
-        }
-        self.edl.insert(k, (klucz_v, dane.clone()));
-        dane
-    }
-
-    /// `_zbuduj(katalog, wpisy)`.
-    pub(crate) fn zbuduj(&mut self, katalog: &Path, wpisy: &[WpisNazywo]) -> Dane {
-        let mut posortowane: Vec<&WpisNazywo> = wpisy.iter().collect();
-        posortowane.sort_by_key(|w| w.mtime_ns);
-        let nazwa_kat = nazwa_sciezki(katalog);
-        let rodzic_kat = rodzic_sciezki(katalog);
-        let mut etapy: IndexMap<String, (Vec<String>, f64)> = IndexMap::new();
-        for etap in NAZYWO_ETAPY {
-            etapy.insert(etap.to_owned(), (Vec::new(), 0.0));
-        }
-        let mut wideo: Vec<Dane> = Vec::new();
-        let mut inne: Vec<Dane> = Vec::new();
-        let mut edl_sciezka: Option<String> = None;
-        let mut edl_mtime = 0.0f64;
-        let mut edl_klucz = (0i64, 0i64);
-        let mut mowa: Option<(String, f64)> = None;
-        for w in posortowane {
-            let n = w.nazwa.clone();
-            let k = w.katalog;
-            let sek = w.mtime_ns as f64 / 1e9;
-            let sciezka: Option<PathBuf> = if !k {
-                let p = katalog.join(&n);
-                if p.is_file() {
-                    Some(p)
-                } else {
-                    Some(rodzic_kat.join(&n))
-                }
-            } else {
-                None
-            };
-            let reszta = n
-                .strip_prefix(nazwa_kat.as_str())
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| n.clone());
-            let mut etap = nazywo_etap(&reszta).map(ToOwned::to_owned);
-            let jest_wideo = !k && media_kind(Path::new(&n)) == Some("video");
-            if etap.is_none() && !jest_wideo {
-                continue;
-            }
-            if etap.is_none() {
-                etap = Some(format!("plik:{n}"));
-                inne.push(Dane::slownik([
-                    ("id", Dane::Str(format!("plik:{n}"))),
-                    ("nazwa", Dane::Str(n.clone())),
-                    ("pliki", Dane::List(vec![Dane::Str(n.clone())])),
-                    ("czas", Dane::Float(sek)),
-                ]));
-            } else {
-                let id = etap.clone().unwrap_or_default();
-                let wpis = etapy.entry(id).or_default();
-                wpis.0.push(n.clone());
-                wpis.1 = wpis.1.max(sek);
-            }
-            if jest_wideo {
-                let sc = sciezka.unwrap_or_else(|| rodzic_kat.join(&n));
-                wideo.push(Dane::slownik([
-                    ("path", Dane::Str(as_posix(&sc))),
-                    ("nazwa", Dane::Str(n.clone())),
-                    ("etap", Dane::Str(etap.clone().unwrap_or_default())),
-                    ("mtime", Dane::Float(sek)),
-                    ("rozmiar", Dane::Int(w.rozmiar)),
-                ]));
-            } else if n == "edl.json"
-                && let Some(sc) = &sciezka
-            {
-                edl_sciezka = Some(as_posix(sc));
-                edl_mtime = sek;
-                edl_klucz = (w.mtime_ns, w.rozmiar);
-            } else if n.ends_with(".mowa.json")
-                && let Some(sc) = &sciezka
-                && (mowa.is_none() || mowa.as_ref().is_some_and(|(_, m)| sek >= *m))
-            {
-                mowa = Some((as_posix(sc), sek));
-            }
-        }
-        let nazwy: std::collections::HashSet<String> = wpisy.iter().map(|w| w.nazwa.clone()).collect();
-        let projekt = wideo.iter().rev().find_map(|v| {
-            let nazwa = v.get("nazwa")?.tekst();
-            let szukana = format!("{}.edycja.json", rdzen_sciezki(Path::new(&nazwa)));
-            if nazwy.contains(&szukana) {
-                Some(Dane::slownik([
-                    ("path", v.get("path").cloned().unwrap_or(Dane::Null)),
-                    ("nazwa", v.get("nazwa").cloned().unwrap_or(Dane::Null)),
-                ]))
-            } else {
-                None
-            }
-        });
-        let plan = match &edl_sciezka {
-            Some(p) => self.wczytaj_edl(Path::new(p), edl_klucz),
-            None => None,
-        };
-        let mut etapy_out: Vec<Dane> = etapy
-            .into_iter()
-            .map(|(id, (pliki, czas))| {
-                Dane::slownik([
-                    ("id", Dane::Str(id)),
-                    ("pliki", Dane::List(pliki.into_iter().map(Dane::Str).collect())),
-                    ("czas", Dane::Float(czas)),
-                ])
-            })
-            .collect();
-        etapy_out.extend(inne);
-        let edl_out = edl_sciezka.map(|p| Dane::slownik([("path", Dane::Str(p)), ("mtime", Dane::Float(edl_mtime))]));
-        let mowa_out = mowa.map(|(p, m)| Dane::slownik([("path", Dane::Str(p)), ("mtime", Dane::Float(m))]));
-        Dane::slownik([
-            ("katalog", Dane::Str(as_posix(katalog))),
-            ("etapy", Dane::List(etapy_out)),
-            ("wideo", Dane::List(wideo)),
-            ("plan", plan.unwrap_or(Dane::Null)),
-            ("edl", edl_out.unwrap_or(Dane::Null)),
-            ("mowa", mowa_out.unwrap_or(Dane::Null)),
-            ("projekt", projekt.unwrap_or(Dane::Null)),
-        ])
-    }
-
-    /// `_stan(teraz)` z `NaZywo`: skan, cache i gotowość.
-    pub fn stan<F>(&mut self, ws: &Path, teraz: f64, mut zbuduj: F) -> Dane
-    where
-        F: FnMut(&Path, &[WpisNazywo]) -> Dane,
-    {
-        let out = ws.join("out");
-        let start = if out.is_dir() { out.as_path() } else { ws };
-        let (katalog, wpisy) = _nazywo_film(start);
-        let Some(katalog) = katalog else {
-            return nazywo_pusty();
-        };
-        let klucz = tekst_sciezki(&katalog);
-        let podpis = nazywo_podpis(&wpisy);
-        let baza = match self.skan.get(&klucz) {
-            Some((p, b)) if *p == podpis => b.clone(),
-            _ => {
-                let b = zbuduj(&katalog, &wpisy);
-                if self.skan.len() > 64 {
-                    self.skan.clear();
-                }
-                self.skan.insert(klucz, (podpis, b.clone()));
-                b
-            }
-        };
-        nazywo_na_zywo(&baza, teraz)
-    }
-}
-
-// ---- drzewo procesow (Windows Job Object) ----
-
-#[cfg(windows)]
-mod winjob {
-    use std::ffi::c_void;
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct BasicLimit {
-        per_process_user_time_limit: i64,
-        per_job_user_time_limit: i64,
-        limit_flags: u32,
-        minimum_working_set_size: usize,
-        maximum_working_set_size: usize,
-        active_process_limit: u32,
-        affinity: usize,
-        priority_class: u32,
-        scheduling_class: u32,
-    }
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct IoCounters {
-        read_operation_count: u64,
-        write_operation_count: u64,
-        other_operation_count: u64,
-        read_transfer_count: u64,
-        write_transfer_count: u64,
-        other_transfer_count: u64,
-    }
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct ExtendedLimit {
-        basic: BasicLimit,
-        io: IoCounters,
-        process_memory_limit: usize,
-        job_memory_limit: usize,
-        peak_process_memory_used: usize,
-        peak_job_memory_used: usize,
-    }
-
-    unsafe extern "system" {
-        fn CreateJobObjectW(attrs: *mut c_void, name: *const u16) -> isize;
-        fn SetInformationJobObject(job: isize, class: u32, info: *const c_void, len: u32) -> i32;
-        fn AssignProcessToJobObject(job: isize, process: isize) -> i32;
-        fn TerminateJobObject(job: isize, exit_code: u32) -> i32;
-        fn CloseHandle(handle: isize) -> i32;
-    }
-
-    pub(crate) fn przypnij(handle: usize) -> Option<usize> {
-        // SAFETY: wywołania WinAPI z poprawnymi typami i sprawdzanymi uchwytami.
-        unsafe {
-            let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
-            if job == 0 {
-                return None;
-            }
-            let mut info = ExtendedLimit::default();
-            info.basic.limit_flags = super::_JOB_KILL_ON_JOB_CLOSE;
-            let ok = SetInformationJobObject(
-                job,
-                super::_JOB_EXTENDED_LIMIT_INFORMATION as u32,
-                &info as *const ExtendedLimit as *const c_void,
-                std::mem::size_of::<ExtendedLimit>() as u32,
-            );
-            if ok == 0 || AssignProcessToJobObject(job, handle as isize) == 0 {
-                CloseHandle(job);
-                return None;
-            }
-            Some(job as usize)
-        }
-    }
-
-    pub(crate) fn zamknij(job: usize) {
-        // SAFETY: zamykamy uchwyt zadania utworzony przez `przypnij`.
-        unsafe {
-            CloseHandle(job as isize);
-        }
-    }
-
-    pub(crate) fn zabij(job: usize) {
-        // SAFETY: kończymy procesy przypięte do zadania utworzonego przez `przypnij`.
-        unsafe {
-            TerminateJobObject(job as isize, 1);
-        }
-    }
-}
-
-/// Przypina proces do zadania Windows (na innych systemach nic nie robi).
-pub(crate) fn przypnij_drzewo_handle(handle: usize) -> Option<usize> {
-    #[cfg(windows)]
-    {
-        winjob::przypnij(handle)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = handle;
-        None
-    }
-}
-
-/// Zamyka uchwyt zadania Windows.
-pub(crate) fn zamknij_zadanie(handle: usize) {
-    #[cfg(windows)]
-    {
-        winjob::zamknij(handle);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = handle;
-    }
-}
-
-/// Zabija całe drzewo procesu Windows.
-pub(crate) fn zabij_zadanie(handle: usize) {
-    #[cfg(windows)]
-    {
-        winjob::zabij(handle);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = handle;
-    }
-}
-
 /// `zapisz_eksport(katalog, czesc, pid)` (znacznik trwającego eksportu).
 pub fn zapisz_eksport(katalog: &Path, czesc: &Path, pid: Option<i64>) -> Result<(), Blad> {
     let pid = pid.unwrap_or_else(|| std::process::id() as i64);
@@ -9486,16 +8286,6 @@ mod testy {
     }
 
     #[test]
-    fn test_sciezka_z_dane() {
-        assert_eq!(sciezka_z_dane(&Dane::Str("/a".to_owned())), Some(PathBuf::from("/a")));
-        assert_eq!(
-            sciezka_z_dane(&Dane::Path(PathBuf::from("/b"))),
-            Some(PathBuf::from("/b"))
-        );
-        assert_eq!(sciezka_z_dane(&Dane::Null), None);
-    }
-
-    #[test]
     fn test_tekst_opcji() {
         assert_eq!(tekst_opcji(None), "None");
         assert_eq!(tekst_opcji(Some(&Dane::Str("x".to_owned()))), "x");
@@ -9575,14 +8365,6 @@ mod testy {
     fn test_czas_lokalny() {
         let (r, _, _, _, _, _) = czas_lokalny(1_700_000_000.0);
         assert!((2023..=2024).contains(&r));
-    }
-
-    #[test]
-    fn test_data_iso() {
-        let s = data_iso(1_700_000_000.0);
-        assert_eq!(s.len(), 10);
-        assert_eq!(&s[4..5], "-");
-        assert_eq!(&s[7..8], "-");
     }
 
     #[test]
@@ -9692,11 +8474,6 @@ mod testy {
     }
 
     #[test]
-    fn test_media_kind_dane() {
-        assert_eq!(media_kind_dane(Path::new("a.mp4")), Some("video"));
-    }
-
-    #[test]
     fn test_lista_id() {
         assert!(_lista_id(&d(r#"[{"id":"a"},{"id":"b"}]"#)));
         assert!(!_lista_id(&d(r#"[{"id":"a"},{"id":"a"}]"#)));
@@ -9722,42 +8499,6 @@ mod testy {
         assert!(przed.get("clips").is_some());
         assert!(po.get("clips").is_some());
         assert!(przed.get("rev").is_none());
-    }
-
-    #[test]
-    fn test_scal() {
-        let cur = d(r#"{"a":1,"b":2}"#);
-        let cel = d(r#"{"a":3}"#);
-        let wzor = d(r#"{"a":1,"b":2}"#);
-        let w = _scal(&cur, &cel, &wzor);
-        assert_eq!(w.get("a").map(Dane::tekst).unwrap(), "3");
-        assert!(w.get("b").is_none());
-    }
-
-    #[test]
-    fn test_zastosuj_klucz() {
-        let mut dane = d(r#"{"a":1}"#);
-        let f = d(r#"{"v":2}"#);
-        _zastosuj_klucz(&mut dane, "a", &f, None);
-        assert_eq!(dane.get("a").map(Dane::tekst).unwrap(), "2");
-        let mut dane = d(r#"{"a":1}"#);
-        let f = d(r#"{"brak":true}"#);
-        _zastosuj_klucz(&mut dane, "a", &f, None);
-        assert!(dane.get("a").is_none());
-    }
-
-    #[test]
-    fn test_zmiana_zastosuj() {
-        let proj = d(r#"{"clips":[{"id":"a","x":1}]}"#);
-        let frag = d(r#"{"clips":{"el":{"a":{"id":"a","x":2}},"ids":["a"]}}"#);
-        let out = zmiana_zastosuj(&proj, &frag, None);
-        assert_eq!(
-            out.get("clips").and_then(Dane::as_lista).unwrap()[0]
-                .get("x")
-                .map(Dane::tekst)
-                .unwrap(),
-            "2"
-        );
     }
 
     #[test]
@@ -9789,29 +8530,6 @@ mod testy {
     }
 
     #[test]
-    fn test_zmiana_na_liste() {
-        let z = d(r#"{"id":"z1","op":"tnij","powod":"p","kto":"k","kiedy":1,"przed":{},"po":{},"status":"czeka"}"#);
-        let out = zmiana_na_liste(&z);
-        assert_eq!(out.get("id").map(Dane::tekst).unwrap(), "z1");
-        assert!(out.get("przed").is_none());
-    }
-
-    #[test]
-    fn test_zmiana_stany() {
-        let t = Temp::nowa("stany");
-        let video = t.p().join("film.mp4");
-        fs::write(&video, "x").unwrap();
-        let p0 = d(r#"{"clips":[]}"#);
-        let p1 = d(r#"{"clips":[{"id":"c1","kind":"video","src":"a.mp4","in":0,"out":2}]}"#);
-        let z = zmiana_dodaj(&video, &p0, &p1, "dodaj", "powod", "kto", "", &mut || Ok(()))
-            .unwrap()
-            .unwrap();
-        let id = z.get("id").unwrap().tekst();
-        let st = zmiana_stany(&video, &id).unwrap();
-        assert_eq!(st.get("id").map(|x| x.tekst()).unwrap(), id);
-    }
-
-    #[test]
     fn test_zmiany_zapisz() {
         let t = Temp::nowa("zapisz");
         let video = t.p().join("film.mp4");
@@ -9835,55 +8553,6 @@ mod testy {
     }
 
     #[test]
-    fn test_recenzja_regula() {
-        let z = d(r#"{"op":"dodaj","powod":"powod"}"#);
-        let s = recenzja_regula(&z, "odrzuc", "nota");
-        assert_eq!(s, "Odrzucone w edytorze HQ: dodaj „powod”: nota");
-        let s = recenzja_regula(&z, "popraw", "nota");
-        assert!(s.starts_with("Do poprawy"));
-    }
-
-    #[test]
-    fn test_rdzen_reguly() {
-        assert_eq!(_rdzen_reguly("Kot, Pies!"), "kot pies");
-    }
-
-    #[test]
-    fn test_regula_filmu() {
-        let t = Temp::nowa("regula");
-        let video = t.p().join("film.mp4");
-        assert_eq!(regula_filmu(&video, "Nie rób tego").unwrap(), 1);
-        assert_eq!(regula_filmu(&video, "nie rób tego").unwrap(), 2);
-        let tekst = fs::read_to_string(t.p().join(RECENZJA_REGULY)).unwrap();
-        assert!(tekst.contains("(×2)"));
-    }
-
-    #[test]
-    fn test_recenzja_decyzja_core() {
-        let t = Temp::nowa("decyzja");
-        let video = t.p().join("film.mp4");
-        fs::write(&video, "x").unwrap();
-        let p0 = d(r#"{"clips":[]}"#);
-        let p1 = d(r#"{"clips":[{"id":"c1","kind":"video","src":"a.mp4","in":0,"out":2}]}"#);
-        let z = zmiana_dodaj(&video, &p0, &p1, "dodaj", "powod", "kto", "", &mut || Ok(()))
-            .unwrap()
-            .unwrap();
-        let id = z.get("id").unwrap().tekst();
-        let w = recenzja_decyzja_core(&video, &id, "zostaw", "", &mut || Ok(())).unwrap();
-        assert_eq!(
-            w.wynik.get("zmiana").unwrap().get("status").map(Dane::tekst).unwrap(),
-            "zostawiona"
-        );
-        assert!(recenzja_decyzja_core(&video, "brak", "zostaw", "", &mut || Ok(())).is_err());
-    }
-
-    #[test]
-    fn test_plik_roboczy() {
-        assert!(plik_roboczy(Path::new("qa-test.mp4")));
-        assert!(!plik_roboczy(Path::new("film.mp4")));
-    }
-
-    #[test]
     fn test_zakres_strony() {
         let proj = d(r#"{"zKodu":{"strona":{"plik":"/a/index.html"},"ujecia":{"/s/o.mp4":2.0}}}"#);
         let c = d(r#"{"kind":"video","src":"/s/o.mp4","in":0.5,"out":1.25}"#);
@@ -9892,12 +8561,6 @@ mod testy {
             zakres_strony(&proj, &d(r#"{"kind":"video","src":"/x.mp4","in":0,"out":1}"#)),
             None
         );
-    }
-
-    #[test]
-    fn test_num_wartosc() {
-        assert_eq!(_num(Some(&Dane::Int(5)), 0.0, 10.0, 1.0), 5.0);
-        assert_eq!(_num(None, 0.0, 10.0, 1.0), 1.0);
     }
 
     #[test]
@@ -10459,12 +9122,6 @@ mod testy {
     }
 
     #[test]
-    fn test_kolor_style_dane() {
-        let s = kolor_style_dane();
-        assert_eq!(s.jako_dict().unwrap().len(), 7);
-    }
-
-    #[test]
     fn test_kolor_norm() {
         let out = kolor_norm(Some(&d(r#"{"brightness":50,"look":"kinowy"}"#))).unwrap();
         assert_eq!(out.get("brightness").map(Dane::tekst).unwrap(), "50");
@@ -10614,25 +9271,6 @@ mod testy {
     }
 
     #[test]
-    fn test_kolor_cube_probka() {
-        let f = kolor_cube_probka(
-            2,
-            vec![
-                (0.0, 0.0, 0.0),
-                (1.0, 0.0, 0.0),
-                (0.0, 1.0, 0.0),
-                (1.0, 1.0, 0.0),
-                (0.0, 0.0, 1.0),
-                (1.0, 0.0, 1.0),
-                (0.0, 1.0, 1.0),
-                (1.0, 1.0, 1.0),
-            ],
-        );
-        assert_eq!(f.f(0.0, 0.0, 0.0), (0.0, 0.0, 0.0));
-        assert_eq!(f.f(1.0, 1.0, 1.0), (1.0, 1.0, 1.0));
-    }
-
-    #[test]
     fn test_kolor_punkt() {
         let t = Temp::nowa("punkt");
         let ctx = ctx_temp(&t);
@@ -10756,21 +9394,6 @@ mod testy {
         let ctx = ctx_temp(&t);
         let s = kolor_scopes_vf(None, "", &ctx).unwrap();
         assert!(s.contains("xstack"));
-    }
-
-    #[test]
-    fn test_kolor_pomiar_cmd() {
-        let c = kolor_pomiar_cmd(Path::new("/a.mp4"), 1.0, 2.0, "ffmpeg", "");
-        assert_eq!(c[0], "ffmpeg");
-        assert!(c.iter().any(|x| x.contains("signalstats")));
-    }
-
-    #[test]
-    fn test_kolor_z_pomiaru() {
-        let log = "lavfi.signalstats.YAVG=100\nlavfi.signalstats.YLOW=20\nlavfi.signalstats.YHIGH=200\nlavfi.signalstats.SATAVG=20\n";
-        let out = kolor_z_pomiaru(log).unwrap();
-        assert!(out.get("color").is_some());
-        assert!(kolor_z_pomiaru("").is_none());
     }
 
     #[test]
@@ -11148,21 +9771,6 @@ mod testy {
     }
 
     #[test]
-    fn test_przypnij_drzewo_handle() {
-        assert_eq!(przypnij_drzewo_handle(0), None);
-    }
-
-    #[test]
-    fn test_zamknij_zadanie() {
-        zamknij_zadanie(0);
-    }
-
-    #[test]
-    fn test_zabij_zadanie() {
-        zabij_zadanie(0);
-    }
-
-    #[test]
     fn test_zapisz_eksport() {
         let t = Temp::nowa("eksport");
         let czesc = t.p().join(".film.part.mp4");
@@ -11504,99 +10112,6 @@ mod testy {
     }
 
     #[test]
-    fn test_nazywo_etap() {
-        assert_eq!(nazywo_etap("edl.json"), Some("ciecie"));
-        assert_eq!(nazywo_etap("x.auto.srt"), Some("ciecie"));
-        assert_eq!(nazywo_etap("pion-dzwiek.mp4"), Some("glosnosc"));
-        assert_eq!(nazywo_etap("x.mp4"), None);
-    }
-
-    #[test]
-    fn test_nazywo_katalog() {
-        let t = Temp::nowa("nazywokat");
-        let root = t.p().join("root");
-        let ws = root.join("t_abc");
-        fs::create_dir_all(&ws).unwrap();
-        let root = resolve_sciezki(&root);
-        assert_eq!(
-            nazywo_katalog(&ws, std::slice::from_ref(&root)),
-            Some(resolve_sciezki(&ws))
-        );
-        let obcy = t.p().join("obcy");
-        fs::create_dir_all(&obcy).unwrap();
-        assert_eq!(nazywo_katalog(&obcy, std::slice::from_ref(&root)), None);
-        assert_eq!(nazywo_katalog(&root.join("brak"), &[root]), None);
-    }
-
-    #[test]
-    fn test_nazywo_wpisy() {
-        let t = Temp::nowa("wpisy");
-        fs::write(t.p().join("a.mp4"), "x").unwrap();
-        fs::write(t.p().join(".ukryty"), "x").unwrap();
-        let w = _nazywo_wpisy(t.p());
-        assert_eq!(w.len(), 1);
-        assert_eq!(w[0].nazwa, "a.mp4");
-    }
-
-    #[test]
-    fn test_nazywo_film() {
-        let t = Temp::nowa("filmn");
-        let out = t.p().join("out");
-        let film = out.join("wideo").join("rolka");
-        fs::create_dir_all(&film).unwrap();
-        fs::write(film.join("a.mp4"), "x").unwrap();
-        let (kat, wpisy) = _nazywo_film(&out);
-        assert_eq!(kat, Some(film));
-        assert!(wpisy.iter().any(|w| w.nazwa == "a.mp4"));
-    }
-
-    #[test]
-    fn test_nazywo_plan() {
-        let edl = d(r#"{"wynik":{"ciec":6,"wyciete_s":1.5,"przed_s":10.0,"po_s":8.5}}"#);
-        let plan = _nazywo_plan(&edl);
-        assert_eq!(plan.get("ciec").map(Dane::tekst).unwrap(), "6");
-        assert_eq!(plan.get("wyciete_s").map(Dane::tekst).unwrap(), "1.5");
-    }
-
-    #[test]
-    fn test_nazywo_pusty() {
-        let p = nazywo_pusty();
-        assert!(p.get("katalog").is_some());
-        assert_eq!(p.get("wideo").and_then(Dane::as_lista).unwrap().len(), 0);
-    }
-
-    #[test]
-    fn test_nazywo_podpis() {
-        let w = vec![
-            WpisNazywo {
-                nazwa: "b".to_owned(),
-                sciezka: PathBuf::new(),
-                katalog: false,
-                mtime_ns: 2,
-                rozmiar: 1,
-            },
-            WpisNazywo {
-                nazwa: "a".to_owned(),
-                sciezka: PathBuf::new(),
-                katalog: false,
-                mtime_ns: 1,
-                rozmiar: 1,
-            },
-        ];
-        let p = nazywo_podpis(&w);
-        assert_eq!(p[0].0, "a");
-    }
-
-    #[test]
-    fn test_nazywo_na_zywo() {
-        let baza = d(r#"{"wideo":[{"nazwa":"a.mp4","mtime":100.0},{"nazwa":"b.mp4","mtime":90.0}]}"#);
-        let out = nazywo_na_zywo(&baza, 105.0);
-        let w = out.get("wideo").and_then(Dane::as_lista).unwrap();
-        assert_eq!(w[0].get("gotowy").map(Dane::tekst).unwrap(), "True");
-        assert_eq!(out.get("film").unwrap().get("nazwa").map(Dane::tekst).unwrap(), "b.mp4");
-    }
-
-    #[test]
     fn test_koszt_podzialu() {
         assert_eq!(koszt_podzialu("Ala.", None), 0.0);
         assert!(koszt_podzialu("Ala", None) > 0.0);
@@ -11608,25 +10123,5 @@ mod testy {
         let kp = vec![0.0, 1.0, 0.0];
         assert_eq!(podzial_linii(&p, &kp, 0, 2, 3, 2), Some((1, 1.0)));
         assert_eq!(podzial_linii(&p, &kp, 0, 2, 3, 1), None);
-    }
-
-    #[test]
-    fn test_nazywo_rdzen_zbuduj_i_stan() {
-        let t = Temp::nowa("rdzen");
-        let ws = t.p().join("t_abc");
-        let film = ws.join("out").join("wideo").join("rolka");
-        fs::create_dir_all(&film).unwrap();
-        let edl = d(r#"{"wynik":{"ciec":6,"wyciete_s":1.0,"przed_s":2.0,"po_s":1.0}}"#);
-        fs::write(film.join("edl.json"), json_dumps(&edl, None, false)).unwrap();
-        fs::write(film.join("a.mp4"), "x").unwrap();
-        let mut r = NaZywoRdzen::nowy();
-        let katalog = resolve_sciezki(&film);
-        let wpisy = _nazywo_wpisy(&katalog);
-        let baza = r.zbuduj(&katalog, &wpisy);
-        assert!(baza.get("plan").is_some());
-        let stan = r.stan(&ws, czas_teraz(), |k, w| NaZywoRdzen::nowy().zbuduj(k, w));
-        assert!(stan.get("katalog").is_some());
-        assert!(stan.get("etapy").and_then(Dane::as_lista).is_some());
-        assert!(r.wczytaj_edl(&film.join("edl.json"), (1, 1)).is_some());
     }
 }

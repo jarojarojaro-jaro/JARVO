@@ -30,7 +30,6 @@ static SCHEMAT_SPRAWDZ: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("schematy/rytm-sprawdz.json")).expect("schemat rytm-sprawdz.json")
 });
 pub(crate) const SR: i64 = 8000;
-pub(crate) const HOP: i64 = 80;
 pub(crate) const ENV_SR: f64 = 100.0;
 pub(crate) const TOL: f64 = 0.035;
 pub(crate) const NAJ_ODSTEP: i64 = 16;
@@ -105,7 +104,13 @@ fn najblizszy(czasy: &[f64], t: f64) -> Option<f64> {
 
 // ---------------------------------------------------------------- obwiednia, uderzenia, tempo
 
-pub(crate) fn envelope(path: &Path, start: f64, end: Option<f64>, af: Option<&str>, sr: i64) -> Result<Vec<f64>, BladSkryptu> {
+pub(crate) fn envelope(
+    path: &Path,
+    start: f64,
+    end: Option<f64>,
+    af: Option<&str>,
+    sr: i64,
+) -> Result<Vec<f64>, BladSkryptu> {
     let mut cmd: Vec<String> = vec![
         "ffmpeg".to_owned(),
         "-nostdin".to_owned(),
@@ -446,7 +451,12 @@ fn gora(x: &[f64]) -> f64 {
     s[idx.min(s.len() - 1)]
 }
 
-pub(crate) fn uderzenia_pasm(path: &Path, env: &[f64], start: f64, end: Option<f64>) -> Result<Vec<Uderzenie>, BladSkryptu> {
+pub(crate) fn uderzenia_pasm(
+    path: &Path,
+    env: &[f64],
+    start: f64,
+    end: Option<f64>,
+) -> Result<Vec<Uderzenie>, BladSkryptu> {
     let caly = {
         let g = gora(env);
         if g == 0.0 { 1.0 } else { g }

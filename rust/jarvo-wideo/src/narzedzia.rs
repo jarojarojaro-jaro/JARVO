@@ -174,7 +174,8 @@ pub(crate) const EARSHOT_PY: &[&str] = &[
     "soxr==1.2.0",
 ];
 pub(crate) const MG_SAMPLE: &str = "/lib/audio/samples/";
-pub(crate) static MG_DODANE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/lib/audio/samples/").expect("regex MG_DODANE"));
+pub(crate) static MG_DODANE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"/lib/audio/samples/").expect("regex MG_DODANE"));
 
 pub(crate) static HUASHU: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "huashu-art-motion"));
 pub(crate) const HUASHU_REPO: &str = "https://github.com/alchaincyf/huashu-art-motion.git";
@@ -237,11 +238,6 @@ pub(crate) const JARVO_JS_PLIKI: &[&str] = &[
 pub(crate) const PY_BASE: &[&str] = &["numpy", "pillow"];
 pub(crate) static PY_HTML: LazyLock<Vec<String>> =
     LazyLock::new(|| vec![format!("playwright=={PW_VERSION}"), "imageio".to_owned()]);
-pub(crate) const PY_MODULES: &[(&str, &str)] = &[
-    ("pillow", "PIL"),
-    ("kokoro-onnx", "kokoro_onnx"),
-    ("faster-whisper", "faster_whisper"),
-];
 pub(crate) const NO_DOWNLOAD: &[(&str, &str)] = &[
     ("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1"),
     ("PUPPETEER_SKIP_DOWNLOAD", "1"),
@@ -814,7 +810,12 @@ pub(crate) fn node_dostepny() -> bool {
     p == "node" || Path::new(&p).is_file()
 }
 
-pub(crate) fn wymagaj_playwright(_skrypt: &str, _flaga: &str, komunikat: &str, dopisek: &str) -> Result<(), BladSkryptu> {
+pub(crate) fn wymagaj_playwright(
+    _skrypt: &str,
+    _flaga: &str,
+    komunikat: &str,
+    dopisek: &str,
+) -> Result<(), BladSkryptu> {
     // Chrome sprawdza dopiero start przeglądarki (`wymagaj_przegladarki`).
     if !node_dostepny() || node_z_playwrightem().is_none() {
         return Err(BladSkryptu::SystemExit(format!(

@@ -89,16 +89,6 @@ pub(crate) fn kontekst_edytora() -> Kontekst {
     Kontekst::nowy(katalog.join(".."))
 }
 
-/// Wartość `tools()["ffmpeg"]` (albo `"ffmpeg"`).
-pub(crate) fn ffmpeg() -> String {
-    program("ffmpeg")
-}
-
-/// Wartość `tools()["ffprobe"]` (albo `"ffprobe"`).
-pub(crate) fn ffprobe() -> String {
-    program("ffprobe")
-}
-
 /// Katalog skryptów profilu `jarvo-wideo` (jak `Path(__file__).resolve().parent` w Pythonie).
 pub(crate) fn here() -> PathBuf {
     crate::narzedzia::katalog_skryptow_wideo()
@@ -125,15 +115,6 @@ fn z_profilu_dla(hermes_home: Option<OsString>, wzgledna: &[&str]) -> PathBuf {
         return pierwszy;
     }
     pliki.find(|p| p.is_file()).unwrap_or(pierwszy)
-}
-
-/// Kroje OFL z polskimi znakami (kopia `hq/web/fonts/kroje` albo `kroje` obok skryptów).
-pub(crate) fn kroje_dir() -> Option<PathBuf> {
-    let h = here();
-    let r = h.ancestors().nth(3).map(Path::to_path_buf).unwrap_or_else(|| h.clone());
-    [h.join("kroje"), r.join("hq").join("web").join("fonts").join("kroje")]
-        .into_iter()
-        .find(|p| p.join("kroje.css").exists())
 }
 
 /// Krój z polskimi znakami do podpisów (bez PIL: pierwszy istniejący plik TTF/OTF z `wideo_lib::pliki_krojow`).

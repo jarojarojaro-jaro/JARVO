@@ -83,7 +83,8 @@ pub(crate) const WTRACENIA: [&str; 25] = [
     "generalnie",
 ];
 /// Nazwy formatów Final Cut: raster.
-pub(crate) const FCP_RASTRY: [(i64, i64, &str); 3] = [(1920, 1080, "1080p"), (1280, 720, "720p"), (3840, 2160, "3840x2160p")];
+pub(crate) const FCP_RASTRY: [(i64, i64, &str); 3] =
+    [(1920, 1080, "1080p"), (1280, 720, "720p"), (3840, 2160, "3840x2160p")];
 /// Nazwy formatów Final Cut: tempo (licznik, mianownik, nazwa).
 pub(crate) const FCP_TEMPA: [(i64, i64, &str); 8] = [
     (24000, 1001, "2398"),
@@ -95,8 +96,6 @@ pub(crate) const FCP_TEMPA: [(i64, i64, &str); 8] = [
     (60000, 1001, "5994"),
     (60, 1, "60"),
 ];
-/// Znaki sterujące spoza XML 1.0 (tabulator i końce linii zostają).
-pub(crate) const NIE_XML: &str = r"[\x00-\x08\x0b\x0c\x0e-\x1f]";
 /// Tempa NTSC jako ułamki.
 pub(crate) const NTSC: [(i64, i64); 3] = [(24000, 1001), (30000, 1001), (60000, 1001)];
 
@@ -127,6 +126,7 @@ pub(crate) fn jest_slownikiem(v: &Value) -> bool {
 }
 
 /// Krotka Pythona jako wartość rdzenia.
+#[cfg(test)]
 pub(crate) fn wartosc_krotki(lista: Vec<Value>) -> Value {
     let mut m = Map::new();
     m.insert(ZNACZNIK_KROTKI.to_owned(), Value::Array(lista));
@@ -636,6 +636,7 @@ impl Ulamek {
     }
 
     /// Ułamek z napisów licznika i mianownika (dowolna precyzja, jak Python `int`).
+    #[cfg(test)]
     pub(crate) fn z_napisow(l: &str, m: &str) -> Result<Self, Blad> {
         let licznik =
             BigInt::z_tekstu(l).ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("zły ułamek: {l}/{m}")))?;
@@ -744,23 +745,12 @@ impl Ulamek {
         Ulamek::nowy_big(self.l.mul(&o.m).add(&o.l.mul(&self.m)), self.m.mul(&o.m))
     }
 
-    pub(crate) fn odejmij(&self, o: &Self) -> Self {
-        Ulamek::nowy_big(self.l.mul(&o.m).sub(&o.l.mul(&self.m)), self.m.mul(&o.m))
-    }
-
     pub(crate) fn mnoz(&self, o: &Self) -> Self {
         Ulamek::nowy_big(self.l.mul(&o.l), self.m.mul(&o.m))
     }
 
     pub(crate) fn dziel(&self, o: &Self) -> Self {
         Ulamek::nowy_big(self.l.mul(&o.m), self.m.mul(&o.l))
-    }
-
-    pub(crate) fn abs(&self) -> Self {
-        Ulamek {
-            l: self.l.abs(),
-            m: self.m.clone(),
-        }
     }
 
     fn sufit(&self) -> BigInt {

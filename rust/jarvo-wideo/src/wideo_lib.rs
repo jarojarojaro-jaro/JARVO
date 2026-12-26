@@ -207,6 +207,7 @@ fn mkdtemp(prefix: &str, katalog: Option<&Path>) -> Result<PathBuf, Blad> {
 pub(crate) const RENDER_MIEJSCA: i64 = 2;
 pub(crate) const RENDER_WOLNA: f64 = 30.0;
 /// Windows: blokujemy bajt daleko za treścią, więc pid w pliku miejsca da się przeczytać.
+#[cfg(windows)]
 pub(crate) const BAJT_BLOKADY: i64 = 1 << 20;
 
 #[cfg(windows)]
@@ -640,8 +641,6 @@ static RE_NIE_ALNUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+"
 /// Wynik uruchomienia ffmpeg/ffprobe (odpowiednik `subprocess.CompletedProcess`).
 #[derive(Debug, Clone)]
 pub(crate) struct Wynik {
-    pub args: Vec<String>,
-    pub returncode: i32,
     pub stdout: String,
     pub stderr: String,
 }
@@ -778,12 +777,7 @@ pub(crate) fn run<S: AsRef<str>>(cmd: &[S], cwd: Option<&Path>, quiet: bool) -> 
             format!("{} zakończył się błędem ({}):\n{}", argv[0], returncode, tail),
         ));
     }
-    Ok(Wynik {
-        args: argv,
-        returncode,
-        stdout,
-        stderr,
-    })
+    Ok(Wynik { stdout, stderr })
 }
 
 /// Obrót wyświetlania w stopniach: macierz obrotu albo stary tag `rotate`.
@@ -929,7 +923,12 @@ pub(crate) fn duration(path: &Path) -> Result<f64, Blad> {
 }
 
 /// `edytor.koder_wideo(crf, preset, limity, wymiar)` z bieżącego otoczenia (karta albo x264).
-pub(crate) fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<edytor::Koder, Blad> {
+pub(crate) fn koder_wideo(
+    crf: i64,
+    preset: &str,
+    limity: bool,
+    wymiar: Option<(i64, i64)>,
+) -> Result<edytor::Koder, Blad> {
     edytor::koder_wideo(crf, preset, limity, wymiar)
 }
 
@@ -1279,23 +1278,6 @@ pub(crate) fn _kroje_systemu(gruby: bool) -> Vec<PathBuf> {
     }
 }
 
-/// Wybór kroju z polskimi znakami. PIL nie ma w Ruście: zwracamy ścieżkę pliku TTF/OTF,
-/// a rysowanie w `kadry.rs` robi biblioteka czcionek po stronie prowadzącego.
-pub(crate) fn czcionka(_rozmiar: i32, gruby: bool) -> Result<PathBuf, Blad> {
-    let mut kandydaci = Vec::new();
-    if gruby {
-        kandydaci.extend(pliki_krojow(true));
-    }
-    kandydaci.extend(pliki_krojow(false));
-    if let Some(p) = kandydaci.into_iter().find(|p| p.exists()) {
-        return Ok(p);
-    }
-    Err(Blad::komunikat(
-        Rodzaj::Nieosiagalne,
-        "Brak kroju z polskimi znakami (PIL/ImageFont niedostępny w Ruście)",
-    ))
-}
-
 pub(crate) fn drawtext_kroj() -> String {
     if system::SYS_PLATFORM.starts_with("linux") && std::env::var_os("JARVO_FONTY_DEJAVU").is_none_or(|v| v.is_empty())
     {
@@ -1343,17 +1325,6 @@ pub(crate) struct Word {
     pub text: String,
     /// Po tym słowie kończy się grupa napisów (`|` i koniec linii w `jarvo skrypt film narracja`).
     pub podzial: bool,
-}
-
-impl Word {
-    pub(crate) fn new(start: f64, end: f64, text: impl Into<String>) -> Self {
-        Word {
-            start,
-            end,
-            text: text.into(),
-            podzial: false,
-        }
-    }
 }
 
 /// Wynik lektora dla jednego tekstu.
@@ -3058,25 +3029,8 @@ pub(crate) fn tylko_dla_wlasciciela(plik: &Path) -> Result<(), Blad> {
 
 // ------------------------------------------------------------------ fakty do filmu (brief Sherlocka: fakty.json)
 
-pub(crate) const _MNOZNIKI: [(&str, f64); 11] = profiles_fakty::MNOZNIKI;
 pub(crate) const LICZBY_STRUKTURALNE: [f64; 4] = [0.0, 1.0, 2.0, 3.0];
 pub(crate) const POLA_BEZ_FAKTOW: [&str; 4] = ["zrodla", "id", "tier", "wiarygodnosc"];
-
-pub(crate) fn _mnoznik(slowo: Option<&str>) -> f64 {
-    let s = slowo.unwrap_or("").trim_end_matches('.');
-    for (klucz, wartosc) in _MNOZNIKI {
-        if s == klucz {
-            return wartosc;
-        }
-    }
-    if s.starts_with("milion") {
-        1e6
-    } else if s.starts_with("miliard") {
-        1e9
-    } else {
-        1.0
-    }
-}
 
 /// Liczby zapisane cyframi: `[(zapis, możliwe wartości)]` (wartości jak zbiór, posortowane i bez powtórek).
 pub(crate) fn liczby_w_tekscie(tekst: &str) -> Vec<(String, Vec<f64>)> {
