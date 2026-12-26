@@ -5,8 +5,8 @@
 //! próbą ACP i statusem logowania Hermesa jest liczone w Ruście.
 
 use crate::aplikacja::{
-    BRAMA_PO_OK_S, HISTORIA_CACHE_S, HISTORIA_WATKI, brama_mloda, czas_teraz, dostawca, pierwsza_sesja,
-    stan_bramy_wstaje, stan_modelu, wlasciciel_sciezka, zdrowie_bramy,
+    BRAMA_PO_OK_S, HISTORIA_WATKI, brama_mloda, czas_teraz, dostawca, pierwsza_sesja, stan_bramy_wstaje, stan_modelu,
+    wlasciciel_sciezka, zdrowie_bramy,
 };
 use crate::cialo;
 use std::collections::{HashMap, HashSet};
@@ -66,7 +66,6 @@ static ID_RUTYNY_RE: LazyLock<Regex> =
 static BEZ_TOKENU_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\d{5,16}:[A-Za-z0-9_-]{30,64}").expect("wzór tokenu w komunikacie"));
 static BRAMA_OK_AT: Mutex<Option<f64>> = Mutex::new(None);
-static HISTORIA_CACHE: Mutex<Option<(f64, bool)>> = Mutex::new(None);
 
 #[derive(Debug, Default)]
 struct NarzedziaStan {
@@ -1432,29 +1431,14 @@ fn historia(home: &Path, pierwsza: &Path) -> bool {
     if pierwsza_sesja(pierwsza).is_some() {
         return true;
     }
-    let teraz = czas_teraz();
-    {
-        let cache = HISTORIA_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        let stan_cache = *cache;
-        if let Some((t, wynik)) = stan_cache
-            && (wynik || teraz - t < HISTORIA_CACHE_S)
-        {
-            return wynik;
-        }
-    }
     if std::env::var("JARVO_HQ_SILNIK").ok().as_deref() == Some("0") {
         return false;
     }
     let Ok(db) = crate::rozmowy::baza(home) else {
         return false;
     };
-    let Ok(n) = db.watki_z_odpowiedzia(db.polaczenie(), teraz - HISTORIA_DNI * 86400.0, HISTORIA_WATKI) else {
-        return false;
-    };
-    let wynik = n >= HISTORIA_WATKI;
-    let mut cache = HISTORIA_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    *cache = Some((teraz, wynik));
-    wynik
+    db.watki_z_odpowiedzia(db.polaczenie(), czas_teraz() - HISTORIA_DNI * 86400.0, HISTORIA_WATKI)
+        .is_ok_and(|n| n >= HISTORIA_WATKI)
 }
 
 fn brama_stan(home: &Path, api_base: &str) -> String {
@@ -1912,6 +1896,57 @@ done
         let wynik = proba.output().unwrap();
         assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
         None
+    }
+
+    /// Próg historii jest liczony z bazy przy każdym pytaniu, a rutyny włączają się raz, tymi samymi poleceniami co
+    /// `jarvo rutyny on`.
+    #[test]
+    fn po_podlaczeniu_modelu_rusza_historia_i_rutyny() {
+        let Some(dom) = w_osobnym_procesie("mozg::testy::po_podlaczeniu_modelu_rusza_historia_i_rutyny", true) else {
+            return;
+        };
+        let home = dom.join("dane");
+        let pierwsza = dom.join("pierwsza-sesja");
+        fs::create_dir_all(home.join("jarvo/state")).unwrap();
+        assert!(!historia(&home, &pierwsza));
+        let db = rusqlite::Connection::open(home.join("jarvo/state/rozmowy.db")).unwrap();
+        for i in 0..HISTORIA_WATKI {
+            db.execute_batch(&format!(
+                "INSERT INTO watki (id, utworzony_at, aktywnosc_at) VALUES ('w{i}', 1, 1);
+                 INSERT INTO przebiegi (id, watek_id, agent, lancuch_id, stan, utworzony_at, idem)
+                 VALUES ('p{i}', 'w{i}', 'jarvo', 'l{i}', 'gotowe', 1, 'i{i}');"
+            ))
+            .unwrap();
+        }
+        assert!(historia(&home, &pierwsza));
+
+        let python = dom.join("hermes/.venv/bin/python");
+        let cron = home.join("profiles/jarvo/cron");
+        for k in [python.parent().unwrap(), &cron, &dom.join("program")] {
+            fs::create_dir_all(k).unwrap();
+        }
+        let slad = dom.join("slad");
+        fs::write(&python, format!("#!/bin/sh\necho \"$*\" >> '{}'\n", slad.display())).unwrap();
+        fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(
+            dom.join("program/current.json"),
+            json!({"hermes": dom.join("hermes")}).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            cron.join("jobs.json"),
+            r#"{"jobs": [{"id": "jarvo-patrol", "enabled": false, "state": "paused"}]}"#,
+        )
+        .unwrap();
+        let wynik = wlacz_po_mozgu().unwrap().unwrap();
+        assert_eq!(wynik["wyniki"], json!({"jarvo-patrol": "ok"}));
+        let polecenia = fs::read_to_string(&slad).unwrap();
+        assert!(
+            polecenia.ends_with("-p jarvo cron resume jarvo-patrol\n"),
+            "{polecenia}"
+        );
+        assert_eq!(polecenia.lines().count(), 1);
+        assert_eq!(wlacz_po_mozgu().unwrap(), None);
     }
 
     #[test]
