@@ -1422,12 +1422,18 @@ impl Katalog {
             }
         }
         for n in nowe {
-            if self.znajdz_uchwyt(&n).is_none() && nazwa_ok(&n) && n != POMIN[0] {
+            if !nazwa_ok(&n) || n == POMIN[0] {
+                continue;
+            }
+            if let Some(p) = self.znajdz_uchwyt(&n) {
+                // Nowy plik może dostać ten sam numer i-węzła po usuniętym.
+                zablokuj(&p).syg = None;
+            } else {
                 let p = Arc::new(Mutex::new(self.nowy_podagent(&n)));
                 self.wstaw_podagenta(n.clone(), Arc::clone(&p));
                 self.wstaw_goracego(n.clone(), p);
-                zm.insert(n);
             }
+            zm.insert(n);
         }
         for n in zm {
             if self.znajdz_uchwyt(&n).is_some() {
@@ -2400,6 +2406,38 @@ mod testy {
             assert_eq!(p.stan.as_deref(), Some("gotowe"), "{rozmiar}");
             assert_eq!(p.konce.len(), 1);
             assert_eq!(p.zuzycie.wyjscie, 7);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn inotify_widzi_podmiane_znanego_pliku_bez_dopisywania() {
+        for przez_rename in [true, false] {
+            let katalog = TempKatalog::nowy("podmiana");
+            let plik = nowy_plik(&katalog, "Raport");
+            let nowy = katalog.sciezka.join("nowy.tmp");
+            fs::write(
+                &nowy,
+                "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\"}}\n",
+            )
+            .unwrap();
+            let mut k = Katalog::z_koncami(katalog.str(), None, true, 0.0);
+            let t = teraz();
+            assert!(k.tik(t));
+            assert!(k.in_.is_some());
+            assert_eq!(k.lista()[0].stan.as_deref(), Some("pracuje"));
+            if przez_rename {
+                fs::rename(nowy, &plik).unwrap();
+            } else {
+                fs::remove_file(&plik).unwrap();
+                fs::hard_link(nowy, &plik).unwrap();
+            }
+            assert!(k.tik(t), "rename: {przez_rename}");
+            assert_eq!(k.lista().len(), 1);
+            assert_eq!(k.lista()[0].stan.as_deref(), Some("gotowe"));
+            assert_eq!(k.wez_konce(t).len(), 1);
+            assert!(!k.tik(t));
+            assert!(k.wez_konce(t).is_empty());
         }
     }
 

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Na Linuksie panel od razu pokazuje wynik pomocnika po zastąpieniu pliku sesji nowym o tej samej nazwie.
+
 - Panel nie pomija początku pracy pomocnika, gdy pierwszy wpis sesji zapisuje się w kilku częściach.
 
 - Po chwilowym błędzie odczytu panel ponownie sprawdza wynik pracy pomocnika, nawet jeśli pomocnik już nic nie dopisze.
