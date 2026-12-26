@@ -80,11 +80,13 @@ function losPytania(b, d, p) {
   const o = b.odpowiedzi.find((y) => y.sprawa === p.sprawa && y.pytanie.pl === pl) || (p.odp ? { odp: p.odp, at: p.at } : null);
   return o ? { los: "odp", odp: o.odp, at: o.at, praca: o.praca } : { los: b.koniec ? "bez_odpowiedzi" : "nieaktualne" };
 }
+// główny brief bez raportu w bazie nie ma pola `pytania`
+const pytaniaZ = (r) => (r && r.pytania) || [];
 // wpis w Historii liczy przy sobie tylko pytania, które dalej czekają: rozstrzygnięte mają wynik w „Brief dnia”
 function czekajacePytania(raporty, b) {
   if (!b) return raporty;
   const czeka = (p) => p.stan === "karta" && !p.odp && !b.odpowiedzi.some((o) => o.sprawa === p.sprawa && o.pytanie.pl === (p.pytanie || {}).pl);
-  const ile = new Map([...b.ekrany, ...b.cisi].flatMap((e) => e.raporty).concat({ id: b.glowny.wpis, pytania: b.glowny.pytania || [] }).map((r) => [r.id, r.pytania.filter(czeka).length]));
+  const ile = new Map([...b.ekrany, ...b.cisi].flatMap((e) => e.raporty).concat({ ...b.glowny, id: (b.glowny || {}).wpis }).map((r) => [r.id, pytaniaZ(r).filter(czeka).length]));
   return raporty.map((r) => (r.stan !== "decyzja" || !ile.has(r.id) ? r : { ...r, decyzje: ile.get(r.id), stan: ile.get(r.id) ? "decyzja" : "info" }));
 }
 // „Zasada właściciela: „2026-12-01 · [hacker] Zapisujemy się…”” bez daty i adresata, jak ją powiedział
@@ -140,8 +142,8 @@ const RaportyBriefu = ({ raporty, otwarty, b, d }) => raporty.length > 0 && html
     <summary><span class="j-brief-rap-n"><b>${r.tytul || tytulRaportu(r)}</b><time datetime=${new Date(r.ts * 1000).toISOString()}>${kiedyDokladnie(r.ts)}</time></span>
       ${r.sedno && html`<span class="j-brief-rap-s">${r.sedno}</span>`}
       <span class="j-brief-rap-c"><span>${T("brief.czytaj")}</span><span>${T("rap.zwin")}</span><${Ikona} n="down" r=${14}/></span></summary>
-    <div class="j-brief-rap-t"><${Calosc} tekst=${r.tekst} bezSedna=${!!r.sedno}/><${Notatki} pytania=${r.pytania}/></div></details>
-    <${Rozstrzygniete} profil=${r.profil} lista=${r.pytania.map((p) => ({ p, x: losPytania(b, d, p) })).filter(({ p, x }) => !["otwarte", "notatka"].includes(x.los) && !(p.stan === "karta" && b.ekrany.some((e) => e.karty.some((m) => m.id === p.sprawa))))}/></div>`)}</section>`;
+    <div class="j-brief-rap-t"><${Calosc} tekst=${r.tekst} bezSedna=${!!r.sedno}/><${Notatki} pytania=${pytaniaZ(r)}/></div></details>
+    <${Rozstrzygniete} profil=${r.profil} lista=${pytaniaZ(r).map((p) => ({ p, x: losPytania(b, d, p) })).filter(({ p, x }) => !["otwarte", "notatka"].includes(x.los) && !(p.stan === "karta" && b.ekrany.some((e) => e.karty.some((m) => m.id === p.sprawa))))}/></div>`)}</section>`;
 
 // praca, o której coś wiadomo: skończona zawsze, a trwająca tylko z ostatniej doby (stara bez końca nie kręci się w archiwum)
 const znanaPraca = (p) => !!p && (p.stan === "gotowe" || p.stan === "blad" || Date.now() / 1000 - (p.od || 0) < 86400);
@@ -158,7 +160,8 @@ function KartaZBriefu({ x, b, d }) {
       ${p.odp ? html`<p class=${cx("j-akt-odp", p.odp === "tak" && "is-tak")}><${Ikona} n=${p.odp === "tak" ? "check" : p.odp === "nie" ? "x" : "pen"} r=${16}/><b>${slowoAkt(p.pytania[0], p.odp)}</b>${p.at && html`<small>${kiedyDokladnie(p.at)}</small>`}</p>`
         : html`<p class="j-akt-odp"><small>${T("brief.bez_odpowiedzi")}</small></p>`}
       ${znanaPraca(p.praca) && html`<${PracaAkt} praca=${p.praca} profil=${m.profil}/>`}</div>`)}</div>`}
-    ${(m.link || czeka) && html`<footer>${m.link && html`<${LinkAkt} link=${m.link} rodzaj="zwykly"/>`}
+    ${ObrazekAkt({ link: m.link })}
+    ${((m.link && !obrazekAkt(m.link)) || czeka) && html`<footer>${m.link && !obrazekAkt(m.link) && html`<${LinkAkt} link=${m.link} rodzaj="zwykly"/>`}
       ${czeka && html`<a class="j-btn j-btn-cichy" href=${Trasa.zbuduj({ widok: "aktualizacje" })}>${T("brief.odpowiedz")}</a>`}</footer>`}
   </article>`;
 }
@@ -185,13 +188,13 @@ function GlownyBrief({ b, d, ekran, pytanie }) {
   const g = b.glowny, jarvo = useSklep((s) => s.agenci.jarvo), dzis = b.dzien === kluczDnia(Date.now() / 1000);
   const pytania = pytaniaBriefu(b, d), odp = pytania.filter((p) => p.odp), czekaja = pytania.filter((p) => !p.odp && p.czeka);
   const plan = b.koniec ? [] : [...(g ? g.plan.map(jezykAkt) : []), ...odp.map(potemBriefu).filter(Boolean)].filter((t, i, l) => l.indexOf(t) === i).slice(0, 5);
-  const zRaportu = ((g && g.pytania) || []).map((p) => ({ p, x: losPytania(b, d, p) })), otwarte = zRaportu.filter(({ x }, i) => x.los === "otwarte" && zRaportu.findIndex((y) => y.x.k === x.k && y.x.nry && y.x.nry[0] === x.nry[0]) === i);
+  const zRaportu = pytaniaZ(g).map((p) => ({ p, x: losPytania(b, d, p) })), otwarte = zRaportu.filter(({ x }, i) => x.los === "otwarte" && zRaportu.findIndex((y) => y.x.k === x.k && y.x.nry && y.x.nry[0] === x.nry[0]) === i);
   const pilne = czekaja.map((p) => p.pytania[0]).filter((p) => p.termin).sort((x, y) => x.termin - y.termin)[0];
   return html`<div class="j-brief-gl">
     <header class="j-brief-kto"><${Awatar} agent=${jarvo || { name: "jarvo" }} r=${48}/><div><h2 tabIndex="-1">${T("brief.glowny")}</h2><p>Jarvo${g ? `, ${kiedyDokladnie(g.ts)}` : ""}</p></div></header>
     <div class="j-brief-tekst">${g ? g.zdania.map((z, i) => html`<p key=${i}>${jezykAkt(z)}</p>`) : html`<p>${T(dzis ? "brief.bez_glownego" : "brief.bez_glownego_dnia")}</p>`}
       ${pilne && html`<p>${T("brief.pilne", { co: jezykAkt(pilne), kiedy: terminAkt(pilne.termin) })}</p>`}</div>
-    ${g && g.tekst && html`<section class="j-brief-cale"><h3>${T("brief.caly")}<${Oryginal} tekst=${g.tekst}/></h3><${Calosc} tekst=${g.tekst}/><${Notatki} pytania=${g.pytania}/></section>`}
+    ${g && g.tekst && html`<section class="j-brief-cale"><h3>${T("brief.caly")}<${Oryginal} tekst=${g.tekst}/></h3><${Calosc} tekst=${g.tekst}/><${Notatki} pytania=${pytaniaZ(g)}/></section>`}
     ${pytanie && otwarte.length > 0 && html`<section class="j-brief-czeka"><h3>${T("brief.czeka")}</h3>${otwarte.map(({ p, x }) => html`<div key=${kluczAkt(x.k, x.nry)}>${pytanie(x.k, x.nry)}
       ${x.k.zdania.slice(0, 1).map((z) => html`<p key=${z.pl} class="j-akt-z">${jezykAkt(z)}</p>`)}</div>`)}</section>`}
     <${Rozstrzygniete} profil="jarvo" lista=${zRaportu.filter(({ x }) => x.los !== "otwarte" && x.los !== "notatka")}/>
@@ -208,7 +211,7 @@ function GlownyBrief({ b, d, ekran, pytanie }) {
 // Strona dnia w Historii zaczyna się od briefu: cały do przeczytania, najpierw główny, potem agent po agencie. Dzień sprzed
 // zapisywania briefów ma same raporty, więc nie ma czego przejść jako ekrany.
 function BriefDnia({ b }) {
-  const d = ListaAkt.dane, z = { ...b, koniec: b.koniec || 1 }, ekrany = ekranyBriefu(z, null).slice(0, -1);
+  const d = useListaAkt(), z = { ...b, koniec: b.koniec || 1 }, ekrany = ekranyBriefu(z, null).slice(0, -1);
   return html`<section class="j-brief-dzien" aria-labelledby="brief-dnia-tytul">
     <header><div><h2 id="brief-dnia-tytul">${T("brief.dnia")}</h2>
       <p class=${cx("j-brief-stan", (b.koniec || b.archiwum) && "is-byl")}>${b.archiwum ? T("brief.z_archiwum") : b.koniec ? html`<${Ikona} n="check" r=${14}/>${T("brief.przejrzany", { kiedy: kiedyDokladnie(b.koniec) })}` : T("brief.nieprzejrzany")}</p></div>

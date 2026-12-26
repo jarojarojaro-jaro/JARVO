@@ -2773,7 +2773,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* Historia Aktualizacji (64-raporty.js), najpierw telefon: nagłówek z datą i ‹ ›, pod nim kalendarz pod przyciskiem
    z datą i filtr agentów w jednym rzędzie przewijanym w bok, potem wpisy jako zwinięte streszczenia: pasek w kolorze
    rutyny (--j-rap-kolor z --j-barwa-N), nazwa, godzina, sedno 17 px, punkty „etykieta: wartość”; „Całość” rozwija treść
-   w miejscu. Szeroko (≥ 1024 px): lista po lewej, pełna treść wybranego po prawej. Kontrast ≥ 4,5:1 (docs/HQ.md).
+   w miejscu. Szeroko (≥ 1360 px okna): lista po lewej, pełna treść wybranego po prawej. Kontrast ≥ 4,5:1 (docs/HQ.md).
    Oś floty (65-os-floty.js) bierze stąd nawigację dnia, układ z bokiem i kalendarz. */
 .j-rap { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
 .j-rap-tresc { flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; container-type: size; }

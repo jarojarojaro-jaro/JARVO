@@ -13,10 +13,10 @@ const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
   "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "18-kroki-modelu.js", "33-komendy.js", "33-stopka.js", "37-podagenci.js", "37-poznajmy.js", "42-reaktor.js",
   "64-raporty.js", "64-brief.js", "65-os-floty.js", "65-os-teraz.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
-const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
+const PRZED = `const React = { useSyncExternalStore: (_, f) => f() }; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const EFEKTY = [], useEffect = (f) => { EFEKTY.push(f); };
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };
 const nazwaRozmowcy = (r) => (!isPL() && r.nazwa_en) || r.nazwa;\n`;
-const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, losPytania, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
+const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -1366,6 +1366,110 @@ test("Aktualizacje: nazwy i język treści w obu językach, Historia od ostatnie
   M.sklep.ustaw((s) => ({ ...s, rozmowcy: [] }));
   const rodzaje = [{ rodzaj: "op", ostatni: ts("2026-12-26T01:00"), techniczny: true }, { rodzaj: "jarvo-web", ostatni: ts("2026-12-25T09:00") }];
   eq([M.ostatniDzienRaportow(rodzaje, null, "2026-12-24"), M.ostatniDzienRaportow(rodzaje, null, null), M.ostatniDzienRaportow(rodzaje, "op", "2026-12-24")], ["2026-12-24", "2026-12-25", "2026-12-26"]);
+});
+
+// Widoki Aktualizacji bez przeglądarki: `stany` to kolejne useState (pusty zostawia własny stan komponentu), `efekty` ruszają
+// po narysowaniu, a `ustawione` to wszystko, co widok wpisał w stan.
+const widokAkt = (Komponent, wlasciwosci, stany = []) => {
+  const w = { ustawione: [], trasy: [] };
+  let nr = 0;
+  Object.assign(kontekst, { html: (s, ...v) => ({ s: [...s], v }), cx: (...a) => a.filter(Boolean).join(" "),
+    useState: (v) => { const i = nr++; return [i in stany && stany[i] !== undefined ? stany[i] : typeof v === "function" ? v() : v, (x) => w.ustawione.push(x)]; },
+    agentRozmowcy: (r) => r.cel, IKONY_WIDOKOW: {}, fileFromPath: (sciezka) => ({ path: sciezka }), Komunikaty: { pokaz() {} }, akcje: { raportyPrzeczytane() {} } });
+  for (const n of ["Ikona", "Przycisk", "Awatar", "NaglowekWidoku", "Pusto", "Spinner", "KartaPliku", "TrescMd", "Menu"]) kontekst[n] = n;
+  M.EFEKTY.length = 0;
+  const idz = Trasa.idz; Trasa.idz = (cel, o) => { w.trasy.push(o ? [cel, o] : [cel]); };
+  w.koniec = () => { Trasa.idz = idz; };
+  const drzewo = Komponent(wlasciwosci);
+  w.efekty = M.EFEKTY.slice();
+  // komponenty („<”) i właściwości z całego drzewa, z tekstem szablonu tuż przed wartością
+  w.wezly = [];
+  const chodz = (x) => {
+    if (Array.isArray(x)) return x.forEach(chodz);
+    if (!x || !x.s) return;
+    x.s.forEach((t, i) => { const p = /([\w-]+)=$/.exec(t); if (p) w.wezly.push([p[1], x.v[i], t]); else if (/<$/.test(t)) w.wezly.push(["<", x.v[i], t]); else w.wezly.push(["", x.v[i], t]); });
+    x.v.forEach(chodz);
+  };
+  chodz(drzewo);
+  w.jest = (co) => w.wezly.some(([, v]) => v === co);
+  w.klik = (znak = "") => w.wezly.find(([k, , t]) => k === "onClick" && t.includes(znak))[1]();
+  return w;
+};
+const briefAkt = (dzien, x) => ({ dzien, od: 1, krok: null, koniec: null, ekrany: [], glowny: null, cisi: [], brakuje: [], odpowiedzi: [], sami: [], ...x });
+const listaAkt = (x) => ({ wierzch: [], dawno: [], w_toku: [], odlozone: [], zalatwione: [], zlecone: [], nieprzejrzane: [], na_rano: 0, dzis: { wpisy: 0, powtorki: 0 }, brief: null, ...x });
+
+test("Brief: zamknięty starszy brief nie wycisza dzisiejszego, a dzień z archiwum prowadzi na swoją stronę", () => {
+  T.wymus = "pl";
+  const d = listaAkt({ brief: briefAkt("2026-12-26"), nieprzejrzane: ["2026-12-24"] });
+  const otworz = (dzien, b) => widokAkt(M.Lista, { dzienBriefu: dzien }, [d, null, 0, b && { dzien, b }]);
+  M.dniaBrief.lista = null;
+  let w = otworz("2026-12-24", briefAkt("2026-12-24"));
+  w.klik("data-lista"); w.koniec();
+  assert.strictEqual(M.dniaBrief.lista, null, "dzisiejszy dalej czeka");
+  eq(w.trasy, [[{ widok: "aktualizacje" }]]);
+  w = otworz("2026-12-26"); w.klik("data-lista"); w.koniec();
+  assert.strictEqual(M.dniaBrief.lista, "2026-12-26");
+  M.dniaBrief.lista = null;
+  w = otworz("2026-11-09", briefAkt("2026-11-09", { archiwum: true }));
+  w.efekty.slice(-1)[0](); w.koniec();
+  assert.ok(!w.jest(T("brief.brak_dnia")));
+  eq(w.trasy, [[{ widok: "aktualizacje", dzien: "2026-11-09" }, { zastap: true }]]);
+  w = widokAkt(M.Lista, { dzienBriefu: "2026-10-01" }, [d, null, 0, { dzien: "2026-10-01", b: null }]); w.koniec();
+  assert.ok(w.jest(T("brief.brak_dnia")));
+  T.wymus = null;
+});
+
+test("Brief: raport bez pola pytań da się przeczytać", () => {
+  T.wymus = "pl";
+  const r = { id: "a", profil: "jarvo-web", nazwa: "WEB", ts: 5, tekst: "Działa.", sedno: "" }, b = briefAkt("2026-12-24");
+  widokAkt(M.RaportyBriefu, { raporty: [r], b, d: null }).koniec();
+  const w = widokAkt(M.GlownyBrief, { b: { ...b, glowny: { wpis: "g", ts: 5, zdania: [], plan: [], tekst: "Działa." } }, d: null }); w.koniec();
+  const [, i] = w.wezly.map(([, v], nr) => [v, nr]).find(([v]) => v === M.Notatki);
+  assert.ok(!M.Notatki({ pytania: w.wezly.slice(i).find(([k]) => k === "pytania")[1] }));
+  eq(M.czekajacePytania([{ id: "a", stan: "ok" }], { ...b, glowny: {}, ekrany: [{ raporty: [r] }] }), [{ id: "a", stan: "ok" }]);
+  T.wymus = null;
+});
+
+test("Aktualizacje: odpowiedź, której nikt jeszcze nie podjął, prowadzi do rozmowy, którą poszła", () => {
+  T.wymus = "pl";
+  const jarvo = { klucz: "f:jarvo", cel: "jarvo", nazwa: "Jarvo", watek_id: "w_1" }, web = { klucz: "f:web", cel: "jarvo-web", nazwa: "Web" };
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [web, jarvo], agenci: {} }));
+  const k = { id: 5, profil: "jarvo-web", tytul: { pl: "Kit" }, pytania: [], prace: [{ stan: "czeka", kto: null }] };
+  const dokad = (karta) => { const w = widokAkt(M.KartaWToku, { k: karta, rozmowca: jarvo }); w.klik(); w.koniec(); return w.trasy[0][0].rozmowca; };
+  assert.strictEqual(dokad(k), "f:jarvo");
+  assert.strictEqual(dokad({ ...k, prace: [{ stan: "pracuje", kto: "jarvo-web", od: 5 }] }), "f:web");
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [], agenci: {} }));
+  T.wymus = null;
+});
+
+test("Brief dnia: przycisk „Odpowiedz na liście” pojawia się, gdy lista dojdzie później, a obrazek z karty ma podgląd", () => {
+  T.wymus = "pl";
+  M.ListaAkt.sluchacze.clear();
+  const w = widokAkt(M.BriefDnia, { b: briefAkt("2026-12-24") });
+  w.efekty.forEach((f) => f());
+  const swieza = listaAkt();
+  M.ustawListe(swieza); w.koniec();
+  assert.ok(w.ustawione.includes(swieza));
+  M.ListaAkt.sluchacze.clear(); M.ListaAkt.dane = null;
+  const m = { id: 1, rodzaj: "gotowe", zmieniona: 5, tytul: { pl: "Logo", en: "Logo" }, zdania: [], pytania: [] };
+  const karta = (link) => { const x = widokAkt(M.KartaZBriefu, { x: { m: { ...m, link } }, b: briefAkt("2026-12-24"), d: null }); x.koniec(); return [x.jest("KartaPliku"), x.wezly.some(([k, v]) => k === "link" && v === link)]; };
+  eq([karta("/home/x/logo.png"), karta("/home/x/RAPORT.md"), karta("https://a.pl/logo.png")], [[true, false], [false, true], [false, true]]);
+  T.wymus = null;
+});
+
+ASYNC_AKT.push(async () => {
+  // brief dnia się nie wczytał: wpisy stoją, a obok jest błąd z „Ponów”
+  const w = widokAkt(M.Historia, { trasa: { dzien: "2026-12-24" } });
+  const pusty = { wpisy: [], briefy: [], rodzaje: [] };
+  kontekst.api = { raporty: { kalendarz: async () => pusty, lista: async () => ({ raporty: [{ id: "a", ts: 5, stan: "ok" }], przeczytane_do: 9 }) }, aktualizacje: { briefDnia: async () => { throw new Error("baza zajęta"); } } };
+  Object.assign(kontekst, { window: {}, document: { addEventListener() {} } });
+  w.efekty.forEach((f) => f());
+  for (const n of ["api", "window", "document"]) delete kontekst[n];
+  w.koniec();
+  await new Promise((ok) => setTimeout(ok, 5));
+  const dzien = w.ustawione.find((x) => x && x.raporty && x.raporty.length);
+  assert.ok(dzien, "wpisy dnia nie czekają na brief");
+  eq([dzien.raporty[0].id, dzien.brief, dzien.blad], ["a", null, "baza zajęta"]);
 });
 
 // ------------------------------------------------------------------------------------------------ oś floty
