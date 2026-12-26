@@ -730,7 +730,8 @@ function Lista({ dzienBriefu }) {
   // lista zna z briefu tylko miejsce i pytania; raporty i losy pytań przychodzą z otwartym briefem, a potem tylko po zmianie
   const najnowszy = d && d.brief, zAdresu = dzienBriefu && !(najnowszy && najnowszy.dzien === dzienBriefu), czeka = !!najnowszy && !najnowszy.koniec;
   const otwarty = dzienBriefu || (czeka && dniaBrief.lista !== najnowszy.dzien ? najnowszy.dzien : null);
-  const znak = d && otwarty ? JSON.stringify([najnowszy, wToku.map((k) => k.prace)]) : null;
+  // sam krok nic w nim nie zmienia, tylko pierwszy: do „Zaczynamy” skład szedł za nowymi raportami
+  const znak = d && otwarty ? JSON.stringify([najnowszy && { ...najnowszy, krok: najnowszy.krok != null }, wToku.map((k) => k.prace)]) : null;
   const [caly, setCaly] = useState(null);
   useEffect(() => {
     if (!znak) return;
