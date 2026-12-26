@@ -385,6 +385,10 @@ mod testy {
         assert!(!narzedzia.contains_key("chrome-headless-shell") && !narzedzia.contains_key("chrome-komputer"));
         let lekka = serde_json::to_string(&lekka(&repo()).unwrap()).unwrap();
         assert!(!lekka.replace("Google Chrome", "").contains("chrome"));
+        assert_eq!(
+            sciezka_locka(Path::new("/app")),
+            Path::new("/app").join("vendor").join("natywne.lock.json")
+        );
         let caly = fs::read_to_string(sciezka_locka(&repo())).unwrap();
         assert!(!caly.contains("chrome-for-testing-public") && !caly.contains("CHROME_PATH"));
     }

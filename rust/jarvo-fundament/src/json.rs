@@ -508,7 +508,9 @@ mod testy {
         let t = Katalog::nowy();
         let p = t.sciezka().join("dane.json");
         fs::write(&p, b"\xef\xbb\xbf{\r\n  \"b\": 1,\r\n  \"a\": 2\r\n}").unwrap();
-        let klucze: Vec<_> = wczytaj_json(&p).as_object().unwrap().keys().cloned().collect();
+        let dane = wczytaj_json(&p);
+        assert_eq!(dane["a"], json!(2));
+        let klucze: Vec<_> = dane.as_object().unwrap().keys().collect();
         assert_eq!(klucze, ["b", "a"]);
         for zly in [b"[1, 2]".as_slice(), b"{zly", b"{\"a\": \"\xff\"}"] {
             fs::write(&p, zly).unwrap();
