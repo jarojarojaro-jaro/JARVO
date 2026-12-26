@@ -292,7 +292,7 @@ fn env_ustaw(env: &mut Env, klucz: &str, wartosc: &str, windows: bool) {
 /// Czy zmienna zostaje w otoczeniu bez zmiennych o podanych przedrostkach (z wyjątkiem `zostaw`), bez wielkości liter.
 pub(crate) fn zostaje(klucz: &str, przedrostki: &[&str], zostaw: &[&str]) -> bool {
     let duzy = klucz.to_uppercase();
-    !przedrostki.iter().any(|p| duzy.starts_with(p)) || zostaw.contains(&duzy.as_str())
+    !przedrostki.iter().any(|p| duzy.starts_with(&p.to_uppercase())) || zostaw.iter().any(|z| z.to_uppercase() == duzy)
 }
 
 /// Otoczenie bez zmiennych, które przestawiłyby narzędzia na cudzy Python, venv albo Hermesa, i bez względnych
@@ -967,6 +967,18 @@ mod testy {
     }
 
     /// Skrót jest w nazwie katalogu venvu: inna wartość przebudowałaby venvy każdej instalacji.
+    #[test]
+    fn zmienne_i_przedrostki_bez_wielkosci_liter() {
+        for (klucz, wynik) in [
+            ("uv_index", false),
+            ("UV_INDEX", false),
+            ("Uv_Native_Tls", true),
+            ("PATH", true),
+        ] {
+            assert_eq!(zostaje(klucz, &["uv_"], &["uv_native_tls"]), wynik, "{klucz}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn skrot_srodowiska_bez_zmian() {
