@@ -7,7 +7,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local, NaiveDate, SecondsFormat, SubsecRound, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, SecondsFormat, SubsecRound, Utc};
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -72,8 +72,8 @@ fn czas_utc(ts: f64) -> DateTime<Utc> {
     DateTime::from_timestamp(ts.floor() as i64, 0).unwrap_or_default()
 }
 
-fn czas_lokalny_ts(ts: f64) -> DateTime<Local> {
-    czas_utc(ts).with_timezone(&Local)
+fn czas_lokalny_ts(ts: f64) -> DateTime<FixedOffset> {
+    crate::stan::lokalny_albo_utc(czas_utc(ts))
 }
 
 pub(crate) fn format_godzina(ts: f64) -> String {

@@ -2606,7 +2606,7 @@ fn zajmij_wiadomosc<W: Swiat>(_sw: &W, p: &Path, blokady: &Arc<Mutex<Blokady>>) 
 }
 
 #[cfg(unix)]
-fn wez_blokade_plik<W: Swiat>(sw: &W, plik: &File) -> Result<bool, W::Blad> {
+fn wez_blokade_plik<E: From<Blad>>(plik: &File, spij: impl Fn(f64) -> Result<(), E>) -> Result<bool, E> {
     use std::os::unix::io::AsRawFd;
     for proba in 0..10 {
         // SAFETY: deskryptor otwartego pliku.
@@ -2616,7 +2616,7 @@ fn wez_blokade_plik<W: Swiat>(sw: &W, plik: &File) -> Result<bool, W::Blad> {
         let blad = io::Error::last_os_error();
         if blad.kind() == io::ErrorKind::WouldBlock {
             if proba < 9 {
-                sw.spanie(0.05)?;
+                spij(0.05)?;
             }
             continue;
         }
@@ -2626,7 +2626,7 @@ fn wez_blokade_plik<W: Swiat>(sw: &W, plik: &File) -> Result<bool, W::Blad> {
 }
 
 #[cfg(not(unix))]
-fn wez_blokade_plik<W: Swiat>(_sw: &W, _plik: &File) -> Result<bool, W::Blad> {
+fn wez_blokade_plik<E: From<Blad>>(_plik: &File, _spij: impl Fn(f64) -> Result<(), E>) -> Result<bool, E> {
     Ok(true)
 }
 
@@ -6151,7 +6151,7 @@ pub fn skrzynka<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
         .create(true)
         .open(&blokada)
         .map_err(|e| W::Blad::from(Blad::systemu(e, &blokada)))?;
-    if !wez_blokade_plik(sw, &plik)? {
+    if !wez_blokade_plik(&plik, |s| sw.spanie(s))? {
         drop(plik);
         return zajeta_core(sw, w);
     }
@@ -6313,7 +6313,7 @@ pub fn terminal<W: Swiat>(
         .create(true)
         .open(&blokada)
         .map_err(|e| W::Blad::from(Blad::systemu(e, &blokada)))?;
-    if !wez_blokade_plik(sw, &plik)? {
+    if !wez_blokade_plik(&plik, |s| sw.spanie(s))? {
         sw.pisz_linie(&format!(
             "{}: skrzynka kończy pracę i oddaje sesję, czekam na swoją kolej…",
             w_nazwa(sw, w)?
@@ -6922,6 +6922,29 @@ mod testy {
             vec!["https://a.pl/x,".to_owned(), "http://b.pl/y".to_owned()]
         );
         assert!(znajdz_url("brak adresu").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn czekanie_na_blokade_skrzynki_da_sie_przerwac() {
+        use std::cell::Cell;
+        let t = jarvo_fundament::testowe::Katalog::nowy();
+        let otworz = || File::create(t.sciezka().join("blokada")).unwrap();
+        let bez_czekania = |_: f64| -> Result<(), Blad> { panic!("czeka na wolną blokadę") };
+        let trzymany = otworz();
+        assert!(wez_blokade_plik(&trzymany, bez_czekania).unwrap());
+        let drugi = otworz();
+        let przerwij = |_: f64| Err(Blad::komunikat(Rodzaj::Runtime, "Ctrl+C"));
+        assert_eq!(wez_blokade_plik(&drugi, przerwij).unwrap_err().to_string(), "Ctrl+C");
+        let czekania = Cell::new(0);
+        let czekaj = |_: f64| -> Result<(), Blad> {
+            czekania.set(czekania.get() + 1);
+            Ok(())
+        };
+        assert!(!wez_blokade_plik(&drugi, czekaj).unwrap());
+        assert_eq!(czekania.get(), 9);
+        odblokuj_plik(&trzymany);
+        assert!(wez_blokade_plik(&drugi, bez_czekania).unwrap());
     }
 
     #[test]

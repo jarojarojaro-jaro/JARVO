@@ -218,8 +218,8 @@ pub fn plik(narzedzia: &Value, nazwa: &str, platforma: &str) -> Result<Value, Bl
     let Some(p) = p else {
         return Err(BladPliku::BrakNarzedzia(format!("{nazwa}: brak pliku dla {platforma}")));
     };
-    if let Some(powod) = p.get("brak") {
-        let powod = tekst_pythona(powod);
+    if p.zawiera("brak")? {
+        let powod = tekst_pythona(element(p, "brak")?);
         return Err(BladPliku::BrakNarzedzia(format!("{nazwa} na {platforma}: {powod}")));
     }
     Ok(p.clone())
@@ -315,6 +315,17 @@ mod testy {
             brak(plik(&n, "bez", "linux-x64")),
             "bez na linux-x64: nie wydaje wersji na Linuksa"
         );
+        for (wpis, blad) in [
+            (json!(1), "argument of type 'int' is not iterable"),
+            (json!(true), "argument of type 'bool' is not iterable"),
+            (json!("brak"), "string indices must be integers, not 'str'"),
+            (json!(["brak"]), "list indices must be integers or slices, not str"),
+        ] {
+            match plik(&json!({"uv": {"pliki": {"linux-x64": wpis}}}), "uv", "linux-x64") {
+                Err(BladPliku::Wartosc(b)) => assert_eq!(b.to_string(), blad),
+                inne => panic!("{wpis}: {inne:?}"),
+            }
+        }
         assert_eq!(wersja(&n, "ok").unwrap(), "1.2");
         assert_eq!(wersja(&n, "bez").unwrap(), "3");
         assert!(matches!(
@@ -374,6 +385,10 @@ mod testy {
         assert!(!narzedzia.contains_key("chrome-headless-shell") && !narzedzia.contains_key("chrome-komputer"));
         let lekka = serde_json::to_string(&lekka(&repo()).unwrap()).unwrap();
         assert!(!lekka.replace("Google Chrome", "").contains("chrome"));
+        assert_eq!(
+            sciezka_locka(Path::new("/app")),
+            Path::new("/app").join("vendor").join("natywne.lock.json")
+        );
         let caly = fs::read_to_string(sciezka_locka(&repo())).unwrap();
         assert!(!caly.contains("chrome-for-testing-public") && !caly.contains("CHROME_PATH"));
     }

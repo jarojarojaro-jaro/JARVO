@@ -5934,6 +5934,54 @@ mod testy {
         }
     }
 
+    /// Druga strona kanału, która na każdy odczyt daje `odpowiedz`, a na końcu powitanie.
+    struct DrugaStrona(Vec<u8>, Mutex<bool>);
+
+    impl Polaczenie for DrugaStrona {
+        fn send_bytes(&self, _dane: &[u8]) -> Result<(), BladPol> {
+            Ok(())
+        }
+
+        fn recv_bytes(&self, _maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
+            let drugi = std::mem::replace(&mut *self.1.lock().unwrap(), true);
+            Ok(if drugi { WELCOME.to_vec() } else { self.0.clone() })
+        }
+
+        fn poll(&self, _timeout: f64) -> Result<bool, BladPol> {
+            Ok(true)
+        }
+
+        fn close(&self) -> Result<(), BladPol> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn kanal_przyjmuje_tylko_sha256() {
+        let klucz = b"klucz";
+        let strona = |dane: Vec<u8>| {
+            let koniec = Instant::now() + Duration::from_secs(5);
+            ZLimitem::nowy(Box::new(DrugaStrona(dane, Mutex::new(false))), koniec)
+        };
+        for (prefiks, wpuszcza) in [("{sha256}", true), ("", false), ("{md5}", false)] {
+            let wyzwanie = [CHALLENGE, prefiks.as_bytes(), &[7; 40]].concat();
+            let wynik = answer_challenge(&strona(wyzwanie), klucz);
+            assert_eq!(wynik.is_ok(), wpuszcza, "wyzwanie {prefiks}");
+            assert!(wpuszcza || matches!(wynik, Err(BladPol::Uwierzytelnienie)));
+
+            let kanal = FakeKanal {
+                klucz: klucz.to_vec(),
+                odpowiedz: Value::Null,
+                zadanie: Arc::default(),
+            };
+            let podpis = hmac_sha256(klucz, &[b"{sha256}".as_slice(), &[0; 40]].concat());
+            let odpowiedz = [prefiks.as_bytes(), podpis.as_slice()].concat();
+            let wynik = deliver_challenge(&strona(odpowiedz), klucz, &kanal);
+            assert_eq!(wynik.is_ok(), wpuszcza, "odpowiedź {prefiks}");
+            assert!(wpuszcza || matches!(wynik, Err(BladPol::Uwierzytelnienie)));
+        }
+    }
+
     struct FakeKanal {
         klucz: Vec<u8>,
         odpowiedz: Value,

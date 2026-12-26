@@ -477,18 +477,21 @@ mod testy {
     }
 
     /// Serwer modeli, który na każde pytanie odpowiada `tresc`.
-    fn serwer(tresc: &'static str) -> String {
+    fn serwer(tresc: &str) -> String {
+        serwer_http(format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{tresc}",
+            tresc.len()
+        ))
+    }
+
+    fn serwer_http(odpowiedz: String) -> String {
         let gniazdo = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let adres = format!("http://{}/v1", gniazdo.local_addr().unwrap());
         std::thread::spawn(move || {
             for mut klient in gniazdo.incoming().flatten() {
                 let mut dane = [0u8; 4096];
                 let _ = klient.read(&mut dane);
-                let _ = write!(
-                    klient,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{tresc}",
-                    tresc.len()
-                );
+                let _ = klient.write_all(odpowiedz.as_bytes());
             }
         });
         adres
@@ -507,6 +510,22 @@ mod testy {
         )));
         assert!(!gotowa(&serwer(r#"{"data": []}"#)));
         assert!(!gotowa(&serwer("to nie JSON")));
+        // okno modelu podane dziwnie nie odbiera gotowości, a lista, która nie jest listą, nie jest błędem
+        for meta in ["\"x\"", "[1, 2]", "5"] {
+            assert!(gotowa(&serwer(&format!(
+                r#"{{"data": [{{"id": "qwen", "meta": {meta}}}]}}"#
+            ))));
+        }
+        for data in ["5", "true", "\"x\"", "{\"id\": \"qwen\"}"] {
+            assert!(!gotowa(&serwer(&format!(r#"{{"data": {data}}}"#))));
+        }
+        // nadzorca pyta własny serwer: przekierowanie i odpowiedź ponad 10 MB to nie on
+        let inny = serwer(r#"{"data": [{"id": "qwen"}]}"#);
+        assert!(!gotowa(&serwer_http(format!(
+            "HTTP/1.1 302 Found\r\nLocation: {inny}/models\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ))));
+        let odstepy = " ".repeat(10_000_000);
+        assert!(!gotowa(&serwer(&format!(r#"{{"data": [{{"id": "qwen"}}]{odstepy}}}"#))));
         assert!(!gotowa("http://127.0.0.1:9/v1"));
     }
 
@@ -519,6 +538,8 @@ mod testy {
             fs::create_dir_all(profil(nazwa)).unwrap();
             fs::write(profil(nazwa).join(plik), "model: {}\n").unwrap();
         }
+        // katalog w miejscu config.yaml jest pomijany
+        fs::create_dir_all(profil("katalog").join("config.yaml")).unwrap();
         let ust = json!({"wlaczony": true, "adres": "http://127.0.0.1:9/v1", "z_kluczem": true});
         fs::write(u.stan.join(local_ai::PLIK), ust.to_string()).unwrap();
         lokalny_instalator::zapisz_stan_uslugi(
