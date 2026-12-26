@@ -159,6 +159,11 @@ fn zlecone(db: &Connection, od: f64, do_: f64) -> Result<Vec<Zlecone>, BladArchi
         .collect::<Result<_, _>>()?)
 }
 
+/// Skończone zadania i prace: każde jest o czym innym, więc nowsze nie zastępuje starszego jak raport z rutyny.
+fn osobny(rodzaj: &str) -> bool {
+    matches!(rodzaj, "karta" | "praca")
+}
+
 /// Pytania z sekcji decyzji raportu, słowami agenta.
 fn pytania_raportu(tekst: &str) -> Vec<String> {
     let s: Value = serde_json::from_str(&streszczenie::zapis(tekst, false)).unwrap_or_default();
@@ -285,7 +290,9 @@ impl Archiwum {
                 db.query_row("SELECT 1 FROM losy WHERE raport_id = ?", [&r.wpis.id], |_| Ok(()))
                     .optional()
             };
-            if !rutyny.insert((&r.wpis.profil, &r.rodzaj)) || przejrzany()?.is_none() {
+            // z rutyny liczy się najnowszy raport, a skończone zadania i prace to każde co innego
+            let starszy = !osobny(&r.rodzaj) && !rutyny.insert((&r.wpis.profil, &r.rodzaj));
+            if starszy || przejrzany()?.is_none() {
                 continue;
             }
             for p in pytania_raportu(&r.wpis.tekst) {
@@ -475,7 +482,7 @@ impl Archiwum {
         }))
     }
 
-    /// Dni z briefem od `od` do `do_` dla kalendarza; `przejrzany: null` to dzień z archiwum raportów.
+    /// Dni z briefem od `od` do `do_` (bez tej chwili, jak wpisy) dla kalendarza; `przejrzany: null` to dzień z archiwum raportów.
     pub(in crate::raporty) fn dni_briefow(db: &Connection, od: f64, do_: f64) -> Result<Vec<Value>, BladArchiwum> {
         let mut dni: std::collections::BTreeMap<String, Option<bool>> = db
             .prepare("SELECT ts FROM raporty WHERE rodzaj = ? AND ts >= ? AND ts < ?")?
@@ -483,7 +490,7 @@ impl Archiwum {
             .map(|ts| Ok::<_, rusqlite::Error>((dzien_iso(ts?), None)))
             .collect::<Result<_, _>>()?;
         let mut stmt = db.prepare("SELECT dzien, koniec IS NOT NULL FROM briefy WHERE dzien BETWEEN ? AND ?")?;
-        for d in stmt.query_map([dzien_iso(od), dzien_iso(do_)], |r| Ok((r.get(0)?, r.get(1)?)))? {
+        for d in stmt.query_map([dzien_iso(od), dzien_iso(do_ - 1.0)], |r| Ok((r.get(0)?, r.get(1)?)))? {
             let (dzien, przejrzany) = d?;
             dni.insert(dzien, Some(przejrzany));
         }
@@ -684,6 +691,7 @@ impl Archiwum {
             let raporty = self.raporty_od(&tx, od - DZIEN_S, od)?;
             let mut nowe = self.dopisz_pytania(&tx, &raporty, od)?;
             let mut wszystkie = sprawy(&tx, 0.0)?;
+            let polecenia = zlecone(&tx, od - PAMIEC_SPRAW_S, self.zegar())?;
             for (s, _) in &mut wszystkie {
                 let zrodla: Vec<&str> = raporty
                     .iter()
@@ -717,9 +725,17 @@ impl Archiwum {
                         nowe.extract_if(.., |s| s.karta.profil == profil)
                             .map(|s| migawka(&s, od)),
                     );
-                    // pytania mają teraz karty, w „nie wiem, czy to ważne” zostają same wiadomości
+                    // z „nie wiem, czy to ważne” schodzą pytania, które mają kartę, rozstrzygnął je agent albo minął ich termin
                     let mut niepewne = e["niepewne"].as_array().cloned().unwrap_or_default();
-                    niepewne.retain(|n| !n["tekst"].as_str().is_some_and(red::prosi));
+                    niepewne.retain(|n| {
+                        let t = n["tekst"].as_str().unwrap_or_default();
+                        let zamkniete = wszystkie.iter().any(|(s, _)| red::na_karcie(&s.karta, t).is_some())
+                            || polecenia
+                                .iter()
+                                .any(|z| z.profil == profil && red::rozstrzyga(&z.pytanie, &profil, t))
+                            || red::termin_pytania(t, n["ts"].as_f64().unwrap_or(od)).is_some_and(|t| t < od);
+                        !(red::prosi(t) && zamkniete)
+                    });
                     e["raporty"] = json!(raporty_agenta(&raporty, &profil, &niepewne, &karty));
                     e["niepewne"] = Value::Array(niepewne);
                     e["karty"] = Value::Array(karty);
@@ -743,7 +759,7 @@ impl Archiwum {
                 ekrany,
                 glowny: glowny.unwrap_or_default(),
                 cisi: Value::Array(cisi),
-                brakuje: b["brakuje"].clone(),
+                brakuje: json!(b["brakuje"].as_array().map_or(&[][..], Vec::as_slice)),
                 krok: b["krok"].as_i64(),
                 koniec: b["koniec"].as_f64(),
             };
@@ -1078,9 +1094,7 @@ fn raporty_agenta(raporty: &[Raport], profil: &str, niepewne: &[Value], karty: &
         .iter()
         .filter(|r| r.wpis.profil == profil && r.rodzaj != GLOWNY)
         .filter(|r| {
-            rutyny.insert(&r.rodzaj)
-                || matches!(r.rodzaj.as_str(), "karta" | "praca")
-                || niepewne.iter().any(|n| n["ts"] == json!(r.wpis.ts))
+            rutyny.insert(&r.rodzaj) || osobny(&r.rodzaj) || niepewne.iter().any(|n| n["ts"] == json!(r.wpis.ts))
         })
         .map(|r| r.wpis.id.clone())
         .collect();
@@ -1335,6 +1349,11 @@ mod testy {
             json!([{"dzien": "2026-12-24", "przejrzany": true}, {"dzien": "2026-12-25", "przejrzany": false},
                 {"dzien": "2026-12-26", "przejrzany": false}])
         );
+        assert_eq!(
+            p.a.kalendarz(doba(0.0), doba(48.0)).unwrap()["briefy"],
+            json!([{"dzien": "2026-12-24", "przejrzany": true}, {"dzien": "2026-12-25", "przejrzany": false}]),
+            "dzień, który zaczyna się na końcu okna, do niego nie należy"
+        );
         assert!(
             !p.a.krok_briefu(Some("2026-12-23"), 0, false).unwrap(),
             "takiego nie było"
@@ -1458,8 +1477,9 @@ mod testy {
         let db = Connection::open(&plik).unwrap();
         db.execute_batch("DROP TABLE briefy; DROP TABLE briefy_odpowiedzi;")
             .unwrap();
-        let stary = json!({"dzien": "2026-12-24", "od": t, "krok": 0, "koniec": null, "cisi": ["jarvo-trader"], "brakuje": [],
-            "ekrany": [{"profil": "jarvo-hacker", "karty": [id], "niepewne": [{"ts": t - 60.0, "tekst": "Kit: zatwierdzić?"}]}], "glowny": null});
+        let stary = json!({"dzien": "2026-12-24", "od": t, "krok": 0, "koniec": null, "cisi": ["jarvo-trader"],
+            "ekrany": [{"profil": "jarvo-hacker", "karty": [id], "niepewne": [{"ts": t - 60.0, "tekst": "Kit: zatwierdzić?"},
+                {"ts": t - 60.0, "tekst": "OOBE: zasilić portfel agenta kwotą 20 USDC?"}]}], "glowny": null});
         zapisz_stan(&db, "brief", &stary).unwrap();
         for _ in 0..2 {
             let a = Archiwum::z_parametrami(p.kat.path().to_path_buf(), plik.clone(), str::to_owned, move || {
@@ -1473,6 +1493,13 @@ mod testy {
             );
             assert_eq!(b["ekrany"][0]["karty"][0]["pytania"][0]["pl"], PYTANIE);
             assert_eq!(b["ekrany"][0]["raporty"][0]["id"], "w1");
+            assert_eq!(b["brakuje"], json!([]), "najstarszy zapis nie miał tego pola");
+            let niepewne = b["ekrany"][0]["niepewne"].as_array().unwrap();
+            assert_eq!(
+                niepewne.iter().map(|n| &n["tekst"]).collect::<Vec<_>>(),
+                ["Kit: zatwierdzić?"],
+                "schodzi tylko pytanie, które ma kartę"
+            );
             assert_eq!(
                 (&b["cisi"][0]["profil"], &b["odpowiedzi"][0]["odp"]),
                 (&json!("jarvo-trader"), &json!("tak"))
@@ -1626,6 +1653,53 @@ mod testy {
             ["Fireworks"],
             "to samo pytanie, ta sama karta"
         );
+    }
+
+    #[test]
+    fn raport_z_rozpoczetego_briefu_nie_wraca_nastepnego_dnia() {
+        let p = Proba::nowa();
+        let t = o(&p, 8.8);
+        p.wpis("w1", t, "Wszystko działa.", false);
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        o(&p, 9.0);
+        assert!(p.a.krok_briefu(None, 0, true).unwrap());
+        // o 8:30 raport z 8:48 ma mniej niż dobę
+        let t = o(&p, 32.5);
+        p.wpis_zrodla("w2", "jarvo-web", "przeglad", t - 60.0, "Strona działa.");
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        let b = p.a.aktualizacje().unwrap()["brief"].clone();
+        let raporty = |co: &str| -> Vec<Value> {
+            let ekrany = b[co].as_array().unwrap().iter();
+            ekrany
+                .flat_map(|e| e["raporty"].as_array().unwrap())
+                .map(|r| r["id"].clone())
+                .collect()
+        };
+        assert_eq!(b["dzien"], "2026-12-25");
+        assert_eq!([raporty("ekrany"), raporty("cisi")].concat(), ["w2"]);
+    }
+
+    #[test]
+    fn kazde_skonczone_zadanie_dostaje_karte_na_swoje_pytanie() {
+        let p = Proba::nowa();
+        let t = o(&p, 9.0);
+        for (id, ts, pytanie) in [
+            ("k1", t - 120.0, "Strona Tradera: opublikować pod nową domeną?"),
+            ("k2", t - 60.0, "Film o Qwen4: wysłać do redakcji Antyweb?"),
+        ] {
+            let tekst = format!("Skończone zadanie: praca\n\nGotowe.\n\nDo decyzji:\n1. {pytanie}");
+            p.wpis_zrodla(id, "jarvo-studio", "karta", ts, &tekst);
+        }
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        let mut karty = tytuly(&p.a.aktualizacje().unwrap()["brief"]);
+        karty.sort();
+        assert_eq!(karty, ["Film o Qwen4", "Strona Tradera"]);
+    }
+
+    #[test]
+    fn kalendarz_bez_bazy_ma_te_same_pola() {
+        let kal = Proba::nowa().a.kalendarz(0.0, 86400.0).unwrap();
+        assert_eq!(kal.get("ostatni_brief"), Some(&Value::Null));
     }
 
     #[test]
