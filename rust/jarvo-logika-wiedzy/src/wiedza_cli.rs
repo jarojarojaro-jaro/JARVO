@@ -169,7 +169,7 @@ impl BladOperacji for Blad {
     }
 }
 
-/// Zależności zewnętrzne modułu: instalator, flota, nadzorca, biblioteka wiedzy, procesy i wypisywanie.
+/// Zależności zewnętrzne modułu: instalator, nadzorca, biblioteka wiedzy, procesy i wypisywanie.
 pub trait Operacje<E: BladOperacji> {
     type Otoczenie;
     type Skarbiec;

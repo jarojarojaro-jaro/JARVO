@@ -3,8 +3,8 @@
 //! `jarvo wiedza` i `jarvo rutyny` natywnie, bez Pythona.
 //!
 //! Logika poleceń i sprawdzeń jest w `jarvo_logika_wiedzy::wiedza_cli`; ta skrzynia wykonuje cechę `Operacje`
-//! na wspólnym skarbcu (`jarvo_skarbiec`: skarbiec, indeks, wektory, lint, pamięć), a porządki i briefy
-//! (`porzadki`, `briefy`) ma własne.
+//! na wspólnym skarbcu (`jarvo_skarbiec`: skarbiec, indeks, wektory, lint, pamięć), a porządki
+//! (`porzadki`) ma własne.
 
 mod porzadki;
 mod wykonanie;

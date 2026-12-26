@@ -1,4 +1,4 @@
-//! Operacje zapisu skarbca i floty: natywne wykonanie cechy `Zapisy` bez atrap i bez Pythona.
+//! Operacje zapisu skarbca: natywne wykonanie cechy `Zapisy` bez atrap i bez Pythona.
 
 use std::path::Path;
 
@@ -10,7 +10,7 @@ use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{Skarbiec, WEKTORY_CZAS_ZAPISU_S};
 use jarvo_skarbiec::wektory::KlientWektorow;
 
-/// Zapisowe operacje skarbca i floty (kompilacja, lint, indeks, porządki, wektory, wdrożenie floty).
+/// Zapisowe operacje skarbca (kompilacja, lint, indeks, porządki, wektory).
 pub(crate) trait Zapisy<E: BladOperacji> {
     fn lint(&mut self, sk: &Skarbiec, ix: &mut Indeks) -> Result<Value, E>;
     fn zbuduj_index(&mut self, sk: &Skarbiec, ix: &mut Indeks) -> Result<i64, E>;
