@@ -873,7 +873,15 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         }
         let data = format!("{}: ", self.data_szkicu(szkic));
         let cudze = self.cudze_w_decyzji(stara, szkic, wynik);
-        Some(tekst::dopisz_zdania(stara, &nowe, &data, &opis, dawny, cudze, self.angielski))
+        Some(tekst::dopisz_zdania(
+            stara,
+            &nowe,
+            &data,
+            &opis,
+            dawny,
+            cudze,
+            self.angielski,
+        ))
     }
 
     pub(super) fn zapisz_klucze(&self, rel: &str, wynik: &Map<String, Value>, nowa: bool) -> Result<(), Blad> {

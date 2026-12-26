@@ -1574,12 +1574,7 @@ impl<'a> Flota<'a> {
 /// Zasiew pod zamkiem skarbca, tym samym, który bierze kompilacja wiedzy w działającej bramie. `None`: zamek jest
 /// zajęty dłużej niż `czekaj_s`. Jeden zamek na całą drogę: zasiew sam drugiego nie bierze, bo nie dostałby go od
 /// własnego procesu.
-fn zasiej_pod_zamkiem(
-    jd: &Path,
-    build: &Path,
-    repo: &Path,
-    czekaj_s: f64,
-) -> Result<Option<Vec<String>>, Blad> {
+fn zasiej_pod_zamkiem(jd: &Path, build: &Path, repo: &Path, czekaj_s: f64) -> Result<Option<Vec<String>>, Blad> {
     let mut blokada = Blokada::nowa(&jd.join("state"), czekaj_s);
     if !blokada.wez()? {
         return Ok(None);
@@ -1628,9 +1623,22 @@ mod testy {
     fn zasiew_z_instalatora_przechodzi_a_przy_zajetym_skarbcu_czeka_na_nastepne_wdrozenie() {
         let k = tempfile::tempdir().unwrap();
         let dane = k.path().to_string_lossy().into_owned();
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").to_string_lossy().into_owned();
-        let argv = ["--dane", &dane, "--build", &dane, "--repo", &repo, "--bez-sekretow", "--czekaj-na-skarbiec", "0"]
-            .map(str::to_owned);
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .to_string_lossy()
+            .into_owned();
+        let argv = [
+            "--dane",
+            &dane,
+            "--build",
+            &dane,
+            "--repo",
+            &repo,
+            "--bez-sekretow",
+            "--czekaj-na-skarbiec",
+            "0",
+        ]
+        .map(str::to_owned);
         let opcje::Parsowanie::Opcje(opcje) = opcje::parsuj(k.path(), &[], &argv) else {
             panic!("opcje");
         };
@@ -1701,9 +1709,18 @@ mod testy {
         let hub = fs::read_to_string(skarbiec.join("agenci/jarvo-web/_hub-web.md")).unwrap();
         assert!(hub.contains("**nowy opis**"), "{hub}");
         assert!(skarbiec.join("zrodla/jarvo-repo/OPIS.md").is_file());
-        assert!(skarbiec.join("zrodla/jarvo-repo/profiles/jarvo-web/KATALOG.md/w-srodku.md").is_file());
+        assert!(
+            skarbiec
+                .join("zrodla/jarvo-repo/profiles/jarvo-web/KATALOG.md/w-srodku.md")
+                .is_file()
+        );
         assert!(skarbiec.join("agenci/zepsuty/_hub-zepsuty.md/x.txt").is_file());
-        assert!(linie.iter().any(|l| l.contains("! nie czytam huba agenci/zepsuty/_hub-zepsuty")), "{linie:?}");
+        assert!(
+            linie
+                .iter()
+                .any(|l| l.contains("! nie czytam huba agenci/zepsuty/_hub-zepsuty")),
+            "{linie:?}"
+        );
     }
 
     /// Błąd składni w plikach floty brzmi jak dotąd, z miejscem i powodem.
@@ -1713,8 +1730,14 @@ mod testy {
         let plik = k.path().join("wiedza").join("fleet.json");
         fs::create_dir_all(plik.parent().unwrap()).unwrap();
         for (tresc, opis) in [
-            ("{\"agents\": [1,]}", "Illegal trailing comma before end of array: line 1 column 15 (char 14)"),
-            ("\u{feff}{}", "Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)"),
+            (
+                "{\"agents\": [1,]}",
+                "Illegal trailing comma before end of array: line 1 column 15 (char 14)",
+            ),
+            (
+                "\u{feff}{}",
+                "Unexpected UTF-8 BOM (decode using utf-8-sig): line 1 column 1 (char 0)",
+            ),
         ] {
             fs::write(&plik, tresc).unwrap();
             let blad = wiedza::zasiej(&k.path().join("jarvo"), k.path(), k.path()).unwrap_err();

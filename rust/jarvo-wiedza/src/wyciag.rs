@@ -241,7 +241,11 @@ pub(crate) fn ustalenia_wlasciciela(tresc: &str) -> Vec<(&str, &str)> {
 /// do dopisku (`szkic::tresc_wlasciciela`). Puste, gdy wiadomość napisał program albo agent.
 pub(crate) fn slowa_tury(wiadomosc: &str) -> String {
     let slowa = crate::szkic::tresc_wlasciciela(wiadomosc);
-    if nadawca(&slowa) == "AUTOMAT" { String::new() } else { slowa.into_owned() }
+    if nadawca(&slowa) == "AUTOMAT" {
+        String::new()
+    } else {
+        slowa.into_owned()
+    }
 }
 
 /// Wiadomość automatu albo operatora, nie właściciela.
@@ -1314,11 +1318,53 @@ fn jest_prosba(cytat: &str, teksty: &[&str]) -> bool {
 
 /// Cała odpowiedź właściciela, która przyjmuje propozycję agenta. Bez „no”: po angielsku to odmowa.
 const ZGODY: &[&str] = &[
-    "tak", "tak tak", "tak jest", "tak zgoda", "tak dawaj", "tak rób", "tak zrób", "ok", "okej", "oki", "ok rób",
-    "ok dawaj", "zgoda", "zgadzam się", "dobra", "dobra dawaj", "dobrze", "dawaj", "jasne", "pewnie", "rób", "rób tak",
-    "zrób tak", "działaj", "działamy", "potwierdzam", "akceptuję", "może być", "yes", "yep", "yeah", "yes please",
-    "yes do it", "okay", "ok go", "ok do it", "sure", "agreed", "go", "go ahead", "do it", "let's do it", "approved",
-    "approve", "confirmed", "sounds good", "fine",
+    "tak",
+    "tak tak",
+    "tak jest",
+    "tak zgoda",
+    "tak dawaj",
+    "tak rób",
+    "tak zrób",
+    "ok",
+    "okej",
+    "oki",
+    "ok rób",
+    "ok dawaj",
+    "zgoda",
+    "zgadzam się",
+    "dobra",
+    "dobra dawaj",
+    "dobrze",
+    "dawaj",
+    "jasne",
+    "pewnie",
+    "rób",
+    "rób tak",
+    "zrób tak",
+    "działaj",
+    "działamy",
+    "potwierdzam",
+    "akceptuję",
+    "może być",
+    "yes",
+    "yep",
+    "yeah",
+    "yes please",
+    "yes do it",
+    "okay",
+    "ok go",
+    "ok do it",
+    "sure",
+    "agreed",
+    "go",
+    "go ahead",
+    "do it",
+    "let's do it",
+    "approved",
+    "approve",
+    "confirmed",
+    "sounds good",
+    "fine",
 ];
 
 fn jest_zgoda(odpowiedz: &str) -> bool {
@@ -1332,7 +1378,10 @@ fn jest_zgoda(odpowiedz: &str) -> bool {
 /// pytania ostatnia linia. Reszta wypowiedzi (streszczenie maila, inny temat) nie jest propozycją.
 fn propozycja(wypowiedz: &str) -> String {
     let linie: Vec<&str> = wypowiedz.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let koniec = linie.iter().rposition(|l| l.contains('?')).unwrap_or(linie.len().saturating_sub(1));
+    let koniec = linie
+        .iter()
+        .rposition(|l| l.contains('?'))
+        .unwrap_or(linie.len().saturating_sub(1));
     linie[koniec.saturating_sub(1)..(koniec + 1).min(linie.len())].join(" ")
 }
 

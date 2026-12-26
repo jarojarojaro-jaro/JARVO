@@ -408,7 +408,9 @@ pub(super) fn dopisz_zdania(
                     && d == d_stary
                     && 3 * r.intersection(&r_stary).count() >= 2 * r.len().max(r_stary.len());
                 let o_nowym = d == d_nowy && to_samo_zdanie(&r, &r_nowy);
-                let oznaczona = ["Wcześniej:", "Previously:", "Earlier:"].iter().any(|z| zdanie.starts_with(z));
+                let oznaczona = ["Wcześniej:", "Previously:", "Earlier:"]
+                    .iter()
+                    .any(|z| zdanie.starts_with(z));
                 if o_starym && !o_nowym && !oznaczona {
                     format!("{wczesniej}: {l}")
                 } else {
@@ -473,7 +475,10 @@ mod testy_sciezek {
             let wynik = json!({"sciezka": od_modelu});
             assert_eq!(prop_sciezki(wynik.as_object().unwrap()), plik, "{od_modelu}");
         }
-        assert_eq!(plik_kandydata(&json!({"sciezka": "podmioty/młyn kaszuby#Ceny"})), "podmioty/młyn kaszuby");
+        assert_eq!(
+            plik_kandydata(&json!({"sciezka": "podmioty/młyn kaszuby#Ceny"})),
+            "podmioty/młyn kaszuby"
+        );
     }
 }
 
@@ -524,8 +529,14 @@ mod testy_dopisania {
                 .into_iter()
                 .map(|(_, z)| z)
                 .collect();
-            assert!(widoczne.iter().all(|z| !z.contains(w_tresci.trim_start_matches("- "))), "{widoczne:?}");
-            assert!(widoczne.iter().any(|z| z.contains(nowe.trim_end_matches('.'))), "{widoczne:?}");
+            assert!(
+                widoczne.iter().all(|z| !z.contains(w_tresci.trim_start_matches("- "))),
+                "{widoczne:?}"
+            );
+            assert!(
+                widoczne.iter().any(|z| z.contains(nowe.trim_end_matches('.'))),
+                "{widoczne:?}"
+            );
         }
     }
 
@@ -572,7 +583,8 @@ mod testy_dopisania {
             tytul: "Termin tortów".to_owned(),
             streszczenie: "Torty urodzinowe zamawia się 3 dni wcześniej".to_owned(),
             fm: json!({"typ": "decyzja"}).as_object().cloned().unwrap(),
-            tresc: "# Termin tortów\n\n**Torty urodzinowe zamawia się 3 dni wcześniej.**\n\nUstalone w październiku.\n".to_owned(),
+            tresc: "# Termin tortów\n\n**Torty urodzinowe zamawia się 3 dni wcześniej.**\n\nUstalone w październiku.\n"
+                .to_owned(),
             linki: Vec::new(),
             slowa: 0,
             mtime: 0.0,
@@ -581,11 +593,17 @@ mod testy_dopisania {
         let ze_strony = ["Torty urodzinowe zamawia się 7 dni wcześniej.".to_owned()];
         let (opis, tresc) = dopisz_zdania(&decyzja, &ze_strony, "2026-12-25: ", "", false, true, false);
         assert_eq!(opis, decyzja.streszczenie, "streszczenie decyzji zostaje");
-        assert!(tresc.ends_with("2026-12-25: Torty urodzinowe zamawia się 7 dni wcześniej."), "{tresc}");
+        assert!(
+            tresc.ends_with("2026-12-25: Torty urodzinowe zamawia się 7 dni wcześniej."),
+            "{tresc}"
+        );
         assert!(!tresc.contains("Wcześniej:"), "{tresc}");
         // to samo zdanie od właściciela zmienia stan, a stary idzie do treści jako poprzedni
         let (opis, tresc) = dopisz_zdania(&decyzja, &ze_strony, "2026-12-25: ", "", false, false, false);
         assert_eq!(opis, ze_strony[0]);
-        assert!(tresc.starts_with("Wcześniej: Torty urodzinowe zamawia się 3 dni wcześniej"), "{tresc}");
+        assert!(
+            tresc.starts_with("Wcześniej: Torty urodzinowe zamawia się 3 dni wcześniej"),
+            "{tresc}"
+        );
     }
 }

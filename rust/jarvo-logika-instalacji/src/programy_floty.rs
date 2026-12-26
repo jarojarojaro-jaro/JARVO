@@ -387,7 +387,12 @@ fn jest_program(p: &Path) -> Result<bool, Blad> {
     if !p.is_file() {
         return Ok(false);
     }
-    Ok(std::fs::metadata(p).map_err(|e| Blad::systemu(e, p))?.permissions().mode() & 0o100 != 0)
+    Ok(std::fs::metadata(p)
+        .map_err(|e| Blad::systemu(e, p))?
+        .permissions()
+        .mode()
+        & 0o100
+        != 0)
 }
 
 #[cfg(not(unix))]

@@ -557,7 +557,10 @@ fn miesiac(slowo: &str) -> Option<usize> {
 /// Słowo przed „maja”, po którym to miesiąc: „5 maja”, „do maja”, „koniec maja”.
 fn maj_po(poprzednie: &str) -> bool {
     poprzednie.chars().all(|c| c.is_ascii_digit())
-        || ["do", "od", "z", "koniec", "konca", "koncu", "poczatek", "poczatku", "polowie", "polowy"].contains(&poprzednie)
+        || [
+            "do", "od", "z", "koniec", "konca", "koncu", "poczatek", "poczatku", "polowie", "polowy",
+        ]
+        .contains(&poprzednie)
 }
 
 /// Słowo mówi, kiedy, a nie o czym.

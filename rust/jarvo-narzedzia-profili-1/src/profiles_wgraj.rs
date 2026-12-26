@@ -2419,7 +2419,17 @@ pub fn cmd_wgraj<P: Polaczenie + ?Sized, E: Otoczenie>(
     info: &mut Vec<String>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(Value, i32), Blad> {
-    wdroz_z_dziennikiem(Path::new(repo), wersja, odcisk, None, pol, czekaj, env, info, przerwanie)
+    wdroz_z_dziennikiem(
+        Path::new(repo),
+        wersja,
+        odcisk,
+        None,
+        pol,
+        czekaj,
+        env,
+        info,
+        przerwanie,
+    )
 }
 
 #[allow(clippy::too_many_arguments)] // 8 argumentów: repo, tag, odcisk, połączenie, czekaj, środowisko, komunikaty i przerwanie.
@@ -2499,7 +2509,9 @@ pub fn cmd_kopie<P: Polaczenie + ?Sized>(
     let d = shlex_quote(&format!("kopie-stron/{}", konf.domena));
     let skrypt =
         format!("for f in {d}/*.tar.gz; do [ -f \"$f\" ] && echo \"$(wc -c <\"$f\")\" ${{f##*/}}; done; true\n");
-    let r = z_polaczeniem(pol, info, przerwanie, |pol, _, przerwanie| pol.uruchom(&skrypt, przerwanie))?;
+    let r = z_polaczeniem(pol, info, przerwanie, |pol, _, przerwanie| {
+        pol.uruchom(&skrypt, przerwanie)
+    })?;
     if r.kod != 0 {
         return Err(odmowa(format!(
             "Lista kopii nie powiodła się: {}",
@@ -3519,7 +3531,16 @@ mod testy {
         git_test(&repo, &["add", "-A"], None);
         git_test(
             &repo,
-            &["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "-m", "strona"],
+            &[
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "-m",
+                "strona",
+            ],
             None,
         );
         git_test(&repo, &["remote", "add", "origin", &origin], None);
@@ -3545,7 +3566,17 @@ mod testy {
         assert!(blad.to_string().contains("zerwane połączenie"), "{blad}");
         // Ctrl+C w trakcie kopii: wpis zostaje, choć sygnał dalej jest zgłaszany
         serwer.kopia = io::ErrorKind::Interrupted;
-        cmd_cofnij(&repo, "wgranie-20260101-000000", odcisk, &mut serwer, 1.0, &env, &mut info, &mut bez).unwrap_err();
+        cmd_cofnij(
+            &repo,
+            "wgranie-20260101-000000",
+            odcisk,
+            &mut serwer,
+            1.0,
+            &env,
+            &mut info,
+            &mut bez,
+        )
+        .unwrap_err();
         cmd_wgraj(&repo, "HEAD", "zły-odcisk", &mut serwer, 1.0, &env, &mut info, &mut bez).unwrap_err();
         let dziennik = fs::read_to_string(t.sciezka().join("stan/wgrywanie.jsonl")).unwrap_or_default();
         let wpisy: Vec<Value> = dziennik.lines().map(|l| json::loads(l).unwrap()).collect();
@@ -3554,7 +3585,10 @@ mod testy {
         assert_eq!(wpisy[0]["domena"], "przyklad.pl");
         assert_eq!(wpisy[0]["odcisk"], odcisk);
         assert!(wpisy[0]["blad"].as_str().unwrap().contains("zerwane połączenie"));
-        assert!(wpisy[0].get("kopia").is_none(), "kopia się nie zrobiła, więc wpis jej nie obiecuje");
+        assert!(
+            wpisy[0].get("kopia").is_none(),
+            "kopia się nie zrobiła, więc wpis jej nie obiecuje"
+        );
         assert_eq!(wpisy[1]["cofniecie_do"], "wgranie-20260101-000000");
         assert!(wpisy[2]["blad"].as_str().unwrap().contains("nie jest odciskiem wersji"));
         assert_eq!(wpisy[2]["repo"], repo);

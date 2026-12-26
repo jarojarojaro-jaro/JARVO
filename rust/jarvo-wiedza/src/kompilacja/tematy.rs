@@ -2055,10 +2055,24 @@ mod testy_wlasciciela {
         // rutyna albo strona: agent sam zapisał „decyzję”, właściciel nic w tej turze nie ustalił
         assert!(!od_wlasciciela(&szkic("decyzja", "sesja s1", "", ""), cytat));
         assert!(!od_wlasciciela(&szkic("temat", "sesja s1", "", ""), cytat));
-        assert!(!od_wlasciciela(&szkic("decyzja", "sesja s1", "sprawdź stronę Acme", ""), cytat));
+        assert!(!od_wlasciciela(
+            &szkic("decyzja", "sesja s1", "sprawdź stronę Acme", ""),
+            cytat
+        ));
         // właściciel to powiedział: jego zdanie stoi w szkicu albo model cytuje jego słowa
-        assert!(od_wlasciciela(&szkic("decyzja", "sesja s1", "torty teraz 7 dni wcześniej", "torty teraz 7 dni wcześniej"), cytat));
-        assert!(od_wlasciciela(&szkic("temat", "sesja s1", "Torty zamawia się 7 dni wcześniej, zapisz", ""), cytat));
+        assert!(od_wlasciciela(
+            &szkic(
+                "decyzja",
+                "sesja s1",
+                "torty teraz 7 dni wcześniej",
+                "torty teraz 7 dni wcześniej"
+            ),
+            cytat
+        ));
+        assert!(od_wlasciciela(
+            &szkic("temat", "sesja s1", "Torty zamawia się 7 dni wcześniej, zapisz", ""),
+            cytat
+        ));
         // decyzja wpisana wprost w panelu albo poleceniem zostaje jego
         assert!(od_wlasciciela(&szkic("decyzja", "Mózg", "", ""), cytat));
         assert!(od_wlasciciela(&szkic("temat", "Mózg", "", ""), cytat));

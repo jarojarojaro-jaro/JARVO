@@ -19,7 +19,8 @@ fn skarbiec() -> (Katalog, Skarbiec) {
 }
 
 fn szkic(sk: &Skarbiec, tytul: &str, tresc: &str) {
-    let args = json!({"typ": "fakt", "tytul": tytul, "tresc": tresc, "zrodlo": "rozmowa z właścicielem", "agent": "jarvo"});
+    let args =
+        json!({"typ": "fakt", "tytul": tytul, "tresc": tresc, "zrodlo": "rozmowa z właścicielem", "agent": "jarvo"});
     crate::zapisy::zapisz_szkic(sk, &args).unwrap();
 }
 
@@ -38,7 +39,12 @@ fn kompilacja(sk: &Skarbiec, odpowiedz: &dyn Fn(&str) -> Value) -> (Map<String, 
     let hermes = |operacja: &str, args: Value| -> Result<Value, Blad> {
         Ok(match operacja {
             "model" => jedno(&args),
-            "modele" => Value::Array(args[0].as_array().map(|l| l.iter().map(&jedno).collect()).unwrap_or_default()),
+            "modele" => Value::Array(
+                args[0]
+                    .as_array()
+                    .map(|l| l.iter().map(&jedno).collect())
+                    .unwrap_or_default(),
+            ),
             _ => Value::Null,
         })
     };
@@ -55,7 +61,11 @@ fn drugi_szkic_o_tym_samym_temacie_w_jednej_fali_pyta_model_od_nowa() {
     sk.zapisz_plik(temat, &sklej(fm.as_object().unwrap(), tresc)).unwrap();
     // właściciel zmienił zdanie dwie minuty później: oba szkice czekają na tę samą kompilację
     szkic(&sk, "Termin tortów", "Torty urodzinowe zamawia się 3 dni wcześniej.");
-    szkic(&sk, "Termin tortów zmiana", "Torty urodzinowe zamawia się 5 dni wcześniej.");
+    szkic(
+        &sk,
+        "Termin tortów zmiana",
+        "Torty urodzinowe zamawia się 5 dni wcześniej.",
+    );
     let (raport, pytania) = kompilacja(&sk, &|user| {
         let dni = if user.contains("5 dni") { "5" } else { "3" };
         json!({"decyzja": "temat", "sciezka": temat, "powod": "test",
@@ -64,5 +74,8 @@ fn drugi_szkic_o_tym_samym_temacie_w_jednej_fali_pyta_model_od_nowa() {
     assert_eq!(raport.get("ponowione"), Some(&json!(1)), "{raport:?}");
     // przy drugim pytaniu model widzi już wpis pierwszego szkicu, więc może go zastąpić
     let ostatnie = pytania.last().unwrap();
-    assert!(pytania.len() == 3 && ostatnie.contains("5 dni") && ostatnie.contains("3 dni wcześniej"), "{pytania:?}");
+    assert!(
+        pytania.len() == 3 && ostatnie.contains("5 dni") && ostatnie.contains("3 dni wcześniej"),
+        "{pytania:?}"
+    );
 }

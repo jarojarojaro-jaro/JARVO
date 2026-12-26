@@ -15,12 +15,20 @@ fn haslo_demo_znika_z_pliku_po_sygnale_w_czasie_wysylki() {
     for sygnal in [libc::SIGINT, libc::SIGTERM] {
         let app = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("karta-{}-{sygnal}", std::process::id()));
         fs::create_dir_all(app.join("out/sklep")).unwrap();
-        fs::write(app.join("jarvo.app.json"), r#"{"wersja":"1.0.0","funkcje":{"konta":true}}"#).unwrap();
+        fs::write(
+            app.join("jarvo.app.json"),
+            r#"{"wersja":"1.0.0","funkcje":{"konta":true}}"#,
+        )
+        .unwrap();
         fs::write(app.join("out/sklep/check.json"), r#"{"wyniki":[]}"#).unwrap();
         let karta = app.join("store.config.json");
         fs::write(&karta, KARTA).unwrap();
         let npx = app.join("npx");
-        fs::write(&npx, "#!/bin/sh\ncp store.config.json w-trakcie.tmp && mv w-trakcie.tmp w-trakcie\nsleep 30\n").unwrap();
+        fs::write(
+            &npx,
+            "#!/bin/sh\ncp store.config.json w-trakcie.tmp && mv w-trakcie.tmp w-trakcie\nsleep 30\n",
+        )
+        .unwrap();
         fs::set_permissions(&npx, fs::Permissions::from_mode(0o755)).unwrap();
         let mut program = Command::new(env!("CARGO_BIN_EXE_jarvo"));
         program

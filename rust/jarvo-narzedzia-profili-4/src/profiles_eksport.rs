@@ -299,12 +299,18 @@ pub fn czytaj(tekst: &str, liczbowe: &[String]) -> Result<WynikCzytania, Blad> {
     let mut iter = rekordy.into_iter();
     let fieldnames = iter.next().unwrap_or_default();
     let mapa = mapuj(&fieldnames);
-    let kolumna = |pole: &String| fieldnames.iter().position(|n| mapa.get(pole).and_then(Value::as_str) == Some(n));
+    let kolumna = |pole: &String| {
+        fieldnames
+            .iter()
+            .position(|n| mapa.get(pole).and_then(Value::as_str) == Some(n))
+    };
     let kolumny: Vec<usize> = liczbowe.iter().filter_map(kolumna).collect();
-    let dziesietny = iter
-        .as_slice()
-        .iter()
-        .any(|row| kolumny.iter().filter_map(|&k| row.get(k)).any(|s| przecinek_dziesietny(s)));
+    let dziesietny = iter.as_slice().iter().any(|row| {
+        kolumny
+            .iter()
+            .filter_map(|&k| row.get(k))
+            .any(|s| przecinek_dziesietny(s))
+    });
     let mut wiersze = Vec::new();
     for row in iter {
         if row.is_empty() {

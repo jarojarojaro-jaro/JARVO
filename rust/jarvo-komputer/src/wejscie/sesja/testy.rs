@@ -300,7 +300,10 @@ fn nowa_linia_w_polu_wieloliniowym_kasy_to_nie_proba_platnosci() {
     let w = s.klawisz("Return", uwagi.clone());
     assert_eq!((&w["structuredContent"]["ok"], s.platnosci()), (&json!(true), 0), "{w}");
     *zamek(&s.atrapa.fokus) = uwagi;
-    let w = s.sesja._krok("type_text", json!({"text": "Proszę dzwonić\ndo furtki", "window_id": 3}));
+    let w = s.sesja._krok(
+        "type_text",
+        json!({"text": "Proszę dzwonić\ndo furtki", "window_id": 3}),
+    );
     assert_eq!((&w["structuredContent"]["ok"], s.platnosci()), (&json!(true), 0), "{w}");
     // to samo w zwykłym polu kasy wysyła formularz
     *zamek(&s.atrapa.fokus) = pole_kasy("CVV", "Zapłać");

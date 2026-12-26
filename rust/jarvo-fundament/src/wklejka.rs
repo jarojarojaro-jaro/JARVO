@@ -487,7 +487,9 @@ fn dolacz_linie(
                 let ze_zrodla = cytaty.iter().any(|c| naklada(c, r))
                     || dawne.iter().any(|(d, _)| d.start < r.end && r.start < d.end)
                     || (!lit.is_empty()
-                        && zrodla.iter().any(|z| cala_linia(z, &m.w[lit.clone()]) == Some(lit.len())));
+                        && zrodla
+                            .iter()
+                            .any(|z| cala_linia(z, &m.w[lit.clone()]) == Some(lit.len())));
                 let slow = m.tekst[r.clone()]
                     .split_whitespace()
                     .filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() >= 2)
@@ -509,7 +511,9 @@ fn dolacz_linie(
             }
             let koniec = (j..linie.len()).find(|k| !dopiski[*k]).unwrap_or(linie.len());
             let krotki = koniec - j <= MAX_LINII_DOPISKU
-                && linie[j..koniec].iter().all(|r| m.tekst[r.clone()].chars().count() <= MAX_ZNAKOW_DOPISKU);
+                && linie[j..koniec]
+                    .iter()
+                    .all(|r| m.tekst[r.clone()].chars().count() <= MAX_ZNAKOW_DOPISKU);
             if !krotki || dymki.get(koniec) != Some(&Some(true)) {
                 dopiski[j..koniec].fill(false);
             }
@@ -903,7 +907,10 @@ mod testy {
     #[test]
     fn sama_wklejka_slow_adresata_to_wybor_a_cudza_zostaje_cytatem() {
         let nazwy = ["Jarvo".to_owned(), "Operator".to_owned()];
-        for w in ["Photos load twice as fast as before.", "2. Photos load twice as fast as before."] {
+        for w in [
+            "Photos load twice as fast as before.",
+            "2. Photos load twice as fast as before.",
+        ] {
             let cytaty = || rozpoznaj(w, &zrodla(), &nazwy);
             assert_eq!(cytaty().len(), 1, "{w}");
             assert!(bez_wyboru(w, cytaty(), Some("Operator")).is_empty(), "{w}");
@@ -919,9 +926,15 @@ mod testy {
     #[test]
     fn dopisek_miedzy_dwoma_skopiowanymi_dymkami_to_slowa_wlasciciela() {
         let w = "Operator, 16:40\n3 kroki · 0:12\nDone: the new bakery page is live, and every order form was tested on a phone.\ntu się zgadzam, cena 99 zł zostaje na stałe\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\na tu zamykamy o 14";
-        assert_eq!(podzial(w).1, "tu się zgadzam, cena 99 zł zostaje na stałe\na tu zamykamy o 14");
+        assert_eq!(
+            podzial(w).1,
+            "tu się zgadzam, cena 99 zł zostaje na stałe\na tu zamykamy o 14"
+        );
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nagreed, the price stays at 99 for good\nJarvo, 16:45\nPhotos load twice as fast as before.\nand here we close at two";
-        assert_eq!(podzial(w).1, "agreed, the price stays at 99 for good\nand here we close at two");
+        assert_eq!(
+            podzial(w).1,
+            "agreed, the price stays at 99 for good\nand here we close at two"
+        );
         // dłuższy nierozpoznany kawałek w dymku (wynik narzędzia, cytowana strona) zostaje cytatem
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nwynik narzędzia linia pierwsza z trzech\nwynik narzędzia linia druga z trzech\nwynik narzędzia linia trzecia z trzech\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
         assert_eq!(podzial(w).1, "co wy na to");
@@ -930,11 +943,17 @@ mod testy {
         zr.push(Zrodlo::nowe(None, 5.0, "tak"));
         let nazwy = ["Jarvo".to_owned(), "Operator".to_owned()];
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\ntak, cena 99 zł zostaje na stałe\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
-        assert_eq!(bez_cytatow(w, &rozpoznaj(w, &zr, &nazwy)), "tak, cena 99 zł zostaje na stałe\nco wy na to");
+        assert_eq!(
+            bez_cytatow(w, &rozpoznaj(w, &zr, &nazwy)),
+            "tak, cena 99 zł zostaje na stałe\nco wy na to"
+        );
         // dłuższy początek, który właściciel sam kiedyś napisał, też zostaje w jego nowym poleceniu
         zr.push(Zrodlo::nowe(None, 6.0, "wyślij to do Anny"));
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nwyślij to do Anny, ale bez ceny\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
-        assert_eq!(bez_cytatow(w, &rozpoznaj(w, &zr, &nazwy)), "wyślij to do Anny, ale bez ceny\nco wy na to");
+        assert_eq!(
+            bez_cytatow(w, &rozpoznaj(w, &zr, &nazwy)),
+            "wyślij to do Anny, ale bez ceny\nco wy na to"
+        );
         // tak samo nierozpoznana linia, po której nie ma następnego dymka, tylko dalsza treść tego samego
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nfragment cytowanej strony bez źródła\nPhotos load twice as fast as before.\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
         assert_eq!(podzial(w).1, "co wy na to");
@@ -950,15 +969,23 @@ mod testy {
 
     #[test]
     fn dluga_wklejka_skraca_sie_a_slowa_wlasciciela_zostaja() {
-        let raport: String = (0..200).map(|i| format!("> Linia raportu numer {i} z wynikiem pomiaru.\n")).collect();
+        let raport: String = (0..200)
+            .map(|i| format!("> Linia raportu numer {i} z wynikiem pomiaru.\n"))
+            .collect();
         let tekst = format!(
             "> cytat wiadomości, którą napisał Operator, 09:15:\n{raport}\nWłaściciel dopisał:\nbierzemy wariant drugi, start w poniedziałek"
         );
         let krotki = z_krotszymi_cytatami(&tekst, 300);
         assert!(krotki.chars().count() < 600, "{}", krotki.chars().count());
-        assert_eq!(slowa_wlasciciela(&krotki), "bierzemy wariant drugi, start w poniedziałek");
+        assert_eq!(
+            slowa_wlasciciela(&krotki),
+            "bierzemy wariant drugi, start w poniedziałek"
+        );
         assert!(tresc_cytatow(&krotki).starts_with("Linia raportu numer 0"));
-        assert_eq!(z_krotszymi_cytatami("zwykła wiadomość\n> z własnym znakiem", 5), "zwykła wiadomość\n> z w");
+        assert_eq!(
+            z_krotszymi_cytatami("zwykła wiadomość\n> z własnym znakiem", 5),
+            "zwykła wiadomość\n> z w"
+        );
     }
 
     #[test]

@@ -303,10 +303,7 @@ pub fn scope_kart<E: From<Blad>, U: Uruchom<E>>(
 }
 
 /// Jak `scope_kart`, ale `None` = systemd nie odpowiada.
-fn lista_scope<E, U: Uruchom<E>>(
-    systemctl: &mut Systemctl<'_, E>,
-    uruchom: &mut U,
-) -> Result<Option<Vec<String>>, E> {
+fn lista_scope<E, U: Uruchom<E>>(systemctl: &mut Systemctl<'_, E>, uruchom: &mut U) -> Result<Option<Vec<String>>, E> {
     let Some(systemctl) = systemctl()? else {
         return Ok(Some(Vec::new()));
     };
@@ -1246,15 +1243,36 @@ mod testy {
         let mut spij = |_: f64| Ok::<(), Blad>(());
         let mut zegar = || Ok::<f64, Blad>(0.0);
         let mut przerwanie = || Ok::<(), Blad>(());
-        let (zatrzymane, zywe) =
-            zatrzymaj_karte("t_aa", 0.0, &mut systemctl, &mut uruchom, &mut spij, &mut zegar, &mut przerwanie).unwrap();
+        let (zatrzymane, zywe) = zatrzymaj_karte(
+            "t_aa",
+            0.0,
+            &mut systemctl,
+            &mut uruchom,
+            &mut spij,
+            &mut zegar,
+            &mut przerwanie,
+        )
+        .unwrap();
         assert_eq!(zatrzymane, [nazwa]);
         assert_eq!(zywe, [nazwa]);
-        assert!(uruchom.wywolania[3].iter().any(|a| a == "--signal=SIGKILL"), "{:?}", uruchom.wywolania);
+        assert!(
+            uruchom.wywolania[3].iter().any(|a| a == "--signal=SIGKILL"),
+            "{:?}",
+            uruchom.wywolania
+        );
         // milczy od początku: nie wiadomo, co zatrzymać
         let mut uruchom = Atrapa::nowa(vec![Atrapa::ok("", 1)]);
         assert!(
-            zatrzymaj_karte("t_aa", 0.0, &mut systemctl, &mut uruchom, &mut spij, &mut zegar, &mut przerwanie).is_err()
+            zatrzymaj_karte(
+                "t_aa",
+                0.0,
+                &mut systemctl,
+                &mut uruchom,
+                &mut spij,
+                &mut zegar,
+                &mut przerwanie
+            )
+            .is_err()
         );
     }
 

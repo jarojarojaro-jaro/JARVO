@@ -654,7 +654,10 @@ pub fn wypchnij(app: &Path, repo: &str, przerwanie: &mut dyn FnMut() -> io::Resu
     zatwierdz(app, &env, przerwanie)?;
     let url = format!("https://github.com/{repo}.git");
     let refspec = format!("HEAD:refs/heads/{GALAZ}");
-    git_udany(&git(app, &env, &["push", "--force", &url, &refspec], przerwanie)?, "push")?;
+    git_udany(
+        &git(app, &env, &["push", "--force", &url, &refspec], przerwanie)?,
+        "push",
+    )?;
     let r = git(app, &env, &["rev-parse", "HEAD"], przerwanie)?;
     Ok(system::py_strip(&r.stdout).to_owned())
 }
@@ -1777,9 +1780,8 @@ mod testy {
         let app = t.sciezka().join("app");
         fs::create_dir_all(&app).unwrap();
         let mut bez = bez_przerwania();
-        let glowa = |bez: &mut dyn FnMut() -> io::Result<()>| {
-            git(&app, &[], &["rev-parse", "HEAD"], bez).unwrap().stdout
-        };
+        let glowa =
+            |bez: &mut dyn FnMut() -> io::Result<()>| git(&app, &[], &["rev-parse", "HEAD"], bez).unwrap().stdout;
         fs::write(app.join("a.js"), "1").unwrap();
         zatwierdz(&app, &[], &mut bez).unwrap();
         let pierwszy = glowa(&mut bez);
@@ -1790,7 +1792,10 @@ mod testy {
         // inny git trzyma indeks: `git add` pada
         fs::write(app.join(".git/index.lock"), "").unwrap();
         let blad = zatwierdz(&app, &[], &mut bez).unwrap_err();
-        assert!(matches!(&blad, BladIos::Runtime(m) if m.contains("git add") && m.contains("index.lock")), "{blad:?}");
+        assert!(
+            matches!(&blad, BladIos::Runtime(m) if m.contains("git add") && m.contains("index.lock")),
+            "{blad:?}"
+        );
         fs::remove_file(app.join(".git/index.lock")).unwrap();
         #[cfg(unix)]
         {
@@ -1800,7 +1805,10 @@ mod testy {
             fs::write(&hak, "#!/bin/sh\necho 'lint: błąd' >&2\nexit 1\n").unwrap();
             fs::set_permissions(&hak, fs::Permissions::from_mode(0o755)).unwrap();
             let blad = zatwierdz(&app, &[], &mut bez).unwrap_err();
-            assert!(matches!(&blad, BladIos::Runtime(m) if m.contains("git commit") && m.contains("lint")), "{blad:?}");
+            assert!(
+                matches!(&blad, BladIos::Runtime(m) if m.contains("git commit") && m.contains("lint")),
+                "{blad:?}"
+            );
             fs::remove_file(&hak).unwrap();
         }
         zatwierdz(&app, &[], &mut bez).unwrap();

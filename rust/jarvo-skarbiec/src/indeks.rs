@@ -25,8 +25,8 @@ use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use crate::skarbiec::{
     ARCHIWUM, BEZ_KLUCZY, FOLDERY_SKARBCA, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, KSIEGA, MAX_PYTAN_KLUCZY,
     MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, PLIK_KLUCZY, PLIKI_SPECJALNE, POZA_WYSZUKIWANIEM, SKILLE,
-    Skarbiec, WEKTORY_PACZKA, WERSJA_INDEKSU, aliasy_notatki, bez_listy_gen, bez_ogonkow, czas_epoch, dzis, folder_info, podziel,
-    sekcje_notatki, sklej, streszczenie_tresci, wartosc_str_or_empty, zastap_blok,
+    Skarbiec, WEKTORY_PACZKA, WERSJA_INDEKSU, aliasy_notatki, bez_listy_gen, bez_ogonkow, czas_epoch, dzis,
+    folder_info, podziel, sekcje_notatki, sklej, streszczenie_tresci, wartosc_str_or_empty, zastap_blok,
 };
 use crate::wektory::{KlientWektorow, Osadzacz, tekst_wektora, wektor_do_bajtow};
 
@@ -867,7 +867,15 @@ fn dodaj_sekcje(db: &Connection, n: &crate::skarbiec::Notatka, klucze: &str) -> 
         .map_err(blad_sqlite)?;
         db.execute(
             "INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi, klucze, plaskie) VALUES (?,?,?,?,?,?,?)",
-            params![s, tytul, stresz, tekst, "", klucze, plaskie(&[tytul.as_str(), stresz.as_str(), tekst.as_str(), klucze])],
+            params![
+                s,
+                tytul,
+                stresz,
+                tekst,
+                "",
+                klucze,
+                plaskie(&[tytul.as_str(), stresz.as_str(), tekst.as_str(), klucze])
+            ],
         )
         .map_err(blad_sqlite)?;
     }
@@ -950,7 +958,9 @@ fn odswiez_klucze(db: &Connection, pliki: &[String], teksty: &HashMap<String, St
             )
             .map_err(blad_sqlite)?;
         let wiersze = stmt
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+            .query_map([], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            })
             .map_err(blad_sqlite)?;
         let mut v = Vec::new();
         for w in wiersze {

@@ -272,14 +272,9 @@ pub fn program_z_manifestu(nazwa: &str, env: &Value) -> Result<Vec<String>, Blad
         app_domyslny: app.as_path(),
         pasek: false,
     };
-    let wpis = przy_uzyciu::narzedzie::<BladOperacji, _>(
-        &zadanie,
-        &mut log,
-        &mut wyjscie,
-        &mut sasiedzi,
-        &mut przerwanie,
-    )
-    .map_err(|e| Blad::komunikat(Rodzaj::Runtime, format!("{nazwa} nie jest gotowy: {e}")))?;
+    let wpis =
+        przy_uzyciu::narzedzie::<BladOperacji, _>(&zadanie, &mut log, &mut wyjscie, &mut sasiedzi, &mut przerwanie)
+            .map_err(|e| Blad::komunikat(Rodzaj::Runtime, format!("{nazwa} nie jest gotowy: {e}")))?;
     let program = przy_uzyciu::program_narzedzia(Some(&wpis), nazwa)?
         .ok_or_else(|| Blad::komunikat(Rodzaj::Runtime, format!("{nazwa} nie jest gotowy: nieznany błąd")))?;
     Ok(vec![program.to_string_lossy().into_owned()])

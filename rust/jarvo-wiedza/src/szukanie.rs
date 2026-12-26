@@ -669,7 +669,11 @@ fn zakres_folderu(folder: Option<&str>, zakres: &[String]) -> Option<Vec<String>
         return Some(zakres.to_vec());
     };
     let prefiks = format!("{folder}/");
-    if zakres.is_empty() || zakres.iter().any(|z| z.ends_with('/') && prefiks.starts_with(z.as_str())) {
+    if zakres.is_empty()
+        || zakres
+            .iter()
+            .any(|z| z.ends_with('/') && prefiks.starts_with(z.as_str()))
+    {
         return Some(vec![prefiks]);
     }
     let wezsze: Vec<String> = zakres.iter().filter(|z| z.starts_with(&prefiks)).cloned().collect();
@@ -799,7 +803,9 @@ fn bm25(
     }
     if !zrodla {
         // archiwum przeszukuje się tylko wtedy, gdy ktoś wskazał folder w archiwum (jak w `dopuszczona`)
-        let w_archiwum = folder.as_deref().is_some_and(|f| f[0].starts_with(&format!("{ARCHIWUM}/")));
+        let w_archiwum = folder
+            .as_deref()
+            .is_some_and(|f| f[0].starts_with(&format!("{ARCHIWUM}/")));
         let poza: Vec<String> = POZA_WYSZUKIWANIEM
             .iter()
             .filter(|p| !(w_archiwum && p.starts_with(ARCHIWUM)))
@@ -1628,18 +1634,34 @@ mod testy_folderu {
         let z = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
         assert_eq!(zakres_folderu(None, &z(&["user/"])), Some(z(&["user/"])));
         assert_eq!(zakres_folderu(Some("inspiracje"), &[]), Some(z(&["inspiracje/"])));
-        assert_eq!(zakres_folderu(Some("inspiracje/"), &z(&["inspiracje/", "user/"])), Some(z(&["inspiracje/"])));
-        assert_eq!(zakres_folderu(Some("projekty"), &z(&["projekty/sklep/", "user/"])), Some(z(&["projekty/sklep/"])));
+        assert_eq!(
+            zakres_folderu(Some("inspiracje/"), &z(&["inspiracje/", "user/"])),
+            Some(z(&["inspiracje/"]))
+        );
+        assert_eq!(
+            zakres_folderu(Some("projekty"), &z(&["projekty/sklep/", "user/"])),
+            Some(z(&["projekty/sklep/"]))
+        );
         assert_eq!(zakres_folderu(Some("inspiracje"), &z(&["user/"])), None);
         // 60 bliższych wektorów z innego folderu nie zasłania jedynego z szukanego
         let wektor = |x: f32| [x, 1.0f32].iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
-        let mut wiersze: Vec<(String, Vec<u8>)> = (0..60).map(|i| (format!("projekty/hosting {i}"), wektor(1.0))).collect();
+        let mut wiersze: Vec<(String, Vec<u8>)> = (0..60)
+            .map(|i| (format!("projekty/hosting {i}"), wektor(1.0)))
+            .collect();
         wiersze.push(("inspiracje/strona".to_owned(), wektor(0.2)));
         let pytania = vec![vec![1.0f32, 1.0]];
         let w_calym = najblizsze_wektory(&wiersze, &pytania, 10, &[]);
         assert!(w_calym.iter().all(|(s, _)| s.starts_with("projekty/")));
-        let w_folderze = najblizsze_wektory(&wiersze, &pytania, 10, &zakres_folderu(Some("inspiracje"), &[]).unwrap());
-        assert_eq!(w_folderze.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(), ["inspiracje/strona"]);
+        let w_folderze = najblizsze_wektory(
+            &wiersze,
+            &pytania,
+            10,
+            &zakres_folderu(Some("inspiracje"), &[]).unwrap(),
+        );
+        assert_eq!(
+            w_folderze.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(),
+            ["inspiracje/strona"]
+        );
     }
 
     #[test]
@@ -1647,7 +1669,9 @@ mod testy_folderu {
         #[derive(Debug)]
         struct StalyOsadzacz;
         impl Osadzacz for StalyOsadzacz {
-            fn model(&self) -> String { "test".to_owned() }
+            fn model(&self) -> String {
+                "test".to_owned()
+            }
             fn osadz(&self, teksty: &[String], _: Option<f64>) -> Result<Option<Vec<Vec<f32>>>, Blad> {
                 Ok(Some(vec![vec![1.0, 0.0]; teksty.len()]))
             }
@@ -1659,9 +1683,17 @@ mod testy_folderu {
         let sk = Skarbiec::nowy(&root, &stan).unwrap();
         let fm = |typ: &str| Map::from_iter([("typ".to_owned(), json!(typ))]);
         for i in 0..60 {
-            sk.zapisz_plik(&format!("projekty/p{i}"), &sklej(&fm("projekt"), &format!("# P{i}\n\nInna treść.\n"))).unwrap();
+            sk.zapisz_plik(
+                &format!("projekty/p{i}"),
+                &sklej(&fm("projekt"), &format!("# P{i}\n\nInna treść.\n")),
+            )
+            .unwrap();
         }
-        sk.zapisz_plik("inspiracje/strona", &sklej(&fm("inspiracja"), "# Strona\n\nTylko wektor.\n")).unwrap();
+        sk.zapisz_plik(
+            "inspiracje/strona",
+            &sklej(&fm("inspiracja"), "# Strona\n\nTylko wektor.\n"),
+        )
+        .unwrap();
         let mut ix = Indeks::nowy(sk).unwrap();
         ix.odswiez(false, &mut |_: &str| {}).unwrap();
         let wek = |x: f32, y: f32| [x, y].iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
@@ -1678,8 +1710,17 @@ mod testy_folderu {
                 params![wek(0.5, 0.5)],
             ).unwrap();
         }
-        let opcje = Szukanie { folder: Some("inspiracje"), wektory: Some(&StalyOsadzacz), silnik: Some("wektory"), ..Szukanie::default() };
-        let sciezki: Vec<String> = szukaj(&mut ix, "zapytanie bez slow z notatek", opcje).unwrap().iter().map(|w| w["sciezka"].as_str().unwrap_or_default().to_owned()).collect();
+        let opcje = Szukanie {
+            folder: Some("inspiracje"),
+            wektory: Some(&StalyOsadzacz),
+            silnik: Some("wektory"),
+            ..Szukanie::default()
+        };
+        let sciezki: Vec<String> = szukaj(&mut ix, "zapytanie bez slow z notatek", opcje)
+            .unwrap()
+            .iter()
+            .map(|w| w["sciezka"].as_str().unwrap_or_default().to_owned())
+            .collect();
         assert_eq!(sciezki, ["inspiracje/strona"]);
     }
 
@@ -1694,10 +1735,15 @@ mod testy_folderu {
         // 60 trafniejszych notatek z innego folderu nie może zasłonić jedynej z szukanego
         for i in 0..60 {
             let tresc = format!("# Hosting {i}\n\n**Hosting hosting hosting.**\n");
-            sk.zapisz_plik(&format!("projekty/hosting {i}"), &sklej(&fm("projekt"), &tresc)).unwrap();
+            sk.zapisz_plik(&format!("projekty/hosting {i}"), &sklej(&fm("projekt"), &tresc))
+                .unwrap();
         }
-        let dluga = format!("# Strona\n\n**Ładna strona.**\n\n{}Hosting tani.\n", "Opis układu strony. ".repeat(40));
-        sk.zapisz_plik("inspiracje/strona", &sklej(&fm("inspiracja"), &dluga)).unwrap();
+        let dluga = format!(
+            "# Strona\n\n**Ładna strona.**\n\n{}Hosting tani.\n",
+            "Opis układu strony. ".repeat(40)
+        );
+        sk.zapisz_plik("inspiracje/strona", &sklej(&fm("inspiracja"), &dluga))
+            .unwrap();
         let mut ix = Indeks::nowy(sk).unwrap();
         ix.odswiez(false, &mut |_: &str| {}).unwrap();
         let opcje = Szukanie {

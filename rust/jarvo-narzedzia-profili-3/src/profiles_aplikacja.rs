@@ -3871,7 +3871,11 @@ mod testy {
             sciezka_str(&zlacz(&dist, "index.html"))
         );
         fs::write(t.sciezka().join("sekret.txt"), "S").unwrap();
-        for adres in ["/tok/../sekret.txt", "/tok/%2e%2e/sekret.txt", "/tok/_expo/..%2F../sekret.txt"] {
+        for adres in [
+            "/tok/../sekret.txt",
+            "/tok/%2e%2e/sekret.txt",
+            "/tok/_expo/..%2F../sekret.txt",
+        ] {
             assert_eq!(
                 spa_sciezka(&sciezka_str(&dist), "/tok", adres),
                 sciezka_str(&zlacz(&dist, "index.html")),

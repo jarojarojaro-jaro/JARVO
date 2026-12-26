@@ -1365,7 +1365,8 @@ mod testy_paczki {
     fn pole_z_inna_trescia_niz_wpisana_zatrzymuje_paczke_zawsze() {
         let zly_wpis = json!({"ok": true, "tool": "type_text",
             "proof": {"confirmed": false, "text": "pole ma „125000”, a nie to, co miało być wpisane", "exact": false}});
-        let dobry_wpis = json!({"ok": true, "proof": {"confirmed": true, "text": "pole ma wpisaną treść", "exact": true}});
+        let dobry_wpis =
+            json!({"ok": true, "proof": {"confirmed": true, "text": "pole ma wpisaną treść", "exact": true}});
         let klik_bez_zmiany = json!({"ok": true, "proof": {"confirmed": false, "text": "nic się nie zmieniło"}});
         let nieczytelne = json!({"ok": true, "proof": {"confirmed": null, "text": "skutku nie da się sprawdzić"}});
         for stop in [StopPaczki::Odmowa, StopPaczki::Blad, StopPaczki::BezDowodu] {

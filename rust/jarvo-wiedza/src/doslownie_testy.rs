@@ -329,7 +329,10 @@ fn miesiac_i_dzien_z_pytania_w_obu_jezykach() {
     assert_eq!(o("co mówiłem o czerwonym swetrze, marchewce i listonoszu"), None);
     assert_eq!(o("co dokładnie mówiłem, kiedy agenci mają wysyłać raporty"), None);
     assert_eq!(o("co mówiłem 5 maja o piecu").as_deref(), Some("2026-05-01 2026-05-31"));
-    assert_eq!(o("co ustaliliśmy do końca maja").as_deref(), Some("2026-05-01 2026-05-31"));
+    assert_eq!(
+        o("co ustaliliśmy do końca maja").as_deref(),
+        Some("2026-05-01 2026-05-31")
+    );
     assert_eq!(o("co mówiłem w maju").as_deref(), Some("2026-05-01 2026-05-31"));
     // miesiąc mówi, kiedy, a nie o czym, więc nie liczy się do słów pytania; kolor się liczy
     for (pytanie, slowa) in [

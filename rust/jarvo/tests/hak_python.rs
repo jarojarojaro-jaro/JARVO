@@ -28,12 +28,23 @@ impl Repo {
 
     fn git(&self, argumenty: &[&str]) {
         let wynik = Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"])
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
             .args(argumenty)
             .current_dir(&self.0)
             .output()
             .unwrap();
-        assert!(wynik.status.success(), "{argumenty:?}: {}", String::from_utf8_lossy(&wynik.stderr));
+        assert!(
+            wynik.status.success(),
+            "{argumenty:?}: {}",
+            String::from_utf8_lossy(&wynik.stderr)
+        );
     }
 
     fn zapisz(&self, plik: &str, tresc: &str) {
@@ -47,7 +58,12 @@ impl Repo {
     /// `None`, gdy hak przepuszcza; inaczej jego komunikat. Potem repo wraca do bazy.
     fn hak(&self) -> Option<String> {
         let hak = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/hooks/python-tylko-w-dol");
-        let wynik = Command::new("sh").arg(hak).arg("baza").current_dir(&self.0).output().unwrap();
+        let wynik = Command::new("sh")
+            .arg(hak)
+            .arg("baza")
+            .current_dir(&self.0)
+            .output()
+            .unwrap();
         self.git(&["reset", "-q", "--hard", "baza"]);
         (!wynik.status.success()).then(|| String::from_utf8_lossy(&wynik.stderr).into_owned())
     }

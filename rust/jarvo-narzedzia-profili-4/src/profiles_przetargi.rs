@@ -2368,7 +2368,12 @@ mod testy {
         let blad = bzp(&mut awaria, &parametry, &mut || Ok(0.0)).unwrap_err();
         assert!(blad.polaczenie().unwrap().contains("2026-10-22"));
         // prawdziwe „nic nie ogłoszono” dalej jest wynikiem
-        assert!(bzp(&mut Mock::nowy(), &parametry, &mut || Ok(0.0)).unwrap().wiersze.is_empty());
+        assert!(
+            bzp(&mut Mock::nowy(), &parametry, &mut || Ok(0.0))
+                .unwrap()
+                .wiersze
+                .is_empty()
+        );
     }
 
     #[test]
@@ -2381,7 +2386,11 @@ mod testy {
             let argv = napisy(&["ted", "--od", "2026-09-01", "--do", "2026-09-30"]);
             assert_eq!(wynik_kod(&main(&mut z, &argv, "jarvo skrypt przetargi").unwrap()), 0);
             assert_eq!(z.zapisane[0].0.len(), stron * 250);
-            let uwagi = z.wypisy.iter().filter(|(t, s)| t.starts_with("! ") && *s == Strumien::Stderr).count();
+            let uwagi = z
+                .wypisy
+                .iter()
+                .filter(|(t, s)| t.starts_with("! ") && *s == Strumien::Stderr)
+                .count();
             assert_eq!(uwagi == 1, uwaga, "{:?}", z.wypisy);
         }
     }

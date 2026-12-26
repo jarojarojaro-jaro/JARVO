@@ -450,7 +450,10 @@ fn test_zmiana_kluczy_bez_czytania_notatek_i_bez_wektorow() {
         let db = ix.baza().expect("baza indeksu");
         wektory_wiersze(db)
     };
-    zapisz_klucze_test(&sk, &[(MUZYKA, &["czemu nutki nie grają"][..], &["odtwarzacz", "głośnik"][..])]);
+    zapisz_klucze_test(
+        &sk,
+        &[(MUZYKA, &["czemu nutki nie grają"][..], &["odtwarzacz", "głośnik"][..])],
+    );
     odswiez_z_test(&mut ix, false, |rel| -> Result<Notatka, Blad> {
         panic!("wczytaj({rel}) przy zmianie samych kluczy")
     })
@@ -563,7 +566,10 @@ fn jeden_nieczytelny_plik_nie_zatrzymuje_indeksu() {
     let sk_w = sk.clone();
     odswiez_z_test(&mut ix, false, move |rel| {
         if rel == "pojecia/zepsuta" {
-            return Err(Blad::systemu(io::Error::from(io::ErrorKind::PermissionDenied), Path::new(rel)));
+            return Err(Blad::systemu(
+                io::Error::from(io::ErrorKind::PermissionDenied),
+                Path::new(rel),
+            ));
         }
         sk_w.wczytaj(rel)
     })
@@ -581,7 +587,10 @@ fn notatka_nieczytelna_przy_pelnej_odbudowie_wraca_przy_nastepnym_odswiezeniu() 
     let sk_w = sk.clone();
     odswiez_z_test(&mut ix, true, move |rel| {
         if rel == "pojecia/zajeta" {
-            return Err(Blad::systemu(io::Error::from(io::ErrorKind::PermissionDenied), Path::new(rel)));
+            return Err(Blad::systemu(
+                io::Error::from(io::ErrorKind::PermissionDenied),
+                Path::new(rel),
+            ));
         }
         sk_w.wczytaj(rel)
     })
@@ -603,8 +612,13 @@ fn drugi_proces_czeka_na_odswiezenie_i_nie_dodaje_notatki_drugi_raz() {
     // w środku odświeżenia drugi proces nie zacznie własnego zapisu: czeka, zamiast wpisać tę samą notatkę obok
     odswiez_z_test(&mut ix, false, move |rel| {
         let drugi = Connection::open(&plik_w).expect("drugie połączenie");
-        drugi.busy_timeout(std::time::Duration::from_millis(20)).expect("limit czekania");
-        assert!(drugi.execute_batch("BEGIN IMMEDIATE").is_err(), "zapis obok trwającego odświeżenia");
+        drugi
+            .busy_timeout(std::time::Duration::from_millis(20))
+            .expect("limit czekania");
+        assert!(
+            drugi.execute_batch("BEGIN IMMEDIATE").is_err(),
+            "zapis obok trwającego odświeżenia"
+        );
         sk_w.wczytaj(rel)
     })
     .expect("odświeżenie");
@@ -623,10 +637,26 @@ fn drugi_proces_czeka_na_odswiezenie_i_nie_dodaje_notatki_drugi_raz() {
 #[test]
 fn slowa_z_l_znajduja_sie_takze_bez_ogonkow() {
     let (_kat, sk) = skarbiec_testowy();
-    notatka(&sk, "bledy/sklep", "Błąd płatności w sklepie", "Główny właściciel musi wyłączyć Łódź.", "blad", &[]);
+    notatka(
+        &sk,
+        "bledy/sklep",
+        "Błąd płatności w sklepie",
+        "Główny właściciel musi wyłączyć Łódź.",
+        "blad",
+        &[],
+    );
     let mut ix = Indeks::nowy(sk).expect("indeks");
     odswiez(&mut ix, false);
-    for pytanie in ["blad", "platnosci", "wylaczyc", "glowny", "wlasciciel", "lodz", "błąd", "płatności"] {
+    for pytanie in [
+        "blad",
+        "platnosci",
+        "wylaczyc",
+        "glowny",
+        "wlasciciel",
+        "lodz",
+        "błąd",
+        "płatności",
+    ] {
         assert_eq!(wyniki(&ix, pytanie), ["bledy/sklep"], "{pytanie}");
     }
 }

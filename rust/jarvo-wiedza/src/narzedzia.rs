@@ -471,7 +471,10 @@ fn wykonaj_narzedzie(
             let sygnatury = lista_pythona(args.get("sygnatury"))?;
             let mut a = Map::new();
             if p.kontekst == "primary" {
-                let cytat = swieze::cytat(&crate::wyciag::slowa_tury(p.biezaca_wiadomosc()), &format!("{tytul}\n{tresc}"));
+                let cytat = swieze::cytat(
+                    &crate::wyciag::slowa_tury(p.biezaca_wiadomosc()),
+                    &format!("{tytul}\n{tresc}"),
+                );
                 a.insert("cytat".to_owned(), Value::String(cytat));
             }
             a.insert("typ".to_owned(), Value::String(typ));

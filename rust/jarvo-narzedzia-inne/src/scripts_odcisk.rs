@@ -523,7 +523,10 @@ mod testy {
             let root = fs::metadata(zamkniety.join("koszyk.js")).is_ok();
             let wynik = odcisk(std::slice::from_ref(&paczka));
             fs::set_permissions(&zamkniety, fs::Permissions::from_mode(0o755)).unwrap();
-            assert!(root || matches!(wynik, Err(BladOdcisku::Rdzen(Blad::System { .. }))), "{prawa:o}: {wynik:?}");
+            assert!(
+                root || matches!(wynik, Err(BladOdcisku::Rdzen(Blad::System { .. }))),
+                "{prawa:o}: {wynik:?}"
+            );
         }
     }
 
