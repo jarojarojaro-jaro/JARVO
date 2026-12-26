@@ -223,7 +223,29 @@ async fn czytaj_cialo(cialo: Body) -> Result<Value, Response> {
     let bajty = to_bytes(cialo, usize::MAX).await.map_err(|_| blad_wewnetrzny())?;
     dekoduj_json(&bajty)
         .and_then(|t| loads(&t).ok())
+        .and_then(bez_znacznikow)
         .ok_or_else(blad_wewnetrzny)
+}
+
+/// Napisy bez zapisu, którym `loads` oznacza U+FFFE (z `f`) i połówki znaków UTF-16 (z U+E000…); połówka to błąd.
+fn bez_znacznikow(v: Value) -> Option<Value> {
+    let napis = |s: String| {
+        let znaczniki = s.matches('\u{fffe}').count();
+        if znaczniki == 0 {
+            return Some(s);
+        }
+        (znaczniki == s.matches("\u{fffe}f").count()).then(|| s.replace("\u{fffe}f", "\u{fffe}"))
+    };
+    Some(match v {
+        Value::String(s) => Value::String(napis(s)?),
+        Value::Array(a) => Value::Array(a.into_iter().map(bez_znacznikow).collect::<Option<_>>()?),
+        Value::Object(o) => Value::Object(
+            o.into_iter()
+                .map(|(k, x)| Some((napis(k)?, bez_znacznikow(x)?)))
+                .collect::<Option<_>>()?,
+        ),
+        v => v,
+    })
 }
 
 fn obiekt(v: &Value) -> Result<&Map<String, Value>, Response> {
