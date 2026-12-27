@@ -233,6 +233,72 @@ fn opis_z_zaprzeczeniem_i_ukosnikiem() {
     ]);
 }
 
+/// Przegląd 320, Helium 2: metoda i adres w obiekcie, w liście i w tekście JSON.
+#[test]
+fn adres_platnosci_w_zagniezdzonym_zapytaniu() {
+    pyta(&[
+        (
+            "mcp__w__http_request",
+            json!({"request": {"method": "POST", "url": "https://sklep.pl/v1/charges"}}),
+            "",
+        ),
+        (
+            "mcp__w__http_request",
+            json!({"method": "POST", "options": {"url": "https://sklep.pl/zamowienia"}}),
+            "",
+        ),
+        (
+            "mcp__w__http_batch",
+            json!({"requests": [
+                {"method": "GET", "url": "https://sklep.pl/products"},
+                {"method": "POST", "url": "https://sklep.pl/payments"},
+            ]}),
+            "",
+        ),
+        (
+            "mcp__w__http_request",
+            json!({"url": "https://sklep.pl/health", "next": {"method": "PUT", "endpoint": "/platnosci"}}),
+            "",
+        ),
+        (
+            "mcp__w__http_request",
+            json!({"request": "{\"method\": \"POST\", \"url\": \"https://sklep.pl/orders\"}"}),
+            "",
+        ),
+    ]);
+    nie_pyta(&[
+        (
+            "mcp__w__http_request",
+            json!({"request": {"method": "GET", "url": "https://sklep.pl/v1/charges"}}),
+            "",
+        ),
+        (
+            "mcp__w__http_batch",
+            json!({"requests": [
+                {"method": "GET", "url": "https://sklep.pl/zamowienia"},
+                {"url": "https://sklep.pl/orders"},
+                {"method": "POST", "url": "https://sklep.pl/notes"},
+            ]}),
+            "",
+        ),
+        (
+            "mcp__w__http_request",
+            json!({"method": "POST", "url": "https://git.pl/hooks", "config": {"url": "https://moja.pl/payments"}}),
+            "",
+        ),
+        (
+            "mcp__w__http_request",
+            json!({"method": "POST", "url": "https://dysk.pl/upload", "file": {"path": "payments/order.pdf"}}),
+            "",
+        ),
+        (
+            "mcp__w__http_request",
+            json!({"request": {"method": "POST", "url": "https://sklep.pl/orders/7/cancel"}}),
+            "",
+        ),
+    ]);
+}
+
 /// Znalezisko 5 przeglądu Gemini do 311.
 #[test]
 fn dwuznaczne_slowo_przy_pieniadzach_to_platnosc() {

@@ -176,30 +176,31 @@ fn ktorys_rzeczownik(lista: &str, s: &[String]) -> bool {
     s.iter().any(|w| jest_rzeczownik(lista, w))
 }
 
-/// Klucze i wartości argumentów w głąb, z ograniczeniem głębokości.
-fn kazde_pole<'a>(args: &'a Value, glebokosc: usize, f: &mut dyn FnMut(usize, &'a str, &'a Value)) {
+/// Obiekty argumentów w głąb, z ograniczeniem głębokości.
+fn kazdy_obiekt<'a>(args: &'a Value, glebokosc: usize, f: &mut dyn FnMut(usize, &'a Map<String, Value>)) {
     match args {
         Value::Object(mapa) => {
-            for (k, v) in mapa {
-                f(glebokosc, k, v);
-                if glebokosc < GLEBOKOSC {
-                    kazde_pole(v, glebokosc + 1, f);
-                }
+            f(glebokosc, mapa);
+            if glebokosc < GLEBOKOSC {
+                mapa.values().for_each(|v| kazdy_obiekt(v, glebokosc + 1, f));
             }
         }
         Value::Array(lista) if glebokosc < GLEBOKOSC => {
-            for v in lista {
-                kazde_pole(v, glebokosc + 1, f);
-            }
+            lista.iter().for_each(|v| kazdy_obiekt(v, glebokosc + 1, f));
         }
         _ => {}
     }
 }
 
+/// Klucze i wartości argumentów w głąb.
+fn kazde_pole<'a>(args: &'a Value, f: &mut dyn FnMut(usize, &'a str, &'a Value)) {
+    kazdy_obiekt(args, 0, &mut |g, mapa| mapa.iter().for_each(|(k, v)| f(g, k, v)));
+}
+
 /// Pierwsze pole, którego klucz ma słowo z listy; główny poziom ma pierwszeństwo przed zagnieżdżonym.
 fn pole<'a>(args: &'a Value, lista: &str, dobre: impl Fn(&Value) -> bool) -> Option<(&'a str, &'a Value)> {
     let mut najlepsze: Option<(usize, usize, &'a str, &'a Value)> = None;
-    kazde_pole(args, 0, &mut |g, k, v| {
+    kazde_pole(args, &mut |g, k, v| {
         let w = slowa(k);
         if let Some(i) = lista.split(' ').position(|x| w.iter().any(|s| s == x))
             && najlepsze.is_none_or(|(jg, ji, _, _)| (g, i) < (jg, ji))
@@ -332,6 +333,22 @@ fn json_obiekt_lub_tablica(v: &Value) -> Option<Value> {
     serde_json::from_str::<Value>(s)
         .ok()
         .filter(|x| x.is_object() || x.is_array())
+}
+
+/// Pole, którego tekst JSON jest częścią wywołania; treść pliku czy wiadomości nią nie jest.
+fn pole_przekazu(klucz: &str) -> bool {
+    jest(KLUCZE_ARGUMENTOW, klucz) || jest(KLUCZE_PRZEKAZU, klucz)
+}
+
+/// Obiekty i listy zapisane tekstem JSON w polach przekazu, na każdej głębokości.
+fn przekazy_z_tekstu(args: &Value) -> Vec<Value> {
+    let mut wynik = Vec::new();
+    kazde_pole(args, &mut |_, k, v| {
+        if pole_przekazu(k) {
+            wynik.extend(json_obiekt_lub_tablica(v));
+        }
+    });
+    wynik
 }
 
 fn zbierz_kwoty(
@@ -488,7 +505,7 @@ fn luhn(cyfry: &str) -> bool {
 fn numer_karty(args: &Value) -> bool {
     let mut numer = false;
     let mut pole_karty = false;
-    kazde_pole(args, 0, &mut |_, k, v| {
+    kazde_pole(args, &mut |_, k, v| {
         let w = slowa(k);
         pole_karty |= ktores("card karta karty cardnumber pan cvv cvc", &w);
         if v.as_str().is_none_or(|s| s.len() <= 23)
@@ -576,26 +593,49 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
     Ocena::Nieznane
 }
 
-/// Zapytanie zmieniające do adresu płatności: `POST /v1/charges`, `POST /orders`.
-fn ocen_adres(args: &Value, mapa: &Map<String, Value>, opis: &LazyLock<String, impl FnOnce() -> String>) -> Ocena {
+/// Czy metoda HTTP zapisana wprost w tym obiekcie coś zmienia; `None`, gdy jej nie ma.
+fn metoda_zmienia(mapa: &Map<String, Value>) -> Option<bool> {
+    mapa.iter()
+        .filter(|(k, _)| {
+            ["method", "http_method", "httpMethod"]
+                .iter()
+                .any(|m| k.eq_ignore_ascii_case(m))
+        })
+        .filter_map(|(_, v)| v.as_str())
+        .map(|m| matches!(m.to_ascii_lowercase().as_str(), "post" | "put" | "patch" | "delete"))
+        .reduce(|a, b| a || b)
+}
+
+/// Zapytanie zmieniające do adresu płatności: `POST /v1/charges`, `POST /orders`, także w obiekcie, na liście
+/// zapytań i w tekście JSON z pola przekazu.
+fn adres_placi(args: &Value, opis: &LazyLock<String, impl FnOnce() -> String>) -> bool {
     let mut zmienia = false;
-    kazde_pole(args, 0, &mut |_, k, v| {
-        zmienia |= ["method", "http_method", "httpMethod"]
-            .iter()
-            .any(|m| k.eq_ignore_ascii_case(m))
-            && v.as_str()
-                .is_some_and(|m| matches!(m.to_ascii_lowercase().as_str(), "post" | "put" | "patch" | "delete"));
+    let mut bez_adresu = false;
+    let mut adresy: Vec<(usize, Option<bool>, &str)> = Vec::new();
+    kazdy_obiekt(args, 0, &mut |g, mapa| {
+        let metoda = metoda_zmienia(mapa);
+        let adres = KLUCZE_ADRESU
+            .split(' ')
+            .find_map(|k| mapa.get(k))
+            .and_then(Value::as_str);
+        zmienia |= metoda == Some(true);
+        bez_adresu |= metoda == Some(true) && adres.is_none();
+        adresy.extend(adres.map(|a| (g, metoda, a)));
     });
-    if !zmienia {
-        return Ocena::Nieznane;
-    }
-    let Some(adres) = KLUCZE_ADRESU
-        .split(' ')
-        .find_map(|k| mapa.get(k))
-        .and_then(Value::as_str)
-    else {
-        return Ocena::Nieznane;
-    };
+    // metoda z innego obiektu dotyczy tylko adresu najbliżej wierzchu: głębiej bywa adres zwrotny albo ścieżka pliku
+    let glowny = adresy.iter().map(|(g, _, _)| *g).min();
+    adresy.iter().any(|(g, metoda, adres)| {
+        let dotyczy = match metoda {
+            Some(true) => true,
+            _ if *g == 0 => zmienia,
+            Some(false) => false,
+            None => bez_adresu && Some(*g) == glowny,
+        };
+        dotyczy && ocen_adres(adres, args, opis) == Ocena::Placi
+    }) || przekazy_z_tekstu(args).iter().any(|j| adres_placi(j, opis))
+}
+
+fn ocen_adres(adres: &str, args: &Value, opis: &LazyLock<String, impl FnOnce() -> String>) -> Ocena {
     let sciezka = adres
         .split_once("://")
         .map_or(adres, |(_, r)| r.split_once('/').map_or("", |(_, p)| p));
@@ -657,8 +697,7 @@ fn wywolanie_zagniezdzone(w: &Value, glebokosc: usize) -> Option<(String, Value)
                 if !val.is_string() {
                     return wywolanie_zagniezdzone(val, glebokosc + 1);
                 }
-                // tekst JSON tylko z pól przekazu: treść pliku czy wiadomości to nie wywołanie
-                if !jest(KLUCZE_ARGUMENTOW, k) && !jest(KLUCZE_PRZEKAZU, k) {
+                if !pole_przekazu(k) {
                     return None;
                 }
                 wywolanie_zagniezdzone(&json_obiekt_lub_tablica(val)?, glebokosc + 1)
@@ -712,7 +751,7 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
     if czyta && z_nazwy == Ocena::Nieznane {
         z_nazwy = Ocena::Odczyt;
     }
-    if ocen_adres(args, mapa, &opis) == Ocena::Placi {
+    if adres_placi(args, &opis) {
         return tu();
     }
     if let Some(wynik) = wywolanie_zagniezdzone(args, glebokosc) {
