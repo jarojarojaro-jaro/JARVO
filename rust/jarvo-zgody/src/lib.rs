@@ -2,6 +2,7 @@
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), `klucze.py`, `obraz.py` i `ciaglosc.py`.
 //! Styk C ABI jest w `jarvo-py/src/wtyczki.rs`; ten moduł nie zawiera `unsafe`.
 
+mod bramka;
 pub mod decyzje;
 pub mod kasowanie;
 pub mod klucze;
@@ -144,6 +145,7 @@ fn sciezka<'a>(argumenty: &'a [Value], operacja: &str) -> Result<Option<&'a Path
 /// (nigdy jako decyzję przepuść).
 pub fn dyspozytor(nazwa: &str, argumenty: &[Value]) -> Result<Value, String> {
     match nazwa {
+        n if n.starts_with("bramka.") => bramka::dyspozytor(n, argumenty),
         "straznik_zgod" => {
             ile(argumenty, 4, nazwa)?;
             let tool_name = tekst(argumenty, 0, nazwa)?;

@@ -21,7 +21,6 @@ logger = logging.getLogger(__name__)
 _HERE = Path(__file__).resolve().parent
 _ZAMEK = threading.Lock()
 SMART_LIMIT_S = 20.0
-OSASCRIPT_S = 30
 
 
 def _zamroz(env=None):
@@ -181,8 +180,9 @@ def _hermes_nieczytelne(polecenie: str) -> bool:
     """Czy Hermes uzna polecenie za nieczytelne dla swojego parsera (limit albo zepsute cudzysłowy przy interpreterze)."""
     try:
         from tools.approval_detection import detect_dangerous_command, detect_hardline_command
-        return (detect_hardline_command(polecenie)[1] in NIECZYTELNE_HERMESA
-                or detect_dangerous_command(polecenie)[2] in NIECZYTELNE_HERMESA)
+        return wywolaj({"opis_twardej": lambda: detect_hardline_command(polecenie)[1],
+                        "opis_groznego": lambda: detect_dangerous_command(polecenie)[2]},
+                       "bramka.nieczytelne", NIECZYTELNE_HERMESA)
     except Exception:
         return False
 
@@ -198,26 +198,31 @@ def _hermes_zapyta(narzedzie: str, tresc: str) -> Optional[Tuple[str, str, str]]
         from tools.approval_context import _get_approval_mode
         from tools.approval_detection import detect_dangerous_command, detect_hardline_command
         from tools.approval_floors import _command_matches_permanent_allowlist, _match_user_deny_rule
-        if _get_approval_mode() != "smart" or ap._yolo_active():
-            return None
-        _, cli, brama, pyta = ap._presence()
-        if narzedzie == "execute_code":
-            if ap._unattended_contexts() or not (brama or pyta):
-                return None
-            klucz, opis = "execute_code", ap._EXECUTE_CODE_DESCRIPTION
-        else:
-            if not (cli or brama or pyta) or detect_hardline_command(tresc)[0] or _match_user_deny_rule(tresc) \
-                    or _command_matches_permanent_allowlist(tresc):
-                return None
+
+        def obecnosc():
+            _, cli, brama, pyta = ap._presence()
+            return bool(cli), bool(brama), bool(pyta)
+
+        def grozne():
             groznie, klucz, opis = detect_dangerous_command(tresc)
-            if not groznie:
-                return None
-        sesja = ap.get_current_session_key()
-        with _ZAMEK:
-            nasza = (sesja, klucz) in _PRZEPUSZCZONE
-        if ap.is_approved(sesja, klucz) and not nasza:
-            return None
-        return sesja, klucz, opis
+            return bool(groznie), klucz, opis
+
+        def zgoda(klucz):
+            sesja = ap.get_current_session_key()
+            with _ZAMEK:
+                nasza = (sesja, klucz) in _PRZEPUSZCZONE
+            return sesja, nasza, bool(ap.is_approved(sesja, klucz))
+
+        wynik = wywolaj({
+            "tryb": _get_approval_mode, "yolo": lambda: bool(ap._yolo_active()), "obecnosc": obecnosc,
+            "bez_czlowieka": lambda: bool(ap._unattended_contexts()),
+            "opis_kodu": lambda: ap._EXECUTE_CODE_DESCRIPTION,
+            "twarde": lambda: bool(detect_hardline_command(tresc)[0]),
+            "zakazane": lambda: bool(_match_user_deny_rule(tresc)),
+            "na_stale": lambda: bool(_command_matches_permanent_allowlist(tresc)),
+            "grozne": grozne, "zgoda": zgoda,
+        }, "bramka.zapyta", narzedzie)
+        return None if wynik is None else tuple(wynik)
     except Exception:
         logger.debug("jarvo-zgody: nie ustaliłem, czy Hermes zapyta o %s", narzedzie, exc_info=True)
         return None
@@ -451,12 +456,19 @@ def przejmij_straznika_przegladarki() -> bool:
 
 def krotkie_osascript(tool_name="", args=None, next_call=None, **_):
     """AppleScript potrafi wisieć do limitu (pytanie Maca o uprawnienia, wypisanie całego okna), a dopisek właściciela
-    dochodzi dopiero po końcu narzędzia: najwyżej OSASCRIPT_S sekund."""
-    if tool_name == "terminal" and "osascript" in str((args or {}).get("command")) and not args.get("background"):
+    dochodzi dopiero po końcu narzędzia: najwyżej 30 sekund (bramka.rs)."""
+    if tool_name == "terminal" and args:
+        def timeout():
+            limit = args.get("timeout")
+            return int(limit) if limit else None
+
         try:
-            args = {**args, "timeout": min(int(args.get("timeout") or OSASCRIPT_S), OSASCRIPT_S)}
+            limit = wywolaj({"timeout": timeout}, "bramka.limit_osascript",
+                            str(args.get("command")), bool(args.get("background")))
         except (TypeError, ValueError):
-            pass                                    # zły timeout odrzuca samo narzędzie
+            limit = None                            # zły timeout odrzuca samo narzędzie
+        if limit is not None:
+            args = {**args, "timeout": limit}
     return next_call(args)
 
 
