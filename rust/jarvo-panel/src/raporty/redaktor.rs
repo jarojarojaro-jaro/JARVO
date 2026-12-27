@@ -50,6 +50,8 @@ const ZLECEN_DZIENNIE: i64 = 6;
 
 pub(super) struct Wejscie {
     wpisy: Vec<Wpis>,
+    /// Identyfikatory wpisów z nieudanych biegów.
+    bledy: HashSet<String>,
     pelne: HashMap<String, String>,
     sprawy: Vec<Sprawa>,
     dopiski: Vec<Dopisek>,
@@ -459,9 +461,9 @@ fn ten_sam_widok(a: &Karta, b: &Karta) -> bool {
 }
 
 /// Karta bez modelu: pytania i sedno raportu słowami agenta, żeby decyzja, awaria albo przypomnienie nie zniknęły
-/// z wierzchu.
-fn surowa_karta(w: &Wpis) -> Option<Karta> {
-    let s: Value = serde_json::from_str(&streszczenie::zapis(&w.tekst, false)).ok()?;
+/// z wierzchu. `blad`: bieg się nie udał, choćby treść tego nie mówiła.
+fn surowa_karta(w: &Wpis, blad: bool) -> Option<Karta> {
+    let s: Value = serde_json::from_str(&streszczenie::zapis(&w.tekst, blad)).ok()?;
     let stan = s.get("stan").and_then(Value::as_str)?;
     let sam = |t: &str| Tekst {
         pl: t.to_owned(),
@@ -598,6 +600,7 @@ impl Archiwum {
             wiersze.collect::<Result<Vec<_>, _>>()?
         };
         let mut wpisy = Vec::new();
+        let mut bledy = HashSet::new();
         let mut pelne = HashMap::new();
         for (mut w, rodzaj, sesja, blad) in nowe {
             if rodzaj == "karta"
@@ -646,6 +649,9 @@ impl Archiwum {
                 && let Some(nowe) = red::nowe_linie(&w.tekst, &poprzednie)
             {
                 w.tekst = nowe;
+            }
+            if blad {
+                bledy.insert(w.id.clone());
             }
             wpisy.push(w);
         }
@@ -738,6 +744,7 @@ impl Archiwum {
         };
         Ok(Some(Wejscie {
             wpisy,
+            bledy,
             pelne,
             sprawy,
             dopiski,
@@ -911,13 +918,14 @@ impl Archiwum {
         let Some(w) = self.przesiej(teraz)? else {
             return Ok(None);
         };
+        let surowa = |x: &Wpis| surowa_karta(x, w.bledy.contains(&x.id));
         let mut blad = None;
         let mut wynik = red::Wynik::default();
         if !w.wpisy.is_empty() {
             match uloz(&w, teraz, pytaj) {
                 Ok(u) => wynik = u,
                 Err(e) if ostatnia_proba => {
-                    for karta in w.wpisy.iter().filter(|x| !x.przypomnienie).filter_map(surowa_karta) {
+                    for karta in w.wpisy.iter().filter(|x| !x.przypomnienie).filter_map(surowa) {
                         wynik.dodaj_karte(karta, None, &w.sprawy, teraz);
                     }
                     blad = Some(e);
@@ -927,7 +935,7 @@ impl Archiwum {
         }
         for x in w.wpisy.iter().filter(|x| x.przypomnienie) {
             if !wynik.karty.iter().any(|(_, k)| k.zrodla.contains(&x.id)) {
-                wynik.karty.extend(surowa_karta(x).map(|k| (None, k)));
+                wynik.karty.extend(surowa(x).map(|k| (None, k)));
             }
         }
         let mut poprawione = Vec::new();
@@ -2255,6 +2263,41 @@ mod testy {
         assert_eq!(karty[0]["pytania"][0]["pl"], pytanie);
         p.odpowiedz(karty[0]["id"].as_i64().unwrap(), 0, "nie", Value::Null);
         assert!(p.grupa("wierzch").is_empty());
+    }
+
+    /// Znalezisko 4 przeglądu Neon do 321.
+    #[test]
+    fn awaria_rutyny_bez_modelu_zostaje_w_aktualizacjach() {
+        for (tekst, tytul) in [
+            (
+                "Traceback (most recent call last):\n  File \"x.py\", line 1\nConnectionError: host unreachable",
+                "ConnectionError: host unreachable",
+            ),
+            ("(No response generated)", "(No response generated)"),
+            ("Brama nie oddała wyniku.", "Brama nie oddała wyniku."),
+        ] {
+            for blad in [true, false] {
+                let p = Proba::nowa();
+                p.wpis("w1", TERAZ - 60.0, tekst, false);
+                {
+                    let mut wewn = p.a.blokada();
+                    let db = p.a.baza(&mut wewn.db).unwrap();
+                    db.execute("UPDATE raporty SET blad = ? WHERE id = 'w1'", [blad])
+                        .unwrap();
+                }
+                p.a.redaguj(TERAZ, true, &mut |_, _| Err("limit".into())).unwrap();
+                let karty = p.grupa("wierzch");
+                if blad {
+                    assert_eq!(karty.len(), 1, "{tekst}");
+                    assert_eq!(karty[0]["rodzaj"], "zepsute", "{tekst}");
+                    assert_eq!(karty[0]["tytul"], json!({"pl": tytul, "en": tytul}));
+                    assert_eq!(p.los("w1"), "sprawa");
+                } else {
+                    assert!(karty.is_empty(), "zwykły raport nie jest awarią: {tekst}");
+                    assert_eq!(p.los("w1"), "reszta");
+                }
+            }
+        }
     }
 
     #[test]
