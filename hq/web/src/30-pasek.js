@@ -357,7 +357,8 @@ function ZawartoscPaska({ trasa }) {
   const lista = useSklep((s) => s.lista);
   const saRozmowcy = useSklep((s) => s.rozmowcy.length > 0);
   const inneOtwarte = useSklep((s) => s.inne_otwarte);
-  const inne = !saRozmowcy || inneOtwarte || lista.filtr !== "rozmowy" || !!lista.q;
+  const inne = !saRozmowcy || inneOtwarte;
+  const nav = useRef(null);
   const [wiecej, setWiecej] = useState(null);       // kotwica menu „⋯” obok Szukaj (Archiwum, Kosz)
   const grupy = useMemo(() => inne ? grupyListy(lista, Date.now() / 1000) : [], [inne, lista.porzadek, lista.wg_klucza]);
   const [menu, setMenu] = useState(null);           // {w, kotwica}
@@ -420,7 +421,7 @@ function ZawartoscPaska({ trasa }) {
       <h2 class="j-sekcja" id="j-sekcja-rozm">${T("rozm.sekcja_t")}</h2>
       <${ListaRozmowcow} trasa=${trasa}/>
       <button type="button" class="j-inne" aria-expanded=${String(inne)} aria-controls="j-inne-l"
-        onClick=${() => sklep.ustaw((s) => ({ ...s, inne_otwarte: !inne }))}>
+        onClick=${() => sklep.ustaw({ inne_otwarte: !inne })}>
         <span>${T("rozm.inne")}</span><span aria-hidden="true">${inne ? "▾" : "▸"}</span>
         ${!inne && lista.porzadek.length > 0 && html`<small>${lista.porzadek.length}</small>`}</button></div>`}
     ${inne && html`<div class=${cx("j-inne-l", saRozmowcy && "is-pod-rozm")} id="j-inne-l">
@@ -435,7 +436,7 @@ function ZawartoscPaska({ trasa }) {
       { id: "archiwum", ikona: "folder", tekst: T("pasek.filtr_archiwum"), akcja: () => akcje.filtrListy("archiwum") },
       { id: "kosz", ikona: "trash", tekst: T("pasek.filtr_kosz"), akcja: () => akcje.filtrListy("kosz") }]}/>`}
     ${filtr !== "rozmowy" && html`<div class="j-filtr">
-      <button type="button" class="j-link" onClick=${() => akcje.filtrListy("rozmowy")}><${Ikona} n="back" r=${14}/>${T("pasek.rozmowy")}</button>
+      <button type="button" class="j-link" onClick=${() => { Fokus.odloz(".j-szukaj-m"); akcje.filtrListy("rozmowy"); }}><${Ikona} n="back" r=${14}/>${T("pasek.rozmowy")}</button>
       <b>${T(`pasek.filtr_${filtr}`)}</b></div>`}
     <div class="j-lista" ref=${listaEl}>
       ${tresc}

@@ -9,7 +9,7 @@ Object.assign(SLOWNIK.pl, {
   "ui.otworz": "Otwórz", "szuflada.tytul": "Ustawienia", "szuflada.konto": "Konto", "szuflada.pelne_okno": "Otwórz w pełnym oknie",
   "szuflada.motyw": "Motyw", "szuflada.jezyk_opis": "Język zmienia się też w klasycznym panelu.", "szuflada.wyloguj": "Wyloguj",
   "szuflada.wyloguj_opis": "Kończy sesję w tej przeglądarce", "szuflada.bez_logowania": "Bez logowania na tym komputerze",
-  "szuflada.bez_logowania_opis": "Panel słucha tylko na 127.0.0.1, więc nie ma hasła ani wylogowania",
+  "szuflada.bez_logowania_opis": "Połączenie lokalne nie wymaga hasła ani wylogowania.",
   "szuflada.klasyczny": "Klasyczny panel", "szuflada.klasyczny_opis": "Starsze, techniczne widoki: sesje, logi, konfiguracja",
   "szuflada.skroty": "Skróty klawiszowe", "szuflada.wersja": "Wersja Jarva", "szuflada.wersja_opis": "Przyda się, gdy zgłaszasz problem.",
   "szuflada.skroty_pokaz": "Pokaż skróty klawiszowe", "akt.tytul": "Aktualizacja", "akt.aktualna": "Masz najnowszą wersję.",
@@ -27,7 +27,7 @@ Object.assign(SLOWNIK.en, {
   "ui.otworz": "Open", "szuflada.tytul": "Settings", "szuflada.konto": "Account", "szuflada.pelne_okno": "Open in a full window",
   "szuflada.motyw": "Theme", "szuflada.jezyk_opis": "The classic dashboard switches language too.", "szuflada.wyloguj": "Log out",
   "szuflada.wyloguj_opis": "Ends the session in this browser", "szuflada.bez_logowania": "No sign-in on this computer",
-  "szuflada.bez_logowania_opis": "The dashboard listens only on 127.0.0.1, so there is no password and no logout",
+  "szuflada.bez_logowania_opis": "This local connection needs no password or logout.",
   "szuflada.klasyczny": "Classic dashboard", "szuflada.klasyczny_opis": "Older technical views: sessions, logs, configuration",
   "szuflada.skroty": "Keyboard shortcuts", "szuflada.wersja": "Jarvo version", "szuflada.wersja_opis": "Useful when you report a problem.",
   "szuflada.skroty_pokaz": "Show keyboard shortcuts", "akt.tytul": "Update", "akt.aktualna": "You have the latest version.",
@@ -410,6 +410,12 @@ function SekcjaPowiadomienia() {
   const u = useSklep((s) => s.ustawienia);
   const wspiera = typeof window !== "undefined" && "Notification" in window;
   const [zgoda, setZgoda] = useState(wspiera ? Notification.permission : "brak");
+  useEffect(() => {
+    if (!wspiera) return;
+    const odswiez = () => setZgoda(Notification.permission);
+    window.addEventListener("focus", odswiez);
+    return () => window.removeEventListener("focus", odswiez);
+  }, [wspiera]);
   const powiadomienia = async (v) => {
     sklep.zmien("ustawienia", { powiadomienia: v, zapytano_o_powiadomienia: true });
     if (v && wspiera && Notification.permission === "default") setZgoda(await Notification.requestPermission());
@@ -417,7 +423,7 @@ function SekcjaPowiadomienia() {
   return html`<${Naglowek} id="powiadomienia"/>
     <div class="j-karta">
       <${Wiersz} ikona="alert" tytul=${T("ust.powiadomienia_przegladarki")} opis=${T(`ust.zgoda_${zgoda}`)}>
-        <${Przelacznik} wl=${u.powiadomienia && wspiera} disabled=${!wspiera || zgoda === "denied"} etykieta=${T("ust.powiadomienia_przegladarki")}
+        <${Przelacznik} wl=${u.powiadomienia && zgoda === "granted"} disabled=${!wspiera || zgoda === "denied"} etykieta=${T("ust.powiadomienia_przegladarki")}
           onZmien=${powiadomienia}/></${Wiersz}>
       <${Wiersz} ikona="play" tytul=${T("ust.dzwiek")} opis=${T("ust.dzwiek_opis")}>
         <${Przelacznik} wl=${u.dzwiek} etykieta=${T("ust.dzwiek")} onZmien=${(v) => sklep.zmien("ustawienia", { dzwiek: v })}/></${Wiersz}>
@@ -428,9 +434,16 @@ function SekcjaPowiadomienia() {
 
 // Dostęp (tylko odczyt, GET /app `dostep`): panel w sieci; adres raz, pod tytułem (długi łamie się), z „Kopiuj”;
 // klucz jednorazowy wydaje `jarvo panel klucz`
+function adresPanelu(d) {
+  if (!d || !(d.nazwa || d.adres)) return "";
+  // Tailscale Serve przyjmuje HTTPS na nazwie MagicDNS, port nasłuchu dotyczy tylko HTTP.
+  if (d.https && d.nazwa) return `https://${d.nazwa}`;
+  return `http://${d.nazwa || d.adres}${d.port ? `:${d.port}` : ""}`;
+}
+
 function SekcjaDostep() {
   const d = useSklep((s) => s.dostep);
-  const adres = d && (d.nazwa || d.adres) ? `http://${d.nazwa || d.adres}${d.port ? `:${d.port}` : ""}` : "";
+  const adres = adresPanelu(d);
   const stan = !d ? "brak" : !d.wlaczony ? "wyl" : d.blad ? "blad" : d.nasluch ? "ok" : "czeka";
   return html`<${Naglowek} id="dostep"/>
     <div class="j-karta" data-stan=${stan}>
@@ -627,7 +640,7 @@ function Ustawienia({ trasa }) {
     <div class="j-sz-glowna">
       <div class="j-sz-mgora j-na-telefonie"><button type="button" class="j-sz-wroc" onClick=${wroc}>
         <${Ikona} n="back"/>${tytul}</button></div>
-      <div class=${cx("j-sz-tresc", osadzona && "is-osadzona")}>${tresc}</div>
+      <div key=${aktywna} class=${cx("j-sz-tresc", osadzona && "is-osadzona")}>${tresc}</div>
     </div>
   </section>`;
 }

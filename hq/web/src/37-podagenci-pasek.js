@@ -17,7 +17,9 @@ Object.assign(SLOWNIK.pl, {
   "pod.pomoc": { one: "{n} wymaga pomocy", few: "{n} wymagają pomocy", many: "{n} wymaga pomocy", other: "{n} wymaga pomocy" },
   "pod.blokada": { one: "{n} zablokowane", few: "{n} zablokowane", many: "{n} zablokowanych", other: "{n} zablokowanego" },
   "pod.blad": { one: "{n} nieudane", few: "{n} nieudane", many: "{n} nieudanych", other: "{n} nieudanego" },
-  "pod.trwa": "{n} w toku", "pod.powrot": "Wróć do zadań", "pod.inne": "Inne zlecenia",
+  "pod.trwa": "{n} w toku", "pod.kolejka": "{n} w kolejce", "pod.odczyt": "sprawdzam stan ({n})",
+  "pod.przerwana": { one: "{n} zatrzymane", few: "{n} zatrzymane", many: "{n} zatrzymanych", other: "{n} zatrzymanego" },
+  "pod.powrot": "Wróć do zadań", "pod.inne": "Inne zlecenia",
   "pod.st_czeka": "zaplanowane", "pod.log_pusty": "Jeszcze nic nie napisano.", "pod.zlecenie": "Zlecenie", "pod.wiadomosc": "Wiadomość",
   "pod.bez_odpowiedzi": "Jeszcze bez odpowiedzi: pomocnik oddaje ją w całości na końcu.", "pod.linia": "{plik}, linia {n}: {tekst}",
   "pod.jsonl": { one: "Dane JSONL: {n} wiersz", few: "Dane JSONL: {n} wiersze", many: "Dane JSONL: {n} wierszy", other: "Dane JSONL: {n} wiersza" },
@@ -34,7 +36,8 @@ Object.assign(SLOWNIK.en, {
   "pod.zadania": { one: "{n} task", other: "{n} tasks" },
   "pod.gotowe": { one: "{n} done", other: "{n} done" }, "pod.pomoc": { one: "{n} needs help", other: "{n} need help" },
   "pod.blokada": { one: "{n} blocked", other: "{n} blocked" }, "pod.blad": { one: "{n} failed", other: "{n} failed" },
-  "pod.trwa": "{n} in progress", "pod.powrot": "Back to tasks", "pod.inne": "Other assignments",
+  "pod.trwa": "{n} in progress", "pod.kolejka": "{n} queued", "pod.odczyt": "checking status ({n})", "pod.przerwana": "{n} stopped",
+  "pod.powrot": "Back to tasks", "pod.inne": "Other assignments",
   "pod.st_czeka": "scheduled", "pod.log_pusty": "Nothing written yet.", "pod.zlecenie": "Task", "pod.wiadomosc": "Message",
   "pod.bez_odpowiedzi": "No answer yet: the helper delivers it in one piece at the end.", "pod.linia": "{plik}, line {n}: {tekst}",
   "pod.jsonl": { one: "JSONL data: {n} line", other: "JSONL data: {n} lines" },
@@ -212,13 +215,14 @@ const STAN_PODAGENTA = { completed: ["gotowe", "done"], interrupted: ["przerwane
 function zadaniaZespolu(grupa, karty, delegacje) {
   const lista = grupa.karty.map((x) => {
     const id = x.karta.task_id, k = kartaZadania(x, karty[id]) || x.karta, etap = k.etap;
-    const stan = etap === "gotowe" ? "gotowe" : etap === "porzucona" ? "blad" : etap === "zablokowana"
+    const stan = !etap ? "odczyt" : etap === "czeka" ? "kolejka"
+      : etap === "gotowe" || etap === "przerwana" ? etap : etap === "porzucona" ? "blad" : etap === "zablokowana"
       ? (k.pytanie ? "pomoc" : "blokada") : "pracuje";
-    const koniec = k.koniec || (stan !== "pracuje" && k.ostatnio);
-    const teraz = stan === "gotowe" ? k.podsumowanie || x.wynik : stan === "pracuje" ? terazKarty(k) : k.powod;
+    const koniec = k.koniec || (stan !== "pracuje" && stan !== "kolejka" && stan !== "odczyt" && k.ostatnio);
+    const teraz = stan === "gotowe" ? k.podsumowanie || x.wynik : stan === "pracuje" ? terazKarty(k) : powodKarty(k);
     return { id, x, stan, nazwa: nazwaAgenta(k.agent || x.karta.agent), opis: tytulKarty(k.tytul || x.karta.tytul || x.tekst),
       etap: etap ? opisEtapu(k) : L("Wczytuję…", "Loading…"),
-      od: stan === "pracuje" && etap !== "czeka" ? k.od : null,
+      od: stan === "pracuje" ? k.od : null,
       czas_s: k.czeka_od ? k.czas_pracy : k.od && koniec ? Math.max(0, koniec - k.od) : null,
       teraz: teraz || "" };
   });
@@ -237,7 +241,7 @@ function zadaniaZespolu(grupa, karty, delegacje) {
 }
 
 function naglowekZadan(lista) {
-  const ile = { pracuje: 0, gotowe: 0, pomoc: 0, blokada: 0, blad: 0 };
+  const ile = { pracuje: 0, kolejka: 0, gotowe: 0, przerwana: 0, pomoc: 0, blokada: 0, blad: 0, odczyt: 0 };
   for (const p of lista) ile[p.stan]++;
   const stany = Object.keys(ile).filter((s) => ile[s]).map((s) => T(`pod.${s === "pracuje" ? "trwa" : s}`, { n: ile[s] }));
   return `${T("pod.zadania", { n: lista.length })}: ${stany.join(", ")}`;

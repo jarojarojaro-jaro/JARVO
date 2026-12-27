@@ -890,6 +890,37 @@ ASYNC_AKT.push(async () => {
   eq(ids.map((id) => stan.karty[id].podsumowanie), ids);
 });
 
+test("Zespół: archiwizacja przed końcem nie jest sukcesem ani trwającą pracą", () => {
+  const P = PODAGENTY;
+  const grupa = { karty: [{ karta: { task_id: "a", agent: "web", tytul: "Raport" } }] };
+  const a = { etap: "przerwana", powod: "Zadanie w archiwum.", powod_en: "Task archived.", od: 10, koniec: 28 };
+  try {
+    for (const [j, tekst, opis] of [["pl", "1 zadanie: 1 zatrzymane", "Zatrzymane"], ["en", "1 task: 1 stopped", "Stopped"]]) {
+      P.T.wymus = j;
+      const lista = P.zadaniaZespolu(grupa, { a }, []);
+      assert.strictEqual(P.naglowekZadan(lista), tekst);
+      eq([lista[0].etap, lista[0].czas_s, lista[0].teraz], [opis, 18, j === "pl" ? a.powod : a.powod_en]);
+    }
+  } finally { P.T.wymus = null; }
+});
+
+test("Zespół: brak odpowiedzi tablicy i oczekiwanie na start nie oznaczają pracy", () => {
+  const P = PODAGENTY;
+  const grupa = { karty: ["a", "b", "c"].map((task_id) => ({ karta: { task_id, agent: "jarvo", tytul: "Raport" } })) };
+  const karty = { a: { etap: "gotowe" }, b: { etap: "czeka" } };
+  try {
+    for (const [j, tekst] of [["pl", "3 zadania: 1 w kolejce, 1 gotowe, sprawdzam stan (1)"],
+      ["en", "3 tasks: 1 queued, 1 done, checking status (1)"]]) {
+      P.T.wymus = j;
+      const lista = P.zadaniaZespolu(grupa, karty, []);
+      assert.strictEqual(P.naglowekZadan(lista), tekst);
+      assert.ok(!lista.some((p) => p.stan === "pracuje"));
+      const po = P.zadaniaZespolu(grupa, { ...karty, c: { etap: "gotowe" } }, []);
+      assert.strictEqual(P.naglowekZadan(po), j === "pl" ? "3 zadania: 1 w kolejce, 2 gotowe" : "3 tasks: 1 queued, 2 done");
+    }
+  } finally { P.T.wymus = null; }
+});
+
 test("Zespół PL i EN: wynik z osi zostaje w grupie i rozwiniętej karcie bez stanu z tablicy", () => {
   const karta = { task_id: "t_0041", agent: "jarvo-web" };
   const [g] = Os.widok([{ id: "p", rodzaj: "przekazanie", agent: "jarvo", przebieg_id: "r", karta, tekst: "Audyt SEO" },
@@ -2581,6 +2612,22 @@ const MOZG = (() => {
     + " mozgPamiec, mozgBladPamieci, mozgProsba, mozgPopros, mozgWiki, mozgPodziel, mozgCzysty, mozgSciezkaSekcji, mozgHash, mozgStan, mozgIle, mozgFiltr, mozgPodpis, mozgTematy };", ctx, { filename: "63-mozg.js" });
   return { ...ctx.M, ctx, slad };
 })();
+test("Mózg: napisy i trafienia na czarnym płótnie są czytelne także przy jasnej liście notatek", () => {
+  const barwy = vm.runInContext("mozgBarwy", MOZG.ctx);
+  const styl = { colorScheme: "light", getPropertyValue: () => "#111114" };
+  MOZG.ctx.getComputedStyle = () => styl;
+  try {
+    const { tekst, tekst2, uwaga } = barwy();
+    for (const kolor of [tekst, tekst2, uwaga]) {
+      const [r, g, b] = kolor.slice(1).match(/../g).map((s) => parseInt(s, 16) / 255)
+        .map((x) => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+      assert.ok((.2126 * r + .7152 * g + .0722 * b + .05) / .05 >= 4.5, kolor);
+    }
+    styl.colorScheme = "dark";
+    styl.getPropertyValue = () => "#41ff7a";
+    assert.strictEqual(barwy().tekst, "#41ff7a");
+  } finally { delete MOZG.ctx.getComputedStyle; }
+});
 const mozgWezel = (id, o = {}) => {
   const t = MOZG.mozgTytul({ id, tytul: o.tytul || id.split("/").pop() });
   return { id, hub: false, typ: "", zmieniono: "", ...o, _t: t, _p: MOZG.mozgProste(t), _s: MOZG.mozgProste(`${t} ${o.tytul || ""} ${id}`) };
@@ -3645,6 +3692,64 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
     + "\n;globalThis.U = { SEKCJE_USTAWIEN, wierszeUzycia, pozycjeEksportu, zapytanieEksportu };", ctx, { filename: "62-ustawienia.js" });
   const U = ctx.U;
 
+  test("Dostęp: adres sieci i jego kopia używają HTTPS na MagicDNS, bez portu HTTP", () => {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    const dostep = { wlaczony: true, nasluch: true, nazwa: "serwer.ts.net", adres: "100.64.0.5", port: 9119 };
+    Object.assign(ctx, {
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
+      useSklep: (f) => f({ dostep }), Ikona: "i", Przycisk: "button",
+    });
+    const widok = vm.runInContext("SekcjaDostep", ctx);
+    try {
+      for (const jezyk of ["pl", "en"]) {
+        T.wymus = jezyk;
+        for (const [https, nazwa, adres] of [[true, "serwer.ts.net", "https://serwer.ts.net"],
+          [false, "serwer.ts.net", "http://serwer.ts.net:9119"], [false, "", "http://100.64.0.5:9119"]]) {
+          Object.assign(dostep, { https, nazwa });
+          const wiersz = widok()[1].dzieci[0];
+          assert.strictEqual(wiersz.props.tytul, jezyk === "pl" ? "Panel w sieci działa" : "Panel on the network is up");
+          assert.strictEqual(wiersz.props.opis, adres);
+          assert.strictEqual(wiersz.dzieci[0].props.kod, adres);
+        }
+      }
+    } finally { T.wymus = null; }
+  });
+
+  test("Powiadomienia: bez zgody wyłączone, pierwsze włączenie pyta o zgodę, blokada nie udaje działania", () => {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    let pytania = 0, wlaczone = true;
+    const Notification = { permission: "default", requestPermission() { pytania++; return "granted"; } };
+    Object.assign(ctx, {
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
+      window: { Notification }, Notification, useState: (v) => [v, () => {}], useEffect() {},
+      useSklep: (f) => f({ ustawienia: { powiadomienia: wlaczone } }),
+      sklep: { zmien: (_, u) => { wlaczone = u.powiadomienia; } },
+    });
+    const widok = vm.runInContext("SekcjaPowiadomienia", ctx);
+    const przycisk = () => {
+      const w = widok()[1].dzieci[0].dzieci[0];
+      return w.typ(w.props).props;
+    };
+    try {
+      for (const jezyk of ["pl", "en"]) {
+        T.wymus = jezyk;
+        Notification.permission = "default";
+        const b = przycisk();
+        assert.strictEqual(b["aria-checked"], "false");
+        assert.strictEqual(b.disabled, false);
+        assert.strictEqual(b["aria-label"], jezyk === "pl" ? "Powiadomienia przeglądarki" : "Browser notifications");
+        pytania = 0;
+        b.onClick();
+        assert.strictEqual(pytania, 1);
+        Notification.permission = "granted";
+        assert.strictEqual(przycisk()["aria-checked"], "true");
+        Notification.permission = "denied";
+        assert.strictEqual(przycisk()["aria-checked"], "false");
+        assert.strictEqual(przycisk().disabled, true);
+      }
+    } finally { T.wymus = null; }
+  });
+
   test("Ustawienia › Użycie: konta z oknami w procentach z odnowieniem, bez liczb jednym zdaniem, PL i EN", () => {
     const ids = U.SEKCJE_USTAWIEN.map((s) => s.id);
     assert.ok(ids.indexOf("uzycie") === ids.indexOf("model") + 1 && ids.includes("eksport"));
@@ -3723,6 +3828,40 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
 // Lista i Historia zmieniają tę samą pamięć oraz numer ostatniego odczytu w jednym kontekście VM.
 let poprzedniaAkt = Promise.resolve();
 const ASYNC = ASYNC_AKT.map((f) => (poprzedniaAkt = poprzedniaAkt.then(f)));
+ASYNC.push((async () => {
+  const { pomiar } = await import("../proba-dnia/geometria.mjs");
+  const okno = { innerWidth: 390, innerHeight: 844, getComputedStyle: (e) => e.styl };
+  const sekcja = {
+    localName: "div", classList: ["j-sz-tresc"], parentElement: null,
+    ownerDocument: { defaultView: okno, elementFromPoint: () => null },
+    getBoundingClientRect: () => ({ top: 100, bottom: 844, left: 0, right: 390 }),
+    clientHeight: 744, scrollHeight: 900, styl: { overflowY: "auto", overflowX: "auto" },
+  };
+  const przycisk = (top) => ({
+    parentElement: sekcja, localName: "button", classList: [], checkVisibility: () => true,
+    closest: (s) => s.split(",").includes(".j-sz-tresc") ? sekcja : null,
+    getBoundingClientRect: () => ({ top, bottom: top + 44, left: 8, right: 52, width: 44, height: 44 }),
+    contains(e) { return e === this; },
+  });
+  const pola = [przycisk(150), przycisk(880)];
+  sekcja.querySelectorAll = () => pola;
+  assert.deepStrictEqual(pomiar(sekcja, true).bledy, []);
+  sekcja.styl.overflowY = "hidden";
+  assert.deepStrictEqual(pomiar(sekcja, true).bledy, ["button poza ekranem"]);
+  sekcja.styl.overflowY = "auto";
+  sekcja.scrollHeight = sekcja.clientHeight;
+  assert.deepStrictEqual(pomiar(sekcja, true).bledy, ["button poza ekranem"]);
+})());
+ASYNC.push((async () => {
+  const { kontrastMapy } = await import("../proba-dnia/geometria.mjs");
+  const czarny = [0, 0, 0, 255], bialy = [255, 255, 255, 255];
+  // Piksel karty o kryciu 15% ponad przezroczystym rodzicem. Pod nim jest czarna mapa.
+  const karta = { tlo: [255, 255, 255, 38], podklad: czarny };
+  assert.ok(kontrastMapy({ ...karta, tekst: czarny }) < 1.5, "Czarny tekst na przezroczystej karcie nie może przejść bramki");
+  assert.ok(kontrastMapy({ ...karta, tekst: bialy }) > 14);
+  assert.strictEqual(kontrastMapy({ ...karta, podklad: bialy, tekst: czarny }), 21);
+  assert.ok(kontrastMapy({ tlo: bialy, tekst: czarny, podklad: czarny }) >= 4.5);
+})());
 test("Trasa: #/app/<agent>[/<widok>] w obie strony, zły agent = start", () => {
   eq(Trasa.parsuj("#/app/jarvo-workout"), { widok: "app", agent: "jarvo-workout" });
   eq(Trasa.parsuj("#/app/jarvo-workout/odznaki"), { widok: "app", agent: "jarvo-workout", zakladka: "odznaki" });
@@ -5004,6 +5143,41 @@ test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarci
   assert.strictEqual(stanPelne, true);
   const r2 = EdFontSiatka({ pozycje, aktywny: "f1", onWybierz() {} });
   assert.deepStrictEqual(r2.w[1].flat()[2].w[2], { fontFamily: "Font2", fontWeight: 700 });
+});
+
+test("Inne rozmowy: można zwinąć wyszukiwanie i archiwum, a powrót oddaje fokus przyciskowi filtrów", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const sklep = utworzSklep({ rozmowcy: [{}], lista: { porzadek: [], q: "", filtr: "rozmowy", wczytana: true }, inne_otwarte: true });
+  let cel;
+  const ctx = vm.createContext({
+    T, sklep, isPL: () => T.wymus === "pl", React: { memo: (f) => f },
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), cx: (...a) => a.filter(Boolean).join(" "),
+    useSklep: (f) => f(sklep.stan()), useState: (v) => [v], useRef: () => ({}), useWarstwa() {}, useWaskiEkran: () => false,
+    useMemo: (f) => f(), useEffect() {}, useCallback: (f) => f, LogoJarvo: "logo", Przycisk: "button", Ikona: "i",
+    Fokus: { odloz: (s) => { cel = s; } }, akcje: { filtrListy: (filtr) => sklep.zmien("lista", { filtr, q: "" }) },
+  });
+  const pasek = vm.runInContext(fs.readFileSync(path.join(SRC, "30-pasek.js"), "utf8") + "\n;ZawartoscPaska", ctx);
+  const wezly = (x) => x?.typ ? [x, ...x.dzieci.flat(Infinity).flatMap(wezly)] : [];
+  const widok = () => [pasek({ trasa: {} })].flat(Infinity).flatMap(wezly);      // zawartość paska ma kilka korzeni
+  const zwin = () => widok().find((x) => x.props?.class === "j-inne").props.onClick();
+  try {
+    for (const j of ["pl", "en"]) {
+      T.wymus = j;
+      for (const filtr of ["rozmowy", "archiwum", "kosz"]) {
+        sklep.zmien("lista", { filtr, q: "plan" });
+        zwin();
+        assert.ok(!widok().some((x) => x.typ === "input"));
+        zwin();
+        assert.strictEqual(widok().find((x) => x.typ === "input").props.value, "plan");
+        if (filtr === "rozmowy") continue;
+        cel = null;
+        widok().find((x) => x.props?.class === "j-link").props.onClick();
+        const przycisk = widok().find((x) => x.props?.klasa && `.${x.props.klasa}` === cel);
+        assert.strictEqual(przycisk.props.etykieta, T("pasek.wiecej_list"));
+        assert.strictEqual(sklep.stan().lista.filtr, "rozmowy");
+      }
+    }
+  } finally { T.wymus = null; }
 });
 
 test("Pasek: NowaRozmowa na #/nowa ma aria-current, nawigacja doładowuje pakiet widoku tylko raz", () => {

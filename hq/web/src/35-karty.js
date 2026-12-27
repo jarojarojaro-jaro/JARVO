@@ -6,7 +6,7 @@
 
 const KARTY_CO_MS = 4000;
 const KARTY_NA_RAZ = 40; // limit GET /karty
-const KARTY_KONCOWE = new Set(["gotowe", "porzucona"]);
+const KARTY_KONCOWE = new Set(["gotowe", "porzucona", "przerwana"]);
 const ETAPY_PASKA = ["czeka", "pracuje", "gotowe"];
 const MISJA_W_TYTULE = /^\s*\[[^\]]{1,60}\]\s*/;
 
@@ -67,7 +67,8 @@ function CzasKarty({ k }) {
   return koniec ? html`<span class="j-karta-czas">${Czas.trwanie(Math.max(0, koniec - k.od))}</span>` : null;
 }
 
-const opisEtapu = (k) => k.niedostepna && k.etap !== "gotowe" ? T("karta.niedostepna")
+const powodKarty = (k) => k.powod_en && !isPL() ? k.powod_en : k.powod;
+const opisEtapu = (k) => k.niedostepna && k.etap !== "gotowe" ? T("karta.niedostepna") : k.etap === "przerwana" ? T("przebieg.zatrzymane")
   : T(k.pytanie ? "karta.decyzja" : `karta.e_${k.etap}`, { agent: nazwaAgenta(k.agent), sedzia: nazwaAgenta(k.przypisany || "jarvo") });
 
 function CzasBlokady({ k }) {
@@ -135,8 +136,8 @@ function terazKarty(k) {
 function TerazKarty({ k }) {
   if (k.pytanie) return html`<${PytanieKarty} key=${k.pytanie} k=${k}/>`;
   if (k.etap === "zablokowana") return html`<p class="j-karta-przeszkoda">${k.powod} ${T("karta.zajmuje", { agent: nazwaAgenta(k.przypisany || k.agent || "jarvo") })}</p>`;
-  if (k.etap === "porzucona") {
-    return k.powod ? html`<p class="j-karta-teraz is-zle"><${Ikona} n="alert" r=${14}/><span>${k.powod}</span></p>` : null;
+  if (k.etap === "porzucona" || k.etap === "przerwana") {
+    return k.powod ? html`<p class="j-karta-teraz is-zle"><${Ikona} n="alert" r=${14}/><span>${powodKarty(k)}</span></p>` : null;
   }
   if (KARTY_KONCOWE.has(k.etap) || k.etap === "czeka") return null;
   const tekst = terazKarty(k);
@@ -229,7 +230,7 @@ function KartaPracy({ x, ctx }) {
       </div>
       <span class="j-karta-etap"><span>${opisEtapu(karta)}</span><${CzasKarty} k=${karta}/></span>
     </header>
-    ${!karta.niedostepna && html`<${PasekEtapow} etap=${karta.etap}/>`}
+    ${!karta.niedostepna && karta.etap !== "przerwana" && html`<${PasekEtapow} etap=${karta.etap}/>`}
     ${karta.czeka_od && html`<${CzasBlokady} k=${karta}/>`}
     <${TerazKarty} k=${karta}/>
     ${karta.etap === "gotowe" && (x.koniec_nizej

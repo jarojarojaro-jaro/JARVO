@@ -1038,7 +1038,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   font: 600 11px var(--j-font-mono); color: var(--j-akcent-na); background: var(--j-uwaga); border: 0; margin-right: 2px; }
 .j-odznaka.is-zle { color: var(--j-akcent-na); background: var(--j-blad); }
 .j-odznaka:hover { filter: brightness(1.08); }
-.j-odznaka .j-tip { left: auto; right: 0; transform: none; }
+.j-odznaka .j-tip, .j-gora > [aria-haspopup="menu"] .j-tip { left: auto; right: 0; transform: none; }
 .j-zdrowie { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; margin: 0; font: 500 10px/16px var(--j-font-mono); letter-spacing: .09em;
   text-transform: uppercase; color: var(--j-tekst-2); }
 .j-zdrowie span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2316,7 +2316,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-odznaka { height: 32px; }
   .jarvo-app .j-btn, .j-btn.is-maly, .j-karta-wiecej, .j-link, .j-menu-p, .j-inne { min-height: 44px; min-width: 44px; }
   .j-btn.j-btn-cichy.is-ikona { width: 44px; height: 44px; }
-  .j-kroki-k { padding-block: 5px 6px; }
+  .j-kroki-k { min-height: 44px; align-items: center; }
+  .j-kroki-k .j-i { margin-top: 0; }
+  .j-kroki-l li.is-linia > time { align-self: center; }
+  .j-dodolu { width: 44px; height: 44px; }
   .j-wiersz-w { min-height: 44px; }
   .j-szukaj { height: 44px; }
   .jarvo-app .j-na-telefonie { display: flex; }
@@ -2404,7 +2407,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   background: color-mix(in srgb, var(--apl) 20%, transparent); box-shadow: inset 0 0 0 1px var(--apl); }
 /* własna strona aplikacji (AplStrona) bez belki: menu (lista rozmów) w doku; z rozmowy powrót do niej w nagłówku */
 .j-dok-menu { border: 0; padding: 0; }
-.j-gora-apl { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; flex: none; text-decoration: none;
+.j-gora-apl { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 12px; flex: none; text-decoration: none;
   font: 600 11px var(--j-font-mono); text-transform: uppercase; color: var(--j-tekst); box-shadow: inset 0 0 0 1px var(--apl); }
 .j-baner-rozm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 auto 8px; max-width: 776px; padding: 8px 12px 8px 14px; font-size: 12.5px; color: var(--j-tresc);
   background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-link); }
@@ -2603,6 +2606,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* wejście: spis (główne tematy, pod nimi działy) w kolumnie pod wyszukiwarką, mapa w reszcie kadru */
 .j-mozg-wejscie { position: absolute; z-index: 2; left: 16px; top: 74px; bottom: 16px; width: min(380px, calc(100% - 32px)); box-sizing: border-box; padding: 14px 8px 12px;
   background: rgba(14, 15, 19, .82); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px var(--j-linia), 0 12px 32px rgba(0, 0, 0, .45); }
+.jarvo-app[data-motyw="jasny"] :is(.j-mozg-szukaj, .j-mozg-wejscie, .j-mozg-poziom, .j-mozg-dymek, .j-mozg-stan) {
+  background: var(--j-tlo-pop); backdrop-filter: none;
+}
+.jarvo-app[data-motyw="jasny"] .j-mozg-poziom h2 span { color: var(--j-tekst-2); }
 .j-mozg.is-wejscie .j-mozg-mapa { left: 412px; }
 .j-mozg-wejscie h2 { margin: 0 8px 6px; font: 700 16px/24px var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); }
 .j-mozg-wejscie ul { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 2px; }
@@ -2709,7 +2716,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-mozg-szukaj { left: 8px; top: 8px; width: calc(100% - 16px); }
   .j-mozg-wejscie { left: 8px; top: 60px; bottom: 8px; width: calc(100% - 16px); }
   .j-mozg.is-wejscie .j-mozg-mapa { left: 0; visibility: hidden; }
-  .j-mozg :is(button, input, .j-mozg-wstecz, .j-mozg-naj, .j-mozg-wiersz) { min-height: 44px; min-width: 44px; }
+  .j-mozg :is(button, input, .j-mozg-wstecz, .j-mozg-naj, .j-mozg-wiersz, .j-mozg-zewn) { min-height: 44px; min-width: 44px; }
+  .j-mozg-zewn { display: inline-flex; align-items: center; }
   .j-mozg .j-mozg-przeglad { line-height: 44px; margin-top: 0; }
   .j-mozg.is-strona .j-mozg-cialo > :not(.j-mozg-strona, .j-sr) { display: none; }
   .j-mozg-poziom { left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 8px 14px 10px 16px; }
@@ -3262,7 +3270,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-osf-w.is-dziecko { margin-left: calc(var(--j-osf-poziom, 1) * 12px); }
   .j-osf-pelny { padding: 10px 12px 14px; }
   .j-osf-w { contain-intrinsic-size: auto 48px; }
-  .j-osf-filtr .j-chip { height: 32px; }
+  .j-osf-filtr .j-chip { min-width: 44px; height: auto; min-height: 44px; }
 }
 /* szukanie (JARO 28.11): pole nad filtrami (.j-szukaj z paska, na telefonie 44 px i 16 px tekstu bez powiększania
    strony w Safari), × własny zamiast systemowego; wynik z wielu dni ma dzień nad godziną, trafienia w <mark>, fragment
@@ -3841,7 +3849,7 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
 @media (max-width: 639px) {
   .j-dok > .j-po { min-height: 44px; } .j-po-g { min-height: 44px; }
   .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .4); }
-  .j-po-w { min-height: 48px; } .j-po-procesy > button { min-height: 44px; }
+  .j-po-w { min-height: 48px; } .j-po-procesy > button, .j-po-zl > summary { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .j-po-k { animation: none !important; } }
 /* Zespół Jarva w osi. W doku tylko jeden wiersz powrotu, nigdy lista nakrywająca odpowiedź. */
@@ -3857,6 +3865,12 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
 .j-dok > .j-po-powrot { flex-direction: row; }
 .j-po-powrot .j-po-g { flex: 1; min-width: 0; }
 .j-po-powrot select { max-width: 34%; font: inherit; color: var(--j-tekst-2); background: var(--j-tlo-karta); border: 0; }
+@media (max-width: 639px) {
+  .j-po-powrot .j-po-g { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; align-content: center; padding-block: 4px; }
+  .j-po-powrot .j-po-g .j-i { grid-row: span 2; }
+  .j-po-powrot .j-po-n { white-space: normal; }
+  .j-po-powrot select { max-width: 40%; }
+}
 /* @@pakiet reaktor */
 /* REACTOR obok rozmowy (42-reaktor.js; Kernel i rozmowy z modelem Local AI): styl panelu (tokeny motywu, ostre
    krawędzie, mono, bez poświaty), kolor tylko dla prędkości i ostrzeżeń; cała kolumna mieści się w wysokości okna bez

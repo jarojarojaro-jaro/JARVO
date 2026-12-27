@@ -72,8 +72,11 @@ const mozgTytul = (n) => {
 // paleta z motywu: kolor części (--j-barwa-<nr części>, ten sam na mapie, w karcie poziomu i na stronie notatki), kroje
 function mozgBarwy(el) {
   const cs = getComputedStyle(el), v = (n) => cs.getPropertyValue(n).trim();
-  return { barwy: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => v(`--j-barwa-${i}`) || "#999999"), tekst: v("--j-tekst") || "#eee", tekst2: v("--j-tekst-2") || "#aaa",
-    uwaga: v("--j-uwaga") || "#E8B56D", font: v("--j-font-ui"), mono: v("--j-font-mono"), naglowek: v("--j-font-naglowek") };
+  // Płótno mapy jest czarne także wtedy, gdy karty nad nim mają jasny motyw.
+  const naCzerni = (n, domyslny) => cs.colorScheme === "light" ? domyslny : v(n) || domyslny;
+  return { barwy: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => v(`--j-barwa-${i}`) || "#999999"),
+    tekst: naCzerni("--j-tekst", "#F5F4F0"), tekst2: naCzerni("--j-tekst-2", "#A9A9B1"),
+    uwaga: naCzerni("--j-uwaga", "#E8B56D"), font: v("--j-font-ui"), mono: v("--j-font-mono"), naglowek: v("--j-font-naglowek") };
 }
 
 const mozgProste = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
