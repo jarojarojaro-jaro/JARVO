@@ -42,14 +42,17 @@ test("Karta pracy i Czeka na Ciebie: to samo pytanie i odpowiedź, przeszkodę u
   let szerokosc;
   const ctx = vm.createContext({
     T, html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useIdJarvo: () => "x", useAgent: () => ({}),
+    SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} },
     useTelefon: () => szerokosc === 390, useRef: (current) => ({ current }), useEffect() {}, useTeraz: () => 10,
     useState: (v) => [typeof v === "function" ? v() : v, () => {}], Czas,
     useSklep: (f) => f({ karty: { t_abcd: k }, agenci: {} }), nazwaAgenta: (a) => a, cx: (...a) => a.join(" "),
     sessionStorage: { getItem: (id) => szkice.get(id), setItem: (id, t) => szkice.set(id, t) },
     Awatar: "avatar", Ikona: "icon", api: { karty: { odpowiedz: (...a) => { wyslane.push(a); return new Promise(() => {}); } } },
   });
-  const kod = ["35-karty.js", "38-start.js"].map((p) => fs.readFileSync(path.join(SRC, p), "utf8")).join("\n");
-  const { KartaPracy, CzekaNaCiebie } = vm.runInContext(kod + "\n;({ KartaPracy, CzekaNaCiebie })", ctx);
+  const kod = ["35-karty.js", "37-podagenci.js", "37-podagenci-pasek.js", "38-start.js"]
+    .map((p) => fs.readFileSync(path.join(SRC, p), "utf8")).join("\n");
+  const { KartaPracy, CzekaNaCiebie, WierszPracy, zadaniaZespolu } = vm.runInContext(kod
+    + "\n;({ KartaPracy, CzekaNaCiebie, WierszPracy, zadaniaZespolu })", ctx);
   const rozwin = (x) => {
     if (Array.isArray(x)) return x.flatMap(rozwin);
     if (!x || !x.typ) return [x];
@@ -57,6 +60,10 @@ test("Karta pracy i Czeka na Ciebie: to samo pytanie i odpowiedź, przeszkodę u
     return [x, ...x.dzieci.flatMap(rozwin)];
   };
   const watek = () => rozwin(KartaPracy({ x: { karta: k } }));
+  const wiersz = () => {
+    const [p] = zadaniaZespolu({ karty: [{ karta: { task_id: k.task_id } }], pidy: [] }, { [k.task_id]: k }, []);
+    return rozwin(WierszPracy({ p, watek: "w1", teraz: 10, otwarty: true, ctx: { watek: "w1" } }));
+  };
   const start = () => rozwin(CzekaNaCiebie({ wiersze: [{ ...k, rodzaj: "decyzja", przebieg: "d:t_abcd" }] }));
   const pole = (widok) => widok.find((x) => x?.typ === "textarea")?.props;
   try {
@@ -67,7 +74,7 @@ test("Karta pracy i Czeka na Ciebie: to samo pytanie i odpowiedź, przeszkodę u
       assert.ok(watek().includes(lang === "pl" ? "Czeka na decyzję" : "Needs a decision"));
       assert.ok(pole(watek()));
       pole(watek()).onInput({ currentTarget: { value: " B " } });
-      for (const widok of [watek(), start()]) {
+      for (const widok of [watek(), start(), wiersz()]) {
         assert.ok(widok.includes("A / B?"));
         assert.strictEqual(pole(widok).defaultValue, " B ");
         assert.ok(widok.includes(lang === "pl" ? "Wyślij odpowiedź" : "Send answer"));
@@ -80,6 +87,7 @@ test("Karta pracy i Czeka na Ciebie: to samo pytanie i odpowiedź, przeszkodę u
       delete k.pytanie;
       k.etap = "pracuje";
       assert.ok(!pole(watek()));
+      assert.ok(!pole(wiersz()));
       k.etap = "zablokowana";
       k.powod = "CPU";
       const blokada = watek();
@@ -87,8 +95,9 @@ test("Karta pracy i Czeka na Ciebie: to samo pytanie i odpowiedź, przeszkodę u
       assert.ok(blokada.includes(lang === "pl" ? "Przeszkoda techniczna" : "Technical issue"));
       assert.ok(blokada.includes(lang === "pl" ? "Zajmuje się tym web." : "web is handling this."));
       assert.ok(!pole(blokada));
+      assert.ok(!pole(wiersz()));
     }
-    eq(wyslane, Array(8).fill(["t_abcd", 17, "B"]));
+    eq(wyslane, Array(12).fill(["t_abcd", 17, "B"]));
   } finally { T.wymus = null; }
 });
 
@@ -536,6 +545,56 @@ test("Os.widok: kroki zwinięte w trybie Prosty, pełne w Szczegółach", () => 
   eq(v[1].kroki, [1, 2, 3]);
   eq(Os.widok(poz, [], { szczegoly: true }).map((x) => x.id), ["m1", "k1", "k2", "k3", "a1"]);
 });
+const PODAGENTY = modulyPodagentow();
+test("Jarvo: pięć zadań, dopiski, pytanie, wznowienie i powrót do wątku nie rozdzielają zespołu", () => {
+  const zlecenie = (n, pid = "r1") => ({ id: `${pid}:${n}`, rodzaj: "przekazanie", agent: "jarvo", przebieg_id: pid,
+    karta: { task_id: `t${n}`, tytul: `Cel ${n}`, agent: "jarvo" } });
+  const wpis = (id) => ({ id, rodzaj: "wlasciciel", tekst: id });
+  const os = Os.osStrona(null, { pozycje: [wpis("start"), zlecenie(1), zlecenie(2), wpis("dopisek1"),
+    zlecenie(3), wpis("dopisek2"), zlecenie(4), zlecenie(5)] });
+  const pokaz = (o) => {
+    const v = Os.widok(o.pozycje, []);
+    eq(v.map((x) => x.rodzaj === "zespol" ? "zespół" : x.id), ["start", "zespół", "dopisek1", "dopisek2"]);
+    return v[1];
+  };
+  const grupa = pokaz(os);
+  eq(grupa.karty.map((x) => x.karta.task_id), ["t1", "t2", "t3", "t4", "t5"]);
+  const { zadaniaZespolu, naglowekZadan } = PODAGENTY;
+  const karty = Object.fromEntries(grupa.karty.map(({ karta }) => [karta.task_id, { ...karta, etap: "pracuje", od: 100 }]));
+  karty.t2 = { ...karty.t2, etap: "zablokowana", pytanie: 17, powod: "Który wariant?", ostatnio: 180, czeka_od: 120, czas_pracy: 20 };
+  karty.t4 = { ...karty.t4, etap: "gotowe", koniec: 135, podsumowanie: "Sprawdzono cztery warianty." };
+  const lista = (g) => zadaniaZespolu(g, karty, []);
+  const naglowki = (g, pl, en) => {
+    for (const [j, t] of [["pl", pl], ["en", en]]) {
+      PODAGENTY.T.wymus = j;
+      assert.strictEqual(naglowekZadan(lista(g)), t);
+    }
+    PODAGENTY.T.wymus = "pl";
+  };
+  naglowki(grupa, "5 zadań: 3 w toku, 1 gotowe, 1 wymaga pomocy", "5 tasks: 3 in progress, 1 done, 1 needs help");
+  eq(lista(grupa).map((p) => p.id), ["t1", "t2", "t3", "t4", "t5"]);
+  assert.strictEqual(lista(grupa)[3].teraz, "Sprawdzono cztery warianty.");
+  assert.strictEqual(lista(grupa)[1].czas_s, 20);
+  assert.strictEqual(lista(grupa)[1].teraz, "Który wariant?");
+  const po = Os.osStrona(os, { pozycje: [zlecenie(2, "wznowienie")] }, "po");
+  karty.t2 = { ...karty.t2, etap: "pracuje", pytanie: null, czeka_od: null, proby: 2 };
+  naglowki(pokaz(po), "5 zadań: 4 w toku, 1 gotowe", "5 tasks: 4 in progress, 1 done");
+  assert.strictEqual(lista(pokaz(po))[1].teraz, "");
+  const konce = [4, 5, 1, 3, 2].map((n) => {
+    karty[`t${n}`] = { ...karty[`t${n}`], etap: "gotowe", koniec: 150 + n };
+    return { id: `b${n}`, rodzaj: "budzenie", budzenie: { task_id: `t${n}`, status: "completed", wynik: `Wynik ${n}` } };
+  });
+  const koniec = Os.osStrona(po, { pozycje: konce }, "po");
+  const inny = Os.osStrona(null, { pozycje: [zlecenie(9)] });
+  eq(Os.widok(inny.pozycje, [])[0].karty.map((x) => x.karta.task_id), ["t9"]);
+  for (const o of [koniec, Os.osStrona(inny, JSON.parse(JSON.stringify(koniec)))]) {
+    const g = pokaz(o);
+    eq(lista(g).map((p) => p.id), ["t1", "t2", "t3", "t4", "t5"]);
+    assert.strictEqual(lista(g)[1].teraz, "Wynik 2");
+    naglowki(g, "5 zadań: 5 gotowych", "5 tasks: 5 done");
+  }
+});
+
 test("Os.widok: budzenia kart z wątku w karcie pracy, ostatnie „completed” jako koniec", () => {
   // pierwsza sesja 26.10: „Karta … · oddana do oceny” kilka razy pod rząd zamiast jednej karty agenta
   const przek = (n, id) => ({ id: `p${n}`, rodzaj: "przekazanie", ts: n, agent: "jarvo", karta: { task_id: id, tytul: "Audyt", agent: "jarvo-web" } });
@@ -565,12 +624,12 @@ test("Os.widok: karty pod wiadomością, która je zapowiada; w trwającej turze
   const wpis = { id: "e1", rodzaj: "wlasciciel", ts: 0 };
   const odp = { id: "a1", rodzaj: "agent", ts: 9, agent: "jarvo", przebieg_id: "r1", tekst: "Web robi audyt" };
   const v = Os.widok([wpis, kroki(1), karta(2), karta(3), kroki(4), odp], []);
-  eq(v.map((x) => x.id), ["e1", "a1", "p2", "p3"]);
+  eq(v.map((x) => x.id), ["e1", "a1", "zespol:r1"]);
   eq(v[1].kroki, [1, 4]);
-  eq(Os.widok([wpis, kroki(1), karta(2), karta(3), odp], [], { szczegoly: true }).map((x) => x.id), ["e1", "k1", "a1", "p2", "p3"]);
+  eq(Os.widok([wpis, kroki(1), karta(2), karta(3), odp], [], { szczegoly: true }).map((x) => x.id), ["e1", "k1", "a1", "zespol:r1"]);
   // tura trwa: kroki w dymku, karty widać od razu pod nim
   const zywy = { id: "r1", stan: "pracuje", wpis_id: "e1", agent: "jarvo", tekst: "" };
-  eq(Os.widok([wpis, kroki(1, true), karta(2, true), karta(3, true)], [zywy]).map((x) => x.id), ["e1", "z:r1", "p2", "p3"]);
+  eq(Os.widok([wpis, kroki(1, true), karta(2, true), karta(3, true)], [zywy]).map((x) => x.id), ["e1", "z:r1", "zespol:r1"]);
 });
 
 test("Dopisek: od razu wiadomo na które urządzenie agent czeka, po wyniku komunikat znika", () => {
@@ -2514,26 +2573,27 @@ test("Podgląd na żywo: „Przejmij” zamienia klik i klawisz właściciela na
   for (const m of ["Shift", "Control", "Alt", "Meta", "Dead", "Unidentified"]) assert.strictEqual(kl(m), null, m);
 });
 
-test("Podagenci w tle: licznik gotowych i czy któraś delegacja trwa", () => {
-  const { stanPodagentow } = NA_ZYWO;
-  eq(stanPodagentow([]), { gotowe: 0, przerwane: 0, razem: 0, trwa: false });
-  const d = [{ koniec: false, zadania: [{ koniec: true }, { koniec: false }] }, { koniec: true, zadania: [{ koniec: true }] }];
-  eq(stanPodagentow(d), { gotowe: 2, przerwane: 0, razem: 3, trwa: true });
-  eq(stanPodagentow([{ ...d[0], koniec: true, zadania: [{ koniec: true }, { koniec: true, stan: "interrupted" }] }]),
-    { gotowe: 1, przerwane: 1, razem: 2, trwa: false });
-});
-
-test("Podagenci w tle: wiersz mówi, kim jest i co robi podagent (12.12: „to jest tragedia”, trzy takie same cele)", () => {
-  const { wierszPodagenta } = NA_ZYWO;
-  const pracuje = wierszPodagenta({ nr: 0, stan: "running", koniec: false, etykieta: "", czynnosc: "web_search: On Deck 2027",
-    narzedzia: 23, bledy: 2, wynik: "", czas_s: null }, 1000, 1432);
-  eq(pracuje, { tytul: "Podagent 1", pod: "teraz: web_search: On Deck 2027", meta: ["pracuje", "7:12", "23 narzędzia", "2 błędy"] });
-  const gotowy = wierszPodagenta({ nr: 2, stan: "completed", koniec: true, etykieta: "Drugi: tech i AI", czynnosc: "x",
-    narzedzia: 5, bledy: 0, wynik: "Zrobione: 9 pozycji", czas_s: 828.5 }, 1000, 5000);
-  eq(gotowy, { tytul: "Drugi: tech i AI", pod: "Zrobione: 9 pozycji", meta: ["gotowe", "13:48", "5 narzędzi"] });
-  eq(wierszPodagenta({ nr: 1, stan: "interrupted", koniec: true, narzedzia: 1, bledy: 1 }, null, 0).meta, ["przerwane", "1 narzędzie", "1 błąd"]);
-  eq(wierszPodagenta({ nr: 1, stan: "failed", koniec: true, narzedzia: 12, bledy: 5 }, null, 0).meta, ["błąd", "12 narzędzi", "5 błędów"]);
-  eq(wierszPodagenta({ nr: 1, stan: "running", koniec: false, narzedzia: 0 }, 100, 100).pod, "zaczyna…");
+test("Podagenci w tle: karta i delegacje jednego zlecenia razem, błędy nie są sukcesem, obcy przebieg osobno", () => {
+  const agent = (pid) => ({ id: pid, rodzaj: "agent", agent: "jarvo", przebieg_id: pid, kroki: [{ narzedzie: "delegate_task" }] });
+  const karta = { id: "p", rodzaj: "przekazanie", agent: "jarvo", przebieg_id: "r", karta: { task_id: "t", agent: "jarvo", tytul: "Audyt" } };
+  const grupy = Os.widok([agent("r"), karta, agent("s")], []).filter((x) => x.rodzaj === "zespol");
+  const delegacje = [{ id: "d", przebieg_id: "r", start: 1000, zadania: [
+    { nr: 0, stan: "running", czynnosc: "web_search: On Deck 2027", narzedzia: 23, bledy: 2 },
+    { nr: 2, stan: "completed", koniec: true, etykieta: "Drugi: tech i AI", wynik: "Zrobione: 9 pozycji", czas_s: 828.5 },
+  ] }, { id: "e", przebieg_id: "r", zadania: [{ nr: 0, stan: "interrupted", koniec: true }] },
+  { id: "f", przebieg_id: "s", zadania: [{ nr: 0, stan: "failed", koniec: true }] }];
+  const P = PODAGENTY;
+  const [a, b] = grupy.map((g) => P.zadaniaZespolu(g, { t: { etap: "zablokowana", powod: "Awaria" } }, delegacje));
+  eq(a.map((x) => x.id), ["t", "d:0", "d:2", "e:0"]);
+  eq(b.map((x) => x.etap), ["błąd"]);
+  eq([a[1].nazwa, a[1].teraz, a[1].kroki, a[1].z.bledy, P.czasPodagenta(a[1], 1432)],
+    ["Podagent 1", "web_search: On Deck 2027", 23, 2, 432]);
+  eq([a[2].nazwa, a[2].etap, a[2].teraz, a[2].czas_s], ["Drugi: tech i AI", "gotowe", "Zrobione: 9 pozycji", 828.5]);
+  assert.strictEqual(a[3].etap, "przerwane");
+  assert.strictEqual(P.naglowekZadan(a), "4 zadania: 1 w toku, 1 gotowe, 1 zablokowane, 1 nieudane");
+  P.T.wymus = "en";
+  assert.strictEqual(P.naglowekZadan(a), "4 tasks: 1 in progress, 1 done, 1 blocked, 1 failed");
+  P.T.wymus = "pl";
 });
 
 test("Os.wynikDelegacji: zlecenie podagentów jako zdanie i lista celów, nie surowy JSON (także ucięty podgląd)", () => {
@@ -2929,15 +2989,18 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
 // ------------------------------------------------------------------------------------------------ podagenci omp
 // 37-podagenci.js (rdzeń: sklep, licznik) i 37-podagenci-pasek.js (pakiet: podsumowanie, czynność, czas) w osobnym
 // kontekście: zdarzenie strumienia `rozmowca.podagenci` przez atrapę Strumien, sklep z 02-sklep.js
-{
-  const POD = ["02-sklep.js", "04-i18n.js", "14-czas.js", "37-podagenci.js", "37-podagenci-pasek.js"];
+function modulyPodagentow() {
+  const POD = ["02-sklep.js", "04-i18n.js", "14-czas.js", "35-karty.js", "37-podagenci.js", "37-podagenci-pasek.js"];
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
     + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"
-    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, krokiLogu, czesciOdpowiedzi, PodgladPomocnika, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
-  const P = vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
+    + "\n;({ T, sklep, haki, zadaniaZespolu, naglowekZadan, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, krokiLogu, czesciOdpowiedzi, PodgladPomocnika, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
+  return vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
     Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp, html: (sz, ...v) => ({ sz: sz.join("§"), v }),
     TrescMd: "TrescMd", PracaTury: "PracaTury" }), { filename: "hq-podagenci.js" });
+}
+{
+  const P = PODAGENTY;
   const pa = (nazwa, stan, x = {}) => ({ nazwa, stan, faza: "narzedzie", narzedzie: "bash", od: 1000, koniec: null, ...x });
 
   test("podagenci omp: zdarzenie strumienia i GET /app, wygrywa nowsze", () => {

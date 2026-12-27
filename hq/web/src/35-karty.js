@@ -113,15 +113,18 @@ function PasekEtapow({ etap }) {
 }
 
 // jedna linia „co teraz”: ostatni krok sesji pracownika (czasownik + szczegół) albo jego ostatnie zdanie / notatka
-function TerazKarty({ k }) {
+function terazKarty(k) {
   const t = k.teraz;
+  return t?.verb ? `${isPL() ? t.verb : t.verb_en || t.verb}${t.detail ? ` ${sciezkiKroku(t.detail)}` : ""}` : t?.tekst || k.notatka;
+}
+function TerazKarty({ k }) {
   if (k.pytanie) return html`<${PytanieKarty} key=${k.pytanie} k=${k}/>`;
   if (k.etap === "zablokowana") return html`<p class="j-karta-przeszkoda">${k.powod} ${T("karta.zajmuje", { agent: nazwaAgenta(k.przypisany || k.agent || "jarvo") })}</p>`;
   if (k.etap === "porzucona") {
     return k.powod ? html`<p class="j-karta-teraz is-zle"><${Ikona} n="alert" r=${14}/><span>${k.powod}</span></p>` : null;
   }
   if (KARTY_KONCOWE.has(k.etap) || k.etap === "czeka") return null;
-  const tekst = t ? (t.verb ? `${(isPL() ? t.verb : t.verb_en || t.verb)}${t.detail ? ` ${sciezkiKroku(t.detail)}` : ""}` : t.tekst) : k.notatka;
+  const tekst = terazKarty(k);
   return tekst ? html`<p class="j-karta-teraz" aria-live="off"><span class="j-karta-puls" aria-hidden="true"></span><span>${tekst}</span></p>` : null;
 }
 
@@ -210,7 +213,7 @@ function KartaPracy({ x, ctx }) {
     <${TerazKarty} k=${karta}/>
     ${karta.etap === "gotowe" && (x.koniec_nizej
       ? karta.podsumowanie && html`<p class="j-karta-skrot">${karta.podsumowanie.split(/(?<=[.!?])\s/)[0]}</p>`
-      : html`<${WynikPracy} k=${karta}/>`)}
+      : html`<${WynikPracy} k=${karta} tekst=${karta.podsumowanie || x.wynik}/>`)}
     ${id && html`<button type="button" class="j-karta-wiecej" aria-expanded=${String(otwarta)} aria-controls=${domId}
         onClick=${() => setOtwarta(!otwarta)}>
       <${Ikona} n=${otwarta ? "down" : "right"} r=${14}/><span>${T(otwarta ? "karta.zwin" : "karta.jak_pracuje", { agent: nazwaAgenta(karta.agent) })}</span>

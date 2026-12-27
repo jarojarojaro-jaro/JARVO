@@ -251,8 +251,6 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
     ${pierwszy && html`<time class="j-msg-wt">${Czas.godzina(x.ts)}</time>`}
     ${(ctx.karta && ctx.karta(tekst, pomin)) || html`<${TrescMd} tekst=${tekst} pomin=${pomin} klasa="j-msg-t"/>`}
     ${x.pliki && x.pliki.length > 0 && html`<${PlikiAgenta} pliki=${x.pliki}/>`}
-    ${x.przebieg_id && ctx.watek && (x.kroki || []).some((k) => k.narzedzie === "delegate_task") && html`<${Leniwy} pakiet="podglad"
-      nazwa="PodagenciLinia" watek=${ctx.watek} pidy=${x.przebiegi || [x.przebieg_id]}/>`}
     ${tak && (platnosc ? html`<${ZgodaPlatnosci} prosba=${platnosc} pozycja=${x.id} tak=${tak} ctx=${ctx}/>` : html`<${TakNie} tak=${tak} ctx=${ctx}/>`)}
     ${ostatniaPrzebiegu && x.wykonawca && html`<p class="j-msg-meta j-wykonawca">
       ${L("Odpowiedź", "Answered by")}: ${x.wykonawca.dostawca} · ${x.wykonawca.model}

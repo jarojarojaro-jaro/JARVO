@@ -100,6 +100,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // karty pracy przekazane w wątku: stan z tablicy na żywo (35-karty.js)
   const idsKart = useMemo(() => [...Os.kartyWatku(os ? os.pozycje : [])], [os]);
   useKartyWatku(id, idsKart);
+  const zespoly = useMemo(() => pozycje.filter((x) => x.rodzaj === "zespol"), [pozycje]);
+  const [delegacje, setDelegacje] = useState([]);
   // ostatnia pozycja każdego przebiegu: pod nią zostaje wygasła zgoda
   const ostatnie = useMemo(() => {
     const m = {};
@@ -229,7 +231,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
         ${os && !pozycje.length && html`<p class="j-os-pusto">${T("watek.pusty")}</p>`}
         ${pozycje.map((x) => html`<${React.Fragment} key=${x.id}>
           ${granica && granica === x.id && html`<div class="j-nowe" role="separator"><span>${T("watek.nowe_od_tad")}</span></div>`}
-          <${ElementOsi} x=${x} ctx=${ctx} ostatniaPrzebiegu=${ostatnie[x.przebieg_id] === x.id} tak=${tak[x.id]}/></${React.Fragment}>`)}
+          ${x.rodzaj === "zespol"
+            ? html`<${Leniwy} pakiet="podagenci" nazwa="ZespolJarva" grupa=${x} ctx=${ctx} delegacje=${delegacje} naDole=${naDole}/>`
+            : html`<${ElementOsi} x=${x} ctx=${ctx} ostatniaPrzebiegu=${ostatnie[x.przebieg_id] === x.id} tak=${tak[x.id]}/>`}</${React.Fragment}>`)}
       </div>
     </div>
     <p class="j-sr" aria-live="polite" aria-atomic="true">${ogloszenie}</p>
@@ -238,6 +242,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
         <${Ikona} n="down" r=${18}/></button>`}
       ${rozmowca && html`<${BanerRozmowcy} klucz=${rozmowca}/>`}
       ${rozmowca && html`<${PasekPodagentow} klucz=${rozmowca} watek=${id}/>`}
+      ${zespoly.length > 0 && html`<${Leniwy} pakiet="podagenci" nazwa="PowrotDoZadan" grupy=${zespoly} watek=${id}
+        delegacje=${delegacje} setDelegacje=${setDelegacje} scroller=${scroller} naDole=${naDole}/>`}
       ${!wKoszu && html`<${BanerTrybu} watek=${id}/>`}
       ${!wKoszu && nadKompozytorem}
       ${wKoszu ? html`<div class="j-kosz-uwaga"><${Ikona} n="trash" r=${16}/><span>${T("watek.w_koszu_opis")}</span>

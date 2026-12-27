@@ -1070,9 +1070,11 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
 - **Karty pracy w wątku** (`hq/web/src/35-karty.js`): przekazanie Jarva (`przekazanie` z `task_id`) to żywa karta
   agenta zamiast linii „Przekazanie: …”: awatar wykonawcy, zadanie bez prefiksu misji, etap z czasem pracy, pasek
   Start → Praca → Gotowe (dla starych kart z historii oceny: Start → Praca → Ocena → Gotowe), linia „co teraz” (ostatni krok sesji pracownika albo notatka) i po kliknięciu
-  „Zobacz, jak pracuje …” przebieg pracy wykonawcy (dla starych kart z historii także sędziego). Budzenia tych kart nie mają już własnych linii:
-  stan pokazuje karta, a ostatnie `completed` karty to wiadomość `koniec` („<agent> · skończone”: co zrobił, pliki z artefaktów jako zwarta siatka do 6 i „+N”, a w starych kartach z historii też ocena); karta bez takiej wiadomości pokazuje ten wynik sama. Karty stoją pod wiadomością agenta, która je
-  zapowiada, a w trwającej turze od razu pod żywym dymkiem (nie dopiero po końcu tury). Stan z `GET /karty`
+  „Zobacz, jak pracuje …” przebieg pracy wykonawcy (dla starych kart z historii także sędziego).
+  W rozmowie Jarva karty i podagenci jednego zlecenia tworzą zwijany blok pod zapowiedzią pracy. Ponowienie
+  aktualizuje ten sam wiersz, a wynik i pliki otwiera się w nim zamiast szukać osobnej wiadomości o końcu.
+  „Wróć do zadań” nad polem pisania otwiera ostatnią grupę w toku albo ostatnią zakończoną. Gdy grup jest więcej,
+  można wybrać inną po godzinie i celu. Stan z `GET /karty`
   co 4 s, dopóki któraś karta wątku nie jest gotowa, i od razu po `watek.os`; w ukrytej karcie przeglądarki bez
   odpytywania. **Czeka na decyzję** oznacza pytanie z polem odpowiedzi. Przeszkoda techniczna pokazuje
   przyczynę i kto się nią zajmuje. Czas pracy i oczekiwania są osobno. Po wznowieniu lub zakończeniu zadania
@@ -2400,11 +2402,10 @@ Wiadomość zaczynająca się od „[… nie JARO]” albo „[… nie właścic
 
 ### Podagenci w tle (delegate_task)
 
-Pod wiadomością agenta, który zlecił podagentów, stoi lista w szerokości kolumny rozmowy (`42-podglad.js`
-`PodagenciLinia`, odpytuje `GET /rozmowy/{wid}/podagenci` co 3 s, dopóki któraś delegacja trwa): nagłówek „Podagenci:
-1 z 3 gotowe · czas” z paskiem stanu każdego podagenta (zwija listę), wspólny cel raz, a pod nim wiersz na podagenta:
-numer, wyróżnik celu (to, czym jego cel różni się od reszty; bez niego „Podagent N”), stan, czas, liczba narzędzi
-i błędów, w drugiej linii ostatnia czynność (pracuje) albo wynik (gotowe); klik pokazuje koniec dziennika. Serwer
+Pod wiadomością zlecającego jest ta sama lista co dla kart Jarva. Nagłówek podaje liczbę zadań w toku,
+gotowych i wymagających pomocy. Wiersz pokazuje wyróżnik celu (bez niego „Podagent N”), cel, stan, czas,
+liczbę kroków oraz ostatnią czynność albo wynik. Po otwarciu widać też błędy i koniec dziennika.
+Stan z `GET /rozmowy/{wid}/podagenci` co 3 s, dopóki któraś delegacja trwa. Serwer
 (`obserwator.stan_delegacji`) czyta manifest Hermesa, dziennik `task-<n>.log` tylko od ostatniej pozycji
 (`postep_podagenta`: linie `tool`, `result … ERROR`, `think`, `final` z `duration` i `summary`) i pełne cele
 z `jarvo-cele.json`, który wtyczka jarvo-sesje zapisuje hakiem `post_tool_call` po `delegate_task` (manifest ucina cel

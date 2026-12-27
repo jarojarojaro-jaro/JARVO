@@ -300,8 +300,8 @@ const Os = (() => {
   // przebieg_id i bez w_toku); tura omp oddana partią (kilka przebiegów, ten sam tekst) to jeden dymek.
   // Wiadomości w drodze (`oczekujace`, optymistyczne dymki właściciela) stoją za osią, a znikają, gdy oś ma wpis
   // z tym samym kluczem. Nieudany przebieg zostaje dymkiem z „Ponów”, dopóki nie ma odpowiedzi ani ponowienia.
-  // Budzenia kart przekazanych w tym wątku pokazuje karta pracy (35-karty.js): ostatnie „completed” karty zostaje
-  // jako `koniec` („<agent> · skończone”), reszta znika, a karta z taką wiadomością dostaje `koniec_nizej`. Karty stoją
+  // Budzenia przekazanych kart pokazuje zespół Jarva. Dla kart bez grupy ostatnie „completed” zostaje
+  // jako `koniec` („<agent> · skończone”), a karta z taką wiadomością dostaje `koniec_nizej`. Karty stoją
   // pod wiadomością agenta, która je zapowiada (kroki tury idą do niej), a w trwającej turze od razu pod żywym dymkiem.
   // Zatrzymany przebieg (Stop właściciela), którego odpowiedź jest już na osi: ostatnia pozycja agenta z tym
   // przebiegiem dostaje `zatrzymany` (linia „Zatrzymane · Ponów” pod nią, spec §9.1), dopóki nie ma ponowienia;
@@ -343,13 +343,27 @@ const Os = (() => {
       return !koniec || i > koniec[0];
     };
     const stop = new Map(lista.filter((p) => p.stan === "zatrzymane" && !ponowione.has(p.id) && !ukryte.has(p.id)).map((p) => [p.id, p]));
-    // budzenia kart z tego wątku: stan pokazuje karta pracy, więc pośrednie (oddana do oceny, ponowienia) znikają,
-    // a ostatnie „completed” każdej karty to wiadomość „<agent> · skończone” (rodzaj `koniec`)
-    const karty = kartyWatku(pozycje);
-    const ostatniKoniec = new Map();
+    // Zlecenie ma numer przebiegu, nie zależy od liczby dopisków właściciela. Ponowienie tej samej karty
+    // (nawet z innego przebiegu) należy do pierwszego zlecenia. Końce przychodzą w dowolnej kolejności.
+    const karty = kartyWatku(pozycje), ostatniKoniec = new Map(), zespoly = new Map(), przekazane = new Set();
     for (const x of pozycje) {
       const b = x.rodzaj === "budzenie" && x.budzenie;
-      if (b && karty.has(b.task_id) && b.status === "completed") ostatniKoniec.set(b.task_id, x.id);
+      if (b && karty.has(b.task_id) && b.status === "completed") ostatniKoniec.set(b.task_id, x);
+      const pid = x.przebieg_id;
+      if (!pid) continue;
+      const karta = x.agent === "jarvo" && x.rodzaj === "przekazanie" && x.karta?.task_id;
+      const deleguje = x.kroki?.some((k) => k.narzedzie === "delegate_task");
+      if (!deleguje && (!karta || przekazane.has(karta))) continue;
+      let z = zespoly.get(pid);
+      if (!z) {
+        z = { rodzaj: "zespol", id: `zespol:${pid}`, ts: x.ts, karty: [], pidy: [] };
+        zespoly.set(pid, z);
+      }
+      if (deleguje) z.pidy = x.przebiegi || [pid];
+      if (karta && !przekazane.has(karta)) {
+        przekazane.add(karta);
+        z.karty.push({ id: x.id, karta: x.karta });
+      }
     }
     // `/compact` z panelu ma własną linię (KomendaWToku); zdarzenie kompresji z pliku sesji omp w czasie tej komendy
     // to ta sama kompresja, więc nie stoi drugi raz (28.11: trzy pozycje na jeden /compact)
@@ -372,17 +386,18 @@ const Os = (() => {
       // było widać), a z nią kroki i komentarze tury sprzed niej (`wDymku`)
       if (wDymku(x, i) && !(x.rodzaj === "agent" && x.oddane) && !(x.rodzaj === "przekazanie" && x.karta && x.karta.task_id)) continue;
       if (x.rodzaj === "budzenie" && x.budzenie && karty.has(x.budzenie.task_id)) {
-        if (ostatniKoniec.get(x.budzenie.task_id) === x.id) out.push({ ...x, rodzaj: "koniec" });
+        if (!przekazane.has(x.budzenie.task_id) && ostatniKoniec.get(x.budzenie.task_id) === x) out.push({ ...x, rodzaj: "koniec" });
         continue;
       }
-      if (x.rodzaj === "przekazanie" && x.karta && ostatniKoniec.has(x.karta.task_id)) {
+      if (x.rodzaj === "przekazanie" && x.karta && !przekazane.has(x.karta.task_id) && ostatniKoniec.has(x.karta.task_id)) {
         out.push({ ...x, koniec_nizej: true });          // wynik pokazuje wiadomość `koniec`, karta zostaje krótka
         continue;
       }
       // błąd tury przebiegu z dymkiem pokazuje sam dymek (z „Ponów”), nie drugi raz na osi; po ponowieniu już żaden
       if (x.rodzaj === "blad_tury" && x.przebieg_id && (ukryte.has(x.przebieg_id) || ponowione.has(x.przebieg_id))) continue;
       const pop = out[out.length - 1];
-      if (!szczegoly && x.rodzaj === "kroki" && pop && pop.rodzaj === "kroki" && pop.agent === x.agent) {
+      if (!szczegoly && x.rodzaj === "kroki" && pop && pop.rodzaj === "kroki" && pop.agent === x.agent
+          && (pop.przebieg_id === x.przebieg_id || (!zespoly.has(x.przebieg_id) && !zespoly.has(pop.przebieg_id)))) {
         out[out.length - 1] = { ...pop, kroki: (pop.kroki || []).concat(x.kroki || []) };
         continue;
       }
@@ -398,7 +413,8 @@ const Os = (() => {
       const a = out[i];
       if (a.rodzaj !== "agent") continue;
       let j = i - 1;
-      while (j >= 0 && out[j].rodzaj === "przekazanie" && out[j].agent === a.agent && !out[j].w_toku) j--;
+      while (j >= 0 && out[j].rodzaj === "przekazanie" && out[j].agent === a.agent && !out[j].w_toku
+        && (out[j].przebieg_id || null) === (a.przebieg_id || null)) j--;
       if (j === i - 1) continue;
       const kartyTury = out.slice(j + 1, i), k = j >= 0 ? out[j] : null;
       if (!szczegoly && k && k.rodzaj === "kroki" && k.agent === a.agent && (k.przebieg_id || null) === (a.przebieg_id || null)) {
@@ -489,7 +505,21 @@ const Os = (() => {
       while (i > 0 && out[i - 1].rodzaj === "przekazanie" && jego(out[i - 1], z.przebieg)) i--;
       out.splice(i, 0, z);
     }
-    return out;
+    if (!zespoly.size) return out;
+    // Dopiero po złożeniu tury wiadomo, gdzie jest zapowiedź zlecenia lub żywy dymek. Nie przesuwaj
+    // pozostałych wiadomości. W grupie bez kart kotwicą jest wiadomość z narzędziem albo jego kroki.
+    const wynik = [];
+    for (const x of out) {
+      const pid = x.przebieg_id || x.przebieg?.id, z = zespoly.get(pid);
+      const karta = x.rodzaj === "przekazanie" && przekazane.has(x.karta?.task_id);
+      if (!karta) wynik.push(x);
+      if (!z || (z.karty.length ? z.karty[0].id !== x.id
+        : !(x.rodzaj === "zywy" || x.kroki?.some((k) => k.narzedzie === "delegate_task")))) continue;
+      for (const p of z.karty) p.wynik = ostatniKoniec.get(p.karta.task_id)?.budzenie.wynik;
+      wynik.push(z);
+      zespoly.delete(pid);
+    }
+    return wynik;
   }
 
   // Szkielet przebiegu dla Os.widok w wątku (31-watek.js): bez tekstu i kroków, które zmienia każda delta, więc oś
@@ -744,7 +774,7 @@ const Os = (() => {
       // i kroki tej tury idą do kolejnej, więc każda oddana sprawa stoi jako osobna odpowiedź (29.11 właściciel)
       while (j < out.length && !m.oddane) {
         const x = out[j];
-        if (x.rodzaj === "przekazanie" && x.agent === a.agent && !x.w_toku) { karty.push(x); j++; continue; }
+        if (x.rodzaj === "przekazanie" && tura(a, x) && !x.w_toku) { karty.push(x); j++; continue; }
         if (x.rodzaj === "kroki" && tura(a, x)) { m = { ...m, kroki: (m.kroki || []).concat(x.kroki || []) }; j++; continue; }
         if (x.rodzaj === "agent" && tura(a, x) && !x.czeka_na_tak) {
           m = { ...x, kroki: (m.kroki || []).concat(komentarz(m, tsTekstu), x.kroki || []),
