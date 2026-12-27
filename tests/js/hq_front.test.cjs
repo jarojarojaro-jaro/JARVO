@@ -5869,6 +5869,57 @@ for (const jezyk of ["pl", "en"]) {
     }
   })());
 
+  // Pakiet widoku nie przyszedł (stary skrót po wgraniu wydania albo zerwana sieć): pierwszy widok lekkiego startu idzie
+  // na pełny dashboard, każdy inny ekran daje „Spróbuj ponownie” i „Odśwież”, a dodatek (bez `ekran`) zostaje zastępczy
+  ASYNC.push((async function brakPakietuWidoku() {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    const otworz = async (ekran, lekki) => {
+      const stany = [], przejscia = [], skrypty = [];
+      const zalezne = [];
+      const efekty = [];
+      let i = 0, e = 0, odswiezenia = 0;
+      const kon = vm.createContext({ T: (k) => SLOWNIK[jezyk][k], Ikona: "svg", htm, localStorage: pamiecStartu(), location: { reload: () => odswiezenia++ },
+        document: { currentScript: { src: "/z/rdzen.js" }, createElement: () => ({}), body: { appendChild: (el) => skrypty.push(el) } },
+        window: { ...(lekki ? { __JARVO_PELNY__: () => przejscia.push("pelny") } : {}), __HERMES_PLUGIN_SDK__: {
+          React: { createElement: (typ, props, ...dzieci) => ({ typ, props, dzieci }), createContext() {} },
+          hooks: { useState: (v) => { const n = i++; if (!(n in stany)) stany[n] = typeof v === "function" ? v() : v;
+            return [stany[n], (x) => { stany[n] = typeof x === "function" ? x(stany[n]) : x; }]; },
+            useEffect: (f, od) => { const n = e++; if (!zalezne[n] || od.some((x, k) => x !== zalezne[n][k])) efekty.push(f); zalezne[n] = od; } },
+        } },
+      });
+      const Leniwy = vm.runInContext(zrodloStartu("00-base.js").replace('"@@PAKIETY@@"', JSON.stringify({ ustawienia: { js: "ustawienia-1.js" } })) + "\n;Leniwy", kon);
+      const render = () => { i = e = 0; return Leniwy({ pakiet: "ustawienia", nazwa: "Ustawienia", ekran, zastepczy: "kolko" }); };
+      const krok = async () => { render(); efekty.splice(0).forEach((f) => f()); await new Promise((ok) => setImmediate(ok)); };
+      assert.strictEqual(render(), "kolko");
+      await krok();
+      skrypty[0].onerror();
+      await krok();                                                     // odrzucenie dochodzi do stanu
+      await krok();                                                     // widok z błędem
+      return { render, krok, przejscia, skrypty, kon, odswiezenia: () => odswiezenia };
+    };
+    const pierwszy = await otworz("pierwszy", true);
+    eq([pierwszy.render(), pierwszy.przejscia], ["kolko", ["pelny"]]);
+    const dodatek = await otworz(undefined, true);
+    eq([dodatek.render(), dodatek.przejscia], ["kolko", []]);
+    for (const [ekran, lekki] of [["nastepny", true], ["pierwszy", false]]) {
+      const w = await otworz(ekran, lekki);
+      eq(w.przejscia, []);
+      const blad = w.render(), przyciski = blad.dzieci[2].dzieci.filter((d) => d.typ === "button");
+      assert.strictEqual(blad.props.role, "alert");
+      eq(przyciski.map((p) => p.dzieci[0]), jezyk === "pl" ? ["Spróbuj ponownie", "Odśwież"] : ["Try again", "Reload"]);
+      przyciski[1].props.onClick();
+      assert.strictEqual(w.odswiezenia(), 1);
+      przyciski[0].props.onClick();
+      await w.krok();
+      const nowy = w.skrypty.at(-1);
+      assert.notStrictEqual(nowy, w.skrypty[0]);
+      w.kon.window.__JARVO_W__.__pakiet("ustawienia", { Ustawienia: "Widok" }, () => {});
+      nowy.onload();
+      await new Promise((ok) => setImmediate(ok));
+      assert.strictEqual(w.render().typ, "Widok");
+    }
+  })());
+
   // Agent skończył między odczytem /app (razem ze stroną) a połączeniem ze strumieniem: pasek i lista mają stan świeży,
   // także gdy stara odpowiedź przychodzi dopiero po potwierdzeniu strumienia
   ASYNC.push((async function koniecPracyPrzedStrumieniem() {

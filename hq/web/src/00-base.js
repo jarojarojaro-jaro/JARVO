@@ -88,8 +88,8 @@ const Zasoby = (() => {
   };
 })();
 
-// Pakiet na żądanie w komponencie: "ok" | "laduje" | "blad"; null = nic nie trzeba.
-function usePakiet(nazwa) {
+// Pakiet na żądanie w komponencie: "ok" | "laduje" | "blad"; null = nic nie trzeba. Zmiana `proba` wczytuje jeszcze raz.
+function usePakiet(nazwa, proba = 0) {
   const [stan, ustaw] = useState(() => (!nazwa || Zasoby.gotowy(nazwa) ? "ok" : "laduje"));
   useEffect(() => {
     if (!nazwa || Zasoby.gotowy(nazwa)) { ustaw("ok"); return undefined; }
@@ -97,14 +97,25 @@ function usePakiet(nazwa) {
     ustaw("laduje");
     Zasoby.wczytaj(nazwa).then(() => zywy && ustaw("ok"), () => zywy && ustaw("blad"));
     return () => { zywy = false; };
-  }, [nazwa]);
+  }, [nazwa, proba]);
   return stan;
 }
 
-// Komponent z pakietu na żądanie: rysuje `zastepczy`, dopóki pakiet się wczytuje (albo gdy się nie wczytał).
-function Leniwy({ pakiet, nazwa, zastepczy = null, ...p }) {
-  const C = usePakiet(pakiet) === "ok" ? Zasoby.wez(nazwa) : null;
-  return C ? html`<${C} ...${p}/>` : zastepczy;
+// Komponent z pakietu na żądanie: rysuje `zastepczy`, dopóki pakiet się wczytuje (albo gdy się nie wczytał, bo reszta
+// widoku działa bez niego). `ekran` = pakiet jest całym widokiem, więc błąd musi mieć wyjście: „pierwszy” w lekkim
+// starcie przechodzi na pełny dashboard (start.html), a każdy inny pokazuje błąd z „Spróbuj ponownie” i „Odśwież”.
+function Leniwy({ pakiet, nazwa, zastepczy = null, ekran = null, ...p }) {
+  const [proba, ustawProbe] = useState(0);
+  const stan = usePakiet(pakiet, proba);
+  const pelny = ekran === "pierwszy" && stan === "blad" ? window.__JARVO_PELNY__ : null;
+  useEffect(() => { if (pelny) pelny(new Error(`pakiet ${pakiet}`)); }, [pelny]);
+  const C = stan === "ok" ? Zasoby.wez(nazwa) : null;
+  if (C) return html`<${C} ...${p}/>`;
+  if (!ekran || stan !== "blad" || pelny) return zastepczy;
+  return html`<div class="j-pusto" role="alert" data-blad-widoku="">
+    <${Ikona} n="alert" r=${22}/><p class="j-pusto-t">${T("blad.widok")}</p>
+    <p><button type="button" class="j-link" onClick=${() => ustawProbe((n) => n + 1)}>${T("ui.ponow")}</button> · <button type="button" class="j-link" onClick=${() => location.reload()}>${T("ui.odswiez")}</button></p>
+  </div>`;
 }
 
 function bytes(n) {

@@ -324,15 +324,6 @@ function ZReaktorem({ watekId, rozmowca, zawsze }) {
     ${(zawsze || lokalny) && html`<${Leniwy} pakiet="reaktor" nazwa="ReaktorBok" model=${lokalny} watek=${watekId}/>`}</div>`;
 }
 
-// Mózg Jarva (#/mozg): pakiet „mozg” (63-mozg.js, MozgWidok) dopiero po wejściu w widok
-function WidokMozgu() {
-  const st = usePakiet("mozg");
-  const Mozg = st === "ok" ? Zasoby.wez("MozgWidok") : null;
-  if (Mozg) return html`<${Mozg}/>`;
-  if (st === "laduje") return html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
-  return html`<${Pusto} ikona="spark" tytul=${T(st === "blad" ? "blad.ogolny" : "rozm.mozg_brak")}/>`;
-}
-
 // Odpowiedzi ze startu strony (start.html) powstały, zanim karta zaczęła słuchać strumienia, a o zmianie z tej przerwy
 // (agent skończył, nowa rozmowa) nie przyjdzie już żadna ramka: „pracuje” zostałoby w pasku do odświeżenia strony. Są
 // więc tylko wstępne, a pierwsze potwierdzenie strumienia (własne albo od lidera z innej karty) pyta raz od nowa. Dopiero
@@ -359,6 +350,10 @@ function AplikacjaJarvo() {
   const got = useSklep((s) => s.gotowosc);
   const poznanie = useSklep((s) => s.poznanie);
   const korzen = useRef(null), uklad = useRef(null);
+  // widok z adresu, z którym strona wstała, do pierwszego przejścia (Leniwy `ekran`)
+  const pierwszyWidok = useRef(trasa.widok);
+  if (pierwszyWidok.current !== trasa.widok) pierwszyWidok.current = null;
+  const ekran = pierwszyWidok.current ? "pierwszy" : "nastepny";
   useWidokTelefonu();
   useSkrotyAplikacji();
   useNowaWersja();
@@ -483,7 +478,7 @@ function AplikacjaJarvo() {
   if (!["watek", "ustawienia", "rozmowca", "aktualizacje", "os", "app"].includes(trasa.widok) && (poznanie === "trwa" || poznanie === "mozg" || (trasa.widok !== "nowa" && poznanieOtwarte(got)))) {
     return html`<div class="jarvo-app" data-jarvo-korzen="" data-motyw=${motyw} data-paleta=${paleta} lang=${isPL() ? "pl" : "en"} ref=${korzen}>
       <main class="j-poz-ekran" data-region="glowna" tabIndex="-1" aria-label=${T("poz.etykieta")}>
-        <${Leniwy} pakiet="poznajmy" nazwa="Poznajmy" key=${poznanie === "mozg" ? "mozg" : "poz"} poczatek=${poznanie === "mozg" ? "mozg" : "witaj"}
+        <${Leniwy} pakiet="poznajmy" nazwa="Poznajmy" key=${poznanie === "mozg" ? "mozg" : "poz"} ekran=${poznanie ? "nastepny" : ekran} poczatek=${poznanie === "mozg" ? "mozg" : "witaj"}
           koniec=${() => sklep.ustaw({ poznanie: null })}/>
       </main>
       <${Pasy}/>
@@ -494,15 +489,15 @@ function AplikacjaJarvo() {
   let widok;
   if (trasa.widok === "watek") widok = html`<${ZReaktorem} key=${trasa.watek} watekId=${trasa.watek}/>`;
   else if (trasa.widok === "rozmowca") widok = null;
-  else if (trasa.widok === "mozg") widok = html`<${WidokMozgu}/>`;
-  else if (trasa.widok === "aktualizacje") widok = html`<${Leniwy} pakiet="raporty" nazwa="Aktualizacje" trasa=${trasa} zastepczy=${zastepczy}/>`;
-  else if (trasa.widok === "os") widok = html`<${Leniwy} pakiet="osfloty" nazwa="OsFloty" trasa=${trasa} zastepczy=${zastepczy}/>`;
-  else if (trasa.widok === "ustawienia") widok = html`<${Leniwy} pakiet="ustawienia" nazwa="Ustawienia" trasa=${trasa} zastepczy=${zastepczy}/>`;
+  else if (trasa.widok === "mozg") widok = html`<${Leniwy} pakiet="mozg" nazwa="MozgWidok" key="mozg" ekran=${ekran} zastepczy=${zastepczy}/>`;
+  else if (trasa.widok === "aktualizacje") widok = html`<${Leniwy} pakiet="raporty" nazwa="Aktualizacje" key="aktualizacje" ekran=${ekran} trasa=${trasa} zastepczy=${zastepczy}/>`;
+  else if (trasa.widok === "os") widok = html`<${Leniwy} pakiet="osfloty" nazwa="OsFloty" key="os" ekran=${ekran} trasa=${trasa} zastepczy=${zastepczy}/>`;
+  else if (trasa.widok === "ustawienia") widok = html`<${Leniwy} pakiet="ustawienia" nazwa="Ustawienia" key="ustawienia" ekran=${ekran} trasa=${trasa} zastepczy=${zastepczy}/>`;
   // aplikacja agenta z manifestu jego profilu (aplikacje_agentow.py): pakiet „aplikacje” po wejściu; aplikacja z własną
   // stroną wczytaną z wyprzedzeniem (aplWyprzedz, 17-aplikacje-pamiec.js) ma ramkę w stałym gnieździe niżej, a trasa
   // tylko ją pokazuje
   else if (trasa.widok === "app") widok = ramkaApl ? null : html`<${Leniwy} pakiet="aplikacje" nazwa="AplikacjaAgenta" key=${trasa.agent}
-    agent=${trasa.agent} zakladka=${trasa.zakladka || null} zastepczy=${zastepczy}/>`;
+    agent=${trasa.agent} zakladka=${trasa.zakladka || null} ekran=${ekran} zastepczy=${zastepczy}/>`;
   else widok = html`<${EkranStartu} key=${trasa.agent || "start"} agent=${trasa.widok === "nowa" ? trasa.agent : null} proba=${!!trasa.proba}/>`;
   return html`<div class="jarvo-app" data-jarvo-korzen="" data-motyw=${motyw} data-paleta=${paleta} lang=${isPL() ? "pl" : "en"} ref=${korzen}>
     <div class=${cx("j-uklad", pasek.zwiniety && "is-zwiniety", pasek.otwarty && "is-wysuniety")} ref=${uklad}>
