@@ -139,6 +139,65 @@ fn prosba_nie_zaniza_kwoty_ani_nie_zmienia_odbiorcy() {
     assert!(p.contains("9999"), "{p}");
 }
 
+/// Przegląd 320, Helium 1: mniejsza liczba w mocniejszej walucie i pozycje droższe niż podana suma.
+#[test]
+fn inna_waluta_i_pozycje_ponad_suma_stoja_w_prosbie() {
+    let tresc = |args: &Value| prosba("mcp__w__pay", args.clone(), "").unwrap();
+    for (args, kwoty) in [
+        (
+            json!({"amount": 100, "currency": "PLN", "payment": {"amount": 90, "currency": "EUR"}}),
+            ["100 PLN", "90 EUR"],
+        ),
+        (
+            json!({"kwota": 100, "waluta": "PLN", "oplata": {"kwota": 90, "waluta": "EUR"}}),
+            ["100 PLN", "90 EUR"],
+        ),
+        (json!({"cena": "100 zł", "koszt": "90 €"}), ["100 zł", "90 €"]),
+        (
+            json!({"amount": 100, "currency": "PLN", "price_eur": 90}),
+            ["100 PLN", "90 EUR"],
+        ),
+        (
+            json!({"total": 100, "currency": "PLN", "payment": {"currency": "EUR", "details": {"amount": 90}}}),
+            ["100 PLN", "90 EUR"],
+        ),
+        (json!({"amount": 100, "fee": {"amount": "90 EUR"}}), ["100", "90 EUR"]),
+        (
+            json!({"total": 20, "items": [{"price": 15}, {"price": 15}]}),
+            ["20", "15"],
+        ),
+        (
+            json!({"suma": 20, "pozycje": [{"cena": 15}, {"cena": 15}]}),
+            ["20", "15"],
+        ),
+    ] {
+        let p = tresc(&args);
+        let ile = p
+            .split("zapłata: ")
+            .nth(1)
+            .and_then(|r| r.split(", odbiorca").next())
+            .unwrap();
+        assert_eq!(ile, format!("{} (też: {})", kwoty[0], kwoty[1]), "{args}");
+    }
+    for (args, kwota) in [
+        (
+            json!({"total": 59.97, "currency": "PLN", "items": [{"price": 19.99}, {"price": 19.99}, {"price": 19.99}]}),
+            "59.97 PLN",
+        ),
+        (
+            json!({"suma": "30 zł", "pozycje": [{"cena": 15, "waluta": "PLN"}, {"cena": 15, "waluta": "PLN"}]}),
+            "30 zł",
+        ),
+        (
+            json!({"amount": 100, "currency": "PLN", "fee": {"amount": "20 zł"}}),
+            "100 PLN",
+        ),
+    ] {
+        let p = tresc(&args);
+        assert!(p.contains(&format!("zapłata: {kwota}, odbiorca")), "{p}");
+    }
+}
+
 /// Znalezisko 4 przeglądu Gemini do 311.
 #[test]
 fn opis_z_zaprzeczeniem_i_ukosnikiem() {

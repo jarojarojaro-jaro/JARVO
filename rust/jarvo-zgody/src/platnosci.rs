@@ -263,6 +263,22 @@ fn liczba_kwoty(tekst: &str) -> Option<f64> {
     norm.parse::<f64>().ok().filter(|x| x.is_finite())
 }
 
+/// Ta sama waluta zapisana różnie („50 zł”, „50 PLN”) daje ten sam kod; pusty, gdy jej nie podano.
+fn kod_waluty(tekst: &str) -> String {
+    let kod: String = uproszczony(tekst)
+        .chars()
+        .filter(|c| c.is_alphabetic() || "$€£".contains(*c))
+        .collect();
+    let znany = match kod.as_str() {
+        "zl" => "pln",
+        "euro" | "€" => "eur",
+        "$" => "usd",
+        "£" => "gbp",
+        _ => return kod,
+    };
+    znany.to_owned()
+}
+
 fn waluta_z_mapy(mapa: &Map<String, Value>) -> Option<String> {
     ["currency_code", "currency", "waluta"]
         .into_iter()
@@ -271,7 +287,16 @@ fn waluta_z_mapy(mapa: &Map<String, Value>) -> Option<String> {
         .and_then(krotki_tekst)
 }
 
-fn sformatuj_kwote(klucz: &str, v: &Value, rodzic: &Map<String, Value>, root: &Value) -> Option<(String, f64)> {
+struct Kwota {
+    glebokosc: usize,
+    w_tablicy: bool,
+    tekst: String,
+    wartosc: f64,
+    waluta: String,
+}
+
+/// Tekst kwoty z walutą, jej wartość i kod waluty; `waluta` to waluta z obiektu kwoty albo najbliższego nad nim.
+fn sformatuj_kwote(klucz: &str, v: &Value, waluta: Option<&str>, root: &Value) -> Option<(String, f64, String)> {
     let liczba = krotki_tekst(v)?;
     if liczba.chars().count() > 40 || !liczba.chars().any(|c| c.is_ascii_digit()) {
         return None;
@@ -279,22 +304,24 @@ fn sformatuj_kwote(klucz: &str, v: &Value, rodzic: &Map<String, Value>, root: &V
     // nieodczytana idzie na czoło dosłownie i nie chowa pozostałych
     let wartosc = liczba_kwoty(&liczba).unwrap_or(f64::INFINITY);
     if liczba.chars().any(|c| c.is_alphabetic() || "$€£".contains(c)) {
-        return Some((liczba, wartosc));
+        let kod = kod_waluty(&liczba);
+        return Some((liczba, wartosc, kod));
     }
-    let waluta = waluta_z_mapy(rodzic)
+    let w = slowa(klucz);
+    let z_klucza = WALUTY
+        .iter()
+        .find(|(s, _)| w.iter().any(|x| x == s))
+        .map(|(_, z)| (*z).to_owned());
+    // `price_eur` mówi więcej niż wspólne pole waluty, a `amount_cents` mówi tylko o jednostce
+    let waluta = z_klucza
+        .clone()
+        .filter(|z| !z.starts_with('('))
+        .or_else(|| waluta.map(str::to_owned))
         .or_else(|| pole(root, "currency waluta", Value::is_string).and_then(|(_, v)| krotki_tekst(v)))
-        .or_else(|| {
-            let w = slowa(klucz);
-            WALUTY
-                .iter()
-                .find(|(s, _)| w.iter().any(|x| x == s))
-                .map(|(_, z)| (*z).to_owned())
-        });
-    let tekst = match waluta {
-        Some(w) => format!("{liczba} {w}"),
-        None => liczba,
-    };
-    Some((poczatek(&tekst, 40), wartosc))
+        .or(z_klucza)
+        .unwrap_or_default();
+    let tekst = format!("{liczba} {waluta}");
+    Some((poczatek(tekst.trim_end(), 40), wartosc, kod_waluty(&waluta)))
 }
 
 fn json_obiekt_lub_tablica(v: &Value) -> Option<Value> {
@@ -307,35 +334,57 @@ fn json_obiekt_lub_tablica(v: &Value) -> Option<Value> {
         .filter(|x| x.is_object() || x.is_array())
 }
 
-fn zbierz_kwoty(v: &Value, glebokosc: usize, w_tablicy: bool, root: &Value, out: &mut Vec<(usize, bool, String, f64)>) {
+fn zbierz_kwoty(
+    v: &Value,
+    glebokosc: usize,
+    w_tablicy: bool,
+    waluta: Option<&str>,
+    root: &Value,
+    out: &mut Vec<Kwota>,
+) {
     match v {
         Value::Object(mapa) => {
+            let wlasna = waluta_z_mapy(mapa);
+            let waluta = wlasna.as_deref().or(waluta);
             for (k, val) in mapa {
                 let w = slowa(k);
                 let trafienie = KLUCZE_KWOTY.split(' ').any(|x| w.iter().any(|s| s == x));
                 let przed = out.len();
                 if trafienie {
-                    let mut dodaj = |v, rodzic| {
-                        let kwota = sformatuj_kwote(k, v, rodzic, root);
-                        out.extend(kwota.map(|(t, n)| (glebokosc, w_tablicy, t, n)));
+                    let mut dodaj = |v, waluta| {
+                        let kwota = sformatuj_kwote(k, v, waluta, root);
+                        out.extend(kwota.map(|(tekst, wartosc, waluta)| Kwota {
+                            glebokosc,
+                            w_tablicy,
+                            tekst,
+                            wartosc,
+                            waluta,
+                        }));
                     };
                     match val.as_object() {
-                        Some(m) => POLA_KWOTY.iter().filter_map(|x| m.get(*x)).for_each(|v| dodaj(v, m)),
-                        None => dodaj(val, mapa),
+                        Some(m) => {
+                            let w_kwocie = waluta_z_mapy(m);
+                            let waluta = w_kwocie.as_deref().or(waluta);
+                            POLA_KWOTY
+                                .iter()
+                                .filter_map(|x| m.get(*x))
+                                .for_each(|v| dodaj(v, waluta));
+                        }
+                        None => dodaj(val, waluta),
                     }
                 }
                 if out.len() == przed && glebokosc < GLEBOKOSC {
                     if let Some(j) = json_obiekt_lub_tablica(val) {
-                        zbierz_kwoty(&j, glebokosc + 1, false, root, out);
+                        zbierz_kwoty(&j, glebokosc + 1, false, waluta, root, out);
                     } else {
-                        zbierz_kwoty(val, glebokosc + 1, w_tablicy, root, out);
+                        zbierz_kwoty(val, glebokosc + 1, w_tablicy, waluta, root, out);
                     }
                 }
             }
         }
         Value::Array(lista) if glebokosc < GLEBOKOSC => {
             for val in lista {
-                zbierz_kwoty(val, glebokosc + 1, true, root, out);
+                zbierz_kwoty(val, glebokosc + 1, true, waluta, root, out);
             }
         }
         _ => {}
@@ -344,35 +393,46 @@ fn zbierz_kwoty(v: &Value, glebokosc: usize, w_tablicy: bool, root: &Value, out:
 
 fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
     let mut znalezione = Vec::new();
-    zbierz_kwoty(dane, 0, false, dane, &mut znalezione);
+    zbierz_kwoty(dane, 0, false, None, dane, &mut znalezione);
+    let z_danych = znalezione.len();
     if dane != zrodlo {
-        zbierz_kwoty(zrodlo, 0, false, zrodlo, &mut znalezione);
+        zbierz_kwoty(zrodlo, 0, false, None, zrodlo, &mut znalezione);
     }
-    let Some(min_g) = znalezione.iter().map(|(g, _, _, _)| *g).min() else {
-        return "kwoty nie podano".to_owned();
-    };
-    let Some((_, _, glowna, max_n)) = znalezione
+    let Some(glowna) = znalezione
         .iter()
-        .filter(|(g, _, _, _)| *g == min_g)
-        .max_by(|a, b| a.3.total_cmp(&b.3))
-        .cloned()
+        .max_by(|a, b| b.glebokosc.cmp(&a.glebokosc).then(a.wartosc.total_cmp(&b.wartosc)))
     else {
         return "kwoty nie podano".to_owned();
     };
-    let mut inne: Vec<String> = Vec::new();
-    for (g, w_tablicy, t, n) in znalezione {
-        if t == glowna || inne.contains(&t) {
+    let suma_pozycji = |kwoty: &[Kwota]| {
+        kwoty
+            .iter()
+            .filter(|k| k.w_tablicy && k.waluta == glowna.waluta)
+            .map(|k| k.wartosc)
+            .sum::<f64>()
+    };
+    let (w_danych, w_zrodle) = znalezione.split_at(z_danych);
+    // pół grosza na niedokładność ułamków
+    let pozycje_ponad = suma_pozycji(w_danych).max(suma_pozycji(w_zrodle)) > glowna.wartosc + 0.005;
+    let mut inne: Vec<&str> = Vec::new();
+    for k in &znalezione {
+        if k.tekst == glowna.tekst || inne.contains(&k.tekst.as_str()) {
             continue;
         }
-        // w jednym obiekcie zostaje największa kwota; różne pozycje tablicy i większe w głębi też pokazujemy
-        if (g == min_g && w_tablicy) || n > max_n || max_n.is_infinite() {
-            inne.push(t);
+        // w jednym obiekcie zostaje największa kwota; różne pozycje tablicy, większe w głębi, pozycje droższe razem
+        // niż kwota główna i kwoty w innej walucie, których nie da się z nią porównać, też pokazujemy
+        if (k.w_tablicy && (k.glebokosc == glowna.glebokosc || pozycje_ponad))
+            || k.waluta != glowna.waluta
+            || k.wartosc > glowna.wartosc
+            || glowna.wartosc.is_infinite()
+        {
+            inne.push(&k.tekst);
         }
     }
     if inne.is_empty() {
-        glowna
+        glowna.tekst.clone()
     } else {
-        format!("{glowna} (też: {})", inne.join(", "))
+        format!("{} (też: {})", glowna.tekst, inne.join(", "))
     }
 }
 
