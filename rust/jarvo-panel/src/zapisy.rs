@@ -1,6 +1,6 @@
 //! Zapis rozmów w panelu Jarva: `POST /rozmowy`, `POST /rozmowy/{wid}/wiadomosci`, `PATCH` i `DELETE
-//! /rozmowy/{wid}`, `POST /rozmowy/{wid}/przywroc`, `POST /rozmowy/{wid}/przeczytane` oraz
-//! `PATCH /rozmowcy/{klucz}` z `hq/plugin/trasy_rozmow.py`. Ścieżki bez prefiksu; rodzic dokłada prefiks,
+//! /rozmowy/{wid}`, `POST /rozmowy/{wid}/przywroc` i `POST /rozmowy/{wid}/przeczytane`
+//! z `hq/plugin/trasy_rozmow.py`. Ścieżki bez prefiksu; rodzic dokłada prefiks,
 //! klucz panelu i globalny CSRF zapisu. Wysyłka trafia do kolejki silnika rozmów w bazie `hq_rozmowy`
 //! (`wpisy` + `przebiegi`), odbiera ją oddzielny dyspozytor.
 
@@ -41,8 +41,6 @@ use serde_json::{Map, Value};
 
 pub(crate) const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
 pub(crate) const BRAK_ROZMOWY_EN: &str = "No such conversation.";
-const BRAK_ROZMOWCY_PL: &str = "Nie ma takiego rozmówcy.";
-const BRAK_ROZMOWCY_EN: &str = "No such partner.";
 pub(crate) const W_KOSZU_PL: &str = "Ta rozmowa jest w koszu: przywróć ją, żeby pisać dalej.";
 pub(crate) const W_KOSZU_EN: &str = "This conversation is in the trash: restore it to keep writing.";
 /// Otwarcie rozmowy i pierwszy znak przychodzą tuż po sobie; jedna prośba wystarczy.
@@ -244,11 +242,6 @@ struct ZmianaWatkuBody {
 }
 
 #[derive(Clone)]
-struct ZmianaRozmowcyBody {
-    kolejnosc: Option<i64>,
-}
-
-#[derive(Clone)]
 struct PrzeczytaneBody {
     do_at: f64,
 }
@@ -439,34 +432,6 @@ fn parsuj_int_pydantic(tekst: &str) -> Option<i128> {
         Some(if neg { i128::MIN } else { i128::MAX })
     } else {
         Some(if neg { -wartosc } else { wartosc })
-    }
-}
-
-fn waliduj_int_ograniczony(v: &Value, min: i128, max: i128) -> Option<i64> {
-    let wartosc: i128 = match v {
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                i128::from(i)
-            } else if let Some(u) = n.as_u64() {
-                i128::from(u)
-            } else {
-                let f = n.as_f64()?;
-                if !f.is_finite() || f.fract() != 0.0 {
-                    return None;
-                }
-                if f < min as f64 || f > max as f64 {
-                    return None;
-                }
-                f as i128
-            }
-        }
-        Value::String(s) => parsuj_int_pydantic(s)?,
-        _ => return None,
-    };
-    if wartosc < min || wartosc > max {
-        None
-    } else {
-        Some(wartosc as i64)
     }
 }
 
@@ -713,20 +678,6 @@ fn waliduj_zmiane_watku(v: &Value) -> Result<ZmianaWatkuBody, String> {
     })
 }
 
-fn waliduj_zmiane_rozmowcy(v: &Value) -> Result<ZmianaRozmowcyBody, String> {
-    if cialo::czy_niefinit(v) {
-        return Err(String::new());
-    }
-    let Some(mapa) = v.as_object() else {
-        return Err(String::new());
-    };
-    let kolejnosc = match mapa.get("kolejnosc") {
-        None | Some(Value::Null) => None,
-        Some(x) => Some(waliduj_int_ograniczony(x, 0, 999).ok_or_else(|| "kolejnosc".to_owned())?),
-    };
-    Ok(ZmianaRozmowcyBody { kolejnosc })
-}
-
 fn waliduj_przeczytane(v: &Value) -> Result<PrzeczytaneBody, String> {
     if cialo::czy_niefinit(v) {
         return Err(String::new());
@@ -758,17 +709,6 @@ fn poprawny_wpis(s: &str) -> bool {
 fn poprawny_klucz(s: &str) -> bool {
     let b = s.as_bytes();
     (1..=64).contains(&b.len()) && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
-}
-
-fn poprawny_rozmowca(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() < 3 || b.len() > 66 || !matches!(b[0], b'f' | b's') || b[1] != b':' {
-        return false;
-    }
-    b[2].is_ascii_alphanumeric()
-        && b[3..]
-            .iter()
-            .all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
 }
 
 pub(crate) fn segment_sciezki(sciezka: &str, od_konca: usize) -> String {
@@ -3287,64 +3227,6 @@ async fn przeczytane(State(stan): State<Stan>, request: Request) -> Response {
     bez_tresci()
 }
 
-async fn zmien_rozmowce(State(stan): State<Stan>, request: Request) -> Response {
-    let (czesci, cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    let klucz = segment_sciezki(&sciezka, 0);
-    if let Some(r) = domyslny_404_po_slaszu(&klucz) {
-        return r;
-    }
-    if !poprawny_rozmowca(&klucz) {
-        return crate::blad(404, "brak", BRAK_ROZMOWCY_PL, BRAK_ROZMOWCY_EN);
-    }
-    let body = match czytaj_cialo(&naglowki, cialo, CIALO_MAKS, waliduj_zmiane_rozmowcy).await {
-        Ok(b) => b,
-        Err(r) => return r,
-    };
-    let _blokada = stan.zapis.lock().await;
-    let stan_klon = stan.clone();
-    let klucz_klon = klucz.clone();
-    let wynik = match w_tle(move || -> Result<Map<String, Value>, BladAkcji> {
-        let db = baza_stanu(&stan_klon)?;
-        if db.rozmowca(db.polaczenie(), &klucz_klon)?.is_none() {
-            return Err(BladAkcji::Http(crate::blad(
-                404,
-                "brak",
-                BRAK_ROZMOWCY_PL,
-                BRAK_ROZMOWCY_EN,
-            )));
-        }
-        let mut ot = crate::rozmowy::System;
-        let mut przerwanie = || Ok::<(), std::io::Error>(());
-        let mut k = Kontekst {
-            ot: &mut ot,
-            przerwanie: &mut przerwanie,
-        };
-        let _ = db.zmien_rozmowce(&mut k, &klucz_klon, body.kolejnosc, None)?;
-        // ta sama lista co w GET /rozmowcy: idzie zdarzeniem do wszystkich otwartych kart
-        let lista = crate::rozmowy::lista_rozmowcow_panelu(&stan_klon.rej, &db)
-            .map_err(|()| BladAkcji::Http(blad_wewnetrzny()))?;
-        let mut dane = Map::new();
-        dane.insert("rozmowcy".to_owned(), Value::Array(lista.clone()));
-        stan_klon.rej.hub().nadaj("rozmowcy.lista", Value::Object(dane), None);
-        let znaleziony = lista
-            .iter()
-            .find(|r| r.get("klucz").and_then(Value::as_str) == Some(klucz_klon.as_str()))
-            .cloned()
-            .unwrap_or(Value::Null);
-        let mut out = Map::new();
-        out.insert("rozmowca".to_owned(), znaleziony);
-        Ok(out)
-    })
-    .await
-    {
-        Ok(v) => v,
-        Err(e) => return blad_z_akcji(e),
-    };
-    crate::odpowiedz_json(200, &Value::Object(wynik))
-}
-
 /// Trasy zapisu rozmów bez prefiksu wtyczki.
 pub(crate) fn router(stan: Stan) -> Router {
     Router::new()
@@ -3353,7 +3235,6 @@ pub(crate) fn router(stan: Stan) -> Router {
         .route("/rozmowy/{wid}/wiadomosci", post(wiadomosc))
         .route("/rozmowy/{wid}/przywroc", post(przywroc_rozmowe))
         .route("/rozmowy/{wid}/przeczytane", post(przeczytane))
-        .route("/rozmowcy/{klucz}", patch(zmien_rozmowce))
         .route("/rozmowcy/{klucz}/gotowosc", post(gotowosc))
         .route("/szkic", post(szkic))
         .with_state(stan)

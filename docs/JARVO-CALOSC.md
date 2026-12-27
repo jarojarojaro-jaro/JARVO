@@ -285,7 +285,7 @@ Dostawcę zmienia karta „Mózg” w panelu (`mozg.rs`: klucz albo logowanie Ch
 
 ## 5. Aplikacja Jarvo (dashboard w przeglądarce)
 
-Przed dashboardem **strona logowania** jak strona tytułowa magazynu: winieta „Jarvo” z robotem CRT, dymek, wejście.
+Przed dashboardem **strona logowania** w wyglądzie jarvo.pl: logo, jedno pole na klucz jednorazowy i podpowiedź.
 Instalator i `jarvo open` otwierają ją z **kluczem jednorazowym** w adresie (15 min, jedno użycie, tylko
 skrót): klucz wpisuje się sam i użytkownik od razu jest w środku ([HQ.md §5](HQ.md#5-motyw-fosfor-wygląd-całego-dashboardu)).
 Przy pierwszym wejściu (w `USER.md` nie ma imienia) czeka **pierwsze spotkanie** na całym ekranie: pikselowy budynek z jarvo.pl

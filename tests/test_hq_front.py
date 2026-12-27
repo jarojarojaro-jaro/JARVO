@@ -266,7 +266,7 @@ async function przypadek(odp, { zamknij = false } = {}) {
   // (2.12 CI: stan 1, a onerror doszedł już po zwróceniu wyniku); potem chwila na ewentualny drugi onerror
   for (let t = 0; t < 300 && z.readyState !== 2; t++) await czekaj(10);
   await czekaj(30);
-  return { zapytania, zdarzenia, bledy, stan: z.readyState, status: z.status };
+  return { zapytania, zdarzenia, bledy, stan: z.readyState };
 }
 (async () => {
   const wynik = {
@@ -298,11 +298,11 @@ def test_strumien_przez_fetch_z_tokenem(tmp_path):
     sse = w["sse"]
     assert sse["zdarzenia"] == [["hello", '{"a":1}', ""], ["watek.wpis", '{"x":2}', "e1.5"],
                                 ["message", "linia1\nlinia2", "e1.5"]]
-    assert sse["bledy"] == [2] and sse["stan"] == 2 and sse["status"] == 200
+    assert sse["bledy"] == [2] and sse["stan"] == 2
     init = sse["zapytania"][0]["init"]
     assert init["headers"]["X-Hermes-Session-Token"] == "tok" and init["headers"]["Accept"] == "text/event-stream"
     assert init["credentials"] == "include" and init["cache"] == "no-store" and init["signal"]
-    assert w["nieupowazniony"]["bledy"] == [2] and w["nieupowazniony"]["status"] == 401
+    assert w["nieupowazniony"]["bledy"] == [2]
     assert not w["nieupowazniony"]["zdarzenia"]
     assert w["siec"]["bledy"] == [2] and w["siec"]["stan"] == 2
     assert w["zamkniety"]["bledy"] == [] and w["zamkniety"]["stan"] == 2

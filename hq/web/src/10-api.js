@@ -199,10 +199,6 @@ Object.assign(api, {
     stan: (ids) => zadanie("GET", `/karty${zapytanieUrl({ id: (ids || []).join(",") })}`),
     wez: (id) => zadanie("GET", `/karty/${kodujUrl(id)}`),
   },
-  // rozmówcy (centrum §1): PATCH lustra albo kolejności (jedyna trasa zapisu Ustawień)
-  rozmowcy: {
-    zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {kolejnosc?}
-  },
   // limity planów modeli w pasku (limity.rs)
   limity: (swieze) => zadanie("GET", swieze ? `/limity?swieze=${swieze === 2 ? 2 : 1}` : "/limity"),   // 2 = prosto od dostawcy
   // REACTOR serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
@@ -223,8 +219,6 @@ Object.assign(api, {
     przeczytane: (ts) => zadanie("POST", "/raporty/przeczytane", { do: ts }),
   },
   aplikacja: () => zadanie("GET", "/app"),
-  agenci: () => zadanie("GET", "/agenci"),
-  flotaAgenci: () => zadanie("GET", "/fleet"),
   aktualizacjaStan: () => zadanie("GET", "/update"),
   // {action: update|cancel|check, gdy: teraz|wolne} (§15.3): „wolne” = po końcu pracy agentów
   aktualizacja: (action, gdy) => zadanie("POST", "/update", gdy ? { action, gdy } : { action }),
@@ -443,14 +437,9 @@ async function otworzPlik(path) {
   return undefined;
 }
 
-// Ścieżka do wklejenia w Eksploratorze/terminalu: po stronie Windows (WSL), hosta albo kontenera; w instalacji
-// natywnej ścieżka na tym komputerze (stare /opt/data/… pod faktycznym korzeniem, na dysku Windows z „\”).
-function hostPathOf(path, host) {
-  const rest = path.startsWith("/opt/data/") ? path.slice("/opt/data/".length) : null;
-  if (rest != null && host.data_win) return `${host.data_win.replace(/\\$/, "")}\\${rest.split("/").join("\\")}`;
-  if (rest != null && host.data_host) return `${host.data_host.replace(/\/$/, "")}/${rest}`;
-  return Sciezki.doSystemu(Sciezki.naDysk(path));
-}
+// Ścieżka do wklejenia w Eksploratorze/terminalu: na tym komputerze (stare /opt/data/… pod faktycznym korzeniem,
+// na dysku Windows z „\”).
+const hostPathOf = (path) => Sciezki.doSystemu(Sciezki.naDysk(path));
 
 // Schowek: na http (np. adres Tailscale) przeglądarka nie daje navigator.clipboard, stąd zapas dla tekstu.
 async function copyText(text) {

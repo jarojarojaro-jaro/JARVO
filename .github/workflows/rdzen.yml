@@ -1,18 +1,5 @@
-# Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ (rust/README.md) na 5 platform i testy cargo.
-# Klucz paczki to skrót treści rust/ (scripts/rdzen.py skrot), nie commit: commit bez zmian w rust/ używa tego samego
-# wydania. Wydanie `rdzen-<skrót12>` ma pliki jarvo_rdzen-<platforma>.<so|pyd>, jarvo-<platforma>[.exe],
-# jarvo-komputer-<platforma>[.exe], jarvo-panel-<platforma>[.exe], dla ci jarvo-komputer-proby-<platforma>[.exe] i SUMY.txt
-# (SHA-256 każdego pliku); pobiera je `scripts/rdzen.py pobierz` (jarvo update, jarvo/start.py, CI).
-#   1. plan (scripts/testy.py plan rdzen): czego brakuje w wydaniu i na których systemach nie ma zielonych testów cargo
-#      (na Linuksie x64 także po zmianie plików spoza rust/, które te testy czytają),
-#   2. buduj: Linux i Windows, duże programy na osobnych maszynach (Linux przez zig dla glibc od 2.28; Windows ze
-#      statycznym CRT), sprawdzenie, że wstają; macOS (od 11.0) osobno, na jednej maszynie,
-#   3. publikuj: wydanie z Linuksem i Windowsem (nie „latest”: to nie wersja Jarva). Nie czeka na macOS ani na testy
-#      cargo: o tym, czy commit może iść dalej, mówi `scripts/testy.py komplet`, który sprawdza także te testy,
-#   4. dolacz-macos: pliki macOS do gotowego wydania.
-# rust/target leży w pamięci podręcznej razem ze spisem plików, z których powstał (scripts/pamiec_cargo.py), więc
-# kompilują się tylko skrzynie, których dotyczy zmiana.
-# Akcje przypięte pełnym SHA jak w natywnie.yml; reszta przez gh (GitHub CLI na runnerze ubuntu).
+# Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ na 5 platform i testy cargo: rust/README.md, docs/NATYWNIE.md.
+# Wydanie `rdzen-<skrót treści rust/>` idzie z Linuksem i Windowsem, pliki macOS dochodzą do gotowego wydania osobno.
 name: rdzen
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('rdzen {0} {1}', github.ref_name, inputs.systemy) || '' }}
 

@@ -106,5 +106,5 @@ const Wzmianki = (() => {
     return { adresaci, bezposrednio: adresaci.filter((a) => a !== koordynator), tresc, wiodace, ostrzezenia };
   }
 
-  return { zloz, parsuj, mapaAliasow, nazwyAgentow, aliasyAgenta, ZAREZERWOWANE, KOORDYNATOR };
+  return { zloz, parsuj, mapaAliasow, nazwyAgentow, aliasyAgenta };
 })();

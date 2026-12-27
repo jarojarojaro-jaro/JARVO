@@ -118,7 +118,7 @@ function OknoPodgladu({ plik }) {
       : html`<pre class="j-podglad-tekst" tabIndex="0">${tekst == null ? T("plik.wczytuje") : tekst.slice(0, PODGLAD_TEKST_MAKS)}</pre>`;
   } else tresc = html`<p class="j-podglad-uwaga">${T("plik.bez_podgladu")}</p>`;
   return html`<${Okno} tytul=${plik.name} onZamknij=${zamknij} klasa="j-podglad" stopka=${stopka}>
-    <p class="j-podglad-sciezka" title=${plik.path}>${hostPathOf(plik.path, host)}${plik.size != null ? ` · ${bytes(plik.size)}` : ""}</p>
+    <p class="j-podglad-sciezka" title=${plik.path}>${hostPathOf(plik.path)}${plik.size != null ? ` · ${bytes(plik.size)}` : ""}</p>
     <div class=${cx("j-podglad-t", `is-${plik.kind}`)} ...${rzad ? rzad.palec : {}}>${tresc}</div>
     ${rzad && html`<div class="j-podglad-rzad">
       <${Przycisk} rodzaj="cichy" ikona="left" etykieta=${T("plik.poprzedni")} disabled=${rzad.i <= 0} onClick=${() => rzad.idz(-1)}/>

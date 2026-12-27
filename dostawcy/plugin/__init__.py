@@ -1,19 +1,8 @@
 """Własne narzędzia z subskrypcją jako dostawcy modeli Hermesa (docs/HQ.md „Własne narzędzie z subskrypcją”).
 
-Hermes ma jednego dostawcę typu CLI: `copilot-acp` (plugins/model-providers/copilot-acp: `auth_type="external_process"`,
-`base_url="acp://…"`, klient `agent.copilot_acp_client.CopilotACPClient` po ACP przez stdio). Rejestr Hermesa przyjmuje
-takich dostawców spoza swojego kodu (hermes_cli/auth.py `_external_process_spec`: „out-of-tree providers describe
-their binary”; providers/__init__.py czyta `$HERMES_HOME/plugins/<nazwa>/` z `kind: model-provider`). Ta wtyczka
-Jarva rejestruje tak dwa programy, które mają serwer ACP i własne logowanie subskrypcją:
-
-- `agy-acp`: Antigravity CLI (`agy acp`, konto główne agy). Nie `agyr acp`: agy-konta woła agy przez
-  `subprocess.run(..., capture_output=True)`, więc odpowiedzi ACP czekają w buforze do końca procesu i `initialize`
-  nigdy nie dochodzi (Hermes: „Timed out waiting for Copilot ACP response to initialize”, sprawdzone 7.12),
-- `omp-acp`: omp (`omp acp`, logowania omp wspólne dla wszystkich jego sesji).
-
-Klient to ten sam CopilotACPClient Hermesa; model równy nazwie dostawcy znaczy „model domyślny programu” (bez
-`session/set_model`). Poświadczenia trzyma sam program; Hermes i Jarvo ich nie czytają. Zmienne `JARVO_<X>_ACP_COMMAND`
-/ `JARVO_<X>_ACP_ARGS` podmieniają program (testy, inna ścieżka).
+Wtyczka `kind: model-provider` rejestruje `agy-acp` (`agy acp`, nie `agyr acp`: ten buforuje odpowiedzi do końca
+procesu) i `omp-acp` (`omp acp`) przez klienta ACP Hermesa. Model równy nazwie dostawcy znaczy „model domyślny
+programu”. Zmienne `JARVO_<X>_ACP_COMMAND` / `JARVO_<X>_ACP_ARGS` podmieniają program (testy, inna ścieżka).
 """
 
 import os

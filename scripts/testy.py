@@ -127,7 +127,7 @@ def zadanie(przebieg: str, noga: str, pliki: list[str] = ()) -> dict:
     return {"nazwa": f"{noga} ({SYSTEMY[system]})", "noga": system, "czesc": czesc_nogi, "os": SYSTEMY[system],
             "kroki": kroki, "korzen": "D:\\Jarvo" if czesc_nogi in ("funkcje", "aktualizacja") else "",
             "bez_autostartu": "1" if linux else "", "dopusc": DOPUSC + (DOPUSC_LINUX if linux else ""),
-            "dopusc_media": "", "dopusc_e11": DOPUSC_E11.get(system, "")}
+            "dopusc_e11": DOPUSC_E11.get(system, "")}
 
 
 def na_systemach(przebieg: str, systemy: str) -> list[str]:

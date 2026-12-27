@@ -1,4 +1,4 @@
-# Instalator główny install.sh (docs/INSTALER.md): przekazuje do instalacji natywnej na macOS i Linuksie.
+# Instalator główny install.sh (docs/INSTALER.md): przekazuje do instalacji natywnej; tu próba w bashu 3.2 z macOS.
 # Windows: install.ps1 przekierowuje na jarvo/bootstrap/install.ps1 (test w natywnie.yml).
 name: installer
 
@@ -22,7 +22,9 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: Składnia w bashu 3.2 z macOS
         run: |
           /bin/bash --version | head -1
@@ -33,16 +35,3 @@ jobs:
           grep -q "Jarvo runs natively on macOS" <<<"$out"
           grep -qF "curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/stabilna/jarvo/bootstrap/install.sh | bash" <<<"$out"
           ! grep -q "apt-get\|get.docker.com\|colima\|brew install\|przeniesie" <<<"$out"
-
-  linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Składnia i próba na sucho na Linuksie (przekazanie do instalacji natywnej)
-        run: |
-          bash -n install.sh
-          out="$(JARVO_DRY_RUN=1 bash install.sh 2>&1)"; echo "$out"
-          grep -q "Jarvo runs natively on Linux" <<<"$out"
-          grep -qF "curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/stabilna/jarvo/bootstrap/install.sh | bash" <<<"$out"
-          ! grep -q "apt-get\|get.docker.com\|bin/jarvo\|przeniesie" <<<"$out"

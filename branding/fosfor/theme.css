@@ -1,4 +1,4 @@
-/* Fosfor: wygląd CRT dla całego dashboardu. Zmienne --fos-* wstawia scripts/install_themes.py
+/* Fosfor: wygląd CRT dla całego dashboardu. Zmienne --fos-* wstawia instalacja floty (`operacje::install_themes`)
    (liczone z jednego koloru). Wieża Jarvo HQ zostaje w swoich kolorach. */
 @keyframes fos-blink { 0%, 49% { opacity: 1 } 50%, 100% { opacity: 0 } }
 
@@ -25,7 +25,7 @@ aside.fixed > div:first-child span.font-bold::after {
   color: var(--fos-fill); text-shadow: 0 0 10px var(--fos-neon);
 }
 /* menu: wszystkie pozycje (też pluginy) dzielą wysokość po równo, bez przewijania i ucinania.
-   Ikonki pikselowe (branding/fosfor/icons.txt) dokleja scripts/install_themes.py jako --fos-ic. */
+   Ikonki pikselowe (branding/fosfor/icons.txt) dokleja instalacja floty jako --fos-ic. */
 aside.fixed nav { display: flex; flex-direction: column; padding: 6px 0 !important; }
 aside.fixed nav ul, aside.fixed nav > div { display: contents; }
 aside.fixed nav li { flex: 1 1 0; min-height: 19px; max-height: 44px; display: flex; }
@@ -61,29 +61,9 @@ input, textarea, select { background-color: var(--fos-bg) !important; }
 .hermes-chat-xterm-host { outline: 3px double var(--fos-line); outline-offset: 6px; }
 
 /* ---- Jarvo HQ (plugin) ---- */
-.thq-root, .thq-modal-back { --thq-accent: var(--fos-fill); --thq-accent-ink: var(--fos-fill-ink); --thq-goal: var(--fos-alt); }
-.thq-headbar, .thq-root { font-family: var(--theme-font-sans); }
-.thq-stat, .thq-panel, .thq-dock, .thq-target, .thq-decision, .thq-mission, .thq-chip {
-  border-radius: 0 !important; border-color: var(--fos-line) !important; background: transparent !important;
-  color: var(--fos) !important; box-shadow: 0 0 10px -2px var(--fos-neon), inset 0 0 10px -4px var(--fos-neon) !important;
-}
-.thq-stat.is-bad { background: var(--fos-fill) !important; color: var(--fos-fill-ink) !important; text-shadow: none; }
-.thq-stat.is-bad * { color: var(--fos-fill-ink) !important; }
-.thq-decisions-btn, .thq-send, .thq-target.is-active {
-  border-radius: 0 !important; background: var(--fos-fill) !important; color: var(--fos-fill-ink) !important;
-  border-color: var(--fos-fill) !important; box-shadow: 0 0 12px var(--fos-neon) !important; text-shadow: none; font-family: var(--theme-font-display) !important; font-size: 20px !important;
-}
-.thq-badge { border-radius: 0 !important; background: var(--fos-bg) !important; color: var(--fos) !important; }
-.thq-h2, .thq-dock-toggle { font-family: var(--theme-font-display) !important; font-weight: 400 !important; font-size: 22px !important; letter-spacing: .08em; }
-.thq-progress { border-radius: 0 !important; background: var(--fos-lo) !important; }
-.thq-progress > span { border-radius: 0 !important; background: var(--fos-fill) !important; box-shadow: 0 0 8px var(--fos-neon); }
-.thq-muted { color: var(--fos-mid) !important; }
+.thq-root { --thq-accent: var(--fos-fill); font-family: var(--theme-font-sans); }
 /* nic nie miga poza kursorem przy logo */
-.thq-root *, .thq-headbar * { animation: none !important; }
-/* wieża: własne kolory, bez poświaty i linii skanowania */
-.thq-tower, .thq-building { text-shadow: none; }
-/* okna (karta, podgląd pliku) ponad liniami skanowania i wszystkim innym */
-.thq-modal-back { z-index: 10001 !important; }
+.thq-root * { animation: none !important; }
 
 /* sekcja System w menu: tylko status gatewaya i przycisk restartu */
 aside.fixed > div.shrink-0 > span.text-text-tertiary { display: none; }
@@ -92,36 +72,9 @@ aside.fixed > div.shrink-0 a { padding-top: 8px !important; padding-bottom: 4px 
 
 /* wiersze list (np. Keys): po najechaniu podświetla się cały pasek, jak w Config */
 div[class*="hover:text-foreground"]:hover { background: color-mix(in srgb, var(--fos) 12%, transparent); color: var(--fos) !important; }
-.thq-modal { border-radius: 0 !important; border: 2px solid var(--fos-line); background: var(--fos-bg2) !important;
-  color: var(--fos) !important; font-family: var(--theme-font-sans) !important; box-shadow: 0 0 40px rgba(0, 0, 0, .8), 0 0 18px var(--fos-neon) !important; }
-.thq-modal-head h3 { font-family: var(--theme-font-display) !important; font-weight: 400 !important; font-size: 26px !important; letter-spacing: .06em; }
-
-/* okno karty: cel w drugim kolorze palety, reszta w fosforze */
-.thq-goal { border-radius: 0 !important; background: color-mix(in srgb, var(--fos-alt) 8%, transparent) !important;
-  border-color: var(--fos-alt) !important; color: var(--fos-alt) !important; text-shadow: 0 0 6px color-mix(in srgb, var(--fos-alt) 45%, transparent); }
-.thq-goal-label { font-family: var(--theme-font-display) !important; font-size: 18px !important; font-weight: 400 !important; letter-spacing: .12em !important; }
-.thq-out, .thq-act-btn { border-radius: 0 !important; border-color: var(--fos-line) !important; background: transparent !important; color: var(--fos) !important; }
-.thq-out.is-main { border-color: var(--fos-fill) !important; box-shadow: 0 0 10px var(--fos-neon); border-width: 2px; }
-.thq-act-btn:hover { background: color-mix(in srgb, var(--fos) 14%, transparent) !important; }
-.thq-act-btn.is-run { background: var(--fos-fill) !important; color: var(--fos-fill-ink) !important; text-shadow: none; }
-.thq-more { border-color: var(--fos-lo) !important; }
-.thq-task-meta code { background: none !important; color: var(--fos-mid) !important; }
-.thq-more > summary { font-family: var(--theme-font-display) !important; font-weight: 400 !important; font-size: 19px !important; color: var(--fos-mid) !important; }
-.thq-more > summary:hover { color: var(--fos) !important; }
-
-/* czat: pliki i zdjęcia w fosforze */
-.thq-pathlink { color: var(--fos) !important; }
-.thq-media-img, .thq-media-file, .thq-attach-item { border-radius: 0 !important; border-color: var(--fos-line) !important; background: transparent !important; }
-.thq-media-img img, .thq-md-img, .thq-attach-item img { border-radius: 0 !important; }
-.thq-chat.is-drop { outline-color: var(--fos-fill) !important; }
-.thq-konw.is-drop { outline-color: var(--fos-fill) !important; border-radius: 0 !important; }
-.thq-konw-drop { border-radius: 0 !important; border-color: var(--fos-line) !important; background: transparent !important; color: var(--fos) !important; }
-.thq-konw-drop:hover { border-color: var(--fos-fill) !important; }
-.thq-konw-meta { border-radius: 0 !important; background: transparent !important; border-left-color: var(--fos) !important; color: var(--fos) !important; }
 
 /* motyw dwukolorowy (biało-czerwony Jarvo): czerwony neon na ramkach, białe napisy.
    W motywach jednokolorowych --fos-neon = transparent, więc nic się nie zmienia. */
 header { box-shadow: 0 6px 18px -12px var(--fos-neon); }
 aside.fixed nav a:hover:not([aria-current="page"]) { box-shadow: inset 3px 0 0 var(--fos-fill); }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--fos-fill) !important; outline-offset: 2px; }
-.thq-upd-panel { border-color: var(--fos-line) !important; box-shadow: 0 0 18px var(--fos-neon) !important; }

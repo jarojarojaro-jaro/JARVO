@@ -272,10 +272,6 @@ async fn file(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn host(State(stan): State<Stan>) -> Response {
-    let (data_win, data_host) = match dane_hosta(&stan.jarvo_dir) {
-        Ok(pary) => pary,
-        Err(()) => return blad_wewnetrzny(),
-    };
     let home_tekst = stan.home.to_string_lossy().into_owned();
     let explorer = match polecenie_otwarcia(&home_tekst) {
         Ok(Some(_)) => true,
@@ -288,8 +284,6 @@ async fn host(State(stan): State<Stan>) -> Response {
         .into_owned();
     let mut mapa = Map::new();
     mapa.insert("explorer".to_owned(), Value::Bool(explorer));
-    mapa.insert("data_win".to_owned(), data_win);
-    mapa.insert("data_host".to_owned(), data_host);
     mapa.insert("preview".to_owned(), Value::Bool(preview));
     mapa.insert("preview_port".to_owned(), Value::from(port));
     mapa.insert("katalog_danych".to_owned(), Value::String(katalog));
@@ -873,29 +867,6 @@ fn zarezerwuj_plik(sciezka: &Path) -> io::Result<()> {
 }
 
 // ------------------------------------------------------------------------------------------- host i „Pokaż w folderze”
-
-fn dane_hosta(jarvo_dir: &Path) -> Result<(Value, Value), ()> {
-    let plik = jarvo_dir.join("state").join("update.json");
-    let Ok(tekst) = std::fs::read_to_string(&plik) else {
-        return Ok((Value::Null, Value::Null));
-    };
-    let Ok(wartosc) = serde_json::from_str::<Value>(&tekst) else {
-        return Ok((Value::Null, Value::Null));
-    };
-    let Value::Object(mapa) = wartosc else {
-        return Err(());
-    };
-    let host = match mapa.get("host") {
-        Some(v) if prawdziwa(v) => match v {
-            Value::Object(m) => m,
-            _ => return Err(()),
-        },
-        _ => return Ok((Value::Null, Value::Null)),
-    };
-    let data_win = host.get("data_win").cloned().unwrap_or(Value::Null);
-    let data_host = host.get("data_host").cloned().unwrap_or(Value::Null);
-    Ok((data_win, data_host))
-}
 
 fn polecenie_otwarcia(s: &str) -> Result<Option<Polecenie>, Blad> {
     let mut env_get = |nazwa: &str| -> Result<Option<String>, Blad> {

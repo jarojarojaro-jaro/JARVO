@@ -249,4 +249,4 @@ function PasekPodagentowOmp({ klucz, watek, lista }) {
   </section>`;
 }
 
-Zasoby.daj({ PasekPodagentowOmp, czynnoscPodagenta, czasPodagenta, modelPodagenta });
+Zasoby.daj({ PasekPodagentowOmp });

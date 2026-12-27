@@ -638,4 +638,4 @@ def test_funkcje_na_zywo_w_macierzy(kroki, nogi):
     assert i["Telefon, 3D i ManimGX"] < drugi < i["Aktualizacja na żywo"] < logi
     assert "--akceptuje-licencje-sdk" not in str(_krok(kroki, "Telefon, 3D i ManimGX")["run"])   # decyzja właściciela
     for noga in nogi:
-        assert "dopusc_media" in noga and "dopusc_e11" in noga, noga["nazwa"]
+        assert "dopusc_e11" in noga, noga["nazwa"]

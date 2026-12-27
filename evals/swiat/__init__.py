@@ -70,10 +70,15 @@ def ostatnia_minuta(plik, dodaj=None):
         return sum(w[1] for w in wiersze)
 
 
+def w_przerwie(od, do, teraz):
+    """Przerwa `od`–`do` (GG:MM); `od` późniejsze niż `do` znaczy przerwę przez północ."""
+    return od <= teraz < do if od <= do else teraz >= od or teraz < do
+
+
 def model(request, next_call, **_):
     """Czeka na miejsce w limicie; rezerwuje rozmiar pytania, zanim je wyśle (ok. 3,5 znaku na token)."""
     s = swiat()
-    while s.get("pauza") and s["pauza"][0] <= time.strftime("%H:%M") < s["pauza"][1]:
+    while s.get("pauza") and w_przerwie(*s["pauza"], time.strftime("%H:%M")):
         time.sleep(20)
     if s.get("limit"):
         szacunek = len(json.dumps(request, ensure_ascii=False, default=str)) * 2 // 7

@@ -1,4 +1,4 @@
-// Robot Jarva: ikona CRT z branding/favicon.svg bez kafla (ta sama co na stronie logowania, branding/logowanie/robot.svg).
+// Robot Jarva: ikona CRT z branding/favicon.svg bez kafla.
 // Osobne części: ekran, oczy (mrugają co kilka sekund) i antena (pulsuje, gdy Jarvo mówi: `mowi`). Zamiast pikselowej
 // figurki na starcie i w pierwszym spotkaniu.
 

@@ -433,8 +433,6 @@ pub fn enable_plugin(config: &Path, name: &str) -> Result<Vec<String>, Blad> {
 // ------------------------------------------------------------------------------------------------ motywy
 
 const FONT_URL: &str = "/dashboard-plugins/jarvo-hq/dist/fonts/fosfor.css";
-const AMBER: &str = "#ffb000";
-const BLUE: &str = "#89cff0";
 
 fn rgb(hex_color: &str) -> Result<(i64, i64, i64), Blad> {
     let mut h = system::py_strip(hex_color).trim_start_matches('#').to_owned();
@@ -474,11 +472,8 @@ fn extra_str<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Option<&'a str> {
     mapa.get(klucz).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
-fn tokens(color: &str, accent: Option<&str>, extra: &Map<String, Value>) -> Result<Vec<(&'static str, String)>, Blad> {
+fn tokens(color: &str, extra: &Map<String, Value>) -> Result<Vec<(&'static str, String)>, Blad> {
     let c = rgb(color)?;
-    let alt = accent
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| if c.0 > c.2 + 40 { BLUE } else { AMBER });
     let frame = extra_str(extra, "frame").map(rgb).transpose()?;
     let bg = extra_str(extra, "bg")
         .map(str::to_owned)
@@ -508,7 +503,6 @@ fn tokens(color: &str, accent: Option<&str>, extra: &Map<String, Value>) -> Resu
         c.2,
         if frame.is_some() { "0.18" } else { "0.45" }
     );
-    let fos_alt = shade(rgb(alt)?, 1.0);
     let fill = extra_str(extra, "fill").map(rgb).transpose()?.unwrap_or(c);
     let fos_line = match frame {
         Some(f) => shade(f, 1.0),
@@ -531,7 +525,6 @@ fn tokens(color: &str, accent: Option<&str>, extra: &Map<String, Value>) -> Resu
         ("fos-bg", fos_bg),
         ("fos-bg2", fos_bg2),
         ("fos-glow", fos_glow),
-        ("fos-alt", fos_alt),
         ("fos-line", fos_line),
         ("fos-fill", fos_fill),
         ("fos-fill-ink", fos_fill_ink),
@@ -614,14 +607,13 @@ fn theme(entry: &Map<String, Value>, css: &str) -> Result<Map<String, Value>, Bl
         .get("color")
         .and_then(Value::as_str)
         .ok_or_else(|| blad_wartosci("motyw bez koloru"))?;
-    let accent = extra_str(entry, "accent");
     let mut extra = Map::new();
     for k in ["frame", "fill", "bg", "muted", "line"] {
         if let Some(v) = extra_str(entry, k) {
             extra.insert(k.to_owned(), Value::String(v.to_owned()));
         }
     }
-    let t = tokens(color, accent, &extra)?;
+    let t = tokens(color, &extra)?;
     let root = format!(
         ":root {{ {} }}\n",
         t.iter()

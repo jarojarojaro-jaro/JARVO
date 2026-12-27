@@ -452,7 +452,7 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
 
     fn db_zmien_rozmowce(&mut self, klucz: &str, stan: &str) -> Result<Value, BladOmp> {
         let db = self.db;
-        let wynik = z_k(|k| db.zmien_rozmowce(k, klucz, None, Some(stan.to_owned()))).map_err(BladOmp::from)?;
+        let wynik = z_k(|k| db.zmien_rozmowce(k, klucz, stan)).map_err(BladOmp::from)?;
         Ok(wynik.map_or(Value::Null, Value::Object))
     }
 

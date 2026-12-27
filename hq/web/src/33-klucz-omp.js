@@ -7,17 +7,17 @@
 // opisy z omp://providers.md: przy Anthropic zapisane logowanie OAuth wygrywa z kluczem ze zmiennej środowiska,
 // więc klucz dostaje osobnego dostawcę „anthropic-klucz” w models.yml (ten wygrywa z OAuth)
 const DOSTAWCY_KLUCZA = [
-  { id: "anthropic", nazwa: "Anthropic", zm: "ANTHROPIC_API_KEY", omp: "anthropic-klucz",
+  { id: "anthropic", nazwa: "Anthropic", zm: "ANTHROPIC_API_KEY",
     pl: "omp najpierw bierze zapisane logowanie subskrypcją (OAuth), a klucz ze zmiennej dopiero bez niego. Dlatego klucz dostaje osobnego dostawcę „anthropic-klucz”: jego modele idą zawsze na ten klucz i są płatne za tokeny. Modele „Claude” zostają na subskrypcji, a bez logowania też pójdą na ten klucz.",
     en: "omp uses a saved subscription login (OAuth) first and the key from the variable only without it. So the key gets its own provider “anthropic-klucz”: its models always use this key and are billed per token. “Claude” models stay on the subscription, and without a login they use this key too." },
-  { id: "openai", nazwa: "OpenAI", zm: "OPENAI_API_KEY", omp: "openai",
+  { id: "openai", nazwa: "OpenAI", zm: "OPENAI_API_KEY",
     pl: "Modele OpenAI API, płatne za tokeny. Logowanie ChatGPT to inny dostawca i zostaje bez zmian.",
     en: "OpenAI API models, billed per token. A ChatGPT login is another provider and stays as it is." },
-  { id: "google", nazwa: "Google Gemini", zm: "GEMINI_API_KEY", omp: "google",
+  { id: "google", nazwa: "Google Gemini", zm: "GEMINI_API_KEY",
     pl: "Modele Gemini API, płatne za tokeny.", en: "Gemini API models, billed per token." },
-  { id: "openrouter", nazwa: "OpenRouter", zm: "OPENROUTER_API_KEY", omp: "openrouter",
+  { id: "openrouter", nazwa: "OpenRouter", zm: "OPENROUTER_API_KEY",
     pl: "Modele z OpenRouter, płatne z konta OpenRouter.", en: "OpenRouter models, paid from the OpenRouter account." },
-  { id: "zgodny", nazwa: "Zgodny z OpenAI", nazwa_en: "OpenAI compatible", zm: "", omp: "",
+  { id: "zgodny", nazwa: "Zgodny z OpenAI", nazwa_en: "OpenAI compatible", zm: "",
     pl: "Dostawca z API zgodnym z OpenAI (np. Numes): adres API i nazwa. Modele z jego listy /models, płatne u tego dostawcy.",
     en: "A provider with an OpenAI compatible API (e.g. Numes): API address and name. Models from its /models list, paid to that provider." },
 ];

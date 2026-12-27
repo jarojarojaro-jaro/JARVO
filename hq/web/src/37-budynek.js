@@ -156,11 +156,6 @@ function budPlansza(w, h, d) {
     if (x1 <= x0) return;
     for (let j = Math.max(0, y), e = Math.min(h, y + hh); j < e; j++) B.d.fill(k, j * w + x0, j * w + x1);
   };
-  B.box = (x, y, ww, hh, c, obrys, hi, lo) => {
-    B.rect(x, y, ww, hh, obrys); B.rect(x + 1, y + 1, ww - 2, hh - 2, c);
-    if (hi) { B.rect(x + 1, y + 1, ww - 2, 1, hi); B.rect(x + 1, y + 1, 1, hh - 2, hi); }
-    if (lo) { B.rect(x + 1, y + hh - 2, ww - 2, 1, lo); B.rect(x + ww - 2, y + 1, 1, hh - 2, lo); }
-  };
   // wzór Bayera o gęstości f(x, y) 0..1
   B.dith = (x, y, ww, hh, c, f) => {
     const k = budK(c);
@@ -349,7 +344,6 @@ function budPracownia(W, H, cx0, szeroko) {
     for (const [a, k] of [[179, "c4"], [192, "n4"]]) { B.rect(cx0 + a, f - 57, 12, 15, "m0"); B.rect(cx0 + a + 1, f - 56, 10, 13, "d4"); B.rect(cx0 + a + 1, f - 56, 10, 1, "d5"); B.rect(cx0 + a + 3, f - 54, 6, 9, "n6"); B.rect(cx0 + a + 4, f - 52, 4, 4, "w1"); B.rect(cx0 + a + 5, f - 51, 2, 2, "m0"); B.rect(cx0 + a + 3, f - 48, 6, 3, k); }
     stoi("krzeslo", cx0 + 118, f + 11);
   } else if (gy - 34 > tab.y + 60 && W - cx0 > 120) stoi("roslina-jasna", W - 34, f + 5);
-  B.uklad = { drzwi, tab };
   return B;
 }
 // tablica suchościeralna: rama z aluminium, narożniki, połysk, półka z markerami i gąbką

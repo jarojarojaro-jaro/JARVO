@@ -1,14 +1,6 @@
 // Akcje aplikacji (docs/HQ.md „Aplikacja”): zwykłe funkcje, które pytają API i wkładają wynik do sklepu. Reduktory są
 // czyste w 15-os.js; tu tylko kolejność wywołań, łączenie zapytań i błędy dla właściciela.
 
-// agent z /fleet (surowy fleet.json) w kształcie Agent z GET /agenci, gdy tej trasy nie ma (starszy serwer)
-const agentZFloty = (a, i) => ({
-  name: a.name, handle: a.handle || "", aliasy: a.aliasy || [], nazwa: a.short || a.title || a.name,
-  nazwa_en: (a.en && (a.en.short || a.en.title)) || a.short || a.name, opis: a.description || "",
-  opis_en: (a.en && a.en.description) || "", rola: a.rola || "", rola_en: (a.en && a.en.rola) || "", pokoj: a.room || "",
-  emoji: a.emoji || "", rodzaj: a.kind || "", barwa: i % 10,
-});
-
 // krótka rola agenta w bieżącym języku (fleet.yaml `rola`); bez niej pierwsze zdanie opisu
 function rolaAgenta(a) {
   if (!a) return "";
@@ -35,14 +27,6 @@ const akcje = {
   // rozmówcy lewej kolumny (GET /app, PATCH); stan i liczniki potem już tylko ze strumienia (15-os.js)
   ustawRozmowcow(lista) {
     sklep.ustaw((s) => ({ ...s, rozmowcy: lista || [], agenci: Os.agenciRozmowcow(s.agenci, lista || []) }));
-  },
-  async zmienRozmowce(klucz, zmiana) {
-    try {
-      const r = await api.rozmowcy.zmien(klucz, zmiana);
-      if (r && r.rozmowca) sklep.ustaw((s) => ({ ...s, rozmowcy: s.rozmowcy.map((x) => (x.klucz === klucz ? r.rozmowca : x)) }));
-    } catch (e) {
-      Komunikaty.pokaz(e.tekst ? e.tekst() : String(e), { rodzaj: "blad" });
-    }
   },
   // Aktualizacje: znacznik przeczytanych do najnowszego obejrzanego raportu (serwer go tylko podnosi i rozsyła licznik
   // zdarzeniem `raporty.licznik`); błąd zostawia licznik, następne wejście spróbuje znowu
@@ -71,8 +55,8 @@ const akcje = {
     return akcje._pierwsza;
   },
 
-  // start aplikacji: GET /app (agenci, właściciel, gotowość, funkcje); bez tej trasy (404) agenci z /fleet i stan
-  // aktualizacji. Inny błąd: pasek „Nie udało się wczytać Jarva” z ponowieniem i samo ponowienie po 2, 4, 8, 15, 30 s.
+  // start aplikacji: GET /app (agenci, właściciel, gotowość, funkcje). Błąd: pasek „Nie udało się wczytać Jarva”
+  // z ponowieniem i samo ponowienie po 2, 4, 8, 15, 30 s.
   async wczytajAplikacje() {
     clearTimeout(akcje._appCzas);
     try {
@@ -90,20 +74,9 @@ const akcje = {
       aplWyprzedz(a.aplikacje);              // strony aplikacji agentów do pamięci w bezczynności (17-aplikacje-pamiec.js)
     } catch (e) {
       if (e.status === 401) return;
-      if (e.status !== 404) {
-        const proba = (akcje._appProba = (akcje._appProba || 0) + 1);
-        sklep.ustaw({ blad_aplikacji: true });
-        akcje._appCzas = setTimeout(() => akcje.wczytajAplikacje(), [2, 4, 8, 15, 30][Math.min(4, proba - 1)] * 1000);
-        return;
-      }
-      sklep.ustaw({ blad_aplikacji: false });
-      const [a, u] = await Promise.all([api.agenci().catch(() => null), api.aktualizacjaStan().catch(() => null)]);
-      if (a && a.agenci) akcje.ustawAgentow(a.agenci);
-      else {
-        const f = await api.flotaAgenci().catch(() => null);
-        akcje.ustawAgentow(((f && f.agents) || []).map(agentZFloty));
-      }
-      if (u) sklep.ustaw({ aktualizacja: u });
+      const proba = (akcje._appProba = (akcje._appProba || 0) + 1);
+      sklep.ustaw({ blad_aplikacji: true });
+      akcje._appCzas = setTimeout(() => akcje.wczytajAplikacje(), [2, 4, 8, 15, 30][Math.min(4, proba - 1)] * 1000);
     }
   },
 

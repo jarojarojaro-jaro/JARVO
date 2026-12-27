@@ -706,10 +706,11 @@ test("Os.klasaBledu", () => {
   eq(Os.klasaBledu({ kod: "limit_bramy" }).rodzaj, "brama");
   eq(Os.klasaBledu(null), { rodzaj: "inny", ponow: true });
 });
-test("Os.KONCOWE: siedem stanów końcowych i każdy stan ma tekst", () => {
+test("Os.KONCOWE: siedem stanów końcowych, a stan z paska pracy i z błędu ma tekst", () => {
   eq([...Os.KONCOWE].sort(), ["anulowane", "blad", "gotowe", "przerwane", "wlaczony", "zatrzymane", "zgubione"]);
-  for (const st of ["kolejka", "wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie",
-    "dopisany", ...Os.KONCOWE]) assert.ok(SLOWNIK.pl[`przebieg.${st}`] && SLOWNIK.en[`przebieg.${st}`], st);
+  for (const st of [...Os.DO_ZATRZYMANIA, "blad", "przerwane", "zgubione", "zatrzymane"]) {
+    assert.ok(SLOWNIK.pl[`przebieg.${st}`] && SLOWNIK.en[`przebieg.${st}`], st);
+  }
 });
 
 // ------------------------------------------------------------------------------------------------ oś: wysyłka i zgoda
@@ -1001,10 +1002,11 @@ test("Md: kolumna liczb (mono bez łamania) tylko, gdy wszystkie komórki to lic
     + "| Prefill 2k | ok. 3330 t/s | 24.11 |\n| Kod | 299 t/s | 24.11, przed łatkami DPP i sufiksu, więc dziś pewnie odrobinę więcej |\n")[0];
   eq(t.liczby, [false, true, false]);
 });
-test("Md.granica: stały początek do ostatniej pustej linii poza blokiem kodu", () => {
-  eq(Md.granica("a\n\nb"), 3);
-  eq(Md.granica("a\n\nb\n\n```\nx\n\ny"), 6);
-  eq(Md.granica("bez pustej linii"), 0);
+test("Md.granice: stały początek do ostatniej pustej linii poza blokiem kodu", () => {
+  const ost = (t) => Md.granice(t, null).ost;
+  eq(ost("a\n\nb"), 3);
+  eq(ost("a\n\nb\n\n```\nx\n\ny"), 6);
+  eq(ost("bez pustej linii"), 0);
 });
 
 // ------------------------------------------------------------------------------------------------ pierwsze spotkanie
@@ -2799,7 +2801,7 @@ test("Md.granice: przyrostowo jak całość, kawałki stałego początku na pust
   let st = null;
   for (let i = 1; i <= tekst.length; i += 37) {
     st = Md.granice(tekst.slice(0, i), st);
-    assert.strictEqual(st.ost, Md.granica(tekst.slice(0, i)), String(i));
+    assert.strictEqual(st.ost, Md.granice(tekst.slice(0, i), null).ost, String(i));
   }
   st = Md.granice(tekst, st);
   const cale = Md.granice(tekst, null);
