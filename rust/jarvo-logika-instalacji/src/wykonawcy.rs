@@ -564,6 +564,28 @@ mod testy {
     }
 
     #[test]
+    fn zwykly_plik_obok_tablic_nie_wstrzymuje_aktualizacji() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let tablice = u.dane.join("kanban/boards");
+        std::fs::create_dir_all(tablice.join("web")).unwrap();
+        for plik in [".DS_Store", "desktop.ini"] {
+            std::fs::write(tablice.join(plik), "x").unwrap();
+        }
+        rusqlite::Connection::open(tablice.join("web/kanban.db"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE tasks (id TEXT, status TEXT, current_run_id INTEGER, worker_pid INTEGER);
+                 INSERT INTO tasks VALUES ('t1', 'running', 1, NULL);",
+            )
+            .unwrap();
+        let blokady = wstrzymaj_przydzial(&u, Duration::ZERO, &mut || Ok(())).unwrap();
+        assert_eq!(blokady.len(), 2);
+        let proby = proby_kart(&u).unwrap();
+        assert!(proby.len() == 1 && proby.first().unwrap().contains("t1"), "{proby:?}");
+    }
+
+    #[test]
     fn zgoda_nie_przechodzi_na_kolejna_probe_tej_samej_karty() {
         let t = Katalog::nowy();
         let u = uklad(&t);

@@ -337,6 +337,8 @@ function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
 function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole, pokazZespol }) {
   const karty = useSklep((s) => s.karty);
   const klucz = grupy.flatMap((g) => g.pidy).join(",");
+  // serwer zna delegację tury dopiero po jej końcu (kroki zapisuje razem z nim), więc koniec każdej tury to nowy odczyt
+  const trwajace = useSklep((s) => klucz.split(",").filter((pid) => s.przebiegi[pid] && !Os.KONCOWE.has(s.przebiegi[pid].stan)).join(","));
   useEffect(() => {
     if (!klucz) return undefined;
     const pidy = new Set(klucz.split(","));
@@ -351,7 +353,7 @@ function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole
       .catch(() => { if (zyje) t = setTimeout(pobierz, 10000); });
     pobierz();
     return () => { zyje = false; clearTimeout(t); };
-  }, [watek, klucz]);
+  }, [watek, klucz, trwajace]);
   const widoczne = grupy.filter((g) => g.karty.length || delegacje.some((d) => g.pidy.includes(d.przebieg_id) && d.zadania.length));
   if (!widoczne.length) return null;
   const cel = widoczne.findLast((g) => g.karty.some((x) => !KARTY_KONCOWE.has(kartaZadania(x, karty[x.karta.task_id])?.etap))

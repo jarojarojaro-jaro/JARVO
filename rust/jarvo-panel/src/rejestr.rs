@@ -641,8 +641,9 @@ struct StanWewnetrzny {
     w_locie: HashSet<String>,
     sprzed_startu: HashSet<String>,
     steer_wyslany: HashSet<String>,
-    /// Przerwane restartem tury (`run_id`), które panel potwierdził bramie albo potwierdza; po odmowie czas następnej próby.
-    potwierdzane: HashMap<String, f64>,
+    /// Przerwane restartem tury (`run_id`): czas następnej próby potwierdzenia, nieskończoność po udanej. Zamek trzyma
+    /// ten, kto właśnie pyta bramę, więc reszta czeka na jego prawdziwy wynik.
+    potwierdzane: HashMap<String, Arc<tokio::sync::Mutex<f64>>>,
     /// Przebiegi odrzucone przez zablokowaną rozmowę: `true`, dopóki trwa jej odblokowywanie.
     odblokowywane: HashMap<String, bool>,
     /// Ile razy z rzędu brama nie umiała powiedzieć, co z dopiskiem.

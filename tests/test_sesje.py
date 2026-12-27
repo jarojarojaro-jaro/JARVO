@@ -28,22 +28,7 @@ def load():
 def test_wlacz_strumien_panelu_wysyla_mysl_i_tool_generating():
     """Wtyczka jarvo-sesje owija `_execute_run` i `_run_agent_sync` w api_server_runs: delty myślenia
     (`reasoning.delta`) i start argumentów narzędzia (`tool.generating`) trafiają do kolejki SSE przebiegu."""
-    import types
-    s = load()
-
-    class _Run:
-        def __init__(self, rid):
-            self.run_id = rid
-            self.queue = asyncio.Queue()
-
-        def put_event(self, ev):
-            self.queue.put_nowait(ev)
-
-    class _Adapter:
-        def __init__(self, run):
-            self._run_streams = {run.run_id: run.queue}
-
-    mod = types.SimpleNamespace()
+    s, mod = load(), SimpleNamespace()
     wczesniejsze = {"r": [], "t": [], "s": []}
 
     def _run_agent_sync(_adapter, _run, agent, _approval, *, _api_server=None):
@@ -75,13 +60,10 @@ def test_wlacz_strumien_panelu_wysyla_mysl_i_tool_generating():
     assert s.wlacz_strumien_panelu(mod) is False        # idempotentne
 
     async def _uruchom():
-        run = _Run("run_abc")
-        adapter = _Adapter(run)
-        await mod._execute_run(adapter, run)
-        await asyncio.sleep(0)
         zdarzenia = []
-        while not run.queue.empty():
-            zdarzenia.append(run.queue.get_nowait())
+        run = SimpleNamespace(run_id="run_abc", put_event=zdarzenia.append)
+        await mod._execute_run(SimpleNamespace(_run_streams={"run_abc"}), run)
+        await asyncio.sleep(0)
         return zdarzenia
 
     zdarzenia = asyncio.run(_uruchom())
@@ -96,6 +78,21 @@ def test_wlacz_strumien_panelu_wysyla_mysl_i_tool_generating():
     assert wczesniejsze == {"r": ["Najpierw ", "sprawdzam ", "pliki.", "Potem piszę odpowiedź."],
                             "t": ["write_file"], "s": ["Gotowe."]}
     assert s._PETLE_PRZEBIEGOW == {}
+
+
+def test_blad_podgladu_nie_przerywa_tury_ani_nie_zabiera_wyniku(monkeypatch):
+    def _awaria(*_a, **_kw):
+        raise RuntimeError("podgląd")
+    def _run_agent_sync(_adapter, _run, agent):
+        vars(agent).clear()                                                 # odłączenie nie ma czego usunąć
+        return "wynik"
+    async def _execute_run(adapter, run):
+        return await asyncio.to_thread(mod._run_agent_sync, adapter, run, SimpleNamespace())
+    s, mod = load(), SimpleNamespace(_execute_run=_execute_run, _run_agent_sync=_run_agent_sync)
+    assert s.wlacz_strumien_panelu(mod) is True
+    for strumien in (_awaria, lambda *_a, **_kw: ([], None, None)):         # podłączenie, potem odłączenie
+        monkeypatch.setattr(s, "strumien", strumien)
+        assert asyncio.run(mod._execute_run(None, SimpleNamespace(run_id="r1", put_event=print))) == "wynik"
 
 
 def test_brak_sieci_dochodzi_do_panelu_tylko_w_trakcie_przebiegu():

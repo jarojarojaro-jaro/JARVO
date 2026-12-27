@@ -22,6 +22,8 @@ struct Hermes {
     odmawia: bool,
     /// Rozmowę blokuje coś, czego panel nie zna.
     obca_blokada: bool,
+    /// Pierwsze potwierdzenie czeka w drodze do bramy, aż test je puści.
+    w_drodze: Option<tokio::sync::oneshot::Receiver<()>>,
     blad_odbioru: Option<StatusCode>,
 }
 
@@ -136,6 +138,12 @@ async fn obsluz(
     let metoda = zadanie.method().to_string();
     let cialo = axum::body::to_bytes(zadanie.into_body(), 1 << 20).await.unwrap();
     let cialo: Value = serde_json::from_slice(&cialo).unwrap_or_default();
+    if sciezka.ends_with("/resolve-unknown") {
+        let w_drodze = h.lock().unwrap().w_drodze.take();
+        if let Some(puszczone) = w_drodze {
+            puszczone.await.ok();
+        }
+    }
     h.lock().unwrap().odpowiedz(&sciezka, &metoda, &cialo)
 }
 
@@ -326,6 +334,41 @@ async fn wiadomosc_odrzucona_przez_przerwana_ture_idzie_jeszcze_raz_i_tylko_raz(
     assert_eq!(h.potwierdzenia.len(), 1);
     assert_eq!(h.wykonane, ["kup chleb", "jednak nie kupuj"]);
     assert_eq!(h.wyslane.iter().filter(|t| *t == "kup chleb").count(), 2);
+}
+
+/// Strażnik potwierdza przerwaną turę, a w tej samej chwili odblokowuje się wiadomość, która na nią trafiła.
+#[tokio::test]
+async fn rownolegle_odblokowanie_czeka_na_prawdziwy_wynik_potwierdzenia() {
+    for (odmawia, urwane) in [(false, false), (true, false), (false, true)] {
+        let s = Proba::nowa().await;
+        let przerwana = s.sprzed_restartu("kup bilet", "zgubione", "unknown");
+        let czeka = s.sprzed_restartu("kup chleb", "przyjety", "queued");
+        let (pusc, w_drodze) = tokio::sync::oneshot::channel();
+        s.hermes().w_drodze = Some(w_drodze);
+        s.hermes().odmawia = odmawia;
+        let status = s.hermes().widok(0);
+        let (rej, p) = (s.rej.clone(), s.rej.przebieg(&przerwana).unwrap());
+        let pierwsze = tokio::spawn(async move { rej.koniec_z_bramy(&p, &status).await });
+        s.czekaj("potwierdzenie w drodze", |s| s.hermes().w_drodze.is_none())
+            .await;
+        let (rej, p) = (s.rej.clone(), s.rej.przebieg(&czeka).unwrap());
+        let mut drugie = tokio::spawn(async move { rej.zamknij_wczesniejsze(&p).await });
+        let za_wczesnie = tokio::time::timeout(Duration::from_millis(300), &mut drugie).await;
+        assert!(
+            za_wczesnie.is_err(),
+            "wynik przed odpowiedzią bramy: {za_wczesnie:?}, odmawia: {odmawia}"
+        );
+        if urwane {
+            pierwsze.abort();
+        } else {
+            pusc.send(()).unwrap();
+            assert_eq!(pierwsze.await.unwrap(), !odmawia);
+        }
+        let odblokowana = tokio::time::timeout(Duration::from_secs(5), drugie).await;
+        assert_eq!(odblokowana.unwrap().unwrap(), !odmawia, "urwane: {urwane}");
+        assert_eq!(s.hermes().zablokowana(), odmawia);
+        assert_eq!(s.hermes().potwierdzenia.len(), 1);
+    }
 }
 
 #[tokio::test]
