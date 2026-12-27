@@ -267,7 +267,15 @@ ZMIENNE = ["HERMES_HOME", "TERMINAL_CWD", "JARVO_FOLDER_PROJEKTU", "JARVO_TRYB_Z
 
 
 @pytest.fixture
-def sr(tmp_path, monkeypatch):
+def katalog_proby():
+    # /tmp nie nadaje się na testowy dom: strażnik dopuszcza tam kasowanie.
+    with tempfile.TemporaryDirectory(prefix=".tz-", dir=os.environ.get("JARVO_TEST_PROJEKTY", REPO)) as td:
+        yield Path(td)
+
+
+@pytest.fixture
+def sr(katalog_proby, monkeypatch):
+    tmp_path = katalog_proby
     start = {k: os.environ.get(k, "") for k in ZMIENNE}
     dane = tmp_path / "dane"
     home, proj, dom = dane / "profiles" / "jarvo", tmp_path / "projekt", tmp_path / "dom"
@@ -561,3 +569,41 @@ def test_polecenie_nieczytelne_dla_hermesa_blokada_z_rada_zamiast_zgody(monkeypa
         (True, "x", z.NIECZYTELNE_HERMESA[1]) if "python3 - <<" in c else (False, None, None))
     assert z._hermes_nieczytelne("python3 - <<'PY'\nprint(\"x')\nPY")
     assert not z._hermes_nieczytelne("ls -la")
+
+
+@pytest.mark.parametrize("tryb", ["pytaj", "projekt", "yolo", "kanban", "cron"])
+def test_masowe_kasowanie_zablokowane_w_kazdym_trybie(sr, monkeypatch, tryb):
+    if tryb == "yolo":
+        monkeypatch.setattr(z, "_yolo", lambda: True)
+    elif tryb in ("pytaj", "projekt"):
+        ustaw_tryb(monkeypatch, tryb)
+    else:
+        monkeypatch.setenv("HERMES_KANBAN_TASK" if tryb == "kanban" else "HERMES_CRON_SESSION", "t_1")
+    (sr.dom / "dev" / "projekt-a" / ".git").mkdir(parents=True)
+    (sr.dom / "strony" / "site" / ".git").mkdir(parents=True)
+    for kod, fragment in (
+        ("import shutil; shutil.rmtree(Path.home() / 'strony')", "masowe kasowanie"),
+        ("import shutil; d = Path.home(); shutil.rmtree(f'{d}/dev')", "masowe kasowanie"),
+        ("import os, shutil; shutil.rmtree(os.path.expanduser('~/dev'))", "masowe kasowanie"),
+        ("import shutil,sys; shutil.rmtree(sys.argv[1])", "nie da się ustalić"),
+        ("from shutil import rmtree as r; r('/x')", "pod inną nazwą"),
+        (f"import subprocess; subprocess.run(['rm', '-rf', '{sr.dom.as_posix()}/dev'])", "masowe kasowanie"),
+    ):
+        w = hak("execute_code", code=kod)
+        assert akcja(w) == "block" and fragment in w["message"], w
+
+
+def test_zwykle_sprzatanie_bez_blokady_kasowania(sr):
+    for kod in ("import shutil, tempfile; d = tempfile.mkdtemp(); shutil.rmtree(d)",
+                "import shutil, tempfile\nwith tempfile.TemporaryDirectory() as d:\n    shutil.rmtree(d)"):
+        w = hak("execute_code", code=kod)
+        assert w is None or "masowe kasowanie" not in w["message"]
+
+
+def test_zabicie_pracownika_z_execute_code_i_procesu_w_tle(sr):
+    pid = os.getpid()
+    assert akcja(hak("execute_code", code=f"import os, signal\nos.kill({pid}, signal.SIGKILL)\n")) == "block"
+    assert akcja(hak("execute_code", code="import os\nos.system('pkill -f \"work kanban task\"')\n")) == "block"
+    dane = z._rozbior.rozbierz("os.killpg(127, 9); os.kill(-2, 9); os.kill(True, 9)", None, str(sr.dom), [])
+    assert [w["pid"] for w in dane["calls"]] == [-127, -2, None]
+    assert z._rozbior.rozbierz("os.kill(", None, str(sr.dom), []) is None
