@@ -295,9 +295,12 @@ impl Rozbieracz {
                 && let Some(koniec) = koniec_zmiennej_cmd(&self.tekst, i)
             {
                 let t = podciag(&self.tekst, i, koniec);
-                match t.strip_prefix('%').and_then(|t| t.strip_suffix('%')) {
-                    Some(nazwa) if !nazwa.contains(':') => self.dodaj('d', &format!("${{{nazwa}}}")),
-                    _ => self.dodaj('x', &t),
+                let nazwa = t[1..].strip_suffix(c).unwrap_or_default();
+                if nazwa.is_empty() || nazwa.contains(':') {
+                    self.dodaj('x', &t);
+                } else {
+                    // cmd nie rozróżnia wielkości liter w nazwach zmiennych
+                    self.dodaj('d', &format!("${{{}}}", nazwa.to_uppercase()));
                 }
                 i = koniec;
                 continue;
@@ -613,6 +616,12 @@ pub(crate) fn przejscie(jezyk: Jezyk, prog: &mut String, argi: &mut Vec<Arg>) {
                 tekst: teksty.map(|t| t.join(" ")),
                 pokaz: pokaz.join(" "),
             }];
+        }
+        if nazwa == "set"
+            && let Some(t) = argi.first_mut().and_then(|a| a.tekst.as_mut())
+            && let Some((zmienna, wartosc)) = t.split_once('=')
+        {
+            *t = format!("{}={wartosc}", zmienna.to_uppercase());
         }
         return;
     }

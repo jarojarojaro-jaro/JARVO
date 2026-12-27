@@ -1208,7 +1208,16 @@ fn za_uruchamiaczem(prog: &str, argi: &[Arg]) -> Option<(usize, Option<Arg>)> {
     let mut cel = None;
     let mut i = 0usize;
     while let Some(a) = argi.get(i) {
-        let t = a.plaski().unwrap_or_default();
+        let t = match a.plaski() {
+            Some(t) => t,
+            // `--directory="$X"`: wartości nie znamy, ale to dalej opcja
+            None if a.pokaz.starts_with('-') => a.pokaz.clone(),
+            None => break,
+        };
+        let wartosc = |reszta: &str| Arg {
+            tekst: a.tekst.is_some().then(|| reszta.to_owned()),
+            pokaz: reszta.to_owned(),
+        };
         if !run && t == "run" {
             run = true;
             i += 1;
@@ -1220,10 +1229,9 @@ fn za_uruchamiaczem(prog: &str, argi: &[Arg]) -> Option<(usize, Option<Arg>)> {
         if t == "--directory" || (t == "-C" && prog == "poetry") {
             cel = argi.get(i + 1).cloned();
         } else if let Some(reszta) = t.strip_prefix("--directory=") {
-            cel = Some(Arg {
-                tekst: Some(reszta.to_owned()),
-                pokaz: reszta.to_owned(),
-            });
+            cel = Some(wartosc(reszta));
+        } else if let Some(reszta) = t.strip_prefix("-C").filter(|_| prog == "poetry") {
+            cel = Some(wartosc(reszta));
         }
         i += if URUCHAMIACZE_Z_WARTOSCIA.contains(&t.as_str()) {
             2

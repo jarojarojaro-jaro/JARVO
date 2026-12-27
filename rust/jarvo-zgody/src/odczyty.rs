@@ -644,7 +644,13 @@ fn kl_kod(
                     };
                 }
                 zmienne.insert("PWD".to_owned(), cwd.clone());
-            } else if matches!(prog.as_str(), "export" | "declare" | "typeset" | "local" | "readonly") {
+                if jezyk == Jezyk::PowerShell && cwd.is_some() {
+                    // metoda .NET może czytać plik z nowego katalogu: `cd ~/.ssh; [IO.File]::ReadAllText("$PWD/x")`
+                    kl_metody_ps(polecenie, cwd.as_deref(), dom, mk, wynik);
+                }
+            } else if matches!(prog.as_str(), "export" | "declare" | "typeset" | "local" | "readonly")
+                || (jezyk == Jezyk::Cmd && prog == "set")
+            {
                 for x in &argi {
                     let p_tekst = x.plaski().unwrap_or_default();
                     if let Some(caps) = PRZYPISANIE.captures(&p_tekst) {
@@ -876,15 +882,23 @@ static KL_PS_CZYTA: LazyLock<Regex> = LazyLock::new(|| {
         .expect("wzór odczytu metodą .NET")
 });
 static DOM_PS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^\$(?:env:USERPROFILE|\{env:USERPROFILE\}|env:HOME)").expect("wzór domu w PowerShellu")
+    Regex::new(r"(?i)^\$(?:env:USERPROFILE|\{env:USERPROFILE\}|env:HOME|\{env:HOME\}|HOME|\{HOME\})([/\\]|$)")
+        .expect("wzór domu w PowerShellu")
 });
+static BIEZACY_PS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^\$(?:PWD|\{PWD\})([/\\]|$)").expect("wzór bieżącego katalogu w PowerShellu"));
 
 fn kl_metody_ps(kod: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     if !KL_PS_CZYTA.is_match(kod) {
         return;
     }
+    // w katalogu z kluczami także goła nazwa (`hosts.yml`) jest ścieżką
+    let w_poufnym = cwd.is_some_and(|k| mk.poufna(k).is_some());
     let trafienie = kl_literaly(kod).into_iter().find_map(|t| {
-        let t = podmien_home(&DOM_PS.replace(t, "$$HOME"), dom);
+        let t = podmien_home(&DOM_PS.replace(t, "$$HOME$1"), dom);
+        let t = BIEZACY_PS.replace(&t, ".$1");
+        let gola = w_poufnym && t.contains(char::is_alphanumeric) && !t.contains(['/', '\\', '~']);
+        let t = if gola { format!("./{t}").into() } else { t };
         kl_literal_poufny(&t, cwd, dom, mk)
     });
     zglos(wynik, "powershell", trafienie.into_iter().collect());
@@ -932,8 +946,9 @@ fn kl_windows(
         i += 1;
         if !parametry {
             let t = a.plaski().unwrap_or_default().to_lowercase();
-            if t.starts_with(['/', '-']) {
-                wzor = wzor || t.starts_with("/c:") || t.starts_with("/g:");
+            // myślnik zaczyna opcję tylko w tych dwóch programach, a `type -x.env` czyta plik
+            if t.starts_with('/') || (t.starts_with('-') && matches!(prog, "findstr" | "certutil")) {
+                wzor = wzor || t[1..].starts_with("c:") || t[1..].starts_with("g:");
                 rek = rek || t.split('/').any(|o| matches!(o, "s" | "e"));
                 // `/s` to opcja, a `/home/…` ścieżka
                 if !t[1..].contains('/') {

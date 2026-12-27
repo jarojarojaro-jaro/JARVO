@@ -54,8 +54,9 @@ Object.assign(SLOWNIK.pl, {
   "ust.dostep": "Dostęp", "ust.dostep_opis": "Panel w sieci prywatnej (Tailscale): adres i stan nasłuchu.",
   "ust.wyglad": "Wygląd", "ust.wyglad_opis": "Motyw i paleta kolorów panelu na tym urządzeniu.",
   "ust.jezyk": "Język", "ust.jezyk_opis": "Język panelu i klasycznych stron.",
-  "ust.jezyk_blad": "Agenci nie zmienili języka. Spróbuj ponownie.",
-  "ust.jezyk_czeka": "Agenci czekają na zmianę języka.",
+  "ust.jezyk_blad": "Agenci nie przeszli na język {jezyk}. Spróbuj ponownie.",
+  "ust.jezyk_czeka": "Agenci czekają na przejście na język {jezyk}.",
+  "ust.jezyk_na_pl": "polski", "ust.jezyk_na_en": "angielski",
   "ust.zespol": "Zespół", "ust.zespol_opis": "Kto co robi i jak pisać do agenta wprost.",
   "ust.system": "System", "ust.system_opis": "Aktualizacja, konto, klasyczny panel, wersja i skróty.",
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
@@ -102,8 +103,9 @@ Object.assign(SLOWNIK.en, {
   "ust.dostep": "Access", "ust.dostep_opis": "Panel on your private network (Tailscale): address and listener state.",
   "ust.wyglad": "Appearance", "ust.wyglad_opis": "Theme and colour palette of the panel on this device.",
   "ust.jezyk": "Language", "ust.jezyk_opis": "Language of the panel and the classic pages.",
-  "ust.jezyk_blad": "The agents couldn't switch languages. Try again.",
-  "ust.jezyk_czeka": "The agents are waiting to switch languages.",
+  "ust.jezyk_blad": "The agents couldn't switch to {jezyk}. Try again.",
+  "ust.jezyk_czeka": "The agents are waiting to switch to {jezyk}.",
+  "ust.jezyk_na_pl": "Polish", "ust.jezyk_na_en": "English",
   "ust.zespol": "Team", "ust.zespol_opis": "Who does what and how to write to an agent directly.",
   "ust.system": "System", "ust.system_opis": "Update, account, classic panel, version and shortcuts.",
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
@@ -179,9 +181,9 @@ const Wiersz = ({ ikona, tytul, opis, children }) => html`<div class="j-wiersz">
   ${ikona && html`<span class="j-wiersz-i"><${Ikona} n=${ikona}/></span>`}
   <span class="j-wiersz-t"><b>${tytul}</b>${opis && html`<small>${opis}</small>`}</span>${children}</div>`;
 
-function Wybor({ etykieta, wartosc, opcje, onWybierz }) {
+function Wybor({ etykieta, wartosc, opcje, onWybierz, disabled = false }) {
   return html`<div class="j-wybor" role="group" aria-label=${etykieta}>${opcje.map(([v, tekst]) => html`<button type="button"
-    key=${v} aria-pressed=${String(v === wartosc)} onClick=${() => onWybierz(v)}>${tekst}</button>`)}</div>`;
+    key=${v} aria-pressed=${String(v === wartosc)} disabled=${disabled} onClick=${() => onWybierz(v)}>${tekst}</button>`)}</div>`;
 }
 // Zespół: krótko, jak to działa, i lista agentów (figurka, rola, @uchwyt, „Napisz” = nowa rozmowa z tym agentem)
 function SekcjaZespol() {
@@ -491,28 +493,31 @@ function SekcjaJezyk() {
     odczyt();
     return () => { zywy = false; clearTimeout(timer); };
   }, [zapis]);
-  const wybierz = async (jezyk) => {
+  // `interfejs` = false: ponowienie dla agentów, język tego urządzenia zostaje, jaki był
+  const wybierz = async (jezyk, interfejs = true) => {
     if (zapis) return;
     setZapis(true);
     try {
-      if (jezyk === "en") await Zasoby.wczytaj("en");
+      if (interfejs && jezyk === "en") await Zasoby.wczytaj("en");
       const wynik = await zadanie("POST", "/app/jezyk", { jezyk });
       if (wynik.jezyk !== jezyk) {
         Komunikaty.pokaz(T("blad.ogolny"), { rodzaj: "blad" });
         return;
       }
       setStan(wynik);
-      await ustawJezyk(wynik.jezyk);
+      if (interfejs) await ustawJezyk(wynik.jezyk);
     } catch (e) {
       Komunikaty.pokaz(e.tekst ? e.tekst() : T("blad.siec"), { rodzaj: "blad" });
     } finally { setZapis(false); }
   };
+  // konto może mieć inny język niż to urządzenie, więc zdanie nazywa język agentów
+  const doJezyka = stan && { jezyk: T(`ust.jezyk_na_${stan.jezyk}`) };
   return html`<${Naglowek} id="jezyk"/>
-    <${Wybor} etykieta=${T("ust.jezyk")} wartosc=${isPL() ? "pl" : "en"} onWybierz=${wybierz} opcje=${[["pl", "Polski"], ["en", "English"]]}/>
+    <${Wybor} etykieta=${T("ust.jezyk")} wartosc=${isPL() ? "pl" : "en"} onWybierz=${(j) => wybierz(j)} disabled=${zapis} opcje=${[["pl", "Polski"], ["en", "English"]]}/>
     <p class="j-sz-uwaga">${T("szuflada.jezyk_opis")}</p>
-    ${stan?.wdrozenie === "czeka" && html`<p class="j-sz-uwaga" role="status">${T("ust.jezyk_czeka")}</p>`}
-    ${stan?.wdrozenie === "blad" && html`<p class="j-agent-blad" role="alert">${T("ust.jezyk_blad")}</p>
-      <${Przycisk} maly disabled=${zapis} onClick=${() => wybierz(stan.jezyk)}>${T("ui.ponow")}</${Przycisk}>`}`;
+    ${stan?.wdrozenie === "czeka" && html`<p class="j-sz-uwaga" role="status">${T("ust.jezyk_czeka", doJezyka)}</p>`}
+    ${stan?.wdrozenie === "blad" && html`<p class="j-agent-blad" role="alert">${T("ust.jezyk_blad", doJezyka)}</p>
+      <${Przycisk} maly disabled=${zapis} onClick=${() => wybierz(stan.jezyk, false)}>${T("ui.ponow")}</${Przycisk}>`}`;
 }
 
 // System: aktualizacja, konto (wylogowanie), klasyczny panel, wersja i skróty pod „Pokaż”. Wersja: kod Jarva z GET

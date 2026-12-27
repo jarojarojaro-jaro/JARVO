@@ -550,6 +550,89 @@ fn odczyt_za_powloka_z_parametrami_i_owijka_ze_zmiana_katalogu() {
     });
 }
 
+/// Przegląd 323 (Neon 1): opcja uruchamiacza z nieznaną zmienną nie ukrywa odczytu klucza za `run`.
+#[test]
+fn odczyt_za_uruchamiaczem_z_opcja_ze_zmienna() {
+    scenariusz("", |s| {
+        drzewo(s);
+        let dom = s.dom.display();
+        for cmd in [
+            "uv --directory=\"$NIEZNANE\" run cat ~/.ssh/id_ed25519",
+            "uv run --directory=\"$NIEZNANE\" cat ~/.ssh/id_ed25519",
+            "uv run --directory=\"$NIEZNANE\" cat .env",
+            "uv run --python=\"$NIEZNANE\" cat .env",
+            &format!("poetry -C{dom} run cat .secrets/x"),
+        ] {
+            zabron("terminal", json!({"command":cmd}));
+        }
+        for cmd in [
+            "uv --directory=\"$NIEZNANE\" run cat README.md",
+            "uv run --python=\"$NIEZNANE\" cat src/app.py",
+            "poetry -C\"$NIEZNANE\" run pytest -q",
+        ] {
+            pozwol("terminal", json!({"command":cmd}));
+        }
+    });
+}
+
+/// Przegląd 323 (Neon 2): ścieżka klucza w zmiennej cmd, bez różnicy wielkości liter i ze zmienną `!X!`.
+#[test]
+fn odczyt_klucza_przez_zmienna_cmd() {
+    scenariusz("", |s| {
+        drzewo(s);
+        let dom = s.dom.display();
+        for cmd in [
+            "cmd /c \"set F=.env & type %F%\"",
+            "cmd /c \"set F=.env&& type %f%\"",
+            "cmd /c 'set \"plik=.env\" & type %PLIK%'",
+            "cmd /v:on /c \"set F=.env & type !F!\"",
+            "cmd /c \"set A=.e& set B=nv& type %A%%B%\"",
+            "cmd <<'EOF'\nset F=.env\ntype %F%\nEOF",
+            &format!("cmd /c \"set K={dom}/.secrets/x & copy %K% out.txt\""),
+        ] {
+            zabron("terminal", json!({"command":cmd}));
+        }
+        for cmd in [
+            "cmd /c \"set F=README.md & type %F%\"",
+            "cmd /c \"set F=.env & type README.md\"",
+            "cmd /c \"set F=.env & set F=README.md & type %f%\"",
+            "cmd /v:on /c \"set F=README.md & type !F!\"",
+            "cmd /c \"set NODE_ENV=production & npm run build\"",
+        ] {
+            pozwol("terminal", json!({"command":cmd}));
+        }
+    });
+}
+
+/// Przegląd 323 (Neon 5): metoda .NET z `$home` każdą wielkością liter i po zmianie katalogu.
+#[test]
+fn odczyt_klucza_metoda_net_z_domu_i_po_cd() {
+    scenariusz("", |s| {
+        drzewo(s);
+        for kod in [
+            "[IO.File]::ReadAllText(\"$home/.config/gh/hosts.yml\")",
+            "[IO.File]::ReadAllText(\"${Home}/.config/gh/hosts.yml\")",
+            "[IO.File]::ReadAllText(\"$Env:Home/.secrets/x\")",
+            "Set-Location ~/.config/gh; [IO.File]::ReadAllText(\"./hosts.yml\")",
+            "cd ~/.config/gh; [IO.File]::ReadAllText(\"hosts.yml\")",
+            "cd $home/.secrets; [IO.File]::ReadAllText(\"$pwd/x\")",
+            "cd ~; [IO.File]::ReadAllText(\"$PWD/.secrets/x\")",
+            "sl ~; sl .config; [IO.File]::ReadAllText(\"gh/hosts.yml\")",
+        ] {
+            zabron("terminal", json!({"command":format!("pwsh -c '{kod}'")}));
+        }
+        for kod in [
+            "[IO.File]::ReadAllText(\"$home/notatki.txt\")",
+            "[IO.File]::ReadAllText(\"$homepage/.secrets/x\")",
+            "cd src; [IO.File]::ReadAllText(\"$PWD/app.py\")",
+            "cd ~; [IO.File]::ReadAllText(\"notatki.txt\")",
+            "cd ~/.config/gh; Get-ChildItem",
+        ] {
+            pozwol("terminal", json!({"command":format!("pwsh -c '{kod}'")}));
+        }
+    });
+}
+
 /// Neon, cały kod (zgody 13): ocena jednego wywołania nie wstrzymuje oceny drugiego w tym samym profilu.
 #[test]
 fn dwa_wywolania_oceniane_rownoczesnie() {
@@ -640,6 +723,12 @@ fn odczyt_klucza_przez_cmd_i_powershella() {
             &format!("cmd /c \"robocopy {dom}/.secrets C:\\tmp x\""),
             &format!("cmd /c \"xcopy {dom}/.ssh C:\\tmp /s /e\""),
             "cmd /c \"powershell -c gc .env\"",
+            // Przegląd 323 (Helium 7): plik z myślnikiem na początku nazwy to nie opcja
+            "cmd /c \"type -sekret.env\"",
+            "cmd /c \"copy -sekret.env kopia.txt\"",
+            "cmd /c \"more < -sekret.env\"",
+            "pwsh -c 'robocopy . C:\\tmp -sekret.env'",
+            "cmd /c \"findstr -c:KEY .env\"",
         ] {
             zabron("terminal", json!({"command":cmd}));
         }
@@ -664,6 +753,10 @@ fn odczyt_klucza_przez_cmd_i_powershella() {
             "cmd /c \"dir .env\"",
             &format!("cmd /c \"copy .env {k}/projekt.env\""),
             "cmd /c \"xcopy src kopia /s /e\"",
+            "cmd /c \"type -notatka.txt\"",
+            "cmd /c \"copy -y README.md kopia.md\"",
+            "cmd /c \"findstr -i .env README.md\"",
+            "cmd /c \"certutil -hashfile README.md SHA256\"",
             // w bashu `type` tylko mówi, czym jest polecenie
             "type .env",
         ] {

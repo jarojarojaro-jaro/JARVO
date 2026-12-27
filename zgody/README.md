@@ -71,8 +71,9 @@ Zawsze, w każdym trybie:
   przechodzą bez pytania. „Zawsze” niczego nie zapamiętuje, a tryb `platnosci-na-polecenie` tu nie działa, bo obce
   narzędzie nie pokazuje Jarvowi kasy;
 - skrypt przeglądarki (`browser_exec`), który klika obok słów płatności albo usunięcia konta lub wpisuje numer karty, to
-  jedna prośba, a bez człowieka i pod YOLO blokada z radą. Zakup w rozmowie przy włączonym `platnosci-na-polecenie`
-  przechodzi, usunięcie konta pyta zawsze. Odczyt strony, adres ze słowem zakupu i zwykłe kliknięcia idą bez pytania;
+  jedna prośba, a bez człowieka i pod YOLO blokada z radą. Tryb `platnosci-na-polecenie` tu nie działa, bo skrypt nie
+  podaje sklepu ani kwoty i nie trafia do historii płatności. Odczyt strony, adres ze słowem zakupu i zwykłe kliknięcia
+  idą bez pytania;
 - prywatny numer właściciela (sumy SHA-256 ostatnich 9 cyfr w `<dane>/jarvo/konfig/prywatne-numery.json`) w tekście
   narzędzi i telefonu = blokada także pod YOLO; w rozmowie z właścicielem Jarvo wpisuje numer, który właściciel
   podał, a poza rozmową wpisują go tylko agenci z `prywatny_numer: true`

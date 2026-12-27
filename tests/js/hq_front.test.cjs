@@ -3687,6 +3687,43 @@ test("Podagenci w tle: karta i delegacje jednego zlecenia razem, błędy nie są
   P.T.wymus = "pl";
 });
 
+// Przegląd 323 (Helium 3): konto ma inny język niż to urządzenie. Zdanie nazywa język agentów, ponowienie nie rusza
+// interfejsu, a w trakcie zapisu przełącznik jest wyłączony.
+for (const [tu, agenci, nazwa] of [["pl", "en", "angielski"], ["en", "pl", "Polish"]]) ASYNC_AKT.push(async () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const slownik = { pl: {}, en: {} }, stany = [], wyslane = [], interfejs = [];
+  let nr = 0, puszcz;
+  const ctx = vm.createContext({
+    React: {}, SLOWNIK: slownik, Zasoby: { daj() {}, wez() {}, wczytaj: async () => {} }, isPL: () => tu === "pl", Motyw: { WYBORY: [] },
+    T: (k, p) => (slownik[tu][k] || k).replace(/\{(\w+)\}/g, (_, x) => p[x]), Przycisk: "Przycisk", Komunikaty: { pokaz() {} },
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props: props || {}, dzieci })), useEffect() {},
+    useState: (v) => { const i = nr++; if (!(i in stany)) stany[i] = v; return [stany[i], (x) => { stany[i] = x; }]; },
+    zadanie: (m, _, dane) => { wyslane.push([m, dane.jezyk]); return new Promise((ok) => { puszcz = () => ok({ jezyk: dane.jezyk, wdrozenie: "czeka" }); }); },
+    ustawJezyk: async (j) => { interfejs.push(j); },
+  });
+  const { SekcjaJezyk, Wybor } = vm.runInContext(zrodloStartu("62-ustawienia.js") + "\n;({ SekcjaJezyk, Wybor })", ctx);
+  const rysuj = () => { nr = 0; return [SekcjaJezyk()].flat(9).flatMap(function plaskie(x) { return !x || !x.typ ? [x] : [x, ...x.dzieci.flat(9).flatMap(plaskie)]; }); };
+  const znajdz = (typ) => rysuj().find((x) => x && x.typ === typ);
+  const zdanie = (rola) => rysuj().find((x) => x && x.props && x.props.role === rola).dzieci.join("");
+  const jezyki = () => { const w = znajdz(Wybor); return Wybor(w.props).dzieci.flat(9).filter((x) => x && x.typ === "button").map((b) => !!b.props.disabled); };
+  rysuj();
+  stany[1] = { jezyk: agenci, wdrozenie: "blad" };
+  assert.ok(zdanie("alert").includes(nazwa), zdanie("alert"));
+  eq(jezyki(), [false, false]);
+  const ponow = znajdz("Przycisk").props.onClick();
+  eq(jezyki(), [true, true]);
+  puszcz();
+  await ponow;
+  eq([wyslane, interfejs, jezyki()], [[["POST", agenci]], [], [false, false]]);
+  assert.ok(zdanie("status").includes(nazwa));
+  const wybor = znajdz(Wybor).props.onWybierz(agenci);
+  await new Promise(setImmediate);
+  puszcz();
+  await wybor;
+  eq(interfejs, [agenci]);
+  ile++;
+});
+
 ASYNC_AKT.push(async () => {
   // Podagenci zleceni w trwającej turze: pierwszy odczyt jeszcze ich nie zna, a pasek i tak ma się pokazać po turze.
   const agent = (pid, przebiegi) => ({ id: pid + przebiegi, rodzaj: "agent", agent: "jarvo", przebieg_id: pid, przebiegi, kroki: [{ narzedzie: "delegate_task" }] });

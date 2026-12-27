@@ -172,6 +172,25 @@ fn prywatny_numer_blokowany_po_dodaniu_do_listy() {
     });
 }
 
+/// Przegląd 323 (Neon 6): gdy przez chwilę nie da się sprawdzić pliku z listą, blokada numeru zostaje.
+#[cfg(unix)]
+#[test]
+fn prywatny_numer_po_bledzie_sprawdzenia_listy() {
+    flota("", |s| {
+        profil(s, "jarvo-web");
+        prywatny(s);
+        let lista = s.dane.join("jarvo/konfig/prywatne-numery.json");
+        let wpisz = || hak(AKT, json!({"cmd":"type", "text":"+48 600 100 200"}));
+        blok(wpisz());
+        // dowiązanie do samego siebie: błąd inny niż brak pliku
+        fs::remove_file(&lista).unwrap();
+        std::os::unix::fs::symlink(&lista, &lista).unwrap();
+        blok(wpisz());
+        fs::remove_file(&lista).unwrap();
+        assert!(wpisz().is_null(), "lista usunięta przez właściciela");
+    });
+}
+
 /// Neon, cały kod (zgody 7): lista numerów nieczytelna przez chwilę nie wyłącza blokady do następnej zmiany pliku.
 #[cfg(unix)]
 #[test]
