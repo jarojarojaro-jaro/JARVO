@@ -653,19 +653,19 @@ pub(crate) fn prywatny_numer(tool_name: &str, args: &Value) -> Option<Value> {
     let pelny = dumps(args, false, false, None);
     let tekst = pierwsze_znaki(&pelny, MAX_POLECENIA);
     for mm in CIAG_CYFR.find_iter(tekst) {
-        let cyfry = NIE_CYFRA.replace_all(mm.as_str(), "");
-        let ile = cyfry.chars().count();
-        if ile >= 9 {
-            let ostatnie: String = cyfry.chars().skip(ile - 9).collect();
-            if hashe.contains(&sha256_hex(ostatnie.as_bytes())) {
-                crate::wywolaj(
-                    "warning",
-                    serde_json::json!([format!("jarvo-zgody: zablokowany prywatny numer JARO ({tool_name})")]),
-                );
-                return Some(crate::blok(
-                    "To prywatny numer JARO: podają go tylko agenci, którym JARO na to pozwolił (fleet.yaml `prywatny_numer`); numer telefonu floty bierzesz ze spisu fleet/telefony.md.",
-                ));
-            }
+        let cyfry: Vec<char> = NIE_CYFRA.replace_all(mm.as_str(), "").chars().collect();
+        // za numerem albo przed nim mogą stać godzina, data i drugi numer
+        let prywatny = cyfry
+            .windows(9)
+            .any(|numer| hashe.contains(&sha256_hex(numer.iter().collect::<String>().as_bytes())));
+        if prywatny {
+            crate::wywolaj(
+                "warning",
+                serde_json::json!([format!("jarvo-zgody: zablokowany prywatny numer JARO ({tool_name})")]),
+            );
+            return Some(crate::blok(
+                "To prywatny numer JARO: podają go tylko agenci, którym JARO na to pozwolił (fleet.yaml `prywatny_numer`); numer telefonu floty bierzesz ze spisu fleet/telefony.md.",
+            ));
         }
     }
     None
