@@ -159,9 +159,8 @@ static RE_KOMENTARZ_HTML: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").expect("wzorzec komentarza HTML"));
 static RE_BLOK_STARTU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<((style|script)[^>]*)>(.*?)</(?:style|script)>").expect("wzorzec bloku startu"));
-static RE_KROJ: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?:fonts/)?(?:kroje/)?([\w.-]+\.woff2|kroje\.css)"#).expect("wzorzec adresu kroju")
-});
+static RE_KROJ: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:fonts/)?(?:kroje/)?([\w.-]+\.woff2|kroje\.css)"#).expect("wzorzec adresu kroju"));
 static RE_FONT_FACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"@font-face\s*\{[^}]*\}").expect("wzorzec @font-face"));
 static RE_FONT_PLIK: LazyLock<Regex> =
@@ -852,7 +851,12 @@ fn pakiety_css(css: &str) -> Wynik<MapaPakietow> {
 fn kroje_aplikacji(app: &Path, cel: &Path) -> Wynik<Kroje> {
     let fonty = app.join("hq/web/fonts");
     let mut kroje = Kroje::new();
-    for dir in [fonty.clone(), fonty.join("tars"), fonty.join("kroje"), app.join("branding/fonts")] {
+    for dir in [
+        fonty.clone(),
+        fonty.join("tars"),
+        fonty.join("kroje"),
+        app.join("branding/fonts"),
+    ] {
         let pliki = fs::read_dir(&dir).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &dir)))?;
         for wpis in pliki {
             let plik = wpis.map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &dir)))?.path();
@@ -1314,10 +1318,18 @@ pub fn build_plugin(app: &Path, env: &Env, out: &Path, fleet: &Fleet) -> Wynik<P
         &dash.join("dist").join("LICENSE-htm"),
     )?;
     let fonty = dash.join("dist/fonts");
-    util::kopiuj_drzewo(&hq.join("web/fonts"), &fonty, &|n| !n.ends_with(".txt") && n.contains('.'), false)?;
+    util::kopiuj_drzewo(
+        &hq.join("web/fonts"),
+        &fonty,
+        &|n| n.ends_with(".woff2") || n.ends_with(".css"),
+        false,
+    )?;
     // Punkt wejścia motywu ma stały adres w konfiguracji Hermesa, tak jak index.js w manifeście wtyczki.
     let fosfor = czytaj_tekst(&app.join("branding/fonts/fosfor.css"))?;
-    util::zapisz(&fonty.join("fosfor.css"), &z_krojami(&fosfor, &kroje, "../zasoby/kroje/"))?;
+    util::zapisz(
+        &fonty.join("fosfor.css"),
+        &z_krojami(&fosfor, &kroje, "../zasoby/kroje/"),
+    )?;
     util::kopiuj_drzewo(
         &hq.join("web").join("dzwieki"),
         &dash.join("dzwieki"),
@@ -1386,7 +1398,11 @@ mod testy {
         assert!(edytor.contains(&kroje["kroje.css"]) && !edytor.contains("fonts/"));
         let arkusz = fs::read_to_string(kat.join("kroje").join(&kroje["kroje.css"])).unwrap();
         for c in RE_KROJ.captures_iter(&arkusz) {
-            assert!(skrot.is_match(&c[1]) && kat.join("kroje").join(&c[1]).is_file(), "{}", &c[1]);
+            assert!(
+                skrot.is_match(&c[1]) && kat.join("kroje").join(&c[1]).is_file(),
+                "{}",
+                &c[1]
+            );
         }
         for w in mapa.values() {
             for plik in ["js", "css"].into_iter().filter_map(|k| w[k].as_str()) {

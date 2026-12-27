@@ -42,13 +42,19 @@ pub(crate) fn dotyczy(metoda: &Method, uri: &Uri) -> bool {
 
 /// Wstawka leży obok zasobów wtyczki; brak pliku (starsza budowa) = pełny dashboard.
 pub(crate) fn wstawka(dist: &Path) -> Option<String> {
+    if std::env::var_os("JARVO_PELNY_PANEL").is_some_and(|v| v == "1") {
+        return None;
+    }
     std::fs::read_to_string(dist.join(WSTAWKA)).ok()
 }
 
 /// Strona Hermesa ze wstawką zamiast jego pakietu. `None`: strona wygląda inaczej niż znamy albo wymaga logowania
 /// Hermesa (wtedy zasoby idą inną trasą), więc zostaje pełny dashboard.
 pub(crate) fn lekka(html: &str, wstawka: &str) -> Option<String> {
-    if !html.contains("window.__HERMES_AUTH_REQUIRED__=false") || !html.contains("jarvo-powloka-js") {
+    if !html.contains("window.__HERMES_AUTH_REQUIRED__=false")
+        || !html.contains("jarvo-powloka-js")
+        || !wstawka.contains(ZNACZNIK_REACTA)
+    {
         return None;
     }
     let react = REACT_HERMESA.captures(html)?.get(1)?.as_str();
@@ -101,13 +107,14 @@ mod testy {
             "=false;</script><b>/assets/react-vendor-CZ3R6O0T.js</b><i>/assets/react-vendor-CZ3R6O0T.js</i></head>"
         ));
         assert!(nowa.contains("hermes-theme-bootstrap") && nowa.contains("<div id=\"root\">"));
+        assert!(lekka(HERMES, "").is_none());
         for inna in [
             HERMES.replace("REQUIRED__=false", "REQUIRED__=true"),
             HERMES.replace("react-vendor", "react"),
             HERMES.replace("/assets/index-CmnWkpMG-t024124.js", "/assets/main.js"),
             HERMES.replace("jarvo-powloka-js", "inny"),
         ] {
-            assert!(lekka(&inna, "x").is_none());
+            assert!(lekka(&inna, "@@REACT@@").is_none());
         }
     }
 

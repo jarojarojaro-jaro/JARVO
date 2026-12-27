@@ -1302,7 +1302,12 @@ mod testy_zasobow {
             let spakowane = odp.headers().get("content-encoding").and_then(|v| v.to_str().ok());
             assert_eq!(spakowane, pakowanie, "{plik}");
         }
-        for zly in ["app-rdzen-ffffffffffff.js", "../index.js", "start.html", "kroje/kroje.css"] {
+        for zly in [
+            "app-rdzen-ffffffffffff.js",
+            "../index.js",
+            "start.html",
+            "kroje/kroje.css",
+        ] {
             assert_eq!(pobierz(zly).await.status(), StatusCode::NOT_FOUND, "{zly}");
         }
     }

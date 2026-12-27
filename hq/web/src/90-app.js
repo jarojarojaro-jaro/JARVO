@@ -48,8 +48,8 @@ function useNowaWersja() {
     let t = 0;
     const wersja = () => String(sklep.stan().wersja || "");
     const juz = () => { try { return sessionStorage.getItem("jarvo.odswiezono_dla") === wersja(); } catch (_) { return true; } };
-    const wolno = () => document.visibilityState === "hidden"
-      || (performance.now() - widocznaOd < 15000 && !(document.activeElement && document.activeElement.matches && document.activeElement.matches(POLE_PISANIA)));
+    const wolno = () => navigator.onLine !== false && (document.visibilityState === "hidden"
+      || (performance.now() - widocznaOd < 15000 && !(document.activeElement && document.activeElement.matches && document.activeElement.matches(POLE_PISANIA))));
     const sprobuj = () => {
       clearTimeout(t);
       if (!wolno() || juz() || !kartaBezczynna()) return;
@@ -62,7 +62,12 @@ function useNowaWersja() {
     sprobuj();
     const co = setInterval(sprobuj, 30000);
     document.addEventListener("visibilitychange", sprobuj);
-    return () => { clearTimeout(t); clearInterval(co); document.removeEventListener("visibilitychange", sprobuj); };
+    window.addEventListener("online", sprobuj);
+    return () => {
+      clearTimeout(t); clearInterval(co);
+      document.removeEventListener("visibilitychange", sprobuj);
+      window.removeEventListener("online", sprobuj);
+    };
   }, [nowa]);
 }
 let widocznaOd = 0;

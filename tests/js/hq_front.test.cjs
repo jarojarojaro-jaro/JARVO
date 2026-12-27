@@ -5226,4 +5226,140 @@ ASYNC.push((async () => {
   assert.strictEqual((await otworz("#/os", { uplyw: true })).siec.length, 8);
 })());
 
+const startHtml = fs.readFileSync(path.join(SRC, "..", "start.html"), "utf8");
+const bezpiecznik = /<script id="jarvo-bezpiecznik">([\s\S]*?)<\/script>/.exec(startHtml)[1];
+const modulStartu = /<script type="module">([\s\S]*?)<\/script>/.exec(startHtml)[1].replace('import("@@REACT@@")', "vendor()");
+const zrodloStartu = (p) => fs.readFileSync(path.join(SRC, p), "utf8");
+const pamiecStartu = () => {
+  const mapa = new Map();
+  return { getItem: (k) => mapa.get(k) || null, setItem: (k, v) => mapa.set(k, v), removeItem: (k) => mapa.delete(k) };
+};
+for (const jezyk of ["pl", "en"]) {
+  const probaStartu = async (awaria) => {
+    const przejscia = [], zegary = [], zapis = pamiecStartu();
+    zapis.setItem("hermes-locale", jezyk);
+    let gotowy = false, jezykWidoku = "";
+    const React = {
+      Component: class {}, createContext() {}, createElement: (typ, _, ...dzieci) => ({ typ, dzieci }),
+      useState: (j) => [j, (v) => { jezykWidoku = v; }], useEffect: (f) => f(), useMemo: (f) => f(),
+    };
+    const klient = { createRoot: () => ({ render: (e) => {
+      if (awaria === "render") new e.typ().componentDidCatch(new Error("render"));
+      else gotowy = e.dzieci[0].typ === "Jarvo";
+    } }) };
+    const kon = vm.createContext({ URL, console: { error() {} }, localStorage: zapis, setTimeout: (f, ms) => zegary.push([ms, f]),
+      location: { href: "https://panel/plik/jarvo?profile=a#/os", replace: (u) => przejscia.push(u) },
+      document: { documentElement: { hasAttribute: (a) => a === "data-jarvo-embed" ? awaria === "ramka" : a === "data-jarvo-gotowe" && gotowy },
+        getElementById: () => ({}), createElement: () => ({}), head: { appendChild: (s) => awaria === "skrypt" ? s.onerror() : s.onload() } },
+      vendor: () => awaria === "import" ? {} : { react: () => ({ exports: React }).exports, dom: () => ({ exports: klient }).exports },
+      __JARVO_START__: { zasoby: "/z/", styl: Promise.resolve() }, __JARVO_APP__: { App: "Jarvo" },
+    });
+    kon.window = kon;
+    vm.runInContext(bezpiecznik, kon);
+    if (awaria !== "czas") await vm.runInContext(`(async () => {${modulStartu}})()`, kon);
+    assert.deepStrictEqual(zegary.map(([ms]) => ms), [7000]);
+    if (awaria !== "czas") assert.strictEqual(przejscia.length, awaria ? 1 : 0);
+    zegary[0][1]();
+    if (awaria) {
+      eq(przejscia, ["https://panel/plik/jarvo?profile=a&pelny=1#/os"]);
+      return;
+    }
+    assert.ok(gotowy);
+    eq(przejscia, []);
+    kon.htm = { bind: () => () => null };
+    vm.runInContext(zrodloStartu("00-base.js") + "\nHQ_I18N = useHostI18n(); globalThis.zmien = ustawJezyk;", kon);
+    assert.strictEqual(jezykWidoku, jezyk);
+    for (const j of jezyk === "pl" ? ["en", "pl"] : ["pl", "en"]) {
+      await kon.zmien(j);
+      eq([jezykWidoku, kon.document.documentElement.lang, zapis.getItem("hermes-locale")], [j, j, j]);
+    }
+  };
+  ASYNC.push((async function jezykRamkaIAwariaStartu() {
+    for (const awaria of [null, "ramka", "czas", "import", "skrypt", "render"]) await probaStartu(awaria);
+  })());
+
+  ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {
+    const budowa = fs.readFileSync(path.join(SRC, "../../../rust/jarvo-build/src/hqbuild.rs"), "utf8");
+    const loader = /const LOADER: &str = r##"([\s\S]*?)"##;/.exec(budowa)[1];
+    const pamiec = pamiecStartu();
+    pamiec.setItem("hermes-locale", jezyk);
+    for (const wersja of ["abcdef012345", "123456abcdef"]) {
+      let zakladka, stan = 0;
+      const linki = [], efekty = [], plik = (el) => { linki.push(el.src || el.href); el.onload(); };
+      const React = {
+        createElement: (typ, props, dziecko) => ({ typ, props, dziecko }), Component: class {},
+        useState: () => [stan, (n) => { stan = n; }], useEffect: (f) => efekty.push(f),
+      };
+      const kon = vm.createContext({ localStorage: pamiec, window: { __HERMES_BASE_PATH__: "/panel", __HERMES_AUTH_REQUIRED__: false,
+        __HERMES_PLUGIN_SDK__: { React }, __HERMES_PLUGINS__: { register: (n, f) => { if (n === "jarvo-hq") zakladka = f; } } },
+        document: { documentElement: { hasAttribute: () => false }, createElement: () => ({}), head: { appendChild: plik },
+          body: { appendChild: (el) => { kon.window.__JARVO_APP__ = { App: wersja }; plik(el); } } }, setTimeout() {}, console });
+      vm.runInContext(loader.replace("@@JS@@", `app-rdzen-${wersja}.js`).replace("@@CSS@@", `app-rdzen-${wersja}.css`), kon);
+      eq(linki, []);
+      assert.strictEqual(zakladka().props.role, "status");
+      efekty.shift()();
+      await new Promise((ok) => setImmediate(ok));
+      assert.strictEqual(zakladka().dziecko.typ, wersja);
+      eq(linki, ["css", "js"].map((ext) => `/panel/dashboard-plugins/jarvo-hq/dist/zasoby/app-rdzen-${wersja}.${ext}`));
+    }
+  })());
+
+  ASYNC.push((async function sesjaILogowaniePoStarcie() {
+    for (const bezLogowania of [true, false]) {
+      const pamiec = pamiecStartu(), przejscia = [], lokalizacja = { pathname: "/jarvo", search: "", hash: "#/ustawienia/jezyk",
+        assign: (u) => przejscia.push(u), replace: (u) => przejscia.push(u) };
+      const kon = vm.createContext({ URLSearchParams, Blob, PLUGIN: "jarvo-hq", isPL: () => jezyk === "pl", T: (k) => k,
+        location: lokalizacja, sessionStorage: pamiec, history: { replaceState: (_, __, u) => { lokalizacja.hash = u.slice(u.indexOf("#")); } },
+        window: { addEventListener() {}, __HERMES_AUTH_REQUIRED__: !bezLogowania, __JARVO_START__: {
+          wez: () => Promise.resolve({ status: 401, ok: false, json: async () => ({}) }),
+        } },
+      });
+      const { api, Trasa } = vm.runInContext(zrodloStartu("03-trasa.js") + "\n" + zrodloStartu("10-api.js") + "\n;({ api, Trasa })", kon);
+      await Promise.all([0, 1].map(() => assert.rejects(api.aplikacja(), (e) => e.status === 401)));
+      eq(przejscia, [bezLogowania ? "/jarvo" : "/login?next=%2Fjarvo"]);
+      lokalizacja.hash = "";
+      Trasa.przywroc();
+      assert.strictEqual(lokalizacja.hash, "#/ustawienia/jezyk");
+    }
+  })());
+
+  test(`useNowaWersja: powrót z tła, szkic, praca bez sieci i jeden powrót po wgraniu (${jezyk})`, () => {
+    const zdarzenia = {}, zegary = new Set(), zapis = pamiecStartu();
+    const sluchaj = (n, f) => (zdarzenia[n] ||= []).push(f);
+    const oglos = (n) => zdarzenia[n].forEach((f) => f());
+    const tik = () => { const lista = [...zegary]; zegary.clear(); lista.forEach((f) => f()); };
+    const stan = { wersja: "322", wysylane: {}, przebiegi: {}, szkice: { nowa: { tekst: "tekst" } }, strumien: { nowa_wersja: true } };
+    let wczytania = 0, czas = 60000;
+    const kon = vm.createContext({ window: { addEventListener: sluchaj }, navigator: { onLine: true }, sessionStorage: zapis,
+      document: { visibilityState: "hidden", querySelectorAll: () => [], addEventListener: sluchaj },
+      sklep: { stan: () => stan }, useSklep: (f) => f(stan), useEffect: (f) => f(), Os: { doZatrzymania: () => [] },
+      performance: { now: () => czas }, setInterval() {}, setTimeout: (f) => { zegary.add(f); return f; }, clearTimeout: (f) => zegary.delete(f),
+      location: { reload: () => wczytania++ }, Trasa: { biezaca: () => ({}) },
+    });
+    vm.runInContext(zrodloStartu("90-app.js") + "\nuseNowaWersja();", kon);
+    tik();
+    assert.strictEqual(wczytania, 0);
+    stan.szkice = {};
+    czas += 50000;
+    kon.document.visibilityState = "visible";
+    oglos("visibilitychange");
+    assert.strictEqual(zegary.size, 1);
+    kon.navigator.onLine = false;
+    tik();
+    assert.strictEqual(wczytania, 0);
+    kon.navigator.onLine = true;
+    oglos("online");
+    tik();
+    assert.strictEqual(wczytania, 1);
+    oglos("visibilitychange");
+    tik();
+    assert.strictEqual(wczytania, 1);
+    stan.wersja = "323";
+    kon.document.visibilityState = "hidden";
+    oglos("visibilitychange");
+    tik();
+    assert.strictEqual(wczytania, 2);
+  });
+}
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

@@ -674,6 +674,13 @@ async fn odpowiedz_http(
             let html = std::str::from_utf8(nowe.as_deref().unwrap_or(&bajty)).ok()?;
             Some(crate::powloka::lekka(html, w)?.into_bytes())
         });
+        if lekka.is_some() {
+            czesci.headers.remove(header::ETAG);
+            czesci.headers.remove(header::LAST_MODIFIED);
+            czesci
+                .headers
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        }
         let nowe = lekka.or(nowe);
         usun_hop_by_hop(&mut czesci.headers);
         czesci.headers.remove(header::CONTENT_LENGTH);

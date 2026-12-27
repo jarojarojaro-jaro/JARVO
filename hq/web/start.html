@@ -4,7 +4,8 @@
 <style id="jarvo-start">
 @layer jarvo-podstawa {
   *, ::before, ::after, ::backdrop { box-sizing: border-box; border: 0 solid; margin: 0; padding: 0; }
-  html { -webkit-text-size-adjust: 100%; tab-size: 4; line-height: 1.55; height: 100dvh; max-height: 100dvh; -webkit-tap-highlight-color: transparent; }
+  html { -webkit-text-size-adjust: 100%; tab-size: 4; font-size: var(--theme-base-size, 14px); line-height: var(--theme-line-height, 1.55);
+    letter-spacing: var(--theme-letter-spacing, .01em); height: 100dvh; max-height: 100dvh; -webkit-tap-highlight-color: transparent; }
   * { text-rendering: optimizelegibility; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   hr { height: 0; color: inherit; border-top-width: 1px; }
   h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
@@ -30,6 +31,24 @@
 }
 html[data-jarvo-wstepnie] body::before { transition: none; }
 </style>
+<script id="jarvo-bezpiecznik">
+// Osobny skrypt: działa także wtedy, gdy moduł nie daje się odczytać albo nie wraca import Reacta.
+window.__JARVO_PELNY__ = (function () {
+  var przejscie = false;
+  function pelny(e) {
+    if (przejscie) return;
+    przejscie = true;
+    console.error("Jarvo: lekki start", e);
+    var u = new URL(location.href);
+    u.searchParams.set("pelny", "1");
+    location.replace(u.href);
+  }
+  setTimeout(function () {
+    if (!document.documentElement.hasAttribute("data-jarvo-gotowe")) pelny("timeout");
+  }, 7000);
+  return pelny;
+})();
+</script>
 <link rel="modulepreload" href="@@REACT@@">
 <link rel="preload" as="script" href="@@ZASOBY@@@@JS@@">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="@@ZASOBY@@kroje/geist-latin-wght-normal.woff2">
@@ -50,7 +69,7 @@ window.__JARVO_START__ = (function () {
   var cel = (/^#\/[ro]\/([^/?]+)/.exec(location.hash) || [])[1] || "", watek = cel;
   if (widok !== "r") {
     if (widok === "start" && !matchMedia("(max-width: 639.98px)").matches) cel = pamiec("jarvo.ostatni_rozmowca");
-    watek = cel && (pamiec("jarvo.watki_rozmowcow") || {})[decodeURIComponent(cel)];
+    try { watek = cel && (pamiec("jarvo.watki_rozmowcow") || {})[decodeURIComponent(cel)]; } catch (e) { watek = ""; }
   }
   if (/^wp?_[0-9a-f]{21}$/.test(watek || "")) DANE[widok] = [hq + "/rozmowy/" + watek, hq + "/rozmowy/" + watek + "/os"].concat(DANE[widok] || []);
   try { pl = /^pl/i.test(localStorage.getItem("hermes-locale") || "pl"); } catch (e) { /* zablokowane */ }
@@ -60,8 +79,11 @@ window.__JARVO_START__ = (function () {
     d.head.appendChild(l);
     return l;
   }
-  // arkusz, który nie odpowiada, wstrzymuje aplikację najwyżej 3 s
-  var styl = new Promise(function (ok) { var l = link("stylesheet", "@@CSS@@"); l.onload = l.onerror = ok; setTimeout(ok, 3000); });
+  var styl = new Promise(function (ok) {
+    var l = link("stylesheet", "@@CSS@@");
+    l.onload = ok;
+    l.onerror = function () { w.__JARVO_PELNY__("CSS"); };
+  });
   (PAKIETY[widok] || []).concat(pl ? [] : PAKIETY.en || []).forEach(function (p) { link("preload", p, /\.css$/.test(p) ? "style" : "script"); });
   var naglowki = { "X-Jarvo-Request": "1" };
   if (w.__HERMES_SESSION_TOKEN__) naglowki["X-Hermes-Session-Token"] = w.__HERMES_SESSION_TOKEN__;
@@ -75,9 +97,9 @@ window.__JARVO_START__ = (function () {
 </script>
 <script type="module">
 const start = window.__JARVO_START__, d = document.documentElement, JEZYK = "hermes-locale";
-const pelny = (e) => { console.error("Jarvo: lekki start", e); location.replace(`${location.pathname}?pelny=1${location.hash}`); };
+const pelny = window.__JARVO_PELNY__;
 try {
-  if (d.hasAttribute("data-jarvo-embed")) throw new Error("osadzenie w ramce");
+  if (!start || d.hasAttribute("data-jarvo-embed") || d.hasAttribute("data-jarvo-zablokuj")) throw new Error("brak startu albo ramka");
   // React z pakietu Hermesa: moduły CommonJS są w nim funkcjami zwracającymi `….exports`
   const V = await import("@@REACT@@");
   let React = null, createRoot = null;

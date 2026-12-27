@@ -613,6 +613,9 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   (`hqbuild.rs`) i w `DANE` (`start.html`). Każda awaria prowadzi na `/jarvo?pelny=1`, czyli pełny dashboard z loaderem
   opisanym wyżej; tak samo strona Hermesa o nieznanym kształcie i dashboard z logowaniem Hermesa. Zasoby spod
   `/dashboard-plugins/jarvo-hq/dist/zasoby/` podaje panel, z pamięcią na rok (Hermes wysyła je z `no-store`).
+  Gdy po 7 sekundach aplikacja nie jest gotowa, przeglądarka przechodzi sama na pełny panel i zachowuje adres widoku.
+  Aby przywrócić pełny panel wszystkim, ustaw `JARVO_PELNY_PANEL=1` w środowisku usługi panelu i uruchom ją ponownie.
+  Na pojedynczym urządzeniu wystarczy wejść przez `/jarvo?pelny=1`.
 - **Zasłona i bezpiecznik.** Na `/jarvo` skrypt powłoki stawia na `<html>` atrybut `data-jarvo-wstepnie` (ekran
   startowy ze stylu w `index.html`, w kolorze tła aktywnego motywu dashboardu, `--background-base`). Loader zdejmuje
   go, gdy aplikacja się pokaże (`data-jarvo-gotowe`). Gdy po 8 s nadal nie ma gotowego widoku, skrypt sam zdejmuje
