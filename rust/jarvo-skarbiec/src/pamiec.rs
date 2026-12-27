@@ -102,12 +102,12 @@ pub fn skrot_wpisu(w: &str) -> String {
     jarvo_fundament::skrot::sha256_hex(w.as_bytes())
 }
 
-pub fn formatuj_wpis_listy(w: &str) -> String {
+pub(crate) fn formatuj_wpis_listy(w: &str) -> String {
     let w = w.replace("\r\n", "\n").replace('\r', "\n");
     w.replace('\n', "\n  ")
 }
 
-pub fn obecne_wpisy_listy(plik: &Path, etykieta: &str) -> HashSet<String> {
+pub(crate) fn obecne_wpisy_listy(plik: &Path, etykieta: &str) -> HashSet<String> {
     let Ok(dane) = fs::read(plik) else {
         return HashSet::new();
     };
@@ -442,7 +442,7 @@ pub fn zapisz_tozsamosc(
     Ok(true)
 }
 
-pub fn zapisz_notatke_pamieci(
+pub(crate) fn zapisz_notatke_pamieci(
     sk: &Skarbiec,
     profil: &Path,
     cel: &str,
@@ -518,7 +518,7 @@ pub fn zapisz_notatke_pamieci(
     zapisz_tozsamosc(sk, &rel, &body, &zmieniono, &plik_rel, "pamiec", cel, false, profil_fm)
 }
 
-pub fn dopisz_szkic_pamieci(
+pub(crate) fn dopisz_szkic_pamieci(
     sk: &Skarbiec,
     agent: &str,
     cel: &str,

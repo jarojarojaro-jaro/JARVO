@@ -28,7 +28,7 @@ use crate::skarbiec::{
 pub type Wzorzec = FancyRegex;
 
 /// Typograficzne apostrofy i cudzysłowy tłumaczone na proste (`_ZNAKI_KOMUNIKATU`).
-pub const ZNAKI_KOMUNIKATU: [(char, char); 8] = [
+pub(crate) const ZNAKI_KOMUNIKATU: [(char, char); 8] = [
     ('’', '\''),
     ('‘', '\''),
     ('ʼ', '\''),
@@ -42,7 +42,7 @@ pub const ZNAKI_KOMUNIKATU: [(char, char); 8] = [
 /// Najwyżej tyle sygnatur bierze `sygnatury`.
 pub const MAX_SYGNATUR: usize = 12;
 /// Długość jednej sygnatury po przycięciu.
-pub const MAX_ZNAKOW_SYGNATURY: usize = 200;
+pub(crate) const MAX_ZNAKOW_SYGNATURY: usize = 200;
 
 static JAK_START_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?im)^\W*jak poprawnie\W*?:\**[ \t]*").expect("JAK_START_RE"));
@@ -189,7 +189,7 @@ pub fn jak_poprawnie(tresc: &str) -> String {
 }
 
 /// `lint_bledu(n)` z `wiedza.py`: (błędy, ostrzeżenia) notatki księgi błędów.
-pub fn lint_bledu(n: &crate::skarbiec::Notatka) -> (Vec<String>, Vec<String>) {
+pub(crate) fn lint_bledu(n: &crate::skarbiec::Notatka) -> (Vec<String>, Vec<String>) {
     let mut bledy = Vec::new();
     let mut ostrz = Vec::new();
     let syg = sygnatury(&n.fm);
