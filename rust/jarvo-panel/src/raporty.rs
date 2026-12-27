@@ -712,24 +712,17 @@ impl Archiwum {
         let tekst: String = utajnij(tekst).chars().take(TEKST_MAKS).collect();
         let zapis = streszczenie::zapis(&tekst, blad);
         let jednorazowa = zadanie.is_some_and(|z| z.jednorazowe);
+        let sesja = zadanie.and_then(|z| z.sesja.as_deref());
+        // Przypomnienie zamówione w rozmowie ma wrócić nawet tymi samymi słowami.
         let powtorka = !jednorazowa
+            && sesja.is_none()
             && rodzaj != RODZAJ_GLOWNY
             && db
                 .query_row(
-                    "SELECT blad, tekst, streszczenie FROM raporty WHERE profil = ? AND rodzaj = ? AND sesja IS ? \
+                    "SELECT blad = ? AND tekst = ? FROM raporty WHERE profil = ? AND rodzaj = ? AND sesja IS NULL \
                      ORDER BY ts DESC, id DESC LIMIT 1",
-                    rusqlite::params![profil, rodzaj, zadanie.and_then(|z| z.sesja.as_deref())],
-                    |r| {
-                        if blad != r.get::<_, bool>(0)? {
-                            return Ok(false);
-                        }
-                        let poprzedni: String = r.get(1)?;
-                        if tekst == poprzedni {
-                            return Ok(true);
-                        }
-                        let stary: Option<String> = r.get(2)?;
-                        Ok(stary.is_some_and(|s| ten_sam_wynik(&s, &zapis, &poprzedni, &tekst)))
-                    },
+                    rusqlite::params![blad, tekst, profil, rodzaj],
+                    |r| r.get::<_, bool>(0),
                 )
                 .optional()?
                 .unwrap_or(false);
@@ -745,7 +738,7 @@ impl Archiwum {
                 tekst.as_str(),
                 blad,
                 zapis.as_str(),
-                zadanie.and_then(|z| z.sesja.as_deref()),
+                sesja,
                 jednorazowa,
             ],
         )?;
@@ -1019,25 +1012,6 @@ impl Archiwum {
         m.insert("przeczytane_do".to_owned(), Value::from(nowy));
         Ok(Value::Object(m))
     }
-}
-
-/// Sam licznik w szczegółach nie jest wynikiem. Nie wyciszamy uciętego sedna ani nowych pytań
-/// spoza sekcji decyzji: właściciel mógłby nie dostać np. nowej kwoty do zatwierdzenia.
-fn ten_sam_wynik(stary: &str, nowy: &str, poprzedni: &str, tekst: &str) -> bool {
-    let (Ok(a), Ok(b)) = (
-        serde_json::from_str::<Value>(stary),
-        serde_json::from_str::<Value>(nowy),
-    ) else {
-        return false;
-    };
-    let sedno = tekst_z(&b, "sedno");
-    !sedno.is_empty()
-        && !sedno.ends_with('…')
-        && ["stan", "sedno", "decyzje", "pytania"].iter().all(|k| a[k] == b[k])
-        && poprzedni
-            .lines()
-            .filter(|l| l.contains('?'))
-            .eq(tekst.lines().filter(|l| l.contains('?')))
 }
 
 fn do_widoku(w: &Wiersz, granica: f64) -> Value {
@@ -1691,15 +1665,12 @@ mod testy {
         };
         let mut wyslane = Vec::new();
         let mut sygnaly = Vec::new();
-        for i in 0..7 {
+        let w_drodze = "SEDNO: Sprawdziłem stan przesyłki.\n\nPrzesyłka jest w drodze.";
+        let zwrot = "SEDNO: Sprawdziłem stan przesyłki.\n\nPrzesyłkę zwrócono do nadawcy.";
+        for (i, wynik) in [w_drodze, w_drodze, zwrot, zwrot, w_drodze].iter().enumerate() {
             let ts = zegar.fetch_add(60, Ordering::Relaxed);
-            let wynik = if i < 6 {
-                "Zostaje obecna metoda."
-            } else {
-                "Nowa metoda działa."
-            };
             let plik = wyjscie.join(format!("{i}.md"));
-            let tresc = format!("# Cron Job: pomiar\n\n## Response\n\nSEDNO: {wynik}\n\nPomiary: {i}\n");
+            let tresc = format!("# Cron Job: pomiar\n\n## Response\n\n{wynik}\n");
             std::fs::write(&plik, tresc).unwrap();
             let czas = std::time::UNIX_EPOCH + Duration::from_secs(ts);
             std::fs::File::open(plik).unwrap().set_modified(czas).unwrap();
@@ -1714,15 +1685,36 @@ mod testy {
             }
         }
         let a = otworz();
-        let oczekiwane = [serde_json::json!("jarvo/pomiar/0"), serde_json::json!("jarvo/pomiar/6")];
+        let oczekiwane = [0, 2, 4].map(|i| Value::from(format!("jarvo/pomiar/{i}")));
         assert_eq!(sygnaly, oczekiwane);
         assert_eq!(wyslane, oczekiwane);
-        assert_eq!(a.dla_rozmow_od(0.0).unwrap().len(), 2);
+        assert_eq!(a.dla_rozmow_od(0.0).unwrap().len(), 3);
         let lista = a.lista(None, None, None, 100).unwrap();
         let wpisy = lista["raporty"].as_array().unwrap();
-        assert_eq!(wpisy.len(), 7, "archiwum nie gubi pomiarów");
-        assert_eq!(wpisy.iter().filter(|w| w["nowy"] == true).count(), 2);
-        assert_eq!(wpisy.iter().filter(|w| w["los"] == "powtorka").count(), 5);
+        assert_eq!(wpisy.len(), 5, "archiwum nie gubi pomiarów");
+        assert_eq!(wpisy.iter().filter(|w| w["nowy"] == true).count(), 3);
+        assert_eq!(wpisy.iter().filter(|w| w["los"] == "powtorka").count(), 2);
+    }
+
+    #[test]
+    fn aktualizacje_cykliczne_przypomnienie_wraca_do_swojej_rozmowy() {
+        let kat = tempfile::tempdir().unwrap();
+        let plik = kat.path().join("raporty.db");
+        let a = Archiwum::z_parametrami(kat.path().to_path_buf(), plik, str::to_owned, || 100.0);
+        let mut zadanie = Zadanie::default();
+        zadanie.sesja = Some("s1".into());
+        {
+            let mut wewn = a.blokada();
+            let db = a.baza(&mut wewn.db).unwrap();
+            for i in 1..=2 {
+                let id = format!("jarvo/przypomnienie/{i}");
+                a.wpisz(db, &id, "Lek", f64::from(i), "Weź lek.", false, Some(&zadanie))
+                    .unwrap();
+            }
+        }
+        let wpisy = a.dla_rozmow_od(0.0).unwrap();
+        assert_eq!(wpisy.len(), 2);
+        assert!(wpisy.iter().all(|w| w["sesja"] == "s1" && w["tekst"] == "Weź lek."));
     }
 
     #[test]
