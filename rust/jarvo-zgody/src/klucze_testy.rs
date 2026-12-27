@@ -340,3 +340,55 @@ fn czas_maskowania_200_kb_150_wartosci() {
     }
     let _ = std::fs::remove_dir_all(&katalog);
 }
+
+/// Hermes bez własnej redakcji: w wyniku widać tylko to, co ukrył sejf.
+fn bez_redakcji() -> crate::KontekstZwrotny {
+    ustaw_zwrotny(Box::new(|nazwa, argumenty| match nazwa {
+        "redaguj" => Ok(argumenty.get(0).cloned().unwrap_or(Value::Null)),
+        _ => Ok(Value::Null),
+    }))
+}
+
+/// Neon, cały kod (zgody 8): komentarz za wartością w cudzysłowie zostawiał cudzysłowy w szukanej wartości.
+#[test]
+fn wartosc_w_cudzyslowie_z_komentarzem() {
+    for (linia, oczekiwana) in [
+        (r#"DB_PASSWORD="tajne-haslo-123" # prod"#, "tajne-haslo-123"),
+        ("DB_PASSWORD='tajne-haslo-123'   # prod", "tajne-haslo-123"),
+        (r#"DB_PASSWORD="tajne-haslo-123" # stare: "abc""#, "tajne-haslo-123"),
+        (r#"DB_PASSWORD="tajne # haslo-123""#, "tajne # haslo-123"),
+        (r#"DB_PASSWORD="tajne\" # haslo-123" # prod"#, r#"tajne\" # haslo-123"#),
+        (r#"DB_PASSWORD="tajne-haslo-123""#, "tajne-haslo-123"),
+        (r#"DB_PASSWORD="tajne"haslo-123""#, r#"tajne"haslo-123"#),
+        ("DB_PASSWORD=tajne-haslo-123 # prod", "tajne-haslo-123"),
+        ("DB_PASSWORD=tajne#haslo-123", "tajne#haslo-123"),
+    ] {
+        let oczekiwane = vec![("DB_PASSWORD".to_owned(), oczekiwana.to_owned())];
+        assert_eq!(wartosci_z_tekstu("jarvo.env", linia), oczekiwane, "{linia}");
+    }
+}
+
+/// Neon, cały kod (zgody 8): tekst raz zamaskowany sprawdzamy od nowa, gdy w sejfie przybył klucz.
+#[test]
+fn nowy_klucz_ukryty_takze_w_tekscie_juz_raz_zamaskowanym() {
+    let _zwrotny = bez_redakcji();
+    let katalog = katalog_tmp("nowy-klucz");
+    let plik = katalog.join("sejf.env");
+    let plik_s = plik.to_string_lossy().into_owned();
+    let sejf = Sejf::z_zrodlami(move || (Vec::new(), vec![plik_s.clone()]));
+    std::fs::write(&plik, "PIERWSZE_HASLO_PASSWORD=pierwsze-haslo-123\n").unwrap();
+    let raz = maskuj_tekst("a pierwsze-haslo-123 b drugie-haslo-456 c", Some(&sejf));
+    assert!(
+        !raz.contains("pierwsze-haslo-123") && raz.contains("drugie-haslo-456"),
+        "{raz}"
+    );
+    std::fs::write(
+        &plik,
+        "PIERWSZE_HASLO_PASSWORD=pierwsze-haslo-123\nDRUGIE_PASSWORD=drugie-haslo-456\n",
+    )
+    .unwrap();
+    let dwa = maskuj_tekst(&raz, Some(&sejf));
+    assert!(!dwa.contains("drugie-haslo-456"), "{dwa}");
+    assert!(dwa.starts_with("a ") && dwa.ends_with(" c"), "{dwa}");
+    let _ = std::fs::remove_dir_all(&katalog);
+}

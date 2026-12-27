@@ -953,9 +953,18 @@ pub(crate) fn nazwa_klucza(nazwa: &str) -> bool {
 
 pub(crate) fn bez_cudzyslowu(v: &str) -> String {
     let v = system::py_strip(v);
-    let znaki: Vec<char> = v.chars().collect();
-    if znaki.len() >= 2 && znaki[0] == znaki[znaki.len() - 1] && (znaki[0] == '\'' || znaki[0] == '"') {
-        return znaki[1..znaki.len() - 1].iter().collect();
+    if let Some(cudzyslow) = v.chars().next().filter(|c| matches!(c, '\'' | '"')) {
+        // `"wartość" # komentarz`: wartość kończy pierwszy cudzysłów, za którym nie ma nic albo stoi komentarz
+        let koniec = v.match_indices(cudzyslow).skip(1).find(|(i, _)| {
+            let reszta = v[i + 1..].trim_start_matches(system::py_isspace);
+            (reszta.is_empty() || reszta.starts_with('#')) && !(cudzyslow == '"' && v[..*i].ends_with('\\'))
+        });
+        if let Some((i, _)) = koniec {
+            return v[1..i].to_owned();
+        }
+        if v.len() >= 2 && v.ends_with(cudzyslow) {
+            return v[1..v.len() - 1].to_owned();
+        }
     }
     BEZ_KOMENTARZA_RE.replace_all(v, "").into_owned()
 }
@@ -2206,13 +2215,15 @@ pub(crate) fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
     if tekst.is_empty() || dane_obrazu(tekst) {
         return tekst.to_owned();
     }
-    if maskowane_zawiera(tekst) {
-        return tekst.to_owned();
-    }
     let s = match s {
         Some(s) => s,
         None => sejf(),
     };
+    // odświeżenie czyści pamięć zamaskowanych tekstów, gdy w sejfie przybył klucz, więc idzie przed nią
+    let odswiez_ok = bez_paniki(|| s.odswiez()).is_some();
+    if maskowane_zawiera(tekst) {
+        return tekst.to_owned();
+    }
     let dane: Option<Json> = {
         let pierwszy = tekst.trim_start_matches(system::py_isspace).chars().next();
         if matches!(pierwszy, Some('{') | Some('[')) {
@@ -2222,7 +2233,6 @@ pub(crate) fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
         }
     };
     let json_tekst = dane.is_some();
-    let odswiez_ok = bez_paniki(|| s.odswiez()).is_some();
     if !odswiez_ok {
         ostrzez("jarvo-zgody: sejf kluczy nieczytelny (panic); zostają wczytane wartości i wzorce");
     }
