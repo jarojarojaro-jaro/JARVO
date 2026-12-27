@@ -817,7 +817,12 @@ async fn podglad_sesji_omp_ma_nazwe_rozmowcy() {
     let db = rej.db().unwrap();
     let wid = jako_tekst(db.rozmowca(db.polaczenie(), "s:gpu").unwrap().unwrap().get("watek_id"));
     let p = json!({"agent": "s:gpu", "watek_id": wid});
-    rej.aktywnosc_po_wew(&mut rej.stan_lock(), p.as_object().unwrap(), "gotowe", Some("Sprawdzam Ult"));
+    rej.aktywnosc_po_wew(
+        &mut rej.stan_lock(),
+        p.as_object().unwrap(),
+        "gotowe",
+        Some("Sprawdzam Ult"),
+    );
     let watek = db.watek(db.polaczenie(), &wid).unwrap().unwrap();
     assert_eq!(watek["podglad"], "Kernel: Sprawdzam Ult");
 }

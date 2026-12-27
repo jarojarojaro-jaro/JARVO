@@ -163,7 +163,12 @@ pub(crate) const NARZEDZIA: [(&str, &str, &str, &str); 55] = [
     ("cronjob_manage", "clock", "ustawia rutynę", "setting a routine"),
     ("skill_manage", "book", "poprawia skill", "editing a skill"),
     ("wiedza_szukaj", "memory", "szuka w Mózgu", "searching the Brain"),
-    ("wiedza_czytaj", "memory", "czyta notatkę w Mózgu", "reading a Brain note"),
+    (
+        "wiedza_czytaj",
+        "memory",
+        "czyta notatkę w Mózgu",
+        "reading a Brain note",
+    ),
     ("wiedza_zapisz", "memory", "zapisuje w Mózgu", "saving to the Brain"),
     (
         "wiedza_orzeczenie",

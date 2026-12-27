@@ -121,7 +121,8 @@ impl Czynnosc {
     fn teraz(&self) -> Value {
         match self {
             Self::Narzedzie(nazwa, podglad) => {
-                let e = hq_hq_core::tool_label(nazwa, &json!({"command": podglad, "path": podglad})).unwrap_or_default();
+                let e =
+                    hq_hq_core::tool_label(nazwa, &json!({"command": podglad, "path": podglad})).unwrap_or_default();
                 json!({"verb": e["verb"], "verb_en": e["verb_en"], "ikona": e["icon"],
                     "detail": przytnij_znaki(&crate::utajnij(e["detail"].as_str().unwrap_or_default()), 160)})
             }
@@ -2095,7 +2096,10 @@ mod testy_osi {
             json!({"verb": "szuka", "verb_en": "searching", "ikona": "search", "detail": "On Deck 2027"})
         );
         let uciete = teraz("12:00:02 tool | -> terminal(cd /tmp && ls");
-        assert_eq!((&uciete["verb"], &uciete["ikona"]), (&json!("terminal"), &json!("terminal")));
+        assert_eq!(
+            (&uciete["verb"], &uciete["ikona"]),
+            (&json!("terminal"), &json!("terminal"))
+        );
         assert_eq!(
             teraz("12:00:03 think | Sprawdzam **reguły**"),
             json!({"tekst": "Sprawdzam **reguły**"})
