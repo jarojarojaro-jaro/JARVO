@@ -1095,6 +1095,8 @@ pub(crate) struct PanelPrzyBramie {
     /// Ścieżka i treść każdego żądania w kolejności, w jakiej doszło do bramy.
     pub(crate) zadania: tokio::sync::mpsc::UnboundedReceiver<(String, Value)>,
     pub(crate) wpusc: Arc<tokio::sync::Semaphore>,
+    /// Brama odmawia każdemu żądaniu, jak przy turze, która nie przyjmuje dopisków.
+    odmowa: Arc<AtomicBool>,
 }
 
 impl PanelPrzyBramie {
@@ -1110,12 +1112,18 @@ impl PanelPrzyBramie {
         let (nadaj, zadania) = tokio::sync::mpsc::unbounded_channel();
         let wpusc = Arc::new(tokio::sync::Semaphore::new(0));
         let przepustki = wpusc.clone();
+        let odmowa = Arc::new(AtomicBool::new(false));
+        let odmawia = odmowa.clone();
         let trasy = axum::Router::new().fallback(move |zadanie: axum::extract::Request| async move {
             let sciezka = zadanie.uri().path().to_owned();
             let cialo = axum::body::to_bytes(zadanie.into_body(), 1 << 20).await.unwrap();
             let _ = nadaj.send((sciezka, serde_json::from_slice(&cialo).unwrap_or_default()));
             przepustki.acquire().await.unwrap().forget();
-            axum::Json(serde_json::json!({"accepted": true}))
+            if odmawia.load(Ordering::SeqCst) {
+                let blad = json!({"error": {"code": "run_not_accepting_steer", "message": "x"}});
+                return (axum::http::StatusCode::CONFLICT, axum::Json(blad));
+            }
+            (axum::http::StatusCode::OK, axum::Json(json!({"accepted": true})))
         });
         let nasluch = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = nasluch.local_addr().unwrap().port();
@@ -1138,6 +1146,7 @@ impl PanelPrzyBramie {
             tura: String::new(),
             zadania,
             wpusc,
+            odmowa,
         };
         panel.wid = panel.rozmowa();
         panel.tura = panel.tura(&panel.wid, "run_1");
@@ -1408,4 +1417,90 @@ async fn stop_sesji_omp_wstrzymuje_kolejke_takze_w_trakcie_wysylania() {
     }
     assert!(rej.stan_lock().omp_petle.is_empty());
     rej.zamknij();
+}
+
+/// Przegląd 323 (Sonnet, logika 1): wiadomość wysłana wprost z panelu wchodziła do trwającej tury przed starszą z kolejki.
+#[tokio::test]
+async fn nowa_wiadomosc_nie_wyprzedza_czekajacej_w_kolejce() {
+    use tower::ServiceExt;
+    for odrzucona in [true, false] {
+        let mut panel = PanelPrzyBramie::nowy().await;
+        let trasy = crate::zapisy::router(crate::zapisy::Stan::nowy(panel.rej.clone()));
+        let trasa = format!("/rozmowy/{}/wiadomosci", panel.wid);
+        let wyslij = |tekst: &str| {
+            let tresc = json!({"tekst": tekst, "klucz": tekst.rsplit(' ').next(), "tryb_kolejki": "dopisz"});
+            let zadanie = axum::extract::Request::builder()
+                .method("POST")
+                .uri(&trasa)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(tresc.to_string()))
+                .unwrap();
+            let odp = trasy.clone().oneshot(zadanie);
+            tokio::spawn(async move {
+                let odp = tokio::time::timeout(Duration::from_secs(5), odp).await;
+                let odp = odp.expect("wiadomość poszła prosto do bramy").unwrap();
+                assert_eq!(odp.status(), 202);
+                let odp = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+                let odp: Value = serde_json::from_slice(&odp).unwrap();
+                odp["przebiegi"][0]["id"].as_str().unwrap().to_owned()
+            })
+        };
+        let stan_tury = |stan: &str| {
+            let p = panel.rej.przebieg(&panel.tura).unwrap();
+            panel.rej.zmien(&p, mapa_z_pol(vec![("stan", json!(stan))]));
+        };
+        let runda = || panel.rej.runda_wew(&mut panel.rej.stan_lock());
+        let stan = |pid: &str| jako_tekst(panel.rej.przebieg(pid).unwrap().get("stan"));
+        let po_odpowiedzi = async |pid: &str| {
+            for _ in 0..500 {
+                if !panel.rej.stan_lock().w_locie.contains(pid) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("brama odpowiedziała, a wiadomość dalej w locie");
+        };
+        let nastepne = async |zadania: &mut tokio::sync::mpsc::UnboundedReceiver<(String, Value)>| {
+            let z = tokio::time::timeout(Duration::from_secs(5), zadania.recv()).await;
+            jako_tekst(z.expect("brama nie dostała żądania").unwrap().1.get("input"))
+        };
+        let pierwsza = if odrzucona {
+            panel.odmowa.store(true, Ordering::SeqCst);
+            panel.wpusc.add_permits(2);
+            let pierwsza = wyslij("użyj Postgresa").await.unwrap();
+            assert!(nastepne(&mut panel.zadania).await.contains("Postgresa"));
+            // dyspozytor próbuje jeszcze raz i też dostaje odmowę
+            runda();
+            assert!(nastepne(&mut panel.zadania).await.contains("Postgresa"));
+            po_odpowiedzi(&pierwsza).await;
+            panel.odmowa.store(false, Ordering::SeqCst);
+            pierwsza
+        } else {
+            stan_tury("wysylanie");
+            let pierwsza = wyslij("użyj Postgresa").await.unwrap();
+            stan_tury("przyjety");
+            pierwsza
+        };
+        assert_eq!(stan(&pierwsza), "kolejka");
+        let druga = wyslij("jednak SQLite").await.unwrap();
+        assert!(panel.zadania.try_recv().is_err(), "odrzucona: {odrzucona}");
+        assert_eq!(stan(&druga), "kolejka");
+        runda();
+        if odrzucona {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(panel.zadania.try_recv().is_err(), "nowsza przed odrzuconą");
+            assert_eq!(
+                (stan(&pierwsza).as_str(), stan(&druga).as_str()),
+                ("kolejka", "kolejka")
+            );
+            continue;
+        }
+        stan_tury("pracuje");
+        for (pid, tekst) in [(&pierwsza, "Postgresa"), (&druga, "SQLite")] {
+            runda();
+            assert!(nastepne(&mut panel.zadania).await.contains(tekst));
+            panel.wpusc.add_permits(1);
+            po_odpowiedzi(pid).await;
+        }
+    }
 }

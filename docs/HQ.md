@@ -867,7 +867,9 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     w inboxie, wpis dostaje `dopisane_do`); gdy się nie da, wiadomość idzie do kolejki, a odpowiedź niesie
     `dopisz_niemozliwe:<powód>`: `zgoda` (brama przyjmuje steer tylko od przebiegu `running`, nie
     `waiting_for_approval`), `zatrzymywanie`, `wysylanie` (brama jeszcze nie przyjęła tury), `terminal` (sesję omp
-    trzyma terminal), `odmowa` (brama albo skrzynka odrzuciły). Sesja omp: `dopisz_omp` kładzie dopisek przez
+    trzyma terminal), `odmowa` (brama albo skrzynka odrzuciły). Gdy do tej tury
+    czeka już wcześniejsza wiadomość właściciela, nowa staje za nią w kolejce (bez ostrzeżenia), a dyspozytor dokłada je
+    po kolei; za odrzuconą czekają do końca tury. Sesja omp: `dopisz_omp` kładzie dopisek przez
     `omp_sesje.dopisz` (steer RPC skrzynki); skrzynka mówi `wlaczony` albo puszcza go jako własną turę (`dopisany`
     → `przyjety` → `pracuje` → koniec), a po restarcie dashboardu `dopisany` omp śledzi dalej `_omp_petla`. Tura omp
     po przerwaniu może wrócić do skrzynki (`pracuje` → `przyjety`): jej dotychczasowe kroki zostają zapisane,
