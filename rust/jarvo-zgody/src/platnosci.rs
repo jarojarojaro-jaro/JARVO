@@ -664,33 +664,50 @@ fn metoda_zmienia(mapa: &Map<String, Value>) -> Option<bool> {
         .reduce(|a, b| a || b)
 }
 
-/// Zapytanie zmieniające do adresu płatności: `POST /v1/charges`, `POST /orders`, także w obiekcie, na liście
-/// zapytań i w tekście JSON z pola przekazu.
-fn adres_placi(args: &Value, opis: &LazyLock<String, impl FnOnce() -> String>) -> bool {
-    let mut zmienia = false;
-    let mut bez_adresu = false;
-    let mut adresy: Vec<(usize, Option<bool>, &str)> = Vec::new();
-    kazdy_obiekt(args, 0, &mut |g, mapa| {
-        let metoda = metoda_zmienia(mapa);
-        let adres = KLUCZE_ADRESU
-            .split(' ')
-            .find_map(|k| mapa.get(k))
-            .and_then(Value::as_str);
-        zmienia |= metoda == Some(true);
-        bez_adresu |= metoda == Some(true) && adres.is_none();
-        adresy.extend(adres.map(|a| (g, metoda, a)));
-    });
-    // metoda z innego obiektu dotyczy tylko adresu najbliżej wierzchu: głębiej bywa adres zwrotny albo ścieżka pliku
-    let glowny = adresy.iter().map(|(g, _, _)| *g).min();
-    adresy.iter().any(|(g, metoda, adres)| {
-        let dotyczy = match metoda {
-            Some(true) => true,
-            _ if *g == 0 => zmienia,
-            Some(false) => false,
-            None => bez_adresu && Some(*g) == glowny,
-        };
-        dotyczy && ocen_adres(adres, args, opis) == Ocena::Placi
-    }) || przekazy_z_tekstu(args).iter().any(|j| adres_placi(j, opis))
+fn adres(mapa: &Map<String, Value>) -> Option<&str> {
+    KLUCZE_ADRESU.split(' ').find_map(|k| mapa.get(k)?.as_str())
+}
+
+/// Np. fetch(url, {method: "POST"}): metoda w osobnych opcjach bez własnego adresu.
+fn zmiana_w_opcjach(mapa: &Map<String, Value>, g: usize) -> bool {
+    g < GLEBOKOSC
+        && mapa
+            .values()
+            .filter_map(Value::as_object)
+            .any(|m| adres(m).is_none() && metoda_zmienia(m).unwrap_or_else(|| zmiana_w_opcjach(m, g + 1)))
+}
+
+/// Metoda dotyczy adresu własnego lub adresów w przekazie, nigdy adresu sąsiedniego żądania z listy.
+/// Własna metoda (także GET) zaczyna nowe żądanie. Tekst JSON w polu przekazu działa tak samo jak obiekt.
+fn adres_placi(
+    args: &Value,
+    v: &Value,
+    dziedziczy: bool,
+    g: usize,
+    opis: &LazyLock<String, impl FnOnce() -> String>,
+) -> bool {
+    match v {
+        Value::Object(mapa) => {
+            let cel = adres(mapa);
+            let zmienia = metoda_zmienia(mapa).unwrap_or_else(|| dziedziczy || zmiana_w_opcjach(mapa, g));
+            if zmienia && cel.is_some_and(|a| ocen_adres(a, args, opis) == Ocena::Placi) {
+                return true;
+            }
+            g < GLEBOKOSC
+                && mapa.iter().any(|(k, val)| {
+                    let dalej = zmienia && cel.is_none() && !jest("meta metadata headers file", k);
+                    if pole_przekazu(k)
+                        && let Some(j) = json_obiekt_lub_tablica(val)
+                    {
+                        adres_placi(&j, &j, dalej, 0, opis)
+                    } else {
+                        adres_placi(args, val, dalej, g + 1, opis)
+                    }
+                })
+        }
+        Value::Array(lista) if g < GLEBOKOSC => lista.iter().any(|v| adres_placi(args, v, dziedziczy, g + 1, opis)),
+        _ => false,
+    }
 }
 
 fn ocen_adres(adres: &str, args: &Value, opis: &LazyLock<String, impl FnOnce() -> String>) -> Ocena {
@@ -809,7 +826,7 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
     if czyta && z_nazwy == Ocena::Nieznane {
         z_nazwy = Ocena::Odczyt;
     }
-    if adres_placi(args, &opis) {
+    if adres_placi(args, args, false, 0, &opis) {
         return tu();
     }
     if let Some(wynik) = wywolanie_zagniezdzone(args, glebokosc) {

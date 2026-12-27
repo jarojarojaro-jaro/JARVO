@@ -319,6 +319,51 @@ fn adres_platnosci_w_zagniezdzonym_zapytaniu() {
     ]);
 }
 
+#[test]
+fn metoda_obejmuje_adres_w_tekscie_i_za_metadanymi() {
+    let n = "mcp__w__http_request";
+    pyta(&[
+        (n, json!({"method": "POST", "payload": r#"{"url":"/orders"}"#}), ""),
+        (
+            n,
+            json!({"method": "PUT", "arguments": r#"[{"path":"/v1/charges"}]"#}),
+            "",
+        ),
+        (
+            n,
+            json!({"method": "PATCH", "meta": {"url": "/help"}, "request": {"target": {"url": "/payments"}}}),
+            "",
+        ),
+        (
+            n,
+            json!({"method": "DELETE", "headers": {"url": "/help"}, "data": {"api": {"path": "/orders"}}}),
+            "",
+        ),
+    ]);
+    nie_pyta(&[
+        (
+            n,
+            json!({"method": "POST", "request": r#"{"method":"GET","url":"/orders"}"#}),
+            "",
+        ),
+        (
+            n,
+            json!({"method": "POST", "url": "/upload", "data": r#"{"url":"/orders"}"#}),
+            "",
+        ),
+        (
+            n,
+            json!({"method": "POST", "meta": {"url": "/orders"}, "request": {"target": {"url": "/notes"}}}),
+            "",
+        ),
+        (
+            n,
+            json!({"method": "POST", "data": {"method": "GET", "target": {"url": "/orders"}}}),
+            "",
+        ),
+    ]);
+}
+
 /// Znalezisko 5 przeglądu Gemini do 311.
 #[test]
 fn dwuznaczne_slowo_przy_pieniadzach_to_platnosc() {
