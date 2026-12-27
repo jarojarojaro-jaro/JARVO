@@ -4319,7 +4319,14 @@ impl<W: Swiat> SesjaRdzen<W> {
             let mut zapis = k.d.as_object().cloned().unwrap_or_default();
             zapis.insert("stan".into(), Value::String("pracuje".into()));
             zapis.insert("skrzynka_pid".into(), Value::from(std::process::id()));
-            zapisz_json_atomowo(sw, &p, Value::Object(zapis))?;
+            {
+                let _blokada = jarvo_fundament::przenosne::Zamek::new(&p.with_file_name(".wyniki.lock"), true)
+                    .zajmij(&mut || Ok(()))?;
+                if !p.try_exists().map_err(|e| Blad::systemu(e, &p))? {
+                    continue;
+                }
+                zapisz_json_atomowo(sw, &p, Value::Object(zapis))?;
+            }
             let rpc = self.proces(sw, ja, false)?;
             let arg = strip_py(&str_or(get(&k.d, "argumenty"), "")).to_owned();
             let mut kwargs = Map::new();
@@ -4438,11 +4445,15 @@ impl<W: Swiat> SesjaRdzen<W> {
         }
         mapa.insert("koniec".into(), Value::String(format_pelny(sw.teraz())));
         let plik = w_komendy(sw, &w)?.join("zrobione").join(format!("{}.json", k.klucz));
-        zapisz_json_atomowo(sw, &plik, Value::Object(mapa))?;
-        match fs::remove_file(&k.plik) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(Blad::systemu(e, &k.plik).into()),
+        {
+            let _blokada = jarvo_fundament::przenosne::Zamek::new(&k.plik.with_file_name(".wyniki.lock"), true)
+                .zajmij(&mut || Ok(()))?;
+            zapisz_json_atomowo(sw, &plik, Value::Object(mapa))?;
+            match fs::remove_file(&k.plik) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(Blad::systemu(e, &k.plik).into()),
+            }
         }
         let opis = blad.filter(|b| !b.is_empty()).unwrap_or(wynik);
         log(sw, &w, &format!("komenda {}: {opis}", k.klucz))?;

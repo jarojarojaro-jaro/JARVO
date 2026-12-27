@@ -3418,27 +3418,7 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
     let gotowa = komendy.join("zrobione").join(format!("{klucz}.json"));
     let zlecenie = wczytaj_json(&p)?;
     if let Some(Value::Object(d)) = wczytaj_json(&gotowa)? {
-        let blad = d.get("blad").filter(|v| prawdziwa(v));
-        wynik.insert(
-            "stan".into(),
-            Value::from(if blad.is_some() { "blad" } else { "gotowe" }),
-        );
-        wynik.insert("wynik".into(), Value::String(str_or_empty(d.get("wynik"))));
-        if let Some(b) = blad {
-            wynik.insert("blad".into(), Value::String(tekst_pythona(b)));
-        }
-        if let Some(Value::Object(k)) = d.get("kompresja") {
-            let mut komp = Map::new();
-            for (klucz_k, v) in k {
-                if matches!(klucz_k.as_str(), "przed" | "po" | "procent" | "czas")
-                    && matches!(v, Value::Number(_) | Value::Bool(_))
-                {
-                    komp.insert(klucz_k.clone(), v.clone());
-                }
-            }
-            wynik.insert("kompresja".into(), Value::Object(komp));
-        }
-        return Ok(Value::Object(wynik));
+        return Ok(wynik_z_pliku(d));
     }
     if let Some(Value::Object(d)) = zlecenie {
         let pracuje = d.get("stan").and_then(Value::as_str) == Some("pracuje");
@@ -3454,7 +3434,7 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
         // żywej tury nie zużywa limitu przeznaczonego na odpowiedź RPC.
         let od_pliku = || fs::metadata(&p).ok().and_then(|m| mtime_float(&m));
         let poczatek = if pracuje { od_pliku() } else { od.or_else(od_pliku) };
-        let wiek = teraz_epoch() - poczatek.unwrap_or_default();
+        let wiek = poczatek.map_or(0.0, |t| teraz_epoch() - t);
         let koniec = if let Some(k) = kompresja {
             Some(k)
         } else if d.get("skrzynka_pid").is_some_and(|pid| !zyje(pid))
@@ -3466,12 +3446,7 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
             None
         };
         if let Some(koniec) = koniec {
-            let mut dane = d;
-            dane.extend(koniec.as_object().unwrap().clone());
-            dane.insert("koniec".to_owned(), Value::String(Local::now().to_rfc3339()));
-            zapisz_atomowo(&gotowa, &Value::Object(dane))?;
-            unlink_brak(&p)?;
-            return Ok(koniec);
+            return rozlicz_zlecenie(&p, &gotowa, d, koniec);
         }
         wynik.insert(
             "stan".to_owned(),
@@ -3479,6 +3454,42 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
         );
     }
     Ok(Value::Object(wynik))
+}
+
+fn wynik_z_pliku(mut d: Map<String, Value>) -> Value {
+    let blad = d.get("blad").filter(|v| prawdziwa(v));
+    let mut wynik = serde_json::json!({
+        "stan": if blad.is_some() { "blad" } else { "gotowe" },
+        "wynik": str_or_empty(d.get("wynik")),
+        "blad": blad.map(tekst_pythona),
+    });
+    if let Some(Value::Object(mut k)) = d.remove("kompresja") {
+        k.retain(|n, v| {
+            matches!(n.as_str(), "przed" | "po" | "procent" | "czas") && matches!(v, Value::Number(_) | Value::Bool(_))
+        });
+        wynik["kompresja"] = Value::Object(k);
+    }
+    wynik
+}
+
+fn rozlicz_zlecenie(p: &Path, gotowa: &Path, mut dane: Map<String, Value>, koniec: Value) -> Result<Value, Blad> {
+    // Skrzynka przejmuje zlecenie i publikuje wynik pod tym samym zamkiem.
+    // Przeliczenie sesji przed zajęciem zamka mogło trwać dłużej niż RPC.
+    let _blokada = Zamek::new(&p.with_file_name(".wyniki.lock"), true).zajmij(&mut || Ok(()))?;
+    if let Some(Value::Object(d)) = wczytaj_json(gotowa)? {
+        return Ok(wynik_z_pliku(d));
+    }
+    let Some(Value::Object(aktualne)) = wczytaj_json(p)? else {
+        return Ok(serde_json::json!({"stan": "brak", "wynik": "", "blad": null}));
+    };
+    if aktualne != dane {
+        return Ok(serde_json::json!({"stan": aktualne.get("stan"), "wynik": "", "blad": null}));
+    }
+    dane.extend(koniec.as_object().unwrap().clone());
+    dane.insert("koniec".to_owned(), Value::String(Local::now().to_rfc3339()));
+    zapisz_atomowo(gotowa, &Value::Object(dane))?;
+    unlink_brak(p)?;
+    Ok(koniec)
 }
 
 /// Zużycie sesji dla panelu.
@@ -4958,6 +4969,27 @@ mod testy_drugie {
         assert_eq!(czytaj_stan(&w).unwrap()["tura"]["id"], "t1");
         assert!(komendy_czekajace(&w).unwrap().is_empty());
         assert_eq!(wynik_komendy(&w, "c1").unwrap(), wynik);
+    }
+
+    #[test]
+    fn przeglad_322_rozliczenie_nie_nadpisuje_wyniku_rpc() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let katalog = skrzynka_path(&w).unwrap().join("komendy");
+        let p = katalog.join("koniec.json");
+        let gotowa = katalog.join("zrobione/koniec.json");
+        let zlecenie = json!({"stan":"pracuje", "klucz":"koniec", "nazwa":"compact"});
+        zapisz_json(&p, &zlecenie);
+        let odczyt = wczytaj_json(&p).unwrap().unwrap();
+        assert!(wczytaj_json(&gotowa).unwrap().is_none());
+        // Między odczytem a rozliczeniem skrzynka zdążyła zapisać prawdziwy wynik.
+        let rpc = json!({"stan":"gotowe","wynik":"RPC","blad":null});
+        zapisz_json(&gotowa, &rpc);
+        fs::remove_file(&p).unwrap();
+        let brak = json!({"stan":"blad","blad":"komenda_przerwana"});
+        let wynik = rozlicz_zlecenie(&p, &gotowa, odczyt.as_object().unwrap().clone(), brak).unwrap();
+        assert_eq!(wynik["wynik"], "RPC");
+        assert_eq!(wczytaj_json(&gotowa).unwrap().unwrap(), rpc);
     }
 
     #[test]
