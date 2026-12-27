@@ -30,6 +30,8 @@ use crate::ekran::Jezyk;
 pub(crate) const KATALOG: &str = "agenci";
 /// Prośba o wdrożenie dla pomocnika aktualizacji, względem `<dane>/jarvo`.
 pub(crate) const PROSBA: [&str; 2] = ["state", "agenci-request"];
+const PRZEJETE: [&str; 2] = ["state", "agenci-przejete"];
+const JEZYK_PROMPTOW: &str = "state/jezyk-promptow";
 /// Ostatnie wdrożenie agentów właściciela, względem `<dane>/jarvo`.
 pub(crate) const STAN: [&str; 2] = ["state", "agenci-wdrozenie.json"];
 /// Wyjście wdrożenia uruchomionego przez pomocnika, względem `<logi>`.
@@ -431,6 +433,31 @@ pub(crate) fn zapisz_stan(u: &Uklad, pola: &[(&str, Value)], teraz: f64) -> Resu
     Ok(Value::Object(mapa))
 }
 
+/// Potwierdzenie wykonania, nie ustawienie języka. Zapisuje je dopiero udana instalacja floty.
+pub fn potwierdz_jezyk(jarvo_dir: &Path, en: bool) -> Result<(), Blad> {
+    let kod = if en { b"en\n" } else { b"pl\n" };
+    przenosne::zapisz_atomowo(&jarvo_dir.join(JEZYK_PROMPTOW), kod, None, 20)
+}
+
+/// Przed wprowadzeniem potwierdzeń flota miała wyłącznie polskie prompty.
+pub fn stan_jezyka(jarvo_dir: &Path, jezyk: &str) -> &'static str {
+    let zainstalowany = match std::fs::read_to_string(jarvo_dir.join(JEZYK_PROMPTOW)) {
+        Ok(kod) => kod.trim() == jezyk,
+        Err(e) => e.kind() == io::ErrorKind::NotFound && jezyk == "pl",
+    };
+    if zainstalowany {
+        return "gotowe";
+    }
+    if jarvo_dir.join(PROSBA[0]).join(PROSBA[1]).is_file() {
+        return "czeka";
+    }
+    let wdrozenie = wczytaj_json(&jarvo_dir.join(STAN[0]).join(STAN[1]));
+    match wdrozenie["stan"].as_str() {
+        Some("czeka" | "wdraza") => "czeka",
+        _ => "blad",
+    }
+}
+
 /// Zleca jedną przebudowę po zakończeniu bieżącej pracy agentów.
 pub fn zlec_przebudowe(jarvo_dir: &Path) -> Result<(), Blad> {
     let tresc = format!("{}\n", tekst_pythona(&Value::from(teraz())));
@@ -462,9 +489,9 @@ pub fn prosba(u: &Uklad) -> bool {
     sciezka_w(u, &PROSBA).is_file()
 }
 
-/// Pomocnik bierze prośbę (plik znika); True = była.
+/// Rezerwacja do startu wykonawcy. Kolejne zgłoszenie powstanie pod osobną ścieżką.
 pub fn wez_prosbe(u: &Uklad) -> bool {
-    std::fs::remove_file(sciezka_w(u, &PROSBA)).is_ok()
+    przenosne::zamien(&sciezka_w(u, &PROSBA), &sciezka_w(u, &PRZEJETE)).is_ok()
 }
 
 fn zajety(blad: &Blad) -> bool {
@@ -696,7 +723,22 @@ pub fn wdroz<E: From<Blad>>(
 pub fn uruchom_w_tle<E: From<Blad>>(u: &Uklad, uruchom: UruchomW<'_, E>) -> Result<Option<i32>, E> {
     let log = system::pathlib(u.logi.join(LOG).as_os_str());
     match uruchom(u, &log) {
-        Ok(pid) => Ok(pid),
+        Ok(Some(pid)) if pid > 0 => {
+            let plik = sciezka_w(u, &PRZEJETE);
+            match std::fs::remove_file(&plik) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(E::from(Blad::systemu(e, &plik))),
+                _ => Ok(Some(pid)),
+            }
+        }
+        Ok(_) => {
+            zapisz_stan(
+                u,
+                &[("stan", wartosc_str("blad")), ("opis", wartosc_str("Brak potwierdzenia startu wdrożenia."))],
+                teraz(),
+            )
+            .map_err(E::from)?;
+            Ok(None)
+        }
         Err(BladTla::OsError(tekst)) => {
             let opis: String = format!("jarvo agent wdroz nie wystartował ({tekst})")
                 .chars()
@@ -1034,6 +1076,32 @@ mod testy {
         let _trzymany = zamek.zajmij(&mut || Ok(())).unwrap();
         assert_eq!(uruchom(&mut p).unwrap(), 75);
         assert_eq!(stan(&u)["opis"], json!("trwa aktualizacja"));
+    }
+
+    #[test]
+    fn po_awarii_startu_zostaje_przejeta_prosba() {
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        zlec_przebudowe(&u.jarvo_dane()).unwrap();
+        let plik = u.jarvo_dane().join("state/agenci-request");
+        let tresc = fs::read(&plik).unwrap();
+        assert!(wez_prosbe(&u));
+        let mut start = |_: &Uklad, _: &Path| -> Result<Option<i32>, BladTla<BladTest>> {
+            Err(BladTla::OsError("brak programu".to_owned()))
+        };
+        assert_eq!(uruchom_w_tle(&u, &mut start).unwrap(), None);
+        assert_eq!(stan(&u)["stan"], "blad");
+        assert_eq!(fs::read(u.jarvo_dane().join("state/agenci-przejete")).unwrap(), tresc);
+        assert!(!prosba(&u));
+        zlec_przebudowe(&u.jarvo_dane()).unwrap();
+        assert!(wez_prosbe(&u));
+        let mut start = |u: &Uklad, _: &Path| -> Result<Option<i32>, BladTla<BladTest>> {
+            zlec_przebudowe(&u.jarvo_dane()).unwrap();
+            Ok(Some(42))
+        };
+        assert_eq!(uruchom_w_tle(&u, &mut start).unwrap(), Some(42));
+        assert!(prosba(&u));
+        assert!(!sciezka_w(&u, &PRZEJETE).exists());
     }
 
     #[test]

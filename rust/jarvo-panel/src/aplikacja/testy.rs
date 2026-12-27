@@ -267,6 +267,29 @@ async fn jezyk_nie_zmienia_notatki_o_jezykach_obcych() {
 }
 
 #[tokio::test]
+async fn jezyk_po_awarii_wdrozenia_mozna_ponowic() {
+    let p = Proba::nowa();
+    let jarvo = p.dom.path().join("jarvo");
+    let stan = jarvo.join("state");
+    let prosba = stan.join("agenci-request");
+    assert_eq!(p.zapisz(json!({"imie": "Ola", "jezyk": "en"})).await.0, 200);
+    fs::remove_file(&prosba).unwrap();
+    jarvo_logika_instalacji::agenci::potwierdz_jezyk(&jarvo, false).unwrap();
+    fs::write(stan.join("agenci-wdrozenie.json"), r#"{"stan":"blad"}"#).unwrap();
+    let ponow = || p.popros("POST", "/app/jezyk", Some(json!({"jezyk": "en"})));
+    let odczyt = || p.popros("GET", "/app/jezyk", None);
+    assert_eq!(odczyt().await.1["wdrozenie"], "blad");
+    assert_eq!(ponow().await.0, 200);
+    assert!(prosba.is_file());
+    assert_eq!(odczyt().await.1["wdrozenie"], "czeka");
+    fs::remove_file(&prosba).unwrap();
+    jarvo_logika_instalacji::agenci::potwierdz_jezyk(&jarvo, true).unwrap();
+    assert_eq!(ponow().await.0, 200);
+    assert!(!prosba.exists());
+    assert_eq!(odczyt().await.1["wdrozenie"], "gotowe");
+}
+
+#[tokio::test]
 async fn jezyk_blad_kolejki_nie_zostawia_profilu_ani_opowiesci() {
     let p = Proba::nowa();
     let prosba = p.dom.path().join("jarvo/state/agenci-request");
@@ -300,6 +323,7 @@ async fn zmiana_jezyka_przebudowuje_flote_bez_nadpisywania_profilu() {
     let zmien = |j: &str| p.popros("POST", "/app/jezyk", Some(json!({"jezyk": j})));
     assert_eq!(p.zapisz(json!({"imie": "Ola", "jezyk": "en", "cele": ["Publish"]})).await.0, 200);
     fs::remove_file(&prosba).unwrap();
+    jarvo_logika_instalacji::agenci::potwierdz_jezyk(&p.dom.path().join("jarvo"), true).unwrap();
     assert_eq!(zmien("en").await.0, 200);
     assert!(!prosba.exists());
     assert_eq!(zmien("de").await.0, 422);

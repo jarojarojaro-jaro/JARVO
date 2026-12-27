@@ -54,6 +54,8 @@ Object.assign(SLOWNIK.pl, {
   "ust.dostep": "Dostęp", "ust.dostep_opis": "Panel w sieci prywatnej (Tailscale): adres i stan nasłuchu.",
   "ust.wyglad": "Wygląd", "ust.wyglad_opis": "Motyw i paleta kolorów panelu na tym urządzeniu.",
   "ust.jezyk": "Język", "ust.jezyk_opis": "Język panelu i klasycznych stron.",
+  "ust.jezyk_blad": "Agenci nie zmienili języka. Spróbuj ponownie.",
+  "ust.jezyk_czeka": "Agenci czekają na zmianę języka.",
   "ust.zespol": "Zespół", "ust.zespol_opis": "Kto co robi i jak pisać do agenta wprost.",
   "ust.system": "System", "ust.system_opis": "Aktualizacja, konto, klasyczny panel, wersja i skróty.",
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
@@ -100,6 +102,8 @@ Object.assign(SLOWNIK.en, {
   "ust.dostep": "Access", "ust.dostep_opis": "Panel on your private network (Tailscale): address and listener state.",
   "ust.wyglad": "Appearance", "ust.wyglad_opis": "Theme and colour palette of the panel on this device.",
   "ust.jezyk": "Language", "ust.jezyk_opis": "Language of the panel and the classic pages.",
+  "ust.jezyk_blad": "The agents couldn't switch languages. Try again.",
+  "ust.jezyk_czeka": "The agents are waiting to switch languages.",
   "ust.zespol": "Team", "ust.zespol_opis": "Who does what and how to write to an agent directly.",
   "ust.system": "System", "ust.system_opis": "Update, account, classic panel, version and shortcuts.",
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
@@ -470,6 +474,23 @@ function SekcjaWyglad() {
 
 function SekcjaJezyk() {
   const [zapis, setZapis] = useState(false);
+  const [stan, setStan] = useState(null);
+  useEffect(() => {
+    if (zapis) return undefined;
+    let zywy = true, timer;
+    const odczyt = async () => {
+      try {
+        const wynik = await zadanie("GET", "/app/jezyk");
+        if (!zywy) return;
+        setStan(wynik);
+        if (wynik.wdrozenie === "czeka") timer = setTimeout(odczyt, 10000);
+      } catch (e) {
+        if (zywy) Komunikaty.pokaz(e.tekst ? e.tekst() : T("blad.siec"), { rodzaj: "blad" });
+      }
+    };
+    odczyt();
+    return () => { zywy = false; clearTimeout(timer); };
+  }, [zapis]);
   const wybierz = async (jezyk) => {
     if (zapis) return;
     setZapis(true);
@@ -480,6 +501,7 @@ function SekcjaJezyk() {
         Komunikaty.pokaz(T("blad.ogolny"), { rodzaj: "blad" });
         return;
       }
+      setStan(wynik);
       await ustawJezyk(wynik.jezyk);
     } catch (e) {
       Komunikaty.pokaz(e.tekst ? e.tekst() : T("blad.siec"), { rodzaj: "blad" });
@@ -487,7 +509,10 @@ function SekcjaJezyk() {
   };
   return html`<${Naglowek} id="jezyk"/>
     <${Wybor} etykieta=${T("ust.jezyk")} wartosc=${isPL() ? "pl" : "en"} onWybierz=${wybierz} opcje=${[["pl", "Polski"], ["en", "English"]]}/>
-    <p class="j-sz-uwaga">${T("szuflada.jezyk_opis")}</p>`;
+    <p class="j-sz-uwaga">${T("szuflada.jezyk_opis")}</p>
+    ${stan?.wdrozenie === "czeka" && html`<p class="j-sz-uwaga" role="status">${T("ust.jezyk_czeka")}</p>`}
+    ${stan?.wdrozenie === "blad" && html`<p class="j-agent-blad" role="alert">${T("ust.jezyk_blad")}</p>
+      <${Przycisk} maly disabled=${zapis} onClick=${() => wybierz(stan.jezyk)}>${T("ui.ponow")}</${Przycisk}>`}`;
 }
 
 // System: aktualizacja, konto (wylogowanie), klasyczny panel, wersja i skróty pod „Pokaż”. Wersja: kod Jarva z GET

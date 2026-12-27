@@ -1580,7 +1580,9 @@ impl<'a> Flota<'a> {
         self.wspolne_klucze()?;
         self.kanban()?;
         self.wznow_rutyny()?;
-        self.podsumowanie()
+        let wynik = self.podsumowanie()?;
+        jarvo_logika_instalacji::agenci::potwierdz_jezyk(&self.jd, self.angielski)?;
+        Ok(wynik)
     }
 }
 

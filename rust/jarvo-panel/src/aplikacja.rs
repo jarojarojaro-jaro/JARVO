@@ -343,7 +343,7 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
         .route("/podpowiedzi", get(trasa_podpowiedzi))
         .route("/podpowiedzi/{pid}/reakcja", post(trasa_reakcja))
         .route("/app/poznanie", get(trasa_poznanie_odczyt).post(trasa_poznanie))
-        .route("/app/jezyk", post(trasa_jezyk))
+        .route("/app/jezyk", get(trasa_jezyk_odczyt).post(trasa_jezyk))
         .route("/app/pierwsza-sesja", post(trasa_pierwsza));
     router.with_state(stan)
 }
@@ -660,7 +660,9 @@ fn ze_zmiana_jezyka<T>(
         None
     };
     let bylo_en = przed.as_deref().is_some_and(|t| po_angielsku(&String::from_utf8_lossy(t)));
-    let zmiana = jezyk.is_some_and(|j| bylo_en != (j == "en"));
+    let przebuduj = jezyk.is_some_and(|j| {
+        bylo_en != (j == "en") || jarvo_logika_instalacji::agenci::stan_jezyka(&stan.jarvo_dir, j) != "gotowe"
+    });
     let historia = if zmienia_opowiesc {
         let plik = opowiesc::plik(&stan.user_md);
         let tresc = poprzednia_tresc(&plik)?;
@@ -669,7 +671,7 @@ fn ze_zmiana_jezyka<T>(
         None
     };
     let wynik = match zapisz() {
-        Ok(w) if zmiana => match jarvo_logika_instalacji::agenci::zlec_przebudowe(&stan.jarvo_dir) {
+        Ok(w) if przebuduj => match jarvo_logika_instalacji::agenci::zlec_przebudowe(&stan.jarvo_dir) {
             Ok(()) => Ok(w),
             Err(e) => przywroc_plik(&stan.user_md, przed).and(Err(io::Error::other(e.to_string()))),
         },
@@ -679,6 +681,23 @@ fn ze_zmiana_jezyka<T>(
         przywroc_plik(&plik, tresc)?;
     }
     wynik
+}
+
+fn stan_jezyka(stan: &Stan) -> Value {
+    let profil = wlasciciel_sciezka(&stan.user_md);
+    let jezyk = profil["jezyk"].as_str().expect("język profilu");
+    let wdrozenie = jarvo_logika_instalacji::agenci::stan_jezyka(&stan.jarvo_dir, jezyk);
+    serde_json::json!({"jezyk": jezyk, "wdrozenie": wdrozenie})
+}
+
+async fn trasa_jezyk_odczyt(State(stan): State<Stan>, request: Request) -> Response {
+    if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
+        return odp;
+    }
+    match tokio::task::spawn_blocking(move || stan_jezyka(&stan)).await {
+        Ok(w) => crate::odpowiedz_json(200, &w),
+        Err(_) => blad_wewnetrzny(),
+    }
 }
 
 async fn trasa_jezyk(State(stan): State<Stan>, request: Request) -> Response {
@@ -696,7 +715,7 @@ async fn trasa_jezyk(State(stan): State<Stan>, request: Request) -> Response {
     match tokio::task::spawn_blocking(move || {
         let _guard = stan.pierwsza_zamek.lock().unwrap_or_else(|e| e.into_inner());
         ze_zmiana_jezyka(&stan, Some(&jezyk), false, || zapisz_jezyk(&stan.user_md, &jezyk))?;
-        Ok::<_, io::Error>(wlasciciel_sciezka(&stan.user_md))
+        Ok::<_, io::Error>(stan_jezyka(&stan))
     }).await {
         Ok(Ok(w)) => crate::odpowiedz_json(200, &w),
         Ok(Err(_)) => crate::blad(500, "zapis", ZAPIS_PROFILU_PL, ZAPIS_PROFILU_EN),
