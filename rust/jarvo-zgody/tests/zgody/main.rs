@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 
 mod decyzje;
 mod kasowanie;
+#[cfg(unix)]
+mod klucze;
 mod platnosci;
 mod procesy;
 mod sciezki;
