@@ -2440,6 +2440,8 @@ odpowiedzi i dopisek „Każdy wynik pomocnika przejrzyj…” znikają. Odpowie
 agenta (`odpowiedz`, do 256 KB); wiersze JSONL są zwinięte. Pomocnik uruchomiony przez kolejkę z tej samej listy (jej
 proces potomny) jest jej bieżącym krokiem, a nie osobną pracą, więc liczy się raz; po jego końcu kolejka pokazuje jego
 odpowiedź. Program bez godzin w logu zostaje logiem.
+Nagłówek otwartego wiersza stoi tuż pod belką, a razem z podglądem zajmuje najwyżej całą listę (`--j-po-lista`), więc
+przewija się tylko podgląd pod nim (`tests/live/uklad_prac.cjs`).
 
 Pracę zgłasza wpis `<skrzynka>/w-tle/<pid>.json` `{"pid", "opis", "od"}`; opcjonalnie `praca` (PID samej pracy, gdy
 wpis trzyma czujka), `zegar` (jeszcze nie ruszyła), `jednostka` (systemd użytkownika), `log`, `pomocnik`

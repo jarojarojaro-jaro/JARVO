@@ -175,12 +175,15 @@ function PodgladPracy({ watek, p, tyk }) {
   const pozycje = useMemo(() => (d && d.pozycje ? Os.widok(d.pozycje, []) : []), [d]);
   const zywe = p.stan === "pracuje";
   const przewin = useKoniecKroku(d);
-  // otwarty ostatni wiersz: cały podgląd w widocznej części listy (bez scrollIntoView, który ruszyłby całą aplikację)
+  // otwarty wiersz, który nie mieści się w liście, staje nagłówkiem tuż pod belką (27.12: przewijał się do końca podglądu
+  // i nagłówek znikał pod „Zwiń”); bez scrollIntoView, który ruszyłby całą aplikację
   useEffect(() => {
     const el = przewin.ref.current, l = d && el.closest(".j-po-l");
     // gotową odpowiedź pomocnika czyta się od góry, a nie od jej ostatnich wierszy
     if (d && d.odpowiedz && d.odpowiedz.tekst) el.scrollTop = 0;
-    if (l) l.scrollTop += Math.max(0, el.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom);
+    if (!l) return;
+    const w = el.closest("li").getBoundingClientRect(), widac = l.getBoundingClientRect();
+    if (w.top < widac.top || w.bottom > widac.bottom) l.scrollTop += w.top - widac.top;
   }, [!!d]);
   if (!d || d.rodzaj === "blad") {
     return html`<p class="j-po-p j-krok-sz-n" role="status" ref=${przewin.ref}>${d ? T("pod.bez_podgladu") : html`<${Spinner}/> ${T("krok.wczytuje")}`}</p>`;
@@ -202,9 +205,15 @@ function WierszPracy({ p, watek, teraz, otwarty, przelacz }) {
     ${(czynnosc || zuzycie) && html`<span class="j-po-cz"><span class=${zastoj ? "j-po-zastoj" : undefined} title=${czynnosc}>${czynnosc}</span>
       ${zuzycie && html`<span class="j-po-z" title=${opisZuzycia(p.zuzycie)}>${zuzycie}</span>`}</span>`}`;
   const klasa = p.rodzaj === "program" ? "is-program" : `is-${p.stan}`;
+  // zwinięty po przewinięciu wraca nagłówkiem pod belkę, a nie w połowie pod nią
+  const li = useRef(null);
+  useEffect(() => (otwarty ? () => {
+    const l = li.current && li.current.closest(".j-po-l");
+    if (l) l.scrollTop += Math.min(0, li.current.getBoundingClientRect().top - l.getBoundingClientRect().top);
+  } : undefined), [otwarty]);
   if (!maPodglad(p)) return html`<li class=${klasa}><div class="j-po-w">${srodek}</div></li>`;
   const tyk = p.rodzaj === "program" && p.stan === "pracuje" && !p.teraz ? Math.floor(teraz / DZIENNIK_CO_S) : 0;
-  return html`<li class=${cx(klasa, otwarty && "is-otwarty")}>
+  return html`<li ref=${li} class=${cx(klasa, otwarty && "is-otwarty")}>
     <button type="button" class="j-po-w" aria-expanded=${String(otwarty)} aria-controls=${idP} onClick=${() => przelacz(idPodagenta(p))}>${srodek}</button>
     ${otwarty && html`<div id=${idP}><${PodgladPracy} watek=${watek} p=${p} tyk=${tyk}/></div>`}</li>`;
 }

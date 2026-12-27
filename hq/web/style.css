@@ -3870,8 +3870,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* @@pakiet podagenci */
 /* pasek podagentów sesji omp nad kompozytorem (37-podagenci-pasek.js) */
 .j-dok > .j-po { flex: 0 1 auto; min-height: 36px; display: flex; flex-direction: column; }
-html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(var(--j-vh, 100dvh) * .25); }      /* pasek stoi zawsze, z klawiaturą niższa lista */
-.j-po { max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
+html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .25); }      /* pasek stoi zawsze, z klawiaturą niższa lista */
+.j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .5); max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
 .j-po.is-pracuje { box-shadow: inset 2px 0 0 var(--j-praca); }
 .j-po-g { flex: none; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px; border: 0; background: none;
   color: var(--j-tresc); font: inherit; text-align: left; cursor: pointer; }
@@ -3883,11 +3883,14 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(
 .j-po-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tekst-2); }
 .j-po-s { flex: none; color: var(--j-tekst-3); }
 .j-po-zw { flex: none; margin-left: auto; font-weight: 600; color: var(--j-tekst); }
-.j-po-l { list-style: none; min-height: 0; margin: 0; padding: 2px 0 6px; max-height: calc(var(--j-vh, 100dvh) * .5); overflow: auto; overscroll-behavior: contain; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-po-l { list-style: none; min-height: 0; margin: 0; padding: 2px 0 6px; max-height: var(--j-po-lista); overflow: auto; overscroll-behavior: contain; box-shadow: inset 0 1px 0 var(--j-linia); }
 .j-po-w { width: 100%; display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 7px 12px 8px 14px;
   border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 .j-po-w:is(button) { cursor: pointer; }
 .j-po-w:is(button):hover, .j-po-w:is(button):focus-visible, .j-po-l li.is-otwarty > .j-po-w { background: var(--j-tlo-hover); }
+/* nagłówek otwartego wiersza stoi pod belką, póki przewija się jego podgląd; tło musi zakrywać treść pod nim */
+.j-po-l li.is-otwarty > .j-po-w { position: sticky; top: 0; z-index: 1; 
+  background: linear-gradient(var(--j-tlo-hover), var(--j-tlo-hover)) 2px 0 no-repeat, linear-gradient(var(--j-tlo-karta), var(--j-tlo-karta)) 2px 0 no-repeat; }
 .j-po-l li + li { box-shadow: inset 0 1px 0 var(--j-linia); }
 /* najpierw ustępuje model, nazwa skraca się dopiero, gdy sama nie mieści się w wierszu */
 .j-po-kto { min-width: 0; display: flex; align-items: baseline; gap: 10px; }
@@ -3904,8 +3907,12 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(
 .j-po-procesy > button { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px 0 30px; border: 0;
   background: none; color: var(--j-tekst-2); font: inherit; text-align: left; cursor: pointer; }
 .j-po-procesy > button:hover, .j-po-procesy > button:focus-visible { background: var(--j-tlo-hover); }
-/* otwarty wiersz: kroki i wiadomości agenta albo koniec logu, przewijane osobno i przyklejone do końca */
-.j-po-p { margin: 0; padding: 6px 14px 12px 30px; max-height: calc(var(--j-vh, 100dvh) * .38); overflow: auto; overscroll-behavior: contain; }
+/* otwarty wiersz: kroki i wiadomości agenta albo koniec logu, przewijane osobno i przyklejone do końca; razem z nagłówkiem
+   zajmuje najwyżej całą listę (8 px to jej odstępy) */
+.j-po-l li.is-otwarty { display: flex; flex-direction: column; max-height: max(180px, calc(var(--j-po-lista) - 8px)); }
+.j-po-l li.is-otwarty > .j-po-w { flex: none; }
+.j-po-l li.is-otwarty > div { min-height: 0; display: flex; flex-direction: column; }
+.j-po-p { margin: 0; padding: 6px 14px 12px 30px; overflow: auto; overscroll-behavior: contain; }
 .j-po-log { font: 12px/1.5 var(--j-font-mono); color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--j-tlo-pasek); margin: 0; padding: 8px 10px; }
 .j-po-p .j-kroki-b > span:not(.j-kroki-teraz) { flex: none; white-space: nowrap; }
 .j-po-odp { margin: 10px 0 2px; font: 500 11.5px/16px var(--j-font-mono); color: var(--j-tekst-2); }
@@ -3916,7 +3923,7 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(
 .j-po-zl > summary { cursor: pointer; min-height: 28px; line-height: 28px; }
 @media (max-width: 639px) {
   .j-dok > .j-po { min-height: 44px; } .j-po-g { min-height: 44px; }
-  .j-po-l { max-height: calc(var(--j-vh, 100dvh) * .4); }
+  .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .4); }
   .j-po-w { min-height: 48px; } .j-po-procesy > button { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .j-po-k { animation: none !important; } }
