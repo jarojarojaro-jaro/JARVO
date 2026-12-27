@@ -1,5 +1,6 @@
 """Styk znaczników pytest z narzędziami systemu w tests/conftest.py."""
 import os
+import re
 import subprocess
 import sys
 
@@ -34,3 +35,12 @@ def test_uzytkownik():
     assert r.returncode == kod, r.stdout + r.stderr
     if kod == pytest.ExitCode.USAGE_ERROR:
         assert "test_system.py::test_uzytkownik: os.getuid" in r.stderr
+
+
+def _kod_rozpakowania() -> str:
+    """Kod Pythona z JarvoRozpakujKod (używa go test_ksiega_bledow.py): napis PowerShella w apostrofach."""
+    m = re.search(r"function JarvoRozpakujKod\([^\n]*\n\s*\$kod = '((?:[^'\n]|'')*)'\n", PS1.read_text(encoding="ascii"))
+    assert m, "install.ps1: JarvoRozpakujKod bez wiersza $kod = '…'"
+    kod = m.group(1).replace("''", "'")
+    assert '"' not in kod and "\\" not in kod and "$" not in kod and "`" not in kod, kod
+    return kod
