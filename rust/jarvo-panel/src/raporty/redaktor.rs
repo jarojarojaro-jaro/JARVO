@@ -589,7 +589,7 @@ impl Archiwum {
                 continue;
             }
             if w.tekst.is_empty() {
-                los(&tx, &w.id, "reszta", None, teraz)?;
+                los(&tx, &w.id, "powtorka", None, teraz)?;
                 continue;
             }
             let mut poprzednie = Vec::new();
@@ -1937,6 +1937,17 @@ mod testy {
             let dotarlo = w.wpisy.iter().any(|x| x.id == "w2" && x.tekst.contains(nowy));
             assert!(dotarlo, "{nowy}");
         }
+    }
+
+    #[test]
+    fn runda2_pusty_wpis_po_oczyszczeniu_to_powtorka() {
+        let p = Proba::nowa();
+        p.wpis("w1", TERAZ - 60.0, " \n ", false);
+        p.wpis("w2", TERAZ, r#"{"wakeAgent": true}"#, false);
+        p.a.redaguj(TERAZ, false, &mut |_, _| panic!("pusty wpis budzi model"))
+            .unwrap();
+        assert_eq!(p.los("w1"), "powtorka");
+        assert_eq!(p.los("w2"), "powtorka");
     }
 
     #[test]
