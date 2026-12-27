@@ -1014,15 +1014,25 @@ async fn edit_save(State(stan): State<Stan>, request: Request) -> Response {
     if media_kind(&p) != Some("video") {
         return odpowiedz_detail(404, DETAIL_FILM_404);
     }
-    if let Err(odp) = do_zapisu(&stan.home, &p) {
+    tokio::task::spawn_blocking(move || zapisz_projekt(&stan.home, &p, &body))
+        .await
+        .unwrap_or_else(|_| blad_wewnetrzny())
+}
+
+fn zapisz_projekt(home: &Path, p: &Path, body: &Map<String, Value>) -> Response {
+    if let Err(odp) = do_zapisu(home, p) {
         return odp;
     }
-    let proj = body.get("project").cloned().unwrap_or(Value::Null);
-    let raw = dumps(&proj, false, false, Some(1));
+    let proj = body.get("project").unwrap_or(&Value::Null);
+    let raw = dumps(proj, false, false, Some(1));
     if !proj.is_object() || raw.chars().count() > 2_000_000 {
         return odpowiedz_detail(400, DETAIL_SAVE_400);
     }
-    let target = project_path(&p);
+    // ta sama blokada co decyzja o zmianie agenta: między sprawdzeniem wersji a zapisem projekt się nie zmieni
+    let Ok(_blokada) = zamek_zmian(p) else {
+        return blad_wewnetrzny();
+    };
+    let target = project_path(p);
     let base = body.get("base");
     let force = body.get("force").is_some_and(prawdziwa);
     if let Some(b) = base
@@ -2814,6 +2824,34 @@ mod testy {
                 assert!(k.as_str().is_some_and(|t| !t.is_empty()), "{trasa}: {tresc}");
             }
         }
+    }
+
+    /// Zapis edytora trafia na trwającą decyzję o zmianie agenta (`recenzja_decyzja` trzyma ten sam zamek).
+    #[tokio::test]
+    async fn zapis_edytora_nie_nadpisuje_decyzji_o_zmianie() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+        let dom = tempfile::tempdir().unwrap();
+        let film = dom.path().join("jarvo/workspaces/film.mp4");
+        fs::create_dir_all(film.parent().unwrap()).unwrap();
+        fs::write(&film, "x").unwrap();
+        let projekt = project_path(&film);
+        fs::write(&projekt, r#"{"rev": 1}"#).unwrap();
+        let wyslij = |rev: i64| {
+            let base = mtime_f64(&fs::metadata(&projekt).unwrap());
+            let tresc = json!({"path": film, "base": base, "project": {"rev": rev}}).to_string();
+            let zadanie = Request::post("/edit/save").body(Body::from(tresc)).unwrap();
+            router(dom.path().to_path_buf()).oneshot(zadanie)
+        };
+        assert_eq!(wyslij(2).await.unwrap().status(), 200);
+
+        let decyzja = zamek_zmian(&film).unwrap();
+        let zapis = tokio::spawn(wyslij(3));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        fs::write(&projekt, r#"{"rev": 4}"#).unwrap();
+        drop(decyzja);
+        assert_eq!(zapis.await.unwrap().unwrap().status(), 409);
+        assert_eq!(fs::read_to_string(&projekt).unwrap(), r#"{"rev": 4}"#);
     }
 
     /// Render obok otwartego filmu tworzy i podmienia pliki robocze.
