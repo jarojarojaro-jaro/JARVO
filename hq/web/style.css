@@ -1038,7 +1038,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   font: 600 11px var(--j-font-mono); color: var(--j-akcent-na); background: var(--j-uwaga); border: 0; margin-right: 2px; }
 .j-odznaka.is-zle { color: var(--j-akcent-na); background: var(--j-blad); }
 .j-odznaka:hover { filter: brightness(1.08); }
-.j-odznaka .j-tip { left: auto; right: 0; transform: none; }
+.j-odznaka .j-tip, .j-gora > [aria-haspopup="menu"] .j-tip { left: auto; right: 0; transform: none; }
 .j-zdrowie { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; margin: 0; font: 500 10px/16px var(--j-font-mono); letter-spacing: .09em;
   text-transform: uppercase; color: var(--j-tekst-2); }
 .j-zdrowie span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2407,7 +2407,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   background: color-mix(in srgb, var(--apl) 20%, transparent); box-shadow: inset 0 0 0 1px var(--apl); }
 /* własna strona aplikacji (AplStrona) bez belki: menu (lista rozmów) w doku; z rozmowy powrót do niej w nagłówku */
 .j-dok-menu { border: 0; padding: 0; }
-.j-gora-apl { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; flex: none; text-decoration: none;
+.j-gora-apl { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 0 12px; flex: none; text-decoration: none;
   font: 600 11px var(--j-font-mono); text-transform: uppercase; color: var(--j-tekst); box-shadow: inset 0 0 0 1px var(--apl); }
 .j-baner-rozm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 auto 8px; max-width: 776px; padding: 8px 12px 8px 14px; font-size: 12.5px; color: var(--j-tresc);
   background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-link); }

@@ -8,7 +8,7 @@ function pomiar(korzen, dotyk) {
   const bledy = new Set(), pola = [];
   const nazwa = e => [e.localName, ...e.classList].join('.');
   const widac = e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !e.closest('[inert],.j-sr');
-  const kontrolki = 'button,summary,select,textarea,input:not([type=hidden]),a.j-btn,.j-dok-rozm a,.j-nawig a,.j-mozg-wiersz,.j-mozg-zewn,[role=option],[role=tab],[role=button]';
+  const kontrolki = 'button,summary,select,textarea,input:not([type=hidden]),a.j-btn,.j-gora-apl,.j-dok-rozm a,.j-nawig a,.j-mozg-wiersz,.j-mozg-zewn,[role=option],[role=tab],[role=button]';
   const r = korzen.getBoundingClientRect();
   if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1) bledy.add(`${nazwa(korzen)} poza ekranem`);
   for (const pole of korzen.querySelectorAll(kontrolki)) {
@@ -80,6 +80,12 @@ export async function sprawdzPanel(page, adres, szerokosc, jezyk) {
   }
   await idz('o/f:jarvo', '.j-watek-s:visible .j-os > :not(.j-os-gora,.j-pasek-pusto)');
   await sprawdz('Rozmowa', '.j-glowna');
+  if (!tel) {
+    const menu = page.locator('.j-gora > [aria-haspopup=menu]');
+    await menu.hover();
+    const dymek = await menu.locator('.j-tip').boundingBox();
+    if (!dymek || dymek.x < 0 || dymek.x + dymek.width > szerokosc + 1) problemy.push('Podpowiedź menu rozmowy poza ekranem');
+  }
   const podsumowanie = page.locator('.j-po-powrot:visible .j-po-n');
   if (await podsumowanie.isVisible() && await podsumowanie.evaluate(e => e.scrollWidth > e.clientWidth + 1)) {
     problemy.push('Nie widać całego stanu zadań nad polem wiadomości');
@@ -89,6 +95,12 @@ export async function sprawdzPanel(page, adres, szerokosc, jezyk) {
     await kroki.click();
     await sprawdz('Kroki', '.j-watek-s:visible');
     await sprawdz('Powrót do odpowiedzi', '.j-dok:visible');
+  }
+  const aplikacja = page.locator('.j-dok-rozm a[href^="#/app/"]').first();
+  if (tel && await aplikacja.isVisible()) {
+    const agent = (await aplikacja.getAttribute('href')).split('/')[2];
+    await idz(`o/f:${agent}`, '.j-gora-apl');
+    await sprawdz('Powrót do aplikacji', '.j-gora');
   }
   await idz('ustawienia', '.j-sz-nav');
   await sprawdz('Ustawienia', '.j-ust');
