@@ -48,25 +48,6 @@ use jarvo_skarbiec::skarbiec::{
 
 pub(crate) const ZASIANE_BLEDY: &str = "bledy-zasiane.json";
 
-/// `korzen_danych(hermes_home)` z `panel.py`: katalog danych z profilu Hermesa (`.../profiles/<agent>` → dwa poziomy wyżej).
-pub(crate) fn korzen_danych(hermes_home: &str) -> PathBuf {
-    let h = system::pathlib(std::ffi::OsStr::new(hermes_home));
-    let rodzic = h.parent().map(Path::to_path_buf);
-    if rodzic
-        .as_deref()
-        .and_then(Path::file_name)
-        .is_some_and(|n| n.to_str() == Some("profiles"))
-    {
-        let wynik = rodzic
-            .as_deref()
-            .and_then(Path::parent)
-            .map_or_else(|| h.clone(), Path::to_path_buf);
-        system::pathlib(wynik.as_os_str())
-    } else {
-        h
-    }
-}
-
 enum BladPanelu {
     Pamieci {
         kod: &'static str,

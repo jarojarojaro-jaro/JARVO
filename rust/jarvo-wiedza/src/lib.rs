@@ -44,10 +44,7 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::sciezka::tekst_sciezki;
-use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::Skarbiec;
-use jarvo_skarbiec::wektory::KlientWektorow;
-
 /// Wywołanie zwrotne z Rusta do cienkiego styku Pythona: `[nazwa, lista_argumentów]` -> goły JSON.
 pub(crate) type Hermes<'a> = dyn Fn(&str, Value) -> Result<Value, Blad> + 'a;
 
@@ -103,42 +100,6 @@ fn id_arg(mapa: &Map<String, Value>) -> Result<u64, Blad> {
     }
 }
 
-fn limit_arg(mapa: &Map<String, Value>) -> Result<usize, Blad> {
-    match mapa.get("limit") {
-        None | Some(Value::Null) => Ok(5),
-        Some(Value::Number(n)) => {
-            if let Some(i) = n.as_i64() {
-                Ok(usize::try_from(i.max(0)).unwrap_or(usize::MAX))
-            } else if let Some(u) = n.as_u64() {
-                Ok(usize::try_from(u).unwrap_or(usize::MAX))
-            } else {
-                Err(Blad::komunikat(Rodzaj::ZlaWartosc, "limit musi być liczbą całkowitą"))
-            }
-        }
-        Some(v) if prawdziwa(v) => {
-            let tekst = tekst_pythona(v);
-            match tekst.trim().parse::<i64>() {
-                Ok(i) => Ok(usize::try_from(i.max(0)).unwrap_or(usize::MAX)),
-                Err(_) => Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!("limit musi być liczbą całkowitą, jest {tekst}"),
-                )),
-            }
-        }
-        Some(_) => Ok(0),
-    }
-}
-
-fn pomin_tozsamosc_arg(mapa: &Map<String, Value>) -> String {
-    match mapa.get("pomin_tozsamosc") {
-        Some(Value::Bool(true)) => "jarvo".to_owned(),
-        Some(Value::Bool(false)) | None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        Some(_) => String::new(),
-    }
-}
-
 fn skarbiec_z_mapy(mapa: &Map<String, Value>) -> Result<Skarbiec, Blad> {
     let root = tekst_wymagany(mapa, "skarbiec")?;
     let stan = match mapa.get("stan") {
@@ -152,18 +113,6 @@ fn skarbiec_z_mapy(mapa: &Map<String, Value>) -> Result<Skarbiec, Blad> {
         }
     };
     Skarbiec::nowy(Path::new(root), &stan)
-}
-
-fn sciezka_opcjonalna(mapa: &Map<String, Value>, klucz: &str) -> Result<Option<PathBuf>, Blad> {
-    match mapa.get(klucz) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) if s.is_empty() => Ok(None),
-        Some(Value::String(s)) => Ok(Some(PathBuf::from(s.as_str()))),
-        Some(v) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("argument {klucz} musi być ścieżką, jest {}", typ_pythona(v)),
-        )),
-    }
 }
 
 fn init_instancja(args: &Value, mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad> {
@@ -274,116 +223,17 @@ fn hak_op(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad>
     match nazwa {
         "tik_kompilacji" | "on_kanban_dispatch_tick" => narzedzia::tik_kompilacji(home, hermes),
         "karta_zamknieta" | "kanban_task_completed" => narzedzia::karta_zamknieta(home, args_haka, hermes),
-        "straznik"
-        | "pre_tool_call"
-        | "przed_tura"
-        | "po_odpowiedzi"
-        | "blokada_z_budzenia"
-        | "powod_needs_input"
-        | "przed_zapytaniem"
-        | "pre_api_request"
-        | "po_zapytaniu"
-        | "post_api_request"
-        | "api_request_error"
-        | "karta_z_bazy"
-        | "_karta_z_bazy"
-        | "limit_generacji"
-        | "_limit_generacji"
-        | "bez_etapu_oceny"
-        | "_bez_etapu_oceny"
-        | "sprawdz_zamkniecie_karty"
-        | "_sprawdz_zamkniecie_karty"
-        | "budzet_wzroku"
-        | "_budzet_wzroku"
-        | "budzet_researchu"
-        | "_budzet_researchu"
-        | "poza_zakresem_marki"
-        | "_poza_zakresem_marki"
-        | "zapis_w_skarbcu"
-        | "_zapis_w_skarbcu"
-        | "dziury_w_wyniku"
-        | "_dziury_w_wyniku"
-        | "numer_karty"
-        | "_numer_karty"
-        | "ciemne"
+        "straznik" | "pre_tool_call" | "przed_tura" | "po_odpowiedzi" | "blokada_z_budzenia" | "przed_zapytaniem"
+        | "pre_api_request" | "po_zapytaniu" | "post_api_request" | "api_request_error" | "ciemne"
         | "rutyny_czekaja" => czuwanie::hak(home, nazwa, args_haka, hermes),
         _ => wyciag::hak(home, nazwa, args_haka, hermes),
     }
-}
-
-fn panel_op(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad> {
-    let sk = skarbiec_z_mapy(mapa)?;
-    let dane = sciezka_opcjonalna(mapa, "dane")?;
-    let operacja = tekst_wymagany(mapa, "operacja")?;
-    let args_panelu = pod_wartosc(mapa, "args")?;
-    let mut ix = Indeks::nowy(sk)?;
-    let wynik = panel::panel(&mut ix, dane.as_deref(), operacja, args_panelu, hermes);
-    ix.zamknij();
-    wynik
 }
 
 fn kompiluj_op(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     let sk = skarbiec_z_mapy(mapa)?;
     let args_kompilacji = pod_wartosc(mapa, "args")?;
     kompilacja::kompiluj(&sk, args_kompilacji, hermes)
-}
-
-fn schemat_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
-    let home = tekst_opcjonalny(mapa, "home");
-    let args_schematu = pod_wartosc(mapa, "args")?;
-    schemat::schemat(Path::new(home.as_str()), args_schematu)
-}
-
-fn korzen_danych_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
-    let home = tekst_opcjonalny(mapa, "home");
-    let korzen = panel::korzen_danych(&home);
-    Ok(Value::String(tekst_sciezki(&korzen)))
-}
-
-fn ocena_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
-    let sk = skarbiec_z_mapy(mapa)?;
-    let zestaw = match mapa.get("zestaw") {
-        Some(Value::Array(a)) => a.as_slice(),
-        _ => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "zestaw to lista [{\"pytanie\": \"...\", \"wzor\": [\"ścieżka notatki\", ...]}]",
-            ));
-        }
-    };
-    let limit = limit_arg(mapa)?;
-    let pomin = pomin_tozsamosc_arg(mapa);
-    let mut ix = Indeks::nowy(sk)?;
-    let wynik = {
-        let opcje: szukanie::Szukanie<'_> = szukanie::Szukanie {
-            limit,
-            ..Default::default()
-        };
-        szukanie::ocena(&mut ix, zestaw, opcje, &pomin)
-    };
-    ix.zamknij();
-    wynik
-}
-
-fn indeksuj_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
-    let sk = skarbiec_z_mapy(mapa)?;
-    let mut ix = Indeks::nowy(sk.clone())?;
-    let wynik = (|| -> Result<Value, Blad> {
-        let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
-        let r = ix.odswiez(false, &mut ostrzezenia)?;
-        jarvo_skarbiec::indeks::zbuduj_index(&sk, &mut ix)?;
-        jarvo_skarbiec::indeks::odswiez_listy_hubow(&sk, &mut ix)?;
-        ix.odswiez(false, &mut ostrzezenia)?;
-        if let Err(e) = ix.porzadkuj_fts() {
-            eprintln!("wiedza: porządki indeksu FTS5 nieudane: {e}");
-        }
-        doslownie::odswiez(ix.baza()?, &sk.stan, true);
-        let klient = KlientWektorow::nowy(&sk.stan, Some(120.0));
-        let _ = ix.odswiez_wektory(&klient, None, 0.0)?;
-        Ok(r)
-    })();
-    ix.zamknij();
-    wynik
 }
 
 fn zapisz_szkic_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
@@ -401,7 +251,6 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
         return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argumenty operacji muszą być obiektem"));
     };
     match operacja {
-        op if op.starts_with("flota_teraz.") => flota_teraz::wywolaj(op, args, hermes),
         op if op.starts_with("ksiega_bledow.") => ksiega_bledow::wywolaj(&op["ksiega_bledow.".len()..], args, hermes),
         "styl.bez_myslnikow" | "styl.bez_karty" | "styl.powitanie_bez_imienia" => {
             let tekst = tekst_wymagany(mapa, "tekst")?;
@@ -461,36 +310,6 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
         | "kompilacja.wlasny_format"
         | "kompilacja.bliska_notatka" => kompilacja::metoda(&skarbiec_z_mapy(mapa)?, operacja, args, hermes),
         op if op.starts_with("kompilacja.") => kom_cli::wywolaj(op, args, hermes),
-        "schemat.schema" => Ok(serde_json::json!([schemat::schemat_narzedzia(), schemat::MAX_ZNAKOW])),
-        "schemat.rozmiar" => Ok(serde_json::json!(schemat::rozmiar(tekst_wymagany(mapa, "svg")?)?)),
-        "schemat.wymiary" => Ok(serde_json::json!(schemat::wymiary(tekst_wymagany(mapa, "svg")?)?)),
-        "schemat.strona" => {
-            let bok = |k| {
-                args.get(k)
-                    .and_then(Value::as_u64)
-                    .and_then(|v| u32::try_from(v).ok())
-                    .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "nieprawidłowy wymiar schematu"))
-            };
-            schemat::strona(tekst_wymagany(mapa, "svg")?, bok("w")?, bok("h")?).map(Value::String)
-        }
-        "schemat.slug" => Ok(Value::String(schemat::slug(tekst_wymagany(mapa, "tekst")?))),
-        "schemat.chromium" => Ok(Value::from(schemat::chromium())),
-        "schemat.renderuj" => {
-            let plik = schemat::renderuj(
-                tekst_wymagany(mapa, "svg")?,
-                tekst_wymagany(mapa, "tytul")?,
-                Path::new(tekst_wymagany(mapa, "katalog")?),
-                args.get("przegladarka").and_then(Value::as_str),
-            )?;
-            Ok(Value::String(tekst_sciezki(&plik)))
-        }
-        "schemat.pelny_png" => Ok(Value::Bool(schemat::pelny_png(Path::new(tekst_wymagany(
-            mapa, "plik",
-        )?)))),
-        "schemat.katalog" => {
-            let katalog = schemat::katalog_schematow(sciezka_opcjonalna(mapa, "home")?.as_deref())?;
-            Ok(Value::String(tekst_sciezki(&katalog)))
-        }
         "main" => {
             let zly_typ = || Blad::komunikat(Rodzaj::ZlyTyp, "argv musi być listą napisów");
             let argv = args["argv"]
@@ -505,13 +324,7 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
         "shutdown" => shutdown_instancja(mapa),
         "profil" => profil_metoda(mapa, hermes),
         "hak" => hak_op(mapa, hermes),
-        "panel" => panel_op(mapa, hermes),
         "kompiluj" => kompiluj_op(mapa, hermes),
-        "schemat" => schemat_op(mapa),
-        "schemat_narzedzia" => Ok(schemat::schemat_narzedzia()),
-        "korzen_danych" => korzen_danych_op(mapa),
-        "ocena" => ocena_op(mapa),
-        "indeksuj" => indeksuj_op(mapa),
         "zapisz_szkic" => zapisz_szkic_op(mapa),
         _ => Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,

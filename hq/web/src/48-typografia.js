@@ -111,7 +111,7 @@ const TYPO_MOTYWY = {
     kolor: "#FFFFFF", wielkie: true, wejscie: "kontur", wyjscie: "smuga", hit: "3d", skos: 7, lh: 0.92 },
   ulica: { nazwa: ["Ulica", "Street"], kroj: "anton", maly: "anton", drugi: "grunge", akcent: "#C8102E",
     kolor: "#F2F2F2", wielkie: true, wejscie: "ciecie", wyjscie: "ciecie", hit: "wypelnij", tekstura: true, skos: 4, lh: 0.95 },
-  energia: { nazwa: ["Energia", "Energy"], kroj: "bebas", maly: "caveat", drugi: "caveat", akcent: "#FFE14D", akcent2: "#38D9FF",
+  energia: { nazwa: ["Energia", "Energy"], kroj: "bebas", maly: "caveat", drugi: "caveat", akcent: "#FFE14D",
     kolor: "#FFFFFF", wielkie: true, wejscie: "pop", wyjscie: "smuga", hit: "blask", skos: 10, lh: 0.9 },
   elegancki: { nazwa: ["Elegancki", "Elegant"], kroj: "playfair", maly: "playfairI", drugi: "playfairI", akcent: "#E8C872",
     kolor: "#FFFFFF", wielkie: false, wejscie: "maska", wyjscie: "zanik", hit: "wypelnij", skos: 3, lh: 1.05 },
@@ -342,7 +342,6 @@ const TYPO_KAMERY = ["brak", "spokojna", "dynamiczna"];
 const TYPO_RUCHY = ["najazd", "odjazd", "przesuniecie", "brak"];
 const TYPO_KIERUNKI = ["lewo", "prawo", "gora", "dol"];
 const TYPO_KRZYWE = ["plynnie", "uderzenie"];
-const TYPO_OSTROSC = ["napis", "osoba"];
 const TYPO_KAMERA = { z: { przod: 0.8, tyl: 1.3 }, zmax: 0.25, sila: { spokojna: 0.35, dynamiczna: 0.6 }, uderzenie: 0.4,
   minBlok: 0.6, trzymaj: 2.5, skala: 1.15, ostrosc: 0.3, rozmycie: 13.4, plaski: 6, wlasne: 12, glebiaSlowa: 0.15 };
 function typoLiczba(v, d) { return v === null || v === undefined || v === "" || typeof v === "boolean" || !Number.isFinite(+v) ? d : +v; }

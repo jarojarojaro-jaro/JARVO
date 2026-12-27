@@ -1104,14 +1104,6 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
             let p = tekst_wymagany(obj, "p")?;
             Ok(Value::String(sk.rel(Path::new(p))))
         }
-        "pliki_ze_stanem" => {
-            let sk = skarbiec_z_obj(obj)?;
-            let mut m = Map::new();
-            for (rel, (mtime, rozmiar)) in sk.pliki_ze_stanem() {
-                m.insert(rel, Value::Array(vec![Value::from(mtime), Value::from(rozmiar)]));
-            }
-            Ok(Value::Object(m))
-        }
         "pliki" => {
             let sk = skarbiec_z_obj(obj)?;
             let pliki = sk.pliki();
@@ -1171,13 +1163,6 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
             let text = tekst_wymagany(obj, "text")?;
             let p = sk.zapisz_plik(rel, text)?;
             Ok(Value::String(tekst_sciezki(&p)))
-        }
-        "dopisz_log" => {
-            let sk = skarbiec_z_obj(obj)?;
-            let rodzaj = tekst_wymagany(obj, "rodzaj")?;
-            let tresc = tekst_wymagany(obj, "tresc")?;
-            sk.dopisz_log(rodzaj, tresc)?;
-            Ok(Value::Null)
         }
         "git" => {
             let sk = skarbiec_z_obj(obj)?;

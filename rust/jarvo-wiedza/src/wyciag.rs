@@ -297,14 +297,6 @@ fn arg<'a>(args: &'a Value, klucz: &str) -> Option<&'a Value> {
     args.as_object().and_then(|m| m.get(klucz))
 }
 
-fn arg_tekst_lub_puste(args: &Value, klucz: &str) -> String {
-    match arg(args, klucz) {
-        Some(Value::String(s)) => s.clone(),
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
-}
-
 fn arg_teraz(args: &Value) -> Option<f64> {
     match arg(args, "teraz") {
         None | Some(Value::Null) => None,
@@ -771,25 +763,7 @@ struct Czesc {
     teksty: Vec<String>,
 }
 
-impl Czesc {
-    fn do_json(&self) -> Value {
-        let mut m = Map::new();
-        m.insert("od".to_owned(), Value::from(self.od));
-        m.insert("data".to_owned(), self.data.clone());
-        m.insert(
-            "wiadomosci".to_owned(),
-            Value::Array(
-                self.wiadomosci
-                    .iter()
-                    .map(|(a, t)| Value::Array(vec![Value::String(a.clone()), Value::String(t.clone())]))
-                    .collect(),
-            ),
-        );
-        m.insert("do".to_owned(), Value::from(self.do_));
-        m.insert("zapis".to_owned(), Value::String(self.zapis.clone()));
-        Value::Object(m)
-    }
-}
+impl Czesc {}
 
 fn dodaj_linie(nowe_tury: &mut [Turn], autor: &str, tekst: &str, czas: &Value) {
     let naglowek = if prawdziwa(czas) {
@@ -1801,50 +1775,7 @@ struct WynikWyciagu {
     wyciagnieto: i64,
 }
 
-impl WynikWyciagu {
-    fn do_json(&self) -> Value {
-        let mut m = Map::new();
-        m.insert(
-            "zrodla".to_owned(),
-            Value::Array(self.zrodla.iter().cloned().map(Value::String).collect()),
-        );
-        m.insert(
-            "wyciagi".to_owned(),
-            Value::Array(self.wyciagi.iter().cloned().map(Value::String).collect()),
-        );
-        m.insert("tury".to_owned(), Value::from(self.tury));
-        m.insert("wyciagnieto".to_owned(), Value::from(self.wyciagnieto));
-        Value::Object(m)
-    }
-
-    fn z_value(v: &Value) -> Result<Self, Blad> {
-        let mapa = v
-            .as_object()
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "wynik wyciągu musi być słownikiem"))?;
-        let tury = match mapa.get("tury") {
-            Some(x) => int_python(x)?,
-            None => 0,
-        };
-        let wyciagnieto = match mapa.get("wyciagnieto") {
-            Some(x) => int_python(x)?,
-            None => 0,
-        };
-        let zrodla = match mapa.get("zrodla") {
-            Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-            _ => Vec::new(),
-        };
-        let wyciagi = match mapa.get("wyciagi") {
-            Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-            _ => Vec::new(),
-        };
-        Ok(Self {
-            zrodla,
-            wyciagi,
-            tury,
-            wyciagnieto,
-        })
-    }
-}
+impl WynikWyciagu {}
 
 fn kraniec(tury_len: usize, wyciagnieto: i64) -> usize {
     if wyciagnieto < 0 {
@@ -2212,7 +2143,6 @@ impl Wyciag {
             Some(t) if !t.is_empty() => t,
             _ => format!("{} {}", dzis(), Local::now().format("%H:%M")),
         };
-        // Blok kontekstu odpada przed przycięciem: inaczej długi blok wypycha znacznik i uchodzi za słowa właściciela.
         // Długa wklejka skraca się pierwsza: słowa właściciela stoją pod nią i to one nie mogą wypaść.
         let user = str_or_empty(arg(args, "user_content"));
         let user = crate::szkic::bez_kontekstu(&user);
@@ -2560,11 +2490,6 @@ impl Wyciag {
                 }
                 Ok(Value::Null)
             }
-            "sprawdz_pamiec" | "_sprawdz_pamiec" => {
-                let wymus = arg(args, "wymus").is_some_and(prawdziwa);
-                zajmij(stan).sprawdz_pamiec(p, wymus);
-                Ok(Value::Null)
-            }
             "on_memory_write" => {
                 zajmij(stan).sprawdz_pamiec(p, true);
                 Ok(Value::Null)
@@ -2602,93 +2527,6 @@ impl Wyciag {
                         .collect(),
                 ))
             }
-            "plik_bufora" | "_plik_bufora" => {
-                let mut sid = arg_tekst_lub_puste(args, "sid");
-                if sid.is_empty() {
-                    sid = arg_tekst_lub_puste(args, "session_id");
-                }
-                Ok(match zajmij(stan).plik_bufora(p, &sid) {
-                    Some(path) => Value::String(tekst_sciezki(&path)),
-                    None => Value::Null,
-                })
-            }
-            "bufor_sesji" | "_bufor_sesji" => {
-                let mut sid = arg_tekst_lub_puste(args, "sid");
-                if sid.is_empty() {
-                    sid = arg_tekst_lub_puste(args, "session_id");
-                }
-                let zaloz = arg(args, "zaloz").is_some_and(prawdziwa);
-                Ok(match zajmij(stan).bufor_sesji(p, &sid, zaloz) {
-                    Some(b) => b.do_json(),
-                    None => Value::Null,
-                })
-            }
-            "zapisz_bufor" | "_zapisz_bufor" => {
-                let mut sid = arg_tekst_lub_puste(args, "sid");
-                if sid.is_empty() {
-                    sid = arg_tekst_lub_puste(args, "session_id");
-                }
-                zajmij(stan).zapisz_bufor(p, &sid);
-                Ok(Value::Null)
-            }
-            "od_tury" | "_od_tury" => {
-                let mut sid = arg_tekst_lub_puste(args, "sid");
-                if sid.is_empty() {
-                    sid = arg_tekst_lub_puste(args, "session_id");
-                }
-                let messages = arg(args, "messages").cloned().unwrap_or(Value::Null);
-                Ok(match zajmij(stan).od_tury(p, &sid, &messages) {
-                    Some(n) => Value::from(n),
-                    None => Value::Null,
-                })
-            }
-            "oznacz_wyciag" | "_oznacz_wyciag" => {
-                let mut sid = arg_tekst_lub_puste(args, "sid");
-                if sid.is_empty() {
-                    sid = arg_tekst_lub_puste(args, "session_id");
-                }
-                let n_val = arg(args, "n")
-                    .cloned()
-                    .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "brak wyniku wyciągu"))?;
-                let n = WynikWyciagu::z_value(&n_val)?;
-                let od = match arg(args, "od") {
-                    Some(v) if prawdziwa(v) => int_python(v)?,
-                    _ => 0,
-                };
-                zajmij(stan).oznacz_wyciag(p, &sid, &n, od);
-                Ok(Value::Null)
-            }
-            "wyciag" | "_wyciag" => {
-                let messages = arg(args, "messages").cloned().unwrap_or(Value::Null);
-                let mut sid = arg_tekst_lub_puste(args, "sid");
-                if sid.is_empty() {
-                    sid = arg_tekst_lub_puste(args, "session_id");
-                }
-                if sid.is_empty() {
-                    sid = p.sid.clone();
-                }
-                let od = match arg(args, "od_tury") {
-                    Some(v) if prawdziwa(v) => int_python(v)?,
-                    _ => 0,
-                };
-                let powod = arg_tekst_lub_puste(args, "powod");
-                Ok(
-                    match Self::wyciag_roboczy(stan, p, &messages, &sid, od, &powod, hermes)? {
-                        Some(w) => w.do_json(),
-                        None => Value::Null,
-                    },
-                )
-            }
-            "sprzatnij_bufory" | "_sprzatnij_bufory" => {
-                let katalog = match arg(args, "stan") {
-                    Some(Value::String(s)) if !s.is_empty() => PathBuf::from(s.as_str()),
-                    _ => crate::czuwanie::sciezki(&p.home).1,
-                };
-                sprzatnij_bufory(&katalog);
-                Ok(Value::Null)
-            }
-            "_model" | "model" => self::hak(&p.home, "wywolaj_model", args, hermes),
-            "shutdown" | "stop" => Ok(Value::Null),
             _ => self::hak(&p.home, nazwa, args, hermes),
         }
     }
@@ -2918,195 +2756,6 @@ pub(crate) fn hak(home: &Path, nazwa: &str, args: &Value, hermes: &crate::Hermes
         "blokada_bez_ciszy" => blokada_bez_ciszy(home, args, hermes),
         "odpowiedz_na_brief" => odpowiedz_na_brief(home, args, hermes),
         "przypomnienie_bledu" => przypomnienie_bledu(home, args, hermes),
-        "_dosc_tresci" | "dosc_tresci" => {
-            let teksty: Vec<String> = match args {
-                Value::Array(a) => a
-                    .iter()
-                    .map(|v| match v {
-                        Value::String(s) => Ok(s.clone()),
-                        inne => Err(Blad::komunikat(
-                            Rodzaj::ZlyTyp,
-                            format!("expected str instance, {} found", typ_pythona(inne)),
-                        )),
-                    })
-                    .collect::<Result<Vec<_>, _>>()?,
-                _ => match arg(args, "teksty") {
-                    Some(Value::Array(a)) => a
-                        .iter()
-                        .map(|v| match v {
-                            Value::String(s) => Ok(s.clone()),
-                            inne => Err(Blad::komunikat(
-                                Rodzaj::ZlyTyp,
-                                format!("expected str instance, {} found", typ_pythona(inne)),
-                            )),
-                        })
-                        .collect::<Result<Vec<_>, _>>()?,
-                    _ => Vec::new(),
-                },
-            };
-            let refs: Vec<&str> = teksty.iter().map(String::as_str).collect();
-            Ok(Value::Bool(dosc_tresci(&refs)))
-        }
-        "_sprzatnij_bufory" | "sprzatnij_bufory" => {
-            let stan = match arg(args, "stan") {
-                Some(Value::String(s)) if !s.is_empty() => PathBuf::from(s.as_str()),
-                _ => crate::czuwanie::sciezki(home).1,
-            };
-            sprzatnij_bufory(&stan);
-            Ok(Value::Null)
-        }
-        "_narzedzie_ekranu" | "narzedzie_ekranu" => match arg(args, "nazwa") {
-            Some(Value::String(s)) => Ok(Value::Bool(crate::czuwanie::narzedzie_ekranu(s))),
-            _ => Ok(Value::Bool(false)),
-        },
-        "_oznacz_ekran" | "oznacz_ekran" => {
-            let sid = arg_tekst_lub_puste(args, "sid");
-            crate::czuwanie::oznacz_ekran(&sid);
-            Ok(Value::Null)
-        }
-        "_wiadomosc_ekranu" | "wiadomosc_ekranu" => {
-            let m = arg(args, "m").cloned().unwrap_or(Value::Null);
-            Ok(Value::Bool(wiadomosc_ekranu(&m)))
-        }
-        "_tura_ekranu" | "tura_ekranu" => {
-            let sid = arg_tekst_lub_puste(args, "sid");
-            let messages = arg(args, "messages").cloned().unwrap_or(Value::Null);
-            let opt = if messages.is_null() { None } else { Some(&messages) };
-            Ok(Value::Bool(tura_ekranu(&sid, opt)))
-        }
-        "_czat_sesji" | "czat_sesji" => {
-            let sid = arg_tekst_lub_puste(args, "sid");
-            let stan = arg(args, "stan").and_then(Value::as_str).filter(|s| !s.is_empty());
-            let (a, b) = czat_sesji_z(home, &sid, stan.map(Path::new), hermes);
-            Ok(Value::Array(vec![Value::Bool(a), Value::Bool(b)]))
-        }
-        "_sesje_czatu" | "sesje_czatu" => {
-            let stan = arg(args, "stan").and_then(Value::as_str).filter(|s| !s.is_empty());
-            let mut lista: Vec<String> = sesje_czatu(home, stan.map(Path::new), hermes).into_iter().collect();
-            lista.sort();
-            Ok(Value::Array(lista.into_iter().map(Value::String).collect()))
-        }
-        "_bez_zwyklych_rozmow" | "bez_zwyklych_rozmow" => {
-            let result = match arg(args, "result") {
-                Some(Value::String(s)) => s.clone(),
-                _ => {
-                    return Err(Blad::komunikat(Rodzaj::ZlyTyp, "wynik session_search musi być tekstem"));
-                }
-            };
-            let session_id = arg_tekst_lub_puste(args, "session_id");
-            Ok(match bez_zwyklych_rozmow(home, &result, &session_id, hermes)? {
-                Some(s) => Value::String(s),
-                None => Value::Null,
-            })
-        }
-        "_czas_tury" | "czas_tury" => {
-            let Some(Value::Object(m)) = arg(args, "m") else {
-                return Ok(Value::String(String::new()));
-            };
-            Ok(Value::String(czas_tury(m)))
-        }
-        "_nadawca" | "nadawca" => match arg(args, "tekst") {
-            Some(Value::String(s)) => Ok(Value::String(nadawca(s).to_owned())),
-            _ => Err(Blad::komunikat(Rodzaj::ZlyTyp, "tekst musi być napisem")),
-        },
-        "_przytnij_ture" | "przytnij_ture" => {
-            let Some(Value::Array(a)) = arg(args, "linie") else {
-                return Err(Blad::komunikat(Rodzaj::ZlyTyp, "linie muszą być listą"));
-            };
-            let mut v: Vec<String> = Vec::with_capacity(a.len());
-            for x in a {
-                let Value::String(s) = x else {
-                    return Err(Blad::komunikat(Rodzaj::ZlyTyp, "linia musi być napisem"));
-                };
-                v.push(s.clone());
-            }
-            Ok(Value::String(przytnij_ture(&mut v)))
-        }
-        "_zapis_rozmowy" | "zapis_rozmowy" => {
-            let messages = arg(args, "messages").cloned().unwrap_or(Value::Null);
-            let agent = arg_tekst_lub_puste(args, "agent");
-            let od_tury = match arg(args, "od_tury") {
-                Some(v) if prawdziwa(v) => int_python(v)?,
-                _ => 0,
-            };
-            let czasy: Vec<Value> = match arg(args, "czasy") {
-                Some(Value::Array(a)) => a.clone(),
-                _ => Vec::new(),
-            };
-            let (czesci, tury, nowe) = zapis_rozmowy(&messages, &agent, od_tury, &czasy)?;
-            Ok(Value::Array(vec![
-                Value::Array(czesci.iter().map(Czesc::do_json).collect()),
-                Value::from(tury),
-                Value::Array(nowe.into_iter().map(Value::String).collect()),
-            ]))
-        }
-        "_tytul_z_wyciagu" | "tytul_z_wyciagu" => {
-            let wyciag = arg_tekst_lub_puste(args, "wyciag");
-            let domyslny = arg_tekst_lub_puste(args, "domyslny");
-            let (tytul, tresc) = tytul_z_wyciagu(&wyciag, &domyslny);
-            Ok(Value::Array(vec![Value::String(tytul), Value::String(tresc)]))
-        }
-        "_ujednolic" | "ujednolic" => {
-            let tekst = arg_tekst_lub_puste(args, "tekst");
-            Ok(Value::String(ujednolic(&tekst)))
-        }
-        "_slowa_wiadomosci" | "slowa_wiadomosci" => {
-            let cytat = arg_tekst_lub_puste(args, "cytat");
-            let teksty: Vec<String> = match arg(args, "teksty") {
-                Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-                _ => Vec::new(),
-            };
-            Ok(match slowa_wiadomosci(&cytat, &teksty) {
-                Some(s) => Value::String(s),
-                None => Value::Null,
-            })
-        }
-        "_kontrola_zasad" | "kontrola_zasad" => {
-            let wyciag = arg_tekst_lub_puste(args, "wyciag");
-            let wiadomosci: Vec<(String, String)> = match arg(args, "wiadomosci") {
-                Some(Value::Array(a)) => a
-                    .iter()
-                    .filter_map(|x| {
-                        let arr = x.as_array()?;
-                        if arr.len() < 2 {
-                            return None;
-                        }
-                        let k = arr[0].as_str()?.to_owned();
-                        let t = arr[1].as_str()?.to_owned();
-                        Some((k, t))
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            };
-            Ok(Value::String(kontrola_cytatow(
-                &wyciag,
-                &wiadomosci,
-                &arg_tekst_lub_puste(args, "zapis"),
-                arg(args, "angielski").is_some_and(prawdziwa),
-            )))
-        }
-        "_tresc_odpowiedzi" | "tresc_odpowiedzi" => {
-            let resp = arg(args, "resp").cloned().unwrap_or(Value::Null);
-            let wynik = resp
-                .get("choices")
-                .and_then(Value::as_array)
-                .and_then(|a| a.first())
-                .and_then(|ch| ch.get("message"))
-                .and_then(|m| m.get("content"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            Ok(Value::String(wynik))
-        }
-        "_model" | "model" | "wywolaj_model" => {
-            let system_tekst = arg_tekst_lub_puste(args, "system");
-            let user = arg_tekst_lub_puste(args, "user");
-            let max_tokens = match arg(args, "max_tokens") {
-                Some(v) if prawdziwa(v) => int_python(v)?.max(0) as u64,
-                _ => 1200,
-            };
-            Ok(Value::String(wywolaj_model(&system_tekst, &user, max_tokens, hermes)?))
-        }
         _ => Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!("nieznana operacja wyciągu: {nazwa}"),
