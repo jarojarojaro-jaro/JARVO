@@ -849,6 +849,8 @@ struct Wewnetrzny {
     omp: omp::OmpStan,
     budzik: Notify,
     kontrola_budzik: Notify,
+    /// Zmiana stanu przebiegu: stany rozmówców liczą się od razu, nie dopiero w następnej rundzie co 2 s.
+    stany_budzik: Notify,
     dziala: Arc<AtomicBool>,
     started: AtomicBool,
     limit: AtomicUsize,
@@ -876,6 +878,7 @@ impl Rejestr {
                 omp,
                 budzik: Notify::new(),
                 kontrola_budzik: Notify::new(),
+                stany_budzik: Notify::new(),
                 dziala: Arc::new(AtomicBool::new(false)),
                 started: AtomicBool::new(false),
                 limit: AtomicUsize::new(limit_z_otoczenia()),
@@ -921,6 +924,7 @@ impl Rejestr {
             }
         }
         self.wewn.omp.zamknij();
+        self.wewn.stany_budzik.notify_one();
         self.obudz();
     }
 
@@ -1549,6 +1553,7 @@ impl Rejestr {
         }
         if nowy_stan != stary {
             self.status_watku(&jako_tekst(nowy.get("watek_id")));
+            self.wewn.stany_budzik.notify_one();
         }
         nowy
     }

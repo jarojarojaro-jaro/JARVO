@@ -254,6 +254,66 @@ fn koniec_podagenta_staje_na_osi_raz_i_nie_budzi_agenta() {
     assert!(db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap().is_empty());
 }
 
+/// 27.12 próba dnia: odpowiedź w rozmowie próbnej już była, a Jarvo na liście dalej „pracuje”, bo stan rozmówcy liczył
+/// się dopiero w następnej rundzie co 2 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn po_koncu_przebiegu_rozmowca_jest_wolny_od_razu() {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    let flota = home.join("plugins/jarvo-hq/dashboard");
+    std::fs::create_dir_all(&flota).unwrap();
+    std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+    std::fs::write(
+        flota.join("fleet.json"),
+        json!({"agents": [{"name": "jarvo", "display": "Jarvo", "aliases": []}]}).to_string(),
+    )
+    .unwrap();
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = Rejestr::nowy(home, hub, brama, lokalne);
+    rej.omp_synchronizuj();
+    rej.wewn.dziala.store(true, Ordering::SeqCst);
+    let petla = {
+        let rej = rej.clone();
+        tokio::spawn(async move { rej.omp_rozmowcy_petla().await })
+    };
+    let ostatni = || {
+        let ramka = rej
+            .hub()
+            .ramki()
+            .into_iter()
+            .rev()
+            .find(|(_, r)| r.contains("event: rozmowca.stan\n") && r.contains("f:jarvo"))?;
+        let dane = ramka.1.lines().find_map(|l| l.strip_prefix("data: "))?.to_owned();
+        let dane: Value = serde_json::from_str(&dane).ok()?;
+        Some((jako_tekst(dane.get("stan")), dane["inne"].as_i64()?))
+    };
+    let po = |oczekiwany: (&'static str, i64), ms: u64| async move {
+        for _ in 0..ms / 10 {
+            if ostatni().is_some_and(|(stan, inne)| (stan.as_str(), inne) == oczekiwany) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("po {ms} ms nie {oczekiwany:?}, tylko {:?}", ostatni());
+    };
+    po(("wolny", 0), 5000).await;
+
+    let db = rej.db().unwrap();
+    let w = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+    let pola = json!({"watek_id": w["id"], "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+        "lancuch_id": "a", "lancuch_zrodlo": "wpis", "payload": {"prosba": "17 razy 23"}, "zaplecze": "hermes"});
+    let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+    let pid = jako_tekst(p.get("id"));
+    rej.w_pracy_w_tescie(&pid);
+    po(("wolny", 1), 5000).await;
+    rej.koniec(rej.przebieg(&pid).as_ref(), "gotowe", None, None);
+    po(("wolny", 0), 1000).await;
+    rej.zamknij();
+    petla.await.unwrap();
+}
+
 /// Nieprzeczytane w rozmowie z sesją omp: każda tura liczy się raz, wszystko jedno, skąd przyszła wiadomość i czy panel
 /// założył jej przebieg.
 #[test]
