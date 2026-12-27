@@ -1856,6 +1856,8 @@ fn blad_wewnetrzny() -> Response {
 #[cfg(all(test, unix))]
 mod testy {
     use super::*;
+    use jarvo_fundament::{blad::Blad, sciezki::Uklad};
+    use jarvo_logika_instalacji::flota::{OpcjeFloty, ZaleznosciFloty, zainstaluj_flote};
     use std::os::unix::fs::PermissionsExt;
 
     /// Pomocnik Hermesa i układ instalacji są w zmiennych procesu, więc próba idzie w osobnym; `None` w procesie testów.
@@ -2167,5 +2169,179 @@ done
         .unwrap();
         assert_eq!(dostawca(&home.join("profiles/jarvo")).0, "b");
         assert_eq!(local_ai::ustawienie(&obcy)["domyslny"], json!(true));
+    }
+
+    /// Wdrożenie floty z prawdziwym zapisem profilu (`config_profilu`) i panelem, który w jego środku zmienia mózg.
+    /// Budowa bierze dostawcę z pliku wyboru, jak `jarvo skrypt build`.
+    struct Wdrozenie<'a> {
+        u: &'a Uklad,
+        flota: Value,
+        klik: Option<&'static str>,
+    }
+
+    fn zestaw_proby(d: &str) -> Value {
+        json!({"frontier": format!("{d}-duzy"), "strong": format!("{d}-mocny"), "fast": format!("{d}-maly")})
+    }
+
+    fn config_z_budowy(d: &str) -> Value {
+        json!({
+            "model": {"provider": d, "default": format!("{d}-mocny")},
+            "delegation": {"provider": d, "model": format!("{d}-maly")},
+            "auxiliary": {"jarvo_wiedza": {"model": format!("{d}-duzy")}},
+            "fallback_providers": [{"provider": format!("zapas-{d}"), "model": "z"}],
+        })
+    }
+
+    fn zapisz_plik(plik: &Path, tresc: &Value) {
+        fs::create_dir_all(plik.parent().unwrap()).unwrap();
+        fs::write(plik, tresc.to_string()).unwrap();
+    }
+
+    type Log<'a> = &'a mut dyn FnMut(&str) -> Result<(), Blad>;
+    type Przerwanie<'a> = &'a mut dyn FnMut() -> std::io::Result<()>;
+
+    impl ZaleznosciFloty<Blad> for Wdrozenie<'_> {
+        fn katalog_kodu(&mut self, u: &Uklad) -> Result<PathBuf, Blad> {
+            Ok(u.program.clone())
+        }
+        fn python_hermesa(&mut self, u: &Uklad) -> Result<(PathBuf, PathBuf), Blad> {
+            Ok((u.program.clone(), u.program.join("python")))
+        }
+        fn python_floty(&mut self, _u: &Uklad, py: &Path) -> Result<PathBuf, Blad> {
+            Ok(py.to_path_buf())
+        }
+        fn pierwsza_instalacja(&mut self, _u: &Uklad) -> Result<bool, Blad> {
+            Ok(false)
+        }
+        fn agenci_buildu(&mut self, _u: &Uklad) -> Result<Vec<String>, Blad> {
+            Ok(vec!["jarvo".to_owned()])
+        }
+        fn ustawienia_profili(&mut self, _u: &Uklad, _agenci: &[String]) -> Result<Value, Blad> {
+            Ok(json!({}))
+        }
+        fn argv_instalacji(
+            &mut self,
+            _u: &Uklad,
+            _app: &Path,
+            _python: &Path,
+            _pierwsza: bool,
+            _wznow_rutyny: bool,
+            _ustawienia: Option<&Path>,
+        ) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
+        }
+        fn przygotuj_powloki(&mut self, _u: &Uklad, _agenci: &[String]) -> Result<(), Blad> {
+            Ok(())
+        }
+        fn wartosci_tokenow(&mut self, _u: &Uklad, _app: &Path, _py: &Path) -> Result<Value, Blad> {
+            Ok(json!({}))
+        }
+        fn lekki_profil_zapewnij(&mut self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(json!({}))
+        }
+        fn brak_kodu(&mut self, _app: &Path) -> Result<Option<String>, Blad> {
+            Ok(None)
+        }
+        fn wykonaj_build(
+            &mut self,
+            _app: &Path,
+            argv: &[String],
+            _env: &[(String, String)],
+            _log: Log<'_>,
+            _czas: f64,
+            _przerwanie: Przerwanie<'_>,
+        ) -> Result<(i32, Vec<String>), Blad> {
+            let wybor = &argv[argv.iter().position(|a| a == "--wybor-modelu").unwrap() + 1];
+            let dostawca = wybrany_dostawca(Path::new(wybor), None).unwrap();
+            let build = &self.u.build;
+            zapisz_plik(&build.join("profiles/jarvo/config.yaml"), &config_z_budowy(&dostawca));
+            zapisz_plik(&build.join("BUILD.json"), &json!({}));
+            Ok((0, Vec::new()))
+        }
+        fn wykonaj_instalacje(
+            &mut self,
+            app: &Path,
+            _argv: &[String],
+            _env: &[(String, String)],
+            _log: Log<'_>,
+            _czas: f64,
+            _przerwanie: Przerwanie<'_>,
+        ) -> Result<(i32, Vec<String>), Blad> {
+            let u = self.u;
+            if let Some(d) = self.klik.take() {
+                assert!(przelacz(&u.dane, &self.flota, d, None).is_ok());
+                zapisz_wybor(&u.dane.join("jarvo/state/dostawca-modeli.json"), d, None, None).unwrap();
+            }
+            let profil = u.dane.join("profiles/jarvo");
+            jarvo_install_fleet::operacje::config_profilu(&u.build.join("profiles/jarvo/config.yaml"), &profil, app)?;
+            zapisz_plik(&u.stan.join("flota.json"), &json!({"agenci": ["jarvo"]}));
+            Ok((0, Vec::new()))
+        }
+        fn nakladka_floty(
+            &mut self,
+            _u: &Uklad,
+            _env: &[(String, String)],
+            _log: Log<'_>,
+            _przerwanie: Przerwanie<'_>,
+        ) -> Result<Option<String>, Blad> {
+            Ok(None)
+        }
+    }
+
+    /// Profil i wybór na `teraz`, ostatnia flota z `flota`, a w trakcie wdrożenia klik na `klik`. Zwraca config po
+    /// wykonaniu wszystkich próśb o przebudowę i liczbę wdrożeń.
+    fn po_wdrozeniach(flota: &str, teraz: &str, klik: &'static str) -> (Value, usize) {
+        let t = tempfile::tempdir().unwrap();
+        let k = |n: &str| t.path().join(n);
+        let u = Uklad {
+            root: t.path().to_path_buf(),
+            program: k("program"),
+            dane: k("dane"),
+            stan: k("stan"),
+            logi: k("logi"),
+            cache: k("cache"),
+            build: k("build"),
+        };
+        let profil = u.dane.join("profiles/jarvo");
+        zapisz_plik(&profil.join("config.yaml"), &config_z_budowy(teraz));
+        zapisz_plik(
+            &profil.join(".jarvo-fleet-model.json"),
+            &config_z_budowy(flota)["model"],
+        );
+        let state = u.dane.join("jarvo/state");
+        zapisz_plik(&state.join("dostawca-modeli.json"), &json!({"dostawca": teraz}));
+        let zapas = |d: &str| config_z_budowy(d)["fallback_providers"][0].clone();
+        let opis_floty = json!({
+            "agents": [{"name": "jarvo", "model_tier": "strong", "delegation_tier": "fast"}],
+            "modele": {
+                "zestawy": {"a": zestaw_proby("a"), "b": zestaw_proby("b")},
+                "zapasowe": {"a": zapas("a"), "b": zapas("b")},
+            },
+        });
+        let mut z = Wdrozenie {
+            u: &u,
+            flota: opis_floty,
+            klik: Some(klik),
+        };
+        let mut ile = 0;
+        loop {
+            zainstaluj_flote(&u, &[], &mut |_| Ok(()), &OpcjeFloty::default(), &mut z, &mut || Ok(())).unwrap();
+            ile += 1;
+            if ile == 5 || fs::remove_file(state.join("agenci-request")).is_err() {
+                break;
+            }
+        }
+        let config = fs::read_to_string(profil.join("config.yaml")).unwrap();
+        (serde_yaml::from_str(&config).unwrap(), ile)
+    }
+
+    #[test]
+    fn mozg_zmieniony_w_trakcie_wdrozenia_obejmuje_delegacje_wiedze_i_zapas() {
+        assert_eq!(po_wdrozeniach("a", "a", "b"), (config_z_budowy("b"), 2));
+    }
+
+    #[test]
+    fn powrot_do_poprzedniego_mozgu_w_trakcie_wdrozenia_zostaje() {
+        assert_eq!(po_wdrozeniach("a", "b", "a"), (config_z_budowy("a"), 2));
     }
 }
