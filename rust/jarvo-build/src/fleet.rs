@@ -2,6 +2,9 @@
 //! nakładka prywatna i agenci właściciela, lock skilli, frontmatter, tokeny ścieżek i zakazy, kalibracja,
 //! roster, mapa agenta i pisownie ścieżek.
 
+#[cfg(test)]
+mod testy_zakazow;
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};

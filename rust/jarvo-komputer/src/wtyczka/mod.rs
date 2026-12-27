@@ -11,6 +11,8 @@ mod protokol;
 mod sciezki;
 pub(crate) mod stale;
 mod strona;
+#[cfg(test)]
+mod testy_bramki;
 
 /// Wejście trybu `jarvo-komputer wtyczka`: obsługuje żądania JSON Lines do końca wejścia.
 pub(crate) fn main() -> i32 {
