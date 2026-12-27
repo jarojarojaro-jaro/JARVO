@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 use crate::decyzje::USUN_KONTO;
 use crate::powloka::PLATNOSC;
 use crate::sciezki::poczatek;
-use crate::urzadzenia::{Czynnosc, bez_wlasciciela, platnosc_na_polecenie, prosba_jednorazowa};
+use crate::urzadzenia::{Czynnosc, bez_wlasciciela, prosba_jednorazowa};
 
 /// Pierwsze słowo odczytu albo obliczenia: takie wywołanie niczego nie kupuje.
 const ODCZYT: &str = "\
@@ -646,8 +646,7 @@ static NUMER_W_SKRYPCIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[0-9](?:[ -]?[0-9]){12,18}").expect("wzór numeru karty w skrypcie"));
 
 /// Co w skrypcie przeglądarki wydaje pieniądze albo usuwa konto: numer karty w polu karty albo klik obok słów płatności.
-/// Drugi element mówi, że chodzi o konto.
-fn wydatek_w_skrypcie(kod: &str) -> Option<(String, bool)> {
+fn wydatek_w_skrypcie(kod: &str) -> Option<String> {
     let karta = NUMER_W_SKRYPCIE.find_iter(kod).any(|m| {
         let cyfry: String = m.as_str().chars().filter(char::is_ascii_digit).collect();
         // za numerem może stać data ważności: `4242424242424242 12/29`
@@ -661,7 +660,7 @@ fn wydatek_w_skrypcie(kod: &str) -> Option<(String, bool)> {
         dlugosci.iter().copied().any(luhn_od_poczatku)
     });
     if karta && ktores(SLOWA_KARTY, &slowa(kod)) {
-        return Some(("wpisuje numer karty".to_owned(), false));
+        return Some("wpisuje numer karty".to_owned());
     }
     if !KLIK_W_SKRYPCIE.is_match(kod) {
         return None;
@@ -679,12 +678,13 @@ fn wydatek_w_skrypcie(kod: &str) -> Option<(String, bool)> {
         let mut trafienia = teksty.iter().filter_map(|t| PLATNOSC.find(t).ok().flatten());
         trafienia.next().map(|m| m.as_str())
     })?;
-    Some((format!("klika obok słów „{slowo}”"), konto.is_some()))
+    Some(format!("klika obok słów „{slowo}”"))
 }
 
-/// Kod `browser_exec` ma tę samą bramkę co klik obcym narzędziem i potwierdzenie na telefonie.
+/// Kod `browser_exec` ma tę samą bramkę co klik obcym narzędziem. Tryb `platnosci-na-polecenie` jej nie zdejmuje:
+/// skrypt nie zna sklepu ani kwoty i nie zapisuje próby w historii płatności.
 pub(crate) fn skrypt_przegladarki(tool_name: &str, kod: &str) -> Option<Value> {
-    let (co, usuwa_konto) = wydatek_w_skrypcie(kod)?;
+    let co = wydatek_w_skrypcie(kod)?;
     let nazwa = format!("skrypt przeglądarki ({co})");
     let czynnosc = Czynnosc {
         nazwa: &nazwa,
@@ -695,9 +695,6 @@ pub(crate) fn skrypt_przegladarki(tool_name: &str, kod: &str) -> Option<Value> {
     };
     if let Some(blokada) = bez_wlasciciela(&czynnosc) {
         return Some(blokada);
-    }
-    if !usuwa_konto && crate::kontekst::tryb_zgod(None).0 == "auto" && platnosc_na_polecenie() {
-        return None;
     }
     Some(prosba_jednorazowa(
         tool_name,

@@ -60,24 +60,32 @@ fn skrypt_przegladarki_pyta_o_zakup_i_usuniecie_konta() {
     }
 }
 
-/// Stała zgoda właściciela na zakupy w rozmowie obejmuje przeglądarkę, a usunięcia konta nie.
+/// Przegląd 323 (Helium 2): płatności na polecenie dotyczą Komputera Jarva i telefonu. Skrypt przeglądarki pyta zawsze,
+/// a na karcie i w rutynie zostaje odmowa z radą.
 #[test]
 fn skrypt_przegladarki_przy_platnosci_na_polecenie() {
     scenariusz("", |s| {
         s.tryb("auto");
-        let konfig = s.dane.join("jarvo/konfig");
-        fs::create_dir_all(&konfig).unwrap();
-        fs::write(konfig.join("platnosci-na-polecenie"), "").unwrap();
-        for kod in SKRYPTY_PLATNE {
-            let w = hak("browser_exec", json!({"code": kod}));
-            assert!(w.is_null(), "{kod}: {w}");
+        wlacz_platnosci_na_polecenie(s);
+        for kod in SKRYPTY_PLATNE.into_iter().chain([SKRYPT_KONTA]) {
+            let w = decyzja("approve", "browser_exec", json!({"code": kod}));
+            zawiera(&w, &["Zgoda = Twoje „tak”"]);
         }
-        let w = hak(
-            "browser_exec",
-            json!({"code": format!("# nie Kup teraz\n{SKRYPT_KONTA}")}),
-        );
-        assert_eq!(akcja(&w), "approve", "{w}");
+        for kod in SKRYPTY_ZWYKLE {
+            przechodzi("browser_exec", json!({"code": kod}));
+        }
     });
+    for kontekst in ["kanban", "cron"] {
+        scenariusz(kontekst, |s| {
+            wlacz_platnosci_na_polecenie(s);
+            for kod in SKRYPTY_PLATNE {
+                zawiera(
+                    &decyzja("block", "browser_exec", json!({"code": kod})),
+                    &["bez kliknięć"],
+                );
+            }
+        });
+    }
 }
 
 const AKT: &str = "mcp__phone__act";
