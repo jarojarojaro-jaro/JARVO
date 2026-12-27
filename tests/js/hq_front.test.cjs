@@ -1035,6 +1035,12 @@ test("Os.opisPlatnosci: niejednoznaczna suma nie ukrywa osobnej pozycji", () => 
   eq(Os.opisPlatnosci(zgoda, (k) => SLOWNIK.en[k]), "payment: 1,500 PLN (10 PLN), recipient: Sklep (tool pay)");
 });
 
+test("Os.opisPlatnosci: suma przy zamaskowanych cenach", () => {
+  const zgoda = { opis: "jarvo-zgody (tryb auto): zapłata: *** USD + *** USD = 3 USD, odbiorca: Sklep (narzędzie pay)" };
+  eq(Os.opisPlatnosci(zgoda, (k) => SLOWNIK.pl[k]), "zapłata: *** USD + *** USD = 3 USD, odbiorca: Sklep (narzędzie pay)");
+  eq(Os.opisPlatnosci(zgoda, (k) => SLOWNIK.en[k]), "payment: *** USD + *** USD = 3 USD, recipient: Sklep (tool pay)");
+});
+
 // ------------------------------------------------------------------------------------------------ kompozytor
 const AGENCI = [{ name: "jarvo", handle: "jarvo", nazwa: "Jarvo" }, { name: "jarvo-web", handle: "web", nazwa: "Web" },
   { name: "jarvo-lowca", handle: "lowca", nazwa: "Łowca", aliasy: ["lowca", "łowca"] }, { name: "jarvo-studio", handle: "studio", nazwa: "Studio" },

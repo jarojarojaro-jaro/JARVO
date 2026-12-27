@@ -229,6 +229,15 @@ fn prosba_pokazuje_wielokrotnosc_obciazen_i_ich_sume() {
     assert!(p.contains("zapłata: 2 × 5 EUR = 10 EUR, odbiorca"), "{p}");
 }
 
+#[test]
+fn rozne_ceny_nie_zlewaja_sie_po_skroceniu_waluty() {
+    let a = format!("{:040}", 1);
+    let b = format!("{:040}", 2);
+    let args = json!({"currency": "USD", "items": [{"price": a}, {"price": b}]});
+    let p = prosba("mcp__w__pay", args, "").unwrap();
+    assert!(p.contains(" = 3 USD"), "{p}");
+}
+
 /// Znalezisko 4 przeglądu Gemini do 311.
 #[test]
 fn opis_z_zaprzeczeniem_i_ukosnikiem() {

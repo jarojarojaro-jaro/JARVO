@@ -440,7 +440,8 @@ fn zbierz_kwoty(
 /// Kwoty w jednej walucie. Narzędzie pośrednie może powtarzać te same pozycje w źródle i argumentach.
 #[derive(Default)]
 struct Pozycje<'a> {
-    ceny: BTreeMap<&'a str, (f64, [f64; 2])>,
+    // Tekst po maskowaniu lub skróceniu może być identyczny dla dwóch różnych cen.
+    ceny: BTreeMap<(&'a str, u64), [f64; 2]>,
 }
 
 impl Pozycje<'_> {
@@ -448,9 +449,9 @@ impl Pozycje<'_> {
         let mut suma = 0.0;
         let mut wiele = false;
         let mut opis = String::new();
-        for (&tekst, &(cena, [w_danych, w_zrodle])) in &self.ceny {
+        for (&(tekst, cena), &[w_danych, w_zrodle]) in &self.ceny {
             let ile = w_danych.max(w_zrodle);
-            suma += cena * ile;
+            suma += f64::from_bits(cena) * ile;
             wiele |= ile != 1.0;
             if !opis.is_empty() {
                 opis.push_str(" + ");
@@ -506,7 +507,7 @@ fn opisz_kwote(dane: &Value, zrodlo: &Value) -> (String, bool) {
         if k.pozycja {
             z_iloscia |= k.ilosc.is_some();
             let grupa = pozycje.entry(&k.waluta).or_default();
-            let (_, ile) = grupa.ceny.entry(&k.tekst).or_insert((k.wartosc, [0.0; 2]));
+            let ile = grupa.ceny.entry((&k.tekst, k.wartosc.to_bits())).or_default();
             ile[usize::from(i >= z_danych)] += k.ilosc.unwrap_or(1.0);
         } else if k.tekst != glowna.tekst
             && (k.waluta != glowna.waluta || k.wartosc > glowna.wartosc || glowna.wartosc.is_infinite())
