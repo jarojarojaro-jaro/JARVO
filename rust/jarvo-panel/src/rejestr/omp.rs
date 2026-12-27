@@ -882,10 +882,8 @@ impl Rejestr {
     }
 
     fn zapomnij_omp_petle(&self, pid: &str) {
-        let mut st = self.stan_lock();
-        if st.omp_petle.get(pid).is_none_or(|h| h.is_finished()) {
-            st.omp_petle.remove(pid);
-        }
+        // woła to samo zadanie, więc jego uchwyt nigdy nie jest jeszcze skończony
+        self.stan_lock().omp_petle.remove(pid);
     }
 
     async fn omp_petla_run(&self, pid: &str) {

@@ -1311,5 +1311,14 @@ async fn stop_sesji_omp_wstrzymuje_kolejke_takze_w_trakcie_wysylania() {
     assert_eq!(stan(&trzecia).0, "zatrzymane");
     assert_eq!(stan(&czwarta), wstrzymana);
     assert_eq!(w_skrzynce(), 0);
+
+    // Neon, cały kod 11: skończone śledzenie nie zostaje w pamięci
+    for _ in 0..500 {
+        if rej.stan_lock().omp_petle.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(rej.stan_lock().omp_petle.is_empty());
     rej.zamknij();
 }
