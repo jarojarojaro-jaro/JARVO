@@ -106,6 +106,10 @@ undocumented_unsafe_blocks = "warn"
 [profile.dev.package.jarvo-wideo]
 opt-level = 2
 
+# Testy zgodności koloru sortują duże tablice f32 w fundamencie, nie w jarvo-wideo.
+[profile.test.package.jarvo-fundament]
+opt-level = 1
+
 [profile.release]
 codegen-units = 1
 # program jarvo mniejszy o 7 MB niż z "thin", budowa dłuższa o ok. jedną czwartą

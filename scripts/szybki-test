@@ -48,6 +48,16 @@ wybor=()
 for p in "${skrzynie[@]}"; do wybor+=(-p "$p"); done
 if $plan; then printf '%s\n' "${wybor[*]}"; exit 0; fi
 
+# zapas-mocy wyłącza przyrosty zmienną ważniejszą od profili i sprząta je
+# w swoim katalogu. Zachowujemy osobny ciepły katalog na każde stanowisko,
+# nie na gałąź. Poza stanowiskiem nie zmieniamy użytkownikowi katalogu Cargo.
+if [[ -n ${CEL:-} && ${CARGO_TARGET_DIR:-} == "$CEL" && " ${skrzynie[*]} " == *' jarvo-panel '* ]]; then
+    unset CARGO_INCREMENTAL
+    export CARGO_PROFILE_DEV_INCREMENTAL=false CARGO_PROFILE_TEST_INCREMENTAL=false
+    stanowisko=$(basename "$(dirname "$CEL")")
+    export CARGO_TARGET_DIR="$HOME/jarvo-szybki-test/$stanowisko"
+fi
+
 # Jedno wywołanie na etap: Cargo uzgadnia cechy zależności raz dla całej grupy.
 sprawdz() {
     local etap=$1 kod=0

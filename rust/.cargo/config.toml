@@ -1,0 +1,7 @@
+# Na stanowisku InstaBox szybki-test wyłącza przyrosty dla całego grafu ze względu
+# na miejsce. Zachowujemy je dla panelu i logiki rozmów. Profil test dziedziczy dev.
+[profile.dev.package.jarvo-panel]
+incremental = true
+
+[profile.dev.package.jarvo-logika-panelu]
+incremental = true
