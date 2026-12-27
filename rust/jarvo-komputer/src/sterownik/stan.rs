@@ -60,10 +60,10 @@ pub(super) fn warianty_karty(wartosc: &str) -> Vec<String> {
 
 impl Sterownik {
     pub(crate) fn pola_z_jawnym_haslem(&self, okno: &Okno) -> (Vec<(f64, f64, f64, f64)>, bool) {
-        let Some(hasla_json) = zamek(&self.maski).dla_obrazu() else {
+        let Some(argumenty) = zamek(&self.maski).dla_obrazu() else {
             return (Vec::new(), false);
         };
-        let wyrazenie = format!("({JS_JAWNE_HASLA})({hasla_json})");
+        let wyrazenie = format!("({JS_JAWNE_HASLA})({argumenty})");
         let ramki = self.ramki_okna(okno);
         if ramki.is_empty() {
             return (Vec::new(), true);

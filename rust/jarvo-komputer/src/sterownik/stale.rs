@@ -598,9 +598,8 @@ pub(crate) const POWOD_ZRZUTU_HASLA: &str = concat!(
     "Zrzut ekranu pominięty, ponieważ na stronie może być widoczne hasło z sejfu ",
     "i nie udało się ustalić prostokąta pola do zamazania."
 );
-pub(crate) const JS_JAWNE_HASLA: &str = r#"(hasla) => {
+pub(crate) const JS_JAWNE_HASLA: &str = r#"(hasla, krotkie) => {
   const wynik = {prostokaty: [], niepewne: false};
-  if (!Array.isArray(hasla) || !hasla.length) return wynik;
   const odw = new Set();
   const sprawdz = (root) => {
     if (!root || odw.has(root)) return;
@@ -617,7 +616,8 @@ pub(crate) const JS_JAWNE_HASLA: &str = r#"(hasla) => {
       }
       const val = (jestInput || tag === 'TEXTAREA') ? String(el.value || '')
         : String(el.innerText || el.textContent || '');
-      if (!val || !hasla.some((h) => h && val.includes(h))) continue;
+      if (!val) continue;
+      if (!hasla.some((h) => h && val.includes(h)) && !krotkie.includes(val.replace(/[\s\/-]/g, ''))) continue;
       const st = getComputedStyle(el);
       if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) continue;
       const sec = (st.webkitTextSecurity || st.getPropertyValue('-webkit-text-security') || '').toLowerCase();

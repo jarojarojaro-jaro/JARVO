@@ -169,6 +169,51 @@ fn numery_kart_i_wpisane_dane_sa_ukryte_w_kazdym_zapisie() {
     assert_eq!(st.bez_hasla("Hasło: dH=gb+nH##qJ"), format!("Hasło: {UKRYTE_HASLO}"));
 }
 
+/// CVC i data ważności to trzy albo cztery cyfry: ceny, adresy, daty i numery elementów, które je zawierają, zostają
+/// czytelne, a sama wartość pola i napis, który ją nazywa, dalej są ukryte.
+#[test]
+fn krotkie_dane_karty_nie_psuja_cen_dat_i_adresow() {
+    let st = sterownik(
+        bez_przegladarki(),
+        &[],
+        &["4242424242424242", "05/27", "123"],
+        &Okno::nowy(1, "t1", "s1"),
+    );
+    for zwykly in [
+        "Razem 123,00 zł",
+        "https://sklep.test/order/12345?str=123",
+        "- [123] push button „Dalej”",
+        "entry „CVC”\n- [123] push button „Dalej”",
+        "Zamówienie z 2026-05-27",
+        "Wizyta 05/27, pokój 123",
+        "Ekspres 123 zł, express 123 zł",
+        "ważne do 05/27/2026",
+        "Kod CVC to 3 cyfry",
+        "exp 1234",
+    ] {
+        assert_eq!(st.bez_hasla(zwykly), zwykly);
+        assert_eq!(st.bez_karty(zwykly), zwykly);
+    }
+    for (tekst, ukryty) in [
+        ("CVC: 123.", "CVC: ••."),
+        (
+            "entry „Kod bezpieczeństwa” = „123”",
+            "entry „Kod bezpieczeństwa” = „••”",
+        ),
+        ("Ważna do 05 / 27, CVV 123", "Ważna do ••, CVV ••"),
+        (
+            "https://sklep.test/p?exp_date=05%2F27&cvc=123&id=123",
+            "https://sklep.test/p?exp_date=••&cvc=••&id=123",
+        ),
+        ("Karta 4242 4242 4242 4242, exp 0527", "Karta ••, exp ••"),
+    ] {
+        assert_eq!(st.bez_hasla(tekst), ukryty.replace("••", UKRYTA_KARTA), "{tekst}");
+    }
+    for pole in ["123", " 123 ", "05/27", "05 / 27", "0527"] {
+        assert_eq!(st.bez_karty(pole), UKRYTA_KARTA, "{pole}");
+    }
+}
+
 #[test]
 fn dluzsze_haslo_jest_maskowane_przed_krotszym() {
     // krótsze hasło wpisane wcześniej jest początkiem dłuższego
