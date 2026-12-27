@@ -16,7 +16,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
 const PRZED = `const React = { useSyncExternalStore: (_, f) => f(), useDeferredValue: (v) => v }; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const EFEKTY = [], useEffect = (f, od) => { EFEKTY.push(Object.assign(f, { od })); };
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };
 const nazwaRozmowcy = (r) => (!isPL() && r.nazwa_en) || r.nazwa; const nazwaAgenta = (a) => a || "";\n`;
-const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfBezZnakow, ostStoi, ostNazwa, ostZasoby, ostWolneTekst, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, Raport, RaportPelny, briefDoWidoku, Brief, BladAkt, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
+const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, bezZnakowMd, ostStoi, ostNazwa, ostZasoby, ostWolneTekst, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, Raport, RaportPelny, briefDoWidoku, Brief, BladAkt, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -24,7 +24,7 @@ const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
 const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, rTempa, rModel,
   osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania } = M;
 const { zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt } = M;
-const { osfBezZnakow, ostStoi, ostNazwa, ostZasoby, ostWolneTekst, ostPodzial, ostTrzymaj, ostProcent, ostWinny } = M;
+const { bezZnakowMd, ostStoi, ostNazwa, ostZasoby, ostWolneTekst, ostPodzial, ostTrzymaj, ostProcent, ostWinny } = M;
 
 const zrodloStartu = (p) => fs.readFileSync(path.join(SRC, p), "utf8");
 
@@ -43,7 +43,7 @@ test("Karta pracy i Czeka na Ciebie: to samo pytanie i odpowiedź, przeszkodę u
   const wyslane = [], szkice = new Map();
   let szerokosc;
   const ctx = vm.createContext({
-    T, html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useIdJarvo: () => "x", useAgent: () => ({}),
+    T, React: {}, html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useIdJarvo: () => "x", useAgent: () => ({}),
     SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} },
     useTelefon: () => szerokosc === 390, useRef: (current) => ({ current }), useEffect() {}, useTeraz: () => 10,
     useState: (v) => [typeof v === "function" ? v() : v, () => {}], Czas,
@@ -51,7 +51,7 @@ test("Karta pracy i Czeka na Ciebie: to samo pytanie i odpowiedź, przeszkodę u
     sessionStorage: { getItem: (id) => szkice.get(id), setItem: (id, t) => szkice.set(id, t) },
     Awatar: "avatar", Ikona: "icon", api: { karty: { odpowiedz: (...a) => { wyslane.push(a); return new Promise(() => {}); } } },
   });
-  const kod = ["35-karty.js", "37-podagenci.js", "37-podagenci-pasek.js", "38-start.js"]
+  const kod = ["13-markdown.js", "35-karty.js", "37-podagenci.js", "37-podagenci-pasek.js", "38-start.js"]
     .map((p) => fs.readFileSync(path.join(SRC, p), "utf8")).join("\n");
   const { KartaPracy, CzekaNaCiebie, WierszPracy, zadaniaZespolu } = vm.runInContext(kod
     + "\n;({ KartaPracy, CzekaNaCiebie, WierszPracy, zadaniaZespolu })", ctx);
@@ -1125,6 +1125,29 @@ test("Zespół: kolor bloku to kolor stanu z listy rozmówców, a czerwień tylk
   eq([barwa("is-w_tle"), barwa("is-gotowe"), barwa("is-pomoc")], [lista("is-kolejka"), lista("is-wolny"), lista("is-czeka")]);
   const czerwone = ["--j-praca", "--j-blad"];
   eq(["is-w_tle", "is-kolejka", "is-gotowe", "is-pomoc", "is-blokada", "is-blad"].filter((k) => czerwone.includes(barwa(k))), ["is-blad"]);
+});
+
+// 27.12 właściciel: pod zadaniem w toku stało surowe polecenie powłoki
+test("Zadanie w toku mówi zdaniem, co agent robi, a polecenia i kodu nie pokazuje", () => {
+  const P = PODAGENTY;
+  const teraz = (t) => P.zadaniaZespolu({ karty: [{ karta: { task_id: "a", agent: "jarvo" } }] }, { a: { etap: "pracuje", teraz: t } }, [])[0].teraz;
+  const krok = (ikona, verb, verb_en, detail = "") => ({ ikona, verb, verb_en, detail });
+  const przypadki = [
+    [krok("terminal", "terminal", "terminal", "cd /home/x/M-261227-reddit-local-ai/udzial && ls -la && ls out 2>/dev/null; date; which agyr; j…"), "pracuje w terminalu", "working in the terminal"],
+    [krok("terminal", "liczy w Pythonie", "running Python", "import re"), "liczy w Pythonie", "running Python"],
+    [krok("browser", "w przeglądarce", "in browser", "const t = await page.title(); return t"), "w przeglądarce", "in browser"],
+    [krok("browser", "w przeglądarce", "in browser", "Szukam ceny"), "w przeglądarce Szukam ceny", "in browser Szukam ceny"],
+    [krok("search", "szuka", "searching", "lokalne AI (Reddit)"), "szuka lokalne AI (Reddit)", "searching lokalne AI (Reddit)"],
+    [krok("page", "czyta stronę", "reading page", "https://x.pl/a?b=f(1);c"), "czyta stronę https://x.pl/a?b=f(1);c", "reading page https://x.pl/a?b=f(1);c"],
+    [krok("file", "czyta", "reading", "/home/x/udzial/out/WYNIK.md"), "czyta …/out/WYNIK.md", "reading …/out/WYNIK.md"],
+    [{ tekst: "**Sprawdzam** `reguły`" }, "Sprawdzam reguły", "Sprawdzam reguły"],
+  ];
+  try {
+    for (const [t, pl, en] of przypadki) for (const [j, zdanie] of [["pl", pl], ["en", en]]) {
+      P.T.wymus = j;
+      assert.strictEqual(teraz(t), zdanie);
+    }
+  } finally { P.T.wymus = null; }
 });
 
 test("Zespół PL i EN: wynik z osi zostaje w grupie i rozwiniętej karcie bez stanu z tablicy", () => {
@@ -2603,7 +2626,7 @@ test("Teraz we flocie: agent z modelem pracuje, choć nie zajmuje procesora, a r
   assert.strictEqual(ostWolneTekst([{ id: "colab", nazwa: "Colab" }, ...stoi]), "Bez pracy: Kernel, Colab");                        // Operator czeka, więc nie jest wolny
   assert.strictEqual(ostWolneTekst(stoi.slice(0, 1)), "Operator: czeka na swoje prace w tle");                                      // sam czekający nie znika z widoku
   eq([{ rodzaj: "usluga", nazwa: "run-p799604-i4998065" }, { rodzaj: "usluga", nazwa: "Navidrome" }].map(ostNazwa), ["Jednorazowe polecenie", "Navidrome"]);
-  assert.strictEqual(osfBezZnakow("**12/12 testów** przeszło, `x` __y__ ## Dalej"), "12/12 testów przeszło, x y Dalej");
+  assert.strictEqual(bezZnakowMd("**12/12 testów** przeszło, `x` __y__ ## Dalej"), "12/12 testów przeszło, x y Dalej");
 });
 test("Oś floty: dzieci pod rodzicem, grupa z czymś w toku na górze, sierota i pętla jako zwykłe linie", () => {
   const g = (h) => ts(`2026-11-28T${h}:00`);
@@ -3361,7 +3384,7 @@ test("Podagenci w tle: karta i delegacje jednego zlecenia razem, błędy nie są
   const karta = { id: "p", rodzaj: "przekazanie", agent: "jarvo", przebieg_id: "r", karta: { task_id: "t", agent: "jarvo", tytul: "Audyt" } };
   const grupy = Os.widok([agent("r"), karta, agent("s")], []).filter((x) => x.rodzaj === "zespol");
   const delegacje = [{ id: "d", przebieg_id: "r", start: 1000, zadania: [
-    { nr: 0, stan: "running", czynnosc: "web_search: On Deck 2027", narzedzia: 23, bledy: 2 },
+    { nr: 0, stan: "running", teraz: { verb: "szuka", verb_en: "searching", ikona: "search", detail: "On Deck 2027" }, narzedzia: 23, bledy: 2 },
     { nr: 2, stan: "completed", koniec: true, etykieta: "Drugi: tech i AI", wynik: "Zrobione: 9 pozycji", czas_s: 828.5 },
   ] }, { id: "e", przebieg_id: "r", zadania: [{ nr: 0, stan: "interrupted", koniec: true }] },
   { id: "f", przebieg_id: "s", zadania: [{ nr: 0, stan: "failed", koniec: true }] }];
@@ -3370,7 +3393,7 @@ test("Podagenci w tle: karta i delegacje jednego zlecenia razem, błędy nie są
   eq(a.map((x) => x.id), ["t", "d:0", "d:2", "e:0"]);
   eq(b.map((x) => x.etap), ["błąd"]);
   eq([a[1].nazwa, a[1].teraz, a[1].kroki, a[1].z.bledy, P.czasPodagenta(a[1], 1432)],
-    ["Podagent 1", "web_search: On Deck 2027", 23, 2, 432]);
+    ["Podagent 1", "szuka On Deck 2027", 23, 2, 432]);
   eq([a[2].nazwa, a[2].etap, a[2].teraz, a[2].czas_s], ["Drugi: tech i AI", "gotowe", "Zrobione: 9 pozycji", 828.5]);
   assert.strictEqual(a[3].etap, "przerwane");
   assert.strictEqual(P.naglowekZadan(a), "4 zadania: 1 w toku, 1 gotowe, 1 zablokowane, 1 nieudane");
@@ -3841,7 +3864,7 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
 // 37-podagenci.js (rdzeń: sklep, licznik) i 37-podagenci-pasek.js (pakiet: podsumowanie, czynność, czas) w osobnym
 // kontekście: zdarzenie strumienia `rozmowca.podagenci` przez atrapę Strumien, sklep z 02-sklep.js
 function modulyPodagentow() {
-  const POD = ["02-sklep.js", "04-i18n.js", "14-czas.js", "35-karty.js", "37-podagenci.js", "37-podagenci-pasek.js"];
+  const POD = ["02-sklep.js", "04-i18n.js", "13-markdown.js", "14-czas.js", "35-karty.js", "37-podagenci.js", "37-podagenci-pasek.js"];
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
     + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"

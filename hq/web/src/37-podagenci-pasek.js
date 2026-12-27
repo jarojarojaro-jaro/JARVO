@@ -219,7 +219,7 @@ function zadaniaZespolu(grupa, karty, delegacje) {
       : etap === "gotowe" || etap === "przerwana" ? etap : etap === "porzucona" ? "blad" : etap === "zablokowana"
       ? (k.pytanie ? "pomoc" : "blokada") : "pracuje";
     const koniec = k.koniec || (stan !== "pracuje" && stan !== "kolejka" && stan !== "odczyt" && k.ostatnio);
-    const teraz = stan === "gotowe" ? k.podsumowanie || x.wynik : stan === "pracuje" ? terazKarty(k) : powodKarty(k);
+    const teraz = stan === "gotowe" ? bezZnakowMd(k.podsumowanie || x.wynik) : stan === "pracuje" ? terazKarty(k) : powodKarty(k);
     return { id, x, stan, nazwa: nazwaAgenta(k.agent || x.karta.agent), opis: tytulKarty(k.tytul || x.karta.tytul || x.tekst),
       etap: etap ? opisEtapu(k) : L("Wczytuję…", "Loading…"),
       od: stan === "pracuje" ? k.od : null,
@@ -234,7 +234,7 @@ function zadaniaZespolu(grupa, karty, delegacje) {
       lista.push({ id: `${d.id}:${z.nr}`, did: d.id, z, stan, etap: L(pl, en),
         nazwa: z.etykieta || L(`Podagent ${z.nr + 1}`, `Subagent ${z.nr + 1}`), opis: z.cel || d.cel_wspolny,
         od: !z.koniec && d.start, czas_s: z.czas_s, kroki: z.narzedzia,
-        teraz: z.koniec ? z.wynik : z.czynnosc || L("zaczyna…", "starting…") });
+        teraz: z.koniec ? bezZnakowMd(z.wynik) : terazKarty(z) || L("zaczyna…", "starting…") });
     }
   }
   return lista;

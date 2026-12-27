@@ -103,11 +103,38 @@ static RE_CZAS_PODAGENTA: LazyLock<Regex> =
 static RE_KONIEC_DZIENNIKA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\S+ final\s*\|\s*(?:end )?status=(\w+)").expect("wzór końca dziennika"));
 
+/// Co podagent robi teraz: wywołanie narzędzia (nazwa i jego podgląd) albo zdanie.
+#[derive(Debug, Clone)]
+enum Czynnosc {
+    Narzedzie(String, String),
+    Zdanie(String),
+}
+
+impl Default for Czynnosc {
+    fn default() -> Self {
+        Self::Zdanie(String::new())
+    }
+}
+
+impl Czynnosc {
+    /// W kształcie pola `teraz` karty pracy: narzędzie słowami w obu językach.
+    fn teraz(&self) -> Value {
+        match self {
+            Self::Narzedzie(nazwa, podglad) => {
+                let e = hq_hq_core::tool_label(nazwa, &json!({"command": podglad, "path": podglad})).unwrap_or_default();
+                json!({"verb": e["verb"], "verb_en": e["verb_en"], "ikona": e["icon"],
+                    "detail": przytnij_znaki(&crate::utajnij(e["detail"].as_str().unwrap_or_default()), 160)})
+            }
+            Self::Zdanie(tekst) => json!({"tekst": przytnij_znaki(&crate::utajnij(tekst), 160)}),
+        }
+    }
+}
+
 /// Stan podagenta w pamięci `obserwator.postep_podagenta` (przyrostowy odczyt dziennika).
 #[derive(Debug, Clone, Default)]
 struct StanPodagenta {
     poz: u64,
-    czynnosc: String,
+    czynnosc: Czynnosc,
     narzedzia: i64,
     bledy: i64,
     wynik: String,
@@ -116,7 +143,7 @@ struct StanPodagenta {
 
 #[derive(Debug)]
 struct PostepPodagenta {
-    czynnosc: String,
+    czynnosc: Czynnosc,
     narzedzia: i64,
     bledy: i64,
     wynik: String,
@@ -131,7 +158,7 @@ struct ZadanieDelegacji {
     cel: String,
     stan: String,
     etykieta: String,
-    czynnosc: String,
+    czynnosc: Czynnosc,
     narzedzia: i64,
     bledy: i64,
     wynik: String,
@@ -703,15 +730,15 @@ fn linia_podagenta(st: &mut StanPodagenta, linia: &str) {
     match rodzaj {
         "tool" => {
             st.narzedzia += 1;
-            let nowa = match RE_WYWOLANIE_PODAGENTA.captures(&tresc) {
-                Some(w) => {
-                    let a = w.get(1).map_or("", |m| m.as_str());
-                    let b = w.get(2).map_or("", |m| m.as_str());
-                    format!("{a}: {b}")
+            let (nazwa, podglad) = match RE_WYWOLANIE_PODAGENTA.captures(&tresc) {
+                Some(w) => (w.get(1).map_or("", |m| m.as_str()), w.get(2).map_or("", |m| m.as_str())),
+                // wywołanie ucięte w dzienniku nie ma końcowego nawiasu
+                None => {
+                    let t = tresc.strip_prefix("-> ").unwrap_or(&tresc);
+                    t.split_once('(').unwrap_or((t, ""))
                 }
-                None => tresc.strip_prefix("-> ").unwrap_or(&tresc).to_owned(),
             };
-            st.czynnosc = nowa.chars().take(4000).collect();
+            st.czynnosc = Czynnosc::Narzedzie(nazwa.to_owned(), przytnij_znaki(podglad, 4000));
         }
         "result" => {
             if RE_BLAD_PODAGENTA.is_match(&tresc) {
@@ -719,7 +746,7 @@ fn linia_podagenta(st: &mut StanPodagenta, linia: &str) {
             }
         }
         "think" | "assistant" if !tresc.is_empty() => {
-            st.czynnosc = tresc.replace("**", "").chars().take(4000).collect();
+            st.czynnosc = Czynnosc::Zdanie(przytnij_znaki(&tresc, 4000));
         }
         "final" => {
             let (naglowek, podsumowanie) = match tresc.split_once("summary:") {
@@ -1071,10 +1098,7 @@ fn delegacje_przebiegow(home: &Path, przebiegi: &[Value]) -> Vec<Value> {
                     m.insert("stan".to_owned(), Value::String(z.stan.clone()));
                     m.insert("koniec".to_owned(), Value::Bool(koncowy_stan(&z.stan)));
                     m.insert("etykieta".to_owned(), Value::String(crate::utajnij(&z.etykieta)));
-                    m.insert(
-                        "czynnosc".to_owned(),
-                        Value::String(przytnij_znaki(&crate::utajnij(&z.czynnosc), 160)),
-                    );
+                    m.insert("teraz".to_owned(), z.czynnosc.teraz());
                     m.insert("narzedzia".to_owned(), Value::from(z.narzedzia));
                     m.insert("bledy".to_owned(), Value::from(z.bledy));
                     m.insert(
@@ -2057,6 +2081,26 @@ mod testy_osi {
     use super::*;
     use serde_json::json;
     use tower::ServiceExt;
+
+    /// Podagent w toku mówi to samo co karta pracy: narzędzie słowami, a surowe wywołanie jest tylko w dzienniku.
+    #[test]
+    fn podagent_mowi_co_robi_slowami_w_obu_jezykach() {
+        let teraz = |linia: &str| {
+            let mut st = StanPodagenta::default();
+            linia_podagenta(&mut st, linia);
+            st.czynnosc.teraz()
+        };
+        assert_eq!(
+            teraz("12:00:01 tool | -> web_search(On Deck 2027)"),
+            json!({"verb": "szuka", "verb_en": "searching", "ikona": "search", "detail": "On Deck 2027"})
+        );
+        let uciete = teraz("12:00:02 tool | -> terminal(cd /tmp && ls");
+        assert_eq!((&uciete["verb"], &uciete["ikona"]), (&json!("terminal"), &json!("terminal")));
+        assert_eq!(
+            teraz("12:00:03 think | Sprawdzam **reguły**"),
+            json!({"tekst": "Sprawdzam **reguły**"})
+        );
+    }
 
     /// `trwa=`: wpis sprzed kursora, który klient zna jako trwającą komendę, wraca w stronie `po`.
     #[tokio::test]
