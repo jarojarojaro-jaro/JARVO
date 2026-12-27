@@ -1770,7 +1770,7 @@ czas}`; konto = `{id, nazwa, plan, okna: [{id: 5h|7d, procent, reset}], konto?, 
 adres skrócony do dwóch znaków przed @, `model`: gdy dostawca nie podaje liczb). Pasek bierze `dostawcy` (konta floty
 i omp z oknami, jak przed 1.12), Ustawienia › Użycie bierze `konta` (każde konto, także Grok i Gemini).
 
-Konto, którego `omp usage` chwilowo nie oddał (odpytanie dostawcy pada, najczęściej tuż po `?swieze=2`), zostaje w odpowiedzi z ostatnim znanym stanem przez 15 minut od ostatniego udanego odczytu; okno, którego odnowienie już minęło, nie jest podtrzymywane.
+Konto, którego `omp usage` chwilowo nie oddał (odpytanie dostawcy pada, najczęściej tuż po `?swieze=2`), zostaje w odpowiedzi z ostatnim znanym stanem przez 15 minut od ostatniego udanego odczytu; okno, którego odnowienie już minęło, nie jest podtrzymywane. Taki wiersz ma `stan_z` (godzina tego odczytu) i świeży `blad` albo `blad_odczytu`; Ustawienia pokazują błąd, a obok ostatnie liczby z ich godziną.
 
 **Reset przed terminem** (24.12, `limity_resety.rs`): każdy odczyt kont omp, z panelu i z sesji omp, jest porównywany
 z poprzednim. Zużycie okna niższe o co najmniej 5 punktów przed jego odnową = wykorzystany reset, zapisany

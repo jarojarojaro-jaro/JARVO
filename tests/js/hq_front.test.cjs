@@ -3847,6 +3847,16 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
     eq(U.wierszeUzycia(null), []);
     const awaria = { konta: [{ id: "commandcode", plan: "GOAT", blad_odczytu: "HTTP 401" }] };
     assert.strictEqual(U.wierszeUzycia(awaria)[0].bez, "Nie udało się odczytać zużycia (HTTP 401). Odśwież, aby sprawdzić ponownie.");
+    // ostatnie liczby mają swoją godzinę, a błąd odczytu stoi obok nich
+    const stare = { czas: reset, konta: [{ ...d.konta[0], blad_odczytu: "HTTP 503", stan_z: reset - 600 }] };
+    eq(U.wierszeUzycia(stare).map((k) => [k.szczegol, k.bez, k.okna.length]),
+      [["GOAT · Stan z 18:39", "Nie udało się odczytać zużycia (HTTP 503). Odśwież, aby sprawdzić ponownie.", 2]]);
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    Object.assign(ctx, { html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useState: (v) => [typeof v === "function" ? v() : v, () => {}],
+      useEffect() {}, cx: (...a) => a.filter(Boolean).join(" "), Przycisk: "button", Zasoby: { daj() {}, wez: () => () => stare } });
+    const wezly = (x) => (Array.isArray(x) ? x.flatMap(wezly) : x?.typ ? [x, ...x.dzieci.flatMap(wezly)] : []);
+    const role = () => wezly(vm.runInContext("SekcjaUzycie", ctx)()).map((x) => x.props?.role).filter((x) => x === "alert" || x === "meter");
+    eq(role(), ["alert", "meter", "meter"]);
     const zResetem = (okolo) => U.wierszeUzycia({ konta: [{ ...d.konta[1], reset_uzyty: { kiedy: reset, okolo } }] })[0].szczegol;
     assert.strictEqual(zResetem(false), `Max 5x · mi…@gmail.com · reset wykorzystany ${Czas.data(reset)}, 18:49`);
     T.wymus = "en";
@@ -3854,6 +3864,7 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
     eq(U.wierszeUzycia(d).slice(2).map((k) => k.bez), ["Signed in, model grok-4.7. The provider does not report usage.",
       "Connected, the provider does not report usage.", "This account is not working: Google wymaga weryfikacji konta."]);
     assert.strictEqual(U.wierszeUzycia(d)[0].okna[0].etykieta, "5 hours");
+    assert.strictEqual(U.wierszeUzycia(stare)[0].szczegol, "GOAT · As of 18:39");
     assert.strictEqual(U.wierszeUzycia(awaria)[0].bez, "Could not read usage (HTTP 401). Refresh to check again.");
     // teksty obu sekcji: nazwa i opis w obu językach, bez myślników i słów spoza słownika aplikacji
     for (const jezyk of ["pl", "en"]) {
