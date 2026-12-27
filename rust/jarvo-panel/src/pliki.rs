@@ -58,7 +58,7 @@ const ZASOBY_STATYCZNE: &str = "/dashboard-plugins/jarvo-hq/dist/zasoby/";
 
 static ZASOB_WZOR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\A(?:(?:app(?:-[a-z]+)?|narzedzia|mozg)-[0-9a-f]{12}\.(?:js|css)|glos-(?:pl|en)-[a-z_]+-[0-9a-f]{12}\.mp3|kroje/[A-Za-z0-9_.-]+\.(?:woff2|ttf))\n?\z",
+        r"\A(?:(?:app(?:-[a-z]+)?|narzedzia|mozg)-[0-9a-f]{12}\.(?:js|css)|glos-(?:pl|en)-[a-z_]+-[0-9a-f]{12}\.mp3|kroje/[A-Za-z0-9_.-]+-[0-9a-f]{12}\.(?:woff2|ttf|css))\z",
     )
     .unwrap()
 });
@@ -1282,6 +1282,8 @@ mod testy_zasobow {
         std::fs::write(zasoby.join("app-rdzen-0123456789ab.js"), "pakiet").unwrap();
         std::fs::write(zasoby.join("app-rdzen-0123456789ab.js.gz"), "gz").unwrap();
         std::fs::write(zasoby.join("kroje/geist-0123456789ab.woff2"), "kroj").unwrap();
+        std::fs::write(zasoby.join("kroje/kroje-0123456789ab.css"), "styl").unwrap();
+        std::fs::write(zasoby.join("kroje/kroje.css"), "podglad").unwrap();
         let pobierz = async |plik: &str| {
             let zadanie = Request::get(format!("{ZASOBY_STATYCZNE}{plik}")).header("accept-encoding", "gzip, br");
             let odp = statyczne(dom.path())
@@ -1292,6 +1294,7 @@ mod testy_zasobow {
         for (plik, pakowanie) in [
             ("app-rdzen-0123456789ab.js", Some("gzip")),
             ("kroje/geist-0123456789ab.woff2", None),
+            ("kroje/kroje-0123456789ab.css", None),
         ] {
             let odp = pobierz(plik).await;
             assert_eq!(odp.status(), StatusCode::OK, "{plik}");
@@ -1299,7 +1302,7 @@ mod testy_zasobow {
             let spakowane = odp.headers().get("content-encoding").and_then(|v| v.to_str().ok());
             assert_eq!(spakowane, pakowanie, "{plik}");
         }
-        for zly in ["app-rdzen-ffffffffffff.js", "../index.js", "start.html"] {
+        for zly in ["app-rdzen-ffffffffffff.js", "../index.js", "start.html", "kroje/kroje.css"] {
             assert_eq!(pobierz(zly).await.status(), StatusCode::NOT_FOUND, "{zly}");
         }
     }
