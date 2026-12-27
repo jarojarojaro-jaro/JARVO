@@ -970,6 +970,94 @@ fn cena_razy_ilosc_kazdej_pozycji_w_prosbie() {
     assert!(p.contains("1,000 × 15") && !p.contains("1,000 × 15 ="), "{p}");
 }
 
+/// Znalezisko 5 przeglądu Neon do 321.
+#[test]
+fn ilosc_mnozy_kazdy_klucz_kwoty_pozycji() {
+    let tresc = |args: Value| prosba("mcp__w__pay", args, "").unwrap();
+    for klucz in [
+        "unit_amount",
+        "amount",
+        "cost",
+        "unit_cost",
+        "kwota",
+        "koszt",
+        "kwota_jednostkowa",
+        "price",
+        "cena",
+    ] {
+        for ilosc in ["quantity", "ilosc", "ilość"] {
+            // obok pozycji z ceną, która wyłącza osobne „ilość: …”
+            let p =
+                tresc(json!({"items": [{"price": 1, "quantity": 2}, {(klucz): 100, (ilosc): 50}], "currency": "USD"}));
+            assert!(
+                p.contains("zapłata: 2 × 1 USD + 50 × 100 USD = 5002 USD, odbiorca"),
+                "{klucz}: {p}"
+            );
+            let p = tresc(
+                json!({"pozycje": [{(klucz): 10, (ilosc): 2}, {(klucz): "100", (ilosc): "50"}], "waluta": "PLN"}),
+            );
+            assert!(
+                p.contains("zapłata: 2 × 10 PLN + 50 × 100 PLN = 5020 PLN, odbiorca"),
+                "{klucz}: {p}"
+            );
+        }
+        let p = tresc(json!({"items": [{(klucz): {"value": "10.00", "currency_code": "USD"}, "quantity": "2"}]}));
+        assert!(p.contains("zapłata: 2 × 10.00 USD = 20 USD, odbiorca"), "{klucz}: {p}");
+        let p = tresc(json!({"items": [{(klucz): 15, "quantity": "1,000"}]}));
+        assert!(p.contains("1,000 × 15") && !p.contains("1,000 × 15 ="), "{klucz}: {p}");
+    }
+    // cena jednostkowa bez listy pozycji
+    let p = tresc(json!({"unit_amount": 100, "quantity": 50, "currency": "USD"}));
+    assert!(p.contains("zapłata: 50 × 100 USD = 5000 USD, odbiorca"), "{p}");
+    // sama kwota całego zamówienia nie musi być ceną sztuki: ilość stoi obok
+    let p = tresc(json!({"amount": 100, "quantity": 50, "currency": "USD"}));
+    assert!(p.contains("zapłata: 100 USD, ilość: 50, odbiorca"), "{p}");
+    // Stripe trzyma cenę o poziom niżej niż ilość
+    let p = tresc(json!({"line_items": [
+        {"price_data": {"unit_amount": 10, "currency": "usd"}, "quantity": 2},
+        {"price_data": {"unit_amount": 100, "currency": "usd"}, "quantity": 50},
+    ]}));
+    assert!(
+        p.contains("zapłata: 2 × 10 usd + 50 × 100 usd = 5020 USD, odbiorca"),
+        "{p}"
+    );
+}
+
+#[test]
+fn suma_wiersza_nie_jest_mnozona_przez_ilosc() {
+    let tresc = |args: Value| prosba("mcp__w__pay", args, "").unwrap();
+    for suma in [
+        "total",
+        "subtotal_amount",
+        "line_total",
+        "total_amount",
+        "suma",
+        "koszt_razem",
+    ] {
+        let p = tresc(json!({"items": [{"price": 1, "quantity": 2}, {(suma): 100, "quantity": 50}]}));
+        assert!(p.contains("zapłata: 2 × 1 + 100 = 102, odbiorca"), "{suma}: {p}");
+        for cena in ["unit_amount", "amount", "cost", "kwota"] {
+            let p = tresc(json!({"items": [{(cena): 15, (suma): 30, "quantity": 2}]}));
+            assert!(p.contains("zapłata: 2 × 15 = 30, odbiorca"), "{cena} {suma}: {p}");
+            let p = tresc(json!({"items": [{(cena): 15, (suma): 50, "quantity": 2}]}));
+            assert!(p.contains("zapłata: 50 (2 × 15 = 30), odbiorca"), "{cena} {suma}: {p}");
+        }
+    }
+    for cena in ["unit_amount", "amount", "cost", "kwota"] {
+        let p = tresc(json!({"items": [{(cena): 15, "subtotal": 30, "quantity": 2}]}));
+        assert!(p.contains("zapłata: 2 × 15 = 30, odbiorca"), "{cena}: {p}");
+    }
+    // „amount” obok ceny jednostkowej to suma wiersza, a dostawa jest osobną opłatą
+    for (cena, suma) in [("unit_amount", "amount"), ("price", "amount"), ("cena", "kwota")] {
+        let p = tresc(json!({"items": [{(cena): 15, (suma): 30, "quantity": 2}]}));
+        assert!(p.contains("zapłata: 2 × 15 = 30, odbiorca"), "{cena} {suma}: {p}");
+    }
+    let p = tresc(json!({"items": [{"price": 15, "shipping_cost": 5, "quantity": 2}]}));
+    assert!(p.contains("zapłata: 2 × 15 + 5 = 35, odbiorca"), "{p}");
+    let p = tresc(json!({"items": [{"price": 15, "quantity": 2, "shipping": {"cost": 5}}]}));
+    assert!(p.contains("zapłata: 2 × 15 + 5 = 35, odbiorca"), "{p}");
+}
+
 #[test]
 fn suma_pozycji_nie_jest_druga_cena_jednostkowa() {
     for klucz in [
