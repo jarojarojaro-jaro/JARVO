@@ -364,11 +364,19 @@ def wlacz_strumien_panelu(modul: Any = None, tura: Any = None) -> bool:
         rid = getattr(run, "run_id", None)
         with _PETLE_ZAMEK:
             loop = _PETLE_PRZEBIEGOW.get(rid) if rid else None
-        odlacz = _podlacz_strumien_przebiegu(self, run, agent, loop)
+        odlacz = None
+        try:                                # podgląd w panelu nigdy nie zatrzymuje tury agenta
+            odlacz = _podlacz_strumien_przebiegu(self, run, agent, loop)
+        except Exception:
+            logger.warning("jarvo-sesje: strumień panelu niepodłączony do tury", exc_info=True)
         try:
             return oryg_sync(self, run, agent, *args, **kwargs)
         finally:
-            odlacz()
+            if odlacz is not None:
+                try:
+                    odlacz()
+                except Exception:
+                    logger.warning("jarvo-sesje: strumień panelu nieodłączony po turze", exc_info=True)
 
     setattr(_exec_owiniety, ZNACZNIK_STRUMIEN, True)
     modul._execute_run = _exec_owiniety
