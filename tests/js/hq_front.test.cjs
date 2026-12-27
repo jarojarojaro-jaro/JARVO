@@ -4913,6 +4913,88 @@ test("Mózg: notatka na cały ekran zatrzymuje rysowanie, odsłonięcie wznawia 
   assert.strictEqual(rysunki, 2);
 });
 
+// Mózg z prawdziwym klientem API i serwerem, który zna ETag; klatki i porcje pracy ruszają dopiero przez `puscKlatke`
+const mozgZSerwerem = () => {
+  const serwer = { graf: null, wersja: "", ciala: 0, pytania: [] }, klatki = [];
+  const ctx = vm.createContext({ window: { addEventListener() {} }, PLUGIN: "jarvo-hq", URLSearchParams, Blob, console, performance, setTimeout, clearTimeout,
+    requestAnimationFrame: (f) => klatki.push(f), location: { hash: "#/mozg" }, history: { state: null, replaceState() {} },
+    isPL: () => true, L: (pl) => pl, T: (k) => k, cx: (...x) => x.filter(Boolean).join(" "), Zasoby: { daj() {} },
+    Trasa: { sluchaj() {}, zapamietaj() {} }, Strumien: { naZdarzenie() {} }, Pamiec: { wez: (_, d) => d }, IKONY_WIDOKOW: {},
+    NaglowekWidoku() {}, Ikona() {}, Spinner() {}, Przycisk() {}, TrescMd() {}, React: { useSyncExternalStore: (_, f) => f() },
+    html: (s, ...v) => ({ s, v }), useState: (v) => [typeof v === "function" ? v() : v, () => {}], useMemo: (f) => f(),
+    useRef: (v) => ({ current: v }), useEffect() {},
+    fetch: async (url, init) => {
+      if (!url.endsWith("/graph")) return { ok: true, status: 200, headers: new Map(), json: async () => ({}) };
+      const znana = init.headers["If-None-Match"] || "";
+      serwer.pytania.push(znana);
+      if (znana === serwer.wersja) return { ok: false, status: 304, json: async () => { throw new Error("304 nie ma ciała"); } };
+      serwer.ciala++;
+      return { ok: true, status: 200, headers: new Map([["etag", serwer.wersja]]), json: async () => structuredClone(serwer.graf) };
+    } });
+  vm.runInContext(["10-api.js", "63-mozg-neuron.js", "63-mozg.js"].map((p) => fs.readFileSync(path.join(SRC, p), "utf8")).join("\n")
+    + "\n;globalThis.M = { mozgPobierz, mozgWidok, mozgUklad, neuronKawalki, MOZG_SKARBIEC, MozgWidok, MozgWejscie };", ctx);
+  const chwila = () => new Promise((ok) => setTimeout(ok, 0));
+  const puscKlatke = async () => { klatki.splice(0).forEach((f) => f()); await chwila(); await chwila(); };
+  const pobierz = async () => {
+    let wynik;
+    const p = ctx.M.mozgPobierz(ctx.M.MOZG_SKARBIEC, false).then((d) => { wynik = d; });
+    for (let i = 0; i < 100 && !wynik; i++) await puscKlatke();
+    await p;
+    return wynik;
+  };
+  return { M: ctx.M, serwer, klatki, puscKlatke, pobierz };
+};
+const GRAF_PROBNY = { wezly: [{ id: "user/firma", tytul: "Firma", typ: "fakt" }, { id: "projekty/panel", tytul: "Panel", typ: "projekt" }],
+  linki: [{ z: "user/firma", do: "projekty/panel" }] };
+
+test("Mózg: powrót bez zmian w skarbcu nie pobiera grafu i nie liczy mapy drugi raz, zmiana pobiera nowy", async () => {
+  const { M, serwer, pobierz } = mozgZSerwerem();
+  Object.assign(serwer, { graf: GRAF_PROBNY, wersja: '"a"' });
+  const pierwszy = await pobierz(), widok = M.mozgWidok(pierwszy, false, M.MOZG_SKARBIEC);
+  eq(pierwszy.wezly.map((n) => n._t), ["Firma", "Panel"]);
+  assert.strictEqual(await pobierz(), pierwszy);
+  eq([serwer.pytania, serwer.ciala], [["", '"a"'], 1]);
+  assert.strictEqual(M.mozgWidok(pierwszy, false, M.MOZG_SKARBIEC), widok);
+
+  Object.assign(serwer, { graf: { ...GRAF_PROBNY, wezly: [...GRAF_PROBNY.wezly, { id: "tematy/mózg", tytul: "Mózg" }] }, wersja: '"b"' });
+  const drugi = await pobierz();
+  eq(drugi.wezly.map((n) => n._t), ["Firma", "Panel", "Mózg"]);
+  assert.strictEqual(await pobierz(), drugi);
+  eq([serwer.pytania, serwer.ciala], [["", '"a"', '"a"', '"b"'], 2]);
+});
+
+test("Mózg: po powrocie lista stoi w pierwszej klatce, a układ mapy rusza dopiero po niej", async () => {
+  const { M, serwer, klatki, pobierz, puscKlatke } = mozgZSerwerem();
+  Object.assign(serwer, { graf: GRAF_PROBNY, wersja: '"a"' });
+  const dane = await pobierz(), widok = M.mozgWidok(dane, false, M.MOZG_SKARBIEC);
+  const ma = (w, f) => w === f || (Array.isArray(w) ? w.some((x) => ma(x, f)) : !!w && Array.isArray(w.v) && ma(w.v, f));
+  assert.ok(ma(M.MozgWidok(), M.MozgWejscie), "lista bez czekania na serwer");
+  M.neuronKawalki(M.mozgUklad(widok), () => {});
+  assert.strictEqual(widok.uklad, null, "przed klatką nic się nie liczy");
+  assert.strictEqual(klatki.length, 1);
+  for (let i = 0; i < 100 && !widok.uklad; i++) await puscKlatke();
+  eq(widok.uklad.kropki.map((k) => k.id).sort(), ["projekty/panel", "user/firma"]);
+});
+
+test("Mózg: długa praca oddaje wątek co kilka milisekund, a przerwana nie kończy", async () => {
+  const { M, klatki } = mozgZSerwerem();
+  let kroki = 0, wPorcji = 0, najdluzsza = 0, wynik = null;
+  const praca = function* () {
+    for (; kroki < 40; kroki++) { const t = performance.now(); while (performance.now() - t < 1); wPorcji++; najdluzsza = Math.max(najdluzsza, wPorcji); yield; }
+    return "gotowe";
+  };
+  M.neuronKawalki(praca(), (w) => { wynik = w; });
+  klatki.splice(0).forEach((f) => f());
+  while (!wynik) { await new Promise((ok) => setTimeout(ok, 0)); wPorcji = 0; }
+  assert.strictEqual(wynik, "gotowe");
+  assert.ok(najdluzsza < 20, `porcja miała ${najdluzsza} kroków z 40`);
+  let koniec = false;
+  M.neuronKawalki([].values(), () => { koniec = true; })();
+  klatki.splice(0).forEach((f) => f());
+  await new Promise((ok) => setTimeout(ok, 5));
+  assert.strictEqual(koniec, false);
+});
+
 test("Edytor: zamknięcie wysyła zmianę, na którą czeka autozapis, a zapisy idą po kolei", async () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const edZapis = vm.runInContext(kod.match(/^function edZapis\(.*?^}/ms)[0] + "\n;edZapis", vm.createContext({ Promise }));

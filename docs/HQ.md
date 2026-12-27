@@ -2227,9 +2227,13 @@ Wiedza Jarva w aplikacji, poukładana w kilka głównych części (19.11 właśc
 w które wchodzą wszystkie notatki”), od 22.11 jako jedna mapa-neuron (właściciel: „widać od razu wszystkie kropki
 i jak się klika, to przybliża na te kropki”, „niech będzie neural, to wszystko połączone… każda sekcja swój kolor…
 jak się łączą, to gradientowo… smooth”, „jak się kliknie na pojedynczą notatkę, to niech się otworzy jej page już
-z tekstem i jakieś edytuj”). Pakiet `mozg` ładuje się po wejściu w widok albo w tle po starcie aplikacji. Mapa źródła
-(węzły, linki, sąsiedzi) zostaje w pamięci karty (`MOZG_DANE`): ponowne wejście w Mózg rysuje ją od razu, a świeży graf
-z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: węzły z opisem i datami, linki). Otwarty Mózg wczytuje go sam po zdarzeniu
+z tekstem i jakieś edytuj”). Pakiet `mozg` ładuje się po wejściu w widok albo w tle po starcie aplikacji. Graf źródła,
+części i układ mapy zostają w pamięci karty (`MOZG_DANE`, `mozgWidok`): ponowne wejście w Mózg pokazuje je od razu
+i pyta serwer tylko o zmianę. `GET /graph` ma `ETag` ze skrótu treści, a pytanie z tą samą wersją dostaje 304 bez ciała;
+panel trzyma gotowy graf (JSON i gzip) w pamięci i buduje go od nowa dopiero, gdy zmieni się lista, czas albo rozmiar
+notatek skarbca (`wiedza.rs` `Odcisk`). Źródło z pliku poznaje zmianę po podpisie (`mozgPodpis`: węzły z opisem i datami,
+linki). Lista i szukanie stoją w pierwszej klatce, a graf, układ mapy i włókna liczą się po niej porcjami po kilka ms
+(`neuronKawalki`), więc nie zatrzymują przewijania. Otwarty Mózg pyta o zmianę sam po zdarzeniu
 strumienia `mozg.zmiana`: panel nadaje je do 5 s po powstaniu albo zmianie głównego tematu (czas katalogu `tematy/`).
 
 - **Kod.** `hq/web/src/63-mozg.js` (widok `MozgWidok`, części, grupy, strona notatki `MozgStrona`, „Edytuj”
