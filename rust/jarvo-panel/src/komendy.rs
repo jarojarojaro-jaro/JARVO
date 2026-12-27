@@ -907,6 +907,8 @@ struct WpisPomocnika {
     wynik: Arc<Value>,
     at: f64,
     odswieza: bool,
+    /// Lista startu: jedno odświeżenie naraz, następni pytający czekają na jego wynik.
+    zamek: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Clone, Copy)]
@@ -979,13 +981,20 @@ where
             Some(w) if w.odcisk == odcisk => {
                 let odswiez = monotonic_s() - w.at > ttl && !w.odswieza;
                 w.odswieza |= odswiez && !start;
-                Some((w.wynik.clone(), odswiez))
+                Some((w.wynik.clone(), odswiez, w.zamek.clone()))
             }
             _ => None,
         }
     };
-    if let Some((wynik, odswiez)) = trafienie {
+    if let Some((wynik, odswiez, zamek)) = trafienie {
         if odswiez && start {
+            let _jedno = zamek.lock().await;
+            if let Some(w) = zablokuj(pamiec).mapa(rodzaj).get(profil)
+                && w.odcisk == odcisk
+                && monotonic_s() - w.at <= ttl
+            {
+                return Some(w.wynik.clone());
+            }
             let Some(nowy) = pytanie().await.filter(pelna).map(Arc::new) else {
                 return Some(wynik);
             };
@@ -1038,6 +1047,7 @@ fn zapamietaj_odpowiedz(
         wynik,
         at: monotonic_s(),
         odswieza: false,
+        zamek: Arc::default(),
     };
     mapa.insert(profil.to_owned(), wpis);
 }
@@ -6226,6 +6236,29 @@ mod testy {
             postarz();
             assert_eq!(pytaj(awaria).await, Some(nowa.clone()));
         }
+    }
+
+    /// Dwie karty otwierają listę naraz: jedno złożenie, obie dostają świeżą.
+    #[tokio::test]
+    async fn rownoczesne_otwarcia_listy_startu_pytaja_raz() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let pamiec = Arc::new(Mutex::new(PamiecPomocnika::default()));
+        let rodzaj = RodzajPomocnika::Start;
+        zapamietaj_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), Arc::new(json!(0)));
+        zablokuj(&pamiec).start.get_mut("jarvo").unwrap().at -= 31.0;
+        let pytania = Arc::new(AtomicUsize::new(0));
+        let pytaj = async || {
+            let pytania = pytania.clone();
+            let pytanie = || async move {
+                let n = pytania.fetch_add(1, SeqCst) + 1;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                Some(json!(n))
+            };
+            pamietana_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), pytanie).await
+        };
+        let (a, b) = tokio::join!(pytaj(), pytaj());
+        assert_eq!((a.as_deref(), b.as_deref()), (Some(&json!(1)), Some(&json!(1))));
+        assert_eq!(pytania.load(SeqCst), 1);
     }
 
     #[tokio::test]
