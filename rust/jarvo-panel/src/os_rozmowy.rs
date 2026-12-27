@@ -39,7 +39,7 @@ use jarvo_logika_panelu::hq_budzenia;
 use jarvo_logika_panelu::hq_czytnik_omp::{self, Czytnik as CzytnikOmp};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
-use jarvo_logika_panelu::hq_prace_w_tle::{self, Zrodlo};
+use jarvo_logika_panelu::hq_prace_w_tle::{self, Program, Zrodlo};
 use jarvo_logika_panelu::hq_rozmowy::{self, Baza, BazaSqlite, BladSqlite, PrzebiegiOsi, Rozmowy, Wartosc};
 use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg, WpisyOsi};
 use jarvo_logika_panelu::hq_sciezki;
@@ -88,6 +88,7 @@ static CZYTNIK_PODGLADU: LazyLock<Mutex<(PathBuf, CzytnikOmp)>> =
 const PODGLAD_WPISOW: i64 = 120;
 const PODGLAD_LOGU: u64 = 48 * 1024;
 const PODGLAD_LINII: usize = 200;
+const PODGLAD_ODPOWIEDZI: u64 = 256 * 1024;
 
 static DELEGACJA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(DELEGACJA_WZOR).expect("wzór delegacji"));
 
@@ -1735,12 +1736,14 @@ fn zrodlo_pracy(
         .and_then(|r| r.get("klucz")?.as_str())
         .ok_or(BladTrasy::BrakPodagenta)?;
     let zrodlo = stan.rej.zrodlo_pracy(klucz, id).ok_or(BladTrasy::BrakPodagenta)?;
-    match &zrodlo {
-        Zrodlo::Sesja(plik) | Zrodlo::Log(plik) if poufny_krok(&plik.to_string_lossy()) => {
-            Err(BladTrasy::BrakPodagenta)
-        }
-        _ => Ok(zrodlo),
+    let plik = match &zrodlo {
+        Zrodlo::Sesja(plik) => Some(plik),
+        Zrodlo::Program(p) => p.log.as_ref(),
+    };
+    if plik.is_some_and(|p| poufny_krok(&p.to_string_lossy())) {
+        return Err(BladTrasy::BrakPodagenta);
     }
+    Ok(zrodlo)
 }
 
 fn czytnik_podgladu<'a>(g: &'a mut (PathBuf, CzytnikOmp), plik: &Path) -> &'a mut CzytnikOmp {
@@ -1782,6 +1785,25 @@ fn podglad_sesji(stan: &Stan, db: &Rozmowy<BazaSqlite>, id: &str, plik: &Path) -
     Ok(json!({"rodzaj": "sesja", "pozycje": pozycje}))
 }
 
+/// Zlecenie, log i odpowiedź pomocnika, kolejki albo programu; kroki z logu układa widok.
+fn podglad_programu(p: &Program) -> Value {
+    let linie = match (&p.log, &p.jednostka) {
+        (Some(plik), _) => hq_prace_w_tle::ogon_logu(plik, PODGLAD_LOGU),
+        (None, Some(jednostka)) => dziennik_jednostki(jednostka),
+        (None, None) => Vec::new(),
+    };
+    let ostatnie = &linie[linie.len().saturating_sub(PODGLAD_LINII)..];
+    let odpowiedz = p.odpowiedz.as_ref().map(|o| {
+        let mut dane = Vec::new();
+        if let Some(plik) = &o.plik {
+            let _ = std::fs::File::open(plik).and_then(|f| f.take(PODGLAD_ODPOWIEDZI).read_to_end(&mut dane));
+        }
+        json!({"nazwa": o.nazwa, "tekst": utajnij_krok(&String::from_utf8_lossy(&dane))})
+    });
+    json!({"rodzaj": "log", "tekst": utajnij_krok(&ostatnie.join("\n")), "od": p.od, "odpowiedz": odpowiedz,
+        "zlecenie": utajnij_krok(&p.zlecenie), "polecenie": utajnij_krok(&p.polecenie)})
+}
+
 /// `GET /rozmowy/{wid}/praca/{id}`: podagent albo praca w tle z listy rozmówcy, kroki agenta albo koniec logu programu.
 async fn podglad_pracy(State(stan): State<Stan>, request: Request) -> Response {
     let wid = parametr_sciezki(&request, 2);
@@ -1794,15 +1816,10 @@ async fn podglad_pracy(State(stan): State<Stan>, request: Request) -> Response {
     }
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
         let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
-        let linie = match zrodlo_pracy(&stan, &db, db.polaczenie(), &wid, &id)? {
-            Zrodlo::Sesja(plik) => {
-                return podglad_sesji(&stan, &db, &id, &plik).map_err(|_| BladTrasy::Wewnetrzny);
-            }
-            Zrodlo::Log(plik) => hq_prace_w_tle::ogon_logu(&plik, PODGLAD_LOGU),
-            Zrodlo::Dziennik(jednostka) => dziennik_jednostki(&jednostka),
-        };
-        let ostatnie = &linie[linie.len().saturating_sub(PODGLAD_LINII)..];
-        Ok(json!({"rodzaj": "log", "tekst": utajnij_krok(&ostatnie.join("\n"))}))
+        match zrodlo_pracy(&stan, &db, db.polaczenie(), &wid, &id)? {
+            Zrodlo::Sesja(plik) => podglad_sesji(&stan, &db, &id, &plik).map_err(|_| BladTrasy::Wewnetrzny),
+            Zrodlo::Program(p) => Ok(podglad_programu(&p)),
+        }
     })
     .await;
     match wynik {

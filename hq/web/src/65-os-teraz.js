@@ -192,7 +192,8 @@ const ostStoi = (p) => ({ id: p.id, nazwa: ostNazwa(p), czeka: p.czeka,
 function ostWolneTekst(wolne) {
   const zle = wolne.filter((m) => m.stan === "niedostepna"), dobre = wolne.filter((m) => m.stan !== "niedostepna" && !m.czeka);
   const ciezkie = dobre.filter((m) => m.ciezka), licz = ciezkie.length > 1;
-  const nazwy = [licz && T("ost.maszyn", { n: ciezkie.length }), ...dobre.filter((m) => !licz || !m.ciezka).map((m) => m.nazwa)].filter(Boolean);
+  const reszta = (stoi) => dobre.filter((m) => !!m.opis === stoi && (!licz || !m.ciezka)).map((m) => m.nazwa);
+  const nazwy = [...reszta(true), licz && T("ost.maszyn", { n: ciezkie.length }), ...reszta(false)].filter(Boolean);
   return [nazwy.length > 0 && T("ost.bez_pracy", { kto: nazwy.join(", ") }),
     zle.length > 0 && T("ost.niedostepne", { kto: zle.map((m) => m.nazwa).join(", ") })].filter(Boolean).join(" · ");
 }
@@ -238,7 +239,7 @@ function OstWiersz({ p, r, maszyny, kolor, teraz, otwarty, przelacz, zadanie }) 
   const meta = [ostCzyja(p), gdzie, p.od && ostTrwa(teraz - p.od), zostalo].filter(Boolean).join(" · ");
   const zastoj = zastojPodagenta(p, teraz);
   const opis = ostJednorazowa(p) ? ((p.procesy || [])[0] || {}).polecenie
-    : p.stan === "po_pracy" && p.rodzaj !== "usluga" ? T("ost.po_pracy") : p.opis;
+    : p.stan === "po_pracy" && p.rodzaj !== "usluga" ? T("ost.po_pracy") : p.opis || p.teraz;
   const ile = (p.cpu || 0) / Math.max(1, r) >= 0.01 ? T("ost.cpu", { ile: ostProcent(p.cpu, r) }) : "";
   return html`<li class=${cx("j-ost-w", p.wlasciciel && "is-wlasciciel", p.stan === "pytanie" && "is-pytanie", otwarty && "is-otwarty")} data-praca=${p.id}>
     <button type="button" class="j-ost-l" aria-expanded=${String(otwarty)} aria-controls=${id} onClick=${() => przelacz(p.id)}>

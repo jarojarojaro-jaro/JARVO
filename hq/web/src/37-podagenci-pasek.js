@@ -3,7 +3,7 @@
 // nazwą, modelem i wysiłkiem, zdaniem ze zlecenia, tym, co robi teraz, krokami, kosztem i czasem. Pod nimi w jednej
 // zwiniętej linii procesy w tle (budowa, tunel, most, podgląd) i zaplanowane; nie liczą się do pracujących. 24.12
 // właściciel: „co to są ci agenci, nie pokazują się, jakie to modele, co robią?”. Wiersz otwiera kroki i wiadomości
-// agenta albo koniec logu programu. Zegar tyka tylko przy otwartej liście, podgląd czyta się tylko dla otwartego
+// agenta, a przy pomocniku innym narzędziem i kolejce zlecenie, kroki z logu i odpowiedź w tym samym układzie (27.12). Zegar tyka tylko przy otwartej liście, podgląd czyta się tylko dla otwartego
 // wiersza i tylko po zmianie.
 
 Object.assign(SLOWNIK.pl, {
@@ -13,6 +13,8 @@ Object.assign(SLOWNIK.pl, {
   "pod.lista": "Prace: {nazwa}", "pod.mysli": "myśli", "pod.czeka": "czeka na wynik",
   "pod.zwin": "Zwiń",
   "pod.st_czeka": "zaplanowane", "pod.log_pusty": "Jeszcze nic nie napisano.", "pod.zlecenie": "Zlecenie", "pod.wiadomosc": "Wiadomość",
+  "pod.bez_odpowiedzi": "Jeszcze bez odpowiedzi: pomocnik oddaje ją w całości na końcu.", "pod.linia": "{plik}, linia {n}: {tekst}",
+  "pod.jsonl": { one: "Dane JSONL: {n} wiersz", few: "Dane JSONL: {n} wiersze", many: "Dane JSONL: {n} wierszy", other: "Dane JSONL: {n} wiersza" },
   "pod.bez_podgladu": "Nie wczytano podglądu.", "pod.pusto": "Agent dopiero zaczyna.",
   "pod.razem": "Od początku: {ile}",
   "pod.zuzycie": "Nowe tokeny {we}, z pamięci {pam}, odpowiedzi {wy}. Koszt w cenach API to równoważnik, przy subskrypcji nie jest rachunkiem.",
@@ -24,6 +26,8 @@ Object.assign(SLOWNIK.en, {
   "pod.lista": "Jobs: {nazwa}", "pod.mysli": "thinking", "pod.czeka": "waiting for a result",
   "pod.zwin": "Collapse",
   "pod.st_czeka": "scheduled", "pod.log_pusty": "Nothing written yet.", "pod.zlecenie": "Task", "pod.wiadomosc": "Message",
+  "pod.bez_odpowiedzi": "No answer yet: the helper delivers it in one piece at the end.", "pod.linia": "{plik}, line {n}: {tekst}",
+  "pod.jsonl": { one: "JSONL data: {n} line", other: "JSONL data: {n} lines" },
   "pod.bez_podgladu": "Preview not loaded.", "pod.pusto": "The agent is just starting.",
   "pod.razem": "Since the start: {ile}",
   "pod.zuzycie": "New tokens {we}, cached {pam}, output {wy}. Cost at API prices is an equivalent, not a bill on a subscription.",
@@ -83,6 +87,77 @@ function PozycjaPodgladu({ x, watek, zywe, pierwsza }) {
     ${x.tekst && html`<time class="j-msg-wt">${Czas.godzina(x.ts)}</time><${TrescMd} tekst=${x.tekst} klasa="j-msg-t"/>`}</div>`;
 }
 
+// ------------------------------------------------------------------------------------------------- pomocnik i kolejka
+const KROK_LOGU = /^\[?(?:(\d{4})-(\d\d)-(\d\d)[T ]|(\d\d)\.(\d\d)(?:\.\d{2,4})?\s+)?(\d\d):(\d\d)(?::(\d\d))?(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?\]?\s+(\S.*)$/;
+const BLAD_POWLOKI = /^(?:\S*\/)?([\w.-]+): (?:line|linia|wiersz) (\d+): (.+)$/;
+const DOPISEK_POMOCNIKA = /^Każdy wynik pomocnika przejrzyj i sprawdź biegiem/;
+const KONIEC_POMOCNIKA = /^Pomocnik „.+” (?:skończył|stanął) .*?(?:kod (\d+)|\(kod (\d+)\))/;
+
+// Log → kroki takie jak u podagenta: wiersz z godziną to krok, a to, co program wypisał po nim, jest w jego szczegółach.
+// Błąd powłoki i koniec pomocnika mają własny krok; ogon odpowiedzi w meldunku pomija się, bo odpowiedź stoi pod krokami.
+// `od`: pomocnik pisze do wspólnego logu kolejki, więc wcześniejsze kroki nie są jego. Log bez kroków: pusta lista.
+function krokiLogu(tekst, od = 0, teraz = Date.now() / 1000) {
+  const kroki = [], rok = new Date(teraz * 1000).getFullYear();
+  let ts = 0, ogon = false;
+  const krok = (o) => { kroki.push({ kid: `l${kroki.length}`, narzedzie: "log", ts, czas_ms: 0, wiersze: [], ...o }); ogon = false; };
+  for (const w of String(tekst || "").split("\n")) {
+    const g = KROK_LOGU.exec(w), b = !g && BLAD_POWLOKI.exec(w), k = !g && !b && KONIEC_POMOCNIKA.exec(w);
+    if (g) {
+      const dzis = new Date((ts || teraz) * 1000);
+      const d = g[1] ? new Date(+g[1], g[2] - 1, +g[3]) : g[4] ? new Date(rok, g[5] - 1, +g[4]) : new Date(dzis.getFullYear(), dzis.getMonth(), dzis.getDate());
+      ts = d.setHours(+g[6], +g[7], +(g[8] || 0)) / 1000;
+      if (ts > teraz + 86400) ts = new Date(ts * 1000).setFullYear(rok - 1) / 1000;     // grudzień czytany w styczniu
+      krok({ ts, verb: g[9], blad: /\bkod [1-9]|\bexit(?: code)? [1-9]/.test(g[9]) });
+    } else if (b) krok({ verb: T("pod.linia", { plik: b[1], n: b[2], tekst: b[3] }), blad: true });
+    else if (k) krok({ verb: w.trim(), blad: +(k[1] || k[2]) > 0 });
+    else if (DOPISEK_POMOCNIKA.test(w)) ogon = false;
+    else if (/^Ogon odpowiedzi:/.test(w)) ogon = true;
+    else if (!ogon && w.trim() && kroki.length) kroki[kroki.length - 1].wiersze.push(w);
+  }
+  // przed pierwszą godziną: chwila pierwszego kroku, który ją ma
+  const pierwszy = (kroki.find((x) => x.ts) || { ts: od }).ts;
+  // godzina bez sekund: krok z tej samej minuty co start pomocnika jest już jego
+  return kroki.map((x) => (x.ts ? x : { ...x, ts: pierwszy })).filter((x) => x.ts >= Math.floor((od || 0) / 60) * 60)
+    .map(({ wiersze, ...x }) => (wiersze.length ? { ...x, podglad: wiersze.join("\n") } : x));
+}
+
+// Odpowiedź → [{ md } | { jsonl, n }]: wiersze JSON jeden pod drugim (w płotku albo bez) to dane dla programu, a nie treść.
+function czesciOdpowiedzi(tekst) {
+  const czesci = [], wiersze = String(tekst || "").split("\n");
+  const json = (w) => /^\s*\{".*\}\s*$/.test(w || ""), plotek = (w) => /^\s*```/.test(w || "");
+  let md = [];
+  const zamknij = () => { if (md.join("").trim()) czesci.push({ md: md.join("\n").trim() }); md = []; };
+  for (let i = 0; i < wiersze.length; i++) {
+    if (!json(wiersze[i])) { md.push(wiersze[i]); continue; }
+    let j = i;
+    while (j < wiersze.length && json(wiersze[j])) j++;
+    const wPlotku = plotek(md[md.length - 1]) && plotek(wiersze[j]);
+    if (j - i < 2 && !wPlotku) { md.push(wiersze[i]); continue; }
+    if (wPlotku) md.pop();
+    zamknij();
+    czesci.push({ jsonl: wiersze.slice(i, j).join("\n"), n: j - i });
+    i = wPlotku ? j : j - 1;
+  }
+  zamknij();
+  return czesci;
+}
+
+function PodgladPomocnika({ d, p, watek, zywe }) {
+  // ostatni krok trwającej pracy tyka jak u podagenta
+  const kroki = useMemo(() => krokiLogu(d.tekst, d.od).map((k, i, l) => (zywe && i === l.length - 1 ? { ...k, czas_ms: null } : k)), [d, zywe]);
+  const odp = d.odpowiedz, czesci = useMemo(() => czesciOdpowiedzi(odp && odp.tekst), [d]);
+  const zlecenie = d.zlecenie || (d.polecenie && `${[p.nazwa, p.opis].filter(Boolean).join(": ")}\n\n\`\`\`\n${d.polecenie}\n\`\`\``);
+  // program bez godzin w logu (budowa, pomiar) zostaje logiem
+  const log = !kroki.length && !odp && (d.tekst.trim() || T("pod.log_pusty"));
+  return html`${zlecenie && html`<details class="j-po-zl"><summary>${T("pod.zlecenie")}</summary><${TrescMd} tekst=${zlecenie} klasa="j-msg-t"/></details>`}
+    ${kroki.length > 0 && html`<${PracaTury} kroki=${kroki} szczegoly=${true} zywe=${zywe} watek=${watek} agent="s:"/>`}
+    ${log && html`<pre class="j-po-log">${log}</pre>`}
+    ${odp && !czesci.length && html`<p class="j-krok-sz-n">${T("pod.bez_odpowiedzi")}</p>`}
+    ${czesci.length > 0 && html`<div class="j-po-tura">${odp.nazwa && html`<p class="j-po-odp">${odp.nazwa}</p>`}
+      ${czesci.map((c, i) => (c.md ? html`<${TrescMd} key=${i} tekst=${c.md} klasa="j-msg-t"/>`
+        : html`<details key=${i} class="j-po-zl"><summary>${T("pod.jsonl", { n: c.n })}</summary><pre class="j-po-log">${c.jsonl}</pre></details>`))}</div>`}`;
+}
+
 // Kroki i wiadomości agenta albo koniec logu. Odczyt po otwarciu i po zmianie wiersza, najwyżej co 2 s; dziennik
 // jednostki bez pliku logu nie zmienia wiersza, więc czyta się go co 5 s (`tyk`).
 function PodgladPracy({ watek, p, tyk }) {
@@ -103,12 +178,14 @@ function PodgladPracy({ watek, p, tyk }) {
   // otwarty ostatni wiersz: cały podgląd w widocznej części listy (bez scrollIntoView, który ruszyłby całą aplikację)
   useEffect(() => {
     const el = przewin.ref.current, l = d && el.closest(".j-po-l");
+    // gotową odpowiedź pomocnika czyta się od góry, a nie od jej ostatnich wierszy
+    if (d && d.odpowiedz && d.odpowiedz.tekst) el.scrollTop = 0;
     if (l) l.scrollTop += Math.max(0, el.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom);
   }, [!!d]);
   if (!d || d.rodzaj === "blad") {
     return html`<p class="j-po-p j-krok-sz-n" role="status" ref=${przewin.ref}>${d ? T("pod.bez_podgladu") : html`<${Spinner}/> ${T("krok.wczytuje")}`}</p>`;
   }
-  if (d.rodzaj === "log") return html`<pre class="j-po-p j-po-log" ...${przewin}>${d.tekst.trim() ? d.tekst : T("pod.log_pusty")}</pre>`;
+  if (d.rodzaj === "log") return html`<div class="j-po-p" ...${przewin}><${PodgladPomocnika} d=${d} p=${p} watek=${watek} zywe=${zywe}/></div>`;
   return html`<div class="j-po-p" ...${przewin}>${pozycje.length ? pozycje.map((x, i) => html`<${PozycjaPodgladu} key=${x.id} x=${x} watek=${watek}
     zywe=${zywe && i === pozycje.length - 1} pierwsza=${i === 0}/>`) : html`<p class="j-krok-sz-n">${T("pod.pusto")}</p>`}</div>`;
 }

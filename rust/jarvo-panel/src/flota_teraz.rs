@@ -370,7 +370,7 @@ impl Teraz {
                     "rodzic": if p["rodzic"].is_string() { p["rodzic"].clone() } else { json!(format!("s:{klucz}")) },
                     "podglad": if w_tle { t("id") } else { t("nazwa") },
                 });
-                for k in ["faza", "narzedzie", "krok_at", "powtarza"] {
+                for k in ["faza", "narzedzie", "krok_at", "powtarza", "teraz"] {
                     nowa[k] = p[k].clone();
                 }
                 if w_tle

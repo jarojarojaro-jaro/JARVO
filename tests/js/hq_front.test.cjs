@@ -1730,7 +1730,8 @@ test("Teraz we flocie: agent z modelem pracuje, choć nie zajmuje procesora, a r
   eq([o.prace, o.wTle, o.stoi].map((l) => l.map((x) => x.id)), [["w:op/1", "s:x"], ["w:op/2"], ["s:op", "s:gpu"]]);
   const stoi = o.stoi.map(ostStoi);
   eq(stoi.map((x) => x.opis), ["czeka na swoje prace w tle · w pamięci 1,0 GB", "GPT 6.3 Astra · w pamięci 1,0 GB"]);
-  assert.strictEqual(ostWolneTekst(stoi), "Bez pracy: Kernel");                        // Operator czeka, więc nie jest wolny
+  assert.strictEqual(ostWolneTekst(stoi), "Bez pracy: Kernel");
+  assert.strictEqual(ostWolneTekst([{ id: "colab", nazwa: "Colab" }, ...stoi]), "Bez pracy: Kernel, Colab");                        // Operator czeka, więc nie jest wolny
   eq([{ rodzaj: "usluga", nazwa: "run-p799604-i4998065" }, { rodzaj: "usluga", nazwa: "Navidrome" }].map(ostNazwa), ["Jednorazowe polecenie", "Navidrome"]);
   assert.strictEqual(osfBezZnakow("**12/12 testów** przeszło, `x` __y__ ## Dalej"), "12/12 testów przeszło, x y Dalej");
 });
@@ -2853,9 +2854,10 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
     + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"
-    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
+    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, krokiLogu, czesciOdpowiedzi, PodgladPomocnika, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
   const P = vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
-    Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp }), { filename: "hq-podagenci.js" });
+    Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp, html: (sz, ...v) => ({ sz: sz.join("§"), v }),
+    TrescMd: "TrescMd", PracaTury: "PracaTury" }), { filename: "hq-podagenci.js" });
   const pa = (nazwa, stan, x = {}) => ({ nazwa, stan, faza: "narzedzie", narzedzie: "bash", od: 1000, koniec: null, ...x });
 
   test("podagenci omp: zdarzenie strumienia i GET /app, wygrywa nowsze", () => {
@@ -2870,6 +2872,50 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     const s2 = { ...s, rozmowcy: [{ klucz: "s:op", podagenci: [], podagenci_at: 20 }] };
     assert.strictEqual(P.podagenciRozmowcy(s2, "s:op"), P.podagenciRozmowcy(s2, "s:gpu"));
     eq(P.podagenciRozmowcy(s2, "s:op"), []);
+  });
+
+  // 27.12: rozwinięty Neon był ogonem logu kolejki, a podagent omp miał zlecenie, kroki i odpowiedź
+  const LOG_KOLEJKI = ["/home/x/badania/kolejka-neon.sh: line 9: neon-opus-R01.md: No such file or directory",
+    "27.12 01:51 neon opus R01 start (próba 1, konto glowne)", "Pomocnik „Neon, kawałek R01” skończył po 6 min 2 s, kod 0.",
+    "Odpowiedź: /home/x/neon-opus-R01.md (25190 B); błędy: /home/x/neon-opus-R01.md.err.", "Ogon odpowiedzi:", '{"id": "R01-N2", "werdykt": "NOWE"}', "```",
+    "Każdy wynik pomocnika przejrzyj i sprawdź biegiem, zanim cokolwiek przeniesiesz.", "27.12 01:57 neon opus R01 koniec, kod 0, 25190 B",
+    "/home/x/badania/kolejka-neon.sh: line 9: neon-opus-R02.md: No such file or directory", "27.12 01:57 neon opus R02 start (próba 1, konto glowne)"].join("\n");
+  // wszystkie teksty i wartości, które widok rysuje, po kolei
+  const plasko = (x) => (Array.isArray(x) ? x.flatMap(plasko) : x && x.sz ? [x.sz, ...x.v.flatMap(plasko)] : x == null || x === false ? [] : [x]);
+  const widokPom = (d, p = { nazwa: "Neon", rodzaj: "agent" }, zywe = true) => plasko(P.PodgladPomocnika({ d: { rodzaj: "log", tekst: "", zlecenie: "", polecenie: "", od: 0, odpowiedz: null, ...d }, p, zywe, watek: "w" }));
+
+  test("pomocnik: log kolejki to kroki z godziną, błąd powłoki jest osobno, a ogon odpowiedzi i dopisek automatu znikają", () => {
+    T.wymus = P.T.wymus = "pl";
+    const teraz = ts("2026-12-27T02:10:00"), k = P.krokiLogu(LOG_KOLEJKI, 0, teraz);
+    eq(k.map((x) => [Czas.godzina(x.ts), x.verb, !!x.blad]), [
+      ["01:51", "kolejka-neon.sh, linia 9: neon-opus-R01.md: No such file or directory", true],
+      ["01:51", "neon opus R01 start (próba 1, konto glowne)", false], ["01:51", "Pomocnik „Neon, kawałek R01” skończył po 6 min 2 s, kod 0.", false],
+      ["01:57", "neon opus R01 koniec, kod 0, 25190 B", false], ["01:57", "kolejka-neon.sh, linia 9: neon-opus-R02.md: No such file or directory", true],
+      ["01:57", "neon opus R02 start (próba 1, konto glowne)", false]]);
+    assert.strictEqual(k[2].podglad, "Odpowiedź: /home/x/neon-opus-R01.md (25190 B); błędy: /home/x/neon-opus-R01.md.err.");
+    assert.ok(!JSON.stringify(k).includes("Każdy wynik") && !JSON.stringify(k).includes("werdykt"));
+    // pomocnik czyta wspólny log dopiero od swojego startu (01:57:25)
+    eq(P.krokiLogu(LOG_KOLEJKI, ts("2026-12-27T01:57:25"), teraz).map((x) => x.verb.slice(0, 18)), ["neon opus R01 koni", "kolejka-neon.sh, l", "neon opus R02 star"]);
+    eq(P.krokiLogu("Compiling jarvo v0.1.0\nFinished", 0, teraz), []);                         // budowa nie ma kroków
+    assert.strictEqual(P.krokiLogu("27.12 02:00 x koniec, kod 7", 0, teraz)[0].blad, true);
+    assert.strictEqual(Czas.godzina(P.krokiLogu("2026-12-27T02:03:04 krok", 0, teraz)[0].ts), "02:03");
+    P.T.wymus = "en";
+    assert.ok(P.krokiLogu(LOG_KOLEJKI, 0, teraz)[0].verb.startsWith("kolejka-neon.sh, line 9: "));
+    P.T.wymus = "pl";
+  });
+  test("pomocnik: odpowiedź to Markdown, a wiersze JSONL są zwinięte; w trakcie pracy zdanie, że odpowiedzi jeszcze nie ma", () => {
+    P.T.wymus = "pl";
+    const odp = '## Podsumowanie\n**12** znalezisk\n\n## JSONL\n```jsonl\n{"id": "a"}\n{"id": "b"}\n```\nKoniec.';
+    eq(P.czesciOdpowiedzi(odp), [{ md: "## Podsumowanie\n**12** znalezisk\n\n## JSONL" }, { jsonl: '{"id": "a"}\n{"id": "b"}', n: 2 }, { md: "Koniec." }]);
+    eq(P.czesciOdpowiedzi('Ustaw {"a": 1} albo:\n{"b": 2}'), [{ md: 'Ustaw {"a": 1} albo:\n{"b": 2}' }]);
+    eq(P.czesciOdpowiedzi(""), []);
+    const z = widokPom({ tekst: LOG_KOLEJKI, zlecenie: "Sprawdź raport", odpowiedz: { nazwa: "Neon, kawałek R01", tekst: odp } });
+    for (const x of ["Zlecenie", "Sprawdź raport", "Neon, kawałek R01", "## Podsumowanie\n**12** znalezisk\n\n## JSONL", "Dane JSONL: 2 wiersze"]) assert.ok(z.includes(x), x);
+    const bez = widokPom({ zlecenie: "Sprawdź raport", odpowiedz: { nazwa: "", tekst: "" } });
+    assert.ok(bez.includes("Jeszcze bez odpowiedzi: pomocnik oddaje ją w całości na końcu.") && !bez.includes("Jeszcze nic nie napisano."));
+    // kolejka: opis i polecenie; budowa bez godzin zostaje logiem
+    const bud = widokPom({ tekst: "Compiling jarvo\nFinished", polecenie: "cargo build" }, { nazwa: "Budowa 301", rodzaj: "program" });
+    assert.ok(bud.includes("Budowa 301\n\n```\ncargo build\n```") && bud.includes("Compiling jarvo\nFinished"));
   });
 
   test("podagenci omp: na pasku tylko trwające, czynność jednym słowem, czas pracy", () => {

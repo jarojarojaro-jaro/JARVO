@@ -3906,7 +3906,9 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(
 .j-po-procesy > button:hover, .j-po-procesy > button:focus-visible { background: var(--j-tlo-hover); }
 /* otwarty wiersz: kroki i wiadomości agenta albo koniec logu, przewijane osobno i przyklejone do końca */
 .j-po-p { margin: 0; padding: 6px 14px 12px 30px; max-height: calc(var(--j-vh, 100dvh) * .38); overflow: auto; overscroll-behavior: contain; }
-.j-po-log { font: 12px/1.5 var(--j-font-mono); color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--j-tlo-pasek); padding-top: 8px; }
+.j-po-log { font: 12px/1.5 var(--j-font-mono); color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--j-tlo-pasek); margin: 0; padding: 8px 10px; }
+.j-po-p .j-kroki-b > span:not(.j-kroki-teraz) { flex: none; white-space: nowrap; }
+.j-po-odp { margin: 10px 0 2px; font: 500 11.5px/16px var(--j-font-mono); color: var(--j-tekst-2); }
 .j-po-tura { margin: 0 0 10px; }
 .j-po-tura > .j-msg-wt { display: block; margin: 8px 0 2px; font: 400 11.5px/16px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-po-p .j-msg-t { font-size: 13.5px; }
