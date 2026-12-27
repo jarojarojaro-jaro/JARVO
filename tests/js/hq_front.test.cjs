@@ -1270,6 +1270,19 @@ test("Kompresja, dopisek i czas tury: wynik nie wraca do oczekiwania, kolejka zn
   } finally { T.wymus = null; }
 });
 
+test("Os.widok: prośba o zgodę zostaje osobną wiadomością z przyciskami, gdy agent w tej samej turze pisze dalej", () => {
+  const p = (id, ts, reszta) => ({ id, ts, rodzaj: "agent", agent: "jarvo", przebieg_id: "r1", ...reszta });
+  for (const [prosba, przed, po] of [
+    ["Kupuję. [[zgoda-platnosc: 49 zł | sklep.pl]]", "Sprawdzam cenę.", "Czekam na Twoją decyzję."],
+    ["Buying. [[zgoda-platnosc: 49 USD | shop.com]]", "Checking the price.", "Waiting for your decision."],
+    ["Taki mam plan. [[czeka-na-tak]]", "Sprawdzam.", "Czekam."], ["Here is the plan. [[czeka-na-tak]]", "Checking.", "Waiting."],
+  ]) {
+    const w = Os.widok([p("m0", 1, { tekst: przed }), p("m1", 2, { tekst: prosba }),
+      p("k1", 3, { rodzaj: "kroki", kroki: [{ ts: 3, narzedzie: "bash" }] }), p("m2", 4, { tekst: po })], []);
+    eq(w.filter((x) => x.rodzaj === "agent").map((x) => [x.id, x.tekst]), [["m0", przed], ["m1", prosba], ["m2", po]]);
+  }
+});
+
 test("Os.widok: karty pod wiadomością, która je zapowiada; w trwającej turze od razu pod dymkiem", () => {
   const karta = (n, w) => ({ id: `p${n}`, rodzaj: "przekazanie", ts: n, agent: "jarvo", przebieg_id: "r1", w_toku: !!w,
     karta: { task_id: `t_${n}`, tytul: "x", agent: "jarvo-web" } });
