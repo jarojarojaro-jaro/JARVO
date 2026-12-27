@@ -413,9 +413,12 @@ fn zbierz_kwoty(
             for (k, val) in mapa {
                 let w = slowa(k);
                 let trafienie = ktores(KLUCZE_KWOTY, &w);
-                // „amount” obok ceny jednostkowej i ilości to suma wiersza
-                let suma = ktores(KLUCZE_SUMY, &w)
-                    || (ma_cene && ilosc_tu.is_some() && matches!(w.as_slice(), [s] if jest("amount kwota", s)));
+                // „amount” obok ceny jednostkowej i ilości to suma wiersza, także z walutą: `amount_cents`, `kwota_pln`
+                let sama_kwota = || {
+                    let znane = |s: &String| jest("amount kwota", s) || WALUTY.iter().any(|(x, _)| x == s);
+                    ktores("amount kwota", &w) && w.iter().all(znane)
+                };
+                let suma = ktores(KLUCZE_SUMY, &w) || (ma_cene && ilosc_tu.is_some() && sama_kwota());
                 let przed = out.len();
                 if trafienie {
                     let mut dodaj = |v, waluta| {

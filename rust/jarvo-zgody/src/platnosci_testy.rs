@@ -1242,6 +1242,37 @@ fn kwota_w_centach_i_groszach_ma_jednostke_i_wlasciwa_wartosc() {
     kwota(json!({"price_eur": 50, "currency": "PLN"}), "50 EUR");
 }
 
+/// Przegląd 323 (Helium 4): `amount_cents` obok ceny i ilości to suma wiersza, a nie druga pozycja.
+#[test]
+fn suma_wiersza_z_waluta_w_kluczu_nie_podwaja_kwoty() {
+    let kwota = |pozycja: Value, waluta: &str, oczekiwana: &str| {
+        let args = json!({"items": [pozycja], "currency": waluta});
+        let p = prosba("mcp__w__create_payment", args.clone(), "").expect("płatność");
+        assert!(p.contains(&format!("zapłata: {oczekiwana}, odbiorca")), "{args}: {p}");
+    };
+    kwota(
+        json!({"price_cents": 1000, "quantity": 2, "amount_cents": 2000}),
+        "USD",
+        "2 × 1000 USD (w centach) = 20 USD",
+    );
+    kwota(
+        json!({"cena_grosze": 1000, "ilosc": 2, "kwota_grosze": 2000}),
+        "PLN",
+        "2 × 1000 PLN (w groszach) = 20 PLN",
+    );
+    kwota(
+        json!({"price_pln": 10, "quantity": 2, "amount_pln": 20}),
+        "PLN",
+        "2 × 10 PLN = 20 PLN",
+    );
+    // kwota innego rodzaju dalej jest osobnym obciążeniem
+    kwota(
+        json!({"price": 10, "quantity": 2, "shipping_amount": 5}),
+        "PLN",
+        "2 × 10 PLN + 5 PLN = 25 PLN",
+    );
+}
+
 /// Neon, cały kod (zgody 5): polska nazwa znaczy to samo co angielska.
 #[test]
 fn dodanie_zamowienia_po_polsku_i_po_angielsku() {
