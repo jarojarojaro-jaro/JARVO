@@ -674,15 +674,16 @@ test("Jarvo: pięć zadań, dopiski, pytanie, wznowienie i powrót do wątku nie
 
 ASYNC_AKT.push(async () => {
   const ids = Array.from({ length: 81 }, (_, i) => `t_${String(i + 1).padStart(4, "0")}`);
-  let stan = { karty: {} }, ponow;
+  let stan = { karty: {} }, ponow, przerwij;
   const paczki = [];
   const ctx = vm.createContext({
     useEffect: (f) => f(), document: { visibilityState: "visible", addEventListener() {} },
     Strumien: { naZdarzenie() {} }, setTimeout: (f) => { ponow = f; }, clearTimeout() {},
     sklep: { stan: () => stan, ustaw: (f) => { stan = f(stan); } },
-    api: { karty: { stan: async (p) => {
+    api: { karty: { stan: (p) => {
       paczki.push(p.length);
-      if (p[0] === ids[40] && paczki.length === 2) throw Error("503");
+      if (p[0] === ids[40] && paczki.length === 2) return new Promise((_, odrzuc) => { przerwij = odrzuc; });
+      if (p[0] === ids[40] && paczki.length === 5) throw Error("offline");
       return { karty: Object.fromEntries(p.slice(0, 40).map((id) => [id, { etap: "gotowe", podsumowanie: id }])) };
     } } },
   });
@@ -690,7 +691,11 @@ ASYNC_AKT.push(async () => {
   useKartyWatku("w1", ids);
   await new Promise(setImmediate);
   eq(paczki, [40, 40, 1]);
-  assert.strictEqual(stan.karty[ids[80]].podsumowanie, ids[80]);
+  eq([0, 80].map((i) => stan.karty[ids[i]]?.podsumowanie), [ids[0], ids[80]]);
+  przerwij(Error("503"));
+  await new Promise(setImmediate);
+  await ponow();
+  assert.ok(!stan.karty[ids[40]], "błąd paczki nie znaczy, że karta zniknęła");
   await ponow();
   eq(ids.map((id) => stan.karty[id].podsumowanie), ids);
 });

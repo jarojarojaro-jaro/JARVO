@@ -30,22 +30,21 @@ function useKartyWatku(watek, ids) {
       const odczyt = ++numer;
       clearTimeout(czas);
       if (document.visibilityState === "visible") {
-        const wyniki = await Promise.allSettled(paczki.map((p) => api.karty.stan(p)));
-        if (zywy && odczyt === numer) sklep.ustaw((s) => {
-          let karty;
-          for (const [i, wynik] of wyniki.entries()) {
-            const odebrane = wynik.value?.karty;
-            if (!odebrane) continue; // po błędzie tej paczki zostaje ostatni stan
-            karty ??= { ...s.karty };
-            Object.assign(karty, odebrane);
-            for (const id of paczki[i]) {
+        await Promise.all(paczki.map(async (paczka) => {
+          let odebrane;
+          try { odebrane = (await api.karty.stan(paczka)).karty; }
+          catch (_) { return; } // po błędzie tej paczki zostaje ostatni stan
+          if (!zywy || odczyt !== numer || !odebrane) return;
+          sklep.ustaw((s) => {
+            const karty = { ...s.karty, ...odebrane };
+            for (const id of paczka) {
               if (odebrane[id] || KARTY_KONCOWE.has(karty[id]?.etap)) continue;
               // Brak karty w udanej paczce kończy jej odpytywanie i zdejmuje pytanie; zdarzenie osi lub powrót do okna odświeży ją ponownie.
               karty[id] = { task_id: id, etap: "porzucona", niedostepna: true, agent: karty[id]?.agent, tytul: karty[id]?.tytul };
             }
-          }
-          return karty ? { ...s, karty } : s;
-        });
+            return { ...s, karty };
+          });
+        }));
       }
       if (!zywy || odczyt !== numer) return;
       const k = sklep.stan().karty || {};
