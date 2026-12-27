@@ -23,7 +23,7 @@ use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -43,7 +43,7 @@ use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, params_from_iter};
 use serde_json::{Map, Value, json};
 use tokio::runtime::Handle;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, OwnedMutexGuard};
 
 const TRZYMANE: [&str; 2] = ["wstrzymane", "misja"];
 const BRAMA_KONCOWE: [&str; 4] = ["completed", "failed", "cancelled", "interrupted"];
@@ -845,6 +845,7 @@ struct Wewnetrzny {
     lokalne: crate::lokalne::Lokalne,
     db: Mutex<Option<Arc<Rozmowy<BazaSqlite>>>>,
     stan: Mutex<StanWewnetrzny>,
+    zamki_rozmow: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     omp: omp::OmpStan,
     budzik: Notify,
     kontrola_budzik: Notify,
@@ -872,6 +873,7 @@ impl Rejestr {
                 lokalne,
                 db: Mutex::new(None),
                 stan: Mutex::new(StanWewnetrzny::nowy()),
+                zamki_rozmow: Mutex::default(),
                 omp,
                 budzik: Notify::new(),
                 kontrola_budzik: Notify::new(),
@@ -937,6 +939,21 @@ impl Rejestr {
 
     fn stan_lock(&self) -> MutexGuard<'_, StanWewnetrzny> {
         zablokuj(&self.wewn.stan)
+    }
+
+    /// Zapisy i wysyłki jednej rozmowy idą po kolei, także wtedy, gdy któraś czeka na bramę. Kto potrzebuje też wspólnej
+    /// blokady zapisu panelu (`zapisy::Stan`), bierze ją po tym zamku i tylko na czas zapisu w bazie.
+    pub(crate) async fn zamek_rozmowy(&self, wid: &str) -> OwnedMutexGuard<()> {
+        let zamek = {
+            let mut zamki = zablokuj(&self.wewn.zamki_rozmow);
+            zamki.retain(|_, z| z.strong_count() > 0);
+            zamki.get(wid).and_then(Weak::upgrade).unwrap_or_else(|| {
+                let zamek = Arc::default();
+                zamki.insert(wid.to_owned(), Arc::downgrade(&zamek));
+                zamek
+            })
+        };
+        zamek.lock_owned().await
     }
 
     pub(crate) fn db(&self) -> Result<Arc<Rozmowy<BazaSqlite>>, BladSqlite> {
@@ -1010,7 +1027,7 @@ impl Rejestr {
             .collect()
     }
 
-    fn przebieg(&self, pid: &str) -> Option<Map<String, Value>> {
+    pub(crate) fn przebieg(&self, pid: &str) -> Option<Map<String, Value>> {
         let db = self.db().ok()?;
         db.przebieg(db.polaczenie(), pid).ok().flatten()
     }

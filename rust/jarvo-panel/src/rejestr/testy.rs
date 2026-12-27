@@ -1050,13 +1050,17 @@ impl PanelPrzyBramie {
             wpusc,
         };
         panel.wid = panel.rozmowa();
-        panel.tura = panel.przebieg(&panel.wid, "zrób plik");
-        panel.rej.w_pracy_w_tescie(&panel.tura);
-        let p = panel.rej.przebieg(&panel.tura).unwrap();
+        panel.tura = panel.tura(&panel.wid, "run_1");
         panel
-            .rej
-            .zmien(&p, mapa_z_pol(vec![("run_id", Value::String("run_1".to_owned()))]));
-        panel
+    }
+
+    pub(crate) fn tura(&self, wid: &str, run_id: &str) -> String {
+        let tura = self.przebieg(wid, "zrób plik");
+        self.rej.w_pracy_w_tescie(&tura);
+        let p = self.rej.przebieg(&tura).unwrap();
+        self.rej
+            .zmien(&p, mapa_z_pol(vec![("run_id", Value::String(run_id.to_owned()))]));
+        tura
     }
 
     pub(crate) fn rozmowa(&self) -> String {

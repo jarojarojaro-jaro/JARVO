@@ -46,7 +46,6 @@ const DOPISZ_MAKS: usize = 4_000;
 struct Stan {
     rej: crate::rejestr::Rejestr,
     tempo: Arc<Mutex<TempoStan>>,
-    dopisz_zamek: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Trasy akcji przebiegów bez prefiksu wtyczki.
@@ -54,7 +53,6 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
     let stan = Stan {
         rej,
         tempo: Arc::new(Mutex::new(TempoStan::nowy())),
-        dopisz_zamek: Arc::new(tokio::sync::Mutex::new(())),
     };
     Router::new()
         .route("/przebiegi/{pid}/stop", post(stop))
@@ -539,7 +537,12 @@ async fn dopisz(State(stan): State<Stan>, request: Request) -> Response {
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }
-    let zamek = stan.dopisz_zamek.clone().lock_owned().await;
+    let wid = stan
+        .rej
+        .przebieg(&pid)
+        .and_then(|p| p.get("watek_id").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default();
+    let zamek = stan.rej.zamek_rozmowy(&wid).await;
     // zerwane połączenie nie przerywa pracy: zapisany dopisek ma trafić do agenta i do pozostałych kart
     tokio::spawn(async move {
         let _zamek = zamek;
