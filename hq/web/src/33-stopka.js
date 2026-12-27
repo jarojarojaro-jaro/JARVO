@@ -692,32 +692,37 @@ function ModelStartu({ agent }) {
   const limity = useLimity();
   const [o, setO] = useState(null);
   const [menu, setMenu] = useState(null);              // {kotwica, co: "model"|"lokalny"}
+  const [blad, setBlad] = useState(false);
   const wybor = useSklep((s) => s.model_startu || null);
   // Pigułka potrzebuje tylko nazwy. Spóźniona odpowiedź nie może przykryć otwartego już wybieraka.
-  const klucz = `jarvo.model_domyslny.${agent || ""}`;
-  const znany = useMemo(() => Pamiec.wez(klucz, null), [klucz]);
   const kolejnosc = useRef(0);
   const wczytaj = (lista) => {
     const nr = ++kolejnosc.current;
     zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}${lista ? "" : "&tylko=model"}`).then((r) => {
       if (nr !== kolejnosc.current) return;
-      Pamiec.daj(klucz, r.opcje.model || null);
       setO(r.opcje);
+      setBlad(false);
     }, (e) => {
-      if (nr !== kolejnosc.current || !lista) return;
-      setMenu(null);
-      akcje._blad(e);
+      if (nr !== kolejnosc.current) return;
+      setBlad(true);
+      if (lista) { setMenu(null); akcje._blad(e); }
+      if (!e.status || e.status >= 500) setTimeout(() => { if (nr === kolejnosc.current) wczytaj(false); }, 5000);
     });
   };
   useEffect(() => {
     setO(null);
     setMenu(null);
+    setBlad(false);
     wczytaj(false);
     return () => { kolejnosc.current++; sklep.ustaw({ model_startu: null }); };
   }, [agent]);
-  const domyslny = o ? o.model : znany;
-  if (!domyslny && !(o && wybor && wybor.model)) return html`<span class="j-rozpych"></span>`;
-  const model = wybor ? wybor.model : domyslny;
+  // Bez wyboru wiadomość idzie na domyślnym modelu z serwera, który mógł się zmienić na innym urządzeniu: do odpowiedzi
+  // pigułka nie podaje żadnej nazwy, także tej z ostatniego wejścia.
+  const model = wybor ? wybor.model : o ? o.model : "";
+  if (o && !model) return html`<span class="j-rozpych"></span>`;
+  const napis = model ? krotkiModel(model) : blad ? L("Model niepotwierdzony", "Model not confirmed") : L("Sprawdzam model…", "Checking model…");
+  const podpowiedz = model || !blad ? `${model || napis}: ${L("kliknij, żeby zmienić model", "click to change the model")}`
+    : L("Nie udało się sprawdzić, który model odpowie. Kliknij, żeby spróbować ponownie.", "Could not check which model will reply. Click to try again.");
   const zamknij = () => setMenu(null);
   const wybierz = async (m) => {
     setMenu(null);
@@ -729,12 +734,12 @@ function ModelStartu({ agent }) {
   const wczytuje = (tytul) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span></div>
     <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
   return html`<span class="j-pig-w"><button type="button" class=${cx("j-pig", menu && "is-otw")} aria-haspopup="dialog"
-      aria-expanded=${String(!!menu)} title=${`${model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
+      aria-expanded=${String(!!menu)} title=${podpowiedz}
       onClick=${(e) => {
         if (menu) { zamknij(); return; }
         setMenu({ kotwica: e.currentTarget, co: "model" });
         wczytaj(true);
-      }}>${krotkiModel(model)}</button></span><span class="j-rozpych"></span>
+      }}>${napis}</button></span><span class="j-rozpych"></span>
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
       ${o?.modele ? html`<${ModelWybor} o=${listaStartu(o, wybor)} plany=${limity?.plany} onWybierz=${wybierz} onZamknij=${zamknij}
         onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/>` : wczytuje(L("Wybór modelu", "Model picker"))}</${Wysuwka}>`}

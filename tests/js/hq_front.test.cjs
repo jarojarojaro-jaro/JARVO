@@ -4668,13 +4668,11 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   const stopkaSrc = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
   const stany = [null, { model: "", modele: [], zaplecze: "hermes" }, null];
   let i = 0, wybrany = { model: "qwen3-4b", provider: "local-ai" };
-  const pamiec = {};
   const ctxS = vm.createContext({ SLOWNIK: { pl: {}, en: {} },
     React: {}, Zasoby: { daj() {} },
     html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
     isPL: () => true, L: (pl) => pl, T, Intl, krotkiModel: M.krotkiModel,
     useState: (v) => [stany[i++], () => {}], useRef: (v) => ({ current: v }), useEffect: () => {}, useMemo: (f) => f(),
-    Pamiec: { wez: (k, d) => pamiec[k] ?? d, daj: (k, v) => { pamiec[k] = v; } },
     useSklep: (sel) => sel({ model_startu: wybrany }),
     useTelefon: () => false, useWarstwa: () => {}, Ikona: () => null, Leniwy: () => null,
     zadanie: () => Promise.resolve({ opcje: {} }), sklep: { ustaw: () => {} },
@@ -4684,12 +4682,11 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   const ms = ctxS.MS.ModelStartu({ agent: "jarvo" });
   assert.ok(JSON.stringify(ms).includes("qwen3-4b"),
     "ModelStartu pokazuje wybrany model lokalny bez domyślnego o.model");
-  // lista modeli jeszcze nie przyszła: pigułka od razu pokazuje model z ostatniego wejścia, a bez niego nie zmyśla
-  wybrany = null; stany[1] = null;
-  for (const [znany, jest] of [["model-z-pamieci", true], [null, false]]) {
-    i = 0; pamiec["jarvo.model_domyslny.jarvo"] = znany;
-    assert.strictEqual(JSON.stringify(ctxS.MS.ModelStartu({ agent: "jarvo" })).includes("j-pig"), jest);
-  }
+  // jawny wybór idzie z wiadomością, więc jego nazwa jest pewna przed odpowiedzią serwera; profil bez modelu nie ma pigułki
+  stany[1] = null; i = 0;
+  assert.ok(JSON.stringify(ctxS.MS.ModelStartu({ agent: "jarvo" })).includes("qwen3-4b"));
+  wybrany = null; stany[1] = { model: "" }; i = 0;
+  assert.ok(!JSON.stringify(ctxS.MS.ModelStartu({ agent: "jarvo" })).includes("j-pig"));
   assert.ok(stopkaSrc.includes("tryb: modelLokalny(dost, arg) ? s.tryb : null"),
     "zmiana modelu na chmurę od razu czyści tryb w stopce");
 });
@@ -5919,30 +5916,42 @@ for (const jezyk of ["pl", "en"]) {
   })());
 
   ASYNC.push((async function modelDopieroPoOtwarciuWyboru() {
-    const stany = [null, null, null], ref = { current: 0 }, efekty = [], pytania = [], pamiec = new Map();
+    const stany = [null, null, null, false], ref = { current: 0 }, efekty = [], pytania = [], zegary = [];
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
     let i = 0;
     const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl, useRef: () => ref,
       html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useMemo: (f) => f(), useEffect: (f) => efekty.push(f),
       useState: () => { const nr = i++; return [stany[nr], (n) => { stany[nr] = n; }]; },
       cx: (...a) => a.filter(Boolean).join(" "), L: (p, e) => jezyk === "pl" ? p : e, isPL: () => jezyk === "pl",
-      Pamiec: { wez: (k) => pamiec.get(k), daj: (k, v) => pamiec.set(k, v) }, useSklep: (f) => f({}),
-      sklep: { ustaw() {} }, krotkiModel: (m) => m, zadanie: (metoda, url) => new Promise((ok) => pytania.push({ url, ok })),
+      // nazwa zapamiętana przy poprzednim wejściu, zanim domyślny model zmienił się na innym urządzeniu
+      Pamiec: { wez: () => "stary-lokalny", daj() {} }, useSklep: (f) => f({}), setTimeout: (f) => zegary.push(f),
+      sklep: { ustaw() {} }, krotkiModel: (m) => m, zadanie: (metoda, url) => new Promise((ok, nie) => pytania.push({ url, ok, nie })),
     });
     const pokaz = vm.runInContext(zrodloStartu("33-stopka.js") + "\n;ModelStartu", kon);
     const render = () => { i = 0; return pokaz({ agent: "jarvo" }); };
-    pamiec.set("jarvo.model_domyslny.jarvo", "znany");
-    const przycisk = render()[0].dzieci[0];
+    const pigulka = () => render()[0].dzieci[0], chwila = () => new Promise((ok) => setImmediate(ok));
+    const przycisk = pigulka();
+    eq(przycisk.dzieci, [jezyk === "pl" ? "Sprawdzam model…" : "Checking model…"]);
     efekty.at(-1)();
     eq(pytania.map((p) => p.url), ["/opcje?agent=jarvo&tylko=model"]);
     assert.ok(przycisk.props.title.includes(jezyk === "pl" ? "zmienić model" : "change the model"));
-    przycisk.props.onClick({ currentTarget: przycisk });
+    // jednorazowa awaria: pigułka mówi, że nie wie, i sama pyta jeszcze raz
+    pytania[0].nie({ status: 503 });
+    await chwila();
+    eq(pigulka().dzieci, [jezyk === "pl" ? "Model niepotwierdzony" : "Model not confirmed"]);
+    assert.ok(pigulka().props.title.includes(jezyk === "pl" ? "spróbować ponownie" : "try again"));
+    zegary.pop()();
+    pytania[1].ok({ opcje: { model: "chmurowy" } });
+    await chwila();
+    eq(pigulka().dzieci, ["chmurowy"]);
+    pytania.length = 0;
+    efekty.at(-1)();
+    pigulka().props.onClick({ currentTarget: przycisk });
     eq(pytania.map((p) => p.url), ["/opcje?agent=jarvo&tylko=model", "/opcje?agent=jarvo"]);
     assert.ok(JSON.stringify(render()).includes(jezyk === "pl" ? "Wczytuję" : "Loading"));
     pytania[1].ok({ opcje: { model: "nowy", modele: [{ model: "nowy", biezacy: true }] } });
     pytania[0].ok({ opcje: { model: "stary" } });
-    await new Promise((ok) => setImmediate(ok));
-    assert.strictEqual(pamiec.get("jarvo.model_domyslny.jarvo"), "nowy");
+    await chwila();
     eq(stany[1].modele, [{ model: "nowy", biezacy: true }]);
   })());
 

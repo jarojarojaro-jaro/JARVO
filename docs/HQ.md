@@ -1225,7 +1225,8 @@ innych kanałów etap 6.
   obok „Do:” pigułka modelu (`ModelStartu` w pakiecie „stopka”, ten sam `ModelWybor` i ta sama wysuwka co w stopce
   rozmowy; w rdzeniu tylko wejście `Leniwy`). Lista z `GET /opcje?agent=<koordynator>` (komendy.rs: `Wykonawca.opcje`
   bez rozmowy, jak `GET /rozmowy/{id}/opcje`, z Local AI z llama-swap), pigułka pokazuje domyślny model agenta, na
-  którym rozmowa i tak by poszła. Inny wybór czeka w sklepie (`model_startu`, znika przy wyjściu ze startu) i idzie
+  którym rozmowa i tak by poszła. Dopóki serwer go nie potwierdzi, pisze „Sprawdzam model…”, a po błędzie „Model
+  niepotwierdzony” i pyta ponownie; nazwy z poprzedniego wejścia nie podaje. Inny wybór czeka w sklepie (`model_startu`, znika przy wyjściu ze startu) i idzie
   z `POST /rozmowy` jako `model {model, provider}`; trasa (`model_startu` w trasy_rozmow.py) sprawdza go na liście
   bramy jak `/model` (spoza listy = 422 `nieznany_model`, bez wątku; brama chwilowo bez listy = wybór jak podany)
   i zapisuje jako model rozmowy koordynatora (`ustaw_model_czlonka`, ta sama semantyka co `/model` w rozmowie: wątek
