@@ -1108,3 +1108,77 @@ async fn rozlaczony_klient_nie_zostawia_dopisku_w_locie() {
     assert!(!st.w_locie.contains(&dopisek), "dopisek został w locie");
     assert!(st.steer_wyslany.contains(&dopisek), "odpowiedź bramy przepadła");
 }
+
+/// Rozmowa z turą, która czeka na decyzję właściciela o płatności; czas na nią minie po `za` sekundach.
+async fn panel_z_prosba(za: f64) -> PanelPrzyBramie {
+    let panel = PanelPrzyBramie::nowy().await;
+    let p = panel.rej.przebieg(&panel.tura).unwrap();
+    let ev = json!({"request_id": "r1", "command": "<mcp__kasa__zaplac> (plugin approval rule)",
+        "description": "jarvo-zgody (tryb auto): zapłata: 120 zł", "choices": ["once", "deny"]});
+    let p = panel.rej.prosba_o_zgode_wew(&mut panel.rej.stan_lock(), &p, &ev, "");
+    let mut z = p["zgoda"].as_object().unwrap().clone();
+    z.insert("wygasa_at".to_owned(), liczba(zegar() + za));
+    panel.rej.zmien(&p, mapa_z_pol(vec![("zgoda", Value::Object(z))]));
+    panel
+}
+
+/// Neon, cały kod 2: po zerwanym połączeniu na prośbę nie dało się już odpowiedzieć ani jej wygasić.
+#[tokio::test]
+async fn rozlaczony_klient_nie_gubi_decyzji_o_zgodzie() {
+    let mut panel = panel_z_prosba(300.0).await;
+    let (rej, tura) = (panel.rej.clone(), panel.tura.clone());
+    let klient = tokio::spawn(async move { rej.zgoda(&tura, "once", "r1").await });
+    assert!(panel.zadanie().await.0.ends_with("/run_1"));
+    klient.abort();
+    assert!(klient.await.unwrap_err().is_cancelled());
+    panel.wpusc.add_permits(2);
+    let (sciezka, cialo) = panel.zadanie().await;
+    assert!(sciezka.ends_with("/run_1/approval"), "{sciezka}");
+    assert_eq!((&cialo["choice"], &cialo["request_id"]), (&json!("once"), &json!("r1")));
+    for _ in 0..500 {
+        if panel.rej.stan_lock().odpowiedziane.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        panel.rej.stan_lock().odpowiedziane.is_empty(),
+        "decyzja została w drodze"
+    );
+    assert_eq!(panel.rej.przebieg(&panel.tura).unwrap()["stan"], "pracuje");
+}
+
+/// Neon, cały kod 2: decyzja przyjęta przez bramę tuż po czasie pokazywała „Czas minął”, choć polecenie ruszyło.
+#[tokio::test]
+async fn przyjeta_zgoda_nie_wygasa_zanim_zmieni_sie_stan() {
+    let mut panel = panel_z_prosba(0.8).await;
+    // długa treść wydłuża odczyt przebiegu po odpowiedzi bramy, więc zmiana obok zawsze zdąży w niego trafić
+    let p = panel.rej.przebieg(&panel.tura).unwrap();
+    let tresc = json!({"prosba": "x".repeat(4 << 20)});
+    panel.rej.zmien(&p, mapa_z_pol(vec![("payload", tresc)]));
+    let (rej, tura) = (panel.rej.clone(), panel.tura.clone());
+    let decyzja = tokio::spawn(async move { rej.zgoda(&tura, "once", "r1").await });
+    panel.zadanie().await;
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    // zdarzenie ze strumienia albo kontrola: bierze zamek, gdy tylko decyzja przestaje być w drodze
+    let (rej, tura) = (panel.rej.clone(), panel.tura.clone());
+    let obok = std::thread::spawn(move || {
+        loop {
+            let mut st = rej.stan_lock();
+            if !st.odpowiedziane.contains("r1") {
+                let p = rej.przebieg(&tura).unwrap();
+                rej.do_pracy_wew(&mut st, &p);
+                return;
+            }
+        }
+    });
+    panel.wpusc.add_permits(2);
+    assert_eq!(decyzja.await.unwrap().unwrap()["stan"], "pracuje");
+    obok.join().unwrap();
+    let p = panel.rej.przebieg(&panel.tura).unwrap();
+    assert_eq!((&p["stan"], &p["zgoda"]), (&json!("pracuje"), &Value::Null));
+    assert!(
+        panel.rej.stan_lock().wygasle.is_empty(),
+        "przyjęta zgoda pokazana jako wygasła"
+    );
+}

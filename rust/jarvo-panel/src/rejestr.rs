@@ -4995,7 +4995,29 @@ impl Rejestr {
         Ok(self.przebieg(pid).unwrap_or(p))
     }
 
+    /// Osobne zadanie z tego samego powodu co w `dopisz_z_kolejki`: porzucona odpowiedź zostawiałaby prośbę
+    /// w `odpowiedziane`, a wtedy nikt nie może już na nią odpowiedzieć ani jej wygasić.
     pub(crate) async fn zgoda(
+        &self,
+        pid: &str,
+        wybor: &str,
+        request_id: &str,
+    ) -> Result<Map<String, Value>, BladRejestru> {
+        let rej = self.clone();
+        let (pid, wybor, request_id) = (pid.to_owned(), wybor.to_owned(), request_id.to_owned());
+        tokio::spawn(async move { rej.przekaz_zgode(&pid, &wybor, &request_id).await })
+            .await
+            .unwrap_or_else(|_| {
+                Err(BladRejestru::nowy(
+                    500,
+                    "wewnetrzny",
+                    "Błąd przekazania decyzji.",
+                    "Decision delivery error.",
+                ))
+            })
+    }
+
+    async fn przekaz_zgode(
         &self,
         pid: &str,
         wybor: &str,
@@ -5063,10 +5085,10 @@ impl Rejestr {
         let profil = self.profil_bramy(&p);
         let run_id = jako_tekst(p.get("run_id"));
         let wynik = self.wewn.brama.zgoda(&profil, &run_id, wybor, request_id).await;
-        {
-            let mut st = self.stan_lock();
-            st.odpowiedziane.remove(request_id);
-        }
+        // Jeden zamek aż do zmiany stanu: prośba bez śladu w `odpowiedziane`, a jeszcze w `czeka_na_zgode`, po czasie
+        // zostałaby wygaszona mimo przyjętej decyzji.
+        let mut st = self.stan_lock();
+        st.odpowiedziane.remove(request_id);
         if let Err(e) = wynik {
             if e.status == Some(409) || matches!(e.typ.as_deref(), Some("approval_not_pending" | "approval_not_active"))
             {
@@ -5079,7 +5101,6 @@ impl Rejestr {
                         .as_deref()
                         == Some(request_id);
                     if ten_sam {
-                        let mut st = self.stan_lock();
                         self.wygas_wew(&mut st, &q);
                     }
                 }
@@ -5103,10 +5124,12 @@ impl Rejestr {
             .as_deref()
             == Some(request_id);
         let p = if jako_tekst(p.get("stan")) == "czeka_na_zgode" && ten_sam {
-            self.przejdz(&p, "pracuje", None, false, mapa_z_pol(vec![("zgoda", Value::Null)]))
+            let pola = mapa_z_pol(vec![("zgoda", Value::Null)]);
+            self.przejdz_wew(&mut st, &p, "pracuje", None, false, pola)
         } else {
             p
         };
+        drop(st);
         self.loguj(&format!("jarvo-hq: przebieg {pid}: zgoda {wybor}"));
         Ok(p)
     }
