@@ -139,6 +139,17 @@ fn prosba_nie_zaniza_kwoty_ani_nie_zmienia_odbiorcy() {
     assert!(p.contains("9999"), "{p}");
 }
 
+#[test]
+fn niejednoznaczna_suma_nie_ukrywa_pozycji_w_tej_samej_walucie() {
+    for args in [
+        json!({"total": "1,500", "currency": "PLN", "items": [{"price": 10}]}),
+        json!({"suma": "1,500", "waluta": "PLN", "pozycje": [{"cena": 10}]}),
+    ] {
+        let p = prosba("mcp__w__pay", args, "").unwrap();
+        assert!(p.contains("1,500 PLN (10 PLN)"), "{p}");
+    }
+}
+
 /// Przegląd 320, Helium 1: mniejsza liczba w mocniejszej walucie i pozycje droższe niż podana suma.
 #[test]
 fn inna_waluta_i_pozycje_ponad_suma_stoja_w_prosbie() {

@@ -1029,6 +1029,12 @@ test("Os.ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania", () => {
   eq(Os.doZatrzymania([{ id: 1, stan: "pracuje" }, { id: 2, stan: "gotowe" }, { id: 3, stan: "czeka_na_zgode" }, { id: 4, stan: "kolejka" }]).map((x) => x.id), [1, 3]);
 });
 
+test("Os.opisPlatnosci: niejednoznaczna suma nie ukrywa osobnej pozycji", () => {
+  const zgoda = { opis: "jarvo-zgody (tryb auto): zapłata: 1,500 PLN (10 PLN), odbiorca: Sklep (narzędzie pay)" };
+  eq(Os.opisPlatnosci(zgoda, (k) => SLOWNIK.pl[k]), "zapłata: 1,500 PLN (10 PLN), odbiorca: Sklep (narzędzie pay)");
+  eq(Os.opisPlatnosci(zgoda, (k) => SLOWNIK.en[k]), "payment: 1,500 PLN (10 PLN), recipient: Sklep (tool pay)");
+});
+
 // ------------------------------------------------------------------------------------------------ kompozytor
 const AGENCI = [{ name: "jarvo", handle: "jarvo", nazwa: "Jarvo" }, { name: "jarvo-web", handle: "web", nazwa: "Web" },
   { name: "jarvo-lowca", handle: "lowca", nazwa: "Łowca", aliasy: ["lowca", "łowca"] }, { name: "jarvo-studio", handle: "studio", nazwa: "Studio" },

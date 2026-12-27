@@ -460,7 +460,12 @@ impl Pozycje<'_> {
             }
             opis.push_str(tekst);
         }
-        if !glowna.pozycja && waluta == glowna.waluta && !wiele && suma <= glowna.wartosc + 0.005 {
+        if !glowna.pozycja
+            && glowna.wartosc.is_finite()
+            && waluta == glowna.waluta
+            && !wiele
+            && suma <= glowna.wartosc + 0.005
+        {
             return None;
         }
         if suma.is_finite() && (wiele || self.ceny.len() > 1) {
