@@ -1076,6 +1076,41 @@ impl Rejestr {
         if out.is_empty() { None } else { Some(out) }
     }
 
+    /// Model pracy agenta Hermesa dla osi floty. Przebieg wysłany do agenta idzie na modelu zapisanym przy wysyłce;
+    /// przed wysłaniem liczy się wybór w rozmowie, ten sam co w liczniku pod nią. `None`: model z ustawień agenta.
+    pub(crate) fn model_pracy(&self, pid: &str, wid: &str, agent: &str) -> Option<String> {
+        let mut p = self.przebieg(pid)?;
+        // dopisek nie ma własnego modelu: idzie w turze, do której doszedł
+        for _ in 0..5 {
+            let cel = jako_tekst(p.get("dopisany_do"));
+            if cel.is_empty() {
+                break;
+            }
+            p = self.przebieg(&cel)?;
+        }
+        let model = self.model_przebiegu(&p);
+        if !model.is_empty() {
+            return Some(model);
+        }
+        if matches!(jako_tekst(p.get("stan")).as_str(), "kolejka" | "wysylanie") {
+            return self.model_wybrany(wid, agent);
+        }
+        None
+    }
+
+    /// Model następnej tury agenta w jego stałej rozmowie. `None`: model z ustawień agenta.
+    pub(crate) fn model_rozmowcy(&self, agent: &str) -> Option<String> {
+        let db = self.db().ok()?;
+        let r = db.rozmowca(db.polaczenie(), &format!("f:{agent}")).ok()??;
+        self.model_wybrany(&jako_tekst(r.get("watek_id")), agent)
+    }
+
+    fn model_wybrany(&self, wid: &str, agent: &str) -> Option<String> {
+        let db = self.db().ok()?;
+        let m = db.model_czlonka(db.polaczenie(), wid, agent).ok()??;
+        Some(jako_tekst(m.get("model")))
+    }
+
     fn obraz_wprost(&self) -> bool {
         if std::env::var("JARVO_HQ_OBRAZY_WPROST").ok().as_deref() == Some("0") {
             return false;

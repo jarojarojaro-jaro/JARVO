@@ -28,7 +28,7 @@ use rusqlite::types::{Type, Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::{Map, Number, Value};
 
-use crate::flota_teraz::{Listy, Otwarty, Teraz};
+use crate::flota_teraz::{Listy, Otwarty, Teraz, ZPanelu};
 use crate::przypomnienia;
 use crate::redakcja::utajnij_krok;
 
@@ -2637,9 +2637,35 @@ impl Zbieracz {
                     wpis,
                     wlasciciela,
                     opis,
+                    model: None,
                 })
             })
             .collect()
+    }
+
+    /// Model, na którym idzie ta praca agenta Hermesa. `None`: model z ustawień agenta.
+    fn model_pracy(&mut self, wpis: &Map<String, Value>, rej: &crate::rejestr::Rejestr) -> Option<String> {
+        let t = |k: &str| tekst_lub_pusty(wpis.get(k));
+        let id = t("id");
+        let (_, nr) = id.split_once(':')?;
+        match t("rodzaj").as_str() {
+            "panel" => rej.model_pracy(nr, &t("watek_id"), &t("agent")),
+            "karta" => {
+                let baza = self.kanban_db.clone();
+                let conn = self.zrodlo_db(&baza).1?;
+                let sql = "SELECT model_override FROM tasks WHERE id = ?";
+                let wiersze = zapytanie_arc(&conn, sql, &[SqlValue::Text(nr.to_owned())]).ok()?;
+                opcjonalny_tekst(wiersze.first()?.get("model_override"))
+            }
+            "rutyna" => {
+                let klucz = t("klucz");
+                let (profil, zadanie) = klucz.strip_prefix("rutyna:")?.split_once('/')?;
+                let mut zadania = przypomnienia::zadania(&self.dane.join("profiles").join(profil));
+                Some(zadania.remove(zadanie)?.model)
+            }
+            _ => None,
+        }
+        .filter(|m| !m.is_empty())
     }
 
     /// Ile zwykle trwa praca o tym tytule: środkowy z ostatnich udanych biegów (co najmniej dwóch).
@@ -2894,10 +2920,15 @@ fn runda_z_obrazem(
     let obraz = teraz.zmierz(&konf, &wpisy, &mut listy);
     z.prace = Some(listy.clone());
     let zmiany = z.runda();
-    let otwarte = z.otwarte()?;
-    teraz.zapisz(&konf, &wpisy, &listy, &otwarte, obraz.as_ref(), &mut |t| {
-        z.zwykle_trwa(t)
-    });
+    let mut otwarte = z.otwarte()?;
+    for o in &mut otwarte {
+        o.model = z.model_pracy(&o.wpis, rej);
+    }
+    let mut z_panelu = ZPanelu {
+        zwykle_trwa: &mut |t| z.zwykle_trwa(t),
+        model_rozmowcy: &|a| rej.model_rozmowcy(a),
+    };
+    teraz.zapisz(&konf, &wpisy, &listy, &otwarte, obraz.as_ref(), &mut z_panelu);
     zmiany
 }
 
@@ -2978,6 +3009,83 @@ mod testy {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    /// 27.12: rozmowa Jarva szła na Astrze, pasek pod nią mówił „Astra”, a Oś „DS Flash” z ustawień profilu.
+    #[tokio::test]
+    async fn model_na_osi_jest_ten_sam_co_pod_rozmowa() {
+        use crate::rejestr::z_k;
+        use serde_json::json;
+        let kat = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
+        let home = kat.path().to_path_buf();
+        let p = |s: &str| home.join(s);
+        for k in ["profiles/jarvo", "jarvo/konfig", "jarvo/state", "op/skrzynka", "op/sesje"] {
+            fs::create_dir_all(p(k)).unwrap();
+        }
+        let profil = "model:\n  provider: deepseek\n  default: deepseek/deepseek-v4.1-flash\n";
+        fs::write(p("profiles/jarvo/config.yaml"), profil).unwrap();
+        let op = json!({"op": {"nazwa": "Operator", "skrzynka": p("op/skrzynka"),
+            "panel": {"zaplecze": "omp", "sesje": p("op/sesje"), "sesja": "01a13b13-14db"}}});
+        fs::write(p("jarvo/konfig/sesje.json"), op.to_string()).unwrap();
+        let odpowiedz = json!({"type": "message", "timestamp": "2026-12-27T01:00:00Z", "message": {"role": "assistant",
+            "provider": "anthropic", "model": "claude-fable-5-2", "usage": {"input": 5, "output": 1, "cost": {"total": 0.1}}}});
+        fs::write(p("op/sesje/1_01a13b13-14db.jsonl"), format!("{odpowiedz}\n")).unwrap();
+        let hub = crate::strumien::Hub::default();
+        let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+        let brama = crate::brama::Brama::z_profilami(home.clone());
+        let rej = crate::rejestr::Rejestr::nowy(home.clone(), hub, brama, lokalne.clone());
+        rej.omp_synchronizuj();
+        let db = rej.db().unwrap();
+        let tekst = |m: &Map<String, Value>, k: &str| tekst_lub_pusty(m.get(k));
+        let w = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+        let jarvo = tekst(&w, "id");
+        let operator = tekst(&db.rozmowca(db.polaczenie(), "s:op").unwrap().unwrap(), "watek_id");
+        let zmien = |id: &str, pola: Value| {
+            z_k(|k| db.zmien_przebieg(k, id, pola.as_object().unwrap().clone())).unwrap();
+        };
+        let tura = |wid: &str, agent: &str, stan: &str| {
+            let zaplecze = if agent == "jarvo" { "hermes" } else { "omp" };
+            let pola = json!({"watek_id": wid, "agent": agent, "rola": "rozmowa", "zrodlo": "wlasciciel", "lancuch_id": "a",
+                "lancuch_zrodlo": "wpis", "zaplecze": zaplecze, "payload": {"prosba": "zrób", "obrazy": []}});
+            let r = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+            zmien(&tekst(&r, "id"), json!({"stan": stan}));
+            tekst(&r, "id")
+        };
+        let wybierz = |model: &str| {
+            let m = json!({"model": model, "provider": "openai-codex"});
+            z_k(|k| db.ustaw_model_czlonka(k, &jarvo, "jarvo", m.as_object())).unwrap();
+        };
+        let (mut z, mut teraz) = (Zbieracz::nowy(home.clone()), Teraz::nowy(&home));
+        let mut na_osi = |agent: &str| {
+            runda_z_obrazem(&mut z, &mut teraz, &rej).unwrap();
+            let d = czytaj_json(&p("jarvo/state/flota-teraz.json")).unwrap();
+            let prace = d["prace"].as_array().unwrap();
+            let praca = prace.iter().find(|p| p["agent"] == agent && p["stan"] == "pracuje");
+            praca.unwrap_or_else(|| panic!("{agent}: {prace:?}"))["model"].clone()
+        };
+        let pod_rozmowa = |wid: String| {
+            let (rej, lokalne) = (rej.clone(), lokalne.clone());
+            async move { crate::komendy::model_pod_rozmowa(&rej, lokalne, &wid).await }
+        };
+
+        // wiadomość przed wysłaniem: liczy się wybór w rozmowie
+        wybierz("gpt-6.3-astra");
+        let id = tura(&jarvo, "jarvo", "wysylanie");
+        assert_eq!(pod_rozmowa(jarvo.clone()).await, "gpt-6.3-astra");
+        assert_eq!(na_osi("jarvo"), "gpt-6.3-astra");
+        // tura w toku idzie na modelu, z którym ją wysłano, także po zmianie wyboru w jej trakcie
+        let wyslana = json!({"prosba": "zrób", "obrazy": [], "model": {"model": "gpt-6.3-astra", "provider": "openai-codex"}});
+        zmien(&id, json!({"stan": "pracuje", "payload": wyslana}));
+        wybierz("gpt-6.2-astra");
+        assert_eq!(pod_rozmowa(jarvo.clone()).await, "gpt-6.2-astra");
+        assert_eq!(na_osi("jarvo"), "gpt-6.3-astra");
+        // sesja omp bez wyboru w panelu: model z jej ostatniej odpowiedzi, potem wybrany
+        tura(&operator, "s:op", "pracuje");
+        assert_eq!(pod_rozmowa(operator.clone()).await, "anthropic/claude-fable-5-2");
+        assert_eq!(na_osi("op"), "anthropic/claude-fable-5-2");
+        fs::write(p("op/skrzynka/model.json"), r#"{"model": "openai-codex/gpt-6.3-astra"}"#).unwrap();
+        assert_eq!(pod_rozmowa(operator.clone()).await, "openai-codex/gpt-6.3-astra");
+        assert_eq!(na_osi("op"), "openai-codex/gpt-6.3-astra");
     }
 
     #[test]

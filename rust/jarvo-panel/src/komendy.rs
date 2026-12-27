@@ -2938,13 +2938,12 @@ async fn licznik_omp(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
     }
     if let Some(w) = wpis.as_ref() {
         let w_own = w.clone();
-        let wybor = tokio::task::spawn_blocking(move || hq_omp_sesje::model_skrzynki(&w_own))
+        let z_licznika = d.clone();
+        let model = tokio::task::spawn_blocking(move || hq_omp_sesje::model_rozmowy(&w_own, || z_licznika))
             .await
-            .ok()
-            .and_then(Result::ok)
             .unwrap_or_default();
-        if !wybor.is_empty() && vstr(out.get("model")) != wybor {
-            out.insert("model".to_owned(), Value::String(wybor));
+        if !model.is_empty() && vstr(out.get("model")) != model {
+            out.insert("model".to_owned(), Value::String(model));
             out.insert("okno".to_owned(), Value::from(0));
         }
     }
@@ -5830,6 +5829,16 @@ async fn lista_komend(State(stan): State<Stan>, request: Request) -> Response {
         Value::Array(lista.into_iter().map(Value::Object).collect()),
     );
     crate::odpowiedz_json(200, &Value::Object(out))
+}
+
+/// Nazwa modelu z paska pod rozmową, taka jak w `GET /rozmowy/{id}/licznik`.
+#[cfg(test)]
+pub(crate) async fn model_pod_rozmowa(rej: &crate::rejestr::Rejestr, lokalne: crate::lokalne::Lokalne, wid: &str) -> String {
+    let stan = Stan::nowy(rej.clone(), lokalne);
+    let Ok((k, _)) = kontekst(&stan, Some(wid), None, String::new()).await else {
+        panic!("rozmowa {wid} bez kontekstu");
+    };
+    vstr(licznik(&stan, &k).await.get("model"))
 }
 
 async fn licznik_route(State(stan): State<Stan>, request: Request) -> Response {

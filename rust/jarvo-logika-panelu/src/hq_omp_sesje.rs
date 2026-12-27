@@ -1745,6 +1745,15 @@ pub fn model_skrzynki(w: &Wpis) -> Result<String, Blad> {
     })
 }
 
+/// Model rozmowy z sesją: wybór z panelu, a bez niego model z licznika sesji. To samo widać pod rozmową i na osi floty.
+pub fn model_rozmowy(w: &Wpis, licznik: impl FnOnce() -> Value) -> String {
+    let wybor = model_skrzynki(w).unwrap_or_default();
+    if !wybor.is_empty() {
+        return wybor;
+    }
+    licznik()["model"].as_str().unwrap_or_default().to_owned()
+}
+
 /// Odczyt i zapis `model.json` idą razem: wybór modelu i poziomu myślenia naraz nie gubią się nawzajem. Pisze go
 /// tylko panel, więc wystarcza blokada w procesie.
 static ZMIANA_WYBORU: Mutex<()> = Mutex::new(());

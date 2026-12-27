@@ -24,6 +24,8 @@ pub(crate) struct Zadanie {
     pub(crate) prompt: String,
     /// Sesja rozmowy w panelu, w której powstała rutyna (`origin` platformy `api_server`).
     pub(crate) sesja: Option<String>,
+    /// Model tej rutyny; pusty: model z ustawień agenta.
+    pub(crate) model: String,
     pub(crate) jednorazowe: bool,
     wlaczone: bool,
     termin: Option<f64>,
@@ -68,6 +70,7 @@ pub(crate) fn zadania(profil: &Path) -> HashMap<String, Zadanie> {
                 prompt: tekst(j, "prompt"),
                 sesja: Some(tekst(zrodlo, "chat_id"))
                     .filter(|s| !s.is_empty() && tekst(zrodlo, "platform") == "api_server"),
+                model: tekst(j, "model"),
                 jednorazowe: tekst(harmonogram, "kind") == "once",
                 wlaczone: j.get("enabled").and_then(Value::as_bool).unwrap_or(true),
                 termin: harmonogram.get("run_at").and_then(Value::as_str).and_then(czas),
