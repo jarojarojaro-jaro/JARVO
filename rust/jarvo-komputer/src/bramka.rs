@@ -3,6 +3,9 @@
 //! Przekład 1:1 z `rust/jarvo-rdzen/src/komputer_jarvo_cua.rs` (gałąź `rust-ob-reszta-komputer_jarvo_cua`),
 //! bez adapterów Pythona: kanał z `jarvo_logika_komputera::komputer_kanal`, proces z `jarvo_fundament::proces`.
 
+#[cfg(test)]
+mod testy_natywne;
+
 pub(crate) use crate::wtyczka::stale::{GRUPA_ENV, KARTA_EKRANU_ENV, ROZMOWA_ENV};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};

@@ -1,5 +1,8 @@
 //! Główne wejście narzędzia `komputer`: akcje stanu, dziennika, oddania ekranu, stron i ścieżek oraz hak 3DS.
 
+#[cfg(test)]
+mod testy_natywne;
+
 use std::sync::LazyLock;
 use std::time::Instant;
 

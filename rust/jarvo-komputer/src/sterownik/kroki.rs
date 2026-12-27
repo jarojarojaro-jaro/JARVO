@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(test)]
+mod testy_natywne;
+
 use super::czekanie::warunek;
 use super::dowod::{dowod_strony, opis_elementu_celu, z_werdyktem};
 use super::paragon::{KluczParagonu, klucz, ma_stan_elementu, stan_klucze};

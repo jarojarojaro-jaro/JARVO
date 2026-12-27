@@ -77,6 +77,8 @@ mod pomoc_testow;
 mod powtorki;
 mod sesja;
 mod sterownik;
+#[cfg(test)]
+mod testy_natywne;
 #[allow(clippy::module_inception)] // moduł odwzorowuje komputer/wejscie.py
 mod wejscie;
 
