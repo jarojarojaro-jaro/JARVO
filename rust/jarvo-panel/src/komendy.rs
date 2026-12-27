@@ -30,6 +30,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps as json_dumps, prawdziwa, tekst_pythona, zaokraglij};
+use jarvo_fundament::proba;
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
@@ -92,7 +93,6 @@ static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .expect("wzór komendy")
 });
-static WATEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\Aw_[0-9a-f]{21}\z").expect("wzór wątku"));
 static KLUCZ_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,64}\z").expect("wzór klucza"));
 static SCIEZKA_LOKALNA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:[A-Za-z]:[\\/]|[~.]?[\\/]|\\\\)|\\").expect("wzór ścieżki lokalnej"));
@@ -2632,7 +2632,7 @@ async fn kontekst(
         let nazwy = agenci.nazwy_wyswietlane(tryb).unwrap_or_default();
         let mut watek: Option<Map<String, Value>> = None;
         if let Some(wid) = wid_s.as_deref() {
-            if !WATEK_RE.is_match(wid) {
+            if !proba::id_watku(wid) {
                 return Err(BladAkcji::Http(crate::blad(
                     404,
                     "brak",
@@ -5937,7 +5937,7 @@ async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
     };
     let watek_val = body.watek.as_deref().filter(|w| !w.is_empty());
     if let Some(w) = watek_val
-        && WATEK_RE.is_match(w)
+        && proba::id_watku(w)
     {
         match powtorka(&stan, w, &body.klucz).await {
             Ok(None) => {}
@@ -6134,6 +6134,29 @@ mod testy {
             .expect("komenda czeka bez końca")
             .unwrap();
         String::from_utf8(axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn licznik_rozmowy_probnej_pokazuje_wybrany_model() {
+        let p = Proba::nowa();
+        let flota = fleet_file(p.kat.path());
+        std::fs::create_dir_all(flota.parent().unwrap()).unwrap();
+        std::fs::write(flota, r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
+        let db = p.stan.rej.db().unwrap();
+        let w =
+            crate::rejestr::z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, true)).unwrap();
+        let wid = vstr(w.get("id"));
+        let model = json!({"model": "gpt-6.3-astra", "provider": "openai-codex"});
+        crate::rejestr::z_k(|k| db.ustaw_model_czlonka(k, &wid, "jarvo", model.as_object())).unwrap();
+        let zadanie = Request::builder()
+            .uri(format!("/rozmowy/{wid}/licznik"))
+            .body(Body::empty())
+            .unwrap();
+        let odp = licznik_route(State(p.stan), zadanie).await;
+        assert_eq!(odp.status(), StatusCode::OK);
+        let dane = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+        let d: Value = serde_json::from_slice(&dane).unwrap();
+        assert_eq!(d["licznik"]["model"], model["model"]);
     }
 
     #[tokio::test]
