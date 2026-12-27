@@ -2,6 +2,8 @@
 // Bez bibliotek: dwie warstwy (<video> albo <img>) na zmianę, płynne cięcia i przejścia między klipami (49-przejscia.js),
 // napisy rysowane na kanwie tą samą funkcją w podglądzie i przy eksporcie (PNG na napis), więc plik wygląda jak podgląd.
 
+// Otwarte okna jedno na drugim (edytor → ujęcie): Escape zamyka tylko to na wierzchu.
+const MODAL_STACK = [];
 const ED_AGENT = "jarvo-wideo";
 const ED_SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 const ED_FORMATS = [
