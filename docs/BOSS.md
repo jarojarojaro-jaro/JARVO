@@ -215,8 +215,9 @@ Przejęte z kontraktu firstmate i dostosowane do nas:
   po 2 min jedno powiadomienie, po wyjściu z terminala skrzynka rusza sama. Panel pisze do `nowe/` (`zrodlo: "panel"`,
   `klucz`), czyta `stan.json`, `tura/<tura>.jsonl` (tekst, nazwa i intencja narzędzia; nigdy wyniki ani argumenty)
   i plik sesji. Dopisek z panelu w trakcie tury trafia do niej jako `steer`
-  (niedostarczony wraca jako następna tura); `/compact` z panelu idzie przez `komendy/` (w trakcie tury czeka na jej
-  koniec); zużycie (model, kontekst i % okna, tokeny, cache, koszt) skrzynka zapisuje na bieżąco w `licznik.json`.
+  (niedostarczony wraca jako następna tura). `/compact` czeka na koniec tury, chyba że sesja w tym czasie sama
+  skompresuje kontekst. Panel pokazuje wtedy wynik od razu, a skrzynka nie powtarza kompresji po turze.
+  Zużycie (model, kontekst i % okna, tokeny, cache, koszt) skrzynka zapisuje na bieżąco w `licznik.json`.
   **Sesja gotowa przed „Wyślij”** (24.12: Kernel ruszał 56 s po wiadomości): panel, w którym właściciel otworzył rozmowę
   albo zaczął pisać, zapisuje w skrzynce `przygotuj` (`POST /rozmowcy/s:<klucz>/gotowosc`), a skrzynka uruchamia proces
   omp bez wiadomości, jeśli pamięci jest dość. Po `zamykaj_bezczynna_min` (domyślnie 5 min) bez pracy proces zostaje w

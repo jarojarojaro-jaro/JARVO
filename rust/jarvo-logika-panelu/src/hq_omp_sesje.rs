@@ -29,6 +29,7 @@ pub(crate) const DZIERZAWA_S: f64 = 2.0;
 pub(crate) const DZIERZAWA_WOLNA_S: f64 = 60.0;
 pub const W_TLE_S: f64 = 60.0;
 pub(crate) const START_S: f64 = 30.0;
+const KOMENDA_MAKS_S: f64 = 900.0;
 pub(crate) const PLIK_LICZNIKA: &str = "licznik.json";
 pub(crate) const PLIK_ZATRZYMAJ: &str = "zatrzymaj";
 pub(crate) const PLIK_PRZYGOTUJ: &str = "przygotuj";
@@ -2243,6 +2244,10 @@ fn dolicz(s: &mut StanSesji, linia: &[u8]) {
 
 /// Model ostatniej odpowiedzi i zużycie sesji z pliku *.jsonl (przyrostowo).
 pub fn podsumowanie_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Value, Blad> {
+    podsumowanie_od(w, z, None)
+}
+
+fn podsumowanie_od(w: &Wpis, z: &dyn Wywolania, od: Option<f64>) -> Result<Value, Blad> {
     let plik = z.plik_sesji(w)?;
     let Some(plik) = plik else {
         let mut v = podsumowanie_puste();
@@ -2301,6 +2306,22 @@ pub fn podsumowanie_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Value, Blad> {
     let dzis = Local::now().format("%Y-%m-%d").to_string();
     let koszt_dzis = s.dni.get(&dzis).copied().unwrap_or(0.0);
     let mut wynik = s.wynik.do_value();
+    // Po restarcie na gałęzi może już być kilka kompresji. Komendę spełniła pierwsza po jej złożeniu.
+    if let Some(od) = od
+        && wynik["kompresja"]["czas"].as_f64().is_some_and(|t| t > od)
+    {
+        let mut i = s.lisc;
+        for _ in 0..s.wezly.len() {
+            let Some(id) = i else { break };
+            if let Some(k) = s.kompresje.get(&id) {
+                if k["czas"].as_f64().is_none_or(|t| t <= od) {
+                    break;
+                }
+                wynik["kompresja"] = k.clone();
+            }
+            i = s.wezly.get(&id).and_then(|w| w.rodzic);
+        }
+    }
     mapa.insert(klucz, s);
     if let Value::Object(ref mut m) = wynik {
         m.insert("koszt_dzis".to_owned(), Value::from(koszt_dzis));
@@ -3327,10 +3348,7 @@ pub fn komenda(
     dane.insert("argumenty".to_owned(), Value::String(arg_trim));
     dane.insert("klucz".to_owned(), Value::String(klucz.to_owned()));
     dane.insert("stan".to_owned(), Value::String("kolejka".to_owned()));
-    dane.insert(
-        "czas".to_owned(),
-        Value::String(czas_lokalny_format("%Y-%m-%d %H:%M:%S")),
-    );
+    dane.insert("czas".to_owned(), Value::String(Local::now().to_rfc3339()));
     z.zapisz_atomowo(&plik, &Value::Object(dane))?;
     z.obudz(w)?;
     let mut m = Map::new();
@@ -3348,7 +3366,37 @@ pub fn komendy_czekajace(w: &Wpis) -> Result<Vec<PathBuf>, Blad> {
     if !is_dir(&komendy) {
         return Ok(Vec::new());
     }
-    pliki_json(&komendy)
+    // Panel mógł nie działać w chwili kompresji. Przed wysłaniem RPC też rozlicz jej zapis.
+    let mut czekaja = Vec::new();
+    for p in pliki_json(&komendy)? {
+        if let Some(klucz) = p.file_stem().and_then(OsStr::to_str).filter(|k| pelny_klucz(k))
+            && matches!(wynik_komendy(w, klucz)?["stan"].as_str(), Some("gotowe" | "blad"))
+        {
+            unlink_brak(&p)?;
+            continue;
+        }
+        czekaja.push(p);
+    }
+    Ok(czekaja)
+}
+
+/// Wynik z aktywnej gałęzi, także po utracie obu plików komendy. Nie używaj bieżącego
+/// kontekstu jako `po`: następny krok może już zużyć kolejne tokeny.
+pub fn wynik_kompresji_od(w: &Wpis, od: f64) -> Result<Option<Value>, Blad> {
+    let mut sesja = podsumowanie_od(w, &BrakZaleznosci, Some(od))?;
+    let mut k = sesja["kompresja"].take();
+    if k["czas"].as_f64().is_none_or(|t| t <= od) {
+        return Ok(None);
+    }
+    let zapis = wczytaj_json(&skrzynka_path(w)?.join(PLIK_LICZNIKA))?;
+    if let Some(okno) = zapis.as_ref().and_then(|v| v["okno"].as_f64()).filter(|n| *n > 0.0)
+        && let Some(po) = k["po"].as_f64().filter(|n| *n > 0.0)
+    {
+        k["procent"] = Value::from(round_ties_dec(100.0 * po / okno, 1));
+    }
+    Ok(Some(
+        serde_json::json!({"stan": "gotowe", "wynik": "", "blad": null, "kompresja": k}),
+    ))
 }
 
 /// Wynik komendy: {stan, wynik, blad} i opcjonalnie kompresja.
@@ -3364,57 +3412,71 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
         return Ok(Value::Object(wynik));
     }
     let komendy = katalog_skrzynki(w, "komendy")?;
-    let sciezki = [
-        (komendy.join("zrobione").join(format!("{klucz}.json")), true),
-        (komendy.join(format!("{klucz}.json")), false),
-    ];
-    for (p, gotowa) in sciezki {
-        let dane = match fs::read(&p) {
-            Ok(dane) => dane,
-            Err(_) => continue,
-        };
-        let d = match std::str::from_utf8(&dane) {
-            Ok(tekst) => match jarvo_fundament::json::loads(tekst) {
-                Ok(Value::Object(m)) => m,
-                _ => Map::new(),
-            },
-            Err(_) => Map::new(),
-        };
-        if gotowa {
-            let mut w_wynik = Map::new();
-            let blad_val = d.get("blad").filter(|v| prawdziwa(v)).cloned();
-            w_wynik.insert(
-                "stan".to_owned(),
-                Value::String(if blad_val.is_some() { "blad" } else { "gotowe" }.to_owned()),
-            );
-            w_wynik.insert("wynik".to_owned(), Value::String(str_or_empty(d.get("wynik"))));
-            w_wynik.insert(
-                "blad".to_owned(),
-                blad_val
-                    .as_ref()
-                    .map(|v| Value::String(tekst_pythona(v)))
-                    .unwrap_or(Value::Null),
-            );
-            if let Some(Value::Object(k)) = d.get("kompresja") {
-                let mut komp = Map::new();
-                for (klucz_k, v) in k {
-                    if matches!(klucz_k.as_str(), "przed" | "po" | "procent")
-                        && matches!(v, Value::Number(_) | Value::Bool(_))
-                    {
-                        komp.insert(klucz_k.clone(), v.clone());
-                    }
-                }
-                w_wynik.insert("kompresja".to_owned(), Value::Object(komp));
-            }
-            return Ok(Value::Object(w_wynik));
+    // Skrzynka najpierw zapisuje wynik, potem usuwa zlecenie. Czytając w odwrotnej
+    // kolejności nie pomylimy tej zmiany z utratą obu plików.
+    let p = komendy.join(format!("{klucz}.json"));
+    let gotowa = komendy.join("zrobione").join(format!("{klucz}.json"));
+    let zlecenie = wczytaj_json(&p)?;
+    if let Some(Value::Object(d)) = wczytaj_json(&gotowa)? {
+        let blad = d.get("blad").filter(|v| prawdziwa(v));
+        wynik.insert(
+            "stan".into(),
+            Value::from(if blad.is_some() { "blad" } else { "gotowe" }),
+        );
+        wynik.insert("wynik".into(), Value::String(str_or_empty(d.get("wynik"))));
+        if let Some(b) = blad {
+            wynik.insert("blad".into(), Value::String(tekst_pythona(b)));
         }
-        let stan = if d.get("stan").and_then(Value::as_str) == Some("pracuje") {
-            "pracuje"
-        } else {
-            "kolejka"
-        };
-        wynik.insert("stan".to_owned(), Value::String(stan.to_owned()));
+        if let Some(Value::Object(k)) = d.get("kompresja") {
+            let mut komp = Map::new();
+            for (klucz_k, v) in k {
+                if matches!(klucz_k.as_str(), "przed" | "po" | "procent" | "czas")
+                    && matches!(v, Value::Number(_) | Value::Bool(_))
+                {
+                    komp.insert(klucz_k.clone(), v.clone());
+                }
+            }
+            wynik.insert("kompresja".into(), Value::Object(komp));
+        }
         return Ok(Value::Object(wynik));
+    }
+    if let Some(Value::Object(d)) = zlecenie {
+        let pracuje = d.get("stan").and_then(Value::as_str) == Some("pracuje");
+        let od = d.get("czas").and_then(Value::as_str).and_then(iso_epoch);
+        let kompresja = if d.get("nazwa").and_then(Value::as_str) == Some("compact")
+            && let Some(od) = od
+        {
+            wynik_kompresji_od(w, od)?
+        } else {
+            None
+        };
+        // `pracuje` ma własny czas od przejęcia pliku. Zlecenie w kolejce podczas
+        // żywej tury nie zużywa limitu przeznaczonego na odpowiedź RPC.
+        let od_pliku = || fs::metadata(&p).ok().and_then(|m| mtime_float(&m));
+        let poczatek = if pracuje { od_pliku() } else { od.or_else(od_pliku) };
+        let wiek = teraz_epoch() - poczatek.unwrap_or_default();
+        let koniec = if let Some(k) = kompresja {
+            Some(k)
+        } else if d.get("skrzynka_pid").is_some_and(|pid| !zyje(pid))
+            || (wiek > START_S && proces_skrzynki(w, None, &BrakZaleznosci)?.is_none())
+            || (wiek > KOMENDA_MAKS_S && (pracuje || !tura_trwa(w, &BrakZaleznosci)?))
+        {
+            Some(serde_json::json!({"stan": "blad", "wynik": "", "blad": "komenda_przerwana"}))
+        } else {
+            None
+        };
+        if let Some(koniec) = koniec {
+            let mut dane = d;
+            dane.extend(koniec.as_object().unwrap().clone());
+            dane.insert("koniec".to_owned(), Value::String(Local::now().to_rfc3339()));
+            zapisz_atomowo(&gotowa, &Value::Object(dane))?;
+            unlink_brak(&p)?;
+            return Ok(koniec);
+        }
+        wynik.insert(
+            "stan".to_owned(),
+            Value::from(if pracuje { "pracuje" } else { "kolejka" }),
+        );
     }
     Ok(Value::Object(wynik))
 }
@@ -4843,6 +4905,80 @@ mod testy_drugie {
         let tekst = tekst_timeout_expired(&dlugie, 60);
         assert_eq!(tekst.chars().count(), 300);
         assert!(tekst.starts_with("Command '['"));
+    }
+
+    #[test]
+    fn potwierdzony_dopisek_w_nowe_juz_nie_czeka_w_kolejce() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let dop = dopisz(&w, "i jeszcze", "k2", &[], &BrakZaleznosci).unwrap();
+        let plik = Path::new(dop["plik"].as_str().unwrap());
+        let stan = || przebieg(&w, "k2", 0.0, &mut || Ok(()), &BrakZaleznosci).unwrap();
+        assert_eq!(stan()["stan"], "kolejka");
+        let mut d = wczytaj_json(plik).unwrap().unwrap();
+        d["wlaczony"] = json!("20261117-120000-abcdef");
+        zapisz_atomowo(plik, &d).unwrap();
+        let potwierdzenie = stan();
+        assert_eq!(potwierdzenie["stan"], "wlaczony");
+        assert_eq!(potwierdzenie["tura"], "20261117-120000-abcdef");
+        assert!(!wycofaj(&w, "k2", &BrakZaleznosci).unwrap());
+    }
+
+    #[test]
+    fn kompresja_w_trakcie_tury_zamyka_komende_bez_powtorki() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let skrzynka = skrzynka_path(&w).unwrap();
+        let pid = std::process::id();
+        let stan = json!({"rpc": {"pid": pid, "skrzynka": pid}, "tura": {"id": "t1", "pid": pid}});
+        zapisz_json(&skrzynka.join("stan.json"), &stan);
+        zapisz_json(&skrzynka.join(PLIK_LICZNIKA), &json!({"okno": 100000}));
+        let plik = w.sesje.as_ref().unwrap().join(format!("test_{}.jsonl", w.sesja));
+        let mut f = File::create(&plik).unwrap();
+        let wpis = |id, rodzic: &str, sekunda, po| {
+            json!({"type": "compaction", "id": id, "parentId": rodzic,
+                   "timestamp": format!("2026-12-27T18:15:{sekunda:02}Z"), "tokensBefore": 90000, "tokensAfter": po})
+        };
+        writeln!(f, "{}", wpis("stary", "a", 1, 20000)).unwrap();
+        let r = komenda(&w, "compact", &Value::Null, "c1", &mut || Ok(()), &BrakZaleznosci).unwrap();
+        let p = Path::new(r["plik"].as_str().unwrap());
+        let mut d = wczytaj_json(p).unwrap().unwrap();
+        d["czas"] = json!("2026-12-27T18:15:05Z");
+        zapisz_json(p, &d);
+        assert_eq!(wynik_komendy(&w, "c1").unwrap()["stan"], "kolejka");
+        writeln!(f, "{}", wpis("nowy", "stary", 7, 10000)).unwrap();
+        let krok = json!({"type": "message", "id": "krok", "parentId": "nowy", "timestamp": "2026-12-27T18:15:08Z",
+                          "message": {"role": "assistant", "usage": {"input": 11000, "output": 20}}});
+        writeln!(f, "{krok}").unwrap();
+        let wynik = wynik_komendy(&w, "c1").unwrap();
+        assert_eq!(wynik["stan"], "gotowe");
+        assert_eq!(wynik["kompresja"]["przed"], 90000);
+        assert_eq!(wynik["kompresja"]["po"], 10000);
+        assert_eq!(wynik["kompresja"]["procent"], 10.0);
+        assert_eq!(czytaj_stan(&w).unwrap()["tura"]["id"], "t1");
+        assert!(komendy_czekajace(&w).unwrap().is_empty());
+        assert_eq!(wynik_komendy(&w, "c1").unwrap(), wynik);
+    }
+
+    #[test]
+    fn po_restarcie_skrzynka_nie_powtarza_kompresji_ani_przerwanej_komendy() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let skrzynka = skrzynka_path(&w).unwrap();
+        let plik = w.sesje.as_ref().unwrap().join(format!("test_{}.jsonl", w.sesja));
+        let mut f = File::create(plik).unwrap();
+        for (id, rodzic, po, czas) in [("a", "start", 12000, "18:15:07"), ("b", "a", 9000, "19:15:07")] {
+            let komp = json!({"type": "compaction", "id": id, "parentId": rodzic,
+                              "timestamp": format!("2026-12-27T{czas}Z"), "tokensBefore": 90000, "tokensAfter": po});
+            writeln!(f, "{komp}").unwrap();
+        }
+        let kolejka = json!({"nazwa": "compact", "czas": "2026-12-27T19:15:05+01:00", "stan": "kolejka"});
+        zapisz_json(&skrzynka.join("komendy/c1.json"), &kolejka);
+        let przerwana = json!({"nazwa": "compact", "czas": "2026-12-27T19:15:07Z", "stan": "pracuje", "skrzynka_pid": 0});
+        zapisz_json(&skrzynka.join("komendy/c2.json"), &przerwana);
+        assert!(komendy_czekajace(&w).unwrap().is_empty());
+        assert_eq!(wynik_komendy(&w, "c1").unwrap()["kompresja"]["po"], 12000);
+        assert_eq!(wynik_komendy(&w, "c2").unwrap()["blad"], "komenda_przerwana");
     }
 
     #[test]
