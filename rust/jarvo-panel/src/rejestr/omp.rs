@@ -1829,7 +1829,7 @@ impl Rejestr {
             for t in tury {
                 self.omp_tura_z_value(&t);
             }
-            tokio::time::sleep(Duration::from_secs_f64(2.0)).await;
+            let _ = tokio::time::timeout(Duration::from_secs(2), self.wewn.stany_budzik.notified()).await;
         }
     }
 

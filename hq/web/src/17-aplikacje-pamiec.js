@@ -58,7 +58,7 @@ function aplWyprzedz(lista, { api = aplApi, pamiec = AplPamiec, bezczynnie = nul
   const nowe = (lista || []).filter((a) => a && a.strona && a.strona_wersja && !APL_WYPRZEDZONE.has(`${a.agent}@${a.strona_wersja}`));
   if (!nowe.length) return Promise.resolve();
   nowe.forEach((a) => APL_WYPRZEDZONE.add(`${a.agent}@${a.strona_wersja}`));
-  const czekaj = bezczynnie || ((f) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 300)));
+  const czekaj = bezczynnie || Zasoby.spokojnie;
   const wolna = () => new Promise((ok) => czekaj(ok));
   const doGniazda = (agent, wersja) => {
     if (!pamiec.manifest(agent) || !pamiec.strona(agent, wersja) || pamiec.stan(agent) === undefined) return;

@@ -62,6 +62,7 @@ function stanPoczatkowy() {
     raporty: { nieprzeczytane: 0, wersja: 0 },
     adresaci: {},      // "<panel>:<wątek|nowa>" → agent na jedną wiadomość (wybór w kompozytorze)
     os: {},            // wątek → {pozycje, przed, po, pelny, laduje}
+    rozmowa_zapas: null, // klucz rozmówcy, którego rozmowę telefon składa schowaną zaraz po starcie
     watki: {},         // wątek → Watek (pełny, otwarte wątki)
     przebiegi: {},     // id → Przebieg + tekst, kroki, _kursor migawki (+ zgoda_wygasla, zgoda_odp)
     wysylane: {},      // wątek (albo „nowa”) → wiadomości w drodze [{klucz, tekst, pliki, obrazy, adresaci, ts, stan, blad}]

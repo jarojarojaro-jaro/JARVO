@@ -86,7 +86,10 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // jedną klatkę od góry osi i dopiero potem skakał na dół (28.11: przeskok przy każdym przełączeniu rozmowy)
   const nieprzeczytane0 = useRef(null);
   if (nieprzeczytane0.current === null && watek) nieprzeczytane0.current = watek.nieprzeczytane || 0;
-  const nowe = useRef(undefined), kotwica = useRef(null), ustawiona = useRef(false), schowana = useRef(false);
+  // złożona na zapas (akcje.rozmowaNaZapas), gdy adres jest gdzie indziej: licznik i granica liczą się przy odsłonięciu
+  const nowe = useRef(undefined), kotwica = useRef(null), ustawiona = useRef(false);
+  const schowana = useRef(null);
+  if (schowana.current === null) schowana.current = !!rozmowca && Trasa.biezaca().rozmowca !== rozmowca;
   // Powrót do rozmowy z pamięci: lista zna już nową wiadomość, a oś jeszcze nie (`os.akt`: aktywność wątku z jej
   // ostatniego odczytu). Do końca odczytu rozmowa stoi na dole bez granicy, żeby nie stanęła nad starą wiadomością.
   if (nowe.current === undefined && os && !os.laduje && (!nieprzeczytane0.current || os.akt >= (watek?.aktywnosc_at || 0))) {

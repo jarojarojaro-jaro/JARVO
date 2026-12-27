@@ -70,7 +70,19 @@ const Zasoby = (() => {
     }
     return [...z];
   };
+  // Praca na zapas (pakiety, strony aplikacji, rozmowa) czeka na bezczynność i sekundę bez dotknięcia i klawisza.
+  // Uruchamiana w chwili wejścia w rozmowę zabierała jej procesor: na telefonie było widać ją dopiero po 0,7 s.
+  let ruch = 0;
+  for (const typ of ["pointerdown", "keydown"]) window.addEventListener(typ, () => { ruch = Date.now(); }, { capture: true, passive: true });
+  const bezczynnie = window.requestIdleCallback ? (f) => window.requestIdleCallback(f, { timeout: 5000 }) : (f) => setTimeout(f, 50);
+  const spokojnie = (f) => {
+    const jeszcze = ruch + 1000 - Date.now();
+    if (jeszcze > 0) setTimeout(() => spokojnie(f), jeszcze);
+    else bezczynnie(() => (ruch + 1000 > Date.now() ? spokojnie(f) : f()));
+  };
+  const oszczednie = () => !!(navigator.connection && navigator.connection.saveData);
   return {
+    spokojnie, oszczednie,
     gotowy: (nazwa) => !P || !P[nazwa] || zbior(nazwa).every((n) => gotowe.has(n) || !P[n].js),
     wczytaj(nazwa) {
       if (!P || !P[nazwa]) return Promise.resolve();
@@ -79,11 +91,10 @@ const Zasoby = (() => {
     },
     daj: (nazwy) => Object.assign(W, nazwy),
     wez: (nazwa) => W[nazwa],
-    // pakiety widoków po kolei w bezczynności (bez oszczędzania danych): pierwsze wejście w widok bez czekania na pakiet
+    // pakiety widoków po kolei w spokojnej chwili (bez oszczędzania danych): pierwsze wejście w widok bez czekania na pakiet
     wTle(nazwy) {
-      const c = navigator.connection, bezczynnie = window.requestIdleCallback || ((f) => setTimeout(f, 50));
-      if (!P || (c && c.saveData)) return;
-      const dalej = (i) => i < nazwy.length && bezczynnie(() => this.wczytaj(nazwy[i]).then(() => dalej(i + 1), () => {}), { timeout: 5000 });
+      if (!P || oszczednie()) return;
+      const dalej = (i) => i < nazwy.length && spokojnie(() => this.wczytaj(nazwy[i]).then(() => dalej(i + 1), () => {}));
       dalej(0);
     },
   };

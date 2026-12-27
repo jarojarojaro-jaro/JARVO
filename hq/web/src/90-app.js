@@ -287,7 +287,9 @@ function Rozmowy({ klucz }) {
   const osadzona = osadzone?.includes(klucz);
   const aktywna = osadzona ? null : klucz;
   const lista = osadzone ? poprzednie.current.filter((k) => !osadzone.includes(k)) : poprzednie.current;
-  poprzednie.current = aktywna && lista[0] !== aktywna ? [aktywna, ...lista.filter((k) => k !== aktywna).slice(0, 4)] : lista;
+  const zapas = useSklep((s) => s.rozmowa_zapas);
+  poprzednie.current = aktywna && lista[0] !== aktywna ? [aktywna, ...lista.filter((k) => k !== aktywna).slice(0, 4)]
+    : !lista.length && zapas && !osadzone?.includes(zapas) ? [zapas] : lista;
   if (!React.Activity) return klucz && html`<${WidokRozmowcy} klucz=${klucz}/>`;
   return html`${osadzona && html`<${WidokRozmowcy} klucz=${klucz}/>`}
     ${poprzednie.current.map((k) => html`<${React.Activity} key=${k} mode=${k === aktywna ? "visible" : "hidden"}>
@@ -404,6 +406,10 @@ function AplikacjaJarvo() {
   // pakiety widoków w tle 3 s po starcie: pierwsze wejście w Oś floty, Aktualizacje, Ustawienia, rozmowę i Mózg bez
   // czekania na pobranie i wykonanie pakietu (28.11 pomiar: 200–230 ms na telefonie)
   useEffect(() => { const t = setTimeout(() => Zasoby.wTle(["plik", "osfloty", "ustawienia", "stopka", "mozg"]), 3000); return () => clearTimeout(t); }, []);
+  const naZapas = telefon && saRozmowcy && !!got && !poznanieOtwarte(got);
+  useEffect(() => {
+    if (naZapas && !Zasoby.oszczednie()) Zasoby.spokojnie(() => { if (!Trasa.biezaca().rozmowca) akcje.rozmowaNaZapas().catch(() => {}); });
+  }, [naZapas]);
   // mózg podłączony poza pierwszym spotkaniem (Ustawienia › Połączenia, druga karta): profil jest, pierwszej sesji
   // jeszcze nie było, więc zaczyna się sama (raz na instalację pilnuje serwer)
   const polaczony = !!(got && got.model && got.model.polaczony);
