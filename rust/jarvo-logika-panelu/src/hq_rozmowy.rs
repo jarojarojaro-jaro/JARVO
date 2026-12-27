@@ -3062,33 +3062,34 @@ impl<B: Baza> Rozmowy<B> {
         })
     }
 
-    /// `zapamietaj_koniec_watku`.
+    /// Ślad ostatniego wpisu rozmowy.
+    pub fn koniec_watku(&self, baza: &B, wid: &str) -> Result<String, B::Blad> {
+        let wynik = baza.zapytanie(
+            "SELECT id FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT 1",
+            &[Wartosc::Text(wid.to_owned())],
+        )?;
+        Ok(format!("wpis:{}", pierwsza_tekst(&wynik).unwrap_or_default()))
+    }
+
+    /// Zapisuje pod `klucz` koniec rozmowy odczytany wcześniej; `false`, gdy od tamtej pory coś do niej doszło.
+    /// Koniec zapisany już pod tym kluczem zostaje.
     pub fn zapamietaj_koniec_watku<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         wid: &str,
         klucz: &str,
-    ) -> Result<(), O::Blad> {
-        let wid_own = wid.to_owned();
-        let klucz_own = klucz.to_owned();
-        self.z_tx(k, move |_k| {
+        koniec: &str,
+    ) -> Result<bool, O::Blad> {
+        self.z_tx(k, |_k| {
+            if self.koniec_watku(&self.conn, wid)? != koniec {
+                return Ok(false);
+            }
             self.conn.wykonaj(
-                "INSERT OR IGNORE INTO meta (klucz, wartosc) SELECT ?, 'wpis:' || COALESCE(\
-                 (SELECT id FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT 1), '')",
-                &[Wartosc::Text(klucz_own.clone()), Wartosc::Text(wid_own.clone())],
+                "INSERT OR IGNORE INTO meta (klucz, wartosc) VALUES (?, ?)",
+                &[Wartosc::Text(klucz.to_owned()), Wartosc::Text(koniec.to_owned())],
             )?;
-            Ok(())
+            Ok(true)
         })
-    }
-
-    /// `ten_sam_koniec_watku`.
-    pub fn ten_sam_koniec_watku(&self, baza: &B, wid: &str, slad: &str) -> Result<bool, B::Blad> {
-        let wynik = baza.zapytanie(
-            "SELECT id FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT 1",
-            &[Wartosc::Text(wid.to_owned())],
-        )?;
-        let id = pierwsza_tekst(&wynik).unwrap_or_default();
-        Ok(slad == format!("wpis:{id}"))
     }
 
     fn przesun_kursor_tx(&self, meta: &str, klucz: &str, numer: i64) -> Result<(), B::Blad> {

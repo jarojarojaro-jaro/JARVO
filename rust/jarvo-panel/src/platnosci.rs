@@ -760,7 +760,7 @@ fn wyslij_na_silniku(
         let rez = (|| -> Result<Map<String, Value>, BladAkcji> {
             // w transakcji zapisu, bo wtedy nowsza wiadomość właściciela już się nie wciśnie
             if let Some(z) = &zgoda
-                && !db.ten_sam_koniec_watku(baza, wid, z.koniec)?
+                && db.koniec_watku(baza, wid)? != z.koniec
             {
                 return Err(BladAkcji::Http(crate::blad(
                     409,
@@ -1100,9 +1100,7 @@ fn odtworz_przekazanie(
     let guard = db.tx_wejscie(&mut k)?;
     let wynik = (|| -> Result<Option<String>, BladSqlite> {
         let aktualna = znajdz_zgode_platnosci(home, Some(odbiorca));
-        if !aktualna.as_ref().is_some_and(|a| rowne_map(a, z))
-            || !db.ten_sam_koniec_watku(db.polaczenie(), wid, koniec)?
-        {
+        if !aktualna.as_ref().is_some_and(|a| rowne_map(a, z)) || db.koniec_watku(db.polaczenie(), wid)? != koniec {
             return Ok(None);
         }
         let adresaci = [Value::String(agent.to_owned())];
@@ -1177,6 +1175,8 @@ fn zapisz_zgode_dla_trasy(
     slad: &str,
     odmowa: bool,
 ) -> Result<Option<Decyzja>, BladAkcji> {
+    // przed odczytem rozmowy: wiadomość, której ten odczyt nie zobaczył, zmienia koniec i zatrzymuje zgodę
+    let koniec = db.koniec_watku(db.polaczenie(), wid)?;
     let os_ =
         crate::os_rozmowy::os_prosby(home, db, wid, hq_scalanie::LIMIT_MAKS).map_err(|_| BladAkcji::Wewnetrzny)?;
     let Some(pozycje) = os_.get("pozycje").and_then(Value::as_array) else {
@@ -1229,6 +1229,7 @@ fn zapisz_zgode_dla_trasy(
                         STARA_PROSBY_EN,
                     )));
                 }
+                // ponowne kliknięcie: liczy się koniec rozmowy z pierwszego
                 Ok(Some(_)) => {}
                 Err(_) => {
                     return Err(BladAkcji::Http(crate::blad(
@@ -1239,14 +1240,26 @@ fn zapisz_zgode_dla_trasy(
                     )));
                 }
             }
-        }
-        if z_systemem(|k| db.zapamietaj_koniec_watku(k, wid, slad)).is_err() {
-            return Err(BladAkcji::Http(crate::blad(
-                409,
-                "zapis_zgody",
-                ZAPIS_ZGODY_PL,
-                ZAPIS_ZGODY_EN,
-            )));
+        } else {
+            match z_systemem(|k| db.zapamietaj_koniec_watku(k, wid, slad, &koniec)) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Err(BladAkcji::Http(crate::blad(
+                        409,
+                        "zmiana_rozmowy",
+                        ZMIANA_ROZMOWY_PL,
+                        ZMIANA_ROZMOWY_EN,
+                    )));
+                }
+                Err(_) => {
+                    return Err(BladAkcji::Http(crate::blad(
+                        409,
+                        "zapis_zgody",
+                        ZAPIS_ZGODY_PL,
+                        ZAPIS_ZGODY_EN,
+                    )));
+                }
+            }
         }
     }
     let ts_val = poz.get("ts").cloned().unwrap_or(Value::Null);
@@ -1547,7 +1560,8 @@ mod testy {
             match kod {
                 // wpis między zapamiętaniem końca rozmowy a przekazaniem zgody
                 "zmiana_rozmowy" => z_systemem(|k| {
-                    db.zapamietaj_koniec_watku(k, &wid, &slad_klikniecia(&zrodlo, adresat, "49 zł", SKLEP))?;
+                    let koniec = db.koniec_watku(db.polaczenie(), &wid)?;
+                    db.zapamietaj_koniec_watku(k, &wid, &slad_klikniecia(&zrodlo, adresat, "49 zł", SKLEP), &koniec)?;
                     let puste = Map::new();
                     db.dodaj_wpis(k, &wid, "system", "x", "", &[], "jarvo", &[], &[], &puste, None, None)
                 })
@@ -1599,6 +1613,56 @@ mod testy {
         }
     }
 
+    /// „Jednak nie kupuj” z drugiej karty trafia do bazy między odczytem rozmowy a zapamiętaniem jej końca.
+    #[test]
+    fn wiadomosc_w_trakcie_sprawdzania_prosby_zatrzymuje_zgode() {
+        for tekst in ["Jednak nie kupuj", "Do not buy it"] {
+            let dom = tempfile::tempdir().unwrap();
+            let home = dom.path().to_path_buf();
+            let (stan, watek, body) = prosba_agenta(&home);
+            let wid = wartosc_jako_napis(&watek["id"]);
+            let db = crate::rozmowy::baza(&home).unwrap();
+            let (w_polowie, czekaj) = std::sync::mpsc::channel();
+            let wynik = std::thread::scope(|s| {
+                s.spawn(|| {
+                    let db = crate::rozmowy::baza(&home).unwrap();
+                    z_systemem(|k| {
+                        let tx = db.tx_wejscie(k)?;
+                        let puste = Map::new();
+                        db.dodaj_wpis(
+                            k,
+                            &wid,
+                            "wlasciciel",
+                            tekst,
+                            tekst,
+                            &[],
+                            "jarvo",
+                            &[],
+                            &[],
+                            &puste,
+                            None,
+                            None,
+                        )?;
+                        w_polowie.send(()).unwrap();
+                        // zgoda czyta w tym czasie rozmowę bez tej wiadomości i czeka na zapis końca
+                        std::thread::sleep(std::time::Duration::from_millis(1500));
+                        db.tx_wyjscie(tx, true, k)
+                    })
+                    .unwrap();
+                });
+                czekaj.recv().unwrap();
+                decyzja_sync(&stan, &wid, &watek, &body, false)
+            });
+            assert!(
+                matches!(wynik, Err(BladAkcji::Http(r)) if r.status() == StatusCode::CONFLICT),
+                "{tekst}: zgoda przeszła"
+            );
+            assert!(znajdz_zgode_platnosci(&home, None).is_none(), "{tekst}: zgoda w pliku");
+            let wpisy = db.wpisy(db.polaczenie(), &wid, None, None, 50).unwrap();
+            assert_eq!(wpisy.len(), 1, "{tekst}: {wpisy:?}");
+        }
+    }
+
     /// Panel padł między zapisem zgody i wiadomości. Po starcie zgoda idzie do agenta albo przestaje obowiązywać:
     /// ważna zgoda, o której agent nie wie, czekałaby w pliku na Komputer.
     #[test]
@@ -1622,7 +1686,8 @@ mod testy {
             let zrodlo = format!("{wid}:m1");
             let adresat = if zmiana == "inny adresat" { "jarvo-web" } else { "jarvo" };
             let slad = slad_klikniecia(&zrodlo, adresat, "49 zł", SKLEP);
-            z_systemem(|k| db.zapamietaj_koniec_watku(k, &wid, &slad)).unwrap();
+            let koniec = db.koniec_watku(db.polaczenie(), &wid).unwrap();
+            assert!(z_systemem(|k| db.zapamietaj_koniec_watku(k, &wid, &slad, &koniec)).unwrap());
             let zgoda = zapisana_zgoda(&home, &zrodlo, adresat);
             match zmiana {
                 "nowsza wiadomość" => wpis("wlasciciel"),
@@ -1680,7 +1745,8 @@ mod testy {
         };
         z_systemem(|k| {
             wpis(&db, k, "system");
-            db.zapamietaj_koniec_watku(k, &wid, "slad")
+            let koniec = db.koniec_watku(db.polaczenie(), &wid)?;
+            db.zapamietaj_koniec_watku(k, &wid, "slad", &koniec)
         })
         .unwrap();
         let zgoda = zapisana_zgoda(&home, "z", "jarvo");
