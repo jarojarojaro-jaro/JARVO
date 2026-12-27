@@ -800,6 +800,33 @@ async fn zdarzenia_rozmowy_probnej_mowia_ze_jest_probna() {
     }
 }
 
+/// Koniec tury sesji omp podpisuje podgląd nazwą rozmówcy, a nie kluczem sesji („s:gpu: …”).
+#[tokio::test]
+async fn podglad_sesji_omp_ma_nazwe_rozmowcy() {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    std::fs::create_dir_all(home.join("jarvo/konfig")).unwrap();
+    let sesje = json!({"gpu": {"nazwa": "Kernel", "skrzynka": home.join("skrzynka"),
+        "panel": {"zaplecze": "omp", "sesje": home.join("sesje"), "sesja": "01a13b13-14db"}}});
+    std::fs::write(home.join("jarvo/konfig/sesje.json"), sesje.to_string()).unwrap();
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = Rejestr::nowy(home, hub, brama, lokalne);
+    rej.omp_synchronizuj();
+    let db = rej.db().unwrap();
+    let wid = jako_tekst(db.rozmowca(db.polaczenie(), "s:gpu").unwrap().unwrap().get("watek_id"));
+    let p = json!({"agent": "s:gpu", "watek_id": wid});
+    rej.aktywnosc_po_wew(
+        &mut rej.stan_lock(),
+        p.as_object().unwrap(),
+        "gotowe",
+        Some("Sprawdzam Ult"),
+    );
+    let watek = db.watek(db.polaczenie(), &wid).unwrap().unwrap();
+    assert_eq!(watek["podglad"], "Kernel: Sprawdzam Ult");
+}
+
 /// Odpowiedź spoza strumienia tury (zerwane połączenie z bramą, model bez strumienia) jest w otwartej rozmowie, zanim
 /// lista rozmów ją zapowie, a cicha odpowiedź na budzenie, której oś nie pokazuje, nie zapowiada niczego.
 #[tokio::test]

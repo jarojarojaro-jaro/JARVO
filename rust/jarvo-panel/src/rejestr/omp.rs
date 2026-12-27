@@ -19,6 +19,7 @@ use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
 use jarvo_logika_panelu::hq_podagenci_omp::{
     BladOtoczenia as BladCzujnika, Czujnik, OtoczenieCzujnika, SygKatalogu, Zdarzenie,
 };
+use jarvo_logika_panelu::hq_prace;
 use jarvo_logika_panelu::hq_prace_w_tle::{Ochrona, Zrodlo};
 use jarvo_logika_panelu::hq_rozmowcy::{
     self, BladOtoczenia as BladRozmowcow, Cecha, RaportDoDodania, Stat, SygnaturaWpisu, Zaleznosci,
@@ -434,6 +435,11 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
         let db = self.db;
         let lista = db.przebiegi_agenta(db.polaczenie(), agent).map_err(BladOmp::from)?;
         Ok(lista.into_iter().map(Value::Object).collect())
+    }
+
+    fn karty_w_toku(&mut self) -> Vec<hq_prace::Karta> {
+        let mut przerwanie = || Ok::<(), io::Error>(());
+        hq_prace::karty_w_toku(&self.rej.home().join("kanban.db"), &mut przerwanie).unwrap_or_default()
     }
 
     fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, BladOmp> {

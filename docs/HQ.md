@@ -1091,8 +1091,10 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   „Zobacz, jak pracuje …” przebieg pracy wykonawcy (dla starych kart z historii także sędziego).
   W rozmowie Jarva karty i podagenci jednego zlecenia tworzą zwijany blok pod zapowiedzią pracy. Ponowienie
   aktualizuje ten sam wiersz, a wynik i pliki otwiera się w nim zamiast szukać osobnej wiadomości o końcu.
-  „Wróć do zadań” nad polem pisania otwiera ostatnią grupę w toku albo ostatnią zakończoną. Gdy grup jest więcej,
-  można wybrać inną po godzinie i celu. Stan z `GET /karty`
+  Kolor bloku to jego najpilniejszy stan w kolorach listy rozmówców (praca jak „w tle”), a czerwień tylko błąd.
+  „Wróć do zadań” nad polem pisania jest tylko wtedy, gdy zadanie trwa albo czeka na właściciela, a jego bloku nie
+  widać; nagłówek bloku staje pod górną krawędzią i zostaje tam do pierwszego przewinięcia. „Inne zlecenia” są tylko
+  przy kolejnych takich blokach. Stan z `GET /karty`
   co 4 s, dopóki któraś karta wątku nie jest gotowa, i od razu po `watek.os`; w ukrytej karcie przeglądarki bez
   odpytywania. **Czeka na decyzję** oznacza pytanie z polem odpowiedzi. Przeszkoda techniczna pokazuje
   przyczynę i kto się nią zajmuje. Czas pracy i oczekiwania są osobno. Po wznowieniu lub zakończeniu zadania
@@ -2375,7 +2377,8 @@ strumienia `mozg.zmiana`: panel nadaje je do 5 s po powstaniu albo zmianie głó
   ekran; przeciąganie przesuwa, dwa palce przybliżają.
 ### Podagenci omp i prace w tle
 
-Rozmówca omp (Operator, Kernel) ma nad kompozytorem pasek „10 subagentów pracuje”. Po otwarciu na górze stoją subagenci:
+Rozmówca omp (Operator, Kernel) ma nad kompozytorem pasek „10 subagentów pracuje”. Lista rozwija się nad pasek, a pasek
+stoi w miejscu; najnowsza trwająca praca jest na dole, tuż nad nim. Najpierw są to subagenci:
 podagenci sesji omp (`hq_podagenci_omp.rs`, transkrypty w katalogu sesji) i osobne agenty (`omp -p`, pomocnik innym
 narzędziem; `hq_prace_w_tle.rs`). Wiersz ma pełną nazwę, model i wysiłek („Opus 5.6 · high”), jedno zdanie o robocie, to,
 co agent robi teraz, kroki, koszt i czas; nazwa skraca się dopiero, gdy sama nie mieści się w wierszu. Model pochodzi
@@ -2386,7 +2389,7 @@ z bieżącego zlecenia, a od początku podagenta tylko w dymku czasu (`razem`). 
 budzi podagenta po końcu, a w trakcie pracy tylko nowa robota od zlecającego (co najmniej 300 znaków, `opis_w_trakcie`):
 krótka odpowiedź, zgoda, pytanie o postęp (`?progress`) i ogłoszenie do wszystkich nią nie są. Gdy podagent nie zrobił
 kroku od 15 minut, wiersz na pasku i na Osi mówi „stoi od 18 min”, przy `wait` „czeka od 18 min”, a przy ośmiu takich
-samych poleceniach pod rząd „powtarza to samo”; w rozmowie nie ma o tym nic. Pod subagentami jedna zwinięta linia „8 procesów w tle”
+samych poleceniach pod rząd „powtarza to samo”; w rozmowie nie ma o tym nic. Nad subagentami jedna zwinięta linia „8 procesów w tle”
 rozwija programy (budowa, wgranie, tunel, most, podgląd) i prace zaplanowane; nie liczą się do pracujących, a bez
 subagentów to one są napisem paska. Z logu programu wiersz pokazuje tylko postęp („krok 3 z 7”, „45%”). Otwarty wiersz
 pokazuje kroki i wiadomości agenta albo koniec logu programu (`GET /rozmowy/{wid}/praca/{id}`, sekrety ukryte, plik zna
@@ -2399,7 +2402,7 @@ odpowiedzi i dopisek „Każdy wynik pomocnika przejrzyj…” znikają. Odpowie
 agenta (`odpowiedz`, do 256 KB); wiersze JSONL są zwinięte. Pomocnik uruchomiony przez kolejkę z tej samej listy (jej
 proces potomny) jest jej bieżącym krokiem, a nie osobną pracą, więc liczy się raz; po jego końcu kolejka pokazuje jego
 odpowiedź. Program bez godzin w logu zostaje logiem.
-Nagłówek otwartego wiersza stoi tuż pod belką, a razem z podglądem zajmuje najwyżej całą listę (`--j-po-lista`), więc
+Nagłówek otwartego wiersza stoi u góry listy, a razem z podglądem zajmuje najwyżej całą listę (`--j-po-lista`), więc
 przewija się tylko podgląd pod nim (`tests/live/uklad_prac.cjs`).
 
 Pracę zgłasza wpis `<skrzynka>/w-tle/<pid>.json` `{"pid", "opis", "od"}`; opcjonalnie `praca` (PID samej pracy, gdy

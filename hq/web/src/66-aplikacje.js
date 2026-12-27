@@ -843,7 +843,7 @@ function AplStrona({ agent, m, widoczna = true, wersja = null }) {
   // koniec tury agenta (np. wpisał posiłek albo trening ze zdjęcia): świeży stan do ramki (ukrytej: do pamięci)
   useEffect(() => {
     if (!klucz) return undefined;
-    return Strumien.naZdarzenie("rozmowca.stan", (d) => { if (d.klucz === klucz && d.stan === "wolny" && most.current) most.current.wypchnij(); });
+    return Strumien.naZdarzenie("rozmowca.stan", (d) => { if (d.klucz === klucz && (d.stan === "wolny" || d.stan === "w_tle") && most.current) most.current.wypchnij(); });
   }, [klucz]);
 
   const zaladowana = () => {
@@ -983,7 +983,7 @@ function AplikacjaAgenta({ agent, zakladka, watekId, rozmowca: kluczRozmowcy }) 
   }, [m]);
   useEffect(() => {
     if (!klucz) return undefined;
-    return Strumien.naZdarzenie("rozmowca.stan", (d) => { if (d.klucz === klucz && d.stan === "wolny") wczytaj(null, { poAkcji: true }); });
+    return Strumien.naZdarzenie("rozmowca.stan", (d) => { if (d.klucz === klucz && (d.stan === "wolny" || d.stan === "w_tle")) wczytaj(null, { poAkcji: true }); });
   }, [klucz, wczytaj]);
   useEffect(() => {
     if (!przyrost) return undefined;

@@ -95,7 +95,7 @@ pub(crate) const TASK_COLS: [&str; 17] = [
     "last_failure_error",
 ];
 /// Opisy narzędzi: (nazwa, ikona, czasownik po polsku, czasownik po angielsku).
-pub(crate) const NARZEDZIA: [(&str, &str, &str, &str); 42] = [
+pub(crate) const NARZEDZIA: [(&str, &str, &str, &str); 55] = [
     ("web_search", "search", "szuka", "searching"),
     ("web_extract", "page", "czyta stronę", "reading page"),
     ("web_crawl", "page", "przegląda stronę", "browsing site"),
@@ -153,6 +153,39 @@ pub(crate) const NARZEDZIA: [(&str, &str, &str, &str); 42] = [
     ("eval", "terminal", "uruchamia kod", "running code"),
     ("task", "team", "zleca podagentowi", "delegating to a subagent"),
     ("wait", "clock", "czeka na pracę w tle", "waiting for background work"),
+    ("todo_list", "check", "planuje kroki", "planning steps"),
+    (
+        "process_manage",
+        "terminal",
+        "pilnuje programu w tle",
+        "managing a background program",
+    ),
+    ("cronjob_manage", "clock", "ustawia rutynę", "setting a routine"),
+    ("skill_manage", "book", "poprawia skill", "editing a skill"),
+    ("wiedza_szukaj", "memory", "szuka w Mózgu", "searching the Brain"),
+    (
+        "wiedza_czytaj",
+        "memory",
+        "czyta notatkę w Mózgu",
+        "reading a Brain note",
+    ),
+    ("wiedza_zapisz", "memory", "zapisuje w Mózgu", "saving to the Brain"),
+    (
+        "wiedza_orzeczenie",
+        "memory",
+        "zapisuje decyzję właściciela",
+        "saving the owner's decision",
+    ),
+    ("pobierz_link", "page", "pobiera link", "fetching a link"),
+    ("komputer", "browser", "pracuje na Komputerze", "using the Computer"),
+    ("computer_use", "browser", "pracuje na Komputerze", "using the Computer"),
+    ("kanban_unblock", "card", "wznawia kartę", "resuming card"),
+    (
+        "kanban_attachments",
+        "card",
+        "przegląda pliki karty",
+        "checking card files",
+    ),
 ];
 /// Znacznik załącznika w wiadomości do agenta.
 pub(crate) const ATTACH_MARK: &str = "📎 ";
@@ -2225,6 +2258,12 @@ mod testy {
         assert_eq!(
             tool_label("web_search", &json!("nie-json")).unwrap()["detail"],
             "nie-json"
+        );
+        // narzędzie z rozmowy Jarva ma zdanie w obu językach, a nie swoją nazwę z kodu
+        let mozg = tool_label("wiedza_szukaj", &Value::Null).unwrap();
+        assert_eq!(
+            (&mozg["verb"], &mozg["verb_en"]),
+            (&json!("szuka w Mózgu"), &json!("searching the Brain"))
         );
         let blad = tool_label_z(&json!(5), &Value::Null).unwrap_err();
         assert!(matches!(

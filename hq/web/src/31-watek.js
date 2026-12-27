@@ -26,6 +26,7 @@ function useOgloszenia() {
 // wcześniejsze wiadomości dochodzą tylko przyciskiem (samo dociąganie przy przewijaniu w górę odsuwałoby `przed`
 // bez końca); `nadKompozytorem`: rząd nad polem wiadomości (szybkie wpisy aplikacji); `karta(tekst, pomin)`:
 // odpowiedź agenta jako karta aplikacji albo null (wtedy zwykły tekst)
+const ODSTEP_CELU = 24;       // nagłówek celu skoku pod wygaszoną górną krawędzią osi
 function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem = null, karta = null }) {
   const watek = useSklep((s) => s.watki[id] || (s.lista.wg_klucza[`w:${id}`] || {}).watek || null);
   const os = useSklep((s) => s.os[id]);
@@ -106,6 +107,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   useKartyWatku(id, idsKart);
   const zespoly = useMemo(() => pozycje.filter((x) => x.rodzaj === "zespol"), [pozycje]);
   const [delegacje, setDelegacje] = useState([]);
+  const [naEkranie, setNaEkranie] = useState({});
   // ostatnia pozycja każdego przebiegu: pod nią zostaje wygasła zgoda
   const ostatnie = useMemo(() => {
     const m = {};
@@ -151,7 +153,23 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     }
     widoczne.current = lista;
   };
+  // Skok do bloku zadań: jego nagłówek stoi pod górną krawędzią, dopóki właściciel sam nie przewinie. Jednorazowe
+  // przewinięcie uciekało (27.12: „wraca randomowo do tekstu”): blok rozwijał się dopiero po nim, przy dole osi widok
+  // wracał na sam dół, a doczytane starsze wiadomości i obrazy zmieniały wysokość nad blokiem.
+  const cel = useRef(null);
+  const doCelu = () => {                                             // ile px do celu; null: blok nie jest narysowany
+    const el = scroller.current, b = el && el.querySelector(`[data-zespol="${CSS.escape(cel.current)}"]`);
+    return b ? b.getBoundingClientRect().top - el.getBoundingClientRect().top - ODSTEP_CELU : null;
+  };
   const trzymajWidoczne = () => {
+    if (cel.current) {
+      const el = scroller.current, d = doCelu();
+      if (d == null) return;
+      if (Math.abs(d) >= 0.5) el.scrollTop += d;
+      pam.current.t = el.scrollTop;
+      setPokazDol(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+      return;
+    }
     const el = scroller.current, k = el && widoczne.current?.find((x) => x.w.isConnected);
     const d = k ? k.w.getBoundingClientRect().top - el.getBoundingClientRect().top - k.top : 0;
     if (Math.abs(d) < 0.5) return;
@@ -169,7 +187,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       el.scrollTo({ top, behavior: blisko ? Ruch.zachowanie() : "auto" });
     }
     naDole.current = true;
-    widoczne.current = null;
+    widoczne.current = cel.current = null;
     setPokazDol(false);
   };
   // dół trzyma przewinięcie właściciela w górę; ruch w dół (gładkie przewinięcie na dół w toku, kotwica przeglądarki)
@@ -180,6 +198,11 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     const el = e.currentTarget;
     if (el !== scroller.current) return;
     const t = el.scrollTop, d = el.scrollHeight - t - el.clientHeight <= 8;
+    if (cel.current) {
+      const c = doCelu();
+      if (t === pam.current.t || (c != null && Math.abs(c) < 1)) { pam.current.t = t; return; }     // własne przewinięcie skoku
+      cel.current = null;
+    }
     if (d || t < pam.current.t) naDole.current = d;
     pam.current.t = t;
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
@@ -235,7 +258,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       ustawiona.current = false;
       naDole.current = true;
       pam.current.t = 0;
-      nieprzeczytane0.current = kotwica.current = doczytuje.current = skok.current = widoczne.current = null;
+      nieprzeczytane0.current = kotwica.current = doczytuje.current = skok.current = widoczne.current = cel.current = null;
       nowe.current = undefined;
     };
   }, []);
@@ -262,24 +285,27 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     const el = scroller.current, o = stanOsi.current;
     if (!el || !o || (!od && !o.przed) || o.laduje || doczytuje.current != null) return;
     doczytuje.current = { id: pierwsza, klik };
+    if (klik) cel.current = null;
     zapamietajWidoczne();
     if (od) odswiezOkno((n) => n + 1);
     else akcje.wczesniejsze(id);
   };
-  const pokazZespol = (klucz, przejdz) => {
+  const pokazZespol = (klucz, otworz) => {
     // Wybór zespołu zastępuje przywracanie pozycji sprzed doczytania. Odkrywamy tylko
     // grupy nad oknem; grupa już na ekranie nie powinna stać się jego początkiem.
     const i = pozycje.findIndex((x) => x.id === klucz);
     if (i < 0) return;
     doczytuje.current = widoczne.current = null;
-    if (i >= od) { przejdz(); return; }
+    naDole.current = false;
+    cel.current = klucz;
+    if (i >= od) { trzymajWidoczne(); otworz(); return; }
     kotwica.current = klucz;
-    skok.current = przejdz;
+    skok.current = otworz;
     odswiezOkno((n) => n + 1);
   };
   React.useLayoutEffect(() => {
-    if (skok.current) { const f = skok.current; skok.current = null; f(); }
     trzymajWidoczne();
+    if (skok.current) { const f = skok.current; skok.current = null; f(); }
     if (!os || os.laduje) return;
     // Przycisk to prośba o historię: odpowiedź pisana na dole nie ściąga już widoku, jeśli dół uciekł z ekranu. Samo
     // dociąganie krótkiej osi stojącej na dole dalej śledzi odpowiedź.
@@ -318,6 +344,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       <a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`;
   }
   const wKoszu = !!(watek && watek.usuniety_at);
+  // bloki zadań poza widokiem: te, które obserwator widzi poza ekranem, i te nad oknem osi, jeszcze nienarysowane
+  const poza = new Set(zespoly.filter((z) => naEkranie[z.id] === false || pozycje.indexOf(z) < od).map((z) => z.id));
   return html`<div class=${cx("j-watek", nad && "is-nad")} onDragOver=${(e) => { if (zPlikami(e)) { e.preventDefault(); setNad(true); } }}
       onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setNad(false); }} onDrop=${upusc}>
     <div class="j-watek-s" ref=${scroller} onScroll=${naScroll}>${przed}
@@ -330,7 +358,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
         ${(od ? pozycje.slice(od) : pozycje).map((x) => html`<${React.Fragment} key=${x.id}>
           ${granica && granica === x.id && html`<div class="j-nowe" role="separator"><span>${T("watek.nowe_od_tad")}</span></div>`}
           ${x.rodzaj === "zespol"
-            ? html`<${Leniwy} pakiet="podagenci" nazwa="ZespolJarva" grupa=${x} ctx=${ctx} delegacje=${delegacje} naDole=${naDole}/>`
+            ? html`<${Leniwy} pakiet="podagenci" nazwa="ZespolJarva" grupa=${x} ctx=${ctx} delegacje=${delegacje} naDole=${naDole}
+                scroller=${scroller} setNaEkranie=${setNaEkranie}/>`
             : html`<${ElementOsi} x=${x} ctx=${ctx} ostatniaPrzebiegu=${ostatnie[x.przebieg_id] === x.id} tak=${tak[x.id]}/>`}</${React.Fragment}>`)}
       </div>
     </div>
@@ -341,7 +370,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       ${rozmowca && html`<${BanerRozmowcy} klucz=${rozmowca}/>`}
       ${rozmowca && html`<${PasekPodagentow} klucz=${rozmowca} watek=${id}/>`}
       ${zespoly.length > 0 && html`<${Leniwy} pakiet="podagenci" nazwa="PowrotDoZadan" grupy=${zespoly} watek=${id}
-        delegacje=${delegacje} setDelegacje=${setDelegacje} scroller=${scroller} naDole=${naDole} pokazZespol=${pokazZespol}/>`}
+        delegacje=${delegacje} setDelegacje=${setDelegacje} poza=${poza} pokazZespol=${pokazZespol}/>`}
       ${!wKoszu && html`<${BanerTrybu} watek=${id}/>`}
       ${!wKoszu && nadKompozytorem}
       ${wKoszu ? html`<div class="j-kosz-uwaga"><${Ikona} n="trash" r=${16}/><span>${T("watek.w_koszu_opis")}</span>
@@ -386,7 +415,7 @@ function NaglowekRozmowcy({ klucz }) {
   return html`<${AwatarRozmowcy} r=${r} rozmiar=${32}/>
     <div class="j-gora-rozm"><h1 class="j-gora-t" tabIndex="-1">${nazwaRozmowcy(r)}</h1>
       ${opis && html`<p class="j-gora-opis">${opis}</p>`}</div>
-    <span class=${`j-sygn is-${st}`}><i aria-hidden="true"></i>${slowoStanu(r)}</span>
+    <span class=${`j-sygn ${klasaStanu(st)}`} title=${st === "w_tle" ? tytulKarty(r.powod) : undefined}><i aria-hidden="true"></i>${slowoStanu(r)}</span>
     ${kanaly.length > 1 && html`<span class="j-wspolna" title=${T("rozm.wspolna_opis")}><span class="j-wspolna-t">${T("rozm.wspolna")}</span><small>${kanaly.join(" · ")}</small></span>`}
     ${apl && html`<a class="j-gora-apl" href=${Trasa.zbuduj({ widok: "app", agent: r.cel })} aria-label=${T("rozm.do_aplikacji")}
       style=${{ "--apl": apl.akcent || "var(--j-uwaga)" }}><span aria-hidden="true">${apl.ikona}</span><span class="j-gora-apl-t">${T("rozm.do_aplikacji")}</span></a>`}
