@@ -24,7 +24,7 @@ use jarvo_skarbiec::skarbiec::{
 };
 use jarvo_skarbiec::wektory::Osadzacz;
 
-pub(crate) use jarvo_skarbiec::wektory::{tekst_wektora, wektor_do_bajtow, wektor_z_bajtow};
+pub(crate) use jarvo_skarbiec::wektory::wektor_z_bajtow;
 
 /// Maksymalna liczba słów zapytania FTS5.
 pub(crate) const MAX_SLOW_ZAPYTANIA: usize = 12;

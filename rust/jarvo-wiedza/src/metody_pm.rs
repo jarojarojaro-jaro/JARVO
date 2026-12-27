@@ -26,26 +26,20 @@ use std::sync::{Arc, LazyLock, Mutex};
 use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::przenosne::{self};
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::system::py_strip;
 
 use jarvo_skarbiec::pamiec::{
-    ZamekPamieci, ZamekPliku, czytaj_pamiec, dopisz_szkic_pamieci, formatuj_wpis_listy, liczba, limity_pamieci,
-    limity_z_configu, nazwa_pliku_pamieci, nazwy_agenta, notatka_pamieci, obecne_wpisy_listy, odchudz_pamiec,
+    ZamekPamieci, ZamekPliku, czytaj_pamiec, limity_pamieci, nazwa_pliku_pamieci, notatka_pamieci, odchudz_pamiec,
     plik_pamieci, progi_pamieci, skrot_wpisu, synchronizuj_pamiec, wpisy_z_pamieci, zamek_pamieci, zamek_pliku,
-    zapewnij_hub, zapisz_jak_hermes, zapisz_notatke_pamieci, zapisz_tozsamosc,
+    zapisz_jak_hermes,
 };
 use jarvo_skarbiec::skarbiec::{
-    ARCHIWUM_PAMIECI, Blokada, KOMPILACJA_NOC, KOMPILACJA_PO_AWARII_S, LIMITY_PAMIECI, PAMIEC_WOLNE_MIN,
-    PAMIEC_WOLNE_PO, PLIKI_PAMIECI, PROFIL_TOZSAMOSCI, SEPARATOR_PAMIECI, STAN_PAMIECI, SZKIC_NAJSTARSZY_S,
-    SZKIC_SPOKOJ_S, Skarbiec, ZAMEK_PAMIECI, pid_zyje, pora_kompilacji, zawiera_sekret, znacznik_blokady,
+    Blokada, KOMPILACJA_NOC, SEPARATOR_PAMIECI, Skarbiec, pora_kompilacji, zawiera_sekret, znacznik_blokady,
 };
-
-/// `STAN_KOMPILACJI` z `wiedza.py` (stała w `jarvo-skarbiec::skarbiec` nie jest publiczna).
-pub(crate) const STAN_KOMPILACJI: &str = "wiedza-kompilacja.json";
 
 /// `BladPamieci` z `wiedza.py`: zapis pamięci odrzucony (`kod`, `opis`, `status` HTTP i `dane` dla panelu).
 #[derive(Debug, Clone)]
@@ -249,15 +243,6 @@ fn meta_arg(obj: &Map<String, Value>) -> Result<Option<Map<String, Value>>, Blad
             Rodzaj::BrakAtrybutu,
             format!("'{}' object has no attribute 'get'", typ_pythona(v)),
         )),
-    }
-}
-
-fn p_arg(obj: &Map<String, Value>) -> Result<Option<Map<String, Value>>, Blad> {
-    match obj.get("p") {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) if !prawdziwa(v) => Ok(None),
-        Some(Value::Object(mapa)) => Ok(Some(mapa.clone())),
-        Some(v) => Err(zly_typ("p", "obiektem albo None", v)),
     }
 }
 
@@ -466,15 +451,6 @@ fn op_zapisz_pamiec(obj: &Map<String, Value>, hermes: &crate::Hermes<'_>) -> Res
     Ok(stan_pamieci_value(&profil, cel, meta.as_ref())?)
 }
 
-fn op_sprawdz_wpisy(obj: &Map<String, Value>, hermes: &crate::Hermes<'_>) -> Result<Value, BladPm> {
-    let puste = Value::Null;
-    let wpisy = obj.get("wpisy").unwrap_or(&puste);
-    let limit = int_arg(obj, "limit")?;
-    let skaner = obj.get("skaner").is_some_and(prawdziwa);
-    let czyste = sprawdz_wpisy_inner(wpisy, limit, skaner, hermes)?;
-    Ok(Value::Array(czyste.into_iter().map(Value::String).collect()))
-}
-
 // ------------------------------------------------------------------------------------------------ pamięć: operacje
 
 fn op_plik_pamieci(obj: &Map<String, Value>) -> Result<Value, Blad> {
@@ -503,136 +479,6 @@ fn op_limity_pamieci(obj: &Map<String, Value>) -> Result<Value, Blad> {
     out.insert("memory".to_owned(), Value::from(m));
     out.insert("user".to_owned(), Value::from(u));
     Ok(Value::Object(out))
-}
-
-fn op_limity_z_configu(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let profil = sciezka(obj, "profil")?;
-    let Some(mapa) = limity_z_configu(&profil) else {
-        return Ok(Value::Null);
-    };
-    let mut out = Map::new();
-    if let Some(v) = mapa.get("memory") {
-        out.insert("memory".to_owned(), Value::from(*v));
-    }
-    if let Some(v) = mapa.get("user") {
-        out.insert("user".to_owned(), Value::from(*v));
-    }
-    Ok(Value::Object(out))
-}
-
-fn op_meta_agentow(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let stan = sciezka(obj, "stan")?;
-    Ok(Value::Object(crate::zapisy::meta_agentow(&stan)?))
-}
-
-fn op_nazwy_agenta(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let agent = tekst_wymagany(obj, "agent")?;
-    let meta = meta_arg(obj)?;
-    let (hub, k, s) = nazwy_agenta(agent, meta.as_ref());
-    Ok(Value::Array(vec![
-        Value::String(hub),
-        Value::String(k),
-        Value::String(s),
-    ]))
-}
-
-fn op_notatka_pamieci(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let agent = tekst_wymagany(obj, "agent")?;
-    let cel = tekst_wymagany(obj, "cel")?;
-    let meta = meta_arg(obj)?;
-    let (rel, tytul, opis, hub) = notatka_pamieci(agent, cel, meta.as_ref())?;
-    Ok(Value::Array(vec![
-        Value::String(rel),
-        Value::String(tytul),
-        Value::String(opis),
-        Value::String(hub),
-    ]))
-}
-
-fn op_stan_pamieci(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let profil = sciezka(obj, "profil")?;
-    let cel = tekst_wymagany(obj, "cel")?;
-    let meta = meta_arg(obj)?;
-    stan_pamieci_value(&profil, cel, meta.as_ref())
-}
-
-fn op_zapisz_jak_hermes(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let plik = sciezka(obj, "plik")?;
-    let tresc = tekst_wymagany(obj, "tresc")?;
-    zapisz_jak_hermes(&plik, tresc)?;
-    Ok(Value::Null)
-}
-
-fn op_liczba(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let n = int_arg(obj, "n")?;
-    let n = usize::try_from(n).map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "n musi być liczbą nieujemną"))?;
-    let jeden = tekst_wymagany(obj, "jeden")?;
-    let kilka = tekst_wymagany(obj, "kilka")?;
-    let wiele = tekst_wymagany(obj, "wiele")?;
-    Ok(Value::String(liczba(n, jeden, kilka, wiele)))
-}
-
-fn op_zapisz_tozsamosc(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let sk = skarbiec_arg(obj)?;
-    let rel = tekst_wymagany(obj, "rel")?;
-    let body = tekst_wymagany(obj, "body")?;
-    let zmieniono = tekst_wymagany(obj, "zmieniono")?;
-    let plik = tekst_wymagany(obj, "plik")?;
-    let edycja = tekst_wymagany(obj, "edycja")?;
-    let pamiec = tekst_lub_pusty(obj, "pamiec")?;
-    let sekcje = bool_arg(obj, "sekcje", false);
-    let profil = tekst_lub_pusty(obj, "profil")?;
-    let wynik = zapisz_tozsamosc(&sk, rel, body, zmieniono, plik, edycja, &pamiec, sekcje, &profil)?;
-    Ok(Value::Bool(wynik))
-}
-
-fn op_zapewnij_hub(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let sk = skarbiec_arg(obj)?;
-    let folder = tekst_wymagany(obj, "folder")?;
-    Ok(Value::Bool(zapewnij_hub(&sk, folder)?))
-}
-
-fn op_zapisz_notatke_pamieci(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let sk = skarbiec_arg(obj)?;
-    let profil = sciezka(obj, "profil")?;
-    let cel = tekst_wymagany(obj, "cel")?;
-    let p = p_arg(obj)?;
-    let agent = match obj.get("agent") {
-        None | Some(Value::Null) => PROFIL_TOZSAMOSCI.to_owned(),
-        Some(Value::String(s)) => s.to_owned(),
-        Some(v) => return Err(zly_typ("agent", "tekstem", v)),
-    };
-    let meta = meta_arg(obj)?;
-    let wynik = zapisz_notatke_pamieci(&sk, &profil, cel, p.as_ref(), &agent, meta.as_ref())?;
-    Ok(Value::Bool(wynik))
-}
-
-fn op_skrot_wpisu(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let w = tekst_wymagany(obj, "w")?;
-    Ok(Value::String(skrot_wpisu(w)))
-}
-
-fn op_formatuj_wpis_listy(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let w = tekst_wymagany(obj, "w")?;
-    Ok(Value::String(formatuj_wpis_listy(w)))
-}
-
-fn op_obecne_wpisy_listy(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let plik = sciezka(obj, "plik")?;
-    let etykieta = tekst_wymagany(obj, "etykieta")?;
-    let mut lista: Vec<String> = obecne_wpisy_listy(&plik, etykieta).into_iter().collect();
-    lista.sort();
-    Ok(Value::Array(lista.into_iter().map(Value::String).collect()))
-}
-
-fn op_dopisz_szkic_pamieci(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let sk = skarbiec_arg(obj)?;
-    let agent = tekst_wymagany(obj, "agent")?;
-    let cel = tekst_wymagany(obj, "cel")?;
-    let wpisy = lista_tekstow(obj, "wpisy")?;
-    let marka = tekst_lub_pusty(obj, "marka")?;
-    let rel = dopisz_szkic_pamieci(&sk, agent, cel, &wpisy, &marka)?;
-    Ok(Value::String(rel))
 }
 
 fn op_odchudz_pamiec(obj: &Map<String, Value>, pelny: bool) -> Result<Value, Blad> {
@@ -767,11 +613,6 @@ fn op_blokada_usun(obj: &Map<String, Value>) -> Result<Value, Blad> {
 
 // ------------------------------------------------------------------------------------------------ sterowanie kompilacją
 
-fn op_pid_zyje(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let pid = int_arg(obj, "pid")?;
-    Ok(Value::Bool(pid_zyje(pid)))
-}
-
 fn op_znacznik_blokady(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let stan = sciezka(obj, "stan")?;
     Ok(znacznik_blokady(&stan)?.unwrap_or(Value::Null))
@@ -816,66 +657,11 @@ fn op_ostatnia_noc(obj: &Map<String, Value>) -> Result<Value, Blad> {
     Ok(Value::from(ostatnia_noc_oblicz(teraz, pora)))
 }
 
-fn stan_kompilacji_oblicz(stan: &Path) -> (f64, bool) {
-    let p = stan.join(STAN_KOMPILACJI);
-    let tekst = match przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 1) {
-        Ok(t) => t,
-        Err(_) => return (0.0, false),
-    };
-    let dane: Value = match serde_json::from_str(&tekst) {
-        Ok(v) => v,
-        Err(_) => return (0.0, false),
-    };
-    let Value::Object(mapa) = dane else {
-        return (0.0, false);
-    };
-    let ostatnia_val = mapa.get("ostatnia").cloned().unwrap_or(Value::Null);
-    let ostatnia = if prawdziwa(&ostatnia_val) {
-        match float_json(&ostatnia_val) {
-            Ok(x) => x,
-            Err(_) => return (0.0, false),
-        }
-    } else {
-        0.0
-    };
-    let raport = mapa.get("raport").cloned().unwrap_or(Value::Null);
-    let przerwana = if prawdziwa(&raport) {
-        match raport {
-            Value::Object(r) => r.get("przerwana").is_some_and(prawdziwa),
-            _ => return (0.0, false),
-        }
-    } else {
-        false
-    };
-    (ostatnia, przerwana)
-}
-
-fn op_stan_kompilacji(obj: &Map<String, Value>) -> Result<Value, Blad> {
-    let stan = sciezka(obj, "stan")?;
-    let (ostatnia, przerwana) = stan_kompilacji_oblicz(&stan);
-    Ok(Value::Array(vec![Value::from(ostatnia), Value::Bool(przerwana)]))
-}
-
 fn op_pora_kompilacji(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let skarbiec = sciezka(obj, "skarbiec")?;
     let stan = sciezka(obj, "stan")?;
     let teraz = float_arg(obj, "teraz")?;
     Ok(Value::Bool(pora_kompilacji(&skarbiec, &stan, teraz)?))
-}
-
-fn op_plik_pamieci_const() -> Value {
-    let mut mapa = Map::new();
-    for &(cel, plik) in PLIKI_PAMIECI.iter() {
-        mapa.insert(cel.to_owned(), Value::String(plik.to_owned()));
-    }
-    Value::Object(mapa)
-}
-
-fn op_limity_pamieci_const() -> Value {
-    let mut mapa = Map::new();
-    mapa.insert("memory".to_owned(), Value::from(LIMITY_PAMIECI.0));
-    mapa.insert("user".to_owned(), Value::from(LIMITY_PAMIECI.1));
-    Value::Object(mapa)
 }
 
 // ------------------------------------------------------------------------------------------------ dyspozytor
@@ -890,36 +676,18 @@ pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Res
         "plik_pamieci" => z(op_plik_pamieci(obj)),
         "wpisy_z_pamieci" => z(op_wpisy_z_pamieci(obj)),
         "czytaj_pamiec" => z(op_czytaj_pamiec(obj)),
-        "_limity_pamieci_z_configu" | "limity_pamieci_z_configu" => z(op_limity_z_configu(obj)),
         "limity_pamieci" => z(op_limity_pamieci(obj)),
         "zamek_pliku" => z(op_zamek_pliku(obj)),
         "zamek_pliku_zwolnij" | "zamek_pliku.zwolnij" => z(op_zwolnij_zamek_pliku(obj)),
         "zamek_pamieci" => op_zamek_pamieci(obj),
         "zamek_pamieci_zwolnij" | "zamek_pamieci.zwolnij" => z(op_zwolnij_zamek_pamieci(obj)),
-        "_zapisz_jak_hermes" | "zapisz_jak_hermes" => z(op_zapisz_jak_hermes(obj)),
-        "sprawdz_wpisy" => op_sprawdz_wpisy(obj, hermes),
-        "meta_agentow" => z(op_meta_agentow(obj)),
-        "nazwy_agenta" => z(op_nazwy_agenta(obj)),
-        "notatka_pamieci" => z(op_notatka_pamieci(obj)),
-        "stan_pamieci" => z(op_stan_pamieci(obj)),
         "zapisz_pamiec" => op_zapisz_pamiec(obj, hermes),
-        "_liczba" | "liczba" => z(op_liczba(obj)),
-        "_zapisz_tozsamosc" | "zapisz_tozsamosc" => z(op_zapisz_tozsamosc(obj)),
-        "zapewnij_hub" => z(op_zapewnij_hub(obj)),
-        "zapisz_notatke_pamieci" => z(op_zapisz_notatke_pamieci(obj)),
-        "_skrot_wpisu" | "skrot_wpisu" => z(op_skrot_wpisu(obj)),
-        "_formatuj_wpis_listy" | "formatuj_wpis_listy" => z(op_formatuj_wpis_listy(obj)),
-        "_obecne_wpisy_listy" | "obecne_wpisy_listy" => z(op_obecne_wpisy_listy(obj)),
-        "_dopisz_szkic_pamieci" | "dopisz_szkic_pamieci" => z(op_dopisz_szkic_pamieci(obj)),
-        "_odchudz_pamiec" => z(op_odchudz_pamiec(obj, true)),
         "odchudz_pamiec" => z(op_odchudz_pamiec(obj, false)),
         "synchronizuj_pamiec" => z(op_synchronizuj_pamiec(obj)),
         "progi_pamieci" => z(op_progi_pamieci(obj)),
         // sterowanie kompilacją i blokadą (wiedza.py 393-598)
-        "pid_zyje" => z(op_pid_zyje(obj)),
         "znacznik_blokady" => z(op_znacznik_blokady(obj)),
         "ostatnia_noc" => z(op_ostatnia_noc(obj)),
-        "stan_kompilacji" => z(op_stan_kompilacji(obj)),
         "pora_kompilacji" => z(op_pora_kompilacji(obj)),
         "Blokada" | "blokada" => z(op_blokada(obj)),
         "Blokada.wez" | "Blokada.__enter__" | "blokada_wez" | "blokada_enter" | "wez" => z(op_blokada_wez(obj)),
@@ -928,24 +696,6 @@ pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Res
         }
         "Blokada.powod" | "blokada_powod" | "powod" => z(op_blokada_powod(obj)),
         "Blokada.usun" | "blokada_usun" | "usun_blokade" => z(op_blokada_usun(obj)),
-        // stałe pamięci i kompilacji
-        "PLIKI_PAMIECI" => Ok(op_plik_pamieci_const()),
-        "LIMITY_PAMIECI" => Ok(op_limity_pamieci_const()),
-        "SEPARATOR_PAMIECI" => Ok(Value::String(SEPARATOR_PAMIECI.to_owned())),
-        "STAN_PAMIECI" => Ok(Value::String(STAN_PAMIECI.to_owned())),
-        "ARCHIWUM_PAMIECI" => Ok(Value::String(ARCHIWUM_PAMIECI.to_owned())),
-        "ZAMEK_PAMIECI" => Ok(Value::String(ZAMEK_PAMIECI.to_owned())),
-        "PROFIL_TOZSAMOSCI" => Ok(Value::String(PROFIL_TOZSAMOSCI.to_owned())),
-        "PAMIEC_WOLNE_MIN" => Ok(Value::from(PAMIEC_WOLNE_MIN)),
-        "PAMIEC_WOLNE_PO" => Ok(Value::from(PAMIEC_WOLNE_PO)),
-        "SZKIC_SPOKOJ_S" => Ok(Value::from(SZKIC_SPOKOJ_S)),
-        "SZKIC_NAJSTARSZY_S" => Ok(Value::from(SZKIC_NAJSTARSZY_S)),
-        "KOMPILACJA_PO_AWARII_S" => Ok(Value::from(KOMPILACJA_PO_AWARII_S as i64)),
-        "KOMPILACJA_NOC" => Ok(Value::Array(vec![
-            Value::from(KOMPILACJA_NOC.0),
-            Value::from(KOMPILACJA_NOC.1),
-        ])),
-        "STAN_KOMPILACJI" => Ok(Value::String(STAN_KOMPILACJI.to_owned())),
         _ => Err(BladPm::Zwykly(Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!("nieznana operacja pamięci: {op}"),

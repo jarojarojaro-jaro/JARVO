@@ -18,7 +18,6 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{blad_json_pythona, dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::tekst_sciezki;
-use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::tekst::{linie, zloz};
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 
@@ -182,20 +181,6 @@ fn tekst_kluczy_map(wpis: &Map<String, Value>) -> String {
         }
     }
     czesci.join("\n")
-}
-
-/// `tekst_kluczy(wpis)` z `wiedza.py`.
-pub(crate) fn tekst_kluczy(wpis: &Value) -> String {
-    match wpis {
-        Value::Object(m) => tekst_kluczy_map(m),
-        _ => String::new(),
-    }
-}
-
-/// `_odcisk_kluczy(tekst)` z `wiedza.py`.
-pub(crate) fn odcisk_kluczy(tekst: &str) -> String {
-    let hex = sha256_hex(tekst.as_bytes());
-    hex.chars().take(16).collect()
 }
 
 /// `notatka_do_kluczy(rel)` z `wiedza.py`.
@@ -945,22 +930,6 @@ fn uchylone_pozycje(linie: &[String]) -> BTreeMap<usize, Vec<usize>> {
         if !cele.is_empty() {
             wynik.insert(i, cele);
         }
-    }
-    wynik
-}
-
-/// `uchylenia_orzeczen(linie)` z `wiedza.py`.
-pub(crate) fn uchylenia_orzeczen(linie: &[String]) -> Map<String, Value> {
-    let pozycje = uchylone_pozycje(linie);
-    let mut wynik = Map::new();
-    for (i, cele) in pozycje {
-        let klucz = linie.get(i).cloned().unwrap_or_default();
-        let wart: Vec<Value> = cele
-            .iter()
-            .filter_map(|j| linie.get(*j).cloned())
-            .map(Value::String)
-            .collect();
-        wynik.insert(klucz, Value::Array(wart));
     }
     wynik
 }
