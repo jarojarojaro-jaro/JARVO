@@ -44,10 +44,10 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     let zywy = true;
     setBlad(null);
     // nieudane odświeżenie nie zasłania rozmowy, którą już widać: oś ponawia sama
-    const wczytaj = (przyrost) => akcje.otworzWatek(id, przyrost).catch((e) => {
+    const wczytaj = (przyrost) => akcje.otworzWatek(id, przyrost).then(() => { if (zywy) setBlad(null); }, (e) => {
       if (!zywy) return;
       if (sklep.stan().os[id] && !(e.status >= 400 && e.status < 500)) akcje.dociagnijOs(id);
-      else setBlad(e);
+      else { ustawiona.current = false; setBlad(e); }      // po ekranie błędu oś rysuje się od nowa: znów na dole
     });
     // Oś idzie od razu, bez czekania na subskrypcję; co przyszło, zanim serwer ją przyjął, dochodzi drugim, małym
     // odczytem. Tak samo po powrocie karty z tła: lider mógł w tym czasie zapomnieć jej wątek
@@ -201,7 +201,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     const nad = el.previousElementSibling;
     if (nad) ro.observe(nad);
     return () => ro.disconnect();
-  }, [!!przed]);
+  }, [!!przed, !!blad]);
   // Strona z serwera ma do 80 wpisów. Montujemy od końca, a przewinięcie do jej początku
   // dobiera kolejne okno z pamięci. Kotwica to id, nie liczba: nowa odpowiedź nie usuwa
   // dymków czytanych wyżej. W aplikacji z panelem nad rozmową początek musi być od razu.
@@ -240,7 +240,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     };
   }, []);
   React.useLayoutEffect(() => {
-    if (granica === undefined || ustawiona.current) return;
+    if (granica === undefined || ustawiona.current || blad) return;
     const el = scroller.current, g = el && el.querySelector(".j-nowe");
     if (od && (g ? g.offsetTop < el.clientHeight / 3 : el.scrollHeight <= el.clientHeight)) {
       kotwica.current = pozycje[Os.poczatekOkna(pozycje, od)].id;
@@ -257,7 +257,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     }
     // Po odsłonięciu pozycja może być ta sama i przeglądarka nie wyśle scroll.
     if (el) pam.current.t = el.scrollTop;
-  }, [granica, pierwsza]);
+  }, [granica, pierwsza, !!blad]);
   const wczesniej = (klik) => {
     const el = scroller.current, o = stanOsi.current;
     if (!el || !o || (!od && !o.przed) || o.laduje || doczytuje.current != null) return;
@@ -296,7 +296,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     const io = new IntersectionObserver((w) => { if (w.some((x) => x.isIntersecting)) wczesniej(); }, { root: scroller.current, rootMargin: "200px 0px 0px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [granica, id, !!przed, pierwsza]);
+  }, [granica, id, !!przed, pierwsza, !!blad]);
 
   // upuszczone pliki gdziekolwiek w wątku trafiają do kompozytora
   const [nad, setNad] = useState(false);

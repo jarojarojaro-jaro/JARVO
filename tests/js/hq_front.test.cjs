@@ -853,6 +853,59 @@ for (const jezyk of ["pl", "en"]) test(`Cofnięty wybór „Do:” na starcie od
     }
   } finally { T.wymus = null; }
 });
+// Przerwa w sieci przy otwieraniu rozmowy: po udanym odczycie widać rozmowę na dole, a obserwatory patrzą na nowe węzły
+for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const magazyn = utworzSklep({ ...stanPoczatkowy(), watki: { w: { nieprzeczytane: 0 } } });
+  const pozycje = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, rodzaj: "agent", agent: "jarvo", ts: i, przebieg_id: `p${i}`, tekst: "tekst\n".repeat(20) }));
+  const slowa = (k) => SLOWNIK[jezyk][k] || k, blad = Object.assign(new Error("siec"), { status: 0, tekst: () => slowa("blad.siec") });
+  const haki = {}, obserwowane = { ro: new Set(), io: new Set() };
+  const obserwator = (z) => class { observe(el) { this.el = el; z.add(el); } disconnect() { z.delete(this.el); } };
+  let siec = false, drzewo = [], Watek;
+  const wezel = (nazwa) => ({ nazwa, scrollHeight: 5000, clientHeight: 600, scrollTop: 0, scrollTo({ top }) { this.scrollTop = top - 600; }, children: [],
+    querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: 600 }) });
+  const r = miniReact(magazyn, () => Watek({ id: "w" }));
+  const Io = obserwator(obserwowane.io), Ro = obserwator(obserwowane.ro);
+  const ctx = vm.createContext({ ...r.haki, Os, T: slowa, isPL: () => jezyk === "pl", plytko, sklep: magazyn, useKartyWatku() {}, czekaNaTak: () => false,
+    IntersectionObserver: Io, ResizeObserver: Ro, window: { IntersectionObserver: Io, ResizeObserver: Ro },
+    document: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, api: { rozmowy: {} }, Ruch: { zachowanie: () => "auto" },
+    Strumien: { subskrybuj: () => new Promise(() => {}), naZdarzenie: (t, f) => { haki[t] = f; return () => {}; } },
+    akcje: { dociagnijOs() {}, zapomnijWatek() {}, wczesniejsze() {}, otworzWatek: async () => {
+      if (!siec) throw blad;
+      magazyn.zmien("os", { w: { pozycje, przed: "k", po: "40" } });
+    } },
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props: props || {}, dzieci })), cx: (x) => x, nazwaAgenta: (a) => a,
+    Pusto: "pusto", Spinner: 0, Ikona: 0, Przycisk: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E", PasekPodagentow: 0 });
+  Watek = vm.runInContext(zrodloStartu("31-watek.js") + "\n;Watek", ctx);
+  const refy = new Map();
+  const rysuj = () => r.rysuj((x) => {
+    drzewo = drzewoHtm(x);
+    // węzły, których nie ma na ekranie, znikają; nowe dostają nowy obiekt
+    const teraz = new Set(drzewo.map((y) => y?.props?.ref).filter(Boolean));
+    for (const ref of refy.keys()) if (!teraz.has(ref)) { ref.current = null; refy.delete(ref); }
+    for (const y of drzewo) if (y?.props?.ref && !refy.has(y.props.ref)) refy.set(y.props.ref, y.props.ref.current = wezel(y.props.class));
+  });
+  const zdarzenie = async (f) => { f(); for (let i = 0; i < 10; i++) { rysuj(); await null; } rysuj(); };
+  await zdarzenie(() => {});
+  assert.strictEqual(drzewo[0].props.tytul, slowa("blad.siec"));
+  siec = true;
+  await zdarzenie(() => haki.reset());
+  assert.ok(!drzewo.some((x) => x?.typ === "pusto"), "po udanym odczycie nie ma ekranu błędu");
+  const widac = drzewo.filter((x) => x?.typ === "E").map((x) => x.props.x.id);
+  assert.strictEqual(widac.at(-1), "m39");
+  const [scroller, tresc, gora] = ["j-watek-s", "j-os", "j-os-gora"].map((k) => drzewo.find((x) => x?.props?.class === k).props.ref.current);
+  assert.strictEqual(scroller.scrollTop, 4400);
+  assert.ok(obserwowane.ro.has(tresc) || obserwowane.ro.has(scroller), "dół trzyma się przy nowej treści");
+  assert.ok(obserwowane.io.has(gora), "starsze wiadomości doczytują się przy przewijaniu");
+  // rozmowa chwilowo niedostępna (404), mimo że jej treść jest już w pamięci: po powrocie też stoi na dole
+  siec = false; blad.status = 404;
+  await zdarzenie(() => haki.reset());
+  assert.strictEqual(drzewo[0].typ, "pusto");
+  siec = true;
+  await zdarzenie(() => haki.reset());
+  assert.strictEqual(drzewo.find((x) => x?.props?.class === "j-watek-s").props.ref.current.scrollTop, 4400);
+});
+
 test("PageUp w nowej rozmowie nie przechwytuje klawisza dla ukrytej osi", () => {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   let pole, ukryta = 0, widoczna = 0, przejeto = 0;
