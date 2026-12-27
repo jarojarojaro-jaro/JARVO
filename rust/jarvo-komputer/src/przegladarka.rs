@@ -1,6 +1,9 @@
 //! Przeglądarka Jarva natywnie: program, flagi startu, preferencje profilu i pobrane pliki.
 //! Przekład 1:1 z `komputer/przegladarka.py` (wyrocznia c69cbc2b + 28ae79c3).
 
+#[cfg(test)]
+mod testy_profilu;
+
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;

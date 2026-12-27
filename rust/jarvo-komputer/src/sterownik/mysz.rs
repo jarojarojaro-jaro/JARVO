@@ -1,5 +1,8 @@
 use super::*;
 
+#[cfg(test)]
+mod testy_profilu;
+
 use std::cell::Cell;
 
 use jarvo_fundament::json::{tekst_pythona, zaokraglij};
