@@ -15,6 +15,7 @@ mod kasowanie;
 mod platnosci;
 mod procesy;
 mod sciezki;
+mod telefon;
 mod tryby;
 
 const KONTEKSTY: [&str; 6] = ["kanban", "cron", "q", "podagent", "webhook", "brak"];
