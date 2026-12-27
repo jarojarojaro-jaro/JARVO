@@ -36,7 +36,7 @@ use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_podpowiedzi::{self, BladPodpowiedzi, Nawyki};
 use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
 use jarvo_logika_panelu::hq_sciezki;
-use jarvo_skarbiec::jezyk::{ANGIELSKI as JEZYK_ANGIELSKI, po_angielsku};
+use jarvo_skarbiec::jezyk::{ANGIELSKI as JEZYK_ANGIELSKI, po_angielsku, pole_jezyka};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -1451,6 +1451,9 @@ pub(crate) fn wlasciciel_sciezka(sciezka: &Path) -> Value {
     let mut firma = String::new();
     let mut jezyk = "pl";
     if let Ok(tekst) = czytaj_lossy(sciezka) {
+        if po_angielsku(&tekst) {
+            jezyk = "en";
+        }
         let tekst: String = tekst.chars().take(20_000).collect();
         let imie_raw = _pole(&tekst, "Imię / jak się zwracać").unwrap_or_default();
         let imie_czesc = imie_raw.split(',').next().unwrap_or("").split('(').next().unwrap_or("");
@@ -1461,9 +1464,6 @@ pub(crate) fn wlasciciel_sciezka(sciezka: &Path) -> Value {
         };
         let pierwsza = FIRMA_SPLIT_RE.split(&firma_raw).next().unwrap_or("");
         firma = _czysty(pierwsza, FIRMA_MAKS);
-        if po_angielsku(&tekst) {
-            jezyk = "en";
-        }
     }
     let mut out = Map::new();
     out.insert("imie".to_owned(), Value::String(imie));
@@ -1474,14 +1474,15 @@ pub(crate) fn wlasciciel_sciezka(sciezka: &Path) -> Value {
 
 /// Język spotkania w polu „Język”. Polski cofa tylko nasz wpis: co właściciel albo agent wpisał tam sam, zostaje.
 fn ustaw_jezyk(linie: &mut Vec<String>, jezyk: &str) {
-    let teraz = po_angielsku(&linie.join("\n"));
-    if jezyk == "en" && !teraz {
-        if !_ustaw_pole(linie, "Język", JEZYK_ANGIELSKI) {
-            _dopisz_liste(linie, "Jak ze mną pracować", &[format!("Język: {JEZYK_ANGIELSKI}")]);
+    let wartosc = if jezyk == "en" { JEZYK_ANGIELSKI } else { "polski" };
+    for linia in linie.iter_mut() {
+        let Some(obecny) = pole_jezyka(linia) else { continue };
+        if (obecny == JEZYK_ANGIELSKI) != (jezyk == "en") {
+            *linia = format!("- Język: {wartosc}");
         }
-    } else if jezyk == "pl" && teraz {
-        _ustaw_pole(linie, "Język", "polski");
+        return;
     }
+    _dopisz_liste(linie, "Jak ze mną pracować", &[format!("Język: {wartosc}")]);
 }
 
 fn zapisz_jezyk(user_md: &Path, jezyk: &str) -> io::Result<()> {

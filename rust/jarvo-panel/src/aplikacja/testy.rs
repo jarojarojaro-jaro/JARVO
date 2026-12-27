@@ -248,6 +248,25 @@ async fn blad_zapisu_profilu_cofa_opowiesc_takze_bez_zmiany_jezyka() {
 }
 
 #[tokio::test]
+async fn jezyk_nie_zmienia_notatki_o_jezykach_obcych() {
+    let p = Proba::nowa();
+    let user = p.plik("USER.md");
+    let notatka = "- Języki obce: niemiecki B2, angielski C1";
+    fs::create_dir_all(user.parent().unwrap()).unwrap();
+    for pole in ["  -  JĘZYK  : polski", ""] {
+        fs::write(&user, format!("## Jak ze mną pracować\n{notatka}\n{pole}\n")).unwrap();
+        for j in ["en", "pl"] {
+            let (kod, wynik) = p.popros("POST", "/app/jezyk", Some(json!({"jezyk": j}))).await;
+            assert_eq!(kod, 200);
+            let tekst = p.tekst("USER.md");
+            assert!(tekst.lines().any(|l| l == notatka));
+            assert_eq!(wynik["jezyk"], j);
+            assert_eq!(po_angielsku(&tekst), j == "en");
+        }
+    }
+}
+
+#[tokio::test]
 async fn jezyk_blad_kolejki_nie_zostawia_profilu_ani_opowiesci() {
     let p = Proba::nowa();
     let prosba = p.dom.path().join("jarvo/state/agenci-request");

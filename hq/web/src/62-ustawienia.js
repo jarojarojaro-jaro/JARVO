@@ -475,8 +475,12 @@ function SekcjaJezyk() {
     setZapis(true);
     try {
       if (jezyk === "en") await Zasoby.wczytaj("en");
-      await zadanie("POST", "/app/jezyk", { jezyk });
-      await ustawJezyk(jezyk);
+      const wynik = await zadanie("POST", "/app/jezyk", { jezyk });
+      if (wynik.jezyk !== jezyk) {
+        Komunikaty.pokaz(T("blad.ogolny"), { rodzaj: "blad" });
+        return;
+      }
+      await ustawJezyk(wynik.jezyk);
     } catch (e) {
       Komunikaty.pokaz(e.tekst ? e.tekst() : T("blad.siec"), { rodzaj: "blad" });
     } finally { setZapis(false); }
