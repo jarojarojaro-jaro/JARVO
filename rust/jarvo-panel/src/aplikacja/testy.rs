@@ -227,6 +227,27 @@ fn sekrety_z_opowiesci_nie_trafiaja_do_pliku() {
 }
 
 #[tokio::test]
+async fn blad_zapisu_profilu_cofa_opowiesc_takze_bez_zmiany_jezyka() {
+    let p = Proba::nowa();
+    assert_eq!(p.zapisz(json!({"imie": "Ola", "historia": "Moja firma"})).await.0, 200);
+    let historia = p.tekst("opowieść właściciela.md");
+    let profil = p.tekst("USER.md");
+    // Tylko zapis profilu kończy się błędem, katalog opowieści pozostaje zapisywalny.
+    fs::create_dir(p.plik(&format!(".USER.md.{}.tmp", std::process::id()))).unwrap();
+    for jezyk in [json!("en"), json!("pl"), Value::Null] {
+        for tekst in ["", "Inna firma"] {
+            let mut dane = json!({"imie": "Ola", "historia": tekst});
+            if !jezyk.is_null() {
+                dane["jezyk"] = jezyk.clone();
+            }
+            assert_eq!(p.zapisz(dane).await.0, 500);
+            assert_eq!(p.tekst("opowieść właściciela.md"), historia);
+            assert_eq!(p.tekst("USER.md"), profil);
+        }
+    }
+}
+
+#[tokio::test]
 async fn jezyk_blad_kolejki_nie_zostawia_profilu_ani_opowiesci() {
     let p = Proba::nowa();
     let prosba = p.dom.path().join("jarvo/state/agenci-request");

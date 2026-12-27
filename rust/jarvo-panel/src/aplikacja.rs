@@ -646,20 +646,21 @@ fn przywroc_plik(plik: &Path, przed: Option<Vec<u8>>) -> io::Result<()> {
     }
 }
 
-// Wywołujący trzyma zamek profilu także na czas zlecenia budowy. Gdy kolejka
-// odrzuci zmianę, cofamy oba zapisy spotkania, także utworzenie i usunięcie pliku.
+// Pod zamkiem profilu opowieść zapisuje się przed USER.md. Błąd zapisu profilu
+// cofa opowieść, a błąd zlecenia budowy cofa oba pliki.
 fn ze_zmiana_jezyka<T>(
     stan: &Stan,
     jezyk: Option<&str>,
     zmienia_opowiesc: bool,
     zapisz: impl FnOnce() -> io::Result<T>,
 ) -> io::Result<T> {
-    let Some(jezyk) = jezyk else { return zapisz() };
-    let przed = poprzednia_tresc(&stan.user_md)?;
+    let przed = if jezyk.is_some() {
+        poprzednia_tresc(&stan.user_md)?
+    } else {
+        None
+    };
     let bylo_en = przed.as_deref().is_some_and(|t| po_angielsku(&String::from_utf8_lossy(t)));
-    if bylo_en == (jezyk == "en") {
-        return zapisz();
-    }
+    let zmiana = jezyk.is_some_and(|j| bylo_en != (j == "en"));
     let historia = if zmienia_opowiesc {
         let plik = opowiesc::plik(&stan.user_md);
         let tresc = poprzednia_tresc(&plik)?;
@@ -667,16 +668,17 @@ fn ze_zmiana_jezyka<T>(
     } else {
         None
     };
-    let wynik = zapisz()?;
-    if let Err(e) = jarvo_logika_instalacji::agenci::zlec_przebudowe(&stan.jarvo_dir) {
-        let profil = przywroc_plik(&stan.user_md, przed);
-        if let Some((plik, tresc)) = historia {
-            przywroc_plik(&plik, tresc)?;
-        }
-        profil?;
-        return Err(io::Error::other(e.to_string()));
+    let wynik = match zapisz() {
+        Ok(w) if zmiana => match jarvo_logika_instalacji::agenci::zlec_przebudowe(&stan.jarvo_dir) {
+            Ok(()) => Ok(w),
+            Err(e) => przywroc_plik(&stan.user_md, przed).and(Err(io::Error::other(e.to_string()))),
+        },
+        inne => inne,
+    };
+    if wynik.is_err() && let Some((plik, tresc)) = historia {
+        przywroc_plik(&plik, tresc)?;
     }
-    Ok(wynik)
+    wynik
 }
 
 async fn trasa_jezyk(State(stan): State<Stan>, request: Request) -> Response {
