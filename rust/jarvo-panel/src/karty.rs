@@ -93,11 +93,12 @@ fn zbuduj_stan(home: &Path, ids: &[String], agencja: &Agencja) -> Result<Map<Str
     let stan = hq_karty::stan_kart::<Blad>(&db, ids, &mut zrodla, &mut || Ok(()))?;
     // stan_kart może zwrócić częściowy wynik po błędzie odczytu. Brak w odpowiedzi kończy
     // odpytywanie wątku, więc przedtem sprawdzamy, czy karta rzeczywiście zniknęła.
-    if stan.len() < ids.len() && db.try_exists().map_err(Blad::bez_sciezki)? {
+    let poprawne = hq_karty::poprawne_id(ids.iter().map(String::as_str));
+    if stan.len() < poprawne.len() && db.try_exists().map_err(Blad::bez_sciezki)? {
         let blad = |e| Blad::bez_sciezki(std::io::Error::other(e));
         let conn = sqlite::otworz_ro(&db, Duration::from_secs(2)).map_err(blad)?;
         let mut jest = conn.prepare("SELECT 1 FROM tasks WHERE id=?").map_err(blad)?;
-        for id in hq_karty::poprawne_id(ids.iter().map(String::as_str)) {
+        for id in poprawne {
             if !stan.contains_key(&id) && jest.exists([id]).map_err(blad)? {
                 return Err(Blad::bez_sciezki(std::io::Error::other("Niepełny odczyt kart")));
             }
@@ -426,6 +427,27 @@ mod testy {
             .execute_batch("DROP TABLE task_events")
             .unwrap();
         assert!(stan("t_aaaa").is_err());
+    }
+
+    /// Neon 322.9: pytanie bez poprawnego numeru karty nie zagląda do bazy, a nieczytelna baza dalej jest błędem.
+    #[test]
+    fn pytanie_bez_numeru_karty_nie_czyta_bazy() {
+        let dom = tempfile::tempdir().unwrap();
+        Connection::open(dom.path().join("kanban.db"))
+            .unwrap()
+            .execute_batch("CREATE TABLE inna (x)")
+            .unwrap();
+        let agencja = Agencja {
+            recenzent: "jarvo".into(),
+            znani: HashSet::new(),
+        };
+        let stan = |ids: &[&str]| {
+            let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+            zbuduj_stan(dom.path(), &ids, &agencja)
+        };
+        assert!(stan(&[""]).unwrap().is_empty());
+        assert!(stan(&["zly", "t_ABCD"]).unwrap().is_empty());
+        assert!(stan(&["t_aaaa"]).is_err());
     }
 
     #[test]
