@@ -2307,6 +2307,11 @@ fn usun_windows(prog: &str, argi: &[Arg], jezyk: Jezyk, cwd: Option<&str>, dom: 
             wym = wym || opcje.iter().any(|(o, _)| o == "q" || o == "f");
             continue;
         }
+        // cmd nie zna parametrów PowerShella: `rd /s /q C:\kat -WhatIf` kasuje katalog i szuka drugiego o nazwie `-WhatIf`
+        if jezyk == Jezyk::Cmd && prog != "rm" {
+            cele.extend(cele_windows(a, jezyk, false));
+            continue;
+        }
         let Some((o, po_dwukropku)) = parametr_ps(a) else {
             cele.extend(cele_windows(a, jezyk, false));
             continue;
@@ -3777,6 +3782,12 @@ mod testy {
             "powershell -c 'ri -Rec -Fo ~/notatki,~'",
             "cmd /c \"rd /s /q %USERPROFILE%\"",
             "cmd //c rd //s //q /home/ktos",
+            // Neon, cały kod (zgody 1): dla cmd te słowa to nazwy, a nie parametry PowerShella
+            "cmd /c \"rd /s /q %USERPROFILE% -WhatIf\"",
+            "cmd /c \"rd /s /q %USERPROFILE% -wi\"",
+            "cmd /c \"rd /s /q nie_ma -e %USERPROFILE%\"",
+            "cmd /c \"rd /s /q -Exclude %USERPROFILE%\"",
+            "cmd /c \"rmdir /s /q -Recurse:$false %USERPROFILE%\"",
             "rm -rf /home/ktos",
         ] {
             assert_eq!(decyzja(polecenie), "block", "{polecenie}");
@@ -3785,6 +3796,8 @@ mod testy {
             "powershell -Command \"Remove-Item stary.log\"",
             "powershell -Command \"Remove-Item -Recurse -Force ~ -WhatIf\"",
             "cmd /c \"del notatka.txt\"",
+            "cmd /c \"del notatka.txt -kopia.txt\"",
+            "cmd /c \"rd /s /q build\"",
             "rmdir pusty",
         ] {
             assert_eq!(decyzja(polecenie), "approve", "{polecenie}");
