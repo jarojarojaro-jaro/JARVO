@@ -4400,12 +4400,7 @@ impl Rejestr {
             return;
         };
         let cel = self.przebieg(&jako_tekst(q.get("dopisany_do")));
-        // dopisek czekał w pamięci procesu, którego już nie ma: nikt inny go nie wykona, choćby brama tego nie wiedziała
-        let los = match los {
-            Err(_) if self.brama_nowsza_niz_tura(cel.as_ref()) => Ok("brak".to_owned()),
-            los => los,
-        };
-        // zapis czytany po odpowiedzi bramy: od tej chwili dopisek nie może już wejść
+        // Zapis czytamy po odpowiedzi bramy: od tej chwili dopisek nie może już wejść.
         let w_sesji = if matches!(los.as_deref(), Ok("weszla")) {
             Some(true)
         } else {
@@ -4418,13 +4413,17 @@ impl Rejestr {
             (Some(false), Ok(los)) => {
                 self.dopisek_wrocil_wew(&mut st, &q, cel.as_ref(), los != "wycofany");
             }
-            (None, _) => {
+            // Stary bufor zniknął, ale dopiero brak śladu w historii pozwala wysłać dopisek osobno.
+            (Some(false), Err(_)) if self.brama_nowsza_niz_tura(cel.as_ref()) => {
+                self.dopisek_wrocil_wew(&mut st, &q, cel.as_ref(), true);
+            }
+            (None, Ok(_)) => {
                 self.niepewny_dopisek_wew(&mut st, &q, PROB_ODBIORU);
             }
-            (Some(false), Err(e)) => {
+            (_, Err(e)) => {
                 let prob = match e.status {
-                    // brama sprzed tej wtyczki
-                    Some(404 | 405) => 0,
+                    // Brama sprzed tej wtyczki. Jeśli nie znamy historii, ponawiamy jeszcze jej odczyt.
+                    Some(404 | 405) if w_sesji.is_some() => 0,
                     // bramy nie ma, więc i tak nic nie ruszy; po starcie odpowie albo okaże się nowsza niż tura
                     None if e.kod == "niedostepna" && !e.dotarlo => u32::MAX,
                     // brama wstaje albo nie odpowiada

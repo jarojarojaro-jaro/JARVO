@@ -22,6 +22,7 @@ struct Hermes {
     odmawia: bool,
     /// Rozmowę blokuje coś, czego panel nie zna.
     obca_blokada: bool,
+    blad_odbioru: Option<StatusCode>,
 }
 
 impl Hermes {
@@ -54,6 +55,11 @@ impl Hermes {
         };
         if sciezka.contains("/api/sessions") {
             return ok(json!({}));
+        }
+        if sciezka == "/jarvo/dopisek/odbierz"
+            && let Some(status) = self.blad_odbioru
+        {
+            return (status, String::new());
         }
         let Some((_, reszta)) = sciezka.split_once("/v1/runs") else {
             return (StatusCode::NOT_FOUND, "404: Not Found".to_owned());
@@ -536,6 +542,41 @@ async fn dopisek_po_restarcie_nie_wraca_bez_odczytu_historii() {
             s.rej.odbierz_dopisek(&pid).await;
             assert_eq!(s.stan(&pid), "wlaczony");
         }
+        assert!(s.hermes().wyslane.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn dopisek_czeka_na_brame_takze_przy_niedostepnej_historii() {
+    for niedostepna in [false, true] {
+        let s = Proba::nowa().await;
+        let tura = s.sprzed_restartu("zrób plik", "przerwane", "unknown");
+        let pid = s.przebieg("wyślij plik", json!({"stan": "dopisany", "dopisany_do": tura}));
+        let c = Connection::open(s.dom.path().join("profiles/jarvo/state.db")).unwrap();
+        c.execute(
+            "INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s1', 'user', ?, 1)",
+            [czytnik::znak_dopisku(&pid)],
+        )
+        .unwrap();
+        c.execute_batch("ALTER TABLE messages RENAME TO niedostepne").unwrap();
+        let prob = if niedostepna {
+            std::fs::write(s.dom.path().join("gateway.pid"), "{}").unwrap();
+            s.rej.brama().zamknij().await;
+            PROB_ODBIORU_BEZ_BRAMY
+        } else {
+            s.hermes().blad_odbioru = Some(StatusCode::SERVICE_UNAVAILABLE);
+            PROB_ODBIORU
+        };
+        {
+            let mut st = s.rej.stan_lock();
+            st.sprzed_startu.insert(pid.clone());
+            st.proby_odbioru.insert(pid.clone(), prob - 1);
+        }
+        s.rej.odbierz_dopisek(&pid).await;
+        assert_eq!(s.stan(&pid), "dopisany");
+        c.execute_batch("ALTER TABLE niedostepne RENAME TO messages").unwrap();
+        s.rej.odbierz_dopisek(&pid).await;
+        assert_eq!(s.stan(&pid), "wlaczony");
         assert!(s.hermes().wyslane.is_empty());
     }
 }
