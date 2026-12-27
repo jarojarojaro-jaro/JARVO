@@ -1074,7 +1074,7 @@ pub(crate) fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Va
         return Some(straznik);
     }
     if tool_name == "browser_exec" {
-        return None;
+        return crate::platnosci::skrypt_przegladarki(tool_name, &tekst_nagrywania);
     }
     if tool_name == "execute_code" {
         if let Some(bc) = bez_czl.as_deref().filter(|s| !s.is_empty()) {
