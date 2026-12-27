@@ -1100,7 +1100,8 @@ impl Zbieracz {
         let rows = zapytanie_conn(
             &g,
             "SELECT substr(prompt, 1, 600) AS prompt FROM zadania WHERE agent = ? AND zlecil = 'JARO' \
-             AND rodzaj IN ('panel', 'omp') AND start_at BETWEEN ? AND ? ORDER BY start_at DESC LIMIT 1",
+             AND rodzaj IN ('panel', 'omp') AND trim(prompt) <> '' AND start_at BETWEEN ? AND ? \
+             ORDER BY start_at DESC LIMIT 1",
             &[
                 SqlValue::Text(agent.to_owned()),
                 SqlValue::Real(do_kiedy - 86_400.0),
@@ -2644,8 +2645,7 @@ impl Zbieracz {
                 }
                 let mut prompt = opis_wiadomosci(&tekst_lub_pusty(wpis.get("prompt")));
                 // wiadomość automatu w trakcie pracy nie jest jej opisem: agent dalej robi to, o co prosił właściciel
-                if !prompt.is_empty()
-                    && tekst_lub_pusty(wpis.get("zlecil")) != "JARO"
+                if crate::os_floty::automat(&tekst_lub_pusty(wpis.get("prompt"))).is_some()
                     && let Some(od_wlasciciela) =
                         self.zlecenie_wlasciciela(&agent, wpis.get("start_at").and_then(Value::as_f64))?
                 {
@@ -3279,18 +3279,28 @@ mod testy {
         let mut z = Zbieracz::nowy(kat.path().to_path_buf());
         rozmowy(
             &z,
-            "INSERT INTO wpisy VALUES ('a', 'napraw audyt kodu', NULL), ('b', '[Automat Operatora, nie JARO] Limit podagentów', NULL),
-              ('c', '[Strażnik CPU serwera, nie właściciel] Zatrzymaj', NULL);
+            "INSERT INTO wpisy VALUES ('a', 'napraw audyt kodu', NULL), ('a2', '  ', NULL),
+              ('b', '[Automat Operatora, nie JARO] Limit podagentów', NULL),
+              ('c', '[Strażnik CPU serwera, nie właściciel] Zatrzymaj', NULL), ('d', 'policz ceny', NULL),
+              ('e', '[Operator] sprawdź wynik', NULL);
              INSERT INTO przebiegi VALUES ('a', 'v', 'a', 's:op', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 100, 101),
+              ('a2', 'v', 'a2', 's:op', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 101, 101),
               ('b', 'v', 'b', 's:op', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 102, NULL),
-              ('c', 'w', 'c', 'jarvo', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 103, NULL);",
+              ('c', 'w', 'c', 'jarvo', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 103, NULL),
+              ('d', 'u', 'd', 'web', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 104, 105),
+              ('e', 'u', 'e', 'web', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 106, NULL);",
         );
         os(&mut z, 110.0);
         let opisy: Vec<String> = z.otwarte().unwrap().into_iter().map(|o| o.opis).collect();
-        // agent bez wcześniejszej wiadomości właściciela pokazuje to, co dostał
+        // pusta wiadomość właściciela nie zasłania zlecenia; agent bez wcześniejszej wiadomości właściciela pokazuje
+        // to, co dostał; zlecenie od Operatora to praca, a nie automat
         assert_eq!(
             opisy,
-            ["napraw audyt kodu", "[Strażnik CPU serwera, nie właściciel] Zatrzymaj"]
+            [
+                "napraw audyt kodu",
+                "[Strażnik CPU serwera, nie właściciel] Zatrzymaj",
+                "[Operator] sprawdź wynik"
+            ]
         );
     }
 
