@@ -365,7 +365,7 @@ fn zbuduj_stan_podgladu(home: &Path, jarvo_dir: &Path) -> StanPodgladu {
 
 fn kroje_root_dla(home: &Path) -> PathBuf {
     let plugin = home.join("plugins").join("jarvo-hq").join("dashboard");
-    let pierwszy = plugin.join("dist").join("fonts").join("kroje");
+    let pierwszy = plugin.join("dist").join("zasoby").join("kroje");
     let mut kandydaci = vec![
         pierwszy.clone(),
         rodzic_pathlib(&plugin).join("web").join("fonts").join("kroje"),

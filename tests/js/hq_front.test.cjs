@@ -13,7 +13,7 @@ const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
   "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "18-kroki-modelu.js", "33-komendy.js", "33-stopka.js", "37-podagenci.js", "37-poznajmy.js", "42-reaktor.js",
   "64-raporty.js", "64-brief.js", "65-os-floty.js", "65-os-teraz.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
-const PRZED = `const React = { useSyncExternalStore: (_, f) => f() }; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const EFEKTY = [], useEffect = (f, od) => { EFEKTY.push(Object.assign(f, { od })); };
+const PRZED = `const React = { useSyncExternalStore: (_, f) => f(), useDeferredValue: (v) => v }; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const EFEKTY = [], useEffect = (f, od) => { EFEKTY.push(Object.assign(f, { od })); };
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };
 const nazwaRozmowcy = (r) => (!isPL() && r.nazwa_en) || r.nazwa; const nazwaAgenta = (a) => a || "";\n`;
 const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfBezZnakow, ostStoi, ostNazwa, ostZasoby, ostWolneTekst, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, Raport, RaportPelny, briefDoWidoku, Brief, BladAkt, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
@@ -525,6 +525,23 @@ test("Os.listaZmiana: wstawia, przesuwa, usuwa przy archiwizacji, nie dokleja w 
 
 // ------------------------------------------------------------------------------------------------ strony osi
 const p = (id, o = {}) => ({ id, rodzaj: "agent", ts: 1, tekst: id, ...o });
+test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
+  const historia = Array.from({ length: 80 }, (_, i) => p(`m${i}`, { tekst: "Raport. ".repeat(1000) }));
+  const od = Os.poczatekOkna(historia, historia.length);
+  assert.deepStrictEqual(historia.slice(od).map((x) => x.id), ["m79"]);
+  const granica = Os.noweOdTad(historia, 17);
+  const pierwsza = Os.poczatekOkna(historia, historia.length, granica);
+  assert.ok(pierwsza < historia.findIndex((x) => x.id === granica));
+  const krotkie = Array.from({ length: 80 }, (_, i) => p(`w${i}`));
+  const widoczne = [];
+  for (let i = krotkie.length; i;) {
+    const j = Os.poczatekOkna(krotkie, i);
+    assert.ok(j < i && i - j < 20);
+    widoczne.unshift(...krotkie.slice(j, i));
+    i = j;
+  }
+  assert.deepStrictEqual(widoczne, krotkie);
+});
 test("Os.osStrona: najnowsza, starsze, nowsze, podmiana po id, pełna", () => {
   let os = Os.osStrona(null, { pozycje: [p("a"), p("b")], przed: "kp", po: "kn" });
   eq(os.pozycje.map((x) => x.id), ["a", "b"]);
@@ -538,6 +555,17 @@ test("Os.osStrona: najnowsza, starsze, nowsze, podmiana po id, pełna", () => {
   eq([os.przed, os.po], ["kp2", "kn2"]);
   os = Os.osStrona(os, { pozycje: [p("q")], pelny: true, po: "kn3" }, "po");
   eq(os.pozycje.map((x) => x.id), ["q"]);
+});
+test("Przyrost w czasie przewijania: powtórka nie odświeża osi, inna treść dochodzi, kompresja wymienia oba kursory", () => {
+  const os = { pozycje: [p("a", { kroki: [{ verb: "czytam" }] })], laduje: true, po: "k", przed: "b" };
+  const odp = { pozycje: JSON.parse(JSON.stringify(os.pozycje)), po: "k" };
+  assert.strictEqual(Os.osStrona(os, odp, "po"), os);
+  odp.pozycje[0].kroki[0].verb = "piszę";
+  const nowa = Os.osStrona(os, odp, "po");
+  assert.strictEqual(nowa.pozycje[0].kroki[0].verb, "piszę");
+  assert.strictEqual(nowa.laduje, true);
+  const pelna = Os.osStrona(nowa, { ...odp, pelny: true, przed: "b2", po: "k2" }, "po");
+  eq([pelna.przed, pelna.po, pelna.laduje], ["b2", "k2", false]);
 });
 test("Os.osStrona: spóźniona odpowiedź agenta staje przed późniejszą wiadomością właściciela (25.11)", () => {
   // 25.11: pytanie wysłane 0,1 s po odpowiedzi Jarva stało nad nią, bo wpis był już na końcu, a odpowiedź przyszła
@@ -2014,7 +2042,8 @@ ASYNC_AKT.push(async () => {
   // brief dnia się nie wczytał: wpisy stoją, a obok jest błąd z „Ponów”
   const w = widokAkt(M.Historia, { trasa: { dzien: "2026-12-24" } });
   const pusty = { wpisy: [], briefy: [], rodzaje: [] };
-  kontekst.api = { raporty: { kalendarz: async () => pusty, lista: async () => ({ raporty: [{ id: "a", ts: 5, stan: "ok" }], przeczytane_do: 9 }) }, aktualizacje: { briefDnia: async () => { throw new Error("baza zajęta"); } } };
+  kontekst.api = { raporty: { kalendarz: async () => pusty, lista: async () => ({ raporty: [{ id: "a", ts: 5, stan: "ok" }], przeczytane_do: 9 }) },
+    aktualizacje: { lista: async () => listaAkt(), briefDnia: async () => { throw new Error("baza zajęta"); } } };
   Object.assign(kontekst, { window: {}, document: { addEventListener() {} } });
   w.efekty.forEach((f) => f());
   for (const n of ["api", "window", "document"]) delete kontekst[n];
@@ -2550,7 +2579,7 @@ test("Mózg: teksty interfejsu bez myślników „—” i „–”", () => {
 // opcje wybieraków w pamięci karty (wysuwka otwiera się od razu) i stan z licznika ponad zapamiętanymi opcjami
 const STOPKA = (() => {
   const wolania = [];
-  const ctx = vm.createContext({ React: {}, html: () => null, Zasoby: { daj() {} }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp,
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, React: {}, html: () => null, Zasoby: { daj() {} }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp,
     Promise, wolania, api: { rozmowy: { opcje: (w) => { wolania.push(w); return w === "zly" ? Promise.reject(new Error("x")) : Promise.resolve({ opcje: { model: "a", wysilek: "", fast: false, modele: [{ model: "a", biezacy: true }, { model: "b", biezacy: false }] } }); } } } });
   vm.runInContext(fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8") + "\n;globalThis.M = { opcjeWatku, opcjeZPamieci, zLicznikiem };", ctx);
   return { ...ctx.M, wolania };
@@ -2581,7 +2610,7 @@ test("Wybór modelu: na dole „Dodaj model” prowadzi do Ustawień › Model",
   // 1.12: lista ma tylko podłączonych dostawców (komendy.dostawcy_bramy), nowego dostawcę dodaje się w Ustawieniach
   const trasy = [];
   const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
-  const ctx = vm.createContext({ React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
     L: (pl, en) => `${pl}/${en}`, useState: (v) => [typeof v === "function" ? v() : v, () => {}], useMemo: (f) => f(),
     useRef: (v) => ({ current: v }), useTelefon: () => false, Ikona: () => null, Zasoby: { daj() {} },
     Trasa: { idz: (t) => trasy.push(t) }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp });
@@ -2598,7 +2627,7 @@ test("Wybór modelu: niezalogowany dostawca wyszarzony z Zaloguj, zewnętrzny AC
   const trasy = [], wybrane = [];
   const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
   let stany = [], idx = 0;
-  const ctx = vm.createContext({ React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
     L: (pl) => pl, useState: (v) => { const k = idx++; if (!(k in stany)) stany[k] = typeof v === "function" ? v() : v; return [stany[k], (nv) => { stany[k] = typeof nv === "function" ? nv(stany[k]) : nv; }]; },
     useMemo: (f) => f(), useRef: (v) => ({ current: v }), useTelefon: () => false, Ikona: () => null, Zasoby: { daj() {} },
     Trasa: { idz: (t) => trasy.push(t) }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp });
@@ -3423,6 +3452,31 @@ function modulyPodagentow() {
 }
 
 // ------------------------------------------------------------------------------------------------ Ustawienia: Użycie i Eksport
+test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu okna na komputerze fokus nie zostaje pod nim", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  let tel, fokus = false;
+  const efekty = [], el = { contains: () => false, querySelectorAll: () => [], focus: () => { fokus = true; } };
+  const ctx = vm.createContext({ React: { useLayoutEffect() {} }, Zasoby: { daj() {} }, T, SLOWNIK, Czas,
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useTelefon: () => tel, cx: (...a) => a.join(" "),
+    useRef: () => ({ current: el }), useState: (x) => [x?.visibility ? { left: 10 } : x, () => {}],
+    useEffect: (f) => efekty.push(f), useWarstwa() {}, document: {}, setTimeout: () => 1,
+  });
+  const M = vm.runInContext(fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8") + "\n;({ Wysuwka, LimitWybor })", ctx);
+  const wezly = (x) => Array.isArray(x) ? x.flatMap(wezly) : x?.typ ? [x, ...x.dzieci.flatMap(wezly)] : [];
+  try {
+    for (const lang of ["pl", "en"]) for (tel of [true, false]) {
+      T.wymus = lang;
+      efekty.length = 0;
+      fokus = false;
+      const children = M.LimitWybor({ konto: { nazwa: "Plan", okna: [{ id: "5h", procent: 35 }, { id: "7d", procent: 90 }] } });
+      const widok = wezly(M.Wysuwka({ klasa: "is-limit", children }));
+      const paski = widok.filter((x) => x.props?.role === "meter");
+      eq(paski.map((x) => [x.props["aria-label"], x.props["aria-valuenow"]]), [[T("limity.5h_pelna"), 35], [T("limity.7d_pelna"), 90]]);
+      for (const f of efekty) f();
+      if (!tel) assert.ok(fokus);
+    }
+  } finally { T.wymus = null; }
+});
 {
   const ctx = vm.createContext({ React: {}, Zasoby: { daj() {} }, html: () => null, T, SLOWNIK, Czas, Date, Math, JSON, Set, Object, Array, String });
   vm.runInContext(fs.readFileSync(path.join(SRC, "62-ustawienia.js"), "utf8")
@@ -3504,7 +3558,9 @@ function modulyPodagentow() {
 }
 
 // ------------------------------------------------------------------------------------------------ aplikacje agentów
-const ASYNC = ASYNC_AKT.map((f) => f());
+// Lista i Historia zmieniają tę samą pamięć oraz numer ostatniego odczytu w jednym kontekście VM.
+let poprzedniaAkt = Promise.resolve();
+const ASYNC = ASYNC_AKT.map((f) => (poprzedniaAkt = poprzedniaAkt.then(f)));
 test("Trasa: #/app/<agent>[/<widok>] w obie strony, zły agent = start", () => {
   eq(Trasa.parsuj("#/app/jarvo-workout"), { widok: "app", agent: "jarvo-workout" });
   eq(Trasa.parsuj("#/app/jarvo-workout/odznaki"), { widok: "app", agent: "jarvo-workout", zakladka: "odznaki" });
@@ -4201,7 +4257,7 @@ test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce",
   }
   T.wymus = null;
   const zrodlo = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} },
     React: {}, Zasoby: { daj() {} }, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
     isPL: () => true, L: (pl) => pl, T, Intl,
     useState: (v) => [v, () => {}], useRef: (v) => ({ current: v }), useEffect: () => {}, useSklep: () => null,
@@ -4237,13 +4293,15 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   // 2. ModelStartu renderuje pigułkę gdy wybrano model lokalny, nawet bez domyślnego o.model
   const stopkaSrc = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
   const stany = [null, { model: "", modele: [], zaplecze: "hermes" }, null];
-  let i = 0;
-  const ctxS = vm.createContext({
+  let i = 0, wybrany = { model: "qwen3-4b", provider: "local-ai" };
+  const pamiec = {};
+  const ctxS = vm.createContext({ SLOWNIK: { pl: {}, en: {} },
     React: {}, Zasoby: { daj() {} },
     html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
     isPL: () => true, L: (pl) => pl, T, Intl, krotkiModel: M.krotkiModel,
-    useState: (v) => [stany[i++], () => {}], useRef: (v) => ({ current: v }), useEffect: () => {},
-    useSklep: (sel) => sel({ model_startu: { model: "qwen3-4b", provider: "local-ai" } }),
+    useState: (v) => [stany[i++], () => {}], useRef: (v) => ({ current: v }), useEffect: () => {}, useMemo: (f) => f(),
+    Pamiec: { wez: (k, d) => pamiec[k] ?? d, daj: (k, v) => { pamiec[k] = v; } },
+    useSklep: (sel) => sel({ model_startu: wybrany }),
     useTelefon: () => false, useWarstwa: () => {}, Ikona: () => null, Leniwy: () => null,
     zadanie: () => Promise.resolve({ opcje: {} }), sklep: { ustaw: () => {} },
     Date, Math, JSON, Number, String, Object, Array, RegExp, Map, Set, setTimeout, clearTimeout,
@@ -4252,6 +4310,12 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   const ms = ctxS.MS.ModelStartu({ agent: "jarvo" });
   assert.ok(JSON.stringify(ms).includes("qwen3-4b"),
     "ModelStartu pokazuje wybrany model lokalny bez domyślnego o.model");
+  // lista modeli jeszcze nie przyszła: pigułka od razu pokazuje model z ostatniego wejścia, a bez niego nie zmyśla
+  wybrany = null; stany[1] = null;
+  for (const [znany, jest] of [["model-z-pamieci", true], [null, false]]) {
+    i = 0; pamiec["jarvo.model_domyslny.jarvo"] = znany;
+    assert.strictEqual(JSON.stringify(ctxS.MS.ModelStartu({ agent: "jarvo" })).includes("j-pig"), jest);
+  }
   assert.ok(stopkaSrc.includes("tryb: modelLokalny(dost, arg) ? s.tryb : null"),
     "zmiana modelu na chmurę od razu czyści tryb w stopce");
 });
@@ -4351,7 +4415,7 @@ test("AudioMenu (44-audio.js): przy earshot === false chowa przycisk Wygeneruj e
   assert.ok(z.includes("Wygeneruj efekt"), "z earshot przycisk Wygeneruj efekt jest widoczny");
 });
 
-test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury dowolnego rozmówcy od razu", async () => {
+test("Stopka / useLimity: powrót do okna nie odpytuje ponownie programów, po turze odświeża", async () => {
   const zrodlo = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
   let teraz = 1_700_000_000_000;
   const wywolania = [], interwaly = [], timery = [], zdarzenia = {}, docSluchacze = {};
@@ -4362,7 +4426,7 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
     removeEventListener(n, f) { docSluchacze[n] = (docSluchacze[n] || []).filter((x) => x !== f); },
   };
   const efekty = [];
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} },
     React: {}, Zasoby: { daj() {} },
     html: () => null, cx: (...x) => x.filter(Boolean).join(" "),
     T, Czas, isPL: () => true, L: (pl) => pl,
@@ -4387,12 +4451,14 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
     clearTimeout: (id) => { const x = timery.find((i) => i.id === id); if (x) x.aktywny = false; },
     Date: FakeDate, Math, JSON, Number, String, Object, Array, Set, Map, RegExp, Promise,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ST = { useLimity, limityWczytaj, LIMITY_CO_MS };", ctx, { filename: "33-stopka.js" });
+  vm.runInContext(zrodlo + "\n;globalThis.ST = { useLimity, otworzLimit, limityWczytaj, LIMITY_CO_MS };", ctx, { filename: "33-stopka.js" });
   const mikro = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
   ctx.ST.useLimity();
   const sprzatania = efekty.map((f) => f()).filter(Boolean);
   await mikro();
   assert.strictEqual(wywolania.length, 1, "start pobiera limity raz");
+  for (let i = 0; i < 5; i++) { ctx.ST.otworzLimit(); await mikro(); }
+  assert.strictEqual(wywolania.length, 1, "ponowne otwarcia korzystają z odczytu na ekranie");
   // karta na widoku pyta co minutę, ukryta wcale
   const minuta = async () => { teraz += 60_000; for (const iv of interwaly) if (iv.aktywny) iv.f(); await mikro(); };
   await minuta();
@@ -5113,6 +5179,18 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     eq(widac("w_j"), ["m1", "m2"]);
   });
 
+  rozmowa("powrót nie pobiera ponownie strony i zachowuje brakującą odpowiedź", async ({ S, czekaj, otworz, widac }, tekst) => {
+    const zamknij = otworz("w_j");
+    await czekaj(300);
+    zamknij();
+    await czekaj(300);
+    const n = S.dziennik.length;
+    S.watki.w_j.poz.push({ id: "m2", rodzaj: "agent", agent: "jarvo", tekst });
+    otworz("w_j");
+    await czekaj(300);
+    eq(widac("w_j"), ["m1", "m2"]);
+    assert.ok(S.dziennik.slice(n).every(({ od }) => od !== null));
+  });
   rozmowa("odpowiedź sprzed przyjęcia subskrypcji nie ginie", async ({ S, czekaj, otworz, widac }, tekst) => {
     S.post = 5000;
     otworz("w_j");
@@ -5175,6 +5253,325 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     S.wiadomosc("w_j", "m200", tekst);
     await czekaj(1000);
     eq(widac("w_j"), Array.from({ length: 200 }, (_, i) => `m${i + 1}`));
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ lekki start (start.html)
+// Dane i pakiet widoku wychodzą razem ze stroną, a aplikacja bierze te same odpowiedzi: żadne z zapytań startu nie idzie
+// drugi raz, każde następne idzie normalnie, a nieudany start nie zostawia widoku bez danych
+ASYNC.push((async () => {
+  const strona = fs.readFileSync(path.join(SRC, "..", "start.html"), "utf8");
+  const skrypt = /<script>([\s\S]*?)<\/script>/.exec(strona)[1]
+    .replaceAll("@@ZASOBY@@", "/z/").replace('"@@START_PAKIETY@@"', JSON.stringify({ os: ["os.js", "os.css"], mozg: ["mozg.js"], en: ["en.js"] }));
+  const adresy = { app: "/app", lista: "/rozmowy?filtr=rozmowy&limit=50" };
+  const W_J = "w_0123456789abcdef01234", W_K = "w_0123456789abcdef0123a";
+  const zapamietane = { "jarvo.ostatni_rozmowca": '"f:kernel"', "jarvo.watki_rozmowcow": JSON.stringify({ "f:jarvo": W_J, "f:kernel": W_K }) };
+  const otworz = async (hash, { jezyk = null, awaria = false, uplyw = false, pamiec = {}, telefon = true } = {}) => {
+    const siec = [], linki = [], zegary = [];
+    const ctx = vm.createContext({
+      location: { hash }, localStorage: { getItem: (k) => (k === "hermes-locale" ? jezyk : pamiec[k] ?? null) }, matchMedia: () => ({ matches: telefon }), setTimeout: (f) => zegary.push(f), URLSearchParams, Blob, console,
+      document: { createElement: () => ({}), head: { appendChild: (l) => linki.push(l) } },
+      fetch: async (u) => {
+        siec.push(u.replace("/api/plugins/jarvo-hq", ""));
+        if (awaria && siec.length <= awaria) throw new Error("sieć");
+        return { ok: true, status: 200, json: async () => ({ skad: u, rozmowcy: [{ klucz: "f:jarvo", watek_id: W_J }] }) };
+      },
+      PLUGIN: "jarvo-hq", isPL: () => true, T: (k) => k, Trasa: { zapamietaj() {} },
+    });
+    ctx.window = ctx;
+    ctx.addEventListener = () => {};
+    vm.runInContext(skrypt, ctx);
+    const razem = [...siec];
+    if (uplyw) zegary.forEach((f) => f());
+    vm.runInContext(fs.readFileSync(path.join(SRC, "10-api.js"), "utf8") + "\n;globalThis.A = api; globalThis.Z = zadanie;", ctx);
+    const { A, Z } = ctx;
+    const dane = [await A.aplikacja(), await A.rozmowy.lista({ filtr: "rozmowy", q: "", limit: 50, przed: null })];
+    if (!hash || hash === "#/") dane.push(await A.podpowiedzi("start"));
+    if (hash === "#/aktualizacje") dane.push(await A.aktualizacje.lista());
+    if (hash.startsWith("#/os")) dane.push(await Z("GET", "/flota/teraz"), await Z("GET", "/flota/os"));
+    if (hash === "#/mozg") dane.push(await Z("GET", "/mozg/zrodla"), await Z("GET", "/graph", undefined, { korzen: "/api/plugins/jarvo-wiedza" }));
+    const watek = siec.map((u) => /^\/rozmowy\/(w_\w+)$/.exec(u)).filter(Boolean).map((m) => m[1])[0];
+    if (watek) dane.push(await A.rozmowy.wez(watek), await A.rozmowy.os(watek, {}));
+    assert.ok(dane.every((d) => d && d.skad), `${hash}: puste dane`);
+    return { siec, razem, linki: linki.map((l) => `${l.rel}:${l.href.split("/").pop()}`), A };
+  };
+  for (const [hash, widok] of [["", ["/podpowiedzi?miejsce=start"]], ["#/", ["/podpowiedzi?miejsce=start"]], ["#/aktualizacje", ["/aktualizacje"]],
+    ["#/os", ["/flota/teraz", "/flota/os"]], ["#/mozg", ["/mozg/zrodla", "/api/plugins/jarvo-wiedza/graph"]], ["#/ustawienia", []]]) {
+    const w = await otworz(hash);
+    eq(w.razem, [adresy.app, adresy.lista, ...widok]);
+    eq(w.siec, w.razem);                       // aplikacja o nic nie zapytała drugi raz
+    await w.A.aplikacja();
+    assert.strictEqual(w.siec.length, w.razem.length + 1, `${hash}: odświeżenie musi iść do serwera`);
+  }
+  eq((await otworz("#/os")).linki, ["stylesheet:@@CSS@@", "preload:os.js", "preload:os.css"]);
+  eq((await otworz("#/ustawienia", { jezyk: "en" })).linki, ["stylesheet:@@CSS@@", "preload:en.js"]);
+  // rozmowa otwarta adresem wątku, rozmówcy i (na komputerze) bez adresu; telefon zaczyna od nowej rozmowy
+  for (const [hash, telefon, watek] of [[`#/r/${W_J}`, true, W_J], ["#/o/f:jarvo", true, W_J], ["#/o/f%3Ajarvo", false, W_J], ["", false, W_K],
+    ["", true, null], ["#/o/f:nieznany", true, null], ["#/r/zly", true, null]]) {
+    const w = await otworz(hash, { telefon, pamiec: zapamietane });
+    eq(w.razem.filter((u) => /^\/rozmowy\//.test(u)), watek ? [`/rozmowy/${watek}`, `/rozmowy/${watek}/os`] : []);
+    eq(w.siec, w.razem);
+  }
+  const pierwszy = await otworz("#/o/f:jarvo");
+  eq(pierwszy.razem, [adresy.app, adresy.lista]);
+  eq(pierwszy.siec, [adresy.app, adresy.lista, `/rozmowy/${W_J}`, `/rozmowy/${W_J}/os`]);
+  eq((await otworz("#/o/%")).siec, [adresy.app, adresy.lista]);
+  // dzień z adresu to inne zapytanie niż lista na dziś
+  assert.ok(!(await otworz("#/os/2026-12-01")).razem.includes("/flota/os"));
+  // sieć padła przy starcie albo aplikacja wstała po 10 s: pyta sama
+  assert.strictEqual((await otworz("#/os", { awaria: 4 })).siec.length, 8);
+  assert.strictEqual((await otworz("#/os", { uplyw: true })).siec.length, 8);
+})());
+
+const startHtml = fs.readFileSync(path.join(SRC, "..", "start.html"), "utf8");
+const bezpiecznik = /<script id="jarvo-bezpiecznik">([\s\S]*?)<\/script>/.exec(startHtml)[1];
+const modulStartu = /<script type="module">([\s\S]*?)<\/script>/.exec(startHtml)[1].replace('import("@@REACT@@")', "vendor()");
+const zrodloStartu = (p) => fs.readFileSync(path.join(SRC, p), "utf8");
+const pamiecStartu = () => {
+  const mapa = new Map();
+  return { getItem: (k) => mapa.get(k) || null, setItem: (k, v) => mapa.set(k, v), removeItem: (k) => mapa.delete(k) };
+};
+for (const jezyk of ["pl", "en"]) {
+  const probaStartu = async (awaria, locale = jezyk) => {
+    const przejscia = [], zegary = [], zapis = pamiecStartu();
+    zapis.setItem("hermes-locale", locale);
+    let gotowy = false, jezykWidoku = "";
+    const React = {
+      Component: class {}, createContext() {}, createElement: (typ, _, ...dzieci) => ({ typ, dzieci }),
+      useState: (j) => [j, (v) => { jezykWidoku = v; }], useEffect: (f) => f(), useMemo: (f) => f(),
+    };
+    const klient = { createRoot: () => ({ render: (e) => {
+      if (awaria === "render") new e.typ().componentDidCatch(new Error("render"));
+      else gotowy = e.dzieci[0].typ === "Jarvo";
+    } }) };
+    const kon = vm.createContext({ URL, console: { error() {} }, localStorage: zapis, setTimeout: (f, ms) => zegary.push([ms, f]),
+      location: { href: "https://panel/plik/jarvo?profile=a#/os", replace: (u) => przejscia.push(u) },
+      document: { documentElement: { hasAttribute: (a) => a === "data-jarvo-embed" ? awaria === "ramka" : a === "data-jarvo-gotowe" && gotowy },
+        getElementById: () => ({}), createElement: () => ({}), head: { appendChild: (s) => awaria === "skrypt" ? s.onerror() : s.onload() } },
+      vendor: () => awaria === "import" ? {} : { react: () => ({ exports: React }).exports, dom: () => ({ exports: klient }).exports },
+      __JARVO_START__: { zasoby: "/z/", styl: Promise.resolve() }, __JARVO_APP__: { App: "Jarvo" },
+    });
+    kon.window = kon;
+    vm.runInContext(bezpiecznik, kon);
+    if (awaria !== "czas") await vm.runInContext(`(async () => {${modulStartu}})()`, kon);
+    assert.deepStrictEqual(zegary.map(([ms]) => ms), [7000]);
+    if (awaria !== "czas") assert.strictEqual(przejscia.length, awaria ? 1 : 0);
+    zegary[0][1]();
+    if (awaria) {
+      eq(przejscia, ["https://panel/plik/jarvo?profile=a&pelny=1#/os"]);
+      return;
+    }
+    assert.ok(gotowy);
+    eq(przejscia, []);
+    kon.htm = { bind: () => () => null };
+    vm.runInContext(zrodloStartu("00-base.js") + "\nHQ_I18N = useHostI18n(); globalThis.zmien = ustawJezyk;", kon);
+    eq([jezykWidoku, kon.document.documentElement.lang], [locale, locale]);
+    for (const j of jezyk === "pl" ? ["en", "pl"] : ["pl", "en"]) {
+      await kon.zmien(j);
+      eq([jezykWidoku, kon.document.documentElement.lang, zapis.getItem("hermes-locale")], [j, j, j]);
+    }
+  };
+  ASYNC.push((async function jezykRamkaIAwariaStartu() {
+    for (const awaria of [null, "ramka", "czas", "import", "skrypt", "render"]) await probaStartu(awaria);
+    await probaStartu(null, jezyk === "pl" ? "pl-PL" : "en-US");
+  })());
+
+  test(`Aktualizacje: kalendarz osi nie pobiera listy, zwinięta treść dołącza po tytule (${jezyk})`, () => {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    let pierwszy = true, pobrania = 0;
+    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, document: { body: {}, addEventListener() {} }, Ikona: "svg",
+      api: { aktualizacje: { lista: async () => { pobrania++; return listaAkt(); } } },
+      React: { useDeferredValue: (potem, teraz) => pierwszy ? teraz : potem },
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
+    });
+    const pokaz = vm.runInContext(zrodloStartu("64-raporty.js") + "\n;Zwiniete", kon);
+    assert.strictEqual(pobrania, 0);
+    const tytul = jezyk === "pl" ? "Odłożone" : "Later";
+    const render = () => JSON.stringify(pokaz({ tytul, children: "123456" }));
+    assert.ok(render().includes(tytul) && !render().includes("123456"));
+    pierwszy = false;
+    assert.ok(render().includes(tytul) && render().includes("123456"));
+  });
+
+  test(`Oś: otwarta pozycja i porządek po dołączeniu reszty dnia (${jezyk})`, () => {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    let pierwszy = true;
+    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} },
+      React: { useDeferredValue: (pozniej, odRazu) => pierwszy ? odRazu : pozniej },
+      html: htm.bind((typ, props) => props),
+    });
+    const pokaz = vm.runInContext(zrodloStartu("65-os-floty.js") + "\n;OsfWiersze", kon);
+    const lista = Array.from({ length: 300 }, (_, i) => ({ w: { id: `z${i}` } }));
+    const props = { lista, otwarte: new Set(["z2", "z299"]), pl: jezyk === "pl" };
+    const gora = pokaz(props);
+    assert.ok(gora.length < lista.length && gora[2].otwarty);
+    eq(gora.map((p) => p.r.w.id), lista.slice(0, gora.length).map((r) => r.w.id));
+    pierwszy = false;
+    const calosc = pokaz(props);
+    eq(calosc.map((p) => p.r.w.id), lista.map((r) => r.w.id));
+    eq(calosc.filter((p) => p.otwarty).map((p) => p.r.w.id), ["z2", "z299"]);
+  });
+
+  test(`Pasek na telefonie po geście i po otwarciu z klawiatury (${jezyk})`, () => {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    let waski = true, pokazany = false, widocznosc, efekt;
+    const nav = {};
+    const kon = vm.createContext({ React: { memo: (f) => f }, T: (k) => SLOWNIK[jezyk][k],
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useRef: () => ({ current: nav }),
+      useWaskiEkran: () => waski, useWarstwa() {}, useState: () => [pokazany, (v) => { pokazany = v; }],
+      useEffect: (f) => { efekt = f; }, IntersectionObserver: class {
+        constructor(f) { widocznosc = f; }
+        observe(el) { assert.strictEqual(el, nav); }
+        disconnect() {}
+      },
+    });
+    const pasek = vm.runInContext(zrodloStartu("30-pasek.js") + "\n;Pasek", kon);
+    const otwarty = (warstwa) => pasek({ trasa: {}, warstwa }).dzieci.some((d) => d && typeof d.typ === "function");
+    assert.ok(!otwarty(false));
+    efekt();
+    widocznosc([{ isIntersecting: true }]);
+    assert.ok(otwarty(false));
+    pokazany = false;
+    assert.ok(otwarty(true));
+    efekt();
+    assert.ok(otwarty(false));
+    pokazany = false;
+    waski = false;
+    assert.ok(otwarty(false));
+  });
+
+  ASYNC.push((async function zmianaDostawcyWTrakciePobierania() {
+    const pytania = [];
+    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl,
+      isPL: () => jezyk === "pl", zadanie: async () => ({ ok: true }),
+      api: { rozmowy: { opcje: () => new Promise((ok) => pytania.push(ok)) } },
+    });
+    const m = vm.runInContext(zrodloStartu("33-stopka.js") +
+      "\n;({ opcjeWatku, opcjeZPamieci, limityPoZapisie, podlaczLokalny })", kon);
+    for (const zmiana of ["logowanie", "lokalny"]) {
+      const stara = m.opcjeWatku(zmiana);
+      if (zmiana === "logowanie") m.limityPoZapisie(null);
+      else await m.podlaczLokalny("lokalny");
+      const nowa = m.opcjeWatku(zmiana);
+      assert.notStrictEqual(stara, nowa);
+      const [pierwsza, druga] = pytania.splice(0);
+      druga({ opcje: { modele: [{ model: "nowy" }] } });
+      await nowa;
+      pierwsza({ opcje: { modele: [{ model: "stary" }] } });
+      await stara;
+      eq(m.opcjeZPamieci(zmiana).modele, [{ model: "nowy" }]);
+    }
+  })());
+
+  ASYNC.push((async function modelDopieroPoOtwarciuWyboru() {
+    const stany = [null, null, null], ref = { current: 0 }, efekty = [], pytania = [], pamiec = new Map();
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    let i = 0;
+    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl, useRef: () => ref,
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useMemo: (f) => f(), useEffect: (f) => efekty.push(f),
+      useState: () => { const nr = i++; return [stany[nr], (n) => { stany[nr] = n; }]; },
+      cx: (...a) => a.filter(Boolean).join(" "), L: (p, e) => jezyk === "pl" ? p : e, isPL: () => jezyk === "pl",
+      Pamiec: { wez: (k) => pamiec.get(k), daj: (k, v) => pamiec.set(k, v) }, useSklep: (f) => f({}),
+      sklep: { ustaw() {} }, krotkiModel: (m) => m, zadanie: (metoda, url) => new Promise((ok) => pytania.push({ url, ok })),
+    });
+    const pokaz = vm.runInContext(zrodloStartu("33-stopka.js") + "\n;ModelStartu", kon);
+    const render = () => { i = 0; return pokaz({ agent: "jarvo" }); };
+    pamiec.set("jarvo.model_domyslny.jarvo", "znany");
+    const przycisk = render()[0].dzieci[0];
+    efekty.at(-1)();
+    eq(pytania.map((p) => p.url), ["/opcje?agent=jarvo&tylko=model"]);
+    assert.ok(przycisk.props.title.includes(jezyk === "pl" ? "zmienić model" : "change the model"));
+    przycisk.props.onClick({ currentTarget: przycisk });
+    eq(pytania.map((p) => p.url), ["/opcje?agent=jarvo&tylko=model", "/opcje?agent=jarvo"]);
+    assert.ok(JSON.stringify(render()).includes(jezyk === "pl" ? "Wczytuję" : "Loading"));
+    pytania[1].ok({ opcje: { model: "nowy", modele: [{ model: "nowy", biezacy: true }] } });
+    pytania[0].ok({ opcje: { model: "stary" } });
+    await new Promise((ok) => setImmediate(ok));
+    assert.strictEqual(pamiec.get("jarvo.model_domyslny.jarvo"), "nowy");
+    eq(stany[1].modele, [{ model: "nowy", biezacy: true }]);
+  })());
+
+  ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {
+    const budowa = fs.readFileSync(path.join(SRC, "../../../rust/jarvo-build/src/hqbuild.rs"), "utf8");
+    const loader = /const LOADER: &str = r##"([\s\S]*?)"##;/.exec(budowa)[1];
+    const pamiec = pamiecStartu();
+    pamiec.setItem("hermes-locale", jezyk);
+    for (const wersja of ["abcdef012345", "123456abcdef"]) {
+      let zakladka, stan = 0;
+      const linki = [], efekty = [], plik = (el) => { linki.push(el.src || el.href); el.onload(); };
+      const React = {
+        createElement: (typ, props, dziecko) => ({ typ, props, dziecko }), Component: class {},
+        useState: () => [stan, (n) => { stan = n; }], useEffect: (f) => efekty.push(f),
+      };
+      const kon = vm.createContext({ localStorage: pamiec, window: { __HERMES_BASE_PATH__: "/panel", __HERMES_AUTH_REQUIRED__: false,
+        __HERMES_PLUGIN_SDK__: { React }, __HERMES_PLUGINS__: { register: (n, f) => { if (n === "jarvo-hq") zakladka = f; } } },
+        document: { documentElement: { hasAttribute: () => false }, createElement: () => ({}), head: { appendChild: plik },
+          body: { appendChild: (el) => { kon.window.__JARVO_APP__ = { App: wersja }; plik(el); } } }, setTimeout() {}, console });
+      vm.runInContext(loader.replace("@@JS@@", `app-rdzen-${wersja}.js`).replace("@@CSS@@", `app-rdzen-${wersja}.css`), kon);
+      eq(linki, []);
+      assert.strictEqual(zakladka().props.role, "status");
+      efekty.shift()();
+      await new Promise((ok) => setImmediate(ok));
+      assert.strictEqual(zakladka().dziecko.typ, wersja);
+      eq(linki, ["css", "js"].map((ext) => `/panel/dashboard-plugins/jarvo-hq/dist/zasoby/app-rdzen-${wersja}.${ext}`));
+    }
+  })());
+
+  ASYNC.push((async function sesjaILogowaniePoStarcie() {
+    for (const bezLogowania of [true, false]) {
+      const pamiec = pamiecStartu(), przejscia = [], lokalizacja = { pathname: "/jarvo", search: "", hash: "#/ustawienia/jezyk",
+        assign: (u) => przejscia.push(u), replace: (u) => przejscia.push(u) };
+      const kon = vm.createContext({ URLSearchParams, Blob, PLUGIN: "jarvo-hq", isPL: () => jezyk === "pl", T: (k) => k,
+        location: lokalizacja, sessionStorage: pamiec, history: { replaceState: (_, __, u) => { lokalizacja.hash = u.slice(u.indexOf("#")); } },
+        window: { addEventListener() {}, __HERMES_AUTH_REQUIRED__: !bezLogowania, __JARVO_START__: {
+          wez: () => Promise.resolve({ r: { status: 401, ok: false, json: async () => ({}) } }),
+        } },
+      });
+      const { api, Trasa } = vm.runInContext(zrodloStartu("03-trasa.js") + "\n" + zrodloStartu("10-api.js") + "\n;({ api, Trasa })", kon);
+      await Promise.all([0, 1].map(() => assert.rejects(api.aplikacja(), (e) => e.status === 401)));
+      eq(przejscia, [bezLogowania ? "/jarvo" : "/login?next=%2Fjarvo"]);
+      lokalizacja.hash = "";
+      Trasa.przywroc();
+      assert.strictEqual(lokalizacja.hash, "#/ustawienia/jezyk");
+    }
+  })());
+
+  test(`useNowaWersja: powrót z tła, szkic, praca bez sieci i jeden powrót po wgraniu (${jezyk})`, () => {
+    const zdarzenia = {}, zegary = new Set(), zapis = pamiecStartu();
+    const sluchaj = (n, f) => (zdarzenia[n] ||= []).push(f);
+    const oglos = (n) => zdarzenia[n].forEach((f) => f());
+    const tik = () => { const lista = [...zegary]; zegary.clear(); lista.forEach((f) => f()); };
+    const stan = { wersja: "322", wysylane: {}, przebiegi: {}, szkice: { nowa: { tekst: "tekst" } }, strumien: { nowa_wersja: true } };
+    let wczytania = 0, czas = 60000;
+    const kon = vm.createContext({ window: { addEventListener: sluchaj }, navigator: { onLine: true }, sessionStorage: zapis,
+      document: { visibilityState: "hidden", querySelectorAll: () => [], addEventListener: sluchaj },
+      sklep: { stan: () => stan }, useSklep: (f) => f(stan), useEffect: (f) => f(), Os: { doZatrzymania: () => [] },
+      performance: { now: () => czas }, setInterval() {}, setTimeout: (f) => { zegary.add(f); return f; }, clearTimeout: (f) => zegary.delete(f),
+      location: { reload: () => wczytania++ }, Trasa: { biezaca: () => ({}) },
+    });
+    vm.runInContext(zrodloStartu("90-app.js") + "\nuseNowaWersja();", kon);
+    tik();
+    assert.strictEqual(wczytania, 0);
+    stan.szkice = {};
+    czas += 50000;
+    kon.document.visibilityState = "visible";
+    oglos("visibilitychange");
+    assert.strictEqual(zegary.size, 1);
+    kon.navigator.onLine = false;
+    tik();
+    assert.strictEqual(wczytania, 0);
+    kon.navigator.onLine = true;
+    oglos("online");
+    tik();
+    assert.strictEqual(wczytania, 1);
+    oglos("visibilitychange");
+    tik();
+    assert.strictEqual(wczytania, 1);
+    stan.wersja = "323";
+    kon.document.visibilityState = "hidden";
+    oglos("visibilitychange");
+    tik();
+    assert.strictEqual(wczytania, 2);
   });
 }
 

@@ -755,8 +755,13 @@ function SladAkt({ s }) {
 
 const LadujeAkt = () => html`<p class="j-akt-laduje" role="status"><${Spinner} r=${22}/></p>`;
 const BladAkt = ({ blad, onPonow }) => html`<p class="j-pasek-pusto" role="alert">${blad} <button type="button" class="j-link" onClick=${onPonow}>${T("ui.ponow")}</button></p>`;
-const Zwiniete = ({ tytul, children }) => html`<details class="j-rap-system">
-  <summary><${Ikona} n="right" r=${14} klasa="j-rap-system-i"/><b>${tytul}</b></summary>${children}</details>`;
+// Zamknięte sekcje nie wstrzymują pierwszej klatki listy. Zawartość pojawia się też bez
+// rozwinięcia, żeby wyszukiwanie w przeglądarce nadal znajdowało starsze sprawy.
+function Zwiniete({ tytul, children }) {
+  const gotowe = React.useDeferredValue(true, false);
+  return html`<details class="j-rap-system">
+    <summary><${Ikona} n="right" r=${14} klasa="j-rap-system-i"/><b>${tytul}</b></summary>${gotowe && children}</details>`;
+}
 
 // `dzienBriefu`: adres otwiera brief z tego dnia; bez niego nieprzejrzany najnowszy czeka przed listą
 function Lista({ dzienBriefu }) {
@@ -857,7 +862,6 @@ function Lista({ dzienBriefu }) {
     </div>
   </section>`;
 }
-if (typeof document !== "undefined" && document.body && typeof api !== "undefined" && api.aktualizacje) wczytajListe().catch(() => {});
 
 // ------------------------------------------------------------------------------------------------- widok
 // ostatni dzień z raportami (tego rodzaju przy filtrze), gdy adres nie ma dnia
@@ -874,6 +878,9 @@ const RAP_PAMIEC = { kal: new Map(), dzien: new Map() };
 const RAP_KAL_PUSTY = { wpisy: [], briefy: [], ostatniBrief: null, rodzaje: [], wczytany: false };
 
 function Historia({ trasa }) {
+  // Dzień potrzebuje bieżących odpowiedzi. Samo załadowanie pakietu (np. kalendarz Osi)
+  // nie otwiera listy. Na ekranie listy robi to już efekt zależny od wersji raportów.
+  useEffect(() => { if (!ListaAkt.dane) wczytajListe().catch(() => {}); }, []);
   const rodzaj = trasa.rodzaj || null;
   const wersja = useSklep((s) => s.raporty.wersja);
   const rozmowcy = useSklep((s) => s.rozmowcy);

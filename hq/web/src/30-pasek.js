@@ -334,15 +334,32 @@ function StopkaPaska() {
   </div>`;
 }
 
+// Na telefonie rozmówcy, awatary i historia są poza ekranem. Sam nav zostaje do pomiaru
+// szerokości przy geście. Przy pierwszym wysunięciu montujemy zawartość już na stałe.
 function Pasek({ trasa, warstwa = false }) {
+  const nav = useRef(null);
+  const waski = useWaskiEkran();
+  const [pokazany, pokaz] = useState(!waski);
+  useWarstwa(warstwa, () => sklep.zmien("pasek", { otwarty: false }), nav);
+  useEffect(() => {
+    if (pokazany) return undefined;
+    if (warstwa || !waski) { pokaz(true); return undefined; }
+    const widok = new IntersectionObserver(([w]) => { if (w.isIntersecting) pokaz(true); });
+    widok.observe(nav.current);
+    return () => widok.disconnect();
+  }, [waski, warstwa, pokazany]);
+  return html`<nav class="j-pasek" id="jarvo-pasek" aria-label=${T("pasek.rozmowy")} data-region="pasek" tabIndex="-1" ref=${nav}>
+    ${(!waski || warstwa || pokazany) && html`<${ZawartoscPaska} trasa=${trasa}/>`}
+  </nav>`;
+}
+
+function ZawartoscPaska({ trasa }) {
   const lista = useSklep((s) => s.lista);
   const saRozmowcy = useSklep((s) => s.rozmowcy.length > 0);
   const inneOtwarte = useSklep((s) => s.inne_otwarte);
   const inne = !saRozmowcy || inneOtwarte || lista.filtr !== "rozmowy" || !!lista.q;
-  const nav = useRef(null);
   const [wiecej, setWiecej] = useState(null);       // kotwica menu „⋯” obok Szukaj (Archiwum, Kosz)
-  useWarstwa(warstwa, () => sklep.zmien("pasek", { otwarty: false }), nav);
-  const grupy = useMemo(() => grupyListy(lista, Date.now() / 1000), [lista.porzadek, lista.wg_klucza]);
+  const grupy = useMemo(() => inne ? grupyListy(lista, Date.now() / 1000) : [], [inne, lista.porzadek, lista.wg_klucza]);
   const [menu, setMenu] = useState(null);           // {w, kotwica}
   const [edycja, setEdycja] = useState(null);       // id wątku ze zmienianą nazwą
   const przewijana = useRef(null), listaEl = useRef(null);
@@ -388,8 +405,7 @@ function Pasek({ trasa, warstwa = false }) {
   // układ: góra stała (marka, Nowa rozmowa, Aktualizacje), środek przewijany (Rozmówcy, pod nimi Inne rozmowy
   // z wyszukiwarką i listą), dół przypięty do rogu (Mózg, Ustawienia, stan połączenia). Telefon: nowa rozmowa to ikona
   // w belce paska, Aktualizacje na dole z Mózgiem i Ustawieniami
-  return html`<nav class="j-pasek" id="jarvo-pasek" aria-label=${T("pasek.rozmowy")} data-region="pasek" tabIndex="-1" ref=${nav}>
-    <div class="j-pasek-g">
+  return html`<div class="j-pasek-g">
       <span class="j-marka"><${LogoJarvo}/><span>Jarvo</span></span>
       <${Przycisk} rodzaj="cichy" ikona="compose" etykieta=${T("pasek.nowa")} klasa="j-pisz"
         onClick=${() => { Fokus.odloz("kompozytor"); Trasa.idz({ widok: "nowa" }); }}/>
@@ -436,6 +452,5 @@ function Pasek({ trasa, warstwa = false }) {
     <${NawigacjaCentrum} trasa=${trasa}/>
     <${StopkaPaska}/>
     ${menu && html`<${Menu} kotwica=${menu.kotwica} etykieta=${menu.w.tytul || T("watek.bez_tytulu")} onZamknij=${() => setMenu(null)}
-      pozycje=${pozycjeMenuWatku(menu.w, { onZmienNazwe: () => setEdycja(menu.w.id) })}/>`}
-  </nav>`;
+      pozycje=${pozycjeMenuWatku(menu.w, { onZmienNazwe: () => setEdycja(menu.w.id) })}/>`}`;
 }

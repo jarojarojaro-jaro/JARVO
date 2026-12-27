@@ -43,6 +43,7 @@ mod pamiec;
 mod platnosci;
 mod pliki;
 mod podglad_zywo;
+mod powloka;
 mod przebiegi;
 mod przypomnienia;
 mod raporty;
@@ -287,6 +288,8 @@ fn aplikacja(
         None
     };
     let wiedza = wiedza::router(home.clone());
+    let statyczne = pliki::statyczne(&home);
+    let dist = pliki::dist_wtyczki(&home);
     let zapisy = zapisy::Stan::nowy(rej.clone());
     let hq = karty::router(home.clone())
         .merge(raporty::router(home.clone(), hub.clone(), zapisy.clone()))
@@ -317,8 +320,9 @@ fn aplikacja(
     let trasy = Router::new()
         .nest(PREFIX_WTYCZKI, hq)
         .nest(PREFIX_WIEDZA, wiedza)
-        .route_layer(middleware::from_fn(wymagaj_csrf));
-    Ok((wejscie::router(trasy, hermes_port, port, klucz), rej, obserwator))
+        .route_layer(middleware::from_fn(wymagaj_csrf))
+        .merge(statyczne);
+    Ok((wejscie::router(trasy, hermes_port, port, klucz, dist), rej, obserwator))
 }
 
 async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -> Response {

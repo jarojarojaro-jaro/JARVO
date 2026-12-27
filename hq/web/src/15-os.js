@@ -61,7 +61,12 @@ const Os = (() => {
   // „po” stają przed wpisami panelu o późniejszym czasie, jak w scalaniu serwera (25.11: odpowiedź Jarva z 876,25
   // przyszła po wpisie właściciela z 876,37, który osWpis dał już na koniec, i stała pod nim).
   function osStrona(os, odp, kierunek) {
-    const stare = (os && !odp.pelny && kierunek) ? os.pozycje : [];
+    // Kursor nie przeskakuje trwającej tury. Na powrocie serwer może więc jeszcze raz
+    // oddać jej ostatnią grupę kroków. Bez zmian nie ma po co układać osi od początku.
+    if (os && kierunek === "po" && !odp.pelny && odp.po === os.po
+      && (!odp.pozycje.length || (odp.pozycje.length === 1 && rowne(odp.pozycje[0], os.pozycje.at(-1), 4)))) return os;
+    if (odp.pelny) kierunek = undefined;
+    const stare = (os && kierunek) ? os.pozycje : [];
     const wgId = new Map(stare.map((p, i) => [p.id, i]));
     const pozycje = stare.slice(), nowe = [];
     for (const p of odp.pozycje || []) {
@@ -79,7 +84,7 @@ const Os = (() => {
   }
   function strona(os, odp, kierunek, out) {
     return {
-      pozycje: out, laduje: false,
+      pozycje: out, laduje: kierunek === "po" && !!os?.laduje,
       przed: kierunek === "po" && os ? os.przed : odp.przed || null,
       po: kierunek === "przed" && os ? os.po : odp.po || (os && os.po) || null,
     };
@@ -665,6 +670,16 @@ const Os = (() => {
     return oczekujace.filter((o) => !klucze.has(o.klucz));
   }
 
+  // Granica okna wypada między całymi dymkami, już po złożeniu tur. Na jednym ekranie mieści się
+  // kilka krótkich odpowiedzi, ale z długiego raportu zwykle tylko końcówka. Reszta strony zostaje
+  // w pamięci na przewinięcie w górę. Nie odcinaj kontekstu nad pierwszą nieprzeczytaną wiadomością.
+  function poczatekOkna(pozycje, koniec, granica) {
+    const g = granica ? pozycje.findIndex((x) => x.id === granica) : -1;
+    let i = g < 0 ? koniec : Math.min(g, koniec), znaki = 0;
+    for (let n = 0; i > 0 && n < 8 && znaki < 1800; n++) znaki += (pozycje[--i].tekst || "").length;
+    return i;
+  }
+
   // „Nowe od tąd”: przed n-tą od końca pozycją od agentów (n = nieprzeczytane przy otwarciu); nie dalej niż do
   // ostatniej wiadomości właściciela (po niej wszystko jest nowe). Kroki się nie liczą. Zwraca id pozycji albo null.
   const NOWE = new Set(["agent", "rutyna", "blad_tury", "obca", "budzenie", "dostawa", "przekazanie", "koniec"]);
@@ -928,7 +943,7 @@ const Os = (() => {
 
   return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    noweOdTad, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, trwaMysl, czytaRozmowe,
+    noweOdTad, poczatekOkna, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, trwaMysl, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };

@@ -18,8 +18,8 @@ function authHeaders(extra) {
   return h;
 }
 
-// SDK.fetchJSON (JSON z obsługą wylogowania) z nagłówkiem panelu; tym idą wszystkie trasy JSON pluginu
-const jsonFetch = (url, init) => SDK.fetchJSON(url, { ...(init || {}), headers: authHeaders(init && init.headers) });
+// JSON z obsługą wylogowania: trasy plików i edytora (reszta idzie przez zadanie())
+const jsonFetch = (url, init) => rawFetch(url, init).then((r) => r.json(), (e) => { if (e.status === 401) naLogowanie(); throw e; });
 
 async function rawFetch(path, init) {
   const res = await fetch(`${basePath()}${path}`, {
@@ -33,7 +33,7 @@ async function rawFetch(path, init) {
       const body = await res.json();
       msg = (body.blad && ((!isPL() && body.blad.komunikat_en) || body.blad.komunikat)) || body.detail || body.error || msg;
     } catch (_) { /* nie-JSON */ }
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { status: res.status });
   }
   return res;
 }
@@ -117,10 +117,15 @@ async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = fals
   const init = { method: metoda, credentials: "include", cache: "no-store",
     headers: authHeaders(cialo === undefined ? null : { "Content-Type": "application/json" }) };
   if (cialo !== undefined) init.body = JSON.stringify(cialo);
+  // pierwsze takie samo pytanie wyszło już razem ze stroną (hq/web/start.html); bez odpowiedzi pytamy jak zwykle
+  let start = metoda === "GET" && typeof window !== "undefined" && window.__JARVO_START__ && window.__JARVO_START__.wez(korzen + sciezka);
   if (przezZamkniecie && new Blob([init.body]).size < 60000) init.keepalive = true;
   for (let proba = 0; ; proba++) {
-    let r;
-    try { r = await fetch(`${basePath()}${korzen}${sciezka}`, init); } catch (_) { throw new BladApi(0, null); }
+    const gotowe = start && await start.catch(() => null);
+    start = null;
+    if (gotowe && gotowe.dane !== undefined) return gotowe.dane;
+    let r = gotowe && gotowe.r;
+    if (!r) try { r = await fetch(`${basePath()}${korzen}${sciezka}`, init); } catch (_) { throw new BladApi(0, null); }
     if (r.status === 204) return null;
     let d = null;
     try { d = await r.json(); } catch (_) { /* puste albo nie-JSON */ }
@@ -201,7 +206,14 @@ Object.assign(api, {
     odpowiedz: (id, pytanie, tekst) => zadanie("POST", `/karty/${kodujUrl(id)}/odpowiedz`, { pytanie, tekst }),
   },
   // limity planów modeli w pasku (limity.rs)
-  limity: (swieze) => zadanie("GET", swieze ? `/limity?swieze=${swieze === 2 ? 2 : 1}` : "/limity"),   // 2 = prosto od dostawcy
+  async limity(swieze, pokaz) {
+    let d = await zadanie("GET", swieze ? `/limity?swieze=${swieze === 2 ? 2 : 1}` : "/limity");
+    while (d.odswieza) {
+      if (d.czas && pokaz) pokaz(d);
+      d = await zadanie("GET", "/limity?czekaj=1");
+    }
+    return d;
+  },
   // REACTOR serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
   reaktor: () => zadanie("GET", "/reactor"),
   // Aktualizacje (raporty.rs): lista spraw redaktora i Historia (wszystkie wpisy, znacznik przeczytanych)
