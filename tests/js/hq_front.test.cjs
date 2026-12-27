@@ -910,6 +910,12 @@ test("Md: link file:// z raportu modelu to nazwa z wierszami, a plik floty otwie
   assert.ok(flota.some((x) => x.t === "sciezka" && x.v === "/opt/data/jarvo/workspaces/web/a.html"));
   eq(linki("[x](file:///etc/passwd) [y](file://host/udzial/plik)"), []);
   eq(tekst("[y](file://host/udzial/plik)"), "[y](file://host/udzial/plik)");
+  // adres pliku ma polskie litery zapisane procentami, a serwer dostaje zwykłą ścieżkę
+  const zProcentami = wezly(MD("[r](file:///opt/data/jarvo/workspaces/web/raport-%C5%82%C3%B3d%C5%BA.md)"));
+  assert.ok(zProcentami.some((x) => x.t === "sciezka" && x.v === "/opt/data/jarvo/workspaces/web/raport-łódź.md"));
+  eq(tekst("[z](file:///x/zly%ZZzapis.md#L2)"), "z:2");
+  // pusta etykieta: zostaje nazwa pliku, a nie samo „:20” albo nic
+  eq(tekst("Wynik: [](file:///home/jan/raport%20ko%C5%84cowy.txt#L20) i [](file:///home/jan/b.txt)"), "Wynik: raport końcowy.txt:20 i b.txt");
 });
 test("Sciezki: korzeń natywny Windows (litera dysku, „\\” i „/”, spacje, Git Bash) i alias /opt/data", () => {
   const K = "C:/Users/Michał Żółć/AppData/Local/Jarvo/dane";
@@ -919,6 +925,8 @@ test("Sciezki: korzeń natywny Windows (litera dysku, „\\” i „/”, spacje
     Sciezki.ustaw("C:\\Users\\Michał Żółć\\AppData\\Local\\Jarvo\\dane\\");
     eq(Sciezki.korzen(), K);
     eq(sciezki(`zobacz ${K}/jarvo/workspaces/web/a.html.`), [`${K}/jarvo/workspaces/web/a.html`]);
+    eq(sciezki("[a.rs](file:///C:/Users/Micha%C5%82%20%C5%BB%C3%B3%C5%82%C4%87/AppData/Local/Jarvo/dane/jarvo/workspaces/web/a.rs#L20)"),
+      [`${K}/jarvo/workspaces/web/a.rs`]);
     const ukosniki = "c:\\Users\\Michał Żółć\\AppData\\Local\\Jarvo\\dane\\jarvo\\inbox\\2026-10-24\\foto.png";
     eq(sciezki(`plik: \`${ukosniki}\``), [ukosniki]);
     eq(sciezki("w Git Bash: /c/Users/Michał Żółć/AppData/Local/Jarvo/dane/jarvo/missions/M-1/RAPORT.md"),

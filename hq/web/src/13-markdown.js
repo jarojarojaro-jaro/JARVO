@@ -178,8 +178,13 @@ const Md = (() => {
       // [plik.rs](file:///…/plik.rs#L20-L32) z raportów modeli: nazwa z wierszami zamiast surowego zapisu
       const plik = /^file:\/\/(\/[^#?]*)(?:#L(\d+)(?:-L?(\d+))?)?$/.exec(adres);
       if (plik) {
-        const opis = plik[2] ? [...d, { t: "tekst", v: `:${plik[2]}${plik[3] ? `-${plik[3]}` : ""}` }] : d;
-        return sciezkaFloty(plik[1]) ? { w: { t: "sciezka", v: plik[1], d: opis }, koniec: k + 1 } : { wiele: opis, koniec: k + 1 };
+        // adres pliku ma znaki zapisane procentami (spacja, „ł”), a dysk Windows po ukośniku: /C:/…
+        let sciezka = plik[1];
+        try { sciezka = decodeURIComponent(sciezka); } catch (_) { /* zły zapis procentowy zostaje dosłownie */ }
+        sciezka = sciezka.replace(/^\/([A-Za-z]:\/)/, "$1");
+        const nazwa = d.length ? d : [{ t: "tekst", v: sciezka.split("/").pop() || sciezka }];
+        const opis = plik[2] ? [...nazwa, { t: "tekst", v: `:${plik[2]}${plik[3] ? `-${plik[3]}` : ""}` }] : nazwa;
+        return sciezkaFloty(sciezka) ? { w: { t: "sciezka", v: sciezka, d: opis }, koniec: k + 1 } : { wiele: opis, koniec: k + 1 };
       }
       const href = bezpiecznyUrl(adres);
       if (href) return { w: { t: "link", href, d }, koniec: k + 1 };
