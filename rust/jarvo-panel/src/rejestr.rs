@@ -3815,8 +3815,13 @@ AND timestamp >= ? ORDER BY id"
             self.wyslij_omp(pid).await;
             return;
         }
-        let Some(p) = self.przygotuj_start(pid).await else {
-            return;
+        let p = match self.przygotuj_start(pid).await {
+            Ok(Some(p)) => p,
+            Ok(None) => return,
+            Err(e) => {
+                self.wyjatek_wysylki(pid, &e.0.to_string());
+                return;
+            }
         };
         let sesja = match p
             .get("sesja_id")
@@ -4090,6 +4095,7 @@ AND timestamp >= ? ORDER BY id"
                 ("nastepna_proba_at", Value::Null),
             ]),
         );
+        self.zapisz_widziane(&p);
         if odp.get("replayed").is_some_and(prawdziwa) {
             self.loguj(&format!(
                 "jarvo-hq: przebieg {pid}: brama zwróciła istniejący przebieg ({status})"
@@ -6290,6 +6296,7 @@ impl Rejestr {
                     let p_now = self.przebieg(&pid).unwrap_or(p_akt);
                     if st.konflikty.contains_key(&pid) {
                         st.konflikty.remove(&pid);
+                        self.zapisz_widziane(&p_now);
                         let doc = if jako_prawda(p_now.get("stop_lokalny")) {
                             "zatrzymywanie"
                         } else {

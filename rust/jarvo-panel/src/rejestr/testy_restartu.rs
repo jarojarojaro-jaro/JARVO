@@ -25,6 +25,8 @@ struct Hermes {
     /// Pierwsze potwierdzenie czeka w drodze do bramy, aż test je puści.
     w_drodze: Option<tokio::sync::oneshot::Receiver<()>>,
     blad_odbioru: Option<StatusCode>,
+    /// Każda nowa wiadomość dostaje odmowę, zanim Hermes ją zapisze.
+    odrzuca: bool,
 }
 
 impl Hermes {
@@ -66,6 +68,10 @@ impl Hermes {
         let Some((_, reszta)) = sciezka.split_once("/v1/runs") else {
             return (StatusCode::NOT_FOUND, "404: Not Found".to_owned());
         };
+        if reszta.is_empty() && self.odrzuca {
+            let blad = json!({"error": {"code": "bad_request", "message": "bad request"}});
+            return (StatusCode::BAD_REQUEST, blad.to_string());
+        }
         if reszta.is_empty() {
             let run = format!("run_n{}", self.tury.len());
             let tekst = cialo["input"].as_str().unwrap().to_owned();
@@ -638,4 +644,85 @@ async fn dopisek_bez_restartu_bramy_czeka_na_wlasciciela_i_nie_blokuje() {
     s.czekaj_na(&nastepna, "gotowe").await;
     assert_eq!(s.rej.przebieg(&dopisek).unwrap()["powod"], "wstrzymane");
     assert_eq!(s.hermes().wykonane, ["co dalej"]);
+}
+
+/// Wpis właściciela do innego agenta: Jarvo zna go tylko z kontekstu dołączonego do swojej wiadomości.
+fn wpis_do_innego(s: &Proba, tekst: &str) {
+    let db = s.rej.db().unwrap();
+    let (kto, dane) = ([json!("magazyn")], Map::new());
+    z_k(|k| {
+        db.dodaj_wpis(
+            k,
+            &s.wid,
+            "wlasciciel",
+            tekst,
+            "",
+            &kto,
+            "bezposrednio",
+            &[],
+            &[],
+            &dane,
+            None,
+            None,
+        )
+    })
+    .unwrap();
+}
+
+/// Neon, cały kod 5: po nieudanej wysyłce ponowiona wiadomość szła bez wpisów, których agent nigdy nie dostał.
+#[tokio::test]
+async fn kontekst_z_nieudanej_wysylki_idzie_z_nastepna() {
+    let s = Proba::nowa().await;
+    wpis_do_innego(&s, "kupiłem farbę");
+    s.hermes().odrzuca = true;
+    s.rej.start();
+    let pid = s.wiadomosc("pomaluj płot");
+    s.czekaj_na(&pid, "blad").await;
+    s.hermes().odrzuca = false;
+    s.rej.ponow(&pid).await.unwrap();
+    s.rej.obudz();
+    s.czekaj_na(&pid, "gotowe").await;
+    assert!(
+        s.hermes().wyslane[0].contains("kupiłem farbę"),
+        "{:?}",
+        s.hermes().wyslane
+    );
+    // przyjętego kontekstu agent nie dostaje drugi raz
+    let nastepna = s.wiadomosc("i co dalej");
+    s.czekaj_na(&nastepna, "gotowe").await;
+    assert!(
+        !s.hermes().wyslane[1].contains("kupiłem farbę"),
+        "{:?}",
+        s.hermes().wyslane
+    );
+    // treść złożona dla drugiego trybu nie idzie do tej rozmowy
+    let zlozona = json!({"prosba": "pomaluj bramę", "obrazy": [], "tryb": "lekki", "tekst": "stary kontekst",
+        "kontekst_at": 1.0});
+    let po_trybie = s.przebieg("pomaluj bramę", json!({"payload": zlozona}));
+    s.rej.obudz();
+    s.czekaj_na(&po_trybie, "gotowe").await;
+    assert_eq!(s.hermes().wyslane[2], "pomaluj bramę");
+}
+
+/// Neon, cały kod 5: gdy baza nie przyjęła złożonej treści, do bramy szła pusta wiadomość.
+#[tokio::test]
+async fn bez_zapisanej_tresci_nic_nie_idzie_do_bramy() {
+    let s = Proba::nowa().await;
+    wpis_do_innego(&s, "kupiłem farbę");
+    let db = Connection::open(s.dom.path().join("jarvo/state/rozmowy.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER odmow BEFORE UPDATE OF payload_sha ON przebiegi
+         BEGIN SELECT RAISE(ABORT, 'brak miejsca'); END;",
+    )
+    .unwrap();
+    s.rej.start();
+    let pid = s.wiadomosc("pomaluj płot");
+    s.czekaj_na(&pid, "wysylanie").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(s.hermes().wyslane.is_empty(), "{:?}", s.hermes().wyslane);
+    db.execute_batch("DROP TRIGGER odmow").unwrap();
+    s.czekaj_na(&pid, "gotowe").await;
+    let h = s.hermes();
+    assert_eq!(h.wyslane.len(), 1);
+    assert!(h.wyslane[0].contains("kupiłem farbę") && h.wyslane[0].contains("pomaluj płot"));
 }
