@@ -2316,7 +2316,7 @@ test("Oś floty: trasa #/os[/<dzień>]", () => {
   for (const t of [{ widok: "os", q: "sms" }, { widok: "os", dzien: "2026-11-27", q: "a/b?c#d" }]) eq(Trasa.parsuj(Trasa.zbuduj(t)), t);
 });
 test("Oś floty: po zmianie daty nie można otworzyć zadania z poprzedniego dnia podczas wczytywania", () => {
-  const { OsFloty, OsfWiersz, OsfKalendarz, OSF_DNI } = vm.runInContext("({ OsFloty, OsfWiersz, OsfKalendarz, OSF_DNI })", kontekst);
+  const { OsFloty, OsfWiersze, OsfKalendarz, OSF_DNI } = vm.runInContext("({ OsFloty, OsfWiersze, OsfKalendarz, OSF_DNI })", kontekst);
   const dni = ["2025-03-21", "2025-03-20"];
   const dane = (dzien, id) => ({ dzien, dni, zadania: [{ id, tytul: id, stan: "gotowe", agent: "jarvo" }] });
   const poprzedni = dane(dni[0], "stare"), jezyk = T.wymus;
@@ -2327,13 +2327,13 @@ test("Oś floty: po zmianie daty nie można otworzyć zadania z poprzedniego dni
       const rysuj = () => widokAkt(OsFloty, { trasa: { dzien: dni[1] } }, [poprzedni]);
       const czeka = rysuj();
       czeka.koniec();
-      assert.strictEqual(czeka.dziecko(OsfWiersz), null);
+      assert.ok(!(czeka.dziecko(OsfWiersze)?.lista || []).length);        // wiersze dnia rysuje OsfWiersze
       assert.ok(czeka.jest("Spinner"));
       eq(czeka.dziecko(OsfKalendarz).dni, dni);
       OSF_DNI.set(dni[1], dane(dni[1], "wlasciwe"));
       const powrot = rysuj();
       powrot.koniec();
-      assert.strictEqual(powrot.dziecko(OsfWiersz).r.w.id, "wlasciwe");
+      assert.strictEqual(powrot.dziecko(OsfWiersze).lista[0].w.id, "wlasciwe");
       OSF_DNI.delete(dni[1]);
     }
   } finally { delete kontekst.useCallback; OSF_DNI.delete(dni[1]); T.wymus = jezyk; }
