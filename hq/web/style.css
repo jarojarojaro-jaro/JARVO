@@ -3856,6 +3856,8 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
 @media (prefers-reduced-motion: reduce) { .j-po-k { animation: none !important; } }
 /* Zespół Jarva w osi. W doku tylko jeden wiersz powrotu, nigdy lista nakrywająca odpowiedź. */
 .j-os .j-po { margin: 14px 0; --j-po-lista: calc(var(--j-vh, 100dvh) * .68); }
+/* kroki po bloku (Jarvo obudzony wynikiem zadania) nie zachodzą na jego dolną krawędź */
+.j-os .j-po + .j-msg-kroki { margin-top: 0; }
 .j-os .j-po-t { flex: 0 1 auto; letter-spacing: .03em; padding: 6px 0; }
 .j-os .j-po-l { overscroll-behavior: auto; }
 .j-os .j-po-kto { flex-wrap: wrap; gap: 0 10px; }
