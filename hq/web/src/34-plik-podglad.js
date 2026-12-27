@@ -2,6 +2,17 @@
 // i kod HTML (jako tekst, bez wykonywania). Zasady bezpieczeństwa podglądu stoją na górze 34-pliki.js.
 
 Object.assign(SLOWNIK.pl, {
+  "plik.pdf_zapas": "Nie widać dokumentu?", "plik.kopiuj_calosc": "Kopiuj całość",
+  "plik.skopiowano_calosc": "Skopiowano cały plik ({n} znaków)", "plik.wczytuje": "Wczytuję…",
+  "plik.bez_podgladu": "Tego pliku nie da się tu pokazać. Pobierz go albo otwórz w nowej karcie.",
+});
+Object.assign(SLOWNIK.en, {
+  "plik.pdf_zapas": "Can't see the document?", "plik.kopiuj_calosc": "Copy all",
+  "plik.skopiowano_calosc": "Copied the whole file ({n} characters)", "plik.wczytuje": "Loading…",
+  "plik.bez_podgladu": "This file cannot be shown here. Download it or open it in a new tab.",
+});
+
+Object.assign(SLOWNIK.pl, {
   "plik.poprzedni": "Poprzedni obraz", "plik.nastepny": "Następny obraz", "plik.ktory": "{i} z {n}",
 });
 Object.assign(SLOWNIK.en, {

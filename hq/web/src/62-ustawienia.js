@@ -5,6 +5,43 @@
 // Zespół, Eksport (rozmowy do pobrania) i System (aktualizacja, wylogowanie, klasyczny panel, wersja, skróty).
 // Szeroko: nawigacja z lewej i treść; na telefonie (390 px) lista sekcji, potem sekcja z „Wróć”.
 
+Object.assign(SLOWNIK.pl, {
+  "ui.otworz": "Otwórz", "szuflada.tytul": "Ustawienia", "szuflada.konto": "Konto", "szuflada.pelne_okno": "Otwórz w pełnym oknie",
+  "szuflada.motyw": "Motyw", "szuflada.jezyk_opis": "Język zmienia się też w klasycznym panelu.", "szuflada.wyloguj": "Wyloguj",
+  "szuflada.wyloguj_opis": "Kończy sesję w tej przeglądarce", "szuflada.bez_logowania": "Bez logowania na tym komputerze",
+  "szuflada.bez_logowania_opis": "Panel słucha tylko na 127.0.0.1, więc nie ma hasła ani wylogowania",
+  "szuflada.klasyczny": "Klasyczny panel", "szuflada.klasyczny_opis": "Starsze, techniczne widoki: sesje, logi, konfiguracja",
+  "szuflada.skroty": "Skróty klawiszowe", "szuflada.wersja": "Wersja Jarva", "szuflada.wersja_opis": "Przyda się, gdy zgłaszasz problem.",
+  "szuflada.skroty_pokaz": "Pokaż skróty klawiszowe", "akt.tytul": "Aktualizacja", "akt.aktualna": "Masz najnowszą wersję.",
+  "akt.galaz": "Gałąź {galaz}: {z} → {na}", "akt.aktualizuj": "Aktualizuj", "akt.teraz": "Aktualizuj teraz",
+  "akt.gdy_skoncza": "Zaktualizuj, gdy skończą", "akt.anuluj_czekanie": "Anuluj czekanie", "akt.okno_t": "Agenci pracują",
+  "akt.okno_co_dalej": "„Zaktualizuj, gdy skończą”: Jarvo poczeka, aż agenci skończą, i sam zacznie aktualizację. Czekanie możesz anulować w Ustawienia › System.",
+  "akt.ostatnia_proba": "Ostatnia próba: {opis}",
+  "akt.pracuje": { one: "Pracuje {n} agent, aktualizacja przerwie jego pracę.", few: "Pracują {n} agenci, aktualizacja przerwie ich pracę.", many: "Pracuje {n} agentów, aktualizacja przerwie ich pracę.", other: "Pracuje {n} agenta, aktualizacja przerwie ich pracę." },
+  "akt.czeka_opis": "Jarvo zaktualizuje się sam, gdy przez pół minuty nikt nie będzie pracował. Nowe wiadomości możesz wysyłać jak zwykle.",
+  "akt.utknela": "Pomocnik aktualizacji nie odzywa się od {min} min (zamknięty terminal albo WSL, restart komputera). Poprzednia wersja dalej działa. Uruchom go poleceniem poniżej i kliknij „Spróbuj ponownie”.",
+  "akt.offline": "Pomocnik aktualizacji nie działa, więc Jarvo nie sprawdzi nowych wersji. Uruchom go poleceniem poniżej.",
+  "akt.na_serwerze": "Na serwerze", "akt.zrobiona": "Zaktualizowano do {wersja}. Odśwież stronę, gdy skończysz pisać.",
+});
+Object.assign(SLOWNIK.en, {
+  "ui.otworz": "Open", "szuflada.tytul": "Settings", "szuflada.konto": "Account", "szuflada.pelne_okno": "Open in a full window",
+  "szuflada.motyw": "Theme", "szuflada.jezyk_opis": "The classic dashboard switches language too.", "szuflada.wyloguj": "Log out",
+  "szuflada.wyloguj_opis": "Ends the session in this browser", "szuflada.bez_logowania": "No sign-in on this computer",
+  "szuflada.bez_logowania_opis": "The dashboard listens only on 127.0.0.1, so there is no password and no logout",
+  "szuflada.klasyczny": "Classic dashboard", "szuflada.klasyczny_opis": "Older technical views: sessions, logs, configuration",
+  "szuflada.skroty": "Keyboard shortcuts", "szuflada.wersja": "Jarvo version", "szuflada.wersja_opis": "Useful when you report a problem.",
+  "szuflada.skroty_pokaz": "Show keyboard shortcuts", "akt.tytul": "Update", "akt.aktualna": "You have the latest version.",
+  "akt.galaz": "Branch {galaz}: {z} → {na}", "akt.aktualizuj": "Update", "akt.teraz": "Update now",
+  "akt.gdy_skoncza": "Update when they finish", "akt.anuluj_czekanie": "Cancel waiting", "akt.okno_t": "Agents are working",
+  "akt.okno_co_dalej": "“Update when they finish”: Jarvo waits until the agents finish and then updates by itself. You can cancel the wait in Settings › System.",
+  "akt.ostatnia_proba": "Last attempt: {opis}",
+  "akt.pracuje": { one: "{n} agent is working, the update will interrupt that work.", other: "{n} agents are working, the update will interrupt their work." },
+  "akt.czeka_opis": "Jarvo updates itself once nobody has been working for half a minute. You can keep sending messages as usual.",
+  "akt.utknela": "The update helper has been silent for {min} min (closed terminal or WSL, a reboot). The previous version keeps running. Start it with the command below and click “Try again”.",
+  "akt.offline": "The update helper is not running, so Jarvo cannot check for new versions. Start it with the command below.",
+  "akt.na_serwerze": "On a server", "akt.zrobiona": "Updated to {wersja}. Reload the page when you finish typing.",
+});
+
 /* === Teksty Ustawień w obu językach z pakietem „ustawienia” (28.11: poza rdzeniem, budżet gzip) === */
 Object.assign(SLOWNIK.pl, {
   "zespol.p1": "Piszesz do Jarva. On rozdziela pracę między agentów i pilnuje, żeby była zrobiona.", "zespol.p2": "Chcesz napisać prosto do agenta? Zacznij wiadomość od @uchwytu albo wybierz go w „Do:”. To działa na jedną wiadomość, następna idzie znowu do Jarva.", "zespol.p3": "Gdy agent potrzebuje Twojej zgody, zobaczysz kartę w rozmowie i na ekranie startu w „Czeka na Ciebie”.",

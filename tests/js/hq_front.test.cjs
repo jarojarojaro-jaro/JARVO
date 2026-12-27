@@ -2530,7 +2530,7 @@ test("Mózg: teksty interfejsu bez myślników „—” i „–”", () => {
 // opcje wybieraków w pamięci karty (wysuwka otwiera się od razu) i stan z licznika ponad zapamiętanymi opcjami
 const STOPKA = (() => {
   const wolania = [];
-  const ctx = vm.createContext({ React: {}, html: () => null, Zasoby: { daj() {} }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp,
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, React: {}, html: () => null, Zasoby: { daj() {} }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp,
     Promise, wolania, api: { rozmowy: { opcje: (w) => { wolania.push(w); return w === "zly" ? Promise.reject(new Error("x")) : Promise.resolve({ opcje: { model: "a", wysilek: "", fast: false, modele: [{ model: "a", biezacy: true }, { model: "b", biezacy: false }] } }); } } } });
   vm.runInContext(fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8") + "\n;globalThis.M = { opcjeWatku, opcjeZPamieci, zLicznikiem };", ctx);
   return { ...ctx.M, wolania };
@@ -2561,7 +2561,7 @@ test("Wybór modelu: na dole „Dodaj model” prowadzi do Ustawień › Model",
   // 1.12: lista ma tylko podłączonych dostawców (komendy.dostawcy_bramy), nowego dostawcę dodaje się w Ustawieniach
   const trasy = [];
   const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
-  const ctx = vm.createContext({ React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
     L: (pl, en) => `${pl}/${en}`, useState: (v) => [typeof v === "function" ? v() : v, () => {}], useMemo: (f) => f(),
     useRef: (v) => ({ current: v }), useTelefon: () => false, Ikona: () => null, Zasoby: { daj() {} },
     Trasa: { idz: (t) => trasy.push(t) }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp });
@@ -2578,7 +2578,7 @@ test("Wybór modelu: niezalogowany dostawca wyszarzony z Zaloguj, zewnętrzny AC
   const trasy = [], wybrane = [];
   const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
   let stany = [], idx = 0;
-  const ctx = vm.createContext({ React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
     L: (pl) => pl, useState: (v) => { const k = idx++; if (!(k in stany)) stany[k] = typeof v === "function" ? v() : v; return [stany[k], (nv) => { stany[k] = typeof nv === "function" ? nv(stany[k]) : nv; }]; },
     useMemo: (f) => f(), useRef: (v) => ({ current: v }), useTelefon: () => false, Ikona: () => null, Zasoby: { daj() {} },
     Trasa: { idz: (t) => trasy.push(t) }, Intl, Date, Math, JSON, Map, Set, Object, Array, Number, String, RegExp });
@@ -4164,7 +4164,7 @@ test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce",
   }
   T.wymus = null;
   const zrodlo = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} },
     React: {}, Zasoby: { daj() {} }, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
     isPL: () => true, L: (pl) => pl, T, Intl,
     useState: (v) => [v, () => {}], useRef: (v) => ({ current: v }), useEffect: () => {}, useSklep: () => null,
@@ -4200,13 +4200,15 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   // 2. ModelStartu renderuje pigułkę gdy wybrano model lokalny, nawet bez domyślnego o.model
   const stopkaSrc = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
   const stany = [null, { model: "", modele: [], zaplecze: "hermes" }, null];
-  let i = 0;
-  const ctxS = vm.createContext({
+  let i = 0, wybrany = { model: "qwen3-4b", provider: "local-ai" };
+  const pamiec = {};
+  const ctxS = vm.createContext({ SLOWNIK: { pl: {}, en: {} },
     React: {}, Zasoby: { daj() {} },
     html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
     isPL: () => true, L: (pl) => pl, T, Intl, krotkiModel: M.krotkiModel,
-    useState: (v) => [stany[i++], () => {}], useRef: (v) => ({ current: v }), useEffect: () => {},
-    useSklep: (sel) => sel({ model_startu: { model: "qwen3-4b", provider: "local-ai" } }),
+    useState: (v) => [stany[i++], () => {}], useRef: (v) => ({ current: v }), useEffect: () => {}, useMemo: (f) => f(),
+    Pamiec: { wez: (k, d) => pamiec[k] ?? d, daj: (k, v) => { pamiec[k] = v; } },
+    useSklep: (sel) => sel({ model_startu: wybrany }),
     useTelefon: () => false, useWarstwa: () => {}, Ikona: () => null, Leniwy: () => null,
     zadanie: () => Promise.resolve({ opcje: {} }), sklep: { ustaw: () => {} },
     Date, Math, JSON, Number, String, Object, Array, RegExp, Map, Set, setTimeout, clearTimeout,
@@ -4215,6 +4217,12 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   const ms = ctxS.MS.ModelStartu({ agent: "jarvo" });
   assert.ok(JSON.stringify(ms).includes("qwen3-4b"),
     "ModelStartu pokazuje wybrany model lokalny bez domyślnego o.model");
+  // lista modeli jeszcze nie przyszła: pigułka od razu pokazuje model z ostatniego wejścia, a bez niego nie zmyśla
+  wybrany = null; stany[1] = null;
+  for (const [znany, jest] of [["model-z-pamieci", true], [null, false]]) {
+    i = 0; pamiec["jarvo.model_domyslny.jarvo"] = znany;
+    assert.strictEqual(JSON.stringify(ctxS.MS.ModelStartu({ agent: "jarvo" })).includes("j-pig"), jest);
+  }
   assert.ok(stopkaSrc.includes("tryb: modelLokalny(dost, arg) ? s.tryb : null"),
     "zmiana modelu na chmurę od razu czyści tryb w stopce");
 });
@@ -4325,7 +4333,7 @@ test("Stopka / useLimity: powrót do okna nie odpytuje ponownie programów, po t
     removeEventListener(n, f) { docSluchacze[n] = (docSluchacze[n] || []).filter((x) => x !== f); },
   };
   const efekty = [];
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} },
     React: {}, Zasoby: { daj() {} },
     html: () => null, cx: (...x) => x.filter(Boolean).join(" "),
     T, Czas, isPL: () => true, L: (pl) => pl,

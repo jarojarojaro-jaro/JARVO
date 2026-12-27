@@ -11,6 +11,21 @@
 // GET /rozmowy/{id}/licznik od razu po każdej zmianie pliku sesji (zdarzenie `watek.os`: krok, kompresja, zmiana modelu
 // albo myślenia w terminalu), co 2 s w trakcie pracy panelu, inaczej co 30 s; w ukrytej karcie przeglądarki nie pyta.
 
+Object.assign(SLOWNIK.pl, {
+  "limity.etykieta": "Limit planu", "limity.zuzyte": "zużyte {p}%", "tryb.lekki": "Tryb lekki", "tryb.pelny": "Pełny Jarvo",
+  "tryb.auto": "Automatycznie", "tryb.tytul": "Tryb rozmowy", "tryb.opis_lekki": "Krótka instrukcja, bez narzędzi floty, szybka odpowiedź.",
+  "tryb.opis_pelny": "Wszystkie narzędzia floty, pamięć i skille.",
+  "tryb.opis_auto": "Lekki dla małych modeli lokalnych, pełny dla dużych i chmury.",
+  "tryb.ciaglosc": "W trybie lekkim model widzi tylko tekst rozmowy (bez wyników narzędzi z trybu pełnego).",
+});
+Object.assign(SLOWNIK.en, {
+  "limity.etykieta": "Plan limit", "limity.zuzyte": "{p}% used", "tryb.lekki": "Light mode", "tryb.pelny": "Full Jarvo",
+  "tryb.auto": "Automatic", "tryb.tytul": "Conversation mode", "tryb.opis_lekki": "Short prompt, no fleet tools, fast reply.",
+  "tryb.opis_pelny": "All fleet tools, memory and skills.",
+  "tryb.opis_auto": "Light for small local models, full for large and cloud models.",
+  "tryb.ciaglosc": "In light mode the model only sees conversation text (without tool outputs from full mode).",
+});
+
 const krotko = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k` : String(n || 0));
 const dolary = (x) => `$${Number(x || 0).toFixed(2)}`;
 const godzina = (s) => Czas.godzina(s);
@@ -675,14 +690,20 @@ function ModelStartu({ agent }) {
   const [o, setO] = useState(null);
   const [menu, setMenu] = useState(null);              // {kotwica, co: "model"|"lokalny"}
   const wybor = useSklep((s) => s.model_startu || null);
-  const wczytaj = () => zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}`).then((r) => setO(r.opcje), () => {});
+  // lista modeli przychodzi po ok. sekundzie (pyta Hermesa), więc pigułka od razu pokazuje model z ostatniego wejścia
+  const klucz = `jarvo.model_domyslny.${agent || ""}`;
+  const znany = useMemo(() => Pamiec.wez(klucz, null), [klucz]);
+  const pytaj = () => zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}`).then((r) => { Pamiec.daj(klucz, r.opcje.model || null); return r.opcje; });
+  const wczytaj = () => pytaj().then(setO, () => {});
   useEffect(() => {
     let zywy = true;
-    zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}`).then((r) => { if (zywy) setO(r.opcje); }, () => {});
+    setO(null);
+    pytaj().then((n) => { if (zywy) setO(n); }, () => {});
     return () => { zywy = false; sklep.ustaw({ model_startu: null }); };
   }, [agent]);
-  if (!o || (!o.model && !(wybor && wybor.model))) return html`<span class="j-rozpych"></span>`;
-  const model = wybor ? wybor.model : o.model;
+  const domyslny = o ? o.model : znany;
+  if (!domyslny && !(o && wybor && wybor.model)) return html`<span class="j-rozpych"></span>`;
+  const model = wybor ? wybor.model : domyslny;
   const zamknij = () => setMenu(null);
   const wybierz = async (m) => {
     setMenu(null);
@@ -697,8 +718,8 @@ function ModelStartu({ agent }) {
       aria-expanded=${String(!!menu)} title=${`${model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
       onClick=${(e) => setMenu(menu ? null : { kotwica: e.currentTarget, co: "model" })}>${krotkiModel(model)}</button></span><span class="j-rozpych"></span>
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
-      <${ModelWybor} o=${listaStartu(o, wybor)} plany=${limity?.plany} onWybierz=${wybierz} onZamknij=${zamknij}
-        onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/></${Wysuwka}>`}
+      ${o ? html`<${ModelWybor} o=${listaStartu(o, wybor)} plany=${limity?.plany} onWybierz=${wybierz} onZamknij=${zamknij}
+        onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/>` : wczytuje(L("Wybór modelu", "Model picker"))}</${Wysuwka}>`}
     ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"))}
         onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
