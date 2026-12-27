@@ -713,7 +713,9 @@ impl Archiwum {
         let zapis = streszczenie::zapis(&tekst, blad);
         let jednorazowa = zadanie.is_some_and(|z| z.jednorazowe);
         let sesja = zadanie.and_then(|z| z.sesja.as_deref());
+        // Przypomnienie zamówione w rozmowie ma wrócić nawet tymi samymi słowami.
         let powtorka = !jednorazowa
+            && sesja.is_none()
             && rodzaj != RODZAJ_GLOWNY
             && db
                 .query_row(
@@ -1725,25 +1727,24 @@ mod testy {
     }
 
     #[test]
-    fn runda2_powtorki_cykliczne_sa_osobne_dla_kazdej_rozmowy() {
+    fn aktualizacje_cykliczne_przypomnienie_wraca_do_swojej_rozmowy() {
         let kat = tempfile::tempdir().unwrap();
         let plik = kat.path().join("raporty.db");
         let a = Archiwum::z_parametrami(kat.path().to_path_buf(), plik, str::to_owned, || 100.0);
         let mut zadanie = Zadanie::default();
+        zadanie.sesja = Some("s1".into());
         {
             let mut wewn = a.blokada();
             let db = a.baza(&mut wewn.db).unwrap();
-            for (i, sesja) in ["s1", "s2", "s1", "s2"].iter().enumerate() {
-                zadanie.sesja = Some((*sesja).into());
+            for i in 1..=2 {
                 let id = format!("jarvo/przypomnienie/{i}");
-                a.wpisz(db, &id, "Lek", i as f64, "Weź lek.", false, Some(&zadanie))
+                a.wpisz(db, &id, "Lek", f64::from(i), "Weź lek.", false, Some(&zadanie))
                     .unwrap();
             }
         }
         let wpisy = a.dla_rozmow_od(0.0).unwrap();
         assert_eq!(wpisy.len(), 2);
-        assert_eq!(wpisy[0]["sesja"], "s1");
-        assert_eq!(wpisy[1]["sesja"], "s2");
+        assert!(wpisy.iter().all(|w| w["sesja"] == "s1" && w["tekst"] == "Weź lek."));
     }
 
     #[test]
