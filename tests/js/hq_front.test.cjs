@@ -5105,7 +5105,7 @@ test("Mózg: notatka na cały ekran zatrzymuje rysowanie, odsłonięcie wznawia 
 
 // Mózg z prawdziwym klientem API i serwerem, który zna ETag; klatki i porcje pracy ruszają dopiero przez `puscKlatke`
 const mozgZSerwerem = () => {
-  const serwer = { graf: null, wersja: "", ciala: 0, pytania: [] }, klatki = [];
+  const serwer = { graf: null, wersja: "", ciala: 0, puste: 0, pytania: [] }, klatki = [];
   const ctx = vm.createContext({ window: { addEventListener() {} }, PLUGIN: "jarvo-hq", URLSearchParams, Blob, console, performance, setTimeout, clearTimeout,
     requestAnimationFrame: (f) => klatki.push(f), location: { hash: "#/mozg" }, history: { state: null, replaceState() {} },
     isPL: () => true, L: (pl) => pl, T: (k) => k, cx: (...x) => x.filter(Boolean).join(" "), Zasoby: { daj() {} },
@@ -5117,7 +5117,7 @@ const mozgZSerwerem = () => {
       if (!url.endsWith("/graph")) return { ok: true, status: 200, headers: new Map(), json: async () => ({}) };
       const znana = init.headers["If-None-Match"] || "";
       serwer.pytania.push(znana);
-      if (znana === serwer.wersja) return { ok: false, status: 304, json: async () => { throw new Error("304 nie ma ciała"); } };
+      if (znana === serwer.wersja) return { ok: false, status: 304, text: async () => { serwer.puste++; return ""; }, json: async () => { throw new Error("304 nie ma ciała"); } };
       serwer.ciala++;
       return { ok: true, status: 200, headers: new Map([["etag", serwer.wersja]]), json: async () => structuredClone(serwer.graf) };
     } });
@@ -5168,6 +5168,7 @@ test("Mózg: po powrocie lista stoi w pierwszej klatce, a układ mapy rusza dopi
 
 test("Mózg: długa praca oddaje wątek co kilka milisekund, a przerwana nie kończy", async () => {
   const { M, klatki } = mozgZSerwerem();
+  assert.strictEqual(serwer.puste, 1);                               // niedoczytana pusta odpowiedź to w przeglądarce ERR_ABORTED
   let kroki = 0, wPorcji = 0, najdluzsza = 0, wynik = null;
   const praca = function* () {
     for (; kroki < 40; kroki++) { const t = performance.now(); while (performance.now() - t < 1); wPorcji++; najdluzsza = Math.max(najdluzsza, wPorcji); yield; }

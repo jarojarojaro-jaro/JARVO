@@ -132,7 +132,8 @@ async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = fals
     if (gotowe && gotowe.dane !== undefined) return gotowe.dane;
     let r = gotowe && gotowe.r;
     if (!r) try { r = await fetch(`${basePath()}${korzen}${sciezka}`, init); } catch (_) { throw new BladApi(0, null); }
-    if (r.status === 204 || r.status === 304) return null;
+    // niedoczytaną odpowiedź przeglądarka uznaje za przerwaną (ERR_ABORTED), także gdy jest pusta
+    if (r.status === 204 || r.status === 304) { await r.text(); return null; }
     let d = null;
     try { d = await r.json(); } catch (_) { /* puste albo nie-JSON */ }
     if (r.ok) return wersja === undefined ? d : { dane: d, wersja: r.headers.get("etag") || "" };
