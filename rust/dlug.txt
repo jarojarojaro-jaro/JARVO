@@ -2,5 +2,5 @@ wylaczenia-martwego-kodu 0
 wylaczenia-calych-plikow 12
 wylaczenia-bez-powodu 0
 zbedne-zaleznosci 0
-pub-na-wyrost 39
+pub-na-wyrost 38
 skrzynki-bez-lintow 0
