@@ -2048,8 +2048,35 @@ fn wyslij_zapisz_sync(
     }
 }
 
+/// Zapisuje we wpisie właściciela, do której pracy trafił (`dopisane_do`), i tnie jej dymek. Tylko po przyjęciu dopisku:
+/// wiadomość, która wróciła do kolejki, idzie jako osobna tura.
+pub(crate) async fn oznacz_dopisany(
+    rej: &crate::rejestr::Rejestr,
+    w: Map<String, Value>,
+    mut dane: Map<String, Value>,
+    cel_id: &str,
+) -> Result<Map<String, Value>, BladAkcji> {
+    dane.insert("dopisane_do".to_owned(), Value::String(cel_id.to_owned()));
+    let wpis_id = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
+    let rej2 = rej.clone();
+    let nowy_wpis = w_tle(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
+        let db = rej2.db()?;
+        let mut ot = crate::rozmowy::System;
+        let mut przerwanie = || Ok::<(), std::io::Error>(());
+        let mut k = Kontekst {
+            ot: &mut ot,
+            przerwanie: &mut przerwanie,
+        };
+        db.zmien_dane_wpisu(&mut k, &wpis_id, &dane).map_err(BladAkcji::from)
+    })
+    .await?;
+    let w = nowy_wpis.unwrap_or(w);
+    rej.zaznacz_ciecie(cel_id, &w);
+    Ok(w)
+}
+
 async fn wyslij_zakoncz(stan: &Stan, faza: ZapisFaza) -> Result<(Map<String, Value>, bool), BladAkcji> {
-    let (mut w, mut nowe, dolaczyli, mut ostrzezenia, dopisane, mut dane, wid) = match faza {
+    let (mut w, mut nowe, dolaczyli, mut ostrzezenia, dopisane, dane, wid) = match faza {
         ZapisFaza::Powtorka(out) => return Ok((out, false)),
         ZapisFaza::Gotowe(out) => return Ok((out, true)),
         ZapisFaza::Zapisane(z) => {
@@ -2073,25 +2100,7 @@ async fn wyslij_zakoncz(stan: &Stan, faza: ZapisFaza) -> Result<(Map<String, Val
             .iter()
             .find_map(|q| q.get("dopisany_do").filter(|v| prawdziwa(v)).cloned());
         if let Some(Value::String(cel_id)) = cel_id {
-            dane.insert("dopisane_do".to_owned(), Value::String(cel_id.clone()));
-            let wpis_id = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
-            let stan2 = stan.clone();
-            let dane2 = dane.clone();
-            let nowy_wpis = w_tle(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
-                let db = baza_stanu(&stan2)?;
-                let mut ot = crate::rozmowy::System;
-                let mut przerwanie = || Ok::<(), std::io::Error>(());
-                let mut k = Kontekst {
-                    ot: &mut ot,
-                    przerwanie: &mut przerwanie,
-                };
-                db.zmien_dane_wpisu(&mut k, &wpis_id, &dane2).map_err(BladAkcji::from)
-            })
-            .await?;
-            if let Some(nowy_wpis) = nowy_wpis {
-                w = nowy_wpis;
-            }
-            stan.rej.zaznacz_ciecie(&cel_id, &w);
+            w = oznacz_dopisany(&stan.rej, w, dane, &cel_id).await?;
         }
     }
     let stan2 = stan.clone();
