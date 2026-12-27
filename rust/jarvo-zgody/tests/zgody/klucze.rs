@@ -665,6 +665,12 @@ fn odczyt_klucza_przez_cmd_i_powershella() {
             &format!("cmd /c \"robocopy {dom}/.secrets C:\\tmp x\""),
             &format!("cmd /c \"xcopy {dom}/.ssh C:\\tmp /s /e\""),
             "cmd /c \"powershell -c gc .env\"",
+            // Przegląd 323 (Helium 7): plik z myślnikiem na początku nazwy to nie opcja
+            "cmd /c \"type -sekret.env\"",
+            "cmd /c \"copy -sekret.env kopia.txt\"",
+            "cmd /c \"more < -sekret.env\"",
+            "pwsh -c 'robocopy . C:\\tmp -sekret.env'",
+            "cmd /c \"findstr -c:KEY .env\"",
         ] {
             zabron("terminal", json!({"command":cmd}));
         }
@@ -689,6 +695,10 @@ fn odczyt_klucza_przez_cmd_i_powershella() {
             "cmd /c \"dir .env\"",
             &format!("cmd /c \"copy .env {k}/projekt.env\""),
             "cmd /c \"xcopy src kopia /s /e\"",
+            "cmd /c \"type -notatka.txt\"",
+            "cmd /c \"copy -y README.md kopia.md\"",
+            "cmd /c \"findstr -i .env README.md\"",
+            "cmd /c \"certutil -hashfile README.md SHA256\"",
             // w bashu `type` tylko mówi, czym jest polecenie
             "type .env",
         ] {

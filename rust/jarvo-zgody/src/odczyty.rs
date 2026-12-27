@@ -932,8 +932,9 @@ fn kl_windows(
         i += 1;
         if !parametry {
             let t = a.plaski().unwrap_or_default().to_lowercase();
-            if t.starts_with(['/', '-']) {
-                wzor = wzor || t.starts_with("/c:") || t.starts_with("/g:");
+            // myślnik zaczyna opcję tylko w tych dwóch programach, a `type -x.env` czyta plik
+            if t.starts_with('/') || (t.starts_with('-') && matches!(prog, "findstr" | "certutil")) {
+                wzor = wzor || t[1..].starts_with("c:") || t[1..].starts_with("g:");
                 rek = rek || t.split('/').any(|o| matches!(o, "s" | "e"));
                 // `/s` to opcja, a `/home/…` ścieżka
                 if !t[1..].contains('/') {
