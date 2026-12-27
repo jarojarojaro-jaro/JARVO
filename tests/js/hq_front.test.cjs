@@ -6082,6 +6082,36 @@ for (const jezyk of ["pl", "en"]) {
     }
   })());
 
+  // „Wyloguj” w jednej karcie zza bramki prowadzi na logowanie także pozostałe, nawet zaraz po przeładowaniu z 401;
+  // samo 401 lidera (nowy token po restarcie panelu) dalej tylko przeładowuje
+  ASYNC.push((async function wylogowanieWDrugiejKarcie() {
+    for (const [zaraz, powod, cel] of [[true, "klik", "/login?next=%2Fjarvo"], [false, "401", "/jarvo"]]) {
+      const kanaly = [];
+      const karta = () => {
+        const przejscia = [], sessionStorage = pamiecStartu();
+        const kon = vm.createContext({ URLSearchParams, Blob, PLUGIN: "jarvo-hq", isPL: () => jezyk === "pl", T: (k) => k, crypto, setTimeout: () => 0, clearTimeout() {},
+          sessionStorage, Trasa: { zapamietaj() {} }, sklep: { zmien() {}, stan: () => ({ strumien: {} }) }, fetch: async () => ({ ok: true, status: 200 }),
+          navigator: { locks: { request: async () => {} } }, AbortController, document: { addEventListener() {} },
+          location: { assign: (u) => przejscia.push(u), replace: (u) => przejscia.push(u) },
+          BroadcastChannel: class {
+            constructor() { kanaly.push(this); }
+            postMessage(data) { kanaly.filter((k) => k !== this && k.onmessage).forEach((k) => k.onmessage({ data })); }
+            close() {}
+          },
+        });
+        kon.window = Object.assign(kon, { addEventListener() {}, __HERMES_AUTH_REQUIRED__: false, __JARVO_SIEC__: true });
+        const { Strumien, api } = vm.runInContext(["10-api.js", "11-strumien.js"].map(zrodloStartu).join("\n") + "\n;({ Strumien, api })", kon);
+        Strumien.start();
+        return { przejscia, sessionStorage, api, kon };
+      };
+      const a = karta(), b = karta();
+      if (zaraz) b.sessionStorage.setItem("jarvo.odswiezenie_401", String(Date.now() - 5000));
+      if (powod === "klik") await a.api.wyloguj(); else new a.kon.BroadcastChannel("jarvo").postMessage({ t: "wyloguj" });
+      eq(b.przejscia, [cel]);
+      eq(a.przejscia, [cel]);
+    }
+  })());
+
   test(`useNowaWersja: powrót z tła, szkic, praca bez sieci i jeden powrót po wgraniu (${jezyk})`, () => {
     const zdarzenia = {}, zegary = new Set(), zapis = pamiecStartu();
     const sluchaj = (n, f) => (zdarzenia[n] ||= []).push(f);

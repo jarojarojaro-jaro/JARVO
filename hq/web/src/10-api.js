@@ -275,7 +275,7 @@ Object.assign(api, {
   async wyloguj() {
     if (bezLogowania()) return;
     try { await fetch(`${basePath()}/auth/logout`, { method: "POST", credentials: "include" }); } catch (_) { /* i tak na logowanie */ }
-    try { const k = new BroadcastChannel("jarvo"); k.postMessage({ t: "wyloguj" }); k.close(); } catch (_) { /* bez kanału: karty pójdą na 401 */ }
+    try { const k = new BroadcastChannel("jarvo"); k.postMessage({ t: "wyloguj", wylogowano: true }); k.close(); } catch (_) { /* bez kanału: karty pójdą na 401 */ }
     naLogowanie(true);
   },
 });

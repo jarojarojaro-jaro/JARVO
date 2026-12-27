@@ -342,7 +342,7 @@ const Strumien = (() => {
         sklep.zmien("strumien", { stan: m.stan, ...(m.epoka ? { epoka: m.epoka } : {}), ...wersjaSerwera(m.wersja) });
         break;
       case "wyslane": potwierdz(m.watki || []); break;
-      case "wyloguj": naLogowanie(); break;
+      case "wyloguj": naLogowanie(m.wylogowano); break;     // bez `wylogowano`: 401 lidera, zwykle nowy token po restarcie
       default: break;
     }
   }
