@@ -957,6 +957,8 @@ fn odcisk_konfiguracji_hermesa(stan: &Stan, profil: &str) -> String {
 
 /// Odpowiedź Hermesa pamiętana dla profilu i odcisku plików konfiguracji. Trafienie wraca od razu, a po TTL jedno
 /// pytanie w tle ją odświeża; bez trafienia pytający czeka. Nieudane pytanie nie zostaje w pamięci ani jej nie kasuje.
+/// Lista startu po TTL też czeka: otwarty wybierak pyta raz, więc nowego modelu z tła już by nie dostał. Katalog bramy
+/// ma w niej własną pamięć, więc czeka się na sprawdzenie logowań i serwerów lokalnych, a nie na bramę.
 async fn pamietana_odpowiedz<P, F>(
     pamiec: &Arc<Mutex<PamiecPomocnika>>,
     rodzaj: RodzajPomocnika,
@@ -968,24 +970,28 @@ where
     P: FnOnce() -> F,
     F: Future<Output = Option<Value>> + Send + 'static,
 {
-    let ttl = if matches!(rodzaj, RodzajPomocnika::Start) {
-        30.0
-    } else {
-        POMOCNIK_TTL_S
-    };
+    let start = matches!(rodzaj, RodzajPomocnika::Start);
+    let ttl = if start { 30.0 } else { POMOCNIK_TTL_S };
     let pelna = |v: &Value| v["opcje"]["niepelne"] != true;
     let trafienie = {
         let mut g = zablokuj(pamiec);
         match g.mapa(rodzaj).get_mut(profil) {
             Some(w) if w.odcisk == odcisk => {
                 let odswiez = monotonic_s() - w.at > ttl && !w.odswieza;
-                w.odswieza |= odswiez;
+                w.odswieza |= odswiez && !start;
                 Some((w.wynik.clone(), odswiez))
             }
             _ => None,
         }
     };
     if let Some((wynik, odswiez)) = trafienie {
+        if odswiez && start {
+            let Some(nowy) = pytanie().await.filter(pelna).map(Arc::new) else {
+                return Some(wynik);
+            };
+            zapamietaj_odpowiedz(pamiec, rodzaj, profil, odcisk, nowy.clone());
+            return Some(nowy);
+        }
         if odswiez {
             let (pamiec, profil, pytanie) = (pamiec.clone(), profil.to_owned(), pytanie());
             // Ręczne odświeżenie zastępuje Arc także wtedy, gdy konfiguracja profilu się nie zmienia.
@@ -6195,6 +6201,31 @@ mod testy {
         assert_eq!(pytania.load(SeqCst), 4);
         // zmieniona konfiguracja albo nowy klucz: pyta od nowa
         assert_eq!(pytaj("b", true).await, Some(json!(5)));
+    }
+
+    /// Właściciel dodał model w swoim serwerze lokalnym: odcisk plików Jarva bez zmian, lista sprzed godzin.
+    #[tokio::test]
+    async fn pierwsze_otwarcie_listy_startu_po_ttl_ma_nowy_model() {
+        let pamiec = Arc::new(Mutex::new(PamiecPomocnika::default()));
+        let pytaj = async |odpowiedz: Option<Value>| {
+            let pytanie = || async move { odpowiedz };
+            pamietana_odpowiedz(&pamiec, RodzajPomocnika::Start, "jarvo", "a".into(), pytanie)
+                .await
+                .map(Arc::unwrap_or_clone)
+        };
+        let lista = |modele: &[&str], niepelne: bool| json!({"opcje": {"modele": modele, "niepelne": niepelne}});
+        let (stara, nowa) = (lista(&["a"], false), lista(&["a", "b"], false));
+        let postarz = || zablokuj(&pamiec).start.get_mut("jarvo").unwrap().at -= 31.0;
+        assert_eq!(pytaj(Some(stara.clone())).await, Some(stara.clone()));
+        assert_eq!(pytaj(Some(nowa.clone())).await, Some(stara));
+        postarz();
+        assert_eq!(pytaj(Some(nowa.clone())).await, Some(nowa.clone()));
+        // świeża lista zostaje w pamięci, a awaria bramy nie zabiera ostatniej pełnej
+        assert_eq!(pytaj(None).await, Some(nowa.clone()));
+        for awaria in [None, Some(lista(&[], true))] {
+            postarz();
+            assert_eq!(pytaj(awaria).await, Some(nowa.clone()));
+        }
     }
 
     #[tokio::test]
