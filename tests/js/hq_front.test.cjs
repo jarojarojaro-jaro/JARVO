@@ -5242,9 +5242,9 @@ const pamiecStartu = () => {
   return { getItem: (k) => mapa.get(k) || null, setItem: (k, v) => mapa.set(k, v), removeItem: (k) => mapa.delete(k) };
 };
 for (const jezyk of ["pl", "en"]) {
-  const probaStartu = async (awaria) => {
+  const probaStartu = async (awaria, locale = jezyk) => {
     const przejscia = [], zegary = [], zapis = pamiecStartu();
-    zapis.setItem("hermes-locale", jezyk);
+    zapis.setItem("hermes-locale", locale);
     let gotowy = false, jezykWidoku = "";
     const React = {
       Component: class {}, createContext() {}, createElement: (typ, _, ...dzieci) => ({ typ, dzieci }),
@@ -5275,7 +5275,7 @@ for (const jezyk of ["pl", "en"]) {
     eq(przejscia, []);
     kon.htm = { bind: () => () => null };
     vm.runInContext(zrodloStartu("00-base.js") + "\nHQ_I18N = useHostI18n(); globalThis.zmien = ustawJezyk;", kon);
-    assert.strictEqual(jezykWidoku, jezyk);
+    eq([jezykWidoku, kon.document.documentElement.lang], [locale, locale]);
     for (const j of jezyk === "pl" ? ["en", "pl"] : ["pl", "en"]) {
       await kon.zmien(j);
       eq([jezykWidoku, kon.document.documentElement.lang, zapis.getItem("hermes-locale")], [j, j, j]);
@@ -5283,6 +5283,7 @@ for (const jezyk of ["pl", "en"]) {
   };
   ASYNC.push((async function jezykRamkaIAwariaStartu() {
     for (const awaria of [null, "ramka", "czas", "import", "skrypt", "render"]) await probaStartu(awaria);
+    await probaStartu(null, jezyk === "pl" ? "pl-PL" : "en-US");
   })());
 
   test(`Aktualizacje: kalendarz osi nie pobiera listy, zwinięta treść dołącza po tytule (${jezyk})`, () => {

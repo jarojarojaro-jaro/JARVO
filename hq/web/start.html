@@ -137,7 +137,7 @@ try {
   const { useState, useEffect, useCallback, useMemo, useRef, useContext, createContext } = React;
   const ustawJezyk = new Set();
   let jezyk = "pl";
-  try { const j = localStorage.getItem(JEZYK); if (j && /^[a-z]{2}(-[a-z]+)?$/.test(j)) jezyk = j; } catch { /* zablokowane */ }
+  try { const j = localStorage.getItem(JEZYK); if (j && /^[a-z]{2}(-[a-z]+)?$/i.test(j)) jezyk = j; } catch { /* zablokowane */ }
   d.lang = jezyk;
   const setLocale = (j) => {
     jezyk = d.lang = j;
