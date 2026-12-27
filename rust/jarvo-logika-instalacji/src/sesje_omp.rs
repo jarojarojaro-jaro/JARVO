@@ -755,36 +755,6 @@ fn blad_opis<W: Swiat>(s: &W, e: &W::Blad) -> (String, String) {
     s.blad_opis(e)
 }
 
-fn stala_f64<W: Swiat>(s: &W, nazwa: &str, domyslna: f64) -> f64 {
-    match s.atrybut_zrodla(Zrodlo::So, nazwa) {
-        Ok(Value::Number(n)) => n.as_f64().unwrap_or(domyslna),
-        Ok(Value::Bool(b)) => {
-            if b {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        _ => domyslna,
-    }
-}
-
-fn limit_zapas_s<W: Swiat>(s: &W) -> f64 {
-    stala_f64(s, "LIMIT_ZAPAS_S", LIMIT_ZAPAS_S)
-}
-
-fn bezczynna_s<W: Swiat>(s: &W) -> f64 {
-    stala_f64(s, "BEZCZYNNA_S", BEZCZYNNA_S)
-}
-
-fn podagenci_sprawdz_s<W: Swiat>(s: &W) -> f64 {
-    stala_f64(s, "PODAGENCI_SPRAWDZ_S", PODAGENCI_SPRAWDZ_S)
-}
-
-fn podagenci_ruch_s<W: Swiat>(s: &W) -> f64 {
-    stala_f64(s, "PODAGENCI_RUCH_S", PODAGENCI_RUCH_S)
-}
-
 fn rdzen_zapisz_stan<W: Swiat>(s: &W, w: &W::Obiekt, zmiany: Value) -> Result<Value, W::Blad> {
     call_rdzen(s, "zapisz_stan", vec![arg_o(w)], Some(zmiany))
 }
@@ -1606,7 +1576,7 @@ fn podagenci_pracuja_core<W: Swiat>(s: &W, w: &W::Obiekt, teraz: Option<f64>) ->
     let Ok(entries) = fs::read_dir(&katalog) else {
         return Ok(false);
     };
-    let limit = podagenci_ruch_s(s);
+    let limit = PODAGENCI_RUCH_S;
     for entry in entries.flatten() {
         let nazwa = entry.file_name();
         let nazwa = nazwa.to_string_lossy();
@@ -3698,7 +3668,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             Some(v) if prawdziwa(&v) => val_f64(&v),
             _ => 0.0,
         };
-        let bezczynna = if min != 0.0 { min * 60.0 } else { bezczynna_s(sw) };
+        let bezczynna = if min != 0.0 { min * 60.0 } else { BEZCZYNNA_S };
         Ok(SesjaRdzen {
             w: w.clone(),
             stan: Mutex::new(SesjaStan {
@@ -4928,7 +4898,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             .replace("{okno}", &okno)
             .replace("{godz}", &godz);
         rpc_wyslij(sw, &rpc, "steer", obj(vec![("message", Value::String(wiadomosc))]))?;
-        let wznow_o = reset.max(teraz) + limit_zapas_s(sw);
+        let wznow_o = reset.max(teraz) + LIMIT_ZAPAS_S;
         let t_id = attr_string(sw, t, "id")?;
         rdzen_zapisz_stan(
             sw,
@@ -4964,11 +4934,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             };
             let teraz = sw.teraz();
             if let Some(reset) = reset_limitu_core(sw, &self.w, &model, teraz)?.filter(|r| *r != 0.0) {
-                rdzen_zapisz_stan(
-                    sw,
-                    &self.w,
-                    obj(vec![("wznow_o", Value::from(reset + limit_zapas_s(sw)))]),
-                )?;
+                rdzen_zapisz_stan(sw, &self.w, obj(vec![("wznow_o", Value::from(reset + LIMIT_ZAPAS_S))]))?;
                 return Ok(());
             }
             self.wiadomosc_wznowienia(sw, None)?;
@@ -5101,7 +5067,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         let Some(lim) = get(&stan, "limit").filter(|v| v.is_object()) else {
             return Ok(None);
         };
-        let do_ = val_f64(get(lim, "do").unwrap_or(&Value::Null)) + limit_zapas_s(sw);
+        let do_ = val_f64(get(lim, "do").unwrap_or(&Value::Null)) + LIMIT_ZAPAS_S;
         let teraz_model = model_tury_core(sw, &self.w)?;
         let mapa = lim.as_object().unwrap();
         let inny_model;
@@ -5171,7 +5137,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 let mut nowy = mapa.clone();
                 nowy.insert("do".into(), Value::from(reset));
                 rdzen_zapisz_stan(sw, &self.w, obj(vec![("limit", Value::Object(nowy))]))?;
-                return Ok(Some(reset + limit_zapas_s(sw)));
+                return Ok(Some(reset + LIMIT_ZAPAS_S));
             }
             self.wiadomosc_wznowienia(sw, None)?;
             log(sw, &self.w, "próba wznowienia po limicie konta")?;
@@ -5501,7 +5467,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                     if podagenci_pracuja_core(sw, &self.w, Some(teraz))? {
                         log(sw, &self.w, "proces omp bez tury, ale podagenci pracują: zostaje")?;
                         let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-                        st.ruch = teraz - bezczynna + podagenci_sprawdz_s(sw);
+                        st.ruch = teraz - bezczynna + PODAGENCI_SPRAWDZ_S;
                     } else if bez_pracy < CZUWANIE_S && pamiec_systemu().is_some_and(|(r, w)| starczy_na_czuwanie(r, w))
                     {
                         if czuwa_do < ruch {

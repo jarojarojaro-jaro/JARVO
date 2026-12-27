@@ -535,7 +535,6 @@ impl Swiat for SwiatNatywny {
                     "myslenie" => Ok(Value::String(st.myslenie.clone())),
                     "fast" => Ok(st.fast.map_or(Value::Null, Value::Bool)),
                     "ruch" => Ok(Value::from(st.ruch)),
-                    "bezczynna_s" => Ok(Value::from(st.bezczynna_s)),
                     _ => Err(Blad::komunikat(Rodzaj::BrakAtrybutu, nazwa)),
                 }
             }
@@ -585,10 +584,6 @@ impl Swiat for SwiatNatywny {
 
     fn atrybut_zrodla(&self, zrodlo: Zrodlo, nazwa: &str) -> Result<Value, Blad> {
         match (zrodlo, nazwa) {
-            (Zrodlo::So, "LIMIT_ZAPAS_S") => Ok(Value::from(rdzen::LIMIT_ZAPAS_S)),
-            (Zrodlo::So, "BEZCZYNNA_S") => Ok(Value::from(rdzen::BEZCZYNNA_S)),
-            (Zrodlo::So, "PODAGENCI_SPRAWDZ_S") => Ok(Value::from(rdzen::PODAGENCI_SPRAWDZ_S)),
-            (Zrodlo::So, "PODAGENCI_RUCH_S") => Ok(Value::from(rdzen::PODAGENCI_RUCH_S)),
             (Zrodlo::Rdzen, "W_TLE_S") => Ok(Value::from(hq_omp_sesje::W_TLE_S)),
             (Zrodlo::Limity, "OKNA") => Ok(Value::Array(
                 limity::OKNA.iter().map(|s| Value::String((*s).to_owned())).collect(),
@@ -1277,11 +1272,8 @@ fn t_atrybut(t: &Arc<TuraRdzen<SwiatNatywny>>, nazwa: &str) -> Result<Value, Bla
         "wynik" => st.wynik.clone().unwrap_or(Value::Null),
         "cisza" => Value::Bool(st.cisza),
         "zatrzymana" => st.zatrzymana.map_or(Value::Null, Value::from),
-        "blad_modelu" => Value::String(st.blad_modelu.clone()),
         "oddane" => Value::Array(st.oddane.iter().cloned().map(Value::String).collect()),
-        "od_dopisku" => Value::from(st.od_dopisku as i64),
         "limit_do" => st.limit_do.map_or(Value::Null, Value::from),
-        "sygnal_stop" => st.sygnal_stop.map_or(Value::Null, Value::from),
         "przerwanie" => st.przerwanie.clone().map_or(Value::Null, Value::String),
         "blad" => Value::String(st.blad.clone()),
         "kod" => Value::from(st.kod),
@@ -1352,10 +1344,6 @@ impl SwiatNatywny {
                         .map(|(p, m)| Value::Array(vec![Value::String(p.to_string_lossy().into_owned()), m]))
                         .collect(),
                 ))
-            }
-            "_zwolnij_blokady" => {
-                t.zwolnij_blokady();
-                Ok(Value::Null)
             }
             _ => Err(Blad::komunikat(Rodzaj::BrakAtrybutu, nazwa)),
         }
