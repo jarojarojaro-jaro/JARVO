@@ -361,7 +361,8 @@ fn czytaj_zgody(dane: &Path) -> Result<Vec<Map<String, Value>>, BladZgody> {
 
 fn zapisz_plik_zgod(dane: &Path, zgody: &[Map<String, Value>]) -> Result<(), BladZgody> {
     let plik = rejestr::plik(dane);
-    przenosne::zapisz_atomowo(&plik, rejestr::tresc(zgody).as_bytes(), None, 1).map_err(|_| BladZgody::Inne)?;
+    // Komputer, drugi odczyt panelu albo antywirus może na Windows trzymać plik w chwili podmiany
+    przenosne::zapisz_atomowo(&plik, rejestr::tresc(zgody).as_bytes(), None, 20).map_err(|_| BladZgody::Inne)?;
     Ok(rejestr::utrwal_katalog(&plik)?)
 }
 
@@ -1501,6 +1502,28 @@ mod testy {
         };
         assert!(dopisz_zgode(home, &zgoda).is_ok());
         zgoda
+    }
+
+    /// Neon 322.2: Windows odmawia podmiany pliku, który ktoś właśnie czyta. Odmowa płatności ma wtedy poczekać i się zapisać.
+    #[cfg(windows)]
+    #[test]
+    fn decyzja_o_platnosci_czeka_na_zwolnienie_pliku() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dom = tempfile::tempdir().unwrap();
+        zapisana_zgoda(dom.path(), "w:1", "jarvo");
+        let czytelnik = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(rejestr::plik(dom.path()))
+            .unwrap();
+        let koniec = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(czytelnik);
+        });
+        assert!(zapisz_plik_zgod(dom.path(), &[]).is_ok());
+        koniec.join().unwrap();
+        assert!(czytaj_zgody(dom.path()).is_ok_and(|z| z.is_empty()));
     }
 
     const SKLEP: &str = "sklep.example.com";
