@@ -10,6 +10,9 @@
 //! `kanban.db` oraz `jarvo/state/rozmowy.db` otwiera ten proces (Komputera) przez `rusqlite` w trybie odczytu
 //! (`fundament::sqlite::otworz_ro`), nigdy Python w tym samym procesie.
 
+#[cfg(test)]
+mod testy_zgody;
+
 pub(crate) use jarvo_fundament::wspolne::{GRANICA_SLOWA_PY, SPACJA_PY};
 use std::collections::HashSet;
 use std::ffi::OsStr;
