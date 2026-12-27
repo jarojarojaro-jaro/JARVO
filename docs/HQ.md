@@ -609,7 +609,8 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   powłoki), ale ze wstawką `dist/start.html` zamiast jego skryptów i stylów. Wstawka (źródło `hq/web/start.html`, nazwy
   zasobów wstawia `jarvo skrypt hqbuild`) od razu pyta o dane startowe i dane widoku z adresu, pobiera pakiet tego
   widoku, bierze Reacta z pakietu Hermesa i uruchamia aplikację. Pierwsze takie samo zapytanie aplikacji dostaje gotową
-  odpowiedź (`zadanie` w `10-api.js`). Nowy widok z własnym pakietem albo danymi dopisuje się w `PAKIETY_STARTU`
+  odpowiedź (`zadanie` w `10-api.js`). Stan agentów i lista rozmów z tej odpowiedzi są wstępne: po połączeniu ze
+  strumieniem aplikacja pyta o nie raz od nowa. Nowy widok z własnym pakietem albo danymi dopisuje się w `PAKIETY_STARTU`
   (`hqbuild.rs`) i w `DANE` (`start.html`). Każda awaria prowadzi na `/jarvo?pelny=1`, czyli pełny dashboard z loaderem
   opisanym wyżej; tak samo strona Hermesa o nieznanym kształcie i dashboard z logowaniem Hermesa. Zasoby spod
   `/dashboard-plugins/jarvo-hq/dist/zasoby/` podaje panel, z pamięcią na rok (Hermes wysyła je z `no-store`).

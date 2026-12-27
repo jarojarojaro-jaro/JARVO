@@ -5872,6 +5872,52 @@ for (const jezyk of ["pl", "en"]) {
     }
   })());
 
+  // Agent skończył między odczytem /app (razem ze stroną) a połączeniem ze strumieniem: pasek i lista mają stan świeży,
+  // także gdy stara odpowiedź przychodzi dopiero po potwierdzeniu strumienia
+  ASYNC.push((async function koniecPracyPrzedStrumieniem() {
+    const siec = [], stare = {}, ukladowe = [], efekty = [], schowki = [];
+    const odp = (dane) => ({ r: { ok: true, status: 200, json: async () => dane } });
+    const app = (stan) => ({ rozmowcy: [{ klucz: "f:web", cel: "web", stan }], agenci: [] });
+    const lista = (id) => ({ watki: [{ id, tytul: id, aktywnosc_at: 1 }] });
+    let i = 0;
+    const kon = vm.createContext({ URLSearchParams, Blob, PLUGIN: "jarvo-hq", setTimeout, clearTimeout, localStorage: pamiecStartu(),
+      isPL: () => jezyk === "pl", T: (k) => k, navigator: { languages: ["pl"] }, jezykNaStart: () => null, chosenLocale: () => jezyk,
+      document: { addEventListener() {} }, performance: { now: () => 0 }, aplWyprzedz() {}, React: { useLayoutEffect: (f) => ukladowe.push(f), useSyncExternalStore: (_, f) => f() },
+      useRef: (v) => schowki[i++] || (schowki[i - 1] = { current: v }), useEffect: (f) => efekty.push(f), useState: (v) => [v, () => {}],
+      fetch: async (u) => { siec.push(u.replace("/api/plugins/jarvo-hq", "")); return odp(u.endsWith("/app") ? app("wolny") : lista("w_nowy")).r; },
+      window: { addEventListener() {}, __JARVO_START__: { wez: (u) => {
+        const k = u.endsWith("/app") ? "app" : "lista";
+        return stare[k] ? null : new Promise((ok) => { stare[k] = ok; });
+      } } },
+    });
+    const { sklep, useDaneStartu } = vm.runInContext(["02-sklep.js", "10-api.js", "15-os.js", "16-akcje.js", "90-app.js"].map(zrodloStartu).join("\n")
+      + "\n;({ sklep, useDaneStartu })", kon);
+    const render = () => { i = 0; efekty.length = 0; useDaneStartu(); efekty.forEach((f) => f()); };
+    const chwila = () => new Promise((ok) => setImmediate(ok));
+    render();
+    ukladowe[0]();
+    stare.lista(odp(lista("w_stary")));
+    await chwila();
+    eq(siec, []);                                                       // przed strumieniem tylko odpowiedzi ze strony
+    eq(sklep.stan().lista.porzadek, ["w:w_stary"]);
+    sklep.zmien("strumien", { stan: "ok" });
+    render();
+    await chwila();
+    eq(siec, ["/rozmowy?filtr=rozmowy&limit=50"]);
+    stare.app(odp(app("pracuje")));
+    await chwila();
+    await chwila();
+    eq(siec, ["/rozmowy?filtr=rozmowy&limit=50", "/app"]);
+    assert.strictEqual(sklep.stan().rozmowcy[0].stan, "wolny");
+    eq(sklep.stan().lista.porzadek, ["w:w_nowy"]);
+    sklep.zmien("strumien", { stan: "przerwany" });
+    render();
+    sklep.zmien("strumien", { stan: "ok" });
+    render();
+    await chwila();
+    assert.strictEqual(siec.length, 2);                                 // powrót połączenia dogania ramkami, nie od nowa
+  })());
+
   ASYNC.push((async function modelDopieroPoOtwarciuWyboru() {
     const stany = [null, null, null], ref = { current: 0 }, efekty = [], pytania = [], pamiec = new Map();
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));

@@ -333,6 +333,23 @@ function WidokMozgu() {
   return html`<${Pusto} ikona="spark" tytul=${T(st === "blad" ? "blad.ogolny" : "rozm.mozg_brak")}/>`;
 }
 
+// Odpowiedzi ze startu strony (start.html) powstały, zanim karta zaczęła słuchać strumienia, a o zmianie z tej przerwy
+// (agent skończył, nowa rozmowa) nie przyjdzie już żadna ramka: „pracuje” zostałoby w pasku do odświeżenia strony. Są
+// więc tylko wstępne, a pierwsze potwierdzenie strumienia (własne albo od lidera z innej karty) pyta raz od nowa. Dopiero
+// po pierwszych odpowiedziach, żeby spóźniona stara nie przykryła świeżej.
+function useDaneStartu() {
+  const slucha = useSklep((s) => s.strumien.stan === "ok");
+  const wstepne = useRef(null);
+  React.useLayoutEffect(() => { wstepne.current = [akcje.wczytajAplikacje(), akcje.wczytajListe()]; }, []);
+  useEffect(() => {
+    if (!slucha || !wstepne.current) return;
+    const [aplikacja, lista] = wstepne.current;
+    wstepne.current = null;
+    aplikacja.then(() => akcje.wczytajAplikacje());
+    lista.then(() => akcje.wczytajListe());
+  }, [slucha]);
+}
+
 function AplikacjaJarvo() {
   const trasa = useTrasa();
   const motyw = useMotyw(useSklep((s) => s.ustawienia.motyw));
@@ -362,8 +379,6 @@ function AplikacjaJarvo() {
     if (window.performance && performance.mark) performance.mark("jarvo:gotowe");
     Trasa.przywroc();
     Strumien.start();
-    akcje.wczytajAplikacje();
-    akcje.wczytajListe();
     const haki = [
       // reset (przerwa dłuższa niż pierścień serwera, np. zablokowany telefon): lista i stan rozmówców od nowa, bo
       // `rozmowca.stan` przychodzi tylko przy zmianie (7.12: Kernel i Jarvo „pracuje” po końcu tury w czasie przerwy)
@@ -377,6 +392,7 @@ function AplikacjaJarvo() {
       ["data-jarvo-app", "data-jarvo-gotowe", "data-jarvo-wstepnie"].forEach((a) => d.removeAttribute(a));
     };
   }, []);
+  useDaneStartu();
 
   // zasłona startowa schodzi, gdy wiadomo, co pokazać (gotowość wczytana: pierwsze spotkanie na całym ekranie albo
   // układ z paskiem), najpóźniej po 2,5 s; bez tego nowa instalacja mignęłaby paskiem rozmów przed pytaniami. Bez
