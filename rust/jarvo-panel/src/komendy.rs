@@ -906,13 +906,14 @@ const POMOCNIK_TTL_S: f64 = 300.0;
 #[derive(Clone)]
 struct WpisPomocnika {
     odcisk: String,
-    wynik: Value,
+    wynik: Arc<Value>,
     at: f64,
     odswieza: bool,
 }
 
 #[derive(Clone, Copy)]
 enum RodzajPomocnika {
+    Start,
     Brama,
     Opcje,
     Rejestr,
@@ -920,6 +921,7 @@ enum RodzajPomocnika {
 
 #[derive(Default)]
 struct PamiecPomocnika {
+    start: HashMap<String, WpisPomocnika>,
     brama: HashMap<String, WpisPomocnika>,
     opcje: HashMap<String, WpisPomocnika>,
     rejestr: HashMap<String, WpisPomocnika>,
@@ -928,6 +930,7 @@ struct PamiecPomocnika {
 impl PamiecPomocnika {
     fn mapa(&mut self, rodzaj: RodzajPomocnika) -> &mut HashMap<String, WpisPomocnika> {
         match rodzaj {
+            RodzajPomocnika::Start => &mut self.start,
             RodzajPomocnika::Brama => &mut self.brama,
             RodzajPomocnika::Opcje => &mut self.opcje,
             RodzajPomocnika::Rejestr => &mut self.rejestr,
@@ -935,17 +938,23 @@ impl PamiecPomocnika {
     }
 }
 
-fn odcisk_konfiguracji_hermesa(home: &Path, profil: &str) -> String {
+fn odcisk_konfiguracji_hermesa(stan: &Stan, profil: &str) -> String {
+    let home = stan.rej.home();
     let baza = home.join("profiles").join(profil);
-    [
+    let mut odcisk = [
         home.join("config.yaml"),
         baza.join("config.yaml"),
         baza.join("auth.json"),
+        home.join("auth.json"),
+        home.join(".env"),
+        baza.join(".env"),
     ]
     .iter()
     .map(|p| odcisk_pliku(Some(p.as_path())))
     .collect::<Vec<_>>()
-    .join("|")
+    .join("|");
+    odcisk.push_str(&odcisk_pliku(stan.plik_lokalnego.as_deref()));
+    odcisk
 }
 
 /// Odpowiedź Hermesa pamiętana dla profilu i odcisku plików konfiguracji. Trafienie wraca od razu, a po TTL jedno
@@ -956,16 +965,22 @@ async fn pamietana_odpowiedz<P, F>(
     profil: &str,
     odcisk: String,
     pytanie: P,
-) -> Option<Value>
+) -> Option<Arc<Value>>
 where
     P: FnOnce() -> F,
     F: Future<Output = Option<Value>> + Send + 'static,
 {
+    let ttl = if matches!(rodzaj, RodzajPomocnika::Start) {
+        30.0
+    } else {
+        POMOCNIK_TTL_S
+    };
+    let pelna = |v: &Value| v["opcje"]["niepelne"] != true;
     let trafienie = {
         let mut g = zablokuj(pamiec);
         match g.mapa(rodzaj).get_mut(profil) {
             Some(w) if w.odcisk == odcisk => {
-                let odswiez = monotonic_s() - w.at > POMOCNIK_TTL_S && !w.odswieza;
+                let odswiez = monotonic_s() - w.at > ttl && !w.odswieza;
                 w.odswieza |= odswiez;
                 Some((w.wynik.clone(), odswiez))
             }
@@ -981,20 +996,22 @@ where
                 let Some(w) = g.mapa(rodzaj).get_mut(&profil) else {
                     return;
                 };
-                w.odswieza = false;
                 if w.odcisk == odcisk {
+                    w.odswieza = false;
                     w.at = monotonic_s();
-                    match nowy {
-                        Some(v) => w.wynik = v,
-                        None => w.at -= POMOCNIK_TTL_S - 30.0,
+                    match nowy.filter(pelna) {
+                        Some(v) => w.wynik = Arc::new(v),
+                        None => w.at -= ttl - 30.0,
                     }
                 }
             });
         }
         return Some(wynik);
     }
-    let wynik = pytanie().await?;
-    zapamietaj_odpowiedz(pamiec, rodzaj, profil, odcisk, &wynik);
+    let wynik = Arc::new(pytanie().await?);
+    if pelna(&wynik) {
+        zapamietaj_odpowiedz(pamiec, rodzaj, profil, odcisk, wynik.clone());
+    }
     Some(wynik)
 }
 
@@ -1003,7 +1020,7 @@ fn zapamietaj_odpowiedz(
     rodzaj: RodzajPomocnika,
     profil: &str,
     odcisk: String,
-    wynik: &Value,
+    wynik: Arc<Value>,
 ) {
     let mut g = zablokuj(pamiec);
     let mapa = g.mapa(rodzaj);
@@ -1012,7 +1029,7 @@ fn zapamietaj_odpowiedz(
     }
     let wpis = WpisPomocnika {
         odcisk,
-        wynik: wynik.clone(),
+        wynik,
         at: monotonic_s(),
         odswieza: false,
     };
@@ -1026,32 +1043,33 @@ async fn wynik_pomocnika(
     profil: &str,
     dane: Value,
 ) -> Option<Value> {
-    let odcisk = odcisk_konfiguracji_hermesa(stan.rej.home(), profil);
+    let odcisk = odcisk_konfiguracji_hermesa(stan, profil);
     let pytanie = || async move { hermes_wywolaj(operacja, dane).await.ok() };
-    pamietana_odpowiedz(&stan.pomocnik, rodzaj, profil, odcisk, pytanie).await
+    pamietana_odpowiedz(&stan.pomocnik, rodzaj, profil, odcisk, pytanie)
+        .await
+        .map(Arc::unwrap_or_clone)
 }
 
 /// Lista modeli z bramy Hermesa. Brama składa ją 0,7 s, a pod obciążeniem kilka sekund, więc wybierak na starcie
 /// i pod rozmową bierze ją z pamięci. `odswiez` pyta bramę zawsze.
 async fn opcje_bramy(stan: &Stan, profil: &str, odswiez: bool) -> Option<Value> {
-    let home = stan.rej.home();
-    let mut odcisk = odcisk_konfiguracji_hermesa(home, profil);
-    for p in [
-        home.join(".env"),
-        home.join("auth.json"),
-        home.join("profiles").join(profil).join(".env"),
-    ] {
-        odcisk.push('|');
-        odcisk.push_str(&odcisk_pliku(Some(&p)));
-    }
+    let odcisk = odcisk_konfiguracji_hermesa(stan, profil);
     let (brama, agent) = (stan.rej.brama().clone(), profil.to_owned());
     let pytanie = move || async move { brama.opcje_modeli(&agent, odswiez).await.ok() };
     if odswiez {
         let wynik = pytanie().await?;
-        zapamietaj_odpowiedz(&stan.pomocnik, RodzajPomocnika::Brama, profil, odcisk, &wynik);
+        zapamietaj_odpowiedz(
+            &stan.pomocnik,
+            RodzajPomocnika::Brama,
+            profil,
+            odcisk,
+            Arc::new(wynik.clone()),
+        );
         return Some(wynik);
     }
-    pamietana_odpowiedz(&stan.pomocnik, RodzajPomocnika::Brama, profil, odcisk, pytanie).await
+    pamietana_odpowiedz(&stan.pomocnik, RodzajPomocnika::Brama, profil, odcisk, pytanie)
+        .await
+        .map(Arc::unwrap_or_clone)
 }
 
 async fn katalog_dostawcy_hermesa(slug: &str) -> Vec<String> {
@@ -2438,12 +2456,15 @@ fn przygotuj_cache_startowy(stan: &Stan, dane: &Podgrzanie) {
 
 async fn podgrzej_cache(stan: Stan, dane: Podgrzanie) {
     let Podgrzanie { modele, dostawcy } = dane;
-    // pierwsze wejście po restarcie panelu pokazuje model na starcie bez czekania na bramę (sama wstaje chwilę po nim)
+    // Po restarcie rozgrzej również gotową odpowiedź wybieraka. Sama pigułka nie czeka na bramę.
     let stan_opcji = stan.clone();
     tokio::spawn(async move {
         for czekaj_s in [3, 10, 30] {
             tokio::time::sleep(Duration::from_secs(czekaj_s)).await;
-            if opcje_bramy(&stan_opcji, "jarvo", false).await.is_some() {
+            if let Ok((k, _)) = kontekst(&stan_opcji, None, Some("jarvo"), String::new()).await
+                && let Some(v) = lista_startu(&stan_opcji, &k).await
+                && v["opcje"]["niepelne"] == false
+            {
                 break;
             }
         }
@@ -2532,6 +2553,7 @@ type WLocieMap = HashMap<(String, String), WLocieNadawca>;
 struct Stan {
     rej: Arc<crate::rejestr::Rejestr>,
     lokalne: crate::lokalne::Lokalne,
+    plik_lokalnego: Option<PathBuf>,
     okna: Arc<Mutex<OknaMap>>,
     omp_katalogi: Arc<Mutex<HashMap<String, KatalogOmp>>>,
     omp_trwa: Arc<Mutex<HashSet<(String, String)>>>,
@@ -2547,6 +2569,8 @@ impl Stan {
         Stan {
             rej: Arc::new(rej),
             lokalne,
+            plik_lokalnego: crate::lokalne::uklad_panelu()
+                .map(|u| u.stan.join(jarvo_logika_instalacji::local_ai::PLIK)),
             okna: Arc::new(Mutex::new(HashMap::new())),
             omp_katalogi: Arc::new(Mutex::new(HashMap::new())),
             omp_trwa: Arc::new(Mutex::new(HashSet::new())),
@@ -3682,7 +3706,11 @@ async fn opcje_hermesa(stan: &Stan, k: &Kontekst, odswiez: bool, dostawca: &str)
 }
 
 async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response> {
-    let d = licznik(stan, k).await;
+    let d = if k.watek.is_some() {
+        licznik(stan, k).await
+    } else {
+        model_startu(stan, &k.agent).await?
+    };
     let d_model = vstr(d.get("model"));
     let d_dostawca = vstr(d.get("dostawca"));
     let aktywny_slug = bazowy_slug(&d_dostawca);
@@ -5920,6 +5948,32 @@ async fn opcje_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     }
 }
 
+/// Model startu jest domyślnym modelem profilu. Nie potrzeba licznika wątku ani katalogów dostawców.
+/// Czytamy profil niezależnie od pamięci okna licznika (10 min), także po włączeniu lokalnego modelu.
+async fn model_startu(stan: &Stan, agent: &str) -> Result<Map<String, Value>, Response> {
+    let home = stan.rej.home().to_owned();
+    let profil = agent.to_owned();
+    let mut d = tokio::task::spawn_blocking(move || okno_modelu(&home, &profil, None))
+        .await
+        .map_err(|_| blad_wewnetrzny())?;
+    if let Some(provider) = d.remove("provider") {
+        d.insert("dostawca".into(), provider);
+    }
+    Ok(d)
+}
+
+async fn lista_startu(stan: &Stan, k: &Kontekst) -> Option<Arc<Value>> {
+    let odcisk = odcisk_konfiguracji_hermesa(stan, &k.agent);
+    let pytaj = || {
+        let (stan, k) = (stan.clone(), k.clone());
+        async move {
+            let o = opcje(&stan, &k).await.ok()?;
+            Some(Value::Object(Map::from_iter([("opcje".into(), Value::Object(o))])))
+        }
+    };
+    pamietana_odpowiedz(&stan.pomocnik, RodzajPomocnika::Start, &k.agent, odcisk, pytaj).await
+}
+
 async fn opcje_startu(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = crate::odmowa_odczytu(request.headers()) {
         return r;
@@ -5931,13 +5985,15 @@ async fn opcje_startu(State(stan): State<Stan>, request: Request) -> Response {
         Ok(v) => v,
         Err(r) => return r,
     };
-    match opcje(&stan, &k).await {
-        Ok(o) => {
-            let mut out = Map::new();
-            out.insert("opcje".to_owned(), Value::Object(o));
-            crate::odpowiedz_json(200, &Value::Object(out))
-        }
-        Err(r) => r,
+    if parametr(&pary, "tylko") == Some("model") {
+        return match model_startu(&stan, &k.agent).await {
+            Ok(d) => crate::odpowiedz_json(200, &json!({"opcje": {"model": d.get("model")}})),
+            Err(r) => r,
+        };
+    }
+    match lista_startu(&stan, &k).await {
+        Some(wynik) => crate::odpowiedz_json(200, &wynik),
+        None => blad_wewnetrzny(),
     }
 }
 
@@ -6099,7 +6155,9 @@ mod testy {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     udane.then(|| json!(n))
                 };
-                pamietana_odpowiedz(&pamiec, RodzajPomocnika::Brama, "jarvo", odcisk, pytanie).await
+                pamietana_odpowiedz(&pamiec, RodzajPomocnika::Brama, "jarvo", odcisk, pytanie)
+                    .await
+                    .map(Arc::unwrap_or_clone)
             }
         };
         let postarz = || zablokuj(&pamiec).brama.get_mut("jarvo").unwrap().at -= POMOCNIK_TTL_S + 1.0;
@@ -6122,6 +6180,42 @@ mod testy {
         assert_eq!(pytania.load(SeqCst), 4);
         // zmieniona konfiguracja albo nowy klucz: pyta od nowa
         assert_eq!(pytaj("b", true).await, Some(json!(5)));
+    }
+
+    #[tokio::test]
+    async fn start_bierze_tylko_model_i_widzi_zmiane_profilu_bez_czekania_na_ttl() {
+        let proba = Proba::nowa();
+        let home = proba.kat.path();
+        let flota = home.join("plugins/jarvo-hq/dashboard");
+        let profil = home.join("profiles/jarvo");
+        std::fs::create_dir_all(&flota).unwrap();
+        std::fs::create_dir_all(&profil).unwrap();
+        std::fs::write(flota.join("fleet.json"), r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
+        let mut stan = proba.stan;
+        let lokalny = home.join("local-ai.json");
+        stan.plik_lokalnego = Some(lokalny.clone());
+        let odcisk = || odcisk_konfiguracji_hermesa(&stan, "jarvo");
+        let pytaj = async |model: &str| {
+            let req = Request::get("/opcje?agent=jarvo&tylko=model")
+                .body(Body::empty())
+                .unwrap();
+            let odp = opcje_startu(State(stan.clone()), req).await;
+            assert_eq!(odp.status(), StatusCode::OK);
+            let dane = axum::body::to_bytes(odp.into_body(), 256).await.unwrap();
+            let v: Value = serde_json::from_slice(&dane).unwrap();
+            assert_eq!(v, json!({"opcje":{"model":model}}));
+        };
+        let mut stary = odcisk();
+        for model in ["pierwszy", "nowy"] {
+            std::fs::write(profil.join("config.yaml"), format!("model:\n  default: {model}\n")).unwrap();
+            pytaj(model).await;
+            assert_ne!(stary, odcisk());
+            stary = odcisk();
+        }
+        std::fs::write(lokalny, r#"{"wlaczony":true}"#).unwrap();
+        assert_ne!(stary, odcisk());
+        let g = zablokuj(&stan.pomocnik);
+        assert!(g.brama.is_empty() && g.start.is_empty());
     }
 
     #[test]

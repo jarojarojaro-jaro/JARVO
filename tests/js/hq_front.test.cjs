@@ -5278,6 +5278,62 @@ for (const jezyk of ["pl", "en"]) {
     for (const awaria of [null, "ramka", "czas", "import", "skrypt", "render"]) await probaStartu(awaria);
   })());
 
+  test(`Pasek na telefonie po geście i po otwarciu z klawiatury (${jezyk})`, () => {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    let waski = true, pokazany = false, widocznosc, efekt;
+    const nav = {};
+    const kon = vm.createContext({ React: { memo: (f) => f }, T: (k) => SLOWNIK[jezyk][k],
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useRef: () => ({ current: nav }),
+      useWaskiEkran: () => waski, useWarstwa() {}, useState: () => [pokazany, (v) => { pokazany = v; }],
+      useEffect: (f) => { efekt = f; }, IntersectionObserver: class {
+        constructor(f) { widocznosc = f; }
+        observe(el) { assert.strictEqual(el, nav); }
+        disconnect() {}
+      },
+    });
+    const pasek = vm.runInContext(zrodloStartu("30-pasek.js") + "\n;Pasek", kon);
+    const otwarty = (warstwa) => pasek({ trasa: {}, warstwa }).dzieci.some((d) => d && typeof d.typ === "function");
+    assert.ok(!otwarty(false));
+    efekt();
+    widocznosc([{ isIntersecting: true }]);
+    assert.ok(otwarty(false));
+    pokazany = false;
+    assert.ok(otwarty(true));
+    efekt();
+    assert.ok(otwarty(false));
+    pokazany = false;
+    waski = false;
+    assert.ok(otwarty(false));
+  });
+
+  ASYNC.push((async function modelDopieroPoOtwarciuWyboru() {
+    const stany = [null, null, null], ref = { current: 0 }, efekty = [], pytania = [], pamiec = new Map();
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    let i = 0;
+    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl, useRef: () => ref,
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useMemo: (f) => f(), useEffect: (f) => efekty.push(f),
+      useState: () => { const nr = i++; return [stany[nr], (n) => { stany[nr] = n; }]; },
+      cx: (...a) => a.filter(Boolean).join(" "), L: (p, e) => jezyk === "pl" ? p : e, isPL: () => jezyk === "pl",
+      Pamiec: { wez: (k) => pamiec.get(k), daj: (k, v) => pamiec.set(k, v) }, useSklep: (f) => f({}),
+      sklep: { ustaw() {} }, krotkiModel: (m) => m, zadanie: (metoda, url) => new Promise((ok) => pytania.push({ url, ok })),
+    });
+    const pokaz = vm.runInContext(zrodloStartu("33-stopka.js") + "\n;ModelStartu", kon);
+    const render = () => { i = 0; return pokaz({ agent: "jarvo" }); };
+    pamiec.set("jarvo.model_domyslny.jarvo", "znany");
+    const przycisk = render()[0].dzieci[0];
+    efekty.at(-1)();
+    eq(pytania.map((p) => p.url), ["/opcje?agent=jarvo&tylko=model"]);
+    assert.ok(przycisk.props.title.includes(jezyk === "pl" ? "zmienić model" : "change the model"));
+    przycisk.props.onClick({ currentTarget: przycisk });
+    eq(pytania.map((p) => p.url), ["/opcje?agent=jarvo&tylko=model", "/opcje?agent=jarvo"]);
+    assert.ok(JSON.stringify(render()).includes(jezyk === "pl" ? "Wczytuję" : "Loading"));
+    pytania[1].ok({ opcje: { model: "nowy", modele: [{ model: "nowy", biezacy: true }] } });
+    pytania[0].ok({ opcje: { model: "stary" } });
+    await new Promise((ok) => setImmediate(ok));
+    assert.strictEqual(pamiec.get("jarvo.model_domyslny.jarvo"), "nowy");
+    eq(stany[1].modele, [{ model: "nowy", biezacy: true }]);
+  })());
+
   ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {
     const budowa = fs.readFileSync(path.join(SRC, "../../../rust/jarvo-build/src/hqbuild.rs"), "utf8");
     const loader = /const LOADER: &str = r##"([\s\S]*?)"##;/.exec(budowa)[1];
