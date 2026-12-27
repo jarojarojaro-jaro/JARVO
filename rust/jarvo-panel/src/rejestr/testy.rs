@@ -848,6 +848,55 @@ async fn lista_nie_zapowiada_odpowiedzi_ktorej_rozmowa_nie_ma() {
     }
 }
 
+#[tokio::test]
+async fn mysl_hermesa_jest_w_kroku_przed_odpowiedzia_a_nie_w_jej_tekscie() {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = Rejestr::nowy(home, hub.clone(), brama, lokalne);
+    let db = rej.db().unwrap();
+    for (poczatek, koniec, odpowiedz) in [
+        ("Sprawdzam ", "czy wszystkie liczby są parzyste.", "Tak."),
+        ("Checking ", "whether all the numbers are even.", "Yes."),
+    ] {
+        let w = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+        let pola = json!({"watek_id": w["id"], "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": w["id"], "lancuch_zrodlo": "wpis", "payload": {"prosba": "?"}, "zaplecze": "hermes"});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        let pid = jako_tekst(p.get("id"));
+        let p = rej.przejdz(&p, "wysylanie", None, false, Map::new());
+        let p = rej.przejdz(&p, "przyjety", None, false, Map::new());
+        for delta in [poczatek, koniec] {
+            rej.zdarzenie(&pid, &json!({"event": "reasoning.delta", "delta": delta}));
+        }
+        let ramki: Vec<Value> = hub
+            .ramki()
+            .iter()
+            .filter(|(_, r)| r.contains("event: przebieg.narzedzie\n") || r.contains("event: przebieg.krokd\n"))
+            .map(|(_, r)| dane_ramki(r))
+            .filter(|d| d["id"] == pid)
+            .collect();
+        let krok = &ramki[0]["krok"];
+        assert_eq!(ramki[0]["faza"], "start");
+        assert!(krok["mysl"] == true && krok["trwa"] == true);
+        assert_eq!(ramki[1]["kid"], krok["kid"]);
+        assert!(ramki[1]["tekst"].as_str().unwrap().starts_with(poczatek));
+        let widok = rej.widok(&p, true);
+        assert_eq!(widok["tekst_dotad"], "");
+        assert_eq!(widok["kroki_dotad"][0]["komentarz"], ramki[1]["tekst"]);
+
+        rej.zdarzenie(&pid, &json!({"event": "message.delta", "delta": odpowiedz}));
+        rej.wyslij_delte(&pid);
+        let widok = rej.widok(&p, true);
+        let krok = &widok["kroki_dotad"][0];
+        assert!(krok.get("trwa").is_none());
+        assert_eq!(krok["komentarz"], format!("{poczatek}{koniec}"));
+        assert_eq!(widok["tekst_dotad"], odpowiedz);
+    }
+}
+
 fn dane_ramki(ramka: &str) -> Value {
     let dane = ramka.lines().find_map(|l| l.strip_prefix("data: ")).unwrap();
     serde_json::from_str(dane).unwrap()
