@@ -182,7 +182,7 @@ const Md = (() => {
         let sciezka = plik[1];
         try { sciezka = decodeURIComponent(sciezka); } catch (_) { /* zły zapis procentowy zostaje dosłownie */ }
         sciezka = sciezka.replace(/^\/([A-Za-z]:\/)/, "$1");
-        const nazwa = d.length ? d : [{ t: "tekst", v: sciezka.split("/").pop() || sciezka }];
+        const nazwa = etykieta && d.length ? d : [{ t: "tekst", v: sciezka.split("/").pop() || sciezka }];
         const opis = plik[2] ? [...nazwa, { t: "tekst", v: `:${plik[2]}${plik[3] ? `-${plik[3]}` : ""}` }] : nazwa;
         return sciezkaFloty(sciezka) ? { w: { t: "sciezka", v: sciezka, d: opis }, koniec: k + 1 } : { wiele: opis, koniec: k + 1 };
       }

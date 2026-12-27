@@ -916,6 +916,8 @@ test("Md: link file:// z raportu modelu to nazwa z wierszami, a plik floty otwie
   eq(tekst("[z](file:///x/zly%ZZzapis.md#L2)"), "z:2");
   // pusta etykieta: zostaje nazwa pliku, a nie samo „:20” albo nic
   eq(tekst("Wynik: [](file:///home/jan/raport%20ko%C5%84cowy.txt#L20) i [](file:///home/jan/b.txt)"), "Wynik: raport końcowy.txt:20 i b.txt");
+  // to samo na dnie zagnieżdżenia wyróżnień, gdzie etykieta nie jest już rozbierana
+  eq(tekst("**_~~[](file:///home/jan/b.txt#L2)~~_**"), "b.txt:2");
 });
 test("Sciezki: korzeń natywny Windows (litera dysku, „\\” i „/”, spacje, Git Bash) i alias /opt/data", () => {
   const K = "C:/Users/Michał Żółć/AppData/Local/Jarvo/dane";
