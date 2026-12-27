@@ -18,7 +18,8 @@ const HASLO_W_ADRESIE: &str = "Ab1%21Cd2%40Ef3%23Gh4%24Ij5%25";
 const ATRAPA: &str = "sterownik::testy_bramki::atrapa_cdp";
 const ODPOWIEDZI_ENV: &str = "JARVO_TEST_ATRAPA_CDP";
 
-/// Przeglądarka, która na każdą metodę CDP daje stałą odpowiedź z mapy, a na inne pusty wynik.
+/// Przeglądarka, która na każdą metodę CDP daje stałą odpowiedź z mapy, a na inne pusty wynik. `opoznienie_ms`: po ilu ms
+/// odpowiada dana metoda.
 struct Atrapa {
     przegladarka: Arc<Przegladarka>,
     #[cfg(windows)]
@@ -93,6 +94,9 @@ fn atrapa_cdp() {
     for wiadomosc in BufReader::new(czyt).split(0) {
         let wiadomosc: Value = serde_json::from_slice(&wiadomosc.unwrap()).unwrap();
         let metoda = wiadomosc["method"].as_str().unwrap();
+        if let Some(ms) = odpowiedzi["opoznienie_ms"][metoda].as_u64() {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
         let wynik = odpowiedzi.get(metoda).cloned().unwrap_or_else(|| json!({}));
         let mut odpowiedz = json!({"id": wiadomosc["id"], "result": wynik}).to_string().into_bytes();
         odpowiedz.push(0);
@@ -163,6 +167,51 @@ fn numery_kart_i_wpisane_dane_sa_ukryte_w_kazdym_zapisie() {
         assert_eq!(st.bez_karty(wartosc), widac, "{wartosc}");
     }
     assert_eq!(st.bez_hasla("Hasło: dH=gb+nH##qJ"), format!("Hasło: {UKRYTE_HASLO}"));
+}
+
+/// CVC i data ważności to trzy albo cztery cyfry: ceny, adresy, daty i numery elementów, które je zawierają, zostają
+/// czytelne, a sama wartość pola i napis, który ją nazywa, dalej są ukryte.
+#[test]
+fn krotkie_dane_karty_nie_psuja_cen_dat_i_adresow() {
+    let st = sterownik(
+        bez_przegladarki(),
+        &[],
+        &["4242424242424242", "05/27", "123"],
+        &Okno::nowy(1, "t1", "s1"),
+    );
+    for zwykly in [
+        "Razem 123,00 zł",
+        "https://sklep.test/order/12345?str=123",
+        "- [123] push button „Dalej”",
+        "entry „CVC”\n- [123] push button „Dalej”",
+        "Zamówienie z 2026-05-27",
+        "Wizyta 05/27, pokój 123",
+        "Ekspres 123 zł, express 123 zł",
+        "ważne do 05/27/2026",
+        "Kod CVC to 3 cyfry",
+        "exp 1234",
+    ] {
+        assert_eq!(st.bez_hasla(zwykly), zwykly);
+        assert_eq!(st.bez_karty(zwykly), zwykly);
+    }
+    for (tekst, ukryty) in [
+        ("CVC: 123.", "CVC: ••."),
+        (
+            "entry „Kod bezpieczeństwa” = „123”",
+            "entry „Kod bezpieczeństwa” = „••”",
+        ),
+        ("Ważna do 05 / 27, CVV 123", "Ważna do ••, CVV ••"),
+        (
+            "https://sklep.test/p?exp_date=05%2F27&cvc=123&id=123",
+            "https://sklep.test/p?exp_date=••&cvc=••&id=123",
+        ),
+        ("Karta 4242 4242 4242 4242, exp 0527", "Karta ••, exp ••"),
+    ] {
+        assert_eq!(st.bez_hasla(tekst), ukryty.replace("••", UKRYTA_KARTA), "{tekst}");
+    }
+    for pole in ["123", " 123 ", "05/27", "05 / 27", "0527"] {
+        assert_eq!(st.bez_karty(pole), UKRYTA_KARTA, "{pole}");
+    }
 }
 
 #[test]
@@ -300,6 +349,74 @@ fn haslo_jest_ukryte_w_wyniku_paczki_krokow() {
     assert_eq!(sc["steps"][0]["message"], format!("nie udało się przy {UKRYTE_HASLO}"));
     assert_eq!(sc["observation"]["title"], format!("T {UKRYTE_HASLO}"));
     bez_sladu_hasla(&wynik.to_string());
+}
+
+/// Karta zadania `wl` (albo wolna, gdy `wl` to `None`) po zadaniu `byly`.
+fn karta_zadania(st: &Sterownik, nr: u64, wl: Option<&str>, byly: &str, zwolniona: f64) -> Okno {
+    let okno = Okno::nowy(nr, format!("t{nr}"), format!("s{nr}"));
+    {
+        let mut d = okno.stan();
+        d.url = format!("https://sklep.jarvo.test/{byly}?saldo=1");
+        d.gotowe = true;
+        d.okno_przegl = Some(nr as i64);
+        d.wlasciciel = wl.map(str::to_owned);
+        d.byly = Some(byly.to_owned());
+        d.zwolniona = zwolniona;
+    }
+    st.stan().okna.insert(nr, okno.clone());
+    okno
+}
+
+#[test]
+fn czekanie_w_kroku_paczki_nie_czyta_karty_innego_zadania() {
+    let st = sterownik(bez_przegladarki(), &[], &[], &Okno::nowy(1, "t1", "s1"));
+    karta_zadania(&st, 1, Some("bank"), "bank", 0.0);
+    karta_zadania(&st, 2, Some("sklep"), "sklep", 0.0);
+    let paczka = |krok: Value| {
+        let mut wykonaj =
+            |_: &str, _: Value| json!({"content": [], "structuredContent": {"ok": true}, "isError": false});
+        let args = json!({"window_id": 2, "steps": [krok]});
+        st.wywolaj("run_steps", &args, &mut json!({}), Some(&mut wykonaj), Some("sklep"))
+    };
+    let w = paczka(
+        json!({"click": {"window_id": 1, "element_index": 1}, "wait_for": {"url": "__proba__", "timeout_ms": 0}}),
+    );
+    let r = &w["structuredContent"]["steps"][0];
+    assert_eq!(
+        (&r["code"], &r["next_step"]),
+        (&json!("cudze_okno"), &json!("fresh_state")),
+        "{w}"
+    );
+    assert!(!w.to_string().contains("saldo"), "adres cudzej karty: {w}");
+    let w = paczka(json!({"click": {"element_index": 1}, "wait_for": {"url": "sklep.jarvo.test", "timeout_ms": 0}}));
+    let r = &w["structuredContent"]["steps"][0];
+    assert_eq!((&r["ok"], &r["wait_for"]["met"]), (&json!(true), &json!(true)), "{w}");
+}
+
+/// Koniec trzeciego zadania zamyka najstarszą wolną kartę. Zadanie, które w tej chwili do niej wraca, nie dostaje karty,
+/// która zaraz zniknie, a swoją niezamykaną kartę bierze jak dotąd.
+#[test]
+fn zamykana_wolna_karta_nie_przechodzi_do_wracajacego_zadania() {
+    let atrapa = Atrapa::nowa(&json!({"opoznienie_ms": {"Target.closeTarget": 600}}));
+    let st = sterownik(Arc::clone(&atrapa.przegladarka), &[], &[], &Okno::nowy(1, "t1", "s1"));
+    let pierwsza = karta_zadania(&st, 1, None, "wl1", -2.0);
+    let druga = karta_zadania(&st, 2, None, "wl2", -1.0);
+    let trzecia = karta_zadania(&st, 3, Some("wl3"), "wl3", 0.0);
+    std::thread::scope(|s| {
+        let koniec = s.spawn(|| st.zwolnij_okna("wl3", &|| true));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!st.nalezy(1, "wl1"), "zadanie dostało kartę w trakcie zamykania");
+        koniec.join().unwrap();
+    });
+    assert_eq!(pierwsza.stan().wlasciciel, None);
+    assert!(st.nalezy(2, "wl2"));
+    assert_eq!(druga.stan().wlasciciel.as_deref(), Some("wl2"));
+    assert_eq!(trzecia.stan().wlasciciel, None);
+
+    // zadanie wznowione w trakcie sprzątania zachowuje swoje karty
+    st.zwolnij_okna("wl2", &|| false);
+    assert_eq!(druga.stan().wlasciciel.as_deref(), Some("wl2"));
+    assert_eq!(st.aktywne_okno(Some("wl2")), Some(2));
 }
 
 /// Wiersze pikseli po 3 (RGB) albo 4 (RGBA) bajty.

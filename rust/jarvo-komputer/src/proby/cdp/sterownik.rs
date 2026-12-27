@@ -386,7 +386,7 @@ pub(crate) fn okno_dla(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
 pub(crate) fn zwolnij_okna(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let s = znajdz(probe, msg)?;
     let wl = msg.get("wl").and_then(Value::as_str).unwrap_or("");
-    s.st.zwolnij_okna(wl);
+    s.st.zwolnij_okna(wl, &|| true);
     Ok(Value::Null)
 }
 

@@ -27,6 +27,11 @@ fn czy_modyfikator(nazwa: &str) -> bool {
     modyfikator_indeks(nazwa).is_some()
 }
 
+/// Nazwa klawisza bez spacji z brzegów; sama spacja to klawisz `space`.
+fn nazwa_klawisza(nazwa: &str) -> &str {
+    if nazwa == " " { "space" } else { py_strip(nazwa) }
+}
+
 fn lista_str(v: Option<&Value>) -> Vec<String> {
     let Some(v) = v else {
         return Vec::new();
@@ -59,20 +64,16 @@ fn zdarzenie_klawisza(typ: &str, key: &str, code: &str, vk: i64, mody: i64, teks
 impl Sterownik {
     pub(crate) fn klawisz(&self, okno: &Okno, nazwa: &str, mody: &[String]) -> Wynik<()> {
         let mut maska = 0i64;
-        let mut wcisniete: Vec<usize> = Vec::new();
-        for m in mody {
-            if let Some(indeks) = modyfikator_indeks(m) {
-                let bit = MODYFIKATORY[indeks].1.0;
-                if !wcisniete.iter().any(|i| MODYFIKATORY[*i].1.0 == bit) {
-                    maska |= bit;
-                    let info = &MODYFIKATORY[indeks].1;
-                    let zdarzenie = zdarzenie_klawisza("rawKeyDown", info.1, info.2, info.3, maska, None);
-                    self.wejscie(okno, "Input.dispatchKeyEvent", zdarzenie, None)?;
-                    wcisniete.push(indeks);
-                }
+        let mut modyfikatory: Vec<usize> = Vec::new();
+        for indeks in mody.iter().filter_map(|m| modyfikator_indeks(m)) {
+            let bit = MODYFIKATORY[indeks].1.0;
+            if maska & bit == 0 {
+                maska |= bit;
+                modyfikatory.push(indeks);
             }
         }
-        let k = py_strip(nazwa);
+        // nieznany klawisz odpada przed pierwszym zdarzeniem: strona nie zostaje z wciśniętym Ctrl
+        let k = nazwa_klawisza(nazwa);
         let k_low = k.to_lowercase();
         let info_indeks = KLAWISZE.iter().position(|(n, _)| *n == k_low.as_str());
         let (key, code, vk, tekst): (String, String, i64, Option<String>) = if let Some(indeks) = info_indeks {
@@ -117,20 +118,34 @@ impl Sterownik {
             maska,
             if drukuje { tekst.as_deref() } else { None },
         );
-        self.wejscie(okno, "Input.dispatchKeyEvent", zdarzenie, None)?;
-        if !ma_dialog(okno) {
-            let up = zdarzenie_klawisza("keyUp", &key, &code, vk, maska, None);
-            self.wejscie(okno, "Input.dispatchKeyEvent", up, None)?;
-        }
-        for indeks in wcisniete.iter().rev() {
-            let info = &MODYFIKATORY[*indeks].1;
-            maska &= !info.0;
+        let mut wcisniete = 0;
+        let mut trzymane = 0i64;
+        let wynik = (|| -> Wynik<()> {
+            for indeks in &modyfikatory {
+                let info = &MODYFIKATORY[*indeks].1;
+                trzymane |= info.0;
+                wcisniete += 1;
+                let dol = zdarzenie_klawisza("rawKeyDown", info.1, info.2, info.3, trzymane, None);
+                self.wejscie(okno, "Input.dispatchKeyEvent", dol, None)?;
+            }
+            self.wejscie(okno, "Input.dispatchKeyEvent", zdarzenie, None)?;
             if !ma_dialog(okno) {
-                let up = zdarzenie_klawisza("keyUp", info.1, info.2, info.3, maska, None);
+                let up = zdarzenie_klawisza("keyUp", &key, &code, vk, maska, None);
                 self.wejscie(okno, "Input.dispatchKeyEvent", up, None)?;
             }
+            Ok(())
+        })();
+        // modyfikatory puszczamy także po błędzie, a zgłaszamy pierwszy błąd
+        let mut puszczenie = Ok(());
+        for indeks in modyfikatory[..wcisniete].iter().rev() {
+            let info = &MODYFIKATORY[*indeks].1;
+            trzymane &= !info.0;
+            if !ma_dialog(okno) {
+                let up = zdarzenie_klawisza("keyUp", info.1, info.2, info.3, trzymane, None);
+                puszczenie = puszczenie.and(self.wejscie(okno, "Input.dispatchKeyEvent", up, None).map(|_| ()));
+            }
         }
-        Ok(())
+        wynik.and(puszczenie)
     }
 
     pub(crate) fn obsluz_dialog(&self, okno: &Okno, przyjmij: bool) -> Wynik<Value> {
@@ -208,8 +223,9 @@ impl Sterownik {
                 "ctrl" | "control" | "alt" | "option" | "cmd" | "command" | "meta" | "super" | "win"
             )
         });
-        let drukowany = py_strip(&klawisz).chars().count() == 1 && !zakazany;
-        let k_low = py_strip(&klawisz).to_lowercase();
+        let k = nazwa_klawisza(&klawisz);
+        let drukowany = k.chars().count() == 1 && !zakazany;
+        let k_low = k.to_lowercase();
         let aktywujacy = AKTYWUJACE.contains(&k_low.as_str()) || drukowany;
         let delivery = str_or_default(args.get("delivery_mode"), "background");
         let ma_element = args.get("element_token").map(prawda).unwrap_or(false)

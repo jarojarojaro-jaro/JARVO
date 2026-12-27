@@ -493,3 +493,95 @@ chrome!(drugi_dojazd_tylko_po_przesunieciu_pola, t, {
     );
     assert_eq!(t.js(nr, "window.__klik"), json!([]));
 });
+
+// Ustawienie wartości ma własny stan „przed”: okno otwarte wcześniej nie jest jego skutkiem, a kursor nie wychodzi
+// poza stronę (to zamykało otwarte listy) w drodze do części pola daty.
+chrome!(ustawienie_wartosci_porownuje_z_chwila_przed_nim, t, {
+    let nr = t.otworz("https://sklep.jarvo.test/terminy.html");
+    t.js(
+        nr,
+        "document.body.insertAdjacentHTML('afterbegin', '<button>Zwykły</button><select aria-label=Dostawa>\
+         <option>Kurier</option><option>Paczkomat</option></select>');\
+         window.__wyjscia = 0; document.documentElement.addEventListener('mouseleave', () => __wyjscia++); 1",
+    );
+    let (_, el) = t.migawka(nr);
+    klik(&t, nr, &el["Zwykły"]);
+    t.otworz(SKLEP);
+    let mut a = argumenty(&t, nr, &el["Dostawa"]);
+    a["value"] = json!("Paczkomat");
+    let w = t.wywolaj("set_value", a);
+    let sc = &w["structuredContent"];
+    assert_eq!(sc["effect"], "confirmed", "{w}");
+    assert!(!sc["message"].as_str().unwrap().contains("nowe okno"), "{w}");
+
+    t.wywolaj("bring_to_front", json!({"window_id": nr}));
+    let (sc, _) = t.migawka(nr);
+    klik(&t, nr, &el["Zwykły"]);
+    let elementy = sc["elements"].as_array().unwrap();
+    let data = elementy.iter().position(|e| e["role"] == "date").unwrap();
+    let czesc = elementy[data..].iter().find(|e| e["role"] == "spin button").unwrap();
+    let mut a = argumenty(&t, nr, czesc);
+    a["value"] = json!("7");
+    let w = t.wywolaj("set_value", a);
+    assert_eq!(w["structuredContent"]["effect"], "confirmed", "{w}");
+    assert_eq!(t.js(nr, "__wyjscia"), 0, "kursor wyszedł poza stronę: {w}");
+});
+
+// Nieaktualny kontekst głównej ramki: ponowienie wyrzuca właśnie jego, a nie kontekst pierwszej lepszej podramki.
+chrome!(niewazny_kontekst_strony_odswieza_sie_przy_ponowieniu, t, {
+    let nr = t.otworz(DLUGA);
+    let (_, el) = t.migawka(nr);
+    let (sesja, wezel, _) = cel(&t, &el["Przycisk na górze"]);
+    let okno = t.okno(nr);
+    let ctx = t.st.swiat(&okno, &sesja, None).unwrap();
+    {
+        let mut d = okno.stan();
+        for v in d.swiaty.values_mut().filter(|v| **v == ctx) {
+            *v = 999_999;
+        }
+        for i in 0..30 {
+            d.swiaty.insert((sesja.clone(), format!("podramka-{i}")), 1_000_000 + i);
+        }
+    }
+    t.st.obiekt(&okno, &sesja, wezel, None).unwrap();
+    let podramki = okno.stan().swiaty.values().filter(|v| **v >= 1_000_000).count();
+    assert_eq!(podramki, 30, "wyrzucone sprawne konteksty podramek");
+});
+
+// Klawisz „ ” to spacja, a skrót z nieznanym klawiszem nie zostawia strony z wciśniętym modyfikatorem.
+chrome!(spacja_jako_znak_i_skrot_z_nieznanym_klawiszem, t, {
+    let nr = t.otworz(DLUGA);
+    t.js(
+        nr,
+        "document.body.insertAdjacentHTML('afterbegin', '<input aria-label=Pole><input type=checkbox aria-label=Zgoda>');\
+         window.__k = []; for (const t of ['keydown', 'keyup']) document.addEventListener(t, \
+         e => __k.push(t + ' ' + e.key), true); 1",
+    );
+    let (_, el) = t.migawka(nr);
+    let klawisz = |nazwa: &str, args: Value| {
+        t.js(nr, "__k.length = 0");
+        let mut a = json!({"pid":t.pid,"window_id":nr});
+        a.as_object_mut().unwrap().extend(args.as_object().unwrap().clone());
+        t.wywolaj(nazwa, a)
+    };
+    klik(&t, nr, &el["Pole"]);
+    let w = klawisz("press_key", json!({"key": " "}));
+    assert_eq!(w["isError"], false, "{w}");
+    let w = klawisz("hotkey", json!({"keys": ["shift", " "]}));
+    assert_eq!(w["isError"], false, "{w}");
+    assert_eq!(t.js(nr, "document.querySelector('[aria-label=Pole]').value"), "  ");
+    klik(&t, nr, &el["Zgoda"]);
+    let zaznaczona = || t.js(nr, "document.querySelector('[aria-label=Zgoda]').checked");
+    assert_eq!(zaznaczona(), true);
+    let w = klawisz("press_key", json!({"key": " "}));
+    assert_eq!((&w["isError"], zaznaczona()), (&json!(false), json!(false)), "{w}");
+
+    let w = klawisz("hotkey", json!({"keys": ["ctrl", "shift", "nie_ma_takiego"]}));
+    assert_eq!(w["structuredContent"]["code"], "klawisz", "{w}");
+    assert_eq!(t.js(nr, "__k"), json!([]), "{w}");
+    klawisz("hotkey", json!({"keys": ["ctrl", "b"]}));
+    assert_eq!(
+        t.js(nr, "__k"),
+        json!(["keydown Control", "keydown b", "keyup b", "keyup Control"])
+    );
+});

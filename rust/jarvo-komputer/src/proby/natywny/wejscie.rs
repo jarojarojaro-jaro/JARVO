@@ -344,9 +344,16 @@ pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Val
             if let Some(aw) = w.get("awaria_utrwal").and_then(Value::as_bool) {
                 crate::zgoda::AWARIA_UTRWAL_KATALOGU.store(aw, Ordering::SeqCst);
             }
-            let wynik = wej
-                .wejscie
-                .zapisz_platnosc(strona, tytul, karta, z_sejfu, zadanie, zgoda.as_ref(), polecenie);
+            let wynik = wej.wejscie.zapisz_platnosc(
+                strona,
+                tytul,
+                karta,
+                z_sejfu,
+                zadanie,
+                zgoda.as_ref(),
+                polecenie,
+                || Ok(()),
+            );
             crate::zgoda::AWARIA_UTRWAL_KATALOGU.store(false, Ordering::SeqCst);
             match wynik {
                 Ok(()) => Ok(json!(null)),

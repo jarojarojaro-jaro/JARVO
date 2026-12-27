@@ -275,7 +275,7 @@ impl SterownikWejscia for Atrapa {
             .map(|(nr, _)| *nr)
     }
 
-    fn zwolnij_okna(&self, wl: &str) {
+    fn zwolnij_okna(&self, wl: &str, _wolno: &dyn Fn() -> bool) {
         let mut stan = self.stan();
         for w in stan.okna.values_mut().filter(|w| w.as_deref() == Some(wl)) {
             *w = None;

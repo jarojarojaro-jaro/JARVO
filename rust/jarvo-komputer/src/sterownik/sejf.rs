@@ -84,8 +84,17 @@ pub(super) fn token_hex(ile: usize) -> Wynik<String> {
 /// Warianty kodowania powstają raz przed wpisaniem, nie przy każdym napisie drzewa AX.
 #[derive(Default)]
 pub(crate) struct Maski {
+    /// Hasła i numery kart: ukryte wszędzie, także w środku dłuższego napisu.
     wzory: Vec<(String, &'static str)>,
+    /// CVC i data ważności (same cyfry): trzy albo cztery cyfry są też w cenach, datach i adresach, więc znikają tylko
+    /// jako cała wartość pola i tuż za słowem, które je nazywa (`krotkie_w_tekscie`).
+    krotkie: Vec<String>,
+    krotkie_w_tekscie: Option<Regex>,
 }
+
+/// Słowo, po którym krótka wartość to dane karty, i to, co może stać między nimi (bez cyfr, nowej linii i numeru
+/// elementu `[123]`).
+const PRZED_KROTKA: &str = r"(?i)(?:cvc|cvv|csc|\bcid\b|security code|kod(?:u|em)? (?:za)?bezpiecz|exp(?:iry|iration|ires|date|[_-]|\b)|wa[żz]n[aeoy]|valid)[^\d\n\[]{0,30}";
 
 impl std::fmt::Debug for Maski {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -98,8 +107,16 @@ impl Maski {
         if tekst.is_empty() || self.wzory.iter().any(|(s, _)| s == tekst) {
             return;
         }
+        let cyfry = bez_formatu_karty(tekst);
+        if maska == UKRYTA_KARTA && cyfry.len() < 13 {
+            if !self.krotkie.contains(&cyfry) {
+                self.krotkie.push(cyfry);
+                self.krotkie_w_tekscie = Some(self.wzor_krotkich());
+            }
+            return;
+        }
         let mut nowe = if maska == UKRYTA_KARTA {
-            super::stan::warianty_karty(&bez_formatu_karty(tekst))
+            super::stan::warianty_karty(&cyfry)
         } else {
             Vec::new()
         };
@@ -117,12 +134,27 @@ impl Maski {
         self.wzory.sort_by_key(|(s, _)| std::cmp::Reverse(s.len()));
     }
 
+    fn wzor_krotkich(&self) -> Regex {
+        let warianty = self.krotkie.iter().flat_map(|c| super::stan::warianty_karty(c));
+        let mut wzory: Vec<String> = warianty
+            .flat_map(|w| [zakoduj_procentowo(&w, "", false), zakoduj_procentowo(&w, "", true), w])
+            .map(|w| regex::escape(&w))
+            .collect();
+        wzory.sort_by_key(|w| std::cmp::Reverse(w.len()));
+        Regex::new(&format!("{PRZED_KROTKA}({})", wzory.join("|"))).expect("wzór krótkich danych karty")
+    }
+
+    /// Argumenty `JS_JAWNE_HASLA`: napisy ukryte w każdym miejscu pola i te, które muszą być całą jego wartością.
     pub(super) fn dla_obrazu(&self) -> Option<String> {
-        if self.wzory.is_empty() {
+        if self.puste() {
             return None;
         }
         let dane: Vec<_> = self.wzory.iter().map(|(s, _)| s).collect();
-        Some(serde_json::to_string(&dane).expect("napisy JSON"))
+        Some(format!("{},{}", json!(dane), json!(self.krotkie)))
+    }
+
+    fn puste(&self) -> bool {
+        self.wzory.is_empty() && self.krotkie.is_empty()
     }
 
     fn ukryj(&self, tekst: &mut String) {
@@ -130,6 +162,31 @@ impl Maski {
             if tekst.contains(wzor) {
                 *tekst = tekst.replace(wzor, maska);
             }
+        }
+        self.ukryj_krotkie(tekst);
+    }
+
+    fn ukryj_krotkie(&self, tekst: &mut String) {
+        let Some(wzor) = &self.krotkie_w_tekscie else {
+            return;
+        };
+        let mut wynik = String::new();
+        let mut od = 0;
+        for m in wzor.captures_iter(tekst).filter_map(|c| c.get(1)) {
+            let mut dalej = tekst[m.end()..].chars();
+            let cyfra = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+            let po = dalej.next();
+            // „123,00”, „1234” i „05/27/2026” to inna liczba albo data
+            if cyfra(po) || matches!(po, Some('.' | ',' | '/' | '-')) && cyfra(dalej.next()) {
+                continue;
+            }
+            wynik.push_str(&tekst[od..m.start()]);
+            wynik.push_str(UKRYTA_KARTA);
+            od = m.end();
+        }
+        if od > 0 {
+            wynik.push_str(&tekst[od..]);
+            *tekst = wynik;
         }
     }
 
@@ -158,7 +215,7 @@ impl Sterownik {
 
     pub(crate) fn bez_hasla_w_strukturze(&self, mut wartosc: Value) -> Value {
         let maski = zamek(&self.maski);
-        if !maski.wzory.is_empty() {
+        if !maski.puste() {
             maski.ukryj_w(&mut wartosc);
         }
         wartosc
@@ -166,7 +223,7 @@ impl Sterownik {
 
     pub(crate) fn bez_hasla_w_odpowiedzi(&self, mut odp: Value) -> Value {
         let maski = zamek(&self.maski);
-        if !maski.wzory.is_empty() {
+        if !maski.puste() {
             if let Some(content) = odp.get_mut("content").and_then(Value::as_array_mut) {
                 for czesc in content {
                     if czesc["type"] == "text"
@@ -183,9 +240,14 @@ impl Sterownik {
         odp
     }
 
+    /// Wartość pola: jak `bez_hasla`, a do tego ukrywa numer karty i pole, w którym jest samo CVC albo data ważności.
     pub(crate) fn bez_karty(&self, wartosc: &str) -> String {
         let mut wynik = bez_numeru_karty(wartosc);
-        zamek(&self.maski).ukryj(&mut wynik);
+        let maski = zamek(&self.maski);
+        if !maski.krotkie.is_empty() && maski.krotkie.contains(&bez_formatu_karty(&wynik)) {
+            return UKRYTA_KARTA.to_owned();
+        }
+        maski.ukryj(&mut wynik);
         wynik
     }
 }

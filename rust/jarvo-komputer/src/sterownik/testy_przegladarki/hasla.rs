@@ -77,7 +77,7 @@ fn zakoduj(tekst: &str, bez_zmian: &str) -> String {
         .collect()
 }
 
-struct Obraz {
+pub(super) struct Obraz {
     szer: usize,
     wys: usize,
     bpp: usize,
@@ -86,7 +86,7 @@ struct Obraz {
 
 impl Obraz {
     /// PNG zapisany po zamazaniu: 8 bitów na kanał, RGB albo RGBA, wiersze bez filtra.
-    fn z_base64(dane: &str) -> Self {
+    pub(super) fn z_base64(dane: &str) -> Self {
         let png = base64::engine::general_purpose::STANDARD.decode(dane).unwrap();
         let liczba = |od: usize| u32::from_be_bytes(png[od..od + 4].try_into().unwrap()) as usize;
         let (szer, wys) = (liczba(16), liczba(20));
@@ -115,13 +115,13 @@ impl Obraz {
         1 + self.szer * self.bpp
     }
 
-    fn piksel(&self, x: usize, y: usize) -> &[u8] {
+    pub(super) fn piksel(&self, x: usize, y: usize) -> &[u8] {
         assert!(x < self.szer && y < self.wys, "punkt {x},{y} poza obrazem");
         let od = y * self.krok() + 1 + x * self.bpp;
         &self.surowe[od..od + self.bpp]
     }
 
-    fn maska(&self) -> Vec<u8> {
+    pub(super) fn maska(&self) -> Vec<u8> {
         let (r, g, b) = KOLOR_MASKI_HASLA;
         let mut kolor = vec![r, g, b];
         if self.bpp == 4 {
@@ -131,7 +131,7 @@ impl Obraz {
     }
 }
 
-fn obraz_z_odpowiedzi(w: &Value) -> Option<&str> {
+pub(super) fn obraz_z_odpowiedzi(w: &Value) -> Option<&str> {
     w["content"]
         .as_array()
         .unwrap()
