@@ -151,12 +151,16 @@ const akcje = {
       const pelne = await Promise.all([...ids].map((pid) => api.przebiegi.wez(pid).then((r) => r.przebieg, () => null)));
       return { seq: w.seq, watek: w.watek, os, po, pelne: pelne.filter(Boolean), ponowienia: w.watek.przebiegi_do_ponowienia || [] };
     }, (r) => {
+      const osOdczytu = (stara) => {
+        const os = r.po && !r.os.pelny && !r.os.pozycje?.length ? stara : Os.osStrona(r.po ? stara : null, r.os, r.po ? "po" : undefined);
+        const akt = r.watek.aktywnosc_at;            // do tej aktywności wątku oś jest kompletna
+        return os && os.akt !== akt ? { ...os, akt } : os;
+      };
       sklep.ustaw((s) => ({
         ...s,
         // drugi odczyt zaraz po otwarciu zwykle nic nie wnosi: te same obiekty, więc rozmowa nie rysuje się drugi raz
         watki: r.po && JSON.stringify(s.watki[id]) === JSON.stringify(r.watek) ? s.watki : { ...s.watki, [id]: r.watek },
-        os: r.po && !r.os.pelny && !r.os.pozycje?.length ? s.os
-          : { ...s.os, [id]: r.po ? Os.osStrona(s.os[id], r.os, "po") : Os.osStrona(null, r.os) },
+        os: ((os) => (os === s.os[id] ? s.os : { ...s.os, [id]: os }))(osOdczytu(s.os[id])),
         przebiegi: { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia), ...Object.fromEntries(r.pelne.map((p) => [p.id, Os.zMigawki(p)])) },
       }));
       if (Os.jestDalej(r.os, r.po)) akcje.dociagnijOs(id);

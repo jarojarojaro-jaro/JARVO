@@ -530,7 +530,7 @@ function oknoWatku() {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   let nr, efekty, wezly, sprzatanie;
   const pamiec = [], ref = (v) => pamiec[nr++] ??= { current: v };
-  const os = { pozycje: Array.from({ length: 40 }, (_, i) => p(`m${i}`, { przebieg_id: `p${i}` })), przed: "k" };
+  const os = { pozycje: Array.from({ length: 40 }, (_, i) => p(`m${i}`, { przebieg_id: `p${i}` })), przed: "k", akt: 0 };
   const watek = { nieprzeczytane: 0 };
   const stan = { os: { w: os }, watki: { w: watek }, przebiegi: {}, wysylane: {}, ustawienia: {} };
   const el = { scrollHeight: 2400, clientHeight: 600, scrollTop: 0, scrollTo() { this.scrollTop = 1800; },
@@ -554,9 +554,10 @@ function oknoWatku() {
     akcje: { wczesniejsze() { pobrania++; } }, Spinner: 0, Ikona: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E" });
   const Watek = vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8") + "\n;Watek", ctx);
   const klasa = (c) => wezly.find((w) => w.class === c);
-  const rysuj = () => {
+  const rysuj = (ukryta) => {
     nr = 0; efekty = []; wezly = [];
     Watek({ id: "w" });
+    if (ukryta) return wezly;                                       // schowana w Activity: render bez efektów
     klasa("j-watek-s").ref.current = el;
     klasa("j-os").ref.current = tresc;
     klasa("j-os-gora").ref.current = {};
@@ -580,6 +581,32 @@ test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą n
   const i = w.findIndex((x) => x.class === "j-nowe");
   assert.ok(i >= 0);
   assert.strictEqual(w[i + 1].x.id, "m19");
+});
+
+test("Powrót do rozmowy z pamięci: „Nowe od tąd” czeka na nową wiadomość i nie staje nad przeczytaną", () => {
+  const nad = (w) => { const i = w.findIndex((x) => x.class === "j-nowe"); return i < 0 ? null : w[i + 1].x.id; };
+  for (const ukryta of [false, true]) {
+    const o = oknoWatku();
+    o.rysuj();
+    o.schowaj();
+    if (ukryta) o.rysuj(true);
+    Object.assign(o.watek, { nieprzeczytane: 1, aktywnosc_at: 5 });   // lista już wie, oś jeszcze nie
+    o.rysuj();
+    const w = o.rysuj();
+    assert.strictEqual(nad(w), null);
+    assert.ok(w.some((x) => x.x?.id === "m39"));
+    assert.strictEqual(o.el.scrollTop, 1800);
+    o.os.pozycje.push(p("m40"));
+    o.os.akt = 5;
+    o.watek.nieprzeczytane = 0;                                     // otwarta rozmowa zdążyła się oznaczyć jako przeczytana
+    assert.strictEqual(nad(o.rysuj()), "m40");
+  }
+  // wiadomość była w osi przed wejściem: granica od pierwszej klatki
+  const o = oknoWatku();
+  o.rysuj();
+  o.schowaj();
+  o.watek.nieprzeczytane = 1;
+  assert.strictEqual(nad(o.rysuj()), "m39");
 });
 
 test("Spóźnione żądanie starszych wiadomości nie pobiera strony po odpięciu rozmowy", () => {
@@ -5735,7 +5762,7 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     eq(S.dziennik.slice(n).map((x) => x.od), ["1"]);
   });
 
-  rozmowa("odpowiedź w rozmowie otwartej wcześniej jest w niej przed wejściem", async ({ S, czekaj, otworz, widac }, tekst) => {
+  rozmowa("odpowiedź w rozmowie otwartej wcześniej jest w niej przed wejściem", async ({ S, M, czekaj, otworz, widac }, tekst) => {
     // 27.12 12:51: odpowiedź Jarva, gdy właściciel pisał u Kernela; po przejściu do Jarva stara treść stała do końca odczytu
     const zamknij = otworz("w_j");
     await czekaj(3000);
@@ -5745,6 +5772,7 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     S.wiadomosc("w_j", "m2", tekst);
     await czekaj(100);
     eq(widac("w_j"), ["m1", "m2"]);
+    assert.strictEqual(M.sklep.stan().os.w_j.akt, S.watki.w_j.akt);
     S.os = 10000;                              // wejście: pełny odczyt trwa, a treść już jest
     otworz("w_j");
     await czekaj(20);
