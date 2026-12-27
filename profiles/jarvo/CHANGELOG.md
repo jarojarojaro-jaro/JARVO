@@ -3,6 +3,28 @@
 ## Niewydane
 
 - Jarvo znowu może napisać do Kernela albo innej sesji omp: `jarvo skrypt wrzuc_do_kernel <id>:<tekst>` kładzie wiadomość w jej skrzynce, a ta sama wiadomość drugi raz nie wchodzi.
+- Na Linuksie panel od razu pokazuje wynik pomocnika po zastąpieniu pliku sesji nowym o tej samej nazwie.
+
+- Panel nie pomija początku pracy pomocnika, gdy pierwszy wpis sesji zapisuje się w kilku częściach.
+
+- Po chwilowym błędzie odczytu panel ponownie sprawdza wynik pracy pomocnika, nawet jeśli pomocnik już nic nie dopisze.
+
+- Po ponownym otwarciu panelu widać wynik pracy pomocnika także wtedy, gdy przed zamknięciem sesji oddał bardzo długą odpowiedź.
+
+- Lista Aktualizacji szybciej wczytuje polecenia, nad którymi agenci jeszcze pracują.
+
+- Aktualizacje przeliczają termin na właściwą godzinę także wtedy, gdy agent wcześniej w tym samym zdaniu podał godzinę sprawdzenia w innej strefie.
+
+- Po zmianie konta lub przejściu na klucz API w omp pasek zużycia nie pokazuje już limitu poprzedniego konta.
+
+- Po udanej kolejnej próbie sprawa znika z „Jeszcze nieskończone” także w briefie otwartym z Historii.
+
+- Pilny krok wraca na listę, nawet jeśli wcześniej zamknąłeś inną sprawę o tej nazwie albo pierwszy krok tego samego polecenia jest już na liście.
+
+- Aktualizacje rozróżniają konkursy także wtedy, gdy w obu nazwach występuje „Challenge” albo oba terminy przypadają w tym samym miesiącu.
+
+- Gdy agent kończy sprawę, pozostałe pytania na tej samej karcie, w tym prośby o zgodę na płatność, nadal czekają na Twoją odpowiedź.
+
 - Pod wiadomością oddaną w trakcie pracy przyciski „Kopiuj tekst” i „Odpowiedz” mają własny wiersz i nie zasłaniają kroków.
 
 - Praca pomocnika, która skończyła się normalnie, stoi w rozmowie jako „skończył”, także gdy model dopisał po odpowiedzi dużo własnych danych (wcześniej część takich prac miała podpis „zatrzymany”, a ich tokeny nie wchodziły do licznika).

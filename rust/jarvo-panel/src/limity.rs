@@ -1653,6 +1653,7 @@ fn mapa_planow(lista: &[Value]) -> Value {
 
 struct StanLimity {
     wynik: Option<Value>,
+    omp_znane: Vec<(Value, f64)>,
     odczyt: Option<u64>,
     kiedy: f64,
     opcje: f64,
@@ -1663,7 +1664,6 @@ struct Limity {
     home: PathBuf,
     zmiana: AtomicU64,
     stan: Mutex<StanLimity>,
-    omp_znane: Mutex<Vec<(Value, f64)>>,
     opcjonalne: Vec<WTle>,
 }
 
@@ -1674,24 +1674,18 @@ impl Limity {
             zmiana: AtomicU64::new(0),
             stan: Mutex::new(StanLimity {
                 wynik: None,
+                omp_znane: Vec::new(),
                 odczyt: None,
                 kiedy: 0.0,
                 opcje: 0.0,
                 na_zywo: 0.0,
             }),
-            omp_znane: Mutex::new(Vec::new()),
             opcjonalne: vec![WTle::nowy(z_groka), WTle::nowy(z_agy)],
         }
     }
 
     fn po_zapisie(&self) {
         self.zmiana.fetch_add(1, Ordering::SeqCst);
-    }
-
-    fn omp(&self, na_zywo: bool) -> Vec<Value> {
-        let konta = self.omp_teraz(na_zywo);
-        let mut znane = self.omp_znane.lock().unwrap_or_else(|e| e.into_inner());
-        z_ostatnio_znanymi(&mut znane, konta, teraz_epoch())
     }
 
     fn omp_teraz(&self, na_zywo: bool) -> Vec<Value> {
@@ -1720,16 +1714,13 @@ impl Limity {
         konta
     }
 
-    fn zapytaj(&self, na_zywo: bool) -> (Vec<Value>, Vec<Value>, Value, Value) {
-        let profil = self.home.join("profiles").join("jarvo");
-        let flota = z_floty(&profil);
+    fn polacz(flota: Vec<Value>, omp: Vec<Value>) -> (Vec<Value>, Vec<Value>, Value, Value) {
         let ids: HashSet<String> = flota
             .iter()
             .filter_map(|d| d.get("id").and_then(Value::as_str).map(str::to_owned))
             .collect();
         let mut konta = flota.clone();
         let mut dostawcy: Vec<Value> = flota.iter().filter(|d| ma_okna(d)).cloned().collect();
-        let omp = self.omp(na_zywo);
         for d in &omp {
             let id = d.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
             if !ids.contains(&id) {
@@ -1796,6 +1787,15 @@ impl Limity {
     }
 
     fn pobierz(&self, swieze: bool, na_zywo: bool) -> Value {
+        self.pobierz_z(swieze, na_zywo, |na_zywo| {
+            (
+                z_floty(&self.home.join("profiles").join("jarvo")),
+                self.omp_teraz(na_zywo),
+            )
+        })
+    }
+
+    fn pobierz_z(&self, swieze: bool, na_zywo: bool, odczyt: impl FnOnce(bool) -> (Vec<Value>, Vec<Value>)) -> Value {
         let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         let teraz = teraz_epoch();
         let zmiana = self.zmiana.load(Ordering::SeqCst);
@@ -1813,7 +1813,12 @@ impl Limity {
                     z.uruchom(swieze);
                 }
             }
-            let (dostawcy, mut konta, plany, paski) = self.zapytaj(na_zywo);
+            let (flota, omp) = odczyt(na_zywo);
+            if stan.odczyt != Some(zmiana) {
+                stan.omp_znane.clear();
+            }
+            let omp = z_ostatnio_znanymi(&mut stan.omp_znane, omp, teraz_epoch());
+            let (dostawcy, mut konta, plany, paski) = Self::polacz(flota, omp);
             for z in &self.opcjonalne {
                 konta.extend(z.wynik(do_));
             }
@@ -1880,9 +1885,33 @@ pub(crate) fn router(home: PathBuf) -> Router {
     Router::new().route("/limity", get(limity_planow)).with_state(limity)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod testy {
     use super::*;
+
+    #[test]
+    fn zmiana_konta_lub_klucza_nie_przywraca_starych_limitow() {
+        let konto = |kto: &str| json!({"id": "anthropic", "konto": kto, "okna": [{"id": "5h", "procent": 27}]});
+        for nowe in [vec![konto("b")], vec![]] {
+            for w_trakcie in [false, true] {
+                let mut l = Limity::nowa(PathBuf::new());
+                l.opcjonalne.clear();
+                let stare = l.pobierz_z(false, false, |_| {
+                    if w_trakcie {
+                        l.po_zapisie();
+                    }
+                    (vec![], vec![konto("a")])
+                });
+                assert_eq!(stare["paski"]["omp"], json!([konto("a")]));
+                if !w_trakcie {
+                    l.po_zapisie();
+                }
+                let stan = l.pobierz_z(w_trakcie, w_trakcie, |_| (vec![], nowe.clone()));
+                assert_eq!(stan["paski"]["omp"], json!(nowe));
+                assert_eq!(stan["konta"], json!(nowe));
+            }
+        }
+    }
 
     #[test]
     fn konto_ktorego_dostawca_chwilowo_nie_oddal_zostaje_z_ostatnim_stanem() {
@@ -1930,6 +1959,7 @@ mod testy {
         assert!(pozniej.is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn miesiac_z_nazwy_bez_liter() {
         for (i, m) in MIESIACE.iter().enumerate() {

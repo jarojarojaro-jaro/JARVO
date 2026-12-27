@@ -270,34 +270,25 @@ impl Podagent {
         }
     }
 
-    /// Licznik i końce biegów z całego transkryptu; stan czyta się z ogona, więc długi plik wymaga osobnego przejścia.
-    fn policz_od_poczatku(&mut self) {
-        let Ok(plik) = fs::File::open(&self.sciezka) else {
-            return;
-        };
+    /// Ostatnia odpowiedź może się zaczynać przed oknem odczytu, nawet gdy mieści się w nim wyjście z sesji.
+    fn policz_od_poczatku(&mut self, plik: &mut fs::File, rozmiar: i64) -> io::Result<()> {
+        plik.rewind()?;
         let mut calosc = Podagent::nowy(String::new(), String::new());
         calosc.konce_od = self.konce_od;
-        let mut dane = BufReader::with_capacity(1 << 16, plik.take(self.bajt.max(0) as u64));
+        let mut dane = BufReader::with_capacity(1 << 16, plik.take(rozmiar as u64));
         let mut ln = Vec::new();
-        while dane.read_until(b'\n', &mut ln).is_ok_and(|n| n > 0) {
-            calosc.linia(ln.strip_suffix(b"\n").unwrap_or(&ln), self.ruch);
+        while dane.read_until(b'\n', &mut ln)? > 0 {
+            let Some(wpis) = ln.strip_suffix(b"\n") else { break };
+            calosc.linia(wpis, self.ruch);
+            calosc.bajt += ln.len() as i64;
             ln.clear();
         }
-        self.opis = calosc.opis;
-        if !calosc.model.is_empty() {
-            self.model = calosc.model;
-            self.poziom = calosc.poziom;
+        if dane.get_ref().limit() != 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        self.kroki = calosc.kroki;
-        self.zuzycie = calosc.zuzycie;
-        self.dalsze = calosc.dalsze;
-        self.krok_at = calosc.krok_at;
-        self.polecenie = calosc.polecenie;
-        self.po_koncu = calosc.po_koncu;
-        self.konce = calosc.konce;
-        self.bieg_od = calosc.bieg_od;
-        self.bieg_ruszyl = calosc.bieg_ruszyl;
-        self.policzone = true;
+        calosc.ruch = self.ruch;
+        *self = calosc;
+        Ok(())
     }
 
     /// Jeden wpis transkryptu (pełna linia, bez `\n`) do stanu i do końców biegów.
@@ -965,100 +956,74 @@ fn nazwy_katalogu(katalog: &str) -> Option<Vec<String>> {
     Some(nazwy)
 }
 
-fn czytaj_bajty(plik: &mut fs::File, start: usize, ile: u64) -> Option<Vec<u8>> {
-    if plik.seek(SeekFrom::Start(start as u64)).is_err() {
-        return None;
-    }
-    let mut dane = Vec::new();
-    if plik.by_ref().take(ile).read_to_end(&mut dane).is_err() {
-        return None;
-    }
-    Some(dane)
+fn czytaj_bajty(plik: &mut fs::File, start: usize, ile: usize) -> io::Result<Vec<u8>> {
+    plik.seek(SeekFrom::Start(start as u64))?;
+    let mut dane = vec![0; ile];
+    plik.read_exact(&mut dane)?;
+    Ok(dane)
 }
 
 /// Nowe linie transkryptu, gdy plik się zmienił: `Some(czy zmienił się widok)`, bez zmiany pliku `None`.
-pub(crate) fn odswiez(p: &mut Podagent) -> Option<bool> {
-    let info = stat_plik(&p.sciezka).ok()?;
+pub(crate) fn odswiez(p: &mut Podagent) -> io::Result<Option<bool>> {
+    odswiez_plik(p, stat_plik(&p.sciezka)?)
+}
+
+fn odswiez_plik(p: &mut Podagent, info: InfoPliku) -> io::Result<Option<bool>> {
     let syg = info.syg;
     if p.syg == Some(syg) {
-        return None;
+        return Ok(None);
     }
+    let mut plik = fs::File::open(&p.sciezka)?;
+    let od_nowa = p.syg.is_none_or(|s| s.ino != syg.ino) || syg.rozmiar < p.bajt;
     let przed = p.widok();
-    if p.syg.is_none_or(|s| s.ino != syg.ino) || syg.rozmiar < p.bajt {
-        p.bajt = -1;
-        p.stan = None;
-        p.faza.clear();
-        p.koniec = None;
+    if od_nowa || syg.rozmiar - p.bajt > OKNO_MAKS as i64 || !p.policzone {
+        let mut nowy = Podagent::nowy(String::new(), String::new());
+        nowy.bajt = -1;
+        nowy.konce_od = p.konce_od;
+        czytaj_podagenta(&mut nowy, &mut plik, info)?;
+        if !nowy.policzone && (matches!(nowy.stan.as_deref(), None | Some("pracuje")) || nowy.ruch > nowy.konce_od) {
+            nowy.policz_od_poczatku(&mut plik, syg.rozmiar)?;
+        }
+        if !nowy.glowa && nowy.stan.is_some() {
+            glowa_podagenta(&mut nowy, &mut plik)?;
+        }
+        nowy.nazwa = std::mem::take(&mut p.nazwa);
+        nowy.sciezka = std::mem::take(&mut p.sciezka);
+        nowy.zauwazony = p.zauwazony;
+        *p = nowy;
+    } else {
+        czytaj_podagenta(p, &mut plik, info)?;
     }
     p.syg = Some(syg);
-    p.ruch = info.ruch;
-    czytaj_podagenta(p, syg.rozmiar);
-    if !p.glowa && p.stan.is_some() {
-        glowa_podagenta(p);
-    }
-    if !p.policzone && (p.stan.as_deref() == Some("pracuje") || p.ruch > p.konce_od) {
-        p.policz_od_poczatku();
-    }
-    Some(p.widok() != przed)
+    Ok(Some(p.widok() != przed))
 }
 
-fn czytaj_podagenta(p: &mut Podagent, rozmiar: i64) {
-    let mut plik = match fs::File::open(&p.sciezka) {
-        Ok(f) => f,
-        Err(_) => return,
-    };
-    let diff = rozmiar - p.bajt;
-    let (linie_wejsciowe, ile, start) = if p.bajt >= 0 && diff <= OKNO_MAKS as i64 {
-        let start = p.bajt as usize;
-        let do_czytania = if diff >= 0 { diff as u64 } else { u64::MAX };
-        let Some(dane) = czytaj_bajty(&mut plik, start, do_czytania) else {
-            return;
-        };
-        let (l, i) = linie(&dane, false);
-        (l, i, start)
-    } else {
-        let start1 = (rozmiar - OKNO_START as i64).max(0) as usize;
-        p.kroki = 0;
-        p.zuzycie = Zuzycie::default();
-        p.dalsze = None;
-        p.policzone = start1 == 0;
-        let ile1 = (rozmiar - start1 as i64).max(0) as u64;
-        let Some(dane1) = czytaj_bajty(&mut plik, start1, ile1) else {
-            return;
-        };
-        let (l1, i1) = linie(&dane1, start1 > 0);
-        if !l1.is_empty() || start1 == 0 {
-            (l1, i1, start1)
-        } else {
-            let start2 = (rozmiar - OKNO_MAKS as i64).max(0) as usize;
-            let ile2 = (rozmiar - start2 as i64).max(0) as u64;
-            let Some(dane2) = czytaj_bajty(&mut plik, start2, ile2) else {
-                return;
-            };
-            let (l2, i2) = linie(&dane2, start2 > 0);
-            (l2, i2, start2)
+fn czytaj_podagenta(p: &mut Podagent, plik: &mut fs::File, info: InfoPliku) -> io::Result<()> {
+    let rozmiar = info.syg.rozmiar as usize;
+    let mut start = usize::try_from(p.bajt).unwrap_or_else(|_| rozmiar.saturating_sub(OKNO_START));
+    let dane = czytaj_bajty(plik, start, rozmiar - start)?;
+    let (mut wpisy, mut ile) = linie(&dane, p.bajt < 0 && start > 0);
+    if p.bajt < 0 {
+        if wpisy.is_empty() && start > 0 {
+            start = rozmiar.saturating_sub(OKNO_MAKS);
+            let dane = czytaj_bajty(plik, start, rozmiar - start)?;
+            (wpisy, ile) = linie(&dane, start > 0);
         }
-    };
-    for ln in linie_wejsciowe {
+        p.policzone = start == 0;
+    }
+    p.ruch = info.ruch;
+    for ln in wpisy {
         p.linia(&ln, p.ruch);
     }
-    if ile > 0 {
-        p.bajt = (start + ile) as i64;
-    } else if p.bajt < 0 {
-        p.bajt = rozmiar;
-    }
+    p.bajt = (start + ile) as i64;
+    Ok(())
 }
 
-fn glowa_podagenta(p: &mut Podagent) {
-    p.glowa = true;
-    let mut plik = match fs::File::open(&p.sciezka) {
-        Ok(f) => f,
-        Err(_) => return,
-    };
+fn glowa_podagenta(p: &mut Podagent, plik: &mut fs::File) -> io::Result<()> {
+    plik.rewind()?;
     let mut dane = Vec::new();
-    if plik.by_ref().take(GLOWA as u64).read_to_end(&mut dane).is_err() {
-        return;
-    }
+    plik.take((p.bajt as u64).min(GLOWA as u64)).read_to_end(&mut dane)?;
+    p.glowa = true;
     let czesci: Vec<&[u8]> = if dane.len() == GLOWA {
         let mut podzielone: Vec<&[u8]> = dane.split(|&b| b == b'\n').collect();
         podzielone.pop();
@@ -1077,79 +1042,23 @@ fn glowa_podagenta(p: &mut Podagent) {
             p.ustaw_model(ln);
         }
     }
-    if p.stan.as_deref() == Some("pracuje") {
-        model_ze_srodka(p);
-    }
-}
-
-fn model_ze_srodka(p: &mut Podagent) {
-    let mut brak: Vec<(&[u8], &str)> = vec![(b"\n{\"type\":\"model_change\"", "model")];
-    if p.poziom.is_empty() {
-        brak.push((b"\n{\"type\":\"thinking_level_change\"", "poziom"));
-    }
-    let kawalek: i64 = 1 << 20;
-    let zakladka: i64 = 4096;
-    let mut plik = match fs::File::open(&p.sciezka) {
-        Ok(f) => f,
-        Err(_) => return,
-    };
-    let koniec_pliku = match plik.metadata() {
-        Ok(m) => m.len() as i64,
-        Err(_) => return,
-    };
-    let dno = (koniec_pliku - (64 << 20)).max(0);
-    let mut koniec = koniec_pliku;
-    while !brak.is_empty() && koniec > dno {
-        let start = dno.max(koniec - kawalek);
-        if plik.seek(SeekFrom::Start(start as u64)).is_err() {
-            return;
-        }
-        let ile = (koniec - start + zakladka).max(0) as usize;
-        let mut dane = Vec::new();
-        if plik.by_ref().take(ile as u64).read_to_end(&mut dane).is_err() {
-            return;
-        }
-        let mut zostaw = Vec::new();
-        for (z, pole) in brak {
-            let Some(i) = dane.windows(z.len()).rposition(|w| w == z) else {
-                zostaw.push((z, pole));
-                continue;
-            };
-            let koniec_ln = match dane[i + 1..].iter().position(|&b| b == b'\n') {
-                Some(k) if i + 1 + k > 0 => i + 1 + k,
-                _ => dane.len(),
-            };
-            let ln = &dane[i + 1..koniec_ln];
-            let tyl = if ln.len() > TYL { &ln[ln.len() - TYL..] } else { ln };
-            if pole == "model"
-                && let Some(m) = szukaj_pola(tyl, b"\"model\":", Some(80), dozwolone_model, false)
-            {
-                p.model = String::from_utf8_lossy(m).into_owned();
-            } else if pole != "model"
-                && let Some(m) = szukaj_pola(tyl, b"\"thinkingLevel\":", Some(12), |b| b.is_ascii_lowercase(), false)
-            {
-                p.poziom = String::from_utf8_lossy(m).into_owned();
-            }
-        }
-        brak = zostaw;
-        koniec = start;
-    }
+    Ok(())
 }
 
 fn sprawdz_jednego(
     uchwyt: &WspolnyPodagent,
     gorace: &mut Vec<(String, WspolnyPodagent)>,
     zimne: &mut Vec<String>,
-) -> bool {
+) -> io::Result<bool> {
     let mut p = zablokuj(uchwyt);
-    let Some(zmiana) = odswiez(&mut p) else {
-        return false;
+    let Some(zmiana) = odswiez(&mut p)? else {
+        return Ok(false);
     };
     if !gorace.iter().any(|(n, _)| n == &p.nazwa) {
         gorace.push((p.nazwa.clone(), Arc::clone(uchwyt)));
         zimne.retain(|n| n != &p.nazwa);
     }
-    zmiana
+    Ok(zmiana)
 }
 
 /// Zmiany plików jednego katalogu przez inotify (Linux, libc).
@@ -1286,6 +1195,7 @@ pub struct Katalog {
     pub proc: Option<PathBuf>,
     pub inotify: bool,
     pub in_: Option<WspolnyInotify>,
+    ponow: BTreeSet<String>,
     pub jest: bool,
     pub mtime: Option<i64>,
     pub przeglad_t: f64,
@@ -1309,6 +1219,7 @@ impl Katalog {
             proc: proc.filter(|p| p.is_dir()),
             inotify: inotify && cfg!(target_os = "linux"),
             in_: None,
+            ponow: BTreeSet::new(),
             jest: false,
             mtime: None,
             przeglad_t: 0.0,
@@ -1466,7 +1377,12 @@ impl Katalog {
         let Some(p) = self.znajdz_uchwyt(nazwa) else {
             return false;
         };
-        sprawdz_jednego(&p, &mut self.gorace, &mut self.zimne)
+        sprawdz_jednego(&p, &mut self.gorace, &mut self.zimne).unwrap_or_else(|_| {
+            if self.in_.is_some() {
+                self.ponow.insert(nazwa.to_owned());
+            }
+            false
+        })
     }
     pub(crate) fn tik(&mut self, teraz: f64) -> bool {
         let zmiana = if self.in_.is_some() {
@@ -1487,6 +1403,8 @@ impl Katalog {
             Some(i) => zablokuj(i).czytaj(),
             None => return self.odpytaj(teraz),
         };
+        // Po błędzie odczytu kolejnego zdarzenia dla skończonej pracy może już nie być.
+        zm.append(&mut self.ponow);
         if tryb == "koniec" {
             self.zamknij();
             return self.odpytaj(teraz);
@@ -1504,12 +1422,18 @@ impl Katalog {
             }
         }
         for n in nowe {
-            if self.znajdz_uchwyt(&n).is_none() && nazwa_ok(&n) && n != POMIN[0] {
+            if !nazwa_ok(&n) || n == POMIN[0] {
+                continue;
+            }
+            if let Some(p) = self.znajdz_uchwyt(&n) {
+                // Nowy plik może dostać ten sam numer i-węzła po usuniętym.
+                zablokuj(&p).syg = None;
+            } else {
                 let p = Arc::new(Mutex::new(self.nowy_podagent(&n)));
                 self.wstaw_podagenta(n.clone(), Arc::clone(&p));
                 self.wstaw_goracego(n.clone(), p);
-                zm.insert(n);
             }
+            zm.insert(n);
         }
         for n in zm {
             if self.znajdz_uchwyt(&n).is_some() {
@@ -1561,7 +1485,7 @@ impl Katalog {
         }
         let gorace = self.gorace.clone();
         for (_, p) in gorace {
-            zmiana |= sprawdz_jednego(&p, &mut self.gorace, &mut self.zimne);
+            zmiana |= sprawdz_jednego(&p, &mut self.gorace, &mut self.zimne).unwrap_or(false);
         }
         if !self.zimne.is_empty() {
             let n = self.zimne.len();
@@ -2345,17 +2269,17 @@ mod testy {
         };
         let sciezka = plik.to_string_lossy().into_owned();
         let mut p = Podagent::nowy("Licznik".to_owned(), sciezka.clone());
-        assert_eq!(odswiez(&mut p), Some(true));
+        assert_eq!(odswiez(&mut p).unwrap(), Some(true));
         assert_eq!(p.widok().licznik, Some((3, oczekiwane)));
-        assert_eq!(odswiez(&mut p), None);
+        assert_eq!(odswiez(&mut p).unwrap(), None);
         // plik większy niż okno ogona: stan z ogona, licznik z osobnego przejścia
         let dopisek = format!(r#"{{"type":"custom_message","content":"{}"}}"#, "x".repeat(OKNO_START));
         dopisz(&plik, &dopisek);
         dopisz(&plik, wynik);
         let mut z_ogona = Podagent::nowy("Licznik".to_owned(), sciezka);
-        assert_eq!(odswiez(&mut z_ogona), Some(true));
+        assert_eq!(odswiez(&mut z_ogona).unwrap(), Some(true));
         assert_eq!(z_ogona.widok().licznik, Some((4, oczekiwane)));
-        odswiez(&mut p);
+        odswiez(&mut p).unwrap();
         assert_eq!(p.widok().licznik, Some((4, oczekiwane)));
     }
 
@@ -2375,6 +2299,146 @@ mod testy {
         p.linia(br#"{"type":"custom","customType":"session_exit"}"#, t);
         assert_eq!(p.stan.as_deref(), Some("gotowe"));
         assert_eq!(p.zuzycie.wyjscie, 11);
+    }
+
+    #[test]
+    fn dluga_odpowiedz_przed_wyjsciem_z_sesji_zachowuje_wynik() {
+        let katalog = TempKatalog::nowy("dluga");
+        for (rozmiar, stan, koniec) in [(OKNO_START, "stop", "gotowe"), (OKNO_MAKS, "error", "blad")] {
+            let plik = nowy_plik(&katalog, "Raport");
+            let mut na_zywo = Podagent::nowy("Raport".into(), plik.to_string_lossy().into_owned());
+            odswiez(&mut na_zywo).unwrap();
+            dopisz(
+                &plik,
+                &format!(
+                    r#"{{"type":"message","message":{{"role":"assistant","usage":{{"output":11}},"stopReason":"{stan}","providerPayload":"{}"}}}}"#,
+                    "x".repeat(rozmiar)
+                ),
+            );
+            dopisz(&plik, r#"{"type":"custom","customType":"session_exit"}"#);
+            for od in [f64::INFINITY, 0.0] {
+                let mut p = Podagent::nowy("Raport".into(), na_zywo.sciezka.clone());
+                p.konce_od = od;
+                odswiez(&mut p).unwrap();
+                assert_eq!(p.stan.as_deref(), Some(koniec));
+                assert_eq!(p.zuzycie.wyjscie, 11);
+                assert!(p.od.is_some() && p.koniec.is_some());
+                if od == 0.0 {
+                    assert_eq!(p.konce.len(), 1);
+                    assert_eq!(p.konce[0].stan, koniec);
+                }
+            }
+            odswiez(&mut na_zywo).unwrap();
+            assert_eq!(na_zywo.stan.as_deref(), Some(koniec));
+        }
+    }
+
+    #[test]
+    fn po_bledzie_otwarcia_koniec_wraca_bez_kolejnego_zapisu() {
+        let katalog = TempKatalog::nowy("blad-otwarcia");
+        let plik = nowy_plik(&katalog, "Raport");
+        let mut p = Podagent::nowy("Raport".into(), plik.to_string_lossy().into_owned());
+        p.konce_od = 0.0;
+        odswiez(&mut p).unwrap();
+        dopisz(
+            &plik,
+            r#"{"type":"message","message":{"role":"assistant","stopReason":"stop"}}"#,
+        );
+        let info = stat_plik(&p.sciezka).unwrap();
+        let ukryty = plik.with_extension("tmp");
+        fs::rename(&plik, &ukryty).unwrap();
+        assert!(odswiez_plik(&mut p, info).is_err());
+        assert_eq!(p.stan.as_deref(), Some("pracuje"));
+        fs::rename(ukryty, &plik).unwrap();
+        odswiez(&mut p).unwrap();
+        assert_eq!(p.stan.as_deref(), Some("gotowe"));
+        assert_eq!(p.konce.len(), 1);
+        assert_eq!(odswiez(&mut p).unwrap(), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn inotify_ponawia_odczyt_bez_nowego_zdarzenia() {
+        let katalog = TempKatalog::nowy("ponow");
+        let cel = TempKatalog::nowy("cel");
+        let mut k = Katalog::nowy(katalog.str(), None, true);
+        let t = teraz();
+        k.tik(t);
+        assert!(k.in_.is_some());
+        std::os::unix::fs::symlink(cel.sciezka.join("Raport.jsonl"), katalog.sciezka.join("Raport.jsonl")).unwrap();
+        k.tik(t);
+        let plik = nowy_plik(&cel, "Raport");
+        dopisz(
+            &plik,
+            r#"{"type":"message","message":{"role":"assistant","stopReason":"stop"}}"#,
+        );
+        assert!(k.tik(t));
+        assert_eq!(k.lista()[0].stan.as_deref(), Some("gotowe"));
+    }
+
+    #[test]
+    fn pierwszy_wpis_czeka_na_koniec_linii() {
+        let katalog = TempKatalog::nowy("fragment");
+        let plik = katalog.sciezka.join("Raport.jsonl");
+        let mut p = Podagent::nowy("Raport".into(), plik.to_string_lossy().into_owned());
+        p.konce_od = 0.0;
+        let wpis = r#"{"type":"session","timestamp":"2026-11-28T21:06:40.000Z"}"#;
+        fs::write(&plik, &wpis[..10]).unwrap();
+        odswiez(&mut p).unwrap();
+        assert!(p.stan.is_none());
+        dopisz(&plik, &wpis[10..]);
+        odswiez(&mut p).unwrap();
+        assert_eq!(p.stan.as_deref(), Some("pracuje"));
+        assert!(p.od.is_some());
+
+        for rozmiar in [0, OKNO_START, OKNO_MAKS] {
+            let nowy = katalog.sciezka.join("nowy");
+            let wiersz = format!(
+                r#"{{"type":"message","message":{{"role":"assistant","stopReason":"stop","usage":{{"output":7}},"dane":"{}"}}}}"#,
+                "x".repeat(rozmiar)
+            );
+            fs::write(&nowy, wiersz).unwrap();
+            fs::rename(nowy, &plik).unwrap();
+            odswiez(&mut p).unwrap();
+            assert!(p.konce.is_empty() && p.stan.is_none(), "{rozmiar}");
+            dopisz(&plik, "");
+            odswiez(&mut p).unwrap();
+            assert_eq!(p.stan.as_deref(), Some("gotowe"), "{rozmiar}");
+            assert_eq!(p.konce.len(), 1);
+            assert_eq!(p.zuzycie.wyjscie, 7);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn inotify_widzi_podmiane_znanego_pliku_bez_dopisywania() {
+        for przez_rename in [true, false] {
+            let katalog = TempKatalog::nowy("podmiana");
+            let plik = nowy_plik(&katalog, "Raport");
+            let nowy = katalog.sciezka.join("nowy.tmp");
+            fs::write(
+                &nowy,
+                "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\"}}\n",
+            )
+            .unwrap();
+            let mut k = Katalog::z_koncami(katalog.str(), None, true, 0.0);
+            let t = teraz();
+            assert!(k.tik(t));
+            assert!(k.in_.is_some());
+            assert_eq!(k.lista()[0].stan.as_deref(), Some("pracuje"));
+            if przez_rename {
+                fs::rename(nowy, &plik).unwrap();
+            } else {
+                fs::remove_file(&plik).unwrap();
+                fs::hard_link(nowy, &plik).unwrap();
+            }
+            assert!(k.tik(t), "rename: {przez_rename}");
+            assert_eq!(k.lista().len(), 1);
+            assert_eq!(k.lista()[0].stan.as_deref(), Some("gotowe"));
+            assert_eq!(k.wez_konce(t).len(), 1);
+            assert!(!k.tik(t));
+            assert!(k.wez_konce(t).is_empty());
+        }
     }
 
     #[test]

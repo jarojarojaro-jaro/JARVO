@@ -502,13 +502,18 @@ impl Praca {
         if self.glowny.kod().is_none() && self.glowny.fd.is_some() && teraz - kiedy < NA_KOD_S {
             return;
         }
-        self.odswiez(ot);
-        self.koniec = Some(self.wynik(kiedy, teraz));
+        if self.odswiez(ot) {
+            self.koniec = Some(self.wynik(kiedy, teraz));
+        }
     }
 
-    fn odswiez(&mut self, ot: &mut dyn Ochrona) {
+    fn odswiez(&mut self, ot: &mut dyn Ochrona) -> bool {
         if let Some(a) = &mut self.agent {
-            odswiez(&mut a.podagent);
+            if let Err(e) = odswiez(&mut a.podagent)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                return false;
+            }
             if a.zlecenie.is_empty()
                 && let Some(z) = zlecenie(Path::new(&a.podagent.sciezka))
             {
@@ -517,6 +522,7 @@ impl Praca {
         } else if let Some(l) = &mut self.log {
             l.odswiez(ot);
         }
+        true
     }
 
     fn sledz(&mut self, proc: &Path, teraz: f64, ot: &mut dyn Ochrona) {
@@ -803,7 +809,7 @@ impl Prace {
         let mtime = stat_mtime_ns(&self.katalog.to_string_lossy()).ok();
         // plik zapisany w tej samej chwili co poprzedni przegląd nie musi zmienić mtime katalogu
         let swiezy = mtime.is_some_and(|m| self.przeglad_t - m as f64 / 1e9 < ZIARNO_S);
-        if mtime != self.mtime || swiezy {
+        if mtime != self.mtime || swiezy || !self.znane.is_empty() {
             self.mtime = mtime;
             self.przeglad_t = teraz;
             self.przeglad(teraz, ot);
@@ -876,17 +882,19 @@ impl Prace {
             if obecne.contains(&(nr.to_owned(), od)) {
                 continue;
             }
-            let Ok(plik) = stat_plik(sesja) else {
-                continue;
-            };
             let mut a = Podagent::nowy(String::new(), sesja.to_owned());
-            odswiez(&mut a);
+            if let Err(e) = odswiez(&mut a) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    self.znane.push(z);
+                }
+                continue;
+            }
             let stan = match a.stan.as_deref() {
                 Some("gotowe") => "gotowe",
                 Some("blad") => "blad",
                 _ => "przerwany",
             };
-            let kiedy = plik.ruch.min(teraz);
+            let kiedy = a.ruch.min(teraz);
             let koniec = Koniec { kiedy, stan, kod: None };
             self.konce
                 .push(koniec_agenta(nr, od, (napis("nazwa"), napis("opis")), koniec, sesja));
