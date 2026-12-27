@@ -549,3 +549,46 @@ fn odczyt_za_powloka_z_parametrami_i_owijka_ze_zmiana_katalogu() {
         }
     });
 }
+
+/// Neon, cały kod (zgody 13): ocena jednego wywołania nie wstrzymuje oceny drugiego w tym samym profilu.
+#[test]
+fn dwa_wywolania_oceniane_rownoczesnie() {
+    scenariusz("", |s| {
+        drzewo(s);
+        let (home, here, dom, proj) = (
+            s.home.clone(),
+            repo().join("zgody/plugin"),
+            s.dom.clone(),
+            s.proj.clone(),
+        );
+        let (nadaj, odbierz) = std::sync::mpsc::channel();
+        // Hermes odpowiada na `baza` w środku oceny pierwszego wywołania i czeka na całą ocenę drugiego.
+        s.zwrotny("baza", move |_| {
+            let (home, here, dom, wynik) = (home.clone(), here.clone(), dom.clone(), nadaj.clone());
+            let (gotowe, czekaj) = std::sync::mpsc::channel();
+            let baza = proj.clone();
+            std::thread::spawn(move || {
+                let _k = ustaw_zwrotny(Box::new(move |nazwa, args| {
+                    Ok(match nazwa {
+                        "hermes_home" => json!(home),
+                        "here" => json!(here),
+                        "dom" => json!(dom),
+                        "baza" | "terminal_cwd" => json!(baza),
+                        "redaguj" => args[0].clone(),
+                        "env_sesji" => json!(""),
+                        _ => Value::Null,
+                    })
+                }));
+                let _ = gotowe.send(hak("read_file", json!({"path": ".env"})));
+            });
+            let _ = wynik.send(czekaj.recv_timeout(Duration::from_secs(10)));
+            json!(proj)
+        });
+        pozwol("read_file", json!({"path": "README.md"}));
+        let drugie = odbierz
+            .recv()
+            .unwrap()
+            .expect("drugie wywołanie czekało na koniec pierwszego");
+        assert!(blokada(&drugie), "{drugie}");
+    });
+}

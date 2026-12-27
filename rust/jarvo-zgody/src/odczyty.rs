@@ -230,8 +230,7 @@ pub(crate) struct Odczyt {
 }
 
 type KluczMiejsc = (Vec<String>, Vec<String>);
-type WspolneMiejsca = Arc<Mutex<Miejsca>>;
-type MapaMiejsc = HashMap<KluczMiejsc, WspolneMiejsca>;
+type MapaMiejsc = HashMap<KluczMiejsc, Arc<Miejsca>>;
 static MIEJSCA_KLUCZY: LazyLock<Mutex<MapaMiejsc>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn bez_powtorzen(lista: Vec<String>) -> Vec<String> {
@@ -244,7 +243,7 @@ fn bez_powtorzen(lista: Vec<String>) -> Vec<String> {
     wynik
 }
 
-fn miejsca_kluczy() -> WspolneMiejsca {
+fn miejsca_kluczy() -> Arc<Miejsca> {
     let mut domy = crate::kasowanie::domy();
     domy.extend(crate::klucze::domy());
     let domy = bez_powtorzen(domy);
@@ -260,7 +259,7 @@ fn miejsca_kluczy() -> WspolneMiejsca {
     if cache.len() > 16 {
         cache.clear();
     }
-    let m = Arc::new(Mutex::new(Miejsca::new(klucz.0.clone(), klucz.1.clone())));
+    let m = Arc::new(Miejsca::new(klucz.0.clone(), klucz.1.clone()));
     cache.insert(klucz, Arc::clone(&m));
     m
 }
@@ -1658,8 +1657,7 @@ pub(crate) fn kl_narzedzie(tool_name: &str, args: &Value, task_id: &str, mk: &Mi
 
 pub(crate) fn straznik_kluczy(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
     let mk = miejsca_kluczy();
-    let guard = mk.lock().unwrap_or_else(|e| e.into_inner());
-    let odczyty = kl_narzedzie(tool_name, args, task_id, &guard);
+    let odczyty = kl_narzedzie(tool_name, args, task_id, &mk);
     if odczyty.is_empty() {
         return None;
     }
