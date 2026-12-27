@@ -638,6 +638,27 @@ test("Powrót do schowanej rozmowy nie pokazuje starego przycisku Na dół podcz
   assert.strictEqual(o.el.scrollTop, o.el.scrollHeight - o.el.clientHeight);
 });
 
+test("PageUp w nowej rozmowie nie przechwytuje klawisza dla ukrytej osi", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  let pole, ukryta = 0, widoczna = 0, przejeto = 0;
+  const stan = stanPoczatkowy();
+  const ctx = vm.createContext({ React: { memo: (f) => f, useLayoutEffect() {} }, T, Pisanie, Wzmianki, Komendy, Os,
+    useMemo: (f) => f(), useEffect() {}, useRef: (current) => ({ current }), useCallback: (f) => f, useState: (x) => [x, () => {}],
+    sklep: { stan: () => stan }, useSklep: (f) => f(stan), Pamiec: { wez: () => null }, useIdJarvo: () => "k",
+    crypto: { getRandomValues: (b) => b },
+    document: { querySelector: () => ({ scrollBy() { ukryta++; } }) }, Ruch: { zachowanie: () => "auto" },
+    html: htm.bind((typ, props) => { if (typ === "textarea") pole = props; }), cx: () => "", nazwaAgenta: (a) => a,
+    MenuKomend: 0, Leniwy: 0, Przycisk: 0, Ikona: 0 });
+  const Kompozytor = vm.runInContext(fs.readFileSync(path.join(SRC, "33-kompozytor.js"), "utf8") + "\n;Kompozytor", ctx);
+  const nacisnij = (watek) => pole.onKeyDown({ key: "PageUp", currentTarget: { closest: () => watek }, preventDefault() { przejeto++; } });
+  Kompozytor({ start: true });
+  nacisnij(null);
+  eq([ukryta, przejeto], [0, 0]);
+  Kompozytor({ watek: "w" });
+  nacisnij({ querySelector: () => ({ clientHeight: 500, scrollBy() { widoczna++; } }) });
+  eq([ukryta, widoczna, przejeto], [0, 1, 1]);
+});
+
 test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
   const historia = Array.from({ length: 80 }, (_, i) => p(`m${i}`, { tekst: "Raport. ".repeat(1000) }));
   const od = Os.poczatekOkna(historia, historia.length);

@@ -397,7 +397,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     }
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); wyslij(); return; }
     if ((e.key === "PageUp" || e.key === "PageDown") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      const s = document.querySelector(".j-watek-s");   // z kompozytora przewija się rozmowa, jak w czatach
+      const s = e.currentTarget.closest(".j-watek")?.querySelector(".j-watek-s");
       if (s) { e.preventDefault(); s.scrollBy({ top: (e.key === "PageUp" ? -1 : 1) * s.clientHeight * 0.85, behavior: Ruch.zachowanie() }); }
       return;
     }
