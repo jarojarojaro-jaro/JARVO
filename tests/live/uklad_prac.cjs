@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 
 // Lista „4 subagentów pracuje” nad polem wiadomości: rozwinięty pomocnik z odpowiedzią dłuższą niż lista. 27.12 jego nagłówek
-// znikał pod belką „Zwiń”, a 24.12 sama lista wypychała belkę i „Wyślij” poza ekran.
+// znikał za górną krawędzią listy, a 24.12 sama lista wypychała belkę i „Wyślij” poza ekran.
 module.exports = async function ukladPrac(page, base, id, zrzut) {
   const od = Date.now() / 1000 - 600;
   const podagenci = [1, 2, 3, 4].map((n) => ({ id: `w.${n}.1`, nazwa: `Neon sprawdza raport, kawałek R0${n}`, model: "gemini-4-neon-high", poziom: "high",
@@ -24,7 +24,7 @@ module.exports = async function ukladPrac(page, base, id, zrzut) {
   const wEkranie = async (gdzie) => {
     const b = await pole(belka), w = await pole(page.locator(".j-wyslij")), l = await pole(lista), k = await pole(page.locator(".j-komp"));
     assert.ok(b.gora >= 40 && w.dol <= wys, `${gdzie}: belka ${b.gora}, „Wyślij” do ${w.dol} z ${wys}`);
-    assert.ok(Math.abs(l.gora - b.dol) < 2 && l.dol <= k.gora, `${gdzie}: lista ${l.gora}-${l.dol} między belką ${b.dol} a polem ${k.gora}`);
+    assert.ok(l.gora >= 40 && Math.abs(l.dol - b.gora) < 2 && b.dol <= k.gora, `${gdzie}: lista ${l.gora}-${l.dol} nad belką ${b.gora}-${b.dol}, a ta nad polem ${k.gora}`);
   };
   for (const n of [0, 2, 3]) {
     const gdzie = `${page.viewportSize().width}x${wys}, wiersz ${n + 1}`, wiersz = wiersze.nth(n);
@@ -33,20 +33,20 @@ module.exports = async function ukladPrac(page, base, id, zrzut) {
     await page.locator(".j-po-p .j-msg-t").first().waitFor({ state: "attached" });
     await page.waitForTimeout(200);
     await wEkranie(gdzie);
-    const podBelka = async (kiedy) => {
-      const b = await pole(belka), w = await pole(wiersz);
-      assert.ok(w.gora >= b.dol - 1 && w.gora <= b.dol + 4, `${gdzie}, ${kiedy}: nagłówek od ${w.gora}, belka do ${b.dol}`);
+    const uGory = async (kiedy) => {
+      const l = await pole(lista), w = await pole(wiersz);
+      assert.ok(w.gora >= l.gora - 1 && w.gora <= l.gora + 8, `${gdzie}, ${kiedy}: nagłówek od ${w.gora}, lista od ${l.gora}`);
       return w;
     };
-    await podBelka("po rozwinięciu");
+    await uGory("po rozwinięciu");
     if (zrzut && n === 2) await page.screenshot({ path: zrzut });
     await page.locator(".j-po-p").evaluate((el) => { el.scrollTop = 300; });
     await lista.evaluate((el) => { el.scrollTop += 40; });
-    await podBelka("po przewinięciu treści");
+    await uGory("po przewinięciu treści");
     // stuknięcie tam, gdzie widać nagłówek, trafia w niego, a nie w treść ani w belkę: zwija, rozwija i znowu zwija
     for (const stan of ["false", "true", "false"]) {
-      const w = await pole(wiersz), b = await pole(belka), l = await pole(lista);
-      assert.ok(w.gora >= b.dol - 1 && (w.gora + w.dol) / 2 < l.dol, `${gdzie}, przed ${stan}: nagłówek ${w.gora}-${w.dol}, lista ${l.gora}-${l.dol}`);
+      const w = await pole(wiersz), l = await pole(lista);
+      assert.ok(w.gora >= l.gora - 1 && (w.gora + w.dol) / 2 < l.dol, `${gdzie}, przed ${stan}: nagłówek ${w.gora}-${w.dol}, lista ${l.gora}-${l.dol}`);
       await page.mouse.click(w.x, (w.gora + w.dol) / 2);
       assert.equal(await wiersz.getAttribute("aria-expanded"), stan, `${gdzie}: stuknięcie w nagłówek, aria-expanded`);
       await page.waitForTimeout(300);

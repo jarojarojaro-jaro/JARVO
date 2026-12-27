@@ -1,6 +1,6 @@
-// Pasek nad kompozytorem rozmowy omp (pakiet „podagenci”, wejście w rdzeniu: PasekPodagentow w 37-podagenci.js). Na
-// górze subagenci: podagenci sesji i osobne agenty (serwer: hq_podagenci_omp.rs, hq_prace_w_tle.rs), każdy z pełną
-// nazwą, modelem i wysiłkiem, zdaniem ze zlecenia, tym, co robi teraz, krokami, kosztem i czasem. Pod nimi w jednej
+// Pasek nad kompozytorem rozmowy omp (pakiet „podagenci”, wejście w rdzeniu: PasekPodagentow w 37-podagenci.js). Lista
+// rozwija się nad pasek. Najbliżej niego subagenci: podagenci sesji i osobne agenty (serwer: hq_podagenci_omp.rs, hq_prace_w_tle.rs), każdy z pełną
+// nazwą, modelem i wysiłkiem, zdaniem ze zlecenia, tym, co robi teraz, krokami, kosztem i czasem. Nad nimi w jednej
 // zwiniętej linii procesy w tle (budowa, tunel, most, podgląd) i zaplanowane; nie liczą się do pracujących. 24.12
 // właściciel: „co to są ci agenci, nie pokazują się, jakie to modele, co robią?”. Wiersz otwiera kroki i wiadomości
 // agenta, a przy pomocniku innym narzędziem i kolejce zlecenie, kroki z logu i odpowiedź w tym samym układzie (27.12). Zegar tyka tylko przy otwartej liście, podgląd czyta się tylko dla otwartego
@@ -308,12 +308,12 @@ function PasekPodagentowOmp({ klucz, watek, lista }) {
 function ZespolJarva({ grupa, ctx, delegacje, naDole, scroller, setNaEkranie }) {
   const karty = useSklep((s) => s.karty);
   const lista = zadaniaZespolu(grupa, karty, delegacje);
-  // „Wróć do zadań” pokazuje się tylko, gdy bloku nie widać; sam rąbek przy krawędzi się nie liczy
+  // „Wróć do zadań” pokazuje się tylko, gdy bloku nie widać; pas pod wygaszoną górną krawędzią osi się nie liczy
   useEffect(() => {
     const el = scroller.current && scroller.current.querySelector(`[data-zespol="${CSS.escape(grupa.id)}"]`);
     if (!el || !window.IntersectionObserver) return undefined;
     const ustaw = (widac) => setNaEkranie((s) => (s[grupa.id] === widac ? s : { ...s, [grupa.id]: widac }));
-    const io = new IntersectionObserver((w) => ustaw(w[w.length - 1].isIntersecting), { root: scroller.current, rootMargin: "-36px 0px" });
+    const io = new IntersectionObserver((w) => ustaw(w[w.length - 1].isIntersecting), { root: scroller.current, rootMargin: "-24px 0px 0px 0px" });
     io.observe(el);
     return () => { io.disconnect(); ustaw(undefined); };
   }, [grupa.id, !lista.length]);
@@ -321,12 +321,19 @@ function ZespolJarva({ grupa, ctx, delegacje, naDole, scroller, setNaEkranie }) 
   return html`<${ListaPrac} klucz=${grupa.id} watek=${ctx.watek} lista=${lista} ctx=${ctx} naDole=${naDole} etykieta=${naglowekZadan(lista)}/>`;
 }
 
+// Pasek w doku rozwija się w górę: na dole listy, tuż nad paskiem, stoi najnowsza trwająca praca, a najdalej to, co
+// czeka na swoją godzinę. Lista otwiera się więc od dołu i trzyma dół, dopóki właściciel jej nie przewinie.
+const kolejnoscPrac = (l) => [...l].sort((a, b) => (a.stan === "pracuje") - (b.stan === "pracuje") || (a.od || 0) - (b.od || 0));
+function ListaWDoku({ id, ile, children }) {
+  return html`<ul class="j-po-l" id=${id} ...${useKoniecKroku(ile)}>${children}</ul>`;
+}
+
 function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
   const [otwarte, setOtwarte] = useState(false);
   const [procesyOtwarte, setProcesyOtwarte] = useState(false);
   const [wiersz, setWiersz] = useState(null);
   const przelacz = useCallback((id) => setWiersz((w) => (w === id ? null : id)), []);
-  const subagenci = ctx ? lista : tylkoSubagenci(lista), reszta = ctx ? [] : lista.filter((p) => !subagenci.includes(p));
+  const subagenci = ctx ? lista : kolejnoscPrac(tylkoSubagenci(lista)), reszta = ctx ? [] : kolejnoscPrac(lista.filter((p) => !subagenci.includes(p)));
   const trwa = lista.some((p) => p.stan === "pracuje");
   const teraz = useTeraz(1000, otwarte && trwa);
   const id = `j-po-l-${klucz.replace(/[^\w-]/g, "_")}`;
@@ -341,14 +348,26 @@ function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
         : html`<span class="j-po-n">${ctx ? lista[0].opis : (subagenci.length ? subagenci : reszta).map((p) => p.nazwa).join(", ")}</span>`}
       <${Ikona} n="down" r=${14} klasa="j-po-s"/>
     </button>
-    ${otwarte && html`<ul class="j-po-l" id=${id}>${wiersze(subagenci)}
-      ${subagenci.length > 0 && reszta.length > 0 && html`<li class="j-po-procesy"><button type="button" aria-expanded=${String(procesyOtwarte)}
+    ${otwarte && (ctx ? html`<ul class="j-po-l" id=${id}>${wiersze(lista)}</ul>` : html`<${ListaWDoku} id=${id} ile=${lista.length}>
+      ${(procesyOtwarte || !subagenci.length) && wiersze(reszta)}
+      ${subagenci.length > 0 && reszta.length > 0 && html`<li key="procesy" class="j-po-procesy"><button type="button" aria-expanded=${String(procesyOtwarte)}
         onClick=${() => setProcesyOtwarte(!procesyOtwarte)}>${naglowekPaska(reszta)}<${Ikona} n="down" r=${14} klasa="j-po-s"/></button></li>`}
-      ${(procesyOtwarte || !subagenci.length) && wiersze(reszta)}</ul>`}
+      ${wiersze(subagenci)}</${ListaWDoku}>`)}
   </section>`;
 }
 
 // Jeden odczyt delegacji dla wszystkich zleceń wątku. Kartami, także w zwiniętych grupach, zajmuje się useKartyWatku.
+// menu panelu, bo systemowa lista wyboru rozwijała się w dół, na pole wiadomości
+function InneZlecenia({ zlecenia, skocz }) {
+  const guzik = useRef(null);
+  const [otwarte, setOtwarte] = useState(false);
+  const zamknij = useCallback(() => setOtwarte(false), []);
+  return html`<button type="button" class="j-po-inne" ref=${guzik} aria-haspopup="menu" aria-expanded=${String(otwarte)} onClick=${() => setOtwarte(!otwarte)}>
+      ${T("pod.inne")}<${Ikona} n="down" r=${14} klasa="j-po-s"/></button>
+    ${otwarte && html`<${Menu} kotwica=${guzik.current} etykieta=${T("pod.inne")} nad=${true} onZamknij=${zamknij}
+      pozycje=${zlecenia.map((g) => ({ id: g.id, tekst: `${Czas.godzina(g.ts)} · ${g.zadania[0].opis}`, akcja: () => skocz(g.id) }))}/>`}`;
+}
+
 // Pasek jest tylko wtedy, gdy zadanie trwa albo czeka na właściciela, a jego bloku nie widać (27.12 właściciel: „jest
 // jakiś dziwny wróć do zadań, po co to”); lista „Inne zlecenia” tylko przy kolejnych takich blokach.
 const ZYWE_ZADANIA = new Set(["pracuje", "pomoc"]);
@@ -387,10 +406,7 @@ function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, poza, pokazZespo
       <${Ikona} n="up" r=${14}/><b class="j-po-t">${T("pod.powrot")}</b>
       <span class="j-po-n">${naglowekZadan(cel.zadania)}</span>
     </button>
-    ${zywe.length > 0 && html`<select aria-label=${T("pod.inne")} value="" onChange=${(e) => { skocz(e.target.value); e.target.value = ""; }}>
-      <option disabled value="">${T("pod.inne")}</option>
-      ${zywe.map((g) => html`<option key=${g.id} value=${g.id}>${Czas.godzina(g.ts)} · ${g.zadania[0].opis}</option>`)}
-    </select>`}
+    ${zywe.length > 0 && html`<${InneZlecenia} zlecenia=${zywe} skocz=${skocz}/>`}
   </div>`;
 }
 

@@ -3348,17 +3348,25 @@ test("Wróć do zadań: pasek tylko przy trwającym zadaniu poza widokiem, „In
   const karty = {}, skoki = [];
   const ctx = vm.createContext({ T, React: {}, SLOWNIK: { pl: {}, en: {} }, isPL: () => T.wymus !== "en", Zasoby: { daj() {} }, Os, Czas, nazwaAgenta: (a) => a,
     L: (pl, en) => (T.wymus === "en" ? en : pl), useSklep: (f) => f({ karty, przebiegi: {} }), useEffect() {}, cx: (...a) => a.filter(Boolean).join(" "), Ikona: "i",
+    Menu: "Menu", useRef: () => ({}), useState: () => [true, () => {}], useCallback: (f) => f,
     html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })) });
   Object.assign(SLOWNIK.pl, PODAGENTY.SLOWNIK.pl); Object.assign(SLOWNIK.en, PODAGENTY.SLOWNIK.en);
   const { PowrotDoZadan } = vm.runInContext(["13-markdown.js", "35-karty.js", "37-podagenci-pasek.js"].map(zrodloStartu).join("\n") + "\n;({ PowrotDoZadan })", ctx);
   const grupy = ["a", "b", "c"].map((id, i) => ({ id, ts: i, pidy: [], karty: [{ karta: { task_id: id, agent: "jarvo", tytul: `Zlecenie ${id}` } }] }));
+  // rozwinięta lista: menu panelu przy swoim przycisku, a wybór skacze do bloku
+  const menu = (w) => {
+    const m = w.typ(w.props)[1];
+    m.props.pozycje.forEach((x) => x.akcja());
+    assert.ok(m.props.nad);
+    return [m.typ, m.props.etykieta, ...m.props.pozycje.map((x) => x.id), ...skoki.splice(0)];
+  };
   const pasek = (etapy, poza) => {
     Object.assign(karty, Object.fromEntries(Object.entries(etapy).map(([id, e]) => [id, { agent: "jarvo", tytul: `Zlecenie ${id}`, ...(typeof e === "string" ? { etap: e } : e) }])));
     const w = PowrotDoZadan({ grupy, watek: "w", delegacje: [], poza: new Set(poza), pokazZespol: (id) => skoki.push(id) });
     if (!w) return null;
     const teksty = (x) => (Array.isArray(x) ? x.flatMap(teksty) : typeof x === "string" ? [x] : x?.dzieci ? teksty(x.dzieci) : []);
     const [guzik, wybor] = w.dzieci;
-    return { napis: teksty(guzik).join(" "), klik: guzik.props.onClick, wybor: wybor ? [wybor.props["aria-label"], ...wybor.dzieci.flat().slice(1).map((o) => o.props.value)] : null };
+    return { napis: teksty(guzik).join(" "), klik: guzik.props.onClick, wybor: wybor ? menu(wybor) : null };
   };
   const wszedzie = ["a", "b", "c"], gotowe = { a: "gotowe", b: "gotowe", c: "gotowe" };
   try {
@@ -3373,10 +3381,46 @@ test("Wróć do zadań: pasek tylko przy trwającym zadaniu poza widokiem, „In
       jeden.klik();
       assert.strictEqual(skoki.pop(), "b");
       assert.ok(pasek({ ...gotowe, a: { etap: "zablokowana", pytanie: 7 } }, wszedzie));
-      eq(pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, wszedzie).wybor, [inne, "a"]);
+      eq(pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, wszedzie).wybor, ["Menu", inne, "a", "a"]);
       assert.strictEqual(pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, ["a", "b"]).wybor, null);
     }
   } finally { T.wymus = null; }
+});
+
+// 27.12 właściciel: „ci subagenci pokazują się w dół zamiast w górę”
+test("Pasek prac w doku rozwija się w górę, a najnowsza trwająca praca stoi tuż nad nim", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const ctx = vm.createContext({ T, L: (pl) => pl, SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, Os, cx: (...a) => a.filter(Boolean).join(" "), Ikona: "i",
+    useState: () => [true, () => {}], useCallback: (f) => f, useTeraz: () => 0, useKoniecKroku: () => ({ onScroll: "od dołu" }),
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })) });
+  const { ListaPrac, WierszPracy } = vm.runInContext(["37-podagenci.js", "37-podagenci-pasek.js"].map(zrodloStartu).join("\n") + "\n;({ ListaPrac, WierszPracy })", ctx);
+  const praca = (nazwa, od, x = {}) => ({ nazwa, od, stan: "pracuje", ...x });
+  const lista = [praca("nowy", 300), praca("budowa", 400, { rodzaj: "program" }), praca("stary", 100), praca("plan", 900, { rodzaj: "program", stan: "czeka" }), praca("średni", 200)];
+  const kolejnosc = (l) => {
+    const ul = ListaPrac({ klucz: "s:op", watek: "w", lista: l, etykieta: "Prace" }).dzieci[1], w = ul.typ(ul.props = { ...ul.props, children: ul.dzieci });
+    assert.strictEqual(w.props.onScroll, "od dołu");                // otwiera się od końca, przy pasku
+    return w.dzieci.flat(Infinity).filter(Boolean).map((x) => (x.typ === WierszPracy ? x.props.p.nazwa : x.props.class));
+  };
+  eq(kolejnosc(lista), ["plan", "budowa", "j-po-procesy", "stary", "średni", "nowy"]);
+  eq(kolejnosc(lista.filter((p) => p.rodzaj)), ["plan", "budowa"]);
+  // pasek jest pierwszy w kodzie (kolejność klawisza Tab), a lista rysuje się nad nim
+  assert.match(zrodloStartu(path.join("..", "style.css")), /\.j-dok > \.j-po \{[^}]*flex-direction: column-reverse/);
+});
+
+test("Menu otwarte z doku staje nad swoim przyciskiem i mieści się w oknie", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const gora = (h, okno, nad) => {
+    const v = [];
+    const ctx = vm.createContext({ window: { innerHeight: okno, innerWidth: 390 }, useRef: () => ({ current: { offsetHeight: h, offsetWidth: 300 } }), useWarstwa() {}, useEffect() {},
+      useState: (i) => { i = v.push(null) - 1; return [null, (x) => { v[i] = x; }]; }, React: { useLayoutEffect: (f) => f(), Component: class {} }, html: htm.bind((typ, props) => props) });
+    vm.runInContext(zrodloStartu("20-ui.js") + "\n;Menu", ctx)({ kotwica: { top: 600, bottom: 644, left: 300 }, pozycje: [], nad });
+    assert.strictEqual(v[1], 82);                                   // 300 px z prawej krawędzi okna 390 px
+    return v[0];
+  };
+  assert.strictEqual(gora(120, 844), null);                         // pod przyciskiem jest miejsce
+  assert.strictEqual(gora(120, 844, true), 476);                    // z doku zawsze nad, bo pod nim jest pole wiadomości
+  assert.strictEqual(gora(120, 700), 476);
+  assert.strictEqual(gora(300, 700), 296);
 });
 
 test("Podagenci w tle: karta i delegacje jednego zlecenia razem, błędy nie są sukcesem, obcy przebieg osobno", () => {

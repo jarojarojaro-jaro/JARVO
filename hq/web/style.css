@@ -3796,7 +3796,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @media (max-width: 639px) { .j-okno.j-podglad { width: 100%; height: 100%; } }
 /* @@pakiet podagenci */
 /* pasek podagentów sesji omp nad kompozytorem (37-podagenci-pasek.js) */
-.j-dok > .j-po { flex: 0 1 auto; min-height: 36px; display: flex; flex-direction: column; }
+.j-dok > .j-po { flex: 0 1 auto; min-height: 36px; display: flex; flex-direction: column-reverse; }      /* lista wyrasta nad pasek, a pasek stoi w miejscu (27.12 właściciel: „subagenci pokazują się w dół zamiast w górę”) */
+.j-dok > .j-po .j-po-l { padding: 6px 0 2px; box-shadow: inset 0 -1px 0 var(--j-linia); }
+.j-dok .j-po-s { transform: rotate(180deg); }
 html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .25); }      /* pasek stoi zawsze, z klawiaturą niższa lista */
 .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .5); max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
 .j-po.is-pracuje { box-shadow: inset 2px 0 0 var(--j-praca); }
@@ -3830,7 +3832,8 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
 .j-po-cz > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .j-po-zastoj { color: var(--j-uwaga); }
 .j-po-z { flex: none; font: 500 10.5px/18px var(--j-font-mono); color: var(--j-tekst-3); }
-.j-po.is-otwarte .j-po-g > .j-po-s, .j-po-procesy > [aria-expanded="true"] > .j-po-s { transform: rotate(180deg); }
+.j-os .j-po.is-otwarte .j-po-g > .j-po-s { transform: rotate(180deg); }
+.j-dok [aria-expanded="true"] > .j-po-s { transform: none; }
 .j-po-procesy > button { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px 0 30px; border: 0;
   background: none; color: var(--j-tekst-2); font: inherit; text-align: left; cursor: pointer; }
 .j-po-procesy > button:hover, .j-po-procesy > button:focus-visible { background: var(--j-tlo-hover); }
@@ -3877,12 +3880,13 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
 .j-os .j-po-l .j-karta { margin: 0; overflow: auto; }
 .j-dok > .j-po-powrot { flex-direction: row; }
 .j-po-powrot .j-po-g { flex: 1; min-width: 0; }
-.j-po-powrot select { max-width: 34%; font: inherit; color: var(--j-tekst-2); background: var(--j-tlo-karta); border: 0; }
+.j-po-inne { flex: none; display: flex; align-items: center; gap: 8px; max-width: 34%; padding: 0 12px; border: 0; background: none; color: var(--j-tekst-2); font: inherit; cursor: pointer; }
+.j-po-inne:hover, .j-po-inne:focus-visible { background: var(--j-tlo-hover); color: var(--j-tekst); }
 @media (max-width: 639px) {
   .j-po-powrot .j-po-g { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; align-content: center; padding-block: 4px; }
   .j-po-powrot .j-po-g .j-i { grid-row: span 2; }
   .j-po-powrot .j-po-n { white-space: normal; }
-  .j-po-powrot select { max-width: 40%; }
+  .j-po-inne { max-width: 40%; }
 }
 /* @@pakiet reaktor */
 /* REACTOR obok rozmowy (42-reaktor.js; Kernel i rozmowy z modelem Local AI): styl panelu (tokeny motywu, ostre
