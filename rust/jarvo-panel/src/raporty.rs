@@ -1747,6 +1747,33 @@ mod testy {
     }
 
     #[test]
+    fn runda2_piec_powtorek_z_licznikiem_nie_trafia_do_rozmowy() {
+        let kat = tempfile::tempdir().unwrap();
+        let plik = kat.path().join("raporty.db");
+        let a = Archiwum::z_parametrami(kat.path().to_path_buf(), plik, str::to_owned, || 100.0);
+        {
+            let mut wewn = a.blokada();
+            let db = a.baza(&mut wewn.db).unwrap();
+            for i in 0..7 {
+                let sedno = if i < 6 {
+                    "Zostaje obecna metoda."
+                } else {
+                    "Nowa metoda działa."
+                };
+                let tekst = format!("SEDNO: {sedno}\n\nPomiary: {i}");
+                let id = format!("jarvo/pomiar/{i}");
+                a.wpisz(db, &id, "Pomiar", f64::from(i), &tekst, false, None).unwrap();
+            }
+        }
+        let rozmowa = a.dla_rozmow_od(0.0).unwrap();
+        assert_eq!(rozmowa.len(), 2);
+        assert_eq!(rozmowa[1]["id"], "jarvo/pomiar/6");
+        let lista = a.lista(None, None, None, 100).unwrap();
+        let wpisy = lista["raporty"].as_array().unwrap();
+        assert_eq!(wpisy.iter().filter(|w| w["los"] == "powtorka").count(), 5);
+    }
+
+    #[test]
     fn raport_wraca_gdy_baza_przerwie_zapis() {
         let kat = tempfile::tempdir().unwrap();
         let profil = kat.path().join("profiles/jarvo");
