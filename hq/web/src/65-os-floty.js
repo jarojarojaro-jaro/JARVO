@@ -421,13 +421,16 @@ const OsfKalendarz = (React.memo || ((f) => f))(function OsfKalendarzW({ wybrany
 // ostatnio oglądane dni w pamięci karty: ponowne wejście w oś i powrót do dnia rysują listę od razu, a świeża lista
 // z serwera podmienia ją w tle (wpisy z tym samym id zostają tymi samymi obiektami, więc linie bez zmian stoją)
 const OSF_DNI = new Map();
+function osfPoczatekDnia(dzien, dni = []) {
+  const z = OSF_DNI.get(dzien);
+  return z ? { ...z, laduje: true, blad: null } : { zadania: [], dni, laduje: true, blad: null, dzien };
+}
 function OsFloty({ trasa }) {
   const dzis = kluczDnia(Date.now() / 1000);
   const dzien = trasa.dzien || dzis;
-  const [st, setSt] = useState(() => {
-    const z = OSF_DNI.get(dzien);
-    return z ? { ...z, laduje: true, blad: null } : { zadania: [], dni: [], laduje: true, blad: null, dzien };
-  });
+  const [wynikDnia, setSt] = useState(() => osfPoczatekDnia(dzien));
+  // Już w pierwszej klatce pod nową datą pokazujemy tylko jej zadania. Kalendarz zostaje.
+  const st = wynikDnia.dzien === dzien ? wynikDnia : osfPoczatekDnia(dzien, wynikDnia.dni);
   const [otwarte, setOtwarte] = useState(() => new Set());
   const [agenci, setAgenci] = useState(() => new Set());        // filtr: puste = wszyscy
   const [teraz, setTeraz] = useState(() => Date.now() / 1000);
@@ -447,8 +450,8 @@ function OsFloty({ trasa }) {
   const wyslana = useRef(q);               // ostatnia fraza wpisana do adresu przez pole (inna zmiana adresu = z zewnątrz)
 
   const wczytaj = async () => {
-    const n = ++numer.current, cel = trasa.dzien || dzis, z = OSF_DNI.get(cel);
-    setSt((s) => (z && s.dzien !== cel ? { ...z, laduje: true, blad: null } : { ...s, laduje: true, blad: null }));
+    const n = ++numer.current, cel = dzien;
+    setSt((s) => (s.dzien !== cel ? st : s.laduje ? s : { ...s, laduje: true, blad: null }));
     try {
       const d = await osfApi.lista({ dzien: trasa.dzien || undefined });
       if (!zywy.current || n !== numer.current) return;
@@ -466,7 +469,7 @@ function OsFloty({ trasa }) {
       if (zywy.current && n === numer.current) setSt((s) => ({ ...s, laduje: false, blad: e.message || String(e) }));
     }
   };
-  useEffect(() => { wczytaj(); }, [trasa.dzien]);
+  useEffect(() => { wczytaj(); }, [dzien]);
   // pamięć dnia idzie za listą (także za zdarzeniami `flota.os`)
   useEffect(() => { if (!st.laduje && !st.blad && st.dzien) OSF_DNI.set(st.dzien, { zadania: st.zadania, dni: st.dni, dzien: st.dzien }); }, [st]);
   useEffect(() => { if (lista.current) lista.current.scrollTop = 0; }, [trasa.dzien, q]);
