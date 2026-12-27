@@ -113,9 +113,9 @@ impl Sterownik {
             return (Vec::new(), false);
         }
         let mut snapy: HashMap<String, Value> = HashMap::new();
-        let potrzeba_przes = znalezione
-            .iter()
-            .any(|(idx, _)| !ramki[*idx].get("korzen").is_some_and(prawda_json));
+        // ramka z innej domeny też jest korzeniem (własnej sesji), ale prostokąty liczy od swojego rogu, nie od rogu okna
+        let glowna = |r: &Value| r.get("korzen").is_some_and(prawda_json) && !r.get("oopif").is_some_and(prawda_json);
+        let potrzeba_przes = znalezione.iter().any(|(idx, _)| !glowna(&ramki[*idx]));
         let mut przes: HashMap<String, (f64, f64)> = HashMap::new();
         if potrzeba_przes {
             for r in &ramki {
@@ -136,8 +136,7 @@ impl Sterownik {
         let mut wynik: Vec<(f64, f64, f64, f64)> = Vec::new();
         for (idx, prosty) in &znalezione {
             let r = &ramki[*idx];
-            let korzen = r.get("korzen").is_some_and(prawda_json);
-            let (dx, dy) = if korzen {
+            let (dx, dy) = if glowna(r) {
                 (0.0, 0.0)
             } else {
                 let sesja = r.get("sesja").and_then(Value::as_str).unwrap_or("");

@@ -645,3 +645,25 @@ chrome!(ten_sam_ciag_z_przejsciem_to_juz_bylo_a_potem_odmowa, t, {
     assert_eq!(sc["failed_step"], 1, "{sc}");
     assert!(t.dziennik().iter().any(|x| x["zasada"] == "petla"));
 });
+
+// Karta w ramce innej domeny (jak u pośrednika): jawne pola są na zrzucie zamazane tam, gdzie leżą w oknie, a reszta
+// strony zostaje widoczna.
+chrome!(zrzut_zamazuje_pola_karty_w_ramce_innej_domeny, t, {
+    karta_floty(&t);
+    let nr = t.otworz(KASA);
+    let k = t.mcp();
+    let w = wpisz_karte(&k, nr, "floty");
+    assert!(!blad(&w), "{w}");
+    let (_, el) = t.migawka(nr);
+    for narzedzie in ["get_window_state", "get_desktop_state"] {
+        let w = k.narzedzie(narzedzie, json!({"window_id": nr}));
+        let px = hasla::Obraz::z_base64(hasla::obraz_z_odpowiedzi(&w).expect("zrzut ekranu"));
+        for pole in ["Card number", "Expiration", "CVC"] {
+            let (x, y) = formularz::srodek(&el[pole]);
+            assert_eq!(px.piksel(x as usize, y as usize), px.maska(), "{narzedzie}: {pole}");
+        }
+        assert_ne!(px.piksel(3, 3), px.maska(), "{narzedzie}: róg strony bez pola karty");
+        let (x, y) = formularz::srodek(&el["Cardholder name"]);
+        assert_ne!(px.piksel(x as usize, y as usize), px.maska(), "{narzedzie}: pole bez danych karty");
+    }
+});
