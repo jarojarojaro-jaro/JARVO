@@ -78,7 +78,8 @@ i dwóch jego własnych specjalistów, razem 12 profili w `<dane>/profiles/`. Li
 
 **Kanał floty to panel Jarvo:** rozmowy z rozmówcami (Jarvo, agenci z nakładki z własną rozmową, sesje omp Kernel
 i Operator przez skrzynkę), raporty rutyn w rozmowie agenta i w kanale „Aktualizacje”. Specjaliści z repo własnej
-rozmowy nie mają: pracują przez Jarva (`@uchwyt` kieruje do nich jedną wiadomość).
+rozmowy nie mają: pracują przez Jarva (`@uchwyt` kieruje do nich jedną wiadomość). Wiadomość do sesji omp wrzuca też
+`jarvo skrypt wrzuc_do_kernel <id>:<tekst>` (domyślnie Kernel, `--sesja <klucz>` inna).
 
 ### 2a°. Jarvo przy ekranie i telefonie — szczegóły (najnowszy)
 Od 2026-11-14 Jarvo sam pracuje na ekranie (etap K3 z [KOMPUTER.md](KOMPUTER.md)); osobnego agenta ekranu nie ma:

@@ -83,6 +83,7 @@ skrypty!(
     urzadzenie,
     utrzymanie,
     wgraj,
+    wrzuc_do_kernel,
     wydanie,
     ze_strony,
     zgodnosc,
