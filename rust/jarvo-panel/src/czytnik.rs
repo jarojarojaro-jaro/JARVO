@@ -290,9 +290,67 @@ pub(crate) fn dzierzawca_zyje(trzyma: &str) -> bool {
         // SAFETY: sygnał 0 tylko sprawdza, czy proces istnieje.
         unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        jarvo_logika_panelu::hq_omp_sesje::zyje(&Value::from(pid))
+        use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, STILL_ACTIVE};
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        // SAFETY: OpenProcess z prawem zapytania; uchwyt zamykany niżej.
+        let uchwyt = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
+        if uchwyt.is_null() {
+            // tylko ten błąd znaczy, że procesu nie ma; odmowa dostępu to brama z wyższymi uprawnieniami
+            return std::io::Error::last_os_error().raw_os_error() != Some(ERROR_INVALID_PARAMETER as i32);
+        }
+        let mut kod = 0;
+        // SAFETY: uchwyt otwarty powyżej, wskaźnik na lokalną zmienną.
+        let znany = unsafe { GetExitCodeProcess(uchwyt, &mut kod) } != 0;
+        // SAFETY: uchwyt otwarty powyżej, zamykany raz.
+        unsafe { CloseHandle(uchwyt) };
+        !znany || kod == STILL_ACTIVE as u32
+    }
+}
+
+#[cfg(all(test, windows))]
+mod testy_dzierzawy {
+    use super::dzierzawca_zyje;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Security::{
+        ACL, ACL_REVISION, DACL_SECURITY_INFORMATION, InitializeAcl, InitializeSecurityDescriptor, SECURITY_DESCRIPTOR,
+        SetKernelObjectSecurity, SetSecurityDescriptorDacl,
+    };
+
+    /// Brama uruchomiona jako administrator odmawia panelowi dostępu, a dalej prowadzi turę.
+    #[test]
+    fn proces_bez_dostepu_zyje_a_zakonczony_nie() {
+        let ping = || {
+            std::process::Command::new("ping")
+                .args(["-n", "60", "127.0.0.1"])
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let trzyma = |pid: u32| format!("pid={pid}:turn=x");
+        let (mut cudza, mut nasza) = (ping(), ping());
+        // SAFETY: pusta lista dostępu i jej opis leżą na stosie do końca bloku; uchwyt procesu trzyma `cudza`.
+        let odmowa = unsafe {
+            let mut lista: ACL = std::mem::zeroed();
+            let mut opis: SECURITY_DESCRIPTOR = std::mem::zeroed();
+            let opis = (&raw mut opis).cast();
+            InitializeAcl(&mut lista, size_of::<ACL>() as u32, ACL_REVISION) != 0
+                && InitializeSecurityDescriptor(opis, 1) != 0
+                && SetSecurityDescriptorDacl(opis, 1, &lista, 0) != 0
+                && SetKernelObjectSecurity(cudza.as_raw_handle(), DACL_SECURITY_INFORMATION, opis) != 0
+        };
+        let zywe = [&cudza, &nasza].map(|p| dzierzawca_zyje(&trzyma(p.id())));
+        for p in [&mut cudza, &mut nasza] {
+            p.kill().unwrap();
+            p.wait().unwrap();
+        }
+        assert!(odmowa);
+        assert_eq!(zywe, [true, true]);
+        assert!(!dzierzawca_zyje(&trzyma(nasza.id())));
+        assert!(!dzierzawca_zyje(&trzyma(0x7fff_fffc)));
     }
 }
 
