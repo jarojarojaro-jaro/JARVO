@@ -2,7 +2,7 @@
 //!
 //! Ta skrzynia daje wykonanie zależności nadzorcy: prawdziwe procesy (`Procesy`, `Proces`), sygnały (`Przerwanie`),
 //! dziennik plikowy z rdzenia, kanał z `jarvo-kanal`, parser `jarvo_argumenty::delegowane::parsuj_serwis` i adaptery
-//! do modułów rdzenia (`Sasiedzi`, `GlowneZaleznosci`, `RestartZaleznosci`). W argv usług Jarva z `jarvo/start.py`
+//! do modułów rdzenia (`Sasiedzi`, `GlowneZaleznosci`). W argv usług Jarva z `jarvo/start.py`
 //! (pomocnik aktualizacji) jest natywna binarka `std::env::current_exe()`; Python zostaje dla Hermesa, Komputera,
 //! usługi wektorów, serwera MLX i kompilacji skarbca.
 

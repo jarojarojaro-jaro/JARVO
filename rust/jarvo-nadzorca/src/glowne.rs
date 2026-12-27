@@ -13,7 +13,7 @@ use jarvo_fundament::otoczenie::Proces as OtoczenieProces;
 use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_logika_instalacji::nadzorca::{
     self, BezPrzerwania, Dziennik, DziennikPlik, FunkcjaLogu, FunkcjaObslugi, GlowneZaleznosci, KanalZaleznosci,
-    KlientApi, Konfiguracja, LogZewnetrzny, Procesy, Przerwanie, RestartZaleznosci, Sasiedzi, Usluga, WejscieNadzorcy,
+    KlientApi, Konfiguracja, LogZewnetrzny, Procesy, Przerwanie, Sasiedzi, Usluga, WejscieNadzorcy,
 };
 
 use crate::procesy::ProcesyNadzorcy;
@@ -210,27 +210,5 @@ impl GlowneZaleznosci for Zaleznosci {
             }
             Err(e) => Err(e),
         }
-    }
-}
-
-impl RestartZaleznosci for Zaleznosci {
-    fn stan_serwisu(&self, u: &Uklad) -> Result<(Option<Value>, String), Blad> {
-        crate::sasiedzi::stan_serwisu_impl(u)
-    }
-
-    fn usluga_nadzorcy(&self, stan: &Value, nazwa: &str) -> Result<Value, Blad> {
-        Ok(jarvo_logika_instalacji::instalator::usluga_nadzorcy(Some(stan), nazwa))
-    }
-
-    fn czekaj_na_tury(&self, u: &Uklad) -> Result<(), Blad> {
-        crate::sasiedzi::czekaj_na_tury_impl(u)
-    }
-
-    fn polacz_restart(&self, u: &Uklad, nazwa: &str) -> Result<(), Blad> {
-        jarvo_kanal::restart(u, nazwa)
-    }
-
-    fn brama_gotowa(&self, dane: &Path) -> Result<bool, Blad> {
-        Ok(nadzorca::brama_gotowa(dane))
     }
 }

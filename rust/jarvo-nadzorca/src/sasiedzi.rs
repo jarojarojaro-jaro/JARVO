@@ -108,66 +108,6 @@ fn sciezka_panelu(u: &Uklad) -> Option<PathBuf> {
     None
 }
 
-pub(crate) fn stan_serwisu_impl(u: &Uklad) -> Result<(Option<Value>, String), Blad> {
-    if !u.stan.is_dir() {
-        return Ok((None, "Jarvo nie jest zainstalowane w tym katalogu".to_owned()));
-    }
-    match jarvo_kanal::status(u) {
-        Ok(stan) => {
-            let stan = if stan.is_object() {
-                stan
-            } else {
-                let mut mapa = Map::new();
-                mapa.insert("stan".to_owned(), stan);
-                Value::Object(mapa)
-            };
-            Ok((Some(stan), String::new()))
-        }
-        Err(e) => {
-            let tekst = e.to_string();
-            let przyciety: String = tekst.trim().chars().take(160).collect();
-            let powod = if przyciety.is_empty() {
-                instalator::nazwa_wyjatku_rdzenia(&e)
-            } else {
-                przyciety
-            };
-            Ok((None, powod))
-        }
-    }
-}
-
-pub(crate) fn czekaj_na_tury_impl(u: &Uklad) -> Result<(), Blad> {
-    let mut aktywne = || Ok(instalator::aktywne_tury(u));
-    let mut log = |tekst: &str| -> Result<(), instalator::BladI> {
-        crate::wypisz(tekst, false);
-        Ok(())
-    };
-    let mut czekaj = |sekundy: f64| -> Result<(), instalator::BladI> {
-        if sekundy > 0.0 {
-            std::thread::sleep(Duration::from_secs_f64(sekundy));
-        }
-        Ok(())
-    };
-    let mut zegar = || Ok(nadzorca::teraz_mono());
-    let mut przerwanie = || Ok(());
-    let wlasna = if std::env::var_os("HERMES_HOME").is_some_and(|v| !v.is_empty()) {
-        1
-    } else {
-        0
-    };
-    instalator::czekaj_na_tury(
-        &mut aktywne,
-        &mut log,
-        instalator::CZAS_TUR,
-        &mut czekaj,
-        &mut zegar,
-        wlasna,
-        &mut przerwanie,
-    )
-    .map_err(crate::blad_z_blad_i)?;
-    Ok(())
-}
-
 struct UruchomProces;
 
 impl Uruchom<Blad> for UruchomProces {
