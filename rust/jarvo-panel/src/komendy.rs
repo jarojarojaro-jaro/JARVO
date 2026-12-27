@@ -989,24 +989,27 @@ where
     if let Some((wynik, odswiez, zamek)) = trafienie {
         if odswiez && start {
             let _jedno = zamek.lock().await;
-            if let Some(w) = zablokuj(pamiec).mapa(rodzaj).get(profil)
-                && w.odcisk == odcisk
-                && monotonic_s() - w.at <= ttl
-            {
-                return Some(w.wynik.clone());
-            }
+            let poprzedni = match zablokuj(pamiec).mapa(rodzaj).get(profil) {
+                Some(w) if w.odcisk == odcisk => {
+                    if monotonic_s() - w.at <= ttl {
+                        return Some(w.wynik.clone());
+                    }
+                    w.wynik.clone()
+                }
+                _ => wynik,
+            };
             let nowy = pytanie().await.filter(pelna).map(Arc::new);
             // W trakcie pytania mógł wejść nowszy wpis. Po awarii następne pytanie dopiero po TTL.
             if let Some(w) = zablokuj(pamiec).mapa(rodzaj).get_mut(profil)
                 && w.odcisk == odcisk
-                && Arc::ptr_eq(&w.wynik, &wynik)
+                && Arc::ptr_eq(&w.wynik, &poprzedni)
             {
                 w.at = monotonic_s();
                 if let Some(n) = &nowy {
                     w.wynik = n.clone();
                 }
             }
-            return nowy.or(Some(wynik));
+            return nowy.or(Some(poprzedni));
         }
         if odswiez {
             let (pamiec, profil, pytanie) = (pamiec.clone(), profil.to_owned(), pytanie());
@@ -6266,6 +6269,28 @@ mod testy {
         let (a, b) = tokio::join!(pytaj(), pytaj());
         assert_eq!((a.as_deref(), b.as_deref()), (Some(&json!(1)), Some(&json!(1))));
         assert_eq!(pytania.load(SeqCst), 1);
+    }
+
+    /// Gdy pytający czekał na zamek, weszła inna lista i też zdążyła się zestarzeć: świeża odpowiedź ją zastępuje.
+    #[tokio::test]
+    async fn po_czekaniu_na_zamek_swieza_lista_startu_zostaje_w_pamieci() {
+        let rodzaj = RodzajPomocnika::Start;
+        let pamiec = Arc::new(Mutex::new(PamiecPomocnika::default()));
+        let stara = |model: &str| {
+            zapamietaj_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), Arc::new(json!(model)));
+            zablokuj(&pamiec).start.get_mut("jarvo").unwrap().at -= 31.0;
+        };
+        stara("pierwsza");
+        let zamek = zablokuj(&pamiec).start["jarvo"].zamek.clone();
+        let zajety = zamek.lock().await;
+        let pytanie = || async { Some(json!("swieza")) };
+        let czekajacy = pamietana_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), pytanie);
+        let (wynik, ()) = tokio::join!(czekajacy, async {
+            stara("druga");
+            drop(zajety);
+        });
+        assert_eq!(wynik.as_deref(), Some(&json!("swieza")));
+        assert_eq!(*zablokuj(&pamiec).start["jarvo"].wynik, json!("swieza"));
     }
 
     /// Konfiguracja zmieniła się albo lista weszła na nowo, gdy starsze pytanie jeszcze trwało.
