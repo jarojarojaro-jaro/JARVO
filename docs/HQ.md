@@ -2037,6 +2037,8 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
 - **Tura sesji omp z dosłanymi wiadomościami:** w toku jest ostatnia wiadomość właściciela, a wcześniejszą zamyka
   chwila następnej (`TuraOmp`); meldunek automatu niczego nie przejmuje. Wiadomość przyjęta, której tura nie wzięła,
   oraz zadanie odłożone albo nieprzydzielone (`scheduled`, `todo`, `ready`, `triage`) mają stan `czeka`, a nie `w_toku`.
+- **Nadawca** (`os_floty::nadawca`): „[Operator] …” i „(Operator, …” w polu właściciela to Operator, a „Od Jarva …”
+  w skrzynce sesji omp to Jarvo, także w starych wpisach.
 - **Automaty:** wiadomość od „[Strażnik CPU serwera, nie właściciel]” albo „[Automat Operatora, nie JARO]”
   (`os_floty::automat`, we froncie `Os.automat`) ma na osi nazwę programu zamiast właściciela, także w starych wpisach,
   a w rozmowie jest cienką szarą linią. W trwającą pracę agenta Hermesa nie wchodzi: czeka w kolejce, aż agent skończy.
@@ -2063,6 +2065,15 @@ tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszy
   jest dopiero wtedy, gdy żywy Jarvo naprawdę czeka na procesor (`cpu.pressure` grupy `jarvo.service`, co najmniej 15%
   czasu z ostatnich 10 s), bo prace w tle mu ustępują. Rdzenie zabrane przez gospodarza maszyny wirtualnej (`steal`)
   są osobną pozycją i nie liczą się jako wolne.
+- **Model** przy pracy (27.12) jest ten sam co pod rozmową: przebieg wysłany do agenta ma model zapisany przy wysyłce,
+  a przed wysłaniem i między turami liczy się wybór w rozmowie (`Rejestr::model_pracy`, `model_rozmowcy`); sesja omp ma
+  wybór ze skrzynki albo model z licznika (`hq_omp_sesje::model_rozmowy`), zadanie `model_override`, rutyna swój `model`.
+  Dopiero bez nich jest to model z ustawień agenta.
+- **Zasoby:** własny wiersz ma maszyna, telefon, komputer albo pulpit, na których ktoś pracuje (kto, od kiedy, ile
+  zajęte), i maszyna obciążona bez znanej pracy. Początek liczy panel (`zajete_od`), przerwa do 2 min go nie zeruje.
+  Reszta to jedna zwinięta linia „Bez pracy: 4 maszyny, GPU 7900 XTX, Colab”; niedostępna maszyna stoi w niej osobno.
+- **Kto pracuje:** praca z modelem jest wierszem, choć nie zajmuje procesora. Rozmowa po turze, która tylko trzyma
+  pamięć (poniżej 0,4 rdzenia), jest w linii „Bez pracy” z modelem następnej tury albo „czeka na swoje prace w tle”.
 - **Nazwa usługi** serwera to opis jej jednostki systemd (`Description`, bez nawiasu), a tura sesji omp nazwa rozmówcy.
 - **Opis pracy** to jedno zdanie z ostatniego zlecenia: podagent wznowiony po końcu ma zdanie z wiadomości, która go
   obudziła (`opis_dalszy`; pochwała albo sama informacja nic nie zmienia), a pracujący z nowej roboty dosłanej w trakcie
@@ -2422,6 +2433,16 @@ rozwija programy (budowa, wgranie, tunel, most, podgląd) i prace zaplanowane; n
 subagentów to one są napisem paska. Z logu programu wiersz pokazuje tylko postęp („krok 3 z 7”, „45%”). Otwarty wiersz
 pokazuje kroki i wiadomości agenta albo koniec logu programu (`GET /rozmowy/{wid}/praca/{id}`, sekrety ukryte, plik zna
 tylko serwer).
+
+Pomocnik innym narzędziem i kolejka mają po otwarciu ten sam układ co podagent: zwinięte „Zlecenie” (tekst `-p`
+z polecenia agenta, a dla kolejki jej opis i polecenie), kroki z godzinami i odpowiedź. Kroki układa widok z logu
+(`krokiLogu`): wiersz z godziną to krok, reszta wierszy jest w jego szczegółach, błąd powłoki to czerwony krok, a ogon
+odpowiedzi i dopisek „Każdy wynik pomocnika przejrzyj…” znikają. Odpowiedź serwer czyta z pliku, do którego pisze proces
+agenta (`odpowiedz`, do 256 KB); wiersze JSONL są zwinięte. Pomocnik uruchomiony przez kolejkę z tej samej listy (jej
+proces potomny) jest jej bieżącym krokiem, a nie osobną pracą, więc liczy się raz; po jego końcu kolejka pokazuje jego
+odpowiedź. Program bez godzin w logu zostaje logiem.
+Nagłówek otwartego wiersza stoi tuż pod belką, a razem z podglądem zajmuje najwyżej całą listę (`--j-po-lista`), więc
+przewija się tylko podgląd pod nim (`tests/live/uklad_prac.cjs`).
 
 Pracę zgłasza wpis `<skrzynka>/w-tle/<pid>.json` `{"pid", "opis", "od"}`; opcjonalnie `praca` (PID samej pracy, gdy
 wpis trzyma czujka), `zegar` (jeszcze nie ruszyła), `jednostka` (systemd użytkownika), `log`, `pomocnik`

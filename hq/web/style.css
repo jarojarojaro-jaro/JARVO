@@ -3246,7 +3246,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
    idzie razem), lista to jeden moduł z gęstymi liniami w kolumnach: godzina, kto → komu (mono), tytuł, stan (.j-st jak
    u rozmówców), urządzenia, czas, wynik; dziecko wcięte z kreską po lewej; rozwinięcie to wnęka z danymi (etykiety
    mono), promptem i wynikiem. Poniżej 640 px linia na dwa rzędy (godzina, kto, czas, stan / tytuł, urządzenia). */
-.j-osf-lista { min-width: 0; display: grid; align-content: start; padding-bottom: 6px; background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
+.j-osf-lista { container: osf / inline-size; min-width: 0; display: grid; align-content: start; padding-bottom: 6px; background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
 .j-osf-filtr { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; box-shadow: inset 0 -1px 0 var(--j-linia); }
 .j-osf-filtr .j-chip { height: 26px; padding: 0 10px; font: 500 11px/1 var(--j-font-mono); letter-spacing: .04em; }
 .j-osf-sekcja { margin: 0; padding: 12px 12px 6px; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--j-tekst-3); }
@@ -3254,9 +3254,16 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* linie poza ekranem bez układu i malowania: dzień ~100 linii, przewijanie i zdarzenia `flota.os` liczą tylko widoczne */
 .j-osf-w { box-shadow: inset 0 1px 0 var(--j-linia); content-visibility: auto; contain-intrinsic-size: auto 32px; }
 .j-osf-w.is-dziecko { margin-left: calc(var(--j-osf-poziom, 1) * 20px); box-shadow: inset 0 1px 0 var(--j-linia), inset 1px 0 0 var(--j-linia-mocna); }
-.j-osf-l { display: grid; grid-template-columns: 40px minmax(0, 130px) minmax(0, 2fr) 84px minmax(0, 100px) 140px minmax(0, 1fr); gap: 0 12px; align-items: baseline;
+.j-osf-l { display: grid; grid-template-columns: 40px minmax(0, 130px) minmax(0, 2fr) fit-content(140px) 84px 132px minmax(0, 1fr); grid-template-areas: "godz kto tytul zas stan czas wynik"; gap: 0 12px; align-items: baseline;
   width: 100%; min-height: 32px; padding: 7px 12px; border: 0; background: none; color: var(--j-tresc); font: inherit; font-size: 13px; line-height: 18px; text-align: left;
   cursor: pointer; transition: background .24s var(--j-ease); }
+.j-osf-godz { grid-area: godz; }
+.j-osf-kto { grid-area: kto; }
+.j-osf-tytul { grid-area: tytul; }
+.j-osf-zas { grid-area: zas; }
+.j-osf-l > .j-st { grid-area: stan; }
+.j-osf-czas { grid-area: czas; }
+.j-osf-wynik { grid-area: wynik; }
 .j-osf-l:hover { background: var(--j-tlo-hover); }
 .j-osf-l:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
 .j-osf-l > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3281,19 +3288,15 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   font: 400 12px/18px var(--j-font-mono); color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; }
 .j-osf-pelny .j-msg-t { max-width: none; font-size: 13px; }
 .j-osf-brak { margin: 0; font-size: 12.5px; color: var(--j-tekst-3); }
-/* średnia szerokość (kalendarz obok listy): wynik tylko w rozwinięciu, tytuł zostaje czytelny */
-@container app (max-width: 1023px) {
-  .j-osf-l { grid-template-columns: 40px minmax(0, 130px) minmax(0, 1fr) 84px minmax(0, 100px) 116px; }
+/* lista węższa niż 1000 px (kalendarz i pasek rozmówców obok): wynik tylko w rozwinięciu, bo tytuł zostawał ucięty po
+   kilku znakach (27.12, okno 1366 px) */
+@container osf (max-width: 999px) {
+  .j-osf-l { grid-template-columns: 40px minmax(0, 130px) minmax(0, 1fr) fit-content(140px) 84px 132px; grid-template-areas: "godz kto tytul zas stan czas"; }
   .j-osf-wynik { display: none; }
 }
 @container app (max-width: 640px) {
   .j-osf-l { grid-template-columns: 40px minmax(0, 1fr) auto auto; grid-template-areas: "godz kto czas stan" ". tytul tytul zas"; gap: 2px 10px; padding: 7px 10px; }
-  .j-osf-godz { grid-area: godz; }
-  .j-osf-kto { grid-area: kto; }
-  .j-osf-czas { grid-area: czas; }
-  .j-osf-l > .j-st { grid-area: stan; }
-  .j-osf-tytul { grid-area: tytul; }
-  .j-osf-zas { grid-area: zas; max-width: 120px; }
+  .j-osf-zas { max-width: 120px; }
   .j-osf-wynik { display: none; }
   .j-osf-w.is-dziecko { margin-left: calc(var(--j-osf-poziom, 1) * 12px); }
   .j-osf-pelny { padding: 10px 12px 14px; }
@@ -3322,7 +3325,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-osf-szukaj input { font-size: 16px; }
   .j-osf-ul.is-szukanie .j-osf-l { grid-template-areas: "godz kto czas stan" "godz tytul tytul zas"; }
 }
-/* Teraz we flocie (65-os-teraz.js): pasek serwera podzielony między prace, pozostałe maszyny, lista prac; kolor paska
+/* Teraz we flocie (65-os-teraz.js): pasek serwera podzielony między prace, zajęte maszyny, lista prac, linia bezczynnych; kolor paska
    wiersza to kolor jego części na pasku serwera, kreska na pasku to limit prac floty */
 .j-ost { display: grid; grid-template-columns: minmax(0, 1fr); box-shadow: inset 0 -1px 0 var(--j-linia-2); padding-bottom: 6px; }
 .j-ost p { margin: 0; }
@@ -3340,15 +3343,16 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ost-zdanie { font-size: 15px; line-height: 21px; color: var(--j-tekst); }
 .j-ost > .j-ost-zdanie, .j-ost-stare { padding: 12px; }
 .j-ost-stare { color: var(--j-uwaga); font-size: 14px; line-height: 20px; }
-.j-ost-maszyny { list-style: none; margin: 0; padding: 0 12px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
-.j-ost-maszyny li { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; min-width: 0; padding: 7px 9px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-wolny); font-size: 13px; line-height: 18px; }
-.j-ost-maszyny b { font-weight: 600; color: var(--j-tekst); white-space: nowrap; }
-.j-ost-maszyny em { font-style: normal; color: var(--j-tekst-2); white-space: nowrap; }
-.j-ost-maszyny span { grid-column: 1 / -1; min-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tekst-2); }
-.j-ost-maszyny .is-brak { box-shadow: inset 2px 0 0 var(--j-krawedz); }
-.j-ost-maszyny .is-pracuje, .j-ost-maszyny .is-zajeta, .j-ost-maszyny .ma-prace { box-shadow: inset 2px 0 0 var(--j-uwaga); }
+.j-ost-maszyny { list-style: none; margin: 0; padding: 0 12px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.j-ost-maszyny li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; min-width: 0; padding: 7px 10px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-uwaga); font-size: 13.5px; line-height: 19px; }
+.j-ost-maszyny b { font-weight: 600; color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-ost-maszyny em { font-style: normal; font-size: 12.5px; color: var(--j-tekst-2); white-space: nowrap; }
+.j-ost-maszyny span { grid-column: 1 / -1; font-size: 12.5px; line-height: 18px; overflow-wrap: anywhere; color: var(--j-tekst-2); }
 .j-ost-maszyny .is-pelna { box-shadow: inset 2px 0 0 var(--j-blad); }
-.j-ost-maszyny .is-spi, .j-ost-maszyny .is-niedostepna { box-shadow: inset 2px 0 0 var(--j-krawedz); }
+.j-ost-wolne { list-style: none; margin: 0; padding: 0 12px 10px 32px; font-size: 12.5px; line-height: 20px; }
+.j-ost-wolne li { display: grid; grid-template-columns: minmax(0, 132px) minmax(0, 1fr); gap: 0 12px; }
+.j-ost-wolne b { font-weight: 500; color: var(--j-tresc); }
+.j-ost-wolne span { color: var(--j-tekst-2); }
 .j-ost-w { box-shadow: inset 0 1px 0 var(--j-linia); }
 .j-ost-l { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 1px 10px; align-items: baseline; width: 100%; padding: 8px 12px 8px 0; border: 0; background: none;
   color: var(--j-tresc); font: inherit; font-size: 14px; line-height: 20px; text-align: left; cursor: pointer; }
@@ -3364,6 +3368,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ost-op, .j-ost-meta { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .j-ost-op { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .j-ost-meta { font-size: 12.5px; line-height: 18px; color: var(--j-tekst-2); }
+.j-ost-meta b { font-weight: 500; color: var(--j-tekst); }
 .j-ost-w.is-otwarty > .j-ost-l { background: var(--j-tlo-3); }
 .j-ost-w .j-osf-pelny { padding: 10px 14px 14px; }
 .j-ost .j-ost-caly { margin-bottom: 10px; font-size: 14px; line-height: 20px; color: var(--j-tekst); }
@@ -3865,8 +3870,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* @@pakiet podagenci */
 /* pasek podagentów sesji omp nad kompozytorem (37-podagenci-pasek.js) */
 .j-dok > .j-po { flex: 0 1 auto; min-height: 36px; display: flex; flex-direction: column; }
-html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(var(--j-vh, 100dvh) * .25); }      /* pasek stoi zawsze, z klawiaturą niższa lista */
-.j-po { max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
+html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .25); }      /* pasek stoi zawsze, z klawiaturą niższa lista */
+.j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .5); max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
 .j-po.is-pracuje { box-shadow: inset 2px 0 0 var(--j-praca); }
 .j-po-g { flex: none; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px; border: 0; background: none;
   color: var(--j-tresc); font: inherit; text-align: left; cursor: pointer; }
@@ -3878,11 +3883,14 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(
 .j-po-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tekst-2); }
 .j-po-s { flex: none; color: var(--j-tekst-3); }
 .j-po-zw { flex: none; margin-left: auto; font-weight: 600; color: var(--j-tekst); }
-.j-po-l { list-style: none; min-height: 0; margin: 0; padding: 2px 0 6px; max-height: calc(var(--j-vh, 100dvh) * .5); overflow: auto; overscroll-behavior: contain; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-po-l { list-style: none; min-height: 0; margin: 0; padding: 2px 0 6px; max-height: var(--j-po-lista); overflow: auto; overscroll-behavior: contain; box-shadow: inset 0 1px 0 var(--j-linia); }
 .j-po-w { width: 100%; display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 7px 12px 8px 14px;
   border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 .j-po-w:is(button) { cursor: pointer; }
 .j-po-w:is(button):hover, .j-po-w:is(button):focus-visible, .j-po-l li.is-otwarty > .j-po-w { background: var(--j-tlo-hover); }
+/* nagłówek otwartego wiersza stoi pod belką, póki przewija się jego podgląd; tło musi zakrywać treść pod nim */
+.j-po-l li.is-otwarty > .j-po-w { position: sticky; top: 0; z-index: 1; 
+  background: linear-gradient(var(--j-tlo-hover), var(--j-tlo-hover)) 2px 0 no-repeat, linear-gradient(var(--j-tlo-karta), var(--j-tlo-karta)) 2px 0 no-repeat; }
 .j-po-l li + li { box-shadow: inset 0 1px 0 var(--j-linia); }
 /* najpierw ustępuje model, nazwa skraca się dopiero, gdy sama nie mieści się w wierszu */
 .j-po-kto { min-width: 0; display: flex; align-items: baseline; gap: 10px; }
@@ -3899,9 +3907,15 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(
 .j-po-procesy > button { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px 0 30px; border: 0;
   background: none; color: var(--j-tekst-2); font: inherit; text-align: left; cursor: pointer; }
 .j-po-procesy > button:hover, .j-po-procesy > button:focus-visible { background: var(--j-tlo-hover); }
-/* otwarty wiersz: kroki i wiadomości agenta albo koniec logu, przewijane osobno i przyklejone do końca */
-.j-po-p { margin: 0; padding: 6px 14px 12px 30px; max-height: calc(var(--j-vh, 100dvh) * .38); overflow: auto; overscroll-behavior: contain; }
-.j-po-log { font: 12px/1.5 var(--j-font-mono); color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--j-tlo-pasek); padding-top: 8px; }
+/* otwarty wiersz: kroki i wiadomości agenta albo koniec logu, przewijane osobno i przyklejone do końca; razem z nagłówkiem
+   zajmuje najwyżej całą listę (8 px to jej odstępy) */
+.j-po-l li.is-otwarty { display: flex; flex-direction: column; max-height: max(180px, calc(var(--j-po-lista) - 8px)); }
+.j-po-l li.is-otwarty > .j-po-w { flex: none; }
+.j-po-l li.is-otwarty > div { min-height: 0; display: flex; flex-direction: column; }
+.j-po-p { margin: 0; padding: 6px 14px 12px 30px; overflow: auto; overscroll-behavior: contain; }
+.j-po-log { font: 12px/1.5 var(--j-font-mono); color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--j-tlo-pasek); margin: 0; padding: 8px 10px; }
+.j-po-p .j-kroki-b > span:not(.j-kroki-teraz) { flex: none; white-space: nowrap; }
+.j-po-odp { margin: 10px 0 2px; font: 500 11.5px/16px var(--j-font-mono); color: var(--j-tekst-2); }
 .j-po-tura { margin: 0 0 10px; }
 .j-po-tura > .j-msg-wt { display: block; margin: 8px 0 2px; font: 400 11.5px/16px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-po-p .j-msg-t { font-size: 13.5px; }
@@ -3909,7 +3923,7 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(
 .j-po-zl > summary { cursor: pointer; min-height: 28px; line-height: 28px; }
 @media (max-width: 639px) {
   .j-dok > .j-po { min-height: 44px; } .j-po-g { min-height: 44px; }
-  .j-po-l { max-height: calc(var(--j-vh, 100dvh) * .4); }
+  .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .4); }
   .j-po-w { min-height: 48px; } .j-po-procesy > button { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .j-po-k { animation: none !important; } }

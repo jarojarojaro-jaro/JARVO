@@ -1739,6 +1739,15 @@ async function etap3(browser) {
     } finally { await mysz.close(); }
   });
 
+  await krok("10b", "Rozwinięta praca w tle: nagłówek pod belką „Zwiń”, treść przewija się pod nim", async () => {
+    for (const [width, height] of [[1366, 900], [390, 844], [390, 420]]) {
+      const p = await ctx.newPage();
+      await p.setViewportSize({ width, height });
+      await require("./uklad_prac.cjs")(p, BASE, wK);
+      await p.close();
+    }
+  });
+
   await krok("11", "Markdown odpowiedzi ([dlugo]: nagłówek, lista, tabela, kod); echo <img onerror>, javascript: i <script> zostaje tekstem", async () => {
     musi(wK, "brak wątku z punktu 10");
     await page.fill(POLE, "[dlugo]");

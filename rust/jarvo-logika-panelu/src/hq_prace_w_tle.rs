@@ -31,6 +31,8 @@ const ZIARNO_S: f64 = 2.0;
 const DRZEWO_MAKS: usize = 64;
 const OGON_LOGU: u64 = 4096;
 const OPIS_PRZY_NAZWIE: usize = 40;
+/// Dłuższe zlecenie pomocnika jest ucięte.
+const ZLECENIE_MAKS: usize = 20_000;
 const POCZATEK_SESJI: u64 = 256 * 1024;
 const POWLOKI: [&str; 5] = ["bash", "sh", "dash", "zsh", "timeout"];
 const AGENCI: [&str; 7] = ["omp", "claude", "codex", "agy", "agyr", "grok", "jarvo-model"];
@@ -46,10 +48,31 @@ pub trait Ochrona {
 pub enum Zrodlo {
     /// Transkrypt sesji omp.
     Sesja(PathBuf),
+    Program(Program),
+}
+
+/// Praca bez transkryptu: pomocnik innym narzędziem, kolejka, budowa.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Program {
+    /// Zlecenie z polecenia agenta.
+    pub zlecenie: String,
+    /// Co zostało uruchomione, gdy nie jest to agent.
+    pub polecenie: String,
+    pub od: i64,
     /// Plik, do którego pisze program.
-    Log(PathBuf),
+    pub log: Option<PathBuf>,
     /// Jednostka systemd użytkownika bez własnego pliku logu.
-    Dziennik(String),
+    pub jednostka: Option<String>,
+    /// Odpowiedź pomocnika; w kolejce ostatniego, który skończył.
+    pub odpowiedz: Option<Odpowiedz>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Odpowiedz {
+    /// Praca z kolejki, której to odpowiedź.
+    pub nazwa: String,
+    /// Brak, dopóki pomocnik nie ruszył.
+    pub plik: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -318,12 +341,26 @@ fn sesja_omp(proc: &Path, pid: i64) -> Option<PathBuf> {
         .min_by_key(|cel| cel.as_os_str().len())
 }
 
+fn plik_wyjscia(proc: &Path, pid: i64, nr: &str) -> Option<PathBuf> {
+    let cel = fs::read_link(proc.join(pid.to_string()).join("fd").join(nr)).ok()?;
+    (cel.is_absolute() && !cel.starts_with("/dev") && cel.is_file()).then_some(cel)
+}
+
 /// Plik, do którego proces pisze wyjście (albo błędy).
 fn log_procesu(proc: &Path, pid: i64) -> Option<PathBuf> {
-    ["1", "2"].iter().find_map(|nr| {
-        let cel = fs::read_link(proc.join(pid.to_string()).join("fd").join(nr)).ok()?;
-        (cel.is_absolute() && !cel.starts_with("/dev") && cel.is_file()).then_some(cel)
-    })
+    ["1", "2"].iter().find_map(|nr| plik_wyjscia(proc, pid, nr))
+}
+
+/// Zlecenie z polecenia agenta: wartość `-p`, a bez niej ostatni argument, gdy jest zdaniem (`codex exec … "…"`).
+fn zlecenie_z_polecenia(argi: &[String]) -> String {
+    let po = argi
+        .windows(2)
+        .find(|p| matches!(p[0].as_str(), "-p" | "--print" | "--prompt"))
+        .map(|p| &p[1]);
+    let ostatni = argi.iter().rfind(|a| !a.is_empty()).filter(|a| a.contains(' '));
+    po.or(ostatni)
+        .map(|z| z.trim().chars().take(ZLECENIE_MAKS).collect())
+        .unwrap_or_default()
 }
 
 /// Model, poziom i narzędzie z polecenia agenta bez transkryptu (`--model`, `--thinking`, `--effort`).
@@ -451,6 +488,13 @@ struct Praca {
     kandydat: Option<Uchwyt>,
     agent: Option<Agent>,
     log: Option<Log>,
+    zlecenie: String,
+    polecenie: String,
+    odpowiedz: Option<Odpowiedz>,
+    /// Kolejka, z której ruszył ten pomocnik (numer i `od`): jest jej krokiem, a nie osobną pracą.
+    kolejka: Option<(String, i64)>,
+    /// Pomocnik, który pracuje teraz w tej kolejce.
+    biezacy: String,
     szukaj_t: f64,
     /// Wpisu nie ma już w rejestrze.
     zniknal: bool,
@@ -476,6 +520,11 @@ impl Praca {
             roboczy: None,
             kandydat: None,
             agent: None,
+            zlecenie: String::new(),
+            polecenie: String::new(),
+            odpowiedz: None,
+            kolejka: None,
+            biezacy: String::new(),
             szukaj_t: 0.0,
             zniknal: false,
             powtorka: false,
@@ -563,6 +612,30 @@ impl Praca {
             }
             return;
         }
+        let agent = pidy.iter().find_map(|pid| {
+            let argi = polecenie(proc, *pid);
+            agent_z_polecenia(&argi).map(|_| (*pid, argi))
+        });
+        if self.wpis.pomocnik {
+            if let Some((pid, argi)) = agent.filter(|_| self.zlecenie.is_empty()) {
+                self.zlecenie = zlecenie_z_polecenia(&argi);
+                self.odpowiedz = Some(Odpowiedz {
+                    nazwa: String::new(),
+                    plik: plik_wyjscia(proc, pid, "1").filter(|p| !ot.poufny(&p.to_string_lossy())),
+                });
+            }
+        } else if self.polecenie.is_empty() {
+            // `w-tle` tylko pilnuje polecenia, które dostał
+            let pilnuje = |a: &String| {
+                Path::new(a)
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("w-tle"))
+            };
+            let praca = pidy.iter().map(|pid| polecenie(proc, *pid));
+            if let Some(argi) = { praca }.find(|argi| !argi.iter().take(2).any(pilnuje)) {
+                self.polecenie = argi.join(" ").trim().chars().take(ZLECENIE_MAKS).collect();
+            }
+        }
         if self.wpis.model.is_empty()
             && let Some((model, poziom, narzedzie)) =
                 pidy.iter().find_map(|pid| agent_z_polecenia(&polecenie(proc, *pid)))
@@ -572,7 +645,11 @@ impl Praca {
             self.wpis.narzedzie = narzedzie;
         }
         if self.wpis.log.is_none()
-            && let Some(plik) = pidy.iter().find_map(|pid| log_procesu(proc, *pid))
+            // pomocnik oddaje odpowiedź do pliku swojego agenta, a to nie jest log
+            && let Some(plik) = pidy
+                .iter()
+                .take(if self.wpis.pomocnik { 1 } else { DRZEWO_MAKS })
+                .find_map(|pid| log_procesu(proc, *pid))
             && self.log.as_ref().is_none_or(|l| l.plik != plik)
             && !ot.poufny(&plik.to_string_lossy())
         {
@@ -619,15 +696,17 @@ impl Praca {
         if let Some(a) = &self.agent {
             return Some(Zrodlo::Sesja(PathBuf::from(&a.podagent.sciezka)));
         }
-        if let Some(l) = &self.log {
-            return Some(Zrodlo::Log(l.plik.clone()));
-        }
+        let program = Program {
+            zlecenie: self.zlecenie.clone(),
+            polecenie: self.polecenie.clone(),
+            od: self.wpis.od,
+            log: self.log.as_ref().map(|l| l.plik.clone()),
+            jednostka: self.wpis.jednostka.clone(),
+            odpowiedz: self.odpowiedz.clone(),
+        };
         // jednostka, która czeka na zegar, nie ma jeszcze czego pokazać
-        self.wpis
-            .jednostka
-            .clone()
-            .filter(|_| !self.wpis.zegar)
-            .map(Zrodlo::Dziennik)
+        let ma_co = program.log.is_some() || program.jednostka.is_some() || program.odpowiedz.is_some();
+        (ma_co && !self.wpis.zegar).then_some(Zrodlo::Program(program))
     }
 
     /// Czujka dopisuje do opisu pracy z zegarem jej start: „Kopia danych; ruszy o 02:00”.
@@ -704,6 +783,7 @@ impl Praca {
         }
         let teraz = match &self.log {
             _ if self.agent.is_some() => "",
+            _ if !self.biezacy.is_empty() => &self.biezacy,
             Some(l) => &l.teraz,
             None => self.kiedy_ruszy().map_or("", |(_, kiedy)| kiedy),
         };
@@ -827,8 +907,10 @@ impl Prace {
                 self.konce.push(koniec_agenta(&p.nr, p.wpis.od, p.podpis(), k, sesja));
             }
         }
+        self.kroki_kolejek();
         self.sprzataj(teraz);
-        let lista: Vec<Value> = self.prace.iter().filter(|p| !p.powtorka).map(Praca::widok).collect();
+        let osobne = self.prace.iter().filter(|p| !p.powtorka && p.kolejka.is_none());
+        let lista: Vec<Value> = osobne.map(Praca::widok).collect();
         if lista == self.lista {
             return false;
         }
@@ -869,6 +951,7 @@ impl Prace {
         }
         self.prace.retain(|p| !(p.zniknal && (p.powtorka || p.wpis.zegar)));
         self.powtorki();
+        self.kolejki();
         self.prace
             .sort_by(|a, b| a.wpis.od.cmp(&b.wpis.od).then_with(|| a.nr.cmp(&b.nr)));
     }
@@ -918,6 +1001,55 @@ impl Prace {
         for p in &mut self.prace {
             if p.wpis.czujka && !p.wpis.zegar && p.koniec.is_none() && !p.powtorka {
                 p.powtorka = drzewo(proc, p.wpis.glowny).iter().any(|pid| zgloszone.contains(pid));
+            }
+        }
+    }
+
+    /// Pomocnik uruchomiony przez kolejkę z tej samej listy (jej proces potomny) to krok tej kolejki (27.12: dwa Neony
+    /// w dwóch kolejkach stały jako czterech pracujących).
+    fn kolejki(&mut self) {
+        let Some(proc) = &self.proc else {
+            return;
+        };
+        let nowe = |p: &Praca| p.wpis.pomocnik && p.kolejka.is_none() && p.koniec.is_none();
+        if !self.prace.iter().any(nowe) {
+            return;
+        }
+        let kolejki: Vec<(String, i64, Vec<i64>)> = self
+            .prace
+            .iter()
+            .filter(|p| !p.wpis.pomocnik && !p.wpis.zegar && !p.powtorka && p.koniec.is_none())
+            .map(|p| (p.nr.clone(), p.wpis.od, drzewo(proc, p.wpis.glowny)))
+            .collect();
+        for p in self.prace.iter_mut().filter(|p| nowe(p)) {
+            let kolejka = kolejki.iter().find(|(_, _, pidy)| pidy.contains(&p.wpis.glowny));
+            p.kolejka = kolejka.map(|(nr, od, _)| (nr.clone(), *od));
+        }
+    }
+
+    /// Wiersz kolejki mówi, który pomocnik pracuje w niej teraz, i trzyma odpowiedź ostatniego, który skończył.
+    fn kroki_kolejek(&mut self) {
+        let mut kroki = Vec::new();
+        for p in &self.prace {
+            if let Some(kolejka) = &p.kolejka {
+                let plik = p.odpowiedz.as_ref().and_then(|o| o.plik.clone());
+                kroki.push((kolejka.clone(), p.wpis.opis.clone(), p.koniec.is_none(), plik));
+            }
+        }
+        for k in &mut self.prace {
+            k.biezacy.clear();
+            for ((nr, od), nazwa, pracuje, plik) in &kroki {
+                if (nr, od) != (&k.nr, &k.wpis.od) {
+                    continue;
+                }
+                if *pracuje {
+                    k.biezacy.clone_from(nazwa);
+                } else if plik.as_ref().is_some_and(|p| p.metadata().is_ok_and(|m| m.len() > 0)) {
+                    k.odpowiedz = Some(Odpowiedz {
+                        nazwa: nazwa.clone(),
+                        plik: plik.clone(),
+                    });
+                }
             }
         }
     }
@@ -1055,6 +1187,82 @@ mod testy {
         panic!("lista bez zmiany: {:?}", prace.lista());
     }
 
+    /// 27.12: dwie kolejki po jednym Neonie stały jako czterech pracujących.
+    #[test]
+    fn pomocnik_z_kolejki_jest_jej_krokiem_a_jego_odpowiedz_jest_w_jej_podgladzie() {
+        let s = Skrzynka::nowa();
+        let p = |n: &str| s.0.join(n);
+        // agyr dostaje zlecenie i pisze odpowiedź do pliku, pomocnik zgłasza się numerem swojego procesu
+        fs::write(p("agyr"), "#!/bin/bash\necho '**Gotowe**'\nread -r _ <&3\n").unwrap();
+        let pomocnik = format!(
+            "echo $$ >{0}/pid; {0}/agyr --model gemini-4-neon-high -p 'Sprawdź kawałek R01' >{0}/odp.md; true",
+            s.0.display()
+        );
+        fs::write(p("pomocnik"), format!("#!/bin/bash\n{pomocnik}\n")).unwrap();
+        for n in ["agyr", "pomocnik"] {
+            fs::set_permissions(p(n), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut kolejka = powloka(&format!("exec 3<&0; {0}/pomocnik >{0}/log; read -r _", s.0.display()));
+        let od = teraz() as i64;
+        s.wpis(
+            1,
+            json!({"pid": kolejka.id(), "opis": "Neon sprawdza 55 raportów", "od": od}),
+        );
+        let pid = loop {
+            if let Some(pid) = fs::read_to_string(p("pid"))
+                .ok()
+                .and_then(|t| t.trim().parse::<u32>().ok())
+            {
+                break pid;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let pom = json!({"nazwa": "Neon, kawałek R01", "model": "gemini-4-neon", "poziom": "high", "narzedzie": "agy"});
+        s.wpis(2, json!({"pid": pid, "opis": "x", "od": od, "pomocnik": pom}));
+        let (mut prace, mut t) = (s.prace(), teraz());
+        let lista = az(&mut prace, &mut t, |l| {
+            l.iter().any(|p| p["teraz"].is_string() && p["model"].is_string())
+        });
+        assert_eq!(lista.len(), 1, "{lista:?}");
+        assert_eq!(
+            (&lista[0]["nazwa"], &lista[0]["teraz"]),
+            (&json!("Neon sprawdza 55 raportów"), &json!("Neon, kawałek R01"))
+        );
+        assert_eq!(
+            (&lista[0]["rodzaj"], &lista[0]["model"]),
+            (&json!("agent"), &json!("gemini-4-neon-high"))
+        );
+        let krok = prace.prace.iter().find(|p| p.wpis.pomocnik).unwrap();
+        assert_eq!(krok.zlecenie, "Sprawdź kawałek R01");
+        // pomocnik skończył, kolejka czeka przed następnym
+        std::io::Write::write_all(kolejka.stdin.as_mut().unwrap(), b"\n").unwrap();
+        let lista = az(&mut prace, &mut t, |l| l[0]["teraz"].is_null());
+        assert_eq!((lista.len(), &lista[0]["stan"]), (1, &json!("pracuje")));
+        let Some(Zrodlo::Program(podglad)) = prace.zrodlo(lista[0]["id"].as_str().unwrap()) else {
+            panic!("kolejka bez podglądu");
+        };
+        let odpowiedz = Odpowiedz {
+            nazwa: "Neon, kawałek R01".to_owned(),
+            plik: Some(p("odp.md")),
+        };
+        assert_eq!(podglad.odpowiedz, Some(odpowiedz));
+        zakoncz(&mut kolejka);
+    }
+
+    #[test]
+    fn zlecenie_pomocnika_z_jego_polecenia() {
+        let z = |argi: &[&str]| zlecenie_z_polecenia(&argi.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>());
+        assert_eq!(
+            z(&["agyr", "--model", "m", "-p", "Sprawdź raport\n", ""]),
+            "Sprawdź raport"
+        );
+        assert_eq!(
+            z(&["codex", "exec", "-m", "gpt-6.3-astra", "Popraw oś floty", ""]),
+            "Popraw oś floty"
+        );
+        assert_eq!(z(&["agy", "--model", "m"]), "");
+    }
+
     #[test]
     fn trzy_rodzaje_pracy_na_jednej_liscie() {
         let s = Skrzynka::nowa();
@@ -1104,10 +1312,11 @@ mod testy {
         assert_eq!(lista[2]["nazwa"], "budowa wersji 301");
         assert_eq!(lista[2]["rodzaj"], "program");
         assert_eq!(lista[2]["teraz"], "krok 2 z 7 [ukryte]");
-        assert_eq!(
-            prace.zrodlo(lista[2]["id"].as_str().unwrap()),
-            Some(Zrodlo::Log(log.clone()))
-        );
+        let Some(Zrodlo::Program(budowa)) = prace.zrodlo(lista[2]["id"].as_str().unwrap()) else {
+            panic!("budowa bez podglądu");
+        };
+        assert_eq!((budowa.log, budowa.odpowiedz), (Some(log.clone()), None));
+        assert!(budowa.polecenie.starts_with("bash -c"), "{}", budowa.polecenie);
         // bez zmian w plikach i procesach nie ma zdarzenia
         t += CO_ILE_S;
         prace.tik(t, &mut Atrapa);

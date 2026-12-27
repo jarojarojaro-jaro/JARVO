@@ -23,6 +23,8 @@ static NAWIAS: LazyLock<Regex> = LazyLock::new(|| wzor(r"\s*\([^)]*\)"));
 static ETYKIETA: LazyLock<Regex> = LazyLock::new(|| wzor(r"^[^:]{2,20}:\s+"));
 /// Przytoczone słowa właściciela są powodem zlecenia, a nie robotą.
 static CYTAT: LazyLock<Regex> = LazyLock::new(|| wzor(r#"[„“"][^”"]{20,}(?:[”"]|$)"#));
+/// Zdanie, które tylko zapowiada cytat albo listę, robotą nie jest.
+static ZAPOWIEDZ: LazyLock<Regex> = LazyLock::new(|| wzor(r#"[^.!?;]*:\s*(?:[„“"][^”"]{20,}(?:[”"]|$)[.,;]?|$)"#));
 /// Wiersz o miejscu pracy to warunek zlecenia.
 static NIE_CEL: LazyLock<Regex> = LazyLock::new(|| {
     wzor(
@@ -148,9 +150,9 @@ pub(crate) fn opis_w_trakcie(wiadomosc: &str) -> String {
 
 /// Pierwsze zdanie, które mówi o robocie.
 fn zdanie(wiersze: &[&str]) -> Option<String> {
-    wiersze
-        .iter()
-        .find_map(|w| zdania(w).into_iter().find(|z| !NIE_CEL.is_match(z)))
+    let pierwsze = |w: &str| zdania(w).into_iter().find(|z| !NIE_CEL.is_match(z));
+    let robota = wiersze.iter().find_map(|w| pierwsze(&ZAPOWIEDZ.replace_all(w, "")));
+    robota.or_else(|| wiersze.iter().find_map(|w| pierwsze(w)))
 }
 
 /// Zdania wiersza bez cytatów, nawiasów i znaczników, dość długie, żeby coś znaczyły.
@@ -167,7 +169,7 @@ fn zdania(wiersz: &str) -> Vec<String> {
     konce
         .into_iter()
         .filter_map(|i| {
-            let z = w[od..i].trim().trim_end_matches(['.', ';', ':']);
+            let z = w[od..i].trim().trim_end_matches(['.', ';', ':', ' ']);
             od = i;
             (z.chars().count() >= ZNAKOW_ZDANIA).then(|| z.to_owned())
         })
@@ -274,6 +276,11 @@ mod testy {
                 "Przeczytaj: `baza czytaj x`, kod osi.",
                 "# Co robi ten agent\nRobi z Osi floty jedno prawdziwe miejsce, które wie, co kto robi.\n# Zasady\nBez pusha.",
                 "Robi z Osi floty jedno prawdziwe miejsce, które wie, co kto robi",
+            ),
+            (
+                "# Zadanie\nWłaściciel napisał 27.12 01:56 o ekranie Oś floty (panel): „OŚ FLOTY JEST ROZJECHANA, nie wiem po co”.\n\nDwie rzeczy nazwane wprost i jedna ogólna:\n1. Zasoby bez pracy zajmują każdy osobny wiersz, choć nic nie robią.",
+                "",
+                "Zasoby bez pracy zajmują każdy osobny wiersz, choć nic nie robią",
             ),
             ("# Target\nWorktree ~/praca/warm-ort", "# Zasady\nBez pusha.", ""),
         ] {

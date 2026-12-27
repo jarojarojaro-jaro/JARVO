@@ -2,6 +2,10 @@
 
 ## Niewydane
 
+- Rozwinięty subagent stoi nagłówkiem tuż pod belką „Zwiń”, a jego treść przewija się pod nim (wcześniej nagłówek chował się pod belkę).
+- Oś floty pokazuje przy agencie ten sam model, co pod jego rozmową. Maszyny, na których nikt nie pracuje, są w jednej linii „Bez pracy”, a zajęta ma wiersz z tym, kto na niej pracuje i od kiedy.
+- „Pracuje” na Osi liczy tylko tych, którzy pracują: sesja po turze jest w linii „Bez pracy”, a pomocnik z modelem ma własny wiersz.
+- Rozwinięty pomocnik (Neon, Astra) wygląda jak podagent: zlecenie, kroki z godzinami i odpowiedź zamiast końca pliku. Kolejka z pomocnikiem w środku to jeden subagent, a nie dwa.
 - Jarvo znowu może napisać do Kernela albo innej sesji omp: `jarvo skrypt wrzuc_do_kernel <id>:<tekst>` kładzie wiadomość w jej skrzynce, a ta sama wiadomość drugi raz nie wchodzi.
 - Na Linuksie panel od razu pokazuje wynik pomocnika po zastąpieniu pliku sesji nowym o tej samej nazwie.
 

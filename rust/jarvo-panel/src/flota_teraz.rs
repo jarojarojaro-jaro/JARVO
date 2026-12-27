@@ -17,7 +17,7 @@ use axum::response::Response;
 use axum::routing::get;
 use jarvo_fundament::przenosne;
 use jarvo_logika_panelu::hq_hq_core;
-use jarvo_logika_panelu::hq_omp_sesje::{self, Wpis};
+use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
 use jarvo_os::miejsce::{self, Konfiguracja, SERWER};
 use jarvo_os::zuzycie::{KROTKIE, Obraz, Pomiar, Reguly, Zuzycie, podagent_procesu};
 use serde_json::{Map, Value, json};
@@ -33,6 +33,8 @@ const LICZY_CPU: f64 = 0.05;
 const OGLADANY_S: u64 = 45;
 /// Pomiar pozostałych maszyn kosztuje ponad sekundę procesora, więc widok odświeża go rzadko.
 const ZDALNE_CO_S: f64 = 170.0;
+/// Agent używa maszyny poleceniami: krótsza przerwa między nimi to dalej ta sama praca na niej.
+const PRZERWA_S: f64 = 120.0;
 
 static OGLADANY: AtomicU64 = AtomicU64::new(0);
 
@@ -59,6 +61,15 @@ pub(crate) struct Otwarty {
     pub wlasciciela: bool,
     /// Nad czym to jest, pełniej niż w tytule: słowa zlecenia bez ucinania w pół zdania.
     pub opis: String,
+    /// Model tej pracy z rozmowy, zadania albo rutyny. `None`: model z ustawień agenta.
+    pub model: Option<String>,
+}
+
+/// Czego obraz dowiaduje się od panelu w trakcie składania.
+pub(crate) struct ZPanelu<'a> {
+    pub zwykle_trwa: &'a mut dyn FnMut(&str) -> Option<f64>,
+    /// Model następnej tury agenta w jego stałej rozmowie. `None`: model z ustawień agenta.
+    pub model_rozmowcy: &'a dyn Fn(&str) -> Option<String>,
 }
 
 /// Praca w tle z rejestru `w-tle`: jednostka albo proces i podagent, który ją puścił.
@@ -77,6 +88,8 @@ pub(crate) struct Teraz {
     w_tle: HashMap<String, WTle>,
     modele: HashMap<String, (Option<SystemTime>, String)>,
     uslugi: HashMap<String, String>,
+    /// Maszyny i urządzenia z pracą: od kiedy i kiedy ostatnio ją widać.
+    zajete: HashMap<String, (f64, f64)>,
     zdalne_trwa: Arc<AtomicBool>,
     odpoczynek: bool,
     pierwszy: Instant,
@@ -86,8 +99,14 @@ impl Teraz {
     pub(crate) fn nowy(home: &Path) -> Self {
         let env = std::env::var("JARVO_DATA_DIR").ok();
         let (stan, konfig) = miejsce::stan_i_konfig(&hq_hq_core::jarvo_dir(home, env.as_deref()));
+        // po starcie panelu praca na maszynie trwa dalej, a nie zaczyna się od nowa
+        let obraz = miejsce::czytaj(&stan.join(miejsce::PLIK_OBRAZU));
+        let at = obraz["at"].as_f64().unwrap_or(0.0);
+        let zajete = obraz["zajete_od"].as_object().into_iter().flatten();
+        let zajete = zajete.filter_map(|(z, od)| Some((z.clone(), (od.as_f64()?, at))));
         Teraz {
             home: home.to_path_buf(),
+            zajete: zajete.collect(),
             stan,
             konfig,
             pomiar: Pomiar::nowy(),
@@ -241,10 +260,10 @@ impl Teraz {
         listy: &Listy,
         otwarte: &[Otwarty],
         obraz: Option<&Obraz>,
-        zwykle_trwa: &mut dyn FnMut(&str) -> Option<f64>,
+        z_panelu: &mut ZPanelu<'_>,
     ) {
         let teraz = epoka();
-        let d = self.zloz(konf, wpisy, listy, otwarte, obraz, zwykle_trwa, teraz);
+        let d = self.zloz(konf, wpisy, listy, otwarte, obraz, z_panelu, teraz);
         let _ = przenosne::zapisz_atomowo(
             &self.stan.join(miejsce::PLIK_OBRAZU),
             d.to_string().as_bytes(),
@@ -274,7 +293,7 @@ impl Teraz {
         listy: &Listy,
         otwarte: &[Otwarty],
         obraz: Option<&Obraz>,
-        zwykle_trwa: &mut dyn FnMut(&str) -> Option<f64>,
+        z_panelu: &mut ZPanelu<'_>,
         teraz: f64,
     ) -> Value {
         let mut zuzycie: BTreeMap<String, Zuzycie> = obraz
@@ -309,18 +328,15 @@ impl Teraz {
                 continue;
             }
             let (id, model, wlasciciela) = match sesja_omp {
-                Some((k, s)) => (
-                    format!("s:{k}"),
-                    hq_omp_sesje::model_skrzynki(s).unwrap_or_default(),
-                    false,
-                ),
+                Some((k, s)) => (format!("s:{k}"), model_sesji(s), false),
                 None => {
                     let id = if t("klucz").is_empty() || t("klucz").starts_with("rutyna:") {
                         t("id")
                     } else {
                         t("klucz")
                     };
-                    (id.to_owned(), self.model_profilu(agent), o.wlasciciela)
+                    let model = o.model.clone().unwrap_or_else(|| self.model_profilu(agent));
+                    (id.to_owned(), model, o.wlasciciela)
                 }
             };
             if prace.iter().any(|p| p["id"] == id.as_str()) {
@@ -335,7 +351,7 @@ impl Teraz {
             });
             dodaj_klucz(&mut p, t("klucz"));
             if t("rodzaj") == "rutyna"
-                && let Some(ile) = zwykle_trwa(t("tytul"))
+                && let Some(ile) = (z_panelu.zwykle_trwa)(t("tytul"))
             {
                 p["do"] = json!(w.get("start_at").and_then(Value::as_f64).unwrap_or(teraz) + ile);
             }
@@ -354,12 +370,12 @@ impl Teraz {
                     "rodzic": if p["rodzic"].is_string() { p["rodzic"].clone() } else { json!(format!("s:{klucz}")) },
                     "podglad": if w_tle { t("id") } else { t("nazwa") },
                 });
-                for k in ["faza", "narzedzie", "krok_at", "powtarza"] {
+                for k in ["faza", "narzedzie", "krok_at", "powtarza", "teraz"] {
                     nowa[k] = p[k].clone();
                 }
                 if w_tle
                     && let Some(od) = p["od"].as_f64()
-                    && let Some(ile) = zwykle_trwa(&tytul_pracy(t("nazwa"), t("opis")))
+                    && let Some(ile) = (z_panelu.zwykle_trwa)(&tytul_pracy(t("nazwa"), t("opis")))
                 {
                     nowa["do"] = json!(od + ile);
                 }
@@ -412,7 +428,8 @@ impl Teraz {
                 dolacz(&mut silnik, z);
                 continue;
             } else {
-                ("rozmowa", "jarvo".to_owned(), "jarvo".to_owned())
+                let agent = kto.strip_prefix("sesja:").map_or("jarvo", agent_sesji);
+                ("rozmowa", agent.to_owned(), agent.to_owned())
             };
             // usługa serwera jest tłem, dopóki nie zajmuje prawie pół rdzenia; sama pamięć nikomu nie przeszkadza
             if !widac || kto == KROTKIE || (rodzaj == "usluga" && z.cpu < WIDOCZNA_USLUGA) {
@@ -424,9 +441,17 @@ impl Teraz {
             } else {
                 nazwa
             };
+            // agent bez tury: model, na którym pójdzie następna
+            let model = match wpisy.iter().find(|(k, _)| *k == agent) {
+                Some((_, s)) if rodzaj == "rozmowa" => model_sesji(s),
+                None if rodzaj == "rozmowa" => {
+                    (z_panelu.model_rozmowcy)(&agent).unwrap_or_else(|| self.model_profilu(&agent))
+                }
+                _ => String::new(),
+            };
             let mut p = json!({
                 "id": kto, "rodzaj": rodzaj, "agent": agent, "nazwa": nazwa, "opis": "", "stan": "po_pracy",
-                "wlasciciel": false, "gdzie": [],
+                "model": model, "wlasciciel": false, "gdzie": [],
             });
             if rodzaj == "podagent" {
                 p["rodzic"] = json!(format!("s:{agent}"));
@@ -451,10 +476,34 @@ impl Teraz {
         for m in &konf.maszyny {
             maszyny.push(json!({"id": m.id, "nazwa": m.nazwa, "rdzenie": m.rdzenie, "ciezka": m.ciezka, "kto": kto_na(&prace, &m.id)}));
         }
-        let mut d = json!({"at": teraz, "maszyny": maszyny, "prace": prace});
+        let zajete_od = self.zajete_od(&prace, teraz);
+        let mut d = json!({"at": teraz, "maszyny": maszyny, "prace": prace, "zajete_od": zajete_od});
         miejsce::doloz_zdalne(&self.stan, konf, &mut d);
         d
     }
+}
+
+impl Teraz {
+    /// Od kiedy ktoś pracuje na każdej z zajętych maszyn i urządzeń poza serwerem.
+    fn zajete_od(&mut self, prace: &[Value], teraz: f64) -> Value {
+        self.zajete.retain(|_, (_, widac)| teraz - *widac < PRZERWA_S);
+        for z in prace.iter().filter_map(|p| p["gdzie"].as_array()).flatten() {
+            if let Some(z) = z.as_str().filter(|z| *z != SERWER) {
+                self.zajete.entry(z.to_owned()).or_insert((teraz, teraz)).1 = teraz;
+            }
+        }
+        self.zajete.iter().map(|(z, (od, _))| (z.clone(), json!(od))).collect()
+    }
+}
+
+/// Agent z nazwy sesji Hermesa, którą założył panel (`jarvo_r_<agent>_…`); inna sesja jest Jarva.
+fn agent_sesji(sesja: &str) -> &str {
+    let agent = sesja.strip_prefix("jarvo_r_").and_then(|r| r.split('_').next());
+    agent.map_or("jarvo", |a| a.split("-lekki-").next().unwrap_or(a))
+}
+
+fn model_sesji(w: &Wpis) -> String {
+    hq_omp_sesje::model_rozmowy(w, || hq_omp_sesje::licznik(w, &BrakZaleznosci))
 }
 
 fn pracuje(p: &Value) -> bool {
@@ -613,7 +662,26 @@ mod testy {
             wpis,
             wlasciciela,
             opis,
+            model: None,
         }
+    }
+
+    #[test]
+    fn maszyna_jest_zajeta_od_pierwszego_polecenia_a_nie_od_startu_agenta() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut t = Teraz::nowy(kat.path());
+        let praca = [json!({"gdzie": ["serwer", "flota-02"], "od": 10.0})];
+        let nic = [json!({"gdzie": ["serwer"]})];
+        assert_eq!(t.zajete_od(&praca, 1000.0), json!({"flota-02": 1000.0}));
+        t.zajete_od(&nic, 1060.0);
+        assert_eq!(t.zajete_od(&praca, 1100.0), json!({"flota-02": 1000.0}));
+        // nowy start panelu bierze początek z ostatniego obrazu
+        let obraz = json!({"at": 1100.0, "zajete_od": {"flota-02": 1000.0}});
+        std::fs::create_dir_all(&t.stan).unwrap();
+        std::fs::write(t.stan.join(miejsce::PLIK_OBRAZU), obraz.to_string()).unwrap();
+        let mut t = Teraz::nowy(kat.path());
+        assert_eq!(t.zajete_od(&praca, 1110.0), json!({"flota-02": 1000.0}));
+        assert_eq!(t.zajete_od(&nic, 1300.0), json!({}));
     }
 
     /// 24.12 14:49: render Jarva i trzy testy podagentów. Winny jest ten, kto bierze procesor, a nie ten, kto ma
@@ -645,9 +713,10 @@ mod testy {
                 ("s:op/HarnessPi", 1.4),
                 ("s:op/Goose", 0.9),
                 ("w:op/77", 0.4),
-                ("silnik", 0.1),
+                ("silnik", 0.0),
                 ("j:navidrome.service", 0.02),
                 ("system", 0.18),
+                ("sesja:jarvo_r_jarvo-web_nab12", 0.1),
             ]
             .into_iter()
             .map(|(k, c)| (k.into(), z(c)))
@@ -673,7 +742,11 @@ mod testy {
             ),
         ];
         let konf = Konfiguracja::wczytaj(kat.path());
-        let d = t.zloz(&konf, &[], &listy, &otwarte, Some(&obraz), &mut |_| Some(60.0), 100.0);
+        let mut z_panelu = ZPanelu {
+            zwykle_trwa: &mut |_| Some(60.0),
+            model_rozmowcy: &|_| None,
+        };
+        let d = t.zloz(&konf, &[], &listy, &otwarte, Some(&obraz), &mut z_panelu, 100.0);
         let prace = d["prace"].as_array().unwrap();
         let wez = |id: &str| prace.iter().find(|p| p["id"] == id).unwrap();
         assert_eq!(d["maszyny"][0]["kto"][0], "s:op/HarnessPi");
@@ -688,6 +761,7 @@ mod testy {
             (&wez("w:op/77")["rodzic"], &wez("w:op/77")["do"]),
             (&json!("s:op/Goose"), &json!(70.0))
         );
+        assert_eq!(wez("sesja:jarvo_r_jarvo-web_nab12")["agent"], "jarvo-web");
         assert!(!prace.iter().any(|p| p["nazwa"] == "Dawny" || p["nazwa"] == "navidrome"));
         let suma: f64 = prace.iter().map(|p| p["cpu"].as_f64().unwrap()).sum();
         assert!((suma - 3.6).abs() < 0.05, "{suma}");
