@@ -346,10 +346,14 @@ fn plik_wyjscia(proc: &Path, pid: i64, nr: &str) -> Option<PathBuf> {
     (cel.is_absolute() && !cel.starts_with("/dev") && cel.is_file()).then_some(cel)
 }
 
-/// Plik, do którego proces pisze wyjście (albo błędy).
-fn log_procesu(proc: &Path, pid: i64) -> Option<PathBuf> {
-    ["1", "2"].iter().find_map(|nr| plik_wyjscia(proc, pid, nr))
+/// Plik, do którego proces pisze wyjście (albo błędy); `poza`: plik odpowiedzi pomocnika, który logiem nie jest.
+fn log_procesu(proc: &Path, pid: i64, poza: Option<&Path>) -> Option<PathBuf> {
+    let pliki = ["1", "2"].iter().filter_map(|nr| plik_wyjscia(proc, pid, nr));
+    { pliki }.find(|p| Some(p.as_path()) != poza)
 }
+
+/// Trwały błąd odczytu transkryptu nie trzyma skończonej pracy w stanie „pracuje”.
+const NA_TRANSKRYPT_S: f64 = 30.0;
 
 /// Zlecenie z polecenia agenta: wartość `-p`, a bez niej ostatni argument, gdy jest zdaniem (`codex exec … "…"`).
 fn zlecenie_z_polecenia(argi: &[String]) -> String {
@@ -551,9 +555,29 @@ impl Praca {
         if self.glowny.kod().is_none() && self.glowny.fd.is_some() && teraz - kiedy < NA_KOD_S {
             return;
         }
-        if self.odswiez(ot) {
+        if self.odswiez(ot) || teraz - kiedy >= NA_TRANSKRYPT_S {
             self.koniec = Some(self.wynik(kiedy, teraz));
         }
+    }
+
+    /// Zgłoszenie zapisane ponownie: to, co praca sama odczytała z procesu, zostaje, gdy zgłoszenie tego nie podaje.
+    fn nowy_wpis(&mut self, mut wpis: Wpis) {
+        let stary = &mut self.wpis;
+        for (nowe, stare) in [
+            (&mut wpis.model, &mut stary.model),
+            (&mut wpis.poziom, &mut stary.poziom),
+            (&mut wpis.narzedzie, &mut stary.narzedzie),
+        ] {
+            if nowe.is_empty() {
+                std::mem::swap(nowe, stare);
+            }
+        }
+        if wpis.log != stary.log
+            && let Some(log) = &wpis.log
+        {
+            self.log = Some(Log::nowy(log.clone()));
+        }
+        self.wpis = wpis;
     }
 
     fn odswiez(&mut self, ot: &mut dyn Ochrona) -> bool {
@@ -623,6 +647,11 @@ impl Praca {
                     nazwa: String::new(),
                     plik: plik_wyjscia(proc, pid, "1").filter(|p| !ot.poufny(&p.to_string_lossy())),
                 });
+                // powłoka nad agentem ruszyła wcześniej z tym samym wyjściem: to odpowiedź, nie log
+                let odpowiedz = self.odpowiedz.as_ref().and_then(|o| o.plik.as_ref());
+                if self.log.as_ref().is_some_and(|l| Some(&l.plik) == odpowiedz) {
+                    self.log = None;
+                }
             }
         } else if self.polecenie.is_empty() {
             // `w-tle` tylko pilnuje polecenia, które dostał
@@ -649,10 +678,9 @@ impl Praca {
             && let Some(plik) = pidy
                 .iter()
                 .take(if self.wpis.pomocnik { 1 } else { DRZEWO_MAKS })
-                .find_map(|pid| log_procesu(proc, *pid))
+                // pomocnik bez programu nad agentem: wyjście głównego procesu to odpowiedź, logiem są jego błędy
+                .find_map(|pid| log_procesu(proc, *pid, self.odpowiedz.as_ref().and_then(|o| o.plik.as_deref())))
             && self.log.as_ref().is_none_or(|l| l.plik != plik)
-            // pomocnik bez programu nad agentem: wyjście głównego procesu to odpowiedź
-            && self.odpowiedz.as_ref().is_none_or(|o| o.plik.as_ref() != Some(&plik))
             && !ot.poufny(&plik.to_string_lossy())
         {
             self.log = Some(Log::nowy(plik));
@@ -939,7 +967,7 @@ impl Prace {
             obecne.insert((nr.clone(), wpis.od));
             match self.prace.iter_mut().find(|p| p.nr == nr && p.wpis.od == wpis.od) {
                 // pomocnik dopisuje model chwilę po zgłoszeniu
-                Some(p) if p.koniec.is_none() && (wpis.pomocnik || wpis.opis != p.wpis.opis) => p.wpis = wpis,
+                Some(p) if p.koniec.is_none() && (wpis.pomocnik || wpis.opis != p.wpis.opis) => p.nowy_wpis(wpis),
                 Some(_) => {}
                 None => {
                     self.zmiana_zapisu = true;
@@ -1459,6 +1487,23 @@ mod testy {
             prace.tik(t, &mut Atrapa);
         }
         assert!(prace.wez_konce().is_empty());
+    }
+
+    /// Neon 318.5: pomocnik bez programu nad sobą pisze odpowiedź na wyjście, a kroki na wyjście błędów.
+    #[cfg(unix)]
+    #[test]
+    fn logiem_pomocnika_jest_wyjscie_bledow_gdy_zwykle_to_odpowiedz() {
+        let s = Skrzynka::nowa();
+        let fd = s.0.join("proc/7/fd");
+        fs::create_dir_all(&fd).unwrap();
+        let (odp, bledy) = (s.0.join("odp.md"), s.0.join("err.log"));
+        for (nr, plik) in [("1", &odp), ("2", &bledy)] {
+            fs::write(plik, "x").unwrap();
+            std::os::unix::fs::symlink(plik, fd.join(nr)).unwrap();
+        }
+        let proc = s.0.join("proc");
+        assert_eq!(log_procesu(&proc, 7, None), Some(odp.clone()));
+        assert_eq!(log_procesu(&proc, 7, Some(&odp)), Some(bledy));
     }
 
     #[test]

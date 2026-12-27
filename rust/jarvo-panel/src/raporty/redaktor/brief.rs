@@ -2503,6 +2503,10 @@ mod testy {
             );
             assert!(p.a.karty_z_wynikow().unwrap());
             let mut s = p.sprawa(1);
+            assert!(
+                !super::super::tylko_pytania_redaktora(&s),
+                "karta z otwartym krokiem polecenia"
+            );
             if wspolna {
                 // Już scalona karta ze starszej wersji panelu.
                 s.karta.pytania.push(red::Pytanie {
@@ -2540,6 +2544,8 @@ mod testy {
             let pytania = p.sprawa(id).karta.pytania;
             assert_eq!(pytania.len(), 1);
             assert!(pytania[0].t.pl.contains("20 USDC") && pytania[0].odp.is_none());
+            // Neon 318.9: po zdjęciu kroku redaktor znowu widzi kartę, więc nie założy drugiej o tej samej płatności
+            assert!(super::super::tylko_pytania_redaktora(&p.sprawa(id)));
             p.odpowiedz(id, 0, "nie", json!("karta-0001"));
             assert_eq!(p.sprawa(id).karta.pytania[0].odp.as_deref(), Some("nie"));
         }

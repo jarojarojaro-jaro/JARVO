@@ -570,7 +570,8 @@ impl Archiwum {
                 }
             }
         }
-        // Kartę z polecenia zdejmuje wynik, więc redaktor nie może dopisać do niej cudzych pytań.
+        // Kartę z polecenia zdejmuje wynik, więc redaktor nie może dopisać do niej cudzych pytań. Karta, na której
+        // po zdjęciu kroku zostało już tylko pytanie redaktora (płatność), jest znowu jego.
         let z_polecen = tx
             .prepare("SELECT sprawa FROM pytania_kart WHERE wpis IN (SELECT klucz FROM zlecenia)")?
             .query_map([], |r| r.get(0))?
@@ -578,7 +579,7 @@ impl Archiwum {
         let sprawy: Vec<Sprawa> = sprawy(&tx, teraz - PAMIEC_SPRAW_S)?
             .into_iter()
             .map(|(s, _)| s)
-            .filter(|s| !z_polecen.contains(&s.id))
+            .filter(|s| !z_polecen.contains(&s.id) || tylko_pytania_redaktora(s))
             .collect();
         for id in sprawy.iter().flat_map(|s| &s.karta.zrodla) {
             if !pelne.contains_key(id)
@@ -1388,6 +1389,12 @@ struct Praca {
 #[cfg(test)]
 thread_local! {
     static OTWARCIA_ROZMOW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Karta ma otwarte pytanie i żadne z otwartych nie jest krokiem z polecenia.
+pub(super) fn tylko_pytania_redaktora(s: &Sprawa) -> bool {
+    let mut otwarte = s.karta.pytania.iter().filter(|p| p.odp.is_none()).peekable();
+    otwarte.peek().is_some() && otwarte.all(|p| !(p.od == s.od && p.krok_z_polecenia()))
 }
 
 fn do_odczytu(plik: &Path) -> rusqlite::Result<Connection> {

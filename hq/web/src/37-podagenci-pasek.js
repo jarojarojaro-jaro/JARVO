@@ -88,7 +88,7 @@ function PozycjaPodgladu({ x, watek, zywe, pierwsza }) {
 }
 
 // ------------------------------------------------------------------------------------------------- pomocnik i kolejka
-const KROK_LOGU = /^\[?(?:(\d{4})-(\d\d)-(\d\d)[T ]|(\d\d)\.(\d\d)(?:\.\d{2,4})?\s+)?(\d\d):(\d\d)(?::(\d\d))?(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?\]?\s+(\S.*)$/;
+const KROK_LOGU = /^\[?(?:(\d{4})-(\d\d)-(\d\d)[T ]|(\d\d)\.(\d\d)(?:\.\d{2,4})?\s+)?(\d\d):(\d\d)(?::(\d\d))?(?:[.,]\d+)?(Z|[+-]\d\d:?\d\d)?\]?\s+(\S.*)$/;
 const BLAD_POWLOKI = /^(?:\S*\/)?([\w.-]+): (?:line|linia|wiersz) (\d+): (.+)$/;
 const DOPISEK_POMOCNIKA = /^Każdy wynik pomocnika przejrzyj i sprawdź biegiem/;
 const KONIEC_POMOCNIKA = /^Pomocnik „.+” (?:skończył|stanął) .*?(?:kod (\d+)|\(kod (\d+)\))/;
@@ -105,9 +105,11 @@ function krokiLogu(tekst, od = 0, teraz = Date.now() / 1000) {
     if (g) {
       const dzis = new Date((ts || teraz) * 1000);
       const d = g[1] ? new Date(+g[1], g[2] - 1, +g[3]) : g[4] ? new Date(rok, g[5] - 1, +g[4]) : new Date(dzis.getFullYear(), dzis.getMonth(), dzis.getDate());
-      ts = d.setHours(+g[6], +g[7], +(g[8] || 0)) / 1000;
+      // pełna data ze strefą („…T05:30:05Z”) to chwila, a nie godzina na zegarze tego komputera
+      const zeStrefa = g[1] && g[9] ? Date.parse(`${g[1]}-${g[2]}-${g[3]}T${g[6]}:${g[7]}:${g[8] || "00"}${g[9].replace(/^([+-]\d\d)(\d\d)$/, "$1:$2")}`) : NaN;
+      ts = (Number.isNaN(zeStrefa) ? d.setHours(+g[6], +g[7], +(g[8] || 0)) : zeStrefa) / 1000;
       if (ts > teraz + 86400) ts = new Date(ts * 1000).setFullYear(rok - 1) / 1000;     // grudzień czytany w styczniu
-      krok({ ts, verb: g[9], blad: /\bkod [1-9]|\bexit(?: code)? [1-9]/.test(g[9]) });
+      krok({ ts, verb: g[10], blad: /\bkod [1-9]|\bexit(?: code)? [1-9]/.test(g[10]) });
     } else if (b) krok({ verb: T("pod.linia", { plik: b[1], n: b[2], tekst: b[3] }), blad: true });
     else if (k) krok({ verb: w.trim(), blad: +(k[1] || k[2]) > 0 });
     else if (DOPISEK_POMOCNIKA.test(w)) ogon = false;
@@ -159,7 +161,7 @@ function PodgladPomocnika({ d, p, watek, zywe }) {
 }
 
 // Kroki i wiadomości agenta albo koniec logu. Odczyt po otwarciu i po zmianie wiersza, najwyżej co 2 s; dziennik
-// jednostki bez pliku logu nie zmienia wiersza, więc czyta się go co 5 s (`tyk`).
+// jednostki bez pliku logu i log pomocnika nie zmieniają wiersza, więc czyta się je co 5 s (`tyk`).
 function PodgladPracy({ watek, p, tyk }) {
   const id = idPodagenta(p);
   const [d, setD] = useState(null);
@@ -212,7 +214,9 @@ function WierszPracy({ p, watek, teraz, otwarty, przelacz }) {
     if (l) l.scrollTop += Math.min(0, li.current.getBoundingClientRect().top - l.getBoundingClientRect().top);
   } : undefined), [otwarty]);
   if (!maPodglad(p)) return html`<li class=${klasa}><div class="j-po-w">${srodek}</div></li>`;
-  const tyk = p.rodzaj === "program" && p.stan === "pracuje" && !p.teraz ? Math.floor(teraz / DZIENNIK_CO_S) : 0;
+  // pomocnik i kolejka nie mają kroków w wierszu: ich log przybywa bez zmiany wiersza
+  const bezZmian = p.rodzaj === "program" ? !p.teraz : p.kroki == null;
+  const tyk = p.stan === "pracuje" && bezZmian ? Math.floor(teraz / DZIENNIK_CO_S) : 0;
   return html`<li ref=${li} class=${cx(klasa, otwarty && "is-otwarty")}>
     <button type="button" class="j-po-w" aria-expanded=${String(otwarty)} aria-controls=${idP} onClick=${() => przelacz(idPodagenta(p))}>${srodek}</button>
     ${otwarty && html`<div id=${idP}><${PodgladPracy} watek=${watek} p=${p} tyk=${tyk}/></div>`}</li>`;

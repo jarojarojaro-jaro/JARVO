@@ -2308,10 +2308,6 @@ impl Zbieracz {
                 }
                 let znak_w = znak.unwrap_or(0.0);
                 for p in lista_jsonow(katalog) {
-                    let nazwa = p
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
                     let stem = p
                         .file_stem()
                         .map(|n| n.to_string_lossy().into_owned())
@@ -2323,7 +2319,8 @@ impl Zbieracz {
                     let Some(mtime) = mtime_float(&meta) else {
                         continue;
                     };
-                    if mtime <= znak_w - ZAKLADKA_S || nazwa.starts_with("panel-") {
+                    // plik z panelu poznaje się po polu `zrodlo`: nazwę „panel-…” ma też wiadomość z `wrzuc_do_kernel`
+                    if mtime <= znak_w - ZAKLADKA_S {
                         continue;
                     }
                     let Some(d) = czytaj_json(&p) else {
@@ -2465,10 +2462,6 @@ impl Zbieracz {
                 };
                 if nowe.is_dir() {
                     for p in lista_jsonow(&nowe) {
-                        let nazwa = p
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default();
                         let stem = p
                             .file_stem()
                             .map(|n| n.to_string_lossy().into_owned())
@@ -2479,7 +2472,7 @@ impl Zbieracz {
                         if d.is_empty() {
                             continue;
                         }
-                        if d.get("zrodlo").and_then(Value::as_str) == Some("panel") || nazwa.starts_with("panel-") {
+                        if d.get("zrodlo").and_then(Value::as_str) == Some("panel") {
                             continue;
                         }
                         let Some(start) = czas_omp_z(d.get("czas")) else {
@@ -3279,6 +3272,30 @@ mod testy {
             .unwrap();
         let mut z = Zbieracz::nowy(kat.path().to_path_buf());
         assert_eq!(zlecil(&mut z), ["Strażnik CPU serwera", "JARO", "Operator"]);
+    }
+
+    /// Neon 318.1: `jarvo skrypt wrzuc_do_kernel` zapisuje plik o nazwie „panel-…”, a wiadomość nie szła z panelu.
+    #[test]
+    fn wiadomosc_z_wrzuc_do_kernel_jest_na_osi_a_z_panelu_nie_wchodzi_drugi_raz() {
+        let kat = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
+        let p = |s: &str| kat.path().join(s);
+        for k in ["jarvo/konfig", "op/skrzynka/zrobione", "op/sesje"] {
+            fs::create_dir_all(p(k)).unwrap();
+        }
+        let op = serde_json::json!({"op": {"nazwa": "Operator", "skrzynka": p("op/skrzynka"),
+            "panel": {"zaplecze": "omp", "sesje": p("op/sesje"), "sesja": "01a13b13-14db"}}});
+        fs::write(p("jarvo/konfig/sesje.json"), op.to_string()).unwrap();
+        for (plik, zrodlo, tekst) in [
+            ("panel-p_1-r1.json", "reczne", "Od Jarva: sprawdź pomiar"),
+            ("panel-p_2.json", "panel", "wiadomość z panelu"),
+        ] {
+            let d =
+                serde_json::json!({"tekst": tekst, "czas": "2026-12-27 01:00:00", "zrodlo": zrodlo, "odpowiedz": "ok"});
+            fs::write(p("op/skrzynka/zrobione").join(plik), d.to_string()).unwrap();
+        }
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        let tytuly: Vec<String> = os(&mut z, 2_000_000_000.0).into_iter().map(|w| w.0).collect();
+        assert_eq!(tytuly, ["Od Jarva: sprawdź pomiar"]);
     }
 
     #[test]

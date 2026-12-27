@@ -143,6 +143,11 @@ fn wrzuc(w: &Wpis, argumenty: &[&str], wyjscie: &mut String) -> Result<(), Strin
     let skrzynka = (w.skrzynka.as_deref())
         .filter(|_| w.blad.is_empty())
         .ok_or_else(|| format!("sesja „{}” nie ma czynnej skrzynki: {}", w.klucz, w.blad))?;
+    // dwa wywołania naraz z tym samym id: drugie czeka i widzi plik pierwszego
+    let zamek = jarvo_fundament::przenosne::Zamek::new(&skrzynka.join("wrzuc.lock"), true);
+    let _blokada = zamek
+        .zajmij(&mut || Ok(()))
+        .map_err(|e| format!("nie blokuję {}: {e}", skrzynka.display()))?;
     let mut znane = znane_pliki(skrzynka).map_err(|e| format!("nie czytam {}: {e}", skrzynka.display()))?;
     // skrzynka bierze pliki po nazwie; czas na początku klucza jak w panelu daje kolejność argumentów
     let teraz_ms = (teraz_epoch() * 1000.0) as i64;

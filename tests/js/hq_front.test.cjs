@@ -2899,6 +2899,9 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     eq(P.krokiLogu(LOG_KOLEJKI, ts("2026-12-27T01:57:25"), teraz).map((x) => x.verb.slice(0, 18)), ["neon opus R01 koni", "kolejka-neon.sh, l", "neon opus R02 star"]);
     eq(P.krokiLogu("Compiling jarvo v0.1.0\nFinished", 0, teraz), []);                         // budowa nie ma kroków
     assert.strictEqual(P.krokiLogu("27.12 02:00 x koniec, kod 7", 0, teraz)[0].blad, true);
+    // Neon 318.3: czas ISO ze strefą to chwila; w Polsce „05:30:05Z” czytane jak zegar lokalny wypadało przed startem
+    const utc = P.krokiLogu("2026-12-27T01:05:05Z krok pierwszy\n2026-12-27T03:06:00+0100 krok drugi", ts("2026-12-27T02:05:00"), teraz);
+    eq(utc.map((x) => [x.verb, x.ts]), [["krok pierwszy", ts("2026-12-27T02:05:05")], ["krok drugi", ts("2026-12-27T03:06:00")]]);
     assert.strictEqual(Czas.godzina(P.krokiLogu("2026-12-27T02:03:04 krok", 0, teraz)[0].ts), "02:03");
     P.T.wymus = "en";
     assert.ok(P.krokiLogu(LOG_KOLEJKI, 0, teraz)[0].verb.startsWith("kolejka-neon.sh, line 9: "));

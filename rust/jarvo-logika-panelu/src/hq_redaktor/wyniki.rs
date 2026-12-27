@@ -192,6 +192,20 @@ fn czas_polski(t: NaiveDateTime) -> f64 {
 /// Termin z datą i godziną, przy którym stoi strefa albo czas już przeliczony na czas właściciela. Agent myli się przy
 /// przeliczaniu o godzinę (27.12 23:59 SGT to 16:59 CET, a nie 17:59), więc z dwóch różnych zostaje wcześniejszy.
 fn dokladny(linia: &str, ts: f64) -> Option<f64> {
+    // „Sprawdziłem 26.12 08:15 UTC = 09:15 CET; rejestracja do 29.12 23:59 EST”: każda część zdania ma swój czas
+    let czesci = linia.split(';').filter_map(|c| dokladny_w_czesci(c, ts));
+    czesci.min_by(|a, b| blizsza_przyszla(*a, *b, ts))
+}
+
+/// Najbliższa przyszła chwila, a gdy obie minęły, późniejsza z nich.
+fn blizsza_przyszla(a: f64, b: f64, ts: f64) -> std::cmp::Ordering {
+    match (a > ts, b > ts) {
+        (true, true) => a.total_cmp(&b),
+        _ => b.total_cmp(&a),
+    }
+}
+
+fn dokladny_w_czesci(linia: &str, ts: f64) -> Option<f64> {
     let dzis = lokalnie(ts).date_naive();
     let z_godzina = |t: &str| {
         daty(t, dzis)
@@ -221,11 +235,7 @@ fn dokladny(linia: &str, ts: f64) -> Option<f64> {
             };
         Some((chwila.and_utc().timestamp() - godzin * 3600) as f64)
     });
-    // Najbliższa przyszła chwila, a gdy wszystkie minęły, ostatnia z nich.
-    let w_strefie = strefy.min_by(|a, b| match (*a > ts, *b > ts) {
-        (true, true) => a.total_cmp(b),
-        _ => b.total_cmp(a),
-    });
+    let w_strefie = strefy.min_by(|a, b| blizsza_przyszla(*a, *b, ts));
     let przeliczony = po_polsku.and_then(|c| {
         if let Some(chwila) = z_godzina(&c[1]) {
             return Some(czas_polski(chwila));
@@ -238,7 +248,8 @@ fn dokladny(linia: &str, ts: f64) -> Option<f64> {
             .map(|k| czas_polski((tam.date() + TimeDelta::days(k)).and_time(godzina)))
             .min_by(|a, b| (a - cel).abs().total_cmp(&(b - cel).abs()))
     });
-    w_strefie.into_iter().chain(przeliczony).min_by(f64::total_cmp)
+    let obie = w_strefie.into_iter().chain(przeliczony);
+    obie.min_by(|a, b| blizsza_przyszla(*a, *b, ts))
 }
 
 /// Termin z linii odpowiedzi; ze strefą albo przeliczony przez agenta jest pewniejszy niż sama data.
@@ -862,6 +873,11 @@ mod testy {
             (
                 "Submit by Dec 27, 11:59 PM SGT; results Dec 29, 11:59 PM EST.",
                 1_798_387_140.0,
+            ),
+            // Neon 318.8: przeliczona godzina sprawdzenia nie ucina terminu z dalszej części zdania
+            (
+                "Sprawdziłem 26.12 08:15 UTC = 09:15 CET; rejestracja do 29.12 23:59 EST.",
+                1_798_606_740.0,
             ),
         ] {
             let wynik = format!("Turnstile: {opis}");
