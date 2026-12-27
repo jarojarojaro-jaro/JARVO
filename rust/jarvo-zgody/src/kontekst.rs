@@ -219,6 +219,12 @@ pub(crate) fn hermes_zapyta(narzedzie: &str, tresc: &str) -> Option<(String, Str
     }
 }
 
+/// Opis wzorca, o który Hermes już nie zapyta, bo zgodę na resztę sesji dała mu wtyczka (`hermes_przepusc`).
+pub(crate) fn zgoda_wtyczki(narzedzie: &str, tresc: &str) -> Option<String> {
+    let w = wywolaj("hermes_zapyta", json!([format!("zgoda:{narzedzie}"), tresc]));
+    w.get(2).map(jako_tekst)
+}
+
 pub(crate) fn smart_werdykt(tresc: &str, opis: &str, klucz: &str, sesja: &str) -> String {
     let w = wywolaj("smart_werdykt", json!([tresc, opis, klucz, sesja]));
     match w {

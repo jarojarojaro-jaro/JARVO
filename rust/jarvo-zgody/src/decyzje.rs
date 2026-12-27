@@ -519,6 +519,12 @@ pub(crate) fn terminal(args: &Value, m: &Miejsca, task_id: &str) -> Option<Value
     if crate::kontekst::hermes_niebezpieczne(polecenie) {
         return None;
     }
+    // zgoda wydana przez wtyczkę w trybie auto wyłącza pytanie Hermesa, więc pytamy za niego
+    let przejete = if m.yolo {
+        None
+    } else {
+        crate::kontekst::zgoda_wtyczki("terminal", polecenie)
+    };
     let zawsze: Vec<&Werdykt> = werdykty.iter().filter(|w| w.rodzaj == "pytaj" && w.zawsze).collect();
     let zwykle: Vec<&Werdykt> = werdykty
         .iter()
@@ -529,7 +535,7 @@ pub(crate) fn terminal(args: &Value, m: &Miejsca, task_id: &str) -> Option<Value
     } else {
         !zawsze.is_empty() || !zwykle.is_empty() || !a.inne.is_empty() || a.nieznane
     };
-    if !potrzebne {
+    if !potrzebne && przejete.is_none() {
         return None;
     }
     if zawsze.is_empty() && crate::kontekst::hermes_dozwolone_na_stale(polecenie) {
@@ -552,6 +558,9 @@ pub(crate) fn terminal(args: &Value, m: &Miejsca, task_id: &str) -> Option<Value
         powody.push(format!("spoza listy tylko do odczytu: {}", unikalne.join(", ")));
     } else if a.nieznane {
         powody.push("polecenie złożone, nie da się go sprawdzić".to_owned());
+    }
+    if let Some(opis) = przejete {
+        powody.push(format!("Hermes uznaje je za niebezpieczne: {opis}"));
     }
     if powody.is_empty() {
         powody.push("zapis".to_owned());
@@ -1092,7 +1101,11 @@ pub(crate) fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Va
                 bez_czekania(tool_name, &tekst_nagrywania, &m)
             };
         }
-        if crate::kontekst::hermes_pyta_o_kod() && !yolo {
+        // po zgodzie wydanej przez wtyczkę w trybie auto Hermes nie zapyta już w tej sesji o żaden kod
+        if !yolo
+            && crate::kontekst::hermes_pyta_o_kod()
+            && crate::kontekst::zgoda_wtyczki(tool_name, &tekst_nagrywania).is_none()
+        {
             return None;
         }
         let linie_kodu = tekst_nagrywania.matches('\n').count() + 1;
