@@ -36,7 +36,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   const [blad, setBlad] = useState(null);
   const koordynator = (watek && watek.koordynator) || "jarvo";
   const scroller = useRef(null), tresc = useRef(null), gora = useRef(null);
-  const naDole = useRef(true), wysokoscPrzed = useRef(null), stanOsi = useRef(null);
+  const naDole = useRef(true), doczytuje = useRef(null), stanOsi = useRef(null);
   const [pokazDol, setPokazDol] = useState(false);
   const [ogloszenie, oglos] = useOgloszenia();
 
@@ -132,6 +132,28 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     stany.current = nowe;
   }, [przebiegi]);
 
+  // Od doczytania starszych wiadomości do powrotu na dół: dymki na ekranie i ich miejsca. Pierwszy z nich trzyma swoje
+  // miejsce, gdy strona dochodzi u góry i gdy obrazy nad nim dostają wysokość. Właściciel może przewijać w trakcie
+  // pobierania, więc miejsca liczą się od nowa przy każdym przewinięciu.
+  const widoczne = useRef(null);
+  const zapamietajWidoczne = () => {
+    const ekran = scroller.current.getBoundingClientRect(), lista = [];
+    for (const w of tresc.current.children) {
+      if (w === gora.current || w.classList.contains("j-wczesniej")) continue;
+      const r = w.getBoundingClientRect();
+      if (r.top >= ekran.bottom) break;
+      if (r.bottom > ekran.top) lista.push({ w, top: r.top - ekran.top });
+    }
+    widoczne.current = lista;
+  };
+  const trzymajWidoczne = () => {
+    const el = scroller.current, k = el && widoczne.current?.find((x) => x.w.isConnected);
+    const d = k ? k.w.getBoundingClientRect().top - el.getBoundingClientRect().top - k.top : 0;
+    if (Math.abs(d) < 0.5) return;
+    el.scrollTop += d;
+    pam.current.t = el.scrollTop;
+  };
+
   // przewijanie: przyklejone do dołu, dopóki właściciel sam nie przewinie w górę; wysłana wiadomość też go wtedy nie rusza
   const naDol = (gladko) => {
     const el = scroller.current;
@@ -142,6 +164,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       el.scrollTo({ top, behavior: blisko ? Ruch.zachowanie() : "auto" });
     }
     naDole.current = true;
+    widoczne.current = null;
     setPokazDol(false);
   };
   // dół trzyma przewinięcie właściciela w górę; ruch w dół (gładkie przewinięcie na dół w toku, kotwica przeglądarki)
@@ -155,13 +178,18 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (d || t < pam.current.t) naDole.current = d;
     pam.current.t = t;
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
+    if (naDole.current && doczytuje.current == null) widoczne.current = null;
+    else if (widoczne.current) zapamietajWidoczne();
   };
   // nowa treść (tresc) i zmiana wysokości samej osi (scroller: klawiatura telefonu zmienia --j-vh, a .jarvo-app jest
   // fixed, więc przeglądarka nie trzyma pozycji sama): przewinięcie z powrotem na dół, jeśli właściciel tam był
   useEffect(() => {
     const el = tresc.current;
     if (!el || !window.ResizeObserver) return undefined;
-    const ro = new ResizeObserver(() => { if (naDole.current && wysokoscPrzed.current == null) naDol(false); });
+    const ro = new ResizeObserver(() => {
+      if (naDole.current && doczytuje.current == null) naDol(false);
+      else trzymajWidoczne();
+    });
     ro.observe(el);
     if (scroller.current) ro.observe(scroller.current);
     // treść nad osią (panel aplikacji) rośnie po wczytaniu danych: dół zostaje na dole, bez skoku pod palcem
@@ -179,7 +207,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   if (okna && os && pozycje.length) {
     od = kotwica.current ? pozycje.findIndex((x) => x.id === kotwica.current) : -1;
     if (od < 0) od = Os.poczatekOkna(pozycje, pozycje.length, granica);
-    else if (od && !os.laduje && wysokoscPrzed.current?.id === kotwica.current) {
+    else if (od && !os.laduje && doczytuje.current?.id === kotwica.current) {
       od = Os.poczatekOkna(pozycje, od);
     }
     // Podczas doczytywania znamy już koniec osi, ale jeszcze nie granicę nieprzeczytanych.
@@ -194,7 +222,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     ustawiona.current = false;
     naDole.current = true;
     pam.current.t = 0;
-    nieprzeczytane0.current = kotwica.current = wysokoscPrzed.current = skok.current = null;
+    nieprzeczytane0.current = kotwica.current = doczytuje.current = skok.current = widoczne.current = null;
     nowe.current = undefined;
   }, []);
   React.useLayoutEffect(() => {
@@ -218,8 +246,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   }, [granica, pierwsza]);
   const wczesniej = () => {
     const el = scroller.current, o = stanOsi.current;
-    if (!el || !o || (!od && !o.przed) || o.laduje || wysokoscPrzed.current != null) return;
-    wysokoscPrzed.current = { id: pierwsza, dol: el.scrollHeight - el.scrollTop };
+    if (!el || !o || (!od && !o.przed) || o.laduje || doczytuje.current != null) return;
+    doczytuje.current = { id: pierwsza };
+    zapamietajWidoczne();
     if (od) odswiezOkno((n) => n + 1);
     else akcje.wczesniejsze(id);
   };
@@ -228,7 +257,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     // grupy nad oknem; grupa już na ekranie nie powinna stać się jego początkiem.
     const i = pozycje.findIndex((x) => x.id === klucz);
     if (i < 0) return;
-    wysokoscPrzed.current = null;
+    doczytuje.current = widoczne.current = null;
     if (i >= od) { przejdz(); return; }
     kotwica.current = klucz;
     skok.current = przejdz;
@@ -236,11 +265,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   };
   React.useLayoutEffect(() => {
     if (skok.current) { const f = skok.current; skok.current = null; f(); }
-    const el = scroller.current;
-    if (el && wysokoscPrzed.current != null && os && !os.laduje) {
-      el.scrollTop = el.scrollHeight - wysokoscPrzed.current.dol;
-      wysokoscPrzed.current = null;
-    }
+    trzymajWidoczne();
+    if (os && !os.laduje) doczytuje.current = null;
   }, [pierwsza, os && os.laduje]);
   useEffect(() => {
     const el = gora.current;

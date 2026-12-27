@@ -70,7 +70,8 @@ const Os = (() => {
     const wgId = new Map(stare.map((p, i) => [p.id, i]));
     const pozycje = stare.slice(), nowe = [];
     for (const p of odp.pozycje || []) {
-      if (wgId.has(p.id)) pozycje[wgId.get(p.id)] = p;
+      const i = wgId.get(p.id);
+      if (i != null) { if (!cofaKomende(pozycje[i], p.wpis)) pozycje[i] = p; }
       else { wgId.set(p.id, -1); nowe.push(p); }
     }
     if (kierunek !== "po") return strona(os, odp, kierunek, kierunek === "przed" ? nowe.concat(pozycje) : pozycje.concat(nowe));
@@ -92,13 +93,20 @@ const Os = (() => {
   // strona „po” pełna i z nowym kursorem: serwer ma następne pozycje (ten sam kursor = znów ta sama trwająca tura)
   const STRONA = 80;
   const jestDalej = (odp, po) => !!po && !odp.pelny && (odp.pozycje || []).length >= STRONA && odp.po !== po;
+  // Odczyt „po” kursorze. Wynik komendy zmienia jej wpis zamiast dodać nowy, więc serwer dostaje też numery komend,
+  // które ta karta zna jako trwające, i oddaje ich bieżący stan (27.12: kompresja kręciła się bez końca po powrocie).
+  const dalszyCiag = (os) => {
+    const trwa = os.pozycje.filter((p) => p.wpis?.dane?.trwa).map((p) => p.wpis.seq).join(",");
+    return trwa ? { po: os.po, trwa } : { po: os.po };
+  };
+  // spóźniona odpowiedź z początkiem komendy, gdy jej wynik już przyszedł strumieniem
+  const cofaKomende = (byla, wpis) => !!wpis?.dane?.trwa && byla?.wpis?.dane?.typ === "komenda" && !byla.wpis.dane.trwa;
   const zWpisu = (wpis) => ({ id: wpis.id, rodzaj: wpis.rodzaj === "system" ? "system" : "wlasciciel", ts: wpis.utworzony_at,
     tekst: wpis.tekst, tryb: wpis.tryb, wpis });
   function osWpis(os, wpis) {
     if (!os) return os;
     const i = os.pozycje.findIndex((p) => p.id === wpis.id), p = zWpisu(wpis);
-    // Odpowiedź POST z początkiem komendy może dotrzeć po jej wyniku ze strumienia.
-    if (i >= 0 && wpis.dane?.trwa && os.pozycje[i].wpis?.dane?.typ === "komenda" && !os.pozycje[i].wpis.dane.trwa) return os;
+    if (cofaKomende(os.pozycje[i], wpis)) return os;
     const pozycje = os.pozycje.slice();
     if (i >= 0) pozycje[i] = { ...pozycje[i], ...p };
     else pozycje.push(p);
@@ -944,7 +952,7 @@ const Os = (() => {
       : T("msg.czeka_narzedzie", { nazwa: (isPL() ? k.verb : k.verb_en) || k.narzedzie });
   }
 
-  return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, osWpis,
+  return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, dalszyCiag, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, poczatekOkna, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, trwaMysl, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,

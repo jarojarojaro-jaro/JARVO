@@ -503,10 +503,11 @@ function SekcjaSystem() {
 // (procent zużycia, odnowienie), bez liczb jednym zdaniem; „Odśwież” pyta dostawcę (`?swieze=2`). Pasek pod rozmową zostaje
 // przy `dostawcy` tej samej odpowiedzi.
 const poziomUzycia = (p) => (p >= 95 ? "is-blad" : p >= 80 ? "is-duzo" : "");
-// wiersze sekcji z odpowiedzi; serwer sprzed `konta` daje same `dostawcy`
+// wiersze sekcji z odpowiedzi; serwer sprzed `konta` daje same `dostawcy`. Gdy odczyt u dostawcy padł, wiersz ma błąd,
+// a obok ostatnie liczby z godziną ich odczytu (`stan_z`)
 function wierszeUzycia(d) {
   return ((d && (d.konta || d.dostawcy)) || []).map((k) => ({
-    nazwa: k.nazwa || k.id, szczegol: [k.plan, k.konto, Czas.resetUzyty(k.reset_uzyty)].filter(Boolean).join(" · "),
+    nazwa: k.nazwa || k.id, szczegol: [k.plan, k.konto, Czas.resetUzyty(k.reset_uzyty), k.stan_z && T("uz.sprawdzone", { godzina: Czas.godzina(k.stan_z) })].filter(Boolean).join(" · "),
     bez: k.blad ? T("uz.nie_dziala", { powod: k.blad }) : k.blad_odczytu ? T("uz.blad_odczytu", { powod: k.blad_odczytu })
       : (k.okna || []).length ? "" : T(k.model ? "uz.zalogowany" : "uz.bez_liczb", { model: k.model }),
     blad: !!(k.blad || k.blad_odczytu),
@@ -531,7 +532,7 @@ function SekcjaUzycie() {
     ${d && !wiersze.length ? html`<p class="j-sz-uwaga">${T(d.blad ? "uz.blad" : "uz.brak")}</p>`
       : html`<ul class="j-karta j-uz">${wiersze.map((k, i) => html`<li key=${i} class="j-uz-k">
         <span class="j-uz-n"><b>${k.nazwa}</b>${k.szczegol && html`<small>${k.szczegol}</small>`}</span>
-        ${k.bez ? html`<p class=${cx("j-uz-bez", k.blad && "is-blad")} role=${k.blad ? "alert" : null}>${k.bez}</p>` : k.okna.map((o) => html`<div key=${o.id} class=${cx("j-uz-o", o.poziom)}>
+        ${k.bez && html`<p class=${cx("j-uz-bez", k.blad && "is-blad")} role=${k.blad ? "alert" : null}>${k.bez}</p>`}${k.okna.map((o) => html`<div key=${o.id} class=${cx("j-uz-o", o.poziom)}>
           <span>${o.etykieta}</span><b>${o.p}%</b>
           <span class="j-uz-pasek" role="meter" aria-label=${`${k.nazwa}: ${o.etykieta}`} aria-valuemin="0" aria-valuemax="100"
             aria-valuenow=${o.p}><i style=${{ width: `${Math.min(100, o.p)}%` }}></i></span>${o.reset && html`<small>${o.reset}</small>`}</div>`)}

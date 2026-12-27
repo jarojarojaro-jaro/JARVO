@@ -174,7 +174,8 @@ fn procent_used_limit(used: Option<&Value>, limit: Option<&Value>) -> Option<f64
 
 /// Konto, którego odpytanie u dostawcy właśnie padło (po `omp usage invalidate` raport bywa bez niego albo bez jego
 /// okien), zostaje z ostatnim znanym stanem zamiast zniknąć z paska limitu. Okno, którego odnowienie już minęło, nie
-/// wraca: jego stara liczba byłaby nieprawdą.
+/// wraca: jego stara liczba byłaby nieprawdą. Taki wiersz niesie godzinę swojego odczytu (`stan_z`) i świeży błąd
+/// dostawcy, żeby stara liczba nie udawała nowej.
 fn z_ostatnio_znanymi(znane: &mut Vec<(Value, f64)>, mut konta: Vec<Value>, teraz: f64) -> Vec<Value> {
     let klucz = |k: &Value| {
         let pole = |n: &str| k.get(n).and_then(Value::as_str).unwrap_or("").to_owned();
@@ -186,7 +187,7 @@ fn z_ostatnio_znanymi(znane: &mut Vec<(Value, f64)>, mut konta: Vec<Value>, tera
         .filter(|k| ma_okna(k))
         .map(|k| (k.clone(), teraz))
         .collect();
-    for (stary, _) in znane.iter() {
+    for (stary, kiedy) in znane.iter() {
         let mut stary = stary.clone();
         if let Some(okna) = stary.get_mut("okna").and_then(Value::as_array_mut) {
             okna.retain(|o| o.get("reset").and_then(Value::as_f64).is_none_or(|r| r > teraz));
@@ -194,8 +195,16 @@ fn z_ostatnio_znanymi(znane: &mut Vec<(Value, f64)>, mut konta: Vec<Value>, tera
         if !ma_okna(&stary) {
             continue;
         }
+        stary["stan_z"] = json!(kiedy);
         match konta.iter_mut().find(|n| klucz(n) == klucz(&stary)) {
-            Some(n) => *n = stary,
+            Some(n) => {
+                for pole in ["blad", "blad_odczytu"] {
+                    if let Some(b) = n.get(pole) {
+                        stary[pole] = b.clone();
+                    }
+                }
+                *n = stary;
+            }
             None => konta.push(stary),
         }
     }
@@ -1655,6 +1664,9 @@ impl Limity {
                             }
                         }
                     }
+                    if [&flota[i], d].iter().any(|k| k.get("stan_z").is_none()) {
+                        nowe.remove("stan_z"); // te same liczby potwierdził świeży odczyt drugiej drogi
+                    }
                     konta[i] = Value::Object(nowe);
                     continue;
                 }
@@ -1870,7 +1882,9 @@ mod testy {
                     (vec![], vec![konto("a")])
                 });
                 let stare = l.czekaj().await;
-                if !w_trakcie {
+                if w_trakcie {
+                    assert_eq!(stare, json!({}));
+                } else {
                     assert_eq!(stare["paski"]["omp"], json!([konto("a")]));
                     l.po_zapisie();
                 }
@@ -1956,6 +1970,23 @@ mod testy {
         assert_eq!(potem.iter().filter(|k| k["id"] == "anthropic").count(), 1);
         let pozniej = z_ostatnio_znanymi(&mut znane, Vec::new(), 1100.0 + ZNANE_S + 1.0);
         assert!(pozniej.is_empty());
+    }
+
+    #[test]
+    fn blad_dostawcy_zostaje_przy_ostatnich_liczbach_z_godzina_ich_odczytu() {
+        let mut znane = Vec::new();
+        let udane =
+            json!({"id": "commandcode", "plan": "GOAT", "okna": [{"id": "5h", "procent": 20.0, "reset": 9000.0}]});
+        let swieze = z_ostatnio_znanymi(&mut znane, vec![udane.clone()], 1000.0);
+        assert_eq!(swieze, std::slice::from_ref(&udane));
+        for (teraz, blad) in [(1180.0, "HTTP 401"), (1300.0, "HTTP 503")] {
+            let awaria = json!({"id": "commandcode", "plan": null, "okna": [], "blad_odczytu": blad});
+            let k = z_ostatnio_znanymi(&mut znane, vec![awaria], teraz);
+            assert_eq!(k.len(), 1);
+            assert_eq!(k[0]["okna"], udane["okna"]);
+            assert_eq!((&k[0]["blad_odczytu"], &k[0]["stan_z"]), (&json!(blad), &json!(1000.0)));
+        }
+        assert_eq!(z_ostatnio_znanymi(&mut znane, vec![udane.clone()], 1400.0), [udane]);
     }
 
     #[cfg(unix)]

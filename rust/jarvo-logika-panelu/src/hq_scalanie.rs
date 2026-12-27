@@ -1039,11 +1039,13 @@ pub fn czytaj_ref(ref_: &str) -> Result<(String, Vec<String>), Blad> {
     Err(Blad::komunikat(Rodzaj::ZlaWartosc, "zły adres kroku"))
 }
 
-/// Kursor osi: pokolenie kompresji i indeksy źródeł.
+/// Kursor osi: pokolenie kompresji i numery źródeł. `seq`: numery źródła `w` pochodzą z `seq` wpisu; starsze kursory
+/// (do 27.12) liczyły miejsce w oknie ostatnich wpisów.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Kursor {
     pub g: i64,
     pub z: Vec<(String, [i64; 2])>,
+    pub seq: bool,
 }
 
 /// `koduj_kursor(g, z)`: nieprzezroczysty kursor base64.
@@ -1057,7 +1059,7 @@ pub(crate) fn koduj_kursor(g: i64, z: &[(String, [i64; 2])]) -> String {
         surowe.push_str(&dumps(&Value::String(klucz.clone()), true, false, None));
         let _ = write!(&mut surowe, ":[{},{}]", wartosc[0], wartosc[1]);
     }
-    surowe.push_str("}}");
+    surowe.push_str("},\"seq\":1}");
     URL_SAFE_NO_PAD.encode(surowe.as_bytes())
 }
 
@@ -1112,7 +1114,8 @@ pub(crate) fn dekoduj_kursor(tekst: Option<&str>) -> Result<Option<Kursor>, Blad
         Some(v) if prawdziwa(v) => liczba_kursora(v).ok_or_else(zly)?,
         _ => 0,
     };
-    Ok(Some(Kursor { g, z }))
+    let seq = mapa.get("seq").is_some_and(prawdziwa);
+    Ok(Some(Kursor { g, z, seq }))
 }
 
 fn epoch_mikro(sekundy: i128, nanosekundy: u32) -> f64 {
@@ -3024,11 +3027,13 @@ pub(crate) fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &
         return Err(Blad::komunikat(Rodzaj::BrakKlucza, "stan").into());
     }
     let wpisy_id = WpisyId::nowy(wpisy_lista)?;
-    let mut out_zrodla = vec![("w".to_owned(), pozycje_wpisow(c, &wpisy_osi)?)];
+    let pozycje_w = pozycje_wpisow(c, &wpisy_osi)?;
+    let koniec_w = pozycje_w.last().map(Zwarta::numer).transpose()?.map_or(0, |nr| nr + 1);
+    let mut out_zrodla = vec![("w".to_owned(), pozycje_w)];
     let mut out_info: Vec<(String, Value)> = vec![(
         "w".to_owned(),
         wartosc_z_par(vec![
-            ("koniec", Value::from(wpisy_lista.len() as i64)),
+            ("koniec", Value::from(koniec_w)),
             ("od_ponownie", Value::Null),
             ("skompaktowane", Value::from(0i64)),
         ]),
@@ -3333,13 +3338,16 @@ fn nowe_ustaw(nowe: &mut Vec<(String, [i64; 2])>, klucz: &str, wartosc: [i64; 2]
     }
 }
 
-/// `os_watku(db, czytnik, wid, ...)`: strona osi czasu.
+/// `os_watku(db, czytnik, wid, ...)`: strona osi czasu. `trwa`: `seq` wpisów, które klient zna jako trwające komendy.
+/// Ich wynik zmienia stary wpis zamiast dodać nowy, więc strona `po` oddaje je zawsze w bieżącym stanie.
+#[allow(clippy::too_many_arguments)]
 pub fn os_watku<C: Kontekst>(
     c: &mut C,
     pamieci: &Pamieci<C::Klucz>,
     wid: &str,
     przed: Option<&str>,
     po: Option<&str>,
+    trwa: &[i64],
     limit: i64,
     plik: PlikArg,
 ) -> Result<Value, C::Blad> {
@@ -3347,7 +3355,14 @@ pub fn os_watku<C: Kontekst>(
     let k = dekoduj_kursor(przed.or(po))?;
     let dane = zrodla(c, pamieci, wid)?;
     let scalone = scal_listy(&dane.zrodla)?;
-    let pelny = k.as_ref().is_some_and(|k| k.g != dane.g);
+    // Kursor sprzed numerów `seq` zgadza się z nimi, dopóki okno zaczyna się od pierwszego wpisu rozmowy.
+    let okno_przesuniete = match dane.zrodla.iter().find(|(s, _)| s == "w").and_then(|(_, p)| p.first()) {
+        Some(p) => p.numer()? > 0,
+        None => false,
+    };
+    let pelny = k
+        .as_ref()
+        .is_some_and(|k| k.g != dane.g || (okno_przesuniete && !k.seq));
     let strona: Vec<(&str, &Zwarta)>;
     let mut nowe: Vec<(String, [i64; 2])>;
     if let Some(k) = &k
@@ -3373,13 +3388,18 @@ pub fn os_watku<C: Kontekst>(
         && po.is_some()
     {
         let mut wybrane: Vec<(&str, &Zwarta)> = Vec::new();
+        let mut nowych = 0;
         for &(s, p) in &scalone {
             let prog = k.z.iter().find(|(ks, _)| ks == s).map(|(_, v)| v[1]).unwrap_or(0);
-            if p.numer()? >= prog {
+            let nr = p.numer()?;
+            if nr >= prog {
                 wybrane.push((s, p));
-                if wybrane.len() >= limit {
+                nowych += 1;
+                if nowych >= limit {
                     break;
                 }
+            } else if s == "w" && trwa.contains(&(nr + 1)) {
+                wybrane.push((s, p));
             }
         }
         strona = wybrane;
@@ -3882,10 +3902,15 @@ fn pozycje_wpisow<C: Kontekst>(c: &mut C, osi: &WpisyOsi) -> Result<Arc<Vec<Zwar
     Ok(pozycje)
 }
 
-/// `_wpisy(wpisy)`: pozycje wpisów wątku.
+/// `_wpisy(wpisy)`: pozycje wpisów wątku. Numer to `seq` wpisu od zera, a nie miejsce na liście: lista to okno
+/// ostatnich wpisów, więc w długiej rozmowie miejsce nowego wpisu stoi w miejscu i kursor by go pominął.
 pub(crate) fn wpisy<C: Kontekst>(c: &mut C, wpisy: &[Value]) -> Result<Vec<Pozycja>, C::Blad> {
     let mut out = Vec::with_capacity(wpisy.len());
-    for (i, w) in wpisy.iter().enumerate() {
+    for w in wpisy {
+        let nr = pole(w, "seq")
+            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "seq"))
+            .and_then(jako_i64)?
+            - 1;
         let d = pole(w, "dane").filter(|v| prawdziwa(v)).cloned().unwrap_or_else(pusty);
         let id = pole(w, "id")
             .cloned()
@@ -3920,7 +3945,7 @@ pub(crate) fn wpisy<C: Kontekst>(c: &mut C, wpisy: &[Value]) -> Result<Vec<Pozyc
                 ("rutyna".to_owned(), wartosc_z_par(vec![("nazwa", nazwa)])),
                 ("pliki".to_owned(), pliki_val),
                 ("wpis".to_owned(), w.clone()),
-                ("_i".to_owned(), Value::from(i as i64)),
+                ("_i".to_owned(), Value::from(nr)),
             ];
             out.push(Pozycja::z_polami(pola, pliki_krotka));
             continue;
@@ -3939,7 +3964,7 @@ pub(crate) fn wpisy<C: Kontekst>(c: &mut C, wpisy: &[Value]) -> Result<Vec<Pozyc
             ("tryb".to_owned(), tryb),
             ("pliki".to_owned(), Value::Array(zalaczniki)),
             ("wpis".to_owned(), w.clone()),
-            ("_i".to_owned(), Value::from(i as i64)),
+            ("_i".to_owned(), Value::from(nr)),
         ];
         out.push(Pozycja::z_polami(pola, true));
     }
@@ -3974,6 +3999,7 @@ mod testy {
         utajnij_wolania: usize,
         plik_fn: Option<FPlik>,
         poufny: bool,
+        wpisy: Vec<Value>,
         przerwania: usize,
         przerwanie_od: usize,
     }
@@ -4007,6 +4033,11 @@ mod testy {
                 Some(f) => Ok(f(tekst)),
                 None => Ok(tekst.to_owned()),
             }
+        }
+
+        fn wpisy_db(&mut self, _wid: &str, limit: usize) -> Result<Arc<WpisyOsi>, Self::Blad> {
+            let od = self.wpisy.len().saturating_sub(limit);
+            Ok(Arc::new(WpisyOsi::nowe(self.wpisy[od..].to_vec())))
         }
 
         fn utajnij_klucz(&self) -> Option<Self::Klucz> {
@@ -4063,10 +4094,15 @@ mod testy {
     fn test_kursor_roundtrip_i_bledy() {
         let z = vec![("w".to_owned(), [0, 4]), ("web:rozmowa".to_owned(), [2, 9])];
         let k = koduj_kursor(3, &z);
-        assert_eq!(k, "eyJnIjozLCJ6Ijp7InciOlswLDRdLCJ3ZWI6cm96bW93YSI6WzIsOV19fQ");
         let dek = dekoduj_kursor(Some(&k)).unwrap().unwrap();
         assert_eq!(dek.g, 3);
         assert_eq!(dek.z, z);
+        assert!(dek.seq);
+        // kursor wydany przed 27.12
+        let stary = dekoduj_kursor(Some("eyJnIjozLCJ6Ijp7InciOlswLDRdLCJ3ZWI6cm96bW93YSI6WzIsOV19fQ"))
+            .unwrap()
+            .unwrap();
+        assert_eq!((stary.g, stary.z, stary.seq), (3, z, false));
         assert_eq!(dekoduj_kursor(None).unwrap(), None);
         assert_eq!(dekoduj_kursor(Some("")).unwrap(), None);
         let pusty = dekoduj_kursor(Some("e30")).unwrap().unwrap();
@@ -4081,8 +4117,74 @@ mod testy {
             .unwrap();
         assert_eq!(
             String::from_utf8(surowe).unwrap(),
-            "{\"g\":0,\"z\":{\"\\u017c\":[0,1]}}"
+            "{\"g\":0,\"z\":{\"\\u017c\":[0,1]},\"seq\":1}"
         );
+    }
+
+    fn wpis_testu(seq: i64) -> Value {
+        json!({"id": format!("e{seq}"), "seq": seq, "rodzaj": "wlasciciel", "tekst": "x", "utworzony_at": seq})
+    }
+
+    fn ids(strona: &Value) -> Vec<&str> {
+        let pozycje = strona["pozycje"].as_array().unwrap();
+        pozycje.iter().map(|p| p["id"].as_str().unwrap()).collect()
+    }
+
+    /// Rozmowa dłuższa niż okno 10 000 wpisów: powrót z kursorem oddaje każdą nową wiadomość raz, a wcześniejsze
+    /// strony łączą się bez dziur, także z kursorem wydanym przed 27.12 (miejsce w oknie zamiast `seq`).
+    #[test]
+    fn os_rozmowy_dluzszej_niz_okno_nie_gubi_ani_nie_dubluje_wpisow() {
+        let mut c = TestKontekst {
+            wpisy: (1..=10_000).map(wpis_testu).collect(),
+            ..Default::default()
+        };
+        let pamieci: Pamieci<u64> = Pamieci::nowe();
+        let os = |c: &mut TestKontekst, przed: Option<&str>, po: Option<&str>| {
+            os_watku(c, &pamieci, "w", przed, po, &[], 3, PlikArg::Funkcja).unwrap()
+        };
+        let stary = URL_SAFE_NO_PAD.encode("{\"g\":0,\"z\":{\"w\":[9997,10000]}}");
+        let pierwsza = os(&mut c, None, None);
+        assert_eq!(ids(&pierwsza), ["e9998", "e9999", "e10000"]);
+        assert!(ids(&os(&mut c, None, Some(&stary))).is_empty());
+        assert_eq!(ids(&os(&mut c, Some(&stary), None)), ["e9995", "e9996", "e9997"]);
+
+        c.wpisy.extend([wpis_testu(10_001), wpis_testu(10_002)]);
+        let po = os(&mut c, None, pierwsza["po"].as_str());
+        assert_eq!(ids(&po), ["e10001", "e10002"]);
+        assert!(po.get("pelny").is_none());
+        assert!(ids(&os(&mut c, None, po["po"].as_str())).is_empty());
+        let wczesniej = os(&mut c, pierwsza["przed"].as_str(), None);
+        assert_eq!(ids(&wczesniej), ["e9995", "e9996", "e9997"]);
+
+        for ze_starym in [os(&mut c, None, Some(&stary)), os(&mut c, Some(&stary), None)] {
+            assert_eq!(ze_starym["pelny"], true);
+            assert_eq!(ids(&ze_starym), ["e10000", "e10001", "e10002"]);
+        }
+    }
+
+    #[test]
+    fn wynik_komendy_zapisany_po_kursorze_wraca_do_klienta_ktory_zna_ja_jako_trwajaca() {
+        let mut c = TestKontekst {
+            wpisy: (1..=6).map(wpis_testu).collect(),
+            ..Default::default()
+        };
+        c.wpisy[1]["dane"] = json!({"typ": "komenda", "trwa": true});
+        let pamieci: Pamieci<u64> = Pamieci::nowe();
+        let os = |c: &mut TestKontekst, po: Option<&str>, trwa: &[i64]| {
+            os_watku(c, &pamieci, "w", None, po, trwa, 1, PlikArg::Funkcja).unwrap()
+        };
+        let pierwsza = os(&mut c, None, &[]);
+        c.wpisy[1]["dane"] = json!({"typ": "komenda", "wynik": "gotowe"});
+        let po = os(&mut c, pierwsza["po"].as_str(), &[2]);
+        assert_eq!(ids(&po), ["e2"]);
+        assert_eq!(po["pozycje"][0]["wpis"]["dane"]["wynik"], "gotowe");
+        // komenda, która wciąż trwa, nie zajmuje miejsca nowym wpisom i nie zatrzymuje kursora
+        c.wpisy.extend([wpis_testu(7), wpis_testu(8)]);
+        let po = os(&mut c, po["po"].as_str(), &[2]);
+        assert_eq!(ids(&po), ["e2", "e7"]);
+        let po = os(&mut c, po["po"].as_str(), &[2]);
+        assert_eq!(ids(&po), ["e2", "e8"]);
+        assert!(ids(&os(&mut c, po["po"].as_str(), &[])).is_empty());
     }
 
     #[test]

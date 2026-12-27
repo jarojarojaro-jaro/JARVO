@@ -534,12 +534,21 @@ function oknoWatku() {
   const watek = { nieprzeczytane: 0 };
   const stan = { os: { w: os }, watki: { w: watek }, przebiegi: {}, wysylane: {}, ustawienia: {} };
   const el = { scrollHeight: 2400, clientHeight: 600, scrollTop: 0, scrollTo() { this.scrollTop = 1800; },
-    querySelector: () => null };
+    querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: 600 }) };
+  // układ: narysowane dymki jeden pod drugim, każdy po 60 px albo tyle, ile ma w `wysokosci`
+  const wysokosci = {}, dymki = {};
+  let narysowane = [], obserwuj, urosla;
+  const miejsce = (id) => narysowane.slice(0, narysowane.indexOf(id)).reduce((s, x) => s + (wysokosci[x] ?? 60), 0) - el.scrollTop;
+  const dymek = (id) => dymki[id] ??= { classList: { contains: () => false }, get isConnected() { return narysowane.includes(id); },
+    getBoundingClientRect: () => ({ top: miejsce(id), bottom: miejsce(id) + (wysokosci[id] ?? 60) }) };
+  const tresc = { get children() { return narysowane.map(dymek); } };
   let pobrania = 0;
   const ctx = vm.createContext({ Os, T, isPL: () => true, useSklep: (f) => f(stan), plytko, useMemo: (f) => f(),
-    useRef: ref, useCallback: (f) => f, useEffect() {}, useKartyWatku() {}, czekaNaTak: () => false,
+    useRef: ref, useCallback: (f) => f, useKartyWatku() {}, czekaNaTak: () => false,
+    useEffect(f) { if (String(f).includes("new ResizeObserver")) obserwuj = f; },
+    ResizeObserver: class { constructor(f) { urosla = f; } observe() {} },
     useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
-    React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) }, window: { IntersectionObserver: true },
+    React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) }, window: { IntersectionObserver: true, ResizeObserver: true },
     html: htm.bind((typ, props) => { const w = { typ, ...props }; wezly.push(w); return w; }), cx: (x) => x,
     akcje: { wczesniejsze() { pobrania++; } }, Spinner: 0, Ikona: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E" });
   const Watek = vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8") + "\n;Watek", ctx);
@@ -548,10 +557,14 @@ function oknoWatku() {
     nr = 0; efekty = []; wezly = [];
     Watek({ id: "w" });
     klasa("j-watek-s").ref.current = el;
+    klasa("j-os").ref.current = tresc;
+    narysowane = wezly.filter((w) => w.x).map((w) => w.x.id);
     sprzatanie = efekty.map((f) => f()).filter(Boolean);
     return wezly;
   };
-  return { os, watek, el, klasa, rysuj, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  const przewin = (t) => { el.scrollTop = t; klasa("j-watek-s").onScroll({ currentTarget: el }); };
+  const rosnie = (id, px) => { wysokosci[id] = px; obserwuj(); urosla(); };
+  return { os, watek, el, klasa, rysuj, miejsce, przewin, rosnie, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -574,6 +587,40 @@ test("Spóźnione żądanie starszych wiadomości nie pobiera strony po odpięci
   o.klasa("j-watek-s").ref.current = null;
   wczesniej();
   assert.strictEqual(o.pobrania(), 0);
+});
+
+test("Doczytanie starszych wiadomości zostawia pierwszy widoczny dymek w tym samym miejscu ekranu", () => {
+  const o = oknoWatku();
+  const czytany = () => o.narysowane().find((id) => o.miejsce(id) + 60 > 0);
+  const wczesniej = () => o.klasa("j-link j-wczesniej").onClick();
+  Object.defineProperty(o.el, "scrollHeight", { get: () => o.narysowane().reduce((s, id) => s + (o.wysokosci[id] ?? 60), 0) });
+  o.rysuj();
+  o.rysuj();                                                        // okno krótsze niż ekran dobiera drugą część
+  o.przewin(90);
+  while (o.klasa("j-link j-wczesniej") && !o.pobrania()) {          // najpierw z pamięci, potem z serwera
+    const id = czytany(), y = o.miejsce(id);
+    wczesniej();
+    o.os.laduje = !!o.pobrania();
+    o.rysuj();
+    assert.strictEqual(o.miejsce(id), y);
+    if (!o.pobrania()) o.przewin(90);
+  }
+  o.przewin(20);                                                    // właściciel przewija dalej w trakcie pobierania
+  const id = czytany(), y = o.miejsce(id);
+  o.os.laduje = false;
+  o.os.pozycje.unshift(...Array.from({ length: 30 }, (_, i) => p(`s${i}`, { przebieg_id: `s${i}` })));
+  o.wysokosci.m39 = 400;                                            // odpowiedź na dole rośnie w tej samej chwili
+  o.rysuj();
+  assert.ok(o.narysowane().includes("s29"));
+  assert.strictEqual(o.miejsce(id), y);
+  o.rosnie("s29", 340);                                             // obraz nad ekranem dostaje wysokość
+  assert.strictEqual(o.miejsce(id), y);
+  o.przewin(o.el.scrollTop - 30);
+  o.rosnie("s28", 500);
+  assert.strictEqual(o.miejsce(id), y + 30);
+  o.przewin(o.el.scrollTop + 30);
+  o.rosnie("m38", 200);                                             // zmiana pod ekranem niczego nie przesuwa
+  assert.strictEqual(o.miejsce(id), y);
 });
 
 test("Powrót do zespołu nie odcina wcześniejszych wiadomości ani nie cofa skoku po doczytaniu", () => {
@@ -3847,6 +3894,16 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
     eq(U.wierszeUzycia(null), []);
     const awaria = { konta: [{ id: "commandcode", plan: "GOAT", blad_odczytu: "HTTP 401" }] };
     assert.strictEqual(U.wierszeUzycia(awaria)[0].bez, "Nie udało się odczytać zużycia (HTTP 401). Odśwież, aby sprawdzić ponownie.");
+    // ostatnie liczby mają swoją godzinę, a błąd odczytu stoi obok nich
+    const stare = { czas: reset, konta: [{ ...d.konta[0], blad_odczytu: "HTTP 503", stan_z: reset - 600 }] };
+    eq(U.wierszeUzycia(stare).map((k) => [k.szczegol, k.bez, k.okna.length]),
+      [["GOAT · Stan z 18:39", "Nie udało się odczytać zużycia (HTTP 503). Odśwież, aby sprawdzić ponownie.", 2]]);
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    Object.assign(ctx, { html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useState: (v) => [typeof v === "function" ? v() : v, () => {}],
+      useEffect() {}, cx: (...a) => a.filter(Boolean).join(" "), Przycisk: "button", Zasoby: { daj() {}, wez: () => () => stare } });
+    const wezly = (x) => (Array.isArray(x) ? x.flatMap(wezly) : x?.typ ? [x, ...x.dzieci.flatMap(wezly)] : []);
+    const role = () => wezly(vm.runInContext("SekcjaUzycie", ctx)()).map((x) => x.props?.role).filter((x) => x === "alert" || x === "meter");
+    eq(role(), ["alert", "meter", "meter"]);
     const zResetem = (okolo) => U.wierszeUzycia({ konta: [{ ...d.konta[1], reset_uzyty: { kiedy: reset, okolo } }] })[0].szczegol;
     assert.strictEqual(zResetem(false), `Max 5x · mi…@gmail.com · reset wykorzystany ${Czas.data(reset)}, 18:49`);
     T.wymus = "en";
@@ -3854,6 +3911,7 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
     eq(U.wierszeUzycia(d).slice(2).map((k) => k.bez), ["Signed in, model grok-4.7. The provider does not report usage.",
       "Connected, the provider does not report usage.", "This account is not working: Google wymaga weryfikacji konta."]);
     assert.strictEqual(U.wierszeUzycia(d)[0].okna[0].etykieta, "5 hours");
+    assert.strictEqual(U.wierszeUzycia(stare)[0].szczegol, "GOAT · As of 18:39");
     assert.strictEqual(U.wierszeUzycia(awaria)[0].bez, "Could not read usage (HTTP 401). Refresh to check again.");
     // teksty obu sekcji: nazwa i opis w obu językach, bez myślników i słów spoza słownika aplikacji
     for (const jezyk of ["pl", "en"]) {
@@ -5507,11 +5565,12 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     const api = {
       rozmowy: {
         wez: (w) => po(S.watek, () => { siec(); return { seq: `e.${S.seq}`, watek: { id: w, aktywnosc_at: S.watki[w].akt } }; }),
-        os: (w, { po: od } = {}) => {
+        os: (w, { po: od, trwa } = {}) => {
           S.dziennik.push({ t: teraz, w, od: od || null });
           if (!S.siec) return po(1, siec);
           const poz = S.watki[w].poz.slice(), i = od ? Number(od) : Math.max(0, poz.length - 80), str = poz.slice(i, i + 80);
-          return po(S.os, () => ({ pozycje: str, przed: i > 0 && !od ? "0" : null, po: String(i + str.length) }));
+          const znane = od && trwa ? poz.slice(0, i).filter((x) => x.wpis && trwa.split(",").includes(String(x.wpis.seq))) : [];
+          return po(S.os, () => ({ pozycje: znane.concat(str), przed: i > 0 && !od ? "0" : null, po: String(i + str.length) }));
         },
       },
       subskrypcje: (_k, { watki }) => po(S.post, () => { S.sub = new Set(watki); }),
@@ -5596,6 +5655,24 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     await czekaj(300);
     eq(widac("w_j"), ["m1", "m2"]);
     assert.ok(S.dziennik.slice(n).every(({ od }) => od !== null));
+  });
+  rozmowa("kompresja skończona po wyjściu z rozmowy nie kręci się po powrocie i nie ukrywa następnych", async ({ S, M, czekaj, otworz, widac, teraz }) => {
+    const od = teraz() / 1000, wpis = (dane) => ({ id: "c1", rodzaj: "system", ts: od,
+      wpis: { id: "c1", seq: 2, rodzaj: "system", utworzony_at: od, dane: { typ: "komenda", komenda: "compact", start_at: od, ...dane } } });
+    S.watki.w_j.poz.push(wpis({ trwa: true }));
+    const zamknij = otworz("w_j");
+    await czekaj(300);
+    zamknij();
+    S.watki.w_j.poz[1] = wpis({ kompresja: { przed: 90000, po: 10000, procent: 10, czas: od + 1 } });
+    S.watki.w_j.poz.push({ id: "k2", rodzaj: "kompresja", ts: od + 600 });
+    otworz("w_j");
+    await czekaj(300);
+    const os = M.sklep.stan().os.w_j;
+    eq(widac("w_j"), ["m1", "c1", "k2"]);
+    assert.ok(!os.pozycje[1].wpis.dane.trwa);
+    eq(M.Os.widok(os.pozycje, []).map((x) => x.id), ["m1", "c1", "k2"]);
+    // odpowiedź sprzed końca komendy, która dotarła po nim, nie cofa wyniku
+    assert.ok(!M.Os.osStrona(os, { po: "9", pozycje: [wpis({ trwa: true })] }, "po").pozycje[1].wpis.dane.trwa);
   });
   rozmowa("odpowiedź sprzed przyjęcia subskrypcji nie ginie", async ({ S, czekaj, otworz, widac }, tekst) => {
     S.post = 5000;
