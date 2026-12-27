@@ -960,7 +960,7 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   const slowa = (k, d = {}) => String(SLOWNIK[jezyk][k] || k).replace(/\{(\w+)\}/g, (_, x) => d[x]);
   const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, T: slowa, isPL: () => jezyk === "pl", localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    setTimeout: () => 0, clearTimeout() {}, navigator: { language: jezyk }, chosenLocale: () => jezyk, jezykNaStart: () => null, aplWyprzedz() {},
+    Strumien: { naZdarzenie: () => () => {} }, setTimeout: () => 0, clearTimeout() {}, navigator: { language: jezyk }, chosenLocale: () => jezyk, jezykNaStart: () => null, aplWyprzedz() {},
     api: { aplikacja: async () => ({ agenci: [], rozmowcy: [], gotowosc: { profil_wlasciciela: true }, wlasciciel: { imie: "Ala", firma: "Ogród", jezyk } }) },
     React: { memo: (f) => f, useSyncExternalStore: (_, f) => f() }, useMemo: (f) => f(), useEffect() {}, useRef: (current) => ({ current }),
     useState: (v) => [typeof v === "function" ? v() : v, () => {}], useIdJarvo: () => "x", cx: (...a) => a.join(" "), nazwaAgenta: (a) => a,
