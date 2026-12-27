@@ -1207,15 +1207,14 @@ fn ustaw_profil(
     zapasowy: Option<&Map<String, Value>>,
     glowny: bool,
 ) -> Result<bool, ()> {
-    let tekst = match przenosne::czytaj_tekst(cfg_path, Kodowanie::Utf8, 1) {
-        Ok(t) => t,
-        Err(_) => {
-            if !cfg_path.exists() {
-                return Ok(false);
-            }
-            return Err(());
-        }
-    };
+    if !cfg_path.exists() {
+        return Ok(false);
+    }
+    // ten sam zamek biorą Hermes i wdrożenie floty przy zapisie configu
+    let _zamek = przenosne::Zamek::new(&cfg_path.with_file_name("config.yaml.lock"), true)
+        .zajmij(&mut || Ok(()))
+        .map_err(|_| ())?;
+    let tekst = przenosne::czytaj_tekst(cfg_path, Kodowanie::Utf8, 1).map_err(|_| ())?;
     let puste = tekst.trim().is_empty()
         || ftekst::linie(&tekst).iter().all(|l| {
             let t = system::py_strip(l);

@@ -5,7 +5,7 @@
 //! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt share_keys`.
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
-use crate::profile_model::{nazwa_wyjatku};
+use crate::wyjatki::{nazwa_wyjatku};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};

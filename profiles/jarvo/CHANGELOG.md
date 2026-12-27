@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Mózg podłączony, gdy Jarvo właśnie zmienia język agentów, zostaje podłączony (wcześniej wdrożenie potrafiło cofnąć wybór i pierwsza sesja nie ruszała).
+- Własny dostawca modelu (adres i klucz wpisane w Hermesie) przetrwa każdą aktualizację Jarva; wcześniej znikał jego adres.
 - Programy Jarva na macOS buduje maszyna Ubuntu (ok. 10 min bez kolejki zamiast 40 do 90 min czekania na maszynę macOS); maszyna macOS tylko sprawdza je po wydaniu.
 - Restart Jarva w trakcie pracy nie blokuje już rozmowy: przerwana praca kończy się komunikatem, że nie została wykonana ponownie, a następna wiadomość idzie normalnie (wcześniej każda kończyła się błędem `unknown_execution` i pomagała tylko nowa sesja).
 - Po nagle zabitej bramie rozmowa rusza, gdy tylko brama wstanie, a nie dopiero po 5 minutach.

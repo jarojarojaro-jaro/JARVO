@@ -249,9 +249,8 @@ pub fn merge_host_config(fleet_path: &Path, target_path: &Path, force_model: boo
     Ok(vec![format!("config hosta: {} (tras: {ile})", target_path.display())])
 }
 
-// ------------------------------------------------------------------------------------------------ profile_model
+// ------------------------------------------------------------------------------------------------ config_profilu
 
-const SNAP: &str = ".jarvo-model-before.json";
 const MARK: &str = ".jarvo-fleet-model.json";
 
 fn recalibrate_soul(soul: &str, model_id: &str, app: &Path) -> Wynik<Option<String>> {
@@ -275,9 +274,8 @@ fn recalibrate_soul(soul: &str, model_id: &str, app: &Path) -> Wynik<Option<Stri
     Ok(Some(format!("{}{}{}", &soul[..m.start()], nowa, &soul[m.end()..])))
 }
 
-fn model_of(cfg: Option<&Value>) -> Option<Value> {
-    let mapa = cfg?.as_object()?;
-    let model = mapa.get("model")?.as_object()?;
+fn model_of(cfg: &Map<String, Value>) -> Option<Value> {
+    let model = cfg.get("model")?.as_object()?;
     let mut out = Map::new();
     for k in ["provider", "default"] {
         if let Some(v) = model.get(k) {
@@ -320,75 +318,94 @@ fn recalibrate(prof: &Path, model_id: Option<&str>, app: &Path, linie: &mut Vec<
     }
 }
 
-/// `jarvo skrypt profile_model snapshot|restore`: zapisuje/odtwarza model wybrany w panelu; zwraca linie wyjścia.
-pub fn profile_model(action: &str, prof: &Path, app: &Path) -> Result<Vec<String>, Blad> {
-    let cfg_path = prof.join("config.yaml");
-    if action == "snapshot" {
-        let cfg = yaml::wczytaj_plik(&cfg_path)?;
-        let before = model_of(cfg.as_ref());
-        let tekst = match before {
-            Some(v) => dumps(&v, true, false, None),
-            None => "null".to_owned(),
-        };
-        let cel = prof.join(SNAP);
-        fs::write(&cel, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &cel))?;
-        return Ok(Vec::new());
-    }
-    let mut cfg = yaml::wczytaj_plik(&cfg_path)?;
-    let fleet_model = model_of(cfg.as_ref());
-    let before = wczytaj_json_opt(&prof.join(SNAP));
-    let last_fleet = wczytaj_json_opt(&prof.join(MARK));
-    let chosen = before.as_ref().is_some_and(prawdziwa)
-        && last_fleet
-            .as_ref()
-            .is_some_and(|ostatni| !json_rowne(before.as_ref().expect("before"), ostatni));
-    let mut linie: Vec<String> = Vec::new();
-    if chosen
-        && let Some(cfg_val) = cfg.as_mut()
-        && !fleet_model
-            .as_ref()
-            .is_some_and(|fm| json_rowne(before.as_ref().expect("before"), fm))
-        && let (Some(cfg_map), Some(before_map)) = (cfg_val.as_object_mut(), before.as_ref().and_then(Value::as_object))
-    {
-        if !matches!(cfg_map.get("model"), Some(Value::Object(_))) {
-            cfg_map.insert("model".to_owned(), Value::Object(Map::new()));
-        }
-        if let Some(Value::Object(model_map)) = cfg_map.get_mut("model") {
-            for (k, v) in before_map {
-                model_map.insert(k.clone(), v.clone());
+/// Ścieżki zgód właściciela w configu, te same, które Hermes przenosi przy `profile update --force-config`.
+fn sciezki_zgod(cfg: &Map<String, Value>) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = ["hooks_auto_accept", "HERMES_ACCEPT_HOOKS", "command_allowlist"]
+        .map(|k| vec![k.to_owned()])
+        .to_vec();
+    let wtyczki = cfg
+        .get("plugins")
+        .and_then(|p| p.get("entries"))
+        .and_then(Value::as_object);
+    for (id, wpis) in wtyczki.into_iter().flatten() {
+        let baza = ["plugins", "entries", id].map(str::to_owned).to_vec();
+        for (sekcja, mapa) in [(None, Some(wpis)), (Some("llm"), wpis.get("llm"))] {
+            for k in mapa.and_then(Value::as_object).into_iter().flat_map(Map::keys) {
+                let zapis = sekcja.is_none() && ["granted_capabilities", "capabilities_consent"].contains(&k.as_str());
+                if zapis || k.starts_with("allow_") {
+                    let mut sciezka = baza.clone();
+                    sciezka.extend(sekcja.map(str::to_owned));
+                    sciezka.push(k.clone());
+                    out.push(sciezka);
+                }
             }
         }
-        yaml::zapisz_lf(&cfg_path, cfg_val)?;
-        let provider = before
-            .as_ref()
-            .and_then(Value::as_object)
-            .and_then(|m| m.get("provider"))
-            .map(tekst_pythona)
-            .unwrap_or_else(|| "None".to_owned());
-        let default = before
-            .as_ref()
-            .and_then(Value::as_object)
-            .and_then(|m| m.get("default"))
-            .map(tekst_pythona)
-            .unwrap_or_else(|| "None".to_owned());
-        linie.push(format!("  model wybrany w panelu zostaje: {provider} / {default}"));
-        let model_id = before
-            .as_ref()
-            .and_then(Value::as_object)
-            .and_then(|m| m.get("default"))
-            .map(tekst_pythona);
-        recalibrate(prof, model_id.as_deref(), app, &mut linie);
     }
-    if let Some(fm) = fleet_model {
-        let tekst = dumps(&fm, true, false, None);
-        let cel = prof.join(MARK);
-        fs::write(&cel, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &cel))?;
+    out
+}
+
+/// Zgody w nowym configu są dokładnie takie, jak w obecnym: bez obecnej zgody nie ma jej też w nowym.
+fn przenies_zgody(obecny: &Map<String, Value>, nowy: &mut Map<String, Value>) {
+    let mut sciezki = sciezki_zgod(obecny);
+    sciezki.extend(sciezki_zgod(nowy));
+    for sciezka in sciezki {
+        let czesci: Vec<&str> = sciezka.iter().map(String::as_str).collect();
+        let (ostatni, rodzice) = czesci.split_last().expect("ścieżka zgody");
+        let rodzic = |cfg: &Map<String, Value>| {
+            rodzice
+                .iter()
+                .try_fold(cfg.clone(), |m, k| m.get(*k).and_then(Value::as_object).cloned())
+        };
+        if let Some(zgoda) = rodzic(obecny).and_then(|m| m.get(*ostatni).cloned()) {
+            wezel_mut(nowy, rodzice).insert((*ostatni).to_owned(), zgoda);
+        } else if rodzic(nowy).is_some_and(|m| m.contains_key(*ostatni)) {
+            wezel_mut(nowy, rodzice).shift_remove(*ostatni);
+        }
     }
-    let snap = prof.join(SNAP);
-    match fs::remove_file(&snap) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(Blad::systemu(e, &snap)),
+}
+
+/// Zamek pliku `config.yaml`, ten sam, który bierze Hermes przy każdym zapisie configu (`config.yaml.lock`).
+pub(crate) fn zamek_configu(config: &Path) -> Result<przenosne::Blokada, Blad> {
+    przenosne::Zamek::new(&config.with_file_name("config.yaml.lock"), true).zajmij(&mut || Ok(()))
+}
+
+/// Config profilu z nowej budowy floty (`zrodlo`), ze zgodami właściciela i z modelem, który wybrał poza flotą:
+/// wtedy zostaje cała sekcja `model`, bo adres i klucz własnego dostawcy (`base_url`, `api_key`) należą do wyboru.
+/// Obecny config czytamy i podmieniamy pod jednym zamkiem, więc zapis w trakcie wdrożenia nie ginie.
+pub fn config_profilu(zrodlo: &Path, prof: &Path, app: &Path) -> Result<Vec<String>, Blad> {
+    let mut linie: Vec<String> = Vec::new();
+    let Some(Value::Object(mut nowy)) = yaml::wczytaj_plik(zrodlo)? else {
+        return Ok(linie);
+    };
+    let cel = prof.join("config.yaml");
+    let model_floty = model_of(&nowy);
+    let ostatni_floty = wczytaj_json_opt(&prof.join(MARK));
+    let mut wybrany = None;
+    let blokada = zamek_configu(&cel)?;
+    let obecny = yaml::wczytaj_mape(&cel)?;
+    przenies_zgody(&obecny, &mut nowy);
+    if let (Some(model), Some(ostatni)) = (model_of(&obecny).filter(prawdziwa), ostatni_floty)
+        && !json_rowne(&model, &ostatni)
+        && !model_floty.as_ref().is_some_and(|m| json_rowne(&model, m))
+    {
+        nowy.insert("model".to_owned(), obecny["model"].clone());
+        wybrany = Some(model);
+    }
+    yaml::zapisz_lf(&cel, &Value::Object(nowy))?;
+    blokada.zwolnij()?;
+    if let Some(model) = wybrany {
+        let pole = |k: &str| model.get(k).map(tekst_pythona);
+        let opis = |k: &str| pole(k).unwrap_or_else(|| "None".to_owned());
+        linie.push(format!(
+            "  model wybrany w panelu zostaje: {} / {}",
+            opis("provider"),
+            opis("default")
+        ));
+        recalibrate(prof, pole("default").as_deref(), app, &mut linie);
+    }
+    if let Some(m) = model_floty {
+        let znacznik = prof.join(MARK);
+        fs::write(&znacznik, dumps(&m, true, false, None)).map_err(|e| Blad::systemu(e, &znacznik))?;
     }
     Ok(linie)
 }
@@ -802,6 +819,58 @@ mod testy {
             wynik.contains("## How I work with this model (claude-opus-5)"),
             "{wynik}"
         );
+    }
+
+    #[test]
+    fn config_z_budowy_zostawia_wlasny_model_z_adresem_i_zgody() {
+        let t = tempfile::tempdir().unwrap();
+        let (zrodlo, cel) = (t.path().join("nowy.yaml"), t.path().join("config.yaml"));
+        let budowa = "model:\n  provider: openai-codex\n  default: gpt-6-luna\nagent:\n  max_turns: 200\n\
+                      command_allowlist: [z-floty]\nplugins:\n  entries:\n    x:\n      granted_capabilities: [a]\n";
+        fs::write(&zrodlo, budowa).unwrap();
+        let wdroz = || config_profilu(&zrodlo, t.path(), t.path()).unwrap();
+        let config = || yaml::wczytaj_mape(&cel).unwrap();
+        assert!(wdroz().is_empty());
+        assert_eq!(config()["model"]["provider"], "openai-codex");
+        assert!(
+            !config().contains_key("command_allowlist"),
+            "zgody floty nie są zgodami właściciela"
+        );
+        assert_eq!(config()["plugins"]["entries"]["x"], serde_json::json!({}));
+
+        let wlasny = "model:\n  provider: custom\n  base_url: http://127.0.0.1:1/v1\n  default: moj\n\
+                      agent:\n  max_turns: 5\ncommand_allowlist: [moja]\n\
+                      plugins:\n  entries:\n    y:\n      llm:\n        allow_model_override: true\n";
+        fs::write(&cel, wlasny).unwrap();
+        assert_eq!(wdroz(), ["  model wybrany w panelu zostaje: custom / moj"]);
+        let po = config();
+        assert_eq!(
+            po["model"]["base_url"], "http://127.0.0.1:1/v1",
+            "adres własnego dostawcy"
+        );
+        assert_eq!(po["agent"]["max_turns"], 200, "reszta z budowy");
+        assert_eq!(po["command_allowlist"], serde_json::json!(["moja"]));
+        assert_eq!(po["plugins"]["entries"]["y"]["llm"]["allow_model_override"], true);
+        let bajty = fs::read(&cel).unwrap();
+        wdroz();
+        assert_eq!(fs::read(&cel).unwrap(), bajty, "drugie wdrożenie nic nie zmienia");
+    }
+
+    #[test]
+    fn config_czeka_na_zapis_hermesa_w_toku() {
+        let t = tempfile::tempdir().unwrap();
+        let (zrodlo, cel) = (t.path().join("nowy.yaml"), t.path().join("config.yaml"));
+        fs::write(&zrodlo, "model:\n  provider: openai-codex\n  default: a\n").unwrap();
+        config_profilu(&zrodlo, t.path(), t.path()).unwrap();
+        let hermes = zamek_configu(&cel).unwrap();
+        std::thread::scope(|s| {
+            let wdrozenie = s.spawn(|| config_profilu(&zrodlo, t.path(), t.path()).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            fs::write(&cel, "model:\n  provider: custom\n  default: b\n").unwrap();
+            hermes.zwolnij().unwrap();
+            wdrozenie.join().unwrap();
+        });
+        assert_eq!(yaml::wczytaj_mape(&cel).unwrap()["model"]["provider"], "custom");
     }
 
     #[test]

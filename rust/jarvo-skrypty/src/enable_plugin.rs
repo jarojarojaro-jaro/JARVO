@@ -5,7 +5,7 @@
 //! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt enable_plugin`.
 
 use crate::evals_wyniki::wypisz_stderr;
-use crate::profile_model::{nazwa_wyjatku, wypisz_linie};
+use crate::wyjatki::{nazwa_wyjatku, wypisz_linie};
 use std::ffi::OsStr;
 #[cfg(unix)]
 use std::io;

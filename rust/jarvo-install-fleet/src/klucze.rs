@@ -14,8 +14,11 @@ fn config(dane: &Path, agent: &str) -> PathBuf {
 
 /// Ustawia klucze (`a.b.c`) w pliku; `true`, gdy plik się zmienił.
 pub(crate) fn w_pliku(plik: &Path, klucze: &Map<String, Value>) -> Result<bool, Blad> {
+    let blokada = operacje::zamek_configu(plik)?;
     let mut cfg = yaml::wczytaj_mape(plik)?;
-    Ok(operacje::ustaw_klucze(&mut cfg, klucze) && yaml::zapisz_lf(plik, &Value::Object(cfg))?)
+    let zmiana = operacje::ustaw_klucze(&mut cfg, klucze) && yaml::zapisz_lf(plik, &Value::Object(cfg))?;
+    blokada.zwolnij()?;
+    Ok(zmiana)
 }
 
 /// `{agent: {klucz: wartość}}` w zainstalowanych profilach; zwraca zmienione profile.
