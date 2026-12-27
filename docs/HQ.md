@@ -681,19 +681,11 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   surowy SQL (`file:…?mode=ro`) z tymi samymi regułami. Uproszczenia drogi zapasowej: streszczenia poznaje po początku
   `[CONTEXT COMPACTION — ` / `[CONTEXT SUMMARY]:`, streszczenie w treści listowej zawsze ukrywa, pomija komentarze
   Codex, a w starych sesjach bez indeksu wyświetlania liczy nośnik przekazania po surowej treści. Kolumny, których
-  potrzebuje, sprawdza raz na profil (`SCHEMAT_WYMAGANY`); brak kolumny = `SchematZmieniony`. Sprawdzenie na żywej
-  sesji (obie drogi dają to samo, state.db bajt w bajt bez zmian):
-
-  ```bash
-  python3 <dane>/plugins/jarvo-hq/dashboard/czytnik.py --porownaj <dane>/profiles/<profil>/state.db <id sesji>
-  ```
-
-  `--zapasowo <state.db> <sesja>` wypisuje pozycje samej drogi zapasowej, `--schemat <state.db>` sprawdza kolumny.
+  potrzebuje, sprawdza raz na profil (`SCHEMAT_WYMAGANY`); brak kolumny = `SchematZmieniony`.
   Testy używają schematu `tests/data/hermes_state_schema.sql` (tabele `sessions`, `messages`, `session_turn_leases`,
-  `schema_version` z indeksami i wyzwalaczami, bez FTS; Hermes 0.21.5, wersja schematu 30) i atrapy
-  `tests/stan_hermesa.py`. Po aktualizacji Hermesa zrzucamy schemat na nowo z `sqlite_master` state.db dowolnego
-  profilu (otwartego z `?mode=ro`), poprawiamy `SCHEMAT_WYMAGANY`, gdy kolumny się zmieniły, i uruchamiamy
-  `--porownaj` na prawdziwej sesji.
+  `schema_version` z indeksami i wyzwalaczami, bez FTS; Hermes 0.21.5, wersja schematu 30). Po aktualizacji Hermesa
+  zrzucamy schemat na nowo z `sqlite_master` state.db dowolnego profilu (otwartego z `?mode=ro`) i poprawiamy
+  `SCHEMAT_WYMAGANY`, gdy kolumny się zmieniły.
 - **Wzmianki** (`hq_wzmianki.rs` i bliźniak przeglądarki `hq/web/src/12-wzmianki.js`, wspólne wektory
   `tests/data/wzmianki.json`). `@uchwyt` na początku wiadomości wysyła ją wprost do agenta; bez wzmianki wiadomość idzie
   do koordynatora wątku (Jarvo), a adresat nie przechodzi na następną wiadomość. Uchwyty porównujemy po złożeniu
