@@ -16,14 +16,14 @@ const CUDZYSLOWY: [char; 4] = ['"', '\u{201c}', '\u{201d}', '\u{201e}'];
 
 /// Bloki `{ … }` i nawiasy oddają swoje polecenia na tę samą listę, w kolejności wykonania: `ForEach-Object { A } | B`
 /// to `ForEach-Object`, `A`, `B`, a `A (B)` to `B`, `A`.
-pub(super) fn rozbierz_powershell(tekst: &str) -> Result<Vec<Polecenie>, String> {
+pub(crate) fn rozbierz_powershell(tekst: &str) -> Result<Vec<Polecenie>, String> {
     let mut r = Rozbieracz::nowy(tekst);
     r.powershell(0, 0)?;
     Ok(z_jezykiem(r.polecenia, Jezyk::PowerShell))
 }
 
 /// W cmd cudzysłów to tylko `"`, znak specjalny osłania `^`, a pojedyncze `&` znaczy „potem”.
-pub(super) fn rozbierz_cmd(tekst: &str) -> Result<Vec<Polecenie>, String> {
+pub(crate) fn rozbierz_cmd(tekst: &str) -> Result<Vec<Polecenie>, String> {
     let mut r = Rozbieracz::nowy(tekst);
     r.cmd()?;
     let mut polecenia = z_jezykiem(r.polecenia, Jezyk::Cmd);
@@ -442,7 +442,10 @@ impl Rozbieracz {
         let pierwsze = self.biez.slowa.first().map_or(&self.czesci, |s| &s.czesci);
         let zmienna = pierwsze.first().is_some_and(|(_, t)| t.starts_with(['$', '[']));
         if zmienna {
-            self.biez = Polecenie::default();
+            self.biez = Polecenie {
+                do_zmiennej: true,
+                ..Polecenie::default()
+            };
             self.czesci.clear();
             self.w_slowie = false;
         }
@@ -565,6 +568,7 @@ impl Rozbieracz {
             return Err("za dużo nawiasów w nawiasach".to_owned());
         }
         let biez = std::mem::take(&mut self.biez);
+        self.biez.do_zmiennej = biez.do_zmiennej;
         let czesci = std::mem::take(&mut self.czesci);
         let w_slowie = std::mem::take(&mut self.w_slowie);
         let oczekuje = self.oczekuje.take();
@@ -589,7 +593,7 @@ impl Rozbieracz {
 }
 
 /// Zmiana katalogu z cmd i PowerShella zapisana jak w powłoce: `cd`, `pushd` albo `popd` z samym celem.
-pub(super) fn przejscie(jezyk: Jezyk, prog: &mut String, argi: &mut Vec<Arg>) {
+pub(crate) fn przejscie(jezyk: Jezyk, prog: &mut String, argi: &mut Vec<Arg>) {
     let nazwa = match (jezyk, prog.as_str()) {
         (Jezyk::Powloka, _) => return,
         (_, "cd" | "chdir") | (Jezyk::PowerShell, "sl" | "set-location") => "cd",

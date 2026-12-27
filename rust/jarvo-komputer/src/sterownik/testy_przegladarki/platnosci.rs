@@ -221,6 +221,7 @@ fn zakup_na_polecenie(t: &Proba, potwierdzenie: bool) {
             "",
             None,
             Some("poprzednie"),
+            || Ok(()),
         )
         .unwrap();
     t.js(
@@ -644,4 +645,91 @@ chrome!(ten_sam_ciag_z_przejsciem_to_juz_bylo_a_potem_odmowa, t, {
     assert_eq!(sc["rule"], "petla", "{sc}");
     assert_eq!(sc["failed_step"], 1, "{sc}");
     assert!(t.dziennik().iter().any(|x| x["zasada"] == "petla"));
+});
+
+// Karta w ramce innej domeny (jak u pośrednika): jawne pola są na zrzucie zamazane tam, gdzie leżą w oknie, a reszta
+// strony zostaje widoczna.
+chrome!(zrzut_zamazuje_pola_karty_w_ramce_innej_domeny, t, {
+    karta_floty(&t);
+    let nr = t.otworz(KASA);
+    let k = t.mcp();
+    let w = wpisz_karte(&k, nr, "floty");
+    assert!(!blad(&w), "{w}");
+    let (_, el) = t.migawka(nr);
+    for narzedzie in ["get_window_state", "get_desktop_state"] {
+        let w = k.narzedzie(narzedzie, json!({"window_id": nr}));
+        let px = hasla::Obraz::z_base64(hasla::obraz_z_odpowiedzi(&w).expect("zrzut ekranu"));
+        for pole in ["Card number", "Expiration", "CVC"] {
+            let (x, y) = formularz::srodek(&el[pole]);
+            assert_eq!(px.piksel(x as usize, y as usize), px.maska(), "{narzedzie}: {pole}");
+        }
+        assert_ne!(px.piksel(3, 3), px.maska(), "{narzedzie}: róg strony bez pola karty");
+        let (x, y) = formularz::srodek(&el["Cardholder name"]);
+        assert_ne!(
+            px.piksel(x as usize, y as usize),
+            px.maska(),
+            "{narzedzie}: pole bez danych karty"
+        );
+    }
+});
+
+// Po wpisaniu karty ceny, adresy i pola, które tylko zawierają cyfry CVC, zostają czytelne w migawce i na zrzucie,
+// także w innym oknie, a CVC i data ważności nie wychodzą żadną drogą.
+chrome!(cyfry_cvc_w_cenie_i_adresie_zostaja_czytelne_po_wpisaniu_karty, t, {
+    zapisz_karte(
+        &t,
+        "floty",
+        json!({"numer": "4242424242424242", "waznosc": "12/31", "cvc": "739", "imie": ""}),
+    );
+    let nr = t.otworz(KASA);
+    let k = t.mcp();
+    let w = wpisz_karte(&k, nr, "floty");
+    assert!(!blad(&w), "{w}");
+    let (kasa, el) = patrz(&k, nr);
+    for pole in ["Card number", "Expiration", "CVC"] {
+        assert_eq!(el[pole]["value"], UKRYTA_KARTA, "{pole}: {el}");
+    }
+    let pola = kasa["structuredContent"]["elements"].as_array().unwrap();
+    let napisy = pola.iter().flat_map(|e| [&e["label"], &e["value"]]);
+    for napis in napisy.filter_map(Value::as_str).chain([tekst(&w), tekst(&kasa)]) {
+        for slad in ["739", "12/31", "4242 4242"] {
+            assert!(!napis.contains(slad), "{slad}: {napis}");
+        }
+    }
+
+    let nr = t.otworz("https://sklep.jarvo.test/dluga.html?zamowienie=17394");
+    t.js(
+        nr,
+        "document.body.insertAdjacentHTML('afterbegin', '<input aria-label=Kwota value=\"1739,00\">\
+         <button>Dodaj za 739,00 zł</button>'); 1",
+    );
+    let w = k.narzedzie("get_window_state", json!({"window_id": nr}));
+    let sc = &w["structuredContent"];
+    assert!(
+        sc["url"].as_str().unwrap().ends_with("?zamowienie=17394"),
+        "{}",
+        sc["url"]
+    );
+    let elementy = sc["elements"].as_array().unwrap();
+    let znajdz = |napis: &str| {
+        elementy
+            .iter()
+            .find(|e| e["label"] == napis)
+            .unwrap_or_else(|| panic!("{napis}: {sc}"))
+    };
+    znajdz("Dodaj za 739,00 zł");
+    let kwota = znajdz("Kwota");
+    assert_eq!(kwota["value"], "1739,00");
+    assert!(hasla::obraz_z_odpowiedzi(&w).is_some(), "{sc}");
+    assert_eq!(
+        t.st.pola_z_jawnym_haslem(&t.okno(nr)),
+        (Vec::new(), false),
+        "pole kwoty zamazane"
+    );
+    t.js(nr, "document.querySelector('[aria-label=Kwota]').value = '739'");
+    assert_eq!(
+        t.st.pola_z_jawnym_haslem(&t.okno(nr)).0.len(),
+        1,
+        "samo CVC w polu dalej zamazane"
+    );
 });

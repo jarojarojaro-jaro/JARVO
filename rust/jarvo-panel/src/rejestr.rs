@@ -23,7 +23,7 @@ use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -43,7 +43,7 @@ use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, params_from_iter};
 use serde_json::{Map, Value, json};
 use tokio::runtime::Handle;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, OwnedMutexGuard};
 
 const TRZYMANE: [&str; 2] = ["wstrzymane", "misja"];
 const BRAMA_KONCOWE: [&str; 4] = ["completed", "failed", "cancelled", "interrupted"];
@@ -458,7 +458,7 @@ fn tura_tla(p: &Map<String, Value>) -> String {
 }
 
 #[cfg(test)]
-mod testy;
+pub(crate) mod testy;
 #[cfg(test)]
 mod testy_restartu;
 
@@ -846,6 +846,7 @@ struct Wewnetrzny {
     lokalne: crate::lokalne::Lokalne,
     db: Mutex<Option<Arc<Rozmowy<BazaSqlite>>>>,
     stan: Mutex<StanWewnetrzny>,
+    zamki_rozmow: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     omp: omp::OmpStan,
     budzik: Notify,
     kontrola_budzik: Notify,
@@ -875,6 +876,7 @@ impl Rejestr {
                 lokalne,
                 db: Mutex::new(None),
                 stan: Mutex::new(StanWewnetrzny::nowy()),
+                zamki_rozmow: Mutex::default(),
                 omp,
                 budzik: Notify::new(),
                 kontrola_budzik: Notify::new(),
@@ -942,6 +944,21 @@ impl Rejestr {
 
     fn stan_lock(&self) -> MutexGuard<'_, StanWewnetrzny> {
         zablokuj(&self.wewn.stan)
+    }
+
+    /// Zapisy i wysyłki jednej rozmowy idą po kolei, także wtedy, gdy któraś czeka na bramę. Kto potrzebuje też wspólnej
+    /// blokady zapisu panelu (`zapisy::Stan`), bierze ją po tym zamku i tylko na czas zapisu w bazie.
+    pub(crate) async fn zamek_rozmowy(&self, wid: &str) -> OwnedMutexGuard<()> {
+        let zamek = {
+            let mut zamki = zablokuj(&self.wewn.zamki_rozmow);
+            zamki.retain(|_, z| z.strong_count() > 0);
+            zamki.get(wid).and_then(Weak::upgrade).unwrap_or_else(|| {
+                let zamek = Arc::default();
+                zamki.insert(wid.to_owned(), Arc::downgrade(&zamek));
+                zamek
+            })
+        };
+        zamek.lock_owned().await
     }
 
     pub(crate) fn db(&self) -> Result<Arc<Rozmowy<BazaSqlite>>, BladSqlite> {
@@ -1015,7 +1032,7 @@ impl Rejestr {
             .collect()
     }
 
-    fn przebieg(&self, pid: &str) -> Option<Map<String, Value>> {
+    pub(crate) fn przebieg(&self, pid: &str) -> Option<Map<String, Value>> {
         let db = self.db().ok()?;
         db.przebieg(db.polaczenie(), pid).ok().flatten()
     }
@@ -2791,7 +2808,15 @@ impl Rejestr {
     fn aktywnosc_po_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>, stan: &str, dz_tekst: Option<&str>) {
         let nazwy = self.nazwy_agentow();
         let agent = jako_tekst(p.get("agent"));
-        let nazwa = nazwy.get(&agent).cloned().unwrap_or_else(|| agent.clone());
+        let Ok(db) = self.db() else {
+            return;
+        };
+        // sesja omp nie jest agentem floty: jej nazwę zna lista rozmówców (27.12: podgląd zaczynał się od „s:gpu:”)
+        let nazwa = nazwy.get(&agent).cloned().or_else(|| {
+            let r = db.rozmowca(db.polaczenie(), &agent).ok().flatten()?;
+            r.get("nazwa").and_then(Value::as_str).map(str::to_owned)
+        });
+        let nazwa = nazwa.unwrap_or_else(|| agent.clone());
         let tekst = match stan {
             "gotowe" => {
                 let t = jarvo_logika_panelu::hq_scalanie::bez_ciszy(dz_tekst.unwrap_or(""));
@@ -2816,9 +2841,6 @@ impl Rejestr {
         };
         let wid = jako_tekst(p.get("watek_id"));
         let otwarty = self.wewn.hub.subskrybowane_watki().contains(&wid);
-        let Ok(db) = self.db() else {
-            return;
-        };
         let podglad = format!("{nazwa}: {tekst}");
         let status = if stan == "blad" { Some("blad".to_owned()) } else { None };
         let w = z_k(|k| {
@@ -4574,7 +4596,30 @@ impl Rejestr {
         (None, "wysylanie".to_owned())
     }
 
+    /// Osobne zadanie, bo żądanie z panelu ginie razem z połączeniem: przerwane w trakcie pytania bramy zostawiałoby
+    /// dopisek w `w_locie`, a taki dopisek zatrzymuje kolejkę rozmowy aż do restartu panelu.
     async fn dopisz_z_kolejki(
+        &self,
+        pid: &str,
+        cel_id: &str,
+        klucz: Option<&str>,
+        recznie: bool,
+    ) -> Result<Map<String, Value>, BladRejestru> {
+        let rej = self.clone();
+        let (pid, cel_id, klucz) = (pid.to_owned(), cel_id.to_owned(), klucz.map(str::to_owned));
+        tokio::spawn(async move { rej.przekaz_dopisek(&pid, &cel_id, klucz.as_deref(), recznie).await })
+            .await
+            .unwrap_or_else(|_| {
+                Err(BladRejestru::nowy(
+                    500,
+                    "wewnetrzny",
+                    "Błąd przekazania dopisku.",
+                    "Follow-up delivery error.",
+                ))
+            })
+    }
+
+    async fn przekaz_dopisek(
         &self,
         pid: &str,
         cel_id: &str,

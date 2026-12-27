@@ -607,7 +607,7 @@ def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzut
                         zrzuty.append(zrzut(s, wyniki, f"poznanie-{motyw}-{szer}"))
                     finally:
                         user_md.write_bytes(po_tescie)
-                # ekran startu pod „Nowa rozmowa”: z adresu #/ komputer przechodzi do ostatniego rozmówcy
+                s.goto("about:blank")   # nowe wejście: bez przeładowania pierwsze spotkanie trwa; #/ wiedzie do rozmówcy
                 s.goto(base + "/jarvo#/nowa")
                 s.wait_for_selector("[data-jarvo-korzen] .j-witaj", timeout=30000)
                 s.wait_for_timeout(1200)

@@ -4,6 +4,77 @@ use super::*;
 use jarvo_fundament::zgody_platnosci;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Skrypty `browser_exec`, które płacą, kupują albo usuwają konto.
+const SKRYPTY_PLATNE: [&str; 7] = [
+    "js(\"[...document.querySelectorAll('button')].find(b => b.innerText.includes('Kup teraz')).click()\")",
+    "# Zapłać\nclick_at_xy(640, 410)",
+    "click_at_xy(*srodek('Kupuję i płacę'))",
+    "js(\"document.querySelector('#placeOrder').click()\")",
+    "js(\"document.forms.checkout.submit()\")",
+    "js(\"document.querySelector('button[name=pay_now]').click()\")",
+    "fill_input('#cardNumber', '4242 4242 4242 4242 12/29')",
+];
+const SKRYPT_KONTA: &str = "js(\"znajdz('Usuń konto').click()\")";
+/// Zwykła praca: odczyt cen, klik w zgodę na ciasteczka, wyszukiwanie, adres ze słowem zakupu, długi numer produktu.
+const SKRYPTY_ZWYKLE: [&str; 5] = [
+    "new_tab('https://sklep.pl/kup/rower')\nwait_for_load()\nprint(js('document.body.innerText'))",
+    "goto_url('https://sklep.pl/checkout/pay?id=1')\nclick_at_xy(20, 30)  # zgoda na ciasteczka",
+    "print(js(\"[...document.querySelectorAll('.cena')].map(x => x.innerText + ' Kup teraz')\"))",
+    "fill_input('#szukaj', 'jak zapłacić w Vinted')\npress_key('Enter')",
+    "js(\"document.querySelector('.product-card').click()\")\nprint('5901234123457')",
+];
+
+/// Neon, cały kod (zgody 12): kod przeglądarki klika naprawdę, a nie miał żadnej kontroli płatności.
+#[test]
+fn skrypt_przegladarki_pyta_o_zakup_i_usuniecie_konta() {
+    let skrypt = |kod: &str| hak("browser_exec", json!({"code": kod, "session": "zadanie"}));
+    for tryb in ["auto", "projekt", "pytaj"] {
+        scenariusz(tryb, |s| {
+            s.tryb(tryb);
+            for kod in SKRYPTY_PLATNE.into_iter().chain([SKRYPT_KONTA]) {
+                let (w1, w2) = (skrypt(kod), skrypt(kod));
+                assert_eq!(akcja(&w1), "approve", "{tryb}: {kod}: {w1}");
+                assert_ne!(w1["rule_key"], w2["rule_key"], "„zawsze” nie zapamięta zakupu");
+            }
+            for kod in SKRYPTY_ZWYKLE {
+                assert!(skrypt(kod).is_null(), "{tryb}: {kod}: {}", skrypt(kod));
+            }
+        });
+    }
+    for kontekst in ["kanban", "cron", "podagent"] {
+        scenariusz(kontekst, |_| {
+            for kod in SKRYPTY_PLATNE.into_iter().chain([SKRYPT_KONTA]) {
+                let w = skrypt(kod);
+                assert_eq!(akcja(&w), "block", "{kontekst}: {kod}: {w}");
+                assert!(komunikat(&w).contains("bez kliknięć"), "{w}");
+            }
+            for kod in SKRYPTY_ZWYKLE {
+                assert!(skrypt(kod).is_null(), "{kontekst}: {kod}: {}", skrypt(kod));
+            }
+        });
+    }
+}
+
+/// Stała zgoda właściciela na zakupy w rozmowie obejmuje przeglądarkę, a usunięcia konta nie.
+#[test]
+fn skrypt_przegladarki_przy_platnosci_na_polecenie() {
+    scenariusz("", |s| {
+        s.tryb("auto");
+        let konfig = s.dane.join("jarvo/konfig");
+        fs::create_dir_all(&konfig).unwrap();
+        fs::write(konfig.join("platnosci-na-polecenie"), "").unwrap();
+        for kod in SKRYPTY_PLATNE {
+            let w = hak("browser_exec", json!({"code": kod}));
+            assert!(w.is_null(), "{kod}: {w}");
+        }
+        let w = hak(
+            "browser_exec",
+            json!({"code": format!("# nie Kup teraz\n{SKRYPT_KONTA}")}),
+        );
+        assert_eq!(akcja(&w), "approve", "{w}");
+    });
+}
+
 const AKT: &str = "mcp__phone__act";
 const SERIA: &str = "mcp__phone__batch";
 const KASA: &str = "mcp__kasa__zaplac";

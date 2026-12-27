@@ -9,8 +9,10 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::decyzje::USUN_KONTO;
+use crate::powloka::PLATNOSC;
 use crate::sciezki::poczatek;
-use crate::urzadzenia::{Czynnosc, bez_wlasciciela, prosba_jednorazowa};
+use crate::urzadzenia::{Czynnosc, bez_wlasciciela, platnosc_na_polecenie, prosba_jednorazowa};
 
 /// Pierwsze słowo odczytu albo obliczenia: takie wywołanie niczego nie kupuje.
 const ODCZYT: &str = "\
@@ -67,6 +69,7 @@ const KLUCZE_ADRESU: &str = "url uri path endpoint";
 const KLUCZE_NARZEDZIA: &str = "tool tool_name toolName narzedzie function";
 const KLUCZE_ARGUMENTOW: &str = "arguments args params parameters input argumenty";
 const KLUCZE_PRZEKAZU: &str = "body payload data request params parameters arguments args";
+const SLOWA_KARTY: &str = "card karta karty cardnumber pan cvv cvc";
 const KLIKNIECIA: &str = "click tap press kliknij nacisnij dotknij";
 const WALUTY: &[(&str, &str)] = &[
     ("zl", "zł"),
@@ -315,20 +318,23 @@ fn sformatuj_kwote(klucz: &str, v: &Value, waluta: Option<&str>, root: &Value) -
         return Some((liczba, wartosc, kod));
     }
     let w = slowa(klucz);
-    let z_klucza = WALUTY
-        .iter()
-        .find(|(s, _)| w.iter().any(|x| x == s))
-        .map(|(_, z)| (*z).to_owned());
+    let z_klucza = |jednostka: bool| {
+        let mut znane = WALUTY.iter().filter(|(_, z)| z.starts_with('(') == jednostka);
+        znane.find(|(s, _)| w.iter().any(|x| x == s)).map(|(_, z)| *z)
+    };
     // `price_eur` mówi więcej niż wspólne pole waluty, a `amount_cents` mówi tylko o jednostce
-    let waluta = z_klucza
-        .clone()
-        .filter(|z| !z.starts_with('('))
-        .or_else(|| waluta.map(str::to_owned))
+    let waluta = z_klucza(false)
+        .or(waluta)
+        .map(str::to_owned)
         .or_else(|| pole(root, "currency waluta", Value::is_string).and_then(|(_, v)| krotki_tekst(v)))
-        .or(z_klucza)
         .unwrap_or_default();
-    let tekst = format!("{liczba} {waluta}");
-    Some((poczatek(tekst.trim_end(), 40), wartosc, kod_waluty(&waluta)))
+    let mut tekst = poczatek(format!("{liczba} {waluta}").trim_end(), 40);
+    let Some(jednostka) = z_klucza(true) else {
+        return Some((tekst, wartosc, kod_waluty(&waluta)));
+    };
+    // 5000 centów to 50 dolarów: jednostka stoi w prośbie, a porównania i sumy liczą pełną walutę
+    let _ = write!(tekst, " {jednostka}");
+    Some((tekst, wartosc / 100.0, kod_waluty(&waluta)))
 }
 
 fn json_obiekt_lub_tablica(v: &Value) -> Option<Value> {
@@ -621,6 +627,72 @@ fn opisz_odbiorce(dane: &Value, zrodlo: &Value) -> String {
         .unwrap_or_else(|| "nie podano".to_owned())
 }
 
+/// Klik albo wysłanie formularza w skrypcie `browser_exec`: bez niego skrypt tylko czyta albo wypełnia stronę.
+static KLIK_W_SKRYPCIE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)click|submit|dispatch_?event|\.tap\(").expect("wzór kliknięcia w skrypcie"));
+static ADRES_W_SKRYPCIE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"https?://[^\s'"`<>]+"#).expect("wzór adresu w skrypcie"));
+static NUMER_W_SKRYPCIE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\d(?:[ -]?\d){14,18}").expect("wzór numeru karty w skrypcie"));
+
+/// Co w skrypcie przeglądarki wydaje pieniądze albo usuwa konto: numer karty w polu karty albo klik obok słów płatności.
+/// Drugi element mówi, że chodzi o konto.
+fn wydatek_w_skrypcie(kod: &str) -> Option<(String, bool)> {
+    let karta = NUMER_W_SKRYPCIE.find_iter(kod).any(|m| {
+        let cyfry: String = m.as_str().chars().filter(char::is_ascii_digit).collect();
+        // za numerem może stać data ważności: `4242424242424242 12/29`
+        let luhn_od_poczatku = |ile: usize| cyfry.get(..ile).is_some_and(luhn);
+        matches!(cyfry.as_bytes()[0], b'3'..=b'6') && [15, 16, 19].into_iter().any(luhn_od_poczatku)
+    });
+    if karta && ktores(SLOWA_KARTY, &slowa(kod)) {
+        return Some(("wpisuje numer karty".to_owned(), false));
+    }
+    if !KLIK_W_SKRYPCIE.is_match(kod) {
+        return None;
+    }
+    // adres strony niczego nie klika
+    let tresc = ADRES_W_SKRYPCIE.replace_all(kod, " ");
+    // `#placeOrder` i `pay_now` to nazwy, więc dzielimy je na słowa
+    let mut teksty: Vec<String> = crate::odczyty::kl_literaly(&tresc)
+        .into_iter()
+        .map(|l| slowa(l).join(" "))
+        .collect();
+    teksty.push(tresc.into_owned());
+    let konto = teksty.iter().find_map(|t| USUN_KONTO.find(t)).map(|m| m.as_str());
+    let slowo = konto.or_else(|| {
+        let mut trafienia = teksty.iter().filter_map(|t| PLATNOSC.find(t).ok().flatten());
+        trafienia.next().map(|m| m.as_str())
+    })?;
+    Some((format!("klika obok słów „{slowo}”"), konto.is_some()))
+}
+
+/// Kod `browser_exec` ma tę samą bramkę co klik obcym narzędziem i potwierdzenie na telefonie.
+pub(crate) fn skrypt_przegladarki(tool_name: &str, kod: &str) -> Option<Value> {
+    let (co, usuwa_konto) = wydatek_w_skrypcie(kod)?;
+    let nazwa = format!("skrypt przeglądarki ({co})");
+    let czynnosc = Czynnosc {
+        nazwa: &nazwa,
+        zakres: "wymaga „tak” właściciela dla tego jednego kliknięcia",
+        zakaz: "Nie klikaj tego inną drogą, a jeśli nic nie kupujesz ani nie usuwasz konta, odczyt strony zrób osobnym wywołaniem bez kliknięć",
+        karta: "potrzebne „tak” właściciela, kliknie Jarvo w rozmowie: …",
+        opisz: "opisz zakup albo usunięcie konta",
+    };
+    if let Some(blokada) = bez_wlasciciela(&czynnosc) {
+        return Some(blokada);
+    }
+    if !usuwa_konto && crate::kontekst::tryb_zgod(None).0 == "auto" && platnosc_na_polecenie() {
+        return None;
+    }
+    Some(prosba_jednorazowa(
+        tool_name,
+        &format!(
+            "przeglądarka: skrypt {co}, więc może płacić, kupować albo usuwać konto: `{}`. Zgoda = Twoje „tak” dla tego jednego wywołania.",
+            poczatek(kod, 140)
+        ),
+        &poczatek(kod, 240),
+    ))
+}
+
 fn luhn(cyfry: &str) -> bool {
     let suma: u32 = cyfry
         .bytes()
@@ -650,7 +722,7 @@ fn cechy_karty(args: &Value) -> (bool, bool) {
     let mut pole_karty = false;
     kazde_pole(args, &mut |_, k, v| {
         let w = slowa(k);
-        pole_karty |= ktores("card karta karty cardnumber pan cvv cvc", &w);
+        pole_karty |= ktores(SLOWA_KARTY, &w);
         if v.as_str().is_none_or(|s| s.len() <= 23)
             && let Some(t) = krotki_tekst(v)
             && t.chars().all(|c| c.is_ascii_digit() || c == ' ' || c == '-')
@@ -697,7 +769,7 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
     }
     if jest(NIE_PLACI, pierwsze) {
         let dodaje = pierwsze == "add" || pierwsze == "dodaj";
-        return if dodaje && (ktores(SRODKI, &s[1..]) || s[1..].iter().any(|w| w == "order" || w == "przelew")) {
+        return if dodaje && (ktores(SRODKI, &s[1..]) || ktores("order zamowienie przelew", &s[1..])) {
             Ocena::Placi
         } else {
             Ocena::NiePlaci

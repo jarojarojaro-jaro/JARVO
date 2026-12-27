@@ -907,8 +907,6 @@ struct WpisPomocnika {
     wynik: Arc<Value>,
     at: f64,
     odswieza: bool,
-    /// Lista startu: jedno odświeżenie naraz, następni pytający czekają na jego wynik.
-    zamek: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Clone, Copy)]
@@ -959,58 +957,38 @@ fn odcisk_konfiguracji_hermesa(stan: &Stan, profil: &str) -> String {
 
 /// Odpowiedź Hermesa pamiętana dla profilu i odcisku plików konfiguracji. Trafienie wraca od razu, a po TTL jedno
 /// pytanie w tle ją odświeża; bez trafienia pytający czeka. Nieudane pytanie nie zostaje w pamięci ani jej nie kasuje.
-/// Lista startu po TTL też czeka: otwarty wybierak pyta raz, więc nowego modelu z tła już by nie dostał. Katalog bramy
-/// ma w niej własną pamięć, więc czeka się na sprawdzenie logowań i serwerów lokalnych, a nie na bramę.
-async fn pamietana_odpowiedz<P, F>(
+/// Lista startu starzeje się po 30 s (logowanie albo serwer lokalny mogły się zmienić bez zmiany plików), ale też
+/// wraca od razu: `true` obok wyniku mówi, że jest po terminie i właśnie się odświeża, więc otwarty wybierak pyta drugi raz.
+async fn pamietana_z_wiekiem<P, F>(
     pamiec: &Arc<Mutex<PamiecPomocnika>>,
     rodzaj: RodzajPomocnika,
     profil: &str,
     odcisk: String,
     pytanie: P,
-) -> Option<Arc<Value>>
+) -> Option<(Arc<Value>, bool)>
 where
     P: FnOnce() -> F,
     F: Future<Output = Option<Value>> + Send + 'static,
 {
-    let start = matches!(rodzaj, RodzajPomocnika::Start);
-    let ttl = if start { 30.0 } else { POMOCNIK_TTL_S };
+    let ttl = if matches!(rodzaj, RodzajPomocnika::Start) {
+        30.0
+    } else {
+        POMOCNIK_TTL_S
+    };
     let pelna = |v: &Value| v["opcje"]["niepelne"] != true;
     let trafienie = {
         let mut g = zablokuj(pamiec);
         match g.mapa(rodzaj).get_mut(profil) {
             Some(w) if w.odcisk == odcisk => {
-                let odswiez = monotonic_s() - w.at > ttl && !w.odswieza;
-                w.odswieza |= odswiez && !start;
-                Some((w.wynik.clone(), odswiez, w.zamek.clone()))
+                let stara = monotonic_s() - w.at > ttl;
+                let odswiez = stara && !w.odswieza;
+                w.odswieza |= odswiez;
+                Some((w.wynik.clone(), stara, odswiez))
             }
             _ => None,
         }
     };
-    if let Some((wynik, odswiez, zamek)) = trafienie {
-        if odswiez && start {
-            let _jedno = zamek.lock().await;
-            let poprzedni = match zablokuj(pamiec).mapa(rodzaj).get(profil) {
-                Some(w) if w.odcisk == odcisk => {
-                    if monotonic_s() - w.at <= ttl {
-                        return Some(w.wynik.clone());
-                    }
-                    w.wynik.clone()
-                }
-                _ => wynik,
-            };
-            let nowy = pytanie().await.filter(pelna).map(Arc::new);
-            // W trakcie pytania mógł wejść nowszy wpis. Po awarii następne pytanie dopiero po TTL.
-            if let Some(w) = zablokuj(pamiec).mapa(rodzaj).get_mut(profil)
-                && w.odcisk == odcisk
-                && Arc::ptr_eq(&w.wynik, &poprzedni)
-            {
-                w.at = monotonic_s();
-                if let Some(n) = &nowy {
-                    w.wynik = n.clone();
-                }
-            }
-            return nowy.or(Some(poprzedni));
-        }
+    if let Some((wynik, stara, odswiez)) = trafienie {
         if odswiez {
             let (pamiec, profil, pytanie) = (pamiec.clone(), profil.to_owned(), pytanie());
             // Ręczne odświeżenie zastępuje Arc także wtedy, gdy konfiguracja profilu się nie zmienia.
@@ -1026,18 +1004,35 @@ where
                     w.at = monotonic_s();
                     match nowy.filter(pelna) {
                         Some(v) => w.wynik = Arc::new(v),
-                        None => w.at -= ttl - 30.0,
+                        // po awarii następna próba za 30 s, a nie po pełnym terminie
+                        None => w.at -= (ttl - 30.0).max(0.0),
                     }
                 }
             });
         }
-        return Some(wynik);
+        return Some((wynik, stara));
     }
     let wynik = Arc::new(pytanie().await?);
     if pelna(&wynik) {
         zapamietaj_odpowiedz(pamiec, rodzaj, profil, odcisk, wynik.clone());
     }
-    Some(wynik)
+    Some((wynik, false))
+}
+
+async fn pamietana_odpowiedz<P, F>(
+    pamiec: &Arc<Mutex<PamiecPomocnika>>,
+    rodzaj: RodzajPomocnika,
+    profil: &str,
+    odcisk: String,
+    pytanie: P,
+) -> Option<Arc<Value>>
+where
+    P: FnOnce() -> F,
+    F: Future<Output = Option<Value>> + Send + 'static,
+{
+    pamietana_z_wiekiem(pamiec, rodzaj, profil, odcisk, pytanie)
+        .await
+        .map(|(wynik, _)| wynik)
 }
 
 fn zapamietaj_odpowiedz(
@@ -1057,7 +1052,6 @@ fn zapamietaj_odpowiedz(
         wynik,
         at: monotonic_s(),
         odswieza: false,
-        zamek: Arc::default(),
     };
     mapa.insert(profil.to_owned(), wpis);
 }
@@ -2488,7 +2482,7 @@ async fn podgrzej_cache(stan: Stan, dane: Podgrzanie) {
         for czekaj_s in [3, 10, 30] {
             tokio::time::sleep(Duration::from_secs(czekaj_s)).await;
             if let Ok((k, _)) = kontekst(&stan_opcji, None, Some("jarvo"), String::new()).await
-                && let Some(v) = lista_startu(&stan_opcji, &k).await
+                && let Some((v, _)) = lista_startu(&stan_opcji, &k).await
                 && v["opcje"]["niepelne"] == false
             {
                 break;
@@ -6017,7 +6011,7 @@ async fn model_startu(stan: &Stan, agent: &str) -> Result<Map<String, Value>, Re
     Ok(d)
 }
 
-async fn lista_startu(stan: &Stan, k: &Kontekst) -> Option<Arc<Value>> {
+async fn lista_startu(stan: &Stan, k: &Kontekst) -> Option<(Arc<Value>, bool)> {
     let odcisk = odcisk_konfiguracji_hermesa(stan, &k.agent);
     let pytaj = || {
         let (stan, k) = (stan.clone(), k.clone());
@@ -6026,7 +6020,7 @@ async fn lista_startu(stan: &Stan, k: &Kontekst) -> Option<Arc<Value>> {
             Some(Value::Object(Map::from_iter([("opcje".into(), Value::Object(o))])))
         }
     };
-    pamietana_odpowiedz(&stan.pomocnik, RodzajPomocnika::Start, &k.agent, odcisk, pytaj).await
+    pamietana_z_wiekiem(&stan.pomocnik, RodzajPomocnika::Start, &k.agent, odcisk, pytaj).await
 }
 
 async fn opcje_startu(State(stan): State<Stan>, request: Request) -> Response {
@@ -6047,7 +6041,9 @@ async fn opcje_startu(State(stan): State<Stan>, request: Request) -> Response {
         };
     }
     match lista_startu(&stan, &k).await {
-        Some(wynik) => crate::odpowiedz_json(200, &wynik),
+        // lista po terminie: wybierak pokazuje ją od razu i pyta ponownie, aż dostanie świeżą
+        Some((wynik, true)) => crate::odpowiedz_json(200, &json!({"opcje": &wynik["opcje"], "odswiezana": true})),
+        Some((wynik, false)) => crate::odpowiedz_json(200, &wynik),
         None => blad_wewnetrzny(),
     }
 }
@@ -6230,31 +6226,58 @@ mod testy {
     }
 
     /// Właściciel dodał model w swoim serwerze lokalnym: odcisk plików Jarva bez zmian, lista sprzed godzin.
+    /// Wybierak dostaje starą listę od razu ze znakiem „odświeżana”, a jego drugie pytanie już nową.
     #[tokio::test]
-    async fn pierwsze_otwarcie_listy_startu_po_ttl_ma_nowy_model() {
+    async fn lista_startu_po_ttl_wraca_od_razu_a_drugie_pytanie_ma_nowy_model() {
         let pamiec = Arc::new(Mutex::new(PamiecPomocnika::default()));
-        let pytaj = async |odpowiedz: Option<Value>| {
-            let pytanie = || async move { odpowiedz };
-            pamietana_odpowiedz(&pamiec, RodzajPomocnika::Start, "jarvo", "a".into(), pytanie)
+        let pytaj = async |odpowiedz: Option<Value>, czekaj: Option<tokio::sync::oneshot::Receiver<()>>| {
+            let pytanie = || async move {
+                if let Some(c) = czekaj {
+                    c.await.unwrap();
+                }
+                odpowiedz
+            };
+            pamietana_z_wiekiem(&pamiec, RodzajPomocnika::Start, "jarvo", "a".into(), pytanie)
                 .await
-                .map(Arc::unwrap_or_clone)
+                .map(|(w, stara)| (Arc::unwrap_or_clone(w), stara))
         };
         let lista = |modele: &[&str], niepelne: bool| json!({"opcje": {"modele": modele, "niepelne": niepelne}});
         let (stara, nowa) = (lista(&["a"], false), lista(&["a", "b"], false));
         let postarz = || zablokuj(&pamiec).start.get_mut("jarvo").unwrap().at -= 31.0;
-        assert_eq!(pytaj(Some(stara.clone())).await, Some(stara.clone()));
-        assert_eq!(pytaj(Some(nowa.clone())).await, Some(stara));
+        let odswiezona = async || {
+            for _ in 0..200 {
+                if !zablokuj(&pamiec).start["jarvo"].odswieza {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            panic!("odświeżenie w tle się nie skończyło");
+        };
+        assert_eq!(pytaj(Some(stara.clone()), None).await, Some((stara.clone(), false)));
+        // przed terminem: z pamięci, bez pytania
+        assert_eq!(pytaj(Some(nowa.clone()), None).await, Some((stara.clone(), false)));
         postarz();
-        assert_eq!(pytaj(Some(nowa.clone())).await, Some(nowa.clone()));
-        // świeża lista zostaje w pamięci, a awaria bramy nie zabiera ostatniej pełnej
-        assert_eq!(pytaj(None).await, Some(nowa.clone()));
+        // po terminie: stara od razu, choć pomocnik jeszcze nie odpowiedział
+        let (wznow, czekaj) = tokio::sync::oneshot::channel();
+        assert_eq!(
+            pytaj(Some(nowa.clone()), Some(czekaj)).await,
+            Some((stara.clone(), true))
+        );
+        // drugie pytanie w trakcie odświeżania: dalej stara ze znakiem, bez drugiego pytania do pomocnika
+        assert_eq!(pytaj(Some(lista(&["x"], false)), None).await, Some((stara, true)));
+        wznow.send(()).unwrap();
+        odswiezona().await;
+        assert_eq!(pytaj(None, None).await, Some((nowa.clone(), false)));
+        // awaria bramy nie zabiera ostatniej pełnej listy
         for awaria in [None, Some(lista(&[], true))] {
             postarz();
-            assert_eq!(pytaj(awaria).await, Some(nowa.clone()));
+            assert_eq!(pytaj(awaria, None).await, Some((nowa.clone(), true)));
+            odswiezona().await;
+            assert_eq!(pytaj(None, None).await, Some((nowa.clone(), false)));
         }
     }
 
-    /// Dwie karty otwierają listę naraz: jedno złożenie, obie dostają świeżą.
+    /// Dwie karty otwierają listę po terminie naraz: jedno pytanie do pomocnika, obie dostają listę od razu.
     #[tokio::test]
     async fn rownoczesne_otwarcia_listy_startu_pytaja_raz() {
         use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -6270,60 +6293,16 @@ mod testy {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 Some(json!(n))
             };
-            pamietana_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), pytanie).await
+            pamietana_z_wiekiem(&pamiec, rodzaj, "jarvo", "a".into(), pytanie).await
         };
         let (a, b) = tokio::join!(pytaj(), pytaj());
-        assert_eq!((a.as_deref(), b.as_deref()), (Some(&json!(1)), Some(&json!(1))));
-        assert_eq!(pytania.load(SeqCst), 1);
-    }
-
-    /// Awaria bramy: jedna próba dla wszystkich czekających, a nie kolejka prób.
-    #[tokio::test]
-    async fn nieudana_lista_startu_obsluguje_wszystkich_czekajacych() {
-        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-        let rodzaj = RodzajPomocnika::Start;
-        for awaria in [None, Some(json!({"opcje": {"niepelne": true}}))] {
-            let pamiec = Arc::new(Mutex::new(PamiecPomocnika::default()));
-            zapamietaj_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), Arc::new(json!("ostatnia")));
-            zablokuj(&pamiec).start.get_mut("jarvo").unwrap().at -= 31.0;
-            let pytania = Arc::new(AtomicUsize::new(0));
-            let pytaj = async || {
-                let (pytania, awaria) = (pytania.clone(), awaria.clone());
-                let pytanie = || async move {
-                    pytania.fetch_add(1, SeqCst);
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                    awaria
-                };
-                pamietana_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), pytanie).await
-            };
-            let (a, b, c) = tokio::join!(pytaj(), pytaj(), pytaj());
-            for w in [a, b, c] {
-                assert_eq!(w.as_deref(), Some(&json!("ostatnia")));
-            }
-            assert_eq!(pytania.load(SeqCst), 1);
+        for w in [a, b] {
+            let (wynik, stara) = w.unwrap();
+            assert_eq!((&*wynik, stara), (&json!(0), true));
         }
-    }
-
-    /// Gdy pytający czekał na zamek, weszła inna lista i też zdążyła się zestarzeć: świeża odpowiedź ją zastępuje.
-    #[tokio::test]
-    async fn po_czekaniu_na_zamek_swieza_lista_startu_zostaje_w_pamieci() {
-        let rodzaj = RodzajPomocnika::Start;
-        let pamiec = Arc::new(Mutex::new(PamiecPomocnika::default()));
-        let stara = |model: &str| {
-            zapamietaj_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), Arc::new(json!(model)));
-            zablokuj(&pamiec).start.get_mut("jarvo").unwrap().at -= 31.0;
-        };
-        stara("pierwsza");
-        let zamek = zablokuj(&pamiec).start["jarvo"].zamek.clone();
-        let zajety = zamek.lock().await;
-        let pytanie = || async { Some(json!("swieza")) };
-        let czekajacy = pamietana_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), pytanie);
-        let (wynik, ()) = tokio::join!(czekajacy, async {
-            stara("druga");
-            drop(zajety);
-        });
-        assert_eq!(wynik.as_deref(), Some(&json!("swieza")));
-        assert_eq!(*zablokuj(&pamiec).start["jarvo"].wynik, json!("swieza"));
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert_eq!(pytania.load(SeqCst), 1);
+        assert_eq!(*zablokuj(&pamiec).start["jarvo"].wynik, json!(1));
     }
 
     /// Konfiguracja zmieniła się albo lista weszła na nowo, gdy starsze pytanie jeszcze trwało.
@@ -6337,11 +6316,18 @@ mod testy {
             };
             zapisz("a", "pierwszy");
             zablokuj(&pamiec).start.get_mut("jarvo").unwrap().at -= 31.0;
-            let pytanie = || {
-                zapisz(odcisk, "nowszy");
-                async { Some(json!("spozniony")) }
+            let (wznow, czekaj) = tokio::sync::oneshot::channel();
+            let (koniec, zakonczono) = tokio::sync::oneshot::channel();
+            let pytanie = move || async move {
+                czekaj.await.unwrap();
+                koniec.send(()).unwrap();
+                Some(json!("spozniony"))
             };
             pamietana_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), pytanie).await;
+            zapisz(odcisk, "nowszy");
+            wznow.send(()).unwrap();
+            zakonczono.await.unwrap();
+            tokio::task::yield_now().await;
             let g = zablokuj(&pamiec);
             assert_eq!(*g.start["jarvo"].wynik, json!("nowszy"));
             assert_eq!(g.start["jarvo"].odcisk, odcisk);

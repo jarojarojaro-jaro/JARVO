@@ -130,7 +130,7 @@ const Strumien = (() => {
   const ZNAKI_OSI = new Set(["watek.os", "watek.wpis", "przebieg.koniec"]);
   let czekajacy = null;              // {watki, ok}: subskrypcja tej karty czekająca na potwierdzenie lidera
   let dziala = false, bc = null, es = null, lider = false, klient = null, kursor = null, ostatnia = 0;
-  let zwolnij = null, przerwij = null, proba = 0, wyslane = "", stan = "laczy";
+  let zwolnij = null, przerwij = null, proba = 0, wyslane = "", subTrwa = null, stan = "laczy";
   let czasCiszy = 0, czasPonow = 0, czasSub = 0, czasPrzerwy = 0, czasPowtorz = 0;
 
   const watekRamki = (d) => (d && (d.watek_id || (d.przebieg && d.przebieg.watek_id))) || null;
@@ -211,8 +211,9 @@ const Strumien = (() => {
 
   function otworz() {
     zamknijEs();
-    const watki = [...suma()].sort().slice(0, 200);
+    const watki = suma();
     wyslane = watki.join(",");
+    subTrwa = null;                                        // strumień niesie całą sumę: zawieszony POST nie blokuje następnych
     const od = kursor ? `&od=${encodeURIComponent(kursor)}` : "";
     const url = `${basePath()}${API_ROOT}/strumien?klient=${klient}&watki=${wyslane}${od}`;
     const zrodlo = es = zTokenem() ? new ZrodloFetch(url) : new EventSource(url);
@@ -256,7 +257,7 @@ const Strumien = (() => {
     const s = new Set(moje);
     const teraz = Date.now();
     inne.forEach((v) => { if (teraz - v.at <= SUB_WAZNY_MS) v.watki.forEach((w) => s.add(w)); });
-    return s;
+    return [...s].sort().slice(0, 200);
   }
 
   function potwierdz(watki) {
@@ -266,18 +267,22 @@ const Strumien = (() => {
     ok();
   }
 
+  // jedno żądanie naraz: dwa w drodze mogłyby dojść w odwrotnej kolejności. Zmiana z tego czasu idzie zaraz po nim
   function planujSub() {
     clearTimeout(czasSub);
     czasSub = setTimeout(async () => {
-      if (!lider || !klient) return;
-      const watki = [...suma()].sort().slice(0, 200), k = watki.join(",");
+      if (!lider || !klient || subTrwa) return;
+      const watki = suma(), k = watki.join(",");
       if (k === wyslane) { potwierdz(watki); nadaj({ t: "wyslane", watki }); return; }
+      const ta = subTrwa = {};
       try {
         await api.subskrypcje(klient, { watki });
         wyslane = k;
         potwierdz(watki);
         nadaj({ t: "wyslane", watki });
-      } catch (_) { /* następna zmiana albo nowe połączenie wyśle znowu */ }
+      } catch (_) { wyslane = null; }                      // nie wiadomo, czy doszło: następna zmiana albo nowe połączenie wyśle znowu
+      if (subTrwa === ta) subTrwa = null;
+      if (suma().join(",") !== k) planujSub();
     }, 100);
   }
 

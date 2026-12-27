@@ -1,6 +1,6 @@
-// Pasek nad kompozytorem rozmowy omp (pakiet „podagenci”, wejście w rdzeniu: PasekPodagentow w 37-podagenci.js). Na
-// górze subagenci: podagenci sesji i osobne agenty (serwer: hq_podagenci_omp.rs, hq_prace_w_tle.rs), każdy z pełną
-// nazwą, modelem i wysiłkiem, zdaniem ze zlecenia, tym, co robi teraz, krokami, kosztem i czasem. Pod nimi w jednej
+// Pasek nad kompozytorem rozmowy omp (pakiet „podagenci”, wejście w rdzeniu: PasekPodagentow w 37-podagenci.js). Lista
+// rozwija się nad pasek. Najbliżej niego subagenci: podagenci sesji i osobne agenty (serwer: hq_podagenci_omp.rs, hq_prace_w_tle.rs), każdy z pełną
+// nazwą, modelem i wysiłkiem, zdaniem ze zlecenia, tym, co robi teraz, krokami, kosztem i czasem. Nad nimi w jednej
 // zwiniętej linii procesy w tle (budowa, tunel, most, podgląd) i zaplanowane; nie liczą się do pracujących. 24.12
 // właściciel: „co to są ci agenci, nie pokazują się, jakie to modele, co robią?”. Wiersz otwiera kroki i wiadomości
 // agenta, a przy pomocniku innym narzędziem i kolejce zlecenie, kroki z logu i odpowiedź w tym samym układzie (27.12). Zegar tyka tylko przy otwartej liście, podgląd czyta się tylko dla otwartego
@@ -219,7 +219,7 @@ function zadaniaZespolu(grupa, karty, delegacje) {
       : etap === "gotowe" || etap === "przerwana" ? etap : etap === "porzucona" ? "blad" : etap === "zablokowana"
       ? (k.pytanie ? "pomoc" : "blokada") : "pracuje";
     const koniec = k.koniec || (stan !== "pracuje" && stan !== "kolejka" && stan !== "odczyt" && k.ostatnio);
-    const teraz = stan === "gotowe" ? k.podsumowanie || x.wynik : stan === "pracuje" ? terazKarty(k) : powodKarty(k);
+    const teraz = stan === "gotowe" ? bezZnakowMd(k.podsumowanie || x.wynik) : stan === "pracuje" ? terazKarty(k) : powodKarty(k);
     return { id, x, stan, nazwa: nazwaAgenta(k.agent || x.karta.agent), opis: tytulKarty(k.tytul || x.karta.tytul || x.tekst),
       etap: etap ? opisEtapu(k) : L("Wczytuję…", "Loading…"),
       od: stan === "pracuje" ? k.od : null,
@@ -234,11 +234,17 @@ function zadaniaZespolu(grupa, karty, delegacje) {
       lista.push({ id: `${d.id}:${z.nr}`, did: d.id, z, stan, etap: L(pl, en),
         nazwa: z.etykieta || L(`Podagent ${z.nr + 1}`, `Subagent ${z.nr + 1}`), opis: z.cel || d.cel_wspolny,
         od: !z.koniec && d.start, czas_s: z.czas_s, kroki: z.narzedzia,
-        teraz: z.koniec ? z.wynik : z.czynnosc || L("zaczyna…", "starting…") });
+        teraz: z.koniec ? bezZnakowMd(z.wynik) : terazKarty(z) || L("zaczyna…", "starting…") });
     }
   }
   return lista;
 }
+
+// Kolor grupy mówi jej najpilniejszy stan: błąd, czekanie na właściciela, przeszkoda, praca, a gdy nic nie trwa, wynik.
+// Klasa stanu jest ta sama co u rozmówcy (praca zleconego zadania to „w tle”), więc czerwień zostaje błędom.
+const PILNOSC_ZADAN = ["blad", "pomoc", "blokada", "pracuje", "kolejka", "odczyt", "gotowe", "przerwana"];
+const klasaZadania = (stan) => `is-${stan === "pracuje" ? "w_tle" : stan}`;
+const klasaZadan = (lista) => klasaZadania(PILNOSC_ZADAN.find((s) => lista.some((p) => p.stan === s)));
 
 function naglowekZadan(lista) {
   const ile = { pracuje: 0, kolejka: 0, gotowe: 0, przerwana: 0, pomoc: 0, blokada: 0, blad: 0, odczyt: 0 };
@@ -277,7 +283,7 @@ function WierszPracy({ p, watek, teraz, otwarty, przelacz, ctx }) {
     ${p.opis && html`<span class="j-po-op" title=${p.opis}>${p.opis}</span>`}
     ${(czynnosc || zuzycie) && html`<span class="j-po-cz"><span class=${zastoj ? "j-po-zastoj" : undefined} title=${czynnosc}>${czynnosc}</span>
       ${zuzycie && html`<span class="j-po-z" title=${opisZuzycia(p.zuzycie)}>${zuzycie}</span>`}</span>`}`;
-  const klasa = p.rodzaj === "program" ? "is-program" : `is-${p.stan}`;
+  const klasa = ctx ? klasaZadania(p.stan) : p.rodzaj === "program" ? "is-program" : `is-${p.stan}`;
   // zwinięty po przewinięciu wraca nagłówkiem pod belkę, a nie w połowie pod nią
   const li = useRef(null);
   useEffect(() => (otwarty ? () => {
@@ -299,11 +305,27 @@ function PasekPodagentowOmp({ klucz, watek, lista }) {
   return html`<${ListaPrac} klucz=${klucz} watek=${watek} lista=${lista} etykieta=${T("pod.lista", { nazwa })}/>`;
 }
 
-function ZespolJarva({ grupa, ctx, delegacje, naDole }) {
+function ZespolJarva({ grupa, ctx, delegacje, naDole, scroller, setNaEkranie }) {
   const karty = useSklep((s) => s.karty);
   const lista = zadaniaZespolu(grupa, karty, delegacje);
+  // „Wróć do zadań” pokazuje się tylko, gdy bloku nie widać; pas pod wygaszoną górną krawędzią osi się nie liczy
+  useEffect(() => {
+    const el = scroller.current && scroller.current.querySelector(`[data-zespol="${CSS.escape(grupa.id)}"]`);
+    if (!el || !window.IntersectionObserver) return undefined;
+    const ustaw = (widac) => setNaEkranie((s) => (s[grupa.id] === widac ? s : { ...s, [grupa.id]: widac }));
+    const io = new IntersectionObserver((w) => ustaw(w[w.length - 1].isIntersecting), { root: scroller.current, rootMargin: "-24px 0px 0px 0px" });
+    io.observe(el);
+    return () => { io.disconnect(); ustaw(undefined); };
+  }, [grupa.id, !lista.length]);
   if (!lista.length) return null;
   return html`<${ListaPrac} klucz=${grupa.id} watek=${ctx.watek} lista=${lista} ctx=${ctx} naDole=${naDole} etykieta=${naglowekZadan(lista)}/>`;
+}
+
+// Pasek w doku rozwija się w górę: na dole listy, tuż nad paskiem, stoi najnowsza trwająca praca, a najdalej to, co
+// czeka na swoją godzinę. Lista otwiera się więc od dołu i trzyma dół, dopóki właściciel jej nie przewinie.
+const kolejnoscPrac = (l) => [...l].sort((a, b) => (a.stan === "pracuje") - (b.stan === "pracuje") || (a.od || 0) - (b.od || 0));
+function ListaWDoku({ id, ile, children }) {
+  return html`<ul class="j-po-l" id=${id} ...${useKoniecKroku(ile)}>${children}</ul>`;
 }
 
 function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
@@ -311,13 +333,13 @@ function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
   const [procesyOtwarte, setProcesyOtwarte] = useState(false);
   const [wiersz, setWiersz] = useState(null);
   const przelacz = useCallback((id) => setWiersz((w) => (w === id ? null : id)), []);
-  const subagenci = ctx ? lista : tylkoSubagenci(lista), reszta = ctx ? [] : lista.filter((p) => !subagenci.includes(p));
+  const subagenci = ctx ? lista : kolejnoscPrac(tylkoSubagenci(lista)), reszta = ctx ? [] : kolejnoscPrac(lista.filter((p) => !subagenci.includes(p)));
   const trwa = lista.some((p) => p.stan === "pracuje");
   const teraz = useTeraz(1000, otwarte && trwa);
   const id = `j-po-l-${klucz.replace(/[^\w-]/g, "_")}`;
   const wiersze = (l) => l.map((p) => html`<${WierszPracy} key=${idPodagenta(p)} p=${p} watek=${watek}
     teraz=${teraz} otwarty=${wiersz === idPodagenta(p)} przelacz=${przelacz} ctx=${ctx}/>`);
-  return html`<section class=${cx("j-po", (ctx ? trwa : subagenci.length > 0) && "is-pracuje", otwarte && "is-otwarte")} aria-label=${etykieta}
+  return html`<section class=${cx("j-po", ctx ? `is-zadania ${klasaZadan(lista)}` : subagenci.length > 0 && "is-pracuje", otwarte && "is-otwarte")} aria-label=${etykieta}
       data-zespol=${ctx && klucz} onClickCapture=${ctx && (() => { naDole.current = false; })}>
     <button type="button" class="j-po-g" aria-expanded=${String(otwarte)} aria-controls=${id} onClick=${() => setOtwarte(!otwarte)}>
       <i class="j-po-k" aria-hidden="true"></i>
@@ -326,15 +348,30 @@ function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
         : html`<span class="j-po-n">${ctx ? lista[0].opis : (subagenci.length ? subagenci : reszta).map((p) => p.nazwa).join(", ")}</span>`}
       <${Ikona} n="down" r=${14} klasa="j-po-s"/>
     </button>
-    ${otwarte && html`<ul class="j-po-l" id=${id}>${wiersze(subagenci)}
-      ${subagenci.length > 0 && reszta.length > 0 && html`<li class="j-po-procesy"><button type="button" aria-expanded=${String(procesyOtwarte)}
+    ${otwarte && (ctx ? html`<ul class="j-po-l" id=${id}>${wiersze(lista)}</ul>` : html`<${ListaWDoku} id=${id} ile=${lista.length}>
+      ${(procesyOtwarte || !subagenci.length) && wiersze(reszta)}
+      ${subagenci.length > 0 && reszta.length > 0 && html`<li key="procesy" class="j-po-procesy"><button type="button" aria-expanded=${String(procesyOtwarte)}
         onClick=${() => setProcesyOtwarte(!procesyOtwarte)}>${naglowekPaska(reszta)}<${Ikona} n="down" r=${14} klasa="j-po-s"/></button></li>`}
-      ${(procesyOtwarte || !subagenci.length) && wiersze(reszta)}</ul>`}
+      ${wiersze(subagenci)}</${ListaWDoku}>`)}
   </section>`;
 }
 
 // Jeden odczyt delegacji dla wszystkich zleceń wątku. Kartami, także w zwiniętych grupach, zajmuje się useKartyWatku.
-function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole, pokazZespol }) {
+// menu panelu, bo systemowa lista wyboru rozwijała się w dół, na pole wiadomości
+function InneZlecenia({ zlecenia, skocz }) {
+  const guzik = useRef(null);
+  const [otwarte, setOtwarte] = useState(false);
+  const zamknij = useCallback(() => setOtwarte(false), []);
+  return html`<button type="button" class="j-po-inne" ref=${guzik} aria-haspopup="menu" aria-expanded=${String(otwarte)} onClick=${() => setOtwarte(!otwarte)}>
+      ${T("pod.inne")}<${Ikona} n="down" r=${14} klasa="j-po-s"/></button>
+    ${otwarte && html`<${Menu} kotwica=${guzik.current} etykieta=${T("pod.inne")} nad=${true} onZamknij=${zamknij}
+      pozycje=${zlecenia.map((g) => ({ id: g.id, tekst: `${Czas.godzina(g.ts)} · ${g.zadania[0].opis}`, akcja: () => skocz(g.id) }))}/>`}`;
+}
+
+// Pasek jest tylko wtedy, gdy zadanie trwa albo czeka na właściciela, a jego bloku nie widać (27.12 właściciel: „jest
+// jakiś dziwny wróć do zadań, po co to”); lista „Inne zlecenia” tylko przy kolejnych takich blokach.
+const ZYWE_ZADANIA = new Set(["pracuje", "pomoc"]);
+function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, poza, pokazZespol }) {
   const karty = useSklep((s) => s.karty);
   const klucz = grupy.flatMap((g) => g.pidy).join(",");
   // serwer zna delegację tury dopiero po jej końcu (kroki zapisuje razem z nim), więc koniec każdej tury to nowy odczyt
@@ -354,30 +391,22 @@ function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole
     pobierz();
     return () => { zyje = false; clearTimeout(t); };
   }, [watek, klucz, trwajace]);
-  const widoczne = grupy.filter((g) => g.karty.length || delegacje.some((d) => g.pidy.includes(d.przebieg_id) && d.zadania.length));
-  if (!widoczne.length) return null;
-  const cel = widoczne.findLast((g) => g.karty.some((x) => !KARTY_KONCOWE.has(kartaZadania(x, karty[x.karta.task_id])?.etap))
-    || delegacje.some((d) => !d.koniec && g.pidy.includes(d.przebieg_id))) || widoczne.at(-1);
+  const zywe = grupy.filter((g) => poza.has(g.id)).map((g) => ({ id: g.id, ts: g.ts, zadania: zadaniaZespolu(g, karty, delegacje) }))
+    .filter((g) => g.zadania.some((p) => ZYWE_ZADANIA.has(p.stan)));
+  const cel = zywe.pop();
+  if (!cel) return null;
   const skocz = (id) => pokazZespol(id, () => {
-    const el = scroller.current, b = el.querySelector(`[data-zespol="${CSS.escape(id)}"] > .j-po-g`);
+    const b = document.querySelector(`[data-zespol="${CSS.escape(id)}"] > .j-po-g`);
     if (!b) return;
-    naDole.current = false;
     if (b.getAttribute("aria-expanded") !== "true") b.click();
     b.focus({ preventScroll: true });
-    el.scrollTop += b.getBoundingClientRect().top - el.getBoundingClientRect().top;
   });
-  return html`<div class="j-po j-po-powrot">
+  return html`<div class=${cx("j-po j-po-powrot is-zadania", klasaZadan(cel.zadania))}>
     <button type="button" class="j-po-g" onClick=${() => skocz(cel.id)}>
       <${Ikona} n="up" r=${14}/><b class="j-po-t">${T("pod.powrot")}</b>
-      <span class="j-po-n">${naglowekZadan(zadaniaZespolu(cel, karty, delegacje))}</span>
+      <span class="j-po-n">${naglowekZadan(cel.zadania)}</span>
     </button>
-    ${widoczne.length > 1 && html`<select aria-label=${T("pod.inne")} value="" onChange=${(e) => { skocz(e.target.value); e.target.value = ""; }}>
-      <option disabled value="">${T("pod.inne")}</option>
-      ${widoczne.map((g) => {
-        const opis = g.karty.length ? tytulKarty(g.karty[0].karta.tytul) : zadaniaZespolu(g, karty, delegacje)[0].opis;
-        return html`<option key=${g.id} value=${g.id}>${Czas.godzina(g.ts)} · ${opis}</option>`;
-      })}
-    </select>`}
+    ${zywe.length > 0 && html`<${InneZlecenia} zlecenia=${zywe} skocz=${skocz}/>`}
   </div>`;
 }
 

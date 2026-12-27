@@ -97,7 +97,7 @@ impl SterownikWejscia for Atrapa {
         Some(self.okno.nr)
     }
 
-    fn zwolnij_okna(&self, _wl: &str) {}
+    fn zwolnij_okna(&self, _wl: &str, _wolno: &dyn Fn() -> bool) {}
 
     fn karta_w_sejfie(&self, _nazwa: &str) -> bool {
         false
@@ -343,6 +343,114 @@ fn nieudany_zapis_proby_platnosci_nie_udaje_zapisanego() {
     let nieudany = nieudany.to_string();
     assert!(!nieudany.contains("Zapisano próbę"), "{nieudany}");
     assert!(nieudany.contains("Nie udało się zapisać próby płatności"), "{nieudany}");
+}
+
+fn decyzja_kasy(dane: &Path, odmowa: bool) -> String {
+    let z = zgoda::zapisz_zgode_platnosci(dane, "14,76 zł", "sklep.test", "w_1:m_0", None, None, "jarvo", odmowa);
+    z.unwrap()["id"].as_str().unwrap().to_owned()
+}
+
+/// Zgoda kliknięta w panelu przestaje obowiązywać między oceną kliknięcia a jego wysłaniem.
+#[test]
+fn niewazna_zgoda_z_panelu_zatrzymuje_klik_platnosci_na_polecenie() {
+    type Zmiana = fn(&Path, &str);
+    let zmiany: [(&str, Option<Zmiana>); 4] = [
+        ("ważna", None),
+        (
+            "użyta",
+            Some(|dane, id| assert!(zgoda::zuzyj_zgode_platnosci(dane, id, None, "inny krok", None).unwrap())),
+        ),
+        ("cofnięta", Some(|dane, id| assert_eq!(decyzja_kasy(dane, true), id))),
+        (
+            "nieczytelna",
+            Some(|dane, _| {
+                std::fs::write(dane.join(jarvo_fundament::zgody_platnosci::PLIK_PLATNOSCI), "{").unwrap();
+            }),
+        ),
+    ];
+    for (nazwa, zmiana) in zmiany {
+        let s = Scena::na_polecenie();
+        let dane = s.katalog.sciezka().to_owned();
+        let id = decyzja_kasy(&dane, false);
+        rusqlite::Connection::open(dane.join("jarvo/state/rozmowy.db"))
+            .unwrap()
+            .execute("UPDATE wpisy SET klucz=?", [&id])
+            .unwrap();
+        if let Some(zmiana) = zmiana {
+            let id = id.clone();
+            *zamek(&s.atrapa.przy_migawce) = Some(Box::new(move || zmiana(&dane, &id)));
+        }
+        let w = s.sesja._krok("click", json!({"element_token": "s1:4", "window_id": 3}));
+        let rule = &w["structuredContent"]["rule"];
+        let odmowa = zmiana.map_or(Value::Null, |_| json!("platnosc_zgoda"));
+        assert_eq!(rule, &odmowa, "{nazwa}: {w}");
+        let wpis = &s.wejscie._platnosci().unwrap()[0];
+        assert_eq!((s.platnosci(), &wpis["polecenie"]), (1, &json!(id)), "{nazwa}: {w}");
+        let poprzednia = s.wejscie.poprzednia_platnosc("sklep.test", "Kasa").unwrap();
+        if zmiana.is_none() {
+            assert_eq!(w["structuredContent"]["ok"], true, "{nazwa}: {w}");
+            assert!(poprzednia.is_some(), "{nazwa}");
+            continue;
+        }
+        assert!(
+            w.to_string().contains("poproś właściciela o nową zgodę"),
+            "{nazwa}: {w}"
+        );
+        assert_eq!(wpis["odrzucona"], true, "{nazwa}: {wpis:?}");
+        assert!(poprzednia.is_none(), "{nazwa}: niekliknięta próba udaje płatność");
+    }
+}
+
+/// Zgoda na jedną płatność (bez trybu na polecenie) zostaje właścicielowi, gdy klik nie wychodzi, bo próby nie da się
+/// zapisać. Udany klik zużywa ją jak dotąd, a zgoda cofnięta w ostatniej chwili nie zostawia próby o nieznanym wyniku.
+#[test]
+fn zgoda_na_platnosc_zostaje_gdy_proby_nie_da_sie_zapisac() {
+    let s = Scena::nowa();
+    let dane = s.katalog.sciezka().to_owned();
+    let id = decyzja_kasy(&dane, false);
+    let uzyta = || {
+        let zgody = zgoda::zgody_platnosci(&dane).unwrap();
+        let z = zgody.iter().find(|z| z["id"] == json!(id)).unwrap();
+        !z["uzyta_at"].is_null()
+    };
+    let klik = || s.sesja._krok("click", json!({"element_token": "s1:4", "window_id": 3}));
+    let historia = dane.join("komputer/platnosci.json");
+
+    let psuj = historia.clone();
+    *zamek(&s.atrapa.przy_migawce) = Some(Box::new(move || std::fs::write(psuj, "{").unwrap()));
+    let w = klik();
+    assert_eq!(w["structuredContent"]["rule"], "platnosc_zapis", "{w}");
+    assert!(!uzyta(), "klik nie wyszedł, a zgoda jest zużyta: {w}");
+
+    // równoległa próba tej samej płatności zapisana między oceną a kliknięciem
+    std::fs::remove_file(&historia).unwrap();
+    let wejscie = Arc::clone(&s.wejscie);
+    *zamek(&s.atrapa.przy_migawce) = Some(Box::new(move || {
+        wejscie
+            .zapisz_platnosc("sklep.test", "Kasa", "", false, "", None, None, || Ok(()))
+            .unwrap();
+    }));
+    let w = klik();
+    assert_eq!(w["structuredContent"]["rule"], "platnosc_zapis", "{w}");
+    assert!(!uzyta(), "{w}");
+
+    std::fs::remove_file(&historia).unwrap();
+    let w = klik();
+    assert_eq!(w["structuredContent"]["ok"], true, "{w}");
+    assert!(uzyta(), "udany klik zużywa zgodę: {w}");
+    assert_eq!((s.platnosci(), w["isError"] == json!(true)), (1, false), "{w}");
+
+    let s = Scena::nowa();
+    let dane = s.katalog.sciezka().to_owned();
+    decyzja_kasy(&dane, false);
+    let cofnij = dane.clone();
+    *zamek(&s.atrapa.przy_migawce) = Some(Box::new(move || {
+        decyzja_kasy(&cofnij, true);
+    }));
+    let w = s.sesja._krok("click", json!({"element_token": "s1:4", "window_id": 3}));
+    assert_eq!(w["structuredContent"]["rule"], "platnosc_zgoda", "{w}");
+    let wpisy = s.wejscie._platnosci().unwrap();
+    assert_eq!((wpisy.len(), &wpisy[0]["odrzucona"]), (1, &json!(true)), "{wpisy:?}");
 }
 
 #[test]

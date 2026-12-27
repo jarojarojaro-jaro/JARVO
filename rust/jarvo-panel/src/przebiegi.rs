@@ -9,7 +9,7 @@ use crate::cialo;
 use crate::komendy::czas_systemowy;
 use crate::platnosci::{DECYZJA_EN, DECYZJA_PL, parsuj_json_python};
 use crate::wklejki;
-use crate::zapisy::{BladAkcji, TempoStan, blad_pole, rezerwuj_tempo, sprawdz_watek, w_tle};
+use crate::zapisy::{BladAkcji, TempoGuard, TempoStan, blad_pole, rezerwuj_tempo, sprawdz_watek, w_tle};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -46,7 +46,6 @@ const DOPISZ_MAKS: usize = 4_000;
 struct Stan {
     rej: crate::rejestr::Rejestr,
     tempo: Arc<Mutex<TempoStan>>,
-    dopisz_zamek: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Trasy akcji przebiegów bez prefiksu wtyczki.
@@ -54,7 +53,6 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
     let stan = Stan {
         rej,
         tempo: Arc::new(Mutex::new(TempoStan::nowy())),
-        dopisz_zamek: Arc::new(tokio::sync::Mutex::new(())),
     };
     Router::new()
         .route("/przebiegi/{pid}/stop", post(stop))
@@ -539,7 +537,22 @@ async fn dopisz(State(stan): State<Stan>, request: Request) -> Response {
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }
-    let _zamek = stan.dopisz_zamek.lock().await;
+    let wid = stan
+        .rej
+        .przebieg(&pid)
+        .and_then(|p| p.get("watek_id").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_default();
+    let zamek = stan.rej.zamek_rozmowy(&wid).await;
+    // zerwane połączenie nie przerywa pracy: zapisany dopisek ma trafić do agenta i do pozostałych kart
+    tokio::spawn(async move {
+        let _zamek = zamek;
+        dopisz_przyjety(&stan, pid, body, guard).await
+    })
+    .await
+    .unwrap_or_else(|_| blad_wewnetrzny())
+}
+
+async fn dopisz_przyjety(stan: &Stan, pid: String, body: DopiszBody, guard: TempoGuard) -> Response {
     let podpis = if body.klucz.is_some() && !body.tekst.is_empty() {
         Some(odcisk_dopisz(&body))
     } else {

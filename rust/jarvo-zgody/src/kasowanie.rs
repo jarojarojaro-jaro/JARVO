@@ -47,12 +47,49 @@ const WYNIKI_BUDOWANIA: &[&str] = &[
 const SKAN_CZAS: Duration = Duration::from_secs(3);
 pub(crate) const MAX_ZAGNIEZDZEN: usize = 4;
 /// Ile następnych słów zabiera opcja powłoki (`-o pipefail`, `-euo pipefail`, `--rcfile plik`).
-pub(crate) fn wartosci_opcji_powloki(opcja: &str) -> usize {
+fn wartosci_opcji_powloki(opcja: &str) -> usize {
     match opcja {
         "--rcfile" | "--init-file" => 1,
         o if o.starts_with("--") => 0,
         o => o.chars().filter(|z| matches!(z, 'o' | 'O')).count(),
     }
+}
+
+/// Skąd powłoka bierze kod do wykonania.
+pub(crate) enum KodPowloki<'a> {
+    /// `bash -c kod`
+    Argument(&'a Arg),
+    /// `bash <<EOF`, a także `bash -s argument <<EOF`
+    Wejscie,
+    /// `bash plik.sh`: strażnik go nie czyta.
+    Skrypt,
+}
+
+pub(crate) fn kod_powloki(argi: &[Arg]) -> KodPowloki<'_> {
+    let mut z_wejscia = false;
+    let mut i = 0usize;
+    while let Some(a) = argi.get(i) {
+        let t = a.plaski().unwrap_or_default();
+        if !t.starts_with(['-', '+']) {
+            // po `-s` zwykłe słowo to parametr skryptu, a nie jego plik
+            return if z_wejscia {
+                KodPowloki::Wejscie
+            } else {
+                KodPowloki::Skrypt
+            };
+        }
+        let wartosci = wartosci_opcji_powloki(&t);
+        if t.starts_with('-') && !t.starts_with("--") {
+            if t.contains('c') {
+                return argi
+                    .get(i + 1 + wartosci)
+                    .map_or(KodPowloki::Skrypt, KodPowloki::Argument);
+            }
+            z_wejscia = z_wejscia || t.contains('s');
+        }
+        i += 1 + wartosci;
+    }
+    KodPowloki::Wejscie
 }
 
 pub(crate) const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
@@ -67,7 +104,9 @@ const URUCHAMIACZE_Z_WARTOSCIA: &[&str] = &[
     "--python",
     "-p",
     "--directory",
+    "-C",
     "--project",
+    "-P",
     "--package",
     "--extra",
     "--group",
@@ -1034,24 +1073,48 @@ pub(crate) fn bez_tresci(slowa: &[Slowo], zmienne: &HashMap<String, Option<Strin
     false
 }
 
-fn pomin_opcje(argi: &[Arg], krotkie: &str, dlugie: &[&str], przypisania: bool) -> usize {
+/// Miejsce programu za opcjami owijki. `katalog` to jej opcja zmiany katalogu, a drugi wynik to podany w niej katalog:
+/// `-C kat`, `-Ckat`, `-iC kat`, `--chdir kat`, `--chdir=kat`.
+fn pomin_opcje(
+    argi: &[Arg],
+    krotkie: &str,
+    dlugie: &[&str],
+    przypisania: bool,
+    katalog: Option<(char, &str)>,
+) -> (usize, Option<Arg>) {
     let mut i = 0usize;
+    let mut cel: Option<Arg> = None;
     while i < argi.len() {
         let t = match argi[i].plaski() {
             Some(t) => t,
-            None => return i,
+            // `-C$X`: wartości nie znamy, ale to dalej opcja
+            None if argi[i].pokaz.starts_with('-') => argi[i].pokaz.clone(),
+            None => return (i, cel),
+        };
+        let wartosc = |ile: usize| Arg {
+            tekst: argi[i].tekst.is_some().then(|| t.chars().skip(ile).collect()),
+            pokaz: t.chars().skip(ile).collect(),
         };
         if przypisania && regex_przypisanie().is_match(&t).unwrap_or(false) {
             i += 1;
             continue;
         }
         if t == "--" {
-            return i + 1;
+            return (i + 1, cel);
         }
         if !t.starts_with('-') || t == "-" {
-            return i;
+            return (i, cel);
         }
         if t.starts_with("--") {
+            if let Some((_, dluga)) = katalog
+                && let Some(reszta) = t.strip_prefix(dluga)
+            {
+                if reszta.is_empty() {
+                    cel = argi.get(i + 1).cloned();
+                } else if reszta.starts_with('=') {
+                    cel = Some(wartosc(dluga.len() + 1));
+                }
+            }
             i += if dlugie.contains(&t.as_str()) && !t.contains('=') {
                 2
             } else {
@@ -1059,21 +1122,28 @@ fn pomin_opcje(argi: &[Arg], krotkie: &str, dlugie: &[&str], przypisania: bool) 
             };
             continue;
         }
-        i += 1;
         let chars: Vec<char> = t.chars().collect();
         let mut j = 1usize;
+        let mut zajete = 1usize;
         while j < chars.len() {
             let litera = chars[j];
             if krotkie.contains(litera) {
-                if j + 1 >= chars.len() {
-                    i += 1;
+                let osobno = j + 1 >= chars.len();
+                if katalog.is_some_and(|(krotka, _)| krotka == litera) {
+                    cel = if osobno {
+                        argi.get(i + 1).cloned()
+                    } else {
+                        Some(wartosc(j + 1))
+                    };
                 }
+                zajete += usize::from(osobno);
                 break;
             }
             j += 1;
         }
+        i += zajete;
     }
-    i
+    (i, cel)
 }
 
 fn owijka(prog: &str) -> Option<(&'static str, &'static [&'static str], usize)> {
@@ -1132,11 +1202,43 @@ fn owijka(prog: &str) -> Option<(&'static str, &'static [&'static str], usize)> 
     }
 }
 
+/// Miejsce programu w `uv run program`, także za opcjami przed `run`, i katalog, który zmieniają te opcje.
+fn za_uruchamiaczem(prog: &str, argi: &[Arg]) -> Option<(usize, Option<Arg>)> {
+    let mut run = false;
+    let mut cel = None;
+    let mut i = 0usize;
+    while let Some(a) = argi.get(i) {
+        let t = a.plaski().unwrap_or_default();
+        if !run && t == "run" {
+            run = true;
+            i += 1;
+            continue;
+        }
+        if !t.starts_with('-') {
+            break;
+        }
+        if t == "--directory" || (t == "-C" && prog == "poetry") {
+            cel = argi.get(i + 1).cloned();
+        } else if let Some(reszta) = t.strip_prefix("--directory=") {
+            cel = Some(Arg {
+                tekst: Some(reszta.to_owned()),
+                pokaz: reszta.to_owned(),
+            });
+        }
+        i += if URUCHAMIACZE_Z_WARTOSCIA.contains(&t.as_str()) {
+            2
+        } else {
+            1
+        };
+    }
+    run.then_some((i, cel))
+}
+
 pub(crate) fn bez_owijek(
     prog: &str,
     argi: &[Arg],
     cwd: Option<&str>,
-    _dom: &str,
+    dom: &str,
 ) -> (String, Vec<Arg>, Option<String>, bool) {
     let mut prog = prog.to_string();
     let mut argi = argi;
@@ -1144,40 +1246,35 @@ pub(crate) fn bez_owijek(
     let mut xargs = false;
     for _ in 0..8 {
         let i: usize;
-        if URUCHAMIACZE.contains(&prog.as_str()) && !argi.is_empty() && argi[0].plaski().as_deref() == Some("run") {
-            let mut k = 1usize;
-            while k < argi.len() {
-                let pl = argi[k].plaski();
-                if !pl.as_deref().unwrap_or("").starts_with('-') {
-                    break;
-                }
-                k += if pl.as_deref().is_some_and(|t| URUCHAMIACZE_Z_WARTOSCIA.contains(&t)) {
-                    2
-                } else {
-                    1
-                };
-            }
-            i = k;
+        let katalog: Option<Arg>;
+        if URUCHAMIACZE.contains(&prog.as_str())
+            && let Some((k, cel)) = za_uruchamiaczem(&prog, argi)
+        {
+            (i, katalog) = (k, cel);
         } else if let Some((krotkie, dlugie, pozycyjne)) = owijka(&prog) {
             if prog == "command" && !argi.is_empty() && matches!(argi[0].plaski().as_deref(), Some("-v") | Some("-V")) {
                 return (String::new(), Vec::new(), cwd, xargs);
             }
-            if prog == "env" {
-                for a in argi {
-                    let pl = a.plaski();
-                    match pl.as_deref() {
-                        Some("-C") | Some("--chdir") => cwd = None,
-                        Some(t) if t.starts_with("--chdir=") => cwd = None,
-                        _ => {}
-                    }
-                }
-            }
             if prog == "xargs" {
                 xargs = true;
             }
-            i = pomin_opcje(argi, krotkie, dlugie, prog == "env" || prog == "sudo" || prog == "doas") + pozycyjne;
+            let zmiana = match prog.as_str() {
+                "env" => Some(('C', "--chdir")),
+                "sudo" => Some(('D', "--chdir")),
+                _ => None,
+            };
+            let przypisania = matches!(prog.as_str(), "env" | "sudo" | "doas");
+            let (k, cel) = pomin_opcje(argi, krotkie, dlugie, przypisania, zmiana);
+            (i, katalog) = (k + pozycyjne, cel);
         } else {
             break;
+        }
+        if let Some(katalog) = katalog {
+            // program za owijką liczy ścieżki od tego katalogu
+            cwd = match crate::powloka::sciezki_arg(&katalog, cwd.as_deref(), dom) {
+                Some(v) if v.len() == 1 => Some(v[0].clone()),
+                _ => None,
+            };
         }
         if i >= argi.len() || argi[i].plaski().is_none() {
             return (String::new(), Vec::new(), cwd, xargs);
@@ -1776,30 +1873,17 @@ pub(crate) fn kasowania_polecenia(
             }
         }
     } else if POWLOKI.contains(&prog.as_str()) {
-        let mut i = 0usize;
-        while i < argi.len() {
-            let t = match argi[i].plaski() {
-                Some(t) => t,
-                None => return,
-            };
-            if t.starts_with('-') && !t.starts_with("--") && t[1..].contains('c') {
-                if let Some(kod) = argi.get(i + 1 + wartosci_opcji_powloki(&t)) {
-                    match kod.plaski() {
-                        None => kasowanie_nierozebrane(&kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik),
-                        Some(kp) => {
-                            zagniezdzone_polecenie(&kp, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
-                        }
-                    }
+        match kod_powloki(&argi) {
+            KodPowloki::Argument(kod) => match kod.plaski() {
+                None => kasowanie_nierozebrane(&kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik),
+                Some(kp) => zagniezdzone_polecenie(&kp, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc),
+            },
+            KodPowloki::Wejscie => {
+                for tresc in kod_z_wejscia(p) {
+                    zagniezdzone_polecenie(&tresc, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
                 }
-                return;
             }
-            if !(t.starts_with('-') || t.starts_with('+')) {
-                return;
-            }
-            i += 1 + wartosci_opcji_powloki(&t);
-        }
-        for tresc in kod_z_wejscia(p) {
-            zagniezdzone_polecenie(&tresc, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
+            KodPowloki::Skrypt => {}
         }
     } else if prog == "eval" {
         if teksty.iter().any(|t| t.is_none()) {
@@ -2003,7 +2087,7 @@ fn przelacznik(po_dwukropku: &Option<Arg>) -> Option<bool> {
 /// Cele jednego słowa: `Remove-Item a,b` ma dwa, `Remove-Item 'a, b'` jeden. W samym bashu cudzysłowów już nie widać,
 /// więc liczy się i całe słowo, i jego części. Gwiazdka działa w cmd i PowerShellu także w cudzysłowie, a po
 /// `-LiteralPath` (`doslownie`) wcale.
-fn cele_windows(a: &Arg, jezyk: Jezyk, doslownie: bool) -> Vec<Arg> {
+pub(crate) fn cele_windows(a: &Arg, jezyk: Jezyk, doslownie: bool) -> Vec<Arg> {
     let Some(t) = a.tekst.as_deref() else {
         return vec![a.clone()];
     };
@@ -2070,20 +2154,36 @@ fn polecenie_windows(
         if prog == "kill" && sygnal.is_some_and(|s| s == "s" || regex_sygnal().is_match(s).unwrap_or(false)) {
             kill_cmd(argi, wynik);
         }
-    } else if prog == "cmd" {
-        let mut opcje = argi.iter().enumerate();
-        if let Some((i, przyklejony)) = opcje.find_map(|(i, a)| Some((i, kod_po_opcji_cmd(a)?))) {
-            let kod: Vec<Arg> = przyklejony.into_iter().chain(argi[i + 1..].iter().cloned()).collect();
-            if let Some(kod) = kod_z_argumentow(&kod, wynik) {
-                zagniezdzone_polecenie(&kod, Jezyk::Cmd, cwd, dom, wynik, glebokosc);
-            }
-        } else {
-            for kod in kod_z_wejscia(p) {
-                zagniezdzone_polecenie(&kod, Jezyk::Cmd, cwd, dom, wynik, glebokosc);
-            }
+    } else if let Some((jezyk, kody)) = kod_powloki_windows(prog, argi, p, wynik) {
+        for kod in kody {
+            zagniezdzone_polecenie(&kod, jezyk, cwd, dom, wynik, glebokosc);
         }
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Kod, który wykona `cmd`, `powershell` albo `iex`, i jego język; `None`, gdy `prog` to inny program. Kod o nieznanej
+/// treści trafia do `wynik` tak jak w bashu.
+pub(crate) fn kod_powloki_windows(
+    prog: &str,
+    argi: &[Arg],
+    p: &Polecenie,
+    wynik: &mut Vec<Kasowanie>,
+) -> Option<(Jezyk, Vec<String>)> {
+    if prog == "cmd" {
+        let mut opcje = argi.iter().enumerate();
+        let kody = match opcje.find_map(|(i, a)| Some((i, kod_po_opcji_cmd(a)?))) {
+            Some((i, przyklejony)) => {
+                let kod: Vec<Arg> = przyklejony.into_iter().chain(argi[i + 1..].iter().cloned()).collect();
+                kod_z_argumentow(&kod, wynik).into_iter().collect()
+            }
+            None => kod_z_wejscia(p),
+        };
+        Some((Jezyk::Cmd, kody))
     } else if prog == "powershell" || prog == "pwsh" {
-        powershell(argi, p, cwd, dom, wynik, glebokosc);
+        Some((Jezyk::PowerShell, powershell(argi, p, wynik)))
     } else if p.jezyk == Jezyk::PowerShell && matches!(prog, "iex" | "invoke-expression") {
         // `-Command` nazywa jedyny parametr, a kod stoi po nim albo po dwukropku
         let mut kod: Vec<Arg> = Vec::new();
@@ -2097,13 +2197,10 @@ fn polecenie_windows(
                 Some(_) => {}
             }
         }
-        if let Some(kod) = kod_z_argumentow(&kod, wynik) {
-            zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc);
-        }
+        Some((Jezyk::PowerShell, kod_z_argumentow(&kod, wynik).into_iter().collect()))
     } else {
-        return false;
+        None
     }
-    true
 }
 
 /// Opcje programu PowerShell bez wartości w następnym słowie.
@@ -2136,7 +2233,7 @@ fn parametr_powershella(a: &Arg) -> Option<(String, Option<Arg>)> {
 
 /// Kod PowerShella z `-Command`, z `-EncodedCommand` i ze standardowego wejścia. Skrypt z pliku (`-File`) jest tym
 /// samym, czym `bash plik.sh`: strażnik kasowania go nie czyta, o zgodę pyta ogólna reguła dla programów.
-fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
+fn powershell(argi: &[Arg], p: &Polecenie, wynik: &mut Vec<Kasowanie>) -> Vec<String> {
     let mut i = 0usize;
     let mut przyklejony = None;
     while let Some(a) = argi.get(i) {
@@ -2148,18 +2245,19 @@ fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
             przyklejony = po_dwukropku;
             break;
         } else if o == "ec" || "encodedcommand".starts_with(&o) {
-            let Some(kod) = wartosc_opcji(po_dwukropku, argi, &mut i) else {
-                return;
+            let Some(zakodowany) = wartosc_opcji(po_dwukropku, argi, &mut i) else {
+                return Vec::new();
             };
-            match kod.plaski().as_deref().and_then(kod_z_base64) {
-                Some(kod) => zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc),
-                None => kasowanie_nierozebrane(&kod.pokaz, "zakodowane polecenie, którego nie da się odczytać", wynik),
+            let kod = zakodowany.plaski().as_deref().and_then(kod_z_base64);
+            if kod.is_none() {
+                let powod = "zakodowane polecenie, którego nie da się odczytać";
+                kasowanie_nierozebrane(&zakodowany.pokaz, powod, wynik);
             }
-            return;
+            return kod.into_iter().collect();
         } else if "file".starts_with(&o) {
             let plik = wartosc_opcji(po_dwukropku, argi, &mut i).and_then(|plik| plik.plaski());
             if plik.as_deref() != Some("-") {
-                return;
+                return Vec::new();
             }
         } else if po_dwukropku.is_none()
             && !skrot_ps(&o, PRZELACZNIKI_POWERSHELLA)
@@ -2170,9 +2268,7 @@ fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
     }
     let kod: Vec<Arg> = przyklejony.into_iter().chain(argi.iter().skip(i).cloned()).collect();
     let kod = kod_z_argumentow(&kod, wynik);
-    for kod in kod.into_iter().chain(kod_z_wejscia(p)) {
-        zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc);
-    }
+    kod.into_iter().chain(kod_z_wejscia(p)).collect()
 }
 
 /// Kod z `-EncodedCommand`: base64 tekstu UTF-16LE, także bez końcowych `=`.
@@ -2221,6 +2317,11 @@ fn usun_windows(prog: &str, argi: &[Arg], jezyk: Jezyk, cwd: Option<&str>, dom: 
         if !opcje.is_empty() && opcje.iter().all(|(o, _)| opcja_kasowania_cmd(o, opcje.len() > 1)) {
             rek = rek || opcje.iter().any(|(o, _)| o == "s");
             wym = wym || opcje.iter().any(|(o, _)| o == "q" || o == "f");
+            continue;
+        }
+        // cmd nie zna parametrów PowerShella: `rd /s /q C:\kat -WhatIf` kasuje katalog i szuka drugiego o nazwie `-WhatIf`
+        if jezyk == Jezyk::Cmd && prog != "rm" {
+            cele.extend(cele_windows(a, jezyk, false));
             continue;
         }
         let Some((o, po_dwukropku)) = parametr_ps(a) else {
@@ -3693,6 +3794,12 @@ mod testy {
             "powershell -c 'ri -Rec -Fo ~/notatki,~'",
             "cmd /c \"rd /s /q %USERPROFILE%\"",
             "cmd //c rd //s //q /home/ktos",
+            // Neon, cały kod (zgody 1): dla cmd te słowa to nazwy, a nie parametry PowerShella
+            "cmd /c \"rd /s /q %USERPROFILE% -WhatIf\"",
+            "cmd /c \"rd /s /q %USERPROFILE% -wi\"",
+            "cmd /c \"rd /s /q nie_ma -e %USERPROFILE%\"",
+            "cmd /c \"rd /s /q -Exclude %USERPROFILE%\"",
+            "cmd /c \"rmdir /s /q -Recurse:$false %USERPROFILE%\"",
             "rm -rf /home/ktos",
         ] {
             assert_eq!(decyzja(polecenie), "block", "{polecenie}");
@@ -3701,6 +3808,8 @@ mod testy {
             "powershell -Command \"Remove-Item stary.log\"",
             "powershell -Command \"Remove-Item -Recurse -Force ~ -WhatIf\"",
             "cmd /c \"del notatka.txt\"",
+            "cmd /c \"del notatka.txt -kopia.txt\"",
+            "cmd /c \"rd /s /q build\"",
             "rmdir pusty",
         ] {
             assert_eq!(decyzja(polecenie), "approve", "{polecenie}");

@@ -530,7 +530,10 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
                     )));
                 }
             }
-            return Ok(None);
+            // spacja wpisuje znak, ale na przycisku działa jak klik: dalsze zasady też jej dotyczą
+            if sk.last().is_none_or(|k| k != " ") {
+                return Ok(None);
+            }
         }
         let Some(ostatni) = sk.last() else {
             return Ok(None);

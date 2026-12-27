@@ -773,6 +773,13 @@ impl Sterownik {
         raport.insert("window_id".to_owned(), json!(okno.nr));
         let mut cel = String::new();
         if let Some((tekst, znika, adres, limit)) = krok.czekaj.as_ref() {
+            // działanie kroku ocenia `wykonaj`, ale samo czekanie czyta adres i treść strony już tutaj
+            if let Some(wl) = wl
+                && !self.nalezy(okno.nr, wl)
+            {
+                let dane = Map::from_iter([("next_step".to_owned(), json!("fresh_state"))]);
+                return blad_raport(&mut raport, i, &etykieta, "find", "cudze_okno", CUDZE_OKNO, dane);
+            }
             let (ok, ile, opis) = self.czekaj(&okno, tekst.as_str(), *znika, adres.as_str(), *limit);
             let mut wf = Map::new();
             wf.insert("met".to_owned(), Value::Bool(ok));

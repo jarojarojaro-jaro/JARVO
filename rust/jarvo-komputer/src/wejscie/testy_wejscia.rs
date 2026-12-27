@@ -33,6 +33,8 @@ struct Atrapa {
     /// Żądania, które doszły do sterownika.
     zadania: Mutex<Vec<Value>>,
     zwolnione: Mutex<Vec<String>>,
+    /// Rusza raz, gdy wejście uznało zadanie za skończone, a jego okna nie są jeszcze zwolnione.
+    przy_zwolnieniu: Mutex<Option<Hak>>,
 }
 
 fn elementy() -> Vec<Value> {
@@ -76,6 +78,7 @@ impl Atrapa {
             migawki: Mutex::default(),
             zadania: Mutex::default(),
             zwolnione: Mutex::default(),
+            przy_zwolnieniu: Mutex::default(),
         }
     }
 }
@@ -193,8 +196,14 @@ impl SterownikWejscia for Atrapa {
         (!self.bez_okna).then_some(self.okno.nr)
     }
 
-    fn zwolnij_okna(&self, wl: &str) {
-        zamek(&self.zwolnione).push(wl.to_owned());
+    fn zwolnij_okna(&self, wl: &str, wolno: &dyn Fn() -> bool) {
+        let hak = zamek(&self.przy_zwolnieniu).take();
+        if let Some(hak) = hak {
+            hak();
+        }
+        if wolno() {
+            zamek(&self.zwolnione).push(wl.to_owned());
+        }
     }
 
     fn karta_w_sejfie(&self, _nazwa: &str) -> bool {

@@ -59,8 +59,34 @@ fn pytanie(sesja: Value, klucz: Value, opis: Value, nasza: bool, zatwierdzone: b
     (!zatwierdzone || nasza).then(|| vec![sesja, klucz, opis])
 }
 
+/// Zgoda na ten klucz: klucz sesji, czy dała ją wtyczka i czy Hermes ją pamięta.
+fn zgoda(klucz: &Value) -> Result<(Value, bool, bool), String> {
+    serde_json::from_value(wywolaj("zgoda", Value::Array(vec![klucz.clone()]))).map_err(|e| format!("zgoda: {e}"))
+}
+
+/// `[klucz sesji, klucz wzorca, opis]`, gdy Hermes nie zapyta o to wywołanie tylko dlatego, że wcześniejszą zgodę na ten
+/// wzorzec dała w tej sesji wtyczka, a nie człowiek. Działa w każdym trybie Hermesa.
+fn zgoda_wtyczki(narzedzie: &str) -> Result<Option<Vec<Value>>, String> {
+    let (klucz, opis) = if narzedzie == "execute_code" {
+        (Value::from("execute_code"), pobierz("opis_kodu"))
+    } else {
+        let (groznie, klucz, opis): (bool, Value, Value) =
+            serde_json::from_value(pobierz("grozne")).map_err(|e| format!("grozne: {e}"))?;
+        if !groznie {
+            return Ok(None);
+        }
+        (klucz, opis)
+    };
+    let (sesja, nasza, zatwierdzone) = zgoda(&klucz)?;
+    Ok((nasza && zatwierdzone).then(|| vec![sesja, klucz, opis]))
+}
+
 /// `[klucz sesji, klucz wzorca, opis]`, gdy Hermes odda wywołanie strażnikowi smart; `None`, gdy rozstrzygnie sam.
+/// `zgoda:<narzędzie>` pyta tylko o zgodę wtyczki (`zgoda_wtyczki`).
 fn zapyta(narzedzie: &str) -> Result<Option<Vec<Value>>, String> {
+    if let Some(narzedzie) = narzedzie.strip_prefix("zgoda:") {
+        return zgoda_wtyczki(narzedzie);
+    }
     if !smart(&pobierz("tryb"), || fakt("yolo"))? {
         return Ok(None);
     }
@@ -81,8 +107,7 @@ fn zapyta(narzedzie: &str) -> Result<Option<Vec<Value>>, String> {
         };
         wzorzec
     };
-    let (sesja, nasza, zatwierdzone) = serde_json::from_value(wywolaj("zgoda", Value::Array(vec![klucz.clone()])))
-        .map_err(|e| format!("zgoda: {e}"))?;
+    let (sesja, nasza, zatwierdzone) = zgoda(&klucz)?;
     Ok(pytanie(sesja, klucz, opis, nasza, zatwierdzone))
 }
 
@@ -187,6 +212,42 @@ mod testy {
         assert_eq!(decyzja(false, false), prosba);
         assert_eq!(decyzja(true, true), prosba);
         assert_eq!(decyzja(false, true), None);
+    }
+
+    /// Neon, cały kod (zgody 4): po zgodzie wtyczki Hermes już nie zapyta, więc w trybie z pytaniem musi zapytać wtyczka.
+    #[test]
+    fn zgoda_wtyczki_widoczna_takze_poza_trybem_smart() {
+        let odpowiedz = |narzedzie: &str, grozne: bool, nasza: bool, zgoda: bool| {
+            let _k = crate::ustaw_zwrotny(Box::new(move |nazwa: &str, a: Value| {
+                Ok(match nazwa {
+                    "tryb" => json!("manual"),
+                    "opis_kodu" => json!("opis kodu"),
+                    "grozne" => json!([grozne, "recursive delete", "kasowanie"]),
+                    "zgoda" => {
+                        assert!(["execute_code", "recursive delete"].contains(&a[0].as_str().unwrap()));
+                        json!(["panel", nasza, zgoda])
+                    }
+                    _ => panic!("zbędne pytanie: {nazwa}"),
+                })
+            }));
+            dyspozytor("bramka.zapyta", &[json!(narzedzie)]).unwrap()
+        };
+        let kod = "zgoda:execute_code";
+        assert_eq!(
+            odpowiedz(kod, false, true, true),
+            json!(["panel", "execute_code", "opis kodu"])
+        );
+        let terminal = "zgoda:terminal";
+        assert_eq!(
+            odpowiedz(terminal, true, true, true),
+            json!(["panel", "recursive delete", "kasowanie"])
+        );
+        assert_eq!(odpowiedz(terminal, false, true, true), Value::Null);
+        // Bez zgody Hermes zapyta sam, a zgoda człowieka zwalnia.
+        for (nasza, zgoda) in [(false, false), (false, true), (true, false)] {
+            assert_eq!(odpowiedz(kod, false, nasza, zgoda), Value::Null);
+            assert_eq!(odpowiedz(terminal, true, nasza, zgoda), Value::Null);
+        }
     }
 
     #[test]

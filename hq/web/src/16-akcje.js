@@ -74,7 +74,7 @@ const akcje = {
       akcje.ustawRozmowcow(a.rozmowcy);
       if (wDrodze.length) sklep.ustaw((s) => wDrodze.reduce((st, z) => Os.zastosujZdarzenie(st, z.typ, z.dane, z.id), s));
       akcje.ustawAgentow(a.agenci);
-      sklep.ustaw((s) => ({ ...s, gotowosc: a.gotowosc || null,
+      sklep.ustaw((s) => ({ ...s, gotowosc: a.gotowosc || null, wlasciciel: a.wlasciciel || null,
         aktualizacja: a.aktualizacja || null, funkcje: a.funkcje || {},
         wersja: a.wersja || null, blad_aplikacji: false, dostep: a.dostep || null, aplikacje: a.aplikacje || [],
         raporty: { ...s.raporty, nieprzeczytane: (a.raporty && a.raporty.nieprzeczytane) || 0 } }));

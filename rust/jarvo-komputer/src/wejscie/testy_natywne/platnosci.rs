@@ -15,7 +15,7 @@ fn wejscie(katalog: &Path) -> Arc<Wejscie> {
 }
 
 fn zapisz(wejscie: &Wejscie, strona: &str, tytul: &str, zadanie: &str) -> Result<(), BladZgody> {
-    wejscie.zapisz_platnosc(strona, tytul, "", false, zadanie, None, None)
+    wejscie.zapisz_platnosc(strona, tytul, "", false, zadanie, None, None, || Ok(()))
 }
 
 fn istnieje_juz(wynik: Result<(), BladZgody>) {

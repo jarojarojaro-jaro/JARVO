@@ -13,6 +13,8 @@ use fancy_regex::{Captures, Regex as FancyRegex};
 use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::canonical_combining_class};
 
+use jarvo_fundament::blad::Blad;
+use jarvo_fundament::przenosne::{czytaj, zapisz_atomowo};
 use jarvo_fundament::sciezka::{tekst_sciezki, zlacz_wiele};
 use jarvo_fundament::system;
 
@@ -219,6 +221,12 @@ pub(crate) fn hermes_zapyta(narzedzie: &str, tresc: &str) -> Option<(String, Str
     }
 }
 
+/// Opis wzorca, o który Hermes już nie zapyta, bo zgodę na resztę sesji dała mu wtyczka (`hermes_przepusc`).
+pub(crate) fn zgoda_wtyczki(narzedzie: &str, tresc: &str) -> Option<String> {
+    let w = wywolaj("hermes_zapyta", json!([format!("zgoda:{narzedzie}"), tresc]));
+    w.get(2).map(jako_tekst)
+}
+
 pub(crate) fn smart_werdykt(tresc: &str, opis: &str, klucz: &str, sesja: &str) -> String {
     let w = wywolaj("smart_werdykt", json!([tresc, opis, klucz, sesja]));
     match w {
@@ -382,43 +390,34 @@ pub(crate) fn tryb_z_pliku(home: &Path) -> Option<String> {
     };
     let znak: ZnakPliku = (mtime_ns(&meta), meta.len());
     let klucz = tekst_sciezki(&p);
+    let znany = STAN_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&klucz)
+        .cloned();
+    if let Some((z, t)) = &znany
+        && *z == znak
     {
-        let cache = STAN_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((z, t)) = cache.get(&klucz)
-            && *z == znak
-        {
-            return t.clone();
-        }
+        return t.clone();
     }
-    let t = match std::fs::read(&p) {
-        Ok(bajty) => {
-            let dane = if bajty.starts_with(&[0xEF, 0xBB, 0xBF]) {
-                &bajty[3..]
-            } else {
-                &bajty[..]
-            };
-            match std::str::from_utf8(dane) {
-                Ok(tekst) => match serde_json::from_str::<Value>(tekst) {
-                    Ok(Value::Object(mapa)) => match mapa.get("tryb") {
-                        Some(Value::String(s)) if matches!(s.as_str(), "pytaj" | "projekt" | "auto") => Some(s.clone()),
-                        _ => None,
-                    },
-                    _ => None,
-                },
-                Err(_) => None,
-            }
-        }
-        Err(_) => None,
+    let Ok(bajty) = czytaj(&p, 10) else {
+        // Plik jest, ale chwilowo nie da się go przeczytać: następne wywołanie spróbuje od nowa. Do tego czasu działa
+        // ostatni znany tryb, a bez niego pytamy, bo cichy powrót do „auto” wyłączyłby pytania ustawione przez właściciela.
+        return znany.map_or_else(|| Some("pytaj".to_owned()), |(_, t)| t);
+    };
+    let dane = bajty.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bajty);
+    let t = match serde_json::from_slice::<Value>(dane) {
+        Ok(Value::Object(mapa)) => match mapa.get("tryb") {
+            Some(Value::String(s)) if matches!(s.as_str(), "pytaj" | "projekt" | "auto") => Some(s.clone()),
+            _ => None,
+        },
+        _ => None,
     };
     STAN_CACHE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(klucz, (znak, t.clone()));
     t
-}
-
-fn jest_permission_error(e: &io::Error) -> bool {
-    e.kind() == io::ErrorKind::PermissionDenied
 }
 
 fn nazwa_wyjatku_io(e: &io::Error) -> &'static str {
@@ -438,52 +437,15 @@ fn nazwa_wyjatku_io(e: &io::Error) -> &'static str {
     }
 }
 
-// Windows: zdejmuje atrybut tylko do odczytu po kopii; gałąź unix ustawia tryb przez PermissionsExt.
-#[allow(clippy::permissions_set_readonly_false)]
-pub(crate) fn zapisz_tryb(home: &Path, tryb: &str) -> io::Result<PathBuf> {
-    let p = sciezka_stanu(Some(home));
-    if let Some(rodzic) = p.parent() {
-        std::fs::create_dir_all(rodzic)?;
-    }
-    let nazwa = p
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "stan.json".to_owned());
-    let tmp = p.with_file_name(format!("{nazwa}.{}.tmp", std::process::id()));
+pub(crate) fn zapisz_tryb(home: &Path, tryb: &str) -> Result<(), Blad> {
     let teraz = Local::now().format("%Y-%m-%dT%H:%M:%S").to_string();
-    let tryb_json = serde_json::to_string(tryb).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let teraz_json = serde_json::to_string(&teraz).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let mut tresc = format!("{{\"tryb\": {tryb_json}, \"zmieniono\": {teraz_json}, \"przez\": \"/tryb\"}}\n");
-    if cfg!(windows) {
-        tresc = tresc.replace('\n', "\r\n");
-    }
-    std::fs::write(&tmp, tresc.as_bytes())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
-    #[cfg(windows)]
-    {
-        if let Ok(meta) = std::fs::metadata(&tmp) {
-            let mut perms = meta.permissions();
-            perms.set_readonly(false);
-            let _ = std::fs::set_permissions(&tmp, perms);
-        }
-    }
-    for proba in 0u64..6 {
-        match std::fs::rename(&tmp, &p) {
-            Ok(()) => break,
-            Err(e) if jest_permission_error(&e) => {
-                if proba == 5 {
-                    return Err(e);
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50 * (proba + 1)));
-            }
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(p)
+    let koniec = if cfg!(windows) { "\r\n" } else { "\n" };
+    let tresc = format!(
+        "{{\"tryb\": {}, \"zmieniono\": {}, \"przez\": \"/tryb\"}}{koniec}",
+        json!(tryb),
+        json!(teraz)
+    );
+    zapisz_atomowo(&sciezka_stanu(Some(home)), tresc.as_bytes(), None, 6)
 }
 
 pub(crate) fn tryb_zgod(home: Option<&Path>) -> (String, String) {
@@ -539,7 +501,7 @@ pub(crate) fn opis_stanu(home: &Path) -> String {
     linie.join("\n")
 }
 
-fn polecenie_tryb_wew(raw_args: &str) -> io::Result<String> {
+fn polecenie_tryb_wew(raw_args: &str) -> Result<String, Blad> {
     let home = hermes_home();
     let arg = system::py_strip(raw_args);
     if arg.is_empty() || matches!(arg.to_lowercase().as_str(), "status" | "stan" | "?") {
@@ -578,7 +540,7 @@ pub(crate) fn polecenie_tryb(raw_args: &str) -> String {
     match polecenie_tryb_wew(raw_args) {
         Ok(odp) => odp,
         Err(e) => {
-            let nazwa = nazwa_wyjatku_io(&e);
+            let nazwa = e.zrodlo_systemu().map_or("OSError", nazwa_wyjatku_io);
             crate::wywolaj("warning", json!([format!("jarvo-zgody: /tryb: {e}")]));
             format!("jarvo-zgody: nie udało się zmienić trybu ({nazwa}).")
         }

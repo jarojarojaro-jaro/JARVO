@@ -15,7 +15,7 @@ use crate::kasowanie::{self, Kasowanie};
 use crate::kontekst::maskuj;
 use crate::sciezki::{realna, z_msys};
 
-mod windows;
+pub(crate) mod windows;
 
 // ------------------------------------------------------------------------------------------------ stałe z początku pliku
 
@@ -317,6 +317,8 @@ pub(crate) struct Polecenie {
     pub lacznik: String,
     pub heredoki: Vec<String>,
     pub jezyk: Jezyk,
+    /// `$x = polecenie` w PowerShellu: wynik idzie do zmiennej, a nie na ekran.
+    pub do_zmiennej: bool,
 }
 
 /// Jedno słowo po rozwinięciu (wariant klamer to osobny argument, jak w bash).

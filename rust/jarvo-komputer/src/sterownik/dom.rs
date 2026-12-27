@@ -201,21 +201,10 @@ impl Sterownik {
             {
                 return Ok(obj_id.to_owned());
             }
-            {
-                let mut dane = okno.stan();
-                match ramka {
-                    Some(r) if !r.is_empty() => {
-                        dane.swiaty
-                            .retain(|(s, rr), _| !(s.as_str() == sesja && rr.as_str() == r));
-                    }
-                    _ => {
-                        let klucz = dane.swiaty.keys().find(|(s, _)| s.as_str() == sesja).cloned();
-                        if let Some(klucz) = klucz {
-                            dane.swiaty.remove(&klucz);
-                        }
-                    }
-                }
-            }
+            // tylko ten kontekst jest nieważny; główna ramka (`None`) ma w pamięci klucz ze swoim identyfikatorem
+            okno.stan()
+                .swiaty
+                .retain(|(s, _), v| !(s.as_str() == sesja && *v == ctx));
         }
         Err(Blad::nowy(
             "wezel",

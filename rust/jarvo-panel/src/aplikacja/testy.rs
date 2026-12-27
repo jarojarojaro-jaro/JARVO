@@ -233,7 +233,7 @@ async fn blad_zapisu_profilu_cofa_opowiesc_takze_bez_zmiany_jezyka() {
     let historia = p.tekst("opowieść właściciela.md");
     let profil = p.tekst("USER.md");
     // Tylko zapis profilu kończy się błędem, katalog opowieści pozostaje zapisywalny.
-    fs::create_dir(p.plik(&format!(".USER.md.{}.tmp", std::process::id()))).unwrap();
+    AWARIA_ZAPISU.lock().unwrap().push(p.plik("USER.md"));
     for jezyk in [json!("en"), json!("pl"), Value::Null] {
         for tekst in ["", "Inna firma"] {
             let mut dane = json!({"imie": "Ola", "historia": tekst});
@@ -385,6 +385,47 @@ async fn jezyk_spotkania_zostaje_w_profilu_a_cudzy_wpis_zostaje() {
         (p.odczyt().await["jezyk"].clone(), jezyk_logowania(&user)),
         (json!("pl"), "")
     );
+}
+
+/// Koniec pierwszego spotkania: profil i język zapisują dwa żądania naraz.
+#[test]
+fn rownoczesne_zapisy_profilu_nie_gubia_sie_nawzajem() {
+    let dom = tempfile::tempdir().unwrap();
+    let user = dom.path().join("USER.md");
+    fs::write(&user, SZABLON_USER).unwrap();
+    for nr in 0..200 {
+        let (zajecie, jezyk) = (format!("zajęcie {nr}"), ["en", "pl"][nr % 2]);
+        let dane = waliduj_poznanie(&json!({"imie": "Ola", "zajecie": zajecie})).unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| zapisz_poznanie_sciezka(&user, &dane, DZIS).unwrap());
+            s.spawn(|| zapisz_jezyk(&user, jezyk).unwrap());
+        });
+        let po = poznanie_zapisane(&user);
+        assert_eq!((&po["zajecie"], &po["jezyk"]), (&json!(zajecie), &json!(jezyk)));
+    }
+}
+
+#[test]
+fn rownoczesne_zapisy_pierwszej_sesji_zostawiaja_caly_plik() {
+    let dom = tempfile::tempdir().unwrap();
+    let plik = dom.path().join("pierwsza-sesja.json");
+    let proba = super::Proba {
+        watek_id: "w_1".to_owned(),
+        wpis_id: "m_1".to_owned(),
+    };
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                for _ in 0..200 {
+                    zapisz_probe(&plik, &proba).unwrap();
+                    zapisz_pierwsza_sesja(&plik, "w_1", 1.0).unwrap();
+                    let tekst = fs::read_to_string(&plik).unwrap();
+                    assert!(serde_json::from_str::<Value>(&tekst).is_ok(), "{tekst}");
+                }
+            });
+        }
+    });
+    assert_eq!(fs::read_dir(dom.path()).unwrap().count(), 1, "zostały pliki tymczasowe");
 }
 
 #[test]

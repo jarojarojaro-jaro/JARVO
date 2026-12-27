@@ -561,6 +561,39 @@ fn rozmowy_jednej_bramy_to_osobne_zadania() {
     }
 }
 
+/// Ostatnia sesja zadania kończy się w chwili, gdy to samo zadanie wraca nową sesją: jego okna zostają. Dopiero koniec
+/// nowej sesji je zwalnia.
+#[test]
+fn wznowione_zadanie_nie_traci_okien_przez_koniec_starej_sesji() {
+    let s = Scena::nowa();
+    let grupa = json!({"grupa": "a".repeat(32), "rozmowa": "c1aaaaaaaaaaaaaa"});
+    let dolacz = || {
+        let mut k = s.klient();
+        k.wyslij(&json!({"jsonrpc": "2.0", "method": GRUPA, "params": &grupa}).to_string());
+        assert_eq!(kod(&k.patrz()), "ok");
+        k
+    };
+    let stara = dolacz();
+    let (konczy, czeka) = mpsc::channel();
+    let (dalej, wolno_dalej) = mpsc::channel::<()>();
+    *zamek(&s.atrapa.przy_zwolnieniu) = Some(Box::new(move || {
+        konczy.send(()).unwrap();
+        wolno_dalej.recv().unwrap();
+    }));
+    let Klient { strumien, watek, .. } = stara;
+    drop(strumien);
+    czeka.recv_timeout(Duration::from_secs(20)).unwrap();
+    let nowa = dolacz();
+    dalej.send(()).unwrap();
+    watek.join().unwrap();
+    assert!(
+        zamek(&s.atrapa.zwolnione).is_empty(),
+        "okna wznowionego zadania zwolnione"
+    );
+    nowa.zamknij();
+    assert_eq!(zamek(&s.atrapa.zwolnione).len(), 1);
+}
+
 /// Kanał `ster` pod adresem, pod którym szuka go wtyczka.
 struct UslugaSter {
     adres: String,

@@ -369,7 +369,7 @@ impl SterownikWejscia for SterownikProby {
         }
     }
 
-    fn zwolnij_okna(&self, wl: &str) {
+    fn zwolnij_okna(&self, wl: &str, _wolno: &dyn Fn() -> bool) {
         let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         stan.zwolnione.push(wl.to_owned());
         for w in stan.okna.values_mut() {

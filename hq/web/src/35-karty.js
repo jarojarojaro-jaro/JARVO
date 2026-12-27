@@ -99,7 +99,7 @@ function PytanieKarty({ k, naStarcie }) {
       if (err.status !== 409 || err.kod !== "nieaktualne") {
         if (err.kod === "wznowienie") setZapisana(tekst);
         if (err.kod === "zapisana_inna") setZapisana(err.dane.odpowiedz);
-        wysylam.current = false; setTrwa(false); setBlad(bladTekst(err));
+        wysylam.current = false; setTrwa(false); setBlad(err.tekst());
         return;
       }
       setKoniec("karta.zamkniete");
@@ -129,9 +129,15 @@ function PasekEtapow({ etap }) {
 }
 
 // jedna linia „co teraz”: ostatni krok sesji pracownika (czasownik + szczegół) albo jego ostatnie zdanie / notatka
+// Słowa są te same co w krokach rozmowy; polecenie powłoki i kod czyta się dopiero po otwarciu przebiegu pracy (27.12:
+// pod zadaniem stało „terminal cd …/udzial && ls -la && ls out 2>/dev/null”)
+const KOD_W_KROKU = /^(?!https?:\/\/).*(?:[;{}]|&&|\|\||=>|\w\()/s;
 function terazKarty(k) {
   const t = k.teraz;
-  return t?.verb ? `${isPL() ? t.verb : t.verb_en || t.verb}${t.detail ? ` ${sciezkiKroku(t.detail)}` : ""}` : t?.tekst || k.notatka;
+  if (!t?.verb) return bezZnakowMd(t?.tekst || k.notatka);
+  const robi = isPL() ? t.verb : t.verb_en || t.verb;
+  if (t.ikona === "terminal") return t.verb === "terminal" ? T("karta.w_terminalu") : robi;
+  return `${robi}${t.detail && !KOD_W_KROKU.test(t.detail) ? ` ${sciezkiKroku(t.detail)}` : ""}`;
 }
 function TerazKarty({ k }) {
   if (k.pytanie) return html`<${PytanieKarty} key=${k.pytanie} k=${k}/>`;

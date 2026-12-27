@@ -564,7 +564,7 @@ impl Sterownik {
                 && !tekst.contains(['\r', '\n'])
                 && let Some(pole) = self.pole_czasu(&okno, cel)
             {
-                return self.ustaw_wartosc(&okno, cel, (x, y), Some(&pole), &tekst);
+                return self.ustaw_wartosc(&okno, cel, Some(&pole), &tekst);
             }
             if el.as_ref().is_some_and(|c| c.0.as_str() == "pasek") {
                 {
@@ -647,7 +647,7 @@ impl Sterownik {
 
     pub(crate) fn set_value(&self, args: &Value) -> Wynik<Value> {
         let okno = self.okno_z(args)?;
-        let (x, y, el) = self.punkt_celu(&okno, args, "set_value", true)?;
+        let (_, _, el) = self.punkt_celu(&okno, args, "set_value", true)?;
         let wartosc = str_or_empty(args.get("value"));
         if el.as_ref().is_some_and(|c| c.0.as_str() == "pasek") {
             let nowa = zamien_nowe_linie_na_spacje(&wartosc);
@@ -669,7 +669,7 @@ impl Sterownik {
         }
         let cel = el.unwrap();
         let pole = self.pole_czasu(&okno, &cel);
-        self.ustaw_wartosc(&okno, &cel, (x, y), pole.as_ref(), &wartosc)
+        self.ustaw_wartosc(&okno, &cel, pole.as_ref(), &wartosc)
     }
 
     /// Cechy pola daty albo godziny (`JS_POLE_CZASU`); `None` dla każdego innego elementu.
@@ -683,14 +683,7 @@ impl Sterownik {
     }
 
     /// Dzień, miesiąc, godzina albo AM/PM pola daty: klik w tę część i klawisze, jak z klawiatury.
-    fn wpisz_czesc_czasu(
-        &self,
-        okno: &Okno,
-        cel: &Cel,
-        (x, y): (f64, f64),
-        pole: &Value,
-        wartosc: &str,
-    ) -> Wynik<Value> {
+    fn wpisz_czesc_czasu(&self, okno: &Okno, cel: &Cel, pole: &Value, wartosc: &str) -> Wynik<Value> {
         let cala = match pole.get("typ").and_then(Value::as_str) {
             Some("time") => "GG:MM",
             Some("datetime-local") => "RRRR-MM-DDTGG:MM",
@@ -719,6 +712,8 @@ impl Sterownik {
                 ));
             }
         };
+        let (x, y) = self.srodek(okno, &cel.0, cel.1, cel.2.as_deref())?;
+        self.przewiniecie_stanu(okno);
         let (x, y) = self.dojedz(okno, Some(cel), x, y)?;
         self.mysz(okno, x, y, "left", 1, 0, Some(cel))?;
         self.fokus_po_kliknieciu(okno, cel, x, y)?;
@@ -749,18 +744,11 @@ impl Sterownik {
     }
 
     /// Wartość elementu `cel`; `pole`: cechy pola daty, gdy to ono (jego część przyjmuje swoją liczbę albo całą wartość pola).
-    fn ustaw_wartosc(
-        &self,
-        okno: &Okno,
-        cel: &Cel,
-        punkt: (f64, f64),
-        pole: Option<&Value>,
-        wartosc: &str,
-    ) -> Wynik<Value> {
+    fn ustaw_wartosc(&self, okno: &Okno, cel: &Cel, pole: Option<&Value>, wartosc: &str) -> Wynik<Value> {
         if let Some(p) = pole.filter(|p| p.get("czesc").is_some_and(prawda))
             && !wartosc.contains(['-', ':'])
         {
-            return self.wpisz_czesc_czasu(okno, cel, punkt, p, wartosc.trim());
+            return self.wpisz_czesc_czasu(okno, cel, p, wartosc.trim());
         }
         let argumenty = [Value::String(wartosc.to_owned())];
         let wynik_js = (|| -> Wynik<Value> {

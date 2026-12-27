@@ -11,7 +11,8 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
@@ -1512,6 +1513,7 @@ fn ustaw_jezyk(linie: &mut Vec<String>, jezyk: &str) {
 }
 
 fn zapisz_jezyk(user_md: &Path, jezyk: &str) -> io::Result<()> {
+    let _zapis = zamek_profilu();
     let tekst = match czytaj_lossy(user_md) {
         Ok(t) => t,
         Err(e) if e.kind() == io::ErrorKind::NotFound => SZABLON_USER.to_owned(),
@@ -1726,7 +1728,14 @@ fn _dopisz_liste(linie: &mut Vec<String>, naglowek: &str, pozycje: &[String]) {
     linie.splice(zakres, sekcja);
 }
 
+/// `USER.md` zmieniają dwie trasy: odczyt, zmiana i zapis jednej nie mogą nachodzić na drugą.
+fn zamek_profilu() -> MutexGuard<'static, ()> {
+    static ZAMEK: Mutex<()> = Mutex::new(());
+    ZAMEK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn zapisz_poznanie_sciezka(sciezka: &Path, dane: &PoznanieDane, dzis: &str) -> io::Result<Value> {
+    let _zapis = zamek_profilu();
     let tekst = match czytaj_lossy(sciezka) {
         Ok(t) => t,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
@@ -1827,16 +1836,35 @@ fn zapisz_poznanie_sciezka(sciezka: &Path, dane: &PoznanieDane, dzis: &str) -> i
     Ok(wlasciciel_sciezka(sciezka))
 }
 
+/// Każdy zapis ma własny plik tymczasowy, więc dwa naraz sobie nie szkodzą: zostaje cała treść ostatniego.
 fn zapisz_atomowo(sciezka: &Path, tresc: &str) -> io::Result<()> {
     zapisz_bajty_atomowo(sciezka, tresc.as_bytes())
 }
 
+/// Próby: zapis pod tymi ścieżkami kończy się błędem (nazwa pliku tymczasowego nie jest już do przewidzenia).
+#[cfg(test)]
+static AWARIA_ZAPISU: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 fn zapisz_bajty_atomowo(sciezka: &Path, tresc: &[u8]) -> io::Result<()> {
+    static NUMER: AtomicU64 = AtomicU64::new(0);
+    #[cfg(test)]
+    if AWARIA_ZAPISU
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|p| p == sciezka)
+    {
+        return Err(io::Error::other("próba: zapis pada"));
+    }
     fs::create_dir_all(rodzic_pathlib(sciezka))?;
     let mut tmp_nazwa = OsString::from(".");
     tmp_nazwa.push(sciezka.file_name().unwrap_or_default());
-    tmp_nazwa.push(format!(".{}.tmp", std::process::id()));
-    zapisz_i_zastap(&sciezka.with_file_name(tmp_nazwa), sciezka, tresc)
+    let numer = NUMER.fetch_add(1, Ordering::Relaxed);
+    tmp_nazwa.push(format!(".{}.{numer}.tmp", std::process::id()));
+    let tmp = sciezka.with_file_name(tmp_nazwa);
+    zapisz_i_zastap(&tmp, sciezka, tresc).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
 }
 
 fn zapisz_i_zastap(tmp: &Path, cel: &Path, dane: &[u8]) -> io::Result<()> {
@@ -1921,14 +1949,7 @@ fn zapisz_pierwsza_sesja(sciezka: &Path, watek_id: &str, at: f64) -> io::Result<
 }
 
 fn zapisz_stan_pierwszej(sciezka: &Path, dane: &Value) -> io::Result<()> {
-    let rodzic = rodzic_pathlib(sciezka);
-    fs::create_dir_all(&rodzic)?;
-    let nazwa = sciezka.file_name().unwrap_or_default();
-    let mut tmp_nazwa = nazwa.to_os_string();
-    tmp_nazwa.push(".tmp");
-    let tmp = sciezka.with_file_name(tmp_nazwa);
-    let tekst = fjson::dumps(dane, true, false, None);
-    zapisz_i_zastap(&tmp, sciezka, tekst.as_bytes())
+    zapisz_atomowo(sciezka, &fjson::dumps(dane, true, false, None))
 }
 
 fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {

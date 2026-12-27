@@ -52,8 +52,8 @@ impl SterownikWejscia for Sterownik {
         self.aktywne_okno(wl)
     }
 
-    fn zwolnij_okna(&self, wl: &str) {
-        self.zwolnij_okna(wl);
+    fn zwolnij_okna(&self, wl: &str, wolno: &dyn Fn() -> bool) {
+        self.zwolnij_okna(wl, wolno);
     }
 
     fn karta_w_sejfie(&self, nazwa: &str) -> bool {
