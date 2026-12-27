@@ -990,13 +990,15 @@ where
     if let Some((wynik, odswiez)) = trafienie {
         if odswiez {
             let (pamiec, profil, pytanie) = (pamiec.clone(), profil.to_owned(), pytanie());
+            // Ręczne odświeżenie zastępuje Arc także wtedy, gdy konfiguracja profilu się nie zmienia.
+            let poprzedni = wynik.clone();
             tokio::spawn(async move {
                 let nowy = pytanie.await;
                 let mut g = zablokuj(&pamiec);
                 let Some(w) = g.mapa(rodzaj).get_mut(&profil) else {
                     return;
                 };
-                if w.odcisk == odcisk {
+                if w.odcisk == odcisk && Arc::ptr_eq(&w.wynik, &poprzedni) {
                     w.odswieza = false;
                     w.at = monotonic_s();
                     match nowy.filter(pelna) {
@@ -6180,6 +6182,35 @@ mod testy {
         assert_eq!(pytania.load(SeqCst), 4);
         // zmieniona konfiguracja albo nowy klucz: pyta od nowa
         assert_eq!(pytaj("b", true).await, Some(json!(5)));
+    }
+
+    #[tokio::test]
+    async fn spoznione_odswiezenie_nie_cofa_recznego_wyboru() {
+        let rodzaj = RodzajPomocnika::Brama;
+        for odpowiedz in [Some(json!("stary")), None] {
+            let pamiec = Arc::new(Mutex::new(PamiecPomocnika::default()));
+            let zapisz = |model: &str| {
+                zapamietaj_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), Arc::new(json!(model)));
+            };
+            zapisz("pierwszy");
+            zablokuj(&pamiec).brama.get_mut("jarvo").unwrap().at -= POMOCNIK_TTL_S + 1.0;
+            let (wznow, czekaj) = tokio::sync::oneshot::channel();
+            let (koniec, zakonczono) = tokio::sync::oneshot::channel();
+            let pytanie = move || async move {
+                czekaj.await.unwrap();
+                koniec.send(()).unwrap();
+                odpowiedz
+            };
+            let stary = pamietana_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), pytanie).await;
+            assert_eq!(stary.as_deref(), Some(&json!("pierwszy")));
+            zapisz("wybrany");
+            let kiedy = zablokuj(&pamiec).brama["jarvo"].at;
+            wznow.send(()).unwrap();
+            zakonczono.await.unwrap();
+            let g = zablokuj(&pamiec);
+            assert_eq!(*g.brama["jarvo"].wynik, json!("wybrany"));
+            assert_eq!(g.brama["jarvo"].at, kiedy);
+        }
     }
 
     #[tokio::test]
