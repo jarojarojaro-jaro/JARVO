@@ -6003,7 +6003,7 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
           return po(S.os, () => ({ pozycje: znane.concat(str), przed: i > 0 && !od ? "0" : null, po: String(i + str.length) }));
         },
       },
-      subskrypcje: (_k, { watki }) => po(S.post, () => { S.sub = new Set(watki); }),
+      subskrypcje: (_k, { watki }) => po(S.post, () => { S.sub = new Set(watki); if (S.bezOdpowiedzi) throw new Error("siec"); }),
     };
     const document = { visibilityState: "visible", addEventListener: (t, f) => { (sluchacze[t] = sluchacze[t] || new Set()).add(f); },
       removeEventListener: (t, f) => sluchacze[t] && sluchacze[t].delete(f) };
@@ -6073,6 +6073,39 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     eq(widac("w_j"), ["m1", "m2"]);
     await czekaj(20000);
     eq(widac("w_j"), ["m1", "m2"]);
+  });
+
+  // przejścia szybsze niż sieć: serwer na końcu zna otwartą rozmowę, a nowa odpowiedź przychodzi strumieniem
+  rozmowa("powrót do rozmowy, zanim serwer przyjął poprzednią zmianę, nie urywa strumienia", async ({ S, czekaj, otworz }) => {
+    let zamknij = otworz("w_j");
+    await czekaj(3000);
+    S.post = 300;
+    zamknij(); zamknij = otworz("w_k");
+    await czekaj(150);
+    zamknij(); otworz("w_j");
+    await czekaj(2000);
+    eq([...S.sub], ["w_j"]);
+  });
+  rozmowa("starsza zmiana, która doszła po nowszej, nie zostaje na serwerze", async ({ S, czekaj, otworz }) => {
+    S.post = 500;
+    const zamknij = otworz("w_j");
+    await czekaj(150);
+    S.post = 20;
+    zamknij(); otworz("w_k");
+    await czekaj(2000);
+    eq([...S.sub], ["w_k"]);
+  });
+  rozmowa("zmiana bez odpowiedzi serwera: powrót do poprzedniej rozmowy zgłasza ją jeszcze raz", async ({ S, czekaj, otworz }) => {
+    let zamknij = otworz("w_j");
+    await czekaj(3000);
+    S.bezOdpowiedzi = true;
+    zamknij(); zamknij = otworz("w_k");
+    await czekaj(1000);
+    eq([...S.sub], ["w_k"]);
+    S.bezOdpowiedzi = false;
+    zamknij(); otworz("w_j");
+    await czekaj(1000);
+    eq([...S.sub], ["w_j"]);
   });
 
   rozmowa("powrót nie pobiera ponownie strony i zachowuje brakującą odpowiedź", async ({ S, czekaj, otworz, widac }, tekst) => {
