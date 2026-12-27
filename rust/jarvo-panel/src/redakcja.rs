@@ -11,37 +11,51 @@ use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 use jarvo_logika_komputera::infra_zasady;
 use regex::{Captures, Regex};
 
-/// Limit kroków wzorców z nawrotami: domyślny milion kończył się na tekście od ok. 90 kB bez żadnego sekretu.
-const LIMIT_KROKOW: usize = 50_000_000;
+/// Wzorzec z nawrotami w dwóch budżetach kroków. Domyślny milion kończył się na tekście od ok. 90 kB bez żadnego
+/// sekretu i cała odpowiedź wracała jako `[redaction-unavailable]`; długi tekst dostaje więc większy budżet, a krótki
+/// zostaje przy domyślnym, żeby złośliwy wiersz w kroku nie kosztował panelu pięćdziesiąt razy więcej.
+struct Wzor {
+    zwykly: FancyRegex,
+    dlugi: FancyRegex,
+}
 
-/// Podmienia dopasowania w całym tekście. Gdy wzorzec mimo limitu nie przejdzie całości, idzie wiersz po wierszu,
-/// a wiersz, którego nie da się sprawdzić, jest ukrywany w całości: reszta tekstu zostaje.
+const DLUGI_OD: usize = 64 * 1024;
+const KROKI_DLUGIEGO: usize = 50_000_000;
+
+impl Wzor {
+    fn nowy(wzor: &str, bez_wielkosci_liter: bool) -> Self {
+        let zbuduj = |kroki: Option<usize>| {
+            let mut b = FancyRegexBuilder::new(wzor);
+            b.case_insensitive(bez_wielkosci_liter);
+            if let Some(k) = kroki {
+                b.backtrack_limit(k);
+            }
+            b.build().expect("wzorzec redakcji")
+        };
+        Self {
+            zwykly: zbuduj(None),
+            dlugi: zbuduj(Some(KROKI_DLUGIEGO)),
+        }
+    }
+
+    fn dla(&self, tekst: &str) -> &FancyRegex {
+        if tekst.len() > DLUGI_OD {
+            &self.dlugi
+        } else {
+            &self.zwykly
+        }
+    }
+}
+
 fn zamien_fancy(
-    re: &FancyRegex,
+    wzor: &Wzor,
     tekst: &str,
     mut zamiana: impl FnMut(&fancy_regex::Captures<'_, str>) -> String,
 ) -> String {
-    if let Some(wynik) = zamien_fancy_raz(re, tekst, &mut zamiana) {
-        return wynik;
-    }
-    tekst
-        .split_inclusive('\n')
-        .map(|wiersz| {
-            zamien_fancy_raz(re, wiersz, &mut zamiana)
-                .unwrap_or_else(|| format!("{UKRYTE}{}", if wiersz.ends_with('\n') { "\n" } else { "" }))
-        })
-        .collect()
-}
-
-fn zamien_fancy_raz(
-    re: &FancyRegex,
-    tekst: &str,
-    zamiana: &mut impl FnMut(&fancy_regex::Captures<'_, str>) -> String,
-) -> Option<String> {
     let mut out = String::with_capacity(tekst.len());
     let mut ostatni = 0usize;
-    for caps in re.captures_iter(tekst) {
-        let caps = caps.ok()?;
+    for caps in wzor.dla(tekst).captures_iter(tekst) {
+        let caps = caps.expect("redakcja: błąd wzorca");
         let Some(m) = caps.get(0) else { continue };
         if m.start() < ostatni {
             continue;
@@ -51,7 +65,7 @@ fn zamien_fancy_raz(
         ostatni = m.end();
     }
     out.push_str(&tekst[ostatni..]);
-    Some(out)
+    out
 }
 
 pub(crate) const UKRYTE: &str = "[ukryte]";
@@ -132,7 +146,7 @@ fn utajnij_wzorce_ochrony(tekst: &str) -> String {
     let mut wynik = String::with_capacity(tekst.len());
     let mut ostatni = 0usize;
     if sekrety_szybkie_re().is_match(tekst) {
-        for m in sekrety_re().find_iter(tekst) {
+        for m in sekrety_re().dla(tekst).find_iter(tekst) {
             let m = m.expect("redakcja: błąd wzorca SEKRETY");
             if m.start() < ostatni {
                 continue;
@@ -176,8 +190,8 @@ fn sekrety_szybkie_re() -> &'static Regex {
     &RE
 }
 
-fn sekrety_re() -> &'static FancyRegex {
-    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+fn sekrety_re() -> &'static Wzor {
+    static RE: LazyLock<Wzor> = LazyLock::new(|| {
         let wzor = infra_zasady::WZORY_SEKRETOW
             .iter()
             .map(|w| {
@@ -190,46 +204,32 @@ fn sekrety_re() -> &'static FancyRegex {
             .collect::<Vec<_>>()
             .join("|")
             .replacen("|$)", r"|(?:\n?\z))", 1);
-        FancyRegexBuilder::new(&wzor)
-            .backtrack_limit(LIMIT_KROKOW)
-            .build()
-            .expect("wzorzec SEKRETY")
+        Wzor::nowy(&wzor, false)
     });
     &RE
 }
 
-fn bearer_re() -> &'static FancyRegex {
-    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
-        FancyRegexBuilder::new(&wzor_py_granice(r"\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*"))
-            .case_insensitive(true)
-            .backtrack_limit(LIMIT_KROKOW)
-            .build()
-            .expect("wzorzec bearer")
+fn bearer_re() -> &'static Wzor {
+    static RE: LazyLock<Wzor> =
+        LazyLock::new(|| Wzor::nowy(&wzor_py_granice(r"\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*"), true));
+    &RE
+}
+
+fn przypisanie_re() -> &'static Wzor {
+    static RE: LazyLock<Wzor> = LazyLock::new(|| {
+        Wzor::nowy(
+            &wzor_py_granice(
+                r#"(\b[A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|access[_-]?key)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)([^\s"',;}]{4,})"#,
+            ),
+            true,
+        )
     });
     &RE
 }
 
-fn przypisanie_re() -> &'static FancyRegex {
-    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
-        FancyRegexBuilder::new(&wzor_py_granice(
-            r#"(\b[A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|access[_-]?key)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)([^\s"',;}]{4,})"#,
-        ))
-        .case_insensitive(true)
-        .backtrack_limit(LIMIT_KROKOW)
-        .build()
-        .expect("wzorzec przypisania")
-    });
-    &RE
-}
-
-fn haslo_w_adresie_re() -> &'static FancyRegex {
-    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
-        FancyRegexBuilder::new(&wzor_py_granice(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@/\s]+(@)"))
-            .case_insensitive(true)
-            .backtrack_limit(LIMIT_KROKOW)
-            .build()
-            .expect("wzorzec hasla w adresie")
-    });
+fn haslo_w_adresie_re() -> &'static Wzor {
+    static RE: LazyLock<Wzor> =
+        LazyLock::new(|| Wzor::nowy(&wzor_py_granice(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@/\s]+(@)"), true));
     &RE
 }
 
@@ -6784,17 +6784,6 @@ mod testy {
             "{}",
             &wynik[wynik.len() - 60..]
         );
-    }
-
-    #[test]
-    fn wzorzec_ponad_limit_krokow_ukrywa_tylko_wiersz_ktorego_nie_sprawdzil() {
-        let re = FancyRegexBuilder::new(r"(?:(?=a)a+)+b|haslo=(\w+)")
-            .backtrack_limit(2_000)
-            .build()
-            .unwrap();
-        let tekst = format!("zwykły wiersz\nhaslo=tajne\n{}\nkoniec", "a".repeat(40));
-        let wynik = zamien_fancy(&re, &tekst, |_| "haslo=[ukryte]".to_owned());
-        assert_eq!(wynik, "zwykły wiersz\nhaslo=[ukryte]\n[ukryte]\nkoniec");
     }
 
     #[test]
