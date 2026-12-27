@@ -80,31 +80,3 @@ pub(crate) fn program(pid: i64) -> String {
         .map(|sciezka| sciezka.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
-
-/// `okna.X11.ekran()` bez wyjątku Pythona: błąd X11 albo brak serwera to None.
-pub(crate) fn x11_ekran() -> Result<Option<(i32, i32)>, String> {
-    let x = jarvo_logika_komputera::infra_okna::X11::new();
-    let mut przerwanie = || -> std::io::Result<()> { Ok(()) };
-    x.ekran(&mut przerwanie).map_err(|e| e.to_string())
-}
-
-/// `okna.X11.geometria(okno)`.
-pub(crate) fn x11_geometria(okno: u64) -> Result<Option<(i32, i32, i32, i32)>, String> {
-    let x = jarvo_logika_komputera::infra_okna::X11::new();
-    let mut przerwanie = || -> std::io::Result<()> { Ok(()) };
-    x.geometria(okno as jarvo_logika_komputera::infra_okna::Okno, &mut przerwanie)
-        .map_err(|e| e.to_string())
-}
-
-/// `okna.X11.na_wierzchu(x, y, okno)`.
-pub(crate) fn x11_na_wierzchu(px: f64, py: f64, okno: u64) -> Result<Option<bool>, String> {
-    let x = jarvo_logika_komputera::infra_okna::X11::new();
-    let mut przerwanie = || -> std::io::Result<()> { Ok(()) };
-    x.na_wierzchu(
-        px,
-        py,
-        okno as jarvo_logika_komputera::infra_okna::Okno,
-        &mut przerwanie,
-    )
-    .map_err(|e| e.to_string())
-}

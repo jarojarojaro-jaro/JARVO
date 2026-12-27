@@ -1,6 +1,6 @@
 //! Testowy styk starego wejścia Komputera (feature `proby`, tryb `proba-wejscie`).
 //! Prawdziwe zasady (`jarvo_logika_komputera::infra_zasady`), ekran (`crate::wejscie::EkranNatywny`), dziennik,
-//! porównania elementów (`KontekstCDP`) i X11 (`jarvo_logika_komputera::infra_okna`); Python tylko przekazuje dane
+//! porównania elementów (`KontekstCDP`); Python tylko przekazuje dane
 //! i atrapy testowe przez protokół JSON na stdin/stdout.
 
 mod dostepnosc;
@@ -343,29 +343,6 @@ fn obsluz_zadanie(op: &str, msg: &Value, stan: &Arc<Stan>, most: &Arc<Most>) -> 
                 e.ustaw_stale(zajete, limit as usize);
             }
             Ok(Value::Bool(e.limit()))
-        }
-        "okna_x11_ekran" => match x11::x11_ekran() {
-            Ok(Some((w, h))) => Ok(json!([w, h])),
-            Ok(None) => Ok(Value::Null),
-            Err(e) => Err(("RuntimeError".to_owned(), e)),
-        },
-        "okna_x11_geometria" => {
-            let okno = liczba_u64(msg, "okno")?;
-            match x11::x11_geometria(okno) {
-                Ok(Some((x, y, w, h))) => Ok(json!([x, y, w, h])),
-                Ok(None) => Ok(Value::Null),
-                Err(e) => Err(("RuntimeError".to_owned(), e)),
-            }
-        }
-        "okna_x11_na_wierzchu" => {
-            let x = liczba_f64(msg, "x", 0.0);
-            let y = liczba_f64(msg, "y", 0.0);
-            let okno = liczba_u64(msg, "okno")?;
-            match x11::x11_na_wierzchu(x, y, okno) {
-                Ok(Some(v)) => Ok(Value::Bool(v)),
-                Ok(None) => Ok(Value::Null),
-                Err(e) => Err(("RuntimeError".to_owned(), e)),
-            }
         }
         "kontekst_nowy" => {
             let ekran_id = liczba_u64_opcjonalna(msg, "ekran_id");

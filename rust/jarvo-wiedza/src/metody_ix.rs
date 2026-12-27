@@ -36,11 +36,10 @@ use jarvo_skarbiec::indeks::{self, Indeks};
 use jarvo_skarbiec::lint;
 use jarvo_skarbiec::skarbiec::{
     ARCHIWUM, BEZ_KLUCZY, INDEKS_SWIEZY_S, KSIEGA, LUSTRO_REPO, MAX_ALIASOW, MAX_PYTAN_KLUCZY, MAX_SLOW_KLUCZY,
-    MAX_STRESZCZENIA_HUBA, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, MAX_ZNAKOW_WEKTORA, Notatka, PLIK_KLUCZY,
-    POZA_WYSZUKIWANIEM, PROFIL_TOZSAMOSCI, SUROWE, Skarbiec, TOZSAMOSC, WEKTORY_CZAS_ZAPISU_S, WEKTORY_PACZKA,
-    WERSJA_INDEKSU, aliasy_notatki,
+    MAX_STRESZCZENIA_HUBA, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, MAX_ZNAKOW_WEKTORA, PLIK_KLUCZY, POZA_WYSZUKIWANIEM,
+    PROFIL_TOZSAMOSCI, SUROWE, Skarbiec, TOZSAMOSC, WEKTORY_CZAS_ZAPISU_S, WEKTORY_PACZKA, WERSJA_INDEKSU,
 };
-use jarvo_skarbiec::wektory::{KlientWektorow, Osadzacz, dekoduj_base64};
+use jarvo_skarbiec::wektory::{KlientWektorow, Osadzacz};
 
 use crate::szukanie::{self, MAX_SLOW_ZAPYTANIA, SILNIK, SILNIKI, Szukanie};
 
@@ -316,28 +315,6 @@ fn skarbiec_dla(mapa: &Map<String, Value>, ix: &Indeks) -> Result<Skarbiec, Blad
     }
 }
 
-fn skarbiec_z_args(mapa: &Map<String, Value>) -> Result<Skarbiec, Blad> {
-    if let Some(v) = mapa.get("sk")
-        && !v.is_null()
-    {
-        return skarbiec_z_wartosci(v);
-    }
-    if mapa.contains_key("ix") {
-        let id = ix_id(mapa)?;
-        let arc = z_indeks_arc(id)?;
-        let ix = arc.lock().unwrap_or_else(|e| e.into_inner());
-        return Ok(ix.sk.clone());
-    }
-    Err(Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: sk"))
-}
-
-fn sk_do_value(sk: &Skarbiec) -> Value {
-    let mut m = Map::new();
-    m.insert("root".to_owned(), Value::String(tekst_sciezki(&sk.root)));
-    m.insert("stan".to_owned(), Value::String(tekst_sciezki(&sk.stan)));
-    Value::Object(m)
-}
-
 // ------------------------------------------------------------------------------------------------ SQLite
 
 fn wartosc_sqlite(v: ValueRef<'_>) -> Value {
@@ -439,28 +416,6 @@ fn parsuj_wektory(lista: &[Value]) -> Option<Vec<Vec<f32>>> {
         out.push(wektor);
     }
     Some(out)
-}
-
-fn bajty_z_wartosci(v: &Value) -> Result<Vec<u8>, Blad> {
-    match v {
-        Value::Array(lista) => {
-            let mut out = Vec::with_capacity(lista.len());
-            for x in lista {
-                let n = x
-                    .as_u64()
-                    .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "bajt musi być liczbą 0..255"))?;
-                out.push(u8::try_from(n).map_err(|_| Blad::komunikat(Rodzaj::ZlyTyp, "bajt musi być liczbą 0..255"))?);
-            }
-            Ok(out)
-        }
-        Value::String(s) => {
-            dekoduj_base64(s).ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "zły zapis base64 bajtów"))
-        }
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("bajty muszą być listą liczb albo base64, jest {}", typ_pythona(inne)),
-        )),
-    }
 }
 
 // ------------------------------------------------------------------------------------------------ wektory: klient testowy
@@ -974,135 +929,6 @@ fn odswiez_wektory_op(mapa: &Map<String, Value>, ix: &mut Indeks, hermes: &crate
 
 // ------------------------------------------------------------------------------------------------ funkcje modułu
 
-fn tekst_wektora_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
-    let tytul = tekst_wymagany(mapa, "tytul")?;
-    let streszczenie = tekst_opcjonalny(mapa, "streszczenie")?.unwrap_or_default();
-    let tresc = tekst_opcjonalny(mapa, "tresc")?.unwrap_or_default();
-    Ok(Value::String(szukanie::tekst_wektora(tytul, &streszczenie, &tresc)))
-}
-
-fn wektor_do_bajtow_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
-    let Some(Value::Array(lista)) = mapa.get("v") else {
-        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument v musi być listą liczb"));
-    };
-    let mut wektor = Vec::with_capacity(lista.len());
-    for x in lista {
-        wektor.push(float_json(x)? as f32);
-    }
-    let bajty = szukanie::wektor_do_bajtow(&wektor);
-    Ok(Value::Array(bajty.into_iter().map(|b| Value::from(b as i64)).collect()))
-}
-
-fn wektor_z_bajtow_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
-    let Some(b_val) = mapa.get("b") else {
-        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: b"));
-    };
-    let bajty = bajty_z_wartosci(b_val)?;
-    let wektor = szukanie::wektor_z_bajtow(&bajty);
-    Ok(Value::Array(
-        wektor.into_iter().map(|x| Value::from(f64::from(x))).collect(),
-    ))
-}
-
-fn najblizsze_wektory_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
-    let Some(Value::Array(wiersze_val)) = mapa.get("wiersze") else {
-        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument wiersze musi być listą par"));
-    };
-    let mut wiersze: Vec<(String, Vec<u8>)> = Vec::with_capacity(wiersze_val.len());
-    for w in wiersze_val {
-        let Value::Array(pola) = w else {
-            return Err(Blad::komunikat(Rodzaj::ZlyTyp, "wiersz musi być parą [ścieżka, bajty]"));
-        };
-        if pola.len() != 2 {
-            return Err(Blad::komunikat(Rodzaj::ZlyTyp, "wiersz musi być parą [ścieżka, bajty]"));
-        }
-        let s = tekst_pythona(&pola[0]);
-        let b = bajty_z_wartosci(&pola[1])?;
-        wiersze.push((s, b));
-    }
-    let Some(Value::Array(pytania_val)) = mapa.get("pytania") else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "argument pytania musi być listą wektorów",
-        ));
-    };
-    let Some(pytania) = parsuj_wektory(pytania_val) else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "argument pytania musi być listą wektorów liczb",
-        ));
-    };
-    let n = usize::try_from(liczba_i64_wymagana(mapa, "n")?.max(0)).unwrap_or(usize::MAX);
-    let zakres = lista_tekstow_arg(mapa, "zakres")?;
-    let lista = szukanie::najblizsze_wektory(&wiersze, &pytania, n, &zakres);
-    Ok(pary_do_value(Some(lista)))
-}
-
-fn aliasy_notatki_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
-    let n_val = mapa
-        .get("n")
-        .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: n"))?;
-    let Some(obj) = n_val.as_object() else {
-        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument n musi być obiektem notatki"));
-    };
-    let tekst = |klucz: &str| -> Result<String, Blad> {
-        match obj.get(klucz) {
-            None | Some(Value::Null) => Ok(String::new()),
-            Some(Value::String(s)) => Ok(s.clone()),
-            Some(v) => Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("pole {klucz} notatki musi być tekstem, jest {}", typ_pythona(v)),
-            )),
-        }
-    };
-    let fm = match obj.get("fm") {
-        None | Some(Value::Null) => Map::new(),
-        Some(Value::Object(m)) => m.clone(),
-        Some(v) => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("pole fm notatki musi być obiektem, jest {}", typ_pythona(v)),
-            ));
-        }
-    };
-    let mut linki: Vec<(String, String, bool)> = Vec::new();
-    if let Some(Value::Array(lista)) = obj.get("linki") {
-        for l in lista {
-            match l {
-                Value::Array(pola) if pola.len() >= 2 => {
-                    let cel = tekst_pythona(&pola[0]);
-                    let etykieta = tekst_pythona(&pola[1]);
-                    let auto = pola.get(2).is_some_and(prawdziwa);
-                    linki.push((cel, etykieta, auto));
-                }
-                Value::Object(m) => {
-                    let cel = m.get("cel").map(tekst_pythona).unwrap_or_default();
-                    let etykieta = m.get("etykieta").map(tekst_pythona).unwrap_or_default();
-                    let auto = m.get("auto").is_some_and(prawdziwa);
-                    linki.push((cel, etykieta, auto));
-                }
-                _ => {}
-            }
-        }
-    }
-    let slowa = liczba_i64_arg(obj, "slowa", 0)?;
-    let mtime = liczba_f64_arg(obj, "mtime", Some(0.0))?.unwrap_or(0.0);
-    let rozmiar = liczba_i64_arg(obj, "rozmiar", 0)?;
-    let notatka = Notatka {
-        sciezka: tekst("sciezka")?,
-        tytul: tekst("tytul")?,
-        streszczenie: tekst("streszczenie")?,
-        fm,
-        tresc: tekst("tresc")?,
-        linki,
-        slowa,
-        mtime,
-        rozmiar,
-    };
-    let lista = aliasy_notatki(&notatka);
-    Ok(Value::Array(lista.into_iter().map(Value::String).collect()))
-}
-
 fn stale_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
     let mut m = Map::new();
     m.insert("MAX_SLOW_ZAPYTANIA".to_owned(), Value::from(MAX_SLOW_ZAPYTANIA as i64));
@@ -1321,7 +1147,6 @@ pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Res
             Ok(Value::Null)
         }
         "silnik" => z_indeksem(mapa, |ix| Ok(Value::String(ix.silnik.clone()))),
-        "sk" => z_indeksem(mapa, |ix| Ok(sk_do_value(&ix.sk))),
         "odswiez" => z_indeksem(mapa, |ix| {
             let pelny = bool_arg(mapa, "pelny", false);
             let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
@@ -1386,13 +1211,6 @@ pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Res
         }),
         "szukaj_wektorami" => z_indeksem(mapa, |ix| szukaj_wektorami_op(mapa, ix, hermes)),
         "szukaj" => z_indeksem(mapa, |ix| szukaj_op(mapa, ix, hermes)),
-        "terminy_notatek" => z_indeksem(mapa, |ix| {
-            let Some(Value::Array(wyniki)) = mapa.get("wyniki") else {
-                return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument wyniki musi być listą"));
-            };
-            let wynik = szukanie::terminy_notatek(ix, wyniki)?;
-            Ok(Value::Object(wynik))
-        }),
         "odswiez_wektory" => z_indeksem(mapa, |ix| odswiez_wektory_op(mapa, ix, hermes)),
         "notatki" => z_indeksem(mapa, |ix| wiersze_notatek(ix)),
         "linki" => z_indeksem(mapa, |ix| wiersze_linkow(ix)),
@@ -1446,59 +1264,16 @@ pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Res
                 szukanie::zdania_zapytania(q).into_iter().map(Value::String).collect(),
             ))
         }
-        "tekst_wektora" => tekst_wektora_op(mapa),
-        "wektor_do_bajtow" => wektor_do_bajtow_op(mapa),
-        "wektor_z_bajtow" => wektor_z_bajtow_op(mapa),
-        "najblizsze_wektory" => najblizsze_wektory_op(mapa),
-        "slowa_lista" | "_slowa_lista" => {
-            let s = tekst_wymagany(mapa, "s")?;
-            Ok(Value::Array(
-                szukanie::slowa_lista(s).into_iter().map(Value::String).collect(),
-            ))
-        }
         "ma_fraze" | "_ma_fraze" => {
             let slowa = lista_tekstow_wymagana(mapa, "slowa")?;
             let fraza = lista_tekstow_wymagana(mapa, "fraza")?;
             Ok(Value::Bool(szukanie::ma_fraze(&slowa, &fraza)))
-        }
-        "slowa_ascii" | "_slowa_ascii" => {
-            let s = tekst_wymagany(mapa, "s")?;
-            let mut lista: Vec<String> = szukanie::slowa_ascii(s).into_iter().collect();
-            lista.sort();
-            Ok(Value::Array(lista.into_iter().map(Value::String).collect()))
         }
         "hub_agenta_nazwany" => {
             let sciezka = tekst_wymagany(mapa, "sciezka")?;
             let slowa: HashSet<String> = lista_tekstow_wymagana(mapa, "slowa_pytania")?.into_iter().collect();
             Ok(Value::Bool(szukanie::hub_agenta_nazwany(sciezka, &slowa)))
         }
-        "tozsamosc_w_prompcie" => {
-            let sciezka = tekst_wymagany(mapa, "sciezka")?;
-            let agent = tekst_wymagany(mapa, "agent")?;
-            Ok(Value::Bool(szukanie::tozsamosc_w_prompcie(sciezka, agent)))
-        }
-        "tozsamosc_obca" => {
-            let sciezka = tekst_wymagany(mapa, "sciezka")?;
-            let agent = tekst_wymagany(mapa, "agent")?;
-            let slowa: HashSet<String> = lista_tekstow_wymagana(mapa, "slowa_pytania")?.into_iter().collect();
-            Ok(Value::Bool(szukanie::tozsamosc_obca(sciezka, agent, &slowa)))
-        }
-        "ustaw_przypomnienia" | "_ustaw_przypomnienia" => z_indeksem(mapa, |ix| {
-            let q = tekst_wymagany(mapa, "q")?;
-            let Some(Value::Array(wyniki_val)) = mapa.get("wyniki") else {
-                return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument wyniki musi być listą"));
-            };
-            let mut wyniki = wyniki_val.clone();
-            szukanie::ustaw_przypomnienia(ix, q, &mut wyniki)?;
-            Ok(Value::Array(wyniki))
-        }),
-        "ze_streszczeniem" | "_ze_streszczeniem" => {
-            let sk = skarbiec_z_args(mapa)?;
-            let rel = tekst_wymagany(mapa, "rel")?;
-            Ok(Value::Bool(szukanie::ze_streszczeniem(&sk, rel)?))
-        }
-        "aliasy_notatki" => aliasy_notatki_op(mapa),
-        "sprawdz_marke" => Ok(Value::String(poczytaj_marke(mapa)?)),
         "zakres_marki" => {
             let marka = poczytaj_marke(mapa)?;
             let agent = tekst_opcjonalny(mapa, "agent")?.unwrap_or_default();
@@ -1506,20 +1281,10 @@ pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Res
             let lista = szukanie::zakres_marki(&marka, &agent, &orzeczenia)?;
             Ok(Value::Array(lista.into_iter().map(Value::String).collect()))
         }
-        "marki_z_orzeczeniami" => {
-            let sk = skarbiec_z_args(mapa)?;
-            let lista = szukanie::marki_z_orzeczeniami(&sk);
-            Ok(Value::Array(lista.into_iter().map(Value::String).collect()))
-        }
         "w_zakresie" => {
             let rel = tekst_wymagany(mapa, "rel")?;
             let zakres = lista_tekstow_wymagana(mapa, "zakres")?;
             Ok(Value::Bool(szukanie::w_zakresie(rel, &zakres)))
-        }
-        "folder_w_zakresie" => {
-            let folder = tekst_wymagany(mapa, "folder")?;
-            let zakres = lista_tekstow_wymagana(mapa, "zakres")?;
-            Ok(Value::Bool(szukanie::folder_w_zakresie(folder, &zakres)))
         }
         "status" => z_indeksem(mapa, |ix| {
             let sk = skarbiec_dla(mapa, ix)?;
@@ -1566,23 +1331,6 @@ pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Res
             let (aktualne, razem) = indeks::pokrycie_wektorow(ix.baza()?, model)?;
             Ok(Value::Array(vec![Value::from(aktualne), Value::from(razem)]))
         }
-        "opis_wektorow" => {
-            let Some(w) = mapa.get("w") else {
-                return Err(Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: w"));
-            };
-            if !w.is_object() {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!("argument w musi być obiektem, jest {}", typ_pythona(w)),
-                ));
-            }
-            Ok(Value::String(indeks::opis_wektorow(w)))
-        }
-        "stan_kluczy" => z_indeksem(mapa, |ix| indeks::stan_kluczy(ix.baza()?)),
-        "stan_wektorow" => z_indeksem(mapa, |ix| {
-            let sk = skarbiec_dla(mapa, ix)?;
-            indeks::stan_wektorow(&sk, ix.baza()?)
-        }),
         "stale" => stale_op(mapa),
         _ => Err(Blad::komunikat(Rodzaj::ZlaWartosc, format!("nieznana operacja: {op}"))),
     }

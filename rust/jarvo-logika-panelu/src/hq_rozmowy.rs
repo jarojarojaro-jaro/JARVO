@@ -1987,7 +1987,8 @@ impl<B: Baza> Rozmowy<B> {
             Wartosc::Text(klucz.to_owned()),
         ];
         self.z_tx(k, move |_k| {
-            let sql = "UPDATE rozmowcy SET stan_od = CASE WHEN stan = ? THEN stan_od ELSE ? END, stan = ? WHERE klucz = ?";
+            let sql =
+                "UPDATE rozmowcy SET stan_od = CASE WHEN stan = ? THEN stan_od ELSE ? END, stan = ? WHERE klucz = ?";
             self.conn.wykonaj(sql, &arg)?;
             Ok(())
         })?;
