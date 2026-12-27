@@ -6823,6 +6823,14 @@ for (const jezyk of ["pl", "en"]) {
     await chwila();
     assert.ok(stany[2] && stany[1].modele.length === 1 && !stany[3]);
     eq(zegary.length, 0);
+    // zamknięty wybierak nie pyta już o świeżą listę
+    pigulka().props.onClick({ currentTarget: przycisk });
+    pigulka().props.onClick({ currentTarget: przycisk });
+    pytania[4].ok({ odswiezana: true, opcje: { model: "nowy", modele: [{ model: "nowy", biezacy: true }] } });
+    await chwila();
+    pigulka().props.onClick({ currentTarget: przycisk });               // zamknięcie przed upływem sekundy
+    zegary.pop()();
+    eq(pytania.length, 5);
   })());
 
   ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {

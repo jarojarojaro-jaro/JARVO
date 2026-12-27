@@ -726,7 +726,8 @@ function ModelStartu({ agent }) {
   const napis = model ? krotkiModel(model) : blad ? L("Model niepotwierdzony", "Model not confirmed") : L("Sprawdzam model…", "Checking model…");
   const podpowiedz = model || !blad ? `${model || napis}: ${L("kliknij, żeby zmienić model", "click to change the model")}`
     : L("Nie udało się sprawdzić, który model odpowie. Kliknij, żeby spróbować ponownie.", "Could not check which model will reply. Click to try again.");
-  const zamknij = () => setMenu(null);
+  // zamknięty wybierak nie pyta dalej o świeżą listę; następne otwarcie pyta od nowa
+  const zamknij = () => { kolejnosc.current++; setMenu(null); };
   const wybierz = async (m) => {
     setMenu(null);
     if (m.podlacz) {
