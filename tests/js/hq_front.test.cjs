@@ -3573,6 +3573,16 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
 
 // ------------------------------------------------------------------------------------------------ aplikacje agentów
 const ASYNC = ASYNC_AKT.map((f) => f());
+ASYNC.push((async () => {
+  const { kontrastMapy } = await import("../proba-dnia/geometria.mjs");
+  const czarny = [0, 0, 0, 255], bialy = [255, 255, 255, 255];
+  // Piksel karty o kryciu 15% ponad przezroczystym rodzicem. Pod nim jest czarna mapa.
+  const karta = { tlo: [255, 255, 255, 38], podklad: czarny };
+  assert.ok(kontrastMapy({ ...karta, tekst: czarny }) < 1.5, "Czarny tekst na przezroczystej karcie nie może przejść bramki");
+  assert.ok(kontrastMapy({ ...karta, tekst: bialy }) > 14);
+  assert.strictEqual(kontrastMapy({ ...karta, podklad: bialy, tekst: czarny }), 21);
+  assert.ok(kontrastMapy({ tlo: bialy, tekst: czarny, podklad: czarny }) >= 4.5);
+})());
 test("Trasa: #/app/<agent>[/<widok>] w obie strony, zły agent = start", () => {
   eq(Trasa.parsuj("#/app/jarvo-workout"), { widok: "app", agent: "jarvo-workout" });
   eq(Trasa.parsuj("#/app/jarvo-workout/odznaki"), { widok: "app", agent: "jarvo-workout", zakladka: "odznaki" });

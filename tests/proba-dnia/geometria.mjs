@@ -49,6 +49,21 @@ function pomiar(korzen, dotyk) {
   return { ile: pola.length, bledy: [...bledy] };
 }
 
+// getImageData zwraca RGB bez przemnożenia przez krycie. Dopiero na nieprzezroczystym
+// tle dokumentu można przejść z sRGB do liniowej luminancji.
+export function kontrastMapy({ tlo, tekst, podklad }) {
+  const jasnosc = kolor => {
+    const alfa = kolor[3] / 255;
+    const kanal = i => {
+      const x = (kolor[i] * alfa + podklad[i] * (1 - alfa)) / 255;
+      return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
+    };
+    return .2126 * kanal(0) + .7152 * kanal(1) + .0722 * kanal(2) + .05;
+  };
+  const a = jasnosc(tlo), b = jasnosc(tekst);
+  return Math.max(a, b) / Math.min(a, b);
+}
+
 export async function sprawdzPanel(page, adres, szerokosc, jezyk, { mapa = true } = {}) {
   const tel = szerokosc === 390, problemy = [];
   let liczba = 0;
@@ -122,22 +137,28 @@ export async function sprawdzPanel(page, adres, szerokosc, jezyk, { mapa = true 
   if (mapa) {
     await idz('mozg', '.j-mozg-wejscie');
     await sprawdz('Mózg', '.j-mozg');
-    const kontrast = await page.locator('.j-mozg-wejscie').evaluate(lista => {
+    const piksele = await page.locator('.j-mozg-wejscie').evaluate(lista => {
       // Na mapie czarne tło prześwituje przez półprzezroczyste karty. Mierz dwa
       // kolory po złożeniu warstw, a nie osobno poprawne tokeny jasnego motywu.
       const k = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
-      const jasnosc = kolor => {
+      const naglowek = lista.querySelector('h2') || lista;
+      const maluj = kolor => {
         k.fillStyle = kolor;
         k.fillRect(0, 0, 1, 1);
-        const [r, g, b] = Array.from(k.getImageData(0, 0, 1, 1).data, n => n / 255)
-          .map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
-        return .2126 * r + .7152 * g + .0722 * b + .05;
       };
-      jasnosc(getComputedStyle(lista.parentElement).backgroundColor);
-      const tlo = jasnosc(getComputedStyle(lista).backgroundColor);
-      const tekst = jasnosc(getComputedStyle(lista.querySelector('h2') || lista).color);
-      return Math.max(tlo, tekst) / Math.min(tlo, tekst);
+      const tla = el => {
+        if (el.parentElement) tla(el.parentElement);
+        maluj(getComputedStyle(el).backgroundColor);
+      };
+      tla(naglowek);
+      const tlo = Array.from(k.getImageData(0, 0, 1, 1).data);
+      maluj(getComputedStyle(naglowek).color);
+      const tekst = Array.from(k.getImageData(0, 0, 1, 1).data);
+      const schemat = getComputedStyle(document.documentElement).colorScheme;
+      const ciemny = schemat.includes('dark') && (!schemat.includes('light') || matchMedia('(prefers-color-scheme: dark)').matches);
+      return { tlo, tekst, podklad: ciemny ? [0, 0, 0] : [255, 255, 255] };
     });
+    const kontrast = kontrastMapy(piksele);
     if (kontrast < 4.5) problemy.push(`Mózg: kontrast listy ${kontrast.toFixed(2)}:1`);
   }
   console.log(`${jezyk} ${szerokosc} px: ${liczba} kontrolek, ${problemy.length} naruszeń`);
