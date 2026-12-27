@@ -1732,7 +1732,7 @@ mod testy {
         for (tresc, opis) in [
             (
                 "{\"agents\": [1,]}",
-                "Illegal trailing comma before end of array: line 1 column 15 (char 14)",
+                "Illegal trailing comma before end of array: line 1 column 14 (char 13)",
             ),
             (
                 "\u{feff}{}",
