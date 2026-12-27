@@ -54,6 +54,21 @@ pub(super) fn miejsce_ponowionej(p: &Map<String, Value>) -> Option<f64> {
         .map(|t| t + 0.001)
 }
 
+/// Zwalnia przejęcie także po błędzie odczytu, zapisu albo anulowaniu zadania.
+struct Odblokowanie<'a> {
+    rej: &'a Rejestr,
+    pid: &'a str,
+}
+
+impl Drop for Odblokowanie<'_> {
+    fn drop(&mut self) {
+        let mut st = self.rej.stan_lock();
+        if st.odblokowywane.get(self.pid) == Some(&true) {
+            st.odblokowywane.remove(self.pid);
+        }
+    }
+}
+
 impl Rejestr {
     /// Czy koniec przebiegu przejmuje odblokowanie rozmowy. Drugi raz ten sam przebieg kończy się zwykłym błędem.
     pub(super) fn przejmij_zablokowana_wew(&self, st: &mut StanWewnetrzny, pid: &str, status_map: &Value) -> bool {
@@ -62,10 +77,13 @@ impl Rejestr {
             None if st_txt(status_map, "status") == "failed"
                 && st_txt(status_map, "error").starts_with(ZABLOKOWANA) =>
             {
+                let Ok(handle) = Handle::try_current() else {
+                    return false;
+                };
                 st.odblokowywane.insert(pid.to_owned(), true);
                 let rej = self.clone();
                 let pid = pid.to_owned();
-                self.spawn(async move { rej.odblokuj_i_ponow(&pid).await });
+                handle.spawn(async move { rej.odblokuj_i_ponow(&pid).await });
                 true
             }
             None => false,
@@ -174,6 +192,7 @@ impl Rejestr {
     }
 
     async fn odblokuj_i_ponow(&self, pid: &str) {
+        let _przejecie = Odblokowanie { rej: self, pid };
         let Some(p) = self.przebieg(pid) else {
             return;
         };
@@ -202,26 +221,59 @@ impl Rejestr {
             return;
         }
         let odblokowana = self.zamknij_wczesniejsze(&p).await;
+        // Wiadomość jest już zdjęta. Ponawiamy tylko zapis, nie operacje w bramie.
+        for pauza in [0, 100, 500, 2000] {
+            if pauza > 0 {
+                tokio::time::sleep(Duration::from_millis(pauza)).await;
+            }
+            if self.zapisz_odblokowanie(pid, odblokowana) {
+                return;
+            }
+        }
+        self.odpytuj_start(pid);
+    }
+
+    fn zapisz_odblokowanie(&self, pid: &str, odblokowana: bool) -> bool {
         let mut st = self.stan_lock();
         let Some(p) = self.przebieg(pid) else {
-            return;
+            return false;
         };
-        if jako_prawda(p.get("stop_lokalny")) {
-            self.koniec_wew(&mut st, Some(&p), "zatrzymane", None, None);
-            return;
+        if hq_rozmowy_koncowy(&p) {
+            return true;
         }
         let zablokowana = || blad_zablokowanej().z("szczegoly", ZABLOKOWANA);
-        let drugi_raz = self
-            .przebieg(&jako_tekst(p.get("ponowienie_z")))
-            .is_some_and(|q| miejsce_ponowionej(&q).is_some());
-        if !odblokowana || drugi_raz {
-            self.koniec_wew(&mut st, Some(&p), "blad", Some(zablokowana()), None);
-            return;
+        let (stan, blad) = if jako_prawda(p.get("stop_lokalny")) {
+            ("zatrzymane", None)
+        } else {
+            let drugi_raz = if let Some(id) = p.get("ponowienie_z").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                let Some(q) = self.przebieg(id) else {
+                    return false;
+                };
+                miejsce_ponowionej(&q).is_some()
+            } else {
+                false
+            };
+            let blad = if odblokowana && !drugi_raz {
+                blad_ponowionej()
+            } else {
+                zablokowana()
+            };
+            ("blad", Some(blad))
+        };
+        let Some(koniec) = self.koniec_wew(&mut st, Some(&p), stan, blad, None) else {
+            return false;
+        };
+        if jako_tekst(koniec.get("stan")) != stan {
+            return false;
         }
-        self.koniec_wew(&mut st, Some(&p), "blad", Some(blad_ponowionej()), None);
-        if self.ponow_wew(&mut st, pid).is_err() {
-            self.zmien_wew(&mut st, &p, mapa_z_pol(vec![("blad", Value::Object(zablokowana().0))]));
+        if miejsce_ponowionej(&koniec).is_some() && self.ponow_wew(&mut st, pid).is_err() {
+            self.zmien_wew(
+                &mut st,
+                &koniec,
+                mapa_z_pol(vec![("blad", Value::Object(zablokowana().0))]),
+            );
         }
+        true
     }
 
     /// Czy proces bramy, który prowadził turę, już nie żyje. `gateway.pid` zakłada każda brama przy starcie, dopiero gdy

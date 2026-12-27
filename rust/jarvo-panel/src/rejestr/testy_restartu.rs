@@ -319,6 +319,58 @@ async fn wiadomosc_odrzucona_przez_przerwana_ture_idzie_jeszcze_raz_i_tylko_raz(
 }
 
 #[tokio::test]
+async fn odblokowanie_ponawia_tylko_zapis_konca_po_odmowie_bazy() {
+    let s = Proba::nowa().await;
+    s.sprzed_restartu("kup bilet", "zgubione", "unknown");
+    let pid = s.sprzed_restartu("kup chleb", "przyjety", "queued");
+    let db = Connection::open(s.dom.path().join("jarvo/state/rozmowy.db")).unwrap();
+    // Pierwsza próba nie zapisuje końca. Licznik zostaje, więc druga może się udać.
+    db.execute_batch(
+        "CREATE TABLE odmowa (id TEXT);
+         CREATE TRIGGER odmow BEFORE UPDATE OF stan ON przebiegi
+         WHEN NEW.stan='blad' AND NOT EXISTS (SELECT 1 FROM odmowa)
+         BEGIN INSERT INTO odmowa VALUES (NEW.id); SELECT RAISE(IGNORE); END;",
+    )
+    .unwrap();
+    let status = json!({"status": "failed", "error": "unknown_execution"});
+    let p = s.rej.przebieg(&pid).unwrap();
+    s.rej.koniec_z_bramy(&p, &status).await;
+    s.czekaj("zapis po odmowie", |s| s.ostatni(&pid) != pid).await;
+    assert_eq!(s.stan(&pid), "blad");
+    assert!(!s.rej.stan_lock().odblokowywane.contains_key(&pid));
+    s.rej.start();
+    s.czekaj_na(&pid, "gotowe").await;
+    let h = s.hermes();
+    assert_eq!(h.potwierdzenia.len(), 1);
+    assert_eq!(h.wyslane, ["kup chleb"]);
+    assert_eq!(h.wykonane, ["kup chleb"]);
+}
+
+#[tokio::test]
+async fn odblokowanie_oddaje_straznikowi_przebieg_po_trwalej_odmowie_zapisu() {
+    let s = Proba::nowa().await;
+    let pid = s.sprzed_restartu("kup bilet", "przyjety", "queued");
+    let db = Connection::open(s.dom.path().join("jarvo/state/rozmowy.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER odmow BEFORE UPDATE OF stan ON przebiegi
+         WHEN NEW.stan='blad' BEGIN SELECT RAISE(ABORT, 'brak miejsca'); END;",
+    )
+    .unwrap();
+    let status = json!({"status": "failed", "error": "unknown_execution"});
+    let p = s.rej.przebieg(&pid).unwrap();
+    s.rej.koniec_z_bramy(&p, &status).await;
+    s.czekaj("koniec prób zapisu", |s| {
+        s.hermes().tury[0].stan == "cancelled" && s.rej.stan_lock().odblokowywane.get(&pid) != Some(&true)
+    })
+    .await;
+    db.execute_batch("DROP TRIGGER odmow").unwrap();
+    s.rej.koniec_z_bramy(&p, &json!({"status": "cancelled"})).await;
+    assert_eq!(s.stan(&pid), "przerwane");
+    assert_eq!(s.ostatni(&pid), pid);
+    assert!(s.hermes().wyslane.is_empty());
+}
+
+#[tokio::test]
 async fn drugi_raz_odrzucona_wiadomosc_konczy_sie_zrozumialym_bledem() {
     for (odmawia, prob) in [(false, 2), (true, 1)] {
         let s = Proba::nowa().await;
