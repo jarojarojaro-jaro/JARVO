@@ -58,6 +58,10 @@ const ZADANIA_W_TOKU_PL: &str = "Najpierw odwołaj powiązane zadania na Osi flo
 const ZADANIA_W_TOKU_EN: &str = "Cancel linked tasks on the fleet timeline first. The conversation has not been moved.";
 const ZLY_WYBOR_PRACY_PL: &str = "Nieznany wybór pracy.";
 const ZLY_WYBOR_PRACY_EN: &str = "Unknown work choice.";
+const TRWALE_Z_PRACA_PL: &str =
+    "Rozmowy z trwającą pracą nie można usunąć na zawsze. Zatrzymaj pracę albo przenieś rozmowę do kosza.";
+const TRWALE_Z_PRACA_EN: &str =
+    "A conversation with running work cannot be deleted forever. Stop the work or move the conversation to the trash.";
 const TYTUL_PUSTY_PL: &str = "Tytuł nie może być pusty.";
 const TYTUL_PUSTY_EN: &str = "The title cannot be empty.";
 const ZLY_KOORDYNATOR_PL: &str = "Tej rozmowy nie może prowadzić ten agent.";
@@ -3092,6 +3096,8 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
         .find(|(k, _)| k.as_str() == "praca")
         .map(|(_, v)| v.as_str().to_owned())
         .unwrap_or_default();
+    // rozmowa próbna nie ma kosza: znika od razu, razem ze wszystkim, co z niej powstało
+    let trwale = trwale || proba::watek(&wid);
     let _rozmowa = stan.rej.zamek_rozmowy(&wid).await;
     let wid_klon = wid.clone();
     let praca_klon = praca.clone();
@@ -3115,6 +3121,15 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
                 ZLY_WYBOR_PRACY_EN,
             )));
         }
+        // razem z rozmową znikają jej przebiegi, więc zostawiona praca trwałaby bez śladu w panelu
+        if trwale && praca_klon == "zostaw" {
+            return Err(BladAkcji::Http(crate::blad(
+                422,
+                "zle_dane",
+                TRWALE_Z_PRACA_PL,
+                TRWALE_Z_PRACA_EN,
+            )));
+        }
         Ok(())
     })
     .await
@@ -3125,8 +3140,6 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     if let Err(e) = porzadek_pracy(&stan, &wid, praca_opt).await {
         return blad_z_akcji(e);
     }
-    // rozmowa próbna nie ma kosza: znika od razu, razem ze wszystkim, co z niej powstało
-    let trwale = trwale || proba::watek(&wid);
     if proba::watek(&wid)
         && let Err(e) = crate::slady_proby::usun(&stan.rej, &stan.jarvo_dir, &wid).await
     {
@@ -3552,6 +3565,48 @@ mod testy {
             let db = panel.rej.db().unwrap();
             let w = db.watek_baza(db.polaczenie(), &panel.wid).unwrap().unwrap();
             assert!(prawdziwa(&w[pole]), "{metoda}: {:?}", w[pole]);
+        }
+    }
+
+    /// Neon 322.8: trwałe usunięcie kasuje przebiegi, więc praca nie może po nim zostać. Kosz dalej na to pozwala.
+    #[tokio::test]
+    async fn trwale_usuniecie_nie_zostawia_pracy_bez_rozmowy() {
+        for (proba, trwale, praca, kod) in [
+            (false, 1, "zostaw", 422),
+            (true, 0, "zostaw", 422),
+            (false, 0, "zostaw", 204),
+            (false, 1, "zatrzymaj", 204),
+        ] {
+            let mut panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+            let db = panel.rej.db().unwrap();
+            if proba {
+                let mut ot = crate::rozmowy::System;
+                let mut przerwanie = || Ok::<(), std::io::Error>(());
+                let k = &mut Kontekst {
+                    ot: &mut ot,
+                    przerwanie: &mut przerwanie,
+                };
+                let w = db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, true);
+                panel.wid = wartosc_jako_napis(&w.unwrap()["id"]);
+                panel.tura = panel.tura(&panel.wid, "run_p");
+            }
+            panel.wpusc.add_permits(8);
+            let zapisy = router(Stan::nowy(panel.rej.clone()));
+            let trasa = format!("/rozmowy/{}?trwale={trwale}&praca={praca}", panel.wid);
+            let opis = format!("proba: {proba}, trwale: {trwale}, praca: {praca}");
+            assert_eq!(
+                w_czasie(wyslij(&zapisy, "DELETE", &trasa, Value::Null)).await,
+                kod,
+                "{opis}"
+            );
+            let przebieg = panel.rej.przebieg(&panel.tura);
+            if praca == "zostaw" {
+                assert_eq!(przebieg.unwrap()["stan"], "pracuje", "{opis}");
+            } else {
+                assert!(panel.zadanie().await.0.ends_with("/stop"), "{opis}");
+                assert!(przebieg.is_none(), "{opis}");
+            }
+            assert!(panel.zadania.try_recv().is_err(), "{opis}");
         }
     }
 
