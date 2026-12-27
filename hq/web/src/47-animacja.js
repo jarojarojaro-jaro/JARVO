@@ -21,9 +21,9 @@ function AnCurve({ value, onChange }) {
     const move = (ev) => {
       const x = Math.min(1, Math.max(0, ((ev.clientX - box.left) / box.width * S - pad) / (S - 2 * pad)));
       const y = Math.min(y1, Math.max(y0, y1 - ((ev.clientY - box.top) / box.height * S - pad) / (S - 2 * pad) * (y1 - y0)));
-      const n = v.slice(); n[k] = Math.round(x * 100) / 100; n[k + 1] = Math.round(y * 100) / 100; onChange(n, true);
+      const n = v.slice(); n[k] = Math.round(x * 100) / 100; n[k + 1] = Math.round(y * 100) / 100; onChange(n);
     };
-    edGest(e, move, () => onChange(null, false));
+    edGest(e, move);
   };
   return html`<div class="thq-an-curve">
     <svg ref=${ref} viewBox=${`0 0 ${S} ${S}`} width=${S} height=${S} role="img" aria-label=${`cubic-bezier(${v.join(", ")})`}>
@@ -35,7 +35,7 @@ function AnCurve({ value, onChange }) {
       <circle cx=${X(v[2])} cy=${Y(v[3])} r="7" class="thq-an-curve-h" onPointerDown=${drag(2)}/>
     </svg>
     <div class="thq-an-curve-pre">${AN_EASE.map(([pl, en, c]) => html`<button type="button" key=${pl} class=${cx("thq-ed-btn", anSame(c, v) && "is-on")}
-      onClick=${() => { onChange(c, true); onChange(null, false); }}>${L(pl, en)}</button>`)}</div>
+      onClick=${() => onChange(c)}>${L(pl, en)}</button>`)}</div>
   </div>`;
 }
 
@@ -56,7 +56,7 @@ function AnField({ p, value, saved, onChange }) {
   } else if (p.typ === "wybor") {
     control = html`<select value=${value} onChange=${(e) => set(e.target.value)} aria-label=${p.etykieta}>${p.opcje.map((o) => html`<option key=${o} value=${o}>${o}</option>`)}</select>`;
   } else {
-    control = html`<${AnCurve} value=${value} onChange=${(v, live) => v && set(v)}/>`;
+    control = html`<${AnCurve} value=${value} onChange=${set}/>`;
   }
   return html`<div class=${cx("thq-an-field", changed && "is-changed")}>
     <div class="thq-an-label"><span>${p.etykieta}</span>${changed && html`<button type="button" class="thq-an-undo" onClick=${() => set(saved)}
@@ -66,13 +66,12 @@ function AnField({ p, value, saved, onChange }) {
 
 // Rozmowa z animacją w ramce przez mostek /_jarvo/most.js: jedna klatka naraz; gdy strona rysuje, czekamy i wysyłamy
 // tylko najnowszy czas (z parametrami, gdy się zmieniły).
-// onReady({W, H, DUR, parametry}) po wczytaniu strony; start = pierwsza chwila osi strony.
-function useAnimMost(frameRef, valsRef, start, onReady) {
+// start = pierwsza chwila osi strony.
+function useAnimMost(frameRef, valsRef, start) {
   const [ready, setReady] = useState(null);       // {W, H, DUR, parametry} z mostka strony
   const [pageErr, setPageErr] = useState(null);
   const [t, setT] = useState(start || 0);
-  const tRef = useRef(start || 0), seek = useRef({ busy: false, next: null, id: 0 }), gotowe = useRef(onReady);
-  gotowe.current = onReady;
+  const tRef = useRef(start || 0), seek = useRef({ busy: false, next: null, id: 0 });
   const post = (m) => { const w = frameRef.current && frameRef.current.contentWindow; if (w) w.postMessage({ jarvo: "hq", ...m }, "*"); };
   function seekTo(x, withParams) {
     tRef.current = x; setT(x);
@@ -90,7 +89,6 @@ function useAnimMost(frameRef, valsRef, start, onReady) {
       if (d.typ === "gotowe") {
         const r = { W: +d.W || 1920, H: +d.H || 1080, DUR: +d.DUR || null, parametry: !!d.parametry };
         setReady(r);
-        if (gotowe.current) gotowe.current(r);
         S.busy = false; S.next = null;
         seekTo(tRef.current, true);
       } else if (d.typ === "klatka" || d.typ === "blad") {

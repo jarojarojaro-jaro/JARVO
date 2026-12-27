@@ -351,11 +351,6 @@ fn nazwa_hosta() -> Option<String> {
     std::env::var("COMPUTERNAME").ok().filter(|s| !s.is_empty())
 }
 
-#[cfg(not(any(unix, windows)))]
-fn nazwa_hosta() -> Option<String> {
-    None
-}
-
 /// Decyzja o adresie docelowym. `wyjatki` (host, port) tylko dla testów na pętli zwrotnej.
 #[derive(Debug, Clone)]
 pub(crate) struct Filtr {

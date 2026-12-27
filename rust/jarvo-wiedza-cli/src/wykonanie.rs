@@ -195,11 +195,6 @@ fn uzytkownik_systemu_impl(env: &HashMap<String, String>) -> Result<String, Blad
     {
         Ok(env.get("USERNAME").cloned().unwrap_or_default())
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = env;
-        Ok(String::new())
-    }
 }
 
 fn uruchom_instalatora_impl(env: &HashMap<String, String>, argv: &[String]) -> Result<Wynik, Blad> {

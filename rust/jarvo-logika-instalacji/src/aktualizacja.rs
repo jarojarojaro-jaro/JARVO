@@ -2696,10 +2696,6 @@ pub fn strftime_lokalny(format: &str) -> String {
             .replace("%M", &format!("{:02}", st.wMinute))
             .replace("%S", &format!("{:02}", st.wSecond))
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        format!("{teraz}")
-    }
 }
 
 /// Wspolny dziennik przebiegu: ogon dla panelu, plik `<logi>/aktualizacja.log` i klucz do ukrywania.

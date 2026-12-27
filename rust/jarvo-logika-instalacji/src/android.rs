@@ -485,13 +485,6 @@ impl Tymczasowy {
                             sciezka: None,
                         });
                     }
-                    #[cfg(not(any(unix, windows)))]
-                    {
-                        return Ok(Tymczasowy {
-                            plik: Some(plik),
-                            sciezka: Some(sciezka),
-                        });
-                    }
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(Blad::systemu(e, &sciezka)),
@@ -619,10 +612,6 @@ pub fn katalog_adb() -> Option<PathBuf> {
         let dom = unsafe { CStr::from_ptr(wpis.pw_dir) }.to_bytes().to_vec();
         let p = system::pathlib(&system::z_bajtow(dom));
         Some(zlacz(&p, ".android"))
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        None
     }
 }
 

@@ -182,16 +182,6 @@ impl Data {
                 dzien: u32::from(st.wDay),
             }
         }
-        #[cfg(not(any(unix, windows)))]
-        {
-            let sek = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs() as i64)
-                .unwrap_or(0);
-            let dni = sek.div_euclid(86_400);
-            let (rok, miesiac, dzien) = cywil_z_dni(dni);
-            Data { rok, miesiac, dzien }
-        }
     }
 
     pub(crate) fn iso(&self) -> String {
@@ -223,21 +213,6 @@ fn dni_miesiaca(rok: i32, miesiac: u32) -> u32 {
         }
         _ => 0,
     }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
-    let z = dni + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
-    let rok = y + if m <= 2 { 1 } else { 0 };
-    (rok as i32, m as u32, d as u32)
 }
 
 fn nie_slownik(v: &Value, metoda: &str) -> Blad {

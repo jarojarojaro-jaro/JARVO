@@ -1088,15 +1088,6 @@ fn czas_lokalny() -> CzasLokalny {
     }
 }
 
-#[cfg(not(any(unix, windows)))]
-fn czas_lokalny() -> CzasLokalny {
-    let sek = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    czas_z_sekund_utc(sek)
-}
-
 fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
     let z = dni + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -1186,11 +1177,6 @@ fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     let doy = (153 * mp + 2) / 5 + i64::from(dzien) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
-}
-
-#[cfg(not(any(unix, windows)))]
-fn czas_lokalny_z_epoch(sek: i64) -> CzasLokalny {
-    czas_z_sekund_utc(sek)
 }
 
 pub(crate) fn kiedy(t: f64) -> String {

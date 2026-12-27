@@ -470,16 +470,6 @@ fn zapytaj_kanalu(
     parsuj_odpowiedz(pierwszy_wiersz(&bufor))
 }
 
-#[cfg(not(any(unix, windows)))]
-fn zapytaj_kanalu(
-    _adres: &str,
-    _polecenie: &Value,
-    _czas: f64,
-    _oczekiwany_pid: Option<i64>,
-    _maks: usize,
-) -> Result<Value, String> {
-    Err("kanał Komputera nieobsługiwany na tej platformie".to_owned())
-}
 
 fn token_wlasciciela(root: &Path) -> Wynik<String> {
     let sciezka = katalog_stanu(root).join("wlasciciel.klucz");

@@ -290,10 +290,6 @@ pub fn tekst_sciezki(p: &Path) -> String {
         use std::os::windows::ffi::OsStrExt;
         napis_z_utf16(&p.as_os_str().encode_wide().collect::<Vec<_>>())
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        p.to_string_lossy().into_owned()
-    }
 }
 
 pub(crate) fn tekst_z_os(os: &OsStr) -> String {
@@ -334,10 +330,6 @@ fn sciezka_z_tekstu(s: &str) -> PathBuf {
             }
         }
         PathBuf::from(OsString::from_wide(&jednostki))
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        PathBuf::from(s)
     }
 }
 
@@ -1189,11 +1181,6 @@ fn chmod_do_usuniecia(sciezka: &Path, katalog: bool) -> io::Result<()> {
         let _ = katalog;
         system::windows::ustaw_zapisywalne(sciezka)
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (sciezka, katalog);
-        Ok(())
-    }
 }
 
 fn usun_wpis(
@@ -1547,11 +1534,6 @@ pub fn uruchom_odlaczony_z(argv: &[OsString], cwd: Option<&Path>) -> Result<i32,
         };
         let dziecko = pierwszy.map_err(|e| BladOd::Blad(Blad::systemu(e, Path::new(&argv[0]))))?;
         Ok(dziecko.id() as i32)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = cmd;
-        Err(BladOd::Blad(Blad::komunikat(Rodzaj::System, "brak obsługi procesów")))
     }
 }
 

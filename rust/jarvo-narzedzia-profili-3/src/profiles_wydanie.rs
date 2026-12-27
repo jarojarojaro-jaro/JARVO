@@ -426,11 +426,6 @@ fn czas_lokalny() -> (i32, u32, u32, u32, u32, u32) {
     )
 }
 
-#[cfg(not(any(unix, windows)))]
-fn czas_lokalny() -> (i32, u32, u32, u32, u32, u32) {
-    (1970, 1, 1, 0, 0, 0)
-}
-
 fn teraz_iso() -> String {
     let (rok, miesiac, dzien, godzina, minuta, sekunda) = czas_lokalny();
     format!("{rok:04}-{miesiac:02}-{dzien:02}T{godzina:02}:{minuta:02}:{sekunda:02}")

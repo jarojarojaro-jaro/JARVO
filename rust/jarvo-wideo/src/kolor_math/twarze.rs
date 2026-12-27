@@ -268,22 +268,6 @@ mod dynlib {
     }
 }
 
-#[cfg(not(any(unix, windows)))]
-mod dynlib {
-    use std::ffi::c_void;
-    use std::path::{Path, PathBuf};
-
-    pub(super) fn otworz(_p: &Path, _dodatkowe: &[PathBuf]) -> Result<*mut c_void, String> {
-        Err("ONNX Runtime: nieobsługiwany system".to_owned())
-    }
-
-    pub(super) fn symbol(_uchwyt: *mut c_void, _nazwa: &str) -> *mut c_void {
-        std::ptr::null_mut()
-    }
-
-    pub(super) fn zamknij(_uchwyt: *mut c_void) {}
-}
-
 struct SciezkaOrt {
     #[cfg(windows)]
     dane: Vec<u16>,

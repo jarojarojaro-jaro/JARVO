@@ -94,10 +94,6 @@ impl Handlery {
             win::zainstaluj();
             Handlery {}
         }
-        #[cfg(not(any(unix, windows)))]
-        {
-            Handlery {}
-        }
     }
 }
 

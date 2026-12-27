@@ -646,10 +646,6 @@ fn cpu_count() -> Option<i64> {
         let n = unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) };
         (n > 0).then_some(i64::from(n))
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        std::thread::available_parallelism().ok().map(|n| n.get() as i64)
-    }
 }
 
 fn dysk(p: &Path) -> Option<(u64, u64)> {
@@ -684,11 +680,6 @@ fn dysk(p: &Path) -> Option<(u64, u64)> {
             return None;
         }
         Some((total, free_avail))
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = p;
-        None
     }
 }
 

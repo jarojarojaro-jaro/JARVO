@@ -920,12 +920,6 @@ pub fn uruchom_w_tle_core(argv: &[String], env: &[(String, String)], log: &Path,
             }
         }
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = windows;
-        let proces = polecenie.spawn().map_err(|e| BladI::from(Blad::systemu(e, rodzic)))?;
-        Ok(i64::from(proces.id()))
-    }
 }
 
 /// `systemowy(nazwa)`: pełna ścieżka programu systemu.
@@ -1929,11 +1923,6 @@ pub fn wolne_miejsce(sciezka: &Path) -> Result<i64, Blad> {
         }
         Ok(wolne as i64)
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = p;
-        Err(Blad::komunikat(Rodzaj::System, "brak informacji o dysku"))
-    }
 }
 
 /// `dysk(sciezka)`: identyfikator dysku (`st_dev`, na Windows numer seryjny woluminu).
@@ -2275,11 +2264,6 @@ fn dostep_zapis(p: &Path) -> bool {
     #[cfg(windows)]
     {
         p.is_dir()
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = p;
-        false
     }
 }
 

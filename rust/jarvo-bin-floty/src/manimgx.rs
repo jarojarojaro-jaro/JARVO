@@ -295,11 +295,6 @@ fn terminal_wejscia() -> bool {
     przy_uzyciu::terminal(przy_uzyciu::StanStrumienia::Deskryptor(0), true, konsola_windows)
 }
 
-#[cfg(not(any(unix, windows)))]
-fn terminal_wejscia() -> bool {
-    false
-}
-
 fn zgoda_w_terminalu(
     env: &HashMap<String, OsString>,
     blad: &rdzen::BladManimgx,
@@ -380,14 +375,6 @@ fn uruchom_program(program: &Path, args: &[OsString], env: &HashMap<String, OsSt
             Ok(126)
         }
     }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn uruchom_program(_program: &Path, _args: &[OsString], _env: &HashMap<String, OsString>) -> Result<i32, Blad> {
-    Err(Blad::komunikat(
-        Rodzaj::Programy,
-        "manimgx: uruchamianie programu nie jest obsługiwane na tej platformie",
-    ))
 }
 
 struct MainManimgx {

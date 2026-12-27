@@ -365,11 +365,6 @@ fn otworz_do_czasow(p: &Path) -> io::Result<File> {
         .open(p)
 }
 
-#[cfg(not(any(unix, windows)))]
-fn otworz_do_czasow(p: &Path) -> io::Result<File> {
-    File::open(p)
-}
-
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const ENOATTR: i32 = libc::ENODATA;
 #[cfg(target_os = "macos")]
@@ -744,14 +739,6 @@ fn czas_lokalny(czas: SystemTime, sciezka: &Path) -> Result<(i64, u8, u8, u8, u8
         lokalny.wHour as u8,
         lokalny.wMinute as u8,
         lokalny.wSecond as u8,
-    ))
-}
-
-#[cfg(not(any(unix, windows)))]
-fn czas_lokalny(_czas: SystemTime, sciezka: &Path) -> Result<(i64, u8, u8, u8, u8, u8), Blad> {
-    Err(Blad::komunikat(
-        Rodzaj::System,
-        format!("nieobsługiwana platforma dla dat ZIP: {}", tekst_sciezki(sciezka)),
     ))
 }
 

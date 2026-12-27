@@ -164,12 +164,6 @@ impl Procesy for ProcesyNadzorcy {
             let dziecko = wynik.map_err(klasyfikuj)?;
             Ok(Box::new(ProcesNadzorcy::nowy(dziecko)) as Box<dyn Proces>)
         }
-        #[cfg(not(any(unix, windows)))]
-        {
-            let _ = (breakaway, log);
-            let dziecko = cmd.spawn().map_err(klasyfikuj)?;
-            Ok(Box::new(ProcesNadzorcy::nowy(dziecko)) as Box<dyn Proces>)
-        }
     }
 
     fn uruchom_kompilacje(

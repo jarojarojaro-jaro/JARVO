@@ -1713,10 +1713,6 @@ pub fn pid_zyje(pid: i64) -> bool {
         unsafe { CloseHandle(uchwyt) };
         ok != 0 && kod == 259
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        false
-    }
 }
 
 /// Jedna blokada skarbca (`Blokada` z `wiedza.py`).

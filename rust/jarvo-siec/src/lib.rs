@@ -98,10 +98,6 @@ fn losowe_bajty(ile: usize) -> Result<Vec<u8>, Blad> {
             )));
         }
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        return Err(Blad::bez_sciezki(std::io::Error::other("brak źródła losowych bajtów")));
-    }
     Ok(bajty)
 }
 

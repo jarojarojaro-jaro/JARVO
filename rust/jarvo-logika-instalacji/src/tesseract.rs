@@ -156,11 +156,6 @@ fn ustaw_do_zapisu(p: &Path) -> io::Result<()> {
     {
         system::windows::ustaw_zapisywalne(p)
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = p;
-        Ok(())
-    }
 }
 
 /// Wspólny typ błędu wywołania logu w funkcjach rdzenia.

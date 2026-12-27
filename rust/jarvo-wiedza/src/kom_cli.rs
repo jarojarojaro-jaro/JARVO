@@ -19,7 +19,7 @@ use jarvo_fundament::system::{self, repr_napisu};
 
 use jarvo_skarbiec::skarbiec::Skarbiec;
 
-use crate::kompilacja::{LIMIT_SZKICOW, LIMIT_TRESCI};
+use crate::kompilacja::LIMIT_SZKICOW;
 
 const OPIS: &str = "Kompilacja skarbca wiedzy (jeden piszący)";
 const OPCJE_DLUGIE: [&str; 7] = [
@@ -88,27 +88,7 @@ pub(crate) fn home_profilu(profil: &str, env: Option<&Map<String, Value>>) -> Re
     }
 }
 
-use crate::kompilacja::tekst::{bez_ramy, json_z_odpowiedzi, liczba, partie_lustra, wpisy_lustra};
-
-/// Wywołanie modelu przez styk Hermesa `hermes("model", [system, user, max_tokens])`, ten sam co w
-/// `kompilacja.rs`. Wynik niebędący napisem (poza `null`/falsy) jest błędem jak `str.strip` w Pythonie.
-pub(crate) fn wywolaj_model(
-    system: &str,
-    user: &str,
-    max_tokens: i64,
-    hermes: &crate::Hermes<'_>,
-) -> Result<String, Blad> {
-    let wynik = hermes("model", json!([system, user, max_tokens]))?;
-    match wynik {
-        Value::String(s) => Ok(s),
-        Value::Null => Ok(String::new()),
-        v if !prawdziwa(&v) => Ok(String::new()),
-        v => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute 'strip'", typ_pythona(&v)),
-        )),
-    }
-}
+use crate::kompilacja::tekst::json_z_odpowiedzi;
 
 // ------------------------------------------------------------------------------------------------ argparse
 
@@ -660,49 +640,6 @@ fn tekst_wymagany<'a>(obj: &'a Map<String, Value>, klucz: &str) -> Result<&'a st
     }
 }
 
-fn tekst_arg_lub_pusty(obj: &Map<String, Value>, klucz: &str) -> String {
-    match obj.get(klucz) {
-        Some(Value::String(s)) => s.clone(),
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
-}
-
-fn wartosc_na_i64(v: &Value) -> i64 {
-    match v {
-        Value::Number(n) => n
-            .as_i64()
-            .or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok()))
-            .or_else(|| n.as_f64().map(|f| f.trunc() as i64))
-            .unwrap_or(0),
-        _ => 0,
-    }
-}
-
-fn int_arg(obj: &Map<String, Value>, klucz: &str, domysl: i64) -> Result<i64, Blad> {
-    match obj.get(klucz) {
-        None | Some(Value::Null) => Ok(domysl),
-        Some(Value::Number(n)) => n
-            .as_i64()
-            .or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok()))
-            .or_else(|| n.as_f64().map(|f| f.trunc() as i64))
-            .ok_or_else(|| {
-                Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!("argument {klucz} musi być liczbą całkowitą"),
-                )
-            }),
-        Some(Value::Bool(b)) => Ok(if *b { 1 } else { 0 }),
-        Some(Value::String(s)) => parsuj_int_pythona(s).map(|v| wartosc_na_i64(&v)).ok_or_else(|| {
-            Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!("invalid literal for int() with base 10: {}", repr_napisu(s)),
-            )
-        }),
-        Some(v) => Err(zly_typ(klucz, "liczbą całkowitą", v)),
-    }
-}
-
 fn argv_z_args(obj: &Map<String, Value>) -> Result<Vec<String>, Blad> {
     match obj.get("argv") {
         None | Some(Value::Null) => Ok(std::env::args_os()
@@ -773,63 +710,12 @@ pub(crate) fn wywolaj(
                 None => Value::Null,
             })
         }
-        "model" | "wywolaj_model" | "model_hermes" | "model_profilu" => {
-            let max_tokens = int_arg(obj, "max_tokens", 2000)?;
-            if operacja == "model_profilu"
-                && let Some(Value::String(profil)) = obj.get("profil")
-            {
-                let _ = home_profilu(profil, None)?;
-            }
-            let ma_prompt = obj.contains_key("system") || obj.contains_key("user");
-            if operacja == "model" || operacja == "wywolaj_model" || ma_prompt {
-                let system = tekst_arg_lub_pusty(obj, "system");
-                let user = tekst_arg_lub_pusty(obj, "user");
-                Ok(Value::String(wywolaj_model(&system, &user, max_tokens, hermes)?))
-            } else {
-                Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!(
-                        "{operacja} zwraca funkcję; wołaj model przez hermes(\"model\", [system, user, max_tokens]) albo podaj system i user"
-                    ),
-                ))
-            }
-        }
-        "bez_ramy" => {
-            let t = tekst_wymagany(obj, "t")?;
-            Ok(Value::String(bez_ramy(t)))
-        }
-        "_json_z_odpowiedzi" | "json_z_odpowiedzi" => {
+        "_json_z_odpowiedzi" => {
             let text = tekst_wymagany(obj, "text")?;
             Ok(match json_z_odpowiedzi(text) {
                 Some(m) => Value::Object(m),
                 None => Value::Null,
             })
-        }
-        "_wpisy_lustra" | "wpisy_lustra" => {
-            let tresc = tekst_wymagany(obj, "tresc")?;
-            Ok(Value::Array(
-                wpisy_lustra(tresc).into_iter().map(Value::String).collect(),
-            ))
-        }
-        "_partie_lustra" | "partie_lustra" => {
-            let tresc = tekst_wymagany(obj, "tresc")?;
-            let limit = int_arg(obj, "limit", i64::try_from(LIMIT_TRESCI).unwrap_or(i64::MAX))?;
-            if limit == 0 {
-                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "range() arg 3 must not be zero"));
-            }
-            if limit < 0 {
-                return Ok(Value::Array(Vec::new()));
-            }
-            let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-            Ok(Value::Array(
-                partie_lustra(tresc, limit).into_iter().map(Value::String).collect(),
-            ))
-        }
-        "_liczba" | "liczba" => {
-            let x = obj
-                .get("x")
-                .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: x"))?;
-            Ok(Value::from(liczba(Some(x))))
         }
         _ => Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,

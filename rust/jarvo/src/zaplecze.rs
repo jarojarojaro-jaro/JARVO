@@ -195,16 +195,6 @@ fn stderr_brak() -> bool {
     uchwyt_brak(windows_sys::Win32::System::Console::STD_ERROR_HANDLE)
 }
 
-#[cfg(not(any(unix, windows)))]
-fn stdout_brak() -> bool {
-    false
-}
-
-#[cfg(not(any(unix, windows)))]
-fn stderr_brak() -> bool {
-    false
-}
-
 fn katalog_zapisywalny(katalog: &Path) -> bool {
     use std::sync::atomic::{AtomicU64, Ordering};
     static LICZNIK: AtomicU64 = AtomicU64::new(0);
@@ -298,14 +288,6 @@ fn execvpe_platform(argv: &[String], pary: &[(String, String)]) -> Result<(), Bl
     cmd.envs(pary.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     let status = cmd.status().map_err(|e| Blad::systemu(e, Path::new(&argv[0])))?;
     std::process::exit(proces::kod(status))
-}
-
-#[cfg(not(any(unix, windows)))]
-fn execvpe_platform(_argv: &[String], _pary: &[(String, String)]) -> Result<(), Blad> {
-    Err(Blad::komunikat(
-        Rodzaj::Nieosiagalne,
-        "execvpe niedostępne na tej platformie",
-    ))
 }
 
 fn wersja_sqlite() -> (String, (i64, i64, i64)) {
@@ -607,10 +589,6 @@ impl jarvo_logika_instalacji::cli::Zaplecze for Zaplecze {
             *guard = true;
             Ok(())
         }
-        #[cfg(not(any(unix, windows)))]
-        {
-            Ok(())
-        }
     }
 
     fn przywroc_sigint(&self) -> Result<(), Blad> {
@@ -646,10 +624,6 @@ impl jarvo_logika_instalacji::cli::Zaplecze for Zaplecze {
                     return Err(Blad::bez_sciezki(io::Error::last_os_error()));
                 }
             }
-            Ok(())
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
             Ok(())
         }
     }

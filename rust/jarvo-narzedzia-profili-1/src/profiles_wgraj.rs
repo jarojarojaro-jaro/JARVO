@@ -1349,11 +1349,6 @@ fn ustaw_prawa(p: &Path, katalog: bool) -> Result<(), Blad> {
         prawa.set_readonly(false);
         fs::set_permissions(p, prawa).map_err(|e| Blad::systemu(e, p))
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (p, katalog);
-        Ok(())
-    }
 }
 
 pub(crate) fn eksportuj_pliki(
@@ -2601,11 +2596,6 @@ fn utworz_dowiazanie(link: &Path, cel: &str) -> io::Result<()> {
 #[cfg(windows)]
 fn utworz_dowiazanie(link: &Path, cel: &str) -> io::Result<()> {
     std::os::windows::fs::symlink_dir(cel, link)
-}
-
-#[cfg(not(any(unix, windows)))]
-fn utworz_dowiazanie(_link: &Path, _cel: &str) -> io::Result<()> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "brak dowiązań"))
 }
 
 pub(crate) fn cmd_podglad<E: Otoczenie>(
