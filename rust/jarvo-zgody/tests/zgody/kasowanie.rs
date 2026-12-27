@@ -612,3 +612,58 @@ fn blokada_kasowania_w_dzienniku() {
         assert!(dziennik.contains("YOLO"), "{dziennik}");
     });
 }
+
+/// Polecenia blokowane i zwykłe polecenia tego samego kształtu, w każdym trybie.
+fn blokuje_a_zwykle_przechodzi(grozne: &[&str], zwykle: &[&str]) {
+    for tryb in TRYBY_PRACY {
+        scenariusz(tryb, |s| {
+            drzewo(s);
+            s.praca(tryb);
+            for wzor in grozne {
+                let w = terminal(polecenie_z(s, wzor));
+                assert_eq!(akcja(&w), "block", "{tryb}: {wzor}: {w}");
+                assert!(komunikat(&w).contains("masowe kasowanie"), "{tryb}: {wzor}: {w}");
+            }
+            for wzor in zwykle {
+                let w = terminal(polecenie_z(s, wzor));
+                let wolne = w.is_null() || !komunikat(&w).contains("masowe kasowanie");
+                assert!(wolne, "{tryb}: {wzor}: {w}");
+            }
+        });
+    }
+}
+
+/// Neon, cały kod (zgody 3): owijka zmienia katalog, od którego program liczy ścieżki.
+#[test]
+fn katalog_z_opcji_owijki() {
+    blokuje_a_zwykle_przechodzi(
+        &[
+            "env -C{dom_p} rm -rf .ssh",
+            "env -C {dom_p} rm -rf .ssh",
+            "env -iC {dom_p} rm -rf .ssh",
+            "env --chdir={dom_p} rm -rf .ssh",
+            "env --chdir {dom_p} rm -rf .ssh",
+            "sudo -D {dom_p} rm -rf .ssh",
+            "sudo -nD{dom_p} rm -rf .ssh",
+            "sudo --chdir={dom_p} rm -rf .ssh",
+            "sudo -u ja nice -n 5 env -C {dom_p} rm -rf .ssh",
+            "uv run --directory {dom_p} rm -rf .ssh",
+            "uv run --directory={dom_p} rm -rf .ssh",
+            "uv --directory {dom_p} run rm -rf .ssh",
+            "poetry -C {dom_p} run rm -rf .ssh",
+            // katalog względny liczy się od bieżącego
+            "cd {dom_p} && env -C dev rm -rf projekt-a",
+            "env -C\"$NIEZNANE\" rm -rf build",
+        ],
+        &[
+            "env -C{proj_p} rm -rf build",
+            "env -C {proj_p} A=1 rm -rf dist",
+            "env -C {proj_p}/src rm -rf __pycache__",
+            "sudo -D {proj_p} rm -rf build",
+            "uv run --directory {proj_p} rm -rf dist",
+            "uv --directory {proj_p} run python -c 'print(1)'",
+            // `-C` należy tu do make, a nie do env
+            "env A=1 make -C {dom_p} test && rm -rf build",
+        ],
+    );
+}

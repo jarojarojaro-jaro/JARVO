@@ -67,7 +67,9 @@ const URUCHAMIACZE_Z_WARTOSCIA: &[&str] = &[
     "--python",
     "-p",
     "--directory",
+    "-C",
     "--project",
+    "-P",
     "--package",
     "--extra",
     "--group",
@@ -1034,24 +1036,48 @@ pub(crate) fn bez_tresci(slowa: &[Slowo], zmienne: &HashMap<String, Option<Strin
     false
 }
 
-fn pomin_opcje(argi: &[Arg], krotkie: &str, dlugie: &[&str], przypisania: bool) -> usize {
+/// Miejsce programu za opcjami owijki. `katalog` to jej opcja zmiany katalogu, a drugi wynik to podany w niej katalog:
+/// `-C kat`, `-Ckat`, `-iC kat`, `--chdir kat`, `--chdir=kat`.
+fn pomin_opcje(
+    argi: &[Arg],
+    krotkie: &str,
+    dlugie: &[&str],
+    przypisania: bool,
+    katalog: Option<(char, &str)>,
+) -> (usize, Option<Arg>) {
     let mut i = 0usize;
+    let mut cel: Option<Arg> = None;
     while i < argi.len() {
         let t = match argi[i].plaski() {
             Some(t) => t,
-            None => return i,
+            // `-C$X`: wartości nie znamy, ale to dalej opcja
+            None if argi[i].pokaz.starts_with('-') => argi[i].pokaz.clone(),
+            None => return (i, cel),
+        };
+        let wartosc = |ile: usize| Arg {
+            tekst: argi[i].tekst.is_some().then(|| t.chars().skip(ile).collect()),
+            pokaz: t.chars().skip(ile).collect(),
         };
         if przypisania && regex_przypisanie().is_match(&t).unwrap_or(false) {
             i += 1;
             continue;
         }
         if t == "--" {
-            return i + 1;
+            return (i + 1, cel);
         }
         if !t.starts_with('-') || t == "-" {
-            return i;
+            return (i, cel);
         }
         if t.starts_with("--") {
+            if let Some((_, dluga)) = katalog
+                && let Some(reszta) = t.strip_prefix(dluga)
+            {
+                if reszta.is_empty() {
+                    cel = argi.get(i + 1).cloned();
+                } else if reszta.starts_with('=') {
+                    cel = Some(wartosc(dluga.len() + 1));
+                }
+            }
             i += if dlugie.contains(&t.as_str()) && !t.contains('=') {
                 2
             } else {
@@ -1059,21 +1085,28 @@ fn pomin_opcje(argi: &[Arg], krotkie: &str, dlugie: &[&str], przypisania: bool) 
             };
             continue;
         }
-        i += 1;
         let chars: Vec<char> = t.chars().collect();
         let mut j = 1usize;
+        let mut zajete = 1usize;
         while j < chars.len() {
             let litera = chars[j];
             if krotkie.contains(litera) {
-                if j + 1 >= chars.len() {
-                    i += 1;
+                let osobno = j + 1 >= chars.len();
+                if katalog.is_some_and(|(krotka, _)| krotka == litera) {
+                    cel = if osobno {
+                        argi.get(i + 1).cloned()
+                    } else {
+                        Some(wartosc(j + 1))
+                    };
                 }
+                zajete += usize::from(osobno);
                 break;
             }
             j += 1;
         }
+        i += zajete;
     }
-    i
+    (i, cel)
 }
 
 fn owijka(prog: &str) -> Option<(&'static str, &'static [&'static str], usize)> {
@@ -1132,11 +1165,43 @@ fn owijka(prog: &str) -> Option<(&'static str, &'static [&'static str], usize)> 
     }
 }
 
+/// Miejsce programu w `uv run program`, także za opcjami przed `run`, i katalog, który zmieniają te opcje.
+fn za_uruchamiaczem(prog: &str, argi: &[Arg]) -> Option<(usize, Option<Arg>)> {
+    let mut run = false;
+    let mut cel = None;
+    let mut i = 0usize;
+    while let Some(a) = argi.get(i) {
+        let t = a.plaski().unwrap_or_default();
+        if !run && t == "run" {
+            run = true;
+            i += 1;
+            continue;
+        }
+        if !t.starts_with('-') {
+            break;
+        }
+        if t == "--directory" || (t == "-C" && prog == "poetry") {
+            cel = argi.get(i + 1).cloned();
+        } else if let Some(reszta) = t.strip_prefix("--directory=") {
+            cel = Some(Arg {
+                tekst: Some(reszta.to_owned()),
+                pokaz: reszta.to_owned(),
+            });
+        }
+        i += if URUCHAMIACZE_Z_WARTOSCIA.contains(&t.as_str()) {
+            2
+        } else {
+            1
+        };
+    }
+    run.then_some((i, cel))
+}
+
 pub(crate) fn bez_owijek(
     prog: &str,
     argi: &[Arg],
     cwd: Option<&str>,
-    _dom: &str,
+    dom: &str,
 ) -> (String, Vec<Arg>, Option<String>, bool) {
     let mut prog = prog.to_string();
     let mut argi = argi;
@@ -1144,40 +1209,35 @@ pub(crate) fn bez_owijek(
     let mut xargs = false;
     for _ in 0..8 {
         let i: usize;
-        if URUCHAMIACZE.contains(&prog.as_str()) && !argi.is_empty() && argi[0].plaski().as_deref() == Some("run") {
-            let mut k = 1usize;
-            while k < argi.len() {
-                let pl = argi[k].plaski();
-                if !pl.as_deref().unwrap_or("").starts_with('-') {
-                    break;
-                }
-                k += if pl.as_deref().is_some_and(|t| URUCHAMIACZE_Z_WARTOSCIA.contains(&t)) {
-                    2
-                } else {
-                    1
-                };
-            }
-            i = k;
+        let katalog: Option<Arg>;
+        if URUCHAMIACZE.contains(&prog.as_str())
+            && let Some((k, cel)) = za_uruchamiaczem(&prog, argi)
+        {
+            (i, katalog) = (k, cel);
         } else if let Some((krotkie, dlugie, pozycyjne)) = owijka(&prog) {
             if prog == "command" && !argi.is_empty() && matches!(argi[0].plaski().as_deref(), Some("-v") | Some("-V")) {
                 return (String::new(), Vec::new(), cwd, xargs);
             }
-            if prog == "env" {
-                for a in argi {
-                    let pl = a.plaski();
-                    match pl.as_deref() {
-                        Some("-C") | Some("--chdir") => cwd = None,
-                        Some(t) if t.starts_with("--chdir=") => cwd = None,
-                        _ => {}
-                    }
-                }
-            }
             if prog == "xargs" {
                 xargs = true;
             }
-            i = pomin_opcje(argi, krotkie, dlugie, prog == "env" || prog == "sudo" || prog == "doas") + pozycyjne;
+            let zmiana = match prog.as_str() {
+                "env" => Some(('C', "--chdir")),
+                "sudo" => Some(('D', "--chdir")),
+                _ => None,
+            };
+            let przypisania = matches!(prog.as_str(), "env" | "sudo" | "doas");
+            let (k, cel) = pomin_opcje(argi, krotkie, dlugie, przypisania, zmiana);
+            (i, katalog) = (k + pozycyjne, cel);
         } else {
             break;
+        }
+        if let Some(katalog) = katalog {
+            // program za owijką liczy ścieżki od tego katalogu
+            cwd = match crate::powloka::sciezki_arg(&katalog, cwd.as_deref(), dom) {
+                Some(v) if v.len() == 1 => Some(v[0].clone()),
+                _ => None,
+            };
         }
         if i >= argi.len() || argi[i].plaski().is_none() {
             return (String::new(), Vec::new(), cwd, xargs);
