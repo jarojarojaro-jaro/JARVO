@@ -2204,7 +2204,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
 - **Trasy Historii**: `GET /raporty?rodzaj=&od=&przed=&limit=` (raport z polami streszczenia, `los` i `szczegoly`: treść
   bez bloku SEDNO i bez sekcji decyzji, gdy różni się od `tekst`; z `od`: także `poprzedni`/`nastepny` = czas najbliższego
   raportu przed i po oknie dnia, w obrębie rodzaju), `GET /raporty/kalendarz?od=&do=` (okno ≤ 62 dni: wpisy
-  `{ts, rodzaj, nowy, blad, techniczny}` bez treści, `briefy: [{dzien, przejrzany}]` (`null`: z archiwum raportów), `ostatni_brief`, rodzaje, najnowszy), `POST /raporty/przeczytane {do}` (znacznik tylko rośnie);
+  `{ts, rodzaj, nowy, blad, techniczny}` bez treści, `briefy: [{dzien, przejrzany}]` (`null`: z archiwum raportów), `ostatni_brief`, rodzaje), `POST /raporty/przeczytane {do}` (znacznik tylko rośnie);
   GET tylko z karty panelu. `GET /app` ma `raporty: {nieprzeczytane, przeczytane_do}`; strumień: `raporty.nowe` (nowy
   raport) i `raporty.licznik` (z `lista: true` po zmianie listy: otwarte widoki wczytują się na nowo).
 - **Wyścigi**: sprawa, którą właściciel zmienił w czasie pracy modelu, zostaje tak, jak ją zostawił, a jej nowe wpisy

@@ -833,7 +833,7 @@ function ostatniDzienRaportow(rodzaje, rodzaj, ostatniBrief) {
 // Ostatnie odpowiedzi w pamięci karty (miesiąc kalendarza, dzień z rodzajem): ponowne wejście w Aktualizacje i powrót
 // do oglądanego dnia rysują się od razu z pamięci, świeże dane z serwera podmieniają je w tle
 const RAP_PAMIEC = { kal: new Map(), dzien: new Map() };
-const RAP_KAL_PUSTY = { wpisy: [], briefy: [], ostatniBrief: null, rodzaje: [], najnowszy: null, wczytany: false };
+const RAP_KAL_PUSTY = { wpisy: [], briefy: [], ostatniBrief: null, rodzaje: [], wczytany: false };
 
 function Historia({ trasa }) {
   const rodzaj = trasa.rodzaj || null;
@@ -862,7 +862,7 @@ function Historia({ trasa }) {
     const kom = siatkaMiesiaca(miesiac.r, miesiac.m);
     const od = granicyDnia(kom[0].klucz).od, przed = granicyDnia(kom[kom.length - 1].klucz).przed;
     api.raporty.kalendarz({ od, do: przed }).then((d) => {
-      const k = { wpisy: d.wpisy || [], briefy: d.briefy || [], ostatniBrief: d.ostatni_brief || null, rodzaje: d.rodzaje || [], najnowszy: d.najnowszy || null, wczytany: true };
+      const k = { wpisy: d.wpisy || [], briefy: d.briefy || [], ostatniBrief: d.ostatni_brief || null, rodzaje: d.rodzaje || [], wczytany: true };
       RAP_PAMIEC.kal.set(`${miesiac.r}-${miesiac.m}`, k);
       if (zywy.current) setKal(k);
     }, (e) => { if (zywy.current) setKal((k) => ({ ...k, wczytany: true })); setSt((s) => ({ ...s, blad: e.message || String(e) })); });

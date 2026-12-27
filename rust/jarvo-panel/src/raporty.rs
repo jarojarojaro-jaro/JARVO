@@ -833,7 +833,6 @@ impl Archiwum {
                 m.insert("rodzaje".to_owned(), Value::Array(Vec::new()));
                 m.insert("nieprzeczytane".to_owned(), Value::from(0i64));
                 m.insert("przeczytane_do".to_owned(), Value::from(0.0f64));
-                m.insert("dalej".to_owned(), Value::Null);
                 return Ok(Value::Object(m));
             }
             let db = self.baza(&mut wewn.db)?;
@@ -857,7 +856,7 @@ impl Archiwum {
             sql.push_str(" WHERE ");
             sql.push_str(&gdzie.join(" AND "));
             sql.push_str(" ORDER BY ts DESC, id DESC LIMIT ?");
-            arg.push(SqlValue::Integer(limit + 1));
+            arg.push(SqlValue::Integer(limit));
             let wiersze = self.wiersze(db, &sql, &arg)?;
             let granica = self.przeczytane_do(db)?;
             let rodzaje = self.rodzaje(db)?;
@@ -893,23 +892,12 @@ impl Archiwum {
             }
             (wiersze, granica, rodzaje, nieprzeczytane, sasiedzi)
         };
-        let limit_usize = limit as usize;
-        let dalej = if wiersze.len() > limit_usize {
-            Value::from(wiersze[limit_usize - 1].ts)
-        } else {
-            Value::Null
-        };
-        let raporty: Vec<Value> = wiersze
-            .iter()
-            .take(limit_usize)
-            .map(|w| do_widoku(w, granica))
-            .collect();
+        let raporty: Vec<Value> = wiersze.iter().map(|w| do_widoku(w, granica)).collect();
         let mut wynik = Map::new();
         wynik.insert("raporty".to_owned(), Value::Array(raporty));
         wynik.insert("rodzaje".to_owned(), rodzaje);
         wynik.insert("nieprzeczytane".to_owned(), Value::from(nieprzeczytane));
         wynik.insert("przeczytane_do".to_owned(), Value::from(granica));
-        wynik.insert("dalej".to_owned(), dalej);
         for (k, v) in sasiedzi {
             wynik.insert(k.to_owned(), v);
         }
@@ -925,7 +913,6 @@ impl Archiwum {
                 m.insert("wpisy".to_owned(), Value::Array(Vec::new()));
                 m.insert("briefy".to_owned(), Value::Array(Vec::new()));
                 m.insert("rodzaje".to_owned(), Value::Array(Vec::new()));
-                m.insert("najnowszy".to_owned(), Value::Null);
                 m.insert("ostatni_brief".to_owned(), Value::Null);
                 return Ok(Value::Object(m));
             }
@@ -965,18 +952,11 @@ impl Archiwum {
                 Self::ostatni_brief(db)?,
             )
         };
-        let najnowszy = rodzaje
-            .as_array()
-            .and_then(|a| a.first())
-            .and_then(|r| r.get("ostatni"))
-            .cloned()
-            .unwrap_or(Value::Null);
         let mut wynik = Map::new();
         wynik.insert("wpisy".to_owned(), Value::Array(wpisy));
         wynik.insert("briefy".to_owned(), Value::Array(briefy));
         wynik.insert("ostatni_brief".to_owned(), Value::from(ostatni_brief));
         wynik.insert("rodzaje".to_owned(), rodzaje);
-        wynik.insert("najnowszy".to_owned(), najnowszy);
         Ok(Value::Object(wynik))
     }
 

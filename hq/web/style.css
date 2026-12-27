@@ -882,7 +882,6 @@
   --j-font-mono: "Jarvo Mono", ui-monospace, Menlo, Consolas, monospace;
   --j-font-naglowek: "Jarvo Naglowek", "Jarvo UI", system-ui, sans-serif;
   --j-pasek-w: 264px; --j-ease: cubic-bezier(.2, .8, .2, 1); --j-serwo: cubic-bezier(.65, 0, .15, 1);
-  --j-promien-1: 0; --j-promien-2: 0; --j-promien-3: 0;
   /* odcienie agentów i rodzajów: przygaszone, jak kontrolki przyrządu (ledwie zaznaczone) */
   --j-barwa-0: #E8B56D; --j-barwa-1: #7FCDC1; --j-barwa-2: #A9CC8A; --j-barwa-3: #BBA7E6; --j-barwa-4: #AEB8C8;
   --j-barwa-5: #8DBBE8; --j-barwa-6: #E3A08F; --j-barwa-7: #D8C79C; --j-barwa-8: #D9A3BF; --j-barwa-9: #9C9CA5;
@@ -895,7 +894,7 @@
   --j-linia: rgba(255, 255, 255, .09); --j-linia-2: rgba(255, 255, 255, .17); --j-linia-mocna: rgba(255, 255, 255, .3);
   --j-krawedz: #6E6E78; --j-hi: rgba(255, 255, 255, .08); --j-rowek: #000000;
   --j-tekst: #F5F4F0; --j-tresc: #CFCEC9; --j-tekst-2: #A9A9B1; --j-tekst-3: #93939C;
-  --j-papier: #3A3D45; --j-papier-linia: rgba(255, 255, 255, .12); --j-papier-tekst: #F5F4F0;
+  --j-papier: #3A3D45; --j-papier-tekst: #F5F4F0;
   --j-akcent: #F5F4F0; --j-akcent-hover: #FFFFFF; --j-akcent-na: #000000; --j-fokus: #F5F4F0; --j-praca: #FF5F52;
   --j-mocny: #F5F4F0; --j-mocny-na: #000000;
   --j-uwaga: #E8B56D; --j-uwaga-tlo: rgba(232, 181, 109, .08); --j-uwaga-linia: rgba(232, 181, 109, .34);
@@ -917,7 +916,7 @@
   --j-linia: rgba(20, 20, 24, .1); --j-linia-2: rgba(20, 20, 24, .16); --j-linia-mocna: rgba(20, 20, 24, .28);
   --j-krawedz: #7E7E87; --j-hi: rgba(255, 255, 255, .75); --j-rowek: rgba(20, 20, 24, .14);
   --j-tekst: #111114; --j-tresc: #2A2A2F; --j-tekst-2: #46464E; --j-tekst-3: #5A5A62;
-  --j-papier: #E2E1DB; --j-papier-linia: rgba(20, 20, 24, .12); --j-papier-tekst: #111114;
+  --j-papier: #E2E1DB; --j-papier-tekst: #111114;
   --j-akcent: #111114; --j-akcent-hover: #000000; --j-akcent-na: #FFFFFF; --j-fokus: #111114; --j-praca: #A82418;
   --j-mocny: #111114; --j-mocny-na: #FFFFFF;
   --j-uwaga: #7A4600; --j-uwaga-tlo: #F5EAD6; --j-uwaga-linia: #D9B77A;
@@ -965,7 +964,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
    „backwards”: po animacji moduł nie trzyma transformacji, więc menu `position: fixed` w środku liczą się od okna) */
 @keyframes j-modul { from { opacity: 0; transform: translateY(var(--j-dy, 12px)); } }
 .j-gora { animation: j-modul .42s var(--j-serwo) backwards; --j-dy: -12px; }
-.j-komp, .j-rap-r, .j-kal, .j-rap-rodzaje, .j-mozg-nav, .j-ust > .j-sz-glowna { animation: j-modul .42s var(--j-serwo) .06s backwards; }
+.j-komp, .j-rap-r, .j-kal, .j-rap-rodzaje, .j-ust > .j-sz-glowna { animation: j-modul .42s var(--j-serwo) .06s backwards; }
 /* etykieta (sekcja, moduł): mono, wersaliki, z włosem do końca rzędu */
 .j-et { display: flex; align-items: center; gap: 10px; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--j-tekst-3); }
 .j-et::after { content: ""; flex: 1; height: 1px; background: var(--j-linia); }
@@ -1215,7 +1214,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @font-face { font-family: "JetBrains Mono Jarvo"; font-weight: 100 800; font-display: swap; src: url(fonts/kroje/jetbrains-mono-latin-ext-wght-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
 .j-poz-ekran { display: flex; align-items: flex-start; height: 100%; overflow: auto; background: #0E121A; color: #F2F1E8; outline: 0; }
 .jarvo-app .j-poz { --j-font-ui: "DM Sans Jarvo", system-ui, sans-serif; --j-font-naglowek: var(--j-font-ui); --j-font-mono: "JetBrains Mono Jarvo", ui-monospace, Menlo, monospace;
-  --m0: #0A0D14; --tlo-kroku: #0E121A; --bok: clamp(48px, 5vw, 110px); --obrys: 0 -3px 0 var(--m0), 0 3px 0 var(--m0), 3px 0 0 var(--m0), -3px 0 0 var(--m0);
+  --m0: #0A0D14; --tlo-kroku: #0E121A; --bok: clamp(48px, 5vw, 110px);
   --j-tlo: #0E121A; --j-tlo-pasek: #171D29; --j-tlo-karta: #171D29; --j-tlo-2: #1C2331; --j-tlo-3: #232B3B; --j-tlo-pop: #171D29; --j-wneka: #0A0D14; --j-rowek: #0A0D14; --j-stal: none;
   --j-linia: #343D50; --j-linia-2: #525C72; --j-linia-mocna: #A7AEBE; --j-hi: transparent; --j-tekst: #FFFDF4; --j-tresc: #DEDBCD; --j-tekst-2: #C6CBD7; --j-tekst-3: #A7AEBE;
   --j-akcent: #B8FF3D; --j-akcent-hover: #E2FF9E; --j-akcent-na: #0E121A; --j-fokus: #FFFDF4; --j-uwaga: #FFB58F; --j-uwaga-linia: #7A4A38; --j-link: #B8FF3D; --j-ok: #B8FF3D; --j-blad: #FF9C8E; --j-blad-tlo: #3D0D19;
@@ -2455,7 +2454,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   --j-linia: color-mix(in srgb, var(--j-fosfor) 14%, transparent); --j-linia-2: color-mix(in srgb, var(--j-fosfor) 24%, transparent);
   --j-linia-mocna: color-mix(in srgb, var(--j-fosfor) 45%, transparent); --j-krawedz: color-mix(in srgb, var(--j-fosfor) 55%, #07090a);
   --j-tekst: var(--j-fosfor); --j-tekst-2: color-mix(in srgb, var(--j-fosfor) 78%, #07090a); --j-tekst-3: color-mix(in srgb, var(--j-fosfor) 62%, #07090a);
-  --j-papier: var(--j-tlo-2); --j-papier-linia: var(--j-linia); --j-papier-tekst: var(--j-fosfor);
+  --j-papier: var(--j-tlo-2); --j-papier-tekst: var(--j-fosfor);
   --j-akcent: var(--j-fosfor); --j-akcent-hover: color-mix(in srgb, var(--j-fosfor) 85%, #fff); --j-akcent-na: #07090a; --j-fokus: var(--j-fosfor);
   --j-mocny: var(--j-fosfor); --j-mocny-na: #07090a; --j-font-naglowek: var(--j-font-mono);
   --j-tresc: var(--j-tekst-2); --j-praca: var(--j-fosfor); --j-link: var(--j-fosfor); --j-link-tlo: var(--j-tlo-2); --j-wneka: #030404;
