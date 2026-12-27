@@ -172,6 +172,31 @@ fn rutyny_bez_prob_i_kopii() {
     });
 }
 
+/// Neon, cały kod (zgody 14): profil podaje Hermes, a zmienna `HERMES_HOME` bywa pusta.
+#[test]
+fn kopia_rutyny_zablokowana_bez_zmiennej_hermes_home() {
+    z_env("", &[("HERMES_HOME", "")], |s| {
+        s.ustaw("hermes_home", json!(s.home));
+        s.tryb("auto");
+        let cron = s.home.join("cron");
+        fs::create_dir(&cron).unwrap();
+        fs::write(
+            cron.join("jobs.json"),
+            r#"{"jobs":[{"id":"r1", "name":"Raport poranny"}]}"#,
+        )
+        .unwrap();
+        let nowa = |nazwa: &str| {
+            let args = json!({"action":"create", "name":nazwa, "schedule":"0 8 * * *", "prompt":"x"});
+            hak("cronjob_manage", args)
+        };
+        let w = nowa("Raport poranny");
+        assert_eq!(akcja(&w), "block", "{w}");
+        assert!(komunikat(&w).contains("job_id=r1"), "{w}");
+        let w = nowa("Raport wieczorny");
+        assert!(w.is_null(), "{w}");
+    });
+}
+
 #[test]
 fn auto_zostawia_strazniki() {
     scenariusz("", |s| {

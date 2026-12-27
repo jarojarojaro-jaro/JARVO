@@ -904,11 +904,7 @@ fn znalezione_zawiera(lista: &[String], w: &str) -> bool {
 pub(crate) struct BladRutyn;
 
 pub(crate) fn rutyny_profilu() -> Result<Vec<Map<String, Value>>, BladRutyn> {
-    let home = match std::env::var("HERMES_HOME") {
-        Ok(h) if !h.is_empty() => h,
-        _ => return Ok(Vec::new()),
-    };
-    let p = zlacz_wiele(&system::pathlib(OsStr::new(home.as_str())), &["cron", "jobs.json"]);
+    let p = zlacz_wiele(&crate::kontekst::hermes_home(), &["cron", "jobs.json"]);
     let tekst = match std::fs::read(&p) {
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(t) => t,
