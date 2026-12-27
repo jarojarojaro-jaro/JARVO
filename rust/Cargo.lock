@@ -2252,6 +2252,7 @@ dependencies = [
  "libc",
  "regex",
  "serde_json",
+ "serde_yaml",
  "tempfile",
  "unicode-normalization",
  "ureq",

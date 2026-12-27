@@ -20,6 +20,7 @@ ureq.workspace = true
 
 [dev-dependencies]
 jarvo-logika-komputera.workspace = true
+serde_yaml.workspace = true
 tempfile.workspace = true
 
 [lints]
