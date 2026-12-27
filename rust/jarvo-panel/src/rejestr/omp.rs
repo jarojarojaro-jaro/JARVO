@@ -804,6 +804,10 @@ impl Rejestr {
         if jako_tekst(p.get("stan")) != "wysylanie" {
             return;
         }
+        if jako_prawda(p.get("stop_lokalny")) {
+            let _ = self.koniec(Some(&p), "zatrzymane", None, None);
+            return;
+        }
         let w = self.wpis_omp(&p);
         if w.as_ref().is_none_or(|w| !w.blad.is_empty()) {
             self.omp_niedostepny(&p, w.as_ref());
@@ -833,13 +837,17 @@ impl Rejestr {
             .filter(|v| prawdziwa(v))
             .cloned()
             .unwrap_or_else(|| liczba(teraz));
-        let _ = self.przejdz(
+        let p = self.przejdz(
             &p,
             "przyjety",
             Some(powod.as_str()),
             false,
             mapa_z_pol(vec![("wyslany_at", wyslany), ("przyjety_at", liczba(teraz))]),
         );
+        if jako_prawda(p.get("stop_lokalny")) {
+            let p = self.przejdz(&p, "zatrzymywanie", None, false, Map::new());
+            self.omp_stop_control(&p);
+        }
         self.sledz_omp(pid);
     }
 
@@ -1315,8 +1323,9 @@ impl Rejestr {
 
     pub(super) fn stop_omp(&self, p: &Map<String, Value>) -> Result<Map<String, Value>, BladRejestru> {
         let pid = jako_tekst(p.get("id"));
-        let stan = jako_tekst(p.get("stan"));
-        if !matches!(stan.as_str(), "przyjety" | "pracuje" | "czeka_na_ture") {
+        let trwa = |stan: &str| matches!(stan, "przyjety" | "pracuje" | "czeka_na_ture");
+        let mut stan = jako_tekst(p.get("stan"));
+        if !trwa(&stan) && stan != "wysylanie" {
             return Err(BladRejestru::nowy(
                 409,
                 "nieaktywny",
@@ -1324,6 +1333,19 @@ impl Rejestr {
                 "This run is not active.",
             ));
         }
+        self.wstrzymaj_kolejke(p);
+        let wysylany;
+        let p = if stan == "wysylanie" {
+            wysylany = self.zmien(p, mapa_z_pol(vec![("stop_lokalny", Value::Bool(true))]));
+            stan = jako_tekst(wysylany.get("stan"));
+            // resztę zrobi `wyslij_omp`, chyba że wiadomość weszła do skrzynki, zanim zobaczyła znacznik
+            if !trwa(&stan) {
+                return Ok(wysylany);
+            }
+            &wysylany
+        } else {
+            p
+        };
         let w = self.wpis_omp(p);
         let mut przerwanie = || Ok::<(), io::Error>(());
         if stan != "pracuje" {

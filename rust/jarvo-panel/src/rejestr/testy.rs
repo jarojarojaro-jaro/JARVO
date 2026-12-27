@@ -1246,3 +1246,67 @@ async fn wiadomosci_z_kolejki_wchodza_do_tury_po_kolei() {
     }
     assert_eq!(panel.rej.przebieg(&zlecenie).unwrap()["stan"], "kolejka");
 }
+
+/// Neon, cały kod 8: Stop w rozmowie z sesją omp odrzucał wiadomość w trakcie wysyłania, a następną z kolejki puszczał od razu.
+#[tokio::test]
+async fn stop_sesji_omp_wstrzymuje_kolejke_takze_w_trakcie_wysylania() {
+    let s = SesjaOmp::nowa();
+    let rej = s.start();
+    let db = rej.db().unwrap();
+    let wid = jako_tekst(db.rozmowca(db.polaczenie(), "s:op").unwrap().unwrap().get("watek_id"));
+    let nowy = |prosba: &str| {
+        let pola = json!({"watek_id": wid, "agent": "s:op", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": prosba, "lancuch_zrodlo": "wpis", "payload": {"prosba": prosba}, "zaplecze": "omp"});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        jako_tekst(p.get("id"))
+    };
+    let stan = |pid: &str| {
+        let p = rej.przebieg(pid).unwrap();
+        (jako_tekst(p.get("stan")), jako_tekst(p.get("powod")))
+    };
+    let w_skrzynce = || std::fs::read_dir(s.0.path().join("op/skrzynka/nowe")).map_or(0, |d| d.count());
+    let wstrzymana = ("kolejka".to_owned(), "wstrzymane".to_owned());
+
+    // Stop, zanim wiadomość weszła do skrzynki
+    let (pierwsza, druga) = (nowy("zrób plik"), nowy("potem drugi"));
+    rej.przejdz(&rej.przebieg(&pierwsza).unwrap(), "wysylanie", None, false, Map::new());
+    rej.stop(&pierwsza).await.unwrap();
+    rej.wyslij(&pierwsza).await;
+    assert_eq!(stan(&pierwsza).0, "zatrzymane");
+    assert_eq!(stan(&druga), wstrzymana);
+    assert_eq!(w_skrzynce(), 0);
+
+    // Stop w chwili, gdy do niej wchodzi: wysyłka nie widziała znacznika i stoi na zamku ze zmianą stanu
+    let wchodzaca = nowy("zrób inny");
+    rej.przejdz(&rej.przebieg(&wchodzaca).unwrap(), "wysylanie", None, false, Map::new());
+    let watek = {
+        let mut st = rej.stan_lock();
+        let (rej2, pid) = (rej.clone(), wchodzaca.clone());
+        let tokio = Handle::current();
+        let watek = std::thread::spawn(move || tokio.block_on(rej2.wyslij(&pid)));
+        for _ in 0..500 {
+            if w_skrzynce() == 1 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let stop = mapa_z_pol(vec![("stop_lokalny", Value::Bool(true))]);
+        rej.zmien_wew(&mut st, &rej.przebieg(&wchodzaca).unwrap(), stop);
+        watek
+    };
+    tokio::task::spawn_blocking(move || watek.join().unwrap())
+        .await
+        .unwrap();
+    assert_eq!((stan(&wchodzaca).0.as_str(), w_skrzynce()), ("zatrzymane", 0));
+
+    // Stop, gdy czeka już w skrzynce
+    let (trzecia, czwarta) = (nowy("zrób trzeci"), nowy("potem czwarty"));
+    rej.przejdz(&rej.przebieg(&trzecia).unwrap(), "wysylanie", None, false, Map::new());
+    rej.wyslij(&trzecia).await;
+    assert_eq!((stan(&trzecia).0.as_str(), w_skrzynce()), ("przyjety", 1));
+    rej.stop(&trzecia).await.unwrap();
+    assert_eq!(stan(&trzecia).0, "zatrzymane");
+    assert_eq!(stan(&czwarta), wstrzymana);
+    assert_eq!(w_skrzynce(), 0);
+    rej.zamknij();
+}
