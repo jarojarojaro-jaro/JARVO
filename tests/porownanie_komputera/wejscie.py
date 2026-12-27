@@ -573,37 +573,6 @@ class _ModulZasad:
 zasady = _ModulZasad()
 
 
-class _X11:
-    @staticmethod
-    def _ma_display() -> bool:
-        return bool(os.environ.get("DISPLAY"))
-
-    def ekran(self) -> object:
-        if not self._ma_display():
-            return None
-        return _most().zadanie("okna_x11_ekran")
-
-    def geometria(self, okno: object) -> object:
-        if not self._ma_display():
-            return None
-        return _most().zadanie("okna_x11_geometria", okno=int(okno))
-
-    def na_wierzchu(self, px: float, py: float, okno: object) -> object:
-        if not self._ma_display():
-            return None
-        return _most().zadanie(
-            "okna_x11_na_wierzchu", x=float(px), y=float(py), okno=int(okno)
-        )
-
-
-class _ModulOkna:
-    X11 = _X11
-    MAPA_WIDOCZNE = 2
-
-
-okna = _ModulOkna()
-
-
 # --- dziennik
 
 
@@ -633,7 +602,7 @@ class Ekran:
 
     def __init__(self, dostepnosc: object) -> None:
         self.dostepnosc = dostepnosc
-        self.x11 = _X11()
+        self.x11 = None
         self._id = int(
             _most().zadanie(
                 "ekran_nowy",

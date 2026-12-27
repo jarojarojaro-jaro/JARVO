@@ -136,7 +136,7 @@ fn zaladuj_api() -> Result<Api, BladDetektora> {
                 release_session_options: a.release_session_options,
             }
         };
-        // Uchwyt zostaje otwarty do końca procesu, jak w `infra_okna.rs`.
+        // Uchwyt zostaje otwarty do końca procesu.
         return Ok(api);
     }
     Err(BladDetektora::nowy(

@@ -965,9 +965,3 @@ def test_migawka_mowi_czy_pole_jest_w_formularzu(monkeypatch):
     assert ctx.cel("type_text", {"element_token": "s:5"}).get("formularz_nieznany") is True
 
 
-def test_x11_bez_serwera_nie_potwierdza_celu(monkeypatch):
-    monkeypatch.delenv("DISPLAY", raising=False)
-    x = wejscie.okna.X11()
-    assert x.ekran() is None
-    assert x.geometria(30) is None
-    assert x.na_wierzchu(100.7, 100.2, 30) is None
