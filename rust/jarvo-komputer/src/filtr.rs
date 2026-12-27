@@ -1,6 +1,9 @@
 //! Filtr ruchu przeglądarki Jarva: decyzja o adresie docelowym, statystyki, edytor panelu i samotest.
 //! Przekład 1:1 z `komputer/filtr.py` (wyrocznia c69cbc2b + 28ae79c3).
 
+#[cfg(test)]
+mod testy_filtra;
+
 use std::collections::{HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
