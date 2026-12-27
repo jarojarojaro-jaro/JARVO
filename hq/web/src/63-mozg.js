@@ -592,6 +592,13 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
   </article>`;
 }
 
+// ile mapy zasłaniają u góry pole szukania, a u dołu panel poziomu (wąska mapa: kadr mieści się między nimi). Spis
+// wejścia stoi obok mapy, więc się nie liczy: jego „Najważniejsze” na końcu listy wypychało cały kadr za ekran
+function mozgZaslony(korzen, pudlo) {
+  const r = pudlo.getBoundingClientRect(), wys = (sel, ile) => { const el = korzen.querySelector(sel); return el ? Math.max(0, ile(el.getBoundingClientRect())) : 0; };
+  return { t: wys(".j-mozg-szukaj", (b) => b.bottom - r.top), b: wys(".j-mozg-poziom", (b) => r.bottom - b.top) };
+}
+
 function MozgWidok() {
   const korzen = useRef(null), pudlo = useRef(null), neuron = useRef(null), klik = useRef({}), barwy = useRef(null), naglowek = useRef(null);
   const hash = React.useSyncExternalStore(Trasa.sluchaj, () => location.hash);
@@ -626,14 +633,7 @@ function MozgWidok() {
       nazwa: (d) => L(d.nazwa, d.nazwa_en || d.nazwa), tytul: (n) => n._t,
       notatka: (id) => klik.current.notatka(id), czesc: (k, g) => klik.current.czesc(k, g), wyzej: (calkiem) => klik.current.wyzej(calkiem),
       dymek: (d) => setDymek(d),
-      // ile mapy zasłaniają u góry pole szukania (i „Najważniejsze”), a u dołu panel poziomu (telefon: kadr części)
-      zaslony: () => {
-        const r = pudlo.current.getBoundingClientRect(), wys = (sel, gora) => {
-          const el = korzen.current.querySelector(sel); if (!el) return 0;
-          const b = el.getBoundingClientRect(); return gora ? Math.max(0, b.bottom - r.top) : Math.max(0, r.bottom - b.top);
-        };
-        return { t: Math.max(wys(".j-mozg-szukaj", true), wys(".j-mozg-naj", true)), b: wys(".j-mozg-poziom", false) };
-      },
+      zaslony: () => mozgZaslony(korzen.current, pudlo.current),
     });
     setBezGl(!neuron.current.gl);
   };

@@ -3155,6 +3155,25 @@ const MOZG = (() => {
     + " mozgPamiec, mozgBladPamieci, mozgProsba, mozgPopros, mozgWiki, mozgPodziel, mozgCzysty, mozgSciezkaSekcji, mozgHash, mozgStan, mozgIle, mozgFiltr, mozgPodpis, mozgTematy };", ctx, { filename: "63-mozg.js" });
   return { ...ctx.M, ctx, slad };
 })();
+test("Mózg: wąska mapa obok spisu wejścia mieści całość na ekranie, choć „Najważniejsze” stoi daleko pod nim", () => {
+  const mapa = { left: 692, right: 1358, top: 72, bottom: 760, width: 666, height: 688 };
+  const prostokaty = { ".j-mozg-szukaj": { top: 88, bottom: 130 }, ".j-mozg-naj": { top: 1900, bottom: 1932 } };
+  const korzen = { querySelector: (s) => prostokaty[s] && { getBoundingClientRect: () => prostokaty[s] } };
+  const kola = [], klatki = [];
+  const plotno2d = new Proxy({ arc: (x, y, r) => kola.push([x, y, r]), measureText: () => ({ width: 10 }) }, { get: (o, k) => (k in o ? o[k] : () => {}) });
+  const pudlo = { append() {}, getBoundingClientRect: () => mapa };
+  const ctx = vm.createContext({ console, performance, window: { devicePixelRatio: 1 }, matchMedia: () => ({ matches: true }),
+    ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (f) => klatki.push(f), setTimeout: () => 0,
+    document: { addEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, addEventListener() {}, getContext: (t) => (t === "2d" ? plotno2d : null) }) } });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "63-mozg-neuron.js"), "utf8") + "\n;globalThis.utworz = utworzNeuron;", ctx);
+  const zaslony = vm.runInContext("mozgZaslony", MOZG.ctx);
+  const n = ctx.utworz(pudlo, { motyw: () => ({}), centrum: () => "JARVO", podpis: () => "", dymek() {}, zaslony: () => zaslony(korzen, pudlo) });
+  n.dane({ czesci: [], kropki: [], byId: new Map(), linki: [], bb: [-490, -370, 450, 420] }, ["#999999"]);
+  klatki.shift()(0);
+  assert.ok(kola.length > 0, "środek mapy narysowany");
+  const [x, y, r] = kola[0];
+  assert.ok(x - r > 0 && x + r < mapa.width && y - r > 0 && y + r < mapa.height, `środek mapy na ekranie: ${[x, y, r]}`);
+});
 test("Mózg: napisy i trafienia na czarnym płótnie są czytelne także przy jasnej liście notatek", () => {
   const barwy = vm.runInContext("mozgBarwy", MOZG.ctx);
   const styl = { colorScheme: "light", getPropertyValue: () => "#111114" };
