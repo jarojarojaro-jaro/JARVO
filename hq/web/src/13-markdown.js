@@ -133,7 +133,7 @@ const Md = (() => {
       }
       if (c === "[" && !bezLinkow) {
         const z = obrazLubLink(i, false);
-        if (z) { zrzuc(); if (z.w) out.push(z.w); else tekst += z.tekst; i = z.koniec; continue; }
+        if (z) { zrzuc(); if (z.w) out.push(z.w); else if (z.wiele) out.push(...z.wiele); else tekst += z.tekst; i = z.koniec; continue; }
         tekst += c; i++; continue;
       }
       if ((c === "*" || c === "_" || c === "~") && glebiej) {
@@ -175,6 +175,12 @@ const Md = (() => {
       }
       const d = glebiej ? inline(etykieta, gl + 1, true) : [{ t: "tekst", v: etykieta }];
       if (sciezkaFloty(adres)) return { w: { t: "sciezka", v: adres, d }, koniec: k + 1 };
+      // [plik.rs](file:///…/plik.rs#L20-L32) z raportów modeli: nazwa z wierszami zamiast surowego zapisu
+      const plik = /^file:\/\/(\/[^#?]*)(?:#L(\d+)(?:-L?(\d+))?)?$/.exec(adres);
+      if (plik) {
+        const opis = plik[2] ? [...d, { t: "tekst", v: `:${plik[2]}${plik[3] ? `-${plik[3]}` : ""}` }] : d;
+        return sciezkaFloty(plik[1]) ? { w: { t: "sciezka", v: plik[1], d: opis }, koniec: k + 1 } : { wiele: opis, koniec: k + 1 };
+      }
       const href = bezpiecznyUrl(adres);
       if (href) return { w: { t: "link", href, d }, koniec: k + 1 };
       return { tekst: zrodlo, koniec: k + 1 };          // niedozwolony adres: całe źródło jako tekst

@@ -901,6 +901,16 @@ test("Md: ścieżki floty, MEDIA i 📎 jako karty plików, obraz z dysku floty"
   assert.ok(!wezly(MD("/etc/passwd i /opt/data/jarvo/../../etc/passwd")).some((x) => x.t === "sciezka"));
   assert.ok(wezly(MD("![x](/opt/data/jarvo/inbox/a.png)")).some((x) => x.t === "obraz_plik"));
 });
+test("Md: link file:// z raportu modelu to nazwa z wierszami, a plik floty otwiera się jak ścieżka", () => {
+  // 27.12: odpowiedź pomocnika miała 103 zapisy [plik.rs](file:///…#L20-L32) wypisane w całości
+  const tekst = (t) => wezly(MD(t)).filter((x) => x.t === "tekst").map((x) => x.v).join("");
+  eq(tekst("zob. [utrzymanie.rs](file:///home/jaro/praca/rust/utrzymanie.rs#L20-L32)."), "zob. utrzymanie.rs:20-32.");
+  eq(tekst("[a.rs](file:///x/a.rs#L7) i [b.md](file:///x/b.md)"), "a.rs:7 i b.md");
+  const flota = wezly(MD("[a.html](file:///opt/data/jarvo/workspaces/web/a.html#L3)"));
+  assert.ok(flota.some((x) => x.t === "sciezka" && x.v === "/opt/data/jarvo/workspaces/web/a.html"));
+  eq(linki("[x](file:///etc/passwd) [y](file://host/udzial/plik)"), []);
+  eq(tekst("[y](file://host/udzial/plik)"), "[y](file://host/udzial/plik)");
+});
 test("Sciezki: korzeń natywny Windows (litera dysku, „\\” i „/”, spacje, Git Bash) i alias /opt/data", () => {
   const K = "C:/Users/Michał Żółć/AppData/Local/Jarvo/dane";
   const sciezki = (t) => wezly(MD(t)).filter((x) => x.t === "sciezka").map((x) => x.v);
