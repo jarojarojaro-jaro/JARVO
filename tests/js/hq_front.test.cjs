@@ -769,6 +769,89 @@ test("Powrót do schowanej rozmowy nie pokazuje starego przycisku Na dół podcz
   assert.strictEqual(o.el.scrollTop, o.el.scrollHeight - o.el.clientHeight);
 });
 
+// Mały React do komponentów ze stanem: haki pamiętają wartości, efekty patrzą na zależności, a komponent rysuje się
+// ponownie tylko po zmianie stanu albo wartości wybranej ze sklepu (jak useSyncExternalStore), nie przy każdej zmianie sklepu.
+function miniReact(magazyn, komponent) {
+  const schowki = [], efekty = [], wybory = new Set();
+  let i = 0, e = 0, brudny = true;
+  const zapamietaj = (v) => { const n = i++; return schowki[n] || (schowki[n] = v()); };
+  const efekt = (uklad) => (f, od) => {
+    const n = e++, p = efekty[n];
+    efekty[n] = { uklad, f, od, sprzatnij: p?.sprzatnij, nowy: p?.nowy || !p || !od || od.some((x, j) => !Object.is(x, p.od[j])) };
+  };
+  const haki = {
+    React: { memo: (f) => f, Fragment: "F", useLayoutEffect: efekt(true) }, useEffect: efekt(false), useMemo: (f) => f(), useCallback: (f) => f,
+    useRef: (v) => zapamietaj(() => ({ current: v })),
+    useState: (v) => {
+      const x = zapamietaj(() => ({ v: typeof v === "function" ? v() : v }));
+      return [x.v, (n) => { const w = typeof n === "function" ? n(x.v) : n; if (!Object.is(w, x.v)) { x.v = w; brudny = true; } }];
+    },
+    useSklep: (f, rowne = Object.is) => {
+      const x = zapamietaj(() => ({}));
+      Object.assign(x, { f, rowne, w: f(magazyn.stan()) });
+      wybory.add(x);
+      return x.w;
+    },
+  };
+  const rysuj = (poRysowaniu = () => {}) => {
+    while (brudny || [...wybory].some((x) => !x.rowne(x.w, x.f(magazyn.stan())))) {
+      brudny = false; i = e = 0; wybory.clear();
+      poRysowaniu(komponent());
+      for (const uklad of [true, false]) for (const x of efekty) if (x.uklad === uklad && x.nowy) { x.sprzatnij?.(); x.nowy = false; x.sprzatnij = x.f(); }
+    }
+  };
+  return { haki, rysuj };
+}
+const drzewoHtm = (x) => (Array.isArray(x) ? x.flatMap(drzewoHtm) : x?.typ != null ? [x, ...x.dzieci.flatMap(drzewoHtm)] : [x]);
+
+for (const jezyk of ["pl", "en"]) test(`Cofnięty wybór „Do:” na starcie od razu znika z pola i wiadomość idzie do Jarva (${jezyk})`, () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  T.wymus = jezyk;
+  try {
+    for (const [zapisany, cofnij] of [
+      ["web", (w) => w.pole.onKeyDown({ key: "Escape", preventDefault() {} })],
+      ["web", (w) => w.chip().find((x) => x?.props?.class === "j-do-x").props.onClick()],
+      ["~czat", (w) => w.chip({ otwarte: true }).find((x) => x?.typ === "li" && x.props["data-agent"] === "jarvo").props.onClick()],
+    ]) {
+      const agenci = { jarvo: { name: "jarvo" }, web: { name: "web" } };
+      const magazyn = utworzSklep({ ...stanPoczatkowy(), agenci, kolejnosc: ["jarvo", "web"], szkice: { nowa: { tekst: "Cześć" } } });
+      const pamiec = { "jarvo.do.v1": zapisany }, wyslane = [], w = {};
+      const h = htm.bind((typ, props, ...dzieci) => ({ typ, props: props || {}, dzieci }));
+      let Kompozytor, Chip;
+      const r = miniReact(magazyn, () => Kompozytor({ start: true }));
+      const ctx = vm.createContext({ ...r.haki, T, Pisanie, Wzmianki, Komendy, Os, sklep: magazyn, useIdJarvo: () => "k", html: h, cx: () => "",
+        Pamiec: { wez: (k, d) => pamiec[k] ?? d, daj: (k, v) => { if (v == null) delete pamiec[k]; else pamiec[k] = v; } },
+        crypto: { getRandomValues: (b) => b }, api: { szkic() {}, gotowosc() {} }, requestAnimationFrame() {}, setTimeout: () => 0, clearTimeout() {},
+        window: { addEventListener() {}, removeEventListener() {} }, document: { addEventListener() {}, removeEventListener() {} }, nazwaAgenta: (a) => a,
+        akcje: { wyslij: (x) => wyslane.push(x) }, Awatar: 0, MenuKomend: 0, useWarstwa() {}, rolaAgenta: () => "", uchwytAgenta: (a) => a.name, Leniwy: 0, Przycisk: 0, Ikona: 0, Spinner: 0 });
+      ({ Kompozytor, Chip } = vm.runInContext(zrodloStartu("33-kompozytor.js") + "\n;({ Kompozytor, Chip: ChipAdresata })", ctx));
+      const rysuj = () => r.rysuj((x) => {
+        const d = drzewoHtm(x);
+        w.pole = d.find((y) => y?.typ === "textarea").props;
+        w.pole.ref.current = null;
+        w.propsChipa = d.find((y) => y?.typ === Chip).props;
+      });
+      // chip liczony osobno, z własnym stanem listy
+      w.chip = ({ otwarte = false } = {}) => {
+        const stary = { useState: ctx.useState, useRef: ctx.useRef, useEffect: ctx.useEffect, uklad: ctx.React.useLayoutEffect };
+        Object.assign(ctx, { useState: (v) => [v === false ? otwarte : v, () => {}], useRef: (current) => ({ current }), useEffect() {} });
+        ctx.React.useLayoutEffect = () => {};
+        const d = drzewoHtm(Chip(w.propsChipa));
+        ctx.React.useLayoutEffect = stary.uklad;
+        delete stary.uklad;
+        Object.assign(ctx, stary);
+        return d;
+      };
+      rysuj();
+      assert.ok(w.propsChipa.wybor.zrodlo === "wybor" || w.propsChipa.baza === "~czat", "wybór z tego urządzenia obowiązuje");
+      cofnij(w);
+      rysuj();
+      eq([w.propsChipa.wybor.agenci, w.propsChipa.wybor.zrodlo, w.propsChipa.baza], [["jarvo"], null, "jarvo"]);
+      w.pole.onKeyDown({ key: "Enter", preventDefault() {} });
+      eq(wyslane.map((x) => [x.tekst, x.adresaci, x.czat]), [["Cześć", null, false]]);
+    }
+  } finally { T.wymus = null; }
+});
 test("PageUp w nowej rozmowie nie przechwytuje klawisza dla ukrytej osi", () => {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   let pole, ukryta = 0, widoczna = 0, przejeto = 0;

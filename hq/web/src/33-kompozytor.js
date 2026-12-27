@@ -197,7 +197,9 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   const aktywne = useSklep((s) => (watek ? Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)) : []), Os.rowneAktywne);
   const agenci = useAgenciFloty(koordynator);
   // nowa rozmowa: bez wyboru w sklepie ostatni wybór „Do:” z tego urządzenia (agent, który zniknął, = koordynator)
-  const wybrany = useSklep((s) => s.adresaci[kluczA] || null) || (watek ? null : Pisanie.zapamietany(Pamiec.wez(DO_PAMIEC, null), agenci));
+  // (`null` w sklepie = wybór cofnięty tutaj: inna wartość niż brak wyboru, więc pole przerysowuje się od razu)
+  const wSklepie = useSklep((s) => s.adresaci[kluczA]);
+  const wybrany = wSklepie !== undefined || watek ? wSklepie || null : Pisanie.zapamietany(Pamiec.wez(DO_PAMIEC, null), agenci);
   const czat = czatWatku || (!watek && wybrany === DO_CZAT);
   const baza = czat ? DO_CZAT : koordynator;
   const rdzen = czatWatku ? DO_CZAT : koordynator;
@@ -221,7 +223,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   const a = useMemo(() => (staly ? Pisanie.adresat("", null, aliasy, koordynator, nazwy)
     : Pisanie.adresat(tekst, wybrany === DO_CZAT ? null : wybrany, aliasy, baza, nazwy)), [staly, tekst, wybrany, aliasy, baza, koordynator, nazwy]);
   const ustawWybor = (agent) => {
-    sklep.zmien("adresaci", { [kluczA]: agent || undefined });
+    sklep.zmien("adresaci", { [kluczA]: agent || null });
     if (!watek) Pamiec.daj(DO_PAMIEC, agent || null);
   };
   const pokazUwage = (t, zle = false, ms = 4000) => {
@@ -293,7 +295,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     clearTimeout(czasUwagi.current);
     zapiszSzkic(k, stan.current.tekst, stan.current.pliki);
     znanySzkic.current = sklep.stan().szkice[k];
-    if (sklep.stan().adresaci[kluczA]) sklep.zmien("adresaci", { [kluczA]: undefined });
+    if (sklep.stan().adresaci[kluczA] !== undefined) sklep.zmien("adresaci", { [kluczA]: undefined });
   }, [k]);
 
   // wysokość pola rośnie z treścią (do max-height w CSS)
