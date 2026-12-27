@@ -1449,7 +1449,7 @@ mod potoki {
         None
     }
 
-    pub fn polacz_potok(
+    pub(crate) fn polacz_potok(
         adres: &str,
         czas: f64,
         oczekiwany_pid: Option<i64>,
@@ -1643,9 +1643,9 @@ mod potoki {
 }
 
 #[cfg(windows)]
-pub use potoki::{
-    Dacl, czekaj_na_klienta, instancja_z_ponowieniem, nowa_instancja, polacz_potok, sid_uzytkownika, zamknij_uchwyt,
-};
+use potoki::polacz_potok;
+#[cfg(windows)]
+pub use potoki::{Dacl, czekaj_na_klienta, instancja_z_ponowieniem, nowa_instancja, sid_uzytkownika, zamknij_uchwyt};
 
 #[cfg(test)]
 mod testy {

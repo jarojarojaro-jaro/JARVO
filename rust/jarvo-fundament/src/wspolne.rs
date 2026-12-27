@@ -283,31 +283,6 @@ pub fn czas_epoch() -> f64 {
         .unwrap_or(0.0)
 }
 
-pub fn poczatek_niedomknietego_napisu(tekst: &str) -> usize {
-    let mut w_napisie = false;
-    let mut start = 0;
-    let mut ucieczka = false;
-    for (i, c) in tekst.chars().enumerate() {
-        if w_napisie {
-            if ucieczka {
-                ucieczka = false;
-            } else if c == '\\' {
-                ucieczka = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-        } else if c == '"' {
-            w_napisie = true;
-            start = i;
-        }
-    }
-    if w_napisie {
-        start
-    } else {
-        tekst.chars().count().saturating_sub(1)
-    }
-}
-
 pub static HUB_LINIA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^(- hub: )\[\[([^\]\|#]+)(#[^\]\|]*)?(?:\|([^\]]*))?\]\][ \t]*$").expect("HUB_LINIA_RE")
 });

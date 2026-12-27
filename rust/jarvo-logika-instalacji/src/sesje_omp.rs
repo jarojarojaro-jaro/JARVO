@@ -31,7 +31,7 @@ use jarvo_fundament::system::py_strip as strip_py;
 use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 
 pub(crate) const NA_RAZ: usize = 6;
-pub const BEZCZYNNA_S: f64 = 300.0;
+pub(crate) const BEZCZYNNA_S: f64 = 300.0;
 /// Po `bezczynna_s` proces omp zostaje w gotowości najwyżej tyle: start dużej sesji trwa kilkanaście sekund, a jej
 /// spoczynek kosztuje tylko pamięć (24.12: Kernel 1,1 GB, Operator 2,3 GB, po 1% rdzenia).
 pub(crate) const CZUWANIE_S: f64 = 24.0 * 3600.0;
@@ -41,9 +41,9 @@ const CZUWANIE_WOLNE: f64 = 0.25;
 const CZUWANIE_WOLNE_B: u64 = 4 << 30;
 /// Prośba panelu o proces na zapas (właściciel otworzył rozmowę albo zaczął pisać); starsza już nic nie znaczy.
 pub(crate) const PRZYGOTUJ_WAZNE_S: f64 = 120.0;
-pub const PODAGENCI_RUCH_S: f64 = 3.0 * 3600.0;
+pub(crate) const PODAGENCI_RUCH_S: f64 = 3.0 * 3600.0;
 pub(crate) const PODAGENCI_PO_KONCU_S: f64 = 60.0;
-pub const PODAGENCI_SPRAWDZ_S: f64 = 60.0;
+pub(crate) const PODAGENCI_SPRAWDZ_S: f64 = 60.0;
 pub(crate) const TIK_S: f64 = 0.25;
 pub(crate) const SCALANIE_S: f64 = 0.05;
 pub(crate) const WYJSCIE_S: f64 = 0.3;
@@ -86,7 +86,7 @@ w planie i pracuj dalej, a do właściciela pisz tylko wtedy, gdy zmienia jego s
 pub(crate) const LIMIT_RE: &str = r"rate_limit_error|exceed your account's rate limit|usage limit|\b429\b";
 pub(crate) const PONOW_RE: &str = r"retry-after-ms=(\d+)";
 pub(crate) const LIMIT_DOMYSLNIE_S: f64 = 1800.0;
-pub const LIMIT_ZAPAS_S: f64 = 60.0;
+pub(crate) const LIMIT_ZAPAS_S: f64 = 60.0;
 pub(crate) const LIMIT_OSTRZEZ: f64 = 0.90;
 pub(crate) const LIMIT_OSTRZEZ_TYDZIEN: f64 = 0.98;
 pub(crate) const UZYCIE_S: f64 = 240.0;
