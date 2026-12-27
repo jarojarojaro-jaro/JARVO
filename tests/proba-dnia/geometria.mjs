@@ -80,6 +80,10 @@ export async function sprawdzPanel(page, adres, szerokosc, jezyk) {
   }
   await idz('o/f:jarvo', '.j-watek-s:visible .j-os > :not(.j-os-gora,.j-pasek-pusto)');
   await sprawdz('Rozmowa', '.j-glowna');
+  const podsumowanie = page.locator('.j-po-powrot:visible .j-po-n');
+  if (await podsumowanie.isVisible() && await podsumowanie.evaluate(e => e.scrollWidth > e.clientWidth + 1)) {
+    problemy.push('Nie widać całego stanu zadań nad polem wiadomości');
+  }
   const kroki = page.locator('.j-watek-s:visible .j-kroki-b[aria-expanded=false]').last();
   if (await kroki.isVisible()) {
     await kroki.click();
