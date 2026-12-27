@@ -412,6 +412,25 @@ fn pytania_agentow(wpisy: &[Wpis]) -> Vec<(usize, String)> {
     pytania
 }
 
+/// Nowy wpis źródłowy i czas zredagowania nie zmieniają treści, którą właściciel już widział.
+fn ten_sam_widok(a: &Karta, b: &Karta) -> bool {
+    a.rodzaj == b.rodzaj
+        && a.profil == b.profil
+        && a.tytul == b.tytul
+        && a.link == b.link
+        && a.zdania.iter().map(|z| &z.t).eq(b.zdania.iter().map(|z| &z.t))
+        && a.pytania.len() == b.pytania.len()
+        && a.pytania.iter().zip(&b.pytania).all(|(p, q)| {
+            p.t == q.t
+                && p.termin == q.termin
+                && p.odp == q.odp
+                && p.po_tak == q.po_tak
+                && p.powod == q.powod
+                && p.dane == q.dane
+                && p.radzi == q.radzi
+        })
+}
+
 /// Karta bez modelu: pytania i sedno raportu słowami agenta, żeby decyzja, awaria albo przypomnienie nie zniknęły
 /// z wierzchu.
 fn surowa_karta(w: &Wpis) -> Option<Karta> {
@@ -433,6 +452,7 @@ fn surowa_karta(w: &Wpis) -> Option<Karta> {
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
+        .filter(|p| red::prosi(p))
         .take(3)
         .map(|p| Pytanie {
             t: sam(p),
@@ -553,6 +573,21 @@ impl Archiwum {
         let mut wpisy = Vec::new();
         let mut pelne = HashMap::new();
         for (mut w, rodzaj) in nowe {
+            if rodzaj == "karta"
+                && let Some((zadanie, _)) = w.id.rsplit_once('/')
+                && let Some(tekst) = tx
+                    .query_row(
+                        "SELECT tekst FROM raporty WHERE rodzaj = 'karta' AND ts < ? AND instr(id, ? || '/') = 1 \
+                         ORDER BY ts DESC LIMIT 1",
+                        params![w.ts, zadanie],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?
+                && red::oczysc(&tekst) == w.tekst
+            {
+                los(&tx, &w.id, "powtorka", None, teraz)?;
+                continue;
+            }
             let poprzednie: Vec<String> = if w.przypomnienie || matches!(rodzaj.as_str(), "karta" | "praca") {
                 Vec::new()
             } else {
@@ -718,8 +753,16 @@ impl Archiwum {
                 continue;
             }
             red::wygladz(&mut karta, &nazwy);
-            let zrodla = karta.zrodla.clone();
             let sprawa = match nr.and_then(|n| teraz_w_bazie.get(&n)) {
+                Some(s) if ten_sam_widok(&s.karta, &karta) => {
+                    for z in karta.zrodla.iter().filter(|z| w.wpisy.iter().any(|x| x.id == **z)) {
+                        tx.execute(
+                            "UPDATE losy SET los = 'powtorka', sprawa = ? WHERE raport_id = ? AND los = 'reszta'",
+                            params![s.id, z],
+                        )?;
+                    }
+                    continue;
+                }
                 Some(s) => {
                     let stan = red::stan_po_karcie(s, &karta);
                     let wrocila = stan == Stan::Otwarta && s.stan != Stan::Otwarta;
@@ -741,7 +784,12 @@ impl Archiwum {
                 },
             };
             let id = zapisz_sprawe(&tx, &sprawa)?;
-            for z in zrodla.iter().filter(|z| w.wpisy.iter().any(|x| x.id == **z)) {
+            for z in sprawa
+                .karta
+                .zrodla
+                .iter()
+                .filter(|z| w.wpisy.iter().any(|x| x.id == **z))
+            {
                 los(&tx, z, "sprawa", Some(id), teraz)?;
             }
         }
@@ -825,7 +873,9 @@ impl Archiwum {
             match uloz(&w, teraz, pytaj) {
                 Ok(u) => wynik = u,
                 Err(e) if ostatnia_proba => {
-                    wynik.karty = w.wpisy.iter().filter_map(surowa_karta).map(|k| (None, k)).collect();
+                    for karta in w.wpisy.iter().filter(|x| !x.przypomnienie).filter_map(surowa_karta) {
+                        wynik.dodaj_karte(karta, None, &w.sprawy, teraz);
+                    }
                     blad = Some(e);
                 }
                 Err(e) => return Ok(Some(e)),
@@ -1307,12 +1357,16 @@ impl Archiwum {
         let na_rano = self.na_rano(db, teraz)?;
         let mut wszystkie = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
         self.bez_prac_omp(&mut wszystkie);
-        let nowe = wszystkie
+        let mut lista: Vec<_> = wszystkie
             .iter()
-            .filter(|(s, _)| !na_rano(s))
-            .filter(|(s, obejrzana)| s.zmieniona > *obejrzana && red::miejsce(s, teraz) == Miejsce::Wierzch)
-            .count();
-        Ok(nowe.min(red::NA_WIERZCHU) as i64)
+            .map(|(s, _)| s)
+            .filter(|s| !na_rano(s) && red::miejsce(s, teraz) == Miejsce::Wierzch)
+            .collect();
+        red::nadmiar(&mut lista, teraz);
+        Ok(wszystkie
+            .iter()
+            .filter(|(s, obejrzana)| s.zmieniona > *obejrzana && lista.iter().any(|k| k.id == s.id))
+            .count() as i64)
     }
 
     /// Pełne wpisy, z których powstała sprawa, od najnowszego.
@@ -1808,6 +1862,60 @@ mod testy {
                 "po_tak": {"pl": "Hacker zasili portfel.", "en": "Hacker funds the wallet."}, "radzi": null}], "link": null}],
             "zamknij": []})
         .to_string()
+    }
+
+    #[test]
+    fn aktualizacje_jeden_wynik_zadania_wersje_i_licznik() {
+        let p = Proba::nowa();
+        let dodaj = |i, tytul: &str, wynik: &str| {
+            let czas = TERAZ + f64::from(i) * 60.0;
+            p.czas(czas);
+            p.wpis_zrodla(&format!("karta/t_1/{i}"), "jarvo", "karta", czas, wynik);
+            let karta = json!({"karty": [{"rodzaj":"gotowe","tytul":{"pl":tytul,"en":tytul},
+                "zdania":[{"pl":wynik,"en":wynik,"z":["W1"]}]}]});
+            p.a.redaguj(czas, false, &mut model(karta.to_string())).unwrap();
+        };
+        dodaj(0, "Pierwsza wersja", "Powstała pierwsza wersja strony.");
+        let id = p.grupa("wierzch")[0]["id"].as_i64().unwrap();
+        p.a.obejrzane().unwrap();
+        for i in 1..=5 {
+            dodaj(i, "Pierwsza wersja", "Powstała pierwsza wersja strony.");
+        }
+        assert_eq!(p.nieprzeczytane(), 0);
+        assert_eq!(p.grupa("wierzch").len(), 1);
+        assert_eq!(p.sprawa(id).zmieniona, TERAZ);
+        dodaj(6, "Publikacja", "Strona jest już dostępna dla klientów.");
+        let lista = p.grupa("wierzch");
+        assert_eq!((lista.len(), p.nieprzeczytane()), (1, 1));
+        assert_eq!(lista[0]["id"], id);
+        assert_eq!(lista[0]["tytul"]["pl"], "Publikacja");
+        let wpisy = p.a.wpisy_sprawy(id).unwrap().unwrap();
+        assert_eq!(wpisy[0]["tekst"], "Strona jest już dostępna dla klientów.");
+        assert_eq!(wpisy[1]["tekst"], "Powstała pierwsza wersja strony.");
+    }
+
+    #[test]
+    fn aktualizacje_powtorzona_karta_po_odpowiedzi_nie_wraca_bez_modelu() {
+        let p = Proba::nowa();
+        let id = p.oobe();
+        p.odpowiedz(id, 0, "nie", Value::Null);
+        p.wpis(
+            "w2",
+            TERAZ + 60.0,
+            "SEDNO: Zmieniono regulamin konkursu.\n\nDo decyzji:\n1. Zasilić portfel agenta 20 USDC?",
+            false,
+        );
+        p.czas(TERAZ + 120.0);
+        p.a.redaguj(TERAZ + 120.0, true, &mut |_, _| Err("limit".into()))
+            .unwrap();
+        let odswiezone = Archiwum::z_parametrami(
+            p.kat.path().to_path_buf(),
+            p.kat.path().join("raporty.db"),
+            str::to_owned,
+            || TERAZ + 180.0,
+        );
+        assert_eq!(odswiezone.aktualizacje().unwrap()["wierzch"], json!([]));
+        assert_eq!(odswiezone.licznik().unwrap()["nieprzeczytane"], 0);
     }
 
     #[test]

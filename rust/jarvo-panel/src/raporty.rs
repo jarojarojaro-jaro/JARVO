@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS raporty (
   id TEXT PRIMARY KEY, profil TEXT NOT NULL, rodzaj TEXT NOT NULL, nazwa TEXT NOT NULL, ts REAL NOT NULL,
   tekst TEXT NOT NULL, blad INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS raporty_ts ON raporty (ts DESC);
+CREATE INDEX IF NOT EXISTS raporty_zadanie ON raporty (profil, rodzaj, ts DESC, id DESC);
 CREATE TABLE IF NOT EXISTS widziane (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS do_rozmow (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS stan (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
@@ -665,7 +666,7 @@ impl Archiwum {
                 let nazwa = if nazwa_oryg.is_empty() { &nazwa_kat } else { nazwa_oryg };
                 let raport = self.wpisz(&zapis, rid, nazwa, ts, tekst_oryg, blad, zadanie)?;
                 zapis.commit()?;
-                nowe.push(raport);
+                nowe.extend(raport);
             }
             if komplet {
                 katalogi.insert(kat, znak);
@@ -685,14 +686,15 @@ impl Archiwum {
                     let zadanie = zadania[profil].get(&p.zadanie);
                     let raport = self.wpisz(&zapis, &rid, &p.nazwa, teraz, &p.powod, true, zadanie)?;
                     zapis.commit()?;
-                    nowe.push(raport);
+                    nowe.extend(raport);
                 }
             }
         }
         Ok(nowe)
     }
 
-    /// Nowy raport (`rid` = profil/zadanie/zapis) w archiwum i w kolejce do rozmowy.
+    /// Powtórka zostaje w archiwum, ale nie budzi redaktora, rozmowy ani strumienia.
+    /// Porównujemy z ostatnim wynikiem tego zadania, nie ze wszystkimi: powrót awarii to zmiana.
     #[allow(clippy::too_many_arguments)]
     fn wpisz(
         &self,
@@ -703,12 +705,34 @@ impl Archiwum {
         tekst: &str,
         blad: bool,
         zadanie: Option<&Zadanie>,
-    ) -> Result<Value, BladArchiwum> {
+    ) -> Result<Option<Value>, BladArchiwum> {
         let mut czesci = rid.splitn(3, '/');
         let (profil, rodzaj) = (czesci.next().unwrap_or(""), czesci.next().unwrap_or(""));
         let utajnij: &dyn Fn(&str) -> String = &*self.utajnij;
         let tekst: String = utajnij(tekst).chars().take(TEKST_MAKS).collect();
         let zapis = streszczenie::zapis(&tekst, blad);
+        let jednorazowa = zadanie.is_some_and(|z| z.jednorazowe);
+        let powtorka = !jednorazowa
+            && rodzaj != RODZAJ_GLOWNY
+            && db
+                .query_row(
+                    "SELECT blad, tekst, streszczenie FROM raporty WHERE profil = ? AND rodzaj = ? AND sesja IS ? \
+                     ORDER BY ts DESC, id DESC LIMIT 1",
+                    rusqlite::params![profil, rodzaj, zadanie.and_then(|z| z.sesja.as_deref())],
+                    |r| {
+                        if blad != r.get::<_, bool>(0)? {
+                            return Ok(false);
+                        }
+                        let poprzedni: String = r.get(1)?;
+                        if tekst == poprzedni {
+                            return Ok(true);
+                        }
+                        let stary: Option<String> = r.get(2)?;
+                        Ok(stary.is_some_and(|s| ten_sam_wynik(&s, &zapis, &poprzedni, &tekst)))
+                    },
+                )
+                .optional()?
+                .unwrap_or(false);
         db.execute(
             "INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie, sesja, jednorazowa) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -722,17 +746,24 @@ impl Archiwum {
                 blad,
                 zapis.as_str(),
                 zadanie.and_then(|z| z.sesja.as_deref()),
-                zadanie.is_some_and(|z| z.jednorazowe),
+                jednorazowa,
             ],
         )?;
+        if powtorka {
+            db.execute(
+                "INSERT INTO losy (raport_id, los, at) VALUES (?, 'powtorka', ?)",
+                rusqlite::params![rid, ts],
+            )?;
+            return Ok(None);
+        }
         db.execute(
             "INSERT OR IGNORE INTO do_rozmow (id) VALUES (?)",
             rusqlite::params![rid],
         )?;
-        Ok(serde_json::json!({
+        Ok(Some(serde_json::json!({
             "id": rid, "profil": profil, "rodzaj": rodzaj, "nazwa": nazwa, "ts": ts,
             "tekst": tekst, "blad": blad, "streszczenie": zapis,
-        }))
+        })))
     }
 
     /// Raporty od podanej chwili w kształcie dla wątków rozmów (po starcie panelu; wpisane już wracają bez zmian).
@@ -742,7 +773,11 @@ impl Archiwum {
             return Ok(Vec::new());
         }
         let db = self.baza(&mut wewn.db)?;
-        raporty_dla_rozmow(db, &format!("WHERE r.ts >= ? AND r.{BEZ_PRAC}"), &[SqlValue::Real(od)])
+        let wybor = format!(
+            "WHERE r.ts >= ? AND r.{BEZ_PRAC} \
+             AND NOT EXISTS (SELECT 1 FROM losy WHERE raport_id = r.id AND los = 'powtorka')"
+        );
+        raporty_dla_rozmow(db, &wybor, &[SqlValue::Real(od)])
     }
 
     /// Wątek tła silnika: zbiera co RUNDA_S; zwraca {nieprzeczytane, nowe: [{id, rodzaj, nazwa, ts}]} albo None.
@@ -921,7 +956,9 @@ impl Archiwum {
             let mut wpisy: Vec<Value> = Vec::new();
             {
                 let mut stmt = db.prepare(
-                    "SELECT profil, ts, rodzaj, blad FROM raporty WHERE ts >= ? AND ts < ? \
+                    "SELECT profil, ts, rodzaj, blad, \
+                     NOT EXISTS (SELECT 1 FROM losy WHERE raport_id = raporty.id AND los = 'powtorka') \
+                     FROM raporty WHERE ts >= ? AND ts < ? \
                      ORDER BY ts LIMIT ?",
                 )?;
                 let wiersze = stmt.query_map(rusqlite::params![od, do_, KALENDARZ_MAKS], |r| {
@@ -930,14 +967,15 @@ impl Archiwum {
                         r.get::<_, f64>(1)?,
                         r.get::<_, String>(2)?,
                         r.get::<_, i64>(3)?,
+                        r.get::<_, bool>(4)?,
                     ))
                 })?;
                 for w in wiersze {
-                    let (profil, ts, rodzaj, blad) = w?;
+                    let (profil, ts, rodzaj, blad, zmiana) = w?;
                     let mut m = Map::new();
                     m.insert("ts".to_owned(), Value::from(ts));
                     m.insert("rodzaj".to_owned(), Value::String(grupa_raportu(&profil, &rodzaj)));
-                    m.insert("nowy".to_owned(), Value::Bool(ts > granica));
+                    m.insert("nowy".to_owned(), Value::Bool(zmiana && ts > granica));
                     m.insert("blad".to_owned(), Value::Bool(blad != 0));
                     let techniczny = rodzaj == "praca" && omp.contains(&profil);
                     m.insert("techniczny".to_owned(), Value::Bool(techniczny));
@@ -983,6 +1021,25 @@ impl Archiwum {
     }
 }
 
+/// Sam licznik w szczegółach nie jest wynikiem. Nie wyciszamy uciętego sedna ani nowych pytań
+/// spoza sekcji decyzji: właściciel mógłby nie dostać np. nowej kwoty do zatwierdzenia.
+fn ten_sam_wynik(stary: &str, nowy: &str, poprzedni: &str, tekst: &str) -> bool {
+    let (Ok(a), Ok(b)) = (
+        serde_json::from_str::<Value>(stary),
+        serde_json::from_str::<Value>(nowy),
+    ) else {
+        return false;
+    };
+    let sedno = tekst_z(&b, "sedno");
+    !sedno.is_empty()
+        && !sedno.ends_with('…')
+        && ["stan", "sedno", "decyzje", "pytania"].iter().all(|k| a[k] == b[k])
+        && poprzedni
+            .lines()
+            .filter(|l| l.contains('?'))
+            .eq(tekst.lines().filter(|l| l.contains('?')))
+}
+
 fn do_widoku(w: &Wiersz, granica: f64) -> Value {
     let s = &w.streszczenie;
     let mut m = Map::new();
@@ -994,7 +1051,10 @@ fn do_widoku(w: &Wiersz, granica: f64) -> Value {
     m.insert("tekst".to_owned(), Value::String(w.tekst.clone()));
     m.insert("blad".to_owned(), Value::Bool(w.blad != 0));
     m.insert("los".to_owned(), Value::from(w.los.clone()));
-    m.insert("nowy".to_owned(), Value::Bool(w.ts > granica));
+    m.insert(
+        "nowy".to_owned(),
+        Value::Bool(w.ts > granica && w.los.as_deref() != Some("powtorka")),
+    );
     m.insert(
         "sedno".to_owned(),
         streszczenie::skrot_wyniku(&w.tekst)
@@ -1612,6 +1672,57 @@ mod testy {
         );
         zegar.fetch_add(600, Ordering::Relaxed);
         assert!(raporty_dla_panelu(&a).is_empty(), "jedno zdanie, bez powtórek");
+    }
+
+    #[test]
+    fn aktualizacje_powtorki_nie_wysylaja_wiadomosci_takze_po_restarcie() {
+        let kat = tempfile::tempdir().unwrap();
+        let wyjscie = kat.path().join("profiles/jarvo/cron/output/pomiar");
+        std::fs::create_dir_all(&wyjscie).unwrap();
+        let zegar = Arc::new(AtomicU64::new(1_798_104_000));
+        let otworz = || {
+            let czas = zegar.clone();
+            Archiwum::z_parametrami(
+                kat.path().to_path_buf(),
+                kat.path().join("raporty.db"),
+                str::to_owned,
+                move || czas.load(Ordering::Relaxed) as f64,
+            )
+        };
+        let mut wyslane = Vec::new();
+        let mut sygnaly = Vec::new();
+        for i in 0..7 {
+            let ts = zegar.fetch_add(60, Ordering::Relaxed);
+            let wynik = if i < 6 {
+                "Zostaje obecna metoda."
+            } else {
+                "Nowa metoda działa."
+            };
+            let plik = wyjscie.join(format!("{i}.md"));
+            let tresc = format!("# Cron Job: pomiar\n\n## Response\n\nSEDNO: {wynik}\n\nPomiary: {i}\n");
+            std::fs::write(&plik, tresc).unwrap();
+            let czas = std::time::UNIX_EPOCH + Duration::from_secs(ts);
+            std::fs::File::open(plik).unwrap().set_modified(czas).unwrap();
+            let nowa = otworz()
+                .runda(Some(&mut |r| {
+                    wyslane.extend(r.iter().map(|w| w["id"].clone()));
+                    true
+                }))
+                .unwrap();
+            if let Some(v) = nowa {
+                sygnaly.push(v["nowe"][0]["id"].clone());
+            }
+        }
+        let a = otworz();
+        let oczekiwane = [serde_json::json!("jarvo/pomiar/0"), serde_json::json!("jarvo/pomiar/6")];
+        assert_eq!(sygnaly, oczekiwane);
+        assert_eq!(wyslane, oczekiwane);
+        assert_eq!(a.dla_rozmow_od(0.0).unwrap().len(), 2);
+        let lista = a.lista(None, None, None, 100).unwrap();
+        let wpisy = lista["raporty"].as_array().unwrap();
+        assert_eq!(wpisy.len(), 7, "archiwum nie gubi pomiarów");
+        assert_eq!(wpisy.iter().filter(|w| w["nowy"] == true).count(), 2);
+        assert_eq!(wpisy.iter().filter(|w| w["los"] == "powtorka").count(), 5);
     }
 
     #[test]

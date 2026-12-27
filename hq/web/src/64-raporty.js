@@ -1,7 +1,7 @@
 // Aktualizacje (docs/HQ.md „Aktualizacje”), najpierw pod telefon (390 px).
 // - Lista (#/aktualizacje, domyślna): sprawy ułożone przez redaktora (raporty/redaktor.rs), najwyżej 7 na wierzchu:
-//   dobre wiadomości, co czeka na decyzję, co się robi, co nie działa. Każda karta załatwia się jednym dotknięciem: Tak / Nie / Napisz,
-//   Napraw, Otwórz, Przeczytane, Odłóż. Dotknięcie nazwy agenta otwiera rozmowę, „Źródło” pokazuje wpisy, z których
+//   najpierw pytania do właściciela, potem zmiany i wyniki. „Odpowiedz” otwiera wybór albo pole wiadomości.
+//   Dotknięcie nazwy agenta otwiera rozmowę, „Szczegóły i historia” pokazują pliki i wpisy, z których
 //   karta powstała. Odpowiedź idzie do rozmowy agenta po 5 s, do tego czasu działa „Cofnij”.
 // - Brief (#/aktualizacje/<dzień>/brief, 64-brief.js): brief z tego dnia jako ekrany; najnowszy nieprzejrzany czeka
 //   przed listą.
@@ -47,8 +47,8 @@ Object.assign(SLOWNIK.pl, {
   "akt.otworz": "Otwórz", "akt.mam": "Przeczytane", "akt.napraw": "Napraw to", "akt.napraw_tekst": "Napraw to i napisz mi, gdy będzie działać.",
   "akt.odloz": "Odłóż", "akt.jutro": "Do jutra rano", "akt.tydzien": "Na tydzień", "akt.zmiana": "Aż będzie coś nowego",
   "akt.wycisz": "Nie pokazuj takich spraw", "akt.wyciszone": "Takich spraw już tu nie pokażę", "akt.odlozone_do": "Odłożone do {kiedy}", "akt.odlozone_zmiana": "Odłożone, aż będzie coś nowego", "akt.zalatwione_ok": "Przeczytane",
-  "akt.przywroc": "Wróć na listę", "akt.zrodla": "Źródło", "akt.zrodla_zwin": "Zwiń", "akt.rozmowa": "Otwórz rozmowę", "akt.rozmowa_tip": "Otwórz rozmowę: {kto}",
-  "akt.do": "do {kiedy}", "akt.czeka_dni": { one: "czeka od wczoraj", few: "czeka {n} dni", many: "czeka {n} dni", other: "czeka {n} dni" },
+  "akt.przywroc": "Wróć na listę", "akt.zrodla": "Szczegóły i historia", "akt.zrodla_zwin": "Zwiń", "akt.rozmowa": "Otwórz rozmowę", "akt.rozmowa_tip": "Otwórz rozmowę: {kto}",
+  "akt.do": "do {kiedy}", "akt.nowa": "Nieprzeczytane", "akt.zespol": "Po stronie zespołu. Nic nie musisz robić.",
   "akt.dzis": "dziś {g}", "akt.jutro_g": "jutra {g}", "akt.dzis_do": "dziś {g}", "akt.wczoraj": "wczoraj {g}",
   "akt.dawno": "Starsze", "akt.odlozone": "Odłożone", "akt.zalatwione": "Załatwione",
   "akt.cytat": "Aktualizacje",
@@ -88,8 +88,8 @@ Object.assign(SLOWNIK.en, {
   "akt.otworz": "Open", "akt.mam": "Got it", "akt.napraw": "Fix it", "akt.napraw_tekst": "Fix this and write to me when it works.",
   "akt.odloz": "Later", "akt.jutro": "Tomorrow morning", "akt.tydzien": "In a week", "akt.zmiana": "Until there is news",
   "akt.wycisz": "Don't show things like this", "akt.wyciszone": "I won't show things like this again", "akt.odlozone_do": "Saved for {kiedy}", "akt.odlozone_zmiana": "Saved until there is news", "akt.zalatwione_ok": "Read",
-  "akt.przywroc": "Back to the list", "akt.zrodla": "Source", "akt.zrodla_zwin": "Hide", "akt.rozmowa": "Open conversation", "akt.rozmowa_tip": "Open conversation: {kto}",
-  "akt.do": "by {kiedy}", "akt.czeka_dni": { one: "waiting since yesterday", other: "waiting {n} days" },
+  "akt.przywroc": "Back to the list", "akt.zrodla": "Details and history", "akt.zrodla_zwin": "Hide", "akt.rozmowa": "Open conversation", "akt.rozmowa_tip": "Open conversation: {kto}",
+  "akt.do": "by {kiedy}", "akt.nowa": "Unread", "akt.zespol": "This is for the team. No action needed from you.",
   "akt.dzis": "today {g}", "akt.jutro_g": "tomorrow {g}", "akt.dzis_do": "today {g}", "akt.wczoraj": "yesterday {g}",
   "akt.dawno": "Older", "akt.odlozone": "For later", "akt.zalatwione": "Done",
   "akt.cytat": "Updates",
@@ -246,15 +246,16 @@ function odpowiedzNaRaport(r, rozmowca) {
 // stan raportu ze streszczenia zaplecza (raporty.rs): decyzja, problem, ok, info; bez streszczenia z flagi błędu
 const stanRaportu = (r) => r.stan || (r.blad ? "problem" : "info");
 const WAGA_STANU = { decyzja: 0, problem: 1 };
-// raporty dnia → grupy po agencie (poranny brief osobno) [{rodzaj, r: najnowszy, starsze: [...]}]: decyzja i problem
+// Kolor i filtr są po agencie, historia po zadaniu. W „karta/id/czas” i „profil/rutyna/czas” zmienia się czas.
+// Każda praca „praca/klucz” jest osobna. W grupie [{rodzaj, r: najnowszy, starsze: [...]}]: decyzja i problem
 // na górze dnia, potem poranny brief, potem od najnowszego; stan grupy to stan najnowszego raportu
 function grupyDnia(raporty) {
   const mapa = new Map();
   for (const r of (raporty || []).slice().sort((a, b) => b.ts - a.ts)) {
-    const k = kluczGrupy(r);
+    const k = r.rodzaj === "praca" ? r.id : r.rodzaj === "karta" ? r.id.slice(0, r.id.lastIndexOf("/")) : `${r.profil}/${r.rodzaj}`;
     const g = mapa.get(k);
     if (g) g.starsze.push(r);
-    else mapa.set(k, { rodzaj: k, r, starsze: [] });
+    else mapa.set(k, { temat: k, rodzaj: kluczGrupy(r), r, starsze: [] });
   }
   const waga = (g) => WAGA_STANU[stanRaportu(g.r)] ?? 2;
   return [...mapa.values()].sort((a, b) => waga(a) - waga(b)
@@ -426,10 +427,9 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
 }
 
 // ------------------------------------------------------------------------------------------------- lista (czyste)
-const GRUPY_AKT = ["gotowe", "w_toku", "decyzja", "zepsute", "wiedz"];
-// najpierw dobre wiadomości, chyba że jakieś pytanie ma termin w dobie: wtedy ono jest pierwsze na ekranie
-const pilnaAkt = (k, teraz = Date.now() / 1000) => k.rodzaj === "decyzja" && k.pytania.some((p) => !p.odp && p.termin >= teraz && p.termin - teraz <= 86400);
-const kolejnoscAkt = (pilne) => (pilne ? ["decyzja", ...GRUPY_AKT.filter((g) => g !== "decyzja")] : GRUPY_AKT);
+const GRUPY_AKT = ["decyzja", "zepsute", "wiedz", "w_toku", "gotowe"];
+const stanPoOdpowiedzi = (k) => k.prace && k.prace.at(-1)?.stan;
+const grupaPracy = (k) => ({ gotowe: "gotowe", blad: "zepsute" }[stanPoOdpowiedzi(k)] || "w_toku");
 const MIES_PL = "stycznia lutego marca kwietnia maja czerwca lipca sierpnia września października listopada grudnia".split(" "), MIES_EN = "January February March April May June July August September October November December".split(" ");
 // termin słowami tak jak na znaczku: „do 24 grudnia 17:00” w dniu 24 grudnia to „do dziś 17:00”, dzień wcześniej „do jutra 17:00”
 function terminSlowem(t) {
@@ -445,10 +445,10 @@ const jezykAkt = (t) => (t ? terminSlowem((isPL() ? t.pl : t.en) || t.pl || "") 
 const dniMiedzy = (a, b) => Math.round((granicyDnia(kluczDnia(b)).od - granicyDnia(kluczDnia(a)).od) / 86400);
 // jedno zdanie na górę: „2 sprawy czekają na Ciebie, 1 rzecz nie działa.”
 function zdanieListy(d) {
-  const ile = (r) => d.wierzch.filter((x) => x.rodzaj === r).length;
+  const ile = (r) => d.wierzch.filter((x) => x.rodzaj === r).length + (d.w_toku || []).filter((x) => grupaPracy(x) === r).length;
   // każde otwarte pytanie, także na starszych kartach; fakty z jednej karty podaje się razem, więc to jedno
-  const pytania = [...d.wierzch, ...(d.dawno || [])].reduce((n, k) => n + razemAkt(k.pytania.map((p, i) => [p, i]).filter(([p]) => !p.odp && zyjePytanie(p))).length, 0);
-  const cz = [["akt.n_gotowe", ile("gotowe")], ["akt.n_decyzje", pytania], ["akt.n_w_toku", (d.w_toku || []).length], ["akt.n_zepsute", ile("zepsute")]].filter(([, n]) => n);
+  const pytania = [...d.wierzch, ...(d.dawno || [])].reduce((n, k) => n + (k.rodzaj === "decyzja" ? razemAkt(otwarteAkt(k)).length : 0), 0);
+  const cz = [["akt.n_decyzje", pytania], ["akt.n_zepsute", ile("zepsute")], ["akt.n_w_toku", ile("w_toku")], ["akt.n_gotowe", ile("gotowe")]].filter(([, n]) => n);
   const nic = !cz.some(([k]) => k === "akt.n_decyzje");
   return `${cz.length ? `${cz.map(([k, n]) => T(k, { n })).join(", ")}. ` : ""}${nic ? T("akt.nic") : ""}`.trim();
 }
@@ -545,15 +545,23 @@ function useListaAkt() {
   useEffect(() => { ListaAkt.sluchacze.add(setD); setD(ListaAkt.dane); return () => ListaAkt.sluchacze.delete(setD); }, []);
   return d;
 }
-const wczytajListe = () => api.aktualizacje.lista().then((d) => { ustawListe(d); return d; });
+// Spóźniony GET nie może przywrócić pytania po zapisie odpowiedzi ani przesłonić nowszej listy.
+let odczytAkt = 0;
+const wczytajListe = async () => {
+  const nr = ++odczytAkt, d = await api.aktualizacje.lista();
+  if (nr !== odczytAkt) return null;
+  ustawListe(d);
+  return d;
+};
 // `przed`: ślad po karcie, zapisany jeszcze przy starej liście (zna jej miejsce)
 async function zmienSprawe(id, zmiana, przed) {
-  try { const d = await api.aktualizacje.zmien(id, zmiana); if (przed) przed(); ustawListe(d); return true; }
+  try { const d = await api.aktualizacje.zmien(id, zmiana); odczytAkt++; if (przed) przed(); ustawListe(d); return true; }
   catch (e) { Komunikaty.pokaz(e.tekst ? e.tekst() : String(e), { rodzaj: "blad" }); wczytajListe().catch(() => {}); return false; }
 }
 
 // pytanie po terminie bez odpowiedzi znika z karty (zostaje we wpisach agenta)
 const zyjePytanie = (p, teraz = Date.now() / 1000) => p.odp || !p.termin || p.termin >= teraz;
+const otwarteAkt = (k) => k.pytania.map((p, i) => [p, i]).filter(([p]) => !p.odp && zyjePytanie(p));
 
 // pytania o fakty jedno po drugim: jedna odpowiedź na wszystkie zamiast czterech razy „Podaj”
 function razemAkt(pytania) {
@@ -562,7 +570,7 @@ function razemAkt(pytania) {
   return pytania.filter(([, i]) => !razem.includes(i) || i === razem[0]).map(([, i]) => (i === razem[0] ? razem : [i]));
 }
 
-function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
+function PytanieAkt({ k, nry, rozmowca, kto, termin, zwiniete }) {
   const p = k.pytania[nry[0]], wDrodze = Odpowiedzi.daj(k, nry), odp = wDrodze ? wDrodze.odp : p.odp;
   const klucz = kluczAkt(k, nry), [, odswiez] = useState(0), pisze = SzkiceAkt.has(klucz), tekst = SzkiceAkt.get(klucz) ?? "";
   const setTekst = (t) => { SzkiceAkt.set(klucz, t); odswiez((n) => n + 1); };
@@ -578,13 +586,13 @@ function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
         ${rozmowca && html`<small>${T(wDrodze ? "akt.wysylam" : "akt.wyslane", { kto: imieRozmowcy(rozmowca) })}</small>`}
         ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, nry)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
       : html`${potem && html`<p class="j-akt-potem">${T(p.dane ? "akt.po_podaniu" : p.powod === "reka" ? "akt.po_zrobieniu" : "akt.po_tak", { co: potem })}</p>`}
-      ${p.link && html`<p class="j-akt-gdzie"><a href=${p.link} target="_blank" rel="noopener noreferrer">${T("akt.gdzie", { gdzie: p.link.replace(/^https?:\/\/(?:www\.)?([^/?#:]*).*$/, "$1") })}<${Ikona} n="ext" r=${14}/></a></p>`}
+      ${!zwiniete && p.link && html`<p class="j-akt-gdzie"><a href=${p.link} target="_blank" rel="noopener noreferrer">${T("akt.gdzie", { gdzie: p.link.replace(/^https?:\/\/(?:www\.)?([^/?#:]*).*$/, "$1") })}<${Ikona} n="ext" r=${14}/></a></p>`}
       ${pisze ? html`<form class="j-akt-pisz" onSubmit=${(e) => { e.preventDefault(); if (tekst.trim()) daj(tekst.trim()); }}>
           <textarea ref=${pole} rows=${nry.length + 1} aria-label=${T("akt.pole")} placeholder=${T("akt.pole")} value=${tekst} onInput=${(e) => setTekst(e.target.value)}
             onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && tekst.trim()) { e.preventDefault(); daj(tekst.trim()); } if (e.key === "Escape") { e.stopPropagation(); setPisze(false); } }}></textarea>
           <div><${Przycisk} rodzaj="cichy" onClick=${() => setPisze(false)}>${T("akt.anuluj")}</${Przycisk}>
             <${Przycisk} rodzaj="glowny" type="submit" disabled=${!tekst.trim()}>${T("akt.wyslij")}</${Przycisk}></div></form>`
-      : rozmowca && html`<div class="j-akt-pb">
+      : rozmowca && !zwiniete && html`<div class="j-akt-pb">
           ${p.dane && html`<${Przycisk} rodzaj="glowny" ikona="pen" onClick=${() => setPisze(true)}>${T("akt.podaj")}</${Przycisk}>`}
           ${(p.dane ? ["nie"] : ["tak", "nie"]).map((o) => html`<${Przycisk} key=${o} rodzaj=${p.radzi === o ? "glowny" : "zwykly"} data-odp=${o} onClick=${() => daj(o)}>
             ${slowoAkt(p, o)}${p.radzi === o && html`<small>${T("akt.radzi", { kto })}</small>`}</${Przycisk}>`)}
@@ -634,46 +642,56 @@ function useWLewo(onWLewo) {
   }];
 }
 
+// Pierwsze zdanie wyniku; pomiary i ścieżki pozostają w pełnym tekście.
+const sednoAkt = (t) => t.split(/(?<=[.!?])\s+|\n/, 1)[0].trim();
+const CzasAkt = ({ ts, nowa }) => html`<time datetime=${new Date(ts * 1000).toISOString()}>${kiedyDokladnie(ts)} · ${T(nowa ? "akt.nowa" : "akt.zalatwione_ok")}</time>`;
+const RozwinAkt = ({ otwarte, ustaw }) => html`<${Przycisk} rodzaj="cichy" aria-expanded=${String(otwarte)} onClick=${() => ustaw(!otwarte)}>${T(otwarte ? "akt.zrodla_zwin" : "akt.zrodla")}<${Ikona} n=${otwarte ? "up" : "down"} r=${14}/></${Przycisk}>`;
+
 // `wBriefie`: przejście dalej znaczy „przeczytane”, więc wiadomość bez pytania nie ma tego przycisku, a pełny raport stoi
 // pod kartą zamiast pod „Źródło”. `cicha`: grupa zwinięta pod listą („odlozone” albo „zalatwione”)
-function KartaAkt({ k, rozmowca, cicha, nowosc, wBriefie }) {
+function KartaAkt({ k, rozmowca, cicha, wBriefie }) {
   const [zrodla, setZrodla] = useState(false);
+  const [odpowiedz, setOdpowiedz] = useState(false);
   const [menu, setMenu] = useState(null);
   const agent = useSklep((s) => s.agenci[k.profil]);
   const teraz = Date.now() / 1000, naprawa = Odpowiedzi.daj(k, null);
-  const kto = rozmowca ? imieRozmowcy(rozmowca) : nazwaRaportu(k.profil);
+  const kto = imieAgenta(k.profil);
   const zmien = async (zmiana, tekst) => { await zmienSprawe(k.id, zmiana, () => Slady.dodaj(k, { tekst })); };
   const odloz = (ts) => zmien({ akcja: "odloz", do: ts }, ts ? T("akt.odlozone_do", { kiedy: `${Czas.data(ts, teraz)} ${Czas.godzina(ts)}` }) : T("akt.odlozone_zmiana"));
   const [dx, gest] = useWLewo(cicha || wBriefie ? null : () => odloz(jutroRano()));
   const id = `akt-${k.id}`;
-  const pytania = k.pytania.map((p, i) => [p, i]).filter(([p]) => zyjePytanie(p, teraz));
-  const dni = dniMiedzy(Math.min(...pytania.filter(([p]) => !p.odp).map(([p]) => p.od || k.od), teraz), teraz);
-  const termin = Math.min(...pytania.filter(([p]) => p.termin && !p.odp).map(([p]) => p.termin));
-  const ostatni = k.wpisy.reduce((m, w) => Math.max(m, w.ts), 0) || k.zmieniona;
-  return html`<article class=${cx("j-akt", `is-${k.rodzaj}`, nowosc && k.nowa && "is-nowa", dx < 0 && "is-gest", dx <= -PROG_GESTU && "is-prog")} aria-labelledby=${id} data-sprawa=${k.id}
+  const pytania = k.rodzaj === "decyzja" && cicha !== "zalatwione" ? razemAkt(otwarteAkt(k)) : [];
+  const zwiniete = !odpowiedz && !wBriefie && !pytania.some((nry) => SzkiceAkt.has(kluczAkt(k, nry)) || Odpowiedzi.daj(k, nry));
+  const pelna = wBriefie || zrodla;
+  return html`<article class=${cx("j-akt", `is-${k.rodzaj}`, k.nowa && "is-nowa", dx < 0 && "is-gest", dx <= -PROG_GESTU && "is-prog")} aria-labelledby=${id} data-sprawa=${k.id}
     style=${dx < 0 ? { transform: `translateX(${dx}px)` } : undefined} ...${gest}>
     ${dx < 0 && html`<span class="j-akt-gest" aria-hidden="true">${T("akt.pozniej")}</span>`}
     <header>
       ${rozmowca ? html`<a class="j-akt-kto" href=${Trasa.zbuduj({ widok: "rozmowca", rozmowca: rozmowca.klucz })} title=${T("akt.rozmowa_tip", { kto })}>
           <${Awatar} agent=${agent || { name: agentRozmowcy(rozmowca) }} r=${22}/>${kto}<${Ikona} n="right" r=${14}/></a>`
         : html`<span class="j-akt-kto">${kto}</span>`}
-      ${pytania.length === 1 && Number.isFinite(termin) ? html`<span class="j-akt-termin">${terminAkt(termin, teraz)}</span>`
-        : html`<time datetime=${new Date(ostatni * 1000).toISOString()}>${k.rodzaj === "decyzja" && dni > 0 ? T("akt.czeka_dni", { n: dni }) : kiedyAkt(ostatni, teraz)}</time>`}
+      <${CzasAkt} ts=${k.zmieniona} nowa=${k.nowa}/>
     </header>
     <h3 id=${id}>${jezykAkt(k.tytul)}</h3>${k.tytul.pl === k.tytul.en && html`<${Oryginal} tekst=${k.pytania.map((p) => p.pl).join(" ") || k.tytul.pl}/>`}
-    ${k.zdania.slice(0, wBriefie ? 4 : 2).map((z, i) => html`<p key=${i} class="j-akt-z">${jezykAkt(z)}</p>`)}
-    ${ObrazekAkt({ link: k.link })}
-    ${pytania.length > 0 && html`<div class="j-akt-pyt">${razemAkt(pytania).map((nry) => html`<${PytanieAkt} key=${kluczAkt(k, nry)} k=${k} nry=${nry} rozmowca=${rozmowca} kto=${kto} termin=${pytania.length > 1}/>`)}</div>`}
+    ${k.zdania.map((z, i) => {
+      const t = jezykAkt(z);
+      if (!pelna && (i > 1 || /\S+\.(?:md|csv|pdf|json|txt|zip|log)\b|(?:^|\s)\/\S+\//i.test(t))) return null;
+      return html`<p key=${i} class="j-akt-z">${pelna ? t : sednoAkt(t)}</p>`;
+    })}
+    ${k.rodzaj === "zepsute" && html`<p class="j-akt-potem">${T("akt.zespol")}</p>`}
+    ${pelna && ObrazekAkt({ link: k.link })}
+    ${pytania.length > 0 && html`<div class="j-akt-pyt">${pytania.map((nry) => html`<${PytanieAkt} key=${kluczAkt(k, nry)} k=${k} nry=${nry} rozmowca=${rozmowca} kto=${kto} termin=${true} zwiniete=${zwiniete}/>`)}</div>`}
     <footer>
-      ${k.link && !obrazekAkt(k.link) && html`<${LinkAkt} link=${k.link} rodzaj=${k.rodzaj === "decyzja" ? "zwykly" : "glowny"}/>`}
-      ${k.rodzaj === "zepsute" && rozmowca && (naprawa ? html`<span class="j-akt-naprawa" role="status">${T("akt.wysylam", { kto })}</span><${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, null)}>${T("akt.cofnij")}</${Przycisk}>`
+      ${pytania.length > 0 && rozmowca && zwiniete && html`<${Przycisk} rodzaj="glowny" ikona="turn" onClick=${() => setOdpowiedz(true)}>${T("rap.odpowiedz")}</${Przycisk}>`}
+      ${pelna && k.link && !obrazekAkt(k.link) && html`<${LinkAkt} link=${k.link} rodzaj=${k.rodzaj === "decyzja" ? "zwykly" : "glowny"}/>`}
+      ${k.rodzaj === "zepsute" && rozmowca && cicha !== "zalatwione" && (pelna || naprawa) && (naprawa ? html`<span class="j-akt-naprawa" role="status">${T("akt.wysylam", { kto })}</span><${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, null)}>${T("akt.cofnij")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="glowny" ikona="wrench" onClick=${() => Odpowiedzi.dodaj(k, null, T("akt.napraw_tekst"), rozmowca)}>${T("akt.napraw")}</${Przycisk}>`)}
       ${k.rodzaj !== "decyzja" && cicha !== "zalatwione" && !(wBriefie && k.rodzaj !== "zepsute" && !k.pytania.length) && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, T("akt.zalatwione_ok"))}>${T("akt.mam")}</${Przycisk}>`}
       ${cicha ? k.wraca && html`<${Przycisk} rodzaj="cichy" onClick=${() => zmienSprawe(k.id, { akcja: "przywroc" })}>${T("akt.przywroc")}</${Przycisk}>`
-        : html`<${Przycisk} rodzaj="cichy" aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${(e) => setMenu(menu ? null : e.currentTarget)}>${T("akt.odloz")}<${Ikona} n="down" r=${14}/></${Przycisk}>`}
-      ${!wBriefie && k.wpisy.length > 0 && html`<${Przycisk} rodzaj="cichy" aria-expanded=${String(zrodla)} onClick=${() => setZrodla(!zrodla)}>${T(zrodla ? "akt.zrodla_zwin" : "akt.zrodla")}</${Przycisk}>`}
+        : pelna && html`<${Przycisk} rodzaj="cichy" aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${(e) => setMenu(menu ? null : e.currentTarget)}>${T("akt.odloz")}<${Ikona} n="down" r=${14}/></${Przycisk}>`}
+      ${!wBriefie && html`<${RozwinAkt} otwarte=${zrodla} ustaw=${setZrodla}/>`}
     </footer>
-    ${zrodla && html`<${ZrodlaAkt} id=${k.id}/>`}
+    ${zrodla && k.wpisy.length > 0 && html`<${ZrodlaAkt} key=${k.zmieniona} id=${k.id}/>`}
     ${menu && html`<${Menu} kotwica=${menu} etykieta=${T("akt.odloz")} onZamknij=${() => setMenu(null)} pozycje=${[
       { tekst: T("akt.jutro"), akcja: () => odloz(jutroRano()) }, { tekst: T("akt.tydzien"), akcja: () => odloz(jutroRano() + 6 * 86400) },
       { tekst: T("akt.zmiana"), akcja: () => odloz(null) }, { oddzielnik: true },
@@ -687,24 +705,27 @@ function useRobi(praca, profil, rozmowca) {
   const cel = praca.kto || (rozmowca && rozmowca.cel) || profil, agent = useSklep((s) => s.agenci[cel]);
   return { robi, agent: agent || (robi && { name: agentRozmowcy(robi) }) || { name: cel }, kto: robi ? imieRozmowcy(robi) : imieAgenta(cel) };
 }
-function PracaAkt({ praca, profil, rozmowca }) {
+function PracaAkt({ praca, profil, rozmowca, skrot }) {
   const { kto } = useRobi(praca, profil, rozmowca), stan = praca.stan;
   const g = stan === "gotowe" ? kiedyAkt(praca.do || praca.od) : praca.od ? Czas.godzina(praca.od) : "";
   return html`<p class=${cx("j-akt-praca", `is-${stan}`)} role="status">${stan === "gotowe" ? html`<${Ikona} n="check" r=${16}/>` : stan === "blad" ? html`<${Ikona} n="x" r=${16}/>` : html`<${Spinner}/>`}${T(`akt.pr_${stan}`, { kto, g })}</p>
-    ${stan === "gotowe" && praca.wynik && html`<div class="j-akt-wynik"><${TrescMd} tekst=${praca.wynik} klasa="j-msg-t"/></div>`}`;
+    ${stan === "gotowe" && praca.wynik && html`<div class="j-akt-wynik"><${TrescMd} tekst=${skrot ? sednoAkt(praca.wynik) : praca.wynik} klasa="j-msg-t"/></div>`}`;
 }
 // Po odpowiedzi ta sama karta pokazuje, kto ją robi, a potem wynik jego słowami, aż do „Przeczytane”
 function KartaWToku({ k, rozmowca }) {
+  const [historia, setHistoria] = useState(false);
   const praca = k.prace[k.prace.length - 1] || { stan: "czeka" }, { robi, agent, kto } = useRobi(praca, k.profil, rozmowca), stan = praca.stan;
-  const id = `akt-${k.id}`, odp = razemAkt(k.pytania.map((p, i) => [p, i]).filter(([p]) => p.odp)).map((nry) => nry.map((i) => k.pytania[i]));
+  const id = `akt-${k.id}`, ts = praca.do || praca.od || k.zmieniona;
   return html`<article class=${cx("j-akt", "is-w_toku", `is-${stan}`)} aria-labelledby=${id} data-sprawa=${k.id}>
-    <header><span class="j-akt-kto"><${Awatar} agent=${agent} r=${22}/>${kto}</span></header>
+    <header><span class="j-akt-kto"><${Awatar} agent=${agent} r=${22}/>${kto}</span><${CzasAkt} ts=${ts} nowa=${k.nowa}/></header>
     <h3 id=${id}>${jezykAkt(k.tytul)}</h3>
-    ${odp.map(([p, ...reszta], i) => html`<p key=${i} class="j-akt-z is-odp">${[p, ...reszta].map(jezykAkt).join(" ")} <b>${slowoAkt(p, p.odp)}</b></p>`)}
-    <${PracaAkt} praca=${praca} profil=${k.profil} rozmowca=${rozmowca}/>
+    <${PracaAkt} praca=${praca} profil=${k.profil} rozmowca=${rozmowca} skrot=${!historia}/>
+    ${historia && k.pytania.filter((p) => p.odp).map((p) => html`<p key=${p.pl} class="j-akt-z is-odp">${jezykAkt(p)} <b>${slowoAkt(p, p.odp)}</b></p>`)}
+    ${historia && k.wpisy.length > 0 && html`<${ZrodlaAkt} key=${k.zmieniona} id=${k.id}/>`}
     <footer>
       ${stan === "gotowe" && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmienSprawe(k.id, { akcja: "zalatwione" }, () => Slady.dodaj(k, { tekst: T("akt.zalatwione_ok") }))}>${T("akt.mam")}</${Przycisk}>`}
       ${robi && html`<${Przycisk} rodzaj="cichy" onClick=${() => Trasa.idz({ widok: "rozmowca", rozmowca: robi.klucz })}>${T("akt.rozmowa")}</${Przycisk}>`}
+      <${RozwinAkt} otwarte=${historia} ustaw=${setHistoria}/>
     </footer>
   </article>`;
 }
@@ -730,6 +751,7 @@ function Lista({ dzienBriefu }) {
   useEffect(() => Odpowiedzi.sluchaj(() => odswiez((n) => n + 1)), []);
   useEffect(() => () => Slady.mapa.clear(), []);
   const wczytaj = () => wczytajListe().then((n) => {
+    if (!n) return;
     setBlad(null);
     if (n.wierzch.some((k) => k.nowa)) api.aktualizacje.obejrzane().then((l) => sklep.zmien("raporty", { nieprzeczytane: l.nieprzeczytane || 0 }), () => {});
   }, (e) => setBlad(e.tekst ? e.tekst() : String(e)));
@@ -760,15 +782,14 @@ function Lista({ dzienBriefu }) {
   }, [d]);
   // rozmowa agenta karty; agent bez własnej rozmowy odpowiada przez Jarva
   const rozmowcaKarty = (k) => rozmowcy.find((x) => x.cel === k.profil && x.watek_id) || rozmowcy.find((x) => x.cel === "jarvo" && x.watek_id) || null;
-  const karta = (k, cicha) => html`<${KartaAkt} key=${k.id} k=${k} cicha=${cicha} rozmowca=${rozmowcaKarty(k)} nowosc=${stare}/>`;
-  const stare = !!d && d.wierzch.some((k) => !k.nowa);   // kropka „nowe” tylko wtedy, gdy coś na liście już było
-  // raz pilne, pilne do wyjścia: po odpowiedzi grupy nie zamieniają się miejscami pod palcem
-  const pilne = useRef(false);
-  if (d && d.wierzch.some((k) => pilnaAkt(k))) pilne.current = true;
-  const grupy = d ? kolejnoscAkt(pilne.current).map((g) => [g, g === "w_toku" ? wToku.map((k) => ({ k })) : Slady.wstaw(g, d.wierzch.filter((k) => k.rodzaj === g))]).filter(([, l]) => l.length) : [];
-  // szeroko: po lewej dobre wiadomości i to, co czeka na niego, po prawej reszta do wiadomości
+  const karta = (k, cicha) => html`<${KartaAkt} key=${k.id} k=${k} cicha=${cicha} rozmowca=${rozmowcaKarty(k)}/>`;
+  const grupy = d ? GRUPY_AKT.map((g) => {
+    const wpisy = Slady.wstaw(g, d.wierzch.filter((k) => k.rodzaj === g));
+    for (const k of wToku) if (grupaPracy(k) === g) wpisy.push({ k, praca: true });
+    return [g, wpisy];
+  }).filter(([, l]) => l.length) : [];
   const grupa = ([g, l]) => html`<section key=${g} class="j-akt-g" aria-label=${T(`akt.${g}`)}>
-    ${grupy.length > 1 && html`<h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>`}${l.map((x) => (x.slad ? html`<${SladAkt} key=${x.k.id} s=${x.slad}/>` : g === "w_toku" ? html`<${KartaWToku} key=${x.k.id} k=${x.k} rozmowca=${rozmowcaKarty(x.k)}/>` : karta(x.k, false)))}</section>`;
+    ${grupy.length > 1 && html`<h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>`}${l.map((x) => (x.slad ? html`<${SladAkt} key=${x.k.id} s=${x.slad}/>` : x.praca ? html`<${KartaWToku} key=${x.k.id} k=${x.k} rozmowca=${rozmowcaKarty(x.k)}/>` : karta(x.k, false)))}</section>`;
   // poranny brief: czeka do „Gotowe”, chyba że woli dziś zwykłą listę
   const brief = briefDoWidoku(zAdresu ? null : najnowszy, caly && caly.dzien === otwarty ? caly.b : null);
   // brief z archiwum raportów nie ma ekranów, tylko stronę dnia
@@ -790,7 +811,7 @@ function Lista({ dzienBriefu }) {
         pytanie=${(k, nry) => { const r = rozmowcaKarty(k); return html`<${PytanieAkt} k=${k} nry=${nry} rozmowca=${r} kto=${r ? imieRozmowcy(r) : nazwaRaportu(k.profil)} termin=${true}/>`; }} onLista=${naListe} onKoniec=${dzienBriefu && brief.koniec ? naDzien : naListe}/>
     </section>`;
   }
-  const lewe = grupy.filter(([g]) => ["gotowe", "w_toku", "decyzja"].includes(g)), dwie = lewe.length > 0 && lewe.length < grupy.length;
+  const dwie = grupy.length > 1;
   const reszta = d ? [["dawno", false], ["odlozone", "odlozone"], ["zalatwione", "zalatwione"]].filter(([n]) => d[n].length) : [];
   return html`<section class="j-rap is-lista" aria-label=${T("rap.tytul")}>
     <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.aktualizacje} tytul=${T("rap.tytul")} opis=${d && d.ulozone_at ? T("akt.ulozone", { kiedy: kiedyAkt(d.ulozone_at) }) : null}>
@@ -807,8 +828,8 @@ function Lista({ dzienBriefu }) {
           <${NieprzejrzaneAkt} dni=${d.nieprzejrzane}/>
           ${!grupy.length && html`<p class="j-akt-pod">${T("akt.nic_pod")}</p>`}
           <div class=${cx("j-akt-kol", dwie && "is-dwie")}>
-            <div>${(dwie ? lewe : grupy).map(grupa)}</div>
-            <div>${dwie && grupy.filter((g) => !lewe.includes(g)).map(grupa)}
+            <div>${grupy.slice(0, 1).map(grupa)}</div>
+            <div>${grupy.slice(1).map(grupa)}
               ${reszta.map(([n, cicha]) => html`<${Zwiniete} key=${n} tytul=${`${T(`akt.${n}`)} (${d[n].length})`}><div class="j-akt-w">${d[n].map((k) => karta(k, cicha))}</div></${Zwiniete}>`)}
   ${(d.zlecone || []).length > 0 && html`<${Zwiniete} tytul=${`${T("akt.zlecone")} (${d.zlecone.length})`}><p class="j-akt-zlec">${T(d.zlecone.some(niedokonczoneZlecenie) ? "akt.zlecone_pod_otwarte" : "akt.zlecone_pod")}</p><ul class="j-akt-zlec-l">${d.zlecone.map((x, i) => html`<li key=${i}>
                 <time datetime=${new Date(x.at * 1000).toISOString()}>${kiedyAkt(x.at)}</time><span><b>${imieAgenta(x.profil).toUpperCase()}</b>${x.pytanie}
@@ -953,7 +974,7 @@ function Historia({ trasa }) {
       ${gotowy && rodzaje.length > 0 && html`<div class="j-rap-gora"><${Rodzaje} rodzaje=${rodzaje} rodzaj=${rodzaj} dzien=${trasa.dzien} rodzajeDnia=${(dni[dzien] || {}).rodzaje || []} kolory=${kolory}/></div>`}
       ${!gotowy ? html`<${LadujeAkt}/>` : html`<div class=${cx("j-rap-dzien", szeroki && "is-szeroki")}>
         <div class="j-rap-lista">
-          ${widoczne.map((g) => html`<${Raport} key=${g.r.id} r=${g.r} starsze=${g.starsze} rozmowca=${rozmowcaRaportu(g.r)} kolor=${kolory[g.rodzaj]}
+          ${widoczne.map((g) => html`<${Raport} key=${g.temat} r=${g.r} starsze=${g.starsze} rozmowca=${rozmowcaRaportu(g.r)} kolor=${kolory[g.rodzaj]}
             szeroki=${szeroki} wybranyId=${wybrany && wybrany.id} onWybierz=${setWybranyId}/>`)}
           ${powtorki.length > 0 && html`<${Zwiniete} tytul=${T("rap.powtorki", { n: powtorki.length })}>
             <ul>${powtorki.map((r) => html`<li key=${r.id}><time>${Czas.godzina(r.ts)}</time><span><b>${nazwaRaportu(r.profil, r.rodzaj)}</b>${r.sedno || ""}</span></li>`)}</ul></${Zwiniete}>`}

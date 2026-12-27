@@ -3106,7 +3106,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-akt.is-gotowe, .j-akt-g > h2.is-gotowe { --j-akt: var(--j-wolny); }
 .j-akt { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; padding: 8px 14px 2px 18px; background: var(--j-tlo-karta);
   box-shadow: inset 4px 0 0 var(--j-akt, var(--j-tekst-2)), inset 0 0 0 1px var(--j-linia); }
-.j-akt > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; min-height: 32px; }
+.j-akt > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; min-width: 0; min-height: 32px; }
 .j-akt-kto { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--j-tekst-2); font: 500 13.5px/20px var(--j-font-ui); text-decoration: none; }
 .j-akt > header > a { min-height: 44px; margin: -6px 0; }
 .j-akt > header > a:hover { color: var(--j-tekst); }

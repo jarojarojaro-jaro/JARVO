@@ -2046,19 +2046,21 @@ listę spraw ułożoną przez **redaktora**, a nie raporty agentów (24.12 wła�
 dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem agenta). Wszystkie wpisy są w **Historii**.
 
 - **Lista** (`Lista` w `64-raporty.js`): jedno zdanie na górze („2 sprawy czekają na Ciebie, 1 rzecz nie działa.”), pod
-  nim najwyżej 7 kart w grupach „Dobre wiadomości”, „Robi się”, „Czeka na Ciebie”, „Nie działa”, „Warto wiedzieć”. Karta:
-  agent (dotknięcie otwiera rozmowę), kiedy albo termin, tytuł, co się stało i dlaczego go to obchodzi. Pytanie ma „Tak”,
+  nim najpierw „Czeka na Ciebie”, potem „Nie działa”, „Warto wiedzieć”, „Robi się” i „Dobre wiadomości”. Na wierzchu
+  mieści się 7 spraw i osobno prace po odpowiedzi. Wynik tego samego zadania zastępuje poprzedni na karcie. Od razu
+  widać wykonawcę, godzinę zmiany, stan przeczytania, wynik i, gdy je podano, wpływ oraz następny krok. „Odpowiedz” rozwija „Tak”,
   „Nie” i „Napisz” (odpowiedź, którą radzi agent, jest wyróżniona; pytanie o informację ma „Podaj”, a kilka takich
   na jednej karcie dostaje jedną wspólną odpowiedź, `razemAkt`), a pod nim linię
-  „Po „Tak”: kto i co zrobi”. Awaria ma „Napraw to”, wynik „Otwórz”, wszystko poza decyzją „Przeczytane”. „Odłóż”: do
-  jutra rana, na tydzień, aż będzie coś nowego albo „Nie pokazuj takich spraw”; na telefonie przesunięcie karty palcem
-  w lewo odkłada ją do jutra. „Źródło” pokazuje pełne wpisy, z których karta powstała. Od 1000 px po lewej stoją dobre
-  wiadomości i decyzje, po prawej reszta. Pod listą zwinięte: „Starsze” (decyzja bez odpowiedzi po 4 dniach i najdawniej
-  ruszone karty ponad limit, nigdy z terminem w dobie), „Odłożone”, „Załatwione”, „Agenci robią to sami”.
+  „Po „Tak”: kto i co zrobi”. Przeszkoda zespołu nie wymaga odpowiedzi. „Szczegóły i historia” pokazują pełne wpisy,
+  pomiary i załącznik. Tam są też opcje „Napraw to” i „Odłóż”: do jutra rana, na tydzień, aż będzie coś nowego albo
+  „Nie pokazuj takich spraw”. Na telefonie przesunięcie karty w lewo odkłada ją do jutra. Od 1000 px po lewej stoi
+  pierwsza grupa, po prawej reszta. Pod listą zwinięte: „Starsze” (decyzje bez odpowiedzi po 4 dniach i mniej pilne
+  sprawy ponad limit), „Odłożone”, „Załatwione”, „Agenci robią to sami”.
 - **Odpowiedź** (`Odpowiedzi`): 5 s na „Cofnij”, potem jedno żądanie (`keepalive`): panel sprawdza, czy karta ma jeszcze to pytanie,
   wysyła wiadomość z cytatem do rozmowy agenta (agent bez rozmowy: przez Jarva) i zapisuje odpowiedź na karcie. Wyjście
   z widoku jej nie gubi, schowanie albo zamknięcie karty przeglądarki wysyła ją od razu; po błędzie treść wraca do pola. Ta sama karta przechodzi do
-  „Robi się” (`KartaWToku`): kto pracuje i od kiedy, potem jego odpowiedź, aż do „Przeczytane” (najdłużej 2 dni). Panel
+  „Robi się” (`KartaWToku`): kto pracuje i od kiedy. Po zakończeniu pokazuje wynik wśród gotowych, a nie pytanie.
+  Pytanie i odpowiedź zostają w szczegółach (najdłużej 2 dni). Panel
   znajduje pracę po kluczu wiadomości (`Karta.praca` → `wpisy.klucz` → `przebiegi`), wynik bierze z tury agenta.
   Odłożona albo przeczytana karta zostaje na swoim miejscu jedną linią z „Cofnij” (`Slady`) do wyjścia z listy; dymków
   nie ma, bo zasłaniały następne pytanie.
@@ -2114,7 +2116,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   odlozone, zalatwione, zlecone, ulozone_at, dzis, brief, nieprzejrzane, na_rano}`), `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}` (`{akcja: odpowiedz | odloz |
   zalatwione | przywroc | wycisz, …}`; `odpowiedz` podaje treść pytań, a gdy karta ich już nie ma, jest 409; `wiadomosc: {watek, tekst}` z `klucz` idzie najpierw do agenta), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
 - **Historia** (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`, bez dnia ostatni dzień z briefem): na górze
-  sekcja „Brief dnia” (niżej), pod nią wpisy dnia jako zwinięte streszczenia, najnowszy każdego agenta na wierzchu, reszta
+  sekcja „Brief dnia” (niżej), pod nią wpisy dnia jako zwinięte streszczenia, najnowszy każdego zadania na wierzchu, reszta
   pod „+N wcześniejszych”, powtórki zwinięte na dole, nad nimi filtr agentów. Kalendarz miesiąca stoi z boku jak w Osi
   floty, a na telefonie otwiera go data w nagłówku; dzień z briefem ma w nim znak ✓ (przejrzany), pełny kwadrat
   (nieprzejrzany) albo pusty (brief z archiwum raportów, sprzed tabeli `briefy`); legenda pod miesiącem opisuje każdy znak. ‹ › skaczą po dniach z wpisami (←/→ poza polami tekstowymi, menu i oknami). Od 1360 px okna wpisy
@@ -2132,6 +2134,8 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   30 s czyta nowe zapisy `<dane>/profiles/<profil>/cron/output/<zadanie>/*.md` (Hermes trzyma 50 na zadanie) i przepisuje
   raporty do `<jarvo>/state/raporty.db`. Raport = odpowiedź po `## Response`, wyjście skryptu `no_agent` albo błąd;
   cisza (`[SILENT]`, `**Status:** silent`, `wakeAgent=false`) nie jest raportem. Treść przez `utajnij`.
+  Gdy w tej samej rutynie stan, wynik i pytania się nie zmieniły, powtórka trafia do Historii bez kolejnej wiadomości
+  i bez zwiększenia licznika. Poranny brief i zamówione przypomnienia są osobnymi wydaniami.
   Jednorazowe przypomnienie zawsze daje raport (`przypomnienia.rs`): cisza to „Sprawdziłem: nic nowego.”, a brak startu
   3 minuty po terminie i praca przerwana bez zapisu to jedno zdanie o błędzie (raz, tylko dla terminów z ostatniej doby).
 - **Streszczenie** (`raporty.streszczenie`, kolumna `streszczenie` z wersją; liczone przy zapisie i leniwie dla

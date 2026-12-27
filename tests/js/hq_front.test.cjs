@@ -1325,6 +1325,14 @@ test("Aktualizacje: grupy rutyn dnia (decyzja i problem na górze, najnowszy na 
   eq(czesciLiczb("bez liczb"), [{ t: "bez liczb", liczba: false }]);
   eq(czesciLiczb(""), []);
 });
+test("Aktualizacje: historia rozróżnia zadania jednego wykonawcy i łączy wersje", () => {
+  const r = (id, ts, rodzaj = "karta") => ({ id, profil: "jarvo", rodzaj, ts, stan: "info" });
+  const g = grupyDnia([r("karta/t_1/1", 1), r("karta/t_1/3", 3), r("karta/t_2/2", 2),
+    r("jarvo/a/1", 4, "a"), r("jarvo/a/2", 5, "a"), r("jarvo/b/1", 6, "b")]);
+  eq(g.map((x) => [x.r.id, x.starsze.map((s) => s.id)]), [
+    ["jarvo/b/1", []], ["jarvo/a/2", ["jarvo/a/1"]], ["karta/t_1/3", ["karta/t_1/1"]], ["karta/t_2/2", []],
+  ]);
+});
 test("Aktualizacje: odpowiedź w drodze trzyma się treści pytania, a nie jego miejsca na karcie", () => {
   const p = (pl) => ({ pl }), stara = { id: 5, pytania: [p("Kupić domenę?")] }, nowa = { id: 5, pytania: [p("Wpłacić 200 USDC?"), p("Kupić domenę?")] };
   assert.strictEqual(M.kluczAkt(stara, [0]), M.kluczAkt(nowa, [1]));
@@ -1419,7 +1427,7 @@ test("Aktualizacje: zdanie na górze listy, kiedy i do kiedy, wiadomość do age
   // liczą się pytania, nie karty: także ze starszych; odpowiedziane i po terminie nie, a fakty podaje się razem
   eq(zdanieListy({ wierzch: [k("decyzja", {}, { odp: "tak" }, {}), k("decyzja", { dane: true }, { dane: true }, minelo), k("zepsute"), k("wiedz")], dawno: [k("decyzja", {})] }), "4 pytania czekają na Ciebie, 1 rzecz nie działa.");
   eq(zdanieListy({ wierzch: [] }), "Nic nie czeka na Ciebie.");
-  eq(zdanieListy({ wierzch: [k("gotowe"), k("wiedz")], w_toku: [k("decyzja")] }), "1 dobra wiadomość, 1 rzecz się robi. Nic nie czeka na Ciebie.");
+  eq(zdanieListy({ wierzch: [k("gotowe"), k("wiedz")], w_toku: [k("decyzja")] }), "1 rzecz się robi, 1 dobra wiadomość. Nic nie czeka na Ciebie.");
   const teraz = ts("2026-12-24T09:40");
   eq([kiedyAkt(ts("2026-12-24T08:48"), teraz), kiedyAkt(ts("2026-12-23T23:59"), teraz), kiedyAkt(ts("2026-12-12T08:00"), teraz)], ["dziś 08:48", "wczoraj 23:59", "12 gru"]);
   // termin bez godziny (23:59) nie udaje dokładnej godziny
@@ -1672,6 +1680,28 @@ const tekstAkt = (K, wlasciwosci) => {
 };
 const raportAkt = (x) => ({ id: "h", profil: "jarvo-hacker", rodzaj: "hacker", nazwa: "HACKER", ts: 5, tekst: "Raport.", sedno: "Jeden konkurs.", pytania: [], ...x });
 const razy = (t, co) => t.split(co).length - 1;
+
+test("Aktualizacje PL i EN: pytanie na początku, potem przeszkoda zespołu i wynik, odpowiedź znika po odświeżeniu", () => {
+  const p = { pl: "Opublikować stronę?", en: "Publish the website?", powod: "cel" };
+  const k = (id, rodzaj, pl, en, pytania = []) => ({ id, rodzaj, tytul: { pl, en }, zmieniona: ts("2026-12-24T11:33"),
+    nowa: id === 1, profil: "jarvo", wpisy: [], pytania, zdania: [{ pl: "Wynik jest znany. Pomiar 8/27.", en: "Results are in. Measurement 8/27." }] });
+  const decyzja = k(1, "decyzja", "Publikacja", "Launch", [p]);
+  const d = listaAkt({ wierzch: [k(3, "gotowe", "Gotowy raport", "Finished report"), k(2, "zepsute", "Brak łączności", "Connection down"), decyzja] });
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [{ cel: "jarvo", nazwa: "Jarvo", watek_id: "w_1" }], agenci: {} }));
+  for (const j of ["pl", "en"]) {
+    T.wymus = j;
+    M.ListaAkt.dane = d;
+    const t = tekstAkt(M.Lista, {});
+    assert.ok(t.includes(p[j]) && t.indexOf(p[j]) < t.indexOf(d.wierzch[1].tytul[j]) && t.indexOf(d.wierzch[1].tytul[j]) < t.indexOf(d.wierzch[0].tytul[j]), t);
+    assert.ok(t.includes("11:33") && t.includes(j === "pl" ? "Nieprzeczytane" : "Unread") && !t.includes("8/27"), t);
+    assert.ok(t.includes(j === "pl" ? "Odpowiedz" : "Reply") && !t.includes(j === "pl" ? "Napraw to" : "Fix it"), t);
+    M.ListaAkt.dane = listaAkt({ w_toku: [{ ...decyzja, stan: "zalatwiona", pytania: [{ ...p, odp: "tak" }], prace: [{ stan: "czeka" }] }] });
+    const po = tekstAkt(M.Lista, {});
+    assert.ok(!po.includes(p[j]) && po.includes("Jarvo"), po);
+  }
+  M.ListaAkt.dane = null; T.wymus = null;
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [] }));
+});
 
 test("Brief dnia: sprawa, której agent nie skończył, stoi z terminem jako nieskończona, a wynik jest raz", () => {
   T.wymus = "pl";

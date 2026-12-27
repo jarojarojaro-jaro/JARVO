@@ -82,7 +82,7 @@ JAK PISZESZ
 - Słowa agentów tłumacz na zwykłe: skarbiec to „notatki Jarva”, sejf to „bezpieczne miejsce na hasła”, lejek to „lista klientów”, submisja to „zgłoszenie”, captcha to „test, że nie jesteś robotem”, repo to „kod”, cron i rutyna to „codzienne zadanie”, build to „gotowa wersja”, lead to „możliwy klient”, offline to „nie odpowiada”. Szczegół techniczny, bez którego decyzja jest jasna, pomiń.
 - Agentów nazywaj dokładnie tak, jak stoi w linii AGENCI, a właściciela „Ty”: jego imię we wpisie to on, nie agent o podobnym imieniu.
 - tytul: najwyżej 60 znaków, mówi, o co chodzi, a nie który agent pisze i ile jest pytań.
-- zdania: dokładnie dwa, każde do 140 znaków. Pierwsze: co się stało. Nie licz przy tym konkursów, terminów ani blokad: „22 pilne terminy” nic mu nie mówi. Drugie: dlaczego go to obchodzi, czyli co ma z tego albo co straci (kwota, nagroda, praca). Nazwę, której może nie znać, tłumaczysz od razu: „OOBE, konkurs z nagrodą 1 000 USD”.
+- zdania: dokładnie dwa, każde do 140 znaków. Pierwsze: wynik, nie liczba pomiarów. Drugie: co to zmienia dla właściciela i, gdy wynika to ze źródła, kto robi następny krok i jaki. Gdy problem usuwa zespół, nie pytasz właściciela o naprawę. Nazwę, której może nie znać, tłumaczysz od razu: „OOBE, konkurs z nagrodą 1 000 USD”.
 - O jego dane pytasz tylko o to, czego nie podał w J: „mam 23 lata, bez studiów” zamyka pytanie o wiek i wykształcenie. Nie pytasz o oczywiste, na przykład czy zna polski. Gdy agent proponuje odpowiedź, zapytaj, czy ją potwierdza: „Czy steveJOBS ma wpisywać narodowość polską i brak potrzeby wizy?”.
 - pytania (tylko przy decyzji): każde do 110 znaków, zrozumiałe samo, takie, na które odpowiada się „tak” albo „nie”, nigdy „to czy tamto”. Gdy zrobi to agent, pytanie zaczyna się od „Czy mam”, a gdy właściciel, od „Czy zrobisz”, „Czy podłączysz” i podobnie. Kwota w pytaniu o pieniądze jest obowiązkowa. Gdy potrzebna jest od niego informacja, zapytaj o nią wprost i ustaw „dane”: true: wtedy zamiast „tak” dostaje pole do pisania. „radzi”: „tak” albo „nie”, tylko gdy wpis coś radzi.
 - po_tak: co się stanie zaraz po jego „tak” (albo po podaniu informacji) i kto to zrobi, do 90 znaków: „Hacker wpłaci 20 USDC i odda zgłoszenie”.
@@ -1726,6 +1726,17 @@ fn dzien_przy_sprawie(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> bool {
     })
 }
 
+/// Numer zadania z tablicy jest stały, ostatnia część identyfikatora wpisu to czas ukończenia.
+/// Raport zbiorczy nie jest tożsamy z żadnym pojedynczym zadaniem.
+fn zadanie(k: &Karta) -> Option<&str> {
+    let mut ids = k
+        .zrodla
+        .iter()
+        .filter_map(|z| z.strip_prefix("karta/")?.split_once('/').map(|x| x.0));
+    let id = ids.next()?;
+    ids.all(|i| i == id).then_some(id)
+}
+
 fn ta_sama(a: &Karta, b: &Karta) -> bool {
     let slowa = |k: &Karta| -> Vec<HashSet<String>> {
         k.pytania
@@ -1935,19 +1946,7 @@ pub fn przyjmij(
             wynik.odrzucone.push(format!("po terminie: {}", karta.tytul.pl));
             continue;
         }
-        // powtórzone pytanie pod nowym numerem trafia do sprawy, którą właściciel już zna, a nowe pytania agenta do
-        // jego otwartej karty
-        let cel = sprawa
-            .or_else(|| sprawy.iter().find(|s| ta_sama(&s.karta, &karta)))
-            .or_else(|| {
-                sprawy
-                    .iter()
-                    .find(|s| s.stan == Stan::Otwarta && jedna_na_agenta(&s.karta, &karta))
-            });
-        if let Some(s) = cel {
-            polacz(&mut karta, &s.karta, sprawa.is_none(), teraz);
-        }
-        dolacz(&mut wynik.karty, cel.map(|s| s.id), karta, &[], teraz);
+        wynik.dodaj_karte(karta, sprawa, sprawy, teraz);
     }
     for karta in obce {
         let id = sprawy
@@ -2631,15 +2630,39 @@ pub fn poprawka(pytanie: &str, odpowiedz: &str, uwagi: &[String]) -> String {
     t
 }
 
+impl Wynik {
+    /// Te same reguły także bez modelu. Jawny numer zadania ma pierwszeństwo przed podobieństwem tytułów.
+    pub fn dodaj_karte(&mut self, mut karta: Karta, sprawa: Option<&Sprawa>, sprawy: &[Sprawa], teraz: f64) {
+        let id = zadanie(&karta);
+        let zgodna = |s: &Sprawa| id.zip(zadanie(&s.karta)).is_none_or(|(a, b)| a == b);
+        let cel = id
+            .and_then(|i| sprawy.iter().find(|s| zadanie(&s.karta) == Some(i)))
+            .or_else(|| sprawa.filter(|s| zgodna(s)))
+            .or_else(|| sprawy.iter().find(|s| zgodna(s) && ta_sama(&s.karta, &karta)))
+            .or_else(|| {
+                sprawy
+                    .iter()
+                    .find(|s| s.stan == Stan::Otwarta && jedna_na_agenta(&s.karta, &karta))
+            });
+        if let Some(s) = cel {
+            let dokladaj = sprawa.is_none() && id.is_none() && karta.rodzaj == "decyzja";
+            polacz(&mut karta, &s.karta, dokladaj, teraz);
+        }
+        dolacz(&mut self.karty, cel.map(|s| s.id), karta, &[], teraz);
+    }
+}
+
 /// Karta do wyniku: łączy się z tą samą sprawą albo z drugą kartą pytań tego samego agenta. `sprawy`: gdy karta ma
 /// jeszcze przejąć otwarte pytania swojej sprawy.
 fn dolacz(karty: &mut Vec<(Option<i64>, Karta)>, id: Option<i64>, mut karta: Karta, sprawy: &[Sprawa], teraz: f64) {
-    match karty
-        .iter_mut()
-        .find(|(n, k)| (id.is_some() && *n == id) || (id.is_none() && jedna_na_agenta(k, &karta)))
-    {
+    let pasuje = |(n, k): &&mut (Option<i64>, Karta)| {
+        (id.is_some() && *n == id)
+            || (id.is_none() && (zadanie(k).is_some_and(|i| Some(i) == zadanie(&karta)) || jedna_na_agenta(k, &karta)))
+    };
+    match karty.iter_mut().find(pasuje) {
         Some((_, k)) => {
-            polacz(&mut karta, k, true, teraz);
+            let dokladaj = karta.rodzaj == "decyzja" && zadanie(&karta).is_none();
+            polacz(&mut karta, k, dokladaj, teraz);
             *k = karta;
         }
         None => {
@@ -2796,7 +2819,12 @@ pub fn awaria_minela(k: &Karta, zrodla: &[&Wpis], nowe: &[Wpis]) -> bool {
 
 /// Agent poza Jarvem ma jedną kartę z pytaniami: pięć osobnych kart od Hackera spycha resztę z wierzchu.
 fn jedna_na_agenta(a: &Karta, b: &Karta) -> bool {
-    a.rodzaj == "decyzja" && b.rodzaj == "decyzja" && a.profil == b.profil && a.profil != "jarvo"
+    a.rodzaj == "decyzja"
+        && b.rodzaj == "decyzja"
+        && a.profil == b.profil
+        && a.profil != "jarvo"
+        && zadanie(a).is_none()
+        && zadanie(b).is_none()
 }
 
 /// Nowa wersja karty: źródła i odpowiedzi właściciela zostają. `dokladaj`: otwarte pytania starej karty też, bo model
@@ -2936,37 +2964,36 @@ pub fn miejsce(s: &Sprawa, teraz: f64) -> Miejsce {
     }
 }
 
-/// Kolejność na wierzchu: dobre wiadomości, decyzje z terminem w dobie, inne decyzje, awarie, wiadomości; dalej najnowsze.
-pub fn kolejnosc(sprawy: &mut [&Sprawa], teraz: f64) {
-    let waga = |s: &Sprawa| match s.karta.rodzaj.as_str() {
-        "gotowe" => 0,
-        "decyzja" if s.karta.termin(teraz).is_some_and(|t| t - teraz <= DZIEN_S) => 1,
-        "decyzja" => 2,
-        "zepsute" => 3,
+/// Pytania bez odpowiedzi, potem zmiany i wyniki. Rozstrzygnięte karty zostają w archiwalnym briefie na końcu.
+fn waga(s: &Sprawa, teraz: f64) -> u8 {
+    match s.karta.rodzaj.as_str() {
+        "decyzja" if s.karta.otwarte(teraz).next().is_some() => 0,
+        "zepsute" => 1,
+        "wiedz" => 2,
+        "gotowe" => 3,
         _ => 4,
-    };
-    sprawy.sort_by(|a, b| {
-        waga(a)
-            .cmp(&waga(b))
-            .then_with(|| {
-                let t = |s: &Sprawa| s.karta.termin(teraz).unwrap_or(f64::MAX);
-                t(a).total_cmp(&t(b))
-            })
-            .then_with(|| b.zmieniona.total_cmp(&a.zmieniona))
-    });
+    }
 }
 
-/// Co ponad `NA_WIERZCHU` schodzi do starszych: najdawniej ruszone karty bez terminu w dobie, a nie najnowsze wiadomości.
+fn porownaj(a: &Sprawa, b: &Sprawa, teraz: f64) -> std::cmp::Ordering {
+    let termin = |s: &Sprawa| s.karta.termin(teraz).unwrap_or(f64::MAX);
+    waga(a, teraz)
+        .cmp(&waga(b, teraz))
+        .then_with(|| termin(a).total_cmp(&termin(b)))
+        .then_with(|| b.zmieniona.total_cmp(&a.zmieniona))
+}
+
+pub fn kolejnosc(sprawy: &mut [&Sprawa], teraz: f64) {
+    sprawy.sort_by(|a, b| porownaj(a, b, teraz));
+}
+
+/// Co ponad `NA_WIERZCHU` schodzi do starszych: najmniej pilne, a przy tej samej wadze najstarsze.
 /// `sprawy` zostają w swojej kolejności.
 pub fn nadmiar<'a>(sprawy: &mut Vec<&'a Sprawa>, teraz: f64) -> Vec<&'a Sprawa> {
     let mut zdjete = Vec::new();
     while sprawy.len() > NA_WIERZCHU {
-        let pilna = |s: &Sprawa| s.karta.termin(teraz).is_some_and(|t| t - teraz <= DZIEN_S);
         let i = (0..sprawy.len())
-            .min_by(|&a, &b| {
-                let (a, b) = (sprawy[a], sprawy[b]);
-                pilna(a).cmp(&pilna(b)).then(a.zmieniona.total_cmp(&b.zmieniona))
-            })
+            .max_by(|&a, &b| porownaj(sprawy[a], sprawy[b], teraz))
             .expect("lista dłuższa niż NA_WIERZCHU");
         zdjete.push(sprawy.remove(i));
     }
@@ -3427,6 +3454,32 @@ mod testy {
         let czysta = r#"{"karty":[]}"#;
         let wynik = przyjmij(czysta, TERAZ, &w, &pelne(&w), &[], &[], None).unwrap();
         assert!(uwagi(czysta, TERAZ, &wynik, &[], &w).is_empty());
+    }
+
+    #[test]
+    fn aktualizacje_decyzja_przed_zmianami_i_wynikami_takze_przy_limicie() {
+        let sprawy: Vec<_> = [
+            "decyzja", "gotowe", "wiedz", "zepsute", "gotowe", "gotowe", "gotowe", "gotowe",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, rodzaj)| Sprawa {
+            zmieniona: TERAZ - 60.0 + i as f64,
+            ..sprawa(
+                i as i64,
+                Stan::Otwarta,
+                Karta {
+                    rodzaj: rodzaj.to_string(),
+                    pytania: if i == 0 { vec![Pytanie::default()] } else { vec![] },
+                    ..Karta::default()
+                },
+            )
+        })
+        .collect();
+        let mut lista: Vec<_> = sprawy.iter().collect();
+        kolejnosc(&mut lista, TERAZ);
+        nadmiar(&mut lista, TERAZ);
+        assert_eq!(lista.iter().map(|s| s.id).collect::<Vec<_>>(), [0, 3, 2, 7, 6, 5, 4]);
     }
 
     #[test]
