@@ -6161,12 +6161,20 @@ mod testy {
         let req = Request::builder()
             .method("POST")
             .header("content-type", "application/json")
-            .body(Body::from(json!({"tekst": "/compact", "watek": p.watek, "klucz": "komp"}).to_string()))
+            .body(Body::from(
+                json!({"tekst": "/compact", "watek": p.watek, "klucz": "komp"}).to_string(),
+            ))
             .unwrap();
         let odp = tresc(tokio::spawn(komenda_route(State(p.stan.clone()), req))).await;
         let start: Value = serde_json::from_str(&odp).unwrap();
         assert_eq!(start["wpis"]["dane"]["trwa"], true);
-        let mut strumien = p.stan.rej.hub().polacz("proba", [&p.watek], None).strumien().into_data_stream();
+        let mut strumien = p
+            .stan
+            .rej
+            .hub()
+            .polacz("proba", [&p.watek], None)
+            .strumien()
+            .into_data_stream();
         let komp = json!({"type": "compaction", "id": "a", "parentId": null,
                           "timestamp": chrono::Utc::now().to_rfc3339(), "tokensBefore": 90000, "tokensAfter": 10000});
         std::fs::write(home.join("sesje/test_01a13b13-14db.jsonl"), format!("{komp}\n")).unwrap();

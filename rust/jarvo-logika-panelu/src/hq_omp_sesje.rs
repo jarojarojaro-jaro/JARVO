@@ -4974,7 +4974,8 @@ mod testy_drugie {
         }
         let kolejka = json!({"nazwa": "compact", "czas": "2026-12-27T19:15:05+01:00", "stan": "kolejka"});
         zapisz_json(&skrzynka.join("komendy/c1.json"), &kolejka);
-        let przerwana = json!({"nazwa": "compact", "czas": "2026-12-27T19:15:07Z", "stan": "pracuje", "skrzynka_pid": 0});
+        let przerwana =
+            json!({"nazwa": "compact", "czas": "2026-12-27T19:15:07Z", "stan": "pracuje", "skrzynka_pid": 0});
         zapisz_json(&skrzynka.join("komendy/c2.json"), &przerwana);
         assert!(komendy_czekajace(&w).unwrap().is_empty());
         assert_eq!(wynik_komendy(&w, "c1").unwrap()["kompresja"]["po"], 12000);
