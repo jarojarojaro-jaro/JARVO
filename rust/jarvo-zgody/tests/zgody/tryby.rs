@@ -607,3 +607,50 @@ fn zwykle_konstrukcje_bez_pytania() {
         }
     });
 }
+
+/// Neon, cały kod (zgody 11): dwie sesje zmieniają tryb naraz, a żadna nie dostaje błędu ani nie zostawia plików.
+#[test]
+fn rownoczesna_zmiana_trybu_w_wielu_sesjach() {
+    scenariusz("", |s| {
+        s.start(json!({}));
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|watki| {
+            for i in 0..8 {
+                let (home, start) = (s.home.clone(), &start);
+                watki.spawn(move || {
+                    let _k = ustaw_zwrotny(Box::new(move |nazwa, _| {
+                        Ok(if nazwa == "hermes_home" {
+                            json!(home)
+                        } else {
+                            Value::Null
+                        })
+                    }));
+                    start.wait();
+                    for j in 0..40 {
+                        let tryb = ["auto", "projekt", "pytaj"][(i + j) % 3];
+                        let w = dyspozytor("polecenie_tryb", &[json!(tryb)]).unwrap();
+                        assert!(w.as_str().unwrap().starts_with(&format!("Tryb zgód: {tryb}")), "{w}");
+                    }
+                });
+            }
+        });
+        let stan: PathBuf = serde_json::from_value(dyspozytor("sciezka_stanu", &[json!(s.home)]).unwrap()).unwrap();
+        let tresc = fs::read_to_string(&stan).unwrap();
+        let zapisany: Value = serde_json::from_str(&tresc).unwrap();
+        assert!(
+            ["auto", "projekt", "pytaj"].contains(&zapisany["tryb"].as_str().unwrap()),
+            "{tresc}"
+        );
+        assert_eq!(zapisany["przez"], "/tryb");
+        assert_eq!(
+            fs::read_dir(stan.parent().unwrap()).unwrap().count(),
+            1,
+            "bez plików tymczasowych"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&stan).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    });
+}
