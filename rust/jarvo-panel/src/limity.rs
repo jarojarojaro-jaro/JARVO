@@ -1859,16 +1859,29 @@ mod testy {
 
     #[tokio::test]
     async fn zmiana_konta_lub_klucza_nie_przywraca_starych_limitow() {
-        let l = bez_programow();
-        l.pobierz_z(false, false, |l| {
-            l.po_zapisie();
-            (vec![], vec![json!({"id":"stare"})])
-        });
-        assert_eq!(l.czekaj().await, json!({}));
-        l.pobierz_z(true, true, |_| (vec![], vec![json!({"id":"nowe"})]));
-        assert_eq!(l.czekaj().await["konta"], json!([{"id":"nowe"}]));
-        l.po_zapisie();
-        assert_eq!(l.czekaj().await, json!({}));
+        let konto = |kto: &str| json!({"id":"anthropic","konto":kto,"okna":[{"id":"5h","procent":27}]});
+        for nowe in [vec![konto("b")], vec![]] {
+            for w_trakcie in [false, true] {
+                let l = bez_programow();
+                l.pobierz_z(false, false, move |l| {
+                    if w_trakcie {
+                        l.po_zapisie();
+                    }
+                    (vec![], vec![konto("a")])
+                });
+                let stare = l.czekaj().await;
+                if !w_trakcie {
+                    assert_eq!(stare["paski"]["omp"], json!([konto("a")]));
+                    l.po_zapisie();
+                }
+                assert_eq!(l.czekaj().await, json!({}));
+                let po_zmianie = nowe.clone();
+                l.pobierz_z(true, true, move |_| (vec![], po_zmianie));
+                let wynik = l.czekaj().await;
+                assert_eq!(wynik["paski"]["omp"], json!(nowe));
+                assert_eq!(wynik["konta"], json!(nowe));
+            }
+        }
     }
 
     #[tokio::test]
