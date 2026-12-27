@@ -1,5 +1,6 @@
 # Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ na 5 platform i testy cargo: rust/README.md, docs/NATYWNIE.md.
-# Wydanie `rdzen-<skrót treści rust/>` idzie z Linuksem i Windowsem, pliki macOS dochodzą do gotowego wydania osobno.
+# Wydanie `rdzen-<skrót treści rust/>` idzie z Linuksem i Windowsem, pliki macOS dochodzą do gotowego wydania osobno
+# i powstają na Ubuntu; maszyna macOS tylko sprawdza je po wydaniu i puszcza testy.
 name: rdzen
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('rdzen {0} {1}', github.ref_name, inputs.systemy) || '' }}
 
@@ -150,6 +151,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Programy macOS powstają na Ubuntu (decyzja właściciela 27.12): maszyna macOS potrafi czekać w kolejce godzinę,
+  # a ta budowa rusza od razu. Akcja pobiera MacOSX.sdk z serwerów Apple i daje kompilator, linker i podpis ad hoc.
   buduj-macos:
     name: ${{ matrix.nazwa }}
     needs: plan
@@ -158,11 +161,106 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.macos) }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: *budowa_env
     defaults: *budowa_domyslne
-    steps: *budowa_kroki
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Rust z rust/rust-toolchain.toml i cel macOS
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.cel }}
+          rustc --version
+          echo "SKROT=$(python ../scripts/rdzen.py skrot | cut -c1-12)" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: budowa-${{ matrix.platforma }}-z-ubuntu-${{ env.SKROT }}
+          restore-keys: budowa-${{ matrix.platforma }}-z-ubuntu-
+
+      - uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/setup@0e217dab9b4aa8656b2f12c4d65c9d89686805cb  # v1.3.0
+        with:
+          accept-apple-sdk-license: "true"
+          deployment-target: "11.0"
+
+      - name: Budowa (${{ matrix.programy }})
+        run: |
+          python scripts/pamiec_cargo.py odtworz
+          mkdir dist
+          wynik="target/${{ matrix.cel }}/release"
+          cd rust
+          cargo build --release --locked $(printf -- '-p %s ' ${{ matrix.programy }}) --target "${{ matrix.cel }}"
+          for p in ${{ matrix.programy }}; do
+            if [ "$p" = jarvo-wtyczki ]; then
+              cp "$wynik/libjarvo_rdzen.dylib" "../dist/jarvo_rdzen-${{ matrix.platforma }}.so"
+            else
+              cp "$wynik/$p" "../dist/$p-${{ matrix.platforma }}"
+            fi
+          done
+          if [ "${{ matrix.proby }}" = 1 ]; then
+            cargo build --release --locked -p jarvo-komputer --features proby --target "${{ matrix.cel }}"
+            cp "$wynik/jarvo-komputer" "../dist/jarvo-komputer-proby-${{ matrix.platforma }}"
+          fi
+          cd ..
+          python scripts/pamiec_cargo.py zapisz
+
+      # macOS na procesorach Apple nie uruchamia programu bez podpisu; ad hoc wystarcza, tak jak przy budowie na Macu
+      - name: Podpis ad hoc
+        run: |
+          for f in dist/*; do rcodesign sign "$f"; done
+          ls -l dist
+          file dist/*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: rdzen-${{ matrix.platforma }}-${{ matrix.czesc }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Sprawdzenie na prawdziwym macOS dochodzi po wydaniu i go nie wstrzymuje.
+  macos-wstaje:
+    name: macOS, programy wstają
+    needs: [plan, buduj-macos]
+    if: needs.plan.outputs.macos != '[]'
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Programy z budowy na Ubuntu
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh run download "$GITHUB_RUN_ID" -p 'rdzen-macos-*' -D pobrane
+      - name: Programy i biblioteka wstają
+        run: |
+          mkdir dist && find pobrane -type f -exec cp {} dist/ \;
+          chmod +x dist/jarvo-macos-arm64 dist/jarvo-komputer-macos-arm64 dist/jarvo-panel-macos-arm64
+          codesign -dv dist/jarvo-macos-arm64
+          dist/jarvo-macos-arm64 version
+          dist/jarvo-komputer-macos-arm64 --version
+          cp dist/jarvo_rdzen-macos-arm64.so jarvo/jarvo_rdzen.abi3.so
+          python -X utf8 -c "from jarvo.wtyczki import mowa; assert mowa('normalizuj', tekst='2 zł') == 'dwa złote'"
 
   testy:
     name: ${{ matrix.nazwa }}
