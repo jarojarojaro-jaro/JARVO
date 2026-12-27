@@ -41,7 +41,7 @@ static SEKRET_PO_ZNAKU_RE: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("wzór sekretu po znaku")
 });
-pub(super) fn plik(user_md: &Path) -> PathBuf {
+fn plik(user_md: &Path) -> PathBuf {
     user_md.with_file_name(PLIK)
 }
 

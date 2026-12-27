@@ -218,7 +218,6 @@ pub(crate) struct Flota<'a> {
     narzedzia: PathBuf,
     hermes_python: String,
     pierwsza: bool,
-    angielski: bool,
     wznow: bool,
     czekaj_skarbiec: f64,
     plik_ustawien: Option<PathBuf>,
@@ -278,7 +277,6 @@ impl<'a> Flota<'a> {
             narzedzia,
             hermes_python,
             pierwsza: opcje.pierwsza,
-            angielski: false,
             wznow: opcje.wznow_rutyny,
             czekaj_skarbiec: opcje.czekaj_skarbiec,
             plik_ustawien: opcje.ustawienia_profili.as_ref().map(|s| PathBuf::from(s.as_str())),
@@ -507,7 +505,6 @@ impl<'a> Flota<'a> {
             agenci.push(tekst_pythona(agent));
         }
         self.agenci = agenci;
-        self.angielski = dane["jezyk"] == "en";
         self.klucze_dostawcow = match mapa.get("klucze_dostawcow") {
             Some(Value::Object(m)) => m.clone(),
             Some(Value::Null) | None => Map::new(),
@@ -597,17 +594,7 @@ impl<'a> Flota<'a> {
                 if !wzor.is_file() {
                     return Err(flota_err(format!("Brak szablonu {} w buildzie.", wzor.display())));
                 }
-                if self.angielski && cel.ends_with(jarvo_skarbiec::jezyk::PROFIL) {
-                    let szablon = przenosne::czytaj_tekst(&wzor, Kodowanie::Utf8, 10)?;
-                    let wpis = format!("- Język: {}", jarvo_skarbiec::jezyk::ANGIELSKI);
-                    let profil = szablon.replacen("- Język: polski", &wpis, 1);
-                    if !jarvo_skarbiec::jezyk::po_angielsku(&profil) {
-                        return Err(flota_err("Brak pola Język w szablonie użytkownika."));
-                    }
-                    przenosne::zapisz_atomowo(&cel, profil.as_bytes(), None, 20)?;
-                } else {
-                    drzewo::kopiuj_plik(&wzor, &cel)?;
-                }
+                drzewo::kopiuj_plik(&wzor, &cel)?;
                 let nazwa = cel
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -1603,38 +1590,6 @@ mod testy {
     use crate::opcje;
     use serde_json::json;
     use std::time::Duration;
-
-    #[test]
-    fn jezyk_pierwszej_budowy_trafia_do_profilu_tylko_raz() {
-        let k = tempfile::tempdir().unwrap();
-        let dane = k.path().to_string_lossy().into_owned();
-        let argv = ["--dane", &dane, "--build", &dane, "--bez-sekretow"].map(str::to_owned);
-        let opcje::Parsowanie::Opcje(opcje) = opcje::parsuj(k.path(), &[], &argv) else {
-            panic!("opcje");
-        };
-        let mut log = |_: &str| Ok(());
-        let mut flota = Flota::nowy(k.path(), opcje, Vec::new(), Log::nowy(&mut log)).unwrap();
-        fs::write(k.path().join("BUILD.json"), r#"{"agents":[],"jezyk":"en"}"#).unwrap();
-        let wzory = k.path().join("profiles/jarvo/skills/fleet");
-        for (plik, tekst) in [
-            ("mission-ledger/references/INDEX.template.md", "# Index"),
-            (
-                "onboarding-interview/references/USER.template.md",
-                include_str!("../../../profiles/jarvo/skills/fleet/onboarding-interview/references/USER.template.md"),
-            ),
-        ] {
-            let p = wzory.join(plik);
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, tekst).unwrap();
-        }
-        flota.sprawdz().unwrap();
-        flota.katalogi().unwrap();
-        let user = k.path().join("jarvo/knowledge/user/USER.md");
-        assert!(jarvo_skarbiec::jezyk::po_angielsku(&fs::read_to_string(&user).unwrap()));
-        fs::write(&user, "- Język: polski\n").unwrap();
-        flota.katalogi().unwrap();
-        assert_eq!(fs::read_to_string(user).unwrap(), "- Język: polski\n");
-    }
 
     /// Polecenie Hermesa zostawia proces w tle z odziedziczonym wyjściem.
     #[test]

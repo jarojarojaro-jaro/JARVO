@@ -431,16 +431,11 @@ pub(crate) fn zapisz_stan(u: &Uklad, pola: &[(&str, Value)], teraz: f64) -> Resu
     Ok(Value::Object(mapa))
 }
 
-/// Zleca jedną przebudowę po zakończeniu bieżącej pracy agentów.
-pub fn zlec_przebudowe(jarvo_dir: &Path) -> Result<(), Blad> {
-    let tresc = format!("{}\n", tekst_pythona(&Value::from(teraz())));
-    let prosba = jarvo_dir.join(PROSBA[0]).join(PROSBA[1]);
-    przenosne::zapisz_atomowo(&prosba, tresc.as_bytes(), None, 20)
-}
-
 /// Prośba o wdrożenie dla pomocnika aktualizacji; stan „czeka”.
 pub fn zlec_wdrozenie(u: &Uklad) -> Result<Value, Blad> {
-    zlec_przebudowe(&u.jarvo_dane())?;
+    let t1 = teraz();
+    let tresc = format!("{}\n", tekst_pythona(&Value::from(t1)));
+    przenosne::zapisz_atomowo(&sciezka_w(u, &PROSBA), tresc.as_bytes(), None, 20)?;
     let agenci = lista(u)?;
     let nazwy: Vec<Value> = agenci
         .iter()

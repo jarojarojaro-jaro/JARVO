@@ -128,7 +128,6 @@ agents:
     handle: sherlock
     en:
       title: "Research detective"
-      oddaj_gdy: "a decision hinges on facts and needs sources, verification or research into markets, competitors or SEO"
       rola: "research and facts"
       hq_label: "Investigation office"
       description: >-
@@ -155,7 +154,6 @@ agents:
     handle: web
     en:
       title: "Web Senior Dev"
-      oddaj_gdy: "a site is going live: building, audits, SEO, performance, accessibility, security, deployment"
       rola: "websites"
       hq_label: "Web studio"
       description: >-
@@ -181,7 +179,6 @@ agents:
     handle: studio
     en:
       title: "Marketing & creative"
-      oddaj_gdy: "a brand needs artwork or a larger package: social graphics, a campaign, a posting calendar or website copy"
       rola: "graphics and posts"
       hq_label: "Creative atelier"
       description: >-
@@ -212,7 +209,6 @@ agents:
     handle: wideo
     en:
       title: "Videographer"
-      oddaj_gdy: "video work: editing, narration, subtitles, clips from a longer recording, platform videos, website demos"
       rola: "short videos"
       hq_label: "Film studio"
       description: >-
@@ -241,7 +237,6 @@ agents:
     handle: ads
     en:
       title: "Ads specialist"
-      oddaj_gdy: "paid Meta or Google ads: a campaign plan with a budget, publishing package, creative test or report from an export"
       rola: "Meta and Google ads"
       hq_label: "Operations room"
       description: >-
@@ -269,7 +264,6 @@ agents:
     handle: lowca
     en:
       title: "Lead hunter"
-      oddaj_gdy: "B2B prospecting: ideal customer profile, companies showing buying intent (KRS, CEIDG, tenders, hiring), lead lists"
       rola: "new clients from Polish registries"
       hq_label: "Sales radar"
       description: >-
@@ -300,7 +294,6 @@ agents:
     handle: mobile
     en:
       title: "App maker"
-      oddaj_gdy: "mobile apps: assessing business needs (native, PWA, Wallet), prototyping, development, phone previews, App Store and Google Play audits"
       rola: "phone apps"
       hq_label: "App lab"
       description: >-
