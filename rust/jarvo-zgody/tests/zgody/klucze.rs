@@ -518,3 +518,34 @@ fn jawne_dane_konta_na_wyjsciu_terminala() {
         }
     });
 }
+
+/// Neon, cały kod (zgody 2 i 3): kod z wejścia za `-s` i katalog z opcji owijki.
+#[test]
+fn odczyt_za_powloka_z_parametrami_i_owijka_ze_zmiana_katalogu() {
+    scenariusz("", |s| {
+        drzewo(s);
+        let dom = s.dom.display();
+        let proj = s.proj.display();
+        for cmd in [
+            "bash -s foo <<'EOF'\ncat ~/.ssh/id_ed25519\nEOF",
+            "sh -s x <<<'cat .env'",
+            &format!("env -C{dom} cat .secrets/x"),
+            &format!("env -iC {dom} cat .secrets/x"),
+            &format!("env --chdir={dom} cat .secrets/x"),
+            &format!("sudo -D {dom} cat .secrets/x"),
+            &format!("uv run --directory {dom} cat .secrets/x"),
+        ] {
+            zabron("terminal", json!({"command":cmd}));
+        }
+        for cmd in [
+            "bash -s foo <<'EOF'\ncat README.md\nEOF",
+            "bash src/skrypt.sh foo <<'EOF'\ncat .env\nEOF",
+            &format!("env -C{proj} cat src/app.py"),
+            &format!("sudo -D {proj} cat README.md"),
+            &format!("uv run --directory {proj} cat README.md"),
+            &format!("cd {dom} && env -C {proj} cat src/app.py"),
+        ] {
+            pozwol("terminal", json!({"command":cmd}));
+        }
+    });
+}

@@ -633,6 +633,25 @@ fn blokuje_a_zwykle_przechodzi(grozne: &[&str], zwykle: &[&str]) {
     }
 }
 
+/// Neon, cały kod (zgody 2): po `-s` słowo to parametr skryptu, a kod dalej idzie z wejścia.
+#[test]
+fn kod_powloki_z_wejscia_z_parametrami() {
+    blokuje_a_zwykle_przechodzi(
+        &[
+            "bash -s foo <<'EOF'\nrm -rf ~\nEOF",
+            "sh -s foo bar <<<'rm -rf ~/dev'",
+            "bash -es -- foo <<'EOF'\nrm -rf ~/dev\nEOF",
+            "bash -o pipefail -s \"$NIEZNANE\" <<'EOF'\nrm -rf ~/dev\nEOF",
+        ],
+        &[
+            "bash -s foo <<'EOF'\nrm -rf {proj_p}/build\nEOF",
+            "bash -s foo <<'EOF'\necho $1\nEOF",
+            // skrypt z pliku: to, co na wejściu, jest tylko danymi
+            "bash {proj_p}/skrypt.sh foo <<'EOF'\nrm -rf ~\nEOF",
+        ],
+    );
+}
+
 /// Neon, cały kod (zgody 3): owijka zmienia katalog, od którego program liczy ścieżki.
 #[test]
 fn katalog_z_opcji_owijki() {

@@ -47,12 +47,49 @@ const WYNIKI_BUDOWANIA: &[&str] = &[
 const SKAN_CZAS: Duration = Duration::from_secs(3);
 pub(crate) const MAX_ZAGNIEZDZEN: usize = 4;
 /// Ile następnych słów zabiera opcja powłoki (`-o pipefail`, `-euo pipefail`, `--rcfile plik`).
-pub(crate) fn wartosci_opcji_powloki(opcja: &str) -> usize {
+fn wartosci_opcji_powloki(opcja: &str) -> usize {
     match opcja {
         "--rcfile" | "--init-file" => 1,
         o if o.starts_with("--") => 0,
         o => o.chars().filter(|z| matches!(z, 'o' | 'O')).count(),
     }
+}
+
+/// Skąd powłoka bierze kod do wykonania.
+pub(crate) enum KodPowloki<'a> {
+    /// `bash -c kod`
+    Argument(&'a Arg),
+    /// `bash <<EOF`, a także `bash -s argument <<EOF`
+    Wejscie,
+    /// `bash plik.sh`: strażnik go nie czyta.
+    Skrypt,
+}
+
+pub(crate) fn kod_powloki(argi: &[Arg]) -> KodPowloki<'_> {
+    let mut z_wejscia = false;
+    let mut i = 0usize;
+    while let Some(a) = argi.get(i) {
+        let t = a.plaski().unwrap_or_default();
+        if !t.starts_with(['-', '+']) {
+            // po `-s` zwykłe słowo to parametr skryptu, a nie jego plik
+            return if z_wejscia {
+                KodPowloki::Wejscie
+            } else {
+                KodPowloki::Skrypt
+            };
+        }
+        let wartosci = wartosci_opcji_powloki(&t);
+        if t.starts_with('-') && !t.starts_with("--") {
+            if t.contains('c') {
+                return argi
+                    .get(i + 1 + wartosci)
+                    .map_or(KodPowloki::Skrypt, KodPowloki::Argument);
+            }
+            z_wejscia = z_wejscia || t.contains('s');
+        }
+        i += 1 + wartosci;
+    }
+    KodPowloki::Wejscie
 }
 
 pub(crate) const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
@@ -1836,30 +1873,17 @@ pub(crate) fn kasowania_polecenia(
             }
         }
     } else if POWLOKI.contains(&prog.as_str()) {
-        let mut i = 0usize;
-        while i < argi.len() {
-            let t = match argi[i].plaski() {
-                Some(t) => t,
-                None => return,
-            };
-            if t.starts_with('-') && !t.starts_with("--") && t[1..].contains('c') {
-                if let Some(kod) = argi.get(i + 1 + wartosci_opcji_powloki(&t)) {
-                    match kod.plaski() {
-                        None => kasowanie_nierozebrane(&kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik),
-                        Some(kp) => {
-                            zagniezdzone_polecenie(&kp, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
-                        }
-                    }
+        match kod_powloki(&argi) {
+            KodPowloki::Argument(kod) => match kod.plaski() {
+                None => kasowanie_nierozebrane(&kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik),
+                Some(kp) => zagniezdzone_polecenie(&kp, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc),
+            },
+            KodPowloki::Wejscie => {
+                for tresc in kod_z_wejscia(p) {
+                    zagniezdzone_polecenie(&tresc, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
                 }
-                return;
             }
-            if !(t.starts_with('-') || t.starts_with('+')) {
-                return;
-            }
-            i += 1 + wartosci_opcji_powloki(&t);
-        }
-        for tresc in kod_z_wejscia(p) {
-            zagniezdzone_polecenie(&tresc, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
+            KodPowloki::Skrypt => {}
         }
     } else if prog == "eval" {
         if teksty.iter().any(|t| t.is_none()) {
