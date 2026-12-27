@@ -489,10 +489,20 @@ mod testy {
         }
     }
 
+    /// Zapis w osobnym procesie: równoległy test, który rozwidla ten proces, nie trzyma pliku otwartego (ETXTBSY).
+    #[cfg(unix)]
+    fn zapisz_skrypt(sciezka: &Path, kod: &str) {
+        let zapis = Command::new("sh")
+            .args(["-c", "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"", "-", kod])
+            .arg(sciezka)
+            .status()
+            .unwrap();
+        assert!(zapis.success());
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn zdalny_ekran_macos_i_polecenie_w_trakcie() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let log = t.path().join("log");
         for (nazwa, kod) in [
@@ -503,9 +513,7 @@ mod testy {
             ("scp", "#!/bin/sh\neval p=\\${$#}\necho film > \"$p\"\n"),
             ("ffmpeg", "#!/bin/sh\neval p=\\${$#}\necho mp4 > \"$p\"\n"),
         ] {
-            let plik = t.path().join(nazwa);
-            fs::write(&plik, kod.replace("LOG", log.to_str().unwrap())).unwrap();
-            fs::set_permissions(&plik, fs::Permissions::from_mode(0o755)).unwrap();
+            zapisz_skrypt(&t.path().join(nazwa), &kod.replace("LOG", log.to_str().unwrap()));
         }
         let sciezki = format!("{}:/usr/bin:/bin", t.path().display());
         let cel = t.path().join("mac.mp4");
@@ -534,5 +542,232 @@ mod testy {
         assert_eq!(wiersze.len(), 3, "{log}");
         assert!(wiersze[1].starts_with("screencapture -x -V 3 /tmp/jarvo-ekran-") && wiersze[1].ends_with(".mov"));
         assert!(wiersze[2].starts_with("rm -f /tmp/jarvo-ekran-"));
+    }
+
+    /// Cały program `<program>/bin-floty/jarvo-ekran` w osobnym procesie; ssh, scp i programy nagrywające to atrapy.
+    #[cfg(unix)]
+    mod program {
+        use std::os::unix::process::CommandExt;
+
+        use super::*;
+
+        /// Argumenty programu (JSON) dla `TEN_TEST` puszczonego w osobnym procesie.
+        const ARGV: &str = "JARVO_PROBA_EKRANU";
+        const TEN_TEST: &str = "ekran::testy::program::bledy_rozszerzen_i_czasu";
+        /// Wiersz między nagłówkiem programu testów a wyjściem `jarvo-ekran`.
+        const POCZATEK: &str = "--- wyjście jarvo-ekran ---";
+
+        /// Zdalny komputer z systemem z pliku `system` i plikami w `zdalny`; nagranie na macOS trwa, aż `--w-trakcie`
+        /// zapisze `akcja.ok`.
+        const SSH: &str = r#"#!/bin/sh
+dir="$(dirname "$0")/.."
+printf "SSH: %s\n" "$*" >> "$dir/log"
+for cmd in "$@"; do :; done
+plik="$dir/zdalny/${cmd##*/}"
+case "$cmd" in
+  "uname -s") cat "$dir/system" ;;
+  screencapture*)
+    i=0
+    while [ ! -s "$dir/akcja.ok" ]; do
+      i=$((i + 1))
+      if [ $i -gt 200 ]; then echo "brak akcji w trakcie nagrania" >&2; exit 1; fi
+      sleep 0.05
+    done
+    printf "MACMOV" > "$plik"
+    ;;
+  *ffmpeg*) printf "LINMP4" > "$plik" ;;
+  rm\ -f*) rm -f "$plik" ;;
+  *) exit 1 ;;
+esac
+"#;
+        const SCP: &str = r#"#!/bin/sh
+dir="$(dirname "$0")/.."
+printf "SCP: %s\n" "$*" >> "$dir/log"
+src=""
+dst=""
+for a in "$@"; do src="$dst"; dst="$a"; done
+cp "$dir/zdalny/${src##*/}" "$dst"
+"#;
+        /// Lokalne `ffmpeg` i `screencapture`.
+        const NAGRYWANIE: &str = r#"#!/bin/sh
+printf "DISPLAY=%s | %s\n" "$DISPLAY" "$*" >> "$(dirname "$0")/../log"
+for cel in "$@"; do :; done
+printf "FAKEVIDEO" > "$cel"
+"#;
+
+        struct Wynik {
+            kod: Option<i32>,
+            stdout: String,
+            stderr: String,
+        }
+
+        struct Komputer(tempfile::TempDir);
+
+        impl Komputer {
+            fn nowy() -> Self {
+                let komputer = Self(tempfile::tempdir().unwrap());
+                for katalog in ["bin", "program", "zdalny"] {
+                    fs::create_dir(komputer.sciezka(katalog)).unwrap();
+                }
+                fs::write(komputer.sciezka("program/current.json"), "{}").unwrap();
+                for (nazwa, kod) in [
+                    ("ssh", SSH),
+                    ("scp", SCP),
+                    ("ffmpeg", NAGRYWANIE),
+                    ("screencapture", NAGRYWANIE),
+                ] {
+                    zapisz_skrypt(&komputer.sciezka("bin").join(nazwa), kod);
+                }
+                komputer
+            }
+
+            /// Komputer, z którego `ssh` prowadzi do komputera z systemem `uname`.
+            fn ze_zdalnym(uname: &str) -> Self {
+                let komputer = Self::nowy();
+                fs::write(komputer.sciezka("system"), format!("{uname}\n")).unwrap();
+                komputer
+            }
+
+            fn sciezka(&self, wzgledna: &str) -> PathBuf {
+                self.0.path().join(wzgledna)
+            }
+
+            /// Wywołania atrap, po jednym w wierszu.
+            fn log(&self) -> String {
+                fs::read_to_string(self.sciezka("log")).unwrap()
+            }
+
+            fn zdalny_posprzatany(&self) -> bool {
+                fs::read_dir(self.sciezka("zdalny")).unwrap().next().is_none()
+            }
+
+            fn uruchom(&self, argv: &[&str], cel: &Path) -> Wynik {
+                let argv = [argv, &["-o", cel.to_str().unwrap()][..]].concat();
+                let wynik = Command::new(std::env::current_exe().unwrap())
+                    .arg0(self.sciezka("program/bin-floty/jarvo-ekran"))
+                    .args(["--exact", TEN_TEST, "--nocapture"])
+                    .current_dir(self.0.path())
+                    .env_clear()
+                    .env("PATH", format!("{}:/usr/bin:/bin", self.sciezka("bin").display()))
+                    .env(ARGV, serde_json::to_string(&argv).unwrap())
+                    .output()
+                    .unwrap();
+                let stdout = String::from_utf8(wynik.stdout).unwrap();
+                let stderr = String::from_utf8(wynik.stderr).unwrap();
+                let Some((_, stdout)) = stdout.split_once(&format!("{POCZATEK}\n")) else {
+                    panic!("program nie ruszył: {stdout}{stderr}");
+                };
+                Wynik {
+                    kod: wynik.status.code(),
+                    stdout: stdout.to_owned(),
+                    stderr,
+                }
+            }
+
+            /// Program się udaje, a na stdout jest tylko `MEDIA:<cel>`.
+            fn udane(&self, argv: &[&str], cel: &Path) {
+                let wynik = self.uruchom(argv, cel);
+                assert_eq!(wynik.kod, Some(0), "{argv:?}: {}", wynik.stderr);
+                assert_eq!(wynik.stdout, format!("MEDIA:{}\n", cel.display()), "{argv:?}");
+            }
+        }
+
+        #[test]
+        fn bledy_rozszerzen_i_czasu() {
+            if let Ok(argv) = std::env::var(ARGV) {
+                let argv: Vec<String> = serde_json::from_str(&argv).unwrap();
+                let argv: Vec<OsString> = argv.into_iter().map(OsString::from).collect();
+                let nazwa = crate::nazwa_z_argv0(&std::env::args_os().next().unwrap()).unwrap();
+                println!("\n{POCZATEK}");
+                std::process::exit(crate::uruchom(nazwa, &argv).unwrap());
+            }
+            let komputer = Komputer::nowy();
+            for (argv, plik, komunikat) in [
+                (&["--czas", "5"][..], "z.png", "podaj plik .mp4"),
+                (&[], "film.mp4", "podaj plik .png"),
+                (&["--czas", "999"], "x.mp4", "między 0 a 300 s"),
+            ] {
+                let wynik = komputer.uruchom(argv, &komputer.sciezka(plik));
+                assert_eq!(wynik.kod, Some(1), "{plik}: {}", wynik.stderr);
+                assert_eq!(wynik.stdout, "", "{plik}");
+                assert!(wynik.stderr.contains(komunikat), "{plik}: {}", wynik.stderr);
+            }
+            assert!(!komputer.sciezka("log").exists(), "nagrywanie mimo błędu");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn nagranie_i_zrzut_ekranu_linuksa() {
+            let komputer = Komputer::nowy();
+            // katalog wyniku zakłada program
+            let film = komputer.sciezka("wynik/nagranie.mp4");
+            komputer.udane(&["--display", ":99", "--czas", "5"], &film);
+            assert_eq!(fs::read(&film).unwrap(), b"FAKEVIDEO");
+            komputer.udane(&["--display", ":99"], &komputer.sciezka("zrzut.png"));
+            let log = komputer.log();
+            assert_eq!(log.lines().count(), 2, "{log}");
+            let oczekiwane = [
+                &["DISPLAY=:99 |", "-f x11grab", "-i :99 ", "-t 5 "][..],
+                &["DISPLAY=:99 |", "-f x11grab", "-i :99 ", "-frames:v 1 "],
+            ];
+            for (wiersz, fragmenty) in log.lines().zip(oczekiwane) {
+                for fragment in fragmenty {
+                    assert!(wiersz.contains(fragment), "{fragment}: {wiersz}");
+                }
+            }
+        }
+
+        /// Nagranie .mov z macOS przychodzi bez zamiany, a zdalny plik tymczasowy znika.
+        #[test]
+        fn zdalny_macos_nagrywa_mov_w_trakcie_polecenia() {
+            let komputer = Komputer::ze_zdalnym("Darwin");
+            let cel = komputer.sciezka("mac.mov");
+            let akcja = komputer.sciezka("akcja.ok");
+            let polecenie = format!("printf \"DONE\" > \"{}\"", akcja.display());
+            let argv = [
+                "--ssh",
+                "jaro@100.82.234.54",
+                "--czas",
+                "10",
+                "--opoznienie",
+                "0.05",
+                "--w-trakcie",
+                &polecenie,
+            ];
+            komputer.udane(&argv, &cel);
+            assert_eq!(fs::read(&cel).unwrap(), b"MACMOV");
+            assert_eq!(fs::read_to_string(&akcja).unwrap(), "DONE");
+            let log = komputer.log();
+            let wiersze: Vec<&str> = log.lines().collect();
+            assert_eq!(wiersze.len(), 4, "{log}");
+            for (wiersz, poczatek, fragment) in [
+                (wiersze[0], "SSH: ", "jaro@100.82.234.54 uname -s"),
+                (
+                    wiersze[1],
+                    "SSH: ",
+                    "jaro@100.82.234.54 screencapture -x -V 10 /tmp/jarvo-ekran-",
+                ),
+                (wiersze[2], "SCP: ", "jaro@100.82.234.54:/tmp/jarvo-ekran-"),
+                (wiersze[3], "SSH: ", "jaro@100.82.234.54 rm -f /tmp/jarvo-ekran-"),
+            ] {
+                assert!(wiersz.starts_with(poczatek), "{poczatek}: {wiersz}");
+                assert!(wiersz.contains(fragment), "{fragment}: {wiersz}");
+            }
+            assert!(komputer.zdalny_posprzatany());
+        }
+
+        #[test]
+        fn zdalny_linux_nagrywa_ffmpegiem() {
+            let komputer = Komputer::ze_zdalnym("Linux");
+            let cel = komputer.sciezka("serwer.mp4");
+            let argv = ["--ssh", "jaro@serwer", "--czas", "3", "--display", ":0"];
+            komputer.udane(&argv, &cel);
+            assert_eq!(fs::read(&cel).unwrap(), b"LINMP4");
+            let log = komputer.log();
+            for fragment in ["jaro@serwer DISPLAY=':0'; ", "-f x11grab ", " -t 3 "] {
+                assert!(log.contains(fragment), "{fragment}: {log}");
+            }
+            assert!(komputer.zdalny_posprzatany());
+        }
     }
 }
