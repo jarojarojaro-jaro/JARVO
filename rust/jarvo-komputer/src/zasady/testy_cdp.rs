@@ -420,11 +420,21 @@ fn wybor_pliku_robi_czlowiek() {
         ("click", klik(json!({})), &cel),
         ("double_click", klik(json!({})), &cel),
         ("press_key", pisz(json!({"key": "space"})), &fokus),
+        ("press_key", pisz(json!({"key": " "})), &fokus),
         ("press_key", pisz(json!({"key": "Return"})), &fokus),
     ] {
         sprawdz(natywnie(nazwa, args, ctx), CZLOWIEK, "wybor_pliku");
     }
     assert_eq!(natywnie("right_click", klik(json!({})), &cel), None);
+}
+
+/// Spacja podana jako znak na przycisku działa jak klik, a w zwykłym polu dalej tylko wpisuje odstęp.
+#[test]
+fn spacja_jako_znak_w_zwyklym_polu_przechodzi() {
+    let ctx = Ctx::na_fokus(el("textbox", "Imię i nazwisko")).po_probach(3, false);
+    let args = pisz(json!({"key": " "}));
+    assert_eq!(natywnie("press_key", args.clone(), &ctx), None);
+    assert!(rdzen("press_key", args, &ctx).wolno());
 }
 
 #[test]
@@ -489,6 +499,7 @@ fn druga_proba_weryfikacji_odmowa_z_droga_telefon_potem_wlasciciel() {
         ("click", klik(json!({})), &cel),
         ("double_click", klik(json!({})), &cel),
         ("press_key", pisz(json!({"key": "space"})), &fokus),
+        ("press_key", pisz(json!({"key": " "})), &fokus),
         ("press_key", pisz(json!({"key": "Return"})), &fokus),
     ] {
         let w = sprawdz(natywnie(nazwa, args, ctx), ODMOWA, "weryfikacja_czlowieka");

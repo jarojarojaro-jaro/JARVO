@@ -547,3 +547,41 @@ chrome!(niewazny_kontekst_strony_odswieza_sie_przy_ponowieniu, t, {
     let podramki = okno.stan().swiaty.values().filter(|v| **v >= 1_000_000).count();
     assert_eq!(podramki, 30, "wyrzucone sprawne konteksty podramek");
 });
+
+// Klawisz „ ” to spacja, a skrót z nieznanym klawiszem nie zostawia strony z wciśniętym modyfikatorem.
+chrome!(spacja_jako_znak_i_skrot_z_nieznanym_klawiszem, t, {
+    let nr = t.otworz(DLUGA);
+    t.js(
+        nr,
+        "document.body.insertAdjacentHTML('afterbegin', '<input aria-label=Pole><input type=checkbox aria-label=Zgoda>');\
+         window.__k = []; for (const t of ['keydown', 'keyup']) document.addEventListener(t, \
+         e => __k.push(t + ' ' + e.key), true); 1",
+    );
+    let (_, el) = t.migawka(nr);
+    let klawisz = |nazwa: &str, args: Value| {
+        t.js(nr, "__k.length = 0");
+        let mut a = json!({"pid":t.pid,"window_id":nr});
+        a.as_object_mut().unwrap().extend(args.as_object().unwrap().clone());
+        t.wywolaj(nazwa, a)
+    };
+    klik(&t, nr, &el["Pole"]);
+    let w = klawisz("press_key", json!({"key": " "}));
+    assert_eq!(w["isError"], false, "{w}");
+    let w = klawisz("hotkey", json!({"keys": ["shift", " "]}));
+    assert_eq!(w["isError"], false, "{w}");
+    assert_eq!(t.js(nr, "document.querySelector('[aria-label=Pole]').value"), "  ");
+    klik(&t, nr, &el["Zgoda"]);
+    let zaznaczona = || t.js(nr, "document.querySelector('[aria-label=Zgoda]').checked");
+    assert_eq!(zaznaczona(), true);
+    let w = klawisz("press_key", json!({"key": " "}));
+    assert_eq!((&w["isError"], zaznaczona()), (&json!(false), json!(false)), "{w}");
+
+    let w = klawisz("hotkey", json!({"keys": ["ctrl", "shift", "nie_ma_takiego"]}));
+    assert_eq!(w["structuredContent"]["code"], "klawisz", "{w}");
+    assert_eq!(t.js(nr, "__k"), json!([]), "{w}");
+    klawisz("hotkey", json!({"keys": ["ctrl", "b"]}));
+    assert_eq!(
+        t.js(nr, "__k"),
+        json!(["keydown Control", "keydown b", "keyup b", "keyup Control"])
+    );
+});
