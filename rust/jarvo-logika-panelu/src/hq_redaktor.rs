@@ -686,6 +686,33 @@ fn kwoty_i_terminy(linia: &str) -> HashSet<String> {
     kwoty.into_iter().chain(daty).chain(slownie).collect()
 }
 
+/// Liczby bez kwot i terminów, w kolejności z tekstu: ilości, procenty, liczniki. „1 000” i „1,000” to „1000”.
+fn pozostale_liczby(linia: &str) -> Vec<String> {
+    let linia = STEMPEL.replace_all(linia, "");
+    let (_, linia) = kwoty(&linia);
+    let rok = NaiveDate::from_ymd_opt(2000, 1, 1).expect("data");
+    let linia = DATA.replace_all(&linia, |c: &regex::Captures<'_>| {
+        // „0.5” ma kształt daty, a nią nie jest
+        if daty(&c[0], rok).is_empty() {
+            c[0].to_owned()
+        } else {
+            " | ".to_owned()
+        }
+    });
+    let linia = GODZINA.replace_all(&linia, " | ");
+    LICZBA
+        .find_iter(&linia)
+        .map(|m| m.as_str())
+        .map(|m| {
+            if TYSIACE.is_match(m) && !m.starts_with('0') {
+                same_cyfry(m)
+            } else {
+                m.replace(',', ".")
+            }
+        })
+        .collect()
+}
+
 /// Czy przy układaniu pytania do modelu trzeba będzie skrócić wpis.
 pub fn za_dlugi_wpis(tekst: &str) -> bool {
     tekst.len() > WPIS_MAKS && tekst.chars().nth(WPIS_MAKS).is_some()
@@ -2883,6 +2910,12 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
         warunki == kwoty_i_terminy(y) && (warunki.len() < 2 || x.split_whitespace().eq(y.split_whitespace()))
     };
     let te_same_warunki = |a: &Tekst, b: &Tekst| zgodne(&a.pl, &b.pl) && zgodne(&a.en, &b.en);
+    let te_same_liczby = |a: &Tekst, b: &Tekst| {
+        // Karta bez modelu ma w obu językach słowa agenta, a tłumaczenie bywa w innym szyku.
+        let bez_tlumaczenia = a.pl == a.en || b.pl == b.en;
+        pozostale_liczby(&a.pl) == pozostale_liczby(&b.pl)
+            && (bez_tlumaczenia || pozostale_liczby(&a.en) == pozostale_liczby(&b.en))
+    };
     let to_samo = |a: &Pytanie, b: &Pytanie| {
         let (x, y) = (nazwy_od_poczatku(&a.t.pl), nazwy_od_poczatku(&b.t.pl));
         // test na Fireworks i test na Discordzie to dwie sprawy, choć zdania są prawie takie same
@@ -2890,7 +2923,9 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
             && podobienstwo(&rdzenie(&a.t.pl), &rdzenie(&b.t.pl)) >= TA_SAMA_SPRAWA
             && te_same_warunki(&a.t, &b.t)
             && (a.odp.is_none()
-                || ((b.termin.is_none() || a.termin == b.termin) && (b.po_tak.is_none() || a.po_tak == b.po_tak)))
+                || (te_same_liczby(&a.t, &b.t)
+                    && (b.termin.is_none() || a.termin == b.termin)
+                    && (b.po_tak.is_none() || a.po_tak == b.po_tak)))
     };
     for p in &mut nowa.pytania {
         // pytanie, którego termin minął bez odpowiedzi, a agent zadał je w nowym wpisie, zaczyna od nowa
@@ -3485,6 +3520,108 @@ mod testy {
         polacz(&mut nowa, &stara, true, TERAZ);
         assert!(nowa.pytania[0].odp.is_none());
         assert_eq!(nowa.dawne, stara.pytania);
+    }
+
+    /// Znalezisko 3 przeglądu Neon do 321.
+    #[test]
+    fn zmiana_liczby_bez_waluty_wymaga_nowej_decyzji() {
+        let karta = |pl: &str, en: &str| Karta {
+            pytania: vec![Pytanie {
+                t: Tekst {
+                    pl: pl.into(),
+                    en: en.into(),
+                },
+                ..Pytanie::default()
+            }],
+            ..Karta::default()
+        };
+        let po_tak = |(pl, en): (&str, &str), (nowe_pl, nowe_en): (&str, &str)| {
+            let mut stara = karta(pl, en);
+            stara.pytania[0].odp = Some("tak".into());
+            let mut nowa = karta(nowe_pl, nowe_en);
+            polacz(&mut nowa, &stara, true, TERAZ);
+            (nowa, stara)
+        };
+        for (stare, nowe) in [
+            (
+                (
+                    "Wysłać 2 zaproszenia do partnerów?",
+                    "Send 2 invitations to the partners?",
+                ),
+                (
+                    "Wysłać 20 zaproszeń do partnerów?",
+                    "Send 20 invitations to the partners?",
+                ),
+            ),
+            (
+                ("Podnieść limit reklam do 5%?", "Raise the ad limit to 5%?"),
+                ("Podnieść limit reklam do 50%?", "Raise the ad limit to 50%?"),
+            ),
+            (
+                ("Podnieść limit reklam do 0,5%?", "Raise the ad limit to 0.5%?"),
+                ("Podnieść limit reklam do 0,7%?", "Raise the ad limit to 0.7%?"),
+            ),
+            (
+                ("Kupić 5 sztuk za 50 zł?", "Buy 5 seats for $50?"),
+                ("Kupić 50 sztuk za 50 zł?", "Buy 50 seats for $50?"),
+            ),
+            (
+                (
+                    "Przydzielić Annie 20, Ewie 200 minut?",
+                    "Give Anna 20, Ewa 200 minutes?",
+                ),
+                (
+                    "Przydzielić Annie 200, Ewie 20 minut?",
+                    "Give Anna 200, Ewa 20 minutes?",
+                ),
+            ),
+            // wersja angielska różni się sama
+            (
+                (
+                    "Wysłać 2 zaproszenia do partnerów?",
+                    "Send 2 invitations to the partners?",
+                ),
+                (
+                    "Wysłać 2 zaproszenia do partnerów?",
+                    "Send 20 invitations to the partners?",
+                ),
+            ),
+        ] {
+            let (nowa, stara) = po_tak(stare, nowe);
+            assert_eq!(nowa.pytania[0].odp, None, "{nowe:?}");
+            assert_eq!(nowa.dawne, stara.pytania, "{nowe:?}");
+        }
+        for (stare, nowe) in [
+            // ten sam warunek inaczej zapisany
+            (
+                (
+                    "Wysłać 1 000 zaproszeń partnerom do 24.12?",
+                    "Send the partners 1,000 invitations by Dec 24?",
+                ),
+                (
+                    "Wysłać 1000 zaproszeń partnerom do 24 grudnia?",
+                    "Send the partners 1000 invitations by 24 December?",
+                ),
+            ),
+            // karta bez modelu ma w obu językach słowa agenta
+            (
+                ("Z 5 miejsc zająć 2 na konkursie?", "Take 2 of 5 contest seats?"),
+                ("Z 5 miejsc zająć 2 na konkursie?", "Z 5 miejsc zająć 2 na konkursie?"),
+            ),
+            (
+                ("Z 5 miejsc zająć 2 na konkursie?", "Z 5 miejsc zająć 2 na konkursie?"),
+                ("Z 5 miejsc zająć 2 na konkursie?", "Take 2 of 5 contest seats?"),
+            ),
+        ] {
+            let (nowa, _) = po_tak(stare, nowe);
+            assert_eq!(nowa.pytania[0].odp.as_deref(), Some("tak"), "{nowe:?}");
+            assert!(nowa.dawne.is_empty(), "{nowe:?}");
+        }
+        // bez odpowiedzi zmiana licznika dalej daje jedno pytanie, a nie dwa
+        let stara = karta("Wysłać 276 zgłoszeń na konkursy?", "Send 276 contest entries?");
+        let mut nowa = karta("Wysłać 274 zgłoszenia na konkursy?", "Send 274 contest entries?");
+        polacz(&mut nowa, &stara, true, TERAZ);
+        assert_eq!(nowa.pytania.len(), 1);
     }
 
     #[test]
