@@ -177,98 +177,6 @@ class _Most:
 
     def _wykonaj_pytanie(self, wiadomosc: dict) -> object:
         op = wiadomosc.get("op")
-        if op == "acc_rola":
-            return _obiekt(wiadomosc["obj"]).get_role_name()
-        if op == "acc_nazwa":
-            return _obiekt(wiadomosc["obj"]).get_name()
-        if op == "acc_rodzic":
-            rodzic = _obiekt(wiadomosc["obj"]).get_parent()
-            return None if rodzic is None else _token_obiektu(rodzic)
-        if op == "acc_dzieci_count":
-            return int(_obiekt(wiadomosc["obj"]).get_child_count())
-        if op == "acc_dziecko":
-            dziecko = _obiekt(wiadomosc["obj"]).get_child_at_index(int(wiadomosc["i"]))
-            return None if dziecko is None else _token_obiektu(dziecko)
-        if op == "acc_stany":
-            try:
-                return [getattr(s, "value_nick", None) for s in _obiekt(wiadomosc["obj"]).get_state_set().get_states()]
-            except Exception:  # noqa: BLE001 - brak stanow to brak klucza w opisie
-                return None
-        if op == "acc_stan":
-            d = _dostepnosc_obj(wiadomosc["d_id"])
-            wartosc = getattr(d.Atspi.StateType, str(wiadomosc["stan"]))
-            return bool(_obiekt(wiadomosc["obj"]).get_state_set().contains(wartosc))
-        if op == "acc_atrybuty":
-            try:
-                return dict(_obiekt(wiadomosc["obj"]).get_attributes() or {})
-            except Exception:  # noqa: BLE001 - atrybuty opcjonalne
-                return None
-        if op == "acc_pid":
-            return int(_obiekt(wiadomosc["obj"]).get_process_id())
-        if op == "acc_ramka":
-            d = _dostepnosc_obj(wiadomosc["d_id"])
-            r = _obiekt(wiadomosc["obj"]).get_extents(d.Atspi.CoordType.SCREEN)
-            return [r.x, r.y, r.width, r.height]
-        if op == "acc_w_punkcie":
-            d = _dostepnosc_obj(wiadomosc["d_id"])
-            nast = _obiekt(wiadomosc["obj"]).get_accessible_at_point(
-                int(wiadomosc["x"]), int(wiadomosc["y"]), d.Atspi.CoordType.SCREEN
-            )
-            return None if nast is None else _token_obiektu(nast)
-        if op == "acc_aplikacja":
-            app = _obiekt(wiadomosc["obj"]).get_application()
-            return None if app is None else _token_obiektu(app)
-        if op == "acc_wyczysc":
-            _obiekt(wiadomosc["obj"]).clear_cache()
-            return None
-        if op == "atspi_desktop":
-            d = _dostepnosc_obj(wiadomosc["d_id"])
-            pulpit = d.Atspi.get_desktop(0)
-            return None if pulpit is None else _token_obiektu(pulpit)
-        if op == "atspi_collection":
-            d = _dostepnosc_obj(wiadomosc["d_id"])
-            forma = _obiekt(wiadomosc["obj"])
-            try:
-                Atspi = d.Atspi
-                regula = Atspi.MatchRule.new(
-                    Atspi.StateSet.new([]), Atspi.CollectionMatchType.ALL, {},
-                    Atspi.CollectionMatchType.ALL, [Atspi.Role.PUSH_BUTTON],
-                    Atspi.CollectionMatchType.ANY, [], Atspi.CollectionMatchType.ALL, False,
-                )
-                znalezione = forma.get_matches(
-                    regula, Atspi.CollectionSortOrder.CANONICAL, 0, True
-                )
-            except Exception:  # noqa: BLE001 - brak Collection: przeglad drzewa w Rust
-                return None
-            if znalezione is None:
-                return None
-            return [_token_obiektu(e) for e in znalezione]
-        if op == "glib_idle_add":
-            d = _dostepnosc_obj(wiadomosc["d_id"])
-            fn_token = wiadomosc.get("fn")
-            fn = None if fn_token is None else _obiekt(fn_token)
-            wynik: dict[str, object] = {}
-            wywolane = {"tak": False}
-
-            def zadanie() -> bool:
-                wywolane["tak"] = True
-                if fn is None:
-                    return False
-                try:
-                    wynik["w"] = fn()
-                except Exception as e:  # noqa: BLE001 - blad funkcji wraca do Rust
-                    wynik["blad"] = f"{type(e).__name__}: {e}"
-                return False
-
-            d.GLib.idle_add(zadanie, priority=d.GLib.PRIORITY_HIGH)
-            odp: dict[str, object] = {"wywolane": bool(wywolane["tak"])}
-            if "blad" in wynik:
-                odp["blad"] = wynik["blad"]
-            if "w" in wynik:
-                odp["wynik"] = wynik["w"]
-            return odp
-        if op == "dostepnosc_dziala":
-            return bool(getattr(_dostepnosc_obj(wiadomosc["d_id"]), "dziala", False))
         if op == "ekran_atrybut":
             return getattr(_obiekt(wiadomosc["ekran"]), str(wiadomosc["nazwa"]), None)
         if op == "ekran_dostepnosc_dziala":
@@ -402,22 +310,10 @@ def _obiekt(token: object) -> object:
         return _obiekty[int(token)]
 
 
-_dostepnosci_lock = threading.Lock()
-_dostepnosci: dict[int, object] = {}
 _sesje_lock = threading.Lock()
 _sesje: dict[int, object] = {}
 _konteksty_lock = threading.Lock()
 _konteksty: dict[int, object] = {}
-
-
-def _zarejestruj_dostepnosc(ident: int, obj: object) -> None:
-    with _dostepnosci_lock:
-        _dostepnosci[ident] = obj
-
-
-def _dostepnosc_obj(ident: object) -> object:
-    with _dostepnosci_lock:
-        return _dostepnosci[int(ident)]
 
 
 def _zarejestruj_sesje(ident: int, obj: object) -> None:
@@ -690,118 +586,6 @@ class Ekran:
                 zajete_s=float(ZAJETE_S),
                 limit_dzialan=int(LIMIT_DZIALAN),
             )
-        )
-
-
-# --- dostepnosc (AT-SPI na atrapach)
-
-
-class _FokusProxy:
-    def __init__(self, dostepnosc_id: int) -> None:
-        self._id = dostepnosc_id
-
-    def __setitem__(self, pid: object, wartosc: tuple) -> None:
-        opis, acc = wartosc
-        _most().zadanie(
-            "dostepnosc_ustaw_fokus",
-            dostepnosc_id=self._id,
-            pid=int(pid),
-            opis=opis,
-            acc=_token_obiektu(acc),
-        )
-
-    def __delitem__(self, pid: object) -> None:
-        _most().zadanie("dostepnosc_usun_fokus", dostepnosc_id=self._id, pid=int(pid))
-
-
-class Dostepnosc:
-    def __new__(cls, *args, **kwargs):
-        obj = super().__new__(cls)
-        obj._id = int(_most().zadanie("dostepnosc_nowy"))
-        obj.dziala = False
-        obj._fokus_proxy = _FokusProxy(obj._id)
-        _zarejestruj_dostepnosc(obj._id, obj)
-        return obj
-
-    def __init__(self) -> None:
-        pass
-
-    @property
-    def _fokus(self) -> _FokusProxy:
-        return self._fokus_proxy
-
-    @_fokus.setter
-    def _fokus(self, wartosc: object) -> None:
-        _most().zadanie("dostepnosc_wyczysc_fokus", dostepnosc_id=self._id)
-        if isinstance(wartosc, dict):
-            for pid, para in wartosc.items():
-                opis, acc = para
-                _most().zadanie(
-                    "dostepnosc_ustaw_fokus",
-                    dostepnosc_id=self._id,
-                    pid=int(pid),
-                    opis=opis,
-                    acc=_token_obiektu(acc),
-                )
-
-    def _limity(self) -> dict:
-        return {
-            "maks_przodkow": int(MAKS_PRZODKOWIE),
-            "maks_formularz": int(MAKS_FORMULARZ),
-            "maks_dzieci": int(MAKS_DZIECI),
-        }
-
-    def _opis(self, acc: object) -> dict:
-        return _most().zadanie(
-            "dostepnosc_opis", dostepnosc_id=self._id, obj=_token_obiektu(acc)
-        )
-
-    def _formularz(self, acc: object) -> dict | None:
-        return _most().zadanie(
-            "dostepnosc_formularz",
-            dostepnosc_id=self._id,
-            obj=_token_obiektu(acc),
-            **self._limity(),
-        )
-
-    def fokus(self, pid: int | None) -> dict | None:
-        wynik = _most().zadanie(
-            "dostepnosc_fokus",
-            dostepnosc_id=self._id,
-            pid=None if pid is None else int(pid),
-            **self._limity(),
-        )
-        return _z_nieznany(wynik)
-
-    def _w_glib(self, fn, czas: float = 3.0):
-        wynik = _most().zadanie(
-            "dostepnosc_w_glib",
-            dostepnosc_id=self._id,
-            fn=_token_obiektu(fn),
-            czas=float(czas),
-        )
-        return _z_blad(wynik)
-
-    def _zdarzenie(self, ev: object) -> None:
-        _most().zadanie(
-            "dostepnosc_zdarzenie",
-            dostepnosc_id=self._id,
-            detail1=int(ev.detail1),
-            source=_token_obiektu(ev.source),
-        )
-
-    def w_punkcie(self, pid: int, x: float, y: float, ramka: tuple, tytul: str = "",
-                  formularz: bool = False) -> dict | None:
-        return _most().zadanie(
-            "dostepnosc_w_punkcie",
-            dostepnosc_id=self._id,
-            pid=int(pid),
-            x=float(x),
-            y=float(y),
-            ramka=[float(v) for v in ramka],
-            tytul=str(tytul),
-            formularz=bool(formularz),
-            **self._limity(),
         )
 
 

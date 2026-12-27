@@ -9,12 +9,14 @@ use indexmap::IndexMap;
 use jarvo_fundament::json::prawdziwa as prawda;
 use serde_json::{Map, Value, json};
 
-use super::dostepnosc::{ROLE_DOKUMENTU, ROLE_PRZYCISKOW};
 use super::ekran::EkranProb;
 use super::most::Most;
 use super::pomoc::{blad_ctx, indeks_klucza, int_json, int_py, label_lub_pusty, pole_sc_lub_args};
 use super::x11;
 use crate::wejscie::{MAKS_PRZODKOWIE, float_py, pole_z_domyslna, rpartition, tekst_py, zamek};
+
+const ROLE_PRZYCISKOW: &[&str] = &["push button", "button"];
+const ROLE_DOKUMENTU: &[&str] = &["document web", "document frame"];
 
 const PISANIE: &[&str] = &["type_text", "set_value", "press_key", "hotkey"];
 const PROBY_TRAFIENIA: usize = 3;

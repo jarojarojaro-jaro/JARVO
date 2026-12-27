@@ -1898,6 +1898,7 @@ dependencies = [
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
+ "markup5ever",
  "regex",
  "rusqlite",
  "serde_json",

@@ -33,10 +33,6 @@ pub(crate) fn liczba_u64_opcjonalna(wiadomosc: &Value, klucz: &str) -> Option<u6
     wiadomosc.get(klucz).and_then(Value::as_u64)
 }
 
-pub(crate) fn liczba_i64_opcjonalna(wiadomosc: &Value, klucz: &str) -> Option<i64> {
-    wiadomosc.get(klucz).and_then(Value::as_i64)
-}
-
 pub(crate) fn logiczna(wiadomosc: &Value, klucz: &str, domyslna: bool) -> bool {
     wiadomosc.get(klucz).and_then(Value::as_bool).unwrap_or(domyslna)
 }
@@ -194,10 +190,6 @@ pub(crate) fn oznacz_opcjonalny(v: Option<Value>) -> Value {
         None => Value::Null,
         Some(v) => oznacz_nieznany(v),
     }
-}
-
-pub(crate) fn oznacz_blad() -> Value {
-    json!({"__proba__": "blad"})
 }
 
 pub(crate) fn blad_ctx(tekst: impl Into<String>) -> crate::sterownik::Blad {

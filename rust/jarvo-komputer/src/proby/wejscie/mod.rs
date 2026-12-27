@@ -3,7 +3,6 @@
 //! porównania elementów (`KontekstCDP`); Python tylko przekazuje dane
 //! i atrapy testowe przez protokół JSON na stdin/stdout.
 
-mod dostepnosc;
 mod dziennik;
 mod ekran;
 mod kontekst;
@@ -25,14 +24,13 @@ use serde_json::{Map, Value, json};
 
 use crate::wejscie::KontekstCDP;
 
-use dostepnosc::DostepnoscProb;
 use dziennik::DziennikProb;
 use ekran::EkranProb;
 use kontekst::KontekstProb;
 use most::Most;
 use pomoc::{
-    Blad, klucz_json, klucz_z_value, liczba_f64, liczba_i64, liczba_i64_opcjonalna, liczba_u64, liczba_u64_opcjonalna,
-    logiczna, mapa_elementow, tekst, tekst_opcjonalny, werdykt_json, werdykt_z_json,
+    Blad, klucz_json, klucz_z_value, liczba_f64, liczba_i64, liczba_u64, liczba_u64_opcjonalna, logiczna,
+    mapa_elementow, tekst, tekst_opcjonalny, werdykt_json, werdykt_z_json,
 };
 use sesja::SesjaProb;
 
@@ -41,7 +39,6 @@ pub(crate) struct Stan {
     next_sesja: AtomicU64,
     dzienniki: Mutex<HashMap<u64, Arc<DziennikProb>>>,
     ekrany: Mutex<HashMap<u64, Arc<EkranProb>>>,
-    dostepnosci: Mutex<HashMap<u64, Arc<DostepnoscProb>>>,
     konteksty: Mutex<HashMap<u64, Arc<KontekstProb>>>,
     sesje: Mutex<HashMap<u64, Arc<SesjaProb>>>,
 }
@@ -53,7 +50,6 @@ impl Stan {
             next_sesja: AtomicU64::new(0),
             dzienniki: Mutex::new(HashMap::new()),
             ekrany: Mutex::new(HashMap::new()),
-            dostepnosci: Mutex::new(HashMap::new()),
             konteksty: Mutex::new(HashMap::new()),
             sesje: Mutex::new(HashMap::new()),
         }
@@ -79,15 +75,6 @@ impl Stan {
             .get(&id)
             .cloned()
             .ok_or_else(|| ("KeyError".to_owned(), format!("nie ma ekranu {id}")))
-    }
-
-    fn dostepnosc(&self, id: u64) -> Result<Arc<DostepnoscProb>, Blad> {
-        self.dostepnosci
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| ("KeyError".to_owned(), format!("nie ma dostępności {id}")))
     }
 
     fn kontekst(&self, id: u64) -> Result<Arc<KontekstProb>, Blad> {
@@ -183,25 +170,6 @@ fn args_slownik(wiadomosc: &Value) -> Value {
         Some(v) if v.is_object() => v.clone(),
         _ => json!({}),
     }
-}
-
-fn limity(wiadomosc: &Value) -> (usize, usize, usize) {
-    let maks_przodkow = wiadomosc
-        .get("maks_przodkow")
-        .and_then(Value::as_u64)
-        .map(|x| x as usize)
-        .unwrap_or(crate::wejscie::MAKS_PRZODKOWIE);
-    let maks_formularz = wiadomosc
-        .get("maks_formularz")
-        .and_then(Value::as_u64)
-        .map(|x| x as usize)
-        .unwrap_or(3000);
-    let maks_dzieci = wiadomosc
-        .get("maks_dzieci")
-        .and_then(Value::as_u64)
-        .map(|x| x as usize)
-        .unwrap_or(500);
-    (maks_przodkow, maks_formularz, maks_dzieci)
 }
 
 fn obsluz_zadanie(op: &str, msg: &Value, stan: &Arc<Stan>, most: &Arc<Most>) -> Result<Value, Blad> {
@@ -430,111 +398,6 @@ fn obsluz_zadanie(op: &str, msg: &Value, stan: &Arc<Stan>, most: &Arc<Most>) -> 
             let nowe = mapa_elementow(msg.get("nowe").unwrap_or(&Value::Null));
             let indeks = liczba_i64(msg, "indeks")?;
             Ok(Value::String(KontekstCDP::opis_zmiany(&stare, &nowe, indeks)))
-        }
-        "dostepnosc_nowy" => {
-            let id = stan.next_id();
-            let d = Arc::new(DostepnoscProb::nowy(Arc::clone(most), id));
-            stan.dostepnosci.lock().unwrap_or_else(|e| e.into_inner()).insert(id, d);
-            Ok(json!(id))
-        }
-        "dostepnosc_ustaw_fokus" => {
-            let id = liczba_u64(msg, "dostepnosc_id")?;
-            let d = stan.dostepnosc(id)?;
-            let pid = liczba_i64(msg, "pid")?;
-            let opis = msg.get("opis").cloned().unwrap_or(Value::Null);
-            let acc = liczba_u64(msg, "acc")?;
-            d.ustaw_fokus(pid, opis, acc);
-            Ok(Value::Null)
-        }
-        "dostepnosc_usun_fokus" => {
-            let id = liczba_u64(msg, "dostepnosc_id")?;
-            let d = stan.dostepnosc(id)?;
-            let pid = liczba_i64(msg, "pid")?;
-            d.usun_fokus(pid);
-            Ok(Value::Null)
-        }
-        "dostepnosc_wyczysc_fokus" => {
-            let id = liczba_u64(msg, "dostepnosc_id")?;
-            let d = stan.dostepnosc(id)?;
-            d.wyczysc_fokus();
-            Ok(Value::Null)
-        }
-        "dostepnosc_opis" => {
-            let id = liczba_u64(msg, "dostepnosc_id")?;
-            let d = stan.dostepnosc(id)?;
-            let obj = liczba_u64(msg, "obj")?;
-            d.opis(obj).map_err(|e| ("RuntimeError".to_owned(), e))
-        }
-        "dostepnosc_formularz" => {
-            let id = liczba_u64(msg, "dostepnosc_id")?;
-            let d = stan.dostepnosc(id)?;
-            let obj = liczba_u64(msg, "obj")?;
-            let (maks_przodkow, maks_formularz, maks_dzieci) = limity(msg);
-            match d.formularz(obj, maks_przodkow, maks_formularz, maks_dzieci) {
-                Ok(wynik) => Ok(wynik.unwrap_or(Value::Null)),
-                Err(e) => Err(("RuntimeError".to_owned(), e)),
-            }
-        }
-        "dostepnosc_fokus" => {
-            let id = liczba_u64(msg, "dostepnosc_id")?;
-            let d = stan.dostepnosc(id)?;
-            let pid = liczba_i64_opcjonalna(msg, "pid");
-            let (maks_przodkow, maks_formularz, maks_dzieci) = limity(msg);
-            match d.fokus(pid, maks_przodkow, maks_formularz, maks_dzieci) {
-                Ok(wynik) => Ok(pomoc::oznacz_opcjonalny(wynik)),
-                Err(e) => Err(("RuntimeError".to_owned(), e)),
-            }
-        }
-        "dostepnosc_w_glib" => {
-            let id = liczba_u64(msg, "dostepnosc_id")?;
-            let d = stan.dostepnosc(id)?;
-            let fn_token = liczba_u64(msg, "fn")?;
-            let czas = liczba_f64(msg, "czas", 3.0);
-            Ok(d.w_glib_fn(fn_token, czas))
-        }
-        "dostepnosc_zdarzenie" => {
-            let id = liczba_u64(msg, "dostepnosc_id")?;
-            let d = stan.dostepnosc(id)?;
-            let detail1 = liczba_i64(msg, "detail1")?;
-            let source = liczba_u64(msg, "source")?;
-            d.zdarzenie(detail1, source)
-                .map_err(|e| ("RuntimeError".to_owned(), e))?;
-            Ok(Value::Null)
-        }
-        "dostepnosc_w_punkcie" => {
-            let id = liczba_u64(msg, "dostepnosc_id")?;
-            let d = stan.dostepnosc(id)?;
-            let pid = liczba_i64(msg, "pid")?;
-            let x = liczba_f64(msg, "x", 0.0);
-            let y = liczba_f64(msg, "y", 0.0);
-            let ramka_v = msg
-                .get("ramka")
-                .and_then(Value::as_array)
-                .ok_or_else(|| ("TypeError".to_owned(), "brak ramki".to_owned()))?;
-            if ramka_v.len() < 4 {
-                return Err(("ValueError".to_owned(), "zła ramka".to_owned()));
-            }
-            let mut ramka = [0.0f64; 4];
-            for (i, v) in ramka_v.iter().take(4).enumerate() {
-                ramka[i] = v
-                    .as_f64()
-                    .ok_or_else(|| ("TypeError".to_owned(), "zła ramka".to_owned()))?;
-            }
-            let tytul = tekst_opcjonalny(msg, "tytul");
-            let formularz = logiczna(msg, "formularz", false);
-            let (maks_przodkow, maks_formularz, maks_dzieci) = limity(msg);
-            Ok(d.w_punkcie(
-                pid,
-                x,
-                y,
-                &ramka,
-                &tytul,
-                formularz,
-                maks_przodkow,
-                maks_formularz,
-                maks_dzieci,
-            )
-            .unwrap_or(Value::Null))
         }
         "sesja_nowy" => {
             let ctx_id = liczba_u64(msg, "ctx_id")?;

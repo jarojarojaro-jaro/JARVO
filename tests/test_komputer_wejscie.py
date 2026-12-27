@@ -108,7 +108,7 @@ class _SerwerTestowy:
     def __init__(self, cua: str, ster_sock: str, cmd_sterownika: list[str]) -> None:
         self.cua, self.ster_sock, self.cmd_sterownika = cua, ster_sock, cmd_sterownika
         self.dziennik = wejscie.Dziennik()
-        self.ekran = wejscie.Ekran(wejscie.Dostepnosc())
+        self.ekran = wejscie.Ekran(Dostepnosc())
         self.sesje: set[wejscie.Sesja] = set()
         self.jako_wlasciciel = True
         self._lock = threading.Lock()
@@ -212,7 +212,6 @@ def komputer(monkeypatch):
     for nazwa, wartosc in {"STAN": stan, "DZIENNIK": os.path.join(stan, "dziennik.jsonl"),
                            "PAUZA": os.path.join(stan, "pauza"), "LIMIT_DZIALAN": 6}.items():
         monkeypatch.setattr(wejscie, nazwa, wartosc)
-    monkeypatch.setattr(wejscie, "Dostepnosc", Dostepnosc)
     w = _SerwerTestowy(cua_sock, ster_sock, [sys.executable, "-I", sterownik, wywolania])
     threading.Thread(target=w.start, daemon=True).start()
     for _ in range(100):
@@ -658,200 +657,7 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     assert wyl["ok"] is False and wyl["dziala"] is False and "jarvo komputer on" in wyl["blad"]
 
 
-# --- AT-SPI i okna X11 bez pulpitu: udawane obiekty
-
-
-class _Stany:
-    def __init__(self, stany):
-        self.stany = set(stany)
-
-    def contains(self, s):
-        return s in self.stany
-
-    def get_states(self):
-        return [type("S", (), {"value_nick": s})() for s in self.stany]
-
-
-class Acc:
-    """Udawany element AT-SPI: rola, nazwa, dzieci, stany, prostokąt na ekranie."""
-
-    def __init__(self, rola, nazwa="", dzieci=(), stany=("showing",), ramka=(0, 0, 0, 0), pid=7, tag=""):
-        self.rola, self.nazwa, self.dzieci, self.rodzic = rola, nazwa, list(dzieci), None
-        self.stany, self.ramka, self.pid, self.tag = set(stany), ramka, pid, tag
-        for d in self.dzieci:
-            d.rodzic = self
-
-    def get_role_name(self):
-        return self.rola
-
-    def get_name(self):
-        return self.nazwa
-
-    def get_parent(self):
-        return self.rodzic
-
-    def get_child_count(self):
-        return len(self.dzieci)
-
-    def get_child_at_index(self, i):
-        return self.dzieci[i]
-
-    def get_state_set(self):
-        return _Stany(self.stany)
-
-    def get_attributes(self):
-        return {"tag": self.tag} if self.tag else {}
-
-    def get_process_id(self):
-        return self.pid
-
-    def get_extents(self, _uklad):
-        return type("R", (), dict(zip(("x", "y", "width", "height"), self.ramka)))()
-
-    def get_accessible_at_point(self, x, y, _uklad):
-        for d in self.dzieci:
-            rx, ry, rw, rh = d.ramka
-            if rx <= x < rx + rw and ry <= y < ry + rh:
-                return d
-        return None
-
-    def get_application(self):
-        a = self
-        while a is not None and a.rola != "application":
-            a = a.rodzic
-        return a
-
-    def clear_cache(self):
-        self.wyczyszczone = getattr(self, "wyczyszczone", 0) + 1
-
-
-class _Atspi:
-    class StateType:
-        FOCUSED, SHOWING = "focused", "showing"
-
-    class CoordType:
-        SCREEN = 0
-
-    pulpit = None
-
-    @classmethod
-    def get_desktop(cls, _i):
-        return cls.pulpit
-
-
-class _GLib:
-    PRIORITY_HIGH = 0
-    zawies = False
-
-    @classmethod
-    def idle_add(cls, fn, priority=None):
-        if not cls.zawies:
-            fn()
-
-
-def _dostepnosc(pulpit=None, zawies=False):
-    d = wejscie.Dostepnosc.__new__(wejscie.Dostepnosc)
-    d.dziala, d._fokus, d._lock = True, {}, threading.Lock()
-    _Atspi.pulpit, _GLib.zawies = pulpit, zawies
-    d.Atspi, d.GLib = _Atspi, _GLib
-    return d
-
-
-def _w_formularzu(pole, *, przyciski=("Zapłać 129 zł",), glebokosc=1, wypelniacz=0):
-    zagniezdzone = pole
-    for _ in range(glebokosc - 1):
-        zagniezdzone = Acc("section", dzieci=[zagniezdzone])
-    reszta = [Acc("section", dzieci=[Acc("paragraph") for _ in range(100)]) for _ in range(wypelniacz // 100)]
-    forma = Acc("form", dzieci=[zagniezdzone, *reszta, *(Acc("push button", n) for n in przyciski)])
-    return Acc("document web", dzieci=[forma])
-
-
-def test_formularz_przeszukany_do_konca_albo_nieznany(monkeypatch):
-    d = _dostepnosc()
-    pole = Acc("entry", "E-mail")
-    _w_formularzu(pole, glebokosc=13, wypelniacz=600)    # dawniej: 12 poziomów i 300 elementów, potem „bez formularza”
-    assert d._formularz(pole) == {"w_formularzu": True, "formularz": [{"rola": "push button", "nazwa": "Zapłać 129 zł"}]}
-    szukaj = Acc("entry", "Szukaj")
-    Acc("document web", dzieci=[Acc("section", dzieci=[szukaj])])
-    assert d._formularz(szukaj) == {"w_formularzu": False, "formularz": []}
-    # przegląd ucięty limitem: formularz nieznany (Enter sprawdzi właściciel), nie „bez przycisków”
-    monkeypatch.setattr(wejscie, "MAKS_FORMULARZ", 50)
-    assert d._formularz(pole) is None
-    monkeypatch.setattr(wejscie, "MAKS_FORMULARZ", 3000)
-    monkeypatch.setattr(wejscie, "MAKS_DZIECI", 50)
-    assert d._formularz(pole) is None
-    monkeypatch.setattr(wejscie, "MAKS_PRZODKOWIE", 5)
-    assert d._formularz(pole) is None
-
-
-def test_formularz_przez_collection_jednym_zapytaniem():
-    d = _dostepnosc()
-
-    class Regula:
-        @staticmethod
-        def new(*a):
-            return "regula"
-
-    d.Atspi = type("A", (_Atspi,), {"MatchRule": Regula, "StateSet": type("SS", (), {"new": staticmethod(list)}),
-                                     "CollectionMatchType": type("M", (), {"ALL": 0, "ANY": 1}),
-                                     "Role": type("R", (), {"PUSH_BUTTON": 42}),
-                                     "CollectionSortOrder": type("O", (), {"CANONICAL": 0})})
-    pole = Acc("entry", "E-mail")
-    dok = _w_formularzu(pole, przyciski=())
-    forma = dok.dzieci[0]
-    forma.get_matches = lambda regula, porz, ile, wglab: [Acc("push button", "Kup teraz"), Acc("push button", "")]
-    assert d._formularz(pole)["formularz"] == [{"rola": "push button", "nazwa": "Kup teraz"}]
-
-
-def test_fokus_sprawdzany_na_zywo():
-    d = _dostepnosc()
-    pole = Acc("entry", "Uwagi", stany=("showing", "focused", "multi-line", "editable"), tag="textarea")
-    app = Acc("application", "Chromium", dzieci=[_w_formularzu(pole)])
-    d._fokus[7] = (d._opis(pole), pole)
-    f = d.fokus(7)
-    assert f["nazwa"] == "Uwagi" and f["w_formularzu"] and f["stany"] == ["editable", "multi-line"]
-    assert app.wyczyszczone == 1                     # stany czytane od programu, nie z pamięci libatspi
-    # Tab przeniósł fokus, zanim doszło zdarzenie: pole już nie ma stanu focused, więc fokus nieznany
-    pole.stany.discard("focused")
-    assert d.fokus(7) is wejscie.zasady.NIEZNANY
-    # utrata fokusu (zdarzenie z detail1=0) czyści pamięć tego programu
-    zdarzenie = type("E", (), {"detail1": 0, "source": pole})()
-    d._zdarzenie(zdarzenie)
-    assert d.fokus(7) is None
-
-
-def test_atspi_bez_odpowiedzi_albo_z_bledem_to_cel_nieznany():
-    d = _dostepnosc(zawies=True)
-    assert d._w_glib(lambda: {"ok": 1}, czas=0.05) is wejscie.BLAD
-    d = _dostepnosc()
-    assert d._w_glib(lambda: 1 / 0) is wejscie.BLAD
-    d.dziala = False
-    assert d._w_glib(lambda: {"ok": 1}) is wejscie.BLAD
-    d = _dostepnosc(zawies=True)
-    pole = Acc("entry", "E-mail", stany=("showing", "focused"))
-    d._fokus[7] = (d._opis(pole), pole)
-    assert d.fokus(7) is wejscie.zasady.NIEZNANY
-
-
-def test_w_punkcie_tylko_w_oknie_celu():
-    zaplac = Acc("push button", "Zapłać", ramka=(600, 400, 100, 30))
-    popup = Acc("frame", "Płatność – Chromium", dzieci=[zaplac], ramka=(500, 300, 400, 300))
-    glowne = Acc("frame", "Sklep – Chromium", dzieci=[Acc("paragraph", "Opis", ramka=(0, 0, 1440, 900))],
-                 ramka=(0, 0, 1440, 900))
-    ukryte = Acc("frame", "", ramka=(500, 300, 400, 300), stany=())
-    app = Acc("application", "Chromium", dzieci=[glowne, popup, ukryte])
-    d = _dostepnosc(Acc("desktop", dzieci=[app]))
-    # punkt (620, 410) leży w obu oknach: liczy się okno celu, nie pierwsze z listy
-    assert d.w_punkcie(7, 620, 410, (500, 300, 400, 300))["nazwa"] == "Zapłać"
-    assert d.w_punkcie(7, 620, 410, (0, 0, 1440, 900))["nazwa"] == "Opis"
-    assert d.w_punkcie(8, 620, 410, (500, 300, 400, 300)) is None           # inny proces
-    assert d.w_punkcie(7, 620, 410, (10, 10, 400, 300)) is None             # żadne okno nie pasuje
-    drugie = Acc("frame", "Drugie – Chromium", ramka=(500, 300, 400, 300))
-    app.dzieci.append(drugie)
-    assert d.w_punkcie(7, 620, 410, (500, 300, 400, 300)) is None           # dwa pasujące, bez tytułu
-    assert d.w_punkcie(7, 620, 410, (500, 300, 400, 300), "Płatność – Chromium")["nazwa"] == "Zapłać"
-    # libatspi nie widzi nowych okien bez zdarzeń: pamięć programu czyszczona przy każdym pytaniu
-    assert app.wyczyszczone == 5                     # wszystkie pytania o program 7 (bez pytania o 8)
+# --- okna X11 bez pulpitu: udawane obiekty
 
 
 class _X11:
