@@ -666,6 +666,8 @@ const Os = (() => {
     return DOMENA.test(odbiorca) && /\d/.test(kwota) ? { kwota, odbiorca } : null;
   }
   const PROSBA_PLATNOSCI_G = new RegExp(PROSBA_PLATNOSCI.source, "g");
+  // wiadomość z przyciskami decyzji (serwer nie ustawia `czeka_na_tak` przy prośbie o płatność ani u agentów Hermesa)
+  const pyta = (x) => !!(x.czeka_na_tak || String(x.tekst || "").includes("[[czeka-na-tak]]") || prosbaPlatnosci(x.tekst));
 
   // karty kanbana przekazane w wątku (pozycje `przekazanie` z task_id), w kolejności osi
   function kartyWatku(pozycje) {
@@ -786,7 +788,7 @@ const Os = (() => {
     let i = 0;
     while (i < out.length) {
       const a = out[i];
-      if (a.rodzaj !== "agent" || a.czeka_na_tak) { i++; continue; }
+      if (a.rodzaj !== "agent" || pyta(a)) { i++; continue; }
       if (aktualizacjaRaportu(a, out[i + 1])) {
         const b = out[i + 1];
         out.splice(i, 2, { ...b, poprzedniRaport: { tekst: a.tekst, ts: a.ts },
@@ -802,7 +804,7 @@ const Os = (() => {
         const x = out[j];
         if (x.rodzaj === "przekazanie" && tura(a, x) && !x.w_toku) { karty.push(x); j++; continue; }
         if (x.rodzaj === "kroki" && tura(a, x)) { m = { ...m, kroki: (m.kroki || []).concat(x.kroki || []) }; j++; continue; }
-        if (x.rodzaj === "agent" && tura(a, x) && !x.czeka_na_tak) {
+        if (x.rodzaj === "agent" && tura(a, x) && !pyta(x)) {
           m = { ...x, kroki: (m.kroki || []).concat(komentarz(m, tsTekstu), x.kroki || []),
             pliki: (m.pliki || []).concat((x.pliki || []).filter((p) => !(m.pliki || []).some((q) => q.path === p.path))) };
           tsTekstu = x.ts;
@@ -957,7 +959,7 @@ const Os = (() => {
     noweOdTad, poczatekOkna, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, trwaMysl, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
-    prosbaPlatnosci, PROSBA_PLATNOSCI_G };
+    prosbaPlatnosci, PROSBA_PLATNOSCI_G, pyta };
 })();
 
 // ------------------------------------------------------------------------------------------------- kompozytor

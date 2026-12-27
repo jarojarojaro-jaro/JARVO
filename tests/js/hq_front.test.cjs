@@ -114,7 +114,7 @@ ASYNC_AKT.push(async () => {
     let nr;
     const PytanieKarty = vm.runInNewContext(kod + "\n;PytanieKarty", {
       T: (k) => SLOWNIK[lang][k], html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
-      useRef: (current) => ({ current }), bladTekst: (e) => e.kod,
+      useRef: (current) => ({ current }),
       useState(v) {
         const i = nr++;
         if (!(i in stany)) stany[i] = typeof v === "function" ? v() : v;
@@ -123,7 +123,7 @@ ASYNC_AKT.push(async () => {
       sessionStorage: { getItem: (id) => szkice.get(id), removeItem: (id) => szkice.delete(id), setItem: (id, t) => szkice.set(id, t) },
       api: { karty: { odpowiedz: async (id, pytanie, tekst) => {
         wyslane.push([id, pytanie, tekst]);
-        if (wyslane.length === 1) throw { status: kodBledu === "wznowienie" ? 503 : 409, kod: kodBledu, dane: { odpowiedz: "A" } };
+        if (wyslane.length === 1) throw { status: kodBledu === "wznowienie" ? 503 : 409, kod: kodBledu, dane: { odpowiedz: "A" }, tekst: () => `${lang} ${kodBledu}` };
       } } },
     });
     const ekran = () => { nr = 0; return PytanieKarty({ k }); };
@@ -136,6 +136,7 @@ ASYNC_AKT.push(async () => {
       assert.strictEqual(po.typ, "form");
       const pole = po.dzieci[0].dzieci.find((x) => x?.typ === "textarea").props;
       assert.ok(pole.readOnly);
+      eq(po.dzieci.find((x) => x?.props?.role === "alert").dzieci, [`${lang} ${kodBledu}`]);
       assert.strictEqual(pole.defaultValue, "A");
       assert.strictEqual(po.dzieci.at(-1).dzieci[0], lang === "pl" ? "Wznów z zapisaną odpowiedzią" : "Resume with saved answer");
       assert.ok(szkice.has(klucz));
@@ -802,6 +803,205 @@ test("Powrót do schowanej rozmowy nie pokazuje starego przycisku Na dół podcz
   assert.strictEqual(o.el.scrollTop, o.el.scrollHeight - o.el.clientHeight);
 });
 
+// Mały React do komponentów ze stanem: haki pamiętają wartości, efekty patrzą na zależności, a komponent rysuje się
+// ponownie tylko po zmianie stanu albo wartości wybranej ze sklepu (jak useSyncExternalStore), nie przy każdej zmianie sklepu.
+function miniReact(magazyn, komponent) {
+  const schowki = [], efekty = [], wybory = new Set();
+  let i = 0, e = 0, brudny = true;
+  const zapamietaj = (v) => { const n = i++; return schowki[n] || (schowki[n] = v()); };
+  const efekt = (uklad) => (f, od) => {
+    const n = e++, p = efekty[n];
+    efekty[n] = { uklad, f, od, sprzatnij: p?.sprzatnij, nowy: p?.nowy || !p || !od || od.some((x, j) => !Object.is(x, p.od[j])) };
+  };
+  const haki = {
+    React: { memo: (f) => f, Fragment: "F", useLayoutEffect: efekt(true) }, useEffect: efekt(false), useMemo: (f) => f(), useCallback: (f) => f,
+    useRef: (v) => zapamietaj(() => ({ current: v })),
+    useState: (v) => {
+      const x = zapamietaj(() => ({ v: typeof v === "function" ? v() : v }));
+      return [x.v, (n) => { const w = typeof n === "function" ? n(x.v) : n; if (!Object.is(w, x.v)) { x.v = w; brudny = true; } }];
+    },
+    useSklep: (f, rowne = Object.is) => {
+      const x = zapamietaj(() => ({}));
+      Object.assign(x, { f, rowne, w: f(magazyn.stan()) });
+      wybory.add(x);
+      return x.w;
+    },
+  };
+  const rysuj = (poRysowaniu = () => {}) => {
+    while (brudny || [...wybory].some((x) => !x.rowne(x.w, x.f(magazyn.stan())))) {
+      brudny = false; i = e = 0; wybory.clear();
+      poRysowaniu(komponent());
+      for (const uklad of [true, false]) for (const x of efekty) if (x.uklad === uklad && x.nowy) { x.sprzatnij?.(); x.nowy = false; x.sprzatnij = x.f(); }
+    }
+  };
+  return { haki, rysuj };
+}
+const drzewoHtm = (x) => (Array.isArray(x) ? x.flatMap(drzewoHtm) : x?.typ != null ? [x, ...x.dzieci.flatMap(drzewoHtm)] : [x]);
+
+for (const jezyk of ["pl", "en"]) test(`Cofnięty wybór „Do:” na starcie od razu znika z pola i wiadomość idzie do Jarva (${jezyk})`, () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  T.wymus = jezyk;
+  try {
+    for (const [zapisany, cofnij] of [
+      ["web", (w) => w.pole.onKeyDown({ key: "Escape", preventDefault() {} })],
+      ["web", (w) => w.chip().find((x) => x?.props?.class === "j-do-x").props.onClick()],
+      ["~czat", (w) => w.chip({ otwarte: true }).find((x) => x?.typ === "li" && x.props["data-agent"] === "jarvo").props.onClick()],
+    ]) {
+      const agenci = { jarvo: { name: "jarvo" }, web: { name: "web" } };
+      const magazyn = utworzSklep({ ...stanPoczatkowy(), agenci, kolejnosc: ["jarvo", "web"], szkice: { nowa: { tekst: "Cześć" } } });
+      const pamiec = { "jarvo.do.v1": zapisany }, wyslane = [], w = {};
+      const h = htm.bind((typ, props, ...dzieci) => ({ typ, props: props || {}, dzieci }));
+      let Kompozytor, Chip;
+      const r = miniReact(magazyn, () => Kompozytor({ start: true }));
+      const ctx = vm.createContext({ ...r.haki, T, Pisanie, Wzmianki, Komendy, Os, sklep: magazyn, useIdJarvo: () => "k", html: h, cx: () => "",
+        Pamiec: { wez: (k, d) => pamiec[k] ?? d, daj: (k, v) => { if (v == null) delete pamiec[k]; else pamiec[k] = v; } },
+        crypto: { getRandomValues: (b) => b }, api: { szkic() {}, gotowosc() {} }, requestAnimationFrame() {}, setTimeout: () => 0, clearTimeout() {},
+        window: { addEventListener() {}, removeEventListener() {} }, document: { addEventListener() {}, removeEventListener() {} }, nazwaAgenta: (a) => a,
+        akcje: { wyslij: (x) => wyslane.push(x) }, Awatar: 0, MenuKomend: 0, useWarstwa() {}, rolaAgenta: () => "", uchwytAgenta: (a) => a.name, Leniwy: 0, Przycisk: 0, Ikona: 0, Spinner: 0 });
+      ({ Kompozytor, Chip } = vm.runInContext(zrodloStartu("33-kompozytor.js") + "\n;({ Kompozytor, Chip: ChipAdresata })", ctx));
+      const rysuj = () => r.rysuj((x) => {
+        const d = drzewoHtm(x);
+        w.pole = d.find((y) => y?.typ === "textarea").props;
+        w.pole.ref.current = null;
+        w.propsChipa = d.find((y) => y?.typ === Chip).props;
+      });
+      // chip liczony osobno, z własnym stanem listy
+      w.chip = ({ otwarte = false } = {}) => {
+        const stary = { useState: ctx.useState, useRef: ctx.useRef, useEffect: ctx.useEffect, uklad: ctx.React.useLayoutEffect };
+        Object.assign(ctx, { useState: (v) => [v === false ? otwarte : v, () => {}], useRef: (current) => ({ current }), useEffect() {} });
+        ctx.React.useLayoutEffect = () => {};
+        const d = drzewoHtm(Chip(w.propsChipa));
+        ctx.React.useLayoutEffect = stary.uklad;
+        delete stary.uklad;
+        Object.assign(ctx, stary);
+        return d;
+      };
+      rysuj();
+      assert.ok(w.propsChipa.wybor.zrodlo === "wybor" || w.propsChipa.baza === "~czat", "wybór z tego urządzenia obowiązuje");
+      cofnij(w);
+      rysuj();
+      eq([w.propsChipa.wybor.agenci, w.propsChipa.wybor.zrodlo, w.propsChipa.baza], [["jarvo"], null, "jarvo"]);
+      w.pole.onKeyDown({ key: "Enter", preventDefault() {} });
+      eq(wyslane.map((x) => [x.tekst, x.adresaci, x.czat]), [["Cześć", null, false]]);
+    }
+  } finally { T.wymus = null; }
+});
+
+// Zgoda na płatność: komponent z własnym stanem i atrapą serwera; `odczyt`: czy rozmowa odświeża się po decyzji
+const zgodaPlatnosci = (jezyk, serwer, odczyt = async () => {}) => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const wolania = [], w = { wolania };
+  let Zgoda, drzewo = [];
+  const r = miniReact(utworzSklep({}), () => Zgoda({ prosba: { kwota: "49 zł", odbiorca: "sklep.pl" }, pozycja: "m1", tak: "czeka", ctx: { watek: "w1" } }));
+  const api = { rozmowy: { zgodaPlatnosci: (...a) => { wolania.push("zgoda"); return serwer(...a); }, odmowaPlatnosci: (...a) => { wolania.push("odmowa"); return serwer(...a); } } };
+  const ctx = vm.createContext({ ...r.haki, Os, api, T: (k) => SLOWNIK[jezyk][k], isPL: () => jezyk === "pl", cx: () => "", Przycisk: "button", Ikona: 0,
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props: props || {}, dzieci })),
+    akcje: { otworzWatek: (...a) => { wolania.push(["odczyt", ...a]); return odczyt(); }, dociagnijOs: (id) => wolania.push(["ponawiany", id]) } });
+  Zgoda = vm.runInContext(zrodloStartu("32-wiadomosc.js") + "\n;ZgodaPlatnosci", ctx);
+  const rysuj = () => r.rysuj((x) => { drzewo = drzewoHtm(x); });
+  w.przyciski = () => drzewo.filter((x) => x?.typ === "button").map((x) => !!x.props.disabled);
+  w.blad = () => drzewo.find((x) => x?.props?.role === "alert")?.dzieci[0];
+  w.kliknij = async (co) => { drzewo.find((x) => x?.props?.["data-tak"] === co).props.onClick(); rysuj(); await new Promise(setImmediate); rysuj(); };
+  rysuj();
+  return w;
+};
+for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
+  for (const co of ["platnosc", "nie"]) {
+    const w = zgodaPlatnosci(jezyk, async () => ({}), async () => { throw new Error("siec"); });
+    eq(w.przyciski(), [false, false]);
+    await w.kliknij(co);
+    eq(w.przyciski(), [true, true]);           // drugi klik cofnąłby zapisaną zgodę
+    eq(w.wolania, [co === "nie" ? "odmowa" : "zgoda", ["odczyt", "w1", true], ["ponawiany", "w1"]]);
+  }
+  const w = zgodaPlatnosci(jezyk, async () => { throw Object.assign(new Error("x"), { tekst: () => "x" }); });
+  await w.kliknij("platnosc");
+  eq([w.przyciski(), w.wolania], [[false, false], ["zgoda"]]);
+});
+// Błąd zgody w języku panelu: opis z serwera, a bez połączenia zdanie ze słownika zamiast „HTTP 0”
+for (const [jezyk, opis] of [["pl", "Prośba wygasła."], ["en", "Request expired."]]) ASYNC_AKT.push(async () => {
+  const ctx = vm.createContext({ PLUGIN: "jarvo-hq", React: {}, isPL: () => jezyk === "pl", T: (k) => SLOWNIK[jezyk][k], window: { addEventListener() {} } });
+  const BladApi = vm.runInContext(zrodloStartu("10-api.js") + "\n;BladApi", ctx);
+  for (const [blad, tekst] of [
+    [new BladApi(409, { blad: { kod: "stara_prosba", komunikat: "Prośba wygasła.", komunikat_en: "Request expired." } }), opis],
+    [new BladApi(0, null), SLOWNIK[jezyk]["blad.siec"]],
+  ]) {
+    const w = zgodaPlatnosci(jezyk, async () => { throw blad; });
+    await w.kliknij("platnosc");
+    assert.strictEqual(w.blad(), tekst);
+  }
+});
+
+// Imię i firma właściciela są w odpowiedzi startowej: ekran startu wita po imieniu także po odświeżeniu strony
+for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const slowa = (k, d = {}) => String(SLOWNIK[jezyk][k] || k).replace(/\{(\w+)\}/g, (_, x) => d[x]);
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, T: slowa, isPL: () => jezyk === "pl", localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    setTimeout: () => 0, clearTimeout() {}, navigator: { language: jezyk }, chosenLocale: () => jezyk, jezykNaStart: () => null, aplWyprzedz() {},
+    api: { aplikacja: async () => ({ agenci: [], rozmowcy: [], gotowosc: { profil_wlasciciela: true }, wlasciciel: { imie: "Ala", firma: "Ogród", jezyk } }) },
+    React: { memo: (f) => f, useSyncExternalStore: (_, f) => f() }, useMemo: (f) => f(), useEffect() {}, useRef: (current) => ({ current }),
+    useState: (v) => [typeof v === "function" ? v() : v, () => {}], useIdJarvo: () => "x", cx: (...a) => a.join(" "), nazwaAgenta: (a) => a,
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props: props || {}, dzieci })), window: { addEventListener() {} }, document: { addEventListener() {} },
+    Robot: 0, Leniwy: 0, Ikona: 0, Przycisk: 0, Awatar: 0, Kompozytor: 0, Podpowiedz: 0, ElementOsi: 0, Spinner: 0 });
+  const { akcje, EkranStartu } = vm.runInContext(["02-sklep.js", "15-os.js", "16-akcje.js", "38-start.js"].map(zrodloStartu).join("\n") + "\n;({ akcje, EkranStartu })", ctx);
+  await akcje.wczytajAplikacje();
+  const napisy = drzewoHtm(EkranStartu({})).filter((x) => typeof x === "string");
+  assert.ok(napisy.some((x) => x.includes("Ala")), "powitanie po imieniu");
+  assert.ok(napisy.includes(slowa("start.firma", { firma: "Ogród" })), "podtytuł z firmą");
+});
+
+// Przerwa w sieci przy otwieraniu rozmowy: po udanym odczycie widać rozmowę na dole, a obserwatory patrzą na nowe węzły
+for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const magazyn = utworzSklep({ ...stanPoczatkowy(), watki: { w: { nieprzeczytane: 0 } } });
+  const pozycje = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, rodzaj: "agent", agent: "jarvo", ts: i, przebieg_id: `p${i}`, tekst: "tekst\n".repeat(20) }));
+  const slowa = (k) => SLOWNIK[jezyk][k] || k, blad = Object.assign(new Error("siec"), { status: 0, tekst: () => slowa("blad.siec") });
+  const haki = {}, obserwowane = { ro: new Set(), io: new Set() };
+  const obserwator = (z) => class { observe(el) { this.el = el; z.add(el); } disconnect() { z.delete(this.el); } };
+  let siec = false, drzewo = [], Watek;
+  const wezel = (nazwa) => ({ nazwa, scrollHeight: 5000, clientHeight: 600, scrollTop: 0, scrollTo({ top }) { this.scrollTop = top - 600; }, children: [],
+    querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: 600 }) });
+  const r = miniReact(magazyn, () => Watek({ id: "w" }));
+  const Io = obserwator(obserwowane.io), Ro = obserwator(obserwowane.ro);
+  const ctx = vm.createContext({ ...r.haki, Os, T: slowa, isPL: () => jezyk === "pl", plytko, sklep: magazyn, useKartyWatku() {}, czekaNaTak: () => false,
+    IntersectionObserver: Io, ResizeObserver: Ro, window: { IntersectionObserver: Io, ResizeObserver: Ro },
+    document: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, api: { rozmowy: {} }, Ruch: { zachowanie: () => "auto" },
+    Strumien: { subskrybuj: () => new Promise(() => {}), naZdarzenie: (t, f) => { haki[t] = f; return () => {}; } },
+    akcje: { dociagnijOs() {}, zapomnijWatek() {}, wczesniejsze() {}, otworzWatek: async () => {
+      if (!siec) throw blad;
+      magazyn.zmien("os", { w: { pozycje, przed: "k", po: "40" } });
+    } },
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props: props || {}, dzieci })), cx: (x) => x, nazwaAgenta: (a) => a,
+    Pusto: "pusto", Spinner: 0, Ikona: 0, Przycisk: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E", PasekPodagentow: 0 });
+  Watek = vm.runInContext(zrodloStartu("31-watek.js") + "\n;Watek", ctx);
+  const refy = new Map();
+  const rysuj = () => r.rysuj((x) => {
+    drzewo = drzewoHtm(x);
+    // węzły, których nie ma na ekranie, znikają; nowe dostają nowy obiekt
+    const teraz = new Set(drzewo.map((y) => y?.props?.ref).filter(Boolean));
+    for (const ref of refy.keys()) if (!teraz.has(ref)) { ref.current = null; refy.delete(ref); }
+    for (const y of drzewo) if (y?.props?.ref && !refy.has(y.props.ref)) refy.set(y.props.ref, y.props.ref.current = wezel(y.props.class));
+  });
+  const zdarzenie = async (f) => { f(); for (let i = 0; i < 10; i++) { rysuj(); await null; } rysuj(); };
+  await zdarzenie(() => {});
+  assert.strictEqual(drzewo[0].props.tytul, slowa("blad.siec"));
+  siec = true;
+  await zdarzenie(() => haki.reset());
+  assert.ok(!drzewo.some((x) => x?.typ === "pusto"), "po udanym odczycie nie ma ekranu błędu");
+  const widac = drzewo.filter((x) => x?.typ === "E").map((x) => x.props.x.id);
+  assert.strictEqual(widac.at(-1), "m39");
+  const [scroller, tresc, gora] = ["j-watek-s", "j-os", "j-os-gora"].map((k) => drzewo.find((x) => x?.props?.class === k).props.ref.current);
+  assert.strictEqual(scroller.scrollTop, 4400);
+  assert.ok(obserwowane.ro.has(tresc) || obserwowane.ro.has(scroller), "dół trzyma się przy nowej treści");
+  assert.ok(obserwowane.io.has(gora), "starsze wiadomości doczytują się przy przewijaniu");
+  // rozmowa chwilowo niedostępna (404), mimo że jej treść jest już w pamięci: po powrocie też stoi na dole
+  siec = false; blad.status = 404;
+  await zdarzenie(() => haki.reset());
+  assert.strictEqual(drzewo[0].typ, "pusto");
+  siec = true;
+  await zdarzenie(() => haki.reset());
+  assert.strictEqual(drzewo.find((x) => x?.props?.class === "j-watek-s").props.ref.current.scrollTop, 4400);
+});
+
 test("PageUp w nowej rozmowie nie przechwytuje klawisza dla ukrytej osi", () => {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   let pole, ukryta = 0, widoczna = 0, przejeto = 0;
@@ -1257,6 +1457,19 @@ test("Kompresja, dopisek i czas tury: wynik nie wraca do oczekiwania, kolejka zn
       eq(ponowiona, { watek: "w", agent: "Kernel", tekst: "/compact opis" });
     }
   } finally { T.wymus = null; }
+});
+
+test("Os.widok: prośba o zgodę zostaje osobną wiadomością z przyciskami, gdy agent w tej samej turze pisze dalej", () => {
+  const p = (id, ts, reszta) => ({ id, ts, rodzaj: "agent", agent: "jarvo", przebieg_id: "r1", ...reszta });
+  for (const [prosba, przed, po] of [
+    ["Kupuję. [[zgoda-platnosc: 49 zł | sklep.pl]]", "Sprawdzam cenę.", "Czekam na Twoją decyzję."],
+    ["Buying. [[zgoda-platnosc: 49 USD | shop.com]]", "Checking the price.", "Waiting for your decision."],
+    ["Taki mam plan. [[czeka-na-tak]]", "Sprawdzam.", "Czekam."], ["Here is the plan. [[czeka-na-tak]]", "Checking.", "Waiting."],
+  ]) {
+    const w = Os.widok([p("m0", 1, { tekst: przed }), p("m1", 2, { tekst: prosba }),
+      p("k1", 3, { rodzaj: "kroki", kroki: [{ ts: 3, narzedzie: "bash" }] }), p("m2", 4, { tekst: po })], []);
+    eq(w.filter((x) => x.rodzaj === "agent").map((x) => [x.id, x.tekst]), [["m0", przed], ["m1", prosba], ["m2", po]]);
+  }
 });
 
 test("Os.widok: karty pod wiadomością, która je zapowiada; w trwającej turze od razu pod dymkiem", () => {
@@ -5998,7 +6211,7 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
           return po(S.os, () => ({ pozycje: znane.concat(str), przed: i > 0 && !od ? "0" : null, po: String(i + str.length) }));
         },
       },
-      subskrypcje: (_k, { watki }) => po(S.post, () => { S.sub = new Set(watki); }),
+      subskrypcje: (_k, { watki }) => po(S.post, () => { S.sub = new Set(watki); if (S.bezOdpowiedzi) throw new Error("siec"); }),
     };
     const document = { visibilityState: "visible", addEventListener: (t, f) => { (sluchacze[t] = sluchacze[t] || new Set()).add(f); },
       removeEventListener: (t, f) => sluchacze[t] && sluchacze[t].delete(f) };
@@ -6068,6 +6281,39 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     eq(widac("w_j"), ["m1", "m2"]);
     await czekaj(20000);
     eq(widac("w_j"), ["m1", "m2"]);
+  });
+
+  // przejścia szybsze niż sieć: serwer na końcu zna otwartą rozmowę, a nowa odpowiedź przychodzi strumieniem
+  rozmowa("powrót do rozmowy, zanim serwer przyjął poprzednią zmianę, nie urywa strumienia", async ({ S, czekaj, otworz }) => {
+    let zamknij = otworz("w_j");
+    await czekaj(3000);
+    S.post = 300;
+    zamknij(); zamknij = otworz("w_k");
+    await czekaj(150);
+    zamknij(); otworz("w_j");
+    await czekaj(2000);
+    eq([...S.sub], ["w_j"]);
+  });
+  rozmowa("starsza zmiana, która doszła po nowszej, nie zostaje na serwerze", async ({ S, czekaj, otworz }) => {
+    S.post = 500;
+    const zamknij = otworz("w_j");
+    await czekaj(150);
+    S.post = 20;
+    zamknij(); otworz("w_k");
+    await czekaj(2000);
+    eq([...S.sub], ["w_k"]);
+  });
+  rozmowa("zmiana bez odpowiedzi serwera: powrót do poprzedniej rozmowy zgłasza ją jeszcze raz", async ({ S, czekaj, otworz }) => {
+    let zamknij = otworz("w_j");
+    await czekaj(3000);
+    S.bezOdpowiedzi = true;
+    zamknij(); zamknij = otworz("w_k");
+    await czekaj(1000);
+    eq([...S.sub], ["w_k"]);
+    S.bezOdpowiedzi = false;
+    zamknij(); otworz("w_j");
+    await czekaj(1000);
+    eq([...S.sub], ["w_j"]);
   });
 
   rozmowa("powrót nie pobiera ponownie strony i zachowuje brakującą odpowiedź", async ({ S, czekaj, otworz, widac }, tekst) => {

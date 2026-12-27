@@ -99,7 +99,7 @@ function PytanieKarty({ k, naStarcie }) {
       if (err.status !== 409 || err.kod !== "nieaktualne") {
         if (err.kod === "wznowienie") setZapisana(tekst);
         if (err.kod === "zapisana_inna") setZapisana(err.dane.odpowiedz);
-        wysylam.current = false; setTrwa(false); setBlad(bladTekst(err));
+        wysylam.current = false; setTrwa(false); setBlad(err.tekst());
         return;
       }
       setKoniec("karta.zamkniete");

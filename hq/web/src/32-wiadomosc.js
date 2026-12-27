@@ -187,8 +187,7 @@ const bezZnacznika = (t, agent) => {
     ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").replace(Os.PROSBA_PLATNOSCI_G, "").trim() : t;
   return String(agent || "").startsWith("s:") ? czysty : bezKarty(czysty);
 };
-const czekaNaTak = (x) => !!(x && (x.czeka_na_tak || String(x.tekst || "").includes(ZNACZNIK_TAK)
-  || (x.przebieg && String(x.przebieg.tekst || "").includes(ZNACZNIK_TAK)) || Os.prosbaPlatnosci(x.tekst)));
+const czekaNaTak = (x) => !!(x && (Os.pyta(x) || (x.przebieg && String(x.przebieg.tekst || "").includes(ZNACZNIK_TAK))));
 
 // Zgoda na płatność: kwota i sklep z prośby agenta, zgodę zapisuje serwer dopiero po kliknięciu właściciela (jeden
 // sklep, jedna płatność, 30 minut); napisane „tak” jej nie daje
@@ -201,8 +200,9 @@ function ZgodaPlatnosci({ prosba, pozycja, tak, ctx }) {
     setStan("wysyla");
     try {
       await wyslij(ctx.watek, { ...prosba, pozycja });
-      setStan(null);
-    } catch (e) { setStan({ blad: (e && e.message) || T("plat.blad") }); }
+      // przyciski zostają zablokowane, aż w rozmowie stanie decyzja; bez strumienia przychodzi tym odczytem
+      akcje.otworzWatek(ctx.watek, true).catch(() => akcje.dociagnijOs(ctx.watek));
+    } catch (e) { setStan({ blad: e.tekst() }); }
   };
   const wysyla = stan === "wysyla";
   return html`<div class="j-tak" role="group" aria-label=${T("plat.etykieta")} data-zgoda-platnosci=${prosba.odbiorca}>
