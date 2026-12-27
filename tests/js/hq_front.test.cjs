@@ -853,6 +853,25 @@ for (const jezyk of ["pl", "en"]) test(`Cofnięty wybór „Do:” na starcie od
     }
   } finally { T.wymus = null; }
 });
+
+// Imię i firma właściciela są w odpowiedzi startowej: ekran startu wita po imieniu także po odświeżeniu strony
+for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const slowa = (k, d = {}) => String(SLOWNIK[jezyk][k] || k).replace(/\{(\w+)\}/g, (_, x) => d[x]);
+  const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, T: slowa, isPL: () => jezyk === "pl", localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    setTimeout: () => 0, clearTimeout() {}, navigator: { language: jezyk }, chosenLocale: () => jezyk, jezykNaStart: () => null, aplWyprzedz() {},
+    api: { aplikacja: async () => ({ agenci: [], rozmowcy: [], gotowosc: { profil_wlasciciela: true }, wlasciciel: { imie: "Ala", firma: "Ogród", jezyk } }) },
+    React: { memo: (f) => f, useSyncExternalStore: (_, f) => f() }, useMemo: (f) => f(), useEffect() {}, useRef: (current) => ({ current }),
+    useState: (v) => [typeof v === "function" ? v() : v, () => {}], useIdJarvo: () => "x", cx: (...a) => a.join(" "), nazwaAgenta: (a) => a,
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props: props || {}, dzieci })), window: { addEventListener() {} }, document: { addEventListener() {} },
+    Robot: 0, Leniwy: 0, Ikona: 0, Przycisk: 0, Awatar: 0, Kompozytor: 0, Podpowiedz: 0, ElementOsi: 0, Spinner: 0 });
+  const { akcje, EkranStartu } = vm.runInContext(["02-sklep.js", "15-os.js", "16-akcje.js", "38-start.js"].map(zrodloStartu).join("\n") + "\n;({ akcje, EkranStartu })", ctx);
+  await akcje.wczytajAplikacje();
+  const napisy = drzewoHtm(EkranStartu({})).filter((x) => typeof x === "string");
+  assert.ok(napisy.some((x) => x.includes("Ala")), "powitanie po imieniu");
+  assert.ok(napisy.includes(slowa("start.firma", { firma: "Ogród" })), "podtytuł z firmą");
+});
+
 // Przerwa w sieci przy otwieraniu rozmowy: po udanym odczycie widać rozmowę na dole, a obserwatory patrzą na nowe węzły
 for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
