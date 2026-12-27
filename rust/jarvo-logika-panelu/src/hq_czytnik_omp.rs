@@ -792,6 +792,7 @@ fn skrot(e: &Value) -> Option<Value> {
             krok.insert("intencja".into(), Value::String(intencja));
             krok.insert("id".into(), Value::String(tekst_or(cm.get("id"), "")));
             krok.insert("wpis".into(), Value::String(id_wpisu.clone()));
+            krok.insert("czas".into(), czas.clone());
             if let Some(u) = argumenty_urzadzenia(&nazwa, argumenty) {
                 krok.insert("args".into(), u);
             }
@@ -2005,6 +2006,7 @@ fn skrot_z_wpisu(w: WpisSurowy) -> (Option<Map<String, Value>>, Option<String>) 
                     krok.insert("intencja".into(), Value::String(intencja));
                     krok.insert("id".into(), Value::String(tekst_or(id.as_ref(), "")));
                     krok.insert("wpis".into(), Value::String(id_wpisu.clone()));
+                    krok.insert("czas".into(), czas.clone());
                     if let Some(u) = argumenty_urzadzenia(&nazwa, args_ref) {
                         krok.insert("args".into(), u);
                     }
@@ -3311,6 +3313,36 @@ mod testy {
         assert_eq!(os2["wpisy"].as_array().unwrap().len(), 3);
         assert_eq!(os2["wpisy"][2]["tekst"], "Koniec po NL");
         assert_eq!(cz.odpowiedzi(&p), Some(1));
+    }
+
+    /// 27.12: w podglądzie podagenta wszystkie 48 kroków miało godzinę pierwszego, bo grupa kroków niosła jeden czas.
+    #[test]
+    fn krok_w_grupie_niesie_czas_swojej_wiadomosci() {
+        let k = Katalog::nowy();
+        let p = k.sciezka().join("czasy.jsonl");
+        let wpis = |id: &str, rodzic: &str, czas: &str, rola: &str, tresc: Value| {
+            json!({"type": "message", "id": id, "parentId": rodzic, "timestamp": czas, "message": {"role": rola, "content": tresc}})
+                .to_string()
+        };
+        let wywolanie =
+            |id: &str| json!([{"type": "toolCall", "id": id, "name": "bash", "arguments": {"command": "ls"}}]);
+        let linie = [
+            serde_json::to_string(&naglowek()).unwrap(),
+            wpis(
+                "u1",
+                "",
+                "2026-12-27T08:04:00Z",
+                "user",
+                json!([{"type": "text", "text": "zrób"}]),
+            ),
+            wpis("a1", "u1", "2026-12-27T08:04:47Z", "assistant", wywolanie("c1")),
+            wpis("a2", "a1", "2026-12-27T08:09:10Z", "assistant", wywolanie("c2")),
+        ];
+        std::fs::write(&p, linie.join("\n") + "\n").unwrap();
+        let os = Czytnik::new().os_sesji(Some(&p), 200, &[], false);
+        let kroki = os["wpisy"][1]["kroki"].as_array().unwrap();
+        let czasy: Vec<&str> = kroki.iter().map(|k| k["czas"].as_str().unwrap()).collect();
+        assert_eq!(czasy, ["2026-12-27T08:04:47Z", "2026-12-27T08:09:10Z"]);
     }
 
     #[test]

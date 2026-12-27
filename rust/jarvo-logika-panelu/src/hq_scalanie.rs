@@ -2887,14 +2887,13 @@ pub(crate) fn pozycje_omp<C: Kontekst>(
                         pole(k, "id").cloned().unwrap_or(Value::Null),
                     ],
                 );
+                // krok ma godzinę swojej wiadomości; grupa kroków z kilku wiadomości nie nadaje wszystkim pierwszej
+                let ts_kroku = match pole(k, "czas").filter(|v| prawdziwa(v)) {
+                    Some(v) => czas(v),
+                    None => ts,
+                };
                 let mut krok = wartosc_z_par(vec![
-                    (
-                        "ts",
-                        wsp.iter()
-                            .find(|(k, _)| k == "ts")
-                            .map(|(_, v)| v.clone())
-                            .unwrap_or(Value::from(0.0)),
-                    ),
+                    ("ts", Value::from(ts_kroku)),
                     ("narzedzie", Value::String(nazwa)),
                     ("verb", verb),
                     ("verb_en", verb_en),
