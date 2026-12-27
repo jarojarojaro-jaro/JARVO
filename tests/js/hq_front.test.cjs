@@ -566,6 +566,16 @@ test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą n
   assert.strictEqual(w[i + 1].x.id, "m19");
 });
 
+test("Spóźnione żądanie starszych wiadomości nie pobiera strony po odpięciu rozmowy", () => {
+  const o = oknoWatku();
+  o.os.pozycje.length = 1;
+  o.rysuj();
+  const wczesniej = o.klasa("j-link j-wczesniej").onClick;
+  o.klasa("j-watek-s").ref.current = null;
+  wczesniej();
+  assert.strictEqual(o.pobrania(), 0);
+});
+
 test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
   const historia = Array.from({ length: 80 }, (_, i) => p(`m${i}`, { tekst: "Raport. ".repeat(1000) }));
   const od = Os.poczatekOkna(historia, historia.length);

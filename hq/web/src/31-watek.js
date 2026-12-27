@@ -212,7 +212,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   }, [granica, pierwsza]);
   const wczesniej = () => {
     const el = scroller.current, o = stanOsi.current;
-    if (!o || (!od && !o.przed) || o.laduje || wysokoscPrzed.current != null) return;
+    if (!el || !o || (!od && !o.przed) || o.laduje || wysokoscPrzed.current != null) return;
     wysokoscPrzed.current = { id: pierwsza, dol: el.scrollHeight - el.scrollTop };
     if (od) odswiezOkno((n) => n + 1);
     else akcje.wczesniejsze(id);
