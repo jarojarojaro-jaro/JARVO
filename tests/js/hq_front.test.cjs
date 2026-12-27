@@ -4576,4 +4576,197 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
   assert.deepStrictEqual(wywolania, [false]);
 });
 
+// ------------------------------------------------------------------------------------------------ lista a otwarta rozmowa
+// 27.12 właściciel: „po lewej pokazuje się, że już jest odpowiedź i powiadomienie, a na czacie nie ma jeszcze”. Prawdziwy
+// strumień (11-strumien.js), akcje (16-akcje.js) i efekt otwarcia rozmowy (31-watek.js) z atrapą serwera i własnym
+// zegarem: serwer rozsyła `watek.zmiana` wszystkim, a `watek.os` tylko subskrybentom wątku, jak strumien.rs.
+{
+  const kodRozm = PRZED.replace("const React = {", "const React = { memo: (f) => f, Fragment: 'F', useLayoutEffect() {},")
+    .replace(/const nazwaAgenta = .*/, "")
+    + ["02-sklep.js", "04-i18n.js", "15-os.js", "11-strumien.js", "16-akcje.js", "31-watek.js"].map((f) => fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
+    + "\n;({ T, sklep, Os, Strumien, akcje, Watek, EFEKTY });";
+  const swiat = () => {
+    let teraz = 1e12, nr = 0;
+    const zegary = new Map(), sluchacze = {};
+    const setTimeout = (f, ms = 0) => { zegary.set(++nr, { f, at: teraz + ms }); return nr; };
+    const clearTimeout = (n) => { zegary.delete(n); };
+    const po = (ms, f) => new Promise((ok, zle) => setTimeout(() => { try { ok(f()); } catch (e) { zle(e); } }, ms));
+    const S = { watki: {}, seq: 0, ramki: [], sub: new Set(), es: null, os: 40, watek: 10, post: 5, siec: true, dziennik: [] };
+    const wid = (d) => d.watek_id;
+    S.nadaj = (typ, d) => {
+      const z = { typ, d, id: `e.${++S.seq}` };
+      S.ramki.push(z);
+      if (S.es && (!wid(d) || S.sub.has(wid(d)))) S.es.daj(z);
+    };
+    // wiadomość agenta: wiersz w bazie, `watek.os` do subskrybentów i `watek.zmiana` do wszystkich (obserwator.rs)
+    S.wiadomosc = (w, id, tekst) => {
+      const x = (S.watki[w] = S.watki[w] || { poz: [], akt: 0 });
+      x.poz.push({ id, rodzaj: "agent", agent: "jarvo", ts: teraz / 1000, tekst });
+      x.akt = teraz / 1000;
+      S.nadaj("watek.os", { watek_id: w });
+      S.nadaj("watek.zmiana", { watek: { id: w, aktywnosc_at: x.akt, podglad: tekst } });
+    };
+    class EventSource {
+      constructor(url) {
+        this.readyState = 1; this.f = {};
+        const q = new URLSearchParams(url.split("?")[1]);
+        S.sub = new Set((q.get("watki") || "").split(",").filter(Boolean));
+        S.es = this;
+        const od = q.get("od");
+        setTimeout(() => {
+          this.f.hello({ data: JSON.stringify({ epoka: "e", kursor: `e.${S.seq}` }), lastEventId: "" });
+          if (od) for (const z of S.ramki) if (Number(z.id.slice(2)) > Number(od.slice(2)) && (!wid(z.d) || S.sub.has(wid(z.d)))) this.daj(z);
+        }, 5);
+      }
+      addEventListener(t, f) { this.f[t] = f; }
+      close() { this.readyState = 2; if (S.es === this) S.es = null; }
+      daj(z) { setTimeout(() => { if (S.es === this) this.f[z.typ]({ data: JSON.stringify(z.d), lastEventId: z.id }); }, 1); }
+    }
+    const siec = () => { if (!S.siec) throw Object.assign(new Error("siec"), { status: 0 }); };
+    const api = {
+      rozmowy: {
+        wez: (w) => po(S.watek, () => { siec(); return { seq: `e.${S.seq}`, watek: { id: w, aktywnosc_at: S.watki[w].akt } }; }),
+        os: (w, { po: od } = {}) => {
+          S.dziennik.push({ t: teraz, w, od: od || null });
+          if (!S.siec) return po(1, siec);
+          const poz = S.watki[w].poz.slice(), i = od ? Number(od) : Math.max(0, poz.length - 80), str = poz.slice(i, i + 80);
+          return po(S.os, () => ({ pozycje: str, przed: i > 0 && !od ? "0" : null, po: String(i + str.length) }));
+        },
+      },
+      subskrypcje: (_k, { watki }) => po(S.post, () => { S.sub = new Set(watki); }),
+    };
+    const document = { visibilityState: "visible", addEventListener: (t, f) => { (sluchacze[t] = sluchacze[t] || new Set()).add(f); },
+      removeEventListener: (t, f) => sluchacze[t] && sluchacze[t].delete(f) };
+    const Zegar = class extends Date { static now() { return teraz; } };
+    const ctx = vm.createContext({ Intl, Date: Zegar, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map, WeakMap, Promise, Error,
+      encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp, Infinity, TextDecoder, AbortController, EventSource, api, document,
+      crypto: { getRandomValues: (a) => a.map((_, i) => i * 37) }, navigator: {}, basePath: () => "", API_ROOT: "/api", zTokenem: () => false,
+      requestAnimationFrame: (f) => setTimeout(f, 16), cancelAnimationFrame: clearTimeout, useState: (v) => [typeof v === "function" ? v() : v, () => {}],
+      useCallback: (f) => f, useKartyWatku: () => {}, html: () => null, cx: () => "",
+      Spinner: 0, Ikona: 0, Pusto: 0, Przycisk: 0, ElementOsi: 0, PasekPodagentow: 0, Kompozytor: 0, czekaNaTak: () => false });
+    ctx.window = { addEventListener() {}, removeEventListener() {} };
+    const M2 = vm.runInContext(kodRozm, ctx, { filename: "hq-rozmowa.js" });
+    M2.Strumien.start();
+    M2.Strumien.naZdarzenie("watek.zmiana", (d) => M2.akcje.poZmianie && M2.akcje.poZmianie(d.watek));       // jak 90-app.js
+    const czekaj = async (ms) => {
+      const koniec = teraz + ms;
+      for (;;) {
+        for (let i = 0; i < 25; i++) await null;
+        const n = [...zegary].filter(([, z]) => z.at <= koniec).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+        if (!n) break;
+        zegary.delete(n[0]); teraz = Math.max(teraz, n[1].at); n[1].f();
+      }
+      teraz = koniec;
+    };
+    const otworz = (w) => { M2.EFEKTY.length = 0; M2.Watek({ id: w }); return M2.EFEKTY.find((f) => (f.od || []).length === 1 && f.od[0] === w && String(f).includes("otworzWatek"))(); };
+    const widac = (w) => ((M2.sklep.stan().os[w] || {}).pozycje || []).map((p) => p.id);
+    const zdarzenie = (t) => [...(sluchacze[t] || [])].forEach((f) => f({}));
+    return { S, M: M2, czekaj, otworz, widac, document, zdarzenie, teraz: () => teraz };
+  };
+  const rozmowa = (nazwa, f) => { for (const [j, tekst] of [["pl", "Gotowe, wynik jest w pliku."], ["en", "Done, the result is in the file."]]) {
+    ASYNC.push((async () => { const x = swiat(); x.M.T.wymus = j; x.S.wiadomosc("w_j", "m1", tekst); x.S.wiadomosc("w_k", "k1", tekst); await x.czekaj(50); try { await f(x, tekst); } catch (e) { e.message = `${nazwa} [${j}]: ${e.message}`; throw e; } })());
+  } };
+
+  rozmowa("otwarcie rozmowy pyta o oś od razu, nie po subskrypcji", async ({ S, czekaj, otworz, widac, teraz }) => {
+    S.post = 1500;
+    const t0 = teraz();
+    otworz("w_j");
+    await czekaj(60);
+    assert.strictEqual(S.dziennik[0].t - t0, 0);
+    eq(widac("w_j"), ["m1"]);
+  });
+
+  rozmowa("otwarta rozmowa na końcu: odpowiedź przychodzi raz, bez drugiego odczytu całej osi", async ({ S, czekaj, otworz, widac }, tekst) => {
+    otworz("w_j");
+    await czekaj(3000);
+    const n = S.dziennik.length;
+    S.wiadomosc("w_j", "m2", tekst);
+    await czekaj(60);
+    eq(widac("w_j"), ["m1", "m2"]);
+    eq(S.dziennik.slice(n).map((x) => x.od), ["1"]);
+  });
+
+  rozmowa("odpowiedź w rozmowie otwartej wcześniej jest w niej przed wejściem", async ({ S, czekaj, otworz, widac }, tekst) => {
+    // 27.12 12:51: odpowiedź Jarva, gdy właściciel pisał u Kernela; po przejściu do Jarva stara treść stała do końca odczytu
+    const zamknij = otworz("w_j");
+    await czekaj(3000);
+    zamknij();
+    otworz("w_k");
+    await czekaj(3000);
+    S.wiadomosc("w_j", "m2", tekst);
+    await czekaj(100);
+    eq(widac("w_j"), ["m1", "m2"]);
+    S.os = 10000;                              // wejście: pełny odczyt trwa, a treść już jest
+    otworz("w_j");
+    await czekaj(20);
+    eq(widac("w_j"), ["m1", "m2"]);
+    await czekaj(20000);
+    eq(widac("w_j"), ["m1", "m2"]);
+  });
+
+  rozmowa("odpowiedź sprzed przyjęcia subskrypcji nie ginie", async ({ S, czekaj, otworz, widac }, tekst) => {
+    S.post = 5000;
+    otworz("w_j");
+    await czekaj(3000);
+    S.nadaj = ((f) => (typ, d) => { if (typ !== "watek.zmiana") f(typ, d); })(S.nadaj);          // sam brak ramki wątku
+    S.wiadomosc("w_j", "m2", tekst);
+    await czekaj(4000);
+    eq(widac("w_j"), ["m1", "m2"]);
+  });
+
+  rozmowa("powrót z tła: odpowiedź z czasu bez subskrypcji dochodzi raz", async ({ S, czekaj, otworz, widac, document, zdarzenie }, tekst) => {
+    otworz("w_j");
+    await czekaj(3000);
+    document.visibilityState = "hidden";
+    S.sub = new Set();                         // lider zapomniał wątek zamrożonej karty
+    const es = S.es; S.es = null;              // i nic do niej nie przyszło
+    S.wiadomosc("w_j", "m2", tekst);
+    S.es = es;
+    await czekaj(500);
+    document.visibilityState = "visible";
+    zdarzenie("visibilitychange");
+    await czekaj(1000);
+    eq(widac("w_j"), ["m1", "m2"]);
+  });
+
+  rozmowa("zerwane połączenie: brakująca odpowiedź jest ponawiana po id, bez duplikatu", async ({ S, czekaj, otworz, widac }, tekst) => {
+    otworz("w_j");
+    await czekaj(3000);
+    S.siec = false;                            // ramka doszła, a zapytanie o treść już nie
+    S.wiadomosc("w_j", "m2", tekst);
+    await czekaj(4000);
+    eq(widac("w_j"), ["m1"]);
+    S.siec = true;
+    await czekaj(8000);
+    eq(widac("w_j"), ["m1", "m2"]);
+    S.wiadomosc("w_j", "m3", tekst);
+    await czekaj(500);
+    eq(widac("w_j"), ["m1", "m2", "m3"]);
+    assert.strictEqual(S.dziennik.filter((x) => !x.od).length, 1);
+  });
+
+  rozmowa("oś odczytana przed ramką, którą `seq` migawki uznaje za znaną, i tak dostaje wiadomość", async ({ S, czekaj, otworz, widac }, tekst) => {
+    otworz("w_j");
+    await czekaj(3000);
+    S.os = 300;
+    S.nadaj("reset", {});
+    await czekaj(2);                           // oś już odczytana, wątek (z `seq`) jeszcze nie
+    S.wiadomosc("w_j", "m2", tekst);
+    await czekaj(1000);
+    eq(widac("w_j"), ["m1", "m2"]);
+  });
+
+  rozmowa("po długiej nieobecności dochodzą wszystkie brakujące wiadomości, także ponad jedną stronę", async ({ S, czekaj, otworz, widac }, tekst) => {
+    otworz("w_j")();
+    await czekaj(3000);
+    const nadaj = S.nadaj;
+    S.nadaj = () => {};
+    for (let i = 2; i < 200; i++) S.wiadomosc("w_j", `m${i}`, tekst);
+    S.nadaj = nadaj;
+    S.wiadomosc("w_j", "m200", tekst);
+    await czekaj(1000);
+    eq(widac("w_j"), Array.from({ length: 200 }, (_, i) => `m${i + 1}`));
+  });
+}
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

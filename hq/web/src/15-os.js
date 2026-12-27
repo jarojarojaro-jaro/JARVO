@@ -84,6 +84,9 @@ const Os = (() => {
       po: kierunek === "przed" && os ? os.po : odp.po || (os && os.po) || null,
     };
   }
+  // strona „po” pełna i z nowym kursorem: serwer ma następne pozycje (ten sam kursor = znów ta sama trwająca tura)
+  const STRONA = 80;
+  const jestDalej = (odp, po) => !!po && !odp.pelny && (odp.pozycje || []).length >= STRONA && odp.po !== po;
   const zWpisu = (wpis) => ({ id: wpis.id, rodzaj: wpis.rodzaj === "system" ? "system" : "wlasciciel", ts: wpis.utworzony_at,
     tekst: wpis.tekst, tryb: wpis.tryb, wpis });
   function osWpis(os, wpis) {
@@ -888,7 +891,7 @@ const Os = (() => {
       : T("msg.czeka_narzedzie", { nazwa: (isPL() ? k.verb : k.verb_en) || k.narzedzie });
   }
 
-  return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
+  return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,

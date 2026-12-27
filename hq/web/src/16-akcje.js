@@ -138,19 +138,36 @@ const akcje = {
   // Migawka wątku: wątek, oś i przebiegi z tekstem do chwili `seq`: aktywne, nieudane do ponowienia (karta z „Ponów”
   // po przeładowaniu) i te, które w sklepie wciąż wyglądają na trwające, choć wątek nie słuchał strumienia (przebieg
   // skończył się, gdy był zamknięty: bez tego dymek kręciłby się do przeładowania strony).
-  otworzWatek(id) {
+  // `przyrost`: z osi tylko to, co doszło od jej kursora (scalone po id pozycji); zamknięty wątek nie dostaje nowych
+  // przebiegów, bo jego ramek karta nie słucha.
+  otworzWatek(id, przyrost) {
     return Strumien.migawka(id, async () => {
-      const [w, os] = await Promise.all([api.rozmowy.wez(id), api.rozmowy.os(id)]);
-      const ids = new Set((w.watek.przebiegi_aktywne || []).map((p) => p.id));
+      const os0 = sklep.stan().os[id], po = przyrost && os0 ? os0.po : null;
+      const [w, os] = await Promise.all([api.rozmowy.wez(id), api.rozmowy.os(id, po ? { po } : {})]);
+      const ids = new Set(((!przyrost || Strumien.slucha(id)) && w.watek.przebiegi_aktywne || []).map((p) => p.id));
       for (const p of Object.values(sklep.stan().przebiegi)) if (p.watek_id === id && !Os.KONCOWE.has(p.stan)) ids.add(p.id);
       const pelne = await Promise.all([...ids].map((pid) => api.przebiegi.wez(pid).then((r) => r.przebieg, () => null)));
-      return { seq: w.seq, watek: w.watek, os, pelne: pelne.filter(Boolean), ponowienia: w.watek.przebiegi_do_ponowienia || [] };
-    }, (r) => sklep.ustaw((s) => ({
-      ...s,
-      watki: { ...s.watki, [id]: r.watek },
-      os: { ...s.os, [id]: Os.osStrona(null, r.os) },
-      przebiegi: { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia), ...Object.fromEntries(r.pelne.map((p) => [p.id, Os.zMigawki(p)])) },
-    })));
+      return { seq: w.seq, watek: w.watek, os, po, pelne: pelne.filter(Boolean), ponowienia: w.watek.przebiegi_do_ponowienia || [] };
+    }, (r) => {
+      sklep.ustaw((s) => ({
+        ...s,
+        // drugi odczyt zaraz po otwarciu zwykle nic nie wnosi: te same obiekty, więc rozmowa nie rysuje się drugi raz
+        watki: r.po && JSON.stringify(s.watki[id]) === JSON.stringify(r.watek) ? s.watki : { ...s.watki, [id]: r.watek },
+        os: r.po && !r.os.pelny && !r.os.pozycje.length ? s.os
+          : { ...s.os, [id]: r.po ? Os.osStrona(s.os[id], r.os, "po") : Os.osStrona(null, r.os) },
+        przebiegi: { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia), ...Object.fromEntries(r.pelne.map((p) => [p.id, Os.zMigawki(p)])) },
+      }));
+      if (Os.jestDalej(r.os, r.po)) akcje.dociagnijOs(id);
+    });
+  },
+  // Lista rozmów nie wyprzedza rozmowy: `watek.zmiana` z nową aktywnością idzie do każdej karty, a treść tylko do
+  // otwartego wątku z działającą subskrypcją. Wątek, którego oś jest już w sklepie (otwarty wcześniej albo z subskrypcją
+  // zgubioną w tle), dostaje więc treść razem z sygnałem, a nie dopiero po wejściu (27.12 właściciel).
+  poZmianie(w) {
+    const akt = (akcje._akt = akcje._akt || {});
+    if (!w || !sklep.stan().os[w.id] || !(w.aktywnosc_at > (akt[w.id] || 0))) return;
+    akt[w.id] = w.aktywnosc_at;
+    if (!Strumien.slychac(w.id)) akcje.otworzWatek(w.id, true).catch(() => akcje.dociagnijOs(w.id));
   },
   // wyjście z wątku: zakończone przebiegi bez kart (zgoda wygasła, odpowiedź na zgodę) wypadają ze sklepu, żeby nie
   // rósł z każdym otwartym wątkiem; następne otwarcie bierze świeżą migawkę
@@ -161,18 +178,25 @@ const akcje = {
     });
   },
 
-  // nowe pozycje osi po watek.os / przebieg.koniec: najwyżej jedno zapytanie na wątek, następne zebrane w jedno
+  // nowe pozycje osi po watek.os / przebieg.koniec: najwyżej jedno zapytanie na wątek, następne zebrane w jedno; bez
+  // sieci i przy błędzie serwera ponawiane, bo zdarzenie o tej wiadomości drugi raz nie przyjdzie
   dociagnijOs(id, pelny) {
     const k = (akcje._os = akcje._os || {});
-    const st = k[id] || (k[id] = { trwa: false, jeszcze: false, pelny: false });
+    const st = k[id] || (k[id] = { trwa: false, jeszcze: false, pelny: false, proba: 0, czas: 0 });
     st.pelny = st.pelny || !!pelny;
     if (st.trwa) { st.jeszcze = true; return; }
+    clearTimeout(st.czas);
     st.trwa = true;
     const os0 = sklep.stan().os[id], calosc = st.pelny || !os0 || !os0.po;
     st.pelny = false;
     api.rozmowy.os(id, calosc ? {} : { po: os0.po }).then((odp) => {
+      st.proba = 0;
       sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: Os.osStrona(calosc ? null : s.os[id], odp, calosc ? undefined : "po") } }));
-    }, () => {}).finally(() => {
+      if (!calosc && Os.jestDalej(odp, os0.po)) st.jeszcze = true;
+    }, (e) => {
+      st.pelny = st.pelny || calosc;
+      if (!e.status || e.status >= 500) st.czas = setTimeout(() => akcje.dociagnijOs(id), [1, 2, 4, 8, 15][Math.min(4, st.proba++)] * 1000);
+    }).finally(() => {
       st.trwa = false;
       if (st.jeszcze) { st.jeszcze = false; akcje.dociagnijOs(id); }
     });

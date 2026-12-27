@@ -1594,11 +1594,18 @@ innych kanałów etap 6.
   wita się od nowa. Lider rozsyła wersję serwera, a każda karta sama porównuje ją ze swoim pakietem (karta
   wczytana już po aktualizacji nie dostaje paska od starszej). `hello` z inną `wersja`
   niż skrót pakietu = pasek „Nowa wersja Jarva” z **Odśwież** (bezczynna schowana karta odświeża się sama, wyżej „Stany”); `silnik: "awaria"` = pasek awarii. Migawka przebiegu (GET z `seq`) nie rwie
-  tekstu: ramki z czasu pobierania czekają w buforze i wchodzą tylko te późniejsze niż `seq`. Obsługiwane
+  tekstu: ramki z czasu pobierania czekają w buforze i wchodzą tylko te późniejsze niż `seq` (oraz zawsze `watek.os`,
+  `watek.wpis` i `przebieg.koniec`: oś i `seq` to dwa odczyty). Obsługiwane
   zdarzenia: `hello`, `reset`, `kursor`, `watek.zmiana`, `watek.usuniety`, `watek.wpis`, `watek.os`, `przebieg.*`
   (stan, delta, komentarz, mysl, narzedzie, podagent, zgoda, koniec, nadzor), `decyzje.zmiana`, `aktualizacja`,
   `agenci.zmiana`; pozostałe (`karta.zmiana`, `flota.stan`, `lista.zmiana`, `sesja.os`, `misje.zmiana`,
   `efekty.zmiana`) są zarejestrowane dla kolejnych części.
+- **Lista nie wyprzedza rozmowy** (`31-watek.js`, `16-akcje.js`): po wejściu oś idzie od razu, a po przyjęciu subskrypcji
+  (i po powrocie karty z tła) drugi, mały odczyt z kursorem `po` dobiera to, co przyszło w międzyczasie. `watek.zmiana`
+  z nową aktywnością dobiera brakujące pozycje także do rozmowy otwartej wcześniej, a teraz schowanej, więc po przejściu
+  do niej odpowiedź już stoi. Nieudany odczyt po sygnale ponawia się po 1, 2, 4, 8, 15 s; pozycje scalają się po `id`.
+  Odpowiedź Hermesa, której nie było w strumieniu tury, serwer wysyła w `przebieg.stan` (`tekst`) przed końcem przebiegu;
+  sama linia `[SILENT]` nie zmienia podglądu ani licznika nieprzeczytanych.
 - **Klient API** (`10-api.js`): `api.rozmowy.*`, `api.przebiegi.*`, `api.sesje.*`, `api.efekty.lista`,
   `api.aplikacja` (`GET /app`), `api.aktualizacjaStan` i `api.aktualizacja(action, gdy)` (`/update`),
   `api.podpowiedzi` i `api.reakcja` (`/podpowiedzi`), `api.subskrypcje`, `api.wyloguj`. Każde zapytanie niesie `X-Jarvo-Request: 1` (ochrona zapisu, sekcja 3) i, na dashboardzie bez

@@ -124,7 +124,11 @@ const Strumien = (() => {
   const bufory = new Map();          // wątek → ramki z czasu pobierania migawki
   const kolejkiMigawek = new Map();  // wątek → obietnica poprzedniej migawki (jedna naraz na wątek)
   const haki = new Map();            // typ → Set(fn(dane, ramka))
-  const czekajacy = [];              // {watki, ok}: subskrypcje czekające na potwierdzenie lidera
+  const slyszane = new Map();        // wątek tej karty → chwila ostatniej ramki: subskrypcja na pewno działa
+  // watek.os, watek.wpis i koniec przebiegu przechodzą po migawce zawsze: jej `seq` i jej oś to dwa osobne odczyty,
+  // więc ramka starsza niż `seq` może mówić o wiadomości, której oś jeszcze nie miała (powtórka niczego nie zmienia)
+  const ZNAKI_OSI = new Set(["watek.os", "watek.wpis", "przebieg.koniec"]);
+  let czekajacy = null;              // {watki, ok}: subskrypcja tej karty czekająca na potwierdzenie lidera
   let dziala = false, bc = null, es = null, lider = false, klient = null, kursor = null, ostatnia = 0;
   let zwolnij = null, przerwij = null, proba = 0, wyslane = "", stan = "laczy";
   let czasCiszy = 0, czasPonow = 0, czasSub = 0, czasPrzerwy = 0, czasPowtorz = 0;
@@ -184,6 +188,7 @@ const Strumien = (() => {
     if (z.typ === "kursor") return;
     const w = watekRamki(d);
     if (w && !moje.has(w)) return;                                 // ramka wątku innej karty
+    if (w) slyszane.set(w, Date.now());
     if (w && bufory.has(w)) { bufory.get(w).push(z); return; }
     wykonaj(z);
   }
@@ -255,10 +260,10 @@ const Strumien = (() => {
   }
 
   function potwierdz(watki) {
-    const jest = new Set(watki);
-    for (let i = czekajacy.length - 1; i >= 0; i--) {
-      if (czekajacy[i].watki.every((w) => jest.has(w))) { czekajacy[i].ok(); czekajacy.splice(i, 1); }
-    }
+    if (!czekajacy || !czekajacy.watki.every((w) => watki.includes(w))) return;
+    const { ok } = czekajacy;
+    czekajacy = null;
+    ok();
   }
 
   function planujSub() {
@@ -276,16 +281,12 @@ const Strumien = (() => {
     }, 100);
   }
 
-  // wątki tej karty; obietnica spełnia się, gdy lider zgłosił je serwerowi (najwyżej 2 s czekania)
+  // wątki tej karty; obietnica spełnia się, gdy lider zgłosił je serwerowi (nowsza subskrypcja karty ją zastępuje)
   function subskrybuj(watki) {
     moje.clear();
     for (const w of watki || []) moje.add(w);
     const lista = [...moje];
-    const obietnica = new Promise((ok) => {
-      const wpis = { watki: lista, ok };
-      czekajacy.push(wpis);
-      setTimeout(() => { const i = czekajacy.indexOf(wpis); if (i >= 0) { czekajacy.splice(i, 1); ok(); } }, 2000);
-    });
+    const obietnica = new Promise((ok) => { czekajacy = { watki: lista, ok }; });
     if (lider) planujSub();
     else nadaj({ t: "sub", karta, watki: lista });
     return obietnica;
@@ -304,7 +305,7 @@ const Strumien = (() => {
         wgraj(wynik);
         const seq = wynik && wynik.seq;
         bufory.delete(watek);
-        for (const z of bufor) if (!seq || !z.id || Os.porownaj(z.id, seq) > 0) wykonaj(z);
+        for (const z of bufor) if (!seq || !z.id || ZNAKI_OSI.has(z.typ) || Os.porownaj(z.id, seq) > 0) wykonaj(z);
         return wynik;
       } catch (e) {
         bufory.delete(watek);
@@ -429,5 +430,6 @@ const Strumien = (() => {
     return () => haki.get(typ).delete(f);
   }
 
-  return { start, stop, subskrybuj, migawka, naZdarzenie, jestLiderem: () => lider };
+  return { start, stop, subskrybuj, migawka, naZdarzenie, jestLiderem: () => lider, slucha: (w) => moje.has(w),
+    slychac: (w) => Date.now() - (slyszane.get(w) || 0) < 2000 };
 })();

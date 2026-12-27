@@ -43,12 +43,24 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   useEffect(() => {
     let zywy = true;
     setBlad(null);
-    const wczytaj = () => akcje.otworzWatek(id).catch((e) => { if (zywy) setBlad(e); });
-    Strumien.subskrybuj([id]).then(() => { if (zywy) wczytaj(); });
+    // nieudane odświeżenie nie zasłania rozmowy, którą już widać: oś ponawia sama
+    const wczytaj = (przyrost) => akcje.otworzWatek(id, przyrost).catch((e) => {
+      if (!zywy) return;
+      if (sklep.stan().os[id] && !(e.status >= 400 && e.status < 500)) akcje.dociagnijOs(id);
+      else setBlad(e);
+    });
+    // Oś idzie od razu, bez czekania na subskrypcję; co przyszło, zanim serwer ją przyjął, dochodzi drugim, małym
+    // odczytem. Tak samo po powrocie karty z tła: lider mógł w tym czasie zapomnieć jej wątek
+    const dogon = () => Strumien.subskrybuj([id]).then(() => { if (zywy) wczytaj(true); });
+    const wraca = () => { if (document.visibilityState === "visible") dogon(); };
+    wczytaj();
+    dogon();
+    document.addEventListener("visibilitychange", wraca);
     const haki = [
+      () => document.removeEventListener("visibilitychange", wraca),
       Strumien.naZdarzenie("watek.os", (d) => d.watek_id === id && akcje.dociagnijOs(id, d.pelny)),
       Strumien.naZdarzenie("przebieg.koniec", (d) => d.watek_id === id && akcje.dociagnijOs(id)),
-      Strumien.naZdarzenie("reset", wczytaj),
+      Strumien.naZdarzenie("reset", () => wczytaj()),
     ];
     return () => { zywy = false; haki.forEach((f) => f()); Strumien.subskrybuj([]); akcje.zapomnijWatek(id); };
   }, [id]);

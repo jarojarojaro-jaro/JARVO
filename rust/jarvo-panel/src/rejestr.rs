@@ -2778,7 +2778,8 @@ impl Rejestr {
         let nazwa = nazwy.get(&agent).cloned().unwrap_or_else(|| agent.clone());
         let tekst = match stan {
             "gotowe" => {
-                let t = TAGI_PODGLADU_RE.replace_all(dz_tekst.unwrap_or(""), "");
+                let t = jarvo_logika_panelu::hq_scalanie::bez_ciszy(dz_tekst.unwrap_or(""));
+                let t = TAGI_PODGLADU_RE.replace_all(&t, "");
                 let t = t.trim();
                 if t.is_empty() {
                     "gotowe".to_owned()
@@ -2929,6 +2930,7 @@ impl Rejestr {
         }
         if jako_tekst(p2.get("zrodlo")) != "nadzor"
             && !matches!(stan, "anulowane" | "wlaczony")
+            && !(stan == "gotowe" && dz_tekst.as_deref().is_some_and(cicha))
             && self.liczy_aktywnosc(&p2)
         {
             self.aktywnosc_po_wew(st, &p2, stan, dz_tekst.as_deref());
@@ -3073,6 +3075,13 @@ impl Rejestr {
                 dz.dopisz(&format!("\n\n{w}"));
             } else {
                 dz.ustaw_wynik(w);
+                // tekst, którego nie było w strumieniu tury, idzie do otwartej rozmowy przed końcem przebiegu: lista
+                // dostaje go zaraz po nim, a oś dopiero z osobnego odczytu
+                if jako_tekst(p.get("zrodlo")) != "nadzor" && !cicha(w) {
+                    let tekst = Value::String(dz.tekst.clone());
+                    let caly = mapa_z_pol(vec![("id", Value::String(pid.clone())), ("tekst", tekst)]);
+                    self.nadaj_wew(st, &p, "przebieg.stan", mapa_z_pol(vec![("przebieg", Value::Object(caly))]));
+                }
             }
             odpowiedz = w.trim().to_owned();
         }
@@ -3326,6 +3335,11 @@ pub(crate) fn z_k<T>(
         przerwanie: &mut przerwanie,
     };
     f(&mut k)
+}
+
+/// Odpowiedź złożona z samej linii `[SILENT]`: oś jej nie pokazuje, więc lista rozmów nie zapowiada wiadomości.
+fn cicha(tekst: &str) -> bool {
+    !tekst.trim().is_empty() && jarvo_logika_panelu::hq_scalanie::bez_ciszy(tekst).is_empty()
 }
 
 fn zwiniety(tekst: &str, maks: usize) -> String {
