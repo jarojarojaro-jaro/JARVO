@@ -656,7 +656,9 @@ fn ze_zmiana_jezyka<T>(
 ) -> io::Result<T> {
     let Some(jezyk) = jezyk else { return zapisz() };
     let przed = poprzednia_tresc(&stan.user_md)?;
-    let bylo_en = przed.as_deref().is_some_and(|t| po_angielsku(&String::from_utf8_lossy(t)));
+    let bylo_en = przed
+        .as_deref()
+        .is_some_and(|t| po_angielsku(&String::from_utf8_lossy(t)));
     if bylo_en == (jezyk == "en") {
         return zapisz();
     }
@@ -686,7 +688,8 @@ async fn trasa_jezyk(State(stan): State<Stan>, request: Request) -> Response {
             Some(j @ ("pl" | "en")) => Ok(j.to_owned()),
             _ => Err("jezyk".to_owned()),
         }
-    }).await;
+    })
+    .await;
     let jezyk = match wynik {
         Ok(j) => j,
         Err(odp) => return odp,
@@ -695,7 +698,9 @@ async fn trasa_jezyk(State(stan): State<Stan>, request: Request) -> Response {
         let _guard = stan.pierwsza_zamek.lock().unwrap_or_else(|e| e.into_inner());
         ze_zmiana_jezyka(&stan, Some(&jezyk), false, || zapisz_jezyk(&stan.user_md, &jezyk))?;
         Ok::<_, io::Error>(wlasciciel_sciezka(&stan.user_md))
-    }).await {
+    })
+    .await
+    {
         Ok(Ok(w)) => crate::odpowiedz_json(200, &w),
         Ok(Err(_)) => crate::blad(500, "zapis", ZAPIS_PROFILU_PL, ZAPIS_PROFILU_EN),
         Err(_) => blad_wewnetrzny(),

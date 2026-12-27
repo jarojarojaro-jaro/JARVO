@@ -1201,7 +1201,10 @@ fn przebieg(
         .join(", ");
     pisz(log, &format!("Modele: {} · {tier_text}", fleet.provider()))?;
     let sciezki_tokenow = fleet::sciezki_floty(&fleet, &uklad)?;
-    let (_, knowledge) = sciezki_tokenow.iter().find(|(k, _)| k == "KNOWLEDGE_DIR").expect("KNOWLEDGE_DIR");
+    let (_, knowledge) = sciezki_tokenow
+        .iter()
+        .find(|(k, _)| k == "KNOWLEDGE_DIR")
+        .expect("KNOWLEDGE_DIR");
     uklad.en = angielski(Path::new(knowledge), env_process)?;
     let jarvo_dir = sciezki_tokenow
         .iter()
@@ -1374,7 +1377,14 @@ fn przebieg(
     pisz(log, &format!("✓ Jarvo HQ: {hq_rel}"))?;
     let dane_wiedzy = wiedza::wiedza_fleet(app, env_process, &fleet, &profiles_out)?;
     util::write_json(&out.join("wiedza").join("fleet.json"), &dane_wiedzy)?;
-    let n_repo = wiedza::repo_do_skarbca(app, env_process, &fleet, &out.join("wiedza").join("repo"), &dane_wiedzy, uklad.en)?;
+    let n_repo = wiedza::repo_do_skarbca(
+        app,
+        env_process,
+        &fleet,
+        &out.join("wiedza").join("repo"),
+        &dane_wiedzy,
+        uklad.en,
+    )?;
     let n_toz = wiedza::tozsamosc_do_skarbca(
         env_process,
         &fleet,

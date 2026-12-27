@@ -544,7 +544,14 @@ fn usun_koniec_z_tekstu(tekst: &str, koniec: &str) -> String {
     format!("{}\n", bez.trim_end_matches(system::py_isspace))
 }
 
-fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(String, String)], en: bool) -> Wynik<i64> {
+fn tozsamosc_agenta(
+    env: &Env,
+    fleet: &Fleet,
+    a: &Agent,
+    out: &Path,
+    tokens: &[(String, String)],
+    en: bool,
+) -> Wynik<i64> {
     fs::create_dir_all(out).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, out)))?;
     let soul_p = fleet::wersja(a.dir().join("SOUL.md"), en);
     let zasady_p = fleet::wersja(a.dir().join(fleet::ZASADY_FILE), en);
@@ -576,7 +583,10 @@ fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(
     let mapa = if en && a.name == fleet.orchestrator() {
         "“Jarvo A to Z” (`jarvo/jak działa jarvo`)".to_owned()
     } else if en {
-        format!("“{} A to Z” in my knowledge directory (`agenci/{}/`)", a.hq_short, a.name)
+        format!(
+            "“{} A to Z” in my knowledge directory (`agenci/{}/`)",
+            a.hq_short, a.name
+        )
     } else if a.name == fleet.orchestrator() {
         "„Jarvo od A do Z” (`jarvo/jak działa jarvo`)".to_owned()
     } else {
@@ -592,7 +602,8 @@ fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(
                 "_The prompt includes the fleet protocol (`shared/`) and model calibration here._"
             } else {
                 "_W prompcie stoi tu protokół floty (`shared/`) i kalibracja pod model._"
-            }.to_owned(),
+            }
+            .to_owned(),
         ),
         (
             fleet::MAPA_MARKER,
@@ -624,7 +635,10 @@ fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(
         ("SOUL.md".to_owned(), Some(soul_p)),
         ("ZASADY.md".to_owned(), Some(zasady_p)),
         ("KRYTYCZNE.md".to_owned(), Some(zrodlo_konca)),
-        ("MAPA.md".to_owned(), Some(fleet::wersja(a.dir().join(fleet::MAPA_FILE), en))),
+        (
+            "MAPA.md".to_owned(),
+            Some(fleet::wersja(a.dir().join(fleet::MAPA_FILE), en)),
+        ),
         (
             "MAPA-nakladka.md".to_owned(),
             match nakladka {

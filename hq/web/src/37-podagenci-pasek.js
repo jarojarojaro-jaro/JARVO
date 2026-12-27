@@ -36,7 +36,7 @@ Object.assign(SLOWNIK.en, {
   "pod.zadania": { one: "{n} task", other: "{n} tasks" },
   "pod.gotowe": { one: "{n} done", other: "{n} done" }, "pod.pomoc": { one: "{n} needs help", other: "{n} need help" },
   "pod.blokada": { one: "{n} blocked", other: "{n} blocked" }, "pod.blad": { one: "{n} failed", other: "{n} failed" },
-  "pod.trwa": "{n} in progress", "pod.kolejka": "{n} queued", "pod.odczyt": "checking status ({n})", "pod.przerwana": "{n} stopped",
+  "pod.trwa": "{n} in progress", "pod.kolejka": "{n} queued", "pod.odczyt": "checking status ({n})", "pod.przerwana": { one: "{n} stopped", other: "{n} stopped" },
   "pod.powrot": "Back to tasks", "pod.inne": "Other assignments",
   "pod.st_czeka": "scheduled", "pod.log_pusty": "Nothing written yet.", "pod.zlecenie": "Task", "pod.wiadomosc": "Message",
   "pod.bez_odpowiedzi": "No answer yet: the helper delivers it in one piece at the end.", "pod.linia": "{plik}, line {n}: {tekst}",

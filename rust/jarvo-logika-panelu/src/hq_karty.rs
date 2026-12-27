@@ -121,7 +121,12 @@ pub(crate) fn etap(
         "done" => "gotowe",
         // Archiwum zawiera też zadania odłożone przed ukończeniem. Tak samo rozróżnia je Oś floty.
         "archived" if ukonczona => "gotowe",
-        "archived" if matches!(wynik, Some("crashed" | "timed_out" | "spawn_failed" | "gave_up" | "failed")) => {
+        "archived"
+            if matches!(
+                wynik,
+                Some("crashed" | "timed_out" | "spawn_failed" | "gave_up" | "failed")
+            ) =>
+        {
             "porzucona"
         }
         "archived" => "przerwana",
@@ -558,7 +563,11 @@ pub fn stan_kart<E: BladKarty>(
             runs.last().and_then(|r| r.outcome.as_deref()),
         );
         // Techniczna notatka o zamknięciu uruchomienia nie jest wynikiem pracy.
-        let podsumowanie = if przerwane_archiwum { "" } else { ostatni_summary(&prace).unwrap_or("") };
+        let podsumowanie = if przerwane_archiwum {
+            ""
+        } else {
+            ostatni_summary(&prace).unwrap_or("")
+        };
         let ocena = ostatni_summary(&sedzia).unwrap_or("");
         let lista_plikow = pliki(runs.iter().rev().map(|r| &r.metadata)).map_err(E::from)?;
         let notatka_out = albo_out!((zrodla.utajnij)(&przytnij(&notatka, NOTATKA_MAKS as i64)));
@@ -614,7 +623,10 @@ pub fn stan_kart<E: BladKarty>(
             unreachable!()
         };
         if przerwane_archiwum {
-            karta.insert("powod_en".to_owned(), Value::from("The task was archived before it was finished."));
+            karta.insert(
+                "powod_en".to_owned(),
+                Value::from("The task was archived before it was finished."),
+            );
         }
         if let Some(od) = czeka_od {
             let sekundy: f64 = runs
@@ -1000,7 +1012,10 @@ mod testy {
         assert_eq!(karty["t_cccc"]["etap"], "porzucona");
         for id in ["t_aaaa", "t_cccc"] {
             assert_eq!(karty[id]["podsumowanie"], "");
-            assert_eq!(karty[id]["powod"], "Zadanie przeniesiono do archiwum przed ukończeniem.");
+            assert_eq!(
+                karty[id]["powod"],
+                "Zadanie przeniesiono do archiwum przed ukończeniem."
+            );
             assert_eq!(karty[id]["powod_en"], "The task was archived before it was finished.");
         }
     }

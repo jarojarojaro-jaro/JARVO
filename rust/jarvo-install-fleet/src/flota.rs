@@ -1618,7 +1618,10 @@ mod testy {
         let wzory = k.path().join("profiles/jarvo/skills/fleet");
         for (plik, tekst) in [
             ("mission-ledger/references/INDEX.template.md", "# Index"),
-            ("onboarding-interview/references/USER.template.md", include_str!("../../../profiles/jarvo/skills/fleet/onboarding-interview/references/USER.template.md")),
+            (
+                "onboarding-interview/references/USER.template.md",
+                include_str!("../../../profiles/jarvo/skills/fleet/onboarding-interview/references/USER.template.md"),
+            ),
         ] {
             let p = wzory.join(plik);
             fs::create_dir_all(p.parent().unwrap()).unwrap();

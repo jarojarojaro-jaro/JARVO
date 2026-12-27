@@ -1193,7 +1193,10 @@ pub(crate) fn wersja(mut plik: PathBuf, en: bool) -> PathBuf {
 
 fn calibration_block(app: &Path, model_id: &str, orchestrator: bool, en: bool) -> Wynik<String> {
     let family = model_family(Some(model_id));
-    let path = wersja(zlacz_wiele(app, &["shared", "calibration", &format!("{family}.md")]), en);
+    let path = wersja(
+        zlacz_wiele(app, &["shared", "calibration", &format!("{family}.md")]),
+        en,
+    );
     if !path.exists() {
         return Ok(String::new());
     }
@@ -1220,7 +1223,11 @@ fn calibration_block(app: &Path, model_id: &str, orchestrator: bool, en: bool) -
     if body.is_empty() {
         Ok(String::new())
     } else {
-        let naglowek = if en { NAGLOWEK_KALIBRACJI_EN } else { "## Jak pracuję na tym modelu" };
+        let naglowek = if en {
+            NAGLOWEK_KALIBRACJI_EN
+        } else {
+            "## Jak pracuję na tym modelu"
+        };
         Ok(format!("{naglowek} ({model_id})\n{body}"))
     }
 }
@@ -1364,7 +1371,10 @@ pub(crate) fn sciezki_mapy(tokeny: &[(String, String)], agent: &str, en: bool) -
         (nazwa("robocze", "workspaces"), tok("WORKSPACES_DIR")),
         (nazwa("od właściciela", "from the owner"), tok("INBOX_DIR")),
         (nazwa("mój profil", "my profile"), profil.clone()),
-        (nazwa("pamięć (MEMORY.md, USER.md)", "memory (MEMORY.md, USER.md)"), format!("{profil}/memories")),
+        (
+            nazwa("pamięć (MEMORY.md, USER.md)", "memory (MEMORY.md, USER.md)"),
+            format!("{profil}/memories"),
+        ),
         (nazwa("skrypty", "scripts"), format!("{profil}/scripts")),
     ]
 }
