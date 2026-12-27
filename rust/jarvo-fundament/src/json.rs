@@ -8,7 +8,7 @@ use crate::przenosne::{self, Kodowanie};
 use crate::system;
 
 mod unicode;
-pub use unicode::{dodaj_utf8, kody_z_napisu, napis_z_kodow, napis_z_wtf8, wtf8_z_napisu};
+pub use unicode::{dodaj_utf8, kody_z_napisu, napis_z_kodow};
 
 /// `Number` z arbitrary_precision przechowuje leksykalną postać liczby. Python nie ma
 /// całkowitego ujemnego zera: na wejściu -0 zawsze przechodzi w 0. Tylko ten wolny

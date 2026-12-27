@@ -4347,10 +4347,6 @@ mod testy {
         let tekst = tekst_sciezki(Path::new(OsStr::from_bytes(bajty)));
         assert!(tekst.contains('\u{fffe}'));
         assert_eq!(sciezka_z_tekstu(&tekst).as_os_str().as_bytes(), bajty);
-        use jarvo_fundament::json::{napis_z_wtf8, wtf8_z_napisu};
-        let wewn = napis_z_wtf8(b"a\xed\xb0\x80b");
-        assert!(wewn.contains('\u{fffe}'));
-        assert_eq!(wtf8_z_napisu(&wewn), b"a\xed\xb0\x80b");
         let k = Katalog::nowy();
         let root = k.sciezka().join(Path::new(OsStr::from_bytes(b"jarvo-\xff")));
         let program = root.join("program").join("python");
