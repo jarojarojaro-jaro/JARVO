@@ -610,6 +610,16 @@ test("Aplikacja osadzona po wczytaniu rozmówców nie zostawia drugiej kopii w p
   eq(otworz("a"), ["a"]);
 });
 
+test("Pusty przyrost bez tablicy pozycji nie usuwa wiadomości ani nie zmienia widoku", () => {
+  const os = Os.osStrona(null, { pozycje: [p("a")], po: "k" });
+  for (const odp of [{ po: "k" }, { po: "k", pozycje: null }]) {
+    assert.strictEqual(Os.osStrona(os, odp, "po"), os);
+  }
+  const inna = p("a", { kroki: [{ wynik: { tekst: "nowy" } }] });
+  const stara = Os.osStrona(null, { pozycje: [p("a", { kroki: [{ wynik: { tekst: "stary" } }] })], po: "k" });
+  eq(Os.osStrona(stara, { po: "k", pozycje: [inna] }, "po").pozycje, [inna]);
+});
+
 test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
   const historia = Array.from({ length: 80 }, (_, i) => p(`m${i}`, { tekst: "Raport. ".repeat(1000) }));
   const od = Os.poczatekOkna(historia, historia.length);

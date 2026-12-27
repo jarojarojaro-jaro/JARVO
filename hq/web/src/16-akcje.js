@@ -155,7 +155,7 @@ const akcje = {
         ...s,
         // drugi odczyt zaraz po otwarciu zwykle nic nie wnosi: te same obiekty, więc rozmowa nie rysuje się drugi raz
         watki: r.po && JSON.stringify(s.watki[id]) === JSON.stringify(r.watek) ? s.watki : { ...s.watki, [id]: r.watek },
-        os: r.po && !r.os.pelny && !r.os.pozycje.length ? s.os
+        os: r.po && !r.os.pelny && !r.os.pozycje?.length ? s.os
           : { ...s.os, [id]: r.po ? Os.osStrona(s.os[id], r.os, "po") : Os.osStrona(null, r.os) },
         przebiegi: { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia), ...Object.fromEntries(r.pelne.map((p) => [p.id, Os.zMigawki(p)])) },
       }));
