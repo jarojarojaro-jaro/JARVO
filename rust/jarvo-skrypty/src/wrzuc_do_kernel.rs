@@ -4,7 +4,7 @@
 //! jak każdą inną, a odpowiedź idzie do rozmowy sesji.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::otoczenie::Proces;
@@ -211,6 +211,24 @@ fn wykonaj(dane: &Path, dom: Option<&Path>, argv: &[String]) -> (i32, String, St
     (1, wyjscie, bledy)
 }
 
+/// Katalog domowy, względem którego stoją skrzynki: ten sam co u panelu i wykonawcy sesji, czyli dom procesu.
+/// Proces agenta ma jako dom katalog swojego profilu w danych Jarva: wtedy liczy się dom konta, a bez niego polecenie
+/// odmawia, żeby wiadomość nie trafiła do skrzynki w profilu, której nikt nie czyta. `None` to dom procesu.
+fn dom_skrzynek(
+    dane: &Path,
+    dom_procesu: Option<PathBuf>,
+    dom_konta: impl FnOnce() -> Option<PathBuf>,
+) -> Result<Option<PathBuf>, String> {
+    if !dom_procesu.is_some_and(|dom| dom.starts_with(dane)) {
+        return Ok(None);
+    }
+    (dom_konta().map(Some)).ok_or_else(|| {
+        "proces agenta ma katalog domowy w swoim profilu, a katalogu domowego konta nie da się ustalić: \
+         skrzynki sesji leżą poza profilem"
+            .to_owned()
+    })
+}
+
 /// Uruchamia `jarvo skrypt wrzuc_do_kernel` z argumentami bez nazwy skryptu.
 pub(crate) fn uruchom(argv: &[String]) -> i32 {
     let dane = match profiles__sciezki::dane(&Proces) {
@@ -220,8 +238,13 @@ pub(crate) fn uruchom(argv: &[String]) -> i32 {
             return 1;
         }
     };
-    // skrzynki leżą w domu konta, a proces agenta ma w HOME dom swojego profilu
-    let dom = jarvo_fundament::system::dom_konta();
+    let dom = match dom_skrzynek(&dane, jarvo_fundament::system::dom().ok(), jarvo_fundament::system::dom_konta) {
+        Ok(dom) => dom,
+        Err(e) => {
+            wypisz_stderr(&format!("błąd: {e}\n"));
+            return 1;
+        }
+    };
     let (kod, wyjscie, bledy) = wykonaj(&dane, dom.as_deref(), argv);
     wypisz_stdout(&wyjscie);
     wypisz_stderr(&bledy);
@@ -230,7 +253,6 @@ pub(crate) fn uruchom(argv: &[String]) -> i32 {
 
 #[cfg(test)]
 mod testy {
-    use std::path::PathBuf;
 
     use jarvo_fundament::testowe::Katalog;
 
@@ -386,6 +408,20 @@ mod testy {
         assert_eq!((kod, bledy.as_str()), (0, ""));
         assert!(wyjscie.starts_with("Kernel · 7: zapisane"), "{wyjscie}");
         assert_eq!(p.nowe("kernel").len(), 1);
+    }
+
+    #[test]
+    fn dom_skrzynek_to_dom_procesu_a_u_agenta_dom_konta() {
+        let dane = Path::new("/srv/jarvo/dane");
+        let konto = || Some(PathBuf::from("/home/jan"));
+        // usługa i terminal właściciela: dom procesu, także gdy różni się od domu z bazy kont
+        assert_eq!(dom_skrzynek(dane, Some("/srv/jan".into()), konto), Ok(None));
+        assert_eq!(dom_skrzynek(dane, None, konto), Ok(None));
+        // proces agenta: dom w profilu
+        let profil = PathBuf::from("/srv/jarvo/dane/profiles/jarvo/home");
+        assert_eq!(dom_skrzynek(dane, Some(profil.clone()), konto), Ok(Some("/home/jan".into())));
+        let blad = dom_skrzynek(dane, Some(profil), || None).unwrap_err();
+        assert!(blad.contains("katalogu domowego konta nie da się ustalić"), "{blad}");
     }
 
     #[test]
