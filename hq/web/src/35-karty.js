@@ -73,35 +73,39 @@ function PytanieKarty({ k, naStarcie }) {
   const wysylam = useRef(false);
   const [trwa, setTrwa] = useState(false);
   const [koniec, setKoniec] = useState("");
+  const [zapisana, setZapisana] = useState("");
   const [blad, setBlad] = useState("");
   const wyslij = async (e) => {
     e.preventDefault();
-    const tekst = e.currentTarget.elements.odpowiedz.value.trim();
+    const tekst = zapisana || e.currentTarget.elements.odpowiedz.value.trim();
     if (!tekst || wysylam.current) return;
     wysylam.current = true; setTrwa(true); setBlad("");
     try {
       await api.karty.odpowiedz(k.task_id, k.pytanie, tekst);
-      try { sessionStorage.removeItem(klucz); } catch (_) { /* tryb prywatny */ }
       setKoniec("karta.zapisano");
     } catch (err) {
-      if (err.status !== 409) {
+      if (err.status !== 409 || err.kod !== "nieaktualne") {
+        if (err.kod === "wznowienie") setZapisana(tekst);
+        if (err.kod === "zapisana_inna") setZapisana(err.dane.odpowiedz);
         wysylam.current = false; setTrwa(false); setBlad(bladTekst(err));
         return;
       }
       setKoniec("karta.zamkniete");
     }
+    try { sessionStorage.removeItem(klucz); } catch (_) { /* tryb prywatny */ }
     if (naStarcie) akcje.wczytajPodpowiedzi();
   };
   if (koniec) return html`<p role="status">${T(koniec)}</p>`;
   return html`<form class="j-karta-pytanie" onSubmit=${wyslij}>
     <label>${k.powod}
-      <textarea name="odpowiedz" rows="2" required maxlength="4000" disabled=${trwa} defaultValue=${szkic}
+      <textarea key=${!!zapisana} name="odpowiedz" rows="2" required maxlength="4000" disabled=${trwa}
+        readOnly=${!!zapisana} defaultValue=${zapisana || szkic}
         placeholder=${T("karta.odpowiedz")} onInput=${(e) => {
           try { sessionStorage.setItem(klucz, e.currentTarget.value); } catch (_) { /* zostaje w polu */ }
         }}></textarea>
     </label>
     ${blad && html`<span role="alert">${blad}</span>`}
-    <button class="j-link" type="submit" disabled=${trwa}>${T("karta.wyslij")}</button>
+    <button class="j-link" type="submit" disabled=${trwa}>${T(zapisana ? "karta.wznow" : "karta.wyslij")}</button>
   </form>`;
 }
 

@@ -188,6 +188,7 @@ struct Odpowiedz {
 #[derive(Debug, PartialEq)]
 enum BladOdpowiedzi {
     Nieaktualne,
+    ZapisanaInna(String),
     Zapis,
     Wznowienie,
 }
@@ -217,10 +218,10 @@ fn zapisz_odpowiedz(
         return Err(Nieaktualne);
     }
     let klucz = format!("[HQ:{}] ", odp.pytanie);
-    let komentarz = format!("{klucz}{}", odp.tekst.trim());
     let zapisany = conn
         .query_row(
-            "SELECT body FROM task_comments WHERE task_id=?1 AND author='wlasciciel' AND instr(body,?2)=1",
+            "SELECT substr(body,length(?2)+1) FROM task_comments
+             WHERE task_id=?1 AND author='wlasciciel' AND instr(body,?2)=1",
             rusqlite::params![tid, klucz],
             |r| r.get::<_, String>(0),
         )
@@ -230,9 +231,10 @@ fn zapisz_odpowiedz(
         _ => blad,
     };
     match zapisany {
-        Some(tekst) if tekst != komentarz => return Err(Nieaktualne),
+        Some(tekst) if tekst != odp.tekst.trim() => return Err(ZapisanaInna(tekst)),
         Some(_) => {}
         None => {
+            let komentarz = format!("{klucz}{}", odp.tekst.trim());
             let warunek = warunek_odpowiedzi(odp.pytanie, true);
             hermes(
                 "odpowiedz_karty",
@@ -283,6 +285,15 @@ async fn odpowiedz(
             "nieaktualne",
             "To pytanie jest już nieaktualne.",
             "This question is no longer open.",
+        ),
+        Ok(Err(BladOdpowiedzi::ZapisanaInna(tekst))) => crate::odpowiedz_json(
+            409,
+            &json!({"blad": {
+                "kod": "zapisana_inna",
+                "komunikat": "Zapisano już inną odpowiedź. Sprawdź ją przed wznowieniem zadania.",
+                "komunikat_en": "A different answer was already saved. Check it before resuming the task.",
+                "odpowiedz": tekst,
+            }}),
         ),
         Ok(Err(BladOdpowiedzi::Wznowienie)) => crate::blad(
             503,
@@ -474,7 +485,10 @@ mod testy {
                 zapis.map(|_| json!(true)).map_err(|e| e.to_string())
             });
             assert_eq!(wynik, Err(BladOdpowiedzi::Nieaktualne), "{zmiana}");
-            assert_eq!(hq_hq_core::pytanie_karty(&baza, "t_aaaa").unwrap().unwrap()["pytanie"], 18);
+            assert_eq!(
+                hq_hq_core::pytanie_karty(&baza, "t_aaaa").unwrap().unwrap()["pytanie"],
+                18
+            );
             let ile: i64 = baza
                 .query_row("SELECT COUNT(*) FROM task_comments", [], |r| r.get(0))
                 .unwrap();
@@ -504,5 +518,31 @@ mod testy {
         })
         .unwrap();
         assert_eq!(wznowienia, 1);
+    }
+
+    #[tokio::test]
+    async fn poprawiona_odpowiedz_na_otwarte_pytanie_pokazuje_zapisana_tresc() {
+        let dom = tablica();
+        let baza = Connection::open(dom.path().join("kanban.db")).unwrap();
+        wpisz(&baza, &json!({"karta": "t_aaaa", "tekst": "[HQ:13] Wybierz A"}));
+        let zadanie = Request::builder()
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(r#"{"pytanie":13,"tekst":"Wybierz A."}"#))
+            .unwrap();
+        let odp = odpowiedz(
+            State(dom.path().to_owned()),
+            axum::extract::Path("t_aaaa".to_owned()),
+            zadanie,
+        )
+        .await;
+        assert_eq!(odp.status(), 409);
+        let tresc = axum::body::to_bytes(odp.into_body(), 1 << 16).await.unwrap();
+        let wynik: Value = serde_json::from_slice(&tresc).unwrap();
+        let blad = &wynik["blad"];
+        assert_eq!(blad["kod"], "zapisana_inna");
+        assert_eq!(blad["odpowiedz"], "Wybierz A");
+        assert!(blad["komunikat"].as_str().unwrap().contains("inną odpowiedź"));
+        assert!(blad["komunikat_en"].as_str().unwrap().contains("different answer"));
+        assert!(hq_hq_core::pytanie_karty(&baza, "t_aaaa").unwrap().is_some());
     }
 }

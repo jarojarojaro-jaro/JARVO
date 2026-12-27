@@ -101,6 +101,50 @@ test("Karta pracy i Czeka na Ciebie: to samo pytanie i odpowiedź, przeszkodę u
   } finally { T.wymus = null; }
 });
 
+// Pierwsza odpowiedź jest już w komentarzach. Poprawka w drugim oknie nie może jej zastąpić ani ukryć wznowienia.
+ASYNC_AKT.push(async () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const kod = fs.readFileSync(path.join(SRC, "35-karty.js"), "utf8");
+  for (const lang of ["pl", "en"]) for (const kodBledu of ["wznowienie", "zapisana_inna", "nieaktualne"]) {
+    const k = { task_id: "t_abcd", pytanie: 13, powod: "A / B?" }, klucz = "jarvo.odpowiedz.t_abcd.13";
+    const pierwszy = kodBledu === "zapisana_inna" ? "A." : "A";
+    const szkice = new Map([[klucz, pierwszy]]), wyslane = [], stany = [];
+    let nr;
+    const PytanieKarty = vm.runInNewContext(kod + "\n;PytanieKarty", {
+      T: (k) => SLOWNIK[lang][k], html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
+      useRef: (current) => ({ current }), bladTekst: (e) => e.kod,
+      useState(v) {
+        const i = nr++;
+        if (!(i in stany)) stany[i] = typeof v === "function" ? v() : v;
+        return [stany[i], (x) => { stany[i] = x; }];
+      },
+      sessionStorage: { getItem: (id) => szkice.get(id), removeItem: (id) => szkice.delete(id), setItem: (id, t) => szkice.set(id, t) },
+      api: { karty: { odpowiedz: async (id, pytanie, tekst) => {
+        wyslane.push([id, pytanie, tekst]);
+        if (wyslane.length === 1) throw { status: kodBledu === "wznowienie" ? 503 : 409, kod: kodBledu, dane: { odpowiedz: "A" } };
+      } } },
+    });
+    const ekran = () => { nr = 0; return PytanieKarty({ k }); };
+    const wyslij = (tekst) => ekran().props.onSubmit({ preventDefault() {}, currentTarget: { elements: { odpowiedz: { value: tekst } } } });
+    await wyslij(pierwszy);
+    const po = ekran();
+    if (kodBledu === "nieaktualne") {
+      assert.strictEqual(po.dzieci[0], SLOWNIK[lang]["karta.zamkniete"]);
+    } else {
+      assert.strictEqual(po.typ, "form");
+      const pole = po.dzieci[0].dzieci.find((x) => x?.typ === "textarea").props;
+      assert.ok(pole.readOnly);
+      assert.strictEqual(pole.defaultValue, "A");
+      assert.strictEqual(po.dzieci.at(-1).dzieci[0], lang === "pl" ? "Wznów z zapisaną odpowiedzią" : "Resume with saved answer");
+      assert.ok(szkice.has(klucz));
+      await wyslij(pole.defaultValue);
+      eq(wyslane, [["t_abcd", 13, pierwszy], ["t_abcd", 13, "A"]]);
+      assert.strictEqual(ekran().dzieci[0], SLOWNIK[lang]["karta.zapisano"]);
+    }
+    assert.ok(!szkice.has(klucz));
+  }
+});
+
 test("pierwsze wejście: nowy właściciel zostaje na pierwszym spotkaniu, znany idzie do rozmówcy", () => {
   // 30.11: świeża instalacja na komputerze od razu przechodziła do rozmowy z Jarvem (#/o/f:jarvo) i pierwsze
   // spotkanie (imię, firma, podłączenie mózgu) nie pokazywało się wcale
