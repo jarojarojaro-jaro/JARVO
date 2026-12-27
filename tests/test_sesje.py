@@ -105,12 +105,12 @@ def test_brak_sieci_dochodzi_do_panelu_tylko_w_trakcie_przebiegu():
     siec = SimpleNamespace(_announce_wait=lambda agent, hop, cap, waited: ogloszone.append(waited))
     assert s.wlacz_brak_sieci(siec) is True and s.wlacz_brak_sieci(siec) is False
     agent, obcy = SimpleNamespace(session_id="s1"), SimpleNamespace(session_id="s2")
-
-    async def _execute_run(_adapter, _run):
-        await asyncio.to_thread(siec._announce_wait, obcy, ("model", 443), 60.0, 1.0)
-        await asyncio.to_thread(siec._announce_wait, agent, ("model", 443), 60.0, 2.0)
-        await asyncio.sleep(0)
-    przebiegi = SimpleNamespace(_execute_run=_execute_run, _run_agent_sync=lambda *_: None)
+    def _run_agent_sync(_adapter, _run, agent):
+        siec._announce_wait(obcy, ("model", 443), 60.0, 1.0)
+        siec._announce_wait(agent, ("model", 443), 60.0, 2.0)
+    async def _execute_run(adapter, run):
+        await asyncio.to_thread(przebiegi._run_agent_sync, adapter, run, agent)
+    przebiegi = SimpleNamespace(_execute_run=_execute_run, _run_agent_sync=_run_agent_sync)
     assert s.wlacz_strumien_panelu(przebiegi) is True
     asyncio.run(przebiegi._execute_run(None, SimpleNamespace(run_id="r1", session_id="s1", put_event=zdarzenia.append)))
     siec._announce_wait(agent, ("model", 443), 60.0, 3.0)                   # po przebiegu już nie

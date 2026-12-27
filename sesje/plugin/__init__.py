@@ -105,7 +105,8 @@ def wycisz_budzenia_panelu(modul: Any = None) -> bool:
 ZNACZNIK_STRUMIEN = "_jarvo_panel_strumien"
 _PETLE_ZAMEK = threading.Lock()
 _PETLE_PRZEBIEGOW: dict[str, Any] = {}
-_PRZEBIEGI_SESJI: dict[str, tuple[Any, Any]] = {}      # sesja -> (przebieg /v1/runs, jego pętla)
+# Jedna sesja może mieć kilka tur w kolejce. Tylko wykonująca się tura dostaje strumień agenta.
+_PRZEBIEGI_SESJI: dict[tuple[int, str, str], tuple[Any, Any]] = {}  # (właściciel, sesja, admission_id) -> (run, loop)
 _WATEK_STRUMIENIA = threading.local()  # odbiorca kawałków argumentów w wątku, który czyta strumień modelu
 _NUMERY_AKUMULATOROW = itertools.count(1)
 
@@ -161,8 +162,10 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
         logger.warning("jarvo-sesje: pętla powtórzeń w %s przebiegu %s, przerwana tura", gdzie, run_id)
         _krok("petla", gdzie=gdzie, ogon=ogon)
 
+    poprzednie = {}
+
     def _owin(nazwa: str, przed: Any) -> None:
-        oryg = getattr(agent, nazwa, None)
+        oryg = poprzednie[nazwa] = getattr(agent, nazwa, None)
 
         def _owiniety(*a: Any, **kw: Any) -> Any:
             przed(*a)
@@ -180,17 +183,26 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
     _owin("tool_gen_callback", lambda nazwa=None, *_: _krok("generuje", narzedzie=str(nazwa)) if nazwa else None)
     if callable(getattr(agent, "stream_delta_callback", None)):
         _owin("stream_delta_callback", _kawalek("tekst"))
-    if callable(getattr(agent, "tool_progress_callback", None)):    # cały kod przed `tool.started`
-        _owin("tool_progress_callback", lambda *_: _krok("fluszuj"))
+    # Tura kanoniczna publikuje tool.started z tool_start_callback, bezpośrednia z tool_progress_callback.
+    start = "tool_start_callback" if getattr(run, "admission", None) else "tool_progress_callback"
+    if callable(getattr(agent, start, None)):
+        _owin(start, lambda *_: _krok("fluszuj"))
     agent._jarvo_argumenty = lambda slot, narzedzie, delta: _krok(
         "argumenty", slot=slot, narzedzie=narzedzie, delta=delta, tokeny=_tokeny_sesji(agent))
-    return lambda: _krok("zamknij")
+    agent._jarvo_przebieg = (run, loop)
+
+    def _odlacz() -> None:
+        # Hermes używa tego samego agenta w kolejnych turach, także spoza panelu.
+        del agent._jarvo_argumenty, agent._jarvo_przebieg
+        for nazwa, oryg in poprzednie.items():
+            setattr(agent, nazwa, oryg)
+        _krok("zamknij")
+    return _odlacz
 
 
 def wlacz_brak_sieci(modul: Any = None) -> bool:
     """Bez sieci Hermes czeka z turą do 6 godzin i mówi o tym tylko w swoim statusie, którego `/v1/runs` nie niesie:
-    owija `agent.turn_recovery_autorecover._announce_wait`, żeby panel dostał `run.bez_sieci` przebiegu tej sesji
-    (`_PRZEBIEGI_SESJI`; tura z kolejki sesji Hermesa nie podaje przebiegowi agenta). True = nałożono (idempotentne)."""
+    owija `agent.turn_recovery_autorecover._announce_wait`, żeby panel dostał `run.bez_sieci` bieżącej tury."""
     if modul is None:
         try:
             from agent import turn_recovery_autorecover as modul
@@ -202,8 +214,7 @@ def wlacz_brak_sieci(modul: Any = None) -> bool:
 
     def _owiniete(agent: Any, *a: Any, **kw: Any) -> Any:
         try:
-            with _PETLE_ZAMEK:
-                run, loop = _PRZEBIEGI_SESJI.get(getattr(agent, "session_id", None)) or (None, None)
+            run, loop = getattr(agent, "_jarvo_przebieg", (None, None))
             if run is not None:
                 loop.call_soon_threadsafe(
                     run.put_event, {"event": "run.bez_sieci", "run_id": run.run_id, "timestamp": time.time()})
@@ -277,54 +288,86 @@ def wlacz_argumenty_na_zywo(modul: Any = None, klasy: Any = None) -> bool:
     return True
 
 
-def wlacz_strumien_panelu(modul: Any = None) -> bool:
-    """Instalacja natywna (checkout Hermesa bez łatek plików, S12): owija `_execute_run` i `_run_agent_sync` w
-    `gateway.platforms.api_server_runs`, żeby `/v1/runs/{id}/events` dostawało delty myślenia (`reasoning.delta`)
-    i start generowania argumentów narzędzia (`tool.generating`). Bez wpływu na CLI, cron i inne kanały.
-    Zwraca True, gdy nałożono owinięcie (idempotentne)."""
+def _przebieg_tury(owner: Any) -> Any:
+    """Klucz jak w gateway.session_api_turn._api_observers, z kontrolą generacji właściciela."""
+    if owner is None:
+        return None
+    authority, sesja, generacja = owner
+    live = authority.sessions.get(sesja)
+    wykonanie = live.event_stream.execution if live else None
+    if not wykonanie or wykonanie.get("execution_generation") != generacja:
+        return None
+    with _PETLE_ZAMEK:
+        return _PRZEBIEGI_SESJI.get((id(authority), sesja, wykonanie["admission_id"]))
+
+
+def wlacz_strumien_panelu(modul: Any = None, tura: Any = None) -> bool:
+    """`_execute_run` obserwuje turę z kolejki albo prowadzi ją sam. Podpinamy agenta tylko na czas rozmowy,
+    po ustawieniu przez Hermesa callbacków danej tury, przed zamknięciem jej kolejki SSE."""
     if modul is None:
         try:
             from gateway.platforms import api_server_runs as modul
-        except Exception:
+        except ImportError:
+            logger.warning("jarvo-sesje: nie można podłączyć strumienia panelu", exc_info=True)
             return False
+        try:
+            from gateway.run_turn_runner import TurnRunner as tura
+        except ImportError:
+            logger.warning("jarvo-sesje: brak TurnRunner, tylko bezpośredni strumień panelu", exc_info=True)
     oryg_exec = getattr(modul, "_execute_run", None)
     oryg_sync = getattr(modul, "_run_agent_sync", None)
-    if not callable(oryg_exec) or not callable(oryg_sync):
-        return False
-    if getattr(oryg_exec, ZNACZNIK_STRUMIEN, False) and getattr(oryg_sync, ZNACZNIK_STRUMIEN, False):
+    oryg_tura = getattr(tura, "_run_conversation_with_approval", None)
+    if not callable(oryg_exec) or getattr(oryg_exec, ZNACZNIK_STRUMIEN, False):
         return False
 
     async def _exec_owiniety(self: Any, run: Any, *args: Any, **kwargs: Any) -> Any:
-        rid, sesja = getattr(run, "run_id", None), getattr(run, "session_id", None)
+        przyjecie = getattr(run, "admission", None)
         loop = asyncio.get_running_loop()
-        if rid:
-            with _PETLE_ZAMEK:
-                _PETLE_PRZEBIEGOW[rid] = loop
-                if sesja:
-                    _PRZEBIEGI_SESJI[sesja] = (run, loop)
+        with _PETLE_ZAMEK:
+            if przyjecie is not None:
+                authority, ref, wpis = przyjecie
+                klucz = (id(authority), ref.session_id, wpis["admission_id"])
+                _PRZEBIEGI_SESJI[klucz] = (run, loop)
+            else:
+                _PETLE_PRZEBIEGOW[run.run_id] = loop
         try:
             return await oryg_exec(self, run, *args, **kwargs)
         finally:
-            if rid:
-                with _PETLE_ZAMEK:
-                    _PETLE_PRZEBIEGOW.pop(rid, None)
-                    if (_PRZEBIEGI_SESJI.get(sesja) or (None,))[0] is run:
-                        del _PRZEBIEGI_SESJI[sesja]
+            with _PETLE_ZAMEK:
+                if przyjecie is None:
+                    _PETLE_PRZEBIEGOW.pop(run.run_id, None)
+                elif (_PRZEBIEGI_SESJI.get(klucz) or (None,))[0] is run:
+                    del _PRZEBIEGI_SESJI[klucz]
+
+    def _tura_owinieta(self: Any, agent: Any, *args: Any, **kwargs: Any) -> Any:
+        para = _przebieg_tury(self._approval_owner)
+        if not para:
+            return oryg_tura(self, agent, *args, **kwargs)
+        run, loop = para
+        odlacz = _podlacz_strumien_przebiegu(run.owner, run, agent, loop)
+        try:
+            return oryg_tura(self, agent, *args, **kwargs)
+        finally:
+            odlacz()
 
     def _sync_owiniety(self: Any, run: Any, agent: Any, *args: Any, **kwargs: Any) -> Any:
         rid = getattr(run, "run_id", None)
         with _PETLE_ZAMEK:
             loop = _PETLE_PRZEBIEGOW.get(rid) if rid else None
-        fluszuj = _podlacz_strumien_przebiegu(self, run, agent, loop)
+        odlacz = _podlacz_strumien_przebiegu(self, run, agent, loop)
         try:
             return oryg_sync(self, run, agent, *args, **kwargs)
         finally:
-            fluszuj()
+            odlacz()
 
     setattr(_exec_owiniety, ZNACZNIK_STRUMIEN, True)
-    setattr(_sync_owiniety, ZNACZNIK_STRUMIEN, True)
     modul._execute_run = _exec_owiniety
-    modul._run_agent_sync = _sync_owiniety
+    if callable(oryg_sync):
+        modul._run_agent_sync = _sync_owiniety
+    if callable(oryg_tura):
+        tura._run_conversation_with_approval = _tura_owinieta
+    elif tura is not None:
+        logger.warning("jarvo-sesje: Hermes zmienił drogę tury kanonicznej, sprawdź TurnRunner")
     return True
 
 
