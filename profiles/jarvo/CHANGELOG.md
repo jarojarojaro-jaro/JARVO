@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Długa odpowiedź pomocnika albo podagenta (od ok. 90 kB) pokazuje się w całości zamiast napisu `[redaction-unavailable]`.
+- Link do pliku z raportu modelu (`[plik.rs](file:///…#L20-L32)`) pokazuje się jako nazwa z wierszami, a plik floty otwiera się jak ścieżka.
+- Każdy krok podagenta i sesji ma godzinę swojej wiadomości, a nie pierwszego kroku w grupie.
 - Rozwinięty subagent stoi nagłówkiem tuż pod belką „Zwiń”, a jego treść przewija się pod nim (wcześniej nagłówek chował się pod belkę).
 - Oś floty pokazuje przy agencie ten sam model, co pod jego rozmową. Maszyny, na których nikt nie pracuje, są w jednej linii „Bez pracy”, a zajęta ma wiersz z tym, kto na niej pracuje i od kiedy.
 - „Pracuje” na Osi liczy tylko tych, którzy pracują: sesja po turze jest w linii „Bez pracy”, a pomocnik z modelem ma własny wiersz.
