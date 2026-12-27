@@ -10,13 +10,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::routing::get;
 use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone};
 use jarvo_fundament::json::{prawdziwa, wartosc_cyfry, zaokraglij};
@@ -29,14 +27,12 @@ use serde_json::{Map, Value, json};
 
 const CZAS_S: f64 = 45.0;
 const OPCJE_S: f64 = 300.0;
-const SWIEZE_S: f64 = 5.0;
 const LIMIT_S: f64 = 45.0;
 /// omp trzyma raport ok. 5 min; na życzenie właściciela pytamy dostawcę od razu, ale nie częściej niż co tyle.
 const NA_ZYWO_S: f64 = 30.0;
 /// Tyle żyje ostatni znany stan konta, którego `omp usage` chwilowo nie oddał.
 const ZNANE_S: f64 = 900.0;
 const PROGRAM_S: f64 = 60.0;
-const OPCJA_CZEKAJ_S: f64 = 3.0;
 const OKNA: [&str; 2] = ["5h", "7d"];
 const CC_API: &str = "https://api.commandcode.ai";
 const CC_DOSTAWCY: [&str; 2] = ["commandcode", "commandcode-anthropic"];
@@ -44,8 +40,6 @@ const CC_OKNA: [(&str, &str); 2] = [("fiveHour", "5h"), ("weekly", "7d")];
 const SIEC_S: f64 = 20.0;
 #[cfg(unix)]
 const EKRAN_S: f64 = 25.0;
-const EKRAN_PAMIEC_S: f64 = 600.0;
-const EKRAN_WYMUS_S: f64 = 60.0;
 #[cfg(unix)]
 const MIESIACE: [&str; 12] = [
     "january",
@@ -1312,62 +1306,7 @@ fn ekran_groka_w_sesji(argv: &[String], env: &HashMap<OsString, OsString>) -> Op
     wynik
 }
 
-struct StanEkranu {
-    watek: Option<JoinHandle<()>>,
-    kiedy: Option<Instant>,
-}
-
-type WynikEkranu = Arc<Mutex<Option<(Option<String>, Vec<Value>)>>>;
-
-struct EkranGroka {
-    stan: Mutex<StanEkranu>,
-    wynik: WynikEkranu,
-}
-
-impl EkranGroka {
-    fn nowy() -> Self {
-        Self {
-            stan: Mutex::new(StanEkranu {
-                watek: None,
-                kiedy: None,
-            }),
-            wynik: Arc::new(Mutex::new(None)),
-        }
-    }
-
-    fn daj(
-        &self,
-        argv: &[String],
-        env: &HashMap<OsString, OsString>,
-        swieze: bool,
-    ) -> Option<(Option<String>, Vec<Value>)> {
-        let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        let wiek = stan.kiedy.map_or(f64::INFINITY, |k| k.elapsed().as_secs_f64());
-        let wolny = stan.watek.as_ref().is_none_or(|w| w.is_finished());
-        if wolny && (wiek >= EKRAN_PAMIEC_S || (swieze && wiek >= EKRAN_WYMUS_S)) {
-            stan.kiedy = Some(Instant::now());
-            let argv_k = argv.to_vec();
-            let env_k = env.clone();
-            let wynik = self.wynik.clone();
-            let uchwyt = std::thread::Builder::new()
-                .name("jarvo-grok-usage".to_owned())
-                .spawn(move || {
-                    if let Some(w) = ekran_groka_w_sesji(&argv_k, &env_k)
-                        && !w.1.is_empty()
-                    {
-                        *wynik.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
-                    }
-                });
-            stan.watek = uchwyt.ok();
-        }
-        drop(stan);
-        self.wynik.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-}
-
-static EKRAN_GROKA: LazyLock<EkranGroka> = LazyLock::new(EkranGroka::nowy);
-
-fn z_groka(swieze: bool) -> Vec<Value> {
+fn z_groka() -> Vec<Value> {
     let Some(grok) = program_groka() else {
         return Vec::new();
     };
@@ -1394,7 +1333,7 @@ fn z_groka(swieze: bool) -> Vec<Value> {
         okna = o;
     }
     if okna.is_empty()
-        && let Some((p, o)) = EKRAN_GROKA.daj(&[grok], &env, swieze)
+        && let Some((p, o)) = ekran_groka_w_sesji(&[grok], &env)
     {
         plan = p;
         okna = o;
@@ -1515,7 +1454,7 @@ fn z_agy_tekstu(tekst_agy: &str, teraz: f64) -> Vec<Value> {
     konta
 }
 
-fn z_agy(_swieze: bool) -> Vec<Value> {
+fn z_agy() -> Vec<Value> {
     let Some(agy) = program_agy_kont() else {
         return Vec::new();
     };
@@ -1524,58 +1463,6 @@ fn z_agy(_swieze: bool) -> Vec<Value> {
 }
 
 // ----------------------------------------------------------------------------------------------- tło i cache
-
-struct WTle {
-    fn_: Arc<dyn Fn(bool) -> Vec<Value> + Send + Sync>,
-    watek: Mutex<Option<JoinHandle<()>>>,
-    wynik: Arc<Mutex<Vec<Value>>>,
-}
-
-impl WTle {
-    fn nowy(f: impl Fn(bool) -> Vec<Value> + Send + Sync + 'static) -> Self {
-        Self {
-            fn_: Arc::new(f),
-            watek: Mutex::new(None),
-            wynik: Arc::new(Mutex::new(Vec::new())),
-        }
-    }
-
-    fn uruchom(&self, swieze: bool) {
-        let mut watek = self.watek.lock().unwrap_or_else(|e| e.into_inner());
-        let wolny = watek.as_ref().is_none_or(|h| h.is_finished());
-        if !wolny {
-            return;
-        }
-        let f = self.fn_.clone();
-        let wynik = self.wynik.clone();
-        let uchwyt = std::thread::Builder::new()
-            .name("jarvo-limity".to_owned())
-            .spawn(move || {
-                let lista = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(swieze))).unwrap_or_default();
-                *wynik.lock().unwrap_or_else(|e| e.into_inner()) = lista;
-            });
-        *watek = uchwyt.ok();
-    }
-
-    fn wynik(&self, do_: Instant) -> Vec<Value> {
-        loop {
-            let zakonczony = {
-                let w = self.watek.lock().unwrap_or_else(|e| e.into_inner());
-                w.as_ref().is_none_or(|h| h.is_finished())
-            };
-            if zakonczony {
-                break;
-            }
-            let teraz = Instant::now();
-            if teraz >= do_ {
-                break;
-            }
-            let pozostalo = do_.saturating_duration_since(teraz);
-            std::thread::sleep(pozostalo.min(Duration::from_millis(10)));
-        }
-        self.wynik.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-}
 
 fn te_same_okna(a: &[Value], b: &[Value]) -> bool {
     if a.is_empty() {
@@ -1651,20 +1538,31 @@ fn mapa_planow(lista: &[Value]) -> Value {
     Value::Object(mapa)
 }
 
+#[derive(Default)]
 struct StanLimity {
     wynik: Option<Value>,
-    omp_znane: Vec<(Value, f64)>,
-    odczyt: Option<u64>,
-    kiedy: f64,
-    opcje: f64,
-    na_zywo: f64,
+    znane: [Vec<(Value, f64)>; 3],
+    dodatkowe: Vec<Value>,
+    trwa: Option<tokio::sync::watch::Receiver<()>>,
+    kiedy: Option<Instant>,
+    opcje: Option<Instant>,
+}
+
+impl StanLimity {
+    fn odpowiedz(&self) -> Value {
+        let mut wynik = self.wynik.clone().unwrap_or_else(|| json!({}));
+        if self.trwa.is_some() {
+            wynik["odswieza"] = Value::Bool(true);
+        }
+        wynik
+    }
 }
 
 struct Limity {
     home: PathBuf,
     zmiana: AtomicU64,
     stan: Mutex<StanLimity>,
-    opcjonalne: Vec<WTle>,
+    opcjonalne: Vec<fn() -> Vec<Value>>,
 }
 
 impl Limity {
@@ -1672,20 +1570,19 @@ impl Limity {
         Self {
             home,
             zmiana: AtomicU64::new(0),
-            stan: Mutex::new(StanLimity {
-                wynik: None,
-                omp_znane: Vec::new(),
-                odczyt: None,
-                kiedy: 0.0,
-                opcje: 0.0,
-                na_zywo: 0.0,
-            }),
-            opcjonalne: vec![WTle::nowy(z_groka), WTle::nowy(z_agy)],
+            stan: Mutex::default(),
+            opcjonalne: vec![z_groka, z_agy],
         }
     }
 
     fn po_zapisie(&self) {
+        let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         self.zmiana.fetch_add(1, Ordering::SeqCst);
+        // Trwający odczyt starego konta nie może ani wrócić na ekran, ani ruszyć drugi raz obok nowego.
+        *stan = StanLimity {
+            trwa: stan.trwa.take(),
+            ..StanLimity::default()
+        };
     }
 
     fn omp_teraz(&self, na_zywo: bool) -> Vec<Value> {
@@ -1786,53 +1683,91 @@ impl Limity {
         (dostawcy, konta, Value::Object(plany), Value::Object(paski))
     }
 
-    fn pobierz(&self, swieze: bool, na_zywo: bool) -> Value {
-        self.pobierz_z(swieze, na_zywo, |na_zywo| {
-            (
-                z_floty(&self.home.join("profiles").join("jarvo")),
-                self.omp_teraz(na_zywo),
-            )
+    fn pobierz(self: &Arc<Self>, swieze: bool, na_zywo: bool) -> Value {
+        self.pobierz_z(swieze, na_zywo, move |l| {
+            (z_floty(&l.home.join("profiles").join("jarvo")), l.omp_teraz(na_zywo))
         })
     }
 
-    fn pobierz_z(&self, swieze: bool, na_zywo: bool, odczyt: impl FnOnce(bool) -> (Vec<Value>, Vec<Value>)) -> Value {
+    // Żadne polecenie ani sieć pod blokadą. Wspólna rezerwacja dla wszystkich kart i obu poziomów
+    // odświeżenia. Czas liczymy od końca pracy, także gdy dostawca odpowiada dłużej niż sam próg.
+    fn pobierz_z(
+        self: &Arc<Self>,
+        swieze: bool,
+        na_zywo: bool,
+        odczyt: impl FnOnce(&Self) -> (Vec<Value>, Vec<Value>) + Send + 'static,
+    ) -> Value {
         let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        let teraz = teraz_epoch();
-        let zmiana = self.zmiana.load(Ordering::SeqCst);
-        let ttl = if swieze { CZAS_S.min(SWIEZE_S) } else { CZAS_S };
-        let na_zywo = na_zywo && teraz - stan.na_zywo >= NA_ZYWO_S;
-        if na_zywo {
-            stan.na_zywo = teraz;
+        let ttl = if swieze || na_zywo { NA_ZYWO_S } else { CZAS_S };
+        if stan.trwa.as_ref().is_some_and(|rx| rx.has_changed().is_err()) {
+            stan.trwa = None;
         }
-        let trzeba = na_zywo || stan.wynik.is_none() || stan.odczyt != Some(zmiana) || teraz - stan.kiedy >= ttl;
-        if trzeba {
-            let do_ = Instant::now() + limit_czasu(OPCJA_CZEKAJ_S);
-            if swieze || stan.odczyt != Some(zmiana) || teraz - stan.opcje >= OPCJE_S {
-                stan.opcje = teraz;
-                for z in &self.opcjonalne {
-                    z.uruchom(swieze);
+        if stan.trwa.is_some() || stan.kiedy.is_some_and(|t| t.elapsed().as_secs_f64() < ttl) {
+            return stan.odpowiedz();
+        }
+        let (tx, rx) = tokio::sync::watch::channel(());
+        stan.trwa = Some(rx);
+        let opcje = stan.opcje.is_none_or(|t| t.elapsed().as_secs_f64() >= OPCJE_S);
+        let zmiana = self.zmiana.load(Ordering::SeqCst);
+        let l = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let (flota, omp) = odczyt(&l);
+            {
+                let mut s = l.stan.lock().unwrap_or_else(|e| e.into_inner());
+                if zmiana != l.zmiana.load(Ordering::SeqCst) {
+                    s.trwa = None;
+                    return;
+                }
+                let teraz = teraz_epoch();
+                let flota = z_ostatnio_znanymi(&mut s.znane[0], flota, teraz);
+                let omp = z_ostatnio_znanymi(&mut s.znane[1], omp, teraz);
+                let (dostawcy, mut konta, plany, paski) = Self::polacz(flota, omp);
+                konta.extend_from_slice(&s.dodatkowe);
+                s.wynik = Some(json!({
+                    "dostawcy": dostawcy, "konta": konta, "plany": plany, "paski": paski, "czas": teraz
+                }));
+                if !opcje || l.opcjonalne.is_empty() {
+                    s.kiedy = Some(Instant::now());
+                    s.trwa = None;
+                    return;
                 }
             }
-            let (flota, omp) = odczyt(na_zywo);
-            if stan.odczyt != Some(zmiana) {
-                stan.omp_znane.clear();
+            // Stopka dostaje już właściwe liczby. Cięższe źródła po kolei, nawet przy ?swieze=2.
+            tx.send_replace(());
+            let dodatkowe = l.opcjonalne.iter().flat_map(|f| f()).collect();
+            let mut s = l.stan.lock().unwrap_or_else(|e| e.into_inner());
+            s.trwa = None;
+            if zmiana != l.zmiana.load(Ordering::SeqCst) {
+                return;
             }
-            let omp = z_ostatnio_znanymi(&mut stan.omp_znane, omp, teraz_epoch());
-            let (dostawcy, mut konta, plany, paski) = Self::polacz(flota, omp);
-            for z in &self.opcjonalne {
-                konta.extend(z.wynik(do_));
+            let nowe = z_ostatnio_znanymi(&mut s.znane[2], dodatkowe, teraz_epoch());
+            let stare = s.dodatkowe.len();
+            if let Some(konta) = s.wynik.as_mut().and_then(|w| w["konta"].as_array_mut()) {
+                konta.truncate(konta.len() - stare);
+                konta.extend_from_slice(&nowe);
             }
-            let mut wynik = Map::new();
-            wynik.insert("dostawcy".to_owned(), Value::Array(dostawcy));
-            wynik.insert("konta".to_owned(), Value::Array(konta));
-            wynik.insert("plany".to_owned(), plany);
-            wynik.insert("paski".to_owned(), paski);
-            wynik.insert("czas".to_owned(), liczba_json(teraz));
-            stan.wynik = Some(Value::Object(wynik));
-            stan.odczyt = Some(zmiana);
-            stan.kiedy = teraz;
+            s.dodatkowe = nowe;
+            s.kiedy = Some(Instant::now());
+            s.opcje = s.kiedy;
+        });
+        stan.odpowiedz()
+    }
+
+    // Tylko oczekiwanie na wynik rozpoczętego odczytu. Zwykłe GET zawsze oddaje pamięć bez czekania.
+    async fn czekaj(&self) -> Value {
+        let trwa = self.stan.lock().unwrap_or_else(|e| e.into_inner()).trwa.clone();
+        if let Some(mut rx) = trwa {
+            let _ = tokio::time::timeout(Duration::from_secs(15), rx.changed()).await;
         }
-        stan.wynik.clone().unwrap_or(Value::Null)
+        let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(rx) = &mut stan.trwa {
+            if rx.has_changed().is_err() {
+                stan.trwa = None;
+            } else {
+                rx.borrow_and_update();
+            }
+        }
+        stan.odpowiedz()
     }
 }
 
@@ -1860,7 +1795,7 @@ pub(crate) fn po_zapisie() {
     }
 }
 
-/// `swieze=1`: stan nie starszy niż `SWIEZE_S` (po turze); `swieze=2`: prosto od dostawcy (właściciel patrzy).
+/// `swieze=1`: po turze; `swieze=2`: od dostawcy. Oba żądania przestrzegają wspólnej przerwy.
 fn swieze_z_zapytania(query: Option<&str>) -> (bool, bool) {
     let pary = url::form_urlencoded::parse(query.unwrap_or("").as_bytes());
     let wartosc = pary.into_iter().find(|(nazwa, _)| nazwa == "swieze").map(|(_, w)| w);
@@ -1872,12 +1807,19 @@ async fn limity_planow(State(limity): State<Arc<Limity>>, request: Request) -> R
     if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
         return odmowa;
     }
-    let (swieze, na_zywo) = swieze_z_zapytania(request.uri().query());
-    let wynik = tokio::task::spawn_blocking(move || limity.pobierz(swieze, na_zywo)).await;
-    match wynik {
-        Ok(wartosc) => crate::odpowiedz_json(200, &wartosc),
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response(),
-    }
+    let query = request.uri().query();
+    let (swieze, na_zywo) = swieze_z_zapytania(query);
+    let wynik = if query == Some("czekaj=1") {
+        let d = limity.czekaj().await;
+        if d.get("czas").is_none() && d.get("odswieza").is_none() {
+            limity.pobierz(false, false)
+        } else {
+            d
+        }
+    } else {
+        limity.pobierz(swieze, na_zywo)
+    };
+    crate::odpowiedz_json(200, &wynik)
 }
 
 pub(crate) fn router(home: PathBuf) -> Router {
@@ -1889,28 +1831,52 @@ pub(crate) fn router(home: PathBuf) -> Router {
 mod testy {
     use super::*;
 
-    #[test]
-    fn zmiana_konta_lub_klucza_nie_przywraca_starych_limitow() {
-        let konto = |kto: &str| json!({"id": "anthropic", "konto": kto, "okna": [{"id": "5h", "procent": 27}]});
-        for nowe in [vec![konto("b")], vec![]] {
-            for w_trakcie in [false, true] {
-                let mut l = Limity::nowa(PathBuf::new());
-                l.opcjonalne.clear();
-                let stare = l.pobierz_z(false, false, |_| {
-                    if w_trakcie {
-                        l.po_zapisie();
-                    }
-                    (vec![], vec![konto("a")])
-                });
-                assert_eq!(stare["paski"]["omp"], json!([konto("a")]));
-                if !w_trakcie {
-                    l.po_zapisie();
-                }
-                let stan = l.pobierz_z(w_trakcie, w_trakcie, |_| (vec![], nowe.clone()));
-                assert_eq!(stan["paski"]["omp"], json!(nowe));
-                assert_eq!(stan["konta"], json!(nowe));
-            }
+    fn bez_programow() -> Arc<Limity> {
+        let mut l = Limity::nowa(PathBuf::new());
+        l.opcjonalne.clear();
+        Arc::new(l)
+    }
+
+    #[tokio::test]
+    async fn zmiana_konta_lub_klucza_nie_przywraca_starych_limitow() {
+        let l = bez_programow();
+        l.pobierz_z(false, false, |l| {
+            l.po_zapisie();
+            (vec![], vec![json!({"id":"stare"})])
+        });
+        assert_eq!(l.czekaj().await, json!({}));
+        l.pobierz_z(true, true, |_| (vec![], vec![json!({"id":"nowe"})]));
+        assert_eq!(l.czekaj().await["konta"], json!([{"id":"nowe"}]));
+        l.po_zapisie();
+        assert_eq!(l.czekaj().await, json!({}));
+    }
+
+    #[tokio::test]
+    async fn otwieranie_limitow_nie_czeka_i_nie_dubluje_programow() {
+        let l = bez_programow();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let odczyty = Arc::new(AtomicU64::new(0));
+        let licznik = Arc::clone(&odczyty);
+        l.pobierz_z(false, false, move |_| {
+            licznik.fetch_add(1, Ordering::SeqCst);
+            rx.recv().unwrap();
+            (vec![json!({"id":"konto"})], vec![])
+        });
+        for _ in 0..5 {
+            let licznik = Arc::clone(&odczyty);
+            let d = l.pobierz_z(true, true, move |_| {
+                licznik.fetch_add(1, Ordering::SeqCst);
+                (vec![], vec![])
+            });
+            assert_eq!(d["odswieza"], true);
         }
+        tx.send(()).unwrap();
+        let wynik = l.czekaj().await;
+        assert_eq!(wynik["konta"], json!([{"id":"konto"}]));
+        for _ in 0..5 {
+            assert_eq!(l.pobierz_z(true, true, |_| panic!("drugi odczyt")), wynik);
+        }
+        assert_eq!(odczyty.load(Ordering::SeqCst), 1);
     }
 
     #[test]

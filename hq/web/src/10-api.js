@@ -201,7 +201,14 @@ Object.assign(api, {
     odpowiedz: (id, pytanie, tekst) => zadanie("POST", `/karty/${kodujUrl(id)}/odpowiedz`, { pytanie, tekst }),
   },
   // limity planów modeli w pasku (limity.rs)
-  limity: (swieze) => zadanie("GET", swieze ? `/limity?swieze=${swieze === 2 ? 2 : 1}` : "/limity"),   // 2 = prosto od dostawcy
+  async limity(swieze, pokaz) {
+    let d = await zadanie("GET", swieze ? `/limity?swieze=${swieze === 2 ? 2 : 1}` : "/limity");
+    while (d.odswieza) {
+      if (d.czas && pokaz) pokaz(d);
+      d = await zadanie("GET", "/limity?czekaj=1");
+    }
+    return d;
+  },
   // REACTOR serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
   reaktor: () => zadanie("GET", "/reactor"),
   // Aktualizacje (raporty.rs): lista spraw redaktora i Historia (wszystkie wpisy, znacznik przeczytanych)

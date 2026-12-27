@@ -1742,10 +1742,11 @@ innych kanałów etap 6.
 W stopce bloczka wpisywania, obok pierścienia kontekstu: limit konta, na którym pracuje rozmówca (`dostawca` z licznika:
 Hermes z modelu profilu, omp z prefiksu modelu), dwa cienkie paski 5 h i tygodnia z procentami, od 80% bursztyn, od 95%
 czerwień; klik = wysuwka z planem i czasem odnowienia. Serwer (`limity.rs`, `GET /limity`) pyta źródła
-najwyżej raz na 45 s (Grok i Gemini raz na 5 min), przeglądarka trzyma jedną odpowiedź dla wszystkich rozmów i odświeża
-ją co minutę, gdy panel jest na widoku; koniec tury pyta z `?swieze=1` (stan nie starszy niż 5 s). omp trzyma raport
-dostawcy ok. 5 min, więc stuknięcie w limit, powrót do panelu i „Odśwież” w Ustawieniach pytają z `?swieze=2`: serwer
-unieważnia tę pamięć (`omp usage invalidate`, najwyżej co 30 s) i czyta stan prosto od dostawcy. Odpowiedź: `{dostawcy, konta,
+w tle, zwykle raz na 45 s (Grok i Gemini najwyżej raz na 5 min). Okno otwiera się z ostatnimi znanymi liczbami,
+a po sprawdzeniu kont samo je uzupełnia. Przeglądarka korzysta ze wspólnej odpowiedzi dla wszystkich rozmów
+i odświeża ją co minutę na widoku. Koniec tury pyta z `?swieze=1`. Stuknięcie w limit lub powrót do panelu ze
+stanem starszym niż 30 s i „Odśwież” w Ustawieniach pytają z `?swieze=2` (stan prosto od dostawcy zamiast
+pamięci omp). Oba rodzaje odświeżenia mają wspólną przerwę co najmniej 30 s. Odpowiedź: `{dostawcy, konta,
 czas}`; konto = `{id, nazwa, plan, okna: [{id: 5h|7d, procent, reset}], konto?, model?}` (`konto`: nazwa konta albo
 adres skrócony do dwóch znaków przed @, `model`: gdy dostawca nie podaje liczb). Pasek bierze `dostawcy` (konta floty
 i omp z oknami, jak przed 1.12), Ustawienia › Użycie bierze `konta` (każde konto, także Grok i Gemini).
@@ -1775,19 +1776,17 @@ model i myślenie z `<skrzynka>/model.json` (wybór panelu, potem `omp_arg`), ok
 raportów `omp usage --json` z pamięci `<skrzynka>/uzycie.json` (bez czekania, odświeżanej w tle), okno jednego modelu
 (`scope.tier`, np. Fable) tylko dla tego modelu, a bez danych limitu sama nazwa modelu.
 
-Grok i agy są opcjonalne: brak programu = brak wiersza. Biegną w wątku tła (`limity.WTle`, program najwyżej 60 s),
-a odpowiedź czeka na nie najwyżej 3 s; wolniejszy program daje wynik poprzedniego biegu, a świeży przychodzi
-z następną odpowiedzią.
+Grok i agy są opcjonalne. Programy są odpytywane po kolei w tle (każdy najwyżej 60 s), po sprawdzeniu
+kont floty i omp. Kolejna karta przeglądarki dołącza do trwającego odczytu zamiast uruchamiać następny.
 
-Ekran `/usage` Groka (`limity.EkranGroka`, tylko POSIX; na Windows zostaje „zalogowany, model X”): Grok startuje
+Ekran `/usage` Groka (tylko POSIX; na Windows zostaje „zalogowany, model X”): Grok startuje
 w pseudoterminalu 120x40 we własnej sesji i grupie procesów (`subprocess.Popen` z `start_new_session`), w katalogu
 `<dane Jarva>/cache/grok-usage`, z `--no-memory` i jedną stałą sesją na instalację (`--session-id`, potem
 `--resume`; identyfikator w `cache/grok-usage-sesja`), żeby biegi nie zostawiały nowych sesji w `~/.grok/sessions`.
 Po ciszy na ekranie wpisuje `/usage` i Enter, czyta ekran (bez kodów terminala; nazwy okna i miesiąca także ze
 zgubioną literą) najwyżej 25 s, aż ma procent z odnowieniem, potem zawsze: Ctrl+C, SIGTERM grupy, po 2 s SIGKILL
-grupy, `wait` i zamknięcie terminala. Bieg trwa ok. 4 s, nie zużywa tokenów i idzie w osobnym wątku, na który nic
-nie czeka (pierwsza odpowiedź jest bez liczb, następne z pamięci). Wynik żyje 10 min; `?swieze=1` wymusza bieg
-najwyżej raz na 60 s; nigdy dwa naraz; nieudany bieg zostawia ostatni dobry wynik.
+grupy, `wait` i zamknięcie terminala. Bieg trwa ok. 4 s, nie zużywa tokenów. Nieudany odczyt nie usuwa
+ostatnich znanych okien limitu przed upływem ich ważności lub 15 minut od udanego odczytu.
 
 ### Klucz API dla sesji omp („Dodaj model” w rozmowie z Operatorem albo Kernelem)
 
@@ -1848,7 +1847,7 @@ W Ustawieniach › Rozmówcy przycisk „Nowy agent” prowadzi do tego formular
 - **Użycie** (`#/ustawienia/uzycie`, `SekcjaUzycie` w `62-ustawienia.js`): wiersz na każde konto z `konta` (nazwa
   dostawcy, plan i konto bez pełnego adresu), okna 5 h i tygodnia z procentem, paskiem (od 80% bursztyn, od 95%
   czerwień) i czasem odnowienia; bez liczb jedno zdanie („Podłączone, dostawca nie podaje zużycia.” albo „Zalogowany,
-  model X.”). **Odśwież** pyta z `?swieze=1`, obok godzina stanu. Świeża instalacja z samym ChatGPT ma jeden wiersz.
+  model X.”). **Odśwież** pyta z `?swieze=2`, obok godzina stanu. Świeża instalacja z samym ChatGPT ma jeden wiersz.
 - **Eksport** (`#/ustawienia/eksport`, `SekcjaEksport`): pola wyboru z danych instalacji: rozmówcy (stała rozmowa,
   `GET /rozmowcy`) i agenci spoza rozmówców (rozmowy, w których brali udział, `GET /agenci`, bez agentów testowych
   i w archiwum), skróty **Tylko Jarvo** (rozmówca albo agent `kind: orchestrator`; zdejmuje też pozostałe rozmowy)

@@ -466,17 +466,17 @@ function wierszeUzycia(d) {
 }
 
 function SekcjaUzycie() {
-  const [d, setD] = useState(null);
+  const [d, setD] = useState(() => Zasoby.wez("ostatnieLimity")?.() || null);
   const [trwa, setTrwa] = useState(true);
-  const wczytaj = async (swieze) => {
+  const wczytaj = async () => {
     setTrwa(true);
-    try { setD(await api.limity(swieze && 2)); } catch (_) { setD((x) => x || { blad: true }); }
+    try { setD(await api.limity(2, setD)); } catch (_) { setD((x) => x || { blad: true }); }
     setTrwa(false);
   };
-  useEffect(() => { wczytaj(false).then(() => wczytaj(true)); }, []);
+  useEffect(() => { wczytaj(); }, []);
   const wiersze = wierszeUzycia(d);
   return html`<${Naglowek} id="uzycie"/>
-    <div class="j-sz-akcje"><${Przycisk} maly ikona="repeat" data-akcja="odswiez" disabled=${trwa} onClick=${() => wczytaj(true)}>${T("ui.odswiez")}</${Przycisk}>
+    <div class="j-sz-akcje"><${Przycisk} maly ikona="repeat" data-akcja="odswiez" disabled=${trwa} onClick=${wczytaj}>${T("ui.odswiez")}</${Przycisk}>
       <span class="j-uz-stan" role="status">${trwa ? T("uz.wczytuje") : d && d.czas ? T("uz.sprawdzone", { godzina: Czas.godzina(d.czas) }) : ""}</span></div>
     ${d && !wiersze.length ? html`<p class="j-sz-uwaga">${T(d.blad ? "uz.blad" : "uz.brak")}</p>`
       : html`<ul class="j-karta j-uz">${wiersze.map((k, i) => html`<li key=${i} class="j-uz-k">

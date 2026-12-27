@@ -48,7 +48,8 @@ function Wysuwka({ kotwica, onZamknij, etykieta, klasa, children }) {
   const arkusz = useTelefon();
   useWarstwa(true, onZamknij, ref, { pulapka: false });
   const [miejsce, setMiejsce] = useState(arkusz ? null : { visibility: "hidden" });
-  const [tresc, setTresc] = useState(!arkusz);
+  // Dwa paski limitu są już w pamięci, więc nie pokazuj przez klatkę pustego arkusza.
+  const [tresc, setTresc] = useState(!arkusz || klasa === "is-limit");
   useEffect(() => {
     if (tresc) return undefined;
     const r = requestAnimationFrame(() => setTresc(true));
@@ -73,7 +74,7 @@ function Wysuwka({ kotwica, onZamknij, etykieta, klasa, children }) {
     const el = ref.current;
     if (!widoczna || !el || arkusz || el.contains(document.activeElement)) return;
     const f = [...el.querySelectorAll("[data-fokus]")].find((x) => x.offsetParent !== null);
-    if (f) f.focus({ preventScroll: true });
+    (f || el).focus({ preventScroll: true });
   }, [widoczna, children]);
   useEffect(() => {
     // zasłona arkusza zamyka sama, kliknięciem: zamknięcie już na pointerdown oddałoby „click” rozmowie pod spodem
@@ -360,10 +361,16 @@ function limityWczytaj(teraz) {
   const swieze = Math.max(+teraz, +LIMITY.brudne);
   LIMITY.brudne = false;
   const zmiana = LIMITY.zmiana;
-  LIMITY.w = (api.limity ? api.limity(swieze) : Promise.resolve(null)).then((x) => {
-    if (LIMITY.zmiana === zmiana) { LIMITY.d = x; LIMITY.t = Date.now(); }
-  },
-    () => {}).finally(() => { LIMITY.w = null; LIMITY.sluchacze.forEach((f) => f()); if (LIMITY.brudne && !document.hidden) limityWczytaj(LIMITY.brudne); });
+  const pokaz = (x) => {
+    if (LIMITY.zmiana !== zmiana || !x) return;
+    LIMITY.d = x;
+    LIMITY.t = Date.now();
+    LIMITY.sluchacze.forEach((f) => f());
+  };
+  LIMITY.w = api.limity(swieze, pokaz).then(pokaz, () => {}).finally(() => {
+    LIMITY.w = null;
+    if (LIMITY.brudne && !document.hidden) limityWczytaj(LIMITY.brudne);
+  });
 }
 function limityPoTurze() {
   if (document.hidden) { LIMITY.brudne = true; return; }
@@ -374,6 +381,7 @@ function useLimity() {
   useEffect(() => {
     const pokaz = () => setD(LIMITY.d);
     LIMITY.sluchacze.add(pokaz);
+    pokaz();
     const r0 = (typeof sklep !== "undefined" && sklep.stan && sklep.stan().rozmowcy) || [];
     for (const r of r0) if (r && r.klucz && !(r.klucz in LIMITY.stany)) LIMITY.stany[r.klucz] = r.stan;
     const tik = () => limityWczytaj(false);
@@ -404,6 +412,10 @@ const slugLimitu = (d) => String(d || "").startsWith("commandcode") ? "commandco
 const kontoLimitu = (limity, d) => limity?.paski?.[d.zaplecze === "omp" ? "omp" : "hermes"]?.find((x) => x.id === slugLimitu(d.dostawca));
 const poziomLimitu = (p) => (p >= 95 ? "is-blad" : p >= 80 ? "is-duzo" : "");
 
+function otworzLimit() {
+  if (!LIMITY.w && Date.now() - LIMITY.t >= LIMITY_PO_POWROCIE_MS) limityWczytaj(NA_ZYWO);
+}
+
 function LimitWybor({ konto }) {
   return html`<div class="j-wl">
     <div class="j-wys-g"><span class="j-wys-t">${konto.nazwa}</span>${konto.plan && html`<span class="j-wys-teraz">${konto.plan}</span>`}</div>
@@ -411,7 +423,7 @@ function LimitWybor({ konto }) {
       const p = Math.round(o.procent);
       return html`<div key=${o.id} class=${cx("j-wl-o", poziomLimitu(p))}>
         <span class="j-wl-n">${T(`limity.${o.id}_pelna`)}</span><b>${p}%</b>
-        <span class="j-wl-pasek" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${p}><i style=${{ width: `${Math.min(100, p)}%` }}></i></span>
+        <span class="j-wl-pasek" role="meter" aria-label=${T(`limity.${o.id}_pelna`)} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${p}><i style=${{ width: `${Math.min(100, p)}%` }}></i></span>
         <small>${o.reset ? T("limity.reset", { kiedy: `${Czas.data(o.reset)}, ${Czas.godzina(o.reset)}` }).replace(/^, /, "") : ""}</small></div>`;
     })}
     ${konto.reset_uzyty && html`<small class="j-wl-reset">${Czas.resetUzyty(konto.reset_uzyty)}</small>`}
@@ -566,7 +578,7 @@ function Stopka({ watek }) {
     const kotwica = e.currentTarget;
     if (menu && menu.kotwica === kotwica) { setMenu(null); return; }
     if (co === "fast") { kom(`/fast ${d.fast ? "off" : "on"}`); return; }
-    if (co === "limit") limityWczytaj(NA_ZYWO);
+    if (co === "limit") otworzLimit();
     else if (co === "model" && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS) limityWczytaj(true);
     if (co === "kontekst" || co === "limit" || co === "tryb") { setMenu({ co, kotwica }); return; }
     setMenu({ co, kotwica, o: opcjeZPamieci(watek) });
@@ -706,4 +718,4 @@ function limityPoZapisie(wynik) {
   LIMITY.sluchacze.forEach((f) => f());
   OPCJE.clear();
 }
-Zasoby.daj({ Stopka, ModelStartu, limityPoZapisie });
+Zasoby.daj({ Stopka, ModelStartu, limityPoZapisie, ostatnieLimity: () => LIMITY.d });

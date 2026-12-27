@@ -3361,6 +3361,31 @@ function modulyPodagentow() {
 }
 
 // ------------------------------------------------------------------------------------------------ Ustawienia: Użycie i Eksport
+test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu okna na komputerze fokus nie zostaje pod nim", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  let tel, fokus = false;
+  const efekty = [], el = { contains: () => false, querySelectorAll: () => [], focus: () => { fokus = true; } };
+  const ctx = vm.createContext({ React: { useLayoutEffect() {} }, Zasoby: { daj() {} }, T, Czas,
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useTelefon: () => tel, cx: (...a) => a.join(" "),
+    useRef: () => ({ current: el }), useState: (x) => [x?.visibility ? { left: 10 } : x, () => {}],
+    useEffect: (f) => efekty.push(f), useWarstwa() {}, document: {}, setTimeout: () => 1,
+  });
+  const M = vm.runInContext(fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8") + "\n;({ Wysuwka, LimitWybor })", ctx);
+  const wezly = (x) => Array.isArray(x) ? x.flatMap(wezly) : x?.typ ? [x, ...x.dzieci.flatMap(wezly)] : [];
+  try {
+    for (const lang of ["pl", "en"]) for (tel of [true, false]) {
+      T.wymus = lang;
+      efekty.length = 0;
+      fokus = false;
+      const children = M.LimitWybor({ konto: { nazwa: "Plan", okna: [{ id: "5h", procent: 35 }, { id: "7d", procent: 90 }] } });
+      const widok = wezly(M.Wysuwka({ klasa: "is-limit", children }));
+      const paski = widok.filter((x) => x.props?.role === "meter");
+      eq(paski.map((x) => [x.props["aria-label"], x.props["aria-valuenow"]]), [[T("limity.5h_pelna"), 35], [T("limity.7d_pelna"), 90]]);
+      for (const f of efekty) f();
+      if (!tel) assert.ok(fokus);
+    }
+  } finally { T.wymus = null; }
+});
 {
   const ctx = vm.createContext({ React: {}, Zasoby: { daj() {} }, html: () => null, T, SLOWNIK, Czas, Date, Math, JSON, Set, Object, Array, String });
   vm.runInContext(fs.readFileSync(path.join(SRC, "62-ustawienia.js"), "utf8")
@@ -4289,7 +4314,7 @@ test("AudioMenu (44-audio.js): przy earshot === false chowa przycisk Wygeneruj e
   assert.ok(z.includes("Wygeneruj efekt"), "z earshot przycisk Wygeneruj efekt jest widoczny");
 });
 
-test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury dowolnego rozmówcy od razu", async () => {
+test("Stopka / useLimity: powrót do okna nie odpytuje ponownie programów, po turze odświeża", async () => {
   const zrodlo = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
   let teraz = 1_700_000_000_000;
   const wywolania = [], interwaly = [], timery = [], zdarzenia = {}, docSluchacze = {};
@@ -4325,12 +4350,14 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
     clearTimeout: (id) => { const x = timery.find((i) => i.id === id); if (x) x.aktywny = false; },
     Date: FakeDate, Math, JSON, Number, String, Object, Array, Set, Map, RegExp, Promise,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ST = { useLimity, limityWczytaj, LIMITY_CO_MS };", ctx, { filename: "33-stopka.js" });
+  vm.runInContext(zrodlo + "\n;globalThis.ST = { useLimity, otworzLimit, limityWczytaj, LIMITY_CO_MS };", ctx, { filename: "33-stopka.js" });
   const mikro = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
   ctx.ST.useLimity();
   const sprzatania = efekty.map((f) => f()).filter(Boolean);
   await mikro();
   assert.strictEqual(wywolania.length, 1, "start pobiera limity raz");
+  for (let i = 0; i < 5; i++) { ctx.ST.otworzLimit(); await mikro(); }
+  assert.strictEqual(wywolania.length, 1, "ponowne otwarcia korzystają z odczytu na ekranie");
   // karta na widoku pyta co minutę, ukryta wcale
   const minuta = async () => { teraz += 60_000; for (const iv of interwaly) if (iv.aktywny) iv.f(); await mikro(); };
   await minuta();
