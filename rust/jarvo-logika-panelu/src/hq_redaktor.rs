@@ -2842,11 +2842,19 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
     if nowa.link.is_none() {
         nowa.link.clone_from(&stara.link);
     }
+    // Rdzenie nie zawierają liczb. Odpowiedź dotyczy warunków pokazanych w obu wersjach językowych.
+    let zgodne = |x: &str, y: &str| x == y || kwoty_i_terminy(x) == kwoty_i_terminy(y);
+    let te_same_warunki = |a: &Tekst, b: &Tekst| zgodne(&a.pl, &b.pl) && zgodne(&a.en, &b.en);
+    let puste = Tekst::default();
     let to_samo = |a: &Pytanie, b: &Pytanie| {
         let (x, y) = (nazwy_od_poczatku(&a.t.pl), nazwy_od_poczatku(&b.t.pl));
         // test na Fireworks i test na Discordzie to dwie sprawy, choć zdania są prawie takie same
         (x.is_empty() || y.is_empty() || !x.is_disjoint(&y))
             && podobienstwo(&rdzenie(&a.t.pl), &rdzenie(&b.t.pl)) >= TA_SAMA_SPRAWA
+            && te_same_warunki(&a.t, &b.t)
+            && (a.odp.is_none()
+                || (a.termin == b.termin
+                    && te_same_warunki(a.po_tak.as_ref().unwrap_or(&puste), b.po_tak.as_ref().unwrap_or(&puste))))
     };
     for p in &mut nowa.pytania {
         // pytanie, którego termin minął bez odpowiedzi, a agent zadał je w nowym wpisie, zaczyna od nowa
@@ -3319,6 +3327,43 @@ mod testy {
         assert_eq!(*nr, Some(4));
         assert_eq!(karta.zrodla, ["a", "b"]);
         assert_eq!(stan_po_karcie(&s, karta), Stan::Zalatwiona);
+    }
+
+    #[test]
+    fn zmiana_warunkow_nie_dziedziczy_zgody_wlasciciela() {
+        let karta = |pl: &str, en: &str| Karta {
+            rodzaj: "decyzja".into(),
+            profil: "jarvo-hacker".into(),
+            tytul: Tekst {
+                pl: "Portfel agenta".into(),
+                en: "Agent wallet".into(),
+            },
+            pytania: vec![Pytanie {
+                t: Tekst {
+                    pl: format!("Zasilić portfel agenta {pl}?"),
+                    en: format!("Fund the agent wallet with {en}?"),
+                },
+                ..Pytanie::default()
+            }],
+            ..Karta::default()
+        };
+        let mut stara = karta("20 USDC", "20 USDC");
+        stara.pytania[0].odp = Some("tak".into());
+        stara.pytania[0].odp_at = Some(TERAZ - 60.0);
+        let s = sprawa(4, Stan::Zalatwiona, stara);
+        for (pl, en) in [
+            ("200 USDC", "200 USDC"),
+            ("20 USDT", "20 USDT"),
+            ("20 USDC do 17:00", "20 USDC by 5pm"),
+            ("20 USDC", "200 USDC"),
+        ] {
+            let mut wynik = Wynik::default();
+            wynik.dodaj_karte(karta(pl, en), None, std::slice::from_ref(&s), TERAZ);
+            let (_, nowa) = &wynik.karty[0];
+            assert_eq!(stan_po_karcie(&s, nowa), Stan::Otwarta, "{pl} / {en}");
+            assert_eq!(nowa.pytania[0].odp_at, None);
+            assert_eq!(nowa.dawne, s.karta.pytania);
+        }
     }
 
     #[test]
