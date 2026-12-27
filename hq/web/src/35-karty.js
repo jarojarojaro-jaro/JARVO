@@ -68,7 +68,7 @@ function CzasKarty({ k }) {
   return koniec ? html`<span class="j-karta-czas">${Czas.trwanie(Math.max(0, koniec - k.od))}</span>` : null;
 }
 
-const opisEtapu = (k) => k.niedostepna ? T("karta.niedostepna")
+const opisEtapu = (k) => k.niedostepna && k.etap !== "gotowe" ? T("karta.niedostepna")
   : T(k.pytanie ? "karta.decyzja" : `karta.e_${k.etap}`, { agent: nazwaAgenta(k.agent), sedzia: nazwaAgenta(k.przypisany || "jarvo") });
 
 function CzasBlokady({ k }) {
@@ -203,7 +203,7 @@ function useFilmZadania(id, trwa, el) {
 }
 
 // Wynik z „completed” zostaje w grupie także bez odczytu tablicy. Wznowienie z tablicy ma pierwszeństwo.
-const kartaZadania = (x, k) => k || (x.wynik && { ...x.karta, etap: "gotowe" });
+const kartaZadania = (x, k) => x.wynik && (!k || k.niedostepna) ? { ...x.karta, ...k, etap: "gotowe" } : k;
 
 function KartaPracy({ x, ctx }) {
   const p = x.karta || {};
@@ -212,8 +212,8 @@ function KartaPracy({ x, ctx }) {
   const [otwarta, setOtwarta] = useState(false);
   const domId = useIdJarvo();
   const kz = kartaZadania(x, k);
-  const karta = kz && !kz.niedostepna ? kz : {
-    etap: kz?.etap || "czeka", niedostepna: kz?.niedostepna, agent: kz?.agent || p.agent, tytul: kz?.tytul || p.tytul || x.tekst,
+  const karta = kz?.agent && kz.tytul ? kz : {
+    etap: "czeka", ...kz, agent: kz?.agent || p.agent, tytul: kz?.tytul || p.tytul || x.tekst,
   };
   const a = useAgent(karta.agent);
   const trwa = !KARTY_KONCOWE.has(karta.etap);

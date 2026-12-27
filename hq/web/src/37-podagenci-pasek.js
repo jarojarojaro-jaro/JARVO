@@ -216,7 +216,7 @@ function zadaniaZespolu(grupa, karty, delegacje) {
       ? (k.pytanie ? "pomoc" : "blokada") : "pracuje";
     const koniec = k.koniec || (stan !== "pracuje" && k.ostatnio);
     const teraz = stan === "gotowe" ? k.podsumowanie || x.wynik : stan === "pracuje" ? terazKarty(k) : k.powod;
-    return { id, x, stan, nazwa: nazwaAgenta(k.agent || x.karta.agent), opis: tytulKarty(k.tytul || x.karta.tytul),
+    return { id, x, stan, nazwa: nazwaAgenta(k.agent || x.karta.agent), opis: tytulKarty(k.tytul || x.karta.tytul || x.tekst),
       etap: etap ? opisEtapu(k) : L("Wczytuję…", "Loading…"),
       od: stan === "pracuje" && etap !== "czeka" ? k.od : null,
       czas_s: k.czeka_od ? k.czas_pracy : k.od && koniec ? Math.max(0, koniec - k.od) : null,

@@ -362,7 +362,7 @@ const Os = (() => {
       if (deleguje) z.pidy = x.przebiegi || [pid];
       if (karta && !przekazane.has(karta)) {
         przekazane.add(karta);
-        z.karty.push({ id: x.id, karta: x.karta });
+        z.karty.push({ id: x.id, karta: x.karta, tekst: x.tekst });
       }
     }
     // `/compact` z panelu ma własną linię (KomendaWToku); zdarzenie kompresji z pliku sesji omp w czasie tej komendy

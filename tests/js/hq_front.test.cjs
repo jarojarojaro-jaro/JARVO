@@ -696,23 +696,29 @@ ASYNC_AKT.push(async () => {
 });
 
 test("Zespół PL i EN: wynik z osi zostaje w grupie i rozwiniętej karcie bez stanu z tablicy", () => {
-  const karta = { task_id: "t_0041", agent: "jarvo-web", tytul: "Logo" };
-  const [g] = Os.widok([{ id: "p", rodzaj: "przekazanie", agent: "jarvo", przebieg_id: "r", karta },
+  const karta = { task_id: "t_0041", agent: "jarvo-web" };
+  const [g] = Os.widok([{ id: "p", rodzaj: "przekazanie", agent: "jarvo", przebieg_id: "r", karta, tekst: "Audyt SEO" },
     { id: "b", rodzaj: "budzenie", budzenie: { task_id: karta.task_id, status: "completed", wynik: "Logo 41" } }], []);
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   const ctx = vm.createContext({
-    T, html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useSklep: (f) => f({ karty: {} }),
+    T, html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useSklep: (f) => f({ karty }),
     useState: (v) => [v], useRef: () => ({}), useEffect() {}, useAgent() {}, useIdJarvo() {}, useTelefon() {}, useTeraz: () => 10,
     cx: () => "", nazwaAgenta: (a) => a, Awatar: "avatar", Ikona: "icon", TrescMd: "md", fileFromPath: (p) => p,
   });
+  const karty = {};
   const KartaPracy = vm.runInContext(fs.readFileSync(path.join(SRC, "35-karty.js"), "utf8") + "\n;KartaPracy", ctx);
   const wynik = (x) => x?.typ === "md" ? x.props.tekst : typeof x?.typ === "function" ? wynik(x.typ(x.props))
     : x?.dzieci?.flat(Infinity).map(wynik).find(Boolean);
   for (const j of ["pl", "en"]) {
     T.wymus = PODAGENTY.T.wymus = j;
-    const [p] = PODAGENTY.zadaniaZespolu(g, {}, []);
-    eq([p.stan, p.teraz, p.etap], ["gotowe", "Logo 41", T("karta.e_gotowe")]);
-    assert.strictEqual(wynik(KartaPracy({ x: p.x })), "Logo 41");
+    for (const k of [null, { etap: "porzucona", niedostepna: true }, { etap: "gotowe" }]) {
+      karty.t_0041 = k;
+      const [p] = PODAGENTY.zadaniaZespolu(g, karty, []);
+      eq([p.stan, p.teraz, p.etap, p.opis], ["gotowe", "Logo 41", T("karta.e_gotowe"), "Audyt SEO"]);
+      const widok = KartaPracy({ x: p.x });
+      assert.strictEqual(widok.props["aria-label"], "jarvo-web: Audyt SEO");
+      assert.strictEqual(wynik(widok), "Logo 41");
+    }
     const [wznowione] = PODAGENTY.zadaniaZespolu(g, { t_0041: { etap: "pracuje" } }, []);
     assert.strictEqual(wznowione.stan, "pracuje");
   }
