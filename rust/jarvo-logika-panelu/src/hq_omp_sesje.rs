@@ -3430,16 +3430,14 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
         } else {
             None
         };
-        // `pracuje` ma własny czas od przejęcia pliku. Zlecenie w kolejce podczas
-        // żywej tury nie zużywa limitu przeznaczonego na odpowiedź RPC.
-        let od_pliku = || fs::metadata(&p).ok().and_then(|m| mtime_float(&m));
-        let poczatek = if pracuje { od_pliku() } else { od.or_else(od_pliku) };
+        // Limit od złożenia obejmuje kolejkę. Żywy proces nie dowodzi, że tura robi postępy.
+        let poczatek = od.or_else(|| fs::metadata(&p).ok().and_then(|m| mtime_float(&m)));
         let wiek = poczatek.map_or(0.0, |t| teraz_epoch() - t);
         let koniec = if let Some(k) = kompresja {
             Some(k)
         } else if d.get("skrzynka_pid").is_some_and(|pid| !zyje(pid))
             || (wiek > START_S && proces_skrzynki(w, None, &BrakZaleznosci)?.is_none())
-            || (wiek > KOMENDA_MAKS_S && (pracuje || !tura_trwa(w, &BrakZaleznosci)?))
+            || wiek >= KOMENDA_MAKS_S
         {
             Some(serde_json::json!({"stan": "blad", "wynik": "", "blad": "komenda_przerwana"}))
         } else {
@@ -4946,19 +4944,21 @@ mod testy_drugie {
         zapisz_json(&skrzynka.join(PLIK_LICZNIKA), &json!({"okno": 100000}));
         let plik = w.sesje.as_ref().unwrap().join(format!("test_{}.jsonl", w.sesja));
         let mut f = File::create(&plik).unwrap();
+        let poczatek = Local::now() - chrono::Duration::seconds(10);
+        let czas = |s| (poczatek + chrono::Duration::seconds(s)).to_rfc3339();
         let wpis = |id, rodzic: &str, sekunda, po| {
             json!({"type": "compaction", "id": id, "parentId": rodzic,
-                   "timestamp": format!("2026-12-27T18:15:{sekunda:02}Z"), "tokensBefore": 90000, "tokensAfter": po})
+                   "timestamp": czas(sekunda), "tokensBefore": 90000, "tokensAfter": po})
         };
         writeln!(f, "{}", wpis("stary", "a", 1, 20000)).unwrap();
         let r = komenda(&w, "compact", &Value::Null, "c1", &mut || Ok(()), &BrakZaleznosci).unwrap();
         let p = Path::new(r["plik"].as_str().unwrap());
         let mut d = wczytaj_json(p).unwrap().unwrap();
-        d["czas"] = json!("2026-12-27T18:15:05Z");
+        d["czas"] = json!(czas(5));
         zapisz_json(p, &d);
         assert_eq!(wynik_komendy(&w, "c1").unwrap()["stan"], "kolejka");
         writeln!(f, "{}", wpis("nowy", "stary", 7, 10000)).unwrap();
-        let krok = json!({"type": "message", "id": "krok", "parentId": "nowy", "timestamp": "2026-12-27T18:15:08Z",
+        let krok = json!({"type": "message", "id": "krok", "parentId": "nowy", "timestamp": czas(8),
                           "message": {"role": "assistant", "usage": {"input": 11000, "output": 20}}});
         writeln!(f, "{krok}").unwrap();
         let wynik = wynik_komendy(&w, "c1").unwrap();
@@ -5012,6 +5012,23 @@ mod testy_drugie {
         assert!(komendy_czekajace(&w).unwrap().is_empty());
         assert_eq!(wynik_komendy(&w, "c1").unwrap()["kompresja"]["po"], 12000);
         assert_eq!(wynik_komendy(&w, "c2").unwrap()["blad"], "komenda_przerwana");
+    }
+
+    #[test]
+    fn przeglad_322_zawieszona_tura_nie_blokuje_komendy_bez_konca() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let skrzynka = skrzynka_path(&w).unwrap();
+        let pid = std::process::id();
+        let stan = json!({"rpc": {"pid": pid, "skrzynka": pid}, "tura": {"id": "t1", "pid": pid}});
+        zapisz_json(&skrzynka.join("stan.json"), &stan);
+        let od = (Local::now() - chrono::Duration::minutes(16)).to_rfc3339();
+        let d = json!({"nazwa": "compact", "czas": od, "stan": "kolejka"});
+        zapisz_json(&skrzynka.join("komendy/stara.json"), &d);
+        let wynik = wynik_komendy(&w, "stara").unwrap();
+        assert_eq!(wynik["stan"], "blad");
+        assert_eq!(wynik["blad"], "komenda_przerwana");
+        assert!(komendy_czekajace(&w).unwrap().is_empty());
     }
 
     #[test]
