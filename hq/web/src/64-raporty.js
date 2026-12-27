@@ -648,11 +648,11 @@ function sednoAkt(tekst) {
   for (const m of t.matchAll(/\n|(?<=[.!?…])[^\S\n]+/gu)) {
     const przed = t.slice(0, m.index).trimEnd();
     if (m[0] !== "\n" && przed.endsWith(".")) {
-      if (/\b(?:nr|np|dr|prof|ul|vs|approx|e\.g|i\.e|mr|mrs|ms)\.$/iu.test(przed)) continue;
+      if (/(?<!\p{L})(?:nr|np|dr|prof|ul|vs|approx|e\.g|i\.e|mr|mrs|ms)\.$/iu.test(przed)) continue;
       // „5 min. później”, ale „5 min. Szczegóły…”; kod waluty w „5 tys. PLN” nie zaczyna zdania.
-      if (/\b(?:tys|mln|mld|godz|min|ok|a\.m|p\.m)\.$/iu.test(przed)) {
+      if (/(?<!\p{L})(?:tys|mln|mld|godz|min|ok|a\.m|p\.m)\.$/iu.test(przed)) {
         const po = t.slice(m.index + m[0].length);
-        if (!/^\p{Lu}/u.test(po) || (/\b(?:tys|mln|mld)\.$/iu.test(przed) && /^[A-Z]{3,4}\b/.test(po))) continue;
+        if (!/^\p{Lu}/u.test(po) || (/(?:tys|mln|mld)\.$/iu.test(przed) && /^[A-Z]{3,4}(?!\p{L})/u.test(po))) continue;
       }
     }
     return `${przed.replace(/[.…]+$/, "")}…`;

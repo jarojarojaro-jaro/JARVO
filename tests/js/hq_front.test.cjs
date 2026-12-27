@@ -1799,6 +1799,8 @@ test("Aktualizacje PL i EN: skróty w zdaniu nie ukrywają kwot, waluty, godziny
     "Zadanie trwało 5 min. Szczegóły poniżej.", "Deploy at 2 p.m. Rollback is ready.", "Koszt to 5 tys. PLN. Dalej."].map(sedno),
     ["Zapłacono 50 zł…", "Wszystko ok…", "Zadanie trwało 5 min…", "Deploy at 2 p.m…", "Koszt to 5 tys. PLN…"]);
   eq(["Analiza w toku... Kolejny krok rano.", "Checking…\nResults tomorrow."].map(sedno), ["Analiza w toku…", "Checking…"]);
+  eq(["Czas to 5min. i koniec.", "Contact Mrs. Williams at 2p.m. today.", "Tłok. 12 osób czeka."].map(sedno),
+    ["Czas to 5min. i koniec.", "Contact Mrs. Williams at 2p.m. today.", "Tłok…"]);
   eq(["Zapłać ok. 500 EUR. Potem wyślij skan.", "Is Mr. Brown coming? Ask again.", "Wynik\nZałącznik"].map(sedno),
     ["Zapłać ok. 500 EUR…", "Is Mr. Brown coming?…", "Wynik…"]);
 });
