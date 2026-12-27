@@ -603,7 +603,7 @@ function Ustawienia({ trasa }) {
     <div class="j-sz-glowna">
       <div class="j-sz-mgora j-na-telefonie"><button type="button" class="j-sz-wroc" onClick=${wroc}>
         <${Ikona} n="back"/>${tytul}</button></div>
-      <div class=${cx("j-sz-tresc", osadzona && "is-osadzona")}>${tresc}</div>
+      <div key=${aktywna} class=${cx("j-sz-tresc", osadzona && "is-osadzona")}>${tresc}</div>
     </div>
   </section>`;
 }

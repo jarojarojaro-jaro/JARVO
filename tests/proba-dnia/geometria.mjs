@@ -88,6 +88,15 @@ export async function sprawdzPanel(page, adres, szerokosc, jezyk) {
   }
   await idz('ustawienia', '.j-sz-nav');
   await sprawdz('Ustawienia', '.j-ust');
+  await page.locator('.j-sz-p[data-sekcja=zespol]').click();
+  await page.locator('.j-zespol-l').waitFor();
+  await page.locator('.j-sz-tresc').evaluate(e => e.scrollTo({ top: e.scrollHeight, behavior: 'instant' }));
+  if (tel) await page.locator('.j-sz-wroc').click();
+  await page.locator('.j-sz-p[data-sekcja=eksport]').click();
+  await page.locator('.j-eks').waitFor();
+  const przewiniecie = await page.locator('.j-sz-tresc').evaluate(e => e.scrollTop);
+  if (przewiniecie > 1) problemy.push(`Eksport otwarty ${przewiniecie} px poniżej początku po przejściu z Zespołu`);
+  await sprawdz('Eksport', '.j-ust');
   await idz('aktualizacje', '.j-akt-lista,.j-brief,.j-rap.is-brief');
   await sprawdz('Aktualizacje', '.j-rap');
   await idz('os', '.j-osf-szukaj');
