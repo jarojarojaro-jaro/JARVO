@@ -388,6 +388,24 @@ mod testy {
     }
 
     #[test]
+    fn niespojna_blokada_pokazuje_powod_ale_nie_pozwala_odpowiedziec() {
+        let dom = tablica();
+        let db = dom.path().join("kanban.db");
+        Connection::open(&db)
+            .unwrap()
+            .execute_batch("UPDATE tasks SET block_kind=NULL WHERE id='t_aaaa';")
+            .unwrap();
+        let agencja = Agencja {
+            recenzent: "jarvo".into(),
+            znani: HashSet::new(),
+        };
+        let karty = zbuduj_stan(dom.path(), &["t_aaaa".into()], &agencja).unwrap();
+        assert_eq!(karty["t_aaaa"]["powod"], "A / B?");
+        assert!(karty["t_aaaa"]["pytanie"].is_null());
+        assert!(hq_hq_core::decisions(&db).unwrap().is_empty());
+    }
+
+    #[test]
     fn odpowiedz_z_dwoch_okien_tylko_raz_i_tylko_na_swoje_pytanie() {
         let dom = tablica();
         let home = dom.path();

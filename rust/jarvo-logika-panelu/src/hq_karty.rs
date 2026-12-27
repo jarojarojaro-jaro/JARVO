@@ -564,7 +564,8 @@ pub fn stan_kart<E: BladKarty>(
                     pytanie = Some(z.id);
                     powod = d["reason"].as_str().unwrap_or_default().to_owned();
                 }
-            } else {
+            }
+            if pytanie.is_none() {
                 powod = ["reason", "summary", "error"]
                     .iter()
                     .find_map(|k| prawdziwe(&dane, k))
