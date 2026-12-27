@@ -71,8 +71,9 @@ impl Stan {
     }
 }
 
-/// Bajty wierszy rozmów w pamięci: najdłuższa rozmowa po spakowaniu ma ich ok. 20 MB.
-const PAMIEC_WIERSZY: usize = 32 << 20;
+/// Bajty wierszy rozmów w pamięci. Najdłuższa rozmowa (Jarvo, 36 tys. wierszy) ma po spakowaniu ok. 24 MB, a mieści się
+/// razem z kilkoma następnymi: rozmowa wypchnięta przez inną otwiera się po 1,5 do 10 s zamiast po 40 ms.
+const PAMIEC_WIERSZY: usize = 48 << 20;
 
 type Wpis = std::sync::Arc<Mutex<Option<Stan>>>;
 type KluczSesji = (PathBuf, String);
@@ -418,6 +419,15 @@ mod testy {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     pub(super) static PELNE: AtomicUsize = AtomicUsize::new(0);
+
+    /// Rozmiary po spakowaniu: Jarvo, Hacker, Bigshort i Steve Jobs. Dopóki się nie mieściły, wejście do jednej
+    /// wypychało drugą, a powrót czytał całą historię od nowa.
+    #[test]
+    fn dlugie_rozmowy_mieszcza_sie_razem() {
+        let mut stany = PamiecBajtow::nowa(PAMIEC_WIERSZY);
+        let wypadly: Vec<_> = [24, 8, 2, 2].map(|mb| stany.zapisz(mb, (), mb << 20)).concat();
+        assert!(wypadly.is_empty(), "wypadły rozmowy {wypadly:?} MB");
+    }
 
     #[test]
     fn rownolegle_odczyty_czytaja_calosc_raz() {

@@ -1716,12 +1716,15 @@ fn czlonek_wewnatrz<C: Kontekst>(
                 }
                 if let Some(&(out_i, krok_i)) = kroki_wywolan.get(&tcid) {
                     let blad = blad_narzedzia(&tresc);
-                    let podglad_tresci = poczatek_znakow(&tresc, PRZED_PODGLADEM);
                     if let Some(Value::Array(kroki)) = out.get_mut(out_i).and_then(|p| p.pole_mut("kroki"))
                         && let Some(Value::Object(krok)) = kroki.get_mut(krok_i)
                     {
                         krok.insert("blad".to_owned(), Value::Bool(blad));
-                        krok.insert("_wynik".to_owned(), Value::String(podglad_tresci));
+                        // krok z adresem: panel pokazuje wynik dopiero po rozwinięciu, z trasy `krok`
+                        if !krok.get("ref").is_some_and(prawdziwa) {
+                            let podglad_tresci = poczatek_znakow(&tresc, PRZED_PODGLADEM);
+                            krok.insert("_wynik".to_owned(), Value::String(podglad_tresci));
+                        }
                     }
                     if let Some(&p_idx) = przekazania.get(&tcid)
                         && let Ok(wynik_json) = jarvo_fundament::json::loads(&tresc)
@@ -4293,6 +4296,11 @@ mod testy {
         assert_eq!(pole(&inf, "od_ponownie").and_then(Value::as_i64), Some(0));
         assert_eq!(pozycje[0].pole("rodzaj").and_then(Value::as_str), Some("kroki"));
         assert_eq!(pozycje[1].pole("rodzaj").and_then(Value::as_str), Some("agent"));
+        // wynik kroku z adresem czeka na rozwinięcie: oś nie niesie jego początku
+        let krok = &pozycje[0].pole("kroki").unwrap()[0];
+        assert_eq!(krok["ref"], "h:web:rozmowa:c1");
+        assert_eq!((&krok["blad"], &krok["podglad"]), (&json!(true), &json!("")));
+        assert!(krok.get("_wynik").is_none());
     }
 
     /// Losowe tury (nowe wiadomości, kroki, czasy, dopiski, końce i zmiany starych przebiegów): oś dopisywana po

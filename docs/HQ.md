@@ -951,7 +951,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
 - **Oś czasu** (`hq_scalanie.rs`, `GET /rozmowy/<id>/os?przed=|po=&limit=`): wpisy aplikacji scalone
   z wierszami sesji członków (czytnik, sekcja 2d). Nasze wiersze użytkownika (z blokiem kontekstu i obrazami jako
   `[screenshot]`) są ukryte, bo pokazuje je wpis właściciela. Rodzaje pozycji: `wlasciciel`, `system`, `agent`,
-  `kroki` (narzędzia z czasem, błędem i adresem `ref` do szczegółów), `przekazanie` (`kanban_create`), `budzenie` (wiersz `[kanban] Task …`,
+  `kroki` (narzędzia z czasem, błędem i adresem `ref` do szczegółów; początek wyniku, `podglad`, tylko w kroku bez `ref`),
+  `przekazanie` (`kanban_create`), `budzenie` (wiersz `[kanban] Task …`,
   `hq_budzenia.rs`, szablon z `/opt/hermes/locales/en.yaml`), `dopisano` (obcy steer), `dostawa`, `obca`
   (wiadomość spoza aplikacji), `kompresja`, `blad_tury`, `luka` (sesja rodowodu usunięta). Obcy dopisek pokazujemy
   bez znacznika Hermesa. Odpowiedź asystenta bez linii `[SILENT]` (cicha odpowiedź na budzenie, `scalanie.bez_ciszy`);
