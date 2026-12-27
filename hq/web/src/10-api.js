@@ -116,10 +116,13 @@ if (typeof window !== "undefined") window.addEventListener("pageshow", (e) => { 
 // najwyżej dwa razy (tylko żądania z kluczem, które serwer rozpoznaje jako powtórkę).
 // `korzen`: "" = trasa Hermesa (/api/…), nie pluginu; błąd Hermesa ({detail}) w kształcie błędów aplikacji
 // `przezZamkniecie`: przeglądarka dokończy żądanie po zamknięciu karty (jej limit to 64 KB na wszystkie takie naraz)
-async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = false, przezZamkniecie = false, korzen = API_ROOT } = {}) {
+// `wersja`: znacznik ostatniej odpowiedzi trzymanej w karcie ("" = jeszcze jej nie ma). Wynik to wtedy {dane, wersja},
+// a null znaczy, że serwer ma dalej tę samą i nie wysłał jej drugi raz (304)
+async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = false, przezZamkniecie = false, korzen = API_ROOT, wersja } = {}) {
   const init = { method: metoda, credentials: "include", cache: "no-store",
     headers: authHeaders(cialo === undefined ? null : { "Content-Type": "application/json" }) };
   if (cialo !== undefined) init.body = JSON.stringify(cialo);
+  if (wersja) init.headers["If-None-Match"] = wersja;
   // pierwsze takie samo pytanie wyszło już razem ze stroną (hq/web/start.html); bez odpowiedzi pytamy jak zwykle
   let start = metoda === "GET" && typeof window !== "undefined" && window.__JARVO_START__ && window.__JARVO_START__.wez(korzen + sciezka);
   if (przezZamkniecie && new Blob([init.body]).size < 60000) init.keepalive = true;
@@ -129,10 +132,10 @@ async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = fals
     if (gotowe && gotowe.dane !== undefined) return gotowe.dane;
     let r = gotowe && gotowe.r;
     if (!r) try { r = await fetch(`${basePath()}${korzen}${sciezka}`, init); } catch (_) { throw new BladApi(0, null); }
-    if (r.status === 204) return null;
+    if (r.status === 204 || r.status === 304) return null;
     let d = null;
     try { d = await r.json(); } catch (_) { /* puste albo nie-JSON */ }
-    if (r.ok) return d;
+    if (r.ok) return wersja === undefined ? d : { dane: d, wersja: r.headers.get("etag") || "" };
     if (r.status === 401 && !bez401) naLogowanie();
     const b = new BladApi(r.status, d && !d.blad && typeof d.detail === "string" ? { blad: { komunikat: d.detail } } : d);
     if (r.status === 429 && ponawiaj && proba < 2) {

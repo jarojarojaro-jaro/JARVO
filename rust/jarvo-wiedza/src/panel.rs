@@ -46,7 +46,7 @@ use jarvo_skarbiec::skarbiec::{
     dzis, hub_folder, mtime_f64, nazwa_pliku, podsumowanie_huba, podziel, wartosc_str_or_empty, zawiera_sekret,
 };
 
-pub(crate) const ZASIANE_BLEDY: &str = "bledy-zasiane.json";
+pub const ZASIANE_BLEDY: &str = "bledy-zasiane.json";
 
 enum BladPanelu {
     Pamieci {

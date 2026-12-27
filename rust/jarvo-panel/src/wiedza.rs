@@ -2,32 +2,116 @@
 //! `POST /remark` i `PUT /pamiec/{cel}`. Logika w `jarvo_wiedza::panel` (port `panel.py`),
 //! indeks w `jarvo_skarbiec::indeks::Indeks` (osobny proces, `rusqlite`), pamięć w plikach Hermesa.
 //! CSRF zapisu dokłada globalna warstwa `wymagaj_csrf` w `main.rs` (jak `ochrona.Trasa`).
+//! Graf stoi gotowy w pamięci procesu, dopóki nie zmieni się żaden plik skarbca; odpowiedź ma `ETag` ze skrótu
+//! treści, a pytanie z tym samym `If-None-Match` dostaje 304 bez ciała.
 
 use crate::aplikacja::{parametr, pary_zapytania};
 use crate::pliki::{MSG_MISSING, blad_pola};
-use std::io;
+use std::collections::BTreeMap;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{Path as AxumPath, Request, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
+use flate2::{Compression, write::GzEncoder};
 use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::skrot::sha256_hex;
 use jarvo_skarbiec::indeks::Indeks;
-use jarvo_skarbiec::skarbiec::Skarbiec;
+use jarvo_skarbiec::skarbiec::{PLIKI_SPECJALNE, Skarbiec};
 use jarvo_wiedza::panel;
 
 const MSG_INT: &str = "Input should be a valid integer, unable to parse string as an integer";
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct Stan {
     dane: PathBuf,
     skarbiec: Skarbiec,
+    graf: Mutex<Option<(Odcisk, Graf)>>,
+}
+
+/// Wszystko, z czego powstaje graf: notatki z czasem i rozmiarem, obecność plików specjalnych (cele linków) i spis
+/// zasianych błędów. `mozg.zmiana` ze zbieracza zna tylko główne tematy, więc o ważności grafu decyduje to porównanie.
+#[derive(Debug, PartialEq)]
+struct Odcisk {
+    notatki: BTreeMap<String, (f64, i64)>,
+    specjalne: [bool; PLIKI_SPECJALNE.len()],
+    zasiane: Option<(SystemTime, u64)>,
+}
+
+impl Odcisk {
+    fn zmierz(sk: &Skarbiec) -> Self {
+        Self {
+            notatki: sk.pliki_ze_stanem(),
+            specjalne: PLIKI_SPECJALNE.map(|n| sk.root.join(n).is_file()),
+            zasiane: std::fs::metadata(sk.stan.join(panel::ZASIANE_BLEDY))
+                .and_then(|m| Ok((m.modified()?, m.len())))
+                .ok(),
+        }
+    }
+}
+
+/// Gotowa odpowiedź `/graph`; kopia dzieli te same bajty.
+#[derive(Debug, Clone)]
+struct Graf {
+    etag: HeaderValue,
+    json: Bytes,
+    gzip: Bytes,
+}
+
+impl Graf {
+    fn nowy(graf: &Value) -> Result<Self, Blad> {
+        let json = crate::cialo_json(graf);
+        let mut enkoder = GzEncoder::new(Vec::new(), Compression::new(6));
+        let gzip = enkoder
+            .write_all(&json)
+            .and_then(|()| enkoder.finish())
+            .map_err(|e| Blad::komunikat(Rodzaj::Runtime, e.to_string()))?;
+        let etag = HeaderValue::from_str(&format!("\"{}\"", &sha256_hex(&json)[..32]))
+            .map_err(|e| Blad::komunikat(Rodzaj::Runtime, e.to_string()))?;
+        Ok(Self {
+            etag,
+            json: json.into(),
+            gzip: gzip.into(),
+        })
+    }
+
+    fn odpowiedz(self, zadanie: &HeaderMap) -> Response {
+        let bez_zmian = naglowek(zadanie, header::IF_NONE_MATCH)
+            .split(',')
+            .any(|e| e.trim().trim_start_matches("W/").as_bytes() == self.etag.as_bytes());
+        let mut odp = Response::new(Body::empty());
+        if bez_zmian {
+            *odp.status_mut() = StatusCode::NOT_MODIFIED;
+        } else {
+            let naglowki = odp.headers_mut();
+            naglowki.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            if naglowek(zadanie, header::ACCEPT_ENCODING)
+                .to_ascii_lowercase()
+                .contains("gzip")
+            {
+                naglowki.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+                *odp.body_mut() = Body::from(self.gzip);
+            } else {
+                *odp.body_mut() = Body::from(self.json);
+            }
+        }
+        let naglowki = odp.headers_mut();
+        naglowki.insert(header::ETAG, self.etag);
+        naglowki.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+        odp
+    }
+}
+
+fn naglowek(naglowki: &HeaderMap, nazwa: header::HeaderName) -> &str {
+    naglowki.get(nazwa).and_then(|v| v.to_str().ok()).unwrap_or("")
 }
 
 fn katalog_skarbca(home: &Path) -> PathBuf {
@@ -50,7 +134,11 @@ pub(crate) fn router(home: PathBuf) -> Router {
         stan: rozwiaz(&state),
         pomin: Vec::new(),
     };
-    let stan = Arc::new(Stan { dane: home, skarbiec });
+    let stan = Arc::new(Stan {
+        dane: home,
+        skarbiec,
+        graf: Mutex::new(None),
+    });
     Router::new()
         .route("/note", get(note))
         .route("/graph", get(graph))
@@ -182,9 +270,27 @@ async fn note(State(stan): State<Arc<Stan>>, request: Request) -> Response {
     odpowiedz_wyniku(wynik)
 }
 
-async fn graph(State(stan): State<Arc<Stan>>) -> Response {
-    let wynik = tokio::task::spawn_blocking(move || uruchom(&stan, "graph", &json!({}))).await;
-    odpowiedz_wyniku(wynik)
+/// Graf z pamięci albo zbudowany od nowa. Blokada trzyma się przez budowę, więc równoczesne pytania budują go raz,
+/// a odcisk sprzed budowy sprawia, że zmiana w jej trakcie odbuduje graf przy następnym pytaniu.
+fn aktualny_graf(stan: &Stan) -> Result<Graf, Blad> {
+    let mut pamiec = stan.graf.lock().unwrap_or_else(|e| e.into_inner());
+    let odcisk = Odcisk::zmierz(&stan.skarbiec);
+    if let Some((stary, graf)) = &*pamiec
+        && *stary == odcisk
+    {
+        return Ok(graf.clone());
+    }
+    let graf = Graf::nowy(&uruchom(stan, "graph", &json!({}))?)?;
+    *pamiec = Some((odcisk, graf.clone()));
+    Ok(graf)
+}
+
+async fn graph(State(stan): State<Arc<Stan>>, naglowki: HeaderMap) -> Response {
+    match tokio::task::spawn_blocking(move || aktualny_graf(&stan)).await {
+        Ok(Ok(graf)) => graf.odpowiedz(&naglowki),
+        Ok(Err(b)) => odpowiedz_blad(b),
+        Err(_) => blad_wewnetrzny(),
+    }
 }
 
 async fn search(State(stan): State<Arc<Stan>>, request: Request) -> Response {
@@ -291,6 +397,92 @@ async fn zapis_pamiec(State(stan): State<Arc<Stan>>, AxumPath(cel): AxumPath<Str
 #[cfg(test)]
 mod testy {
     use super::*;
+    use tower::ServiceExt;
+
+    const KATALOG_NOTATKI: &str = "jarvo/knowledge/projekty";
+
+    async fn pytaj(router: &Router, naglowki: &[(&str, &str)]) -> (StatusCode, HeaderMap, Bytes) {
+        let mut z = Request::get("/graph");
+        for (nazwa, wartosc) in naglowki {
+            z = z.header(*nazwa, *wartosc);
+        }
+        let odp = router.clone().oneshot(z.body(Body::empty()).unwrap()).await.unwrap();
+        let (czesci, cialo) = odp.into_parts();
+        let cialo = to_bytes(cialo, usize::MAX).await.unwrap();
+        (czesci.status, czesci.headers, cialo)
+    }
+
+    fn notatka(dom: &Path, nazwa: &str, tytul: &str) {
+        let katalog = dom.join(KATALOG_NOTATKI);
+        std::fs::create_dir_all(&katalog).unwrap();
+        let tresc = format!("---\ntyp: projekt\n---\n# {tytul}\n\nTreść notatki.\n");
+        std::fs::write(katalog.join(format!("{nazwa}.md")), tresc).unwrap();
+    }
+
+    fn tytuly(cialo: &[u8]) -> Vec<String> {
+        let v: Value = serde_json::from_slice(cialo).unwrap();
+        let wezly = v["wezly"].as_array().unwrap();
+        wezly.iter().map(|w| w["tytul"].as_str().unwrap().to_owned()).collect()
+    }
+
+    #[tokio::test]
+    async fn graf_bez_zmian_w_skarbcu_to_304_bez_ciala_i_bez_budowy() {
+        let dom = tempfile::tempdir().unwrap();
+        notatka(dom.path(), "a", "Alfa");
+        let r = router(dom.path().to_path_buf());
+        let (status, naglowki, cialo) = pytaj(&r, &[]).await;
+        assert_eq!(status, 200);
+        assert_eq!(tytuly(&cialo), ["Alfa"]);
+        let etag = naglowki[header::ETAG].to_str().unwrap().to_owned();
+
+        // budowa grafu zawsze otwiera indeks, więc bez niego widać, że drugie i trzecie pytanie nic nie budują
+        let indeks = dom.path().join("jarvo/state/wiedza.db");
+        std::fs::remove_file(&indeks).unwrap();
+        for znacznik in [etag.clone(), format!("\"inny\", W/{etag}")] {
+            let (status, naglowki, cialo) = pytaj(&r, &[("if-none-match", &znacznik)]).await;
+            assert_eq!((status.as_u16(), cialo.len()), (304, 0), "{znacznik}");
+            assert_eq!(naglowki[header::ETAG], etag);
+        }
+        let (status, _, drugie) = pytaj(&r, &[("if-none-match", "\"inny\"")]).await;
+        assert_eq!((status.as_u16(), drugie), (200, cialo));
+        assert!(!indeks.exists());
+    }
+
+    #[tokio::test]
+    async fn zmiana_nowa_i_usunieta_notatka_daja_nowy_graf() {
+        let dom = tempfile::tempdir().unwrap();
+        notatka(dom.path(), "a", "Alfa");
+        let r = router(dom.path().to_path_buf());
+        let mut etag = pytaj(&r, &[]).await.1[header::ETAG].to_str().unwrap().to_owned();
+        let kroki: [(&dyn Fn(), &[&str]); 3] = [
+            (&|| notatka(dom.path(), "a", "Alfa druga"), &["Alfa druga"]),
+            (&|| notatka(dom.path(), "b", "Beta"), &["Alfa druga", "Beta"]),
+            (
+                &|| std::fs::remove_file(dom.path().join(KATALOG_NOTATKI).join("a.md")).unwrap(),
+                &["Beta"],
+            ),
+        ];
+        for (zmien, oczekiwane) in kroki {
+            zmien();
+            let (status, naglowki, cialo) = pytaj(&r, &[("if-none-match", &etag)]).await;
+            assert_eq!(status, 200);
+            assert_eq!(tytuly(&cialo), oczekiwane);
+            etag = naglowki[header::ETAG].to_str().unwrap().to_owned();
+        }
+    }
+
+    #[tokio::test]
+    async fn graf_spakowany_ma_te_sama_tresc() {
+        let dom = tempfile::tempdir().unwrap();
+        notatka(dom.path(), "a", "Zażółć");
+        let r = router(dom.path().to_path_buf());
+        let (_, _, zwykly) = pytaj(&r, &[]).await;
+        let (_, naglowki, spakowany) = pytaj(&r, &[("accept-encoding", "gzip, br")]).await;
+        assert_eq!(naglowki[header::CONTENT_ENCODING], "gzip");
+        let mut rozpakowany = Vec::new();
+        io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&spakowany[..]), &mut rozpakowany).unwrap();
+        assert_eq!(rozpakowany, zwykly);
+    }
 
     #[test]
     fn skaner_ktory_nie_odpowiada_zatrzymuje_zapis_pamieci() {

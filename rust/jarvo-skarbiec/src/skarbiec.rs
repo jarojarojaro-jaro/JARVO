@@ -350,7 +350,7 @@ pub const POZA_WYSZUKIWANIEM: [&str; 3] = ["zrodla/", "skrzynka/", "archiwum/"];
 /// Notatki bez nadrabianych kluczy (`BEZ_KLUCZY`).
 pub const BEZ_KLUCZY: [&str; 4] = ["zrodla/", "skrzynka/", "archiwum/", "briefy/"];
 /// Pliki specjalne w korzeniu skarbca (nie są notatkami).
-pub(crate) const PLIKI_SPECJALNE: [&str; 4] = ["INDEX.md", "LOG.md", "LINT.md", "SCHEMA.md"];
+pub const PLIKI_SPECJALNE: [&str; 4] = ["INDEX.md", "LOG.md", "LINT.md", "SCHEMA.md"];
 /// Minimalna liczba słów notatki dzielonej na sekcje.
 pub(crate) const MIN_SLOW_SEKCJI_NOTATKI: i64 = 300;
 /// Minimalna liczba sekcji notatki dzielonej na sekcje.
@@ -1319,7 +1319,7 @@ impl Skarbiec {
     }
 
     /// `Skarbiec.pliki_ze_stanem()`: notatki (ścieżka bez `.md`) → (mtime, rozmiar), posortowane.
-    pub(crate) fn pliki_ze_stanem(&self) -> BTreeMap<String, (f64, i64)> {
+    pub fn pliki_ze_stanem(&self) -> BTreeMap<String, (f64, i64)> {
         let mut out = BTreeMap::new();
         let mut wzgledne = Vec::new();
         self.zbierz_pliki(&self.root, &mut wzgledne, &mut out);

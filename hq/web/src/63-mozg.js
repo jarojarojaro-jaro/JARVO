@@ -17,8 +17,9 @@
 
 const MOZG_WIEDZA = { korzen: "/api/plugins/jarvo-wiedza" };
 const MOZG_SKARBIEC = { klucz: "jarvo", nazwa: "Skarbiec Jarva", nazwa_en: "Jarvo's vault", rodzaj: "skarbiec" };
-// Mapa źródła w pamięci karty (klucz źródła → {dane, podpis}): ponowne wejście w Mózg pokazuje mapę od razu, a świeża
-// odpowiedź serwera (skarbiec: ~600 KB) przebudowuje układ tylko, gdy coś się zmieniło (podpis: węzły i ich daty, linki)
+// Graf źródła w pamięci karty (klucz źródła → {dane, podpis, wersja}): ponowne wejście w Mózg pokazuje go od razu.
+// Skarbiec pyta z wersją ostatniej odpowiedzi (ETag), więc bez zmian nie pobiera nic; źródło z pliku wersji nie ma
+// i poznaje zmianę po podpisie (węzły i ich daty, linki)
 const MOZG_DANE = new Map();
 const mozgPodpis = (d) => JSON.stringify([d.linki, (d.wezly || []).map((n) => [n.id, n.tytul, n.opis, n.zmieniono, n.streszczono, n.status, n.wbudowana])]);
 
@@ -168,10 +169,64 @@ const MOZG_WLASNE = ["user", "projekty", "brands"];
 function mozgFiltr(wezly, linki, wbud) {
   const ukryte = new Set(wezly.filter((n) => n.wbudowana).map((n) => n.id)), calosc = wbud || !ukryte.size;
   const w = calosc ? wezly : wezly.filter((n) => !n.wbudowana), l = calosc ? linki : linki.filter((x) => !ukryte.has(x.z) && !ukryte.has(x.do));
-  const byId = new Map(w.map((n) => [n.id, n])), sasiedzi = new Map();
-  for (const x of l) for (const [a, b] of [[x.z, x.do], [x.do, x.z]]) if (a !== b && byId.has(b)) { if (!sasiedzi.has(a)) sasiedzi.set(a, new Set()); sasiedzi.get(a).add(b); }
-  return { wezly: w, linki: l, byId, sasiedzi, wbudowane: ukryte.size,
+  const byId = new Map(w.map((n) => [n.id, n]));
+  let sasiedzi = null;   // powiązane liczą się przy pierwszej karcie albo notatce: lista i mapa ich nie potrzebują
+  const powiaz = () => {
+    const m = new Map();
+    for (const x of l) for (const [a, b] of [[x.z, x.do], [x.do, x.z]]) if (a !== b && byId.has(b)) { if (!m.has(a)) m.set(a, new Set()); m.get(a).add(b); }
+    return m;
+  };
+  return { wezly: w, linki: l, byId, get sasiedzi() { return sasiedzi || (sasiedzi = powiaz()); }, wbudowane: ukryte.size,
     pusty: !wezly.some((n) => !n.wbudowana && !n.hub && MOZG_WLASNE.includes(n.id.split("/")[0])) };
+}
+
+// Co Mózg pokazuje z grafu: węzły po filtrze (`wid`), części i grupy (`mapa`) oraz układ mapy, gdy już policzony.
+// Ostatni widok grafu zostaje w pamięci karty, więc powrót na ekran nie liczy go drugi raz.
+const MOZG_WIDOKI = new WeakMap();
+function mozgWidok(dane, wbud, z) {
+  const kategorie = z.kategorie || (z.rodzaj === "skarbiec" ? MOZG_KATEGORIE : null), pl = isPL(), byl = MOZG_WIDOKI.get(dane);
+  if (byl && byl.wbud === wbud && byl.pl === pl && byl.kategorie === kategorie) return byl;
+  const wid = wbud || !dane.wbudowane ? dane : mozgFiltr(dane.wezly, dane.linki, false);
+  const widok = { wbud, pl, kategorie, wid, mapa: mozgMapa(wid.wezly, kategorie), uklad: null };
+  MOZG_WIDOKI.set(dane, widok);
+  return widok;
+}
+function* mozgUklad(widok) {
+  if (!widok.uklad) widok.uklad = yield* neuronUklad(widok.mapa, widok.wid.linki, mozgKolejnosc);
+  return widok.uklad;
+}
+
+// odpowiedź serwera → graf do pokazania (praca dla neuronKawalki). _t: nazwa do pokazania (mozgTytul), szukanie zna
+// też tytuł ze skarbca; `ogon`: nazwa pliku bez ogonków → notatka
+function* mozgPrzygotuj(d, z, wbud) {
+  const wezly = [], ogon = new Map();
+  for (const n of d.wezly || []) {
+    const t = mozgTytul(n), o = mozgProste(n.id.split("/").pop());
+    wezly.push({ ...n, _t: t, _p: mozgProste(t), _s: mozgProste(`${t} ${n.tytul || ""} ${n.id}`) });
+    if (!ogon.has(o)) ogon.set(o, n.id);
+    yield;
+  }
+  const dane = Object.assign(mozgFiltr(wezly, d.linki || [], true), { ogon });
+  yield;
+  mozgWidok(dane, wbud, z);   // pierwszy render listy ma go już w pamięci
+  return dane;
+}
+
+// graf źródła z serwera; bez zmian ten sam obiekt, który już jest w pamięci karty
+async function mozgPobierz(z, wbud) {
+  const byl = MOZG_DANE.get(z.klucz);
+  let d, wersja = "";
+  if (z.rodzaj === "skarbiec") {
+    const o = await zadanie("GET", "/graph", undefined, { ...MOZG_WIEDZA, wersja: byl ? byl.wersja : "" });
+    if (!o) return byl.dane;
+    d = o.dane; wersja = o.wersja;
+  } else d = await zadanie("GET", `/mozg/${encodeURIComponent(z.klucz)}`);
+  if (!d) throw new Error("graf bez treści");      // połączenie urwane w połowie odpowiedzi
+  const podpis = wersja || mozgPodpis(d), teraz = MOZG_DANE.get(z.klucz);
+  if (teraz && teraz.podpis === podpis) return teraz.dane;
+  const dane = await new Promise((ok) => neuronKawalki(mozgPrzygotuj(d, z, wbud), ok));
+  MOZG_DANE.set(z.klucz, { dane, podpis, wersja });
+  return dane;
 }
 
 // szukanie po tytule i ścieżce bez ogonków; każde słowo musi pasować; tytuł od zapytania > tytuł z nim > ścieżka;
@@ -542,7 +597,10 @@ function MozgWidok() {
   const hash = React.useSyncExternalStore(Trasa.sluchaj, () => location.hash);
   const s = useMemo(() => mozgStan(hash), [hash]);
   const [zrodla, setZrodla] = useState([MOZG_SKARBIEC]);
-  const [dane, setDane] = useState(null);
+  const z = zrodla.find((x) => x.klucz === (s.z || "jarvo")) || zrodla[0];
+  const [wczytane, setWczytane] = useState({});   // {klucz źródła, dane}: ostatnia odpowiedź serwera w tym widoku
+  const dane = wczytane.klucz === z.klucz ? wczytane.dane : (MOZG_DANE.get(z.klucz) || { dane: null }).dane;
+  const [ulozone, setUlozone] = useState(null);   // {klucz źródła, uklad}: mapa policzona po pierwszej klatce
   const [blad, setBlad] = useState(false);
   const [bezGl, setBezGl] = useState(false);
   const [dymek, setDymek] = useState(null);   // karta pod kursorem: {id|czesc, x, y, r} z mapy
@@ -554,14 +612,15 @@ function MozgWidok() {
   const [odsw, setOdsw] = useState(0);        // po zapisie pamięci i zmianie głównego tematu: mapa, notatka i wyniki szukania od nowa
   const [wbud, setWbud] = useState(() => !!Pamiec.wez(MOZG_WBUD, false));   // wiedza wbudowana na mapie i w licznikach
   const [poprz, setPoprz] = useState("");     // hash poprzedniego widoku Mózgu w historii przeglądarki („Wstecz”)
-  const ostatni = useRef(""), wczytany = useRef(""), wGoreZ = useRef(null);
-  const z = zrodla.find((x) => x.klucz === (s.z || "jarvo")) || zrodla[0];
+  const ostatni = useRef(""), wGoreZ = useRef(null);
   const href = (zm) => mozgHash({ ...s, ...zm });
   const idz = (zm) => { location.hash = href(zm); };
 
   useEffect(() => {
     zadanie("GET", "/mozg/zrodla").then((d) => d.zrodla && setZrodla(d.zrodla), () => {});
-    barwy.current = mozgBarwy(korzen.current);
+    return () => neuron.current && neuron.current.zniszcz();
+  }, []);
+  const postawMape = () => {
     neuron.current = utworzNeuron(pudlo.current, {
       motyw: () => barwy.current, centrum: () => klik.current.centrum, podpis: () => klik.current.podpis,
       nazwa: (d) => L(d.nazwa, d.nazwa_en || d.nazwa), tytul: (n) => n._t,
@@ -577,8 +636,7 @@ function MozgWidok() {
       },
     });
     setBezGl(!neuron.current.gl);
-    return () => neuron.current.zniszcz();
-  }, []);
+  };
 
   // każdy wpis historii w Mózgu dostaje przy pierwszym wejściu hash widoku, z którego przyszedł (history.state.mozgPoprz;
   // "" = spoza Mózgu); powrót przeglądarką trafia na wpis już oznaczony, więc „Wstecz” zawsze zgadza się z history.back.
@@ -599,35 +657,20 @@ function MozgWidok() {
 
   useEffect(() => {
     let zywy = true;
-    const zPamieci = MOZG_DANE.get(z.klucz);
-    if (wczytany.current !== z.klucz) {         // odświeżenie tego samego źródła bez migania
-      setBlad(false);
-      if (zPamieci) { setDane(zPamieci.dane); wczytany.current = z.klucz; } else setDane(null);
-    }
-    streszczenia.current.clear(); setDymek(null);
-    (z.rodzaj === "skarbiec" ? zadanie("GET", "/graph", undefined, MOZG_WIEDZA) : zadanie("GET", `/mozg/${encodeURIComponent(z.klucz)}`)).then((d) => {
-      if (!zywy) return;
-      // ta sama mapa co w pamięci karty (ponowne wejście w Mózg): bez nowego układu i budowy neuronu
-      const podpis = mozgPodpis(d);
-      if (zPamieci && zPamieci.podpis === podpis) return;
-      // _t: nazwa do pokazania (mozgTytul), szukanie zna też tytuł ze skarbca
-      const wezly = (d.wezly || []).map((n) => { const t = mozgTytul(n); return { ...n, _t: t, _p: mozgProste(t), _s: mozgProste(`${t} ${n.tytul || ""} ${n.id}`) }; });
-      const ogon = new Map();
-      for (const n of wezly) { const o = mozgProste(n.id.split("/").pop()); if (!ogon.has(o)) ogon.set(o, n.id); }
-      const nowe = { ...mozgFiltr(wezly, d.linki || [], true), ogon };
-      MOZG_DANE.set(z.klucz, { dane: nowe, podpis });
-      setDane(nowe);
-      wczytany.current = z.klucz;
-    }, () => zywy && !zPamieci && setBlad(true));
+    setBlad(false); streszczenia.current.clear(); setDymek(null);
+    mozgPobierz(z, wbud).then((nowe) => zywy && setWczytane({ klucz: z.klucz, dane: nowe }),
+      () => zywy && !MOZG_DANE.has(z.klucz) && setBlad(true));
     return () => { zywy = false; };
   }, [z.klucz, odsw]);
   useEffect(() => Strumien.naZdarzenie("mozg.zmiana", () => setOdsw((x) => x + 1)), []);
 
   // bez `z` w zależnościach: odpowiedź /mozg/zrodla daje nowy obiekt źródła, a mapa nie powinna od tego ruszać od nowa
   // `dane`: cały graf (link do notatki wbudowanej dalej ją otwiera); `wid`: to, co Mózg pokazuje i liczy
-  const wid = useMemo(() => dane && mozgFiltr(dane.wezly, dane.linki, wbud), [dane, wbud]);
-  const mapa = useMemo(() => wid && mozgMapa(wid.wezly, z.kategorie || (z.rodzaj === "skarbiec" ? MOZG_KATEGORIE : null)), [wid, z.kategorie, z.rodzaj]);
-  const uklad = useMemo(() => mapa && neuronUklad(mapa, wid.linki, mozgKolejnosc), [mapa]);
+  const widok = useMemo(() => dane && mozgWidok(dane, wbud, z), [dane, wbud, z.kategorie, z.rodzaj]);
+  const { wid, mapa } = widok || { wid: null, mapa: null };
+  // układ mapy liczy się po pierwszej klatce, kawałkami; do tego czasu stoi poprzedni układ tego samego źródła
+  useEffect(() => (widok ? neuronKawalki(mozgUklad(widok), (uklad) => setUlozone({ klucz: z.klucz, uklad })) : undefined), [widok]);
+  const uklad = ulozone && ulozone.klucz === z.klucz ? ulozone.uklad : null;
   const kat = (mapa && mapa.kat.find((d) => d.k === s.k)) || null;
   const grupa = (kat && (kat.grupy.find((x) => x.k === s.g) || (kat.grupy.length === 1 ? kat.grupy[0] : null))) || null;
   const doNotatki = (id) => { const gd = mapa.gdzie.get(id) || {}; return { k: gd.kat || "", g: gd.grupa || "", o: id }; };
@@ -637,8 +680,9 @@ function MozgWidok() {
     const d = gd && mapa.kat.find((x) => x.k === gd.kat), gr = d && d.grupy.length > 1 && d.grupy.find((x) => x.k === gd.grupa);
     return d ? nazwaKat(d) + (gr ? ` › ${gr.nazwa}` : "") : "";
   };
-  const nrCzesci = (k) => (uklad ? uklad.czesci.findIndex((c) => c.k === k) : -1);
-  const barwaCzesci = (k) => { const p = nrCzesci(k); return p < 0 ? "var(--j-tekst-3)" : `var(--j-barwa-${p % 10})`; };
+  // kolor z kolejności części na mapie (neuronUklad), znany już przed układem
+  const barwy10 = useMemo(() => new Map(mapa ? mapa.kat.filter((d) => d.ile > 0).map((d, p) => [d.k, `var(--j-barwa-${p % 10})`]) : []), [mapa]);
+  const barwaCzesci = (k) => barwy10.get(k) || "var(--j-tekst-3)";
   // [[cel]] z treści → [adres w Mózgu, tytuł] (ścieżka albo sama nazwa pliku bez ogonków)
   const celLinku = (t) => {
     const c = dane.byId.has(t) ? t : dane.ogon.get(mozgProste(t.split("/").pop()));
@@ -692,12 +736,29 @@ function MozgWidok() {
   const szukam = q.trim() !== "";
 
   // mapa: dane raz na układ, potem tylko stan (lot kamery); otwarta notatka wstrzymuje rysowanie
-  useEffect(() => { if (uklad) barwy.current = mozgBarwy(korzen.current); neuron.current.dane(uklad, barwy.current.barwy); }, [uklad]);
+  const wejscie = !kat && !szukam && !s.o && !!wid && !!mapa;   // sam wstęp: spis tematów i działów obok mapy
+  const narysowany = useRef(null), stanMapy = useRef(null);
+  useEffect(() => {
+    if (!uklad) { narysowany.current = null; if (neuron.current) neuron.current.dane(null); return undefined; }
+    if (narysowany.current === uklad) return undefined;
+    const rysuj = () => {
+      barwy.current = mozgBarwy(korzen.current);
+      if (!neuron.current) postawMape();
+      neuron.current.dane(uklad, barwy.current.barwy);
+      narysowany.current = uklad;
+    };
+    if (neuron.current) { rysuj(); return undefined; }
+    // płótno WebGL kosztuje najwięcej z całego wejścia: powstaje po klatce, a na telefonie dopiero po wyjściu ze spisu,
+    // bo pod nim mapy nie widać (style.css `.is-wejscie .j-mozg-mapa`)
+    if (getComputedStyle(pudlo.current).visibility === "hidden") return undefined;
+    return neuronKawalki([].values(), () => { rysuj(); neuron.current.ustaw(stanMapy.current); });
+  }, [uklad, wejscie]);
   useEffect(() => {
     if (!uklad) return;
-    const p = nrCzesci(s.k), cz = p >= 0 && uklad.czesci[p];
+    const p = uklad.czesci.findIndex((c) => c.k === s.k), cz = p >= 0 && uklad.czesci[p];
     const g = cz && cz.grupy.length > 1 ? cz.grupy.findIndex((x) => x.k === s.g) : -1;
-    neuron.current.ustaw({ fok: p, grupa: g, wybrana: s.o || null, traf: szukam ? new Set(opcje.map((o) => o.n.id)) : null });
+    stanMapy.current = { fok: p, grupa: g, wybrana: s.o || null, traf: szukam ? new Set(opcje.map((o) => o.n.id)) : null };
+    if (neuron.current) neuron.current.ustaw(stanMapy.current);
   }, [uklad, s.k, s.g, s.o, opcje, szukam]);
   // po przejściu na inny poziom fokus na nagłówku poziomu (czytnik ekranu czyta, gdzie jesteśmy)
   const pierwszy = useRef(true);
@@ -723,7 +784,6 @@ function MozgWidok() {
   const hub = wGrupie ? grupa.hub : kat ? kat.hub : mapa && mapa.korzen;
   const link = hub && hub.id !== s.o && hrefNotatki(hub.id);
   const pusto = !!wid && wid.pusty && z.rodzaj === "skarbiec";
-  const wejscie = !kat && !szukam && !s.o && !!wid && !!mapa;   // sam wstęp: spis tematów i działów obok mapy
   const przelaczWbud = () => { Pamiec.daj(MOZG_WBUD, !wbud || null); setWbud(!wbud); };
 
   return html`<div ref=${korzen} class=${cx("j-mozg", s.o && dane && "is-strona", szukam && "is-szuka", wejscie && "is-wejscie")} onKeyDown=${esc} data-mozg>
