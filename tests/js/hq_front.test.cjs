@@ -472,7 +472,7 @@ test("plytko", () => {
 });
 test("stanPoczatkowy: kształt sklepu", () => {
   eq(Object.keys(stanPoczatkowy()).sort(), ["adresaci", "agenci", "aktualizacja", "apl_ramki", "aplikacje", "blad_aplikacji", "dostep", "funkcje",
-    "gotowosc", "inne_otwarte", "karty", "kolejnosc", "lista", "okno_aktualizacji", "os", "pasek", "podglad", "podpowiedzi", "poznanie", "przebiegi", "pytanie", "raporty", "rozmowcy", "silnik",
+    "gotowosc", "inne_otwarte", "karty", "kolejnosc", "lista", "okno_aktualizacji", "os", "pasek", "podglad", "podpowiedzi", "poznanie", "przebiegi", "pytanie", "raporty", "rozmowa_zapas", "rozmowcy", "silnik",
     "strumien", "szkice", "toasty", "ustawienia", "watki", "wersja", "wysylane"]);
   eq(stanPoczatkowy().lista.filtr, "rozmowy");
   eq(stanPoczatkowy().ustawienia.motyw, "ciemny");          // motyw TARS: ciemny domyślnie
@@ -528,12 +528,12 @@ test("Os.listaZmiana: wstawia, przesuwa, usuwa przy archiwizacji, nie dokleja w 
 // ------------------------------------------------------------------------------------------------ strony osi
 const p = (id, o = {}) => ({ id, rodzaj: "agent", ts: 1, tekst: id, ...o });
 // Render kolejnych stanów tej samej osi z zachowaniem refów, jak po powrocie do Activity.
-function oknoWatku() {
+function oknoWatku(rozmowca) {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   let nr, efekty, wezly, sprzatanie;
   const pamiec = [], ref = (v) => pamiec[nr++] ??= { current: v };
   const os = { pozycje: Array.from({ length: 40 }, (_, i) => p(`m${i}`, { przebieg_id: `p${i}` })), przed: "k", akt: 0 };
-  const watek = { nieprzeczytane: 0 };
+  const watek = { nieprzeczytane: 0 }, trasa = { rozmowca };
   const stan = { os: { w: os }, watki: { w: watek }, przebiegi: {}, wysylane: {}, ustawienia: {} };
   const el = { scrollHeight: 2400, clientHeight: 600, scrollTop: 0, scrollTo() { this.scrollTop = 1800; },
     querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: 600 }) };
@@ -545,8 +545,8 @@ function oknoWatku() {
     getBoundingClientRect: () => ({ top: miejsce(id), bottom: miejsce(id) + (wysokosci[id] ?? 60) }) };
   const tresc = { get children() { return narysowane.map(dymek); } };
   let pobrania = 0;
-  const ctx = vm.createContext({ Os, T, isPL: () => true, useSklep: (f) => f(stan), plytko, useMemo: (f) => f(),
-    useRef: ref, useCallback: (f) => f, useKartyWatku() {}, czekaNaTak: () => false,
+  const ctx = vm.createContext({ Os, T, isPL: () => true, useSklep: (f) => f(stan), plytko, useMemo: (f) => f(), Trasa: { biezaca: () => trasa },
+    BanerRozmowcy: 0, PasekPodagentow: 0, useRef: ref, useCallback: (f) => f, useKartyWatku() {}, czekaNaTak: () => false,
     useEffect(f) { if (String(f).includes("new ResizeObserver")) obserwuj = f; if (String(f).includes("new IntersectionObserver")) pilnujGory = f; },
     IntersectionObserver: class { constructor(f) { widacGore = () => f([{ isIntersecting: true }]); } observe() {} },
     ResizeObserver: class { constructor(f) { urosla = f; } observe() {} },
@@ -558,7 +558,7 @@ function oknoWatku() {
   const klasa = (c) => wezly.find((w) => w.class === c);
   const rysuj = (ukryta) => {
     nr = 0; efekty = []; wezly = [];
-    Watek({ id: "w" });
+    Watek({ id: "w", rozmowca });
     if (ukryta) return wezly;                                       // schowana w Activity: render bez efektów
     klasa("j-watek-s").ref.current = el;
     klasa("j-os").ref.current = tresc;
@@ -570,7 +570,7 @@ function oknoWatku() {
   const przewin = (t) => { el.scrollTop = t; klasa("j-watek-s").onScroll({ currentTarget: el }); };
   const rosnie = (id, px) => { wysokosci[id] = px; obserwuj(); urosla(); };
   const gora = () => { pilnujGory(); widacGore(); };
-  return { os, watek, el, klasa, rysuj, miejsce, przewin, rosnie, gora, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  return { os, watek, trasa, el, klasa, rysuj, miejsce, przewin, rosnie, gora, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -609,6 +609,20 @@ test("Powrót do rozmowy z pamięci: „Nowe od tąd” czeka na nową wiadomoś
   o.schowaj();
   o.watek.nieprzeczytane = 1;
   assert.strictEqual(nad(o.rysuj()), "m39");
+});
+
+test("Rozmowa złożona na zapas liczy „Nowe od tąd” przy odsłonięciu, nie przy składaniu", () => {
+  const nad = (w) => { const i = w.findIndex((x) => x.class === "j-nowe"); return i < 0 ? null : w[i + 1].x.id; };
+  const o = oknoWatku("f:jarvo");
+  o.trasa.rozmowca = null;                                          // właściciel jest jeszcze na ekranie startu
+  o.rysuj(true);
+  o.os.pozycje.push(p("m40"));
+  Object.assign(o.watek, { nieprzeczytane: 1, aktywnosc_at: 5 });
+  o.os.akt = 5;
+  o.rysuj(true);
+  o.trasa.rozmowca = "f:jarvo";
+  o.rysuj();
+  assert.strictEqual(nad(o.rysuj()), "m40");
 });
 
 test("Spóźnione żądanie starszych wiadomości nie pobiera strony po odpięciu rozmowy", () => {
@@ -726,6 +740,16 @@ test("Błąd schowanej rozmowy nie zastępuje otwartej komunikatem błędu", () 
     return x.mode === "hidden" ? "" : wynik;
   };
   assert.strictEqual(render({ typ: OslonaWidoku, dzieci: Rozmowy({ klucz: "b" }) }), "b");
+});
+
+test("Rozmowa na zapas stoi schowana na ekranie startu, a wejście odsłania ten sam widok", () => {
+  const { stan, Rozmowy } = widokiRozmow();
+  const widoki = (klucz) => (Rozmowy({ klucz }).dzieci || Rozmowy({ klucz })).flat(9).filter((x) => x?.typ === "Activity").map((x) => [x.key, x.mode]);
+  eq(widoki(null), []);
+  stan.rozmowa_zapas = "f:jarvo";
+  eq(widoki(null), [["f:jarvo", "hidden"]]);
+  eq(widoki("f:jarvo"), [["f:jarvo", "visible"]]);
+  eq(widoki("f:web"), [["f:web", "visible"], ["f:jarvo", "hidden"]]);
 });
 
 test("Aplikacja osadzona po wczytaniu rozmówców nie zostawia drugiej kopii w pamięci", () => {
@@ -5144,6 +5168,7 @@ test("Mózg: powrót bez zmian w skarbcu nie pobiera grafu i nie liczy mapy drug
   eq(pierwszy.wezly.map((n) => n._t), ["Firma", "Panel"]);
   assert.strictEqual(await pobierz(), pierwszy);
   eq([serwer.pytania, serwer.ciala], [["", '"a"'], 1]);
+  assert.strictEqual(serwer.puste, 1);                               // niedoczytana pusta odpowiedź to w przeglądarce ERR_ABORTED
   assert.strictEqual(M.mozgWidok(pierwszy, false, M.MOZG_SKARBIEC), widok);
 
   Object.assign(serwer, { graf: { ...GRAF_PROBNY, wezly: [...GRAF_PROBNY.wezly, { id: "tematy/mózg", tytul: "Mózg" }] }, wersja: '"b"' });
@@ -5168,7 +5193,6 @@ test("Mózg: po powrocie lista stoi w pierwszej klatce, a układ mapy rusza dopi
 
 test("Mózg: długa praca oddaje wątek co kilka milisekund, a przerwana nie kończy", async () => {
   const { M, klatki } = mozgZSerwerem();
-  assert.strictEqual(serwer.puste, 1);                               // niedoczytana pusta odpowiedź to w przeglądarce ERR_ABORTED
   let kroki = 0, wPorcji = 0, najdluzsza = 0, wynik = null;
   const praca = function* () {
     for (; kroki < 40; kroki++) { const t = performance.now(); while (performance.now() - t < 1); wPorcji++; najdluzsza = Math.max(najdluzsza, wPorcji); yield; }
@@ -6308,6 +6332,43 @@ for (const jezyk of ["pl", "en"]) {
     assert.strictEqual(siec.length, 2);                                 // powrót połączenia dogania ramkami, nie od nowa
   })());
 
+  // Praca na zapas nie rusza w chwili dotknięcia: na telefonie składała się razem z otwieraną rozmową
+  ASYNC.push((async function zapasCzekaNaSpokoj() {
+    let teraz = 1e6;
+    const zegary = [], skrypty = [], sluchacze = {};
+    const kon = vm.createContext({ htm: require(path.join(SRC, "..", "vendor", "htm.umd.js")), Date: { now: () => teraz }, setTimeout: (f, ms) => zegary.push({ f, at: teraz + ms }), localStorage: pamiecStartu(), navigator: {},
+      document: { currentScript: { src: "/z/rdzen.js" }, createElement: () => ({}), body: { appendChild: (el) => skrypty.push(el.src) } },
+      window: { addEventListener: (typ, f) => { sluchacze[typ] = f; }, __HERMES_PLUGIN_SDK__: { React: { createContext() {} }, hooks: {} } } });
+    const Zasoby = vm.runInContext(zrodloStartu("00-base.js").replace('"@@PAKIETY@@"', JSON.stringify({ mozg: { js: "mozg.js" } })) + "\n;Zasoby", kon);
+    const uplynelo = (ms) => { teraz += ms; for (const z of zegary.splice(0)) if (z.at <= teraz) z.f(); else zegary.push(z); };
+    Zasoby.wTle(["mozg"]);
+    sluchacze.pointerdown();                                          // dotknięcie między zapowiedzią a wolną chwilą
+    uplynelo(60);
+    uplynelo(500);
+    eq(skrypty, []);
+    sluchacze.keydown();
+    uplynelo(600);
+    eq(skrypty, []);
+    uplynelo(500);
+    uplynelo(60);
+    eq(skrypty, ["/z/mozg.js"]);
+  })());
+
+  // Telefon składa na zapas ostatniego rozmówcę, a bez niego Jarva; rozmówca z własną stroną aplikacji nie otwiera rozmowy
+  ASYNC.push((async function ktoraRozmowaNaZapas() {
+    for (const [ostatni, aplikacje, zapas] of [[null, [], "f:jarvo"], ["f:web", [], "f:web"], ["f:web", [{ agent: "web", strona: true }], null], ["f:usuniety", [], "f:jarvo"]]) {
+      const kon = vm.createContext({ setTimeout, clearTimeout, localStorage: pamiecStartu(), isPL: () => jezyk === "pl", T: (k) => k, window: { addEventListener() {} }, location: { hash: "" }, history: {},
+        document: { addEventListener() {} }, React: {}, Zasoby: { wczytaj: async () => {} } });
+      const { sklep, akcje, Pamiec } = vm.runInContext(["02-sklep.js", "03-trasa.js", "15-os.js", "16-akcje.js"].map(zrodloStartu).join("\n") + "\n;({ sklep, akcje, Pamiec })", kon);
+      const wczytane = [];
+      akcje.otworzWatek = async (id) => { wczytane.push(id); };
+      if (ostatni) Pamiec.daj("jarvo.ostatni_rozmowca", ostatni);
+      sklep.ustaw({ aplikacje, rozmowcy: [["s:op", "op"], ["f:jarvo", "jarvo"], ["f:web", "web"]].map(([klucz, cel]) => ({ klucz, cel, watek_id: `w-${klucz}` })) });
+      await akcje.rozmowaNaZapas();
+      eq([sklep.stan().rozmowa_zapas, wczytane], [zapas, zapas ? [`w-${zapas}`] : []]);
+    }
+  })());
+
   // Agent skończył, gdy odpowiedź /app z „pracuje” była w drodze: serwer nie powtórzy zmiany stanu, więc spóźniona
   // odpowiedź nie może jej cofnąć. Tak samo licznik nieprzeczytanych rozmówcy (`watek.zmiana`).
   ASYNC.push((async function koniecPracyWTrakcieOdczytu() {
@@ -6332,28 +6393,6 @@ for (const jezyk of ["pl", "en"]) {
     zdarzenie("rozmowca.stan", { klucz: "f:jarvo", stan: "wolny", inne: 0 });
     zdarzenie("watek.zmiana", { watek: { id: "w_j", nieprzeczytane: 1 } });
     pytania[1].ok(app());
-  // Praca na zapas nie rusza w chwili dotknięcia: na telefonie składała się razem z otwieraną rozmową
-  ASYNC.push((async function zapasCzekaNaSpokoj() {
-    let teraz = 1e6;
-    const zegary = [], skrypty = [], sluchacze = {};
-    const kon = vm.createContext({ htm: require(path.join(SRC, "..", "vendor", "htm.umd.js")), Date: { now: () => teraz }, setTimeout: (f, ms) => zegary.push({ f, at: teraz + ms }), localStorage: pamiecStartu(), navigator: {},
-      document: { currentScript: { src: "/z/rdzen.js" }, createElement: () => ({}), body: { appendChild: (el) => skrypty.push(el.src) } },
-      window: { addEventListener: (typ, f) => { sluchacze[typ] = f; }, __HERMES_PLUGIN_SDK__: { React: { createContext() {} }, hooks: {} } } });
-    const Zasoby = vm.runInContext(zrodloStartu("00-base.js").replace('"@@PAKIETY@@"', JSON.stringify({ mozg: { js: "mozg.js" } })) + "\n;Zasoby", kon);
-    const uplynelo = (ms) => { teraz += ms; for (const z of zegary.splice(0)) if (z.at <= teraz) z.f(); else zegary.push(z); };
-    Zasoby.wTle(["mozg"]);
-    sluchacze.pointerdown();                                          // dotknięcie między zapowiedzią a wolną chwilą
-    uplynelo(60);
-    uplynelo(500);
-    eq(skrypty, []);
-    sluchacze.keydown();
-    uplynelo(600);
-    eq(skrypty, []);
-    uplynelo(500);
-    uplynelo(60);
-    eq(skrypty, ["/z/mozg.js"]);
-  })());
-
     await drugie;
     eq(jarvo(), [0, 1]);
     eq([haki["rozmowca.stan"].size, haki["watek.zmiana"].size], [0, 0]);

@@ -183,6 +183,16 @@ const akcje = {
       if (Os.jestDalej(r.os, r.po)) akcje.dociagnijOs(id);
     });
   },
+  // Telefon zaczyna od nowej rozmowy, a następne dotknięcie to zwykle ostatni rozmówca albo Jarvo. Jego rozmowa wczytuje
+  // się i składa schowana (Rozmowy, 90-app.js), więc wejście tylko ją odsłania.
+  async rozmowaNaZapas() {
+    const { rozmowcy, aplikacje } = sklep.stan(), ostatni = Pamiec.wez("jarvo.ostatni_rozmowca", null);
+    const r = rozmowcy.find((x) => x.klucz === ostatni) || rozmowcy.find((x) => x.klucz === "f:jarvo") || rozmowcy[0];
+    if (!r || !r.watek_id || trasaRozmowcy(r, aplikacje).widok !== "rozmowca") return;
+    if (!sklep.stan().os[r.watek_id]) await akcje.otworzWatek(r.watek_id);
+    await Zasoby.wczytaj("podagenci");
+    sklep.ustaw({ rozmowa_zapas: r.klucz });
+  },
   // Lista rozmów nie wyprzedza rozmowy: `watek.zmiana` z nową aktywnością idzie do każdej karty, a treść tylko do
   // otwartego wątku z działającą subskrypcją. Wątek, którego oś jest już w sklepie (otwarty wcześniej albo z subskrypcją
   // zgubioną w tle), dostaje więc treść razem z sygnałem, a nie dopiero po wejściu (27.12 właściciel).
