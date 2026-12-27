@@ -719,10 +719,13 @@ impl Archiwum {
             && rodzaj != RODZAJ_GLOWNY
             && db
                 .query_row(
-                    "SELECT blad = ? AND tekst = ? FROM raporty WHERE profil = ? AND rodzaj = ? AND sesja IS NULL \
+                    "SELECT blad, tekst FROM raporty WHERE profil = ? AND rodzaj = ? AND sesja IS ? \
                      ORDER BY ts DESC, id DESC LIMIT 1",
-                    rusqlite::params![blad, tekst, profil, rodzaj],
-                    |r| r.get::<_, bool>(0),
+                    rusqlite::params![profil, rodzaj, sesja],
+                    |r| {
+                        let stary: String = r.get(1)?;
+                        Ok(blad == r.get::<_, bool>(0)? && streszczenie::ten_sam_wynik(&stary, &tekst))
+                    },
                 )
                 .optional()?
                 .unwrap_or(false);
@@ -1646,6 +1649,33 @@ mod testy {
         );
         zegar.fetch_add(600, Ordering::Relaxed);
         assert!(raporty_dla_panelu(&a).is_empty(), "jedno zdanie, bez powtórek");
+    }
+
+    #[test]
+    fn runda2_godzina_pomiaru_nie_budzi_rozmowy_ale_zmiana_tresci_tak() {
+        let kat = tempfile::tempdir().unwrap();
+        let plik = kat.path().join("raporty.db");
+        let a = Archiwum::z_parametrami(kat.path().to_path_buf(), plik, str::to_owned, || 100.0);
+        let mut wewn = a.blokada();
+        let db = a.baza(&mut wewn.db).unwrap();
+        for (i, (szczegoly, nowy)) in [
+            ("Godzina pomiaru: 12:00\nZapłać 20 zł.", true),
+            ("Godzina pomiaru: 12:01\nZapłać 20 zł.", false),
+            ("Godzina pomiaru: 12:02\nZapłać 200 zł.", true),
+            ("Godzina pomiaru: 12:03\nNie płać 200 zł.", true),
+            ("- Pomiary: 1", true),
+            ("- Pomiary: 2", true),
+            ("Proszę o zgodę do 16:00.", true),
+            ("Proszę o zgodę do 17:00.", true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = format!("jarvo/pomiar/{i}");
+            let tekst = format!("SEDNO: Monitoring.\n{szczegoly}");
+            let wpis = a.wpisz(db, &id, "Pomiar", i as f64, &tekst, false, None).unwrap();
+            assert_eq!(wpis.is_some(), nowy, "{tekst}");
+        }
     }
 
     #[test]

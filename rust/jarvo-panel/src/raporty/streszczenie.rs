@@ -19,6 +19,31 @@ const WARTOSC_MAKS: usize = 48;
 const PYTANIA_MAKS: usize = 10;
 const SKROT_MAKS: usize = 320;
 
+/// Wyłącznie jawny licznik, godzina sprawdzenia lub odliczanie. Liczby w punktach,
+/// kwotach i terminach pozostają częścią wyniku.
+static POMIAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?ix)
+        ^(?:pomiary|measurements):\s*(\d+)$
+        |^(?:godzina\ (?:pomiaru|sprawdzenia):|sprawdzono\ o|checked\ at|measurement\ time:)\s*
+            ((?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)$
+        |\((?:zostało|pozostało|remaining)\ (\d+)\ h\)",
+    )
+    .unwrap()
+});
+
+fn stala_czesc(linia: &str) -> (&str, Option<&str>) {
+    let Some(c) = POMIAR.captures(linia) else {
+        return (linia, None);
+    };
+    let m = c.iter().skip(1).flatten().next().expect("wartość pomiaru");
+    (&linia[..m.start()], Some(&linia[m.end()..]))
+}
+
+pub(super) fn ten_sam_wynik(stary: &str, nowy: &str) -> bool {
+    stary == nowy || stary.lines().map(stala_czesc).eq(nowy.lines().map(stala_czesc))
+}
+
 static NAGLOWEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^# Cron Job: (.+)$").unwrap());
 static STATUS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\*\*Status:\*\* (.*)$").unwrap());
 
