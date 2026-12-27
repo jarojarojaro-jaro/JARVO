@@ -83,7 +83,8 @@ function KomendaWToku({ x, d }) {
   let tekst;
   if (trwa) tekst = d.komenda === "compact" ? T("komendy.kompresja_trwa") : T("komendy.trwa", { komenda: d.polecenie || "" });
   else if (k.przed && k.po) {
-    tekst = T("os.kompresjaTokeny", { przed: krotkoTokeny(k.przed), po: krotkoTokeny(k.po) });
+    const liczba = new Intl.NumberFormat(isPL() ? "pl" : "en");
+    tekst = T("os.kompresjaTokeny", { przed: liczba.format(k.przed), po: liczba.format(k.po) });
     if (typeof k.procent === "number") tekst += ` · ${T("komendy.procent_okna", { procent: k.procent.toFixed(1).replace(".", isPL() ? "," : ".") })}`;
   } else tekst = ((isPL() ? d.wynik : d.wynik_en || d.wynik) || "").replace(/`/g, "");
   const s = Math.max(0, Math.round(teraz - (x.ts || teraz)));
@@ -107,8 +108,7 @@ function KartaKomendy({ x = null, dane = null, watek = null, onZamknij = null })
   const wybor = Array.isArray(d.wybor) ? d.wybor : [];
   const tekst = (isPL() ? d.wynik : d.wynik_en || d.wynik) || "";
   // w rozmowie przycisk modelu od razu go wybiera, poza nią wstawia komendę do kompozytora
-  const wybierz = async (w) => {
-    const komenda = Komendy.komendaModelu(w);
+  const wykonaj = async (komenda) => {
     if (!watek) { akcje.doKompozytora("nowa", { tekst: `${komenda} --global`, fokus: true }); return; }
     setTrwa(komenda);
     try { await Komendy.wykonaj({ watek, agent: d.agent || null, tekst: komenda }); }
@@ -121,9 +121,10 @@ function KartaKomendy({ x = null, dane = null, watek = null, onZamknij = null })
       ${x && html`<time class="j-kom-czas">${Czas.godzina(x.ts)}</time>`}
       ${onZamknij && html`<${Przycisk} maly rodzaj="cichy" ikona="x" etykieta=${T("ui.zamknij")} onClick=${onZamknij}/>`}</p>
     <${TrescMd} tekst=${tekst} klasa="j-kom-t"/>
+    ${d.ponow && watek && html`<${Przycisk} maly disabled=${!!trwa} onClick=${() => wykonaj(d.polecenie)}>${T("przebieg.ponow")}</${Przycisk}>`}
     ${wybor.length > 0 && html`<div class="j-kom-wybor" role="group" aria-label=${T("komendy.wybierz_model")}>
       ${wybor.map((w) => html`<button type="button" key=${`${w.provider}/${w.model}`} class=${cx("j-kom-model", w.biezacy && "is-biezacy")}
-          aria-pressed=${w.biezacy ? "true" : undefined} disabled=${!!trwa} title=${Komendy.komendaModelu(w)} onClick=${() => wybierz(w)}>
+          aria-pressed=${w.biezacy ? "true" : undefined} disabled=${!!trwa} title=${Komendy.komendaModelu(w)} onClick=${() => wykonaj(Komendy.komendaModelu(w))}>
         <span>${w.model}</span>${w.biezacy ? html`<small>${T("komendy.biezacy")}</small>` : w.nazwa && w.provider ? html`<small>${w.nazwa}</small>` : null}
       </button>`)}
     </div>`}

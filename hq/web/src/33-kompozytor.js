@@ -162,6 +162,10 @@ function PasekNaZywo({ przebiegi, watek }) {
   const tekstPaska = trwa ? (krok.generuje && gen ? html`${krokEl} · ${gen}` : krokEl) : (postepCzytania || gen || krokEl || stanPracy(p));
   const tytulPaska = trwa ? czasownik(krok) : postepCzytania || gen || undefined;
   const od = p.przyjety_at || p.utworzony_at;
+  const czas = Czas.trwanie(teraz - od);
+  let wKolejce = 0;
+  for (const q of przebiegi) if (q !== p && Os.czekaWiadomosc(q)) wKolejce++;
+  const inne = przebiegi.length - 1 - wKolejce;
   const zatrzymuje = stop || przebiegi.every((x) => x.stan === "zatrzymywanie");
   const zatrzymaj = async () => { setStop(true); try { await akcje.zatrzymaj(watek); } finally { setStop(false); } };
   // urządzenie z tej tury, a gdy jeszcze go nie ma: ostatnie z rozmowy w ostatnich 30 min (przycisk nie znika)
@@ -170,8 +174,8 @@ function PasekNaZywo({ przebiegi, watek }) {
   return html`<div class="j-zywo" role="group" aria-label=${T("zywo.etykieta")}>
     <span class="j-zywo-z"><${ZnakDo} n=${p.czat ? DO_CZAT : p.agent} r=${22}/></span>
     <b class="j-zywo-n">${nazwaTury(p.agent, p.czat)}</b>
-    <span class="j-zywo-t" title=${tytulPaska}>${tekstPaska}${przebiegi.length > 1 ? ` · ${T("zywo.i_inni", { n: przebiegi.length - 1 })}` : ""}</span>
-    ${od ? html`<span class="j-zywo-c" aria-hidden="true">${Czas.trwanie(teraz - od)}</span>` : null}
+    <span class="j-zywo-t" title=${tytulPaska}>${tekstPaska}${inne ? ` · ${T("zywo.i_inni", { n: inne })}` : ""}${wKolejce ? ` · ${T("zywo.w_kolejce", { n: wKolejce })}` : ""}</span>
+    ${od ? html`<span class="j-zywo-c">${Os.czekaWiadomosc(p) ? czas : T("zywo.czas_tury", { czas })}</span>` : null}
     <${PrzyciskNaZywo} urz=${urzadzenie}/>
     <${Przycisk} maly rodzaj="cichy" ikona="stop" disabled=${zatrzymuje} onClick=${zatrzymaj} podpowiedz=${T("zywo.esc")}>
       ${T(zatrzymuje ? "zywo.zatrzymuje" : "zywo.zatrzymaj")}</${Przycisk}>

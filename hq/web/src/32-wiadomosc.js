@@ -545,7 +545,7 @@ function ZaPraca({ p }) {
   const teraz = useTeraz(1000, !!q);
   if (!q) return null;
   return html`<span class="j-msg-za" data-za=${q.id}>${T("kolejka.za_praca")}${q.krok
-    ? html`: <b>${czasownik(q.krok)}</b>` : ""} · <span class="j-zywo-c">${Czas.trwanie(Math.max(0, teraz - q.od))}</span></span>`;
+    ? html`: <b>${czasownik(q.krok)}</b>` : ""} · <span class="j-zywo-c">${T("zywo.czas_tury", { czas: Czas.trwanie(teraz - q.od) })}</span></span>`;
 }
 
 // wiadomość właściciela czeka (Os.czekaWiadomosc): kolejka panelu (powód i przyciski), skrzynka sesji omp za trwającą
