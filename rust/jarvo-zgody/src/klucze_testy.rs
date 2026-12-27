@@ -393,6 +393,45 @@ fn nowy_klucz_ukryty_takze_w_tekscie_juz_raz_zamaskowanym() {
     let _ = std::fs::remove_dir_all(&katalog);
 }
 
+/// Przegląd 323 (Neon 6): błąd samego sprawdzenia pliku i katalogu też nie odsłania znanych kluczy, a usunięcie tak.
+#[cfg(unix)]
+#[test]
+fn blad_sprawdzenia_pliku_nie_czysci_sejfu() {
+    let _zwrotny = bez_redakcji();
+    let katalog = katalog_tmp("blad-sprawdzenia");
+    let sejfowy = katalog.join("sejf");
+    std::fs::create_dir(&sejfowy).unwrap();
+    std::fs::write(sejfowy.join("haslo.env"), "DB_PASSWORD=haslo-w-katalogu-2\n").unwrap();
+    let plik = katalog.join("sejf.env");
+    std::fs::write(&plik, "DB_PASSWORD=haslo-w-pliku-2\n").unwrap();
+    let (sejfowy_s, plik_s) = (
+        sejfowy.to_string_lossy().into_owned(),
+        plik.to_string_lossy().into_owned(),
+    );
+    let sejf = Sejf::z_zrodlami(move || (vec![sejfowy_s.clone()], vec![plik_s.clone()]));
+    let widoczne = |n: usize| {
+        let po = maskuj_tekst(&format!("{n} haslo-w-katalogu-2 haslo-w-pliku-2"), Some(&sejf));
+        (po.contains("haslo-w-katalogu-2"), po.contains("haslo-w-pliku-2"))
+    };
+    assert_eq!(widoczne(1), (false, false));
+    // dowiązanie do samego siebie: `metadata` zwraca błąd inny niż brak pliku, także u roota
+    let schowany = |p: &PathBuf| p.with_extension(if p == &plik { "schowany" } else { "schowany-kat" });
+    for p in [&plik, &sejfowy] {
+        std::fs::rename(p, schowany(p)).unwrap();
+        std::os::unix::fs::symlink(p, p).unwrap();
+    }
+    assert_eq!(widoczne(2), (false, false));
+    for p in [&plik, &sejfowy] {
+        std::fs::remove_file(p).unwrap();
+    }
+    assert_eq!(widoczne(3), (true, true), "plików naprawdę nie ma");
+    for p in [&plik, &sejfowy] {
+        std::fs::rename(schowany(p), p).unwrap();
+    }
+    assert_eq!(widoczne(4), (false, false));
+    let _ = std::fs::remove_dir_all(&katalog);
+}
+
 /// Neon, cały kod (zgody 7): chwilowy błąd odczytu nie wyłącza maskowania do następnej zmiany pliku.
 #[cfg(unix)]
 #[test]

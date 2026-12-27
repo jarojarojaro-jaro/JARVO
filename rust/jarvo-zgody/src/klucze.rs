@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fmt::{self, Write as _};
 use std::hash::{Hash, Hasher};
+use std::io::{self, ErrorKind};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -1212,7 +1213,7 @@ pub(crate) fn zrodla_domyslne() -> (Vec<String>, Vec<String>) {
             for wpis in it {
                 let Ok(w) = wpis else { break };
                 let sciezka = w.path();
-                if std::fs::metadata(&sciezka).is_ok_and(|m| m.is_dir()) {
+                if std::fs::metadata(&sciezka).map_or_else(|e| e.kind() != ErrorKind::NotFound, |m| m.is_dir()) {
                     let p_str = sciezka.to_string_lossy().into_owned();
                     pliki.push(
                         system::join(OsStr::new(p_str.as_str()), OsStr::new(".env"))
@@ -1231,13 +1232,16 @@ pub(crate) fn zrodla_domyslne() -> (Vec<String>, Vec<String>) {
     (katalogi, pliki)
 }
 
-pub(crate) fn podpis(p: &str) -> Option<(i128, u64)> {
+/// Czas zmiany i rozmiar; `Ok(None)`, gdy pliku nie ma. Przy błędzie nie wiadomo, czy jest.
+fn podpis(p: &str) -> io::Result<Option<Sygnatura>> {
     if p.contains('\0') {
-        return None;
+        return Ok(None);
     }
-    let meta = std::fs::metadata(p).ok()?;
+    let Some(meta) = crate::kontekst::metadane(Path::new(p))? else {
+        return Ok(None);
+    };
     let rozmiar = meta.len();
-    let czas = meta.modified().ok()?;
+    let czas = meta.modified()?;
     let ns: i128 = match czas.duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs() as i128 * 1_000_000_000 + d.subsec_nanos() as i128,
         Err(e) => {
@@ -1245,7 +1249,7 @@ pub(crate) fn podpis(p: &str) -> Option<(i128, u64)> {
             -(d.as_secs() as i128 * 1_000_000_000 + d.subsec_nanos() as i128)
         }
     };
-    Some((ns, rozmiar))
+    Ok(Some((ns, rozmiar)))
 }
 
 // ------------------------------------------------------------------------------------------------ JSON jak w Pythonie
@@ -1726,14 +1730,17 @@ impl Sejf {
     }
 
     fn lista_wew(&self, stan: &mut StanSejfu, katalog: &str, gl: usize) -> Vec<String> {
-        let Some(sygnatura) = podpis(katalog) else {
-            stan.katalogi.remove(katalog);
-            return Vec::new();
+        let sygnatura = match podpis(katalog) {
+            Ok(None) => {
+                stan.katalogi.remove(katalog);
+                return Vec::new();
+            }
+            inne => inne.ok().flatten(),
         };
-        let znane = stan.katalogi.get(katalog).filter(|(p, _, _)| *p == sygnatura);
+        let znane = stan.katalogi.get(katalog).filter(|(p, _, _)| Some(*p) == sygnatura);
         let (pliki, podkatalogi) = if let Some((_, pliki, podki)) = znane {
             (pliki.clone(), podki.clone())
-        } else if let Ok(it) = std::fs::read_dir(katalog) {
+        } else if let Some((sygnatura, it)) = sygnatura.and_then(|s| Some((s, std::fs::read_dir(katalog).ok()?))) {
             let mut pliki: Vec<String> = Vec::new();
             let mut podkatalogi: Vec<String> = Vec::new();
             for wpis in it {
@@ -1741,7 +1748,8 @@ impl Sejf {
                 let Ok(typ) = w.file_type() else { continue };
                 if typ.is_dir() {
                     podkatalogi.push(w.path().to_string_lossy().into_owned());
-                } else if std::fs::metadata(w.path()).is_ok_and(|m| m.is_file()) {
+                } else if std::fs::metadata(w.path()).map_or_else(|e| e.kind() != ErrorKind::NotFound, |m| m.is_file())
+                {
                     pliki.push(w.path().to_string_lossy().into_owned());
                 }
             }
@@ -1764,9 +1772,14 @@ impl Sejf {
     }
 
     fn z_pliku_wew(&self, stan: &mut StanSejfu, p: &str) -> Vec<(String, String)> {
-        let Some(sygnatura) = podpis(p) else {
-            stan.pliki.remove(p);
-            return Vec::new();
+        let sygnatura = match podpis(p) {
+            Ok(Some(sygnatura)) => sygnatura,
+            Ok(None) => {
+                stan.pliki.remove(p);
+                return Vec::new();
+            }
+            // plik chwilowo niedostępny: znane wartości zostają ukryte
+            Err(_) => return stan.pliki.get(p).map_or_else(Vec::new, |(_, w)| w.clone()),
         };
         if let Some(wartosci) = stan.pliki.get(p).and_then(|(z, w)| (*z == sygnatura).then_some(w)) {
             return wartosci.clone();

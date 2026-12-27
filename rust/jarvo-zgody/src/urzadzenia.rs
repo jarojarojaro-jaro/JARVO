@@ -561,11 +561,11 @@ fn mtime_ns(meta: &std::fs::Metadata) -> i64 {
 }
 
 pub(crate) fn lista_z_pliku(plik: &Path, klucz: &str) -> HashSet<String> {
-    let meta = match std::fs::metadata(plik) {
-        Ok(m) => m,
-        Err(_) => return HashSet::new(),
+    let sygn = match crate::kontekst::metadane(plik) {
+        Ok(Some(meta)) => Some((mtime_ns(&meta), meta.len())),
+        Ok(None) => return HashSet::new(),
+        Err(_) => None,
     };
-    let sygn = (mtime_ns(&meta), meta.len());
     let klucz_cache = tekst_sciezki(plik);
     let znane = NUMERY_CACHE
         .lock()
@@ -573,11 +573,12 @@ pub(crate) fn lista_z_pliku(plik: &Path, klucz: &str) -> HashSet<String> {
         .get(&klucz_cache)
         .cloned();
     if let Some((stara, zbior)) = &znane
-        && *stara == sygn
+        && Some(*stara) == sygn
     {
         return zbior.clone();
     }
-    let Ok(tekst) = czytaj_tekst(plik, Kodowanie::Utf8, 10) else {
+    let odczyt = sygn.and_then(|s| czytaj_tekst(plik, Kodowanie::Utf8, 10).ok().map(|tekst| (s, tekst)));
+    let Some((sygn, tekst)) = odczyt else {
         // nieudany odczyt powtórzy następne wywołanie, a do tego czasu działa poprzednia lista
         return znane.map(|(_, zbior)| zbior).unwrap_or_default();
     };

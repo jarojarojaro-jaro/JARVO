@@ -382,13 +382,22 @@ fn mtime_ns(meta: &std::fs::Metadata) -> i128 {
     }
 }
 
+/// Metadane pliku; `Ok(None)`, gdy pliku nie ma. Każdy inny błąd jest chwilowy i nie znaczy, że plik zniknął.
+pub(crate) fn metadane(p: &Path) -> io::Result<Option<std::fs::Metadata>> {
+    match std::fs::metadata(p) {
+        Ok(m) => Ok(Some(m)),
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 pub(crate) fn tryb_z_pliku(home: &Path) -> Option<String> {
     let p = sciezka_stanu(Some(home));
-    let meta = match std::fs::metadata(&p) {
-        Ok(m) => m,
-        Err(_) => return None,
+    let znak: Option<ZnakPliku> = match metadane(&p) {
+        Ok(Some(meta)) => Some((mtime_ns(&meta), meta.len())),
+        Ok(None) => return None,
+        Err(_) => None,
     };
-    let znak: ZnakPliku = (mtime_ns(&meta), meta.len());
     let klucz = tekst_sciezki(&p);
     let znany = STAN_CACHE
         .lock()
@@ -396,11 +405,12 @@ pub(crate) fn tryb_z_pliku(home: &Path) -> Option<String> {
         .get(&klucz)
         .cloned();
     if let Some((z, t)) = &znany
-        && *z == znak
+        && Some(*z) == znak
     {
         return t.clone();
     }
-    let Ok(bajty) = czytaj(&p, 10) else {
+    let odczyt = znak.and_then(|z| czytaj(&p, 10).ok().map(|bajty| (z, bajty)));
+    let Some((znak, bajty)) = odczyt else {
         // Plik jest, ale chwilowo nie da się go przeczytać: następne wywołanie spróbuje od nowa. Do tego czasu działa
         // ostatni znany tryb, a bez niego pytamy, bo cichy powrót do „auto” wyłączyłby pytania ustawione przez właściciela.
         return znany.map_or_else(|| Some("pytaj".to_owned()), |(_, t)| t);

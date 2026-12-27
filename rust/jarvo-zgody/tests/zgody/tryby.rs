@@ -172,6 +172,31 @@ fn rutyny_bez_prob_i_kopii() {
     });
 }
 
+/// Przegląd 323 (Neon 6): gdy przez chwilę nie da się sprawdzić pliku, działa ostatni znany tryb, a bez niego „pytaj”.
+#[cfg(unix)]
+#[test]
+fn tryb_z_pliku_po_bledzie_sprawdzenia() {
+    scenariusz("", |s| {
+        s.start(json!({}));
+        let tryb = || dyspozytor("tryb_zgod", &[json!(s.home)]).unwrap()[0].clone();
+        let stan: PathBuf = serde_json::from_value(dyspozytor("sciezka_stanu", &[json!(s.home)]).unwrap()).unwrap();
+        fs::create_dir_all(stan.parent().unwrap()).unwrap();
+        let _ = fs::remove_file(&stan);
+        // dowiązanie do samego siebie: błąd inny niż brak pliku
+        let zepsuj = || std::os::unix::fs::symlink(&stan, &stan).unwrap();
+        zepsuj();
+        assert_eq!(tryb(), "pytaj", "nie wiadomo, co ustawił właściciel");
+        fs::remove_file(&stan).unwrap();
+        fs::write(&stan, r#"{"tryb": "projekt"}"#).unwrap();
+        assert_eq!(tryb(), "projekt");
+        fs::remove_file(&stan).unwrap();
+        zepsuj();
+        assert_eq!(tryb(), "projekt");
+        fs::remove_file(&stan).unwrap();
+        assert_eq!(tryb(), "auto", "bez pliku domyślny");
+    });
+}
+
 /// Neon, cały kod (zgody 7): chwilowy błąd odczytu nie zamienia ustawionego trybu na „auto” aż do restartu.
 #[cfg(unix)]
 #[test]
