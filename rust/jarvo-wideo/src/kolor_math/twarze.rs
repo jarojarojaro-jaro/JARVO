@@ -318,7 +318,7 @@ fn blad_os(e: &std::io::Error) -> BladDetektora {
     }
 }
 
-fn python_urlopen_error(tekst: &str) -> String {
+pub(crate) fn python_urlopen_error(tekst: &str) -> String {
     if let Some(start) = tekst.rfind("(os error ")
         && let Some(koniec) = tekst[start..].find(')')
         && let Ok(kod) = tekst[start + "(os error ".len()..start + koniec].parse::<i32>()

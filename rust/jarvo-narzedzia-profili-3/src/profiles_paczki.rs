@@ -286,7 +286,7 @@ fn quote(tekst: &str, safe: &str) -> String {
     wynik
 }
 
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
+pub(crate) fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
     let poczatek_wiersza: usize = tekst
         .split_inclusive('\n')
         .take(wiersz.saturating_sub(1))

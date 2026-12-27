@@ -3,6 +3,7 @@
 //! Przeniesione z `wiedza/wiedza.py` (c69cbc2b) w zakresie potrzebnym `wiedza status` i `wiedza doctor`
 //! oraz odczytu indeksu. Wszystkie pliki czytamy jak `Path.read_text` (UTF-8, uniwersalne końce linii).
 
+pub use jarvo_fundament::wspolne::czas_epoch;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
@@ -11,7 +12,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::LazyLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use regex::{Captures, Regex};
 use serde_json::{Map, Value};
@@ -391,14 +392,6 @@ const ZAREZERWOWANE: [&str; 24] = [
     "con", "prn", "aux", "nul", "conin$", "conout$", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
     "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
-
-/// `time.time()`.
-pub fn czas_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
 
 pub fn mtime_f64(meta: &fs::Metadata) -> f64 {
     match meta.modified() {

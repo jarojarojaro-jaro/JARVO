@@ -1,6 +1,7 @@
 //! Liczby z treści żądań edytora jak w Pythonie: `int` i `float` osobno, `float()`, `int()`, `round()`, oraz ostatnia
 //! linia wyjścia programu i `float` z zapytania jak w Pydantic.
 
+pub(super) use crate::cialo::parsuj_float_pydantic;
 use std::str::FromStr;
 
 use jarvo_fundament::json::{jako_float, loads, parsuj, zaokraglij};
@@ -166,78 +167,6 @@ pub(super) fn ostatnia_linia(tekst: &str, domyslna: &str, limit: usize) -> Strin
     let linie = linie(t);
     let ostatnia = linie.last().copied().unwrap_or(domyslna);
     ostatnia.chars().take(limit).collect()
-}
-
-/// `pydantic` float z zapytania (ASCII, bez podkreśleń; `.5`, `5.`, `inf`, `nan`).
-pub(super) fn parsuj_float_pydantic(tekst: &str) -> Option<f64> {
-    let t = tekst.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let b = t.as_bytes();
-    let znak_ujemny = b.first() == Some(&b'-');
-    let i = if matches!(b.first().copied(), Some(b'+' | b'-')) {
-        1
-    } else {
-        0
-    };
-    let reszta = &t[i..];
-    if reszta.eq_ignore_ascii_case("inf") || reszta.eq_ignore_ascii_case("infinity") {
-        return Some(if znak_ujemny { f64::NEG_INFINITY } else { f64::INFINITY });
-    }
-    if reszta.eq_ignore_ascii_case("nan") {
-        return Some(f64::NAN);
-    }
-    let mut cyfry = 0usize;
-    let mut kropka = false;
-    let mut wykladnik = false;
-    let mut j = i;
-    while j < b.len() {
-        match b[j] {
-            b'0'..=b'9' => {
-                cyfry += 1;
-                j += 1;
-            }
-            b'.' if !kropka && !wykladnik => {
-                kropka = true;
-                j += 1;
-            }
-            b'e' | b'E' if !wykladnik && cyfry > 0 => {
-                wykladnik = true;
-                j += 1;
-                if j < b.len() && matches!(b[j], b'+' | b'-') {
-                    j += 1;
-                }
-                if j >= b.len() || !b[j].is_ascii_digit() {
-                    return None;
-                }
-            }
-            _ => return None,
-        }
-    }
-    if cyfry == 0 {
-        return None;
-    }
-    let znak = if i == 1 { &t[..1] } else { "" };
-    let (mantysa, wykl) = match reszta.find(['e', 'E']) {
-        Some(pos) => (&reszta[..pos], Some(&reszta[pos..])),
-        None => (reszta, None),
-    };
-    let mut normal = String::with_capacity(t.len() + 2);
-    normal.push_str(znak);
-    if let Some(bez) = mantysa.strip_prefix('.') {
-        normal.push_str("0.");
-        normal.push_str(bez);
-    } else if let Some(bez) = mantysa.strip_suffix('.') {
-        normal.push_str(bez);
-        normal.push_str(".0");
-    } else {
-        normal.push_str(mantysa);
-    }
-    if let Some(w) = wykl {
-        normal.push_str(w);
-    }
-    normal.parse::<f64>().ok()
 }
 
 #[cfg(test)]

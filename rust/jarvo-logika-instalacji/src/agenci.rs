@@ -5,6 +5,7 @@
 //! wdrożenie floty z czekaniem na koniec pracy agentów. Zależności z innych modułów Jarva (`aktualizacja`,
 //! `wiedza_cli`, `instalator`, `odinstalowanie`) przychodzą przez interfejs zwrotny ze skrzynki `jarvo-agenci`.
 
+use jarvo_fundament::sciezka::tekst_sciezki;
 use std::collections::HashSet;
 use std::fmt;
 use std::io;
@@ -190,10 +191,6 @@ fn sciezka_w(u: &Uklad, elementy: &[&str]) -> PathBuf {
         p.push(element);
     }
     system::pathlib(p.as_os_str())
-}
-
-fn tekst_sciezki(p: &Path) -> String {
-    system::pathlib(p.as_os_str()).to_string_lossy().into_owned()
 }
 
 fn teraz() -> f64 {

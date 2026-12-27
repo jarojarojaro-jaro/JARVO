@@ -14,6 +14,7 @@
 //! Pamięć profilu idzie przez `jarvo_skarbiec::pamiec::synchronizuj_pamiec`, zapisy skarbca przez
 //! `crate::zapisy::zapisz_szkic`, a znacznik ekranu i cisza tablicy przez `crate::czuwanie`.
 
+use jarvo_fundament::wspolne::str_or_empty;
 #[cfg(test)]
 #[path = "wyciag_testy.rs"]
 mod testy;
@@ -301,13 +302,6 @@ fn arg_teraz(args: &Value) -> Option<f64> {
     match arg(args, "teraz") {
         None | Some(Value::Null) => None,
         Some(v) => float_json(v).ok(),
-    }
-}
-
-fn str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
     }
 }
 

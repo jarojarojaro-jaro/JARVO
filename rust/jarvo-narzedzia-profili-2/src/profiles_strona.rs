@@ -2326,7 +2326,7 @@ fn parsuj_argv(argv: &[String], prog: &str) -> Result<Result<Polecenie, String>,
     }
 }
 
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
+pub(crate) fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
     let poczatek_wiersza: usize = tekst
         .split_inclusive('\n')
         .take(wiersz.saturating_sub(1))

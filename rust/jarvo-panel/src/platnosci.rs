@@ -6,18 +6,13 @@
 
 use crate::aplikacja::{CIALO_MAKS, fleet_file};
 use crate::cialo;
+use crate::komendy::czas_systemowy;
 use crate::zapisy::{
     self, KOMENDA_EN, KOMENDA_PL, PUSTA_TRESC_EN, PUSTA_TRESC_PL, ROZMOWCA_GONE_EN, ROZMOWCA_GONE_PL,
     ZAPIS_WIADOMOSCI_EN, ZAPIS_WIADOMOSCI_PL, blad_pole, czy_komenda, dalej_po_zapisie, data_lokalna,
     domyslny_404_po_slaszu, powtorka, segment_sciezki, sprawdz_watek, status_watku, tryb_e2e, wartosc_jako_napis,
     watek_lub_404, zlec,
 };
-use std::collections::{HashMap, HashSet};
-use std::fmt::{self, Write as _};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::UNIX_EPOCH;
-
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -36,6 +31,10 @@ use jarvo_logika_panelu::hq_scalanie;
 use serde::Deserialize;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet};
+use std::fmt::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub(crate) const DECYZJA_PL: &str = "Nie można jednoznacznie odczytać decyzji.";
 pub(crate) const DECYZJA_EN: &str = "Cannot read an unambiguous decision.";
@@ -340,12 +339,6 @@ async fn czytaj_decyzje(naglowki: &HeaderMap, cialo: Body) -> Result<ZgodaPlatno
 }
 
 // ------------------------------------------------------------------------------------------- czas i skróty
-
-fn czas_systemowy() -> f64 {
-    crate::teraz()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
 
 fn losowe_id() -> Result<String, BladZgody> {
     let mut los = [0u8; 8];

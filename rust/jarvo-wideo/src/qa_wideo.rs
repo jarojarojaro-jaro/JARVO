@@ -3,6 +3,7 @@
 //! kolor przez `kolor_math` (natywny YuNet), arkusz przez ffmpeg (`drawbox`/`drawtext`/`tile`) jak w Pythonie.
 
 use crate::montaz::ff;
+use jarvo_fundament::wspolne::f64_value;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
@@ -113,10 +114,6 @@ pub(crate) const NAPIS_CIEMNY: u8 = 60;
 pub(crate) const NAPIS_ODCINKI: usize = 6;
 pub(crate) const NAPIS_SZER: f64 = 0.04;
 pub(crate) const NAPIS_UDZIAL: f64 = 0.1;
-
-fn f64_value(x: f64) -> Value {
-    serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
 
 fn opt_f64_wart(v: Option<&Value>) -> Option<f64> {
     match v {

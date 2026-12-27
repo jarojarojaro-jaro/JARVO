@@ -6,15 +6,10 @@
 
 use crate::aplikacja::{CIALO_MAKS, watek_krotki};
 use crate::cialo;
+use crate::komendy::czas_systemowy;
 use crate::platnosci::{DECYZJA_EN, DECYZJA_PL, parsuj_json_python};
 use crate::wklejki;
 use crate::zapisy::{BladAkcji, TempoStan, blad_pole, rezerwuj_tempo, sprawdz_watek, w_tle};
-use std::borrow::Cow;
-use std::io;
-use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
-
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -27,6 +22,10 @@ use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
 use percent_encoding::percent_decode_str;
 use serde_json::{Map, Value};
+use std::borrow::Cow;
+use std::io;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 pub(crate) const BRAK_PRACY_PL: &str = "Nie ma takiej pracy.";
 pub(crate) const BRAK_PRACY_EN: &str = "No such run.";
@@ -171,12 +170,6 @@ fn odcisk_dopisz(b: &DopiszBody) -> String {
 }
 
 // ------------------------------------------------------------------------------------------- pomocnicze
-
-fn czas_systemowy() -> f64 {
-    crate::teraz()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
 
 fn payload_get<'a>(p: &'a Map<String, Value>, klucz: &str) -> Option<&'a Value> {
     match p.get("payload") {

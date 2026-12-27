@@ -4,6 +4,7 @@
 //! `flota.os`. Logika w Ruście na `rusqlite`, `jarvo_fundament`, `hq_omp_sesje`, `os_floty::normuj`
 //! i `czytnik::odpowiedz_tury`, bez Pythona.
 
+use crate::strumien::teraz_epoch;
 pub(crate) use jarvo_fundament::wspolne::SKROT;
 use jarvo_fundament::wspolne::tekst_lub_pusty;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -11,7 +12,7 @@ use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use chrono::{DateTime, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone};
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, repr_float, tekst_pythona};
@@ -290,13 +291,6 @@ fn zablokuj<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn teraz_epoch() -> f64 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
-}
-
 fn liczba_json(f: f64) -> Value {
     Number::from_f64(f).map_or(Value::Null, Value::Number)
 }
@@ -499,7 +493,7 @@ fn mtime_ns_meta(meta: &fs::Metadata) -> Option<i128> {
     }
     #[cfg(not(unix))]
     {
-        match meta.modified().ok()?.duration_since(UNIX_EPOCH) {
+        match meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH) {
             Ok(d) => Some(i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos())),
             Err(e) => {
                 let d = e.duration();

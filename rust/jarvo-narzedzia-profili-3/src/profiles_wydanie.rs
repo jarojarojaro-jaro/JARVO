@@ -6,6 +6,7 @@
 //! Pliki, JSON, procesy i przerwanie idą przez `fundament` oraz `przenosne`.
 
 pub use crate::profiles_aplikacja::WynikProcesu;
+use crate::profiles_paczki::pozycja_bledu;
 use jarvo_fundament::wspolne::{czas_epoch_f64, dopasuj_opcje};
 use std::ffi::OsStr;
 use std::fs;
@@ -282,20 +283,6 @@ fn as_posix(p: &Path) -> String {
 fn sciezka_wzgledna<E>(p: &Path, kat: &Path) -> Result<String, BladWydania<E>> {
     let rel = wzgledna(p, kat)?;
     Ok(as_posix(&rel))
-}
-
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
 }
 
 fn parsuj_json(tekst: &str) -> Result<Value, Blad> {

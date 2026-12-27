@@ -5,6 +5,7 @@
 //! (`wpisy` + `przebiegi`), odbiera ją oddzielny dyspozytor.
 
 use crate::aplikacja::{CIALO_MAKS, bez_tresci, fleet_file, pole_z, watek_krotki};
+use crate::komendy::czas_systemowy;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
@@ -12,7 +13,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
@@ -255,12 +256,6 @@ struct Przygotowana {
     czat: bool,
     wskazani: bool,
     odcisk: Option<String>,
-}
-
-fn czas_systemowy() -> f64 {
-    crate::teraz()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 pub(crate) fn data_lokalna(ts: f64) -> String {

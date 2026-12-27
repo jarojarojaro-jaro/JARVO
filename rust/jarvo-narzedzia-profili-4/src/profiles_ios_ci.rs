@@ -197,7 +197,7 @@ pub(crate) fn opis_os_jak_python(e: &io::Error) -> String {
     }
 }
 
-fn szukaj_io<'a>(blad: &'a (dyn std::error::Error + 'static)) -> Option<&'a io::Error> {
+pub(crate) fn szukaj_io<'a>(blad: &'a (dyn std::error::Error + 'static)) -> Option<&'a io::Error> {
     if let Some(io) = blad.downcast_ref::<io::Error>() {
         return Some(io);
     }
@@ -222,7 +222,7 @@ pub(crate) fn domyslny_kod_odmowy() -> i32 {
     }
 }
 
-fn os_error_z_tekstu(tekst: &str) -> Option<i32> {
+pub(crate) fn os_error_z_tekstu(tekst: &str) -> Option<i32> {
     let start = tekst.find("os error ")? + "os error ".len();
     let reszta = &tekst[start..];
     let koniec = reszta.find(|c: char| !c.is_ascii_digit()).unwrap_or(reszta.len());
@@ -239,7 +239,7 @@ pub(crate) fn komunikat_io(e: &io::Error) -> String {
     }
 }
 
-fn komunikat_transportu(t: &ureq::Transport) -> String {
+pub(crate) fn komunikat_transportu(t: &ureq::Transport) -> String {
     let zrodlo = szukaj_io(t);
     let rodzaj_io = zrodlo.map(io::Error::kind);
     let pelny = t.to_string();
@@ -338,7 +338,7 @@ fn zadanie_http(
     }
 }
 
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
+pub(crate) fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
     let poczatek_wiersza: usize = tekst
         .split_inclusive('\n')
         .take(wiersz.saturating_sub(1))

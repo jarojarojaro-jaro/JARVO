@@ -278,7 +278,7 @@ fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn czas_systemowy() -> f64 {
+pub(crate) fn czas_systemowy() -> f64 {
     crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())

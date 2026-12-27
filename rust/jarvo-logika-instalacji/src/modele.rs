@@ -10,6 +10,7 @@
 //! Wpis `model-<nazwa>` w `<stan>/narzedzia.json` daje procesom Jarva katalog modelu w zmiennej, której szukają
 //! skrypty floty (ZMIENNE: jarvo-tts, jarvo skrypt ocr, Tesseract); pozostałe modele czytają JARVO_MODELS_DIR.
 
+use jarvo_fundament::sciezka::tekst;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -38,11 +39,6 @@ const KONCOWKA_OPISU: &str = concat!(
     "Pobrane przez instalator Jarva z sumą sha256 każdego pliku (vendor/natywne.yaml, sekcja modele; ",
     "przegląd: vendor/zrodla.yaml).\n"
 );
-
-/// Tekst ścieżki jak `str(Path)`.
-fn tekst(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
-}
 
 /// Brakujący klucz modelu (`KeyError`).
 fn brak(klucz: &str) -> Blad {

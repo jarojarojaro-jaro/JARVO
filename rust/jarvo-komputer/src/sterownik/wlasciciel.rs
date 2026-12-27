@@ -1,6 +1,7 @@
 use super::*;
+use crate::sterownik::akcje::int_pythona;
 
-use jarvo_fundament::json::{float_json, wartosc_cyfry};
+use jarvo_fundament::json::float_json;
 use jarvo_fundament::system::{py_strip, repr_napisu};
 
 use super::mysz::ma_dialog;
@@ -12,82 +13,6 @@ fn max_py(a: f64, b: f64) -> f64 {
 
 fn min_py(a: f64, b: f64) -> f64 {
     if b < a { b } else { a }
-}
-
-fn int_ze_stringa(s: &str) -> Option<i128> {
-    let t = py_strip(s);
-    let mut iter = t.chars().peekable();
-    let mut neg = false;
-    match iter.peek().copied() {
-        Some('+') => {
-            iter.next();
-        }
-        Some('-') => {
-            neg = true;
-            iter.next();
-        }
-        _ => {}
-    }
-    let mut cyfry = String::new();
-    let mut poprz_cyfra = false;
-    while let Some(c) = iter.next() {
-        if c == '_' {
-            if !poprz_cyfra || iter.peek().copied().and_then(wartosc_cyfry).is_none() {
-                return None;
-            }
-            poprz_cyfra = false;
-        } else {
-            let d = wartosc_cyfry(c)?;
-            cyfry.push(char::from_digit(d, 10)?);
-            poprz_cyfra = true;
-        }
-    }
-    if cyfry.is_empty() || !poprz_cyfra {
-        return None;
-    }
-    let mut wart: i128 = 0;
-    let mut przelew = false;
-    for c in cyfry.chars() {
-        let d = c.to_digit(10)? as i128;
-        match wart.checked_mul(10).and_then(|x| x.checked_add(d)) {
-            Some(n) => wart = n,
-            None => {
-                przelew = true;
-                break;
-            }
-        }
-    }
-    if przelew {
-        return Some(if neg { i128::MIN } else { i128::MAX });
-    }
-    Some(if neg { -wart } else { wart })
-}
-
-fn int_pythona(v: &Value) -> Result<i128, ()> {
-    match v {
-        Value::Bool(b) => Ok(if *b { 1 } else { 0 }),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Ok(i as i128)
-            } else if let Some(u) = n.as_u64() {
-                Ok(u as i128)
-            } else if let Some(f) = n.as_f64() {
-                if !f.is_finite() {
-                    Err(())
-                } else if f >= i128::MAX as f64 {
-                    Ok(i128::MAX)
-                } else if f <= i128::MIN as f64 {
-                    Ok(i128::MIN)
-                } else {
-                    Ok(f.trunc() as i128)
-                }
-            } else {
-                Err(())
-            }
-        }
-        Value::String(s) => int_ze_stringa(s).ok_or(()),
-        _ => Err(()),
-    }
 }
 
 fn nr_okna_z_value(v: &Value) -> Option<u64> {

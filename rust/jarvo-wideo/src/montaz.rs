@@ -1,6 +1,7 @@
 //! `jarvo skrypt montaz`: montaż nagrań — cięcie fragmentów, kadr pod format, usuwanie ciszy, głośność, czysty głos,
 //! stabilizacja nagrań z ręki i transkrypcja. Bez Pythona i PyO3.
 
+use crate::ciecie::zapisz_tekst_jak_write_text;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -97,15 +98,6 @@ pub(crate) fn utworz_rodzica(path: &Path) -> Result<(), BladSkryptu> {
         fs::create_dir_all(parent).map_err(|e| BladSkryptu::from(Blad::systemu(e, parent)))?;
     }
     Ok(())
-}
-
-fn zapisz_tekst_jak_write_text(path: &Path, tekst: &str) -> Result<(), BladSkryptu> {
-    let tresc = if cfg!(windows) {
-        std::borrow::Cow::Owned(tekst.replace('\n', "\r\n"))
-    } else {
-        std::borrow::Cow::Borrowed(tekst)
-    };
-    fs::write(path, tresc.as_bytes()).map_err(|e| BladSkryptu::from(Blad::systemu(e, path)))
 }
 
 #[derive(Debug)]

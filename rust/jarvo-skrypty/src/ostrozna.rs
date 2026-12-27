@@ -4,6 +4,8 @@
 //! Argumenty, pomoc, wyjście, kody i pliki stanu są jak w oryginale (`prog` = `jarvo skrypt ostrozna`). Przeglądarką
 //! jest Camoufox z manifestu instalacji: steruje nim jego biblioteka Pythona przez styk `ostrozna_model.py`.
 
+use crate::evals_wyniki::pole_tekst;
+use jarvo_fundament::wspolne::pierwsze_znaki;
 use crate::cad::{Kontekst};
 use crate::evals_wyniki::{akcja_pomocy};
 use crate::ocr::{python_ze_zmiennej, znajdz_styk};
@@ -206,13 +208,6 @@ fn traceback_os(e: io::Error, p: &Path) -> BladOst {
 fn pierwsza_linia(tekst: &str, max: usize) -> String {
     let pierwsza = linie(tekst).first().copied().unwrap_or("");
     pierwsza.chars().take(max).collect()
-}
-
-fn pierwsze_znaki(s: &str, n: usize) -> &str {
-    match s.char_indices().nth(n) {
-        Some((i, _)) => &s[..i],
-        None => s,
-    }
 }
 
 fn py_rstrip(s: &str) -> &str {
@@ -1525,13 +1520,6 @@ fn uzycie_blad_podaj() -> i32 {
 
 fn pole_bool(pola: &Map<String, Value>, klucz: &str) -> bool {
     pola.get(klucz).and_then(Value::as_bool).unwrap_or(false)
-}
-
-fn pole_tekst(pola: &Map<String, Value>, klucz: &str) -> Option<String> {
-    match pola.get(klucz) {
-        Some(Value::String(s)) => Some(s.clone()),
-        _ => None,
-    }
 }
 
 fn pole_int(pola: &Map<String, Value>, klucz: &str, domyslna: i128) -> i128 {

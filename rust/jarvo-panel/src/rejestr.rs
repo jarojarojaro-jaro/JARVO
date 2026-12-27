@@ -7,6 +7,7 @@
 //! `limit()`, `ustaw_limit()`, `dziala()`, `dziala_flaga()`, `obudz()`, a `nowy(home, hub, brama, lokalne)` i `start()`
 //! uruchamiają pętle przez `tokio::spawn`.
 
+use crate::obserwator::zegar;
 pub(crate) mod omp;
 mod start;
 mod zapis;
@@ -22,7 +23,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use fancy_regex::{Regex as FancyRegex, RegexBuilder as FancyRegexBuilder};
@@ -335,13 +336,6 @@ pub(crate) fn rozgrzej() {
 
 fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn zegar() -> f64 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
 }
 
 fn liczba(v: f64) -> Value {

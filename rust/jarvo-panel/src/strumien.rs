@@ -46,7 +46,7 @@ fn teraz_mono() -> f64 {
     POCZATEK.elapsed().as_secs_f64()
 }
 
-fn teraz_epoch() -> f64 {
+pub(crate) fn teraz_epoch() -> f64 {
     match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),

@@ -5,6 +5,7 @@
 //! Bez Pythona: stan czytany z plików instalacji, obraz z adb + scrcpy-server, kanału `ster` usługi
 //! Komputera, `ffmpeg` (X11) i natywnego HTTP PhoneUse.
 
+use crate::diagnostyka::czas_epoch;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -156,13 +157,6 @@ fn json_kompakt(v: &Value) -> String {
 
 fn wartosc_f64(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
-
-fn czas_epoch() -> f64 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
 }
 
 fn przyciete(s: &str, n: usize) -> String {

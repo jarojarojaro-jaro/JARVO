@@ -5,6 +5,8 @@
 //! `jarvo_fundament::json`, ścieżki `jarvo_fundament::system`. Zewnętrzne programy
 //! (`yt-dlp`, `jarvo-stt`) są uruchamiane bezpośrednio, bez Pythona.
 
+use crate::ocr::format_g;
+use crate::run_evals::akcja_opcji;
 use crate::evals_wyniki::{akcja_flaga, akcja_pomocy};
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -68,22 +70,6 @@ pub(crate) fn wypisz_stderr(tekst: &str) {
     let mut err = stderr.lock();
     let _ = err.write_all(tekst.as_bytes());
     let _ = err.flush();
-}
-
-fn akcja_opcji(flagi: &[&str], dest: &str, typ: &str, domyslna: Value, pomoc: Option<&str>) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": null,
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": "_StoreAction",
-        "typ": typ,
-        "domyslna": domyslna
-    })
 }
 
 fn schemat_argumentow() -> Value {
@@ -248,32 +234,6 @@ pub(crate) fn bez_zer(tekst: &str) -> String {
         "0".to_owned()
     } else {
         obciete.to_owned()
-    }
-}
-
-/// `format(x, "g")` Pythona (domyślna precyzja 6).
-fn format_g(x: f64) -> String {
-    if x.is_nan() {
-        return "nan".to_owned();
-    }
-    if x.is_infinite() {
-        return if x < 0.0 { "-inf" } else { "inf" }.to_owned();
-    }
-    if x == 0.0 {
-        return if x.is_sign_negative() { "-0" } else { "0" }.to_owned();
-    }
-    const PRECYZJA: usize = 6;
-    let naukowa = format!("{:.*e}", PRECYZJA - 1, x);
-    let Some((mantysa, wykladnik)) = naukowa.split_once('e') else {
-        return bez_zer(&naukowa);
-    };
-    let e: i32 = wykladnik.parse().unwrap_or(0);
-    if e < -4 || e >= PRECYZJA as i32 {
-        let znak = if e < 0 { '-' } else { '+' };
-        format!("{}e{znak}{:02}", bez_zer(mantysa), e.abs())
-    } else {
-        let miejsca = (PRECYZJA as i32 - 1 - e).max(0) as usize;
-        bez_zer(&format!("{x:.miejsca$}"))
     }
 }
 

@@ -211,7 +211,7 @@ fn klucz_prefix(klucz: &str, nazwa: &str) -> bool {
     klucz.len() >= 3 && nazwa.starts_with(klucz)
 }
 
-fn zapisz_tekst_jak_write_text(path: &Path, tekst: &str) -> Result<(), BladSkryptu> {
+pub(crate) fn zapisz_tekst_jak_write_text(path: &Path, tekst: &str) -> Result<(), BladSkryptu> {
     let tresc = if cfg!(windows) {
         std::borrow::Cow::Owned(tekst.replace('\n', "\r\n"))
     } else {

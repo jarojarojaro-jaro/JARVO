@@ -28,7 +28,7 @@ struct UrlCzesci {
     hostname: Option<String>,
 }
 
-fn nr_indeksu(v: &Value) -> Option<i64> {
+pub(crate) fn nr_indeksu(v: &Value) -> Option<i64> {
     match v {
         Value::Number(n) => {
             if let Some(i) = n.as_i64() {

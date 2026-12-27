@@ -4,6 +4,7 @@
 //! (`jarvo skrypt aplikacja`, `mobile_lib.py`, `jarvo skrypt urzadzenie`) idą przez trait `Zaleznosci` i `Urzadzenie`;
 //! wiązanie PyO3 woła prawdziwe moduły sąsiadów.
 
+use crate::profiles_paczki::pozycja_bledu;
 use jarvo_fundament::wspolne::pobierz;
 use std::collections::BTreeSet;
 use std::fs;
@@ -353,20 +354,6 @@ fn wzgledna_posix(p: &Path, przodek: &Path) -> Result<String, Blad> {
     } else {
         tekst.into_owned()
     })
-}
-
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
 }
 
 pub(crate) fn parsuj_json(tekst: &str) -> Result<Value, Blad> {

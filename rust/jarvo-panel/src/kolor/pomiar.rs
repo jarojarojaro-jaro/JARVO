@@ -1,6 +1,7 @@
 //! Zadania koloru edytora filmu (pomiar klipu, auto, dopasowanie ujęć, nauka looku) na obliczeniach
 //! `jarvo skrypt kolor` z `jarvo_wideo::kolor_math`: klatki czyta ffmpeg, reszta liczy się natywnie.
 
+use jarvo_fundament::wspolne::f64_value;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -17,10 +18,6 @@ use serde_json::{Map, Value};
 use super::{Stan, tor};
 
 const ZLY_GRADE: &str = "zły grade koloru";
-
-fn f64_value(x: f64) -> Value {
-    serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
 
 /// Klatki klipu równo z zakresu `od..do`. Rozmiar i czas daje pamięć `ffprobe` panelu.
 fn klatki(stan: &Stan, src: &Path, od: Option<f64>, do_: Option<f64>) -> Result<Vec<Klatka>, String> {

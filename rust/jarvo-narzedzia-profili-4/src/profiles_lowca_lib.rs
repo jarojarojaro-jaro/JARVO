@@ -3,7 +3,11 @@
 //! Źródła odpowiadające ochroną antybotową albo odmową traktujemy jak blokadę (kontrakt pkt 16): skrypt zgłasza błąd
 //! i nie próbuje innej drogi. Logika bez Pythona; wiązanie w `rust/jarvo-py/src/profiles_lowca_lib.rs`.
 
-use crate::profiles_ios_ci::{domyslny_kod_odmowy, host_z_adresu, komunikat_io, opis_os_jak_python, proxy_bypass};
+use crate::profiles_ios_ci::komunikat_transportu;
+use crate::profiles_ios_ci::pozycja_bledu;
+use crate::profiles_ios_ci::{host_z_adresu, komunikat_io, proxy_bypass};
+use jarvo_fundament::wspolne::UstawieniaProxy;
+use jarvo_fundament::wspolne::proxy_z_otoczenia;
 use jarvo_fundament::wspolne::{pierwsze_znaki, poprawny_schemat};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -392,62 +396,6 @@ fn podejrzany_poczatek(tresc: &str) -> bool {
 }
 
 /// Ustawienia pośrednika z otoczenia, jak `urllib.request.getproxies_environment`.
-/// Lokalna kopia zachowania `fundament::siec` (jego pomocniki są prywatne, a moduł poza zakresem).
-#[derive(Debug, Default)]
-struct UstawieniaProxy {
-    http: Option<String>,
-    https: Option<String>,
-    all: Option<String>,
-    no: Option<String>,
-}
-
-fn proxy_z_listy(zmienne: impl Iterator<Item = (String, String)>, cgi: bool) -> UstawieniaProxy {
-    let mut wpisy: Vec<(String, String, bool)> = Vec::new();
-    for (nazwa, wartosc) in zmienne {
-        let dolna = nazwa.to_ascii_lowercase();
-        if dolna.len() > 5 && dolna.ends_with("_proxy") {
-            let klucz = dolna[..dolna.len() - 6].to_owned();
-            let mala = nazwa.ends_with("_proxy");
-            wpisy.push((wartosc, klucz, mala));
-        }
-    }
-    let mut mapa: HashMap<String, String> = HashMap::new();
-    for (wartosc, klucz, _) in &wpisy {
-        if !wartosc.is_empty() {
-            mapa.insert(klucz.clone(), wartosc.clone());
-        }
-    }
-    // CVE-2016-1000110: w CGI (REQUEST_METHOD) HTTP_PROXY może pochodzić z nagłówka Proxy klienta.
-    if cgi {
-        mapa.remove("http");
-    }
-    for (wartosc, klucz, mala) in &wpisy {
-        if *mala {
-            if wartosc.is_empty() {
-                mapa.remove(klucz);
-            } else {
-                mapa.insert(klucz.clone(), wartosc.clone());
-            }
-        }
-    }
-    let wez = |klucz: &str| mapa.get(klucz).cloned();
-    UstawieniaProxy {
-        http: wez("http"),
-        https: wez("https"),
-        all: wez("all"),
-        no: wez("no"),
-    }
-}
-
-fn proxy_z_otoczenia() -> UstawieniaProxy {
-    let zmienne = std::env::vars_os().filter_map(|(nazwa, wartosc)| {
-        let nazwa = nazwa.into_string().ok()?;
-        let wartosc = wartosc.into_string().ok()?;
-        Some((nazwa, wartosc))
-    });
-    proxy_z_listy(zmienne, std::env::var_os("REQUEST_METHOD").is_some())
-}
-
 fn proxy_dla_adresu(url: &str, ustawienia: &UstawieniaProxy) -> Option<String> {
     if let Some(host) = host_z_adresu(url)
         && proxy_bypass(host, ustawienia.no.as_deref())
@@ -461,75 +409,6 @@ fn proxy_dla_adresu(url: &str, ustawienia: &UstawieniaProxy) -> Option<String> {
         _ => None,
     };
     wlasny.or(ustawienia.all.as_ref()).cloned()
-}
-
-fn szukaj_io<'a>(blad: &'a (dyn std::error::Error + 'static)) -> Option<&'a io::Error> {
-    if let Some(io) = blad.downcast_ref::<io::Error>() {
-        return Some(io);
-    }
-    let mut zrodlo = std::error::Error::source(blad);
-    while let Some(s) = zrodlo {
-        if let Some(io) = s.downcast_ref::<io::Error>() {
-            return Some(io);
-        }
-        zrodlo = std::error::Error::source(s);
-    }
-    None
-}
-
-fn os_error_z_tekstu(tekst: &str) -> Option<i32> {
-    let start = tekst.find("os error ")? + "os error ".len();
-    let reszta = &tekst[start..];
-    let koniec = reszta.find(|c: char| !c.is_ascii_digit()).unwrap_or(reszta.len());
-    if koniec == 0 {
-        return None;
-    }
-    reszta[..koniec].parse().ok()
-}
-
-fn komunikat_transportu(t: &ureq::Transport) -> String {
-    let zrodlo = szukaj_io(t);
-    let rodzaj_io = zrodlo.map(io::Error::kind);
-    let pelny = t.to_string();
-    let diagnostyka = format!("{:?} {} {}", t.kind(), t.message().unwrap_or(""), pelny).to_lowercase();
-    let odmowa = rodzaj_io == Some(io::ErrorKind::ConnectionRefused)
-        || diagnostyka.contains("connection refused")
-        || diagnostyka.contains("refused");
-    if odmowa {
-        let opis = zrodlo
-            .filter(|e| e.raw_os_error().is_some())
-            .map(opis_os_jak_python)
-            .or_else(|| {
-                let kod = os_error_z_tekstu(&pelny)?;
-                Some(opis_os_jak_python(&io::Error::from_raw_os_error(kod)))
-            })
-            .unwrap_or_else(|| opis_os_jak_python(&io::Error::from_raw_os_error(domyslny_kod_odmowy())));
-        return format!("<urlopen error {opis}>");
-    }
-    let limit = rodzaj_io == Some(io::ErrorKind::TimedOut)
-        || rodzaj_io == Some(io::ErrorKind::WouldBlock)
-        || diagnostyka.contains("timed out")
-        || diagnostyka.contains("timeout");
-    if limit {
-        if format!("{:?}", t.kind()).contains("ConnectionFailed") {
-            return "<urlopen error timed out>".to_owned();
-        }
-        return "timed out".to_owned();
-    }
-    if let Some(e) = zrodlo {
-        return format!("<urlopen error {}>", opis_os_jak_python(e));
-    }
-    if let Some(kod) = os_error_z_tekstu(&pelny) {
-        return format!(
-            "<urlopen error {}>",
-            opis_os_jak_python(&io::Error::from_raw_os_error(kod))
-        );
-    }
-    if let Some(wiadomosc) = t.message().filter(|w| !w.is_empty()) {
-        format!("<urlopen error {wiadomosc}>")
-    } else {
-        "<urlopen error>".to_owned()
-    }
 }
 
 struct Zadanie {
@@ -621,20 +500,6 @@ fn wyslij_z_przerwaniem(zadanie: Zadanie, przerwanie: &mut dyn FnMut() -> io::Re
             }
         }
     }
-}
-
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
 }
 
 pub(crate) fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
@@ -1173,6 +1038,7 @@ pub fn podsumowanie(zapytania: &str, z_pamieci: &str, bledy: &str) -> String {
 #[cfg(test)]
 mod testy {
     use super::*;
+    use jarvo_fundament::wspolne::proxy_z_listy;
     use std::net::TcpListener;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};

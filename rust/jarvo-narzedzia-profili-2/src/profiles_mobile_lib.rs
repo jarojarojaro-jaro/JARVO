@@ -2,6 +2,7 @@
 //! odpowiedzi), daty, wynik kontroli i zapis raportów (jarvo skrypt mobile_lib).
 
 use crate::profiles_seo_check::ISO_8859_2;
+use jarvo_fundament::wspolne::dni_w_miesiacu;
 use jarvo_fundament::wspolne::{WIN_1250, WIN_1252};
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -245,25 +246,6 @@ fn dzis_lokalne() -> Data {
             miesiac: 1,
             dzien: 1,
         })
-    }
-}
-
-fn przestepny(rok: i32) -> bool {
-    (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
-}
-
-fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
-    match miesiac {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if przestepny(rok) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
     }
 }
 

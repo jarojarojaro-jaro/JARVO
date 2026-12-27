@@ -2,6 +2,7 @@
 //! efekty z maski osoby, arkusze i kontrola napisów). Natywnie, bez Pythona i PyO3.
 
 use crate::maska::typ_dane;
+use jarvo_fundament::wspolne::ostatnie_znaki;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
@@ -2235,15 +2236,6 @@ fn zbuduj_plan(
 }
 
 // ---------------------------------------------------------------- wywołania maski i opisy
-
-fn ostatnie_znaki(s: &str, limit: usize) -> String {
-    let znaki: Vec<char> = s.chars().collect();
-    if znaki.len() <= limit {
-        s.to_owned()
-    } else {
-        znaki[znaki.len() - limit..].iter().collect()
-    }
-}
 
 fn tekst_bledu(e: &BladSkryptu) -> String {
     match e {

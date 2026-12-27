@@ -5,6 +5,7 @@
 
 use crate::eksport::util::{czas_teraz, py_eq, stem_py, with_name_py};
 use crate::linki::jako_posix;
+use crate::linki::odpowiedz_detail;
 use crate::pliki::{parametry_zapytania, sufiks_pythona};
 use crate::raporty::mtime_ns;
 use crate::ustawienia::mtime_f64;
@@ -171,12 +172,6 @@ pub(crate) fn router(home: PathBuf) -> Router {
 }
 
 // ------------------------------------------------------------------------------------------- wspólne
-
-fn odpowiedz_detail(status: u16, detail: &str) -> Response {
-    let mut m = Map::new();
-    m.insert("detail".to_owned(), Value::String(detail.to_owned()));
-    crate::odpowiedz_json(status, &Value::Object(m))
-}
 
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()

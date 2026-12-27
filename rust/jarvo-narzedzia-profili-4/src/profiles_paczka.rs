@@ -4,6 +4,7 @@
 //! budżet, daty, URL z UTM, pliki kreacji i `ffprobe`), a potem `PUBLIKACJA.md`, `teksty.md`, `kreacje/` i
 //! `paczka.json`. Skrypt niczego nie publikuje i nie wydaje.
 
+use crate::profiles_ios_ci::pozycja_bledu;
 use jarvo_fundament::wspolne::jako_posix;
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -1660,20 +1661,6 @@ fn parsuj_argumenty(argv: &[String], prog: &str) -> Result<Argumenty, WynikMain>
         sprawdz,
         limit,
     })
-}
-
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
 }
 
 struct SkanerJson<'a> {

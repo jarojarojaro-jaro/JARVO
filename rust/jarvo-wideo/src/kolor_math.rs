@@ -2,6 +2,7 @@
 //! ujęć, nauka looku) w Ruście: klatki czyta ffmpeg (`rgb48le`), reszta liczy się natywnie, bez Pythona.
 
 pub(crate) use crate::pomiar::ostatnie_znaki;
+use jarvo_fundament::wspolne::f64_value;
 pub(crate) use jarvo_fundament::wspolne::{Klatka, Skora, mean_f32};
 use jarvo_fundament::wspolne::{
     Lepiej, lab_ab, median_sorted, neutralne_mask, odleglosc, percentile_sorted, py_slice, sorted_f32, trojka_z_map,
@@ -40,10 +41,6 @@ const P_DOMINANTA: f64 = 4.0;
 const P_NASYCENIE: (f64, f64) = (14.0, 45.0);
 const P_KOLEC: f64 = 75.0;
 const P_SKORA_ODCIEN: (f64, f64) = (105.0, 138.0);
-
-fn f64_value(x: f64) -> Value {
-    serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
 
 /// Progi oceny koloru dla wskaźników w edytorze filmu.
 pub fn progi() -> Value {

@@ -25,14 +25,14 @@ fn str_or_default(v: Option<&Value>, domyslny: &str) -> String {
     if s.is_empty() { domyslny.to_owned() } else { s }
 }
 
-fn str_wartosci(v: Option<&Value>) -> String {
+pub(crate) fn str_wartosci(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => "None".to_owned(),
         Some(v) => tekst_pythona(v),
     }
 }
 
-fn int_ze_stringa(s: &str) -> Option<i128> {
+pub(crate) fn int_ze_stringa(s: &str) -> Option<i128> {
     let t = py_strip(s);
     let mut iter = t.chars().peekable();
     let mut neg = false;
@@ -81,7 +81,7 @@ fn int_ze_stringa(s: &str) -> Option<i128> {
     Some(if neg { -wart } else { wart })
 }
 
-fn int_pythona(v: &Value) -> Result<i128, ()> {
+pub(crate) fn int_pythona(v: &Value) -> Result<i128, ()> {
     match v {
         Value::Bool(b) => Ok(if *b { 1 } else { 0 }),
         Value::Number(n) => {

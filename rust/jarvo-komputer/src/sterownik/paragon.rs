@@ -1,4 +1,5 @@
 use super::*;
+use crate::sterownik::kroki::nr_indeksu;
 
 use indexmap::IndexMap;
 
@@ -11,28 +12,6 @@ pub(crate) struct KluczParagonu {
     pub(crate) wartosc: String,
     pub(crate) stany: Vec<String>,
     pub(crate) przodkowie: Vec<(String, String)>,
-}
-
-fn nr_indeksu(v: &Value) -> Option<i64> {
-    match v {
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Some(i)
-            } else if let Some(u) = n.as_u64() {
-                i64::try_from(u).ok()
-            } else if let Some(f) = n.as_f64() {
-                if f.is_finite() && f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64 {
-                    Some(f as i64)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        }
-        Value::Bool(b) => Some(if *b { 1 } else { 0 }),
-        _ => None,
-    }
 }
 
 fn tekst_pola(v: &Value, klucz: &str) -> String {

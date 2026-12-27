@@ -3,6 +3,7 @@
 //! `ffmpeg -f image2pipe -vcodec mjpeg`; skalowanie do miniatur 96 px robi bicubic jak Pillow (domyślny filtr
 //! `Image.resize`).
 
+use jarvo_fundament::wspolne::f64_value;
 pub(crate) use jarvo_fundament::wspolne::ostatnie_znaki;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -205,10 +206,6 @@ static RE_HEX_CSS: LazyLock<Regex> =
 static RE_RGB_CSS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?").expect("regex rgb css")
 });
-
-fn f64_value(x: f64) -> Value {
-    serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
 
 fn pole_f64(x: &Value, klucz: &str) -> Option<f64> {
     match x.get(klucz) {

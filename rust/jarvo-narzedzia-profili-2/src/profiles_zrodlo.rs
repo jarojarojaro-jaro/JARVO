@@ -7,6 +7,7 @@
 //! `libc::killpg`).
 
 use crate::profiles_strona::czytaj_plik_replace;
+use crate::profiles_strona::pozycja_bledu;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -231,20 +232,6 @@ fn liczba_jak(v: Option<&Value>, n: f64) -> bool {
 
 fn liczba_f64(x: f64) -> Value {
     serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
-
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
 }
 
 fn parsuj_json(tekst: &str) -> Result<Value, Blad> {

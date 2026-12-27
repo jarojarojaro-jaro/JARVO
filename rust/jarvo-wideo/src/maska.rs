@@ -2,6 +2,7 @@
 //! oraz sylwetki klatek osi do napisu „za osobą”. Natywnie, bez Pythona i PyO3: ONNX Runtime ładowany
 //! dynamicznie z instalacji Jarva, klatki z ffmpeg jak przy eksporcie, PNG RGBA pisany własnym koderem.
 
+use crate::kolor_math::twarze::python_urlopen_error;
 pub(crate) use jarvo_fundament::wspolne::typ_os;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
@@ -514,22 +515,6 @@ fn blad_os(e: &std::io::Error) -> BladOnnx {
     } else {
         BladOnnx::nowy(typ_os(e), e.to_string())
     }
-}
-
-fn python_urlopen_error(tekst: &str) -> String {
-    if let Some(start) = tekst.rfind("(os error ")
-        && let Some(koniec) = tekst[start..].find(')')
-        && let Ok(kod) = tekst[start + "(os error ".len()..start + koniec].parse::<i32>()
-    {
-        let mut opis = std::io::Error::from_raw_os_error(kod).to_string();
-        let ogon = format!(" (os error {kod})");
-        if let Some(bez) = opis.strip_suffix(&ogon) {
-            opis = bez.to_owned();
-        }
-        let prefiks = if cfg!(windows) { "WinError" } else { "Errno" };
-        return format!("<urlopen error [{prefiks} {kod}] {opis}>");
-    }
-    format!("<urlopen error {tekst}>")
 }
 
 /// Opis kodu HTTP (rejestr IANA, jak `StatusCode::canonical_reason` ze skrzynki `http`).

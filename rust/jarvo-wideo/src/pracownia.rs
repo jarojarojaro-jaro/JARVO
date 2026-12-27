@@ -303,7 +303,7 @@ fn cmd_film(a: &Argumenty, z_kodu: &[String]) -> Result<i32, BladSkryptu> {
     Ok(0)
 }
 
-fn zmien_rozszerzenie(sciezka: &str, nowe: &str) -> String {
+pub(crate) fn zmien_rozszerzenie(sciezka: &str, nowe: &str) -> String {
     let p = Path::new(sciezka);
     match p.file_stem() {
         Some(s) => {

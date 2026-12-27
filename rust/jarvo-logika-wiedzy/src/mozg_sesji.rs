@@ -352,19 +352,8 @@ struct CzasLokalny {
 }
 
 #[cfg(windows)]
-fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
-    let y = i64::from(rok) - i64::from(miesiac <= 2);
-    let era = (if y >= 0 { y } else { y - 399 }).div_euclid(400);
-    let yoe = (y - era * 400) as u64;
-    let m = u64::from(miesiac);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + u64::from(dzien) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe as i64 - 719_468
-}
-
-#[cfg(windows)]
 fn czas_z_systemtime(st: &CzasLokalny) -> i64 {
-    let dni = dni_z_cywilu(st.rok, st.miesiac, st.dzien);
+    let dni = jarvo_fundament::wspolne::dni_z_cywilu(st.rok, st.miesiac, st.dzien);
     dni * 86_400 + i64::from(st.godzina) * 3600 + i64::from(st.minuta) * 60 + i64::from(st.sekunda)
 }
 

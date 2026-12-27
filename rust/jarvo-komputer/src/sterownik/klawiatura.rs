@@ -1,4 +1,5 @@
 use super::*;
+use crate::sterownik::akcje::str_wartosci;
 
 use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::system::{py_strip, repr_napisu};
@@ -15,13 +16,6 @@ fn str_or_empty(v: Option<&Value>) -> String {
 fn str_or_default(v: Option<&Value>, domyslny: &str) -> String {
     let s = str_or_empty(v);
     if s.is_empty() { domyslny.to_owned() } else { s }
-}
-
-fn str_wartosci(v: Option<&Value>) -> String {
-    match v {
-        None | Some(Value::Null) => "None".to_owned(),
-        Some(v) => tekst_pythona(v),
-    }
 }
 
 fn modyfikator_indeks(nazwa: &str) -> Option<usize> {

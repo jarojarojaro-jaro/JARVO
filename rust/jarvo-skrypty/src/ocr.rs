@@ -270,7 +270,7 @@ fn py_round_int(x: f64) -> i64 {
     wynik as i64
 }
 
-fn format_g(x: f64) -> String {
+pub(crate) fn format_g(x: f64) -> String {
     if x.is_nan() {
         return "nan".to_owned();
     }

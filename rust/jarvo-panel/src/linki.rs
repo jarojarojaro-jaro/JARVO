@@ -275,7 +275,7 @@ fn na_odpowiedz_trasy(wynik: Result<Result<WynikTrasy, ()>, tokio::task::JoinErr
     }
 }
 
-fn odpowiedz_detail(status: u16, detail: &str) -> Response {
+pub(crate) fn odpowiedz_detail(status: u16, detail: &str) -> Response {
     let mut m = Map::new();
     m.insert("detail".to_owned(), Value::String(detail.to_owned()));
     crate::odpowiedz_json(status, &Value::Object(m))

@@ -1,6 +1,7 @@
 //! `jarvo skrypt rysowany`: film rysowany (silnikjava, MIT) — style, wzór, nowy katalog sceny, głos lektora, sprawdz, film.
 
 use crate::krytyka::SR;
+pub(crate) use crate::pracownia::zmien_rozszerzenie;
 use crate::stock::prawda;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -815,22 +816,6 @@ fn html_wideo(argv: &[String]) -> Result<(), BladSkryptu> {
     }
     eprintln!("{}", stdout.trim());
     Ok(())
-}
-
-pub(crate) fn zmien_rozszerzenie(sciezka: &str, nowe: &str) -> String {
-    let p = Path::new(sciezka);
-    match p.file_stem() {
-        Some(s) => {
-            let rodzic = p.parent().map(|r| r.to_string_lossy().into_owned()).unwrap_or_default();
-            let nazwa = format!("{}{}", s.to_string_lossy(), nowe);
-            if rodzic.is_empty() {
-                nazwa
-            } else {
-                format!("{rodzic}/{nazwa}")
-            }
-        }
-        None => format!("{sciezka}{nowe}"),
-    }
 }
 
 fn pole_tekst(pola: &Map<String, Value>, klucz: &str) -> Option<String> {
