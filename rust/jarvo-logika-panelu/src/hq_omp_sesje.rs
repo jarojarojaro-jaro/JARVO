@@ -3487,26 +3487,20 @@ fn wynik_komendy_do(w: &Wpis, klucz: &str, koniec_osi: Option<f64>) -> Result<Va
         let poczatek = od.or_else(|| fs::metadata(&p).ok().and_then(|m| mtime_float(&m)));
         let teraz = teraz_epoch();
         let wiek = poczatek.map_or(0.0, |t| teraz - t);
+        // Brak procesu RPC nie przerywa zlecenia: sesję może trzymać terminal albo skrzynka dopiero startuje.
         let zerwana = d.get("skrzynka_pid").is_some_and(|pid| !zyje(pid));
-        let bez_rpc = if wiek > START_S {
-            let stan = obiekt_komendy(&skrzynka_path(w)?.join("stan.json"))?.map(Value::Object);
-            proces_skrzynki(w, Some(stan.as_ref().unwrap_or(&Value::Null)), &BrakZaleznosci)?.is_none()
-        } else {
-            false
-        };
         let do_czasu = koniec_osi.or_else(|| d.get("koniec").and_then(Value::as_str).and_then(iso_epoch));
         let kompresja = if d.get("nazwa").and_then(Value::as_str) == Some("compact")
             && let Some(od) = od
             && (!zerwana || do_czasu.is_some())
         {
-            let granica = do_czasu.unwrap_or(if bez_rpc { od + START_S } else { teraz });
-            wynik_kompresji_miedzy(w, od, granica)?
+            wynik_kompresji_miedzy(w, od, do_czasu.unwrap_or(teraz))?
         } else {
             None
         };
         let koniec = if let Some(k) = kompresja {
             Some(k)
-        } else if zerwana || bez_rpc || wiek >= KOMENDA_MAKS_S || do_czasu.is_some() {
+        } else if zerwana || wiek >= KOMENDA_MAKS_S || do_czasu.is_some() {
             Some(serde_json::json!({"stan": "blad", "wynik": "", "blad": "komenda_przerwana"}))
         } else {
             None
@@ -5080,6 +5074,29 @@ mod testy_drugie {
         assert!(komendy_czekajace(&w).unwrap().is_empty());
         assert_eq!(wynik_komendy(&w, "c1").unwrap()["kompresja"]["po"], 12000);
         assert_eq!(wynik_komendy(&w, "c2").unwrap()["blad"], "komenda_przerwana");
+    }
+
+    #[test]
+    fn przeglad_322_zlecenie_czeka_za_terminalem_i_za_startem_rpc() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let skrzynka = skrzynka_path(&w).unwrap();
+        let pid = std::process::id();
+        let od = (Local::now() - chrono::Duration::minutes(1)).to_rfc3339();
+        // Terminal trzyma sesję: procesu RPC nie ma, a zlecenie czeka na swoją kolej.
+        zapisz_json(&skrzynka.join("stan.json"), &json!({"rpc": null, "terminal": {"pid": pid}}));
+        zapisz_json(
+            &skrzynka.join("komendy/t.json"),
+            &json!({"nazwa": "compact", "czas": od, "stan": "kolejka"}),
+        );
+        assert_eq!(wynik_komendy(&w, "t").unwrap()["stan"], "kolejka");
+        // Skrzynka przejęła zlecenie i dopiero uruchamia proces dużej sesji.
+        zapisz_json(&skrzynka.join("stan.json"), &json!({"rpc": null}));
+        zapisz_json(
+            &skrzynka.join("komendy/s.json"),
+            &json!({"nazwa": "compact", "czas": od, "stan": "pracuje", "skrzynka_pid": pid}),
+        );
+        assert_eq!(wynik_komendy(&w, "s").unwrap()["stan"], "pracuje");
     }
 
     #[test]
