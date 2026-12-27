@@ -858,8 +858,8 @@ impl<'a> Flota<'a> {
         let soul = drzewo::skrot_albo_none(&home.join("SOUL.md"));
         if home.join("distribution.yaml").is_file() {
             self.krok(&format!("Aktualizacja profilu {agent}"))?;
-            let linie = operacje::profile_model("snapshot", &home, &self.app)?;
-            self.wypisz_pomocnika(&linie)?;
+            // Bez `--force-config`: Hermes podmieniłby config, gubiąc wybór mózgu zapisany w trakcie wdrożenia.
+            // Config z budowy zakłada niżej `config_profilu`.
             self.ustaw_zrodlo(&home.join("distribution.yaml"), &src)?;
             let kod = self.hermes(
                 &[
@@ -868,7 +868,6 @@ impl<'a> Flota<'a> {
                     "profile".to_owned(),
                     "update".to_owned(),
                     agent.to_owned(),
-                    "--force-config".to_owned(),
                     "--yes".to_owned(),
                 ],
                 true,
@@ -904,7 +903,7 @@ impl<'a> Flota<'a> {
                 )));
             }
         }
-        let linie = operacje::profile_model("restore", &home, &self.app)?;
+        let linie = operacje::config_profilu(&src.join("config.yaml"), &home, &self.app)?;
         self.wypisz_pomocnika(&linie)?;
         let mut wypisz_prune = |linia: &str, _blad: bool| -> Result<(), Blad> {
             if !system::py_strip(linia).is_empty() {
@@ -1636,6 +1635,61 @@ mod testy {
         fs::write(&user, "- Język: polski\n").unwrap();
         flota.katalogi().unwrap();
         assert_eq!(fs::read_to_string(user).unwrap(), "- Język: polski\n");
+    }
+
+    /// Właściciel podłącza mózg, gdy zmiana języka właśnie wdraża flotę: zapis trafia w środek `profile update`.
+    #[test]
+    fn mozg_podlaczony_w_trakcie_wdrozenia_zostaje() {
+        let k = tempfile::tempdir().unwrap();
+        let (budowa, home) = (
+            k.path().join("build/profiles/jarvo"),
+            k.path().join("dane/profiles/jarvo"),
+        );
+        for d in [&budowa.join("skills"), &home.join("skills")] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let z_floty = "model:\n  provider: openai-codex\n  default: gpt-6-luna\n";
+        fs::write(budowa.join("config.yaml"), z_floty).unwrap();
+        fs::write(home.join("distribution.yaml"), "source: x\n").unwrap();
+        fs::write(
+            home.join("config.yaml"),
+            "model:\n  provider: custom\n  default: gpt-6-luna\n",
+        )
+        .unwrap();
+        let znacznik = r#"{"provider": "openai-codex", "default": "gpt-6-luna"}"#;
+        fs::write(home.join(".jarvo-fleet-model.json"), znacznik).unwrap();
+        // atrapa Hermesa: `config set` tuż przed podmianą, którą robi `--force-config`
+        let hermes = k.path().join("hermes");
+        let skrypt = format!(
+            "#!/bin/sh\nc='{}/config.yaml'\n\
+             printf 'model:\\n  provider: custom\\n  base_url: http://x/v1\\n  default: moj\\n' > \"$c\"\n\
+             case \"$*\" in *--force-config*) cp '{}/config.yaml' \"$c\";; esac\n",
+            home.display(),
+            budowa.display()
+        );
+        fs::write(&hermes, skrypt).unwrap();
+        fs::set_permissions(&hermes, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let sciezka = |p: &str| k.path().join(p).to_string_lossy().into_owned();
+        let argv = [
+            "--dane",
+            &sciezka("dane"),
+            "--build",
+            &sciezka("build"),
+            "--hermes-python",
+            &sciezka("hermes"),
+            "--bez-sekretow",
+        ]
+        .map(str::to_owned);
+        let opcje::Parsowanie::Opcje(opcje) = opcje::parsuj(k.path(), &[], &argv) else {
+            panic!("opcje");
+        };
+        let mut log = |_: &str| Ok(());
+        let mut flota = Flota::nowy(k.path(), opcje, std::env::vars().collect(), Log::nowy(&mut log)).unwrap();
+        flota.profil_agenta("jarvo").unwrap();
+        let config = fs::read_to_string(home.join("config.yaml")).unwrap();
+        for pole in ["provider: custom", "base_url: http://x/v1", "default: moj"] {
+            assert!(config.contains(pole), "{pole}: {config}");
+        }
     }
 
     /// Polecenie Hermesa zostawia proces w tle z odziedziczonym wyjściem.

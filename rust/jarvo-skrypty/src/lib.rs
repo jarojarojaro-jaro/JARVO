@@ -5,6 +5,7 @@ pub mod evalslib;
 
 mod granice;
 mod trafilatura;
+mod wyjatki;
 #[rustfmt::skip]
 macro_rules! skrypty {
     ($($nazwa:ident $(=> $etykieta:literal)?),+ $(,)?) => {
@@ -111,7 +112,6 @@ skrypty!(
     kroje,
     merge_env,
     merge_host_config,
-    profile_model,
     enable_plugin,
     share_keys,
     security_check,

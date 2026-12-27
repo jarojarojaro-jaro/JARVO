@@ -6,7 +6,7 @@
 `kimi.md`, reszta → `generic.md` (lista w `MODEL_FAMILIES`, `rust/jarvo-build/src/fleet.rs`).
 Z pliku trafia sekcja `### Wszyscy` i sekcja roli: `### Orkiestrator` (Jarvo) albo `### Wykonawca`; komentarze
 HTML w pliku to notatki autora i do SOUL nie trafiają. Blok siedzi między znacznikami `<!-- Jarvo:CALIBRATION … -->`:
-gdy w panelu wybierzesz agentowi inny model, `jarvo skrypt install_fleet` (`jarvo skrypt profile_model`) podmienia go pod
+gdy w panelu wybierzesz agentowi inny model, `jarvo skrypt install_fleet` podmienia go pod
 nową rodzinę. Sekcje i limit reguł pilnuje `jarvo skrypt validate`.
 
 Zasady pisania (za oh-my-hermes, `MODEL_OPTI.md`, MIT):

@@ -56,7 +56,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -65,6 +65,7 @@ if str(REPO) not in sys.path:
 
 import natywnie_wspolne as nw  # noqa: E402
 
+JEZYK_EN = "- Język: angielski".encode()
 GLOS_CICHO = json.dumps({"glos": "meski", "tempo": "normalnie", "cisza": True})
 STRUMIEN = re.compile(r"/api/plugins/jarvo-hq/strumien\?")
 TOKEN = re.compile(r'window\.__HERMES_SESSION_TOKEN__="([^"]+)"')
@@ -73,8 +74,7 @@ OSOBA = {"imie": "Ola", "firma": "Piekarnia Złoty Kłos", "zajecie": "chleb na 
          "historia": "Piekarnia w Gdańsku.\n\nNajwięcej czasu zabiera mi grafik w Excelu."}
 # odpowiedź atrapy na prośbę „[Pierwsza sesja]” (aplikacja.PIERWSZA_PROSBA): treść do zrzutów zamiast echa prośby
 ODPOWIEDZ = ("Cześć, Ola! Mam już Twój profil, więc zaczynamy pierwszą sesję.\n\n"
-             "Zlecam trzy karty naraz:\n\n"
-             "1. **Web**: szybki audyt strony zlotyklos.pl (szybkość, telefon, SEO).\n"
+             "Zlecam trzy karty naraz:\n\n1. **Web**: szybki audyt strony zlotyklos.pl (szybkość, telefon, SEO).\n"
              "2. **Sherlock**: 3 piekarnie, które konkurują z Tobą w okolicy.\n"
              "3. **Łowca**: 10 firm z okolicy, które mogą kupować pieczywo (kawiarnie, hotele, sklepy).\n\n"
              "Gdy wyniki wrócą, podsumuję **3 najważniejsze ruchy na ten tydzień**.")
@@ -107,8 +107,7 @@ def _argumenty(argv=None) -> argparse.Namespace:
     ap.add_argument("--zostaw", action="store_true", help="bez sprzątania (stan po teście do obejrzenia)")
     ap.add_argument("--folder", action="store_true",
                     help="punkt 6 klika też „Pokaż w folderze” (otwiera prawdziwe okno menedżera plików)")
-    ap.add_argument("--restart-panelu", action="store_true",
-                    help="punkt 7: restart Jarva: otwarta karta działa dalej")
+    ap.add_argument("--restart-panelu", action="store_true", help="punkt 7: restart Jarva: otwarta karta działa dalej")
     ap.add_argument("--punkty", default="", help="np. 1,5: tylko te punkty (zrzuty 5 potrzebują wątku z punktu 4)")
     return ap.parse_args(argv)
 
@@ -116,16 +115,12 @@ def _argumenty(argv=None) -> argparse.Namespace:
 # ----------------------------------------------------------------------------------------------- instalacja
 
 def uklad(a) -> nw.Uklad:
-    env = dict(os.environ)
-    if a.korzen:
-        env["JARVO_ROOT"] = a.korzen
-    return nw.uklad(env)
+    return nw.uklad({**os.environ, **({"JARVO_ROOT": a.korzen} if a.korzen else {})})
 
 
 def port_panelu(u: nw.Uklad) -> int:
-    tekst = os.environ.get("JARVO_PANEL_PORT") or nw.wczytaj_json(u.stan / "ustawienia.json").get(
-        "JARVO_PANEL_PORT") or "9119"
-    return int(str(tekst).strip())
+    tekst = os.environ.get("JARVO_PANEL_PORT") or nw.wczytaj_json(u.stan / "ustawienia.json").get("JARVO_PANEL_PORT")
+    return int(str(tekst or 9119).strip())
 
 
 def przegladarka_instalacji(u: nw.Uklad) -> str | None:
@@ -144,8 +139,7 @@ def zadanie(base: str, token: str, metoda: str, sciezka: str, cialo=None, czas: 
         "X-Hermes-Session-Token": token, "X-Jarvo-Request": "1", "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=czas) as r:      # noqa: S310 (127.0.0.1)
-            tresc = r.read()
-            status = r.status
+            tresc, status = r.read(), r.status
     except urllib.error.HTTPError as e:
         tresc, status = e.read(), e.code
     try:
@@ -160,6 +154,21 @@ def token_sesji(base: str) -> str:
     m = TOKEN.search(html)
     musi(m, "index.html bez tokenu sesji: panel nie działa w trybie bez logowania (127.0.0.1)")
     return m.group(1)
+
+
+def jezyk_floty(base: str, u, jezyk: str | None = None, proby: int = 300) -> None:
+    """Czeka, aż flota skończy wdrożenie po zmianie języka; `jezyk`: najpierw prosi o niego jak przełącznik w panelu."""
+    trasa, token = "/api/plugins/jarvo-hq/app/jezyk", token_sesji(base)
+    if jezyk:
+        musi(zadanie(base, token, "POST", trasa, {"jezyk": jezyk})[0] == 200, f"język floty: panel odmówił {jezyk}")
+    for _ in range(proby):
+        flota = (zadanie(base, token, "GET", trasa)[1] or {}).get("wdrozenie")
+        plik = nw.wczytaj_json(u.jarvo_dane / "state" / "agenci-wdrozenie.json").get("stan") or "gotowe"
+        if flota == plik == "gotowe":
+            return
+        musi(flota != "blad", "wdrożenie floty po zmianie języka nie przeszło")
+        time.sleep(2)
+    musi(False, "wdrożenie floty po zmianie języka nie skończyło się w czasie")
 
 
 class Stan:
@@ -199,10 +208,8 @@ class Stan:
             elif not self.nawyki_bylo and self.nawyki.is_file():
                 with closing(sqlite3.connect(self.nawyki, timeout=10)) as c:
                     for t in ("reakcje", "zakazy"):
-                        try:
+                        with suppress(sqlite3.Error):
                             c.execute(f"DELETE FROM {t}")
-                        except sqlite3.Error:
-                            pass
                     c.commit()
         except (OSError, sqlite3.Error) as e:
             bledy.append(f"nawyki.db: {e}")
@@ -243,15 +250,11 @@ def przegladarka(p, a, u):
     if plik:
         return p.chromium.launch(executable_path=plik, headless=True, env=env), plik
     if not a.kanal:
-        try:
+        with suppress(Exception):              # brak pobranej przeglądarki Playwrighta
             return p.chromium.launch(headless=True, env=env), "chromium Playwrighta"
-        except Exception:                      # noqa: BLE001 - brak pobranej przeglądarki Playwrighta
-            pass
     for kanal in [a.kanal] if a.kanal else ["chrome", "msedge"]:
-        try:
+        with suppress(Exception):
             return p.chromium.launch(channel=kanal, headless=True, env=env), f"kanał {kanal}"
-        except Exception:                      # noqa: BLE001
-            continue
     raise Niepowodzenie("nie ma przeglądarki: podaj --przegladarka albo zainstaluj Chrome")
 
 
@@ -390,12 +393,10 @@ def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict
     out = {}
     # ChatGPT kodem urządzenia: do ekranu z kodem; atrapa tras Hermesa albo (--prawdziwy-chatgpt) prawdziwe OpenAI
     if not prawdziwy:
-        ctx.route("**/api/providers/oauth/openai-codex/start", lambda r: r.fulfill(
-            status=200, content_type="application/json", body=json.dumps(OAUTH_START)))
-        ctx.route("**/api/providers/oauth/openai-codex/poll/**", lambda r: r.fulfill(
-            status=200, content_type="application/json", body=json.dumps({"status": "pending"})))
-        ctx.route("**/api/providers/oauth/sessions/**", lambda r: r.fulfill(
-            status=200, content_type="application/json", body=json.dumps({"ok": True})))
+        for trasa, cialo in (("openai-codex/start", OAUTH_START), ("openai-codex/poll/**", {"status": "pending"}),
+                             ("sessions/**", {"ok": True})):
+            ctx.route(f"**/api/providers/oauth/{trasa}", lambda r, c=cialo: r.fulfill(
+                status=200, content_type="application/json", body=json.dumps(c)))
     # najprostsza droga jest wybrana od razu: logowanie jednym przyciskiem w polu szczegółów pod wierszami
     musi(strona.get_attribute('.j-poz-kupon[data-kupon="chatgpt"]', "aria-pressed") == "true", "konto ChatGPT nie jest otwarte od razu")
     enter(strona, ".j-mozg-panel .j-btn-glowny")
@@ -403,9 +404,8 @@ def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict
     kod = strona.inner_text(".j-mozg-kod").strip()
     musi(len(kod) >= 4, "karta ChatGPT bez kodu urządzenia")
     musi(strona.locator(".j-mozg-czeka").count() == 1, "karta ChatGPT nie czeka na zalogowanie")
-    for s in ctx.pages:                           # okno strony OpenAI otwarte przez kartę (blokada okien w teście)
-        if s is not strona:
-            s.close()
+    for s in [x for x in ctx.pages if x is not strona]:      # okno strony OpenAI otwarte przez kartę
+        s.close()
     zrzuty.append(zrzut(strona, wyniki, "mozg-chatgpt"))
     out["chatgpt"] = "kod urządzenia na ekranie" + (" (prawdziwe OpenAI)" if prawdziwy else " (atrapa OAuth)")
     # klucz API: dostawca po przedrostku od razu pod polem, nieznany kształt, odrzucony klucz z komunikatem
@@ -711,8 +711,7 @@ def main(argv=None) -> int:
             krok("3", "karta mózgu: ChatGPT kodem urządzenia, klucz API z rozpoznaniem dostawcy",
                  lambda: punkt_mozg(ctx, strona, wyniki, raport["zrzuty"], a.prawdziwy_chatgpt))
             if not wybrane or "4" in wybrane:
-                atrapa = nw.Atrapa(u, wyniki / "atrapa.jsonl", a.atrapa_port,
-                                   {"[Pierwsza sesja]": ODPOWIEDZ})
+                atrapa = nw.Atrapa(u, wyniki / "atrapa.jsonl", a.atrapa_port, {"[Pierwsza sesja]": ODPOWIEDZ})
             w = krok("4", "mózg z atrapy → „Pierwsza sesja” z odpowiedzią Jarva",
                      lambda: punkt_pierwsza_sesja(strona, u, atrapa, wyniki, raport["zrzuty"]))
             watek = (w or {}).get("watek")
@@ -723,10 +722,8 @@ def main(argv=None) -> int:
                 krok("6", "pliki bez logowania: SVG jako data:, PDF i nowa karta przez :9120, „Odpal”, folder",
                      lambda: punkt_pliki(ctx, strona, base, u, wyniki, raport["zrzuty"], sprzatanie, a.folder))
             for f in reversed(sprzatanie):
-                try:
+                with suppress(Exception):          # sprzątanie nie przerywa raportu
                     f()
-                except Exception:                  # noqa: BLE001 - sprzątanie nie przerywa raportu
-                    pass
             # restart panelu (punkt 7) zrywa połączenia: 401 i błędy sieci w konsoli są tam oczekiwane
             raport["401"] = sorted(set(sledz["401"]))
             raport["bledy_konsoli"] = sledz["konsola"][:20]
@@ -742,14 +739,17 @@ def main(argv=None) -> int:
         if atrapa is not None:
             atrapa.zamknij()
         if stan is not None and not a.zostaw:
-            if watek:
-                try:                              # token od nowa: po restarcie panelu (punkt 7) stary już nie działa
-                    status, _d = zadanie(base, token_sesji(base), "DELETE",
-                                         f"/api/plugins/jarvo-hq/rozmowy/{watek}?trwale=1")
+            # token od nowa: po restarcie panelu (punkt 7) stary już nie działa. USER.md wraca z językiem sprzed testu,
+            # a prompty floty zmienia tylko wdrożenie: bez niego zrobiłby je dopiero drugi przebieg instalatora.
+            raport["sprzatanie_bledy"] = bledy = []
+            for f in (lambda: watek and raport.update(sprzatanie_watku=zadanie(
+                          base, token_sesji(base), "DELETE", f"/api/plugins/jarvo-hq/rozmowy/{watek}?trwale=1")[0]),
+                      lambda: jezyk_floty(base, u), lambda: bledy.extend(stan.przywroc()),
+                      lambda: jezyk_floty(base, u, "en" if JEZYK_EN in (stan.kopie["user_md"] or b"") else "pl")):
+                try:
+                    f()
                 except (OSError, Niepowodzenie) as e:
-                    status = f"{type(e).__name__}"
-                raport["sprzatanie_watku"] = status
-            raport["sprzatanie_bledy"] = stan.przywroc()
+                    bledy.append(f"{type(e).__name__}: {e}")
     if raport.get("401"):
         raport["punkty"].append({"punkt": "401", "ok": False, "blad": f"odpowiedzi 401: {raport['401'][:5]}"})
     if raport.get("bledy_js") or raport.get("bledy_konsoli"):
