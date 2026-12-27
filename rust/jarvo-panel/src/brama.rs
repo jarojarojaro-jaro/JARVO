@@ -129,7 +129,8 @@ enum CialoZadania<'a> {
     Bajty(&'a [u8]),
 }
 
-/// Ostatnia niepusta wartość `nazwa` z pliku `.env`.
+/// Ostatnia wartość `nazwa` z pliku `.env`. Pusta ostatnia linia znaczy brak, tak samo jak dla nadzorcy
+/// (`nadzorca::api_bramy`): wcześniejsza wartość wskazałaby klucz albo port, którego brama nie używa.
 fn wartosc_env(plik: &std::path::Path, nazwa: &str) -> Option<String> {
     std::fs::read_to_string(plik)
         .ok()?
@@ -1099,5 +1100,22 @@ mod testy {
         zapisz_env(dom.path(), "API_SERVER_KEY=czwarty\n");
         brama.zapomnij_klucze("");
         assert_eq!(klucz("default").as_deref(), Some("Bearer czwarty"));
+    }
+
+    /// Neon 322.10: pusta późniejsza linia kasuje wcześniejszą wartość, więc panel nie łączy się ze starym portem.
+    #[test]
+    fn w_env_liczy_sie_ostatnia_linia() {
+        let dom = tempfile::tempdir().unwrap();
+        let plik = dom.path().join(".env");
+        for (tresc, wartosc) in [
+            ("API_SERVER_PORT=9000\n", Some("9000")),
+            ("API_SERVER_PORT=1\nexport API_SERVER_PORT='9000'\n", Some("9000")),
+            ("API_SERVER_PORT=\nAPI_SERVER_PORT=9000\n", Some("9000")),
+            ("API_SERVER_PORT=9000\nAPI_SERVER_PORT=\n", None),
+            ("API_SERVER_PORT=9000\nAPI_SERVER_PORT=\"\"\n", None),
+        ] {
+            std::fs::write(&plik, tresc).unwrap();
+            assert_eq!(wartosc_env(&plik, "API_SERVER_PORT").as_deref(), wartosc, "{tresc}");
+        }
     }
 }
