@@ -1579,17 +1579,6 @@ pub(crate) fn safe_upload_name(raw: &str) -> String {
     if ext.is_empty() { stem } else { format!("{stem}.{ext}") }
 }
 
-/// `safe_upload_name(raw)` dla wartości Pythona jako JSON.
-#[cfg(test)]
-pub(crate) fn safe_upload_name_z(raw: &Value) -> String {
-    let s = if prawdziwa_hq(raw) {
-        str_python(raw)
-    } else {
-        String::new()
-    };
-    safe_upload_name(&s)
-}
-
 /// `upload_target(inbox, raw_name, dzien)`: wolna ścieżka w inbox/<dzień>/ (plik.png, plik-2.png…).
 pub fn upload_target(inbox: &Path, raw_name: &str, dzien: &str) -> PathBuf {
     let day = zlacz(&system::pathlib(inbox.as_os_str()), dzien);
@@ -2243,7 +2232,6 @@ mod testy {
         assert_eq!(safe_upload_name("Z\u{0307}o\u{0301}\u{0142}c\u{0301}.png"), "Żółć.png");
         assert_eq!(safe_upload_name("../../CON.json"), "_CON.json");
         assert_eq!(safe_upload_name(""), "plik");
-        assert_eq!(safe_upload_name_z(&Value::Null), "plik");
     }
 
     #[test]

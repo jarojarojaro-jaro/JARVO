@@ -359,11 +359,6 @@ impl Agenci {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn mtime(&self, p: &Path) -> i64 {
-        mtime_sciezki(p)
-    }
-
     pub fn lista(&mut self, tryb: bool) -> Wynik<Vec<Value>> {
         Ok(self.odswiez(tryb)?.as_ref().clone())
     }
@@ -449,17 +444,6 @@ impl Agenci {
         Ok(None)
     }
 
-    #[cfg(test)]
-    pub(crate) fn profil(&mut self, nazwa: &Value, tryb: bool) -> Wynik<Value> {
-        let ok = profil_wymaga_listy(nazwa);
-        let znaleziony = if ok { self.agent(nazwa, tryb)? } else { None };
-        if !ok || znaleziony.is_none() {
-            let tekst = format!("nieznany agent {}", json::repr_wartosci(nazwa));
-            return Err(Blad::komunikat(Rodzaj::ZlaWartosc, tekst));
-        }
-        Ok(nazwa.clone())
-    }
-
     pub fn recenzent(&self) -> String {
         let dane = czytaj_json(&self.fleet_json).unwrap_or(Value::Null);
         let obj = dane.as_object();
@@ -510,17 +494,6 @@ impl Agenci {
         wszyscy.sort_by(|a, b| klucz_sort(a).cmp(&klucz_sort(b)));
         Ok(wszyscy)
     }
-}
-
-/// Czy `profil(nazwa)` w ogóle sięga po listę agentów (a więc po `e2e()`), czy od razu odrzuca nazwę.
-#[cfg(test)]
-pub(crate) fn profil_wymaga_listy(nazwa: &Value) -> bool {
-    let tekst = if json::prawdziwa(nazwa) {
-        json::tekst_pythona(nazwa)
-    } else {
-        String::new()
-    };
-    profil_pasuje(&tekst)
 }
 
 /// Czy nazwa to koordynator `jarvo` (odpowiedź `moze_koordynowac` bez pytania `e2e()`).
@@ -666,13 +639,6 @@ mod testy {
         let mut a = Agenci::nowy(fleet.clone(), agenci.clone());
         assert_eq!(a.lista(false).unwrap().len(), 2);
         assert_eq!(a.lista(true).unwrap().len(), 3);
-        assert!(profil_wymaga_listy(&json!("test-e2e-a")));
-        assert!(!profil_wymaga_listy(&json!("../x")));
-        assert_eq!(a.profil(&json!("test-e2e-a"), true).unwrap(), json!("test-e2e-a"));
-        assert_eq!(
-            a.profil(&json!("../x"), true).unwrap_err().to_string(),
-            "nieznany agent '../x'"
-        );
         assert!(koordynator_po_nazwie(&json!("jarvo")) && !koordynator_po_nazwie(&json!("jarvo-hacker")));
         assert_eq!(a.moze_koordynowac_wstep(&json!("jarvo"), false).unwrap(), Some(true));
         assert_eq!(a.moze_koordynowac_wstep(&json!("test-e2e-a"), true).unwrap(), None);
@@ -700,7 +666,6 @@ mod testy {
         assert_eq!(a.recenzent(), "jarvo");
         fs::write(&fleet, json!({"reviewer": "", "orchestrator": "gpu"}).to_string()).unwrap();
         assert_eq!(a.recenzent(), "gpu");
-        assert_eq!(a.mtime(&t.sciezka().join("nie-ma.json")), -1);
         let mut puste = Agenci::nowy(t.sciezka().join("nie1.json"), t.sciezka().join("nie2.json"));
         assert_eq!(puste.lista(true).unwrap(), Vec::<Value>::new());
         assert_eq!(puste.rozmowcy(None, false).unwrap(), Vec::<Value>::new());
