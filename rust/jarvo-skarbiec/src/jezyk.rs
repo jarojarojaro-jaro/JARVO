@@ -32,7 +32,9 @@ mod testy {
 
     #[test]
     fn jezyk_ma_dokladna_etykiete_przed_dwukropkiem() {
-        assert!(po_angielsku(&format!("- Języki obce: angielski\n- Język roboczy: PL\n - JĘZYK : {ANGIELSKI}")));
+        assert!(po_angielsku(&format!(
+            "- Języki obce: angielski\n- Język roboczy: PL\n - JĘZYK : {ANGIELSKI}"
+        )));
         assert!(!po_angielsku(&format!("- Język {ANGIELSKI}")));
     }
 
