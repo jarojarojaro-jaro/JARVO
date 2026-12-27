@@ -76,18 +76,31 @@ fn jezyk_instalatora_tylko_przed_zapisaniem_profilu() {
     fs::write(&profil, "- Język: polski\n").unwrap();
     assert!(!angielski(t.sciezka(), &nowa).unwrap());
     fs::write(&profil, format!("- Język: {}\n", jarvo_skarbiec::jezyk::ANGIELSKI)).unwrap();
-    let (soul, koniec) = zloz(&flota(), "jarvo", angielski(t.sciezka(), &env).unwrap());
+    let f = flota();
+    let en = angielski(t.sciezka(), &env).unwrap();
+    let (soul, koniec) = zloz(&f, "jarvo", en);
     for fragment in ["I'm Jarvo", "## How I work\n", "### Where things are", "`/dane/jarvo`", "every 30m",
         "I delegate when:", "## Jarvo fleet assignment contract", "## How I work with this model"] {
         assert!(soul.contains(fragment), "brak {fragment}");
     }
     assert!(koniec.contains("Evidence or"));
     assert!(!soul.contains("@@") && !koniec.contains("@@"));
+    for a in f.aktywni().iter().filter(|a| a.kind == "specialist") {
+        let (soul, _) = zloz(&f, &a.name, en);
+        for fragment in ["## Voice", "## Working rules", "### Who I am", "## Jarvo fleet assignment contract",
+            "## How I work with this model", "## Output formats"] {
+            assert!(soul.contains(fragment), "{}: brak {fragment}", a.name);
+        }
+        assert!(!soul.contains("@@") && !soul.contains(fleet::MAPA_MARKER), "{}", a.name);
+    }
+    let uklad = UkladBudowy { en, ..Default::default() };
+    crate::build::build_host(&f.app, &f, t.sciezka(), &uklad).unwrap();
+    assert!(czytaj_tekst(&t.sciezka().join("SOUL.md")).unwrap().contains("Jarvo fleet host"));
 }
 
 static NAGLOWEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^#{1,6} .+$").unwrap());
 static ELEMENT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^ *(?:#{1,6}|[-*+]|\d+[.)]) |</?critical>|<!-- /?(?:Jarvo:[^>]+|jarvo |wykonawca )-->").unwrap()
+    Regex::new(r"(?m)^ *(?:#{1,6}|[-*+]|\d+[.)]|\|) |^\|---|</?critical>|<!-- /?(?:Jarvo:[^>]+|jarvo |wykonawca )-->").unwrap()
 });
 static LITERAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"`[^`]+`|@@[A-Z_]+@@|\b[\w.-]+\.(?:md|yaml|json|db|py|svg|css)\b").unwrap()
@@ -118,16 +131,24 @@ fn zgodnosc_tlumaczen() {
     for rodzina in ["claude", "deepseek", "generic", "gpt", "kimi"] {
         pliki.push(format!("shared/calibration/{rodzina}.md"));
     }
-    for nazwa in ["SOUL", "ZASADY", "MAPA"] {
-        pliki.push(format!("profiles/jarvo/{nazwa}.md"));
+    pliki.push("profiles/_host/SOUL.md".to_owned());
+    for agent in flota().agents {
+        for nazwa in ["SOUL", "ZASADY", "MAPA"] {
+            pliki.push(format!("profiles/{}/{nazwa}.md", agent.name));
+        }
     }
     let wpisy = fs::read_to_string(repo().join("rust/jarvo-build/src/prompty.sha256")).unwrap();
     let rejestr: BTreeMap<_, _> = wpisy.lines().map(|w| w.split_once(' ').unwrap()).collect();
     let mut bledy = Vec::new();
+    for plik in rejestr.keys() {
+        if !pliki.iter().any(|p| p == plik) {
+            bledy.push(format!("{plik}: plik z rejestru nie ma już odpowiednika"));
+        }
+    }
     for plik in pliki {
         let p = repo().join(&plik);
-        let polski = czytaj_tekst(&p).unwrap();
-        let angielski = czytaj_tekst(&fleet::wersja(p, true)).unwrap();
+        let polski = czytaj_tekst(&p).unwrap_or_else(|e| panic!("{plik}, początek: {e}"));
+        let angielski = czytaj_tekst(&fleet::wersja(p, true)).unwrap_or_else(|e| panic!("{plik}, początek EN: {e}"));
         let pl = sekcje(&polski);
         let en = sekcje(&angielski);
         let stare: Vec<_> = rejestr.get(plik.as_str()).copied().unwrap_or_default().split_whitespace().collect();
@@ -139,12 +160,14 @@ fn zgodnosc_tlumaczen() {
             if elementy(a) != elementy(b) {
                 bledy.push(format!("{gdzie}: nagłówki, punkty lub znaczniki"));
             }
-            let (x, y) = (literaly(a), literaly(b));
-            if x != y {
-                bledy.push(format!("{gdzie}: polecenia, pliki lub tokeny PL {x:?}, EN {y:?}"));
+            for (nr, (pl, en)) in ELEMENT.split(a).zip(ELEMENT.split(b)).enumerate() {
+                let (x, y) = (literaly(pl), literaly(en));
+                if x != y {
+                    bledy.push(format!("{gdzie}, punkt {nr}: polecenia, pliki lub tokeny PL {x:?}, EN {y:?}"));
+                }
             }
             let odcisk = sha256_hex(format!("{a}\0{b}").as_bytes());
-            if stare.get(i).copied() != Some(&odcisk) {
+            if !stare.is_empty() && stare.get(i).copied() != Some(&odcisk) {
                 bledy.push(format!("{gdzie}: zmieniono treść, sprawdź tłumaczenie i odcisk {odcisk}"));
             }
             nowe.push(odcisk);
@@ -152,7 +175,9 @@ fn zgodnosc_tlumaczen() {
         if en.len() != pl.len() || stare.len() != pl.len() {
             bledy.push(format!("{plik}, sekcja {}: różna liczba sekcji", en.len().min(pl.len())));
         }
-        println!("ODCISK {plik} {}", nowe.join(" "));
+        if stare.len() != nowe.len() || stare != nowe {
+            println!("ODCISK {plik} {}", nowe.join(" "));
+        }
     }
     assert!(bledy.is_empty(), "{}", bledy.join("\n"));
 }
