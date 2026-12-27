@@ -5983,7 +5983,7 @@ test("Rozmówca z zadaniem w tle: lista i nagłówek mówią to samo co blok zad
   const pokaz = rozmowcaNaEkranie();
   const r = { klucz: "f:jarvo", cel: "jarvo", nazwa: "Jarvo", zaplecze: "hermes", stan: "w_tle", inne: 0, powod: "[M-1] Odpowiedź na Reddicie", podglad: "Jarvo: gotowe" };
   try {
-    for (const [j, slowo, czeka] of [["pl", "pracuje w tle", "czeka w tle"], ["en", "working in background", "waiting in background"]]) {
+    for (const [j, slowo, czeka] of [["pl", "pracuje w tle", "czeka w tle"], ["en", "background task", "in background"]]) {
       T.wymus = j;
       eq(pokaz(r), { lista: ["j-st is-kolejka", slowo, "Odpowiedź na Reddicie"], naglowek: ["j-sygn is-kolejka", slowo, "Odpowiedź na Reddicie"] });
       // sesja omp z żywą pracą w tle mówi jak dotąd, że na nią czeka

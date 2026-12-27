@@ -442,7 +442,7 @@ const SLOWNIK = {
     "akt.wciaz_czeka": "The update is still waiting: the agents have been working for 2 hours.",
     "akt.nieudana": "The update failed. The previous version keeps running.",
     "rozm.sekcja": "Partners", "rozm.sekcja_t": "PARTNERS", "rozm.pracuje": "working", "rozm.czeka": "question",
-    "rozm.wolny": "idle", "rozm.w_tle": "waiting in background", "rozm.w_tle_zadanie": "working in background", "rozm.odpowiedz": "new reply", "rozm.terminal": "in the terminal", "rozm.offline": "unavailable",
+    "rozm.wolny": "idle", "rozm.w_tle": "in background", "rozm.w_tle_zadanie": "background task", "rozm.odpowiedz": "new reply", "rozm.terminal": "in the terminal", "rozm.offline": "unavailable",
     "rozm.limit": "limit until {godz}", "rozm.obok": { one: "in another chat", other: "in {n} other chats" },
     "rozm.kolejka": { one: "{n} queued", other: "{n} queued" },
     "rozm.czeka_n": { one: "{n} message waiting", other: "{n} messages waiting" },

@@ -2270,7 +2270,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-rozm { min-height: 56px; }
   .j-stopka { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
   .j-gora-t { flex: 1; font-size: 17px !important; }
-  .j-gora-rozm { flex: 1 1 auto; }
+  .j-gora-rozm { flex: 1 1 auto; min-width: 72px; }   /* długi stan nie ściska nazwy rozmówcy do jednej litery */
   .j-sygn { padding: 0 10px; }
   .j-os { padding: 8px 16px 20px; }
   .j-os::before, .j-msg::before, .j-msg-ts { display: none; }
