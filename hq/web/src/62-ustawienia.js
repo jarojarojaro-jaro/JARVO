@@ -210,16 +210,16 @@ function NowyAgent() {
 function KopiujKod({ kod }) {
   const [ok, setOk] = useState(false);
   const kopiuj = async () => {
-    try { await navigator.clipboard.writeText(kod); setOk(true); setTimeout(() => setOk(false), 1500); } catch (_) { /* bez schowka */ }
+    try { await copyText(kod); setOk(true); setTimeout(() => setOk(false), 1500); } catch (_) { /* bez schowka */ }
   };
   return html`<${Przycisk} maly rodzaj="cichy" onClick=${kopiuj}>${T(ok ? "md.skopiowano" : "md.kopiuj")}</${Przycisk}>`;
 }
 // polecenie do skopiowania (pomocnik aktualizacji): opis, kod, „Kopiuj”
 const Polecenie = ({ etykieta, kod }) => html`<div class="j-polecenie"><small>${etykieta}</small><code>${kod}</code>
   <${KopiujKod} kod=${kod}/></div>`;
-const POLECENIA_POMOCNIKA = (start) => html`<div class="j-polecenia">
-  <${Polecenie} etykieta=${T("akt.na_komputerze")} kod="jarvo updater"/>
-  <${Polecenie} etykieta=${T("akt.na_serwerze")} kod=${`sudo systemctl ${start ? "start" : "restart"} jarvo-updater`}/></div>`;
+// rada serwera, gdy pomocnik aktualizacji nie odpowiada: zdanie i polecenie do skopiowania
+const RadaPomocnika = ({ rada }) => rada && html`<div class="j-polecenia">
+  <${Polecenie} etykieta=${L(rada.komunikat, rada.komunikat_en)} kod=${rada.polecenie}/></div>`;
 
 // ---- System › Aktualizacja (spec §15.3). Przy pracy agentów (praca.json silnika) „Aktualizuj” pyta w oknie: „Zaktualizuj,
 // gdy skończą” (domyślny fokus; update-request dopiero po 30 s bez pracy), „Aktualizuj teraz” albo „Anuluj”. Okno stoi
@@ -271,9 +271,9 @@ function Aktualizacja() {
   else if (a.state === "stalled" || a.state === "failed") {
     stan = html`<p class="j-akt-stan is-zle" role="status"><${Ikona} n="alert" r=${16}/><span>${a.state === "stalled"
       ? T("akt.utknela", { min: Math.round((a.silent_for || 0) / 60) }) : T("akt.nieudana")}</span></p>
-      ${a.state === "stalled" && POLECENIA_POMOCNIKA(false)}`;
+      ${a.state === "stalled" && html`<${RadaPomocnika} rada=${a.rada}/>`}`;
     akcjeSekcji = html`<${Przycisk} rodzaj="mocny" data-akcja="aktualizuj" disabled=${trwa} onClick=${aktualizuj}>${T("ui.ponow")}</${Przycisk}>`;
-  } else if (!a.online) stan = html`<p class="j-akt-stan" role="status"><span>${T("akt.offline")}</span></p>${POLECENIA_POMOCNIKA(true)}`;
+  } else if (!a.online) stan = html`<p class="j-akt-stan" role="status"><span>${T("akt.offline")}</span></p><${RadaPomocnika} rada=${a.rada}/>`;
   else if ((a.behind || 0) > 0) {
     stan = html`<p class="j-akt-stan is-nowa" role="status"><${Ikona} n="up" r=${16}/><span>${T("akt.dostepna", { n: a.behind })}</span></p>
       ${a.branch && a.current && a.latest && a.current !== a.latest && html`<p class="j-sz-uwaga">${T("akt.galaz", { galaz: a.branch, z: a.current, na: a.latest })}</p>`}`;
