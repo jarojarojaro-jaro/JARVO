@@ -8,6 +8,8 @@ import pytest
 
 from conftest import REPO, uruchom_bash
 
+PS1 = REPO / "jarvo" / "bootstrap" / "install.ps1"
+
 
 @pytest.mark.wymaga_bash
 def test_bootstrap_sh_skladnia_bash():
