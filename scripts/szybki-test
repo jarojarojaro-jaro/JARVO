@@ -55,7 +55,9 @@ sprawdz() {
     "$@" > "$tmp/wynik" 2>&1 || kod=$?
     if (( kod )); then
         cat "$tmp/wynik" >&2
-        printf "%s: %s (%s)\n" "$etap" "$(tekst 'Błąd' 'Failed')" "$kod" >&2
+        local stan
+        stan=$(tekst 'Przerwano na etapie' 'Stopped at')
+        printf "%s: $stan $etap ($kod)\n" "${skrzynie[@]}"
         exit "$kod"
     fi
 }
@@ -65,13 +67,20 @@ kod=0
 cargo test --locked --no-fail-fast "${wybor[@]}" --message-format=json-render-diagnostics -- --format terse > "$tmp/wynik" 2>&1 || kod=$?
 # Pliki wykonywalne z Cargo wiążą również niestandardowe nazwy celów z ich skrzynią.
 jq -Rr 'fromjson? | select(.reason == "compiler-artifact" and .profile.test and .executable) |
-    [(.executable | split("/") | last), (.manifest_path | split("/") | .[-2])] | @tsv' "$tmp/wynik" > "$tmp/cele"
+    [(.executable | split("/") | last), (.manifest_path | split("/") | .[-2]), .target.name] | @tsv' "$tmp/wynik" > "$tmp/cele"
+# Testy sygnałów uruchamiają własną binarkę ponownie. Liczy się wyłącznie ostatnie
+# podsumowanie przed następnym celem, a nie dodatkowe wyniki procesów potomnych.
 awk -v blad="$(tekst 'Błąd' 'Failed')" -v brak="$(tekst 'Brak wyniku' 'No result')" '
     FILENAME == ARGV[1] { nazwy[++n]=$1; next }
-    FILENAME == ARGV[2] { cel[$1]=$2; next }
-    $1 == "Running" { sub(/\)$/, ""); sub(/^.*\//, ""); p=cel[$0] }
-    /^test result:/ && p { razem[p]+=$4; bledy[p]+=$6 }
-    END { for (i=1; i<=n; i++) {
+    FILENAME == ARGV[2] { cel[$1]=$2; biblioteka[$3]=$2; next }
+    function policz() {
+        if (p && wynik) { razem[p]+=ok; bledy[p]+=zle }
+        wynik=0
+    }
+    $1 == "Running" { policz(); sub(/\)$/, ""); sub(/^.*\//, ""); p=cel[$0] }
+    $1 == "Doc-tests" { policz(); p=biblioteka[$2] }
+    /^test result:/ { wynik=1; ok=$4; zle=$6 }
+    END { policz(); for (i=1; i<=n; i++) {
         p=nazwy[i]; print p ": " (p in razem ? (bledy[p] ? blad : "OK") " (" razem[p] ")" : brak)
     }}' "$tmp/skrzynie" "$tmp/cele" "$tmp/wynik"
 if (( kod )); then grep -v '^{"reason":' "$tmp/wynik" >&2 || :; fi

@@ -19,6 +19,19 @@ for p in a b c d; do
 done
 printf '[dependencies]\ninne = { package = "a", path = "../a" }\n' >> b/Cargo.toml
 printf '[dev-dependencies]\nb = { path = "../b" }\n' >> c/Cargo.toml
+# Wynik procesu potomnego nie może być policzony drugi raz.
+cat > b/src/lib.rs <<'RS'
+#[test]
+fn proces() {
+    if std::env::var_os("POTOMEK_TESTU").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .env("POTOMEK_TESTU", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+}
+RS
 cargo generate-lockfile --offline
 git ls-files --others -z | git update-index --add -z --stdin
 baza=$(git write-tree)
