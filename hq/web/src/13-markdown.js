@@ -612,6 +612,9 @@ function TrescMd({ tekst, zywy = false, pomin = null, klasa }) {
 }
 
 // Tekst w jednej linii (skrót wyniku, podgląd na liście, ostatni krok) bez składania Markdownu: zostaje sama treść, a znaki
-// znikają także wtedy, gdy ucięcie zostawiło je bez pary.
-const bezZnakowMd = (t) => String(t || "").replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1").replace(/!?\[([^\]]*)(\]\([^)]*)?$/, "$1").replace(/\*\*|__|~~|`+|(^|\s)#{1,6}(?=\s)/g, "$1")
-  .replace(/(^|[\s(„"])\*(?=\S)([^*]*\S)\*/g, "$1$2").replace(/(^|[^\d\s]\s+)\*(?=\s+\S)/g, "$1").replace(/\s+/g, " ").trim();
+// znikają także wtedy, gdy ucięcie zostawiło je bez pary. Gwiazdki i podkreślenia, które są treścią (`2**10`, `__main__.py`,
+// `src/**/*.js`, `*.ts`), zostają.
+const bezZnakowMd = (t) => String(t || "").replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1").replace(/!?\[([^\]]*)(\]\([^)]*)?$/, "$1")
+  .replace(/(^|[^\p{L}\p{N}*/`])\*\*(?=[^\s*/])((?:(?!\*\*).)*?[^\s*/])\*\*(?![\p{L}\p{N}*/])/gsu, "$1$2").replace(/(^|\s)\*\*(?=[^\s*/])([^*]*?)\*?(…?)$/, (c, przed, t, k) => (k ? przed + t + k : c))
+  .replace(/(^|[\s(„"])__([^_\s]+(?:\s+[^_\s]+)+)__(?![\p{L}\p{N}])/gu, "$1$2").replace(/~~|`+|(^|\s)#{1,6}(?=\s)/g, "$1")
+  .replace(/(^|[\s(„"])\*(?=[^\s*./])([^*]*[^\s*/])\*(?![\p{L}\p{N}*/]|\.\p{L})/gu, "$1$2").replace(/(^|[^\d\s]\s+)\*(?=\s+\S)/g, "$1").replace(/\s+/g, " ").trim();

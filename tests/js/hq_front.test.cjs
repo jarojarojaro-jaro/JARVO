@@ -2863,7 +2863,10 @@ test("Teraz we flocie: agent z modelem pracuje, choć nie zajmuje procesora, a r
   assert.strictEqual(ostWolneTekst([{ id: "colab", nazwa: "Colab" }, ...stoi]), "Bez pracy: Kernel, Colab");                        // Operator czeka, więc nie jest wolny
   assert.strictEqual(ostWolneTekst(stoi.slice(0, 1)), "Operator: czeka na swoje prace w tle");                                      // sam czekający nie znika z widoku
   eq([{ rodzaj: "usluga", nazwa: "run-p799604-i4998065" }, { rodzaj: "usluga", nazwa: "Navidrome" }].map(ostNazwa), ["Jednorazowe polecenie", "Navidrome"]);
-  assert.strictEqual(bezZnakowMd("**12/12 testów** przeszło, `x` __y__ ## Dalej"), "12/12 testów przeszło, x y Dalej");
+  assert.strictEqual(bezZnakowMd("**12/12 testów** przeszło, `x` __bardzo dobrze__ ## Dalej"), "12/12 testów przeszło, x bardzo dobrze Dalej");
+  for (const t of ["poprawiłem __main__.py i __init__, 2**10 i 3**4", "src/**/*.js, **/*.ts oraz *.js,*.ts", "f(*args, **kwargs) i **kwargs", "2 * 3 * 4"]) assert.strictEqual(bezZnakowMd(t), t);
+  assert.strictEqual(bezZnakowMd("`__main__.py`: `2**10` to nie **5** ani (**6**), *ważne*."), "__main__.py: 2**10 to nie 5 ani (6), ważne.");
+  assert.strictEqual(bezZnakowMd("**Zdanie z *akcentem* w środku.** Dalej **ucięte sło…"), "Zdanie z akcentem w środku. Dalej ucięte sło…");
   // podgląd ucięty w środku linku: zostaje jego tekst, bez nawiasów i adresu
   assert.strictEqual(bezZnakowMd("To [Google Nano Banana](https://github.com/x/par"), "To Google Nano Banana");
   assert.strictEqual(bezZnakowMd("Zobacz [raport z"), "Zobacz raport z");
