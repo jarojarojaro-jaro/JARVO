@@ -645,7 +645,7 @@ function useWLewo(onWLewo) {
 // Pierwsze zdanie wyniku; pomiary i ścieżki pozostają w pełnym tekście.
 function sednoAkt(tekst) {
   const t = tekst.trim();
-  for (const m of t.matchAll(/\n|(?<=[.!?])[^\S\n]+/gu)) {
+  for (const m of t.matchAll(/\n|(?<=[.!?…])[^\S\n]+/gu)) {
     const przed = t.slice(0, m.index).trimEnd();
     if (m[0] !== "\n" && przed.endsWith(".")) {
       if (/\b(?:nr|np|dr|prof|ul|vs|approx|e\.g|i\.e|mr|mrs|ms)\.$/iu.test(przed)) continue;
@@ -655,7 +655,7 @@ function sednoAkt(tekst) {
         if (!/^\p{Lu}/u.test(po) || (/\b(?:tys|mln|mld)\.$/iu.test(przed) && /^[A-Z]{3,4}\b/.test(po))) continue;
       }
     }
-    return `${przed.replace(/\.$/, "")}…`;
+    return `${przed.replace(/[.…]+$/, "")}…`;
   }
   return t;
 }
