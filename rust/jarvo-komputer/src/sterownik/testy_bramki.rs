@@ -322,6 +322,32 @@ fn karta_zadania(st: &Sterownik, nr: u64, wl: Option<&str>, byly: &str, zwolnion
     okno
 }
 
+#[test]
+fn czekanie_w_kroku_paczki_nie_czyta_karty_innego_zadania() {
+    let st = sterownik(bez_przegladarki(), &[], &[], &Okno::nowy(1, "t1", "s1"));
+    karta_zadania(&st, 1, Some("bank"), "bank", 0.0);
+    karta_zadania(&st, 2, Some("sklep"), "sklep", 0.0);
+    let paczka = |krok: Value| {
+        let mut wykonaj =
+            |_: &str, _: Value| json!({"content": [], "structuredContent": {"ok": true}, "isError": false});
+        let args = json!({"window_id": 2, "steps": [krok]});
+        st.wywolaj("run_steps", &args, &mut json!({}), Some(&mut wykonaj), Some("sklep"))
+    };
+    let w = paczka(
+        json!({"click": {"window_id": 1, "element_index": 1}, "wait_for": {"url": "__proba__", "timeout_ms": 0}}),
+    );
+    let r = &w["structuredContent"]["steps"][0];
+    assert_eq!(
+        (&r["code"], &r["next_step"]),
+        (&json!("cudze_okno"), &json!("fresh_state")),
+        "{w}"
+    );
+    assert!(!w.to_string().contains("saldo"), "adres cudzej karty: {w}");
+    let w = paczka(json!({"click": {"element_index": 1}, "wait_for": {"url": "sklep.jarvo.test", "timeout_ms": 0}}));
+    let r = &w["structuredContent"]["steps"][0];
+    assert_eq!((&r["ok"], &r["wait_for"]["met"]), (&json!(true), &json!(true)), "{w}");
+}
+
 /// Koniec trzeciego zadania zamyka najstarszą wolną kartę. Zadanie, które w tej chwili do niej wraca, nie dostaje karty,
 /// która zaraz zniknie, a swoją niezamykaną kartę bierze jak dotąd.
 #[test]
