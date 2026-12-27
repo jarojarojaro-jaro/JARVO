@@ -57,6 +57,9 @@ pub(crate) const OPCJE_BUILDU: [(&str, &str); 5] = [
     ("PY", "--py"),
 ];
 
+/// Mózg wybrany w panelu, w `<dane>/jarvo`; czyta go budowa (`--wybor-modelu`).
+const WYBOR_MOZGU: [&str; 2] = ["state", "dostawca-modeli.json"];
+
 /// Modele z obrazem dla dostawców floty (27.11): DeepSeek V4 Pro gubi obraz bez błędu.
 pub(crate) const MODELE_Z_OBRAZEM: [(&str, &[(&str, bool)]); 1] = [(
     "commandcode",
@@ -365,7 +368,7 @@ pub(crate) fn argv_buildu(u: &Uklad, app: &Path, checkout: &Path, py_floty: &Pat
         "--runtime-build-dir".to_owned(),
         as_posix(&u.build),
         "--wybor-modelu".to_owned(),
-        tekst(&zlacz_wiele(&jd, &["state", "dostawca-modeli.json"])),
+        tekst(&zlacz_wiele(&jd, &WYBOR_MOZGU)),
     ];
     let konfig = zlacz_wiele(&jd, &["konfig", "jarvo.env"]);
     if konfig.is_file() {
@@ -802,6 +805,8 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let en = pierwsza && crate::ekran::Jezyk::procesu() == crate::ekran::Jezyk::En;
     ustaw_env(&mut e, "JARVO_PIERWSZY_JEZYK", if en { "en" } else { "pl" });
     log(&format!("Build floty: {}", tekst(&u.build)))?;
+    let wybor_mozgu = || fs::read(zlacz_wiele(&jd, &WYBOR_MOZGU)).ok();
+    let mozg_budowy = wybor_mozgu();
     let mut argv = argv_buildu(u, &app, &checkout, &py_floty)?;
     for zrodlo in &opcje.bez_zrodel {
         argv.push(OPCJA_BEZ_ZRODLA.to_owned());
@@ -873,6 +878,11 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
         },
         _ => agenci.clone(),
     };
+    // Profile są z budowy sprzed zmiany mózgu: delegację, wiedzę i zapas z nowego wyboru zakłada dopiero następna.
+    if wybor_mozgu() != mozg_budowy {
+        crate::agenci::zlec_przebudowe(&jd).map_err(E::from)?;
+        log("  mózg zmienił się w trakcie wdrożenia: flota przebuduje się jeszcze raz")?;
+    }
     z.przygotuj_powloki(u, &agenci_wynik)?;
     let lekki = z.lekki_profil_zapewnij(u)?;
     let lekki_mapa = match &lekki {
