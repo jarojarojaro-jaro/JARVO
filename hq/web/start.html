@@ -57,6 +57,7 @@ window.__JARVO_PELNY__ = (function () {
 // bierze pierwsze takie samo zapytanie aplikacji (zadanie() w 10-api.js); czego nie weźmie przez 10 s, przepada.
 window.__JARVO_START__ = (function () {
   var w = window, d = document, zasoby = "@@ZASOBY@@", hq = "/api/plugins/jarvo-hq", zapytania = {};
+  if (w.top !== w.self) return null;
   var baza = (w.__HERMES_BASE_PATH__ || "").replace(/\/+$/, ""), pl = true, widok = (/^#\/([a-z]+)/.exec(location.hash) || [])[1] || "start";
   var PAKIETY = "@@START_PAKIETY@@";
   var DANE = {

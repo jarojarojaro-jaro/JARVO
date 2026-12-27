@@ -118,6 +118,48 @@ mod testy {
         }
     }
 
+    #[tokio::test]
+    async fn po_wgraniu_nowe_adresy_mimo_tego_samego_hermesa() {
+        use axum::body::{Body, to_bytes};
+        use axum::http::{HeaderMap, Request, StatusCode, header};
+        use axum::response::{Html, IntoResponse};
+        use axum::{Router, routing::get};
+        use tower::ServiceExt;
+
+        let gniazdo = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = gniazdo.local_addr().unwrap().port();
+        let hermes = Router::new().route(
+            "/jarvo",
+            get(|h: HeaderMap| async move {
+                if h.contains_key(header::IF_NONE_MATCH) || h.contains_key(header::IF_MODIFIED_SINCE) {
+                    return StatusCode::NOT_MODIFIED.into_response();
+                }
+                ([(header::ETAG, "\"hermes\"")], Html(HERMES)).into_response()
+            }),
+        );
+        let serwer = tokio::spawn(async move { axum::serve(gniazdo, hermes).await.unwrap() });
+        let kat = tempfile::tempdir().unwrap();
+        let panel = crate::wejscie::router(Router::new(), port, 9119, "test".to_owned().into(), kat.path().into());
+        for skrot in ["123456abcdef", "abcdef123456"] {
+            let plik = format!("app-rdzen-{skrot}.js");
+            std::fs::write(kat.path().join(WSTAWKA), format!("<!-- @@REACT@@ -->{plik}")).unwrap();
+            let req = Request::get("/jarvo")
+                .header(header::HOST, "127.0.0.1:9119")
+                .header(header::IF_NONE_MATCH, "\"hermes\"")
+                .header(header::ACCEPT_ENCODING, "gzip")
+                .body(Body::empty())
+                .unwrap();
+            let odp = panel.clone().oneshot(req).await.unwrap();
+            assert_eq!(odp.status(), StatusCode::OK);
+            assert_eq!(odp.headers()[header::CACHE_CONTROL], "no-store");
+            assert!(!odp.headers().contains_key(header::ETAG));
+            let dane = to_bytes(odp.into_body(), 8192).await.unwrap();
+            let html = std::str::from_utf8(&dane).unwrap();
+            assert!(html.contains(&plik) && html.matches("app-rdzen-").count() == 1);
+        }
+        serwer.abort();
+    }
+
     #[test]
     fn pelny_dashboard_i_ramka_dostaja_strone_hermesa() {
         let d = |m: Method, u: &str| dotyczy(&m, &u.parse().unwrap());

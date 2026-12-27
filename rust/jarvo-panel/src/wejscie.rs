@@ -481,7 +481,14 @@ async fn przelot_http(stan: Arc<Stan>, req: Request) -> Response {
     } else {
         None
     };
-    let naglowki = naglowki_do_hermesa(&czesci.headers, stan.hermes_port, false);
+    let mut naglowki = naglowki_do_hermesa(&czesci.headers, stan.hermes_port, false);
+    if wstawka.is_some() {
+        // Wersja strony zawiera też wersję wtyczki. Nawet przy niezmienionym Hermesie potrzebujemy
+        // całego HTML do wstawienia nowych adresów, a nie 304 ani skompresowanego dokumentu.
+        naglowki.remove(header::IF_NONE_MATCH);
+        naglowki.remove(header::IF_MODIFIED_SINCE);
+        naglowki.remove(header::ACCEPT_ENCODING);
+    }
     let (res, _sender) = match wyslij_do_hermesa(&stan, metoda.clone(), uri, naglowki, cialo).await {
         Ok(pary) => pary,
         Err(odp) => return odp,
