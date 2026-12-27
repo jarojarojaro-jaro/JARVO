@@ -104,29 +104,28 @@ impl Rejestr {
     async fn potwierdz_przerwana(&self, p: &Map<String, Value>, status_map: &Value) -> bool {
         let pid = jako_tekst(p.get("id"));
         let run_id = jako_tekst(p.get("run_id"));
-        {
+        let zamek = {
             let mut st = self.stan_lock();
             if st.odblokowywane.get(&pid) == Some(&true) {
                 return false;
             }
-            if let Some(od) = st.potwierdzane.get(&run_id)
-                && zegar() < *od
-            {
-                return od.is_infinite();
-            }
-            st.potwierdzane.insert(run_id.clone(), f64::INFINITY);
+            Arc::clone(st.potwierdzane.entry(run_id.clone()).or_default())
+        };
+        let mut od = zamek.lock().await;
+        if zegar() < *od {
+            return od.is_infinite();
         }
         let profil = self.profil_bramy(p);
         if let Err(e) = self.wewn.brama.potwierdz_przerwana(&profil, &run_id, status_map).await {
-            self.stan_lock()
-                .potwierdzane
-                .insert(run_id, zegar() + POTWIERDZ_PONOW_S);
+            *od = zegar() + POTWIERDZ_PONOW_S;
             self.loguj(&format!(
                 "jarvo-hq: przebieg {pid}: brama nie przyjęła potwierdzenia przerwanej tury ({})",
                 e.kod
             ));
             return false;
         }
+        *od = f64::INFINITY;
+        drop(od);
         self.loguj(&format!(
             "jarvo-hq: przebieg {pid}: tura przerwana restartem bramy potwierdzona, bez powtarzania"
         ));
