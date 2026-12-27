@@ -46,11 +46,11 @@ pub const INDEKS_SWIEZY_S: f64 = 20.0;
 /// Plik kluczy notatek w korzeniu skarbca.
 pub const PLIK_KLUCZY: &str = ".klucze.json";
 /// Znacznik jednego piszącego skarbca.
-pub const ZNACZNIK_BLOKADY: &str = "wiedza.lock";
+pub(crate) const ZNACZNIK_BLOKADY: &str = "wiedza.lock";
 /// Plik blokady systemowej skarbca.
 pub const PLIK_ZAMKA: &str = "wiedza.zamek";
 /// Starszy znacznik blokady to resztka po awarii.
-pub const BLOKADA_STARA_S: f64 = 2.0 * 3600.0;
+pub(crate) const BLOKADA_STARA_S: f64 = 2.0 * 3600.0;
 /// WinError, przy których `os.replace` na Windows bywa chwilowo zablokowany (5, 32, 33).
 const ZAJETY_PLIK: [i32; 3] = [5, 32, 33];
 /// Liczba prób zamiany pliku (Python `PROBY_ZAMIANY`).
@@ -224,7 +224,7 @@ pub const LUSTRO_REPO: &str = "zrodla/jarvo-repo";
 pub const KSIEGA: &str = "bledy";
 pub const SKILLE: &str = "fleet/skille";
 pub const SUROWE: [&str; 2] = ["zrodla/", "skrzynka/"];
-pub const BEZ_FRONTMATTERU: [&str; 6] = ["brands/", "inspiracje/", "user/", "zrodla/", "skrzynka/", "briefy/"];
+pub(crate) const BEZ_FRONTMATTERU: [&str; 6] = ["brands/", "inspiracje/", "user/", "zrodla/", "skrzynka/", "briefy/"];
 pub const TYPY: [&str; 15] = [
     "hub",
     "temat",
@@ -251,8 +251,8 @@ pub const STATUSY: [&str; 6] = [
     "wycofana",
 ];
 pub const WYMAGANE: [&str; 4] = ["typ", "utworzono", "zmieniono", "status"];
-pub const BEZ_ZRODLA: [&str; 4] = ["hub", "agent", "orzeczenia", "skill"];
-pub const O_FLOCIE: [&str; 4] = ["agenci/", "pojecia/", "fleet/", "orzeczenia/"];
+pub(crate) const BEZ_ZRODLA: [&str; 4] = ["hub", "agent", "orzeczenia", "skill"];
+pub(crate) const O_FLOCIE: [&str; 4] = ["agenci/", "pojecia/", "fleet/", "orzeczenia/"];
 pub static KOLEJNOSC_TOZSAMOSCI: [&str; 6] = [
     "jarvo/jak działa jarvo",
     "jarvo/kim jest jarvo",
@@ -295,13 +295,13 @@ pub const LIMITY_PAMIECI: (i64, i64) = (2200, 1375);
 pub const STAN_PAMIECI: &str = "wiedza-pamiec.json";
 pub const ARCHIWUM_PAMIECI: &str = "archiwum-pamieci.md";
 pub const ZAMEK_PAMIECI: &str = "wiedza-pamiec.zamek";
-pub const PAMIEC_WOLNE_MIN: i64 = 400;
-pub const PAMIEC_WOLNE_PO: i64 = 1200;
+pub(crate) const PAMIEC_WOLNE_MIN: i64 = 400;
+pub(crate) const PAMIEC_WOLNE_PO: i64 = 1200;
 pub const MAX_STRESZCZENIA_HUBA: usize = 1500;
 pub const WEKTORY_CZAS_ZAPISU_S: f64 = 120.0;
 pub const WEKTORY_PACZKA: usize = 8;
 pub const MAX_ZNAKOW_WEKTORA: usize = 1200;
-pub const ZAKAZANE_W_NAZWIE: &str = "*\"\\/<>:|?#^[]";
+pub(crate) const ZAKAZANE_W_NAZWIE: &str = "*\"\\/<>:|?#^[]";
 pub use crate::jezyki::STOPSLOWA;
 
 pub static DATA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").expect("DATA_RE"));
@@ -349,11 +349,11 @@ pub const POZA_WYSZUKIWANIEM: [&str; 3] = ["zrodla/", "skrzynka/", "archiwum/"];
 /// Notatki bez nadrabianych kluczy (`BEZ_KLUCZY`).
 pub const BEZ_KLUCZY: [&str; 4] = ["zrodla/", "skrzynka/", "archiwum/", "briefy/"];
 /// Pliki specjalne w korzeniu skarbca (nie są notatkami).
-pub const PLIKI_SPECJALNE: [&str; 4] = ["INDEX.md", "LOG.md", "LINT.md", "SCHEMA.md"];
+pub(crate) const PLIKI_SPECJALNE: [&str; 4] = ["INDEX.md", "LOG.md", "LINT.md", "SCHEMA.md"];
 /// Minimalna liczba słów notatki dzielonej na sekcje.
-pub const MIN_SLOW_SEKCJI_NOTATKI: i64 = 300;
+pub(crate) const MIN_SLOW_SEKCJI_NOTATKI: i64 = 300;
 /// Minimalna liczba sekcji notatki dzielonej na sekcje.
-pub const MIN_SEKCJI: usize = 3;
+pub(crate) const MIN_SEKCJI: usize = 3;
 /// Sekcje pomijane przy dzieleniu notatki.
 pub const BEZ_SEKCJI: [&str; 2] = ["Powiązane", "Notatki (lista automatyczna)"];
 /// Limity kluczy notatki.
@@ -454,7 +454,7 @@ pub fn czytaj_tekst_zastepczo(p: &Path) -> Result<String, Blad> {
 }
 
 /// `goly_yaml(s, w_liscie)` z `wiedza.py`.
-pub fn goly_yaml(s: &str, w_liscie: bool) -> bool {
+pub(crate) fn goly_yaml(s: &str, w_liscie: bool) -> bool {
     if s.is_empty() || s != s.trim() {
         return false;
     }
@@ -1326,7 +1326,7 @@ impl Skarbiec {
     }
 
     /// `Skarbiec.pliki_ze_stanem()`: notatki (ścieżka bez `.md`) → (mtime, rozmiar), posortowane.
-    pub fn pliki_ze_stanem(&self) -> BTreeMap<String, (f64, i64)> {
+    pub(crate) fn pliki_ze_stanem(&self) -> BTreeMap<String, (f64, i64)> {
         let mut out = BTreeMap::new();
         let mut wzgledne = Vec::new();
         self.zbierz_pliki(&self.root, &mut wzgledne, &mut out);

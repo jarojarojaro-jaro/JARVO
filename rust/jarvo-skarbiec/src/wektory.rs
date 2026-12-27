@@ -19,7 +19,7 @@ use crate::skarbiec::{MAX_ZNAKOW_WEKTORA, pid_zyje};
 
 const WEKTORY_STAN: &str = "wektory.json";
 /// Tyle przypomnienie czeka na usługę wektorów, zanim poszuka samymi słowami.
-pub const WEKTORY_CZAS_S: f64 = 0.7;
+pub(crate) const WEKTORY_CZAS_S: f64 = 0.7;
 const MAX_ODPOWIEDZI: usize = 32 << 20;
 
 /// Wspólny styk osadzacza wektorów: `KlientWektorow` i klient z `hermes` w `jarvo-wiedza`.
@@ -220,11 +220,6 @@ impl KlientWektorow {
         self.model = model;
     }
 
-    /// Ustawienie tokenu w testach (`k.token = ...` w Pythonie).
-    pub fn ustaw_token(&mut self, token: String) {
-        self.token = token;
-    }
-
     fn zapisz_blad_io(&self, e: &io::Error) {
         let nazwa = match e.kind() {
             io::ErrorKind::ConnectionRefused => "ConnectionRefusedError",
@@ -415,7 +410,7 @@ impl Osadzacz for KlientWektorow {
 }
 
 /// `tekst_wektora(tytul, streszczenie, tresc)`: tekst notatki dla modelu e5.
-pub fn tekst_wektora(tytul: &str, streszczenie: &str, tresc: &str) -> String {
+pub(crate) fn tekst_wektora(tytul: &str, streszczenie: &str, tresc: &str) -> String {
     let poczatek: String = tresc.chars().take(MAX_ZNAKOW_WEKTORA).collect();
     format!("passage: {tytul}. {streszczenie} {poczatek}")
 }

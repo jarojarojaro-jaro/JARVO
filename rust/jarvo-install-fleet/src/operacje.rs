@@ -733,7 +733,7 @@ fn set_default_theme(config: &Path, name: &str) -> Result<bool, Blad> {
 }
 
 /// `jarvo skrypt install_themes`: zapisuje motywy Fosfor w `<home>/dashboard-themes` i ustawia domyślny.
-pub fn install_themes(repo: &Path, home: &Path) -> Result<Vec<String>, Blad> {
+pub(crate) fn install_themes(repo: &Path, home: &Path) -> Result<Vec<String>, Blad> {
     let src = repo.join("branding").join("fosfor");
     let palety_path = src.join("palettes.yaml");
     let palety_tekst = przenosne::czytaj_tekst(&palety_path, Kodowanie::Utf8, 10)?;

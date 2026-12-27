@@ -1106,7 +1106,7 @@ fn notatka_do_kluczy(rel: &str) -> bool {
     !rel.rsplit('/').next().unwrap_or(rel).starts_with("_hub-")
 }
 
-pub fn stan_kluczy(db: &Connection) -> Result<Value, Blad> {
+pub(crate) fn stan_kluczy(db: &Connection) -> Result<Value, Blad> {
     let z_kluczami: HashSet<String> = {
         let mut stmt = db.prepare("SELECT sciezka FROM klucze").map_err(blad_sqlite)?;
         let wiersze = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(blad_sqlite)?;
