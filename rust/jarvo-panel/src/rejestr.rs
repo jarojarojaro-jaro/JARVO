@@ -4974,10 +4974,19 @@ impl Rejestr {
             ));
         }
         self.wstrzymaj_kolejke(&p);
-        if stan == "wysylanie" {
+        let p = if stan == "wysylanie" {
             let p = self.zmien(&p, mapa_z_pol(vec![("stop_lokalny", Value::Bool(true))]));
-            return Ok(p);
-        }
+            // Brama mogła w tej chwili przyjąć turę. Wysyłka nie zobaczyła już znacznika, więc zatrzymujemy ją stąd.
+            if !matches!(
+                jako_tekst(p.get("stan")).as_str(),
+                "przyjety" | "pracuje" | "czeka_na_ture" | "czeka_na_zgode"
+            ) {
+                return Ok(p);
+            }
+            p
+        } else {
+            p
+        };
         let p = self.przejdz(
             &p,
             "zatrzymywanie",

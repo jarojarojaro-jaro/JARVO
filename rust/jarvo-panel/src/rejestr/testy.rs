@@ -1182,3 +1182,30 @@ async fn przyjeta_zgoda_nie_wygasa_zanim_zmieni_sie_stan() {
         "przyjęta zgoda pokazana jako wygasła"
     );
 }
+
+/// Neon, cały kod 3: Stop w chwili, gdy brama przyjmuje turę, zostawiał ją w pracy i odrzucał jej prośby o zgodę.
+#[tokio::test]
+async fn stop_w_chwili_przyjecia_zatrzymuje_ture_w_bramie() {
+    let mut panel = PanelPrzyBramie::nowy().await;
+    let wid = panel.rozmowa();
+    let pid = panel.przebieg(&wid, "kup bilet");
+    let p = panel.rej.przebieg(&pid).unwrap();
+    let p = panel.rej.przejdz(&p, "wysylanie", None, false, Map::new());
+    panel.wpusc.add_permits(5);
+    let watek = {
+        // Stop przeczytał już stan `wysylanie` i stoi na zamku, a brama właśnie przyjęła turę
+        let mut st = panel.rej.stan_lock();
+        let (rej, pid) = (panel.rej.clone(), pid.clone());
+        let tokio = Handle::current();
+        let watek = std::thread::spawn(move || tokio.block_on(rej.stop(&pid)).unwrap());
+        std::thread::sleep(Duration::from_millis(300));
+        let pola = mapa_z_pol(vec![("run_id", Value::String("run_2".to_owned()))]);
+        panel.rej.przejdz_wew(&mut st, &p, "przyjety", None, false, pola);
+        watek
+    };
+    assert!(panel.zadanie().await.0.ends_with("/run_2/stop"));
+    let p = tokio::task::spawn_blocking(move || watek.join().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(p["stan"], "zatrzymywanie");
+}
