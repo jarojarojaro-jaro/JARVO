@@ -85,9 +85,14 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // jedną klatkę od góry osi i dopiero potem skakał na dół (28.11: przeskok przy każdym przełączeniu rozmowy)
   const nieprzeczytane0 = useRef(null);
   if (nieprzeczytane0.current === null && watek) nieprzeczytane0.current = watek.nieprzeczytane || 0;
-  const nowe = useRef(undefined);
-  if (nowe.current === undefined && os && !os.laduje) nowe.current = Os.noweOdTad(os.pozycje, nieprzeczytane0.current || 0);
-  const granica = nowe.current;
+  const nowe = useRef(undefined), kotwica = useRef(null), ustawiona = useRef(false), schowana = useRef(false);
+  // Powrót do rozmowy z pamięci: lista zna już nową wiadomość, a oś jeszcze nie (`os.akt`: aktywność wątku z jej
+  // ostatniego odczytu). Do końca odczytu rozmowa stoi na dole bez granicy, żeby nie stanęła nad starą wiadomością.
+  if (nowe.current === undefined && os && !os.laduje && (!nieprzeczytane0.current || os.akt >= (watek?.aktywnosc_at || 0))) {
+    nowe.current = Os.noweOdTad(os.pozycje, nieprzeczytane0.current || 0);
+    if (nowe.current && ustawiona.current && naDole.current) { ustawiona.current = false; kotwica.current = null; }
+  }
+  const granica = nowe.current === undefined && os && !os.laduje ? null : nowe.current;
 
   // ten sam obiekt dla niezmienionej pozycji (Os.stabilny): ElementOsi (memo) rysuje tylko to, co się zmieniło
   const poprzednie = useRef(null);
@@ -200,7 +205,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // Strona z serwera ma do 80 wpisów. Montujemy od końca, a przewinięcie do jej początku
   // dobiera kolejne okno z pamięci. Kotwica to id, nie liczba: nowa odpowiedź nie usuwa
   // dymków czytanych wyżej. W aplikacji z panelem nad rozmową początek musi być od razu.
-  const kotwica = useRef(null), skok = useRef(null);
+  const skok = useRef(null);
   const [, odswiezOkno] = useState(0);
   const okna = !przed && window.IntersectionObserver;
   let od = 0;
@@ -216,14 +221,23 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   const pierwsza = pozycje.length ? pozycje[od].id : null;
   // Na dużym ekranie kilka krótkich wpisów może nie wystarczyć. Dobierz z pamięci przed
   // malowaniem, także gdy brakuje miejsca nad granicą nieprzeczytanych.
-  const ustawiona = useRef(false);
   // Przy powrocie zachowujemy dymki, nie starą granicę przeczytania ani pozycję przewijania.
-  React.useLayoutEffect(() => () => {
-    ustawiona.current = false;
-    naDole.current = true;
-    pam.current.t = 0;
-    nieprzeczytane0.current = kotwica.current = doczytuje.current = skok.current = widoczne.current = null;
-    nowe.current = undefined;
+  React.useLayoutEffect(() => {
+    // Activity rysuje też schowaną rozmowę: licznik i granica z tamtego czasu są nieaktualne
+    if (schowana.current) {
+      schowana.current = false;
+      nieprzeczytane0.current = null;
+      nowe.current = undefined;
+      odswiezOkno((n) => n + 1);
+    }
+    return () => {
+      schowana.current = true;
+      ustawiona.current = false;
+      naDole.current = true;
+      pam.current.t = 0;
+      nieprzeczytane0.current = kotwica.current = doczytuje.current = skok.current = widoczne.current = null;
+      nowe.current = undefined;
+    };
   }, []);
   React.useLayoutEffect(() => {
     if (granica === undefined || ustawiona.current) return;
