@@ -6,7 +6,6 @@ use serde_json::{Map, Number, Value};
 use crate::blad::{Blad, Rodzaj};
 use crate::przenosne::{self, Kodowanie};
 use crate::system;
-use crate::wspolne::poczatek_niedomknietego_napisu;
 
 mod unicode;
 pub use unicode::{dodaj_utf8, kody_z_napisu, napis_z_kodow, napis_z_wtf8, wtf8_z_napisu};
@@ -36,20 +35,6 @@ fn jednostka(b: &[u8]) -> Option<u16> {
         .try_fold(0, |n, &c| Some(n * 16 + (c as char).to_digit(16)? as u16))
 }
 
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
-}
-
 /// Błąd serde w brzmieniu `JSONDecodeError`.
 pub fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
     if tekst.starts_with('\u{feff}') {
@@ -62,58 +47,435 @@ pub fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
     let pelny = e.to_string();
     let ogon = format!(" at line {} column {}", e.line(), e.column());
     let kod = pelny.strip_suffix(&ogon).unwrap_or(&pelny);
-    let koniec = tekst.chars().count();
-    let pozycja = pozycja_bledu(tekst, e.line(), e.column());
-    let ostatni = tekst.trim_end().chars().last();
-    let (komunikat, pozycja): (String, usize) = match kod {
-        "expected value" | "expected ident" | "invalid number" | "number out of range" => {
-            ("Expecting value".to_owned(), pozycja)
-        }
-        "key must be a string" | "expected `\"`" => {
-            ("Expecting property name enclosed in double quotes".to_owned(), pozycja)
-        }
-        "expected `:`" => ("Expecting ':' delimiter".to_owned(), pozycja),
-        "expected `,` or `}`" | "expected `,` or `]`" => ("Expecting ',' delimiter".to_owned(), pozycja),
-        "trailing characters" => ("Extra data".to_owned(), pozycja),
-        "trailing comma" => {
-            let znak = tekst.chars().nth(pozycja);
-            let komunikat = match znak {
-                Some(']') => "Illegal trailing comma before end of array",
-                _ => "Illegal trailing comma before end of object",
-            };
-            (komunikat.to_owned(), pozycja)
-        }
-        "invalid escape" => ("Invalid \\escape".to_owned(), pozycja),
-        "control character (\\u0000-\\u001F) found while parsing a string" => {
-            ("Invalid control character at".to_owned(), pozycja)
-        }
-        "EOF while parsing a string" => (
-            "Unterminated string starting at".to_owned(),
-            poczatek_niedomknietego_napisu(tekst),
-        ),
-        "EOF while parsing a value" => ("Expecting value".to_owned(), koniec),
-        "EOF while parsing a list" => {
-            let komunikat = match ostatni {
-                Some('[' | ',') => "Expecting value",
-                _ => "Expecting ',' delimiter",
-            };
-            (komunikat.to_owned(), koniec)
-        }
-        "EOF while parsing an object" => {
-            let komunikat = match ostatni {
-                Some('{') | Some(',') => "Expecting property name enclosed in double quotes",
-                Some(':') => "Expecting value",
-                Some('"') => "Expecting ':' delimiter",
-                _ => "Expecting ',' delimiter",
-            };
-            (komunikat.to_owned(), koniec)
-        }
-        _ => (kod.to_owned(), pozycja),
-    };
+    let (komunikat, pozycja) = przetlumacz_bled_json(tekst, kod, e.line(), e.column());
     Blad::Json {
         komunikat,
         dokument: tekst.to_owned(),
         pozycja,
+    }
+}
+
+fn poczatek_wiersza(tekst: &str, linia: usize) -> usize {
+    if linia <= 1 {
+        return 0;
+    }
+    let mut numer = 1;
+    for (i, b) in tekst.bytes().enumerate() {
+        if b == b'\n' {
+            numer += 1;
+            if numer == linia {
+                return i + 1;
+            }
+        }
+    }
+    tekst.len()
+}
+
+fn granica_znaku(tekst: &str, mut bajt: usize) -> usize {
+    bajt = bajt.min(tekst.len());
+    while bajt > 0 && !tekst.is_char_boundary(bajt) {
+        bajt -= 1;
+    }
+    bajt
+}
+
+fn znak_na_bajcie(tekst: &str, bajt: usize) -> usize {
+    tekst[..granica_znaku(tekst, bajt)].chars().count()
+}
+
+fn poprzedni_znak(tekst: &str, bajt: usize) -> Option<(usize, char)> {
+    let b = granica_znaku(tekst, bajt);
+    tekst[..b].char_indices().next_back()
+}
+
+fn ostatni_znaczacy(tekst: &str, do_bajtu: usize) -> Option<(usize, char)> {
+    let b = granica_znaku(tekst, do_bajtu);
+    for (i, c) in tekst[..b].char_indices().rev() {
+        if !matches!(c, ' ' | '\t' | '\n' | '\r') {
+            return Some((i, c));
+        }
+    }
+    None
+}
+
+fn czy_znak_liczby(c: char) -> bool {
+    c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | 'e' | 'E')
+}
+
+fn prefiks_liczby_pythona(s: &str) -> usize {
+    let b = s.as_bytes();
+    let mut i = 0;
+    if b.get(i) == Some(&b'-') {
+        i += 1;
+    }
+    match b.get(i) {
+        Some(b'0') => i += 1,
+        Some(b'1'..=b'9') => {
+            i += 1;
+            while matches!(b.get(i), Some(b'0'..=b'9')) {
+                i += 1;
+            }
+        }
+        _ => return 0,
+    }
+    if b.get(i) == Some(&b'.') && matches!(b.get(i + 1), Some(b'0'..=b'9')) {
+        i += 1;
+        while matches!(b.get(i), Some(b'0'..=b'9')) {
+            i += 1;
+        }
+    }
+    if matches!(b.get(i), Some(b'e' | b'E')) {
+        let mut j = i + 1;
+        if matches!(b.get(j), Some(b'+' | b'-')) {
+            j += 1;
+        }
+        if matches!(b.get(j), Some(b'0'..=b'9')) {
+            while matches!(b.get(j), Some(b'0'..=b'9')) {
+                j += 1;
+            }
+            i = j;
+        }
+    }
+    i
+}
+
+fn blad_liczby(tekst: &str, start: usize, token: &str) -> (String, usize) {
+    let prefiks = prefiks_liczby_pythona(token);
+    let start_znak = znak_na_bajcie(tekst, start);
+    if prefiks == 0 {
+        return ("Expecting value".to_owned(), start_znak);
+    }
+    let pozycja = start_znak + token[..prefiks].chars().count();
+    let w_kontenerze = matches!(ostatni_znaczacy(tekst, start).map(|(_, c)| c), Some('[' | ',' | ':'));
+    let komunikat = if w_kontenerze {
+        "Expecting ',' delimiter"
+    } else {
+        "Extra data"
+    };
+    (komunikat.to_owned(), pozycja)
+}
+
+fn blad_eof_wartosci(tekst: &str, bajt: usize) -> (String, usize) {
+    let koniec = koniec_bez_bialych(tekst, bajt);
+    let mut start_liczby = koniec;
+    while start_liczby > 0 {
+        let Some((i, c)) = poprzedni_znak(tekst, start_liczby) else {
+            break;
+        };
+        if czy_znak_liczby(c) {
+            start_liczby = i;
+        } else {
+            break;
+        }
+    }
+    if start_liczby < koniec {
+        return blad_liczby(tekst, start_liczby, &tekst[start_liczby..koniec]);
+    }
+    let mut start_liter = koniec;
+    while start_liter > 0 {
+        let Some((i, c)) = poprzedni_znak(tekst, start_liter) else {
+            break;
+        };
+        if c.is_ascii_alphabetic() {
+            start_liter = i;
+        } else {
+            break;
+        }
+    }
+    if start_liter < koniec {
+        return ("Expecting value".to_owned(), znak_na_bajcie(tekst, start_liter));
+    }
+    ("Expecting value".to_owned(), znak_na_bajcie(tekst, bajt))
+}
+
+fn koniec_bez_bialych(tekst: &str, bajt: usize) -> usize {
+    let mut b = granica_znaku(tekst, bajt);
+    while b > 0 {
+        let Some((i, c)) = poprzedni_znak(tekst, b) else {
+            break;
+        };
+        if matches!(c, ' ' | '\t' | '\n' | '\r') {
+            b = i;
+        } else {
+            break;
+        }
+    }
+    b
+}
+
+fn token_liczbowy_wokol(tekst: &str, bajt: usize) -> (usize, usize) {
+    let b = granica_znaku(tekst, bajt);
+    let mut start = b;
+    let mut end = b;
+    if let Some(c) = tekst[b..].chars().next()
+        && czy_znak_liczby(c)
+    {
+        end = b + c.len_utf8();
+    }
+    while start > 0 {
+        let Some((i, c)) = poprzedni_znak(tekst, start) else {
+            break;
+        };
+        if czy_znak_liczby(c) {
+            start = i;
+        } else {
+            break;
+        }
+    }
+    while end < tekst.len() {
+        let Some(c) = tekst[end..].chars().next() else {
+            break;
+        };
+        if czy_znak_liczby(c) {
+            end += c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    (start, end)
+}
+
+fn poczatek_tokenu_liter(tekst: &str, bajt: usize) -> usize {
+    let mut b = granica_znaku(tekst, bajt);
+    if let Some(c) = tekst[b..].chars().next()
+        && !c.is_ascii_alphabetic()
+        && b > 0
+    {
+        b = poprzedni_znak(tekst, b).map_or(0, |(i, _)| i);
+    }
+    let mut start = b;
+    while start > 0 {
+        let Some((i, c)) = poprzedni_znak(tekst, start) else {
+            break;
+        };
+        if c.is_ascii_alphabetic() {
+            start = i;
+        } else {
+            break;
+        }
+    }
+    start
+}
+
+fn parzyste_backslashe(tekst: &str, bajt: usize) -> bool {
+    let mut i = bajt;
+    let mut ile = 0usize;
+    while i > 0 {
+        let Some((p, c)) = poprzedni_znak(tekst, i) else {
+            break;
+        };
+        if c == '\\' {
+            ile += 1;
+            i = p;
+        } else {
+            break;
+        }
+    }
+    ile.is_multiple_of(2)
+}
+
+fn otwarcie_stringa(tekst: &str, koniec: usize) -> usize {
+    let mut i = granica_znaku(tekst, koniec);
+    while i > 0 {
+        let Some((j, c)) = poprzedni_znak(tekst, i) else {
+            break;
+        };
+        if c == '"' && parzyste_backslashe(tekst, j) {
+            return j;
+        }
+        i = j;
+    }
+    0
+}
+
+fn blad_eof_stringa(tekst: &str, bajt: usize) -> (String, usize) {
+    let koniec = granica_znaku(tekst, bajt);
+    // `\u` z mniej niż czterema znakami do końca tekstu: serde zgłasza koniec napisu, a `json.loads` złą ucieczkę
+    if let Some(b) = tekst[..koniec].rfind("\\u")
+        && parzyste_backslashe(tekst, b)
+        && tekst[b + 2..koniec].chars().count() < 4
+    {
+        return ("Invalid \\uXXXX escape".to_owned(), znak_na_bajcie(tekst, b + 1));
+    }
+    let otwarcie = otwarcie_stringa(tekst, koniec);
+    let mut i = otwarcie + 1;
+    while i < koniec {
+        let Some(c) = tekst[i..].chars().next() else {
+            break;
+        };
+        if c == '\\' {
+            let nastepny = tekst.get(i + 1..).and_then(|s| s.chars().next());
+            match nastepny {
+                Some('u') => {
+                    let mut j = i + 2;
+                    let mut ok = true;
+                    for _ in 0..4 {
+                        match tekst.get(j..).and_then(|s| s.chars().next()) {
+                            Some(h) if h.is_ascii_hexdigit() => j += h.len_utf8(),
+                            _ => {
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if !ok {
+                        return ("Invalid \\uXXXX escape".to_owned(), znak_na_bajcie(tekst, i + 1));
+                    }
+                    i = j;
+                }
+                Some(e) if matches!(e, '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't') => {
+                    i += 1 + e.len_utf8();
+                }
+                Some(_) => return ("Invalid \\escape".to_owned(), znak_na_bajcie(tekst, i)),
+                None => break,
+            }
+        } else if (c as u32) < 0x20 {
+            return ("Invalid control character at".to_owned(), znak_na_bajcie(tekst, i));
+        } else {
+            i += c.len_utf8();
+        }
+    }
+    (
+        "Unterminated string starting at".to_owned(),
+        znak_na_bajcie(tekst, otwarcie),
+    )
+}
+
+/// Czy tekst kończy się wewnątrz obiektu (najgłębszy otwarty nawias poza napisami to `{`).
+fn koniec_w_obiekcie(tekst: &str) -> bool {
+    let mut otwarte = Vec::new();
+    let (mut w_napisie, mut po_ukosniku) = (false, false);
+    for c in tekst.chars() {
+        if w_napisie {
+            match c {
+                _ if po_ukosniku => po_ukosniku = false,
+                '\\' => po_ukosniku = true,
+                '"' => w_napisie = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => w_napisie = true,
+            '{' | '[' => otwarte.push(c),
+            '}' | ']' => {
+                otwarte.pop();
+            }
+            _ => {}
+        }
+    }
+    otwarte.last() == Some(&'{')
+}
+
+fn blad_eof_obiektu(tekst: &str, bajt: usize, pos: usize) -> (String, usize) {
+    match ostatni_znaczacy(tekst, bajt) {
+        Some((_, '{')) | Some((_, ',')) => ("Expecting property name enclosed in double quotes".to_owned(), pos),
+        Some((i, '"')) => {
+            let otwarcie = otwarcie_stringa(tekst, i);
+            match ostatni_znaczacy(tekst, otwarcie).map(|(_, c)| c) {
+                Some('{') | Some(',') => ("Expecting ':' delimiter".to_owned(), pos),
+                _ => ("Expecting ',' delimiter".to_owned(), pos),
+            }
+        }
+        Some((_, ':')) => ("Expecting value".to_owned(), pos),
+        _ => ("Expecting ',' delimiter".to_owned(), pos),
+    }
+}
+
+fn blad_eof_listy(tekst: &str, bajt: usize, pos: usize) -> (String, usize) {
+    match ostatni_znaczacy(tekst, bajt) {
+        Some((_, '[')) | Some((_, ',')) => ("Expecting value".to_owned(), pos),
+        _ => ("Expecting ',' delimiter".to_owned(), pos),
+    }
+}
+
+fn przetlumacz_bled_json(tekst: &str, kod: &str, linia: usize, kolumna: usize) -> (String, usize) {
+    let eof = kod.starts_with("EOF while parsing");
+    let start_wiersza = poczatek_wiersza(tekst, linia);
+    let bajt = if !eof && kolumna == 0 && start_wiersza > 0 {
+        // kolumna 0: serde stoi tuż za znakiem nowej linii, a `json.loads` wskazuje ten znak
+        start_wiersza - 1
+    } else {
+        granica_znaku(
+            tekst,
+            start_wiersza + if eof { kolumna } else { kolumna.saturating_sub(1) },
+        )
+    };
+    let pos = znak_na_bajcie(tekst, bajt);
+    match kod {
+        "expected value" => ("Expecting value".to_owned(), pos),
+        "expected ident" => (
+            "Expecting value".to_owned(),
+            znak_na_bajcie(tekst, poczatek_tokenu_liter(tekst, bajt)),
+        ),
+        "expected `:`" => ("Expecting ':' delimiter".to_owned(), pos),
+        "expected `,` or `}`" | "expected `,` or `]`" => ("Expecting ',' delimiter".to_owned(), pos),
+        "trailing characters" => ("Extra data".to_owned(), pos),
+        "trailing comma" => {
+            let zamkniecie = tekst[bajt..].chars().next();
+            let komunikat = if zamkniecie == Some('}') {
+                "Illegal trailing comma before end of object"
+            } else {
+                "Illegal trailing comma before end of array"
+            };
+            let mut i = bajt;
+            let mut przecinek = bajt;
+            while i > 0 {
+                let Some((j, c)) = poprzedni_znak(tekst, i) else {
+                    break;
+                };
+                if c == ',' {
+                    przecinek = j;
+                    break;
+                }
+                if !matches!(c, ' ' | '\t' | '\n' | '\r') {
+                    break;
+                }
+                i = j;
+            }
+            (komunikat.to_owned(), znak_na_bajcie(tekst, przecinek))
+        }
+        "key must be a string" | "expected `\"`" => {
+            ("Expecting property name enclosed in double quotes".to_owned(), pos)
+        }
+        "invalid escape" => {
+            let backslash = tekst[..bajt].rfind('\\');
+            match backslash {
+                Some(b) if tekst[b + 1..].starts_with('u') => {
+                    ("Invalid \\uXXXX escape".to_owned(), znak_na_bajcie(tekst, b + 1))
+                }
+                Some(b) => ("Invalid \\escape".to_owned(), znak_na_bajcie(tekst, b)),
+                None => ("Invalid \\escape".to_owned(), pos),
+            }
+        }
+        "lone leading surrogate in hex escape" | "unexpected end of hex escape" | "invalid unicode code point" => {
+            let backslash = tekst[..bajt].rfind('\\');
+            match backslash {
+                Some(b) if tekst[b + 1..].starts_with('u') => {
+                    ("Invalid \\uXXXX escape".to_owned(), znak_na_bajcie(tekst, b + 1))
+                }
+                Some(b) => ("Invalid \\uXXXX escape".to_owned(), znak_na_bajcie(tekst, b)),
+                None => ("Invalid \\uXXXX escape".to_owned(), pos),
+            }
+        }
+        "control character (\\u0000-\\u001F) found while parsing a string" => {
+            ("Invalid control character at".to_owned(), pos)
+        }
+        "invalid number" => {
+            let (start, end) = token_liczbowy_wokol(tekst, bajt);
+            blad_liczby(tekst, start, &tekst[start..end])
+        }
+        "EOF while parsing a value" => match ostatni_znaczacy(tekst, bajt) {
+            // po przecinku w obiekcie `json.loads` czeka na nazwę pola, nie na wartość
+            Some((_, ',')) if koniec_w_obiekcie(tekst) => {
+                ("Expecting property name enclosed in double quotes".to_owned(), pos)
+            }
+            _ => blad_eof_wartosci(tekst, bajt),
+        },
+        "EOF while parsing an object" => blad_eof_obiektu(tekst, bajt, pos),
+        "EOF while parsing a list" => blad_eof_listy(tekst, bajt, pos),
+        "EOF while parsing a string" => blad_eof_stringa(tekst, bajt),
+        _ => (kod.to_owned(), pos),
     }
 }
 
@@ -493,6 +855,70 @@ mod testy {
     use std::fs;
 
     #[test]
+    fn bledy_skladni_maja_miejsce_i_brzmienie_json_loads() {
+        let przypadki = [
+            ("", "Expecting value: line 1 column 1 (char 0)"),
+            (
+                "{",
+                "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
+            ),
+            (
+                "{zle",
+                "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
+            ),
+            ("to nie json", "Expecting value: line 1 column 1 (char 0)"),
+            ("{\"a\": }", "Expecting value: line 1 column 7 (char 6)"),
+            (
+                "{\"a\": 1,}",
+                "Illegal trailing comma before end of object: line 1 column 8 (char 7)",
+            ),
+            (
+                "[1,]",
+                "Illegal trailing comma before end of array: line 1 column 3 (char 2)",
+            ),
+            (
+                "[1, ]",
+                "Illegal trailing comma before end of array: line 1 column 3 (char 2)",
+            ),
+            ("{\"a\": 1", "Expecting ',' delimiter: line 1 column 8 (char 7)"),
+            ("{\"a\"", "Expecting ':' delimiter: line 1 column 5 (char 4)"),
+            ("[1,", "Expecting value: line 1 column 4 (char 3)"),
+            ("\"abc", "Unterminated string starting at: line 1 column 1 (char 0)"),
+            (
+                "{\"a\": \"x}",
+                "Unterminated string starting at: line 1 column 7 (char 6)",
+            ),
+            ("{\"a\": \"\\x\"}", "Invalid \\escape: line 1 column 8 (char 7)"),
+            ("{\"a\": \"\\u12\"}", "Invalid \\uXXXX escape: line 1 column 9 (char 8)"),
+            ("{\"a\": \"\\u12", "Invalid \\uXXXX escape: line 1 column 9 (char 8)"),
+            ("\"a\\u12\"", "Invalid \\uXXXX escape: line 1 column 4 (char 3)"),
+            ("null x", "Extra data: line 1 column 6 (char 5)"),
+            (
+                "{\"a\": \"żółć\", x}",
+                "Expecting property name enclosed in double quotes: line 1 column 15 (char 14)",
+            ),
+            ("\"żółć\\x\"", "Invalid \\escape: line 1 column 6 (char 5)"),
+            ("{\"a\": tru}", "Expecting value: line 1 column 7 (char 6)"),
+            ("{\"a\": tru", "Expecting value: line 1 column 7 (char 6)"),
+            ("[1e", "Expecting ',' delimiter: line 1 column 3 (char 2)"),
+            ("1e", "Extra data: line 1 column 2 (char 1)"),
+            ("01", "Extra data: line 1 column 2 (char 1)"),
+            ("[01]", "Expecting ',' delimiter: line 1 column 3 (char 2)"),
+            (
+                "\n\n{",
+                "Expecting property name enclosed in double quotes: line 3 column 2 (char 3)",
+            ),
+        ];
+        for (tekst, oczekiwany) in przypadki {
+            assert_eq!(
+                parsuj_json_pythona(tekst).unwrap_err().to_string(),
+                oczekiwany,
+                "tekst: {tekst:?}"
+            );
+        }
+    }
+
+    #[test]
     fn blad_skladni_brzmi_jak_json_loads() {
         for (tekst, blad) in [
             (
@@ -502,7 +928,7 @@ mod testy {
             ("", "Expecting value: line 1 column 1 (char 0)"),
             (
                 "{\"a\": 1,}",
-                "Illegal trailing comma before end of object: line 1 column 9 (char 8)",
+                "Illegal trailing comma before end of object: line 1 column 8 (char 7)",
             ),
             ("{\"a\" 1}", "Expecting ':' delimiter: line 1 column 6 (char 5)"),
             (
