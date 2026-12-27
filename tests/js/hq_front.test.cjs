@@ -5991,15 +5991,16 @@ for (const jezyk of ["pl", "en"]) {
             useEffect: (f, od) => { const n = e++; if (!zalezne[n] || od.some((x, k) => x !== zalezne[n][k])) efekty.push(f); zalezne[n] = od; } },
         } },
       });
-      const Leniwy = vm.runInContext(zrodloStartu("00-base.js").replace('"@@PAKIETY@@"', JSON.stringify({ ustawienia: { js: "ustawienia-1.js" } })) + "\n;Leniwy", kon);
-      const render = () => { i = e = 0; return Leniwy({ pakiet: "ustawienia", nazwa: "Ustawienia", ekran, zastepczy: "kolko" }); };
+      const Leniwy = vm.runInContext(zrodloStartu("00-base.js").replace('"@@PAKIETY@@"', JSON.stringify({ ustawienia: { js: "ustawienia-1.js" }, os: { js: "os-1.js" } })) + "\n;Leniwy", kon);
+      const widok = { pakiet: "ustawienia", nazwa: "Ustawienia" };
+      const render = () => { i = e = 0; return Leniwy({ ...widok, ekran, zastepczy: "kolko" }); };
       const krok = async () => { render(); efekty.splice(0).forEach((f) => f()); await new Promise((ok) => setImmediate(ok)); };
       assert.strictEqual(render(), "kolko");
       await krok();
       skrypty[0][przyszedl ? "onload" : "onerror"]();
       await krok();                                                     // odrzucenie dochodzi do stanu
       await krok();                                                     // widok z błędem
-      return { render, krok, przejscia, skrypty, kon, odswiezenia: () => odswiezenia };
+      return { widok, render, krok, przejscia, skrypty, kon, odswiezenia: () => odswiezenia };
     };
     const pierwszy = await otworz("pierwszy", true);
     eq([pierwszy.render(), pierwszy.przejscia], ["kolko", ["pelny"]]);
@@ -6025,6 +6026,12 @@ for (const jezyk of ["pl", "en"]) {
       nowy.onload();
       await new Promise((ok) => setImmediate(ok));
       assert.strictEqual(w.render().typ, "Widok");
+      // ta sama instancja dostaje inny, jeszcze niewczytany pakiet: wynik poprzedniego to nie jego błąd
+      w.kon.window.__JARVO_PELNY__ = () => w.przejscia.push("pelny");
+      Object.assign(w.widok, { pakiet: "os", nazwa: "OsFloty" });
+      assert.strictEqual(w.render(), "kolko");
+      await w.krok();
+      eq([w.render(), w.przejscia], ["kolko", []]);
     }
   })());
 

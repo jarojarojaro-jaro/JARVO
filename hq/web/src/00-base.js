@@ -89,16 +89,19 @@ const Zasoby = (() => {
 })();
 
 // Pakiet na żądanie w komponencie: "ok" | "laduje" | "blad"; null = nic nie trzeba. Zmiana `proba` wczytuje jeszcze raz.
+// Stan pamięta, którego pakietu dotyczy: po zmianie `nazwa` wynik poprzedniego się nie liczy.
 function usePakiet(nazwa, proba = 0) {
-  const [stan, ustaw] = useState(() => (!nazwa || Zasoby.gotowy(nazwa) ? "ok" : "laduje"));
+  const naStart = () => ({ nazwa, stan: !nazwa || Zasoby.gotowy(nazwa) ? "ok" : "laduje" });
+  const [s, ustawStan] = useState(naStart);
   useEffect(() => {
+    const ustaw = (stan) => ustawStan((p) => (p.nazwa === nazwa && p.stan === stan ? p : { nazwa, stan }));
     if (!nazwa || Zasoby.gotowy(nazwa)) { ustaw("ok"); return undefined; }
     let zywy = true;
     ustaw("laduje");
     Zasoby.wczytaj(nazwa).then(() => zywy && ustaw("ok"), () => zywy && ustaw("blad"));
     return () => { zywy = false; };
   }, [nazwa, proba]);
-  return stan;
+  return (s.nazwa === nazwa ? s : naStart()).stan;
 }
 
 // Komponent z pakietu na żądanie: rysuje `zastepczy`, dopóki pakiet się wczytuje (albo gdy się nie wczytał, bo reszta
