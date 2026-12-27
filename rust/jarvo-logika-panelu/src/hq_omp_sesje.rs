@@ -5058,7 +5058,10 @@ mod testy_drugie {
         let pid = std::process::id();
         let od = (Local::now() - chrono::Duration::minutes(1)).to_rfc3339();
         // Terminal trzyma sesję: procesu RPC nie ma, a zlecenie czeka na swoją kolej.
-        zapisz_json(&skrzynka.join("stan.json"), &json!({"rpc": null, "terminal": {"pid": pid}}));
+        zapisz_json(
+            &skrzynka.join("stan.json"),
+            &json!({"rpc": null, "terminal": {"pid": pid}}),
+        );
         zapisz_json(
             &skrzynka.join("komendy/t.json"),
             &json!({"nazwa": "compact", "czas": od, "stan": "kolejka"}),
