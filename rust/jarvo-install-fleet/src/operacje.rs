@@ -254,7 +254,7 @@ pub fn merge_host_config(fleet_path: &Path, target_path: &Path, force_model: boo
 const SNAP: &str = ".jarvo-model-before.json";
 const MARK: &str = ".jarvo-fleet-model.json";
 
-fn recalibrate_soul(soul: &str, model_id: &str, app: &Path) -> Wynik<Option<String>> {
+fn recalibrate_soul(soul: &str, model_id: &str, app: &Path, en: bool) -> Wynik<Option<String>> {
     let wzor = Regex::new(r"(?s)<!-- Jarvo:CALIBRATION (orkiestrator|wykonawca) -->.*?<!-- /JARVO:CALIBRATION -->")
         .expect("CALIBRATION_RE");
     let Some(m) = wzor.find(soul) else {
@@ -264,7 +264,7 @@ fn recalibrate_soul(soul: &str, model_id: &str, app: &Path) -> Wynik<Option<Stri
         .captures(soul)
         .and_then(|c| c.get(1))
         .is_some_and(|x| x.as_str() == "orkiestrator");
-    let nowa = calibration_section(app, model_id, orkiestrator)?;
+    let nowa = calibration_section(app, model_id, orkiestrator, en)?;
     Ok(Some(format!("{}{}{}", &soul[..m.start()], nowa, &soul[m.end()..])))
 }
 
@@ -295,7 +295,11 @@ fn recalibrate(prof: &Path, model_id: Option<&str>, app: &Path, linie: &mut Vec<
     }
     let wynik = (|| -> Wynik<Option<String>> {
         let soul = przenosne::czytaj_tekst(&soul_path, Kodowanie::Utf8, 10)?;
-        recalibrate_soul(&soul, model_id, app)
+        let en = match prof.parent().and_then(Path::parent) {
+            Some(dane) => jarvo_build::build::angielski(&dane.join("jarvo/knowledge"), &Default::default())?,
+            None => false,
+        };
+        recalibrate_soul(&soul, model_id, app, en)
     })();
     match wynik {
         Ok(Some(nowy)) => {

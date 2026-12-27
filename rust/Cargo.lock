@@ -1612,6 +1612,7 @@ dependencies = [
  "flate2",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
+ "jarvo-skarbiec",
  "regex",
  "serde_json",
 ]

@@ -349,6 +349,10 @@ pub fn render_sciezki(sciezki: &[(String, String)], zwarty: bool) -> String {
 
 /// `mapa.render_harmonogram`: zadania cron i timery systemd usera.
 pub fn render_harmonogram(cron: &[Map<String, Value>], timery: Option<&[Map<String, Value>]>, zwarty: bool) -> String {
+    harmonogram(cron, timery, zwarty, false)
+}
+
+fn harmonogram(cron: &[Map<String, Value>], timery: Option<&[Map<String, Value>]>, zwarty: bool, en: bool) -> String {
     let mut klucze: Vec<(u8, String, String, &Map<String, Value>)> = cron
         .iter()
         .map(|z| {
@@ -377,7 +381,8 @@ pub fn render_harmonogram(cron: &[Map<String, Value>], timery: Option<&[Map<Stri
                 n
             }
         };
-        let mut linia = format!("- {}: {nazwa}", czas_po_polsku(&kiedy));
+        let czas = if en { kiedy } else { czas_po_polsku(&kiedy) };
+        let mut linia = format!("- {czas}: {nazwa}");
         let agent = pole_tekst(z, "agent");
         if zwarty {
             if !agent.is_empty() && agent != "jarvo" {
@@ -661,6 +666,7 @@ pub(crate) fn rdzen(
     mapa_nakladka: Option<&str>,
     cron: &[Map<String, Value>],
     sciezki: &[(String, String)],
+    en: bool,
 ) -> String {
     let gen_sciezki = if sciezki.is_empty() {
         String::new()
@@ -670,7 +676,7 @@ pub(crate) fn rdzen(
     let gen_harmonogram = if cron.is_empty() {
         String::new()
     } else {
-        render_harmonogram(cron, None, true)
+        harmonogram(cron, None, true, en)
     };
     let generowane = [
         ("sciezki", gen_sciezki.as_str()),
@@ -680,7 +686,12 @@ pub(crate) fn rdzen(
     for (nazwa, tekst) in zloz(mapa_repo, mapa_nakladka) {
         let mut linie = bloki_rdzen(&tekst);
         for (n, g) in generowane {
-            if SEKCJA_GEN.iter().any(|(k, s)| *k == n && *s == nazwa.as_str()) && !g.is_empty() {
+            let tu = if en {
+                tekst.contains(&format!("<!-- Jarvo:GEN {n} -->"))
+            } else {
+                SEKCJA_GEN.iter().any(|(k, s)| *k == n && *s == nazwa.as_str())
+            };
+            if tu && !g.is_empty() {
                 linie.push(g.to_owned());
             }
         }
@@ -1172,7 +1183,7 @@ mod testy {
             ("wlaczona", json!(true)),
         ])];
         let sciezki = vec![("skarbiec".to_owned(), "/x/knowledge".to_owned())];
-        let r = rdzen(mapa, None, &cron, &sciezki);
+        let r = rdzen(mapa, None, &cron, &sciezki, false);
         assert_eq!(
             r,
             "### Kim jestem\n- rdzeń\n\n### Gdzie co jest\n- skarbiec `/x/knowledge`\n\n### Kiedy\n- codziennie 07:50: poranny (web)"

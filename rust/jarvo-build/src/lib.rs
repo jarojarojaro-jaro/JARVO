@@ -9,6 +9,8 @@ pub mod fleet;
 pub mod hermes;
 pub mod hqbuild;
 pub mod mapa;
+#[cfg(test)]
+mod prompty;
 pub mod skan;
 pub mod util;
 pub mod wiedza;
