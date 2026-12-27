@@ -2316,7 +2316,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-odznaka { height: 32px; }
   .jarvo-app .j-btn, .j-btn.is-maly, .j-karta-wiecej, .j-link, .j-menu-p, .j-inne { min-height: 44px; min-width: 44px; }
   .j-btn.j-btn-cichy.is-ikona { width: 44px; height: 44px; }
-  .j-kroki-k { padding-block: 5px 6px; }
+  .j-kroki-k { min-height: 44px; align-items: center; }
+  .j-kroki-k .j-i { margin-top: 0; }
+  .j-kroki-l li.is-linia > time { align-self: center; }
+  .j-dodolu { width: 44px; height: 44px; }
   .j-wiersz-w { min-height: 44px; }
   .j-szukaj { height: 44px; }
   .jarvo-app .j-na-telefonie { display: flex; }
@@ -2713,7 +2716,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-mozg-szukaj { left: 8px; top: 8px; width: calc(100% - 16px); }
   .j-mozg-wejscie { left: 8px; top: 60px; bottom: 8px; width: calc(100% - 16px); }
   .j-mozg.is-wejscie .j-mozg-mapa { left: 0; visibility: hidden; }
-  .j-mozg :is(button, input, .j-mozg-wstecz, .j-mozg-naj, .j-mozg-wiersz) { min-height: 44px; min-width: 44px; }
+  .j-mozg :is(button, input, .j-mozg-wstecz, .j-mozg-naj, .j-mozg-wiersz, .j-mozg-zewn) { min-height: 44px; min-width: 44px; }
+  .j-mozg-zewn { display: inline-flex; align-items: center; }
   .j-mozg .j-mozg-przeglad { line-height: 44px; margin-top: 0; }
   .j-mozg.is-strona .j-mozg-cialo > :not(.j-mozg-strona, .j-sr) { display: none; }
   .j-mozg-poziom { left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 8px 14px 10px 16px; }
@@ -3266,7 +3270,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-osf-w.is-dziecko { margin-left: calc(var(--j-osf-poziom, 1) * 12px); }
   .j-osf-pelny { padding: 10px 12px 14px; }
   .j-osf-w { contain-intrinsic-size: auto 48px; }
-  .j-osf-filtr .j-chip { height: 32px; }
+  .j-osf-filtr .j-chip { min-width: 44px; height: auto; min-height: 44px; }
 }
 /* szukanie (JARO 28.11): pole nad filtrami (.j-szukaj z paska, na telefonie 44 px i 16 px tekstu bez powiększania
    strony w Safari), × własny zamiast systemowego; wynik z wielu dni ma dzień nad godziną, trafienia w <mark>, fragment
@@ -3845,7 +3849,7 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
 @media (max-width: 639px) {
   .j-dok > .j-po { min-height: 44px; } .j-po-g { min-height: 44px; }
   .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .4); }
-  .j-po-w { min-height: 48px; } .j-po-procesy > button { min-height: 44px; }
+  .j-po-w { min-height: 48px; } .j-po-procesy > button, .j-po-zl > summary { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .j-po-k { animation: none !important; } }
 /* Zespół Jarva w osi. W doku tylko jeden wiersz powrotu, nigdy lista nakrywająca odpowiedź. */
