@@ -60,8 +60,6 @@ pub(crate) const LUFS_OK: (f64, f64) = (-16.0, -12.0);
 pub(crate) const TRUE_PEAK_MAX: f64 = -1.0;
 pub(crate) const LRA_MAX: f64 = 10.0;
 
-pub(crate) const POP_W: usize = 48;
-pub(crate) const POP_H: usize = 27;
 pub(crate) const KL_BOK: i64 = 480;
 pub(crate) const SKOK_MIN: f64 = 1.0;
 pub(crate) const SKOK_RAZY: f64 = 2.5;
@@ -450,44 +448,6 @@ pub(crate) fn sheet(
 
 // ---------------------------------------------------------------- mrugnięcia (bez numpy)
 
-pub(crate) fn gray_frames(path: &Path, max_frames: usize) -> Result<(Vec<Vec<u8>>, f64), BladSkryptu> {
-    let info = wideo_lib::probe(path).map_err(ff)?;
-    let fps_v = info
-        .get("video")
-        .and_then(|v| v.get("fps"))
-        .and_then(Value::as_f64)
-        .unwrap_or(30.0);
-    let fps = if fps_v == 0.0 { 30.0 } else { fps_v };
-    let args: Vec<String> = vec![
-        "ffmpeg".to_owned(),
-        "-nostdin".to_owned(),
-        "-v".to_owned(),
-        "error".to_owned(),
-        "-i".to_owned(),
-        edytor::tekst_sciezki(path),
-        "-frames:v".to_owned(),
-        max_frames.to_string(),
-        "-vf".to_owned(),
-        format!("scale={POP_W}:{POP_H}:flags=area,format=gray"),
-        "-f".to_owned(),
-        "rawvideo".to_owned(),
-        "-".to_owned(),
-    ];
-    let wyjscie = Command::new("ffmpeg")
-        .args(&args[1..])
-        .output()
-        .map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new("ffmpeg"))))?;
-    let raw = wyjscie.stdout;
-    let size = POP_W * POP_H;
-    let mut out = Vec::new();
-    let mut i = 0usize;
-    while i + size <= raw.len() {
-        out.push(raw[i..i + size].to_vec());
-        i += size;
-    }
-    Ok((out, fps))
-}
-
 pub(crate) fn _diff(a: &[u8], b: &[u8]) -> f64 {
     if a.is_empty() {
         return 0.0;
@@ -497,31 +457,6 @@ pub(crate) fn _diff(a: &[u8], b: &[u8]) -> f64 {
         suma += (*x as i64 - *y as i64).unsigned_abs();
     }
     suma as f64 / a.len() as f64
-}
-
-pub(crate) fn single_frame_pops(frames: &[Vec<u8>], fps: f64) -> Vec<f64> {
-    single_frame_pops_z(frames, fps, 14.0, 3.0)
-}
-
-pub(crate) fn single_frame_pops_z(frames: &[Vec<u8>], fps: f64, min_jump: f64, ratio: f64) -> Vec<f64> {
-    let mut out = Vec::new();
-    if frames.len() < 3 || fps == 0.0 {
-        return out;
-    }
-    let mut prev: Option<f64> = None;
-    for i in 1..(frames.len() - 1) {
-        let d_in = match prev {
-            Some(v) => v,
-            None => _diff(&frames[i - 1], &frames[i]),
-        };
-        let d_out = _diff(&frames[i], &frames[i + 1]);
-        prev = Some(d_out);
-        let mniejsze = d_in.min(d_out);
-        if mniejsze >= min_jump && _diff(&frames[i - 1], &frames[i + 1]) * ratio <= mniejsze {
-            out.push(edytor::zaokraglij(i as f64 / fps, 3));
-        }
-    }
-    out
 }
 
 // ---------------------------------------------------------------- klatki w skali szarości
@@ -1841,12 +1776,6 @@ pub(crate) fn ciecia_z_argumentu(s: Option<&str>) -> Result<Vec<(f64, f64)>, Bla
     Ok(out)
 }
 
-pub(crate) fn wymagaj_numpy(_skrypt: &str) {}
-
-pub(crate) fn numpy_jest() -> bool {
-    true
-}
-
 fn mtime(path: &Path) -> Result<f64, BladSkryptu> {
     let meta = fs::metadata(path).map_err(|e| BladSkryptu::from(Blad::systemu(e, path)))?;
     let czas = meta.modified().map_err(|e| BladSkryptu::from(Blad::systemu(e, path)))?;
@@ -2291,56 +2220,24 @@ pub(crate) fn check(
             s, do_
         ));
     }
-    let mut klatki = Map::new();
-    let mut kolory = Map::new();
-    let mut napisy = Map::new();
-    if numpy_jest() {
-        let w = crate::int_z_value(v.get("width"));
-        let h = crate::int_z_value(v.get("height"));
-        let fps = if fps_num != 0.0 { fps_num } else { 30.0 };
-        let (e_, w_, m) = kontrola_klatek(path, w, h, fps, dur, z_kodu, petla, ciecia, nagranie)?;
-        errors.extend(e_);
-        warns.extend(w_);
-        klatki = m;
-        let (e_, w_, m) = kontrola_koloru(path, dur, ciecia)?;
-        errors.extend(e_);
-        warns.extend(w_);
-        kolory = m;
-        let (zgl, m) = napisy_w_strefach(path, w, h, platform)?;
-        if platform.filter(|s| !s.is_empty()).is_some() {
-            errors.extend(zgl);
-        } else {
-            warns.extend(zgl);
-        }
-        napisy = m;
+    let w = crate::int_z_value(v.get("width"));
+    let h = crate::int_z_value(v.get("height"));
+    let fps = if fps_num != 0.0 { fps_num } else { 30.0 };
+    let (e_, w_, m) = kontrola_klatek(path, w, h, fps, dur, z_kodu, petla, ciecia, nagranie)?;
+    errors.extend(e_);
+    warns.extend(w_);
+    let klatki = m;
+    let (e_, w_, m) = kontrola_koloru(path, dur, ciecia)?;
+    errors.extend(e_);
+    warns.extend(w_);
+    let kolory = m;
+    let (zgl, m) = napisy_w_strefach(path, w, h, platform)?;
+    if platform.filter(|s| !s.is_empty()).is_some() {
+        errors.extend(zgl);
     } else {
-        let (frames, fps) = gray_frames(path, 36000)?;
-        let pops = single_frame_pops(&frames, fps);
-        if !pops.is_empty() {
-            let shown = format!(
-                "{}{}",
-                pops.iter()
-                    .take(8)
-                    .map(|t| format!("{:.2}", t))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                if pops.len() > 8 { " …" } else { "" }
-            );
-            let msg = format!(
-                "pojedyncze klatki inne niż sąsiednie ({}×, s: {shown}): obejrzyj `jarvo skrypt html_wideo klatki --czasy` wokół tych chwil",
-                pops.len()
-            );
-            if pops.len() > 3 {
-                errors.push(msg);
-            } else {
-                warns.push(msg);
-            }
-        }
-        warns.push(
-            "kontrola klatek (skoki, zamrożenia, duchy, drgania, pasy, szew pętli) pominięta: ten Python nie ma numpy; uruchom jarvo skrypt qa_wideo wprost z Pythonem narzędzi (JARVO_TOOLS_PYTHON)"
-                .to_owned(),
-        );
+        warns.extend(zgl);
     }
+    let napisy = m;
     if voiced {
         for (s, e) in &an.cisze {
             let koniec = match e {
@@ -2443,7 +2340,6 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
     wideo_lib::need("ffmpeg")?;
-    wymagaj_numpy("jarvo skrypt qa_wideo");
     let ciecia = ciecia_z_argumentu(ciecia_arg.as_deref())?;
     let mut results: Vec<Value> = Vec::new();
     for f in &pliki {
