@@ -6345,6 +6345,30 @@ for (const jezyk of ["pl", "en"]) {
     pytania[0].ok({ opcje: { model: "stary" } });
     await chwila();
     eq(stany[1].modele, [{ model: "nowy", biezacy: true }]);
+    // lista po terminie: widać ją od razu, a wybierak sam pyta o świeżą; awaria tego pytania nie zamyka listy
+    eq(zegary.length, 0);
+    pytania.length = 0;
+    pigulka().props.onClick({ currentTarget: przycisk });               // zamknięcie
+    stany[1] = null;
+    pigulka().props.onClick({ currentTarget: przycisk });
+    pytania[0].ok({ odswiezana: true, opcje: { model: "nowy", modele: [{ model: "nowy", biezacy: true }] } });
+    await chwila();
+    eq(stany[1].modele.length, 1);
+    zegary.pop()();
+    eq(pytania.map((p) => p.url), ["/opcje?agent=jarvo", "/opcje?agent=jarvo"]);
+    pytania[1].ok({ opcje: { model: "nowy", modele: [{ model: "nowy", biezacy: true }, { model: "lokalny" }] } });
+    await chwila();
+    eq(stany[1].modele.map((m) => m.model), ["nowy", "lokalny"]);
+    eq(zegary.length, 0);
+    pigulka().props.onClick({ currentTarget: przycisk });
+    pigulka().props.onClick({ currentTarget: przycisk });
+    pytania[2].ok({ odswiezana: true, opcje: { model: "nowy", modele: [{ model: "nowy", biezacy: true }] } });
+    await chwila();
+    zegary.pop()();
+    pytania[3].nie({ status: 503 });
+    await chwila();
+    assert.ok(stany[2] && stany[1].modele.length === 1 && !stany[3]);
+    eq(zegary.length, 0);
   })());
 
   ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {

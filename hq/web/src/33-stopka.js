@@ -696,14 +696,17 @@ function ModelStartu({ agent }) {
   const wybor = useSklep((s) => s.model_startu || null);
   // Pigułka potrzebuje tylko nazwy. Spóźniona odpowiedź nie może przykryć otwartego już wybieraka.
   const kolejnosc = useRef(0);
-  const wczytaj = (lista) => {
+  const wczytaj = (lista, ponownie = 0) => {
     const nr = ++kolejnosc.current;
     zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}${lista ? "" : "&tylko=model"}`).then((r) => {
       if (nr !== kolejnosc.current) return;
       setO(r.opcje);
       setBlad(false);
+      // Lista po terminie przychodzi od razu, a serwer odświeża ją w tle: otwarty wybierak pyta o świeżą jeszcze raz.
+      if (lista && r.odswiezana && ponownie < 3) setTimeout(() => { if (nr === kolejnosc.current) wczytaj(true, ponownie + 1); }, 1000);
     }, (e) => {
       if (nr !== kolejnosc.current) return;
+      if (ponownie) return;                              // zostaje lista, którą już widać
       setBlad(true);
       if (lista) { setMenu(null); akcje._blad(e); }
       if (!e.status || e.status >= 500) setTimeout(() => { if (nr === kolejnosc.current) wczytaj(false); }, 5000);
