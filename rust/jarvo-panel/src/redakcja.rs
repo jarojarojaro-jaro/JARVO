@@ -47,27 +47,6 @@ impl Wzor {
     }
 }
 
-fn zamien_fancy(
-    wzor: &Wzor,
-    tekst: &str,
-    mut zamiana: impl FnMut(&fancy_regex::Captures<'_, str>) -> String,
-) -> String {
-    let mut out = String::with_capacity(tekst.len());
-    let mut ostatni = 0usize;
-    for caps in wzor.dla(tekst).captures_iter(tekst) {
-        let caps = caps.expect("redakcja: błąd wzorca");
-        let Some(m) = caps.get(0) else { continue };
-        if m.start() < ostatni {
-            continue;
-        }
-        out.push_str(&tekst[ostatni..m.start()]);
-        out.push_str(&zamiana(&caps));
-        ostatni = m.end();
-    }
-    out.push_str(&tekst[ostatni..]);
-    out
-}
-
 pub(crate) const UKRYTE: &str = "[ukryte]";
 const REDACTED_KEY: &str = "[REDACTED PRIVATE KEY]";
 pub(crate) const REDACTION_UNAVAILABLE: &str = "[redaction-unavailable]";
@@ -113,14 +92,14 @@ pub(crate) fn poufny_krok(tekst: &str) -> bool {
 pub(crate) fn utajnij_krok(tekst: &str) -> String {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut t = utajnij(tekst);
-        t = zamien_fancy(bearer_re(), &t, |caps| {
+        t = zamien_od_granicy(bearer_re(), &t, |caps| {
             format!(
                 "{}{}{UKRYTE}",
                 caps.get(1).map(|m| m.as_str()).unwrap_or(""),
                 caps.get(2).map(|m| m.as_str()).unwrap_or("")
             )
         });
-        t = zamien_fancy(przypisanie_re(), &t, |caps| {
+        t = zamien_od_granicy(przypisanie_re(), &t, |caps| {
             let calosc = caps.get(0).map(|m| m.as_str()).unwrap_or("");
             let prefiks = caps.get(1).map(|m| m.as_str()).unwrap_or("");
             let wartosc = caps.get(2).map(|m| m.as_str()).unwrap_or("");
@@ -130,7 +109,7 @@ pub(crate) fn utajnij_krok(tekst: &str) -> String {
                 calosc.to_owned()
             }
         });
-        t = zamien_fancy(haslo_w_adresie_re(), &t, |caps| {
+        t = zamien_od_granicy(haslo_w_adresie_re(), &t, |caps| {
             format!(
                 "{}{UKRYTE}{}",
                 caps.get(1).map(|m| m.as_str()).unwrap_or(""),
@@ -209,28 +188,65 @@ fn sekrety_re() -> &'static Wzor {
     &RE
 }
 
-fn bearer_re() -> &'static Wzor {
-    static RE: LazyLock<Wzor> =
-        LazyLock::new(|| Wzor::nowy(&wzor_py_granice(r"\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*"), true));
-    &RE
-}
-
-fn przypisanie_re() -> &'static Wzor {
-    static RE: LazyLock<Wzor> = LazyLock::new(|| {
-        Wzor::nowy(
-            &wzor_py_granice(
-                r#"(\b[A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|access[_-]?key)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)([^\s"',;}]{4,})"#,
-            ),
-            true,
-        )
+// Trzy wzorce kroku są liniowe (`regex`), a granicę słowa z ich początku sprawdza `zamien_od_granicy`: z `\b` jako
+// spojrzeniem w tył silnik z nawrotami szedł kwadratowo po każdym ciągu liter z kreskami i kropkami (adres, lista
+// plików) i tekst bez sekretu wracał jako `[redaction-unavailable]`.
+fn bearer_re() -> &'static Regex {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&wzor_py(r"(?i)(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*")).expect("wzorzec Bearer")
     });
     &RE
 }
 
-fn haslo_w_adresie_re() -> &'static Wzor {
-    static RE: LazyLock<Wzor> =
-        LazyLock::new(|| Wzor::nowy(&wzor_py_granice(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@/\s]+(@)"), true));
+fn przypisanie_re() -> &'static Regex {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&wzor_py(
+            r#"(?i)([A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|access[_-]?key)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)([^\s"',;}]{4,})"#,
+        ))
+        .expect("wzorzec przypisania sekretu")
+    });
     &RE
+}
+
+fn haslo_w_adresie_re() -> &'static Regex {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&wzor_py(r"(?i)([a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@/\s]+(@)")).expect("wzorzec hasła w adresie")
+    });
+    &RE
+}
+
+/// Granica słowa jak pythonowe `\b` w miejscu `pos`.
+fn granica_slowa(tekst: &str, pos: usize) -> bool {
+    let przed = prev_char(tekst, pos).is_some_and(py_is_word);
+    let po = tekst[pos..].chars().next().is_some_and(py_is_word);
+    przed != po
+}
+
+/// Zamienia trafienia wzorca, które zaczynają się na granicy słowa (wzorzec Pythona miał `\b` na początku).
+fn zamien_od_granicy(wzor: &Regex, tekst: &str, mut zamiana: impl FnMut(&Captures<'_>) -> String) -> String {
+    let mut out = String::with_capacity(tekst.len());
+    let (mut ostatni, mut od) = (0usize, 0usize);
+    while od <= tekst.len() {
+        let Some(caps) = wzor.captures_at(tekst, od) else { break };
+        let Some(m) = caps.get(0) else { break };
+        if !granica_slowa(tekst, m.start()) {
+            // trafienie ze środka słowa: następne może zacząć się dopiero na najbliższej granicy
+            od = next_char_boundary(tekst, m.start());
+            while od < tekst.len() && !granica_slowa(tekst, od) {
+                od = next_char_boundary(tekst, od);
+            }
+            if od >= tekst.len() {
+                break;
+            }
+            continue;
+        }
+        out.push_str(&tekst[ostatni..m.start()]);
+        out.push_str(&zamiana(&caps));
+        ostatni = m.end();
+        od = if m.end() > m.start() { m.end() } else { m.end() + 1 };
+    }
+    out.push_str(&tekst[ostatni..]);
+    out
 }
 
 fn poufny_krok_wewn(tekst: &str) -> bool {
@@ -6784,6 +6800,37 @@ mod testy {
             "{}",
             &wynik[wynik.len() - 60..]
         );
+    }
+
+    #[test]
+    fn ciag_z_kreskami_i_kropkami_bez_sekretu_zostaje_caly() {
+        // krótki tekst (jeden długi adres albo lista nazw) i długi: oba bez sekretu, oba mają wrócić bez zmian
+        let ciag = "raport-2026.12.27-os-floty.wersja-319.".repeat(60);
+        assert_eq!(utajnij_krok(&ciag), ciag);
+        let dlugi = format!("{}\n", ciag).repeat(40);
+        assert!(dlugi.len() > 64 * 1024);
+        assert_eq!(utajnij_krok(&dlugi), dlugi);
+    }
+
+    #[test]
+    fn wzorce_kroku_zaczynaja_sie_na_granicy_slowa() {
+        for (tekst, wynik) in [
+            // początek trafienia w środku słowa nie jest granicą, więc nic nie znika
+            ("żtoken=abcd1234", "żtoken=abcd1234"),
+            ("xbearer abcdefgh12345678", "xbearer abcdefgh12345678"),
+            // po odrzuconym trafieniu następne na granicy dalej znika
+            (
+                "żtoken=abcd1234 moj-token=abcd1234",
+                "żtoken=abcd1234 moj-token=[ukryte]",
+            ),
+            ("Bearer abcdefgh12345678", "Bearer [ukryte]"),
+            (
+                "https://jan:tajnehaslo@example.com/x",
+                "https://jan:[ukryte]@example.com/x",
+            ),
+        ] {
+            assert_eq!(utajnij_krok(tekst), wynik, "{tekst}");
+        }
     }
 
     #[test]
