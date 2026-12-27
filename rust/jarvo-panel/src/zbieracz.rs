@@ -3050,8 +3050,9 @@ mod testy {
         let db = z.baza().unwrap();
         let g = zablokuj(db.as_ref());
         let czas = crate::os_floty::CZAS_WPISU;
-        let sql =
-            format!("EXPLAIN QUERY PLAN SELECT * FROM zadania WHERE {czas} >= 1 AND {czas} < 2 ORDER BY {czas} DESC, id");
+        let sql = format!(
+            "EXPLAIN QUERY PLAN SELECT * FROM zadania WHERE {czas} >= 1 AND {czas} < 2 ORDER BY {czas} DESC, id"
+        );
         let plan: String = g.query_row(&sql, [], |w| w.get(3)).unwrap();
         assert!(plan.contains("zadania_czas"), "{plan}");
     }

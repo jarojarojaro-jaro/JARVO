@@ -88,11 +88,7 @@ pub(crate) fn statyczne(home: &Path) -> Router {
         zasoby: dist_wtyczki(home).join("zasoby"),
     };
     let trasa = |State(stan): State<Stan>, request: Request| async move {
-        let nazwa = request
-            .uri()
-            .path()
-            .strip_prefix(ZASOBY_STATYCZNE)
-            .unwrap_or("");
+        let nazwa = request.uri().path().strip_prefix(ZASOBY_STATYCZNE).unwrap_or("");
         zasoby_odpowiedz(&stan, nazwa, request.headers()).await
     };
     Router::new()
@@ -1288,7 +1284,9 @@ mod testy_zasobow {
         std::fs::write(zasoby.join("kroje/geist-0123456789ab.woff2"), "kroj").unwrap();
         let pobierz = async |plik: &str| {
             let zadanie = Request::get(format!("{ZASOBY_STATYCZNE}{plik}")).header("accept-encoding", "gzip, br");
-            let odp = statyczne(dom.path()).oneshot(zadanie.body(Body::empty()).unwrap()).await;
+            let odp = statyczne(dom.path())
+                .oneshot(zadanie.body(Body::empty()).unwrap())
+                .await;
             odp.unwrap()
         };
         for (plik, pakowanie) in [

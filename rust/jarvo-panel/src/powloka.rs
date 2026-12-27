@@ -87,7 +87,13 @@ mod testy {
     #[test]
     fn jarvo_nie_laduje_pakietu_hermesa_a_nieznana_strona_zostaje() {
         let nowa = lekka(HERMES, "<b>@@REACT@@</b><i>@@REACT@@</i>").unwrap();
-        for ciezkie in ["/assets/index-", "/assets/i18n-", "fonts.googleapis", "fonts.gstatic", "@@"] {
+        for ciezkie in [
+            "/assets/index-",
+            "/assets/i18n-",
+            "fonts.googleapis",
+            "fonts.gstatic",
+            "@@",
+        ] {
             assert!(!nowa.contains(ciezkie), "{ciezkie} w {nowa}");
         }
         // wstawka stoi za tokenem sesji i motywem, z których korzysta

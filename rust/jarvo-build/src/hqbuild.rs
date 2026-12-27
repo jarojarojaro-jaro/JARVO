@@ -165,9 +165,8 @@ static RE_BIALE_CSS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expec
 static RE_NAWIASY_CSS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" ?([{};]) ?").expect("wzorzec nawiasów CSS"));
 static RE_KOMENTARZ_HTML: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").expect("wzorzec komentarza HTML"));
-static RE_BLOK_STARTU: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)<((style|script)[^>]*)>(.*?)</(?:style|script)>").expect("wzorzec bloku startu")
-});
+static RE_BLOK_STARTU: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)<((style|script)[^>]*)>(.*?)</(?:style|script)>").expect("wzorzec bloku startu"));
 static RE_STYLE_FONT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"url\((['"]?)fonts/(Inter-latin(?:-ext)?\.woff2)(['"]?)\)"#).expect("wzorzec fontu stylu")
 });
@@ -961,7 +960,11 @@ fn gzip_rozmiar(dane: &[u8]) -> Wynik<usize> {
     Ok(gzip_dane(dane, 9)?.len())
 }
 
-fn zapisz_pakiety(app: &Path, zasoby: &Path, kroje: &[(String, String)]) -> Wynik<(String, String, Map<String, Value>)> {
+fn zapisz_pakiety(
+    app: &Path,
+    zasoby: &Path,
+    kroje: &[(String, String)],
+) -> Wynik<(String, String, Map<String, Value>)> {
     let js = pakiety_js(app)?;
     let styl = czytaj_tekst(&app.join("hq").join("web").join("style.css"))?;
     let css = pakiety_css(&z_krojami(&style_aplikacji(&styl), kroje))?;
@@ -1041,13 +1044,7 @@ fn json_tekst(mapa: &Map<String, Value>, co: &str) -> Wynik<String> {
 
 /// `dist/start.html`: wstawka lekkiego startu `/jarvo` (`hq/web/start.html`) z nazwami zasobów. Panel wkleja ją
 /// w miejsce pakietu dashboardu Hermesa i sam uzupełnia adres Reacta (`@@REACT@@`), bo zna go dopiero ze strony Hermesa.
-fn start_html(
-    app: &Path,
-    js: &str,
-    css: &str,
-    mapa: &Map<String, Value>,
-    kroje: &[(String, String)],
-) -> Wynik<String> {
+fn start_html(app: &Path, js: &str, css: &str, mapa: &Map<String, Value>, kroje: &[(String, String)]) -> Wynik<String> {
     let szablon = czytaj_tekst(&app.join("hq").join("web").join("start.html"))?;
     let mut widoki = Map::new();
     for (widok, pakiet) in PAKIETY_STARTU {
@@ -1066,7 +1063,11 @@ fn start_html(
     let widoki = json_tekst(&widoki, "pakiety startu")?;
     let bez_opisu = RE_KOMENTARZ_HTML.replace_all(&szablon, "");
     let zwiezle = RE_BLOK_STARTU.replace_all(&bez_opisu, |c: &Captures<'_>| {
-        let tresc = if &c[2] == "style" { zwiez_css(&c[3]) } else { zwiez_js(&c[3]) };
+        let tresc = if &c[2] == "style" {
+            zwiez_css(&c[3])
+        } else {
+            zwiez_js(&c[3])
+        };
         format!("<{}>{}</{}>", &c[1], tresc.trim(), &c[2])
     });
     let html = z_krojami(&zwiezle, kroje)
@@ -1321,7 +1322,10 @@ pub fn build_plugin(app: &Path, env: &Env, out: &Path, fleet: &Fleet) -> Wynik<P
     let (js, css, mapa) = zapisz_pakiety(app, &zasoby, &kroje)?;
     let loader = loader_js(&js, &css)?;
     util::zapisz(&dash.join("dist").join("index.js"), &loader)?;
-    util::zapisz(&dash.join("dist").join("start.html"), &start_html(app, &js, &css, &mapa, &kroje)?)?;
+    util::zapisz(
+        &dash.join("dist").join("start.html"),
+        &start_html(app, &js, &css, &mapa, &kroje)?,
+    )?;
     util::kopiuj_plik(
         &hq.join("web").join("vendor").join("LICENSE-htm"),
         &dash.join("dist").join("LICENSE-htm"),
@@ -1399,6 +1403,9 @@ mod testy {
             }
         }
         // komentarze zostają w źródle, a adres Reacta wstawia dopiero panel
-        assert!(!start.contains("<!--") && !start.contains("//") && start.contains("@@REACT@@"), "{start}");
+        assert!(
+            !start.contains("<!--") && !start.contains("//") && start.contains("@@REACT@@"),
+            "{start}"
+        );
     }
 }
