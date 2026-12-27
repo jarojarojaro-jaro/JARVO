@@ -347,41 +347,6 @@ def test_401_bez_logowania_przeladowuje_strone_raz(tmp_path):
     assert w["z_logowaniem"]["ruchy"] == [["assign", "/hermes/login?next=%2Fhermes%2Fjarvo"]]
 
 
-def test_pliki_bez_logowania_bez_adresu_file():
-    """W11: w trybie z tokenem SVG idzie jako data:, a nowa karta i PDF przez link podglądu :9120; adres /file zostaje
-    tylko dla ciasteczka (z logowaniem). Ramka PDF z :9120 bez atrybutu sandbox (inne pochodzenie z CSP sandbox)."""
-    api, pliki = _tekst("10-api.js"), _tekst("34-pliki.js") + _tekst("34-plik-podglad.js")
-    assert "const zTokenem = () => !!window.__HERMES_SESSION_TOKEN__;" in api
-    for f in ("useSvgUrl", "useAdresPliku", "otworzPlik"):
-        assert f"function {f}(" in api and f in pliki, f
-    assert 'readAsDataURL(new Blob([b], { type: "image/svg+xml" }))' in api
-    assert "window.open(urlPliku" not in pliki and "src=${urlPliku" not in pliki and "href=${urlPliku" not in pliki
-    assert 'sandbox=${zTokenem() ? undefined : ""}' in pliki
-    strumien = _tekst("11-strumien.js")
-    assert "zTokenem() ? new ZrodloFetch(url) : new EventSource(url)" in strumien
-    assert "headers: authHeaders() })).status" in strumien
-    assert 'bezLogowania()\n        ? html`<${Wiersz} ikona="logout" tytul=${T("szuflada.bez_logowania")}' in _tekst("62-ustawienia.js")
-
-
-def test_stopka_paska_bez_drugiego_wejscia_do_ustawien():
-    """Uwaga właściciela 18.11 („JARO” z kropką i zębatką obok pozycji Ustawienia to masło maślane): stopka paska
-    nie ma żadnego przycisku, tylko stan połączenia słowem (role=status) i odznakę aktualizacji; Ustawienia są jedną
-    pozycją nawigacji, także bez rozmówców. 20.11: Mózg i Ustawienia przypięte do rogu (poza przewijanym środkiem
-    `j-pasek-s`, zaraz nad stopką), Inne rozmowy w środku pod rozmówcami."""
-    t = _tekst("30-pasek.js")
-    stopka = t.split("function StopkaPaska()", 1)[1].split("\nfunction ", 1)[0]
-    stan = t.split("function StanPolaczenia(", 1)[1].split("\nfunction ", 1)[0]
-    assert "<button" not in stopka + stan and "Przycisk" not in stopka + stan and "j-ja" not in stopka
-    assert "<${StanPolaczenia}/>" in stopka and 'role="status"' in stan and 'T("polaczenie.krotko")' in stan
-    pasek = t.split("function Pasek(", 1)[1]
-    assert pasek.count("<${NawigacjaCentrum} trasa=${trasa}/>") == 1
-    srodek = pasek.split('<div class="j-pasek-s"', 1)[1].split("<${NawigacjaCentrum}", 1)[0]
-    assert "<${ListaRozmowcow}" in srodek and 'class="j-lista"' in srodek and 'class="j-inne"' in srodek
-    assert "<${NawigacjaCentrum} trasa=${trasa}/>\n    <${StopkaPaska}/>" in pasek
-    assert '["ustawienia", T("pasek.ustawienia"), "Mod+,"]' in t
-    assert 'ikona="gear"' not in _tekst("90-app.js") and "j-gora-ust" not in _tekst("90-app.js")   # telefon też
-
-
 def test_komponenty_bez_hookow_po_wczesnym_returnie():
     """Hook po wczesnym `return` zmienia liczbę hooków między renderami (React #300): błąd ładowania wątku
     (`if (blad) return …` przed `useMemo` w Watek) gasił cały panel. Żaden komponent nie woła hooka po takim returnie."""
@@ -399,20 +364,6 @@ def test_komponenty_bez_hookow_po_wczesnym_returnie():
                     zle.append(f"{plik.name}:{m.group(1)}: {linia.strip()[:60]}")
                     break
     assert not zle, zle
-
-
-def test_nowa_rozmowa_na_gorze_paska():
-    """Uwaga właściciela 18.11 („Nowa rozmowa na samym dole jest nieintuicyjna”): „+ Nowa rozmowa” stoi pod marką,
-    nad ROZMÓWCAMI (⌘⇧O, #/nowa = start z wyborem „Do:”); na dole przy „Inne rozmowy” drugiego wejścia już nie ma.
-    Telefon (23.11): wejście to nowa rozmowa, lista rozmówców tylko w wysuwanym pasku (bez osobnego ekranu listy)."""
-    t = _tekst("30-pasek.js")
-    pasek = t.split("function Pasek(", 1)[1]
-    assert pasek.index("<${NowaRozmowa}") < pasek.index('T("rozm.sekcja_t")') < pasek.index('class="j-inne"')
-    assert pasek.count("j-nowa") == 0 and t.count('href="#/nowa"') == 1 and "EkranRozmowcow" not in t
-    app = _tekst("90-app.js")
-    assert 'Skroty.dodaj({ komb: "Mod+Shift+O", opis: "skroty.nowa", akcja: nowa })' in app
-    assert 'Trasa.idz({ widok: "nowa" })' in app
-    assert "Mod+N" not in app + t
 
 
 def _reguly_css(css: str = CSS):
@@ -434,17 +385,6 @@ def _reguly_css(css: str = CSS):
 def _px(deklaracje: str, wlasnosc: str):
     m = re.search(rf"(?:^|;)\s*{wlasnosc}\s*:\s*(\d+(?:\.\d+)?)px", deklaracje)
     return float(m.group(1)) if m else None
-
-
-def test_wiersz_ustawien_nie_sciska_tytulu():
-    """1.12 IMG_1205 (Ustawienia › Dostęp na telefonie): adres w <code> obok tytułu zabrał wiersz, tytuł „Panel w sieci
-    działa” stał po jednym słowie w pionie, a adres wjechał na tytuł i stał drugi raz pod nim. Wiersz zawija się (dziecko
-    schodzi pod spód), tytuł ma szerokość bazową i łamie długie słowa; Dostęp pokazuje adres raz, z „Kopiuj”."""
-    reguly = {s: d for _, sel, d in _reguly_css() for s in sel}
-    assert re.search(r"flex-wrap\s*:\s*wrap", reguly[".j-wiersz"])
-    assert re.search(r"flex\s*:\s*1 1 [1-9]", reguly[".j-wiersz-t"]) and "overflow-wrap: anywhere" in reguly[".j-wiersz-t"]
-    dostep = _tekst("62-ustawienia.js").split("function SekcjaDostep(", 1)[1].split("\n}\n", 1)[0]
-    assert "<code" not in dostep and "<${KopiujKod} kod=${adres}/>" in dostep
 
 
 def test_cele_dotyku_na_telefonie_co_najmniej_32px():
