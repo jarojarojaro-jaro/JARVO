@@ -1994,7 +1994,8 @@ ASYNC_AKT.push(async () => {
   // brief dnia się nie wczytał: wpisy stoją, a obok jest błąd z „Ponów”
   const w = widokAkt(M.Historia, { trasa: { dzien: "2026-12-24" } });
   const pusty = { wpisy: [], briefy: [], rodzaje: [] };
-  kontekst.api = { raporty: { kalendarz: async () => pusty, lista: async () => ({ raporty: [{ id: "a", ts: 5, stan: "ok" }], przeczytane_do: 9 }) }, aktualizacje: { briefDnia: async () => { throw new Error("baza zajęta"); } } };
+  kontekst.api = { raporty: { kalendarz: async () => pusty, lista: async () => ({ raporty: [{ id: "a", ts: 5, stan: "ok" }], przeczytane_do: 9 }) },
+    aktualizacje: { lista: async () => listaAkt(), briefDnia: async () => { throw new Error("baza zajęta"); } } };
   Object.assign(kontekst, { window: {}, document: { addEventListener() {} } });
   w.efekty.forEach((f) => f());
   for (const n of ["api", "window", "document"]) delete kontekst[n];
@@ -3467,7 +3468,9 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
 }
 
 // ------------------------------------------------------------------------------------------------ aplikacje agentów
-const ASYNC = ASYNC_AKT.map((f) => f());
+// Lista i Historia zmieniają tę samą pamięć oraz numer ostatniego odczytu w jednym kontekście VM.
+let poprzedniaAkt = Promise.resolve();
+const ASYNC = ASYNC_AKT.map((f) => (poprzedniaAkt = poprzedniaAkt.then(f)));
 test("Trasa: #/app/<agent>[/<widok>] w obie strony, zły agent = start", () => {
   eq(Trasa.parsuj("#/app/jarvo-workout"), { widok: "app", agent: "jarvo-workout" });
   eq(Trasa.parsuj("#/app/jarvo-workout/odznaki"), { widok: "app", agent: "jarvo-workout", zakladka: "odznaki" });
