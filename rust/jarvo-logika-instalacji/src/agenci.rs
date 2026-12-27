@@ -32,6 +32,10 @@ pub(crate) const KATALOG: &str = "agenci";
 pub(crate) const PROSBA: [&str; 2] = ["state", "agenci-request"];
 const PRZEJETE: [&str; 2] = ["state", "agenci-przejete"];
 const JEZYK_PROMPTOW: &str = "state/jezyk-promptow";
+/// Zamek trzymany przez cały bieg `jarvo agent wdroz`. System zwalnia go także po awarii i restarcie komputera.
+const ZYWE: [&str; 2] = ["state", "agenci-wdrozenie-trwa.lock"];
+/// Tyle od zapisu stanu czekamy na proces wdrożenia, który dopiero startuje.
+const START_S: f64 = 120.0;
 /// Ostatnie wdrożenie agentów właściciela, względem `<dane>/jarvo`.
 pub(crate) const STAN: [&str; 2] = ["state", "agenci-wdrozenie.json"];
 /// Wyjście wdrożenia uruchomionego przez pomocnika, względem `<logi>`.
@@ -406,24 +410,72 @@ pub fn nowy<E>(
 
 /// Ostatnie wdrożenie: {stan: czeka|wdraza|gotowe|blad, agenci, at, opis} albo {} (nic nie zlecono).
 pub fn stan(u: &Uklad) -> Value {
-    let d = wczytaj_json(&sciezka_w(u, &STAN));
-    let Value::Object(mut mapa) = d else {
-        return Value::Object(Map::new());
-    };
-    if mapa.get("stan").and_then(Value::as_str) == Some("gotowe") && prosba(u) {
-        mapa.insert("stan".into(), wartosc_str("czeka"));
-        mapa.insert("opis".into(), wartosc_str("czeka na kolejny przebieg wdrożenia"));
+    let mut mapa = zapisany_stan(u);
+    match mapa.get("stan").and_then(Value::as_str) {
+        Some("gotowe") if prosba(u) => {
+            mapa.insert("stan".into(), wartosc_str("czeka"));
+            mapa.insert("opis".into(), wartosc_str("czeka na kolejny przebieg wdrożenia"));
+        }
+        Some("czeka" | "wdraza") if !prosba(u) && !trwa(&u.jarvo_dane(), mapa.get("at")) => {
+            mapa.insert("stan".into(), wartosc_str("blad"));
+            mapa.insert("opis".into(), wartosc_str(opis_przerwania(Jezyk::procesu())));
+        }
+        _ => {}
     }
     Value::Object(mapa)
+}
+
+fn zapisany_stan(u: &Uklad) -> Map<String, Value> {
+    match wczytaj_json(&sciezka_w(u, &STAN)) {
+        Value::Object(mapa) => mapa,
+        _ => Map::new(),
+    }
+}
+
+fn opis_przerwania(jezyk: Jezyk) -> &'static str {
+    jezyk.wybierz("wdrożenie zostało przerwane", "the deployment was interrupted")
+}
+
+/// Czy zapisane „czeka” albo „wdraza” ma wykonawcę: proces właśnie startuje, działa, albo robi to aktualizacja Jarva.
+fn trwa(jarvo_dir: &Path, zapisano: Option<&Value>) -> bool {
+    let zajety_zamek = |plik: PathBuf| {
+        plik.is_file()
+            && przenosne::Zamek::new(&plik, false)
+                .zajmij(&mut || Ok(()))
+                .is_err_and(|e| zajety(&e))
+    };
+    zapisano
+        .and_then(Value::as_f64)
+        .is_some_and(|at| (teraz() - at).abs() < START_S)
+        || zajety_zamek(jarvo_dir.join(ZYWE[0]).join(ZYWE[1]))
+        // <root>/dane/jarvo i <root>/stan
+        || jarvo_dir
+            .ancestors()
+            .nth(2)
+            .is_some_and(|root| zajety_zamek(root.join("stan").join(crate::aktualizacja::ZAMEK)))
+}
+
+/// Znak życia wdrożenia. Zajęty przez panel, który właśnie sprawdza, zwalnia się od razu; trzymany dłużej należy do
+/// drugiego wdrożenia i wtedy próbę powtarza następny obieg czekania.
+fn znak_zycia(u: &Uklad) -> Option<przenosne::Blokada> {
+    let zamek = przenosne::Zamek::new(&sciezka_w(u, &ZYWE), false);
+    for proba in 0..5 {
+        if proba > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        match zamek.zajmij(&mut || Ok(())) {
+            Ok(blokada) => return Some(blokada),
+            Err(e) if zajety(&e) => {}
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 /// Zapis stanu wdrożenia (`_zapisz_stan`): łączy z poprzednim stanem, ustawia `at` i zapisuje plik.
 pub(crate) fn zapisz_stan(u: &Uklad, pola: &[(&str, Value)], teraz: f64) -> Result<Value, Blad> {
     let _zamek = zamek_zapisu(u, "agenci-wdrozenie.lock")?;
-    let d = stan(u);
-    let Value::Object(mut mapa) = d else {
-        return Ok(d);
-    };
+    let mut mapa = zapisany_stan(u);
     for (klucz, wartosc) in pola {
         mapa.insert((*klucz).to_owned(), wartosc.clone());
     }
@@ -453,7 +505,7 @@ pub fn stan_jezyka(jarvo_dir: &Path, jezyk: &str) -> &'static str {
     }
     let wdrozenie = wczytaj_json(&jarvo_dir.join(STAN[0]).join(STAN[1]));
     match wdrozenie["stan"].as_str() {
-        Some("czeka" | "wdraza") => "czeka",
+        Some("czeka" | "wdraza") if trwa(jarvo_dir, wdrozenie.get("at")) => "czeka",
         _ => "blad",
     }
 }
@@ -638,9 +690,39 @@ pub fn wdroz<E: From<Blad>>(
     zamek: &str,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<i32, E> {
+    let wynik = wdroz_i_czekaj(u, karty, flote, log, czekaj, zegar, zamek, przerwanie);
+    // błąd po zapisanym wyniku (np. zamknięte wyjście) go nie zmienia
+    let bez_wyniku = || {
+        matches!(
+            zapisany_stan(u).get("stan").and_then(Value::as_str),
+            Some("czeka" | "wdraza")
+        )
+    };
+    if wynik.is_err() && bez_wyniku() {
+        let opis = opis_przerwania(Jezyk::procesu());
+        let pola = [("stan", wartosc_str("blad")), ("opis", wartosc_str(opis))];
+        // ważniejszy jest powód przerwania niż nieudany zapis stanu
+        let _ = zapisz_stan(u, &pola, teraz());
+    }
+    wynik
+}
+
+#[allow(clippy::too_many_arguments)] // te same argumenty co `wdroz`
+fn wdroz_i_czekaj<E: From<Blad>>(
+    u: &Uklad,
+    karty: Karty<'_, E>,
+    flote: FloteW<'_, E>,
+    log: LogW<'_, E>,
+    czekaj: CzekajW<'_, E>,
+    zegar: ZegarW<'_, E>,
+    zamek: &str,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<i32, E> {
     let koniec = zegar().map_err(|e| e.wlasny())? + CZEKAJ_MAKS_S;
     let mut zglosil = false;
+    let mut zycie = None;
     loop {
+        zycie = zycie.or_else(|| znak_zycia(u));
         let praca = match karty(u) {
             Ok(praca) => praca,
             Err(e) => return obsluz_blad_aktualizacji(u, e, log),
@@ -1130,6 +1212,79 @@ mod testy {
             let _ = uruchom_w_tle(&u, &mut |_: &Uklad, _: &Path| nieudany());
             assert_eq!(stan_jezyka(&u.jarvo_dane(), "en"), "blad");
         }
+    }
+
+    /// Przegląd 323 (Sonnet 3 nr 2): każdy błąd wdrożenia kończy czekanie, a gotowego wyniku nie psuje.
+    #[test]
+    fn blad_wdrozenia_konczy_czekanie() {
+        let uruchom = |u: &Uklad, k: Karty<'_, BladTest>, l: LogW<'_, BladTest>, g: ZegarW<'_, BladTest>| {
+            zapisz_stan(u, &[("stan", wartosc_str("czeka"))], teraz()).unwrap();
+            let mut f = |_: &Uklad| Ok(WynikWdrozenia::default());
+            wdroz(u, k, &mut f, l, &mut |_| Ok(()), g, "aktualizacja.lock", &mut || Ok(()))
+        };
+        let inny = || W::Wyjatek(Box::new(wyj()));
+        let przerwanie = || W::Przerwanie(Box::new(w(BladTest::Przerwanie, "", "")));
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        let po_bledzie = |wynik: Result<i32, BladTest>| {
+            assert!(wynik.is_err());
+            assert_eq!(stan_jezyka(&u.jarvo_dane(), "en"), "blad");
+            assert_eq!(stan(&u)["opis"], opis_przerwania(Jezyk::procesu()));
+        };
+        po_bledzie(uruchom(&u, &mut |_| Err(inny()), &mut |_| Ok(()), &mut || Ok(0.0)));
+        po_bledzie(uruchom(&u, &mut |_| Err(przerwanie()), &mut |_| Ok(()), &mut || {
+            Ok(0.0)
+        }));
+        po_bledzie(uruchom(&u, &mut |_| Ok(vec![]), &mut |_| Ok(()), &mut || Err(inny())));
+        // flota stoi, a pada dopiero wypisanie wyniku
+        assert!(uruchom(&u, &mut |_| Ok(vec![]), &mut |_| Err(inny()), &mut || Ok(0.0)).is_err());
+        assert_eq!(stan(&u)["stan"], "gotowe");
+        assert!(opis_przerwania(Jezyk::Pl).contains("przerwane"));
+        assert!(opis_przerwania(Jezyk::En).contains("interrupted"));
+    }
+
+    /// Przegląd 323 (Sonnet 3 nr 2): czekanie bez prośby i bez wykonawcy, np. po restarcie komputera, to błąd z Ponów.
+    #[test]
+    fn stare_czekanie_bez_procesu_to_blad() {
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        let dane = u.jarvo_dane();
+        let widac = || (stan_jezyka(&dane, "en"), stan(&u)["stan"].as_str().unwrap().to_owned());
+        let blad = ("blad", "blad".to_owned());
+        for zapisany in ["czeka", "wdraza"] {
+            let trwa = ("czeka", zapisany.to_owned());
+            let zapisz = |at: f64| zapisz_stan(&u, &[("stan", wartosc_str(zapisany))], at).unwrap();
+            zapisz(teraz());
+            assert_eq!(widac(), trwa, "proces dopiero startuje");
+            zapisz(teraz() - 2.0 * START_S);
+            assert_eq!(widac(), blad);
+            assert_eq!(stan(&u)["opis"], opis_przerwania(Jezyk::procesu()));
+            // aktualizacja Jarva wdroży agentów razem ze sobą
+            let zamek = przenosne::Zamek::new(&u.stan.join(crate::aktualizacja::ZAMEK), false);
+            let aktualizacja = zamek.zajmij(&mut || Ok(())).unwrap();
+            assert_eq!(widac(), trwa, "trwa aktualizacja");
+            drop(aktualizacja);
+            assert_eq!(widac(), blad);
+            zlec_przebudowe(&dane).unwrap();
+            assert_eq!(widac(), trwa, "nowa prośba");
+            fs::remove_file(sciezka_w(&u, &PROSBA)).unwrap();
+        }
+        // żywe wdrożenie czeka godzinami na koniec pracy agentów
+        let praca = RefCell::new(VecDeque::from([vec!["t_1".to_owned()], vec![]]));
+        let mut czekaj = |_: f64| {
+            zapisz_stan(&u, &[("stan", wartosc_str("czeka"))], teraz() - 3600.0).unwrap();
+            assert_eq!(widac(), ("czeka", "czeka".to_owned()), "proces żyje");
+            Ok(())
+        };
+        let mut karty = |_: &Uklad| Ok(praca.borrow_mut().pop_front().unwrap());
+        let mut flota = |_: &Uklad| Ok(WynikWdrozenia::default());
+        let (log, zegar, przerwanie) = (&mut |_: &str| Ok(()), &mut || Ok(0.0), &mut || Ok(()));
+        let zamek = crate::aktualizacja::ZAMEK;
+        let kod: Result<i32, BladTest> = wdroz(&u, &mut karty, &mut flota, log, &mut czekaj, zegar, zamek, przerwanie);
+        assert_eq!(kod.unwrap(), 0);
+        assert!(praca.borrow().is_empty());
+        zapisz_stan(&u, &[("stan", wartosc_str("czeka"))], teraz() - 3600.0).unwrap();
+        assert_eq!(widac(), blad, "po końcu procesu");
     }
 
     #[test]
