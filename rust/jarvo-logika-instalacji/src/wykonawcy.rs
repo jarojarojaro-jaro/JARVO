@@ -8,14 +8,30 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
-use crate::nadzorca::ta_sama_sciezka;
+use serde_json::Value;
+
+use crate::cli;
+use crate::ekran::Jezyk;
+use crate::nadzorca::{self, ta_sama_sciezka, teraz_epoch};
 use crate::odinstalowanie::{BladOd, Proces, procesy_z, przodkowie, zakoncz_z, zawiera_sciezke};
+use crate::telefon;
+use jarvo_fundament::blad::Blad;
+use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::{LINUX, Uklad};
+use jarvo_fundament::sqlite;
 
 /// Sekundy od SIGTERM do SIGKILL.
 pub(crate) const CZAS_NA_KONIEC: f64 = 5.0;
+/// Ile sekund zadanie może być w stanie „pracuje” bez procesu wykonawcy. Hermes sam oddaje takie zadanie do kolejki
+/// w minutę po starcie bramy, dłużej znaczy, że utknęło.
+pub(crate) const BEZ_WYKONAWCY_S: f64 = 300.0;
+/// Nazwy sprawdzeń w `jarvo doctor`; `jarvo update` porównuje po nich wynik przed i po, więc nie zależą od języka.
+pub(crate) const NADZOR_BRAMY: &str = "nadzór bramy";
+pub(crate) const ZADANIA: &str = "zadania z listy";
+
 /// To, czego nie ma w wierszu polecenia: jednostka systemd wykonawcy i `HERMES_HOME` procesu (tylko Linux).
 struct Slady<'a> {
     jednostka: &'a dyn Fn(i32) -> Option<String>,
@@ -179,6 +195,151 @@ pub(crate) fn zatrzymaj_obce_bramy(root: &Path, dane: &Path) -> Result<Option<Za
     }))
 }
 
+struct Zadanie {
+    id: String,
+    pid: Option<i64>,
+    odcisk: Option<String>,
+    /// Ostatni ślad pracy: start albo znak życia, a bez PID-u wykonawcy także koniec rezerwacji zadania.
+    slad: f64,
+}
+
+impl Zadanie {
+    fn zyje(&self) -> bool {
+        let Some(odcisk) = nadzorca::odcisk_procesu(self.pid) else {
+            return false;
+        };
+        // Hermes zapisuje „<start systemu>|<start procesu>”; na Linuksie start procesu to ta sama liczba co nasz odcisk.
+        match self.odcisk.as_deref().and_then(|o| o.rsplit_once('|')) {
+            Some((_, start)) if LINUX => start == odcisk,
+            _ => true,
+        }
+    }
+}
+
+/// Zadania w stanie „pracuje” ze wszystkich tablic. Bazy, której nie da się odczytać, nie zgłaszamy: robi to Hermes.
+fn pracujace(u: &Uklad) -> Result<Vec<Zadanie>, Blad> {
+    let mut wynik = Vec::new();
+    for baza in telefon::bazy_kanbana(u)?.iter().filter(|b| b.is_file()) {
+        let mut czekanie = |s: Option<f64>| {
+            if let Some(s) = s {
+                std::thread::sleep(Duration::from_secs_f64(s));
+            }
+            Ok::<(), Blad>(())
+        };
+        let zadania = sqlite::odczyt(baza, Duration::from_secs(2), &mut czekanie, |db| {
+            db.prepare(
+                "SELECT id, worker_pid, CAST(worker_started_at AS TEXT), \
+                 CAST(MAX(COALESCE(started_at, 0), COALESCE(last_heartbeat_at, 0), \
+                 CASE WHEN worker_pid IS NULL THEN COALESCE(claim_expires, 0) ELSE 0 END) AS REAL) \
+                 FROM tasks WHERE status = 'running' ORDER BY id",
+            )?
+            .query_map([], |w| {
+                Ok(Zadanie {
+                    id: w.get(0)?,
+                    pid: w.get(1)?,
+                    odcisk: w.get(2)?,
+                    slad: w.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()
+        })?;
+        wynik.extend(zadania.unwrap_or_default());
+    }
+    Ok(wynik)
+}
+
+/// Kiedy ostatnio wstała brama nadzorcy (epoch): dopiero od tej chwili ma kto odebrać zadanie po zmarłym wykonawcy.
+fn start_bramy(brama: Option<&Value>) -> f64 {
+    ["od", "gotowa_od"]
+        .iter()
+        .filter_map(|k| brama?.get(*k)?.as_str())
+        .filter_map(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+        .map(|t| t.timestamp() as f64)
+        .fold(0.0, f64::max)
+}
+
+/// Dwa wiersze `jarvo doctor`: czy brama działa pod nadzorcą i czy każde pracujące zadanie ma żywego wykonawcę.
+/// `stan` to odpowiedź nadzorcy, `None` = serwis nie działa.
+pub(crate) fn sprawdzenia(u: &Uklad, stan: Option<&Value>, jezyk: Jezyk) -> Result<Vec<Value>, Blad> {
+    let brama = stan.and_then(|s| s.get("uslugi")?.get("brama"));
+    let procesy = procesy_z(&mut || Ok(())).unwrap_or_default();
+    let obce = rozpoznaj_dzialajace(&u.root, &u.dane, &procesy).bramy;
+    let mut opisy = Vec::new();
+    if let Some(b) = brama.filter(|b| b.get("stan").and_then(Value::as_str) == Some("ponowienie")) {
+        let powod = b.get("powod").map(tekst_pythona).unwrap_or_default();
+        opisy.push(jezyk.wybierz(
+            format!("brama nie działa, nadzorca czeka z ponownym startem ({powod})"),
+            format!("the gateway is down and the supervisor is waiting to start it again ({powod})"),
+        ));
+    }
+    if !obce.is_empty() {
+        let lista = obce.iter().map(Proces::opis).collect::<Vec<_>>().join(", ");
+        opisy.push(jezyk.wybierz(
+            format!("brama tej instalacji działa poza nadzorcą: {lista}"),
+            format!("a gateway of this installation runs outside the supervisor: {lista}"),
+        ));
+    }
+    let nadzor = if opisy.is_empty() {
+        let opis = jezyk.wybierz(
+            "żadna brama nie działa poza nadzorcą",
+            "no gateway runs outside the supervisor",
+        );
+        cli::wynik(NADZOR_BRAMY, "ok", opis, "")
+    } else {
+        let rada = if stan.is_some() {
+            jezyk.wybierz(
+                "Uruchom `jarvo serwis --restart brama`: nadzorca zatrzyma obcą bramę i wystartuje swoją. Gdy to nie \
+                 pomoże, przyczynę pokaże `jarvo logs brama`.",
+                "Run `jarvo serwis --restart brama`: the supervisor stops the stray gateway and starts its own. If \
+                 that doesn't help, `jarvo logs brama` shows the cause.",
+            )
+        } else {
+            jezyk.wybierz(
+                "Uruchom `jarvo up`: nadzorca zatrzyma obcą bramę i wystartuje swoją.",
+                "Run `jarvo up`: the supervisor stops the stray gateway and starts its own.",
+            )
+        };
+        cli::wynik(NADZOR_BRAMY, "blad", &opisy.join("; "), rada)
+    };
+
+    let granica = teraz_epoch() - BEZ_WYKONAWCY_S;
+    let bez_wykonawcy: Vec<String> = if start_bramy(brama) > granica {
+        Vec::new()
+    } else {
+        let zadania = pracujace(u)?.into_iter().filter(|z| z.slad <= granica && !z.zyje());
+        zadania.map(|z| z.id).collect()
+    };
+    let zadania = if bez_wykonawcy.is_empty() {
+        let opis = jezyk.wybierz(
+            "żadne nie czeka na wykonawcę, który już nie działa",
+            "none waits for a worker that is gone",
+        );
+        cli::wynik(ZADANIA, "ok", opis, "")
+    } else {
+        let lista = bez_wykonawcy.join(", ");
+        let minuty = (BEZ_WYKONAWCY_S / 60.0) as i64;
+        let opis = jezyk.wybierz(
+            format!("w stanie „pracuje” od ponad {minuty} min bez działającego wykonawcy: {lista}"),
+            format!("marked as running for over {minuty} min without a live worker: {lista}"),
+        );
+        let rada = if stan.is_some() {
+            jezyk.wybierz(
+                "Uruchom `jarvo serwis --restart brama`: po starcie brama oddaje takie zadania do kolejki. Zadanie, \
+                 którego już nie chcesz, odwołasz przez `jarvo flota stop <numer> <powód>`.",
+                "Run `jarvo serwis --restart brama`: after its start the gateway puts such tasks back in the queue. \
+                 Cancel a task you no longer want with `jarvo flota stop <number> <reason>`.",
+            )
+        } else {
+            jezyk.wybierz(
+                "Uruchom `jarvo up`: po starcie brama oddaje takie zadania do kolejki.",
+                "Run `jarvo up`: after its start the gateway puts such tasks back in the queue.",
+            )
+        };
+        cli::wynik(ZADANIA, "blad", &opis, rada)
+    };
+    Ok(vec![nadzor, zadania])
+}
+
 /// Prawdziwe procesy, które w `/proc` wyglądają jak Hermes tej instalacji (powłoka z `argv[0]` Pythona Hermesa).
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) mod proba {
@@ -233,7 +394,9 @@ pub(crate) mod proba {
 #[cfg(test)]
 mod testy {
     use super::*;
+    use jarvo_fundament::sciezki::WINDOWS;
     use jarvo_fundament::testowe::Katalog;
+    use serde_json::json;
     use std::collections::HashMap;
     use std::ffi::OsString;
 
@@ -254,6 +417,9 @@ mod testy {
         }
     }
 
+    const J: &str = if WINDOWS { "C:\\j" } else { "/j" };
+    const INNA: &str = if WINDOWS { "C:\\inna" } else { "/inna" };
+
     fn pidy(lista: &[Proces]) -> Vec<i32> {
         lista.iter().map(|p| p.pid).collect()
     }
@@ -271,8 +437,8 @@ mod testy {
 
     #[test]
     fn obca_brama_to_tylko_gateway_run_bez_nadzorcy_z_tych_samych_danych() {
-        let (root, dane) = (Path::new("/j"), Path::new("/j/dane"));
-        let py = "/j/program/hermes/venv/bin/python";
+        let (root, dane) = (Path::new(J), &Path::new(J).join("dane"));
+        let py = &format!("{J}/program/hermes/venv/bin/python");
         let lista = [
             proces(
                 1,
@@ -282,21 +448,24 @@ mod testy {
                 2,
                 &format!("{py} -m hermes_cli.main --profile default gateway run --quiet --idle-exit"),
             ),
-            proces(3, &format!("{py} /j/program/hermes/a6/hermes_cli/main.py gateway run")),
-            proces(4, "/bin/bash -c python -m hermes_cli.main gateway run /j/program"),
+            proces(3, &format!("{py} {J}/program/hermes/a6/hermes_cli/main.py gateway run")),
+            proces(
+                4,
+                &format!("/bin/bash -c python -m hermes_cli.main gateway run {J}/program"),
+            ),
             proces(5, &format!("{py} -m hermes_cli.main chat -q gateway run")),
             proces(6, &format!("{py} -m hermes_cli.main gateway run --quiet")),
             proces(
                 7,
-                "/inna/program/hermes/venv/bin/python -m hermes_cli.main gateway run --quiet",
+                &format!("{INNA}/program/hermes/venv/bin/python -m hermes_cli.main gateway run --quiet"),
             ),
         ];
         let slady = Slady {
             jednostka: &|_| None,
             // 6: osobna brama profilu, 2: nasze dane, reszta bez odczytu środowiska jak na macOS i Windows
             dom: &|pid| match pid {
-                2 => Some("/j/dane".to_owned()),
-                6 => Some("/j/dane/profiles/web".to_owned()),
+                2 => Some(tekst_sciezki(dane)),
+                6 => Some(tekst_sciezki(&dane.join("profiles").join("web"))),
                 _ => None,
             },
         };
@@ -307,15 +476,18 @@ mod testy {
 
     #[test]
     fn wykonawcy_to_cale_jednostki_tej_instalacji_i_klienci_poza_systemd() {
-        let (root, dane) = (Path::new("/j"), Path::new("/j/dane"));
+        let (root, dane) = (Path::new(J), &Path::new(J).join("dane"));
         let klient = "-P -m hermes_cli.kanban_worker_client";
         let lista = [
-            proces(1, &format!("/j/program/hermes/venv/bin/python {klient}")),
+            proces(1, &format!("{J}/program/hermes/venv/bin/python {klient}")),
             proces(2, "node serwer.js"),
-            proces(3, &format!("/inna/program/hermes/venv/bin/python {klient}")),
+            proces(3, &format!("{INNA}/program/hermes/venv/bin/python {klient}")),
             proces(4, "node inny.js"),
-            proces(5, &format!("/j/program/hermes/venv/bin/python {klient}")),
-            proces(6, "/j/program/hermes/venv/bin/python -m hermes_cli.main chat"),
+            proces(5, &format!("{J}/program/hermes/venv/bin/python {klient}")),
+            proces(
+                6,
+                &format!("{J}/program/hermes/venv/bin/python -m hermes_cli.main chat"),
+            ),
         ];
         let slady = Slady {
             jednostka: &|pid| match pid {
@@ -323,7 +495,7 @@ mod testy {
                 3 | 4 => Some("hermes-worker-kanban-t_0b-run-2.scope".to_owned()),
                 _ => None,
             },
-            dom: &|pid| (pid == 3).then(|| "/inna/dane/profiles/web".to_owned()),
+            dom: &|pid| (pid == 3).then(|| tekst_sciezki(&Path::new(INNA).join("dane").join("profiles"))),
         };
         let z = rozpoznaj(root, dane, &lista, &slady);
         let mut znalezione: Vec<(i32, Option<&str>)> = z.wykonawcy.iter().map(|(j, p)| (p.pid, j.as_deref())).collect();
@@ -353,5 +525,127 @@ mod testy {
         for p in [wykonawca, brama, cudza] {
             proba::dobij(p);
         }
+    }
+
+    fn tablica(u: &Uklad, zadania: &[(&str, Option<i64>, Option<String>, f64)]) {
+        let db = rusqlite::Connection::open(u.dane.join("kanban.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, status TEXT, started_at INTEGER, \
+             claim_expires INTEGER, worker_pid INTEGER, worker_started_at INTEGER, last_heartbeat_at INTEGER); \
+             DELETE FROM tasks;",
+        )
+        .unwrap();
+        for (id, pid, odcisk, slad) in zadania {
+            db.execute(
+                "INSERT INTO tasks VALUES (?1, 'running', 1, NULL, ?2, ?3, ?4)",
+                rusqlite::params![id, pid, odcisk, *slad as i64],
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn doctor_zglasza_zadanie_bez_zywego_wykonawcy() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let ja = i64::from(std::process::id());
+        let odcisk = nadzorca::odcisk_procesu(Some(ja)).unwrap();
+        let dawno = teraz_epoch() - BEZ_WYKONAWCY_S - 60.0;
+        let mut zadania = vec![
+            ("t_martwe", Some(999_999_999), None, dawno),
+            ("t_swieze", Some(999_999_999), None, teraz_epoch() - 30.0),
+            ("t_zywe", Some(ja), Some(format!("start-systemu|{odcisk}")), dawno),
+        ];
+        if LINUX {
+            // ten sam PID po innym procesie
+            zadania.push(("t_pid", Some(ja), Some("start-systemu|1".to_owned()), dawno));
+        }
+        tablica(&u, &zadania);
+        let oczekiwane = if LINUX { "t_martwe, t_pid" } else { "t_martwe" };
+        let stan = |od: f64| json!({"uslugi": {"brama": {"stan": "dziala", "od": nadzorca::iso(Some(od))}}});
+        let pl = sprawdzenia(&u, Some(&stan(dawno)), Jezyk::Pl).unwrap();
+        assert_eq!((&pl[1]["nazwa"], &pl[1]["stan"]), (&json!(ZADANIA), &json!("blad")));
+        assert_eq!(
+            pl[1]["opis"],
+            json!(format!(
+                "w stanie „pracuje” od ponad 5 min bez działającego wykonawcy: {oczekiwane}"
+            ))
+        );
+        assert!(
+            pl[1]["rada"]
+                .as_str()
+                .unwrap()
+                .contains("Uruchom `jarvo serwis --restart brama`")
+        );
+        let en = sprawdzenia(&u, None, Jezyk::En).unwrap();
+        assert_eq!((&en[1]["nazwa"], &en[1]["stan"]), (&json!(ZADANIA), &json!("blad")));
+        assert_eq!(
+            en[1]["opis"],
+            json!(format!(
+                "marked as running for over 5 min without a live worker: {oczekiwane}"
+            ))
+        );
+        assert!(en[1]["rada"].as_str().unwrap().starts_with("Run `jarvo up`"));
+        // Tuż po starcie bramy (np. po aktualizacji) zadanie ma jeszcze czas wrócić do kolejki.
+        let po_starcie = sprawdzenia(&u, Some(&stan(teraz_epoch() - 30.0)), Jezyk::Pl).unwrap();
+        assert_eq!(po_starcie[1]["stan"], json!("ok"));
+        tablica(&u, &zadania[1..3]);
+        assert_eq!(sprawdzenia(&u, None, Jezyk::Pl).unwrap()[1]["stan"], json!("ok"));
+    }
+
+    #[test]
+    fn doctor_zglasza_brame_w_ponowieniu() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let powod = "kod 75: usługa poprosiła o restart, 7. raz z rzędu po 6 s działania; ponowienie za 300 s";
+        let stan = json!({"uslugi": {"brama": {"stan": "ponowienie", "ostatni_kod": 75, "powod": powod}}});
+        for (jezyk, opis, rada) in [
+            (
+                Jezyk::Pl,
+                "brama nie działa, nadzorca czeka z ponownym startem",
+                "Uruchom `jarvo serwis",
+            ),
+            (
+                Jezyk::En,
+                "the gateway is down and the supervisor is waiting",
+                "Run `jarvo serwis",
+            ),
+        ] {
+            let w = &sprawdzenia(&u, Some(&stan), jezyk).unwrap()[0];
+            assert_eq!((&w["nazwa"], &w["stan"]), (&json!(NADZOR_BRAMY), &json!("blad")));
+            let tekst = w["opis"].as_str().unwrap();
+            assert!(tekst.starts_with(opis) && tekst.contains(powod), "{tekst}");
+            assert!(w["rada"].as_str().unwrap().starts_with(rada), "{w}");
+        }
+        let dziala = json!({"uslugi": {"brama": {"stan": "dziala", "gotowa": true}}});
+        assert_eq!(
+            sprawdzenia(&u, Some(&dziala), Jezyk::Pl).unwrap()[0]["stan"],
+            json!("ok")
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn doctor_zglasza_brame_poza_nadzorca() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let brama = proba::hermes(&u.root, &u.dane, proba::BRAMA_WYKONAWCY, false);
+        let dziala = json!({"uslugi": {"brama": {"stan": "dziala", "gotowa": true}}});
+        for (jezyk, opis) in [
+            (Jezyk::Pl, "brama tej instalacji działa poza nadzorcą: "),
+            (
+                Jezyk::En,
+                "a gateway of this installation runs outside the supervisor: ",
+            ),
+        ] {
+            let w = &sprawdzenia(&u, Some(&dziala), jezyk).unwrap()[0];
+            assert_eq!(w["stan"], json!("blad"));
+            let tekst = w["opis"].as_str().unwrap();
+            assert!(
+                tekst.starts_with(opis) && tekst.contains(&brama.id().to_string()),
+                "{tekst}"
+            );
+        }
+        proba::dobij(brama);
     }
 }

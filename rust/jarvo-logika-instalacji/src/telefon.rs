@@ -609,10 +609,8 @@ pub(crate) fn zainstalowane(u: &Uklad) -> Result<Vec<String>, Blad> {
         .collect())
 }
 
-/// Karty `running` wszystkich tablic: `<dane>/kanban.db` (default) i `<dane>/kanban/boards/<tablica>/kanban.db`.
-/// Brak pliku albo tabeli to brak kart; baza, której nie da się przeczytać, to błąd: pusta lista pozwoliłaby
-/// zrestartować bramę w środku pracy agenta.
-pub fn karty_w_toku(u: &Uklad) -> Result<Vec<Value>, Blad> {
+/// Bazy wszystkich tablic: `<dane>/kanban.db` (default) i `<dane>/kanban/boards/<tablica>/kanban.db`. Pliku może nie być.
+pub(crate) fn bazy_kanbana(u: &Uklad) -> Result<Vec<PathBuf>, Blad> {
     let mut bazy = vec![u.dane.join("kanban.db")];
     let boards = u.dane.join("kanban").join("boards");
     let mut z_tablic = match fs::read_dir(&boards) {
@@ -625,8 +623,14 @@ pub fn karty_w_toku(u: &Uklad) -> Result<Vec<Value>, Blad> {
     };
     z_tablic.sort_by_key(|p| system::normcase(p.as_os_str()));
     bazy.append(&mut z_tablic);
+    Ok(bazy)
+}
+
+/// Karty `running` wszystkich tablic. Brak pliku albo tabeli to brak kart; baza, której nie da się przeczytać, to błąd:
+/// pusta lista pozwoliłaby zrestartować bramę w środku pracy agenta.
+pub fn karty_w_toku(u: &Uklad) -> Result<Vec<Value>, Blad> {
     let mut karty = Vec::new();
-    for baza in bazy.iter().filter(|b| b.is_file()) {
+    for baza in bazy_kanbana(u)?.iter().filter(|b| b.is_file()) {
         match karty_z_bazy(baza) {
             Ok(k) => karty.extend(k),
             Err(e) if e.to_string().contains("no such table") => {}

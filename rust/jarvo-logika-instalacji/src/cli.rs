@@ -20,6 +20,7 @@ use crate::chrome;
 use crate::ekran::{Jezyk, Wyglad};
 use crate::manifest;
 use crate::srodowisko;
+use crate::wykonawcy;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry, wczytaj_json};
 use jarvo_fundament::sciezka::tekst_sciezki;
@@ -1165,6 +1166,12 @@ pub fn opis_statusu(r: &Value, z: &dyn Zaplecze) -> Result<String, Blad> {
     {
         w.extend(opis_uslug(stan)?);
     }
+    if let Some(Value::Array(klopoty)) = s_mapa.get("bledy") {
+        let etykieta = Jezyk::procesu().wybierz("  błąd:       ", "  error:      ");
+        for k in klopoty {
+            w.push(format!("{etykieta}{} {}", get_tekst(k, "opis")?, get_tekst(k, "rada")?));
+        }
+    }
     w.push(format!(
         "  autostart:  {}",
         opis_autostartu(element_ref(r, "autostart")?)?
@@ -1284,7 +1291,10 @@ pub fn zbierz_status(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Resu
     let panel_adres = z.adres_panelu(&env)?;
     let nakladka = stan_nakladki(u).unwrap_or(Value::Null);
     let panel_siec = ot.panel_siec_do_statusu(u)?;
+    let mut bledy = wykonawcy::sprawdzenia(u, stan.as_ref(), Jezyk::procesu())?;
+    bledy.retain(|w| w.get("stan").and_then(Value::as_str) == Some("blad"));
     let mut serwis = Map::new();
+    serwis.insert("bledy".to_owned(), Value::Array(bledy));
     serwis.insert("dziala".to_owned(), Value::Bool(stan.is_some()));
     serwis.insert("powod".to_owned(), Value::String(powod));
     serwis.insert(
@@ -2328,6 +2338,7 @@ pub(crate) fn zbierz_diagnoze(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze
     wyniki.push(sprawdz_hermesa(u, &app, z)?);
     wyniki.extend(sprawdz_porty(u, ot, stan.as_ref(), z)?);
     wyniki.push(sprawdz_brame(u, ot, stan.as_ref(), z)?);
+    wyniki.extend(wykonawcy::sprawdzenia(u, stan.as_ref(), Jezyk::procesu())?);
     wyniki.extend(sprawdz_narzedzia(u, z)?);
     wyniki.push(sprawdz_chrome(ot)?);
     wyniki.push(sprawdz_autostart(u, ot)?);
@@ -4475,6 +4486,57 @@ mod testy {
         assert_eq!(d["bledy"], json!(bledy));
         assert_eq!(d["uwagi"], json!(uwagi));
         assert!(bledy > 0);
+    }
+
+    #[test]
+    fn doctor_i_status_zglaszaja_brame_w_ponowieniu_i_zadanie_bez_wykonawcy() {
+        let t = Katalog::nowy();
+        let (m, u) = mock_diagnozy(&t);
+        let powod = "kod 75: usługa poprosiła o restart; ponowienie za 300 s";
+        let stan = |stan: &str| {
+            let brama = json!({"stan": stan, "ostatni_kod": 75, "powod": powod});
+            (Some(json!({"uslugi": {"brama": brama}})), String::new())
+        };
+        let nadzor = |d: &Value| {
+            let wyniki = d["wyniki"].as_array().unwrap().iter();
+            wyniki
+                .filter(|w| w["nazwa"] == json!("nadzór bramy"))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        *m.stan_serwisu.borrow_mut() = stan("dziala");
+        let przed = zbierz_diagnoze(&u, &m, &m).unwrap();
+        assert_eq!(nadzor(&przed)[0]["stan"], json!("ok"));
+        *m.stan_serwisu.borrow_mut() = stan("ponowienie");
+        let po = zbierz_diagnoze(&u, &m, &m).unwrap();
+        assert_eq!(nadzor(&po)[0]["stan"], json!("blad"));
+        assert_eq!(po["bledy"].as_i64(), przed["bledy"].as_i64().map(|n| n + 1));
+        let status = zbierz_status(&u, &m, &m).unwrap();
+        let wiersze = opis_statusu(&status, &m).unwrap();
+        let wiersz = wiersze.lines().find(|w| w.contains("jarvo serwis --restart brama"));
+        let wiersz = wiersz.unwrap_or_else(|| panic!("{wiersze}")).trim_start();
+        assert!(wiersz.starts_with("błąd:") || wiersz.starts_with("error:"), "{wiersz}");
+        *m.stan_serwisu.borrow_mut() = stan("dziala");
+        let status = zbierz_status(&u, &m, &m).unwrap();
+        assert_eq!(status["serwis"]["bledy"], json!([]));
+
+        fs::create_dir_all(&u.dane).unwrap();
+        let db = rusqlite::Connection::open(u.dane.join("kanban.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE tasks (id TEXT, status TEXT, started_at INTEGER, claim_expires INTEGER, worker_pid INTEGER, \
+             worker_started_at INTEGER, last_heartbeat_at INTEGER); \
+             INSERT INTO tasks VALUES ('t_10145b68', 'running', 1000, 2000, 999999999, NULL, 1100);",
+        )
+        .unwrap();
+        let d = zbierz_diagnoze(&u, &m, &m).unwrap();
+        let mut zadania = d["wyniki"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|w| w["nazwa"] == json!("zadania z listy"));
+        assert_eq!(zadania.next().map(|w| &w["stan"]), Some(&json!("blad")));
+        let status = opis_statusu(&zbierz_status(&u, &m, &m).unwrap(), &m).unwrap();
+        assert!(status.contains("t_10145b68"), "{status}");
     }
 
     #[test]

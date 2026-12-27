@@ -89,6 +89,8 @@ Windows: `%LOCALAPPDATA%\Jarvo\dane`, albo pod `JARVO_ROOT`).
 
 1. Uruchom `jarvo doctor` — wskazuje brakujące narzędzia, błędne uprawnienia albo nieaktualne wtyczki.
 2. Sprawdź `jarvo logs`.
+   Brama w ponowieniu, brama poza nadzorcą albo zadanie „pracuje” bez wykonawcy (te same błędy pokazuje `jarvo status`):
+   `jarvo serwis --restart brama`; nadzorca zatrzyma obcą bramę i wystartuje swoją, a ona odda zadania do kolejki.
 3. Jeśli przycisk aktualizacji w panelu zgłasza brak pomocnika: `jarvo serwis --restart aktualizacje`
    (gdy nadzorca stoi: `jarvo up`).
 4. Wyniki agentów w przeglądarce: panel HQ udostępnia serwer podglądu lokalnie, a link tworzy
