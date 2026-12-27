@@ -1841,8 +1841,21 @@ fn zapisz_atomowo(sciezka: &Path, tresc: &str) -> io::Result<()> {
     zapisz_bajty_atomowo(sciezka, tresc.as_bytes())
 }
 
+/// Próby: zapis pod tymi ścieżkami kończy się błędem (nazwa pliku tymczasowego nie jest już do przewidzenia).
+#[cfg(test)]
+static AWARIA_ZAPISU: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 fn zapisz_bajty_atomowo(sciezka: &Path, tresc: &[u8]) -> io::Result<()> {
     static NUMER: AtomicU64 = AtomicU64::new(0);
+    #[cfg(test)]
+    if AWARIA_ZAPISU
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|p| p == sciezka)
+    {
+        return Err(io::Error::other("próba: zapis pada"));
+    }
     fs::create_dir_all(rodzic_pathlib(sciezka))?;
     let mut tmp_nazwa = OsString::from(".");
     tmp_nazwa.push(sciezka.file_name().unwrap_or_default());

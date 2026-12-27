@@ -233,7 +233,7 @@ async fn blad_zapisu_profilu_cofa_opowiesc_takze_bez_zmiany_jezyka() {
     let historia = p.tekst("opowieść właściciela.md");
     let profil = p.tekst("USER.md");
     // Tylko zapis profilu kończy się błędem, katalog opowieści pozostaje zapisywalny.
-    fs::create_dir(p.plik(&format!(".USER.md.{}.tmp", std::process::id()))).unwrap();
+    AWARIA_ZAPISU.lock().unwrap().push(p.plik("USER.md"));
     for jezyk in [json!("en"), json!("pl"), Value::Null] {
         for tekst in ["", "Inna firma"] {
             let mut dane = json!({"imie": "Ola", "historia": tekst});
