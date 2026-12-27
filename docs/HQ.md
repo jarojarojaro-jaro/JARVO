@@ -988,7 +988,9 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   mają `w_toku` i wracają po kursorze `po`, aż się skończy. Oś rozmówcy omp to okno ostatnich 200 wpisów pliku sesji:
   pozycje mają stały numer wpisu z czytnika (`n`, nie miejsce w oknie), więc `po` przynosi nowe wpisy także przy
   długiej sesji, a otwarta grupa kroków na końcu (tura w toku) wraca jeszcze raz (28.11: indeks w oknie stał w miejscu,
-  `po` po turze Operatora wracał pusty i skończony żywy dymek zostawał zamiast odpowiedzi). Kursor jest
+  `po` po turze Operatora wracał pusty i skończony żywy dymek zostawał zamiast odpowiedzi). Wpisy aplikacji to
+  okno ostatnich 10 000, a ich numer to `seq` wpisu, więc w dłuższej rozmowie powrót też oddaje nowe wiadomości; kursor
+  sprzed 27.12 (miejsce w oknie) dostaje przy przesuniętym oknie `pelny: true`. Kursor jest
   nieprzezroczysty; zmiana pokolenia kompresji = `pelny: true`. Członek, którego state.db nie da się przeczytać
   (zmieniony schemat Hermesa), wypada z osi z `niedostepni: [agent]` zamiast błędu całej osi.
 - **Obserwator plików** (`obserwator.rs`, co 1 s, co 0,5 s przy pracy): state.db członków (przedłużenie
