@@ -13,7 +13,7 @@ const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
   "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "18-kroki-modelu.js", "33-komendy.js", "33-stopka.js", "37-podagenci.js", "37-poznajmy.js", "42-reaktor.js",
   "64-raporty.js", "64-brief.js", "65-os-floty.js", "65-os-teraz.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
-const PRZED = `const React = { useSyncExternalStore: (_, f) => f() }; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const EFEKTY = [], useEffect = (f, od) => { EFEKTY.push(Object.assign(f, { od })); };
+const PRZED = `const React = { useSyncExternalStore: (_, f) => f(), useDeferredValue: (v) => v }; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const EFEKTY = [], useEffect = (f, od) => { EFEKTY.push(Object.assign(f, { od })); };
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };
 const nazwaRozmowcy = (r) => (!isPL() && r.nazwa_en) || r.nazwa; const nazwaAgenta = (a) => a || "";\n`;
 const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfBezZnakow, ostStoi, ostNazwa, ostZasoby, ostWolneTekst, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, Raport, RaportPelny, briefDoWidoku, Brief, BladAkt, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
@@ -3365,7 +3365,7 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   let tel, fokus = false;
   const efekty = [], el = { contains: () => false, querySelectorAll: () => [], focus: () => { fokus = true; } };
-  const ctx = vm.createContext({ React: { useLayoutEffect() {} }, Zasoby: { daj() {} }, T, Czas,
+  const ctx = vm.createContext({ React: { useLayoutEffect() {} }, Zasoby: { daj() {} }, T, SLOWNIK, Czas,
     html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useTelefon: () => tel, cx: (...a) => a.join(" "),
     useRef: () => ({ current: el }), useState: (x) => [x?.visibility ? { left: 10 } : x, () => {}],
     useEffect: (f) => efekty.push(f), useWarstwa() {}, document: {}, setTimeout: () => 1,
@@ -5281,6 +5281,23 @@ for (const jezyk of ["pl", "en"]) {
   ASYNC.push((async function jezykRamkaIAwariaStartu() {
     for (const awaria of [null, "ramka", "czas", "import", "skrypt", "render"]) await probaStartu(awaria);
   })());
+
+  test(`Aktualizacje: kalendarz osi nie pobiera listy, zwinięta treść dołącza po tytule (${jezyk})`, () => {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    let pierwszy = true, pobrania = 0;
+    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, document: { body: {}, addEventListener() {} }, Ikona: "svg",
+      api: { aktualizacje: { lista: async () => { pobrania++; return listaAkt(); } } },
+      React: { useDeferredValue: (potem, teraz) => pierwszy ? teraz : potem },
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
+    });
+    const pokaz = vm.runInContext(zrodloStartu("64-raporty.js") + "\n;Zwiniete", kon);
+    assert.strictEqual(pobrania, 0);
+    const tytul = jezyk === "pl" ? "Odłożone" : "Later";
+    const render = () => JSON.stringify(pokaz({ tytul, children: "123456" }));
+    assert.ok(render().includes(tytul) && !render().includes("123456"));
+    pierwszy = false;
+    assert.ok(render().includes(tytul) && render().includes("123456"));
+  });
 
   test(`Oś: otwarta pozycja i porządek po dołączeniu reszty dnia (${jezyk})`, () => {
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
