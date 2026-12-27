@@ -2803,7 +2803,15 @@ impl Rejestr {
     fn aktywnosc_po_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>, stan: &str, dz_tekst: Option<&str>) {
         let nazwy = self.nazwy_agentow();
         let agent = jako_tekst(p.get("agent"));
-        let nazwa = nazwy.get(&agent).cloned().unwrap_or_else(|| agent.clone());
+        let Ok(db) = self.db() else {
+            return;
+        };
+        // sesja omp nie jest agentem floty: jej nazwę zna lista rozmówców (27.12: podgląd zaczynał się od „s:gpu:”)
+        let nazwa = nazwy.get(&agent).cloned().or_else(|| {
+            let r = db.rozmowca(db.polaczenie(), &agent).ok().flatten()?;
+            r.get("nazwa").and_then(Value::as_str).map(str::to_owned)
+        });
+        let nazwa = nazwa.unwrap_or_else(|| agent.clone());
         let tekst = match stan {
             "gotowe" => {
                 let t = jarvo_logika_panelu::hq_scalanie::bez_ciszy(dz_tekst.unwrap_or(""));
@@ -2828,9 +2836,6 @@ impl Rejestr {
         };
         let wid = jako_tekst(p.get("watek_id"));
         let otwarty = self.wewn.hub.subskrybowane_watki().contains(&wid);
-        let Ok(db) = self.db() else {
-            return;
-        };
         let podglad = format!("{nazwa}: {tekst}");
         let status = if stan == "blad" { Some("blad".to_owned()) } else { None };
         let w = z_k(|k| {

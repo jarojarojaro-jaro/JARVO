@@ -614,4 +614,4 @@ function TrescMd({ tekst, zywy = false, pomin = null, klasa }) {
 // Tekst w jednej linii (skrót wyniku, podgląd na liście, ostatni krok) bez składania Markdownu: zostaje sama treść, a znaki
 // znikają także wtedy, gdy ucięcie zostawiło je bez pary.
 const bezZnakowMd = (t) => String(t || "").replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1").replace(/\*\*|__|~~|`+|(^|\s)#{1,6}(?=\s)/g, "$1")
-  .replace(/(^|[\s(„"])\*(?=\S)([^*]*\S)\*/g, "$1$2").replace(/(^|\s)\*(?=\s+\S)/g, "$1").replace(/\s+/g, " ").trim();
+  .replace(/(^|[\s(„"])\*(?=\S)([^*]*\S)\*/g, "$1$2").replace(/(^|[^\d\s]\s+)\*(?=\s+\S)/g, "$1").replace(/\s+/g, " ").trim();

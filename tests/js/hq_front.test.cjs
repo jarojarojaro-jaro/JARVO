@@ -5670,6 +5670,25 @@ test("Rozmówca z zadaniem w tle: lista i nagłówek mówią to samo co blok zad
   } finally { T.wymus = null; }
 });
 
+// 27.12 właściciel: „s:gpu: …”, gwiazdki i „Bigshort · BIGSHORT: …” na liście rozmówców
+test("Podgląd na liście rozmówców to czysty tekst bez nazwy rozmówcy, przy którym stoi", () => {
+  const pokaz = rozmowcaNaEkranie();
+  const r = (klucz, nazwa, podglad, nazwa_en) => pokaz({ klucz, cel: nazwa, nazwa, nazwa_en, zaplecze: klucz.startsWith("s:") ? "omp" : "hermes", stan: "wolny", inne: 0, podglad }).lista[2];
+  try {
+    for (const j of ["pl", "en"]) {
+      T.wymus = j;
+      assert.strictEqual(r("s:gpu", "Kernel", "s:gpu: Sprawdzam Ult: autor porównuje się"), "Sprawdzam Ult: autor porównuje się");
+      assert.strictEqual(r("f:jarvo", "Jarvo", "Jarvo: **Zleciłem Sherlockowi research Reddita.** Sprawdzi `6` społeczności: * Uruchamianiu"), "Zleciłem Sherlockowi research Reddita. Sprawdzi 6 społeczności: Uruchamianiu");
+      assert.strictEqual(r("f:b", "Bigshort", "Bigshort · BIGSHORT: SEDNO: 274 okazje. • en…"), "274 okazje. • en…");
+      assert.strictEqual(r("f:w", "Workout", "Workout · Workout: podsumowanie tygodnia: SEDNO: ## +35 XP, **ucięte…"), "podsumowanie tygodnia: +35 XP, ucięte…");
+      assert.strictEqual(r("s:proba", "Próba silników", "Test engines: done", "Test engines"), "done");
+      // zdanie, które nazwą się tylko zaczyna, i mnożenie zostają
+      assert.strictEqual(r("f:jarvo", "Jarvo", "Jarvo: Jarvo działa, 2 * 3 = 6"), "Jarvo działa, 2 * 3 = 6");
+      assert.strictEqual(r("s:op", "Operator", "Ty: zrób"), j === "pl" ? "Ty: zrób" : "You: zrób");
+    }
+  } finally { T.wymus = null; }
+});
+
 test("Pasek: NowaRozmowa na #/nowa ma aria-current, nawigacja doładowuje pakiet widoku tylko raz", () => {
   const kod = fs.readFileSync(path.join(SRC, "30-pasek.js"), "utf8");
   const fragPre = kod.match(/^const prePakiet = .*$/m)[0];

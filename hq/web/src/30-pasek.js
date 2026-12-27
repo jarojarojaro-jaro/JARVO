@@ -136,6 +136,13 @@ function slowoStanu(r, st = stanRozmowcy(r)) {
   // sesja omp czeka na swoją pracę w tle, a agent floty sam wykonuje w tle zadanie z tablicy
   return T(st === "w_tle" && r.zaplecze !== "omp" ? "rozm.w_tle_zadanie" : `rozm.${st}`);
 }
+// Podgląd stoi przy nazwie rozmówcy, więc jej nie powtarza („Bigshort · BIGSHORT: …”, „s:gpu: …”), i jest samym tekstem
+function podgladRozmowcy(r) {
+  let t = bezZnakowMd(r.podglad);
+  const nazwy = [r.nazwa, r.nazwa_en, r.klucz].filter(Boolean).map((n) => n.toLowerCase());
+  for (let n; (n = nazwy.find((x) => t.toLowerCase().startsWith(x) && /^(?::| ·)\s/.test(t.slice(x.length))));) t = t.slice(n.length).replace(/^[:\s·]+/, "");
+  return t.replace(/(^|: )SEDNO:\s*/, "$1").replace(/^Ty: /, isPL() ? "Ty: " : "You: ");
+}
 // stan jako etykieta TARS (mono, wersaliki, kolor = stan: czerwień pracuje, bursztyn czeka) i reszta linijki
 // (podgląd ostatniej wiadomości, czekające w terminalu, powód niedostępności)
 function LiniaStanu({ r, podglad = true }) {
@@ -146,7 +153,7 @@ function LiniaStanu({ r, podglad = true }) {
   if (st !== stanRozmowcy(r)) cz.push(T("rozm.obok", { n: r.inne }));
   else if (st === "w_tle" && pracuja) cz.push(pracuja);
   else if ((st === "offline" || st === "w_tle") && r.powod) cz.push(tytulKarty(r.powod));
-  else if (podglad && r.podglad) cz.push(r.podglad);
+  else if (podglad && r.podglad) cz.push(podgladRozmowcy(r));
   return html`<em class=${`j-st ${klasaStanu(st)}`}>${slowoStanu(r, st)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
 }
 
