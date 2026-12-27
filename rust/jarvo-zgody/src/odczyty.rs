@@ -1,7 +1,10 @@
 //! Strażnik kluczy zgód: odczyty, kopie i wysyłka miejsc poufnych.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 4067-4743. Bez Pythona i PyO3.
 
-pub(crate) use crate::kasowanie::{KodPowloki, MAX_ZAGNIEZDZEN, POWLOKI, kod_powloki};
+pub(crate) use crate::kasowanie::{
+    KodPowloki, MAX_ZAGNIEZDZEN, POWLOKI, PS_Z_WARTOSCIA, cele_windows, kod_powloki, kod_powloki_windows, parametr_ps,
+    skrot_ps, wartosc_opcji,
+};
 use jarvo_fundament::wspolne::wartosc_lub;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -16,7 +19,7 @@ use jarvo_fundament::system;
 
 use crate::klucze::{Miejsca, nazwa_poufna};
 use crate::powloka::{
-    Arg, KLUCZOWE, KOD_PYTHONA, MAX_POLECENIA, NAGLOWKI, ODGLOB, PRZYPISANIE, Polecenie, Slowo, Zmienne,
+    Arg, Jezyk, KLUCZOWE, KOD_PYTHONA, MAX_POLECENIA, NAGLOWKI, ODGLOB, PRZYPISANIE, Polecenie, Slowo, Zmienne, windows,
 };
 
 pub(crate) const RADA_KLUCZA: &str = "użyj klucza bez wypisywania go (w tym samym poleceniu `set -a; . plik.env; set +a; program` albo narzędzie, które samo bierze swój klucz, jak ssh, git, gh czy adb), a właścicielowi podaj nazwę zmiennej, nie jej wartość";
@@ -512,10 +515,31 @@ pub(crate) fn kl_terminal(
     gl: usize,
     do_zmiennej: bool,
 ) {
+    kl_kod((polecenie, Jezyk::Powloka), cwd0, dom, mk, wynik, gl, do_zmiennej);
+}
+
+fn kl_kod(
+    (polecenie, jezyk): (&str, Jezyk),
+    cwd0: Option<&str>,
+    dom: &str,
+    mk: &Miejsca,
+    wynik: &mut Vec<Odczyt>,
+    gl: usize,
+    do_zmiennej: bool,
+) {
     if gl > MAX_ZAGNIEZDZEN || polecenie.chars().count() > MAX_POLECENIA {
         return;
     }
-    let Ok((polecenia, _)) = crate::powloka::rozbierz(polecenie) else {
+    let w_powloce = jezyk == Jezyk::Powloka;
+    let rozebrane = match jezyk {
+        Jezyk::Powloka => crate::powloka::rozbierz(polecenie).map(|(p, _)| p),
+        Jezyk::Cmd => windows::rozbierz_cmd(polecenie),
+        Jezyk::PowerShell => {
+            kl_metody_ps(polecenie, cwd0, dom, mk, wynik);
+            windows::rozbierz_powershell(polecenie)
+        }
+    };
+    let Ok(polecenia) = rozebrane else {
         return;
     };
     let mut cwd: Option<String> = cwd0.map(str::to_owned);
@@ -525,9 +549,10 @@ pub(crate) fn kl_terminal(
         slowo.czesci.len() == 1 && slowo.czesci[0].0 == 'u' && wartosci.contains(&slowo.czesci[0].1.as_str())
     };
     for p in &polecenia {
+        let do_zmiennej = do_zmiennej || p.do_zmiennej;
         let mut slowa = p.slowa.clone();
         let mut przypisania: Vec<Slowo> = Vec::new();
-        while !slowa.is_empty() {
+        while w_powloce && !slowa.is_empty() {
             let przypisanie = {
                 let cz = &slowa[0].czesci;
                 !cz.is_empty() && cz[0].0 == 'u' && PRZYPISANIE.is_match(&cz[0].1)
@@ -582,13 +607,15 @@ pub(crate) fn kl_terminal(
                     prog.as_str(),
                     "export" | "declare" | "local" | "readonly" | "typeset" | "env" | "eval" | "source" | "."
                 );
-            for s in &slowa {
+            // cmd i PowerShell oddają treść nawiasów jako osobne polecenia
+            for s in slowa.iter().filter(|_| w_powloce) {
                 kl_podstawienia(s, cwd.as_deref(), dom, mk, wynik, gl, do_zm);
             }
             let mut argi: Vec<Arg> = Vec::new();
             for s in slowa.iter().skip(1) {
                 argi.extend(crate::powloka::argumenty(s, &zmienne, dom));
             }
+            windows::przejscie(jezyk, &mut prog, &mut argi);
             if nazwa_ok.is_some() {
                 kl_polecenie(
                     Wejscie {
@@ -606,7 +633,10 @@ pub(crate) fn kl_terminal(
             }
             if matches!(prog.as_str(), "cd" | "pushd") && matches!(p.lacznik.as_str(), "" | ";" | "&&" | "||" | "\n") {
                 if argi.is_empty() {
-                    cwd = crate::sciezki::realna(dom, None, false, None);
+                    // `cd` bez celu w cmd tylko wypisuje katalog
+                    if jezyk != Jezyk::Cmd {
+                        cwd = crate::sciezki::realna(dom, None, false, None);
+                    }
                 } else {
                     cwd = match crate::powloka::sciezki_arg(&argi[0], cwd.as_deref(), dom) {
                         Some(v) if v.len() == 1 => Some(v[0].clone()),
@@ -629,15 +659,17 @@ pub(crate) fn kl_terminal(
             }
         }
         for (op, cel) in &p.przekierowania {
-            kl_podstawienia(
-                cel,
-                cwd.as_deref(),
-                dom,
-                mk,
-                wynik,
-                gl,
-                do_zmiennej || prog == "source" || prog == ".",
-            );
+            if w_powloce {
+                kl_podstawienia(
+                    cel,
+                    cwd.as_deref(),
+                    dom,
+                    mk,
+                    wynik,
+                    gl,
+                    do_zmiennej || prog == "source" || prog == ".",
+                );
+            }
             if !(op.as_str() == "<" || op.as_str() == "<>")
                 || do_zmiennej
                 || KL_WEJSCIE_DOZWOLONE.contains(&prog.as_str())
@@ -678,6 +710,22 @@ pub(crate) fn kl_polecenie(
     let (prog, argi, cwd, _) = crate::kasowanie::bez_owijek(prog, argi, cwd, dom);
     if prog.is_empty() || prog == "source" || prog == "." {
         return;
+    }
+    if let Some((jezyk, kody)) = kod_powloki_windows(&prog, &argi, p, &mut Vec::new()) {
+        for kod in kody {
+            kl_kod((&kod, jezyk), cwd.as_deref(), dom, mk, wynik, gl + 1, do_zmiennej);
+        }
+        return;
+    }
+    if p.jezyk != Jezyk::Powloka {
+        let wejscie = Wejscie {
+            prog: &prog,
+            argi: &argi,
+            p,
+        };
+        if kl_windows(wejscie, cwd.as_deref(), dom, mk, wynik, do_zmiennej) {
+            return;
+        }
     }
     let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
 
@@ -820,6 +868,155 @@ pub(crate) fn kl_polecenie(
     } else if KL_WYPISUJACE.contains(&prog.as_str()) && !do_zmiennej {
         kl_czytnik(&prog, &argi, cwd.as_deref(), dom, mk, wynik);
     }
+}
+
+/// Metody .NET, które w PowerShellu czytają plik podany w napisie: `[IO.File]::ReadAllBytes('.env')`.
+static KL_PS_CZYTA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)::(?:ReadAll(?:Text|Lines|Bytes)|ReadLines|Open(?:Read|Text)?|Copy|Move)\s*\(|StreamReader|FileStream|\.UploadFile\(")
+        .expect("wzór odczytu metodą .NET")
+});
+static DOM_PS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\$(?:env:USERPROFILE|\{env:USERPROFILE\}|env:HOME)").expect("wzór domu w PowerShellu")
+});
+
+fn kl_metody_ps(kod: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
+    if !KL_PS_CZYTA.is_match(kod) {
+        return;
+    }
+    let trafienie = kl_literaly(kod).into_iter().find_map(|t| {
+        let t = podmien_home(&DOM_PS.replace(t, "$$HOME"), dom);
+        kl_literal_poufny(&t, cwd, dom, mk)
+    });
+    zglos(wynik, "powershell", trafienie.into_iter().collect());
+}
+
+/// Odczyt i kopia poleceniem cmd albo PowerShella; `false`, gdy `prog` nie jest z Windows.
+fn kl_windows(
+    wejscie: Wejscie,
+    cwd: Option<&str>,
+    dom: &str,
+    mk: &Miejsca,
+    wynik: &mut Vec<Odczyt>,
+    do_zmiennej: bool,
+) -> bool {
+    let Wejscie { prog, argi, p } = wejscie;
+    let ps = p.jezyk == Jezyk::PowerShell;
+    let szuka = match prog {
+        "findstr" => true,
+        "find" => !ps,
+        "select-string" | "sls" => ps,
+        _ => false,
+    };
+    let kopiuje = match prog {
+        "copy" | "move" | "xcopy" | "robocopy" => true,
+        "cp" | "mv" | "copy-item" | "cpi" | "move-item" | "mi" | "compress-archive" => ps,
+        _ => false,
+    };
+    let czyta = match prog {
+        "type" | "certutil" => true,
+        "cat" | "get-content" | "gc" | "format-hex" | "fhx" | "import-csv" | "ipcsv" => ps,
+        _ => szuka,
+    };
+    if !czyta && !kopiuje {
+        return false;
+    }
+    // osobne programy mają opcje z ukośnikiem także w PowerShellu
+    let parametry = ps && !matches!(prog, "findstr" | "certutil" | "xcopy" | "robocopy");
+    let mut nazwane: Vec<Arg> = Vec::new();
+    let mut slowa: Vec<Arg> = Vec::new();
+    let mut cel: Option<Arg> = None;
+    let mut wzor = false;
+    let mut rek = matches!(prog, "robocopy" | "compress-archive");
+    let mut i = 0usize;
+    while let Some(a) = argi.get(i) {
+        i += 1;
+        if !parametry {
+            let t = a.plaski().unwrap_or_default().to_lowercase();
+            if t.starts_with(['/', '-']) {
+                wzor = wzor || t.starts_with("/c:") || t.starts_with("/g:");
+                rek = rek || t.split('/').any(|o| matches!(o, "s" | "e"));
+                // `/s` to opcja, a `/home/…` ścieżka
+                if !t[1..].contains('/') {
+                    continue;
+                }
+            }
+        } else if let Some((o, po_dwukropku)) = parametr_ps(a) {
+            let doslownie = o == "lp" || "literalpath".starts_with(&o);
+            if doslownie || "path".starts_with(&o) || o == "pspath" {
+                let wartosc = wartosc_opcji(po_dwukropku, argi, &mut i);
+                nazwane.extend(wartosc.iter().flat_map(|v| cele_windows(v, p.jezyk, doslownie)));
+            } else if kopiuje && "destinationpath".starts_with(&o) {
+                cel = wartosc_opcji(po_dwukropku, argi, &mut i);
+            } else if "recurse".starts_with(&o) {
+                rek = true;
+            } else if (szuka && "pattern".starts_with(&o)) || skrot_ps(&o, PS_Z_WARTOSCIA) {
+                wzor = wzor || "pattern".starts_with(&o);
+                i += usize::from(po_dwukropku.is_none());
+            }
+            continue;
+        }
+        slowa.extend(cele_windows(a, p.jezyk, false));
+    }
+    if szuka && !wzor && !slowa.is_empty() {
+        slowa.remove(0);
+    }
+    if czyta {
+        if !do_zmiennej {
+            let filtr = Filtr {
+                drzewo: rek,
+                ..Filtr::pliki()
+            };
+            for a in nazwane.iter().chain(&slowa) {
+                zglos(wynik, prog, kl_poufne(a, cwd, dom, mk, &filtr));
+            }
+        }
+        return true;
+    }
+    let slowo = |t: &str| Arg {
+        tekst: Some(t.to_owned()),
+        pokaz: t.to_owned(),
+    };
+    if prog == "robocopy" && slowa.len() > 2 {
+        // `robocopy skąd dokąd plik…`
+        let pliki = slowa.split_off(2);
+        let skad = slowa[0].plaski().unwrap_or_default();
+        slowa = pliki
+            .iter()
+            .filter_map(|a| {
+                Some(slowo(&format!(
+                    "{skad}{}{}",
+                    std::path::MAIN_SEPARATOR,
+                    a.tekst.as_deref()?
+                )))
+            })
+            .chain(slowa.pop())
+            .collect();
+    }
+    nazwane.append(&mut slowa);
+    let cel = match cel {
+        None if nazwane.len() > 1 => nazwane.pop(),
+        cel => cel,
+    };
+    // bez celu kopia ląduje w bieżącym katalogu
+    let cel = cel.unwrap_or_else(|| slowo("."));
+    let zrodla = nazwane.into_iter().flat_map(|a| match a.tekst.as_deref() {
+        // `copy .env+b.txt c.txt` skleja pliki
+        Some(t) if prog == "copy" && !ps && t.contains('+') => t.split('+').map(slowo).collect(),
+        _ => vec![a],
+    });
+    let opcje = [rek.then_some("-r"), Some("--")].into_iter().flatten().map(slowo);
+    let przed = wynik.len();
+    if prog == "compress-archive" {
+        let argi: Vec<Arg> = opcje.chain([cel]).chain(zrodla).collect();
+        kl_kopia("zip", &argi, cwd, dom, mk, wynik);
+    } else {
+        let argi: Vec<Arg> = opcje.chain(zrodla).chain([cel]).collect();
+        kl_kopia("cp", &argi, cwd, dom, mk, wynik);
+    }
+    for o in &mut wynik[przed..] {
+        prog.clone_into(&mut o.program);
+    }
+    true
 }
 
 pub(crate) fn kl_czytnik(

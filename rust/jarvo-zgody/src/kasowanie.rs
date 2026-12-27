@@ -2087,7 +2087,7 @@ fn przelacznik(po_dwukropku: &Option<Arg>) -> Option<bool> {
 /// Cele jednego słowa: `Remove-Item a,b` ma dwa, `Remove-Item 'a, b'` jeden. W samym bashu cudzysłowów już nie widać,
 /// więc liczy się i całe słowo, i jego części. Gwiazdka działa w cmd i PowerShellu także w cudzysłowie, a po
 /// `-LiteralPath` (`doslownie`) wcale.
-fn cele_windows(a: &Arg, jezyk: Jezyk, doslownie: bool) -> Vec<Arg> {
+pub(crate) fn cele_windows(a: &Arg, jezyk: Jezyk, doslownie: bool) -> Vec<Arg> {
     let Some(t) = a.tekst.as_deref() else {
         return vec![a.clone()];
     };
@@ -2154,20 +2154,36 @@ fn polecenie_windows(
         if prog == "kill" && sygnal.is_some_and(|s| s == "s" || regex_sygnal().is_match(s).unwrap_or(false)) {
             kill_cmd(argi, wynik);
         }
-    } else if prog == "cmd" {
-        let mut opcje = argi.iter().enumerate();
-        if let Some((i, przyklejony)) = opcje.find_map(|(i, a)| Some((i, kod_po_opcji_cmd(a)?))) {
-            let kod: Vec<Arg> = przyklejony.into_iter().chain(argi[i + 1..].iter().cloned()).collect();
-            if let Some(kod) = kod_z_argumentow(&kod, wynik) {
-                zagniezdzone_polecenie(&kod, Jezyk::Cmd, cwd, dom, wynik, glebokosc);
-            }
-        } else {
-            for kod in kod_z_wejscia(p) {
-                zagniezdzone_polecenie(&kod, Jezyk::Cmd, cwd, dom, wynik, glebokosc);
-            }
+    } else if let Some((jezyk, kody)) = kod_powloki_windows(prog, argi, p, wynik) {
+        for kod in kody {
+            zagniezdzone_polecenie(&kod, jezyk, cwd, dom, wynik, glebokosc);
         }
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Kod, który wykona `cmd`, `powershell` albo `iex`, i jego język; `None`, gdy `prog` to inny program. Kod o nieznanej
+/// treści trafia do `wynik` tak jak w bashu.
+pub(crate) fn kod_powloki_windows(
+    prog: &str,
+    argi: &[Arg],
+    p: &Polecenie,
+    wynik: &mut Vec<Kasowanie>,
+) -> Option<(Jezyk, Vec<String>)> {
+    if prog == "cmd" {
+        let mut opcje = argi.iter().enumerate();
+        let kody = match opcje.find_map(|(i, a)| Some((i, kod_po_opcji_cmd(a)?))) {
+            Some((i, przyklejony)) => {
+                let kod: Vec<Arg> = przyklejony.into_iter().chain(argi[i + 1..].iter().cloned()).collect();
+                kod_z_argumentow(&kod, wynik).into_iter().collect()
+            }
+            None => kod_z_wejscia(p),
+        };
+        Some((Jezyk::Cmd, kody))
     } else if prog == "powershell" || prog == "pwsh" {
-        powershell(argi, p, cwd, dom, wynik, glebokosc);
+        Some((Jezyk::PowerShell, powershell(argi, p, wynik)))
     } else if p.jezyk == Jezyk::PowerShell && matches!(prog, "iex" | "invoke-expression") {
         // `-Command` nazywa jedyny parametr, a kod stoi po nim albo po dwukropku
         let mut kod: Vec<Arg> = Vec::new();
@@ -2181,13 +2197,10 @@ fn polecenie_windows(
                 Some(_) => {}
             }
         }
-        if let Some(kod) = kod_z_argumentow(&kod, wynik) {
-            zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc);
-        }
+        Some((Jezyk::PowerShell, kod_z_argumentow(&kod, wynik).into_iter().collect()))
     } else {
-        return false;
+        None
     }
-    true
 }
 
 /// Opcje programu PowerShell bez wartości w następnym słowie.
@@ -2220,7 +2233,7 @@ fn parametr_powershella(a: &Arg) -> Option<(String, Option<Arg>)> {
 
 /// Kod PowerShella z `-Command`, z `-EncodedCommand` i ze standardowego wejścia. Skrypt z pliku (`-File`) jest tym
 /// samym, czym `bash plik.sh`: strażnik kasowania go nie czyta, o zgodę pyta ogólna reguła dla programów.
-fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
+fn powershell(argi: &[Arg], p: &Polecenie, wynik: &mut Vec<Kasowanie>) -> Vec<String> {
     let mut i = 0usize;
     let mut przyklejony = None;
     while let Some(a) = argi.get(i) {
@@ -2232,18 +2245,19 @@ fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
             przyklejony = po_dwukropku;
             break;
         } else if o == "ec" || "encodedcommand".starts_with(&o) {
-            let Some(kod) = wartosc_opcji(po_dwukropku, argi, &mut i) else {
-                return;
+            let Some(zakodowany) = wartosc_opcji(po_dwukropku, argi, &mut i) else {
+                return Vec::new();
             };
-            match kod.plaski().as_deref().and_then(kod_z_base64) {
-                Some(kod) => zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc),
-                None => kasowanie_nierozebrane(&kod.pokaz, "zakodowane polecenie, którego nie da się odczytać", wynik),
+            let kod = zakodowany.plaski().as_deref().and_then(kod_z_base64);
+            if kod.is_none() {
+                let powod = "zakodowane polecenie, którego nie da się odczytać";
+                kasowanie_nierozebrane(&zakodowany.pokaz, powod, wynik);
             }
-            return;
+            return kod.into_iter().collect();
         } else if "file".starts_with(&o) {
             let plik = wartosc_opcji(po_dwukropku, argi, &mut i).and_then(|plik| plik.plaski());
             if plik.as_deref() != Some("-") {
-                return;
+                return Vec::new();
             }
         } else if po_dwukropku.is_none()
             && !skrot_ps(&o, PRZELACZNIKI_POWERSHELLA)
@@ -2254,9 +2268,7 @@ fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
     }
     let kod: Vec<Arg> = przyklejony.into_iter().chain(argi.iter().skip(i).cloned()).collect();
     let kod = kod_z_argumentow(&kod, wynik);
-    for kod in kod.into_iter().chain(kod_z_wejscia(p)) {
-        zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc);
-    }
+    kod.into_iter().chain(kod_z_wejscia(p)).collect()
 }
 
 /// Kod z `-EncodedCommand`: base64 tekstu UTF-16LE, także bez końcowych `=`.
