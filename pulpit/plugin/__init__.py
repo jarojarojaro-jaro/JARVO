@@ -27,14 +27,9 @@ if _REPO not in sys.path:
 
 from jarvo.wtyczki import pulpit as _pulpit_hak  # noqa: E402
 
-_ENV_KLUCZE = (
-    "JARVO_ROOT", "HERMES_HOME", "HERMES_KANBAN_TASK", "JARVO_PULPIT_DISPLAY",
-    "DISPLAY", "JARVO_HERMES_PYTHON", "HOME", "USERPROFILE", "PATH", "TMPDIR", "TEMP", "TMP",
-)
-
 
 def _env() -> Dict[str, str]:
-    return {k: os.environ[k] for k in _ENV_KLUCZE if k in os.environ}
+    return {k: os.environ[k] for k in _STALE["env"] if k in os.environ}
 
 
 _STALE = _pulpit_hak({}, "stale")
@@ -51,17 +46,8 @@ SCHEMAT: Dict[str, Any] = _STALE["schemat"]
 
 def _binarka() -> str:
     """Znajduje program `jarvo` tej samej wersji (w próbach `JARVO_PULPIT_BIN`, w instalacji `<app>/bin/jarvo`)."""
-    proba = os.environ.get("JARVO_PULPIT_BIN", "").strip()
-    if proba:
-        return proba
-    app = os.environ.get("JARVO_REPO", "")
-    if not app:
-        tu = Path(__file__).resolve().parent
-        if tu.parts[-2:] == ("pulpit", "plugin"):
-            app = str(tu.parents[1])
-    if app:
-        return str(Path(app) / "bin" / ("jarvo.exe" if os.name == "nt" else "jarvo"))
-    return "jarvo"
+    return _pulpit_hak({}, "binarka", proba=os.getenv("JARVO_PULPIT_BIN"), repo=os.getenv("JARVO_REPO"),
+                       plugin=Path(__file__).resolve().parent)
 
 
 # ---------------------------------------------------------------------------------------------- silnik
@@ -70,7 +56,7 @@ class _Silnik:
     """Proces `jarvo skrypt silnik <ekran>` z rozmową JSON w wierszach; jedno polecenie naraz."""
 
     def __init__(self) -> None:
-        ekran = os.environ.get("JARVO_PULPIT_DISPLAY") or os.environ.get("DISPLAY") or ":0"
+        ekran = _pulpit_hak({}, "ekran", env=_env())
         self.p = subprocess.Popen([_binarka(), "skrypt", "silnik", ekran], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   env={**os.environ, "JARVO_PULPIT_LOGI": str(katalog_stanu())},
@@ -197,31 +183,30 @@ def wynik(odp: dict) -> Any:
 
 def obsluz(args: Dict[str, Any], **kontekst: Any) -> Any:
     args = dict(args or {})
-    akcja = str(args.get("akcja") or "zobacz")
-    if akcja not in AKCJE:
-        return "BŁĄD pulpit: akcja " + ", ".join(AKCJE)
-    if akcja in DZIALANIA:
-        klucz = f"{os.getpid()}:{kontekst.get('session_id') or kontekst.get('task_id') or ''}"
-        zajete = zajmij(klucz)
+    plan = _pulpit_hak({}, "plan", args=args, pid=os.getpid(), session_id=kontekst.get("session_id"),
+                       task_id=kontekst.get("task_id"))
+    if isinstance(plan, str):
+        return plan
+    if plan["klucz"] is not None:
+        zajete = zajmij(plan["klucz"])
         if zajete:
-            return "ODMOWA: " + zajete
+            return _pulpit_hak({}, "blad", powod=zajete, odmowa=True)
     try:
-        for k in ([args] if akcja == "uruchom" else []) + [k for k in (args.get("kroki") or [])
-                                                            if isinstance(k, dict) and k.get("akcja") == "uruchom"]:
-            if str(k.get("program") or "").strip().lower() in Z_MANIFESTU:
-                k["polecenie"] = program_z_manifestu(str(k["program"]).strip().lower())
+        for indeks, nazwa in plan["programy"]:
+            krok = args if indeks is None else args["kroki"][indeks]
+            krok["polecenie"] = program_z_manifestu(nazwa)
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:
-        return f"BŁĄD pulpit: {e}"
+        return _pulpit_hak({}, "blad", powod=str(e))
     with _LOCK:
         try:
             s = _silnik()
-            return wynik(s.wywolaj(args, CZASY.get(akcja, 60.0)))
+            return wynik(s.wywolaj(args, plan["czas"]))
         except (RuntimeError, ConnectionError, TimeoutError, OSError) as e:
             stary = _STAN.get("silnik")
             if stary is not None:
                 stary.zamknij()
             _STAN["silnik"] = None
-            return f"BŁĄD pulpit: {e}"
+            return _pulpit_hak({}, "blad", powod=str(e))
 
 
 def dostepny() -> bool:

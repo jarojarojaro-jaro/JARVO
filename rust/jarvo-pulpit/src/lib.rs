@@ -14,7 +14,7 @@ use std::time::SystemTime;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::tekst_pythona;
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::otoczenie::Otoczenie;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
@@ -99,8 +99,82 @@ pub(crate) fn schemat() -> Value {
     })
 }
 
+const CZASY: [(&str, f64); 4] = [("uruchom", 200.0), ("czekaj", 75.0), ("pisz", 300.0), ("kroki", 400.0)];
+
 pub fn czasy() -> Value {
-    json!({"uruchom": 200.0, "czekaj": 75.0, "pisz": 300.0, "kroki": 400.0})
+    CZASY.into_iter().map(|(k, v)| (k.to_owned(), Value::from(v))).collect()
+}
+
+fn binarka(dane: &Value) -> String {
+    let proba = system::py_strip(dane["proba"].as_str().unwrap_or_default());
+    if !proba.is_empty() {
+        return proba.to_owned();
+    }
+    let plugin = Path::new(dane["plugin"].as_str().unwrap_or_default());
+    let app = dane["repo"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(Path::new)
+        .or_else(|| plugin.ancestors().nth(2).filter(|_| plugin.ends_with("pulpit/plugin")));
+    let Some(app) = app else {
+        return "jarvo".to_owned();
+    };
+    system::pathlib(app.as_os_str())
+        .join("bin")
+        .join(if cfg!(windows) { "jarvo.exe" } else { "jarvo" })
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn ekran(env: &Value) -> &str {
+    ["JARVO_PULPIT_DISPLAY", "DISPLAY"]
+        .into_iter()
+        .find_map(|k| env[k].as_str().filter(|s| !s.is_empty()))
+        .unwrap_or(":0")
+}
+
+fn blad(odmowa: bool, powod: &str) -> Value {
+    let pref = if odmowa { "ODMOWA: " } else { "BŁĄD pulpit: " };
+    Value::String(format!("{pref}{powod}"))
+}
+
+/// Plan przed wejściem do silnika. Programy z manifestu wolno przygotować dopiero po zajęciu pulpitu.
+fn plan(dane: &Value) -> Value {
+    let args = &dane["args"];
+    let akcja = match args.get("akcja").filter(|v| prawdziwa(v)) {
+        None => "zobacz",
+        Some(v) => v.as_str().unwrap_or_default(),
+    };
+    if !AKCJE.contains(&akcja) {
+        return blad(false, &format!("akcja {}", AKCJE.join(", ")));
+    }
+    let klucz = DZIALANIA.contains(&akcja).then(|| {
+        let id = ["session_id", "task_id"]
+            .into_iter()
+            .find_map(|k| dane.get(k).filter(|v| prawdziwa(v)))
+            .map(tekst_pythona)
+            .unwrap_or_default();
+        format!("{}:{id}", dane["pid"])
+    });
+    let czas = CZASY.iter().find(|(k, _)| *k == akcja).map_or(60.0, |(_, t)| *t);
+    let mut programy = Vec::new();
+    let mut dodaj = |indeks: Option<usize>, krok: &Value| {
+        if krok["akcja"] == "uruchom"
+            && let Some(nazwa) = krok["program"].as_str()
+        {
+            let nazwa = system::py_strip(nazwa).to_lowercase();
+            if Z_MANIFESTU.contains(&nazwa.as_str()) {
+                programy.push(json!([indeks, nazwa]));
+            }
+        }
+    };
+    dodaj(None, args);
+    if let Some(kroki) = args["kroki"].as_array() {
+        for (i, krok) in kroki.iter().enumerate() {
+            dodaj(Some(i), krok);
+        }
+    }
+    json!({"klucz": klucz, "czas": czas, "programy": programy})
 }
 
 fn env_str(env: &Value, klucz: &str) -> String {
@@ -334,26 +408,22 @@ pub(crate) fn zapisz_zrzut(b64: &str, cache_dir: Option<&Path>, env: &Value) -> 
 
 /// Formatowanie odpowiedzi silnika dla modelu (tekst błędu/odmowy albo koperta `_multimodal`).
 pub(crate) fn wynik(odp: &Value, obraz_natywnie: bool, cache_dir: Option<&Path>, env: &Value) -> Value {
-    let ok = odp.get("ok").is_some_and(jarvo_fundament::json::prawdziwa);
+    let ok = odp.get("ok").is_some_and(prawdziwa);
     if !ok {
-        let odmowa = odp.get("odmowa").is_some_and(jarvo_fundament::json::prawdziwa);
-        let pref = if odmowa { "ODMOWA: " } else { "BŁĄD pulpit: " };
-        let blad = odp
+        let odmowa = odp.get("odmowa").is_some_and(prawdziwa);
+        let powod = odp
             .get("blad")
-            .filter(|v| jarvo_fundament::json::prawdziwa(v))
+            .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .unwrap_or_else(|| "nieznany błąd".to_owned());
-        return Value::String(format!("{pref}{blad}"));
+        return blad(odmowa, &powod);
     }
     let mut tekst = odp
         .get("tekst")
-        .filter(|v| jarvo_fundament::json::prawdziwa(v))
+        .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_else(|| "ok".to_owned());
-    let b64 = odp
-        .get("obraz")
-        .filter(|v| jarvo_fundament::json::prawdziwa(v))
-        .and_then(Value::as_str);
+    let b64 = odp.get("obraz").filter(|v| prawdziwa(v)).and_then(Value::as_str);
     let Some(b64) = b64 else {
         return Value::String(tekst);
     };
@@ -432,7 +502,16 @@ pub fn dyspozytor(nazwa: &str, dane: &Value) -> Result<Value, Blad> {
             "akcje": AKCJE,
             "z_manifestu": Z_MANIFESTU,
             "schemat": schemat(),
+            "env": ["JARVO_ROOT", "HERMES_HOME", "HERMES_KANBAN_TASK", "JARVO_PULPIT_DISPLAY",
+                    "DISPLAY", "JARVO_HERMES_PYTHON", "HOME", "USERPROFILE", "PATH", "TMPDIR", "TEMP", "TMP"],
         })),
+        "pulpit.binarka" => Ok(Value::String(binarka(dane))),
+        "pulpit.ekran" => Ok(Value::from(ekran(env))),
+        "pulpit.plan" => Ok(plan(dane)),
+        "pulpit.blad" => Ok(blad(
+            prawdziwa(&dane["odmowa"]),
+            dane["powod"].as_str().unwrap_or_default(),
+        )),
         "pulpit.katalog_stanu" => Ok(Value::String(katalog_stanu(env)?.to_string_lossy().into_owned())),
         "pulpit.kto" => Ok(Value::String(kto(env))),
         "pulpit.zajmij" => {
@@ -478,6 +557,66 @@ pub fn dyspozytor(nazwa: &str, dane: &Value) -> Result<Value, Blad> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plan_klikniecia_i_odmowa_przed_silnikiem() {
+        let klik = json!({"pid": 42, "session_id": "s1", "task_id": "t_9", "args": {"akcja": "klik", "numer": 3}});
+        let plan = dyspozytor("pulpit.plan", &klik).unwrap();
+        assert_eq!(plan["klucz"], "42:s1");
+        assert_eq!(plan["czas"], 60.0);
+        let zajete = json!({"odmowa": true, "powod": "pulpit zajęty: test"});
+        assert_eq!(
+            dyspozytor("pulpit.blad", &zajete).unwrap(),
+            "ODMOWA: pulpit zajęty: test"
+        );
+        assert_eq!(
+            dyspozytor("pulpit.plan", &json!({"args": {"akcja": "rm"}})).unwrap(),
+            "BŁĄD pulpit: akcja zobacz, klik, pisz, klawisz, przewin, przeciagnij, okna, aktywuj, zamknij, uruchom, czekaj, kroki"
+        );
+        for args in [json!({}), json!({"akcja": "okna"}), json!({"akcja": "zobacz"})] {
+            let plan = dyspozytor("pulpit.plan", &json!({"args": args})).unwrap();
+            assert_eq!(plan, json!({"klucz": null, "czas": 60.0, "programy": []}));
+        }
+    }
+
+    #[test]
+    fn plan_programow_z_manifestu_i_czasy() {
+        let kroki = json!({"akcja": "kroki", "kroki": [
+            null, {"akcja": "klik", "program": "inkscape"}, {"akcja": "uruchom", "program": "  Inkscape "},
+            {"akcja": "uruchom", "program": "inne"}
+        ]});
+        let p = plan(&json!({"pid": 42, "session_id": "", "task_id": "t_9", "args": kroki}));
+        assert_eq!(
+            p,
+            json!({"klucz": "42:t_9", "czas": 400.0, "programy": [[2, "inkscape"]]})
+        );
+        let p = plan(&json!({"pid": 42, "args": {"akcja": "uruchom", "program": "KDENLIVE"}}));
+        assert_eq!(
+            p,
+            json!({"klucz": "42:", "czas": 200.0, "programy": [[null, "kdenlive"]]})
+        );
+        for (akcja, czas) in [("pisz", 300.0), ("czekaj", 75.0)] {
+            assert_eq!(plan(&json!({"args": {"akcja": akcja}}))["czas"], czas);
+        }
+        let blad = dyspozytor("pulpit.blad", &json!({"powod": "kdenlive: brak instalacji natywnej"})).unwrap();
+        assert_eq!(blad, "BŁĄD pulpit: kdenlive: brak instalacji natywnej");
+    }
+
+    #[test]
+    fn binarka_i_ekran_silnika() {
+        let nazwa = if cfg!(windows) { "jarvo.exe" } else { "jarvo" };
+        let mut dane = json!({"plugin": "app/pulpit/plugin", "proba": "  "});
+        assert_eq!(Path::new(&binarka(&dane)), Path::new("app/bin").join(nazwa));
+        dane["repo"] = json!("inne");
+        assert_eq!(Path::new(&binarka(&dane)), Path::new("inne/bin").join(nazwa));
+        dane["proba"] = json!("  /tmp/brak-jarvo  ");
+        assert_eq!(dyspozytor("pulpit.binarka", &dane).unwrap(), "/tmp/brak-jarvo");
+        assert_eq!(binarka(&json!({"plugin": "inne/plugin"})), "jarvo");
+        let dane = json!({"env": {"JARVO_PULPIT_DISPLAY": ":99", "DISPLAY": ":1"}});
+        assert_eq!(dyspozytor("pulpit.ekran", &dane).unwrap(), ":99");
+        assert_eq!(ekran(&json!({"JARVO_PULPIT_DISPLAY": "", "DISPLAY": ":1"})), ":1");
+        assert_eq!(ekran(&json!({})), ":0");
+    }
 
     #[test]
     fn zamek_i_odmowa() {
