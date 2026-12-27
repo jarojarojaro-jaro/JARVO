@@ -5,7 +5,7 @@ import { createHash, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createSecureServer } from "node:http2";
-import { loadavg, tmpdir } from "node:os";
+import { cpus, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as odczekaj } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
@@ -82,6 +82,11 @@ function odtworz(req, res) {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     res.write(`event: hello\ndata: ${JSON.stringify({ wersja })}\n\n`);
     return;
+  }
+  // Subskrypcja po otwarciu pyta o przyrost. W statycznym zapisie po ostatnim wpisie nic nie przybyło.
+  if (url === `${hq}rozmowy/${rozmowa}/os` && new URLSearchParams(req.url.split("?")[1]).get("po") === dane[url].po) {
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    return res.end(JSON.stringify({ pozycje: [], po: dane[url].po, przed: null }));
   }
   if (!pamiec.has(url)) pamiec.set(url, zbuduj(url));
   const o = pamiec.get(url);
@@ -201,10 +206,18 @@ function podsumuj(proby) {
     return [k, { min: a[0], mediana: a[a.length >> 1], max: a.at(-1) }];
   }));
 }
-const wynik = { wersja, profil, zapis: skrot(JSON.stringify([dane, statyczne, strona])), progi, ekrany: {}, bledy: [] };
+const wynik = { wersja, poprzednia: wzorzec?.wersja, lekki, profil, zapis: skrot(JSON.stringify([dane, statyczne, strona])), progi, ekrany: {}, bledy: [] };
+function procesor() {
+  const czasy = cpus().map((p) => p.times);
+  return { razem: czasy.reduce((n, c) => n + c.user + c.nice + c.sys + c.idle + c.irq, 0), wolne: czasy.reduce((n, c) => n + c.idle, 0) };
+}
 async function pomiar() {
   if (wzorzec && (wzorzec.zapis !== wynik.zapis || JSON.stringify(wzorzec.profil) !== JSON.stringify(profil))) throw new Error("Niezgodny profil lub zapis odpowiedzi");
   const pem = execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-subj", "/CN=localhost", "-keyout", "-", "-out", "-"], { stdio: ["ignore", "pipe", "ignore"] });
+  const przed = procesor();
+  await odczekaj(500);
+  const po = procesor();
+  wynik.wolnyProcesorProcent = Math.round(100 * (po.wolne - przed.wolne) / (po.razem - przed.razem));
   const s = createSecureServer({ key: pem, cert: pem }, odtworz);
   s.listen(0, "127.0.0.1");
   await once(s, "listening");
