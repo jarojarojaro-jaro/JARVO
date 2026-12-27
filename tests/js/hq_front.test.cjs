@@ -3392,6 +3392,29 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
     + "\n;globalThis.U = { SEKCJE_USTAWIEN, wierszeUzycia, pozycjeEksportu, zapytanieEksportu };", ctx, { filename: "62-ustawienia.js" });
   const U = ctx.U;
 
+  test("Dostęp: adres sieci i jego kopia używają HTTPS na MagicDNS, bez portu HTTP", () => {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    const dostep = { wlaczony: true, nasluch: true, nazwa: "serwer.ts.net", adres: "100.64.0.5", port: 9119 };
+    Object.assign(ctx, {
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
+      useSklep: (f) => f({ dostep }), Ikona: "i", Przycisk: "button",
+    });
+    const widok = vm.runInContext("SekcjaDostep", ctx);
+    try {
+      for (const jezyk of ["pl", "en"]) {
+        T.wymus = jezyk;
+        for (const [https, nazwa, adres] of [[true, "serwer.ts.net", "https://serwer.ts.net"],
+          [false, "serwer.ts.net", "http://serwer.ts.net:9119"], [false, "", "http://100.64.0.5:9119"]]) {
+          Object.assign(dostep, { https, nazwa });
+          const wiersz = widok()[1].dzieci[0];
+          assert.strictEqual(wiersz.props.tytul, jezyk === "pl" ? "Panel w sieci działa" : "Panel on the network is up");
+          assert.strictEqual(wiersz.props.opis, adres);
+          assert.strictEqual(wiersz.dzieci[0].props.kod, adres);
+        }
+      }
+    } finally { T.wymus = null; }
+  });
+
   test("Ustawienia › Użycie: konta z oknami w procentach z odnowieniem, bez liczb jednym zdaniem, PL i EN", () => {
     const ids = U.SEKCJE_USTAWIEN.map((s) => s.id);
     assert.ok(ids.indexOf("uzycie") === ids.indexOf("model") + 1 && ids.includes("eksport"));

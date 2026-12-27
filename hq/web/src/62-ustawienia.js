@@ -391,9 +391,16 @@ function SekcjaPowiadomienia() {
 
 // Dostęp (tylko odczyt, GET /app `dostep`): panel w sieci; adres raz, pod tytułem (długi łamie się), z „Kopiuj”;
 // klucz jednorazowy wydaje `jarvo panel klucz`
+function adresPanelu(d) {
+  if (!d || !(d.nazwa || d.adres)) return "";
+  // Tailscale Serve przyjmuje HTTPS na nazwie MagicDNS, port nasłuchu dotyczy tylko HTTP.
+  if (d.https && d.nazwa) return `https://${d.nazwa}`;
+  return `http://${d.nazwa || d.adres}${d.port ? `:${d.port}` : ""}`;
+}
+
 function SekcjaDostep() {
   const d = useSklep((s) => s.dostep);
-  const adres = d && (d.nazwa || d.adres) ? `http://${d.nazwa || d.adres}${d.port ? `:${d.port}` : ""}` : "";
+  const adres = adresPanelu(d);
   const stan = !d ? "brak" : !d.wlaczony ? "wyl" : d.blad ? "blad" : d.nasluch ? "ok" : "czeka";
   return html`<${Naglowek} id="dostep"/>
     <div class="j-karta" data-stan=${stan}>
