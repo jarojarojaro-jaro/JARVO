@@ -3048,6 +3048,48 @@ test("Os: myśl pisze się na żywo jednym krokiem (kid), koniec myśli podmieni
   eq(s.przebiegi.p1.kroki[0].komentarz.length, 2048);                             // ogon jak serwer (MYSL_MAKS)
 });
 
+test("Hermes: w trakcie myślenia widać tekst kroku i tempo, nie licznik generowania", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  let s;
+  const ctx = vm.createContext({
+    Os, T, Czas, Pisanie, plytko, nazwaAgenta: String, isPL: () => T.wymus === "pl",
+    React: { memo: (f) => f, useId: () => "krok", useLayoutEffect() {} },
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), cx: (...a) => a.filter(Boolean).join(" "),
+    useSklep: (f) => f(s), sklep: { stan: () => s }, useState: (x) => [typeof x === "function" ? x() : x, () => {}],
+    useMemo: (f) => f(), useCallback: (f) => f, useRef: (current) => ({ current }), useEffect() {},
+    PrzyciskNaZywo: "device", Przycisk: "button", NaZywo: { ostatnie() {}, ostatnieWatku() {} },
+  });
+  const kod = ["32-wiadomosc.js", "33-kompozytor.js"].map((p) => fs.readFileSync(path.join(SRC, p), "utf8")).join("\n");
+  const { PasekNaZywo, ZywyDymek, PracaTury } = vm.runInContext(kod + "\n;({ PasekNaZywo, ZywyDymek, PracaTury })", ctx);
+  const rozwin = (x) => {
+    if (Array.isArray(x)) return x.flatMap(rozwin);
+    if (!x || !x.typ) return [x];
+    if (typeof x.typ === "function") return rozwin(x.typ(x.props));
+    return [x, ...x.dzieci.flatMap(rozwin)];
+  };
+  try {
+    for (const [jezyk, mysl, stan, tempo] of [["pl", "Sprawdzam liczby.", "Myśli", "4,5"], ["en", "Checking numbers.", "Thinking", "4.5"]]) {
+      T.wymus = jezyk;
+      s = { przebiegi: { p: { id: "p", stan: "pracuje", agent: "jarvo", tekst: "", kroki: [] } } };
+      const z = (typ, d, k) => { s = Os.zastosujZdarzenie(s, typ, { id: "p", ...d }, k); };
+      const k = { ts: 5, komentarz: "", mysl: true, kid: "m", trwa: true };
+      z("przebieg.narzedzie", { faza: "start", krok: k }, "e.1");
+      z("przebieg.krokd", { kid: "m", tekst: mysl, ostatnie_at: 6 }, "e.2");
+      eq(Os.postepGenerowania(s.przebiegi.p, 22), stan);
+      z("przebieg.postep", { postep: { strumien: true, tokeny: 52, tps: 4.5 } }, "e.3");
+      const p = s.przebiegi.p;
+      const dymek = ZywyDymek({ p, ctx: { watek: "w" } });
+      const praca = dymek.dzieci.find((x) => x && x.typ === PracaTury);
+      assert.ok(rozwin(praca).includes(mysl));
+      assert.ok(!dymek.dzieci.some((x) => x?.props?.class === "j-pisze-wrap"));
+      const pasek = PasekNaZywo({ przebiegi: [p], watek: "w" });
+      eq(pasek.dzieci.find((x) => x?.props?.class === "j-zywo-t").dzieci[0], `${stan} · ${tempo} t/s`);
+      z("przebieg.narzedzie", { faza: "zmiana", krok: { ...k, trwa: false, komentarz: mysl }, ostatnie_at: p.postep_at }, "e.4");
+      eq(Os.postepGenerowania(s.przebiegi.p, p.postep_at + 6), jezyk === "pl" ? "Generuje · 0:06" : "Generating · 0:06");
+    }
+  } finally { T.wymus = null; }
+});
+
 test("Os: krok pisania argumentów narzędzia (generuje) i postęp w pasku przy ciszy >= 5 s", () => {
   // 1) krok tool.generating -> tool.started (zmiana tym samym kid, bez dubla) -> tool.completed (koniec)
   let s = { przebiegi: { p1: { id: "p1", watek_id: "w1", stan: "pracuje", tekst: "", kroki: [], komentarze: [], przyjety_at: 100 } } };

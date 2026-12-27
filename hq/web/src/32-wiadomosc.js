@@ -663,7 +663,7 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
     (ctx.watek && s.lokalne && s.lokalne[ctx.watek])
     || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai")
   ));
-  const czekaNaSlowo = trwa && !tresc && !zgoda && p.stan !== "kolejka";
+  const czekaNaSlowo = trwa && !tresc && !zgoda && p.stan !== "kolejka" && !Os.trwaMysl(kroki);
   const postepCzytania = usePostepLokalny(czekaNaSlowo && lokalny) || (czekaNaSlowo && !lokalny ? Os.czytaRozmowe(p.postep) : null);
   const oczekiwanie = czekaNaSlowo && poDopisku && Os.odpowiedzNaDopisek(p);
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>

@@ -882,21 +882,26 @@ const Os = (() => {
     if (k.generuje) return GEN_PLIK.has(k.narzedzie) ? ` ${T("krok.gen_plik")}` : k.narzedzie === "browser_exec" ? ` ${T("krok.gen_strona")}` : "…";
     return "";
   }
+  const tempo = (n) => (n >= 10 ? String(Math.round(n)) : isPL() ? n.toFixed(1).replace(".", ",") : n.toFixed(1));
   function tekstTokenow(g) {
     const ile = formatLiczbe(g.tokeny), n = Number(g.tps) || 0;
-    if (n > 0) return T("przebieg.generuje_tokeny_tps", { ile, tps: n >= 10 ? String(Math.round(n)) : isPL() ? n.toFixed(1).replace(".", ",") : n.toFixed(1) });
+    if (n > 0) return T("przebieg.generuje_tokeny_tps", { ile, tps: tempo(n) });
     return T("przebieg.generuje_tokeny", { ile });
   }
   // TEMPO_SWIEZE (s): tempo z własnego strumienia tury (`run.tempo`, model lokalny) pokazywane od razu, póki świeże;
   // bez niego (chmura, cisza) jak wcześniej: po 5 s ciszy postęp z liczników albo sam czas
   const TEMPO_SWIEZE = 3;
+  function trwaMysl(kroki) {
+    const k = kroki && kroki[kroki.length - 1];
+    return !!(k && k.mysl && k.trwa);
+  }
   function postepGenerowania(p, teraz) {
     if (!p || (p.stan !== "pracuje" && !(p.stan === "przyjety" && !p.powod))) return null;
-    if ((p.kroki || []).some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null)) return null;
     const g = p.postep;
-    if (g && g.strumien) {
-      if (g.tokeny > 0 && p.postep_at && (teraz || 0) - p.postep_at < TEMPO_SWIEZE) return tekstTokenow(g);
-    }
+    const swieze = g && g.strumien && p.postep_at && (teraz || 0) - p.postep_at < TEMPO_SWIEZE;
+    if (trwaMysl(p.kroki)) return swieze && g.tps > 0 ? T("przebieg.mysli_tps", { tps: tempo(Number(g.tps)) }) : T("przebieg.mysli");
+    if (p.kroki && p.kroki.some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null)) return null;
+    if (swieze && g.tokeny > 0) return tekstTokenow(g);
     const ost = p.ostatnie_zdarzenie_at || p.przyjety_at || p.utworzony_at;
     const cisza = ost ? Math.floor((teraz || 0) - ost) : 0;
     if (cisza < 5) return null;
@@ -923,7 +928,7 @@ const Os = (() => {
 
   return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    noweOdTad, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
+    noweOdTad, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, trwaMysl, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };

@@ -140,23 +140,21 @@ function PasekNaZywo({ przebiegi, watek }) {
   const zywy = useSklep((s) => {
     const q = p && s.przebiegi[p.id];
     if (!q) return null;
-    const kr = q.kroki || [];
+    const mysli = Os.trwaMysl(q.kroki);
     return {
-      stan: q.stan, powod: q.powod, przyjety_at: q.przyjety_at, utworzony_at: q.utworzony_at,
-      ostatnie_zdarzenie_at: q.ostatnie_zdarzenie_at ? Math.floor(q.ostatnie_zdarzenie_at) : null,
-      postep: q.postep || null, postep_at: q.postep_at || null, krok: q.stan === "pracuje" ? Os.krokiPodsumowanie(kr).ostatni : null,
-      wykonuje: kr.some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null),
+      mysli, gen: Os.postepGenerowania(q, teraz),
+      krok: !mysli && q.stan === "pracuje" ? Os.krokiPodsumowanie(q.kroki).ostatni : null,
     };
   }, plytko);
   const krok = zywy && zywy.krok;
   const postepCzytania = useSklep((s) => {
-    if (!p || p.stan !== "pracuje" || !s.reaktor || !s.reaktor.ok || Date.now() - s.reaktor.ts > 5000) return null;
+    if (!p || p.stan !== "pracuje" || (zywy && zywy.mysli) || !s.reaktor || !s.reaktor.ok || Date.now() - s.reaktor.ts > 5000) return null;
     const lok = Boolean((watek && s.lokalne && s.lokalne[watek]) || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai"));
     return lok ? Os.postepCzytania(s.reaktor.llm) : null;
   });
   // sama prośba o zgodę: karta w wątku mówi wszystko, pasek by ją powtarzał (Esc Esc dalej zatrzymuje)
   if (!przebiegi.length || przebiegi.every((x) => x.stan === "czeka_na_zgode")) return null;
-  const gen = !postepCzytania && zywy ? Os.postepGenerowania({ ...zywy, kroki: zywy.wykonuje ? [{ czas_ms: null }] : [] }, teraz) : null;
+  const gen = !postepCzytania && zywy ? zywy.gen : null;
   const trwa = !!(krok && krok.czas_ms == null);
   const krokEl = krok && html`<b>${czasownik(krok)}</b>`;
   const tekstPaska = trwa ? (krok.generuje && gen ? html`${krokEl} · ${gen}` : krokEl) : (postepCzytania || gen || krokEl || stanPracy(p));
