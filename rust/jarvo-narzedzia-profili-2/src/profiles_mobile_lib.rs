@@ -2,6 +2,7 @@
 //! odpowiedzi), daty, wynik kontroli i zapis raportów (jarvo skrypt mobile_lib).
 
 use crate::profiles_seo_check::ISO_8859_2;
+use jarvo_fundament::wspolne::dekoduj_tabele;
 use jarvo_fundament::wspolne::dni_w_miesiacu;
 use jarvo_fundament::wspolne::{WIN_1250, WIN_1252};
 use std::collections::HashMap;
@@ -1093,19 +1094,6 @@ fn odp_z_json(tekst: &str) -> Result<Odpowiedz, Blad> {
         typ,
         przekierowania,
     })
-}
-
-fn dekoduj_tabele(bajty: &[u8], tabela: &[u16; 128]) -> String {
-    bajty
-        .iter()
-        .map(|&b| {
-            if b < 128 {
-                char::from(b)
-            } else {
-                char::from_u32(u32::from(tabela[usize::from(b - 128)])).unwrap_or('\u{FFFD}')
-            }
-        })
-        .collect()
 }
 
 fn normalizuj_kodowanie(nazwa: &str) -> String {

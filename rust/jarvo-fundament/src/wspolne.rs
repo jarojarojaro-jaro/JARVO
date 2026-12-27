@@ -1518,6 +1518,20 @@ pub const ISO_8859_2: [u16; 128] = [
     0x0163, 0x02D9,
 ];
 
+/// Tekst z bajtów kodowania jednobajtowego: poniżej 128 ASCII, wyżej znak z tabeli (`WIN_1250`, `WIN_1252`, `ISO_8859_2`).
+pub fn dekoduj_tabele(bajty: &[u8], tabela: &[u16; 128]) -> String {
+    bajty
+        .iter()
+        .map(|&b| {
+            if b < 128 {
+                char::from(b)
+            } else {
+                char::from_u32(u32::from(tabela[usize::from(b - 128)])).unwrap_or('\u{FFFD}')
+            }
+        })
+        .collect()
+}
+
 pub fn wyglada_na_liczbe_ujemna(s: &str) -> bool {
     let Some(reszta) = s.strip_prefix('-') else {
         return false;

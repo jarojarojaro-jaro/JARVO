@@ -4,6 +4,7 @@
 //! z `profiles_lowca_lib`, kontakty, województwa i JSONL z tego samego modułu. Wypisuje stdout
 //! i stderr jak oryginał i zwraca jego kod wyjścia; `prog` to `jarvo skrypt przetargi`.
 
+use jarvo_fundament::wspolne::dekoduj_tabele;
 pub(crate) use jarvo_fundament::wspolne::{ISO_8859_2, WIN_1250, WIN_1252};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -35,18 +36,6 @@ pub(crate) fn normalizuj_kodowanie(nazwa: &str) -> String {
     wynik
 }
 
-fn dekoduj_tabele(bajty: &[u8], tabela: &[u16; 128]) -> String {
-    bajty
-        .iter()
-        .map(|&b| {
-            if b < 128 {
-                char::from(b)
-            } else {
-                char::from_u32(u32::from(tabela[usize::from(b - 128)])).unwrap_or('\u{FFFD}')
-            }
-        })
-        .collect()
-}
 
 fn dekoduj_bajty(bajty: &[u8], charset: &str) -> Result<String, Blad> {
     let nazwa = normalizuj_kodowanie(charset);
