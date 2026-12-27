@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS zadania (
 );
 CREATE INDEX IF NOT EXISTS zadania_start ON zadania(start_at);
 CREATE INDEX IF NOT EXISTS zadania_stan ON zadania(stan);
+CREATE INDEX IF NOT EXISTS zadania_czas ON zadania(COALESCE(start_at, koniec_at, zmieniono_at));
 CREATE TABLE IF NOT EXISTS stan (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
 "#;
 const INDEKS_KLUCZA: &str = "CREATE INDEX IF NOT EXISTS zadania_klucz ON zadania(klucz)";
@@ -3040,6 +3041,19 @@ mod testy {
             assert!(!tekst.contains("q7_x2k") && !tekst.contains("tajne1234"), "{tekst}");
         }
         assert!(w.tytul.starts_with("masz klucz [ukryte]"), "{}", w.tytul);
+    }
+
+    #[test]
+    fn dzien_osi_czyta_sie_z_indeksu_a_nie_z_calej_tabeli() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        let db = z.baza().unwrap();
+        let g = zablokuj(db.as_ref());
+        let czas = crate::os_floty::CZAS_WPISU;
+        let sql =
+            format!("EXPLAIN QUERY PLAN SELECT * FROM zadania WHERE {czas} >= 1 AND {czas} < 2 ORDER BY {czas} DESC, id");
+        let plan: String = g.query_row(&sql, [], |w| w.get(3)).unwrap();
+        assert!(plan.contains("zadania_czas"), "{plan}");
     }
 
     /// Wiersz osi: tytuł, stan, start, koniec, wynik.

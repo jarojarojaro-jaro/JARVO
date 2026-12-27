@@ -31,6 +31,9 @@ use tokio::task::spawn_blocking;
 use unicode_normalization::UnicodeNormalization;
 
 const DNI_MAKS: i64 = 60;
+/// Chwila wpisu na osi. Ten sam zapis ma indeks `zadania_czas` (`zbieracz.rs`): bez niego każde otwarcie osi czytało
+/// całą tabelę razem z treścią zadań (7,5 tys. wpisów, ponad 100 ms).
+pub(crate) const CZAS_WPISU: &str = "COALESCE(start_at, koniec_at, zmieniono_at)";
 const DZIEN_MAKS: i64 = 1000;
 const SZUKAJ_MAKS: i64 = 100;
 const FRAZA_MAKS: usize = 200;
@@ -390,7 +393,7 @@ pub(crate) fn lista(
         return Ok(Value::Object(mapa));
     }
     let (od, do_) = granice_dnia(dzien_).ok_or(BladOs::Dnia)?;
-    let start = "COALESCE(start_at, koniec_at, zmieniono_at)";
+    let start = CZAS_WPISU;
     let agenci: Vec<&str> = agent.unwrap_or("").split(',').filter(|a| !a.is_empty()).collect();
     let warunek = if agenci.is_empty() {
         String::new()
@@ -525,7 +528,7 @@ fn szukaj(plik: &Path, q: Option<&str>, agent: Option<&str>, limit: i64) -> Resu
     } else {
         format!("{warunek} AND agent IN ({})", vec!["?"; agenci.len()].join(", "))
     };
-    let start = "COALESCE(start_at, koniec_at, zmieniono_at)";
+    let start = CZAS_WPISU;
     let skrot_sql = SKROT.join(", ");
     let sql = format!(
         "SELECT {skrot_sql}, prompt, wynik_pelny FROM zadania WHERE {warunek_agenci} \
