@@ -16,6 +16,7 @@ use axum::routing::{get, post};
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::{przenosne::Zamek, sqlite};
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
+use jarvo_logika_panelu::hq_budzenia::warunek_odpowiedzi;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_karty::{self, PrzebiegZrodla, StanZrodla};
 use rusqlite::OptionalExtension;
@@ -224,22 +225,29 @@ fn zapisz_odpowiedz(
             |r| r.get::<_, String>(0),
         )
         .optional()?;
+    let po_bledzie = |blad| match aktualne() {
+        Ok(false) => Nieaktualne,
+        _ => blad,
+    };
     match zapisany {
         Some(tekst) if tekst != komentarz => return Err(Nieaktualne),
         Some(_) => {}
         None => {
+            let warunek = warunek_odpowiedzi(odp.pytanie, true);
             hermes(
                 "odpowiedz_karty",
-                json!({"baza": baza, "karta": tid, "tekst": komentarz}),
+                json!({"baza": baza, "karta": tid, "tekst": komentarz, "warunek": warunek}),
             )
-            .map_err(|_| Zapis)?;
+            .map_err(|_| po_bledzie(Zapis))?;
         }
     }
-    // unblock_task ma własną transakcję. Po zmianie próby nie wolno odblokować kolejnej.
-    if aktualne().map_err(|_| Wznowienie)?
-        && hermes("wznow_karte", json!({"baza": baza, "karta": tid})).map_err(|_| Wznowienie)? != true
-    {
-        return Err(Wznowienie);
+    if !aktualne().map_err(|_| Wznowienie)? {
+        return Err(Nieaktualne);
+    }
+    let warunek = warunek_odpowiedzi(odp.pytanie, false);
+    let dane = json!({"baza": baza, "karta": tid, "warunek": warunek});
+    if !matches!(hermes("wznow_karte", dane), Ok(Value::Bool(true))) {
+        return Err(po_bledzie(Wznowienie));
     }
     Ok(())
 }
@@ -384,13 +392,14 @@ mod testy {
         let dom = tablica();
         let home = dom.path();
         let okno = |tekst: &str| {
-            let baza = Connection::open(home.join("kanban.db")).unwrap();
             let odp = Odpowiedz {
                 tekst: tekst.to_owned(),
                 ..odpowiedz_a()
             };
             zapisz_odpowiedz(home, "t_aaaa", &odp, |operacja, dane| {
                 assert_eq!(dane["karta"], "t_aaaa");
+                let baza = Connection::open(home.join("kanban.db")).unwrap();
+                baza.execute(dane["warunek"].as_str().unwrap(), []).unwrap();
                 match operacja {
                     "odpowiedz_karty" => wpisz(&baza, &dane),
                     "wznow_karte" => {
@@ -418,6 +427,41 @@ mod testy {
             zapisz_odpowiedz(home, "t_bbbb", &odpowiedz_a(), |_, _| unreachable!()),
             Err(BladOdpowiedzi::Nieaktualne)
         );
+    }
+
+    #[test]
+    fn nowa_blokada_przed_wznowieniem_nie_przyjmuje_starej_odpowiedzi() {
+        for zmiana in ["odpowiedz_karty", "wznow_karte"] {
+            let dom = tablica();
+            let home = dom.path();
+            let baza = Connection::open(home.join("kanban.db")).unwrap();
+            let wynik = zapisz_odpowiedz(home, "t_aaaa", &odpowiedz_a(), |op, dane| {
+                let pomocnik = Connection::open(home.join("kanban.db")).unwrap();
+                pomocnik.execute(dane["warunek"].as_str().unwrap(), []).unwrap();
+                if op == zmiana {
+                    baza.execute_batch(
+                        r#"INSERT INTO task_events VALUES (18,'t_aaaa',10,'blocked',
+                           '{"kind":"needs_input","reason":"C / D?"}',8);"#,
+                    )
+                    .unwrap();
+                }
+                let zapis = if op == "odpowiedz_karty" {
+                    pomocnik.execute(
+                        "INSERT INTO task_comments VALUES ('t_aaaa','wlasciciel','[HQ:13] A')",
+                        [],
+                    )
+                } else {
+                    pomocnik.execute("UPDATE tasks SET status='ready' WHERE id='t_aaaa'", [])
+                };
+                zapis.map(|_| json!(true)).map_err(|e| e.to_string())
+            });
+            assert_eq!(wynik, Err(BladOdpowiedzi::Nieaktualne), "{zmiana}");
+            assert_eq!(hq_hq_core::pytanie_karty(&baza, "t_aaaa").unwrap().unwrap()["pytanie"], 18);
+            let ile: i64 = baza
+                .query_row("SELECT COUNT(*) FROM task_comments", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(ile, i64::from(zmiana == "wznow_karte"));
+        }
     }
 
     #[test]

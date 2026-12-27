@@ -224,9 +224,9 @@ def wywolaj(operacja, dane):
         _write_profile_model(katalog_profilu(dane['profil']), dostawca, dane['model'])
         return True
     if operacja in ('odpowiedz_karty', 'wznow_karte'):
-        from hermes_cli import kanban_db as kb
-        from hermes_cli.kanban_db_connect import connect_closing
-        with connect_closing(Path(dane['baza'])) as conn:
+        from hermes_cli import kanban_db as kb, kanban_db_connect as db
+        with db.connect_closing(Path(dane['baza'])) as conn:
+            conn.execute(dane['warunek'])
             if operacja == 'odpowiedz_karty':
                 return kb.add_comment(conn, dane['karta'], 'wlasciciel', dane['tekst'])
             return kb.unblock_task(conn, dane['karta'])

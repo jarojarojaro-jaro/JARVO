@@ -478,10 +478,7 @@ pub(crate) fn baza_istnieje(kanban_db: &Path) -> bool {
 
 /// Po zakończeniu próby Hermes czyści current_run_id. Ostatni numer pozostaje w task_runs.
 /// Sam stan nie wystarcza: po wznowieniu ta sama karta może znowu być zablokowana.
-pub fn aktualne_zdarzenie(conn: &Connection, task_id: &str, id: i64) -> rusqlite::Result<bool> {
-    conn.query_row(
-        "SELECT EXISTS (
-           SELECT 1 FROM task_events e JOIN tasks t ON t.id=e.task_id
+const AKTUALNE_ZDARZENIE: &str = "SELECT 1 FROM task_events e JOIN tasks t ON t.id=e.task_id
            WHERE e.task_id=?1 AND e.id=?2 AND (
              e.kind NOT IN ('blocked','block_loop_detected','gave_up','crashed','timed_out') OR (
                CASE e.kind WHEN 'block_loop_detected' THEN t.status='triage'
@@ -492,9 +489,26 @@ pub fn aktualne_zdarzenie(conn: &Connection, task_id: &str, id: i64) -> rusqlite
                AND NOT EXISTS (SELECT 1 FROM task_events n WHERE n.task_id=t.id AND n.id>e.id
                     AND n.kind IN ('claimed','unblocked','blocked','block_loop_detected','gave_up','completed'))
              )
-           ))",
-        rusqlite::params![task_id, id],
-        |r| r.get(0),
+           )";
+
+pub fn aktualne_zdarzenie(conn: &Connection, task_id: &str, id: i64) -> rusqlite::Result<bool> {
+    conn.prepare(AKTUALNE_ZDARZENIE)?.exists(rusqlite::params![task_id, id])
+}
+
+/// Hermes otwiera własną transakcję. Wyzwalacz tylko na jego połączeniu sprawdza pytanie podczas zapisu,
+/// przed zmianą wiersza. SQLite nie przyjmuje parametrów w CREATE TRIGGER, więc wstawiamy tylko liczbę i stałe.
+pub fn warunek_odpowiedzi(id: i64, komentarz: bool) -> String {
+    let (zapis, karta) = if komentarz {
+        ("INSERT ON task_comments", "NEW.task_id")
+    } else {
+        ("UPDATE OF status ON tasks", "OLD.id")
+    };
+    let aktualne = AKTUALNE_ZDARZENIE.replace("?1", karta).replace("?2", &id.to_string());
+    format!(
+        "CREATE TEMP TRIGGER pytanie_hq BEFORE {zapis}
+         WHEN NOT EXISTS ({aktualne} AND t.block_kind='needs_input' AND e.kind='blocked'
+             AND json_extract(e.payload,'$.kind')='needs_input')
+         BEGIN SELECT RAISE(ABORT, 'nieaktualne'); END"
     )
 }
 
