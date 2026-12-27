@@ -29,10 +29,6 @@ impl KanalZaleznosci for Zaleznosci {
             {
                 crate::windows::wypelnij_losowe(&mut bajty)
             }
-            #[cfg(not(any(unix, windows)))]
-            {
-                Err("kanał nadzorcy działa tylko na POSIX i Windows".to_owned())
-            }
         };
         wynik.map_err(|tekst| Blad::komunikat(Rodzaj::System, tekst))?;
         Ok(bajty)
@@ -46,14 +42,6 @@ impl KanalZaleznosci for Zaleznosci {
         #[cfg(windows)]
         {
             crate::windows::nowy_sluchacz(adres, rodzina)
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            let _ = (adres, rodzina);
-            Err(Blad::komunikat(
-                Rodzaj::System,
-                "kanał nadzorcy działa tylko na POSIX i Windows",
-            ))
         }
     }
 
@@ -71,13 +59,6 @@ impl KanalZaleznosci for Zaleznosci {
         #[cfg(windows)]
         {
             crate::windows::polacz_kanal(adres, rodzina, limit, przerwanie)
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            let _ = (adres, rodzina, limit, przerwanie);
-            Err(BladPol::Ose(
-                "kanał nadzorcy działa tylko na POSIX i Windows".to_owned(),
-            ))
         }
     }
 }

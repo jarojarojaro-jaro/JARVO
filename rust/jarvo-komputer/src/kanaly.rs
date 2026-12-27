@@ -137,16 +137,6 @@ impl Serwer {
                 }
             }
         }
-        #[cfg(not(any(unix, windows)))]
-        {
-            let _ = &self.obsluga;
-            let _ = &self.stop;
-            let _ = &self.watek;
-            Err(Blad::komunikat(
-                jarvo_fundament::Rodzaj::Kanalu,
-                "kanał usługi nie jest wspierany na tej platformie",
-            ))
-        }
     }
 
     /// Zatrzymuje nasłuch, czeka do 3 s na wątek pętli, zamyka gniazdo i usuwa jego plik (POSIX) albo zwalnia DACL.

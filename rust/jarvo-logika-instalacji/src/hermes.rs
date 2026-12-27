@@ -433,10 +433,6 @@ pub fn teraz() -> String {
             abs % 60
         )
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        String::new()
-    }
 }
 
 fn przygotuj_command(argv: &[String], cwd: &Path, env: &EnvMap) -> Command {

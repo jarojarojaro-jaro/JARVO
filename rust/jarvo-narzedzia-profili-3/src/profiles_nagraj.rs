@@ -724,10 +724,6 @@ fn zabij(pid: Option<&Value>) {
             }
         }
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = pid;
-    }
 }
 
 pub(crate) fn odswiez_z(k: &Path, zegar: &mut dyn Zegar) -> Result<Value, Blad> {

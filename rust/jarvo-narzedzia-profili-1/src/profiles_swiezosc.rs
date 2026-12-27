@@ -154,14 +154,6 @@ fn dzis_lokalny() -> Data {
             dzien: u32::from(st.wDay),
         }
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        Data {
-            rok: 1970,
-            miesiac: 1,
-            dzien: 1,
-        }
-    }
 }
 
 /// Cały plik jako tekst jak `Path.read_text(encoding="utf-8", errors="replace")`: dekodowanie zastępcze i

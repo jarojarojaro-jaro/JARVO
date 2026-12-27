@@ -629,11 +629,6 @@ fn as_uri(p: &Path) -> Result<String, Blad> {
             Ok(format!("file:///{}", cytuj_uri(tekst.as_bytes(), true)))
         }
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = p;
-        Err(Blad::komunikat(Rodzaj::ZlaWartosc, "file URI nieobsługiwany"))
-    }
 }
 
 fn wartosc_b64(b: u8) -> Option<u8> {

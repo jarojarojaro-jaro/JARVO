@@ -220,10 +220,6 @@ pub(crate) fn domyslny_kod_odmowy() -> i32 {
     {
         10061
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        111
-    }
 }
 
 fn os_error_z_tekstu(tekst: &str) -> Option<i32> {

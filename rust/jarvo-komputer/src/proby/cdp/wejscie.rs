@@ -53,11 +53,6 @@ fn adres_gniazda(probe: &Probe, id: u64) -> String {
         let _ = probe;
         format!("\\\\.\\pipe\\jarvo-proba-cdp-{}-{id}", std::process::id())
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (probe, id);
-        String::new()
-    }
 }
 
 pub(crate) fn nowy(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {

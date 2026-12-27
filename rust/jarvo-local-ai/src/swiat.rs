@@ -65,10 +65,6 @@ impl lokalny_instalator::Proces for ProcesLokalny {
                 Err(_) => Ok(false),
             }
         }
-        #[cfg(not(any(unix, windows)))]
-        {
-            Ok(false)
-        }
     }
 
     fn kill(&mut self) -> Result<bool, BladL> {
@@ -87,10 +83,6 @@ impl lokalny_instalator::Proces for ProcesLokalny {
                 Ok(()) => Ok(true),
                 Err(_) => Ok(false),
             }
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            Ok(false)
         }
     }
 
@@ -292,10 +284,6 @@ impl Swiat for SwiatLokalny {
             let _ = twardo;
             let _ = nadzorca::zabij_pid(i64::from(pid), None);
         }
-        #[cfg(not(any(unix, windows)))]
-        {
-            let _ = (pid, twardo);
-        }
     }
 
     fn port_wolny(&mut self, host: &str, port: u16) -> Result<bool, BladL> {
@@ -361,15 +349,6 @@ impl Swiat for SwiatLokalny {
             let dziecko = cmd.spawn().map_err(|e| BladUruchomienia::OsError {
                 tekst: e.to_string(),
                 winerror: e.raw_os_error().map(i64::from),
-            })?;
-            Ok(ProcesLokalny::nowy(dziecko))
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            let _ = (opis.creationflags, opis.start_new_session);
-            let dziecko = cmd.spawn().map_err(|e| BladUruchomienia::OsError {
-                tekst: e.to_string(),
-                winerror: None,
             })?;
             Ok(ProcesLokalny::nowy(dziecko))
         }

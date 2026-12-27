@@ -234,14 +234,6 @@ fn teraz_lokalny() -> Czas {
             sekunda: u32::from(st.wSecond),
         }
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let sek = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        czas_z_epoch(sek)
-    }
 }
 
 #[cfg(not(windows))]

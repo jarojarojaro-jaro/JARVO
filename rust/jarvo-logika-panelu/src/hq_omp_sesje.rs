@@ -1396,11 +1396,6 @@ fn zyje_i64(pid: i64) -> bool {
         unsafe { CloseHandle(uchwyt) };
         ok && kod == 259
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = pid;
-        false
-    }
 }
 
 /// Linia w `<skrzynka>/sesja.log`.
@@ -1486,11 +1481,6 @@ pub(crate) fn sygnal_z_nazwa(
         unsafe { CloseHandle(uchwyt) };
         Ok(ok)
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (grupa, pid_int);
-        Ok(false)
-    }
 }
 
 #[cfg(unix)]
@@ -1517,8 +1507,6 @@ pub fn sygnal_konca(kod: Option<f64>) -> Option<String> {
     ];
     #[cfg(windows)]
     let sygnaly: &[(&str, f64)] = &[("SIGTERM", 15.0), ("SIGINT", 2.0)];
-    #[cfg(not(any(unix, windows)))]
-    let sygnaly: &[(&str, f64)] = &[];
     for &(nazwa, s) in sygnaly {
         if kod == -s || kod == 128.0 + s {
             return Some(nazwa.to_owned());

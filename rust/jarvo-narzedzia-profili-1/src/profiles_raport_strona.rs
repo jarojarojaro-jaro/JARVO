@@ -828,11 +828,6 @@ fn czas_lokalny(sek: f64) -> CzasLokalny {
     }
 }
 
-#[cfg(not(any(unix, windows)))]
-fn czas_lokalny(sek: f64) -> CzasLokalny {
-    czas_lokalny_utc(sek.floor() as i64)
-}
-
 fn format_data(c: &CzasLokalny) -> String {
     format!("{:04}-{:02}-{:02}", c.rok, c.miesiac, c.dzien)
 }

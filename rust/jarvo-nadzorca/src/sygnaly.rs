@@ -73,10 +73,6 @@ impl Sygnaly {
             win::zainstaluj();
             Sygnaly {}
         }
-        #[cfg(not(any(unix, windows)))]
-        {
-            Sygnaly {}
-        }
     }
 }
 

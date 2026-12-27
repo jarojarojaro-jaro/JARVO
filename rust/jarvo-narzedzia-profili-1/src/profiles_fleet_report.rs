@@ -2010,20 +2010,6 @@ fn lokalny_z_sekund(sek: i64) -> Option<(Data, u32, u32, u32)> {
     ))
 }
 
-#[cfg(not(any(unix, windows)))]
-fn lokalny_z_sekund(sek: i64) -> Option<(Data, u32, u32, u32)> {
-    let dni = sek.div_euclid(86_400);
-    let (rok, miesiac, dzien) = cywil_z_dni(dni);
-    let data = Data::nowy(rok, miesiac, dzien)?;
-    let reszta = sek.rem_euclid(86_400);
-    Some((
-        data,
-        (reszta / 3600) as u32,
-        ((reszta % 3600) / 60) as u32,
-        (reszta % 60) as u32,
-    ))
-}
-
 fn parsuj_date_iso(bajty: &[u8]) -> Option<(Data, &[u8])> {
     if bajty.len() >= 10
         && bajty[4] == b'-'

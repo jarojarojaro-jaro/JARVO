@@ -387,14 +387,6 @@ pub(crate) fn zablokuj(plik: &File, czekaj: bool) -> Result<bool, Blad> {
             std::thread::sleep(Duration::from_millis(100));
         }
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (plik, czekaj);
-        Err(Blad::komunikat(
-            Rodzaj::Runtime,
-            "blokada pliku niedostępna na tej platformie",
-        ))
-    }
 }
 
 /// Zwalnia blokadę z `zablokuj` (plik zostaje otwarty).
@@ -419,11 +411,6 @@ pub(crate) fn odblokuj(plik: &File) -> Result<(), Blad> {
         }
         Ok(())
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = plik;
-        Ok(())
-    }
 }
 
 /// Do nazwy katalogu miejsc renderu: uid na POSIX, nazwa konta na Windows.
@@ -442,10 +429,6 @@ pub(crate) fn _uzytkownik() -> String {
                 return v;
             }
         }
-        "uzytkownik".to_owned()
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
         "uzytkownik".to_owned()
     }
 }
@@ -3018,11 +3001,6 @@ pub(crate) fn tylko_dla_wlasciciela(plik: &Path) -> Result<(), Blad> {
             .stderr(Stdio::null())
             .creation_flags(0x0800_0000)
             .output();
-        Ok(())
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = plik;
         Ok(())
     }
 }

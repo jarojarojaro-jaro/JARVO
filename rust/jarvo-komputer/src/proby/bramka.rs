@@ -644,11 +644,6 @@ fn serwer_cdp(sciezka: &str) -> i32 {
     {
         serwer_cdp_windows(&mapa)
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = mapa;
-        64
-    }
 }
 
 pub(crate) fn main() -> i32 {

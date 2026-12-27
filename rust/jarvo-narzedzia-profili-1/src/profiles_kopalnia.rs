@@ -901,14 +901,6 @@ fn czas_na_epoch(c: &Czas) -> f64 {
         let offset = offset_strefy();
         (lokalny - offset) as f64 + micro
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        (dni_z_cywilu(c.data.rok, c.data.miesiac, c.data.dzien) * 86_400
-            + i64::from(c.godzina) * 3600
-            + i64::from(c.minuta) * 60
-            + i64::from(c.sekunda)) as f64
-            + micro
-    }
 }
 
 fn teraz_lokalny() -> Czas {
@@ -964,14 +956,6 @@ fn teraz_lokalny() -> Czas {
             mikrosekunda: u32::from(st.wMilliseconds) * 1000,
         }
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let sek = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(0.0);
-        czas_z_epoch(sek)
-    }
 }
 
 fn format_kiedy(ts: f64) -> Result<String, Blad> {
@@ -1010,19 +994,6 @@ fn format_kiedy(ts: f64) -> Result<String, Blad> {
         let dni = lokalny.div_euclid(86_400);
         let (_, miesiac, dzien) = cywil_z_dni(dni);
         let reszta = lokalny.rem_euclid(86_400);
-        Ok(format!(
-            "{:02}-{:02} {:02}:{:02}",
-            miesiac,
-            dzien,
-            reszta / 3600,
-            (reszta % 3600) / 60
-        ))
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let dni = sek.div_euclid(86_400);
-        let (_, miesiac, dzien) = cywil_z_dni(dni);
-        let reszta = sek.rem_euclid(86_400);
         Ok(format!(
             "{:02}-{:02} {:02}:{:02}",
             miesiac,

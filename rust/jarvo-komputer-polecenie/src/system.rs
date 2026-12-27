@@ -150,13 +150,6 @@ fn getpass_tty(napis: &str) -> String {
     linia.trim_end_matches('\n').trim_end_matches('\r').to_owned()
 }
 
-#[cfg(not(any(unix, windows)))]
-fn getpass_tty(_napis: &str) -> String {
-    let mut linia = String::new();
-    let _ = io::stdin().lock().read_line(&mut linia);
-    linia.trim_end_matches('\n').trim_end_matches('\r').to_owned()
-}
-
 impl Cechy for Zaleznosci {
     fn env(&self) -> HashMap<String, String> {
         std::env::vars_os()
@@ -213,11 +206,6 @@ impl Cechy for Zaleznosci {
         #[cfg(windows)]
         {
             nadzorca::odcisk_procesu(Some(pid)).is_some()
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            let _ = pid;
-            false
         }
     }
 

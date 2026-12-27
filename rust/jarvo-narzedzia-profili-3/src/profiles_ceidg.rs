@@ -385,15 +385,6 @@ pub fn dzis_lokalny() -> Data {
             dzien: u32::from(st.wDay),
         }
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let sek = std::time::SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        let (rok, miesiac, dzien) = cywil_z_dni(sek.div_euclid(86_400));
-        Data { rok, miesiac, dzien }
-    }
 }
 
 fn data_z_epoch_utc(sek: i64) -> Option<Data> {

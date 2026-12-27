@@ -1298,11 +1298,6 @@ fn disk_usage_free(path: &Path) -> Result<u64, BladSkryptu> {
     Ok(wolne)
 }
 
-#[cfg(not(any(unix, windows)))]
-fn disk_usage_free(_path: &Path) -> Result<u64, BladSkryptu> {
-    Ok(u64::MAX / 4)
-}
-
 // ---------------------------------------------------------------- obrazy PNG (RGBA), arkusz, blend
 
 struct ObrazRgba {

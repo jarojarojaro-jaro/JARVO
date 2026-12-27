@@ -35,14 +35,6 @@ fn ustaw_dowiazanie(link: &Path, cel: &Path, katalog: bool) -> Result<(), BladPr
         };
         wynik.map_err(|e| BladProby::nowy("OSError", e.to_string()))
     }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (link, cel, katalog);
-        Err(BladProby::nowy(
-            "OSError",
-            "dowiązania testowe nie są wspierane na tej platformie",
-        ))
-    }
 }
 
 pub(crate) fn utworz_katalog(p: &Path) -> Result<(), BladProby> {

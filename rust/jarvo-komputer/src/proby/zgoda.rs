@@ -160,11 +160,6 @@ fn z_awaria_zapisu<T>(dane: &Path, f: impl FnOnce() -> Result<T, BladZgody>) -> 
     wynik
 }
 
-#[cfg(not(any(unix, windows)))]
-fn z_awaria_zapisu<T>(_dane: &Path, f: impl FnOnce() -> Result<T, BladZgody>) -> Result<T, BladZgody> {
-    f()
-}
-
 fn z_moze_awaria_zapisu<T>(
     awaria: bool,
     dane: &Path,

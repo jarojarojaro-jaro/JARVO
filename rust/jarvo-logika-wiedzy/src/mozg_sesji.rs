@@ -413,25 +413,6 @@ fn czas_lokalny() -> CzasLokalny {
     }
 }
 
-#[cfg(not(any(unix, windows)))]
-fn czas_lokalny() -> CzasLokalny {
-    let sek = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let dni = sek.div_euclid(86_400);
-    let (rok, miesiac, dzien) = cywil_z_dni(dni);
-    let reszta = sek.rem_euclid(86_400);
-    CzasLokalny {
-        rok,
-        miesiac,
-        dzien,
-        godzina: (reszta / 3600) as u32,
-        minuta: ((reszta % 3600) / 60) as u32,
-        sekunda: (reszta % 60) as u32,
-    }
-}
-
 #[cfg(windows)]
 fn czas_utc() -> CzasLokalny {
     use windows_sys::Win32::Foundation::SYSTEMTIME;
@@ -472,10 +453,6 @@ fn data_z_epoch(sek: i64) -> (i32, u32, u32) {
         let zaokraglona = ((roznica as f64 / 60.0).round() as i64) * 60;
         let dni = (sek + zaokraglona).div_euclid(86_400);
         cywil_z_dni(dni)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        cywil_z_dni(sek.div_euclid(86_400))
     }
 }
 

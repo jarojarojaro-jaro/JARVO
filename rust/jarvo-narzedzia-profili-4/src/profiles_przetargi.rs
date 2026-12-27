@@ -289,16 +289,6 @@ fn dzis_iso() -> String {
     format!("{:04}-{:02}-{:02}", st.wYear, st.wMonth, st.wDay)
 }
 
-#[cfg(not(any(unix, windows)))]
-fn dzis_iso() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let sek = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    Data::z_dni_cywilnych(sek.div_euclid(86_400)).to_isoformat()
-}
-
 static TAGI_HTML: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
 static SPACJE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s\x{1c}-\x{1f}]+").unwrap());
 static CHARREF: LazyLock<Regex> =

@@ -101,11 +101,6 @@ fn zapytaj_komputer(adres: &Path, zadanie: &Value, czas: f64) -> Result<Value, S
     Ok(odp)
 }
 
-#[cfg(not(any(unix, windows)))]
-fn zapytaj_komputer(_adres: &Path, _zadanie: &Value, _czas: f64) -> Result<Value, String> {
-    Err("kanał Komputera nieobsługiwany na tej platformie".to_owned())
-}
-
 pub(crate) fn dziala(u: &Uklad) -> Result<bool, Blad> {
     if pid_uslugi(u).is_none() {
         return Ok(false);

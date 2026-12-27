@@ -228,10 +228,6 @@ impl Sygnaly {
                 zainstalowane: ok != 0,
             }
         }
-        #[cfg(not(any(unix, windows)))]
-        {
-            Sygnaly { _stop: stop }
-        }
     }
 }
 

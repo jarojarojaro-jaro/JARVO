@@ -213,11 +213,6 @@ fn zapytaj_adres(adres: &str, polecenie: &Value, czas: f64, oczekiwany_pid: Opti
     parsuj_odpowiedz(pierwszy_wiersz(&bufor))
 }
 
-#[cfg(not(any(unix, windows)))]
-fn zapytaj_adres(_adres: &str, _polecenie: &Value, _czas: f64, _oczekiwany_pid: Option<i64>) -> Result<Value, String> {
-    Err("kanał Komputera nieobsługiwany na tej platformie".to_owned())
-}
-
 #[cfg(all(test, unix))]
 mod testy {
     use super::*;
