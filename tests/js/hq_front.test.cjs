@@ -723,6 +723,23 @@ ASYNC_AKT.push(async () => {
   eq(ids.map((id) => stan.karty[id].podsumowanie), ids);
 });
 
+test("Zespół: brak odpowiedzi tablicy i oczekiwanie na start nie oznaczają pracy", () => {
+  const P = PODAGENTY;
+  const grupa = { karty: ["a", "b", "c"].map((task_id) => ({ karta: { task_id, agent: "jarvo", tytul: "Raport" } })) };
+  const karty = { a: { etap: "gotowe" }, b: { etap: "czeka" } };
+  try {
+    for (const [j, tekst] of [["pl", "3 zadania: 1 w kolejce, 1 gotowe, sprawdzam stan (1)"],
+      ["en", "3 tasks: 1 queued, 1 done, checking status (1)"]]) {
+      P.T.wymus = j;
+      const lista = P.zadaniaZespolu(grupa, karty, []);
+      assert.strictEqual(P.naglowekZadan(lista), tekst);
+      assert.ok(!lista.some((p) => p.stan === "pracuje"));
+      const po = P.zadaniaZespolu(grupa, { ...karty, c: { etap: "gotowe" } }, []);
+      assert.strictEqual(P.naglowekZadan(po), j === "pl" ? "3 zadania: 1 w kolejce, 2 gotowe" : "3 tasks: 1 queued, 2 done");
+    }
+  } finally { P.T.wymus = null; }
+});
+
 test("Zespół PL i EN: wynik z osi zostaje w grupie i rozwiniętej karcie bez stanu z tablicy", () => {
   const karta = { task_id: "t_0041", agent: "jarvo-web", tytul: "Logo" };
   const [g] = Os.widok([{ id: "p", rodzaj: "przekazanie", agent: "jarvo", przebieg_id: "r", karta },
