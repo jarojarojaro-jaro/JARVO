@@ -706,12 +706,25 @@ pub fn nowe_linie(tekst: &str, poprzednie: &[String]) -> Option<String> {
     // potrzebne do odczytania pytań. Dopiero gdy zmiany nadal się nie mieszczą, wybierz fragment.
     if za_dlugi_wpis(&tekst) {
         let znane: HashSet<_> = poprzednie[0].lines().collect();
-        let zmiany = tekst
-            .lines()
-            .filter(|l| !znane.contains(l) || l.starts_with("SEDNO:") || l.trim_end().ends_with(':'))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !zmiany.is_empty() && !za_dlugi_wpis(&zmiany) {
+        let mut wiersze = Vec::new();
+        let mut naglowek = None;
+        let mut sedno = None;
+        for l in tekst.lines().filter(|l| !l.trim().is_empty()) {
+            if !znane.contains(l) {
+                wiersze.extend(sedno.take());
+                wiersze.extend(naglowek.take());
+                wiersze.push(l);
+            } else if l.starts_with("SEDNO:") {
+                sedno = Some(l);
+            } else if l.trim_end().ends_with(':') {
+                naglowek = Some(l);
+            }
+        }
+        if wiersze.is_empty() {
+            return None;
+        }
+        let zmiany = wiersze.join("\n");
+        if !za_dlugi_wpis(&zmiany) {
             return Some(zmiany);
         }
     }
@@ -3071,6 +3084,21 @@ mod testy {
         let mut nowa = Karta::default();
         polacz(&mut nowa, &stara, true, TERAZ);
         assert!(nowa.odebrana && nowa.praca == stara.praca);
+    }
+
+    #[test]
+    fn runda2_same_naglowki_nie_sa_zmiana_i_nie_wypieraja_kwoty() {
+        let raport = |ile| format!("SEDNO: Monitoring.\n{}Sprzedaż: {ile} zł", "Wyniki:\n".repeat(400));
+        let wczoraj = raport(500);
+        assert_eq!(nowe_linie(&wczoraj, std::slice::from_ref(&wczoraj)), None);
+        let nowe = nowe_linie(&raport(0), &[wczoraj]).unwrap();
+        assert!(skroc(&nowe, WPIS_MAKS).contains("Sprzedaż: 0 zł"));
+    }
+
+    #[test]
+    fn runda2_nie_wysylaj_samych_naglowkow_z_dlugiego_raportu() {
+        let raport = format!("SEDNO: Monitoring.\nWyniki:\n{}", "Stan bez zmian.\n".repeat(300));
+        assert_eq!(nowe_linie(&raport, std::slice::from_ref(&raport)), None);
     }
 
     #[test]
