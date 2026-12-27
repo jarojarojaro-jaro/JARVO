@@ -726,6 +726,11 @@ test("Zespół PL i EN: wynik z osi zostaje w grupie i rozwiniętej karcie bez s
     }
     const [wznowione] = PODAGENTY.zadaniaZespolu(g, { t_0041: { etap: "pracuje" } }, []);
     assert.strictEqual(wznowione.stan, "pracuje");
+    // karta z tablicy bez etapu i bez tytułu: etap domyślny zostaje, tytuł z przekazania
+    karty.t_0099 = { task_id: "t_0099", etap: null };
+    const bezEtapu = KartaPracy({ x: { karta: { task_id: "t_0099", agent: "jarvo-web" }, tekst: "Audyt SEO" } });
+    assert.strictEqual(bezEtapu.props["data-etap"], "czeka");
+    assert.strictEqual(bezEtapu.props["aria-label"], "jarvo-web: Audyt SEO");
   }
   T.wymus = PODAGENTY.T.wymus = null;
 });

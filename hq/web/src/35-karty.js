@@ -212,7 +212,7 @@ function KartaPracy({ x, ctx }) {
   const domId = useIdJarvo();
   const kz = kartaZadania(x, k);
   const karta = kz?.agent && kz.tytul ? kz : {
-    etap: "czeka", ...kz, agent: kz?.agent || p.agent, tytul: kz?.tytul || p.tytul || x.tekst,
+    ...kz, etap: kz?.etap || "czeka", agent: kz?.agent || p.agent, tytul: kz?.tytul || p.tytul || x.tekst,
   };
   const a = useAgent(karta.agent);
   const trwa = !KARTY_KONCOWE.has(karta.etap);
