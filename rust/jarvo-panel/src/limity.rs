@@ -1711,7 +1711,9 @@ impl Limity {
         let zmiana = self.zmiana.load(Ordering::SeqCst);
         let l = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
-            let (flota, omp) = odczyt(&l);
+            // Awaria odczytu nie może porzucić kanału bez wyniku i bez przerwy przed kolejną próbą.
+            let (flota, omp) =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| odczyt(&l))).unwrap_or_default();
             {
                 let mut s = l.stan.lock().unwrap_or_else(|e| e.into_inner());
                 if zmiana != l.zmiana.load(Ordering::SeqCst) {
@@ -1734,7 +1736,11 @@ impl Limity {
             }
             // Stopka dostaje już właściwe liczby. Cięższe źródła po kolei, nawet przy ?swieze=2.
             tx.send_replace(());
-            let dodatkowe = l.opcjonalne.iter().flat_map(|f| f()).collect();
+            let dodatkowe = l
+                .opcjonalne
+                .iter()
+                .flat_map(|f| std::panic::catch_unwind(f).unwrap_or_default())
+                .collect();
             let mut s = l.stan.lock().unwrap_or_else(|e| e.into_inner());
             s.trwa = None;
             if zmiana != l.zmiana.load(Ordering::SeqCst) {
@@ -1835,6 +1841,20 @@ mod testy {
         let mut l = Limity::nowa(PathBuf::new());
         l.opcjonalne.clear();
         Arc::new(l)
+    }
+
+    #[tokio::test]
+    async fn panika_jednego_zrodla_nie_blokuje_pozostalych_ani_nie_ponawia_odczytu() {
+        let mut l = Limity::nowa(PathBuf::new());
+        l.opcjonalne = vec![|| panic!("Grok"), || vec![json!({"id":"agy"})]];
+        let l = Arc::new(l);
+        l.pobierz_z(false, false, |_| panic!("odczyt główny"));
+        let mut wynik = l.czekaj().await;
+        if wynik.get("odswieza").is_some() {
+            wynik = l.czekaj().await;
+        }
+        assert_eq!(wynik["konta"], json!([{"id":"agy"}]));
+        assert_eq!(l.pobierz_z(true, true, |_| panic!("ponowienie")), wynik);
     }
 
     #[tokio::test]
