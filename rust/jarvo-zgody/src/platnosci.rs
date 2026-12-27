@@ -53,6 +53,8 @@ const PISMA: &str = "reminder przypomnienie notification powiadomienie receipt p
 const SRODKI: &str = "fund funds credit credits money srodki pieniadze kredyty";
 const KLUCZE_PIENIEDZY: &str = "iban currency waluta price cena card karta cvv cvc payment platnosc bank";
 const KLUCZE_KWOTY: &str = "amount kwota total suma price cena cost koszt";
+const KLUCZE_CENY: &str = "price cena unit jednostkowa jednostkowy";
+const KLUCZE_SUMY: &str = "total subtotal suma razem sum line";
 const POLA_KWOTY: [&str; 4] = ["value", "amount", "total", "kwota"];
 const KLUCZE_WALUTY_I_METODY: &str = "currency waluta payment platnosc platnosci card karta";
 const KLUCZE_KONTA: &str = "iban account konto wallet";
@@ -359,9 +361,9 @@ fn pole_ilosci(mapa: &Map<String, Value>) -> Option<&Value> {
     ["quantity", "ilosc", "ilość"].iter().find_map(|k| mapa.get(*k))
 }
 
-/// Mnożnik ceny jednostkowej z tego samego obiektu. Nie mnożymy sumy całego koszyka.
-fn ilosc_pozycji(mapa: &Map<String, Value>, tekst: &mut String, wartosc: &mut f64) -> Option<f64> {
-    let v = pole_ilosci(mapa)?;
+/// Mnożnik ceny jednostkowej z tej samej pozycji. Nie mnożymy sumy całego koszyka.
+fn ilosc_pozycji(ilosc: Option<&Value>, tekst: &mut String, wartosc: &mut f64) -> Option<f64> {
+    let v = ilosc?;
     let q = krotki_tekst(v).unwrap_or_else(|| "?".to_owned());
     let liczba = v.as_f64().or_else(|| {
         q.chars()
@@ -377,10 +379,12 @@ fn ilosc_pozycji(mapa: &Map<String, Value>, tekst: &mut String, wartosc: &mut f6
     Some(1.0)
 }
 
+/// `ilosc`: ilość pozycji, która trzyma cenę w obiekcie niżej (`{"price_data": {"unit_amount": 10}, "quantity": 2}`).
 fn zbierz_kwoty(
     v: &Value,
     glebokosc: usize,
     w_tablicy: bool,
+    ilosc: Option<&Value>,
     waluta: Option<&str>,
     root: &Value,
     out: &mut Vec<Kwota>,
@@ -389,24 +393,39 @@ fn zbierz_kwoty(
         Value::Object(mapa) => {
             let wlasna = waluta_z_mapy(mapa);
             let waluta = wlasna.as_deref().or(waluta);
+            let ilosc_tu = pole_ilosci(mapa).or(ilosc);
+            let ma_kwote = |dobra: fn(&[String]) -> bool| {
+                mapa.iter().any(|(k, v)| {
+                    let w = slowa(k);
+                    ktores(KLUCZE_KWOTY, &w) && dobra(&w) && tekst_kwoty(v).is_some_and(|t| liczba_kwoty(&t).is_some())
+                })
+            };
+            let ma_cene = ma_kwote(|w| ktores(KLUCZE_CENY, w) && !ktores(KLUCZE_SUMY, w));
+            let ilosc_nizej = ilosc_tu.filter(|_| w_tablicy && !ma_kwote(|_| true));
             let mut cena = None;
             let mut sumy = Vec::new();
             for (k, val) in mapa {
                 let w = slowa(k);
-                let trafienie = KLUCZE_KWOTY.split(' ').any(|x| w.iter().any(|s| s == x));
+                let trafienie = ktores(KLUCZE_KWOTY, &w);
+                // „amount” obok ceny jednostkowej i ilości to suma wiersza
+                let suma = ktores(KLUCZE_SUMY, &w)
+                    || (ma_cene && ilosc_tu.is_some() && matches!(w.as_slice(), [s] if jest("amount kwota", s)));
                 let przed = out.len();
                 if trafienie {
                     let mut dodaj = |v, waluta| {
                         let kwota = sformatuj_kwote(k, v, waluta, root);
                         if let Some((mut tekst, mut wartosc, waluta)) = kwota {
-                            let ilosc = if ktores("total subtotal suma razem sum line", &w) {
+                            let ilosc = if suma {
                                 if w_tablicy {
                                     sumy.push(out.len());
                                 }
                                 None
-                            } else if ktores("price cena", &w) {
-                                cena = Some(out.len());
-                                ilosc_pozycji(mapa, &mut tekst, &mut wartosc)
+                            } else if ktores(KLUCZE_CENY, &w) || (w_tablicy && !ma_cene) {
+                                let ilosc = ilosc_pozycji(ilosc_tu, &mut tekst, &mut wartosc);
+                                if ilosc.is_some() || ktores("price cena", &w) {
+                                    cena = Some(out.len());
+                                }
+                                ilosc
                             } else {
                                 None
                             };
@@ -435,9 +454,9 @@ fn zbierz_kwoty(
                 }
                 if out.len() == przed && glebokosc < GLEBOKOSC {
                     if let Some(j) = json_obiekt_lub_tablica(val) {
-                        zbierz_kwoty(&j, glebokosc + 1, false, waluta, root, out);
+                        zbierz_kwoty(&j, glebokosc + 1, false, None, waluta, root, out);
                     } else {
-                        zbierz_kwoty(val, glebokosc + 1, w_tablicy, waluta, root, out);
+                        zbierz_kwoty(val, glebokosc + 1, w_tablicy, ilosc_nizej, waluta, root, out);
                     }
                 }
             }
@@ -460,7 +479,7 @@ fn zbierz_kwoty(
         }
         Value::Array(lista) if glebokosc < GLEBOKOSC => {
             for val in lista {
-                zbierz_kwoty(val, glebokosc + 1, true, waluta, root, out);
+                zbierz_kwoty(val, glebokosc + 1, true, None, waluta, root, out);
             }
         }
         _ => {}
@@ -518,10 +537,10 @@ impl Pozycje<'_> {
 
 fn opisz_kwote(dane: &Value, zrodlo: &Value) -> (String, bool) {
     let mut znalezione = Vec::new();
-    zbierz_kwoty(dane, 0, false, None, dane, &mut znalezione);
+    zbierz_kwoty(dane, 0, false, None, None, dane, &mut znalezione);
     let z_danych = znalezione.len();
     if dane != zrodlo {
-        zbierz_kwoty(zrodlo, 0, false, None, zrodlo, &mut znalezione);
+        zbierz_kwoty(zrodlo, 0, false, None, None, zrodlo, &mut znalezione);
     }
     let Some(glowna) = znalezione.iter().max_by(|a, b| {
         (b.glebokosc, b.pozycja)
