@@ -760,7 +760,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   wyjątku, nigdy jego tekstu. Anulowanie trasy (klient się rozłączył) nie przerywa operacji na pętli silnika
   w połowie: `wykonaj` ją osłania, operacja kończy się, wynik przepada.
 - **Klient bramy** (`brama.rs`). Jedna brama Hermesa z `multiplex_profiles`: profil pod `/p/<profil>/…`,
-  klucz `API_SERVER_KEY` z `.env` profilu (w pamięci 60 s; nigdy w przeglądarce, dzienniku ani odpowiedzi).
+  klucz `API_SERVER_KEY` z `.env` profilu (w pamięci 60 s albo do odrzucenia przez bramę; brak klucza sprawdzany za
+  każdym razem; nigdy w przeglądarce, dzienniku ani odpowiedzi).
   `POST /v1/runs {input, session_id, author}` z `Idempotency-Key: jarvo-<id przebiegu>`; ciało jest czystą funkcją
   tego, co przebieg ma zapisane przed pierwszą wysyłką, więc ponowienie po restarcie dostaje ten sam przebieg bramy.
   Zdarzenia `GET /v1/runs/{id}/events` (ramki `data:` z nazwą w polu `event`, jeden słuchacz), `/approval`

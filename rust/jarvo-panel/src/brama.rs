@@ -98,7 +98,7 @@ impl fmt::Display for BladBramy {
 
 impl std::error::Error for BladBramy {}
 
-type Klucze = std::collections::HashMap<String, (std::time::Instant, Option<String>)>;
+type Klucze = std::collections::HashMap<String, (std::time::Instant, String)>;
 
 /// Wspólny klient HTTP i SSE bramy Hermesa.
 #[derive(Clone)]
@@ -144,6 +144,11 @@ fn wartosc_env(plik: &std::path::Path, nazwa: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// Profil domyślny ma dwie nazwy (`""` i `default`), a jeden plik z kluczem.
+fn nazwa_profilu(agent: &str) -> &str {
+    if agent.is_empty() { "default" } else { agent }
+}
+
 /// Adres API bramy: `JARVO_HQ_API_BASE`, inaczej port, który instalator wpisał bramie do `<dane>/.env`.
 pub(crate) fn adres_api(home: &std::path::Path) -> String {
     if let Some(adres) = std::env::var("JARVO_HQ_API_BASE").ok().filter(|v| !v.is_empty()) {
@@ -175,24 +180,40 @@ impl Brama {
     }
 
     pub(crate) fn zapomnij_klucze(&self, agent: &str) {
-        self.klucze.lock().unwrap_or_else(|e| e.into_inner()).remove(agent);
+        self.klucze
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(nazwa_profilu(agent));
     }
 
+    /// Błąd odpowiedzi bramy. Po odrzuceniu klucza następne żądanie czyta go z pliku od nowa.
+    fn odmowa(&self, agent: &str, odp: &Odpowiedz) -> BladBramy {
+        if matches!(odp.status, 401 | 403) {
+            self.zapomnij_klucze(agent);
+        }
+        blad_odpowiedzi(odp)
+    }
+
+    /// Pamięta tylko znaleziony klucz: brak sprawdza w pliku za każdym razem, bo instalator mógł go właśnie dopisać.
     fn czytaj_klucz(&self, agent: &str) -> Option<String> {
+        let agent = nazwa_profilu(agent);
         let mut klucze = self.klucze.lock().ok()?;
         if let Some((czas, klucz)) = klucze.get(agent)
             && czas.elapsed() < Duration::from_secs(60)
         {
-            return klucz.clone();
+            return Some(klucz.clone());
         }
         let plik = match agent {
-            "" | "default" => self.home.join(".env"),
+            "default" => self.home.join(".env"),
             nazwa if PROFIL_RE.is_match(nazwa) => self.home.join("profiles").join(nazwa).join(".env"),
             _ => return None,
         };
-        let klucz = wartosc_env(&plik, "API_SERVER_KEY");
+        let Some(klucz) = wartosc_env(&plik, "API_SERVER_KEY") else {
+            klucze.remove(agent);
+            return None;
+        };
         klucze.insert(agent.to_owned(), (std::time::Instant::now(), klucz.clone()));
-        klucz
+        Some(klucz)
     }
 
     fn klient(&self) -> Result<reqwest::Client, BladBramy> {
@@ -274,7 +295,7 @@ impl Brama {
             cialo: cialo_odp,
         };
         if !ok.contains(&status) {
-            return Err(blad_odpowiedzi(&odp));
+            return Err(self.odmowa(agent, &odp));
         }
         Ok(odp)
     }
@@ -601,7 +622,7 @@ impl Brama {
                     naglowki: naglowki_odp,
                     cialo,
                 };
-                Err::<(), BladBramy>(blad_odpowiedzi(&odp))?;
+                Err::<(), BladBramy>(brama.odmowa(&agent, &odp))?;
             } else {
                 let mut strumien = Box::pin(odpowiedz.bytes_stream());
                 let mut dekoder = DekoderLinii::nowy();
@@ -1049,5 +1070,34 @@ mod testy {
                 (kod, Some(status), dotarlo)
             );
         }
+    }
+
+    /// Neon 322.6: brak klucza nie zostaje w pamięci, a odrzucony klucz jest od razu czytany z pliku na nowo.
+    #[tokio::test]
+    async fn nowy_klucz_dziala_bez_czekania() {
+        let (dom, brama) = brama_z_odpowiedzia(401).await;
+        let klucz = |agent: &str| brama.autoryzacja(agent);
+        assert_eq!(klucz("nowy"), None);
+        zapisz_env(&dom.path().join("profiles/nowy"), "API_SERVER_KEY=pierwszy\n");
+        assert_eq!(klucz("nowy").as_deref(), Some("Bearer pierwszy"));
+
+        assert_eq!(klucz("").as_deref(), Some("Bearer stary"));
+        zapisz_env(dom.path(), "API_SERVER_KEY=drugi\n");
+        assert_eq!(
+            klucz("default").as_deref(),
+            Some("Bearer stary"),
+            "klucz zostaje w pamięci"
+        );
+        assert_eq!(brama.stan("default", "run_1").await.unwrap_err().kod, "klucz");
+        assert_eq!(klucz("").as_deref(), Some("Bearer drugi"));
+
+        zapisz_env(dom.path(), "API_SERVER_KEY=trzeci\n");
+        let odmowa = brama.zdarzenia("", "run_1").next().await.unwrap();
+        assert_eq!(odmowa.unwrap_err().kod, "klucz");
+        assert_eq!(klucz("default").as_deref(), Some("Bearer trzeci"));
+
+        zapisz_env(dom.path(), "API_SERVER_KEY=czwarty\n");
+        brama.zapomnij_klucze("");
+        assert_eq!(klucz("default").as_deref(), Some("Bearer czwarty"));
     }
 }
