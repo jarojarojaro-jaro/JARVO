@@ -14,10 +14,8 @@ use crate::czytnik;
 use crate::lokalne::PROFIL_LEKKI;
 use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, W_KOSZU_EN, W_KOSZU_PL, segment_sciezki};
 use std::collections::{HashMap, HashSet};
-use std::future::Future;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -63,7 +61,6 @@ const DO_ZATRZYMANIA: [&str; 6] = [
     "zatrzymywanie",
 ];
 const KOMENDA_CZEKAJ_S: f64 = 2.0;
-const KOMENDA_MAKS_S: f64 = 900.0;
 const OKNO_PAMIEC_S: f64 = 600.0;
 const KATALOG_OMP_S: f64 = 3600.0;
 const KATALOG_OMP_WYBOR_S: f64 = 300.0;
@@ -436,8 +433,8 @@ fn waliduj_bool(v: &Value) -> Option<bool> {
     }
 }
 
-#[derive(Clone)]
 struct Wynik {
+    obserwacja: Option<Obserwacja>,
     ok: bool,
     pl: Vec<String>,
     en: Vec<String>,
@@ -448,6 +445,7 @@ struct Wynik {
 impl Wynik {
     fn nowy() -> Self {
         Wynik {
+            obserwacja: None,
             ok: true,
             pl: Vec::new(),
             en: Vec::new(),
@@ -2470,8 +2468,6 @@ async fn zapisz_model_profilu(home: &Path, agent: &str, provider: &str, model: &
 
 // ------------------------------------------------------------------------------------------- stan i trasy
 
-type PoCzasie = Arc<dyn Fn(Wynik) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
-
 #[derive(Clone)]
 struct Kontekst {
     watek: Option<Map<String, Value>>,
@@ -2480,7 +2476,6 @@ struct Kontekst {
     zaplecze: &'static str,
     wpis_omp: Option<Wpis>,
     klucz: String,
-    po_czasie: Option<PoCzasie>,
 }
 
 type KluczOkna = (String, Option<String>, Option<String>);
@@ -2496,7 +2491,6 @@ struct Stan {
     lokalne: crate::lokalne::Lokalne,
     okna: Arc<Mutex<OknaMap>>,
     omp_katalogi: Arc<Mutex<HashMap<String, KatalogOmp>>>,
-    omp_trwa: Arc<Mutex<HashSet<(String, String)>>>,
     odswiezone: Arc<Mutex<HashMap<String, f64>>>,
     status_dostawcow: Arc<Mutex<StatusyDostawcow>>,
     model_info_trwa: Arc<Mutex<HashSet<String>>>,
@@ -2511,7 +2505,6 @@ impl Stan {
             lokalne,
             okna: Arc::new(Mutex::new(HashMap::new())),
             omp_katalogi: Arc::new(Mutex::new(HashMap::new())),
-            omp_trwa: Arc::new(Mutex::new(HashSet::new())),
             odswiezone: Arc::new(Mutex::new(HashMap::new())),
             status_dostawcow: Arc::new(Mutex::new(HashMap::new())),
             model_info_trwa: Arc::new(Mutex::new(HashSet::new())),
@@ -2676,7 +2669,6 @@ async fn kontekst(
                     zaplecze: "omp",
                     wpis_omp: wpis,
                     klucz: String::new(),
-                    po_czasie: None,
                 },
                 args_s,
             ));
@@ -2737,7 +2729,6 @@ async fn kontekst(
                 zaplecze: "hermes",
                 wpis_omp: None,
                 klucz: String::new(),
-                po_czasie: None,
             },
             args_out,
         ))
@@ -4787,39 +4778,52 @@ fn trwa_klucz(w: &Wpis, nazwa: &str) -> (String, String) {
     (klucz, nazwa.to_owned())
 }
 
-async fn czekaj_na_komende(w: &Wpis, klucz: &str, ile_s: f64) -> Option<Value> {
-    let koniec = monotonic_s() + ile_s;
+/// Jeden obserwator na sesję i komendę, także gdy po restarcie rozmowę otwarto w kilku kartach.
+struct Obserwacja {
+    rej: crate::rejestr::Rejestr,
+    trwa: (String, String),
+}
+
+impl Obserwacja {
+    fn zacznij(rej: &crate::rejestr::Rejestr, w: &Wpis, nazwa: &str) -> Option<Self> {
+        let trwa = trwa_klucz(w, nazwa);
+        zablokuj(&rej.omp_trwa)
+            .insert(trwa.clone())
+            .then(|| Self { rej: rej.clone(), trwa })
+    }
+}
+
+impl Drop for Obserwacja {
+    fn drop(&mut self) {
+        zablokuj(&self.rej.omp_trwa).remove(&self.trwa);
+    }
+}
+
+fn stan_komendy(w: &Wpis, klucz: &str, nazwa: &str, od: f64) -> Result<Value, Blad> {
+    let st = hq_omp_sesje::wynik_komendy(w, klucz)?;
+    if nazwa == "compact"
+        && matches!(st["stan"].as_str(), Some("brak" | "blad"))
+        && let Some(wynik) = hq_omp_sesje::wynik_kompresji_od(w, od)?
+    {
+        return Ok(wynik);
+    }
+    Ok(st)
+}
+
+async fn czekaj_na_komende(w: &Wpis, klucz: &str, nazwa: &str, od: f64, ile_s: Option<f64>) -> Option<Wynik> {
+    let koniec = ile_s.map(|s| monotonic_s() + s);
+    let dane = Arc::new((w.clone(), klucz.to_owned(), nazwa.to_owned()));
     loop {
-        let w_own = w.clone();
-        let klucz_own = klucz.to_owned();
-        let st = match tokio::task::spawn_blocking(move || hq_omp_sesje::wynik_komendy(&w_own, &klucz_own)).await {
+        let d = dane.clone();
+        let st = match tokio::task::spawn_blocking(move || stan_komendy(&d.0, &d.1, &d.2, od)).await {
             Ok(Ok(v)) => v,
-            Ok(Err(e)) => {
-                let t = {
-                    let x = blad_nazwa(&e);
-                    if x.is_empty() {
-                        "RuntimeError".to_owned()
-                    } else {
-                        skroc_znaki(&x, 200)
-                    }
-                };
-                let mut m = Map::new();
-                m.insert("stan".to_owned(), Value::String("blad".to_owned()));
-                m.insert("blad".to_owned(), Value::String(t));
-                Value::Object(m)
-            }
-            Err(_) => {
-                let mut m = Map::new();
-                m.insert("stan".to_owned(), Value::String("blad".to_owned()));
-                m.insert("blad".to_owned(), Value::String("RuntimeError".to_owned()));
-                Value::Object(m)
-            }
+            Ok(Err(e)) => json!({"stan": "blad", "blad": blad_nazwa(&e)}),
+            Err(_) => json!({"stan": "blad", "blad": "RuntimeError"}),
         };
-        let stan_s = st.get("stan").and_then(Value::as_str).unwrap_or("");
-        if stan_s == "gotowe" || stan_s == "blad" {
-            return Some(st);
+        if !matches!(st["stan"].as_str(), Some("kolejka" | "pracuje")) {
+            return Some(wynik_omp(nazwa, &st));
         }
-        if monotonic_s() >= koniec {
+        if koniec.is_some_and(|t| monotonic_s() >= t) {
             return None;
         }
         tokio::time::sleep(Duration::from_secs_f64(0.5)).await;
@@ -4828,6 +4832,21 @@ async fn czekaj_na_komende(w: &Wpis, klucz: &str, ile_s: f64) -> Option<Value> {
 
 fn wynik_omp(nazwa: &str, st: &Value) -> Wynik {
     let kk = kod(&format!("/{nazwa}"));
+    if st["stan"] == "brak" || st["blad"] == "komenda_przerwana" {
+        let mut wynik = if nazwa == "compact" {
+            Wynik::blad(
+                "Kompresja nie doszła do skutku. Możesz spróbować ponownie.",
+                "Context was not compacted. You can try again.",
+            )
+        } else {
+            Wynik::blad(
+                &format!("Brak wyniku {kk}. Możesz spróbować ponownie."),
+                &format!("No result for {kk}. You can try again."),
+            )
+        };
+        wynik.dodatki.insert("ponow".into(), Value::Bool(true));
+        return wynik;
+    }
     if st.get("stan").and_then(Value::as_str) == Some("blad") {
         let surowy = vstr(st.get("blad"));
         let surowy = if surowy.is_empty() {
@@ -4846,21 +4865,28 @@ fn wynik_omp(nazwa: &str, st: &Value) -> Wynik {
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
-        let en = if liczby.contains_key("przed") && liczby.contains_key("po") {
-            format!(
-                "Context compacted: {} → {} tokens.",
-                liczba_z(liczby.get("przed")),
-                liczba_z(liczby.get("po"))
-            )
+        let (pl, en) = if liczby.contains_key("przed") && liczby.contains_key("po") {
+            let przed = liczba_z(liczby.get("przed"));
+            let po = liczba_z(liczby.get("po"));
+            let mut pl = format!("Kontekst skompresowany: {przed} → {po} tokenów");
+            let mut en = format!("Context compacted: {przed} → {po} tokens");
+            if let Some(proc) = liczby.get("procent").and_then(Value::as_f64) {
+                pl.push_str(&format!(" ({proc:.1}% okna)").replace('.', ","));
+                en.push_str(&format!(" ({proc:.1}% of the window)"));
+            }
+            (format!("{pl}."), format!("{en}."))
         } else {
-            "Context compacted.".to_owned()
-        };
-        let pl = if tekst.is_empty() {
-            "Kontekst skompresowany.".to_owned()
-        } else {
-            tekst
+            let pl = if tekst.is_empty() {
+                "Kontekst skompresowany.".to_owned()
+            } else {
+                tekst
+            };
+            (pl, "Context compacted.".to_owned())
         };
         let mut w = Wynik::nowy();
+        if let Some(czas) = liczby.get("czas") {
+            w.dodatki.insert("koniec_at".into(), czas.clone());
+        }
         if !liczby.is_empty() {
             w.dodatki.insert("kompresja".to_owned(), Value::Object(liczby));
         }
@@ -4878,8 +4904,7 @@ async fn omp_komenda(stan: &Stan, k: &Kontekst, nazwa: &str, args: &str) -> Resu
             "This conversation's omp session is unavailable.",
         ));
     };
-    let trwa = trwa_klucz(&w, nazwa);
-    if zablokuj(&stan.omp_trwa).contains(&trwa) {
+    let Some(obserwacja) = Obserwacja::zacznij(&stan.rej, &w, nazwa) else {
         let kk = kod(&format!("/{nazwa}"));
         return Ok(Wynik::nowy().linia(
             &format!("{kk} już trwa w sesji omp {}; wynik pojawi się tutaj.", k.nazwa),
@@ -4888,7 +4913,8 @@ async fn omp_komenda(stan: &Stan, k: &Kontekst, nazwa: &str, args: &str) -> Resu
                 k.nazwa
             ),
         ));
-    }
+    };
+    let od = czas_systemowy();
     let klucz = if !k.klucz.is_empty() {
         k.klucz.clone()
     } else {
@@ -4928,14 +4954,11 @@ async fn omp_komenda(stan: &Stan, k: &Kontekst, nazwa: &str, args: &str) -> Resu
             &format!("The session inbox did not accept {kk} ({err})."),
         ));
     }
-    zablokuj(&stan.omp_trwa).insert(trwa.clone());
-    if let Some(st) = czekaj_na_komende(&w, &klucz, KOMENDA_CZEKAJ_S).await {
-        zablokuj(&stan.omp_trwa).remove(&trwa);
-        return Ok(wynik_omp(nazwa, &st));
+    if let Some(wynik) = czekaj_na_komende(&w, &klucz, nazwa, od, Some(KOMENDA_CZEKAJ_S)).await {
+        return Ok(wynik);
     }
     let kk = kod(&format!("/{nazwa}"));
-    let Some(po_czasie) = k.po_czasie.clone() else {
-        zablokuj(&stan.omp_trwa).remove(&trwa);
+    if k.watek.is_none() {
         return Ok(Wynik::nowy().linia(
             &format!("{kk} trwa w sesji omp {}; wynik zobaczysz w jej rozmowie.", k.nazwa),
             &format!(
@@ -4944,32 +4967,10 @@ async fn omp_komenda(stan: &Stan, k: &Kontekst, nazwa: &str, args: &str) -> Resu
             ),
         ));
     };
-    let stan2 = stan.clone();
-    let w2 = w.clone();
-    let nazwa2 = nazwa.to_owned();
-    let klucz2 = klucz.clone();
-    let trwa2 = trwa.clone();
-    tokio::spawn(async move {
-        let st = czekaj_na_komende(&w2, &klucz2, KOMENDA_MAKS_S).await;
-        zablokuj(&stan2.omp_trwa).remove(&trwa2);
-        let wynik = match st {
-            Some(st) => wynik_omp(&nazwa2, &st),
-            None => {
-                let min = (KOMENDA_MAKS_S / 60.0) as i64;
-                let kk = kod(&format!("/{nazwa2}"));
-                Wynik::blad(
-                    &format!("{kk} nie skończyła się w {min} min. Stan sesji: {}.", kod("/context")),
-                    &format!(
-                        "{kk} did not finish within {min} min. Session state: {}.",
-                        kod("/context")
-                    ),
-                )
-            }
-        };
-        po_czasie(wynik).await;
-    });
     let mut w = Wynik::nowy();
+    w.obserwacja = Some(obserwacja);
     w.dodatki.insert("trwa".to_owned(), Value::Bool(true));
+    w.dodatki.insert("start_at".into(), Value::from(od));
     Ok(w.linia(
         &format!("{kk} trwa w sesji omp {}.", k.nazwa),
         &format!("{kk} is running in {}'s omp session.", k.nazwa),
@@ -5656,76 +5657,91 @@ fn odpowiedz_powtorka(jest: &Map<String, Value>) -> Value {
     Value::Object(out)
 }
 
-fn make_po_czasie(
-    stan: &Stan,
-    agent: &str,
+fn zakoncz_wpis(
+    rej: &crate::rejestr::Rejestr,
     wid: &str,
-    klucz: &str,
-    polecenie: &str,
-    wspolne: &Map<String, Value>,
-) -> PoCzasie {
-    let rej = stan.rej.clone();
-    let agent = agent.to_owned();
-    let wid = wid.to_owned();
-    let klucz = klucz.to_owned();
-    let polecenie = polecenie.to_owned();
-    let wspolne = wspolne.clone();
-    Arc::new(move |wynik: Wynik| -> Pin<Box<dyn Future<Output = ()> + Send>> {
-        let rej = rej.clone();
-        let agent = agent.clone();
-        let wid = wid.clone();
-        let klucz = klucz.clone();
-        let polecenie = polecenie.clone();
-        let wspolne = wspolne.clone();
-        Box::pin(async move {
-            let mut dane = wspolne;
-            dane.insert("agent".to_owned(), Value::String(agent));
-            for (k, v) in wynik.dane() {
-                dane.insert(k, v);
+    wpis: &Map<String, Value>,
+    wynik: Wynik,
+) -> Result<Option<Map<String, Value>>, BladSqlite> {
+    let db = rej.db()?;
+    let id = vstr(wpis.get("id"));
+    let mut dane = wpis["dane"].as_object().cloned().unwrap_or_default();
+    dane.remove("trwa");
+    dane.extend(wynik.dane());
+    dane.entry("koniec_at").or_insert_with(|| Value::from(czas_systemowy()));
+    let mut k = KontekstDb {
+        ot: &mut crate::rozmowy::System,
+        przerwanie: &mut || Ok(()),
+    };
+    let nowy = db.zmien_dane_wpisu(&mut k, &id, &dane)?;
+    if let Some(w) = &nowy {
+        rej.hub()
+            .nadaj("watek.wpis", json!({"watek_id": wid, "wpis": w}), Some(wid));
+    }
+    Ok(nowy)
+}
+
+fn sledz_komende(obserwacja: Obserwacja, w: Wpis, wid: String, wpis: Map<String, Value>) {
+    // Rozgrzewanie osi na wątku bez Tokio nie zastępuje otwarcia rozmowy.
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    handle.spawn(async move {
+        let klucz = vstr(wpis.get("klucz"));
+        let nazwa = &obserwacja.trwa.1;
+        let od = wpis["dane"]["start_at"]
+            .as_f64()
+            .unwrap_or_else(|| float_or_zero(wpis.get("utworzony_at")));
+        if let Some(wynik) = czekaj_na_komende(&w, &klucz, nazwa, od, None).await {
+            let _ = tokio::task::spawn_blocking(move || zakoncz_wpis(&obserwacja.rej, &wid, &wpis, wynik)).await;
+        }
+    });
+}
+
+/// Po restarcie nie ma zadania czekającego na wynik. Zwróć poprawioną stronę już w tym odczycie,
+/// a jeżeli komenda nadal jest w skrzynce, przejmij oczekiwanie na jej wynik.
+pub(crate) fn odtworz_komendy(rej: &crate::rejestr::Rejestr, wid: &str, strona: &mut Value) -> Result<(), BladSqlite> {
+    let Some(pozycje) = strona["pozycje"].as_array_mut() else {
+        return Ok(());
+    };
+    let mut sesja = None;
+    for x in pozycje {
+        if x["rodzaj"] != "system" || x["wpis"]["dane"]["typ"] != "komenda" || x["wpis"]["dane"]["trwa"] != true {
+            continue;
+        }
+        let Some(wpis) = x["wpis"].as_object() else { continue };
+        let d = &wpis["dane"];
+        let nazwa = d["komenda"].as_str().unwrap_or_default();
+        let klucz = vstr(wpis.get("klucz"));
+        let od = d["start_at"]
+            .as_f64()
+            .unwrap_or_else(|| float_or_zero(wpis.get("utworzony_at")));
+        if sesja.is_none() {
+            let db = rej.db()?;
+            if let Some(r) = db.rozmowca_watku(db.polaczenie(), wid)? {
+                let cel = vstr(r.get("cel"));
+                sesja = hq_omp_sesje::wpisy(rej.home(), None, &BrakZaleznosci)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|(k, w)| k == &cel && w.blad.is_empty())
+                    .map(|(_, w)| w);
             }
-            dane.insert("koniec_at".to_owned(), Value::from(czas_systemowy()));
-            let home = rej.home().to_path_buf();
-            let hub = rej.hub().clone();
-            let wid2 = wid.clone();
-            let klucz2 = klucz.clone();
-            let polecenie2 = polecenie.clone();
-            let wpis = tokio::task::spawn_blocking(move || -> Option<Map<String, Value>> {
-                let r = z_baza(&home, |db, kdb| -> Result<Option<Map<String, Value>>, BladAkcji> {
-                    let baza = db.polaczenie();
-                    let jest = db.wpis_po_kluczu_baza(baza, &wid2, &klucz2)?;
-                    if let Some(jest) = jest {
-                        let eid = vstr(jest.get("id"));
-                        Ok(db.zmien_dane_wpisu(kdb, &eid, &dane)?)
-                    } else {
-                        Ok(Some(db.dodaj_wpis(
-                            kdb,
-                            &wid2,
-                            "system",
-                            &polecenie2,
-                            "",
-                            &[],
-                            "jarvo",
-                            &[],
-                            &[],
-                            &dane,
-                            Some(klucz2.as_str()),
-                            None,
-                        )?))
-                    }
-                });
-                r.ok().flatten()
-            })
-            .await
-            .ok()
-            .flatten();
-            if let Some(wpis) = wpis {
-                let mut ev = Map::new();
-                ev.insert("watek_id".to_owned(), Value::String(wid.clone()));
-                ev.insert("wpis".to_owned(), Value::Object(wpis));
-                hub.nadaj("watek.wpis", Value::Object(ev), Some(wid.as_str()));
+        }
+        let st = sesja
+            .as_ref()
+            .and_then(|w| stan_komendy(w, &klucz, nazwa, od).ok())
+            .unwrap_or_else(|| json!({"stan":"brak"}));
+        if matches!(st["stan"].as_str(), Some("kolejka" | "pracuje")) {
+            if let Some(w) = &sesja
+                && let Some(obserwacja) = Obserwacja::zacznij(rej, w, nazwa)
+            {
+                sledz_komende(obserwacja, w.clone(), wid.to_owned(), wpis.clone());
             }
-        })
-    })
+        } else if let Some(nowy) = zakoncz_wpis(rej, wid, wpis, wynik_omp(nazwa, &st))? {
+            x["wpis"] = Value::Object(nowy);
+        }
+    }
+    Ok(())
 }
 
 async fn komenda_raz(
@@ -5795,6 +5811,11 @@ async fn komenda_raz(
         stan.rej
             .hub()
             .nadaj("watek.wpis", Value::Object(ev), Some(wid.as_str()));
+    }
+    if let Some(obserwacja) = wynik.obserwacja
+        && let Some(w) = &k.wpis_omp
+    {
+        sledz_komende(obserwacja, w.clone(), wid, wpis.clone());
     }
     let mut wynik_m = dane_wynik;
     wynik_m.insert("polecenie".to_owned(), Value::String(polecenie.to_owned()));
@@ -5969,14 +5990,6 @@ async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
     wspolne.insert("komenda".to_owned(), Value::String(komenda_nazwa));
     wspolne.insert("polecenie".to_owned(), Value::String(polecenie.clone()));
     k.klucz = body.klucz.clone();
-    let cb = match k.watek.as_ref() {
-        Some(w) => {
-            let wid = vstr(w.get("id"));
-            Some(make_po_czasie(&stan, &k.agent, &wid, &body.klucz, &polecenie, &wspolne))
-        }
-        None => None,
-    };
-    k.po_czasie = cb;
     if k.watek.is_none() {
         return match komenda_raz(&stan, &k, &body, &nazwa, &args, &polecenie, &wspolne).await {
             Ok(v) => crate::odpowiedz_json(200, &v),
@@ -6134,6 +6147,126 @@ mod testy {
             .expect("komenda czeka bez końca")
             .unwrap();
         String::from_utf8(axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn kompresja_przed_koncem_tury_podmienia_wpis_w_otwartej_rozmowie() {
+        use futures_util::StreamExt;
+        let p = Proba::nowa();
+        let home = p.kat.path();
+        let pid = std::process::id();
+        let stan = json!({"rpc": {"pid": pid, "skrzynka": pid}, "tura": {"id": "t1", "pid": pid}});
+        hq_omp_sesje::zapisz_atomowo(&home.join("skrzynka/stan.json"), &stan).unwrap();
+        hq_omp_sesje::zapisz_atomowo(&home.join("skrzynka/licznik.json"), &json!({"okno": 100000})).unwrap();
+        let req = Request::builder()
+            .method("POST")
+            .header("content-type", "application/json")
+            .body(Body::from(json!({"tekst": "/compact", "watek": p.watek, "klucz": "komp"}).to_string()))
+            .unwrap();
+        let odp = tresc(tokio::spawn(komenda_route(State(p.stan.clone()), req))).await;
+        let start: Value = serde_json::from_str(&odp).unwrap();
+        assert_eq!(start["wpis"]["dane"]["trwa"], true);
+        let mut strumien = p.stan.rej.hub().polacz("proba", [&p.watek], None).strumien().into_data_stream();
+        let komp = json!({"type": "compaction", "id": "a", "parentId": null,
+                          "timestamp": chrono::Utc::now().to_rfc3339(), "tokensBefore": 90000, "tokensAfter": 10000});
+        std::fs::write(home.join("sesje/test_01a13b13-14db.jsonl"), format!("{komp}\n")).unwrap();
+        let koniec: Value = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let b = strumien.next().await.unwrap().unwrap();
+                if let Some((_, dane)) = std::str::from_utf8(&b).unwrap().split_once("event: watek.wpis\ndata: ") {
+                    break serde_json::from_str(dane).unwrap();
+                }
+            }
+        })
+        .await
+        .expect("brak wyniku przed końcem tury");
+        assert_eq!(koniec["wpis"]["id"], start["wpis"]["id"]);
+        assert!(koniec["wpis"]["dane"].get("trwa").is_none());
+        assert_eq!(koniec["wpis"]["dane"]["kompresja"]["procent"], 10.0);
+    }
+
+    #[tokio::test]
+    async fn odczyt_osi_po_restarcie_odzyskuje_kompresje_i_zamyka_zgubione_komendy() {
+        use tower::ServiceExt;
+        let p = Proba::nowa();
+        let home = p.kat.path();
+        let czas = chrono::DateTime::parse_from_rfc3339("2026-12-27T18:15:07Z")
+            .unwrap()
+            .timestamp() as f64;
+        let sesja = home.join("sesje/test_01a13b13-14db.jsonl");
+        let wpis = json!({"type": "compaction", "id": "a", "parentId": null, "timestamp": "2026-12-27T18:15:07Z",
+                          "tokensBefore": 90000, "tokensAfter": 10000});
+        std::fs::write(sesja, format!("{wpis}\n")).unwrap();
+        hq_omp_sesje::zapisz_atomowo(&home.join("skrzynka/licznik.json"), &json!({"okno": 100000})).unwrap();
+        let db = p.stan.rej.db().unwrap();
+        let mut k = KontekstDb {
+            ot: &mut crate::rozmowy::System,
+            przerwanie: &mut || Ok(()),
+        };
+        for (klucz, nazwa, at) in [
+            ("a", "compact", czas - 1.0),
+            ("b", "compact", czas + 1.0),
+            ("c", "licz", czas + 2.0),
+        ] {
+            let tekst = format!("/{nazwa}");
+            let d = json!({"typ": "komenda", "komenda": nazwa, "polecenie": tekst, "agent": "s:op", "trwa": true});
+            db.dodaj_wpis(
+                &mut k,
+                &p.watek,
+                "system",
+                &tekst,
+                "",
+                &[],
+                "jarvo",
+                &[],
+                &[],
+                d.as_object().unwrap(),
+                Some(klucz),
+                Some(at),
+            )
+            .unwrap();
+        }
+        let app = crate::os_rozmowy::router(home.to_path_buf(), (*p.stan.rej).clone());
+        let req = Request::builder()
+            .uri(format!("/rozmowy/{}/os", p.watek))
+            .body(Body::empty())
+            .unwrap();
+        let odp = app.oneshot(req).await.unwrap();
+        assert_eq!(odp.status(), StatusCode::OK);
+        let dane = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+        let strona: Value = serde_json::from_slice(&dane).unwrap();
+        for klucz in ["a", "b", "c"] {
+            let zapis = db
+                .wpis_po_kluczu_baza(db.polaczenie(), &p.watek, klucz)
+                .unwrap()
+                .unwrap();
+            let x = strona["pozycje"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|x| x["id"] == zapis["id"])
+                .unwrap();
+            let d = &x["wpis"]["dane"];
+            assert_eq!(d, &zapis["dane"]);
+            assert!(d.get("trwa").is_none());
+            if klucz == "a" {
+                assert_eq!(d["koniec_at"], czas);
+                assert_eq!(
+                    d["wynik"],
+                    "Kontekst skompresowany: 90 000 → 10 000 tokenów (10,0% okna)."
+                );
+                assert_eq!(
+                    d["wynik_en"],
+                    "Context compacted: 90 000 → 10 000 tokens (10.0% of the window)."
+                );
+            } else {
+                assert_eq!(d["ok"], false);
+                assert_eq!(d["ponow"], true);
+                assert!(d["wynik"].as_str().unwrap().contains("ponownie"));
+                assert!(d["wynik_en"].as_str().unwrap().contains("try again"));
+            }
+        }
+        assert_eq!(p.ile(), 0);
     }
 
     #[tokio::test]

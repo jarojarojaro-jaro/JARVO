@@ -1520,11 +1520,11 @@ innych kanałów etap 6.
   `/status`, `/help`. omp: `/model` (`omp models --json`, wybór w `<skrzynka>/model.json` dla tur skrzynki), `/effort`
   i `/fast` (`myslenie`, `fast` w tym samym pliku; skrzynka wysyła `set_thinking_level` i `set_fast_mode` do procesu
   RPC przed turą, poziomy z katalogu omp), `/compact` (`/compress`,
-  opcjonalnie instrukcje: komenda RPC skrzynki `omp_sesje.komenda`, także w trakcie tury; wynik po najwyżej 2 s,
-  dłuższa kompresja od razu wpis z `trwa` (linia z kółkiem i licznikiem czasu, jak „Compacting context…” w terminalu
-  omp), a po końcu ten sam wpis dostaje wynik (`zmien_dane_wpisu`, liczby `kompresja` {przed, po, procent}), więc
-  `/compact` to jedna linia; zdarzenie kompresji z pliku sesji w czasie tej komendy oś pomija; druga taka sama komenda
-  w trakcie pierwszej nie idzie do skrzynki, tylko odpowiada „już trwa”), komendy zgłoszone przez skrzynkę (`komendy_omp`),
+  opcjonalnie instrukcje). Jeśli agent pracuje, prośba o kompresję czeka na koniec tury. Gdy w tym czasie sesja sama
+  skompresuje kontekst, panel od razu pokazuje wynik i nie ponawia kompresji. Po 2 s oczekiwania w rozmowie pojawia się
+  wiersz z kółkiem i czasem. Ten sam wiersz pokazuje potem liczbę tokenów przed kompresją i po niej oraz procent okna.
+  Po restarcie otwarcie rozmowy przywraca wynik albo pozwala ponowić przerwaną komendę. Druga taka sama komenda
+  w trakcie pierwszej nie idzie do skrzynki, tylko odpowiada „już trwa”. Są też komendy zgłoszone przez skrzynkę (`komendy_omp`),
   `/stop`, `/usage`, `/context` i `/status`, `/help`. Niedostępne: `/compress` dla Hermesa (brama API nie ma
   kompresji na żądanie, a ręczna kompresja `_run_manual_compression` żyje tylko w GatewayRunnerze kanałów: tymczasowy
   AIAgent z poświadczeniami profilu, blokada kompresji, rotacja sesji; potrzebna trasa bramy, np.
