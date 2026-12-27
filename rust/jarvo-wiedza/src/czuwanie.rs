@@ -1611,20 +1611,6 @@ pub(crate) fn hak(
                 .map(|(karta, tytul, tablica)| json!([karta, tytul, tablica]))
                 .unwrap_or(Value::Null))
         }
-        "powod_needs_input" => {
-            let tablica = {
-                let t = tekst_arg(args, "tablica", "");
-                if t.is_empty() { tekst_arg(args, "board", "") } else { t }
-            };
-            let task_id = {
-                let t = tekst_arg(args, "task_id", "");
-                if t.is_empty() { tekst_arg(args, "karta", "") } else { t }
-            };
-            match powod_needs_input(hermes, &tablica, &task_id)? {
-                Some(s) => Ok(Value::String(s)),
-                None => Ok(Value::Null),
-            }
-        }
         "przed_zapytaniem" | "pre_api_request" => {
             przed_zapytaniem(args);
             Ok(Value::Null)
@@ -1632,74 +1618,6 @@ pub(crate) fn hak(
         "po_zapytaniu" | "post_api_request" | "api_request_error" => {
             po_zapytaniu(args);
             Ok(Value::Null)
-        }
-        "karta_z_bazy" | "_karta_z_bazy" => {
-            let db = {
-                let t = tekst_arg(args, "db", "");
-                if t.is_empty() {
-                    tekst_arg(args, "sciezka", "")
-                } else {
-                    t
-                }
-            };
-            let task_id = tekst_arg(args, "task_id", "");
-            Ok(Value::Object(karta_z_bazy(Path::new(&db), &task_id, hermes)))
-        }
-        "limit_generacji" | "_limit_generacji" => {
-            let tool_name = tekst_arg(args, "tool_name", "");
-            let task_id = tekst_arg(args, "task_id", "");
-            let session_id = tekst_arg(args, "session_id", "");
-            match limit_generacji(home, &tool_name, &task_id, &session_id)? {
-                Some(v) => Ok(v),
-                None => Ok(Value::Null),
-            }
-        }
-        "bez_etapu_oceny" | "_bez_etapu_oceny" => {
-            let tool_name = tekst_arg(args, "tool_name", "");
-            let tool_args = args.get("args").unwrap_or(args);
-            Ok(bez_etapu_oceny(home, &tool_name, tool_args).unwrap_or(Value::Null))
-        }
-        "sprawdz_zamkniecie_karty" | "_sprawdz_zamkniecie_karty" => {
-            let tool_args = args.get("args").unwrap_or(args);
-            Ok(sprawdz_zamkniecie_karty(home, tool_args).unwrap_or(Value::Null))
-        }
-        "budzet_wzroku" | "_budzet_wzroku" => {
-            let tool_name = tekst_arg(args, "tool_name", "");
-            let session_id = tekst_arg(args, "session_id", "");
-            Ok(budzet_wzroku(home, &tool_name, &session_id, hermes).unwrap_or(Value::Null))
-        }
-        "budzet_researchu" | "_budzet_researchu" => {
-            let tool_name = tekst_arg(args, "tool_name", "");
-            let session_id = tekst_arg(args, "session_id", "");
-            let turn_id = tekst_arg(args, "turn_id", "");
-            Ok(budzet_researchu(home, &tool_name, &session_id, &turn_id).unwrap_or(Value::Null))
-        }
-        "poza_zakresem_marki" | "_poza_zakresem_marki" => {
-            let tool_args = args.get("args").unwrap_or(args);
-            Ok(poza_zakresem_marki(home, tool_args).unwrap_or(Value::Null))
-        }
-        "zapis_w_skarbcu" | "_zapis_w_skarbcu" => {
-            let tool_args = args.get("args").unwrap_or(args);
-            Ok(zapis_w_skarbcu(home, tool_args).unwrap_or(Value::Null))
-        }
-        "dziury_w_wyniku" | "_dziury_w_wyniku" => {
-            let sciezka = {
-                let t = tekst_arg(args, "out", "");
-                if t.is_empty() {
-                    tekst_arg(args, "sciezka", "")
-                } else {
-                    t
-                }
-            };
-            let lista: Vec<Value> = dziury_w_wyniku(Path::new(&sciezka))
-                .into_iter()
-                .map(Value::String)
-                .collect();
-            Ok(Value::Array(lista))
-        }
-        "numer_karty" | "_numer_karty" => {
-            let tekst = tekst_arg(args, "tekst", "");
-            Ok(Value::Bool(numer_karty(&tekst)))
         }
         "ciemne" | "rutyny_czekaja" => Ok(Value::Bool(ciemne(None))),
         _ => Err(Blad::komunikat(

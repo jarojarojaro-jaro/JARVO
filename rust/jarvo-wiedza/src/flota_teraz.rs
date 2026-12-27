@@ -8,16 +8,15 @@
 //! `hermes("flota_teraz_w_toku", [baza, prog])`, a stała treść zapytania zostaje po stronie Pythona. Rust waliduje
 //! wiersze, filtruje klucze własne, interpretuje `zasoby` i składa tekst. Plik `telefon-zadania.json` czyta Rust.
 
-use crate::metody_pm::{obiekt, zly_typ};
-use jarvo_fundament::wspolne::{czas_epoch, pole_t, tekst_json, twoje};
+use jarvo_fundament::wspolne::{pole_t, tekst_json, twoje};
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use chrono::{Local, LocalResult, TimeZone};
 use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona};
+use jarvo_fundament::json::{parsuj, repr_float, typ_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
@@ -32,8 +31,6 @@ pub(crate) const OKNO_S: i64 = 24 * 3600;
 pub(crate) const ZAJETY_S: f64 = 600.0;
 /// Nagłówek bloku.
 pub(crate) const NAGLOWEK: &str = "Teraz we flocie (inne zadania; zajętego urządzenia nie dotykaj):";
-/// Dopiski do zadań tego samego profilu z innego klucza.
-pub(crate) const TWOJE: [(&str, &str); 2] = [("sesja", "twoja inna rozmowa"), ("karta", "twoja karta")];
 
 /// Nazwa operacji styku Pythona, który zwraca wiersze `zadania` z `os-floty.db`.
 pub(crate) const STYK_W_TOKU: &str = "flota_teraz_w_toku";
@@ -276,16 +273,6 @@ fn dekoduj_hex(tekst: &str) -> Result<Vec<u8>, Blad> {
     Ok(out)
 }
 
-fn hex_z_bajtow(bajty: &[u8]) -> String {
-    const ZNAKI: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bajty.len() * 2);
-    for &x in bajty {
-        out.push(ZNAKI[(x >> 4) as usize] as char);
-        out.push(ZNAKI[(x & 0xf) as usize] as char);
-    }
-    out
-}
-
 fn float_do_json(f: f64) -> Value {
     if f.is_nan() {
         let mut mapa = Map::new();
@@ -301,20 +288,6 @@ fn float_do_json(f: f64) -> Value {
     serde_json::Number::from_f64(f)
         .map(Value::Number)
         .unwrap_or(Value::Null)
-}
-
-fn wartosc_do_json(v: &WartoscSql) -> Value {
-    match v {
-        WartoscSql::Null => Value::Null,
-        WartoscSql::Integer(i) => Value::from(*i),
-        WartoscSql::Real(f) => float_do_json(*f),
-        WartoscSql::Text(s) => Value::String(s.clone()),
-        WartoscSql::Blob(b) => {
-            let mut mapa = Map::new();
-            mapa.insert("hex".to_owned(), Value::String(hex_z_bajtow(b)));
-            Value::Object(mapa)
-        }
-    }
 }
 
 fn wartosc_z_json(v: &Value) -> Result<WartoscSql, Blad> {
@@ -386,18 +359,6 @@ fn wiersz_z_json(v: &Value) -> Result<Wiersz, Blad> {
         zasoby: pole("zasoby")?,
         klucz: pole("klucz")?,
     })
-}
-
-fn wiersz_do_json(w: &Wiersz) -> Value {
-    let mut mapa = Map::new();
-    mapa.insert("id".to_owned(), wartosc_do_json(&w.id));
-    mapa.insert("agent".to_owned(), wartosc_do_json(&w.agent));
-    mapa.insert("tytul".to_owned(), wartosc_do_json(&w.tytul));
-    mapa.insert("stan".to_owned(), wartosc_do_json(&w.stan));
-    mapa.insert("start_at".to_owned(), wartosc_do_json(&w.start_at));
-    mapa.insert("zasoby".to_owned(), wartosc_do_json(&w.zasoby));
-    mapa.insert("klucz".to_owned(), wartosc_do_json(&w.klucz));
-    Value::Object(mapa)
 }
 
 fn w_zbiorze(v: &WartoscSql, zbior: &HashSet<String>) -> bool {
@@ -640,127 +601,11 @@ pub(crate) fn maszyna(obraz: &Path, wlasne: &HashSet<String>, teraz: f64) -> Str
          a gdy nie ma, powie, kto pracuje i dokąd iść."
 }
 
-fn brak_argumentu(klucz: &str) -> Blad {
-    Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))
-}
-
-fn tekst_wymagany<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
-    match mapa.get(klucz) {
-        Some(Value::String(s)) => Ok(s.as_str()),
-        Some(v) => Err(zly_typ(klucz, "tekstem", v)),
-        None => Err(brak_argumentu(klucz)),
-    }
-}
-
-fn sciezka_wymagana(mapa: &Map<String, Value>, klucz: &str) -> Result<PathBuf, Blad> {
-    Ok(PathBuf::from(tekst_wymagany(mapa, klucz)?))
-}
-
-fn liczba_wymagana(mapa: &Map<String, Value>, klucz: &str) -> Result<f64, Blad> {
-    let v = mapa.get(klucz).ok_or_else(|| brak_argumentu(klucz))?;
-    match v {
-        Value::Number(n) => n.as_f64().ok_or_else(|| zly_typ(klucz, "liczbą", v)),
-        Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        _ => Err(zly_typ(klucz, "liczbą", v)),
-    }
-}
-
-fn teraz_opcjonalne(mapa: &Map<String, Value>) -> Result<f64, Blad> {
-    match mapa.get("teraz") {
-        None | Some(Value::Null) => Ok(czas_epoch()),
-        Some(_) => liczba_wymagana(mapa, "teraz"),
-    }
-}
-
-fn zbior_kluczy(v: &Value, klucz: &str) -> Result<HashSet<String>, Blad> {
-    match v {
-        Value::Array(lista) => Ok(lista
-            .iter()
-            .filter_map(|x| match x {
-                Value::String(s) => Some(s.clone()),
-                _ => None,
-            })
-            .collect()),
-        Value::String(s) => Ok(s.chars().map(|c| c.to_string()).collect()),
-        _ => Err(zly_typ(klucz, "listą kluczy", v)),
-    }
-}
-
-fn wlasne_wymagane(mapa: &Map<String, Value>) -> Result<HashSet<String>, Blad> {
-    let v = mapa.get("wlasne").ok_or_else(|| brak_argumentu("wlasne"))?;
-    zbior_kluczy(v, "wlasne")
-}
-
-fn stale_json() -> Value {
-    let mut twoje_map = Map::new();
-    for (klucz, wartosc) in TWOJE {
-        twoje_map.insert(klucz.to_owned(), Value::String(wartosc.to_owned()));
-    }
-    let mut mapa = Map::new();
-    mapa.insert("MAKS_LINII".to_owned(), Value::from(MAKS_LINII as u64));
-    mapa.insert("TYTUL_MAKS".to_owned(), Value::from(TYTUL_MAKS as u64));
-    mapa.insert("OKNO_S".to_owned(), Value::from(OKNO_S));
-    mapa.insert("ZAJETY_S".to_owned(), Value::from(ZAJETY_S));
-    mapa.insert("NAGLOWEK".to_owned(), Value::String(NAGLOWEK.to_owned()));
-    mapa.insert("TWOJE".to_owned(), Value::Object(twoje_map));
-    Value::Object(mapa)
-}
-
-/// Dyspozytor funkcji `wiedza/plugin/flota_teraz.py` po nazwie (`op` bez prefiksu, dopuszczalne `wiedza.`
-/// i `flota_teraz.`) i obiekcie nazwanych argumentów. Obsługuje `w_toku`, `zajete`, `blok`, `_godz`/`godz`,
-/// `_tytul`/`tytul` i `stale`.
-pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
-    let bez_wiedzy = op.strip_prefix("wiedza.").unwrap_or(op);
-    let operacja = bez_wiedzy.strip_prefix("flota_teraz.").unwrap_or(bez_wiedzy);
-    let mapa = obiekt(args)?;
-    match operacja {
-        "w_toku" => {
-            let baza = sciezka_wymagana(mapa, "baza")?;
-            let wlasne = wlasne_wymagane(mapa)?;
-            let teraz = liczba_wymagana(mapa, "teraz")?;
-            let wiersze = w_toku(&baza, &wlasne, teraz, hermes)?;
-            Ok(Value::Array(wiersze.iter().map(wiersz_do_json).collect()))
-        }
-        "zajete" => {
-            let telefony = sciezka_wymagana(mapa, "telefony")?;
-            let wlasne = wlasne_wymagane(mapa)?;
-            let teraz = liczba_wymagana(mapa, "teraz")?;
-            let wynik = zajete(&telefony, &wlasne, teraz)?;
-            let mut wynik_obj = Map::new();
-            for (urzadzenie, (klucz, t)) in wynik {
-                wynik_obj.insert(urzadzenie, Value::Array(vec![Value::String(klucz), float_do_json(t)]));
-            }
-            Ok(Value::Object(wynik_obj))
-        }
-        "blok" => {
-            let baza = sciezka_wymagana(mapa, "baza")?;
-            let telefony = sciezka_wymagana(mapa, "telefony")?;
-            let profil = tekst_wymagany(mapa, "profil")?;
-            let wlasne = wlasne_wymagane(mapa)?;
-            let teraz = teraz_opcjonalne(mapa)?;
-            Ok(Value::String(blok(&baza, &telefony, profil, &wlasne, teraz, hermes)?))
-        }
-        "_godz" | "godz" => {
-            let v = mapa.get("ts").ok_or_else(|| brak_argumentu("ts"))?;
-            Ok(Value::String(godz(float_json(v)?)?))
-        }
-        "_tytul" | "tytul" => {
-            let v = mapa.get("t").ok_or_else(|| brak_argumentu("t"))?;
-            let tekst = if prawdziwa(v) { tekst_pythona(v) } else { String::new() };
-            Ok(Value::String(tytul(&tekst)))
-        }
-        "stale" => Ok(stale_json()),
-        _ => Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("nieznana operacja flota_teraz: {op}"),
-        )),
-    }
-}
-
 #[cfg(test)]
 mod testy {
     use std::cell::{Cell, RefCell};
     use std::fs;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use serde_json::json;
@@ -1301,127 +1146,6 @@ mod testy {
     }
 
     #[test]
-    fn wywolaj_operacje_i_stale() {
-        let t = Katalog::nowy();
-        let baza = t.sciezka().join("os-floty.db");
-        fs::write(&baza, b"").unwrap();
-        let t0 = 1_800_000_000.0;
-        let teraz = t0 + 3700.0;
-        let wiersze = vec![wiersz(
-            "p:1",
-            "jarvo-web",
-            "Strona",
-            "w_toku",
-            Some(t0 + 60.0),
-            "[]",
-            Some("karta:t1"),
-        )];
-        let hermes = |_: &str, _: Value| -> Result<Value, Blad> { Ok(Value::Array(wiersze.clone())) };
-
-        let stale = wywolaj("stale", &json!({}), &hermes).unwrap();
-        assert_eq!(stale["MAKS_LINII"], json!(MAKS_LINII));
-        assert_eq!(stale["TYTUL_MAKS"], json!(TYTUL_MAKS));
-        assert_eq!(stale["OKNO_S"], json!(OKNO_S));
-        assert_eq!(stale["ZAJETY_S"], json!(ZAJETY_S));
-        assert_eq!(stale["NAGLOWEK"], json!(NAGLOWEK));
-        assert_eq!(
-            stale["TWOJE"],
-            json!({"sesja": "twoja inna rozmowa", "karta": "twoja karta"})
-        );
-
-        let zadania = |klucz| {
-            wywolaj(
-                "w_toku",
-                &json!({
-                    "baza": tekst_sciezki(&baza),
-                    "wlasne": [klucz],
-                    "teraz": teraz,
-                }),
-                &hermes,
-            )
-            .unwrap()
-        };
-        assert_eq!(zadania("karta:t1"), json!([]));
-        let wynik = zadania("karta:t2");
-        assert_eq!(wynik.as_array().unwrap().len(), 1);
-        assert_eq!(wynik[0]["id"], json!("p:1"));
-        assert_eq!(wynik[0]["klucz"], json!("karta:t1"));
-
-        let telefony = t.sciezka().join("telefon-zadania.json");
-        fs::write(
-            &telefony,
-            format!(
-                "{{\"pulpit\":{{\"klucz\":\"karta:t1\",\"t\":{}}},\
-                 \"second\":{{\"klucz\":\"sesja:TG1\",\"t\":{}}}}}",
-                t0 + 3600.0,
-                t0 + 3690.0
-            ),
-        )
-        .unwrap();
-        let zajete_val = wywolaj(
-            "flota_teraz.zajete",
-            &json!({
-                "telefony": tekst_sciezki(&telefony),
-                "wlasne": [],
-                "teraz": teraz,
-            }),
-            &hermes,
-        )
-        .unwrap();
-        assert_eq!(
-            zajete_val,
-            json!({
-                "pulpit": ["karta:t1", t0 + 3600.0],
-                "telefon:second": ["sesja:TG1", t0 + 3690.0],
-            })
-        );
-
-        let blok_val = wywolaj(
-            "wiedza.flota_teraz.blok",
-            &json!({
-                "baza": tekst_sciezki(&baza),
-                "telefony": tekst_sciezki(&telefony),
-                "profil": "jarvo",
-                "wlasne": [],
-                "teraz": teraz,
-            }),
-            &hermes,
-        )
-        .unwrap();
-        assert!(blok_val.as_str().unwrap().starts_with(NAGLOWEK));
-
-        let pusty = wywolaj(
-            "blok",
-            &json!({
-                "baza": tekst_sciezki(&baza.with_file_name("brak.db")),
-                "telefony": tekst_sciezki(&telefony.with_file_name("brak.json")),
-                "profil": "jarvo",
-                "wlasne": [],
-            }),
-            &bez_hermesa(),
-        )
-        .unwrap();
-        assert_eq!(pusty, json!(""));
-
-        let blad = wywolaj("nieznana", &json!({}), &hermes).unwrap_err();
-        assert!(matches!(
-            blad,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::ZlaWartosc,
-                ..
-            }
-        ));
-        let blad = wywolaj("w_toku", &json!([]), &hermes).unwrap_err();
-        assert!(matches!(
-            blad,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::ZlyTyp,
-                ..
-            }
-        ));
-    }
-
-    #[test]
     fn wartosci_blob_float_i_hex_w_wartosc_json() {
         assert_eq!(
             wartosc_z_json(&json!({"hex": "c5bc"})).unwrap(),
@@ -1434,10 +1158,6 @@ mod testy {
         assert!(wartosc_z_json(&json!({"hex": "c"})).is_err());
         assert_eq!(repr_bajtow(b"a'b"), "b\"a'b\"");
         assert_eq!(tekst_sql(&WartoscSql::Blob(vec![0xc5, 0xbc])), "b'\\xc5\\xbc'");
-        assert_eq!(
-            wartosc_do_json(&WartoscSql::Blob(vec![0xc5, 0xbc])),
-            json!({"hex": "c5bc"})
-        );
         assert_eq!(float_do_json(f64::NAN), json!({"float": "nan"}));
     }
 }

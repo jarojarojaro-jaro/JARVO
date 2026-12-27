@@ -679,21 +679,6 @@ fn zakres_folderu(folder: Option<&str>, zakres: &[String]) -> Option<Vec<String>
     (!wezsze.is_empty()).then_some(wezsze)
 }
 
-/// `Indeks.szukaj_wektorami(osadzacz, q, n, zakres)`.
-pub(crate) fn szukaj_wektorami(
-    ix: &Indeks,
-    klient: &dyn Osadzacz,
-    q: &str,
-    n: usize,
-    zakres: &[String],
-) -> Result<Option<Vec<(String, f64)>>, Blad> {
-    if klient.model().is_empty() {
-        return Ok(None);
-    }
-    let aliasy = wczytaj_aliasy(ix)?;
-    szukaj_wektorami_z(ix, klient, q, n, zakres, &aliasy)
-}
-
 #[derive(Debug, Clone)]
 struct Wpis {
     sciezka: String,

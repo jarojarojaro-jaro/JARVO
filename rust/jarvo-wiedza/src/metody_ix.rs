@@ -28,7 +28,6 @@ use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 
@@ -90,13 +89,6 @@ fn z_indeksem<T>(mapa: &Map<String, Value>, f: impl FnOnce(&mut Indeks) -> Resul
     f(&mut ix)
 }
 
-fn z_klientem<T>(mapa: &Map<String, Value>, f: impl FnOnce(&mut KlientWektorow) -> Result<T, Blad>) -> Result<T, Blad> {
-    let id = klient_id(mapa)?;
-    let arc = z_klient_arc(id)?;
-    let mut klient = arc.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut klient)
-}
-
 // ------------------------------------------------------------------------------------------------ argumenty
 
 fn mapa_argumentow(args: &Value) -> Result<&Map<String, Value>, Blad> {
@@ -156,13 +148,6 @@ fn ix_id(mapa: &Map<String, Value>) -> Result<u64, Blad> {
     match mapa.get("ix") {
         Some(v) => wartosc_u64(v, "ix"),
         None => Err(Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: ix")),
-    }
-}
-
-fn klient_id(mapa: &Map<String, Value>) -> Result<u64, Blad> {
-    match mapa.get("klient") {
-        Some(v) => wartosc_u64(v, "klient"),
-        None => Err(Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: klient")),
     }
 }
 
@@ -230,13 +215,6 @@ fn lista_tekstow_wymagana(mapa: &Map<String, Value>, klucz: &str) -> Result<Vec<
             Rodzaj::ZlyTyp,
             format!("argument {klucz} musi być listą, jest {}", typ_pythona(v)),
         )),
-    }
-}
-
-fn liczba_i64_wymagana(mapa: &Map<String, Value>, klucz: &str) -> Result<i64, Blad> {
-    match mapa.get(klucz) {
-        None | Some(Value::Null) => Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))),
-        Some(_) => liczba_i64_arg(mapa, klucz, 0),
     }
 }
 
@@ -327,39 +305,6 @@ fn wartosc_sqlite(v: ValueRef<'_>) -> Value {
     }
 }
 
-fn wiersze_notatek(ix: &Indeks) -> Result<Value, Blad> {
-    let db = ix.baza()?;
-    let mut stmt = db.prepare(
-        "SELECT sciezka, mtime, rozmiar, tytul, streszczenie, typ, status, agent, folder, zmieniono, \
-         wazne_do, hub, slowa FROM pliki ORDER BY sciezka",
-    )?;
-    let kolumny = [
-        "sciezka",
-        "mtime",
-        "rozmiar",
-        "tytul",
-        "streszczenie",
-        "typ",
-        "status",
-        "agent",
-        "folder",
-        "zmieniono",
-        "wazne_do",
-        "hub",
-        "slowa",
-    ];
-    let mut rows = stmt.query([])?;
-    let mut out = Vec::new();
-    while let Some(row) = rows.next()? {
-        let mut m = Map::new();
-        for (i, nazwa) in kolumny.iter().enumerate() {
-            m.insert((*nazwa).to_owned(), wartosc_sqlite(row.get_ref(i)?));
-        }
-        out.push(Value::Object(m));
-    }
-    Ok(Value::Array(out))
-}
-
 fn wiersze_linkow(ix: &Indeks) -> Result<Value, Blad> {
     let db = ix.baza()?;
     let mut stmt = db.prepare("SELECT z, do_, etykieta, auto, rozwiazany FROM linki")?;
@@ -377,30 +322,6 @@ fn wiersze_linkow(ix: &Indeks) -> Result<Value, Blad> {
 }
 
 // ------------------------------------------------------------------------------------------------ wektory: bajty i JSON
-
-fn wektory_do_value(wynik: Option<Vec<Vec<f32>>>) -> Value {
-    match wynik {
-        None => Value::Null,
-        Some(lista) => Value::Array(
-            lista
-                .into_iter()
-                .map(|v| Value::Array(v.into_iter().map(|x| Value::from(f64::from(x))).collect()))
-                .collect(),
-        ),
-    }
-}
-
-fn pary_do_value(wynik: Option<Vec<(String, f64)>>) -> Value {
-    match wynik {
-        None => Value::Null,
-        Some(lista) => Value::Array(
-            lista
-                .into_iter()
-                .map(|(s, x)| Value::Array(vec![Value::String(s), Value::from(x)]))
-                .collect(),
-        ),
-    }
-}
 
 fn parsuj_wektory(lista: &[Value]) -> Option<Vec<Vec<f32>>> {
     let mut out = Vec::with_capacity(lista.len());
@@ -847,40 +768,6 @@ fn ocena_op(mapa: &Map<String, Value>, ix: &mut Indeks, hermes: &crate::Hermes<'
     }
 }
 
-fn szukaj_wektorami_op(mapa: &Map<String, Value>, ix: &Indeks, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
-    let q = tekst_wymagany(mapa, "q")?;
-    let n = usize::try_from(liczba_i64_arg(mapa, "n", 30)?.max(0)).unwrap_or(usize::MAX);
-    let zakres = lista_tekstow_arg(mapa, "zakres")?;
-    if !mapa.contains_key("osadzacz") {
-        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: osadzacz"));
-    }
-    let rodzaj = rodzaj_wektorow(mapa.get("osadzacz"))?;
-    let wynik = match &rodzaj {
-        RodzajWektorow::Brak => None,
-        RodzajWektorow::Id(id) => {
-            let arc = z_klient_arc(*id)?;
-            let klient = arc.lock().unwrap_or_else(|e| e.into_inner());
-            let osadzacz: &dyn Osadzacz = &*klient;
-            szukanie::szukaj_wektorami(ix, osadzacz, q, n, &zakres)?
-        }
-        RodzajWektorow::Nowy { stan, czas_s } => {
-            let klient = KlientWektorow::nowy(stan, *czas_s);
-            let osadzacz: &dyn Osadzacz = &klient;
-            szukanie::szukaj_wektorami(ix, osadzacz, q, n, &zakres)?
-        }
-        RodzajWektorow::Hermes {
-            model,
-            ma_najblizsze,
-            stan,
-        } => {
-            let klient = klient_hermes(model, *ma_najblizsze, stan, hermes)?;
-            let osadzacz: &dyn Osadzacz = &klient;
-            szukanie::szukaj_wektorami(ix, osadzacz, q, n, &zakres)?
-        }
-    };
-    Ok(pary_do_value(wynik))
-}
-
 fn brak_wektorow() -> Value {
     json!({
         "model": "",
@@ -1031,75 +918,6 @@ fn stale_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
     Ok(Value::Object(m))
 }
 
-// ------------------------------------------------------------------------------------------------ klient wektorów
-
-fn klient_wywolaj(metoda: &str, mapa: &Map<String, Value>) -> Result<Value, Blad> {
-    match metoda {
-        "otworz" | "nowy" | "KlientWektorow" => {
-            let stan = tekst_wymagany(mapa, "stan")?;
-            let czas_s = liczba_f64_arg(mapa, "czas_s", None)?;
-            let klient = KlientWektorow::nowy(Path::new(stan), czas_s);
-            let id = nowy_id();
-            KLIENCI
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id, Arc::new(Mutex::new(klient)));
-            Ok(Value::from(id))
-        }
-        "zamknij" | "usun" => {
-            let id = klient_id(mapa)?;
-            let _ = KLIENCI.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
-            Ok(Value::Null)
-        }
-        "zdrowie" => z_klientem(mapa, |klient| {
-            let czas_s = liczba_f64_arg(mapa, "czas_s", None)?;
-            Ok(klient.zdrowie(czas_s).unwrap_or(Value::Null))
-        }),
-        "osadz" => z_klientem(mapa, |klient| {
-            let teksty = lista_tekstow_wymagana(mapa, "teksty")?;
-            let czas_s = liczba_f64_arg(mapa, "czas_s", None)?;
-            Ok(wektory_do_value(klient.osadz(&teksty, czas_s)))
-        }),
-        "najblizsze" => z_klientem(mapa, |klient| {
-            let teksty = lista_tekstow_wymagana(mapa, "teksty")?;
-            let n = usize::try_from(liczba_i64_wymagana(mapa, "n")?.max(0)).unwrap_or(usize::MAX);
-            let zakres = lista_tekstow_arg(mapa, "zakres")?;
-            let czas_s = liczba_f64_arg(mapa, "czas_s", None)?;
-            Ok(pary_do_value(klient.najblizsze(&teksty, n, &zakres, czas_s)))
-        }),
-        "_zapytaj" | "zapytaj" => z_klientem(mapa, |klient| {
-            let metoda_http = tekst_wymagany(mapa, "metoda")?;
-            let sciezka = tekst_wymagany(mapa, "sciezka")?;
-            let cialo = match mapa.get("cialo") {
-                None | Some(Value::Null) => None,
-                Some(v) => Some(v),
-            };
-            let czas_s = liczba_f64_arg(mapa, "czas_s", None)?;
-            Ok(klient
-                .zapytaj(metoda_http, sciezka, cialo, czas_s)
-                .unwrap_or(Value::Null))
-        }),
-        "dostepny" => z_klientem(mapa, |klient| Ok(Value::Bool(klient.dostepny()))),
-        "model" => z_klientem(mapa, |klient| Ok(Value::String(klient.model()))),
-        "blad" => z_klientem(mapa, |klient| Ok(Value::String(klient.blad()))),
-        "stan" => z_klientem(mapa, |klient| Ok(Value::String(tekst_sciezki(klient.stan())))),
-        "ustaw_model" => z_klientem(mapa, |klient| {
-            let model = tekst_wymagany(mapa, "model")?;
-            klient.ustaw_model(model.to_owned());
-            Ok(Value::Null)
-        }),
-        "ustaw_token" => z_klientem(mapa, |klient| {
-            let token = tekst_wymagany(mapa, "token")?;
-            klient.ustaw_token(token.to_owned());
-            Ok(Value::Null)
-        }),
-        _ => Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("nieznana operacja klienta: {metoda}"),
-        )),
-    }
-}
-
 // ------------------------------------------------------------------------------------------------ dyspozytor
 
 fn poczytaj_marke(mapa: &Map<String, Value>) -> Result<String, Blad> {
@@ -1120,9 +938,6 @@ fn czy_blad_sqlite_bladu(e: &Blad) -> bool {
 /// (dla `KlientWektorow` z prefiksem `klient.`), `args` to obiekt nazwanych parametrów.
 pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let mapa = mapa_argumentow(args)?;
-    if let Some(metoda) = op.strip_prefix("klient.") {
-        return klient_wywolaj(metoda, mapa);
-    }
     match op {
         "otworz" => {
             let sk_val = mapa
@@ -1152,7 +967,6 @@ pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Res
             let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
             ix.odswiez(pelny, &mut ostrzezenia)
         }),
-        "odswiez_przed_tura" => z_indeksem(mapa, |ix| Ok(szukanie::odswiez_przed_tura(ix)?.unwrap_or(Value::Null))),
         "porzadkuj_fts" => z_indeksem(mapa, |ix| match ix.porzadkuj_fts() {
             Ok(()) => Ok(Value::Bool(true)),
             Err(e) if czy_blad_sqlite_bladu(&e) => {
@@ -1209,47 +1023,9 @@ pub(crate) fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Res
             let zakres = lista_tekstow_arg(mapa, "zakres")?;
             Ok(Value::String(szukanie::rozszerz(ix, q, &zakres)?))
         }),
-        "szukaj_wektorami" => z_indeksem(mapa, |ix| szukaj_wektorami_op(mapa, ix, hermes)),
         "szukaj" => z_indeksem(mapa, |ix| szukaj_op(mapa, ix, hermes)),
         "odswiez_wektory" => z_indeksem(mapa, |ix| odswiez_wektory_op(mapa, ix, hermes)),
-        "notatki" => z_indeksem(mapa, |ix| wiersze_notatek(ix)),
         "linki" => z_indeksem(mapa, |ix| wiersze_linkow(ix)),
-        "wiersz_pliku" => z_indeksem(mapa, |ix| {
-            let sciezka = tekst_wymagany(mapa, "sciezka")?;
-            let db = ix.baza()?;
-            let sql = "SELECT sciezka, tytul, streszczenie, typ, status FROM pliki WHERE sciezka = ?";
-            let mut stmt = db.prepare(sql)?;
-            let mut rows = stmt.query([sciezka])?;
-            let Some(row) = rows.next()? else {
-                return Ok(Value::Null);
-            };
-            let kolumny = ["sciezka", "tytul", "streszczenie", "typ", "status"];
-            let mut m = Map::new();
-            for (i, nazwa) in kolumny.iter().enumerate() {
-                m.insert((*nazwa).to_owned(), wartosc_sqlite(row.get_ref(i)?));
-            }
-            Ok(Value::Object(m))
-        }),
-        "streszczenia" => z_indeksem(mapa, |ix| {
-            let db = ix.baza()?;
-            let mut stmt = db.prepare("SELECT sciezka, streszczenie FROM pliki")?;
-            let mut rows = stmt.query([])?;
-            let mut out = Vec::new();
-            while let Some(row) = rows.next()? {
-                out.push(Value::Array(vec![
-                    wartosc_sqlite(row.get_ref(0)?),
-                    wartosc_sqlite(row.get_ref(1)?),
-                ]));
-            }
-            Ok(Value::Array(out))
-        }),
-        "policz" => z_indeksem(mapa, |ix| {
-            let tabela = tekst_wymagany(mapa, "tabela")?;
-            let db = ix.baza()?;
-            let sql = format!("SELECT count(*) FROM {tabela}");
-            let n: i64 = db.query_row(&sql, [], |row| row.get(0))?;
-            Ok(Value::from(n))
-        }),
         "graf" => z_indeksem(mapa, |ix| crate::panel::panel(ix, None, "graph", &Value::Null, hermes)),
         "notatki_przypomnienia" => z_indeksem(mapa, |ix| notatki_przypomnienia_op(mapa, ix, hermes)),
         "ocena" => z_indeksem(mapa, |ix| ocena_op(mapa, ix, hermes)),

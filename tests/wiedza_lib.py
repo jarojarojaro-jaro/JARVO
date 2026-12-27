@@ -1,7 +1,6 @@
 """Typy biblioteki skarbca dla Hermesa i wejście CLI. Indeks jest własnością modułu natywnego."""
 from __future__ import annotations
 
-import array
 import contextlib
 import importlib.util
 import os
@@ -167,9 +166,6 @@ class Skarbiec:
     def rel(self, p):
         return _sk('rel', sk=self, p=p)
 
-    def pliki_ze_stanem(self):
-        return {k: tuple(v) for k, v in _sk('pliki_ze_stanem', sk=self).items()}
-
     def pliki(self):
         return _sk('pliki', sk=self)
 
@@ -194,9 +190,6 @@ class Skarbiec:
     def zapisz_plik(self, rel, text):
         return Path(_sk('zapisz_plik', sk=self, rel=rel, text=text))
 
-    def dopisz_log(self, rodzaj, tresc):
-        _sk('dopisz_log', sk=self, rodzaj=rodzaj, tresc=tresc)
-
     def git(self, *args):
         w = _sk('git', sk=self, args=args)
         return None if w is None else subprocess.CompletedProcess(**w)
@@ -212,8 +205,8 @@ class Skarbiec:
 
 
 def _wektory(op, klient, **args):
-    nazwa = 'osadzacz' if op in ('odswiez_wektory', 'szukaj_wektorami') else 'wektory'
-    if klient is None or isinstance(klient, KlientWektorow):
+    nazwa = 'osadzacz' if op == 'odswiez_wektory' else 'wektory'
+    if klient is None:
         args[nazwa] = klient
         return _ix(op, **args)
 
@@ -248,9 +241,6 @@ class Indeks:
     def odswiez(self, pelny=False):
         return _ix('odswiez', ix=self, pelny=pelny)
 
-    def odswiez_przed_tura(self):
-        return _ix('odswiez_przed_tura', ix=self)
-
     def porzadkuj_fts(self):
         return _ix('porzadkuj_fts', ix=self)
 
@@ -268,10 +258,6 @@ class Indeks:
     def rozszerz(self, q, zakres=()):
         return _ix('rozszerz', ix=self, q=q, zakres=zakres)
 
-    def szukaj_wektorami(self, osadzacz, q, n=30, zakres=()):
-        w = _wektory('szukaj_wektorami', osadzacz, ix=self, q=q, n=n, zakres=zakres)
-        return None if w is None else list(map(tuple, w))
-
     def szukaj(self, q, limit=5, folder=None, agent=None, zrodla=False, wektory=None, silnik=None, zakres=()):
         return _wektory('szukaj', wektory, ix=self, q=q, limit=limit, folder=folder, agent=agent,
                         zrodla=zrodla, silnik=silnik, zakres=zakres)
@@ -279,71 +265,11 @@ class Indeks:
     def odswiez_wektory(self, osadzacz, czas_s=None, przerwa_s=0.0):
         return _wektory('odswiez_wektory', osadzacz, ix=self, czas_s=czas_s, przerwa_s=przerwa_s)
 
-    def notatki(self):
-        return _ix('notatki', ix=self)
-
     def linki(self):
         return _ix('linki', ix=self)
 
-    def wiersz_pliku(self, sciezka):
-        return _ix('wiersz_pliku', ix=self, sciezka=sciezka)
-
-    def streszczenia(self):
-        return _ix('streszczenia', ix=self)
-
-    def policz(self, tabela):
-        return _ix('policz', ix=self, tabela=tabela)
-
     def graf(self):
         return _ix('graf', ix=self)
-
-
-class KlientWektorow:
-    def __init__(self, stan, czas_s=0.3):
-        self._id = _ix('klient.otworz', stan=stan, czas_s=czas_s)
-        self.stan = Path(_ix('klient.stan', klient=self._id))
-
-    def __jarvo_json__(self):
-        return self._id
-
-    def __del__(self):
-        if hasattr(self, '_id'):
-            _ix('klient.zamknij', klient=self._id)
-
-    @property
-    def model(self):
-        return _ix('klient.model', klient=self)
-
-    @model.setter
-    def model(self, wartosc):
-        _ix('klient.ustaw_model', klient=self, model=wartosc)
-
-    @property
-    def blad(self):
-        return _ix('klient.blad', klient=self)
-
-    def _ustaw_token(self, wartosc):
-        _ix('klient.ustaw_token', klient=self, token=wartosc)
-
-    token = property(fset=_ustaw_token)
-
-    @property
-    def dostepny(self):
-        return _ix('klient.dostepny', klient=self)
-
-    def zdrowie(self, czas_s=None):
-        return _ix('klient.zdrowie', klient=self, czas_s=czas_s)
-
-    def osadz(self, teksty, czas_s=None):
-        w = _ix('klient.osadz', klient=self, teksty=teksty, czas_s=czas_s)
-        return None if w is None else [array.array('f', a) for a in w]
-
-    def najblizsze(self, teksty, n, zakres=(), czas_s=None):
-        w = _ix('klient.najblizsze', klient=self, teksty=teksty, n=n, zakres=zakres, czas_s=czas_s)
-        return None if w is None else list(map(tuple, w))
-
-    def _zapytaj(self, metoda, sciezka, cialo=None, czas_s=None):
-        return _ix('klient._zapytaj', klient=self, metoda=metoda, sciezka=sciezka, cialo=cialo, czas_s=czas_s)
 
 
 def trafia(sciezka, wzor):
@@ -364,9 +290,6 @@ class BladPamieci(ValueError):
     def __init__(self, kod, opis, status=400, **dane):
         super().__init__(opis)
         self.kod, self.status, self.dane = kod, status, dane
-
-    def jako_json(self):
-        return {'blad': {'kod': self.kod, 'opis': str(self), **self.dane}}
 
 
 @contextlib.contextmanager
