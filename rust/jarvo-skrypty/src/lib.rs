@@ -113,7 +113,6 @@ skrypty!(
     merge_host_config,
     profile_model,
     enable_plugin,
-    install_themes,
     share_keys,
     security_check,
     natywne,
