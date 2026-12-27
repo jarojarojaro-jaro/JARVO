@@ -33,6 +33,8 @@ const LICZY_CPU: f64 = 0.05;
 const OGLADANY_S: u64 = 45;
 /// Pomiar pozostałych maszyn kosztuje ponad sekundę procesora, więc widok odświeża go rzadko.
 const ZDALNE_CO_S: f64 = 170.0;
+/// Agent używa maszyny poleceniami: krótsza przerwa między nimi to dalej ta sama praca na niej.
+const PRZERWA_S: f64 = 120.0;
 
 static OGLADANY: AtomicU64 = AtomicU64::new(0);
 
@@ -86,6 +88,8 @@ pub(crate) struct Teraz {
     w_tle: HashMap<String, WTle>,
     modele: HashMap<String, (Option<SystemTime>, String)>,
     uslugi: HashMap<String, String>,
+    /// Maszyny i urządzenia z pracą: od kiedy i kiedy ostatnio ją widać.
+    zajete: HashMap<String, (f64, f64)>,
     zdalne_trwa: Arc<AtomicBool>,
     odpoczynek: bool,
     pierwszy: Instant,
@@ -95,8 +99,14 @@ impl Teraz {
     pub(crate) fn nowy(home: &Path) -> Self {
         let env = std::env::var("JARVO_DATA_DIR").ok();
         let (stan, konfig) = miejsce::stan_i_konfig(&hq_hq_core::jarvo_dir(home, env.as_deref()));
+        // po starcie panelu praca na maszynie trwa dalej, a nie zaczyna się od nowa
+        let obraz = miejsce::czytaj(&stan.join(miejsce::PLIK_OBRAZU));
+        let at = obraz["at"].as_f64().unwrap_or(0.0);
+        let zajete = obraz["zajete_od"].as_object().into_iter().flatten();
+        let zajete = zajete.filter_map(|(z, od)| Some((z.clone(), (od.as_f64()?, at))));
         Teraz {
             home: home.to_path_buf(),
+            zajete: zajete.collect(),
             stan,
             konfig,
             pomiar: Pomiar::nowy(),
@@ -465,9 +475,23 @@ impl Teraz {
         for m in &konf.maszyny {
             maszyny.push(json!({"id": m.id, "nazwa": m.nazwa, "rdzenie": m.rdzenie, "ciezka": m.ciezka, "kto": kto_na(&prace, &m.id)}));
         }
-        let mut d = json!({"at": teraz, "maszyny": maszyny, "prace": prace});
+        let zajete_od = self.zajete_od(&prace, teraz);
+        let mut d = json!({"at": teraz, "maszyny": maszyny, "prace": prace, "zajete_od": zajete_od});
         miejsce::doloz_zdalne(&self.stan, konf, &mut d);
         d
+    }
+}
+
+impl Teraz {
+    /// Od kiedy ktoś pracuje na każdej z zajętych maszyn i urządzeń poza serwerem.
+    fn zajete_od(&mut self, prace: &[Value], teraz: f64) -> Value {
+        self.zajete.retain(|_, (_, widac)| teraz - *widac < PRZERWA_S);
+        for z in prace.iter().filter_map(|p| p["gdzie"].as_array()).flatten() {
+            if let Some(z) = z.as_str().filter(|z| *z != SERWER) {
+                self.zajete.entry(z.to_owned()).or_insert((teraz, teraz)).1 = teraz;
+            }
+        }
+        self.zajete.iter().map(|(z, (od, _))| (z.clone(), json!(od))).collect()
     }
 }
 
@@ -633,6 +657,24 @@ mod testy {
             opis,
             model: None,
         }
+    }
+
+    #[test]
+    fn maszyna_jest_zajeta_od_pierwszego_polecenia_a_nie_od_startu_agenta() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut t = Teraz::nowy(kat.path());
+        let praca = [json!({"gdzie": ["serwer", "flota-02"], "od": 10.0})];
+        let nic = [json!({"gdzie": ["serwer"]})];
+        assert_eq!(t.zajete_od(&praca, 1000.0), json!({"flota-02": 1000.0}));
+        t.zajete_od(&nic, 1060.0);
+        assert_eq!(t.zajete_od(&praca, 1100.0), json!({"flota-02": 1000.0}));
+        // nowy start panelu bierze początek z ostatniego obrazu
+        let obraz = json!({"at": 1100.0, "zajete_od": {"flota-02": 1000.0}});
+        std::fs::create_dir_all(&t.stan).unwrap();
+        std::fs::write(t.stan.join(miejsce::PLIK_OBRAZU), obraz.to_string()).unwrap();
+        let mut t = Teraz::nowy(kat.path());
+        assert_eq!(t.zajete_od(&praca, 1110.0), json!({"flota-02": 1000.0}));
+        assert_eq!(t.zajete_od(&nic, 1300.0), json!({}));
     }
 
     /// 24.12 14:49: render Jarva i trzy testy podagentów. Winny jest ten, kto bierze procesor, a nie ten, kto ma

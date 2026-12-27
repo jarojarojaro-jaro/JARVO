@@ -16,7 +16,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
 const PRZED = `const React = { useSyncExternalStore: (_, f) => f() }; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const EFEKTY = [], useEffect = (f, od) => { EFEKTY.push(Object.assign(f, { od })); };
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };
 const nazwaRozmowcy = (r) => (!isPL() && r.nazwa_en) || r.nazwa;\n`;
-const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, Raport, RaportPelny, briefDoWidoku, Brief, BladAkt, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
+const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostZasoby, ostWolneTekst, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, ekranyBriefu, pytaniaKarty, zdanieBriefu, potemBriefu, znanaPraca, doCzytania, EFEKTY, Raport, RaportPelny, briefDoWidoku, Brief, BladAkt, losPytania, dniaBrief, ListaAkt, ustawListe, Lista, Historia, BriefDnia, GlownyBrief, KartaZBriefu, RaportyBriefu, Notatki, KartaWToku, PracaAkt, czekajacePytania, slowaZasady, obcyJezyk, tytulRaportu, etykietaAgenta, ostatniDzienRaportow, dzienKrotko, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -24,7 +24,7 @@ const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
 const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, rTempa, rModel,
   osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania } = M;
 const { zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt } = M;
-const { ostPodzial, ostTrzymaj, ostProcent, ostWinny } = M;
+const { ostZasoby, ostWolneTekst, ostPodzial, ostTrzymaj, ostProcent, ostWinny } = M;
 
 let ile = 0;
 const ASYNC_AKT = [];
@@ -1700,6 +1700,25 @@ test("Teraz we flocie: praca w tle liczy się podagentowi, który ją puścił, 
   eq(ostTrzymaj(o.prace, ["s:op/Inny", "sesja:x"]).map((p) => p.id), ["s:op/Inny", "sesja:x", "s:op/Testy"]);
   eq([ostProcent(1.9, 4), ostProcent(0.01, 4), ostProcent(0, 4)], ["48%", "<1%", "0%"]);
   eq(ostPodzial(null).prace, []);
+});
+test("Teraz we flocie: bezczynne zasoby to jedna linia, a pracujący ma własny wiersz z tym, kto i od kiedy", () => {
+  const maszyny = [{ id: "serwer", rdzenie: 4, stan: "wolna" }, ...[1, 2, 3, 4].map((n) => ({ id: `flota-0${n}`, nazwa: `flota-0${n}`, ciezka: true, stan: "spi" })),
+    { id: "gpu", nazwa: "GPU 7900 XTX" }, { id: "colab", nazwa: "Colab" }];
+  const bez = ostZasoby({ maszyny }, [{ id: "sesja:x", gdzie: ["serwer"] }]);
+  eq(bez.zajete, []);
+  assert.strictEqual(ostWolneTekst(bez.wolne), "Bez pracy: 4 maszyny, GPU 7900 XTX, Colab");
+  T.wymus = "en";
+  assert.strictEqual(ostWolneTekst(bez.wolne), "Idle: 4 machines, GPU 7900 XTX, Colab");
+  T.wymus = "pl";
+  // praca na uśpionej w ostatnim pomiarze maszynie i telefon spoza listy maszyn; obciążona bez znanej pracy też nie jest wolna
+  const praca = { id: "s:op/Testy", rodzaj: "podagent", gdzie: ["flota-02", "telefon:first"] };
+  maszyny[3] = { ...maszyny[3], stan: "zajeta", zajete: 3 };
+  maszyny[4] = { ...maszyny[4], stan: "niedostepna" };
+  const z = ostZasoby({ maszyny, zajete_od: { "flota-02": 100 } }, [praca]);
+  eq(z.zajete.map((x) => [x.id, x.nazwa, x.od, x.kto.length]), [["flota-02", "flota-02", 100, 1], ["flota-03", "flota-03", 0, 0],
+    ["telefon:first", "telefon first", 0, 1]]);
+  assert.strictEqual(ostWolneTekst(z.wolne), "Bez pracy: flota-01, GPU 7900 XTX, Colab · Niedostępne: flota-04");
+  assert.strictEqual(ostWolneTekst([]), "");
 });
 test("Oś floty: dzieci pod rodzicem, grupa z czymś w toku na górze, sierota i pętla jako zwykłe linie", () => {
   const g = (h) => ts(`2026-11-28T${h}:00`);

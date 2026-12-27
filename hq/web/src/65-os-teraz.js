@@ -1,6 +1,7 @@
 // Teraz we flocie (góra widoku #/os, pakiet `osfloty`, docs/HQ.md „Kto, co, czym”). W pięć sekund widać, kto pracuje,
 // nad czym, na czym i czy coś jest przeciążone (JARO 24.12: automat obwinił render Jarva, a procesor zajęły testy
-// Operatora). Pasek serwera dzieli prawdziwe zużycie między prace, pod nim pozostałe maszyny, niżej lista prac: to,
+// Operatora). Pasek serwera dzieli prawdziwe zużycie między prace, pod nim maszyny i urządzenia, na których ktoś pracuje
+// (kto i od kiedy); reszta stoi w jednej linii „Bez pracy”, którą można rozwinąć (27.12). Niżej lista prac: to,
 // na co czeka właściciel, potem od najcięższej. Procent to część całej maszyny, więc wiersze sumują się do paska.
 // Dane: GET /flota/teraz co 5 s, tylko gdy widok jest na ekranie. Dotknięcie wiersza pokazuje szczegóły.
 
@@ -13,7 +14,8 @@ Object.assign(SLOWNIK.pl, {
   "ost.z_zajeta": "Serwer jest zajęty. Najwięcej bierze {kto}: {ile}.",
   "ost.z_wolna": "Serwer ma wolne miejsce.", "ost.z_bez_kogo": "Serwer pracuje, ale nie dla floty.",
   "ost.n_pelna": "pełna", "ost.n_zajeta": "zajęta", "ost.n_wolna": "wolna", "ost.n_spi": "śpi", "ost.n_niedostepna": "niedostępna",
-  "ost.n_pracuje": "pracuje", "ost.n_brak": "bez pracy", "ost.n_zajete": "zajęte {ile}", "ost.czekasz": "czekasz na to", "ost.pytanie": "pyta Cię",
+  "ost.n_brak": "nikt z floty na niej nie pracuje", "ost.bez_pracy": "Bez pracy: {kto}", "ost.niedostepne": "Niedostępne: {kto}",
+  "ost.maszyn": { one: "{n} maszyna", few: "{n} maszyny", many: "{n} maszyn", other: "{n} maszyny" }, "ost.w_pamieci": "w pamięci {ile}", "ost.n_zajete": "zajęte {ile}", "ost.czekasz": "czekasz na to", "ost.pytanie": "pyta Cię",
   "ost.po_pracy": "skończył, a jego procesy dalej działają", "ost.do": "jeszcze ok. {ile}",
   "ost.w_tle": { one: "{n} praca w tle, prawie nic nie bierze", few: "{n} prace w tle, prawie nic nie biorą", many: "{n} prac w tle, prawie nic nie biorą", other: "{n} pracy w tle, prawie nic nie biorą" },
   "ost.reszta": "Reszta serwera", "ost.silnik": "Panel i silnik Jarva", "ost.uslugi": "Usługi serwera", "ost.system": "System", "ost.zabrane": "Zabrane przez dostawcę serwera",
@@ -31,7 +33,8 @@ Object.assign(SLOWNIK.en, {
   "ost.z_zajeta": "The server is busy. {kto} takes the most: {ile}.",
   "ost.z_wolna": "The server has free capacity.", "ost.z_bez_kogo": "The server is busy, but not for the fleet.",
   "ost.n_pelna": "full", "ost.n_zajeta": "busy", "ost.n_wolna": "free", "ost.n_spi": "asleep", "ost.n_niedostepna": "unavailable",
-  "ost.n_pracuje": "working", "ost.n_brak": "idle", "ost.n_zajete": "{ile} used", "ost.czekasz": "you are waiting for this", "ost.pytanie": "asking you",
+  "ost.n_brak": "nobody from the fleet is using it", "ost.bez_pracy": "Idle: {kto}", "ost.niedostepne": "Unavailable: {kto}",
+  "ost.maszyn": { one: "{n} machine", other: "{n} machines" }, "ost.w_pamieci": "{ile} in memory", "ost.n_zajete": "{ile} used", "ost.czekasz": "you are waiting for this", "ost.pytanie": "asking you",
   "ost.po_pracy": "finished, but its processes are still running", "ost.do": "about {ile} left",
   "ost.w_tle": { one: "{n} background job using almost nothing", other: "{n} background jobs using almost nothing" },
   "ost.reszta": "Rest of the server", "ost.silnik": "Jarvo panel and engine", "ost.uslugi": "Server services", "ost.system": "System", "ost.zabrane": "Taken by the server provider",
@@ -76,6 +79,21 @@ function ostZlacz(prace) {
     szef.prace = [...(szef.prace || []), p];
   }
   return [...wg.values()];
+}
+
+// Zasoby poza serwerem (maszyny z obrazu, telefony, komputer i pulpit z prac) → { zajete: [{id, nazwa, od, kto, m}], wolne }:
+// zajęty ma na sobie pracę albo prawdziwe obciążenie, reszta nikomu nie zabiera wiersza.
+function ostZasoby(d, prace) {
+  const maszyny = ((d && d.maszyny) || []).filter((m) => m.id !== "serwer"), od = (d && d.zajete_od) || {};
+  const znane = new Set(["serwer", ...maszyny.map((m) => m.id)]);
+  const urzadzenia = [...new Set(prace.flatMap((p) => p.gdzie || []))].filter((g) => !znane.has(g));
+  const zajete = [], wolne = [];
+  for (const m of maszyny.concat(urzadzenia.map((id) => ({ id, nazwa: osfNazwaZasobu(id) })))) {
+    const kto = prace.filter((p) => (p.gdzie || []).includes(m.id));
+    if (kto.length || m.stan === "zajeta" || m.stan === "pelna") zajete.push({ id: m.id, nazwa: m.nazwa, od: od[m.id] || 0, kto, m });
+    else wolne.push(m);
+  }
+  return { zajete, wolne };
 }
 
 // Obraz z serwera → { serwer, maszyny, prace, wTle, reszta }: praca w tle, która prawie nic nie bierze (tunel, most,
@@ -148,15 +166,30 @@ function OstSerwer({ s, prace, reszta, kolor }) {
   </div>`;
 }
 
-function OstMaszyna({ m, prace }) {
-  const kto = [...new Set(prace.filter((p) => (p.gdzie || []).includes(m.id)).map(ostNazwa))];
-  const stan = m.stan || (kto.length ? "pracuje" : "brak");
-  // procent obok samego „wolna” czytał się jak ilość wolnego miejsca, więc stoi osobno i mówi, czego dotyczy
-  const zajete = m.zajete != null && stan !== "spi" ? T("ost.n_zajete", { ile: ostProcent(m.zajete, m.rdzenie) }) : "";
-  const prac = `${kto.slice(0, 2).join(", ")}${kto.length > 2 ? ` +${kto.length - 2}` : ""}`;
-  return html`<li class=${cx(`is-${stan}`, kto.length > 0 && "ma-prace")}>
-    <b>${m.nazwa}</b><em>${T(`ost.n_${stan}`)}</em>
-    <span>${[zajete, prac].filter(Boolean).join(" · ")}</span></li>`;
+// wiersz maszyny albo urządzenia, na którym ktoś pracuje: kto, od kiedy i jak bardzo je obciąża
+function OstZasob({ z, teraz }) {
+  const kto = [...new Set(z.kto.map(ostKtoWinny))];
+  const zajete = z.m.zajete != null && z.m.stan !== "spi" ? T("ost.n_zajete", { ile: ostProcent(z.m.zajete, z.m.rdzenie) }) : "";
+  const od = z.od ? `${T("osf.od", { godz: Czas.godzina(z.od) })} · ${ostTrwa(teraz - z.od)}` : "";
+  return html`<li class=${z.m.stan === "pelna" && "is-pelna"} data-zasob=${z.id}>
+    <b>${z.nazwa}</b><em>${zajete}</em>
+    <span>${[kto.slice(0, 3).join(", ") + (kto.length > 3 ? ` +${kto.length - 3}` : ""), od].filter(Boolean).join(" · ")}</span></li>`;
+}
+
+// „Bez pracy: 4 maszyny, GPU 7900 XTX, Colab”: maszyny do ciężkiej pracy liczbą, reszta nazwą; niedostępna to nie wolna
+function ostWolneTekst(wolne) {
+  const zle = wolne.filter((m) => m.stan === "niedostepna"), dobre = wolne.filter((m) => m.stan !== "niedostepna");
+  const ciezkie = dobre.filter((m) => m.ciezka), licz = ciezkie.length > 1;
+  const nazwy = [licz && T("ost.maszyn", { n: ciezkie.length }), ...dobre.filter((m) => !licz || !m.ciezka).map((m) => m.nazwa)].filter(Boolean);
+  return [nazwy.length > 0 && T("ost.bez_pracy", { kto: nazwy.join(", ") }),
+    zle.length > 0 && T("ost.niedostepne", { kto: zle.map((m) => m.nazwa).join(", ") })].filter(Boolean).join(" · ");
+}
+function OstWolne({ wolne }) {
+  const [otwarte, setOtwarte] = useState(false);
+  if (!wolne.length) return null;
+  return html`<button type="button" class="j-ost-zwin" aria-expanded=${String(otwarte)} onClick=${() => setOtwarte(!otwarte)}>
+      <${Ikona} n="right" r=${12}/><span>${ostWolneTekst(wolne)}</span></button>
+    ${otwarte && html`<ul class="j-ost-wolne">${wolne.map((m) => html`<li key=${m.id}><b>${m.nazwa}</b><span>${T(`ost.n_${m.stan || "brak"}`)}</span></li>`)}</ul>`}`;
 }
 
 function OstPelny({ p, r, maszyny, zadanie, id }) {
@@ -239,17 +272,18 @@ function OsfTeraz({ zadania, dziala }) {
   const r = o.serwer ? o.serwer.rdzenie : 1, wiek = teraz - d.at;
   const wiersz = (p) => html`<${OstWiersz} key=${p.id} p=${p} r=${r} maszyny=${o.maszyny} kolor=${kolor} teraz=${teraz}
     otwarty=${otwarte.has(p.id)} przelacz=${przelacz} zadanie=${p.zadanie && zadania.find((w) => w.id === p.zadanie)}/>`;
-  const wszystkie = o.prace.concat(o.wTle);
+  const wszystkie = o.prace.concat(o.wTle), zasoby = ostZasoby(d, wszystkie);
   return html`<section class="j-ost" aria-label=${T("osf.teraz")}>
     ${wiek > OST_STARY_S && html`<p class="j-ost-stare" role="alert">${T("ost.stare", { ile: ostTrwa(wiek) })}</p>`}
     ${o.serwer ? html`<${OstSerwer} s=${o.serwer} prace=${wszystkie} reszta=${o.reszta} kolor=${kolor}/>`
       : html`<p class="j-ost-zdanie">${T("ost.bez_pomiaru")}</p>`}
-    ${o.maszyny.length > 0 && html`<ul class="j-ost-maszyny">${o.maszyny.map((m) => html`<${OstMaszyna} key=${m.id} m=${m} prace=${wszystkie}/>`)}</ul>`}
+    ${zasoby.zajete.length > 0 && html`<ul class="j-ost-maszyny">${zasoby.zajete.map((z) => html`<${OstZasob} key=${z.id} z=${z} teraz=${teraz}/>`)}</ul>`}
     <h2 class="j-osf-sekcja">${o.prace.length ? T("ost.pracuja", { n: o.prace.length }) : T("ost.nikt")}</h2>
     <ul class="j-osf-ul">${o.prace.map(wiersz)}</ul>
     ${o.wTle.length > 0 && html`<button type="button" class="j-ost-zwin" aria-expanded=${String(wTle)} onClick=${() => setWTle(!wTle)}>
       <${Ikona} n="right" r=${12}/>${T("ost.w_tle", { n: o.wTle.length })}</button>
       ${wTle && html`<ul class="j-osf-ul">${o.wTle.map(wiersz)}</ul>`}`}
+    <${OstWolne} wolne=${zasoby.wolne}/>
     ${o.serwer && html`<dl class="j-ost-reszta"><dt>${T("ost.reszta")}</dt>
       ${o.reszta.map((p) => html`<dd key=${p.id}>${ostNazwa(p)} <b>${ostProcent(p.cpu, r)}</b></dd>`)}
       ${(o.serwer.zabrane || 0) / r >= 0.01 && html`<dd>${T("ost.zabrane")} <b>${ostProcent(o.serwer.zabrane, r)}</b></dd>`}
