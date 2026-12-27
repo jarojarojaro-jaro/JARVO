@@ -686,7 +686,7 @@ pub(crate) fn build_host(app: &Path, fleet: &Fleet, out: &Path, uklad: &UkladBud
 }
 
 /// Zapisany język właściciela ma pierwszeństwo przed językiem pierwszej instalacji.
-pub fn angielski(knowledge: &Path, env: &Env) -> Wynik<bool> {
+pub(crate) fn angielski(knowledge: &Path, env: &Env) -> Wynik<bool> {
     let profil = knowledge.join(jarvo_skarbiec::jezyk::PROFIL);
     if !profil.try_exists().map_err(|e| Blad::systemu(e, &profil))? {
         return Ok(env.get("JARVO_PIERWSZY_JEZYK") == Some("en"));
