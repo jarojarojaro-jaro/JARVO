@@ -5,7 +5,7 @@
 //! brama nadzorcy kończy się kodem 75. 27.12 po `jarvo update --mimo-kart` trwało to 11 minut, a `jarvo doctor` nie
 //! widział błędu.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::cli;
 use crate::ekran::Jezyk;
 use crate::nadzorca::{self, ta_sama_sciezka, teraz_epoch};
-use crate::odinstalowanie::{BladOd, Proces, procesy_z, przodkowie, zakoncz_z, zawiera_sciezke};
+use crate::odinstalowanie::{BladOd, Proces, dodaj_potomkow, procesy_z, przodkowie, zakoncz_z, zawiera_sciezke};
 use crate::telefon;
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::tekst_pythona;
@@ -59,6 +59,26 @@ struct Znalezione {
     bramy: Vec<Proces>,
     /// Procesy wykonawców z nazwą jednostki, gdy ją mają.
     wykonawcy: Vec<(Option<String>, Proces)>,
+}
+
+impl Znalezione {
+    /// Bez systemd po śmierci rodzica dziecko znika z drzewa, dlatego zbieramy je przed pierwszym sygnałem.
+    fn dodaj_drzewa(&self, lista: &[Proces], pomin: &HashSet<i32>, cele: &mut Vec<Proces>) {
+        let mut drzewa: HashSet<i32> = self
+            .wykonawcy
+            .iter()
+            .filter(|(j, p)| j.is_none() && !pomin.contains(&p.pid))
+            .map(|(_, p)| p.pid)
+            .collect();
+        if drzewa.is_empty() {
+            return;
+        }
+        dodaj_potomkow(&mut drzewa, lista, pomin);
+        for (_, p) in &self.wykonawcy {
+            drzewa.remove(&p.pid);
+        }
+        cele.extend(lista.iter().filter(|p| drzewa.contains(&p.pid)).cloned());
+    }
 }
 
 /// Wynik `zatrzymaj_prace`: co dostało sygnał i co mimo SIGKILL dalej żyje.
@@ -261,6 +281,8 @@ pub(crate) fn zatrzymaj_prace(
             return Err(BladOd::Odmowa(NOWA_PRACA.to_owned()));
         }
         let mut cele = Vec::new();
+        z.dodaj_drzewa(&lista, &pomin, &mut cele);
+        pomin.extend(cele.iter().map(|p| p.pid));
         for (jednostka, p) in z.wykonawcy.into_iter().chain(z.bramy.into_iter().map(|p| (None, p))) {
             if pomin.insert(p.pid) {
                 wynik.opisy.insert(jednostka.unwrap_or_else(|| p.opis()));
@@ -268,10 +290,13 @@ pub(crate) fn zatrzymaj_prace(
             }
         }
         if cele.is_empty() {
-            wynik.zywe.clear();
             break;
         }
         wynik.zywe = zakoncz_z(&cele, czas, przerwanie)?.iter().map(Proces::opis).collect();
+        if !wynik.zywe.is_empty() {
+            // Kolejny obchód nie rozpozna osieroconego potomka. Nie wolno zgubić wyniku kontroli po SIGKILL.
+            break;
+        }
     }
     Ok(wynik)
 }
@@ -636,6 +661,71 @@ mod testy {
         znalezione.sort_unstable();
         let nasza = Some("hermes-worker-kanban-t_0a-run-1.scope");
         assert_eq!(znalezione, [(1, nasza), (2, nasza), (5, None)]);
+    }
+
+    #[test]
+    fn poza_systemd_zatrzymujemy_takze_potomkow_wykonawcy_tego_jarva() {
+        let klient = "program/hermes/venv/bin/python -m hermes_cli.kanban_worker_client";
+        let dziecko = |pid, rodzic| Proces {
+            rodzic,
+            ..proces(pid, "render")
+        };
+        let lista = [
+            dziecko(14, 13),
+            dziecko(13, 12),
+            dziecko(12, 10),
+            proces(10, &format!("{J}/{klient}")),
+            proces(20, &format!("{INNA}/{klient}")),
+            dziecko(21, 20),
+            dziecko(22, 21),
+            dziecko(31, 32),
+            dziecko(32, 31),
+        ];
+        let slady = Slady {
+            jednostka: &|_| None,
+            dom: &|_| None,
+        };
+        let z = rozpoznaj(Path::new(J), &Path::new(J).join("dane"), &lista, &slady);
+        let mut cele = Vec::new();
+        z.dodaj_drzewa(&lista, &HashSet::new(), &mut cele);
+        let mut znalezione = pidy(&cele);
+        znalezione.sort_unstable();
+        assert_eq!(znalezione, [12, 13, 14]);
+        cele.clear();
+        z.dodaj_drzewa(&lista, &HashSet::from([13]), &mut cele);
+        assert_eq!(pidy(&cele), [12]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wykonawca_bez_systemd_nie_zostawia_dzialajacego_programu() {
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let mut wykonawca = Command::new("/bin/sh")
+            .arg0(u.root.join("program/hermes/venv/bin/python"))
+            .args(["-c", "sleep 15 & echo $!; wait"])
+            .args(proba::WYKONAWCA)
+            .env("HERMES_HOME", &u.dane)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut wiersz = String::new();
+        BufReader::new(wykonawca.stdout.take().unwrap())
+            .read_line(&mut wiersz)
+            .unwrap();
+        let pid = wiersz.trim().parse().unwrap();
+        let zgoda = do_przerwania(&u, &mut || Ok(())).unwrap();
+        let wynik = zatrzymaj_prace(&u, &zgoda, 0.5, &mut || Ok(()));
+        proba::dobij(wykonawca);
+        assert!(wynik.unwrap().zywe.is_empty());
+        assert!(
+            !proba::zyje(pid),
+            "program uruchomiony przez wykonawcę pozostał przy życiu"
+        );
     }
 
     #[cfg(target_os = "linux")]

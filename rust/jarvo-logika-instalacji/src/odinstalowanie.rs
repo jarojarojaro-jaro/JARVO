@@ -1078,12 +1078,24 @@ pub fn uzywaja(katalog: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> Vec<Pr
 /// (do zamknięcia, tylko wspominające): procesy z programem w korzeniu i ich potomkowie (rodzic starszy od
 /// dziecka, gdy oba czasy startu znamy) / procesy, które mają korzeń tylko w wierszu polecenia.
 pub(crate) fn procesy_jarva(korzen: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> (Vec<Proces>, Vec<Proces>) {
-    let po_pid: HashMap<i32, &Proces> = lista.iter().map(|p| (p.pid, p)).collect();
     let mut jarva: HashSet<i32> = lista
         .iter()
         .filter(|p| !pomin.contains(&p.pid) && w_katalogu(&p.program, korzen))
         .map(|p| p.pid)
         .collect();
+    dodaj_potomkow(&mut jarva, lista, pomin);
+    let do_zamkniecia = lista.iter().filter(|p| jarva.contains(&p.pid)).cloned().collect();
+    let wspominajace = lista
+        .iter()
+        .filter(|p| !jarva.contains(&p.pid) && !pomin.contains(&p.pid) && zawiera_sciezke(&p.polecenie, korzen))
+        .cloned()
+        .collect();
+    (do_zamkniecia, wspominajace)
+}
+
+/// Całe drzewa z jednej migawki. Starsze dziecko wskazuje na poprzedniego właściciela PID.
+pub(crate) fn dodaj_potomkow(jarva: &mut HashSet<i32>, lista: &[Proces], pomin: &HashSet<i32>) {
+    let po_pid: HashMap<i32, &Proces> = lista.iter().map(|p| (p.pid, p)).collect();
     let mut zmiana = true;
     while zmiana {
         zmiana = false;
@@ -1101,13 +1113,6 @@ pub(crate) fn procesy_jarva(korzen: &Path, lista: &[Proces], pomin: &HashSet<i32
             zmiana = true;
         }
     }
-    let do_zamkniecia = lista.iter().filter(|p| jarva.contains(&p.pid)).cloned().collect();
-    let wspominajace = lista
-        .iter()
-        .filter(|p| !jarva.contains(&p.pid) && !pomin.contains(&p.pid) && zawiera_sciezke(&p.polecenie, korzen))
-        .cloned()
-        .collect();
-    (do_zamkniecia, wspominajace)
 }
 
 // ---------------------------------------------------------------- usuwanie plików

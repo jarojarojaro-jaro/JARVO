@@ -6284,10 +6284,10 @@ impl Stan {
             )?;
         }
         if !z.zywe.is_empty() {
-            self.uwagi.push(format!(
+            return Err(BladI::Instalator(format!(
                 "procesy zadań nie dały się zatrzymać: {}. Sprawdź `jarvo doctor`.",
                 z.zywe.join(", ")
-            ));
+            )));
         }
         Ok(())
     }
