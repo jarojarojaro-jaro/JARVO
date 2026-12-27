@@ -318,20 +318,23 @@ fn sformatuj_kwote(klucz: &str, v: &Value, waluta: Option<&str>, root: &Value) -
         return Some((liczba, wartosc, kod));
     }
     let w = slowa(klucz);
-    let z_klucza = WALUTY
-        .iter()
-        .find(|(s, _)| w.iter().any(|x| x == s))
-        .map(|(_, z)| (*z).to_owned());
+    let z_klucza = |jednostka: bool| {
+        let mut znane = WALUTY.iter().filter(|(_, z)| z.starts_with('(') == jednostka);
+        znane.find(|(s, _)| w.iter().any(|x| x == s)).map(|(_, z)| *z)
+    };
     // `price_eur` mówi więcej niż wspólne pole waluty, a `amount_cents` mówi tylko o jednostce
-    let waluta = z_klucza
-        .clone()
-        .filter(|z| !z.starts_with('('))
-        .or_else(|| waluta.map(str::to_owned))
+    let waluta = z_klucza(false)
+        .or(waluta)
+        .map(str::to_owned)
         .or_else(|| pole(root, "currency waluta", Value::is_string).and_then(|(_, v)| krotki_tekst(v)))
-        .or(z_klucza)
         .unwrap_or_default();
-    let tekst = format!("{liczba} {waluta}");
-    Some((poczatek(tekst.trim_end(), 40), wartosc, kod_waluty(&waluta)))
+    let mut tekst = poczatek(format!("{liczba} {waluta}").trim_end(), 40);
+    let Some(jednostka) = z_klucza(true) else {
+        return Some((tekst, wartosc, kod_waluty(&waluta)));
+    };
+    // 5000 centów to 50 dolarów: jednostka stoi w prośbie, a porównania i sumy liczą pełną walutę
+    let _ = write!(tekst, " {jednostka}");
+    Some((tekst, wartosc / 100.0, kod_waluty(&waluta)))
 }
 
 fn json_obiekt_lub_tablica(v: &Value) -> Option<Value> {
@@ -766,7 +769,7 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
     }
     if jest(NIE_PLACI, pierwsze) {
         let dodaje = pierwsze == "add" || pierwsze == "dodaj";
-        return if dodaje && (ktores(SRODKI, &s[1..]) || s[1..].iter().any(|w| w == "order" || w == "przelew")) {
+        return if dodaje && (ktores(SRODKI, &s[1..]) || ktores("order zamowienie przelew", &s[1..])) {
             Ocena::Placi
         } else {
             Ocena::NiePlaci
