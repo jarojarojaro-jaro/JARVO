@@ -712,7 +712,7 @@ fn wyslij_na_silniku(
 ) -> Result<Map<String, Value>, BladAkcji> {
     let baza = db.polaczenie();
     let watek = sprawdz_watek(db.watek(baza, wid)?, false)?;
-    if let Some(jest) = powtorka(db, baza, wid, Some(klucz), &stan.rej)? {
+    if let Some(jest) = powtorka(db, wid, Some(klucz), &stan.rej)? {
         return Ok(jest);
     }
     let koordynator = koordynator_z(&watek);
@@ -915,7 +915,7 @@ fn przekaz_zgode(
     let aktualna = znajdz_zgode_platnosci(home, Some(zgoda_odbiorca));
     sprawdz_watek(db.watek(baza, wid)?, false)?;
     let klucz = zgoda.get("id").and_then(Value::as_str).unwrap_or("");
-    let wynik = powtorka(db, baza, wid, Some(klucz), &stan.rej)?;
+    let wynik = powtorka(db, wid, Some(klucz), &stan.rej)?;
     if let Some(w) = wynik.as_ref()
         && w.get("przebiegi")
             .and_then(Value::as_array)

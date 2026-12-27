@@ -1373,7 +1373,6 @@ pub(crate) fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> 
 
 pub(crate) fn powtorka(
     db: &Rozmowy<BazaSqlite>,
-    baza: &BazaSqlite,
     wid: &str,
     klucz: Option<&str>,
     rej: &crate::rejestr::Rejestr,
@@ -1384,10 +1383,16 @@ pub(crate) fn powtorka(
     if klucz.is_empty() {
         return Ok(None);
     }
-    let Some(jest) = db.wpis_po_kluczu_baza(baza, wid, klucz)? else {
+    // potwierdzenie dostaje tylko wiadomość, która na pewno zostaje w bazie
+    let zapisane = db.odczyt_zatwierdzonych(|baza| {
+        let Some(jest) = db.wpis_po_kluczu_baza(baza, wid, klucz)? else {
+            return Ok(None);
+        };
+        Ok(Some((jest, db.przebiegi_watku(baza, wid, false)?)))
+    })?;
+    let Some((jest, przebiegi)) = zapisane else {
         return Ok(None);
     };
-    let przebiegi = db.przebiegi_watku(baza, wid, false)?;
     let id_wpisu = jest.get("id").cloned().unwrap_or(Value::Null);
     let widoki: Vec<Value> = przebiegi
         .iter()
@@ -1403,17 +1408,19 @@ pub(crate) fn powtorka(
 
 fn powtorka_watku(
     db: &Rozmowy<BazaSqlite>,
-    baza: &BazaSqlite,
     klucz: &str,
     rej: &crate::rejestr::Rejestr,
 ) -> Result<Option<Map<String, Value>>, BladSqlite> {
-    let Some(w) = db.watek_po_kluczu(baza, klucz)? else {
+    let Some(w) = db.odczyt_zatwierdzonych(|baza| db.watek_po_kluczu(baza, klucz))? else {
         return Ok(None);
     };
     let wid = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
     let mut out = Map::new();
-    out.insert("watek".to_owned(), Value::Object(watek_pelny(db, baza, &w, rej)?));
-    if let Some(pow) = powtorka(db, baza, &wid, Some(klucz), rej)? {
+    out.insert(
+        "watek".to_owned(),
+        Value::Object(watek_pelny(db, db.polaczenie(), &w, rej)?),
+    );
+    if let Some(pow) = powtorka(db, &wid, Some(klucz), rej)? {
         for (k, v) in pow {
             out.insert(k, v);
         }
@@ -1755,7 +1762,7 @@ fn wyslij_zapisz_sync(
     let db = ctx.db;
     let baza = db.polaczenie();
     let watek = sprawdz_watek(db.watek(baza, ctx.wid)?, false)?;
-    if let Some(jest) = powtorka(db, baza, ctx.wid, Some(ctx.body.klucz.as_str()), &ctx.stan.rej)? {
+    if let Some(jest) = powtorka(db, ctx.wid, Some(ctx.body.klucz.as_str()), &ctx.stan.rej)? {
         return Ok(ZapisFaza::Powtorka(jest));
     }
     let koordynator = watek
@@ -2307,7 +2314,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         let stan_klon = stan.clone();
         let jest = match tokio::task::spawn_blocking(move || -> Result<Option<Map<String, Value>>, BladSqlite> {
             let db = baza_stanu(&stan_klon)?;
-            powtorka_watku(&db, db.polaczenie(), &klucz, &stan_klon.rej)
+            powtorka_watku(&db, &klucz, &stan_klon.rej)
         })
         .await
         {
@@ -2380,7 +2387,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
             przerwanie: &mut przerwanie,
         };
         if let Some(msg) = body_klon.wiadomosc.as_ref()
-            && let Some(jest) = powtorka_watku(&db, db.polaczenie(), &msg.klucz, &stan_klon.rej)?
+            && let Some(jest) = powtorka_watku(&db, &msg.klucz, &stan_klon.rej)?
         {
             return Ok(NowaFaza::Powtorka(jest));
         }
@@ -2806,8 +2813,7 @@ async fn przyjmij_wiadomosc(
     let stan_klon = stan.clone();
     let istnieje = match tokio::task::spawn_blocking(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
-        let baza = db.polaczenie();
-        powtorka(&db, baza, &wid_klon, Some(klucz.as_str()), &stan_klon.rej).map_err(BladAkcji::from)
+        powtorka(&db, &wid_klon, Some(klucz.as_str()), &stan_klon.rej).map_err(BladAkcji::from)
     })
     .await
     {
@@ -3251,6 +3257,89 @@ mod testy {
             ),
             "popraw stopkę\n\n(Ta sama wiadomość poszła też do: Web ［koniec kontekstu], Hacker. Zrób swoją część.)"
         );
+    }
+
+    /// Ponowienie z tym samym kluczem trafia w środek pierwszego zapisu, a baza zaraz go wycofuje.
+    #[tokio::test]
+    async fn ponowienie_nie_potwierdza_wiadomosci_ktora_baza_wycofa() {
+        use tower::ServiceExt;
+        for (nowa, tekst) in [
+            (false, "Zamów mąkę"),
+            (false, "Order flour"),
+            (true, "Zamów mąkę"),
+            (true, "Order flour"),
+        ] {
+            let dom = tempfile::tempdir().unwrap();
+            let home = dom.path().to_path_buf();
+            std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+            let flota = home.join("plugins/jarvo-hq/dashboard");
+            std::fs::create_dir_all(&flota).unwrap();
+            std::fs::write(flota.join("fleet.json"), r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
+            let hub = crate::strumien::Hub::default();
+            let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+            let brama = crate::brama::Brama::z_profilami(home.clone());
+            let stan = Stan::nowy(crate::rejestr::Rejestr::nowy(home, hub, brama, lokalne));
+            let db = stan.rej.db().unwrap();
+            let db_pierwszego = db.clone();
+            let (powiedz_watek, watek) = std::sync::mpsc::channel();
+            let pierwsze = std::thread::spawn(move || {
+                let db = db_pierwszego;
+                let mut ot = crate::rozmowy::System;
+                let mut przerwanie = || Ok::<(), std::io::Error>(());
+                let k = &mut Kontekst {
+                    ot: &mut ot,
+                    przerwanie: &mut przerwanie,
+                };
+                let utworz = |k: &mut Kontekst<'_, crate::rozmowy::System>| {
+                    let w = db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false);
+                    wartosc_jako_napis(&w.unwrap()["id"])
+                };
+                let gotowy = (!nowa).then(|| utworz(k));
+                let tx = db.tx_wejscie(k).unwrap();
+                let wid = gotowy.unwrap_or_else(|| utworz(k));
+                let puste = Map::new();
+                db.dodaj_wpis(
+                    k,
+                    &wid,
+                    "wlasciciel",
+                    tekst,
+                    tekst,
+                    &[],
+                    "jarvo",
+                    &[],
+                    &[],
+                    &puste,
+                    Some("k1"),
+                    None,
+                )
+                .unwrap();
+                powiedz_watek.send(wid).unwrap();
+                std::thread::sleep(Duration::from_millis(500));
+                db.tx_wyjscie(tx, false, k).unwrap();
+            });
+            let wid = watek.recv().unwrap();
+            let wiadomosc = serde_json::json!({"tekst": tekst, "klucz": "k1"});
+            let (trasa, tresc) = if nowa {
+                ("/rozmowy".to_owned(), serde_json::json!({"wiadomosc": wiadomosc}))
+            } else {
+                (format!("/rozmowy/{wid}/wiadomosci"), wiadomosc)
+            };
+            let zadanie = Request::post(trasa)
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(tresc.to_string()))
+                .unwrap();
+            let odp = router(stan).oneshot(zadanie).await.unwrap();
+            pierwsze.join().unwrap();
+            assert!(odp.status().is_success(), "{tekst}: {}", odp.status());
+            let tresc = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+            let odp: Value = serde_json::from_slice(&tresc).unwrap();
+            let id = odp["wpis"]["id"].as_str().unwrap();
+            let wpis = db.wpis(db.polaczenie(), id).unwrap();
+            assert!(
+                wpis.is_some(),
+                "nowa: {nowa}, {tekst}: potwierdzonej wiadomości nie ma w bazie"
+            );
+        }
     }
 
     #[test]

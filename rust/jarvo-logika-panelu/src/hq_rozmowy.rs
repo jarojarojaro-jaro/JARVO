@@ -1026,6 +1026,15 @@ impl<B: Baza> Rozmowy<B> {
         wynik
     }
 
+    /// Odczyt połączeniem piszącym, gdy nikt inny nie jest na nim w środku transakcji: niezatwierdzony wpis widać na
+    /// tym połączeniu, a może jeszcze zostać wycofany.
+    pub fn odczyt_zatwierdzonych<T>(&self, f: impl FnOnce(&B) -> Result<T, B::Blad>) -> Result<T, B::Blad> {
+        self.blokada.zajmij(&mut || Ok(()))?;
+        let wynik = f(&self.conn);
+        self.blokada.zwolnij();
+        wynik
+    }
+
     /// Czy bieżący wątek ma otwartą transakcję na połączeniu piszącym.
     pub(crate) fn w_transakcji(&self) -> bool {
         let g = self.pisze.lock().unwrap_or_else(|e| e.into_inner());
