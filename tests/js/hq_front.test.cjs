@@ -525,6 +525,47 @@ test("Os.listaZmiana: wstawia, przesuwa, usuwa przy archiwizacji, nie dokleja w 
 
 // ------------------------------------------------------------------------------------------------ strony osi
 const p = (id, o = {}) => ({ id, rodzaj: "agent", ts: 1, tekst: id, ...o });
+// Render kolejnych stanów tej samej osi z zachowaniem refów, jak po powrocie do Activity.
+function oknoWatku() {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  let nr, efekty, wezly, sprzatanie;
+  const pamiec = [], ref = (v) => pamiec[nr++] ??= { current: v };
+  const os = { pozycje: Array.from({ length: 40 }, (_, i) => p(`m${i}`, { przebieg_id: `p${i}` })), przed: "k" };
+  const watek = { nieprzeczytane: 0 };
+  const stan = { os: { w: os }, watki: { w: watek }, przebiegi: {}, wysylane: {}, ustawienia: {} };
+  const el = { scrollHeight: 2400, clientHeight: 600, scrollTop: 0, scrollTo() { this.scrollTop = 1800; },
+    querySelector: () => null };
+  let pobrania = 0;
+  const ctx = vm.createContext({ Os, T, isPL: () => true, useSklep: (f) => f(stan), plytko, useMemo: (f) => f(),
+    useRef: ref, useCallback: (f) => f, useEffect() {}, useKartyWatku() {}, czekaNaTak: () => false,
+    useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
+    React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) }, window: { IntersectionObserver: true },
+    html: htm.bind((typ, props) => { const w = { typ, ...props }; wezly.push(w); return w; }), cx: (x) => x,
+    akcje: { wczesniejsze() { pobrania++; } }, Spinner: 0, Ikona: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E" });
+  const Watek = vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8") + "\n;Watek", ctx);
+  const klasa = (c) => wezly.find((w) => w.class === c);
+  const rysuj = () => {
+    nr = 0; efekty = []; wezly = [];
+    Watek({ id: "w" });
+    klasa("j-watek-s").ref.current = el;
+    sprzatanie = efekty.map((f) => f()).filter(Boolean);
+    return wezly;
+  };
+  return { os, watek, el, klasa, rysuj, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+}
+
+test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
+  const o = oknoWatku();
+  o.os.laduje = true;
+  o.watek.nieprzeczytane = 21;
+  o.rysuj();
+  o.os.laduje = false;
+  const w = o.rysuj();
+  const i = w.findIndex((x) => x.class === "j-nowe");
+  assert.ok(i >= 0);
+  assert.strictEqual(w[i + 1].x.id, "m19");
+});
+
 test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
   const historia = Array.from({ length: 80 }, (_, i) => p(`m${i}`, { tekst: "Raport. ".repeat(1000) }));
   const od = Os.poczatekOkna(historia, historia.length);

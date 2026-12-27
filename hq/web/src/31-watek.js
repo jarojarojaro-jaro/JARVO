@@ -182,7 +182,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     else if (od && !os.laduje && wysokoscPrzed.current?.id === kotwica.current) {
       od = Os.poczatekOkna(pozycje, od);
     }
-    kotwica.current = pozycje[od].id;
+    // Podczas doczytywania znamy już koniec osi, ale jeszcze nie granicę nieprzeczytanych.
+    if (granica !== undefined) kotwica.current = pozycje[od].id;
   }
   const pierwsza = pozycje.length ? pozycje[od].id : null;
   // Na dużym ekranie kilka krótkich wpisów może nie wystarczyć. Dobierz z pamięci przed
