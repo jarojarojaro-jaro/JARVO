@@ -1099,19 +1099,37 @@ impl Zbieracz {
         let g = zablokuj(db.as_ref());
         let rows = zapytanie_conn(
             &g,
-            "SELECT substr(prompt, 1, 600) AS prompt FROM zadania WHERE agent = ? AND zlecil = 'JARO' \
-             AND rodzaj IN ('panel', 'omp') AND trim(prompt) <> '' AND start_at BETWEEN ? AND ? \
-             ORDER BY start_at DESC LIMIT 1",
+            "SELECT substr(prompt, 1, 600) AS prompt, zlecil, start_at, koniec_at FROM zadania WHERE agent = ? \
+             AND rodzaj IN ('panel', 'omp') AND start_at >= ? AND start_at < ? ORDER BY start_at DESC LIMIT 20",
             &[
                 SqlValue::Text(agent.to_owned()),
                 SqlValue::Real(do_kiedy - 86_400.0),
                 SqlValue::Real(do_kiedy),
             ],
         )?;
-        Ok(rows
-            .first()
-            .map(|r| opis_wiadomosci(&tekst_lub_pusty(r.get("prompt"))))
-            .filter(|t| !t.is_empty()))
+        // Wstecz po wiadomościach automatów do zlecenia właściciela, dopóki praca szła bez przerwy: po przerwie
+        // automat zaczyna własną pracę i jej opisem jest jego wiadomość.
+        let mut nastepna_od = do_kiedy;
+        for r in &rows {
+            let start = r.get("start_at").and_then(Value::as_f64).unwrap_or(nastepna_od);
+            let koniec = r.get("koniec_at").and_then(Value::as_f64).unwrap_or(nastepna_od);
+            if nastepna_od - koniec > PRZERWA_W_PRACY_S {
+                return Ok(None);
+            }
+            nastepna_od = start;
+            let surowy = tekst_lub_pusty(r.get("prompt"));
+            if crate::os_floty::automat(&surowy).is_some() {
+                continue;
+            }
+            if tekst_lub_pusty(r.get("zlecil")) != "JARO" {
+                return Ok(None);
+            }
+            let opis = opis_wiadomosci(&surowy);
+            if !opis.is_empty() {
+                return Ok(Some(opis));
+            }
+        }
+        Ok(None)
     }
 
     fn otwarte_wpisy(&mut self, prefiks: &str) -> Wynik<Vec<Map<String, Value>>> {
@@ -2810,6 +2828,9 @@ fn slowa_wlasciciela(dane: Option<&Value>) -> Option<String> {
     (!slowa.trim().is_empty()).then(|| slowa.to_owned())
 }
 
+/// Najdłuższa przerwa między turami, po której wiadomość automatu dalej należy do pracy zleconej przez właściciela.
+const PRZERWA_W_PRACY_S: f64 = 1800.0;
+
 /// Słowa zlecenia do pokazania w dwóch liniach: bez sekretów, białe znaki zwinięte, ucięte na granicy słowa.
 fn opis_wiadomosci(tekst: &str) -> String {
     let t = tekst_utajniony(tekst, TEKST_MAKS);
@@ -3300,6 +3321,34 @@ mod testy {
                 "napraw audyt kodu",
                 "[Strażnik CPU serwera, nie właściciel] Zatrzymaj",
                 "[Operator] sprawdź wynik"
+            ]
+        );
+    }
+
+    /// Astra 319.4: automat, który po przerwie zaczyna własną pracę, nie dostaje opisu dawnego zlecenia właściciela.
+    #[test]
+    fn automat_po_przerwie_ma_wlasny_opis_a_ciag_automatow_opis_zlecenia() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        rozmowy(
+            &z,
+            "INSERT INTO wpisy VALUES ('a', 'przygotuj ofertę', NULL),
+              ('b', '[Aktualizacje, nie właściciel] Rozstrzygnij sam sprawy z raportu', NULL),
+              ('c', 'napraw audyt kodu', NULL), ('d', '[Automat Operatora, nie JARO] Pomocnik skończył', NULL),
+              ('e', '[Kontrola stan-jarva, nie JARO] Nowy czerwony wiersz', NULL);
+             INSERT INTO przebiegi VALUES ('a', 'w', 'a', 'jarvo', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 100, 200),
+              ('b', 'w', 'b', 'jarvo', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 30000, NULL),
+              ('c', 'v', 'c', 's:op', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 100, 200),
+              ('d', 'v', 'd', 's:op', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 900, 1000),
+              ('e', 'v', 'e', 's:op', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 2000, NULL);",
+        );
+        os(&mut z, 30100.0);
+        let opisy: Vec<String> = z.otwarte().unwrap().into_iter().map(|o| o.opis).collect();
+        assert_eq!(
+            opisy,
+            [
+                "napraw audyt kodu",
+                "[Aktualizacje, nie właściciel] Rozstrzygnij sam sprawy z raportu"
             ]
         );
     }
