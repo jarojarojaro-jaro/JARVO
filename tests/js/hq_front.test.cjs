@@ -2387,6 +2387,22 @@ const MOZG = (() => {
     + " mozgPamiec, mozgBladPamieci, mozgProsba, mozgPopros, mozgWiki, mozgPodziel, mozgCzysty, mozgSciezkaSekcji, mozgHash, mozgStan, mozgIle, mozgFiltr, mozgPodpis, mozgTematy };", ctx, { filename: "63-mozg.js" });
   return { ...ctx.M, ctx, slad };
 })();
+test("Mózg: napisy i trafienia na czarnym płótnie są czytelne także przy jasnej liście notatek", () => {
+  const barwy = vm.runInContext("mozgBarwy", MOZG.ctx);
+  const styl = { colorScheme: "light", getPropertyValue: () => "#111114" };
+  MOZG.ctx.getComputedStyle = () => styl;
+  try {
+    const { tekst, tekst2, uwaga } = barwy();
+    for (const kolor of [tekst, tekst2, uwaga]) {
+      const [r, g, b] = kolor.slice(1).match(/../g).map((s) => parseInt(s, 16) / 255)
+        .map((x) => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+      assert.ok((.2126 * r + .7152 * g + .0722 * b + .05) / .05 >= 4.5, kolor);
+    }
+    styl.colorScheme = "dark";
+    styl.getPropertyValue = () => "#41ff7a";
+    assert.strictEqual(barwy().tekst, "#41ff7a");
+  } finally { delete MOZG.ctx.getComputedStyle; }
+});
 const mozgWezel = (id, o = {}) => {
   const t = MOZG.mozgTytul({ id, tytul: o.tytul || id.split("/").pop() });
   return { id, hub: false, typ: "", zmieniono: "", ...o, _t: t, _p: MOZG.mozgProste(t), _s: MOZG.mozgProste(`${t} ${o.tytul || ""} ${id}`) };
