@@ -130,6 +130,8 @@ pub(crate) struct Stan {
     rej: crate::rejestr::Rejestr,
     jarvo_dir: Arc<PathBuf>,
     tempo: Arc<Mutex<TempoStan>>,
+    /// Jeden zapis w bazie naraz. Pod tą blokadą nikt nie czeka na bramę: kolejności w rozmowie pilnuje
+    /// `Rejestr::zamek_rozmowy`.
     zapis: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -146,6 +148,10 @@ impl Stan {
             tempo: Arc::new(Mutex::new(TempoStan::nowy())),
             zapis: Arc::new(tokio::sync::Mutex::new(())),
         }
+    }
+
+    async fn blokada_zapisu(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        self.zapis.clone().lock_owned().await
     }
 
     pub(crate) fn rejestr(&self) -> crate::rejestr::Rejestr {
@@ -1642,9 +1648,11 @@ async fn porzadek_pracy(stan: &Stan, wid: &str, praca: Option<&str>) -> Result<(
             }
         }
     } else {
+        let blokada = stan.blokada_zapisu().await;
         let stan2 = stan.clone();
         let wid2 = wid.to_owned();
         w_tle(move || -> Result<(), BladAkcji> {
+            let _blokada = blokada;
             let db = baza_stanu(&stan2)?;
             let mut ot = crate::rozmowy::System;
             let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -2372,13 +2380,14 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     } else {
         false
     };
-    let _blokada = stan.zapis.lock().await;
+    let blokada = stan.blokada_zapisu().await;
     let stan_klon = stan.clone();
     let body_klon = body.clone();
     let koord_klon = koordynator.clone();
     let prz_klon = prz.take();
     let cel_klon = cel_startu;
     let faza = match w_tle(move || -> Result<NowaFaza, BladAkcji> {
+        let _blokada = blokada;
         let db = baza_stanu(&stan_klon)?;
         let mut ot = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -2660,30 +2669,37 @@ async fn zapisz_i_wyslij(
         prz.wskazani,
     )
     .await;
-    let _blokada = stan.zapis.lock().await;
-    let wid_klon = wid.to_owned();
-    let body_klon = body.clone();
-    let stan_klon = stan.clone();
-    let faza = w_tle(move || -> Result<ZapisFaza, BladAkcji> {
-        let db = baza_stanu(&stan_klon)?;
-        let mut ot = crate::rozmowy::System;
-        let mut przerwanie = || Ok::<(), std::io::Error>(());
-        let mut k = Kontekst {
-            ot: &mut ot,
-            przerwanie: &mut przerwanie,
-        };
-        let ctx = WyslijCtx {
-            db: &db,
-            stan: &stan_klon,
-            wid: &wid_klon,
-            body: body_klon.as_ref(),
-            prz: &prz,
-            blokada_floty,
-        };
-        wyslij_zapisz_sync(&ctx, &mut k)
+    let rozmowa = stan.rej.zamek_rozmowy(wid).await;
+    let blokada = stan.blokada_zapisu().await;
+    let (stan, wid, body) = (stan.clone(), wid.to_owned(), body.clone());
+    // zerwane połączenie nie przerywa wysyłki: zapisana wiadomość ma trafić do agenta i do pozostałych kart
+    tokio::spawn(async move {
+        let _rozmowa = rozmowa;
+        let stan_klon = stan.clone();
+        let faza = w_tle(move || -> Result<ZapisFaza, BladAkcji> {
+            let _blokada = blokada;
+            let db = baza_stanu(&stan_klon)?;
+            let mut ot = crate::rozmowy::System;
+            let mut przerwanie = || Ok::<(), std::io::Error>(());
+            let mut k = Kontekst {
+                ot: &mut ot,
+                przerwanie: &mut przerwanie,
+            };
+            let ctx = WyslijCtx {
+                db: &db,
+                stan: &stan_klon,
+                wid: &wid,
+                body: &body,
+                prz: &prz,
+                blokada_floty,
+            };
+            wyslij_zapisz_sync(&ctx, &mut k)
+        })
+        .await?;
+        wyslij_zakoncz(&stan, faza).await
     })
-    .await?;
-    wyslij_zakoncz(stan, faza).await
+    .await
+    .unwrap_or_else(|_| Err(BladAkcji::Http(blad_wewnetrzny())))
 }
 
 /// Podgląd wysłanej wiadomości na liście rozmów i czy napisał ją właściciel. Polecenie programu stoi pod jego nazwą i nie
@@ -2949,7 +2965,11 @@ async fn zmien_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(przypiety) = body.przypiety {
         pola.insert("przypiety".to_owned(), Value::Bool(przypiety));
     }
-    let _blokada = stan.zapis.lock().await;
+    let _rozmowa = if body.archiwum.is_some() {
+        Some(stan.rej.zamek_rozmowy(&wid).await)
+    } else {
+        None
+    };
     if let Some(archiwum) = body.archiwum {
         if archiwum {
             let wid_klon = wid.clone();
@@ -2974,9 +2994,11 @@ async fn zmien_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
         }
         pola.insert("archiwum".to_owned(), Value::Bool(archiwum));
     }
+    let blokada = stan.blokada_zapisu().await;
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
     let wynik = match w_tle(move || -> Result<Map<String, Value>, BladAkcji> {
+        let _blokada = blokada;
         let db = baza_stanu(&stan_klon)?;
         let mut ot = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -3053,7 +3075,7 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
         .find(|(k, _)| k.as_str() == "praca")
         .map(|(_, v)| v.as_str().to_owned())
         .unwrap_or_default();
-    let _blokada = stan.zapis.lock().await;
+    let _rozmowa = stan.rej.zamek_rozmowy(&wid).await;
     let wid_klon = wid.clone();
     let praca_klon = praca.clone();
     let stan_klon = stan.clone();
@@ -3093,9 +3115,11 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     {
         return blad_z_akcji(e);
     }
+    let blokada = stan.blokada_zapisu().await;
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
     if let Err(e) = w_tle(move || -> Result<(), BladAkcji> {
+        let _blokada = blokada;
         let db = baza_stanu(&stan_klon)?;
         let mut ot = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -3143,10 +3167,12 @@ async fn przywroc_rozmowe(State(stan): State<Stan>, request: Request) -> Respons
     if let Some(r) = domyslny_404_po_slaszu(&wid) {
         return r;
     }
-    let _blokada = stan.zapis.lock().await;
+    let _rozmowa = stan.rej.zamek_rozmowy(&wid).await;
+    let blokada = stan.blokada_zapisu().await;
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
     let wynik = match w_tle(move || -> Result<Map<String, Value>, BladAkcji> {
+        let _blokada = blokada;
         let db = baza_stanu(&stan_klon)?;
         watek_lub_404(&db, &wid_klon, true)?;
         let mut ot = crate::rozmowy::System;
@@ -3201,10 +3227,11 @@ async fn przeczytane(State(stan): State<Stan>, request: Request) -> Response {
         Ok(b) => b,
         Err(r) => return r,
     };
-    let _blokada = stan.zapis.lock().await;
+    let blokada = stan.blokada_zapisu().await;
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
     if let Err(e) = w_tle(move || -> Result<(), BladAkcji> {
+        let _blokada = blokada;
         let db = baza_stanu(&stan_klon)?;
         let mut ot = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -3339,6 +3366,126 @@ mod testy {
                 wpis.is_some(),
                 "nowa: {nowa}, {tekst}: potwierdzonej wiadomości nie ma w bazie"
             );
+        }
+    }
+
+    fn zadanie(metoda: &str, sciezka: &str, tresc: Value) -> Request {
+        Request::builder()
+            .method(metoda)
+            .uri(sciezka)
+            .header("content-type", "application/json")
+            .body(Body::from(tresc.to_string()))
+            .unwrap()
+    }
+
+    fn tresc(tekst: &str, klucz: &str) -> Value {
+        serde_json::json!({"tekst": tekst, "klucz": klucz, "tryb_kolejki": "dopisz"})
+    }
+
+    fn wyslij(trasy: &Router, metoda: &str, sciezka: &str, tresc: Value) -> tokio::task::JoinHandle<StatusCode> {
+        use tower::ServiceExt;
+        let odp = trasy.clone().oneshot(zadanie(metoda, sciezka, tresc));
+        tokio::spawn(async move { odp.await.unwrap().status() })
+    }
+
+    async fn w_czasie(zadanie: tokio::task::JoinHandle<StatusCode>) -> StatusCode {
+        let odp = tokio::time::timeout(Duration::from_secs(5), zadanie).await;
+        odp.expect("żądanie stoi, bo brama nie odpowiada").unwrap()
+    }
+
+    /// Neon 320.1: wiadomość wysłana tuż przed rozłączeniem trafia do agenta, a rozmowa wie, do której pracy.
+    #[tokio::test]
+    async fn rozlaczenie_w_trakcie_wysylki_nie_przerywa_dopisku() {
+        let mut panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+        let zapisy = router(Stan::nowy(panel.rej.clone()));
+        let trasa = format!("/rozmowy/{}/wiadomosci", panel.wid);
+        let klient = wyslij(&zapisy, "POST", &trasa, tresc("dopisz", "k1"));
+        panel.zadanie().await;
+        klient.abort();
+        assert!(klient.await.unwrap_err().is_cancelled());
+        panel.wpusc.add_permits(1);
+        let db = panel.rej.db().unwrap();
+        let mut dopisane_do = Value::Null;
+        for _ in 0..500 {
+            let wpis = db
+                .wpis_po_kluczu_baza(db.polaczenie(), &panel.wid, "k1")
+                .unwrap()
+                .unwrap();
+            dopisane_do = wpis["dane"]["dopisane_do"].clone();
+            if !dopisane_do.is_null() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(dopisane_do, panel.tura.as_str());
+    }
+
+    /// Neon 320.4: jeden dopisek czekający na bramę zatrzymywał zapisy we wszystkich rozmowach.
+    #[tokio::test]
+    async fn czekanie_na_brame_trzyma_tylko_swoja_rozmowe() {
+        let mut panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+        let zapisy = router(Stan::nowy(panel.rej.clone()));
+        let przebiegi = crate::przebiegi::router(panel.rej.clone());
+        let dopisz = |tura: &str, tekst: &str| {
+            let trasa = format!("/przebiegi/{tura}/dopisz");
+            wyslij(&przebiegi, "POST", &trasa, serde_json::json!({"tekst": tekst}))
+        };
+        let trasa = format!("/rozmowy/{}/wiadomosci", panel.wid);
+        let inna = panel.rozmowa();
+        let inna_tura = panel.tura(&inna, "run_2");
+
+        let pierwsza = wyslij(&zapisy, "POST", &trasa, tresc("pierwsza", "k1"));
+        assert!(panel.zadanie().await.1["input"].as_str().unwrap().contains("pierwsza"));
+        // ta sama rozmowa: powtórka klucza nie wysyła drugi raz, a następne wiadomości czekają na swoją kolej
+        assert_eq!(
+            w_czasie(wyslij(&zapisy, "POST", &trasa, tresc("pierwsza", "k1"))).await,
+            202
+        );
+        let druga = wyslij(&zapisy, "POST", &trasa, tresc("druga", "k2"));
+        let trzecia = dopisz(&panel.tura, "trzecia");
+        // inne rozmowy nie czekają
+        let przeczytane = format!("/rozmowy/{inna}/przeczytane");
+        let czas = serde_json::json!({"do_at": 1.0});
+        assert_eq!(w_czasie(wyslij(&zapisy, "POST", &przeczytane, czas)).await, 204);
+        let nowa = serde_json::json!({"wiadomosc": tresc("nowa", "k3")});
+        assert_eq!(w_czasie(wyslij(&zapisy, "POST", "/rozmowy", nowa)).await, 201);
+        let obok = dopisz(&inna_tura, "obok");
+        let (sciezka, cialo) = panel.zadanie().await;
+        assert!(sciezka.ends_with("/run_2/steer"), "wyprzedziła swoją rozmowę: {cialo}");
+
+        panel.wpusc.add_permits(4);
+        for (zadanie, kod) in [(pierwsza, 202), (druga, 202), (trzecia, 200), (obok, 200)] {
+            assert_eq!(w_czasie(zadanie).await, kod);
+        }
+        let teksty = [panel.zadanie().await, panel.zadanie().await].map(|(_, c)| c["input"].to_string());
+        for tekst in ["druga", "trzecia"] {
+            assert_eq!(teksty.iter().filter(|t| t.contains(tekst)).count(), 1, "{teksty:?}");
+        }
+        assert!(panel.zadania.try_recv().is_err());
+    }
+
+    /// Neon 320.4: archiwizacja i usuwanie zatrzymują pracę w bramie, a reszta panelu dalej zapisuje.
+    #[tokio::test]
+    async fn zatrzymywanie_pracy_nie_zatrzymuje_innych_rozmow() {
+        for (metoda, pole) in [("PATCH", "archiwum"), ("DELETE", "usuniety_at")] {
+            let mut panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+            let zapisy = router(Stan::nowy(panel.rej.clone()));
+            let trasa = format!("/rozmowy/{}?praca=zatrzymaj", panel.wid);
+            let zmiana = serde_json::json!({"archiwum": true, "praca": "zatrzymaj"});
+            let koniec = wyslij(&zapisy, metoda, &trasa, zmiana);
+            assert!(panel.zadanie().await.0.ends_with("/run_1/stop"));
+            let przeczytane = format!("/rozmowy/{}/przeczytane", panel.rozmowa());
+            let czas = serde_json::json!({"do_at": 1.0});
+            assert_eq!(
+                w_czasie(wyslij(&zapisy, "POST", &przeczytane, czas)).await,
+                204,
+                "{metoda}"
+            );
+            panel.wpusc.add_permits(1);
+            assert!(w_czasie(koniec).await.is_success(), "{metoda}");
+            let db = panel.rej.db().unwrap();
+            let w = db.watek_baza(db.polaczenie(), &panel.wid).unwrap().unwrap();
+            assert!(prawdziwa(&w[pole]), "{metoda}: {:?}", w[pole]);
         }
     }
 

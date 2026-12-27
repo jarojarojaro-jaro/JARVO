@@ -995,3 +995,116 @@ fn kazdy_blad_przebiegu_mowi_po_angielsku() {
         sprawdz(&pid, opis);
     }
 }
+
+/// Panel z turą w toku i bramą, która odpowiada dopiero na przepustkę z `wpusc`.
+pub(crate) struct PanelPrzyBramie {
+    _dom: tempfile::TempDir,
+    pub(crate) rej: Rejestr,
+    pub(crate) wid: String,
+    pub(crate) tura: String,
+    /// Ścieżka i treść każdego żądania w kolejności, w jakiej doszło do bramy.
+    pub(crate) zadania: tokio::sync::mpsc::UnboundedReceiver<(String, Value)>,
+    pub(crate) wpusc: Arc<tokio::sync::Semaphore>,
+}
+
+impl PanelPrzyBramie {
+    pub(crate) async fn nowy() -> Self {
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().to_path_buf();
+        let profil = home.join("profiles/jarvo");
+        let flota = home.join("plugins/jarvo-hq/dashboard");
+        for kat in [&profil, &flota, &home.join("jarvo/state")] {
+            std::fs::create_dir_all(kat).unwrap();
+        }
+        std::fs::write(flota.join("fleet.json"), r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
+        let (nadaj, zadania) = tokio::sync::mpsc::unbounded_channel();
+        let wpusc = Arc::new(tokio::sync::Semaphore::new(0));
+        let przepustki = wpusc.clone();
+        let trasy = axum::Router::new().fallback(move |zadanie: axum::extract::Request| async move {
+            let sciezka = zadanie.uri().path().to_owned();
+            let cialo = axum::body::to_bytes(zadanie.into_body(), 1 << 20).await.unwrap();
+            let _ = nadaj.send((sciezka, serde_json::from_slice(&cialo).unwrap_or_default()));
+            przepustki.acquire().await.unwrap().forget();
+            axum::Json(serde_json::json!({"accepted": true}))
+        });
+        let nasluch = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = nasluch.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(nasluch, trasy).await });
+        for kat in [&home, &profil] {
+            std::fs::write(
+                kat.join(".env"),
+                format!("API_SERVER_KEY=proba\nAPI_SERVER_PORT={port}\n"),
+            )
+            .unwrap();
+        }
+        let hub = crate::strumien::Hub::default();
+        let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+        let brama = crate::brama::Brama::z_profilami(home.clone());
+        let rej = Rejestr::nowy(home, hub, brama, lokalne);
+        let mut panel = Self {
+            _dom: dom,
+            rej,
+            wid: String::new(),
+            tura: String::new(),
+            zadania,
+            wpusc,
+        };
+        panel.wid = panel.rozmowa();
+        panel.tura = panel.tura(&panel.wid, "run_1");
+        panel
+    }
+
+    pub(crate) fn tura(&self, wid: &str, run_id: &str) -> String {
+        let tura = self.przebieg(wid, "zrób plik");
+        self.rej.w_pracy_w_tescie(&tura);
+        let p = self.rej.przebieg(&tura).unwrap();
+        self.rej
+            .zmien(&p, mapa_z_pol(vec![("run_id", Value::String(run_id.to_owned()))]));
+        tura
+    }
+
+    pub(crate) fn rozmowa(&self) -> String {
+        let db = self.rej.db().unwrap();
+        let w = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+        jako_tekst(w.get("id"))
+    }
+
+    fn przebieg(&self, wid: &str, prosba: &str) -> String {
+        let db = self.rej.db().unwrap();
+        let pola = serde_json::json!({"watek_id": wid, "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": prosba, "lancuch_zrodlo": "wpis", "payload": {"prosba": prosba, "obrazy": []}, "zaplecze": "hermes"});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        jako_tekst(p.get("id"))
+    }
+
+    pub(crate) async fn zadanie(&mut self) -> (String, Value) {
+        tokio::time::timeout(Duration::from_secs(10), self.zadania.recv())
+            .await
+            .expect("brama nie dostała żądania")
+            .unwrap()
+    }
+}
+
+/// Neon 320.1: klient rozłączony w trakcie pytania bramy zostawiał dopisek „w locie” i rozmowa stała do restartu panelu.
+#[tokio::test]
+async fn rozlaczony_klient_nie_zostawia_dopisku_w_locie() {
+    let mut panel = PanelPrzyBramie::nowy().await;
+    let dopisek = panel.przebieg(&panel.wid, "dopisz linię");
+    let q = panel.rej.przebieg(&dopisek).unwrap();
+    let cel = panel.rej.przebieg(&panel.tura).unwrap();
+    let rej = panel.rej.clone();
+    let klient = tokio::spawn(async move { rej.dopisz_zapisany(&q, &cel).await });
+    assert!(panel.zadanie().await.0.ends_with("/run_1/steer"));
+    klient.abort();
+    assert!(klient.await.unwrap_err().is_cancelled());
+    panel.wpusc.add_permits(1);
+    for _ in 0..500 {
+        if !panel.rej.stan_lock().w_locie.contains(&dopisek) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let st = panel.rej.stan_lock();
+    assert!(!st.w_locie.contains(&dopisek), "dopisek został w locie");
+    assert!(st.steer_wyslany.contains(&dopisek), "odpowiedź bramy przepadła");
+}

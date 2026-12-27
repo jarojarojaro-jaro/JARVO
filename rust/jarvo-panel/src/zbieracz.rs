@@ -171,6 +171,8 @@ type StanTelefonow = (Option<StatSciezki>, Option<Map<String, Value>>);
 enum StanZrodla {
     Flaga,
     Wersja(Option<Wersja>),
+    /// Najwyższy `rowid` z zatwierdzonego odczytu.
+    Wiersz(i64),
     Karty(Option<(Option<Wersja>, Option<Wersja>, bool)>),
     Stat(Option<StatSciezki>),
     OmpTok(Option<(Option<StatSciezki>, Option<StatSciezki>, Value, bool)>),
@@ -268,9 +270,6 @@ struct Zbieracz {
     wpisy_omp_syg: Option<Option<StatSciezki>>,
     wpisy_omp_cache: Arc<Vec<(String, Wpis)>>,
     runda_at: f64,
-    /// Najwyższy `rowid` przebiegów z poprzedniego odczytu: od drugiego bazę czyta się tylko od tego miejsca, bo
-    /// kolumna czasu nie ma indeksu, a wiersze są duże.
-    przebiegi_rowid: i64,
     /// Ostatnia wiadomość właściciela w trwającej turze sesji omp, która mówi, nad czym sesja pracuje.
     tematy: HashMap<String, String>,
     /// Zwykły czas pracy o danym tytule (`zwykle_trwa`).
@@ -941,7 +940,6 @@ impl Zbieracz {
             wpisy_omp_syg: None,
             wpisy_omp_cache: Arc::new(Vec::new()),
             runda_at: 0.0,
-            przebiegi_rowid: 0,
             tematy: HashMap::new(),
             trwaja: HashMap::new(),
             prace: None,
@@ -1437,8 +1435,13 @@ impl Zbieracz {
         let mut wiersze: Map<String, Value> = Map::new();
         let ostatni: i64 =
             zablokuj(conn.as_ref()).query_row("SELECT COALESCE(MAX(rowid), 0) FROM przebiegi", [], |r| r.get(0))?;
-        // przy pustej albo podmienionej bazie zapas schodzi poniżej zera i czyta się całość
-        let od_wiersza = std::mem::replace(&mut self.przebiegi_rowid, ostatni).min(ostatni) - ZAKLADKA_WIERSZY;
+        // Od drugiego odczytu bazę czyta się tylko od tego miejsca, bo kolumna czasu nie ma indeksu, a wiersze są duże. Przy
+        // pustej albo podmienionej bazie zapas schodzi poniżej zera i czyta się całość.
+        let poprzedni = match self.stan_zrodel.get("przebiegi_rowid") {
+            Some(StanZrodla::Wiersz(n)) => *n,
+            _ => 0,
+        };
+        let od_wiersza = poprzedni.min(ostatni) - ZAKLADKA_WIERSZY;
         for row in zapytanie_arc(
             &conn,
             &format!("{sql}p.rowid > ? AND p.utworzony_at > ? ORDER BY p.utworzony_at"),
@@ -1719,6 +1722,9 @@ impl Zbieracz {
         }
         self.do_zatwierdzenia
             .push(("przebiegi".to_owned(), StanZrodla::Wersja(wersja)));
+        // razem z wersją, dopiero po zatwierdzeniu: po wycofanej rundzie następna czyta te same wiersze
+        self.do_zatwierdzenia
+            .push(("przebiegi_rowid".to_owned(), StanZrodla::Wiersz(ostatni)));
         Ok(())
     }
 
@@ -3276,6 +3282,33 @@ mod testy {
                 s("gotowe", Some(261.0))
             ]
         );
+    }
+
+    /// Neon 320.3: po jednej nieudanej rundzie przebiegi sprzed ostatnich stu znikały z osi na stałe.
+    #[test]
+    fn nieudana_runda_nie_gubi_przebiegow() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        let wiersze: String = (1..=250)
+            .map(|n| {
+                format!(
+                    "INSERT INTO wpisy VALUES ('p{n}', 'wiadomość {n}', NULL);
+                     INSERT INTO przebiegi VALUES ('p{n}', 'w', 'p{n}', 'jarvo', 'rozmowa', 'wlasciciel', 'gotowe', NULL, {n}, {n});"
+                )
+            })
+            .collect();
+        rozmowy(&z, &wiersze);
+        zablokuj(z.baza().unwrap().as_ref())
+            .execute_batch(
+                "CREATE TEMP TRIGGER awaria BEFORE INSERT ON zadania WHEN NEW.id = 'p:p200'
+                 BEGIN SELECT RAISE(ABORT, 'database is locked'); END;",
+            )
+            .unwrap();
+        assert_eq!(os(&mut z, 300.0).len(), 0, "runda z błędem jest wycofana w całości");
+        zablokuj(z.baza().unwrap().as_ref())
+            .execute_batch("DROP TRIGGER awaria")
+            .unwrap();
+        assert_eq!(os(&mut z, 305.0).len(), 250);
     }
 
     /// Po wklejeniu odpowiedzi agenta z dopiskiem zleceniem jest dopisek, a nie cytat.
