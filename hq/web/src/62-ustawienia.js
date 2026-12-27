@@ -7,7 +7,7 @@
 
 Object.assign(SLOWNIK.pl, {
   "ui.otworz": "Otwórz", "szuflada.tytul": "Ustawienia", "szuflada.konto": "Konto", "szuflada.pelne_okno": "Otwórz w pełnym oknie",
-  "szuflada.motyw": "Motyw", "szuflada.jezyk_opis": "Język zmienia się też w klasycznym panelu.", "szuflada.wyloguj": "Wyloguj",
+  "szuflada.motyw": "Motyw", "szuflada.jezyk_opis": "Język zmienia się też w klasycznym panelu. Agenci przełączą się po zakończeniu bieżącej pracy.", "szuflada.wyloguj": "Wyloguj",
   "szuflada.wyloguj_opis": "Kończy sesję w tej przeglądarce", "szuflada.bez_logowania": "Bez logowania na tym komputerze",
   "szuflada.bez_logowania_opis": "Połączenie lokalne nie wymaga hasła ani wylogowania.",
   "szuflada.klasyczny": "Klasyczny panel", "szuflada.klasyczny_opis": "Starsze, techniczne widoki: sesje, logi, konfiguracja",
@@ -25,7 +25,7 @@ Object.assign(SLOWNIK.pl, {
 });
 Object.assign(SLOWNIK.en, {
   "ui.otworz": "Open", "szuflada.tytul": "Settings", "szuflada.konto": "Account", "szuflada.pelne_okno": "Open in a full window",
-  "szuflada.motyw": "Theme", "szuflada.jezyk_opis": "The classic dashboard switches language too.", "szuflada.wyloguj": "Log out",
+  "szuflada.motyw": "Theme", "szuflada.jezyk_opis": "The classic dashboard switches language too. Agents switch after they finish their current work.", "szuflada.wyloguj": "Log out",
   "szuflada.wyloguj_opis": "Ends the session in this browser", "szuflada.bez_logowania": "No sign-in on this computer",
   "szuflada.bez_logowania_opis": "This local connection needs no password or logout.",
   "szuflada.klasyczny": "Classic dashboard", "szuflada.klasyczny_opis": "Older technical views: sessions, logs, configuration",
@@ -469,7 +469,18 @@ function SekcjaWyglad() {
 }
 
 function SekcjaJezyk() {
-  const wybierz = (j) => ustawJezyk(j).catch(() => Komunikaty.pokaz(T("blad.siec"), { rodzaj: "blad" }));
+  const [zapis, setZapis] = useState(false);
+  const wybierz = async (jezyk) => {
+    if (zapis) return;
+    setZapis(true);
+    try {
+      if (jezyk === "en") await Zasoby.wczytaj("en");
+      await zadanie("POST", "/app/jezyk", { jezyk });
+      await ustawJezyk(jezyk);
+    } catch (e) {
+      Komunikaty.pokaz(e.tekst ? e.tekst() : T("blad.siec"), { rodzaj: "blad" });
+    } finally { setZapis(false); }
+  };
   return html`<${Naglowek} id="jezyk"/>
     <${Wybor} etykieta=${T("ust.jezyk")} wartosc=${isPL() ? "pl" : "en"} onWybierz=${wybierz} opcje=${[["pl", "Polski"], ["en", "English"]]}/>
     <p class="j-sz-uwaga">${T("szuflada.jezyk_opis")}</p>`;

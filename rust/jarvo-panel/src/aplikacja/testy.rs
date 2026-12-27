@@ -227,6 +227,26 @@ fn sekrety_z_opowiesci_nie_trafiaja_do_pliku() {
 }
 
 #[tokio::test]
+async fn zmiana_jezyka_przebudowuje_flote_bez_nadpisywania_profilu() {
+    let p = Proba::nowa();
+    let prosba = p.dom.path().join("jarvo/state/agenci-request");
+    let zmien = |j: &str| p.popros("POST", "/app/jezyk", Some(json!({"jezyk": j})));
+    assert_eq!(p.zapisz(json!({"imie": "Ola", "jezyk": "en", "cele": ["Publish"]})).await.0, 200);
+    fs::remove_file(&prosba).unwrap();
+    assert_eq!(zmien("en").await.0, 200);
+    assert!(!prosba.exists());
+    assert_eq!(zmien("de").await.0, 422);
+    assert_eq!(zmien("pl").await.1["jezyk"], "pl");
+    assert!(prosba.is_file());
+    fs::remove_file(&prosba).unwrap();
+    assert_eq!(zmien("en").await.1["jezyk"], "en");
+    assert!(prosba.is_file());
+    let profil = p.odczyt().await;
+    assert_eq!(profil["imie"], "Ola");
+    assert_eq!(profil["cele"], json!(["Publish"]));
+}
+
+#[tokio::test]
 async fn jezyk_spotkania_zostaje_w_profilu_a_cudzy_wpis_zostaje() {
     let p = Proba::nowa();
     let user = p.plik("USER.md");

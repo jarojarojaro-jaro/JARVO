@@ -794,6 +794,13 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     if let Some(blad) = z.brak_kodu(&app)? {
         return Err(E::from(Blad::komunikat(Rodzaj::Flota, blad)));
     }
+    let pierwsza = match opcje.pierwsza {
+        Some(p) => p,
+        None => z.pierwsza_instalacja(u)?,
+    };
+    // Przy aktualizacji bez profilu nie zgadujemy języka z otoczenia usługi.
+    let en = pierwsza && crate::ekran::Jezyk::procesu() == crate::ekran::Jezyk::En;
+    ustaw_env(&mut e, "JARVO_PIERWSZY_JEZYK", if en { "en" } else { "pl" });
     log(&format!("Build floty: {}", tekst(&u.build)))?;
     let mut argv = argv_buildu(u, &app, &checkout, &py_floty)?;
     for zrodlo in &opcje.bez_zrodel {
@@ -813,10 +820,6 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
             ),
         )));
     }
-    let pierwsza = match opcje.pierwsza {
-        Some(p) => p,
-        None => z.pierwsza_instalacja(u)?,
-    };
     log(&format!(
         "Instalacja floty{}",
         if pierwsza { " (pierwsza)" } else { "" }
