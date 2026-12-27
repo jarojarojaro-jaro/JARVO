@@ -837,7 +837,11 @@ async fn lista_nie_zapowiada_odpowiedzi_ktorej_rozmowa_nie_ma() {
             let podglad = d["watek"]["podglad"].as_str().unwrap_or("");
             d["watek"]["nieprzeczytane"] == 1 || !podglad.is_empty()
         });
-        assert_eq!((w_rozmowie.is_some(), na_liscie.is_some()), (zapowiedz, zapowiedz), "{odpowiedz}: {ramki:?}");
+        assert_eq!(
+            (w_rozmowie.is_some(), na_liscie.is_some()),
+            (zapowiedz, zapowiedz),
+            "{odpowiedz}: {ramki:?}"
+        );
         assert!(w_rozmowie <= na_liscie, "{odpowiedz}: lista przed rozmową");
         let koniec = ramki.iter().position(|d| d["stan"] == "gotowe");
         assert!(w_rozmowie <= koniec, "{odpowiedz}: koniec przed treścią");

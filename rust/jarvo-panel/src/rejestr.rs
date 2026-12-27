@@ -3094,7 +3094,12 @@ impl Rejestr {
                 if jako_tekst(p.get("zrodlo")) != "nadzor" && !cicha(w) {
                     let tekst = Value::String(dz.tekst.clone());
                     let caly = mapa_z_pol(vec![("id", Value::String(pid.clone())), ("tekst", tekst)]);
-                    self.nadaj_wew(st, &p, "przebieg.stan", mapa_z_pol(vec![("przebieg", Value::Object(caly))]));
+                    self.nadaj_wew(
+                        st,
+                        &p,
+                        "przebieg.stan",
+                        mapa_z_pol(vec![("przebieg", Value::Object(caly))]),
+                    );
                 }
             }
             odpowiedz = w.trim().to_owned();
