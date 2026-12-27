@@ -4865,31 +4865,28 @@ impl Drop for Obserwacja {
 }
 
 async fn czekaj_na_komende(w: &Wpis, klucz: &str, nazwa: &str, od: f64, ile_s: Option<f64>) -> Option<Wynik> {
-    let koniec = ile_s.map(|s| monotonic_s() + s);
+    let pozostalo = (od + hq_omp_sesje::KOMENDA_MAKS_S - czas_systemowy()).clamp(0.0, hq_omp_sesje::KOMENDA_MAKS_S);
+    let koniec = monotonic_s() + ile_s.unwrap_or(pozostalo);
     let dane = Arc::new((w.clone(), klucz.to_owned()));
     let mut brak_od = None;
     loop {
         let d = dane.clone();
-        let st = match tokio::task::spawn_blocking(move || hq_omp_sesje::wynik_komendy(&d.0, &d.1)).await {
-            Ok(Ok(v)) => v,
-            Ok(Err(e)) => json!({"stan": "blad", "blad": blad_nazwa(&e)}),
-            Err(_) => json!({"stan": "blad", "blad": "RuntimeError"}),
-        };
+        let odczyt = tokio::task::spawn_blocking(move || hq_omp_sesje::wynik_komendy(&d.0, &d.1)).await;
         let teraz = monotonic_s();
-        match st["stan"].as_str() {
-            Some("gotowe" | "blad") => return Some(wynik_omp(nazwa, &st)),
-            Some("kolejka" | "pracuje") => brak_od = None,
-            _ => {
-                // Przejściowy brak pliku nie jest odmową RPC. Przy odczycie po
-                // restarcie nie ma tej niepewności związanej z wysyłaniem.
-                let od_braku = *brak_od.get_or_insert(teraz);
-                if teraz - od_braku >= KOMENDA_CZEKAJ_S && czas_systemowy() >= od + KOMENDA_CZEKAJ_S {
-                    return Some(wynik_omp(nazwa, &json!({"stan": "brak"})));
+        match odczyt {
+            Ok(Ok(st)) if matches!(st["stan"].as_str(), Some("gotowe" | "blad")) => {
+                return Some(wynik_omp(nazwa, &st));
+            }
+            Ok(Ok(st)) if st["stan"] == "brak" => {
+                if teraz - *brak_od.get_or_insert(teraz) >= KOMENDA_CZEKAJ_S {
+                    return Some(wynik_omp(nazwa, &st));
                 }
             }
+            // Błąd odczytu nie potwierdza braku pliku. Zachowaj obserwację do jej terminu.
+            _ => brak_od = None,
         }
-        if koniec.is_some_and(|t| teraz >= t) {
-            return None;
+        if teraz >= koniec {
+            return ile_s.is_none().then(|| wynik_omp(nazwa, &json!({"stan": "brak"})));
         }
         tokio::time::sleep(Duration::from_secs_f64(0.5)).await;
     }
@@ -5790,17 +5787,23 @@ pub(crate) fn odtworz_komendy(rej: &crate::rejestr::Rejestr, wid: &str, strona: 
             let db = rej.db()?;
             if let Some(r) = db.rozmowca_watku(db.polaczenie(), wid)? {
                 let cel = vstr(r.get("cel"));
-                sesja = hq_omp_sesje::wpisy(rej.home(), None, &BrakZaleznosci)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .find(|(k, w)| k == &cel && w.blad.is_empty())
-                    .map(|(_, w)| w);
+                let Ok(wpisy) = hq_omp_sesje::wpisy_do_komend(rej.home()) else {
+                    return Ok(());
+                };
+                sesja = wpisy.into_iter().find(|(k, _)| k == &cel).map(|(_, w)| w);
             }
         }
-        let st = sesja
-            .as_ref()
-            .and_then(|w| hq_omp_sesje::wynik_komendy_z_osi(w, &klucz, nazwa, od, d["koniec_at"].as_f64()).ok())
-            .unwrap_or_else(|| json!({"stan":"brak"}));
+        let st = if let Some(w) = &sesja {
+            if !w.blad.is_empty() || zablokuj(&rej.omp_trwa).contains(&trwa_klucz(w, nazwa)) {
+                continue;
+            }
+            let Ok(st) = hq_omp_sesje::wynik_komendy_z_osi(w, &klucz, nazwa, od, d["koniec_at"].as_f64()) else {
+                continue;
+            };
+            st
+        } else {
+            json!({"stan": "brak"})
+        };
         if matches!(st["stan"].as_str(), Some("kolejka" | "pracuje")) {
             if let Some(w) = &sesja
                 && let Some(obserwacja) = Obserwacja::zacznij(rej, w, nazwa)
@@ -6473,6 +6476,31 @@ mod testy {
         assert_eq!(koniec["wpis"]["id"], start["wpis"]["id"]);
         assert!(koniec["wpis"]["dane"].get("trwa").is_none());
         assert_eq!(koniec["wpis"]["dane"]["kompresja"]["procent"], 10.0);
+    }
+
+    #[tokio::test]
+    async fn przeglad_322_awaria_odczytu_nie_konczy_komendy() {
+        let p = Proba::nowa();
+        let mut strona = p.wpis_trwa("awaria", czas_systemowy(), None);
+        let konfig = p.kat.path().join("jarvo/konfig/sesje.json");
+        let kopia = konfig.with_extension("kopia");
+        std::fs::rename(&konfig, &kopia).unwrap();
+        odtworz_komendy(&p.stan.rej, &p.watek, &mut strona).unwrap();
+        assert_eq!(strona["pozycje"][0]["wpis"]["dane"]["trwa"], true);
+        std::fs::rename(&kopia, &konfig).unwrap();
+        let w = hq_omp_sesje::wpisy_do_komend(p.kat.path()).unwrap().remove(0).1;
+        let obserwacja = Obserwacja::zacznij(&p.stan.rej, &w, "compact").unwrap();
+        odtworz_komendy(&p.stan.rej, &p.watek, &mut strona).unwrap();
+        assert_eq!(strona["pozycje"][0]["wpis"]["dane"]["trwa"], true);
+        drop(obserwacja);
+        let wynik = p.kat.path().join("skrzynka/komendy/zrobione/awaria.json");
+        std::fs::create_dir_all(&wynik).unwrap();
+        odtworz_komendy(&p.stan.rej, &p.watek, &mut strona).unwrap();
+        assert_eq!(strona["pozycje"][0]["wpis"]["dane"]["trwa"], true);
+        std::fs::remove_dir(&wynik).unwrap();
+        hq_omp_sesje::zapisz_atomowo(&wynik, &json!({"stan":"gotowe", "wynik":"ok"})).unwrap();
+        odtworz_komendy(&p.stan.rej, &p.watek, &mut strona).unwrap();
+        assert_eq!(strona["pozycje"][0]["wpis"]["dane"]["ok"], true);
     }
 
     #[tokio::test]
