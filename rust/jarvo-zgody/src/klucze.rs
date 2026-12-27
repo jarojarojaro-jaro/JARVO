@@ -11,7 +11,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fmt::{self, Write as _};
 use std::hash::{Hash, Hasher};
-use std::io::Read;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -22,6 +21,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::json::repr_float;
+use jarvo_fundament::przenosne::czytaj;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_py;
 
@@ -1749,26 +1749,28 @@ impl Sejf {
             stan.katalogi.remove(katalog);
             return Vec::new();
         };
-        let (pliki, podkatalogi) = match stan.katalogi.get(katalog) {
-            Some((p, pliki, podki)) if *p == sygnatura => (pliki.clone(), podki.clone()),
-            _ => {
-                let mut pliki: Vec<String> = Vec::new();
-                let mut podkatalogi: Vec<String> = Vec::new();
-                if let Ok(it) = std::fs::read_dir(katalog) {
-                    for wpis in it {
-                        let Ok(w) = wpis else { break };
-                        let Ok(typ) = w.file_type() else { continue };
-                        if typ.is_dir() {
-                            podkatalogi.push(w.path().to_string_lossy().into_owned());
-                        } else if std::fs::metadata(w.path()).is_ok_and(|m| m.is_file()) {
-                            pliki.push(w.path().to_string_lossy().into_owned());
-                        }
-                    }
+        let znane = stan.katalogi.get(katalog).filter(|(p, _, _)| *p == sygnatura);
+        let (pliki, podkatalogi) = if let Some((_, pliki, podki)) = znane {
+            (pliki.clone(), podki.clone())
+        } else if let Ok(it) = std::fs::read_dir(katalog) {
+            let mut pliki: Vec<String> = Vec::new();
+            let mut podkatalogi: Vec<String> = Vec::new();
+            for wpis in it {
+                let Ok(w) = wpis else { break };
+                let Ok(typ) = w.file_type() else { continue };
+                if typ.is_dir() {
+                    podkatalogi.push(w.path().to_string_lossy().into_owned());
+                } else if std::fs::metadata(w.path()).is_ok_and(|m| m.is_file()) {
+                    pliki.push(w.path().to_string_lossy().into_owned());
                 }
-                stan.katalogi
-                    .insert(katalog.to_owned(), (sygnatura, pliki.clone(), podkatalogi.clone()));
-                (pliki, podkatalogi)
             }
+            stan.katalogi
+                .insert(katalog.to_owned(), (sygnatura, pliki.clone(), podkatalogi.clone()));
+            (pliki, podkatalogi)
+        } else {
+            // nieudany odczyt powtórzy następne wywołanie, a do tego czasu działa poprzednia lista
+            let poprzednie = stan.katalogi.get(katalog);
+            poprzednie.map_or_else(Default::default, |(_, pliki, podki)| (pliki.clone(), podki.clone()))
         };
         let mut wynik = pliki;
         if gl < 3 {
@@ -1790,23 +1792,16 @@ impl Sejf {
         }
         let mut wartosci: Vec<(String, String)> = Vec::new();
         let nazwa = system::basename(OsStr::new(p)).to_string_lossy().into_owned();
-        let otwarty = if sygnatura.1 <= MAKS_PLIK as u64 && !BINARNE_RE.is_match(&nazwa) {
-            std::fs::File::open(p).ok()
-        } else {
-            None
-        };
-        if let Some(mut f) = otwarty {
-            let mut surowe = Vec::new();
-            let odczyt = {
-                let mut ograniczenie = (&mut f).take((MAKS_PLIK + 1) as u64);
-                ograniczenie.read_to_end(&mut surowe)
+        if sygnatura.1 <= MAKS_PLIK as u64 && !BINARNE_RE.is_match(&nazwa) {
+            // Windows odmawia odczytu w chwili, gdy inny proces podmienia plik
+            let Ok(surowe) = czytaj(Path::new(p), 3) else {
+                // następne wywołanie przeczyta plik od nowa, a znane wartości zostają ukryte
+                return stan.pliki.get(p).map_or_else(Vec::new, |(_, w)| w.clone());
             };
-            if odczyt.is_ok() {
-                let pierwsze = &surowe[..surowe.len().min(4096)];
-                if !pierwsze.contains(&0u8) {
-                    let tekst = String::from_utf8_lossy(&surowe);
-                    wartosci = wartosci_z_tekstu(&nazwa, tekst.as_ref());
-                }
+            let pierwsze = &surowe[..surowe.len().min(4096)];
+            if !pierwsze.contains(&0u8) {
+                let tekst = String::from_utf8_lossy(&surowe);
+                wartosci = wartosci_z_tekstu(&nazwa, tekst.as_ref());
             }
         }
         stan.pliki.insert(p.to_owned(), (sygnatura, wartosci.clone()));

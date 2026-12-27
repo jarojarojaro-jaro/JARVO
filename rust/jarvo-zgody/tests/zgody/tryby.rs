@@ -172,6 +172,34 @@ fn rutyny_bez_prob_i_kopii() {
     });
 }
 
+/// Neon, cały kod (zgody 7): chwilowy błąd odczytu nie zamienia ustawionego trybu na „auto” aż do restartu.
+#[cfg(unix)]
+#[test]
+fn tryb_z_pliku_po_bledzie_odczytu() {
+    use std::os::unix::fs::PermissionsExt;
+    scenariusz("", |s| {
+        s.start(json!({}));
+        let tryb = || dyspozytor("tryb_zgod", &[json!(s.home)]).unwrap()[0].clone();
+        assert_eq!(tryb(), "auto", "bez pliku domyślny");
+        let stan: PathBuf = serde_json::from_value(dyspozytor("sciezka_stanu", &[json!(s.home)]).unwrap()).unwrap();
+        fs::create_dir_all(stan.parent().unwrap()).unwrap();
+        let prawa = |tryb: u32| fs::set_permissions(&stan, fs::Permissions::from_mode(tryb)).unwrap();
+        fs::write(&stan, r#"{"tryb": "projekt"}"#).unwrap();
+        prawa(0);
+        assert_eq!(tryb(), "pytaj", "plik jest, ale nieczytelny");
+        prawa(0o600);
+        assert_eq!(tryb(), "projekt");
+        // zmieniony plik chwilowo nieczytelny: ostatni znany tryb
+        fs::write(&stan, r#"{"tryb": "auto", "zmieniono": "x"}"#).unwrap();
+        prawa(0);
+        assert_eq!(tryb(), "projekt");
+        prawa(0o600);
+        assert_eq!(tryb(), "auto");
+        fs::write(&stan, "popsuty").unwrap();
+        assert_eq!(tryb(), "auto", "treść bez trybu: domyślny jak dotąd");
+    });
+}
+
 /// Neon, cały kod (zgody 14): profil podaje Hermes, a zmienna `HERMES_HOME` bywa pusta.
 #[test]
 fn kopia_rutyny_zablokowana_bez_zmiennej_hermes_home() {

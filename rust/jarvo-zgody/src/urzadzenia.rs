@@ -567,16 +567,21 @@ pub(crate) fn lista_z_pliku(plik: &Path, klucz: &str) -> HashSet<String> {
     };
     let sygn = (mtime_ns(&meta), meta.len());
     let klucz_cache = tekst_sciezki(plik);
+    let znane = NUMERY_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&klucz_cache)
+        .cloned();
+    if let Some((stara, zbior)) = &znane
+        && *stara == sygn
     {
-        let cache = NUMERY_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((stara, zbior)) = cache.get(&klucz_cache)
-            && *stara == sygn
-        {
-            return zbior.clone();
-        }
+        return zbior.clone();
     }
+    let Ok(tekst) = czytaj_tekst(plik, Kodowanie::Utf8, 10) else {
+        // nieudany odczyt powtórzy następne wywołanie, a do tego czasu działa poprzednia lista
+        return znane.map(|(_, zbior)| zbior).unwrap_or_default();
+    };
     let wynik = (|| -> Result<HashSet<String>, ()> {
-        let tekst = czytaj_tekst(plik, Kodowanie::Utf8, 10).map_err(|_| ())?;
         let dane: Value = serde_json::from_str(&tekst).map_err(|_| ())?;
         let obj = dane.as_object().ok_or(())?;
         let wartosc = match obj.get(klucz) {

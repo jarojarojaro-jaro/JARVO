@@ -392,3 +392,40 @@ fn nowy_klucz_ukryty_takze_w_tekscie_juz_raz_zamaskowanym() {
     assert!(dwa.starts_with("a ") && dwa.ends_with(" c"), "{dwa}");
     let _ = std::fs::remove_dir_all(&katalog);
 }
+
+/// Neon, cały kod (zgody 7): chwilowy błąd odczytu nie wyłącza maskowania do następnej zmiany pliku.
+#[cfg(unix)]
+#[test]
+fn blad_odczytu_sejfu_nie_zostaje_w_pamieci() {
+    use std::os::unix::fs::PermissionsExt;
+    let _zwrotny = bez_redakcji();
+    let katalog = katalog_tmp("blad-odczytu");
+    let sejfowy = katalog.join("sejf");
+    std::fs::create_dir(&sejfowy).unwrap();
+    std::fs::write(sejfowy.join("haslo.env"), "DB_PASSWORD=haslo-w-katalogu-1\n").unwrap();
+    let plik = katalog.join("sejf.env");
+    std::fs::write(&plik, "DB_PASSWORD=haslo-w-pliku-1\n").unwrap();
+    let prawa = |p: &PathBuf, tryb: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(tryb)).unwrap();
+    let (sejfowy_s, plik_s) = (
+        sejfowy.to_string_lossy().into_owned(),
+        plik.to_string_lossy().into_owned(),
+    );
+    let sejf = Sejf::z_zrodlami(move || (vec![sejfowy_s.clone()], vec![plik_s.clone()]));
+    let widoczne = |n: usize| {
+        let po = maskuj_tekst(&format!("{n} haslo-w-katalogu-1 haslo-w-pliku-1"), Some(&sejf));
+        (po.contains("haslo-w-katalogu-1"), po.contains("haslo-w-pliku-1"))
+    };
+    prawa(&plik, 0);
+    prawa(&sejfowy, 0);
+    widoczne(1);
+    prawa(&plik, 0o600);
+    prawa(&sejfowy, 0o700);
+    // prawa nie zmieniają ani czasu, ani rozmiaru pliku
+    assert_eq!(widoczne(2), (false, false));
+    // znane wartości zostają ukryte, gdy zmienionego pliku przez chwilę nie da się przeczytać
+    std::fs::write(&plik, "DB_PASSWORD=haslo-w-pliku-1\nINNE=1\n").unwrap();
+    prawa(&plik, 0);
+    assert_eq!(widoczne(3), (false, false));
+    prawa(&plik, 0o600);
+    let _ = std::fs::remove_dir_all(&katalog);
+}

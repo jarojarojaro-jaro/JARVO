@@ -13,6 +13,7 @@ use fancy_regex::{Captures, Regex as FancyRegex};
 use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::canonical_combining_class};
 
+use jarvo_fundament::przenosne::czytaj;
 use jarvo_fundament::sciezka::{tekst_sciezki, zlacz_wiele};
 use jarvo_fundament::system;
 
@@ -388,33 +389,28 @@ pub(crate) fn tryb_z_pliku(home: &Path) -> Option<String> {
     };
     let znak: ZnakPliku = (mtime_ns(&meta), meta.len());
     let klucz = tekst_sciezki(&p);
+    let znany = STAN_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&klucz)
+        .cloned();
+    if let Some((z, t)) = &znany
+        && *z == znak
     {
-        let cache = STAN_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((z, t)) = cache.get(&klucz)
-            && *z == znak
-        {
-            return t.clone();
-        }
+        return t.clone();
     }
-    let t = match std::fs::read(&p) {
-        Ok(bajty) => {
-            let dane = if bajty.starts_with(&[0xEF, 0xBB, 0xBF]) {
-                &bajty[3..]
-            } else {
-                &bajty[..]
-            };
-            match std::str::from_utf8(dane) {
-                Ok(tekst) => match serde_json::from_str::<Value>(tekst) {
-                    Ok(Value::Object(mapa)) => match mapa.get("tryb") {
-                        Some(Value::String(s)) if matches!(s.as_str(), "pytaj" | "projekt" | "auto") => Some(s.clone()),
-                        _ => None,
-                    },
-                    _ => None,
-                },
-                Err(_) => None,
-            }
-        }
-        Err(_) => None,
+    let Ok(bajty) = czytaj(&p, 10) else {
+        // Plik jest, ale chwilowo nie da się go przeczytać: następne wywołanie spróbuje od nowa. Do tego czasu działa
+        // ostatni znany tryb, a bez niego pytamy, bo cichy powrót do „auto” wyłączyłby pytania ustawione przez właściciela.
+        return znany.map_or_else(|| Some("pytaj".to_owned()), |(_, t)| t);
+    };
+    let dane = bajty.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bajty);
+    let t = match serde_json::from_slice::<Value>(dane) {
+        Ok(Value::Object(mapa)) => match mapa.get("tryb") {
+            Some(Value::String(s)) if matches!(s.as_str(), "pytaj" | "projekt" | "auto") => Some(s.clone()),
+            _ => None,
+        },
+        _ => None,
     };
     STAN_CACHE
         .lock()

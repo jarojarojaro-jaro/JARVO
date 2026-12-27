@@ -172,6 +172,24 @@ fn prywatny_numer_blokowany_po_dodaniu_do_listy() {
     });
 }
 
+/// Neon, cały kod (zgody 7): lista numerów nieczytelna przez chwilę nie wyłącza blokady do następnej zmiany pliku.
+#[cfg(unix)]
+#[test]
+fn prywatny_numer_po_bledzie_odczytu_listy() {
+    use std::os::unix::fs::PermissionsExt;
+    flota("", |s| {
+        profil(s, "jarvo-web");
+        prywatny(s);
+        let lista = s.dane.join("jarvo/konfig/prywatne-numery.json");
+        let prawa = |tryb: u32| fs::set_permissions(&lista, fs::Permissions::from_mode(tryb)).unwrap();
+        let wpisz = || hak(AKT, json!({"cmd":"type", "text":"+48 600 100 200"}));
+        prawa(0);
+        wpisz();
+        prawa(0o600);
+        blok(wpisz());
+    });
+}
+
 /// Neon, cały kod (zgody 10): cyfry obok numeru (godzina, data, drugi numer) nie wyłączają blokady.
 #[test]
 fn prywatny_numer_blokowany_takze_obok_innych_cyfr() {
