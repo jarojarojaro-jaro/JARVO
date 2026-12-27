@@ -2076,6 +2076,8 @@ pub fn wynik_odmowy(w: &Werdykt) -> Value {
 mod testy {
     use std::cell::Cell;
 
+    mod decyzje;
+
     use serde_json::json;
 
     use super::*;
@@ -2111,6 +2113,8 @@ mod testy {
         powod_pauzy: String,
         zgody: Vec<String>,
         zgody_odczytane: Cell<usize>,
+        odczyty_okna: Cell<usize>,
+        cel_z_argumentow: Option<fn(&Value) -> Option<Value>>,
         blad_celu: bool,
     }
 
@@ -2126,6 +2130,8 @@ mod testy {
                 powod_pauzy: String::new(),
                 zgody: Vec::new(),
                 zgody_odczytane: Cell::new(0),
+                odczyty_okna: Cell::new(0),
+                cel_z_argumentow: None,
                 blad_celu: false,
             }
         }
@@ -2142,9 +2148,12 @@ mod testy {
             Ok(self.powod_pauzy.clone())
         }
 
-        fn cel(&self, _nazwa: &str, _args: &Value) -> Result<Option<Value>, Blad> {
+        fn cel(&self, _nazwa: &str, args: &Value) -> Result<Option<Value>, Blad> {
             if self.blad_celu {
                 return Err(zla_wartosc("błąd celu"));
+            }
+            if let Some(cel) = self.cel_z_argumentow {
+                return Ok(cel(args));
             }
             Ok(self.cel.clone())
         }
@@ -2158,6 +2167,7 @@ mod testy {
         }
 
         fn aktywne_okno(&self) -> Result<Option<i64>, Blad> {
+            self.odczyty_okna.set(self.odczyty_okna.get() + 1);
             Ok(self.aktywne)
         }
 
