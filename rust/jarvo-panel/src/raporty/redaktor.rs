@@ -2002,6 +2002,20 @@ mod testy {
     }
 
     #[test]
+    fn runda2_samo_odliczanie_nie_budzi_modelu() {
+        let p = Proba::nowa();
+        let tresc = "OOBE (zostało 15 h): zasilić portfel agenta kwotą 20 USDC czy odpuszczamy konkurs?";
+        p.wpis("w1", TERAZ - 60.0, tresc, false);
+        p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
+            .unwrap();
+        p.a.obejrzane().unwrap();
+        p.wpis("w2", TERAZ + 100.0, &tresc.replace("15 h", "14 h"), false);
+        p.a.redaguj(TERAZ + 200.0, false, &mut |_, _| panic!("powtórka budzi model"))
+            .unwrap();
+        assert_eq!((p.los("w2").as_str(), p.nieprzeczytane()), ("powtorka", 0));
+    }
+
+    #[test]
     fn aktualizacje_powtorzona_karta_po_odpowiedzi_nie_wraca_bez_modelu() {
         let p = Proba::nowa();
         let id = p.oobe();
