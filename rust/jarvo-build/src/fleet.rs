@@ -32,6 +32,7 @@ pub(crate) const PATTERNS_FILE: &str = "skills/fleet/dispatch-playbook/reference
 pub const PROTOCOL_MARKER: &str = "<!-- Jarvo:PROTOCOL -->";
 pub const ROSTER_MARKER: &str = "<!-- Jarvo:ROSTER -->";
 pub const MAPA_MARKER: &str = "<!-- Jarvo:MAPA -->";
+pub const NAGLOWEK_KALIBRACJI_EN: &str = "## How I work with this model";
 pub const MAPA_FILE: &str = "MAPA.md";
 pub const ZASADY_FILE: &str = "ZASADY.md";
 pub(crate) const KRYTYCZNE_FILE: &str = "KRYTYCZNE.md";
@@ -73,6 +74,7 @@ static RE_DYSK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z]:").exp
 /// Układ instalacji używany przez build (pola `Uklad` z `jarvo skrypt build`, ścieżki zawsze z `/`).
 #[derive(Debug, Clone)]
 pub(crate) struct UkladBudowy {
+    pub en: bool,
     pub system: String,
     pub dane: String,
     pub repo: String,
@@ -88,6 +90,7 @@ pub(crate) struct UkladBudowy {
 impl Default for UkladBudowy {
     fn default() -> Self {
         UkladBudowy {
+            en: false,
             system: "linux".to_owned(),
             dane: String::new(),
             repo: String::new(),
@@ -140,6 +143,11 @@ pub struct Agent {
 }
 
 impl Agent {
+    /// Wersje językowe mają tylko profile dostarczane z Jarvem.
+    pub(crate) fn angielski_prompt(&self, en: bool) -> bool {
+        en && self.root.is_none()
+    }
+
     pub fn dir(&self) -> PathBuf {
         if let Some(root) = &self.root {
             zlacz(&zlacz(root, "profiles"), &self.name)
@@ -1162,9 +1170,9 @@ pub fn model_family(model_id: Option<&str>) -> String {
 }
 
 /// `fleetlib.calibration_section(model_id, orchestrator, root)`.
-pub fn calibration_section(app: &Path, model_id: &str, orchestrator: bool) -> Wynik<String> {
+pub fn calibration_section(app: &Path, model_id: &str, orchestrator: bool, en: bool) -> Wynik<String> {
     let rola = if orchestrator { "orkiestrator" } else { "wykonawca" };
-    let body = calibration_block(app, model_id, orchestrator)?;
+    let body = calibration_block(app, model_id, orchestrator, en)?;
     if body.is_empty() {
         Ok(format!(
             "<!-- Jarvo:CALIBRATION {rola} -->\n<!-- /JARVO:CALIBRATION -->"
@@ -1176,9 +1184,16 @@ pub fn calibration_section(app: &Path, model_id: &str, orchestrator: bool) -> Wy
     }
 }
 
-fn calibration_block(app: &Path, model_id: &str, orchestrator: bool) -> Wynik<String> {
+pub(crate) fn wersja(mut plik: PathBuf, en: bool) -> PathBuf {
+    if en {
+        plik.set_extension("en.md");
+    }
+    plik
+}
+
+fn calibration_block(app: &Path, model_id: &str, orchestrator: bool, en: bool) -> Wynik<String> {
     let family = model_family(Some(model_id));
-    let path = zlacz_wiele(app, &["shared", "calibration", &format!("{family}.md")]);
+    let path = wersja(zlacz_wiele(app, &["shared", "calibration", &format!("{family}.md")]), en);
     if !path.exists() {
         return Ok(String::new());
     }
@@ -1189,8 +1204,13 @@ fn calibration_block(app: &Path, model_id: &str, orchestrator: bool) -> Wynik<St
         let (head, body) = part.split_once('\n').unwrap_or((part, ""));
         sekcje.insert(head.trim().to_lowercase(), body.trim().to_owned());
     }
-    let rola = if orchestrator { "orkiestrator" } else { "wykonawca" };
-    let body = ["wszyscy", rola]
+    let klucze = match (en, orchestrator) {
+        (true, true) => ["everyone", "orchestrator"],
+        (true, false) => ["everyone", "worker"],
+        (false, true) => ["wszyscy", "orkiestrator"],
+        (false, false) => ["wszyscy", "wykonawca"],
+    };
+    let body = klucze
         .iter()
         .filter_map(|k| sekcje.get(*k))
         .filter(|s| !s.is_empty())
@@ -1200,12 +1220,13 @@ fn calibration_block(app: &Path, model_id: &str, orchestrator: bool) -> Wynik<St
     if body.is_empty() {
         Ok(String::new())
     } else {
-        Ok(format!("## Jak pracuję na tym modelu ({model_id})\n{body}"))
+        let naglowek = if en { NAGLOWEK_KALIBRACJI_EN } else { "## Jak pracuję na tym modelu" };
+        Ok(format!("{naglowek} ({model_id})\n{body}"))
     }
 }
 
 /// `fleetlib.render_roster_summary(fleet)`.
-pub(crate) fn render_roster_summary(fleet: &Fleet) -> String {
+pub(crate) fn render_roster_summary(fleet: &Fleet, en: bool) -> String {
     let mut linie = Vec::new();
     for a in fleet.aktywni() {
         if a.name == fleet.orchestrator() {
@@ -1216,10 +1237,12 @@ pub(crate) fn render_roster_summary(fleet: &Fleet) -> String {
         } else {
             a.name.clone()
         };
-        let tytul = if a.title.starts_with(&format!("{nazwa}:")) {
-            a.title.clone()
+        let tekst = |klucz: &str| a.en.get(klucz).filter(|_| en).and_then(Value::as_str);
+        let title = tekst("title").unwrap_or(&a.title);
+        let tytul = if title.starts_with(&format!("{nazwa}:")) {
+            title.to_owned()
         } else {
-            format!("{nazwa}: {}", a.title)
+            format!("{nazwa}: {title}")
         };
         let mut czesci: Vec<String> = Vec::new();
         czesci.push(format!("- {}", a.emoji));
@@ -1233,10 +1256,13 @@ pub(crate) fn render_roster_summary(fleet: &Fleet) -> String {
             .filter(|x| !x.is_empty())
             .collect::<Vec<_>>()
             .join(" ");
-        let linia = if a.oddaj_gdy.is_empty() {
+        let sygnal = tekst("oddaj_gdy").unwrap_or(&a.oddaj_gdy);
+        let linia = if sygnal.is_empty() {
             linia
+        } else if en {
+            format!("{linia}; I delegate when: {sygnal}")
         } else {
-            format!("{linia}; oddaję, gdy: {}", a.oddaj_gdy)
+            format!("{linia}; oddaję, gdy: {sygnal}")
         };
         linie.push(linia);
     }
@@ -1245,14 +1271,19 @@ pub(crate) fn render_roster_summary(fleet: &Fleet) -> String {
 
 /// `fleetlib.mapa_zrodla(fleet, agent)`: (MAPA.md z repo, MAPA.md z nakładki).
 pub fn mapa_zrodla(fleet: &Fleet, agent: &str) -> Wynik<(String, String)> {
+    mapa_w_jezyku(fleet, agent, false)
+}
+
+pub(crate) fn mapa_w_jezyku(fleet: &Fleet, agent: &str, en: bool) -> Wynik<(String, String)> {
     let nazwa = if agent.is_empty() {
         fleet.orchestrator()
     } else {
         agent.to_owned()
     };
     let a = fleet.agent(&nazwa)?;
-    let repo = zlacz(&a.dir(), MAPA_FILE);
-    let repo_tekst = if repo.is_file() {
+    let en = a.angielski_prompt(en);
+    let repo = wersja(zlacz(&a.dir(), MAPA_FILE), en);
+    let repo_tekst = if en || repo.is_file() {
         czytaj_tekst(&repo)?
     } else {
         String::new()
@@ -1316,7 +1347,7 @@ pub(crate) fn zadania_cron_floty(fleet: &Fleet) -> Wynik<Vec<Map<String, Value>>
 }
 
 /// `fleetlib.sciezki_mapy(tokeny, agent)`.
-pub(crate) fn sciezki_mapy(tokeny: &[(String, String)], agent: &str) -> Vec<(String, String)> {
+pub(crate) fn sciezki_mapy(tokeny: &[(String, String)], agent: &str, en: bool) -> Vec<(String, String)> {
     let tok = |k: &str| -> String {
         tokeny
             .iter()
@@ -1325,35 +1356,40 @@ pub(crate) fn sciezki_mapy(tokeny: &[(String, String)], agent: &str) -> Vec<(Str
             .unwrap_or_default()
     };
     let profil = format!("{}/profiles/{agent}", tok("DATA_DIR").trim_end_matches('/'));
+    let nazwa = |pl: &str, ang: &str| if en { ang.to_owned() } else { pl.to_owned() };
     vec![
-        ("dane Jarva".to_owned(), tok("JARVO_DIR")),
-        ("skarbiec".to_owned(), tok("KNOWLEDGE_DIR")),
-        ("misje".to_owned(), tok("MISSIONS_DIR")),
-        ("robocze".to_owned(), tok("WORKSPACES_DIR")),
-        ("od właściciela".to_owned(), tok("INBOX_DIR")),
-        ("mój profil".to_owned(), profil.clone()),
-        ("pamięć (MEMORY.md, USER.md)".to_owned(), format!("{profil}/memories")),
-        ("skrypty".to_owned(), format!("{profil}/scripts")),
+        (nazwa("dane Jarva", "Jarvo data"), tok("JARVO_DIR")),
+        (nazwa("skarbiec", "knowledge base"), tok("KNOWLEDGE_DIR")),
+        (nazwa("misje", "missions"), tok("MISSIONS_DIR")),
+        (nazwa("robocze", "workspaces"), tok("WORKSPACES_DIR")),
+        (nazwa("od właściciela", "from the owner"), tok("INBOX_DIR")),
+        (nazwa("mój profil", "my profile"), profil.clone()),
+        (nazwa("pamięć (MEMORY.md, USER.md)", "memory (MEMORY.md, USER.md)"), format!("{profil}/memories")),
+        (nazwa("skrypty", "scripts"), format!("{profil}/scripts")),
     ]
 }
 
 /// `fleetlib.rdzen_mapy(fleet, sciezki, agent)`.
-pub(crate) fn rdzen_mapy(fleet: &Fleet, sciezki: &[(String, String)], agent: &str) -> Wynik<String> {
+pub(crate) fn rdzen_mapy(fleet: &Fleet, sciezki: &[(String, String)], agent: &str, en: bool) -> Wynik<String> {
     let nazwa = if agent.is_empty() {
         fleet.orchestrator()
     } else {
         agent.to_owned()
     };
-    let (repo, nakl) = mapa_zrodla(fleet, &nazwa)?;
+    let (repo, nakl) = mapa_w_jezyku(fleet, &nazwa, en)?;
     if nazwa != fleet.orchestrator() {
-        return Ok(mapa::rdzen(&repo, Some(&nakl), &[], &[]));
+        return Ok(mapa::rdzen(&repo, Some(&nakl), &[], &[], en));
     }
     let cron = zadania_cron_floty(fleet)?;
-    Ok(mapa::rdzen(&repo, Some(&nakl), &cron, sciezki))
+    Ok(mapa::rdzen(&repo, Some(&nakl), &cron, sciezki, en))
 }
 
 /// `fleetlib.tokeny_wlasciciela(fleet)`.
 pub fn tokeny_wlasciciela(fleet: &Fleet) -> Vec<(String, String)> {
+    wlasciciel_w_jezyku(fleet, false)
+}
+
+pub(crate) fn wlasciciel_w_jezyku(fleet: &Fleet, en: bool) -> Vec<(String, String)> {
     let czysty = |v: &Value| -> String {
         jako_tekst(v)
             .split(system::py_isspace)
@@ -1362,7 +1398,12 @@ pub fn tokeny_wlasciciela(fleet: &Fleet) -> Vec<(String, String)> {
             .join(" ")
     };
     let mut w: Map<String, Value> = Map::new();
-    for (k, v) in WLASCICIEL_DOMYSLNIE {
+    let domyslne = if en {
+        [("imie", "the owner"), ("marka", ""), ("cel", "his business must grow")]
+    } else {
+        WLASCICIEL_DOMYSLNIE
+    };
+    for (k, v) in domyslne {
         w.insert(k.to_owned(), Value::String(v.to_owned()));
     }
     for (k, v) in &fleet.wlasciciel {
@@ -1387,7 +1428,9 @@ pub fn tokeny_wlasciciela(fleet: &Fleet) -> Vec<(String, String)> {
     out.push(("WLASCICIEL".to_owned(), imie.clone()));
     for (k, domyslna) in WLASCICIEL_ODMIANA {
         let z_podanego = podane.get(k).filter(|v| prawda(v)).map(czysty).unwrap_or_default();
-        let forma = if !z_podanego.is_empty() {
+        let forma = if en {
+            imie.clone()
+        } else if !z_podanego.is_empty() {
             z_podanego
         } else if dane_imie {
             imie.clone()
@@ -1399,7 +1442,7 @@ pub fn tokeny_wlasciciela(fleet: &Fleet) -> Vec<(String, String)> {
     out.push((
         "WLASCICIEL_ROLA".to_owned(),
         if dane_imie {
-            ", właściciel".to_owned()
+            if en { ", the owner" } else { ", właściciel" }.to_owned()
         } else {
             String::new()
         },
@@ -1409,7 +1452,8 @@ pub fn tokeny_wlasciciela(fleet: &Fleet) -> Vec<(String, String)> {
         if marka.is_empty() {
             String::new()
         } else {
-            format!(" (marka {marka})")
+            let etykieta = if en { "brand" } else { "marka" };
+            format!(" ({etykieta} {marka})")
         },
     ));
     out.push(("WLASCICIEL_CEL".to_owned(), cel));
@@ -1418,14 +1462,18 @@ pub fn tokeny_wlasciciela(fleet: &Fleet) -> Vec<(String, String)> {
 
 /// `fleetlib.soul_zrodlo(katalog)`: SOUL.md + ZASADY.md (gdy istnieje).
 pub fn soul_zrodlo(katalog: &Path) -> Wynik<String> {
-    let soul = zlacz(katalog, "SOUL.md");
-    let zasady = zlacz(katalog, ZASADY_FILE);
-    let mut tekst = if soul.exists() {
+    soul_w_jezyku(katalog, false)
+}
+
+pub(crate) fn soul_w_jezyku(katalog: &Path, en: bool) -> Wynik<String> {
+    let soul = wersja(zlacz(katalog, "SOUL.md"), en);
+    let zasady = wersja(zlacz(katalog, ZASADY_FILE), en);
+    let mut tekst = if en || soul.exists() {
         czytaj_tekst(&soul)?
     } else {
         String::new()
     };
-    if zasady.exists() {
+    if en || zasady.exists() {
         tekst = format!(
             "{}\n\n{}",
             tekst.trim_end_matches(system::py_isspace),
@@ -1582,7 +1630,7 @@ pub(crate) fn base_tokens(
     out.push(("TIMEZONE".to_owned(), tz));
     out.extend(sciezki_floty(fleet, u)?);
     out.push(("AGENT".to_owned(), agent.name.clone()));
-    out.extend(tokeny_wlasciciela(fleet));
+    out.extend(wlasciciel_w_jezyku(fleet, agent.angielski_prompt(u.en)));
     out.push(("ORCHESTRATOR".to_owned(), fleet.orchestrator()));
     for k in [
         "HOME_DELIVER",
@@ -1607,6 +1655,7 @@ pub(crate) fn domyslny_uklad_budowy(fleet: &Fleet, runtime_build_dir: &str) -> U
         .map(|p| as_posix(&p))
         .unwrap_or_else(|_| "python3".to_owned());
     UkladBudowy {
+        en: false,
         system: system_tego_komputera().to_owned(),
         dane: format!("{korzen}/dane"),
         repo: as_posix(&fleet.app),
