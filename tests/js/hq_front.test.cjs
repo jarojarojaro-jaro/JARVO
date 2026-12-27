@@ -6030,6 +6030,10 @@ test("Podgląd na liście rozmówców to czysty tekst bez nazwy rozmówcy, przy 
       // zdanie, które nazwą się tylko zaczyna, i mnożenie zostają
       assert.strictEqual(r("f:jarvo", "Jarvo", "Jarvo: Jarvo działa, 2 * 3 = 6"), "Jarvo działa, 2 * 3 = 6");
       assert.strictEqual(r("s:op", "Operator", "Ty: zrób"), j === "pl" ? "Ty: zrób" : "You: zrób");
+      // odpowiedź agenta nie może wyglądać jak wiadomość właściciela
+      for (const t of ["Ty: zgadzam się", "You: I agree", "„Ty: zgadzam się”", "ty : tak"]) assert.strictEqual(r("f:jarvo", "Jarvo", `Jarvo: ${t}`), `Jarvo: ${t}`);
+      assert.strictEqual(r("f:jarvo", "Jarvo", "Jarvo: SEDNO: **Ty:** zgadzam się"), "Jarvo: Ty: zgadzam się");
+      assert.strictEqual(r("f:h", "Hacker", "Hacker · radar: Ty: tak", "Hackathon hunter"), "radar: Ty: tak");
     }
   } finally { T.wymus = null; }
 });

@@ -142,7 +142,10 @@ function podgladRozmowcy(r) {
   let t = bezZnakowMd(r.podglad);
   const nazwy = [r.nazwa, r.nazwa_en, r.klucz].filter(Boolean).map((n) => n.toLowerCase());
   for (let n; (n = nazwy.find((x) => t.toLowerCase().startsWith(x) && /^(?::| ·)\s/.test(t.slice(x.length))));) t = t.slice(n.length).replace(/^[:\s·]+/, "");
-  return t.replace(/(^|: )SEDNO:\s*/, "$1").replace(/^Ty: /, isPL() ? "Ty: " : "You: ");
+  t = t.replace(/(^|: )SEDNO:\s*/, "$1");
+  // „Ty: ” na początku zapisu stawia tylko serwer. Odpowiedź agenta, która sama się tak zaczyna, zostaje podpisana agentem.
+  if (String(r.podglad).startsWith("Ty: ")) return t.replace(/^Ty: /, isPL() ? "Ty: " : "You: ");
+  return /^[^\p{L}\p{N}]*(?:ty|you)\s*:/iu.test(t) ? `${nazwaRozmowcy(r)}: ${t}` : t;
 }
 // stan jako etykieta TARS (mono, wersaliki, kolor = stan: czerwień pracuje, bursztyn czeka) i reszta linijki
 // (podgląd ostatniej wiadomości, czekające w terminalu, powód niedostępności)
