@@ -122,6 +122,20 @@ pub(crate) const ZNACZNIK_PAKIETOW: &str = "\"@@PAKIETY@@\"";
 /// Miejsce w pakiecie „poznajmy” na mapę gotowych nagrań głosu Jarva (hq/web/glos/<język>/<kwestia>.mp3).
 pub(crate) const ZNACZNIK_NAGRAN: &str = "\"@@NAGRANIA@@\"";
 pub(crate) const LOADER_MAX: usize = 4096;
+/// Widok z adresu (`#/<widok>`) i jego pakiet: lekki start pobiera go razem z rdzeniem. `en` to angielski słownik.
+const PAKIETY_STARTU: [(&str, &str); 10] = [
+    ("start", "stopka"),
+    ("nowa", "stopka"),
+    ("o", "stopka"),
+    ("r", "stopka"),
+    ("os", "osfloty"),
+    ("aktualizacje", "raporty"),
+    ("mozg", "mozg"),
+    ("ustawienia", "ustawienia"),
+    ("app", "aplikacje"),
+    ("en", "en"),
+];
+const ZASOBY_STATYCZNE: &str = "/dashboard-plugins/jarvo-hq/dist/zasoby/";
 pub(crate) const LOGOWANIE_SIECI: &str = "logowanie.html";
 pub(crate) const DO_DIST: &str = "../../../../dashboard-plugins/jarvo-hq/dist/";
 pub(crate) const KROJE_APLIKACJI: [&str; 6] = [
@@ -149,6 +163,11 @@ static RE_KOMENTARZ_CSS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)/\*.*?\*/").expect("wzorzec komentarza CSS"));
 static RE_BIALE_CSS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("wzorzec białych znaków CSS"));
 static RE_NAWIASY_CSS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" ?([{};]) ?").expect("wzorzec nawiasów CSS"));
+static RE_KOMENTARZ_HTML: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").expect("wzorzec komentarza HTML"));
+static RE_BLOK_STARTU: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?s)<((style|script)[^>]*)>(.*?)</(?:style|script)>").expect("wzorzec bloku startu")
+});
 static RE_STYLE_FONT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"url\((['"]?)fonts/(Inter-latin(?:-ext)?\.woff2)(['"]?)\)"#).expect("wzorzec fontu stylu")
 });
@@ -858,6 +877,29 @@ fn style_aplikacji(css: &str) -> String {
         .into_owned()
 }
 
+/// Kroje aplikacji w zasobach pod nazwą ze skrótem treści: przeglądarka trzyma zasoby rok, więc zmieniony krój musi
+/// mieć nową nazwę. Zwraca pary (nazwa w źródle, nazwa w zasobach).
+fn kroje_aplikacji(fonty: &Path, cel: &Path) -> Wynik<Vec<(String, String)>> {
+    KROJE_APLIKACJI
+        .iter()
+        .map(|k| (fonty.join("tars").join(k), *k))
+        .chain(["Inter-latin.woff2", "Inter-latin-ext.woff2"].map(|k| (fonty.join(k), k)))
+        .map(|(plik, nazwa)| {
+            let dane = fs::read(&plik).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &plik)))?;
+            let rdzen = nazwa.trim_end_matches(".woff2");
+            let nowa = format!("{rdzen}-{}.woff2", &sha256_hex(&dane)[..12]);
+            fs::write(cel.join(&nowa), dane).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &cel.join(&nowa))))?;
+            Ok((nazwa.to_owned(), nowa))
+        })
+        .collect()
+}
+
+fn z_krojami(tekst: &str, kroje: &[(String, String)]) -> String {
+    kroje.iter().fold(tekst.to_owned(), |t, (stara, nowa)| {
+        t.replace(&format!("kroje/{stara}"), &format!("kroje/{nowa}"))
+    })
+}
+
 fn loader_js(js: &str, css: &str) -> Wynik<String> {
     let out = LOADER.replace("@@JS@@", js).replace("@@CSS@@", css);
     let dlugosc = out.len();
@@ -919,10 +961,10 @@ fn gzip_rozmiar(dane: &[u8]) -> Wynik<usize> {
     Ok(gzip_dane(dane, 9)?.len())
 }
 
-fn zapisz_pakiety(app: &Path, zasoby: &Path) -> Wynik<(String, String)> {
+fn zapisz_pakiety(app: &Path, zasoby: &Path, kroje: &[(String, String)]) -> Wynik<(String, String, Map<String, Value>)> {
     let js = pakiety_js(app)?;
     let styl = czytaj_tekst(&app.join("hq").join("web").join("style.css"))?;
-    let css = pakiety_css(&style_aplikacji(&styl))?;
+    let css = pakiety_css(&z_krojami(&style_aplikacji(&styl), kroje))?;
     let prefiks = |p: &str| {
         if p == "mozg" {
             "mozg".to_owned()
@@ -970,8 +1012,7 @@ fn zapisz_pakiety(app: &Path, zasoby: &Path) -> Wynik<(String, String)> {
             "hq/web/src/00-base.js: brak znacznika {ZNACZNIK_PAKIETOW} (mapa pakietów na żądanie)"
         ));
     }
-    let mapa_json = serde_json::to_string(&Value::Object(mapa))
-        .map_err(|e| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, format!("mapa pakietów: {e}"))))?;
+    let mapa_json = json_tekst(&mapa, "mapa pakietów")?;
     let rdzen = rdzen_js.replacen(ZNACZNIK_PAKIETOW, &mapa_json, 1);
     let mut pliki: Vec<(&str, Vec<u8>)> = vec![
         ("app-rdzen.js", rdzen.into_bytes()),
@@ -990,7 +1031,54 @@ fn zapisz_pakiety(app: &Path, zasoby: &Path) -> Wynik<(String, String)> {
     }
     let js_nazwa = zasob(zasoby, "app-rdzen", &pliki[0].1, "js")?;
     let css_nazwa = zasob(zasoby, "app-rdzen", &pliki[1].1, "css")?;
-    Ok((js_nazwa, css_nazwa))
+    Ok((js_nazwa, css_nazwa, mapa))
+}
+
+fn json_tekst(mapa: &Map<String, Value>, co: &str) -> Wynik<String> {
+    serde_json::to_string(mapa)
+        .map_err(|e| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, format!("{co}: {e}"))))
+}
+
+/// `dist/start.html`: wstawka lekkiego startu `/jarvo` (`hq/web/start.html`) z nazwami zasobów. Panel wkleja ją
+/// w miejsce pakietu dashboardu Hermesa i sam uzupełnia adres Reacta (`@@REACT@@`), bo zna go dopiero ze strony Hermesa.
+fn start_html(
+    app: &Path,
+    js: &str,
+    css: &str,
+    mapa: &Map<String, Value>,
+    kroje: &[(String, String)],
+) -> Wynik<String> {
+    let szablon = czytaj_tekst(&app.join("hq").join("web").join("start.html"))?;
+    let mut widoki = Map::new();
+    for (widok, pakiet) in PAKIETY_STARTU {
+        let mut kolejka = vec![pakiet];
+        kolejka.extend(PAKIETY.iter().filter(|d| d.nazwa == pakiet).flat_map(|d| d.zalezy));
+        let pliki: Vec<Value> = kolejka
+            .iter()
+            .filter_map(|p| mapa.get(*p))
+            .flat_map(|w| ["js", "css"].into_iter().filter_map(|k| w.get(k).cloned()))
+            .collect();
+        if pliki.is_empty() {
+            return wyjscie(format!("hq/web/start.html: brak pakietu {pakiet} dla widoku {widok}"));
+        }
+        widoki.insert(widok.to_owned(), Value::Array(pliki));
+    }
+    let widoki = json_tekst(&widoki, "pakiety startu")?;
+    let bez_opisu = RE_KOMENTARZ_HTML.replace_all(&szablon, "");
+    let zwiezle = RE_BLOK_STARTU.replace_all(&bez_opisu, |c: &Captures<'_>| {
+        let tresc = if &c[2] == "style" { zwiez_css(&c[3]) } else { zwiez_js(&c[3]) };
+        format!("<{}>{}</{}>", &c[1], tresc.trim(), &c[2])
+    });
+    let html = z_krojami(&zwiezle, kroje)
+        .replace("\"@@START_PAKIETY@@\"", &widoki)
+        .replace("@@ZASOBY@@", ZASOBY_STATYCZNE)
+        .replace("@@JS@@", js)
+        .replace("@@CSS@@", css);
+    let zostalo = html.replace("@@REACT@@", "");
+    if zostalo == html || zostalo.contains("@@") {
+        return wyjscie("hq/web/start.html: brak znacznika @@REACT@@ albo nieznany znacznik @@…@@");
+    }
+    Ok(html.trim_start().to_owned())
 }
 
 /// Rozmiar ponad budżet to ostrzeżenie: panel i tak się buduje i instaluje (decyzja właściciela z 25.12).
@@ -1229,18 +1317,11 @@ pub fn build_plugin(app: &Path, env: &Env, out: &Path, fleet: &Fleet) -> Wynik<P
     fs::create_dir_all(zasoby.join("kroje")).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &zasoby)))?;
     let hq = app.join("hq");
     util::kopiuj_plik(&hq.join("plugin").join("manifest.json"), &dash.join("manifest.json"))?;
-    let (js, css) = zapisz_pakiety(app, &zasoby)?;
+    let kroje = kroje_aplikacji(&hq.join("web").join("fonts"), &zasoby.join("kroje"))?;
+    let (js, css, mapa) = zapisz_pakiety(app, &zasoby, &kroje)?;
     let loader = loader_js(&js, &css)?;
     util::zapisz(&dash.join("dist").join("index.js"), &loader)?;
-    for k in KROJE_APLIKACJI {
-        util::kopiuj_plik(
-            &hq.join("web").join("fonts").join("tars").join(k),
-            &zasoby.join("kroje").join(k),
-        )?;
-    }
-    for k in ["Inter-latin.woff2", "Inter-latin-ext.woff2"] {
-        util::kopiuj_plik(&hq.join("web").join("fonts").join(k), &zasoby.join("kroje").join(k))?;
-    }
+    util::zapisz(&dash.join("dist").join("start.html"), &start_html(app, &js, &css, &mapa, &kroje)?)?;
     util::kopiuj_plik(
         &hq.join("web").join("vendor").join("LICENSE-htm"),
         &dash.join("dist").join("LICENSE-htm"),
@@ -1289,12 +1370,35 @@ mod testy {
     fn panel_z_repo_buduje_sie_a_rozmiar_tylko_ostrzega() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let zasoby = Katalog::nowy();
-        if let Err(blad) = zapisz_pakiety(&repo, zasoby.sciezka()) {
+        if let Err(blad) = zapisz_pakiety(&repo, zasoby.sciezka(), &[]) {
             panic!("{blad:?}");
         }
         assert_eq!(ponad_budzet("mozg.js", 27 * 1024), None);
         let uwaga = ponad_budzet("mozg.js", 40 * 1024).unwrap();
         assert!(uwaga.contains("mozg.js: 40960 B gzip, budżet 27648 B"), "{uwaga}");
         assert_eq!(ponad_budzet("inny.js", usize::MAX), None);
+    }
+
+    /// Zasoby leżą w przeglądarce rok, więc każda nazwa w arkuszu niesie skrót treści i wskazuje plik, który istnieje.
+    #[test]
+    fn kroje_i_pakiety_startu_maja_skrot_tresci_w_nazwie() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let zasoby = Katalog::nowy();
+        let kat = zasoby.sciezka();
+        fs::create_dir_all(kat.join("kroje")).unwrap();
+        let kroje = kroje_aplikacji(&repo.join("hq/web/fonts"), &kat.join("kroje")).unwrap_or_else(|b| panic!("{b:?}"));
+        let (js, css, mapa) = zapisz_pakiety(&repo, kat, &kroje).unwrap_or_else(|b| panic!("{b:?}"));
+        let start = start_html(&repo, &js, &css, &mapa, &kroje).unwrap_or_else(|b| panic!("{b:?}"));
+        let nazwa = Regex::new(r"(?:kroje/|app-|mozg-)[\w.-]+\.(?:woff2|js|css)").unwrap();
+        let skrot = Regex::new(r"-[0-9a-f]{12}\.\w+$").unwrap();
+        for tekst in [fs::read_to_string(kat.join(&css)).unwrap(), start.clone()] {
+            let uzyte: Vec<&str> = nazwa.find_iter(&tekst).map(|m| m.as_str()).collect();
+            assert!(uzyte.len() >= 6, "{uzyte:?}");
+            for u in uzyte {
+                assert!(skrot.is_match(u) && kat.join(u).is_file(), "{u}");
+            }
+        }
+        // komentarze zostają w źródle, a adres Reacta wstawia dopiero panel
+        assert!(!start.contains("<!--") && !start.contains("//") && start.contains("@@REACT@@"), "{start}");
     }
 }

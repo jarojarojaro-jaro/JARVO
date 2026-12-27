@@ -27,6 +27,8 @@ const akcje = {
   // rozmówcy lewej kolumny (GET /app, PATCH); stan i liczniki potem już tylko ze strumienia (15-os.js)
   ustawRozmowcow(lista) {
     sklep.ustaw((s) => ({ ...s, rozmowcy: lista || [], agenci: Os.agenciRozmowcow(s.agenci, lista || []) }));
+    // następne wejście pyta o rozmowę razem ze stroną, zanim przyjdzie lista rozmówców (hq/web/start.html)
+    if (lista && lista.length) Pamiec.daj("jarvo.watki_rozmowcow", Object.fromEntries(lista.filter((r) => r.watek_id).map((r) => [r.klucz, r.watek_id])));
   },
   // Aktualizacje: znacznik przeczytanych do najnowszego obejrzanego raportu (serwer go tylko podnosi i rozsyła licznik
   // zdarzeniem `raporty.licznik`); błąd zostawia licznik, następne wejście spróbuje znowu

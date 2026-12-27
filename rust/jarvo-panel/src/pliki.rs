@@ -51,6 +51,10 @@ const DETAIL_BRAK_PULPITU: &str =
 const CSP_PLIK: &str = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self'";
 const CACHE_PLIK: &str = "private, max-age=30";
 const CACHE_ZASOB: &str = "private, max-age=31536000, immutable";
+/// Ścieżka statyczna Hermesa, spod której strona bierze pakiety i kroje Jarva (`<script>` nie wyśle tokenu sesji, więc
+/// trasa `/api/…/zasoby/` odpada). Hermes odpowiada tam `no-store` i przeglądarka pobierała wszystko przy każdym wejściu,
+/// dlatego te pliki podaje panel: z pamięcią na rok i gotowym gzipem.
+const ZASOBY_STATYCZNE: &str = "/dashboard-plugins/jarvo-hq/dist/zasoby/";
 
 static ZASOB_WZOR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -73,20 +77,36 @@ struct Stan {
     zasoby: PathBuf,
 }
 
+pub(crate) fn dist_wtyczki(home: &Path) -> PathBuf {
+    home.join("plugins").join("jarvo-hq").join("dashboard").join("dist")
+}
+
+pub(crate) fn statyczne(home: &Path) -> Router {
+    let stan = Stan {
+        home: home.to_path_buf(),
+        jarvo_dir: PathBuf::new(),
+        zasoby: dist_wtyczki(home).join("zasoby"),
+    };
+    let trasa = |State(stan): State<Stan>, request: Request| async move {
+        let nazwa = request
+            .uri()
+            .path()
+            .strip_prefix(ZASOBY_STATYCZNE)
+            .unwrap_or("");
+        zasoby_odpowiedz(&stan, nazwa, request.headers()).await
+    };
+    Router::new()
+        .route(&format!("{}{{*nazwa}}", ZASOBY_STATYCZNE), get(trasa))
+        .with_state(stan)
+}
+
 pub(crate) fn router(home: PathBuf) -> Router {
     let os_name = if cfg!(windows) { "nt" } else { "posix" };
     let home = hq_sciezki::korzen_danych(Some(home.as_os_str()), &Proces, os_name, system::SYS_PLATFORM)
         .unwrap_or_else(|_| system::pathlib(home.as_os_str()));
     let env_dir = std::env::var("JARVO_DATA_DIR").ok();
     let jarvo_dir = hq_hq_core::jarvo_dir(&home, env_dir.as_deref());
-    let zasoby = system::pathlib(
-        home.join("plugins")
-            .join("jarvo-hq")
-            .join("dashboard")
-            .join("dist")
-            .join("zasoby")
-            .as_os_str(),
-    );
+    let zasoby = system::pathlib(dist_wtyczki(&home).join("zasoby").as_os_str());
     let stan = Stan {
         home,
         jarvo_dir,
@@ -1254,7 +1274,37 @@ pub(crate) const WBUDOWANE_MIME: [(&str, &str); 198] = [
 
 #[cfg(test)]
 mod testy_zasobow {
-    use super::{ZASOB_WZOR, typ_zasobu};
+    use super::*;
+    use tower::ServiceExt;
+
+    /// Ciepłe wejście pobierało 320 do 570 kB pakietów i krojów, bo Hermes podaje je z `no-store`.
+    #[tokio::test]
+    async fn pakiety_i_kroje_strony_zostaja_w_pamieci_przegladarki() {
+        let dom = tempfile::tempdir().unwrap();
+        let zasoby = dist_wtyczki(dom.path()).join("zasoby");
+        std::fs::create_dir_all(zasoby.join("kroje")).unwrap();
+        std::fs::write(zasoby.join("app-rdzen-0123456789ab.js"), "pakiet").unwrap();
+        std::fs::write(zasoby.join("app-rdzen-0123456789ab.js.gz"), "gz").unwrap();
+        std::fs::write(zasoby.join("kroje/geist-0123456789ab.woff2"), "kroj").unwrap();
+        let pobierz = async |plik: &str| {
+            let zadanie = Request::get(format!("{ZASOBY_STATYCZNE}{plik}")).header("accept-encoding", "gzip, br");
+            let odp = statyczne(dom.path()).oneshot(zadanie.body(Body::empty()).unwrap()).await;
+            odp.unwrap()
+        };
+        for (plik, pakowanie) in [
+            ("app-rdzen-0123456789ab.js", Some("gzip")),
+            ("kroje/geist-0123456789ab.woff2", None),
+        ] {
+            let odp = pobierz(plik).await;
+            assert_eq!(odp.status(), StatusCode::OK, "{plik}");
+            assert_eq!(odp.headers()["cache-control"], CACHE_ZASOB, "{plik}");
+            let spakowane = odp.headers().get("content-encoding").and_then(|v| v.to_str().ok());
+            assert_eq!(spakowane, pakowanie, "{plik}");
+        }
+        for zly in ["app-rdzen-ffffffffffff.js", "../index.js", "start.html"] {
+            assert_eq!(pobierz(zly).await.status(), StatusCode::NOT_FOUND, "{zly}");
+        }
+    }
 
     #[test]
     fn nagranie_glosu_ma_trase_i_typ() {

@@ -604,6 +604,15 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   127.0.0.1; Jarvo zawsze wdraża go z logowaniem) wpuszcza `/api/` tylko z tokenem w nagłówku, którego `<script>` nie
   wyśle: tam loader bierze tę samą kopię ze statycznego `/dashboard-plugins/jarvo-hq/dist/zasoby/`, a panel dokłada
   token (`X-Hermes-Session-Token`) do swoich zapytań.
+- **Lekki start.** Dashboard Hermesa to 1,4 MB skryptów, kroje z sieci i wtyczki, a Jarvo bierze z niego tylko Reacta.
+  Dlatego panel (`rust/jarvo-panel/src/powloka.rs`) podaje na `/jarvo` tę samą stronę Hermesa (token sesji, motyw, skrypt
+  powłoki), ale ze wstawką `dist/start.html` zamiast jego skryptów i stylów. Wstawka (źródło `hq/web/start.html`, nazwy
+  zasobów wstawia `jarvo skrypt hqbuild`) od razu pyta o dane startowe i dane widoku z adresu, pobiera pakiet tego
+  widoku, bierze Reacta z pakietu Hermesa i uruchamia aplikację. Pierwsze takie samo zapytanie aplikacji dostaje gotową
+  odpowiedź (`zadanie` w `10-api.js`). Nowy widok z własnym pakietem albo danymi dopisuje się w `PAKIETY_STARTU`
+  (`hqbuild.rs`) i w `DANE` (`start.html`). Każda awaria prowadzi na `/jarvo?pelny=1`, czyli pełny dashboard z loaderem
+  opisanym wyżej; tak samo strona Hermesa o nieznanym kształcie i dashboard z logowaniem Hermesa. Zasoby spod
+  `/dashboard-plugins/jarvo-hq/dist/zasoby/` podaje panel, z pamięcią na rok (Hermes wysyła je z `no-store`).
 - **Zasłona i bezpiecznik.** Na `/jarvo` skrypt powłoki stawia na `<html>` atrybut `data-jarvo-wstepnie` (ekran
   startowy ze stylu w `index.html`, w kolorze tła aktywnego motywu dashboardu, `--background-base`). Loader zdejmuje
   go, gdy aplikacja się pokaże (`data-jarvo-gotowe`). Gdy po 8 s nadal nie ma gotowego widoku, skrypt sam zdejmuje

@@ -1,0 +1,125 @@
+<!-- Start aplikacji Jarvo bez pakietu dashboardu Hermesa (docs/HQ.md 2c „Lekki start”). Build (hqbuild) wstawia nazwy
+     zasobów i zwęża plik do dist/start.html, a panel (rust/jarvo-panel/src/powloka.rs) wkleja go przed </head> strony
+     /jarvo w miejsce skryptów i stylów Hermesa. Każda awaria tutaj prowadzi na /jarvo?pelny=1, czyli pełny dashboard. -->
+<style id="jarvo-start">
+@layer jarvo-podstawa {
+  *, ::before, ::after, ::backdrop { box-sizing: border-box; border: 0 solid; margin: 0; padding: 0; }
+  html { -webkit-text-size-adjust: 100%; tab-size: 4; line-height: 1.55; height: 100dvh; max-height: 100dvh; -webkit-tap-highlight-color: transparent; }
+  * { text-rendering: optimizelegibility; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+  hr { height: 0; color: inherit; border-top-width: 1px; }
+  h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
+  a { color: inherit; -webkit-text-decoration: inherit; text-decoration: inherit; }
+  b, strong { font-weight: bolder; }
+  small { font-size: 80%; }
+  sub, sup { vertical-align: baseline; font-size: 75%; line-height: 0; position: relative; }
+  sub { bottom: -.25em; }
+  sup { top: -.5em; }
+  table { text-indent: 0; border-color: inherit; border-collapse: collapse; }
+  progress { vertical-align: baseline; }
+  summary { display: list-item; }
+  ol, ul, menu { list-style: none; }
+  img, svg, video, canvas, audio, iframe, embed, object { vertical-align: middle; display: block; }
+  img, video { max-width: 100%; height: auto; }
+  button, input, select, optgroup, textarea, ::file-selector-button { font: inherit; font-feature-settings: inherit; font-variation-settings: inherit; letter-spacing: inherit; color: inherit; opacity: 1; background-color: transparent; border-radius: 0; }
+  ::placeholder { opacity: 1; }
+  textarea { resize: vertical; }
+  ::-webkit-search-decoration { -webkit-appearance: none; }
+  button, input:where([type=button], [type=reset], [type=submit]), ::file-selector-button { appearance: button; }
+  ::-webkit-inner-spin-button, ::-webkit-outer-spin-button { height: auto; }
+  [hidden]:where(:not([hidden=until-found])) { display: none !important; }
+}
+html[data-jarvo-wstepnie] body::before { transition: none; }
+</style>
+<link rel="modulepreload" href="@@REACT@@">
+<link rel="preload" as="script" href="@@ZASOBY@@@@JS@@">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="@@ZASOBY@@kroje/geist-latin-wght-normal.woff2">
+<script>
+// Dane i pakiet widoku z adresu wychodzą razem ze stroną, a nie dopiero po wczytaniu i narysowaniu aplikacji. Odpowiedź
+// bierze pierwsze takie samo zapytanie aplikacji (zadanie() w 10-api.js); czego nie weźmie przez 10 s, przepada.
+window.__JARVO_START__ = (function () {
+  var w = window, d = document, zasoby = "@@ZASOBY@@", hq = "/api/plugins/jarvo-hq", zapytania = {};
+  var baza = (w.__HERMES_BASE_PATH__ || "").replace(/\/+$/, ""), pl = true, widok = (/^#\/([a-z]+)/.exec(location.hash) || [])[1] || "start";
+  var PAKIETY = "@@START_PAKIETY@@";
+  var DANE = {
+    start: [hq + "/podpowiedzi?miejsce=start"], nowa: [hq + "/podpowiedzi?miejsce=start"],
+    os: [hq + "/flota/teraz", hq + "/flota/os"], aktualizacje: [hq + "/aktualizacje"], mozg: [hq + "/mozg/zrodla", "/api/plugins/jarvo-wiedza/graph"]
+  };
+  if (/^#\/os[/?]/.test(location.hash)) DANE.os.length = 1;       // dzień albo szukanie z adresu: inne zapytanie
+  // rozmowa: z adresu (#/r/<wątek>), rozmówcy (#/o/<klucz>) albo, na komputerze bez adresu, ostatniego rozmówcy
+  function pamiec(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  var cel = (/^#\/[ro]\/([^/?]+)/.exec(location.hash) || [])[1] || "", watek = cel;
+  if (widok !== "r") {
+    if (widok === "start" && !matchMedia("(max-width: 639.98px)").matches) cel = pamiec("jarvo.ostatni_rozmowca");
+    watek = cel && (pamiec("jarvo.watki_rozmowcow") || {})[decodeURIComponent(cel)];
+  }
+  if (/^wp?_[0-9a-f]{21}$/.test(watek || "")) DANE[widok] = [hq + "/rozmowy/" + watek, hq + "/rozmowy/" + watek + "/os"].concat(DANE[widok] || []);
+  try { pl = /^pl/i.test(localStorage.getItem("hermes-locale") || "pl"); } catch (e) { /* zablokowane */ }
+  function link(rel, plik, jako) {
+    var l = d.createElement("link");
+    l.rel = rel; if (jako) l.as = jako; l.href = zasoby + plik;
+    d.head.appendChild(l);
+    return l;
+  }
+  // arkusz, który nie odpowiada, wstrzymuje aplikację najwyżej 3 s
+  var styl = new Promise(function (ok) { var l = link("stylesheet", "@@CSS@@"); l.onload = l.onerror = ok; setTimeout(ok, 3000); });
+  (PAKIETY[widok] || []).concat(pl ? [] : PAKIETY.en || []).forEach(function (p) { link("preload", p, /\.css$/.test(p) ? "style" : "script"); });
+  var naglowki = { "X-Jarvo-Request": "1" };
+  if (w.__HERMES_SESSION_TOKEN__) naglowki["X-Hermes-Session-Token"] = w.__HERMES_SESSION_TOKEN__;
+  [hq + "/app", hq + "/rozmowy?filtr=rozmowy&limit=50"].concat(DANE[widok] || []).forEach(function (u) {
+    var z = zapytania[u] = fetch(baza + u, { credentials: "include", cache: "no-store", headers: naglowki });
+    z.catch(function () { /* aplikacja zapyta sama */ });
+  });
+  setTimeout(function () { zapytania = {}; }, 10000);
+  return { zasoby: zasoby, styl: styl, wez: function (u) { var z = zapytania[u]; delete zapytania[u]; return z || null; } };
+})();
+</script>
+<script type="module">
+const start = window.__JARVO_START__, d = document.documentElement, JEZYK = "hermes-locale";
+const pelny = (e) => { console.error("Jarvo: lekki start", e); location.replace(`${location.pathname}?pelny=1${location.hash}`); };
+try {
+  if (d.hasAttribute("data-jarvo-embed")) throw new Error("osadzenie w ramce");
+  // React z pakietu Hermesa: moduły CommonJS są w nim funkcjami zwracającymi `….exports`
+  const V = await import("@@REACT@@");
+  let React = null, createRoot = null;
+  for (const f of Object.values(V)) {
+    if (typeof f !== "function" || !/\.exports\b/.test(Function.prototype.toString.call(f))) continue;
+    const m = f() || {};
+    if (m.createElement && m.useState) React = m;
+    if (m.createRoot) createRoot = m.createRoot;
+  }
+  if (!React || !createRoot) throw new Error("brak Reacta w pakiecie Hermesa");
+  // tyle z SDK wtyczek Hermesa, ile bierze aplikacja (00-base.js)
+  const { useState, useEffect, useCallback, useMemo, useRef, useContext, createContext } = React;
+  const ustawJezyk = new Set();
+  let jezyk = "pl";
+  try { const j = localStorage.getItem(JEZYK); if (j && /^[a-z]{2}(-[a-z]+)?$/.test(j)) jezyk = j; } catch { /* zablokowane */ }
+  d.lang = jezyk;
+  const setLocale = (j) => {
+    jezyk = d.lang = j;
+    try { localStorage.setItem(JEZYK, j); } catch { /* zablokowane */ }
+    ustawJezyk.forEach((f) => f(j));
+  };
+  window.__HERMES_PLUGIN_SDK__ = {
+    React, hooks: { useState, useEffect, useCallback, useMemo, useRef, useContext, createContext },
+    useI18n() {
+      const [locale, ustaw] = useState(jezyk);
+      useEffect(() => { ustawJezyk.add(ustaw); ustaw(jezyk); return () => ustawJezyk.delete(ustaw); }, []);
+      return useMemo(() => ({ locale, setLocale }), [locale]);
+    },
+  };
+  await Promise.all([start.styl, new Promise((ok, nie) => {
+    const s = document.createElement("script");
+    s.src = start.zasoby + "@@JS@@";
+    s.onload = ok;
+    s.onerror = () => nie(new Error(`nie wczytano ${s.src}`));
+    document.head.appendChild(s);
+  })]);
+  class Oslona extends React.Component {
+    state = { blad: false };
+    static getDerivedStateFromError() { return { blad: true }; }
+    componentDidCatch(e) { pelny(e); }
+    render() { return this.state.blad ? null : this.props.children; }
+  }
+  createRoot(document.getElementById("root")).render(React.createElement(Oslona, null, React.createElement(window.__JARVO_APP__.App)));
+} catch (e) { pelny(e); }
+</script>

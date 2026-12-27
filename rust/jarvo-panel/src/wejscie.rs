@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 use std::convert::Infallible;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -49,6 +50,7 @@ struct Stan {
     hermes_port: u16,
     port: u16,
     klucz: Arc<String>,
+    dist: PathBuf,
 }
 
 #[derive(Debug, Clone)]
@@ -74,12 +76,19 @@ impl tower::Service<Request> for Przelot {
 }
 
 /// Warstwa lokalnego frontu: `hq` ma już prefiks i CSRF; tu dostaje ochronę sesji/Host i fallback
-/// do Hermesa.
-pub(crate) fn router(hq: axum::Router, hermes_port: u16, port: u16, klucz: std::sync::Arc<String>) -> axum::Router {
+/// do Hermesa. `dist`: katalog `dist` wtyczki ze wstawką lekkiego startu (`powloka.rs`).
+pub(crate) fn router(
+    hq: axum::Router,
+    hermes_port: u16,
+    port: u16,
+    klucz: std::sync::Arc<String>,
+    dist: PathBuf,
+) -> axum::Router {
     let stan = Arc::new(Stan {
         hermes_port,
         port,
         klucz,
+        dist,
     });
     Router::new()
         .fallback_service(hq.fallback_service(Przelot { stan: stan.clone() }))
@@ -467,12 +476,17 @@ async fn przelot_http(stan: Arc<Stan>, req: Request) -> Response {
         return crate::odpowiedz_json(400, &json!({"detail": "Bad Request"}));
     };
     let metoda = czesci.method;
+    let wstawka = if crate::powloka::dotyczy(&metoda, &czesci.uri) {
+        crate::powloka::wstawka(&stan.dist)
+    } else {
+        None
+    };
     let naglowki = naglowki_do_hermesa(&czesci.headers, stan.hermes_port, false);
     let (res, _sender) = match wyslij_do_hermesa(&stan, metoda.clone(), uri, naglowki, cialo).await {
         Ok(pary) => pary,
         Err(odp) => return odp,
     };
-    odpowiedz_http(res, &metoda, stan.klucz.as_str()).await
+    odpowiedz_http(res, &metoda, stan.klucz.as_str(), wstawka.as_deref()).await
 }
 
 async fn przelot_ws(stan: Arc<Stan>, mut req: Request) -> Response {
@@ -488,7 +502,7 @@ async fn przelot_ws(stan: Arc<Stan>, mut req: Request) -> Response {
         Err(odp) => return odp,
     };
     if res.status() != StatusCode::SWITCHING_PROTOCOLS {
-        return odpowiedz_http(res, &metoda, stan.klucz.as_str()).await;
+        return odpowiedz_http(res, &metoda, stan.klucz.as_str(), None).await;
     }
     let hermes_upgrade = hyper::upgrade::on(&mut res);
     let (czesci, _cialo) = res.into_parts();
@@ -635,7 +649,12 @@ fn usun_hop_by_hop(naglowki: &mut HeaderMap) {
     }
 }
 
-async fn odpowiedz_http(res: axum::http::Response<Incoming>, metoda: &Method, klucz: &str) -> Response {
+async fn odpowiedz_http(
+    res: axum::http::Response<Incoming>,
+    metoda: &Method,
+    klucz: &str,
+    wstawka: Option<&str>,
+) -> Response {
     let html = *metoda == Method::GET
         && res.status() == StatusCode::OK
         && res
@@ -651,6 +670,11 @@ async fn odpowiedz_http(res: axum::http::Response<Incoming>, metoda: &Method, kl
             Err(_) => return blad_hermesa(),
         };
         let nowe = wstaw_token(bajty.as_ref(), klucz);
+        let lekka = wstawka.and_then(|w| {
+            let html = std::str::from_utf8(nowe.as_deref().unwrap_or(&bajty)).ok()?;
+            Some(crate::powloka::lekka(html, w)?.into_bytes())
+        });
+        let nowe = lekka.or(nowe);
         usun_hop_by_hop(&mut czesci.headers);
         czesci.headers.remove(header::CONTENT_LENGTH);
         let (cialo, dlugosc) = match nowe {

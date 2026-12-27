@@ -5163,4 +5163,67 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
   });
 }
 
+// ------------------------------------------------------------------------------------------------ lekki start (start.html)
+// Dane i pakiet widoku wychodzą razem ze stroną, a aplikacja bierze te same odpowiedzi: żadne z zapytań startu nie idzie
+// drugi raz, każde następne idzie normalnie, a nieudany start nie zostawia widoku bez danych
+ASYNC.push((async () => {
+  const strona = fs.readFileSync(path.join(SRC, "..", "start.html"), "utf8");
+  const skrypt = /<script>([\s\S]*?)<\/script>/.exec(strona)[1]
+    .replaceAll("@@ZASOBY@@", "/z/").replace('"@@START_PAKIETY@@"', JSON.stringify({ os: ["os.js", "os.css"], mozg: ["mozg.js"], en: ["en.js"] }));
+  const adresy = { app: "/app", lista: "/rozmowy?filtr=rozmowy&limit=50" };
+  const W_J = "w_0123456789abcdef01234", W_K = "w_0123456789abcdef0123a";
+  const zapamietane = { "jarvo.ostatni_rozmowca": '"f:kernel"', "jarvo.watki_rozmowcow": JSON.stringify({ "f:jarvo": W_J, "f:kernel": W_K }) };
+  const otworz = async (hash, { jezyk = null, awaria = false, uplyw = false, pamiec = {}, telefon = true } = {}) => {
+    const siec = [], linki = [], zegary = [];
+    const ctx = vm.createContext({
+      location: { hash }, localStorage: { getItem: (k) => (k === "hermes-locale" ? jezyk : pamiec[k] ?? null) }, matchMedia: () => ({ matches: telefon }), setTimeout: (f) => zegary.push(f), URLSearchParams, Blob, console,
+      document: { createElement: () => ({}), head: { appendChild: (l) => linki.push(l) } },
+      fetch: async (u) => {
+        siec.push(u.replace("/api/plugins/jarvo-hq", ""));
+        if (awaria && siec.length <= awaria) throw new Error("sieć");
+        return { ok: true, status: 200, json: async () => ({ skad: u }) };
+      },
+      PLUGIN: "jarvo-hq", isPL: () => true, T: (k) => k, Trasa: { zapamietaj() {} },
+    });
+    ctx.window = ctx;
+    ctx.addEventListener = () => {};
+    vm.runInContext(skrypt, ctx);
+    const razem = [...siec];
+    if (uplyw) zegary.forEach((f) => f());
+    vm.runInContext(fs.readFileSync(path.join(SRC, "10-api.js"), "utf8") + "\n;globalThis.A = api; globalThis.Z = zadanie;", ctx);
+    const { A, Z } = ctx;
+    const dane = [await A.aplikacja(), await A.rozmowy.lista({ filtr: "rozmowy", q: "", limit: 50, przed: null })];
+    if (!hash || hash === "#/") dane.push(await A.podpowiedzi("start"));
+    if (hash === "#/aktualizacje") dane.push(await A.aktualizacje.lista());
+    if (hash.startsWith("#/os")) dane.push(await Z("GET", "/flota/teraz"), await Z("GET", "/flota/os"));
+    if (hash === "#/mozg") dane.push(await Z("GET", "/mozg/zrodla"), await Z("GET", "/graph", undefined, { korzen: "/api/plugins/jarvo-wiedza" }));
+    const watek = razem.map((u) => /^\/rozmowy\/(w_\w+)$/.exec(u)).filter(Boolean).map((m) => m[1])[0];
+    if (watek) dane.push(await A.rozmowy.wez(watek), await A.rozmowy.os(watek, {}));
+    assert.ok(dane.every((d) => d && d.skad), `${hash}: puste dane`);
+    return { siec, razem, linki: linki.map((l) => `${l.rel}:${l.href.split("/").pop()}`), A };
+  };
+  for (const [hash, widok] of [["", ["/podpowiedzi?miejsce=start"]], ["#/", ["/podpowiedzi?miejsce=start"]], ["#/aktualizacje", ["/aktualizacje"]],
+    ["#/os", ["/flota/teraz", "/flota/os"]], ["#/mozg", ["/mozg/zrodla", "/api/plugins/jarvo-wiedza/graph"]], ["#/ustawienia", []]]) {
+    const w = await otworz(hash);
+    eq(w.razem, [adresy.app, adresy.lista, ...widok]);
+    eq(w.siec, w.razem);                       // aplikacja o nic nie zapytała drugi raz
+    await w.A.aplikacja();
+    assert.strictEqual(w.siec.length, w.razem.length + 1, `${hash}: odświeżenie musi iść do serwera`);
+  }
+  eq((await otworz("#/os")).linki, ["stylesheet:@@CSS@@", "preload:os.js", "preload:os.css"]);
+  eq((await otworz("#/ustawienia", { jezyk: "en" })).linki, ["stylesheet:@@CSS@@", "preload:en.js"]);
+  // rozmowa otwarta adresem wątku, rozmówcy i (na komputerze) bez adresu; telefon zaczyna od nowej rozmowy
+  for (const [hash, telefon, watek] of [[`#/r/${W_J}`, true, W_J], ["#/o/f:jarvo", true, W_J], ["#/o/f%3Ajarvo", false, W_J], ["", false, W_K],
+    ["", true, null], ["#/o/f:nieznany", true, null], ["#/r/zly", true, null]]) {
+    const w = await otworz(hash, { telefon, pamiec: zapamietane });
+    eq(w.razem.filter((u) => /^\/rozmowy\//.test(u)), watek ? [`/rozmowy/${watek}`, `/rozmowy/${watek}/os`] : []);
+    eq(w.siec, w.razem);
+  }
+  // dzień z adresu to inne zapytanie niż lista na dziś
+  assert.ok(!(await otworz("#/os/2026-12-01")).razem.includes("/flota/os"));
+  // sieć padła przy starcie albo aplikacja wstała po 10 s: pyta sama
+  assert.strictEqual((await otworz("#/os", { awaria: 4 })).siec.length, 8);
+  assert.strictEqual((await otworz("#/os", { uplyw: true })).siec.length, 8);
+})());
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });
