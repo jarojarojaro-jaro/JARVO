@@ -223,4 +223,17 @@ impl Rejestr {
             self.zmien_wew(&mut st, &p, mapa_z_pol(vec![("blad", Value::Object(zablokowana().0))]));
         }
     }
+
+    /// Czy proces bramy, który prowadził turę, już nie żyje. `gateway.pid` zakłada każda brama przy starcie, dopiero gdy
+    /// poprzednia zniknie; razem z nią przepada jej bufor dopisków.
+    pub(super) fn brama_nowsza_niz_tura(&self, tura: Option<&Map<String, Value>>) -> bool {
+        let Some(przyjeta) = tura.and_then(|p| jako_f64(p.get("przyjety_at"))) else {
+            return false;
+        };
+        std::fs::metadata(self.wewn.home.join("gateway.pid"))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|t| t.as_secs_f64() > przyjeta)
+    }
 }

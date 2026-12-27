@@ -4334,6 +4334,11 @@ impl Rejestr {
             return;
         };
         let cel = self.przebieg(&jako_tekst(q.get("dopisany_do")));
+        // dopisek czekał w pamięci procesu, którego już nie ma: nikt inny go nie wykona, choćby brama tego nie wiedziała
+        let los = match los {
+            Err(_) if self.brama_nowsza_niz_tura(cel.as_ref()) => Ok("brak".to_owned()),
+            los => los,
+        };
         // zapis czytany po odpowiedzi bramy: od tej chwili dopisek nie może już wejść
         let wszedl = los.as_ref().is_ok_and(|l| l == "weszla") || self.dopisek_w_sesji(&q, cel.as_ref());
         match los {
@@ -4348,6 +4353,8 @@ impl Rejestr {
                 let prob = match e.status {
                     // brama sprzed tej wtyczki
                     Some(404 | 405) => 0,
+                    // bramy nie ma, więc i tak nic nie ruszy; po starcie odpowie albo okaże się nowsza niż tura
+                    None if e.kod == "niedostepna" && !e.dotarlo => u32::MAX,
                     // brama wstaje albo nie odpowiada
                     None | Some(502..=504) => PROB_ODBIORU_BEZ_BRAMY,
                     _ => PROB_ODBIORU,
@@ -4388,7 +4395,9 @@ impl Rejestr {
             .unwrap_or_else(|| q.clone())
     }
 
-    /// `przepadl`: brama go nie ma i nie oddała. Po Stop i po turze urwanej twardo o wysłaniu decyduje właściciel.
+    /// `przepadl`: brama go nie ma i nie oddała. Po Stop o wysłaniu decyduje właściciel. Tura urwana restartem nie jest
+    /// jego decyzją: Hermes zapisuje dopisek przed każdym następnym krokiem, więc bez śladu w zapisie nic z niego nie
+    /// wykonała i idzie jako własna tura.
     fn dopisek_wrocil_wew(
         &self,
         st: &mut StanWewnetrzny,
@@ -4399,13 +4408,8 @@ impl Rejestr {
         let pid = jako_tekst(q.get("id"));
         st.sprzed_startu.remove(&pid);
         st.steer_wyslany.remove(&pid);
-        let urwana = cel.is_none_or(|c| {
-            matches!(
-                jako_tekst(c.get("stan")).as_str(),
-                "zatrzymane" | "przerwane" | "zgubione" | "anulowane"
-            )
-        });
-        let powod = if cel.is_some_and(|c| jako_prawda(c.get("stop_lokalny"))) || (przepadl && urwana) {
+        let po_stopie = cel.is_none_or(|c| matches!(jako_tekst(c.get("stan")).as_str(), "zatrzymane" | "anulowane"));
+        let powod = if cel.is_some_and(|c| jako_prawda(c.get("stop_lokalny"))) || (przepadl && po_stopie) {
             "wstrzymane"
         } else {
             "zajety_agent"

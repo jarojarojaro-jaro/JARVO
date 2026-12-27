@@ -836,8 +836,11 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     wysłany → zwykła kolejka; inaczej panel pyta bramę (`POST /jarvo/dopisek/odbierz` wtyczki `jarvo-sesje`,
     `sesje/plugin/dopiski.py`), która pod blokadą wyjmuje dopisek z bufora i kolejek i odpowiada `weszla`, `wycofany`
     albo `brak`. Po odpowiedzi panel czyta zapis jeszcze raz i dopiero wtedy, bez numeru, wysyła wiadomość osobno.
-    Po Stop oraz przy `brak` po turze `zatrzymane`, `przerwane` albo `zgubione` dopisek czeka jako
-    `kolejka(wstrzymane)` na decyzję właściciela; tak samo, gdy brama nie zna trasy (sprzed aktualizacji). Gdy brama
+    Po Stop (także przy `brak` po turze `zatrzymane`) dopisek czeka jako `kolejka(wstrzymane)` na decyzję właściciela.
+    Po turze urwanej restartem (`przerwane`, `zgubione`) idzie jako własna tura: Hermes zapisuje dopisek przed następnym
+    krokiem, więc bez numeru w zapisie nic z niego nie wykonał. Gdy brama nie zna trasy albo odpowiada błędem,
+    rozstrzyga `gateway.pid`: brama, która ruszyła po przyjęciu tury, nie ma już bufora z dopiskiem, więc to też `brak`;
+    ta sama brama mogłaby go jeszcze wykonać, więc dopisek czeka jako `wstrzymane`. Gdy brama
     nie odpowiada, kontrola pyta co 1 s, a późniejsze wiadomości tego członka czekają za dopiskiem. Próba na
     prawdziwym Hermesie z udawanym modelem: `tests/live/dopisek_raz.py` (dopisek co 100 ms przez cały koniec tury,
     `--narzedzie`, `--dopiskow`). `…/dopisz` na wiadomości czekającej w kolejce

@@ -354,3 +354,36 @@ async fn straznik_odblokowuje_wiadomosc_stojaca_w_hermesie() {
     assert_eq!(s.hermes().wykonane, ["kup chleb"]);
     assert!(s.hermes().wyslane.is_empty());
 }
+
+/// 27.12: brama wstała bez wtyczki, która zna los dopisku (404), a dopisek wisiał 40 minut.
+#[tokio::test]
+async fn dopisek_po_restarcie_bramy_idzie_jako_wlasna_tura() {
+    for (w_hermesie, stan_tury) in [("completed", "gotowe"), ("unknown", "przerwane")] {
+        let s = Proba::nowa().await;
+        std::fs::write(s.dom.path().join("gateway.pid"), "{}").unwrap();
+        let tura = s.sprzed_restartu("zrób plik", "pracuje", w_hermesie);
+        let dopisek = s.przebieg("dopisz linię", json!({"stan": "dopisany", "dopisany_do": tura}));
+        let nastepna = s.wiadomosc("co dalej");
+        s.rej.start();
+        s.czekaj_na(&dopisek, "gotowe").await;
+        s.czekaj_na(&nastepna, "gotowe").await;
+        assert_eq!(s.stan(&tura), stan_tury);
+        assert_eq!(s.hermes().wykonane, ["dopisz linię", "co dalej"]);
+    }
+}
+
+/// Ta sama brama, która wzięła dopisek, a nie umie powiedzieć, co z nim: mogłaby go jeszcze wykonać sama.
+#[tokio::test]
+async fn dopisek_bez_restartu_bramy_czeka_na_wlasciciela_i_nie_blokuje() {
+    let s = Proba::nowa().await;
+    let pid = std::fs::File::create(s.dom.path().join("gateway.pid")).unwrap();
+    pid.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600))
+        .unwrap();
+    let tura = s.sprzed_restartu("zrób plik", "pracuje", "completed");
+    let dopisek = s.przebieg("dopisz linię", json!({"stan": "dopisany", "dopisany_do": tura}));
+    let nastepna = s.wiadomosc("co dalej");
+    s.rej.start();
+    s.czekaj_na(&nastepna, "gotowe").await;
+    assert_eq!(s.rej.przebieg(&dopisek).unwrap()["powod"], "wstrzymane");
+    assert_eq!(s.hermes().wykonane, ["co dalej"]);
+}

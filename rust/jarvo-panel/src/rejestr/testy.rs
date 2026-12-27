@@ -532,9 +532,11 @@ async fn dopisek_z_konca_tury_wykonuje_sie_dokladnie_raz() {
             "{los:?}"
         );
     }
-    // po Stop i po urwanej turze przepadły dopisek czeka na właściciela, a oddany przez bramę idzie sam
-    let (ile, stan) = dopisek_na_koncu_tury(Los::Przepadl, true, "przerwane").await;
+    // po Stop przepadły dopisek czeka na właściciela, a po turze urwanej restartem idzie sam
+    let (ile, stan) = dopisek_na_koncu_tury(Los::Przepadl, true, "zatrzymane").await;
     assert_eq!((ile, stan.as_str()), (1, "kolejka(wstrzymane)"));
+    let (ile, stan) = dopisek_na_koncu_tury(Los::Przepadl, true, "przerwane").await;
+    assert_eq!((ile, stan.as_str()), (1, "kolejka(zajety_agent)"));
     let (ile, stan) = dopisek_na_koncu_tury(Los::Bufor, true, "przerwane").await;
     assert_eq!((ile, stan.as_str()), (1, "kolejka(zajety_agent)"));
     // brama bez trasy nie potwierdzi, więc nic nie idzie samo drugi raz
