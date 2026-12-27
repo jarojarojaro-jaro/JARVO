@@ -496,15 +496,6 @@ impl Usluga {
         env
     }
 
-    #[cfg(feature = "proby")]
-    pub(crate) fn env_przegladarki_mapa(&self, env: Option<&Map<String, Value>>) -> HashMap<String, String> {
-        let Some(env) = env else {
-            return self.env_przegladarki().do_mapy();
-        };
-        let pary = env.iter().filter_map(|(k, v)| Some((k.into(), v.as_str()?.into())));
-        self.przygotuj_env(Env::z_par(pary)).do_mapy()
-    }
-
     fn slad_raportow_awarii(&self) -> Result<(), BladUslugi> {
         self.slad_raportow_w(
             || system::dom().map_err(|e| BladUslugi::Runtime(e.to_string())),

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::{Blad, Stan, logiczna, tekst};
+use super::{Blad, Stan, tekst};
 
 pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Value>, Blad> {
     let wynik = match op {
@@ -49,26 +49,6 @@ pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Val
             let wynik = crate::wtyczka::obsluz::stan(Some(&args), root, |p, czas| Ok(ster(p, czas)), &mut obudz)
                 .map_err(|e| super::blad_typu(e.to_string()))?;
             Ok(wynik)
-        }
-        "przegladarka_flagi" => {
-            let profil = tekst(w, "profil")?;
-            let port = w
-                .get("port_proxy")
-                .and_then(Value::as_u64)
-                .and_then(|v| u16::try_from(v).ok());
-            let okno = logiczna(w, "okno", false);
-            let opcje = crate::przegladarka::OpcjeFlag {
-                profil: Path::new(profil),
-                port_proxy: port,
-                okno,
-                ekran: crate::przegladarka::EKRAN,
-                bez_piaskownicy: false,
-                jezyk: "pl",
-                emulacja: false,
-                program: None,
-            };
-            let flagi = crate::przegladarka::flagi(&opcje);
-            Ok(Value::Array(flagi.into_iter().map(Value::String).collect()))
         }
         _ => return Ok(None),
     };

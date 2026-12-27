@@ -1,5 +1,5 @@
 //! Testowy styk Komputera natywnie (feature `proby`): protokół JSON Lines na stdin/stdout dla testów pytest.
-//! Wszystkie operacje i stan są w prawdziwym Ruście (`crate::sterownik`, `crate::wejscie`, `crate::usluga`,
+//! Wszystkie operacje i stan są w prawdziwym Ruście (`crate::sterownik`, `crate::wejscie`,
 //! `crate::bramka`, `crate::zgoda`, `crate::wtyczka`); ten moduł przekazuje wywołania i dane wstrzyknięte w teście.
 
 pub(crate) use crate::proby::profil::{Blad, liczba_f64, liczba_i64, liczba_u64, tekst};
@@ -14,10 +14,8 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 
 pub(crate) mod bramka;
-pub(crate) mod cdp;
 pub(crate) mod realny;
 pub(crate) mod sterownik;
-pub(crate) mod usluga;
 pub(crate) mod wejscie;
 pub(crate) mod zgoda;
 
@@ -151,11 +149,9 @@ pub(crate) struct Stan {
     pub(crate) sterowniki: Mutex<HashMap<u64, Arc<sterownik::SterownikProby>>>,
     pub(crate) realne: Mutex<HashMap<u64, Arc<crate::sterownik::Sterownik>>>,
     pub(crate) sesje_test: Mutex<HashMap<u64, wejscie::SesjaTest>>,
-    pub(crate) uslugi: Mutex<HashMap<u64, Arc<usluga::UslugaTest>>>,
     pub(crate) nastepne_wejscie: AtomicU64,
     pub(crate) nastepne_sterownik: AtomicU64,
     pub(crate) nastepne_realny: AtomicU64,
-    pub(crate) nastepne_usluga: AtomicU64,
     pub(crate) nastepne_sesja_tmp: AtomicU64,
 }
 
@@ -168,11 +164,9 @@ impl Stan {
             sterowniki: Mutex::new(HashMap::new()),
             realne: Mutex::new(HashMap::new()),
             sesje_test: Mutex::new(HashMap::new()),
-            uslugi: Mutex::new(HashMap::new()),
             nastepne_wejscie: AtomicU64::new(1),
             nastepne_sterownik: AtomicU64::new(1),
             nastepne_realny: AtomicU64::new(1),
-            nastepne_usluga: AtomicU64::new(1),
             nastepne_sesja_tmp: AtomicU64::new(1),
         }
     }
@@ -192,10 +186,6 @@ fn stale(stan: &Stan) -> Value {
         "OKNOWE": oknowe,
         "CUDZE_OKNO": crate::sterownik::CUDZE_OKNO,
         "PASEK": crate::sterownik::PASEK,
-        "POSTOJ_PO": crate::usluga::POSTOJ_PO,
-        "CO_ILE_FOKUS": crate::usluga::CO_ILE_FOKUS,
-        "CISZA_SESJI": crate::usluga::CISZA_SESJI,
-        "PORT_PANELU": crate::usluga::PORT_PANELU,
     })
 }
 
@@ -222,9 +212,6 @@ fn obsluz_zadanie(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Value, Blad> 
             if let Some(v) = wejscie::obsluz(op, w, stan)? {
                 return Ok(v);
             }
-            if let Some(v) = usluga::obsluz(op, w, stan)? {
-                return Ok(v);
-            }
             if let Some(v) = bramka::obsluz(op, w, stan)? {
                 return Ok(v);
             }
@@ -234,9 +221,6 @@ fn obsluz_zadanie(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Value, Blad> 
 }
 
 pub(crate) fn main() -> i32 {
-    if std::env::var("JARVO_PROBA_NATYWNY_CDP").is_ok() {
-        return cdp::main();
-    }
     let most = Arc::new(Most::nowy());
     let stan = Arc::new(Stan::nowy(Arc::clone(&most)));
     let stdin = io::stdin();
