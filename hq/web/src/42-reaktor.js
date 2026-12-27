@@ -183,8 +183,8 @@ function RSeg({ x, vu, kolor }) {
     style=${i < n ? { background: vu ? rKolor(i / (R_SEG - 1)) : kolor } : null}></i>`)}</div>`;
 }
 
-function RWiersz({ k, v, x, vu, kolor, tytul }) {
-  return html`<div class="j-r-wiersz"><span class="j-r-k">${k}</span><span class="j-r-v" title=${tytul}>${v}</span>
+function RWiersz({ k, v, x, vu, kolor }) {
+  return html`<div class="j-r-wiersz"><span class="j-r-k">${k}</span><span class="j-r-v">${v}</span>
     ${x != null && html`<${RSeg} x=${x} vu=${vu} kolor=${kolor}/>`}</div>`;
 }
 

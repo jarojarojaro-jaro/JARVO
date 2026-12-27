@@ -504,7 +504,7 @@ function useHistory(initial) {
 // (cięcie bez mrugnięcia). Na cięciu z przejściem grają obie: A dalej za cięciem, B od chwili przed cięciem, a wygląd
 // warstw (krycie, przesunięcie, maska, rozmycie) liczy przejscieStyl, tak jak xfade w eksporcie. W oknie przejścia
 // czas płynie z zegara, poza nim z bieżącego wideo (tempo, zacięcia dekodera).
-function usePlayer(proj, meta, onTick) {
+function usePlayer(proj, onTick) {
   const vids = [useRef(null), useRef(null)];
   const imgs = [useRef(null), useRef(null)];
   const layers = [useRef(null), useRef(null)];
@@ -1078,7 +1078,7 @@ function VideoEditor({ path, onClose }) {
     ? zmianaStan(p, zmFrag.przed, zmFrag.po) : null), [p, przed, zmAkt, zmFrag]);
   const widokRef = useRef(p);
   widokRef.current = pv || p;
-  const player = usePlayer(pv || p || { clips: [], texts: [], audio: [] }, meta, onTick);
+  const player = usePlayer(pv || p || { clips: [], texts: [], audio: [] }, onTick);
   // przybliżenie koloru z serwera (kolorFiltr w 49-kolor.js) przyszło: warstwy i kanwy rysują się na nowo
   const kolorOdswiez = useRef(null);
   kolorOdswiez.current = () => { player.render(tRef.current); drawBlur(); drawOverlay(); };
@@ -1996,11 +1996,11 @@ function VideoEditor({ path, onClose }) {
     H.apply((P) => ({ ...P, texts: [...P.texts.filter((x) => !x.cap),
       ...list.map((k) => ({ ...ED_CAP, ...(P.canvas.h > P.canvas.w ? ED_PION : {}), ...look, id: edId("t"), cap: true, start: k.start, end: k.end, text: k.text, ...(k.words ? { words: k.words } : {}) }))] }));
   }
-  async function autoCaptions(force) {
+  async function autoCaptions() {
     let sp = speech;
     const srcs = [...new Set(p.clips.filter((c) => c.kind === "video").map((c) => c.src))];
-    if (force || srcs.some((x) => !sp[x] || !(sp[x].words || []).length)) {
-      const got = await analyzeSpeech(force);
+    if (srcs.some((x) => !sp[x] || !(sp[x].words || []).length)) {
+      const got = await analyzeSpeech(false);
       if (!got) return;
       sp = { ...sp, ...got };
     }
@@ -2430,7 +2430,7 @@ function VideoEditor({ path, onClose }) {
       () => H.apply((P) => ({ ...P, clips: P.clips.map((c) => ({ ...c, muted: !allMuted })) })), { on: allMuted })}</div>`}/>`;
 
   const captionTools = () => html`<div class="thq-ed-form">
-    ${info.stt ? html`<button type="button" class="thq-ed-btn is-main is-wide" disabled=${speechBusy} onClick=${() => autoCaptions(false)}>
+    ${info.stt ? html`<button type="button" class="thq-ed-btn is-main is-wide" disabled=${speechBusy} onClick=${() => autoCaptions()}>
         ${ED_ICON.spark} ${speechBusy ? L("Rozpoznaję mowę…", "Recognising speech…") : caps.length ? L("Wstaw napisy ze słów jeszcze raz", "Insert captions from words again") : L("Automatyczne napisy (zgrane ze słowami)", "Auto captions (synced to words)")}</button>
         <p class="thq-ed-note">${L("Rozpoznawanie działa na serwerze (Parakeet, bez internetu). Pierwszy raz trwa dłużej: pobiera się model.", "Recognition runs on the server (Parakeet, offline). The first run downloads the model.")}</p>`
       : html`<p class="thq-ed-note">${L("Rozpoznawanie mowy jest niedostępne w tej instalacji. Możesz wczytać gotowy plik .srt.", "Speech recognition is not available here. You can load a .srt file.")}</p>`}

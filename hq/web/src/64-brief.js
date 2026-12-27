@@ -62,13 +62,13 @@ const ekranyBriefu = (b, d) => {
 };
 // Cały brief z miejscem i odpowiedziami ze świeższej listy; zanim przyjdzie, wystarcza jej skrót (bez raportów i `sami`)
 const briefDoWidoku = (skrot, caly) => (skrot && caly ? { ...caly, krok: skrot.krok, koniec: skrot.koniec, odpowiedzi: skrot.odpowiedzi } : caly || skrot);
-// pytania karty z odpowiedziami: {pytania: pytania z jednej odpowiedzi, odp, at, praca, idzie}; idzie = 5 s na „Cofnij”
+// pytania karty z odpowiedziami: {pytania: pytania z jednej odpowiedzi, odp, at, praca}
 function pytaniaKarty(b, { m, k, g }) {
   const teraz = Date.now() / 1000;
   const lista = (k || m).pytania.map((p) => { const o = b.odpowiedzi.find((x) => x.sprawa === m.id && x.pytanie.pl === p.pl); return o ? { ...p, odp: o.odp, odp_at: o.at, praca: o.praca } : p; });
   return razemAkt(lista.map((p, i) => [p, i]).filter(([p]) => !k || zyjePytanie(p, teraz))).map((nry) => {
     const pytania = nry.map((i) => lista[i]), p = pytania[0], w = k && Odpowiedzi.daj(k, nry);
-    return { pytania, odp: w ? w.odp : p.odp || null, at: w ? null : p.odp_at || null, praca: p.praca || null, idzie: !!w, czeka: !!k && g !== "w_toku" };
+    return { pytania, odp: w ? w.odp : p.odp || null, at: w ? null : p.odp_at || null, praca: p.praca || null, czeka: !!k && g !== "w_toku" };
   });
 }
 const pytaniaBriefu = (b, d) => ekranyBriefu(b, d).flatMap((e) => e.karty.flatMap((x) => pytaniaKarty(b, x)));
