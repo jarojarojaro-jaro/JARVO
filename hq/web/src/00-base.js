@@ -104,14 +104,16 @@ function usePakiet(nazwa, proba = 0) {
 // Komponent z pakietu na żądanie: rysuje `zastepczy`, dopóki pakiet się wczytuje (albo gdy się nie wczytał, bo reszta
 // widoku działa bez niego). `ekran` = pakiet jest całym widokiem, więc błąd musi mieć wyjście: „pierwszy” w lekkim
 // starcie przechodzi na pełny dashboard (start.html), a każdy inny pokazuje błąd z „Spróbuj ponownie” i „Odśwież”.
+// Plik, który przyszedł, ale nie dał komponentu (wywrócił się przy starcie), to taki sam błąd.
 function Leniwy({ pakiet, nazwa, zastepczy = null, ekran = null, ...p }) {
   const [proba, ustawProbe] = useState(0);
   const stan = usePakiet(pakiet, proba);
-  const pelny = ekran === "pierwszy" && stan === "blad" ? window.__JARVO_PELNY__ : null;
-  useEffect(() => { if (pelny) pelny(new Error(`pakiet ${pakiet}`)); }, [pelny]);
   const C = stan === "ok" ? Zasoby.wez(nazwa) : null;
+  const blad = !!ekran && stan !== "laduje" && !C;
+  const pelny = blad && ekran === "pierwszy" ? window.__JARVO_PELNY__ : null;
+  useEffect(() => { if (pelny) pelny(new Error(`pakiet ${pakiet}`)); }, [pelny]);
   if (C) return html`<${C} ...${p}/>`;
-  if (!ekran || stan !== "blad" || pelny) return zastepczy;
+  if (!blad || pelny) return zastepczy;
   return html`<div class="j-pusto" role="alert" data-blad-widoku="">
     <${Ikona} n="alert" r=${22}/><p class="j-pusto-t">${T("blad.widok")}</p>
     <p><button type="button" class="j-link" onClick=${() => ustawProbe((n) => n + 1)}>${T("ui.ponow")}</button> · <button type="button" class="j-link" onClick=${() => location.reload()}>${T("ui.odswiez")}</button></p>

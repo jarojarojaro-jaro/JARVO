@@ -5873,7 +5873,7 @@ for (const jezyk of ["pl", "en"]) {
   // na pełny dashboard, każdy inny ekran daje „Spróbuj ponownie” i „Odśwież”, a dodatek (bez `ekran`) zostaje zastępczy
   ASYNC.push((async function brakPakietuWidoku() {
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
-    const otworz = async (ekran, lekki) => {
+    const otworz = async (ekran, lekki, przyszedl = false) => {
       const stany = [], przejscia = [], skrypty = [];
       const zalezne = [];
       const efekty = [];
@@ -5892,13 +5892,17 @@ for (const jezyk of ["pl", "en"]) {
       const krok = async () => { render(); efekty.splice(0).forEach((f) => f()); await new Promise((ok) => setImmediate(ok)); };
       assert.strictEqual(render(), "kolko");
       await krok();
-      skrypty[0].onerror();
+      skrypty[0][przyszedl ? "onload" : "onerror"]();
       await krok();                                                     // odrzucenie dochodzi do stanu
       await krok();                                                     // widok z błędem
       return { render, krok, przejscia, skrypty, kon, odswiezenia: () => odswiezenia };
     };
     const pierwszy = await otworz("pierwszy", true);
     eq([pierwszy.render(), pierwszy.przejscia], ["kolko", ["pelny"]]);
+    // plik przyszedł, ale wywrócił się przed zgłoszeniem widoku
+    const pusty = await otworz("pierwszy", true, true);
+    eq([pusty.render(), pusty.przejscia], ["kolko", ["pelny"]]);
+    assert.strictEqual((await otworz("nastepny", true, true)).render().props.role, "alert");
     const dodatek = await otworz(undefined, true);
     eq([dodatek.render(), dodatek.przejscia], ["kolko", []]);
     for (const [ekran, lekki] of [["nastepny", true], ["pierwszy", false]]) {
