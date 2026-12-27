@@ -576,6 +576,21 @@ test("Spóźnione żądanie starszych wiadomości nie pobiera strony po odpięci
   assert.strictEqual(o.pobrania(), 0);
 });
 
+test("Powrót do zespołu nie odcina wcześniejszych wiadomości ani nie cofa skoku po doczytaniu", () => {
+  const o = oknoWatku();
+  o.os.pozycje = [p("pytanie"), { id: "z", rodzaj: "zespol", karty: [], pidy: [] }, p("wynik")];
+  const w = o.rysuj();
+  o.klasa("j-link j-wczesniej").onClick();
+  o.os.laduje = true;
+  w.find((x) => x.nazwa === "PowrotDoZadan").pokazZespol("z", () => { o.el.scrollTop = 350; });
+  assert.ok(o.rysuj().some((x) => x.x?.id === "pytanie"));
+  o.os.laduje = false;
+  o.os.pozycje.unshift(p("początek"));
+  o.el.scrollHeight += 600;
+  o.rysuj();
+  assert.strictEqual(o.el.scrollTop, 350);
+});
+
 test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
   const historia = Array.from({ length: 80 }, (_, i) => p(`m${i}`, { tekst: "Raport. ".repeat(1000) }));
   const od = Os.poczatekOkna(historia, historia.length);

@@ -218,6 +218,12 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     else akcje.wczesniejsze(id);
   };
   const pokazZespol = (klucz, przejdz) => {
+    // Wybór zespołu zastępuje przywracanie pozycji sprzed doczytania. Odkrywamy tylko
+    // grupy nad oknem; grupa już na ekranie nie powinna stać się jego początkiem.
+    const i = pozycje.findIndex((x) => x.id === klucz);
+    if (i < 0) return;
+    wysokoscPrzed.current = null;
+    if (i >= od) { przejdz(); return; }
     kotwica.current = klucz;
     skok.current = przejdz;
     odswiezOkno((n) => n + 1);
