@@ -30,7 +30,7 @@ pub use rezygnacja::cos_odpuszcza;
 use rezygnacja::odpuszcza;
 
 /// Tyle kart najwyżej stoi na wierzchu.
-pub const NA_WIERZCHU: usize = 7;
+pub(crate) const NA_WIERZCHU: usize = 7;
 /// Z tyloma ostatnimi wpisami tego samego źródła sito porównuje nowy wpis.
 pub const POPRZEDNICH: usize = 6;
 /// Linie o takiej części wspólnych słów (bez liczb) mówią to samo.
