@@ -2660,30 +2660,35 @@ async fn zapisz_i_wyslij(
         prz.wskazani,
     )
     .await;
-    let _blokada = stan.zapis.lock().await;
-    let wid_klon = wid.to_owned();
-    let body_klon = body.clone();
-    let stan_klon = stan.clone();
-    let faza = w_tle(move || -> Result<ZapisFaza, BladAkcji> {
-        let db = baza_stanu(&stan_klon)?;
-        let mut ot = crate::rozmowy::System;
-        let mut przerwanie = || Ok::<(), std::io::Error>(());
-        let mut k = Kontekst {
-            ot: &mut ot,
-            przerwanie: &mut przerwanie,
-        };
-        let ctx = WyslijCtx {
-            db: &db,
-            stan: &stan_klon,
-            wid: &wid_klon,
-            body: body_klon.as_ref(),
-            prz: &prz,
-            blokada_floty,
-        };
-        wyslij_zapisz_sync(&ctx, &mut k)
+    let zamek = stan.zapis.clone().lock_owned().await;
+    let (stan, wid, body) = (stan.clone(), wid.to_owned(), body.clone());
+    // zerwane połączenie nie przerywa wysyłki: zapisana wiadomość ma trafić do agenta i do pozostałych kart
+    tokio::spawn(async move {
+        let _zamek = zamek;
+        let stan_klon = stan.clone();
+        let faza = w_tle(move || -> Result<ZapisFaza, BladAkcji> {
+            let db = baza_stanu(&stan_klon)?;
+            let mut ot = crate::rozmowy::System;
+            let mut przerwanie = || Ok::<(), std::io::Error>(());
+            let mut k = Kontekst {
+                ot: &mut ot,
+                przerwanie: &mut przerwanie,
+            };
+            let ctx = WyslijCtx {
+                db: &db,
+                stan: &stan_klon,
+                wid: &wid,
+                body: &body,
+                prz: &prz,
+                blokada_floty,
+            };
+            wyslij_zapisz_sync(&ctx, &mut k)
+        })
+        .await?;
+        wyslij_zakoncz(&stan, faza).await
     })
-    .await?;
-    wyslij_zakoncz(stan, faza).await
+    .await
+    .unwrap_or_else(|_| Err(BladAkcji::Http(blad_wewnetrzny())))
 }
 
 /// Podgląd wysłanej wiadomości na liście rozmów i czy napisał ją właściciel. Polecenie programu stoi pod jego nazwą i nie
@@ -3342,6 +3347,51 @@ mod testy {
         }
     }
 
+    fn zadanie(metoda: &str, sciezka: &str, tresc: Value) -> Request {
+        Request::builder()
+            .method(metoda)
+            .uri(sciezka)
+            .header("content-type", "application/json")
+            .body(Body::from(tresc.to_string()))
+            .unwrap()
+    }
+
+    fn tresc(tekst: &str, klucz: &str) -> Value {
+        serde_json::json!({"tekst": tekst, "klucz": klucz, "tryb_kolejki": "dopisz"})
+    }
+
+    fn wyslij(stan: &Stan, metoda: &str, sciezka: &str, tresc: Value) -> tokio::task::JoinHandle<StatusCode> {
+        use tower::ServiceExt;
+        let odp = router(stan.clone()).oneshot(zadanie(metoda, sciezka, tresc));
+        tokio::spawn(async move { odp.await.unwrap().status() })
+    }
+
+    /// Neon 320.1: wiadomość wysłana tuż przed rozłączeniem trafia do agenta, a rozmowa wie, do której pracy.
+    #[tokio::test]
+    async fn rozlaczenie_w_trakcie_wysylki_nie_przerywa_dopisku() {
+        let mut panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+        let stan = Stan::nowy(panel.rej.clone());
+        let trasa = format!("/rozmowy/{}/wiadomosci", panel.wid);
+        let klient = wyslij(&stan, "POST", &trasa, tresc("dopisz", "k1"));
+        panel.zadanie().await;
+        klient.abort();
+        assert!(klient.await.unwrap_err().is_cancelled());
+        panel.wpusc.add_permits(1);
+        let db = panel.rej.db().unwrap();
+        let mut dopisane_do = Value::Null;
+        for _ in 0..500 {
+            let wpis = db
+                .wpis_po_kluczu_baza(db.polaczenie(), &panel.wid, "k1")
+                .unwrap()
+                .unwrap();
+            dopisane_do = wpis["dane"]["dopisane_do"].clone();
+            if !dopisane_do.is_null() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(dopisane_do, panel.tura.as_str());
+    }
     #[test]
     fn polecenie_programu_nie_udaje_wlasciciela_na_liscie_rozmow() {
         assert_eq!(podglad_wyslanej("co tam?"), ("Ty: co tam?".to_owned(), true));

@@ -458,7 +458,7 @@ fn tura_tla(p: &Map<String, Value>) -> String {
 }
 
 #[cfg(test)]
-mod testy;
+pub(crate) mod testy;
 #[cfg(test)]
 mod testy_restartu;
 
@@ -4568,7 +4568,30 @@ impl Rejestr {
         (None, "wysylanie".to_owned())
     }
 
+    /// Osobne zadanie, bo żądanie z panelu ginie razem z połączeniem: przerwane w trakcie pytania bramy zostawiałoby
+    /// dopisek w `w_locie`, a taki dopisek zatrzymuje kolejkę rozmowy aż do restartu panelu.
     async fn dopisz_z_kolejki(
+        &self,
+        pid: &str,
+        cel_id: &str,
+        klucz: Option<&str>,
+        recznie: bool,
+    ) -> Result<Map<String, Value>, BladRejestru> {
+        let rej = self.clone();
+        let (pid, cel_id, klucz) = (pid.to_owned(), cel_id.to_owned(), klucz.map(str::to_owned));
+        tokio::spawn(async move { rej.przekaz_dopisek(&pid, &cel_id, klucz.as_deref(), recznie).await })
+            .await
+            .unwrap_or_else(|_| {
+                Err(BladRejestru::nowy(
+                    500,
+                    "wewnetrzny",
+                    "Błąd przekazania dopisku.",
+                    "Follow-up delivery error.",
+                ))
+            })
+    }
+
+    async fn przekaz_dopisek(
         &self,
         pid: &str,
         cel_id: &str,
