@@ -733,25 +733,6 @@ impl Swiat for SwiatNatywny {
         }
     }
 
-    fn wywolaj_metode_obiekt(
-        &self,
-        _obiekt: &Self::Obiekt,
-        _nazwa: &str,
-        _argumenty: Vec<Arg<Self::Obiekt>>,
-        _kwargs: Option<Value>,
-    ) -> Result<Option<Self::Obiekt>, Blad> {
-        Ok(None)
-    }
-
-    fn wywolaj_callable(
-        &self,
-        _callable: &Self::Obiekt,
-        _argumenty: Vec<Arg<Self::Obiekt>>,
-        _kwargs: Option<Value>,
-    ) -> Result<Value, Blad> {
-        Ok(Value::Null)
-    }
-
     fn wywolaj_callable_obiekt(
         &self,
         callable: &Self::Obiekt,
@@ -1063,12 +1044,6 @@ impl Swiat for SwiatNatywny {
         let mut out = io::stdout().lock();
         out.write_all(tekst.as_bytes()).map_err(Blad::bez_sciezki)?;
         out.write_all(b"\n").map_err(Blad::bez_sciezki)?;
-        out.flush().map_err(Blad::bez_sciezki)
-    }
-
-    fn pisz_bledy(&self, tekst: &str) -> Result<(), Blad> {
-        let mut out = io::stderr().lock();
-        out.write_all(tekst.as_bytes()).map_err(Blad::bez_sciezki)?;
         out.flush().map_err(Blad::bez_sciezki)
     }
 

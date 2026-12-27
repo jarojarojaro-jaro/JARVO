@@ -195,19 +195,6 @@ pub trait Swiat: Clone + Send + Sync + 'static {
         argumenty: Vec<Arg<Self::Obiekt>>,
         kwargs: Option<Value>,
     ) -> Result<Value, Self::Blad>;
-    fn wywolaj_metode_obiekt(
-        &self,
-        obiekt: &Self::Obiekt,
-        nazwa: &str,
-        argumenty: Vec<Arg<Self::Obiekt>>,
-        kwargs: Option<Value>,
-    ) -> Result<Option<Self::Obiekt>, Self::Blad>;
-    fn wywolaj_callable(
-        &self,
-        callable: &Self::Obiekt,
-        argumenty: Vec<Arg<Self::Obiekt>>,
-        kwargs: Option<Value>,
-    ) -> Result<Value, Self::Blad>;
     fn wywolaj_callable_obiekt(
         &self,
         callable: &Self::Obiekt,
@@ -255,7 +242,6 @@ pub trait Swiat: Clone + Send + Sync + 'static {
     fn uruchom_skrzynke_tlo(&self, argv: &[String], cwd: &Path) -> Result<(), Self::Blad>;
     fn pisz(&self, tekst: &str) -> Result<(), Self::Blad>;
     fn pisz_linie(&self, tekst: &str) -> Result<(), Self::Blad>;
-    fn pisz_bledy(&self, tekst: &str) -> Result<(), Self::Blad>;
     fn pisz_bledy_linie(&self, tekst: &str) -> Result<(), Self::Blad>;
     fn stdin_read(&self) -> Result<String, Self::Blad>;
     fn stdin_isatty(&self) -> Result<bool, Self::Blad>;
@@ -6313,7 +6299,6 @@ pub(crate) fn terminal<W: Swiat>(
     sw: &W,
     w: &W::Obiekt,
     reszta: &[String],
-    po_wyjsciu: Option<&W::Obiekt>,
     korzen: Option<&Path>,
 ) -> Result<i32, W::Blad> {
     w_katalogi(sw, w)?;
@@ -6407,11 +6392,7 @@ pub(crate) fn terminal<W: Swiat>(
             Some(p) => arg_p(p),
             None => arg_v(Value::Null),
         };
-        if let Some(call) = po_wyjsciu {
-            sw.wywolaj_callable(call, vec![arg_o(w), arg_korzen], None)?;
-        } else {
-            call_so(sw, "uruchom_skrzynke_w_tle", vec![arg_o(w), arg_korzen])?;
-        }
+        call_so(sw, "uruchom_skrzynke_w_tle", vec![arg_o(w), arg_korzen])?;
     }
     Ok(kod)
 }
@@ -6675,7 +6656,7 @@ pub fn polecenie_sesja<W: Swiat>(
         return Ok(1);
     }
     if akcja == "terminal" {
-        return terminal(sw, w, reszta, None, Some(&u.root));
+        return terminal(sw, w, reszta, Some(&u.root));
     }
     if !reszta.is_empty() {
         sw.pisz_bledy_linie(&format!("nieznane argumenty: {}", reszta.join(" ")))?;
