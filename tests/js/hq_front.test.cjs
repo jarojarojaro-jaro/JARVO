@@ -5542,6 +5542,42 @@ test("Inne rozmowy: można zwinąć wyszukiwanie i archiwum, a powrót oddaje fo
   } finally { T.wymus = null; }
 });
 
+// linia rozmówcy na liście i nagłówek jego rozmowy, narysowane z prawdziwych modułów: [klasa, słowo, dopisek]
+function rozmowcaNaEkranie() {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const stan = { rozmowcy: [], podagenci: {}, agenci: {}, aplikacje: [] };
+  const ctx = vm.createContext({
+    T, SLOWNIK: { pl: {}, en: {} }, Czas, isPL: () => T.wymus !== "en", React: { memo: (f) => f }, Zasoby: { daj() {} },
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), cx: (...a) => a.filter(Boolean).join(" "),
+    useSklep: (f) => f(stan), nazwaAgenta: (a) => a, Awatar: "avatar", MenuRozmowcy: "menu",
+  });
+  const naglowek = zrodloStartu("31-watek.js").match(/^function NaglowekRozmowcy\(.*?^}/ms)[0];
+  const M = vm.runInContext(`${["13-markdown.js", "30-pasek.js", "35-karty.js", "37-podagenci.js"].map(zrodloStartu).join("\n")}
+    ${naglowek}\n;({ LiniaStanu, NaglowekRozmowcy })`, ctx);
+  const wezly = (x) => (Array.isArray(x) ? x.flatMap(wezly) : x?.typ ? [x, ...wezly(x.dzieci)] : []);
+  const napis = (x) => (x ? x.dzieci.flat(Infinity).filter((t) => typeof t === "string").join("") : "");
+  return (r) => {
+    stan.rozmowcy = [r];
+    const linia = wezly(M.LiniaStanu({ r })), sygn = wezly(M.NaglowekRozmowcy({ klucz: r.klucz })).find((x) => /^j-sygn/.test(x.props?.class));
+    return { lista: [linia[0].props.class, napis(linia[0]), napis(linia[1])], naglowek: [sygn.props.class, napis(sygn), sygn.props.title] };
+  };
+}
+
+// 27.12 właściciel: blok zadań mówił „Jarvo pracuje”, a nagłówek i lista „wolny”
+test("Rozmówca z zadaniem w tle: lista i nagłówek mówią to samo co blok zadań, po polsku i po angielsku", () => {
+  const pokaz = rozmowcaNaEkranie();
+  const r = { klucz: "f:jarvo", cel: "jarvo", nazwa: "Jarvo", zaplecze: "hermes", stan: "w_tle", inne: 0, powod: "[M-1] Odpowiedź na Reddicie", podglad: "Jarvo: gotowe" };
+  try {
+    for (const [j, slowo, czeka] of [["pl", "pracuje w tle", "czeka w tle"], ["en", "working in background", "waiting in background"]]) {
+      T.wymus = j;
+      eq(pokaz(r), { lista: ["j-st is-kolejka", slowo, "Odpowiedź na Reddicie"], naglowek: ["j-sygn is-kolejka", slowo, "Odpowiedź na Reddicie"] });
+      // sesja omp z żywą pracą w tle mówi jak dotąd, że na nią czeka
+      eq(pokaz({ ...r, klucz: "s:op", cel: "op", zaplecze: "omp", powod: "budowa" }).lista, ["j-st is-kolejka", czeka, "budowa"]);
+      eq(pokaz({ ...r, inne: 1 }).lista.slice(0, 2), ["j-st is-pracuje", T("rozm.pracuje")]);
+    }
+  } finally { T.wymus = null; }
+});
+
 test("Pasek: NowaRozmowa na #/nowa ma aria-current, nawigacja doładowuje pakiet widoku tylko raz", () => {
   const kod = fs.readFileSync(path.join(SRC, "30-pasek.js"), "utf8");
   const fragPre = kod.match(/^const prePakiet = .*$/m)[0];

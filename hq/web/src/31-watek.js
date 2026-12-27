@@ -386,7 +386,7 @@ function NaglowekRozmowcy({ klucz }) {
   return html`<${AwatarRozmowcy} r=${r} rozmiar=${32}/>
     <div class="j-gora-rozm"><h1 class="j-gora-t" tabIndex="-1">${nazwaRozmowcy(r)}</h1>
       ${opis && html`<p class="j-gora-opis">${opis}</p>`}</div>
-    <span class=${`j-sygn is-${st}`}><i aria-hidden="true"></i>${slowoStanu(r)}</span>
+    <span class=${`j-sygn ${klasaStanu(st)}`} title=${st === "w_tle" ? tytulKarty(r.powod) : undefined}><i aria-hidden="true"></i>${slowoStanu(r)}</span>
     ${kanaly.length > 1 && html`<span class="j-wspolna" title=${T("rozm.wspolna_opis")}><span class="j-wspolna-t">${T("rozm.wspolna")}</span><small>${kanaly.join(" · ")}</small></span>`}
     ${apl && html`<a class="j-gora-apl" href=${Trasa.zbuduj({ widok: "app", agent: r.cel })} aria-label=${T("rozm.do_aplikacji")}
       style=${{ "--apl": apl.akcent || "var(--j-uwaga)" }}><span aria-hidden="true">${apl.ikona}</span><span class="j-gora-apl-t">${T("rozm.do_aplikacji")}</span></a>`}

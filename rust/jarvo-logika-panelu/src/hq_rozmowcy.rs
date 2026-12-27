@@ -1,5 +1,6 @@
 //! Rozmówcy panelu w silniku (centrum §1, §3): lista z konfiguracji, stałe wątki i stan na bieżąco.
 use crate::hq_omp_sesje::typ_py;
+use crate::hq_prace::Karta;
 use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -103,6 +104,8 @@ pub trait Zaleznosci {
     /// Trwające przebiegi agenta we wszystkich rozmowach.
     fn db_przebiegi_agenta(&mut self, agent: &str) -> Result<Vec<Value>, Self::Blad>;
     fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, Self::Blad>;
+    /// Zadania z tablicy, które ktoś właśnie wykonuje.
+    fn karty_w_toku(&mut self) -> Vec<Karta>;
     fn db_watek_sesji(&mut self, agent: &str, sesja: &str) -> Result<Option<String>, Self::Blad>;
     fn db_zmien_rozmowce(&mut self, klucz: &str, stan: &str) -> Result<Value, Self::Blad>;
     fn db_aktywnosc(&mut self, wid: &str, at: f64, plus: i64) -> Result<Value, Self::Blad>;
@@ -597,7 +600,7 @@ pub fn raporty<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, raporty: &[V
     }
     Ok(dodane)
 }
-pub(crate) fn stan_hermes<Z: Zaleznosci>(z: &mut Z, r: &Value) -> Result<Value, Z::Blad> {
+pub(crate) fn stan_hermes<Z: Zaleznosci>(z: &mut Z, r: &Value, w_toku: &[Karta]) -> Result<Value, Z::Blad> {
     let watek_get = r.get("watek_id");
     let wid = if prawda(watek_get) {
         Some(tekst_py(watek_get.unwrap()))
@@ -667,9 +670,16 @@ pub(crate) fn stan_hermes<Z: Zaleznosci>(z: &mut Z, r: &Value) -> Result<Value, 
         .filter(|p| p.get("stan").and_then(jako_tekst).is_some_and(|s| AKTYWNE.contains(&s)))
         .filter_map(|p| p.get("watek_id").and_then(jako_tekst).map(str::to_owned))
         .collect();
+    // jego pracownik wykonuje zadanie z tablicy poza rozmową: „w tle” z tytułem zadania, jak praca w tle sesji omp
+    let tlo: Vec<&str> = w_toku
+        .iter()
+        .filter(|k| k.wykonawca == agent)
+        .map(|k| k.tytul.as_str())
+        .collect();
     Ok(slownik([
-        ("stan", Value::from("wolny")),
+        ("stan", Value::from(if tlo.is_empty() { "wolny" } else { "w_tle" })),
         ("inne", Value::from(inne.len())),
+        ("powod", Value::from(tlo.join(" · "))),
     ]))
 }
 pub(crate) fn stan_omp<Z: Zaleznosci>(
@@ -818,6 +828,7 @@ pub fn stany<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, tylko_omp: boo
         }
     }
     stan.cele_omp = cele;
+    let w_toku = if tylko_omp { Vec::new() } else { z.karty_w_toku() };
     for mut r in rozmowcy {
         let jest_omp = r.get("zaplecze").and_then(jako_tekst) == Some("omp");
         if tylko_omp && !jest_omp {
@@ -825,7 +836,7 @@ pub fn stany<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, tylko_omp: boo
         }
         let st = match jest_omp {
             true => stan_omp(stan, z, &r, &wpisy)?,
-            false => stan_hermes(z, &r)?,
+            false => stan_hermes(z, &r, &w_toku)?,
         };
         if jest_omp && prawda(r.get("watek_id")) {
             let cel = wymagany_tekst(z, &r, "cel")?;
@@ -1012,6 +1023,7 @@ mod testy {
         db_dodaj_wynik: Value,
         db_przebiegi: HashMap<String, Vec<Value>>,
         db_sesje: HashMap<String, Vec<Value>>,
+        karty: Vec<Karta>,
         db_watek_sesji: HashMap<String, String>,
         db_zmienione: Vec<(String, String)>,
         db_zmien_wynik: HashMap<String, Value>,
@@ -1053,6 +1065,7 @@ mod testy {
                 db_dodane_do: Vec::new(),
                 db_dodaj_wynik: Value::Null,
                 db_przebiegi: HashMap::new(),
+                karty: Vec::new(),
                 db_sesje: HashMap::new(),
                 db_watek_sesji: HashMap::new(),
                 db_zmienione: Vec::new(),
@@ -1143,6 +1156,9 @@ mod testy {
         }
         fn db_sesje_watku(&mut self, wid: &str, _agent: &str) -> Result<Vec<Value>, Self::Blad> {
             Ok(self.db_sesje.get(wid).cloned().unwrap_or_default())
+        }
+        fn karty_w_toku(&mut self) -> Vec<Karta> {
+            self.karty.clone()
         }
         fn db_watek_sesji(&mut self, _agent: &str, sesja: &str) -> Result<Option<String>, Self::Blad> {
             Ok(self.db_watek_sesji.get(sesja).cloned())
@@ -1297,9 +1313,9 @@ mod testy {
         fake.db_sesje
             .insert("w1".to_string(), vec![obj(vec![("sesja_id", t("s1"))])]);
         fake.teraz_wynik = Some(Err(BladTest::nowy("ValueError")));
-        assert_eq!(stan_hermes(&mut fake, &r).unwrap()["stan"], t("wolny"));
+        assert_eq!(stan_hermes(&mut fake, &r, &[]).unwrap()["stan"], t("wolny"));
         fake.teraz_wynik = Some(Err(BladTest::nowy("TypeError")));
-        assert_eq!(stan_hermes(&mut fake, &r).unwrap_err().nazwa, "TypeError");
+        assert_eq!(stan_hermes(&mut fake, &r, &[]).unwrap_err().nazwa, "TypeError");
     }
 
     #[test]
@@ -1609,7 +1625,7 @@ mod testy {
             .insert("w3".to_string(), vec![praca("w3", "jarvo", "przyjety")]);
         fake.db_przebiegi
             .insert("w4".to_string(), vec![praca("w4", "jarvo-web", "pracuje")]);
-        let st = stan_hermes(&mut fake, &r).unwrap();
+        let st = stan_hermes(&mut fake, &r, &[]).unwrap();
         assert_eq!((&st["stan"], &st["inne"]), (&t("wolny"), &Value::from(2)));
     }
 
@@ -1619,13 +1635,13 @@ mod testy {
         let r = obj(vec![("watek_id", t("w1")), ("cel", t("jarvo"))]);
         fake.db_przebiegi
             .insert("w1".to_string(), vec![obj(vec![("stan", t("czeka_na_zgode"))])]);
-        assert_eq!(stan_hermes(&mut fake, &r).unwrap()["stan"], t("czeka"));
+        assert_eq!(stan_hermes(&mut fake, &r, &[]).unwrap()["stan"], t("czeka"));
         fake.db_przebiegi
             .insert("w1".to_string(), vec![obj(vec![("stan", t("pracuje"))])]);
-        assert_eq!(stan_hermes(&mut fake, &r).unwrap()["stan"], t("pracuje"));
+        assert_eq!(stan_hermes(&mut fake, &r, &[]).unwrap()["stan"], t("pracuje"));
         fake.db_przebiegi
             .insert("w1".to_string(), vec![obj(vec![("stan", t("gotowe"))])]);
-        let kolejka = stan_hermes(&mut fake, &r).unwrap();
+        let kolejka = stan_hermes(&mut fake, &r, &[]).unwrap();
         assert_eq!(kolejka["stan"], t("kolejka"));
         assert_eq!(kolejka["czeka"], Value::from(1));
         fake.db_przebiegi.insert("w1".to_string(), Vec::new());
@@ -1633,14 +1649,66 @@ mod testy {
         fake.db_sesje
             .insert("w1".to_string(), vec![obj(vec![("sesja_id", t("s1"))])]);
         fake.dzierzawa = Ok(true);
-        assert_eq!(stan_hermes(&mut fake, &r).unwrap()["stan"], t("pracuje"));
+        assert_eq!(stan_hermes(&mut fake, &r, &[]).unwrap()["stan"], t("pracuje"));
         fake.dzierzawa = Err(BladTest::nowy("ValueError"));
         fake.db_watek
             .insert("w1".to_string(), obj(vec![("status", t("czeka"))]));
-        assert_eq!(stan_hermes(&mut fake, &r).unwrap()["stan"], t("czeka"));
+        assert_eq!(stan_hermes(&mut fake, &r, &[]).unwrap()["stan"], t("czeka"));
         fake.db_watek
             .insert("w1".to_string(), obj(vec![("status", t("wolny"))]));
-        assert_eq!(stan_hermes(&mut fake, &r).unwrap()["stan"], t("wolny"));
+        assert_eq!(stan_hermes(&mut fake, &r, &[]).unwrap()["stan"], t("wolny"));
+    }
+
+    /// 27.12: Jarvo wykonywał zadanie swoim pracownikiem, a nagłówek i lista rozmówców mówiły „wolny”.
+    #[test]
+    fn wolny_z_zadaniem_w_tle_mowi_co_robi_a_lista_ma_to_samo_co_zdarzenie() {
+        let mut fake = Fake::nowy();
+        fake.teraz = 10.0;
+        let mut stan = Stan::nowy(PathBuf::from("dane"));
+        stan.sync_at = 10.0;
+        let rozmowca = |klucz: &str, cel: &str, stan: &str| {
+            obj(vec![
+                ("klucz", t(klucz)),
+                ("nazwa", t(cel)),
+                ("zaplecze", t("hermes")),
+                ("cel", t(cel)),
+                ("watek_id", t(cel)),
+                ("stan", t(stan)),
+                ("kolejnosc", Value::from(0)),
+                ("kolejnosc_wlasna", Value::Null),
+            ])
+        };
+        fake.db_rozmowcy = vec![
+            rozmowca("f:jarvo", "jarvo", "wolny"),
+            rozmowca("f:web", "jarvo-web", "wolny"),
+        ];
+        let karta = |tytul: &str, wykonawca: &str| Karta {
+            task_id: "t_1".to_owned(),
+            tytul: tytul.to_owned(),
+            wykonawca: wykonawca.to_owned(),
+        };
+        fake.karty = vec![
+            karta("[M-1] Odpowiedź", "jarvo"),
+            karta("Raport", "jarvo-sherlock"),
+            karta("Link", "jarvo"),
+        ];
+        fake.db_zmien_wynik
+            .insert("f:jarvo".to_string(), rozmowca("f:jarvo", "jarvo", "w_tle"));
+        stany(&mut stan, &mut fake, false).unwrap();
+        assert_eq!(fake.db_zmienione, vec![("f:jarvo".to_string(), "w_tle".to_string())]);
+        assert_eq!(fake.hub[0].1["stan"], t("w_tle"));
+        assert_eq!(fake.hub[0].1["powod"], t("[M-1] Odpowiedź · Link"));
+        assert_eq!(
+            lista(&mut stan, &mut fake).unwrap()[0]["powod"],
+            t("[M-1] Odpowiedź · Link")
+        );
+
+        // odpowiedź w rozmowie jest ważniejsza niż praca w tle
+        let r = rozmowca("f:jarvo", "jarvo", "w_tle");
+        fake.db_przebiegi
+            .insert("jarvo".to_string(), vec![obj(vec![("stan", t("pracuje"))])]);
+        let karty = fake.karty.clone();
+        assert_eq!(stan_hermes(&mut fake, &r, &karty).unwrap()["stan"], t("pracuje"));
     }
 
     #[test]

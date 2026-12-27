@@ -123,11 +123,18 @@ const stanRozmowcy = (r) => {
   const st = STANY_ROZMOWCY.has(r && r.stan) ? r.stan : "offline";
   return st === "wolny" && (r.nieprzeczytane || 0) > 0 ? "odpowiedz" : st;
 };
-// w tej rozmowie wolny, a w innych pracuje (`inne`: w ilu); lista ma mówić to samo co Oś floty
-const stanListy = (r) => (stanRozmowcy(r) === "wolny" && r.inne > 0 ? "pracuje" : stanRozmowcy(r));
+// w tej rozmowie wolny albo z zadaniem w tle, a w innych pracuje (`inne`: w ilu); lista ma mówić to samo co Oś floty
+const stanListy = (r) => {
+  const st = stanRozmowcy(r);
+  return r.inne > 0 && (st === "wolny" || st === "w_tle") ? "pracuje" : st;
+};
+// „w tle” ma kolor kolejki
+const klasaStanu = (st) => `is-${st === "w_tle" ? "kolejka" : st}`;
 function slowoStanu(r, st = stanRozmowcy(r)) {
   if (st === "limit") return T("rozm.limit", { godz: Czas.godzina(r.limit_do) });
-  return st === "kolejka" ? T("rozm.kolejka", { n: Math.max(1, r.czeka || 0) }) : T(`rozm.${st}`);
+  if (st === "kolejka") return T("rozm.kolejka", { n: Math.max(1, r.czeka || 0) });
+  // sesja omp czeka na swoją pracę w tle, a agent floty sam wykonuje w tle zadanie z tablicy
+  return T(st === "w_tle" && r.zaplecze !== "omp" ? "rozm.w_tle_zadanie" : `rozm.${st}`);
 }
 // stan jako etykieta TARS (mono, wersaliki, kolor = stan: czerwień pracuje, bursztyn czeka) i reszta linijki
 // (podgląd ostatniej wiadomości, czekające w terminalu, powód niedostępności)
@@ -138,15 +145,15 @@ function LiniaStanu({ r, podglad = true }) {
   if (st === "terminal" && r.czeka > 0) cz.push(T("rozm.czeka_n", { n: r.czeka }));
   if (st !== stanRozmowcy(r)) cz.push(T("rozm.obok", { n: r.inne }));
   else if (st === "w_tle" && pracuja) cz.push(pracuja);
-  else if ((st === "offline" || st === "w_tle") && r.powod) cz.push(r.powod);
+  else if ((st === "offline" || st === "w_tle") && r.powod) cz.push(tytulKarty(r.powod));
   else if (podglad && r.podglad) cz.push(r.podglad);
-  return html`<em class=${`j-st is-${st === "w_tle" ? "kolejka" : st}`}>${slowoStanu(r, st)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
+  return html`<em class=${`j-st ${klasaStanu(st)}`}>${slowoStanu(r, st)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
 }
 
 function AwatarRozmowcy({ r, rozmiar = 34 }) {
   const a = useSklep((s) => s.agenci[agentRozmowcy(r)]);
   return html`<span class="j-rozm-av"><${Awatar} agent=${{ nazwa: r.nazwa, ...(a || { name: agentRozmowcy(r) }) }} r=${rozmiar}/>
-    <i class=${`j-rk is-${stanListy(r) === "w_tle" ? "kolejka" : stanListy(r)}`} aria-hidden="true"></i></span>`;
+    <i class=${`j-rk ${klasaStanu(stanListy(r))}`} aria-hidden="true"></i></span>`;
 }
 
 // rozmówca z aplikacją z własną stroną otwiera ją, reszta swoją rozmowę (trasaRozmowcy, 03-trasa.js)
@@ -275,7 +282,7 @@ function usePowiadomieniaRozmowcow() {
     let tekst = null;
     if (d.stan === "czeka" && poprzedni !== "czeka") tekst = T("rozm.powiadom_czeka");
     else if (d.powiadom) tekst = T("rozm.powiadom_kolejka", { n: Math.max(1, d.czeka || 0) });
-    else if (poprzedni === "pracuje" && d.stan === "wolny" && od && Date.now() / 1000 - od > 120) tekst = T("rozm.powiadom_koniec");
+    else if (poprzedni === "pracuje" && (d.stan === "wolny" || (d.stan === "w_tle" && r.zaplecze !== "omp")) && od && Date.now() / 1000 - od > 120) tekst = T("rozm.powiadom_koniec");
     if (!tekst || patrzy) return;
     try {
       const n = new Notification(`${nazwaRozmowcy(r)} · Jarvo`, { body: tekst, tag: `jarvo-${d.klucz}` });
