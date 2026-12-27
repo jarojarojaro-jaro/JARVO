@@ -312,10 +312,16 @@ function ZespolJarva({ grupa, ctx, delegacje, naDole, scroller, setNaEkranie }) 
   useEffect(() => {
     const el = scroller.current && scroller.current.querySelector(`[data-zespol="${CSS.escape(grupa.id)}"]`);
     if (!el || !window.IntersectionObserver) return undefined;
-    const ustaw = (widac) => setNaEkranie((s) => (s[grupa.id] === widac ? s : { ...s, [grupa.id]: widac }));
-    const io = new IntersectionObserver((w) => ustaw(w[w.length - 1].isIntersecting), { root: scroller.current, rootMargin: "-24px 0px 0px 0px" });
-    io.observe(el);
-    return () => { io.disconnect(); ustaw(undefined); };
+    const ustaw = (pole, jest) => setNaEkranie((s) => ({ ...s, [grupa.id]: { ...s[grupa.id], [pole]: jest } }));
+    const pilnuj = (pole, gora) => {
+      const io = new IntersectionObserver((w) => ustaw(pole, w[w.length - 1].isIntersecting), { root: scroller.current, rootMargin: `${gora}px 0px 0px 0px` });
+      io.observe(el);
+      return io;
+    };
+    // drugi obserwator sięga daleko nad ekran: nie widzi tylko bloku, który jest niżej. Strony nie da się odczytać z samego
+    // zniknięcia, bo skok na dół rozmowy przenosi blok spod ekranu nad ekran bez zdarzenia pierwszego obserwatora.
+    const haki = [pilnuj("widac", -24), pilnuj("nieNizej", 1e6)];
+    return () => { haki.forEach((io) => io.disconnect()); setNaEkranie((s) => ({ ...s, [grupa.id]: undefined })); };
   }, [grupa.id, !lista.length]);
   if (!lista.length) return null;
   return html`<${ListaPrac} klucz=${grupa.id} watek=${ctx.watek} lista=${lista} ctx=${ctx} naDole=${naDole} etykieta=${naglowekZadan(lista)}/>`;
@@ -403,7 +409,7 @@ function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, poza, pokazZespo
   });
   return html`<div class=${cx("j-po j-po-powrot is-zadania", klasaZadan(cel.zadania))}>
     <button type="button" class="j-po-g" onClick=${() => skocz(cel.id)}>
-      <${Ikona} n="up" r=${14}/><b class="j-po-t">${T("pod.powrot")}</b>
+      <${Ikona} n="up" r=${14} klasa=${poza.get(cel.id) === "down" ? "is-w-dol" : undefined}/><b class="j-po-t">${T("pod.powrot")}</b>
       <span class="j-po-n">${naglowekZadan(cel.zadania)}</span>
     </button>
     ${zywe.length > 0 && html`<${InneZlecenia} zlecenia=${zywe} skocz=${skocz}/>`}
