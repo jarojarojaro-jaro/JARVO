@@ -373,6 +373,12 @@ function SekcjaPowiadomienia() {
   const u = useSklep((s) => s.ustawienia);
   const wspiera = typeof window !== "undefined" && "Notification" in window;
   const [zgoda, setZgoda] = useState(wspiera ? Notification.permission : "brak");
+  useEffect(() => {
+    if (!wspiera) return;
+    const odswiez = () => setZgoda(Notification.permission);
+    window.addEventListener("focus", odswiez);
+    return () => window.removeEventListener("focus", odswiez);
+  }, [wspiera]);
   const powiadomienia = async (v) => {
     sklep.zmien("ustawienia", { powiadomienia: v, zapytano_o_powiadomienia: true });
     if (v && wspiera && Notification.permission === "default") setZgoda(await Notification.requestPermission());
@@ -380,7 +386,7 @@ function SekcjaPowiadomienia() {
   return html`<${Naglowek} id="powiadomienia"/>
     <div class="j-karta">
       <${Wiersz} ikona="alert" tytul=${T("ust.powiadomienia_przegladarki")} opis=${T(`ust.zgoda_${zgoda}`)}>
-        <${Przelacznik} wl=${u.powiadomienia && wspiera} disabled=${!wspiera || zgoda === "denied"} etykieta=${T("ust.powiadomienia_przegladarki")}
+        <${Przelacznik} wl=${u.powiadomienia && zgoda === "granted"} disabled=${!wspiera || zgoda === "denied"} etykieta=${T("ust.powiadomienia_przegladarki")}
           onZmien=${powiadomienia}/></${Wiersz}>
       <${Wiersz} ikona="play" tytul=${T("ust.dzwiek")} opis=${T("ust.dzwiek_opis")}>
         <${Przelacznik} wl=${u.dzwiek} etykieta=${T("ust.dzwiek")} onZmien=${(v) => sklep.zmien("ustawienia", { dzwiek: v })}/></${Wiersz}>

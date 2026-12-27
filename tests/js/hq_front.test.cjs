@@ -3415,6 +3415,41 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
     } finally { T.wymus = null; }
   });
 
+  test("Powiadomienia: bez zgody wyłączone, pierwsze włączenie pyta o zgodę, blokada nie udaje działania", () => {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    let pytania = 0, wlaczone = true;
+    const Notification = { permission: "default", requestPermission() { pytania++; return "granted"; } };
+    Object.assign(ctx, {
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
+      window: { Notification }, Notification, useState: (v) => [v, () => {}], useEffect() {},
+      useSklep: (f) => f({ ustawienia: { powiadomienia: wlaczone } }),
+      sklep: { zmien: (_, u) => { wlaczone = u.powiadomienia; } },
+    });
+    const widok = vm.runInContext("SekcjaPowiadomienia", ctx);
+    const przycisk = () => {
+      const w = widok()[1].dzieci[0].dzieci[0];
+      return w.typ(w.props).props;
+    };
+    try {
+      for (const jezyk of ["pl", "en"]) {
+        T.wymus = jezyk;
+        Notification.permission = "default";
+        const b = przycisk();
+        assert.strictEqual(b["aria-checked"], "false");
+        assert.strictEqual(b.disabled, false);
+        assert.strictEqual(b["aria-label"], jezyk === "pl" ? "Powiadomienia przeglądarki" : "Browser notifications");
+        pytania = 0;
+        b.onClick();
+        assert.strictEqual(pytania, 1);
+        Notification.permission = "granted";
+        assert.strictEqual(przycisk()["aria-checked"], "true");
+        Notification.permission = "denied";
+        assert.strictEqual(przycisk()["aria-checked"], "false");
+        assert.strictEqual(przycisk().disabled, true);
+      }
+    } finally { T.wymus = null; }
+  });
+
   test("Ustawienia › Użycie: konta z oknami w procentach z odnowieniem, bez liczb jednym zdaniem, PL i EN", () => {
     const ids = U.SEKCJE_USTAWIEN.map((s) => s.id);
     assert.ok(ids.indexOf("uzycie") === ids.indexOf("model") + 1 && ids.includes("eksport"));
