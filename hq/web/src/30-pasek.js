@@ -156,7 +156,7 @@ function LiniaStanu({ r, podglad = true }) {
   if (st === "terminal" && r.czeka > 0) cz.push(T("rozm.czeka_n", { n: r.czeka }));
   if (st !== stanRozmowcy(r)) cz.push(T("rozm.obok", { n: r.inne }));
   else if (st === "w_tle" && pracuja) cz.push(pracuja);
-  else if ((st === "offline" || st === "w_tle") && r.powod) cz.push(tytulKarty(r.powod));
+  else if ((st === "offline" || st === "w_tle") && r.powod) cz.push(tytulyPrac(r.powod));
   else if (podglad && r.podglad) cz.push(podgladRozmowcy(r));
   return html`<em class=${`j-st ${klasaStanu(st)}`}>${slowoStanu(r, st)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
 }

@@ -15,6 +15,8 @@ const MISJA_W_TYTULE = /^\s*\[[^\]]{1,60}\]\s*/;
 const SCIEZKA_W_KROKU = /(?<![:\w/\\])(?:[A-Za-z]:)?[\\/](?:[^\s\\/"']+[\\/])+([^\s\\/"']+[\\/][^\s\\/"']+)/g;
 const sciezkiKroku = (t) => String(t || "").replace(SCIEZKA_W_KROKU, "…/$1");
 const tytulKarty = (t) => String(t || "").replace(MISJA_W_TYTULE, "") || T("karta.bez_tytulu");
+// prace w tle rozmówcy: serwer łączy ich opisy znakiem „ · ”, a każdy tytuł zadania ma swój numer misji
+const tytulyPrac = (powod) => String(powod).split(" · ").map(tytulKarty).join(" · ");
 // etap na pasku: zablokowana i porzucona zostają przy pracy; etapy oceny mają tylko stare karty z historii
 const krokPaska = (etap) => ({ czeka: 0, gotowe: 2 }[etap] ?? 1);
 

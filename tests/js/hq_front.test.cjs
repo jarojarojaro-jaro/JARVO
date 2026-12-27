@@ -6008,6 +6008,8 @@ test("Rozmówca z zadaniem w tle: lista i nagłówek mówią to samo co blok zad
     for (const [j, slowo, czeka] of [["pl", "pracuje w tle", "czeka w tle"], ["en", "background task", "in background"]]) {
       T.wymus = j;
       eq(pokaz(r), { lista: ["j-st is-kolejka", slowo, "Odpowiedź na Reddicie"], naglowek: ["j-sygn is-kolejka", slowo, "Odpowiedź na Reddicie"] });
+      const dwie = pokaz({ ...r, powod: "[M-1] Raport · [M-2] Strona" });
+      eq([dwie.lista[2], dwie.naglowek[2]], ["Raport · Strona", "Raport · Strona"]);
       // sesja omp z żywą pracą w tle mówi jak dotąd, że na nią czeka
       eq(pokaz({ ...r, klucz: "s:op", cel: "op", zaplecze: "omp", powod: "budowa" }).lista, ["j-st is-kolejka", czeka, "budowa"]);
       eq(pokaz({ ...r, inne: 1 }).lista.slice(0, 2), ["j-st is-pracuje", T("rozm.pracuje")]);
