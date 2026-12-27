@@ -372,6 +372,7 @@ async fn chatgpt(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn po_podlaczeniu(stan: &Stan, wynik: WynikPodlaczenia) -> Response {
+    crate::limity::po_zapisie();
     let stan2 = stan.clone();
     let gotowosc = match spawn_blocking(move || po_zmianie_mozgu(&stan2.home, &stan2.jarvo_dir, &stan2.api_base)).await
     {
@@ -1896,6 +1897,35 @@ done
         let wynik = proba.output().unwrap();
         assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
         None
+    }
+
+    /// Panel pyta o plan nowego dostawcy zaraz po zapisie: limity sprzed zapisu nie mogą wrócić jako świeże.
+    #[test]
+    fn po_zmianie_dostawcy_limity_sprzed_zapisu_znikaja() {
+        let Some(dom) = w_osobnym_procesie("mozg::testy::po_zmianie_dostawcy_limity_sprzed_zapisu_znikaja", false)
+        else {
+            return;
+        };
+        let home = dom.join("dane");
+        let limity = crate::limity::z_wynikiem(&home, json!({"plany": {"hermes": {"commandcode": "GOAT"}}, "czas": 1}));
+        let stan = Stan {
+            jarvo_dir: Arc::new(home.join("jarvo")),
+            fleet: Arc::new(home.join("fleet.json")),
+            stan_wyboru: Arc::new(home.join("wybor.json")),
+            home: Arc::new(home),
+            api_base: Arc::new("http://127.0.0.1:1".to_owned()),
+            build_json: None,
+            katalog: Arc::default(),
+            zamek_mozgu: Arc::default(),
+            narzedzia: Arc::default(),
+        };
+        let wynik = WynikPodlaczenia {
+            dostawca: json!("openrouter"),
+            nazwa: json!("OpenRouter"),
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        assert_eq!(rt.block_on(po_podlaczeniu(&stan, wynik)).status(), 200);
+        assert_eq!(limity(), json!({}));
     }
 
     /// Próg historii jest liczony z bazy przy każdym pytaniu, a rutyny włączają się raz, tymi samymi poleceniami co

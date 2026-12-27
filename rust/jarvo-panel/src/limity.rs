@@ -1813,6 +1813,18 @@ pub(crate) fn po_zapisie() {
     }
 }
 
+/// Pamięć limitów panelu z gotowym wynikiem świeżego odczytu; oddaje to, co dostałby następny czytający.
+#[cfg(test)]
+pub(crate) fn z_wynikiem(home: &Path, wynik: Value) -> impl Fn() -> Value + use<> {
+    let l = instancja(home);
+    {
+        let mut stan = l.stan.lock().unwrap();
+        stan.wynik = Some(wynik);
+        stan.kiedy = Some(Instant::now());
+    }
+    move || l.stan.lock().unwrap().odpowiedz()
+}
+
 /// `swieze=1`: po turze; `swieze=2`: od dostawcy. Oba żądania przestrzegają wspólnej przerwy.
 fn swieze_z_zapytania(query: Option<&str>) -> (bool, bool) {
     let pary = url::form_urlencoded::parse(query.unwrap_or("").as_bytes());
