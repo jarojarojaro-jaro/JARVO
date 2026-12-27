@@ -3382,10 +3382,11 @@ pub fn komendy_czekajace(w: &Wpis) -> Result<Vec<PathBuf>, Blad> {
 
 /// Wynik z aktywnej gałęzi, także po utracie obu plików komendy. Nie używaj bieżącego
 /// kontekstu jako `po`: następny krok może już zużyć kolejne tokeny.
-pub fn wynik_kompresji_od(w: &Wpis, od: f64) -> Result<Option<Value>, Blad> {
+fn wynik_kompresji_miedzy(w: &Wpis, od: f64, do_czasu: f64) -> Result<Option<Value>, Blad> {
+    let do_czasu = do_czasu.min(od + KOMENDA_MAKS_S);
     let mut sesja = podsumowanie_od(w, &BrakZaleznosci, Some(od))?;
     let mut k = sesja["kompresja"].take();
-    if k["czas"].as_f64().is_none_or(|t| t <= od) {
+    if k["czas"].as_f64().is_none_or(|t| t <= od || t > do_czasu) {
         return Ok(None);
     }
     let zapis = wczytaj_json(&skrzynka_path(w)?.join(PLIK_LICZNIKA))?;
@@ -3401,6 +3402,30 @@ pub fn wynik_kompresji_od(w: &Wpis, od: f64) -> Result<Option<Value>, Blad> {
 
 /// Wynik komendy: {stan, wynik, blad} i opcjonalnie kompresja.
 pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
+    wynik_komendy_do(w, klucz, None)
+}
+
+/// Po utracie plików wolno odtworzyć wynik tylko w znanym przedziale zlecenia.
+/// Odpowiedź RPC pod kluczem, również odmowa, zawsze ma pierwszeństwo.
+pub fn wynik_komendy_z_osi(
+    w: &Wpis,
+    klucz: &str,
+    nazwa: &str,
+    od: f64,
+    koniec: Option<f64>,
+) -> Result<Value, Blad> {
+    let st = wynik_komendy_do(w, klucz, koniec)?;
+    if st["stan"] == "brak"
+        && nazwa == "compact"
+        && let Some(do_czasu) = koniec
+        && let Some(k) = wynik_kompresji_miedzy(w, od, do_czasu)?
+    {
+        return Ok(k);
+    }
+    Ok(st)
+}
+
+fn wynik_komendy_do(w: &Wpis, klucz: &str, koniec_osi: Option<f64>) -> Result<Value, Blad> {
     if !pelny_klucz(klucz) {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "zły klucz komendy"));
     }
@@ -3423,22 +3448,25 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
     if let Some(Value::Object(d)) = zlecenie {
         let pracuje = d.get("stan").and_then(Value::as_str) == Some("pracuje");
         let od = d.get("czas").and_then(Value::as_str).and_then(iso_epoch);
+        // Limit od złożenia obejmuje kolejkę. Żywy proces nie dowodzi, że tura robi postępy.
+        let poczatek = od.or_else(|| fs::metadata(&p).ok().and_then(|m| mtime_float(&m)));
+        let teraz = teraz_epoch();
+        let wiek = poczatek.map_or(0.0, |t| teraz - t);
+        let zerwana = d.get("skrzynka_pid").is_some_and(|pid| !zyje(pid));
+        let bez_rpc = wiek > START_S && proces_skrzynki(w, None, &BrakZaleznosci)?.is_none();
+        let do_czasu = koniec_osi.or_else(|| d.get("koniec").and_then(Value::as_str).and_then(iso_epoch));
         let kompresja = if d.get("nazwa").and_then(Value::as_str) == Some("compact")
             && let Some(od) = od
+            && (!zerwana || do_czasu.is_some())
         {
-            wynik_kompresji_od(w, od)?
+            let granica = do_czasu.unwrap_or(if bez_rpc { od + START_S } else { teraz });
+            wynik_kompresji_miedzy(w, od, granica)?
         } else {
             None
         };
-        // Limit od złożenia obejmuje kolejkę. Żywy proces nie dowodzi, że tura robi postępy.
-        let poczatek = od.or_else(|| fs::metadata(&p).ok().and_then(|m| mtime_float(&m)));
-        let wiek = poczatek.map_or(0.0, |t| teraz_epoch() - t);
         let koniec = if let Some(k) = kompresja {
             Some(k)
-        } else if d.get("skrzynka_pid").is_some_and(|pid| !zyje(pid))
-            || (wiek > START_S && proces_skrzynki(w, None, &BrakZaleznosci)?.is_none())
-            || wiek >= KOMENDA_MAKS_S
-        {
+        } else if zerwana || bez_rpc || wiek >= KOMENDA_MAKS_S || do_czasu.is_some() {
             Some(serde_json::json!({"stan": "blad", "wynik": "", "blad": "komenda_przerwana"}))
         } else {
             None

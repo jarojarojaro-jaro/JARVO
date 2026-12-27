@@ -4864,23 +4864,16 @@ impl Drop for Obserwacja {
     }
 }
 
-fn stan_komendy(w: &Wpis, klucz: &str, nazwa: &str, od: f64) -> Result<Value, Blad> {
-    let st = hq_omp_sesje::wynik_komendy(w, klucz)?;
-    if nazwa == "compact"
-        && matches!(st["stan"].as_str(), Some("brak" | "blad"))
-        && let Some(wynik) = hq_omp_sesje::wynik_kompresji_od(w, od)?
-    {
-        return Ok(wynik);
-    }
-    Ok(st)
-}
-
 async fn czekaj_na_komende(w: &Wpis, klucz: &str, nazwa: &str, od: f64, ile_s: Option<f64>) -> Option<Wynik> {
     let koniec = ile_s.map(|s| monotonic_s() + s);
     let dane = Arc::new((w.clone(), klucz.to_owned(), nazwa.to_owned()));
     loop {
         let d = dane.clone();
-        let st = match tokio::task::spawn_blocking(move || stan_komendy(&d.0, &d.1, &d.2, od)).await {
+        let st = match tokio::task::spawn_blocking(move || {
+            hq_omp_sesje::wynik_komendy_z_osi(&d.0, &d.1, &d.2, od, None)
+        })
+        .await
+        {
             Ok(Ok(v)) => v,
             Ok(Err(e)) => json!({"stan": "blad", "blad": blad_nazwa(&e)}),
             Err(_) => json!({"stan": "blad", "blad": "RuntimeError"}),
@@ -4898,7 +4891,12 @@ async fn czekaj_na_komende(w: &Wpis, klucz: &str, nazwa: &str, od: f64, ile_s: O
 fn wynik_omp(nazwa: &str, st: &Value) -> Wynik {
     let kk = kod(&format!("/{nazwa}"));
     if st["stan"] == "brak" || st["blad"] == "komenda_przerwana" {
-        let mut wynik = if nazwa == "compact" {
+        let mut wynik = if nazwa == "compact" && st["stan"] == "brak" {
+            Wynik::blad(
+                "Brak potwierdzenia kompresji. Możesz spróbować ponownie.",
+                "Compaction was not confirmed. You can try again.",
+            )
+        } else if nazwa == "compact" {
             Wynik::blad(
                 "Kompresja nie doszła do skutku. Możesz spróbować ponownie.",
                 "Context was not compacted. You can try again.",
@@ -5794,7 +5792,7 @@ pub(crate) fn odtworz_komendy(rej: &crate::rejestr::Rejestr, wid: &str, strona: 
         }
         let st = sesja
             .as_ref()
-            .and_then(|w| stan_komendy(w, &klucz, nazwa, od).ok())
+            .and_then(|w| hq_omp_sesje::wynik_komendy_z_osi(w, &klucz, nazwa, od, d["koniec_at"].as_f64()).ok())
             .unwrap_or_else(|| json!({"stan":"brak"}));
         if matches!(st["stan"].as_str(), Some("kolejka" | "pracuje")) {
             if let Some(w) = &sesja
@@ -6322,6 +6320,33 @@ mod testy {
             }
         }
 
+        fn wpis_trwa(&self, klucz: &str, od: f64, koniec: Option<f64>) -> Value {
+            let db = self.stan.rej.db().unwrap();
+            let mut k = KontekstDb {
+                ot: &mut crate::rozmowy::System,
+                przerwanie: &mut || Ok(()),
+            };
+            let d = json!({"typ": "komenda", "komenda": "compact", "polecenie": "/compact", "agent": "s:op",
+                           "trwa": true, "start_at": od, "koniec_at": koniec});
+            let wpis = db
+                .dodaj_wpis(
+                    &mut k,
+                    &self.watek,
+                    "system",
+                    "/compact",
+                    "",
+                    &[],
+                    "jarvo",
+                    &[],
+                    &[],
+                    d.as_object().unwrap(),
+                    Some(klucz),
+                    Some(od),
+                )
+                .unwrap();
+            json!({"pozycje": [{"rodzaj": "system", "wpis": wpis}]})
+        }
+
         fn wyslij(&self) -> tokio::task::JoinHandle<Response> {
             let cialo = json!({"tekst": "/licz", "watek": self.watek, "klucz": "k1"}).to_string();
             let zadanie = Request::builder()
@@ -6369,6 +6394,34 @@ mod testy {
         let dane = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
         let d: Value = serde_json::from_slice(&dane).unwrap();
         assert_eq!(d["licznik"]["model"], model["model"]);
+    }
+
+    #[tokio::test]
+    async fn przeglad_322_odmowa_rpc_ma_pierwszenstwo_przed_pozniejsza_kompresja() {
+        let p = Proba::nowa();
+        let czas = chrono::DateTime::parse_from_rfc3339("2026-12-27T18:15:07Z")
+            .unwrap()
+            .timestamp() as f64;
+        let home = p.kat.path();
+        let wpis = json!({"type": "compaction", "id": "a", "parentId": null, "timestamp": "2026-12-27T18:15:07Z",
+                          "tokensBefore": 90000, "tokensAfter": 10000});
+        std::fs::write(home.join("sesje/test_01a13b13-14db.jsonl"), format!("{wpis}\n")).unwrap();
+        hq_omp_sesje::zapisz_atomowo(
+            &home.join("skrzynka/komendy/zrobione/odmowa.json"),
+            &json!({"stan": "blad", "blad": "RPC denied", "koniec": "2026-12-27T18:15:06Z"}),
+        )
+        .unwrap();
+        for (klucz, koniec) in [("odmowa", Some(czas + 1.0)), ("zerwana", Some(czas - 1.0)), ("utrata", None)] {
+            let mut strona = p.wpis_trwa(klucz, czas - 3.0, koniec);
+            odtworz_komendy(&p.stan.rej, &p.watek, &mut strona).unwrap();
+            let d = &strona["pozycje"][0]["wpis"]["dane"];
+            assert_eq!(d["ok"], false, "{klucz}");
+            assert!(d.get("kompresja").is_none());
+            if klucz == "odmowa" {
+                assert!(d["wynik"].as_str().unwrap().contains("RPC denied"));
+                assert!(d["wynik_en"].as_str().unwrap().contains("RPC denied"));
+            }
+        }
     }
 
     #[tokio::test]
@@ -6439,7 +6492,8 @@ mod testy {
             ("c", "licz", czas + 2.0),
         ] {
             let tekst = format!("/{nazwa}");
-            let d = json!({"typ": "komenda", "komenda": nazwa, "polecenie": tekst, "agent": "s:op", "trwa": true});
+            let d = json!({"typ": "komenda", "komenda": nazwa, "polecenie": tekst, "agent": "s:op",
+                           "trwa": true, "koniec_at": at + 2.0});
             db.dodaj_wpis(
                 &mut k,
                 &p.watek,
