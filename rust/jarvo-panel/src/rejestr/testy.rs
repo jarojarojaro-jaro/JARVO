@@ -1209,3 +1209,40 @@ async fn stop_w_chwili_przyjecia_zatrzymuje_ture_w_bramie() {
         .unwrap();
     assert_eq!(p["stan"], "zatrzymywanie");
 }
+
+/// Neon, cały kod 7: dwie wiadomości z kolejki szły do trwającej tury równocześnie i nowsza mogła wejść pierwsza.
+#[tokio::test]
+async fn wiadomosci_z_kolejki_wchodza_do_tury_po_kolei() {
+    let mut panel = PanelPrzyBramie::nowy().await;
+    // zlecenie czeka na koniec tury, ale nie wstrzymuje wiadomości właściciela
+    let zlecenie = panel.przebieg(&panel.wid, "zlecenie");
+    let p = panel.rej.przebieg(&zlecenie).unwrap();
+    panel.rej.zmien(&p, mapa_z_pol(vec![("zrodlo", json!("przekaz"))]));
+    let mut pidy = Vec::new();
+    for tekst in ["pierwsza", "druga", "trzecia"] {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        pidy.push(panel.przebieg(&panel.wid, tekst));
+    }
+    let runda = |panel: &PanelPrzyBramie| panel.rej.runda_wew(&mut panel.rej.stan_lock());
+    for (pid, tekst) in pidy.iter().zip(["pierwsza", "druga", "trzecia"]) {
+        runda(&panel);
+        let (sciezka, cialo) = panel.zadanie().await;
+        assert!(sciezka.ends_with("/run_1/steer"));
+        assert!(cialo["input"].as_str().unwrap().contains(tekst), "{cialo}");
+        // brama jeszcze nie odpowiedziała
+        runda(&panel);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(
+            panel.zadania.try_recv().is_err(),
+            "następna przed odpowiedzią na „{tekst}”"
+        );
+        panel.wpusc.add_permits(1);
+        for _ in 0..500 {
+            if !panel.rej.stan_lock().w_locie.contains(pid) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+    assert_eq!(panel.rej.przebieg(&zlecenie).unwrap()["stan"], "kolejka");
+}

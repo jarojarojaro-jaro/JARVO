@@ -4802,28 +4802,26 @@ impl Rejestr {
         }
     }
 
-    fn auto_dopisz_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> bool {
-        let zrodlo = {
-            let z = jako_tekst(p.get("zrodlo"));
-            if z.is_empty() { "wlasciciel".to_owned() } else { z }
+    /// Wiadomość właściciela wchodzi do trwającej tury. Zlecenie i meldunek programu czekają na koniec pracy agenta, tak
+    /// samo jak przy wysyłce (`zapisy.rs`).
+    fn wchodzi_do_tury(p: &Map<String, Value>) -> bool {
+        let pole = |k: &str, domyslnie: &str| {
+            let v = jako_tekst(p.get(k));
+            v.is_empty() || v == domyslnie
         };
-        let rola = {
-            let r = jako_tekst(p.get("rola"));
-            if r.is_empty() { "rozmowa".to_owned() } else { r }
-        };
-        if zrodlo != "wlasciciel" || rola != "rozmowa" {
+        if !pole("zrodlo", "wlasciciel") || !pole("rola", "rozmowa") {
             return false;
         }
-        let wid = jako_tekst(p.get("watek_id"));
-        let agent = jako_tekst(p.get("agent"));
-        // meldunek programu czeka na koniec pracy agenta, tak samo jak przy wysyłce (`zapisy.rs`)
         let prosba = payload_map(p)
             .get("prosba")
             .map(hq_rozmowy::tekst_z_value)
             .unwrap_or_default();
-        if !agent.starts_with("s:") && crate::os_floty::automat(&prosba).is_some() {
-            return false;
-        }
+        jako_tekst(p.get("agent")).starts_with("s:") || crate::os_floty::automat(&prosba).is_none()
+    }
+
+    fn auto_dopisz_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> bool {
+        let wid = jako_tekst(p.get("watek_id"));
+        let agent = jako_tekst(p.get("agent"));
         let (cel, _powod) = self.do_dopisania(&wid, &agent, true);
         let Some(cel) = cel else {
             return false;
@@ -4840,6 +4838,8 @@ impl Rejestr {
         let rej = self.clone();
         self.spawn(async move {
             let _ = rej.dopisz_z_kolejki(&pid, &cel_id, None, false).await;
+            // kolej na następną wiadomość do tej tury
+            rej.obudz();
         });
         true
     }
@@ -5891,8 +5891,16 @@ impl Rejestr {
         let aktywne = db.przebiegi_aktywne(db.polaczenie()).unwrap_or_default();
         let mut w_limicie = 0usize;
         let mut zajete: HashSet<(String, String, String)> = HashSet::new();
+        // Do trwającej tury wiadomości właściciela wchodzą pojedynczo i po kolei: następna dopiero, gdy brama odpowie na
+        // poprzednią, a za odrzuconą czekają wszystkie nowsze.
+        let mut dopisywane: HashSet<(String, String, String)> = HashSet::new();
         for p in &aktywne {
             let stan = jako_tekst(p.get("stan"));
+            if stan == "dopisany" && st.w_locie.contains(&jako_tekst(p.get("id"))) {
+                let rola = Some(jako_tekst(p.get("rola"))).filter(|r| !r.is_empty());
+                let rola = rola.unwrap_or_else(|| "rozmowa".to_owned());
+                dopisywane.insert((jako_tekst(p.get("watek_id")), jako_tekst(p.get("agent")), rola));
+            }
             // nierozstrzygnięty dopisek skończonej tury jest przed wiadomościami napisanymi po nim
             if stan == "dopisany"
                 && jako_tekst(p.get("zaplecze")) != "omp"
@@ -5958,7 +5966,11 @@ impl Rejestr {
             let k = (wid.clone(), agent.clone(), rola.clone());
             if zajete.contains(&k) || widziane.contains(&k) {
                 widziane.insert(k.clone());
-                if zajete.contains(&k) && self.auto_dopisz_wew(st, &p) {
+                if zajete.contains(&k)
+                    && Self::wchodzi_do_tury(&p)
+                    && dopisywane.insert(k)
+                    && self.auto_dopisz_wew(st, &p)
+                {
                     continue;
                 }
                 let biez = self.przebieg(&pid).unwrap_or_else(|| p.clone());
