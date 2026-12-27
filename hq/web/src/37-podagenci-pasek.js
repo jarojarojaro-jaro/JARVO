@@ -305,9 +305,18 @@ function PasekPodagentowOmp({ klucz, watek, lista }) {
   return html`<${ListaPrac} klucz=${klucz} watek=${watek} lista=${lista} etykieta=${T("pod.lista", { nazwa })}/>`;
 }
 
-function ZespolJarva({ grupa, ctx, delegacje, naDole }) {
+function ZespolJarva({ grupa, ctx, delegacje, naDole, scroller, setNaEkranie }) {
   const karty = useSklep((s) => s.karty);
   const lista = zadaniaZespolu(grupa, karty, delegacje);
+  // „Wróć do zadań” pokazuje się tylko, gdy bloku nie widać; sam rąbek przy krawędzi się nie liczy
+  useEffect(() => {
+    const el = scroller.current && scroller.current.querySelector(`[data-zespol="${CSS.escape(grupa.id)}"]`);
+    if (!el || !window.IntersectionObserver) return undefined;
+    const ustaw = (widac) => setNaEkranie((s) => (s[grupa.id] === widac ? s : { ...s, [grupa.id]: widac }));
+    const io = new IntersectionObserver((w) => ustaw(w[w.length - 1].isIntersecting), { root: scroller.current, rootMargin: "-36px 0px" });
+    io.observe(el);
+    return () => { io.disconnect(); ustaw(undefined); };
+  }, [grupa.id, !lista.length]);
   if (!lista.length) return null;
   return html`<${ListaPrac} klucz=${grupa.id} watek=${ctx.watek} lista=${lista} ctx=${ctx} naDole=${naDole} etykieta=${naglowekZadan(lista)}/>`;
 }
@@ -340,7 +349,10 @@ function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
 }
 
 // Jeden odczyt delegacji dla wszystkich zleceń wątku. Kartami, także w zwiniętych grupach, zajmuje się useKartyWatku.
-function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole, pokazZespol }) {
+// Pasek jest tylko wtedy, gdy zadanie trwa albo czeka na właściciela, a jego bloku nie widać (27.12 właściciel: „jest
+// jakiś dziwny wróć do zadań, po co to”); lista „Inne zlecenia” tylko przy kolejnych takich blokach.
+const ZYWE_ZADANIA = new Set(["pracuje", "pomoc"]);
+function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, poza, pokazZespol }) {
   const karty = useSklep((s) => s.karty);
   const klucz = grupy.flatMap((g) => g.pidy).join(",");
   // serwer zna delegację tury dopiero po jej końcu (kroki zapisuje razem z nim), więc koniec każdej tury to nowy odczyt
@@ -360,30 +372,24 @@ function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole
     pobierz();
     return () => { zyje = false; clearTimeout(t); };
   }, [watek, klucz, trwajace]);
-  const widoczne = grupy.filter((g) => g.karty.length || delegacje.some((d) => g.pidy.includes(d.przebieg_id) && d.zadania.length));
-  if (!widoczne.length) return null;
-  const cel = widoczne.findLast((g) => g.karty.some((x) => !KARTY_KONCOWE.has(kartaZadania(x, karty[x.karta.task_id])?.etap))
-    || delegacje.some((d) => !d.koniec && g.pidy.includes(d.przebieg_id))) || widoczne.at(-1);
+  const zywe = grupy.filter((g) => poza.has(g.id)).map((g) => ({ id: g.id, ts: g.ts, zadania: zadaniaZespolu(g, karty, delegacje) }))
+    .filter((g) => g.zadania.some((p) => ZYWE_ZADANIA.has(p.stan)));
+  const cel = zywe.pop();
+  if (!cel) return null;
   const skocz = (id) => pokazZespol(id, () => {
-    const el = scroller.current, b = el.querySelector(`[data-zespol="${CSS.escape(id)}"] > .j-po-g`);
+    const b = document.querySelector(`[data-zespol="${CSS.escape(id)}"] > .j-po-g`);
     if (!b) return;
-    naDole.current = false;
     if (b.getAttribute("aria-expanded") !== "true") b.click();
     b.focus({ preventScroll: true });
-    el.scrollTop += b.getBoundingClientRect().top - el.getBoundingClientRect().top;
   });
-  const zadania = zadaniaZespolu(cel, karty, delegacje);
-  return html`<div class=${cx("j-po j-po-powrot is-zadania", klasaZadan(zadania))}>
+  return html`<div class=${cx("j-po j-po-powrot is-zadania", klasaZadan(cel.zadania))}>
     <button type="button" class="j-po-g" onClick=${() => skocz(cel.id)}>
       <${Ikona} n="up" r=${14}/><b class="j-po-t">${T("pod.powrot")}</b>
-      <span class="j-po-n">${naglowekZadan(zadania)}</span>
+      <span class="j-po-n">${naglowekZadan(cel.zadania)}</span>
     </button>
-    ${widoczne.length > 1 && html`<select aria-label=${T("pod.inne")} value="" onChange=${(e) => { skocz(e.target.value); e.target.value = ""; }}>
+    ${zywe.length > 0 && html`<select aria-label=${T("pod.inne")} value="" onChange=${(e) => { skocz(e.target.value); e.target.value = ""; }}>
       <option disabled value="">${T("pod.inne")}</option>
-      ${widoczne.map((g) => {
-        const opis = g.karty.length ? tytulKarty(g.karty[0].karta.tytul) : zadaniaZespolu(g, karty, delegacje)[0].opis;
-        return html`<option key=${g.id} value=${g.id}>${Czas.godzina(g.ts)} · ${opis}</option>`;
-      })}
+      ${zywe.map((g) => html`<option key=${g.id} value=${g.id}>${Czas.godzina(g.ts)} · ${g.zadania[0].opis}</option>`)}
     </select>`}
   </div>`;
 }

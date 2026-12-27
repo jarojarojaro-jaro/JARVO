@@ -1091,8 +1091,10 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   „Zobacz, jak pracuje …” przebieg pracy wykonawcy (dla starych kart z historii także sędziego).
   W rozmowie Jarva karty i podagenci jednego zlecenia tworzą zwijany blok pod zapowiedzią pracy. Ponowienie
   aktualizuje ten sam wiersz, a wynik i pliki otwiera się w nim zamiast szukać osobnej wiadomości o końcu.
-  „Wróć do zadań” nad polem pisania otwiera ostatnią grupę w toku albo ostatnią zakończoną. Gdy grup jest więcej,
-  można wybrać inną po godzinie i celu. Stan z `GET /karty`
+  Kolor bloku to jego najpilniejszy stan w kolorach listy rozmówców (praca jak „w tle”), a czerwień tylko błąd.
+  „Wróć do zadań” nad polem pisania jest tylko wtedy, gdy zadanie trwa albo czeka na właściciela, a jego bloku nie
+  widać; nagłówek bloku staje pod górną krawędzią i zostaje tam do pierwszego przewinięcia. „Inne zlecenia” są tylko
+  przy kolejnych takich blokach. Stan z `GET /karty`
   co 4 s, dopóki któraś karta wątku nie jest gotowa, i od razu po `watek.os`; w ukrytej karcie przeglądarki bez
   odpytywania. **Czeka na decyzję** oznacza pytanie z polem odpowiedzi. Przeszkoda techniczna pokazuje
   przyczynę i kto się nią zajmuje. Czas pracy i oczekiwania są osobno. Po wznowieniu lub zakończeniu zadania

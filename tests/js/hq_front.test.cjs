@@ -536,7 +536,8 @@ function oknoWatku() {
   const watek = { nieprzeczytane: 0 };
   const stan = { os: { w: os }, watki: { w: watek }, przebiegi: {}, wysylane: {}, ustawienia: {} };
   const el = { scrollHeight: 2400, clientHeight: 600, scrollTop: 0, scrollTo() { this.scrollTop = 1800; },
-    querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: 600 }) };
+    querySelector: (s) => { const id = /data-zespol="(.+?)"/.exec(s)?.[1]; return narysowane.includes(id) ? dymek(id) : null; },
+    getBoundingClientRect: () => ({ top: 0, bottom: 600 }) };
   // układ: narysowane dymki jeden pod drugim, każdy po 60 px albo tyle, ile ma w `wysokosci`
   const wysokosci = {}, dymki = {};
   let narysowane = [], obserwuj, urosla, pilnujGory, widacGore;
@@ -551,6 +552,7 @@ function oknoWatku() {
     IntersectionObserver: class { constructor(f) { widacGore = () => f([{ isIntersecting: true }]); } observe() {} },
     ResizeObserver: class { constructor(f) { urosla = f; } observe() {} },
     useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
+    CSS: { escape: (x) => x },
     React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) }, window: { IntersectionObserver: true, ResizeObserver: true },
     html: htm.bind((typ, props) => { const w = { typ, ...props }; wezly.push(w); return w; }), cx: (x) => x,
     akcje: { wczesniejsze() { pobrania++; } }, Spinner: 0, Ikona: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E" });
@@ -563,14 +565,14 @@ function oknoWatku() {
     klasa("j-watek-s").ref.current = el;
     klasa("j-os").ref.current = tresc;
     klasa("j-os-gora").ref.current = {};
-    narysowane = wezly.filter((w) => w.x).map((w) => w.x.id);
+    narysowane = wezly.map((w) => (w.x || w.grupa)?.id).filter(Boolean);
     sprzatanie = efekty.map((f) => f()).filter(Boolean);
     return wezly;
   };
   const przewin = (t) => { el.scrollTop = t; klasa("j-watek-s").onScroll({ currentTarget: el }); };
   const rosnie = (id, px) => { wysokosci[id] = px; obserwuj(); urosla(); };
   const gora = () => { pilnujGory(); widacGore(); };
-  return { os, watek, el, klasa, rysuj, miejsce, przewin, rosnie, gora, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  return { os, watek, el, klasa, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -679,19 +681,50 @@ test("Odpowiedź pisana na dole nie ściąga widoku po kliknięciu „Wcześniej
   }
 });
 
-test("Powrót do zespołu nie odcina wcześniejszych wiadomości ani nie cofa skoku po doczytaniu", () => {
-  const o = oknoWatku();
-  o.os.pozycje = [p("pytanie"), { id: "z", rodzaj: "zespol", karty: [], pidy: [] }, p("wynik")];
-  const w = o.rysuj();
-  o.klasa("j-link j-wczesniej").onClick();
-  o.os.laduje = true;
-  w.find((x) => x.nazwa === "PowrotDoZadan").pokazZespol("z", () => { o.el.scrollTop = 350; });
-  assert.ok(o.rysuj().some((x) => x.x?.id === "pytanie"));
-  o.os.laduje = false;
-  o.os.pozycje.unshift(p("początek"));
-  o.el.scrollHeight += 600;
-  o.rysuj();
-  assert.strictEqual(o.el.scrollTop, 350);
+// 27.12 właściciel: „jest jakiś dziwny wróć do zadań i to wraca randomowo do tekstu”
+test("Wróć do zadań: nagłówek bloku staje pod górną krawędzią i zostaje tam, gdy zmienia się treść nad nim i pod nim", () => {
+  for (const [ile, miejsceZ] of [[40, 3], [40, 26], [14, 3]]) {     // nad oknem osi, w oknie, krótka rozmowa z blokiem przy dole
+    const o = oknoWatku();
+    let t = 0;
+    const suma = () => o.narysowane().reduce((s, id) => s + (o.wysokosci[id] ?? 60), 0), dol = () => Math.max(0, suma() - 600);
+    Object.defineProperty(o.el, "scrollHeight", { get: suma });
+    Object.defineProperty(o.el, "scrollTop", { get: () => t, set: (v) => { t = Math.max(0, Math.min(v, dol())); } });
+    o.el.scrollTo = () => { t = dol(); };
+    o.os.pozycje.length = ile;
+    o.os.pozycje.splice(miejsceZ, 0, { id: "z", rodzaj: "zespol", karty: [], pidy: [] });
+    o.wysokosci.z = 36;
+    const zdarzenie = () => o.klasa("j-watek-s").onScroll({ currentTarget: o.el });
+    let otwarte = 0;
+    const otworz = () => { otwarte++; };
+    const skocz = () => o.pasek().pokazZespol("z", otworz);
+    o.rysuj(); o.rysuj();
+    zdarzenie();
+    skocz();
+    o.rysuj(); o.rysuj();
+    zdarzenie();
+    assert.strictEqual(otwarte, 1);
+    o.rosnie("z", 200);                                             // blok rozwija się dopiero po przewinięciu
+    zdarzenie();
+    // na samym początku narysowanej osi nad blokiem nie ma jeszcze czego odsłonić
+    const stoi = o.narysowane()[0] === "z" ? 0 : 24;
+    assert.strictEqual(o.miejsce("z"), stoi, `${ile}/${miejsceZ}`);
+    o.rosnie(o.narysowane().at(-1), 700);                           // agent pisze na dole
+    zdarzenie();
+    assert.strictEqual(o.miejsce("z"), stoi);
+    while (!o.pobrania()) { o.gora(); o.rysuj(); zdarzenie(); }     // starsze wiadomości z pamięci, potem z serwera
+    o.os.laduje = true;
+    o.rysuj();
+    o.os.laduje = false;
+    o.os.pozycje.unshift(...Array.from({ length: 30 }, (_, i) => p(`s${i}`, { przebieg_id: `s${i}` })));
+    o.rysuj();
+    zdarzenie();
+    o.rosnie("s29", 340);                                           // obraz nad blokiem dostaje wysokość
+    zdarzenie();
+    assert.strictEqual(o.miejsce("z"), 24);
+    o.przewin(t + 90);                                              // właściciel przewija sam: skok już nie trzyma
+    o.rosnie(o.narysowane().at(-1), 900);
+    assert.strictEqual(o.miejsce("z"), -66);
+  }
 });
 
 function widokiRozmow() {
@@ -3287,6 +3320,42 @@ test("Podgląd na żywo: „Przejmij” zamienia klik i klawisz właściciela na
   for (const m of ["Shift", "Control", "Alt", "Meta", "Dead", "Unidentified"]) assert.strictEqual(kl(m), null, m);
 });
 
+test("Wróć do zadań: pasek tylko przy trwającym zadaniu poza widokiem, „Inne zlecenia” tylko przy kolejnych takich", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const karty = {}, skoki = [];
+  const ctx = vm.createContext({ T, React: {}, SLOWNIK: { pl: {}, en: {} }, isPL: () => T.wymus !== "en", Zasoby: { daj() {} }, Os, Czas, nazwaAgenta: (a) => a,
+    L: (pl, en) => (T.wymus === "en" ? en : pl), useSklep: (f) => f({ karty, przebiegi: {} }), useEffect() {}, cx: (...a) => a.filter(Boolean).join(" "), Ikona: "i",
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })) });
+  Object.assign(SLOWNIK.pl, PODAGENTY.SLOWNIK.pl); Object.assign(SLOWNIK.en, PODAGENTY.SLOWNIK.en);
+  const { PowrotDoZadan } = vm.runInContext(["13-markdown.js", "35-karty.js", "37-podagenci-pasek.js"].map(zrodloStartu).join("\n") + "\n;({ PowrotDoZadan })", ctx);
+  const grupy = ["a", "b", "c"].map((id, i) => ({ id, ts: i, pidy: [], karty: [{ karta: { task_id: id, agent: "jarvo", tytul: `Zlecenie ${id}` } }] }));
+  const pasek = (etapy, poza) => {
+    Object.assign(karty, Object.fromEntries(Object.entries(etapy).map(([id, e]) => [id, { agent: "jarvo", tytul: `Zlecenie ${id}`, ...(typeof e === "string" ? { etap: e } : e) }])));
+    const w = PowrotDoZadan({ grupy, watek: "w", delegacje: [], poza: new Set(poza), pokazZespol: (id) => skoki.push(id) });
+    if (!w) return null;
+    const teksty = (x) => (Array.isArray(x) ? x.flatMap(teksty) : typeof x === "string" ? [x] : x?.dzieci ? teksty(x.dzieci) : []);
+    const [guzik, wybor] = w.dzieci;
+    return { napis: teksty(guzik).join(" "), klik: guzik.props.onClick, wybor: wybor ? [wybor.props["aria-label"], ...wybor.dzieci.flat().slice(1).map((o) => o.props.value)] : null };
+  };
+  const wszedzie = ["a", "b", "c"], gotowe = { a: "gotowe", b: "gotowe", c: "gotowe" };
+  try {
+    for (const [j, napis, inne] of [["pl", "Wróć do zadań 1 zadanie: 1 w toku", "Inne zlecenia"], ["en", "Back to tasks 1 task: 1 in progress", "Other assignments"]]) {
+      T.wymus = j;
+      // (a) nic nie trwa, stan nieznany, przeszkoda, którą zajmuje się zespół, albo blok na ekranie: nie ma paska
+      for (const etapy of [gotowe, { ...gotowe, b: "czeka" }, { ...gotowe, b: "zablokowana" }, { ...gotowe, b: null }]) assert.strictEqual(pasek(etapy, wszedzie), null);
+      assert.strictEqual(pasek({ ...gotowe, b: "pracuje" }, ["a", "c"]), null);
+      // (c) jeden trwający blok poza widokiem: sam pasek, bez listy skończonych zleceń; skok do tego bloku
+      const jeden = pasek({ ...gotowe, b: "pracuje" }, wszedzie);
+      eq([jeden.napis, jeden.wybor], [napis, null]);
+      jeden.klik();
+      assert.strictEqual(skoki.pop(), "b");
+      assert.ok(pasek({ ...gotowe, a: { etap: "zablokowana", pytanie: 7 } }, wszedzie));
+      eq(pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, wszedzie).wybor, [inne, "a"]);
+      assert.strictEqual(pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, ["a", "b"]).wybor, null);
+    }
+  } finally { T.wymus = null; }
+});
+
 test("Podagenci w tle: karta i delegacje jednego zlecenia razem, błędy nie są sukcesem, obcy przebieg osobno", () => {
   const agent = (pid) => ({ id: pid, rodzaj: "agent", agent: "jarvo", przebieg_id: pid, kroki: [{ narzedzie: "delegate_task" }] });
   const karta = { id: "p", rodzaj: "przekazanie", agent: "jarvo", przebieg_id: "r", karta: { task_id: "t", agent: "jarvo", tytul: "Audyt" } };
@@ -3323,7 +3392,7 @@ ASYNC_AKT.push(async () => {
     setTimeout: () => ++czekaja, clearTimeout() {}, zadanie: async () => { zapytania++; return { delegacje: serwer }; },
   });
   const rysuj = async () => {
-    PowrotDoZadan({ grupy, watek: "w1", delegacje: [], setDelegacje: (d) => { pokazane = d; } });
+    PowrotDoZadan({ grupy, watek: "w1", delegacje: [], poza: new Set(), setDelegacje: (d) => { pokazane = d; } });
     await new Promise(setImmediate);
   };
   await rysuj();
@@ -3776,7 +3845,7 @@ function modulyPodagentow() {
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
     + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"
-    + "\n;({ T, sklep, haki, zadaniaZespolu, naglowekZadan, klasaZadan, klasaZadania, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, krokiLogu, czesciOdpowiedzi, PodgladPomocnika, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
+    + "\n;({ T, SLOWNIK, sklep, haki, zadaniaZespolu, naglowekZadan, klasaZadan, klasaZadania, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, krokiLogu, czesciOdpowiedzi, PodgladPomocnika, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
   return vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
     Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp, html: (sz, ...v) => ({ sz: sz.join("§"), v }),
     TrescMd: "TrescMd", PracaTury: "PracaTury" }), { filename: "hq-podagenci.js" });
