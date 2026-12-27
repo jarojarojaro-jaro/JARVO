@@ -96,7 +96,7 @@ Pliki w repo:
 | `hq/web/style.css` | styl (tokeny motywu dashboardu, animacje, responsywność; edytor i okno animacji z własnymi tokenami) |
 | `hq/web/dzwieki/` | biblioteka dźwięków CC0 menu Audio i Wideografa (157 efektów w 13 kategoriach, 9 podkładów; `katalog.json` z rolą, szczytem i flagą „gra” każdego efektu, `LICENCJE.md` z autorem i źródłem każdego pliku), budowana przez `jarvo skrypt dzwieki` (`pobierz`, `zbuduj`, `zmierz`, `sprawdz`; test `tests/test_dzwieki.py`) |
 | `hq/web/fonts/` | Inter (OFL, `LICENSE-Inter.txt`): krój zapasowy edytora, gdy system nie ma SF Pro, Segoe UI ani Roboto; `kroje/`: kroje napisów i typografii (OFL, `jarvo skrypt kroje`) |
-| `branding/fonts/` | kroje motywu Fosfor (VT323, IBM Plex Mono, OFL) i `fosfor.css`; te same pliki na stronie logowania |
+| `branding/fonts/` | kroje motywu Fosfor (VT323, IBM Plex Mono, OFL) i `fosfor.css` |
 | `hq/web/vendor/htm.umd.js` | htm 3.1.1 (Apache-2.0): składnia podobna do JSX bez kompilacji |
 | `hq/web/demo/` | strona demo i symulator floty |
 | `jarvo skrypt hqbuild` | build pluginu (sklejenie JS w `dist/zasoby/app-<skrót>.js` i `.css` z bliźniakami `.gz`, loader `dist/index.js`, `fleet.json` z fleet.yaml i SOUL) i demo (testy: `tests/test_hq_zasoby.py`) |
@@ -1174,8 +1174,7 @@ innych kanałów etap 6.
     linia `gateway-starts.log`), gdy ostatnia udana próba `/health` była mniej niż 60 s temu (chwilowa czkawka nie
     straszy właściciela) albo gdy `gateway_state.json` Hermesa mówi `starting`/`restarting` lub świeżo zapisane
     `desired_state: running`; inaczej bez odpowiedzi = `niedostepna`.
-    Bez trasy `/app` (stary plugin w trakcie aktualizacji) aplikacja bierze agentów z `/agenci` albo `/fleet`
-    i stan z `/update`; inny błąd = pasek „Nie udało się wczytać Jarva” z **Ponów** i ponowieniem po 2–30 s.
+    Błąd `/app` = pasek „Nie udało się wczytać Jarva” z **Ponów** i ponowieniem po 2–30 s.
   - `GET /podpowiedzi?miejsce=start` i `POST /podpowiedzi/<id>/reakcja {rodzaj, klucz?}`
     (`hq_podpowiedzi.rs`, warstwa nauki N0): budżet 4 (najpierw „Czeka na Ciebie”, potem do 3 starterów),
     starter na specjalistę z floty, PL i EN, reakcje `pokazana`, `kliknieta`, `odrzucona`, `nigdy` w `nawyki.db`
@@ -2624,8 +2623,7 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
   Stronę `GET /login` podaje bramka, nie Hermes: wygląd jarvo.pl (logo, kolory, DM Sans i JetBrains Mono z `site/`),
   teksty po polsku (po angielsku, gdy w panelu wybrano inny język), jedno pole „Klucz jednorazowy” i podpowiedź, skąd
   go wziąć. Źródło `branding/panel-siec/logowanie.html`; build wtyczki (`jarvo skrypt hqbuild`) wstawia logo i kroje
-  jako data: URL i zapisuje `logowanie.html` obok `siec.rs`, więc bez sesji nie trzeba żadnych innych plików. Strona
-  logowania obrazu (branding/logowanie, `jarvo skrypt patch_dashboard`) łata Pythona Hermesa tylko w kontenerze; natywnie łatka
+  jako data: URL i zapisuje `logowanie.html` obok `siec.rs`, więc bez sesji nie trzeba żadnych innych plików. Łatka
   `--web` zostawia Hermesa bez zmian, stąd osobna strona panelu w sieci. Link
   `http://<adres>:<port>/login?next=%2Fjarvo#klucz=…`: klucz w części po # nie idzie do serwera z adresem; strona
   wpisuje go i wchodzi sama. Sesja to ciasteczka
@@ -2849,22 +2847,16 @@ i ustaw `hq_room` agenta.
 Cały dashboard (menu, górny pasek, czat, Jarvo HQ) wygląda jak terminal CRT z 1982: czcionki VT323 i IBM Plex
 Mono, linie skanowania, numerowane menu, podświetlenie w negatywie. Wieża zostaje w swoich kolorach.
 
-- **Jeden kolor → cały wygląd.** `jarvo skrypt install_themes` liczy z niego odcienie, tło, ramki i poświatę,
+- **Jeden kolor → cały wygląd.** Instalacja floty (`operacje::install_themes`) liczy z niego odcienie, tło, ramki i poświatę,
   a z `branding/fosfor/theme.css` składa motywy Hermesa w `<HERMES_HOME>/dashboard-themes/`. Motyw dwukolorowy
-  podaje dodatkowo `frame`, `fill`, `bg`, `muted`, `line` (i opcjonalnie `accent`).
+  podaje dodatkowo `frame`, `fill`, `bg`, `muted`, `line`.
 - **Zmiana koloru:** przełącznik motywów w lewym dolnym rogu: domyślny **Jarvo · biało-czerwony** (dwukolorowy)
   oraz Fosfor: błękit, bursztyn, zieleń, biel. Własny kolor: dopisz linię w `branding/fosfor/palettes.yaml`
   i wdroż. Wybór zrobiony w dashboardzie przetrwa wdrożenia.
 - Kolory terminala czatu idą z motywu (łatka w `rust/jarvo-branding/src`), skórka TUI jest biało-czerwona
   (`branding/skin-jarvo.yaml`).
-- **Strona logowania** (`/login`, przed dashboardem) to strona tytułowa Jarvo z `branding/logowanie/` (`strona.html`,
-  `strona.css`, `strona.js`, `robot.svg`): kremowy papier, winieta „Jarvo” z robotem CRT (maskotka z `favicon.svg`,
-  mruga i świeci anteną) zamiast kropki, dymek z powitaniem, trzy kolumny (powitanie, wejście, „Na start”) i taśma
-  na dole; na telefonie wejście jest pierwsze. Łatka `patch_login` w `rust/jarvo-branding/src` podmienia CSS
-  i `<body>` szablonu Hermesa; formularz i skrypt hasła Hermesa zostają, więc logowanie hasłem działa jak dotąd.
-  Kroje Instrument Serif, Inter, JetBrains Mono i Caveat (OFL, `hq/web/fonts/kroje`, w obrazie przez `.dockerignore`
-  i `COPY` w `infra/Dockerfile`) oraz fonty Fosforu (strona „brak metod logowania”) idą do publicznego `/fonts/`
-  dashboardu, bo pliki pluginu HQ są za logowaniem. Stopka menu: „Jarvo · Hermes Agent”.
+- **Strona logowania** (`/login`) to `branding/panel-siec/logowanie.html` podawana przez bramkę (rozdział „Logowanie”).
+  Stopka menu: „Jarvo · Hermes Agent”.
 - **Klucz jednorazowy (wejście bez hasła).** `jarvo open` i `jarvo link` proszą instalację o klucz
   `JRV-XXXX-XXXX-XXXX` (wydaje go sam program `jarvo`, `rust/jarvo-siec`: ważny 15 min, najwyżej 5 naraz)
   i otwierają `http://localhost:9119/jarvo#klucz=…`. Strona logowania czyta klucz z części adresu po `#` (nie idzie

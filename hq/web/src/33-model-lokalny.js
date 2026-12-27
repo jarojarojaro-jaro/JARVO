@@ -135,7 +135,7 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
   const byloGotowe = useRef(false);
   const ostatnieCialo = useRef({ domyslny: false });
 
-  const wczytajPlan = (odswiez = false) => zadanie("GET", odswiez ? "/app/lokalne/plan?odswiez=1" : "/app/lokalne/plan")
+  const wczytajPlan = () => zadanie("GET", "/app/lokalne/plan")
     .then((r) => {
       setPlan(r);
       const inst = r && r.instalacja;
@@ -144,7 +144,6 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
         setPokazFormularz(false);
         if (onZapisano) onZapisano(inst.wynik || r);
       }
-      return r;
     }, () => { setPlan({ mozliwy: false, serwery: [], instalacja: {} }); });
 
   useEffect(() => {

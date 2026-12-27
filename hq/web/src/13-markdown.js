@@ -441,8 +441,6 @@ const Md = (() => {
     if (g.plotOd && (g.kod || g.koniec === g.s.length) && !g.s.includes("\r", g.ost)) return [blokPlotu(g)];
     return parsuj(g.s.slice(g.ost));
   }
-  const granica = (tekst) => granice(tekst, null).ost;
-
   // tekst właściciela bez Markdownu (gwiazdki i podkreślenia zostają jak napisał), tylko adresy i ścieżki floty klikalne
   function linki(t) {
     const out = [];
@@ -450,7 +448,7 @@ const Md = (() => {
     return out;
   }
 
-  return { MAKS, parsuj, inline, linki, granica, granice, ogon, bezpiecznyUrl, sciezkaFloty, obrazData, plikLinia };
+  return { MAKS, parsuj, inline, linki, granice, ogon, bezpiecznyUrl };
 })();
 
 // ------------------------------------------------------------------------------------------------- render

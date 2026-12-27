@@ -1972,36 +1972,25 @@ impl<B: Baza> Rozmowy<B> {
         Ok((teraz, wynik.0, wynik.1))
     }
 
-    /// `zmien_rozmowce`: własna kolejność albo stan rozmówcy.
+    /// `zmien_rozmowce`: stan rozmówcy.
     pub fn zmien_rozmowce<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         klucz: &str,
-        kolejnosc: Option<i64>,
-        stan: Option<String>,
+        stan: &str,
     ) -> Result<Option<Map<String, Value>>, O::Blad> {
-        let mut sql: Vec<&str> = Vec::new();
-        let mut arg: Vec<Wartosc> = Vec::new();
-        if let Some(kol) = kolejnosc {
-            sql.push("kolejnosc_wlasna = ?");
-            arg.push(Wartosc::Int(kol));
-        }
-        if let Some(st) = stan.as_ref() {
-            let teraz = k.ot.zegar()?;
-            sql.push("stan_od = CASE WHEN stan = ? THEN stan_od ELSE ? END");
-            sql.push("stan = ?");
-            arg.push(Wartosc::Text(st.clone()));
-            arg.push(Wartosc::Real(teraz));
-            arg.push(Wartosc::Text(st.clone()));
-        }
-        if !sql.is_empty() {
-            let zapytanie = format!("UPDATE rozmowcy SET {} WHERE klucz = ?", sql.join(", "));
-            arg.push(Wartosc::Text(klucz.to_owned()));
-            self.z_tx(k, move |_k| {
-                self.conn.wykonaj(&zapytanie, &arg)?;
-                Ok(())
-            })?;
-        }
+        let teraz = k.ot.zegar()?;
+        let arg = [
+            Wartosc::Text(stan.to_owned()),
+            Wartosc::Real(teraz),
+            Wartosc::Text(stan.to_owned()),
+            Wartosc::Text(klucz.to_owned()),
+        ];
+        self.z_tx(k, move |_k| {
+            let sql = "UPDATE rozmowcy SET stan_od = CASE WHEN stan = ? THEN stan_od ELSE ? END, stan = ? WHERE klucz = ?";
+            self.conn.wykonaj(sql, &arg)?;
+            Ok(())
+        })?;
         self.rozmowca(&self.conn, klucz)
     }
 

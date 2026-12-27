@@ -63,7 +63,7 @@ const Skroty = (() => {
   }
 
   return {
-    MAC, parsuj, pasuje, dodaj, opis,
+    parsuj, pasuje, dodaj, opis,
     lista: () => wpisy.map(({ komb, opis: o }) => ({ komb, opis: o })),
     wstrzymaj: (tak) => { pauza = !!tak; },
   };

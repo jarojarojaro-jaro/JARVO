@@ -65,7 +65,7 @@ function akcjePliku(plik, host, uwaga, wersje) {
     ...(wersje && wersje.lekka ? [{ id: "oryginal", ikona: "dl", tekst: T("plik.pobierz_oryginal", { rozmiar: bytes(wersje.oryginal) }),
       akcja: wykonaj(() => downloadFile(plik, true)) }] : []),
     { id: "kopiuj", ikona: "copy", tekst: T("plik.kopiuj_sciezke"),
-      akcja: wykonaj(() => copyText(hostPathOf(plik.path, host)), T("plik.skopiowano")) },
+      akcja: wykonaj(() => copyText(hostPathOf(plik.path)), T("plik.skopiowano")) },
   ];
   if (plik.kind === "html") p.unshift({ id: "odpal", ikona: "play", tekst: T("plik.odpal"), akcja: wykonaj(() => openSite(plik.path)) });
   if (plik.kind === "video") p.unshift({ id: "edytuj", ikona: "pen", tekst: T("plik.edytuj"), akcja: () => otworzEdytor(plik.path) });
@@ -97,22 +97,18 @@ function useUwaga() {
 
 // karta pliku: miniatura i nazwa otwierają podgląd; obok Pobierz (Odpal dla HTML) i menu z resztą akcji; film ma
 // wyraźny przycisk z napisem „Edytuj film” (26.11 właściciel: mały długopis był niewidoczny)
-// `obraz`: gotowy adres obrazu z kompozytora (wiadomość w drodze albo właśnie zapisana); plik bez ścieżki = wiadomość
-// w drodze: karta wygląda jak po zapisie, akcje czekają na zapis
-function KartaPliku({ plik, kompakt = false, obraz = null }) {
+function KartaPliku({ plik, kompakt = false }) {
   const host = useHost();
   const [menu, setMenu] = useState(null);
   const [uwaga, pokazUwage] = useUwaga();
-  const zDysku = useObrazPliku(!obraz && plik && plik.kind === "image" ? plik.path : null);
-  const src = obraz || zDysku;
-  if (!plik || (!plik.path && !obraz)) return null;
-  const wDrodze = !plik.path;
+  const src = useObrazPliku(plik && plik.kind === "image" ? plik.path : null);
+  if (!plik || !plik.path) return null;
   const pozycje = akcjePliku(plik, host, pokazUwage, useWersje(plik, !!menu));
   const glowna = pozycje.find((x) => x.id === ({ html: "odpal", video: "edytuj" }[plik.kind] || "pobierz"));
   const opis = src === false ? T("plik.nie_wczytano")
     : [T(`plik.r_${plik.kind || "other"}`), plik.size != null ? bytes(plik.size) : null].filter(Boolean).join(" · ");
   return html`<div class=${cx("j-plik", kompakt && "is-kompakt", plik.kind === "image" && !kompakt && src !== false && "is-obraz")}
-    data-plik=${plik.path || undefined} inert=${wDrodze || undefined}>
+    data-plik=${plik.path}>
     <button type="button" class="j-plik-otworz" onClick=${() => akcje.podglad(plik)} title=${plik.path}
       aria-label=${T("plik.otworz", { nazwa: plik.name })}>
       <${MiniaturaPliku} plik=${plik} src=${src}/>

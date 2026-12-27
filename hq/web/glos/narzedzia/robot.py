@@ -1,7 +1,7 @@
 """robot.py WE.mp3 WY.mp3 STYL: własny głos robota Jarva. Wymowa zostaje z nagrania, ton i barwę robi maszyna (WORLD)."""
 import sys,subprocess,warnings; warnings.filterwarnings("ignore")
 import numpy as np, pyworld as pw, soundfile as sf
-from scipy.signal import butter,sosfilt,fftconvolve,resample_poly
+from scipy.signal import butter,sosfilt,fftconvolve
 FS=44100
 def wczytaj(p):
     d=subprocess.run(["ffmpeg","-v","error","-i",p,"-ac","1","-ar",str(FS),"-f","f32le","-"],capture_output=True,check=True).stdout
@@ -54,7 +54,7 @@ def zrob(x,styl):
         f=np.where(v,np.exp(u*np.log(np.maximum(q,1))+(1-u)*np.log(np.maximum(nat,1))),0)
         a=np.clip(ap*(.35+.45*(1-u)),0,1); y=norm(gl(synt(f,sp,a))); o=norm(gl(synt(f*.5,sp,a)))
         # śmiech, oddech i chrząknięcie nie mają tonu: tam zostaje nagranie, inaczej maszyna robi z nich szum
-        w=np.interp(np.arange(n),np.arange(len(v))*FS*.005,filtr(v.astype(float),"lowpass",800) if False else np.convolve(v.astype(float),np.ones(9)/9,"same")); y=y*w+.55*norm(x)*(1-w)+.3*o*w
+        w=np.interp(np.arange(n),np.arange(len(v))*FS*.005,np.convolve(v.astype(float),np.ones(9)/9,"same")); y=y*w+.55*norm(x)*(1-w)+.3*o*w
         y=grzebien(norm(y),4.6,.36*(.6+.4*u),5); y=poglos(norm(y),.4,.13); return norm(filtr(y,"highpass",85))
     if styl=="piksel":       # robot z gry: ton skacze jak w chiptune, lekko skruszony dźwięk, piknięcia
         f=schodki(f0,131,"moll",60); y=norm(gl(synt(f,formanty(sp,1.08),ap*.15))); k=norm(pila(f,n)*(np.interp(np.arange(n),np.arange(len(v))*FS*.005,v.astype(float)))); y=.75*y+.45*norm(vocoder(x,np.sign(k)*.6+k*.4,24)); y=krusz(norm(filtr(y,"lowpass",7000)),7,14700); return np.concatenate([pisk([523,784,1047],45,"kwadrat",.09),np.zeros(2500),norm(filtr(y,"highpass",120)),pisk([1047,784],40,"kwadrat",.06)])

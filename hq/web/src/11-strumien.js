@@ -26,15 +26,14 @@ const WERSJA_PAKIETU = (() => {
 })();
 
 // Strumień SSE przez fetch z nagłówkami panelu (authHeaders: token sesji i X-Jarvo-Request). Interfejs jak EventSource
-// w tym pliku: addEventListener(typ, f), onerror, readyState (0 łączy, 1 otwarty, 2 zamknięty), close(), do tego status
-// odpowiedzi; zdarzenie ma data i lastEventId (ostatnie id zostaje dla kolejnych zdarzeń bez id, jak w EventSource).
+// w tym pliku: addEventListener(typ, f), onerror, readyState (0 łączy, 1 otwarty, 2 zamknięty), close();
+// zdarzenie ma data i lastEventId (ostatnie id zostaje dla kolejnych zdarzeń bez id, jak w EventSource).
 // Parser: „event:”, „data:” (kilka wierszy łączy „\n”), „id:”; komentarze „:” i „retry:” pomijane, pusty wiersz kończy
 // zdarzenie. Koniec odpowiedzi, błąd sieci albo status inny niż 200 = readyState 2 i jedno onerror.
 class ZrodloFetch {
   constructor(url) {
     this.url = url;
     this.readyState = 0;
-    this.status = 0;
     this.onerror = null;
     this.lastEventId = "";
     this.sluchacze = new Map();
@@ -68,7 +67,6 @@ class ZrodloFetch {
       r = await fetch(this.url, { credentials: "include", cache: "no-store", signal: this.przerwij.signal,
         headers: authHeaders({ Accept: "text/event-stream" }) });
     } catch (_) { this.koniec(); return; }
-    this.status = r.status;
     if (!r.ok || !r.body || this.readyState === 2) { this.koniec(); return; }
     this.readyState = 1;
     const czytnik = r.body.getReader(), dek = new TextDecoder();
@@ -431,5 +429,5 @@ const Strumien = (() => {
     return () => haki.get(typ).delete(f);
   }
 
-  return { start, stop, subskrybuj, migawka, naZdarzenie, kursor: () => kursor, jestLiderem: () => lider };
+  return { start, stop, subskrybuj, migawka, naZdarzenie, jestLiderem: () => lider };
 })();

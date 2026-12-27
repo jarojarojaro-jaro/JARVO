@@ -63,7 +63,7 @@ function stanPoczatkowy() {
     adresaci: {},      // "<panel>:<wątek|nowa>" → agent na jedną wiadomość (wybór w kompozytorze)
     os: {},            // wątek → {pozycje, przed, po, pelny, laduje}
     watki: {},         // wątek → Watek (pełny, otwarte wątki)
-    przebiegi: {},     // id → Przebieg + tekst, kroki, komentarze, _kursor migawki (+ zgoda_wygasla, zgoda_odp)
+    przebiegi: {},     // id → Przebieg + tekst, kroki, _kursor migawki (+ zgoda_wygasla, zgoda_odp)
     wysylane: {},      // wątek (albo „nowa”) → wiadomości w drodze [{klucz, tekst, pliki, obrazy, adresaci, ts, stan, blad}]
     podglad: null,     // plik w oknie podglądu {path, name, kind, …}
     pytanie: null,     // okno z pytaniem (praca w toku przy archiwum i koszu, trwałe usunięcie, wysyłka do wielu) + odpowiedz(wartość)

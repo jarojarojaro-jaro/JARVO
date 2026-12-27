@@ -82,7 +82,6 @@ const Os = (() => {
       pozycje: out, laduje: false,
       przed: kierunek === "po" && os ? os.przed : odp.przed || null,
       po: kierunek === "przed" && os ? os.po : odp.po || (os && os.po) || null,
-      niedostepni: odp.niedostepni || [],
     };
   }
   const zWpisu = (wpis) => ({ id: wpis.id, rodzaj: wpis.rodzaj === "system" ? "system" : "wlasciciel", ts: wpis.utworzony_at,
@@ -110,7 +109,7 @@ const Os = (() => {
   // migawka GET /przebiegi/{id}: tekst i kroki do chwili `seq`; późniejsze zdarzenia dochodzą po kursorze
   const zMigawki = (p) => {
     const { tekst_dotad, kroki_dotad, seq, ...reszta } = p;
-    return { ...reszta, tekst: tekst_dotad || "", kroki: kroki_dotad || [], komentarze: [], _kursor: seq || null };
+    return { ...reszta, tekst: tekst_dotad || "", kroki: kroki_dotad || [], _kursor: seq || null };
   };
   const swiezy = (p, kursor) => !p || !p._kursor || !kursor || porownaj(kursor, p._kursor) > 0;
   // krok myśli na żywo (`kid`, sesje omp): `zmiana` podmienia go (koniec myśli: zwinięty, tekst po redakcji), delty
@@ -152,7 +151,7 @@ const Os = (() => {
       : { ...kroki[i], komentarz: (kroki[i].komentarz + tekst).slice(-MYSL_ZYWA) };
     return n;
   }
-  const pusty = (id) => ({ id, tekst: "", kroki: [], komentarze: [] });
+  const pusty = (id) => ({ id, tekst: "", kroki: [] });
   function przebieg(przebiegi, typ, d, kursor) {
     const id = typ === "przebieg.stan" ? d.przebieg && d.przebieg.id : d.id;
     if (!id) return przebiegi;
@@ -169,8 +168,7 @@ const Os = (() => {
         ...(d.granica ? { granice: (b.granice || []).concat([d.granica]) } : {}) }; break;
       case "przebieg.krokd": n = d.kod ? { ...b, kroki: krokDelta(b.kroki, d.kid, null, d.kod) }   // kod nie przerywa ciszy
         : { ...b, ...zywy, kroki: krokDelta(b.kroki, d.kid, d.tekst) }; break;
-      case "przebieg.komentarz": n = { ...b, ...zywy, komentarze: b.komentarze.concat([{ tekst: d.tekst, typ: d.typ, przyjete: d.przyjete }]) }; break;
-      case "przebieg.podagent": n = { ...b, ...zywy, podagenci: (b.podagenci || []).concat([{ faza: d.faza, opis: d.opis }]) }; break;
+      case "przebieg.komentarz": case "przebieg.podagent": n = { ...b, ...zywy }; break;
       case "przebieg.postep": n = { ...b, postep: d.postep || null,
         ...(d.postep && d.postep.strumien ? { postep_at: Date.now() / 1000 } : {}),
         ...(d.ostatnie_at ? { ostatnie_zdarzenie_at: d.ostatnie_at } : {}) }; break;
@@ -497,7 +495,7 @@ const Os = (() => {
   // sama tura omp partią) i części sprzed ostatniego cięcia dopiskiem, z granicami tekstu (odcinki nad dopiskami, także
   // zaczęte wiadomością oddaną w trakcie tury; już się nie zmieniają).
   const ZNAK_KROKU = Object.freeze({ ts: Infinity, znacznik: true });
-  const ZMIENNE = new Set(["tekst", "kroki", "granice", "komentarze", "podagenci", "postep", "ostatnie_zdarzenie_at", "_kursor"]);
+  const ZMIENNE = new Set(["tekst", "kroki", "granice", "postep", "ostatnie_zdarzenie_at", "_kursor"]);
   function szkielet(p) {
     if (KONCOWE.has(p.stan)) return p;
     const c = p.ciecia || [], tekst = p.tekst || "", kroki = p.kroki || [];
@@ -890,7 +888,7 @@ const Os = (() => {
       : T("msg.czeka_narzedzie", { nazwa: (isPL() ? k.verb : k.verb_en) || k.narzedzie });
   }
 
-  return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
+  return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,

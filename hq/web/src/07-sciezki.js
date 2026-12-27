@@ -45,9 +45,8 @@ const Sciezki = (() => {
     return pamiec.get(klucz);
   }
 
-  // cały napis to ścieżka pliku floty (`calosc` = do końca napisu, inaczej sam początek jak dawne FLEET_PATH)
-  const flota = (s, calosc = true) => wzor(calosc ? "flota" : "flota-poczatek",
-    ({ poczatek }) => new RegExp(`^${poczatek}[^\\s\`'"<>()]+${calosc ? "$" : ""}`)).test(String(s || ""));
+  // cały napis to ścieżka pliku floty
+  const flota = (s) => wzor("flota", ({ poczatek }) => new RegExp(`^${poczatek}[^\\s\`'"<>()]+$`)).test(String(s || ""));
   // linia „MEDIA:/ścieżka” (plik od agenta, konwencja Hermesa) albo „📎 /ścieżka” (załącznik); grupa 1 = ścieżka.
   // Korzeń natywny może mieć spacje (cała linia to jedna ścieżka), inne ścieżki do pierwszego odstępu
   const linia = () => wzor("linia", ({ korzen: z }) => {
@@ -69,5 +68,5 @@ const Sciezki = (() => {
   // ścieżka do wklejenia w Eksploratorze, PowerShellu albo cmd: na dysku Windows z „\”
   const doSystemu = (s) => (DYSK.test(String(s || "")) ? String(s).replace(/\//g, "\\") : String(s || ""));
 
-  return { ALIAS, ustaw, korzen: () => korzen, wzor, flota, linia, krotka, nazwa, naDysk, doSystemu };
+  return { ustaw, korzen: () => korzen, wzor, flota, linia, krotka, nazwa, naDysk, doSystemu };
 })();

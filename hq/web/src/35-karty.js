@@ -20,7 +20,6 @@ const krokPaska = (etap) => ({ czeka: 0, gotowe: 2 }[etap] ?? 1);
 // stan kart wątku w sklepie (`karty`: id → karta); odpytywanie tylko widocznych i niezakończonych
 function useKartyWatku(watek, ids) {
   const klucz = ids.join(",");
-  const karty = useSklep((s) => s.karty, plytko);
   useEffect(() => {
     if (!klucz) return undefined;
     let zywy = true, czas = 0;
@@ -42,7 +41,6 @@ function useKartyWatku(watek, ids) {
     document.addEventListener("visibilitychange", widocznosc);
     return () => { zywy = false; clearTimeout(czas); haki.forEach((f) => f()); document.removeEventListener("visibilitychange", widocznosc); };
   }, [watek, klucz]);
-  return karty;
 }
 
 // czas pracy na żywo („2:14”) albo całkowity po końcu
