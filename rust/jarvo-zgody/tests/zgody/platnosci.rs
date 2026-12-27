@@ -5,7 +5,7 @@ use jarvo_fundament::zgody_platnosci;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Skrypty `browser_exec`, które płacą, kupują albo usuwają konto.
-const SKRYPTY_PLATNE: [&str; 7] = [
+const SKRYPTY_PLATNE: [&str; 10] = [
     "js(\"[...document.querySelectorAll('button')].find(b => b.innerText.includes('Kup teraz')).click()\")",
     "# Zapłać\nclick_at_xy(640, 410)",
     "click_at_xy(*srodek('Kupuję i płacę'))",
@@ -13,15 +13,20 @@ const SKRYPTY_PLATNE: [&str; 7] = [
     "js(\"document.forms.checkout.submit()\")",
     "js(\"document.querySelector('button[name=pay_now]').click()\")",
     "fill_input('#cardNumber', '4242 4242 4242 4242 12/29')",
+    // 13 cyfr (Visa) i 14 cyfr (Diners Club)
+    "fill_input('#cardNumber', '4222 2222 2222 2')",
+    "fill_input('#cardNumber', '4222222222222 12/29')",
+    "fill_input('#cardNumber', '3056 930902 5904')",
 ];
 const SKRYPT_KONTA: &str = "js(\"znajdz('Usuń konto').click()\")";
 /// Zwykła praca: odczyt cen, klik w zgodę na ciasteczka, wyszukiwanie, adres ze słowem zakupu, długi numer produktu.
-const SKRYPTY_ZWYKLE: [&str; 5] = [
+const SKRYPTY_ZWYKLE: [&str; 6] = [
     "new_tab('https://sklep.pl/kup/rower')\nwait_for_load()\nprint(js('document.body.innerText'))",
     "goto_url('https://sklep.pl/checkout/pay?id=1')\nclick_at_xy(20, 30)  # zgoda na ciasteczka",
     "print(js(\"[...document.querySelectorAll('.cena')].map(x => x.innerText + ' Kup teraz')\"))",
     "fill_input('#szukaj', 'jak zapłacić w Vinted')\npress_key('Enter')",
     "js(\"document.querySelector('.product-card').click()\")\nprint('5901234123457')",
+    "js(\"document.querySelector('.product-card').click()\")\nprint('30569309025905', 1766873000000)",
 ];
 
 /// Neon, cały kod (zgody 12): kod przeglądarki klika naprawdę, a nie miał żadnej kontroli płatności.
