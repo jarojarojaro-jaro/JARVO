@@ -451,6 +451,29 @@ fn pulpit_pod_yolo_zablokowany() {
     });
 }
 
+// Sprawdzenie, czy rozmowa ma terminal, odbywa się w adapterze przed dyspozytorem.
+// Odczyty przekazane do Rusta nie mogą przejąć pulpitu ani wymagać jego rezerwacji.
+#[test]
+fn ogladanie_pulpitu_nie_przeszkadza_w_uruchomieniu_programu() {
+    scenariusz("", |_| {
+        for akcja in ["zobacz", "okna"] {
+            assert!(hak("pulpit", json!({"akcja":akcja})).is_null());
+        }
+        let program = json!({"akcja":"uruchom", "program":"writer"});
+        assert!(sesja("s2", "pulpit", program.clone()).is_null());
+        for akcja in ["zobacz", "okna"] {
+            assert!(hak("pulpit", json!({"akcja":akcja})).is_null());
+        }
+        for args in [
+            program,
+            json!({"akcja":"klawisz", "klawisz":"alt+F11"}),
+            json!({"akcja":"kroki", "kroki":[{"akcja":"klawisz", "klawisz":"F5"}]}),
+        ] {
+            assert!(blok(hak("pulpit", args)).contains("Pulpit prowadzi teraz inne zadanie"));
+        }
+    });
+}
+
 #[test]
 fn pulpit_prywatny_numer_zablokowany() {
     flota("", |s| {
