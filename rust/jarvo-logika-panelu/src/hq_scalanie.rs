@@ -1,6 +1,8 @@
 //! Oś czasu wątku (docs/HQ.md „Rozmowy”): wpisy panelu i wiersze sesji Hermesa lub omp.
 //! Logika `hq/plugin/scalanie.py` bez Pythona; wartości JSON trzymają kolejność kluczy (`serde_json` preserve_order).
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 pub(crate) use jarvo_fundament::wspolne::pole;
 use std::borrow::{Borrow, Cow};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1044,46 +1046,6 @@ pub(crate) struct Kursor {
     pub z: Vec<(String, [i64; 2])>,
 }
 
-fn base64_urlsafe_encode(dane: &[u8]) -> String {
-    use base64::Engine as _;
-    base64::engine::general_purpose::URL_SAFE.encode(dane)
-}
-
-fn base64_urlsafe_decode(tekst: &str) -> Vec<u8> {
-    let mut wejscie = tekst.to_owned();
-    let reszta = (-(dlugosc_znakow(&wejscie) as i64)).rem_euclid(4);
-    for _ in 0..reszta {
-        wejscie.push('=');
-    }
-    let mut wartosci: Vec<u8> = Vec::new();
-    for ch in wejscie.chars() {
-        let w = match ch {
-            'A'..='Z' => (ch as u8) - b'A',
-            'a'..='z' => (ch as u8) - b'a' + 26,
-            '0'..='9' => (ch as u8) - b'0' + 52,
-            '+' | '-' => 62,
-            '/' | '_' => 63,
-            '=' => break,
-            _ => continue,
-        };
-        wartosci.push(w);
-    }
-    let mut out = Vec::with_capacity(wartosci.len() * 3 / 4);
-    for chunk in wartosci.chunks(4) {
-        if chunk.len() < 2 {
-            break;
-        }
-        out.push((chunk[0] << 2) | (chunk[1] >> 4));
-        if chunk.len() > 2 {
-            out.push(((chunk[1] & 0x0f) << 4) | (chunk[2] >> 2));
-        }
-        if chunk.len() > 3 {
-            out.push(((chunk[2] & 0x03) << 6) | chunk[3]);
-        }
-    }
-    out
-}
-
 /// `koduj_kursor(g, z)`: nieprzezroczysty kursor base64.
 pub(crate) fn koduj_kursor(g: i64, z: &[(String, [i64; 2])]) -> String {
     let mut surowe = String::new();
@@ -1096,9 +1058,7 @@ pub(crate) fn koduj_kursor(g: i64, z: &[(String, [i64; 2])]) -> String {
         let _ = write!(&mut surowe, ":[{},{}]", wartosc[0], wartosc[1]);
     }
     surowe.push_str("}}");
-    base64_urlsafe_encode(surowe.as_bytes())
-        .trim_end_matches('=')
-        .to_owned()
+    URL_SAFE_NO_PAD.encode(surowe.as_bytes())
 }
 
 fn liczba_kursora(v: &Value) -> Option<i64> {
@@ -1123,7 +1083,7 @@ pub(crate) fn dekoduj_kursor(tekst: Option<&str>) -> Result<Option<Kursor>, Blad
         return Ok(None);
     }
     let zly = || Blad::komunikat(Rodzaj::ZlaWartosc, "zły kursor osi");
-    let surowe = base64_urlsafe_decode(tekst);
+    let surowe = URL_SAFE_NO_PAD.decode(tekst.trim_end_matches('=')).map_err(|_| zly())?;
     let tekst_surowy = String::from_utf8(surowe).map_err(|_| zly())?;
     let d = jarvo_fundament::json::loads(&tekst_surowy).map_err(|_| zly())?;
     let Value::Object(mapa) = d else {
@@ -4113,7 +4073,9 @@ mod testy {
             let blad = dekoduj_kursor(Some(zly)).unwrap_err();
             assert!(matches!(blad, Blad::Komunikat { tekst, .. } if tekst == "zły kursor osi"));
         }
-        let surowe = base64_urlsafe_decode(&koduj_kursor(0, &[("ż".to_owned(), [0, 1])]));
+        let surowe = URL_SAFE_NO_PAD
+            .decode(koduj_kursor(0, &[("ż".to_owned(), [0, 1])]))
+            .unwrap();
         assert_eq!(
             String::from_utf8(surowe).unwrap(),
             "{\"g\":0,\"z\":{\"\\u017c\":[0,1]}}"
