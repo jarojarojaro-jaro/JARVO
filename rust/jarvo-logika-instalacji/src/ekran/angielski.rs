@@ -9,6 +9,18 @@ const TEKSTY: &[(&str, &str)] = &[
     ("przerwano", "interrupted"),
     ("nie działa", "not running"),
     (
+        crate::wykonawcy::NOWA_PRACA,
+        "I didn't interrupt the new work. The previous version is still running. Retry the update when the work is finished.",
+    ),
+    (
+        crate::wykonawcy::BRAK_BLOKADY,
+        "I couldn't pause task assignment. The previous version is still running. Retry the update in a moment.",
+    ),
+    (
+        crate::wykonawcy::BRAK_ODCZYTU,
+        "I can't check the agents' work. Check access to the boards and retry the update.",
+    ),
+    (
         "system plików {} nie przechowuje uprawnień (ACL)",
         "the {0} file system doesn't keep permissions (ACL)",
     ),

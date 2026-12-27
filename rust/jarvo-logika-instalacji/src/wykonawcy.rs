@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -19,6 +19,7 @@ use crate::odinstalowanie::{BladOd, Proces, procesy_z, przodkowie, zakoncz_z, za
 use crate::telefon;
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::tekst_pythona;
+use jarvo_fundament::przenosne::{self, Blokada, Zamek};
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::{LINUX, Uklad};
 use jarvo_fundament::sqlite;
@@ -31,6 +32,20 @@ pub(crate) const BEZ_WYKONAWCY_S: f64 = 300.0;
 /// Nazwy sprawdzeń w `jarvo doctor`; `jarvo update` porównuje po nich wynik przed i po, więc nie zależą od języka.
 pub(crate) const NADZOR_BRAMY: &str = "nadzór bramy";
 pub(crate) const ZADANIA: &str = "zadania z listy";
+pub(crate) const ZGODA: &str = "JARVO_UPDATE_PRACE";
+pub(crate) const NOWA_PRACA: &str =
+    "Nie przerwałem nowej pracy. Poprzednia wersja działa dalej. Ponów aktualizację po zakończeniu pracy.";
+pub(crate) const BRAK_BLOKADY: &str =
+    "Nie udało się wstrzymać przydzielania kart. Poprzednia wersja działa dalej. Ponów aktualizację za chwilę.";
+pub(crate) const BRAK_ODCZYTU: &str =
+    "Nie można sprawdzić pracy agentów. Sprawdź dostęp do tablic i ponów aktualizację.";
+
+/// Kody instalatora przed jakąkolwiek zmianą działającej wersji. Nie uruchamiamy wtedy instalatora wycofującego.
+pub(crate) const ODMOWY: [(i32, &str); 3] = [(71, NOWA_PRACA), (72, BRAK_BLOKADY), (73, BRAK_ODCZYTU)];
+
+pub(crate) fn odmowa_przelaczenia(kod: i32) -> Option<&'static str> {
+    ODMOWY.iter().find(|(k, _)| *k == kod).map(|(_, opis)| *opis)
+}
 
 /// To, czego nie ma w wierszu polecenia: jednostka systemd wykonawcy i `HERMES_HOME` procesu (tylko Linux).
 struct Slady<'a> {
@@ -149,13 +164,89 @@ fn rozpoznaj_dzialajace(root: &Path, dane: &Path, lista: &[Proces]) -> Znalezion
     rozpoznaj(root, dane, lista, &slady)
 }
 
+/// Ten sam zamek, co `_dispatch_tick_lock` Hermesa: podczas kontroli i zatrzymywania bramy nie ruszy kolejna karta.
+pub(crate) fn wstrzymaj_przydzial(
+    u: &Uklad,
+    limit: Duration,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<Blokada>, BladOd> {
+    let od = Instant::now();
+    let mut blokady = Vec::new();
+    for baza in telefon::bazy_kanbana(u)? {
+        let zamek = Zamek::new(&baza.with_file_name("kanban.db.dispatch.lock"), false);
+        loop {
+            match zamek.zajmij(przerwanie) {
+                Ok(blokada) => {
+                    blokady.push(blokada);
+                    break;
+                }
+                Err(e) if przenosne::zajety(&e) && od.elapsed() < limit => {
+                    jarvo_fundament::sen_z_przerwaniem(0.1, przerwanie).map_err(|_| BladOd::Przerwanie)?;
+                }
+                Err(_) => return Err(BladOd::Odmowa(BRAK_BLOKADY.to_owned())),
+            }
+        }
+    }
+    Ok(blokady)
+}
+
+/// Zgoda na przerwanie dotyczy konkretnej próby karty, nie następnej pracy na tej samej karcie.
+fn proby_kart(u: &Uklad) -> Result<BTreeSet<String>, BladOd> {
+    let blad = || BladOd::Odmowa(BRAK_ODCZYTU.to_owned());
+    let mut proby = BTreeSet::new();
+    for baza in telefon::bazy_kanbana(u)? {
+        if !baza.try_exists().map_err(|_| blad())? {
+            continue;
+        }
+        let db = sqlite::otworz_ro(&baza, Duration::from_secs(2)).map_err(|_| blad())?;
+        let tabela = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='tasks')";
+        if !db.query_row(tabela, [], |r| r.get::<_, bool>(0)).map_err(|_| blad())? {
+            continue;
+        }
+        let mut stmt = db
+            .prepare("SELECT id, current_run_id, worker_pid FROM tasks WHERE status = 'running'")
+            .map_err(|_| blad())?;
+        let mut wiersze = stmt.query([]).map_err(|_| blad())?;
+        while let Some(w) = wiersze.next().map_err(|_| blad())? {
+            let id: String = w.get(0).map_err(|_| blad())?;
+            let proba: Option<i64> = w.get(1).map_err(|_| blad())?;
+            let pid: Option<i64> = w.get(2).map_err(|_| blad())?;
+            proby.insert(serde_json::json!([baza, id, proba, pid]).to_string());
+        }
+    }
+    Ok(proby)
+}
+
+fn klucz_wykonawcy(jednostka: Option<&str>, p: &Proces) -> Option<String> {
+    if let Some(j) = jednostka {
+        return Some(j.to_owned());
+    }
+    nadzorca::odcisk_procesu(Some(i64::from(p.pid))).map(|od| format!("{}:{od}", p.pid))
+}
+
+/// Migawka przy `--mimo-kart`. Sam PID nie wystarcza: podczas instalacji system może użyć go ponownie.
+pub(crate) fn do_przerwania(
+    u: &Uklad,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<BTreeSet<String>, BladOd> {
+    let mut zgoda = proby_kart(u)?;
+    let lista = procesy_z(przerwanie)?;
+    let z = rozpoznaj_dzialajace(&u.root, &u.dane, &lista);
+    zgoda.extend(z.wykonawcy.iter().filter_map(|(j, p)| klucz_wykonawcy(j.as_deref(), p)));
+    Ok(zgoda)
+}
+
 /// Zatrzymuje wykonawców zadań i bramy bez nadzorcy tej instalacji: SIGTERM, po `czas` sekundach SIGKILL. Omija ten
 /// proces i jego przodków, bo aktualizację może puścić agent z własnego zadania.
 pub(crate) fn zatrzymaj_prace(
     u: &Uklad,
+    zgoda: &BTreeSet<String>,
     czas: f64,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Zatrzymane, BladOd> {
+    if !proby_kart(u)?.is_subset(zgoda) {
+        return Err(BladOd::Odmowa(NOWA_PRACA.to_owned()));
+    }
     let ja = std::process::id() as i32;
     let mut wynik = Zatrzymane::default();
     // Kolejny obchód łapie to, co powstało w trakcie poprzedniego (np. brama wystartowana przez wykonawcę).
@@ -164,6 +255,11 @@ pub(crate) fn zatrzymaj_prace(
         let mut pomin = przodkowie(ja, &lista);
         pomin.insert(ja);
         let z = rozpoznaj_dzialajace(&u.root, &u.dane, &lista);
+        if z.wykonawcy.iter().any(|(j, p)| {
+            !pomin.contains(&p.pid) && klucz_wykonawcy(j.as_deref(), p).is_none_or(|k| !zgoda.contains(&k))
+        }) {
+            return Err(BladOd::Odmowa(NOWA_PRACA.to_owned()));
+        }
         let mut cele = Vec::new();
         for (jednostka, p) in z.wykonawcy.into_iter().chain(z.bramy.into_iter().map(|p| (None, p))) {
             if pomin.insert(p.pid) {
@@ -425,6 +521,44 @@ mod testy {
     }
 
     #[test]
+    fn przydzial_wstrzymany_na_wszystkich_tablicach_albo_na_zadnej() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let glowna = Zamek::new(&u.dane.join("kanban.db.dispatch.lock"), false);
+        let inna = Zamek::new(&u.dane.join("kanban/boards/inna/kanban.db.dispatch.lock"), false);
+        let blokada = inna.zajmij(&mut || Ok(())).unwrap();
+        let blad = wstrzymaj_przydzial(&u, Duration::ZERO, &mut || Ok(())).unwrap_err();
+        assert!(Jezyk::Pl.przetlumacz(&blad.tekst()).contains("wstrzymać przydzielania"));
+        assert!(Jezyk::En.przetlumacz(&blad.tekst()).contains("pause task assignment"));
+        drop(glowna.zajmij(&mut || Ok(())).unwrap());
+        drop(blokada);
+        let _oba = wstrzymaj_przydzial(&u, Duration::ZERO, &mut || Ok(())).unwrap();
+        for zamek in [glowna, inna] {
+            assert!(przenosne::zajety(&zamek.zajmij(&mut || Ok(())).unwrap_err()));
+        }
+    }
+
+    #[test]
+    fn zgoda_nie_przechodzi_na_kolejna_probe_tej_samej_karty() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let db = rusqlite::Connection::open(u.dane.join("kanban.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE tasks (id TEXT, status TEXT, current_run_id INTEGER, worker_pid INTEGER);
+             INSERT INTO tasks VALUES ('t1', 'running', 1, NULL);",
+        )
+        .unwrap();
+        let zgoda = do_przerwania(&u, &mut || Ok(())).unwrap();
+        db.execute("UPDATE tasks SET current_run_id = 2", []).unwrap();
+        let blad = zatrzymaj_prace(&u, &zgoda, 0.0, &mut || Ok(())).unwrap_err();
+        assert_eq!(blad.tekst(), NOWA_PRACA);
+        db.execute("ALTER TABLE tasks DROP COLUMN worker_pid", []).unwrap();
+        let blad = zatrzymaj_prace(&u, &zgoda, 0.0, &mut || Ok(())).unwrap_err();
+        assert!(Jezyk::Pl.przetlumacz(&blad.tekst()).contains("Sprawdź dostęp"));
+        assert!(Jezyk::En.przetlumacz(&blad.tekst()).contains("Check access"));
+    }
+
+    #[test]
     fn jednostka_wykonawcy_z_cgroup() {
         let grupa =
             "0::/user.slice/user-1000.slice/user@1000.service/app.slice/hermes-worker-kanban-t_0a-run-3.scope\n";
@@ -518,7 +652,8 @@ mod testy {
             proba::BRAMA_WYKONAWCY,
             false,
         );
-        let z = zatrzymaj_prace(&u, 0.5, &mut || Ok(())).unwrap();
+        let zgoda = do_przerwania(&u, &mut || Ok(())).unwrap();
+        let z = zatrzymaj_prace(&u, &zgoda, 0.5, &mut || Ok(())).unwrap();
         assert_eq!((z.opisy.len(), z.zywe.len()), (2, 0), "{z:?}");
         assert!(!proba::zyje(wykonawca.id()) && !proba::zyje(brama.id()));
         assert!(proba::zyje(cudza.id()));

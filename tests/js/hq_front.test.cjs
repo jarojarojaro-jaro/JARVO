@@ -3242,6 +3242,23 @@ function modulyPodagentow() {
       { rozmowcy: "f:jarvo,s:kernel", agenci: "jarvo-web", pozostale: 1 });
     eq(U.zapytanieEksportu(new Set(["r:f:jarvo"]), false), { rozmowcy: "f:jarvo", agenci: "", pozostale: null });
   });
+
+  test("Ustawienia › Aktualizacja: powód odłożenia w języku panelu, także ze starszym instalatorem", () => {
+    const aktualizacja = { state: "failed", error: "Nie przerwałem nowej pracy.", error_en: "I didn't interrupt the new work." };
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    Object.assign(ctx, {
+      html: htm.bind((typ, props, ...dzieci) => dzieci.join("")), Ikona: "i", Przycisk: "button",
+      useSklep: (f) => f({ aktualizacja }), useState: (v) => [v, () => {}], useEffect() {}, isPL: () => T.wymus === "pl",
+    });
+    const tekst = () => vm.runInContext("Aktualizacja()", ctx).join("");
+    T.wymus = "pl";
+    assert.ok(tekst().includes(aktualizacja.error));
+    T.wymus = "en";
+    assert.ok(tekst().includes(aktualizacja.error_en) && !tekst().includes(aktualizacja.error));
+    delete aktualizacja.error_en;
+    assert.ok(tekst().includes(aktualizacja.error));
+    T.wymus = "pl";
+  });
 }
 
 // ------------------------------------------------------------------------------------------------ aplikacje agentów

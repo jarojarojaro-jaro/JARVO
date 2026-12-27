@@ -4784,6 +4784,7 @@ enum Krok {
     Model(String),
     Tesseract,
     NodeFloty,
+    Zatrzymanie,
     Spis,
     Wersja,
     Hermes,
@@ -4798,6 +4799,13 @@ enum Krok {
     Autostart,
     Serwis,
     Panel,
+}
+
+fn blad_zatrzymania(e: BladOd) -> BladI {
+    match e {
+        BladOd::Przerwanie => BladI::Obcy,
+        e => BladI::Instalator(e.tekst()),
+    }
 }
 
 impl Stan {
@@ -4915,10 +4923,11 @@ impl Stan {
             kroki.push(("Narzędzia npm floty".to_owned(), Krok::NodeFloty));
         }
         kroki.extend([
-            ("Spis narzędzi".to_owned(), Krok::Spis),
             ("Wersja Jarva".to_owned(), Krok::Wersja),
             ("Hermes".to_owned(), Krok::Hermes),
             ("Front panelu".to_owned(), Krok::Front),
+            ("Sprawdzenie pracy agentów".to_owned(), Krok::Zatrzymanie),
+            ("Spis narzędzi".to_owned(), Krok::Spis),
             ("Bezpieczne ustawienia Hermesa".to_owned(), Krok::Konfiguracja),
             ("Klucz API bramy".to_owned(), Krok::KluczApi),
             ("Przełączenie wersji".to_owned(), Krok::Przelaczenie),
@@ -4952,13 +4961,14 @@ impl Stan {
             Krok::Model(n) => self.model(n, swiat, log),
             Krok::Tesseract => self.tesseract(swiat, log),
             Krok::NodeFloty => self.node_floty(swiat, log),
+            Krok::Zatrzymanie => self.zatrzymaj_do_przelaczenia(swiat, log, przerwanie),
             Krok::Spis => self.spis_narzedzi(swiat, log),
             Krok::Wersja => self.wersja_jarva(log),
             Krok::Hermes => self.hermes(swiat, log),
             Krok::Front => self.front(swiat, log),
             Krok::Konfiguracja => self.konfiguracja(swiat, log),
             Krok::KluczApi => self.klucz_api(swiat, log),
-            Krok::Przelaczenie => self.przelaczenie(swiat, log, przerwanie),
+            Krok::Przelaczenie => self.przelaczenie(swiat, log),
             Krok::ProgramyFloty => self.programy_floty(swiat, log),
             Krok::Flota => self.flota(swiat, log),
             Krok::Srodowisko => self.zapis_srodowiska(swiat, log),
@@ -5004,7 +5014,18 @@ impl Stan {
                 if e.jest_przerwaniem() {
                     return Err(e);
                 }
-                log(&format!("BŁĄD w kroku „{nazwa}”: {}", e.tekst()))?;
+                let tekst = e.tekst();
+                log(&format!("BŁĄD w kroku „{nazwa}”: {tekst}"))?;
+                if matches!(krok, Krok::Zatrzymanie)
+                    && !self.oznaczone
+                    && let Some((kod, _)) = wykonawcy::ODMOWY.iter().find(|(_, opis)| *opis == tekst)
+                {
+                    return Ok(*kod);
+                }
+                if self.oznaczone && matches!(krok, Krok::Spis | Krok::Konfiguracja | Krok::KluczApi) {
+                    uruchom_serwis(&self.u, swiat, log, None, przerwanie)?;
+                    self.oznaczone = false;
+                }
                 if matches!(e, BladI::BrakMiejsca(_) | BladI::DyskBezOchrony(_)) {
                     return Ok(1);
                 }
@@ -6166,11 +6187,48 @@ impl Stan {
         Ok(())
     }
 
-    pub(crate) fn przelaczenie(
+    /// Przed zapisem spisu narzędzi i ustawień starej instalacji. Odmowa nie wymaga wycofywania wersji.
+    pub(crate) fn zatrzymaj_do_przelaczenia(
         &mut self,
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(), BladI> {
+        let biez = srodowisko::biezace(&self.u);
+        if scalona_mapa(&biez, &self.nowe) == biez {
+            return Ok(());
+        }
+        let zgoda = swiat
+            .env()?
+            .into_iter()
+            .find(|(k, _)| k == wykonawcy::ZGODA)
+            .and_then(|(_, s)| serde_json::from_str::<BTreeSet<String>>(&s).ok())
+            .unwrap_or_default();
+        let _blokady =
+            wykonawcy::wstrzymaj_przydzial(&self.u, Duration::from_secs(3), przerwanie).map_err(blad_zatrzymania)?;
+        // Wykonawcy przed bramą: ten, który by ją przeżył, sam uruchamia drugą i brama nowej wersji nie wstaje.
+        self.zatrzymaj_prace(&zgoda, log, przerwanie)?;
+        if stan_serwisu(&self.u, swiat)?.0.is_some() {
+            self.podlog(
+                "zatrzymuję serwis poprzedniej wersji (brama kończy trwające tury)…",
+                log,
+            )?;
+            self.zatrzymaj("aktualizacja Jarva", swiat, przerwanie)?;
+            // Wykonawca mógł uruchomić własną bramę podczas zatrzymywania.
+            if let Err(e) = self.zatrzymaj_prace(&zgoda, log, przerwanie) {
+                drop(_blokady);
+                uruchom_serwis(&self.u, swiat, log, None, przerwanie)?;
+                self.oznaczone = false;
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn przelaczenie(
+        &mut self,
+        swiat: &dyn Swiat,
+        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
     ) -> Result<(), BladI> {
         let biez = srodowisko::biezace(&self.u);
         let nowe = scalona_mapa(&biez, &self.nowe);
@@ -6178,17 +6236,6 @@ impl Stan {
             self.podlog(&format!("bez zmian (wersja {})", tekst_z_or(&nowe, "wersja", "?")), log)?;
             self.stale_sciezki(&nowe, swiat, log)?;
             return Ok(());
-        }
-        // Wykonawcy przed bramą: ten, który by ją przeżył, sam uruchamia drugą i brama nowej wersji nie wstaje.
-        self.zatrzymaj_prace(log, przerwanie)?;
-        if stan_serwisu(&self.u, swiat)?.0.is_some() {
-            self.podlog(
-                "zatrzymuję serwis poprzedniej wersji (brama kończy trwające tury)…",
-                log,
-            )?;
-            self.zatrzymaj("aktualizacja Jarva", swiat, przerwanie)?;
-            // Brama mogła jeszcze rozdać zadanie, zanim dostała polecenie końca.
-            self.zatrzymaj_prace(log, przerwanie)?;
         }
         if prawdziwa(&biez) {
             przenosne::zapisz_atomowo(
@@ -6223,14 +6270,12 @@ impl Stan {
 
     fn zatrzymaj_prace(
         &mut self,
+        zgoda: &BTreeSet<String>,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(), BladI> {
-        let z = match wykonawcy::zatrzymaj_prace(&self.u, wykonawcy::CZAS_NA_KONIEC, przerwanie) {
-            Ok(z) => z,
-            Err(BladOd::Przerwanie) => return Err(BladI::Obcy),
-            Err(e) => return Err(BladI::Instalator(e.to_string())),
-        };
+        let z = wykonawcy::zatrzymaj_prace(&self.u, zgoda, wykonawcy::CZAS_NA_KONIEC, przerwanie)
+            .map_err(blad_zatrzymania)?;
         if !z.opisy.is_empty() {
             let opisy = z.opisy.into_iter().collect::<Vec<_>>().join(", ");
             self.podlog(

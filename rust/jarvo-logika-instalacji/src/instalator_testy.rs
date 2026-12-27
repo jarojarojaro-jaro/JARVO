@@ -1440,11 +1440,57 @@ fn program_narzedzia_znajduje_plik_bez_bitu_wykonywalnego() {
     assert_eq!(st.program_narzedzia("git", "git", WINDOWS).unwrap(), Some(program));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn nowa_karta_przed_przelaczeniem_zostawia_wykonawce_i_serwis_starej_wersji() {
+    use crate::ekran::Jezyk;
+    use crate::wykonawcy::proba;
+
+    let t = Temp::nowy();
+    let u = uklad(&t);
+    for k in [&u.program, &u.dane, &u.stan] {
+        fs::create_dir_all(k).unwrap();
+    }
+    fs::write(u.program.join("current.json"), r#"{"wersja": "stara"}"#).unwrap();
+    fs::write(u.stan.join("narzedzia.json"), "{}").unwrap();
+    let app = app_z_manifestem(&t, &manifest_min());
+    let mut st = Stan::nowy(u.clone(), &app, false, false, false, false, Some("linux-x64".into())).unwrap();
+    st.nowe = json!({"wersja": "nowa"});
+    let s = SwiatAtrapa::nowy(t.p());
+    *s.nadzorca.borrow_mut() = Some(json!({"uslugi": {}}));
+    *s.przy_stopie.borrow_mut() = Some(Box::new(|| panic!("aktualizacja zatrzymała działający serwis")));
+    let wykonawca = proba::hermes(&u.root, &u.dane, proba::WYKONAWCA, false);
+    let db = rusqlite::Connection::open(u.dane.join("kanban.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE tasks (id TEXT, assignee TEXT, title TEXT, status TEXT, started_at INTEGER,
+          current_run_id INTEGER, worker_pid INTEGER);",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO tasks VALUES ('t1', 'web', 'render', 'running', 1, 123, ?)",
+        [wykonawca.id()],
+    )
+    .unwrap();
+    let wynik = st.zatrzymaj_do_przelaczenia(&s, &mut |_| Ok(()), &mut || Ok(()));
+    let zyje = proba::zyje(wykonawca.id());
+    proba::dobij(wykonawca);
+    assert!(zyje);
+    let blad = wynik.unwrap_err().tekst();
+    assert!(Jezyk::Pl.przetlumacz(&blad).contains("po zakończeniu pracy"), "{blad}");
+    assert!(Jezyk::En.przetlumacz(&blad).contains("when the work is finished"));
+    assert!(s.nadzorca.borrow().is_some() && s.oznaczono.borrow().is_empty());
+    assert_eq!(crate::srodowisko::biezace(&u)["wersja"], "stara");
+    assert!(!u.program.join("current.poprzedni.json").exists());
+    assert_eq!(fs::read_to_string(u.stan.join("narzedzia.json")).unwrap(), "{}");
+}
+
 /// 27.12 14:01: wykonawcy trzech zadań przeżyli przełączenie wersji i sami wystartowali bramę bez nadzorcy.
 #[cfg(target_os = "linux")]
 #[test]
 fn przelaczenie_wersji_konczy_wykonawcow_zanim_zatrzyma_brame() {
+    use crate::wykonawcy;
     use crate::wykonawcy::proba::{self, BRAMA_WYKONAWCY, WYKONAWCA};
+    use jarvo_fundament::przenosne::{self, Zamek};
     use std::rc::Rc;
 
     let t = Temp::nowy();
@@ -1456,28 +1502,32 @@ fn przelaczenie_wersji_konczy_wykonawcow_zanim_zatrzyma_brame() {
     let app = app_z_manifestem(&t, &manifest_min());
     let mut st = Stan::nowy(u.clone(), &app, false, false, false, false, Some("linux-x64".into())).unwrap();
     st.nowe = json!({"wersja": "nowa"});
-    let s = SwiatAtrapa::nowy(t.p());
+    let mut s = SwiatAtrapa::nowy(t.p());
     *s.nadzorca.borrow_mut() = Some(json!({"uslugi": {}}));
     let wykonawca = proba::hermes(&u.root, &u.dane.join("profiles/web"), WYKONAWCA, false);
+    let zgoda = wykonawcy::do_przerwania(&u, &mut || Ok(())).unwrap();
+    s.env.push((wykonawcy::ZGODA.to_owned(), json!(zgoda).to_string()));
     let pozny = Rc::new(RefCell::new(None));
     let zyl_przy_stopie = Rc::new(Cell::new(None));
     *s.przy_stopie.borrow_mut() = Some(Box::new({
         let (u, pid, pozny, zyl) = (u.clone(), wykonawca.id(), pozny.clone(), zyl_przy_stopie.clone());
         move || {
             zyl.set(Some(proba::zyje(pid)));
+            let zamek = Zamek::new(&u.dane.join("kanban.db.dispatch.lock"), false);
+            assert!(przenosne::zajety(&zamek.zajmij(&mut || Ok(())).unwrap_err()));
             *pozny.borrow_mut() = Some(proba::hermes(&u.root, &u.dane, BRAMA_WYKONAWCY, false));
         }
     }));
     let mut log = Vec::new();
-    st.przelaczenie(
-        &s,
-        &mut |w| {
-            log.push(w.to_owned());
-            Ok(())
-        },
-        &mut || Ok(()),
-    )
-    .unwrap();
+    let mut pisz = |w: &str| {
+        log.push(w.to_owned());
+        Ok(())
+    };
+    st.zatrzymaj_do_przelaczenia(&s, &mut pisz, &mut || Ok(())).unwrap();
+    let _wolny = Zamek::new(&u.dane.join("kanban.db.dispatch.lock"), false)
+        .zajmij(&mut || Ok(()))
+        .unwrap();
+    st.przelaczenie(&s, &mut pisz).unwrap();
     let pozny = pozny.borrow_mut().take().unwrap();
     let pozny_zyje = proba::zyje(pozny.id());
     proba::dobij(wykonawca);

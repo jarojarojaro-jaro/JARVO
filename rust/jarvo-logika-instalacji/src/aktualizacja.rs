@@ -6,7 +6,7 @@
 pub use crate::odinstalowanie::{Proces, Przerwanie};
 use jarvo_fundament::wspolne::wartosc_lub;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -23,6 +23,7 @@ use serde_json::{Map, Number, Value, json};
 use crate::instalator::SWIEZE_S;
 use crate::pobieracz;
 use crate::srodowisko;
+use crate::wykonawcy;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, wczytaj_json, zaokraglij};
 use jarvo_fundament::przenosne::{self, Zamek};
@@ -1312,6 +1313,17 @@ pub(crate) fn zapisz_panel(u: &Uklad, pola: &Map<String, Value>) {
     };
     for (k, v) in pola {
         dane.insert(k.clone(), v.clone());
+    }
+    if let Some(blad) = pola.get("error") {
+        dane.remove("error_en");
+        if let Some(tekst) = blad.as_str()
+            && wykonawcy::ODMOWY.iter().any(|(_, opis)| *opis == tekst)
+        {
+            dane.insert(
+                "error_en".into(),
+                Value::String(crate::ekran::Jezyk::En.przetlumacz(tekst)),
+            );
+        }
     }
     dane.insert("mode".into(), Value::String("natywny".into()));
     dane.insert("auto".into(), Value::Bool(false));
@@ -2801,6 +2813,7 @@ pub(crate) struct Przebieg {
     pub mimo_kart: bool,
     pub po_kartach: bool,
     pub dopuszczone: HashSet<String>,
+    do_przerwania: BTreeSet<String>,
     pub magazyn: Option<MagazynBox>,
     pub puls: Option<PulsHandle>,
 }
@@ -2866,6 +2879,7 @@ pub(crate) fn przebieg_nowy(
         mimo_kart: opcje.mimo_kart,
         po_kartach: opcje.po_kartach,
         dopuszczone: HashSet::new(),
+        do_przerwania: BTreeSet::new(),
         magazyn,
         puls: None,
     })
@@ -3162,7 +3176,7 @@ pub(crate) fn przebieg_nieudana(
     }
     let wersja_przed = p.wynik.get("wersja_przed").map(tekst_pythona).unwrap_or_default();
     let mut wynik = "blad".to_owned();
-    let mut opis = format!("Aktualizacja się nie udała: {}.", dane.powod);
+    let mut opis = format!("Aktualizacja się nie udała: {}.", dane.powod.trim_end_matches('.'));
     if dane.wycofaj && zmienione {
         przebieg_log(p, &format!("[Powrót do wersji {wersja_przed}]"))?;
         let kod = match przebieg_instalator(p, ctx, ot, z, &dane.stara, &dane.opcje) {
@@ -3253,7 +3267,11 @@ pub(crate) fn przebieg_instalator(
     let mut argumenty = vec!["instaluj".to_owned()];
     argumenty.extend(opcje.iter().cloned());
     let argv = przebieg_argv(ctx, ot, p, app, &argumenty)?;
-    let env_pod = przebieg_env(ctx, ot, p)?;
+    let mut env_pod = przebieg_env(ctx, ot, p)?;
+    env_pod.insert(
+        wykonawcy::ZGODA.to_owned(),
+        Value::String(json!(p.do_przerwania).to_string()),
+    );
     let wynik = z.strumien(&argv, &env_pod, app, Some(&p.wspolne), czas);
     let kod = match wynik {
         Ok(k) => k,
@@ -3491,15 +3509,19 @@ pub(crate) fn przebieg_kroki(
     };
     if kod != 0 {
         let log_instalatora = sciezka_join(&u.logi, "instalacja.log");
+        let odmowa = wykonawcy::odmowa_przelaczenia(kod);
         let dane = DaneNieudanej {
-            powod: format!(
-                "instalator nowej wersji zakończył się kodem {kod} (opis wyżej, pełny w {})",
-                tekst_sciezki(&log_instalatora)
-            ),
+            powod: match odmowa {
+                Some(tekst) => tekst.to_owned(),
+                None => format!(
+                    "instalator nowej wersji zakończył się kodem {kod} (opis wyżej, pełny w {})",
+                    tekst_sciezki(&log_instalatora)
+                ),
+            },
             stara: stara.to_path_buf(),
             opcje: opcje.clone(),
             migawka: migawka.clone(),
-            wycofaj: true,
+            wycofaj: odmowa.is_none(),
         };
         return przebieg_nieudana(p, ctx, ot, z, &dane);
     }
@@ -3966,6 +3988,12 @@ pub(crate) fn przebieg_uruchom(
         return przebieg_koniec(p, ctx, "dostepna", &opis, 0);
     }
     let karty_wynik = (|| -> Result<Vec<String>, BladAkt> {
+        if p.mimo_kart {
+            p.do_przerwania = wykonawcy::do_przerwania(&u, ctx.przerwanie).map_err(|e| match e {
+                crate::odinstalowanie::BladOd::Przerwanie => BladAkt::Przerwanie,
+                _ => BladAkt::akt(e.tekst()),
+            })?;
+        }
         let mut karty = karty_w_toku(ctx, &u)?;
         if p.mimo_kart {
             p.dopuszczone = karty.iter().map(|k| klucz_pracy(k)).collect();
@@ -5850,6 +5878,17 @@ mod testy {
         assert!(hermes.join("logs").join("pm.log").is_file());
         assert_eq!(wynik["bledy"], json!([]));
         assert_eq!(wynik["usuniete"], json!([tekst_sciezki(&stary)]));
+    }
+
+    #[test]
+    fn odmowa_przelaczenia_w_panelu_nie_przeslania_nastepnego_bledu() {
+        let (_k, u) = nowy_uklad();
+        zapisz_panel(&u, &mapa(&[("error", json!(wykonawcy::NOWA_PRACA))]));
+        let stan = stan_panelu(&u);
+        assert!(stan["error"].as_str().unwrap().contains("po zakończeniu pracy"));
+        assert!(stan["error_en"].as_str().unwrap().contains("when the work is finished"));
+        zapisz_panel(&u, &mapa(&[("error", json!("HTTP 500"))]));
+        assert!(stan_panelu(&u).get("error_en").is_none());
     }
 
     #[test]

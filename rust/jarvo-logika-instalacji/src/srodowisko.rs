@@ -35,7 +35,7 @@ pub(crate) const ENV_BUILDU: [&str; 2] = ["host", "srodowisko.json"];
 /// Zmienne, których nie przenosimy z otoczenia właściciela do procesów floty (inny Hermes, inny Python, cudze cache,
 /// konfiguracja ripgrepa właściciela w search_files Hermesa); porównanie bez wielkości liter, bo na Windows klucze
 /// os.environ są wielkimi literami (NPM_CONFIG_PREFIX).
-pub(crate) const OBCE: [&str; 19] = [
+pub(crate) const OBCE: [&str; 20] = [
     "HERMES_HOME",
     "HERMES_GATEWAY_LOCK_DIR",
     "PYTHONHOME",
@@ -55,6 +55,7 @@ pub(crate) const OBCE: [&str; 19] = [
     "RIPGREP_CONFIG_PATH",
     "JARVO_HERMES_BIN",
     crate::ekran::ZMIENNA,
+    crate::wykonawcy::ZGODA,
 ];
 
 /// Zmienne otoczenia, które wyglądają na sekrety właściciela (klucze, tokeny, agent ssh), też nie przechodzą: flota
@@ -1010,6 +1011,7 @@ mod testy {
         for (nazwa, ok) in [
             ("PATH", true),
             ("JARVO_PANEL_PORT", true),
+            ("JARVO_UPDATE_PRACE", false),
             ("xauthority", true),
             ("XAUTHORITY", true),
             ("node_path", false),

@@ -282,7 +282,7 @@ function Aktualizacja() {
   return html`
 <p class="j-sz-sub">${T("akt.tytul")}</p>
     <div class="j-karta j-akt" data-stan=${a.po_pracy ? "czeka" : aktualizuje ? "trwa" : a.state || "brak"}>${stan}
-      ${a.error && !aktualizuje && html`<p class="j-sz-uwaga" data-blad="">${T("akt.ostatnia_proba", { opis: a.error })}</p>`}
+      ${a.error && !aktualizuje && html`<p class="j-sz-uwaga" data-blad="">${T("akt.ostatnia_proba", { opis: (!isPL() && a.error_en) || a.error })}</p>`}
       ${akcjeSekcji && html`<div class="j-sz-akcje">${akcjeSekcji}</div>`}</div>`;
 }
 
