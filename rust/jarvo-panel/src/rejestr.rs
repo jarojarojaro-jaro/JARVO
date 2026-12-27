@@ -4835,6 +4835,25 @@ impl Rejestr {
         jako_tekst(p.get("agent")).starts_with("s:") || crate::os_floty::automat(&prosba).is_none()
     }
 
+    /// Czy do trwającej tury agenta idzie albo czeka już wcześniejsza wiadomość właściciela. Nowa staje wtedy za nią
+    /// w kolejce, a dyspozytor dokłada je po kolei.
+    pub(crate) fn wczesniejsza_przed_tura(&self, wid: &str, agent: &str) -> bool {
+        let Ok(db) = self.db() else {
+            return false;
+        };
+        let st = self.stan_lock();
+        let aktywne = db.przebiegi_watku(db.polaczenie(), wid, true).unwrap_or_default();
+        aktywne.iter().any(|p| {
+            jako_tekst(p.get("agent")) == agent
+                && Self::wchodzi_do_tury(p)
+                && match jako_tekst(p.get("stan")).as_str() {
+                    "kolejka" => !TRZYMANE.contains(&jako_tekst(p.get("powod")).as_str()),
+                    "dopisany" => st.w_locie.contains(&jako_tekst(p.get("id"))),
+                    _ => false,
+                }
+        })
+    }
+
     fn auto_dopisz_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> bool {
         let wid = jako_tekst(p.get("watek_id"));
         let agent = jako_tekst(p.get("agent"));

@@ -1831,7 +1831,9 @@ fn wyslij_zapisz_sync(
             for a in adresaci.iter().filter(|a| !automat || a.starts_with("s:")) {
                 let (cel, powod) = ctx.stan.rej.do_dopisania(ctx.wid, a.as_str(), false);
                 if let Some(c) = cel {
-                    dopisane.insert(a.clone(), c);
+                    if !ctx.stan.rej.wczesniejsza_przed_tura(ctx.wid, a) {
+                        dopisane.insert(a.clone(), c);
+                    }
                 } else if !powod.is_empty() {
                     ostrzezenia.push(format!("dopisz_niemozliwe:{powod}"));
                 }
