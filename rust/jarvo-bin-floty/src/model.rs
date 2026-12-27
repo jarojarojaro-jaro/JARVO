@@ -362,6 +362,17 @@ mod testy {
         );
     }
 
+    /// Zapis w osobnym procesie: równoległy test, który rozwidla ten proces, nie trzyma pliku otwartego (ETXTBSY).
+    #[cfg(unix)]
+    fn zapisz_skrypt(sciezka: &Path, kod: &str) {
+        let zapis = Command::new("sh")
+            .args(["-c", "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"", "-", kod])
+            .arg(sciezka)
+            .status()
+            .unwrap();
+        assert!(zapis.success());
+    }
+
     #[cfg(unix)]
     #[test]
     fn pytanie_przechodzi_przez_hermesa() {
@@ -375,13 +386,7 @@ mod testy {
                 "#!/bin/sh\necho \"session_id: x1\"\ncat \"$5\"\necho \"$9 ${HERMES_KANBAN_TASK:-brak}\"\n",
             ),
         ] {
-            // zapis w osobnym procesie: równoległy test, który rozwidla ten proces, nie trzyma pliku otwartego (ETXTBSY)
-            let zapis = Command::new("sh")
-                .args(["-c", "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"", "-", kod])
-                .arg(bin.join(nazwa))
-                .status()
-                .unwrap();
-            assert!(zapis.success());
+            zapisz_skrypt(&bin.join(nazwa), kod);
         }
         fs::write(
             t.path().join("current.json"),
@@ -420,5 +425,317 @@ mod testy {
         );
         drop(plik);
         assert!(!sciezka.exists());
+    }
+
+    /// Cały program `<program>/bin-floty/jarvo-model` w osobnym procesie, z atrapą Hermesa w katalogu tymczasowym.
+    #[cfg(unix)]
+    mod program {
+        use std::collections::HashMap;
+        use std::ffi::OsString;
+        use std::os::unix::process::CommandExt;
+
+        use super::*;
+
+        /// Argumenty programu (JSON) dla `TEN_TEST` puszczonego w osobnym procesie.
+        const ARGV: &str = "JARVO_PROBA_MODELU";
+        const TEN_TEST: &str = "model::testy::program::brak_i_uszkodzony_current_json";
+        /// Wiersz między nagłówkiem programu testów a wyjściem `jarvo-model`.
+        const POCZATEK: &str = "--- wyjście jarvo-model ---";
+
+        /// `hermes chat`: zapisuje argumenty, numer sesji podaje na stderr.
+        const HERMES: &str = r#"#!/bin/sh
+dir="$(dirname "$0")"
+printf "%s\n" "$@" > "$dir/chat"
+echo "Warning: Unknown toolsets: todo"
+echo "Z historii."
+echo "session_id: 20261212_x" >&2
+"#;
+        /// Python Hermesa: lista modeli z pliku albo odpowiedź z `odpowiedz.sh`; zapisuje argumenty, treść pytania i
+        /// środowisko.
+        const PYTHON: &str = r#"#!/bin/sh
+dir="$(dirname "$0")"
+if [ $# -lt 7 ]; then cat "$dir/lista.json"; exit; fi
+shift 2
+printf "%s\n" "$@" > "$dir/argumenty"
+env > "$dir/srodowisko"
+cp "$1" "$dir/pytanie.txt"
+. "$dir/odpowiedz.sh"
+"#;
+
+        struct Wynik {
+            kod: Option<i32>,
+            stdout: String,
+            stderr: String,
+        }
+
+        struct Instalacja(tempfile::TempDir);
+
+        impl Instalacja {
+            /// Sam `<program>`, jeszcze bez `current.json`.
+            fn pusta() -> Self {
+                let instalacja = Self(tempfile::tempdir().unwrap());
+                for katalog in ["program", "tmp"] {
+                    fs::create_dir(instalacja.sciezka(katalog)).unwrap();
+                }
+                instalacja
+            }
+
+            fn z_hermesem() -> Self {
+                let instalacja = Self::pusta();
+                fs::create_dir_all(instalacja.sciezka("hermes/venv/bin")).unwrap();
+                zapisz_skrypt(&instalacja.hermesa("hermes"), HERMES);
+                zapisz_skrypt(&instalacja.hermesa("python"), PYTHON);
+                let modele = serde_json::json!({
+                    "openai-codex": ["gpt-6.3-astra", "gpt-6.2-sol"],
+                    "commandcode": ["deepseek/deepseek-v4.1-flash"],
+                });
+                instalacja.lista(&modele.to_string());
+                instalacja.odpowiedz(r#"echo "Pomysł 1. Pomysł 2.""#);
+                instalacja.current_json(&instalacja.sciezka("hermes"));
+                instalacja
+            }
+
+            fn sciezka(&self, wzgledna: &str) -> PathBuf {
+                self.0.path().join(wzgledna)
+            }
+
+            fn hermesa(&self, nazwa: &str) -> PathBuf {
+                self.sciezka("hermes/venv/bin").join(nazwa)
+            }
+
+            fn current_json(&self, hermes: &Path) {
+                let tresc = serde_json::json!({ "hermes": hermes }).to_string();
+                fs::write(self.sciezka("program/current.json"), tresc).unwrap();
+            }
+
+            fn lista(&self, modele: &str) {
+                fs::write(self.hermesa("lista.json"), modele).unwrap();
+            }
+
+            /// Co robi Python Hermesa po dostaniu pytania (fragment sh).
+            fn odpowiedz(&self, kod: &str) {
+                fs::write(self.hermesa("odpowiedz.sh"), kod).unwrap();
+            }
+
+            /// Co zapisała atrapa Hermesa.
+            fn zapisane(&self, nazwa: &str) -> String {
+                fs::read_to_string(self.hermesa(nazwa)).unwrap()
+            }
+
+            /// Zmienne, które dostał Python Hermesa z pytaniem.
+            fn srodowisko(&self) -> HashMap<String, String> {
+                self.zapisane("srodowisko")
+                    .lines()
+                    .filter_map(|l| l.split_once('='))
+                    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                    .collect()
+            }
+
+            /// Plik pytania powstał w katalogu tymczasowym i już go nie ma.
+            fn posprzatany(&self, plik_pytania: &str) -> bool {
+                let plik = Path::new(plik_pytania);
+                plik.starts_with(self.sciezka("tmp")) && !plik.exists()
+            }
+
+            fn uruchom(&self, argv: &[&str], zmienne: &[(&str, &str)]) -> Wynik {
+                let wynik = Command::new(std::env::current_exe().unwrap())
+                    .arg0(self.sciezka("program/bin-floty/jarvo-model"))
+                    .args(["--exact", TEN_TEST, "--nocapture"])
+                    .current_dir(self.0.path())
+                    .env_clear()
+                    .env("PATH", "/usr/bin:/bin")
+                    .env("TMPDIR", self.sciezka("tmp"))
+                    .env(ARGV, serde_json::to_string(argv).unwrap())
+                    .envs(zmienne.iter().copied())
+                    .output()
+                    .unwrap();
+                let stdout = String::from_utf8(wynik.stdout).unwrap();
+                let stderr = String::from_utf8(wynik.stderr).unwrap();
+                let Some((_, stdout)) = stdout.split_once(&format!("{POCZATEK}\n")) else {
+                    panic!("program nie ruszył: {stdout}{stderr}");
+                };
+                Wynik {
+                    kod: wynik.status.code(),
+                    stdout: stdout.to_owned(),
+                    stderr,
+                }
+            }
+
+            /// Wyjście programu, który ma się udać.
+            fn udane(&self, argv: &[&str], zmienne: &[(&str, &str)]) -> String {
+                let wynik = self.uruchom(argv, zmienne);
+                assert_eq!(wynik.kod, Some(0), "{argv:?}: {}", wynik.stderr);
+                wynik.stdout
+            }
+
+            /// Program kończy się kodem 1, bez odpowiedzi na stdout i z `komunikat` na stderr.
+            fn nieudane(&self, argv: &[&str], komunikat: &str) {
+                let wynik = self.uruchom(argv, &[]);
+                assert_eq!(wynik.kod, Some(1), "{argv:?}: {}", wynik.stderr);
+                assert_eq!(wynik.stdout, "", "{argv:?}");
+                assert!(wynik.stderr.contains(komunikat), "{argv:?}: {}", wynik.stderr);
+            }
+        }
+
+        #[test]
+        fn brak_i_uszkodzony_current_json() {
+            if let Ok(argv) = std::env::var(ARGV) {
+                let argv: Vec<String> = serde_json::from_str(&argv).unwrap();
+                let argv: Vec<OsString> = argv.into_iter().map(OsString::from).collect();
+                let nazwa = crate::nazwa_z_argv0(&std::env::args_os().next().unwrap()).unwrap();
+                println!("\n{POCZATEK}");
+                std::process::exit(crate::uruchom(nazwa, &argv).unwrap());
+            }
+            let instalacja = Instalacja::pusta();
+            instalacja.nieudane(&["--lista"], "nie znalazłem <program>/current.json");
+            // pusty wpis nie może złapać przypadkowego ./.venv z katalogu roboczego
+            instalacja.current_json(Path::new(""));
+            fs::create_dir_all(instalacja.sciezka(".venv/bin")).unwrap();
+            zapisz_skrypt(&instalacja.sciezka(".venv/bin/hermes"), "#!/bin/sh\necho pulapka\n");
+            zapisz_skrypt(&instalacja.sciezka(".venv/bin/python"), "#!/bin/sh\necho '{}'\n");
+            instalacja.nieudane(&["--lista"], "nie znalazłem Hermesa tej instalacji (current.json)");
+        }
+
+        #[test]
+        fn pytanie_z_plikiem_idzie_do_dostawcy_z_listy_bez_sesji() {
+            let instalacja = Instalacja::z_hermesem();
+            let plan = instalacja.sciezka("plan.md");
+            fs::write(&plan, "aplikacja do nauki słówek").unwrap();
+            let argv = [
+                "-m",
+                "gpt-6.3-astra",
+                "--effort",
+                "high",
+                "--plik",
+                plan.to_str().unwrap(),
+                "Wymyśl pomysły",
+            ];
+            assert_eq!(instalacja.udane(&argv, &[]), "Pomysł 1. Pomysł 2.\n");
+            let argumenty = instalacja.zapisane("argumenty");
+            let (plik_pytania, reszta) = argumenty.split_once('\n').unwrap();
+            assert_eq!(reszta, "gpt-6.3-astra\nopenai-codex\nhigh\n1800\n");
+            assert!(instalacja.posprzatany(plik_pytania), "{plik_pytania}");
+            assert_eq!(
+                instalacja.zapisane("pytanie.txt"),
+                "Wymyśl pomysły\n\n--- plik plan.md ---\naplikacja do nauki słówek"
+            );
+            assert!(!instalacja.hermesa("chat").exists(), "hermes chat założył sesję");
+        }
+
+        #[test]
+        fn w_historii_zostaje_tylko_na_zyczenie() {
+            let instalacja = Instalacja::z_hermesem();
+            let argv = ["--zapisz", "-m", "gpt-6.3-astra", "--effort", "high", "Wymyśl pomysły"];
+            assert_eq!(instalacja.udane(&argv, &[]), "Z historii.\n");
+            let chat = instalacja.zapisane("chat");
+            let chat: Vec<&str> = chat.lines().collect();
+            assert_eq!(chat[..3], ["chat", "-Q", "--oneshot"]);
+            assert!(chat.contains(&"--ignore-rules") && !chat.contains(&"-q"), "{chat:?}");
+            let wartosc = |opcja: &str| chat[chat.iter().position(|a| *a == opcja).unwrap() + 1];
+            for (opcja, oczekiwana) in [
+                ("-m", "gpt-6.3-astra"),
+                ("--provider", "openai-codex"),
+                ("--reasoning", "high"),
+                ("-t", "todo"),
+                ("--source", "tool"),
+            ] {
+                assert_eq!(wartosc(opcja), oczekiwana, "{opcja}");
+            }
+            assert!(instalacja.posprzatany(wartosc("--query-file")), "{chat:?}");
+            assert!(!instalacja.hermesa("argumenty").exists(), "drugie pytanie bez sesji");
+        }
+
+        /// Plik ponad limit długości polecenia (Windows 32 KB, Linux 128 KB na argument) dochodzi co do znaku,
+        /// przycięty do 200 tys. znaków, a nie bajtów; cudze kodowanie Pythona nie psuje polskich znaków i emoji.
+        #[test]
+        fn dlugie_pytanie_nowe_linie_cudzyslowy_i_cp1252() {
+            let instalacja = Instalacja::z_hermesem();
+            instalacja.odpowiedz(r#"printf "\033[1;31mZażółć gęślą jaźń 🚀 ✅\033[0m\n""#);
+            let duzy = instalacja.sciezka("duzy.txt");
+            let naglowek = "linia 1 \"cudzysłów\" 'apostrof' $(echo nie) `backtick`\n";
+            fs::write(&duzy, format!("{naglowek}{}", "X".repeat(210_000))).unwrap();
+            let pytanie = "Oceń:\n\"plan A\" i `kod` z $(zmienna)";
+            let argv = ["-m", "gpt-6.3-astra", "--plik", duzy.to_str().unwrap(), pytanie];
+            assert_eq!(
+                instalacja.udane(&argv, &[("PYTHONIOENCODING", "cp1252")]),
+                "Zażółć gęślą jaźń 🚀 ✅\n"
+            );
+            let tresc = instalacja.zapisane("pytanie.txt");
+            let ogon = tresc
+                .strip_prefix(&format!("{pytanie}\n\n--- plik duzy.txt ---\n{naglowek}"))
+                .expect("pytanie i początek pliku bez zmian");
+            assert!(ogon.bytes().all(|b| b == b'X'));
+            assert_eq!(naglowek.chars().count() + ogon.len(), 200_000);
+            assert_eq!(instalacja.srodowisko()["PYTHONIOENCODING"], "utf-8");
+        }
+
+        #[test]
+        fn lista_i_model_spoza_kont() {
+            let instalacja = Instalacja::z_hermesem();
+            assert_eq!(
+                instalacja.udane(&["--lista"], &[]),
+                "openai-codex: gpt-6.3-astra, gpt-6.2-sol\ncommandcode: deepseek/deepseek-v4.1-flash\n"
+            );
+            instalacja.nieudane(&["-m", "nie-ma-takiego", "x"], "jarvo-model --lista");
+        }
+
+        #[test]
+        fn profil_bez_kont() {
+            let instalacja = Instalacja::z_hermesem();
+            instalacja.lista("{}");
+            instalacja.nieudane(&["--lista"], "nie ma podłączonych kont");
+            instalacja.nieudane(&["-m", "gpt-6.3-astra", "hej"], "nie ma podłączonych kont");
+        }
+
+        #[test]
+        fn model_bez_odpowiedzi_i_blad_hermesa() {
+            let instalacja = Instalacja::z_hermesem();
+            let argv = ["-m", "gpt-6.3-astra", "pytanie"];
+            instalacja.odpowiedz("echo\n");
+            instalacja.nieudane(&argv, "bez odpowiedzi (kod 0)");
+            instalacja.odpowiedz("echo \"HTTP 429 rate limit\" >&2\nexit 1\n");
+            instalacja.nieudane(&argv, "bez odpowiedzi (kod 1): HTTP 429 rate limit");
+        }
+
+        #[test]
+        fn przekroczony_czas_sprzata_plik_pytania() {
+            let instalacja = Instalacja::z_hermesem();
+            instalacja.odpowiedz("sleep 5\n");
+            let argv = ["-m", "gpt-6.3-astra", "--timeout", "1", "pytanie"];
+            instalacja.nieudane(&argv, "gpt-6.3-astra nie odpowiedział w 1 s");
+            let argumenty = instalacja.zapisane("argumenty");
+            let plik_pytania = argumenty.lines().next().unwrap();
+            assert!(instalacja.posprzatany(plik_pytania), "{plik_pytania}");
+        }
+
+        /// `HERMES_HOME` agenta przechodzi do Hermesa, a zmienne sesji, kanbana i wymuszonych kolorów nie.
+        #[test]
+        fn hermes_home_przechodzi_a_zmienne_sesji_nie() {
+            let instalacja = Instalacja::z_hermesem();
+            let dom_agenta = instalacja.sciezka("profil-agenta");
+            let dom_agenta = dom_agenta.to_str().unwrap();
+            let raport = instalacja.sciezka("nie-nadpisuj.json");
+            let sesji = [
+                ("HERMES_KANBAN_TASK", "task-123"),
+                ("HERMES_KANBAN_GOAL_MODE", "1"),
+                ("HERMES_SESSION_SOURCE", "telegram"),
+                ("HERMES_QUIET_TURN_REPORT_FILE", raport.to_str().unwrap()),
+                ("FORCE_COLOR", "1"),
+            ];
+            let zmienne = [&[("HERMES_HOME", dom_agenta)], &sesji[..]].concat();
+            instalacja.udane(&["-m", "gpt-6.3-astra", "pytanie"], &zmienne);
+            let srodowisko = instalacja.srodowisko();
+            for (nazwa, wartosc) in [
+                ("HERMES_HOME", dom_agenta),
+                ("PYTHONUTF8", "1"),
+                ("PYTHONIOENCODING", "utf-8"),
+                ("NO_COLOR", "1"),
+            ] {
+                assert_eq!(srodowisko.get(nazwa).map(String::as_str), Some(wartosc), "{nazwa}");
+            }
+            for (nazwa, _) in sesji {
+                assert!(!srodowisko.contains_key(nazwa), "{nazwa}");
+            }
+        }
     }
 }
