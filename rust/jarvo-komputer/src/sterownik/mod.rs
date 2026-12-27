@@ -36,6 +36,8 @@ mod podglad;
 mod punkt;
 pub(crate) mod sejf;
 mod stan;
+#[cfg(test)]
+mod testy_przegladarki;
 mod trafienie;
 mod wlasciciel;
 mod zaslony;
@@ -441,6 +443,8 @@ pub(crate) struct Sterownik {
     pub(crate) w_toku: PathBuf,
     pub(crate) wysylane: PathBuf,
     pub(crate) strona_testowa: Option<PathBuf>,
+    #[cfg(test)]
+    opoznienie_pliku: OnceLock<(&'static str, std::time::Duration)>,
     pub(crate) sejf_kart: Option<PathBuf>,
     pub(crate) sejf_hasel: Option<PathBuf>,
     pub(crate) w_tle: bool,
@@ -485,6 +489,8 @@ impl Sterownik {
             w_toku,
             wysylane,
             strona_testowa,
+            #[cfg(test)]
+            opoznienie_pliku: OnceLock::new(),
             sejf_kart,
             sejf_hasel,
             w_tle,

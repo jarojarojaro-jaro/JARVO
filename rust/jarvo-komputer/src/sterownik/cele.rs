@@ -786,6 +786,12 @@ impl Sterownik {
             ("Content-Type".to_owned(), typ),
             ("Cache-Control".to_owned(), "no-store".to_owned()),
         ];
+        #[cfg(test)]
+        if let Some((plik, czas)) = self.opoznienie_pliku.get()
+            && sciezka == *plik
+        {
+            std::thread::sleep(*czas);
+        }
         let tresc = std::fs::read(&cel).ok()?;
         Some((200, naglowki, tresc))
     }

@@ -93,7 +93,7 @@ impl Przegladarka {
         Arc::clone(&self.rdzen)
     }
 
-    #[cfg(feature = "proby")]
+    #[cfg(any(test, feature = "proby"))]
     pub(crate) fn argumenty(&self) -> &[String] {
         &self.argumenty
     }

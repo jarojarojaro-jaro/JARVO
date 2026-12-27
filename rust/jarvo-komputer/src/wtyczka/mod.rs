@@ -5,7 +5,7 @@ mod autoryzacja;
 pub(crate) mod ekran;
 mod kanal;
 mod klient;
-mod migawka;
+pub(crate) mod migawka;
 pub(crate) mod obsluz;
 mod protokol;
 mod sciezki;
