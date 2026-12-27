@@ -733,7 +733,10 @@ pub fn uruchom_w_tle<E: From<Blad>>(u: &Uklad, uruchom: UruchomW<'_, E>) -> Resu
         Ok(_) => {
             zapisz_stan(
                 u,
-                &[("stan", wartosc_str("blad")), ("opis", wartosc_str("Brak potwierdzenia startu wdrożenia."))],
+                &[
+                    ("stan", wartosc_str("blad")),
+                    ("opis", wartosc_str("Brak potwierdzenia startu wdrożenia.")),
+                ],
                 teraz(),
             )
             .map_err(E::from)?;

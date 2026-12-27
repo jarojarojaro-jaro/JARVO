@@ -659,7 +659,9 @@ fn ze_zmiana_jezyka<T>(
     } else {
         None
     };
-    let bylo_en = przed.as_deref().is_some_and(|t| po_angielsku(&String::from_utf8_lossy(t)));
+    let bylo_en = przed
+        .as_deref()
+        .is_some_and(|t| po_angielsku(&String::from_utf8_lossy(t)));
     let przebuduj = jezyk.is_some_and(|j| {
         bylo_en != (j == "en") || jarvo_logika_instalacji::agenci::stan_jezyka(&stan.jarvo_dir, j) != "gotowe"
     });
@@ -677,7 +679,9 @@ fn ze_zmiana_jezyka<T>(
         },
         inne => inne,
     };
-    if wynik.is_err() && let Some((plik, tresc)) = historia {
+    if wynik.is_err()
+        && let Some((plik, tresc)) = historia
+    {
         przywroc_plik(&plik, tresc)?;
     }
     wynik
@@ -707,7 +711,8 @@ async fn trasa_jezyk(State(stan): State<Stan>, request: Request) -> Response {
             Some(j @ ("pl" | "en")) => Ok(j.to_owned()),
             _ => Err("jezyk".to_owned()),
         }
-    }).await;
+    })
+    .await;
     let jezyk = match wynik {
         Ok(j) => j,
         Err(odp) => return odp,
@@ -716,7 +721,9 @@ async fn trasa_jezyk(State(stan): State<Stan>, request: Request) -> Response {
         let _guard = stan.pierwsza_zamek.lock().unwrap_or_else(|e| e.into_inner());
         ze_zmiana_jezyka(&stan, Some(&jezyk), false, || zapisz_jezyk(&stan.user_md, &jezyk))?;
         Ok::<_, io::Error>(stan_jezyka(&stan))
-    }).await {
+    })
+    .await
+    {
         Ok(Ok(w)) => crate::odpowiedz_json(200, &w),
         Ok(Err(_)) => crate::blad(500, "zapis", ZAPIS_PROFILU_PL, ZAPIS_PROFILU_EN),
         Err(_) => blad_wewnetrzny(),
