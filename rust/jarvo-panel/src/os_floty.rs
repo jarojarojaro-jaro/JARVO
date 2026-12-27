@@ -278,6 +278,13 @@ pub(crate) fn automat(tekst: &str) -> Option<&str> {
     Some(NAGLOWEK.captures(tekst)?.get(1)?.as_str())
 }
 
+/// Kto naprawdę napisał wiadomość z pola właściciela: automat albo Operator („[Operator] …”, „(Operator, …”).
+pub(crate) fn nadawca(tekst: &str) -> Option<&str> {
+    let operator = ["(Operator", "[Operator]", "[Operator,"];
+    let t = tekst.trim_start();
+    automat(t).or_else(|| operator.iter().any(|p| t.starts_with(p)).then_some("Operator"))
+}
+
 fn parametry_zapytania(query: Option<&str>) -> (Option<String>, Option<String>, Option<String>) {
     let mut dzien = None;
     let mut agent = None;

@@ -3246,7 +3246,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
    idzie razem), lista to jeden moduł z gęstymi liniami w kolumnach: godzina, kto → komu (mono), tytuł, stan (.j-st jak
    u rozmówców), urządzenia, czas, wynik; dziecko wcięte z kreską po lewej; rozwinięcie to wnęka z danymi (etykiety
    mono), promptem i wynikiem. Poniżej 640 px linia na dwa rzędy (godzina, kto, czas, stan / tytuł, urządzenia). */
-.j-osf-lista { min-width: 0; display: grid; align-content: start; padding-bottom: 6px; background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
+.j-osf-lista { container: osf / inline-size; min-width: 0; display: grid; align-content: start; padding-bottom: 6px; background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
 .j-osf-filtr { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; box-shadow: inset 0 -1px 0 var(--j-linia); }
 .j-osf-filtr .j-chip { height: 26px; padding: 0 10px; font: 500 11px/1 var(--j-font-mono); letter-spacing: .04em; }
 .j-osf-sekcja { margin: 0; padding: 12px 12px 6px; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--j-tekst-3); }
@@ -3254,9 +3254,16 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* linie poza ekranem bez układu i malowania: dzień ~100 linii, przewijanie i zdarzenia `flota.os` liczą tylko widoczne */
 .j-osf-w { box-shadow: inset 0 1px 0 var(--j-linia); content-visibility: auto; contain-intrinsic-size: auto 32px; }
 .j-osf-w.is-dziecko { margin-left: calc(var(--j-osf-poziom, 1) * 20px); box-shadow: inset 0 1px 0 var(--j-linia), inset 1px 0 0 var(--j-linia-mocna); }
-.j-osf-l { display: grid; grid-template-columns: 40px minmax(0, 130px) minmax(0, 2fr) 84px minmax(0, 100px) 140px minmax(0, 1fr); gap: 0 12px; align-items: baseline;
+.j-osf-l { display: grid; grid-template-columns: 40px minmax(0, 130px) minmax(0, 2fr) fit-content(140px) 84px 132px minmax(0, 1fr); grid-template-areas: "godz kto tytul zas stan czas wynik"; gap: 0 12px; align-items: baseline;
   width: 100%; min-height: 32px; padding: 7px 12px; border: 0; background: none; color: var(--j-tresc); font: inherit; font-size: 13px; line-height: 18px; text-align: left;
   cursor: pointer; transition: background .24s var(--j-ease); }
+.j-osf-godz { grid-area: godz; }
+.j-osf-kto { grid-area: kto; }
+.j-osf-tytul { grid-area: tytul; }
+.j-osf-zas { grid-area: zas; }
+.j-osf-l > .j-st { grid-area: stan; }
+.j-osf-czas { grid-area: czas; }
+.j-osf-wynik { grid-area: wynik; }
 .j-osf-l:hover { background: var(--j-tlo-hover); }
 .j-osf-l:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
 .j-osf-l > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3281,19 +3288,15 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   font: 400 12px/18px var(--j-font-mono); color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; }
 .j-osf-pelny .j-msg-t { max-width: none; font-size: 13px; }
 .j-osf-brak { margin: 0; font-size: 12.5px; color: var(--j-tekst-3); }
-/* średnia szerokość (kalendarz obok listy): wynik tylko w rozwinięciu, tytuł zostaje czytelny */
-@container app (max-width: 1023px) {
-  .j-osf-l { grid-template-columns: 40px minmax(0, 130px) minmax(0, 1fr) 84px minmax(0, 100px) 116px; }
+/* lista węższa niż 1000 px (kalendarz i pasek rozmówców obok): wynik tylko w rozwinięciu, bo tytuł zostawał ucięty po
+   kilku znakach (27.12, okno 1366 px) */
+@container osf (max-width: 999px) {
+  .j-osf-l { grid-template-columns: 40px minmax(0, 130px) minmax(0, 1fr) fit-content(140px) 84px 132px; grid-template-areas: "godz kto tytul zas stan czas"; }
   .j-osf-wynik { display: none; }
 }
 @container app (max-width: 640px) {
   .j-osf-l { grid-template-columns: 40px minmax(0, 1fr) auto auto; grid-template-areas: "godz kto czas stan" ". tytul tytul zas"; gap: 2px 10px; padding: 7px 10px; }
-  .j-osf-godz { grid-area: godz; }
-  .j-osf-kto { grid-area: kto; }
-  .j-osf-czas { grid-area: czas; }
-  .j-osf-l > .j-st { grid-area: stan; }
-  .j-osf-tytul { grid-area: tytul; }
-  .j-osf-zas { grid-area: zas; max-width: 120px; }
+  .j-osf-zas { max-width: 120px; }
   .j-osf-wynik { display: none; }
   .j-osf-w.is-dziecko { margin-left: calc(var(--j-osf-poziom, 1) * 12px); }
   .j-osf-pelny { padding: 10px 12px 14px; }
@@ -3365,6 +3368,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-ost-op, .j-ost-meta { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .j-ost-op { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .j-ost-meta { font-size: 12.5px; line-height: 18px; color: var(--j-tekst-2); }
+.j-ost-meta b { font-weight: 500; color: var(--j-tekst); }
 .j-ost-w.is-otwarty > .j-ost-l { background: var(--j-tlo-3); }
 .j-ost-w .j-osf-pelny { padding: 10px 14px 14px; }
 .j-ost .j-ost-caly { margin-bottom: 10px; font-size: 14px; line-height: 20px; color: var(--j-tekst); }

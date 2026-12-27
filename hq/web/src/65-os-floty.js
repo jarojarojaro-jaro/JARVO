@@ -359,6 +359,8 @@ function OsfPelny({ w, id }) {
   </div>`;
 }
 
+// skrót wyniku stoi w jednej linii bez składania Markdownu: gwiazdki, płotki i krzyżyki tylko by w nim przeszkadzały
+const osfBezZnakow = (t) => String(t || "").replace(/\*\*|__|`+|(^|\s)#{1,6}(?=\s)/g, "").trim();
 // tekst z trafieniami frazy w <mark>
 const OsfTekst = ({ t, slowa }) => osfPodswietl(t, slowa).map(([k, traf], i) => (traf ? html`<mark key=${i} class="j-osf-traf">${k}</mark>` : k));
 
@@ -385,7 +387,7 @@ const OsfWiersz = (React.memo || ((f) => f))(function OsfWierszW({ r, otwarty, p
       <em class=${`j-st is-${st}`}>${osfSlowo(Object.keys(OSF_STANY), "osf.st_", w.stan)}</em>
       <span class="j-osf-zas">${zasoby}</span>
       <span class="j-osf-czas">${osfCzas(w, teraz)}</span>
-      <span class="j-osf-wynik" title=${w.wynik || undefined}>${tekst(w.wynik)}</span>
+      <span class="j-osf-wynik" title=${w.wynik || undefined}>${tekst(slowa ? w.wynik : osfBezZnakow(w.wynik))}</span>
       ${slowa && w.trafienie && html`<span class="j-osf-frag"><b>${T(w.trafienie.pole === "wynik" ? "osf.pole_wynik" : "osf.pole_prompt")}</b>
         ${tekst(w.trafienie.tekst)}</span>`}
     </button>

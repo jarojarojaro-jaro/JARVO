@@ -428,7 +428,8 @@ impl Teraz {
                 dolacz(&mut silnik, z);
                 continue;
             } else {
-                ("rozmowa", "jarvo".to_owned(), "jarvo".to_owned())
+                let agent = kto.strip_prefix("sesja:").map_or("jarvo", agent_sesji);
+                ("rozmowa", agent.to_owned(), agent.to_owned())
             };
             // usługa serwera jest tłem, dopóki nie zajmuje prawie pół rdzenia; sama pamięć nikomu nie przeszkadza
             if !widac || kto == KROTKIE || (rodzaj == "usluga" && z.cpu < WIDOCZNA_USLUGA) {
@@ -493,6 +494,12 @@ impl Teraz {
         }
         self.zajete.iter().map(|(z, (od, _))| (z.clone(), json!(od))).collect()
     }
+}
+
+/// Agent z nazwy sesji Hermesa, którą założył panel (`jarvo_r_<agent>_…`); inna sesja jest Jarva.
+fn agent_sesji(sesja: &str) -> &str {
+    let agent = sesja.strip_prefix("jarvo_r_").and_then(|r| r.split('_').next());
+    agent.map_or("jarvo", |a| a.split("-lekki-").next().unwrap_or(a))
 }
 
 fn model_sesji(w: &Wpis) -> String {
@@ -706,9 +713,10 @@ mod testy {
                 ("s:op/HarnessPi", 1.4),
                 ("s:op/Goose", 0.9),
                 ("w:op/77", 0.4),
-                ("silnik", 0.1),
+                ("silnik", 0.0),
                 ("j:navidrome.service", 0.02),
                 ("system", 0.18),
+                ("sesja:jarvo_r_jarvo-web_nab12", 0.1),
             ]
             .into_iter()
             .map(|(k, c)| (k.into(), z(c)))
@@ -753,6 +761,7 @@ mod testy {
             (&wez("w:op/77")["rodzic"], &wez("w:op/77")["do"]),
             (&json!("s:op/Goose"), &json!(70.0))
         );
+        assert_eq!(wez("sesja:jarvo_r_jarvo-web_nab12")["agent"], "jarvo-web");
         assert!(!prace.iter().any(|p| p["nazwa"] == "Dawny" || p["nazwa"] == "navidrome"));
         let suma: f64 = prace.iter().map(|p| p["cpu"].as_f64().unwrap()).sum();
         assert!((suma - 3.6).abs() < 0.05, "{suma}");

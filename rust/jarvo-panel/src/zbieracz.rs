@@ -856,7 +856,7 @@ fn otworz_baze_glowna(plik: &Path) -> Wynik<Connection> {
         Ok(()) => {
             conn.execute_batch("COMMIT")?;
             ukryj_w_starych_wpisach(&conn)?;
-            podpisz_automaty(&conn)?;
+            podpisz_nadawcow(&conn)?;
             Ok(conn)
         }
         Err(e) => {
@@ -1617,12 +1617,10 @@ impl Zbieracz {
                 "wlasciciel" | "decyzja" | "nadzor" => "JARO".to_owned(),
                 _ => agent.clone(),
             };
-            if zlecil == "JARO" {
-                if let Some(automat) = crate::os_floty::automat(&prompt) {
-                    zlecil = automat.to_owned();
-                } else if prompt.trim_start_matches(system::py_isspace).starts_with("(Operator") {
-                    zlecil = "Operator".to_owned();
-                }
+            if zlecil == "JARO"
+                && let Some(nadawca) = crate::os_floty::nadawca(&prompt)
+            {
+                zlecil = nadawca.to_owned();
             }
             if zrodlo == "przekaz"
                 && let Some(v) = r.get("przekaz_z")
@@ -2426,6 +2424,9 @@ impl Zbieracz {
             }
         }
         let prompt = tekst_lub_pusty(d.get("tekst"));
+        if zlecil == "Operator" && prompt.trim_start().starts_with("Od Jarva") {
+            zlecil = "jarvo".to_owned();
+        }
         self.zbuduj_wpis(WpisDanych {
             id: format!("o:{}:{}", w.klucz, stem),
             rodzaj: "omp".to_owned(),
@@ -2864,26 +2865,30 @@ fn tury_omp(conn: &Arc<Mutex<Connection>>) -> Wynik<HashMap<String, TuraOmp>> {
     Ok(tury)
 }
 
-/// Wpisy sprzed rozpoznawania automatów: zlecił je program, a nie właściciel. Raz na bazę.
-fn podpisz_automaty(conn: &Connection) -> rusqlite::Result<()> {
+/// Wpisy sprzed rozpoznawania nadawców: zlecił je program, Operator albo Jarvo, a nie ten, kto był wpisany. Raz na bazę.
+fn podpisz_nadawcow(conn: &Connection) -> rusqlite::Result<()> {
     let zrobione: Option<String> = conn
-        .query_row("SELECT wartosc FROM stan WHERE klucz = 'automaty'", [], |r| r.get(0))
+        .query_row("SELECT wartosc FROM stan WHERE klucz = 'nadawcy'", [], |r| r.get(0))
         .optional()?;
     if zrobione.is_some() {
         return Ok(());
     }
     let wpisy: Vec<(String, String)> = conn
-        .prepare("SELECT id, prompt FROM zadania WHERE zlecil = 'JARO' AND ltrim(prompt) LIKE '[%'")?
+        .prepare("SELECT id, prompt FROM zadania WHERE zlecil = 'JARO' AND substr(ltrim(prompt), 1, 1) IN ('[', '(')")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let t = conn.unchecked_transaction()?;
     for (id, prompt) in wpisy {
-        if let Some(kto) = crate::os_floty::automat(&prompt) {
+        if let Some(kto) = crate::os_floty::nadawca(&prompt) {
             t.execute("UPDATE zadania SET zlecil = ? WHERE id = ?", params![kto, id])?;
         }
     }
     t.execute(
-        "INSERT OR REPLACE INTO stan (klucz, wartosc) VALUES ('automaty', '1')",
+        "UPDATE zadania SET zlecil = 'jarvo' WHERE zlecil = 'Operator' AND rodzaj = 'omp' AND ltrim(prompt) LIKE 'Od Jarva%'",
+        [],
+    )?;
+    t.execute(
+        "INSERT OR REPLACE INTO stan (klucz, wartosc) VALUES ('nadawcy', '1')",
         [],
     )?;
     t.commit()
@@ -3019,11 +3024,20 @@ mod testy {
         let kat = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
         let home = kat.path().to_path_buf();
         let p = |s: &str| home.join(s);
-        for k in ["profiles/jarvo", "jarvo/konfig", "jarvo/state", "op/skrzynka", "op/sesje"] {
+        for k in [
+            "profiles/jarvo",
+            "jarvo/konfig",
+            "jarvo/state",
+            "op/skrzynka",
+            "op/sesje",
+        ] {
             fs::create_dir_all(p(k)).unwrap();
         }
         let profil = "model:\n  provider: deepseek\n  default: deepseek/deepseek-v4.1-flash\n";
         fs::write(p("profiles/jarvo/config.yaml"), profil).unwrap();
+        let flota = crate::aplikacja::fleet_file(&home);
+        fs::create_dir_all(flota.parent().unwrap()).unwrap();
+        fs::write(flota, r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
         let op = json!({"op": {"nazwa": "Operator", "skrzynka": p("op/skrzynka"),
             "panel": {"zaplecze": "omp", "sesje": p("op/sesje"), "sesja": "01a13b13-14db"}}});
         fs::write(p("jarvo/konfig/sesje.json"), op.to_string()).unwrap();
@@ -3057,6 +3071,7 @@ mod testy {
         };
         let (mut z, mut teraz) = (Zbieracz::nowy(home.clone()), Teraz::nowy(&home));
         let mut na_osi = |agent: &str| {
+            z.runda_at = 0.0;
             runda_z_obrazem(&mut z, &mut teraz, &rej).unwrap();
             let d = czytaj_json(&p("jarvo/state/flota-teraz.json")).unwrap();
             let prace = d["prace"].as_array().unwrap();
@@ -3074,7 +3089,8 @@ mod testy {
         assert_eq!(pod_rozmowa(jarvo.clone()).await, "gpt-6.3-astra");
         assert_eq!(na_osi("jarvo"), "gpt-6.3-astra");
         // tura w toku idzie na modelu, z którym ją wysłano, także po zmianie wyboru w jej trakcie
-        let wyslana = json!({"prosba": "zrób", "obrazy": [], "model": {"model": "gpt-6.3-astra", "provider": "openai-codex"}});
+        let wyslana =
+            json!({"prosba": "zrób", "obrazy": [], "model": {"model": "gpt-6.3-astra", "provider": "openai-codex"}});
         zmien(&id, json!({"stan": "pracuje", "payload": wyslana}));
         wybierz("gpt-6.2-astra");
         assert_eq!(pod_rozmowa(jarvo.clone()).await, "gpt-6.2-astra");
@@ -3083,7 +3099,11 @@ mod testy {
         tura(&operator, "s:op", "pracuje");
         assert_eq!(pod_rozmowa(operator.clone()).await, "anthropic/claude-fable-5-2");
         assert_eq!(na_osi("op"), "anthropic/claude-fable-5-2");
-        fs::write(p("op/skrzynka/model.json"), r#"{"model": "openai-codex/gpt-6.3-astra"}"#).unwrap();
+        fs::write(
+            p("op/skrzynka/model.json"),
+            r#"{"model": "openai-codex/gpt-6.3-astra"}"#,
+        )
+        .unwrap();
         assert_eq!(pod_rozmowa(operator.clone()).await, "openai-codex/gpt-6.3-astra");
         assert_eq!(na_osi("op"), "openai-codex/gpt-6.3-astra");
     }
@@ -3232,9 +3252,11 @@ mod testy {
         let mut z = Zbieracz::nowy(kat.path().to_path_buf());
         rozmowy(
             &z,
-            "INSERT INTO wpisy VALUES ('a', '[Strażnik CPU serwera, nie właściciel] Zatrzymaj', NULL), ('b', '[do Oli] cześć', NULL);
+            "INSERT INTO wpisy VALUES ('a', '[Strażnik CPU serwera, nie właściciel] Zatrzymaj', NULL), ('b', '[do Oli] cześć', NULL),
+              ('c', '[Operator] Za 4 minuty restart bramy', NULL);
              INSERT INTO przebiegi VALUES ('a', 'w', 'a', 'jarvo', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 100, 101),
-              ('b', 'w', 'b', 'jarvo', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 102, 103);",
+              ('b', 'w', 'b', 'jarvo', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 102, 103),
+              ('c', 'w', 'c', 'jarvo', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 104, 105);",
         );
         os(&mut z, 110.0);
         let zlecil = |z: &mut Zbieracz| -> Vec<String> {
@@ -3247,12 +3269,12 @@ mod testy {
                 .collect::<Result<_, _>>()
                 .unwrap()
         };
-        assert_eq!(zlecil(&mut z), ["Strażnik CPU serwera", "JARO"]);
+        assert_eq!(zlecil(&mut z), ["Strażnik CPU serwera", "JARO", "Operator"]);
         zablokuj(z.baza().unwrap().as_ref())
-            .execute_batch("UPDATE zadania SET zlecil = 'JARO'; DELETE FROM stan WHERE klucz = 'automaty'")
+            .execute_batch("UPDATE zadania SET zlecil = 'JARO'; DELETE FROM stan WHERE klucz = 'nadawcy'")
             .unwrap();
         let mut z = Zbieracz::nowy(kat.path().to_path_buf());
-        assert_eq!(zlecil(&mut z), ["Strażnik CPU serwera", "JARO"]);
+        assert_eq!(zlecil(&mut z), ["Strażnik CPU serwera", "JARO", "Operator"]);
     }
 
     #[test]

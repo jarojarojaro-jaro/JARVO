@@ -5833,7 +5833,11 @@ async fn lista_komend(State(stan): State<Stan>, request: Request) -> Response {
 
 /// Nazwa modelu z paska pod rozmową, taka jak w `GET /rozmowy/{id}/licznik`.
 #[cfg(test)]
-pub(crate) async fn model_pod_rozmowa(rej: &crate::rejestr::Rejestr, lokalne: crate::lokalne::Lokalne, wid: &str) -> String {
+pub(crate) async fn model_pod_rozmowa(
+    rej: &crate::rejestr::Rejestr,
+    lokalne: crate::lokalne::Lokalne,
+    wid: &str,
+) -> String {
     let stan = Stan::nowy(rej.clone(), lokalne);
     let Ok((k, _)) = kontekst(&stan, Some(wid), None, String::new()).await else {
         panic!("rozmowa {wid} bez kontekstu");
