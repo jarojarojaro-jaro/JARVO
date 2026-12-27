@@ -29,7 +29,7 @@ pub(crate) const DZIERZAWA_S: f64 = 2.0;
 pub(crate) const DZIERZAWA_WOLNA_S: f64 = 60.0;
 pub const W_TLE_S: f64 = 60.0;
 pub(crate) const START_S: f64 = 30.0;
-const KOMENDA_MAKS_S: f64 = 900.0;
+pub const KOMENDA_MAKS_S: f64 = 900.0;
 pub(crate) const PLIK_LICZNIKA: &str = "licznik.json";
 pub(crate) const PLIK_ZATRZYMAJ: &str = "zatrzymaj";
 pub(crate) const PLIK_PRZYGOTUJ: &str = "przygotuj";
@@ -1122,11 +1122,29 @@ pub fn wpisy(dane: &Path, dom: Option<&Path>, z: &dyn Wywolania) -> Result<Vec<(
     let Some(Value::Object(surowe)) = wczytaj_json(&plik)? else {
         return Ok(Vec::new());
     };
+    wpisy_z_pliku(&plik, surowe, dom, z)
+}
+
+/// Przy naprawie osi błąd odczytu konfiguracji nie oznacza usunięcia sesji.
+pub fn wpisy_do_komend(dane: &Path) -> Result<Vec<(String, Wpis)>, Blad> {
+    let plik = dane.join("jarvo/konfig").join(PLIK_KONFIGURACJI);
+    let Some(surowe) = obiekt_komendy(&plik)? else {
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "brak konfiguracji sesji"));
+    };
+    wpisy_z_pliku(&plik, surowe, None, &BrakZaleznosci)
+}
+
+fn wpisy_z_pliku(
+    plik: &Path,
+    surowe: Map<String, Value>,
+    dom: Option<&Path>,
+    z: &dyn Wywolania,
+) -> Result<Vec<(String, Wpis)>, Blad> {
     let mut wynik: Vec<(String, Wpis)> = Vec::new();
     for (k, v) in surowe {
         let klucz = system::py_strip(&k).to_lowercase();
         if let Some(mut w) = z.wpis_z(&klucz, &v, dom)? {
-            w.konfig = Some(plik.clone());
+            w.konfig = Some(plik.to_owned());
             if let Some((_, istniejacy)) = wynik.iter_mut().find(|(kk, _)| kk == &w.klucz) {
                 *istniejacy = w;
             } else {
@@ -3369,23 +3387,27 @@ pub fn komendy_czekajace(w: &Wpis) -> Result<Vec<PathBuf>, Blad> {
     // Panel mógł nie działać w chwili kompresji. Przed wysłaniem RPC też rozlicz jej zapis.
     let mut czekaja = Vec::new();
     for p in pliki_json(&komendy)? {
-        if let Some(klucz) = p.file_stem().and_then(OsStr::to_str).filter(|k| pelny_klucz(k))
-            && matches!(wynik_komendy(w, klucz)?["stan"].as_str(), Some("gotowe" | "blad"))
-        {
-            unlink_brak(&p)?;
-            continue;
+        if let Some(klucz) = p.file_stem().and_then(OsStr::to_str).filter(|k| pelny_klucz(k)) {
+            let Ok(st) = wynik_komendy(w, klucz) else {
+                // Bez odczytu odpowiedzi nie wiadomo, czy wolno wysłać RPC.
+                continue;
+            };
+            if matches!(st["stan"].as_str(), Some("gotowe" | "blad")) {
+                unlink_brak(&p)?;
+                continue;
+            }
         }
         czekaja.push(p);
     }
     Ok(czekaja)
 }
 
-/// Wynik z aktywnej gałęzi, także po utracie obu plików komendy. Nie używaj bieżącego
+/// Pierwsza kompresja aktywnej gałęzi w czasie, w którym zlecenie z chwili `od` mogło czekać. Nie używaj bieżącego
 /// kontekstu jako `po`: następny krok może już zużyć kolejne tokeny.
-pub fn wynik_kompresji_od(w: &Wpis, od: f64) -> Result<Option<Value>, Blad> {
+fn wynik_kompresji_od(w: &Wpis, od: f64) -> Result<Option<Value>, Blad> {
     let mut sesja = podsumowanie_od(w, &BrakZaleznosci, Some(od))?;
     let mut k = sesja["kompresja"].take();
-    if k["czas"].as_f64().is_none_or(|t| t <= od) {
+    if k["czas"].as_f64().is_none_or(|t| t <= od || t > od + KOMENDA_MAKS_S) {
         return Ok(None);
     }
     let zapis = wczytaj_json(&skrzynka_path(w)?.join(PLIK_LICZNIKA))?;
@@ -3399,7 +3421,21 @@ pub fn wynik_kompresji_od(w: &Wpis, od: f64) -> Result<Option<Value>, Blad> {
     ))
 }
 
-/// Wynik komendy: {stan, wynik, blad} i opcjonalnie kompresja.
+/// Tylko brak pliku jest brakiem odpowiedzi. Niedostępny albo uszkodzony
+/// plik nie daje podstaw do zmiany stanu komendy.
+fn obiekt_komendy(p: &Path) -> Result<Option<Map<String, Value>>, Blad> {
+    match fs::read(p) {
+        Ok(b) => match jarvo_fundament::json::z_bajtow(&b) {
+            Ok(Value::Object(m)) => Ok(Some(m)),
+            _ => Err(Blad::komunikat(Rodzaj::ZlaWartosc, "nieczytelne dane komendy")),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Blad::systemu(e, p)),
+    }
+}
+
+/// Wynik komendy: {stan, wynik, blad} i opcjonalnie kompresja. Odpowiedź RPC pod kluczem, także odmowa, ma
+/// pierwszeństwo; kompresję z pliku sesji dostaje tylko zlecenie, które wciąż czeka.
 pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
     if !pelny_klucz(klucz) {
         return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "zły klucz komendy"));
@@ -3416,33 +3452,18 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
     // kolejności nie pomylimy tej zmiany z utratą obu plików.
     let p = komendy.join(format!("{klucz}.json"));
     let gotowa = komendy.join("zrobione").join(format!("{klucz}.json"));
-    let zlecenie = wczytaj_json(&p)?;
-    if let Some(Value::Object(d)) = wczytaj_json(&gotowa)? {
-        let blad = d.get("blad").filter(|v| prawdziwa(v));
-        wynik.insert(
-            "stan".into(),
-            Value::from(if blad.is_some() { "blad" } else { "gotowe" }),
-        );
-        wynik.insert("wynik".into(), Value::String(str_or_empty(d.get("wynik"))));
-        if let Some(b) = blad {
-            wynik.insert("blad".into(), Value::String(tekst_pythona(b)));
-        }
-        if let Some(Value::Object(k)) = d.get("kompresja") {
-            let mut komp = Map::new();
-            for (klucz_k, v) in k {
-                if matches!(klucz_k.as_str(), "przed" | "po" | "procent" | "czas")
-                    && matches!(v, Value::Number(_) | Value::Bool(_))
-                {
-                    komp.insert(klucz_k.clone(), v.clone());
-                }
-            }
-            wynik.insert("kompresja".into(), Value::Object(komp));
-        }
-        return Ok(Value::Object(wynik));
+    let zlecenie = obiekt_komendy(&p);
+    if let Some(d) = obiekt_komendy(&gotowa)? {
+        return Ok(wynik_z_pliku(d));
     }
-    if let Some(Value::Object(d)) = zlecenie {
+    if let Some(d) = zlecenie? {
         let pracuje = d.get("stan").and_then(Value::as_str) == Some("pracuje");
         let od = d.get("czas").and_then(Value::as_str).and_then(iso_epoch);
+        // Limit od złożenia obejmuje kolejkę. Żywy proces nie dowodzi, że tura robi postępy.
+        let poczatek = od.or_else(|| fs::metadata(&p).ok().and_then(|m| mtime_float(&m)));
+        let wiek = poczatek.map_or(0.0, |t| teraz_epoch() - t);
+        // Brak procesu RPC nie przerywa zlecenia: sesję może trzymać terminal albo skrzynka dopiero startuje.
+        let zerwana = d.get("skrzynka_pid").is_some_and(|pid| !zyje(pid));
         let kompresja = if d.get("nazwa").and_then(Value::as_str) == Some("compact")
             && let Some(od) = od
         {
@@ -3450,28 +3471,16 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
         } else {
             None
         };
-        // `pracuje` ma własny czas od przejęcia pliku. Zlecenie w kolejce podczas
-        // żywej tury nie zużywa limitu przeznaczonego na odpowiedź RPC.
-        let od_pliku = || fs::metadata(&p).ok().and_then(|m| mtime_float(&m));
-        let poczatek = if pracuje { od_pliku() } else { od.or_else(od_pliku) };
-        let wiek = teraz_epoch() - poczatek.unwrap_or_default();
-        let koniec = if let Some(k) = kompresja {
-            Some(k)
-        } else if d.get("skrzynka_pid").is_some_and(|pid| !zyje(pid))
-            || (wiek > START_S && proces_skrzynki(w, None, &BrakZaleznosci)?.is_none())
-            || (wiek > KOMENDA_MAKS_S && (pracuje || !tura_trwa(w, &BrakZaleznosci)?))
-        {
-            Some(serde_json::json!({"stan": "blad", "wynik": "", "blad": "komenda_przerwana"}))
-        } else {
-            None
+        let blad = |kod: &str| Some(serde_json::json!({"stan": "blad", "wynik": "", "blad": kod}));
+        let koniec = match kompresja {
+            // Chwila zerwania nie jest znana, więc nie wiadomo, czy to kompresja z tego zlecenia.
+            Some(_) if zerwana => blad("komenda_niepotwierdzona"),
+            Some(k) => Some(k),
+            None if zerwana || wiek >= KOMENDA_MAKS_S => blad("komenda_przerwana"),
+            None => None,
         };
         if let Some(koniec) = koniec {
-            let mut dane = d;
-            dane.extend(koniec.as_object().unwrap().clone());
-            dane.insert("koniec".to_owned(), Value::String(Local::now().to_rfc3339()));
-            zapisz_atomowo(&gotowa, &Value::Object(dane))?;
-            unlink_brak(&p)?;
-            return Ok(koniec);
+            return rozlicz_zlecenie(&p, &gotowa, d, koniec);
         }
         wynik.insert(
             "stan".to_owned(),
@@ -3479,6 +3488,42 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
         );
     }
     Ok(Value::Object(wynik))
+}
+
+fn wynik_z_pliku(mut d: Map<String, Value>) -> Value {
+    let blad = d.get("blad").filter(|v| prawdziwa(v));
+    let mut wynik = serde_json::json!({
+        "stan": if blad.is_some() { "blad" } else { "gotowe" },
+        "wynik": str_or_empty(d.get("wynik")),
+        "blad": blad.map(tekst_pythona),
+    });
+    if let Some(Value::Object(mut k)) = d.remove("kompresja") {
+        k.retain(|n, v| {
+            matches!(n.as_str(), "przed" | "po" | "procent" | "czas") && matches!(v, Value::Number(_) | Value::Bool(_))
+        });
+        wynik["kompresja"] = Value::Object(k);
+    }
+    wynik
+}
+
+fn rozlicz_zlecenie(p: &Path, gotowa: &Path, mut dane: Map<String, Value>, koniec: Value) -> Result<Value, Blad> {
+    // Skrzynka przejmuje zlecenie i publikuje wynik pod tym samym zamkiem.
+    // Przeliczenie sesji przed zajęciem zamka mogło trwać dłużej niż RPC.
+    let _blokada = Zamek::new(&p.with_file_name(".wyniki.lock"), true).zajmij(&mut || Ok(()))?;
+    if let Some(d) = obiekt_komendy(gotowa)? {
+        return Ok(wynik_z_pliku(d));
+    }
+    let Some(aktualne) = obiekt_komendy(p)? else {
+        return Ok(serde_json::json!({"stan": "brak", "wynik": "", "blad": null}));
+    };
+    if aktualne != dane {
+        return Ok(serde_json::json!({"stan": aktualne.get("stan"), "wynik": "", "blad": null}));
+    }
+    dane.extend(koniec.as_object().unwrap().clone());
+    dane.insert("koniec".to_owned(), Value::String(Local::now().to_rfc3339()));
+    zapisz_atomowo(gotowa, &Value::Object(dane))?;
+    unlink_brak(p)?;
+    Ok(koniec)
 }
 
 /// Zużycie sesji dla panelu.
@@ -4935,19 +4980,21 @@ mod testy_drugie {
         zapisz_json(&skrzynka.join(PLIK_LICZNIKA), &json!({"okno": 100000}));
         let plik = w.sesje.as_ref().unwrap().join(format!("test_{}.jsonl", w.sesja));
         let mut f = File::create(&plik).unwrap();
+        let poczatek = Local::now() - chrono::Duration::seconds(10);
+        let czas = |s| (poczatek + chrono::Duration::seconds(s)).to_rfc3339();
         let wpis = |id, rodzic: &str, sekunda, po| {
             json!({"type": "compaction", "id": id, "parentId": rodzic,
-                   "timestamp": format!("2026-12-27T18:15:{sekunda:02}Z"), "tokensBefore": 90000, "tokensAfter": po})
+                   "timestamp": czas(sekunda), "tokensBefore": 90000, "tokensAfter": po})
         };
         writeln!(f, "{}", wpis("stary", "a", 1, 20000)).unwrap();
         let r = komenda(&w, "compact", &Value::Null, "c1", &mut || Ok(()), &BrakZaleznosci).unwrap();
         let p = Path::new(r["plik"].as_str().unwrap());
         let mut d = wczytaj_json(p).unwrap().unwrap();
-        d["czas"] = json!("2026-12-27T18:15:05Z");
+        d["czas"] = json!(czas(5));
         zapisz_json(p, &d);
         assert_eq!(wynik_komendy(&w, "c1").unwrap()["stan"], "kolejka");
         writeln!(f, "{}", wpis("nowy", "stary", 7, 10000)).unwrap();
-        let krok = json!({"type": "message", "id": "krok", "parentId": "nowy", "timestamp": "2026-12-27T18:15:08Z",
+        let krok = json!({"type": "message", "id": "krok", "parentId": "nowy", "timestamp": czas(8),
                           "message": {"role": "assistant", "usage": {"input": 11000, "output": 20}}});
         writeln!(f, "{krok}").unwrap();
         let wynik = wynik_komendy(&w, "c1").unwrap();
@@ -4958,6 +5005,27 @@ mod testy_drugie {
         assert_eq!(czytaj_stan(&w).unwrap()["tura"]["id"], "t1");
         assert!(komendy_czekajace(&w).unwrap().is_empty());
         assert_eq!(wynik_komendy(&w, "c1").unwrap(), wynik);
+    }
+
+    #[test]
+    fn przeglad_322_rozliczenie_nie_nadpisuje_wyniku_rpc() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let katalog = skrzynka_path(&w).unwrap().join("komendy");
+        let p = katalog.join("koniec.json");
+        let gotowa = katalog.join("zrobione/koniec.json");
+        let zlecenie = json!({"stan":"pracuje", "klucz":"koniec", "nazwa":"compact"});
+        zapisz_json(&p, &zlecenie);
+        let odczyt = wczytaj_json(&p).unwrap().unwrap();
+        assert!(wczytaj_json(&gotowa).unwrap().is_none());
+        // Między odczytem a rozliczeniem skrzynka zdążyła zapisać prawdziwy wynik.
+        let rpc = json!({"stan":"gotowe","wynik":"RPC","blad":null});
+        zapisz_json(&gotowa, &rpc);
+        fs::remove_file(&p).unwrap();
+        let brak = json!({"stan":"blad","blad":"komenda_przerwana"});
+        let wynik = rozlicz_zlecenie(&p, &gotowa, odczyt.as_object().unwrap().clone(), brak).unwrap();
+        assert_eq!(wynik["wynik"], "RPC");
+        assert_eq!(wczytaj_json(&gotowa).unwrap().unwrap(), rpc);
     }
 
     #[test]
@@ -4980,6 +5048,49 @@ mod testy_drugie {
         assert!(komendy_czekajace(&w).unwrap().is_empty());
         assert_eq!(wynik_komendy(&w, "c1").unwrap()["kompresja"]["po"], 12000);
         assert_eq!(wynik_komendy(&w, "c2").unwrap()["blad"], "komenda_przerwana");
+    }
+
+    #[test]
+    fn przeglad_322_zlecenie_czeka_za_terminalem_i_za_startem_rpc() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let skrzynka = skrzynka_path(&w).unwrap();
+        let pid = std::process::id();
+        let od = (Local::now() - chrono::Duration::minutes(1)).to_rfc3339();
+        // Terminal trzyma sesję: procesu RPC nie ma, a zlecenie czeka na swoją kolej.
+        zapisz_json(
+            &skrzynka.join("stan.json"),
+            &json!({"rpc": null, "terminal": {"pid": pid}}),
+        );
+        zapisz_json(
+            &skrzynka.join("komendy/t.json"),
+            &json!({"nazwa": "compact", "czas": od, "stan": "kolejka"}),
+        );
+        assert_eq!(wynik_komendy(&w, "t").unwrap()["stan"], "kolejka");
+        // Skrzynka przejęła zlecenie i dopiero uruchamia proces dużej sesji.
+        zapisz_json(&skrzynka.join("stan.json"), &json!({"rpc": null}));
+        zapisz_json(
+            &skrzynka.join("komendy/s.json"),
+            &json!({"nazwa": "compact", "czas": od, "stan": "pracuje", "skrzynka_pid": pid}),
+        );
+        assert_eq!(wynik_komendy(&w, "s").unwrap()["stan"], "pracuje");
+    }
+
+    #[test]
+    fn przeglad_322_zawieszona_tura_nie_blokuje_komendy_bez_konca() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let skrzynka = skrzynka_path(&w).unwrap();
+        let pid = std::process::id();
+        let stan = json!({"rpc": {"pid": pid, "skrzynka": pid}, "tura": {"id": "t1", "pid": pid}});
+        zapisz_json(&skrzynka.join("stan.json"), &stan);
+        let od = (Local::now() - chrono::Duration::minutes(16)).to_rfc3339();
+        let d = json!({"nazwa": "compact", "czas": od, "stan": "kolejka"});
+        zapisz_json(&skrzynka.join("komendy/stara.json"), &d);
+        let wynik = wynik_komendy(&w, "stara").unwrap();
+        assert_eq!(wynik["stan"], "blad");
+        assert_eq!(wynik["blad"], "komenda_przerwana");
+        assert!(komendy_czekajace(&w).unwrap().is_empty());
     }
 
     #[test]
