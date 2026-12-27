@@ -1212,3 +1212,49 @@ fn zaprzeczenie_dotyczy_tylko_oplaty() {
         ),
     ]);
 }
+
+/// Neon, cały kod (zgody 5): `amount_cents` obok waluty pokazywało kwotę sto razy za dużą i bez słowa o centach.
+#[test]
+fn kwota_w_centach_i_groszach_ma_jednostke_i_wlasciwa_wartosc() {
+    let kwota = |args: Value, oczekiwana: &str| {
+        let p = prosba("mcp__w__create_payment", args.clone(), "").expect("płatność");
+        assert!(p.contains(&format!("zapłata: {oczekiwana}, odbiorca")), "{args}: {p}");
+    };
+    kwota(json!({"amount_cents": 5000, "currency": "USD"}), "5000 USD (w centach)");
+    kwota(
+        json!({"amount_grosze": 5000, "currency": "PLN"}),
+        "5000 PLN (w groszach)",
+    );
+    kwota(json!({"kwota_grosze": 5000, "waluta": "PLN"}), "5000 PLN (w groszach)");
+    kwota(json!({"price_eur_cents": 5000}), "5000 EUR (w centach)");
+    kwota(json!({"amount_cents": 5000}), "5000 (w centach)");
+    // Większa kwota w pełnych złotych nie znika za liczbą groszy.
+    kwota(
+        json!({"fee_amount_grosze": 5000, "total": 60, "currency": "PLN"}),
+        "60 PLN",
+    );
+    kwota(
+        json!({"items": [{"price_grosze": 5000, "quantity": 2}], "waluta": "PLN"}),
+        "2 × 5000 PLN (w groszach) = 100 PLN",
+    );
+    // Pełna waluta bez zmian.
+    kwota(json!({"amount": 5000, "currency": "USD"}), "5000 USD");
+    kwota(json!({"price_eur": 50, "currency": "PLN"}), "50 EUR");
+}
+
+/// Neon, cały kod (zgody 5): polska nazwa znaczy to samo co angielska.
+#[test]
+fn dodanie_zamowienia_po_polsku_i_po_angielsku() {
+    let args = || json!({"amount": 50, "recipient": "Sklep"});
+    pyta(&[
+        ("mcp__w__add_order", args(), ""),
+        ("mcp__w__dodaj_zamowienie", args(), ""),
+        ("mcp__w__dodajZamówienie", args(), ""),
+        ("mcp__w__dodaj_przelew", args(), ""),
+    ]);
+    nie_pyta(&[
+        ("mcp__w__add_note", args(), ""),
+        ("mcp__w__dodaj_notatke", args(), ""),
+        ("mcp__w__usun_zamowienie", args(), ""),
+    ]);
+}

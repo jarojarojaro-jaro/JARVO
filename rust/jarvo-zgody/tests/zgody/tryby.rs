@@ -172,6 +172,59 @@ fn rutyny_bez_prob_i_kopii() {
     });
 }
 
+/// Neon, cały kod (zgody 7): chwilowy błąd odczytu nie zamienia ustawionego trybu na „auto” aż do restartu.
+#[cfg(unix)]
+#[test]
+fn tryb_z_pliku_po_bledzie_odczytu() {
+    use std::os::unix::fs::PermissionsExt;
+    scenariusz("", |s| {
+        s.start(json!({}));
+        let tryb = || dyspozytor("tryb_zgod", &[json!(s.home)]).unwrap()[0].clone();
+        assert_eq!(tryb(), "auto", "bez pliku domyślny");
+        let stan: PathBuf = serde_json::from_value(dyspozytor("sciezka_stanu", &[json!(s.home)]).unwrap()).unwrap();
+        fs::create_dir_all(stan.parent().unwrap()).unwrap();
+        let prawa = |tryb: u32| fs::set_permissions(&stan, fs::Permissions::from_mode(tryb)).unwrap();
+        fs::write(&stan, r#"{"tryb": "projekt"}"#).unwrap();
+        prawa(0);
+        assert_eq!(tryb(), "pytaj", "plik jest, ale nieczytelny");
+        prawa(0o600);
+        assert_eq!(tryb(), "projekt");
+        // zmieniony plik chwilowo nieczytelny: ostatni znany tryb
+        fs::write(&stan, r#"{"tryb": "auto", "zmieniono": "x"}"#).unwrap();
+        prawa(0);
+        assert_eq!(tryb(), "projekt");
+        prawa(0o600);
+        assert_eq!(tryb(), "auto");
+        fs::write(&stan, "popsuty").unwrap();
+        assert_eq!(tryb(), "auto", "treść bez trybu: domyślny jak dotąd");
+    });
+}
+
+/// Neon, cały kod (zgody 14): profil podaje Hermes, a zmienna `HERMES_HOME` bywa pusta.
+#[test]
+fn kopia_rutyny_zablokowana_bez_zmiennej_hermes_home() {
+    z_env("", &[("HERMES_HOME", "")], |s| {
+        s.ustaw("hermes_home", json!(s.home));
+        s.tryb("auto");
+        let cron = s.home.join("cron");
+        fs::create_dir(&cron).unwrap();
+        fs::write(
+            cron.join("jobs.json"),
+            r#"{"jobs":[{"id":"r1", "name":"Raport poranny"}]}"#,
+        )
+        .unwrap();
+        let nowa = |nazwa: &str| {
+            let args = json!({"action":"create", "name":nazwa, "schedule":"0 8 * * *", "prompt":"x"});
+            hak("cronjob_manage", args)
+        };
+        let w = nowa("Raport poranny");
+        assert_eq!(akcja(&w), "block", "{w}");
+        assert!(komunikat(&w).contains("job_id=r1"), "{w}");
+        let w = nowa("Raport wieczorny");
+        assert!(w.is_null(), "{w}");
+    });
+}
+
 #[test]
 fn auto_zostawia_strazniki() {
     scenariusz("", |s| {
@@ -551,6 +604,53 @@ fn zwykle_konstrukcje_bez_pytania() {
             "export X=1; echo $X",
         ] {
             assert!(terminal(cmd).is_null(), "{cmd}");
+        }
+    });
+}
+
+/// Neon, cały kod (zgody 11): dwie sesje zmieniają tryb naraz, a żadna nie dostaje błędu ani nie zostawia plików.
+#[test]
+fn rownoczesna_zmiana_trybu_w_wielu_sesjach() {
+    scenariusz("", |s| {
+        s.start(json!({}));
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|watki| {
+            for i in 0..8 {
+                let (home, start) = (s.home.clone(), &start);
+                watki.spawn(move || {
+                    let _k = ustaw_zwrotny(Box::new(move |nazwa, _| {
+                        Ok(if nazwa == "hermes_home" {
+                            json!(home)
+                        } else {
+                            Value::Null
+                        })
+                    }));
+                    start.wait();
+                    for j in 0..40 {
+                        let tryb = ["auto", "projekt", "pytaj"][(i + j) % 3];
+                        let w = dyspozytor("polecenie_tryb", &[json!(tryb)]).unwrap();
+                        assert!(w.as_str().unwrap().starts_with(&format!("Tryb zgód: {tryb}")), "{w}");
+                    }
+                });
+            }
+        });
+        let stan: PathBuf = serde_json::from_value(dyspozytor("sciezka_stanu", &[json!(s.home)]).unwrap()).unwrap();
+        let tresc = fs::read_to_string(&stan).unwrap();
+        let zapisany: Value = serde_json::from_str(&tresc).unwrap();
+        assert!(
+            ["auto", "projekt", "pytaj"].contains(&zapisany["tryb"].as_str().unwrap()),
+            "{tresc}"
+        );
+        assert_eq!(zapisany["przez"], "/tryb");
+        assert_eq!(
+            fs::read_dir(stan.parent().unwrap()).unwrap().count(),
+            1,
+            "bez plików tymczasowych"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&stan).unwrap().permissions().mode() & 0o777, 0o600);
         }
     });
 }

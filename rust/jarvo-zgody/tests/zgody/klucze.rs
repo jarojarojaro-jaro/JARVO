@@ -518,3 +518,156 @@ fn jawne_dane_konta_na_wyjsciu_terminala() {
         }
     });
 }
+
+/// Neon, cały kod (zgody 2 i 3): kod z wejścia za `-s` i katalog z opcji owijki.
+#[test]
+fn odczyt_za_powloka_z_parametrami_i_owijka_ze_zmiana_katalogu() {
+    scenariusz("", |s| {
+        drzewo(s);
+        let dom = s.dom.display();
+        let proj = s.proj.display();
+        for cmd in [
+            "bash -s foo <<'EOF'\ncat ~/.ssh/id_ed25519\nEOF",
+            "sh -s x <<<'cat .env'",
+            &format!("env -C{dom} cat .secrets/x"),
+            &format!("env -iC {dom} cat .secrets/x"),
+            &format!("env --chdir={dom} cat .secrets/x"),
+            &format!("sudo -D {dom} cat .secrets/x"),
+            &format!("uv run --directory {dom} cat .secrets/x"),
+        ] {
+            zabron("terminal", json!({"command":cmd}));
+        }
+        for cmd in [
+            "bash -s foo <<'EOF'\ncat README.md\nEOF",
+            "bash src/skrypt.sh foo <<'EOF'\ncat .env\nEOF",
+            &format!("env -C{proj} cat src/app.py"),
+            &format!("sudo -D {proj} cat README.md"),
+            &format!("uv run --directory {proj} cat README.md"),
+            &format!("cd {dom} && env -C {proj} cat src/app.py"),
+        ] {
+            pozwol("terminal", json!({"command":cmd}));
+        }
+    });
+}
+
+/// Neon, cały kod (zgody 13): ocena jednego wywołania nie wstrzymuje oceny drugiego w tym samym profilu.
+#[test]
+fn dwa_wywolania_oceniane_rownoczesnie() {
+    scenariusz("", |s| {
+        drzewo(s);
+        let (home, here, dom, proj) = (
+            s.home.clone(),
+            repo().join("zgody/plugin"),
+            s.dom.clone(),
+            s.proj.clone(),
+        );
+        let (nadaj, odbierz) = std::sync::mpsc::channel();
+        // Hermes odpowiada na `baza` w środku oceny pierwszego wywołania i czeka na całą ocenę drugiego.
+        s.zwrotny("baza", move |_| {
+            let (home, here, dom, wynik) = (home.clone(), here.clone(), dom.clone(), nadaj.clone());
+            let (gotowe, czekaj) = std::sync::mpsc::channel();
+            let baza = proj.clone();
+            std::thread::spawn(move || {
+                let _k = ustaw_zwrotny(Box::new(move |nazwa, args| {
+                    Ok(match nazwa {
+                        "hermes_home" => json!(home),
+                        "here" => json!(here),
+                        "dom" => json!(dom),
+                        "baza" | "terminal_cwd" => json!(baza),
+                        "redaguj" => args[0].clone(),
+                        "env_sesji" => json!(""),
+                        _ => Value::Null,
+                    })
+                }));
+                let _ = gotowe.send(hak("read_file", json!({"path": ".env"})));
+            });
+            let _ = wynik.send(czekaj.recv_timeout(Duration::from_secs(10)));
+            json!(proj)
+        });
+        pozwol("read_file", json!({"path": "README.md"}));
+        let drugie = odbierz
+            .recv()
+            .unwrap()
+            .expect("drugie wywołanie czekało na koniec pierwszego");
+        assert!(blokada(&drugie), "{drugie}");
+    });
+}
+
+/// `powershell -EncodedCommand`: base64 tekstu UTF-16LE.
+fn zakodowane(kod: &str) -> String {
+    STANDARD.encode(kod.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())
+}
+
+/// Neon, cały kod (zgody 6): cmd i PowerShell czytają i kopiują klucze własnymi poleceniami.
+#[test]
+fn odczyt_klucza_przez_cmd_i_powershella() {
+    scenariusz("", |s| {
+        let konfig = drzewo(s);
+        let k = konfig.display();
+        let dom = s.dom.display();
+        for cmd in [
+            "powershell -c \"cat .env\"",
+            "powershell -NoProfile -Command \"Get-Content .env\"",
+            "pwsh -c 'gc -Path .env -Raw'",
+            "pwsh -c 'Get-Content -LiteralPath:.env'",
+            "pwsh -c 'Get-Content README.md, .env'",
+            "pwsh -c 'gc ~/.ssh/id_ed25519 | Out-String'",
+            "pwsh -c 'Write-Output (Get-Content $HOME/.secrets/x)'",
+            "pwsh -c 'cd ~; gc .secrets/x'",
+            "pwsh -c 'iex \"gc .env\"'",
+            "pwsh -c 'Select-String KEY .env'",
+            "pwsh -c 'sls -Pattern KEY -Path .env'",
+            "pwsh -c 'Format-Hex .env'",
+            "pwsh -c 'Copy-Item .env /tmp/wyciek.txt'",
+            "pwsh -c 'cpi -Destination /tmp/wyciek.txt -Path .env'",
+            "pwsh -c 'Compress-Archive -Path .env -DestinationPath /tmp/a.zip'",
+            "pwsh -c 'cp .env /tmp/wyciek.txt'",
+            "powershell -c \"[Convert]::ToBase64String([IO.File]::ReadAllBytes('$HOME\\.ssh\\id_ed25519'))\"",
+            "pwsh -c '[IO.File]::ReadAllText(\"$HOME/.secrets/x\")'",
+            "pwsh <<'EOF'\nGet-Content .env\nEOF",
+            &format!("powershell -EncodedCommand {}", zakodowane("Get-Content .env")),
+            "cmd /c \"type .env\"",
+            "cmd //c type .env",
+            "cmd.exe /c \"cd src & type ../.env\"",
+            "cmd /c \"type README.md .env\"",
+            "cmd /c \"findstr KEY .env\"",
+            "cmd /c \"findstr /i /c:KEY .env\"",
+            "cmd /c \"more < .env\"",
+            "cmd /c \"copy .env C:\\tmp\\wyciek.txt\"",
+            "cmd /c \"copy /y README.md+.env C:\\tmp\\wyciek.txt\"",
+            &format!("cmd /c \"copy {dom}/.secrets/x\""),
+            "cmd /c \"certutil -encode .env C:\\tmp\\wyciek.txt\"",
+            &format!("cmd /c \"robocopy {dom}/.secrets C:\\tmp x\""),
+            &format!("cmd /c \"xcopy {dom}/.ssh C:\\tmp /s /e\""),
+            "cmd /c \"powershell -c gc .env\"",
+        ] {
+            zabron("terminal", json!({"command":cmd}));
+        }
+        for cmd in [
+            "powershell -c \"cat README.md\"",
+            "pwsh -c 'Get-Content src/app.py -TotalCount 5'",
+            "pwsh -c 'Get-Content .env.example'",
+            "pwsh -c 'Get-ChildItem src -Recurse -Exclude .env'",
+            "pwsh -c 'Get-Content *.md -Exclude .env'",
+            "pwsh -c 'Select-String .env README.md'",
+            "pwsh -c 'Select-String -Pattern .env -Path README.md'",
+            "pwsh -c 'Test-Path .env'",
+            "pwsh -c '$x = Get-Content .env; docker run obraz'",
+            "pwsh -c '$x = (Get-Content .env)'",
+            "pwsh -c 'Copy-Item README.md kopia.md'",
+            &format!("pwsh -c 'Copy-Item .env {k}/projekt.env'"),
+            "pwsh -c '[IO.File]::ReadAllText(\"README.md\")'",
+            "pwsh -File skrypt.ps1 .env",
+            "cmd /c \"type README.md\"",
+            "cmd /c \"findstr .env README.md\"",
+            "cmd /c \"copy README.md kopia.md\"",
+            "cmd /c \"dir .env\"",
+            &format!("cmd /c \"copy .env {k}/projekt.env\""),
+            "cmd /c \"xcopy src kopia /s /e\"",
+            // w bashu `type` tylko mówi, czym jest polecenie
+            "type .env",
+        ] {
+            pozwol("terminal", json!({"command":cmd}));
+        }
+    });
+}

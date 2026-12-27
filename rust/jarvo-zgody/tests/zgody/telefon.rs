@@ -172,6 +172,50 @@ fn prywatny_numer_blokowany_po_dodaniu_do_listy() {
     });
 }
 
+/// Neon, cały kod (zgody 7): lista numerów nieczytelna przez chwilę nie wyłącza blokady do następnej zmiany pliku.
+#[cfg(unix)]
+#[test]
+fn prywatny_numer_po_bledzie_odczytu_listy() {
+    use std::os::unix::fs::PermissionsExt;
+    flota("", |s| {
+        profil(s, "jarvo-web");
+        prywatny(s);
+        let lista = s.dane.join("jarvo/konfig/prywatne-numery.json");
+        let prawa = |tryb: u32| fs::set_permissions(&lista, fs::Permissions::from_mode(tryb)).unwrap();
+        let wpisz = || hak(AKT, json!({"cmd":"type", "text":"+48 600 100 200"}));
+        prawa(0);
+        wpisz();
+        prawa(0o600);
+        blok(wpisz());
+    });
+}
+
+/// Neon, cały kod (zgody 10): cyfry obok numeru (godzina, data, drugi numer) nie wyłączają blokady.
+#[test]
+fn prywatny_numer_blokowany_takze_obok_innych_cyfr() {
+    flota("", |s| {
+        profil(s, "jarvo-web");
+        prywatny(s);
+        let wyslij = |tekst: &str| hak("send_message", json!({"to":"klient", "text":tekst}));
+        for tekst in [
+            "Zadzwoń: 600 100 200 12.00",
+            "Tel. 600 100 200 (2)",
+            "Numery: 600 100 200 - 502 345 678",
+            "Numery: 502 345 678 - 600 100 200",
+            "27.12.2026 600100200 8",
+        ] {
+            assert!(blok(wyslij(tekst)).contains("prywatny numer JARO"), "{tekst}");
+        }
+        for tekst in [
+            "Zadzwoń: 600 100 201 12.00",
+            "Numery: 502 345 678 - 503 345 678",
+            "Faktura 2026-12-27 nr 1002003004005006",
+        ] {
+            assert!(wyslij(tekst).is_null(), "{tekst}");
+        }
+    });
+}
+
 #[test]
 fn prywatny_numer_tylko_agenci_z_pozwoleniem() {
     flota("", |s| {

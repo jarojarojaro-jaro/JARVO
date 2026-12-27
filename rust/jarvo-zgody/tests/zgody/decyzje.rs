@@ -554,6 +554,57 @@ fn auto_platnosc_jedyna_prosba() {
     });
 }
 
+/// Neon, cały kod (zgody 4): zgodę dla Hermesa wtyczka zapisuje, zanim człowiek odpowie, i Hermes pamięta ją do końca
+/// sesji. Po `/tryb pytaj` albo `/tryb projekt` o kod i o groźne polecenie pyta więc wtyczka.
+#[test]
+fn zgoda_z_trybu_auto_nie_wylacza_pytan_po_zmianie_trybu() {
+    scenariusz("", |s| {
+        let smart = smart(s, "approve");
+        s.ustaw("hermes_pyta_o_kod", json!(true));
+        let wydane = smart.przepuszczone.clone();
+        s.zwrotny("hermes_zapyta", move |args| {
+            let klucz = if args[0].as_str().unwrap().ends_with("terminal") {
+                "recursive delete"
+            } else {
+                "execute_code"
+            };
+            let wydana = wydane.borrow().contains(&json!(["panel", klucz]));
+            if args[0].as_str().unwrap().starts_with("zgoda:") && !wydana {
+                return Value::Null;
+            }
+            json!(["panel", klucz, "opis Hermesa"])
+        });
+        let kod = || hak("execute_code", json!({"code": "print(1)"}));
+        let kasuj = || terminal("rm -r build/stare");
+        // Hermes zapyta sam: wtyczka milczy.
+        s.tryb("pytaj");
+        assert!(kod().is_null());
+        s.tryb("projekt");
+        assert!(kasuj().is_null());
+        // Właściciel dostaje prośbę o płatność w kodzie; zgoda dla Hermesa jest już zapisana, choćby odmówił.
+        s.tryb("auto");
+        smart.werdykt.set("escalate");
+        let w = hak(
+            "execute_code",
+            json!({"code": "import stripe\nstripe.checkout.Session.create()"}),
+        );
+        assert_eq!(akcja(&w), "approve", "{w}");
+        smart.werdykt.set("approve");
+        assert!(kasuj().is_null());
+        assert_eq!(smart.przepuszczone.borrow().len(), 2);
+        for tryb in ["pytaj", "projekt"] {
+            s.tryb(tryb);
+            for w in [kod(), kasuj()] {
+                assert_eq!(akcja(&w), "approve", "{tryb}: {w}");
+            }
+            assert!(komunikat(&kasuj()).contains("opis Hermesa"));
+        }
+        // YOLO przepuszcza jak dotąd.
+        s.ustaw("yolo", json!(true));
+        assert!(kasuj().is_null());
+    });
+}
+
 /// Zakup z terminala w rozmowie z właścicielem idzie bez pytania, niszczące dalej nie.
 #[test]
 fn auto_platnosc_na_polecenie_bez_prosby() {

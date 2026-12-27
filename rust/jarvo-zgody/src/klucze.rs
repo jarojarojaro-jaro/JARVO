@@ -11,7 +11,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fmt::{self, Write as _};
 use std::hash::{Hash, Hasher};
-use std::io::Read;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -22,8 +21,12 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::json::repr_float;
+use jarvo_fundament::przenosne::czytaj;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_py;
+
+/// Ta sama postać do porównań co w strażniku zapisu: bez `\\?\` na Windows, NFC na macOS.
+use crate::sciezki::klucz as k;
 
 // ------------------------------------------------------------------------------------------------ miejsca poufne
 
@@ -276,28 +279,6 @@ fn slowo_py(c: char) -> bool {
 }
 
 // ------------------------------------------------------------------------------------------------ ścieżki
-
-/// `_k`: postać do porównań bez końcowego ukośnika, bez wielkości liter na Windows i macOS.
-pub(crate) fn k(p: &str) -> String {
-    let mut s = p.to_owned();
-    if WINDOWS {
-        s = system::normcase(OsStr::new(s.as_str())).to_string_lossy().into_owned();
-    } else if MACOS {
-        s = jarvo_logika_instalacji::zmiany_hosta::casefold(&s);
-    }
-    while s.chars().count() > 1 {
-        let ostatni = s.chars().last().unwrap_or('\0');
-        if ostatni != '\\' && ostatni != '/' {
-            break;
-        }
-        let rodzic = system::dirname(OsStr::new(s.as_str()));
-        if rodzic.as_os_str() == OsStr::new(s.as_str()) {
-            break;
-        }
-        s.truncate(s.len() - ostatni.len_utf8());
-    }
-    s
-}
 
 pub(crate) fn wewnatrz(k: &str, korzen: &str) -> bool {
     if k == korzen {
@@ -953,9 +934,18 @@ pub(crate) fn nazwa_klucza(nazwa: &str) -> bool {
 
 pub(crate) fn bez_cudzyslowu(v: &str) -> String {
     let v = system::py_strip(v);
-    let znaki: Vec<char> = v.chars().collect();
-    if znaki.len() >= 2 && znaki[0] == znaki[znaki.len() - 1] && (znaki[0] == '\'' || znaki[0] == '"') {
-        return znaki[1..znaki.len() - 1].iter().collect();
+    if let Some(cudzyslow) = v.chars().next().filter(|c| matches!(c, '\'' | '"')) {
+        // `"wartość" # komentarz`: wartość kończy pierwszy cudzysłów, za którym nie ma nic albo stoi komentarz
+        let koniec = v.match_indices(cudzyslow).skip(1).find(|(i, _)| {
+            let reszta = v[i + 1..].trim_start_matches(system::py_isspace);
+            (reszta.is_empty() || reszta.starts_with('#')) && !(cudzyslow == '"' && v[..*i].ends_with('\\'))
+        });
+        if let Some((i, _)) = koniec {
+            return v[1..i].to_owned();
+        }
+        if v.len() >= 2 && v.ends_with(cudzyslow) {
+            return v[1..v.len() - 1].to_owned();
+        }
     }
     BEZ_KOMENTARZA_RE.replace_all(v, "").into_owned()
 }
@@ -1740,26 +1730,28 @@ impl Sejf {
             stan.katalogi.remove(katalog);
             return Vec::new();
         };
-        let (pliki, podkatalogi) = match stan.katalogi.get(katalog) {
-            Some((p, pliki, podki)) if *p == sygnatura => (pliki.clone(), podki.clone()),
-            _ => {
-                let mut pliki: Vec<String> = Vec::new();
-                let mut podkatalogi: Vec<String> = Vec::new();
-                if let Ok(it) = std::fs::read_dir(katalog) {
-                    for wpis in it {
-                        let Ok(w) = wpis else { break };
-                        let Ok(typ) = w.file_type() else { continue };
-                        if typ.is_dir() {
-                            podkatalogi.push(w.path().to_string_lossy().into_owned());
-                        } else if std::fs::metadata(w.path()).is_ok_and(|m| m.is_file()) {
-                            pliki.push(w.path().to_string_lossy().into_owned());
-                        }
-                    }
+        let znane = stan.katalogi.get(katalog).filter(|(p, _, _)| *p == sygnatura);
+        let (pliki, podkatalogi) = if let Some((_, pliki, podki)) = znane {
+            (pliki.clone(), podki.clone())
+        } else if let Ok(it) = std::fs::read_dir(katalog) {
+            let mut pliki: Vec<String> = Vec::new();
+            let mut podkatalogi: Vec<String> = Vec::new();
+            for wpis in it {
+                let Ok(w) = wpis else { break };
+                let Ok(typ) = w.file_type() else { continue };
+                if typ.is_dir() {
+                    podkatalogi.push(w.path().to_string_lossy().into_owned());
+                } else if std::fs::metadata(w.path()).is_ok_and(|m| m.is_file()) {
+                    pliki.push(w.path().to_string_lossy().into_owned());
                 }
-                stan.katalogi
-                    .insert(katalog.to_owned(), (sygnatura, pliki.clone(), podkatalogi.clone()));
-                (pliki, podkatalogi)
             }
+            stan.katalogi
+                .insert(katalog.to_owned(), (sygnatura, pliki.clone(), podkatalogi.clone()));
+            (pliki, podkatalogi)
+        } else {
+            // nieudany odczyt powtórzy następne wywołanie, a do tego czasu działa poprzednia lista
+            let poprzednie = stan.katalogi.get(katalog);
+            poprzednie.map_or_else(Default::default, |(_, pliki, podki)| (pliki.clone(), podki.clone()))
         };
         let mut wynik = pliki;
         if gl < 3 {
@@ -1781,23 +1773,16 @@ impl Sejf {
         }
         let mut wartosci: Vec<(String, String)> = Vec::new();
         let nazwa = system::basename(OsStr::new(p)).to_string_lossy().into_owned();
-        let otwarty = if sygnatura.1 <= MAKS_PLIK as u64 && !BINARNE_RE.is_match(&nazwa) {
-            std::fs::File::open(p).ok()
-        } else {
-            None
-        };
-        if let Some(mut f) = otwarty {
-            let mut surowe = Vec::new();
-            let odczyt = {
-                let mut ograniczenie = (&mut f).take((MAKS_PLIK + 1) as u64);
-                ograniczenie.read_to_end(&mut surowe)
+        if sygnatura.1 <= MAKS_PLIK as u64 && !BINARNE_RE.is_match(&nazwa) {
+            // Windows odmawia odczytu w chwili, gdy inny proces podmienia plik
+            let Ok(surowe) = czytaj(Path::new(p), 3) else {
+                // następne wywołanie przeczyta plik od nowa, a znane wartości zostają ukryte
+                return stan.pliki.get(p).map_or_else(Vec::new, |(_, w)| w.clone());
             };
-            if odczyt.is_ok() {
-                let pierwsze = &surowe[..surowe.len().min(4096)];
-                if !pierwsze.contains(&0u8) {
-                    let tekst = String::from_utf8_lossy(&surowe);
-                    wartosci = wartosci_z_tekstu(&nazwa, tekst.as_ref());
-                }
+            let pierwsze = &surowe[..surowe.len().min(4096)];
+            if !pierwsze.contains(&0u8) {
+                let tekst = String::from_utf8_lossy(&surowe);
+                wartosci = wartosci_z_tekstu(&nazwa, tekst.as_ref());
             }
         }
         stan.pliki.insert(p.to_owned(), (sygnatura, wartosci.clone()));
@@ -2206,13 +2191,15 @@ pub(crate) fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
     if tekst.is_empty() || dane_obrazu(tekst) {
         return tekst.to_owned();
     }
-    if maskowane_zawiera(tekst) {
-        return tekst.to_owned();
-    }
     let s = match s {
         Some(s) => s,
         None => sejf(),
     };
+    // odświeżenie czyści pamięć zamaskowanych tekstów, gdy w sejfie przybył klucz, więc idzie przed nią
+    let odswiez_ok = bez_paniki(|| s.odswiez()).is_some();
+    if maskowane_zawiera(tekst) {
+        return tekst.to_owned();
+    }
     let dane: Option<Json> = {
         let pierwszy = tekst.trim_start_matches(system::py_isspace).chars().next();
         if matches!(pierwszy, Some('{') | Some('[')) {
@@ -2222,7 +2209,6 @@ pub(crate) fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
         }
     };
     let json_tekst = dane.is_some();
-    let odswiez_ok = bez_paniki(|| s.odswiez()).is_some();
     if !odswiez_ok {
         ostrzez("jarvo-zgody: sejf kluczy nieczytelny (panic); zostają wczytane wartości i wzorce");
     }
