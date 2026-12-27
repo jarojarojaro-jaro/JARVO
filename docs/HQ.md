@@ -54,10 +54,6 @@ przeglądarka (Tailscale) ── :9119 dashboard Hermesa (logowanie hasłem)
         ├─ GET  /api/plugins/jarvo-hq/aplikacje[/<agent>[/dane/<źródło>]]  aplikacje agentów z app/app.json profilu
         ├─ POST /api/plugins/jarvo-hq/aplikacje/<agent>/akcje/<akcja>  zadeklarowany zapis (sekcja 2h)
         ├─ GET/POST /api/plugins/jarvo-hq/podpowiedzi…  „Czeka na Ciebie”, startery N0 i reakcje na nie (sekcja 2f)
-        ├─ POST /api/plugins/jarvo-hq/csrf-proba   tylko z JARVO_E2E=1: trasa bez skutków dla testu ochrony zapisu
-        ├─ POST /api/plugins/jarvo-hq/e2e/limit    tylko z JARVO_E2E=1: limit przebiegów silnika na czas testu (sekcja 2e)
-        ├─ POST /api/plugins/jarvo-hq/e2e/gotowosc, /e2e/wersja  tylko z JARVO_E2E=1: stan bramy w gotowości i nowa
-        │                                          wersja w hello na czas testu (sekcja 2f)
         ├─ GET/POST/PATCH/DELETE /api/plugins/jarvo-hq/rozmowy/…  wątki nowej aplikacji: lista, wątek, oś czasu
         │                                          (os), wysyłka (wiadomosci), przywróć, przeczytane (sekcja 2e)
         ├─ GET/POST /api/plugins/jarvo-hq/przebiegi/<id>/…  stan tury agenta, stop, anuluj, wyślij teraz, zgoda,
@@ -79,7 +75,7 @@ Pliki w repo:
 | Ścieżka | Rola |
 |---|---|
 | `hq/plugin/manifest.json` | manifest pluginu dashboardu (zakładka **Jarvo** `/jarvo` w menu, przed CHAT, ikona `MessageSquare`; bez `css`: styl wczytuje loader) |
-| `ochrona.rs` | ochrona zapisu (CSRF) obu wtyczek: `Trasa` dokłada `wymagaj_zapisu` każdej trasie POST (testy: `tests/test_csrf.py`); `jarvo skrypt build` kopiuje ten sam plik do `jarvo-wiedza` |
+| `ochrona.rs` | ochrona zapisu (CSRF) obu wtyczek: `Trasa` dokłada `wymagaj_zapisu` każdej trasie POST; `jarvo skrypt build` kopiuje ten sam plik do `jarvo-wiedza` |
 | `branding/powloka.json`, `branding/powloka.js` | łatka powłoki dashboardu: wpis `/jarvo` w menu, przekierowania Hermesa na `__JARVO_CEL__`, styl i skrypt w `index.html` (sekcja 2c; testy: `tests/test_powloka.py`) |
 | `hq/plugin/plugin_api.py` | trasy FastAPI, proxy czatu do gatewaya |
 | `hq_hq_core.rs` | logika stanu (bez FastAPI, testowana w `tests/test_hq_core.py`) |
@@ -139,7 +135,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   (postęp z linii „klatka” `jarvo skrypt html_wideo`, zadanie w `/edit/job`); błąd albo przerwanie przywraca `parametry.json`.
   Nowy plik ujęcia trafia do `<film>-sciezki/`, edytor wczytuje projekt jako krok, więc ↶ wraca do starego pliku;
   film składa **Eksportuj**. Lista „Z katalogu filmu” pomija pliki robocze kontroli (`edytor.plik_roboczy`: `qa-*`,
-  arkusze, klatki, `*-telefon`). Testy: `tests/test_edytor_ujecie.py`.
+  arkusze, klatki, `*-telefon`).
 - **Podgląd pracy na żywo (`45-nazywo.js`):** zadanie w toku w rozmowie, w którego katalogu (`kanban/workspaces/<id>/out/`)
   jest film, ma obok „Zobacz, jak pracuje …” przycisk **Podgląd na żywo** (`?n=edytor&z=<id>`; pytanie o film co 5 s,
   tylko gdy zadanie widać na ekranie, a karta przeglądarki nie jest schowana). Podgląd ma wygląd edytora tylko do
@@ -634,9 +630,7 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
 - **Testy.** `tests/test_powloka.py` (łatka na pakiecie testowym: liczby trafień, kod 1, druga łatka, logika
   `__JARVO_CEL__`, zasłona bez wtyczki, poprawki cofniętego przekierowania i bezpiecznika, `inert` poza korzeniem
   aplikacji, restart `-d`/`-u` w `install-fleet.sh`), `tests/test_hq_zasoby.py` (nazwy, gzip, nagłówki, biała lista,
-  loader w node: błąd, 7 s, wiszący arkusz, ponowna próba), `tests/test_csrf.py` (sekcja 3) i na żywo w przeglądarce
-  `node tests/live/jarvo_e2e.cjs etap1` (raport JSON; w punktach 4, 5 i 9 na nowej aplikacji: powłoka schowana,
-  `inert` i Tab w aplikacji; trasy testowe tylko z `JARVO_E2E=1`).
+  loader w node: błąd, 7 s, wiszący arkusz, ponowna próba).
 
 ## 2d. Rozmowy: magazyn, czytnik, wzmianki, kontekst
 
@@ -1058,34 +1052,6 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   `already_streamed`, podział `pending_steer`, limit z cyfr ASCII, porządki obserwatora anulowane przy zamknięciu),
   testy w `hq_kontekst.rs`, `tests/test_obserwator.py` (rodowód po kompresji, ponowne przypięcie, dobowe odpięcie),
   `tests/test_prace.py`; do tego `test_brama.py`, `test_strumien.py`, `test_scalanie.py`, `test_budzenia.py`.
-- **Test na żywo (etap 2)**: `node tests/live/jarvo_e2e.cjs etap2` z pomocnikiem `tests/live/jarvo_e2e_etap2.py`
-  i `JARVO_E2E=1` (wskazując instalację przez `JARVO_E2E_HERMES_HOME`).
-  Test wymaga atrapy modelu z `--dziennik` na `127.0.0.1:9197` (`JARVO_E2E_ATRAPA_PORT`) oraz trzech jednorazowych
-  i `test-e2e-j` (`hermes profile create`, model `custom` z atrapą, `approvals.mode: manual`, `approvals.timeout: 20`,
-  świeży `API_SERVER_KEY`, narzędzia `terminal` albo `kanban`, `model.supports_vision: true`, żeby obraz szedł do
-  modelu wprost, wpisy `"test": true` w `agenci.json`). Potem sprawdza, czy brama obsługuje nowe profile bez
-  restartu (`/p/<profil>/v1/capabilities` i baza sesji `/p/<profil>/api/sessions`; inaczej jeden
-  `hermes gateway restart`, zapisany w raporcie). Restart jest potrzebny, gdy ten sam proces bramy obsługiwał
-  już profil `test-e2e-*` z poprzedniego przebiegu: brama trzyma otwarty state.db profilu do końca życia, a po
-  usunięciu i ponownym założeniu profilu każda tura kończy się błędem „state.db was replaced underneath the
-  gateway” (baza sesji: 500). `tests/live/jarvo_e2e.cjs etap2` przechodzi punkty 1–15 etapu 2
-  przez `fetch` z zalogowanej strony i własny zbieracz SSE: stany i delty, równoległość i kolejka, blok kontekstu
-  w dzienniku atrapy, wznowienie strumienia (koniec po 25 s i ręczne `od`), restart panelu (`jarvo serwis --restart panel`)
-  i bramy, Ponów, limit (trasa `POST /e2e/limit {limit}`, tylko z `JARVO_E2E=1`, to samo co
-  `JARVO_HQ_MAX_PRZEBIEGOW` bez restartu; na końcu wraca poprzedni limit z odpowiedzi trasy) i 429 bramy, zgoda
-  z odmową i wygaśnięciem, Stop, dopisz, obrazy,
-  budzenie z karty kanbana, czytnik, `jarvo skrypt validate`. Na końcu: bez odmów ochrony zapisu, bez treści
-  wiadomości w `jarvo-hq.log`, wątki testu usunięte. To, czego strona nie zrobi (state.db, surowa brama,
-  kanban), robi `tests/live/jarvo_e2e_etap2.py`; klucze profili nigdy nie trafiają na wyjście.
-  Pułapka przy każdym wyjściu usuwa atrapę, profile, wpisy `agenci.json`, tablicę kanbana `jarvo-e2e`, resztki
-  wątków `[E2E]`, nagrobki sesji profili testu w `rozmowy.db`, dzienniki ich bram
-  (`/opt/data/logs/gateways/test-e2e-*`) i, gdy wolno, nadzorców s6 po usuniętych katalogach usług
-  (`s6-svscanctl -an /run/service`; jako hermes zwykle brak uprawnień, raport mówi `s6: brak_uprawnien`). Wiadomość
-  próbna przez prawdziwy model i klucz do profilu `jarvo` zostaje ręcznym sprawdzeniem z kluczem dostawcy: w piaskownicy
-  nie ma klucza, a testy na żywo (etap 2 i etap 3, sekcja 2f) nie wydają kredytów, rozmawiają z atrapą. Profile testu mają stałe nazwy (spec), więc ścieżkę „bez
-  restartu bramy” sprawdza tylko pierwszy przebieg po restarcie bramy (gdy brama musiała wstać od nowa, raport ma
-  ten punkt w `niedowiedzione`); to samo dotyczy etapu 8 (usunięty i ponownie
-  założony agent o tej samej nazwie potrzebuje restartu bramy).
 
 - **Karty pracy w wątku** (`hq/web/src/35-karty.js`): przekazanie Jarva (`przekazanie` z `task_id`) to żywa karta
   agenta zamiast linii „Przekazanie: …”: awatar wykonawcy, zadanie bez prefiksu misji, etap z czasem pracy, pasek
@@ -1713,58 +1679,6 @@ innych kanałów etap 6.
   od puszczenia przycisku do zdarzenia systemowego. Brak podagentów bez danych i Reaktora na telefonie nie blokuje.
   Na telefonie kalendarz Osi wypełnia szerokość widoku, pełnoekranowa notatka wstrzymuje rysowanie mapy,
   a edytor ma większe przyciski i ścieżki. Eksport koduje klatki tekstu i typografii asynchronicznie.
-- **Test na żywo (etap 3)**: `node tests/live/jarvo_e2e.cjs etap3` (te same profile `test-e2e-*`,
-  atrapa na 9197 i sprzątanie co etap 2; wątki `[E2E]` test usuwa sam), punkty 1–9: powłoka schowana i własny wygląd
-  bez motywu dashboardu, kroje lokalne; jeden strumień na dwie karty i przejęcie z `?od=` po zamknięciu lidera; lista
-  na żywo (nowy wątek, zmiana tytułu, usunięcie); wątek z wiadomością i odpowiedzią atrapy na żywo, jedna odpowiedź
-  po końcu przebiegu; szuflada (Klucze i Modele w ramce bez menu Hermesa, motywy, język EN i z powrotem, Konto,
-  Esc oddaje fokus); klawiatura; telefon 390 px; wygasła sesja → `/login?next=%2Fjarvo` i powrót do tego
-  samego wątku, link do wątku przy wczytaniu strony; na końcu każdy zapis aplikacji z `X-Jarvo-Request`, bez błędów
-  JS i bez odmów CSRF. Punkty 10–13 (etap 3b, idą po 4): nowy wątek z J, „Hej” przez kompozytor (Shift+Enter =
-  nowa linia, dymek od razu, odpowiedź na żywo, jeden dymek i jedna odpowiedź, szkic przeżywa wyjście z wątku);
-  `[dlugo]` jako Markdown (nagłówek, lista, pogrubienia, tabela, blok kodu) i echo ładunku XSS, który zostaje tekstem;
-  adresat na jedną wiadomość z listy **Do:** i powrót do J, znaczniki „bezpośrednio”, **Odpowiedz: <agent>** z fokusem
-  i Esc, `@agent` na początku i w środku zdania, podpowiedzi `@tes`, pytanie przy 4 adresatach (Anuluj nic nie
-  wysyła); zgoda `rm -rf` u `test-e2e-a`: przyciski z wydarzenia, odliczanie 0:20, ryzyko, **Pokaż polecenie**,
-  **Odmów** (katalog zostaje), druga prośba wygasa po ok. 20 s z „Czas minął” i **Poproś ponownie**.
-  Punkty 14–23 (etap 3c, kryteria akceptacji etapu 3): ekran startu (linia gotowości bez modelu: **Połącz**
-  otwiera Klucze albo Modele, **Poznajmy się** otwiera pierwsze spotkanie; `POST /app/glos` = WAV albo 503; pierwsze
-  spotkanie od pustego `USER.md` (imię, zajęcie, firma z linkami, cel i opowieść → pola w `USER.md`, ekran „mózg”, start z imieniem);
-  `USER.md` z imieniem i firmą = powitanie;
-  brama „startuje” przez `POST /e2e/gotowosc` = „Jarvo się uruchamia…” bez czerwonego paska); nowy wątek ze startu
-  („Hej” Enterem, dymek od razu, odpowiedź strumieniem, tura w dzienniku atrapy pod `/p/test-e2e-j/`); bez
-  przyklejania adresata (`@teste2ea x` = „tylko ta wiadomość” i „bezpośrednio”, następna bez @ do `test-e2e-j`,
-  żadna do `test-e2e-a`; wybór z klawiatury, × i Esc; wzmianka w środku zdania); załączniki (wklejony obraz,
-  upuszczony PDF) i karty plików z `[plik:…]` (Podgląd, Pobierz, Kopiuj ścieżkę, Odpal; SVG w nowej karcie z `/file`,
-  nigdy `blob:`); **Zatrzymaj**, Esc Esc i **Ponów** po `[blad]`; odświeżenie w trakcie `[wolno:15]` (dymek
-  z `tekst_dotad` bez rozdarć i powtórek); 5 kart (najwyżej 3 połączenia z dashboardem i jeden `EventSource`
-  w spoczynku, 6. karta od razu ładuje `/login` i `/sessions`, po zamknięciu lidera strumień w innej karcie w ≤ 2 s
-  bez zgubionego zdarzenia); aktualizacja (spec §15.3: odznaka, pytanie przy pracy, „Zaktualizuj, gdy skończą” =
-  `update-request` dopiero 30 s po końcu pracy; nowa wersja przez `POST /e2e/wersja`: karta ze szkicem ma pasek
-  „Odśwież”, bezczynna schowana odświeża się sama); wylogowanie w karcie A przenosi kartę B na
-  `/login?next=%2Fjarvo` z zachowanym wątkiem; tylko klawiatura (Ctrl+Shift+O, `/`, Enter, Ctrl+,, Esc oddaje fokus).
-  Do tego (poprawki po przeglądzie etapu 3): linia gotowości ma najwyżej jedną linię i jeden przycisk, bez modelu
-  nie ma starterów, **Poznajmy się** tylko z połączonym modelem; podpowiedź przy wzmiance w środku zdania nie mówi
-  „koordynator”; karta błędu po `[blad]` zaczyna się wielką literą, nie ma w niej słów technicznych („error”,
-  „traceback”, „http”) poza zwiniętymi **Szczegółami** i przeżywa przeładowanie; wersja w Konto ma 10 znaków,
-  skróty są zwinięte; listy Markdown mają liczby, kropki i kółka. Punkt 19b: `[wolno:5]` w nowym wątku, wyjście na
-  start do końca tury i powrót: żaden dymek nie zostaje „żywy” (`aria-busy`, pasek pracy). Dwa testy naraz nie
-  ruszą (`flock` na `/tmp/jarvo-e2e.lock`), a etap 3 kopiuje `nawyki.db` przed startem (kopia SQLite przez API
-  kopii zapasowej) i przywraca ją przy sprzątaniu, więc reakcje na startery z testu nie zostają u właściciela.
-  Punkt 5 sprawdza też język EN na stronach Hermesa (`hermes-locale`) i System › Aktualizacja w szufladzie.
-  Test podmienia `USER.md` i `update.json` (ze znacznikiem `jarvo_e2e`) i przywraca je po swoim punkcie, a pułapka
-  usuwa testowy `update.json`, gdy test nie dożył przywrócenia. Trasy `POST /e2e/gotowosc {brama}` i
-  `POST /e2e/wersja {wersja}` (ta rozłącza strumienie, żeby `hello` niosło nową wersję) są tylko z `JARVO_E2E=1`.
-  Każdy profil testu ma własny adres atrapy (`…/p/<profil>/v1`), a dziennik atrapy zapisuje go w polu `_sciezka`, więc
-  test widzi, do kogo poszła tura. Profile testu mają `agent.api_max_retries: 1` i `agent.auto_recovery_cycles: 0`,
-  żeby `[blad]` kończył turę od razu. Atrapa w trybie po znaku trzyma dwukropek przy poprzednim znaku: Hermes
-  wstrzymuje deltę zaczynającą się od „:” (może to być komentarz SSE) do końca linii, więc tekst stałby w miejscu.
-  `JARVO_E2E_PUNKTY=14,15` uruchamia tylko wybrane punkty (i 1).
-  `JARVO_E2E_ZRZUT=<plik.png>` zapisuje zrzut rozmowy (i obok `-zgoda`, `-telefon`, `-start-brama`), a
-  `JARVO_E2E_ZRZUTY=<katalog>` zestaw dla właściciela z punktu 11: `jasny-1440.jpg`, `ciemny-1440.jpg`, `jasny-390.jpg`,
-  `ciemny-390.jpg` (JPEG 80, w każdym ekran startu obok wątku z odpowiedzią atrapy, motyw „Jak w systemie”). Jedyny
-  pomijany błąd strony to komunikat Chromium „ViewTransition opt-in disabled”: dashboard Hermesa włącza przejścia
-  widoku między dokumentami, a strona `/login` nie, więc każde przejście na logowanie (także z `/sessions`) go zgłasza.
 - **Rozmiar i pakiety (centrum, krok 1a).** Build dzieli aplikację na pakiety (`jarvo skrypt hqbuild` `PAKIETY`):
   rdzeń `app-rdzen-<h>.js` (powłoka, pasek, wątek, kompozytor, Markdown, strumień, API, i18n PL, znaki agentów, okna
   plików, podgląd pracy Wideografa) i na żądanie `app-edytor` (edytor filmów i animacja ujęcia wraz z klientem API),
@@ -2754,8 +2668,7 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   `X-Jarvo-Request: 1`; do tego treść `application/json` albo ten nagłówek. Panel wysyła `X-Jarvo-Request: 1` przy
   każdym zapytaniu (także przy wysyłce plików). Odmowa: 403 `{"blad": {"kod": "csrf", …}}`, w dzienniku dashboardu
   metoda, ścieżka i powód (nigdy treść). Routery obu wtyczek tworzą trasy klasą `ochrona.Trasa`, więc nowa trasa POST
-  dostaje ochronę sama; `tests/test_csrf.py` przechodzi oba routery (każda trasa ma być `Trasa`, a lista tras GET obu
-  wtyczek jest przypięta: trasa GET niczego nie zapisuje, dlatego link podglądu animacji wydaje `POST /anim/info`).
+  dostaje ochronę sama (trasa GET niczego nie zapisuje, dlatego link podglądu animacji wydaje `POST /anim/info`).
   Ochrona obejmuje trasy wtyczek Jarvo, nie własne trasy zapisu Hermesa (`/api/gateway/…`, `/api/cron/…` itd.):
   te chroni tylko logowanie i CORS Hermesa. Szersza ochrona całego dashboardu czeka na decyzję właściciela.
 - Dashboard nasłuchuje tylko na IP Tailscale (`JARVO_BIND_IP`), hasło generuje bootstrap. Instalacja natywna:

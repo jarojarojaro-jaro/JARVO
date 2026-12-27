@@ -465,9 +465,8 @@ SOURCES (licencje).
   (`tests/live/natywnie_panel.py`); pełna próba jak w CI: `tests/live/natywnie_e2e.py sprawdz|panel|komputer`,
   a na pięciu systemach `natywnie.yml` po każdym pushu zmiany, która dotyczy instalacji.
 - **Testy aplikacji i frontu:** testy czystych modułów frontu
-  w node: `TZ=Europe/Warsaw node tests/js/hq_front.test.cjs` (też w `tests/test_hq_front.py`). Testy E2E w przeglądarce
-  uruchamia `tests/live/jarvo_e2e.cjs` (`etap1`, `etap2`, `etap3`) z pomocnikiem `tests/live/jarvo_e2e_etap2.py`
-  i atrapą modelu `jarvo skrypt atrapa_modelu` (szczegóły: docs/HQ.md §2e, §2f).
+  w node: `TZ=Europe/Warsaw node tests/js/hq_front.test.cjs` (też w `tests/test_hq_front.py`). Panel na żywo sprawdzają
+  `tests/live/natywnie_panel.py` i `tests/live/klik_panelu.py`.
 - **Rozmowa bez klucza dostawcy (piaskownica, CI):** `jarvo skrypt atrapa_modelu --port 9199` to atrapa modelu zgodna
   z OpenAI (strumień, wywołanie narzędzia `[narzedzie:NAZWA {…}]`, `[wolno]`, `[wolno:<s>]` = strumień rozłożony na
   `<s>` sekund (razem z `[narzedzie:…]`: odpowiedź po wyniku narzędzia), `[plik:<ścieżka>]` = linia `Plik: <ścieżka>` w odpowiedzi (karta pliku), `[blad]`, `[dlugo]`;
