@@ -58,9 +58,13 @@ const akcje = {
   },
 
   // start aplikacji: GET /app (agenci, właściciel, gotowość, funkcje). Błąd: pasek „Nie udało się wczytać Jarva”
-  // z ponowieniem i samo ponowienie po 2, 4, 8, 15, 30 s.
+  // z ponowieniem i samo ponowienie po 2, 4, 8, 15, 30 s. Zmiany rozmówców, które przyszły ze strumienia, zanim doszła
+  // odpowiedź, wchodzą na nią jeszcze raz: serwer drugi raz ich nie wyśle, a odpowiedź mogła powstać przed nimi
+  // („pracuje” po końcu tury zostawałoby do następnej zmiany stanu).
   async wczytajAplikacje() {
     clearTimeout(akcje._appCzas);
+    const wDrodze = [];
+    const haki = ["rozmowca.stan", "watek.zmiana"].map((typ) => Strumien.naZdarzenie(typ, (_, z) => wDrodze.push(z)));
     try {
       const a = await api.aplikacja();
       akcje._appProba = 0;
@@ -68,6 +72,7 @@ const akcje = {
       if (jezyk) await ustawJezyk(jezyk).catch(() => {});         // bez angielskiego słownika zostaje polski
       if (a.katalog_danych) Sciezki.ustaw(a.katalog_danych);      // ścieżki floty w tekście (07-sciezki.js)
       akcje.ustawRozmowcow(a.rozmowcy);
+      if (wDrodze.length) sklep.ustaw((s) => wDrodze.reduce((st, z) => Os.zastosujZdarzenie(st, z.typ, z.dane, z.id), s));
       akcje.ustawAgentow(a.agenci);
       sklep.ustaw((s) => ({ ...s, gotowosc: a.gotowosc || null,
         aktualizacja: a.aktualizacja || null, funkcje: a.funkcje || {},
@@ -79,6 +84,8 @@ const akcje = {
       const proba = (akcje._appProba = (akcje._appProba || 0) + 1);
       sklep.ustaw({ blad_aplikacji: true });
       akcje._appCzas = setTimeout(() => akcje.wczytajAplikacje(), [2, 4, 8, 15, 30][Math.min(4, proba - 1)] * 1000);
+    } finally {
+      haki.forEach((f) => f());
     }
   },
 

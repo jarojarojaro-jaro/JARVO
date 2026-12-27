@@ -6170,7 +6170,7 @@ for (const jezyk of ["pl", "en"]) {
       const ukladowe = [], efekty = [], schowki = [], pytania = [];
       let i = 0;
       const kon = vm.createContext({ setTimeout, clearTimeout, localStorage: pamiecStartu(), isPL: () => jezyk === "pl", T: (k) => k, window: { addEventListener() {} },
-        document: { addEventListener() {} }, performance: { now: () => 0 }, React: { useLayoutEffect: (f) => ukladowe.push(f), useSyncExternalStore: (_, f) => f() },
+        Strumien: { naZdarzenie: () => () => {} }, document: { addEventListener() {} }, performance: { now: () => 0 }, React: { useLayoutEffect: (f) => ukladowe.push(f), useSyncExternalStore: (_, f) => f() },
         useRef: (v) => schowki[i++] || (schowki[i - 1] = { current: v }), useEffect: (f) => efekty.push(f), useState: (v) => [v, () => {}],
         api: { aplikacja: () => new Promise(() => {}), rozmowy: { lista: (p) => new Promise((ok) => pytania.push({ p, ok })) } },
       });
@@ -6270,7 +6270,7 @@ for (const jezyk of ["pl", "en"]) {
     const lista = (id) => ({ watki: [{ id, tytul: id, aktywnosc_at: 1 }] });
     let i = 0;
     const kon = vm.createContext({ URLSearchParams, Blob, PLUGIN: "jarvo-hq", setTimeout, clearTimeout, localStorage: pamiecStartu(),
-      isPL: () => jezyk === "pl", T: (k) => k, navigator: { languages: ["pl"] }, jezykNaStart: () => null, chosenLocale: () => jezyk,
+      Strumien: { naZdarzenie: () => () => {} }, isPL: () => jezyk === "pl", T: (k) => k, navigator: { languages: ["pl"] }, jezykNaStart: () => null, chosenLocale: () => jezyk,
       document: { addEventListener() {} }, performance: { now: () => 0 }, aplWyprzedz() {}, React: { useLayoutEffect: (f) => ukladowe.push(f), useSyncExternalStore: (_, f) => f() },
       useRef: (v) => schowki[i++] || (schowki[i - 1] = { current: v }), useEffect: (f) => efekty.push(f), useState: (v) => [v, () => {}],
       fetch: async (u) => { siec.push(u.replace("/api/plugins/jarvo-hq", "")); return odp(u.endsWith("/app") ? app("wolny") : lista("w_nowy")).r; },
@@ -6305,6 +6305,35 @@ for (const jezyk of ["pl", "en"]) {
     render();
     await chwila();
     assert.strictEqual(siec.length, 2);                                 // powrót połączenia dogania ramkami, nie od nowa
+  })());
+
+  // Agent skończył, gdy odpowiedź /app z „pracuje” była w drodze: serwer nie powtórzy zmiany stanu, więc spóźniona
+  // odpowiedź nie może jej cofnąć. Tak samo licznik nieprzeczytanych rozmówcy (`watek.zmiana`).
+  ASYNC.push((async function koniecPracyWTrakcieOdczytu() {
+    const haki = { "rozmowca.stan": new Set(), "watek.zmiana": new Set() }, pytania = [];
+    const kon = vm.createContext({ setTimeout, clearTimeout, localStorage: pamiecStartu(), isPL: () => jezyk === "pl", T: (k) => k, navigator: { languages: ["pl"] },
+      jezykNaStart: () => null, chosenLocale: () => jezyk, aplWyprzedz() {}, window: { addEventListener() {} }, document: { addEventListener() {} }, React: {},
+      api: { aplikacja: () => new Promise((ok, nie) => pytania.push({ ok, nie })) },
+      Strumien: { naZdarzenie: (typ, f) => { haki[typ].add(f); return () => haki[typ].delete(f); } },
+    });
+    const { sklep, akcje, Os } = vm.runInContext(["02-sklep.js", "15-os.js", "16-akcje.js"].map(zrodloStartu).join("\n") + "\n;({ sklep, akcje, Os })", kon);
+    const app = () => ({ rozmowcy: [{ klucz: "f:jarvo", cel: "jarvo", watek_id: "w_j", stan: "wolny", inne: 1, nieprzeczytane: 0 }], agenci: [] });
+    const zdarzenie = (typ, dane) => {
+      sklep.ustaw((s) => Os.zastosujZdarzenie(s, typ, dane, null));
+      haki[typ].forEach((f) => f(dane, { typ, dane, id: null }));
+    };
+    const jarvo = () => { const { inne, nieprzeczytane } = sklep.stan().rozmowcy[0]; return [inne, nieprzeczytane]; };
+    const pierwsze = akcje.wczytajAplikacje();
+    pytania[0].ok(app());
+    await pierwsze;
+    eq(jarvo(), [1, 0]);
+    const drugie = akcje.wczytajAplikacje();
+    zdarzenie("rozmowca.stan", { klucz: "f:jarvo", stan: "wolny", inne: 0 });
+    zdarzenie("watek.zmiana", { watek: { id: "w_j", nieprzeczytane: 1 } });
+    pytania[1].ok(app());
+    await drugie;
+    eq(jarvo(), [0, 1]);
+    eq([haki["rozmowca.stan"].size, haki["watek.zmiana"].size], [0, 0]);
   })());
 
   ASYNC.push((async function modelDopieroPoOtwarciuWyboru() {
