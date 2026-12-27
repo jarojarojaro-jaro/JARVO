@@ -8,6 +8,8 @@ use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 
+mod zasady_cdp;
+
 const KASA: &str = "https://sklep.test/kasa";
 
 type Hak = Box<dyn FnOnce() + Send>;

@@ -620,6 +620,9 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
 }
 
 #[cfg(test)]
+pub(crate) mod testy_cdp;
+
+#[cfg(test)]
 mod testy {
     use super::*;
 

@@ -41,10 +41,10 @@ mod testy_przegladarki;
 mod trafienie;
 mod wlasciciel;
 mod zaslony;
+#[cfg(any(test, feature = "proby"))]
+pub(crate) use {akcje::adres_z_paska, dom::rola_zasad};
 #[cfg(feature = "proby")]
 pub(crate) use {
-    akcje::adres_z_paska,
-    dom::rola_zasad,
     kroki::StopPaczki,
     mysz::{droga_myszy, droga_myszy_z},
 };
