@@ -526,3 +526,24 @@ chrome!(ustawienie_wartosci_porownuje_z_chwila_przed_nim, t, {
     assert_eq!(w["structuredContent"]["effect"], "confirmed", "{w}");
     assert_eq!(t.js(nr, "__wyjscia"), 0, "kursor wyszedł poza stronę: {w}");
 });
+
+// Nieaktualny kontekst głównej ramki: ponowienie wyrzuca właśnie jego, a nie kontekst pierwszej lepszej podramki.
+chrome!(niewazny_kontekst_strony_odswieza_sie_przy_ponowieniu, t, {
+    let nr = t.otworz(DLUGA);
+    let (_, el) = t.migawka(nr);
+    let (sesja, wezel, _) = cel(&t, &el["Przycisk na górze"]);
+    let okno = t.okno(nr);
+    let ctx = t.st.swiat(&okno, &sesja, None).unwrap();
+    {
+        let mut d = okno.stan();
+        for v in d.swiaty.values_mut().filter(|v| **v == ctx) {
+            *v = 999_999;
+        }
+        for i in 0..30 {
+            d.swiaty.insert((sesja.clone(), format!("podramka-{i}")), 1_000_000 + i);
+        }
+    }
+    t.st.obiekt(&okno, &sesja, wezel, None).unwrap();
+    let podramki = okno.stan().swiaty.values().filter(|v| **v >= 1_000_000).count();
+    assert_eq!(podramki, 30, "wyrzucone sprawne konteksty podramek");
+});
