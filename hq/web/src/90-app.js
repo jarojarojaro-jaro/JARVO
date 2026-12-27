@@ -280,17 +280,19 @@ function AppJarvo() {
 // i aplikacje osadzone w rozmowie mają własny cykl otwierania.
 function Rozmowy({ klucz }) {
   const poprzednie = useRef([]);
-  const osadzona = useSklep((s) => {
-    const r = klucz && s.rozmowcy.find((x) => x.klucz === klucz);
-    return !!(r && s.aplikacje.some((a) => a.agent === r.cel && !a.strona));
-  });
+  // Manifest może przyjść już po otwarciu linku lub gdy rozmowa jest schowana.
+  const osadzone = useSklep((s) => s.aplikacje.some((a) => !a.strona)
+    ? s.rozmowcy.filter((r) => s.aplikacje.some((a) => !a.strona && a.agent === r.cel)).map((r) => r.klucz)
+    : null, plytko);
+  const osadzona = osadzone?.includes(klucz);
   const aktywna = osadzona ? null : klucz;
-  const lista = poprzednie.current;
-  if (aktywna && lista[0] !== aktywna) poprzednie.current = [aktywna, ...lista.filter((k) => k !== aktywna).slice(0, 4)];
+  const lista = osadzone ? poprzednie.current.filter((k) => !osadzone.includes(k)) : poprzednie.current;
+  poprzednie.current = aktywna && lista[0] !== aktywna ? [aktywna, ...lista.filter((k) => k !== aktywna).slice(0, 4)] : lista;
   if (!React.Activity) return klucz && html`<${WidokRozmowcy} klucz=${klucz}/>`;
   return html`${osadzona && html`<${WidokRozmowcy} klucz=${klucz}/>`}
     ${poprzednie.current.map((k) => html`<${React.Activity} key=${k} mode=${k === aktywna ? "visible" : "hidden"}>
-      <${WidokRozmowcy} klucz=${k}/></${React.Activity}>`)}`;
+      <${OslonaWidoku} klucz=${k === aktywna ? k : null}><${WidokRozmowcy} klucz=${k}/></${OslonaWidoku}>
+    </${React.Activity}>`)}`;
 }
 
 // rozmowa z rozmówcą (#/o/<klucz>): jego stały wątek; przed GET /app spinner, nieznany klucz = komunikat. Ze sklepu

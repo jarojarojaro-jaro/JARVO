@@ -1711,7 +1711,9 @@ impl Limity {
         let zmiana = self.zmiana.load(Ordering::SeqCst);
         let l = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
-            let (flota, omp) = odczyt(&l);
+            // Awaria odczytu nie może porzucić kanału bez wyniku i bez przerwy przed kolejną próbą.
+            let (flota, omp) =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| odczyt(&l))).unwrap_or_default();
             {
                 let mut s = l.stan.lock().unwrap_or_else(|e| e.into_inner());
                 if zmiana != l.zmiana.load(Ordering::SeqCst) {
@@ -1734,7 +1736,11 @@ impl Limity {
             }
             // Stopka dostaje już właściwe liczby. Cięższe źródła po kolei, nawet przy ?swieze=2.
             tx.send_replace(());
-            let dodatkowe = l.opcjonalne.iter().flat_map(|f| f()).collect();
+            let dodatkowe = l
+                .opcjonalne
+                .iter()
+                .flat_map(|f| std::panic::catch_unwind(f).unwrap_or_default())
+                .collect();
             let mut s = l.stan.lock().unwrap_or_else(|e| e.into_inner());
             s.trwa = None;
             if zmiana != l.zmiana.load(Ordering::SeqCst) {
@@ -1838,17 +1844,44 @@ mod testy {
     }
 
     #[tokio::test]
+    async fn panika_jednego_zrodla_nie_blokuje_pozostalych_ani_nie_ponawia_odczytu() {
+        let mut l = Limity::nowa(PathBuf::new());
+        l.opcjonalne = vec![|| panic!("Grok"), || vec![json!({"id":"agy"})]];
+        let l = Arc::new(l);
+        l.pobierz_z(false, false, |_| panic!("odczyt główny"));
+        let mut wynik = l.czekaj().await;
+        if wynik.get("odswieza").is_some() {
+            wynik = l.czekaj().await;
+        }
+        assert_eq!(wynik["konta"], json!([{"id":"agy"}]));
+        assert_eq!(l.pobierz_z(true, true, |_| panic!("ponowienie")), wynik);
+    }
+
+    #[tokio::test]
     async fn zmiana_konta_lub_klucza_nie_przywraca_starych_limitow() {
-        let l = bez_programow();
-        l.pobierz_z(false, false, |l| {
-            l.po_zapisie();
-            (vec![], vec![json!({"id":"stare"})])
-        });
-        assert_eq!(l.czekaj().await, json!({}));
-        l.pobierz_z(true, true, |_| (vec![], vec![json!({"id":"nowe"})]));
-        assert_eq!(l.czekaj().await["konta"], json!([{"id":"nowe"}]));
-        l.po_zapisie();
-        assert_eq!(l.czekaj().await, json!({}));
+        let konto = |kto: &str| json!({"id":"anthropic","konto":kto,"okna":[{"id":"5h","procent":27}]});
+        for nowe in [vec![konto("b")], vec![]] {
+            for w_trakcie in [false, true] {
+                let l = bez_programow();
+                l.pobierz_z(false, false, move |l| {
+                    if w_trakcie {
+                        l.po_zapisie();
+                    }
+                    (vec![], vec![konto("a")])
+                });
+                let stare = l.czekaj().await;
+                if !w_trakcie {
+                    assert_eq!(stare["paski"]["omp"], json!([konto("a")]));
+                    l.po_zapisie();
+                }
+                assert_eq!(l.czekaj().await, json!({}));
+                let po_zmianie = nowe.clone();
+                l.pobierz_z(true, true, move |_| (vec![], po_zmianie));
+                let wynik = l.czekaj().await;
+                assert_eq!(wynik["paski"]["omp"], json!(nowe));
+                assert_eq!(wynik["konta"], json!(nowe));
+            }
+        }
     }
 
     #[tokio::test]

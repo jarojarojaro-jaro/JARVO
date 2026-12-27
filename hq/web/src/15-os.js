@@ -64,7 +64,7 @@ const Os = (() => {
     // Kursor nie przeskakuje trwającej tury. Na powrocie serwer może więc jeszcze raz
     // oddać jej ostatnią grupę kroków. Bez zmian nie ma po co układać osi od początku.
     if (os && kierunek === "po" && !odp.pelny && odp.po === os.po
-      && (!odp.pozycje.length || (odp.pozycje.length === 1 && rowne(odp.pozycje[0], os.pozycje.at(-1), 4)))) return os;
+      && (!odp.pozycje?.length || (odp.pozycje.length === 1 && rowne(odp.pozycje[0], os.pozycje.at(-1), 4)))) return os;
     if (odp.pelny) kierunek = undefined;
     const stare = (os && kierunek) ? os.pozycje : [];
     const wgId = new Map(stare.map((p, i) => [p.id, i]));

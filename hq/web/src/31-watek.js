@@ -182,7 +182,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     else if (od && !os.laduje && wysokoscPrzed.current?.id === kotwica.current) {
       od = Os.poczatekOkna(pozycje, od);
     }
-    kotwica.current = pozycje[od].id;
+    // Podczas doczytywania znamy już koniec osi, ale jeszcze nie granicę nieprzeczytanych.
+    if (granica !== undefined) kotwica.current = pozycje[od].id;
   }
   const pierwsza = pozycje.length ? pozycje[od].id : null;
   // Na dużym ekranie kilka krótkich wpisów może nie wystarczyć. Dobierz z pamięci przed
@@ -191,6 +192,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // Przy powrocie zachowujemy dymki, nie starą granicę przeczytania ani pozycję przewijania.
   React.useLayoutEffect(() => () => {
     ustawiona.current = false;
+    naDole.current = true;
+    pam.current.t = 0;
     nieprzeczytane0.current = kotwica.current = wysokoscPrzed.current = skok.current = null;
     nowe.current = undefined;
   }, []);
@@ -203,20 +206,30 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       return;
     }
     ustawiona.current = true;
-    if (!g) { naDol(false); return; }
-    // przewija tylko oś (scrollIntoView przesunąłby też korzeń aplikacji)
-    el.scrollTop += g.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 3;
-    naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
-    setPokazDol(!naDole.current);
+    if (!g) naDol(false);
+    else {
+      // przewija tylko oś (scrollIntoView przesunąłby też korzeń aplikacji)
+      el.scrollTop += g.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 3;
+      naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
+      setPokazDol(!naDole.current);
+    }
+    // Po odsłonięciu pozycja może być ta sama i przeglądarka nie wyśle scroll.
+    if (el) pam.current.t = el.scrollTop;
   }, [granica, pierwsza]);
   const wczesniej = () => {
     const el = scroller.current, o = stanOsi.current;
-    if (!o || (!od && !o.przed) || o.laduje || wysokoscPrzed.current != null) return;
+    if (!el || !o || (!od && !o.przed) || o.laduje || wysokoscPrzed.current != null) return;
     wysokoscPrzed.current = { id: pierwsza, dol: el.scrollHeight - el.scrollTop };
     if (od) odswiezOkno((n) => n + 1);
     else akcje.wczesniejsze(id);
   };
   const pokazZespol = (klucz, przejdz) => {
+    // Wybór zespołu zastępuje przywracanie pozycji sprzed doczytania. Odkrywamy tylko
+    // grupy nad oknem; grupa już na ekranie nie powinna stać się jego początkiem.
+    const i = pozycje.findIndex((x) => x.id === klucz);
+    if (i < 0) return;
+    wysokoscPrzed.current = null;
+    if (i >= od) { przejdz(); return; }
     kotwica.current = klucz;
     skok.current = przejdz;
     odswiezOkno((n) => n + 1);
@@ -275,7 +288,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     </div>
     <p class="j-sr" aria-live="polite" aria-atomic="true">${ogloszenie}</p>
     <div class="j-dok">
-      ${pokazDol && html`<button type="button" class="j-dodolu" onClick=${() => naDol(true)} aria-label=${T("watek.na_dol")}>
+      ${granica !== undefined && pokazDol && html`<button type="button" class="j-dodolu" onClick=${() => naDol(true)} aria-label=${T("watek.na_dol")}>
         <${Ikona} n="down" r=${18}/></button>`}
       ${rozmowca && html`<${BanerRozmowcy} klucz=${rozmowca}/>`}
       ${rozmowca && html`<${PasekPodagentow} klucz=${rozmowca} watek=${id}/>`}

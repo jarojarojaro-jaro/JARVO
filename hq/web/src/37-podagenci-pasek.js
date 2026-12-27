@@ -352,17 +352,14 @@ function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole
   if (!widoczne.length) return null;
   const cel = widoczne.findLast((g) => g.karty.some((x) => !KARTY_KONCOWE.has(kartaZadania(x, karty[x.karta.task_id])?.etap))
     || delegacje.some((d) => !d.koniec && g.pidy.includes(d.przebieg_id))) || widoczne.at(-1);
-  const skocz = (id, poOdkryciu = false) => {
+  const skocz = (id) => pokazZespol(id, () => {
     const el = scroller.current, b = el.querySelector(`[data-zespol="${CSS.escape(id)}"] > .j-po-g`);
-    if (!b) {
-      if (!poOdkryciu) pokazZespol(id, () => skocz(id, true));
-      return;
-    }
+    if (!b) return;
     naDole.current = false;
     if (b.getAttribute("aria-expanded") !== "true") b.click();
     b.focus({ preventScroll: true });
     el.scrollTop += b.getBoundingClientRect().top - el.getBoundingClientRect().top;
-  };
+  });
   return html`<div class="j-po j-po-powrot">
     <button type="button" class="j-po-g" onClick=${() => skocz(cel.id)}>
       <${Ikona} n="up" r=${14}/><b class="j-po-t">${T("pod.powrot")}</b>

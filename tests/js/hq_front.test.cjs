@@ -525,6 +525,168 @@ test("Os.listaZmiana: wstawia, przesuwa, usuwa przy archiwizacji, nie dokleja w 
 
 // ------------------------------------------------------------------------------------------------ strony osi
 const p = (id, o = {}) => ({ id, rodzaj: "agent", ts: 1, tekst: id, ...o });
+// Render kolejnych stanów tej samej osi z zachowaniem refów, jak po powrocie do Activity.
+function oknoWatku() {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  let nr, efekty, wezly, sprzatanie;
+  const pamiec = [], ref = (v) => pamiec[nr++] ??= { current: v };
+  const os = { pozycje: Array.from({ length: 40 }, (_, i) => p(`m${i}`, { przebieg_id: `p${i}` })), przed: "k" };
+  const watek = { nieprzeczytane: 0 };
+  const stan = { os: { w: os }, watki: { w: watek }, przebiegi: {}, wysylane: {}, ustawienia: {} };
+  const el = { scrollHeight: 2400, clientHeight: 600, scrollTop: 0, scrollTo() { this.scrollTop = 1800; },
+    querySelector: () => null };
+  let pobrania = 0;
+  const ctx = vm.createContext({ Os, T, isPL: () => true, useSklep: (f) => f(stan), plytko, useMemo: (f) => f(),
+    useRef: ref, useCallback: (f) => f, useEffect() {}, useKartyWatku() {}, czekaNaTak: () => false,
+    useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
+    React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) }, window: { IntersectionObserver: true },
+    html: htm.bind((typ, props) => { const w = { typ, ...props }; wezly.push(w); return w; }), cx: (x) => x,
+    akcje: { wczesniejsze() { pobrania++; } }, Spinner: 0, Ikona: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E" });
+  const Watek = vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8") + "\n;Watek", ctx);
+  const klasa = (c) => wezly.find((w) => w.class === c);
+  const rysuj = () => {
+    nr = 0; efekty = []; wezly = [];
+    Watek({ id: "w" });
+    klasa("j-watek-s").ref.current = el;
+    sprzatanie = efekty.map((f) => f()).filter(Boolean);
+    return wezly;
+  };
+  return { os, watek, el, klasa, rysuj, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+}
+
+test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
+  const o = oknoWatku();
+  o.os.laduje = true;
+  o.watek.nieprzeczytane = 21;
+  o.rysuj();
+  o.os.laduje = false;
+  const w = o.rysuj();
+  const i = w.findIndex((x) => x.class === "j-nowe");
+  assert.ok(i >= 0);
+  assert.strictEqual(w[i + 1].x.id, "m19");
+});
+
+test("Spóźnione żądanie starszych wiadomości nie pobiera strony po odpięciu rozmowy", () => {
+  const o = oknoWatku();
+  o.os.pozycje.length = 1;
+  o.rysuj();
+  const wczesniej = o.klasa("j-link j-wczesniej").onClick;
+  o.klasa("j-watek-s").ref.current = null;
+  wczesniej();
+  assert.strictEqual(o.pobrania(), 0);
+});
+
+test("Powrót do zespołu nie odcina wcześniejszych wiadomości ani nie cofa skoku po doczytaniu", () => {
+  const o = oknoWatku();
+  o.os.pozycje = [p("pytanie"), { id: "z", rodzaj: "zespol", karty: [], pidy: [] }, p("wynik")];
+  const w = o.rysuj();
+  o.klasa("j-link j-wczesniej").onClick();
+  o.os.laduje = true;
+  w.find((x) => x.nazwa === "PowrotDoZadan").pokazZespol("z", () => { o.el.scrollTop = 350; });
+  assert.ok(o.rysuj().some((x) => x.x?.id === "pytanie"));
+  o.os.laduje = false;
+  o.os.pozycje.unshift(p("początek"));
+  o.el.scrollHeight += 600;
+  o.rysuj();
+  assert.strictEqual(o.el.scrollTop, 350);
+});
+
+function widokiRozmow() {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const stan = { rozmowcy: [], aplikacje: [] }, pamiec = { current: [] };
+  const ctx = vm.createContext({ window: { addEventListener() {} }, document: { addEventListener() {} }, T,
+    React: { Activity: "Activity", Component: class { constructor(p) { this.props = p; } } },
+    useRef: () => pamiec, useSklep: (f) => f(stan), plytko,
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, ...props, dzieci })) });
+  const kod = ["20-ui.js", "90-app.js"].map((p) => fs.readFileSync(path.join(SRC, p), "utf8")).join("\n");
+  return { stan, ...vm.runInContext(kod + "\n;({ Rozmowy, WidokRozmowcy, OslonaWidoku })", ctx) };
+}
+
+test("Błąd schowanej rozmowy nie zastępuje otwartej komunikatem błędu", () => {
+  const { Rozmowy, WidokRozmowcy, OslonaWidoku } = widokiRozmow();
+  Rozmowy({ klucz: "a" });
+  const render = (x) => {
+    if (Array.isArray(x)) return x.map(render).join("");
+    if (!x?.typ) return "";
+    if (x.typ === WidokRozmowcy) {
+      if (x.klucz === "a") throw Error("błąd starego widoku");
+      return x.klucz;
+    }
+    if (x.typ === OslonaWidoku) {
+      const o = new OslonaWidoku({ ...x, children: x.dzieci });
+      try { return render(o.render()); } catch (e) {
+        Object.assign(o.state, OslonaWidoku.getDerivedStateFromError(e));
+        return render(o.render());
+      }
+    }
+    const wynik = render(x.dzieci);
+    return x.mode === "hidden" ? "" : wynik;
+  };
+  assert.strictEqual(render({ typ: OslonaWidoku, dzieci: Rozmowy({ klucz: "b" }) }), "b");
+});
+
+test("Aplikacja osadzona po wczytaniu rozmówców nie zostawia drugiej kopii w pamięci", () => {
+  const { stan, Rozmowy, WidokRozmowcy } = widokiRozmow();
+  const klucze = (x) => Array.isArray(x) ? x.flatMap(klucze) : x?.typ === WidokRozmowcy ? [x.klucz] : x?.dzieci ? klucze(x.dzieci) : [];
+  const otworz = (klucz) => klucze(Rozmowy({ klucz }));
+  otworz("a");
+  stan.rozmowcy = [{ klucz: "a", cel: "gra" }, { klucz: "b", cel: "poczta" }];
+  stan.aplikacje = [{ agent: "gra" }];
+  eq(otworz("a"), ["a"]);
+  eq(otworz("b"), ["b"]);
+  stan.aplikacje.push({ agent: "poczta" });
+  eq(otworz("a"), ["a"]);
+});
+
+test("Pusty przyrost bez tablicy pozycji nie usuwa wiadomości ani nie zmienia widoku", () => {
+  const os = Os.osStrona(null, { pozycje: [p("a")], po: "k" });
+  for (const odp of [{ po: "k" }, { po: "k", pozycje: null }]) {
+    assert.strictEqual(Os.osStrona(os, odp, "po"), os);
+  }
+  const inna = p("a", { kroki: [{ wynik: { tekst: "nowy" } }] });
+  const stara = Os.osStrona(null, { pozycje: [p("a", { kroki: [{ wynik: { tekst: "stary" } }] })], po: "k" });
+  eq(Os.osStrona(stara, { po: "k", pozycje: [inna] }, "po").pozycje, [inna]);
+});
+
+test("Powrót do schowanej rozmowy nie pokazuje starego przycisku Na dół podczas doczytywania", () => {
+  const o = oknoWatku();
+  o.rysuj();
+  const przewin = o.klasa("j-watek-s").onScroll;
+  przewin({ currentTarget: o.el });
+  o.el.scrollTop = 500;
+  przewin({ currentTarget: o.el });
+  o.rysuj();
+  assert.ok(o.klasa("j-dodolu"));
+  o.schowaj();
+  o.os.laduje = true;
+  o.rysuj();
+  assert.ok(!o.klasa("j-dodolu"));
+  o.os.laduje = false;
+  o.rysuj();
+  assert.strictEqual(o.el.scrollTop, o.el.scrollHeight - o.el.clientHeight);
+});
+
+test("PageUp w nowej rozmowie nie przechwytuje klawisza dla ukrytej osi", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  let pole, ukryta = 0, widoczna = 0, przejeto = 0;
+  const stan = stanPoczatkowy();
+  const ctx = vm.createContext({ React: { memo: (f) => f, useLayoutEffect() {} }, T, Pisanie, Wzmianki, Komendy, Os,
+    useMemo: (f) => f(), useEffect() {}, useRef: (current) => ({ current }), useCallback: (f) => f, useState: (x) => [x, () => {}],
+    sklep: { stan: () => stan }, useSklep: (f) => f(stan), Pamiec: { wez: () => null }, useIdJarvo: () => "k",
+    crypto: { getRandomValues: (b) => b },
+    document: { querySelector: () => ({ scrollBy() { ukryta++; } }) }, Ruch: { zachowanie: () => "auto" },
+    html: htm.bind((typ, props) => { if (typ === "textarea") pole = props; }), cx: () => "", nazwaAgenta: (a) => a,
+    MenuKomend: 0, Leniwy: 0, Przycisk: 0, Ikona: 0 });
+  const Kompozytor = vm.runInContext(fs.readFileSync(path.join(SRC, "33-kompozytor.js"), "utf8") + "\n;Kompozytor", ctx);
+  const nacisnij = (watek) => pole.onKeyDown({ key: "PageUp", currentTarget: { closest: () => watek }, preventDefault() { przejeto++; } });
+  Kompozytor({ start: true });
+  nacisnij(null);
+  eq([ukryta, przejeto], [0, 0]);
+  Kompozytor({ watek: "w" });
+  nacisnij({ querySelector: () => ({ clientHeight: 500, scrollBy() { widoczna++; } }) });
+  eq([ukryta, widoczna, przejeto], [0, 1, 1]);
+});
+
 test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
   const historia = Array.from({ length: 80 }, (_, i) => p(`m${i}`, { tekst: "Raport. ".repeat(1000) }));
   const od = Os.poczatekOkna(historia, historia.length);
