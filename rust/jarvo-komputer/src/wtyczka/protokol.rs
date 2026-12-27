@@ -88,6 +88,13 @@ fn obsluz_linie(dane: &[u8]) -> Value {
                 Ok((Value::Array(stan.nagranie.clone()), zmiany))
             }
         }
+        "przed_akcja" => {
+            if obj.get("akcja").and_then(Value::as_str).and_then(czas_akcji).is_some() {
+                ekran::zapewnij_grupe(pid, &mut env).map(|zm| (Value::Null, zm))
+            } else {
+                Ok((Value::Null, zmiany))
+            }
+        }
         "grupa_ekranu" => ekran::zapewnij_grupe(pid, &mut env).map(|zm| {
             let klucz = env.get(GRUPA_ENV).unwrap_or("").to_owned();
             (Value::String(klucz), zm)
@@ -182,4 +189,33 @@ pub(crate) fn uruchom() -> i32 {
     }
     klient::zamknij_wszystkie();
     0
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn grupa_przed_startem_bramki_tylko_dla_akcji_ekranu() {
+        let przed = |akcja: &str, env: Value| {
+            let req = json!({"id": 7, "op": "przed_akcja", "pid": 321, "akcja": akcja, "env": env});
+            let odp = obsluz_linie(&serde_json::to_vec(&req).unwrap());
+            assert_eq!(odp["ok"], true, "{odp}");
+            odp
+        };
+        let rodzic = json!({"JARVO_KOMPUTER_GRUPA": "g".repeat(32), "HERMES_KANBAN_TASK": "t_8a8a79ab"});
+        for akcja in ["stan", "dziennik", "oddaj", "sciezki", "zapisz_sciezke", "wznow", ""] {
+            assert!(przed(akcja, rodzic.clone()).get("env").is_none(), "{akcja}");
+        }
+        for akcja in ["patrz", "idz", "czekaj", "kroki", "odtworz", "autoryzacja"] {
+            let odp = przed(akcja, rodzic.clone());
+            let ustaw = &odp["env"]["ustaw"];
+            assert!(ustaw[GRUPA_ENV].as_str().unwrap().starts_with("p321-"));
+            assert_eq!(ustaw[KARTA_EKRANU_ENV], "t_8a8a79ab");
+            assert!(przed(akcja, ustaw.clone()).get("env").is_none());
+        }
+        let bez_karty = przed("idz", json!({"JARVO_KOMPUTER_KARTA": "t_cudza"}));
+        assert_eq!(bez_karty["env"]["usun"], json!([KARTA_EKRANU_ENV]));
+    }
 }

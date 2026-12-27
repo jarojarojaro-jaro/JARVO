@@ -214,12 +214,9 @@ def _wywolanie_bramki() -> List[str]:
     return _MOST.zapytaj("wywolanie_bramki")
 
 
-_CZASY_AKCJE = ("patrz", "idz", "czekaj", "kroki", "odtworz", "autoryzacja")
-
-
 def obsluz(args: Dict[str, Any], **kontekst: Any) -> str:
-    if isinstance(args, dict) and args.get("akcja") in _CZASY_AKCJE:
-        grupa_ekranu()                    # klucz w otoczeniu przed startem bramki computer_use
+    if isinstance(args, dict) and "akcja" in args:
+        _MOST.zapytaj("przed_akcja", akcja=args["akcja"])  # env Hermesa przed startem bramki computer_use
     kon = {k: kontekst[k] for k in ("session_id", "task_id") if k in kontekst}
     return _MOST.zapytaj("obsluz", args=args, kontekst=kon)
 
