@@ -25,6 +25,9 @@ use jarvo_fundament::przenosne::czytaj;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_py;
 
+/// Ta sama postać do porównań co w strażniku zapisu: bez `\\?\` na Windows, NFC na macOS.
+use crate::sciezki::klucz as k;
+
 // ------------------------------------------------------------------------------------------------ miejsca poufne
 
 /// Katalogi w domu (każdego z domów: właściciela i HOME terminala), poufne w całości.
@@ -276,28 +279,6 @@ fn slowo_py(c: char) -> bool {
 }
 
 // ------------------------------------------------------------------------------------------------ ścieżki
-
-/// `_k`: postać do porównań bez końcowego ukośnika, bez wielkości liter na Windows i macOS.
-pub(crate) fn k(p: &str) -> String {
-    let mut s = p.to_owned();
-    if WINDOWS {
-        s = system::normcase(OsStr::new(s.as_str())).to_string_lossy().into_owned();
-    } else if MACOS {
-        s = jarvo_logika_instalacji::zmiany_hosta::casefold(&s);
-    }
-    while s.chars().count() > 1 {
-        let ostatni = s.chars().last().unwrap_or('\0');
-        if ostatni != '\\' && ostatni != '/' {
-            break;
-        }
-        let rodzic = system::dirname(OsStr::new(s.as_str()));
-        if rodzic.as_os_str() == OsStr::new(s.as_str()) {
-            break;
-        }
-        s.truncate(s.len() - ostatni.len_utf8());
-    }
-    s
-}
 
 pub(crate) fn wewnatrz(k: &str, korzen: &str) -> bool {
     if k == korzen {

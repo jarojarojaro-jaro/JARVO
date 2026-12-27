@@ -429,3 +429,29 @@ fn blad_odczytu_sejfu_nie_zostaje_w_pamieci() {
     prawa(&plik, 0o600);
     let _ = std::fs::remove_dir_all(&katalog);
 }
+
+/// Neon, cały kod (zgody 9): ta sama ścieżka zapisana literami złożonymi i rozłożonymi (Finder, APFS).
+#[cfg(target_os = "macos")]
+#[test]
+fn miejsce_poufne_niezaleznie_od_zapisu_polskich_liter() {
+    let (nfc, nfd) = ("/Users/J\u{f3}zek", "/Users/Jo\u{301}zek");
+    for (dom, czytany) in [(nfc, nfd), (nfd, nfc)] {
+        let m = Miejsca::new(vec![dom.to_owned()], vec![format!("{dom}/dane/jarvo/konfig")]);
+        assert!(m.poufna(&format!("{czytany}/.secrets/konto")).is_some());
+        assert!(m.poufna(&format!("{czytany}/dane/jarvo/konfig/klucz")).is_some());
+        assert!(m.poufna(&format!("{czytany}/dokumenty/konto")).is_none());
+    }
+}
+
+/// Neon, cały kod (zgody 9): długa ścieżka Windows ma przedrostek `\\?\`.
+#[cfg(windows)]
+#[test]
+fn miejsce_poufne_niezaleznie_od_przedrostka_dlugiej_sciezki() {
+    let m = Miejsca::new(
+        vec![r"C:\Users\x".to_owned()],
+        vec![r"\\serwer\dane\jarvo\konfig".to_owned()],
+    );
+    assert!(m.poufna(r"\\?\C:\Users\X\.secrets\konto").is_some());
+    assert!(m.poufna(r"\\?\UNC\serwer\dane\jarvo\konfig\klucz").is_some());
+    assert!(m.poufna(r"\\?\C:\Users\x\dokumenty\konto").is_none());
+}
