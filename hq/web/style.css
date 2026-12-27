@@ -542,7 +542,6 @@
 .thq-ed-item.is-sel .thq-ed-h, .thq-ed-item:hover .thq-ed-h { background: #fff; }
 .thq-ed-h::after { content: ""; position: absolute; top: 34%; bottom: 34%; left: 4px; width: 2px; border-radius: 1px; background: #2B2B30; }
 .thq-ed-item:not(.is-sel):not(:hover) .thq-ed-h::after { display: none; }
-.thq-ed-hint { position: absolute; left: 8px; top: 9px; font-size: 12px; color: var(--ed-muted); pointer-events: none; white-space: nowrap; }
 .thq-ed-head { position: absolute; top: 0; bottom: 0; width: 0; pointer-events: none; z-index: 5; will-change: transform; }
 .thq-ed-head i { position: absolute; top: 4px; bottom: 0; left: -1px; width: 2px; border-radius: 1px; background: #fff; box-shadow: 0 0 6px rgba(0,0,0,.4); }
 .thq-ed-head i::before { content: ""; position: absolute; top: -2px; left: -4px; width: 10px; height: 14px; border-radius: 3px 3px 5px 5px; background: #fff; }
@@ -1110,8 +1109,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-okno-g h2 { font: 600 16px/20px var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); }
 .j-okno-t { padding: 16px 20px 18px; overflow: auto; }
 .j-okno-s { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; box-shadow: inset 0 1px 0 var(--j-linia); }
-.j-arkusz { position: absolute; z-index: 55; top: 0; right: 0; bottom: 0; width: min(800px, 100%); background: var(--j-tlo-pop); box-shadow: var(--j-cien-2);
-  animation: j-wjazd .32s var(--j-serwo); }
 @keyframes j-wjazd { from { transform: translateX(24px); opacity: .4; } }
 .j-toasty { position: absolute; z-index: 80; left: 50%; bottom: 96px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; pointer-events: none; width: calc(100% - 32px); }
 .j-toasty-r { display: grid; gap: 8px; justify-items: center; }
@@ -1121,11 +1118,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-toast button { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 
 /* ---- szuflada ustawień */
-.j-szuflada { display: grid; grid-template-columns: 220px minmax(0, 1fr); }
-.j-szuflada.is-szeroka { width: min(1120px, 100%); }
 .j-sz-nav { box-shadow: inset -2px 0 0 var(--j-rowek); padding: 12px 8px; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
-.j-sz-gora { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 12px 8px; }
-.j-sz-gora h2 { font: 700 20px/24px var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); }
 .j-sz-p { display: flex; align-items: center; gap: 12px; width: 100%; height: 36px; padding: 0 10px; font-size: 13px; color: var(--j-tekst-2); white-space: nowrap; flex: none;
   transition: background .24s var(--j-ease), color .24s var(--j-ease); }
 .j-sz-p > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1135,7 +1128,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-sz-p[aria-current="true"] .j-i { color: var(--j-tekst); }
 .j-sz-dalej { display: none; }
 .j-sz-glowna { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.j-sz-x { position: absolute; right: 12px; top: 12px; z-index: 2; }
 .j-sz-tresc { flex: 1; overflow: auto; padding: 24px 32px 32px; }
 .j-sz-tresc.is-osadzona { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .j-sz-tresc h3 { font: 700 20px/24px var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); padding-right: 40px; }
@@ -1720,7 +1712,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-podp-x .j-tip { left: auto; right: 0; transform: none; }
 .j-podp-w.is-ukryta { padding: 12px; font-size: 13px; color: var(--j-tresc); gap: 8px; flex-wrap: wrap; }
 .j-podp-w.is-ukryta > .j-i { color: var(--j-ok); }
-.j-podp-notka { font-size: 12.5px; color: var(--j-tekst-2); margin: 8px 0 0; }
 
 /* ---- wątek (log łączności TARS): przewijana oś czasu z godzinami po lewej, separator „Nowe od tąd”, przycisk w dół,
    dok z kompozytorem (moduł 03) */
@@ -1802,7 +1793,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-msg-ag > details.j-msg-meta[open] { border-bottom: 1px solid currentColor; margin-bottom: 12px; }
 .j-wykonawca { display: block; overflow-wrap: anywhere; }
 .j-wykonawca span { display: block; }
-.j-msg-czas { font-variant-numeric: tabular-nums; }
 .j-msg-akcje { display: flex; align-items: center; gap: 2px; margin: 4px 0 0 -8px; min-height: 30px; opacity: 0; transition: opacity .16s; }
 /* Z myszą akcje korzystają z odstępu pod wiadomością, ale przed krokami potrzebują własnego wiersza. */
 @media (hover: hover) {
@@ -2313,7 +2303,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-zgoda-b .j-btn, .j-blad-b .j-btn { height: 40px; }
   .j-wiersz-m { width: 44px; height: 44px; }
   .j-witaj { font-size: 27px; }
-  .j-got-w .j-btn { height: 40px; }
   .j-podp-x { width: 44px; height: 44px; opacity: 1; }
   .jarvo-app .j-got-x { width: 44px; height: 44px; }
   .j-kroki-b { min-height: 44px; height: auto; }
@@ -2325,18 +2314,13 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-kroki-k { padding-block: 5px 6px; }
   .j-wiersz-w { min-height: 44px; }
   .j-szukaj { height: 44px; }
-  .j-szuflada, .j-szuflada.is-szeroka { width: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); border-left: 0; }
-  .j-szuflada[data-widok="lista"] .j-sz-glowna, .j-szuflada[data-widok="sekcja"] .j-sz-nav { display: none; }
   .jarvo-app .j-na-telefonie { display: flex; }
-  .jarvo-app .j-sz-gora .j-na-telefonie { display: inline-grid; }
   .j-sz-nav { border-right: 0; padding: 10px 8px; }
-  .j-sz-gora h2 { font-size: 22px; }
   .j-sz-p { height: 50px; font-size: 15.5px; color: var(--j-tekst); }
   .j-sz-p[aria-current="true"] { background: transparent; font-weight: 400; }
   .j-sz-dalej { display: block; color: var(--j-tekst-3); }
   .j-sz-mgora { align-items: center; padding: 6px 6px 0 4px; flex: none; }
   .j-sz-wroc { display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 12px 0 6px; font-size: 15px; color: var(--j-tekst-2); }
-  .jarvo-app .j-sz-x { display: none; }
   .j-sz-tresc { padding: 6px 16px 28px; }
   .j-sz-pasek { padding-right: 16px; }
   .j-okno { left: 0; top: 0; transform: none; width: 100%; max-height: 100%; height: 100%; }
@@ -2675,7 +2659,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-mozg-czesc[open] summary::before { transform: rotate(45deg); }
 .j-mozg-czesc summary:hover { background: var(--j-tlo-hover); }
 .j-mozg-czesc > .j-md { padding: 4px 4px 20px 21px; }
-.j-mozg-opis-n { font-size: 15px; line-height: 1.7; color: var(--j-tresc); }
 .j-mozg .j-mozg-zewn { color: var(--j-link); font-size: 13px; }
 .j-mozg-obok { margin-top: 36px; padding-top: 16px; box-shadow: inset 0 1px 0 var(--j-linia); }
 .j-mozg-obok h3 { display: flex; gap: 10px; align-items: center; margin: 0 0 8px; color: var(--j-tekst-3); font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; }
@@ -3456,7 +3439,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   color: var(--j-tresc); font: 400 13px var(--j-font-ui); cursor: pointer; text-align: left; transition: background .15s var(--j-ease); }
 .j-wm-m:hover, .j-wm-m:focus-visible { background: var(--j-tlo-3); color: var(--j-tekst); box-shadow: inset 2px 0 0 var(--j-akcent); outline: none; }
 .j-wm-m.is-biez { color: var(--j-tekst); font-weight: 600; background: var(--j-tlo-aktywne); }
-.j-wm-ms { font-size: 8px; color: var(--j-tekst-3); }
 .j-wm-okno { min-width: 34px; text-align: right; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-wm-ok { display: inline-flex; width: 14px; color: var(--j-tekst); }
 .j-wm-pusto { padding: 18px 16px; color: var(--j-tekst-3); font-size: 13px; }
@@ -4174,7 +4156,6 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
 .j-apl-odz-tiery i { width: 16px; height: 4px; background: var(--j-linia-2); }
 .j-apl-odz-tiery i.is-jest { background: var(--t); box-shadow: 0 0 8px -2px var(--t); }
 .j-apl-odz .j-apl-pasek { width: 100%; height: 4px; }
-.j-apl-okno .j-okno-t { display: grid; gap: 16px; }
 .j-apl-odz-szcz { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; }
 .j-apl-odz-i.is-duza { width: 96px; height: 96px; font-size: 46px; }
 .j-apl-odz-tier { margin: 0; font: 800 20px/24px var(--j-font-naglowek); font-stretch: 125%; text-transform: uppercase; color: var(--j-tekst); text-shadow: 0 0 18px var(--t); }

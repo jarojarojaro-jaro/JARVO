@@ -2221,7 +2221,7 @@ async function etap3(browser) {
     await wybor(0, 1);
     await page.waitForFunction(() => document.querySelector("[data-jarvo-korzen]").getAttribute("lang") === "en", null, { timeout: 15000 });
     await page.waitForSelector(szuflada, { timeout: 15000 });
-    const poAngielsku = await korzen(() => document.querySelector("[data-region=ustawienia] .j-sz-gora h2").textContent);
+    const poAngielsku = await korzen(() => document.querySelector("[data-region=ustawienia] .j-ust-gora h1").textContent);
     const klasyczna = pilnuj(await ctx.newPage());
     await klasyczna.goto(BASE + "/sessions");
     await klasyczna.waitForSelector("#app-sidebar", { state: "attached", timeout: 15000 });
@@ -2352,7 +2352,7 @@ async function etap3(browser) {
     const poziomo = await korzen(() => document.documentElement.scrollWidth > innerWidth);
     // figurki w wątku zostają małe także na telefonie (awatar bez pozycji oddawał figurkę całemu dymkowi)
     const figurka = await korzen(() => Math.max(0, ...[...document.querySelectorAll(".j-os .j-awatar-f")].map((f) => Math.round(f.getBoundingClientRect().width))));
-    await page.click("[data-region=ustawienia] .j-sz-gora .j-btn");
+    await page.click("[data-region=ustawienia] .j-ust-gora .j-na-telefonie");
     await page.waitForSelector("[data-region=ustawienia]", { state: "detached", timeout: 3000 });
     await page.setViewportSize({ width: 1280, height: 800 });
     musi(ukryty === "hidden" && wysuniety === "visible", `pasek: ${ukryty} → ${wysuniety}`);

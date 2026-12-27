@@ -287,12 +287,12 @@ function mozgData(s) {
   return d.toLocaleDateString(isPL() ? "pl-PL" : "en-GB", { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
 }
 
-function MozgWiersz({ n, href, gdzie, otwarta, opis }) {
+function MozgWiersz({ n, href, gdzie }) {
   const stara = mozgWycofana(n);
-  return html`<li><a class=${cx("j-mozg-wiersz", stara && "is-wycofana")} href=${href(n.id)} aria-current=${n.id === otwarta ? "true" : undefined}>
+  return html`<li><a class=${cx("j-mozg-wiersz", stara && "is-wycofana")} href=${href(n.id)}>
     <span class="j-mozg-wt">${stara && html`<span class="j-mozg-tag">${L("wycofana", "retired")}</span>`}${n.hub ? L("Przegląd: ", "Overview: ") : ""}${n._t}</span>
     ${gdzie && html`<span class="j-mozg-wg">${gdzie}</span>`}
-    ${opis && html`<span class="j-mozg-wo">${opis}</span>`}${!gdzie && n.zmieniono && html`<span class="j-mozg-wd">${mozgData(n.zmieniono)}</span>`}</a></li>`;
+    ${!gdzie && n.zmieniono && html`<span class="j-mozg-wd">${mozgData(n.zmieniono)}</span>`}</a></li>`;
 }
 
 // główne tematy skarbca (węzły `tematy/<nazwa>` z polem `temat`), ostatnio ruszane na górze

@@ -108,11 +108,6 @@ function kolorNorm(raw) {
   if (Object.keys(wyk).length) out.wykonczenie = wyk;
   return Object.keys(out).length ? out : null;
 }
-// suwaki, które ustawia wybór stylu (edytor.kolor_domyslne)
-function kolorDomyslne(look) {
-  const st = ED_KOLOR_STYLE[look] || {};
-  return Object.fromEntries(ED_KOLOR_SUWAKI.filter(([k]) => st[k] !== undefined).map(([k]) => [k, st[k]]));
-}
 // krzywe R, G, B (5 punktów 0…1) i nasycenie s stylu i suwaków; ta sama kolejność działań co edytor.kolor_tabele
 function kolorTabele(raw) {
   const k = kolorNorm(raw);

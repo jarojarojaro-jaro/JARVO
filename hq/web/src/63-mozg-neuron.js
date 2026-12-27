@@ -334,19 +334,18 @@ function utworzNeuron(pudlo, o) {
   }
 
   const css = (k) => `rgb(${kolory[k % kolory.length].map((v) => Math.round(v * 255)).join(",")})`;
-  function napis(t, x, y, { font, kolor, wyr = "left", tlo = false, cel: c = null, pad = 4 }) {
+  function napis(t, x, y, { font, kolor, wyr = "left", cel: c = null, pad = 4 }) {
     x2.font = font;
-    const w = x2.measureText(t).width, x0 = wyr === "center" ? x - w / 2 : wyr === "right" ? x - w : x, h = parseFloat(font.match(/(\d+(?:\.\d+)?)px/)[1]);
+    const w = x2.measureText(t).width, x0 = wyr === "center" ? x - w / 2 : x, h = parseFloat(font.match(/(\d+(?:\.\d+)?)px/)[1]);
     const r = { x0: x0 - pad, y0: y - h * 0.8 - pad, x1: x0 + w + pad, y1: y + h * 0.3 + pad, cel: c };
-    if (napisy.some((n) => r.x0 < n.x1 && r.x1 > n.x0 && r.y0 < n.y1 && r.y1 > n.y0) && !tlo) return null;
-    if (tlo) { x2.fillStyle = "rgba(8,9,12,.86)"; x2.fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0); }
+    if (napisy.some((n) => r.x0 < n.x1 && r.x1 > n.x0 && r.y0 < n.y1 && r.y1 > n.y0)) return null;
     x2.textAlign = "left";
-    if (!tlo) { x2.lineJoin = "round"; x2.lineWidth = 4; x2.strokeStyle = "rgba(0,0,0,.85)"; x2.strokeText(t, x0, y); }
+    x2.lineJoin = "round"; x2.lineWidth = 4; x2.strokeStyle = "rgba(0,0,0,.85)"; x2.strokeText(t, x0, y);
     x2.fillStyle = kolor; x2.fillText(t, x0, y);
     napisy.push(r);
     return r;
   }
-  function rysuj2D(czas) {
+  function rysuj2D() {
     x2.setTransform(dpr, 0, 0, dpr, 0, 0);
     x2.clearRect(0, 0, W, H);
     napisy = [];
@@ -447,7 +446,7 @@ function utworzNeuron(pudlo, o) {
       if (t >= 1) lot = null;
     }
     const czas = (teraz - t0) / 1000;
-    rysujGL(czas); rysuj2D(czas);
+    rysujGL(czas); rysuj2D();
     ostatnia = teraz;
     if (lot) zamow();
     else if (!bezRuchu.matches && !document.hidden && (stan.nad || stan.nadP >= 0))
@@ -468,7 +467,7 @@ function utworzNeuron(pudlo, o) {
     zamow();
   }
   const zd = {
-    pointerdown: (e) => { c2.setPointerCapture && c2.setPointerCapture(e.pointerId); wsk.set(e.pointerId, poz(e)); ciag = { p: poz(e), kam: { ...kam }, d: null }; klikOk = true; },
+    pointerdown: (e) => { c2.setPointerCapture && c2.setPointerCapture(e.pointerId); const p = poz(e); wsk.set(e.pointerId, p); ciag = { p, d: null }; klikOk = true; },
     pointermove: (e) => {
       const p = poz(e);
       if (wsk.has(e.pointerId)) {
