@@ -1,6 +1,7 @@
 #!/bin/sh
 # Pythona w repo może tylko ubywać: nowy plik albo choć jedna linia więcej wstrzymuje push, ci i wgranie.
 # Wyjątek sprawdza program, nie autor: łącznik, czyli plik obok plugin.yaml, który ładuje Hermes.
+# Drugi wyjątek: tests/test_styk_<wtyczka>.py (styk wtyczki z Hermesem), gdy linii w tests/*.py łącznie ubywa.
 #   python-tylko-w-dol [punkt odniesienia]     domyślnie miejsce odejścia od origin/main
 baza=${1:-$(git merge-base origin/main HEAD)} || { echo "python: brak origin/main, zrób git fetch" >&2; exit 1; }
 git rev-parse -q --verify "$baza^{commit}" >/dev/null || { echo "python: nie ma punktu odniesienia $baza" >&2; exit 1; }
@@ -13,9 +14,17 @@ bledy=$(git -c core.quotePath=false diff --no-renames --name-only --diff-filter=
     (*) git show "HEAD:$plik" 2>/dev/null | head -n 1 | LC_ALL=C grep -aq '^#!.*python' || continue ;;
   esac
   git cat-file -e "HEAD:$(dirname "$plik")/plugin.yaml" 2>/dev/null && continue
+  # test styku wtyczki z Hermesem (tests/test_styk_<wtyczka>.py) zbiera przypadki z dawnych plików: liczy się suma niżej
+  case $plik in (tests/test_styk_*.py) continue ;; esac
   bylo=$(wiersze "$baza" "$plik"); jest=$(wiersze HEAD "$plik")
   [ "$jest" -le "$bylo" ] || echo "  $plik: było $bylo, jest $jest"
 done)
+suma() { git ls-tree -r --name-only "$1" -- tests | grep '\.py$' | while IFS= read -r p; do wiersze "$1" "$p"; done | awk '{s+=$1} END{print s+0}'; }
+if git -c core.quotePath=false diff --no-renames --name-only --diff-filter=AMT "$baza" HEAD | grep -q '^tests/test_styk_.*\.py$'; then
+  bylo=$(suma "$baza"); jest=$(suma HEAD)
+  [ "$jest" -lt "$bylo" ] || bledy="$bledy
+  tests/ razem: było $bylo, jest $jest (test styku wolno dodać tylko wtedy, gdy testów w Pythonie łącznie ubywa)"
+fi
 [ -z "$bledy" ] && exit 0
 {
   echo "Pythona może tylko ubywać (decyzja JARO 25.12), a tu przybyło linii:"

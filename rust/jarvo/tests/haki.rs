@@ -15,8 +15,11 @@ impl Drop for Repo {
 
 impl Repo {
     fn nowe(hak: &'static str, pliki: &[(&str, &str)]) -> Self {
+        // testy tego samego haka biegną naraz: każdy dostaje własny katalog
+        static NUMER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let numer = NUMER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let repo = Repo(
-            std::env::temp_dir().join(format!("hak-{hak}-{}", std::process::id())),
+            std::env::temp_dir().join(format!("hak-{hak}-{}-{numer}", std::process::id())),
             hak,
         );
         let _ = fs::remove_dir_all(&repo.0);
@@ -109,6 +112,29 @@ fn pythona_moze_tylko_ubywac() {
         repo.zapisz(plik, tresc);
         assert_eq!(repo.hak(), None, "{plik}");
     }
+}
+
+/// Test styku wtyczki z Hermesem zbiera przypadki z dawnych plików: nowy plik przechodzi tylko, gdy testów w Pythonie ubywa.
+#[test]
+fn test_styku_dochodzi_tylko_gdy_testow_w_pythonie_ubywa() {
+    let repo = Repo::nowe(
+        "python-tylko-w-dol",
+        &[("tests/test_stary.py", "a = 1\nb = 2\nc = 3\n")],
+    );
+    repo.zapisz("tests/test_styk_zgody.py", "a = 1\n");
+    let komunikat = repo.hak().expect("hak przepuścił test styku bez ubytku");
+    assert!(komunikat.contains("tests/ razem: było 3, jest 4"), "{komunikat}");
+    repo.zapisz("tests/test_styk_zgody.py", "a = 1\nb = 2\n");
+    repo.zapisz("tests/test_stary.py", "c = 3\n");
+    let komunikat = repo.hak().expect("hak przepuścił tę samą liczbę linii");
+    assert!(komunikat.contains("tests/ razem: było 3, jest 3"), "{komunikat}");
+    repo.zapisz("tests/test_styk_zgody.py", "a = 1\n");
+    repo.zapisz("tests/test_stary.py", "c = 3\n");
+    assert_eq!(repo.hak(), None);
+    // inna nowa nazwa dalej nie przechodzi, nawet gdy razem ubywa
+    repo.zapisz("tests/test_inny.py", "a = 1\n");
+    repo.zapisz("tests/test_stary.py", "c = 3\n");
+    assert!(repo.hak().is_some_and(|k| k.contains("tests/test_inny.py")));
 }
 
 const MANIFEST: &str =
