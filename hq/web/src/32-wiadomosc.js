@@ -202,7 +202,7 @@ function ZgodaPlatnosci({ prosba, pozycja, tak, ctx }) {
       await wyslij(ctx.watek, { ...prosba, pozycja });
       // przyciski zostają zablokowane, aż w rozmowie stanie decyzja; bez strumienia przychodzi tym odczytem
       akcje.otworzWatek(ctx.watek, true).catch(() => akcje.dociagnijOs(ctx.watek));
-    } catch (e) { setStan({ blad: (e && e.message) || T("plat.blad") }); }
+    } catch (e) { setStan({ blad: e.tekst() }); }
   };
   const wysyla = stan === "wysyla";
   return html`<div class="j-tak" role="group" aria-label=${T("plat.etykieta")} data-zgoda-platnosci=${prosba.odbiorca}>

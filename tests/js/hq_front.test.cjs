@@ -884,6 +884,19 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   await w.kliknij("platnosc");
   eq([w.przyciski(), w.wolania], [[false, false], ["zgoda"]]);
 });
+// Błąd zgody w języku panelu: opis z serwera, a bez połączenia zdanie ze słownika zamiast „HTTP 0”
+for (const [jezyk, opis] of [["pl", "Prośba wygasła."], ["en", "Request expired."]]) ASYNC_AKT.push(async () => {
+  const ctx = vm.createContext({ PLUGIN: "jarvo-hq", React: {}, isPL: () => jezyk === "pl", T: (k) => SLOWNIK[jezyk][k], window: { addEventListener() {} } });
+  const BladApi = vm.runInContext(zrodloStartu("10-api.js") + "\n;BladApi", ctx);
+  for (const [blad, tekst] of [
+    [new BladApi(409, { blad: { kod: "stara_prosba", komunikat: "Prośba wygasła.", komunikat_en: "Request expired." } }), opis],
+    [new BladApi(0, null), SLOWNIK[jezyk]["blad.siec"]],
+  ]) {
+    const w = zgodaPlatnosci(jezyk, async () => { throw blad; });
+    await w.kliknij("platnosc");
+    assert.strictEqual(w.blad(), tekst);
+  }
+});
 
 // Imię i firma właściciela są w odpowiedzi startowej: ekran startu wita po imieniu także po odświeżeniu strony
 for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
