@@ -4866,22 +4866,29 @@ impl Drop for Obserwacja {
 
 async fn czekaj_na_komende(w: &Wpis, klucz: &str, nazwa: &str, od: f64, ile_s: Option<f64>) -> Option<Wynik> {
     let koniec = ile_s.map(|s| monotonic_s() + s);
-    let dane = Arc::new((w.clone(), klucz.to_owned(), nazwa.to_owned()));
+    let dane = Arc::new((w.clone(), klucz.to_owned()));
+    let mut brak_od = None;
     loop {
         let d = dane.clone();
-        let st = match tokio::task::spawn_blocking(move || {
-            hq_omp_sesje::wynik_komendy_z_osi(&d.0, &d.1, &d.2, od, None)
-        })
-        .await
-        {
+        let st = match tokio::task::spawn_blocking(move || hq_omp_sesje::wynik_komendy(&d.0, &d.1)).await {
             Ok(Ok(v)) => v,
             Ok(Err(e)) => json!({"stan": "blad", "blad": blad_nazwa(&e)}),
             Err(_) => json!({"stan": "blad", "blad": "RuntimeError"}),
         };
-        if !matches!(st["stan"].as_str(), Some("kolejka" | "pracuje")) {
-            return Some(wynik_omp(nazwa, &st));
+        let teraz = monotonic_s();
+        match st["stan"].as_str() {
+            Some("gotowe" | "blad") => return Some(wynik_omp(nazwa, &st)),
+            Some("kolejka" | "pracuje") => brak_od = None,
+            _ => {
+                // Przejściowy brak pliku nie jest odmową RPC. Przy odczycie po
+                // restarcie nie ma tej niepewności związanej z wysyłaniem.
+                let od_braku = *brak_od.get_or_insert(teraz);
+                if teraz - od_braku >= KOMENDA_CZEKAJ_S && czas_systemowy() >= od + KOMENDA_CZEKAJ_S {
+                    return Some(wynik_omp(nazwa, &json!({"stan": "brak"})));
+                }
+            }
         }
-        if koniec.is_some_and(|t| monotonic_s() >= t) {
+        if koniec.is_some_and(|t| teraz >= t) {
             return None;
         }
         tokio::time::sleep(Duration::from_secs_f64(0.5)).await;
@@ -6551,6 +6558,19 @@ mod testy {
             }
         }
         assert_eq!(p.ile(), 0);
+    }
+
+    #[tokio::test]
+    async fn przeglad_322_chwilowy_brak_pliku_podczas_oczekiwania() {
+        let p = Proba::nowa();
+        let mut w = Wpis::nowy("op", "Operator");
+        w.skrzynka = Some(p.kat.path().join("skrzynka"));
+        let zadanie = czekaj_na_komende(&w, "chwila", "compact", czas_systemowy(), Some(2.0));
+        tokio::pin!(zadanie);
+        assert!(tokio::time::timeout(Duration::from_millis(100), &mut zadanie).await.is_err());
+        let plik = p.kat.path().join("skrzynka/komendy/zrobione/chwila.json");
+        hq_omp_sesje::zapisz_atomowo(&plik, &json!({"stan":"gotowe", "wynik":"ok"})).unwrap();
+        assert!(zadanie.await.unwrap().ok);
     }
 
     #[tokio::test]
