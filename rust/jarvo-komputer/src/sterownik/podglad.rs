@@ -215,15 +215,21 @@ impl Sterownik {
             "maxHeight": maks,
             "everyNthFrame": 1
         });
-        self.b
-            .wyslij(
-                "Page.startScreencast",
-                params,
-                Some(Value::String(okno.sesja.clone())),
-                Some(5.0),
-                &mut || Ok(()),
-            )
-            .map(|_| ())
+        let wynik = self.b.wyslij(
+            "Page.startScreencast",
+            params,
+            Some(Value::String(okno.sesja.clone())),
+            Some(5.0),
+            &mut || Ok(()),
+        );
+        if wynik.is_err() {
+            // następne pytanie o podgląd włącza go od nowa
+            let mut podglad = zamek(&self.podglad);
+            if podglad.get("okno").and_then(jako_nr) == Some(okno.nr) {
+                podglad["okno"] = Value::Null;
+            }
+        }
+        wynik.map(|_| ())
     }
 
     pub(crate) fn zrzuty_podgladu(&self, okno: &Okno, koniec: f64) -> bool {

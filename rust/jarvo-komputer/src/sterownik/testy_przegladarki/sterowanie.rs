@@ -379,3 +379,18 @@ fn przegladarka_w_osobnej_jednostce_z_limitem_cpu() {
     assert!(rdzenie > 0.2 && rdzenie < 1.7, "{rdzenie}");
     assert!(b.zamknij(5.).unwrap().is_some());
 }
+
+// Chwilowy błąd włączenia podglądu nie zostawia go na stałe w zrzutach: następne pytanie dostaje zwykłe klatki.
+chrome!(podglad_wraca_do_klatek_po_bledzie_wlaczenia, t, {
+    let nr = t.otworz(FORMULARZ);
+    t.wywolaj("bring_to_front", json!({"window_id":nr}));
+    let dobre = t.okno(nr);
+    let mut zepsute = dobre.clone();
+    zepsute.sesja = "sesja-ktorej-nie-ma".to_owned();
+    t.st.stan().okna.insert(nr, zepsute);
+    t.st.podglad(None, 0.1, None, None, None).unwrap();
+    t.st.stan().okna.insert(nr, dobre);
+    let k = t.st.podglad(None, 5., None, None, None).unwrap();
+    assert!(k["nr"].as_u64().is_some_and(|n| n > 0), "klatka awaryjna: {}", k["nr"]);
+    assert!(jpeg(&k).starts_with(b"\xff\xd8\xff"));
+});
