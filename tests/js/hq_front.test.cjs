@@ -6051,6 +6051,33 @@ for (const jezyk of ["pl", "en"]) {
     }
   })());
 
+  // Panel przez Tailscale (bramka z logowaniem przed stroną bez logowania): „Wyloguj” widać i kończy sesję, a 401 po
+  // restarcie dalej przeładowuje stronę po nowy token; na tym komputerze nie ma z czego się wylogować
+  ASYNC.push((async function wylogowanieZzaBramki() {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    for (const siec of [true, false]) {
+      const pytania = [], przejscia = [], S = { pl: {}, en: {} };
+      const kon = vm.createContext({ URLSearchParams, Blob, PLUGIN: "jarvo-hq", isPL: () => jezyk === "pl", SLOWNIK: S,
+        T: (k) => S[jezyk][k] || SLOWNIK[jezyk][k] || k, L: (p, e) => jezyk === "pl" ? p : e, cx: (...a) => a.filter(Boolean).join(" "),
+        html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useSklep: () => ({}), Zasoby: { daj() {}, wez() {} }, React: {},
+        Skroty: { lista: () => [] }, WERSJA_PAKIETU: "", Ikona: "svg", Przycisk: "button", Klawisz: "kbd", sessionStorage: pamiecStartu(),
+        Trasa: { zapamietaj() {} }, fetch: async (u) => { pytania.push(u); return { ok: false, status: 401, json: async () => ({}) }; },
+        location: { assign: (u) => przejscia.push(u), replace: (u) => przejscia.push(u) },
+        window: { addEventListener() {}, __HERMES_AUTH_REQUIRED__: false, ...(siec ? { __JARVO_SIEC__: true } : {}) },
+      });
+      const { SekcjaSystem, api } = vm.runInContext(zrodloStartu("10-api.js") + "\n" + zrodloStartu("62-ustawienia.js") + "\n;({ SekcjaSystem, api })", kon);
+      const tekst = JSON.stringify(SekcjaSystem());
+      assert.strictEqual(tekst.includes(jezyk === "pl" ? "Bez logowania na tym komputerze" : "No sign-in on this computer"), !siec);
+      assert.strictEqual(tekst.includes('"data-akcja":"wyloguj"'), siec);
+      await assert.rejects(api.aplikacja(), (e) => e.status === 401);
+      eq(przejscia.splice(0), ["/jarvo"]);
+      vm.runInContext("wLogowaniu = false", kon);
+      await api.wyloguj();
+      eq(pytania.slice(1), siec ? ["/auth/logout"] : []);
+      eq(przejscia, siec ? ["/login?next=%2Fjarvo"] : []);
+    }
+  })());
+
   test(`useNowaWersja: powrót z tła, szkic, praca bez sieci i jeden powrót po wgraniu (${jezyk})`, () => {
     const zdarzenia = {}, zegary = new Set(), zapis = pamiecStartu();
     const sluchaj = (n, f) => (zdarzenia[n] ||= []).push(f);

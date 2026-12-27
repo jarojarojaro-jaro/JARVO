@@ -81,19 +81,22 @@ class BladApi extends Error {
 }
 
 // Panel bez logowania (instalacja natywna na 127.0.0.1, docs/NATYWNIE.md I11): Hermes nie ma wtedy strony logowania,
-// tylko wstrzykuje token sesji do index.html, a token żyje tyle, co proces dashboardu.
-const bezLogowania = () => window.__HERMES_AUTH_REQUIRED__ === false;
+// tylko wstrzykuje token sesji do index.html, a token żyje tyle, co proces dashboardu. Z innego urządzenia ta sama strona
+// idzie przez bramkę z własnym logowaniem (dostep.rs), która oznacza ją flagą __JARVO_SIEC__: jest z czego się wylogować.
+const bezLogowania = () => tokenWStronie() && !window.__JARVO_SIEC__;
+const tokenWStronie = () => window.__HERMES_AUTH_REQUIRED__ === false;
 const KLUCZ_ODSWIEZENIA = "jarvo.odswiezenie_401";
 
 // 401: sesja wygasła albo wylogowano w innej karcie. Hash zostaje w sessionStorage i wraca po zalogowaniu.
 // Tylko jedno przejście: kilka zapytań z 401 naraz (lista, strumień, subskrypcje) dałoby kilka location.assign,
 // a każde następne przerywa poprzednie; powrót z bfcache (pageshow) znów pozwala przejść.
-// Bez logowania 401 znaczy, że panel wstał od nowa z nowym tokenem: świeża strona go ma, więc przeładowanie /jarvo
+// Z tokenem w stronie 401 znaczy, że panel wstał od nowa z nowym tokenem: świeża strona go ma, więc przeładowanie /jarvo
 // (hash wraca z sessionStorage); najwyżej raz na 20 s, żeby 401 z innej przyczyny nie kręciło stroną w kółko (W11).
+// Tak samo przez bramkę: gdy skończyła się jej sesja, przeładowanie samo trafia na logowanie. Wylogowanie idzie tam wprost.
 let wLogowaniu = false;
-function naLogowanie() {
+function naLogowanie(wylogowano = false) {
   if (wLogowaniu) return;
-  if (bezLogowania()) {
+  if (tokenWStronie() && !wylogowano) {
     let ostatnie = 0;
     try { ostatnie = Number(sessionStorage.getItem(KLUCZ_ODSWIEZENIA)) || 0; } catch (_) { /* tryb prywatny */ }
     if (Date.now() - ostatnie < 20000) return;
@@ -273,7 +276,7 @@ Object.assign(api, {
     if (bezLogowania()) return;
     try { await fetch(`${basePath()}/auth/logout`, { method: "POST", credentials: "include" }); } catch (_) { /* i tak na logowanie */ }
     try { const k = new BroadcastChannel("jarvo"); k.postMessage({ t: "wyloguj" }); k.close(); } catch (_) { /* bez kanału: karty pójdą na 401 */ }
-    naLogowanie();
+    naLogowanie(true);
   },
 });
 

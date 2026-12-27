@@ -767,6 +767,15 @@ fn ze_znaczniki(html: &[u8]) -> Vec<u8> {
     html.to_vec()
 }
 
+/// Dashboard za bramką mówi przeglądarce „bez logowania”, bo widzi żądanie z tego komputera. Flaga przed skryptami strony
+/// mówi, że logowanie jest (bramki): panel pokazuje wtedy „Wyloguj” (`bezLogowania` w `hq/web/src/10-api.js`).
+fn z_flaga_sieci(html: Vec<u8>) -> Vec<u8> {
+    let Some(i) = znajdz(&html, b"window.__HERMES_AUTH_REQUIRED__=false") else {
+        return html;
+    };
+    [&html[..i], b"window.__JARVO_SIEC__=true;", &html[i..]].concat()
+}
+
 /// Strona logowania z `data-jezyk` na `<html>`: przeglądarka bez wybranego języka nie wie, czy to nowa osoba.
 fn z_jezykiem(html: &[u8], jezyk: &str) -> Vec<u8> {
     let Some(i) = znajdz(html, b"<html").filter(|_| !jezyk.is_empty()) else {
@@ -970,7 +979,7 @@ async fn html_aplikacji(odp: Response, klucz: &str) -> Response {
         Ok(b) => b,
         Err(_) => return pusta(StatusCode::INTERNAL_SERVER_ERROR),
     };
-    let nowe = ze_znaczniki(&z_kluczem_sesji(&bajty, Some(klucz)));
+    let nowe = z_flaga_sieci(ze_znaczniki(&z_kluczem_sesji(&bajty, Some(klucz))));
     czesci.headers.remove(header::CONTENT_LENGTH);
     if let Ok(v) = HeaderValue::from_str(&nowe.len().to_string()) {
         czesci.headers.append(header::CONTENT_LENGTH, v);

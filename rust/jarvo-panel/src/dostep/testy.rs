@@ -1,6 +1,7 @@
 //! Żadne pliki poświadczeń nie są czytane: sekret, klucze i ustawienia są syntetyczne w katalogu tymczasowym.
 
 use super::*;
+use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use std::net::IpAddr;
 use tower::ServiceExt;
@@ -850,6 +851,27 @@ fn adresy_brzegowe_bramy() {
         rozbij_next("/jarvo?tab=czat#x"),
         ("/jarvo".to_owned(), "tab=czat".to_owned())
     );
+}
+
+/// Przez Tailscale panel twierdził „bez logowania” i chował „Wyloguj”: strona zza bramki ma flagę przed startem JS.
+#[tokio::test]
+async fn strona_zza_bramki_wie_ze_ma_logowanie() {
+    let strona = concat!(
+        "<html><head><script>window.__HERMES_SESSION_TOKEN__=\"t\";window.__HERMES_BASE_PATH__=\"\";",
+        "window.__HERMES_AUTH_REQUIRED__=false;</script><script id=\"jarvo-bezpiecznik\"></script></head></html>"
+    );
+    let html = |tresc: &str| ([(header::CONTENT_TYPE, "text/html")], tresc.to_owned()).into_response();
+    let odp = html_aplikacji(html(strona), "t").await;
+    let dlugosc = odp.headers()[header::CONTENT_LENGTH].to_str().unwrap().to_owned();
+    let dane = to_bytes(odp.into_body(), 8192).await.unwrap();
+    let wynik = std::str::from_utf8(&dane).unwrap();
+    assert_eq!(dlugosc, dane.len().to_string());
+    assert_eq!(wynik.matches("window.__JARVO_SIEC__=true;").count(), 1);
+    assert!(wynik.find("__JARVO_SIEC__") < wynik.find("jarvo-bezpiecznik"));
+    assert!(wynik.contains("window.__HERMES_AUTH_REQUIRED__=false"));
+    // zwykły plik HTML (podgląd) zostaje bez flagi
+    let plik = to_bytes(html_aplikacji(html("<p>raport</p>"), "t").await.into_body(), 8192).await;
+    assert_eq!(plik.unwrap().as_ref(), b"<p>raport</p>");
 }
 
 #[tokio::test]

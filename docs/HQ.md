@@ -2566,7 +2566,8 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
   `/login?next=…`, WebSocket = odmowa przed przyjęciem. Zalogowane żądanie idzie do Hermesa jak lokalne: Host
   i Origin `127.0.0.1:<port>`, bez `X-Forwarded-*` i `Forwarded` od klienta; WebSocket z adresem klienta 127.0.0.1.
   Dalej działa zwykła ochrona loopbacku (token sesji z index.html, ochrona zapisu HQ, limity), więc zakładka Jarvo,
-  czat (SSE, WebSocket), Wiedza i reszta panelu działają w sieci tak samo jak lokalnie.
+  czat (SSE, WebSocket), Wiedza i reszta panelu działają w sieci tak samo jak lokalnie. Strona mówi wtedy
+  „bez logowania”, więc bramka dokłada jej flagę `__JARVO_SIEC__`, a Ustawienia › System pokazują „Wyloguj”.
 - **Logowanie.** Dostawca `jarvo` w rejestrze logowania Hermesa (POST `/auth/password-login`, limit 10 prób na minutę
   z adresu): hasłem jest klucz jednorazowy. Na dysku tylko skrót SHA-256 klucza z czasem wygaśnięcia
   (`<dane>/jarvo/wejscie`, katalog 700, pliki 600); pierwsze użycie przenosi plik atomowo, więc klucz działa raz.
