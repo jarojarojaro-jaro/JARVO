@@ -237,6 +237,6 @@ def test_nazwy_plikow_dla_windowsa_i_maca():
 
 
 def test_testy_zmiany_trafiaja_w_pliki_ktore_je_wymieniaja():
-    assert testy.testy_zmiany(["tests/test_site.py", "docs/HQ.md"]) == ["tests/test_site.py"]
+    assert testy.testy_zmiany(["tests/test_lektor_pl.py", "docs/HQ.md"]) == ["tests/test_lektor_pl.py"]
     assert "tests/test_natywne_cli.py" in testy.testy_zmiany(["jarvo/bootstrap/install.sh"])
     assert (REPO / "hq").is_dir() and "tests/test_hq_front.py" in testy.testy_zmiany(["hq/web/src/start.js"])
