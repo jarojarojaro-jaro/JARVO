@@ -2256,9 +2256,12 @@ async fn model_startu(
     Ok(Some(cel))
 }
 
+/// `model`: wybór z ekranu startu, którego nie ma jeszcze w bazie; bez niego liczy się wybór zapisany w rozmowie.
+#[allow(clippy::too_many_arguments)]
 async fn czy_blokada_floty(
     stan: &Stan,
     wid: &str,
+    model: Option<&Map<String, Value>>,
     koordynator: &str,
     zaplecze: &str,
     czat: bool,
@@ -2273,7 +2276,10 @@ async fn czy_blokada_floty(
     if !(ma_innych || wzmianka_w_czacie) {
         return false;
     }
-    let st_tryb = stan.rej.tryb_watku(wid, koordynator).await;
+    let st_tryb = match model {
+        Some(m) => stan.rej.tryb_watku_z_modelem(wid, koordynator, m).await,
+        None => stan.rej.tryb_watku(wid, koordynator).await,
+    };
     st_tryb.get("tryb").and_then(Value::as_str) == Some("lekki")
 }
 
@@ -2370,6 +2376,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         czy_blokada_floty(
             &stan,
             "",
+            cel_startu.as_ref(),
             &koordynator,
             "hermes",
             body.czat,
@@ -2662,6 +2669,7 @@ async fn zapisz_i_wyslij(
     let blokada_floty = czy_blokada_floty(
         stan,
         wid,
+        None,
         &koordynator,
         &zaplecze,
         czat_watku,
@@ -3391,6 +3399,55 @@ mod testy {
     async fn w_czasie(zadanie: tokio::task::JoinHandle<StatusCode>) -> StatusCode {
         let odp = tokio::time::timeout(Duration::from_secs(5), zadanie).await;
         odp.expect("żądanie stoi, bo brama nie odpowiada").unwrap()
+    }
+
+    /// Neon 322.4: o pracy floty decyduje model wybrany na ekranie startu, a nie domyślny model profilu.
+    #[tokio::test]
+    async fn blokada_floty_liczy_model_wybrany_na_starcie() {
+        use tower::ServiceExt;
+        let chmura = ("claude-opus", "anthropic");
+        let maly = ("qwen3-4b", "local-ai");
+        for (profil, wybor, zlecone) in [(maly, Some(chmura), true), (maly, None, false), (chmura, None, true)] {
+            let dom = tempfile::tempdir().unwrap();
+            let home = dom.path().to_path_buf();
+            let flota = home.join("plugins/jarvo-hq/dashboard");
+            let kat_profilu = home.join("profiles/jarvo");
+            for kat in [&flota, &kat_profilu, &home.join("jarvo/state")] {
+                std::fs::create_dir_all(kat).unwrap();
+            }
+            std::fs::write(
+                flota.join("fleet.json"),
+                r#"{"agents": [{"name": "jarvo"}, {"name": "web"}]}"#,
+            )
+            .unwrap();
+            let (model, dostawca) = profil;
+            std::fs::write(
+                kat_profilu.join("config.yaml"),
+                format!("model:\n  provider: {dostawca}\n  default: {model}\n"),
+            )
+            .unwrap();
+            let hub = crate::strumien::Hub::default();
+            let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+            let brama = crate::brama::Brama::z_profilami(home.clone());
+            let stan = Stan::nowy(crate::rejestr::Rejestr::nowy(home, hub, brama, lokalne));
+            // mały model wybrany na starcie blokuje flotę, choć profil pracuje na modelu w chmurze
+            let (model, dostawca) = maly;
+            let maly = serde_json::json!({"model": model, "provider": dostawca});
+            let maly = maly.as_object();
+            let web = ["web".to_owned()];
+            assert!(czy_blokada_floty(&stan, "", maly, "jarvo", "hermes", false, &web, true).await);
+            let trasy = router(stan);
+            let mut tresc = serde_json::json!({"wiadomosc": {"tekst": "@web zrób stronę", "klucz": "k1"}});
+            if let Some((model, dostawca)) = wybor {
+                tresc["model"] = serde_json::json!({"model": model, "provider": dostawca});
+            }
+            let odp = trasy.oneshot(zadanie("POST", "/rozmowy", tresc)).await.unwrap();
+            assert_eq!(odp.status(), 201, "{profil:?} {wybor:?}");
+            let odp = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+            let odp: Value = serde_json::from_slice(&odp).unwrap();
+            let przebiegi = odp["przebiegi"].as_array().unwrap();
+            assert_eq!(!przebiegi.is_empty(), zlecone, "{profil:?} {wybor:?}: {odp}");
+        }
     }
 
     /// Neon 320.1: wiadomość wysłana tuż przed rozłączeniem trafia do agenta, a rozmowa wie, do której pracy.
