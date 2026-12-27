@@ -913,12 +913,14 @@ struct WpisPomocnika {
 
 #[derive(Clone, Copy)]
 enum RodzajPomocnika {
+    Brama,
     Opcje,
     Rejestr,
 }
 
 #[derive(Default)]
 struct PamiecPomocnika {
+    brama: HashMap<String, WpisPomocnika>,
     opcje: HashMap<String, WpisPomocnika>,
     rejestr: HashMap<String, WpisPomocnika>,
 }
@@ -926,6 +928,7 @@ struct PamiecPomocnika {
 impl PamiecPomocnika {
     fn mapa(&mut self, rodzaj: RodzajPomocnika) -> &mut HashMap<String, WpisPomocnika> {
         match rodzaj {
+            RodzajPomocnika::Brama => &mut self.brama,
             RodzajPomocnika::Opcje => &mut self.opcje,
             RodzajPomocnika::Rejestr => &mut self.rejestr,
         }
@@ -945,40 +948,77 @@ fn odcisk_konfiguracji_hermesa(home: &Path, profil: &str) -> String {
     .join("|")
 }
 
-fn odswiez_pomocnika_w_tle(
-    stan: &Stan,
+/// Odpowiedź Hermesa pamiętana dla profilu i odcisku plików konfiguracji. Trafienie wraca od razu, a po TTL jedno
+/// pytanie w tle ją odświeża; bez trafienia pytający czeka. Nieudane pytanie nie zostaje w pamięci ani jej nie kasuje.
+async fn pamietana_odpowiedz<P, F>(
+    pamiec: &Arc<Mutex<PamiecPomocnika>>,
     rodzaj: RodzajPomocnika,
-    operacja: &'static str,
-    profil: String,
+    profil: &str,
     odcisk: String,
-    dane: Value,
-) {
-    let Ok(handle) = tokio::runtime::Handle::try_current() else {
-        let mut g = zablokuj(&stan.pomocnik);
-        if let Some(w) = g.mapa(rodzaj).get_mut(&profil) {
-            w.odswieza = false;
-        }
-        return;
-    };
-    let stan2 = stan.clone();
-    handle.spawn(async move {
-        let wynik = hermes_wywolaj(operacja, dane).await.ok();
-        let mut g = zablokuj(&stan2.pomocnik);
-        if let Some(w) = g.mapa(rodzaj).get_mut(&profil) {
-            w.odswieza = false;
-            if w.odcisk == odcisk {
-                if let Some(v) = wynik {
-                    w.wynik = v;
-                    w.at = monotonic_s();
-                } else {
-                    w.at = monotonic_s() - POMOCNIK_TTL_S + 30.0;
-                }
+    pytanie: P,
+) -> Option<Value>
+where
+    P: FnOnce() -> F,
+    F: Future<Output = Option<Value>> + Send + 'static,
+{
+    let trafienie = {
+        let mut g = zablokuj(pamiec);
+        match g.mapa(rodzaj).get_mut(profil) {
+            Some(w) if w.odcisk == odcisk => {
+                let odswiez = monotonic_s() - w.at > POMOCNIK_TTL_S && !w.odswieza;
+                w.odswieza |= odswiez;
+                Some((w.wynik.clone(), odswiez))
             }
+            _ => None,
         }
-    });
+    };
+    if let Some((wynik, odswiez)) = trafienie {
+        if odswiez {
+            let (pamiec, profil, pytanie) = (pamiec.clone(), profil.to_owned(), pytanie());
+            tokio::spawn(async move {
+                let nowy = pytanie.await;
+                let mut g = zablokuj(&pamiec);
+                let Some(w) = g.mapa(rodzaj).get_mut(&profil) else {
+                    return;
+                };
+                w.odswieza = false;
+                if w.odcisk == odcisk {
+                    w.at = monotonic_s();
+                    match nowy {
+                        Some(v) => w.wynik = v,
+                        None => w.at -= POMOCNIK_TTL_S - 30.0,
+                    }
+                }
+            });
+        }
+        return Some(wynik);
+    }
+    let wynik = pytanie().await?;
+    zapamietaj_odpowiedz(pamiec, rodzaj, profil, odcisk, &wynik);
+    Some(wynik)
 }
 
-/// Wynik pomocnika Hermesa pamiętany dla profilu i odcisku plików konfiguracji; po TTL odświeżany w tle.
+fn zapamietaj_odpowiedz(
+    pamiec: &Mutex<PamiecPomocnika>,
+    rodzaj: RodzajPomocnika,
+    profil: &str,
+    odcisk: String,
+    wynik: &Value,
+) {
+    let mut g = zablokuj(pamiec);
+    let mapa = g.mapa(rodzaj);
+    if mapa.len() >= 64 {
+        mapa.clear();
+    }
+    let wpis = WpisPomocnika {
+        odcisk,
+        wynik: wynik.clone(),
+        at: monotonic_s(),
+        odswieza: false,
+    };
+    mapa.insert(profil.to_owned(), wpis);
+}
+
 async fn wynik_pomocnika(
     stan: &Stan,
     rodzaj: RodzajPomocnika,
@@ -987,43 +1027,31 @@ async fn wynik_pomocnika(
     dane: Value,
 ) -> Option<Value> {
     let odcisk = odcisk_konfiguracji_hermesa(stan.rej.home(), profil);
-    let teraz = monotonic_s();
-    let trafienie = {
-        let mut g = zablokuj(&stan.pomocnik);
-        match g.mapa(rodzaj).get_mut(profil) {
-            Some(w) if w.odcisk == odcisk => {
-                let wynik = w.wynik.clone();
-                let odswiez = teraz - w.at > POMOCNIK_TTL_S && !w.odswieza;
-                if odswiez {
-                    w.odswieza = true;
-                }
-                Some((wynik, odswiez))
-            }
-            _ => None,
-        }
-    };
-    if let Some((wynik, odswiez)) = trafienie {
-        if odswiez {
-            odswiez_pomocnika_w_tle(stan, rodzaj, operacja, profil.to_owned(), odcisk.clone(), dane);
-        }
+    let pytanie = || async move { hermes_wywolaj(operacja, dane).await.ok() };
+    pamietana_odpowiedz(&stan.pomocnik, rodzaj, profil, odcisk, pytanie).await
+}
+
+/// Lista modeli z bramy Hermesa. Brama składa ją 0,7 s, a pod obciążeniem kilka sekund, więc wybierak na starcie
+/// i pod rozmową bierze ją z pamięci. `odswiez` pyta bramę zawsze.
+async fn opcje_bramy(stan: &Stan, profil: &str, odswiez: bool) -> Option<Value> {
+    let home = stan.rej.home();
+    let mut odcisk = odcisk_konfiguracji_hermesa(home, profil);
+    for p in [
+        home.join(".env"),
+        home.join("auth.json"),
+        home.join("profiles").join(profil).join(".env"),
+    ] {
+        odcisk.push('|');
+        odcisk.push_str(&odcisk_pliku(Some(&p)));
+    }
+    let (brama, agent) = (stan.rej.brama().clone(), profil.to_owned());
+    let pytanie = move || async move { brama.opcje_modeli(&agent, odswiez).await.ok() };
+    if odswiez {
+        let wynik = pytanie().await?;
+        zapamietaj_odpowiedz(&stan.pomocnik, RodzajPomocnika::Brama, profil, odcisk, &wynik);
         return Some(wynik);
     }
-    let wynik = hermes_wywolaj(operacja, dane).await.ok()?;
-    let mut g = zablokuj(&stan.pomocnik);
-    let mapa = g.mapa(rodzaj);
-    if mapa.len() >= 64 {
-        mapa.clear();
-    }
-    mapa.insert(
-        profil.to_owned(),
-        WpisPomocnika {
-            odcisk,
-            wynik: wynik.clone(),
-            at: monotonic_s(),
-            odswieza: false,
-        },
-    );
-    Some(wynik)
+    pamietana_odpowiedz(&stan.pomocnik, RodzajPomocnika::Brama, profil, odcisk, pytanie).await
 }
 
 async fn katalog_dostawcy_hermesa(slug: &str) -> Vec<String> {
@@ -2410,6 +2438,16 @@ fn przygotuj_cache_startowy(stan: &Stan, dane: &Podgrzanie) {
 
 async fn podgrzej_cache(stan: Stan, dane: Podgrzanie) {
     let Podgrzanie { modele, dostawcy } = dane;
+    // pierwsze wejście po restarcie panelu pokazuje model na starcie bez czekania na bramę (sama wstaje chwilę po nim)
+    let stan_opcji = stan.clone();
+    tokio::spawn(async move {
+        for czekaj_s in [3, 10, 30] {
+            tokio::time::sleep(Duration::from_secs(czekaj_s)).await;
+            if opcje_bramy(&stan_opcji, "jarvo", false).await.is_some() {
+                break;
+            }
+        }
+    });
     if pomocnik_dostepny() {
         for (agent, model, provider) in modele {
             let id = format!("{agent}\u{0}{model}\u{0}{provider}");
@@ -3598,19 +3636,16 @@ fn odswiez_katalogi_w_tle(stan: &Stan, agent: &str) {
         }
         g.insert(agent.to_owned(), teraz);
     }
-    let brama = stan.rej.brama().clone();
-    let mapa = stan.odswiezone.clone();
-    let agent_own = agent.to_owned();
+    let (stan, agent) = (stan.clone(), agent.to_owned());
     tokio::spawn(async move {
-        if brama.opcje_modeli(&agent_own, true).await.is_err() {
-            zablokuj(&mapa).remove(&agent_own);
+        if opcje_bramy(&stan, &agent, true).await.is_none() {
+            zablokuj(&stan.odswiezone).remove(&agent);
         }
     });
 }
 
 async fn opcje_hermesa(stan: &Stan, k: &Kontekst, odswiez: bool, dostawca: &str) -> Option<Value> {
-    let brama = stan.rej.brama().clone();
-    let z_bramy = brama.opcje_modeli(&k.agent, odswiez).await.ok();
+    let z_bramy = opcje_bramy(stan, &k.agent, odswiez).await;
     if !odswiez {
         odswiez_katalogi_w_tle(stan, &k.agent);
     }
@@ -6049,6 +6084,45 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr, lokalne: crate::lokalne::Loka
 #[cfg(all(test, unix))]
 mod testy {
     use super::*;
+
+    /// Wybierak modelu na starcie czekał na bramę Hermesa przy każdym wejściu (0,7 s, pod obciążeniem do 8 s).
+    #[tokio::test]
+    async fn lista_modeli_wraca_z_pamieci_a_brama_odpowiada_w_tle() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let pamiec = Arc::new(Mutex::new(PamiecPomocnika::default()));
+        let pytania = Arc::new(AtomicUsize::new(0));
+        let pytaj = |odcisk: &str, udane: bool| {
+            let (pamiec, pytania, odcisk) = (pamiec.clone(), pytania.clone(), odcisk.to_owned());
+            async move {
+                let pytanie = move || async move {
+                    let n = pytania.fetch_add(1, SeqCst) + 1;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    udane.then(|| json!(n))
+                };
+                pamietana_odpowiedz(&pamiec, RodzajPomocnika::Brama, "jarvo", odcisk, pytanie).await
+            }
+        };
+        let postarz = || zablokuj(&pamiec).brama.get_mut("jarvo").unwrap().at -= POMOCNIK_TTL_S + 1.0;
+        assert_eq!(pytaj("a", false).await, None);
+        assert_eq!(pytaj("a", true).await, Some(json!(2)));
+        assert_eq!(pytaj("a", true).await, Some(json!(2)));
+        assert_eq!(pytania.load(SeqCst), 2);
+        // po TTL stara lista od razu i jedno pytanie w tle, także gdy pyta kilka kart naraz
+        postarz();
+        assert_eq!(pytaj("a", true).await, Some(json!(2)));
+        assert_eq!(pytaj("a", true).await, Some(json!(2)));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(pytania.load(SeqCst), 3);
+        assert_eq!(pytaj("a", true).await, Some(json!(3)));
+        // brama nie odpowiada: zostaje ostatnia lista
+        postarz();
+        assert_eq!(pytaj("a", false).await, Some(json!(3)));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(pytaj("a", false).await, Some(json!(3)));
+        assert_eq!(pytania.load(SeqCst), 4);
+        // zmieniona konfiguracja albo nowy klucz: pyta od nowa
+        assert_eq!(pytaj("b", true).await, Some(json!(5)));
+    }
 
     #[test]
     fn prompt_z_ostatniego_wywolania_sesji_w_ogonie_logu() {
