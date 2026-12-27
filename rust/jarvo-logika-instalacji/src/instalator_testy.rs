@@ -644,6 +644,8 @@ struct SwiatAtrapa {
     dysk: Value,
     dyski: Vec<PathBuf>,
     w_tle: RefCell<Vec<Vec<String>>>,
+    /// Co dzieje się, gdy serwis dostaje polecenie końca; potem już nie działa.
+    przy_stopie: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
 impl SwiatAtrapa {
@@ -665,6 +667,7 @@ impl SwiatAtrapa {
             dysk: json!("C"),
             dyski: vec![],
             w_tle: RefCell::new(vec![]),
+            przy_stopie: RefCell::new(None),
         }
     }
 }
@@ -761,6 +764,10 @@ impl Swiat for SwiatAtrapa {
         Ok(json!({"dziala": false}))
     }
     fn nadzorca_stop(&self, _u: &Uklad, _czekaj: f64, _powod: &str) -> Result<(), BladI> {
+        if let Some(f) = self.przy_stopie.borrow_mut().take() {
+            f();
+            *self.nadzorca.borrow_mut() = None;
+        }
         Ok(())
     }
     fn nadzorca_restart(&self, _u: &Uklad, _nazwa: &str) -> Result<(), BladI> {
@@ -1431,6 +1438,59 @@ fn program_narzedzia_znajduje_plik_bez_bitu_wykonywalnego() {
     let mut st = Stan::nowy(u, &app, false, false, false, false, Some("linux-x64".into())).unwrap();
     st.narz = json!({"git": {"bin": [katalog.to_string_lossy()]}});
     assert_eq!(st.program_narzedzia("git", "git", WINDOWS).unwrap(), Some(program));
+}
+
+/// 27.12 14:01: wykonawcy trzech zadań przeżyli przełączenie wersji i sami wystartowali bramę bez nadzorcy.
+#[cfg(target_os = "linux")]
+#[test]
+fn przelaczenie_wersji_konczy_wykonawcow_zanim_zatrzyma_brame() {
+    use crate::wykonawcy::proba::{self, BRAMA_WYKONAWCY, WYKONAWCA};
+    use std::rc::Rc;
+
+    let t = Temp::nowy();
+    let u = uklad(&t);
+    for k in [&u.program, &u.dane, &u.stan] {
+        fs::create_dir_all(k).unwrap();
+    }
+    fs::write(u.program.join("current.json"), r#"{"wersja": "stara"}"#).unwrap();
+    let app = app_z_manifestem(&t, &manifest_min());
+    let mut st = Stan::nowy(u.clone(), &app, false, false, false, false, Some("linux-x64".into())).unwrap();
+    st.nowe = json!({"wersja": "nowa"});
+    let s = SwiatAtrapa::nowy(t.p());
+    *s.nadzorca.borrow_mut() = Some(json!({"uslugi": {}}));
+    let wykonawca = proba::hermes(&u.root, &u.dane.join("profiles/web"), WYKONAWCA, false);
+    let pozny = Rc::new(RefCell::new(None));
+    let zyl_przy_stopie = Rc::new(Cell::new(None));
+    *s.przy_stopie.borrow_mut() = Some(Box::new({
+        let (u, pid, pozny, zyl) = (u.clone(), wykonawca.id(), pozny.clone(), zyl_przy_stopie.clone());
+        move || {
+            zyl.set(Some(proba::zyje(pid)));
+            *pozny.borrow_mut() = Some(proba::hermes(&u.root, &u.dane, BRAMA_WYKONAWCY, false));
+        }
+    }));
+    let mut log = Vec::new();
+    st.przelaczenie(
+        &s,
+        &mut |w| {
+            log.push(w.to_owned());
+            Ok(())
+        },
+        &mut || Ok(()),
+    )
+    .unwrap();
+    let pozny = pozny.borrow_mut().take().unwrap();
+    let pozny_zyje = proba::zyje(pozny.id());
+    proba::dobij(wykonawca);
+    proba::dobij(pozny);
+    assert_eq!(zyl_przy_stopie.get(), Some(false), "wykonawca przeżył bramę");
+    assert!(!pozny_zyje, "brama bez nadzorcy przeżyła przełączenie");
+    assert_eq!(crate::srodowisko::biezace(&u)["wersja"], json!("nowa"));
+    let zadania = log
+        .iter()
+        .filter(|w| w.contains("zatrzymałem pracujące zadania"))
+        .count();
+    assert_eq!(zadania, 2, "{log:?}");
+    assert!(st.uwagi.is_empty(), "{:?}", st.uwagi);
 }
 
 #[test]

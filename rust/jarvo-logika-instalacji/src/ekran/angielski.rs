@@ -65,6 +65,10 @@ const TEKSTY: &[(&str, &str)] = &[
         "a fixed path was not updated ({0}): the team uses versioned paths until the next installation",
     ),
     (
+        "procesy zadań nie dały się zatrzymać: {}. Sprawdź `jarvo doctor`.",
+        "some task processes could not be stopped: {0}. Check `jarvo doctor`.",
+    ),
+    (
         "w PATH wcześniej jest inne polecenie jarvo ({}); to uruchomisz pełną ścieżką {}",
         "another jarvo command comes first in PATH ({0}); start this one with its full path {1}",
     ),

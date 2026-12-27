@@ -21,8 +21,10 @@ use serde_json::{Map, Value};
 
 use crate::chrome;
 use crate::manifest;
+use crate::odinstalowanie::BladOd;
 use crate::srodowisko;
 use crate::tesseract;
+use crate::wykonawcy;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wczytaj_json};
 use jarvo_fundament::otoczenie::Otoczenie;
@@ -6177,12 +6179,16 @@ impl Stan {
             self.stale_sciezki(&nowe, swiat, log)?;
             return Ok(());
         }
+        // Wykonawcy przed bramą: ten, który by ją przeżył, sam uruchamia drugą i brama nowej wersji nie wstaje.
+        self.zatrzymaj_prace(log, przerwanie)?;
         if stan_serwisu(&self.u, swiat)?.0.is_some() {
             self.podlog(
                 "zatrzymuję serwis poprzedniej wersji (brama kończy trwające tury)…",
                 log,
             )?;
             self.zatrzymaj("aktualizacja Jarva", swiat, przerwanie)?;
+            // Brama mogła jeszcze rozdać zadanie, zanim dostała polecenie końca.
+            self.zatrzymaj_prace(log, przerwanie)?;
         }
         if prawdziwa(&biez) {
             przenosne::zapisz_atomowo(
@@ -6212,6 +6218,32 @@ impl Stan {
             log,
         )?;
         self.stale_sciezki(&nowe, swiat, log)?;
+        Ok(())
+    }
+
+    fn zatrzymaj_prace(
+        &mut self,
+        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(), BladI> {
+        let z = match wykonawcy::zatrzymaj_prace(&self.u, wykonawcy::CZAS_NA_KONIEC, przerwanie) {
+            Ok(z) => z,
+            Err(BladOd::Przerwanie) => return Err(BladI::Obcy),
+            Err(e) => return Err(BladI::Instalator(e.to_string())),
+        };
+        if !z.opisy.is_empty() {
+            let opisy = z.opisy.into_iter().collect::<Vec<_>>().join(", ");
+            self.podlog(
+                &format!("zatrzymałem pracujące zadania ({opisy}); brama nowej wersji odda je do kolejki"),
+                log,
+            )?;
+        }
+        if !z.zywe.is_empty() {
+            self.uwagi.push(format!(
+                "procesy zadań nie dały się zatrzymać: {}. Sprawdź `jarvo doctor`.",
+                z.zywe.join(", ")
+            ));
+        }
         Ok(())
     }
 

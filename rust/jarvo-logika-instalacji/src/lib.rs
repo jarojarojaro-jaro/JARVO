@@ -38,5 +38,6 @@ pub mod stan;
 pub mod telefon;
 pub mod tesseract;
 pub mod venvy;
+mod wykonawcy;
 pub mod wywolania;
 pub mod zmiany_hosta;

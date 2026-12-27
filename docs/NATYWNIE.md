@@ -421,17 +421,19 @@ Droga rekomendowana w raporcie „dystrybucja”: wydania u źródła + jeden ma
 **jarvo update** (CLI i przycisk w panelu to ta sama procedura; w budowie, E4: dziś nową wersję daje ponowne polecenie instalacji, które robi już kroki 2–5 bez jarvo skrypt build i jarvo skrypt install_fleet):
 1. Sprawdź wydanie i manifest.
 2. Przygotuj nową wersję obok starej: aplikacja (`<program>\app\<sha12>`), brakujące narzędzia (po sumie), nowe venvy (UV_LINK_MODE=copy, bo na Windows załadowanych .pyd nie da się nadpisać), nowy checkout Hermesa z trzema krokami uv (H02), web_dist, jarvo skrypt build do nowego katalogu.
-3. Drenaż bramy (`pause-for-update` przez potok), zatrzymanie panelu. Dziś instalator zatrzymuje serwis starej wersji kanałem tuż przed przełączeniem; stop zapisuje znacznik `<stan>/zatrzymany.json`, więc zapasowy wyzwalacz autostartu nie podniesie w tym czasie starej wersji.
+3. Drenaż bramy (`pause-for-update` przez potok), zatrzymanie panelu. Dziś instalator zatrzymuje serwis starej wersji kanałem tuż przed przełączeniem; stop zapisuje znacznik `<stan>/zatrzymany.json`, więc zapasowy wyzwalacz autostartu nie podniesie w tym czasie starej wersji. Tuż przed zatrzymaniem serwisu i drugi raz po nim instalator kończy wykonawców zadań tej instalacji: na Linuksie wszystkie procesy jednostek `hermes-worker-*.scope` (zadania, ich interpretery, rutyny cron), gdzie indziej procesy `hermes_cli.kanban_worker_client`, a wszędzie bramy uruchomione bez nadzorcy (SIGTERM, po 5 s SIGKILL). Pomija siebie i swoich przodków oraz procesy innej instalacji.
 4. Przełączenie `current.json` (atomowo; poprzedni zostaje jako `current.poprzedni.json`), potem `zdejmij_zatrzymanie` i start, `jarvo skrypt install_fleet` (profile, wtyczki, klucze), `hermes config migrate`. Nieudany krok przed przełączeniem zostawia działającą starą wersję, a znacznik zatrzymania znika.
 5. Start i `jarvo doctor`. Gdy coś nie działa: powrót do poprzedniego `current.json`.
-6. Pracownicy kanbana kończą pracę na starej wersji. Starą usuwamy, gdy nic z niej nie działa (skan psutil).
+6. Wykonawcy zadań nie przechodzą na nową wersję: kończą się w kroku 3, a brama nowej wersji oddaje ich zadania do kolejki. Starą usuwamy, gdy nic z niej nie działa (skan psutil).
 7. Nadzorca na końcu uruchamia się ponownie z nowej wersji.
 
 **Karty w toku:** `jarvo update` (także z panelu) nie zaczyna, gdy na tablicy jest karta w statusie `running`: wypisuje
 karty i kończy kodem 1 („aktualizuję po ich końcu”), bo restart bramy przerywa kartę; odmowa trafia też do panelu
 (`error` w update.json, w Systemie „Ostatnia próba: …”). Panel przy karcie w toku nie prosi pomocnika wcale: **Aktualizuj
 teraz** zamienia na „Zaktualizuj, gdy skończą” (`POST /update` 202 `gdy: wolne, powod: karty`). Świadomie mimo to:
-`jarvo update --mimo-kart` (16.11 aktualizacja w trakcie karty Sherlocka zrestartowała bramę; instalator tylko ostrzegał).
+`jarvo update --mimo-kart` (16.11 aktualizacja w trakcie karty Sherlocka zrestartowała bramę; instalator tylko ostrzegał);
+wykonawcy tych zadań są wtedy zatrzymywani przed przełączeniem wersji (27.12 przeżyli je, sami wystartowali bramę bez
+nadzorcy i brama nadzorcy nie wstawała 11 minut).
 Poczekać i zaktualizować zaraz po końcu kart: `jarvo update --po-kartach` (wersję z GitHuba sprawdza raz, potem patrzy
 na tablicę lokalnie co 30 s; 16.11 ponawianie `jarvo update` co 30 s wyczerpało limit 60 zapytań GitHuba na godzinę).
 
