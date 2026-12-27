@@ -118,20 +118,21 @@ struct Wewn {
 
 enum BladRezerwacji {
     KoniecTury,
+    /// Zgody nie ma, nie dała się zużyć albo odczytać: kliknięcia nie ma, także w płatności na polecenie.
     Zgoda(zgoda::BladZgody),
+    /// Sam zapis próby w historii.
+    Zapis(zgoda::BladZgody),
 }
 
 impl BladRezerwacji {
     fn nazwa_typu(&self) -> &'static str {
         match self {
             BladRezerwacji::KoniecTury => "_KoniecTury",
-            BladRezerwacji::Zgoda(zgoda::BladZgody::Io(_)) => "OSError",
-            BladRezerwacji::Zgoda(_) => "ValueError",
+            BladRezerwacji::Zgoda(zgoda::BladZgody::Io(_)) | BladRezerwacji::Zapis(zgoda::BladZgody::Io(_)) => {
+                "OSError"
+            }
+            BladRezerwacji::Zgoda(_) | BladRezerwacji::Zapis(_) => "ValueError",
         }
-    }
-
-    fn jest_koniec_tury(&self) -> bool {
-        matches!(self, BladRezerwacji::KoniecTury)
     }
 }
 
@@ -1086,7 +1087,20 @@ impl SesjaNatywna {
                 Err(e) => {
                     zapisana = false;
                     log(&format!("Nie zapisano próby płatności: {}", e.nazwa_typu()));
-                    if ocena.polecenie_aktywne().is_none() || e.jest_koniec_tury() {
+                    if matches!(e, BladRezerwacji::Zgoda(_)) {
+                        w.decyzja = jarvo_logika_komputera::infra_zasady::ODMOWA.to_owned();
+                        w.kod = "platnosc_zgoda".to_owned();
+                        w.powod = "Zgoda na tę płatność jest użyta, wygasła, została cofnięta albo nie da się jej odczytać. Nie kliknięto. Nie ponawiaj: sprawdź historię płatności i zamówienie w serwisie, a gdy płatność nie przeszła, poproś właściciela o nową zgodę `[[zgoda-platnosc: <kwota> | <domena>]]`"
+                            .to_owned();
+                        let zadanie = self.klucz_ekranu().to_python_string();
+                        let polecenie = ocena.polecenie_aktywne();
+                        if let Err(e) =
+                            self.wejscie
+                                .zapisz_odrzucona_platnosc(strona, tytul, &zadanie, polecenie.as_deref())
+                        {
+                            log(&format!("Nie zapisano odrzuconej próby płatności: {e}"));
+                        }
+                    } else if ocena.polecenie_aktywne().is_none() || matches!(e, BladRezerwacji::KoniecTury) {
                         w.decyzja = jarvo_logika_komputera::infra_zasady::ODMOWA.to_owned();
                         w.kod = "platnosc_zapis".to_owned();
                         w.powod = "Nie można zarezerwować tej płatności. Nie kliknięto. Sprawdź zgodę i historię prób."
@@ -1263,7 +1277,7 @@ impl SesjaNatywna {
                 zgoda_kliku.as_ref(),
                 polecenie.as_deref(),
             )
-            .map_err(BladRezerwacji::Zgoda)
+            .map_err(BladRezerwacji::Zapis)
     }
 
     pub(crate) fn do_agenta(&self, wiadomosc: Value) {

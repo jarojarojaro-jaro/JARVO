@@ -283,7 +283,8 @@ oznacza, że w aktywnej rozmowie Jarva rozpoczętej wiadomością właściciela 
 `komputer` w akcji `stan` pokazuje wtedy `platnosci_na_polecenie: true`. Nie ma drugiego kliknięcia ani wymogu ceny
 na przycisku. Model ocenia polecenie, sklep i kwotę, więc błędna interpretacja wiadomości lub strony może prowadzić do wydatku.
 Tryb nie obejmuje zadań z listy, innych agentów ani obcych narzędzi (wtyczek MCP), które pytają przy każdej płatności. Komputer nie blokuje w tej turze żadnego kliknięcia płatności
-(kolejna próba, CVV i potwierdzenie po 3-D Secure, kwota, strona), tylko zapisuje każdą próbę w historii (decyzja JARO 19.12).
+(kolejna próba, CVV i potwierdzenie po 3-D Secure, kwota, strona), tylko zapisuje każdą próbę w historii (decyzja JARO 19.12). Wyjątek: gdy tura zaczęła się kliknięciem zgody w panelu, a ta zgoda została użyta, wygasła albo została cofnięta między oceną kliknięcia a jego wysłaniem,
+Komputer nie klika (`platnosc_zgoda`) i zapisuje w historii próbę odrzuconą.
 Tryb działa na kolejnych stronach HTTPS, również po przejściu do pośrednika i w turze z aktywnego potwierdzenia w tej rozmowie.
 Historia innych poleceń na tej samej domenie nie blokuje zakupu. Przed nowym poleceniem sprawdź stan poprzedniego zamówienia:
 nowa wiadomość może uruchomić kolejne obciążenie. Zasady zgody na domenę poniżej dotyczą trybu standardowego.

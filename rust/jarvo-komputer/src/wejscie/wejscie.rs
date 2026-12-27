@@ -141,7 +141,7 @@ impl Wejscie {
     }
 
     fn _ta_sama_proba(w: &Map<String, Value>, strona: &str, tytul: &str, teraz: f64) -> bool {
-        if w.get("strona").and_then(Value::as_str) != Some(strona) {
+        if w.get("strona").and_then(Value::as_str) != Some(strona) || w.contains_key("odrzucona") {
             return false;
         }
         // Zmiana tytułu po przejściu do banku ani upływ doby nie są dowodem odmowy.
@@ -237,10 +237,7 @@ impl Wejscie {
         }
         {
             let _guard = zamek(&self.wewnetrzne);
-            let lock_path = self.plik_platnosci.with_extension("lock");
-            let _blokada = jarvo_fundament::przenosne::Zamek::new(&lock_path, true)
-                .zajmij(&mut || Ok::<(), io::Error>(()))
-                .map_err(zgoda::BladZgody::from)?;
+            let _blokada = self.blokada_platnosci()?;
             let mut wpisy = self._platnosci()?;
             let teraz = czas_epoch();
             let bez_polecenia = polecenie.map(|p| p.is_empty()).unwrap_or(true);
@@ -277,11 +274,7 @@ impl Wejscie {
                 },
             );
             wpisy.push(wpis);
-            let wartosc = Value::Array(wpisy.iter().cloned().map(Value::Object).collect());
-            let json = jarvo_fundament::json::dumps(&wartosc, false, false, None);
-            jarvo_fundament::przenosne::zapisz_atomowo(&self.plik_platnosci, json.as_bytes(), Some(0o600), 20)
-                .map_err(zgoda::BladZgody::from)?;
-            zgoda::utrwal_katalog(&self.plik_platnosci)?;
+            self.podmien_platnosci(wpisy)?;
         }
         self.dziennik.zapisz(json!({
             "narzedzie": "platnosc",
@@ -289,6 +282,46 @@ impl Wejscie {
             "cel": format!("{strona} „{}”", przyciety(tytul, 60))
         }));
         Ok(())
+    }
+
+    /// Próba zatrzymana przed kliknięciem, bo zgoda nie dała się zużyć. Zostaje w historii, ale nie liczy się jako
+    /// płatność o nieznanym wyniku.
+    pub(crate) fn zapisz_odrzucona_platnosc(
+        &self,
+        strona: &str,
+        tytul: &str,
+        zadanie: &str,
+        polecenie: Option<&str>,
+    ) -> Result<(), zgoda::BladZgody> {
+        if strona.is_empty() {
+            return Err(zgoda::BladZgody::Wartosc("Brak strony płatności".to_owned()));
+        }
+        let _guard = zamek(&self.wewnetrzne);
+        let _blokada = self.blokada_platnosci()?;
+        let mut wpisy = self._platnosci()?;
+        wpisy.push(Map::from_iter([
+            ("t".to_owned(), json!(czas_epoch())),
+            ("strona".to_owned(), json!(strona)),
+            ("tytul".to_owned(), json!(przyciety(tytul, 120))),
+            ("zadanie".to_owned(), json!(zadanie)),
+            ("polecenie".to_owned(), json!(polecenie)),
+            ("odrzucona".to_owned(), json!(true)),
+        ]));
+        self.podmien_platnosci(wpisy)
+    }
+
+    fn blokada_platnosci(&self) -> Result<jarvo_fundament::przenosne::Blokada, zgoda::BladZgody> {
+        jarvo_fundament::przenosne::Zamek::new(&self.plik_platnosci.with_extension("lock"), true)
+            .zajmij(&mut || Ok::<(), io::Error>(()))
+            .map_err(zgoda::BladZgody::from)
+    }
+
+    fn podmien_platnosci(&self, wpisy: Vec<Map<String, Value>>) -> Result<(), zgoda::BladZgody> {
+        let wartosc = Value::Array(wpisy.into_iter().map(Value::Object).collect());
+        let json = jarvo_fundament::json::dumps(&wartosc, false, false, None);
+        jarvo_fundament::przenosne::zapisz_atomowo(&self.plik_platnosci, json.as_bytes(), Some(0o600), 20)
+            .map_err(zgoda::BladZgody::from)?;
+        zgoda::utrwal_katalog(&self.plik_platnosci)
     }
 
     pub(crate) fn proby_weryfikacji(&self, klucz: &KluczWeryfikacji, strona: &str) -> i64 {

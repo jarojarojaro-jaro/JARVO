@@ -345,6 +345,62 @@ fn nieudany_zapis_proby_platnosci_nie_udaje_zapisanego() {
     assert!(nieudany.contains("Nie udało się zapisać próby płatności"), "{nieudany}");
 }
 
+fn decyzja_kasy(dane: &Path, odmowa: bool) -> String {
+    let z = zgoda::zapisz_zgode_platnosci(dane, "14,76 zł", "sklep.test", "w_1:m_0", None, None, "jarvo", odmowa);
+    z.unwrap()["id"].as_str().unwrap().to_owned()
+}
+
+/// Zgoda kliknięta w panelu przestaje obowiązywać między oceną kliknięcia a jego wysłaniem.
+#[test]
+fn niewazna_zgoda_z_panelu_zatrzymuje_klik_platnosci_na_polecenie() {
+    type Zmiana = fn(&Path, &str);
+    let zmiany: [(&str, Option<Zmiana>); 4] = [
+        ("ważna", None),
+        (
+            "użyta",
+            Some(|dane, id| assert!(zgoda::zuzyj_zgode_platnosci(dane, id, None, "inny krok", None).unwrap())),
+        ),
+        ("cofnięta", Some(|dane, id| assert_eq!(decyzja_kasy(dane, true), id))),
+        (
+            "nieczytelna",
+            Some(|dane, _| {
+                std::fs::write(dane.join(jarvo_fundament::zgody_platnosci::PLIK_PLATNOSCI), "{").unwrap();
+            }),
+        ),
+    ];
+    for (nazwa, zmiana) in zmiany {
+        let s = Scena::na_polecenie();
+        let dane = s.katalog.sciezka().to_owned();
+        let id = decyzja_kasy(&dane, false);
+        rusqlite::Connection::open(dane.join("jarvo/state/rozmowy.db"))
+            .unwrap()
+            .execute("UPDATE wpisy SET klucz=?", [&id])
+            .unwrap();
+        if let Some(zmiana) = zmiana {
+            let id = id.clone();
+            *zamek(&s.atrapa.przy_migawce) = Some(Box::new(move || zmiana(&dane, &id)));
+        }
+        let w = s.sesja._krok("click", json!({"element_token": "s1:4", "window_id": 3}));
+        let rule = &w["structuredContent"]["rule"];
+        let odmowa = zmiana.map_or(Value::Null, |_| json!("platnosc_zgoda"));
+        assert_eq!(rule, &odmowa, "{nazwa}: {w}");
+        let wpis = &s.wejscie._platnosci().unwrap()[0];
+        assert_eq!((s.platnosci(), &wpis["polecenie"]), (1, &json!(id)), "{nazwa}: {w}");
+        let poprzednia = s.wejscie.poprzednia_platnosc("sklep.test", "Kasa").unwrap();
+        if zmiana.is_none() {
+            assert_eq!(w["structuredContent"]["ok"], true, "{nazwa}: {w}");
+            assert!(poprzednia.is_some(), "{nazwa}");
+            continue;
+        }
+        assert!(
+            w.to_string().contains("poproś właściciela o nową zgodę"),
+            "{nazwa}: {w}"
+        );
+        assert_eq!(wpis["odrzucona"], true, "{nazwa}: {wpis:?}");
+        assert!(poprzednia.is_none(), "{nazwa}: niekliknięta próba udaje płatność");
+    }
+}
+
 #[test]
 fn drugie_zadanie_z_id_w_toku_jest_odrzucone() {
     let mut s = Scena::nowa();
