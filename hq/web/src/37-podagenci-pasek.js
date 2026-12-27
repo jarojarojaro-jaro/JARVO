@@ -211,7 +211,7 @@ const STAN_PODAGENTA = { completed: ["gotowe", "done"], interrupted: ["przerwane
 
 function zadaniaZespolu(grupa, karty, delegacje) {
   const lista = grupa.karty.map((x) => {
-    const id = x.karta.task_id, k = karty[id] || x.karta, etap = k.etap;
+    const id = x.karta.task_id, k = kartaZadania(x, karty[id]) || x.karta, etap = k.etap;
     const stan = etap === "gotowe" ? "gotowe" : etap === "porzucona" ? "blad" : etap === "zablokowana"
       ? (k.pytanie ? "pomoc" : "blokada") : "pracuje";
     const koniec = k.koniec || (stan !== "pracuje" && k.ostatnio);
@@ -350,7 +350,7 @@ function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole
   }, [watek, klucz]);
   const widoczne = grupy.filter((g) => g.karty.length || delegacje.some((d) => g.pidy.includes(d.przebieg_id) && d.zadania.length));
   if (!widoczne.length) return null;
-  const cel = widoczne.findLast((g) => g.karty.some((x) => !KARTY_KONCOWE.has(karty[x.karta.task_id]?.etap))
+  const cel = widoczne.findLast((g) => g.karty.some((x) => !KARTY_KONCOWE.has(kartaZadania(x, karty[x.karta.task_id])?.etap))
     || delegacje.some((d) => !d.koniec && g.pidy.includes(d.przebieg_id))) || widoczne.at(-1);
   const skocz = (id) => {
     const el = scroller.current, b = el.querySelector(`[data-zespol="${CSS.escape(id)}"] > .j-po-g`);

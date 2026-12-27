@@ -672,6 +672,53 @@ test("Jarvo: pięć zadań, dopiski, pytanie, wznowienie i powrót do wątku nie
   }
 });
 
+ASYNC_AKT.push(async () => {
+  const ids = Array.from({ length: 81 }, (_, i) => `t_${String(i + 1).padStart(4, "0")}`);
+  let stan = { karty: {} }, ponow;
+  const paczki = [];
+  const ctx = vm.createContext({
+    useEffect: (f) => f(), document: { visibilityState: "visible", addEventListener() {} },
+    Strumien: { naZdarzenie() {} }, setTimeout: (f) => { ponow = f; }, clearTimeout() {},
+    sklep: { stan: () => stan, ustaw: (f) => { stan = f(stan); } },
+    api: { karty: { stan: async (p) => {
+      paczki.push(p.length);
+      if (p[0] === ids[40] && paczki.length === 2) throw Error("503");
+      return { karty: Object.fromEntries(p.slice(0, 40).map((id) => [id, { etap: "gotowe", podsumowanie: id }])) };
+    } } },
+  });
+  const useKartyWatku = vm.runInContext(fs.readFileSync(path.join(SRC, "35-karty.js"), "utf8") + "\n;useKartyWatku", ctx);
+  useKartyWatku("w1", ids);
+  await new Promise(setImmediate);
+  eq(paczki, [40, 40, 1]);
+  assert.strictEqual(stan.karty[ids[80]].podsumowanie, ids[80]);
+  await ponow();
+  eq(ids.map((id) => stan.karty[id].podsumowanie), ids);
+});
+
+test("Zespół PL i EN: wynik z osi zostaje w grupie i rozwiniętej karcie bez stanu z tablicy", () => {
+  const karta = { task_id: "t_0041", agent: "jarvo-web", tytul: "Logo" };
+  const [g] = Os.widok([{ id: "p", rodzaj: "przekazanie", agent: "jarvo", przebieg_id: "r", karta },
+    { id: "b", rodzaj: "budzenie", budzenie: { task_id: karta.task_id, status: "completed", wynik: "Logo 41" } }], []);
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const ctx = vm.createContext({
+    T, html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useSklep: (f) => f({ karty: {} }),
+    useState: (v) => [v], useRef: () => ({}), useEffect() {}, useAgent() {}, useIdJarvo() {}, useTelefon() {}, useTeraz: () => 10,
+    cx: () => "", nazwaAgenta: (a) => a, Awatar: "avatar", Ikona: "icon", TrescMd: "md", fileFromPath: (p) => p,
+  });
+  const KartaPracy = vm.runInContext(fs.readFileSync(path.join(SRC, "35-karty.js"), "utf8") + "\n;KartaPracy", ctx);
+  const wynik = (x) => x?.typ === "md" ? x.props.tekst : typeof x?.typ === "function" ? wynik(x.typ(x.props))
+    : x?.dzieci?.flat(Infinity).map(wynik).find(Boolean);
+  for (const j of ["pl", "en"]) {
+    T.wymus = PODAGENTY.T.wymus = j;
+    const [p] = PODAGENTY.zadaniaZespolu(g, {}, []);
+    eq([p.stan, p.teraz, p.etap], ["gotowe", "Logo 41", T("karta.e_gotowe")]);
+    assert.strictEqual(wynik(KartaPracy({ x: p.x })), "Logo 41");
+    const [wznowione] = PODAGENTY.zadaniaZespolu(g, { t_0041: { etap: "pracuje" } }, []);
+    assert.strictEqual(wznowione.stan, "pracuje");
+  }
+  T.wymus = PODAGENTY.T.wymus = null;
+});
+
 test("Os.widok: budzenia kart z wątku w karcie pracy, ostatnie „completed” jako koniec", () => {
   // pierwsza sesja 26.10: „Karta … · oddana do oceny” kilka razy pod rząd zamiast jednej karty agenta
   const przek = (n, id) => ({ id: `p${n}`, rodzaj: "przekazanie", ts: n, agent: "jarvo", karta: { task_id: id, tytul: "Audyt", agent: "jarvo-web" } });

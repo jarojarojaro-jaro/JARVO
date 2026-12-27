@@ -23,27 +23,29 @@ function useKartyWatku(watek, ids) {
   const klucz = ids.join(",");
   useEffect(() => {
     if (!klucz) return undefined;
+    const paczki = [];
+    for (let i = 0; i < ids.length; i += KARTY_NA_RAZ) paczki.push(ids.slice(i, i + KARTY_NA_RAZ));
     let zywy = true, czas = 0, numer = 0;
     const wczytaj = async () => {
       const odczyt = ++numer;
       clearTimeout(czas);
       if (document.visibilityState === "visible") {
-        try {
-          for (let i = 0; i < ids.length; i += KARTY_NA_RAZ) {
-            const grupa = ids.length <= KARTY_NA_RAZ ? ids : ids.slice(i, i + KARTY_NA_RAZ);
-            const odp = await api.karty.stan(grupa);
-            if (!zywy || odczyt !== numer) return;
-            if (odp?.karty) sklep.ustaw((s) => {
-              const karty = { ...s.karty, ...odp.karty };
-              for (const id of grupa) {
-                if (odp.karty[id] || KARTY_KONCOWE.has(karty[id]?.etap)) continue;
-                // Brak karty kończy odpytywanie, ale zdarzenie osi lub powrót do okna odświeży ją ponownie.
-                karty[id] = { task_id: id, etap: "porzucona", niedostepna: true, agent: karty[id]?.agent, tytul: karty[id]?.tytul };
-              }
-              return { ...s, karty };
-            });
+        const wyniki = await Promise.allSettled(paczki.map((p) => api.karty.stan(p)));
+        if (zywy && odczyt === numer) sklep.ustaw((s) => {
+          let karty;
+          for (const [i, wynik] of wyniki.entries()) {
+            const odebrane = wynik.value?.karty;
+            if (!odebrane) continue; // po błędzie tej paczki zostaje ostatni stan
+            karty ??= { ...s.karty };
+            Object.assign(karty, odebrane);
+            for (const id of paczki[i]) {
+              if (odebrane[id] || KARTY_KONCOWE.has(karty[id]?.etap)) continue;
+              // Brak karty w udanej paczce kończy jej odpytywanie i zdejmuje pytanie; zdarzenie osi lub powrót do okna odświeży ją ponownie.
+              karty[id] = { task_id: id, etap: "porzucona", niedostepna: true, agent: karty[id]?.agent, tytul: karty[id]?.tytul };
+            }
           }
-        } catch (_) { /* serwer się restartuje: zostaje ostatni stan, następna próba za chwilę */ }
+          return karty ? { ...s, karty } : s;
+        });
       }
       if (!zywy || odczyt !== numer) return;
       const k = sklep.stan().karty || {};
@@ -200,14 +202,18 @@ function useFilmZadania(id, trwa, el) {
   return jest;
 }
 
+// Wynik z „completed” zostaje w grupie także bez odczytu tablicy. Wznowienie z tablicy ma pierwszeństwo.
+const kartaZadania = (x, k) => k || (x.wynik && { ...x.karta, etap: "gotowe" });
+
 function KartaPracy({ x, ctx }) {
   const p = x.karta || {};
   const id = p.task_id;
   const k = useSklep((s) => (id && s.karty[id]) || null);
   const [otwarta, setOtwarta] = useState(false);
   const domId = useIdJarvo();
-  const karta = k && !k.niedostepna ? k : {
-    etap: k?.etap || "czeka", niedostepna: k?.niedostepna, agent: k?.agent || p.agent, tytul: k?.tytul || p.tytul || x.tekst,
+  const kz = kartaZadania(x, k);
+  const karta = kz && !kz.niedostepna ? kz : {
+    etap: kz?.etap || "czeka", niedostepna: kz?.niedostepna, agent: kz?.agent || p.agent, tytul: kz?.tytul || p.tytul || x.tekst,
   };
   const a = useAgent(karta.agent);
   const trwa = !KARTY_KONCOWE.has(karta.etap);
