@@ -652,6 +652,32 @@ fn kod_powloki_z_wejscia_z_parametrami() {
     );
 }
 
+/// Przegląd 323 (Neon 1): opcja uruchamiacza z nieznaną zmienną nie ukrywa programu za `run`.
+#[test]
+fn uruchamiacz_z_opcja_ze_zmienna() {
+    blokuje_a_zwykle_przechodzi(
+        &[
+            "uv --directory=\"$NIEZNANE\" run rm -rf ~",
+            "uv run --directory=\"$NIEZNANE\" rm -rf ~",
+            "uv run --python=\"$NIEZNANE\" rm -rf ~",
+            "uv run \"--python=$NIEZNANE\" rm -rf ~/dev",
+            "poetry --directory=\"$NIEZNANE\" run rm -rf ~",
+            "poetry -C\"$NIEZNANE\" run rm -rf ~",
+            "poetry -C{dom_p} run rm -rf .ssh",
+            "pdm run --project=\"$NIEZNANE\" rm -rf ~",
+            // nie wiadomo, od którego katalogu liczy się `build`
+            "uv run --directory=\"$NIEZNANE\" rm -rf build",
+        ],
+        &[
+            "uv --directory=\"$NIEZNANE\" run pytest -q",
+            "uv run --directory=\"$NIEZNANE\" rm -rf {proj_p}/build",
+            "uv run --python=\"$NIEZNANE\" rm -rf build",
+            "poetry -C{proj_p} run rm -rf dist",
+            "poetry -C\"$NIEZNANE\" run pytest -q",
+        ],
+    );
+}
+
 /// Neon, cały kod (zgody 3): owijka zmienia katalog, od którego program liczy ścieżki.
 #[test]
 fn katalog_z_opcji_owijki() {

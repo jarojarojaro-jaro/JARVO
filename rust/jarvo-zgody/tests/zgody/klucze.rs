@@ -550,6 +550,31 @@ fn odczyt_za_powloka_z_parametrami_i_owijka_ze_zmiana_katalogu() {
     });
 }
 
+/// Przegląd 323 (Neon 1): opcja uruchamiacza z nieznaną zmienną nie ukrywa odczytu klucza za `run`.
+#[test]
+fn odczyt_za_uruchamiaczem_z_opcja_ze_zmienna() {
+    scenariusz("", |s| {
+        drzewo(s);
+        let dom = s.dom.display();
+        for cmd in [
+            "uv --directory=\"$NIEZNANE\" run cat ~/.ssh/id_ed25519",
+            "uv run --directory=\"$NIEZNANE\" cat ~/.ssh/id_ed25519",
+            "uv run --directory=\"$NIEZNANE\" cat .env",
+            "uv run --python=\"$NIEZNANE\" cat .env",
+            &format!("poetry -C{dom} run cat .secrets/x"),
+        ] {
+            zabron("terminal", json!({"command":cmd}));
+        }
+        for cmd in [
+            "uv --directory=\"$NIEZNANE\" run cat README.md",
+            "uv run --python=\"$NIEZNANE\" cat src/app.py",
+            "poetry -C\"$NIEZNANE\" run pytest -q",
+        ] {
+            pozwol("terminal", json!({"command":cmd}));
+        }
+    });
+}
+
 /// Neon, cały kod (zgody 13): ocena jednego wywołania nie wstrzymuje oceny drugiego w tym samym profilu.
 #[test]
 fn dwa_wywolania_oceniane_rownoczesnie() {
