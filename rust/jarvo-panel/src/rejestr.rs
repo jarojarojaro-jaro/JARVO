@@ -6157,11 +6157,11 @@ impl Rejestr {
                             st.dopisany_widziane.remove(&pid);
                             continue;
                         }
-                        None => {
-                            self.niepewny_dopisek_wew(st, &p, PROB_ODBIORU);
-                            continue;
+                        // Tura trwa, a dopisek jeszcze nie wyszedł. Próby odbioru liczymy dopiero po jej końcu.
+                        None => continue,
+                        Some(false) => {
+                            st.proby_odbioru.remove(&pid);
                         }
-                        Some(false) => {}
                     }
                     let pierwszy = *st.dopisany_widziane.entry(pid.clone()).or_insert(teraz);
                     if !self.dopisek_z_zapisu(&p) && teraz - pierwszy < DOPISZ_GRACE_S {

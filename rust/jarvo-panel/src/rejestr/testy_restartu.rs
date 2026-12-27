@@ -91,6 +91,10 @@ impl Hermes {
                 };
                 (StatusCode::OK, format!("data: {ev}\n\n"))
             }
+            ("POST", Some("steer")) if self.tury[i].stan == "running" => {
+                self.wykonane.push(cialo["input"].as_str().unwrap().to_owned());
+                ok(json!({"accepted": true}))
+            }
             ("POST", Some("stop")) => match self.tury[i].stan {
                 "unknown" => odmowa("unknown_execution"),
                 stan => {
@@ -454,6 +458,37 @@ async fn dzierzawa_zabitej_bramy_nie_wstrzymuje_rozmowy() {
     proces.kill().unwrap();
     proces.wait().unwrap();
     s.czekaj_na(&pid, "gotowe").await;
+}
+
+#[tokio::test]
+async fn dopisek_czeka_na_rodowod_i_trafia_do_trwajacej_tury() {
+    let s = Proba::nowa().await;
+    let tura = s.sprzed_restartu("zrób plik", "pracuje", "running");
+    let pid = s.przebieg("dopisz linię", json!({"stan": "dopisany", "dopisany_do": tura}));
+    let db = Connection::open(s.dom.path().join("jarvo/state/rozmowy.db")).unwrap();
+    db.execute("DELETE FROM sesje WHERE sesja_id = 's1'", []).unwrap();
+    for _ in 0..PROB_ODBIORU {
+        s.rej.kontrola();
+    }
+    assert_eq!(s.stan(&pid), "dopisany");
+    assert!(!s.rej.stan_lock().proby_odbioru.contains_key(&pid));
+
+    let db = s.rej.db().unwrap();
+    z_k(|k| db.ustaw_sesje(k, &s.wid, "jarvo", "s1", "rozmowa", "start", None, false)).unwrap();
+    {
+        let mut st = s.rej.stan_lock();
+        st.dopisany_widziane.insert(pid.clone(), zegar() - 2.0);
+        st.proby_odbioru.insert(pid.clone(), PROB_ODBIORU - 1);
+    }
+    s.rej.kontrola();
+    s.czekaj("dopisek w turze", |s| s.rej.stan_lock().steer_wyslany.contains(&pid))
+        .await;
+    s.rej.kontrola();
+    assert!(!s.rej.stan_lock().proby_odbioru.contains_key(&pid));
+    let h = s.hermes();
+    assert!(h.wyslane.is_empty());
+    assert_eq!(h.wykonane.len(), 1);
+    assert!(h.wykonane[0].contains(&czytnik::znak_dopisku(&pid)));
 }
 
 /// 27.12: brama wstała bez wtyczki, która zna los dopisku (404), a dopisek wisiał 40 minut.
