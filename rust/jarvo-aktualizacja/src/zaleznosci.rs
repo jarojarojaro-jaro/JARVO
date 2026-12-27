@@ -671,33 +671,38 @@ impl Zaleznosci for ZaleznosciNatywne {
     }
 
     fn agenci_uruchom_w_tle(&mut self, u: &Uklad, ot: &dyn Otoczenie) -> Result<Option<i32>, BladAkt> {
-        let env_ot = ot.env()?;
-        let env_floty = env_floty_natywny(&env_ot);
-        let env = env_podprocesu_natywny(u, &env_floty)?;
-        let mut argv = self.polecenie_jarva(u, &["agent".to_owned(), "wdroz".to_owned()], &env_ot)?;
-        if sciezki::LINUX
-            && rdzen::w_jednostce_jarva(None)
-            && let Some(systemd_run) = self.ktory("systemd-run", Some("/usr/bin:/bin"))?
-        {
-            let mut nowy = vec![
-                systemd_run,
-                "--user".to_owned(),
-                "--scope".to_owned(),
-                "--quiet".to_owned(),
-                "--collect".to_owned(),
-                "--".to_owned(),
-            ];
-            nowy.extend(argv);
-            argv = nowy;
-        }
-        let mut uruchom = |_u: &Uklad, log: &Path| -> Result<Option<i32>, agenci::BladTla<BladAkt>> {
-            match uruchom_w_tle_natywne(&argv, &env, log) {
-                Ok(pid) => Ok(pid),
-                Err(e) if czy_oserror_akt(&e) => Err(agenci::BladTla::OsError(e.tekst())),
-                Err(e) => Err(agenci::BladTla::Inne(e)),
+        let mut uruchom = |u: &Uklad, log: &Path| -> Result<Option<i32>, BladAkt> {
+            let env_ot = ot.env()?;
+            let env_floty = env_floty_natywny(&env_ot);
+            let env = env_podprocesu_natywny(u, &env_floty)?;
+            let mut argv = self.polecenie_jarva(u, &["agent".to_owned(), "wdroz".to_owned()], &env_ot)?;
+            if sciezki::LINUX
+                && rdzen::w_jednostce_jarva(None)
+                && let Some(systemd_run) = self.ktory("systemd-run", Some("/usr/bin:/bin"))?
+            {
+                let mut nowy = vec![
+                    systemd_run,
+                    "--user".to_owned(),
+                    "--scope".to_owned(),
+                    "--quiet".to_owned(),
+                    "--collect".to_owned(),
+                    "--".to_owned(),
+                ];
+                nowy.extend(argv);
+                argv = nowy;
             }
+            uruchom_w_tle_natywne(&argv, &env, log)
         };
-        agenci::uruchom_w_tle::<BladAkt>(u, &mut uruchom)
+        // prośba jest już przejęta: także błąd przygotowania startu musi zakończyć stan „czeka”
+        agenci::uruchom_w_tle::<BladAkt>(u, &mut |u: &Uklad, log: &Path| {
+            uruchom(u, log).map_err(|e| {
+                if czy_oserror_akt(&e) {
+                    agenci::BladTla::OsError(e.tekst())
+                } else {
+                    agenci::BladTla::Inne(e)
+                }
+            })
+        })
     }
 
     fn rozpakuj(&mut self, archiwum: &Path, cel: &Path) -> Result<(), BladAkt> {

@@ -490,8 +490,12 @@ pub fn prosba(u: &Uklad) -> bool {
 }
 
 /// Rezerwacja do startu wykonawcy. Kolejne zgłoszenie powstanie pod osobną ścieżką.
+/// Stan „czeka” powstaje, zanim prośba zniknie: bez niego `stan_jezyka` do startu wdrożenia czytałby wynik poprzedniego.
 pub fn wez_prosbe(u: &Uklad) -> bool {
-    przenosne::zamien(&sciezka_w(u, &PROSBA), &sciezka_w(u, &PRZEJETE)).is_ok()
+    let pola = [("stan", wartosc_str("czeka")), ("opis", wartosc_str(""))];
+    prosba(u)
+        && zapisz_stan(u, &pola, teraz()).is_ok()
+        && przenosne::zamien(&sciezka_w(u, &PROSBA), &sciezka_w(u, &PRZEJETE)).is_ok()
 }
 
 fn zajety(blad: &Blad) -> bool {
@@ -722,6 +726,10 @@ pub fn wdroz<E: From<Blad>>(
 /// Pomocnik aktualizacji: `jarvo agent wdroz` jako osobny proces; PID albo None, gdy start się nie udał.
 pub fn uruchom_w_tle<E: From<Blad>>(u: &Uklad, uruchom: UruchomW<'_, E>) -> Result<Option<i32>, E> {
     let log = system::pathlib(u.logi.join(LOG).as_os_str());
+    let bez_startu = |opis: &str| {
+        let pola = [("stan", wartosc_str("blad")), ("opis", wartosc_str(opis))];
+        zapisz_stan(u, &pola, teraz())
+    };
     match uruchom(u, &log) {
         Ok(Some(pid)) if pid > 0 => {
             let plik = sciezka_w(u, &PRZEJETE);
@@ -731,15 +739,7 @@ pub fn uruchom_w_tle<E: From<Blad>>(u: &Uklad, uruchom: UruchomW<'_, E>) -> Resu
             }
         }
         Ok(_) => {
-            zapisz_stan(
-                u,
-                &[
-                    ("stan", wartosc_str("blad")),
-                    ("opis", wartosc_str("Brak potwierdzenia startu wdrożenia.")),
-                ],
-                teraz(),
-            )
-            .map_err(E::from)?;
+            bez_startu("Brak potwierdzenia startu wdrożenia.").map_err(E::from)?;
             Ok(None)
         }
         Err(BladTla::OsError(tekst)) => {
@@ -747,15 +747,14 @@ pub fn uruchom_w_tle<E: From<Blad>>(u: &Uklad, uruchom: UruchomW<'_, E>) -> Resu
                 .chars()
                 .take(300)
                 .collect();
-            zapisz_stan(
-                u,
-                &[("stan", wartosc_str("blad")), ("opis", wartosc_str(&opis))],
-                teraz(),
-            )
-            .map_err(E::from)?;
+            bez_startu(&opis).map_err(E::from)?;
             Ok(None)
         }
-        Err(BladTla::Inne(e)) => Err(e),
+        Err(BladTla::Inne(e)) => {
+            // ważniejszy jest powód przerwania niż nieudany zapis stanu
+            let _ = bez_startu("Wdrożenie nie wystartowało.");
+            Err(e)
+        }
     }
 }
 
@@ -1079,6 +1078,58 @@ mod testy {
         let _trzymany = zamek.zajmij(&mut || Ok(())).unwrap();
         assert_eq!(uruchom(&mut p).unwrap(), 75);
         assert_eq!(stan(&u)["opis"], json!("trwa aktualizacja"));
+    }
+
+    /// Przegląd 323 (Neon 4): od zlecenia do startu wdrożenia panel widzi „czeka”, a nie wynik poprzedniego.
+    #[test]
+    fn jezyk_czeka_od_zlecenia_do_startu_wdrozenia() {
+        for poprzednie in [None, Some("gotowe"), Some("blad")] {
+            let t = Katalog::nowy();
+            let u = uklad_testowy(&t);
+            let dane = u.jarvo_dane();
+            let jezyk = || stan_jezyka(&dane, "en");
+            potwierdz_jezyk(&dane, false).unwrap();
+            if let Some(stan) = poprzednie {
+                zapisz_stan(&u, &[("stan", wartosc_str(stan))], 1.0).unwrap();
+            }
+            assert_eq!(jezyk(), "blad", "{poprzednie:?}: nic nie zlecono");
+            zlec_przebudowe(&dane).unwrap();
+            assert_eq!(jezyk(), "czeka", "{poprzednie:?}");
+            assert!(wez_prosbe(&u));
+            assert_eq!(jezyk(), "czeka", "{poprzednie:?}: prośba przejęta");
+            let mut start = |_: &Uklad, _: &Path| -> Result<Option<i32>, BladTla<BladTest>> {
+                assert_eq!(jezyk(), "czeka", "{poprzednie:?}: start");
+                Ok(Some(42))
+            };
+            assert_eq!(uruchom_w_tle(&u, &mut start).unwrap(), Some(42));
+            assert_eq!(jezyk(), "czeka", "{poprzednie:?}: po starcie");
+            // wdrożenie szybsze niż powrót ze startu: jego wynik zostaje
+            let mut start = |u: &Uklad, _: &Path| -> Result<Option<i32>, BladTla<BladTest>> {
+                zapisz_stan(u, &[("stan", wartosc_str("gotowe"))], 2.0).unwrap();
+                Ok(Some(43))
+            };
+            uruchom_w_tle(&u, &mut start).unwrap();
+            assert_eq!(stan(&u)["stan"], "gotowe");
+        }
+    }
+
+    /// Przegląd 323 (Neon 4): start, który się nie udał, kończy czekanie błędem z przyciskiem Ponów.
+    #[test]
+    fn jezyk_po_nieudanym_starcie_to_blad() {
+        type Start = fn() -> Result<Option<i32>, BladTla<BladTest>>;
+        let nieudane: [Start; 3] = [
+            || Ok(None),
+            || Err(BladTla::OsError("brak programu".to_owned())),
+            || Err(BladTla::Inne(BladTest::Przerwanie)),
+        ];
+        for nieudany in nieudane {
+            let t = Katalog::nowy();
+            let u = uklad_testowy(&t);
+            zlec_przebudowe(&u.jarvo_dane()).unwrap();
+            assert!(wez_prosbe(&u));
+            let _ = uruchom_w_tle(&u, &mut |_: &Uklad, _: &Path| nieudany());
+            assert_eq!(stan_jezyka(&u.jarvo_dane(), "en"), "blad");
+        }
     }
 
     #[test]
