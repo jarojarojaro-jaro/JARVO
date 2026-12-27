@@ -70,9 +70,14 @@ window.__JARVO_START__ = (function () {
   var cel = (/^#\/[ro]\/([^/?]+)/.exec(location.hash) || [])[1] || "", watek = cel;
   if (widok !== "r") {
     if (widok === "start" && !matchMedia("(max-width: 639.98px)").matches) cel = pamiec("jarvo.ostatni_rozmowca");
-    try { watek = cel && (pamiec("jarvo.watki_rozmowcow") || {})[decodeURIComponent(cel)]; } catch (e) { watek = ""; }
+    try { cel = decodeURIComponent(cel || ""); } catch (e) { cel = ""; }
+    watek = cel && (pamiec("jarvo.watki_rozmowcow") || {})[cel];
   }
-  if (/^wp?_[0-9a-f]{21}$/.test(watek || "")) DANE[widok] = [hq + "/rozmowy/" + watek, hq + "/rozmowy/" + watek + "/os"].concat(DANE[widok] || []);
+  function rozmowa(id) {
+    if (!/^wp?_[0-9a-f]{21}$/.test(id || "")) return;
+    pobierz(hq + "/rozmowy/" + id);
+    pobierz(hq + "/rozmowy/" + id + "/os");
+  }
   try { pl = /^pl/i.test(localStorage.getItem("hermes-locale") || "pl"); } catch (e) { /* zablokowane */ }
   function link(rel, plik, jako) {
     var l = d.createElement("link");
@@ -88,11 +93,28 @@ window.__JARVO_START__ = (function () {
   (PAKIETY[widok] || []).concat(pl ? [] : PAKIETY.en || []).forEach(function (p) { link("preload", p, /\.css$/.test(p) ? "style" : "script"); });
   var naglowki = { "X-Jarvo-Request": "1" };
   if (w.__HERMES_SESSION_TOKEN__) naglowki["X-Hermes-Session-Token"] = w.__HERMES_SESSION_TOKEN__;
-  [hq + "/app", hq + "/rozmowy?filtr=rozmowy&limit=50"].concat(DANE[widok] || []).forEach(function (u) {
-    var z = zapytania[u] = fetch(baza + u, { credentials: "include", cache: "no-store", headers: naglowki });
+  var aktualne = true;
+  function pobierz(u) {
+    var z = zapytania[u] = fetch(baza + u, { credentials: "include", cache: "no-store", headers: naglowki }).then(async function (r) {
+      // Na nowym urządzeniu dopiero /app opowiada, który wątek jest rozmową Jarva. Nie czekaj z jego pobraniem
+      // na montaż widoku. Jedno czytanie ciała: aplikacja odbierze gotowy JSON wraz ze statusem.
+      if (u === hq + "/app" && r.ok && widok === "o" && cel && !watek) {
+        var dane = await r.json();
+        if (aktualne) {
+          var kto = (dane.rozmowcy || []).find(function (x) { return x.klucz === cel; });
+          if (kto) rozmowa(kto.watek_id);
+        }
+        return { r: r, dane: dane };
+      }
+      return { r: r };
+    });
     z.catch(function () { /* aplikacja zapyta sama */ });
-  });
-  setTimeout(function () { zapytania = {}; }, 10000);
+  }
+  pobierz(hq + "/app");
+  pobierz(hq + "/rozmowy?filtr=rozmowy&limit=50");
+  rozmowa(watek);
+  (DANE[widok] || []).forEach(pobierz);
+  setTimeout(function () { aktualne = false; zapytania = {}; }, 10000);
   return { zasoby: zasoby, styl: styl, wez: function (u) { var z = zapytania[u]; delete zapytania[u]; return z || null; } };
 })();
 </script>

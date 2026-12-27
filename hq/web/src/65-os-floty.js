@@ -395,6 +395,15 @@ const OsfWiersz = (React.memo || ((f) => f))(function OsfWierszW({ r, otwarty, p
   </li>`;
 }, osfTaSamaLinia);
 
+// Pierwszy ekran bez czekania na setki niewidocznych wierszy. React dołącza resztę
+// w tle, bez zmiany kolejności i bez warunku przewinięcia (także dla szukania w stronie).
+function OsfWiersze({ lista, otwarte, przelacz, teraz, slowa, pl }) {
+  const pelna = React.useDeferredValue(true, lista.length <= 24);
+  const widoczne = pelna ? lista : lista.slice(0, 24);
+  return widoczne.map((r) => html`<${OsfWiersz} key=${r.w.id} r=${r} otwarty=${otwarte.has(r.w.id)} przelacz=${przelacz}
+    teraz=${teraz} slowa=${slowa} pl=${pl}/>`);
+}
+
 // kalendarz miesiąca wybranego dnia (siatka i style z Aktualizacji): dzień z zadaniami jasny z kropką; React.memo:
 // rysuje się tylko przy zmianie dnia albo listy dni, nie przy każdym zdarzeniu osi
 const OsfKalendarz = (React.memo || ((f) => f))(function OsfKalendarzW({ wybrany, dni, dzis, idzDo }) {
@@ -579,8 +588,7 @@ function OsFloty({ trasa }) {
     : st.zadania.length ? [T("osf.zadania", { n: st.zadania.length }), !zObrazem && wToku > 0 && T("osf.w_toku_n", { n: wToku }),
       pytania > 0 && T("osf.pytania_n", { n: pytania })].filter(Boolean).join(" · ") : null;
   const pl = isPL();
-  const wiersze = (rz, sl) => rz.map((r) => html`<${OsfWiersz} key=${r.w.id} r=${r} otwarty=${otwarte.has(r.w.id)} przelacz=${przelacz}
-    teraz=${teraz} slowa=${sl} pl=${pl}/>`);
+  const wiersze = (rz, sl) => html`<${OsfWiersze} lista=${rz} otwarte=${otwarte} przelacz=${przelacz} teraz=${teraz} slowa=${sl} pl=${pl}/>`;
   return html`<section class="j-rap j-osf" aria-label=${T("osf.tytul")}>
     <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.os} tytul=${T("osf.tytul")} opis=${opis}>
       <div class="j-rap-nawig">

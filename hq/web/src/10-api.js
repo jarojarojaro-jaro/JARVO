@@ -121,8 +121,10 @@ async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = fals
   let start = metoda === "GET" && typeof window !== "undefined" && window.__JARVO_START__ && window.__JARVO_START__.wez(korzen + sciezka);
   if (przezZamkniecie && new Blob([init.body]).size < 60000) init.keepalive = true;
   for (let proba = 0; ; proba++) {
-    let r;
-    if (start) { r = await start.catch(() => null); start = null; }
+    const gotowe = start && await start.catch(() => null);
+    start = null;
+    if (gotowe && gotowe.dane !== undefined) return gotowe.dane;
+    let r = gotowe && gotowe.r;
     if (!r) try { r = await fetch(`${basePath()}${korzen}${sciezka}`, init); } catch (_) { throw new BladApi(0, null); }
     if (r.status === 204) return null;
     let d = null;

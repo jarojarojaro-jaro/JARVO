@@ -5181,7 +5181,7 @@ ASYNC.push((async () => {
       fetch: async (u) => {
         siec.push(u.replace("/api/plugins/jarvo-hq", ""));
         if (awaria && siec.length <= awaria) throw new Error("sieć");
-        return { ok: true, status: 200, json: async () => ({ skad: u }) };
+        return { ok: true, status: 200, json: async () => ({ skad: u, rozmowcy: [{ klucz: "f:jarvo", watek_id: W_J }] }) };
       },
       PLUGIN: "jarvo-hq", isPL: () => true, T: (k) => k, Trasa: { zapamietaj() {} },
     });
@@ -5197,7 +5197,7 @@ ASYNC.push((async () => {
     if (hash === "#/aktualizacje") dane.push(await A.aktualizacje.lista());
     if (hash.startsWith("#/os")) dane.push(await Z("GET", "/flota/teraz"), await Z("GET", "/flota/os"));
     if (hash === "#/mozg") dane.push(await Z("GET", "/mozg/zrodla"), await Z("GET", "/graph", undefined, { korzen: "/api/plugins/jarvo-wiedza" }));
-    const watek = razem.map((u) => /^\/rozmowy\/(w_\w+)$/.exec(u)).filter(Boolean).map((m) => m[1])[0];
+    const watek = siec.map((u) => /^\/rozmowy\/(w_\w+)$/.exec(u)).filter(Boolean).map((m) => m[1])[0];
     if (watek) dane.push(await A.rozmowy.wez(watek), await A.rozmowy.os(watek, {}));
     assert.ok(dane.every((d) => d && d.skad), `${hash}: puste dane`);
     return { siec, razem, linki: linki.map((l) => `${l.rel}:${l.href.split("/").pop()}`), A };
@@ -5219,6 +5219,10 @@ ASYNC.push((async () => {
     eq(w.razem.filter((u) => /^\/rozmowy\//.test(u)), watek ? [`/rozmowy/${watek}`, `/rozmowy/${watek}/os`] : []);
     eq(w.siec, w.razem);
   }
+  const pierwszy = await otworz("#/o/f:jarvo");
+  eq(pierwszy.razem, [adresy.app, adresy.lista]);
+  eq(pierwszy.siec, [adresy.app, adresy.lista, `/rozmowy/${W_J}`, `/rozmowy/${W_J}/os`]);
+  eq((await otworz("#/o/%")).siec, [adresy.app, adresy.lista]);
   // dzień z adresu to inne zapytanie niż lista na dziś
   assert.ok(!(await otworz("#/os/2026-12-01")).razem.includes("/flota/os"));
   // sieć padła przy starcie albo aplikacja wstała po 10 s: pyta sama
@@ -5278,6 +5282,25 @@ for (const jezyk of ["pl", "en"]) {
     for (const awaria of [null, "ramka", "czas", "import", "skrypt", "render"]) await probaStartu(awaria);
   })());
 
+  test(`Oś: otwarta pozycja i porządek po dołączeniu reszty dnia (${jezyk})`, () => {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    let pierwszy = true;
+    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} },
+      React: { useDeferredValue: (pozniej, odRazu) => pierwszy ? odRazu : pozniej },
+      html: htm.bind((typ, props) => props),
+    });
+    const pokaz = vm.runInContext(zrodloStartu("65-os-floty.js") + "\n;OsfWiersze", kon);
+    const lista = Array.from({ length: 300 }, (_, i) => ({ w: { id: `z${i}` } }));
+    const props = { lista, otwarte: new Set(["z2", "z299"]), pl: jezyk === "pl" };
+    const gora = pokaz(props);
+    assert.ok(gora.length < lista.length && gora[2].otwarty);
+    eq(gora.map((p) => p.r.w.id), lista.slice(0, gora.length).map((r) => r.w.id));
+    pierwszy = false;
+    const calosc = pokaz(props);
+    eq(calosc.map((p) => p.r.w.id), lista.map((r) => r.w.id));
+    eq(calosc.filter((p) => p.otwarty).map((p) => p.r.w.id), ["z2", "z299"]);
+  });
+
   test(`Pasek na telefonie po geście i po otwarciu z klawiatury (${jezyk})`, () => {
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
     let waski = true, pokazany = false, widocznosc, efekt;
@@ -5305,6 +5328,29 @@ for (const jezyk of ["pl", "en"]) {
     waski = false;
     assert.ok(otwarty(false));
   });
+
+  ASYNC.push((async function zmianaDostawcyWTrakciePobierania() {
+    const pytania = [];
+    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl,
+      isPL: () => jezyk === "pl", zadanie: async () => ({ ok: true }),
+      api: { rozmowy: { opcje: () => new Promise((ok) => pytania.push(ok)) } },
+    });
+    const m = vm.runInContext(zrodloStartu("33-stopka.js") +
+      "\n;({ opcjeWatku, opcjeZPamieci, limityPoZapisie, podlaczLokalny })", kon);
+    for (const zmiana of ["logowanie", "lokalny"]) {
+      const stara = m.opcjeWatku(zmiana);
+      if (zmiana === "logowanie") m.limityPoZapisie(null);
+      else await m.podlaczLokalny("lokalny");
+      const nowa = m.opcjeWatku(zmiana);
+      assert.notStrictEqual(stara, nowa);
+      const [pierwsza, druga] = pytania.splice(0);
+      druga({ opcje: { modele: [{ model: "nowy" }] } });
+      await nowa;
+      pierwsza({ opcje: { modele: [{ model: "stary" }] } });
+      await stara;
+      eq(m.opcjeZPamieci(zmiana).modele, [{ model: "nowy" }]);
+    }
+  })());
 
   ASYNC.push((async function modelDopieroPoOtwarciuWyboru() {
     const stany = [null, null, null], ref = { current: 0 }, efekty = [], pytania = [], pamiec = new Map();
@@ -5367,7 +5413,7 @@ for (const jezyk of ["pl", "en"]) {
       const kon = vm.createContext({ URLSearchParams, Blob, PLUGIN: "jarvo-hq", isPL: () => jezyk === "pl", T: (k) => k,
         location: lokalizacja, sessionStorage: pamiec, history: { replaceState: (_, __, u) => { lokalizacja.hash = u.slice(u.indexOf("#")); } },
         window: { addEventListener() {}, __HERMES_AUTH_REQUIRED__: !bezLogowania, __JARVO_START__: {
-          wez: () => Promise.resolve({ status: 401, ok: false, json: async () => ({}) }),
+          wez: () => Promise.resolve({ r: { status: 401, ok: false, json: async () => ({}) } }),
         } },
       });
       const { api, Trasa } = vm.runInContext(zrodloStartu("03-trasa.js") + "\n" + zrodloStartu("10-api.js") + "\n;({ api, Trasa })", kon);
