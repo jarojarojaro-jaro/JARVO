@@ -3881,6 +3881,7 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
 .j-os .j-po-l .j-karta { margin: 0; overflow: auto; }
 .j-dok > .j-po-powrot { flex-direction: row; }
 .j-po-powrot .j-po-g { flex: 1; min-width: 0; }
+.j-po-powrot .is-w-dol { transform: rotate(180deg); }      /* blok jest niżej */
 .j-po-inne { flex: none; display: flex; align-items: center; gap: 8px; max-width: 34%; padding: 0 12px; border: 0; background: none; color: var(--j-tekst-2); font: inherit; cursor: pointer; }
 .j-po-inne:hover, .j-po-inne:focus-visible { background: var(--j-tlo-hover); color: var(--j-tekst); }
 @media (max-width: 639px) {

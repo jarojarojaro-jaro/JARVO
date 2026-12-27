@@ -573,7 +573,7 @@ function oknoWatku(rozmowca) {
   const przewin = (t) => { el.scrollTop = t; klasa("j-watek-s").onScroll({ currentTarget: el }); };
   const rosnie = (id, px) => { wysokosci[id] = px; obserwuj(); urosla(); };
   const gora = () => { pilnujGory(); widacGore(); };
-  return { os, watek, trasa, el, klasa, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  return { os, watek, trasa, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -2863,7 +2863,10 @@ test("Teraz we flocie: agent z modelem pracuje, choć nie zajmuje procesora, a r
   assert.strictEqual(ostWolneTekst([{ id: "colab", nazwa: "Colab" }, ...stoi]), "Bez pracy: Kernel, Colab");                        // Operator czeka, więc nie jest wolny
   assert.strictEqual(ostWolneTekst(stoi.slice(0, 1)), "Operator: czeka na swoje prace w tle");                                      // sam czekający nie znika z widoku
   eq([{ rodzaj: "usluga", nazwa: "run-p799604-i4998065" }, { rodzaj: "usluga", nazwa: "Navidrome" }].map(ostNazwa), ["Jednorazowe polecenie", "Navidrome"]);
-  assert.strictEqual(bezZnakowMd("**12/12 testów** przeszło, `x` __y__ ## Dalej"), "12/12 testów przeszło, x y Dalej");
+  assert.strictEqual(bezZnakowMd("**12/12 testów** przeszło, `x` __bardzo dobrze__ ## Dalej"), "12/12 testów przeszło, x bardzo dobrze Dalej");
+  for (const t of ["poprawiłem __main__.py i __init__, 2**10 i 3**4", "src/**/*.js, **/*.ts oraz *.js,*.ts", "f(*args, **kwargs) i **kwargs", "2 * 3 * 4"]) assert.strictEqual(bezZnakowMd(t), t);
+  assert.strictEqual(bezZnakowMd("`__main__.py`: `2**10` to nie **5** ani (**6**), *ważne*."), "__main__.py: 2**10 to nie 5 ani (6), ważne.");
+  assert.strictEqual(bezZnakowMd("**Zdanie z *akcentem* w środku.** Dalej **ucięte sło…"), "Zdanie z akcentem w środku. Dalej ucięte sło…");
   // podgląd ucięty w środku linku: zostaje jego tekst, bez nawiasów i adresu
   assert.strictEqual(bezZnakowMd("To [Google Nano Banana](https://github.com/x/par"), "To Google Nano Banana");
   assert.strictEqual(bezZnakowMd("Zobacz [raport z"), "Zobacz raport z");
@@ -3620,13 +3623,13 @@ test("Wróć do zadań: pasek tylko przy trwającym zadaniu poza widokiem, „In
     assert.ok(m.props.nad);
     return [m.typ, m.props.etykieta, ...m.props.pozycje.map((x) => x.id), ...skoki.splice(0)];
   };
-  const pasek = (etapy, poza) => {
+  const pasek = (etapy, poza, strona = "up") => {
     Object.assign(karty, Object.fromEntries(Object.entries(etapy).map(([id, e]) => [id, { agent: "jarvo", tytul: `Zlecenie ${id}`, ...(typeof e === "string" ? { etap: e } : e) }])));
-    const w = PowrotDoZadan({ grupy, watek: "w", delegacje: [], poza: new Set(poza), pokazZespol: (id) => skoki.push(id) });
+    const w = PowrotDoZadan({ grupy, watek: "w", delegacje: [], poza: new Map(poza.map((id) => [id, strona])), pokazZespol: (id) => skoki.push(id) });
     if (!w) return null;
     const teksty = (x) => (Array.isArray(x) ? x.flatMap(teksty) : typeof x === "string" ? [x] : x?.dzieci ? teksty(x.dzieci) : []);
     const [guzik, wybor] = w.dzieci;
-    return { napis: teksty(guzik).join(" "), klik: guzik.props.onClick, wybor: wybor ? menu(wybor) : null };
+    return { strzalka: guzik.dzieci.find((x) => x.typ === "i").props.klasa || "", napis: teksty(guzik).join(" "), klik: guzik.props.onClick, wybor: wybor ? menu(wybor) : null };
   };
   const wszedzie = ["a", "b", "c"], gotowe = { a: "gotowe", b: "gotowe", c: "gotowe" };
   try {
@@ -3638,6 +3641,8 @@ test("Wróć do zadań: pasek tylko przy trwającym zadaniu poza widokiem, „In
       // (c) jeden trwający blok poza widokiem: sam pasek, bez listy skończonych zleceń; skok do tego bloku
       const jeden = pasek({ ...gotowe, b: "pracuje" }, wszedzie);
       eq([jeden.napis, jeden.wybor], [napis, null]);
+      // strzałka pokazuje stronę, po której jest blok
+      eq([jeden.strzalka, pasek({ ...gotowe, b: "pracuje" }, wszedzie, "down").strzalka], ["", "is-w-dol"]);
       jeden.klik();
       assert.strictEqual(skoki.pop(), "b");
       assert.ok(pasek({ ...gotowe, a: { etap: "zablokowana", pytanie: 7 } }, wszedzie));
@@ -3645,6 +3650,29 @@ test("Wróć do zadań: pasek tylko przy trwającym zadaniu poza widokiem, „In
       assert.strictEqual(pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, ["a", "b"]).wybor, null);
     }
   } finally { T.wymus = null; }
+});
+
+test("Wróć do zadań: strona bloku zmienia się także po skoku, który omija ekran", () => {
+  const o = oknoWatku();
+  o.os.pozycje.splice(38, 0, { id: "z", rodzaj: "zespol", karty: [{ karta: { task_id: "t" } }], pidy: [] });
+  o.rysuj(); o.rysuj();
+  const blok = () => o.wezly().find((x) => x.nazwa === "ZespolJarva"), okna = [];
+  let sprzataj, efekty = [];
+  const { ZespolJarva } = vm.runInNewContext(["37-podagenci-pasek.js"].map(zrodloStartu).join("\n") + "\n;({ ZespolJarva })", {
+    SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, T, cx: () => "", html: () => null, CSS: { escape: (x) => x }, useEffect: (f) => efekty.push(f),
+    useSklep: (f) => f({ karty: { t: { etap: "pracuje", agent: "web", tytul: "Strona" } } }), kartaZadania: (x, k) => k, terazKarty: () => "", nazwaAgenta: (a) => a, tytulKarty: (t) => t, opisEtapu: () => "",
+    window: { IntersectionObserver: true }, IntersectionObserver: class { constructor(f, { rootMargin }) { Object.assign(this, { f, gora: parseFloat(rootMargin) }); okna.push(this); } observe() {} disconnect() {} } });
+  // przeglądarka woła obserwatora tylko wtedy, gdy zmienia się przecięcie; ekran ma 600 px, blok 100 px
+  const polozenie = (top) => { for (const io of okna) { const jest = top < 600 && top + 100 > -io.gora; if (io.jest !== jest) io.f([{ isIntersecting: io.jest = jest }]); } o.rysuj(); };
+  const strona = () => o.pasek().poza.get("z") || null;
+  ZespolJarva({ ...blok(), ctx: { watek: "w" }, delegacje: [] });
+  sprzataj = efekty[0]();
+  const wynik = [];
+  for (const top of [200, 700, -300, 900, 590, -90]) { polozenie(top); wynik.push(strona()); }
+  eq(wynik, [null, "down", "up", "down", null, "up"]);
+  sprzataj();
+  o.rysuj();
+  assert.strictEqual(strona(), null);
 });
 
 // 27.12 właściciel: „ci subagenci pokazują się w dół zamiast w górę”
@@ -3756,7 +3784,7 @@ ASYNC_AKT.push(async () => {
     setTimeout: () => ++czekaja, clearTimeout() {}, zadanie: async () => { zapytania++; return { delegacje: serwer }; },
   });
   const rysuj = async () => {
-    PowrotDoZadan({ grupy, watek: "w1", delegacje: [], poza: new Set(), setDelegacje: (d) => { pokazane = d; } });
+    PowrotDoZadan({ grupy, watek: "w1", delegacje: [], poza: new Map(), setDelegacje: (d) => { pokazane = d; } });
     await new Promise(setImmediate);
   };
   await rysuj();
@@ -6005,6 +6033,8 @@ test("Rozmówca z zadaniem w tle: lista i nagłówek mówią to samo co blok zad
     for (const [j, slowo, czeka] of [["pl", "pracuje w tle", "czeka w tle"], ["en", "background task", "in background"]]) {
       T.wymus = j;
       eq(pokaz(r), { lista: ["j-st is-kolejka", slowo, "Odpowiedź na Reddicie"], naglowek: ["j-sygn is-kolejka", slowo, "Odpowiedź na Reddicie"] });
+      const dwie = pokaz({ ...r, powod: "[M-1] Raport · [M-2] Strona" });
+      eq([dwie.lista[2], dwie.naglowek[2]], ["Raport · Strona", "Raport · Strona"]);
       // sesja omp z żywą pracą w tle mówi jak dotąd, że na nią czeka
       eq(pokaz({ ...r, klucz: "s:op", cel: "op", zaplecze: "omp", powod: "budowa" }).lista, ["j-st is-kolejka", czeka, "budowa"]);
       eq(pokaz({ ...r, inne: 1 }).lista.slice(0, 2), ["j-st is-pracuje", T("rozm.pracuje")]);
@@ -6030,6 +6060,10 @@ test("Podgląd na liście rozmówców to czysty tekst bez nazwy rozmówcy, przy 
       // zdanie, które nazwą się tylko zaczyna, i mnożenie zostają
       assert.strictEqual(r("f:jarvo", "Jarvo", "Jarvo: Jarvo działa, 2 * 3 = 6"), "Jarvo działa, 2 * 3 = 6");
       assert.strictEqual(r("s:op", "Operator", "Ty: zrób"), j === "pl" ? "Ty: zrób" : "You: zrób");
+      // odpowiedź agenta nie może wyglądać jak wiadomość właściciela
+      for (const t of ["Ty: zgadzam się", "You: I agree", "„Ty: zgadzam się”", "ty : tak"]) assert.strictEqual(r("f:jarvo", "Jarvo", `Jarvo: ${t}`), `Jarvo: ${t}`);
+      assert.strictEqual(r("f:jarvo", "Jarvo", "Jarvo: SEDNO: **Ty:** zgadzam się"), "Jarvo: Ty: zgadzam się");
+      assert.strictEqual(r("f:h", "Hacker", "Hacker · radar: Ty: tak", "Hackathon hunter"), "radar: Ty: tak");
     }
   } finally { T.wymus = null; }
 });

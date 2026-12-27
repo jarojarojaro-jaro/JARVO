@@ -347,8 +347,10 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       <a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`;
   }
   const wKoszu = !!(watek && watek.usuniety_at);
-  // bloki zadań poza widokiem: te, które obserwator widzi poza ekranem, i te nad oknem osi, jeszcze nienarysowane
-  const poza = new Set(zespoly.filter((z) => naEkranie[z.id] === false || pozycje.indexOf(z) < od).map((z) => z.id));
+  // bloki zadań poza widokiem i strona, po której są („up”, „down”): te, które obserwatorzy widzą poza ekranem, i te nad
+  // oknem osi, jeszcze nienarysowane
+  const poza = new Map(zespoly.filter((z) => naEkranie[z.id]?.widac === false || pozycje.indexOf(z) < od)
+    .map((z) => [z.id, naEkranie[z.id]?.nieNizej === false ? "down" : "up"]));
   return html`<div class=${cx("j-watek", nad && "is-nad")} onDragOver=${(e) => { if (zPlikami(e)) { e.preventDefault(); setNad(true); } }}
       onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setNad(false); }} onDrop=${upusc}>
     <div class="j-watek-s" ref=${scroller} onScroll=${naScroll}>${przed}
@@ -418,7 +420,7 @@ function NaglowekRozmowcy({ klucz }) {
   return html`<${AwatarRozmowcy} r=${r} rozmiar=${32}/>
     <div class="j-gora-rozm"><h1 class="j-gora-t" tabIndex="-1">${nazwaRozmowcy(r)}</h1>
       ${opis && html`<p class="j-gora-opis">${opis}</p>`}</div>
-    <span class=${`j-sygn ${klasaStanu(st)}`} title=${st === "w_tle" ? tytulKarty(r.powod) : undefined}><i aria-hidden="true"></i>${slowoStanu(r)}</span>
+    <span class=${`j-sygn ${klasaStanu(st)}`} title=${st === "w_tle" ? tytulyPrac(r.powod) : undefined}><i aria-hidden="true"></i>${slowoStanu(r)}</span>
     ${kanaly.length > 1 && html`<span class="j-wspolna" title=${T("rozm.wspolna_opis")}><span class="j-wspolna-t">${T("rozm.wspolna")}</span><small>${kanaly.join(" · ")}</small></span>`}
     ${apl && html`<a class="j-gora-apl" href=${Trasa.zbuduj({ widok: "app", agent: r.cel })} aria-label=${T("rozm.do_aplikacji")}
       style=${{ "--apl": apl.akcent || "var(--j-uwaga)" }}><span aria-hidden="true">${apl.ikona}</span><span class="j-gora-apl-t">${T("rozm.do_aplikacji")}</span></a>`}
