@@ -633,7 +633,7 @@ static KLIK_W_SKRYPCIE: LazyLock<Regex> =
 static ADRES_W_SKRYPCIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"https?://[^\s'"`<>]+"#).expect("wzór adresu w skrypcie"));
 static NUMER_W_SKRYPCIE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\d(?:[ -]?\d){14,18}").expect("wzór numeru karty w skrypcie"));
+    LazyLock::new(|| Regex::new(r"[0-9](?:[ -]?[0-9]){14,18}").expect("wzór numeru karty w skrypcie"));
 
 /// Co w skrypcie przeglądarki wydaje pieniądze albo usuwa konto: numer karty w polu karty albo klik obok słów płatności.
 /// Drugi element mówi, że chodzi o konto.
@@ -642,7 +642,7 @@ fn wydatek_w_skrypcie(kod: &str) -> Option<(String, bool)> {
         let cyfry: String = m.as_str().chars().filter(char::is_ascii_digit).collect();
         // za numerem może stać data ważności: `4242424242424242 12/29`
         let luhn_od_poczatku = |ile: usize| cyfry.get(..ile).is_some_and(luhn);
-        matches!(cyfry.as_bytes()[0], b'3'..=b'6') && [15, 16, 19].into_iter().any(luhn_od_poczatku)
+        cyfry.starts_with(['3', '4', '5', '6']) && [15, 16, 19].into_iter().any(luhn_od_poczatku)
     });
     if karta && ktores(SLOWA_KARTY, &slowa(kod)) {
         return Some(("wpisuje numer karty".to_owned(), false));

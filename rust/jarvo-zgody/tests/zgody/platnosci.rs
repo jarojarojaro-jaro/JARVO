@@ -559,3 +559,35 @@ fn rozmowa_nie_ocenia_karty_w_toku() {
         });
     }
 }
+
+/// Przegląd 323 (Neon 3): cyfry spoza ASCII nie wywracają strażnika i nie zasłaniają numeru karty.
+#[test]
+fn cyfry_spoza_ascii_w_skrypcie_przegladarki() {
+    scenariusz("", |s| {
+        s.tryb("auto");
+        for cyfry in [
+            "１２３４５６７８９０１２３４５６",
+            "١٢٣٤٥٦٧٨٩٠١٢٣٤٥٦",
+            "４２４２ ４２４２ ４２４２ ４２４２",
+        ] {
+            for kod in [
+                format!("print('{cyfry}')"),
+                format!("fill_input('#cardNumber', '{cyfry}')"),
+            ] {
+                przechodzi("browser_exec", json!({"code": kod}));
+            }
+            for kod in [
+                format!("fill_input('#cardNumber', '{cyfry}4242 4242 4242 4242{cyfry}')"),
+                format!("js(\"znajdz('Zapłać teraz').click()\")  # {cyfry}"),
+            ] {
+                decyzja("approve", "browser_exec", json!({"code": kod}));
+            }
+            // pole karty obcego narzędzia ma osobny odczyt cyfr
+            decyzja(
+                "approve",
+                KASA,
+                json!({"card_number": cyfry, "cvv": "١٢٣", "kwota_zl": 5}),
+            );
+        }
+    });
+}
