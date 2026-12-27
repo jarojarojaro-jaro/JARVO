@@ -1047,6 +1047,12 @@ test("Os.opisPlatnosci: ilość całego zamówienia obok mnożnika pozycji", () 
   eq(Os.opisPlatnosci(zgoda, (k) => SLOWNIK.en[k]), "payment: 500 PLN (2 × 10 PLN = 20 PLN), quantity: 10, recipient: Sklep (tool pay)");
 });
 
+test("Os.opisPlatnosci: cena pozycji z zadeklarowaną sumą", () => {
+  const zgoda = { opis: "jarvo-zgody (tryb auto): zapłata: 50 (2 × 15 = 30), odbiorca: Sklep (narzędzie pay)" };
+  eq(Os.opisPlatnosci(zgoda, (k) => SLOWNIK.pl[k]), "zapłata: 50 (2 × 15 = 30), odbiorca: Sklep (narzędzie pay)");
+  eq(Os.opisPlatnosci(zgoda, (k) => SLOWNIK.en[k]), "payment: 50 (2 × 15 = 30), recipient: Sklep (tool pay)");
+});
+
 // ------------------------------------------------------------------------------------------------ kompozytor
 const AGENCI = [{ name: "jarvo", handle: "jarvo", nazwa: "Jarvo" }, { name: "jarvo-web", handle: "web", nazwa: "Web" },
   { name: "jarvo-lowca", handle: "lowca", nazwa: "Łowca", aliasy: ["lowca", "łowca"] }, { name: "jarvo-studio", handle: "studio", nazwa: "Studio" },

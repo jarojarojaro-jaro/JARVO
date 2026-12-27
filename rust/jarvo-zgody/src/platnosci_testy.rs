@@ -971,6 +971,34 @@ fn cena_razy_ilosc_kazdej_pozycji_w_prosbie() {
 }
 
 #[test]
+fn suma_pozycji_nie_jest_druga_cena_jednostkowa() {
+    for klucz in [
+        "total_price",
+        "subtotal_price",
+        "line_price",
+        "cena_razem",
+        "suma_cena",
+        "sumPrice",
+    ] {
+        let args = json!({"items": [{"price": 15, (klucz): 30, "quantity": 2}]});
+        let p = prosba("mcp__w__pay", args, "").unwrap();
+        assert!(p.contains("zapłata: 2 × 15 = 30, odbiorca"), "{klucz}: {p}");
+        let args = json!({"items": [{(klucz): 30, "quantity": 2}]});
+        let p = prosba("mcp__w__pay", args, "").unwrap();
+        assert!(p.contains("zapłata: 30, ilość: 2, odbiorca"), "{klucz}: {p}");
+    }
+    let args = json!({"pozycje": [{"cena": 15, "cena_razem": 50, "ilosc": 2}]});
+    let p = prosba("mcp__w__pay", args, "").unwrap();
+    assert!(
+        p.contains("2 × 15 = 30") && p.contains("50") && !p.contains("= 80"),
+        "{p}"
+    );
+    let args = json!({"total": 100, "items": [{"line_price": 30, "total_price": 50, "price": 15, "quantity": 2}]});
+    let p = prosba("mcp__w__pay", args, "").unwrap();
+    assert!(p.contains("100 (2 × 15 = 30) (też: 50)"), "{p}");
+}
+
+#[test]
 fn kwota_z_separatorami_tysiecy_i_jako_obiekt() {
     let tresc = |args: Value| prosba("mcp__w__pay", args, "").unwrap();
     for kwota in ["10,000", "1.000.000", "1 000 000,50", "1,000,000.50", "10k"] {

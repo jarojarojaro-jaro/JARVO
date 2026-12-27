@@ -293,6 +293,7 @@ fn waluta_z_mapy(mapa: &Map<String, Value>) -> Option<String> {
 struct Kwota {
     glebokosc: usize,
     pozycja: bool,
+    rozbieznosc: bool,
     ilosc: Option<f64>,
     tekst: String,
     wartosc: f64,
@@ -388,6 +389,8 @@ fn zbierz_kwoty(
         Value::Object(mapa) => {
             let wlasna = waluta_z_mapy(mapa);
             let waluta = wlasna.as_deref().or(waluta);
+            let mut cena = None;
+            let mut sumy = Vec::new();
             for (k, val) in mapa {
                 let w = slowa(k);
                 let trafienie = KLUCZE_KWOTY.split(' ').any(|x| w.iter().any(|s| s == x));
@@ -396,7 +399,13 @@ fn zbierz_kwoty(
                     let mut dodaj = |v, waluta| {
                         let kwota = sformatuj_kwote(k, v, waluta, root);
                         if let Some((mut tekst, mut wartosc, waluta)) = kwota {
-                            let ilosc = if ktores("price cena", &w) {
+                            let ilosc = if ktores("total subtotal suma razem sum line", &w) {
+                                if w_tablicy {
+                                    sumy.push(out.len());
+                                }
+                                None
+                            } else if ktores("price cena", &w) {
+                                cena = Some(out.len());
                                 ilosc_pozycji(mapa, &mut tekst, &mut wartosc)
                             } else {
                                 None
@@ -404,6 +413,7 @@ fn zbierz_kwoty(
                             out.push(Kwota {
                                 glebokosc,
                                 pozycja: w_tablicy || ilosc.is_some(),
+                                rozbieznosc: false,
                                 ilosc,
                                 tekst,
                                 wartosc,
@@ -429,6 +439,22 @@ fn zbierz_kwoty(
                     } else {
                         zbierz_kwoty(val, glebokosc + 1, w_tablicy, waluta, root, out);
                     }
+                }
+            }
+            // Suma wiersza nie jest kolejnym obciążeniem. Zgodną już widać w działaniu,
+            // a rozbieżną pokazujemy osobno, bez dodawania do cen.
+            if let Some(i) = cena {
+                let razem = out[i].wartosc * out[i].ilosc.unwrap_or(1.0);
+                sumy.retain(|&j| {
+                    let zgodna = out[j].waluta == out[i].waluta && (out[j].wartosc - razem).abs() < 0.005;
+                    if !zgodna {
+                        out[j].pozycja = false;
+                        out[j].rozbieznosc = true;
+                    }
+                    zgodna
+                });
+                for j in sumy.into_iter().rev() {
+                    out.remove(j);
                 }
             }
         }
@@ -516,7 +542,10 @@ fn opisz_kwote(dane: &Value, zrodlo: &Value) -> (String, bool) {
             let ile = grupa.ceny.entry((&k.tekst, k.wartosc.to_bits())).or_default();
             ile[usize::from(i >= z_danych)] += k.ilosc.unwrap_or(1.0);
         } else if k.tekst != glowna.tekst
-            && (k.waluta != glowna.waluta || k.wartosc > glowna.wartosc || glowna.wartosc.is_infinite())
+            && (k.rozbieznosc
+                || k.waluta != glowna.waluta
+                || k.wartosc > glowna.wartosc
+                || glowna.wartosc.is_infinite())
             && !inne.contains(&k.tekst.as_str())
         {
             inne.push(&k.tekst);
