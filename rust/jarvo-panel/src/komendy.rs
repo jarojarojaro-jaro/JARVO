@@ -6271,6 +6271,33 @@ mod testy {
         assert_eq!(pytania.load(SeqCst), 1);
     }
 
+    /// Awaria bramy: jedna próba dla wszystkich czekających, a nie kolejka prób.
+    #[tokio::test]
+    async fn nieudana_lista_startu_obsluguje_wszystkich_czekajacych() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let rodzaj = RodzajPomocnika::Start;
+        for awaria in [None, Some(json!({"opcje": {"niepelne": true}}))] {
+            let pamiec = Arc::new(Mutex::new(PamiecPomocnika::default()));
+            zapamietaj_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), Arc::new(json!("ostatnia")));
+            zablokuj(&pamiec).start.get_mut("jarvo").unwrap().at -= 31.0;
+            let pytania = Arc::new(AtomicUsize::new(0));
+            let pytaj = async || {
+                let (pytania, awaria) = (pytania.clone(), awaria.clone());
+                let pytanie = || async move {
+                    pytania.fetch_add(1, SeqCst);
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    awaria
+                };
+                pamietana_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), pytanie).await
+            };
+            let (a, b, c) = tokio::join!(pytaj(), pytaj(), pytaj());
+            for w in [a, b, c] {
+                assert_eq!(w.as_deref(), Some(&json!("ostatnia")));
+            }
+            assert_eq!(pytania.load(SeqCst), 1);
+        }
+    }
+
     /// Gdy pytający czekał na zamek, weszła inna lista i też zdążyła się zestarzeć: świeża odpowiedź ją zastępuje.
     #[tokio::test]
     async fn po_czekaniu_na_zamek_swieza_lista_startu_zostaje_w_pamieci() {
