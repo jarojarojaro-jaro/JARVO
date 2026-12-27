@@ -854,6 +854,37 @@ for (const jezyk of ["pl", "en"]) test(`Cofnięty wybór „Do:” na starcie od
   } finally { T.wymus = null; }
 });
 
+// Zgoda na płatność: komponent z własnym stanem i atrapą serwera; `odczyt`: czy rozmowa odświeża się po decyzji
+const zgodaPlatnosci = (jezyk, serwer, odczyt = async () => {}) => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const wolania = [], w = { wolania };
+  let Zgoda, drzewo = [];
+  const r = miniReact(utworzSklep({}), () => Zgoda({ prosba: { kwota: "49 zł", odbiorca: "sklep.pl" }, pozycja: "m1", tak: "czeka", ctx: { watek: "w1" } }));
+  const api = { rozmowy: { zgodaPlatnosci: (...a) => { wolania.push("zgoda"); return serwer(...a); }, odmowaPlatnosci: (...a) => { wolania.push("odmowa"); return serwer(...a); } } };
+  const ctx = vm.createContext({ ...r.haki, Os, api, T: (k) => SLOWNIK[jezyk][k], isPL: () => jezyk === "pl", cx: () => "", Przycisk: "button", Ikona: 0,
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props: props || {}, dzieci })),
+    akcje: { otworzWatek: (...a) => { wolania.push(["odczyt", ...a]); return odczyt(); }, dociagnijOs: (id) => wolania.push(["ponawiany", id]) } });
+  Zgoda = vm.runInContext(zrodloStartu("32-wiadomosc.js") + "\n;ZgodaPlatnosci", ctx);
+  const rysuj = () => r.rysuj((x) => { drzewo = drzewoHtm(x); });
+  w.przyciski = () => drzewo.filter((x) => x?.typ === "button").map((x) => !!x.props.disabled);
+  w.blad = () => drzewo.find((x) => x?.props?.role === "alert")?.dzieci[0];
+  w.kliknij = async (co) => { drzewo.find((x) => x?.props?.["data-tak"] === co).props.onClick(); rysuj(); await new Promise(setImmediate); rysuj(); };
+  rysuj();
+  return w;
+};
+for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
+  for (const co of ["platnosc", "nie"]) {
+    const w = zgodaPlatnosci(jezyk, async () => ({}), async () => { throw new Error("siec"); });
+    eq(w.przyciski(), [false, false]);
+    await w.kliknij(co);
+    eq(w.przyciski(), [true, true]);           // drugi klik cofnąłby zapisaną zgodę
+    eq(w.wolania, [co === "nie" ? "odmowa" : "zgoda", ["odczyt", "w1", true], ["ponawiany", "w1"]]);
+  }
+  const w = zgodaPlatnosci(jezyk, async () => { throw Object.assign(new Error("x"), { tekst: () => "x" }); });
+  await w.kliknij("platnosc");
+  eq([w.przyciski(), w.wolania], [[false, false], ["zgoda"]]);
+});
+
 // Imię i firma właściciela są w odpowiedzi startowej: ekran startu wita po imieniu także po odświeżeniu strony
 for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));

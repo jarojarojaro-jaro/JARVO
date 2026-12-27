@@ -200,7 +200,8 @@ function ZgodaPlatnosci({ prosba, pozycja, tak, ctx }) {
     setStan("wysyla");
     try {
       await wyslij(ctx.watek, { ...prosba, pozycja });
-      setStan(null);
+      // przyciski zostają zablokowane, aż w rozmowie stanie decyzja; bez strumienia przychodzi tym odczytem
+      akcje.otworzWatek(ctx.watek, true).catch(() => akcje.dociagnijOs(ctx.watek));
     } catch (e) { setStan({ blad: (e && e.message) || T("plat.blad") }); }
   };
   const wysyla = stan === "wysyla";
