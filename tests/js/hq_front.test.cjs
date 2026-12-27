@@ -1732,6 +1732,7 @@ test("Teraz we flocie: agent z modelem pracuje, choć nie zajmuje procesora, a r
   eq(stoi.map((x) => x.opis), ["czeka na swoje prace w tle · w pamięci 1,0 GB", "GPT 6.3 Astra · w pamięci 1,0 GB"]);
   assert.strictEqual(ostWolneTekst(stoi), "Bez pracy: Kernel");
   assert.strictEqual(ostWolneTekst([{ id: "colab", nazwa: "Colab" }, ...stoi]), "Bez pracy: Kernel, Colab");                        // Operator czeka, więc nie jest wolny
+  assert.strictEqual(ostWolneTekst(stoi.slice(0, 1)), "Operator: czeka na swoje prace w tle");                                      // sam czekający nie znika z widoku
   eq([{ rodzaj: "usluga", nazwa: "run-p799604-i4998065" }, { rodzaj: "usluga", nazwa: "Navidrome" }].map(ostNazwa), ["Jednorazowe polecenie", "Navidrome"]);
   assert.strictEqual(osfBezZnakow("**12/12 testów** przeszło, `x` __y__ ## Dalej"), "12/12 testów przeszło, x y Dalej");
 });

@@ -194,8 +194,10 @@ function ostWolneTekst(wolne) {
   const ciezkie = dobre.filter((m) => m.ciezka), licz = ciezkie.length > 1;
   const reszta = (stoi) => dobre.filter((m) => !!m.opis === stoi && (!licz || !m.ciezka)).map((m) => m.nazwa);
   const nazwy = [...reszta(true), licz && T("ost.maszyn", { n: ciezkie.length }), ...reszta(false)].filter(Boolean);
-  return [nazwy.length > 0 && T("ost.bez_pracy", { kto: nazwy.join(", ") }),
+  const tekst = [nazwy.length > 0 && T("ost.bez_pracy", { kto: nazwy.join(", ") }),
     zle.length > 0 && T("ost.niedostepne", { kto: zle.map((m) => m.nazwa).join(", ") })].filter(Boolean).join(" · ");
+  // sama sesja, która czeka na swoje prace w tle: linia zostaje, żeby dało się ją rozwinąć
+  return tekst || wolne.filter((m) => m.czeka).map((m) => `${m.nazwa}: ${T("ost.czeka_w_tle")}`).join(" · ");
 }
 function OstWolne({ wolne }) {
   const [otwarte, setOtwarte] = useState(false);

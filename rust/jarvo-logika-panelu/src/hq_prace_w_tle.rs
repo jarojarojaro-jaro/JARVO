@@ -651,6 +651,8 @@ impl Praca {
                 .take(if self.wpis.pomocnik { 1 } else { DRZEWO_MAKS })
                 .find_map(|pid| log_procesu(proc, *pid))
             && self.log.as_ref().is_none_or(|l| l.plik != plik)
+            // pomocnik bez programu nad agentem: wyjście głównego procesu to odpowiedź
+            && self.odpowiedz.as_ref().is_none_or(|o| o.plik.as_ref() != Some(&plik))
             && !ot.poufny(&plik.to_string_lossy())
         {
             self.log = Some(Log::nowy(plik));
@@ -958,8 +960,9 @@ impl Prace {
 
     /// Agenci, którzy skończyli, gdy panel nie działał. Kodu wyjścia już nie ma, więc stan i czas mówi transkrypt.
     fn poza_panelem(&mut self, teraz: f64, obecne: &HashSet<(String, i64)>) {
-        for z in std::mem::take(&mut self.znane) {
-            self.zmiana_zapisu = true;
+        let znane = std::mem::take(&mut self.znane);
+        let ile = znane.len();
+        for z in znane {
             let napis = |klucz: &str| z[klucz].as_str().unwrap_or("");
             let (nr, od, sesja) = (napis("nr"), z["od"].as_i64().unwrap_or(0), napis("sesja"));
             if obecne.contains(&(nr.to_owned(), od)) {
@@ -982,6 +985,8 @@ impl Prace {
             self.konce
                 .push(koniec_agenta(nr, od, (napis("nazwa"), napis("opis")), koniec, sesja));
         }
+        // wpis, którego transkryptu dalej nie da się odczytać, zostaje bez zmiany, więc nie ma czego zapisywać
+        self.zmiana_zapisu |= self.znane.len() != ile;
     }
 
     /// Czujka jednostki i praca, która w tej jednostce zgłosiła się sama, to jedna praca.
@@ -1454,6 +1459,31 @@ mod testy {
             prace.tik(t, &mut Atrapa);
         }
         assert!(prace.wez_konce().is_empty());
+    }
+
+    #[test]
+    fn transkrypt_nie_do_odczytu_nie_wymusza_zapisu_co_przeglad() {
+        let s = Skrzynka::nowa();
+        // katalog w miejscu transkryptu: odczyt kończy się błędem innym niż brak pliku
+        let sesja = s.0.join("sesja.jsonl");
+        fs::create_dir(&sesja).unwrap();
+        let znany = json!({"nr": "7", "od": 1, "nazwa": "Neon", "opis": "przegląd", "sesja": sesja});
+        let mut prace = s.prace_po_starcie(vec![znany]);
+        let mut t = 100.0;
+        for _ in 0..3 {
+            t += CO_ILE_S;
+            prace.tik(t, &mut Atrapa);
+            assert!(prace.zapis().is_none());
+        }
+        assert!(prace.wez_konce().is_empty());
+        // transkrypt zniknął: wpis schodzi i zapis jest potrzebny raz
+        fs::remove_dir(&sesja).unwrap();
+        t += CO_ILE_S;
+        prace.tik(t, &mut Atrapa);
+        assert_eq!(prace.zapis().unwrap(), Vec::<Value>::new());
+        t += CO_ILE_S;
+        prace.tik(t, &mut Atrapa);
+        assert!(prace.zapis().is_none());
     }
 
     #[test]

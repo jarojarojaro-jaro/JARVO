@@ -2874,7 +2874,7 @@ fn podpisz_nadawcow(conn: &Connection) -> rusqlite::Result<()> {
         return Ok(());
     }
     let wpisy: Vec<(String, String)> = conn
-        .prepare("SELECT id, prompt FROM zadania WHERE zlecil = 'JARO' AND substr(ltrim(prompt), 1, 1) IN ('[', '(')")?
+        .prepare("SELECT id, prompt FROM zadania WHERE zlecil = 'JARO'")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let t = conn.unchecked_transaction()?;
@@ -2883,10 +2883,14 @@ fn podpisz_nadawcow(conn: &Connection) -> rusqlite::Result<()> {
             t.execute("UPDATE zadania SET zlecil = ? WHERE id = ?", params![kto, id])?;
         }
     }
-    t.execute(
-        "UPDATE zadania SET zlecil = 'jarvo' WHERE zlecil = 'Operator' AND rodzaj = 'omp' AND ltrim(prompt) LIKE 'Od Jarva%'",
-        [],
-    )?;
+    // te same warunki co przy nowym wpisie: białe znaki na początku nie liczą się, wielkość liter tak
+    let od_jarva: Vec<(String, String)> = t
+        .prepare("SELECT id, prompt FROM zadania WHERE zlecil = 'Operator' AND rodzaj = 'omp'")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, _) in od_jarva.iter().filter(|(_, p)| p.trim_start().starts_with("Od Jarva")) {
+        t.execute("UPDATE zadania SET zlecil = 'jarvo' WHERE id = ?", [id])?;
+    }
     t.execute(
         "INSERT OR REPLACE INTO stan (klucz, wartosc) VALUES ('nadawcy', '1')",
         [],

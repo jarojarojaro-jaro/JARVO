@@ -1108,7 +1108,8 @@ impl Rejestr {
     fn model_wybrany(&self, wid: &str, agent: &str) -> Option<String> {
         let db = self.db().ok()?;
         let m = db.model_czlonka(db.polaczenie(), wid, agent).ok()??;
-        Some(jako_tekst(m.get("model")))
+        // wpis z samymi opcjami (wysiłek, tryb szybki) nie wybiera modelu
+        Some(jako_tekst(m.get("model"))).filter(|m| !m.is_empty())
     }
 
     fn obraz_wprost(&self) -> bool {

@@ -484,7 +484,8 @@ impl Teraz {
 }
 
 impl Teraz {
-    /// Od kiedy ktoś pracuje na każdej z zajętych maszyn i urządzeń poza serwerem.
+    /// Od kiedy ktoś pracuje na każdej z maszyn i urządzeń poza serwerem, na których teraz widać pracę. Przerwa między
+    /// poleceniami zostaje w pamięci, ale nie w obrazie: obciążenie spoza floty nie dostaje początku skończonej pracy.
     fn zajete_od(&mut self, prace: &[Value], teraz: f64) -> Value {
         self.zajete.retain(|_, (_, widac)| teraz - *widac < PRZERWA_S);
         for z in prace.iter().filter_map(|p| p["gdzie"].as_array()).flatten() {
@@ -492,14 +493,16 @@ impl Teraz {
                 self.zajete.entry(z.to_owned()).or_insert((teraz, teraz)).1 = teraz;
             }
         }
-        self.zajete.iter().map(|(z, (od, _))| (z.clone(), json!(od))).collect()
+        let widac_teraz = self.zajete.iter().filter(|(_, (_, widac))| *widac == teraz);
+        widac_teraz.map(|(z, (od, _))| (z.clone(), json!(od))).collect()
     }
 }
 
 /// Agent z nazwy sesji Hermesa, którą założył panel (`jarvo_r_<agent>_…`); inna sesja jest Jarva.
 fn agent_sesji(sesja: &str) -> &str {
     let agent = sesja.strip_prefix("jarvo_r_").and_then(|r| r.split('_').next());
-    agent.map_or("jarvo", |a| a.split("-lekki-").next().unwrap_or(a))
+    let agent = agent.map(|a| a.split("-lekki-").next().unwrap_or(a));
+    agent.filter(|a| !a.is_empty()).unwrap_or("jarvo")
 }
 
 fn model_sesji(w: &Wpis) -> String {
@@ -673,7 +676,8 @@ mod testy {
         let praca = [json!({"gdzie": ["serwer", "flota-02"], "od": 10.0})];
         let nic = [json!({"gdzie": ["serwer"]})];
         assert_eq!(t.zajete_od(&praca, 1000.0), json!({"flota-02": 1000.0}));
-        t.zajete_od(&nic, 1060.0);
+        // w przerwie między poleceniami obraz nie podaje początku, a po niej wraca ten sam
+        assert_eq!(t.zajete_od(&nic, 1060.0), json!({}));
         assert_eq!(t.zajete_od(&praca, 1100.0), json!({"flota-02": 1000.0}));
         // nowy start panelu bierze początek z ostatniego obrazu
         let obraz = json!({"at": 1100.0, "zajete_od": {"flota-02": 1000.0}});
@@ -762,6 +766,13 @@ mod testy {
             (&json!("s:op/Goose"), &json!(70.0))
         );
         assert_eq!(wez("sesja:jarvo_r_jarvo-web_nab12")["agent"], "jarvo-web");
+        for (sesja, agent) in [
+            ("jarvo_r__abc", "jarvo"),
+            ("jarvo_r_-lekki-1_x", "jarvo"),
+            ("inna", "jarvo"),
+        ] {
+            assert_eq!(agent_sesji(sesja), agent, "{sesja}");
+        }
         assert!(!prace.iter().any(|p| p["nazwa"] == "Dawny" || p["nazwa"] == "navidrome"));
         let suma: f64 = prace.iter().map(|p| p["cpu"].as_f64().unwrap()).sum();
         assert!((suma - 3.6).abs() < 0.05, "{suma}");
