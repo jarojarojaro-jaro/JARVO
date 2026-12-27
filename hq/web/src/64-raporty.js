@@ -447,7 +447,7 @@ const dniMiedzy = (a, b) => Math.round((granicyDnia(kluczDnia(b)).od - granicyDn
 function zdanieListy(d) {
   const ile = (r) => d.wierzch.filter((x) => x.rodzaj === r).length + (d.w_toku || []).filter((x) => grupaPracy(x) === r).length;
   // każde otwarte pytanie, także na starszych kartach; fakty z jednej karty podaje się razem, więc to jedno
-  const pytania = [...d.wierzch, ...(d.dawno || [])].reduce((n, k) => n + (k.rodzaj === "decyzja" ? razemAkt(otwarteAkt(k)).length : 0), 0);
+  const pytania = [...d.wierzch, ...(d.dawno || [])].reduce((n, k) => n + razemAkt(otwarteAkt(k)).length, 0);
   const cz = [["akt.n_decyzje", pytania], ["akt.n_zepsute", ile("zepsute")], ["akt.n_w_toku", ile("w_toku")], ["akt.n_gotowe", ile("gotowe")]].filter(([, n]) => n);
   const nic = !cz.some(([k]) => k === "akt.n_decyzje");
   return `${cz.length ? `${cz.map(([k, n]) => T(k, { n })).join(", ")}. ` : ""}${nic ? T("akt.nic") : ""}`.trim();
@@ -665,7 +665,9 @@ function KartaAkt({ k, rozmowca, cicha, wBriefie }) {
   const odloz = (ts) => zmien({ akcja: "odloz", do: ts }, ts ? T("akt.odlozone_do", { kiedy: `${Czas.data(ts, teraz)} ${Czas.godzina(ts)}` }) : T("akt.odlozone_zmiana"));
   const [dx, gest] = useWLewo(cicha || wBriefie ? null : () => odloz(jutroRano()));
   const id = `akt-${k.id}`;
-  const pytania = k.rodzaj === "decyzja" && cicha !== "zalatwione" ? razemAkt(otwarteAkt(k)) : [];
+  // Starsze karty bez modelu mogły zawierać pytanie także przy awarii.
+  const pytania = cicha !== "zalatwione" ? razemAkt(otwarteAkt(k)) : [];
+  const awaria = k.rodzaj === "zepsute" && !pytania.length;
   const zwiniete = !odpowiedz && !wBriefie && !pytania.some((nry) => SzkiceAkt.has(kluczAkt(k, nry)) || Odpowiedzi.daj(k, nry));
   const pelna = wBriefie || zrodla;
   return html`<article class=${cx("j-akt", `is-${k.rodzaj}`, k.nowa && "is-nowa", dx < 0 && "is-gest", dx <= -PROG_GESTU && "is-prog")} aria-labelledby=${id} data-sprawa=${k.id}
@@ -683,15 +685,15 @@ function KartaAkt({ k, rozmowca, cicha, wBriefie }) {
       if (!pelna && (i > 1 || /\S+\.(?:md|csv|pdf|json|txt|zip|log)\b|(?:^|\s)\/\S+\//i.test(t))) return null;
       return html`<p key=${i} class="j-akt-z">${pelna ? t : sednoAkt(t)}</p>`;
     })}
-    ${k.rodzaj === "zepsute" && html`<p class="j-akt-potem">${T("akt.zespol")}</p>`}
+    ${awaria && html`<p class="j-akt-potem">${T("akt.zespol")}</p>`}
     ${pelna && ObrazekAkt({ link: k.link })}
     ${pytania.length > 0 && html`<div class="j-akt-pyt">${pytania.map((nry) => html`<${PytanieAkt} key=${kluczAkt(k, nry)} k=${k} nry=${nry} rozmowca=${rozmowca} kto=${kto} termin=${true} zwiniete=${zwiniete}/>`)}</div>`}
     <footer>
       ${pytania.length > 0 && rozmowca && zwiniete && html`<${Przycisk} rodzaj="glowny" ikona="turn" onClick=${() => setOdpowiedz(true)}>${T("rap.odpowiedz")}</${Przycisk}>`}
       ${pelna && k.link && !obrazekAkt(k.link) && html`<${LinkAkt} link=${k.link} rodzaj=${k.rodzaj === "decyzja" ? "zwykly" : "glowny"}/>`}
-      ${k.rodzaj === "zepsute" && rozmowca && cicha !== "zalatwione" && (pelna || naprawa) && (naprawa ? html`<span class="j-akt-naprawa" role="status">${T("akt.wysylam", { kto })}</span><${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, null)}>${T("akt.cofnij")}</${Przycisk}>`
+      ${awaria && rozmowca && cicha !== "zalatwione" && (pelna || naprawa) && (naprawa ? html`<span class="j-akt-naprawa" role="status">${T("akt.wysylam", { kto })}</span><${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, null)}>${T("akt.cofnij")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="glowny" ikona="wrench" onClick=${() => Odpowiedzi.dodaj(k, null, T("akt.napraw_tekst"), rozmowca)}>${T("akt.napraw")}</${Przycisk}>`)}
-      ${k.rodzaj !== "decyzja" && cicha !== "zalatwione" && !(wBriefie && k.rodzaj !== "zepsute" && !k.pytania.length) && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, T("akt.zalatwione_ok"))}>${T("akt.mam")}</${Przycisk}>`}
+      ${!pytania.length && k.rodzaj !== "decyzja" && cicha !== "zalatwione" && !(wBriefie && !awaria && !k.pytania.length) && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, T("akt.zalatwione_ok"))}>${T("akt.mam")}</${Przycisk}>`}
       ${cicha ? k.wraca && html`<${Przycisk} rodzaj="cichy" onClick=${() => zmienSprawe(k.id, { akcja: "przywroc" })}>${T("akt.przywroc")}</${Przycisk}>`
         : pelna && html`<${Przycisk} rodzaj="cichy" aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${(e) => setMenu(menu ? null : e.currentTarget)}>${T("akt.odloz")}<${Ikona} n="down" r=${14}/></${Przycisk}>`}
       ${!wBriefie && html`<${RozwinAkt} otwarte=${zrodla} ustaw=${setZrodla}/>`}

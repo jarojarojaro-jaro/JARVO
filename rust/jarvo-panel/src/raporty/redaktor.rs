@@ -436,12 +436,6 @@ fn ten_sam_widok(a: &Karta, b: &Karta) -> bool {
 fn surowa_karta(w: &Wpis) -> Option<Karta> {
     let s: Value = serde_json::from_str(&streszczenie::zapis(&w.tekst, false)).ok()?;
     let stan = s.get("stan").and_then(Value::as_str)?;
-    let rodzaj = match stan {
-        "decyzja" => "decyzja",
-        "problem" => "zepsute",
-        _ if w.przypomnienie => "wiedz",
-        _ => return None,
-    };
     let sam = |t: &str| Tekst {
         pl: t.to_owned(),
         en: t.to_owned(),
@@ -460,9 +454,13 @@ fn surowa_karta(w: &Wpis) -> Option<Karta> {
             ..Pytanie::default()
         })
         .collect();
-    if rodzaj == "decyzja" && pytania.is_empty() {
-        return None;
-    }
+    let rodzaj = match stan {
+        _ if !pytania.is_empty() => "decyzja",
+        "problem" => "zepsute",
+        "decyzja" => return None,
+        _ if w.przypomnienie => "wiedz",
+        _ => return None,
+    };
     let sedno = sam(s.get("sedno").and_then(Value::as_str)?);
     Some(Karta {
         rodzaj: rodzaj.to_owned(),
@@ -2105,6 +2103,20 @@ mod testy {
         .unwrap();
         assert!(pytanie.contains("jarvo-hacker: Konkurs OOBE"), "{pytanie}");
         assert_eq!(p.los("w2"), "reszta");
+    }
+
+    #[test]
+    fn aktualizacje_bez_modelu_awaria_z_pytaniem_czeka_na_decyzje() {
+        let p = Proba::nowa();
+        let pytanie = "Czy mam przełączyć pocztę na zapasowy serwer?";
+        let raport = format!("SEDNO: Awaria serwera pocztowego.\n\nDo decyzji:\n1. {pytanie}");
+        p.wpis("w1", TERAZ, &raport, false);
+        p.a.redaguj(TERAZ, true, &mut |_, _| Err("limit".into())).unwrap();
+        let karty = p.grupa("wierzch");
+        assert_eq!(karty[0]["rodzaj"], "decyzja");
+        assert_eq!(karty[0]["pytania"][0]["pl"], pytanie);
+        p.odpowiedz(karty[0]["id"].as_i64().unwrap(), 0, "nie", Value::Null);
+        assert!(p.grupa("wierzch").is_empty());
     }
 
     #[test]

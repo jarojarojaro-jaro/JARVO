@@ -1815,6 +1815,24 @@ const tekstAkt = (K, wlasciwosci) => {
 const raportAkt = (x) => ({ id: "h", profil: "jarvo-hacker", rodzaj: "hacker", nazwa: "HACKER", ts: 5, tekst: "Raport.", sedno: "Jeden konkurs.", pytania: [], ...x });
 const razy = (t, co) => t.split(co).length - 1;
 
+test("Aktualizacje PL i EN: otwarte pytanie na zapisanej karcie awarii wymaga odpowiedzi", () => {
+  const pytanie = { pl: "Przełączyć pocztę?", en: "Switch mail servers?" };
+  const k = { id: 8, profil: "jarvo", rodzaj: "zepsute", zmieniona: 5, nowa: true, wpisy: [], zdania: [],
+    tytul: { pl: "Awaria poczty", en: "Mail outage" }, pytania: [pytanie] };
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [{ cel: "jarvo", nazwa: "Jarvo", watek_id: "w_1" }], agenci: {} }));
+  for (const j of ["pl", "en"]) {
+    T.wymus = j;
+    M.ListaAkt.dane = listaAkt({ wierzch: [k] });
+    const t = tekstAkt(M.Lista, {});
+    assert.ok(t.includes(pytanie[j]) && t.includes(j === "pl" ? "Odpowiedz" : "Reply"), t);
+    assert.ok(!t.includes(T("akt.zespol")) && !t.includes(T("akt.nic")) && !t.includes(T("akt.mam")), t);
+    M.ListaAkt.dane = listaAkt({ wierzch: [{ ...k, pytania: [] }] });
+    assert.ok(tekstAkt(M.Lista, {}).includes(T("akt.zespol")));
+  }
+  M.ListaAkt.dane = null; T.wymus = null;
+  M.sklep.ustaw((s) => ({ ...s, rozmowcy: [] }));
+});
+
 test("Aktualizacje PL i EN: pytanie na początku, potem przeszkoda zespołu i wynik, odpowiedź znika po odświeżeniu", () => {
   const p = { pl: "Opublikować stronę?", en: "Publish the website?", powod: "cel" };
   const k = (id, rodzaj, pl, en, pytania = []) => ({ id, rodzaj, tytul: { pl, en }, zmieniona: ts("2026-12-24T11:33"),
