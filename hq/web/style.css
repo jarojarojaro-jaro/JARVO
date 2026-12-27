@@ -1695,6 +1695,12 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-czeka-w { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; width: 100%; padding: 10px 14px 10px 16px; text-align: left;
   background: var(--j-tlo-karta); transition: background .24s var(--j-ease); }
 .j-czeka-w:hover { background: var(--j-tlo-3); }
+.j-czeka-pytanie { min-width: 0; padding: 12px 16px; background: var(--j-tlo-karta); overflow-wrap: anywhere; }
+.j-karta-pytanie, .j-karta-przeszkoda { margin: 10px 0 0; font-size: 14px; line-height: 1.5; color: var(--j-tresc); overflow-wrap: anywhere; }
+.j-karta-pytanie textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 8px; resize: vertical;
+  font: inherit; font-size: 16px; color: var(--j-tekst); background: var(--j-wneka); border: 1px solid var(--j-linia-2); }
+.j-karta-pytanie button { min-height: 44px; }
+.j-karta-pytanie [role="alert"] { display: block; color: var(--j-blad); }
 .j-czeka-w .j-awatar, .j-podp-b .j-awatar { grid-row: span 2; }
 .j-czeka-w b { font-size: 14px; font-weight: 600; color: var(--j-tekst); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .j-czeka-w small { font-size: 12.5px; color: var(--j-tekst-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

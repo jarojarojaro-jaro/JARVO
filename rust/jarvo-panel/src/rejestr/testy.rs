@@ -114,6 +114,46 @@ fn model_na_tym_komputerze_i_konto_z_logowaniem_maja_swoje_komunikaty() {
     assert!(blad_modelu("list index out of range", "", "openrouter", "", "").is_none());
 }
 
+#[tokio::test]
+async fn blokada_321_po_odczekaniu_w_kolejce_nie_idzie_do_bramy() {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    let tablica = Connection::open(home.join("kanban.db")).unwrap();
+    tablica
+        .execute_batch(
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, current_run_id INTEGER);
+             CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT);
+             CREATE TABLE task_events (id INTEGER PRIMARY KEY, task_id TEXT, run_id INTEGER, kind TEXT);
+             INSERT INTO tasks VALUES ('t_aaaa','blocked',NULL);
+             INSERT INTO task_runs VALUES (10,'t_aaaa');
+             INSERT INTO task_events VALUES (123,'t_aaaa',10,'blocked');",
+        )
+        .unwrap();
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = Rejestr::nowy(home, hub, brama, lokalne);
+    let db = rej.db().unwrap();
+    let w = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+    let pola = serde_json::json!({"watek_id": w["id"], "agent": "jarvo", "rola": "rozmowa", "zrodlo": "system",
+        "lancuch_id": "kanban:default:t_aaaa:123", "lancuch_zrodlo": "budzenie", "zaplecze": "hermes",
+        "payload": {"tekst": "[kanban] Task t_aaaa blocked; needs attention.", "obrazy": []}});
+    let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+    let pid = jako_tekst(p.get("id"));
+    tablica
+        .execute_batch(
+            "UPDATE tasks SET status='running',current_run_id=11; INSERT INTO task_runs VALUES(11,'t_aaaa');",
+        )
+        .unwrap();
+    rej.przejdz(&p, "wysylanie", None, false, Map::new());
+    rej.wyslij(&pid).await;
+    let po = rej.przebieg(&pid).unwrap();
+    assert_eq!(po["stan"], "anulowane");
+    assert!(!po.get("wyslany_at").is_some_and(prawdziwa));
+    let watek = db.watek(db.polaczenie(), w["id"].as_str().unwrap()).unwrap().unwrap();
+    assert_eq!(watek["nieprzeczytane"], 0);
+}
+
 /// Rozmówca omp z jednym podagentem w katalogu sesji. Każdy `start` to panel uruchomiony od nowa na tych samych danych.
 struct SesjaOmp(tempfile::TempDir);
 

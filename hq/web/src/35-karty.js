@@ -22,16 +22,21 @@ function useKartyWatku(watek, ids) {
   const klucz = ids.join(",");
   useEffect(() => {
     if (!klucz) return undefined;
-    let zywy = true, czas = 0;
+    let zywy = true, czas = 0, numer = 0;
     const wczytaj = async () => {
+      const odczyt = ++numer;
       clearTimeout(czas);
       if (document.visibilityState === "visible") {
         try {
           const odp = await api.karty.stan(klucz.split(","));
-          if (zywy && odp && odp.karty) sklep.ustaw((s) => ({ ...s, karty: { ...s.karty, ...odp.karty } }));
+          if (zywy && odczyt === numer && odp && odp.karty) sklep.ustaw((s) => {
+            const karty = { ...s.karty, ...odp.karty };
+            for (const id of ids) if (!odp.karty[id] && karty[id]?.pytanie) delete karty[id];
+            return { ...s, karty };
+          });
         } catch (_) { /* serwer się restartuje: zostaje ostatni stan, następna próba za chwilę */ }
       }
-      if (!zywy) return;
+      if (!zywy || odczyt !== numer) return;
       const k = sklep.stan().karty || {};
       if (klucz.split(",").some((id) => !k[id] || !KARTY_KONCOWE.has(k[id].etap))) czas = setTimeout(wczytaj, KARTY_CO_MS);
     };
@@ -45,14 +50,60 @@ function useKartyWatku(watek, ids) {
 
 // czas pracy na żywo („2:14”) albo całkowity po końcu
 function CzasKarty({ k }) {
-  const trwa = !!k.od && !KARTY_KONCOWE.has(k.etap) && k.etap !== "czeka";
+  const trwa = !!k.od && !KARTY_KONCOWE.has(k.etap) && k.etap !== "czeka" && k.etap !== "zablokowana";
   const teraz = useTeraz(1000, trwa);
   if (!k.od) return null;
   const koniec = k.koniec || (trwa ? teraz : null);
   return koniec ? html`<span class="j-karta-czas">${Czas.trwanie(Math.max(0, koniec - k.od))}</span>` : null;
 }
 
-const opisEtapu = (k) => T(`karta.e_${k.etap}`, { agent: nazwaAgenta(k.agent), sedzia: nazwaAgenta(k.przypisany || "jarvo") });
+const opisEtapu = (k) => T(k.pytanie ? "karta.decyzja" : `karta.e_${k.etap}`, { agent: nazwaAgenta(k.agent), sedzia: nazwaAgenta(k.przypisany || "jarvo") });
+
+function CzasBlokady({ k }) {
+  const teraz = useTeraz(1000, true);
+  return html`<small class="j-karta-czas">${T("karta.czas_blokady", {
+    praca: Czas.trwanie(k.czas_pracy), czeka: Czas.trwanie(Math.max(0, teraz - k.czeka_od)),
+  })}</small>`;
+}
+
+// Szkic należy do konkretnej blokady w tej karcie przeglądarki, nie do kompozytora rozmowy.
+function PytanieKarty({ k, naStarcie }) {
+  const klucz = `jarvo.odpowiedz.${k.task_id}.${k.pytanie}`;
+  const [szkic] = useState(() => { try { return sessionStorage.getItem(klucz) || ""; } catch (_) { return ""; } });
+  const wysylam = useRef(false);
+  const [trwa, setTrwa] = useState(false);
+  const [koniec, setKoniec] = useState("");
+  const [blad, setBlad] = useState("");
+  const wyslij = async (e) => {
+    e.preventDefault();
+    const tekst = e.currentTarget.elements.odpowiedz.value.trim();
+    if (!tekst || wysylam.current) return;
+    wysylam.current = true; setTrwa(true); setBlad("");
+    try {
+      await api.karty.odpowiedz(k.task_id, k.pytanie, tekst);
+      try { sessionStorage.removeItem(klucz); } catch (_) { /* tryb prywatny */ }
+      setKoniec("karta.zapisano");
+    } catch (err) {
+      if (err.status !== 409) {
+        wysylam.current = false; setTrwa(false); setBlad(bladTekst(err));
+        return;
+      }
+      setKoniec("karta.zamkniete");
+    }
+    if (naStarcie) akcje.wczytajPodpowiedzi();
+  };
+  if (koniec) return html`<p role="status">${T(koniec)}</p>`;
+  return html`<form class="j-karta-pytanie" onSubmit=${wyslij}>
+    <label>${k.powod}
+      <textarea name="odpowiedz" rows="2" required maxlength="4000" disabled=${trwa} defaultValue=${szkic}
+        placeholder=${T("karta.odpowiedz")} onInput=${(e) => {
+          try { sessionStorage.setItem(klucz, e.currentTarget.value); } catch (_) { /* zostaje w polu */ }
+        }}></textarea>
+    </label>
+    ${blad && html`<span role="alert">${blad}</span>`}
+    <button class="j-link" type="submit" disabled=${trwa}>${T("karta.wyslij")}</button>
+  </form>`;
+}
 
 function PasekEtapow({ etap }) {
   const n = krokPaska(etap), zle = etap === "zablokowana" || etap === "porzucona";
@@ -64,7 +115,9 @@ function PasekEtapow({ etap }) {
 // jedna linia „co teraz”: ostatni krok sesji pracownika (czasownik + szczegół) albo jego ostatnie zdanie / notatka
 function TerazKarty({ k }) {
   const t = k.teraz;
-  if (k.etap === "zablokowana" || k.etap === "porzucona") {
+  if (k.pytanie) return html`<${PytanieKarty} key=${k.pytanie} k=${k}/>`;
+  if (k.etap === "zablokowana") return html`<p class="j-karta-przeszkoda">${k.powod} ${T("karta.zajmuje", { agent: nazwaAgenta(k.przypisany || k.agent || "jarvo") })}</p>`;
+  if (k.etap === "porzucona") {
     return k.powod ? html`<p class="j-karta-teraz is-zle"><${Ikona} n="alert" r=${14}/><span>${k.powod}</span></p>` : null;
   }
   if (KARTY_KONCOWE.has(k.etap) || k.etap === "czeka") return null;
@@ -153,6 +206,7 @@ function KartaPracy({ x, ctx }) {
       <span class="j-karta-etap"><span>${opisEtapu(karta)}</span><${CzasKarty} k=${karta}/></span>
     </header>
     <${PasekEtapow} etap=${karta.etap}/>
+    ${karta.czeka_od && html`<${CzasBlokady} k=${karta}/>`}
     <${TerazKarty} k=${karta}/>
     ${karta.etap === "gotowe" && (x.koniec_nizej
       ? karta.podsumowanie && html`<p class="j-karta-skrot">${karta.podsumowanie.split(/(?<=[.!?])\s/)[0]}</p>`

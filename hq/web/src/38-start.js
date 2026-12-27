@@ -77,32 +77,29 @@ function LiniaGotowosci({ got }) {
 }
 
 // ---- „Czeka na Ciebie”: zgody, pytania zespołu i nieudana praca (najwyżej 4). Zgoda i błąd otwierają wątek;
-// pytanie zespołu (zablokowana karta) wkłada do kompozytora nowej rozmowy z Jarvem odpowiedź z numerem karty
+// na pytanie odpowiada się wprost, tak samo jak na karcie w wątku
 function tytulCzeka(w) {
   if (w.rodzaj === "zgoda") return T("czeka.zgoda", { agent: nazwaAgenta(w.agent) });
-  if (w.rodzaj === "decyzja") return (w.liczba || 1) > 1 ? T("czeka.decyzje", { n: w.liczba }) : T("czeka.decyzja", { agent: nazwaAgenta(w.agent || "jarvo") });
+  if (w.rodzaj === "decyzja") return T("czeka.decyzja", { agent: nazwaAgenta(w.agent || "jarvo") });
   return T("czeka.blad", { agent: nazwaAgenta(w.agent) });
 }
-function otworzCzeka(w, koordynator) {
-  if (w.rodzaj !== "decyzja") return Trasa.idz({ widok: "watek", watek: w.watek });
-  const karta = String(w.przebieg || "").replace(/^d:/, "");
-  const tekst = (w.liczba || 1) > 1 ? T("czeka.decyzje_prosba")
-    : T("czeka.decyzja_prosba", { agent: nazwaAgenta(w.agent || "jarvo"), tytul: w.tytul || "", karta });
-  sklep.zmien("adresaci", { "0:nowa": koordynator });
-  akcje.doKompozytora("nowa", { tekst, fokus: true });
-}
 
-function CzekaNaCiebie({ wiersze, koordynator }) {
+function CzekaNaCiebie({ wiersze }) {
   const agenci = useSklep((s) => s.agenci);
   const id = useIdJarvo();
   if (!wiersze || !wiersze.length) return null;
   return html`<section class="j-czeka" aria-labelledby=${`${id}-c`}>
     <h2 class="j-lbl" id=${`${id}-c`}>${T("czeka.tytul")}</h2>
-    <div class="j-czeka-l">${wiersze.map((w) => html`<button type="button" class="j-czeka-w" key=${`${w.rodzaj}:${w.przebieg}`}
-        data-rodzaj=${w.rodzaj} onClick=${() => otworzCzeka(w, koordynator)}>
+    <div class="j-czeka-l">${wiersze.map((w) => w.rodzaj === "decyzja"
+      ? html`<section class="j-czeka-pytanie" key=${w.pytanie} data-rodzaj="decyzja">
+          <b>${tytulCzeka(w)}</b><div>${w.tytul}</div>
+          <${PytanieKarty} k=${w} naStarcie=${true}/>
+        </section>`
+      : html`<button type="button" class="j-czeka-w" key=${`${w.rodzaj}:${w.przebieg}`}
+        data-rodzaj=${w.rodzaj} onClick=${() => Trasa.idz({ widok: "watek", watek: w.watek })}>
       <${Awatar} agent=${agentWg(agenci, w.agent || "jarvo")} r=${30}/>
       <b>${tytulCzeka(w)}</b>
-      <small>${w.rodzaj === "decyzja" ? w.tytul || T("czeka.decyzje_opis") : w.tytul || T("watek.bez_tytulu")}</small>
+      <small>${w.tytul || T("watek.bez_tytulu")}</small>
       <span class="j-czeka-go">${T(w.akcja === "zobacz" ? "czeka.zobacz" : "czeka.napraw")}<${Ikona} n="right" r=${16}/></span></button>`)}</div>
   </section>`;
 }
@@ -190,6 +187,13 @@ function EkranStartu({ agent, proba = false }) {
   const podtytul = firma ? T("start.firma", { firma }) : nowy ? T("start.zespol", { n: ileAgentow }) : null;
   const pozycje = (oczekujace || []).map((o) => ({ rodzaj: "wlasciciel", id: `o:${o.klucz}`, ts: o.ts, tekst: o.tekst, oczekuje: o }));
   const czeka = (podp && podp.czeka) || [];
+  const saPytania = czeka.some((w) => w.rodzaj === "decyzja");
+  useEffect(() => {
+    const odswiez = () => { if (document.visibilityState === "visible") akcje.wczytajPodpowiedzi(); };
+    const t = saPytania && setInterval(odswiez, KARTY_CO_MS);
+    document.addEventListener("visibilitychange", odswiez);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", odswiez); };
+  }, [saPytania]);
   // bez modelu startery tylko by obiecywały pracę, której nikt nie zrobi: najpierw „Połącz”
   const startery = got && !(got.model || {}).polaczony ? [] : (podp && podp.podpowiedzi) || [];
   return html`<div class="j-start">
@@ -203,7 +207,7 @@ function EkranStartu({ agent, proba = false }) {
       ${pozycje.length > 0 && html`<div class="j-start-os">${pozycje.map((x) => html`<${WiadomoscWlasciciela} key=${x.id} x=${x} k="nowa"/>`)}</div>`}
       <${Kompozytor} key=${agent || "nowa"} start=${true} koordynator=${koordynator} proba=${proba}/>
       ${(czeka.length > 0 || startery.length > 0) && html`<div class="j-start-pod">
-        <${CzekaNaCiebie} wiersze=${czeka} koordynator=${koordynator}/>
+        <${CzekaNaCiebie} wiersze=${czeka}/>
         <${NaPoczatek} lista=${startery} koordynator=${koordynator}/>
       </div>`}
     </div>

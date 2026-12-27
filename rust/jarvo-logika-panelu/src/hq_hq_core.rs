@@ -314,11 +314,6 @@ fn jako_map<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Bl
     v.as_object().ok_or_else(|| atrybut(v, metoda))
 }
 
-fn jako_lista(v: &Value) -> Result<&Vec<Value>, Blad> {
-    v.as_array()
-        .ok_or_else(|| zly_typ(format!("'{}' object is not iterable", typ_pythona(v))))
-}
-
 fn wymagany<'a>(m: &'a Map<String, Value>, klucz: &str) -> Result<&'a Value, Blad> {
     m.get(klucz).ok_or_else(|| brak_klucza(klucz))
 }
@@ -1148,145 +1143,49 @@ pub fn activity_from_messages(messages: &[Value], limit: i64) -> Result<Vec<Valu
     Ok(wynik)
 }
 
-fn last_event_ref<'a>(events: &'a [Value], task_id: &Value, kind: &str) -> Result<Option<&'a Value>, Blad> {
-    for e in events {
-        let m = jako_map(e, "__getitem__")?;
-        let tid = wymagany(m, "task_id")?;
-        if !wartosci_rowne(tid, task_id) {
-            continue;
-        }
-        let k = wymagany(m, "kind")?;
-        if matches!(k, Value::String(s) if s == kind) {
-            return Ok(Some(e));
-        }
+/// Pytanie identyfikuje zdarzenie, nie sam numer karty. Nie domyślamy się pytania
+/// ze stanu blocked, błędu wykonawcy ani starszego powodu, gdy rodzaj blokady się zmienił.
+pub fn pytanie_karty(conn: &Connection, tid: &str) -> rusqlite::Result<Option<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.id, CAST(e.payload AS TEXT), e.created_at, t.title, t.assignee
+         FROM tasks t JOIN task_events e ON e.task_id=t.id
+         WHERE t.id=? AND t.status='blocked' AND t.block_kind='needs_input' AND e.kind='blocked'
+         ORDER BY e.id DESC LIMIT 1",
+    )?;
+    let mut rows = stmt.query([tid])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let id: i64 = row.get(0)?;
+    let payload = crate::hq_karty::json(&row.get::<_, Option<String>>(1)?.unwrap_or_default());
+    let Some(powod) = payload.get("reason").and_then(Value::as_str).map(str::trim) else {
+        return Ok(None);
+    };
+    if powod.is_empty()
+        || payload.get("kind").and_then(Value::as_str) != Some("needs_input")
+        || !crate::hq_budzenia::aktualne_zdarzenie(conn, tid, id)?
+    {
+        return Ok(None);
     }
-    Ok(None)
+    Ok(Some(serde_json::json!({
+        "task_id": tid, "pytanie": id, "reason": powod, "since": row.get::<_, i64>(2)?,
+        "title": row.get::<_, Option<String>>(3)?, "assignee": row.get::<_, Option<String>>(4)?,
+    })))
 }
 
-fn wartosc_lub_zero(v: Option<&Value>) -> Value {
-    match v {
-        Some(x) if prawdziwa_hq(x) => x.clone(),
-        _ => Value::Number(0i64.into()),
-    }
-}
-
-fn w_trojkacie(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => true,
-        Some(Value::String(s)) => s.is_empty() || s == "needs_input",
-        _ => false,
-    }
-}
-
-fn czy_none_lub_needs_input(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => true,
-        Some(Value::String(s)) => s == "needs_input",
-        _ => false,
-    }
-}
-
-/// `decisions(board)`: zablokowane karty czekające na właściciela i karty porzucone po błędach, od najstarszej.
-pub fn decisions(board: &Value) -> Result<Vec<Value>, Blad> {
-    let b = jako_map(board, "get")?;
-    let pusta = Value::Array(Vec::new());
-    let tasks = jako_lista(b.get("tasks").unwrap_or(&pusta))?;
-    let events = jako_lista(b.get("events").unwrap_or(&pusta))?;
-    let mut decyzje: Vec<(Value, Value)> = Vec::new();
-    for t_val in tasks {
-        let t = jako_map(t_val, "get")?;
-        if !matches!(t.get("status"), Some(Value::String(s)) if s == "blocked") {
-            continue;
-        }
-        let id = wymagany(t, "id")?.clone();
-        let gave = last_event_ref(events, &id, "gave_up")?;
-        let blk = last_event_ref(events, &id, "blocked")?;
-        if let Some(g) = gave {
-            let gm = jako_map(g, "get")?;
-            let warunek = match blk {
-                None => true,
-                Some(b_val) => {
-                    let bm = jako_map(b_val, "get")?;
-                    porownaj_wartosci(
-                        &wartosc_lub_zero(gm.get("created_at")),
-                        &wartosc_lub_zero(bm.get("created_at")),
-                    )? != Ordering::Less
-                }
-            };
-            if warunek {
-                let puste = Map::new();
-                let gp = match gm.get("payload") {
-                    Some(v) => jako_map(v, "get")?,
-                    None => &puste,
-                };
-                let err_str = gp
-                    .get("error")
-                    .filter(|v| prawdziwa_hq(v))
-                    .map(str_python)
-                    .unwrap_or_default();
-                let err_trim = system::py_strip(&err_str);
-                let linie = linie_pythona(err_trim);
-                let ostatnia = linie.last().copied().unwrap_or("");
-                let reason: String = ostatnia.chars().take(300).collect();
-                let since = gm
-                    .get("created_at")
-                    .filter(|v| prawdziwa_hq(v))
-                    .cloned()
-                    .or_else(|| t.get("created_at").cloned())
-                    .unwrap_or(Value::Null);
-                let mut d = Map::new();
-                d.insert("task_id".to_owned(), id.clone());
-                d.insert("title".to_owned(), t.get("title").cloned().unwrap_or(Value::Null));
-                d.insert("assignee".to_owned(), t.get("assignee").cloned().unwrap_or(Value::Null));
-                d.insert("kind".to_owned(), Value::String("failed".to_owned()));
-                d.insert(
-                    "failures".to_owned(),
-                    gp.get("failures").cloned().unwrap_or(Value::Null),
-                );
-                d.insert("reason".to_owned(), Value::String(reason));
-                d.insert("since".to_owned(), since.clone());
-                decyzje.push((wartosc_lub_zero(Some(&since)), Value::Object(d)));
-                continue;
-            }
-        }
-        if w_trojkacie(t.get("block_kind")) {
-            let puste = Map::new();
-            let (ev, p) = match blk {
-                Some(b_val) if prawdziwa_hq(b_val) => {
-                    let bm = jako_map(b_val, "get")?;
-                    let p = match bm.get("payload") {
-                        Some(v) => jako_map(v, "get")?,
-                        None => &puste,
-                    };
-                    (bm, p)
-                }
-                _ => (&puste, &puste),
-            };
-            if !czy_none_lub_needs_input(p.get("kind")) {
-                continue;
-            }
-            let reason = p
-                .get("reason")
-                .filter(|v| prawdziwa_hq(v))
-                .cloned()
-                .unwrap_or_else(|| Value::String(String::new()));
-            let since = ev
-                .get("created_at")
-                .filter(|v| prawdziwa_hq(v))
-                .cloned()
-                .or_else(|| t.get("created_at").cloned())
-                .unwrap_or(Value::Null);
-            let mut d = Map::new();
-            d.insert("task_id".to_owned(), id);
-            d.insert("title".to_owned(), t.get("title").cloned().unwrap_or(Value::Null));
-            d.insert("assignee".to_owned(), t.get("assignee").cloned().unwrap_or(Value::Null));
-            d.insert("reason".to_owned(), reason);
-            d.insert("since".to_owned(), since.clone());
-            decyzje.push((wartosc_lub_zero(Some(&since)), Value::Object(d)));
+/// Tylko bieżące pytania do właściciela, bez limitu ani okna historii tablicy.
+pub fn decisions(db_path: &Path) -> rusqlite::Result<Vec<Value>> {
+    let conn = sqlite::otworz_ro(db_path, Duration::from_secs(2))?;
+    let mut stmt = conn.prepare("SELECT id FROM tasks WHERE status='blocked' AND block_kind='needs_input'")?;
+    let mut rows = stmt.query([])?;
+    let mut pytania = Vec::new();
+    while let Some(row) = rows.next()? {
+        if let Some(pytanie) = pytanie_karty(&conn, &row.get::<_, String>(0)?)? {
+            pytania.push(pytanie);
         }
     }
-    sortuj_wg_klucza(&mut decyzje)?;
-    Ok(decyzje.into_iter().map(|(_, d)| d).collect())
+    pytania.sort_unstable_by_key(|p| p["pytanie"].as_i64());
+    Ok(pytania)
 }
 
 /// `read_board(db_path, now, window_s)`: karty otwarte i zakończone w oknie, zdarzenia, profil i start runu.
@@ -1991,7 +1890,7 @@ mod testy {
               completed_at INTEGER, current_run_id INTEGER, block_kind TEXT, result BLOB);
              CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, profile TEXT, started_at INTEGER);
              CREATE TABLE task_events (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, kind TEXT, payload BLOB,
-              created_at INTEGER);",
+              created_at INTEGER, run_id INTEGER);",
         )
         .unwrap();
         let n = NOW as i64;
@@ -2075,10 +1974,31 @@ mod testy {
         let t = Katalog::nowy();
         let db = kanban(&t);
         let mut bez = || Ok(());
-        let decyzje = decisions(&read_board(&db, NOW, 7 * 86400, &mut bez).unwrap()).unwrap();
+        let decyzje = decisions(&db).unwrap();
         assert_eq!(decyzje.len(), 1);
         assert_eq!(decyzje[0]["task_id"], "t_a3");
         assert_eq!(decyzje[0]["reason"], "Która data?");
+        assert_eq!(decyzje[0]["pytanie"], 1);
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "UPDATE task_events SET run_id=2;
+             INSERT INTO task_runs VALUES (2,'t_a3','web',1),(3,'t_a3','web',2);
+             UPDATE tasks SET status='running',current_run_id=3 WHERE id='t_a3';",
+        )
+        .unwrap();
+        assert!(decisions(&db).unwrap().is_empty());
+        conn.execute_batch("UPDATE tasks SET status='blocked',current_run_id=NULL WHERE id='t_a3';")
+            .unwrap();
+        assert!(decisions(&db).unwrap().is_empty(), "starsza próba");
+        conn.execute_batch(
+            "INSERT INTO task_events (task_id,kind,payload,created_at,run_id)
+             VALUES ('t_a3','blocked','{\"kind\":\"needs_input\",\"reason\":\"Który kolor?\"}',3,3);",
+        )
+        .unwrap();
+        assert_eq!(decisions(&db).unwrap()[0]["reason"], "Który kolor?");
+        conn.execute_batch("UPDATE tasks SET block_kind='capability' WHERE id='t_a3';")
+            .unwrap();
+        assert!(decisions(&db).unwrap().is_empty());
         let stan = state_db(&t);
         let (sid, wiadomosci) = read_session_messages(&stan, Some("s1"), None, 120, &mut bez).unwrap();
         assert_eq!(sid.as_deref(), Some("s1"));

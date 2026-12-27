@@ -476,6 +476,28 @@ pub(crate) fn baza_istnieje(kanban_db: &Path) -> bool {
     system::pathlib(kanban_db.as_os_str()).is_file()
 }
 
+/// Po zakończeniu próby Hermes czyści current_run_id. Ostatni numer pozostaje w task_runs.
+/// Sam stan nie wystarcza: po wznowieniu ta sama karta może znowu być zablokowana.
+pub fn aktualne_zdarzenie(conn: &Connection, task_id: &str, id: i64) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (
+           SELECT 1 FROM task_events e JOIN tasks t ON t.id=e.task_id
+           WHERE e.task_id=?1 AND e.id=?2 AND (
+             e.kind NOT IN ('blocked','block_loop_detected','gave_up','crashed','timed_out') OR (
+               CASE e.kind WHEN 'block_loop_detected' THEN t.status='triage'
+                 WHEN 'blocked' THEN t.status='blocked' WHEN 'gave_up' THEN t.status='blocked'
+                 ELSE t.status IN ('ready','todo','review','blocked') END
+               AND (e.run_id IS NULL OR e.run_id=COALESCE(t.current_run_id,
+                    (SELECT MAX(r.id) FROM task_runs r WHERE r.task_id=t.id)))
+               AND NOT EXISTS (SELECT 1 FROM task_events n WHERE n.task_id=t.id AND n.id>e.id
+                    AND n.kind IN ('claimed','unblocked','blocked','block_loop_detected','gave_up','completed'))
+             )
+           ))",
+        rusqlite::params![task_id, id],
+        |r| r.get(0),
+    )
+}
+
 pub fn zbierz_budzenia(
     kanban_db: &Path,
     kursory: &HashMap<String, i64>,
@@ -561,6 +583,13 @@ pub fn zbierz_budzenia(
                     _ => Map::new(),
                 };
                 let kind = napis_z_sql(row.get_ref(1)?, &nazwy[1])?;
+                if matches!(
+                    kind.as_str(),
+                    "blocked" | "block_loop_detected" | "gave_up" | "crashed" | "timed_out"
+                ) && !aktualne_zdarzenie(&conn, &task_id, eid)?
+                {
+                    continue;
+                }
                 zdarzenia.push(ZdarzenieBudzenia { kind, payload });
             }
             Ok((zdarzenia, max_id))
@@ -817,6 +846,80 @@ mod testy {
         conn
     }
 
+    fn tablica_blokad(katalog: &Path) -> Connection {
+        let conn = otworz_baze(&katalog.join("kanban.db"));
+        conn.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN current_run_id INTEGER;
+             ALTER TABLE task_events ADD COLUMN run_id INTEGER;
+             CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT);
+             INSERT INTO tasks VALUES ('t_aaaa','Projekt','web','blocked','',1,NULL);
+             INSERT INTO kanban_notify_subs VALUES ('t_aaaa','api_server','chat','','jarvo','wake',1,0);
+             INSERT INTO task_runs VALUES (10,'t_aaaa');
+             INSERT INTO task_events VALUES (1,'t_aaaa','blocked','{}',1,10);",
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn blokada_321_pracuje_juz_nowa_proba() {
+        let katalog = katalog_testowy("wznowienie");
+        let conn = tablica_blokad(&katalog);
+        conn.execute_batch(
+            "INSERT INTO task_runs VALUES (11,'t_aaaa');
+             UPDATE tasks SET status='running',current_run_id=11;",
+        )
+        .unwrap();
+        let db = katalog.join("kanban.db");
+        let zbierz = || zbierz_budzenia(&db, &HashMap::new(), "default", &mut || Ok(())).unwrap();
+        assert!(zbierz().is_empty());
+        conn.execute_batch("UPDATE tasks SET status='blocked',current_run_id=NULL;")
+            .unwrap();
+        assert!(zbierz().is_empty(), "ten sam stan, ale inna próba");
+        drop(conn);
+        let _ = std::fs::remove_dir_all(katalog);
+    }
+
+    #[test]
+    fn blokada_321_po_zakonczeniu_tylko_wynik() {
+        let katalog = katalog_testowy("zakonczenie");
+        let conn = tablica_blokad(&katalog);
+        conn.execute_batch("UPDATE tasks SET status='done';").unwrap();
+        let db = katalog.join("kanban.db");
+        let zbierz = || zbierz_budzenia(&db, &HashMap::new(), "default", &mut || Ok(())).unwrap();
+        assert!(zbierz().is_empty());
+        conn.execute_batch("INSERT INTO task_events VALUES (2,'t_aaaa','completed','{}',2,10);")
+            .unwrap();
+        assert_eq!(zbierz()[0].zdarzenia, ["completed"]);
+        drop(conn);
+        let _ = std::fs::remove_dir_all(katalog);
+    }
+
+    #[test]
+    fn blokada_321_swieza_po_wznowieniu_i_druga_podobna_budza_raz() {
+        let katalog = katalog_testowy("ponowna");
+        let conn = tablica_blokad(&katalog);
+        conn.execute_batch(
+            "INSERT INTO tasks VALUES ('t_bbbb','Projekt','web','triage','',2,NULL);
+             INSERT INTO kanban_notify_subs VALUES ('t_bbbb','api_server','chat','','jarvo','wake',2,0);
+             INSERT INTO task_runs VALUES (11,'t_aaaa'),(12,'t_bbbb');
+             INSERT INTO task_events VALUES (2,'t_aaaa','unblocked','{}',2,NULL),
+                 (3,'t_aaaa','blocked','{}',3,11),(4,'t_bbbb','block_loop_detected','{}',4,12);",
+        )
+        .unwrap();
+        drop(conn);
+        let db = katalog.join("kanban.db");
+        let zbierz = |kursory: &HashMap<_, _>| zbierz_budzenia(&db, kursory, "default", &mut || Ok(())).unwrap();
+        let wynik = zbierz(&HashMap::new());
+        assert_eq!(wynik.len(), 2);
+        assert_eq!(wynik[0].zdarzenia, ["blocked"]);
+        assert_eq!(wynik[0].kursor, 3);
+        assert_eq!(wynik[1].zdarzenia, ["block_loop_detected"]);
+        let kursory = wynik.into_iter().map(|b| (b.klucz, b.kursor)).collect();
+        assert!(zbierz(&kursory).is_empty());
+        let _ = std::fs::remove_dir_all(katalog);
+    }
+
     #[test]
     fn zbierz_budzenia_api_server_i_kursory() {
         let katalog = katalog_testowy("api");
@@ -855,6 +958,12 @@ mod testy {
         conn.execute(
             "INSERT INTO task_events (id, task_id, kind, payload, created_at) VALUES (3, 't_tg', 'completed', '{}', 103)",
             [],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "ALTER TABLE tasks ADD COLUMN current_run_id INTEGER;
+             ALTER TABLE task_events ADD COLUMN run_id INTEGER;
+             CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT);",
         )
         .unwrap();
         drop(conn);

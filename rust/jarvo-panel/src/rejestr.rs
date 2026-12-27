@@ -34,6 +34,7 @@ use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::sqlite;
 use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 use jarvo_logika_panelu::hq_agenci;
+use jarvo_logika_panelu::hq_budzenia;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_kontekst;
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
@@ -3738,10 +3739,50 @@ AND timestamp >= ? ORDER BY id"
         let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
     }
 
-    async fn wyslij(&self, pid: &str) {
-        if let Some(p) = self.przebieg(pid)
-            && jako_tekst(p.get("zaplecze")) == "omp"
+    // Budzenie mogło czekać za dopiskami właściciela albo przeżyć restart. Jego łańcuch
+    // dziedziczą też zwykłe wiadomości właściciela: ich nigdy nie odrzucamy.
+    async fn dostarczalne(&self, p: &Map<String, Value>) -> bool {
+        if p.get("zrodlo").and_then(Value::as_str) != Some("system") || !czy_budzenie(p) {
+            return true;
+        }
+        let Some((tid, numer)) = p
+            .get("lancuch_id")
+            .and_then(Value::as_str)
+            .and_then(|s| s.strip_prefix("kanban:default:"))
+            .and_then(|s| s.rsplit_once(':'))
+        else {
+            return true;
+        };
+        let db = self.home().join("kanban.db");
+        let tid = tid.to_owned();
+        let numer = numer.parse::<i64>().expect("numer zdarzenia z obserwatora");
+        match tokio::task::spawn_blocking(move || {
+            let conn = sqlite::otworz_ro(&db, Duration::from_secs(2))?;
+            hq_budzenia::aktualne_zdarzenie(&conn, &tid, numer)
+        })
+        .await
         {
+            Ok(Ok(true)) => true,
+            Ok(Ok(false)) => {
+                let _ = self.koniec(Some(p), "anulowane", None, None);
+                false
+            }
+            _ => {
+                let pola = mapa_z_pol(vec![("nastepna_proba_at", liczba(zegar() + 5.0))]);
+                self.przejdz(p, "kolejka", Some("brama"), false, pola);
+                false
+            }
+        }
+    }
+
+    async fn wyslij(&self, pid: &str) {
+        let Some(p) = self.przebieg(pid) else {
+            return;
+        };
+        if !self.dostarczalne(&p).await {
+            return;
+        }
+        if jako_tekst(p.get("zaplecze")) == "omp" {
             self.wyslij_omp(pid).await;
             return;
         }
@@ -3762,6 +3803,10 @@ AND timestamp >= ? ORDER BY id"
                 }
             },
         };
+        // Przygotowanie modelu i uzyskanie sesji bramy też mogą trwać.
+        if !self.dostarczalne(&p).await {
+            return;
+        }
         let wejscie = match self.wejscie(&p) {
             Ok(v) => v,
             Err(e) => {

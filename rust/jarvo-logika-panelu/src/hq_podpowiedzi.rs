@@ -21,7 +21,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, prawdziwa, repr_float, tekst_pythona, typ_pythona, zaokraglij};
+use jarvo_fundament::json::{dumps, prawdziwa, repr_float, typ_pythona, zaokraglij};
 use jarvo_fundament::sciezka::rodzic_pathlib;
 use jarvo_fundament::skrot::hex;
 use jarvo_fundament::sqlite::{klasa_sqlite, otworz_ro};
@@ -445,7 +445,7 @@ fn wiersz_czeka(r: &Value) -> Result<Value, Blad> {
     Ok(Value::Object(mapa))
 }
 
-/// Wiersze „Czeka na Ciebie” (najwyżej `CZEKA_MAKS`): zgody, pytania zespołu jednym wierszem, błędy.
+/// Wiersze „Czeka na Ciebie” (najwyżej `CZEKA_MAKS`): zgody, osobno każde pytanie zespołu, błędy.
 pub fn czeka_wiersze(rows: &[Value], decyzje: &[Value]) -> Result<Value, Blad> {
     let mut wynik = Vec::new();
     for r in rows {
@@ -454,46 +454,15 @@ pub fn czeka_wiersze(rows: &[Value], decyzje: &[Value]) -> Result<Value, Blad> {
             wynik.push(wiersz_czeka(r)?);
         }
     }
-    let mut pytania: Vec<&Value> = Vec::new();
     for d in decyzje {
-        if !matches!(d, Value::Object(_)) {
+        let Some(tid) = d.get("task_id").and_then(Value::as_str) else {
             continue;
-        }
-        let task = pobierz(d, "task_id")?;
-        if task.is_some_and(prawdziwa) {
-            pytania.push(d);
-        }
-    }
-    if let Some(pierwsze) = pytania.first() {
-        let pierwsze = *pierwsze;
-        let liczba = pytania.len();
-        let assignee = match pobierz(pierwsze, "assignee")? {
-            Some(wartosc) if prawdziwa(wartosc) => tekst_pythona(wartosc),
-            _ => String::new(),
         };
-        let task_id = wymagany(pierwsze, "task_id")?;
-        let tytul = if liczba == 1 {
-            match pobierz(pierwsze, "title")? {
-                Some(wartosc) if prawdziwa(wartosc) => tekst_pythona(wartosc),
-                _ => String::new(),
-            }
-        } else {
-            String::new()
-        };
-        let at = pobierz(pierwsze, "since")?.cloned().unwrap_or(Value::Null);
-        let mut mapa = Map::new();
-        mapa.insert("rodzaj".into(), Value::String("decyzja".into()));
-        mapa.insert("agent".into(), Value::String(assignee));
-        mapa.insert("watek".into(), Value::Null);
-        mapa.insert(
-            "przebieg".into(),
-            Value::String(format!("d:{}", tekst_pythona(task_id))),
-        );
-        mapa.insert("tytul".into(), Value::String(tytul));
-        mapa.insert("at".into(), at);
-        mapa.insert("liczba".into(), Value::from(liczba as i64));
-        mapa.insert("akcja".into(), Value::String("zobacz".into()));
-        wynik.push(Value::Object(mapa));
+        wynik.push(serde_json::json!({
+            "rodzaj": "decyzja", "agent": d["assignee"].as_str().unwrap_or_default(),
+            "watek": null, "przebieg": format!("d:{tid}"), "task_id": tid, "pytanie": d["pytanie"],
+            "tytul": d["title"], "powod": d["reason"], "at": d["since"], "akcja": "odpowiedz"
+        }));
     }
     for r in rows {
         let rodzaj = wymagany(r, "rodzaj")?;
@@ -981,6 +950,8 @@ mod testy {
         let decyzja = json!({
             "task_id": "t1",
             "title": "Kolor logo?",
+            "reason": "A czy B?",
+            "pytanie": 42,
             "assignee": null,
             "since": 3.0
         });
@@ -1000,6 +971,8 @@ mod testy {
         assert_eq!(lista[1]["agent"], json!(""));
         assert_eq!(lista[1]["przebieg"], json!("d:t1"));
         assert_eq!(lista[1]["tytul"], json!("Kolor logo?"));
+        assert_eq!(lista[1]["pytanie"], 42);
+        assert_eq!(lista[1]["powod"], "A czy B?");
         let zgody = vec![zgoda; 6];
         let szesc = czeka_wiersze(&zgody, &[]).unwrap();
         assert_eq!(szesc.as_array().unwrap().len(), CZEKA_MAKS as usize);

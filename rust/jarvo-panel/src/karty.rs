@@ -1,4 +1,4 @@
-//! Karty pracy w wątku (trasy_rozmow.py:1507): `GET /karty` i `GET /karty/{tid}` bez prefiksu.
+//! Karty pracy w wątku: `GET /karty`, `GET /karty/{tid}` i `POST /karty/{tid}/odpowiedz`.
 //! Rodzic dokłada prefiks i wewnętrzne uwierzytelnienie. Odczyt tylko z tej strony (`crate::odmowa_odczytu`),
 //! odpowiedzi i kolejność kluczy jak w Pythonie.
 
@@ -6,17 +6,20 @@ use crate::aplikacja::fleet_file;
 use crate::czytnik::{plik_state_db, z_lekkim};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use jarvo_fundament::blad::Blad;
+use jarvo_fundament::{przenosne::Zamek, sqlite};
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_karty::{self, PrzebiegZrodla, StanZrodla};
-use serde_json::{Map, Value};
+use rusqlite::OptionalExtension;
+use serde_json::{Map, Value, json};
 
 const BRAK_PL: &str = "Nie ma takiej karty.";
 const BRAK_EN: &str = "No such card.";
@@ -175,9 +178,269 @@ async fn karta(State(home): State<PathBuf>, request: Request) -> Response {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct Odpowiedz {
+    pytanie: i64,
+    tekst: String,
+}
+
+#[derive(Debug, PartialEq)]
+enum BladOdpowiedzi {
+    Nieaktualne,
+    Zapis,
+    Wznowienie,
+}
+
+impl From<rusqlite::Error> for BladOdpowiedzi {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Zapis
+    }
+}
+
+// Dwa okna mogą odpowiedzieć równocześnie. Zamek obejmuje też wywołania Hermesa,
+// a klucz w komentarzu przeżywa restart między dodaniem komentarza a wznowieniem.
+fn zapisz_odpowiedz(
+    home: &Path,
+    tid: &str,
+    odp: &Odpowiedz,
+    mut hermes: impl FnMut(&str, Value) -> Result<Value, String>,
+) -> Result<(), BladOdpowiedzi> {
+    use BladOdpowiedzi::*;
+    let _zamek = Zamek::new(&home.join("kanban.db.odpowiedzi.lock"), true)
+        .zajmij(&mut || Ok(()))
+        .map_err(|_| Zapis)?;
+    let baza = home.join("kanban.db");
+    let conn = sqlite::otworz_ro(&baza, Duration::from_secs(2))?;
+    let aktualne = || hq_hq_core::pytanie_karty(&conn, tid).map(|p| p.is_some_and(|p| p["pytanie"] == odp.pytanie));
+    if !aktualne()? {
+        return Err(Nieaktualne);
+    }
+    let klucz = format!("[HQ:{}] ", odp.pytanie);
+    let komentarz = format!("{klucz}{}", odp.tekst.trim());
+    let zapisany = conn
+        .query_row(
+            "SELECT body FROM task_comments WHERE task_id=?1 AND author='wlasciciel' AND instr(body,?2)=1",
+            rusqlite::params![tid, klucz],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    match zapisany {
+        Some(tekst) if tekst != komentarz => return Err(Nieaktualne),
+        Some(_) => {}
+        None => {
+            hermes(
+                "odpowiedz_karty",
+                json!({"baza": baza, "karta": tid, "tekst": komentarz}),
+            )
+            .map_err(|_| Zapis)?;
+        }
+    }
+    // unblock_task ma własną transakcję. Po zmianie próby nie wolno odblokować kolejnej.
+    if aktualne().map_err(|_| Wznowienie)?
+        && hermes("wznow_karte", json!({"baza": baza, "karta": tid})).map_err(|_| Wznowienie)? != true
+    {
+        return Err(Wznowienie);
+    }
+    Ok(())
+}
+
+async fn odpowiedz(
+    State(home): State<PathBuf>,
+    axum::extract::Path(tid): axum::extract::Path<String>,
+    request: Request,
+) -> Response {
+    if hq_karty::poprawne_id([tid.as_str()]).first() != Some(&tid) {
+        return crate::blad(404, "brak", BRAK_PL, BRAK_EN);
+    }
+    let (czesci, cialo) = request.into_parts();
+    let bajty = match crate::cialo::bajty_json(&czesci.headers, cialo, 32768).await {
+        Ok(b) => b,
+        Err(odp) => return odp,
+    };
+    let odp = match serde_json::from_slice::<Odpowiedz>(&bajty) {
+        Ok(odp) if odp.pytanie > 0 && !odp.tekst.trim().is_empty() && odp.tekst.chars().count() <= 4000 => odp,
+        _ => {
+            return crate::blad(
+                422,
+                "odpowiedz",
+                "Podaj pytanie i odpowiedź.",
+                "Provide a question and answer.",
+            );
+        }
+    };
+    match tokio::task::spawn_blocking(move || zapisz_odpowiedz(&home, &tid, &odp, crate::hermes::wywolaj)).await {
+        Ok(Ok(())) => crate::odpowiedz_json(200, &json!({"ok": true})),
+        Ok(Err(BladOdpowiedzi::Nieaktualne)) => crate::blad(
+            409,
+            "nieaktualne",
+            "To pytanie jest już nieaktualne.",
+            "This question is no longer open.",
+        ),
+        Ok(Err(BladOdpowiedzi::Wznowienie)) => crate::blad(
+            503,
+            "wznowienie",
+            "Odpowiedź zapisana. Wyślij ją ponownie bez zmian, żeby wznowić zadanie.",
+            "Answer saved. Send the same answer again to resume the task.",
+        ),
+        _ => crate::blad(
+            503,
+            "zapis",
+            "Nie udało się potwierdzić zapisu odpowiedzi. Spróbuj ponownie.",
+            "Could not confirm that your answer was saved. Try again.",
+        ),
+    }
+}
+
 pub(crate) fn router(home: PathBuf) -> Router {
     Router::new()
         .route("/karty", get(karty))
         .route("/karty/{tid}", get(karta))
+        .route("/karty/{tid}/odpowiedz", post(odpowiedz))
         .with_state(home)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use rusqlite::Connection;
+
+    fn tablica() -> tempfile::TempDir {
+        let dom = tempfile::tempdir().unwrap();
+        Connection::open(dom.path().join("kanban.db"))
+            .unwrap()
+            .execute_batch(
+                r#"CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, assignee TEXT, status TEXT, block_kind TEXT,
+                       current_run_id INTEGER, started_at INTEGER, completed_at INTEGER, last_heartbeat_at INTEGER);
+                   CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, profile TEXT, started_at INTEGER,
+                       ended_at INTEGER, outcome TEXT, summary TEXT, metadata TEXT);
+                   CREATE TABLE task_events (id INTEGER PRIMARY KEY, task_id TEXT, run_id INTEGER, kind TEXT,
+                       payload TEXT, created_at INTEGER);
+                   CREATE TABLE task_comments (task_id TEXT, author TEXT, body TEXT);
+                   INSERT INTO tasks VALUES ('t_aaaa','Logo','web','blocked','needs_input',NULL,2,NULL,NULL),
+                       ('t_bbbb','Logo','web','blocked','capability',NULL,2,NULL,NULL);
+                   INSERT INTO task_runs VALUES (10,'t_aaaa','web',2,5,'blocked',NULL,NULL),
+                       (11,'t_bbbb','web',2,4,'blocked',NULL,NULL);
+                   INSERT INTO task_events VALUES (13,'t_aaaa',10,'blocked','{"kind":"needs_input","reason":"A / B?"}',5),
+                       (14,'t_bbbb',11,'blocked','{"kind":"capability","reason":"CPU"}',4);"#,
+            )
+            .unwrap();
+        dom
+    }
+
+    fn odpowiedz_a() -> Odpowiedz {
+        Odpowiedz {
+            pytanie: 13,
+            tekst: "A".to_owned(),
+        }
+    }
+
+    fn wpisz(baza: &Connection, dane: &Value) {
+        baza.execute(
+            "INSERT INTO task_comments VALUES (?,'wlasciciel',?)",
+            [dane["karta"].as_str().unwrap(), dane["tekst"].as_str().unwrap()],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn te_same_pytania_na_karcie_i_na_starcie_bez_przeszkody_floty() {
+        let dom = tablica();
+        let zapytaj = || {
+            let karty = zbuduj_stan(
+                dom.path(),
+                &["t_aaaa".into(), "t_bbbb".into()],
+                &Agencja {
+                    recenzent: "jarvo".into(),
+                    znani: HashSet::new(),
+                },
+            )
+            .unwrap();
+            let pytania = hq_hq_core::decisions(&dom.path().join("kanban.db")).unwrap();
+            let start = jarvo_logika_panelu::hq_podpowiedzi::czeka_wiersze(&[], &pytania).unwrap();
+            (karty, start)
+        };
+        let (karty, start) = zapytaj();
+        assert_eq!(start.as_array().unwrap().len(), 1);
+        assert_eq!(start[0]["pytanie"], 13);
+        assert_eq!(start[0]["task_id"], "t_aaaa");
+        for pole in ["pytanie", "task_id", "powod"] {
+            assert_eq!(karty["t_aaaa"][pole], start[0][pole]);
+        }
+        assert_eq!(karty["t_aaaa"]["czas_pracy"].as_f64(), Some(3.0));
+        assert_eq!(karty["t_aaaa"]["czeka_od"], 5);
+        assert_eq!(karty["t_bbbb"]["powod"], "CPU");
+        assert!(karty["t_bbbb"]["pytanie"].is_null());
+        Connection::open(dom.path().join("kanban.db"))
+            .unwrap()
+            .execute_batch("UPDATE tasks SET status='done' WHERE id='t_aaaa';")
+            .unwrap();
+        let (karty, start) = zapytaj();
+        assert_eq!(start, json!([]));
+        assert!(karty["t_aaaa"]["pytanie"].is_null());
+    }
+
+    #[test]
+    fn odpowiedz_z_dwoch_okien_tylko_raz_i_tylko_na_swoje_pytanie() {
+        let dom = tablica();
+        let home = dom.path();
+        let okno = |tekst: &str| {
+            let baza = Connection::open(home.join("kanban.db")).unwrap();
+            let odp = Odpowiedz {
+                tekst: tekst.to_owned(),
+                ..odpowiedz_a()
+            };
+            zapisz_odpowiedz(home, "t_aaaa", &odp, |operacja, dane| {
+                assert_eq!(dane["karta"], "t_aaaa");
+                match operacja {
+                    "odpowiedz_karty" => wpisz(&baza, &dane),
+                    "wznow_karte" => {
+                        baza.execute("UPDATE tasks SET status='ready' WHERE id='t_aaaa'", [])
+                            .unwrap();
+                    }
+                    _ => panic!("{operacja}"),
+                }
+                Ok(json!(true))
+            })
+        };
+        std::thread::scope(|s| {
+            let a = s.spawn(|| okno("A"));
+            let b = s.spawn(|| okno("B"));
+            let wyniki = [a.join().unwrap(), b.join().unwrap()];
+            assert!(wyniki.contains(&Ok(())));
+            assert!(wyniki.contains(&Err(BladOdpowiedzi::Nieaktualne)));
+        });
+        let baza = Connection::open(home.join("kanban.db")).unwrap();
+        let ile: i64 = baza
+            .query_row("SELECT COUNT(*) FROM task_comments", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ile, 1);
+        assert_eq!(
+            zapisz_odpowiedz(home, "t_bbbb", &odpowiedz_a(), |_, _| unreachable!()),
+            Err(BladOdpowiedzi::Nieaktualne)
+        );
+    }
+
+    #[test]
+    fn ponowienie_po_awarii_wznowienia_nie_powiela_komentarza() {
+        let dom = tablica();
+        let home = dom.path();
+        let baza = Connection::open(home.join("kanban.db")).unwrap();
+        let wynik = zapisz_odpowiedz(home, "t_aaaa", &odpowiedz_a(), |op, dane| {
+            if op == "odpowiedz_karty" {
+                wpisz(&baza, &dane);
+                Ok(json!(1))
+            } else {
+                Err("przerwane wznowienie".into())
+            }
+        });
+        assert_eq!(wynik, Err(BladOdpowiedzi::Wznowienie));
+        let mut wznowienia = 0;
+        zapisz_odpowiedz(home, "t_aaaa", &odpowiedz_a(), |op, _| {
+            assert_eq!(op, "wznow_karte");
+            wznowienia += 1;
+            Ok(json!(true))
+        })
+        .unwrap();
+        assert_eq!(wznowienia, 1);
+    }
 }

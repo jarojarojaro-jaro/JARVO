@@ -35,6 +35,63 @@ const eq = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);
 const ts = (s) => Date.parse(s) / 1000;          // czas lokalny (TZ=Europe/Warsaw) → sekundy
 
 // ------------------------------------------------------------------------------------------------ start
+test("Karta pracy i Czeka na Ciebie: to samo pytanie i odpowiedź, przeszkodę usuwa zespół", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const k = { task_id: "t_abcd", agent: "web", tytul: "Logo" };
+  const wyslane = [], szkice = new Map();
+  let szerokosc;
+  const ctx = vm.createContext({
+    T, html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useIdJarvo: () => "x", useAgent: () => ({}),
+    useTelefon: () => szerokosc === 390, useRef: (current) => ({ current }), useEffect() {}, useTeraz: () => 10,
+    useState: (v) => [typeof v === "function" ? v() : v, () => {}], Czas,
+    useSklep: (f) => f({ karty: { t_abcd: k }, agenci: {} }), nazwaAgenta: (a) => a, cx: (...a) => a.join(" "),
+    sessionStorage: { getItem: (id) => szkice.get(id), setItem: (id, t) => szkice.set(id, t) },
+    Awatar: "avatar", Ikona: "icon", api: { karty: { odpowiedz: (...a) => { wyslane.push(a); return new Promise(() => {}); } } },
+  });
+  const kod = ["35-karty.js", "38-start.js"].map((p) => fs.readFileSync(path.join(SRC, p), "utf8")).join("\n");
+  const { KartaPracy, CzekaNaCiebie } = vm.runInContext(kod + "\n;({ KartaPracy, CzekaNaCiebie })", ctx);
+  const rozwin = (x) => {
+    if (Array.isArray(x)) return x.flatMap(rozwin);
+    if (!x || !x.typ) return [x];
+    if (typeof x.typ === "function") return rozwin(x.typ(x.props));
+    return [x, ...x.dzieci.flatMap(rozwin)];
+  };
+  const watek = () => rozwin(KartaPracy({ x: { karta: k } }));
+  const start = () => rozwin(CzekaNaCiebie({ wiersze: [{ ...k, rodzaj: "decyzja", przebieg: "d:t_abcd" }] }));
+  const pole = (widok) => widok.find((x) => x?.typ === "textarea")?.props;
+  try {
+    for (const lang of ["pl", "en"]) for (szerokosc of [390, 1366]) {
+      T.wymus = lang;
+      szkice.clear();
+      Object.assign(k, { etap: "zablokowana", pytanie: 17, powod: "A / B?" });
+      assert.ok(watek().includes(lang === "pl" ? "Czeka na decyzję" : "Needs a decision"));
+      assert.ok(pole(watek()));
+      pole(watek()).onInput({ currentTarget: { value: " B " } });
+      for (const widok of [watek(), start()]) {
+        assert.ok(widok.includes("A / B?"));
+        assert.strictEqual(pole(widok).defaultValue, " B ");
+        assert.ok(widok.includes(lang === "pl" ? "Wyślij odpowiedź" : "Send answer"));
+        const wyslij = widok.find((x) => x?.typ === "form").props.onSubmit;
+        const e = { preventDefault() {}, currentTarget: { elements: { odpowiedz: { value: " B " } } } };
+        wyslij(e); wyslij(e);
+      }
+      k.pytanie = 18;
+      assert.strictEqual(pole(start()).defaultValue, "");
+      delete k.pytanie;
+      k.etap = "pracuje";
+      assert.ok(!pole(watek()));
+      k.etap = "zablokowana";
+      k.powod = "CPU";
+      const blokada = watek();
+      assert.ok(blokada.includes("CPU"));
+      assert.ok(blokada.includes(lang === "pl" ? "Przeszkoda techniczna" : "Technical issue"));
+      assert.ok(blokada.includes(lang === "pl" ? "Zajmuje się tym web." : "web is handling this."));
+      assert.ok(!pole(blokada));
+    }
+    eq(wyslane, Array(8).fill(["t_abcd", 17, "B"]));
+  } finally { T.wymus = null; }
+});
+
 test("pierwsze wejście: nowy właściciel zostaje na pierwszym spotkaniu, znany idzie do rozmówcy", () => {
   // 30.11: świeża instalacja na komputerze od razu przechodziła do rozmowy z Jarvem (#/o/f:jarvo) i pierwsze
   // spotkanie (imię, firma, podłączenie mózgu) nie pokazywało się wcale

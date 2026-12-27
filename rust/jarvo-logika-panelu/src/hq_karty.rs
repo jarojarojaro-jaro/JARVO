@@ -23,7 +23,8 @@ pub(crate) const NOTATKA_MAKS: usize = 400;
 const SQL_SESJI: &str = "SELECT id, title, started_at FROM sessions WHERE source = 'kanban' AND started_at >= ? AND started_at <= ? ORDER BY started_at";
 const SQL_KROKU: &str = "SELECT content, tool_calls, timestamp FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1";
 const SQL_TYTUL: &str = "SELECT title FROM tasks WHERE id = ?";
-const ISTOTNE: [&str; 8] = [
+const ISTOTNE: [&str; 9] = [
+    "block_loop_detected",
     "review_requested",
     "changes_requested",
     "completed",
@@ -119,6 +120,7 @@ pub(crate) fn etap(
         "review" => "do_oceny",
         "blocked" if ost == Some("gave_up") => "porzucona",
         "blocked" => "zablokowana",
+        "triage" if ost == Some("block_loop_detected") => "zablokowana",
         "running" if rec.is_some_and(|r| !r.is_empty() && assignee == r && wykonawca != r) => "ocena",
         "running" if zmiana => "poprawki",
         "running" => "pracuje",
@@ -248,6 +250,8 @@ struct Uruch {
     metadata: Map<String, Value>,
 }
 struct Zdarzenie {
+    id: i64,
+    created_at: Value,
     kind: Option<String>,
     payload: Option<String>,
 }
@@ -280,6 +284,8 @@ fn uruch_z(row: &Row<'_>) -> rusqlite::Result<Uruch> {
 }
 fn zdarzenie_z(row: &Row<'_>) -> rusqlite::Result<Zdarzenie> {
     Ok(Zdarzenie {
+        id: row.get("id")?,
+        created_at: wartosc_sql(row, "created_at")?,
         kind: row.get("kind")?,
         payload: row.get("payload")?,
     })
@@ -325,7 +331,7 @@ fn uruchomienia(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<Gru
     grupa_wierszy(conn, &sql, par.as_slice(), uruch_z, p)
 }
 fn zdarzenia(conn: &Connection, ids: &[String], p: Przerwanie<'_>) -> Sql<Grupy<Zdarzenie>> {
-    let sql = zapytanie_in("task_id, kind, payload, run_id, created_at", "task_events", ids.len());
+    let sql = zapytanie_in("id, task_id, kind, payload, created_at", "task_events", ids.len());
     let par: Vec<&dyn ToSql> = ids.iter().map(|s| s as &dyn ToSql).collect();
     grupa_wierszy(conn, &sql, par.as_slice(), zdarzenie_z, p)
 }
@@ -519,7 +525,7 @@ pub fn stan_kart<E: BladKarty>(
             .rev()
             .find_map(|z| z.kind.as_deref().filter(|k| ISTOTNE.contains(k)));
         let mut notatka = String::new();
-        let mut powod = String::new();
+        let mut blokada = None;
         for z in &zdarzenia {
             let p = z.payload.as_deref().map(json).unwrap_or_default();
             if z.kind.as_deref() == Some("heartbeat")
@@ -527,10 +533,8 @@ pub fn stan_kart<E: BladKarty>(
             {
                 notatka = tekst_pythona(n);
             }
-            if matches!(z.kind.as_deref(), Some("blocked" | "changes_requested" | "gave_up"))
-                && let Some(w) = prawdziwe(&p, "reason").or_else(|| prawdziwe(&p, "summary"))
-            {
-                powod = tekst_pythona(w);
+            if matches!(z.kind.as_deref(), Some("blocked" | "block_loop_detected" | "gave_up")) {
+                blokada = Some((z, p));
             }
         }
         let podsumowanie = ostatni_summary(&prace).unwrap_or("");
@@ -543,7 +547,33 @@ pub fn stan_kart<E: BladKarty>(
         if etap_karty == "gotowe" {
             ocena_out = albo_out!((zrodla.utajnij)(&przytnij(ocena, NOTATKA_MAKS as i64)));
         }
-        let powod_out = albo_out!((zrodla.utajnij)(&przytnij(&powod, NOTATKA_MAKS as i64)));
+        let mut pytanie = None;
+        let mut czeka_od = None;
+        let mut powod = String::new();
+        if matches!(etap_karty, "zablokowana" | "porzucona")
+            && let Some((z, dane)) = blokada
+            && sql_albo_out!(sql_z_ponowieniem(
+                || crate::hq_budzenia::aktualne_zdarzenie(conn, &tid, z.id),
+                p
+            ))
+        {
+            czeka_od = Some(&z.created_at);
+            if dane.get("kind").and_then(Value::as_str) == Some("needs_input") {
+                let d = sql_albo_out!(sql_z_ponowieniem(|| crate::hq_hq_core::pytanie_karty(conn, &tid), p));
+                if let Some(d) = d.filter(|d| d["pytanie"] == z.id) {
+                    pytanie = Some(z.id);
+                    powod = d["reason"].as_str().unwrap_or_default().to_owned();
+                }
+            } else {
+                powod = ["reason", "summary", "error"]
+                    .iter()
+                    .find_map(|k| prawdziwe(&dane, k))
+                    .map(tekst_pythona)
+                    .unwrap_or_default();
+                powod = przytnij(&powod, NOTATKA_MAKS as i64);
+            }
+        }
+        let powod_out = albo_out!((zrodla.utajnij)(&powod));
         let agent = [assignee.as_str(), wykonawca.as_str()][usize::from(!wykonawca.is_empty())];
         let koniec = if etap_karty == "gotowe" {
             t.completed_at.clone()
@@ -558,6 +588,17 @@ pub fn stan_kart<E: BladKarty>(
         }) else {
             unreachable!()
         };
+        if let Some(od) = czeka_od {
+            let sekundy: f64 = runs
+                .iter()
+                .filter_map(|r| Some((r.ended_at.as_f64()? - r.started_at.as_f64()?).max(0.0)))
+                .sum();
+            karta.insert("czeka_od".to_owned(), od.clone());
+            karta.insert("czas_pracy".to_owned(), Value::from(sekundy));
+        }
+        if let Some(id) = pytanie {
+            karta.insert("pytanie".to_owned(), Value::from(id));
+        }
         if status == "running" && !runs.is_empty() {
             let biezacy = runs
                 .iter()

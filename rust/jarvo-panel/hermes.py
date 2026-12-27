@@ -82,8 +82,7 @@ def sesje_karty(profil, karta, od):
     baza = Path(os.environ['HERMES_HOME']).resolve() / 'profiles' / (profil or '-') / 'state.db'
     if not baza.is_file():
         return []
-    conn = sqlite3.connect(baza.as_uri() + '?mode=ro', uri=True, timeout=5)
-    with contextlib.closing(conn):
+    with contextlib.closing(sqlite3.connect(baza.as_uri() + '?mode=ro', uri=True, timeout=5)) as conn:
         return [s for (s,) in conn.execute(
             "SELECT DISTINCT s.id FROM sessions s JOIN messages m ON m.session_id = s.id "
             "WHERE s.source = 'kanban' AND s.started_at >= ? AND m.role = 'user' AND instr(substr(m.content, 1, 200), ?)",
@@ -95,12 +94,10 @@ def usun_karty_sesji(sesje):
     Zwraca [profil, sesja] pracowników; ich sesje kasuje brama."""
     import shutil
     from hermes_cli import kanban_db as kb
-    from hermes_cli.kanban_db_boards import list_boards
     from hermes_cli.kanban_db_connect import connect_closing
     pracownicy = []
     znaki = ','.join('?' * len(sesje))
-    for tablica in list_boards():
-        slug = tablica['slug']
+    for slug in (b['slug'] for b in kb.list_boards()):
         with connect_closing(board=slug) as conn:
             karty = conn.execute(f'SELECT id, assignee, created_at FROM tasks WHERE session_id IN ({znaki})',
                                  list(sesje)).fetchall()
@@ -226,6 +223,13 @@ def wywolaj(operacja, dane):
         from hermes_cli.web_routers.profiles import _write_profile_model
         _write_profile_model(katalog_profilu(dane['profil']), dostawca, dane['model'])
         return True
+    if operacja in ('odpowiedz_karty', 'wznow_karte'):
+        from hermes_cli import kanban_db as kb
+        from hermes_cli.kanban_db_connect import connect_closing
+        with connect_closing(Path(dane['baza'])) as conn:
+            if operacja == 'odpowiedz_karty':
+                return kb.add_comment(conn, dane['karta'], 'wlasciciel', dane['tekst'])
+            return kb.unblock_task(conn, dane['karta'])
     if operacja == 'usun_karty_sesji':
         return {'sesje': usun_karty_sesji(dane['sesje'])}
     if operacja == 'first_threat_message':
@@ -246,11 +250,7 @@ def _obsluz(tekst):
         return json.dumps({'blad': type(blad).__name__})
 
 
-def main():
+if __name__ == '__main__':
     for linia in sys.stdin:
         if linia.strip():
             print(_obsluz(linia), flush=True)
-
-
-if __name__ == '__main__':
-    main()

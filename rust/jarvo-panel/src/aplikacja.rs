@@ -68,7 +68,6 @@ const STANY_NIEUDANE: [&str; 4] = ["blad", "przerwane", "zgubione", "zatrzymane"
 const OBRAZY_MAKS: i64 = 4;
 const OBRAZY_BAJTY: i64 = 7_000_000;
 const PODPOWIEDZ_MAKS: usize = 96;
-const DEZYCJE_CACHE_S: f64 = 5.0;
 const ZASOBY_WSZYSTKIE: &str = "app-rdzen-";
 
 pub(crate) const KLUCZE_DOSTAWCOW: [(&str, &[&str]); 8] = [
@@ -189,8 +188,6 @@ static REAKCJA_KLUCZ_RE: LazyLock<Regex> =
 static FIRMA_SPLIT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&wzor_py(r"\s*(?:→|->|\||;)\s*")).expect("wzór podziału firmy"));
 
-type PamiecDecyzji = Arc<Mutex<Option<(Instant, Vec<Value>)>>>;
-
 #[derive(Debug)]
 struct WersjaStan {
     bazowa: String,
@@ -221,7 +218,6 @@ struct Stan {
     rej: crate::rejestr::Rejestr,
     gotowosc: Arc<Gotowosc>,
     nawyki: Arc<Nawyki>,
-    decyzje: PamiecDecyzji,
     pierwsza_zamek: Arc<Mutex<()>>,
 }
 
@@ -336,7 +332,6 @@ fn nowy_stan(rej: crate::rejestr::Rejestr) -> Stan {
         rej,
         gotowosc,
         nawyki,
-        decyzje: Arc::new(Mutex::new(None)),
         pierwsza_zamek: Arc::new(Mutex::new(())),
     }
 }
@@ -1061,32 +1056,13 @@ fn obrazy_wprost(db: Option<&Rozmowy<BazaSqlite>>) -> bool {
 }
 
 fn decyzje(stan: &Stan) -> Vec<Value> {
-    {
-        let g = stan.decyzje.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((kiedy, lista)) = g.as_ref()
-            && kiedy.elapsed().as_secs_f64() < DEZYCJE_CACHE_S
-        {
-            return lista.clone();
+    let mut pytania = hq_hq_core::decisions(&stan.home.join("kanban.db")).unwrap_or_default();
+    for p in &mut pytania {
+        if let Some(powod) = p["reason"].as_str() {
+            p["reason"] = Value::String(crate::utajnij(powod));
         }
     }
-    let znacznik = Instant::now();
-    let mut przerwanie = || Ok::<(), io::Error>(());
-    let board = match hq_hq_core::read_board(
-        &stan.home.join("kanban.db"),
-        czas_teraz(),
-        HISTORIA_DNI * 86400,
-        &mut przerwanie,
-    ) {
-        Ok(b) => b,
-        Err(_) => return Vec::new(),
-    };
-    let lista = match hq_hq_core::decisions(&board) {
-        Ok(l) => l,
-        Err(_) => return Vec::new(),
-    };
-    let mut g = stan.decyzje.lock().unwrap_or_else(|e| e.into_inner());
-    *g = Some((znacznik, lista.clone()));
-    lista
+    pytania
 }
 
 fn dostep_panelu(jarvo_dir: &Path) -> Value {

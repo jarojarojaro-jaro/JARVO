@@ -198,6 +198,7 @@ Object.assign(api, {
   karty: {
     stan: (ids) => zadanie("GET", `/karty${zapytanieUrl({ id: (ids || []).join(",") })}`),
     wez: (id) => zadanie("GET", `/karty/${kodujUrl(id)}`),
+    odpowiedz: (id, pytanie, tekst) => zadanie("POST", `/karty/${kodujUrl(id)}/odpowiedz`, { pytanie, tekst }),
   },
   // limity planów modeli w pasku (limity.rs)
   limity: (swieze) => zadanie("GET", swieze ? `/limity?swieze=${swieze === 2 ? 2 : 1}` : "/limity"),   // 2 = prosto od dostawcy

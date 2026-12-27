@@ -1074,7 +1074,9 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   stan pokazuje karta, a ostatnie `completed` karty to wiadomość `koniec` („<agent> · skończone”: co zrobił, pliki z artefaktów jako zwarta siatka do 6 i „+N”, a w starych kartach z historii też ocena); karta bez takiej wiadomości pokazuje ten wynik sama. Karty stoją pod wiadomością agenta, która je
   zapowiada, a w trwającej turze od razu pod żywym dymkiem (nie dopiero po końcu tury). Stan z `GET /karty`
   co 4 s, dopóki któraś karta wątku nie jest gotowa, i od razu po `watek.os`; w ukrytej karcie przeglądarki bez
-  odpytywania.
+  odpytywania. **Czeka na decyzję** oznacza pytanie z polem odpowiedzi. Przeszkoda techniczna pokazuje
+  przyczynę i kto się nią zajmuje. Czas pracy i oczekiwania są osobno. Po wznowieniu lub zakończeniu zadania
+  poprzednia blokada zostaje w historii, ale nie budzi już agenta.
 
 ## 2f. Aplikacja: rozmowa, pasek, szuflada
 
@@ -1117,8 +1119,9 @@ innych kanałów etap 6.
 - **Ekran startu** (`38-start.js`, `#/`, `#/nowa` i `#/nowa/<agent>`; makieta V2): robot Jarva (`23-robot.js`, ikona CRT ze strony logowania), powitanie z porą dnia
   i imieniem z `USER.md` („Dzień dobry, {imie}”, pod spodem „{firma} · w czym mogę pomóc?”); bez imienia „Cześć,
   jestem Jarvo” i „Prowadzę zespół N agentów”. Kompozytor nowej rozmowy, a pod nim najwyżej 4 rzeczy: **Czeka na
-  Ciebie** (zgody w toku i nieudana praca z `rozmowy.db`, klik otwiera wątek; pytania zespołu z kanbana: jedno
-  „Pytanie od zespołu · <agent>”, kilka jednym wierszem „N pytania od zespołu”, klik wpisuje do pola nowej rozmowy z Jarvem odpowiedź z tytułem i numerem karty, bez wysyłki) i **Na początek** (startery N0:
+  Ciebie** (zgody w toku i nieudana praca z `rozmowy.db`, klik otwiera wątek; pytania zespołu z kanbana:
+  osobne pole pod każdym pytaniem, tak jak w wątku). Odpowiedź zapisuje się przy zadaniu i wznawia je,
+  nie zmienia szkicu rozmowy. Po odpowiedzi w innym oknie pytanie znika. **Na początek** (startery N0:
   klik wpisuje prośbę do pola, bez wysyłki; × ukrywa, potem „Nie pokazuj tego więcej”; „pokazana” raz dziennie na
   starter). Lista odświeża się po `watek.zmiana`, `watek.usuniety` i `reset` (zebrane po 1,5 s). **Linia
   gotowości** (spec §13.10, `p.j-gotowosc[data-gotowosc]`) to jedno zdanie pod powitaniem z najwyżej jednym
@@ -2719,8 +2722,8 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   `state/update-request`), pliki edytora filmów (projekt `*.edycja.json`, analiza `*.mowa.json` i `*.auto.srt`,
   nowe wersje filmu obok oryginału, pliki tymczasowe w `state/edytor/`), wartości pól w `parametry.json` animacji
   (**◐ Animacja**) i blok wspólnych kluczy w `.env` agentów
-  (`jarvo skrypt share_keys`). Na tablicy HQ może tylko ponowić kartę porzuconą po błędach (`hermes kanban unblock`);
-  resztę zmian robią agenci przez swoje narzędzia.
+  (`jarvo skrypt share_keys`). Na tablicy HQ może przez Hermesa ponowić kartę porzuconą po błędach oraz
+  zapisać odpowiedź właściciela jako komentarz i wznowić zadanie. Resztę zmian robią agenci przez swoje narzędzia.
 - Edytor: każda ścieżka z projektu przechodzi przez to samo sprawdzenie co podgląd plików; ffmpeg dostaje argumenty
   listą (bez powłoki), napisy tylko jako poprawne PNG do 12 MB.
 
