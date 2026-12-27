@@ -3574,6 +3574,30 @@ test("Limit planu: arkusz od razu ma obie liczby i dostępne nazwy, po otwarciu 
 // ------------------------------------------------------------------------------------------------ aplikacje agentów
 const ASYNC = ASYNC_AKT.map((f) => f());
 ASYNC.push((async () => {
+  const { pomiar } = await import("../proba-dnia/geometria.mjs");
+  const okno = { innerWidth: 390, innerHeight: 844, getComputedStyle: (e) => e.styl };
+  const sekcja = {
+    localName: "div", classList: ["j-sz-tresc"], parentElement: null,
+    ownerDocument: { defaultView: okno, elementFromPoint: () => null },
+    getBoundingClientRect: () => ({ top: 100, bottom: 844, left: 0, right: 390 }),
+    clientHeight: 744, scrollHeight: 900, styl: { overflowY: "auto", overflowX: "auto" },
+  };
+  const przycisk = (top) => ({
+    parentElement: sekcja, localName: "button", classList: [], checkVisibility: () => true,
+    closest: (s) => s.split(",").includes(".j-sz-tresc") ? sekcja : null,
+    getBoundingClientRect: () => ({ top, bottom: top + 44, left: 8, right: 52, width: 44, height: 44 }),
+    contains(e) { return e === this; },
+  });
+  const pola = [przycisk(150), przycisk(880)];
+  sekcja.querySelectorAll = () => pola;
+  assert.deepStrictEqual(pomiar(sekcja, true).bledy, []);
+  sekcja.styl.overflowY = "hidden";
+  assert.deepStrictEqual(pomiar(sekcja, true).bledy, ["button poza ekranem"]);
+  sekcja.styl.overflowY = "auto";
+  sekcja.scrollHeight = sekcja.clientHeight;
+  assert.deepStrictEqual(pomiar(sekcja, true).bledy, ["button poza ekranem"]);
+})());
+ASYNC.push((async () => {
   const { kontrastMapy } = await import("../proba-dnia/geometria.mjs");
   const czarny = [0, 0, 0, 255], bialy = [255, 255, 255, 255];
   // Piksel karty o kryciu 15% ponad przezroczystym rodzicem. Pod nim jest czarna mapa.

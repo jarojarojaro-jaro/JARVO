@@ -4,7 +4,9 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
 // Współrzędne w CSS px. Zawartość list może wyjść za krawędź przewijanego obszaru, ale nie poza jego szerokość.
-function pomiar(korzen, dotyk) {
+export function pomiar(korzen, dotyk) {
+  const dokument = korzen.ownerDocument, okno = dokument.defaultView;
+  const { innerWidth, innerHeight } = okno;
   const bledy = new Set(), pola = [];
   const nazwa = e => [e.localName, ...e.classList].join('.');
   const widac = e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !e.closest('[inert],.j-sr');
@@ -15,22 +17,24 @@ function pomiar(korzen, dotyk) {
     if (!widac(pole)) continue;
     const e = pole.closest('label') || pole, b = e.getBoundingClientRect();
     if (!b.width || !b.height) continue;
-    if ((b.bottom <= 0 || b.top >= innerHeight) && e.closest('.j-watek-s,.j-rap-tresc,.j-pasek-s,.j-sz-tresc,.j-mozg-przewin')) continue;
     const x = b.left + b.width / 2, y = b.top + b.height / 2;
     let przewijane = false, ukryte = false;
     for (let rodzic = e.parentElement; rodzic && rodzic !== korzen.parentElement; rodzic = rodzic.parentElement) {
-      const s = getComputedStyle(rodzic);
+      const s = okno.getComputedStyle(rodzic);
       if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
       const p = rodzic.getBoundingClientRect();
-      if (/auto|scroll/.test(s.overflowY) && (y < p.top || y > p.bottom)) { ukryte = true; break; }
+      if (/auto|scroll/.test(s.overflowY) && rodzic.scrollHeight > rodzic.clientHeight + 1 && (y < p.top || y > p.bottom)) {
+        ukryte = true;
+        break;
+      }
       if (/auto|scroll/.test(s.overflowX) && rodzic.scrollWidth > rodzic.clientWidth + 1 && (x < p.left || x > p.right)) przewijane = true;
     }
     if (ukryte || przewijane) continue;
     const n = nazwa(pole);
     if (dotyk && Math.min(b.width, b.height) < 39.99) bledy.add(`${n} ma ${Math.round(b.width)} × ${Math.round(b.height)} px`);
     if (b.left < -1 || b.right > innerWidth + 1 || y < 0 || y > innerHeight) bledy.add(`${n} poza ekranem`);
-    const naWierzchu = document.elementFromPoint(x, y);
-    if (naWierzchu && !e.contains(naWierzchu) && !pole.disabled && getComputedStyle(e).pointerEvents !== 'none') {
+    const naWierzchu = dokument.elementFromPoint(x, y);
+    if (naWierzchu && !e.contains(naWierzchu) && !pole.disabled && okno.getComputedStyle(e).pointerEvents !== 'none') {
       bledy.add(`${n} zasłonięty przez ${nazwa(naWierzchu)}`);
     }
     for (const [inny, a] of pola) {
