@@ -49,7 +49,8 @@ pub(crate) trait SterownikWejscia: Send + Sync {
     fn okno_dla(&self, wl: &str) -> Wynik<u64>;
     fn nalezy(&self, nr: u64, wl: &str) -> bool;
     fn aktywne_okno(&self, wl: Option<&str>) -> Option<u64>;
-    fn zwolnij_okna(&self, wl: &str);
+    /// `wolno`: czy zadania `wl` nie wznowiła w tej chwili nowa sesja.
+    fn zwolnij_okna(&self, wl: &str, wolno: &dyn Fn() -> bool);
     fn karta_w_sejfie(&self, nazwa: &str) -> bool;
     fn karta_floty(&self, nazwa: &str) -> bool;
     fn pid(&self) -> Option<i32>;

@@ -40,11 +40,13 @@ impl Sterownik {
         let Some(okno) = self.okno(nr) else {
             return false;
         };
-        let jest_wl = {
-            let d = okno.stan();
-            d.wlasciciel.as_deref() == Some(wl)
-        };
-        if !jest_wl {
+        let wlasciciel = okno.stan().wlasciciel.clone();
+        if wlasciciel.as_deref() != Some(wl) {
+            if wlasciciel.is_some() {
+                return false;
+            }
+            // sprzątanie wolnych kart (`zwolnij_okna`) mogłoby właśnie zamykać tę kartę
+            let _guard = zamek(&self.tworzenie);
             let inne = self.okna_innych(wl);
             let przypisano = {
                 let mut d = okno.stan();
@@ -303,7 +305,14 @@ impl Sterownik {
         Ok(okno.nr)
     }
 
-    pub(crate) fn zwolnij_okna(&self, wl: &str) {
+    /// Koniec zadania `wl`: jego karty są wolne, a najstarsze wolne ponad `MAKS_WOLNYCH` zamknięte. `wolno` mówi, czy
+    /// tego zadania dalej nikt nie prowadzi (nowa sesja mogła je w tej chwili wznowić). Przejęcie wolnej karty
+    /// (`nalezy`, `okno_dla`) czeka na ten sam zamek, więc nikt nie dostanie karty, która się zamyka.
+    pub(crate) fn zwolnij_okna(&self, wl: &str, wolno: &dyn Fn() -> bool) {
+        let _guard = zamek(&self.tworzenie);
+        if !wolno() {
+            return;
+        }
         let teraz = czas();
         let okna = self.okna();
         for o in &okna {
@@ -320,7 +329,7 @@ impl Sterownik {
         let mut po_zadaniach: Vec<(f64, u64, Okno)> = Vec::new();
         for o in &okna {
             let d = o.stan();
-            if d.wlasciciel.is_none() && d.byly.is_some() {
+            if d.wlasciciel.is_none() && d.byly.is_some() && d.gotowe {
                 po_zadaniach.push((d.zwolniona, o.nr, o.clone()));
             }
         }
@@ -330,18 +339,23 @@ impl Sterownik {
                 .then(a.1.cmp(&b.1))
         });
         let bierz = po_zadaniach.len().saturating_sub(MAKS_WOLNYCH);
-        let maks_zamkniec = {
-            let stan = self.stan();
-            stan.okna.len().saturating_sub(1)
-        };
-        let zamknij: Vec<Okno> = po_zadaniach
-            .into_iter()
-            .take(bierz)
-            .take(maks_zamkniec)
-            .map(|(_, _, o)| o)
-            .collect();
-        for o in zamknij {
-            let _ = self.cdp_czas("", "Target.closeTarget", json!({"targetId": &o.target_id}), 5.0);
+        for (_, _, o) in po_zadaniach.into_iter().take(bierz) {
+            let otwarte = self.okna().iter().filter(|x| x.stan().gotowe).count();
+            if otwarte <= 1 {
+                break;
+            }
+            let nasza = o.stan().byly.as_deref() == Some(wl);
+            if nasza && !wolno() {
+                continue;
+            }
+            // znika ze stanu dopiero ze zdarzeniem przeglądarki, a do tego czasu nikt nie może jej wziąć
+            o.stan().gotowe = false;
+            if self
+                .cdp_czas("", "Target.closeTarget", json!({"targetId": &o.target_id}), 5.0)
+                .is_err()
+            {
+                o.stan().gotowe = true;
+            }
         }
     }
 

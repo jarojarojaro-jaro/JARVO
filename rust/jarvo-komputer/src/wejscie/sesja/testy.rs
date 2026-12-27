@@ -97,7 +97,7 @@ impl SterownikWejscia for Atrapa {
         Some(self.okno.nr)
     }
 
-    fn zwolnij_okna(&self, _wl: &str) {}
+    fn zwolnij_okna(&self, _wl: &str, _wolno: &dyn Fn() -> bool) {}
 
     fn karta_w_sejfie(&self, _nazwa: &str) -> bool {
         false

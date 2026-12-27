@@ -357,13 +357,10 @@ impl Wejscie {
 
     pub(crate) fn koniec_sesji(&self, sesja: &SesjaNatywna) {
         let klucz = sesja.klucz_ekranu();
+        let inna = |s: &SesjaNatywna| s.numer() != sesja.numer() && s.klucz_ekranu() == klucz;
         let (ostatnia, usunieta) = {
             let mut stan = zamek(&self.wewnetrzne);
-            let ostatnia = !stan
-                .sesje
-                .iter()
-                .filter_map(Weak::upgrade)
-                .any(|s| s.numer() != sesja.numer() && s.klucz_ekranu() == klucz);
+            let ostatnia = !stan.sesje.iter().filter_map(Weak::upgrade).any(|s| inna(&s));
             if ostatnia {
                 stan.bez_klikania.remove(&klucz);
                 self.ekran.zwolnij(&klucz);
@@ -384,7 +381,7 @@ impl Wejscie {
             log(&format!("sesja {}: koniec", sesja.numer()));
         }
         if ostatnia && let Some(s) = self.sterownik() {
-            s.zwolnij_okna(&klucz.to_wl());
+            s.zwolnij_okna(&klucz.to_wl(), &|| !self.sesje().iter().any(|s| inna(s)));
         }
     }
 

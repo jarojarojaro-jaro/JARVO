@@ -18,7 +18,8 @@ const HASLO_W_ADRESIE: &str = "Ab1%21Cd2%40Ef3%23Gh4%24Ij5%25";
 const ATRAPA: &str = "sterownik::testy_bramki::atrapa_cdp";
 const ODPOWIEDZI_ENV: &str = "JARVO_TEST_ATRAPA_CDP";
 
-/// Przeglądarka, która na każdą metodę CDP daje stałą odpowiedź z mapy, a na inne pusty wynik.
+/// Przeglądarka, która na każdą metodę CDP daje stałą odpowiedź z mapy, a na inne pusty wynik. `opoznienie_ms`: po ilu ms
+/// odpowiada dana metoda.
 struct Atrapa {
     przegladarka: Arc<Przegladarka>,
     #[cfg(windows)]
@@ -93,6 +94,9 @@ fn atrapa_cdp() {
     for wiadomosc in BufReader::new(czyt).split(0) {
         let wiadomosc: Value = serde_json::from_slice(&wiadomosc.unwrap()).unwrap();
         let metoda = wiadomosc["method"].as_str().unwrap();
+        if let Some(ms) = odpowiedzi["opoznienie_ms"][metoda].as_u64() {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
         let wynik = odpowiedzi.get(metoda).cloned().unwrap_or_else(|| json!({}));
         let mut odpowiedz = json!({"id": wiadomosc["id"], "result": wynik}).to_string().into_bytes();
         odpowiedz.push(0);
@@ -300,6 +304,48 @@ fn haslo_jest_ukryte_w_wyniku_paczki_krokow() {
     assert_eq!(sc["steps"][0]["message"], format!("nie udało się przy {UKRYTE_HASLO}"));
     assert_eq!(sc["observation"]["title"], format!("T {UKRYTE_HASLO}"));
     bez_sladu_hasla(&wynik.to_string());
+}
+
+/// Karta zadania `wl` (albo wolna, gdy `wl` to `None`) po zadaniu `byly`.
+fn karta_zadania(st: &Sterownik, nr: u64, wl: Option<&str>, byly: &str, zwolniona: f64) -> Okno {
+    let okno = Okno::nowy(nr, format!("t{nr}"), format!("s{nr}"));
+    {
+        let mut d = okno.stan();
+        d.url = format!("https://sklep.jarvo.test/{byly}?saldo=1");
+        d.gotowe = true;
+        d.okno_przegl = Some(nr as i64);
+        d.wlasciciel = wl.map(str::to_owned);
+        d.byly = Some(byly.to_owned());
+        d.zwolniona = zwolniona;
+    }
+    st.stan().okna.insert(nr, okno.clone());
+    okno
+}
+
+/// Koniec trzeciego zadania zamyka najstarszą wolną kartę. Zadanie, które w tej chwili do niej wraca, nie dostaje karty,
+/// która zaraz zniknie, a swoją niezamykaną kartę bierze jak dotąd.
+#[test]
+fn zamykana_wolna_karta_nie_przechodzi_do_wracajacego_zadania() {
+    let atrapa = Atrapa::nowa(&json!({"opoznienie_ms": {"Target.closeTarget": 600}}));
+    let st = sterownik(Arc::clone(&atrapa.przegladarka), &[], &[], &Okno::nowy(1, "t1", "s1"));
+    let pierwsza = karta_zadania(&st, 1, None, "wl1", -2.0);
+    let druga = karta_zadania(&st, 2, None, "wl2", -1.0);
+    let trzecia = karta_zadania(&st, 3, Some("wl3"), "wl3", 0.0);
+    std::thread::scope(|s| {
+        let koniec = s.spawn(|| st.zwolnij_okna("wl3", &|| true));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!st.nalezy(1, "wl1"), "zadanie dostało kartę w trakcie zamykania");
+        koniec.join().unwrap();
+    });
+    assert_eq!(pierwsza.stan().wlasciciel, None);
+    assert!(st.nalezy(2, "wl2"));
+    assert_eq!(druga.stan().wlasciciel.as_deref(), Some("wl2"));
+    assert_eq!(trzecia.stan().wlasciciel, None);
+
+    // zadanie wznowione w trakcie sprzątania zachowuje swoje karty
+    st.zwolnij_okna("wl2", &|| false);
+    assert_eq!(druga.stan().wlasciciel.as_deref(), Some("wl2"));
+    assert_eq!(st.aktywne_okno(Some("wl2")), Some(2));
 }
 
 /// Wiersze pikseli po 3 (RGB) albo 4 (RGBA) bajty.
