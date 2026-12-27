@@ -170,6 +170,9 @@ fn lekka_dla_biletu(stan: &Stan, raw: &str, plik: &Path, zadanie: &Value) -> Opt
     gotowa
 }
 
+/// Najdłuższa treść żądania, które niesie samą ścieżkę.
+pub(crate) const CIALO_SCIEZKI_MAKS: usize = 64 * 1024;
+
 /// Rozmiar oryginału i lżejszej wersji (`null`, gdy jej nie ma): menu pliku pokazuje „Pobierz oryginał” z rozmiarem.
 async fn wersje(State(stan): State<Stan>, request: Request) -> Response {
     let parametry = parametry_zapytania(request.uri().query());
@@ -182,7 +185,7 @@ async fn wersje(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn bilet(State(stan): State<Stan>, request: Request) -> Response {
-    let Ok(cialo) = axum::body::to_bytes(request.into_body(), 64 * 1024).await else {
+    let Ok(cialo) = axum::body::to_bytes(request.into_body(), CIALO_SCIEZKI_MAKS).await else {
         return blad_wewnetrzny();
     };
     let wartosc = serde_json::from_slice::<Value>(&cialo).unwrap_or(Value::Null);
@@ -291,9 +294,9 @@ async fn host(State(stan): State<Stan>) -> Response {
 }
 
 async fn reveal(State(stan): State<Stan>, request: Request) -> Response {
-    let cialo = match axum::body::to_bytes(request.into_body(), usize::MAX).await {
+    let cialo = match cialo::bajty_do(request.into_body(), CIALO_SCIEZKI_MAKS).await {
         Ok(b) => b,
-        Err(_) => return blad_wewnetrzny(),
+        Err(odp) => return odp,
     };
     let wartosc = match cialo::dekoduj_json(&cialo).and_then(|tekst| serde_json::from_str::<Value>(&tekst).ok()) {
         Some(v) => v,
@@ -1299,6 +1302,18 @@ mod testy_wysylania {
         let odp = router(dom.path().to_path_buf()).oneshot(zadanie).await.unwrap();
         assert_eq!(odp.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(pliki(), Vec::<PathBuf>::new());
+    }
+
+    /// „Pokaż w folderze” bierze z treści samą ścieżkę.
+    #[tokio::test]
+    async fn za_dluga_tresc_pokazania_folderu_to_413() {
+        let dom = tempfile::tempdir().unwrap();
+        for (dlugosc, status) in [(1000, StatusCode::NOT_FOUND), (100_000, StatusCode::PAYLOAD_TOO_LARGE)] {
+            let tresc = json!({"path": "nie-ma", "x": "x".repeat(dlugosc)});
+            let zadanie = Request::post("/reveal").body(Body::from(tresc.to_string())).unwrap();
+            let odp = router(dom.path().to_path_buf()).oneshot(zadanie).await.unwrap();
+            assert_eq!(odp.status(), status, "{dlugosc}");
+        }
     }
 
     #[tokio::test]

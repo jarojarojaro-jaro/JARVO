@@ -51,6 +51,18 @@ pub(crate) async fn bajty_json(naglowki: &HeaderMap, cialo: Body, maks: usize) -
     to_bytes(cialo, maks).await.map_err(|_| za_duze())
 }
 
+/// Bajty treści do `maks` niezależnie od typu; dłuższa to 413, zanim cała trafi do pamięci.
+pub(crate) async fn bajty_do(cialo: Body, maks: usize) -> Result<Bytes, Response> {
+    to_bytes(cialo, maks).await.map_err(|_| {
+        crate::blad(
+            413,
+            "za_duze",
+            "Za długa treść żądania.",
+            "The request body is too large.",
+        )
+    })
+}
+
 /// Treść `application/json` do `maks`: pusta to `{}`, `None` to niepoprawny JSON.
 pub(crate) async fn json(naglowki: &HeaderMap, cialo: Body, maks: usize) -> Result<Option<Value>, Response> {
     let bajty = bajty_json(naglowki, cialo, maks).await?;

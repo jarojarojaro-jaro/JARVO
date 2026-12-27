@@ -7,7 +7,7 @@
 //! drugi nasłuch na adresie panelu w sieci (`state/preview.json` dostaje wtedy `url_siec`).
 
 use crate::cialo;
-use crate::pliki::{DETAIL_PLIK, sufiks_pythona, zgadnij_typ_mime};
+use crate::pliki::{CIALO_SCIEZKI_MAKS, DETAIL_PLIK, sufiks_pythona, zgadnij_typ_mime};
 use jarvo_fundament::json::blad_json_pythona;
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -325,10 +325,7 @@ fn generuj_token() -> Result<String, Blad> {
 }
 
 async fn czytaj_cialo_json(request: Request) -> Result<Value, Response> {
-    let bajty = match axum::body::to_bytes(request.into_body(), usize::MAX).await {
-        Ok(b) => b,
-        Err(_) => return Err(blad_wewnetrzny()),
-    };
+    let bajty = cialo::bajty_do(request.into_body(), CIALO_SCIEZKI_MAKS).await?;
     let tekst = match cialo::dekoduj_json(&bajty) {
         Some(t) => t,
         None => return Err(blad_wewnetrzny()),
@@ -1527,6 +1524,19 @@ mod testy {
         for (tekst, dobre) in [("\u{feff}{}", true), ("\u{feff}\u{feff}{}", false)] {
             let wynik = czytaj_cialo_json(Request::new(Body::from(tekst))).await;
             assert_eq!(wynik.is_ok(), dobre, "{tekst:?}");
+        }
+    }
+
+    /// `/site` i `/anim/info` biorą z treści samą ścieżkę.
+    #[tokio::test]
+    async fn za_dluga_tresc_to_413() {
+        for (dlugosc, dobra) in [(1000, true), (100_000, false)] {
+            let tresc = serde_json::json!({"path": "a", "x": "x".repeat(dlugosc)});
+            let wynik = czytaj_cialo_json(Request::new(Body::from(tresc.to_string()))).await;
+            match wynik {
+                Ok(_) => assert!(dobra, "{dlugosc}"),
+                Err(odp) => assert!(!dobra && odp.status() == 413, "{dlugosc}: {}", odp.status()),
+            }
         }
     }
 

@@ -3,6 +3,7 @@
 //! `/edit/zmiana`, `GET /edit/stamp`, `/edit/nazywo`, `/edit/srt` i `POST /edit/napisy`. Rodzic dokłada prefiks,
 //! klucz panelu i CSRF zapisu. Stan pamięci (probe, stamp, kanban, NaZywo) wspólny dla sesji edytora jak w Pythonie.
 
+use crate::cialo;
 use crate::eksport::util::{czas_teraz, py_eq, stem_py, with_name_py};
 use crate::linki::jako_posix;
 use crate::linki::odpowiedz_detail;
@@ -204,10 +205,11 @@ fn pobierz_wymagane(mapa: &HashMap<String, String>, pola: &[&str]) -> Result<Vec
     Ok(wynik)
 }
 
+/// Najdłuższa treść żądania edytora: projekt do 2 mln znaków po 4 bajty i reszta pól.
+const CIALO_MAKS: usize = 8 * 1024 * 1024;
+
 async fn cialo_obiekt(request: Request) -> Result<Map<String, Value>, Response> {
-    let cialo = axum::body::to_bytes(request.into_body(), usize::MAX)
-        .await
-        .map_err(|_| blad_wewnetrzny())?;
+    let cialo = cialo::bajty_do(request.into_body(), CIALO_MAKS).await?;
     let surowe: &[u8] = &cialo;
     let bajty = surowe.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(surowe);
     let wartosc: Value = serde_json::from_slice(bajty).map_err(|_| blad_wewnetrzny())?;
@@ -1000,6 +1002,9 @@ async fn edit_media(State(stan): State<Stan>, request: Request) -> Response {
 async fn edit_save(State(stan): State<Stan>, request: Request) -> Response {
     let body = match cialo_obiekt(request).await {
         Ok(m) => m,
+        Err(odp) if odp.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return odpowiedz_detail(413, DETAIL_SAVE_400);
+        }
         Err(odp) => return odp,
     };
     let raw_path = str_or_empty(body.get("path"));
@@ -2778,6 +2783,38 @@ async fn edit_nazywo(State(stan): State<Stan>, request: Request) -> Response {
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    /// Projekt edytora ma do 2 mln znaków, a znak zajmuje do 4 bajtów.
+    #[tokio::test]
+    async fn za_dluga_tresc_edytora_to_413() {
+        use axum::body::{Body, to_bytes};
+        use tower::ServiceExt;
+        let dom = tempfile::tempdir().unwrap();
+        let wyslij = |trasa: &str, znak: &str, ile: usize| {
+            let tresc = json!({"path": "nie-ma.mp4", "words": 1, "project": {"x": znak.repeat(ile)}}).to_string();
+            let zadanie = Request::post(trasa).body(Body::from(tresc)).unwrap();
+            router(dom.path().to_path_buf()).oneshot(zadanie)
+        };
+        for (trasa, status) in [("/edit/save", 404), ("/edit/zmiana", 404), ("/edit/napisy", 400)] {
+            assert_eq!(
+                wyslij(trasa, "🎬", 1_900_000).await.unwrap().status(),
+                status,
+                "{trasa}"
+            );
+            let odp = wyslij(trasa, "x", 9_000_000).await.unwrap();
+            assert_eq!(odp.status(), 413, "{trasa}");
+            let tresc = to_bytes(odp.into_body(), 4096).await.unwrap();
+            let tresc: Value = serde_json::from_slice(&tresc).unwrap();
+            // zapis projektu pokazuje w edytorze pole `detail`
+            let komunikaty = match trasa {
+                "/edit/save" => vec![&tresc["detail"]],
+                _ => vec![&tresc["blad"]["komunikat"], &tresc["blad"]["komunikat_en"]],
+            };
+            for k in komunikaty {
+                assert!(k.as_str().is_some_and(|t| !t.is_empty()), "{trasa}: {tresc}");
+            }
+        }
+    }
 
     /// Render obok otwartego filmu tworzy i podmienia pliki robocze.
     #[test]
