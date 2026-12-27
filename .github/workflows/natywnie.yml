@@ -176,7 +176,7 @@ jobs:
           # GitHub potrafi oddać 503 dla pliku z raw: polecenie jest to samo co u użytkownika, a powtarzamy je tylko wtedy, gdy pobranie skryptu padło i instalator nic jeszcze nie zrobił (do 5 minut)
           foreach ($i in 1..20) {
             try { irm "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$env:JARVO_REF/jarvo/bootstrap/install.ps1" | iex 6>&1 | Tee-Object -FilePath $log; break }
-            catch { if ($i -eq 20 -or ((Test-Path $log) -and (Get-Item $log).Length -gt 0)) { throw }; Start-Sleep -Seconds 15 }
+            catch { if ($i -eq 20 -or ((Test-Path $log) -and (Get-Item $log).Length -gt 3)) { throw }; Start-Sleep -Seconds 15 }
           }
 
       # macOS: najpierw katalogi systemu, jak na Macu bez Homebrew: `bash` to /bin/bash 3.2, git z narzędzi Xcode
@@ -195,7 +195,7 @@ jobs:
             kody=("${PIPESTATUS[@]}")
             set -e
             if [ "${kody[0]}" = 22 ] && [ ! -s "$RUNNER_TEMP/natywnie-artefakty/instalacja-1.log" ] && [ "$i" -lt 20 ]; then sleep 15; continue; fi
-            if [ "${kody[0]}" != 0 ] || [ "${kody[1]}" != 0 ]; then exit 1; fi
+            if [ "${kody[0]}" != 0 ] || [ "${kody[1]}" != 0 ] || [ "${kody[2]}" != 0 ]; then exit 1; fi
             break
           done
 
@@ -277,7 +277,7 @@ jobs:
           # GitHub potrafi oddać 503 dla pliku z raw: polecenie jest to samo co u użytkownika, a powtarzamy je tylko wtedy, gdy pobranie skryptu padło i instalator nic jeszcze nie zrobił (do 5 minut)
           foreach ($i in 1..20) {
             try { irm "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$env:JARVO_REF/jarvo/bootstrap/install.ps1" | iex 6>&1 | Tee-Object -FilePath $log; break }
-            catch { if ($i -eq 20 -or ((Test-Path $log) -and (Get-Item $log).Length -gt 0)) { throw }; Start-Sleep -Seconds 15 }
+            catch { if ($i -eq 20 -or ((Test-Path $log) -and (Get-Item $log).Length -gt 3)) { throw }; Start-Sleep -Seconds 15 }
           }
 
       - name: Drugi przebieg instalacji (macOS i Linux, curl | bash)
@@ -295,7 +295,7 @@ jobs:
             kody=("${PIPESTATUS[@]}")
             set -e
             if [ "${kody[0]}" = 22 ] && [ ! -s "$RUNNER_TEMP/natywnie-artefakty/instalacja-2.log" ] && [ "$i" -lt 20 ]; then sleep 15; continue; fi
-            if [ "${kody[0]}" != 0 ] || [ "${kody[1]}" != 0 ]; then exit 1; fi
+            if [ "${kody[0]}" != 0 ] || [ "${kody[1]}" != 0 ] || [ "${kody[2]}" != 0 ]; then exit 1; fi
             break
           done
 
