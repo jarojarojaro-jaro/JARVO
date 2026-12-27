@@ -607,3 +607,56 @@ def test_zabicie_pracownika_z_execute_code_i_procesu_w_tle(sr):
     dane = z._rozbior.rozbierz("os.killpg(127, 9); os.kill(-2, 9); os.kill(True, 9)", None, str(sr.dom), [])
     assert [w["pid"] for w in dane["calls"]] == [-127, -2, None]
     assert z._rozbior.rozbierz("os.kill(", None, str(sr.dom), []) is None
+
+
+K = z._K
+KLUCZ_API = "sk-" + "test" + "A1b2C3d4" * 4
+
+
+def test_obrazy_i_bajty_bez_zmian(sr, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", KLUCZ_API)
+    obraz = "data:image/png;base64," + base64.b64encode(b"\x89PNG" + KLUCZ_API.encode() * 3).decode()
+    koperta = {"_multimodal": True, "content": [{"type": "text", "text": f"klucz {KLUCZ_API}"},
+                                                {"type": "image_url", "image_url": {"url": obraz}}]}
+    nowa = K.maskuj_wynik(koperta)
+    assert nowa["content"][1]["image_url"]["url"] == obraz and KLUCZ_API not in nowa["content"][0]["text"]
+    assert K.maskuj_wynik(b"\x00" + KLUCZ_API.encode()) == b"\x00" + KLUCZ_API.encode()
+    assert K.maskuj_wynik(obraz) == obraz
+    bajty = b"\x00" + KLUCZ_API.encode()
+    po = K.maskuj_wynik({"poza_json": [bajty, f"klucz {KLUCZ_API}"]})["poza_json"]
+    assert po[0] is bajty and KLUCZ_API not in po[1]
+    w_json = json.dumps({"obraz": obraz, "opis": f"k {KLUCZ_API}"})
+    dane = json.loads(K.hak_wyniku(tool_name="x", result=w_json))
+    assert dane["obraz"] == obraz and KLUCZ_API not in dane["opis"]
+
+
+def test_middleware_maskuje_przed_innymi_hakami(sr, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", KLUCZ_API)
+    wynik = K.middleware(tool_name="read_file", args={}, next_call=lambda a: f"treść {KLUCZ_API}")
+    assert KLUCZ_API not in wynik
+    assert K.hak_wyniku(tool_name="read_file", result=wynik) is None      # drugi raz nic do zmiany
+
+
+def test_rejestracja_maskowania():
+    ctx = AtrapaKontekstu()
+    z.register(ctx)
+    assert ctx.haki["transform_tool_result"] == [K.hak_wyniku]
+    assert ctx.haki["transform_terminal_output"] == [K.hak_terminala]
+    assert ctx.middleware["tool_execution"][0] is K.middleware
+
+
+@pytest.mark.skipif(not HERMES_PY, reason="bez Pythona Hermesa")
+def test_maskowanie_base64_url_i_json(sr):
+    kod = """
+from zgody import plugin as z
+from zgody.plugin import klucze as k
+from agent.redact import redact_sensitive_text
+from hermes_constants import get_hermes_home
+assert k._home() == str(get_hermes_home())
+url = 'https://example.com/a?token=abcdef1234567890ABCDEFG'
+w = k.hak_terminala(command='x', output=url)
+assert w and 'abcdef1234567890ABCDEFG' not in w, w
+assert k._redaguj(url) == redact_sensitive_text(url, force=True, code_file=True, redact_url_credentials=True)
+assert z._redaguj(url) == redact_sensitive_text(url, force=True)
+"""
+    subprocess.run([HERMES_PY, "-c", kod], cwd=REPO, check=True, timeout=60)
