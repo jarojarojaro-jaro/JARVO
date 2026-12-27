@@ -3338,13 +3338,16 @@ fn nowe_ustaw(nowe: &mut Vec<(String, [i64; 2])>, klucz: &str, wartosc: [i64; 2]
     }
 }
 
-/// `os_watku(db, czytnik, wid, ...)`: strona osi czasu.
+/// `os_watku(db, czytnik, wid, ...)`: strona osi czasu. `trwa`: `seq` wpisów, które klient zna jako trwające komendy.
+/// Ich wynik zmienia stary wpis zamiast dodać nowy, więc strona `po` oddaje je zawsze w bieżącym stanie.
+#[allow(clippy::too_many_arguments)]
 pub fn os_watku<C: Kontekst>(
     c: &mut C,
     pamieci: &Pamieci<C::Klucz>,
     wid: &str,
     przed: Option<&str>,
     po: Option<&str>,
+    trwa: &[i64],
     limit: i64,
     plik: PlikArg,
 ) -> Result<Value, C::Blad> {
@@ -3385,13 +3388,18 @@ pub fn os_watku<C: Kontekst>(
         && po.is_some()
     {
         let mut wybrane: Vec<(&str, &Zwarta)> = Vec::new();
+        let mut nowych = 0;
         for &(s, p) in &scalone {
             let prog = k.z.iter().find(|(ks, _)| ks == s).map(|(_, v)| v[1]).unwrap_or(0);
-            if p.numer()? >= prog {
+            let nr = p.numer()?;
+            if nr >= prog {
                 wybrane.push((s, p));
-                if wybrane.len() >= limit {
+                nowych += 1;
+                if nowych >= limit {
                     break;
                 }
+            } else if s == "w" && trwa.contains(&(nr + 1)) {
+                wybrane.push((s, p));
             }
         }
         strona = wybrane;
@@ -4086,7 +4094,7 @@ mod testy {
     fn test_kursor_roundtrip_i_bledy() {
         let z = vec![("w".to_owned(), [0, 4]), ("web:rozmowa".to_owned(), [2, 9])];
         let k = koduj_kursor(3, &z);
-                let dek = dekoduj_kursor(Some(&k)).unwrap().unwrap();
+        let dek = dekoduj_kursor(Some(&k)).unwrap().unwrap();
         assert_eq!(dek.g, 3);
         assert_eq!(dek.z, z);
         assert!(dek.seq);
@@ -4132,7 +4140,7 @@ mod testy {
         };
         let pamieci: Pamieci<u64> = Pamieci::nowe();
         let os = |c: &mut TestKontekst, przed: Option<&str>, po: Option<&str>| {
-            os_watku(c, &pamieci, "w", przed, po, 3, PlikArg::Funkcja).unwrap()
+            os_watku(c, &pamieci, "w", przed, po, &[], 3, PlikArg::Funkcja).unwrap()
         };
         let stary = URL_SAFE_NO_PAD.encode("{\"g\":0,\"z\":{\"w\":[9997,10000]}}");
         let pierwsza = os(&mut c, None, None);
@@ -4152,6 +4160,31 @@ mod testy {
             assert_eq!(ze_starym["pelny"], true);
             assert_eq!(ids(&ze_starym), ["e10000", "e10001", "e10002"]);
         }
+    }
+
+    #[test]
+    fn wynik_komendy_zapisany_po_kursorze_wraca_do_klienta_ktory_zna_ja_jako_trwajaca() {
+        let mut c = TestKontekst {
+            wpisy: (1..=6).map(wpis_testu).collect(),
+            ..Default::default()
+        };
+        c.wpisy[1]["dane"] = json!({"typ": "komenda", "trwa": true});
+        let pamieci: Pamieci<u64> = Pamieci::nowe();
+        let os = |c: &mut TestKontekst, po: Option<&str>, trwa: &[i64]| {
+            os_watku(c, &pamieci, "w", None, po, trwa, 1, PlikArg::Funkcja).unwrap()
+        };
+        let pierwsza = os(&mut c, None, &[]);
+        c.wpisy[1]["dane"] = json!({"typ": "komenda", "wynik": "gotowe"});
+        let po = os(&mut c, pierwsza["po"].as_str(), &[2]);
+        assert_eq!(ids(&po), ["e2"]);
+        assert_eq!(po["pozycje"][0]["wpis"]["dane"]["wynik"], "gotowe");
+        // komenda, która wciąż trwa, nie zajmuje miejsca nowym wpisom i nie zatrzymuje kursora
+        c.wpisy.extend([wpis_testu(7), wpis_testu(8)]);
+        let po = os(&mut c, po["po"].as_str(), &[2]);
+        assert_eq!(ids(&po), ["e2", "e7"]);
+        let po = os(&mut c, po["po"].as_str(), &[2]);
+        assert_eq!(ids(&po), ["e2", "e8"]);
+        assert!(ids(&os(&mut c, po["po"].as_str(), &[])).is_empty());
     }
 
     #[test]

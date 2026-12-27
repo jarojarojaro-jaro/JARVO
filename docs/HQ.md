@@ -976,7 +976,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   ≤ migawki. `seq` wątku jest brany przed odczytem (zdarzenie z czasu odczytu przyjdzie jeszcze raz zamiast
   zginąć), a `tekst_dotad` przebiegu nie zawiera tekstu czekającego w buforze delt (przyjdzie deltą z wyższym
   `seq`).
-- **Oś czasu** (`hq_scalanie.rs`, `GET /rozmowy/<id>/os?przed=|po=&limit=`): wpisy aplikacji scalone
+- **Oś czasu** (`hq_scalanie.rs`, `GET /rozmowy/<id>/os?przed=|po=&trwa=&limit=`): wpisy aplikacji scalone
   z wierszami sesji członków (czytnik, sekcja 2d). Nasze wiersze użytkownika (z blokiem kontekstu i obrazami jako
   `[screenshot]`) są ukryte, bo pokazuje je wpis właściciela. Rodzaje pozycji: `wlasciciel`, `system`, `agent`,
   `kroki` (narzędzia z czasem, błędem i adresem `ref` do szczegółów; początek wyniku, `podglad`, tylko w kroku bez `ref`),
@@ -990,8 +990,9 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   długiej sesji, a otwarta grupa kroków na końcu (tura w toku) wraca jeszcze raz (28.11: indeks w oknie stał w miejscu,
   `po` po turze Operatora wracał pusty i skończony żywy dymek zostawał zamiast odpowiedzi). Wpisy aplikacji to
   okno ostatnich 10 000, a ich numer to `seq` wpisu, więc w dłuższej rozmowie powrót też oddaje nowe wiadomości; kursor
-  sprzed 27.12 (miejsce w oknie) dostaje przy przesuniętym oknie `pelny: true`. Kursor jest
-  nieprzezroczysty; zmiana pokolenia kompresji = `pelny: true`. Członek, którego state.db nie da się przeczytać
+  sprzed 27.12 (miejsce w oknie) dostaje przy przesuniętym oknie `pelny: true`. Wynik komendy
+  zmienia jej wpis zamiast dodać nowy, więc `trwa=` niesie `seq` komend, które karta zna jako trwające, a strona `po`
+  oddaje je zawsze w bieżącym stanie. Kursor jest nieprzezroczysty; zmiana pokolenia kompresji = `pelny: true`. Członek, którego state.db nie da się przeczytać
   (zmieniony schemat Hermesa), wypada z osi z `niedostepni: [agent]` zamiast błędu całej osi.
 - **Obserwator plików** (`obserwator.rs`, co 1 s, co 0,5 s przy pracy): state.db członków (przedłużenie
   rodowodu po kompresji z rotacją, nowe wiersze spoza naszej tury = `watek.os`; nieprzeczytane i podgląd tylko

@@ -5507,11 +5507,12 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     const api = {
       rozmowy: {
         wez: (w) => po(S.watek, () => { siec(); return { seq: `e.${S.seq}`, watek: { id: w, aktywnosc_at: S.watki[w].akt } }; }),
-        os: (w, { po: od } = {}) => {
+        os: (w, { po: od, trwa } = {}) => {
           S.dziennik.push({ t: teraz, w, od: od || null });
           if (!S.siec) return po(1, siec);
           const poz = S.watki[w].poz.slice(), i = od ? Number(od) : Math.max(0, poz.length - 80), str = poz.slice(i, i + 80);
-          return po(S.os, () => ({ pozycje: str, przed: i > 0 && !od ? "0" : null, po: String(i + str.length) }));
+          const znane = od && trwa ? poz.slice(0, i).filter((x) => x.wpis && trwa.split(",").includes(String(x.wpis.seq))) : [];
+          return po(S.os, () => ({ pozycje: znane.concat(str), przed: i > 0 && !od ? "0" : null, po: String(i + str.length) }));
         },
       },
       subskrypcje: (_k, { watki }) => po(S.post, () => { S.sub = new Set(watki); }),
@@ -5596,6 +5597,24 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     await czekaj(300);
     eq(widac("w_j"), ["m1", "m2"]);
     assert.ok(S.dziennik.slice(n).every(({ od }) => od !== null));
+  });
+  rozmowa("kompresja skończona po wyjściu z rozmowy nie kręci się po powrocie i nie ukrywa następnych", async ({ S, M, czekaj, otworz, widac, teraz }) => {
+    const od = teraz() / 1000, wpis = (dane) => ({ id: "c1", rodzaj: "system", ts: od,
+      wpis: { id: "c1", seq: 2, rodzaj: "system", utworzony_at: od, dane: { typ: "komenda", komenda: "compact", start_at: od, ...dane } } });
+    S.watki.w_j.poz.push(wpis({ trwa: true }));
+    const zamknij = otworz("w_j");
+    await czekaj(300);
+    zamknij();
+    S.watki.w_j.poz[1] = wpis({ kompresja: { przed: 90000, po: 10000, procent: 10, czas: od + 1 } });
+    S.watki.w_j.poz.push({ id: "k2", rodzaj: "kompresja", ts: od + 600 });
+    otworz("w_j");
+    await czekaj(300);
+    const os = M.sklep.stan().os.w_j;
+    eq(widac("w_j"), ["m1", "c1", "k2"]);
+    assert.ok(!os.pozycje[1].wpis.dane.trwa);
+    eq(M.Os.widok(os.pozycje, []).map((x) => x.id), ["m1", "c1", "k2"]);
+    // odpowiedź sprzed końca komendy, która dotarła po nim, nie cofa wyniku
+    assert.ok(!M.Os.osStrona(os, { po: "9", pozycje: [wpis({ trwa: true })] }, "po").pozycje[1].wpis.dane.trwa);
   });
   rozmowa("odpowiedź sprzed przyjęcia subskrypcji nie ginie", async ({ S, czekaj, otworz, widac }, tekst) => {
     S.post = 5000;

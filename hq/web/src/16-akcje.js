@@ -145,7 +145,7 @@ const akcje = {
   otworzWatek(id, przyrost) {
     return Strumien.migawka(id, async () => {
       const os0 = sklep.stan().os[id], po = przyrost && os0 ? os0.po : null;
-      const [w, os] = await Promise.all([api.rozmowy.wez(id), api.rozmowy.os(id, po ? { po } : {})]);
+      const [w, os] = await Promise.all([api.rozmowy.wez(id), api.rozmowy.os(id, po ? Os.dalszyCiag(os0) : {})]);
       const ids = new Set(((!przyrost || Strumien.slucha(id)) && w.watek.przebiegi_aktywne || []).map((p) => p.id));
       for (const p of Object.values(sklep.stan().przebiegi)) if (p.watek_id === id && !Os.KONCOWE.has(p.stan)) ids.add(p.id);
       const pelne = await Promise.all([...ids].map((pid) => api.przebiegi.wez(pid).then((r) => r.przebieg, () => null)));
@@ -191,7 +191,7 @@ const akcje = {
     st.trwa = true;
     const os0 = sklep.stan().os[id], calosc = st.pelny || !os0 || !os0.po;
     st.pelny = false;
-    api.rozmowy.os(id, calosc ? {} : { po: os0.po }).then((odp) => {
+    api.rozmowy.os(id, calosc ? {} : Os.dalszyCiag(os0)).then((odp) => {
       st.proba = 0;
       sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: Os.osStrona(calosc ? null : s.os[id], odp, calosc ? undefined : "po") } }));
       if (!calosc && Os.jestDalej(odp, os0.po)) st.jeszcze = true;

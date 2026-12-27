@@ -264,7 +264,7 @@ fn zbuduj_re_sciezek(home: &Path) -> Regex {
 pub(crate) fn os_prosby(home: &Path, db: &Rozmowy<BazaSqlite>, wid: &str, limit: i64) -> Result<Value, Blad> {
     let re = zbuduj_re_sciezek(home);
     let mut k = KontekstRozmow::nowy(home, db, db.polaczenie(), &re, false, false);
-    hq_scalanie::os_watku(&mut k, &PAMIECI, wid, None, None, limit, PlikArg::Funkcja)
+    hq_scalanie::os_watku(&mut k, &PAMIECI, wid, None, None, &[], limit, PlikArg::Funkcja)
 }
 
 /// `pozycje_kontekstu(db, czytnik, wid)`: pozycje osi w kształcie wejścia `hq_kontekst::blok`.
@@ -1508,16 +1508,23 @@ fn md_watku(
 // ----------------------------------------------------------------------------------------------- trasy
 
 /// Strona osi rozmowy z pamięcią procesu.
-fn strona_osi(stan: &Stan, wid: &str, przed: &str, po: &str, limit: i64) -> Result<Value, BladTrasy> {
+fn strona_osi(stan: &Stan, wid: &str, przed: &str, po: &str, trwa: &[i64], limit: i64) -> Result<Value, BladTrasy> {
     let od = std::time::Instant::now();
-    let strona = strona_osi_z_pamieci(stan, wid, przed, po, limit);
+    let strona = strona_osi_z_pamieci(stan, wid, przed, po, trwa, limit);
     if od.elapsed() > std::time::Duration::from_millis(300) {
         crate::pamiec::oddaj(); // cała historia czytana od zera
     }
     strona
 }
 
-fn strona_osi_z_pamieci(stan: &Stan, wid: &str, przed: &str, po: &str, limit: i64) -> Result<Value, BladTrasy> {
+fn strona_osi_z_pamieci(
+    stan: &Stan,
+    wid: &str,
+    przed: &str,
+    po: &str,
+    trwa: &[i64],
+    limit: i64,
+) -> Result<Value, BladTrasy> {
     let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
     let baza = db.polaczenie();
     let w = db.watek(baza, wid).map_err(|_| BladTrasy::Wewnetrzny)?;
@@ -1527,7 +1534,17 @@ fn strona_osi_z_pamieci(stan: &Stan, wid: &str, przed: &str, po: &str, limit: i6
     let mut kontekst = KontekstRozmow::nowy(stan.home.as_path(), db.as_ref(), baza, &stan.sciezka_re, false, false);
     let przed_opt = if przed.is_empty() { None } else { Some(przed) };
     let po_opt = if po.is_empty() { None } else { Some(po) };
-    match hq_scalanie::os_watku(&mut kontekst, &PAMIECI, wid, przed_opt, po_opt, limit, PlikArg::Funkcja) {
+    let strona = hq_scalanie::os_watku(
+        &mut kontekst,
+        &PAMIECI,
+        wid,
+        przed_opt,
+        po_opt,
+        trwa,
+        limit,
+        PlikArg::Funkcja,
+    );
+    match strona {
         Ok(mut v) => {
             bez_ponowionych_bledow(&db, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
             crate::komendy::odtworz_komendy(&stan.rej, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
@@ -1574,7 +1591,7 @@ fn rozgrzej(stan: Stan) {
         );
         for wiersz in lista.map(|w| w.wiersze).unwrap_or_default() {
             if let Some(Wartosc::Text(wid)) = wiersz.first() {
-                let _ = strona_osi(&stan, wid, "", "", 80);
+                let _ = strona_osi(&stan, wid, "", "", &[], 80);
             }
         }
     });
@@ -1601,8 +1618,13 @@ async fn os_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     }
     let przed = parametr(&pary, "przed").unwrap_or("").to_owned();
     let po = parametr(&pary, "po").unwrap_or("").to_owned();
+    let trwa: Vec<i64> = parametr(&pary, "trwa")
+        .unwrap_or("")
+        .split(',')
+        .filter_map(|n| n.parse().ok())
+        .collect();
     let limit_arg = if limit == 0 { 80 } else { limit };
-    let wynik = tokio::task::spawn_blocking(move || strona_osi(&stan, &wid, &przed, &po, limit_arg)).await;
+    let wynik = tokio::task::spawn_blocking(move || strona_osi(&stan, &wid, &przed, &po, &trwa, limit_arg)).await;
     match wynik {
         Ok(Ok(v)) => crate::odpowiedz_json(200, &v),
         Ok(Err(b)) => na_odpowiedz(b),
@@ -2027,6 +2049,65 @@ async fn eksport_wielu(State(stan): State<Stan>, request: Request) -> Response {
         Ok(Ok(WynikEksportu::Zip { nazwa, plik, rozmiar })) => odpowiedz_zip(&nazwa, plik, rozmiar),
         Ok(Err(b)) => na_odpowiedz(b),
         Err(_) => blad_wewnetrzny(),
+    }
+}
+
+#[cfg(test)]
+mod testy_osi {
+    use super::*;
+    use serde_json::json;
+    use tower::ServiceExt;
+
+    /// `trwa=`: wpis sprzed kursora, który klient zna jako trwającą komendę, wraca w stronie `po`.
+    #[tokio::test]
+    async fn odczyt_po_kursorze_oddaje_wpisy_z_trwa() {
+        let kat = tempfile::tempdir().unwrap();
+        let home = kat.path().to_path_buf();
+        std::fs::create_dir_all(home.join("jarvo/konfig")).unwrap();
+        let sesje = json!({"op": {"nazwa": "Operator", "skrzynka": home.join("skrzynka"),
+            "panel": {"zaplecze": "omp", "sesje": home.join("sesje"), "sesja": "01a13b13-14db"}}});
+        std::fs::write(home.join("jarvo/konfig/sesje.json"), sesje.to_string()).unwrap();
+        let hub = crate::strumien::Hub::default();
+        let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+        let brama = crate::brama::Brama::z_profilami(home.clone());
+        let rej = crate::rejestr::Rejestr::nowy(home.clone(), hub, brama, lokalne);
+        rej.omp_synchronizuj();
+        let db = rej.db().unwrap();
+        let rozmowca = db.rozmowca(db.polaczenie(), "s:op").unwrap().unwrap();
+        let wid = rozmowca["watek_id"].as_str().unwrap().to_owned();
+        let mut k = hq_rozmowy::Kontekst {
+            ot: &mut crate::rozmowy::System,
+            przerwanie: &mut || Ok::<(), std::io::Error>(()),
+        };
+        for tekst in ["a", "b"] {
+            db.dodaj_wpis(
+                &mut k,
+                &wid,
+                "system",
+                tekst,
+                "",
+                &[],
+                "jarvo",
+                &[],
+                &[],
+                &Map::new(),
+                Some(tekst),
+                None,
+            )
+            .unwrap();
+        }
+        let app = router(home, rej);
+        let os = async |zapytanie: String| -> Value {
+            let uri = format!("/rozmowy/{wid}/os?{zapytanie}");
+            let req = Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+            let odp = app.clone().oneshot(req).await.unwrap();
+            serde_json::from_slice(&axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap()).unwrap()
+        };
+        let po = os(String::new()).await["po"].as_str().unwrap().to_owned();
+        assert_eq!(os(format!("po={po}")).await["pozycje"], json!([]));
+        let strona = os(format!("po={po}&trwa=1,x")).await;
+        assert_eq!(strona["pozycje"].as_array().unwrap().len(), 1);
+        assert_eq!(strona["pozycje"][0]["tekst"], "a");
     }
 }
 
