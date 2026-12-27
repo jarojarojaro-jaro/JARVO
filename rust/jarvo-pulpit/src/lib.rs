@@ -505,21 +505,37 @@ mod tests {
         let cache = dir.join("cache").join("images");
         let env = json!({"HERMES_HOME": dir.to_string_lossy()});
         let b64 = BASE64.encode(b"\xff\xd8\xff jpeg");
-        for _ in 0..23 {
-            let _ = zapisz_zrzut(&b64, Some(&cache), &env);
-        }
-        let pliki: Vec<_> = fs::read_dir(&cache).unwrap().flatten().collect();
-        assert_eq!(pliki.len(), ZRZUTY);
 
         let w = wynik(
             &json!({"ok": true, "tekst": "lista", "obraz": b64, "szer": 1280, "wys": 720}),
             true,
-            Some(&cache),
+            None,
             &env,
         );
         assert_eq!(w["_multimodal"], true);
         assert_eq!(w["meta"]["szer"], 1280);
         assert!(w["text_summary"].as_str().unwrap().contains("zrzut: "));
+        assert_eq!(w["content"][0]["type"], "text");
+        assert_eq!(
+            w["content"][1]["image_url"]["url"],
+            format!("data:image/jpeg;base64,{b64}")
+        );
+        let mut pliki = fs::read_dir(&cache).unwrap();
+        let plik = pliki.next().unwrap().unwrap();
+        assert!(pliki.next().is_none());
+        let nazwa = plik.file_name();
+        let nazwa = nazwa.to_str().unwrap();
+        assert!(nazwa.starts_with("pulpit_") && nazwa.ends_with(".jpg"));
+        assert_eq!(fs::read(plik.path()).unwrap(), b"\xff\xd8\xff jpeg");
+        assert_eq!(
+            wynik(&json!({"ok": true, "tekst": "ok klik"}), true, None, &env),
+            "ok klik"
+        );
+
+        for _ in 0..23 {
+            zapisz_zrzut(&b64, Some(&cache), &env).unwrap();
+        }
+        assert_eq!(fs::read_dir(&cache).unwrap().count(), ZRZUTY);
 
         let t = wynik(
             &json!({"ok": true, "tekst": "lista", "obraz": b64}),
@@ -538,6 +554,44 @@ mod tests {
             "ODMOWA: płatność"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn akcje_pulpitu_i_odmowa_dla_zajetego_ekranu() {
+        let stale = dyspozytor("pulpit.stale", &json!({})).unwrap();
+        let akcje = stale["akcje"].as_array().unwrap();
+        assert!(!akcje.contains(&json!("rm")));
+        assert!(stale["dzialania"].as_array().unwrap().contains(&json!("klik")));
+        let odmowa = json!({"odp": {"ok": false, "odmowa": true, "blad": "pulpit zajęty: test"}});
+        assert_eq!(
+            dyspozytor("pulpit.wynik", &odmowa).unwrap(),
+            "ODMOWA: pulpit zajęty: test"
+        );
+    }
+
+    #[test]
+    fn odpowiedzi_silnika_dla_okien_zrzutu_i_klikniecia() {
+        let dir = std::env::temp_dir().join(format!("jarvo-pulpit-{}", uuid4_hex()));
+        for (id, tekst) in [(1, "akcja okna"), (3, "akcja klik")] {
+            let dane = json!({"odp": {"ok": true, "id": id, "tekst": tekst}});
+            assert_eq!(dyspozytor("pulpit.wynik", &dane).unwrap(), tekst);
+        }
+        let dane = json!({
+            "env": {"HERMES_HOME": dir},
+            "odp": {"ok": true, "id": 2, "tekst": "akcja zobacz", "obraz": "QUJD", "szer": 1280, "wys": 720}
+        });
+        let w = dyspozytor("pulpit.wynik", &dane).unwrap();
+        assert_eq!(w["_multimodal"], true);
+        assert_eq!(w["content"][1]["image_url"]["url"], "data:image/jpeg;base64,QUJD");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ekran_bez_binarki_nie_udostepnia_pulpitu() {
+        let brak = std::env::temp_dir().join(uuid4_hex()).join("brak-jarvo");
+        let dane = json!({"env": {"JARVO_PULPIT_DISPLAY": ":99"}, "binarka": brak});
+        assert_eq!(dyspozytor("pulpit.dostepny", &dane).unwrap(), false);
     }
 
     #[test]
