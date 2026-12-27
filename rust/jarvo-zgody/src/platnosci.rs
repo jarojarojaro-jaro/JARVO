@@ -354,9 +354,13 @@ fn przekazy_z_tekstu(args: &Value) -> Vec<Value> {
     wynik
 }
 
+fn pole_ilosci(mapa: &Map<String, Value>) -> Option<&Value> {
+    ["quantity", "ilosc", "ilość"].iter().find_map(|k| mapa.get(*k))
+}
+
 /// Mnożnik ceny jednostkowej z tego samego obiektu. Nie mnożymy sumy całego koszyka.
 fn ilosc_pozycji(mapa: &Map<String, Value>, tekst: &mut String, wartosc: &mut f64) -> Option<f64> {
-    let v = ["quantity", "ilosc", "ilość"].iter().find_map(|k| mapa.get(*k))?;
+    let v = pole_ilosci(mapa)?;
     let q = krotki_tekst(v).unwrap_or_else(|| "?".to_owned());
     let liczba = v.as_f64().or_else(|| {
         q.chars()
@@ -500,12 +504,14 @@ fn opisz_kwote(dane: &Value, zrodlo: &Value) -> (String, bool) {
     }) else {
         return ("kwoty nie podano".to_owned(), false);
     };
+    let ilosc_zamowienia = dane.as_object().and_then(pole_ilosci).is_some();
     let mut z_iloscia = false;
     let mut pozycje = BTreeMap::<&str, Pozycje>::new();
     let mut inne: Vec<&str> = Vec::new();
     for (i, k) in znalezione.iter().enumerate() {
         if k.pozycja {
-            z_iloscia |= k.ilosc.is_some();
+            // Mnożnik pozycji ani opakowania nie zastępuje ilości całego zamówienia.
+            z_iloscia |= k.ilosc.is_some() && (!ilosc_zamowienia || (i < z_danych && k.glebokosc == 0));
             let grupa = pozycje.entry(&k.waluta).or_default();
             let ile = grupa.ceny.entry((&k.tekst, k.wartosc.to_bits())).or_default();
             ile[usize::from(i >= z_danych)] += k.ilosc.unwrap_or(1.0);

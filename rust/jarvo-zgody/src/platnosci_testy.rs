@@ -919,6 +919,30 @@ fn zwykla_praca_nie_pyta_o_platnosc() {
 }
 
 #[test]
+fn ilosc_zamowienia_nie_znika_przy_ilosci_pozycji() {
+    for (args, oczekiwane) in [
+        (
+            json!({"total": 100, "currency": "PLN", "quantity": 5, "items": [{"price": 100, "quantity": 1}]}),
+            "100 PLN, ilość: 5",
+        ),
+        (
+            json!({"suma": 500, "waluta": "PLN", "ilosc": 10, "pozycje": [{"cena": 10, "ilosc": 2}]}),
+            "500 PLN (2 × 10 PLN = 20 PLN), ilość: 10",
+        ),
+    ] {
+        let p = prosba("mcp__w__pay", args, "").unwrap();
+        assert!(p.contains(&format!("zapłata: {oczekiwane}, odbiorca")), "{p}");
+    }
+    let p = prosba(
+        "mcp__w__run",
+        json!({"tool": "pay", "arguments": {"total": 50, "quantity": 5}, "items": [{"price": 5, "quantity": 2}]}),
+        "",
+    )
+    .unwrap();
+    assert!(p.contains(", ilość: 5, odbiorca"), "{p}");
+}
+
+#[test]
 fn cena_razy_ilosc_kazdej_pozycji_w_prosbie() {
     for (args, oczekiwane) in [
         (
