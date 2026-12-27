@@ -3756,21 +3756,27 @@ AND timestamp >= ? ORDER BY id"
             let mut st = self.stan_lock();
             st.ponowione_wewn.insert(pid.to_owned())
         };
-        if pierwszy {
-            let rej = self.clone();
-            let pid = pid.to_owned();
-            self.spawn(async move {
-                tokio::time::sleep(Duration::from_secs_f64(PONOW_WEWN_S)).await;
-                rej.wyslij(&pid).await;
-            });
-            return;
+        if !pierwszy {
+            let blad = BladPrzebiegu::nowy(
+                "wewnetrzny",
+                "Wewnętrzny błąd aplikacji.",
+                "Internal application error.",
+            );
+            let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
+            // baza może nie przyjąć i tego końca: bez następnej próby przebieg stałby w wysyłaniu do restartu panelu
+            if self
+                .przebieg(pid)
+                .is_none_or(|p| jako_tekst(p.get("stan")) != "wysylanie")
+            {
+                return;
+            }
         }
-        let blad = BladPrzebiegu::nowy(
-            "wewnetrzny",
-            "Wewnętrzny błąd aplikacji.",
-            "Internal application error.",
-        );
-        let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
+        let rej = self.clone();
+        let pid = pid.to_owned();
+        self.spawn(async move {
+            tokio::time::sleep(Duration::from_secs_f64(PONOW_WEWN_S)).await;
+            rej.wyslij(&pid).await;
+        });
     }
 
     // Budzenie mogło czekać za dopiskami właściciela albo przeżyć restart. Jego łańcuch
@@ -3820,8 +3826,13 @@ AND timestamp >= ? ORDER BY id"
             self.wyslij_omp(pid).await;
             return;
         }
-        let Some(p) = self.przygotuj_start(pid).await else {
-            return;
+        let p = match self.przygotuj_start(pid).await {
+            Ok(Some(p)) => p,
+            Ok(None) => return,
+            Err(e) => {
+                self.wyjatek_wysylki(pid, &e.0.to_string());
+                return;
+            }
         };
         let sesja = match p
             .get("sesja_id")
@@ -4095,6 +4106,7 @@ AND timestamp >= ? ORDER BY id"
                 ("nastepna_proba_at", Value::Null),
             ]),
         );
+        self.zapisz_widziane(&p);
         if odp.get("replayed").is_some_and(prawdziwa) {
             self.loguj(&format!(
                 "jarvo-hq: przebieg {pid}: brama zwróciła istniejący przebieg ({status})"
@@ -4506,7 +4518,13 @@ impl Rejestr {
         } else {
             "zajety_agent"
         };
-        let wynik = self.przejdz_wew(st, q, "kolejka", Some(powod), false, Map::new());
+        // wiadomość jest znowu osobna: nie należy już do tamtej tury i ten sam klucz może ją dopisać do następnej
+        let mut pola = mapa_z_pol(vec![("dopisany_do", Value::Null)]);
+        let mut payload = payload_map(q);
+        if payload.remove("klucz_dopisz").is_some() {
+            pola.insert("payload".to_owned(), Value::Object(payload));
+        }
+        let wynik = self.przejdz_wew(st, q, "kolejka", Some(powod), false, pola);
         if wynik.get("stan").and_then(Value::as_str) == Some("kolejka") {
             let pid = jako_tekst(q.get("id"));
             st.sprzed_startu.remove(&pid);
@@ -4795,28 +4813,26 @@ impl Rejestr {
         }
     }
 
-    fn auto_dopisz_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> bool {
-        let zrodlo = {
-            let z = jako_tekst(p.get("zrodlo"));
-            if z.is_empty() { "wlasciciel".to_owned() } else { z }
+    /// Wiadomość właściciela wchodzi do trwającej tury. Zlecenie i meldunek programu czekają na koniec pracy agenta, tak
+    /// samo jak przy wysyłce (`zapisy.rs`).
+    fn wchodzi_do_tury(p: &Map<String, Value>) -> bool {
+        let pole = |k: &str, domyslnie: &str| {
+            let v = jako_tekst(p.get(k));
+            v.is_empty() || v == domyslnie
         };
-        let rola = {
-            let r = jako_tekst(p.get("rola"));
-            if r.is_empty() { "rozmowa".to_owned() } else { r }
-        };
-        if zrodlo != "wlasciciel" || rola != "rozmowa" {
+        if !pole("zrodlo", "wlasciciel") || !pole("rola", "rozmowa") {
             return false;
         }
-        let wid = jako_tekst(p.get("watek_id"));
-        let agent = jako_tekst(p.get("agent"));
-        // meldunek programu czeka na koniec pracy agenta, tak samo jak przy wysyłce (`zapisy.rs`)
         let prosba = payload_map(p)
             .get("prosba")
             .map(hq_rozmowy::tekst_z_value)
             .unwrap_or_default();
-        if !agent.starts_with("s:") && crate::os_floty::automat(&prosba).is_some() {
-            return false;
-        }
+        jako_tekst(p.get("agent")).starts_with("s:") || crate::os_floty::automat(&prosba).is_none()
+    }
+
+    fn auto_dopisz_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> bool {
+        let wid = jako_tekst(p.get("watek_id"));
+        let agent = jako_tekst(p.get("agent"));
         let (cel, _powod) = self.do_dopisania(&wid, &agent, true);
         let Some(cel) = cel else {
             return false;
@@ -4833,6 +4849,8 @@ impl Rejestr {
         let rej = self.clone();
         self.spawn(async move {
             let _ = rej.dopisz_z_kolejki(&pid, &cel_id, None, false).await;
+            // kolej na następną wiadomość do tej tury
+            rej.obudz();
         });
         true
     }
@@ -4979,10 +4997,19 @@ impl Rejestr {
             ));
         }
         self.wstrzymaj_kolejke(&p);
-        if stan == "wysylanie" {
+        let p = if stan == "wysylanie" {
             let p = self.zmien(&p, mapa_z_pol(vec![("stop_lokalny", Value::Bool(true))]));
-            return Ok(p);
-        }
+            // Brama mogła w tej chwili przyjąć turę. Wysyłka nie zobaczyła już znacznika, więc zatrzymujemy ją stąd.
+            if !matches!(
+                jako_tekst(p.get("stan")).as_str(),
+                "przyjety" | "pracuje" | "czeka_na_ture" | "czeka_na_zgode"
+            ) {
+                return Ok(p);
+            }
+            p
+        } else {
+            p
+        };
         let p = self.przejdz(
             &p,
             "zatrzymywanie",
@@ -5000,7 +5027,29 @@ impl Rejestr {
         Ok(self.przebieg(pid).unwrap_or(p))
     }
 
+    /// Osobne zadanie z tego samego powodu co w `dopisz_z_kolejki`: porzucona odpowiedź zostawiałaby prośbę
+    /// w `odpowiedziane`, a wtedy nikt nie może już na nią odpowiedzieć ani jej wygasić.
     pub(crate) async fn zgoda(
+        &self,
+        pid: &str,
+        wybor: &str,
+        request_id: &str,
+    ) -> Result<Map<String, Value>, BladRejestru> {
+        let rej = self.clone();
+        let (pid, wybor, request_id) = (pid.to_owned(), wybor.to_owned(), request_id.to_owned());
+        tokio::spawn(async move { rej.przekaz_zgode(&pid, &wybor, &request_id).await })
+            .await
+            .unwrap_or_else(|_| {
+                Err(BladRejestru::nowy(
+                    500,
+                    "wewnetrzny",
+                    "Błąd przekazania decyzji.",
+                    "Decision delivery error.",
+                ))
+            })
+    }
+
+    async fn przekaz_zgode(
         &self,
         pid: &str,
         wybor: &str,
@@ -5068,10 +5117,10 @@ impl Rejestr {
         let profil = self.profil_bramy(&p);
         let run_id = jako_tekst(p.get("run_id"));
         let wynik = self.wewn.brama.zgoda(&profil, &run_id, wybor, request_id).await;
-        {
-            let mut st = self.stan_lock();
-            st.odpowiedziane.remove(request_id);
-        }
+        // Jeden zamek aż do zmiany stanu: prośba bez śladu w `odpowiedziane`, a jeszcze w `czeka_na_zgode`, po czasie
+        // zostałaby wygaszona mimo przyjętej decyzji.
+        let mut st = self.stan_lock();
+        st.odpowiedziane.remove(request_id);
         if let Err(e) = wynik {
             if e.status == Some(409) || matches!(e.typ.as_deref(), Some("approval_not_pending" | "approval_not_active"))
             {
@@ -5084,7 +5133,6 @@ impl Rejestr {
                         .as_deref()
                         == Some(request_id);
                     if ten_sam {
-                        let mut st = self.stan_lock();
                         self.wygas_wew(&mut st, &q);
                     }
                 }
@@ -5108,10 +5156,12 @@ impl Rejestr {
             .as_deref()
             == Some(request_id);
         let p = if jako_tekst(p.get("stan")) == "czeka_na_zgode" && ten_sam {
-            self.przejdz(&p, "pracuje", None, false, mapa_z_pol(vec![("zgoda", Value::Null)]))
+            let pola = mapa_z_pol(vec![("zgoda", Value::Null)]);
+            self.przejdz_wew(&mut st, &p, "pracuje", None, false, pola)
         } else {
             p
         };
+        drop(st);
         self.loguj(&format!("jarvo-hq: przebieg {pid}: zgoda {wybor}"));
         Ok(p)
     }
@@ -5852,8 +5902,16 @@ impl Rejestr {
         let aktywne = db.przebiegi_aktywne(db.polaczenie()).unwrap_or_default();
         let mut w_limicie = 0usize;
         let mut zajete: HashSet<(String, String, String)> = HashSet::new();
+        // Do trwającej tury wiadomości właściciela wchodzą pojedynczo i po kolei: następna dopiero, gdy brama odpowie na
+        // poprzednią, a za odrzuconą czekają wszystkie nowsze.
+        let mut dopisywane: HashSet<(String, String, String)> = HashSet::new();
         for p in &aktywne {
             let stan = jako_tekst(p.get("stan"));
+            if stan == "dopisany" && st.w_locie.contains(&jako_tekst(p.get("id"))) {
+                let rola = Some(jako_tekst(p.get("rola"))).filter(|r| !r.is_empty());
+                let rola = rola.unwrap_or_else(|| "rozmowa".to_owned());
+                dopisywane.insert((jako_tekst(p.get("watek_id")), jako_tekst(p.get("agent")), rola));
+            }
             // nierozstrzygnięty dopisek skończonej tury jest przed wiadomościami napisanymi po nim
             if stan == "dopisany"
                 && jako_tekst(p.get("zaplecze")) != "omp"
@@ -5919,7 +5977,11 @@ impl Rejestr {
             let k = (wid.clone(), agent.clone(), rola.clone());
             if zajete.contains(&k) || widziane.contains(&k) {
                 widziane.insert(k.clone());
-                if zajete.contains(&k) && self.auto_dopisz_wew(st, &p) {
+                if zajete.contains(&k)
+                    && Self::wchodzi_do_tury(&p)
+                    && dopisywane.insert(k)
+                    && self.auto_dopisz_wew(st, &p)
+                {
                     continue;
                 }
                 let biez = self.przebieg(&pid).unwrap_or_else(|| p.clone());
@@ -6263,6 +6325,7 @@ impl Rejestr {
                     let p_now = self.przebieg(&pid).unwrap_or(p_akt);
                     if st.konflikty.contains_key(&pid) {
                         st.konflikty.remove(&pid);
+                        self.zapisz_widziane(&p_now);
                         let doc = if jako_prawda(p_now.get("stop_lokalny")) {
                             "zatrzymywanie"
                         } else {

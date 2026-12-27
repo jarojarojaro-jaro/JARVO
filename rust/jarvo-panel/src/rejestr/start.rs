@@ -235,25 +235,25 @@ impl Rejestr {
         wynik.ok()
     }
 
-    pub(super) async fn przygotuj_start(&self, pid: &str) -> Option<Map<String, Value>> {
-        let p = self.przebieg(pid)?;
-        if jako_tekst(p.get("stan")) != "wysylanie" {
-            return None;
-        }
-        let mut p = p;
+    /// `None`: nie ma już czego wysyłać. Błąd: nie dało się zapisać treści, więc nie wolno wysyłać dalej.
+    pub(super) async fn przygotuj_start(&self, pid: &str) -> Result<Option<Map<String, Value>>, BladSqlite> {
+        let w_wysylce = || self.przebieg(pid).filter(|p| jako_tekst(p.get("stan")) == "wysylanie");
+        let Some(mut p) = w_wysylce() else {
+            return Ok(None);
+        };
         if !p.get("cialo_sha").is_some_and(prawdziwa) {
-            if !self.preflight_wysylki(pid).await {
-                return None;
+            if !self.preflight_wysylki(pid).await? {
+                return Ok(None);
             }
-            p = self.przebieg(pid)?;
-            if jako_tekst(p.get("stan")) != "wysylanie" {
-                return None;
-            }
+            let Some(np) = w_wysylce() else {
+                return Ok(None);
+            };
+            p = np;
         }
         let payload = payload_map(&p);
         let ma_tekst = payload.get("tekst").is_some_and(prawdziwa);
         if !ma_tekst && !p.get("cialo_sha").is_some_and(prawdziwa) {
-            let db = self.db().ok()?;
+            let db = self.db()?;
             let wid = jako_tekst(p.get("watek_id"));
             let agent = jako_tekst(p.get("agent"));
             let rola = {
@@ -263,11 +263,6 @@ impl Rejestr {
             let czl = z_k(|k| db.zapewnij_czlonka(k, &wid, &agent, &rola)).unwrap_or_default();
             let teraz = zegar();
             let watek_ctx = db.watek(db.polaczenie(), &wid).ok().flatten().unwrap_or_default();
-            let tryb_ctx = payload
-                .get("tryb")
-                .and_then(Value::as_str)
-                .unwrap_or("pelny")
-                .to_owned();
             let blok = self
                 .zbuduj_blok_kontekstu(BlokKontekstu {
                     db: &db,
@@ -298,8 +293,9 @@ impl Rejestr {
             let mut payload2 = payload.clone();
             payload2.insert("tekst".to_owned(), Value::String(tekst.clone()));
             payload2.insert("wprost".to_owned(), Value::Bool(wprost));
+            payload2.insert("kontekst_at".to_owned(), liczba(teraz));
             let sha = hq_kontekst::payload_sha(&tekst, if wprost { obrazy.len() as i64 } else { 0 });
-            if let Ok(Some(np)) = z_k(|k| {
+            let zapisany = z_k(|k| {
                 db.zmien_przebieg(
                     k,
                     pid,
@@ -308,14 +304,11 @@ impl Rejestr {
                         ("payload_sha", Value::String(sha)),
                     ]),
                 )
-            }) {
-                p = np;
-            }
-            if tryb_ctx == "lekki" {
-                self.ustaw_lekki_widzial(&db, &wid, teraz);
-            } else {
-                let _ = z_k(|k| db.zmien_czlonka(k, &wid, &agent, &rola, Some(teraz), None, 0));
-            }
+            })?;
+            let Some(np) = zapisany else {
+                return Ok(None);
+            };
+            p = np;
         }
         let payload = payload_map(&p);
         let tekst_ok = payload.get("tekst").is_some_and(prawdziwa);
@@ -328,9 +321,32 @@ impl Rejestr {
             );
             let mut st = self.stan_lock();
             let _ = self.koniec_wew(&mut st, Some(&p), "blad", Some(blad), None);
-            return None;
+            return Ok(None);
         }
-        Some(p)
+        Ok(Some(p))
+    }
+
+    /// Agent dostał kontekst razem z wiadomością. Wcześniej nie wolno tego zapisać: po nieudanej wysyłce następna
+    /// wiadomość pominęłaby wpisy, których agent nigdy nie widział.
+    pub(super) fn zapisz_widziane(&self, p: &Map<String, Value>) {
+        let payload = payload_map(p);
+        let Some(at) = jako_f64(payload.get("kontekst_at")) else {
+            return;
+        };
+        let Ok(db) = self.db() else {
+            return;
+        };
+        let wid = jako_tekst(p.get("watek_id"));
+        if payload.get("tryb").and_then(Value::as_str) == Some("lekki") {
+            self.ustaw_lekki_widzial(&db, &wid, at);
+            return;
+        }
+        let agent = jako_tekst(p.get("agent"));
+        let rola = Some(jako_tekst(p.get("rola"))).filter(|r| !r.is_empty());
+        let rola = rola.unwrap_or_else(|| "rozmowa".to_owned());
+        if let Err(e) = z_k(|k| db.zmien_czlonka(k, &wid, &agent, &rola, Some(at), None, 0)) {
+            self.loguj(&format!("jarvo-hq: rozmowa {wid}: zapis widzianych wpisów ({})", e.0));
+        }
     }
 
     fn ustaw_lekki_widzial(&self, db: &Arc<Rozmowy<BazaSqlite>>, wid: &str, ts: f64) {
@@ -355,9 +371,10 @@ impl Rejestr {
             .unwrap_or(0.0)
     }
 
-    async fn preflight_wysylki(&self, pid: &str) -> bool {
+    /// `false`: przebieg jest już rozstrzygnięty albo usunięty.
+    async fn preflight_wysylki(&self, pid: &str) -> Result<bool, BladSqlite> {
         let Some(p) = self.przebieg(pid) else {
-            return false;
+            return Ok(false);
         };
         let wid = jako_tekst(p.get("watek_id"));
         let agent = jako_tekst(p.get("agent"));
@@ -365,9 +382,7 @@ impl Rejestr {
             let r = jako_tekst(p.get("rola"));
             if r.is_empty() { "rozmowa".to_owned() } else { r }
         };
-        let Ok(db) = self.db() else {
-            return false;
-        };
+        let db = self.db()?;
         let mut p = p;
         let mut payload = payload_map(&p);
         if rola == "rozmowa" {
@@ -434,10 +449,12 @@ impl Rejestr {
                     }
                     payload = payload_map(&p);
                 } else {
-                    return self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
+                    self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
+                    return Ok(false);
                 }
             } else {
-                return self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
+                self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
+                return Ok(false);
             }
         }
         let wybrany_m = model
@@ -504,16 +521,17 @@ impl Rejestr {
         }
         if payload.get("tryb").and_then(Value::as_str) != Some(tryb.as_str()) {
             payload.insert("tryb".to_owned(), Value::String(tryb.clone()));
+            // treść z nieudanej wysyłki ma kontekst dla drugiego trybu: składamy ją od nowa
+            if payload.remove("kontekst_at").is_some() {
+                payload.remove("tekst");
+            }
             if tryb == "lekki"
                 && let Some(pow) = dec.get("powod").filter(|v| prawdziwa(v))
             {
                 payload.insert("tryb_powod".to_owned(), Value::String(hq_rozmowy::tekst_z_value(pow)));
             }
-            if !matches!(
-                z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload))]))),
-                Ok(Some(_))
-            ) {
-                return false;
+            if z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload))])))?.is_none() {
+                return Ok(false);
             }
         }
         if moze_lekki {
@@ -583,10 +601,10 @@ impl Rejestr {
         if tryb == "lekki" {
             self.zapewnij_lekki().await;
         }
-        true
+        Ok(true)
     }
 
-    fn koniec_preflight_brak_dostawcy(&self, p: &Map<String, Value>, st_d: &Map<String, Value>, dost: &str) -> bool {
+    fn koniec_preflight_brak_dostawcy(&self, p: &Map<String, Value>, st_d: &Map<String, Value>, dost: &str) {
         let sposob = st_d
             .get("sposob")
             .filter(|v| prawdziwa(v))
@@ -599,7 +617,6 @@ impl Rejestr {
             blad_braku_logowania(dost, &sposob, "", false)
         };
         let _ = self.koniec(Some(p), "blad", Some(blad), None);
-        false
     }
 
     async fn zbuduj_blok_kontekstu(&self, dane: BlokKontekstu<'_>) -> String {
