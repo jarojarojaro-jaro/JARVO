@@ -765,12 +765,17 @@ pub fn zapisz_ture(d: &ObcaTura<'_>) -> Result<i64, Blad> {
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .filter(|z| pobierz(Some(z), "typ").and_then(Value::as_str) == Some("narzedzie"))
         .map(|z| {
-            Value::Object(mapa(vec![
+            let mut krok = mapa(vec![
                 ("nazwa", Value::String(str_or(pobierz(Some(&z), "nazwa"), ""))),
                 ("intencja", Value::String(str_or(pobierz(Some(&z), "intencja"), ""))),
                 ("id", Value::String(str_or(pobierz(Some(&z), "id"), ""))),
                 ("wpis", Value::String(format!("x:{}", d.tura))),
-            ]))
+            ]);
+            // chwila startu narzędzia: bez niej każdy krok tury miałby na osi godzinę jej końca
+            if let Some(t) = pobierz(Some(&z), "t").filter(|t| t.is_number()) {
+                krok.insert("czas".into(), t.clone());
+            }
+            Value::Object(krok)
         })
         .collect();
     if !kroki.is_empty() {
@@ -980,7 +985,8 @@ mod testy {
         let plik_tury = t.sciezka().join("t.jsonl");
         fs::write(
             &plik_tury,
-            "{\"typ\": \"narzedzie\", \"nazwa\": \"bash\", \"id\": \"c-0\", \"intencja\": \"date\"}\nzepsuta linia\n",
+            "{\"typ\": \"narzedzie\", \"nazwa\": \"bash\", \"id\": \"c-0\", \"intencja\": \"date\", \"t\": 1797415200.5}\n\
+             {\"typ\": \"narzedzie\", \"nazwa\": \"read\", \"id\": \"c-1\", \"intencja\": \"plik\"}\nzepsuta linia\n",
         )
         .unwrap();
         let n = zapisz_ture(&ObcaTura {
@@ -1006,6 +1012,9 @@ mod testy {
         assert_eq!(obce[0]["kotwica"], 1);
         assert_eq!(obce[0]["klucze"], json!(["k1"]));
         assert_eq!(obce[1]["kroki"][0]["intencja"], "date");
+        // krok niesie chwilę startu narzędzia, a krok ze starszego zapisu bez niej bierze czas tury
+        assert_eq!(obce[1]["kroki"][0]["czas"], json!(1797415200.5));
+        assert_eq!(obce[1]["kroki"][1].get("czas"), None);
         assert_eq!(obce[2]["oddane"], true);
         assert_eq!(obce[3]["tekst"], json!("Gotowe."));
         let b = blok_powrotny(&obce, 0, BUDZET_POWROTU);
