@@ -2864,6 +2864,10 @@ test("Teraz we flocie: agent z modelem pracuje, choć nie zajmuje procesora, a r
   assert.strictEqual(ostWolneTekst(stoi.slice(0, 1)), "Operator: czeka na swoje prace w tle");                                      // sam czekający nie znika z widoku
   eq([{ rodzaj: "usluga", nazwa: "run-p799604-i4998065" }, { rodzaj: "usluga", nazwa: "Navidrome" }].map(ostNazwa), ["Jednorazowe polecenie", "Navidrome"]);
   assert.strictEqual(bezZnakowMd("**12/12 testów** przeszło, `x` __y__ ## Dalej"), "12/12 testów przeszło, x y Dalej");
+  // podgląd ucięty w środku linku: zostaje jego tekst, bez nawiasów i adresu
+  assert.strictEqual(bezZnakowMd("To [Google Nano Banana](https://github.com/x/par"), "To Google Nano Banana");
+  assert.strictEqual(bezZnakowMd("Zobacz [raport z"), "Zobacz raport z");
+  assert.strictEqual(bezZnakowMd("[a](b) i [c](d)"), "a i c");
 });
 test("Oś floty: dzieci pod rodzicem, grupa z czymś w toku na górze, sierota i pętla jako zwykłe linie", () => {
   const g = (h) => ts(`2026-11-28T${h}:00`);
