@@ -537,7 +537,7 @@ function oknoWatku() {
     querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: 600 }) };
   // układ: narysowane dymki jeden pod drugim, każdy po 60 px albo tyle, ile ma w `wysokosci`
   const wysokosci = {}, dymki = {};
-  let narysowane = [], obserwuj, urosla;
+  let narysowane = [], obserwuj, urosla, pilnujGory, widacGore;
   const miejsce = (id) => narysowane.slice(0, narysowane.indexOf(id)).reduce((s, x) => s + (wysokosci[x] ?? 60), 0) - el.scrollTop;
   const dymek = (id) => dymki[id] ??= { classList: { contains: () => false }, get isConnected() { return narysowane.includes(id); },
     getBoundingClientRect: () => ({ top: miejsce(id), bottom: miejsce(id) + (wysokosci[id] ?? 60) }) };
@@ -545,7 +545,8 @@ function oknoWatku() {
   let pobrania = 0;
   const ctx = vm.createContext({ Os, T, isPL: () => true, useSklep: (f) => f(stan), plytko, useMemo: (f) => f(),
     useRef: ref, useCallback: (f) => f, useKartyWatku() {}, czekaNaTak: () => false,
-    useEffect(f) { if (String(f).includes("new ResizeObserver")) obserwuj = f; },
+    useEffect(f) { if (String(f).includes("new ResizeObserver")) obserwuj = f; if (String(f).includes("new IntersectionObserver")) pilnujGory = f; },
+    IntersectionObserver: class { constructor(f) { widacGore = () => f([{ isIntersecting: true }]); } observe() {} },
     ResizeObserver: class { constructor(f) { urosla = f; } observe() {} },
     useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
     React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) }, window: { IntersectionObserver: true, ResizeObserver: true },
@@ -558,13 +559,15 @@ function oknoWatku() {
     Watek({ id: "w" });
     klasa("j-watek-s").ref.current = el;
     klasa("j-os").ref.current = tresc;
+    klasa("j-os-gora").ref.current = {};
     narysowane = wezly.filter((w) => w.x).map((w) => w.x.id);
     sprzatanie = efekty.map((f) => f()).filter(Boolean);
     return wezly;
   };
   const przewin = (t) => { el.scrollTop = t; klasa("j-watek-s").onScroll({ currentTarget: el }); };
   const rosnie = (id, px) => { wysokosci[id] = px; obserwuj(); urosla(); };
-  return { os, watek, el, klasa, rysuj, miejsce, przewin, rosnie, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  const gora = () => { pilnujGory(); widacGore(); };
+  return { os, watek, el, klasa, rysuj, miejsce, przewin, rosnie, gora, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -621,6 +624,30 @@ test("Doczytanie starszych wiadomości zostawia pierwszy widoczny dymek w tym sa
   o.przewin(o.el.scrollTop + 30);
   o.rosnie("m38", 200);                                             // zmiana pod ekranem niczego nie przesuwa
   assert.strictEqual(o.miejsce(id), y);
+});
+
+test("Odpowiedź pisana na dole nie ściąga widoku po kliknięciu „Wcześniejsze”, a samo dociąganie dalej ją śledzi", () => {
+  for (const klik of [true, false]) {
+    const o = oknoWatku(), dol = () => Math.max(0, o.el.scrollHeight - 600);
+    Object.defineProperty(o.el, "scrollHeight", { get: () => o.narysowane().reduce((s, id) => s + (o.wysokosci[id] ?? 60), 0) });
+    o.el.scrollTo = () => { o.el.scrollTop = dol(); };
+    o.os.pozycje.length = 5;                                        // cała rozmowa mieści się na ekranie
+    o.rysuj();
+    if (klik) o.klasa("j-link j-wczesniej").onClick(); else o.gora();
+    assert.strictEqual(o.pobrania(), 1);
+    o.os.laduje = true;
+    o.rysuj();
+    o.rosnie("m4", 700);                                            // agent pisze w trakcie pobierania
+    o.os.laduje = false;
+    o.os.pozycje.unshift(...Array.from({ length: 30 }, (_, i) => p(`s${i}`, { przebieg_id: `s${i}` })));
+    o.rysuj();
+    assert.strictEqual(o.miejsce("m0"), 0);
+    o.rosnie("m4", 900);                                            // i pisze dalej
+    if (klik) assert.strictEqual(o.miejsce("m0"), 0);
+    else assert.strictEqual(o.el.scrollTop, dol());
+    o.rysuj();
+    assert.strictEqual(!!o.klasa("j-dodolu"), klik);                // „Na dół” tylko, gdy dół jest poza ekranem
+  }
 });
 
 test("Powrót do zespołu nie odcina wcześniejszych wiadomości ani nie cofa skoku po doczytaniu", () => {
