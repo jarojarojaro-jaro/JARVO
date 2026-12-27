@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Zmiany w rust/ od wskazanego commita, razem z indeksem, drzewem i nowymi plikami.
+set -euo pipefail
+cd "$(dirname "$0")/../rust"
+
+tekst() {
+    case ${LC_ALL:-${LC_MESSAGES:-${LANG:-pl}}} in
+        en*) printf '%s\n' "$2" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
+plan=false
+if [[ ${1:-} == --plan ]]; then plan=true; shift; fi
+if [[ $# != 1 ]]; then
+    tekst 'Użycie: scripts/szybki-test [--plan] BAZA' 'Usage: scripts/szybki-test [--plan] BASE' >&2
+    exit 2
+fi
+baza=$(git rev-parse --verify --end-of-options "$1^{tree}")
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp"/{zmiany,skrzynie,wynik,cele}; rmdir "$tmp"' EXIT
+# Przy przeniesieniu między skrzyniami sprawdzamy obie strony.
+git diff --relative --name-only --no-renames -z "$baza" -- . > "$tmp/zmiany"
+git ls-files --others --exclude-standard -z -- . >> "$tmp/zmiany"
+if [[ ! -s $tmp/zmiany ]]; then
+    tekst 'Brak zmian w rust/.' 'No changes in rust/.' >&2
+    exit 0
+fi
+
+if ! command -v jq >/dev/null; then
+    export PATH="$HOME/.local/bin:$PATH"
+fi
+# Nazwy zależności w metadata są oryginalne także przy zmianie nazwy w Cargo.toml.
+# Uwzględniamy zależności testowe, opcjonalne i systemowe. Zmiana wspólna dotyczy wszystkich.
+cargo metadata --locked --format-version 1 --no-deps | jq -r --rawfile pliki "$tmp/zmiany" '
+    .workspace_root as $root | .packages as $p |
+    INDEX($p[]; .manifest_path | ltrimstr($root + "/") | rtrimstr("/Cargo.toml")) as $katalogi |
+    ($pliki | split("\u0000") | map(select(length > 0) | split("/")[0]) | unique) as $zmiany |
+    if any($zmiany[]; $katalogi[.] == null) then [$p[].name]
+    else
+        def zalezne: . as $znam | ($znam + [$p[] |
+            select(any(.dependencies[]; .path and (.name as $n | $znam | index($n)))) | .name]) | unique;
+        [$zmiany[] | $katalogi[.].name] | until(. == zalezne; zalezne)
+    end | sort[]
+' > "$tmp/skrzynie"
+mapfile -t skrzynie < "$tmp/skrzynie"
+wybor=()
+for p in "${skrzynie[@]}"; do wybor+=(-p "$p"); done
+if $plan; then printf '%s\n' "${wybor[*]}"; exit 0; fi
+
+# Jedno wywołanie na etap: Cargo uzgadnia cechy zależności raz dla całej grupy.
+sprawdz() {
+    local etap=$1 kod=0
+    shift
+    "$@" > "$tmp/wynik" 2>&1 || kod=$?
+    if (( kod )); then
+        cat "$tmp/wynik" >&2
+        printf "%s: %s (%s)\n" "$etap" "$(tekst 'Błąd' 'Failed')" "$kod" >&2
+        exit "$kod"
+    fi
+}
+sprawdz fmt cargo fmt --check "${wybor[@]}"
+sprawdz clippy cargo clippy --locked --all-targets "${wybor[@]}" -- -D warnings
+kod=0
+cargo test --locked --no-fail-fast "${wybor[@]}" --message-format=json-render-diagnostics -- --format terse > "$tmp/wynik" 2>&1 || kod=$?
+# Pliki wykonywalne z Cargo wiążą również niestandardowe nazwy celów z ich skrzynią.
+jq -Rr 'fromjson? | select(.reason == "compiler-artifact" and .profile.test and .executable) |
+    [(.executable | split("/") | last), (.manifest_path | split("/") | .[-2])] | @tsv' "$tmp/wynik" > "$tmp/cele"
+awk -v blad="$(tekst 'Błąd' 'Failed')" -v brak="$(tekst 'Brak wyniku' 'No result')" '
+    FILENAME == ARGV[1] { nazwy[++n]=$1; next }
+    FILENAME == ARGV[2] { cel[$1]=$2; next }
+    $1 == "Running" { sub(/\)$/, ""); sub(/^.*\//, ""); p=cel[$0] }
+    /^test result:/ && p { razem[p]+=$4; bledy[p]+=$6 }
+    END { for (i=1; i<=n; i++) {
+        p=nazwy[i]; print p ": " (p in razem ? (bledy[p] ? blad : "OK") " (" razem[p] ")" : brak)
+    }}' "$tmp/skrzynie" "$tmp/cele" "$tmp/wynik"
+if (( kod )); then grep -v '^{"reason":' "$tmp/wynik" >&2 || :; fi
+exit "$kod"

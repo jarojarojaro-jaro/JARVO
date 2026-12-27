@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# InstaBox, Debian x86_64. Rust przypięty w rust-toolchain.toml, bez zmiany domyślnej wersji.
+set -euo pipefail
+cd "$(dirname "$0")/../rust"
+rustup toolchain install --no-self-update
+if ! command -v jq >/dev/null && [[ ! -x $HOME/.local/bin/jq ]]; then
+    tmp=$(mktemp)
+    trap 'rm -f "$tmp"' EXIT
+    curl -fsSL https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-linux-amd64 -o "$tmp"
+    printf '%s  %s\n' 020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d "$tmp" | sha256sum -c -
+    install -Dm755 "$tmp" "$HOME/.local/bin/jq"
+fi
+PATH="$PATH:$HOME/.local/bin" jq --version
+cargo fmt --version
+cargo clippy --version

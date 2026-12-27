@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Małe prawdziwe workspace poza drzewem projektu. Baza to drzewo Git, bez zakładania gałęzi.
+set -euo pipefail
+cd "$(dirname "$0")/../rust"
+export RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | cut -d' ' -f1)
+tmp=$(mktemp -d)
+trap 'rm -r "$tmp"' EXIT
+export CARGO_TARGET_DIR="$tmp/target"
+mkdir -p "$tmp/scripts" "$tmp/rust"
+cp ../scripts/szybki-test "$tmp/scripts/"
+cd "$tmp"
+git init -q
+cd rust
+printf '%s\n' '[workspace]' 'members = ["a", "b", "c", "d"]' 'resolver = "3"' > Cargo.toml
+for p in a b c d; do
+    mkdir -p "$p/src"
+    printf '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2024"\n' "$p" > "$p/Cargo.toml"
+    printf '#[test]\nfn suma() {\n    assert_eq!(2 + 2, 4);\n}\n' > "$p/src/lib.rs"
+done
+printf '[dependencies]\ninne = { package = "a", path = "../a" }\n' >> b/Cargo.toml
+printf '[dev-dependencies]\nb = { path = "../b" }\n' >> c/Cargo.toml
+cargo generate-lockfile --offline
+git ls-files --others -z | git update-index --add -z --stdin
+baza=$(git write-tree)
+unset LC_ALL LC_MESSAGES
+[[ $(LANG=pl ../scripts/szybki-test "$baza" 2>&1) == 'Brak zmian w rust/.' ]]
+[[ $(LANG=en ../scripts/szybki-test "$baza" 2>&1) == 'No changes in rust/.' ]]
+touch 'a/src/nowy plik.rs'
+[[ $(../scripts/szybki-test --plan "$baza") == '-p a -p b -p c' ]]
+wynik=$(../scripts/szybki-test "$baza")
+[[ $wynik == $'a: OK (1)\nb: OK (1)\nc: OK (1)' ]] || { echo "$wynik" >&2; exit 1; }
+rm 'a/src/nowy plik.rs'
+# Sprawdzenie obu końców przeniesienia oraz wspólnego manifestu.
+mv c/src/lib.rs d/src/nowy.rs
+printf '\n' > c/src/lib.rs
+[[ $(../scripts/szybki-test --plan "$baza") == '-p c -p d' ]]
+mv d/src/nowy.rs c/src/lib.rs
+printf '\n' >> Cargo.toml
+[[ $(../scripts/szybki-test --plan "$baza") == '-p a -p b -p c -p d' ]]
+for lang in pl en; do
+    printf '#[test]\nfn wynik() {\n    assert_eq!(2 + 2, 5);\n}\n' > d/src/lib.rs
+    if wynik=$(LANG=$lang ../scripts/szybki-test "$baza" 2> "$tmp/diagnostyka"); then exit 1; fi
+    grep -q 'wynik' "$tmp/diagnostyka"
+    if [[ $lang == pl ]]; then [[ $wynik == *'d: Błąd (0)'* ]]; else [[ $wynik == *'d: Failed (0)'* ]]; fi
+done
