@@ -143,6 +143,11 @@ pub struct Agent {
 }
 
 impl Agent {
+    /// Wersje językowe mają tylko profile dostarczane z Jarvem.
+    pub(crate) fn angielski_prompt(&self, en: bool) -> bool {
+        en && self.root.is_none()
+    }
+
     pub fn dir(&self) -> PathBuf {
         if let Some(root) = &self.root {
             zlacz(&zlacz(root, "profiles"), &self.name)
@@ -1276,8 +1281,9 @@ pub(crate) fn mapa_w_jezyku(fleet: &Fleet, agent: &str, en: bool) -> Wynik<(Stri
         agent.to_owned()
     };
     let a = fleet.agent(&nazwa)?;
-    let repo = wersja(zlacz(&a.dir(), MAPA_FILE), en && a.root.is_none());
-    let repo_tekst = if repo.is_file() || (en && a.root.is_none()) {
+    let en = a.angielski_prompt(en);
+    let repo = wersja(zlacz(&a.dir(), MAPA_FILE), en);
+    let repo_tekst = if en || repo.is_file() {
         czytaj_tekst(&repo)?
     } else {
         String::new()
@@ -1624,7 +1630,7 @@ pub(crate) fn base_tokens(
     out.push(("TIMEZONE".to_owned(), tz));
     out.extend(sciezki_floty(fleet, u)?);
     out.push(("AGENT".to_owned(), agent.name.clone()));
-    out.extend(wlasciciel_w_jezyku(fleet, u.en && agent.root.is_none()));
+    out.extend(wlasciciel_w_jezyku(fleet, agent.angielski_prompt(u.en)));
     out.push(("ORCHESTRATOR".to_owned(), fleet.orchestrator()));
     for k in [
         "HOME_DELIVER",

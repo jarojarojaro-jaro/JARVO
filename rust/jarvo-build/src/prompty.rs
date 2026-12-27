@@ -9,7 +9,7 @@ use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::testowe::Katalog;
 use regex::Regex;
 
-use crate::build::{angielski, prompt};
+use crate::build::{Protokoly, angielski, prompt};
 use crate::fleet::{self, Fleet, UkladBudowy};
 use crate::util::{Env, czytaj_tekst};
 
@@ -31,8 +31,8 @@ fn zloz(f: &Fleet, nazwa: &str, en: bool) -> (String, String) {
         ..Default::default()
     };
     let tokens = fleet::base_tokens(f, agent, &uklad.build, &Env::default(), Some(&uklad)).unwrap();
-    let prot = fleet::wersja(f.app.join(f.raw["shared"]["protocol"].as_str().unwrap()), en);
-    prompt(f, agent, &agent.dir(), &czytaj_tekst(&prot).unwrap(), &tokens, en).unwrap()
+    let protokoly = Protokoly::wczytaj(f, en).unwrap();
+    prompt(f, agent, &agent.dir(), &protokoly, &tokens).unwrap()
 }
 
 #[test]
@@ -61,6 +61,35 @@ fn polskie_soul_i_krytyczne_bajt_w_bajt_jak_w321() {
         let blok = if koniec.is_empty() { "\n" } else { &koniec };
         assert_eq!(sha256_hex(format!("{soul}\0{blok}").as_bytes()), odcisk, "{nazwa}");
     }
+}
+
+#[test]
+fn jezyk_agenta_z_nakladki_jest_spojny_takze_w_skarbcu() {
+    let mut f = flota();
+    let t = Katalog::nowy();
+    let mut a = f.agent("jarvo-web").unwrap().clone();
+    a.name = "jarvo-prywatny".into();
+    a.root = Some(t.sciezka().to_owned());
+    let katalog = a.dir();
+    fs::create_dir_all(&katalog).unwrap();
+    fs::write(
+        katalog.join("SOUL.md"),
+        "Szefem jest @@WLASCICIEL@@.\n<!-- Jarvo:MAPA -->\n<!-- Jarvo:PROTOCOL -->\n",
+    ).unwrap();
+    fs::write(katalog.join("ZASADY.md"), "Cel: @@WLASCICIEL_CEL@@.").unwrap();
+    f.agents.push(a);
+    let (pl, _) = zloz(&f, "jarvo-prywatny", false);
+    let (en, _) = zloz(&f, "jarvo-prywatny", true);
+    assert!(en.contains("## Kontrakt zlecenia floty Jarvo"));
+    assert!(en.contains("## Jak pracuję na tym modelu"));
+    assert_eq!(pl, en);
+
+    let wynik = t.sciezka().join("repo");
+    crate::wiedza::repo_do_skarbca(&f.app, &Env::default(), &f, &wynik, &serde_json::Value::Null, true).unwrap();
+    let prywatny = wynik.join("profiles/jarvo-prywatny");
+    assert!(czytaj_tekst(&prywatny.join("SOUL.md")).unwrap().contains("Szefem jest właściciel."));
+    assert!(czytaj_tekst(&prywatny.join("ZASADY.md")).unwrap().contains("Cel: jego firma ma rosnąć."));
+    assert!(czytaj_tekst(&wynik.join("profiles/jarvo/SOUL.md")).unwrap().contains("right hand to the owner"));
 }
 
 #[test]
