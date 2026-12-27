@@ -819,7 +819,11 @@ fn blad_odpowiedzi(odp: &Odpowiedz) -> BladBramy {
             }
         }
         401 | 403 => BladBramy::z_odpowiedzi("klucz", komunikat, status, typ),
-        502..=504 => BladBramy::z_odpowiedzi("niedostepna", komunikat, status, typ),
+        // żądanie mogło dojść: pośrednik oddaje te kody także wtedy, gdy brama już przyjęła turę
+        502..=504 => BladBramy {
+            dotarlo: true,
+            ..BladBramy::z_odpowiedzi("niedostepna", komunikat, status, typ)
+        },
         409 => {
             let kod = if typ == "run_not_active" || typ == "run_not_accepting_steer" {
                 "nieaktywny"
@@ -998,5 +1002,52 @@ impl ParserSse {
 
     fn koniec(&mut self) -> Option<Value> {
         self.zbierz()
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    /// Brama, która na każde żądanie odpowiada `status`, i jej klient.
+    async fn brama_z_odpowiedzia(status: u16) -> (tempfile::TempDir, Brama) {
+        let trasy = axum::Router::new()
+            .fallback(move || async move { (axum::http::StatusCode::from_u16(status).unwrap(), "{}") });
+        let nasluch = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = nasluch.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(nasluch, trasy).await });
+        let dom = tempfile::tempdir().unwrap();
+        zapisz_env(dom.path(), &format!("API_SERVER_KEY=stary\nAPI_SERVER_PORT={port}\n"));
+        let brama = Brama::z_profilami(dom.path().to_path_buf());
+        (dom, brama)
+    }
+
+    fn zapisz_env(kat: &std::path::Path, tresc: &str) {
+        std::fs::create_dir_all(kat).unwrap();
+        std::fs::write(kat.join(".env"), tresc).unwrap();
+    }
+
+    /// Neon 322.5: po 502, 503 i 504 tura może już trwać w bramie, więc Stop musi ją odszukać; odmowa bramy tury nie zaczyna.
+    #[tokio::test]
+    async fn blad_posrednika_znaczy_ze_tura_mogla_ruszyc() {
+        for (status, kod, dotarlo) in [
+            (502, "niedostepna", true),
+            (503, "niedostepna", true),
+            (504, "niedostepna", true),
+            (429, "limit", false),
+            (401, "klucz", false),
+            (409, "konflikt", false),
+            (422, "odrzucone", false),
+        ] {
+            let (_dom, brama) = brama_z_odpowiedzia(status).await;
+            let blad = brama
+                .start("default", &json!({"input": "x"}), "jarvo-p_1")
+                .await
+                .unwrap_err();
+            assert_eq!(
+                (blad.kod.as_str(), blad.status, blad.dotarlo),
+                (kod, Some(status), dotarlo)
+            );
+        }
     }
 }
