@@ -4818,6 +4818,41 @@ test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarci
   assert.deepStrictEqual(r2.w[1].flat()[2].w[2], { fontFamily: "Font2", fontWeight: 700 });
 });
 
+test("Inne rozmowy: można zwinąć wyszukiwanie i archiwum, a powrót oddaje fokus przyciskowi filtrów", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const sklep = utworzSklep({ rozmowcy: [{}], lista: { porzadek: [], q: "", filtr: "rozmowy", wczytana: true }, inne_otwarte: true });
+  let cel;
+  const ctx = vm.createContext({
+    T, sklep, isPL: () => T.wymus === "pl", React: { memo: (f) => f },
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), cx: (...a) => a.filter(Boolean).join(" "),
+    useSklep: (f) => f(sklep.stan()), useState: (v) => [v], useRef: () => ({}), useWarstwa() {},
+    useMemo: (f) => f(), useEffect() {}, useCallback: (f) => f, LogoJarvo: "logo", Przycisk: "button", Ikona: "i",
+    Fokus: { odloz: (s) => { cel = s; } }, akcje: { filtrListy: (filtr) => sklep.zmien("lista", { filtr, q: "" }) },
+  });
+  const pasek = vm.runInContext(fs.readFileSync(path.join(SRC, "30-pasek.js"), "utf8") + "\n;Pasek", ctx);
+  const wezly = (x) => x?.typ ? [x, ...x.dzieci.flat(Infinity).flatMap(wezly)] : [];
+  const widok = () => wezly(pasek({ trasa: {} }));
+  const zwin = () => widok().find((x) => x.props?.class === "j-inne").props.onClick();
+  try {
+    for (const j of ["pl", "en"]) {
+      T.wymus = j;
+      for (const filtr of ["rozmowy", "archiwum", "kosz"]) {
+        sklep.zmien("lista", { filtr, q: "plan" });
+        zwin();
+        assert.ok(!widok().some((x) => x.typ === "input"));
+        zwin();
+        assert.strictEqual(widok().find((x) => x.typ === "input").props.value, "plan");
+        if (filtr === "rozmowy") continue;
+        cel = null;
+        widok().find((x) => x.props?.class === "j-link").props.onClick();
+        const przycisk = widok().find((x) => x.props?.klasa && `.${x.props.klasa}` === cel);
+        assert.strictEqual(przycisk.props.etykieta, T("pasek.wiecej_list"));
+        assert.strictEqual(sklep.stan().lista.filtr, "rozmowy");
+      }
+    }
+  } finally { T.wymus = null; }
+});
+
 test("Pasek: NowaRozmowa na #/nowa ma aria-current, nawigacja doładowuje pakiet widoku tylko raz", () => {
   const kod = fs.readFileSync(path.join(SRC, "30-pasek.js"), "utf8");
   const fragPre = kod.match(/^const prePakiet = .*$/m)[0];
