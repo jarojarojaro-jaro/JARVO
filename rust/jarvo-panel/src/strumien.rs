@@ -618,17 +618,6 @@ impl Hub {
         ));
     }
 
-    pub(crate) fn rozlacz_wszystkie(&self) -> usize {
-        let wszystkie: Vec<Arc<PolaczenieWewn>> = {
-            let st = zablokuj(&self.wewn.stan);
-            st.polaczenia.values().cloned().collect()
-        };
-        for p in &wszystkie {
-            p.zamknij();
-        }
-        wszystkie.len()
-    }
-
     pub(crate) fn zamknij_wszystkie(&self) {
         let wszystkie: Vec<Arc<PolaczenieWewn>> = {
             let mut st = zablokuj(&self.wewn.stan);

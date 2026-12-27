@@ -1,7 +1,6 @@
 //! Start aplikacji Jarvo w panelu Rusta: logika `hq/plugin/aplikacja.py` oraz trasy `GET /app`,
 //! `GET /podpowiedzi`, `POST /podpowiedzi/{pid}/reakcja`, `GET` i `POST /app/poznanie` oraz `POST /app/pierwsza-sesja`
-//! z `hq/plugin/trasy_aplikacji.py`, a przy `JARVO_E2E=1` trasy testowe `/csrf-proba`, `/e2e/limit`,
-//! `/e2e/gotowosc` i `/e2e/wersja` z `hq/plugin/plugin_api.py`. Router podłącza `hello` strumienia
+//! z `hq/plugin/trasy_aplikacji.py`. Router podłącza `hello` strumienia
 //! (wersja paczki i stan silnika) przez `Hub::ustaw_hello`. Ścieżki bez prefiksu wtyczki; rodzic dokłada
 //! prefiks, klucz panelu i globalny CSRF zapisu. `home` to korzeń danych Hermesa (`HERMES_HOME` po normalizacji
 //! w `main.rs`).
@@ -16,7 +15,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -210,12 +209,6 @@ impl WersjaStan {
         let g = self.e2e.lock().unwrap_or_else(|e| e.into_inner());
         (*g).clone().unwrap_or_else(|| self.bazowa.clone())
     }
-
-    fn ustaw_e2e(&self, wartosc: Option<&str>) -> String {
-        let mut g = self.e2e.lock().unwrap_or_else(|e| e.into_inner());
-        *g = wartosc.map(str::to_owned);
-        (*g).clone().unwrap_or_else(|| self.bazowa.clone())
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -350,19 +343,12 @@ fn nowy_stan(rej: crate::rejestr::Rejestr) -> Stan {
 
 pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
     let stan = nowy_stan(rej);
-    let mut router = Router::new()
+    let router = Router::new()
         .route("/app", get(trasa_app))
         .route("/podpowiedzi", get(trasa_podpowiedzi))
         .route("/podpowiedzi/{pid}/reakcja", post(trasa_reakcja))
         .route("/app/poznanie", get(trasa_poznanie_odczyt).post(trasa_poznanie))
         .route("/app/pierwsza-sesja", post(trasa_pierwsza));
-    if tryb_e2e() {
-        router = router
-            .route("/csrf-proba", post(trasa_csrf_proba))
-            .route("/e2e/limit", post(trasa_e2e_limit))
-            .route("/e2e/gotowosc", post(trasa_e2e_gotowosc))
-            .route("/e2e/wersja", post(trasa_e2e_wersja));
-    }
     router.with_state(stan)
 }
 
@@ -697,149 +683,6 @@ async fn trasa_pierwsza(State(stan): State<Stan>, request: Request) -> Response 
         Ok(Err(BladPierwsza::Zapis)) => crate::blad(500, "zapis", ZAPIS_SESJI_PL, ZAPIS_SESJI_EN),
         Ok(Err(BladPierwsza::Wewnetrzny)) | Err(_) => blad_wewnetrzny(),
     }
-}
-
-async fn czytaj_json_e2e(cialo: Body) -> Option<Value> {
-    let bajty = to_bytes(cialo, CIALO_MAKS).await.ok()?;
-    if bajty.is_empty() {
-        return None;
-    }
-    let dane: &[u8] = &bajty;
-    let dane = dane.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(dane);
-    cialo::parsuj_json(dane)
-}
-
-fn parsuj_int_limit(s: &str) -> Option<i128> {
-    if let Some(v) = fjson::parsuj::<i128>(s) {
-        return Some(v);
-    }
-    let t = system::py_strip(s);
-    let mut znaki = t.chars().peekable();
-    let neg = match znaki.peek().copied() {
-        Some('+') => {
-            znaki.next();
-            false
-        }
-        Some('-') => {
-            znaki.next();
-            true
-        }
-        _ => false,
-    };
-    let mut wartosc: i128 = 0;
-    let mut jakakolwiek = false;
-    let mut poprzednia_cyfra = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !poprzednia_cyfra || znaki.peek().copied().and_then(fjson::wartosc_cyfry).is_none() {
-                return None;
-            }
-            poprzednia_cyfra = false;
-            continue;
-        }
-        let cyfra = fjson::wartosc_cyfry(c)?;
-        jakakolwiek = true;
-        poprzednia_cyfra = true;
-        wartosc = wartosc.saturating_mul(10).saturating_add(i128::from(cyfra));
-    }
-    if !jakakolwiek || !poprzednia_cyfra {
-        return None;
-    }
-    Some(if neg { wartosc.saturating_neg() } else { wartosc })
-}
-
-fn int_limit(v: &Value) -> Option<i128> {
-    match v {
-        Value::Bool(b) => Some(if *b { 1 } else { 0 }),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Some(i128::from(i))
-            } else if let Some(u) = n.as_u64() {
-                Some(i128::from(u))
-            } else {
-                let f = n.as_f64()?;
-                if !f.is_finite() {
-                    return None;
-                }
-                Some(f.trunc() as i128)
-            }
-        }
-        Value::String(s) => parsuj_int_limit(s),
-        _ => None,
-    }
-}
-
-fn poprawna_wersja(s: &str) -> bool {
-    (1..=40).contains(&s.len())
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
-
-fn blad_limit_pierwszy() -> Response {
-    crate::blad(422, "zle_dane", "Podaj limit 1–50.", "Give a limit 1–50.")
-}
-
-async fn trasa_csrf_proba() -> Response {
-    crate::odpowiedz_json(200, &serde_json::json!({"ok": true}))
-}
-
-async fn trasa_e2e_limit(State(stan): State<Stan>, request: Request) -> Response {
-    let (_, cialo) = request.into_parts();
-    let limit = match czytaj_json_e2e(cialo).await {
-        Some(Value::Object(mapa)) => match mapa.get("limit").and_then(int_limit) {
-            Some(n) => n,
-            None => return blad_limit_pierwszy(),
-        },
-        _ => return blad_limit_pierwszy(),
-    };
-    let dziala = silnik_wlaczony(&stan.rej);
-    if !dziala || !(1..=50).contains(&limit) {
-        let (status, kod) = if dziala { (422, "zle_dane") } else { (503, "silnik") };
-        return crate::blad(
-            status,
-            kod,
-            "Limit 1–50 przy działającym silniku.",
-            "Limit 1–50 with the engine running.",
-        );
-    }
-    let nowy = limit as usize;
-    let stary = stan.rej.ustaw_limit(nowy);
-    let mut out = Map::new();
-    out.insert("limit".to_owned(), Value::from(nowy as u64));
-    out.insert("poprzedni".to_owned(), Value::from(stary as u64));
-    crate::odpowiedz_json(200, &Value::Object(out))
-}
-
-async fn trasa_e2e_gotowosc(State(stan): State<Stan>, request: Request) -> Response {
-    let (_czesci, cialo) = request.into_parts();
-    let brama = czytaj_json_e2e(cialo).await.and_then(|v| {
-        let mapa = v.as_object()?;
-        match mapa.get("brama") {
-            Some(Value::String(s)) if s == "startuje" || s == "niedostepna" => Some(s.clone()),
-            _ => None,
-        }
-    });
-    let ustawiona = stan.gotowosc.ustaw_brame_wymuszona(brama.as_deref());
-    let mut out = Map::new();
-    out.insert("brama".to_owned(), ustawiona.map(Value::String).unwrap_or(Value::Null));
-    crate::odpowiedz_json(200, &Value::Object(out))
-}
-
-async fn trasa_e2e_wersja(State(stan): State<Stan>, request: Request) -> Response {
-    let (_czesci, cialo) = request.into_parts();
-    let nowa = czytaj_json_e2e(cialo).await.and_then(|v| {
-        let mapa = v.as_object()?;
-        match mapa.get("wersja") {
-            Some(Value::String(s)) if poprawna_wersja(s) => Some(s.clone()),
-            _ => None,
-        }
-    });
-    let wersja = stan.wersja.ustaw_e2e(nowa.as_deref());
-    let rozlaczone = stan.rej.hub().rozlacz_wszystkie();
-    let mut out = Map::new();
-    out.insert("wersja".to_owned(), Value::String(wersja));
-    out.insert("rozlaczone".to_owned(), Value::from(rozlaczone as u64));
-    crate::odpowiedz_json(200, &Value::Object(out))
 }
 
 fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza> {
@@ -1315,15 +1158,6 @@ impl Gotowosc {
         st.model = None;
         st.brama = None;
         st.pokolenie += 1;
-    }
-
-    fn ustaw_brame_wymuszona(&self, brama: Option<&str>) -> Option<String> {
-        let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        st.brama_wymuszona = brama.map(str::to_owned);
-        st.model = None;
-        st.brama = None;
-        st.pokolenie += 1;
-        st.brama_wymuszona.clone()
     }
 
     fn licz_model(&self) -> Value {

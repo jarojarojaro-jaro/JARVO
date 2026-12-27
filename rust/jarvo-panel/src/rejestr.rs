@@ -895,13 +895,6 @@ impl Rejestr {
         self.wewn.limit.load(Ordering::SeqCst)
     }
 
-    /// Ustawia limit przebiegów (test E2E) i budzi dyspozytor; zwraca poprzedni limit.
-    pub(crate) fn ustaw_limit(&self, limit: usize) -> usize {
-        let stary = self.wewn.limit.swap(limit, Ordering::SeqCst);
-        self.zmiana_stanu(None);
-        stary
-    }
-
     pub(crate) fn zamknij(&self) {
         self.wewn.dziala.store(false, Ordering::SeqCst);
         {
