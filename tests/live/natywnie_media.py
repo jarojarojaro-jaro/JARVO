@@ -2,8 +2,7 @@
 """Media natywnie na żywo: filmy, lektor, rozpoznawanie mowy, edytor HQ i narzędzia npm floty (docs/NATYWNIE.md etap
 E9: M01–M12, V01–V11; P02, I32, E11).
 
-    python -X utf8 -B tests/live/natywnie_media.py --wyniki <katalog> [--korzen <JARVO_ROOT>] [--punkty 1,3]
-        [--dopusc "5=powód;…"] [--zostaw]
+    python -X utf8 -B tests/live/natywnie_media.py --wyniki <katalog> [--korzen <JARVO_ROOT>] [--punkty 1,3] [--zostaw]
 
 Sprawdza instalację z zewnątrz, tak jak pracuje flota: programy w środowisku procesów Jarva (`<stan>/srodowisko.json`
 z `<stan>/narzedzia.json` i `<program>/current.json`, jak brama i panel), skrypty Wideografa z zainstalowanego profilu
@@ -43,7 +42,7 @@ Punkty:
      (render_html.cjs: playwright-core z NODE_PATH, Google Chrome z systemu, PNG w dokładnych wymiarach)
      i podgląd 3D warsztatu (cad.py `stan` = podgląd przez Node, `podglad` sześcianu GLB: Three.js z node-floty, bez
      silnika CAD i bez pobierania)
-Każdy punkt w raporcie: ok, blad, uwaga (błąd dopuszczony przez --dopusc z powodem) albo pominiete (z powodem) i czas
+Każdy punkt w raporcie: ok, blad albo pominiete (z powodem) i czas
 w sekundach. Kod wyjścia: 0 = żaden punkt nie ma stanu blad, 1 = jest błąd albo nie ma instalacji, 2 = złe argumenty;
 raport JSON na stdout i w <wyniki>/raport.json (ślady błędów w <wyniki>/punkt-<nr>-slad.txt).
 """
@@ -84,7 +83,7 @@ HYPERFRAMES = "0.10.58"
 TOKEN = re.compile(r'window\.__HERMES_SESSION_TOKEN__="([^"]+)"')
 API = "/api/plugins/jarvo-hq"
 STANY_KONCOWE = {"done", "error", "cancelled"}
-ETYKIETY = {"ok": "ok", "pominiete": "pominięty", "uwaga": "uwaga", "blad": "BŁĄD"}
+ETYKIETY = {"ok": "ok", "pominiete": "pominięty", "blad": "BŁĄD"}
 
 
 class Niepowodzenie(Exception):
@@ -647,34 +646,17 @@ PUNKTY = [("1", "lektor jarvo-tts: trzy głosy (Matcha męski i damski, Paradee)
            punkt_npm_floty)]
 
 
-def dopuszczenia(tekst: str) -> dict[str, str]:
-    """`--dopusc "5=powód;9=powód"`: błąd tych punktów jest uwagą z powodem (np. runner bez czegoś), nie błędem."""
-    wynik = {}
-    for czesc in (tekst or "").split(";"):
-        nr, _, powod = czesc.partition("=")
-        if nr.strip():
-            if not powod.strip():
-                raise ValueError(f"--dopusc {czesc!r}: potrzebny powód (punkt=powód)")
-            wynik[nr.strip()] = powod.strip()
-    return wynik
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--wyniki", required=True, help="katalog raportu i śladów błędów (np. artefakty)")
     ap.add_argument("--korzen", help="korzeń instalacji (jak JARVO_ROOT)")
     ap.add_argument("--punkty", default="", help="np. 1,3: tylko te punkty")
-    ap.add_argument("--dopusc", default="", help='np. "5=powód": błąd punktu 5 tylko uwagą z tym powodem')
     ap.add_argument("--zostaw", action="store_true", help="pliki próby zostają do obejrzenia")
     a = ap.parse_args(argv)
     wybrane = {x.strip() for x in a.punkty.split(",") if x.strip()}
     znane = {nr for nr, _o, _f in PUNKTY}
-    try:
-        dopusc = dopuszczenia(a.dopusc)
-    except ValueError as e:
-        ap.error(str(e))
-    if (wybrane | set(dopusc)) - znane:
-        ap.error(f"nieznane punkty: {', '.join(sorted((wybrane | set(dopusc)) - znane))} (są: {', '.join(sorted(znane))})")
+    if wybrane - znane:
+        ap.error(f"nieznane punkty: {', '.join(sorted(wybrane - znane))} (są: {', '.join(sorted(znane))})")
     wyniki = Path(a.wyniki).resolve()
     wyniki.mkdir(parents=True, exist_ok=True)
     raport: dict = {"punkty": [], "start": time.strftime("%Y-%m-%dT%H:%M:%S")}
@@ -697,9 +679,7 @@ def main(argv=None) -> int:
             except Pominiete as e:
                 wpis.update(stan="pominiete", pominiety=str(e))
             except Exception as e:            # noqa: BLE001 - każdy punkt w raporcie, test idzie dalej
-                wpis.update(stan="uwaga" if nr in dopusc else "blad", blad=f"{type(e).__name__}: {e}"[:800])
-                if nr in dopusc:
-                    wpis["dopuszczony"] = dopusc[nr]
+                wpis.update(stan="blad", blad=f"{type(e).__name__}: {e}"[:800])
                 if not isinstance(e, Niepowodzenie):
                     (wyniki / f"punkt-{nr}-slad.txt").write_text(traceback.format_exc(), encoding="utf-8")
             wpis["ok"] = wpis["stan"] != "blad"

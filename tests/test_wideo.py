@@ -55,7 +55,7 @@ def test_lock_npm_floty_z_hyperframes_i_sumami():
 
 def test_test_na_zywo_mediow_bez_instalacji(tmp_path):
     """tests/live/natywnie_media.py: dziewięć punktów jak w opisie, PNG napisu i GLB sześcianu poprawne, kod STT i TTS
-    bramy się kompiluje, --dopusc z powodem i nieznane punkty (kod 2), a bez instalacji raport z błędem i czasem i kod 1
+    bramy się kompiluje, nieznane punkty (kod 2), a bez instalacji raport z błędem i czasem i kod 1
     (bez śladu na ekranie i bez plików poza katalogiem wyników); opis nie obiecuje kroku CI."""
     import base64
     nm = load_script("tests/live/natywnie_media.py", "jarvo_test_natywnie_media")
@@ -71,9 +71,6 @@ def test_test_na_zywo_mediow_bez_instalacji(tmp_path):
     gltf = json.loads(glb[20:20 + js_dl])
     assert (magia, wersja, dlugosc, js_typ) == (0x46546C67, 2, len(glb), 0x4E4F534A) and len(glb) % 4 == 0
     assert gltf["accessors"][0]["count"] == 8 and gltf["buffers"][0]["byteLength"] == 96 + 72
-    assert nm.dopuszczenia("5=runner bez GPU; 9=x") == {"5": "runner bez GPU", "9": "x"} and nm.dopuszczenia("") == {}
-    with pytest.raises(ValueError):
-        nm.dopuszczenia("5")
     with pytest.raises(SystemExit) as e:
         nm.main(["--wyniki", str(tmp_path / "wyniki"), "--punkty", "10"])
     assert e.value.code == 2

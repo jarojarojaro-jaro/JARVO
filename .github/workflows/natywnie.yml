@@ -1,34 +1,6 @@
-# Jarvo natywnie: pełna macierz instalacji (docs/NATYWNIE.md: T08, T14, T15, T17, T18, (g) „Runnery CI” i „Kiedy co
-# biegnie”, (l) „Kiedy całość jest gotowa”). Na 5 runnerach instalacja od zera DOKŁADNIE poleceniem z README, ale
-# z kodem z tego commitu: bootstrap spod raw.githubusercontent.com/<repo>/<SHA>/… i JARVO_REF=<SHA> (bootstrap
-# pobiera wtedy archiwum tego commitu). Potem tests/live/natywnie_e2e.py:
-#   - jarvo doctor --json zielony poza jawnymi wyjątkami runnera (`dopusc` w macierzy), jarvo status, panel, flota,
-#   - czat z atrapą modelu (jarvo skrypt atrapa_modelu): jarvo chat -q i /v1/runs bramy z prośbą o zgodę wtyczki
-#     jarvo-zgody, zgodą i odmową; zlecenie specjaliście (karta kanbana, którą robi pracownik bramy na atrapie),
-#   - opcjonalnie jedna tura z prawdziwym modelem: tylko z sekretem JARVO_TEST_OPENROUTER_KEY, który trafia wyłącznie
-#     do otoczenia tego jednego kroku i skanu (nigdy do echo ani do artefaktów),
-#   - funkcje na żywo: media (tests/live/natywnie_media.py: lektor, STT, film, HTML, HyperFrames, edytor, głos,
-#     narzędzia npm), dokumenty i OCR (natywnie_dokumenty.py), miejsce na dysku (natywnie_miejsce.py:
-#     sprzątanie i przebieg bez sieci), telefon, 3D i ManimGX przy pierwszym użyciu
-#     (natywnie_telefon_3d.py; adb, android i scrcpy pominięte bez akceptacji licencji Android SDK przez właściciela),
-#   - drugi przebieg tego samego polecenia instalacji niczego nie zmienia,
-#   - aktualizacja na żywo (tests/live/natywnie_update.py, wersje testowe przez JARVO_FAKE_KOD, bez sieci i pushy):
-#     ta sama wersja, nowsza obok starej, zepsuta wraca do poprzedniej, przycisk w panelu przez pomocnika pod
-#     nadzorcą (usługa aktualizacje), sprzątanie starych wersji,
-#   - jarvo uninstall --all --yes, a migawka katalogów, PATH i autostartu po nim jest taka jak przed instalacją
-#     (różnica pusta poza listą wyjątków z powodami w natywnie_e2e.py).
-# Google Chrome: Jarvo bierze go z systemu i sam nie pobiera; obraz ubuntu-24.04-arm go nie ma, więc
-# krok przed migawką instaluje go poleceniem z rady `jarvo doctor`, jak właściciel takiego komputera.
-# Co biegnie, liczy scripts/testy.py plan (tam też macierz nóg): noga rusza, gdy od jej ostatniego zielonego przebiegu
-# zmienił się plik, który jej dotyczy. Zmiana samego panelu, skilla albo testu na żywo to jedna szybka noga L64 z krokami
-# tej części. Windows ma trzy instalacje obok siebie: od zera (dokładnie jak u ludzi, na C:), funkcje i aktualizacja (na
-# D: runnera). Zadanie „Komplet” jest zielone dopiero, gdy na każdym systemie pełna instalacja przeszła dla kodu, który
-# tego systemu dotyczy, także w przebiegu wcześniejszego commita: zielony przebieg = commit może iść do ludzi.
-# Linux: runner nie ma sesji systemd użytkownika (user bus), więc instalacja z JARVO_NO_AUTOSTART=1 (oba przebiegi,
-# inaczej drugi włączałby autostart). Artefakty (logi instalacji i usług, doctor.json, raport, różnica migawek, zrzuty
-# z obszaru e6 w <artefakty>/zrzuty, gdy będą) idą zawsze, ale dopiero po skanie sekretów i z retencją 14 dni: logi
-# i artefakty repo publicznego widzi każdy. Pełny komplet ręcznie: gh workflow run natywnie.yml --ref <gałąź>; tak samo
-# przy tagach v*. Akcje przypięte pełnym SHA (T17); tests/test_ci_natywnie.py pilnuje struktury tego pliku.
+# Jarvo natywnie: instalacja od zera na 5 runnerach i testy na żywo; opis kroków i macierzy: docs/NATYWNIE.md
+# („Runnery CI”, „Kiedy co biegnie”), macierz nóg liczy scripts/testy.py plan. Linux: runner nie ma sesji systemd
+# użytkownika, więc instalacja z JARVO_NO_AUTOSTART=1. Artefakty idą dopiero po skanie sekretów (repo publiczne).
 name: natywnie
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('natywnie {0} {1}', github.ref_name, inputs.systemy) || '' }}
 
@@ -215,9 +187,7 @@ jobs:
       - name: Media na żywo (lektor, STT, film, HTML, HyperFrames, edytor, głos, narzędzia npm)
         if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'media') }}
         timeout-minutes: 40
-        env:
-          DOPUSC_MEDIA: ${{ matrix.dopusc_media }}
-        run: python -X utf8 -B tests/live/natywnie_media.py --wyniki "$RUNNER_TEMP/natywnie-artefakty/media" --dopusc "$DOPUSC_MEDIA"
+        run: python -X utf8 -B tests/live/natywnie_media.py --wyniki "$RUNNER_TEMP/natywnie-artefakty/media"
 
       # --- dokumenty i OCR na żywo (E8): konwerter, OCR, pack, SVG → PNG
       - name: Dokumenty i OCR na żywo (konwerter, OCR, pack, Konwerter w panelu)
