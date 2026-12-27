@@ -79,8 +79,15 @@ const WALUTY: &[(&str, &str)] = &[
     ("usd", "USD"),
     ("gbp", "GBP"),
     ("chf", "CHF"),
+    ("cent", "(w centach)"),
     ("cents", "(w centach)"),
+    ("centy", "(w centach)"),
+    ("centow", "(w centach)"),
+    ("centach", "(w centach)"),
+    ("grosz", "(w groszach)"),
     ("grosze", "(w groszach)"),
+    ("groszy", "(w groszach)"),
+    ("groszach", "(w groszach)"),
 ];
 const GLEBOKOSC: usize = 4;
 
@@ -244,10 +251,10 @@ fn pole_kwoty(args: &Value) -> Option<(&str, &Value)> {
 
 /// Wartość do porównania kwot; `None`, gdy zapisu nie da się odczytać na pewno (`10,000`, `10k`).
 fn liczba_kwoty(tekst: &str) -> Option<f64> {
-    // słowo inne niż waluta może mnożyć kwotę: „10k”, „1,5 mln”
+    // słowo inne niż waluta może mnożyć albo dzielić kwotę: „10k”, „1,5 mln”, „5000 groszy”
     if uproszczony(tekst)
         .split(|c: char| !c.is_alphabetic())
-        .any(|w| !w.is_empty() && !WALUTY.iter().any(|(s, _)| *s == w))
+        .any(|w| !w.is_empty() && !WALUTY.iter().any(|(s, z)| *s == w && !z.starts_with('(')))
     {
         return None;
     }
@@ -415,7 +422,7 @@ fn zbierz_kwoty(
                 let trafienie = ktores(KLUCZE_KWOTY, &w);
                 // „amount” obok ceny jednostkowej i ilości to suma wiersza, także z walutą: `amount_cents`, `kwota_pln`
                 let sama_kwota = || {
-                    let znane = |s: &String| jest("amount kwota", s) || WALUTY.iter().any(|(x, _)| x == s);
+                    let znane = |s: &String| jest("amount kwota in w", s) || WALUTY.iter().any(|(x, _)| x == s);
                     ktores("amount kwota", &w) && w.iter().all(znane)
                 };
                 let suma = ktores(KLUCZE_SUMY, &w) || (ma_cene && ilosc_tu.is_some() && sama_kwota());

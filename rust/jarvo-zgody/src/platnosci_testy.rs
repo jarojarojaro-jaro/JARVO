@@ -1228,6 +1228,27 @@ fn kwota_w_centach_i_groszach_ma_jednostke_i_wlasciwa_wartosc() {
     kwota(json!({"kwota_grosze": 5000, "waluta": "PLN"}), "5000 PLN (w groszach)");
     kwota(json!({"price_eur_cents": 5000}), "5000 EUR (w centach)");
     kwota(json!({"amount_cents": 5000}), "5000 (w centach)");
+    // Przegląd 323 (Helium 5): odmienione nazwy jednostki znaczą to samo.
+    for klucz in ["amount_groszy", "amount_grosz", "kwota_w_groszach", "kwotaGroszy"] {
+        kwota(json!({klucz: 5000, "currency": "PLN"}), "5000 PLN (w groszach)");
+    }
+    for klucz in [
+        "amount_cent",
+        "kwota_centy",
+        "kwota_centow",
+        "kwota_centów",
+        "amount_w_centach",
+    ] {
+        kwota(json!({klucz: 5000, "currency": "USD"}), "5000 USD (w centach)");
+    }
+    kwota(
+        json!({"items": [{"price_groszy": 5000, "quantity": 2, "kwota_w_groszach": 10000}], "waluta": "PLN"}),
+        "2 × 5000 PLN (w groszach) = 100 PLN",
+    );
+    kwota(
+        json!({"items": [{"price_cent": 1000, "quantity": 2}, {"price_cent": 500, "quantity": 1}], "currency": "USD"}),
+        "2 × 1000 USD (w centach) + 500 USD (w centach) = 25 USD",
+    );
     // Większa kwota w pełnych złotych nie znika za liczbą groszy.
     kwota(
         json!({"fee_amount_grosze": 5000, "total": 60, "currency": "PLN"}),
