@@ -26,6 +26,8 @@ const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utwor
 const { zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt } = M;
 const { osfBezZnakow, ostStoi, ostNazwa, ostZasoby, ostWolneTekst, ostPodzial, ostTrzymaj, ostProcent, ostWinny } = M;
 
+const zrodloStartu = (p) => fs.readFileSync(path.join(SRC, p), "utf8");
+
 let ile = 0;
 const ASYNC_AKT = [];
 function test(nazwa, f) {
@@ -759,6 +761,59 @@ test("PageUp w nowej rozmowie nie przechwytuje klawisza dla ukrytej osi", () => 
   Kompozytor({ watek: "w" });
   nacisnij({ querySelector: () => ({ clientHeight: 500, scrollBy() { widoczna++; } }) });
   eq([ukryta, widoczna, przejeto], [0, 1, 1]);
+});
+
+for (const jezyk of ["pl", "en"]) test(`Schowana rozmowa pokazuje szkic z „Odpowiedz” w Aktualizacjach i „Edytuj” w Mózgu, a zapis go nie kasuje (${jezyk})`, () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const kernel = { klucz: "s:kernel", watek_id: "w1" };
+  const zrodla = {
+    raport: ["64-raporty.js", "odpowiedzNaRaport", (f) => f({ ts: 1765000000, profil: "jarvo", rodzaj: "x" }, kernel), /^> .*\n\n/],
+    mozg: ["63-mozg.js", "mozgPoprosRozmowce", (f) => f("s:kernel", "plan.md"), jezyk === "pl" ? /^Zmiana w plan\.md: / : /^Change in plan\.md: /],
+  };
+  T.wymus = jezyk;
+  for (const [zrodlo, nazwa, wywolaj, wzor] of Object.values(zrodla)) {
+    const st = [], ef = [], zegary = new Map();
+    let i = 0, e = 0, pole, nr = 0, brudny = false;
+    const lokalny = utworzSklep({ ...stanPoczatkowy(), rozmowcy: [kernel], szkice: { w1: { tekst: "moje", pliki: [], ts: 1 } } });
+    const zapamietaj = (v) => { const n = i++; return st[n] || (st[n] = v()); };
+    const efekt = (uklad) => (f, od) => { const n = e++, p = ef[n]; ef[n] = { uklad, f, od, sprzatnij: p?.sprzatnij, nowy: !p || !od || od.some((x, j) => x !== p.od[j]) }; };
+    const ctx = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, Intl, T, Pisanie, Wzmianki, Komendy, Os, Czas, L: (p, a) => jezyk === "pl" ? p : a, isPL: () => jezyk === "pl",
+      React: { memo: (f) => f, useLayoutEffect: efekt(true) }, useMemo: (f) => f(), useCallback: (f) => f, useEffect: efekt(false),
+      useRef: (v) => zapamietaj(() => ({ current: v })),
+      useState: (v) => { const x = zapamietaj(() => ({ v: typeof v === "function" ? v() : v })); return [x.v, (n) => { x.v = typeof n === "function" ? n(x.v) : n; brudny = true; }]; },
+      sklep: lokalny, useSklep: (f) => f(lokalny.stan()), Pamiec: { wez: () => null, daj() {} }, useIdJarvo: () => "k", crypto: { getRandomValues: (b) => b },
+      api: { szkic() {}, gotowosc() {} }, requestAnimationFrame() {}, window: { addEventListener() {}, removeEventListener() {} }, document: { body: {}, addEventListener() {} },
+      setTimeout: (f, ms) => { zegary.set(++nr, [f, ms]); return nr; }, clearTimeout: (n) => zegary.delete(n), Fokus: { odloz() {} }, Trasa: { idz() {} },
+      html: htm.bind((typ, props) => { if (typ === "textarea") pole = props; }), cx: () => "", nazwaAgenta: (a) => a, kluczDnia, MenuKomend: 0, Leniwy: 0, Przycisk: 0, Ikona: 0 });
+    const Kompozytor = vm.runInContext(zrodloStartu("33-kompozytor.js") + "\n;Kompozytor", ctx);
+    const uruchom = (x) => { x.sprzatnij?.(); x.sprzatnij = x.f(); x.nowy = false; };
+    // efekty jak w Reacie: najpierw układ, potem reszta, a po zmianie stanu następne narysowanie
+    const rysuj = () => {
+      do {
+        brudny = false; i = e = 0;
+        Kompozytor({ watek: "w1", koordynator: "s:kernel", staly: true });
+        for (const uklad of [true, false]) ef.filter((x) => x.uklad === uklad && x.nowy).forEach(uruchom);
+      } while (brudny);
+    };
+    const schowaj = () => ef.forEach((x) => { x.sprzatnij?.(); x.sprzatnij = undefined; });
+    const pokaz = () => { ef.forEach((x) => { x.nowy = true; }); for (const u of [true, false]) ef.filter((x) => x.uklad === u).forEach(uruchom); rysuj(); };
+    const minelo = () => { for (const [n, [f, ms]] of [...zegary]) if (ms === 400) { zegary.delete(n); f(); } };
+    rysuj();
+    pole.onInput({ target: { value: "moje pytanie", selectionStart: 12 } });
+    rysuj();
+    schowaj();
+    pokaz();
+    assert.strictEqual(pole.value, "moje pytanie");
+    minelo();
+    schowaj();
+    wywolaj(vm.runInContext(zrodloStartu(zrodlo) + `\n;${nazwa}`, ctx));
+    pokaz();
+    minelo();
+    assert.match(pole.value, wzor);
+    assert.ok(pole.value.endsWith("moje pytanie"));
+    assert.strictEqual(lokalny.stan().szkice.w1.tekst, pole.value);
+  }
+  T.wymus = null;
 });
 
 test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
@@ -5918,7 +5973,6 @@ ASYNC.push((async () => {
 const startHtml = fs.readFileSync(path.join(SRC, "..", "start.html"), "utf8");
 const bezpiecznik = /<script id="jarvo-bezpiecznik">([\s\S]*?)<\/script>/.exec(startHtml)[1];
 const modulStartu = /<script type="module">([\s\S]*?)<\/script>/.exec(startHtml)[1].replace('import("@@REACT@@")', "vendor()");
-const zrodloStartu = (p) => fs.readFileSync(path.join(SRC, p), "utf8");
 const pamiecStartu = () => {
   const mapa = new Map();
   return { getItem: (k) => mapa.get(k) || null, setItem: (k, v) => mapa.set(k, v), removeItem: (k) => mapa.delete(k) };

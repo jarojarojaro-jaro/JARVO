@@ -205,6 +205,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   const aliasy = useMemo(() => Wzmianki.mapaAliasow(agenci), [agenci]);
   const nazwy = useMemo(() => Wzmianki.nazwyAgentow(agenci), [agenci]);
   const szkic = useMemo(() => sklep.stan().szkice[k] || {}, [k]);
+  const znanySzkic = useRef(sklep.stan().szkice[k]);
   const [tekst, setTekst] = useState(szkic.tekst || "");
   const [pliki, setPliki] = useState(szkic.pliki || []);
   const [obrazy, setObrazy] = useState([]);
@@ -282,9 +283,16 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     const t = setTimeout(() => zapiszSzkic(k, tekst, pliki), 400);
     return () => clearTimeout(t);
   }, [tekst, pliki, k]);
+  // Schowana rozmowa zostaje zamontowana (React.Activity, 90-app.js): przy pokazaniu pole bierze szkic, który ktoś dopisał
+  // w tym czasie („Odpowiedz” w Aktualizacjach, „Edytuj” w Mózgu), zanim zapis wyżej nadpisze go starym tekstem.
+  React.useLayoutEffect(() => {
+    const sz = sklep.stan().szkice[k];
+    if (sz && sz !== znanySzkic.current) setTekst(sz.tekst || "");
+  }, [k]);
   useEffect(() => () => {
     clearTimeout(czasUwagi.current);
     zapiszSzkic(k, stan.current.tekst, stan.current.pliki);
+    znanySzkic.current = sklep.stan().szkice[k];
     if (sklep.stan().adresaci[kluczA]) sklep.zmien("adresaci", { [kluczA]: undefined });
   }, [k]);
 
