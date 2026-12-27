@@ -456,6 +456,19 @@ pub fn dom() -> Result<PathBuf, Blad> {
     rozwin_dom(OsStr::new("~"))
 }
 
+/// Katalog domowy konta, na którym działa proces, z bazy użytkowników: nie zależy od `HOME`, które proces agenta
+/// ma ustawione na dom swojego profilu. Na Windows brak.
+pub fn dom_konta() -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        dom_z_bazy(None).map(sciezka)
+    }
+    #[cfg(windows)]
+    {
+        None
+    }
+}
+
 /// `platform.machine()`: `uname -m` na POSIX, na Windows architektura procesora komputera.
 pub fn maszyna() -> String {
     #[cfg(unix)]

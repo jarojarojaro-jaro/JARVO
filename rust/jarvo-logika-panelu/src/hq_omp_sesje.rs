@@ -724,14 +724,24 @@ fn parsuj_glowe(linia: &[u8]) -> Option<(String, Option<String>)> {
 }
 
 /// Ścieżka z `~` pod domem użytkownika, bez dowiązań na zewnątrz, istniejąca część należy do użytkownika.
+/// Podany `dom` jest też znaczeniem `~`, inaczej oba bierze się z otoczenia procesu.
 pub fn bezpieczna(surowa: &str, dom: Option<&Path>) -> Result<Option<PathBuf>, Blad> {
     let dom_zrodlo = match dom {
         Some(d) => d.to_path_buf(),
         None => system::dom()?,
     };
     let dom_res = system::realpath(dom_zrodlo.as_os_str()).map_err(Blad::bez_sciezki)?;
+    let reszta_po_tyldzie = (surowa.strip_prefix('~'))
+        .filter(|reszta| dom.is_some() && reszta.chars().next().is_none_or(std::path::is_separator));
+    let rozwin = match reszta_po_tyldzie {
+        Some(reszta) => {
+            let mut calosc = dom_zrodlo.into_os_string();
+            calosc.push(reszta);
+            calosc
+        }
+        None => system::rozwin_dom_os(OsStr::new(surowa)),
+    };
     let dom = system::pathlib(dom_res.as_os_str());
-    let rozwin = system::rozwin_dom_os(OsStr::new(surowa));
     let p = system::pathlib(&rozwin);
     if system::py_strip(surowa).is_empty() || !p.is_absolute() {
         return Ok(None);
@@ -3977,10 +3987,17 @@ mod testy {
         let dom = k.sciezka();
         let ok = dom.join("skrzynka");
         let ok_rozw = system::pathlib(system::realpath(ok.as_os_str()).unwrap().as_os_str());
-        assert_eq!(bezpieczna(ok.to_str().unwrap(), Some(dom)).unwrap(), Some(ok_rozw));
+        assert_eq!(
+            bezpieczna(ok.to_str().unwrap(), Some(dom)).unwrap(),
+            Some(ok_rozw.clone())
+        );
         assert_eq!(bezpieczna("/etc/skrzynka", Some(dom)).unwrap(), None);
         assert_eq!(bezpieczna("", Some(dom)).unwrap(), None);
         assert_eq!(bezpieczna("wzgledna", Some(dom)).unwrap(), None);
+        // `~` znaczy podany dom, także gdy HOME procesu wskazuje gdzie indziej (proces agenta ma tam dom profilu)
+        assert_eq!(bezpieczna("~/skrzynka", Some(dom)).unwrap(), Some(ok_rozw.clone()));
+        assert_eq!(bezpieczna("~", Some(dom)).unwrap().as_deref(), ok_rozw.parent());
+        assert_eq!(bezpieczna("~konto-ktorego-nie-ma/skrzynka", Some(dom)).unwrap(), None);
         #[cfg(unix)]
         {
             let link = dom.join("link");

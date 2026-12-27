@@ -198,7 +198,7 @@ fn wykonaj(dane: &Path, dom: Option<&Path>, argv: &[String]) -> (i32, String, St
     let Err(blad) = wynik else {
         return (0, wyjscie, String::new());
     };
-    let klucze: Vec<&str> = (sesje.iter().filter(|(_, w)| w.skrzynka.is_some()))
+    let klucze: Vec<&str> = (sesje.iter().filter(|(_, w)| w.skrzynka.is_some() && w.blad.is_empty()))
         .map(|(klucz, _)| klucz.as_str())
         .collect();
     let lista = if klucze.is_empty() {
@@ -220,7 +220,9 @@ pub(crate) fn uruchom(argv: &[String]) -> i32 {
             return 1;
         }
     };
-    let (kod, wyjscie, bledy) = wykonaj(&dane, None, argv);
+    // skrzynki leżą w domu konta, a proces agenta ma w HOME dom swojego profilu
+    let dom = jarvo_fundament::system::dom_konta();
+    let (kod, wyjscie, bledy) = wykonaj(&dane, dom.as_deref(), argv);
     wypisz_stdout(&wyjscie);
     wypisz_stderr(&bledy);
     kod
@@ -370,6 +372,20 @@ mod testy {
             );
         }
         assert!(!p.0.sciezka().join("kernel").exists());
+    }
+
+    #[test]
+    fn tylda_w_konfiguracji_znaczy_podany_dom() {
+        let p = Proba::nowa();
+        let sesje = json!({"gpu": {
+            "nazwa": "Kernel", "skrzynka": "~/kernel",
+            "panel": {"zaplecze": "omp", "sesja": "019aa-bb", "sesje": "~/sesje"}
+        }});
+        std::fs::write(p.0.sciezka().join("dane/jarvo/konfig/sesje.json"), sesje.to_string()).unwrap();
+        let (kod, wyjscie, bledy) = p.uruchom(&["7:a"]);
+        assert_eq!((kod, bledy.as_str()), (0, ""));
+        assert!(wyjscie.starts_with("Kernel · 7: zapisane"), "{wyjscie}");
+        assert_eq!(p.nowe("kernel").len(), 1);
     }
 
     #[test]
