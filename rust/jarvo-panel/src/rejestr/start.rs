@@ -149,6 +149,19 @@ impl Rejestr {
         self.wybierz_tryb(wid, agent, model.as_ref()).await
     }
 
+    /// Jak `tryb_watku`, ale z modelem wybranym na starcie rozmowy, której nie ma jeszcze w bazie.
+    pub(crate) async fn tryb_watku_z_modelem(
+        &self,
+        wid: &str,
+        agent: &str,
+        model: &Map<String, Value>,
+    ) -> Map<String, Value> {
+        if agent != "jarvo" || self.db().is_err() {
+            return nie_jarvo_tryb();
+        }
+        self.wybierz_tryb(wid, agent, Some(model)).await
+    }
+
     async fn wybierz_tryb(&self, wid: &str, agent: &str, model: Option<&Map<String, Value>>) -> Map<String, Value> {
         let wybor = self.tryb_czlonka(wid, agent);
         let mut dost = model

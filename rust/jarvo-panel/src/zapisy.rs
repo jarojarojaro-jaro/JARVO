@@ -58,6 +58,10 @@ const ZADANIA_W_TOKU_PL: &str = "Najpierw odwołaj powiązane zadania na Osi flo
 const ZADANIA_W_TOKU_EN: &str = "Cancel linked tasks on the fleet timeline first. The conversation has not been moved.";
 const ZLY_WYBOR_PRACY_PL: &str = "Nieznany wybór pracy.";
 const ZLY_WYBOR_PRACY_EN: &str = "Unknown work choice.";
+const TRWALE_Z_PRACA_PL: &str =
+    "Rozmowy z trwającą pracą nie można usunąć na zawsze. Zatrzymaj pracę albo przenieś rozmowę do kosza.";
+const TRWALE_Z_PRACA_EN: &str =
+    "A conversation with running work cannot be deleted forever. Stop the work or move the conversation to the trash.";
 const TYTUL_PUSTY_PL: &str = "Tytuł nie może być pusty.";
 const TYTUL_PUSTY_EN: &str = "The title cannot be empty.";
 const ZLY_KOORDYNATOR_PL: &str = "Tej rozmowy nie może prowadzić ten agent.";
@@ -2048,8 +2052,35 @@ fn wyslij_zapisz_sync(
     }
 }
 
+/// Zapisuje we wpisie właściciela, do której pracy trafił (`dopisane_do`), i tnie jej dymek. Tylko po przyjęciu dopisku:
+/// wiadomość, która wróciła do kolejki, idzie jako osobna tura.
+pub(crate) async fn oznacz_dopisany(
+    rej: &crate::rejestr::Rejestr,
+    w: Map<String, Value>,
+    mut dane: Map<String, Value>,
+    cel_id: &str,
+) -> Result<Map<String, Value>, BladAkcji> {
+    dane.insert("dopisane_do".to_owned(), Value::String(cel_id.to_owned()));
+    let wpis_id = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
+    let rej2 = rej.clone();
+    let nowy_wpis = w_tle(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
+        let db = rej2.db()?;
+        let mut ot = crate::rozmowy::System;
+        let mut przerwanie = || Ok::<(), std::io::Error>(());
+        let mut k = Kontekst {
+            ot: &mut ot,
+            przerwanie: &mut przerwanie,
+        };
+        db.zmien_dane_wpisu(&mut k, &wpis_id, &dane).map_err(BladAkcji::from)
+    })
+    .await?;
+    let w = nowy_wpis.unwrap_or(w);
+    rej.zaznacz_ciecie(cel_id, &w);
+    Ok(w)
+}
+
 async fn wyslij_zakoncz(stan: &Stan, faza: ZapisFaza) -> Result<(Map<String, Value>, bool), BladAkcji> {
-    let (mut w, mut nowe, dolaczyli, mut ostrzezenia, dopisane, mut dane, wid) = match faza {
+    let (mut w, mut nowe, dolaczyli, mut ostrzezenia, dopisane, dane, wid) = match faza {
         ZapisFaza::Powtorka(out) => return Ok((out, false)),
         ZapisFaza::Gotowe(out) => return Ok((out, true)),
         ZapisFaza::Zapisane(z) => {
@@ -2073,25 +2104,7 @@ async fn wyslij_zakoncz(stan: &Stan, faza: ZapisFaza) -> Result<(Map<String, Val
             .iter()
             .find_map(|q| q.get("dopisany_do").filter(|v| prawdziwa(v)).cloned());
         if let Some(Value::String(cel_id)) = cel_id {
-            dane.insert("dopisane_do".to_owned(), Value::String(cel_id.clone()));
-            let wpis_id = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
-            let stan2 = stan.clone();
-            let dane2 = dane.clone();
-            let nowy_wpis = w_tle(move || -> Result<Option<Map<String, Value>>, BladAkcji> {
-                let db = baza_stanu(&stan2)?;
-                let mut ot = crate::rozmowy::System;
-                let mut przerwanie = || Ok::<(), std::io::Error>(());
-                let mut k = Kontekst {
-                    ot: &mut ot,
-                    przerwanie: &mut przerwanie,
-                };
-                db.zmien_dane_wpisu(&mut k, &wpis_id, &dane2).map_err(BladAkcji::from)
-            })
-            .await?;
-            if let Some(nowy_wpis) = nowy_wpis {
-                w = nowy_wpis;
-            }
-            stan.rej.zaznacz_ciecie(&cel_id, &w);
+            w = oznacz_dopisany(&stan.rej, w, dane, &cel_id).await?;
         }
     }
     let stan2 = stan.clone();
@@ -2256,9 +2269,12 @@ async fn model_startu(
     Ok(Some(cel))
 }
 
+/// `model`: wybór z ekranu startu, którego nie ma jeszcze w bazie; bez niego liczy się wybór zapisany w rozmowie.
+#[allow(clippy::too_many_arguments)]
 async fn czy_blokada_floty(
     stan: &Stan,
     wid: &str,
+    model: Option<&Map<String, Value>>,
     koordynator: &str,
     zaplecze: &str,
     czat: bool,
@@ -2273,7 +2289,10 @@ async fn czy_blokada_floty(
     if !(ma_innych || wzmianka_w_czacie) {
         return false;
     }
-    let st_tryb = stan.rej.tryb_watku(wid, koordynator).await;
+    let st_tryb = match model {
+        Some(m) => stan.rej.tryb_watku_z_modelem(wid, koordynator, m).await,
+        None => stan.rej.tryb_watku(wid, koordynator).await,
+    };
     st_tryb.get("tryb").and_then(Value::as_str) == Some("lekki")
 }
 
@@ -2370,6 +2389,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         czy_blokada_floty(
             &stan,
             "",
+            cel_startu.as_ref(),
             &koordynator,
             "hermes",
             body.czat,
@@ -2662,6 +2682,7 @@ async fn zapisz_i_wyslij(
     let blokada_floty = czy_blokada_floty(
         stan,
         wid,
+        None,
         &koordynator,
         &zaplecze,
         czat_watku,
@@ -3075,6 +3096,8 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
         .find(|(k, _)| k.as_str() == "praca")
         .map(|(_, v)| v.as_str().to_owned())
         .unwrap_or_default();
+    // rozmowa próbna nie ma kosza: znika od razu, razem ze wszystkim, co z niej powstało
+    let trwale = trwale || proba::watek(&wid);
     let _rozmowa = stan.rej.zamek_rozmowy(&wid).await;
     let wid_klon = wid.clone();
     let praca_klon = praca.clone();
@@ -3098,6 +3121,15 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
                 ZLY_WYBOR_PRACY_EN,
             )));
         }
+        // razem z rozmową znikają jej przebiegi, więc zostawiona praca trwałaby bez śladu w panelu
+        if trwale && praca_klon == "zostaw" {
+            return Err(BladAkcji::Http(crate::blad(
+                422,
+                "zle_dane",
+                TRWALE_Z_PRACA_PL,
+                TRWALE_Z_PRACA_EN,
+            )));
+        }
         Ok(())
     })
     .await
@@ -3108,8 +3140,6 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     if let Err(e) = porzadek_pracy(&stan, &wid, praca_opt).await {
         return blad_z_akcji(e);
     }
-    // rozmowa próbna nie ma kosza: znika od razu, razem ze wszystkim, co z niej powstało
-    let trwale = trwale || proba::watek(&wid);
     if proba::watek(&wid)
         && let Err(e) = crate::slady_proby::usun(&stan.rej, &stan.jarvo_dir, &wid).await
     {
@@ -3393,6 +3423,55 @@ mod testy {
         odp.expect("żądanie stoi, bo brama nie odpowiada").unwrap()
     }
 
+    /// Neon 322.4: o pracy floty decyduje model wybrany na ekranie startu, a nie domyślny model profilu.
+    #[tokio::test]
+    async fn blokada_floty_liczy_model_wybrany_na_starcie() {
+        use tower::ServiceExt;
+        let chmura = ("claude-opus", "anthropic");
+        let maly = ("qwen3-4b", "local-ai");
+        for (profil, wybor, zlecone) in [(maly, Some(chmura), true), (maly, None, false), (chmura, None, true)] {
+            let dom = tempfile::tempdir().unwrap();
+            let home = dom.path().to_path_buf();
+            let flota = home.join("plugins/jarvo-hq/dashboard");
+            let kat_profilu = home.join("profiles/jarvo");
+            for kat in [&flota, &kat_profilu, &home.join("jarvo/state")] {
+                std::fs::create_dir_all(kat).unwrap();
+            }
+            std::fs::write(
+                flota.join("fleet.json"),
+                r#"{"agents": [{"name": "jarvo"}, {"name": "web"}]}"#,
+            )
+            .unwrap();
+            let (model, dostawca) = profil;
+            std::fs::write(
+                kat_profilu.join("config.yaml"),
+                format!("model:\n  provider: {dostawca}\n  default: {model}\n"),
+            )
+            .unwrap();
+            let hub = crate::strumien::Hub::default();
+            let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+            let brama = crate::brama::Brama::z_profilami(home.clone());
+            let stan = Stan::nowy(crate::rejestr::Rejestr::nowy(home, hub, brama, lokalne));
+            // mały model wybrany na starcie blokuje flotę, choć profil pracuje na modelu w chmurze
+            let (model, dostawca) = maly;
+            let maly = serde_json::json!({"model": model, "provider": dostawca});
+            let maly = maly.as_object();
+            let web = ["web".to_owned()];
+            assert!(czy_blokada_floty(&stan, "", maly, "jarvo", "hermes", false, &web, true).await);
+            let trasy = router(stan);
+            let mut tresc = serde_json::json!({"wiadomosc": {"tekst": "@web zrób stronę", "klucz": "k1"}});
+            if let Some((model, dostawca)) = wybor {
+                tresc["model"] = serde_json::json!({"model": model, "provider": dostawca});
+            }
+            let odp = trasy.oneshot(zadanie("POST", "/rozmowy", tresc)).await.unwrap();
+            assert_eq!(odp.status(), 201, "{profil:?} {wybor:?}");
+            let odp = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+            let odp: Value = serde_json::from_slice(&odp).unwrap();
+            let przebiegi = odp["przebiegi"].as_array().unwrap();
+            assert_eq!(!przebiegi.is_empty(), zlecone, "{profil:?} {wybor:?}: {odp}");
+        }
+    }
+
     /// Neon 320.1: wiadomość wysłana tuż przed rozłączeniem trafia do agenta, a rozmowa wie, do której pracy.
     #[tokio::test]
     async fn rozlaczenie_w_trakcie_wysylki_nie_przerywa_dopisku() {
@@ -3486,6 +3565,48 @@ mod testy {
             let db = panel.rej.db().unwrap();
             let w = db.watek_baza(db.polaczenie(), &panel.wid).unwrap().unwrap();
             assert!(prawdziwa(&w[pole]), "{metoda}: {:?}", w[pole]);
+        }
+    }
+
+    /// Neon 322.8: trwałe usunięcie kasuje przebiegi, więc praca nie może po nim zostać. Kosz dalej na to pozwala.
+    #[tokio::test]
+    async fn trwale_usuniecie_nie_zostawia_pracy_bez_rozmowy() {
+        for (proba, trwale, praca, kod) in [
+            (false, 1, "zostaw", 422),
+            (true, 0, "zostaw", 422),
+            (false, 0, "zostaw", 204),
+            (false, 1, "zatrzymaj", 204),
+        ] {
+            let mut panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+            let db = panel.rej.db().unwrap();
+            if proba {
+                let mut ot = crate::rozmowy::System;
+                let mut przerwanie = || Ok::<(), std::io::Error>(());
+                let k = &mut Kontekst {
+                    ot: &mut ot,
+                    przerwanie: &mut przerwanie,
+                };
+                let w = db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, true);
+                panel.wid = wartosc_jako_napis(&w.unwrap()["id"]);
+                panel.tura = panel.tura(&panel.wid, "run_p");
+            }
+            panel.wpusc.add_permits(8);
+            let zapisy = router(Stan::nowy(panel.rej.clone()));
+            let trasa = format!("/rozmowy/{}?trwale={trwale}&praca={praca}", panel.wid);
+            let opis = format!("proba: {proba}, trwale: {trwale}, praca: {praca}");
+            assert_eq!(
+                w_czasie(wyslij(&zapisy, "DELETE", &trasa, Value::Null)).await,
+                kod,
+                "{opis}"
+            );
+            let przebieg = panel.rej.przebieg(&panel.tura);
+            if praca == "zostaw" {
+                assert_eq!(przebieg.unwrap()["stan"], "pracuje", "{opis}");
+            } else {
+                assert!(panel.zadanie().await.0.ends_with("/stop"), "{opis}");
+                assert!(przebieg.is_none(), "{opis}");
+            }
+            assert!(panel.zadania.try_recv().is_err(), "{opis}");
         }
     }
 

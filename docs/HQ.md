@@ -760,7 +760,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   wyjątku, nigdy jego tekstu. Anulowanie trasy (klient się rozłączył) nie przerywa operacji na pętli silnika
   w połowie: `wykonaj` ją osłania, operacja kończy się, wynik przepada.
 - **Klient bramy** (`brama.rs`). Jedna brama Hermesa z `multiplex_profiles`: profil pod `/p/<profil>/…`,
-  klucz `API_SERVER_KEY` z `.env` profilu (w pamięci 60 s; nigdy w przeglądarce, dzienniku ani odpowiedzi).
+  klucz `API_SERVER_KEY` z `.env` profilu (w pamięci 60 s albo do odrzucenia przez bramę; brak klucza sprawdzany za
+  każdym razem; nigdy w przeglądarce, dzienniku ani odpowiedzi).
   `POST /v1/runs {input, session_id, author}` z `Idempotency-Key: jarvo-<id przebiegu>`; ciało jest czystą funkcją
   tego, co przebieg ma zapisane przed pierwszą wysyłką, więc ponowienie po restarcie dostaje ten sam przebieg bramy.
   Zdarzenia `GET /v1/runs/{id}/events` (ramki `data:` z nazwą w polu `event`, jeden słuchacz), `/approval`
@@ -1013,7 +1014,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   |---|---|
   | `GET /rozmowy?filtr=rozmowy\|przypiete\|archiwum\|kosz&q=&limit=&przed=` | lista wątków z kursorem |
   | `POST /rozmowy {tytul, koordynator, proba?, wiadomosc?}` | nowy wątek (201); `proba`: rozmowa próbna (niżej); koordynator: Jarvo, a z `JARVO_E2E=1` także testowy `test-e2e-j`; z wiadomością: ten sam `wiadomosc.klucz` = ten sam wątek, wpis i przebiegi (powtórka po zerwanym połączeniu, też dwa żądania naraz), a nieudana pierwsza wysyłka nie zostawia pustego wątku |
-  | `GET /rozmowy/<id>`, `PATCH` (`tytul`, `przypiety`, `archiwum`, `praca`), `DELETE ?trwale&praca=` | wątek; archiwum i kosz z pracą w toku = 409 `praca_trwa`, aż wybierzesz `praca=zatrzymaj\|zostaw` |
+  | `GET /rozmowy/<id>`, `PATCH` (`tytul`, `przypiety`, `archiwum`, `praca`), `DELETE ?trwale&praca=` | wątek; archiwum i kosz z pracą w toku = 409 `praca_trwa`, aż wybierzesz `praca=zatrzymaj\|zostaw`; trwałe usunięcie (`trwale=1` i rozmowa próbna) przyjmuje tylko `zatrzymaj` |
   | `POST /rozmowy/<id>/przywroc`, `/przeczytane` | z kosza; licznik nieprzeczytanych |
   | `GET /rozmowy/<id>/os` | oś czasu (wyżej) |
   | `GET /rozmowy/<id>/krok?ref=&wiecej=0\|1` | szczegóły jednego kroku dopiero po jego rozwinięciu (oś ich nie niesie): argumenty (polecenie, plik, wzorzec…), myśl i tekst modelu tuż przed wywołaniem, wynik (60 linii / 4 KB, po „Pokaż więcej” do 64 KB), diff edycji, kod wyjścia, czas. Tylko z zapisu sesji: omp z offsetów czytnika (`czytnik_omp.szczegoly`, dwie linie pliku, bez skanowania), Hermes z linii członka tego wątku (`scalanie.krok_hermesa`, `reasoning` wiersza). Redakcja `ochrona.utajnij_krok` przed przycięciem; krok przy pliku z poświadczeniami (`.env`, `auth.json`, `~/.ssh`…) bez wyniku i treści zapisu. Adres spoza wątku = 404, odczyt tylko z panelu (`Sec-Fetch-Site`) |

@@ -4,12 +4,15 @@
 //! globalny CSRF zapisu. Akcje, przejścia i widok wykonuje `Rejestr`; tu jest tylko walidacja HTTP,
 //! tempo, zapis nowego wpisu dopisku i odpowiedź.
 
-use crate::aplikacja::{CIALO_MAKS, watek_krotki};
+use crate::aplikacja::CIALO_MAKS;
 use crate::cialo;
 use crate::komendy::czas_systemowy;
 use crate::platnosci::{DECYZJA_EN, DECYZJA_PL, parsuj_json_python};
 use crate::wklejki;
-use crate::zapisy::{BladAkcji, TempoGuard, TempoStan, blad_pole, rezerwuj_tempo, sprawdz_watek, w_tle};
+use crate::zapisy::{
+    BladAkcji, TempoGuard, TempoStan, blad_pole, dalej_po_zapisie, oznacz_dopisany, rezerwuj_tempo, sprawdz_watek,
+    w_tle,
+};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -235,6 +238,8 @@ struct ZlecenieDopisu<'a> {
     prosba: &'a str,
     rola: &'a str,
     lancuch_id: &'a str,
+    czat: bool,
+    nadzorowany: bool,
 }
 
 fn zlec_dopis(
@@ -245,6 +250,9 @@ fn zlec_dopis(
     let mut payload = Map::new();
     payload.insert("prosba".to_owned(), Value::String(z.prosba.to_owned()));
     payload.insert("obrazy".to_owned(), Value::Array(Vec::new()));
+    if z.czat {
+        payload.insert("czat".to_owned(), Value::Bool(true));
+    }
     let zaplecze = db
         .watek_baza(db.polaczenie(), z.wid)?
         .and_then(|w| w.get("zaplecze").cloned())
@@ -261,7 +269,7 @@ fn zlec_dopis(
     pola.insert("lancuch_zrodlo".to_owned(), Value::String("wpis".to_owned()));
     pola.insert("autor".to_owned(), Value::Null);
     pola.insert("payload".to_owned(), Value::Object(payload));
-    pola.insert("nadzorowany".to_owned(), Value::Bool(false));
+    pola.insert("nadzorowany".to_owned(), Value::Bool(z.nadzorowany));
     pola.insert("ponowienie_z".to_owned(), Value::Null);
     pola.insert("hop".to_owned(), Value::from(0));
     pola.insert("zaplecze".to_owned(), Value::String(zaplecze));
@@ -273,7 +281,7 @@ struct DopiszNowy {
     q: Map<String, Value>,
     p: Map<String, Value>,
     wid: String,
-    watek: Map<String, Value>,
+    dane: Map<String, Value>,
 }
 
 enum DopiszFaza {
@@ -312,7 +320,10 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
             && let Some(jest) = db.wpis_po_kluczu_baza(db.polaczenie(), &wid, klucz)?
         {
             let dane = jest.get("dane").and_then(Value::as_object).cloned().unwrap_or_default();
-            let dopisane_ok = dane.get("dopisane_do").and_then(Value::as_str) == Some(pid);
+            // `cel_dopisku`: praca z prośby; `dopisane_do` ma tylko dopisek przyjęty (i każdy sprzed wersji 324)
+            let dopisane_ok = ["cel_dopisku", "dopisane_do"]
+                .iter()
+                .any(|pole| dane.get(*pole).and_then(Value::as_str) == Some(pid));
             let tekst_ok = jest.get("tekst").and_then(Value::as_str) == Some(body.tekst.as_str());
             let podpis_val = podpis.map(|s| Value::String(s.to_owned()));
             let odcisk_ok = match dane.get("odcisk_wysylki") {
@@ -363,7 +374,7 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
             .unwrap_or("jarvo");
         let tryb = if agent == koord { "jarvo" } else { "bezposrednio" };
         let mut dane = Map::new();
-        dane.insert("dopisane_do".to_owned(), Value::String(pid.to_owned()));
+        dane.insert("cel_dopisku".to_owned(), Value::String(pid.to_owned()));
         if let Some(podpis) = podpis {
             dane.insert("odcisk_wysylki".to_owned(), Value::String(podpis.to_owned()));
         }
@@ -419,6 +430,8 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
                 prosba: &prosba,
                 rola: &rola,
                 lancuch_id: &lancuch_id,
+                czat: payload_get(&p, "czat").is_some_and(prawdziwa),
+                nadzorowany: p.get("nadzorowany").is_some_and(prawdziwa),
             };
             let q = zlec_dopis(db, k, &zlecenie)?;
             db.aktywnosc(k, &wid, w_at, Some(format!("Ty: {}", body.tekst)), 0, None, None)?;
@@ -437,9 +450,7 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
             }
             Err(e) => return Err(e),
         };
-        let watek = db.watek_baza(db.polaczenie(), &wid)?.unwrap_or_default();
-        let watek = watek_krotki(&watek);
-        Ok(DopiszFaza::Nowy(Box::new(DopiszNowy { w, q, p, wid, watek })))
+        Ok(DopiszFaza::Nowy(Box::new(DopiszNowy { w, q, p, wid, dane })))
     })
 }
 
@@ -576,24 +587,32 @@ async fn dopisz_przyjety(stan: &Stan, pid: String, body: DopiszBody, guard: Temp
             Err(e) => e.odpowiedz(),
         },
         DopiszFaza::Nowy(z) => {
-            let DopiszNowy { w, q, p, wid, watek } = *z;
+            let DopiszNowy { mut w, q, p, wid, dane } = *z;
             guard.keep();
             let rej = &stan.rej;
-            rej.zaznacz_ciecie(&pid, &w);
-            let hub = rej.hub();
-            let mut dane_wpisu = Map::new();
-            dane_wpisu.insert("watek_id".to_owned(), Value::String(wid.clone()));
-            dane_wpisu.insert("wpis".to_owned(), Value::Object(w.clone()));
-            hub.nadaj("watek.wpis", Value::Object(dane_wpisu), Some(wid.as_str()));
-            let mut dane_stanu = Map::new();
-            dane_stanu.insert("przebieg".to_owned(), Value::Object(rej.widok(&q, false)));
-            hub.nadaj("przebieg.stan", Value::Object(dane_stanu), Some(wid.as_str()));
-            let mut dane_zmiany = Map::new();
-            dane_zmiany.insert("watek".to_owned(), Value::Object(watek));
-            hub.nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
             let wynik = rej.dopisz_zapisany(&q, &p).await;
-            rej.obudz();
-            odpowiedz_przebieg(200, &wynik, rej)
+            if let Some(cel) = wynik
+                .get("dopisany_do")
+                .filter(|v| prawdziwa(v))
+                .and_then(Value::as_str)
+            {
+                w = match oznacz_dopisany(rej, w, dane, cel).await {
+                    Ok(w) => w,
+                    Err(e) => return blad_z_akcji(e),
+                };
+            }
+            let rej2 = rej.clone();
+            let nowe = vec![wynik.clone()];
+            let ogloszone = w_tle(move || {
+                z_baza(rej2.home(), |db, k| {
+                    dalej_po_zapisie(db, k, &rej2, &wid, w, nowe, Vec::new(), &[])
+                })
+            })
+            .await;
+            match ogloszone {
+                Ok(_) => odpowiedz_przebieg(200, &wynik, rej),
+                Err(e) => blad_z_akcji(e),
+            }
         }
     }
 }
@@ -609,5 +628,65 @@ async fn ponow(State(stan): State<Stan>, request: Request) -> Response {
             odpowiedz_przebieg(202, &p, &stan.rej)
         }
         Err(e) => e.odpowiedz(),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use tower::ServiceExt;
+
+    async fn dopisz_do(trasy: &Router, tura: &str, klucz: &str) -> (StatusCode, Value) {
+        let zadanie = Request::post(format!("/przebiegi/{tura}/dopisz"))
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::json!({"tekst": "dopisz linię", "klucz": klucz}).to_string(),
+            ))
+            .unwrap();
+        let odp = trasy.clone().oneshot(zadanie).await.unwrap();
+        let status = odp.status();
+        let tresc = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice(&tresc).unwrap())
+    }
+
+    /// Neon 322.7: wpis wskazuje pracę dopiero po przyjęciu dopisku. Dopisek odrzucony przez bramę idzie jako osobna tura
+    /// z tymi samymi ustawieniami, a powtórka z tym samym kluczem dalej oddaje ten sam przebieg.
+    #[tokio::test]
+    async fn dopisek_wskazuje_prace_dopiero_po_przyjeciu() {
+        for przyjety in [true, false] {
+            let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+            let trasy = router(panel.rej.clone());
+            // brama przyjmie dopisek albo odmówi (zły numer tury odrzuca już jej klient)
+            panel.wpusc.add_permits(1);
+            let run = if przyjety { "run_1" } else { "zły numer" };
+            let pola = serde_json::json!({"run_id": run, "nadzorowany": true,
+                "payload": {"prosba": "zrób plik", "obrazy": [], "czat": true}});
+            let zmiana = z_baza(panel.rej.home(), |db, k| {
+                Ok(db.zmien_przebieg(k, &panel.tura, pola.as_object().unwrap().clone())?)
+            });
+            assert!(zmiana.is_ok());
+
+            let (status, odp) = dopisz_do(&trasy, &panel.tura, "k1").await;
+            assert_eq!(status, 200, "{odp}");
+            let id = odp["przebieg"]["id"].as_str().unwrap();
+            let q = panel.rej.przebieg(id).unwrap();
+            assert_eq!(q["stan"], if przyjety { "dopisany" } else { "kolejka" });
+            assert_eq!(q["payload"]["czat"], true, "tura zgubiła tryb zwykłej rozmowy");
+            assert!(prawdziwa(&q["nadzorowany"]), "tura zgubiła nadzór");
+            let db = panel.rej.db().unwrap();
+            let wpis = db.wpis_po_kluczu_baza(db.polaczenie(), &panel.wid, "k1");
+            let dane = &wpis.unwrap().unwrap()["dane"];
+            let praca = przyjety.then_some(panel.tura.as_str());
+            assert_eq!(dane.get("dopisane_do").and_then(Value::as_str), praca, "{dane}");
+
+            let (status, powtorka) = dopisz_do(&trasy, &panel.tura, "k1").await;
+            assert_eq!(
+                (status.as_u16(), &powtorka["przebieg"]["id"]),
+                (200, &odp["przebieg"]["id"])
+            );
+            let inna = panel.tura(&panel.wid, "run_2");
+            let (status, odp) = dopisz_do(&trasy, &inna, "k1").await;
+            assert_eq!((status.as_u16(), &odp["blad"]["kod"]), (409, &"klucz_zajety".into()));
+        }
     }
 }

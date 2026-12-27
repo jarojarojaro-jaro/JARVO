@@ -98,7 +98,7 @@ impl fmt::Display for BladBramy {
 
 impl std::error::Error for BladBramy {}
 
-type Klucze = std::collections::HashMap<String, (std::time::Instant, Option<String>)>;
+type Klucze = std::collections::HashMap<String, (std::time::Instant, String)>;
 
 /// Wspólny klient HTTP i SSE bramy Hermesa.
 #[derive(Clone)]
@@ -129,7 +129,8 @@ enum CialoZadania<'a> {
     Bajty(&'a [u8]),
 }
 
-/// Ostatnia niepusta wartość `nazwa` z pliku `.env`.
+/// Ostatnia wartość `nazwa` z pliku `.env`. Pusta ostatnia linia znaczy brak, tak samo jak dla nadzorcy
+/// (`nadzorca::api_bramy`): wcześniejsza wartość wskazałaby klucz albo port, którego brama nie używa.
 fn wartosc_env(plik: &std::path::Path, nazwa: &str) -> Option<String> {
     std::fs::read_to_string(plik)
         .ok()?
@@ -142,6 +143,11 @@ fn wartosc_env(plik: &std::path::Path, nazwa: &str) -> Option<String> {
                 .then(|| v.trim().trim_matches('"').trim_matches('\'').to_owned())
         })
         .filter(|v| !v.is_empty())
+}
+
+/// Profil domyślny ma dwie nazwy (`""` i `default`), a jeden plik z kluczem.
+fn nazwa_profilu(agent: &str) -> &str {
+    if agent.is_empty() { "default" } else { agent }
 }
 
 /// Adres API bramy: `JARVO_HQ_API_BASE`, inaczej port, który instalator wpisał bramie do `<dane>/.env`.
@@ -175,24 +181,40 @@ impl Brama {
     }
 
     pub(crate) fn zapomnij_klucze(&self, agent: &str) {
-        self.klucze.lock().unwrap_or_else(|e| e.into_inner()).remove(agent);
+        self.klucze
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(nazwa_profilu(agent));
     }
 
+    /// Błąd odpowiedzi bramy. Po odrzuceniu klucza następne żądanie czyta go z pliku od nowa.
+    fn odmowa(&self, agent: &str, odp: &Odpowiedz) -> BladBramy {
+        if matches!(odp.status, 401 | 403) {
+            self.zapomnij_klucze(agent);
+        }
+        blad_odpowiedzi(odp)
+    }
+
+    /// Pamięta tylko znaleziony klucz: brak sprawdza w pliku za każdym razem, bo instalator mógł go właśnie dopisać.
     fn czytaj_klucz(&self, agent: &str) -> Option<String> {
+        let agent = nazwa_profilu(agent);
         let mut klucze = self.klucze.lock().ok()?;
         if let Some((czas, klucz)) = klucze.get(agent)
             && czas.elapsed() < Duration::from_secs(60)
         {
-            return klucz.clone();
+            return Some(klucz.clone());
         }
         let plik = match agent {
-            "" | "default" => self.home.join(".env"),
+            "default" => self.home.join(".env"),
             nazwa if PROFIL_RE.is_match(nazwa) => self.home.join("profiles").join(nazwa).join(".env"),
             _ => return None,
         };
-        let klucz = wartosc_env(&plik, "API_SERVER_KEY");
+        let Some(klucz) = wartosc_env(&plik, "API_SERVER_KEY") else {
+            klucze.remove(agent);
+            return None;
+        };
         klucze.insert(agent.to_owned(), (std::time::Instant::now(), klucz.clone()));
-        klucz
+        Some(klucz)
     }
 
     fn klient(&self) -> Result<reqwest::Client, BladBramy> {
@@ -274,7 +296,7 @@ impl Brama {
             cialo: cialo_odp,
         };
         if !ok.contains(&status) {
-            return Err(blad_odpowiedzi(&odp));
+            return Err(self.odmowa(agent, &odp));
         }
         Ok(odp)
     }
@@ -601,7 +623,7 @@ impl Brama {
                     naglowki: naglowki_odp,
                     cialo,
                 };
-                Err::<(), BladBramy>(blad_odpowiedzi(&odp))?;
+                Err::<(), BladBramy>(brama.odmowa(&agent, &odp))?;
             } else {
                 let mut strumien = Box::pin(odpowiedz.bytes_stream());
                 let mut dekoder = DekoderLinii::nowy();
@@ -819,7 +841,11 @@ fn blad_odpowiedzi(odp: &Odpowiedz) -> BladBramy {
             }
         }
         401 | 403 => BladBramy::z_odpowiedzi("klucz", komunikat, status, typ),
-        502..=504 => BladBramy::z_odpowiedzi("niedostepna", komunikat, status, typ),
+        // żądanie mogło dojść: pośrednik oddaje te kody także wtedy, gdy brama już przyjęła turę
+        502..=504 => BladBramy {
+            dotarlo: true,
+            ..BladBramy::z_odpowiedzi("niedostepna", komunikat, status, typ)
+        },
         409 => {
             let kod = if typ == "run_not_active" || typ == "run_not_accepting_steer" {
                 "nieaktywny"
@@ -998,5 +1024,98 @@ impl ParserSse {
 
     fn koniec(&mut self) -> Option<Value> {
         self.zbierz()
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    /// Brama, która na każde żądanie odpowiada `status`, i jej klient.
+    async fn brama_z_odpowiedzia(status: u16) -> (tempfile::TempDir, Brama) {
+        let trasy = axum::Router::new()
+            .fallback(move || async move { (axum::http::StatusCode::from_u16(status).unwrap(), "{}") });
+        let nasluch = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = nasluch.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(nasluch, trasy).await });
+        let dom = tempfile::tempdir().unwrap();
+        zapisz_env(dom.path(), &format!("API_SERVER_KEY=stary\nAPI_SERVER_PORT={port}\n"));
+        let brama = Brama::z_profilami(dom.path().to_path_buf());
+        (dom, brama)
+    }
+
+    fn zapisz_env(kat: &std::path::Path, tresc: &str) {
+        std::fs::create_dir_all(kat).unwrap();
+        std::fs::write(kat.join(".env"), tresc).unwrap();
+    }
+
+    /// Neon 322.5: po 502, 503 i 504 tura może już trwać w bramie, więc Stop musi ją odszukać; odmowa bramy tury nie zaczyna.
+    #[tokio::test]
+    async fn blad_posrednika_znaczy_ze_tura_mogla_ruszyc() {
+        for (status, kod, dotarlo) in [
+            (502, "niedostepna", true),
+            (503, "niedostepna", true),
+            (504, "niedostepna", true),
+            (429, "limit", false),
+            (401, "klucz", false),
+            (409, "konflikt", false),
+            (422, "odrzucone", false),
+        ] {
+            let (_dom, brama) = brama_z_odpowiedzia(status).await;
+            let blad = brama
+                .start("default", &json!({"input": "x"}), "jarvo-p_1")
+                .await
+                .unwrap_err();
+            assert_eq!(
+                (blad.kod.as_str(), blad.status, blad.dotarlo),
+                (kod, Some(status), dotarlo)
+            );
+        }
+    }
+
+    /// Neon 322.6: brak klucza nie zostaje w pamięci, a odrzucony klucz jest od razu czytany z pliku na nowo.
+    #[tokio::test]
+    async fn nowy_klucz_dziala_bez_czekania() {
+        let (dom, brama) = brama_z_odpowiedzia(401).await;
+        let klucz = |agent: &str| brama.autoryzacja(agent);
+        assert_eq!(klucz("nowy"), None);
+        zapisz_env(&dom.path().join("profiles/nowy"), "API_SERVER_KEY=pierwszy\n");
+        assert_eq!(klucz("nowy").as_deref(), Some("Bearer pierwszy"));
+
+        assert_eq!(klucz("").as_deref(), Some("Bearer stary"));
+        zapisz_env(dom.path(), "API_SERVER_KEY=drugi\n");
+        assert_eq!(
+            klucz("default").as_deref(),
+            Some("Bearer stary"),
+            "klucz zostaje w pamięci"
+        );
+        assert_eq!(brama.stan("default", "run_1").await.unwrap_err().kod, "klucz");
+        assert_eq!(klucz("").as_deref(), Some("Bearer drugi"));
+
+        zapisz_env(dom.path(), "API_SERVER_KEY=trzeci\n");
+        let odmowa = brama.zdarzenia("", "run_1").next().await.unwrap();
+        assert_eq!(odmowa.unwrap_err().kod, "klucz");
+        assert_eq!(klucz("default").as_deref(), Some("Bearer trzeci"));
+
+        zapisz_env(dom.path(), "API_SERVER_KEY=czwarty\n");
+        brama.zapomnij_klucze("");
+        assert_eq!(klucz("default").as_deref(), Some("Bearer czwarty"));
+    }
+
+    /// Neon 322.10: pusta późniejsza linia kasuje wcześniejszą wartość, więc panel nie łączy się ze starym portem.
+    #[test]
+    fn w_env_liczy_sie_ostatnia_linia() {
+        let dom = tempfile::tempdir().unwrap();
+        let plik = dom.path().join(".env");
+        for (tresc, wartosc) in [
+            ("API_SERVER_PORT=9000\n", Some("9000")),
+            ("API_SERVER_PORT=1\nexport API_SERVER_PORT='9000'\n", Some("9000")),
+            ("API_SERVER_PORT=\nAPI_SERVER_PORT=9000\n", Some("9000")),
+            ("API_SERVER_PORT=9000\nAPI_SERVER_PORT=\n", None),
+            ("API_SERVER_PORT=9000\nAPI_SERVER_PORT=\"\"\n", None),
+        ] {
+            std::fs::write(&plik, tresc).unwrap();
+            assert_eq!(wartosc_env(&plik, "API_SERVER_PORT").as_deref(), wartosc, "{tresc}");
+        }
     }
 }
