@@ -1045,26 +1045,8 @@ pub(crate) struct Kursor {
 }
 
 fn base64_urlsafe_encode(dane: &[u8]) -> String {
-    const ALFABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::with_capacity(dane.len().div_ceil(3) * 4);
-    for chunk in dane.chunks(3) {
-        let b0 = chunk[0];
-        let b1 = chunk.get(1).copied().unwrap_or(0);
-        let b2 = chunk.get(2).copied().unwrap_or(0);
-        out.push(ALFABET[(b0 >> 2) as usize] as char);
-        out.push(ALFABET[(((b0 & 0x03) << 4) | (b1 >> 4)) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(ALFABET[(((b1 & 0x0f) << 2) | (b2 >> 6)) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(ALFABET[(b2 & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE.encode(dane)
 }
 
 fn base64_urlsafe_decode(tekst: &str) -> Vec<u8> {

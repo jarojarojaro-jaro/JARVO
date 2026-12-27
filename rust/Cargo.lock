@@ -1607,6 +1607,7 @@ dependencies = [
 name = "jarvo-build"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "flate2",
  "jarvo-fundament",
@@ -1817,6 +1818,7 @@ dependencies = [
 name = "jarvo-logika-panelu"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "fancy-regex 0.21.0",
  "flate2",
@@ -1953,6 +1955,7 @@ dependencies = [
 name = "jarvo-narzedzia-profili-4"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "htmlize",
  "jarvo-fundament",
  "jarvo-logika-instalacji",

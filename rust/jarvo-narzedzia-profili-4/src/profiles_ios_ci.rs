@@ -431,27 +431,8 @@ pub(crate) fn api_wlasne(
 }
 
 fn base64_koduj(dane: &[u8]) -> String {
-    const ZNAKI: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut wynik = String::with_capacity(dane.len().div_ceil(3) * 4);
-    for porcja in dane.chunks(3) {
-        let b0 = u32::from(porcja[0]);
-        let b1 = u32::from(*porcja.get(1).unwrap_or(&0));
-        let b2 = u32::from(*porcja.get(2).unwrap_or(&0));
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        wynik.push(ZNAKI[((n >> 18) & 63) as usize] as char);
-        wynik.push(ZNAKI[((n >> 12) & 63) as usize] as char);
-        wynik.push(if porcja.len() > 1 {
-            ZNAKI[((n >> 6) & 63) as usize] as char
-        } else {
-            '='
-        });
-        wynik.push(if porcja.len() > 2 {
-            ZNAKI[(n & 63) as usize] as char
-        } else {
-            '='
-        });
-    }
-    wynik
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(dane)
 }
 
 fn skopiuj_z_metadanymi(

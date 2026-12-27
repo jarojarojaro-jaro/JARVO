@@ -1253,27 +1253,8 @@ pub(crate) fn losowy_hex(ile: usize) -> String {
 
 /// `base64.b64encode(...).decode()`.
 pub(crate) fn base64(dane: &[u8]) -> String {
-    const ALFABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut wynik = String::with_capacity(dane.len().div_ceil(3) * 4);
-    for blok in dane.chunks(3) {
-        let b0 = blok[0] as u32;
-        let b1 = *blok.get(1).unwrap_or(&0) as u32;
-        let b2 = *blok.get(2).unwrap_or(&0) as u32;
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        wynik.push(ALFABET[((n >> 18) & 63) as usize] as char);
-        wynik.push(ALFABET[((n >> 12) & 63) as usize] as char);
-        if blok.len() > 1 {
-            wynik.push(ALFABET[((n >> 6) & 63) as usize] as char);
-        } else {
-            wynik.push('=');
-        }
-        if blok.len() > 2 {
-            wynik.push(ALFABET[(n & 63) as usize] as char);
-        } else {
-            wynik.push('=');
-        }
-    }
-    wynik
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(dane)
 }
 
 /// CRC-32 (PNG, jak `zlib.crc32`).

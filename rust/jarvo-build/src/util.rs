@@ -418,27 +418,8 @@ pub fn gzip_dane(dane: &[u8], poziom: u32) -> Result<Vec<u8>, Blad> {
 
 /// Base64 standardowe z dopełnieniem (jak `base64.b64encode`).
 pub(crate) fn base64(dane: &[u8]) -> String {
-    const ALFABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(dane.len().div_ceil(3) * 4);
-    for porcja in dane.chunks(3) {
-        let b0 = porcja[0] as u32;
-        let b1 = porcja.get(1).copied().unwrap_or(0) as u32;
-        let b2 = porcja.get(2).copied().unwrap_or(0) as u32;
-        let liczba = (b0 << 16) | (b1 << 8) | b2;
-        out.push(char::from(ALFABET[((liczba >> 18) & 63) as usize]));
-        out.push(char::from(ALFABET[((liczba >> 12) & 63) as usize]));
-        if porcja.len() > 1 {
-            out.push(char::from(ALFABET[((liczba >> 6) & 63) as usize]));
-        } else {
-            out.push('=');
-        }
-        if porcja.len() > 2 {
-            out.push(char::from(ALFABET[(liczba & 63) as usize]));
-        } else {
-            out.push('=');
-        }
-    }
-    out
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(dane)
 }
 
 /// `str.splitlines()` Pythona.
