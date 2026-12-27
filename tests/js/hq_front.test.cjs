@@ -1077,6 +1077,23 @@ test("Zespół: brak odpowiedzi tablicy i oczekiwanie na start nie oznaczają pr
   } finally { P.T.wymus = null; }
 });
 
+// 27.12 właściciel: blok „1 w toku, 1 gotowe” był cały czerwony i wyglądał jak awaria
+test("Zespół: kolor bloku to kolor stanu z listy rozmówców, a czerwień tylko przy błędzie", () => {
+  const P = PODAGENTY, css = zrodloStartu(path.join("..", "style.css"));
+  const zadania = (...etapy) => P.zadaniaZespolu({ karty: etapy.map((e, i) => ({ karta: { task_id: `t${i}`, agent: "jarvo" } })) },
+    Object.fromEntries(etapy.map((e, i) => [`t${i}`, { etap: e, pytanie: e === "zablokowana" ? 7 : undefined }])), []);
+  const klasa = (...etapy) => P.klasaZadan(zadania(...etapy));
+  eq([klasa("gotowe", "pracuje"), klasa("gotowe", "czeka"), klasa("gotowe", "gotowe"), klasa("przerwana", "gotowe"), klasa("przerwana")],
+    ["is-w_tle", "is-kolejka", "is-gotowe", "is-gotowe", "is-przerwana"]);
+  eq([klasa("pracuje", "zablokowana"), klasa("pracuje", "porzucona", "zablokowana")], ["is-pomoc", "is-blad"]);
+  eq(zadania("gotowe", "pracuje").map((p) => P.klasaZadania(p.stan)), ["is-gotowe", "is-w_tle"]);
+  const barwa = (k) => new RegExp(`\\.j-po\\.is-zadania(?:\\.|:is\\([^)]*\\.)${k}\\b[^{]*\\{ --po: var\\((--[\\w-]+)\\)`).exec(css)[1];
+  const lista = (k) => new RegExp(`\\.j-st\\.${k} \\{ color: var\\((--[\\w-]+)\\)`).exec(css)[1];
+  eq([barwa("is-w_tle"), barwa("is-gotowe"), barwa("is-pomoc")], [lista("is-kolejka"), lista("is-wolny"), lista("is-czeka")]);
+  const czerwone = ["--j-praca", "--j-blad"];
+  eq(["is-w_tle", "is-kolejka", "is-gotowe", "is-pomoc", "is-blokada", "is-blad"].filter((k) => czerwone.includes(barwa(k))), ["is-blad"]);
+});
+
 test("Zespół PL i EN: wynik z osi zostaje w grupie i rozwiniętej karcie bez stanu z tablicy", () => {
   const karta = { task_id: "t_0041", agent: "jarvo-web" };
   const [g] = Os.widok([{ id: "p", rodzaj: "przekazanie", agent: "jarvo", przebieg_id: "r", karta, tekst: "Audyt SEO" },
@@ -3759,7 +3776,7 @@ function modulyPodagentow() {
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
     + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"
-    + "\n;({ T, sklep, haki, zadaniaZespolu, naglowekZadan, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, krokiLogu, czesciOdpowiedzi, PodgladPomocnika, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
+    + "\n;({ T, sklep, haki, zadaniaZespolu, naglowekZadan, klasaZadan, klasaZadania, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, krokiLogu, czesciOdpowiedzi, PodgladPomocnika, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
   return vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
     Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp, html: (sz, ...v) => ({ sz: sz.join("§"), v }),
     TrescMd: "TrescMd", PracaTury: "PracaTury" }), { filename: "hq-podagenci.js" });

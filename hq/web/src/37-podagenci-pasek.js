@@ -240,6 +240,12 @@ function zadaniaZespolu(grupa, karty, delegacje) {
   return lista;
 }
 
+// Kolor grupy mówi jej najpilniejszy stan: błąd, czekanie na właściciela, przeszkoda, praca, a gdy nic nie trwa, wynik.
+// Klasa stanu jest ta sama co u rozmówcy (praca zleconego zadania to „w tle”), więc czerwień zostaje błędom.
+const PILNOSC_ZADAN = ["blad", "pomoc", "blokada", "pracuje", "kolejka", "odczyt", "gotowe", "przerwana"];
+const klasaZadania = (stan) => `is-${stan === "pracuje" ? "w_tle" : stan}`;
+const klasaZadan = (lista) => klasaZadania(PILNOSC_ZADAN.find((s) => lista.some((p) => p.stan === s)));
+
 function naglowekZadan(lista) {
   const ile = { pracuje: 0, kolejka: 0, gotowe: 0, przerwana: 0, pomoc: 0, blokada: 0, blad: 0, odczyt: 0 };
   for (const p of lista) ile[p.stan]++;
@@ -277,7 +283,7 @@ function WierszPracy({ p, watek, teraz, otwarty, przelacz, ctx }) {
     ${p.opis && html`<span class="j-po-op" title=${p.opis}>${p.opis}</span>`}
     ${(czynnosc || zuzycie) && html`<span class="j-po-cz"><span class=${zastoj ? "j-po-zastoj" : undefined} title=${czynnosc}>${czynnosc}</span>
       ${zuzycie && html`<span class="j-po-z" title=${opisZuzycia(p.zuzycie)}>${zuzycie}</span>`}</span>`}`;
-  const klasa = p.rodzaj === "program" ? "is-program" : `is-${p.stan}`;
+  const klasa = ctx ? klasaZadania(p.stan) : p.rodzaj === "program" ? "is-program" : `is-${p.stan}`;
   // zwinięty po przewinięciu wraca nagłówkiem pod belkę, a nie w połowie pod nią
   const li = useRef(null);
   useEffect(() => (otwarty ? () => {
@@ -317,7 +323,7 @@ function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
   const id = `j-po-l-${klucz.replace(/[^\w-]/g, "_")}`;
   const wiersze = (l) => l.map((p) => html`<${WierszPracy} key=${idPodagenta(p)} p=${p} watek=${watek}
     teraz=${teraz} otwarty=${wiersz === idPodagenta(p)} przelacz=${przelacz} ctx=${ctx}/>`);
-  return html`<section class=${cx("j-po", (ctx ? trwa : subagenci.length > 0) && "is-pracuje", otwarte && "is-otwarte")} aria-label=${etykieta}
+  return html`<section class=${cx("j-po", ctx ? `is-zadania ${klasaZadan(lista)}` : subagenci.length > 0 && "is-pracuje", otwarte && "is-otwarte")} aria-label=${etykieta}
       data-zespol=${ctx && klucz} onClickCapture=${ctx && (() => { naDole.current = false; })}>
     <button type="button" class="j-po-g" aria-expanded=${String(otwarte)} aria-controls=${id} onClick=${() => setOtwarte(!otwarte)}>
       <i class="j-po-k" aria-hidden="true"></i>
@@ -366,10 +372,11 @@ function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole
     b.focus({ preventScroll: true });
     el.scrollTop += b.getBoundingClientRect().top - el.getBoundingClientRect().top;
   });
-  return html`<div class="j-po j-po-powrot">
+  const zadania = zadaniaZespolu(cel, karty, delegacje);
+  return html`<div class=${cx("j-po j-po-powrot is-zadania", klasaZadan(zadania))}>
     <button type="button" class="j-po-g" onClick=${() => skocz(cel.id)}>
       <${Ikona} n="up" r=${14}/><b class="j-po-t">${T("pod.powrot")}</b>
-      <span class="j-po-n">${naglowekZadan(zadaniaZespolu(cel, karty, delegacje))}</span>
+      <span class="j-po-n">${naglowekZadan(zadania)}</span>
     </button>
     ${widoczne.length > 1 && html`<select aria-label=${T("pod.inne")} value="" onChange=${(e) => { skocz(e.target.value); e.target.value = ""; }}>
       <option disabled value="">${T("pod.inne")}</option>

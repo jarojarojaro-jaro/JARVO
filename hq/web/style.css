@@ -1826,9 +1826,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* karty pracy w wątku (35-karty.js): przekazanie Jarva jako moduł agenta (krawędź w kolorze etapu) i „<agent> skończył” */
 .j-os .j-karta { --k-akcent: var(--j-tekst-3); position: relative; margin: 18px 0; padding: 14px 16px 12px 18px;
   background: var(--j-stal), var(--j-tlo-karta); box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--k-akcent); animation: j-karta-wejscie .32s var(--j-serwo) both; }
-.j-os .j-karta.is-pracuje, .j-os .j-karta.is-poprawki { --k-akcent: var(--j-praca); }
+.j-os .j-karta.is-pracuje, .j-os .j-karta.is-poprawki { --k-akcent: var(--j-terminal); }
 .j-os .j-karta.is-do_oceny, .j-os .j-karta.is-ocena { --k-akcent: var(--j-link); }
-.j-os .j-karta.is-gotowe { --k-akcent: var(--j-ok); }
+.j-os .j-karta.is-gotowe { --k-akcent: var(--j-wolny); }
 .j-os .j-karta.is-zablokowana { --k-akcent: var(--j-uwaga); }
 .j-os .j-karta.is-porzucona { --k-akcent: var(--j-blad); }
 .j-os .j-karta + .j-karta { margin-top: -10px; }
@@ -1873,7 +1873,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-karta-krok time { font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); font-variant-numeric: tabular-nums; }
 .j-karta-krok-z { color: var(--j-ok); display: inline-flex; }
 .j-karta-krok.is-blad .j-karta-krok-z, .j-karta-krok.is-blad b { color: var(--j-blad); }
-.j-karta-krok.is-teraz .j-karta-krok-z { color: var(--j-praca); }
+.j-karta-krok.is-teraz .j-karta-krok-z { color: var(--k-akcent); }
 .j-karta-mowi { margin: 4px 0 6px 8px; padding: 8px 10px; background: var(--j-wneka); font-size: 13.5px; }
 .j-karta-mowi-t { line-height: 1.5; }
 .j-karta-mowi-t > :first-child { margin-top: 0; } .j-karta-mowi-t > :last-child { margin-bottom: 0; }
@@ -3860,9 +3860,18 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
 .j-os .j-po-l { overscroll-behavior: auto; }
 .j-os .j-po-kto { flex-wrap: wrap; gap: 0 10px; }
 .j-os .j-po-st { max-width: 100%; overflow-wrap: anywhere; }
-.j-os .j-po-l li.is-gotowe .j-po-k { background: var(--j-ok); }
-.j-os .j-po-l li:is(.is-blokada, .is-pomoc, .is-blad) .j-po-k { background: var(--j-uwaga); }
-.j-os .j-po-l li:is(.is-blokada, .is-pomoc, .is-blad) .j-po-st { color: var(--j-uwaga); }
+/* zadania Jarva (blok w rozmowie i „Wróć do zadań”) w kolorach stanów z listy rozmówców: w tle i w kolejce, gotowe jak
+   wolny, pytanie; czerwień tylko przy błędzie (27.12: czerwony blok z pracą w toku wyglądał jak awaria) */
+.j-po.is-zadania, .j-po.is-zadania li { --po: var(--j-tekst-2); }
+.j-po.is-zadania:is(.is-w_tle, .is-kolejka), .j-po.is-zadania li:is(.is-w_tle, .is-kolejka) { --po: var(--j-terminal); }
+.j-po.is-zadania.is-gotowe, .j-po.is-zadania li.is-gotowe { --po: var(--j-wolny); }
+.j-po.is-zadania.is-pomoc, .j-po.is-zadania li.is-pomoc { --po: var(--j-pytanie); }
+.j-po.is-zadania.is-blokada, .j-po.is-zadania li.is-blokada { --po: var(--j-uwaga); }
+.j-po.is-zadania.is-blad, .j-po.is-zadania li.is-blad { --po: var(--j-blad); }
+.j-po.is-zadania { box-shadow: inset 2px 0 0 var(--po); }
+.j-po.is-zadania .j-po-k { background: var(--po); }
+.j-po.is-zadania .j-po-t, .j-po.is-zadania .j-po-st { color: var(--po); }
+.j-po.is-zadania.is-w_tle .j-po-g .j-po-k, .j-po.is-zadania li.is-w_tle .j-po-k { animation: j-sygnal 2.8s ease-in-out infinite; }
 .j-os .j-po-l .j-karta { margin: 0; overflow: auto; }
 .j-dok > .j-po-powrot { flex-direction: row; }
 .j-po-powrot .j-po-g { flex: 1; min-width: 0; }
