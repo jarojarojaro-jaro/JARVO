@@ -1936,6 +1936,10 @@ pub fn otworz_w_przegladarce(adres: &str, env: &HashMap<String, String>) -> bool
 }
 
 #[cfg(test)]
+#[path = "../tests/bootstrap/mod.rs"]
+mod bootstrap;
+
+#[cfg(test)]
 mod testy {
     use super::*;
 
