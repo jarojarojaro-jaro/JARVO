@@ -291,7 +291,8 @@ function Rozmowy({ klucz }) {
   if (!React.Activity) return klucz && html`<${WidokRozmowcy} klucz=${klucz}/>`;
   return html`${osadzona && html`<${WidokRozmowcy} klucz=${klucz}/>`}
     ${poprzednie.current.map((k) => html`<${React.Activity} key=${k} mode=${k === aktywna ? "visible" : "hidden"}>
-      <${WidokRozmowcy} klucz=${k}/></${React.Activity}>`)}`;
+      <${OslonaWidoku} klucz=${k === aktywna ? k : null}><${WidokRozmowcy} klucz=${k}/></${OslonaWidoku}>
+    </${React.Activity}>`)}`;
 }
 
 // rozmowa z rozmówcą (#/o/<klucz>): jego stały wątek; przed GET /app spinner, nieznany klucz = komunikat. Ze sklepu

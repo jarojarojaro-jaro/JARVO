@@ -591,14 +591,42 @@ test("Powrót do zespołu nie odcina wcześniejszych wiadomości ani nie cofa sk
   assert.strictEqual(o.el.scrollTop, 350);
 });
 
-test("Aplikacja osadzona po wczytaniu rozmówców nie zostawia drugiej kopii w pamięci", () => {
+function widokiRozmow() {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   const stan = { rozmowcy: [], aplikacje: [] }, pamiec = { current: [] };
-  const ctx = vm.createContext({ window: { addEventListener() {} }, document: { addEventListener() {} },
-    React: { Activity: "Activity" }, useRef: () => pamiec, useSklep: (f) => f(stan), plytko,
+  const ctx = vm.createContext({ window: { addEventListener() {} }, document: { addEventListener() {} }, T,
+    React: { Activity: "Activity", Component: class { constructor(p) { this.props = p; } } },
+    useRef: () => pamiec, useSklep: (f) => f(stan), plytko,
     html: htm.bind((typ, props, ...dzieci) => ({ typ, ...props, dzieci })) });
-  const { Rozmowy, WidokRozmowcy } = vm.runInContext(fs.readFileSync(path.join(SRC, "90-app.js"), "utf8")
-    + "\n;({ Rozmowy, WidokRozmowcy })", ctx);
+  const kod = ["20-ui.js", "90-app.js"].map((p) => fs.readFileSync(path.join(SRC, p), "utf8")).join("\n");
+  return { stan, ...vm.runInContext(kod + "\n;({ Rozmowy, WidokRozmowcy, OslonaWidoku })", ctx) };
+}
+
+test("Błąd schowanej rozmowy nie zastępuje otwartej komunikatem błędu", () => {
+  const { Rozmowy, WidokRozmowcy, OslonaWidoku } = widokiRozmow();
+  Rozmowy({ klucz: "a" });
+  const render = (x) => {
+    if (Array.isArray(x)) return x.map(render).join("");
+    if (!x?.typ) return "";
+    if (x.typ === WidokRozmowcy) {
+      if (x.klucz === "a") throw Error("błąd starego widoku");
+      return x.klucz;
+    }
+    if (x.typ === OslonaWidoku) {
+      const o = new OslonaWidoku({ ...x, children: x.dzieci });
+      try { return render(o.render()); } catch (e) {
+        Object.assign(o.state, OslonaWidoku.getDerivedStateFromError(e));
+        return render(o.render());
+      }
+    }
+    const wynik = render(x.dzieci);
+    return x.mode === "hidden" ? "" : wynik;
+  };
+  assert.strictEqual(render({ typ: OslonaWidoku, dzieci: Rozmowy({ klucz: "b" }) }), "b");
+});
+
+test("Aplikacja osadzona po wczytaniu rozmówców nie zostawia drugiej kopii w pamięci", () => {
+  const { stan, Rozmowy, WidokRozmowcy } = widokiRozmow();
   const klucze = (x) => Array.isArray(x) ? x.flatMap(klucze) : x?.typ === WidokRozmowcy ? [x.klucz] : x?.dzieci ? klucze(x.dzieci) : [];
   const otworz = (klucz) => klucze(Rozmowy({ klucz }));
   otworz("a");
