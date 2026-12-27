@@ -644,7 +644,9 @@ fn kl_kod(
                     };
                 }
                 zmienne.insert("PWD".to_owned(), cwd.clone());
-            } else if matches!(prog.as_str(), "export" | "declare" | "typeset" | "local" | "readonly") {
+            } else if matches!(prog.as_str(), "export" | "declare" | "typeset" | "local" | "readonly")
+                || (jezyk == Jezyk::Cmd && prog == "set")
+            {
                 for x in &argi {
                     let p_tekst = x.plaski().unwrap_or_default();
                     if let Some(caps) = PRZYPISANIE.captures(&p_tekst) {

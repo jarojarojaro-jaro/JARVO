@@ -575,6 +575,35 @@ fn odczyt_za_uruchamiaczem_z_opcja_ze_zmienna() {
     });
 }
 
+/// Przegląd 323 (Neon 2): ścieżka klucza w zmiennej cmd, bez różnicy wielkości liter i ze zmienną `!X!`.
+#[test]
+fn odczyt_klucza_przez_zmienna_cmd() {
+    scenariusz("", |s| {
+        drzewo(s);
+        let dom = s.dom.display();
+        for cmd in [
+            "cmd /c \"set F=.env & type %F%\"",
+            "cmd /c \"set F=.env&& type %f%\"",
+            "cmd /c 'set \"plik=.env\" & type %PLIK%'",
+            "cmd /v:on /c \"set F=.env & type !F!\"",
+            "cmd /c \"set A=.e& set B=nv& type %A%%B%\"",
+            "cmd <<'EOF'\nset F=.env\ntype %F%\nEOF",
+            &format!("cmd /c \"set K={dom}/.secrets/x & copy %K% out.txt\""),
+        ] {
+            zabron("terminal", json!({"command":cmd}));
+        }
+        for cmd in [
+            "cmd /c \"set F=README.md & type %F%\"",
+            "cmd /c \"set F=.env & type README.md\"",
+            "cmd /c \"set F=.env & set F=README.md & type %f%\"",
+            "cmd /v:on /c \"set F=README.md & type !F!\"",
+            "cmd /c \"set NODE_ENV=production & npm run build\"",
+        ] {
+            pozwol("terminal", json!({"command":cmd}));
+        }
+    });
+}
+
 /// Neon, cały kod (zgody 13): ocena jednego wywołania nie wstrzymuje oceny drugiego w tym samym profilu.
 #[test]
 fn dwa_wywolania_oceniane_rownoczesnie() {
