@@ -620,7 +620,6 @@ function MozgWidok() {
     zadanie("GET", "/mozg/zrodla").then((d) => d.zrodla && setZrodla(d.zrodla), () => {});
     return () => neuron.current && neuron.current.zniszcz();
   }, []);
-  // płótno mapy powstaje z pierwszym układem, czyli po pierwszej klatce: lista i szukanie nie czekają na WebGL
   const postawMape = () => {
     neuron.current = utworzNeuron(pudlo.current, {
       motyw: () => barwy.current, centrum: () => klik.current.centrum, podpis: () => klik.current.podpis,
@@ -737,17 +736,29 @@ function MozgWidok() {
   const szukam = q.trim() !== "";
 
   // mapa: dane raz na układ, potem tylko stan (lot kamery); otwarta notatka wstrzymuje rysowanie
+  const wejscie = !kat && !szukam && !s.o && !!wid && !!mapa;   // sam wstęp: spis tematów i działów obok mapy
+  const narysowany = useRef(null), stanMapy = useRef(null);
   useEffect(() => {
-    if (!uklad) { if (neuron.current) neuron.current.dane(null); return; }
-    barwy.current = mozgBarwy(korzen.current);
-    if (!neuron.current) postawMape();
-    neuron.current.dane(uklad, barwy.current.barwy);
-  }, [uklad]);
+    if (!uklad) { narysowany.current = null; if (neuron.current) neuron.current.dane(null); return undefined; }
+    if (narysowany.current === uklad) return undefined;
+    const rysuj = () => {
+      barwy.current = mozgBarwy(korzen.current);
+      if (!neuron.current) postawMape();
+      neuron.current.dane(uklad, barwy.current.barwy);
+      narysowany.current = uklad;
+    };
+    if (neuron.current) { rysuj(); return undefined; }
+    // płótno WebGL kosztuje najwięcej z całego wejścia: powstaje po klatce, a na telefonie dopiero po wyjściu ze spisu,
+    // bo pod nim mapy nie widać (style.css `.is-wejscie .j-mozg-mapa`)
+    if (getComputedStyle(pudlo.current).visibility === "hidden") return undefined;
+    return neuronKawalki([].values(), () => { rysuj(); neuron.current.ustaw(stanMapy.current); });
+  }, [uklad, wejscie]);
   useEffect(() => {
     if (!uklad) return;
     const p = uklad.czesci.findIndex((c) => c.k === s.k), cz = p >= 0 && uklad.czesci[p];
     const g = cz && cz.grupy.length > 1 ? cz.grupy.findIndex((x) => x.k === s.g) : -1;
-    neuron.current.ustaw({ fok: p, grupa: g, wybrana: s.o || null, traf: szukam ? new Set(opcje.map((o) => o.n.id)) : null });
+    stanMapy.current = { fok: p, grupa: g, wybrana: s.o || null, traf: szukam ? new Set(opcje.map((o) => o.n.id)) : null };
+    if (neuron.current) neuron.current.ustaw(stanMapy.current);
   }, [uklad, s.k, s.g, s.o, opcje, szukam]);
   // po przejściu na inny poziom fokus na nagłówku poziomu (czytnik ekranu czyta, gdzie jesteśmy)
   const pierwszy = useRef(true);
@@ -773,7 +784,6 @@ function MozgWidok() {
   const hub = wGrupie ? grupa.hub : kat ? kat.hub : mapa && mapa.korzen;
   const link = hub && hub.id !== s.o && hrefNotatki(hub.id);
   const pusto = !!wid && wid.pusty && z.rodzaj === "skarbiec";
-  const wejscie = !kat && !szukam && !s.o && !!wid && !!mapa;   // sam wstęp: spis tematów i działów obok mapy
   const przelaczWbud = () => { Pamiec.daj(MOZG_WBUD, !wbud || null); setWbud(!wbud); };
 
   return html`<div ref=${korzen} class=${cx("j-mozg", s.o && dane && "is-strona", szukam && "is-szuka", wejscie && "is-wejscie")} onKeyDown=${esc} data-mozg>

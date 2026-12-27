@@ -2233,7 +2233,8 @@ i pyta serwer tylko o zmianę. `GET /graph` ma `ETag` ze skrótu treści, a pyta
 panel trzyma gotowy graf (JSON i gzip) w pamięci i buduje go od nowa dopiero, gdy zmieni się lista, czas albo rozmiar
 notatek skarbca (`wiedza.rs` `Odcisk`). Źródło z pliku poznaje zmianę po podpisie (`mozgPodpis`: węzły z opisem i datami,
 linki). Lista i szukanie stoją w pierwszej klatce, a graf, układ mapy i włókna liczą się po niej porcjami po kilka ms
-(`neuronKawalki`), więc nie zatrzymują przewijania. Otwarty Mózg pyta o zmianę sam po zdarzeniu
+(`neuronKawalki`), więc nie zatrzymują przewijania. Płótno WebGL powstaje na końcu, a na telefonie dopiero po wyjściu
+ze spisu, bo pod nim mapy nie widać. Otwarty Mózg pyta o zmianę sam po zdarzeniu
 strumienia `mozg.zmiana`: panel nadaje je do 5 s po powstaniu albo zmianie głównego tematu (czas katalogu `tematy/`).
 
 - **Kod.** `hq/web/src/63-mozg.js` (widok `MozgWidok`, części, grupy, strona notatki `MozgStrona`, „Edytuj”
