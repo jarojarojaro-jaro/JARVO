@@ -2870,16 +2870,13 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
         warunki == kwoty_i_terminy(y) && (warunki.len() < 2 || x.split_whitespace().eq(y.split_whitespace()))
     };
     let te_same_warunki = |a: &Tekst, b: &Tekst| zgodne(&a.pl, &b.pl) && zgodne(&a.en, &b.en);
-    let puste = Tekst::default();
     let to_samo = |a: &Pytanie, b: &Pytanie| {
         let (x, y) = (nazwy_od_poczatku(&a.t.pl), nazwy_od_poczatku(&b.t.pl));
         // test na Fireworks i test na Discordzie to dwie sprawy, choć zdania są prawie takie same
         (x.is_empty() || y.is_empty() || !x.is_disjoint(&y))
             && podobienstwo(&rdzenie(&a.t.pl), &rdzenie(&b.t.pl)) >= TA_SAMA_SPRAWA
             && te_same_warunki(&a.t, &b.t)
-            && (a.odp.is_none()
-                || ((b.termin.is_none() || a.termin == b.termin)
-                    && te_same_warunki(a.po_tak.as_ref().unwrap_or(&puste), b.po_tak.as_ref().unwrap_or(&puste))))
+            && (a.odp.is_none() || ((b.termin.is_none() || a.termin == b.termin) && a.po_tak == b.po_tak))
     };
     for p in &mut nowa.pytania {
         // pytanie, którego termin minął bez odpowiedzi, a agent zadał je w nowym wpisie, zaczyna od nowa
@@ -3478,6 +3475,33 @@ mod testy {
         };
         assert_eq!(karty("S3")[0].1.pytania[0].z, ["a"]);
         assert!(karty("S4").is_empty(), "cudza sprawa nie jest źródłem");
+    }
+
+    #[test]
+    fn inny_skutek_zgody_bez_liczb_wymaga_nowej_decyzji() {
+        let pytanie = Pytanie {
+            t: Tekst {
+                pl: "Czy zamówić wybrany pakiet usług?".into(),
+                en: "Order the selected service package?".into(),
+            },
+            ..Pytanie::default()
+        };
+        let karta = |pl: &str, en: &str| Karta {
+            pytania: vec![Pytanie {
+                po_tak: Some(Tekst {
+                    pl: pl.into(),
+                    en: en.into(),
+                }),
+                ..pytanie.clone()
+            }],
+            ..Karta::default()
+        };
+        let mut stara = karta("Jarvo kupi pakiet jednorazowy.", "Jarvo will make a one-time purchase.");
+        stara.pytania[0].odp = Some("tak".into());
+        let mut nowa = karta("Jarvo włączy odnawianie pakietu.", "Jarvo will enable auto renewal.");
+        polacz(&mut nowa, &stara, true, TERAZ);
+        assert!(nowa.pytania[0].odp.is_none());
+        assert_eq!(nowa.dawne, stara.pytania);
     }
 
     #[test]
