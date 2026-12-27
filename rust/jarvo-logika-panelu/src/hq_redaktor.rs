@@ -2861,7 +2861,14 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
         nowa.link.clone_from(&stara.link);
     }
     // Rdzenie nie zawierają liczb. Odpowiedź dotyczy warunków pokazanych w obu wersjach językowych.
-    let zgodne = |x: &str, y: &str| x == y || kwoty_i_terminy(x) == kwoty_i_terminy(y);
+    let zgodne = |x: &str, y: &str| {
+        if x == y {
+            return true;
+        }
+        let warunki = kwoty_i_terminy(x);
+        // Zbiór nie odróżnia „Annie 20, Ewie 200” od „Annie 200, Ewie 20”.
+        warunki == kwoty_i_terminy(y) && (warunki.len() < 2 || x.split_whitespace().eq(y.split_whitespace()))
+    };
     let te_same_warunki = |a: &Tekst, b: &Tekst| zgodne(&a.pl, &b.pl) && zgodne(&a.en, &b.en);
     let puste = Tekst::default();
     let to_samo = |a: &Pytanie, b: &Pytanie| {
@@ -3420,6 +3427,34 @@ mod testy {
             assert_eq!(nowa.pytania[0].odp_at, None);
             assert_eq!(nowa.dawne, s.karta.pytania);
         }
+    }
+
+    #[test]
+    fn zamiana_kwot_miedzy_odbiorcami_wymaga_nowej_decyzji() {
+        let stara = Karta {
+            pytania: vec![Pytanie {
+                t: Tekst {
+                    pl: "Przelać Annie 20 PLN i Ewie 200 PLN?".into(),
+                    en: "Transfer 20 PLN to Anna and 200 PLN to Ewa?".into(),
+                },
+                odp: Some("tak".into()),
+                ..Pytanie::default()
+            }],
+            ..Karta::default()
+        };
+        let mut nowa = Karta {
+            pytania: vec![Pytanie {
+                t: Tekst {
+                    pl: "Przelać Annie 200 PLN i Ewie 20 PLN?".into(),
+                    en: "Transfer 200 PLN to Anna and 20 PLN to Ewa?".into(),
+                },
+                ..Pytanie::default()
+            }],
+            ..Karta::default()
+        };
+        polacz(&mut nowa, &stara, true, TERAZ);
+        assert!(nowa.pytania[0].odp.is_none());
+        assert_eq!(nowa.dawne, stara.pytania);
     }
 
     #[test]
