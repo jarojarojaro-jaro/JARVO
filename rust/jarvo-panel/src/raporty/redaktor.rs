@@ -412,7 +412,7 @@ fn pytania_agentow(wpisy: &[Wpis]) -> Vec<(usize, String)> {
     pytania
 }
 
-/// Nowy wpis źródłowy i czas zredagowania nie zmieniają treści, którą właściciel już widział.
+/// Bez nowego źródła samo ponowne zredagowanie tych samych zdań nie zmienia widoku.
 fn ten_sam_widok(a: &Karta, b: &Karta) -> bool {
     a.rodzaj == b.rodzaj
         && a.profil == b.profil
@@ -586,22 +586,26 @@ impl Archiwum {
                 los(&tx, &w.id, "powtorka", None, teraz)?;
                 continue;
             }
-            let poprzednie: Vec<String> = if w.przypomnienie || matches!(rodzaj.as_str(), "karta" | "praca") {
-                Vec::new()
-            } else {
+            if w.tekst.is_empty() {
+                los(&tx, &w.id, "reszta", None, teraz)?;
+                continue;
+            }
+            pelne.insert(w.id.clone(), red::z_data(w.ts, &w.tekst));
+            // Powtórki rutyn rozpoznało już archiwum. Podobieństwo wierszy służy wyłącznie
+            // do wyboru fragmentu, gdy cały raport nie mieści się w pytaniu do modelu.
+            if !w.przypomnienie && !matches!(rodzaj.as_str(), "karta" | "praca") && red::za_dlugi_wpis(&w.tekst) {
                 let mut stmt = tx.prepare(
                     "SELECT tekst FROM raporty WHERE profil = ? AND rodzaj = ? AND ts < ? ORDER BY ts DESC LIMIT ?",
                 )?;
                 let wiersze = stmt.query_map(params![w.profil, rodzaj, w.ts, red::POPRZEDNICH as i64], |r| r.get(0))?;
-                wiersze.collect::<Result<_, _>>()?
-            };
-            match red::nowe_linie(&w.tekst, &poprzednie) {
-                None => los(&tx, &w.id, "powtorka", None, teraz)?,
-                Some(nowe) => {
-                    pelne.insert(w.id.clone(), red::z_data(w.ts, &std::mem::replace(&mut w.tekst, nowe)));
-                    wpisy.push(w);
+                let poprzednie = wiersze.collect::<Result<Vec<String>, _>>()?;
+                if !poprzednie.is_empty()
+                    && let Some(nowe) = red::nowe_linie(&w.tekst, &poprzednie)
+                {
+                    w.tekst = nowe;
                 }
             }
+            wpisy.push(w);
         }
         // Kartę z polecenia zdejmuje wynik, więc redaktor nie może dopisać do niej cudzych pytań. Karta, na której
         // po zdjęciu kroku zostało już tylko pytanie redaktora (płatność), jest znowu jego.
@@ -752,15 +756,7 @@ impl Archiwum {
             }
             red::wygladz(&mut karta, &nazwy);
             let sprawa = match nr.and_then(|n| teraz_w_bazie.get(&n)) {
-                Some(s) if ten_sam_widok(&s.karta, &karta) => {
-                    for z in karta.zrodla.iter().filter(|z| w.wpisy.iter().any(|x| x.id == **z)) {
-                        tx.execute(
-                            "UPDATE losy SET los = 'powtorka', sprawa = ? WHERE raport_id = ? AND los = 'reszta'",
-                            params![s.id, z],
-                        )?;
-                    }
-                    continue;
-                }
+                Some(s) if s.karta.zrodla == karta.zrodla && ten_sam_widok(&s.karta, &karta) => continue,
                 Some(s) => {
                     let stan = red::stan_po_karcie(s, &karta);
                     let wrocila = stan == Stan::Otwarta && s.stan != Stan::Otwarta;
@@ -1893,6 +1889,40 @@ mod testy {
     }
 
     #[test]
+    fn aktualizacje_zmienione_punkty_i_prosby_docieraja_do_redaktora() {
+        for (stary, nowy) in [
+            ("- Sprzedaż: 1200 zł", "- Sprzedaż: 0 zł"),
+            ("- Orders: 12", "- Orders: 0"),
+            ("Zapłać fakturę za hosting 20 zł.", "Zapłać fakturę za hosting 200 zł."),
+            ("Please approve the transfer.", "Please do not approve the transfer."),
+        ] {
+            let p = Proba::nowa();
+            let raport = |t: &str| format!("SEDNO: Monitoring sklepu zakończony.\n{t}");
+            p.wpis("w1", TERAZ - 60.0, &raport(stary), false);
+            p.wpis("w2", TERAZ, &raport(nowy), false);
+            let w = p.a.przesiej(TERAZ).unwrap().unwrap();
+            let dotarlo = w.wpisy.iter().any(|x| x.id == "w2" && x.tekst.contains(nowy));
+            assert!(dotarlo, "{nowy}");
+        }
+    }
+
+    #[test]
+    fn aktualizacje_kwota_na_koncu_dlugiego_raportu_trafia_do_modelu() {
+        let p = Proba::nowa();
+        let tlo = "Raport sklepu.\n".repeat(300);
+        p.wpis("w1", TERAZ - 60.0, &format!("{tlo}Sprzedaż: 100 zł"), false);
+        let zmiana = format!("{tlo}Sprzedaż: 0 zł\nKlient zwrócił zamówienie.");
+        p.wpis("w2", TERAZ, &zmiana, false);
+        let mut pytanie = String::new();
+        p.a.redaguj(TERAZ, false, &mut |_, t| {
+            pytanie = t.to_owned();
+            Ok(r#"{"karty":[]}"#.to_owned())
+        })
+        .unwrap();
+        assert!(pytanie.contains("Sprzedaż: 0 zł"), "{pytanie}");
+    }
+
+    #[test]
     fn aktualizacje_powtorzona_karta_po_odpowiedzi_nie_wraca_bez_modelu() {
         let p = Proba::nowa();
         let id = p.oobe();
@@ -1917,7 +1947,7 @@ mod testy {
     }
 
     #[test]
-    fn wpis_staje_sie_sprawa_odpowiedz_ja_zamyka_a_powtorka_nie_budzi_modelu() {
+    fn nowe_zrodlo_odswieza_sprawe_a_odpowiedz_ja_zamyka() {
         let p = Proba::nowa();
         let tresc = "OOBE (zostało 15 h): zasilić portfel agenta kwotą 20 USDC czy odpuszczamy konkurs?";
         p.wpis("w1", TERAZ - 60.0, tresc, false);
@@ -1932,14 +1962,14 @@ mod testy {
         assert_eq!(p.nieprzeczytane(), 0, "zobaczona karta zostaje, licznik nie");
         let id = karta["id"].as_i64().unwrap();
 
-        // następnego ranka to samo pytanie z inną liczbą godzin: bez modelu, bez nowej karty
-        p.wpis("w2", TERAZ + 100.0, &tresc.replace("15 h", "14 h"), false);
-        assert_eq!(
-            p.a.redaguj(TERAZ + 200.0, false, &mut |_, _| panic!("powtórka nie idzie do modelu"))
-                .unwrap(),
-            None
-        );
-        assert_eq!(p.los("w2"), "powtorka");
+        // Redaktor powtarza treść karty, ale w źródle doszło ostrzeżenie.
+        let zmiana = format!("{tresc}\nUwaga: organizator nie zwraca wpłat.");
+        p.wpis("w2", TERAZ + 100.0, &zmiana, false);
+        p.czas(TERAZ + 200.0);
+        p.a.redaguj(TERAZ + 200.0, false, &mut model(decyzja(Value::Null, "W1")))
+            .unwrap();
+        assert_eq!((p.los("w2").as_str(), p.nieprzeczytane()), ("sprawa", 1));
+        assert_eq!(p.a.wpisy_sprawy(id).unwrap().unwrap()[0]["tekst"], zmiana);
 
         p.odpowiedz(id, 0, "nie", Value::Null);
         assert!(p.grupa("wierzch").is_empty());

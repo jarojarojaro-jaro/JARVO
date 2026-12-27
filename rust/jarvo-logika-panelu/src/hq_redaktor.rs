@@ -686,7 +686,12 @@ fn kwoty_i_terminy(linia: &str) -> HashSet<String> {
     kwoty.into_iter().chain(daty).chain(slownie).collect()
 }
 
-/// Sito: to, czego to samo źródło jeszcze nie pisało w `poprzednie` (od najnowszego). `None` = powtórka, nic nowego.
+/// Czy przy układaniu pytania do modelu trzeba będzie skrócić wpis.
+pub fn za_dlugi_wpis(tekst: &str) -> bool {
+    tekst.len() > WPIS_MAKS && tekst.chars().nth(WPIS_MAKS).is_some()
+}
+
+/// Wybór fragmentu długiego raportu dla modelu. `None` nie oznacza, że cały raport jest powtórką.
 /// Krótka linia (nagłówek listy) zostaje tylko przed nową linią, chyba że jest nowym pytaniem („Zapłacić 1200 zł?”).
 /// Pytanie z inną kwotą albo terminem niż ostatnio jest nowe.
 pub fn nowe_linie(tekst: &str, poprzednie: &[String]) -> Option<String> {
@@ -696,6 +701,19 @@ pub fn nowe_linie(tekst: &str, poprzednie: &[String]) -> Option<String> {
     }
     if poprzednie.is_empty() {
         return Some(tekst);
+    }
+    // Najpierw usuń wyłącznie identyczne wiersze z ostatniego raportu. Zostaw nagłówki
+    // potrzebne do odczytania pytań. Dopiero gdy zmiany nadal się nie mieszczą, wybierz fragment.
+    if za_dlugi_wpis(&tekst) {
+        let znane: HashSet<_> = poprzednie[0].lines().collect();
+        let zmiany = tekst
+            .lines()
+            .filter(|l| !znane.contains(l) || l.starts_with("SEDNO:") || l.trim_end().ends_with(':'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !zmiany.is_empty() && !za_dlugi_wpis(&zmiany) {
+            return Some(zmiany);
+        }
     }
     // kwoty porównuje `kwoty_i_terminy`, więc „1200 PLN” i „1200 zł” nie mogą różnić się słowem „PLN”
     let bez_kwot = |l: &str| rdzenie(&kwoty(l).1);
