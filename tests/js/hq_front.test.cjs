@@ -6182,8 +6182,8 @@ for (const jezyk of ["pl", "en"]) {
     assert.strictEqual((await otworz("nastepny", true, true)).render().props.role, "alert");
     const dodatek = await otworz(undefined, true);
     eq([dodatek.render(), dodatek.przejscia], ["kolko", []]);
-    for (const [ekran, lekki] of [["nastepny", true], ["pierwszy", false]]) {
-      const w = await otworz(ekran, lekki);
+    for (const [ekran, lekki, przyszedl] of [["nastepny", true], ["pierwszy", false], ["nastepny", true, true]]) {
+      const w = await otworz(ekran, lekki, przyszedl);
       eq(w.przejscia, []);
       const blad = w.render(), przyciski = blad.dzieci[2].dzieci.filter((d) => d.typ === "button");
       assert.strictEqual(blad.props.role, "alert");

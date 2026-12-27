@@ -52,10 +52,11 @@ const Zasoby = (() => {
     uzup.forEach((f) => f());
     gotowe.add(nazwa);
   };
-  const plik = (url, css) => pliki[url] || (pliki[url] = new Promise((ok, nie) => {
+  // Skrypt, który przyszedł, ale nie zgłosił pakietu (wywrócił się przy starcie), to błąd: następna próba pobiera go od nowa.
+  const plik = (url, css, nazwa) => pliki[url] || (pliki[url] = new Promise((ok, nie) => {
     const el = document.createElement(css ? "link" : "script");
     if (css) { el.rel = "stylesheet"; el.href = url; setTimeout(ok, 3000); } else { el.src = url; el.async = true; }
-    el.onload = ok;
+    el.onload = () => (css || gotowe.has(nazwa) ? ok() : nie(new Error(`pakiet ${nazwa} nie wstał`)));
     el.onerror = () => (css ? ok() : nie(new Error(`nie wczytano ${url}`)));
     (css ? document.head : document.body).appendChild(el);
   }).catch((e) => { delete pliki[url]; throw e; }));
@@ -73,7 +74,7 @@ const Zasoby = (() => {
     gotowy: (nazwa) => !P || !P[nazwa] || zbior(nazwa).every((n) => gotowe.has(n) || !P[n].js),
     wczytaj(nazwa) {
       if (!P || !P[nazwa]) return Promise.resolve();
-      return Promise.all(zbior(nazwa).flatMap((n) => [P[n].js && plik(baza + P[n].js), P[n].css && plik(baza + P[n].css, true)]
+      return Promise.all(zbior(nazwa).flatMap((n) => [P[n].js && plik(baza + P[n].js, false, n), P[n].css && plik(baza + P[n].css, true)]
         .filter(Boolean))).then(() => undefined);
     },
     daj: (nazwy) => Object.assign(W, nazwy),
