@@ -995,11 +995,18 @@ where
             {
                 return Some(w.wynik.clone());
             }
-            let Some(nowy) = pytanie().await.filter(pelna).map(Arc::new) else {
-                return Some(wynik);
-            };
-            zapamietaj_odpowiedz(pamiec, rodzaj, profil, odcisk, nowy.clone());
-            return Some(nowy);
+            let nowy = pytanie().await.filter(pelna).map(Arc::new);
+            // W trakcie pytania mógł wejść nowszy wpis. Po awarii następne pytanie dopiero po TTL.
+            if let Some(w) = zablokuj(pamiec).mapa(rodzaj).get_mut(profil)
+                && w.odcisk == odcisk
+                && Arc::ptr_eq(&w.wynik, &wynik)
+            {
+                w.at = monotonic_s();
+                if let Some(n) = &nowy {
+                    w.wynik = n.clone();
+                }
+            }
+            return nowy.or(Some(wynik));
         }
         if odswiez {
             let (pamiec, profil, pytanie) = (pamiec.clone(), profil.to_owned(), pytanie());
@@ -6259,6 +6266,28 @@ mod testy {
         let (a, b) = tokio::join!(pytaj(), pytaj());
         assert_eq!((a.as_deref(), b.as_deref()), (Some(&json!(1)), Some(&json!(1))));
         assert_eq!(pytania.load(SeqCst), 1);
+    }
+
+    /// Konfiguracja zmieniła się albo lista weszła na nowo, gdy starsze pytanie jeszcze trwało.
+    #[tokio::test]
+    async fn spozniona_lista_startu_nie_zastepuje_nowszej() {
+        let rodzaj = RodzajPomocnika::Start;
+        for odcisk in ["a", "b"] {
+            let pamiec = Arc::new(Mutex::new(PamiecPomocnika::default()));
+            let zapisz = |odcisk: &str, model: &str| {
+                zapamietaj_odpowiedz(&pamiec, rodzaj, "jarvo", odcisk.into(), Arc::new(json!(model)));
+            };
+            zapisz("a", "pierwszy");
+            zablokuj(&pamiec).start.get_mut("jarvo").unwrap().at -= 31.0;
+            let pytanie = || {
+                zapisz(odcisk, "nowszy");
+                async { Some(json!("spozniony")) }
+            };
+            pamietana_odpowiedz(&pamiec, rodzaj, "jarvo", "a".into(), pytanie).await;
+            let g = zablokuj(&pamiec);
+            assert_eq!(*g.start["jarvo"].wynik, json!("nowszy"));
+            assert_eq!(g.start["jarvo"].odcisk, odcisk);
+        }
     }
 
     #[tokio::test]
