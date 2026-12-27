@@ -3293,6 +3293,32 @@ test("Podagenci w tle: karta i delegacje jednego zlecenia razem, błędy nie są
   P.T.wymus = "pl";
 });
 
+ASYNC_AKT.push(async () => {
+  // Podagenci zleceni w trwającej turze: pierwszy odczyt jeszcze ich nie zna, a pasek i tak ma się pokazać po turze.
+  const agent = (pid, przebiegi) => ({ id: pid + przebiegi, rodzaj: "agent", agent: "jarvo", przebieg_id: pid, przebiegi, kroki: [{ narzedzie: "delegate_task" }] });
+  const grupy = Os.widok([agent("r", ["q", "r"]), agent("r"), agent("s")], []).filter((x) => x.rodzaj === "zespol");
+  eq(grupy.map((g) => g.pidy), [["q", "r"], ["s"]]);
+  const stan = { karty: {}, przebiegi: { q: { stan: "gotowe" }, r: { stan: "pracuje" }, s: { stan: "pracuje" } } };
+  let serwer = [], pokazane, zapytania = 0, czekaja = 0, poprzednie = [], sprzataj;
+  const { PowrotDoZadan } = vm.runInNewContext(fs.readFileSync(path.join(SRC, "37-podagenci-pasek.js"), "utf8") + "\n;({ PowrotDoZadan })", {
+    SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, Os, useSklep: (f) => f(stan),
+    useEffect: (f, od) => { if (od.some((x, i) => x !== poprzednie[i])) { sprzataj?.(); poprzednie = od; sprzataj = f(); } },
+    setTimeout: () => ++czekaja, clearTimeout() {}, zadanie: async () => { zapytania++; return { delegacje: serwer }; },
+  });
+  const rysuj = async () => {
+    PowrotDoZadan({ grupy, watek: "w1", delegacje: [], setDelegacje: (d) => { pokazane = d; } });
+    await new Promise(setImmediate);
+  };
+  await rysuj();
+  await rysuj();
+  eq([pokazane, zapytania, czekaja], [[], 1, 0]);
+  stan.przebiegi.r = { stan: "gotowe" };                            // druga tura dalej trwa
+  serwer = [{ przebieg_id: "r", koniec: false, zadania: [] }, { przebieg_id: "obcy", koniec: false, zadania: [] }];
+  await rysuj();
+  eq([pokazane.map((d) => d.przebieg_id), zapytania, czekaja], [["r"], 2, 1]);
+  ile++;
+});
+
 test("Os.wynikDelegacji: zlecenie podagentów jako zdanie i lista celów, nie surowy JSON (także ucięty podgląd)", () => {
   const pelny = JSON.stringify({ status: "dispatched", mode: "background", count: 2, delegation_id: "deleg_177dbd37",
     goals: ["Znajdź fellowshipy A", "Znajdź fellowshipy B"], note: "x" });

@@ -374,7 +374,7 @@ const Os = (() => {
         z = { rodzaj: "zespol", id: `zespol:${pid}`, ts: x.ts, karty: [], pidy: [] };
         zespoly.set(pid, z);
       }
-      if (deleguje) z.pidy = x.przebiegi || [pid];
+      if (deleguje) z.pidy = [...new Set([...z.pidy, ...(x.przebiegi || [pid])])];
       if (karta && !przekazane.has(karta)) {
         przekazane.add(karta);
         z.karty.push({ id: x.id, karta: x.karta, tekst: x.tekst });
