@@ -11,6 +11,7 @@ pub mod obraz;
 pub mod odczyty;
 pub mod platnosci;
 pub mod powloka;
+mod przypomnienia;
 pub mod python;
 pub mod sciezki;
 pub mod urzadzenia;
@@ -221,6 +222,7 @@ pub fn dyspozytor(nazwa: &str, argumenty: &[Value]) -> Result<Value, String> {
             let wynik = klucze::hak_terminala(command, &argumenty[1]);
             Ok(wynik.map_or(Value::Null, Value::String))
         }
+        n if n.starts_with("przypomnienia.") => przypomnienia::dyspozytor(n, argumenty),
         "kontynuuj" => {
             ile(argumenty, 1, nazwa)?;
             if !argumenty[0].is_object() {

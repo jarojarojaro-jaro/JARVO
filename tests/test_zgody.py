@@ -660,3 +660,81 @@ assert k._redaguj(url) == redact_sensitive_text(url, force=True, code_file=True,
 assert z._redaguj(url) == redact_sensitive_text(url, force=True)
 """
     subprocess.run([HERMES_PY, "-c", kod], cwd=REPO, check=True, timeout=60)
+
+
+def prosba(*nazwy):
+    return {"body": {"tools": [{"type": "function", "function": {"name": n}} for n in nazwy]}}
+
+
+def test_pulpit_bez_terminala_tylko_oglada(sr):
+    ctx = AtrapaKontekstu()
+    z.register(ctx)
+    pamiec, straznik = ctx.haki["pre_api_request"][0], ctx.haki["pre_tool_call"][0]
+    pamiec(session_id="cron1", request=prosba("pulpit", "read_file"))
+    try:
+        for args in ({"akcja": "uruchom", "program": "writer"}, {"akcja": "klawisz", "klawisz": "alt+F11"},
+                     {"akcja": "kroki", "kroki": [{"akcja": "klawisz", "klawisz": "F5"}]}):
+            assert akcja(straznik(tool_name="pulpit", args=args, session_id="cron1")) == "block"
+    finally:
+        pamiec(session_id="cron1", request=prosba("pulpit", "terminal"))
+    assert straznik(tool_name="pulpit", args={"akcja": "uruchom", "program": "writer"}, session_id="cron1") is None
+
+
+p = z._przypomnienia
+
+
+def test_brak_narzedzia_w_rutynie_konczy_sie_jednym_zdaniem():
+    gdzie = {"kto": "cron"}
+    f = p.owin_brak(lambda nazwa, znane: f"Tool '{nazwa}' does not exist.", lambda: gdzie["kto"])
+    assert p.JEDNO_ZDANIE in f("terminal", [])
+    gdzie["kto"] = None
+    assert p.JEDNO_ZDANIE not in f("terminal", [])
+    assert p.owin_brak(f, lambda: None) is f
+
+
+@pytest.mark.skipif(not (HERMES_SRC and HERMES_PY), reason="ustaw JARVO_TEST_HERMES_SRC i JARVO_HERMES_PYTHON")
+def test_zakladanie_na_prawdziwym_hermesie(tmp_path):
+    """Prawdziwe `cronjob_manage` i prawdziwy wybór narzędzi rutyny: zapisane zadanie dostaje terminal i rozmowę."""
+    (tmp_path / "config.yaml").write_text(
+        "platform_toolsets:\n  api_server: [file, terminal, cronjob]\n  cron: [file]\n", encoding="utf-8")
+    kod = f"""
+import importlib.util, json, sys
+sys.path[:0] = [{HERMES_SRC!r}, {str(REPO)!r}]
+spec = importlib.util.spec_from_file_location("p", {str(REPO / "zgody/plugin/przypomnienia.py")!r})
+p = importlib.util.module_from_spec(spec); spec.loader.exec_module(p)
+from gateway.session_context import set_session_vars
+set_session_vars(platform="api_server", chat_id="jarvo_w_1_jarvo")
+import tools.cronjob_tools as ct
+from cron.jobs import get_job
+from cron.scheduler import _resolve_cron_enabled_toolsets
+from agent import conversation_loop as petla
+class Kontekst:
+    def register_hook(self, nazwa, f):
+        assert nazwa == "pre_api_request" and f is p.zapamietaj_narzedzia
+    def register_middleware(self, nazwa, f):
+        assert nazwa == "tool_execution" and f is p.rutyna_z_rozmowy
+stara = petla._invalid_tool_name_error_content
+p.zarejestruj(Kontekst(), lambda: "cron")
+owinieta = petla._invalid_tool_name_error_content
+assert owinieta is not stara
+p.zarejestruj(Kontekst(), lambda: "cron")
+assert petla._invalid_tool_name_error_content is owinieta
+assert owinieta("terminal", ["read_file"]) == stara("terminal", ["read_file"]) + "\\n" + p.JEDNO_ZDANIE
+def zaloz(**a):
+    return json.loads(p.rutyna_z_rozmowy("cronjob_manage", {{"action": "create", "schedule": "in 1h", **a}},
+                                         ct._cronjob_handler, session_id="jarvo_w_1_jarvo"))
+w = zaloz(name="DM", prompt="Sprawdź w terminalu.", deliver="all")
+z = get_job(w["job_id"])
+b = zaloz(name="GIMP", prompt="Otwórz GIMP na pulpicie.")
+print(json.dumps({{"cel": z["deliver"], "origin": z["origin"], "nadrobi": z["catch_up"], "uwaga": w.get("uwaga"),
+    "narzedzia": _resolve_cron_enabled_toolsets(z, p._konfiguracja()), "pulpit": b.get("uwaga"),
+    "petla": callable(petla._invalid_tool_name_error_content)}}))
+"""
+    env = {**os.environ, "HERMES_HOME": str(tmp_path), "PYTHONDONTWRITEBYTECODE": "1"}
+    r = subprocess.run([HERMES_PY, "-c", kod], env=env, cwd=tmp_path, capture_output=True, text=True, timeout=180)
+    assert r.returncode == 0, r.stderr[-3000:]
+    w = json.loads(r.stdout.strip().splitlines()[-1])
+    assert w["cel"] == "local" and w["nadrobi"] is True and w["uwaga"] is None and w["petla"]
+    assert w["origin"] == {"platform": "api_server", "chat_id": "jarvo_w_1_jarvo"}
+    assert {"terminal", "file"} <= set(w["narzedzia"]) and "cronjob" not in w["narzedzia"]
+    assert "pulpitu" in w["pulpit"]
