@@ -178,7 +178,6 @@ const TEKSTY: &[(&str, &str)] = &[
         "{0} is on disk {1} ({2}), and there {3}. Jarvo could not keep its files (API keys, secrets) private to your \
          account, so nothing was installed. Choose a folder on another disk with JARVO_ROOT.",
     ),
-    ("brak informacji o dysku", "no information about the disk"),
     (
         "ścieżka {} ma znaki spoza ASCII albo %, a cmd.exe ich nie odczyta. {}",
         "the path {0} has characters cmd.exe can't read. Set JARVO_ROOT to a folder with plain letters only (e.g. C:\\Jarvo) \
@@ -209,10 +208,6 @@ const TEKSTY: &[(&str, &str)] = &[
     (
         "narzędzia npm floty potrzebują npm z Node.js z manifestu, a w {} go nie ma: {}",
         "npm is missing in {0}: delete that folder and run the installation again",
-    ),
-    (
-        "{}\nPrzy błędzie sieci uruchom instalację jeszcze raz: pobrane już paczki zostają w {}.",
-        "{0}\nIf it was the network, run the installation again: packages already downloaded stay in {1}.",
     ),
     (
         "w {} nie ma git.exe (katalog cmd): {}",
@@ -383,10 +378,6 @@ const TEKSTY: &[(&str, &str)] = &[
     (
         "instalator nowej wersji zakończył się kodem {} (opis wyżej, pełny w {})",
         "the installer of the new version failed (code {0}, full log: {1})",
-    ),
-    (
-        "moduł natywny jarvo_rdzen nowej wersji ({}",
-        "the native module of the new version isn't available yet",
     ),
     (
         "po aktualizacji nie przechodzi: {} (wcześniej przechodziło)",
