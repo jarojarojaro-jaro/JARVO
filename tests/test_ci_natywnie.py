@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import yaml
@@ -145,10 +146,7 @@ def test_node_z_manifestu(kroki):
     m = re.search(r"^  node:\n(?:    .*\n)*?    wersja:\s*\"?([0-9.]+)\"?", tekst, re.M)
     assert m, "vendor/natywne.yaml bez wersji node"
     ustawienia = [k["with"] for k in kroki if str(k.get("uses", "")).startswith("actions/setup-node@")]
-    assert ustawienia, "natywnie"
-    for node in ustawienia:
-        assert str(node["node-version"]) == m.group(1), "natywnie"
-        assert node["package-manager-cache"] is False
+    assert {(str(n["node-version"]), n["package-manager-cache"]) for n in ustawienia} == {(m.group(1), False)}
 
 
 # ---------------------------------------------------------------- workflow: instalacja i sekrety
@@ -176,14 +174,12 @@ def test_instalacja_poleceniem_z_readme_z_tego_commitu(kroki):
         if k.get("shell") == "powershell":
             assert k["if"].replace("${{", "").replace("}}", "").strip().endswith("runner.os == 'Windows'")
             m = re.search(r'irm "(https://[^"]+/install\.ps1)" \| iex\b', run)
-            assert m, run
-            assert m.group(1).replace("$env:JARVO_REF", "main") == adresy["windows"]
+            assert m and m.group(1).replace("$env:JARVO_REF", "main") == adresy["windows"], run
             assert "Tee-Object -FilePath $log" in run
         else:
             assert "runner.os != 'Windows'" in k["if"]
             m = re.search(r'curl -fsSL "(https://[^"]+/install\.sh)" \| bash\b', run)
-            assert m, run
-            assert m.group(1).replace("$JARVO_REF", "main") == adresy["posix"]
+            assert m and m.group(1).replace("$JARVO_REF", "main") == adresy["posix"], run
             assert '| tee "$RUNNER_TEMP/natywnie-artefakty/instalacja-' in run
             # macOS jak bez Homebrew: `bash` z polecenia to /bin/bash 3.2 (L02), a nie bash 5 runnera
             assert run.index('[ "$RUNNER_OS" = macOS ]; then export PATH="/usr/bin:/bin:') < run.index("curl -fsSL")
@@ -202,8 +198,7 @@ def test_instalacja_od_zera_jak_u_ludzi(nogi, kroki):
 
 def test_autostart_wylaczony_tylko_na_linuksie(nogi, kroki):
     for noga in nogi:
-        linux = noga["os"].startswith("ubuntu")
-        assert noga["bez_autostartu"] == ("1" if linux else ""), noga["noga"]
+        assert noga["bez_autostartu"] == ("1" if noga["os"].startswith("ubuntu") else ""), noga["noga"]
     for k in _instalacje(kroki):
         if k.get("shell") != "powershell":
             assert k["env"]["JARVO_NO_AUTOSTART"] == "${{ matrix.bez_autostartu }}"
@@ -228,8 +223,7 @@ def test_sekret_tylko_w_otoczeniu_dwoch_krokow(zadanie, kroki):
             assert k["env"] == {SEKRET: "${{ secrets.JARVO_TEST_OPENROUTER_KEY }}"}, k.get("name")
     assert [k.get("id") or k["name"] for k in z_sekretem] == ["Prawdziwy model (tylko z sekretem "
                                                                 "JARVO_TEST_OPENROUTER_KEY)", "skan"]
-    model = z_sekretem[0]
-    assert "env.JARVO_E2E_KLUCZ == 'tak'" in model["if"]
+    assert "env.JARVO_E2E_KLUCZ == 'tak'" in z_sekretem[0]["if"]
 
 
 def test_artefakty_zawsze_po_skanie(kroki):
@@ -240,8 +234,7 @@ def test_artefakty_zawsze_po_skanie(kroki):
     assert skan["id"] == "skan" and skan["if"] == "always()"
     assert "natywnie_e2e.py skan" in skan["run"]
     assert wysylka["if"] == "always() && steps.skan.outputs.gotowe == 'tak'", "bez skanu (np. awaria) bez wysyłki"
-    w = wysylka["with"]
-    assert w["retention-days"] == 14
+    assert (w := wysylka["with"])["retention-days"] == 14
     assert w["path"] == "${{ runner.temp }}/natywnie-artefakty"
     assert "${{ matrix.noga }}" in w["name"] and "run_attempt" in w["name"]
     assert w["include-hidden-files"] is False
@@ -265,15 +258,7 @@ def test_polecenia_e2e_istnieja(e2e, kroki):
     assert set(uzyte) >= {"migawka", "sprawdz", "panel", "komputer", "drugi-przebieg", "zbierz-logi", "odinstaluj",
                           "roznica", "skan", "podsumowanie", "prawdziwy-model"}
     assert set(uzyte) <= podpolecenia
-    przed = _krok(kroki, "Migawka komputera przed")
-    assert kroki.index(przed) < kroki.index(_instalacje(kroki)[0]), "migawka przed pierwszą instalacją"
-
-
-def test_wyjatki_doctora_z_macierzy_parsuja_sie(e2e, nogi):
-    for noga in nogi:
-        wyjatki = e2e.parsuj_dopusc([noga["dopusc"]])
-        assert wyjatki and all(powod and stany <= {"uwaga", "blad"} for _n, stany, powod in wyjatki), noga["noga"]
-        assert ("autostart" in {n for n, _s, _p in wyjatki}) == noga["os"].startswith("ubuntu"), noga["noga"]
+    assert kroki.index(_krok(kroki, "Migawka komputera przed")) < kroki.index(_instalacje(kroki)[0]), "migawka przed"
 
 
 def test_wyjatki_doctora_bez_telegrama(e2e, nogi):
@@ -282,10 +267,9 @@ def test_wyjatki_doctora_bez_telegrama(e2e, nogi):
     miejsce, rutyny i (Linux) autostart: uwaga lintu skarbca albo brak Google Chrome ma zostać czerwona."""
     for noga in nogi:
         wyjatki = e2e.parsuj_dopusc([noga["dopusc"]])
-        nazwy = {n for n, _s, _p in wyjatki}
-        assert nazwy == {"wolne miejsce", "rutyny"} | ({"autostart"} if noga["os"].startswith("ubuntu") else set())
+        assert {n for n, _s, _p in wyjatki} == {"wolne miejsce", "rutyny"} | ({"autostart"} if noga["os"].startswith("ubuntu") else set())
         assert "telegram" not in noga["dopusc"].lower(), noga["noga"]
-        assert all(stany == {"uwaga"} for _n, stany, _p in wyjatki), "błąd doctora nigdy nie jest dopuszczony"
+        assert all(powod and stany == {"uwaga"} for _n, stany, powod in wyjatki), "błąd doctora nigdy nie jest dopuszczony"
         d = {"wyniki": [{"nazwa": "rutyny", "stan": "uwaga", "opis": "czekają na mózg"},
                         {"nazwa": "rutyny", "stan": "ok", "opis": "włączone 3/3; raporty: panel"}]}
         assert e2e.ocen_doctora(d, wyjatki)[0] is True
@@ -312,8 +296,7 @@ def test_skrypt_e2e_pomoc():
     r = subprocess.run([sys.executable, "-X", "utf8", "-B", str(E2E), "--help"], capture_output=True, text=True,
                        encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stderr
-    for podpolecenie in ("migawka", "sprawdz", "odinstaluj", "skan"):
-        assert podpolecenie in r.stdout
+    assert all(podpolecenie in r.stdout for podpolecenie in ("migawka", "sprawdz", "odinstaluj", "skan"))
 
 
 # ---------------------------------------------------------------- logika skryptu e2e
@@ -347,6 +330,24 @@ def test_drugi_przebieg(e2e, tmp_path, kodowanie):
     punkt = next(p for p in json.loads((art / "raport.json").read_text(encoding="utf-8"))["punkty"]
                  if p["id"] == "drugi-przebieg")
     assert punkt["ok"] is False and "katalogi, uv" in punkt["opis"] and "pobieram uv" in punkt["opis"]
+
+
+def test_panel_po_tescie_wdraza_flote_w_jezyku_sprzed_testu(monkeypatch, tmp_path):
+    """USER.md wraca po teście panelu, a z nim język promptów: inaczej flotę zmienia drugi przebieg instalatora."""
+    panel, prosby, stany = load_script("tests/live/natywnie_panel.py", "natywnie_panel_test"), [], ["gotowe", "czeka"] * 2
+    user = panel.nw.uklad({"JARVO_ROOT": str(tmp_path)}).jarvo_dane / "knowledge" / "user" / "USER.md"
+    user.parent.mkdir(parents=True)
+    user.write_text("- Język: angielski: po angielsku\n", encoding="utf-8")
+    proba = ModuleType("playwright.sync_api")                       # test zmienia język i kończy się błędem
+    proba.sync_playwright = lambda: user.write_text("- Język: polski\n", encoding="utf-8") and None
+    monkeypatch.setitem(sys.modules, "playwright", ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", proba)
+    monkeypatch.setattr(panel, "token_sesji", lambda _base: "t")
+    monkeypatch.setattr(panel.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(panel, "zadanie", lambda _b, _t, metoda, _s, cialo=None: (200, {"wdrozenie": stany.pop()})
+                        if metoda == "GET" else prosby.append((cialo["jezyk"], user.read_text("utf-8"))) or (200, {}))
+    assert panel.main(["--wyniki", str(tmp_path / "w"), "--korzen", str(tmp_path)]) == 1
+    assert prosby == [("en", "- Język: angielski: po angielsku\n")] and not stany
 
 
 def test_czytaj_tekst_z_limitem_utf16(e2e, tmp_path):
@@ -637,5 +638,4 @@ def test_funkcje_na_zywo_w_macierzy(kroki, nogi):
     logi = next(nr for nr, n in enumerate(nazwy) if n.startswith("Logi instalacji"))
     assert i["Telefon, 3D i ManimGX"] < drugi < i["Aktualizacja na żywo"] < logi
     assert "--akceptuje-licencje-sdk" not in str(_krok(kroki, "Telefon, 3D i ManimGX")["run"])   # decyzja właściciela
-    for noga in nogi:
-        assert "dopusc_e11" in noga, noga["nazwa"]
+    assert all("dopusc_e11" in noga for noga in nogi)
