@@ -493,3 +493,36 @@ chrome!(drugi_dojazd_tylko_po_przesunieciu_pola, t, {
     );
     assert_eq!(t.js(nr, "window.__klik"), json!([]));
 });
+
+// Ustawienie wartości ma własny stan „przed”: okno otwarte wcześniej nie jest jego skutkiem, a kursor nie wychodzi
+// poza stronę (to zamykało otwarte listy) w drodze do części pola daty.
+chrome!(ustawienie_wartosci_porownuje_z_chwila_przed_nim, t, {
+    let nr = t.otworz("https://sklep.jarvo.test/terminy.html");
+    t.js(
+        nr,
+        "document.body.insertAdjacentHTML('afterbegin', '<button>Zwykły</button><select aria-label=Dostawa>\
+         <option>Kurier</option><option>Paczkomat</option></select>');\
+         window.__wyjscia = 0; document.documentElement.addEventListener('mouseleave', () => __wyjscia++); 1",
+    );
+    let (_, el) = t.migawka(nr);
+    klik(&t, nr, &el["Zwykły"]);
+    t.otworz(SKLEP);
+    let mut a = argumenty(&t, nr, &el["Dostawa"]);
+    a["value"] = json!("Paczkomat");
+    let w = t.wywolaj("set_value", a);
+    let sc = &w["structuredContent"];
+    assert_eq!(sc["effect"], "confirmed", "{w}");
+    assert!(!sc["message"].as_str().unwrap().contains("nowe okno"), "{w}");
+
+    t.wywolaj("bring_to_front", json!({"window_id": nr}));
+    let (sc, _) = t.migawka(nr);
+    klik(&t, nr, &el["Zwykły"]);
+    let elementy = sc["elements"].as_array().unwrap();
+    let data = elementy.iter().position(|e| e["role"] == "date").unwrap();
+    let czesc = elementy[data..].iter().find(|e| e["role"] == "spin button").unwrap();
+    let mut a = argumenty(&t, nr, czesc);
+    a["value"] = json!("7");
+    let w = t.wywolaj("set_value", a);
+    assert_eq!(w["structuredContent"]["effect"], "confirmed", "{w}");
+    assert_eq!(t.js(nr, "__wyjscia"), 0, "kursor wyszedł poza stronę: {w}");
+});

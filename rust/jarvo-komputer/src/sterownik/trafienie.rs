@@ -218,11 +218,11 @@ impl Sterownik {
             if bid <= 0 {
                 return Err(Blad::nowy("cel", "ten element nie ma węzła strony"));
             }
-            if nazwa == "set_value" {
-                return Ok((-1.0, -1.0, Some((sesja, bid, ramka))));
-            }
             if przed {
                 self.przed(okno);
+            }
+            if nazwa == "set_value" {
+                return Ok((-1.0, -1.0, Some((sesja, bid, ramka))));
             }
             let punkt = self.srodek(okno, sesja.as_str(), bid, ramka.as_deref())?;
             if przed {
