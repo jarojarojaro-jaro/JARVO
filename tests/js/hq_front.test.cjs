@@ -534,12 +534,21 @@ function oknoWatku() {
   const watek = { nieprzeczytane: 0 };
   const stan = { os: { w: os }, watki: { w: watek }, przebiegi: {}, wysylane: {}, ustawienia: {} };
   const el = { scrollHeight: 2400, clientHeight: 600, scrollTop: 0, scrollTo() { this.scrollTop = 1800; },
-    querySelector: () => null };
+    querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: 600 }) };
+  // układ: narysowane dymki jeden pod drugim, każdy po 60 px albo tyle, ile ma w `wysokosci`
+  const wysokosci = {}, dymki = {};
+  let narysowane = [], obserwuj, urosla;
+  const miejsce = (id) => narysowane.slice(0, narysowane.indexOf(id)).reduce((s, x) => s + (wysokosci[x] ?? 60), 0) - el.scrollTop;
+  const dymek = (id) => dymki[id] ??= { classList: { contains: () => false }, get isConnected() { return narysowane.includes(id); },
+    getBoundingClientRect: () => ({ top: miejsce(id), bottom: miejsce(id) + (wysokosci[id] ?? 60) }) };
+  const tresc = { get children() { return narysowane.map(dymek); } };
   let pobrania = 0;
   const ctx = vm.createContext({ Os, T, isPL: () => true, useSklep: (f) => f(stan), plytko, useMemo: (f) => f(),
-    useRef: ref, useCallback: (f) => f, useEffect() {}, useKartyWatku() {}, czekaNaTak: () => false,
+    useRef: ref, useCallback: (f) => f, useKartyWatku() {}, czekaNaTak: () => false,
+    useEffect(f) { if (String(f).includes("new ResizeObserver")) obserwuj = f; },
+    ResizeObserver: class { constructor(f) { urosla = f; } observe() {} },
     useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
-    React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) }, window: { IntersectionObserver: true },
+    React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) }, window: { IntersectionObserver: true, ResizeObserver: true },
     html: htm.bind((typ, props) => { const w = { typ, ...props }; wezly.push(w); return w; }), cx: (x) => x,
     akcje: { wczesniejsze() { pobrania++; } }, Spinner: 0, Ikona: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E" });
   const Watek = vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8") + "\n;Watek", ctx);
@@ -548,10 +557,14 @@ function oknoWatku() {
     nr = 0; efekty = []; wezly = [];
     Watek({ id: "w" });
     klasa("j-watek-s").ref.current = el;
+    klasa("j-os").ref.current = tresc;
+    narysowane = wezly.filter((w) => w.x).map((w) => w.x.id);
     sprzatanie = efekty.map((f) => f()).filter(Boolean);
     return wezly;
   };
-  return { os, watek, el, klasa, rysuj, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  const przewin = (t) => { el.scrollTop = t; klasa("j-watek-s").onScroll({ currentTarget: el }); };
+  const rosnie = (id, px) => { wysokosci[id] = px; obserwuj(); urosla(); };
+  return { os, watek, el, klasa, rysuj, miejsce, przewin, rosnie, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -574,6 +587,40 @@ test("Spóźnione żądanie starszych wiadomości nie pobiera strony po odpięci
   o.klasa("j-watek-s").ref.current = null;
   wczesniej();
   assert.strictEqual(o.pobrania(), 0);
+});
+
+test("Doczytanie starszych wiadomości zostawia pierwszy widoczny dymek w tym samym miejscu ekranu", () => {
+  const o = oknoWatku();
+  const czytany = () => o.narysowane().find((id) => o.miejsce(id) + 60 > 0);
+  const wczesniej = () => o.klasa("j-link j-wczesniej").onClick();
+  Object.defineProperty(o.el, "scrollHeight", { get: () => o.narysowane().reduce((s, id) => s + (o.wysokosci[id] ?? 60), 0) });
+  o.rysuj();
+  o.rysuj();                                                        // okno krótsze niż ekran dobiera drugą część
+  o.przewin(90);
+  while (o.klasa("j-link j-wczesniej") && !o.pobrania()) {          // najpierw z pamięci, potem z serwera
+    const id = czytany(), y = o.miejsce(id);
+    wczesniej();
+    o.os.laduje = !!o.pobrania();
+    o.rysuj();
+    assert.strictEqual(o.miejsce(id), y);
+    if (!o.pobrania()) o.przewin(90);
+  }
+  o.przewin(20);                                                    // właściciel przewija dalej w trakcie pobierania
+  const id = czytany(), y = o.miejsce(id);
+  o.os.laduje = false;
+  o.os.pozycje.unshift(...Array.from({ length: 30 }, (_, i) => p(`s${i}`, { przebieg_id: `s${i}` })));
+  o.wysokosci.m39 = 400;                                            // odpowiedź na dole rośnie w tej samej chwili
+  o.rysuj();
+  assert.ok(o.narysowane().includes("s29"));
+  assert.strictEqual(o.miejsce(id), y);
+  o.rosnie("s29", 340);                                             // obraz nad ekranem dostaje wysokość
+  assert.strictEqual(o.miejsce(id), y);
+  o.przewin(o.el.scrollTop - 30);
+  o.rosnie("s28", 500);
+  assert.strictEqual(o.miejsce(id), y + 30);
+  o.przewin(o.el.scrollTop + 30);
+  o.rosnie("m38", 200);                                             // zmiana pod ekranem niczego nie przesuwa
+  assert.strictEqual(o.miejsce(id), y);
 });
 
 test("Powrót do zespołu nie odcina wcześniejszych wiadomości ani nie cofa skoku po doczytaniu", () => {
