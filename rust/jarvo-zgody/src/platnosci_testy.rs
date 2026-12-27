@@ -162,14 +162,6 @@ fn inna_waluta_i_pozycje_ponad_suma_stoja_w_prosbie() {
             ["100 PLN", "90 EUR"],
         ),
         (json!({"amount": 100, "fee": {"amount": "90 EUR"}}), ["100", "90 EUR"]),
-        (
-            json!({"total": 20, "items": [{"price": 15}, {"price": 15}]}),
-            ["20", "15"],
-        ),
-        (
-            json!({"suma": 20, "pozycje": [{"cena": 15}, {"cena": 15}]}),
-            ["20", "15"],
-        ),
     ] {
         let p = tresc(&args);
         let ile = p
@@ -182,11 +174,11 @@ fn inna_waluta_i_pozycje_ponad_suma_stoja_w_prosbie() {
     for (args, kwota) in [
         (
             json!({"total": 59.97, "currency": "PLN", "items": [{"price": 19.99}, {"price": 19.99}, {"price": 19.99}]}),
-            "59.97 PLN",
+            "59.97 PLN (3 × 19.99 PLN = 59.97 PLN)",
         ),
         (
             json!({"suma": "30 zł", "pozycje": [{"cena": 15, "waluta": "PLN"}, {"cena": 15, "waluta": "PLN"}]}),
-            "30 zł",
+            "30 zł (2 × 15 PLN = 30 PLN)",
         ),
         (
             json!({"amount": 100, "currency": "PLN", "fee": {"amount": "20 zł"}}),
@@ -196,6 +188,34 @@ fn inna_waluta_i_pozycje_ponad_suma_stoja_w_prosbie() {
         let p = tresc(&args);
         assert!(p.contains(&format!("zapłata: {kwota}, odbiorca")), "{p}");
     }
+}
+
+#[test]
+fn prosba_pokazuje_wielokrotnosc_obciazen_i_ich_sume() {
+    for (args, oczekiwane) in [
+        (
+            json!({"currency": "PLN", "charges": [{"amount": 20}, {"amount": 20}]}),
+            "2 × 20 PLN = 40 PLN",
+        ),
+        (
+            json!({"total": 20, "items": [{"price": 15}, {"price": 15}]}),
+            "20 (2 × 15 = 30)",
+        ),
+        (
+            json!({"suma": 20, "pozycje": [{"cena": 15}, {"cena": 15}]}),
+            "20 (2 × 15 = 30)",
+        ),
+    ] {
+        let p = prosba("mcp__w__pay", args, "").unwrap();
+        assert!(p.contains(&format!("zapłata: {oczekiwane}, odbiorca")), "{p}");
+    }
+    let p = prosba(
+        "mcp__w__run",
+        json!({"tool": "pay", "arguments": {"items": [{"amount": "5 EUR"}, {"amount": "5 EUR"}]}}),
+        "",
+    )
+    .unwrap();
+    assert!(p.contains("zapłata: 2 × 5 EUR = 10 EUR, odbiorca"), "{p}");
 }
 
 /// Znalezisko 4 przeglądu Gemini do 311.

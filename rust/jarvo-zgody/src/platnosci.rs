@@ -2,6 +2,8 @@
 //! Rozpoznanie bez modelu: słowa nazwy i czynności, argumenty (kwota, odbiorca, karta, adres API), a gdy one
 //! nie rozstrzygają, opis narzędzia z rejestru Hermesa. Prośba idzie tą samą drogą co potwierdzenie telefonu.
 
+use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -408,6 +410,49 @@ fn zbierz_kwoty(
     }
 }
 
+/// Kwoty w jednej walucie. Narzędzie pośrednie może powtarzać te same pozycje w źródle i argumentach.
+#[derive(Default)]
+struct Pozycje<'a> {
+    ceny: BTreeMap<&'a str, (f64, [usize; 2])>,
+}
+
+impl Pozycje<'_> {
+    fn opis(&self, waluta: &str, glowna: &Kwota) -> Option<String> {
+        let mut suma = 0.0;
+        let mut wiele = false;
+        let mut opis = String::new();
+        for (&tekst, &(cena, [w_danych, w_zrodle])) in &self.ceny {
+            let ile = w_danych.max(w_zrodle);
+            suma += cena * ile as f64;
+            wiele |= ile > 1;
+            if !opis.is_empty() {
+                opis.push_str(" + ");
+            }
+            if ile > 1 {
+                let _ = write!(opis, "{ile} × ");
+            }
+            opis.push_str(tekst);
+        }
+        if !glowna.w_tablicy && waluta == glowna.waluta && !wiele && suma <= glowna.wartosc + 0.005 {
+            return None;
+        }
+        if suma.is_finite() && (wiele || self.ceny.len() > 1) {
+            // Osiem miejsc dla walut cyfrowych; nie zaokrąglaj mniejszych wartości do zera.
+            let razem = if suma > 0.0 && suma < 1e-8 {
+                suma.to_string()
+            } else {
+                let s = format!("{suma:.8}");
+                s.trim_end_matches('0').trim_end_matches('.').to_owned()
+            };
+            let _ = write!(opis, " = {razem}");
+            if !waluta.is_empty() {
+                let _ = write!(opis, " {}", waluta.to_uppercase());
+            }
+        }
+        Some(opis)
+    }
+}
+
 fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
     let mut znalezione = Vec::new();
     zbierz_kwoty(dane, 0, false, None, dane, &mut znalezione);
@@ -421,36 +466,38 @@ fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
     else {
         return "kwoty nie podano".to_owned();
     };
-    let suma_pozycji = |kwoty: &[Kwota]| {
-        kwoty
-            .iter()
-            .filter(|k| k.w_tablicy && k.waluta == glowna.waluta)
-            .map(|k| k.wartosc)
-            .sum::<f64>()
-    };
-    let (w_danych, w_zrodle) = znalezione.split_at(z_danych);
-    // pół grosza na niedokładność ułamków
-    let pozycje_ponad = suma_pozycji(w_danych).max(suma_pozycji(w_zrodle)) > glowna.wartosc + 0.005;
+    let mut pozycje = BTreeMap::<&str, Pozycje>::new();
     let mut inne: Vec<&str> = Vec::new();
-    for k in &znalezione {
-        if k.tekst == glowna.tekst || inne.contains(&k.tekst.as_str()) {
-            continue;
-        }
-        // w jednym obiekcie zostaje największa kwota; różne pozycje tablicy, większe w głębi, pozycje droższe razem
-        // niż kwota główna i kwoty w innej walucie, których nie da się z nią porównać, też pokazujemy
-        if (k.w_tablicy && (k.glebokosc == glowna.glebokosc || pozycje_ponad))
-            || k.waluta != glowna.waluta
-            || k.wartosc > glowna.wartosc
-            || glowna.wartosc.is_infinite()
+    for (i, k) in znalezione.iter().enumerate() {
+        if k.w_tablicy {
+            let grupa = pozycje.entry(&k.waluta).or_default();
+            let (_, ile) = grupa.ceny.entry(&k.tekst).or_insert((k.wartosc, [0; 2]));
+            ile[usize::from(i >= z_danych)] += 1;
+        } else if k.tekst != glowna.tekst
+            && (k.waluta != glowna.waluta || k.wartosc > glowna.wartosc || glowna.wartosc.is_infinite())
+            && !inne.contains(&k.tekst.as_str())
         {
             inne.push(&k.tekst);
         }
     }
-    if inne.is_empty() {
-        glowna.tekst.clone()
+    let mut opis = if glowna.w_tablicy {
+        String::new()
     } else {
-        format!("{} (też: {})", glowna.tekst, inne.join(", "))
+        glowna.tekst.clone()
+    };
+    for (waluta, grupa) in pozycje {
+        if let Some(kwota) = grupa.opis(waluta, glowna) {
+            if opis.is_empty() {
+                opis = kwota;
+            } else {
+                let _ = write!(opis, " ({kwota})");
+            }
+        }
     }
+    if !inne.is_empty() {
+        let _ = write!(opis, " (też: {})", inne.join(", "));
+    }
+    opis
 }
 
 fn odbiorca_w(dane: &Value) -> Option<String> {
