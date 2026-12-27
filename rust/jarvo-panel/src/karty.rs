@@ -90,7 +90,20 @@ fn zbuduj_stan(home: &Path, ids: &[String], agencja: &Agencja) -> Result<Map<Str
         etykieta: &mut etykieta_cb,
         utajnij: &mut utajnij_cb,
     };
-    hq_karty::stan_kart::<Blad>(&db, ids, &mut zrodla, &mut || Ok(()))
+    let stan = hq_karty::stan_kart::<Blad>(&db, ids, &mut zrodla, &mut || Ok(()))?;
+    // stan_kart może zwrócić częściowy wynik po błędzie odczytu. Brak w odpowiedzi kończy
+    // odpytywanie wątku, więc przedtem sprawdzamy, czy karta rzeczywiście zniknęła.
+    if stan.len() < ids.len() && db.try_exists().map_err(Blad::bez_sciezki)? {
+        let blad = |e| Blad::bez_sciezki(std::io::Error::other(e));
+        let conn = sqlite::otworz_ro(&db, Duration::from_secs(2)).map_err(blad)?;
+        let mut jest = conn.prepare("SELECT 1 FROM tasks WHERE id=?").map_err(blad)?;
+        for id in hq_karty::poprawne_id(ids.iter().map(String::as_str)) {
+            if !stan.contains_key(&id) && jest.exists([id]).map_err(blad)? {
+                return Err(Blad::bez_sciezki(std::io::Error::other("Niepełny odczyt kart")));
+            }
+        }
+    }
+    Ok(stan)
 }
 
 fn zbuduj_karte(home: &Path, tid: &str, agencja: &Agencja) -> Result<Option<Value>, Blad> {
@@ -396,6 +409,23 @@ mod testy {
         let (karty, start) = zapytaj();
         assert_eq!(start, json!([]));
         assert!(karty["t_aaaa"]["pytanie"].is_null());
+    }
+
+    #[test]
+    fn brak_karty_rozni_sie_od_bledu_odczytu_zdarzen() {
+        let dom = tablica();
+        let db = dom.path().join("kanban.db");
+        let agencja = Agencja {
+            recenzent: "jarvo".into(),
+            znani: HashSet::new(),
+        };
+        let stan = |id: &str| zbuduj_stan(dom.path(), &[id.to_owned()], &agencja);
+        assert!(stan("t_cccc").unwrap().is_empty());
+        Connection::open(db)
+            .unwrap()
+            .execute_batch("DROP TABLE task_events")
+            .unwrap();
+        assert!(stan("t_aaaa").is_err());
     }
 
     #[test]

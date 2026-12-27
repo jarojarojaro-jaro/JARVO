@@ -145,6 +145,39 @@ ASYNC_AKT.push(async () => {
   }
 });
 
+ASYNC_AKT.push(async () => {
+  const kod = fs.readFileSync(path.join(SRC, "35-karty.js"), "utf8");
+  const task_id = "t_abcd", k = { task_id, etap: "zablokowana", pytanie: 17, czeka_od: 1, agent: "web", tytul: "Logo" };
+  for (const lang of ["pl", "en"]) {
+    let stan = { karty: { [task_id]: k } }, odpowiedz = {}, odswiez, nastepny;
+    const { useKartyWatku, opisEtapu } = vm.runInNewContext(kod + "\n;({useKartyWatku, opisEtapu})", {
+      T: (k) => SLOWNIK[lang][k], nazwaAgenta: (a) => a, useEffect: (f) => f(),
+      sklep: { stan: () => stan, ustaw: (f) => { stan = f(stan); } },
+      Strumien: { naZdarzenie: (_, f) => { odswiez = () => f({ watek_id: "w" }); } },
+      document: { visibilityState: "visible", addEventListener() {} },
+      setTimeout: (f) => { nastepny = f; }, clearTimeout: () => { nastepny = null; },
+      api: { karty: { stan: async (ids) => {
+        if (!odpowiedz) throw new Error("offline");
+        return { karty: Object.fromEntries(ids.slice(0, 40).filter((id) => odpowiedz[id]).map((id) => [id, odpowiedz[id]])) };
+      } } },
+    });
+    useKartyWatku("w", [...Array.from({ length: 40 }, (_, i) => `t_${5000 + i}`), task_id]);
+    await new Promise(setImmediate);
+    const brak = stan.karty[task_id];
+    assert.ok(brak && !brak.pytanie && !brak.czeka_od, "brak karty nie przywraca oczekiwania na start");
+    assert.strictEqual(opisEtapu(brak), lang === "pl" ? "Karta niedostępna" : "Card unavailable");
+    assert.strictEqual(nastepny, null, "brak dalszego odpytywania co cztery sekundy");
+    odpowiedz = { [task_id]: { ...k, pytanie: 18 } };
+    await odswiez();
+    assert.strictEqual(stan.karty[task_id].pytanie, 18);
+    assert.ok(nastepny);
+    odpowiedz = null;
+    await nastepny();
+    assert.strictEqual(stan.karty[task_id].pytanie, 18, "brak sieci nie usuwa pytania");
+    assert.ok(nastepny);
+  }
+});
+
 test("pierwsze wejście: nowy właściciel zostaje na pierwszym spotkaniu, znany idzie do rozmówcy", () => {
   // 30.11: świeża instalacja na komputerze od razu przechodziła do rozmowy z Jarvem (#/o/f:jarvo) i pierwsze
   // spotkanie (imię, firma, podłączenie mózgu) nie pokazywało się wcale

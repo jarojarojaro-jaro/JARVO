@@ -5,6 +5,7 @@
 // w wątku pracuje i karta przeglądarki jest widoczna, oraz od razu po każdej zmianie osi (budzenie z tablicy).
 
 const KARTY_CO_MS = 4000;
+const KARTY_NA_RAZ = 40; // limit GET /karty
 const KARTY_KONCOWE = new Set(["gotowe", "porzucona"]);
 const ETAPY_PASKA = ["czeka", "pracuje", "gotowe"];
 const MISJA_W_TYTULE = /^\s*\[[^\]]{1,60}\]\s*/;
@@ -28,17 +29,25 @@ function useKartyWatku(watek, ids) {
       clearTimeout(czas);
       if (document.visibilityState === "visible") {
         try {
-          const odp = await api.karty.stan(klucz.split(","));
-          if (zywy && odczyt === numer && odp && odp.karty) sklep.ustaw((s) => {
-            const karty = { ...s.karty, ...odp.karty };
-            for (const id of ids) if (!odp.karty[id] && karty[id]?.pytanie) delete karty[id];
-            return { ...s, karty };
-          });
+          for (let i = 0; i < ids.length; i += KARTY_NA_RAZ) {
+            const grupa = ids.length <= KARTY_NA_RAZ ? ids : ids.slice(i, i + KARTY_NA_RAZ);
+            const odp = await api.karty.stan(grupa);
+            if (!zywy || odczyt !== numer) return;
+            if (odp?.karty) sklep.ustaw((s) => {
+              const karty = { ...s.karty, ...odp.karty };
+              for (const id of grupa) {
+                if (odp.karty[id] || KARTY_KONCOWE.has(karty[id]?.etap)) continue;
+                // Brak karty kończy odpytywanie, ale zdarzenie osi lub powrót do okna odświeży ją ponownie.
+                karty[id] = { task_id: id, etap: "porzucona", niedostepna: true, agent: karty[id]?.agent, tytul: karty[id]?.tytul };
+              }
+              return { ...s, karty };
+            });
+          }
         } catch (_) { /* serwer się restartuje: zostaje ostatni stan, następna próba za chwilę */ }
       }
       if (!zywy || odczyt !== numer) return;
       const k = sklep.stan().karty || {};
-      if (klucz.split(",").some((id) => !k[id] || !KARTY_KONCOWE.has(k[id].etap))) czas = setTimeout(wczytaj, KARTY_CO_MS);
+      if (ids.some((id) => !KARTY_KONCOWE.has(k[id]?.etap))) czas = setTimeout(wczytaj, KARTY_CO_MS);
     };
     wczytaj();
     const haki = [Strumien.naZdarzenie("watek.os", (d) => d.watek_id === watek && wczytaj())];
@@ -57,7 +66,8 @@ function CzasKarty({ k }) {
   return koniec ? html`<span class="j-karta-czas">${Czas.trwanie(Math.max(0, koniec - k.od))}</span>` : null;
 }
 
-const opisEtapu = (k) => T(k.pytanie ? "karta.decyzja" : `karta.e_${k.etap}`, { agent: nazwaAgenta(k.agent), sedzia: nazwaAgenta(k.przypisany || "jarvo") });
+const opisEtapu = (k) => k.niedostepna ? T("karta.niedostepna")
+  : T(k.pytanie ? "karta.decyzja" : `karta.e_${k.etap}`, { agent: nazwaAgenta(k.agent), sedzia: nazwaAgenta(k.przypisany || "jarvo") });
 
 function CzasBlokady({ k }) {
   const teraz = useTeraz(1000, true);
@@ -196,7 +206,9 @@ function KartaPracy({ x, ctx }) {
   const k = useSklep((s) => (id && s.karty[id]) || null);
   const [otwarta, setOtwarta] = useState(false);
   const domId = useIdJarvo();
-  const karta = k || { etap: "czeka", agent: p.agent, tytul: p.tytul || x.tekst };
+  const karta = k && !k.niedostepna ? k : {
+    etap: k?.etap || "czeka", niedostepna: k?.niedostepna, agent: k?.agent || p.agent, tytul: k?.tytul || p.tytul || x.tekst,
+  };
   const a = useAgent(karta.agent);
   const trwa = !KARTY_KONCOWE.has(karta.etap);
   const el = useRef(null);
@@ -212,20 +224,20 @@ function KartaPracy({ x, ctx }) {
       </div>
       <span class="j-karta-etap"><span>${opisEtapu(karta)}</span><${CzasKarty} k=${karta}/></span>
     </header>
-    <${PasekEtapow} etap=${karta.etap}/>
+    ${!karta.niedostepna && html`<${PasekEtapow} etap=${karta.etap}/>`}
     ${karta.czeka_od && html`<${CzasBlokady} k=${karta}/>`}
     <${TerazKarty} k=${karta}/>
     ${karta.etap === "gotowe" && (x.koniec_nizej
       ? karta.podsumowanie && html`<p class="j-karta-skrot">${karta.podsumowanie.split(/(?<=[.!?])\s/)[0]}</p>`
       : html`<${WynikPracy} k=${karta} tekst=${karta.podsumowanie || x.wynik}/>`)}
-    ${id && html`<button type="button" class="j-karta-wiecej" aria-expanded=${String(otwarta)} aria-controls=${domId}
+    ${id && !karta.niedostepna && html`<button type="button" class="j-karta-wiecej" aria-expanded=${String(otwarta)} aria-controls=${domId}
         onClick=${() => setOtwarta(!otwarta)}>
       <${Ikona} n=${otwarta ? "down" : "right"} r=${14}/><span>${T(otwarta ? "karta.zwin" : "karta.jak_pracuje", { agent: nazwaAgenta(karta.agent) })}</span>
       ${karta.proby > 1 && html`<span class="j-karta-proby">${T("karta.proby", { n: karta.proby })}</span>`}</button>`}
-    ${film && html`<button type="button" class="j-na-zywo" onClick=${() => Trasa.idz({ n: "edytor", p: null, z: id }, { scal: true })}
+    ${film && !karta.niedostepna && html`<button type="button" class="j-na-zywo" onClick=${() => Trasa.idz({ n: "edytor", p: null, z: id }, { scal: true })}
       style=${telefon ? { display: "flex", width: "100%", minHeight: 44, justifyContent: "center", marginTop: 8 } : { margin: "8px 0 0 8px" }}>
       <span class="j-na-zywo-k" aria-hidden="true"></span><span>${T("podglad.na_zywo")}</span></button>`}
-    <div id=${domId} hidden=${!otwarta}>${otwarta && id && html`<${PrzebiegKarty} id=${id} trwa=${trwa}/>`}</div>
+    <div id=${domId} hidden=${!otwarta}>${otwarta && id && !karta.niedostepna && html`<${PrzebiegKarty} id=${id} trwa=${trwa}/>`}</div>
   </article>`;
 }
 
