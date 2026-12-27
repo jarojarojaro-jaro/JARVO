@@ -1530,6 +1530,7 @@ fn strona_osi_z_pamieci(stan: &Stan, wid: &str, przed: &str, po: &str, limit: i6
     match hq_scalanie::os_watku(&mut kontekst, &PAMIECI, wid, przed_opt, po_opt, limit, PlikArg::Funkcja) {
         Ok(mut v) => {
             bez_ponowionych_bledow(&db, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
+            crate::komendy::odtworz_komendy(&stan.rej, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
             Ok(v)
         }
         Err(Blad::Komunikat {

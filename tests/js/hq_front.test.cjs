@@ -980,6 +980,56 @@ test("Os.widok: /compact z panelu to jedna pozycja, kompresja z pliku sesji w je
   eq(Os.widok([kom({ ok: false }), sep(150)], []).map((x) => x.id), ["e1", "s150"]);          // nieudana nic nie zastępuje
 });
 
+test("Kompresja, dopisek i czas tury: wynik nie wraca do oczekiwania, kolejka znika po dostarczeniu", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const kod = ["32-wiadomosc.js", "33-komendy.js", "33-kompozytor.js"].map((p) => fs.readFileSync(path.join(SRC, p), "utf8")).join("\n");
+  const tura = { id: "p", watek_id: "w", agent: "Kernel", stan: "pracuje", przyjety_at: 100,
+    kroki: [{ ts: 120, narzedzie: "read", czas_ms: 20 }, { ts: 4753, narzedzie: "bash", verb: "terminal" }] };
+  const q = { id: "q", wpis_id: "e", watek_id: "w", agent: "Kernel", stan: "przyjety", powod: "kolejka" };
+  const s = { przebiegi: { p: tura, q } };
+  const widok = vm.runInNewContext(kod + "\n;({ PasekNaZywo, LiniaKolejki, ZaPraca, czekajacyWpisu, KomendaWToku, KartaKomendy, Komendy })", {
+    Os, T, Czas, Pisanie, plytko, Date: { now: () => 4754000 }, isPL: () => T.wymus === "pl", nazwaAgenta: (a) => a,
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), React: { memo: (f) => f }, cx: (...a) => a.join(" "),
+    useSklep: (f) => f(s), useState: (v) => [typeof v === "function" ? v() : v, () => {}], useEffect() {},
+    NaZywo: { ostatnie: () => null, ostatnieWatku: () => null }, sklep: { stan: () => s },
+    PrzyciskNaZywo: "live", Przycisk: "button", Ikona: "icon", TrescMd: "md",
+  });
+  const drzewo = (x) => x?.typ ? [x, ...x.dzieci.flatMap(drzewo)] : [x];
+  const tekst = (x) => drzewo(x).filter((v) => typeof v === "string").join("");
+  const wpis = { id: "cmd", rodzaj: "system", utworzony_at: 4750, dane: { typ: "komenda", komenda: "compact", trwa: true } };
+  const wynik = { ...wpis, dane: { typ: "komenda", komenda: "compact", kompresja: { przed: 90000, po: 10000, procent: 10, czas: 4752 } } };
+  const os = Os.osWpis(Os.osWpis({ pozycje: [] }, wpis), wynik);
+  assert.strictEqual(Os.osWpis(os, wpis), os);
+  const komp = (ts) => ({ id: `s${ts}`, rodzaj: "kompresja", ts });
+  eq(Os.widok([...os.pozycje, komp(4752), komp(4762)], []).map((p) => p.id), ["cmd", "s4762"]);
+  try {
+    for (const lang of ["pl", "en"]) {
+      T.wymus = lang;
+      const pl = lang === "pl", czas = pl ? "tura 1:17:34" : "turn 1:17:34";
+      s.przebiegi = { p: tura, q };
+      const pasek = tekst(widok.PasekNaZywo({ przebiegi: [q, tura], watek: "w" }));
+      assert.ok(pasek.includes(czas) && pasek.includes(pl ? "w kolejce: 1" : "queued: 1"), pasek);
+      const p = widok.czekajacyWpisu(s.przebiegi, "e");
+      assert.ok(tekst(widok.LiniaKolejki({ p })).includes(pl ? "Czeka w kolejce" : "Waiting in the queue"));
+      assert.ok(tekst(widok.ZaPraca({ p })).includes(czas));
+      s.przebiegi = { p: tura, q: { ...q, stan: "wlaczony" } };
+      assert.strictEqual(widok.czekajacyWpisu(s.przebiegi, "e"), null);
+      const wiersz = (d) => widok.KomendaWToku({ x: os.pozycje[0], d });
+      assert.ok(drzewo(wiersz(wpis.dane)).some((x) => x?.props?.class === "j-spin"));
+      const gotowe = wiersz(wynik.dane);
+      assert.ok(!drzewo(gotowe).some((x) => x?.props?.class === "j-spin"));
+      assert.ok(tekst(gotowe).replace(/\s/g, " ").includes(pl ? "90 000 → 10 000 tokenów · 10,0% okna" : "90,000 → 10,000 tokens · 10.0% of the window"));
+      const d = { ok: false, ponow: true, polecenie: "/compact opis", agent: "Kernel" };
+      const karta = widok.KartaKomendy({ x: null, dane: d, watek: "w" });
+      const przycisk = drzewo(karta).find((x) => x?.typ === "button" && tekst(x) === (pl ? "Ponów" : "Retry"));
+      let ponowiona;
+      widok.Komendy.wykonaj = (k) => { ponowiona = k; };
+      przycisk.props.onClick();
+      eq(ponowiona, { watek: "w", agent: "Kernel", tekst: "/compact opis" });
+    }
+  } finally { T.wymus = null; }
+});
+
 test("Os.widok: karty pod wiadomością, która je zapowiada; w trwającej turze od razu pod dymkiem", () => {
   const karta = (n, w) => ({ id: `p${n}`, rodzaj: "przekazanie", ts: n, agent: "jarvo", przebieg_id: "r1", w_toku: !!w,
     karta: { task_id: `t_${n}`, tytul: "x", agent: "jarvo-web" } });

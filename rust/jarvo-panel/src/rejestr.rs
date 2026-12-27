@@ -826,6 +826,7 @@ fn czysty_krok(k: &Map<String, Value>) -> Map<String, Value> {
 #[derive(Clone)]
 pub(crate) struct Rejestr {
     wewn: Arc<Wewnetrzny>,
+    pub(crate) omp_trwa: Arc<Mutex<HashSet<(String, String)>>>,
 }
 
 impl fmt::Debug for Rejestr {
@@ -863,6 +864,7 @@ impl Rejestr {
     ) -> Self {
         let omp = omp::OmpStan::nowy(&home);
         Rejestr {
+            omp_trwa: Arc::new(Mutex::new(HashSet::new())),
             wewn: Arc::new(Wewnetrzny {
                 home,
                 hub,

@@ -4300,6 +4300,8 @@ impl<W: Swiat> SesjaRdzen<W> {
                         continue;
                     }
                 },
+                // Panel mógł właśnie rozliczyć kompresję z pliku sesji.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(_) => {
                     self.komenda_koniec(sw, &k, String::new(), Some("nieznana komenda".into()), None)?;
                     continue;
@@ -4316,6 +4318,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             }
             let mut zapis = k.d.as_object().cloned().unwrap_or_default();
             zapis.insert("stan".into(), Value::String("pracuje".into()));
+            zapis.insert("skrzynka_pid".into(), Value::from(std::process::id()));
             zapisz_json_atomowo(sw, &p, Value::Object(zapis))?;
             let rpc = self.proces(sw, ja, false)?;
             let arg = strip_py(&str_or(get(&k.d, "argumenty"), "")).to_owned();

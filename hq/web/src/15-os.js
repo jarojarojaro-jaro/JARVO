@@ -97,6 +97,8 @@ const Os = (() => {
   function osWpis(os, wpis) {
     if (!os) return os;
     const i = os.pozycje.findIndex((p) => p.id === wpis.id), p = zWpisu(wpis);
+    // Odpowiedź POST z początkiem komendy może dotrzeć po jej wyniku ze strumienia.
+    if (i >= 0 && wpis.dane?.trwa && os.pozycje[i].wpis?.dane?.typ === "komenda" && !os.pozycje[i].wpis.dane.trwa) return os;
     const pozycje = os.pozycje.slice();
     if (i >= 0) pozycje[i] = { ...pozycje[i], ...p };
     else pozycje.push(p);
@@ -376,7 +378,8 @@ const Os = (() => {
     for (const x of pozycje) {
       const d = x.rodzaj === "system" && x.wpis && x.wpis.dane;
       if (d && d.typ === "komenda" && d.komenda === "compact" && d.ok !== false) {
-        kompresjeKomend.push([(x.ts || 0) - 5, d.trwa ? Infinity : (d.koniec_at || x.ts || 0) + 120]);
+        const ts = d.kompresja?.czas;
+        kompresjeKomend.push(ts ? [ts - 1, ts + 1] : [(d.start_at || x.ts || 0) - 5, d.trwa ? Infinity : (d.koniec_at || x.ts || 0) + 120]);
       }
     }
     const out = [];
