@@ -556,6 +556,17 @@ test("Os.osStrona: najnowsza, starsze, nowsze, podmiana po id, pełna", () => {
   os = Os.osStrona(os, { pozycje: [p("q")], pelny: true, po: "kn3" }, "po");
   eq(os.pozycje.map((x) => x.id), ["q"]);
 });
+test("Przyrost w czasie przewijania: powtórka nie odświeża osi, inna treść dochodzi, kompresja wymienia oba kursory", () => {
+  const os = { pozycje: [p("a", { kroki: [{ verb: "czytam" }] })], laduje: true, po: "k", przed: "b" };
+  const odp = { pozycje: JSON.parse(JSON.stringify(os.pozycje)), po: "k" };
+  assert.strictEqual(Os.osStrona(os, odp, "po"), os);
+  odp.pozycje[0].kroki[0].verb = "piszę";
+  const nowa = Os.osStrona(os, odp, "po");
+  assert.strictEqual(nowa.pozycje[0].kroki[0].verb, "piszę");
+  assert.strictEqual(nowa.laduje, true);
+  const pelna = Os.osStrona(nowa, { ...odp, pelny: true, przed: "b2", po: "k2" }, "po");
+  eq([pelna.przed, pelna.po, pelna.laduje], ["b2", "k2", false]);
+});
 test("Os.osStrona: spóźniona odpowiedź agenta staje przed późniejszą wiadomością właściciela (25.11)", () => {
   // 25.11: pytanie wysłane 0,1 s po odpowiedzi Jarva stało nad nią, bo wpis był już na końcu, a odpowiedź przyszła
   // stroną „po” później; kolejność jak na osi serwera, czyli po czasie
@@ -5040,6 +5051,18 @@ test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
     eq(widac("w_j"), ["m1", "m2"]);
   });
 
+  rozmowa("powrót nie pobiera ponownie strony i zachowuje brakującą odpowiedź", async ({ S, czekaj, otworz, widac }, tekst) => {
+    const zamknij = otworz("w_j");
+    await czekaj(300);
+    zamknij();
+    await czekaj(300);
+    const n = S.dziennik.length;
+    S.watki.w_j.poz.push({ id: "m2", rodzaj: "agent", agent: "jarvo", tekst });
+    otworz("w_j");
+    await czekaj(300);
+    eq(widac("w_j"), ["m1", "m2"]);
+    assert.ok(S.dziennik.slice(n).every(({ od }) => od !== null));
+  });
   rozmowa("odpowiedź sprzed przyjęcia subskrypcji nie ginie", async ({ S, czekaj, otworz, widac }, tekst) => {
     S.post = 5000;
     otworz("w_j");

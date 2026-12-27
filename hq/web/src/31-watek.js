@@ -53,7 +53,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     // odczytem. Tak samo po powrocie karty z tła: lider mógł w tym czasie zapomnieć jej wątek
     const dogon = () => Strumien.subskrybuj([id]).then(() => { if (zywy) wczytaj(true); });
     const wraca = () => { if (document.visibilityState === "visible") dogon(); };
-    wczytaj();
+    wczytaj(!!sklep.stan().os[id]?.po);
     dogon();
     document.addEventListener("visibilitychange", wraca);
     const haki = [
@@ -147,8 +147,11 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // dół trzyma przewinięcie właściciela w górę; ruch w dół (gładkie przewinięcie na dół w toku, kotwica przeglądarki)
   // nie odkleja, więc treść dopisana w trakcie animacji dalej ciągnie oś na dół
   const pam = useRef({ t: 0 });
-  const naScroll = () => {
-    const el = scroller.current, t = el.scrollTop, d = el.scrollHeight - t - el.clientHeight <= 8;
+  const naScroll = (e) => {
+    // Po schowaniu Activity może jeszcze dojść zdarzenie przewinięcia poprzedniego widoku.
+    const el = e.currentTarget;
+    if (el !== scroller.current) return;
+    const t = el.scrollTop, d = el.scrollHeight - t - el.clientHeight <= 8;
     if (d || t < pam.current.t) naDole.current = d;
     pam.current.t = t;
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
@@ -185,6 +188,12 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // Na dużym ekranie kilka krótkich wpisów może nie wystarczyć. Dobierz z pamięci przed
   // malowaniem, także gdy brakuje miejsca nad granicą nieprzeczytanych.
   const ustawiona = useRef(false);
+  // Przy powrocie zachowujemy dymki, nie starą granicę przeczytania ani pozycję przewijania.
+  React.useLayoutEffect(() => () => {
+    ustawiona.current = false;
+    nieprzeczytane0.current = kotwica.current = wysokoscPrzed.current = skok.current = null;
+    nowe.current = undefined;
+  }, []);
   React.useLayoutEffect(() => {
     if (granica === undefined || ustawiona.current) return;
     const el = scroller.current, g = el && el.querySelector(".j-nowe");

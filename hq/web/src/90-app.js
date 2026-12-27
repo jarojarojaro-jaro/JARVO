@@ -186,7 +186,8 @@ function useSkrotyAplikacji() {
       Skroty.dodaj({ komb: "F6", opis: "skroty.region", wPolu: true, akcja: () => przejdzRegion(false) }),
       Skroty.dodaj({ komb: "Shift+F6", opis: "skroty.region_wstecz", wPolu: true, akcja: () => przejdzRegion(true) }),
       Skroty.dodaj({ komb: "/", opis: "skroty.pisz", akcja: () => {
-        const el = document.querySelector("[data-jarvo-korzen] [data-kompozytor]") || document.querySelector("[data-jarvo-korzen] [data-szukaj]");
+        const el = [...document.querySelectorAll("[data-jarvo-korzen] [data-kompozytor]")].find((x) => x.offsetParent)
+          || document.querySelector("[data-jarvo-korzen] [data-szukaj]");
         if (el) el.focus();
       } }),
     ];
@@ -267,6 +268,24 @@ function AppJarvo() {
   HQ_LANG = (i18n && i18n.locale) || null;
   const jezyk = usePakiet(isPL() ? null : "en");
   return jezyk === "laduje" ? null : html`<${AplikacjaJarvo}/>`;
+}
+
+// Activity zachowuje DOM ostatnich rozmów, a odpina efekty (strumień, zegary, obserwatory,
+// skróty). Aktywna jest pierwsza również dla skrótów i fokusu kompozytora. Zwykłe wątki
+// i aplikacje osadzone w rozmowie mają własny cykl otwierania.
+function Rozmowy({ klucz }) {
+  const poprzednie = useRef([]);
+  const osadzona = useSklep((s) => {
+    const r = klucz && s.rozmowcy.find((x) => x.klucz === klucz);
+    return !!(r && s.aplikacje.some((a) => a.agent === r.cel && !a.strona));
+  });
+  const aktywna = osadzona ? null : klucz;
+  const lista = poprzednie.current;
+  if (aktywna && lista[0] !== aktywna) poprzednie.current = [aktywna, ...lista.filter((k) => k !== aktywna).slice(0, 4)];
+  if (!React.Activity) return klucz && html`<${WidokRozmowcy} klucz=${klucz}/>`;
+  return html`${osadzona && html`<${WidokRozmowcy} klucz=${klucz}/>`}
+    ${poprzednie.current.map((k) => html`<${React.Activity} key=${k} mode=${k === aktywna ? "visible" : "hidden"}>
+      <${WidokRozmowcy} klucz=${k}/></${React.Activity}>`)}`;
 }
 
 // rozmowa z rozmówcą (#/o/<klucz>): jego stały wątek; przed GET /app spinner, nieznany klucz = komunikat. Ze sklepu
@@ -382,7 +401,7 @@ function AplikacjaJarvo() {
 
   // przejście w inne miejsce zamyka wysunięty pasek (telefon); ostatni wątek i rozmówca zostają w pamięci przeglądarki
   useEffect(() => {
-    sklep.zmien("pasek", { otwarty: false });
+    if (sklep.stan().pasek.otwarty) sklep.zmien("pasek", { otwarty: false });
     if (trasa.watek) Pamiec.daj("jarvo.ostatni_watek", trasa.watek);
     if (trasa.rozmowca) Pamiec.daj("jarvo.ostatni_rozmowca", trasa.rozmowca);
   }, [trasa.widok, trasa.watek, trasa.rozmowca]);
@@ -451,7 +470,7 @@ function AplikacjaJarvo() {
   const zastepczy = html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
   let widok;
   if (trasa.widok === "watek") widok = html`<${ZReaktorem} key=${trasa.watek} watekId=${trasa.watek}/>`;
-  else if (trasa.widok === "rozmowca") widok = html`<${WidokRozmowcy} klucz=${trasa.rozmowca}/>`;
+  else if (trasa.widok === "rozmowca") widok = null;
   else if (trasa.widok === "mozg") widok = html`<${WidokMozgu}/>`;
   else if (trasa.widok === "aktualizacje") widok = html`<${Leniwy} pakiet="raporty" nazwa="Aktualizacje" trasa=${trasa} zastepczy=${zastepczy}/>`;
   else if (trasa.widok === "os") widok = html`<${Leniwy} pakiet="osfloty" nazwa="OsFloty" trasa=${trasa} zastepczy=${zastepczy}/>`;
@@ -468,7 +487,7 @@ function AplikacjaJarvo() {
       <div class="j-zaslona-paska" onClick=${() => sklep.zmien("pasek", { otwarty: false })}></div>
       <main class=${cx("j-glowna", `is-${trasa.widok}`)} data-region="glowna" tabIndex="-1" aria-label=${T("glowna.etykieta")}>
         ${!WLASNY_NAGLOWEK.has(trasa.widok) && html`<${Gora} trasa=${trasa}/>`}
-        <${OslonaWidoku} klucz=${Trasa.zbuduj(trasa)}>${widok}</${OslonaWidoku}>
+        <${OslonaWidoku} klucz=${Trasa.zbuduj(trasa)}>${widok}<${Rozmowy} klucz=${trasa.rozmowca || null}/></${OslonaWidoku}>
         ${Object.keys(ramki).length > 0 && html`<${OslonaWidoku} klucz="apl-gniazdo"><${Leniwy} pakiet="aplikacje" nazwa="AplGniazdo" widoczna=${ramkaApl}/></${OslonaWidoku}>`}
         ${telefon && (trasa.widok === "rozmowca" || trasa.widok === "app") && html`<${DokRozmowcow} trasa=${trasa}/>`}
       </main>

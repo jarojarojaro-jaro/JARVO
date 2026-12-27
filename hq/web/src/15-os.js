@@ -61,7 +61,12 @@ const Os = (() => {
   // „po” stają przed wpisami panelu o późniejszym czasie, jak w scalaniu serwera (25.11: odpowiedź Jarva z 876,25
   // przyszła po wpisie właściciela z 876,37, który osWpis dał już na koniec, i stała pod nim).
   function osStrona(os, odp, kierunek) {
-    const stare = (os && !odp.pelny && kierunek) ? os.pozycje : [];
+    // Kursor nie przeskakuje trwającej tury. Na powrocie serwer może więc jeszcze raz
+    // oddać jej ostatnią grupę kroków. Bez zmian nie ma po co układać osi od początku.
+    if (os && kierunek === "po" && !odp.pelny && odp.po === os.po
+      && (!odp.pozycje.length || (odp.pozycje.length === 1 && rowne(odp.pozycje[0], os.pozycje.at(-1), 4)))) return os;
+    if (odp.pelny) kierunek = undefined;
+    const stare = (os && kierunek) ? os.pozycje : [];
     const wgId = new Map(stare.map((p, i) => [p.id, i]));
     const pozycje = stare.slice(), nowe = [];
     for (const p of odp.pozycje || []) {
@@ -79,7 +84,7 @@ const Os = (() => {
   }
   function strona(os, odp, kierunek, out) {
     return {
-      pozycje: out, laduje: false,
+      pozycje: out, laduje: kierunek === "po" && !!os?.laduje,
       przed: kierunek === "po" && os ? os.przed : odp.przed || null,
       po: kierunek === "przed" && os ? os.po : odp.po || (os && os.po) || null,
     };
