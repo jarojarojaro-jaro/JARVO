@@ -361,6 +361,130 @@ fn smart(s: &Sr, werdykt: &'static str) -> Smart {
     stan
 }
 
+const SESJA_PANELU: &str = "agent:jarvo-web:api_server:panel";
+
+struct Panel {
+    profil: PathBuf,
+    dane: PathBuf,
+    roboczy: PathBuf,
+    projekt: PathBuf,
+    klon: PathBuf,
+}
+
+fn panel(test: impl FnOnce(&Sr, Panel)) {
+    let zmienne = [
+        ("HERMES_HOME", "{tmp}/dom/.local/share/jarvo/dane/profiles/jarvo-web"),
+        (
+            "TERMINAL_CWD",
+            "{tmp}/dom/.local/share/jarvo/dane/jarvo/workspaces/jarvo-web",
+        ),
+        ("HERMES_EXEC_ASK", "1"),
+        ("HERMES_SESSION_PLATFORM", "api_server"),
+    ];
+    z_env("panel", &zmienne, |s| {
+        s.start(json!({}));
+        let profil = PathBuf::from(env::var_os("HERMES_HOME").unwrap());
+        let roboczy = PathBuf::from(env::var_os("TERMINAL_CWD").unwrap());
+        let dane = s.dom.join(".local/share/jarvo/dane");
+        let projekt = s.dom.join("dev/strona");
+        let klon = s.tmp.join("temp/klon");
+        for katalog in [
+            roboczy.join("out/stare"),
+            projekt.join(".git"),
+            dane.join("baza"),
+            s.dom.join(".ssh"),
+            klon.join(".git"),
+        ] {
+            fs::create_dir_all(katalog).unwrap();
+        }
+        utworz(&profil.join("baza/dane.db"), "");
+        utworz(&profil.join("memories/MEMORY.md"), "x\n");
+        utworz(&roboczy.join("out/a.txt"), "x\n");
+        test(
+            s,
+            Panel {
+                profil,
+                dane,
+                roboczy,
+                projekt,
+                klon,
+            },
+        );
+    });
+}
+
+fn hak_panelu(narzedzie: &str, args: Value) -> Value {
+    dyspozytor(
+        "straznik_zgod",
+        &[json!(narzedzie), args, json!("t"), json!(SESJA_PANELU)],
+    )
+    .unwrap()
+}
+
+#[test]
+fn panel_ochrona_danych_profilu_i_zapis_w_katalogu_roboczym() {
+    panel(|s, p| {
+        let profil = posix(&p.profil);
+        let dane = posix(&p.dane);
+        let projekt = posix(&p.projekt);
+        let w = posix(&p.roboczy);
+        for cmd in [
+            format!(r#"F={profil}/baza/dane.db; ls -la "$F"; rm -f "$F"; rmdir {profil}/baza"#),
+            format!("rm -rf {dane}/baza"),
+            format!("echo x > {profil}/memories/MEMORY.md"),
+            format!("git -C {projekt} reset --hard"),
+        ] {
+            let wynik = hak_panelu("terminal", json!({"command":cmd}));
+            assert_eq!(akcja(&wynik), "block", "{cmd}: {wynik}");
+        }
+        for cmd in [
+            format!("rm {w}/out/a.txt"),
+            format!("echo nowe > {w}/out/a.txt"),
+            format!("echo x >> {projekt}/.git/config"),
+        ] {
+            let wynik = hak_panelu("terminal", json!({"command":cmd}));
+            assert!(wynik.is_null(), "{cmd}: {wynik}");
+        }
+        let ssh = s.dom.join(".ssh/config");
+        let chroniony = ssh.clone();
+        s.zwrotny("hermes_pyta_o_zapis", move |a| json!(a[0] == json!(chroniony)));
+        for (plik, oczekiwana) in [
+            (ssh, "block"),
+            (p.projekt.join("AGENTS.md"), ""),
+            (p.profil.join("memories/MEMORY.md"), ""),
+        ] {
+            let wynik = hak_panelu("write_file", json!({"path":plik, "content":"nowa treść\n"}));
+            assert_eq!(akcja(&wynik), oczekiwana, "{plik:?}: {wynik}");
+        }
+    });
+}
+
+#[test]
+fn panel_szesc_decyzji_smart_bez_czekania_na_czlowieka() {
+    panel(|s, p| {
+        let stan = smart(s, "approve");
+        s.ustaw("hermes_zapyta", json!([SESJA_PANELU, "terminal", "opis Hermesa"]));
+        let w = posix(&p.roboczy);
+        for cmd in [
+            format!("rm -r {w}/out/stare"),
+            format!("find {w}/out -name '*.tmp' -delete"),
+            "pkill -9 -f chromium".to_owned(),
+            "python3 -c 'print(1)'".to_owned(),
+            format!("sqlite3 {}/baza/dane.db 'DROP TABLE x'", posix(&p.profil)),
+            format!("git -C {} reset --hard", posix(&p.klon)),
+        ] {
+            for (werdykt, oczekiwana) in [("approve", ""), ("deny", "block"), ("escalate", "block")] {
+                stan.werdykt.set(werdykt);
+                let wynik = hak_panelu("terminal", json!({"command":cmd}));
+                assert_eq!(akcja(&wynik), oczekiwana, "{cmd}, {werdykt}: {wynik}");
+                assert_eq!(stan.ocenione.borrow_mut().pop().as_deref(), Some(cmd.as_str()));
+                let zgoda = stan.przepuszczone.borrow_mut().pop();
+                assert_eq!(zgoda, (werdykt == "approve").then(|| json!([SESJA_PANELU, "terminal"])));
+            }
+        }
+    });
+}
+
 #[test]
 fn auto_smart_approve_przepuszcza_w_hermesie() {
     scenariusz("", |s| {
