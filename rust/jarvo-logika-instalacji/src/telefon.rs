@@ -615,6 +615,11 @@ pub(crate) fn bazy_kanbana(u: &Uklad) -> Result<Vec<PathBuf>, Blad> {
     let boards = u.dane.join("kanban").join("boards");
     let mut z_tablic = match fs::read_dir(&boards) {
         Ok(wpisy) => wpisy
+            // Finder i Eksplorator zostawiają obok tablic zwykłe pliki (`.DS_Store`, `desktop.ini`)
+            .filter(|w| {
+                !w.as_ref()
+                    .is_ok_and(|w| fs::metadata(w.path()).is_ok_and(|m| !m.is_dir()))
+            })
             .map(|w| w.map(|w| w.path().join("kanban.db")))
             .collect::<io::Result<Vec<_>>>()
             .map_err(|e| Blad::systemu(e, &boards))?,
