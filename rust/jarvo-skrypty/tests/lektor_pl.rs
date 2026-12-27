@@ -1,4 +1,6 @@
 mod mowa;
+#[path = "mowa/wyrownanie.rs"]
+mod wyrownanie;
 
 use jarvo_narzedzia::infra_jarvo_tts_pl::normalizuj;
 use mowa::*;
