@@ -645,9 +645,19 @@ function useWLewo(onWLewo) {
 // Pierwsze zdanie wyniku; pomiary i ścieżki pozostają w pełnym tekście.
 function sednoAkt(tekst) {
   const t = tekst.trim();
-  // Kropka po skrócie nie kończy zdania, np. „5 tys. zł” i „approx. $500”.
-  const i = t.search(/\n|(?<=[.!?])(?<!\b(?:tys|mln|mld|godz|min|nr|np|ok|zł|gr|dr|prof|ul|vs|approx|e\.g|i\.e|mr|mrs|ms|a\.m|p\.m)\.)\s/iu);
-  return i < 0 ? t : `${t.slice(0, i).trimEnd().replace(/\.$/, "")}…`;
+  for (const m of t.matchAll(/\n|(?<=[.!?])[^\S\n]+/gu)) {
+    const przed = t.slice(0, m.index).trimEnd();
+    if (m[0] !== "\n" && przed.endsWith(".")) {
+      if (/\b(?:nr|np|dr|prof|ul|vs|approx|e\.g|i\.e|mr|mrs|ms)\.$/iu.test(przed)) continue;
+      // „5 min. później”, ale „5 min. Szczegóły…”; kod waluty w „5 tys. PLN” nie zaczyna zdania.
+      if (/\b(?:tys|mln|mld|godz|min|ok|a\.m|p\.m)\.$/iu.test(przed)) {
+        const po = t.slice(m.index + m[0].length);
+        if (!/^\p{Lu}/u.test(po) || (/\b(?:tys|mln|mld)\.$/iu.test(przed) && /^[A-Z]{3,4}\b/.test(po))) continue;
+      }
+    }
+    return `${przed.replace(/\.$/, "")}…`;
+  }
+  return t;
 }
 const CzasAkt = ({ ts, nowa }) => html`<time datetime=${new Date(ts * 1000).toISOString()}>${kiedyDokladnie(ts)} · ${T(nowa ? "akt.nowa" : "akt.zalatwione_ok")}</time>`;
 const RozwinAkt = ({ otwarte, ustaw }) => html`<${Przycisk} rodzaj="cichy" aria-expanded=${String(otwarte)} onClick=${() => ustaw(!otwarte)}>${T(otwarte ? "akt.zrodla_zwin" : "akt.zrodla")}<${Ikona} n=${otwarte ? "up" : "down"} r=${14}/></${Przycisk}>`;

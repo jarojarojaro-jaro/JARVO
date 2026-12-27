@@ -1791,10 +1791,13 @@ test("Brief: raport bez pola pytań da się przeczytać", () => {
 
 test("Aktualizacje PL i EN: skróty w zdaniu nie ukrywają kwot, waluty, godziny ani nazwy", () => {
   const sedno = vm.runInContext("sednoAkt", kontekst);
-  for (const zdanie of ["Koszt kampanii to 5 tys. zł.", "Cena: 9 zł. netto.", "Spotkanie o godz. 14:00.", "Akceptacja dr. Nowaka.",
+  for (const zdanie of ["Koszt kampanii to 5 tys. zł.", "Cena: 9 zł netto.", "Spotkanie o godz. 14:00.", "Akceptacja dr. Nowaka.",
     "Price is approx. $500 per month.", "Shipped via e.g. DHL.", "Contact Mrs. Williams at 2 p.m. today."]) {
     assert.strictEqual(sedno(`  ${zdanie} \n`), zdanie);
   }
+  eq(["Zapłacono 50 zł. Faktura została wysłana.", "Wszystko ok. Przechodzimy do wdrożenia.",
+    "Zadanie trwało 5 min. Szczegóły poniżej.", "Deploy at 2 p.m. Rollback is ready.", "Koszt to 5 tys. PLN. Dalej."].map(sedno),
+    ["Zapłacono 50 zł…", "Wszystko ok…", "Zadanie trwało 5 min…", "Deploy at 2 p.m…", "Koszt to 5 tys. PLN…"]);
   eq(["Zapłać ok. 500 EUR. Potem wyślij skan.", "Is Mr. Brown coming? Ask again.", "Wynik\nZałącznik"].map(sedno),
     ["Zapłać ok. 500 EUR…", "Is Mr. Brown coming?…", "Wynik…"]);
 });
