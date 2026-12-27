@@ -4894,8 +4894,9 @@ async fn czekaj_na_komende(w: &Wpis, klucz: &str, nazwa: &str, od: f64, ile_s: O
 
 fn wynik_omp(nazwa: &str, st: &Value) -> Wynik {
     let kk = kod(&format!("/{nazwa}"));
-    if st["stan"] == "brak" || st["blad"] == "komenda_przerwana" {
-        let mut wynik = if nazwa == "compact" && st["stan"] == "brak" {
+    let niepewna = st["stan"] == "brak" || st["blad"] == "komenda_niepotwierdzona";
+    if niepewna || st["blad"] == "komenda_przerwana" {
+        let mut wynik = if nazwa == "compact" && niepewna {
             Wynik::blad(
                 "Brak potwierdzenia kompresji. Możesz spróbować ponownie.",
                 "Compaction was not confirmed. You can try again.",
@@ -5780,9 +5781,6 @@ pub(crate) fn odtworz_komendy(rej: &crate::rejestr::Rejestr, wid: &str, strona: 
         let d = &wpis["dane"];
         let nazwa = d["komenda"].as_str().unwrap_or_default();
         let klucz = vstr(wpis.get("klucz"));
-        let od = d["start_at"]
-            .as_f64()
-            .unwrap_or_else(|| float_or_zero(wpis.get("utworzony_at")));
         if sesja.is_none() {
             let db = rej.db()?;
             if let Some(r) = db.rozmowca_watku(db.polaczenie(), wid)? {
@@ -5797,7 +5795,7 @@ pub(crate) fn odtworz_komendy(rej: &crate::rejestr::Rejestr, wid: &str, strona: 
             if !w.blad.is_empty() || zablokuj(&rej.omp_trwa).contains(&trwa_klucz(w, nazwa)) {
                 continue;
             }
-            let Ok(st) = hq_omp_sesje::wynik_komendy_z_osi(w, &klucz, nazwa, od, d["koniec_at"].as_f64()) else {
+            let Ok(st) = hq_omp_sesje::wynik_komendy(w, &klucz) else {
                 continue;
             };
             st
@@ -6330,14 +6328,14 @@ mod testy {
             }
         }
 
-        fn wpis_trwa(&self, klucz: &str, od: f64, koniec: Option<f64>) -> Value {
+        fn wpis_trwa(&self, klucz: &str, od: f64) -> Value {
             let db = self.stan.rej.db().unwrap();
             let mut k = KontekstDb {
                 ot: &mut crate::rozmowy::System,
                 przerwanie: &mut || Ok(()),
             };
             let d = json!({"typ": "komenda", "komenda": "compact", "polecenie": "/compact", "agent": "s:op",
-                           "trwa": true, "start_at": od, "koniec_at": koniec});
+                           "trwa": true, "start_at": od});
             let wpis = db
                 .dodaj_wpis(
                     &mut k,
@@ -6421,8 +6419,13 @@ mod testy {
             &json!({"stan": "blad", "blad": "RPC denied", "koniec": "2026-12-27T18:15:06Z"}),
         )
         .unwrap();
-        for (klucz, koniec) in [("odmowa", Some(czas + 1.0)), ("zerwana", Some(czas - 1.0)), ("utrata", None)] {
-            let mut strona = p.wpis_trwa(klucz, czas - 3.0, koniec);
+        hq_omp_sesje::zapisz_atomowo(
+            &home.join("skrzynka/komendy/zerwana.json"),
+            &json!({"nazwa": "compact", "czas": "2026-12-27T18:15:04Z", "stan": "pracuje", "skrzynka_pid": 0}),
+        )
+        .unwrap();
+        for klucz in ["odmowa", "zerwana", "utrata"] {
+            let mut strona = p.wpis_trwa(klucz, czas - 3.0);
             odtworz_komendy(&p.stan.rej, &p.watek, &mut strona).unwrap();
             let d = &strona["pozycje"][0]["wpis"]["dane"];
             assert_eq!(d["ok"], false, "{klucz}");
@@ -6430,6 +6433,9 @@ mod testy {
             if klucz == "odmowa" {
                 assert!(d["wynik"].as_str().unwrap().contains("RPC denied"));
                 assert!(d["wynik_en"].as_str().unwrap().contains("RPC denied"));
+            } else {
+                assert!(d["wynik"].as_str().unwrap().contains("Brak potwierdzenia"));
+                assert!(d["wynik_en"].as_str().unwrap().contains("not confirmed"));
             }
         }
     }
@@ -6481,7 +6487,7 @@ mod testy {
     #[tokio::test]
     async fn przeglad_322_awaria_odczytu_nie_konczy_komendy() {
         let p = Proba::nowa();
-        let mut strona = p.wpis_trwa("awaria", czas_systemowy(), None);
+        let mut strona = p.wpis_trwa("awaria", czas_systemowy());
         let konfig = p.kat.path().join("jarvo/konfig/sesje.json");
         let kopia = konfig.with_extension("kopia");
         std::fs::rename(&konfig, &kopia).unwrap();
@@ -6516,6 +6522,12 @@ mod testy {
                           "tokensBefore": 90000, "tokensAfter": 10000});
         std::fs::write(sesja, format!("{wpis}\n")).unwrap();
         hq_omp_sesje::zapisz_atomowo(&home.join("skrzynka/licznik.json"), &json!({"okno": 100000})).unwrap();
+        // Zlecenie `a` czekało w skrzynce, gdy panel nie działał; po `b` i `c` nie został żaden plik.
+        hq_omp_sesje::zapisz_atomowo(
+            &home.join("skrzynka/komendy/a.json"),
+            &json!({"nazwa": "compact", "czas": "2026-12-27T18:15:06Z", "stan": "kolejka"}),
+        )
+        .unwrap();
         let db = p.stan.rej.db().unwrap();
         let mut k = KontekstDb {
             ot: &mut crate::rozmowy::System,
@@ -6527,8 +6539,7 @@ mod testy {
             ("c", "licz", czas + 2.0),
         ] {
             let tekst = format!("/{nazwa}");
-            let d = json!({"typ": "komenda", "komenda": nazwa, "polecenie": tekst, "agent": "s:op",
-                           "trwa": true, "koniec_at": at + 2.0});
+            let d = json!({"typ": "komenda", "komenda": nazwa, "polecenie": tekst, "agent": "s:op", "trwa": true});
             db.dodaj_wpis(
                 &mut k,
                 &p.watek,
@@ -6595,7 +6606,11 @@ mod testy {
         w.skrzynka = Some(p.kat.path().join("skrzynka"));
         let zadanie = czekaj_na_komende(&w, "chwila", "compact", czas_systemowy(), Some(2.0));
         tokio::pin!(zadanie);
-        assert!(tokio::time::timeout(Duration::from_millis(100), &mut zadanie).await.is_err());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), &mut zadanie)
+                .await
+                .is_err()
+        );
         let plik = p.kat.path().join("skrzynka/komendy/zrobione/chwila.json");
         hq_omp_sesje::zapisz_atomowo(&plik, &json!({"stan":"gotowe", "wynik":"ok"})).unwrap();
         assert!(zadanie.await.unwrap().ok);
