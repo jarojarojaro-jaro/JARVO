@@ -85,10 +85,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // jedną klatkę od góry osi i dopiero potem skakał na dół (28.11: przeskok przy każdym przełączeniu rozmowy)
   const nieprzeczytane0 = useRef(null);
   if (nieprzeczytane0.current === null && watek) nieprzeczytane0.current = watek.nieprzeczytane || 0;
-  const [granica, setGranica] = useState(undefined);
-  React.useLayoutEffect(() => {
-    if (granica === undefined && os && !os.laduje) setGranica(Os.noweOdTad(os.pozycje, nieprzeczytane0.current || 0));
-  }, [os, granica]);
+  const nowe = useRef(undefined);
+  if (nowe.current === undefined && os && !os.laduje) nowe.current = Os.noweOdTad(os.pozycje, nieprzeczytane0.current || 0);
+  const granica = nowe.current;
 
   // ten sam obiekt dla niezmienionej pozycji (Os.stabilny): ElementOsi (memo) rysuje tylko to, co się zmieniło
   const poprzednie = useRef(null);
@@ -96,7 +95,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     const p = Os.stabilny(Os.widok(os ? os.pozycje : [], przebiegi, { szczegoly, oczekujace }), poprzednie.current);
     poprzednie.current = new Map(p.map((x) => [x.id, x]));
     return p;
-  }, [os, przebiegi, szczegoly, oczekujace]);
+  }, [os && os.pozycje, przebiegi, szczegoly, oczekujace]);
   // karty pracy przekazane w wątku: stan z tablicy na żywo (35-karty.js)
   const idsKart = useMemo(() => [...Os.kartyWatku(os ? os.pozycje : [])], [os]);
   useKartyWatku(id, idsKart);
@@ -167,28 +166,57 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (nad) ro.observe(nad);
     return () => ro.disconnect();
   }, [!!przed]);
-  // pierwsze ustawienie: na granicę „Nowe od tąd” albo na dół
+  // Strona z serwera ma do 80 wpisów. Montujemy od końca, a przewinięcie do jej początku
+  // dobiera kolejne okno z pamięci. Kotwica to id, nie liczba: nowa odpowiedź nie usuwa
+  // dymków czytanych wyżej. W aplikacji z panelem nad rozmową początek musi być od razu.
+  const kotwica = useRef(null), skok = useRef(null);
+  const [, odswiezOkno] = useState(0);
+  const okna = !przed && window.IntersectionObserver;
+  let od = 0;
+  if (okna && os && pozycje.length) {
+    od = kotwica.current ? pozycje.findIndex((x) => x.id === kotwica.current) : -1;
+    if (od < 0) od = Os.poczatekOkna(pozycje, pozycje.length, granica);
+    else if (od && !os.laduje && wysokoscPrzed.current?.id === kotwica.current) {
+      od = Os.poczatekOkna(pozycje, od);
+    }
+    kotwica.current = pozycje[od].id;
+  }
+  const pierwsza = pozycje.length ? pozycje[od].id : null;
+  // Na dużym ekranie kilka krótkich wpisów może nie wystarczyć. Dobierz z pamięci przed
+  // malowaniem, także gdy brakuje miejsca nad granicą nieprzeczytanych.
+  const ustawiona = useRef(false);
   React.useLayoutEffect(() => {
-    if (granica === undefined) return;
+    if (granica === undefined || ustawiona.current) return;
     const el = scroller.current, g = el && el.querySelector(".j-nowe");
+    if (od && (g ? g.offsetTop < el.clientHeight / 3 : el.scrollHeight <= el.clientHeight)) {
+      kotwica.current = pozycje[Os.poczatekOkna(pozycje, od)].id;
+      odswiezOkno((n) => n + 1);
+      return;
+    }
+    ustawiona.current = true;
     if (!g) { naDol(false); return; }
-    // granica w górnej trzeci części; przewija tylko oś (scrollIntoView przesunąłby też korzeń aplikacji)
+    // przewija tylko oś (scrollIntoView przesunąłby też korzeń aplikacji)
     el.scrollTop += g.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 3;
     naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
     setPokazDol(!naDole.current);
-  }, [granica]);
-  // wcześniejsze: zapamiętana odległość od dołu, po dopisaniu na początku ta sama treść zostaje na miejscu
+  }, [granica, pierwsza]);
   const wczesniej = () => {
     const el = scroller.current, o = stanOsi.current;
-    if (!o || !o.przed || o.laduje || wysokoscPrzed.current != null) return;
-    wysokoscPrzed.current = el ? el.scrollHeight - el.scrollTop : null;
-    akcje.wczesniejsze(id);
+    if (!o || (!od && !o.przed) || o.laduje || wysokoscPrzed.current != null) return;
+    wysokoscPrzed.current = { id: pierwsza, dol: el.scrollHeight - el.scrollTop };
+    if (od) odswiezOkno((n) => n + 1);
+    else akcje.wczesniejsze(id);
   };
-  const pierwsza = pozycje.length ? pozycje[0].id : null;
+  const pokazZespol = (klucz, przejdz) => {
+    kotwica.current = klucz;
+    skok.current = przejdz;
+    odswiezOkno((n) => n + 1);
+  };
   React.useLayoutEffect(() => {
+    if (skok.current) { const f = skok.current; skok.current = null; f(); }
     const el = scroller.current;
     if (el && wysokoscPrzed.current != null && os && !os.laduje) {
-      el.scrollTop = el.scrollHeight - wysokoscPrzed.current;
+      el.scrollTop = el.scrollHeight - wysokoscPrzed.current.dol;
       wysokoscPrzed.current = null;
     }
   }, [pierwsza, os && os.laduje]);
@@ -198,7 +226,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     const io = new IntersectionObserver((w) => { if (w.some((x) => x.isIntersecting)) wczesniej(); }, { root: scroller.current, rootMargin: "200px 0px 0px 0px" });
     io.observe(el);
     return () => io.disconnect();
-  }, [granica, id, !!przed]);
+  }, [granica, id, !!przed, pierwsza]);
 
   // upuszczone pliki gdziekolwiek w wątku trafiają do kompozytora
   const [nad, setNad] = useState(false);
@@ -225,11 +253,11 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     <div class="j-watek-s" ref=${scroller} onScroll=${naScroll}>${przed}
       <div class="j-os" role="log" aria-live="off" tabIndex="0" aria-label=${(watek && watek.tytul) || T("watek.bez_tytulu")} ref=${tresc}>
         <div ref=${gora} class="j-os-gora"></div>
-        ${os && os.przed && html`<button type="button" class="j-link j-wczesniej" disabled=${os.laduje} onClick=${wczesniej}>
+        ${os && (od > 0 || os.przed) && html`<button type="button" class="j-link j-wczesniej" disabled=${os.laduje} onClick=${wczesniej}>
           ${os.laduje ? html`<${Spinner}/>` : null}${T("os.wczesniejsze")}</button>`}
         ${!os && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
         ${os && !pozycje.length && html`<p class="j-os-pusto">${T("watek.pusty")}</p>`}
-        ${pozycje.map((x) => html`<${React.Fragment} key=${x.id}>
+        ${(od ? pozycje.slice(od) : pozycje).map((x) => html`<${React.Fragment} key=${x.id}>
           ${granica && granica === x.id && html`<div class="j-nowe" role="separator"><span>${T("watek.nowe_od_tad")}</span></div>`}
           ${x.rodzaj === "zespol"
             ? html`<${Leniwy} pakiet="podagenci" nazwa="ZespolJarva" grupa=${x} ctx=${ctx} delegacje=${delegacje} naDole=${naDole}/>`
@@ -243,7 +271,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       ${rozmowca && html`<${BanerRozmowcy} klucz=${rozmowca}/>`}
       ${rozmowca && html`<${PasekPodagentow} klucz=${rozmowca} watek=${id}/>`}
       ${zespoly.length > 0 && html`<${Leniwy} pakiet="podagenci" nazwa="PowrotDoZadan" grupy=${zespoly} watek=${id}
-        delegacje=${delegacje} setDelegacje=${setDelegacje} scroller=${scroller} naDole=${naDole}/>`}
+        delegacje=${delegacje} setDelegacje=${setDelegacje} scroller=${scroller} naDole=${naDole} pokazZespol=${pokazZespol}/>`}
       ${!wKoszu && html`<${BanerTrybu} watek=${id}/>`}
       ${!wKoszu && nadKompozytorem}
       ${wKoszu ? html`<div class="j-kosz-uwaga"><${Ikona} n="trash" r=${16}/><span>${T("watek.w_koszu_opis")}</span>

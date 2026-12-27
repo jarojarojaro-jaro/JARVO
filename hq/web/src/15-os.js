@@ -665,6 +665,16 @@ const Os = (() => {
     return oczekujace.filter((o) => !klucze.has(o.klucz));
   }
 
+  // Granica okna wypada między całymi dymkami, już po złożeniu tur. Na jednym ekranie mieści się
+  // kilka krótkich odpowiedzi, ale z długiego raportu zwykle tylko końcówka. Reszta strony zostaje
+  // w pamięci na przewinięcie w górę. Nie odcinaj kontekstu nad pierwszą nieprzeczytaną wiadomością.
+  function poczatekOkna(pozycje, koniec, granica) {
+    const g = granica ? pozycje.findIndex((x) => x.id === granica) : -1;
+    let i = g < 0 ? koniec : Math.min(g, koniec), znaki = 0;
+    for (let n = 0; i > 0 && n < 8 && znaki < 1800; n++) znaki += (pozycje[--i].tekst || "").length;
+    return i;
+  }
+
   // „Nowe od tąd”: przed n-tą od końca pozycją od agentów (n = nieprzeczytane przy otwarciu); nie dalej niż do
   // ostatniej wiadomości właściciela (po niej wszystko jest nowe). Kroki się nie liczą. Zwraca id pozycji albo null.
   const NOWE = new Set(["agent", "rutyna", "blad_tury", "obca", "budzenie", "dostawa", "przekazanie", "koniec"]);
@@ -923,7 +933,7 @@ const Os = (() => {
 
   return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    noweOdTad, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
+    noweOdTad, poczatekOkna, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };

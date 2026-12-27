@@ -330,7 +330,7 @@ function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
 }
 
 // Jeden odczyt delegacji dla wszystkich zleceń wątku. Kartami, także w zwiniętych grupach, zajmuje się useKartyWatku.
-function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole }) {
+function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole, pokazZespol }) {
   const karty = useSklep((s) => s.karty);
   const klucz = grupy.flatMap((g) => g.pidy).join(",");
   useEffect(() => {
@@ -352,9 +352,12 @@ function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, scroller, naDole
   if (!widoczne.length) return null;
   const cel = widoczne.findLast((g) => g.karty.some((x) => !KARTY_KONCOWE.has(kartaZadania(x, karty[x.karta.task_id])?.etap))
     || delegacje.some((d) => !d.koniec && g.pidy.includes(d.przebieg_id))) || widoczne.at(-1);
-  const skocz = (id) => {
+  const skocz = (id, poOdkryciu = false) => {
     const el = scroller.current, b = el.querySelector(`[data-zespol="${CSS.escape(id)}"] > .j-po-g`);
-    if (!b) return;
+    if (!b) {
+      if (!poOdkryciu) pokazZespol(id, () => skocz(id, true));
+      return;
+    }
     naDole.current = false;
     if (b.getAttribute("aria-expanded") !== "true") b.click();
     b.focus({ preventScroll: true });

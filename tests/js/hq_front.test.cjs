@@ -525,6 +525,23 @@ test("Os.listaZmiana: wstawia, przesuwa, usuwa przy archiwizacji, nie dokleja w 
 
 // ------------------------------------------------------------------------------------------------ strony osi
 const p = (id, o = {}) => ({ id, rodzaj: "agent", ts: 1, tekst: id, ...o });
+test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
+  const historia = Array.from({ length: 80 }, (_, i) => p(`m${i}`, { tekst: "Raport. ".repeat(1000) }));
+  const od = Os.poczatekOkna(historia, historia.length);
+  assert.deepStrictEqual(historia.slice(od).map((x) => x.id), ["m79"]);
+  const granica = Os.noweOdTad(historia, 17);
+  const pierwsza = Os.poczatekOkna(historia, historia.length, granica);
+  assert.ok(pierwsza < historia.findIndex((x) => x.id === granica));
+  const krotkie = Array.from({ length: 80 }, (_, i) => p(`w${i}`));
+  const widoczne = [];
+  for (let i = krotkie.length; i;) {
+    const j = Os.poczatekOkna(krotkie, i);
+    assert.ok(j < i && i - j < 20);
+    widoczne.unshift(...krotkie.slice(j, i));
+    i = j;
+  }
+  assert.deepStrictEqual(widoczne, krotkie);
+});
 test("Os.osStrona: najnowsza, starsze, nowsze, podmiana po id, pełna", () => {
   let os = Os.osStrona(null, { pozycje: [p("a"), p("b")], przed: "kp", po: "kn" });
   eq(os.pozycje.map((x) => x.id), ["a", "b"]);
