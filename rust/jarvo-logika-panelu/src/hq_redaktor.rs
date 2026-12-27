@@ -2871,7 +2871,7 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
             && podobienstwo(&rdzenie(&a.t.pl), &rdzenie(&b.t.pl)) >= TA_SAMA_SPRAWA
             && te_same_warunki(&a.t, &b.t)
             && (a.odp.is_none()
-                || (a.termin == b.termin
+                || ((b.termin.is_none() || a.termin == b.termin)
                     && te_same_warunki(a.po_tak.as_ref().unwrap_or(&puste), b.po_tak.as_ref().unwrap_or(&puste))))
     };
     for p in &mut nowa.pytania {
@@ -3345,6 +3345,44 @@ mod testy {
         assert_eq!(*nr, Some(4));
         assert_eq!(karta.zrodla, ["a", "b"]);
         assert_eq!(stan_po_karcie(&s, karta), Stan::Zalatwiona);
+    }
+
+    #[test]
+    fn pominiety_termin_nie_otwiera_rozstrzygnietego_pytania() {
+        let pytanie = Pytanie {
+            t: Tekst {
+                pl: "Zasilić portfel agenta 20 USDC?".into(),
+                en: "Fund the agent wallet with 20 USDC?".into(),
+            },
+            ..Pytanie::default()
+        };
+        let mut stara = Karta {
+            rodzaj: "decyzja".into(),
+            pytania: vec![pytanie.clone()],
+            ..Karta::default()
+        };
+        stara.pytania[0].odp = Some("tak".into());
+        stara.pytania[0].odp_at = Some(TERAZ - 60.0);
+        stara.pytania[0].termin = Some(TERAZ + 3600.0);
+        let s = sprawa(4, Stan::Zalatwiona, stara);
+        for termin in [None, Some(TERAZ + 7200.0)] {
+            let mut nowa = s.karta.clone();
+            nowa.pytania[0] = Pytanie {
+                termin,
+                ..pytanie.clone()
+            };
+            let mut wynik = Wynik::default();
+            wynik.dodaj_karte(nowa, None, std::slice::from_ref(&s), TERAZ);
+            let (_, k) = &wynik.karty[0];
+            if termin.is_none() {
+                assert_eq!(stan_po_karcie(&s, k), Stan::Zalatwiona);
+                assert_eq!(k.pytania, s.karta.pytania);
+                assert!(k.dawne.is_empty());
+            } else {
+                assert_eq!(stan_po_karcie(&s, k), Stan::Otwarta);
+                assert_eq!(k.dawne, s.karta.pytania);
+            }
+        }
     }
 
     #[test]
