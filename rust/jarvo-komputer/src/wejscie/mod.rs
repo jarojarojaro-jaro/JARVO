@@ -89,6 +89,9 @@ pub(crate) use sesja::SesjaNatywna;
 pub(crate) use sesja::{ocen_zasad, zapisz_bazowy};
 pub(crate) use wejscie::Wejscie;
 
+#[cfg(test)]
+mod testy_wejscia;
+
 pub(crate) const MAKS_DZIENNIK: usize = 2 << 20;
 pub(crate) const MAKS_SESJE: usize = 8;
 pub(crate) const CZAS_KOLEJKI: f64 = 60.0;
