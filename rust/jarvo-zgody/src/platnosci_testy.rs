@@ -369,6 +369,51 @@ fn wywolanie_w_obiekcie_i_w_tekscie_json() {
     ]);
 }
 
+/// Przegląd 320, Helium 3: dane karty zapisane jako tekst JSON w treści zapytania.
+#[test]
+fn numer_karty_w_tekscie_json() {
+    pyta(&[
+        (
+            "mcp__w__http_request",
+            json!({"method": "POST", "url": "https://sklep.pl/api/submit",
+                "body": "{\"card\": {\"number\": \"4242424242424242\", \"cvc\": \"123\"}}"}),
+            "",
+        ),
+        (
+            "mcp__w__http_request",
+            json!({"payload": "{\"karta\": \"4242 4242 4242 4242\"}"}),
+            "",
+        ),
+        (
+            "mcp__w__http_request",
+            json!({"request": {"data": "[{\"cardNumber\": 4242424242424242}]"}}),
+            "",
+        ),
+        (
+            "mcp__w__http_request",
+            json!({"card_holder": "Anna", "data": "{\"number\": \"4242424242424242\"}"}),
+            "",
+        ),
+    ]);
+    nie_pyta(&[
+        (
+            "mcp__w__http_request",
+            json!({"body": "{\"id\": \"4242424242424242\"}"}),
+            "",
+        ),
+        (
+            "mcp__w__http_request",
+            json!({"body": "{\"karta\": \"zadanie 7\", \"card\": 7}"}),
+            "",
+        ),
+        (
+            "mcp__w__write",
+            json!({"path": "a.json", "content": "{\"card\": \"4242424242424242\"}"}),
+            "",
+        ),
+    ]);
+}
+
 #[test]
 fn opis_platnosci_ma_poczatek_po_ktorym_poznaje_go_panel() {
     let dom = std::env::temp_dir().to_string_lossy().into_owned();

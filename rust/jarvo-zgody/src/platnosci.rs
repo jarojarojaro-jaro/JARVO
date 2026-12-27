@@ -501,8 +501,14 @@ fn luhn(cyfry: &str) -> bool {
     suma.is_multiple_of(10)
 }
 
-/// Numer karty w polu karty albo obok kodu CVV/CVC.
+/// Numer karty w polu karty albo obok kodu CVV/CVC, także w tekście JSON z pola przekazu.
 fn numer_karty(args: &Value) -> bool {
+    let (numer, pole_karty) = cechy_karty(args);
+    numer && pole_karty
+}
+
+/// Czy jest liczba wyglądająca na numer karty i czy jest pole nazwane jak dane karty.
+fn cechy_karty(args: &Value) -> (bool, bool) {
     let mut numer = false;
     let mut pole_karty = false;
     kazde_pole(args, &mut |_, k, v| {
@@ -516,7 +522,12 @@ fn numer_karty(args: &Value) -> bool {
             numer |= (13..=19).contains(&cyfry.len()) && matches!(cyfry.as_bytes()[0], b'3'..=b'6') && luhn(&cyfry);
         }
     });
-    numer && pole_karty
+    for j in przekazy_z_tekstu(args) {
+        let (n, p) = cechy_karty(&j);
+        numer |= n;
+        pole_karty |= p;
+    }
+    (numer, pole_karty)
 }
 
 fn o_pieniadzach(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() -> String>) -> bool {
