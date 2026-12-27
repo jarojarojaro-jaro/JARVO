@@ -6045,7 +6045,7 @@ for (const jezyk of ["pl", "en"]) {
       if (awaria === "render") new e.typ().componentDidCatch(new Error("render"));
       else gotowy = e.dzieci[0].typ === "Jarvo";
     } }) };
-    const kon = vm.createContext({ URL, console: { error() {} }, localStorage: zapis, setTimeout: (f, ms) => zegary.push([ms, f]),
+    const kon = vm.createContext({ URL, addEventListener() {}, console: { error() {} }, localStorage: zapis, setTimeout: (f, ms) => zegary.push([ms, f]),
       location: { href: "https://panel/plik/jarvo?profile=a#/os", replace: (u) => przejscia.push(u) },
       document: { documentElement: { hasAttribute: (a) => a === "data-jarvo-embed" ? awaria === "ramka" : a === "data-jarvo-gotowe" && gotowy },
         getElementById: () => ({}), createElement: () => ({}), head: { appendChild: (s) => awaria === "skrypt" ? s.onerror() : s.onload() } },
@@ -6211,7 +6211,7 @@ for (const jezyk of ["pl", "en"]) {
       let i = 0, e = 0, odswiezenia = 0;
       const kon = vm.createContext({ T: (k) => SLOWNIK[jezyk][k], Ikona: "svg", htm, localStorage: pamiecStartu(), location: { reload: () => odswiezenia++ },
         document: { currentScript: { src: "/z/rdzen.js" }, createElement: () => ({}), body: { appendChild: (el) => skrypty.push(el) } },
-        window: { ...(lekki ? { __JARVO_PELNY__: () => przejscia.push("pelny") } : {}), __HERMES_PLUGIN_SDK__: {
+        window: { addEventListener() {}, ...(lekki ? { __JARVO_PELNY__: () => przejscia.push("pelny") } : {}), __HERMES_PLUGIN_SDK__: {
           React: { createElement: (typ, props, ...dzieci) => ({ typ, props, dzieci }), createContext() {} },
           hooks: { useState: (v) => { const n = i++; if (!(n in stany)) stany[n] = typeof v === "function" ? v() : v;
             return [stany[n], (x) => { stany[n] = typeof x === "function" ? x(stany[n]) : x; }]; },
@@ -6332,6 +6332,28 @@ for (const jezyk of ["pl", "en"]) {
     zdarzenie("rozmowca.stan", { klucz: "f:jarvo", stan: "wolny", inne: 0 });
     zdarzenie("watek.zmiana", { watek: { id: "w_j", nieprzeczytane: 1 } });
     pytania[1].ok(app());
+  // Praca na zapas nie rusza w chwili dotknięcia: na telefonie składała się razem z otwieraną rozmową
+  ASYNC.push((async function zapasCzekaNaSpokoj() {
+    let teraz = 1e6;
+    const zegary = [], skrypty = [], sluchacze = {};
+    const kon = vm.createContext({ htm: require(path.join(SRC, "..", "vendor", "htm.umd.js")), Date: { now: () => teraz }, setTimeout: (f, ms) => zegary.push({ f, at: teraz + ms }), localStorage: pamiecStartu(), navigator: {},
+      document: { currentScript: { src: "/z/rdzen.js" }, createElement: () => ({}), body: { appendChild: (el) => skrypty.push(el.src) } },
+      window: { addEventListener: (typ, f) => { sluchacze[typ] = f; }, __HERMES_PLUGIN_SDK__: { React: { createContext() {} }, hooks: {} } } });
+    const Zasoby = vm.runInContext(zrodloStartu("00-base.js").replace('"@@PAKIETY@@"', JSON.stringify({ mozg: { js: "mozg.js" } })) + "\n;Zasoby", kon);
+    const uplynelo = (ms) => { teraz += ms; for (const z of zegary.splice(0)) if (z.at <= teraz) z.f(); else zegary.push(z); };
+    Zasoby.wTle(["mozg"]);
+    sluchacze.pointerdown();                                          // dotknięcie między zapowiedzią a wolną chwilą
+    uplynelo(60);
+    uplynelo(500);
+    eq(skrypty, []);
+    sluchacze.keydown();
+    uplynelo(600);
+    eq(skrypty, []);
+    uplynelo(500);
+    uplynelo(60);
+    eq(skrypty, ["/z/mozg.js"]);
+  })());
+
     await drugie;
     eq(jarvo(), [0, 1]);
     eq([haki["rozmowca.stan"].size, haki["watek.zmiana"].size], [0, 0]);
