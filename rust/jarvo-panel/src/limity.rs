@@ -1555,6 +1555,8 @@ struct StanLimity {
     trwa: Option<tokio::sync::watch::Receiver<()>>,
     kiedy: Option<Instant>,
     opcje: Option<Instant>,
+    /// Ktoś czeka na stan prosto od dostawcy, a żaden ważny odczyt jeszcze go nie przyniósł.
+    na_zywo: bool,
 }
 
 impl StanLimity {
@@ -1590,6 +1592,7 @@ impl Limity {
         // Trwający odczyt starego konta nie może ani wrócić na ekran, ani ruszyć drugi raz obok nowego.
         *stan = StanLimity {
             trwa: stan.trwa.take(),
+            na_zywo: stan.na_zywo,
             ..StanLimity::default()
         };
     }
@@ -1696,7 +1699,7 @@ impl Limity {
     }
 
     fn pobierz(self: &Arc<Self>, swieze: bool, na_zywo: bool) -> Value {
-        self.pobierz_z(swieze, na_zywo, move |l| {
+        self.pobierz_z(swieze, na_zywo, |l, na_zywo| {
             (z_floty(&l.home.join("profiles").join("jarvo")), l.omp_teraz(na_zywo))
         })
     }
@@ -1707,16 +1710,22 @@ impl Limity {
         self: &Arc<Self>,
         swieze: bool,
         na_zywo: bool,
-        odczyt: impl FnOnce(&Self) -> (Vec<Value>, Vec<Value>) + Send + 'static,
+        odczyt: impl FnOnce(&Self, bool) -> (Vec<Value>, Vec<Value>) + Send + 'static,
     ) -> Value {
         let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         let ttl = if swieze || na_zywo { NA_ZYWO_S } else { CZAS_S };
         if stan.trwa.as_ref().is_some_and(|rx| rx.has_changed().is_err()) {
             stan.trwa = None;
         }
-        if stan.trwa.is_some() || stan.kiedy.is_some_and(|t| t.elapsed().as_secs_f64() < ttl) {
+        if stan.trwa.is_some() {
+            stan.na_zywo |= na_zywo;
             return stan.odpowiedz();
         }
+        if stan.kiedy.is_some_and(|t| t.elapsed().as_secs_f64() < ttl) {
+            return stan.odpowiedz();
+        }
+        stan.na_zywo |= na_zywo;
+        let na_zywo = stan.na_zywo;
         let (tx, rx) = tokio::sync::watch::channel(());
         stan.trwa = Some(rx);
         let opcje = stan.opcje.is_none_or(|t| t.elapsed().as_secs_f64() >= OPCJE_S);
@@ -1725,13 +1734,14 @@ impl Limity {
         tokio::task::spawn_blocking(move || {
             // Awaria odczytu nie może porzucić kanału bez wyniku i bez przerwy przed kolejną próbą.
             let (flota, omp) =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| odczyt(&l))).unwrap_or_default();
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| odczyt(&l, na_zywo))).unwrap_or_default();
             {
                 let mut s = l.stan.lock().unwrap_or_else(|e| e.into_inner());
                 if zmiana != l.zmiana.load(Ordering::SeqCst) {
                     s.trwa = None;
                     return;
                 }
+                s.na_zywo = false;
                 let teraz = teraz_epoch();
                 let flota = z_ostatnio_znanymi(&mut s.znane[0], flota, teraz);
                 let omp = z_ostatnio_znanymi(&mut s.znane[1], omp, teraz);
@@ -1751,6 +1761,7 @@ impl Limity {
             let dodatkowe = l
                 .opcjonalne
                 .iter()
+                .take_while(|_| zmiana == l.zmiana.load(Ordering::SeqCst)) // wynik starego konta i tak przepadnie
                 .flat_map(|f| std::panic::catch_unwind(f).unwrap_or_default())
                 .collect();
             let mut s = l.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -1765,6 +1776,7 @@ impl Limity {
                 konta.extend_from_slice(&nowe);
             }
             s.dodatkowe = nowe;
+            s.na_zywo = false;
             s.kiedy = Some(Instant::now());
             s.opcje = s.kiedy;
         });
@@ -1872,13 +1884,13 @@ mod testy {
         let mut l = Limity::nowa(PathBuf::new());
         l.opcjonalne = vec![|| panic!("Grok"), || vec![json!({"id":"agy"})]];
         let l = Arc::new(l);
-        l.pobierz_z(false, false, |_| panic!("odczyt główny"));
+        l.pobierz_z(false, false, |_, _| panic!("odczyt główny"));
         let mut wynik = l.czekaj().await;
         if wynik.get("odswieza").is_some() {
             wynik = l.czekaj().await;
         }
         assert_eq!(wynik["konta"], json!([{"id":"agy"}]));
-        assert_eq!(l.pobierz_z(true, true, |_| panic!("ponowienie")), wynik);
+        assert_eq!(l.pobierz_z(true, true, |_, _| panic!("ponowienie")), wynik);
     }
 
     #[tokio::test]
@@ -1887,7 +1899,7 @@ mod testy {
         for nowe in [vec![konto("b")], vec![]] {
             for w_trakcie in [false, true] {
                 let l = bez_programow();
-                l.pobierz_z(false, false, move |l| {
+                l.pobierz_z(false, false, move |l, _| {
                     if w_trakcie {
                         l.po_zapisie();
                     }
@@ -1902,7 +1914,7 @@ mod testy {
                 }
                 assert_eq!(l.czekaj().await, json!({}));
                 let po_zmianie = nowe.clone();
-                l.pobierz_z(true, true, move |_| (vec![], po_zmianie));
+                l.pobierz_z(true, true, move |_, _| (vec![], po_zmianie));
                 let wynik = l.czekaj().await;
                 assert_eq!(wynik["paski"]["omp"], json!(nowe));
                 assert_eq!(wynik["konta"], json!(nowe));
@@ -1911,19 +1923,63 @@ mod testy {
     }
 
     #[tokio::test]
+    async fn swieze_od_dostawcy_przetrwa_zmiane_konta_w_trakcie_odczytu() {
+        let l = bez_programow();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        l.pobierz_z(false, false, move |_, _| {
+            rx.recv().unwrap();
+            (vec![], vec![])
+        });
+        l.po_zapisie();
+        assert_eq!(
+            l.pobierz_z(true, true, |_, _| panic!("drugi odczyt obok")),
+            json!({"odswieza": true})
+        );
+        tx.send(()).unwrap();
+        assert_eq!(l.czekaj().await, json!({}));
+        // `czekaj=1` rusza zwykły odczyt, a ten ma dokończyć prośbę `swieze=2`; następny jest już zwykły
+        for od_dostawcy in [true, false] {
+            l.stan.lock().unwrap().kiedy = None;
+            l.pobierz_z(false, false, |_, na_zywo| (vec![json!({"id": na_zywo})], vec![]));
+            assert_eq!(l.czekaj().await["konta"], json!([{"id": od_dostawcy}]));
+        }
+    }
+
+    #[tokio::test]
+    async fn po_zmianie_konta_nie_ruszaja_nastepne_zrodla_starego_odczytu() {
+        static L: std::sync::OnceLock<Arc<Limity>> = std::sync::OnceLock::new();
+        static NASTEPNE: AtomicU64 = AtomicU64::new(0);
+        let mut l = Limity::nowa(PathBuf::new());
+        l.opcjonalne = vec![
+            || {
+                L.get().unwrap().po_zapisie();
+                vec![]
+            },
+            || {
+                NASTEPNE.fetch_add(1, Ordering::SeqCst);
+                vec![]
+            },
+        ];
+        let l = L.get_or_init(|| Arc::new(l));
+        l.pobierz_z(false, false, |_, _| (vec![], vec![]));
+        while l.czekaj().await.get("odswieza").is_some() {}
+        assert_eq!(NASTEPNE.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
     async fn otwieranie_limitow_nie_czeka_i_nie_dubluje_programow() {
         let l = bez_programow();
         let (tx, rx) = std::sync::mpsc::channel();
         let odczyty = Arc::new(AtomicU64::new(0));
         let licznik = Arc::clone(&odczyty);
-        l.pobierz_z(false, false, move |_| {
+        l.pobierz_z(false, false, move |_, _| {
             licznik.fetch_add(1, Ordering::SeqCst);
             rx.recv().unwrap();
             (vec![json!({"id":"konto"})], vec![])
         });
         for _ in 0..5 {
             let licznik = Arc::clone(&odczyty);
-            let d = l.pobierz_z(true, true, move |_| {
+            let d = l.pobierz_z(true, true, move |_, _| {
                 licznik.fetch_add(1, Ordering::SeqCst);
                 (vec![], vec![])
             });
@@ -1933,7 +1989,7 @@ mod testy {
         let wynik = l.czekaj().await;
         assert_eq!(wynik["konta"], json!([{"id":"konto"}]));
         for _ in 0..5 {
-            assert_eq!(l.pobierz_z(true, true, |_| panic!("drugi odczyt")), wynik);
+            assert_eq!(l.pobierz_z(true, true, |_, _| panic!("drugi odczyt")), wynik);
         }
         assert_eq!(odczyty.load(Ordering::SeqCst), 1);
     }
