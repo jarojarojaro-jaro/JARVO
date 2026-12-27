@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Oś floty po wiadomości automatu dalej pokazuje przy agencie ostatnie zlecenie właściciela, a nie treść automatu.
 - Długa odpowiedź pomocnika albo podagenta (od ok. 90 kB) pokazuje się w całości zamiast napisu `[redaction-unavailable]`.
 - Link do pliku z raportu modelu (`[plik.rs](file:///…#L20-L32)`) pokazuje się jako nazwa z wierszami, a plik floty otwiera się jak ścieżka.
 - Każdy krok podagenta i sesji ma godzinę swojej wiadomości, a nie pierwszego kroku w grupie.

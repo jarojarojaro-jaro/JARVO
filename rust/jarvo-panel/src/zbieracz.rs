@@ -1092,6 +1092,27 @@ impl Zbieracz {
         Ok(rows.into_iter().next())
     }
 
+    /// Ostatnia wiadomość właściciela do agenta z doby przed `do_kiedy`, tak jak ją pokazuje obraz „teraz”.
+    fn zlecenie_wlasciciela(&mut self, agent: &str, do_kiedy: Option<f64>) -> Wynik<Option<String>> {
+        let Some(do_kiedy) = do_kiedy else { return Ok(None) };
+        let db = self.baza()?;
+        let g = zablokuj(db.as_ref());
+        let rows = zapytanie_conn(
+            &g,
+            "SELECT substr(prompt, 1, 600) AS prompt FROM zadania WHERE agent = ? AND zlecil = 'JARO' \
+             AND rodzaj IN ('panel', 'omp') AND start_at BETWEEN ? AND ? ORDER BY start_at DESC LIMIT 1",
+            &[
+                SqlValue::Text(agent.to_owned()),
+                SqlValue::Real(do_kiedy - 86_400.0),
+                SqlValue::Real(do_kiedy),
+            ],
+        )?;
+        Ok(rows
+            .first()
+            .map(|r| opis_wiadomosci(&tekst_lub_pusty(r.get("prompt"))))
+            .filter(|t| !t.is_empty()))
+    }
+
     fn otwarte_wpisy(&mut self, prefiks: &str) -> Wynik<Vec<Map<String, Value>>> {
         let db = self.baza()?;
         let g = zablokuj(db.as_ref());
@@ -2621,7 +2642,15 @@ impl Zbieracz {
                     wlasciciela = tekst_lub_pusty(r.get("zlecil")) == "JARO";
                     rodzic = opcjonalny_tekst(r.get("rodzic"));
                 }
-                let prompt = opis_wiadomosci(&tekst_lub_pusty(wpis.get("prompt")));
+                let mut prompt = opis_wiadomosci(&tekst_lub_pusty(wpis.get("prompt")));
+                // wiadomość automatu w trakcie pracy nie jest jej opisem: agent dalej robi to, o co prosił właściciel
+                if !prompt.is_empty()
+                    && tekst_lub_pusty(wpis.get("zlecil")) != "JARO"
+                    && let Some(od_wlasciciela) =
+                        self.zlecenie_wlasciciela(&agent, wpis.get("start_at").and_then(Value::as_f64))?
+                {
+                    prompt = od_wlasciciela;
+                }
                 let opis = match self.tematy.get(&agent) {
                     Some(t) => t.clone(),
                     None if prompt.is_empty() => tekst_lub_pusty(wpis.get("tytul")),
@@ -3241,6 +3270,28 @@ mod testy {
         os(&mut z, 110.0);
         let opisy: Vec<String> = z.otwarte().unwrap().into_iter().map(|o| o.opis).collect();
         assert_eq!(opisy, ["przetłumacz to", "Proponuję zwrot.", "a co z ceną?"]);
+    }
+
+    /// 27.12: Oś pokazywała jako pracę Operatora „[Automat Operatora, nie JARO] Limit podagentów…”.
+    #[test]
+    fn opisem_pracy_po_wiadomosci_automatu_zostaje_zlecenie_wlasciciela() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        rozmowy(
+            &z,
+            "INSERT INTO wpisy VALUES ('a', 'napraw audyt kodu', NULL), ('b', '[Automat Operatora, nie JARO] Limit podagentów', NULL),
+              ('c', '[Strażnik CPU serwera, nie właściciel] Zatrzymaj', NULL);
+             INSERT INTO przebiegi VALUES ('a', 'v', 'a', 's:op', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 100, 101),
+              ('b', 'v', 'b', 's:op', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 102, NULL),
+              ('c', 'w', 'c', 'jarvo', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 103, NULL);",
+        );
+        os(&mut z, 110.0);
+        let opisy: Vec<String> = z.otwarte().unwrap().into_iter().map(|o| o.opis).collect();
+        // agent bez wcześniejszej wiadomości właściciela pokazuje to, co dostał
+        assert_eq!(
+            opisy,
+            ["napraw audyt kodu", "[Strażnik CPU serwera, nie właściciel] Zatrzymaj"]
+        );
     }
 
     #[test]
