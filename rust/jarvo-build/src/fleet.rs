@@ -32,6 +32,7 @@ pub(crate) const PATTERNS_FILE: &str = "skills/fleet/dispatch-playbook/reference
 pub const PROTOCOL_MARKER: &str = "<!-- Jarvo:PROTOCOL -->";
 pub const ROSTER_MARKER: &str = "<!-- Jarvo:ROSTER -->";
 pub const MAPA_MARKER: &str = "<!-- Jarvo:MAPA -->";
+pub const NAGLOWEK_KALIBRACJI_EN: &str = "## How I work with this model";
 pub const MAPA_FILE: &str = "MAPA.md";
 pub const ZASADY_FILE: &str = "ZASADY.md";
 pub(crate) const KRYTYCZNE_FILE: &str = "KRYTYCZNE.md";
@@ -1214,8 +1215,8 @@ fn calibration_block(app: &Path, model_id: &str, orchestrator: bool, en: bool) -
     if body.is_empty() {
         Ok(String::new())
     } else {
-        let naglowek = if en { "How I work with this model" } else { "Jak pracuję na tym modelu" };
-        Ok(format!("## {naglowek} ({model_id})\n{body}"))
+        let naglowek = if en { NAGLOWEK_KALIBRACJI_EN } else { "## Jak pracuję na tym modelu" };
+        Ok(format!("{naglowek} ({model_id})\n{body}"))
     }
 }
 
