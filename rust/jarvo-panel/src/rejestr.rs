@@ -3487,22 +3487,26 @@ AND timestamp >= ? ORDER BY id"
     }
 
     /// Czy wiersz z numerem dopisku stoi w zapisie rozmowy, obojętnie jako steer w turze czy jako następna tura.
-    fn dopisek_w_sesji(&self, q: &Map<String, Value>, cel: Option<&Map<String, Value>>) -> bool {
-        let wzor = cel.unwrap_or(q);
+    /// `None`: nie znamy pełnej historii, więc nie wolno uznać dopisku za zgubiony.
+    fn dopisek_w_sesji(&self, q: &Map<String, Value>, cel: Option<&Map<String, Value>>) -> Option<bool> {
+        let wzor = cel?;
         let sesje = self.rodowod(wzor);
-        if sesje.is_empty() {
-            return false;
+        if sesje.is_empty()
+            || wzor
+                .get("sesja_id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| !id.is_empty() && !sesje.iter().any(|s| s == id))
+        {
+            return None;
         }
-        let Some(conn) = self.otworz_state(&self.profil_bramy(wzor)) else {
-            return false;
-        };
+        let conn = self.otworz_state(&self.profil_bramy(wzor))?;
         let miejsca = vec!["?"; sesje.len()].join(", ");
         let sql = format!(
-            "SELECT 1 FROM messages WHERE session_id IN ({miejsca}) AND role = 'user' AND instr(content, ?) > 0 LIMIT 1"
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE session_id IN ({miejsca}) AND role = 'user' AND instr(content, ?) > 0)"
         );
         let znak = crate::czytnik::znak_dopisku(&jako_tekst(q.get("id")));
         let args = sesje.into_iter().chain([znak]).map(SqlValue::Text);
-        conn.query_row(&sql, params_from_iter(args), |_| Ok(())).is_ok()
+        conn.query_row(&sql, params_from_iter(args), |r| r.get(0)).ok()
     }
 
     /// Dopisek z `zapisy.rs` (wiadomość z kluczem wpisu, bez `klucz_dopisz` trasy `/przebiegi/.../dopisz`):
@@ -4367,10 +4371,14 @@ impl Rejestr {
         if st.w_locie.contains(&pid) || jako_tekst(q.get("zaplecze")) == "omp" {
             return q.clone();
         }
-        if self.dopisek_w_sesji(q, cel) {
+        let w_sesji = self.dopisek_w_sesji(q, cel);
+        if w_sesji == Some(true) {
             return self.dopisek_wszedl_wew(st, q, cel);
         }
         if !st.steer_wyslany.contains(&pid) && !st.sprzed_startu.contains(&pid) {
+            if w_sesji.is_none() {
+                return self.niepewny_dopisek_wew(st, q, PROB_ODBIORU);
+            }
             return self.dopisek_wrocil_wew(st, q, cel, false);
         }
         st.w_locie.insert(pid.clone());
@@ -4398,16 +4406,22 @@ impl Rejestr {
             los => los,
         };
         // zapis czytany po odpowiedzi bramy: od tej chwili dopisek nie może już wejść
-        let wszedl = los.as_ref().is_ok_and(|l| l == "weszla") || self.dopisek_w_sesji(&q, cel.as_ref());
-        match los {
-            _ if wszedl => {
+        let w_sesji = if matches!(los.as_deref(), Ok("weszla")) {
+            Some(true)
+        } else {
+            self.dopisek_w_sesji(&q, cel.as_ref())
+        };
+        match (w_sesji, los) {
+            (Some(true), _) => {
                 self.dopisek_wszedl_wew(&mut st, &q, cel.as_ref());
             }
-            Ok(los) => {
+            (Some(false), Ok(los)) => {
                 self.dopisek_wrocil_wew(&mut st, &q, cel.as_ref(), los != "wycofany");
             }
-            // brama nie powie, co z dopiskiem: nic nie ginie i nic nie idzie drugi raz, decyduje właściciel
-            Err(e) => {
+            (None, _) => {
+                self.niepewny_dopisek_wew(&mut st, &q, PROB_ODBIORU);
+            }
+            (Some(false), Err(e)) => {
                 let prob = match e.status {
                     // brama sprzed tej wtyczki
                     Some(404 | 405) => 0,
@@ -4417,20 +4431,22 @@ impl Rejestr {
                     None | Some(502..=504) => PROB_ODBIORU_BEZ_BRAMY,
                     _ => PROB_ODBIORU,
                 };
-                let dotad = st.proby_odbioru.entry(pid.to_owned()).or_default();
-                *dotad += 1;
-                if *dotad < prob {
-                    // kontrola zapyta znowu za sekundę
-                    return;
-                }
-                st.sprzed_startu.remove(pid);
-                st.steer_wyslany.remove(pid);
-                self.przejdz_wew(&mut st, &q, "kolejka", Some("wstrzymane"), false, Map::new());
+                self.niepewny_dopisek_wew(&mut st, &q, prob);
             }
         }
-        st.proby_odbioru.remove(pid);
         drop(st);
         self.obudz();
+    }
+
+    /// Kontrola zapyta znowu za sekundę. Gdy nie da się ustalić losu dopisku, decyduje właściciel.
+    fn niepewny_dopisek_wew(&self, st: &mut StanWewnetrzny, q: &Map<String, Value>, prob: u32) -> Map<String, Value> {
+        let pid = jako_tekst(q.get("id"));
+        let dotad = st.proby_odbioru.entry(pid).or_default();
+        *dotad = dotad.saturating_add(1);
+        if *dotad < prob {
+            return q.clone();
+        }
+        self.dopisek_wrocil_wew(st, q, None, true)
     }
 
     fn dopisek_wszedl_wew(
@@ -4439,9 +4455,6 @@ impl Rejestr {
         q: &Map<String, Value>,
         cel: Option<&Map<String, Value>>,
     ) -> Map<String, Value> {
-        let pid = jako_tekst(q.get("id"));
-        st.sprzed_startu.remove(&pid);
-        st.steer_wyslany.remove(&pid);
         if let Some(cel) = cel
             && let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str)
             && let Ok(db) = self.db()
@@ -4463,16 +4476,20 @@ impl Rejestr {
         cel: Option<&Map<String, Value>>,
         przepadl: bool,
     ) -> Map<String, Value> {
-        let pid = jako_tekst(q.get("id"));
-        st.sprzed_startu.remove(&pid);
-        st.steer_wyslany.remove(&pid);
         let po_stopie = cel.is_none_or(|c| matches!(jako_tekst(c.get("stan")).as_str(), "zatrzymane" | "anulowane"));
         let powod = if cel.is_some_and(|c| jako_prawda(c.get("stop_lokalny"))) || (przepadl && po_stopie) {
             "wstrzymane"
         } else {
             "zajety_agent"
         };
-        self.przejdz_wew(st, q, "kolejka", Some(powod), false, Map::new())
+        let wynik = self.przejdz_wew(st, q, "kolejka", Some(powod), false, Map::new());
+        if wynik.get("stan").and_then(Value::as_str) == Some("kolejka") {
+            let pid = jako_tekst(q.get("id"));
+            st.sprzed_startu.remove(&pid);
+            st.steer_wyslany.remove(&pid);
+            st.proby_odbioru.remove(&pid);
+        }
+        wynik
     }
 
     fn po_steerze_wew(&self, st: &mut StanWewnetrzny, q: &Map<String, Value>) -> Map<String, Value> {
@@ -6129,10 +6146,17 @@ impl Rejestr {
                         && jako_tekst(c.get("zaplecze")) != "omp"
                 });
                 if cel_aktywny {
-                    if self.dopisek_w_sesji(&p, cel.as_ref()) {
-                        st.steer_wyslany.insert(pid.clone());
-                        st.dopisany_widziane.remove(&pid);
-                        continue;
+                    match self.dopisek_w_sesji(&p, cel.as_ref()) {
+                        Some(true) => {
+                            st.steer_wyslany.insert(pid.clone());
+                            st.dopisany_widziane.remove(&pid);
+                            continue;
+                        }
+                        None => {
+                            self.niepewny_dopisek_wew(st, &p, PROB_ODBIORU);
+                            continue;
+                        }
+                        Some(false) => {}
                     }
                     let pierwszy = *st.dopisany_widziane.entry(pid.clone()).or_insert(teraz);
                     if !self.dopisek_z_zapisu(&p) && teraz - pierwszy < DOPISZ_GRACE_S {

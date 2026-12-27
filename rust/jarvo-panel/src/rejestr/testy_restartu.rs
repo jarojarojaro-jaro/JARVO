@@ -395,6 +395,38 @@ async fn dopisek_po_restarcie_bramy_idzie_jako_wlasna_tura() {
     }
 }
 
+#[tokio::test]
+async fn dopisek_po_restarcie_nie_wraca_bez_odczytu_historii() {
+    for awaria_trwa in [false, true] {
+        let s = Proba::nowa().await;
+        std::fs::write(s.dom.path().join("gateway.pid"), "{}").unwrap();
+        let tura = s.sprzed_restartu("zrób plik", "przerwane", "unknown");
+        let pid = s.przebieg("wyślij plik", json!({"stan": "dopisany", "dopisany_do": tura}));
+        s.rej.stan_lock().sprzed_startu.insert(pid.clone());
+        let c = Connection::open(s.dom.path().join("profiles/jarvo/state.db")).unwrap();
+        c.execute(
+            "INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s1', 'user', ?, 1)",
+            [czytnik::znak_dopisku(&pid)],
+        )
+        .unwrap();
+        c.execute_batch("ALTER TABLE messages RENAME TO niedostepne").unwrap();
+        s.rej.odbierz_dopisek(&pid).await;
+        assert_eq!(s.stan(&pid), "dopisany");
+        if awaria_trwa {
+            for _ in 1..PROB_ODBIORU {
+                s.rej.odbierz_dopisek(&pid).await;
+            }
+            assert_eq!(s.stan(&pid), "kolejka");
+            assert_eq!(s.rej.przebieg(&pid).unwrap()["powod"], "wstrzymane");
+        } else {
+            c.execute_batch("ALTER TABLE niedostepne RENAME TO messages").unwrap();
+            s.rej.odbierz_dopisek(&pid).await;
+            assert_eq!(s.stan(&pid), "wlaczony");
+        }
+        assert!(s.hermes().wyslane.is_empty());
+    }
+}
+
 /// Ta sama brama, która wzięła dopisek, a nie umie powiedzieć, co z nim: mogłaby go jeszcze wykonać sama.
 #[tokio::test]
 async fn dopisek_bez_restartu_bramy_czeka_na_wlasciciela_i_nie_blokuje() {
