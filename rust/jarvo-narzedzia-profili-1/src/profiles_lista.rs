@@ -714,8 +714,43 @@ fn opis_grupy_ref(g: &str, pozycje: &[&Value]) -> Result<String, Blad> {
     Ok(format!("{nazwa} {}", pozycje.len()))
 }
 
+/// JSON planu i wiersza oferty jest ścisły: `NaN` i nieskończoność to błąd, bo wspólny parser je przyjmuje,
+/// a pole `widziane` z taką liczbą liczyłoby się jako prawda.
 fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
-    jarvo_fundament::json::parsuj_json_pythona(tekst)
+    let wartosc = jarvo_fundament::json::parsuj_json_pythona(tekst)?;
+    if ma_liczbe_nieskonczona(&wartosc) {
+        return Err(Blad::Json {
+            komunikat: "Expecting value".to_owned(),
+            dokument: tekst.to_owned(),
+            pozycja: pozycja_nan(tekst),
+        });
+    }
+    Ok(wartosc)
+}
+
+fn ma_liczbe_nieskonczona(wartosc: &Value) -> bool {
+    match wartosc {
+        Value::Number(n) => jarvo_fundament::json::jako_float(n).is_some_and(|x| !x.is_finite()),
+        Value::Array(lista) => lista.iter().any(ma_liczbe_nieskonczona),
+        Value::Object(mapa) => mapa.values().any(ma_liczbe_nieskonczona),
+        _ => false,
+    }
+}
+
+/// Pozycja (znak) pierwszego `NaN`, `Infinity` albo `-Infinity` poza napisami; liczba za duża na f64 daje 0.
+fn pozycja_nan(tekst: &str) -> usize {
+    let znaki: Vec<char> = tekst.chars().collect();
+    let (mut w_napisie, mut i) = (false, 0);
+    while i < znaki.len() {
+        match znaki[i] {
+            '\\' if w_napisie => i += 1,
+            '"' => w_napisie = !w_napisie,
+            'N' | 'I' if !w_napisie => return if i > 0 && znaki[i - 1] == '-' { i - 1 } else { i },
+            _ => {}
+        }
+        i += 1;
+    }
+    0
 }
 
 pub(crate) fn wczytaj(plik: &Path) -> Result<Value, Blad> {
@@ -3022,6 +3057,13 @@ mod testy {
         );
         let blad = parsuj_json("\"a\\q\"").unwrap_err();
         assert_eq!(blad.to_string(), "Invalid \\escape: line 1 column 3 (char 2)");
+        // NaN i nieskończoność nie przechodzą: `widziane: NaN` nie może stać się prawdą
+        let blad = parsuj_json("{\"widziane\": NaN}").unwrap_err();
+        assert_eq!(blad.to_string(), "Expecting value: line 1 column 14 (char 13)");
+        let blad = parsuj_json("[\"NaN I\", -Infinity]").unwrap_err();
+        assert_eq!(blad.to_string(), "Expecting value: line 1 column 11 (char 10)");
+        assert!(parsuj_json("[1e400]").is_err());
+        assert_eq!(parsuj_json("{\"a\": \"NaN\", \"b\": -0.0}").unwrap()["a"], "NaN");
         let zly_utf = t.sciezka().join("zly-utf.json");
         fs::write(&zly_utf, b"{\"a\": \"\xff\"}").unwrap();
         let blad = wczytaj(&zly_utf).unwrap_err();
