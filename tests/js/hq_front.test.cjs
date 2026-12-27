@@ -591,6 +591,25 @@ test("Powrót do zespołu nie odcina wcześniejszych wiadomości ani nie cofa sk
   assert.strictEqual(o.el.scrollTop, 350);
 });
 
+test("Aplikacja osadzona po wczytaniu rozmówców nie zostawia drugiej kopii w pamięci", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const stan = { rozmowcy: [], aplikacje: [] }, pamiec = { current: [] };
+  const ctx = vm.createContext({ window: { addEventListener() {} }, document: { addEventListener() {} },
+    React: { Activity: "Activity" }, useRef: () => pamiec, useSklep: (f) => f(stan), plytko,
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, ...props, dzieci })) });
+  const { Rozmowy, WidokRozmowcy } = vm.runInContext(fs.readFileSync(path.join(SRC, "90-app.js"), "utf8")
+    + "\n;({ Rozmowy, WidokRozmowcy })", ctx);
+  const klucze = (x) => Array.isArray(x) ? x.flatMap(klucze) : x?.typ === WidokRozmowcy ? [x.klucz] : x?.dzieci ? klucze(x.dzieci) : [];
+  const otworz = (klucz) => klucze(Rozmowy({ klucz }));
+  otworz("a");
+  stan.rozmowcy = [{ klucz: "a", cel: "gra" }, { klucz: "b", cel: "poczta" }];
+  stan.aplikacje = [{ agent: "gra" }];
+  eq(otworz("a"), ["a"]);
+  eq(otworz("b"), ["b"]);
+  stan.aplikacje.push({ agent: "poczta" });
+  eq(otworz("a"), ["a"]);
+});
+
 test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
   const historia = Array.from({ length: 80 }, (_, i) => p(`m${i}`, { tekst: "Raport. ".repeat(1000) }));
   const od = Os.poczatekOkna(historia, historia.length);
