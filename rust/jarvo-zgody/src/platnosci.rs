@@ -292,7 +292,8 @@ fn waluta_z_mapy(mapa: &Map<String, Value>) -> Option<String> {
 
 struct Kwota {
     glebokosc: usize,
-    w_tablicy: bool,
+    pozycja: bool,
+    ilosc: Option<f64>,
     tekst: String,
     wartosc: f64,
     waluta: String,
@@ -353,6 +354,24 @@ fn przekazy_z_tekstu(args: &Value) -> Vec<Value> {
     wynik
 }
 
+/// Mnożnik ceny jednostkowej z tego samego obiektu. Nie mnożymy sumy całego koszyka.
+fn ilosc_pozycji(mapa: &Map<String, Value>, tekst: &mut String, wartosc: &mut f64) -> Option<f64> {
+    let v = ["quantity", "ilosc", "ilość"].iter().find_map(|k| mapa.get(*k))?;
+    let q = krotki_tekst(v).unwrap_or_else(|| "?".to_owned());
+    let liczba = v.as_f64().or_else(|| {
+        q.chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | ','))
+            .then(|| liczba_kwoty(&q))?
+    });
+    if let Some(n) = liczba.filter(|n| n.is_finite() && *n > 0.0) {
+        return Some(n);
+    }
+    // Zapis niejednoznaczny: pokazujemy go dosłownie, nie zgadujemy wyniku.
+    *tekst = format!("{} × {tekst}", poczatek(&q, 20));
+    *wartosc = f64::INFINITY;
+    Some(1.0)
+}
+
 fn zbierz_kwoty(
     v: &Value,
     glebokosc: usize,
@@ -372,13 +391,21 @@ fn zbierz_kwoty(
                 if trafienie {
                     let mut dodaj = |v, waluta| {
                         let kwota = sformatuj_kwote(k, v, waluta, root);
-                        out.extend(kwota.map(|(tekst, wartosc, waluta)| Kwota {
-                            glebokosc,
-                            w_tablicy,
-                            tekst,
-                            wartosc,
-                            waluta,
-                        }));
+                        if let Some((mut tekst, mut wartosc, waluta)) = kwota {
+                            let ilosc = if ktores("price cena", &w) {
+                                ilosc_pozycji(mapa, &mut tekst, &mut wartosc)
+                            } else {
+                                None
+                            };
+                            out.push(Kwota {
+                                glebokosc,
+                                pozycja: w_tablicy || ilosc.is_some(),
+                                ilosc,
+                                tekst,
+                                wartosc,
+                                waluta,
+                            });
+                        }
                     };
                     match val.as_object() {
                         Some(m) => {
@@ -413,7 +440,7 @@ fn zbierz_kwoty(
 /// Kwoty w jednej walucie. Narzędzie pośrednie może powtarzać te same pozycje w źródle i argumentach.
 #[derive(Default)]
 struct Pozycje<'a> {
-    ceny: BTreeMap<&'a str, (f64, [usize; 2])>,
+    ceny: BTreeMap<&'a str, (f64, [f64; 2])>,
 }
 
 impl Pozycje<'_> {
@@ -423,17 +450,17 @@ impl Pozycje<'_> {
         let mut opis = String::new();
         for (&tekst, &(cena, [w_danych, w_zrodle])) in &self.ceny {
             let ile = w_danych.max(w_zrodle);
-            suma += cena * ile as f64;
-            wiele |= ile > 1;
+            suma += cena * ile;
+            wiele |= ile != 1.0;
             if !opis.is_empty() {
                 opis.push_str(" + ");
             }
-            if ile > 1 {
+            if ile != 1.0 {
                 let _ = write!(opis, "{ile} × ");
             }
             opis.push_str(tekst);
         }
-        if !glowna.w_tablicy && waluta == glowna.waluta && !wiele && suma <= glowna.wartosc + 0.005 {
+        if !glowna.pozycja && waluta == glowna.waluta && !wiele && suma <= glowna.wartosc + 0.005 {
             return None;
         }
         if suma.is_finite() && (wiele || self.ceny.len() > 1) {
@@ -453,26 +480,29 @@ impl Pozycje<'_> {
     }
 }
 
-fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
+fn opisz_kwote(dane: &Value, zrodlo: &Value) -> (String, bool) {
     let mut znalezione = Vec::new();
     zbierz_kwoty(dane, 0, false, None, dane, &mut znalezione);
     let z_danych = znalezione.len();
     if dane != zrodlo {
         zbierz_kwoty(zrodlo, 0, false, None, zrodlo, &mut znalezione);
     }
-    let Some(glowna) = znalezione
-        .iter()
-        .max_by(|a, b| b.glebokosc.cmp(&a.glebokosc).then(a.wartosc.total_cmp(&b.wartosc)))
-    else {
-        return "kwoty nie podano".to_owned();
+    let Some(glowna) = znalezione.iter().max_by(|a, b| {
+        (b.glebokosc, b.pozycja)
+            .cmp(&(a.glebokosc, a.pozycja))
+            .then(a.wartosc.total_cmp(&b.wartosc))
+    }) else {
+        return ("kwoty nie podano".to_owned(), false);
     };
+    let mut z_iloscia = false;
     let mut pozycje = BTreeMap::<&str, Pozycje>::new();
     let mut inne: Vec<&str> = Vec::new();
     for (i, k) in znalezione.iter().enumerate() {
-        if k.w_tablicy {
+        if k.pozycja {
+            z_iloscia |= k.ilosc.is_some();
             let grupa = pozycje.entry(&k.waluta).or_default();
-            let (_, ile) = grupa.ceny.entry(&k.tekst).or_insert((k.wartosc, [0; 2]));
-            ile[usize::from(i >= z_danych)] += 1;
+            let (_, ile) = grupa.ceny.entry(&k.tekst).or_insert((k.wartosc, [0.0; 2]));
+            ile[usize::from(i >= z_danych)] += k.ilosc.unwrap_or(1.0);
         } else if k.tekst != glowna.tekst
             && (k.waluta != glowna.waluta || k.wartosc > glowna.wartosc || glowna.wartosc.is_infinite())
             && !inne.contains(&k.tekst.as_str())
@@ -480,7 +510,7 @@ fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
             inne.push(&k.tekst);
         }
     }
-    let mut opis = if glowna.w_tablicy {
+    let mut opis = if glowna.pozycja {
         String::new()
     } else {
         glowna.tekst.clone()
@@ -497,7 +527,7 @@ fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
     if !inne.is_empty() {
         let _ = write!(opis, " (też: {})", inne.join(", "));
     }
-    opis
+    (opis, z_iloscia)
 }
 
 fn odbiorca_w(dane: &Value) -> Option<String> {
@@ -872,12 +902,16 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
 
 pub(crate) fn narzedzie(tool_name: &str, args: &Value) -> Option<Value> {
     let (cel, dane) = platnosc(tool_name, args, 0)?;
-    let ile = opisz_kwote(&dane, args);
-    let ilosc = pole(&dane, "quantity ilosc", |v| {
-        krotki_tekst(v).is_some_and(|t| liczba_kwoty(&t).is_none_or(|n| n > 1.0))
-    })
-    .and_then(|(_, v)| krotki_tekst(v))
-    .map_or_else(String::new, |q| format!(", ilość: {}", poczatek(&q, 20)));
+    let (ile, z_iloscia) = opisz_kwote(&dane, args);
+    let ilosc = if z_iloscia {
+        String::new()
+    } else {
+        pole(&dane, "quantity ilosc", |v| {
+            krotki_tekst(v).is_some_and(|t| liczba_kwoty(&t).is_none_or(|n| n > 1.0))
+        })
+        .and_then(|(_, v)| krotki_tekst(v))
+        .map_or_else(String::new, |q| format!(", ilość: {}", poczatek(&q, 20)))
+    };
     let pole_tekstu = |lista: &str| {
         pole(&dane, lista, |v| krotki_tekst(v).is_some())
             .and_then(|(_, v)| krotki_tekst(v))

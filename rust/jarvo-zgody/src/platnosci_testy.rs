@@ -123,7 +123,7 @@ fn prosba_nie_zaniza_kwoty_ani_nie_zmienia_odbiorcy() {
     let p = tresc(json!({"items": [{"price": 10}, {"price": 20}]}));
     assert!(p.contains("10") && p.contains("20"), "{p}");
     let p = tresc(json!({"price": 10, "quantity": 100}));
-    assert!(p.contains("ilość: 100"), "{p}");
+    assert!(p.contains("100 × 10 = 1000"), "{p}");
     let p = tresc(json!({"kwota": "1 234,50 zł", "fee": {"kwota": "20 zł"}}));
     assert!(p.contains("zapłata: 1 234,50 zł,"), "{p}");
     let p = tresc(json!({"amount": 5, "iban": "PL61", "items": [{"vendor": "Młyn"}]}));
@@ -896,6 +896,34 @@ fn zwykla_praca_nie_pyta_o_platnosc() {
         ),
         ("mcp__w__run", json!({"input": "{\"function\": \"pay_invoice\"}"}), ""),
     ]);
+}
+
+#[test]
+fn cena_razy_ilosc_kazdej_pozycji_w_prosbie() {
+    for (args, oczekiwane) in [
+        (
+            json!({"total": 25, "currency": "PLN", "items": [{"price": 15, "quantity": 2}]}),
+            "25 PLN (2 × 15 PLN = 30 PLN)",
+        ),
+        (
+            json!({"suma": 50, "waluta": "PLN", "pozycje": [{"cena": 15, "ilosc": 2}, {"cena": 15, "ilość": "2"}]}),
+            "50 PLN (4 × 15 PLN = 60 PLN)",
+        ),
+        (
+            json!({"total": 30, "currency": "USD", "items": [{"price": 12.5, "quantity": 2}, {"price": 4, "quantity": 3}]}),
+            "30 USD (2 × 12.5 USD + 3 × 4 USD = 37 USD)",
+        ),
+    ] {
+        let p = prosba("mcp__w__pay", args, "").unwrap();
+        assert!(p.contains(&format!("zapłata: {oczekiwane}, odbiorca")), "{p}");
+    }
+    let p = prosba(
+        "mcp__w__pay",
+        json!({"total": 50, "items": [{"price": 15, "quantity": "1,000"}]}),
+        "",
+    )
+    .unwrap();
+    assert!(p.contains("1,000 × 15") && !p.contains("1,000 × 15 ="), "{p}");
 }
 
 #[test]
