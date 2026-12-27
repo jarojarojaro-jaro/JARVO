@@ -4513,7 +4513,13 @@ impl Rejestr {
         } else {
             "zajety_agent"
         };
-        let wynik = self.przejdz_wew(st, q, "kolejka", Some(powod), false, Map::new());
+        // wiadomość jest znowu osobna: nie należy już do tamtej tury i ten sam klucz może ją dopisać do następnej
+        let mut pola = mapa_z_pol(vec![("dopisany_do", Value::Null)]);
+        let mut payload = payload_map(q);
+        if payload.remove("klucz_dopisz").is_some() {
+            pola.insert("payload".to_owned(), Value::Object(payload));
+        }
+        let wynik = self.przejdz_wew(st, q, "kolejka", Some(powod), false, pola);
         if wynik.get("stan").and_then(Value::as_str) == Some("kolejka") {
             let pid = jako_tekst(q.get("id"));
             st.sprzed_startu.remove(&pid);

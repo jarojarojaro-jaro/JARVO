@@ -497,7 +497,7 @@ async fn dopisek_na_koncu_tury_w_trybie(los: Los, zna_dopiski: bool, koniec: &st
     atrapa.wiersz("dopisz linię", Some("steer"));
 
     let dopisek = nowy("dopisz linię", false);
-    let _ = rej.dopisz_z_kolejki(&dopisek, &tura, None, true).await;
+    let _ = rej.dopisz_z_kolejki(&dopisek, &tura, Some("klucz"), true).await;
     {
         let mut st = rej.stan_lock();
         let p = rej.przebieg(&tura);
@@ -538,6 +538,9 @@ async fn dopisek_na_koncu_tury_w_trybie(los: Los, zna_dopiski: bool, koniec: &st
     let kolejka = usize::from(jako_tekst(q.get("stan")) == "kolejka");
     let stan = format!("{}({})", jako_tekst(q.get("stan")), jako_tekst(q.get("powod")));
     if kolejka == 1 {
+        // Neon, cały kod 6: z powrotem w kolejce nie jest już częścią tamtej tury
+        assert_eq!(q["dopisany_do"], Value::Null, "{los:?}");
+        assert!(payload_get(&q, "klucz_dopisz").is_none(), "{los:?}");
         rej.stan_lock().sprzed_startu.insert(dopisek.clone());
         rej.koniec_wew(&mut rej.stan_lock(), Some(&q), "anulowane", None, None);
         assert_eq!(slady(), (false, false, false), "po anulowaniu: {los:?}");
