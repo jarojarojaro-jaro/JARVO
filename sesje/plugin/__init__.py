@@ -307,12 +307,12 @@ def wlacz_strumien_panelu(modul: Any = None, tura: Any = None) -> bool:
     if modul is None:
         try:
             from gateway.platforms import api_server_runs as modul
-        except ImportError:
+        except Exception:
             logger.warning("jarvo-sesje: nie można podłączyć strumienia panelu", exc_info=True)
             return False
         try:
             from gateway.run_turn_runner import TurnRunner as tura
-        except ImportError:
+        except Exception:
             logger.warning("jarvo-sesje: brak TurnRunner, tylko bezpośredni strumień panelu", exc_info=True)
     oryg_exec = getattr(modul, "_execute_run", None)
     oryg_sync = getattr(modul, "_run_agent_sync", None)
@@ -321,21 +321,25 @@ def wlacz_strumien_panelu(modul: Any = None, tura: Any = None) -> bool:
         return False
 
     async def _exec_owiniety(self: Any, run: Any, *args: Any, **kwargs: Any) -> Any:
-        przyjecie = getattr(run, "admission", None)
         loop = asyncio.get_running_loop()
-        with _PETLE_ZAMEK:
-            if przyjecie is not None:
-                authority, ref, wpis = przyjecie
-                klucz = (id(authority), ref.session_id, wpis["admission_id"])
-                _PRZEBIEGI_SESJI[klucz] = (run, loop)
-            else:
-                _PETLE_PRZEBIEGOW[run.run_id] = loop
+        rid, klucz = getattr(run, "run_id", None), None
+        try:                                # podgląd w panelu nigdy nie zatrzymuje przebiegu
+            przyjecie = getattr(run, "admission", None)
+            with _PETLE_ZAMEK:
+                if przyjecie is not None:
+                    authority, ref, wpis = przyjecie
+                    klucz = (id(authority), ref.session_id, wpis["admission_id"])
+                    _PRZEBIEGI_SESJI[klucz] = (run, loop)
+                elif rid:
+                    _PETLE_PRZEBIEGOW[rid] = loop
+        except Exception:
+            logger.warning("jarvo-sesje: przebieg bez strumienia panelu", exc_info=True)
         try:
             return await oryg_exec(self, run, *args, **kwargs)
         finally:
             with _PETLE_ZAMEK:
-                if przyjecie is None:
-                    _PETLE_PRZEBIEGOW.pop(run.run_id, None)
+                if klucz is None:
+                    _PETLE_PRZEBIEGOW.pop(rid, None)
                 elif (_PRZEBIEGI_SESJI.get(klucz) or (None,))[0] is run:
                     del _PRZEBIEGI_SESJI[klucz]
 
@@ -371,7 +375,9 @@ def wlacz_strumien_panelu(modul: Any = None, tura: Any = None) -> bool:
     if callable(oryg_sync):
         modul._run_agent_sync = _sync_owiniety
     if callable(oryg_tura):
-        tura._run_conversation_with_approval = _tura_owinieta
+        if not getattr(oryg_tura, ZNACZNIK_STRUMIEN, False):    # ta sama klasa tury przy drugim module: jedno owinięcie
+            setattr(_tura_owinieta, ZNACZNIK_STRUMIEN, True)
+            tura._run_conversation_with_approval = _tura_owinieta
     elif tura is not None:
         logger.warning("jarvo-sesje: Hermes zmienił drogę tury kanonicznej, sprawdź TurnRunner")
     return True

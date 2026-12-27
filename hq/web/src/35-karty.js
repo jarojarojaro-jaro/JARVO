@@ -211,7 +211,7 @@ function KartaPracy({ x, ctx }) {
   const [otwarta, setOtwarta] = useState(false);
   const domId = useIdJarvo();
   const kz = kartaZadania(x, k);
-  const karta = kz?.agent && kz.tytul ? kz : {
+  const karta = kz?.agent && kz.tytul && kz.etap ? kz : {
     ...kz, etap: kz?.etap || "czeka", agent: kz?.agent || p.agent, tytul: kz?.tytul || p.tytul || x.tekst,
   };
   const a = useAgent(karta.agent);

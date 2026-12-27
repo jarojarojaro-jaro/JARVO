@@ -115,7 +115,7 @@ def test_brak_sieci_dochodzi_do_panelu_tylko_w_trakcie_przebiegu():
     asyncio.run(przebiegi._execute_run(None, SimpleNamespace(run_id="r1", session_id="s1", put_event=zdarzenia.append)))
     siec._announce_wait(agent, ("model", 443), 60.0, 3.0)                   # po przebiegu już nie
     assert [(e["event"], e["run_id"]) for e in zdarzenia] == [("run.bez_sieci", "r1")]
-    assert ogloszone == [1.0, 2.0, 3.0] and s._PRZEBIEGI_SESJI == {}
+    assert ogloszone == [1.0, 2.0, 3.0] and s._PRZEBIEGI_SESJI == {} and s._PETLE_PRZEBIEGOW == {}
 
 
 def _kawalki(tekst: str, rozmiary: tuple[int, ...]):
