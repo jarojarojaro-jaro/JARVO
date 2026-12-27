@@ -221,6 +221,7 @@ fn zakup_na_polecenie(t: &Proba, potwierdzenie: bool) {
             "",
             None,
             Some("poprzednie"),
+            || Ok(()),
         )
         .unwrap();
     t.js(
@@ -664,6 +665,10 @@ chrome!(zrzut_zamazuje_pola_karty_w_ramce_innej_domeny, t, {
         }
         assert_ne!(px.piksel(3, 3), px.maska(), "{narzedzie}: róg strony bez pola karty");
         let (x, y) = formularz::srodek(&el["Cardholder name"]);
-        assert_ne!(px.piksel(x as usize, y as usize), px.maska(), "{narzedzie}: pole bez danych karty");
+        assert_ne!(
+            px.piksel(x as usize, y as usize),
+            px.maska(),
+            "{narzedzie}: pole bez danych karty"
+        );
     }
 });

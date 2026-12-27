@@ -221,6 +221,8 @@ impl Wejscie {
             .collect())
     }
 
+    /// `zuzyj_zgode` rusza na końcu, pod blokadą historii i po jej zapisie: gdy próby nie da się zapisać, jednorazowa
+    /// zgoda właściciela zostaje nieużyta. Gdy to zgoda się nie da zużyć, próba znika z historii (kliknięcia nie ma).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn zapisz_platnosc(
         &self,
@@ -231,6 +233,7 @@ impl Wejscie {
         zadanie: &str,
         zgoda_kliku: Option<&Map<String, Value>>,
         polecenie: Option<&str>,
+        zuzyj_zgode: impl FnOnce() -> Result<(), zgoda::BladZgody>,
     ) -> Result<(), zgoda::BladZgody> {
         if strona.is_empty() {
             return Err(zgoda::BladZgody::Wartosc("Brak strony płatności".to_owned()));
@@ -274,7 +277,12 @@ impl Wejscie {
                 },
             );
             wpisy.push(wpis);
-            self.podmien_platnosci(wpisy)?;
+            self.podmien_platnosci(&wpisy)?;
+            if let Err(e) = zuzyj_zgode() {
+                wpisy.pop();
+                self.podmien_platnosci(&wpisy)?;
+                return Err(e);
+            }
         }
         self.dziennik.zapisz(json!({
             "narzedzie": "platnosc",
@@ -307,7 +315,7 @@ impl Wejscie {
             ("polecenie".to_owned(), json!(polecenie)),
             ("odrzucona".to_owned(), json!(true)),
         ]));
-        self.podmien_platnosci(wpisy)
+        self.podmien_platnosci(&wpisy)
     }
 
     fn blokada_platnosci(&self) -> Result<jarvo_fundament::przenosne::Blokada, zgoda::BladZgody> {
@@ -316,8 +324,8 @@ impl Wejscie {
             .map_err(zgoda::BladZgody::from)
     }
 
-    fn podmien_platnosci(&self, wpisy: Vec<Map<String, Value>>) -> Result<(), zgoda::BladZgody> {
-        let wartosc = Value::Array(wpisy.into_iter().map(Value::Object).collect());
+    fn podmien_platnosci(&self, wpisy: &[Map<String, Value>]) -> Result<(), zgoda::BladZgody> {
+        let wartosc = Value::Array(wpisy.iter().cloned().map(Value::Object).collect());
         let json = jarvo_fundament::json::dumps(&wartosc, false, false, None);
         jarvo_fundament::przenosne::zapisz_atomowo(&self.plik_platnosci, json.as_bytes(), Some(0o600), 20)
             .map_err(zgoda::BladZgody::from)?;

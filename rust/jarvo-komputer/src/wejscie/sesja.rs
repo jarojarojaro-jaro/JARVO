@@ -1231,41 +1231,37 @@ impl SesjaNatywna {
         } else {
             karta.clone()
         };
+        let zuzyj = |id: &str, adres: Option<&str>| -> Result<(), zgoda::BladZgody> {
+            let zuzyta = match self.wejscie.kanban.as_deref() {
+                Some(dane) => zgoda::zuzyj_zgode_platnosci(dane, id, adres, &kto, None)?,
+                None => false,
+            };
+            if zuzyta {
+                Ok(())
+            } else {
+                Err(zgoda::BladZgody::Wartosc("Zgoda użyta lub wygasła".to_owned()))
+            }
+        };
         if let Some(p) = &polecenie
             && p.starts_with("zp_")
         {
-            let Some(dane) = self.wejscie.kanban.as_deref() else {
-                return Err(BladRezerwacji::Zgoda(zgoda::BladZgody::Wartosc(
-                    "Zgoda użyta lub wygasła".to_owned(),
-                )));
-            };
-            let ok = zgoda::zuzyj_zgode_platnosci(dane, p, None, &kto, None).map_err(BladRezerwacji::Zgoda)?;
-            if !ok {
-                return Err(BladRezerwacji::Zgoda(zgoda::BladZgody::Wartosc(
-                    "Zgoda użyta lub wygasła".to_owned(),
-                )));
-            }
+            zuzyj(p, None).map_err(BladRezerwacji::Zgoda)?;
         }
         if zgoda_kliku.is_none() && !z_sejfu && polecenie.is_none() {
             return Err(BladRezerwacji::Zgoda(zgoda::BladZgody::Wartosc(
                 "Brak uprawnienia do płatności".to_owned(),
             )));
         }
-        if let Some(z) = &*zgoda_kliku {
-            let id = z.get("id").and_then(Value::as_str).unwrap_or("");
-            let Some(dane) = self.wejscie.kanban.as_deref() else {
-                return Err(BladRezerwacji::Zgoda(zgoda::BladZgody::Wartosc(
-                    "Zgoda użyta lub wygasła".to_owned(),
-                )));
-            };
-            let ok = zgoda::zuzyj_zgode_platnosci(dane, id, Some(adres.as_str()), &kto, None)
-                .map_err(BladRezerwacji::Zgoda)?;
-            if !ok {
-                return Err(BladRezerwacji::Zgoda(zgoda::BladZgody::Wartosc(
-                    "Zgoda użyta lub wygasła".to_owned(),
-                )));
-            }
+        let kliknieta = zgoda_kliku
+            .as_ref()
+            .map(|z| z.get("id").and_then(Value::as_str).unwrap_or(""));
+        // na polecenie klik idzie także bez zapisu w historii, więc zgoda musi być zużyta przed nim
+        if polecenie.is_some()
+            && let Some(id) = kliknieta
+        {
+            zuzyj(id, Some(adres.as_str())).map_err(BladRezerwacji::Zgoda)?;
         }
+        let mut bez_zgody = false;
         let zadanie = self.klucz_ekranu().to_python_string();
         self.wejscie
             .zapisz_platnosc(
@@ -1276,8 +1272,20 @@ impl SesjaNatywna {
                 &zadanie,
                 zgoda_kliku.as_ref(),
                 polecenie.as_deref(),
+                || match kliknieta {
+                    Some(id) if polecenie.is_none() => {
+                        zuzyj(id, Some(adres.as_str())).inspect_err(|_| bez_zgody = true)
+                    }
+                    _ => Ok(()),
+                },
             )
-            .map_err(BladRezerwacji::Zapis)
+            .map_err(|e| {
+                if bez_zgody {
+                    BladRezerwacji::Zgoda(e)
+                } else {
+                    BladRezerwacji::Zapis(e)
+                }
+            })
     }
 
     pub(crate) fn do_agenta(&self, wiadomosc: Value) {

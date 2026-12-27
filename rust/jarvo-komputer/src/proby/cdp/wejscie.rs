@@ -329,6 +329,7 @@ pub(crate) fn zapisz_platnosc(probe: &Probe, msg: &Value) -> Result<Value, BladP
             zadanie,
             zgoda.as_ref(),
             polecenie.as_deref(),
+            || Ok(()),
         )
         .map_err(BladProby::z_zgody)?;
     Ok(Value::Null)

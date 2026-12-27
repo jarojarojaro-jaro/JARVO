@@ -401,6 +401,58 @@ fn niewazna_zgoda_z_panelu_zatrzymuje_klik_platnosci_na_polecenie() {
     }
 }
 
+/// Zgoda na jedną płatność (bez trybu na polecenie) zostaje właścicielowi, gdy klik nie wychodzi, bo próby nie da się
+/// zapisać. Udany klik zużywa ją jak dotąd, a zgoda cofnięta w ostatniej chwili nie zostawia próby o nieznanym wyniku.
+#[test]
+fn zgoda_na_platnosc_zostaje_gdy_proby_nie_da_sie_zapisac() {
+    let s = Scena::nowa();
+    let dane = s.katalog.sciezka().to_owned();
+    let id = decyzja_kasy(&dane, false);
+    let uzyta = || {
+        let zgody = zgoda::zgody_platnosci(&dane).unwrap();
+        let z = zgody.iter().find(|z| z["id"] == json!(id)).unwrap();
+        !z["uzyta_at"].is_null()
+    };
+    let klik = || s.sesja._krok("click", json!({"element_token": "s1:4", "window_id": 3}));
+    let historia = dane.join("komputer/platnosci.json");
+
+    let psuj = historia.clone();
+    *zamek(&s.atrapa.przy_migawce) = Some(Box::new(move || std::fs::write(psuj, "{").unwrap()));
+    let w = klik();
+    assert_eq!(w["structuredContent"]["rule"], "platnosc_zapis", "{w}");
+    assert!(!uzyta(), "klik nie wyszedł, a zgoda jest zużyta: {w}");
+
+    // równoległa próba tej samej płatności zapisana między oceną a kliknięciem
+    std::fs::remove_file(&historia).unwrap();
+    let wejscie = Arc::clone(&s.wejscie);
+    *zamek(&s.atrapa.przy_migawce) = Some(Box::new(move || {
+        wejscie
+            .zapisz_platnosc("sklep.test", "Kasa", "", false, "", None, None, || Ok(()))
+            .unwrap();
+    }));
+    let w = klik();
+    assert_eq!(w["structuredContent"]["rule"], "platnosc_zapis", "{w}");
+    assert!(!uzyta(), "{w}");
+
+    std::fs::remove_file(&historia).unwrap();
+    let w = klik();
+    assert_eq!(w["structuredContent"]["ok"], true, "{w}");
+    assert!(uzyta(), "udany klik zużywa zgodę: {w}");
+    assert_eq!((s.platnosci(), w["isError"] == json!(true)), (1, false), "{w}");
+
+    let s = Scena::nowa();
+    let dane = s.katalog.sciezka().to_owned();
+    decyzja_kasy(&dane, false);
+    let cofnij = dane.clone();
+    *zamek(&s.atrapa.przy_migawce) = Some(Box::new(move || {
+        decyzja_kasy(&cofnij, true);
+    }));
+    let w = s.sesja._krok("click", json!({"element_token": "s1:4", "window_id": 3}));
+    assert_eq!(w["structuredContent"]["rule"], "platnosc_zgoda", "{w}");
+    let wpisy = s.wejscie._platnosci().unwrap();
+    assert_eq!((wpisy.len(), &wpisy[0]["odrzucona"]), (1, &json!(true)), "{wpisy:?}");
+}
+
 #[test]
 fn drugie_zadanie_z_id_w_toku_jest_odrzucone() {
     let mut s = Scena::nowa();
