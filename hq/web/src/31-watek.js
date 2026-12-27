@@ -244,10 +244,10 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     // Po odsłonięciu pozycja może być ta sama i przeglądarka nie wyśle scroll.
     if (el) pam.current.t = el.scrollTop;
   }, [granica, pierwsza]);
-  const wczesniej = () => {
+  const wczesniej = (klik) => {
     const el = scroller.current, o = stanOsi.current;
     if (!el || !o || (!od && !o.przed) || o.laduje || doczytuje.current != null) return;
-    doczytuje.current = { id: pierwsza };
+    doczytuje.current = { id: pierwsza, klik };
     zapamietajWidoczne();
     if (od) odswiezOkno((n) => n + 1);
     else akcje.wczesniejsze(id);
@@ -266,7 +266,15 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   React.useLayoutEffect(() => {
     if (skok.current) { const f = skok.current; skok.current = null; f(); }
     trzymajWidoczne();
-    if (os && !os.laduje) doczytuje.current = null;
+    if (!os || os.laduje) return;
+    // Przycisk to prośba o historię: odpowiedź pisana na dole nie ściąga już widoku, jeśli dół uciekł z ekranu. Samo
+    // dociąganie krótkiej osi stojącej na dole dalej śledzi odpowiedź.
+    const el = scroller.current;
+    if (el && doczytuje.current?.klik) {
+      naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
+      setPokazDol(!naDole.current);
+    }
+    doczytuje.current = null;
   }, [pierwsza, os && os.laduje]);
   useEffect(() => {
     const el = gora.current;
@@ -301,7 +309,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     <div class="j-watek-s" ref=${scroller} onScroll=${naScroll}>${przed}
       <div class="j-os" role="log" aria-live="off" tabIndex="0" aria-label=${(watek && watek.tytul) || T("watek.bez_tytulu")} ref=${tresc}>
         <div ref=${gora} class="j-os-gora"></div>
-        ${os && (od > 0 || os.przed) && html`<button type="button" class="j-link j-wczesniej" disabled=${os.laduje} onClick=${wczesniej}>
+        ${os && (od > 0 || os.przed) && html`<button type="button" class="j-link j-wczesniej" disabled=${os.laduje} onClick=${() => wczesniej(true)}>
           ${os.laduje ? html`<${Spinner}/>` : null}${T("os.wczesniejsze")}</button>`}
         ${!os && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
         ${os && !pozycje.length && html`<p class="j-os-pusto">${T("watek.pusty")}</p>`}
