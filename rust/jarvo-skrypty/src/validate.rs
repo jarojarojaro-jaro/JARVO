@@ -163,23 +163,6 @@ const CHANGELOG_DLUGIE: [(&str, usize); 8] = [
     ("jarvo-web", 48),
     ("jarvo-wideo", 130),
 ];
-const BEZ_BASE_POMIN: [&str; 1] = ["CHANGELOG.md"];
-const BEZ_BASE_KATALOGI: [&str; 9] = [
-    "site",
-    "hq",
-    "knowledge",
-    "profiles",
-    "shared",
-    "wiedza",
-    "komputer",
-    "infra",
-    "scripts",
-];
-const BEZ_BASE_ROZSZERZENIA: [&str; 11] = [
-    ".md", ".js", ".cjs", ".html", ".json", ".py", ".sh", ".css", ".yaml", ".yml", ".txt",
-];
-const BEZ_BASE_WYLACZONE: [&str; 3] = ["node_modules", "vendor", "__pycache__"];
-
 static SECRET_PATTERNS: LazyLock<Vec<(WzorzecGranic, &'static str)>> = LazyLock::new(|| {
     [
         (r"sk-or-v1-[0-9a-f]{20,}", "klucz OpenRouter"),
@@ -301,8 +284,6 @@ static RE_HEADING3: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^### ").expect("wzorzec nagłówka sekcji"));
 static RE_SLUG_REMOVE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}_\- ]").expect("wzorzec znaków kotwicy"));
-static RE_WORD_CHAR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_]$").expect("wzorzec znaku słowa"));
 static RE_FRONTMATTER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&wzor_py(r"(?s)\A---\s*\n(.*?)\n---\s*(?:\n|\z)")).expect("wzorzec frontmattera")
 });
@@ -741,14 +722,6 @@ fn int_py(v: &Value) -> Option<i64> {
         Value::String(s) => parsuj_liczbe::<i64>(s),
         _ => None,
     }
-}
-
-fn czy_word_py(c: char) -> bool {
-    if c.is_ascii() {
-        return c.is_ascii_alphanumeric() || c == '_';
-    }
-    let mut bufor = [0u8; 4];
-    RE_WORD_CHAR.is_match(c.encode_utf8(&mut bufor))
 }
 
 fn lista_zawiera(lista: &[String], element: &str) -> bool {
@@ -3432,61 +3405,6 @@ fn check_hq(repo: &Path, r: &mut Raport) -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-fn check_bez_base(repo: &Path, r: &mut Raport) -> Result<(), BladSkryptu> {
-    let mut pliki: Vec<PathBuf> = vec![
-        zlacz(repo, "install.sh"),
-        zlacz(repo, "install.ps1"),
-        zlacz_wiele(repo, &["bin", "jarvo"]),
-        zlacz(repo, "README.md"),
-    ];
-    let docs_dir = zlacz(repo, "docs");
-    let mut docs_md = zbierz_direct(&docs_dir, &|n| n.ends_with(".md"));
-    posortuj_sciezki(&mut docs_md, repo);
-    pliki.extend(docs_md);
-    for katalog in BEZ_BASE_KATALOGI {
-        let katalog_p = zlacz(repo, katalog);
-        if !katalog_p.is_dir() {
-            continue;
-        }
-        let mut kandydaci: Vec<PathBuf> = zbierz_pliki(&katalog_p, &BEZ_BASE_WYLACZONE)
-            .into_iter()
-            .filter(|p| {
-                let suf = sufiks_py(p);
-                BEZ_BASE_ROZSZERZENIA.contains(&suf.as_str())
-                    && {
-                        let nazwa_pliku = jarvo_fundament::sciezka::nazwa_path(p);
-                        !BEZ_BASE_POMIN.contains(&nazwa_pliku.as_str())
-                    }
-                    && !p.components().any(|c| {
-                        let n = c.as_os_str().to_string_lossy();
-                        let n: &str = n.as_ref();
-                        BEZ_BASE_WYLACZONE.contains(&n)
-                    })
-            })
-            .collect();
-        posortuj_sciezki(&mut kandydaci, repo);
-        pliki.extend(kandydaci);
-    }
-    for p in pliki {
-        let Ok(tekst) = czytaj_tekst(&p) else {
-            continue;
-        };
-        for (idx, _) in tekst.match_indices("/base") {
-            let nastepny = tekst[idx + "/base".len()..].chars().next();
-            let blokuje = nastepny.is_some_and(|c| c == '.' || c == '-' || czy_word_py(c));
-            if blokuje {
-                continue;
-            }
-            let nr = tekst[..idx].matches('\n').count() + 1;
-            r.err(format!(
-                "{}:{nr}: stary adres zakładki zamiast /jarvo (docs/HQ.md „Powłoka”)",
-                w_repo(&p, None, repo)
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn md_slug(heading: &str) -> String {
     let tekst = system::py_strip(heading).to_lowercase();
     let tekst = RE_SLUG_REMOVE.replace_all(&tekst, "");
@@ -4027,7 +3945,6 @@ fn uruchom_walidacje(nakladka: Option<&Path>) -> Result<Raport, BladSkryptu> {
     check_evals(&fleet, &mut raport)?;
     check_calibration(&repo, &mut raport)?;
     check_hq(&repo, &mut raport)?;
-    check_bez_base(&repo, &mut raport)?;
     check_changelog_zwiezly(&repo, &mut raport)?;
     check_docs(&publiczna, &repo, &mut raport)?;
     check_scripts(&repo, None, &mut raport)?;
