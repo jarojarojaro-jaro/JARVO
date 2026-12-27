@@ -548,9 +548,9 @@ impl Archiwum {
              ON CONFLICT(raport_id) DO NOTHING",
             params![teraz, teraz - SWIEZE_S],
         )?;
-        let nowe: Vec<(Wpis, String)> = {
+        let nowe = {
             let mut stmt = tx.prepare(
-                "SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.jednorazowa FROM raporty r \
+                "SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.jednorazowa, r.sesja, r.blad FROM raporty r \
                  WHERE r.ts <= ? AND NOT EXISTS (SELECT 1 FROM losy l WHERE l.raport_id = r.id) ORDER BY r.ts",
             )?;
             let wiersze = stmt.query_map([teraz], |r| {
@@ -563,14 +563,16 @@ impl Archiwum {
                         tekst: red::oczysc(&r.get::<_, String>(5)?),
                         przypomnienie: r.get(6)?,
                     },
-                    r.get(2)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, bool>(8)?,
                 ))
             })?;
-            wiersze.collect::<Result<_, _>>()?
+            wiersze.collect::<Result<Vec<_>, _>>()?
         };
         let mut wpisy = Vec::new();
         let mut pelne = HashMap::new();
-        for (mut w, rodzaj) in nowe {
+        for (mut w, rodzaj, sesja, blad) in nowe {
             if rodzaj == "karta"
                 && let Some((zadanie, _)) = w.id.rsplit_once('/')
                 && let Some(tekst) = tx
@@ -590,20 +592,33 @@ impl Archiwum {
                 los(&tx, &w.id, "reszta", None, teraz)?;
                 continue;
             }
-            pelne.insert(w.id.clone(), red::z_data(w.ts, &w.tekst));
-            // Powtórki rutyn rozpoznało już archiwum. Podobieństwo wierszy służy wyłącznie
-            // do wyboru fragmentu, gdy cały raport nie mieści się w pytaniu do modelu.
-            if !w.przypomnienie && !matches!(rodzaj.as_str(), "karta" | "praca") && red::za_dlugi_wpis(&w.tekst) {
+            let mut poprzednie = Vec::new();
+            if !w.przypomnienie && !matches!(rodzaj.as_str(), "karta" | "praca" | super::RODZAJ_GLOWNY) {
                 let mut stmt = tx.prepare(
-                    "SELECT tekst FROM raporty WHERE profil = ? AND rodzaj = ? AND ts < ? ORDER BY ts DESC LIMIT ?",
+                    "SELECT tekst, blad FROM raporty WHERE profil = ? AND rodzaj = ? AND sesja IS ? \
+                     AND (ts, id) < (?, ?) ORDER BY ts DESC, id DESC LIMIT ?",
                 )?;
-                let wiersze = stmt.query_map(params![w.profil, rodzaj, w.ts, red::POPRZEDNICH as i64], |r| r.get(0))?;
-                let poprzednie = wiersze.collect::<Result<Vec<String>, _>>()?;
-                if !poprzednie.is_empty()
-                    && let Some(nowe) = red::nowe_linie(&w.tekst, &poprzednie)
-                {
-                    w.tekst = nowe;
+                let mut rows = stmt.query(params![w.profil, rodzaj, sesja, w.ts, w.id, red::POPRZEDNICH as i64])?;
+                if let Some(r) = rows.next()? {
+                    let ostatni = red::oczysc(&r.get::<_, String>(0)?);
+                    if blad == r.get::<_, bool>(1)? && streszczenie::ten_sam_wynik(&ostatni, &w.tekst) {
+                        los(&tx, &w.id, "powtorka", None, teraz)?;
+                        continue;
+                    }
+                    if red::za_dlugi_wpis(&w.tekst) {
+                        poprzednie.push(ostatni);
+                        while let Some(r) = rows.next()? {
+                            poprzednie.push(red::oczysc(&r.get::<_, String>(0)?));
+                        }
+                    }
                 }
+            }
+            pelne.insert(w.id.clone(), red::z_data(w.ts, &w.tekst));
+            // Brak skrótu nie jest dowodem powtórki: mogło np. zniknąć ostrzeżenie.
+            if !poprzednie.is_empty()
+                && let Some(nowe) = red::nowe_linie(&w.tekst, &poprzednie)
+            {
+                w.tekst = nowe;
             }
             wpisy.push(w);
         }
@@ -1886,6 +1901,24 @@ mod testy {
         let wpisy = p.a.wpisy_sprawy(id).unwrap().unwrap();
         assert_eq!(wpisy[0]["tekst"], "Strona jest już dostępna dla klientów.");
         assert_eq!(wpisy[1]["tekst"], "Powstała pierwsza wersja strony.");
+    }
+
+    #[test]
+    fn runda2_powtorka_krotka_i_dluga_nie_budzi_modelu() {
+        let dlugi = "Raport sklepu bez zmian.\n".repeat(300);
+        for (stary, nowy) in [
+            ("Pomiary: 1", "Pomiary: 2"),
+            ("Checked at 12:10", "Checked at 12:11"),
+            (dlugi.as_str(), dlugi.as_str()),
+        ] {
+            let p = Proba::nowa();
+            p.wpis("w1", TERAZ - 60.0, stary, false);
+            p.a.redaguj(TERAZ, false, &mut model(r#"{"karty":[]}"#.into())).unwrap();
+            p.wpis("w2", TERAZ + 60.0, nowy, false);
+            p.a.redaguj(TERAZ + 120.0, false, &mut |_, _| panic!("powtórka budzi model"))
+                .unwrap();
+            assert_eq!(p.los("w2"), "powtorka");
+        }
     }
 
     #[test]
