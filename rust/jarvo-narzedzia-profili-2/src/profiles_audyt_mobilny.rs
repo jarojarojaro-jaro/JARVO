@@ -771,7 +771,7 @@ static ENCJE_HTML5: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::ne
 static ATR_CHARREF_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*)[;=]?").expect("poprawny wzór"));
 
-fn encja(nazwa: &str) -> Option<&'static str> {
+pub(crate) fn encja(nazwa: &str) -> Option<&'static str> {
     ENCJE_HTML5.get(nazwa).copied()
 }
 
@@ -838,7 +838,7 @@ fn dopasuj_charref(tekst: &str, start: usize) -> Option<(usize, String)> {
     Some((1 + i, format!("&{grupa}")))
 }
 
-fn html_unescape(tekst: &str) -> String {
+pub(crate) fn html_unescape(tekst: &str) -> String {
     if !tekst.contains('&') {
         return tekst.to_owned();
     }
