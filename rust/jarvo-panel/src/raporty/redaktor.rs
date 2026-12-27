@@ -412,6 +412,33 @@ fn pytania_agentow(wpisy: &[Wpis]) -> Vec<(usize, String)> {
     pytania
 }
 
+/// Kolejność identyfikatorów nie zmienia treści. Nowy identyfikator może być kopią
+/// ostatniego źródła z drugiej rutyny, ale nie wystarczy do tego ten sam tytuł karty.
+fn te_same_zrodla(db: &Connection, stara: &Karta, nowa: &Karta) -> rusqlite::Result<bool> {
+    for id in nowa.zrodla.iter().filter(|z| !stara.zrodla.contains(z)) {
+        let Some(ostatni) = stara.zrodla.last() else {
+            return Ok(false);
+        };
+        let kopia = db
+            .query_row(
+                "SELECT a.tekst, b.tekst FROM raporty a JOIN raporty b ON a.profil = b.profil \
+                 AND a.sesja IS b.sesja AND a.blad = b.blad WHERE a.id = ? AND b.id = ? AND NOT b.jednorazowa",
+                params![ostatni, id],
+                |r| {
+                    Ok(streszczenie::ten_sam_wynik(
+                        &r.get::<_, String>(0)?,
+                        &r.get::<_, String>(1)?,
+                    ))
+                },
+            )
+            .optional()?;
+        if kopia != Some(true) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Bez nowego źródła samo ponowne zredagowanie tych samych zdań nie zmienia widoku.
 fn ten_sam_widok(a: &Karta, b: &Karta) -> bool {
     a.rodzaj == b.rodzaj
@@ -771,7 +798,15 @@ impl Archiwum {
             }
             red::wygladz(&mut karta, &nazwy);
             let sprawa = match nr.and_then(|n| teraz_w_bazie.get(&n)) {
-                Some(s) if s.karta.zrodla == karta.zrodla && ten_sam_widok(&s.karta, &karta) => continue,
+                Some(s) if ten_sam_widok(&s.karta, &karta) && te_same_zrodla(&tx, &s.karta, &karta)? => {
+                    for z in karta.zrodla.iter().filter(|z| w.wpisy.iter().any(|x| x.id == **z)) {
+                        tx.execute(
+                            "UPDATE losy SET los = 'powtorka', sprawa = ? WHERE raport_id = ? AND los = 'reszta'",
+                            params![s.id, z],
+                        )?;
+                    }
+                    continue;
+                }
                 Some(s) => {
                     let stan = red::stan_po_karcie(s, &karta);
                     let wrocila = stan == Stan::Otwarta && s.stan != Stan::Otwarta;
@@ -1988,6 +2023,21 @@ mod testy {
         );
         assert_eq!(odswiezone.aktualizacje().unwrap()["wierzch"], json!([]));
         assert_eq!(odswiezone.licznik().unwrap()["nieprzeczytane"], 0);
+    }
+
+    #[test]
+    fn runda2_ta_sama_tresc_z_drugiego_zrodla_nie_odswieza_karty() {
+        let p = Proba::nowa();
+        let id = p.oobe();
+        p.a.obejrzane().unwrap();
+        let wpisy = p.a.wpisy_sprawy(id).unwrap().unwrap();
+        let tekst = wpisy[0]["tekst"].as_str().unwrap();
+        p.wpis_zrodla("w2", "jarvo-hacker", "drugi", TERAZ + 60.0, tekst);
+        p.czas(TERAZ + 120.0);
+        p.a.redaguj(TERAZ + 120.0, false, &mut model(decyzja(Value::Null, "W1")))
+            .unwrap();
+        assert_eq!((p.los("w2").as_str(), p.nieprzeczytane()), ("powtorka", 0));
+        assert_eq!(p.sprawa(id).zmieniona, TERAZ);
     }
 
     #[test]
