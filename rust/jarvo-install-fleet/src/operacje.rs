@@ -1,7 +1,7 @@
 //! Pomocnicze kroki instalacji floty: scalanie configu hosta i sekretów, model wybrany w panelu, włączanie
 //! wtyczki, ustawienia profili i motywy „Fosfor”.
 
-use jarvo_build::fleet::{calibration_section, model_family};
+use jarvo_build::fleet::{NAGLOWEK_KALIBRACJI_EN, calibration_section, model_family};
 use jarvo_build::util::Wynik;
 use std::fs;
 use std::path::Path;
@@ -264,7 +264,14 @@ fn recalibrate_soul(soul: &str, model_id: &str, app: &Path) -> Wynik<Option<Stri
         .captures(soul)
         .and_then(|c| c.get(1))
         .is_some_and(|x| x.as_str() == "orkiestrator");
-    let nowa = calibration_section(app, model_id, orkiestrator)?;
+    // Przywrócenie modelu nie zmienia języka już zbudowanego profilu. Może to być
+    // agent prywatny albo pierwsza instalacja bez zapisanego jeszcze USER.md.
+    let en = m
+        .as_str()
+        .lines()
+        .nth(1)
+        .is_some_and(|l| l.starts_with(NAGLOWEK_KALIBRACJI_EN));
+    let nowa = calibration_section(app, model_id, orkiestrator, en)?;
     Ok(Some(format!("{}{}{}", &soul[..m.start()], nowa, &soul[m.end()..])))
 }
 
@@ -779,6 +786,23 @@ pub(crate) fn install_themes(repo: &Path, home: &Path) -> Result<Vec<String>, Bl
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    #[test]
+    fn jezyk_kalibracji_bez_profilu_wlasciciela() {
+        let katalog = tempfile::tempdir().unwrap();
+        let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let prof = katalog.path().join("profiles/jarvo");
+        fs::create_dir_all(&prof).unwrap();
+        let soul = prof.join("SOUL.md");
+        let poczatek = calibration_section(&app, "gpt-6-luna", true, true).unwrap();
+        fs::write(&soul, format!("Jarvo\n{poczatek}\n")).unwrap();
+        recalibrate(&prof, Some("claude-opus-5"), &app, &mut Vec::new());
+        let wynik = fs::read_to_string(soul).unwrap();
+        assert!(
+            wynik.contains("## How I work with this model (claude-opus-5)"),
+            "{wynik}"
+        );
+    }
 
     #[test]
     fn wtyczki_z_uszkodzonego_configu_to_blad_a_nie_pusta_lista() {

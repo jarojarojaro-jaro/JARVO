@@ -508,6 +508,7 @@ fn uklad_z_argumentow(args: &Argumenty, app: &Path, env: &Env) -> Wynik<UkladBud
         sciezka_ukladu(&chrome_raw, &system, "chrome")?
     };
     Ok(UkladBudowy {
+        en: false,
         system,
         dane,
         repo,
@@ -603,7 +604,7 @@ fn stan_nakladki(n: Option<&Path>, env: &Env) -> Wynik<Option<Value>> {
     Ok(Some(Value::Object(m)))
 }
 
-fn build_host(app: &Path, fleet: &Fleet, out: &Path, uklad: &UkladBudowy) -> Wynik<()> {
+pub(crate) fn build_host(app: &Path, fleet: &Fleet, out: &Path, uklad: &UkladBudowy) -> Wynik<()> {
     let template = app.join("profiles").join("_host").join("config.yaml");
     let val = util::wczytaj_yaml(&template)?;
     let mut cfg = match val {
@@ -673,7 +674,7 @@ fn build_host(app: &Path, fleet: &Fleet, out: &Path, uklad: &UkladBudowy) -> Wyn
         &format!("{header}{}", util::dump_yaml(&Value::Object(cfg))),
     )?;
     util::kopiuj_plik(
-        &app.join("profiles").join("_host").join("SOUL.md"),
+        &fleet::wersja(app.join("profiles").join("_host").join("SOUL.md"), uklad.en),
         &out.join("SOUL.md"),
     )?;
     let mut srodowisko = Map::new();
@@ -682,6 +683,82 @@ fn build_host(app: &Path, fleet: &Fleet, out: &Path, uklad: &UkladBudowy) -> Wyn
         Value::String(fleet::polecenie_stt(uklad)),
     );
     util::write_json(&out.join("srodowisko.json"), &Value::Object(srodowisko))
+}
+
+/// Zapisany język właściciela ma pierwszeństwo przed językiem pierwszej instalacji.
+pub(crate) fn angielski(knowledge: &Path, env: &Env) -> Wynik<bool> {
+    let profil = knowledge.join(jarvo_skarbiec::jezyk::PROFIL);
+    if !profil.try_exists().map_err(|e| Blad::systemu(e, &profil))? {
+        return Ok(env.get("JARVO_PIERWSZY_JEZYK") == Some("en"));
+    }
+    Ok(jarvo_skarbiec::jezyk::po_angielsku(&czytaj_tekst(&profil)?))
+}
+
+pub(crate) struct Protokoly {
+    en: bool,
+    domyslny: String,
+    prywatny: Option<String>,
+}
+
+impl Protokoly {
+    pub(crate) fn wczytaj(fleet: &Fleet, en: bool) -> Wynik<Self> {
+        let rel = fleet.raw["shared"]["protocol"]
+            .as_str()
+            .ok_or_else(|| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, "protocol")))?;
+        let domyslny = czytaj_tekst(&fleet::wersja(fleet.app.join(rel), en))?;
+        let prywatny = if en && fleet.agents.iter().any(|a| a.root.is_some() && a.status == "active") {
+            Some(czytaj_tekst(&fleet.app.join(rel))?)
+        } else {
+            None
+        };
+        Ok(Self { en, domyslny, prywatny })
+    }
+}
+
+pub(crate) fn prompt(
+    fleet: &Fleet,
+    agent: &Agent,
+    katalog: &Path,
+    protokoly: &Protokoly,
+    tokens: &[(String, String)],
+) -> Wynik<(String, String)> {
+    let en = agent.angielski_prompt(protokoly.en);
+    let protocol = if en {
+        &protokoly.domyslny
+    } else {
+        protokoly.prywatny.as_ref().unwrap_or(&protokoly.domyslny)
+    };
+    let soul = fleet::soul_w_jezyku(katalog, en)?;
+    if !soul.contains(fleet::PROTOCOL_MARKER) {
+        return wyjscie(format!(
+            "[{}] SOUL.md ani {} nie ma znacznika {}",
+            agent.name,
+            fleet::ZASADY_FILE,
+            fleet::PROTOCOL_MARKER
+        ));
+    }
+    let (_, model) = fleet.model_agenta(agent)?;
+    let szef = agent.name == fleet.orchestrator();
+    let calibration = fleet::calibration_section(&fleet.app, &model, szef, en)?;
+    let prot = fleet::protocol_for(protocol, szef);
+    let mut soul = soul.replace(
+        fleet::PROTOCOL_MARKER,
+        &format!("{}\n\n{calibration}", prot.trim_matches(system::py_isspace)),
+    );
+    if szef {
+        soul = soul.replace(fleet::ROSTER_MARKER, &fleet::render_roster_summary(fleet, en));
+    }
+    if soul.contains(fleet::MAPA_MARKER) {
+        let sciezki = fleet::sciezki_mapy(tokens, &agent.name, en);
+        let rdzen = fleet::rdzen_mapy(fleet, &sciezki, &agent.name, en)?;
+        soul = soul.replace(fleet::MAPA_MARKER, &rdzen);
+    }
+    let (soul, koniec) = fleet::wydziel_koniec(&soul);
+    let mut koniec = fleet::render_tokens(&koniec, tokens);
+    if !koniec.is_empty() {
+        koniec.push('\n');
+    }
+    Ok((fleet::render_tokens(&soul, tokens), koniec))
 }
 
 #[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołanie budowy agenta z jarvo skrypt build
@@ -693,7 +770,7 @@ fn build_agent(
     out_root: &Path,
     lock: &Value,
     resolver: &mut SourceResolver,
-    protocol: &str,
+    protokoly: &Protokoly,
     env_plik: &Env,
     hermes_src: Option<&Path>,
     zatwierdzone: &[String],
@@ -705,7 +782,10 @@ fn build_agent(
     let src = agent.dir();
     let dest = out_root.join(&agent.name);
     let wzorce_ignore: Vec<String> = zrodla::COPY_IGNORE.iter().map(|s| (*s).to_owned()).collect();
-    let ignoruj = |nazwa: &str| wzorce_ignore.iter().any(|w| util::fnmatchcase(nazwa, w));
+    let ignoruj = |nazwa: &str| {
+        matches!(nazwa, "SOUL.en.md" | "MAPA.en.md" | "ZASADY.en.md")
+            || wzorce_ignore.iter().any(|w| util::fnmatchcase(nazwa, w))
+    };
     util::kopiuj_drzewo(&src, &dest, &ignoruj, false)?;
     if agent.wlasny {
         let szablon_dir = app.join(fleet::WLASNY_SZABLON);
@@ -757,42 +837,15 @@ fn build_agent(
             true,
         )?;
     }
-    let soul_path = dest.join("SOUL.md");
-    let soul = fleet::soul_zrodlo(&dest)?;
+    let katalog = if agent.wlasny { &dest } else { &src };
+    let (soul, koniec) = prompt(fleet, agent, katalog, protokoly, &tokens)?;
     usun_plik_jesli_jest(&dest.join(fleet::ZASADY_FILE))?;
     usun_plik_jesli_jest(&dest.join(fleet::MAPA_FILE))?;
-    if !soul.contains(fleet::PROTOCOL_MARKER) {
-        return wyjscie(format!(
-            "[{}] SOUL.md ani {} nie ma znacznika {}",
-            agent.name,
-            fleet::ZASADY_FILE,
-            fleet::PROTOCOL_MARKER
-        ));
-    }
-    let (_, model_agenta) = fleet.model_agenta(agent)?;
-    let calibration = fleet::calibration_section(app, &model_agenta, agent.name == fleet.orchestrator())?;
-    let prot = fleet::protocol_for(protocol, agent.name == fleet.orchestrator());
-    let mut soul = soul.replace(
-        fleet::PROTOCOL_MARKER,
-        &format!("{}\n\n{calibration}", prot.trim_matches(system::py_isspace)),
-    );
-    if agent.name == fleet.orchestrator() {
-        soul = soul.replace(fleet::ROSTER_MARKER, &fleet::render_roster_summary(fleet));
-    }
-    if soul.contains(fleet::MAPA_MARKER) {
-        let sciezki_mapy = fleet::sciezki_mapy(&tokens, &agent.name);
-        let rdzen = fleet::rdzen_mapy(fleet, &sciezki_mapy, &agent.name)?;
-        soul = soul.replace(fleet::MAPA_MARKER, &rdzen);
-    }
-    let (soul, koniec) = fleet::wydziel_koniec(&soul);
     usun_plik_jesli_jest(&dest.join(fleet::KRYTYCZNE_FILE))?;
     if !koniec.is_empty() {
-        zapisz(
-            &dest.join(fleet::KRYTYCZNE_FILE),
-            &format!("{}\n", fleet::render_tokens(&koniec, &tokens)),
-        )?;
+        zapisz(&dest.join(fleet::KRYTYCZNE_FILE), &koniec)?;
     }
-    zapisz(&soul_path, &fleet::render_tokens(&soul, &tokens))?;
+    zapisz(&dest.join("SOUL.md"), &soul)?;
     let mut profile = Map::new();
     profile.insert("description".to_owned(), Value::String(agent.description.clone()));
     profile.insert("description_auto".to_owned(), Value::Bool(false));
@@ -1088,7 +1141,7 @@ fn przebieg(
     env_process: &Env,
     log: &mut dyn FnMut(&str) -> Result<(), Blad>,
 ) -> Wynik<i32> {
-    let uklad = uklad_z_argumentow(args, app, env_process)?;
+    let mut uklad = uklad_z_argumentow(args, app, env_process)?;
     let mut fleet = fleet::load_fleet(app, env_process, None, None, &mut *log)?;
     let lock = fleet::load_lock(app, env_process, None)?;
     let out = resolve_sciezka(&args.out)?;
@@ -1148,6 +1201,11 @@ fn przebieg(
         .join(", ");
     pisz(log, &format!("Modele: {} · {tier_text}", fleet.provider()))?;
     let sciezki_tokenow = fleet::sciezki_floty(&fleet, &uklad)?;
+    let (_, knowledge) = sciezki_tokenow
+        .iter()
+        .find(|(k, _)| k == "KNOWLEDGE_DIR")
+        .expect("KNOWLEDGE_DIR");
+    uklad.en = angielski(Path::new(knowledge), env_process)?;
     let jarvo_dir = sciezki_tokenow
         .iter()
         .find(|(k, _)| k.as_str() == "JARVO_DIR")
@@ -1186,14 +1244,7 @@ fn przebieg(
             uklad.system, uklad.dane, program, uklad.py
         ),
     )?;
-    let protocol_rel = fleet
-        .raw
-        .get("shared")
-        .and_then(Value::as_object)
-        .and_then(|s| s.get("protocol"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, "protocol")))?;
-    let protocol = czytaj_tekst(&app.join(protocol_rel))?;
+    let protokoly = Protokoly::wczytaj(&fleet, uklad.en)?;
     let profiles_out = out.join("profiles");
     if profiles_out.exists() {
         util::remove_tree(&profiles_out, &mut *log)?;
@@ -1273,7 +1324,7 @@ fn przebieg(
             &profiles_out,
             &lock,
             &mut resolver,
-            &protocol,
+            &protokoly,
             &env_plik,
             hermes_src.as_deref(),
             &zatwierdzone,
@@ -1326,7 +1377,14 @@ fn przebieg(
     pisz(log, &format!("✓ Jarvo HQ: {hq_rel}"))?;
     let dane_wiedzy = wiedza::wiedza_fleet(app, env_process, &fleet, &profiles_out)?;
     util::write_json(&out.join("wiedza").join("fleet.json"), &dane_wiedzy)?;
-    let n_repo = wiedza::repo_do_skarbca(app, env_process, &fleet, &out.join("wiedza").join("repo"), &dane_wiedzy)?;
+    let n_repo = wiedza::repo_do_skarbca(
+        app,
+        env_process,
+        &fleet,
+        &out.join("wiedza").join("repo"),
+        &dane_wiedzy,
+        uklad.en,
+    )?;
     let n_toz = wiedza::tozsamosc_do_skarbca(
         env_process,
         &fleet,
@@ -1508,6 +1566,7 @@ fn przebieg(
         Value::String(chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S+00:00").to_string()),
     );
     manifest.insert("repo_rev".to_owned(), Value::String(repo_rev));
+    manifest.insert("jezyk".to_owned(), Value::from(if uklad.en { "en" } else { "pl" }));
     manifest.insert("agents".to_owned(), Value::Array(summary));
     manifest.insert("nakladka".to_owned(), nakladka.unwrap_or(Value::Null));
     let mut modele = Map::new();

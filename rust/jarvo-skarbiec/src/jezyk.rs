@@ -10,17 +10,15 @@ pub const PROFIL: &str = "user/USER.md";
 /// Wartość pola „Język” u kogoś, kto ma Jarva po angielsku. Każda inna wartość znaczy polski.
 pub const ANGIELSKI: &str = "angielski: pisz do mnie i oddawaj wyniki po angielsku";
 
+/// Wspólny odczyt i zapis pola „Język”. Podobne etykiety, np. „Języki obce”, należą do właściciela.
+pub fn pole_jezyka(linia: &str) -> Option<&str> {
+    let (etykieta, wartosc) = py_strip(linia).strip_prefix('-')?.split_once(':')?;
+    (py_strip(etykieta).to_lowercase() == "język").then(|| py_strip(wartosc))
+}
+
 /// Czy treść `USER.md` mówi, że właściciel ma Jarva po angielsku (pierwsza linia `- Język: …`).
 pub fn po_angielsku(user_md: &str) -> bool {
-    user_md
-        .lines()
-        .filter_map(|l| py_strip(l).strip_prefix('-'))
-        .map(|l| l.trim_start())
-        .find(|l| l.to_lowercase().starts_with("język"))
-        .is_some_and(|l| {
-            let wartosc: String = l.chars().skip("język".chars().count()).collect();
-            py_strip(wartosc.trim_start_matches([' ', ':'])) == ANGIELSKI
-        })
+    user_md.lines().find_map(pole_jezyka) == Some(ANGIELSKI)
 }
 
 /// Czy właściciel tego skarbca ma Jarva po angielsku; bez profilu polski.
@@ -31,6 +29,14 @@ pub fn angielski(sk: &Skarbiec) -> bool {
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    #[test]
+    fn jezyk_ma_dokladna_etykiete_przed_dwukropkiem() {
+        assert!(po_angielsku(&format!(
+            "- Języki obce: angielski\n- Język roboczy: PL\n - JĘZYK : {ANGIELSKI}"
+        )));
+        assert!(!po_angielsku(&format!("- Język {ANGIELSKI}")));
+    }
 
     #[test]
     fn jezyk_z_pola_profilu() {

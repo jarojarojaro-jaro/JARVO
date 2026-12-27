@@ -398,19 +398,22 @@ fn rodzic_posix(path: &str) -> String {
     }
 }
 
-pub(crate) fn repo_do_skarbca(app: &Path, env: &Env, fleet: &Fleet, out: &Path, dane: &Value) -> Wynik<i64> {
+pub(crate) fn repo_do_skarbca(app: &Path, env: &Env, fleet: &Fleet, out: &Path, dane: &Value, en: bool) -> Wynik<i64> {
     if out.exists() {
         util::usun_drzewo(out).map_err(BladBudowy::Rdzen)?;
     }
     let mut pliki: i64 = 0;
-    let wlasciciel = fleet::tokeny_wlasciciela(fleet);
+    let pl = std::cell::LazyCell::new(|| fleet::wlasciciel_w_jezyku(fleet, false));
+    let ang = std::cell::LazyCell::new(|| fleet::wlasciciel_w_jezyku(fleet, true));
     for a in fleet.aktywni() {
+        let po_angielsku = a.angielski_prompt(en);
+        let wlasciciel = if po_angielsku { &*ang } else { &*pl };
         let baza = format!("profiles/{}", a.name);
         for nazwa in ["SOUL.md", fleet::ZASADY_FILE] {
-            let plik = a.dir().join(nazwa);
+            let plik = fleet::wersja(a.dir().join(nazwa), po_angielsku);
             if plik.is_file() {
                 let tekst = czytaj_tekst(&plik)?;
-                let tekst = fleet::render_tokens(&tekst, &wlasciciel)
+                let tekst = fleet::render_tokens(&tekst, wlasciciel)
                     .replace(&format!("{}\n\n", fleet::PROTOCOL_MARKER), "")
                     .replace(fleet::PROTOCOL_MARKER, "");
                 kopiuj_do_skarbca(out, &mut pliki, &plik, &format!("{baza}/{nazwa}"), Some(tekst))?;
@@ -541,10 +544,17 @@ fn usun_koniec_z_tekstu(tekst: &str, koniec: &str) -> String {
     format!("{}\n", bez.trim_end_matches(system::py_isspace))
 }
 
-fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(String, String)]) -> Wynik<i64> {
+fn tozsamosc_agenta(
+    env: &Env,
+    fleet: &Fleet,
+    a: &Agent,
+    out: &Path,
+    tokens: &[(String, String)],
+    en: bool,
+) -> Wynik<i64> {
     fs::create_dir_all(out).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, out)))?;
-    let soul_p = a.dir().join("SOUL.md");
-    let zasady_p = a.dir().join(fleet::ZASADY_FILE);
+    let soul_p = fleet::wersja(a.dir().join("SOUL.md"), en);
+    let zasady_p = fleet::wersja(a.dir().join(fleet::ZASADY_FILE), en);
     let mut soul = if soul_p.is_file() {
         czytaj_tekst(&soul_p)?
     } else {
@@ -555,7 +565,7 @@ fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(
     } else {
         String::new()
     };
-    let (_bez, koniec) = fleet::wydziel_koniec(&fleet::soul_zrodlo(&a.dir())?);
+    let (_bez, koniec) = fleet::wydziel_koniec(&fleet::soul_w_jezyku(&a.dir(), en)?);
     let zrodlo_konca = if !zasady.is_empty()
         && zasady
             .trim_end_matches(system::py_isspace)
@@ -570,7 +580,14 @@ fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(
     } else if !koniec.is_empty() {
         soul = usun_koniec_z_tekstu(&soul, &koniec);
     }
-    let mapa = if a.name == fleet.orchestrator() {
+    let mapa = if en && a.name == fleet.orchestrator() {
+        "“Jarvo A to Z” (`jarvo/jak działa jarvo`)".to_owned()
+    } else if en {
+        format!(
+            "“{} A to Z” in my knowledge directory (`agenci/{}/`)",
+            a.hq_short, a.name
+        )
+    } else if a.name == fleet.orchestrator() {
         "„Jarvo od A do Z” (`jarvo/jak działa jarvo`)".to_owned()
     } else {
         format!(
@@ -581,13 +598,22 @@ fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(
     let zastepcze: Vec<(&str, String)> = vec![
         (
             fleet::PROTOCOL_MARKER,
-            "_W prompcie stoi tu protokół floty (`shared/`) i kalibracja pod model._".to_owned(),
+            if en {
+                "_The prompt includes the fleet protocol (`shared/`) and model calibration here._"
+            } else {
+                "_W prompcie stoi tu protokół floty (`shared/`) i kalibracja pod model._"
+            }
+            .to_owned(),
         ),
         (
             fleet::MAPA_MARKER,
-            format!("_W prompcie stoi tu rdzeń mapy; całość: notatka {mapa}._"),
+            if en {
+                format!("_The prompt includes a map summary here; full map: {mapa}._")
+            } else {
+                format!("_W prompcie stoi tu rdzeń mapy; całość: notatka {mapa}._")
+            },
         ),
-        (fleet::ROSTER_MARKER, fleet::render_roster_summary(fleet)),
+        (fleet::ROSTER_MARKER, fleet::render_roster_summary(fleet, en)),
     ];
     let mut pliki: Vec<(String, String)> = vec![
         ("SOUL.md".to_owned(), soul),
@@ -601,7 +627,7 @@ fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(
             }
         }
     }
-    let (repo_mapy, nakl_mapy) = fleet::mapa_zrodla(fleet, &a.name)?;
+    let (repo_mapy, nakl_mapy) = fleet::mapa_w_jezyku(fleet, &a.name, en)?;
     pliki.push(("MAPA.md".to_owned(), repo_mapy));
     pliki.push(("MAPA-nakladka.md".to_owned(), nakl_mapy));
     let nakladka = fleet.nakladka.as_ref();
@@ -609,7 +635,10 @@ fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(
         ("SOUL.md".to_owned(), Some(soul_p)),
         ("ZASADY.md".to_owned(), Some(zasady_p)),
         ("KRYTYCZNE.md".to_owned(), Some(zrodlo_konca)),
-        ("MAPA.md".to_owned(), Some(a.dir().join(fleet::MAPA_FILE))),
+        (
+            "MAPA.md".to_owned(),
+            Some(fleet::wersja(a.dir().join(fleet::MAPA_FILE), en)),
+        ),
         (
             "MAPA-nakladka.md".to_owned(),
             match nakladka {
@@ -676,7 +705,7 @@ pub(crate) fn tozsamosc_do_skarbca(
             out.join("agenci").join(&a.name)
         };
         let tokens = fleet::base_tokens(fleet, &a, &uklad.build, env_plik, Some(uklad))?;
-        suma += tozsamosc_agenta(env, fleet, &a, &cel, &tokens)?;
+        suma += tozsamosc_agenta(env, fleet, &a, &cel, &tokens, a.angielski_prompt(uklad.en))?;
     }
     Ok(suma)
 }

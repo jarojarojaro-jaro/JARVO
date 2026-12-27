@@ -227,6 +227,135 @@ fn sekrety_z_opowiesci_nie_trafiaja_do_pliku() {
 }
 
 #[tokio::test]
+async fn blad_zapisu_profilu_cofa_opowiesc_takze_bez_zmiany_jezyka() {
+    let p = Proba::nowa();
+    assert_eq!(p.zapisz(json!({"imie": "Ola", "historia": "Moja firma"})).await.0, 200);
+    let historia = p.tekst("opowieść właściciela.md");
+    let profil = p.tekst("USER.md");
+    // Tylko zapis profilu kończy się błędem, katalog opowieści pozostaje zapisywalny.
+    fs::create_dir(p.plik(&format!(".USER.md.{}.tmp", std::process::id()))).unwrap();
+    for jezyk in [json!("en"), json!("pl"), Value::Null] {
+        for tekst in ["", "Inna firma"] {
+            let mut dane = json!({"imie": "Ola", "historia": tekst});
+            if !jezyk.is_null() {
+                dane["jezyk"] = jezyk.clone();
+            }
+            assert_eq!(p.zapisz(dane).await.0, 500);
+            assert_eq!(p.tekst("opowieść właściciela.md"), historia);
+            assert_eq!(p.tekst("USER.md"), profil);
+        }
+    }
+}
+
+#[tokio::test]
+async fn jezyk_nie_zmienia_notatki_o_jezykach_obcych() {
+    let p = Proba::nowa();
+    let user = p.plik("USER.md");
+    let notatka = "- Języki obce: niemiecki B2, angielski C1";
+    fs::create_dir_all(user.parent().unwrap()).unwrap();
+    for pole in ["  -  JĘZYK  : polski", ""] {
+        fs::write(&user, format!("## Jak ze mną pracować\n{notatka}\n{pole}\n")).unwrap();
+        for j in ["en", "pl"] {
+            let (kod, wynik) = p.popros("POST", "/app/jezyk", Some(json!({"jezyk": j}))).await;
+            assert_eq!(kod, 200);
+            let tekst = p.tekst("USER.md");
+            assert!(tekst.lines().any(|l| l == notatka));
+            assert_eq!(wynik["jezyk"], j);
+            assert_eq!(po_angielsku(&tekst), j == "en");
+        }
+    }
+}
+
+#[tokio::test]
+async fn jezyk_po_awarii_wdrozenia_mozna_ponowic() {
+    let p = Proba::nowa();
+    let jarvo = p.dom.path().join("jarvo");
+    let stan = jarvo.join("state");
+    let prosba = stan.join("agenci-request");
+    assert_eq!(p.zapisz(json!({"imie": "Ola", "jezyk": "en"})).await.0, 200);
+    fs::remove_file(&prosba).unwrap();
+    jarvo_logika_instalacji::agenci::potwierdz_jezyk(&jarvo, false).unwrap();
+    fs::write(stan.join("agenci-wdrozenie.json"), r#"{"stan":"blad"}"#).unwrap();
+    let ponow = || p.popros("POST", "/app/jezyk", Some(json!({"jezyk": "en"})));
+    let odczyt = || p.popros("GET", "/app/jezyk", None);
+    assert_eq!(odczyt().await.1["wdrozenie"], "blad");
+    assert_eq!(ponow().await.0, 200);
+    assert!(prosba.is_file());
+    assert_eq!(odczyt().await.1["wdrozenie"], "czeka");
+    fs::remove_file(&prosba).unwrap();
+    jarvo_logika_instalacji::agenci::potwierdz_jezyk(&jarvo, true).unwrap();
+    assert_eq!(ponow().await.0, 200);
+    assert!(!prosba.exists());
+    assert_eq!(odczyt().await.1["wdrozenie"], "gotowe");
+}
+
+#[tokio::test]
+async fn jezyk_blad_kolejki_nie_zostawia_profilu_ani_opowiesci() {
+    let p = Proba::nowa();
+    let prosba = p.dom.path().join("jarvo/state/agenci-request");
+    fs::create_dir_all(&prosba).unwrap();
+    let user = p.plik("USER.md");
+    let historia = p.plik("opowieść właściciela.md");
+    assert_eq!(
+        p.popros("POST", "/app/jezyk", Some(json!({"jezyk": "en"}))).await.0,
+        500
+    );
+    assert!(!user.exists());
+    let dane = json!({"imie": "Emma", "jezyk": "en", "historia": "My business"});
+    assert_eq!(p.zapisz(dane.clone()).await.0, 500);
+    assert!(!user.exists() && !historia.exists());
+
+    assert_eq!(
+        p.zapisz(json!({"imie": "Ewa", "jezyk": "pl", "historia": "Moja firma"}))
+            .await
+            .0,
+        200
+    );
+    let profil = fs::read(&user).unwrap();
+    let slowa = fs::read(&historia).unwrap();
+    for tekst in ["My business", ""] {
+        assert_eq!(
+            p.zapisz(json!({"imie": "Emma", "jezyk": "en", "historia": tekst}))
+                .await
+                .0,
+            500
+        );
+        assert_eq!(fs::read(&user).unwrap(), profil);
+        assert_eq!(fs::read(&historia).unwrap(), slowa);
+    }
+    fs::remove_dir(&prosba).unwrap();
+    assert_eq!(p.zapisz(dane).await.0, 200);
+    assert!(prosba.is_file());
+    assert_eq!(p.odczyt().await["historia"], "My business");
+}
+
+#[tokio::test]
+async fn zmiana_jezyka_przebudowuje_flote_bez_nadpisywania_profilu() {
+    let p = Proba::nowa();
+    let prosba = p.dom.path().join("jarvo/state/agenci-request");
+    let zmien = |j: &str| p.popros("POST", "/app/jezyk", Some(json!({"jezyk": j})));
+    assert_eq!(
+        p.zapisz(json!({"imie": "Ola", "jezyk": "en", "cele": ["Publish"]}))
+            .await
+            .0,
+        200
+    );
+    fs::remove_file(&prosba).unwrap();
+    jarvo_logika_instalacji::agenci::potwierdz_jezyk(&p.dom.path().join("jarvo"), true).unwrap();
+    assert_eq!(zmien("en").await.0, 200);
+    assert!(!prosba.exists());
+    assert_eq!(zmien("de").await.0, 422);
+    assert_eq!(zmien("pl").await.1["jezyk"], "pl");
+    assert!(prosba.is_file());
+    fs::remove_file(&prosba).unwrap();
+    assert_eq!(zmien("en").await.1["jezyk"], "en");
+    assert!(prosba.is_file());
+    let profil = p.odczyt().await;
+    assert_eq!(profil["imie"], "Ola");
+    assert_eq!(profil["cele"], json!(["Publish"]));
+}
+
+#[tokio::test]
 async fn jezyk_spotkania_zostaje_w_profilu_a_cudzy_wpis_zostaje() {
     let p = Proba::nowa();
     let user = p.plik("USER.md");

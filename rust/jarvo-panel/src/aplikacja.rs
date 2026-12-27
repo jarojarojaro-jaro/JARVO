@@ -36,7 +36,7 @@ use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_podpowiedzi::{self, BladPodpowiedzi, Nawyki};
 use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
 use jarvo_logika_panelu::hq_sciezki;
-use jarvo_skarbiec::jezyk::{ANGIELSKI as JEZYK_ANGIELSKI, po_angielsku};
+use jarvo_skarbiec::jezyk::{ANGIELSKI as JEZYK_ANGIELSKI, po_angielsku, pole_jezyka};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -343,6 +343,7 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
         .route("/podpowiedzi", get(trasa_podpowiedzi))
         .route("/podpowiedzi/{pid}/reakcja", post(trasa_reakcja))
         .route("/app/poznanie", get(trasa_poznanie_odczyt).post(trasa_poznanie))
+        .route("/app/jezyk", get(trasa_jezyk_odczyt).post(trasa_jezyk))
         .route("/app/pierwsza-sesja", post(trasa_pierwsza));
     router.with_state(stan)
 }
@@ -627,6 +628,108 @@ async fn trasa_poznanie_odczyt(State(stan): State<Stan>, request: Request) -> Re
     }
 }
 
+fn poprzednia_tresc(plik: &Path) -> io::Result<Option<Vec<u8>>> {
+    match fs::read(plik) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn przywroc_plik(plik: &Path, przed: Option<Vec<u8>>) -> io::Result<()> {
+    if let Some(tresc) = przed {
+        return zapisz_bajty_atomowo(plik, &tresc);
+    }
+    match fs::remove_file(plik) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+// Pod zamkiem profilu opowieść zapisuje się przed USER.md. Błąd zapisu profilu
+// cofa opowieść, a błąd zlecenia budowy cofa oba pliki.
+fn ze_zmiana_jezyka<T>(
+    stan: &Stan,
+    jezyk: Option<&str>,
+    zmienia_opowiesc: bool,
+    zapisz: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    let przed = if jezyk.is_some() {
+        poprzednia_tresc(&stan.user_md)?
+    } else {
+        None
+    };
+    let bylo_en = przed
+        .as_deref()
+        .is_some_and(|t| po_angielsku(&String::from_utf8_lossy(t)));
+    let przebuduj = jezyk.is_some_and(|j| {
+        bylo_en != (j == "en") || jarvo_logika_instalacji::agenci::stan_jezyka(&stan.jarvo_dir, j) != "gotowe"
+    });
+    let historia = if zmienia_opowiesc {
+        let plik = opowiesc::plik(&stan.user_md);
+        let tresc = poprzednia_tresc(&plik)?;
+        Some((plik, tresc))
+    } else {
+        None
+    };
+    let wynik = match zapisz() {
+        Ok(w) if przebuduj => match jarvo_logika_instalacji::agenci::zlec_przebudowe(&stan.jarvo_dir) {
+            Ok(()) => Ok(w),
+            Err(e) => przywroc_plik(&stan.user_md, przed).and(Err(io::Error::other(e.to_string()))),
+        },
+        inne => inne,
+    };
+    if wynik.is_err()
+        && let Some((plik, tresc)) = historia
+    {
+        przywroc_plik(&plik, tresc)?;
+    }
+    wynik
+}
+
+fn stan_jezyka(stan: &Stan) -> Value {
+    let profil = wlasciciel_sciezka(&stan.user_md);
+    let jezyk = profil["jezyk"].as_str().expect("język profilu");
+    let wdrozenie = jarvo_logika_instalacji::agenci::stan_jezyka(&stan.jarvo_dir, jezyk);
+    serde_json::json!({"jezyk": jezyk, "wdrozenie": wdrozenie})
+}
+
+async fn trasa_jezyk_odczyt(State(stan): State<Stan>, request: Request) -> Response {
+    if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
+        return odp;
+    }
+    match tokio::task::spawn_blocking(move || stan_jezyka(&stan)).await {
+        Ok(w) => crate::odpowiedz_json(200, &w),
+        Err(_) => blad_wewnetrzny(),
+    }
+}
+
+async fn trasa_jezyk(State(stan): State<Stan>, request: Request) -> Response {
+    let (czesci, cialo) = request.into_parts();
+    let wynik = czytaj_cialo(&czesci.headers, cialo, CIALO_PIERWSZEJ_MAKS, |v| {
+        match v.get("jezyk").and_then(Value::as_str) {
+            Some(j @ ("pl" | "en")) => Ok(j.to_owned()),
+            _ => Err("jezyk".to_owned()),
+        }
+    })
+    .await;
+    let jezyk = match wynik {
+        Ok(j) => j,
+        Err(odp) => return odp,
+    };
+    match tokio::task::spawn_blocking(move || {
+        let _guard = stan.pierwsza_zamek.lock().unwrap_or_else(|e| e.into_inner());
+        ze_zmiana_jezyka(&stan, Some(&jezyk), false, || zapisz_jezyk(&stan.user_md, &jezyk))?;
+        Ok::<_, io::Error>(stan_jezyka(&stan))
+    })
+    .await
+    {
+        Ok(Ok(w)) => crate::odpowiedz_json(200, &w),
+        Ok(Err(_)) => crate::blad(500, "zapis", ZAPIS_PROFILU_PL, ZAPIS_PROFILU_EN),
+        Err(_) => blad_wewnetrzny(),
+    }
+}
+
 async fn trasa_poznanie(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
     let body = match czytaj_cialo(&czesci.headers, cialo, CIALO_POZNANIA_MAKS, waliduj_poznanie).await {
@@ -639,7 +742,13 @@ async fn trasa_poznanie(State(stan): State<Stan>, request: Request) -> Response 
     let engine_on = silnik_wlaczony(&stan.rej);
     let stan2 = stan.clone();
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladPoznania> {
-        let wlasciciel = stan2.gotowosc.zapisz_poznanie(&body).map_err(|_| BladPoznania::Zapis)?;
+        let wlasciciel = {
+            let _guard = stan2.pierwsza_zamek.lock().unwrap_or_else(|e| e.into_inner());
+            ze_zmiana_jezyka(&stan2, body.jezyk.as_deref(), body.historia.is_some(), || {
+                stan2.gotowosc.zapisz_poznanie(&body)
+            })
+            .map_err(|_| BladPoznania::Zapis)?
+        };
         let db_opt = if engine_on {
             crate::rozmowy::baza(stan2.home.as_path()).ok()
         } else {
@@ -702,8 +811,8 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
         return Err(BladPierwsza::BrakProfilu);
     }
     let _guard = stan.pierwsza_zamek.lock().unwrap_or_else(|e| e.into_inner());
-    // język mógł się zmienić po zapisie odpowiedzi; bez zapisu zostaje prośba, która też go podaje
-    let _ = zapisz_jezyk(stan.user_md.as_path(), jezyk);
+    ze_zmiana_jezyka(stan, Some(jezyk), false, || zapisz_jezyk(&stan.user_md, jezyk))
+        .map_err(|_| BladPierwsza::Zapis)?;
     if let Some(jest) = pierwsza_sesja(stan.pierwsza.as_path()) {
         let istniejacy = jest.get("watek_id").and_then(Value::as_str).unwrap_or("").to_owned();
         let wid = istniejacy_watek(&db, &istniejacy).map_err(|_| BladPierwsza::Wewnetrzny)?;
@@ -1368,6 +1477,9 @@ pub(crate) fn wlasciciel_sciezka(sciezka: &Path) -> Value {
     let mut firma = String::new();
     let mut jezyk = "pl";
     if let Ok(tekst) = czytaj_lossy(sciezka) {
+        if po_angielsku(&tekst) {
+            jezyk = "en";
+        }
         let tekst: String = tekst.chars().take(20_000).collect();
         let imie_raw = _pole(&tekst, "Imię / jak się zwracać").unwrap_or_default();
         let imie_czesc = imie_raw.split(',').next().unwrap_or("").split('(').next().unwrap_or("");
@@ -1378,9 +1490,6 @@ pub(crate) fn wlasciciel_sciezka(sciezka: &Path) -> Value {
         };
         let pierwsza = FIRMA_SPLIT_RE.split(&firma_raw).next().unwrap_or("");
         firma = _czysty(pierwsza, FIRMA_MAKS);
-        if po_angielsku(&tekst) {
-            jezyk = "en";
-        }
     }
     let mut out = Map::new();
     out.insert("imie".to_owned(), Value::String(imie));
@@ -1391,18 +1500,23 @@ pub(crate) fn wlasciciel_sciezka(sciezka: &Path) -> Value {
 
 /// Język spotkania w polu „Język”. Polski cofa tylko nasz wpis: co właściciel albo agent wpisał tam sam, zostaje.
 fn ustaw_jezyk(linie: &mut Vec<String>, jezyk: &str) {
-    let teraz = po_angielsku(&linie.join("\n"));
-    if jezyk == "en" && !teraz {
-        if !_ustaw_pole(linie, "Język", JEZYK_ANGIELSKI) {
-            _dopisz_liste(linie, "Jak ze mną pracować", &[format!("Język: {JEZYK_ANGIELSKI}")]);
+    let wartosc = if jezyk == "en" { JEZYK_ANGIELSKI } else { "polski" };
+    for linia in linie.iter_mut() {
+        let Some(obecny) = pole_jezyka(linia) else { continue };
+        if (obecny == JEZYK_ANGIELSKI) != (jezyk == "en") {
+            *linia = format!("- Język: {wartosc}");
         }
-    } else if jezyk == "pl" && teraz {
-        _ustaw_pole(linie, "Język", "polski");
+        return;
     }
+    _dopisz_liste(linie, "Jak ze mną pracować", &[format!("Język: {wartosc}")]);
 }
 
 fn zapisz_jezyk(user_md: &Path, jezyk: &str) -> io::Result<()> {
-    let tekst = czytaj_lossy(user_md)?;
+    let tekst = match czytaj_lossy(user_md) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => SZABLON_USER.to_owned(),
+        Err(e) => return Err(e),
+    };
     let bylo: Vec<String> = ftekst::linie(&tekst).into_iter().map(str::to_owned).collect();
     let mut linie = bylo.clone();
     ustaw_jezyk(&mut linie, jezyk);
@@ -1714,11 +1828,15 @@ fn zapisz_poznanie_sciezka(sciezka: &Path, dane: &PoznanieDane, dzis: &str) -> i
 }
 
 fn zapisz_atomowo(sciezka: &Path, tresc: &str) -> io::Result<()> {
+    zapisz_bajty_atomowo(sciezka, tresc.as_bytes())
+}
+
+fn zapisz_bajty_atomowo(sciezka: &Path, tresc: &[u8]) -> io::Result<()> {
     fs::create_dir_all(rodzic_pathlib(sciezka))?;
     let mut tmp_nazwa = OsString::from(".");
     tmp_nazwa.push(sciezka.file_name().unwrap_or_default());
     tmp_nazwa.push(format!(".{}.tmp", std::process::id()));
-    zapisz_i_zastap(&sciezka.with_file_name(tmp_nazwa), sciezka, tresc.as_bytes())
+    zapisz_i_zastap(&sciezka.with_file_name(tmp_nazwa), sciezka, tresc)
 }
 
 fn zapisz_i_zastap(tmp: &Path, cel: &Path, dane: &[u8]) -> io::Result<()> {

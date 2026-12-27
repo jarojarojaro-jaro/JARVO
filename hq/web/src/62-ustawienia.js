@@ -7,7 +7,7 @@
 
 Object.assign(SLOWNIK.pl, {
   "ui.otworz": "Otwórz", "szuflada.tytul": "Ustawienia", "szuflada.konto": "Konto", "szuflada.pelne_okno": "Otwórz w pełnym oknie",
-  "szuflada.motyw": "Motyw", "szuflada.jezyk_opis": "Język zmienia się też w klasycznym panelu.", "szuflada.wyloguj": "Wyloguj",
+  "szuflada.motyw": "Motyw", "szuflada.jezyk_opis": "Język zmienia się też w klasycznym panelu. Agenci przełączą się po zakończeniu bieżącej pracy.", "szuflada.wyloguj": "Wyloguj",
   "szuflada.wyloguj_opis": "Kończy sesję w tej przeglądarce", "szuflada.bez_logowania": "Bez logowania na tym komputerze",
   "szuflada.bez_logowania_opis": "Połączenie lokalne nie wymaga hasła ani wylogowania.",
   "szuflada.klasyczny": "Klasyczny panel", "szuflada.klasyczny_opis": "Starsze, techniczne widoki: sesje, logi, konfiguracja",
@@ -25,7 +25,7 @@ Object.assign(SLOWNIK.pl, {
 });
 Object.assign(SLOWNIK.en, {
   "ui.otworz": "Open", "szuflada.tytul": "Settings", "szuflada.konto": "Account", "szuflada.pelne_okno": "Open in a full window",
-  "szuflada.motyw": "Theme", "szuflada.jezyk_opis": "The classic dashboard switches language too.", "szuflada.wyloguj": "Log out",
+  "szuflada.motyw": "Theme", "szuflada.jezyk_opis": "The classic dashboard switches language too. Agents switch after they finish their current work.", "szuflada.wyloguj": "Log out",
   "szuflada.wyloguj_opis": "Ends the session in this browser", "szuflada.bez_logowania": "No sign-in on this computer",
   "szuflada.bez_logowania_opis": "This local connection needs no password or logout.",
   "szuflada.klasyczny": "Classic dashboard", "szuflada.klasyczny_opis": "Older technical views: sessions, logs, configuration",
@@ -54,6 +54,8 @@ Object.assign(SLOWNIK.pl, {
   "ust.dostep": "Dostęp", "ust.dostep_opis": "Panel w sieci prywatnej (Tailscale): adres i stan nasłuchu.",
   "ust.wyglad": "Wygląd", "ust.wyglad_opis": "Motyw i paleta kolorów panelu na tym urządzeniu.",
   "ust.jezyk": "Język", "ust.jezyk_opis": "Język panelu i klasycznych stron.",
+  "ust.jezyk_blad": "Agenci nie zmienili języka. Spróbuj ponownie.",
+  "ust.jezyk_czeka": "Agenci czekają na zmianę języka.",
   "ust.zespol": "Zespół", "ust.zespol_opis": "Kto co robi i jak pisać do agenta wprost.",
   "ust.system": "System", "ust.system_opis": "Aktualizacja, konto, klasyczny panel, wersja i skróty.",
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
@@ -100,6 +102,8 @@ Object.assign(SLOWNIK.en, {
   "ust.dostep": "Access", "ust.dostep_opis": "Panel on your private network (Tailscale): address and listener state.",
   "ust.wyglad": "Appearance", "ust.wyglad_opis": "Theme and colour palette of the panel on this device.",
   "ust.jezyk": "Language", "ust.jezyk_opis": "Language of the panel and the classic pages.",
+  "ust.jezyk_blad": "The agents couldn't switch languages. Try again.",
+  "ust.jezyk_czeka": "The agents are waiting to switch languages.",
   "ust.zespol": "Team", "ust.zespol_opis": "Who does what and how to write to an agent directly.",
   "ust.system": "System", "ust.system_opis": "Update, account, classic panel, version and shortcuts.",
   "ust.zaplecze_omp": "terminal (omp)", "ust.zaplecze_hermes": "Hermes",
@@ -469,10 +473,46 @@ function SekcjaWyglad() {
 }
 
 function SekcjaJezyk() {
-  const wybierz = (j) => ustawJezyk(j).catch(() => Komunikaty.pokaz(T("blad.siec"), { rodzaj: "blad" }));
+  const [zapis, setZapis] = useState(false);
+  const [stan, setStan] = useState(null);
+  useEffect(() => {
+    if (zapis) return undefined;
+    let zywy = true, timer;
+    const odczyt = async () => {
+      try {
+        const wynik = await zadanie("GET", "/app/jezyk");
+        if (!zywy) return;
+        setStan(wynik);
+        if (wynik.wdrozenie === "czeka") timer = setTimeout(odczyt, 10000);
+      } catch (e) {
+        if (zywy) Komunikaty.pokaz(e.tekst ? e.tekst() : T("blad.siec"), { rodzaj: "blad" });
+      }
+    };
+    odczyt();
+    return () => { zywy = false; clearTimeout(timer); };
+  }, [zapis]);
+  const wybierz = async (jezyk) => {
+    if (zapis) return;
+    setZapis(true);
+    try {
+      if (jezyk === "en") await Zasoby.wczytaj("en");
+      const wynik = await zadanie("POST", "/app/jezyk", { jezyk });
+      if (wynik.jezyk !== jezyk) {
+        Komunikaty.pokaz(T("blad.ogolny"), { rodzaj: "blad" });
+        return;
+      }
+      setStan(wynik);
+      await ustawJezyk(wynik.jezyk);
+    } catch (e) {
+      Komunikaty.pokaz(e.tekst ? e.tekst() : T("blad.siec"), { rodzaj: "blad" });
+    } finally { setZapis(false); }
+  };
   return html`<${Naglowek} id="jezyk"/>
     <${Wybor} etykieta=${T("ust.jezyk")} wartosc=${isPL() ? "pl" : "en"} onWybierz=${wybierz} opcje=${[["pl", "Polski"], ["en", "English"]]}/>
-    <p class="j-sz-uwaga">${T("szuflada.jezyk_opis")}</p>`;
+    <p class="j-sz-uwaga">${T("szuflada.jezyk_opis")}</p>
+    ${stan?.wdrozenie === "czeka" && html`<p class="j-sz-uwaga" role="status">${T("ust.jezyk_czeka")}</p>`}
+    ${stan?.wdrozenie === "blad" && html`<p class="j-agent-blad" role="alert">${T("ust.jezyk_blad")}</p>
+      <${Przycisk} maly disabled=${zapis} onClick=${() => wybierz(stan.jezyk)}>${T("ui.ponow")}</${Przycisk}>`}`;
 }
 
 // System: aktualizacja, konto (wylogowanie), klasyczny panel, wersja i skróty pod „Pokaż”. Wersja: kod Jarva z GET
