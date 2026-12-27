@@ -164,6 +164,21 @@ pub(crate) fn zatrzymaj_prace(
     Ok(wynik)
 }
 
+/// Zatrzymuje bramy tej instalacji uruchomione bez nadzorcy. `None`: nie ma żadnej. Wykonawcy zadań zostają: łączą się
+/// z bramą nadzorcy, gdy ta wstanie.
+pub(crate) fn zatrzymaj_obce_bramy(root: &Path, dane: &Path) -> Result<Option<Zatrzymane>, BladOd> {
+    let mut przerwanie = || Ok(());
+    let bramy = rozpoznaj_dzialajace(root, dane, &procesy_z(&mut przerwanie)?).bramy;
+    if bramy.is_empty() {
+        return Ok(None);
+    }
+    let zywe = zakoncz_z(&bramy, CZAS_NA_KONIEC, &mut przerwanie)?;
+    Ok(Some(Zatrzymane {
+        opisy: bramy.iter().map(Proces::opis).collect(),
+        zywe: zywe.iter().map(Proces::opis).collect(),
+    }))
+}
+
 /// Prawdziwe procesy, które w `/proc` wyglądają jak Hermes tej instalacji (powłoka z `argv[0]` Pythona Hermesa).
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) mod proba {

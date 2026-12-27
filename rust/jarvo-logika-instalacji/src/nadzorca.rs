@@ -22,6 +22,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::srodowisko;
+use crate::wykonawcy::{self, Zatrzymane};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, repr_wartosci, tekst_pythona, wczytaj_json};
 use jarvo_fundament::proces;
@@ -2811,6 +2812,7 @@ pub(crate) type FPrzedStopem = Arc<dyn Fn(Vec<i64>) -> Result<(), String> + Send
 pub(crate) type FPowodPostoju = Arc<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
 pub(crate) type FWlaczona = Arc<dyn Fn() -> Result<bool, String> + Send + Sync>;
 pub(crate) type FPrzygotuj = Arc<dyn Fn() -> Result<Przygotowanie, String> + Send + Sync>;
+pub(crate) type FObceBramy = Arc<dyn Fn() -> Result<Option<Zatrzymane>, String> + Send + Sync>;
 pub(crate) type FSamonaprawa = Arc<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
 
 /// Proces pod nadzorem.
@@ -2830,6 +2832,8 @@ pub struct Usluga {
     pub wlaczona: Option<FWlaczona>,
     pub przygotuj: Option<FPrzygotuj>,
     pub samonaprawa: Option<FSamonaprawa>,
+    /// Zatrzymuje bramy tej instalacji uruchomione bez nadzorcy: trzymają blokadę hosta, więc nasza kończy się kodem 75.
+    pub(crate) obce_bramy: Option<FObceBramy>,
     /// Usługa wewnętrzna (np. Hermes dashboard za panelem): działa pod nadzorcą, ale nie trafia do statusu.
     pub ukryta: bool,
 }
@@ -2866,6 +2870,7 @@ impl Usluga {
             wlaczona: None,
             przygotuj: None,
             samonaprawa: None,
+            obce_bramy: None,
             ukryta: false,
         }
     }
@@ -3277,6 +3282,11 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     brama.przed_stopem = Some(przed_stopem);
     brama.powod_postoju = Some(powod_postoju);
     brama.limit_stopu = Some(LIMIT_STOPU_BRAMY);
+    let root = u.root.clone();
+    let dane_o = dane.clone();
+    brama.obce_bramy = Some(Arc::new(move || {
+        wykonawcy::zatrzymaj_obce_bramy(&root, &dane_o).map_err(|e| e.to_string())
+    }));
 
     let panel_jarva = z.panel_jarva(u, port, env)?;
     let port_hermesa = match &panel_jarva {
@@ -3976,13 +3986,32 @@ impl Nadzorca {
         if !szybko {
             s.szybkie_75 = 0;
         }
-        if kod == KOD_RESTART {
+        let obce = if kod == KOD_RESTART && szybko {
+            self.zatrzymaj_obce_bramy(s)
+        } else {
+            None
+        };
+        if let Some(obce) = obce.as_ref().filter(|o| o.zywe.is_empty()) {
+            s.szybkie_75 = 0;
+            self.ponow(s, 0.0);
+            s.powod = Some(format!(
+                "kod 75: działała inna brama tej instalacji, uruchomiona bez nadzorcy ({}); zatrzymałem ją i startuję \
+                 swoją od razu",
+                obce.opisy.iter().map(String::as_str).collect::<Vec<_>>().join(", ")
+            ));
+        } else if kod == KOD_RESTART {
             s.szybkie_75 = if szybko { s.szybkie_75 + 1 } else { 0 };
             let wykladnik = (s.szybkie_75 - 1).clamp(0, 30) as i32;
             let przerwa = (self.ster.cfg.przerwa_restartu * 2f64.powi(wykladnik))
                 .min(self.ster.cfg.przerwa_max.max(self.ster.cfg.przerwa_restartu));
             self.ponow(s, przerwa);
             let prosba = if s.u.port.is_some() { self.zajety_port(s) } else { None }
+                .or_else(|| {
+                    let zywe = obce?.zywe.join(", ");
+                    Some(format!(
+                        "nie daje się zatrzymać inna brama tej instalacji, uruchomiona bez nadzorcy ({zywe})"
+                    ))
+                })
                 .unwrap_or_else(|| "usługa poprosiła o restart".to_owned());
             let z_rzedu = if s.szybkie_75 > 1 {
                 format!(", {}. raz z rzędu po {czas:.0} s działania", s.szybkie_75)
@@ -4020,6 +4049,19 @@ impl Nadzorca {
         let powod = s.powod.clone().unwrap_or_default();
         self.log(&format!("{}: {powod}", s.u.nazwa));
         self.ster.brudny.store(true, Ordering::Release);
+    }
+
+    fn zatrzymaj_obce_bramy(&self, s: &Stan) -> Option<Zatrzymane> {
+        match s.u.obce_bramy.as_ref()?() {
+            Ok(obce) => obce,
+            Err(msg) => {
+                self.log(&format!(
+                    "{}: nie sprawdziłem, czy działa inna brama ({msg})",
+                    s.u.nazwa
+                ));
+                None
+            }
+        }
     }
 
     fn pidy_wlasciwe(&self, s: &Stan) -> Vec<i64> {
@@ -5872,6 +5914,133 @@ mod testy {
         let stan = stan_z_pliku(&u);
         assert_eq!(stan["nadzorca"]["stan"], "zatrzymany");
         assert_eq!(stan["dziala"], false);
+    }
+
+    /// Brama, która jak prawdziwa kończy się kodem 75, póki żyje inna brama tej instalacji.
+    #[cfg(target_os = "linux")]
+    struct BramaZaObca {
+        obca: u32,
+        zabita: Arc<AtomicBool>,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Proces for BramaZaObca {
+        fn pid(&self) -> i64 {
+            999_999_999
+        }
+
+        fn poll(&self) -> Option<i32> {
+            if self.zabita.load(Ordering::Acquire) {
+                return Some(0);
+            }
+            crate::wykonawcy::proba::zyje(self.obca).then_some(KOD_RESTART)
+        }
+
+        fn kill(&self) -> Result<(), Blad> {
+            self.zabita.store(true, Ordering::Release);
+            Ok(())
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    struct ProcesyZaObca {
+        obca: u32,
+        starty: Arc<Mutex<Vec<f64>>>,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Procesy for ProcesyZaObca {
+        fn uruchom(
+            &self,
+            _argv: &[String],
+            _cwd: Option<&Path>,
+            _env: &[(String, String)],
+            _plik: Box<dyn Any + Send>,
+            _naglowek: &str,
+            _breakaway: &AtomicBool,
+            _log: &dyn Fn(&str),
+        ) -> Result<Box<dyn Proces>, BladProcesu> {
+            self.starty.lock().unwrap().push(teraz_mono());
+            Ok(Box::new(BramaZaObca {
+                obca: self.obca,
+                zabita: Arc::default(),
+            }))
+        }
+
+        fn uruchom_kompilacje(
+            &self,
+            _argv: &[String],
+            _env: &[(String, String)],
+            _cwd: Option<&Path>,
+        ) -> Result<Box<dyn Proces>, BladProcesu> {
+            Err(BladProcesu::BrakDostepu)
+        }
+    }
+
+    /// 27.12 14:02 do 14:13: obca brama trzymała blokadę, a nadzorca wydłużał przerwy do 300 s.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn brama_z_kodem_75_zatrzymuje_obca_brame_i_startuje_od_razu() {
+        use crate::wykonawcy::proba;
+
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let mut atrapa = Atrapa::nowa();
+        atrapa.python = t.sciezka().join("python-hermes");
+        let checkout = u.program.join("hermes").join("a6a7059");
+        napisz(&crate::srodowisko::hermes_python(&checkout), "");
+        napisz(
+            &u.program.join("current.json"),
+            &serde_json::json!({"hermes": checkout.to_string_lossy()}).to_string(),
+        );
+        fs::create_dir_all(&u.dane).unwrap();
+        let sasiedzi: Arc<dyn Sasiedzi> = Arc::new(atrapa);
+        let mut brama = uslugi_jarva(&sasiedzi, &u, &[]).unwrap().remove(0);
+        assert_eq!(brama.nazwa, "brama");
+        brama.limit_stopu = Some(0.0);
+        let obca = proba::hermes(&u.root, &u.dane, proba::BRAMA_WYKONAWCY, false);
+        let starty: Arc<Mutex<Vec<f64>>> = Arc::default();
+        let dziennik = |n: &str| -> Arc<dyn Dziennik> { Arc::new(DziennikPlik::nowy(&u.logi.join(n), 1_000_000, 3)) };
+        let n = nadzorca_nowy(WejscieNadzorcy {
+            u: u.clone(),
+            stany: vec![(brama, dziennik("brama.log"))],
+            dziennik: dziennik("nadzorca.log"),
+            env: Vec::new(),
+            cfg: Konfiguracja {
+                kanal: false,
+                takt: 0.01,
+                ..Konfiguracja::default()
+            },
+            log_zewn: None,
+            sasiedzi,
+            procesy: Arc::new(ProcesyZaObca {
+                obca: obca.id(),
+                starty: starty.clone(),
+            }),
+            kanal_zaleznosci: Arc::new(KanalBrak),
+            obsluz: Arc::new(|_| Ok(Value::Null)),
+        })
+        .unwrap();
+        let petla = thread::spawn({
+            let n = n.clone();
+            move || n.uruchom(&BezPrzerwania)
+        });
+        let koniec = Instant::now() + Duration::from_secs(3);
+        while starty.lock().unwrap().len() < 2 && Instant::now() < koniec {
+            thread::sleep(Duration::from_millis(10));
+        }
+        let obca_zyje = proba::zyje(obca.id());
+        n.zatrzymaj();
+        petla.join().unwrap().unwrap();
+        proba::dobij(obca);
+        let log = fs::read_to_string(u.logi.join("nadzorca.log")).unwrap();
+        assert!(!obca_zyje, "{log}");
+        assert_eq!(starty.lock().unwrap().len(), 2, "{log}");
+        assert!(
+            log.contains("brama: kod 75: działała inna brama tej instalacji, uruchomiona bez nadzorcy"),
+            "{log}"
+        );
+        assert!(!log.contains("ponowienie za"), "{log}");
     }
 
     #[test]
