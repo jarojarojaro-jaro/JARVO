@@ -118,10 +118,11 @@ function OdznakaAktualizacji({ otworz }) {
 const STANY_ROZMOWCY = new Set(["pracuje", "czeka", "wolny", "w_tle", "terminal", "kolejka", "offline", "limit"]);
 const nazwaRozmowcy = (r) => (r ? (!isPL() && r.nazwa_en) || r.nazwa || r.klucz : "");
 const agentRozmowcy = (r) => (r.zaplecze === "omp" ? r.klucz : r.cel);
-// wolny rozmówca z nieprzeczytaną odpowiedzią = „odpowiedź” (26.11 właściciel: ma być widać, że odpowiedź czeka)
+// wolny rozmówca z nieprzeczytaną odpowiedzią = „odpowiedź” (26.11 właściciel: ma być widać, że odpowiedź czeka);
+// tak samo agent floty z zadaniem w tle, bo ono może trwać godzinami, a odpowiedź w rozmowie już jest
 const stanRozmowcy = (r) => {
   const st = STANY_ROZMOWCY.has(r && r.stan) ? r.stan : "offline";
-  return st === "wolny" && (r.nieprzeczytane || 0) > 0 ? "odpowiedz" : st;
+  return (st === "wolny" || (st === "w_tle" && r.zaplecze !== "omp")) && (r.nieprzeczytane || 0) > 0 ? "odpowiedz" : st;
 };
 // w tej rozmowie wolny albo z zadaniem w tle, a w innych pracuje (`inne`: w ilu); lista ma mówić to samo co Oś floty
 const stanListy = (r) => {

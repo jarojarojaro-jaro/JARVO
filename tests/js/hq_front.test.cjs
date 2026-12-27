@@ -5989,6 +5989,9 @@ test("Rozmówca z zadaniem w tle: lista i nagłówek mówią to samo co blok zad
       // sesja omp z żywą pracą w tle mówi jak dotąd, że na nią czeka
       eq(pokaz({ ...r, klucz: "s:op", cel: "op", zaplecze: "omp", powod: "budowa" }).lista, ["j-st is-kolejka", czeka, "budowa"]);
       eq(pokaz({ ...r, inne: 1 }).lista.slice(0, 2), ["j-st is-pracuje", T("rozm.pracuje")]);
+      // nieprzeczytana odpowiedź wygrywa z zadaniem w tle (26.11: ma być widać, że odpowiedź czeka); sesja omp bez zmian
+      eq(pokaz({ ...r, nieprzeczytane: 1 }).lista.slice(1, 3), [T("rozm.odpowiedz"), "gotowe"]);
+      eq(pokaz({ ...r, klucz: "s:op", cel: "op", zaplecze: "omp", powod: "budowa", nieprzeczytane: 1 }).lista[1], czeka);
     }
   } finally { T.wymus = null; }
 });
