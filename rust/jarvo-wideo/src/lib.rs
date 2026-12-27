@@ -13,7 +13,6 @@ pub mod dwa_ekrany;
 pub mod edytor;
 pub mod eksport_nle;
 pub mod film;
-pub mod flota_jarva;
 pub mod gramatyka;
 pub mod html_wideo;
 pub mod inspiracje;
@@ -71,7 +70,6 @@ pub const NAZWY: &[&str] = &[
     "demo_strony",
     "dwa_ekrany",
     "film",
-    "flota-jarva",
     "gramatyka",
     "html_wideo",
     "inspiracje",
@@ -109,7 +107,6 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "demo_strony" => Some(demo_strony::uruchom(argv)),
         "dwa_ekrany" => Some(dwa_ekrany::uruchom(argv)),
         "film" => Some(film::uruchom(argv)),
-        "flota-jarva" => Some(flota_jarva::uruchom(argv)),
         "gramatyka" => Some(gramatyka::uruchom(argv)),
         "html_wideo" => Some(html_wideo::uruchom(argv)),
         "inspiracje" => Some(inspiracje::uruchom(argv)),
