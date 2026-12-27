@@ -1882,7 +1882,9 @@ mod testy {
                     (vec![], vec![konto("a")])
                 });
                 let stare = l.czekaj().await;
-                if !w_trakcie {
+                if w_trakcie {
+                    assert_eq!(stare, json!({}));
+                } else {
                     assert_eq!(stare["paski"]["omp"], json!([konto("a")]));
                     l.po_zapisie();
                 }
