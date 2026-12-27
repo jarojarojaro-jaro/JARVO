@@ -394,6 +394,32 @@ async fn drugi_raz_odrzucona_wiadomosc_konczy_sie_zrozumialym_bledem() {
     }
 }
 
+#[tokio::test]
+async fn ponowione_budzenie_po_odblokowaniu_sprawdza_aktualnosc_karty() {
+    let s = Proba::nowa().await;
+    let db = Connection::open(s.dom.path().join("kanban.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE tasks (id TEXT, status TEXT, current_run_id INTEGER);
+         CREATE TABLE task_runs (id INTEGER, task_id TEXT);
+         CREATE TABLE task_events (id INTEGER, task_id TEXT, run_id INTEGER, kind TEXT);
+         INSERT INTO tasks VALUES ('t1', 'running', 11);
+         INSERT INTO task_events VALUES (123, 't1', 10, 'blocked');",
+    )
+    .unwrap();
+    for (zrodlo, wiersz) in [("system", None), ("system", Some(42)), ("wlasciciel", None)] {
+        let pid = s.przebieg(
+            "sprawdź kartę",
+            json!({"stan": "blad", "zrodlo": zrodlo, "lancuch_id": "kanban:default:t1:123",
+                "lancuch_zrodlo": "budzenie", "user_msg_id": wiersz}),
+        );
+        let q = s.rej.ponow(&pid).await.unwrap();
+        assert_eq!(s.rej.dostarczalne(&q).await, zrodlo == "wlasciciel");
+        if zrodlo == "system" {
+            assert_eq!(s.stan(q["id"].as_str().unwrap()), "anulowane");
+        }
+    }
+}
+
 /// Panel ruszył ponownie, zanim doszła odmowa: brama mówi już tylko `queued`, a wiadomość stoi za przerwaną turą.
 #[tokio::test]
 async fn straznik_odblokowuje_wiadomosc_stojaca_w_hermesie() {

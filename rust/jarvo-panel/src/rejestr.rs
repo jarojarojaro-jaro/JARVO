@@ -5380,6 +5380,11 @@ impl Rejestr {
         let hop = jako_i64(p.get("hop"));
         let czat = jako_prawda(payload.get("czat"));
         let utworzony_at = restart::miejsce_ponowionej(&p);
+        let lancuch_zrodlo = if zrodlo == "system" && czy_budzenie(&p) {
+            "budzenie"
+        } else {
+            "wpis"
+        };
         // pierwsza sesja, która nie ruszyła, dostaje swoją prośbę od nowa: „odpowiedz na ostatnią wiadomość” nie ma do
         // czego się odnieść, a skill rozpoznaje sesję po tej prośbie
         let od_nowa = bez_krokow(&p) && crate::aplikacja::przebieg_pierwszej(self.home(), &p).is_some();
@@ -5413,7 +5418,7 @@ impl Rejestr {
                     zrodlo: &zrodlo,
                     autor,
                     lancuch_id,
-                    lancuch_zrodlo: "wpis",
+                    lancuch_zrodlo,
                     nadzorowany: false,
                     tekst: Some(tekst.as_str()),
                     ponowienie_z: Some(pid),
@@ -5448,7 +5453,7 @@ impl Rejestr {
                     zrodlo: &zrodlo,
                     autor,
                     lancuch_id,
-                    lancuch_zrodlo: "wpis",
+                    lancuch_zrodlo,
                     nadzorowany: false,
                     tekst: None,
                     ponowienie_z: Some(pid),
