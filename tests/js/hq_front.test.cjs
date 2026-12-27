@@ -6109,6 +6109,42 @@ for (const jezyk of ["pl", "en"]) {
     }
   })());
 
+  // Strumień łączy się późno, a właściciel zdążył już kliknąć „Pokaż starsze”: świeża pierwsza strona wchodzi w listę,
+  // a starsze strony (doczytane i te jeszcze w drodze) zostają
+  ASYNC.push((async function spoznionyStrumienNieKasujeStarszych() {
+    for (const wDrodze of [false, true]) {
+      const ukladowe = [], efekty = [], schowki = [], pytania = [];
+      let i = 0;
+      const kon = vm.createContext({ setTimeout, clearTimeout, localStorage: pamiecStartu(), isPL: () => jezyk === "pl", T: (k) => k, window: { addEventListener() {} },
+        document: { addEventListener() {} }, performance: { now: () => 0 }, React: { useLayoutEffect: (f) => ukladowe.push(f), useSyncExternalStore: (_, f) => f() },
+        useRef: (v) => schowki[i++] || (schowki[i - 1] = { current: v }), useEffect: (f) => efekty.push(f), useState: (v) => [v, () => {}],
+        api: { aplikacja: () => new Promise(() => {}), rozmowy: { lista: (p) => new Promise((ok) => pytania.push({ p, ok })) } },
+      });
+      const { sklep, akcje, useDaneStartu } = vm.runInContext(["02-sklep.js", "15-os.js", "16-akcje.js", "90-app.js"].map(zrodloStartu).join("\n")
+        + "\n;({ sklep, akcje, useDaneStartu })", kon);
+      const w = (id, at, tytul = id) => ({ id, tytul, aktywnosc_at: at });
+      const chwila = () => new Promise((ok) => setImmediate(ok));
+      const render = () => { i = 0; efekty.length = 0; useDaneStartu(); efekty.forEach((f) => f()); };
+      const porzadek = () => sklep.stan().lista.porzadek;
+      render();
+      ukladowe[0]();
+      pytania[0].ok({ watki: [w("w_a", 90), w("w_b", 80)], dalej: "80" });
+      await chwila();
+      akcje.wczytajListe({ dopisz: true });
+      const starsze = () => pytania[1].ok({ watki: [w("w_c", 70)], dalej: "70" });
+      if (!wDrodze) { starsze(); await chwila(); eq(porzadek(), ["w:w_a", "w:w_b", "w:w_c"]); }
+      sklep.zmien("strumien", { stan: "ok" });
+      render();
+      await chwila();
+      assert.strictEqual(pytania[2].p.przed, null);
+      pytania[2].ok({ watki: [w("w_nowy", 100), w("w_a", 90, "nowy tytuł")], dalej: "90" });
+      await chwila();
+      if (wDrodze) { starsze(); await chwila(); }
+      eq(porzadek(), ["w:w_nowy", "w:w_a", "w:w_b", "w:w_c"]);
+      eq([sklep.stan().lista.dalej, sklep.stan().lista.laduje, sklep.stan().lista.wg_klucza["w:w_a"].watek.tytul], ["70", false, "nowy tytuł"]);
+    }
+  })());
+
   // Pakiet widoku nie przyszedł (stary skrót po wgraniu wydania albo zerwana sieć): pierwszy widok lekkiego startu idzie
   // na pełny dashboard, każdy inny ekran daje „Spróbuj ponownie” i „Odśwież”, a dodatek (bez `ekran`) zostaje zastępczy
   ASYNC.push((async function brakPakietuWidoku() {

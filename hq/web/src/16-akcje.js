@@ -130,6 +130,16 @@ const akcje = {
     }
   },
 
+  // świeża pierwsza strona w liście, którą właściciel zdążył już doczytać albo przeszukać: starsze strony zostają
+  async odswiezListe() {
+    const { filtr, q } = sklep.stan().lista;
+    try {
+      const odp = await api.rozmowy.lista({ filtr, q: q.trim(), limit: 50, przed: null });
+      sklep.ustaw((s) => (s.lista.filtr !== filtr || s.lista.q !== q ? s
+        : { ...s, lista: { ...Os.listaStrona(s.lista, odp, true), dalej: s.lista.dalej, laduje: s.lista.laduje } }));
+    } catch (_) { /* zostaje lista, która jest */ }
+  },
+
   szukaj(q) {
     sklep.zmien("lista", { q });
     clearTimeout(akcje._szukaj);

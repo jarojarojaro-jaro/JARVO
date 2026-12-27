@@ -331,13 +331,13 @@ function ZReaktorem({ watekId, rozmowca, zawsze }) {
 function useDaneStartu() {
   const slucha = useSklep((s) => s.strumien.stan === "ok");
   const wstepne = useRef(null);
-  React.useLayoutEffect(() => { wstepne.current = [akcje.wczytajAplikacje(), akcje.wczytajListe()]; }, []);
+  React.useLayoutEffect(() => { wstepne.current = [akcje.wczytajAplikacje(), akcje.wczytajListe(), akcje._lista]; }, []);
   useEffect(() => {
     if (!slucha || !wstepne.current) return;
-    const [aplikacja, lista] = wstepne.current;
+    const [aplikacja, lista, nr] = wstepne.current;
     wstepne.current = null;
     aplikacja.then(() => akcje.wczytajAplikacje());
-    lista.then(() => akcje.wczytajListe());
+    lista.then(() => (akcje._lista === nr ? akcje.wczytajListe() : akcje.odswiezListe()));
   }, [slucha]);
 }
 
