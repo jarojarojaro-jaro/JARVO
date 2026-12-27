@@ -726,3 +726,23 @@ async fn bez_zapisanej_tresci_nic_nie_idzie_do_bramy() {
     assert_eq!(h.wyslane.len(), 1);
     assert!(h.wyslane[0].contains("kupiłem farbę") && h.wyslane[0].contains("pomaluj płot"));
 }
+
+/// Neon, cały kod 9: jeden błąd zapisu przed wysyłką zostawiał wiadomość w wysyłaniu, a rozmowę zajętą do restartu panelu.
+#[tokio::test]
+async fn blad_zapisu_przed_wysylka_nie_zajmuje_rozmowy_na_zawsze() {
+    let s = Proba::nowa().await;
+    let db = Connection::open(s.dom.path().join("jarvo/state/rozmowy.db")).unwrap();
+    // odmowa obejmuje też zapis końca przebiegu, tak jak przy pełnym dysku
+    db.execute_batch(
+        "CREATE TRIGGER odmow BEFORE UPDATE ON przebiegi WHEN OLD.stan='wysylanie'
+         BEGIN SELECT RAISE(ABORT, 'brak miejsca'); END;",
+    )
+    .unwrap();
+    s.rej.start();
+    let pid = s.wiadomosc("pomaluj płot");
+    s.czekaj_na(&pid, "wysylanie").await;
+    tokio::time::sleep(Duration::from_secs_f64(PONOW_WEWN_S + 1.0)).await;
+    db.execute_batch("DROP TRIGGER odmow").unwrap();
+    s.czekaj_na(&pid, "gotowe").await;
+    assert_eq!(s.hermes().wyslane, ["pomaluj płot"]);
+}

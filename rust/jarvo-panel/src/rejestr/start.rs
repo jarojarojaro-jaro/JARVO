@@ -242,7 +242,7 @@ impl Rejestr {
             return Ok(None);
         };
         if !p.get("cialo_sha").is_some_and(prawdziwa) {
-            if !self.preflight_wysylki(pid).await {
+            if !self.preflight_wysylki(pid).await? {
                 return Ok(None);
             }
             let Some(np) = w_wysylce() else {
@@ -371,9 +371,10 @@ impl Rejestr {
             .unwrap_or(0.0)
     }
 
-    async fn preflight_wysylki(&self, pid: &str) -> bool {
+    /// `false`: przebieg jest już rozstrzygnięty albo usunięty.
+    async fn preflight_wysylki(&self, pid: &str) -> Result<bool, BladSqlite> {
         let Some(p) = self.przebieg(pid) else {
-            return false;
+            return Ok(false);
         };
         let wid = jako_tekst(p.get("watek_id"));
         let agent = jako_tekst(p.get("agent"));
@@ -381,9 +382,7 @@ impl Rejestr {
             let r = jako_tekst(p.get("rola"));
             if r.is_empty() { "rozmowa".to_owned() } else { r }
         };
-        let Ok(db) = self.db() else {
-            return false;
-        };
+        let db = self.db()?;
         let mut p = p;
         let mut payload = payload_map(&p);
         if rola == "rozmowa" {
@@ -450,10 +449,12 @@ impl Rejestr {
                     }
                     payload = payload_map(&p);
                 } else {
-                    return self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
+                    self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
+                    return Ok(false);
                 }
             } else {
-                return self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
+                self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
+                return Ok(false);
             }
         }
         let wybrany_m = model
@@ -529,11 +530,8 @@ impl Rejestr {
             {
                 payload.insert("tryb_powod".to_owned(), Value::String(hq_rozmowy::tekst_z_value(pow)));
             }
-            if !matches!(
-                z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload))]))),
-                Ok(Some(_))
-            ) {
-                return false;
+            if z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload))])))?.is_none() {
+                return Ok(false);
             }
         }
         if moze_lekki {
@@ -603,10 +601,10 @@ impl Rejestr {
         if tryb == "lekki" {
             self.zapewnij_lekki().await;
         }
-        true
+        Ok(true)
     }
 
-    fn koniec_preflight_brak_dostawcy(&self, p: &Map<String, Value>, st_d: &Map<String, Value>, dost: &str) -> bool {
+    fn koniec_preflight_brak_dostawcy(&self, p: &Map<String, Value>, st_d: &Map<String, Value>, dost: &str) {
         let sposob = st_d
             .get("sposob")
             .filter(|v| prawdziwa(v))
@@ -619,7 +617,6 @@ impl Rejestr {
             blad_braku_logowania(dost, &sposob, "", false)
         };
         let _ = self.koniec(Some(p), "blad", Some(blad), None);
-        false
     }
 
     async fn zbuduj_blok_kontekstu(&self, dane: BlokKontekstu<'_>) -> String {

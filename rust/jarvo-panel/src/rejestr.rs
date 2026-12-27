@@ -3751,21 +3751,27 @@ AND timestamp >= ? ORDER BY id"
             let mut st = self.stan_lock();
             st.ponowione_wewn.insert(pid.to_owned())
         };
-        if pierwszy {
-            let rej = self.clone();
-            let pid = pid.to_owned();
-            self.spawn(async move {
-                tokio::time::sleep(Duration::from_secs_f64(PONOW_WEWN_S)).await;
-                rej.wyslij(&pid).await;
-            });
-            return;
+        if !pierwszy {
+            let blad = BladPrzebiegu::nowy(
+                "wewnetrzny",
+                "Wewnętrzny błąd aplikacji.",
+                "Internal application error.",
+            );
+            let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
+            // baza może nie przyjąć i tego końca: bez następnej próby przebieg stałby w wysyłaniu do restartu panelu
+            if self
+                .przebieg(pid)
+                .is_none_or(|p| jako_tekst(p.get("stan")) != "wysylanie")
+            {
+                return;
+            }
         }
-        let blad = BladPrzebiegu::nowy(
-            "wewnetrzny",
-            "Wewnętrzny błąd aplikacji.",
-            "Internal application error.",
-        );
-        let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
+        let rej = self.clone();
+        let pid = pid.to_owned();
+        self.spawn(async move {
+            tokio::time::sleep(Duration::from_secs_f64(PONOW_WEWN_S)).await;
+            rej.wyslij(&pid).await;
+        });
     }
 
     // Budzenie mogło czekać za dopiskami właściciela albo przeżyć restart. Jego łańcuch
