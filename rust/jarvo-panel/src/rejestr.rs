@@ -9,6 +9,7 @@
 
 use crate::obserwator::zegar;
 pub(crate) mod omp;
+mod restart;
 mod start;
 mod zapis;
 
@@ -457,6 +458,8 @@ fn tura_tla(p: &Map<String, Value>) -> String {
 
 #[cfg(test)]
 mod testy;
+#[cfg(test)]
+mod testy_restartu;
 
 /// Prośba pierwszej sesji z numerem próby. Oś łączy wiersz sesji z przebiegiem po skrócie treści, więc ta sama treść
 /// drugi raz pokazałaby odpowiedź podwójnie.
@@ -637,6 +640,10 @@ struct StanWewnetrzny {
     w_locie: HashSet<String>,
     sprzed_startu: HashSet<String>,
     steer_wyslany: HashSet<String>,
+    /// Przerwane restartem tury (`run_id`), które panel potwierdził bramie albo potwierdza; po odmowie czas następnej próby.
+    potwierdzane: HashMap<String, f64>,
+    /// Przebiegi odrzucone przez zablokowaną rozmowę: `true`, dopóki trwa jej odblokowywanie.
+    odblokowywane: HashMap<String, bool>,
     /// Ile razy z rzędu brama nie umiała powiedzieć, co z dopiskiem.
     proby_odbioru: HashMap<String, u32>,
     konflikty: HashMap<String, f64>,
@@ -2907,6 +2914,7 @@ impl Rejestr {
         st.steer_wyslany.remove(&pid);
         st.sprzed_startu.remove(&pid);
         st.proby_odbioru.remove(&pid);
+        st.odblokowywane.remove(&pid);
         st.auto_proby.remove(&pid);
         st.dopisany_widziane.remove(&pid);
         st.omp_stop_at.remove(&pid);
@@ -2963,6 +2971,9 @@ impl Rejestr {
         if hq_rozmowy::STANY_KONCOWE.contains(&jako_tekst(p.get("stan")).as_str()) {
             return None;
         }
+        if self.przejmij_zablokowana_wew(st, &pid, status_map) {
+            return None;
+        }
         let status = st_txt(status_map, "status");
         let mut stan;
         let mut blad: Option<BladPrzebiegu> = None;
@@ -2976,7 +2987,8 @@ impl Rejestr {
             let surowy = skroc(&crate::utajnij(&st_txt(status_map, "error")), 300);
             let dostawca = self.dostawca_przebiegu(&p);
             let (model, adres) = self.lokalny_kontekst(&p);
-            let b_auth = blad_modelu(&surowy, powod_str.as_str(), &dostawca, &model, &adres);
+            let b_auth = restart::blad_blokady(&surowy)
+                .or_else(|| blad_modelu(&surowy, powod_str.as_str(), &dostawca, &model, &adres));
             let klucz = if let Some(i) = powod_str.find('(') {
                 let po = &powod_str[i..];
                 match po.find('\n') {
@@ -3053,6 +3065,7 @@ impl Rejestr {
             };
         } else if status == "interrupted" {
             stan = "przerwane";
+            blad = Some(restart::blad_przerwanej());
         } else {
             return None;
         }
@@ -4129,10 +4142,7 @@ AND timestamp >= ? ORDER BY id"
                     if hq_rozmowy_koncowy(&p) {
                         break;
                     }
-                    let s = st_txt(&status, "status");
-                    if BRAMA_KONCOWE.contains(&s.as_str()) {
-                        self.koniec_ze_statusu_async(Some(&p), &status).await;
-                    } else {
+                    if !self.koniec_z_bramy(&p, &status).await {
                         self.ze_statusu(&p, &status);
                     }
                     let Some(p) = self.przebieg(pid) else {
@@ -5203,6 +5213,9 @@ impl Rejestr {
         );
         pola.insert("hop".to_owned(), Value::Number(z.hop.into()));
         pola.insert("zaplecze".to_owned(), Value::String(zaplecze));
+        if let Some(t) = z.utworzony_at {
+            pola.insert("utworzony_at".to_owned(), liczba(t));
+        }
         let p = z_k(|k| db.dodaj_przebieg(k, None, pola)).map_err(|e| {
             self.loguj(&format!("jarvo-hq: zlecenie: {}", e.0));
             BladRejestru::nowy(500, "wewnetrzny", "Błąd zapisu przebiegu.", "Run storage error.")
@@ -5287,6 +5300,7 @@ impl Rejestr {
         let lancuch_id = p.get("lancuch_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
         let hop = jako_i64(p.get("hop"));
         let czat = jako_prawda(payload.get("czat"));
+        let utworzony_at = restart::miejsce_ponowionej(&p);
         // pierwsza sesja, która nie ruszyła, dostaje swoją prośbę od nowa: „odpowiedz na ostatnią wiadomość” nie ma do
         // czego się odnieść, a skill rozpoznaje sesję po tej prośbie
         let od_nowa = bez_krokow(&p) && crate::aplikacja::przebieg_pierwszej(self.home(), &p).is_some();
@@ -5326,6 +5340,7 @@ impl Rejestr {
                     ponowienie_z: Some(pid),
                     hop,
                     czat,
+                    utworzony_at,
                 },
             )?
         } else {
@@ -5360,6 +5375,7 @@ impl Rejestr {
                     ponowienie_z: Some(pid),
                     hop,
                     czat,
+                    utworzony_at,
                 },
             )?
         };
@@ -5509,6 +5525,7 @@ impl Rejestr {
                 ponowienie_z: Some(pid.as_str()),
                 hop,
                 czat: false,
+                utworzony_at: None,
             },
         ) {
             Ok(n) => {
@@ -5899,10 +5916,8 @@ impl Rejestr {
                     let Ok(st_map) = self.wewn.brama.stan(agent, run_id).await else {
                         return;
                     };
-                    let s = st_txt(&st_map, "status");
-                    if BRAMA_KONCOWE.contains(&s.as_str()) {
-                        let p = self.przebieg(pid);
-                        self.koniec_ze_statusu_async(p.as_ref(), &st_map).await;
+                    if let Some(p) = self.przebieg(pid) {
+                        self.koniec_z_bramy(&p, &st_map).await;
                     }
                     return;
                 }
@@ -6201,16 +6216,10 @@ impl Rejestr {
                                 let mut st = self.stan_lock();
                                 st.sonda_stanu.insert(pid.clone(), teraz);
                             }
-                            if let Ok(st_map) = self.wewn.brama.stan(&profil, run_id).await {
-                                let s = st_txt(&st_map, "status");
-                                if BRAMA_KONCOWE.contains(&s.as_str()) {
-                                    if let Some(p_now) = self.przebieg(&pid)
-                                        && !hq_rozmowy_koncowy(&p_now)
-                                    {
-                                        self.koniec_ze_statusu_async(Some(&p_now), &st_map).await;
-                                    }
-                                    continue;
-                                }
+                            if let Ok(st_map) = self.wewn.brama.stan(&profil, run_id).await
+                                && self.koniec_z_bramy(&p, &st_map).await
+                            {
+                                continue;
                             }
                         }
                     }
@@ -6335,10 +6344,12 @@ impl Rejestr {
             } else {
                 st_txt(&st_map, "status")
             };
-            if BRAMA_KONCOWE.contains(&s.as_str()) {
-                let p_akt = self.przebieg(&pid);
-                self.koniec_ze_statusu_async(p_akt.as_ref(), &st_map).await;
+            if self.koniec_z_bramy(&p, &st_map).await {
                 continue;
+            }
+            if s == "queued" {
+                // po restarcie panelu nikt nie usłyszy odmowy: wiadomość stoi w Hermesie za przerwaną turą
+                self.zamknij_wczesniejsze(&p).await;
             }
             if matches!(s.as_str(), "running" | "queued" | "stopping" | "waiting_for_approval") {
                 continue;
@@ -6479,6 +6490,8 @@ struct Zlecenie<'a> {
     ponowienie_z: Option<&'a str>,
     hop: i64,
     czat: bool,
+    /// Miejsce w kolejce; `None`: teraz.
+    utworzony_at: Option<f64>,
 }
 
 fn powod_dopisku(powod: &str) -> (&'static str, &'static str) {

@@ -3,6 +3,7 @@
 ## Niewydane
 
 - Programy Jarva na macOS buduje maszyna Ubuntu (ok. 10 min bez kolejki zamiast 40 do 90 min czekania na maszynę macOS); maszyna macOS tylko sprawdza je po wydaniu.
+- Restart Jarva w trakcie pracy nie blokuje już rozmowy: przerwana praca kończy się komunikatem, że nie została wykonana ponownie, a następna wiadomość idzie normalnie (wcześniej każda kończyła się błędem `unknown_execution` i pomagała tylko nowa sesja).
 - `jarvo skrypt wrzuc_do_kernel` uruchomione przez agenta znajduje skrzynkę sesji (wcześniej odmawiało „niebezpieczna ścieżka”, bo agent ma własny katalog domowy profilu).
 - Oś floty po wiadomości automatu dalej pokazuje przy agencie ostatnie zlecenie właściciela, a nie treść automatu.
 - Długa odpowiedź pomocnika albo podagenta (od ok. 90 kB) pokazuje się w całości zamiast napisu `[redaction-unavailable]`.

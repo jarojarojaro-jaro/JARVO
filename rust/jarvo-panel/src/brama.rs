@@ -447,6 +447,27 @@ impl Brama {
         json_odpowiedzi(&odp)
     }
 
+    /// Potwierdza turę urwaną restartem bramy (`status: "unknown"` w `stan`): Hermes zamyka ją jako przerwaną, bez
+    /// powtarzania, i wznawia rozmowę, którą za nią wstrzymał.
+    pub(crate) async fn potwierdz_przerwana(&self, agent: &str, run_id: &str, stan: &Value) -> Result<(), BladBramy> {
+        sprawdz_przebieg(run_id)?;
+        let cialo = json!({
+            "admission_id": stan["admission_id"],
+            "execution_generation": stan["execution_generation"],
+        });
+        let sciezka = format!("/v1/runs/{run_id}/resolve-unknown");
+        self.zadanie(
+            Method::POST,
+            agent,
+            &sciezka,
+            CialoZadania::Json(&cialo),
+            &[],
+            OK_DOMYSLNE,
+        )
+        .await
+        .map(drop)
+    }
+
     pub(crate) async fn zgoda(
         &self,
         agent: &str,

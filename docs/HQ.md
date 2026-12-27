@@ -914,6 +914,14 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     w state.db albo brama, wyżej), `wysylanie` wysyła to samo ciało z tym samym
     kluczem, przebiegi z `run_id` dostają flagę `odlaczony` i są odpytywane co 2 s (strumienia zdarzeń bramy nie da
     się podpiąć drugi raz). Kolejka rusza bez otwartej karty przeglądarki.
+  - **Restart bramy w trakcie tury** (`rust/jarvo-panel/src/rejestr/restart.rs`): Hermes oznacza taką turę `unknown`
+    i wstrzymuje całą rozmowę. Panel przy pierwszym takim statusie potwierdza ją raz
+    (`POST /v1/runs/{id}/resolve-unknown` z `admission_id` i `execution_generation`) i kończy przebieg jako `przerwane`
+    (`przerwana_restartem`; po Stop `zatrzymane`). Tura nie jest powtarzana, robi to tylko **Ponów**. Gdy nowa
+    wiadomość trafi na blokadę po turze już zamkniętej w panelu (błąd `unknown_execution`), zostaje w kolejce Hermesa
+    i po potwierdzeniu ruszyłaby sama, więc panel najpierw ją stamtąd zdejmuje (`stop`), razem z wcześniejszymi
+    nieudanymi, potwierdza przerwane tury tej rozmowy i wysyła ją jeszcze raz jako ponowienie, na jej miejscu
+    w kolejce. Druga odmowa albo nieudane potwierdzenie = `blad(rozmowa_zablokowana)` ze zdaniem, co zrobić.
   - **Strażnik** (co 10 s, nigdy sam nie zatrzymuje): po 90 s ciszy pyta bramę o stan; `zgubione` tylko gdy brama
     nie prowadzi przebiegu, nikt nie trzyma dzierżawy tury i od 10 min (po 404: od 60 s) nie przybył żaden wiersz.
     Tury „tylko z osi czasu” (bez `run_id`) bramy nie da się zapytać: liczą się tylko dzierżawa i wiersze.

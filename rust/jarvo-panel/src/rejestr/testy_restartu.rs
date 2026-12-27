@@ -1,0 +1,356 @@
+//! Restart bramy w trakcie rozmowy. Atrapa trzyma się Hermesa 1.0.8: tura przerwana restartem jest `unknown` i wstrzymuje
+//! rozmowę, a wiadomość odrzucona z `unknown_execution` zostaje w kolejce Hermesa i rusza sama po potwierdzeniu.
+
+use super::*;
+use axum::http::StatusCode;
+
+struct Tura {
+    run: String,
+    tekst: String,
+    stan: &'static str,
+}
+
+#[derive(Default)]
+struct Hermes {
+    tury: Vec<Tura>,
+    /// Teksty z `POST /v1/runs`, po kolei.
+    wyslane: Vec<String>,
+    /// Teksty tur, które naprawdę ruszyły, po kolei.
+    wykonane: Vec<String>,
+    potwierdzenia: Vec<(String, Value)>,
+    /// Potwierdzenie dostaje odmowę (Hermes trzyma odłączonego wykonawcę).
+    odmawia: bool,
+    /// Rozmowę blokuje coś, czego panel nie zna.
+    obca_blokada: bool,
+}
+
+impl Hermes {
+    fn zablokowana(&self) -> bool {
+        self.obca_blokada || self.tury.iter().any(|t| t.stan == "unknown")
+    }
+
+    fn ruszaj(&mut self) {
+        if self.zablokowana() {
+            return;
+        }
+        for t in self.tury.iter_mut().filter(|t| t.stan == "queued") {
+            t.stan = "completed";
+            self.wykonane.push(t.tekst.clone());
+        }
+    }
+
+    fn widok(&self, i: usize) -> Value {
+        let t = &self.tury[i];
+        let wynik = if t.stan == "completed" { "zrobione" } else { "" };
+        json!({"run_id": t.run, "status": t.stan, "admission_id": format!("adm_{}", t.run),
+            "execution_generation": 7, "output": wynik})
+    }
+
+    fn odpowiedz(&mut self, sciezka: &str, metoda: &str, cialo: &Value) -> (StatusCode, String) {
+        let ok = |v: Value| (StatusCode::OK, v.to_string());
+        let odmowa = |kod: &str| {
+            let blad = json!({"error": {"code": kod, "message": kod}});
+            (StatusCode::CONFLICT, blad.to_string())
+        };
+        if sciezka.contains("/api/sessions") {
+            return ok(json!({}));
+        }
+        let Some((_, reszta)) = sciezka.split_once("/v1/runs") else {
+            return (StatusCode::NOT_FOUND, "404: Not Found".to_owned());
+        };
+        if reszta.is_empty() {
+            let run = format!("run_n{}", self.tury.len());
+            let tekst = cialo["input"].as_str().unwrap().to_owned();
+            self.wyslane.push(tekst.clone());
+            self.tury.push(Tura {
+                run: run.clone(),
+                tekst,
+                stan: "queued",
+            });
+            self.ruszaj();
+            return (
+                StatusCode::ACCEPTED,
+                json!({"run_id": run, "status": "started"}).to_string(),
+            );
+        }
+        let mut czesci = reszta.trim_start_matches('/').split('/');
+        let run = czesci.next().unwrap();
+        let Some(i) = self.tury.iter().position(|t| t.run == run) else {
+            return (
+                StatusCode::NOT_FOUND,
+                json!({"error": {"code": "run_not_found"}}).to_string(),
+            );
+        };
+        match (metoda, czesci.next()) {
+            ("GET", None) => ok(self.widok(i)),
+            ("GET", Some("events")) => {
+                let ev = match self.tury[i].stan {
+                    "completed" => json!({"event": "run.completed", "output": "zrobione"}),
+                    "queued" => json!({"event": "run.failed", "error": "unknown_execution"}),
+                    _ => return (StatusCode::NOT_FOUND, String::new()),
+                };
+                (StatusCode::OK, format!("data: {ev}\n\n"))
+            }
+            ("POST", Some("stop")) => match self.tury[i].stan {
+                "unknown" => odmowa("unknown_execution"),
+                stan => {
+                    if stan == "queued" {
+                        self.tury[i].stan = "cancelled";
+                    }
+                    ok(self.widok(i))
+                }
+            },
+            ("POST", Some("resolve-unknown")) => {
+                self.potwierdzenia.push((run.to_owned(), cialo.clone()));
+                let widok = self.widok(i);
+                let wlasciwe = json!({"admission_id": widok["admission_id"], "execution_generation": 7});
+                if self.odmawia || self.tury[i].stan != "unknown" || *cialo != wlasciwe {
+                    return odmowa("unknown_execution");
+                }
+                self.tury[i].stan = "cancelled";
+                self.ruszaj();
+                ok(self.widok(i))
+            }
+            _ => (StatusCode::NOT_FOUND, String::new()),
+        }
+    }
+}
+
+type Atrapa = Arc<Mutex<Hermes>>;
+
+async fn obsluz(
+    axum::extract::State(h): axum::extract::State<Atrapa>,
+    zadanie: axum::extract::Request,
+) -> (StatusCode, String) {
+    let sciezka = zadanie.uri().path().to_owned();
+    let metoda = zadanie.method().to_string();
+    let cialo = axum::body::to_bytes(zadanie.into_body(), 1 << 20).await.unwrap();
+    let cialo: Value = serde_json::from_slice(&cialo).unwrap_or_default();
+    h.lock().unwrap().odpowiedz(&sciezka, &metoda, &cialo)
+}
+
+struct Proba {
+    dom: tempfile::TempDir,
+    hermes: Atrapa,
+    rej: Rejestr,
+    wid: String,
+}
+
+impl Drop for Proba {
+    fn drop(&mut self) {
+        self.rej.zamknij();
+    }
+}
+
+fn panel(home: &Path) -> Rejestr {
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.to_path_buf(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.to_path_buf());
+    Rejestr::nowy(home.to_path_buf(), hub, brama, lokalne)
+}
+
+impl Proba {
+    async fn nowa() -> Self {
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().to_path_buf();
+        let profil = home.join("profiles/jarvo");
+        std::fs::create_dir_all(&profil).unwrap();
+        std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+        Connection::open(profil.join("state.db"))
+            .unwrap()
+            .execute_batch(concat!(
+                include_str!("../../../../tests/data/hermes_state_schema.sql"),
+                "\nINSERT INTO sessions (id, source, started_at) VALUES ('s1', 'api_server', 0);"
+            ))
+            .unwrap();
+        let hermes = Atrapa::default();
+        let nasluch = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = nasluch.local_addr().unwrap().port();
+        let trasy = axum::Router::new().fallback(obsluz).with_state(hermes.clone());
+        tokio::spawn(async move { axum::serve(nasluch, trasy).await });
+        for kat in [&home, &profil] {
+            std::fs::write(
+                kat.join(".env"),
+                format!("API_SERVER_KEY=proba\nAPI_SERVER_PORT={port}\n"),
+            )
+            .unwrap();
+        }
+        let rej = panel(&home);
+        let db = rej.db().unwrap();
+        let wid = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+        let wid = jako_tekst(wid.get("id"));
+        z_k(|k| db.ustaw_sesje(k, &wid, "jarvo", "s1", "rozmowa", "start", None, false)).unwrap();
+        Proba { dom, hermes, rej, wid }
+    }
+
+    fn hermes(&self) -> MutexGuard<'_, Hermes> {
+        self.hermes.lock().unwrap()
+    }
+
+    fn przebieg(&self, prosba: &str, wiecej: Value) -> String {
+        let db = self.rej.db().unwrap();
+        let mut pola = json!({"watek_id": self.wid, "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": prosba, "lancuch_zrodlo": "wpis", "payload": {"prosba": prosba, "obrazy": []},
+            "zaplecze": "hermes"});
+        let pola = pola.as_object_mut().unwrap();
+        pola.extend(wiecej.as_object().unwrap().clone());
+        jako_tekst(z_k(|k| db.dodaj_przebieg(k, None, pola.clone())).unwrap().get("id"))
+    }
+
+    /// Tura sprzed restartu bramy: w panelu w stanie `stan`, w Hermesie `w_hermesie`.
+    fn sprzed_restartu(&self, prosba: &str, stan: &str, w_hermesie: &'static str) -> String {
+        let run = format!("run_s{}", self.hermes().tury.len());
+        self.hermes().tury.push(Tura {
+            run: run.clone(),
+            tekst: prosba.to_owned(),
+            stan: w_hermesie,
+        });
+        let od = zegar() - 600.0;
+        self.przebieg(
+            prosba,
+            json!({"stan": stan, "run_id": run, "sesja_id": "s1", "wyslany_at": od, "przyjety_at": od}),
+        )
+    }
+
+    fn wiadomosc(&self, prosba: &str) -> String {
+        let pid = self.przebieg(prosba, json!({}));
+        self.rej.obudz();
+        pid
+    }
+
+    fn stan(&self, pid: &str) -> String {
+        jako_tekst(self.rej.przebieg(pid).unwrap().get("stan"))
+    }
+
+    fn blad(&self, pid: &str) -> Value {
+        self.rej.przebieg(pid).unwrap()["blad"].clone()
+    }
+
+    /// Ostatnie ponowienie wiadomości, a bez ponowień ona sama.
+    fn ostatni(&self, pid: &str) -> String {
+        let db = self.rej.db().unwrap();
+        let lista = db.przebiegi_watku(db.polaczenie(), &self.wid, false).unwrap();
+        let mut pid = pid.to_owned();
+        while let Some(q) = lista.iter().find(|q| jako_tekst(q.get("ponowienie_z")) == pid) {
+            pid = jako_tekst(q.get("id"));
+        }
+        pid
+    }
+
+    async fn czekaj(&self, co: &str, warunek: impl Fn(&Self) -> bool) {
+        for _ in 0..400 {
+            if warunek(self) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let db = self.rej.db().unwrap();
+        let lista = db.przebiegi_watku(db.polaczenie(), &self.wid, false).unwrap();
+        let stany: Vec<String> = lista
+            .iter()
+            .map(|p| format!("{} {} {}", p["lancuch_id"], p["stan"], p["blad"]))
+            .collect();
+        panic!("{co}: {stany:#?}");
+    }
+
+    async fn czekaj_na(&self, pid: &str, stan: &str) {
+        self.czekaj(stan, |s| s.stan(&s.ostatni(pid)) == stan).await;
+    }
+}
+
+fn po_ludzku(blad: &Value, pl: &str, en: &str) {
+    let (k, e) = (jako_tekst(blad.get("komunikat")), jako_tekst(blad.get("komunikat_en")));
+    assert!(k.contains(pl) && e.contains(en), "{blad}");
+    assert!(!k.contains("unknown") && !e.contains("unknown"), "{blad}");
+}
+
+#[tokio::test]
+async fn tura_przerwana_restartem_zamyka_sie_i_nie_blokuje_rozmowy() {
+    let s = Proba::nowa().await;
+    let przerwana = s.sprzed_restartu("kup bilet", "pracuje", "unknown");
+    let nastepna = s.wiadomosc("co dalej");
+    s.rej.start();
+    s.czekaj_na(&nastepna, "gotowe").await;
+    assert_eq!(s.stan(&przerwana), "przerwane");
+    po_ludzku(
+        &s.blad(&przerwana),
+        "Nie została wykonana ponownie",
+        "was not run again",
+    );
+    let cialo = json!({"admission_id": "adm_run_s0", "execution_generation": 7});
+    assert_eq!(s.hermes().potwierdzenia, [("run_s0".to_owned(), cialo)]);
+
+    // przerwana tura nie wraca sama, także po ponownym starcie panelu
+    s.rej.zamknij();
+    let drugi = panel(s.dom.path());
+    drugi.start();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    drugi.zamknij();
+    assert_eq!(s.hermes().wyslane, ["co dalej"]);
+    assert_eq!(s.hermes().wykonane, ["co dalej"]);
+    assert_eq!(s.hermes().potwierdzenia.len(), 1);
+}
+
+#[tokio::test]
+async fn stop_na_przerwanej_turze_konczy_ja_jako_zatrzymana() {
+    let s = Proba::nowa().await;
+    let przerwana = s.sprzed_restartu("kup bilet", "pracuje", "unknown");
+    s.rej.stop(&przerwana).await.unwrap();
+    assert_eq!(s.stan(&przerwana), "zatrzymane");
+    assert_eq!(s.hermes().potwierdzenia.len(), 1);
+}
+
+#[tokio::test]
+async fn wiadomosc_odrzucona_przez_przerwana_ture_idzie_jeszcze_raz_i_tylko_raz() {
+    let s = Proba::nowa().await;
+    s.sprzed_restartu("kup bilet", "zgubione", "unknown");
+    // odrzucona wcześniej, w panelu dawno nieudana, a w kolejce Hermesa wciąż czeka
+    s.sprzed_restartu("stara wiadomość", "blad", "queued");
+    s.rej.start();
+    let pierwsza = s.wiadomosc("kup chleb");
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let druga = s.wiadomosc("jednak nie kupuj");
+    s.czekaj_na(&pierwsza, "gotowe").await;
+    s.czekaj_na(&druga, "gotowe").await;
+    let h = s.hermes();
+    assert_eq!(h.potwierdzenia.len(), 1);
+    assert_eq!(h.wykonane, ["kup chleb", "jednak nie kupuj"]);
+    assert_eq!(h.wyslane.iter().filter(|t| *t == "kup chleb").count(), 2);
+}
+
+#[tokio::test]
+async fn drugi_raz_odrzucona_wiadomosc_konczy_sie_zrozumialym_bledem() {
+    for (odmawia, prob) in [(false, 2), (true, 1)] {
+        let s = Proba::nowa().await;
+        s.sprzed_restartu("kup bilet", "zgubione", "unknown");
+        s.hermes().odmawia = odmawia;
+        s.hermes().obca_blokada = !odmawia;
+        s.rej.start();
+        let pid = s.wiadomosc("kup chleb");
+        s.czekaj("koniec prób", |s| {
+            s.stan(&s.ostatni(&pid)) == "blad" && s.hermes().wyslane.len() == prob
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        let ostatni = s.ostatni(&pid);
+        assert_eq!(s.stan(&ostatni), "blad");
+        po_ludzku(&s.blad(&ostatni), "nie została wykonana", "was not run");
+        let h = s.hermes();
+        assert_eq!(h.wyslane.len(), prob, "odmawia: {odmawia}");
+        // nic nie zostaje w kolejce Hermesa, więc nie ruszy później za plecami właściciela
+        assert!(h.wykonane.is_empty() && h.tury.iter().all(|t| t.stan != "queued"));
+    }
+}
+
+/// Panel ruszył ponownie, zanim doszła odmowa: brama mówi już tylko `queued`, a wiadomość stoi za przerwaną turą.
+#[tokio::test]
+async fn straznik_odblokowuje_wiadomosc_stojaca_w_hermesie() {
+    let s = Proba::nowa().await;
+    s.sprzed_restartu("kup bilet", "zgubione", "unknown");
+    let czeka = s.sprzed_restartu("kup chleb", "przyjety", "queued");
+    s.rej.straznik().await;
+    s.rej.straznik().await;
+    assert_eq!(s.stan(&czeka), "gotowe");
+    assert_eq!(s.hermes().wykonane, ["kup chleb"]);
+    assert!(s.hermes().wyslane.is_empty());
+}
