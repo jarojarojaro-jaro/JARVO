@@ -28,8 +28,7 @@ const m = mozgMapa(wezly, MOZG_KATEGORIE), zespol = m.kat.find((d) => d.k === "z
 const hash = mozgHash({ z: "jarvo", k: "zespol", g: "agenci/jarvo-web", o: "a (b)" });
 const cel = (t) => (t === "agenci/jarvo-web/lekcja a" ? ["#h", "Lekcja A"] : null);
 const praca = neuronUklad(m, [{ z: "agenci/jarvo-web/lekcja a", do: "fleet/skille/s1" }, { z: "fleet/skille/s1", do: "agenci/jarvo-web/lekcja a" },
-  { z: "user/kim jestem", do: "nie/ma" }, { z: "user/kim jestem", do: "user/kim jestem" }], mozgKolejnosc);
-let krok; while (!(krok = praca.next()).done); const u = krok.value;
+  { z: "user/kim jestem", do: "nie/ma" }, { z: "user/kim jestem", do: "user/kim jestem" }], mozgKolejnosc); let krok; while (!(krok = praca.next()).done); const u = krok.value;
 const ids = u.kropki.map((k) => k.id), nachodza = [];
 for (const c of u.czesci) c.grupy.forEach((a, i) => c.grupy.forEach((b, j) => { if (i < j && Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r) nachodza.push([c.k, a.k, b.k]); }));
 for (let i = 0; i < u.czesci.length; i++) for (let j = i + 1; j < u.czesci.length; j++) {
