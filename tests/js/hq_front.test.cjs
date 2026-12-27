@@ -620,6 +620,24 @@ test("Pusty przyrost bez tablicy pozycji nie usuwa wiadomości ani nie zmienia w
   eq(Os.osStrona(stara, { po: "k", pozycje: [inna] }, "po").pozycje, [inna]);
 });
 
+test("Powrót do schowanej rozmowy nie pokazuje starego przycisku Na dół podczas doczytywania", () => {
+  const o = oknoWatku();
+  o.rysuj();
+  const przewin = o.klasa("j-watek-s").onScroll;
+  przewin({ currentTarget: o.el });
+  o.el.scrollTop = 500;
+  przewin({ currentTarget: o.el });
+  o.rysuj();
+  assert.ok(o.klasa("j-dodolu"));
+  o.schowaj();
+  o.os.laduje = true;
+  o.rysuj();
+  assert.ok(!o.klasa("j-dodolu"));
+  o.os.laduje = false;
+  o.rysuj();
+  assert.strictEqual(o.el.scrollTop, o.el.scrollHeight - o.el.clientHeight);
+});
+
 test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa całość i nie gubi granicy nowych", () => {
   const historia = Array.from({ length: 80 }, (_, i) => p(`m${i}`, { tekst: "Raport. ".repeat(1000) }));
   const od = Os.poczatekOkna(historia, historia.length);
