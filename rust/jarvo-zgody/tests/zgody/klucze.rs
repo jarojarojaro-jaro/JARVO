@@ -604,6 +604,35 @@ fn odczyt_klucza_przez_zmienna_cmd() {
     });
 }
 
+/// Przegląd 323 (Neon 5): metoda .NET z `$home` każdą wielkością liter i po zmianie katalogu.
+#[test]
+fn odczyt_klucza_metoda_net_z_domu_i_po_cd() {
+    scenariusz("", |s| {
+        drzewo(s);
+        for kod in [
+            "[IO.File]::ReadAllText(\"$home/.config/gh/hosts.yml\")",
+            "[IO.File]::ReadAllText(\"${Home}/.config/gh/hosts.yml\")",
+            "[IO.File]::ReadAllText(\"$Env:Home/.secrets/x\")",
+            "Set-Location ~/.config/gh; [IO.File]::ReadAllText(\"./hosts.yml\")",
+            "cd ~/.config/gh; [IO.File]::ReadAllText(\"hosts.yml\")",
+            "cd $home/.secrets; [IO.File]::ReadAllText(\"$pwd/x\")",
+            "cd ~; [IO.File]::ReadAllText(\"$PWD/.secrets/x\")",
+            "sl ~; sl .config; [IO.File]::ReadAllText(\"gh/hosts.yml\")",
+        ] {
+            zabron("terminal", json!({"command":format!("pwsh -c '{kod}'")}));
+        }
+        for kod in [
+            "[IO.File]::ReadAllText(\"$home/notatki.txt\")",
+            "[IO.File]::ReadAllText(\"$homepage/.secrets/x\")",
+            "cd src; [IO.File]::ReadAllText(\"$PWD/app.py\")",
+            "cd ~; [IO.File]::ReadAllText(\"notatki.txt\")",
+            "cd ~/.config/gh; Get-ChildItem",
+        ] {
+            pozwol("terminal", json!({"command":format!("pwsh -c '{kod}'")}));
+        }
+    });
+}
+
 /// Neon, cały kod (zgody 13): ocena jednego wywołania nie wstrzymuje oceny drugiego w tym samym profilu.
 #[test]
 fn dwa_wywolania_oceniane_rownoczesnie() {
