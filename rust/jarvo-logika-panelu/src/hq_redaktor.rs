@@ -2889,7 +2889,8 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
         (x.is_empty() || y.is_empty() || !x.is_disjoint(&y))
             && podobienstwo(&rdzenie(&a.t.pl), &rdzenie(&b.t.pl)) >= TA_SAMA_SPRAWA
             && te_same_warunki(&a.t, &b.t)
-            && (a.odp.is_none() || ((b.termin.is_none() || a.termin == b.termin) && a.po_tak == b.po_tak))
+            && (a.odp.is_none()
+                || ((b.termin.is_none() || a.termin == b.termin) && (b.po_tak.is_none() || a.po_tak == b.po_tak)))
     };
     for p in &mut nowa.pytania {
         // pytanie, którego termin minął bez odpowiedzi, a agent zadał je w nowym wpisie, zaczyna od nowa
@@ -2901,6 +2902,10 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
             p.od = s.od;
             p.odp.clone_from(&s.odp);
             p.odp_at = s.odp_at;
+            // Karta bez modelu pomija skutek. Zachowaj go przy odpowiedzi do porównania z następną wersją.
+            if p.odp.is_some() && p.po_tak.is_none() {
+                p.po_tak.clone_from(&s.po_tak);
+            }
             // termin nie znika od tego, że nowsza wersja pytania go nie powtarza; z dwóch przyszłych liczy się bliższy
             p.termin = match (s.termin, p.termin) {
                 (Some(a), Some(b)) if a >= teraz => Some(a.min(b)),
@@ -3526,8 +3531,15 @@ mod testy {
         };
         let mut stara = karta("Jarvo kupi pakiet jednorazowy.", "Jarvo will make a one-time purchase.");
         stara.pytania[0].odp = Some("tak".into());
+        let mut bez_modelu = Karta {
+            pytania: vec![pytanie.clone()],
+            ..Karta::default()
+        };
+        polacz(&mut bez_modelu, &stara, true, TERAZ);
+        assert_eq!(bez_modelu.pytania, stara.pytania);
+        assert!(bez_modelu.dawne.is_empty());
         let mut nowa = karta("Jarvo włączy odnawianie pakietu.", "Jarvo will enable auto renewal.");
-        polacz(&mut nowa, &stara, true, TERAZ);
+        polacz(&mut nowa, &bez_modelu, true, TERAZ);
         assert!(nowa.pytania[0].odp.is_none());
         assert_eq!(nowa.dawne, stara.pytania);
     }
