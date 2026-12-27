@@ -113,10 +113,19 @@ pub(crate) fn etap(
     wykonawca: &str,
     rec: Option<&str>,
     ost: Option<&str>,
+    ukonczona: bool,
+    wynik: Option<&str>,
 ) -> &'static str {
     let zmiana = ost == Some("changes_requested");
     match status {
-        "done" | "archived" => "gotowe",
+        "done" => "gotowe",
+        // Archiwum zawiera też zadania odłożone przed ukończeniem. Tak samo rozróżnia je Oś floty.
+        "archived" if ukonczona => "gotowe",
+        "archived" if matches!(wynik, Some("crashed" | "timed_out" | "spawn_failed" | "gave_up" | "failed")) => {
+            "porzucona"
+        }
+        "archived" => "przerwana",
+        "failed" => "porzucona",
         "review" => "do_oceny",
         "blocked" if ost == Some("gave_up") => "porzucona",
         "blocked" => "zablokowana",
@@ -537,10 +546,21 @@ pub fn stan_kart<E: BladKarty>(
                 blokada = Some((z, p));
             }
         }
-        let podsumowanie = ostatni_summary(&prace).unwrap_or("");
+        let ukonczona = prawdziwa(&t.completed_at);
+        let przerwane_archiwum = status == "archived" && !ukonczona;
+        let etap_karty = etap(
+            &status,
+            &assignee,
+            &wykonawca,
+            recenzent,
+            ostatnie,
+            ukonczona,
+            runs.last().and_then(|r| r.outcome.as_deref()),
+        );
+        // Techniczna notatka o zamknięciu uruchomienia nie jest wynikiem pracy.
+        let podsumowanie = if przerwane_archiwum { "" } else { ostatni_summary(&prace).unwrap_or("") };
         let ocena = ostatni_summary(&sedzia).unwrap_or("");
         let lista_plikow = pliki(runs.iter().rev().map(|r| &r.metadata)).map_err(E::from)?;
-        let etap_karty = etap(&status, &assignee, &wykonawca, recenzent, ostatnie);
         let notatka_out = albo_out!((zrodla.utajnij)(&przytnij(&notatka, NOTATKA_MAKS as i64)));
         let podsumowanie_out = albo_out!((zrodla.utajnij)(&przytnij(podsumowanie, PODSUMOWANIE_MAKS as i64)));
         let mut ocena_out = Value::String(String::new());
@@ -550,7 +570,9 @@ pub fn stan_kart<E: BladKarty>(
         let mut pytanie = None;
         let mut czeka_od = None;
         let mut powod = String::new();
-        if matches!(etap_karty, "zablokowana" | "porzucona")
+        if przerwane_archiwum {
+            powod = "Zadanie przeniesiono do archiwum przed ukończeniem.".to_owned();
+        } else if matches!(etap_karty, "zablokowana" | "porzucona")
             && let Some((z, dane)) = blokada
             && sql_albo_out!(sql_z_ponowieniem(
                 || crate::hq_budzenia::aktualne_zdarzenie(conn, &tid, z.id),
@@ -577,9 +599,11 @@ pub fn stan_kart<E: BladKarty>(
         let powod_out = albo_out!((zrodla.utajnij)(&powod));
         let agent = [assignee.as_str(), wykonawca.as_str()][usize::from(!wykonawca.is_empty())];
         let koniec = if etap_karty == "gotowe" {
-            t.completed_at.clone()
+            &t.completed_at
+        } else if przerwane_archiwum {
+            runs.last().map_or(&Value::Null, |r| &r.ended_at)
         } else {
-            Value::Null
+            &Value::Null
         };
         let Value::Object(mut karta) = serde_json::json!({
             "task_id": &tid, "tytul": &tytul, "agent": agent, "przypisany": &assignee,
@@ -589,6 +613,9 @@ pub fn stan_kart<E: BladKarty>(
         }) else {
             unreachable!()
         };
+        if przerwane_archiwum {
+            karta.insert("powod_en".to_owned(), Value::from("The task was archived before it was finished."));
+        }
         if let Some(od) = czeka_od {
             let sekundy: f64 = runs
                 .iter()
@@ -935,6 +962,47 @@ mod testy {
         assert_eq!(pole(c, "powod"), &json!(""));
         assert_eq!(pole(c, "pliki"), &json!([]));
         assert_eq!(pole(c, "teraz"), &Value::Null);
+    }
+
+    #[test]
+    fn archiwum_rozroznia_wynik_przerwanie_i_blad_w_obu_jezykach() {
+        let tk = Katalog::nowy();
+        let db = tk.sciezka().join("kanban.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT, assignee TEXT, status TEXT, started_at INTEGER,
+                completed_at INTEGER, last_heartbeat_at INTEGER, current_run_id INTEGER);
+            CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, profile TEXT, started_at INTEGER,
+                ended_at INTEGER, outcome TEXT, summary TEXT, metadata TEXT);
+            CREATE TABLE task_events (id INTEGER PRIMARY KEY, task_id TEXT, kind TEXT, payload TEXT, created_at INTEGER);
+            INSERT INTO tasks VALUES ('t_aaaa','A','web','archived',10,NULL,19,NULL),
+                                     ('t_bbbb','B','web','archived',10,21,19,NULL),
+                                     ('t_cccc','C','web','archived',10,NULL,19,NULL);
+            INSERT INTO task_runs VALUES (1,'t_aaaa','web',10,20,'cancelled','task archived with run still active',NULL),
+                                         (2,'t_bbbb','web',10,21,'completed','Raport gotowy',NULL),
+                                         (3,'t_cccc','web',10,18,'crashed','worker exited',NULL);
+            INSERT INTO task_events VALUES (1,'t_aaaa','blocked','{\"reason\":\"Stara blokada\"}',12);",
+        )
+        .unwrap();
+        let mut zrodla = StanZrodla {
+            recenzent: None,
+            state_db: &mut |_| Ok(None),
+            etykieta: &mut |_, _| Ok(Map::new()),
+            utajnij: &mut |t| Ok(json!(t)),
+        };
+        let ids = ["t_aaaa", "t_bbbb", "t_cccc"].map(str::to_owned);
+        let karty = stan_kart::<Blad>(&db, &ids, &mut zrodla, &mut || Ok(())).unwrap();
+        assert_eq!(karty["t_aaaa"]["etap"], "przerwana");
+        assert_eq!(karty["t_aaaa"]["koniec"], 20);
+        assert!(karty["t_aaaa"].get("czeka_od").is_none());
+        assert_eq!(karty["t_bbbb"]["etap"], "gotowe");
+        assert_eq!(karty["t_bbbb"]["podsumowanie"], "Raport gotowy");
+        assert_eq!(karty["t_cccc"]["etap"], "porzucona");
+        for id in ["t_aaaa", "t_cccc"] {
+            assert_eq!(karty[id]["podsumowanie"], "");
+            assert_eq!(karty[id]["powod"], "Zadanie przeniesiono do archiwum przed ukończeniem.");
+            assert_eq!(karty[id]["powod_en"], "The task was archived before it was finished.");
+        }
     }
 
     #[test]

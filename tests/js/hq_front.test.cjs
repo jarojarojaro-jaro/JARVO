@@ -723,6 +723,20 @@ ASYNC_AKT.push(async () => {
   eq(ids.map((id) => stan.karty[id].podsumowanie), ids);
 });
 
+test("Zespół: archiwizacja przed końcem nie jest sukcesem ani trwającą pracą", () => {
+  const P = PODAGENTY;
+  const grupa = { karty: [{ karta: { task_id: "a", agent: "web", tytul: "Raport" } }] };
+  const a = { etap: "przerwana", powod: "Zadanie w archiwum.", powod_en: "Task archived.", od: 10, koniec: 28 };
+  try {
+    for (const [j, tekst, opis] of [["pl", "1 zadanie: 1 zatrzymane", "Zatrzymane"], ["en", "1 task: 1 stopped", "Stopped"]]) {
+      P.T.wymus = j;
+      const lista = P.zadaniaZespolu(grupa, { a }, []);
+      assert.strictEqual(P.naglowekZadan(lista), tekst);
+      eq([lista[0].etap, lista[0].czas_s, lista[0].teraz], [opis, 18, j === "pl" ? a.powod : a.powod_en]);
+    }
+  } finally { P.T.wymus = null; }
+});
+
 test("Zespół: brak odpowiedzi tablicy i oczekiwanie na start nie oznaczają pracy", () => {
   const P = PODAGENTY;
   const grupa = { karty: ["a", "b", "c"].map((task_id) => ({ karta: { task_id, agent: "jarvo", tytul: "Raport" } })) };
