@@ -29,7 +29,6 @@ use jarvo_fundament::zgody_platnosci::{
 };
 use regex::Regex;
 use serde_json::{Map, Number, Value};
-use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
 pub(crate) const KATEGORIE: &[&str] = &["platnosc", "wysylka", "publikacja", "usuniecie_konta", "konto"];
@@ -1064,14 +1063,7 @@ pub(crate) fn obejmuje(odbiorca: &str, strona: Option<&str>) -> bool {
 }
 
 fn skrot_rozmowy(sid: &str) -> String {
-    let mut skrot = Sha256::new();
-    skrot.update(sid.as_bytes());
-    let wynik = skrot.finalize();
-    let mut hex = String::with_capacity(wynik.len() * 2);
-    for b in wynik.iter() {
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    hex.chars().take(16).collect()
+    jarvo_fundament::skrot::sha256_hex(sid.as_bytes())[..16].to_owned()
 }
 
 /// `polecenie_rozmowy(dane, rozmowa)`: zaufanie do Jarva w bezpośredniej turze właściciela (bez automatyzacji).

@@ -90,13 +90,13 @@ impl Sterownik {
             }
             let okno = args.get("window_id").and_then(jako_nr).and_then(|nr| self.okno(nr));
             if let Some(okno) = okno
-                && (DZIALANIA_AGENTA.contains(&nazwa) || nazwa == "bring_to_front")
+                && (KROKI_PACZKI.contains(&nazwa) || nazwa == "bring_to_front")
             {
                 let mut stan = self.stan();
                 stan.aktywne = Some(okno.nr);
             }
         }
-        if DZIALANIA_AGENTA.contains(&nazwa) {
+        if KROKI_PACZKI.contains(&nazwa) {
             // wybór pliku z wcześniejszego działania (albo kliknięcia właściciela) nie należy do tego wywołania;
             // stronę, która czeka na plik, pokazuje dalej get_window_state (file_chooser)
             for o in self.okna() {

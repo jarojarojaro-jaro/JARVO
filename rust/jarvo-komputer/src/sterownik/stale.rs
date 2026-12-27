@@ -387,20 +387,6 @@ pub(crate) const KLAWISZE: &[(&str, (&str, &str, i64, Option<&str>))] = &[
     ("f12", ("F12", "F12", 123, None)),
 ];
 pub(crate) const AKTYWUJACE: &[&str] = &["return", "enter", "kp_enter", "iso_enter", "space", "kp_space", " "];
-pub(crate) const DZIALANIA_AGENTA: &[&str] = &[
-    "click",
-    "double_click",
-    "right_click",
-    "drag",
-    "scroll",
-    "type_text",
-    "press_key",
-    "hotkey",
-    "set_value",
-    "navigate",
-    "fill_card",
-    "fill_password",
-];
 pub(crate) const OKNOWE: &[&str] = &[
     "click",
     "double_click",

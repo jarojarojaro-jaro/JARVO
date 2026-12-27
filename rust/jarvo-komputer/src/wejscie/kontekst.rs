@@ -16,7 +16,6 @@ pub(crate) struct KontekstCDP {
     sesja: u64,
     zadanie: OnceLock<Weak<SesjaNatywna>>,
     migawki: Mutex<IndexMap<String, Arc<MigawkaSesji>>>,
-    zakres: Mutex<String>,
 }
 
 /// `zasady.Kontekst` jednego wywołania: strona, okno, zgoda i płatność ustalone przy ocenie i czytane przy zapisie.
@@ -183,7 +182,6 @@ impl KontekstCDP {
             sesja,
             zadanie: OnceLock::new(),
             migawki: Mutex::new(IndexMap::new()),
-            zakres: Mutex::new("window".to_owned()),
         }
     }
 
@@ -215,19 +213,7 @@ impl KontekstCDP {
     }
 
     /// Migawka tej sesji: okno, elementy i czas; najwyżej 8 ostatnich.
-    pub(crate) fn zapamietaj(&self, nazwa: &str, args: &Value, sc: &Value) {
-        if nazwa == "set_config" {
-            let zakres_val = if args.get("key").and_then(Value::as_str) == Some("capture_scope") {
-                args.get("value")
-            } else {
-                args.get("capture_scope")
-            };
-            if let Some(Value::String(z)) = zakres_val
-                && (z == "window" || z == "desktop")
-            {
-                *zamek(&self.zakres) = z.clone();
-            }
-        }
+    pub(crate) fn zapamietaj(&self, args: &Value, sc: &Value) {
         let sid = sc.get("snapshot_id");
         let elementy = sc.get("elements");
         let (Some(Value::String(sid)), Some(Value::Array(elementy))) = (sid, elementy) else {

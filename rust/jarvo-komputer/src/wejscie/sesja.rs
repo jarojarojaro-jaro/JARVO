@@ -688,12 +688,6 @@ impl SesjaNatywna {
 
     fn _ocen_bazowy(&self, ocena: &Ocena<'_>, nazwa: &str, args: &Value) -> Werdykt {
         let w = self._ocen_zasad(ocena, nazwa, args);
-        if w.wolno()
-            && jarvo_logika_komputera::infra_zasady::ekran_sesji().contains(&nazwa)
-            && let Some(odmowa) = self._ekran_sesji(nazwa)
-        {
-            return odmowa;
-        }
         if w.wolno() && jarvo_logika_komputera::infra_zasady::DZIALANIA.contains(&nazwa) && self.wejscie.ekran.limit() {
             return Werdykt::nowy(
                 jarvo_logika_komputera::infra_zasady::ODMOWA,
@@ -1369,16 +1363,13 @@ impl SesjaNatywna {
 
     fn _po_wyniku_bazowy(&self, nazwa: Option<&str>, args: &Value, mut wynik: Value) -> Value {
         let dost = nazwa.is_some_and(|n| dostepne().iter().any(|d| *d == n));
-        if dost
-            && !wynik.get("isError").map(prawda).unwrap_or(false)
-            && let Some(n) = nazwa
-        {
+        if dost && !wynik.get("isError").map(prawda).unwrap_or(false) {
             let puste = json!({});
             let sc_val = wynik
                 .get("structuredContent")
                 .filter(|v| v.is_object())
                 .unwrap_or(&puste);
-            self.ctx.zapamietaj(n, args, sc_val);
+            self.ctx.zapamietaj(args, sc_val);
         }
         let mut ukryte: i64 = 0;
         if let Some(Value::Array(content)) = wynik.get_mut("content") {
@@ -1418,10 +1409,6 @@ impl SesjaNatywna {
             }));
         }
         wynik
-    }
-
-    fn _ekran_sesji(&self, _nazwa: &str) -> Option<Werdykt> {
-        None
     }
 
     fn _cudze_okno(&self, nazwa: &str, args: &Value) -> Option<Werdykt> {
@@ -1757,7 +1744,7 @@ impl SesjaNatywna {
         let mut w = w;
         if przeniesiony.is_some() {
             let sc_val = sc.cloned().unwrap_or_else(|| json!({}));
-            self.ctx.zapamietaj("get_window_state", &zapytanie, &sc_val);
+            self.ctx.zapamietaj(&zapytanie, &sc_val);
             w = self._ocen_zasad(ocena, nazwa, &swieze);
         }
         (w, swieze)

@@ -188,7 +188,7 @@ impl Scena {
             .unwrap();
         let strumien = gniazdo.przyjmij(&mut || Ok(())).unwrap().unwrap();
         let sesja = SesjaNatywna::nowa(strumien, Arc::clone(&wejscie));
-        sesja.ctx.zapamietaj("get_window_state", &json!({}), &migawka());
+        sesja.ctx.zapamietaj(&json!({}), &migawka());
         Self {
             katalog,
             wejscie,
