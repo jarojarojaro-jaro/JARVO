@@ -419,7 +419,18 @@ function SekcjaWyglad() {
 }
 
 function SekcjaJezyk() {
-  const wybierz = (j) => ustawJezyk(j).catch(() => Komunikaty.pokaz(T("blad.siec"), { rodzaj: "blad" }));
+  const [zapis, setZapis] = useState(false);
+  const wybierz = async (jezyk) => {
+    if (zapis) return;
+    setZapis(true);
+    try {
+      if (jezyk === "en") await Zasoby.wczytaj("en");
+      await zadanie("POST", "/app/jezyk", { jezyk });
+      await ustawJezyk(jezyk);
+    } catch (e) {
+      Komunikaty.pokaz(e.tekst ? e.tekst() : T("blad.siec"), { rodzaj: "blad" });
+    } finally { setZapis(false); }
+  };
   return html`<${Naglowek} id="jezyk"/>
     <${Wybor} etykieta=${T("ust.jezyk")} wartosc=${isPL() ? "pl" : "en"} onWybierz=${wybierz} opcje=${[["pl", "Polski"], ["en", "English"]]}/>
     <p class="j-sz-uwaga">${T("szuflada.jezyk_opis")}</p>`;
