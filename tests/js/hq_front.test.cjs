@@ -114,7 +114,7 @@ ASYNC_AKT.push(async () => {
     let nr;
     const PytanieKarty = vm.runInNewContext(kod + "\n;PytanieKarty", {
       T: (k) => SLOWNIK[lang][k], html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
-      useRef: (current) => ({ current }), bladTekst: (e) => e.kod,
+      useRef: (current) => ({ current }),
       useState(v) {
         const i = nr++;
         if (!(i in stany)) stany[i] = typeof v === "function" ? v() : v;
@@ -123,7 +123,7 @@ ASYNC_AKT.push(async () => {
       sessionStorage: { getItem: (id) => szkice.get(id), removeItem: (id) => szkice.delete(id), setItem: (id, t) => szkice.set(id, t) },
       api: { karty: { odpowiedz: async (id, pytanie, tekst) => {
         wyslane.push([id, pytanie, tekst]);
-        if (wyslane.length === 1) throw { status: kodBledu === "wznowienie" ? 503 : 409, kod: kodBledu, dane: { odpowiedz: "A" } };
+        if (wyslane.length === 1) throw { status: kodBledu === "wznowienie" ? 503 : 409, kod: kodBledu, dane: { odpowiedz: "A" }, tekst: () => `${lang} ${kodBledu}` };
       } } },
     });
     const ekran = () => { nr = 0; return PytanieKarty({ k }); };
@@ -136,6 +136,7 @@ ASYNC_AKT.push(async () => {
       assert.strictEqual(po.typ, "form");
       const pole = po.dzieci[0].dzieci.find((x) => x?.typ === "textarea").props;
       assert.ok(pole.readOnly);
+      eq(po.dzieci.find((x) => x?.props?.role === "alert").dzieci, [`${lang} ${kodBledu}`]);
       assert.strictEqual(pole.defaultValue, "A");
       assert.strictEqual(po.dzieci.at(-1).dzieci[0], lang === "pl" ? "Wznów z zapisaną odpowiedzią" : "Resume with saved answer");
       assert.ok(szkice.has(klucz));
