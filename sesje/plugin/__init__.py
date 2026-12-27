@@ -340,15 +340,21 @@ def wlacz_strumien_panelu(modul: Any = None, tura: Any = None) -> bool:
                     del _PRZEBIEGI_SESJI[klucz]
 
     def _tura_owinieta(self: Any, agent: Any, *args: Any, **kwargs: Any) -> Any:
-        para = _przebieg_tury(self._approval_owner)
-        if not para:
-            return oryg_tura(self, agent, *args, **kwargs)
-        run, loop = para
-        odlacz = _podlacz_strumien_przebiegu(run.owner, run, agent, loop)
+        odlacz = None
+        try:                                # podgląd w panelu nigdy nie zatrzymuje tury agenta
+            para = _przebieg_tury(getattr(self, "_approval_owner", None))
+            if para:
+                odlacz = _podlacz_strumien_przebiegu(para[0].owner, para[0], agent, para[1])
+        except Exception:
+            logger.warning("jarvo-sesje: strumień panelu niepodłączony do tury", exc_info=True)
         try:
             return oryg_tura(self, agent, *args, **kwargs)
         finally:
-            odlacz()
+            if odlacz is not None:
+                try:
+                    odlacz()
+                except Exception:
+                    logger.warning("jarvo-sesje: strumień panelu nieodłączony po turze", exc_info=True)
 
     def _sync_owiniety(self: Any, run: Any, agent: Any, *args: Any, **kwargs: Any) -> Any:
         rid = getattr(run, "run_id", None)
