@@ -1754,6 +1754,16 @@ test("Brief: raport bez pola pytań da się przeczytać", () => {
   T.wymus = null;
 });
 
+test("Aktualizacje PL i EN: skróty w zdaniu nie ukrywają kwot, waluty, godziny ani nazwy", () => {
+  const sedno = vm.runInContext("sednoAkt", kontekst);
+  for (const zdanie of ["Koszt kampanii to 5 tys. zł.", "Cena: 9 zł. netto.", "Spotkanie o godz. 14:00.", "Akceptacja dr. Nowaka.",
+    "Price is approx. $500 per month.", "Shipped via e.g. DHL.", "Contact Mrs. Williams at 2 p.m. today."]) {
+    assert.strictEqual(sedno(`  ${zdanie} \n`), zdanie);
+  }
+  eq(["Zapłać ok. 500 EUR. Potem wyślij skan.", "Is Mr. Brown coming? Ask again.", "Wynik\nZałącznik"].map(sedno),
+    ["Zapłać ok. 500 EUR…", "Is Mr. Brown coming?…", "Wynik…"]);
+});
+
 test("Aktualizacje: odpowiedź, której nikt jeszcze nie podjął, prowadzi do rozmowy, którą poszła", () => {
   T.wymus = "pl";
   const jarvo = { klucz: "f:jarvo", cel: "jarvo", nazwa: "Jarvo", watek_id: "w_1" }, web = { klucz: "f:web", cel: "jarvo-web", nazwa: "Web" };

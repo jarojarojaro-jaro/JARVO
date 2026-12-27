@@ -643,7 +643,12 @@ function useWLewo(onWLewo) {
 }
 
 // Pierwsze zdanie wyniku; pomiary i ścieżki pozostają w pełnym tekście.
-const sednoAkt = (t) => t.split(/(?<=[.!?])\s+|\n/, 1)[0].trim();
+function sednoAkt(tekst) {
+  const t = tekst.trim();
+  // Kropka po skrócie nie kończy zdania, np. „5 tys. zł” i „approx. $500”.
+  const i = t.search(/\n|(?<=[.!?])(?<!\b(?:tys|mln|mld|godz|min|nr|np|ok|zł|gr|dr|prof|ul|vs|approx|e\.g|i\.e|mr|mrs|ms|a\.m|p\.m)\.)\s/iu);
+  return i < 0 ? t : `${t.slice(0, i).trimEnd().replace(/\.$/, "")}…`;
+}
 const CzasAkt = ({ ts, nowa }) => html`<time datetime=${new Date(ts * 1000).toISOString()}>${kiedyDokladnie(ts)} · ${T(nowa ? "akt.nowa" : "akt.zalatwione_ok")}</time>`;
 const RozwinAkt = ({ otwarte, ustaw }) => html`<${Przycisk} rodzaj="cichy" aria-expanded=${String(otwarte)} onClick=${() => ustaw(!otwarte)}>${T(otwarte ? "akt.zrodla_zwin" : "akt.zrodla")}<${Ikona} n=${otwarte ? "up" : "down"} r=${14}/></${Przycisk}>`;
 
