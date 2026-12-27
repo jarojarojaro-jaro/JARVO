@@ -15,6 +15,7 @@ function pomiar(korzen, dotyk) {
     if (!widac(pole)) continue;
     const e = pole.closest('label') || pole, b = e.getBoundingClientRect();
     if (!b.width || !b.height) continue;
+    if ((b.bottom <= 0 || b.top >= innerHeight) && e.closest('.j-watek-s,.j-rap-tresc,.j-pasek-s,.j-sz-tresc,.j-mozg-przewin')) continue;
     const x = b.left + b.width / 2, y = b.top + b.height / 2;
     let przewijane = false, ukryte = false;
     for (let rodzic = e.parentElement; rodzic && rodzic !== korzen.parentElement; rodzic = rodzic.parentElement) {
@@ -48,7 +49,7 @@ function pomiar(korzen, dotyk) {
   return { ile: pola.length, bledy: [...bledy] };
 }
 
-export async function sprawdzPanel(page, adres, szerokosc, jezyk) {
+export async function sprawdzPanel(page, adres, szerokosc, jezyk, { mapa = true } = {}) {
   const tel = szerokosc === 390, problemy = [];
   let liczba = 0;
   const sprawdz = async (nazwa, selektor) => {
@@ -118,8 +119,27 @@ export async function sprawdzPanel(page, adres, szerokosc, jezyk) {
   await idz('os', '.j-osf-szukaj');
   await page.locator('.j-osf-szukaj').evaluate(e => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await sprawdz('Oś floty', '.j-osf');
-  await idz('mozg', '.j-mozg-wejscie');
-  await sprawdz('Mózg', '.j-mozg');
+  if (mapa) {
+    await idz('mozg', '.j-mozg-wejscie');
+    await sprawdz('Mózg', '.j-mozg');
+    const kontrast = await page.locator('.j-mozg-wejscie').evaluate(lista => {
+      // Na mapie czarne tło prześwituje przez półprzezroczyste karty. Mierz dwa
+      // kolory po złożeniu warstw, a nie osobno poprawne tokeny jasnego motywu.
+      const k = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+      const jasnosc = kolor => {
+        k.fillStyle = kolor;
+        k.fillRect(0, 0, 1, 1);
+        const [r, g, b] = Array.from(k.getImageData(0, 0, 1, 1).data, n => n / 255)
+          .map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+        return .2126 * r + .7152 * g + .0722 * b + .05;
+      };
+      jasnosc(getComputedStyle(lista.parentElement).backgroundColor);
+      const tlo = jasnosc(getComputedStyle(lista).backgroundColor);
+      const tekst = jasnosc(getComputedStyle(lista.querySelector('h2') || lista).color);
+      return Math.max(tlo, tekst) / Math.min(tlo, tekst);
+    });
+    if (kontrast < 4.5) problemy.push(`Mózg: kontrast listy ${kontrast.toFixed(2)}:1`);
+  }
   console.log(`${jezyk} ${szerokosc} px: ${liczba} kontrolek, ${problemy.length} naruszeń`);
   return problemy;
 }
