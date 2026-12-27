@@ -355,6 +355,29 @@ async fn straznik_odblokowuje_wiadomosc_stojaca_w_hermesie() {
     assert!(s.hermes().wyslane.is_empty());
 }
 
+/// Zabita brama nie oddaje dzierżawy tury i ta wygasa dopiero po 5 minutach. Cudza żywa tura dalej wstrzymuje wysyłkę.
+#[cfg(unix)]
+#[tokio::test]
+async fn dzierzawa_zabitej_bramy_nie_wstrzymuje_rozmowy() {
+    let mut proces = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+    let s = Proba::nowa().await;
+    let c = Connection::open(s.dom.path().join("profiles/jarvo/state.db")).unwrap();
+    c.execute(
+        "INSERT INTO session_turn_leases VALUES ('s1', ?, ?, ?)",
+        rusqlite::params![format!("pid={}:pidns=1:turn=x", proces.id()), zegar(), zegar() + 300.0],
+    )
+    .unwrap();
+    s.rej.start();
+    let pid = s.wiadomosc("co dalej");
+    s.czekaj("czeka za żywą turą", |s| {
+        s.rej.przebieg(&pid).unwrap()["powod"] == "tura"
+    })
+    .await;
+    proces.kill().unwrap();
+    proces.wait().unwrap();
+    s.czekaj_na(&pid, "gotowe").await;
+}
+
 /// 27.12: brama wstała bez wtyczki, która zna los dopisku (404), a dopisek wisiał 40 minut.
 #[tokio::test]
 async fn dopisek_po_restarcie_bramy_idzie_jako_wlasna_tura() {

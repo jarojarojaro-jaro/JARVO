@@ -276,6 +276,26 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Ve
     Ok(out)
 }
 
+/// Czy proces z `pid=<n>` w dzierżawie tury jeszcze jest. Zabita brama jej nie oddaje i dzierżawa stoi do końca swoich
+/// 5 minut; Hermes przejmuje taką od razu. Dzierżawa bez numeru procesu i każda wątpliwość = żyje.
+pub(crate) fn dzierzawca_zyje(trzyma: &str) -> bool {
+    let pid = trzyma
+        .split(':')
+        .find_map(|c| c.strip_prefix("pid=")?.parse::<i32>().ok());
+    let Some(pid) = pid.filter(|p| *p > 0) else {
+        return true;
+    };
+    #[cfg(unix)]
+    {
+        // SAFETY: sygnał 0 tylko sprawdza, czy proces istnieje.
+        unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) }
+    }
+    #[cfg(not(unix))]
+    {
+        jarvo_logika_panelu::hq_omp_sesje::zyje(&Value::from(pid))
+    }
+}
+
 /// Numer przebiegu w treści dopisku. Tylko po nim panel i brama (`sesje/plugin/dopiski.py`) poznają, czy ta wiadomość
 /// weszła do tury: ten sam tekst właściciel może napisać dwa razy, a wiersz dopisku ma w Hermesie różne rodzaje.
 pub(crate) fn znak_dopisku(pid: &str) -> String {

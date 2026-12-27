@@ -471,6 +471,9 @@ fn dzierzawy_profilu_conn(conn: &Connection, teraz: f64) -> Result<Vec<Dzierzawa
         } else {
             String::new()
         };
+        if !czytnik::dzierzawca_zyje(&holder_tekst) {
+            continue;
+        }
         out.push(Dzierzawa {
             sesja_id,
             platforma: platforma_z_holdera(&holder_tekst),

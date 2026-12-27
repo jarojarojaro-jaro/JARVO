@@ -925,6 +925,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     i po potwierdzeniu ruszyłaby sama, więc panel najpierw ją stamtąd zdejmuje (`stop`), razem z wcześniejszymi
     nieudanymi, potwierdza przerwane tury tej rozmowy i wysyła ją jeszcze raz jako ponowienie, na jej miejscu
     w kolejce. Druga odmowa albo nieudane potwierdzenie = `blad(rozmowa_zablokowana)` ze zdaniem, co zrobić.
+    Dzierżawa tury (`session_turn_leases`) procesu, którego już nie ma (`pid=` w `holder`), nie wstrzymuje wysyłki
+    i nie pokazuje pracy: zabita brama jej nie oddaje, a wygasa ona dopiero po 5 minutach.
   - **Strażnik** (co 10 s, nigdy sam nie zatrzymuje): po 90 s ciszy pyta bramę o stan; `zgubione` tylko gdy brama
     nie prowadzi przebiegu, nikt nie trzyma dzierżawy tury i od 10 min (po 404: od 60 s) nie przybył żaden wiersz.
     Tury „tylko z osi czasu” (bez `run_id`) bramy nie da się zapytać: liczą się tylko dzierżawa i wiersze.

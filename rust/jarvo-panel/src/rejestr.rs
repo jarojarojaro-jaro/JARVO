@@ -3418,11 +3418,19 @@ impl Rejestr {
         let conn = self.otworz_state(agent)?;
         let miejsca = vec!["?"; sesje.len()].join(", ");
         let sql = format!(
-            "SELECT MIN(acquired_at) FROM session_turn_leases WHERE conversation_id IN ({miejsca}) AND expires_at > ?"
+            "SELECT acquired_at, holder FROM session_turn_leases WHERE conversation_id IN ({miejsca}) \
+AND expires_at > ? ORDER BY acquired_at"
         );
         let mut args: Vec<SqlValue> = sesje.iter().map(|s| SqlValue::Text(s.clone())).collect();
         args.push(SqlValue::Real(teraz));
-        conn.query_row(&sql, params_from_iter(args), |r| r.get(0)).ok()?
+        let mut stmt = conn.prepare(&sql).ok()?;
+        let dzierzawy = stmt
+            .query_map(params_from_iter(args), |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))
+            .ok()?;
+        dzierzawy
+            .flatten()
+            .find(|(_, trzyma)| czytnik::dzierzawca_zyje(trzyma))
+            .map(|(od, _)| od)
     }
 
     fn nasz_wiersz(&self, agent: &str, sesje: &[String], sha: &str, od_ts: f64) -> Option<i64> {
