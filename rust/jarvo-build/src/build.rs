@@ -694,15 +694,41 @@ pub(crate) fn angielski(knowledge: &Path, env: &Env) -> Wynik<bool> {
     Ok(jarvo_skarbiec::jezyk::po_angielsku(&czytaj_tekst(&profil)?))
 }
 
+pub(crate) struct Protokoly {
+    en: bool,
+    domyslny: String,
+    prywatny: Option<String>,
+}
+
+impl Protokoly {
+    pub(crate) fn wczytaj(fleet: &Fleet, en: bool) -> Wynik<Self> {
+        let rel = fleet.raw["shared"]["protocol"]
+            .as_str()
+            .ok_or_else(|| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, "protocol")))?;
+        let domyslny = czytaj_tekst(&fleet::wersja(fleet.app.join(rel), en))?;
+        let prywatny = if en && fleet.agents.iter().any(|a| a.root.is_some() && a.status == "active") {
+            Some(czytaj_tekst(&fleet.app.join(rel))?)
+        } else {
+            None
+        };
+        Ok(Self { en, domyslny, prywatny })
+    }
+}
+
 pub(crate) fn prompt(
     fleet: &Fleet,
     agent: &Agent,
     katalog: &Path,
-    protocol: &str,
+    protokoly: &Protokoly,
     tokens: &[(String, String)],
-    en: bool,
 ) -> Wynik<(String, String)> {
-    let soul = fleet::soul_w_jezyku(katalog, en && agent.root.is_none())?;
+    let en = agent.angielski_prompt(protokoly.en);
+    let protocol = if en {
+        &protokoly.domyslny
+    } else {
+        protokoly.prywatny.as_ref().unwrap_or(&protokoly.domyslny)
+    };
+    let soul = fleet::soul_w_jezyku(katalog, en)?;
     if !soul.contains(fleet::PROTOCOL_MARKER) {
         return wyjscie(format!(
             "[{}] SOUL.md ani {} nie ma znacznika {}",
@@ -744,7 +770,7 @@ fn build_agent(
     out_root: &Path,
     lock: &Value,
     resolver: &mut SourceResolver,
-    protocol: &str,
+    protokoly: &Protokoly,
     env_plik: &Env,
     hermes_src: Option<&Path>,
     zatwierdzone: &[String],
@@ -812,7 +838,7 @@ fn build_agent(
         )?;
     }
     let katalog = if agent.wlasny { &dest } else { &src };
-    let (soul, koniec) = prompt(fleet, agent, katalog, protocol, &tokens, uklad.en)?;
+    let (soul, koniec) = prompt(fleet, agent, katalog, protokoly, &tokens)?;
     usun_plik_jesli_jest(&dest.join(fleet::ZASADY_FILE))?;
     usun_plik_jesli_jest(&dest.join(fleet::MAPA_FILE))?;
     usun_plik_jesli_jest(&dest.join(fleet::KRYTYCZNE_FILE))?;
@@ -1215,14 +1241,7 @@ fn przebieg(
             uklad.system, uklad.dane, program, uklad.py
         ),
     )?;
-    let protocol_rel = fleet
-        .raw
-        .get("shared")
-        .and_then(Value::as_object)
-        .and_then(|s| s.get("protocol"))
-        .and_then(Value::as_str)
-        .ok_or_else(|| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, "protocol")))?;
-    let protocol = czytaj_tekst(&fleet::wersja(app.join(protocol_rel), uklad.en))?;
+    let protokoly = Protokoly::wczytaj(&fleet, uklad.en)?;
     let profiles_out = out.join("profiles");
     if profiles_out.exists() {
         util::remove_tree(&profiles_out, &mut *log)?;
@@ -1302,7 +1321,7 @@ fn przebieg(
             &profiles_out,
             &lock,
             &mut resolver,
-            &protocol,
+            &protokoly,
             &env_plik,
             hermes_src.as_deref(),
             &zatwierdzone,

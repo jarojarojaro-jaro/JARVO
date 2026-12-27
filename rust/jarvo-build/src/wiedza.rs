@@ -403,14 +403,17 @@ pub(crate) fn repo_do_skarbca(app: &Path, env: &Env, fleet: &Fleet, out: &Path, 
         util::usun_drzewo(out).map_err(BladBudowy::Rdzen)?;
     }
     let mut pliki: i64 = 0;
-    let wlasciciel = fleet::wlasciciel_w_jezyku(fleet, en);
+    let pl = std::cell::LazyCell::new(|| fleet::wlasciciel_w_jezyku(fleet, false));
+    let ang = std::cell::LazyCell::new(|| fleet::wlasciciel_w_jezyku(fleet, true));
     for a in fleet.aktywni() {
+        let po_angielsku = a.angielski_prompt(en);
+        let wlasciciel = if po_angielsku { &*ang } else { &*pl };
         let baza = format!("profiles/{}", a.name);
         for nazwa in ["SOUL.md", fleet::ZASADY_FILE] {
-            let plik = fleet::wersja(a.dir().join(nazwa), en && a.root.is_none());
+            let plik = fleet::wersja(a.dir().join(nazwa), po_angielsku);
             if plik.is_file() {
                 let tekst = czytaj_tekst(&plik)?;
-                let tekst = fleet::render_tokens(&tekst, &wlasciciel)
+                let tekst = fleet::render_tokens(&tekst, wlasciciel)
                     .replace(&format!("{}\n\n", fleet::PROTOCOL_MARKER), "")
                     .replace(fleet::PROTOCOL_MARKER, "");
                 kopiuj_do_skarbca(out, &mut pliki, &plik, &format!("{baza}/{nazwa}"), Some(tekst))?;
@@ -688,7 +691,7 @@ pub(crate) fn tozsamosc_do_skarbca(
             out.join("agenci").join(&a.name)
         };
         let tokens = fleet::base_tokens(fleet, &a, &uklad.build, env_plik, Some(uklad))?;
-        suma += tozsamosc_agenta(env, fleet, &a, &cel, &tokens, uklad.en && a.root.is_none())?;
+        suma += tozsamosc_agenta(env, fleet, &a, &cel, &tokens, a.angielski_prompt(uklad.en))?;
     }
     Ok(suma)
 }
