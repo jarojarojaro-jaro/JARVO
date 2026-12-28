@@ -410,7 +410,14 @@ const Os = (() => {
         continue;
       }
       // błąd tury przebiegu z dymkiem pokazuje sam dymek (z „Ponów”), nie drugi raz na osi; po ponowieniu już żaden
-      if (x.rodzaj === "blad_tury" && x.przebieg_id && (ukryte.has(x.przebieg_id) || ponowione.has(x.przebieg_id))) continue;
+      if (x.rodzaj === "blad_tury" && x.przebieg_id) {
+        if (ukryte.has(x.przebieg_id) || ponowione.has(x.przebieg_id) || stop.has(x.przebieg_id)) continue;
+        // Po powrocie do wątku sklep nie ma już przebiegu. O jego zatrzymaniu wie sama pozycja osi.
+        if (x.zatrzymany) {
+          out.push({ rodzaj: "zywy", id: `z:${x.przebieg_id}`, przebieg: x.zatrzymany });
+          continue;
+        }
+      }
       const pop = out[out.length - 1];
       if (!szczegoly && x.rodzaj === "kroki" && pop && pop.rodzaj === "kroki" && pop.agent === x.agent
           && (pop.przebieg_id === x.przebieg_id || (!zespoly.has(x.przebieg_id) && !zespoly.has(pop.przebieg_id)))) {

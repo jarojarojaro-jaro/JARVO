@@ -207,8 +207,26 @@ const akcje = {
   // rósł z każdym otwartym wątkiem; następne otwarcie bierze świeżą migawkę
   zapomnijWatek(id) {
     sklep.ustaw((s) => {
-      const zostaja = Object.entries(s.przebiegi).filter(([, p]) => p.watek_id !== id || !Os.KONCOWE.has(p.stan) || p.zgoda_wygasla);
-      return zostaja.length === Object.keys(s.przebiegi).length ? s : { ...s, przebiegi: Object.fromEntries(zostaja) };
+      // Powrót czyta tylko przyrost. Usuń z pamięci ponowione błędy tak samo jak serwer z pełnej strony.
+      const os = s.os[id], lista = Object.values(s.przebiegi).filter((p) => p.watek_id === id);
+      const ponowione = new Set(lista.map((p) => p.ponowienie_z).filter(Boolean));
+      let wynik = s;
+      if (os && ponowione.size) {
+        const pozycje = os.pozycje.filter((x) => x.rodzaj !== "blad_tury" || !ponowione.has(x.przebieg_id));
+        if (pozycje.length !== os.pozycje.length) wynik = { ...s, os: { ...s.os, [id]: { ...os, pozycje } } };
+      }
+      // Stop bez własnego wiersza w sesji (np. omp) ma tylko dymek przebiegu.
+      const zapisane = new Set();
+      if (os && lista.some((p) => p.stan === "zatrzymane")) {
+        for (const x of os.pozycje) if (x.zatrzymany) zapisane.add(x.przebieg_id);
+      }
+      for (const p of lista) {
+        if (!Os.KONCOWE.has(p.stan) || p.zgoda_wygasla) continue;
+        if (os && p.stan === "zatrzymane" && !ponowione.has(p.id) && !zapisane.has(p.id)) continue;
+        if (wynik.przebiegi === s.przebiegi) wynik = { ...wynik, przebiegi: { ...s.przebiegi } };
+        delete wynik.przebiegi[p.id];
+      }
+      return wynik;
     });
   },
 
