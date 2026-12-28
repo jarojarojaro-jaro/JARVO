@@ -7504,6 +7504,20 @@ for (const jezyk of ["pl", "en"]) {
     await wybor.onWybierz(wybor.o.modele.at(-1));
     eq(komendy.length, 3);
     komendy[2]();
+    model = "nowy";
+    await chwila();
+    render();
+    await chwila();
+    // Stary model w odpowiedzi między dotknięciem a kliknięciem nie blokuje nowego odczytu.
+    const wysilek = render()[0].dzieci.filter((x) => x?.typ === "button")[1].props;
+    wysilek.onPointerDown();
+    pytania[9].ok({ opcje: { model: "d", modele: [{ model: "d" }], poziomy: ["max"] } });
+    await chwila();
+    wysilek.onClick({ currentTarget: {} });
+    eq(pytania.length, 11);
+    pytania[10].ok(odpowiedz(["high"]));
+    await chwila();
+    eq(okno("w1").dzieci[0].props.poziomy, ["high"]);
   })());
   ASYNC.push((async function modelPrzedOtwarciemWyboru() {
     const stany = [null, null, null, false], ref = {}, efekty = [], pytania = [], zegary = [], bledy = [];
