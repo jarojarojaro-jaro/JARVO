@@ -194,7 +194,13 @@ fn trafienia(w: &[Znak], zrodla: &[Zrodlo]) -> Vec<Traf> {
             if z < od || sito[s] & b == 0 {
                 continue;
             }
+            // Tak jak w źródle, nie rozwijaj ponownie okien już pokrytych trafieniem.
+            // Przy powtarzającym się ziarnie każde przesunięcie porównywałoby cały pozostały tekst.
+            let mut od_w = 0;
             for &i in ziarna.get(&h).into_iter().flatten() {
+                if i < od_w {
+                    continue;
+                }
                 let rowne = |(x, y): &(&Znak, &Znak)| x.litera() == y.litera();
                 let wstecz = w[..i].iter().rev().zip(t[..z].iter().rev()).take_while(rowne).count();
                 let (a, z) = (i - wstecz, z - wstecz);
@@ -208,6 +214,7 @@ fn trafienia(w: &[Znak], zrodla: &[Zrodlo]) -> Vec<Traf> {
                         caly: false,
                     });
                     od = od.max(z + dl - ZIARNO + 1);
+                    od_w = a + dl - ZIARNO + 1;
                 }
             }
         }

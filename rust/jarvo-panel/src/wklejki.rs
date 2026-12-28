@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use jarvo_fundament::json::prawdziwa;
 use jarvo_fundament::wklejka::{self, Cytat, Zrodlo};
@@ -23,27 +23,26 @@ const ROLA: &[u8] = br#""role":"assistant""#;
 
 #[derive(Default)]
 struct Pamiec {
-    teksty: Vec<Zrodlo>,
+    teksty: Arc<Vec<Zrodlo>>,
     /// Ostatni przeczytany wiersz `messages` agenta.
     hermes: HashMap<String, i64>,
     /// Miejsce, do którego przeczytana jest sesja omp.
     omp: HashMap<PathBuf, u64>,
     /// Najnowszy przeczytany wpis panelu.
     wpisy: f64,
-    nazwy: Vec<String>,
 }
 
 static PAMIEC: LazyLock<Mutex<Pamiec>> = LazyLock::new(Mutex::default);
 
 impl Pamiec {
     /// Dokłada to, co przybyło od ostatniego razu. Niedostępne źródło nic nie dokłada: wiadomość idzie wtedy bez cytatu.
-    fn odswiez(&mut self, home: &Path, db: &Rozmowy<BazaSqlite>, teraz: f64) {
+    fn odswiez(&mut self, home: &Path, db: &Rozmowy<BazaSqlite>, teraz: f64) -> Vec<String> {
         let od = teraz - OKNO_S;
         let ile = self.teksty.len();
         let rozmowcy = db.rozmowcy(db.polaczenie(), false).unwrap_or_default();
         let pole =
             |r: &serde_json::Map<String, Value>, k: &str| r.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
-        self.nazwy = rozmowcy
+        let nazwy = rozmowcy
             .iter()
             .flat_map(|r| [pole(r, "nazwa"), pole(r, "nazwa_en")])
             .filter(|n| !n.is_empty())
@@ -62,22 +61,25 @@ impl Pamiec {
                 let po = self.hermes.get(&cel).copied();
                 if let Ok((ostatni, nowe)) = crate::czytnik::teksty_agenta(home, &cel, po, od) {
                     self.hermes.insert(cel, ostatni);
-                    self.teksty.extend(
-                        nowe.iter()
-                            .map(|(kiedy, t)| Zrodlo::nowe(Some(nazwa.clone()), *kiedy, t)),
-                    );
+                    if !nowe.is_empty() {
+                        Arc::make_mut(&mut self.teksty).extend(
+                            nowe.iter()
+                                .map(|(kiedy, t)| Zrodlo::nowe(Some(nazwa.clone()), *kiedy, t)),
+                        );
+                    }
                 }
             }
         }
         for (kiedy, agenta, tekst) in teksty_wpisow(db.polaczenie(), self.wpisy.max(od)).unwrap_or_default() {
             self.wpisy = self.wpisy.max(kiedy);
-            self.teksty
-                .push(Zrodlo::nowe(agenta.then(|| "Jarvo".to_owned()), kiedy, &tekst));
+            Arc::make_mut(&mut self.teksty).push(Zrodlo::nowe(agenta.then(|| "Jarvo".to_owned()), kiedy, &tekst));
         }
         if self.teksty.len() != ile {
-            self.teksty.retain(|z| z.kiedy >= od);
-            self.teksty.sort_by(|a, b| a.kiedy.total_cmp(&b.kiedy));
+            let teksty = Arc::make_mut(&mut self.teksty);
+            teksty.retain(|z| z.kiedy >= od);
+            teksty.sort_by(|a, b| a.kiedy.total_cmp(&b.kiedy));
         }
+        nazwy
     }
 
     fn sesja_omp(&mut self, plik: &Path, nazwa: &str, od: f64) {
@@ -116,8 +118,10 @@ impl Pamiec {
                         Some("toolCall") => teksty_oddania(c["name"].as_str().unwrap_or(""), &c["arguments"]),
                         _ => continue,
                     };
-                    self.teksty
-                        .extend(teksty.iter().map(|t| Zrodlo::nowe(Some(nazwa.to_owned()), kiedy, t)));
+                    if !teksty.is_empty() {
+                        Arc::make_mut(&mut self.teksty)
+                            .extend(teksty.iter().map(|t| Zrodlo::nowe(Some(nazwa.to_owned()), kiedy, t)));
+                    }
                 }
             }
             linia.clear();
@@ -161,8 +165,10 @@ pub(crate) fn rozpoznaj(home: &Path, db: &Rozmowy<BazaSqlite>, tekst: &str, adre
         return Vec::new();
     }
     let mut p = PAMIEC.lock().unwrap_or_else(|e| e.into_inner());
-    p.odswiez(home, db, chwila_teraz());
-    wklejka::bez_wyboru(tekst, wklejka::rozpoznaj(tekst, &p.teksty, &p.nazwy), adresat)
+    let nazwy = p.odswiez(home, db, chwila_teraz());
+    let teksty = p.teksty.clone();
+    drop(p);
+    wklejka::bez_wyboru(tekst, wklejka::rozpoznaj(tekst, &teksty, &nazwy), adresat)
 }
 
 /// Pola `dane` wpisu: cytaty z miejscem w jednostkach JavaScriptu (dla panelu) i same słowa właściciela (dla pamięci).

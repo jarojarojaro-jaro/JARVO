@@ -28,6 +28,7 @@ use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::proba;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
+use jarvo_fundament::wklejka::Cytat;
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
@@ -258,6 +259,9 @@ struct PrzeczytaneBody {
 }
 
 struct Przygotowana {
+    rozmowca: Option<String>,
+    cytaty: Vec<Cytat>,
+    cytaty_tresci: Option<Vec<Cytat>>,
     obrazy: Vec<ObrazDoZapisu>,
     zalaczniki: Vec<Map<String, Value>>,
     adresaci: Vec<String>,
@@ -1175,6 +1179,7 @@ fn przygotuj_wysylke(
     body: &WyslijBody,
     koordynator: &str,
     adresat: Option<&str>,
+    rozmowca: Option<String>,
     czat: bool,
 ) -> Result<Przygotowana, BladAkcji> {
     let obrazy = match obrazy_z(body) {
@@ -1212,7 +1217,15 @@ fn przygotuj_wysylke(
         .into_iter()
         .filter(|o| o.as_str() != "pusta_tresc")
         .collect();
+    // Porównanie z historią nie może zajmować wspólnej blokady zapisu innych rozmów.
+    let db = baza_stanu(stan)?;
+    let rozpoznaj = |tekst| wklejki::rozpoznaj(stan.rej.home(), &db, tekst, rozmowca.as_deref());
+    let cytaty = rozpoznaj(&body.tekst);
+    let cytaty_tresci = (!cytaty.is_empty() && tresc != body.tekst).then(|| rozpoznaj(&tresc));
     Ok(Przygotowana {
+        rozmowca,
+        cytaty,
+        cytaty_tresci,
         obrazy,
         zalaczniki,
         adresaci,
@@ -1850,15 +1863,10 @@ fn wyslij_zapisz_sync(
         }
         // wklejone wiadomości agentów: agent dostaje je jako cytat, a pamięć i szukanie biorą tylko słowa właściciela
         let home = ctx.stan.rej.home();
-        let rozmowca = wklejki::nazwa_rozmowcy(db, ctx.wid);
-        let cytaty = wklejki::rozpoznaj(home, db, &ctx.body.tekst, rozmowca.as_deref());
-        let cytaty_tresci = if cytaty.is_empty() {
-            Vec::new()
-        } else {
-            wklejki::rozpoznaj(home, db, &tresc, rozmowca.as_deref())
-        };
+        let cytaty = &ctx.prz.cytaty;
+        let cytaty_tresci = ctx.prz.cytaty_tresci.as_deref().unwrap_or(cytaty);
         if !cytaty.is_empty() {
-            dane.extend(wklejki::do_danych(&ctx.body.tekst, &cytaty));
+            dane.extend(wklejki::do_danych(&ctx.body.tekst, cytaty));
         }
         let mut nowe: Vec<Map<String, Value>> = Vec::new();
         let mut dolaczyli: Vec<Map<String, Value>> = Vec::new();
@@ -1939,8 +1947,8 @@ fn wyslij_zapisz_sync(
                         let prosba = if cytaty_tresci.is_empty() {
                             Cow::Borrowed(prosba.as_str())
                         } else {
-                            let adresat = rozmowca.clone().unwrap_or_else(|| nazwy_lub(nazwy.get(a), a));
-                            let z_cytatami = wklejki::dla_agenta(home, &tresc, &cytaty_tresci, &adresat);
+                            let adresat = ctx.prz.rozmowca.clone().unwrap_or_else(|| nazwy_lub(nazwy.get(a), a));
+                            let z_cytatami = wklejki::dla_agenta(home, &tresc, cytaty_tresci, &adresat);
                             Cow::Owned(hq_hq_core::compose_message(&z_cytatami, &pliki))
                         };
                         let tekst_a = prosba_wlasciciela(&prosba, &inni, &nazwy);
@@ -2365,7 +2373,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         let czat = body.czat;
         match tokio::task::spawn_blocking(move || {
             let msg = body_klon.wiadomosc.as_ref().expect("wiadomość sprawdzona wcześniej");
-            przygotuj_wysylke(&stan_klon, msg, &koord_klon, None, czat)
+            przygotuj_wysylke(&stan_klon, msg, &koord_klon, None, None, czat)
         })
         .await
         {
@@ -2633,7 +2641,7 @@ async fn zapisz_i_wyslij(
             .filter(|s| !s.is_empty())
             .unwrap_or("jarvo")
             .to_owned();
-        let adresat = if watek_klon.get("rozmowca").is_some_and(prawdziwa) {
+        let (adresat, rozmowca) = if watek_klon.get("rozmowca").is_some_and(prawdziwa) {
             let klucz = watek_klon.get("rozmowca").map(wartosc_jako_napis).unwrap_or_default();
             let db = baza_stanu(&stan_klon)?;
             let rozmowca = db.rozmowca(db.polaczenie(), &klucz)?;
@@ -2655,12 +2663,20 @@ async fn zapisz_i_wyslij(
             }
             let zaplecze = r.get("zaplecze").and_then(Value::as_str).unwrap_or("");
             let pole = if zaplecze == "hermes" { "cel" } else { "klucz" };
-            r.get(pole).map(wartosc_jako_napis)
+            let nazwa = r.get("nazwa").filter(|n| prawdziwa(n)).and_then(Value::as_str);
+            (r.get(pole).map(wartosc_jako_napis), nazwa.map(str::to_owned))
         } else {
-            None
+            (None, None)
         };
         let czat = watek_klon.get("czat").is_some_and(prawdziwa);
-        przygotuj_wysylke(&stan_klon, body_klon.as_ref(), &koordynator, adresat.as_deref(), czat)
+        przygotuj_wysylke(
+            &stan_klon,
+            body_klon.as_ref(),
+            &koordynator,
+            adresat.as_deref(),
+            rozmowca,
+            czat,
+        )
     })
     .await
     {
@@ -3423,6 +3439,25 @@ mod testy {
     async fn w_czasie(zadanie: tokio::task::JoinHandle<StatusCode>) -> StatusCode {
         let odp = tokio::time::timeout(Duration::from_secs(5), zadanie).await;
         odp.expect("żądanie stoi, bo brama nie odpowiada").unwrap()
+    }
+
+    #[tokio::test]
+    async fn druga_rozmowa_z_tym_samym_dlugim_tekstem() {
+        let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+        let zapisy = router(Stan::nowy(panel.rej.clone()));
+        for (wzor, klucze) in [("xxx ", ["spacje1", "spacje2"]), ("yyyy", ["slowo1", "slowo2"])] {
+            let mut tekst = wzor.repeat(12_500);
+            tekst.replace_range(49_999.., "q");
+            for klucz in klucze {
+                let nowa = serde_json::json!({"wiadomosc": tresc(&tekst, klucz)});
+                let start = Instant::now();
+                assert_eq!(wyslij(&zapisy, "POST", "/rozmowy", nowa).await.unwrap(), 201);
+                if klucz == klucze[1] {
+                    let czas = start.elapsed();
+                    assert!(czas < Duration::from_secs(1), "{klucz}: {czas:?}");
+                }
+            }
+        }
     }
 
     /// Neon 322.4: o pracy floty decyduje model wybrany na ekranie startu, a nie domyślny model profilu.
