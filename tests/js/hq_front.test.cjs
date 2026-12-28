@@ -529,7 +529,7 @@ test("Os.listaZmiana: wstawia, przesuwa, usuwa przy archiwizacji, nie dokleja w 
 // ------------------------------------------------------------------------------------------------ strony osi
 const p = (id, o = {}) => ({ id, rodzaj: "agent", ts: 1, tekst: id, ...o });
 // Render kolejnych stanów tej samej osi z zachowaniem refów, jak po powrocie do Activity.
-function oknoWatku(rozmowca) {
+function oknoWatku(rozmowca, bezWolnychKlatek = false) {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   let nr, efekty, wezly, sprzatanie;
   const pamiec = [], ref = (v) => pamiec[nr++] ??= { current: v };
@@ -545,6 +545,7 @@ function oknoWatku(rozmowca) {
   const obserwatorzy = new Set(), kolejka = new Map();
   const pozniej = (f, ms = 0) => { kolejka.set(f, teraz + ms); return f; };
   const odwolaj = (f) => kolejka.delete(f);
+  const bezczynnie = (f, opcje) => pozniej(f, bezWolnychKlatek ? opcje?.timeout ?? Infinity : 0);
   const minelo = (ms) => {
     teraz += ms;
     for (const [f, kiedy] of kolejka) if (kiedy <= teraz) { odwolaj(f); f(); }
@@ -563,7 +564,7 @@ function oknoWatku(rozmowca) {
     useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
     CSS: { escape: (x) => x },
     React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) },
-    window: { IntersectionObserver: true, ResizeObserver: true, requestIdleCallback: pozniej, cancelIdleCallback: odwolaj },
+    window: { IntersectionObserver: true, ResizeObserver: true, requestIdleCallback: bezczynnie, cancelIdleCallback: odwolaj },
     html: htm.bind((typ, props) => { const w = { typ, ...props }; wezly.push(w); return w; }), cx: (x) => x,
     akcje: { wczesniejsze() { pobrania++; } }, Spinner: 0, Ikona: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E" });
   const Watek = vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8") + "\n;Watek", ctx);
@@ -664,6 +665,16 @@ test("Zapas nad osią czeka do końca rozpędu i nie dochodzi po schowaniu rozmo
   o.minelo(500);
   o.rysuj();
   assert.strictEqual(o.narysowane()[0], druga);
+});
+
+test("Zajęta przeglądarka uzupełnia zapas między gestami, nie dopiero przy kolejnym dotknięciu", () => {
+  const o = oknoWatku(null, true);
+  o.rysuj();
+  const pierwsza = o.narysowane()[0], sprzataj = o.zapas();
+  o.minelo(500);
+  o.rysuj();
+  sprzataj();
+  assert.notStrictEqual(o.narysowane()[0], pierwsza);
 });
 
 test("Spóźnione żądanie starszych wiadomości nie pobiera strony po odpięciu rozmowy", () => {

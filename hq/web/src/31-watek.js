@@ -349,7 +349,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       else wczesniej(false);
     };
     const zaplanuj = () => {
-      if (window.requestIdleCallback) idle = window.requestIdleCallback(zapas);
+      // Przy ciągłym odświeżaniu Chromium potrafi wstrzymać idle do następnego
+      // dotknięcia. Po upływie limitu nadal obowiązuje warunek ciszy w zapas().
+      if (window.requestIdleCallback) idle = window.requestIdleCallback(zapas, { timeout: 140 });
       else timer = setTimeout(zapas, 50);
     };
     const pilne = new IntersectionObserver(([w]) => {
