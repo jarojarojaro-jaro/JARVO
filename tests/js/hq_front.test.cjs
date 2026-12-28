@@ -7509,7 +7509,7 @@ for (const jezyk of ["pl", "en"]) {
     const stany = [null, null, null, false], ref = {}, efekty = [], pytania = [], zegary = [], bledy = [];
     const wybory = [];
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
-    let i = 0, teraz = 100000;
+    let i = 0, teraz = 100000, zmiana = false;
     const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl,
       useRef(v) {
         if (v === null) return { current: { getClientRects: () => [{}] } };
@@ -7520,7 +7520,14 @@ for (const jezyk of ["pl", "en"]) {
       akcje: { _blad: (e) => bledy.push(e.status) }, Date: { now: () => teraz },
       document: { addEventListener() {}, removeEventListener() {} }, window: {}, clearTimeout() {},
       html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useMemo: (f) => f(), useEffect: (f) => efekty.push(f),
-      useState: () => { const nr = i++; return [stany[nr], (n) => { stany[nr] = typeof n === "function" ? n(stany[nr]) : n; }]; },
+      useState: () => {
+        const nr = i++;
+        return [stany[nr], (n) => {
+          const stare = stany[nr];
+          stany[nr] = typeof n === "function" ? n(stare) : n;
+          if (stare !== stany[nr]) zmiana = true;
+        }];
+      },
       cx: (...a) => a.filter(Boolean).join(" "), L: (p, e) => jezyk === "pl" ? p : e, isPL: () => jezyk === "pl",
       // nazwa zapamiętana przy poprzednim wejściu, zanim domyślny model zmienił się na innym urządzeniu
       Pamiec: { wez: () => "stary-lokalny", daj() {} }, useSklep: (f) => f({ model_startu: wybory.at(-1) }), setTimeout: (f) => zegary.push(f),
@@ -7671,6 +7678,22 @@ for (const jezyk of ["pl", "en"]) {
     await chwila();
     await lista().onWybierz(lista().o.modele[1]);
     eq(wybory.at(-1), { model: "lokalny", provider: "local-ai" });
+
+    // Okno już jest otwarte, kiedy odczyt nazwy wykrywa zmianę profilu z b na a.
+    wybory.length = 0;
+    efekty.at(-1)();
+    const nazwa = pytania.at(-1);
+    pigulka().props.onClick({ currentTarget: przycisk });
+    await chwila();
+    nazwa.ok({ opcje: { model: "a" } });
+    await chwila();
+    const przed = lista();
+    efekty.at(-2)();
+    zegary.pop()();
+    zmiana = false;
+    pytania.at(-1).ok({ opcje: { model: "a", modele: [a] } });
+    await chwila();
+    eq((zmiana ? lista() : przed).o.modele.map((m) => m.model), ["a"]);
   })());
 
   ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {

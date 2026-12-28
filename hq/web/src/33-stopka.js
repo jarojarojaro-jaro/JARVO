@@ -796,6 +796,9 @@ function ModelStartu({ agent }) {
   const kolejnosc = useRef({ nazwa: 0, lista: 0 });
   const url = `/opcje?agent=${encodeURIComponent(agent || "")}`;
   const listaStartowa = () => listaOpcji(url, "", () => zadanie("GET", url));
+  const pokazListe = (dane) => {
+    if (dane === opcjeZPamieci(url)) setMenu((m) => m?.url === url && m.lista !== dane ? { ...m, lista: dane } : m);
+  };
   const wczytaj = (lista, ponownie = 0) => {
     const rodzaj = lista ? "lista" : "nazwa";
     const nr = ++kolejnosc.current[rodzaj];
@@ -806,7 +809,7 @@ function ModelStartu({ agent }) {
       const wpis = OPCJE.get(url);
       if (lista && (dane === poprzednia || wpis?.odswiezana)) {
         // Wynik z pamięci karty lub serwera nie zastępuje odczytu domyślnego modelu.
-        setMenu((m) => m && m.lista !== dane ? { ...m, lista: dane } : m);
+        pokazListe(dane);
       } else {
         if (lista) kolejnosc.current.nazwa++;
         else if (wpis?.o && wpis.o.model !== dane.model) wpis.t = 0;
@@ -827,7 +830,7 @@ function ModelStartu({ agent }) {
     });
   };
   const pigulki = usePrzygotujOpcje(url, o?.model && !o.modele ? o.model : null,
-    () => listaStartowa().catch(() => {}));
+    () => listaStartowa().then(pokazListe, () => {}));
   useEffect(() => {
     setO(null);
     setMenu(null);
@@ -866,7 +869,7 @@ function ModelStartu({ agent }) {
       onClick=${(e) => {
         if (menu) { zamknij(); return; }
         if (blad) wczytaj(false);
-        setMenu({ kotwica: e.currentTarget, co: "model", lista: opcjeZPamieci(url) });
+        setMenu({ kotwica: e.currentTarget, co: "model", url, lista: opcjeZPamieci(url) });
         wczytaj(true);
       }}>${napis}</button></span><span class="j-rozpych"></span>
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
