@@ -695,8 +695,8 @@ function Stopka({ watek }) {
   // model z serwera na tym komputerze, którego profile jeszcze nie znają (`podlacz`): najpierw podpięcie
   // (POST /app/lokalne, rust/jarvo-logika-instalacji/src/local_ai.rs), potem zwykłe /model
   const wybierz = async (m) => {
-    if (!nadalDostepny(watek, m)) { wrocDoModeli(); return; }
     if (m.biezacy) { zamknij(); return; }
+    if (!nadalDostepny(watek, m)) { wrocDoModeli(); return; }
     if (m.podlacz) {
       zamknij();
       try {

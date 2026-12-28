@@ -7358,7 +7358,7 @@ for (const jezyk of ["pl", "en"]) {
         opcje: (w) => new Promise((ok, nie) => pytania.push({ w, ok, nie })),
       } },
     });
-    const Stopka = vm.runInContext(zrodloStartu("33-stopka.js") + "\n;Stopka", kon);
+    const { Stopka, limityPoZapisie } = vm.runInContext(zrodloStartu("33-stopka.js") + "\n;({ Stopka, limityPoZapisie })", kon);
     const render = (watek = "w1") => { i = j = 0; return Stopka({ watek }); };
     const chwila = () => new Promise((ok) => setImmediate(ok));
     const widocznosc = () => nasluch.forEach((f) => f());
@@ -7515,9 +7515,19 @@ for (const jezyk of ["pl", "en"]) {
     await chwila();
     wysilek.onClick({ currentTarget: {} });
     eq(pytania.length, 11);
-    pytania[10].ok(odpowiedz(["high"]));
+    const aktualna = odpowiedz(["high"]);
+    aktualna.opcje.modele.push({ model, biezacy: true });
+    pytania[10].ok(aktualna);
     await chwila();
     eq(okno("w1").dzieci[0].props.poziomy, ["high"]);
+    okno("w1").props.onZamknij();
+    klik("w1", 0);
+    const otwarty = okno("w1").dzieci[0].props;
+    limityPoZapisie(null);
+    const przed = bledy.length;
+    await otwarty.onWybierz(otwarty.o.modele.find((m) => m.biezacy));
+    assert.ok(!okno("w1"));
+    eq(bledy.length, przed);
   })());
   ASYNC.push((async function modelPrzedOtwarciemWyboru() {
     const stany = [null, null, null, false], ref = {}, efekty = [], pytania = [], zegary = [], bledy = [];
