@@ -848,6 +848,26 @@ test("Każda porcja czeka na ciszę po montażu, pisaniu i wzroście odpowiedzi 
   }
 });
 
+test("Chwycony suwak nie powiększa okna, ale ruch palcem w tym samym miejscu tak", () => {
+  for (const pointerType of ["mouse", "touch"]) {
+    const o = oknoWatku();
+    o.rysuj();
+    const sprzataj = o.zapas();
+    o.klasa("j-watek-s").onPointerDown({ pointerType, pointerId: 1 });
+    o.przewin(1200);
+    o.minelo(600);
+    o.rysuj();
+    assert.strictEqual(o.narysowane()[0], pointerType === "mouse" ? "m32" : "m8");
+    o.wskaznik("pointerup");
+    if (pointerType === "mouse") {
+      o.minelo(200);
+      o.rysuj();
+      assert.strictEqual(o.narysowane()[0], "m28");
+    }
+    sprzataj();
+  }
+});
+
 test("Przytrzymanie na osi wstrzymuje zapas do puszczenia ostatniego palca i chwili ciszy", () => {
   const o = oknoWatku();
   o.rysuj();

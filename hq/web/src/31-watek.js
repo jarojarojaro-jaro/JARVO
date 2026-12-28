@@ -203,6 +203,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (!m.palce) {
       m.palce = new Set();
       const pusc = (zdarzenie) => {
+        if (zdarzenie.pointerId === m.mysz) m.mysz = null;
         if (!m.palce.delete(zdarzenie.pointerId) || m.palce.size) return;
         m.zwolnij();
         odlozZapas();
@@ -212,13 +213,14 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       m.zwolnij = () => {
         window.removeEventListener("pointerup", pusc, true);
         window.removeEventListener("pointercancel", pusc, true);
-        m.zwolnij = m.palce = null;
+        m.zwolnij = m.palce = m.mysz = null;
       };
       // Zaznaczanie tekstu może skończyć się poza osią.
       window.addEventListener("pointerup", pusc, true);
       window.addEventListener("pointercancel", pusc, true);
     }
     m.palce.add(e.pointerId);
+    if (e.pointerType === "mouse") m.mysz = e.pointerId;
   };
   const naScroll = (e) => {
     // Po schowaniu Activity może jeszcze dojść zdarzenie przewinięcia poprzedniego widoku.
@@ -237,7 +239,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
     // W rozpędzie obraz może przejechać kilka ekranów, zanim React złoży porcję.
     // Samo otwarcie krótkiego okna nie jest pilne. wczesniej zapamiętuje już dymki.
-    if (wGore && !d && okna && granica !== undefined) {
+    // Pod chwyconym suwakiem zakres osi musi być stały. Dotyk potrzebuje zapasu także w ruchu.
+    if (wGore && !d && pam.current.mysz == null && okna && granica !== undefined) {
       if (od && t < 8 * el.clientHeight && wczesniej(false, true)) return;
       // Dopiero ruch czytającego po historię pozwala pobrać następną stronę.
       if (!od && os?.przed && t < Math.max(10 * el.clientHeight, (el.scrollHeight - pam.current.przedStrona) / 2)) {
