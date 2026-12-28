@@ -412,7 +412,7 @@ async function przebieg(browser, szerokosc, jezyk) {
       else if (krok.zaciecia.length) krok.blad = etykieta('Przycięcie podczas przewijania', 'Long task during scrolling');
     });
   }
-  async function machniecie(kierunek) {
+  async function machniecie(kierunek, przerwa = 1650) {
     const { x, y, dy } = await page.evaluate(k => {
       const os = probaDnia.os(), r = os.getBoundingClientRect();
       // Od dołu: dymki wstawione nad ekranem nie powiększają drogi.
@@ -447,9 +447,7 @@ async function przebieg(browser, szerokosc, jezyk) {
     }
     await pauza(15);
     await Promise.all([...gest, dotyk('touchEnd', [])]);
-    // Po wygaśnięciu rozpędu Chromium jeszcze przez chwilę dodaje prędkość
-    // poprzedniego gestu do następnego. Każde machnięcie zaczyna się od zera.
-    await pauza(1650);
+    await pauza(przerwa);
     return page.evaluate(() => probaDnia.pomiar());
   }
   async function historia() {
@@ -459,7 +457,9 @@ async function przebieg(browser, szerokosc, jezyk) {
       if (!android) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
       try {
         for (let i = 0; i < 6; i++) {
-          const ruch = await machniecie(1);
+          // Cztery osobne gesty i para z sumującym się rozpędem. Dłuższy odpoczynek
+          // po parze pozwala zmierzyć ruch powrotny od zera.
+          const ruch = await machniecie(1, i === 4 ? 1100 : i === 5 ? 2400 : 1650);
           seria.push(ruch);
           if (ruch.poczatek) break;
         }
