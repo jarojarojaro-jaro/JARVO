@@ -1786,11 +1786,16 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
     p("t1", { rodzaj: "blad_tury", agent: "jarvo", przebieg_id: "p1", ts: 2, zatrzymany: stop })] };
   const dalej = [p("m2", { rodzaj: "wlasciciel", ts: 3 }), p("a2", { agent: "jarvo", przebieg_id: "p2", ts: 4 })];
   const nowsza = { pozycje: dalej, przed: "k1", po: "k2" }, calosc = { ...strona, pozycje: [...strona.pozycje, ...dalej], po: "k2" };
-  const stan = async (strony, droga) => {
+  const stan = async (strony, droga, szosty) => {
     const ctx = vm.createContext({ setTimeout, clearTimeout, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, isPL: () => jezyk === "pl", T: (k) => SLOWNIK[jezyk][k],
       window: { addEventListener() {} }, document: { addEventListener() {} }, React: {}, Strumien: { migawka: async (_, pobierz, wgraj) => wgraj(await pobierz()), slucha: () => true },
       api: { przebiegi: { ponow: async () => ({ przebieg: { id: "p3", watek_id: "w1", stan: "gotowe", ponowienie_z: "p1" } }) },
         rozmowy: { wez: async () => ({ watek: { id: "w1", przebiegi_do_ponowienia: [] } }), os: async () => strony.shift() } } });
+    if (szosty) {
+      const piec = Array.from({ length: 5 }, (_, i) => ({ ...stop, id: `q${i}`, agent: `agent${i}`, mozna_ponowic: true }));
+      ctx.api.rozmowy.wez = async () => ({ watek: { id: "w1", przebiegi_do_ponowienia: piec } });
+      ctx.api.przebiegi.wez = async (id) => ({ przebieg: id === szosty.id ? szosty : null });
+    }
     const { sklep, akcje } = vm.runInContext(["02-sklep.js", "15-os.js", "16-akcje.js"].map(zrodloStartu).join("\n") + "\n;({ sklep, akcje })", ctx);
     await droga(akcje, sklep);
     await new Promise((ok) => setTimeout(ok, 0));
@@ -1814,6 +1819,16 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
     { pozycje: [strona.pozycje[0]], zatrzymane: [poprzednia] },
     { pozycje: [{ ...strona.pozycje[1], zatrzymany: null, mozna_ponowic: true, blad: { kod: "przerwana_restartem" } }] },
   ]) {
+    for (const mozna_ponowic of [true, false]) {
+      await stan([{ ...os, po: "k1" }, przyrost], async (a, sklep) => {
+        await a.otworzWatek("w1");
+        a.zapomnijWatek("w1");
+        await a.otworzWatek("w1", true);
+        const s = sklep.stan();
+        const x = Os.widok(s.os.w1.pozycje, Object.values(s.przebiegi)).find((x) => x.id === "z:p1" || x.id === "t1");
+        assert.strictEqual((x.przebieg || x).mozna_ponowic, mozna_ponowic, jezyk);
+      }, { ...stop, mozna_ponowic });
+    }
     for (const powrot of [true, false]) {
       const nowa = { po: "k2", pozycje: [dalej[1]], ponowione: ["p1"] };
       const widoczne = await stan([{ ...os, po: "k1" }, nowa], async (a) => {

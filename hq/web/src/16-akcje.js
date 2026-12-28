@@ -164,13 +164,28 @@ const akcje = {
       const os0 = sklep.stan().os[id], po = przyrost && os0 ? os0.po : null;
       const [w, os] = await Promise.all([api.rozmowy.wez(id), api.rozmowy.os(id, po ? Os.dalszyCiag(os0) : {})]);
       const ids = new Set(((!przyrost || Strumien.slucha(id)) && w.watek.przebiegi_aktywne || []).map((p) => p.id));
-      for (const p of Object.values(sklep.stan().przebiegi)) if (p.watek_id === id && !Os.KONCOWE.has(p.stan)) ids.add(p.id);
-      const pelne = await Promise.all([...ids].map((pid) => api.przebiegi.wez(pid).then((r) => r.przebieg, () => null)));
-      return { seq: w.seq, watek: w.watek, os, po, pelne: pelne.filter(Boolean),
-        ponowienia: (w.watek.przebiegi_do_ponowienia || []).concat(os.zatrzymane || []) };
+      const lista = w.watek.przebiegi_do_ponowienia || [], ponowienia = lista.concat(os.zatrzymane || []);
+      // Wątek oddaje najwyżej pięć prac. Przy pełnej liście sprawdź pominięte „Ponów” po numerze,
+      // bez dokładania drugiego dymka do błędu już zapisanego na osi.
+      const sprawdz = new Set();
+      const pominiete = po && lista.length >= 5;
+      const dodaj = (p) => {
+        if (!p?.mozna_ponowic) return;
+        const pid = p.przebieg_id || p.id;
+        if (!ponowienia.some((q) => q.id === pid) && !os.ponowione?.includes(pid)) sprawdz.add(pid);
+      };
+      if (pominiete && !os.pelny) for (const x of os0.pozycje) dodaj(x.zatrzymany || x);
+      for (const p of Object.values(sklep.stan().przebiegi)) if (p.watek_id === id) {
+        if (!Os.KONCOWE.has(p.stan)) ids.add(p.id);
+        else if (pominiete) dodaj(p);
+      }
+      const pelne = await Promise.all([...ids, ...sprawdz].map((pid) => api.przebiegi.wez(pid).then((r) => r.przebieg, () => null)));
+      const nadal = new Set(ponowienia.filter((p) => p.mozna_ponowic).map((p) => p.id));
+      for (const p of pelne) if (p?.mozna_ponowic) nadal.add(p.id);
+      return { seq: w.seq, watek: w.watek, os, po, pelne: pelne.filter((p) => p && ids.has(p.id)), ponowienia, nadal };
     }, (r) => {
       // Przyrost nie powtarza starszych błędów. Po powrocie o „Ponów” rozstrzyga świeża lista z wątku.
-      const wygaslo = (p) => p?.mozna_ponowic && !r.ponowienia.some((q) => q.id === (p.przebieg_id || p.id) && q.mozna_ponowic);
+      const wygaslo = (p) => p?.mozna_ponowic && !r.nadal.has(p.przebieg_id || p.id);
       const osOdczytu = (stara) => {
         if (r.po && !r.os.pelny && stara?.pozycje.some((x) => wygaslo(x.zatrzymany || x))) {
           stara = { ...stara, pozycje: stara.pozycje.map((x) => {
