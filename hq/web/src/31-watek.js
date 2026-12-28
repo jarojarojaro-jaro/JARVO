@@ -218,6 +218,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
         odlozZapas();
         m.wznow?.();
         m.wznow = null;
+        // Po puszczeniu suwaka na samej górze nie będzie już ruchu.
+        if (!naDole.current && scroller.current?.scrollTop <= 1) odswiezOkno((n) => n + 1);
       };
       const pusc = (id) => {
         if (id === m.mysz) m.mysz = null;
@@ -298,7 +300,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // dymków czytanych wyżej. W aplikacji z panelem nad rozmową początek musi być od razu.
   const skok = useRef(null);
   const okno = useRef({ ile: 0, druga: null });
-  const [, odswiezOkno] = useState(0);
+  const [zmianaOkna, odswiezOkno] = useState(0);
   const okna = !przed && window.IntersectionObserver;
   let od = 0;
   if (okna && os && pozycje.length) {
@@ -428,6 +430,13 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     }
     doczytuje.current = null;
   }, [pierwsza, os && os.laduje]);
+  // Odpowiedź mogła przyjść po wyhamowaniu na krawędzi. To nie zapas:
+  // odkryj jedną porcję także przy oszczędzaniu danych, bez czekania na scroll.
+  React.useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !okna || granica === undefined || naDole.current || cel.current || pam.current.mysz != null) return;
+    if (el.scrollTop <= 1 && el.scrollHeight > el.clientHeight + 8) wczesniej(false, true);
+  }, [zmianaOkna, granica, pierwsza, !!od, os?.laduje, os?.przed, !!przed]);
   useEffect(() => {
     const el = gora.current, root = scroller.current;
     if (!el || granica === undefined || !okna || !od || Zasoby.oszczednie()) return;

@@ -727,6 +727,51 @@ test("Strona pobiera się jeszcze w rozpędzie, a duża porcja dochodzi kilka ek
   assert.strictEqual(o.narysowane()[0], "s6");
 });
 
+test("Na górze spóźniona strona od razu odsłania porcję bez kolejnego ruchu, także przy oszczędzaniu danych", () => {
+  for (const oszczednie of [true, false]) {
+    const o = oknoWatku();
+    o.stan.oszczednie = oszczednie;
+    o.os.pozycje.length = 5;
+    o.rysuj();
+    o.przewin(1200);
+    assert.strictEqual(o.pobrania(), 1);
+    o.os.laduje = true;
+    o.rysuj();
+    o.przewin(0);
+    o.os.pozycje.unshift(...Array.from({ length: 60 }, (_, i) => p(`s${i}`, { przebieg_id: `s${i}` })));
+    o.os.laduje = false;
+    o.os.przed = "druga";
+    o.rysuj();
+    o.rysuj();
+    assert.strictEqual(o.narysowane()[0], "s36");
+    assert.strictEqual(o.miejsce("m0"), 0);
+    assert.strictEqual(o.pobrania(), 1);
+    if (oszczednie) {
+      o.gora();
+      o.rysuj();
+      assert.strictEqual(o.narysowane()[0], "s36");
+    }
+  }
+});
+
+test("Puszczenie suwaka u góry bez kolejnego scroll odkrywa zapas albo pobiera stronę", () => {
+  for (const wPamieci of [false, true]) {
+    const o = oknoWatku();
+    o.stan.oszczednie = true;
+    if (!wPamieci) o.os.pozycje.length = 5;
+    o.rysuj();
+    o.klasa("j-watek-s").onPointerDown({ pointerType: "mouse", pointerId: 1, button: 0 });
+    o.przewin(0);
+    o.rysuj();
+    assert.strictEqual(o.pobrania(), 0);
+    o.wskaznik("pointerup");
+    o.rysuj();
+    o.rysuj();
+    if (wPamieci) assert.strictEqual(o.narysowane()[0], "m8");
+    else assert.strictEqual(o.pobrania(), 1);
+  }
+});
+
 test("Brak sieci: sześćdziesiąt przewinięć wysyła tylko jedno żądanie, przycisk nie czeka", () => {
   const o = oknoWatku();
   o.os.pozycje.length = 5;
