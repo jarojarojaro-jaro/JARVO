@@ -496,7 +496,7 @@ function usePrzygotujOpcje(klucz, model, pobierz) {
         anuluj = () => clearTimeout(id);
       }
     };
-    const obserwator = widoczna ? null : new IntersectionObserver(([w]) => { widoczna = w.isIntersecting; sprawdz(); });
+    const obserwator = widoczna ? null : new IntersectionObserver((wpisy) => { widoczna = wpisy.at(-1).isIntersecting; sprawdz(); });
     const koniec = () => {
       obserwator?.disconnect();
       document.removeEventListener("visibilitychange", sprawdz);

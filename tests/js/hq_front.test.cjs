@@ -7330,7 +7330,7 @@ for (const jezyk of ["pl", "en"]) {
       Date: { now: () => teraz }, setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {},
       window: { requestIdleCallback(f) { wolne.add(f); return f; }, cancelIdleCallback: (f) => wolne.delete(f) },
       IntersectionObserver: class {
-        constructor(f) { widok = (w) => f([{ isIntersecting: w }]); }
+        constructor(f) { widok = (...zmiany) => f(zmiany.map((isIntersecting) => ({ isIntersecting }))); }
         observe() {}
         disconnect() { widok = null; }
       },
@@ -7369,10 +7369,10 @@ for (const jezyk of ["pl", "en"]) {
     widocznosc();
     await chwila();
     render();
-    widok(false);
+    widok(true, false);
     bezczynnie();
     eq(pytania, []);
-    widok(true);
+    widok(false, true);
     document.hidden = true;
     widocznosc();
     bezczynnie();
