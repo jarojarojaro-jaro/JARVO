@@ -7830,6 +7830,7 @@ for (const jezyk of ["pl", "en"]) {
         stary?.koniec?.();
         efekty[n] = { deps, koniec: f() };
       },
+      Leniwy() {},
       Komunikaty: { pokaz: (tekst) => bledy.push(tekst) },
       Komendy: { komendaModelu: (m) => `/model ${m.model}`, wykonaj: () => new Promise((ok) => komendy.push(ok)) },
       akcje: { _blad: (e) => bledy.push(e) }, api: { limity: async () => ({}), rozmowy: {
@@ -7837,7 +7838,7 @@ for (const jezyk of ["pl", "en"]) {
         opcje: (w) => new Promise((ok, nie) => pytania.push({ w, ok, nie })),
       } },
     });
-    const Stopka = vm.runInContext(zrodloStartu("33-stopka.js") + "\n;Stopka", kon);
+    const { Stopka, limityPoZapisie } = vm.runInContext(zrodloStartu("33-stopka.js") + "\n;({ Stopka, limityPoZapisie })", kon);
     const render = (watek = "w1") => { i = j = 0; return Stopka({ watek }); };
     const chwila = () => new Promise((ok) => setImmediate(ok));
     const widocznosc = () => nasluch.forEach((f) => f());
@@ -7961,25 +7962,76 @@ for (const jezyk of ["pl", "en"]) {
     okno("w1").props.onZamknij();
     klik("w1", 1);
     czeka();
-    pytania[6].ok(odpowiedz(["high", "xhigh"]));
+    const przedZapisem = odpowiedz(["high", "xhigh"]);
+    przedZapisem.opcje.sesja = { nazwa: "test" };
+    pytania[6].ok(przedZapisem);
     await chwila();
     eq(okno("w1").dzieci[0].props.poziomy, ["high", "xhigh"]);
+    okno("w1").props.onZamknij();
+    klik("w1", 0);
+    okno("w1").dzieci[0].props.onDodaj();
+    okno("w1").dzieci[0].props.onZapisano();
+    pytania[7].nie("offline");
+    await chwila();
+    okno("w1").dzieci[0].props.onWroc();
+    czeka();
+    const poZapisie = odpowiedz(["high"]);
+    poZapisie.opcje.modele.push({ model: "nowy" });
+    pytania[8].ok(poZapisie);
+    await chwila();
+    const wybor = okno("w1").dzieci[0].props;
+    assert.strictEqual(wybor.o.modele.at(-1).model, "nowy");
+    await wybor.onWybierz(wybor.o.modele.at(-1));
+    eq(komendy.length, 3);
+    komendy[2]();
+    model = "nowy";
+    await chwila();
+    render();
+    await chwila();
+    // Stary model w odpowiedzi między dotknięciem a kliknięciem nie blokuje nowego odczytu.
+    const wysilek = render()[0].dzieci.filter((x) => x?.typ === "button")[1].props;
+    wysilek.onPointerDown();
+    pytania[9].ok({ opcje: { model: "d", modele: [{ model: "d" }], poziomy: ["max"] } });
+    await chwila();
+    wysilek.onClick({ currentTarget: {} });
+    eq(pytania.length, 11);
+    const aktualna = odpowiedz(["high"]);
+    aktualna.opcje.modele.push({ model, biezacy: true });
+    pytania[10].ok(aktualna);
+    await chwila();
+    eq(okno("w1").dzieci[0].props.poziomy, ["high"]);
+    okno("w1").props.onZamknij();
+    klik("w1", 0);
+    const otwarty = okno("w1").dzieci[0].props;
+    limityPoZapisie(null);
+    const przed = bledy.length;
+    await otwarty.onWybierz(otwarty.o.modele.find((m) => m.biezacy));
+    assert.ok(!okno("w1"));
+    eq(bledy.length, przed);
   })());
   ASYNC.push((async function modelPrzedOtwarciemWyboru() {
     const stany = [null, null, null, false], ref = {}, efekty = [], pytania = [], zegary = [], bledy = [];
     const wybory = [];
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
-    let i = 0, teraz = 100000;
+    let i = 0, teraz = 100000, zmiana = false;
     const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl,
       useRef(v) {
         if (v === null) return { current: { getClientRects: () => [{}] } };
         ref.current ??= v;
         return ref;
       },
+      Leniwy() {},
       akcje: { _blad: (e) => bledy.push(e.status) }, Date: { now: () => teraz },
       document: { addEventListener() {}, removeEventListener() {} }, window: {}, clearTimeout() {},
       html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useMemo: (f) => f(), useEffect: (f) => efekty.push(f),
-      useState: () => { const nr = i++; return [stany[nr], (n) => { stany[nr] = typeof n === "function" ? n(stany[nr]) : n; }]; },
+      useState: () => {
+        const nr = i++;
+        return [stany[nr], (n) => {
+          const stare = stany[nr];
+          stany[nr] = typeof n === "function" ? n(stare) : n;
+          if (stare !== stany[nr]) zmiana = true;
+        }];
+      },
       cx: (...a) => a.filter(Boolean).join(" "), L: (p, e) => jezyk === "pl" ? p : e, isPL: () => jezyk === "pl",
       // nazwa zapamiętana przy poprzednim wejściu, zanim domyślny model zmienił się na innym urządzeniu
       Pamiec: { wez: () => "stary-lokalny", daj() {} }, useSklep: (f) => f({ model_startu: wybory.at(-1) }), setTimeout: (f) => zegary.push(f),
@@ -8006,12 +8058,28 @@ for (const jezyk of ["pl", "en"]) {
     efekty.at(-2)();
     zegary.pop()();
     eq(pytania[2].url, "/opcje?agent=jarvo");
-    pytania[2].ok({ opcje: { model: "chmurowy", modele: [{ model: "chmurowy", biezacy: true }] } });
+    pytania[2].ok({ opcje: { model: "chmurowy", modele: [
+      { model: "chmurowy", provider: "klucz" }, { model: "chmurowy", provider: "plan", biezacy: true },
+    ] } });
     await chwila();
     pigulka().props.onClick({ currentTarget: przycisk });
     assert.ok(!JSON.stringify(render()).includes(jezyk === "pl" ? "Wczytuję" : "Loading"));
     await chwila();
     eq(pytania.length, 3);
+    assert.strictEqual(lista().o.modele.find((m) => m.biezacy)?.provider, "plan");
+    await lista().onWybierz(lista().o.modele[1]);
+    eq(wybory.at(-1), null);
+    // Świeża lista nie zastępuje ponowienia odczytu nazwy po błędzie.
+    efekty.at(-1)();
+    pytania[3].nie({ status: 400 });
+    await chwila();
+    eq(pigulka().dzieci, [jezyk === "pl" ? "Model niepotwierdzony" : "Model not confirmed"]);
+    pigulka().props.onClick({ currentTarget: przycisk });
+    eq(pytania[4].url, "/opcje?agent=jarvo&tylko=model");
+    pytania[4].ok({ opcje: { model: "chmurowy" } });
+    await chwila();
+    eq(pigulka().dzieci, ["chmurowy"]);
+    assert.strictEqual(lista().o.modele.find((m) => m.biezacy)?.provider, "plan");
     pigulka().props.onClick({ currentTarget: przycisk });
     teraz += 31000;
     pytania.length = 0;
@@ -8105,6 +8173,42 @@ for (const jezyk of ["pl", "en"]) {
     eq(lista().o.modele.map((m) => m.biezacy), [false, true]);
     await lista().onWybierz(lista().o.modele[1]);
     eq(wybory.at(-1), null);
+    pigulka().props.onClick({ currentTarget: przycisk });
+    lista().onLokalny();
+    lista().onZapisano();
+    lista().onWroc();
+    assert.ok(JSON.stringify(render()).includes(jezyk === "pl" ? "Wczytuję…" : "Loading…"));
+    pytania.at(-1).ok({ opcje: { model: "b", modele: [b, { model: "lokalny", provider: "local-ai" }] } });
+    await chwila();
+    await lista().onWybierz(lista().o.modele[1]);
+    eq(wybory.at(-1), { model: "lokalny", provider: "local-ai" });
+
+    // Okno już jest otwarte, kiedy odczyt nazwy wykrywa zmianę profilu z b na a.
+    wybory.length = 0;
+    efekty.at(-1)();
+    const nazwa = pytania.at(-1);
+    pigulka().props.onClick({ currentTarget: przycisk });
+    await chwila();
+    nazwa.ok({ opcje: { model: "a" } });
+    await chwila();
+    const przed = lista();
+    efekty.at(-2)();
+    zegary.pop()();
+    zmiana = false;
+    pytania.at(-1).ok({ opcje: { model: "a", modele: [a] } });
+    await chwila();
+    eq((zmiana ? lista() : przed).o.modele.map((m) => m.model), ["a"]);
+    // Awaria odświeżenia po zapisie nie zamyka potwierdzenia instalacji.
+    lista().onLokalny();
+    lista().onZapisano();
+    pytania.at(-1).nie({ status: 502 });
+    await chwila();
+    eq(bledy.at(-1), 502);
+    assert.strictEqual(lista().nazwa, "ModelLokalny");
+    lista().onWroc();
+    pytania.at(-1).ok({ opcje: { model: "a", modele: [a, b] } });
+    await chwila();
+    eq(lista().o.modele.map((m) => m.model), ["a", "b"]);
   })());
 
   ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {

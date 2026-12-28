@@ -678,20 +678,25 @@ function Stopka({ watek }) {
     OPCJE.clear();
     odswiezOpcje(true);
   };
+  const wrocDoModeli = () => {
+    const wpis = OPCJE.get(watek);
+    setMenu((m) => m && { ...m, co: "model", o: wpis?.o, oModel: wpis?.oModel, blad: null });
+    if (!wpis?.o) odswiezOpcje();
+  };
   const zaj = d.okno ? Math.round(d.procent) : null;
   const konto = kontoLimitu(limity, d);
   const dymek = `${L("Kontekst", "Context")}: ${d.szacunek ? "≈" : ""}${krotko(d.kontekst)}${d.okno ? ` / ${krotko(d.okno)} (${zaj}%)` : ""}`;
   // dotknięcie pigułki (pointerdown przed „click”) już pyta o opcje, jeśli pamięć jest pusta albo stara
   const pig = (co, tresc, tip, klasa) => html`<button type="button" class=${cx("j-pig", klasa, menu && menu.co === co && "is-otw")} title=${tip}
     aria-haspopup=${co === "fast" ? undefined : "dialog"} aria-expanded=${co === "fast" ? undefined : String(!!(menu && menu.co === co))}
-    onPointerDown=${!zmianyModelu && (co === "model" || co === "wysilek") ? () => opcjeWatku(watek, modelOpcji).catch(() => {}) : undefined}
+    onPointerDown=${co === "model" || co === "wysilek" ? () => odswiezOpcje() : undefined}
     onClick=${(e) => otworz(co, e)}>${tresc}</button>`;
   const zamknij = () => setMenu(null);
   // model z serwera na tym komputerze, którego profile jeszcze nie znają (`podlacz`): najpierw podpięcie
   // (POST /app/lokalne, rust/jarvo-logika-instalacji/src/local_ai.rs), potem zwykłe /model
   const wybierz = async (m) => {
-    if (!nadalDostepny(watek, m)) return;
     if (m.biezacy) { zamknij(); return; }
+    if (!nadalDostepny(watek, m)) { wrocDoModeli(); return; }
     if (m.podlacz) {
       zamknij();
       try {
@@ -737,11 +742,11 @@ function Stopka({ watek }) {
         : wczytuje(L("Wybrany model", "Selected model"), [d.dostawca, krotkiModel(d.model)].filter(Boolean).join(" · "))}</${Wysuwka}>`}
     ${menu && menu.co === "klucz" && o && o.sesja && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Klucz API sesji", "Session API key")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="KluczOmp" sesja=${o.sesja} zastepczy=${wczytuje(L("Klucz API", "API key"), o.sesja.nazwa)}
-        onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
+        onWroc=${wrocDoModeli}
         onZapisano=${poZapisie}/></${Wysuwka}>`}
     ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"), "")}
-        onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
+        onWroc=${wrocDoModeli}
         onRozmawiaj=${async (m) => {
           const udane = await kom(Komendy.komendaModelu({ model: m.model, provider: m.provider || "local-ai" }));
           if (udane) Komunikaty.pokaz(L(`Rozmawiasz teraz z modelem ${m.nazwa || m.model}.`, `Now chatting with ${m.nazwa || m.model}.`));
@@ -764,11 +769,10 @@ function Stopka({ watek }) {
 const tenModel = (m, x) => m.model === x.model && m.provider === x.provider;
 // wybór w liście startu: null = domyślny agenta (bez wyboru rozmowy), inaczej {model, provider} do POST /rozmowy
 const wyborStartu = (o, m) => (o.modele.some((x) => x.biezacy && tenModel(x, m)) ? null : { model: m.model, provider: m.provider });
-// Nazwa z profilu ma pierwszeństwo przed zapamiętaną listą. Bez potwierdzonego
-// modelu lub przy kilku dostawcach tej samej nazwy kliknięcie jest jawnym wyborem.
+// Odczyt nazwy nie podaje dostawcy. Jeśli model się nie zmienił, zachowaj oznaczenie z listy.
 function zDomyslnym(lista, profil) {
-  if (lista === profil) return lista;
   const model = profil?.model;
+  if (model && lista.model === model) return lista;
   let wybrany;
   if (model) {
     for (const m of lista.modele) {
@@ -777,7 +781,6 @@ function zDomyslnym(lista, profil) {
       wybrany = m;
     }
   }
-  if (lista.model === model && lista.modele.every((m) => !!m.biezacy === (m === wybrany))) return lista;
   return { ...lista, model, modele: lista.modele.map((m) => !!m.biezacy === (m === wybrany) ? m : { ...m, biezacy: m === wybrany }) };
 }
 // lista do ModelWybor z zaznaczonym wyborem startu (bez wyboru: domyślny z opcji)
@@ -793,6 +796,9 @@ function ModelStartu({ agent }) {
   const kolejnosc = useRef({ nazwa: 0, lista: 0 });
   const url = `/opcje?agent=${encodeURIComponent(agent || "")}`;
   const listaStartowa = () => listaOpcji(url, "", () => zadanie("GET", url));
+  const pokazListe = (dane) => {
+    if (dane === opcjeZPamieci(url)) setMenu((m) => m?.url === url && m.lista !== dane ? { ...m, lista: dane } : m);
+  };
   const wczytaj = (lista, ponownie = 0) => {
     const rodzaj = lista ? "lista" : "nazwa";
     const nr = ++kolejnosc.current[rodzaj];
@@ -803,7 +809,7 @@ function ModelStartu({ agent }) {
       const wpis = OPCJE.get(url);
       if (lista && (dane === poprzednia || wpis?.odswiezana)) {
         // Wynik z pamięci karty lub serwera nie zastępuje odczytu domyślnego modelu.
-        setMenu((m) => m && m.lista !== dane ? { ...m, lista: dane } : m);
+        pokazListe(dane);
       } else {
         if (lista) kolejnosc.current.nazwa++;
         else if (wpis?.o && wpis.o.model !== dane.model) wpis.t = 0;
@@ -816,7 +822,7 @@ function ModelStartu({ agent }) {
       if (nr !== kolejnosc.current[rodzaj] || ponownie) return;
       if (lista) {
         akcje._blad(e);
-        if (!opcjeZPamieci(url)) setMenu(null);
+        if (!opcjeZPamieci(url)) setMenu((m) => m?.co === "model" ? null : m);
         return;
       }
       setBlad(true);
@@ -824,7 +830,7 @@ function ModelStartu({ agent }) {
     });
   };
   const pigulki = usePrzygotujOpcje(url, o?.model && !o.modele ? o.model : null,
-    () => listaStartowa().catch(() => {}));
+    () => listaStartowa().then(pokazListe, () => {}));
   useEffect(() => {
     setO(null);
     setMenu(null);
@@ -843,8 +849,13 @@ function ModelStartu({ agent }) {
   const zamknij = () => { kolejnosc.current.lista++; setMenu(null); };
   const zapamietana = menu && (opcjeZPamieci(url) || menu.lista);
   const lista = zapamietana && zDomyslnym(zapamietana, o);
+  const wrocDoModeli = () => {
+    const aktualna = opcjeZPamieci(url);
+    setMenu((m) => m && { ...m, co: "model", lista: aktualna });
+    if (!aktualna) wczytaj(true);
+  };
   const wybierz = async (m) => {
-    if (!nadalDostepny(url, m)) return;
+    if (!nadalDostepny(url, m)) { wrocDoModeli(); return; }
     zamknij();
     if (m.podlacz) {
       try { const r = await podlaczLokalny(m.podlacz); Komunikaty.pokaz(isPL() ? r.uwaga : r.uwaga_en || r.uwaga); } catch (e) { akcje._blad(e); return; }
@@ -857,7 +868,8 @@ function ModelStartu({ agent }) {
       aria-expanded=${String(!!menu)} title=${podpowiedz}
       onClick=${(e) => {
         if (menu) { zamknij(); return; }
-        setMenu({ kotwica: e.currentTarget, co: "model", lista: opcjeZPamieci(url) });
+        if (blad) wczytaj(false);
+        setMenu({ kotwica: e.currentTarget, co: "model", url, lista: opcjeZPamieci(url) });
         wczytaj(true);
       }}>${napis}</button></span><span class="j-rozpych"></span>
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
@@ -865,7 +877,7 @@ function ModelStartu({ agent }) {
         onLokalny=${lista.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/>` : wczytuje(L("Wybór modelu", "Model picker"))}</${Wysuwka}>`}
     ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"))}
-        onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
+        onWroc=${wrocDoModeli}
         onRozmawiaj=${(m) => {
           zamknij();
           sklep.ustaw({ model_startu: { model: m.model, provider: m.provider || "local-ai" } });
