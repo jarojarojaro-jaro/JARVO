@@ -187,6 +187,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       const top = el.scrollHeight;
       // Długa wiadomość: nowy krok ma być widoczny od razu, nie po przejechaniu przez cały prompt.
       const blisko = gladko && top - el.scrollTop <= 2 * el.clientHeight;
+      if (blisko) odlozZapas();   // również czas od kliknięcia do pierwszej klatki ruchu
       el.scrollTo({ top, behavior: blisko ? Ruch.zachowanie() : "auto" });
     }
     naDole.current = true;
@@ -197,6 +198,28 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // nie odkleja, więc treść dopisana w trakcie animacji dalej ciągnie oś na dół
   const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0, ponowOd: 0, kursor: null });
   const odlozZapas = () => { pam.current.zapasOd = performance.now() + 140; };
+  const przytrzymaj = (e) => {
+    const m = pam.current;
+    if (!m.palce) {
+      m.palce = new Set();
+      const pusc = (zdarzenie) => {
+        if (!m.palce.delete(zdarzenie.pointerId) || m.palce.size) return;
+        m.zwolnij();
+        odlozZapas();
+        m.wznow?.();
+        m.wznow = null;
+      };
+      m.zwolnij = () => {
+        window.removeEventListener("pointerup", pusc, true);
+        window.removeEventListener("pointercancel", pusc, true);
+        m.zwolnij = m.palce = null;
+      };
+      // Zaznaczanie tekstu może skończyć się poza osią.
+      window.addEventListener("pointerup", pusc, true);
+      window.addEventListener("pointercancel", pusc, true);
+    }
+    m.palce.add(e.pointerId);
+  };
   const naScroll = (e) => {
     // Po schowaniu Activity może jeszcze dojść zdarzenie przewinięcia poprzedniego widoku.
     const el = e.currentTarget;
@@ -273,6 +296,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       naDole.current = true;
       pam.current.t = pam.current.przedStrona = pam.current.ponowOd = 0;
       pam.current.kursor = null;
+      pam.current.zwolnij?.();
+      pam.current.wznow = null;
       nieprzeczytane0.current = kotwica.current = doczytuje.current = skok.current = widoczne.current = cel.current = null;
       nowe.current = undefined;
     };
@@ -362,6 +387,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     let timer, idle;
     const zapas = () => {
       if (koniec || root.scrollTop >= 10 * root.clientHeight) return;
+      if (pam.current.palce) { pam.current.wznow = zaplanuj; return; }
       const czekaj = pam.current.zapasOd - performance.now();
       if (czekaj > 0) timer = setTimeout(zaplanuj, czekaj);
       else wczesniej(false);
@@ -373,6 +399,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       else timer = setTimeout(zapas, 50);
     };
     const odwolaj = () => {
+      if (pam.current.wznow === zaplanuj) pam.current.wznow = null;
       clearTimeout(timer);
       if (idle != null) window.cancelIdleCallback(idle);
     };
@@ -415,7 +442,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     .map((z) => [z.id, naEkranie[z.id]?.nieNizej === false ? "down" : "up"]));
   return html`<div class=${cx("j-watek", nad && "is-nad")} onDragOver=${(e) => { if (zPlikami(e)) { e.preventDefault(); setNad(true); } }}
       onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setNad(false); }} onDrop=${upusc}>
-    <div class="j-watek-s" ref=${scroller} onScroll=${naScroll} onPointerDown=${odlozZapas}>${przed}
+    <div class="j-watek-s" ref=${scroller} onScroll=${naScroll} onPointerDown=${przytrzymaj}>${przed}
       <div class="j-os" role="log" aria-live="off" tabIndex="0" aria-label=${(watek && watek.tytul) || T("watek.bez_tytulu")} ref=${tresc}>
         <div ref=${gora} class="j-os-gora"></div>
         ${os && (od > 0 || os.przed) && html`<button type="button" class="j-link j-wczesniej" disabled=${os.laduje} onClick=${() => wczesniej(true)}>

@@ -542,7 +542,8 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
   // układ: narysowane dymki jeden pod drugim, każdy po 60 px albo tyle, ile ma w `wysokosci`
   const wysokosci = {}, dymki = {};
   let narysowane = [], obserwuj, urosla, pilnujGory, teraz = 0;
-  const obserwatorzy = new Set(), kolejka = new Map();
+  const obserwatorzy = new Set(), kolejka = new Map(), sluchacze = new Map();
+  const wskaznik = (typ, pointerId = 1) => sluchacze.get(typ)?.({ pointerId });
   const pozniej = (f, ms = 0) => { kolejka.set(f, teraz + ms); return f; };
   const odwolaj = (f) => kolejka.delete(f);
   const bezczynnie = (f, opcje) => pozniej(f, bezWolnychKlatek ? opcje?.timeout ?? Infinity : 0);
@@ -565,7 +566,9 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
     useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
     CSS: { escape: (x) => x },
     React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) },
-    window: { IntersectionObserver: true, ResizeObserver: true, requestIdleCallback: bezczynnie, cancelIdleCallback: odwolaj },
+    Ruch: { zachowanie: () => "smooth" },
+    window: { IntersectionObserver: true, ResizeObserver: true, requestIdleCallback: bezczynnie, cancelIdleCallback: odwolaj,
+      addEventListener: (typ, f) => sluchacze.set(typ, f), removeEventListener: (typ, f) => { if (sluchacze.get(typ) === f) sluchacze.delete(typ); } },
     html: htm.bind((typ, props) => { const w = { typ, ...props }; wezly.push(w); return w; }), cx: (x) => x,
     akcje: { wczesniejsze() { pobrania++; } }, Spinner: 0, Ikona: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E" });
   const Watek = vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8") + "\n;Watek", ctx);
@@ -596,7 +599,7 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
     minelo(ms);
     sprzataj?.();
   };
-  return { os, watek, trasa, stan, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, przeciecie, minelo, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  return { os, watek, trasa, stan, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, przeciecie, minelo, wskaznik, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -778,6 +781,47 @@ test("Zapas nad osią czeka do końca rozpędu i nie dochodzi po schowaniu rozmo
   o.minelo(500);
   o.rysuj();
   assert.strictEqual(o.narysowane()[0], druga);
+});
+
+test("Przytrzymanie na osi wstrzymuje zapas do puszczenia ostatniego palca i chwili ciszy", () => {
+  const o = oknoWatku();
+  o.rysuj();
+  const sprzataj = o.zapas(), pole = o.klasa("j-watek-s");
+  pole.onPointerDown({ pointerId: 1 });
+  pole.onPointerDown({ pointerId: 2 });
+  o.minelo(1000);
+  o.wskaznik("pointercancel", 2);
+  o.minelo(500);
+  o.wskaznik("pointerup");
+  o.minelo(100);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m32");
+  o.minelo(100);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m28");
+  sprzataj();
+});
+
+test("Na dół wstrzymuje zapas także przed pierwszą klatką animacji", () => {
+  const o = oknoWatku();
+  o.el.scrollHeight = 6200;
+  o.el.scrollTo = ({ behavior }) => { if (behavior !== "smooth") o.el.scrollTop = 5600; };
+  o.rysuj();
+  o.przewin(5100);
+  o.rysuj();
+  o.minelo(500);
+  const sprzataj = o.zapas();
+  o.klasa("j-dodolu").onClick();
+  o.minelo(80);
+  o.przewin(5300);
+  o.minelo(100);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m32");
+  o.przewin(5600);
+  o.minelo(200);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m28");
+  sprzataj();
 });
 
 test("Zajęta przeglądarka uzupełnia zapas między gestami, nie dopiero przy kolejnym dotknięciu", () => {
