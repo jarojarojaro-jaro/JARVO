@@ -966,6 +966,41 @@ test("Doczytanie starszych wiadomości zostawia pierwszy widoczny dymek w tym sa
   assert.strictEqual(o.miejsce(id), y);
 });
 
+test("Pilne dołożenie nie poprawia pozycji po kotwiczeniu przeglądarki o ułamek piksela", () => {
+  const o = oknoWatku();
+  o.rysuj();
+  o.przewin(120);
+  o.wysokosci.m8 = 60.75;
+  o.el.scrollTop += 24 * 60;  // przeglądarka już utrzymała pozycję z dokładnością do piksela
+  const przed = o.el.scrollTop;
+  o.rysuj();
+  o.rosnie("m8", 60.75);
+  assert.strictEqual(o.el.scrollTop, przed);
+});
+
+test("Trzydzieści cichych porcji nie sumuje zaokrągleń położenia tekstu", () => {
+  const o = oknoWatku();
+  let t = 0;
+  Object.defineProperty(o.el, "scrollTop", { get: () => t, set: (x) => { t = Math.round(x); } });
+  o.el.clientHeight = 1000;
+  o.el.scrollTo = () => { t = 300; };
+  o.os.pozycje = Array.from({ length: 160 }, (_, i) => p(`m${i}`, { przebieg_id: `p${i}` }));
+  for (const x of o.os.pozycje) o.wysokosci[x.id] = 60.1;
+  o.wysokosci.m159 = 880;
+  Object.defineProperty(o.el, "scrollHeight", { get: () => Math.round(880 + (o.narysowane().length - 1) * 60.1) });
+  o.rysuj();
+  o.przewin(120);
+  o.rysuj();
+  const y = o.miejsce("m155");
+  for (let i = 0; i < 30; i++) {
+    o.gora();
+    o.rysuj();
+    o.przewin(t); // własne zdarzenie scroll po korekcie
+    assert.ok(Math.abs(o.miejsce("m155") - y) < 1, `porcja ${i + 1}`);
+  }
+  assert.strictEqual(o.narysowane()[0], "m8");
+});
+
 test("Dołożenie zapasu trzyma dół przed malowaniem także bez kotwiczenia przeglądarki", () => {
   const o = oknoWatku();
   o.el.scrollTo = () => { o.el.scrollTop = o.el.scrollHeight - o.el.clientHeight; };

@@ -174,8 +174,12 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       return;
     }
     const el = scroller.current, k = el && widoczne.current?.find((x) => x.w.isConnected);
-    const d = k ? k.w.getBoundingClientRect().top - el.getBoundingClientRect().top - k.top : 0;
-    if (Math.abs(d) < 0.5) return;
+    if (!k) return;
+    // Przy dokładaniu w ruchu nie poprawiaj ułamka piksela po kotwiczeniu
+    // przeglądarki: zapis przerywa rozpęd. W ciszy wyrównaj sumę do najbliższego piksela.
+    const przesuniecie = k.w.getBoundingClientRect().top - el.getBoundingClientRect().top - k.top;
+    const d = doczytuje.current?.tryb === "zapas" ? Math.round(przesuniecie) : Math.trunc(przesuniecie);
+    if (!d) return;
     el.scrollTop += d;
     pam.current.t = el.scrollTop;
   };
@@ -232,8 +236,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       if (t === pam.current.t || (c != null && Math.abs(c) < 1)) { pam.current.t = t; return; }     // własne przewinięcie skoku
       cel.current = null;
     }
-    const wGore = t < pam.current.t;
-    if (t !== pam.current.t) odlozZapas();
+    const ruch = t !== pam.current.t, wGore = t < pam.current.t;
+    if (ruch) odlozZapas();
     if (d || wGore) naDole.current = d;
     pam.current.t = t;
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
@@ -248,7 +252,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       }
     }
     if (naDole.current && !doczytuje.current?.klik) widoczne.current = null;
-    else if (widoczne.current) zapamietajWidoczne();
+    else if (ruch && widoczne.current) zapamietajWidoczne();
   };
   // nowa treść (tresc) i zmiana wysokości samej osi (scroller: klawiatura telefonu zmienia --j-vh, a .jarvo-app jest
   // fixed, więc przeglądarka nie trzyma pozycji sama): przewinięcie z powrotem na dół, jeśli właściciel tam był
@@ -353,7 +357,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       const tryb = klik ? "start" : pilne ? "pilne" : "zapas";
       doczytuje.current = { id: pierwsza, klik, tryb };
       if (klik) cel.current = null;
-      if (klik || !naDole.current) zapamietajWidoczne();
+      // Cała seria cichych porcji ma jeden punkt odniesienia. Po każdej korekcie
+      // przeglądarka zaokrągla scrollTop, więc ponowny pomiar sumowałby ułamki piksela.
+      if (klik || (!naDole.current && (pilne || !widoczne.current?.some((x) => x.w.isConnected)))) zapamietajWidoczne();
     }
     if (od) odswiezOkno((n) => n + 1);
     else {
