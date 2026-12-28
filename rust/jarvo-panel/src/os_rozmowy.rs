@@ -1617,7 +1617,7 @@ fn bledy_tur(db: &Rozmowy<BazaSqlite>, wid: &str, strona: &mut Value) -> Result<
 }
 
 /// Po odfiltrowaniu ponowień sam wiersz błędu Hermesa musi pamiętać Stop, także gdy wiadomość jest na innej
-/// stronie albo nie było jej wcale (budzenie). Tury bez wiersza błędu, np. omp, wracają przy wpisie właściciela.
+/// stronie albo nie było jej wcale (budzenie). W omp wystarczy wpis właściciela lub fragment odpowiedzi.
 fn zatrzymane_strony(
     rej: &crate::rejestr::Rejestr,
     db: &Rozmowy<BazaSqlite>,
@@ -1628,15 +1628,21 @@ fn zatrzymane_strony(
         return Ok(());
     };
     let mut wpisy = Vec::new();
-    let mut bledy = Vec::new();
+    let mut tury = Vec::new();
     for x in pozycje.iter() {
         match x["rodzaj"].as_str() {
             Some("wlasciciel") => wpisy.push(&x["id"]),
-            Some("blad_tury") => bledy.push(&x["przebieg_id"]),
+            Some("blad_tury" | "agent") => {
+                if let Some(partia) = x["przebiegi"].as_array() {
+                    tury.extend(partia.iter().filter_map(Value::as_str));
+                } else if let Some(id) = x["przebieg_id"].as_str() {
+                    tury.push(id);
+                }
+            }
             _ => {}
         }
     }
-    if wpisy.is_empty() && bledy.is_empty() {
+    if wpisy.is_empty() && tury.is_empty() {
         return Ok(());
     }
     let zatrzymane = db.przebiegi_z_ostatnia_tura(
@@ -1648,7 +1654,7 @@ fn zatrzymane_strony(
         &[
             Wartosc::Text(wid.to_owned()),
             Wartosc::Text(json!(wpisy).to_string()),
-            Wartosc::Text(json!(bledy).to_string()),
+            Wartosc::Text(json!(tury).to_string()),
         ],
     )?;
     let mut bez_bledu = Vec::new();
@@ -2195,6 +2201,24 @@ mod testy_osi {
         bledy_tur(&db, &panel.wid, &mut strona).unwrap();
         zatrzymane_strony(&panel.rej, &db, &panel.wid, &mut strona).unwrap();
         assert_eq!(strona["pozycje"][0]["zatrzymany"]["mozna_ponowic"], true, "{strona}");
+    }
+
+    #[tokio::test]
+    async fn zatrzymana_tura_na_stronie_z_sama_odpowiedzia() {
+        let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+        ustaw_ture(&panel, &panel.tura, json!({"stan": "zatrzymane"}));
+        let druga = panel.tura(&panel.wid, "run_2");
+        ustaw_ture(&panel, &druga, json!({"stan": "gotowe"}));
+        let db = panel.rej.db().unwrap();
+        for odpowiedz in [
+            json!({"rodzaj": "agent", "przebieg_id": panel.tura}),
+            json!({"rodzaj": "agent", "przebieg_id": "dopisek", "przebiegi": [panel.tura, "dopisek"]}),
+        ] {
+            let mut strona = json!({"pozycje": [odpowiedz]});
+            zatrzymane_strony(&panel.rej, &db, &panel.wid, &mut strona).unwrap();
+            assert_eq!(strona["zatrzymane"][0]["id"], panel.tura, "{strona}");
+            assert_eq!(strona["zatrzymane"][0]["mozna_ponowic"], false);
+        }
     }
 
     /// Plan 323, nr 7: zatrzymana tura po następnej wiadomości i odświeżeniu pokazywała się jako urwana odpowiedź.

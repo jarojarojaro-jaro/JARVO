@@ -461,7 +461,12 @@ const Os = (() => {
     if (!szczegoly) zlozTury(out);
     if (stop.size) {
       const ostatnia = new Map();
-      out.forEach((x, i) => { if (x.rodzaj === "agent" && stop.has(x.przebieg_id)) ostatnia.set(x.przebieg_id, i); });
+      out.forEach((x, i) => {
+        if (x.rodzaj !== "agent") return;
+        // W partii omp głównym numerem odpowiedzi bywa ostatni dopisek, a Stop dotyczy całej tury.
+        const pid = stop.has(x.przebieg_id) ? x.przebieg_id : x.przebiegi?.findLast((id) => stop.has(id));
+        if (pid) ostatnia.set(pid, i);
+      });
       for (const [pid, i] of ostatnia) out[i] = { ...out[i], zatrzymany: stop.get(pid) };
     }
     for (const o of oczekujaceWidoczne(pozycje, oczekujace)) out.push({ rodzaj: "wlasciciel", id: `o:${o.klucz}`, ts: o.ts, tekst: o.tekst, oczekuje: o });

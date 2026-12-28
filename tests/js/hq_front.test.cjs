@@ -1459,6 +1459,12 @@ test("Zatrzymane i restart: tylko ostatnia tura agenta ma Ponów, także na żyw
         eq(przyciski(meta), mozna_ponowic ? [napis] : []);
         eq(przyciski(BladPrzebiegu({ p: { ...restart, mozna_ponowic } })), mozna_ponowic ? [napis] : []);
       }
+      const czesc = { rodzaj: "agent", id: "a1", przebieg_id: "dopisek", przebiegi: ["p1", "dopisek"], tekst: "391" };
+      const [odp] = Os.widok([czesc], [stop, nowsza]);
+      assert.strictEqual(odp.zatrzymany?.id, stop.id);
+      const etykieta = MetaPrzebiegu({ p: odp.zatrzymany });
+      assert.ok(drzewo(etykieta).includes(stan));
+      eq(przyciski(etykieta), []);
       eq(przyciski(MetaPrzebiegu({ p: zywy(stop, nowsza) })), []);
       eq(przyciski(BladPrzebiegu({ p: zywy(restart, nowsza) })), []);
       for (const kod of ["klucz", "model", "limit_modelu", "brama_niedostepna", "zgubione"]) {
