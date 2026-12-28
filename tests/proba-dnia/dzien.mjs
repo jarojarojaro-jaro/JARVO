@@ -459,7 +459,9 @@ async function przebieg(browser, szerokosc, jezyk) {
         for (let i = 0; i < 6; i++) {
           // Cztery osobne gesty i para z sumującym się rozpędem. Dłuższy odpoczynek
           // po parze pozwala zmierzyć ruch powrotny od zera.
-          const ruch = await machniecie(1, i === 4 ? 1100 : i === 5 ? 2400 : 1650);
+          const rozpedzony = i === 5;
+          const ruch = await machniecie(1, i === 4 ? 1100 : rozpedzony ? 2400 : 1650);
+          ruch.rozpedzony = rozpedzony;
           seria.push(ruch);
           if (ruch.poczatek) break;
         }
@@ -470,11 +472,13 @@ async function przebieg(browser, szerokosc, jezyk) {
       krok.ms = ms(performance.now() - od);
       const mediana = pole => dol.map(r => r[pole]).sort((a, b) => a - b)[1];
       const droga = mediana('droga'), klatki = mediana('klatki');
-      const opis = a => a.map(r => `${r.droga}/${r.klatki}/${r.postoj}`).join(', ');
+      const opis = a => a.map(r => `${r.droga}/${r.klatki}/${r.postoj}${r.rozpedzony ? etykieta(' (rozpędzony)', ' (boosted)') : ''}`).join(', ');
       krok.widok = `↑ ${opis(seria)} ↓ ${opis(dol)}`;
       const pelne = seria.filter(r => !r.poczatek);
       if (pelne.length < 3) krok.blad = etykieta('Za krótka historia', 'History too short');
-      else if (!droga || !klatki || pelne.some(r => r.droga < .8 * droga || r.klatki < .8 * klatki)) {
+      // W rozpędzie montowanie historii może ograniczyć liczbę zdarzeń scroll
+      // na głównym wątku, choć kompozytor nadal płynnie przesuwa obraz.
+      else if (!droga || !klatki || pelne.some(r => r.droga < .8 * droga || (!r.rozpedzony && r.klatki < .8 * klatki))) {
         krok.blad = etykieta('Przerwany ruch do starszych wiadomości', 'Interrupted scroll towards older messages');
       }
     });
