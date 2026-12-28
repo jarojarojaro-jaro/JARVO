@@ -7,6 +7,11 @@
 const Os = (() => {
   const KONCOWE = new Set(["gotowe", "blad", "zatrzymane", "przerwane", "zgubione", "anulowane", "wlaczony"]);
   const PONOWIALNE = new Set(["blad", "przerwane", "zgubione", "zatrzymane"]);
+  function ponowioneTury(lista) {
+    const ids = new Set();
+    for (const p of lista) if (p.ponowienie_z && p.stan !== "anulowane") ids.add(p.ponowienie_z);
+    return ids;
+  }
   // Stop: przebiegi z turą u bramy (i wysyłane: stop zaraz po przyjęciu); drugi Stop na „zatrzymywanie” ponawia
   const DO_ZATRZYMANIA = new Set(["wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie"]);
   const czesci = (k) => { const s = String(k || ""), i = s.lastIndexOf("."); return i <= 0 ? null : [s.slice(0, i), Number(s.slice(i + 1))]; };
@@ -342,7 +347,7 @@ const Os = (() => {
     const jego = (x, p) => ids(p).some((id) => x.przebieg_id === id || (x.przebiegi && x.przebiegi.includes(id)));
     const maOdpowiedz = (p) => pozycje.some((x) => jego(x, p) && !x.w_toku && x.rodzaj === "agent");
     const maSlad = (p) => pozycje.some((x) => jego(x, p) && x.rodzaj === "agent");
-    const ponowione = new Set(lista.map((p) => p.ponowienie_z).filter(Boolean));
+    const ponowione = ponowioneTury(lista);
     const zywe = lista.filter((p) => p.zrodlo !== "nadzor" && p.stan !== "dopisany" && !ponowione.has(p.id)
       && (!KONCOWE.has(p.stan) || ((p.tekst || p.blad || (PONOWIALNE.has(p.stan) && (p.stan !== "zatrzymane" || !maSlad(p))))
         && !maOdpowiedz(p))));
@@ -972,7 +977,7 @@ const Os = (() => {
   }
 
   return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, dalszyCiag, osWpis,
-    zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
+    zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku, ponowioneTury,
     noweOdTad, poczatekOkna, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, trwaMysl, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,

@@ -1595,7 +1595,7 @@ fn bledy_tur(db: &Rozmowy<BazaSqlite>, wid: &str, strona: &mut Value) -> Result<
     }
     let przebiegi = db.przebiegi_z_ostatnia_tura(
         db.polaczenie(),
-        "watek_id = ? AND (ponowienie_z IS NOT NULL OR (stan = 'przerwane' AND blad IS NOT NULL))",
+        "watek_id = ? AND ((ponowienie_z IS NOT NULL AND stan != 'anulowane') OR (stan = 'przerwane' AND blad IS NOT NULL))",
         &[Wartosc::Text(wid.to_owned())],
     )?;
     pozycje.retain_mut(|x| {
@@ -1643,7 +1643,8 @@ fn zatrzymane_strony(
         db.polaczenie(),
         "watek_id = ? AND stan = 'zatrzymane' AND rola = 'rozmowa' AND COALESCE(zrodlo, '') != 'nadzor' \
          AND (wpis_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?))) \
-         AND NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id AND n.ponowienie_z = p.id)",
+         AND NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id AND n.ponowienie_z = p.id \
+                         AND n.stan != 'anulowane')",
         &[
             Wartosc::Text(wid.to_owned()),
             Wartosc::Text(json!(wpisy).to_string()),
@@ -2168,6 +2169,32 @@ mod testy_osi {
             teraz("12:00:03 think | Sprawdzam **reguły**"),
             json!({"tekst": "Sprawdzam **reguły**"})
         );
+    }
+
+    fn ustaw_ture(panel: &crate::rejestr::testy::PanelPrzyBramie, id: &str, pola: Value) {
+        let mut k = hq_rozmowy::Kontekst {
+            ot: &mut crate::rozmowy::System,
+            przerwanie: &mut || Ok::<(), std::io::Error>(()),
+        };
+        panel
+            .rej
+            .db()
+            .unwrap()
+            .zmien_przebieg(&mut k, id, pola.as_object().unwrap().clone())
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn anulowane_ponowienie_nie_chowa_zatrzymania() {
+        let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+        ustaw_ture(&panel, &panel.tura, json!({"stan": "zatrzymane"}));
+        let druga = panel.tura(&panel.wid, "run_2");
+        ustaw_ture(&panel, &druga, json!({"stan": "anulowane", "ponowienie_z": panel.tura}));
+        let db = panel.rej.db().unwrap();
+        let mut strona = json!({"pozycje": [{"rodzaj": "blad_tury", "przebieg_id": panel.tura}]});
+        bledy_tur(&db, &panel.wid, &mut strona).unwrap();
+        zatrzymane_strony(&panel.rej, &db, &panel.wid, &mut strona).unwrap();
+        assert_eq!(strona["pozycje"][0]["zatrzymany"]["mozna_ponowic"], true, "{strona}");
     }
 
     /// Plan 323, nr 7: zatrzymana tura po następnej wiadomości i odświeżeniu pokazywała się jako urwana odpowiedź.

@@ -1468,7 +1468,7 @@ test("Zatrzymane i restart: tylko ostatnia tura agenta ma Ponów, także na żyw
         assert.ok(przyciski(karta).includes(napis), kod);
         assert.ok(drzewo(karta).includes(lang === "pl" ? blad.komunikat : blad.komunikat_en), kod);
       }
-      for (const q of [{ stan: "wlaczony" }, { stan: "anulowane" }, { stan: "dopisany", dopisany_do: stop.id }]) {
+      for (const q of [{ stan: "wlaczony" }, { stan: "anulowane", ponowienie_z: stop.id }, { stan: "dopisany", dopisany_do: stop.id }]) {
         eq(przyciski(MetaPrzebiegu({ p: zywy(stop, { ...nowsza, ...q }) })), [napis]);
         eq(przyciski(BladPrzebiegu({ p: zywy(restart, { ...nowsza, ...q }) })), [napis]);
       }
@@ -1823,6 +1823,15 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   eq(await stan([{ ...calosc, pozycje: calosc.pozycje.slice(1) }], (a) => a.otworzWatek("w1")), poprawne.slice(1));
   const bezBledu = { pozycje: [strona.pozycje[0], ...dalej], zatrzymane: [stop], po: "k2" };
   eq(await stan([bezBledu, przyrost], powrot(false)), poprawne);
+  for (const os of [calosc, bezBledu]) {
+    eq(await stan([os, przyrost], async (a, sklep) => {
+      await a.otworzWatek("w1");
+      const q = { id: "q", watek_id: "w1", stan: "anulowane", ponowienie_z: stop.id };
+      sklep.ustaw((s) => Os.zastosujZdarzenie(s, "przebieg.stan", { przebieg: q }));
+      a.zapomnijWatek("w1");
+      await a.otworzWatek("w1", true);
+    }), poprawne);
+  }
   eq(await stan([bezBledu], (a) => a.otworzWatek("w1")), poprawne);
   const poczatek = { pozycje: [strona.pozycje[0]], po: "k1" }, reszta = { pozycje: calosc.pozycje.slice(1), po: "k2" };
   eq(await stan([poczatek, reszta], async (a) => { await a.otworzWatek("w1"); await a.otworzWatek("w1", true); }), poprawne);
