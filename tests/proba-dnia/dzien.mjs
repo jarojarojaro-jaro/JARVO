@@ -515,9 +515,10 @@ async function przebieg(browser, szerokosc, jezyk) {
       krok.widok = `↑ ${opis(seria)} ↓ ${opis(dol)}`;
       const pelne = seria.filter(r => !r.poczatek);
       if (pelne.length < 3) krok.blad = etykieta('Za krótka historia', 'History too short');
-      // W rozpędzie montowanie historii może ograniczyć liczbę zdarzeń scroll
-      // na głównym wątku, choć kompozytor nadal płynnie przesuwa obraz.
-      else if (!droga || !klatki || pelne.some(r => r.droga < .8 * droga || (!r.rozpedzony && r.klatki < .8 * klatki))) {
+      // Urwany rozpęd widać w drodze (324: 555 do 1387 px wobec 2510). Klatki liczymy ze zdarzeń scroll głównego
+      // wątku, który w tym kroku jest 4× wolniejszy i montuje historię, więc ich liczba waha się bez winy obrazu
+      // (28.12: pełne 2510 px przy 53 klatkach wobec progu 54,4). Próg klatek łapie już tylko postój (324: 6 do 17).
+      else if (!droga || !klatki || pelne.some(r => r.droga < .8 * droga || (!r.rozpedzony && r.klatki < .6 * klatki))) {
         krok.blad = etykieta('Przerwany ruch do starszych wiadomości', 'Interrupted scroll towards older messages');
       }
     });
