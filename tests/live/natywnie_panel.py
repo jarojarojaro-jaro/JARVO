@@ -584,30 +584,21 @@ def punkt_restart(strona, base: str, u) -> dict:
 
 
 def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzuty: list,
-                 stan_plikow: Stan | None = None) -> dict:
+                 *, powitanie: bool = False) -> dict:
     stan = ctx.storage_state()
     for o in stan.get("origins") or []:            # motyw aplikacji „Jak w systemie” (rozstrzyga color_scheme)
         o["localStorage"] = [x for x in o.get("localStorage") or [] if x.get("name") != "jarvo.ustawienia.v1"]
-    # pierwsze spotkanie w każdym motywie i szerokości: na chwilę USER.md sprzed testu (bez imienia), potem z powrotem
-    user_md = stan_plikow.pliki["user_md"] if stan_plikow else None
-    pusty = stan_plikow.kopie["user_md"] if stan_plikow else None
-    po_tescie = user_md.read_bytes() if user_md is not None and user_md.is_file() else None
     eksport = None
     for motyw, schemat in (("jasny", "light"), ("ciemny", "dark")):
         for szer, wys in ((1440, 900), (390, 844)):
-            c = kontekst(browser, szer, wys, schemat, stan)
-            try:
+            with closing(kontekst(browser, szer, wys, schemat, stan)) as c:
                 s = c.new_page()
-                if pusty is not None and po_tescie is not None:
-                    user_md.write_bytes(pusty)
-                    try:
-                        s.goto(base + "/jarvo#/")
-                        s.wait_for_selector('.j-poz[data-krok="witaj"] [data-swiatlo]', timeout=30000)
-                        ustoi(s)
-                        zrzuty.append(zrzut(s, wyniki, f"poznanie-{motyw}-{szer}"))
-                    finally:
-                        user_md.write_bytes(po_tescie)
-                s.goto("about:blank")   # nowe wejście: bez przeładowania pierwsze spotkanie trwa; #/ wiedzie do rozmówcy
+                if powitanie:
+                    s.goto(base + "/jarvo#/")
+                    s.wait_for_selector('.j-poz[data-krok="witaj"] [data-swiatlo]', timeout=30000)
+                    ustoi(s)
+                    zrzuty.append(zrzut(s, wyniki, f"poznanie-{motyw}-{szer}"))
+                    continue
                 s.goto(base + "/jarvo#/nowa")
                 s.wait_for_selector("[data-jarvo-korzen] .j-witaj", timeout=30000)
                 s.wait_for_timeout(1200)
@@ -628,8 +619,6 @@ def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzut
                     s.wait_for_selector("article.j-msg-ag[data-pozycja]", timeout=30000)
                     s.wait_for_timeout(1000)
                     zrzuty.append(zrzut(s, wyniki, f"sesja-{motyw}-{szer}"))
-            finally:
-                c.close()
     return {"zestaw": "jasny i ciemny, 1440 i 390 px", "eksport_rozmowcy": eksport}
 
 
@@ -706,6 +695,9 @@ def main(argv=None) -> int:
 
             krok("1", "wejście bez hasła, /jarvo, strumień z tokenem, bez „Aktualizuj Hermesa”",
                  lambda: punkt_wejscie(ctx, strona, base, sledz))
+            # Zdejmij powitanie przed zapisaniem profilu: podmianę USER.md podczas zdjęć mogłaby odczytać budowa floty.
+            if (not wybrane or "5" in wybrane) and stan.kopie["user_md"] is not None:
+                punkt_zrzuty(browser, ctx, base, None, wyniki, raport["zrzuty"], powitanie=True)
             krok("2", "pierwsze spotkanie → USER.md, ekran „mózg”",
                  lambda: punkt_poznanie(strona, base, token, stan, wyniki, raport["zrzuty"]))
             krok("3", "karta mózgu: ChatGPT kodem urządzenia, klucz API z rozpoznaniem dostawcy",
@@ -716,7 +708,7 @@ def main(argv=None) -> int:
                      lambda: punkt_pierwsza_sesja(strona, u, atrapa, wyniki, raport["zrzuty"]))
             watek = (w or {}).get("watek")
             krok("5", "zrzuty: jasny i ciemny, 1440 i 390 px",
-                 lambda: punkt_zrzuty(browser, ctx, base, watek, wyniki, raport["zrzuty"], stan))
+                 lambda: punkt_zrzuty(browser, ctx, base, watek, wyniki, raport["zrzuty"]))
             sprzatanie: list = []
             if atrapa is not None:
                 krok("6", "pliki bez logowania: SVG jako data:, PDF i nowa karta przez :9120, „Odpal”, folder",
