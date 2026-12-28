@@ -412,6 +412,73 @@ async function przebieg(browser, szerokosc, jezyk) {
       else if (krok.zaciecia.length) krok.blad = etykieta('Przycięcie podczas przewijania', 'Long task during scrolling');
     });
   }
+  async function machniecie(kierunek) {
+    const { x, y, dy } = await page.evaluate(k => {
+      const os = probaDnia.os(), r = os.getBoundingClientRect();
+      // Od dołu: dymki wstawione nad ekranem nie powiększają drogi.
+      const odDolu = () => os.scrollHeight - os.scrollTop;
+      const przed = odDolu(), ruch = [];
+      let po = przed;
+      const zapisz = () => {
+        const teraz = odDolu();
+        if ((teraz - po) * k > 0) ruch.push(performance.now() - probaDnia.start);
+        po = teraz;
+      };
+      os.addEventListener('scroll', zapisz);
+      probaDnia.pomiar = () => {
+        os.removeEventListener('scroll', zapisz);
+        const klatki = ruch.filter(t => t >= 0 && t < 1200);
+        let postoj = 0, ostatnia = 0;
+        for (const t of klatki) { postoj = Math.max(postoj, t - ostatnia); ostatnia = t; }
+        return { klatki: klatki.length, postoj: Math.round(postoj), droga: Math.round((po - przed) * k),
+          poczatek: os.scrollTop <= 1 && !os.querySelector('.j-wczesniej') };
+      };
+      return { x: r.x + r.width / 2, y: r.y + r.height * (k > 0 ? .18 : .82), dy: k * Math.min(400, r.height * .65) };
+    }, kierunek);
+    // Palec nie czeka na potwierdzenie poprzedniego ruchu przez panel.
+    // Stałe odstępy w zegarze gestu: opóźnienie pojedynczego pakietu CDP nie zmienia prędkości wyrzutu.
+    const start = Date.now();
+    let nr = 0;
+    const dotyk = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints, timestamp: (start + 15 * nr++) / 1000 });
+    const gest = [dotyk('touchStart', [{ x, y }])];
+    for (let i = 1; i <= 8; i++) {
+      await pauza(15);
+      gest.push(dotyk('touchMove', [{ x, y: y + dy * i / 8 }]));
+    }
+    await pauza(15);
+    await Promise.all([...gest, dotyk('touchEnd', [])]);
+    // Po wygaśnięciu rozpędu Chromium jeszcze przez chwilę dodaje prędkość
+    // poprzedniego gestu do następnego. Każde machnięcie zaczyna się od zera.
+    await pauza(1650);
+    return page.evaluate(() => probaDnia.pomiar());
+  }
+  async function historia() {
+    await mierz(etykieta('Machnięcia do starszych wiadomości', 'Flicks towards older messages'), null, async () => {
+      const seria = krok.machniecia = [], dol = krok.powrot = [];
+      const od = performance.now();
+      if (!android) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      try {
+        for (let i = 0; i < 6; i++) {
+          const ruch = await machniecie(1);
+          seria.push(ruch);
+          if (ruch.poczatek) break;
+        }
+        for (let i = 0; i < 3; i++) dol.push(await machniecie(-1));
+      } finally {
+        if (!android) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+      }
+      krok.ms = ms(performance.now() - od);
+      const mediana = pole => dol.map(r => r[pole]).sort((a, b) => a - b)[1];
+      const droga = mediana('droga'), klatki = mediana('klatki');
+      const opis = a => a.map(r => `${r.droga}/${r.klatki}/${r.postoj}`).join(', ');
+      krok.widok = `↑ ${opis(seria)} ↓ ${opis(dol)}`;
+      const pelne = seria.filter(r => !r.poczatek);
+      if (pelne.length < 3) krok.blad = etykieta('Za krótka historia', 'History too short');
+      else if (!droga || !klatki || pelne.some(r => r.droga < .8 * droga || r.klatki < .8 * klatki)) {
+        krok.blad = etykieta('Przerwany ruch do starszych wiadomości', 'Interrupted scroll towards older messages');
+      }
+    });
+  }
   async function ekran(nazwa, trasa, selektor, lista) {
     await mierz(nazwa, null, async () => {
       await menu();
@@ -429,6 +496,7 @@ async function przebieg(browser, szerokosc, jezyk) {
     await wejdz(false);
     await wejdz(true);
     await rozmowca('f:jarvo', 'Jarvo');
+    if (telefon) await historia();
     await rozmowca(null, 'Inny agent');
     await rozmowca('f:jarvo', 'Powrót do Jarva');
     await mierz('Starsze wiadomości', null, async () => {

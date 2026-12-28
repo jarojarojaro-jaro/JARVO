@@ -195,7 +195,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   };
   // dół trzyma przewinięcie właściciela w górę; ruch w dół (gładkie przewinięcie na dół w toku, kotwica przeglądarki)
   // nie odkleja, więc treść dopisana w trakcie animacji dalej ciągnie oś na dół
-  const pam = useRef({ t: 0 });
+  const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0 });
+  const odlozZapas = () => { pam.current.zapasOd = performance.now() + 140; };
   const naScroll = (e) => {
     // Po schowaniu Activity może jeszcze dojść zdarzenie przewinięcia poprzedniego widoku.
     const el = e.currentTarget;
@@ -206,6 +207,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       if (t === pam.current.t || (c != null && Math.abs(c) < 1)) { pam.current.t = t; return; }     // własne przewinięcie skoku
       cel.current = null;
     }
+    if (t !== pam.current.t) odlozZapas();
     if (d || t < pam.current.t) naDole.current = d;
     pam.current.t = t;
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
@@ -228,8 +230,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (nad) ro.observe(nad);
     return () => ro.disconnect();
   }, [!!przed, !!blad]);
-  // Strona z serwera ma do 80 wpisów. Montujemy od końca, a przewinięcie do jej początku
-  // dobiera kolejne okno z pamięci. Kotwica to id, nie liczba: nowa odpowiedź nie usuwa
+  // Strona z serwera ma do 80 wpisów. Montujemy od końca, w wolnych chwilach dobieramy
+  // resztę z pamięci. Kotwica to id, nie liczba: nowa odpowiedź nie usuwa
   // dymków czytanych wyżej. W aplikacji z panelem nad rozmową początek musi być od razu.
   const skok = useRef(null);
   const [, odswiezOkno] = useState(0);
@@ -238,8 +240,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   if (okna && os && pozycje.length) {
     od = kotwica.current ? pozycje.findIndex((x) => x.id === kotwica.current) : -1;
     if (od < 0) od = Os.poczatekOkna(pozycje, pozycje.length, granica);
-    else if (od && !os.laduje && doczytuje.current?.id === kotwica.current) {
-      od = Os.poczatekOkna(pozycje, od);
+    else if (od && !os.laduje && doczytuje.current?.id === kotwica.current && doczytuje.current.tryb) {
+      od = Os.poczatekOkna(pozycje, od, null, doczytuje.current.tryb);
     }
     // Podczas doczytywania znamy już koniec osi, ale jeszcze nie granicę nieprzeczytanych.
     if (granica !== undefined) kotwica.current = pozycje[od].id;
@@ -260,7 +262,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       schowana.current = true;
       ustawiona.current = false;
       naDole.current = true;
-      pam.current.t = 0;
+      pam.current.t = pam.current.przedStrona = 0;
       nieprzeczytane0.current = kotwica.current = doczytuje.current = skok.current = widoczne.current = cel.current = null;
       nowe.current = undefined;
     };
@@ -274,6 +276,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       return;
     }
     ustawiona.current = true;
+    // Najpierw odsłonięcie rozmowy i schowanie paska, dopiero potem praca w tle.
+    pam.current.zapasOd = performance.now() + 320;
     if (!g) naDol(false);
     else {
       // przewija tylko oś (scrollIntoView przesunąłby też korzeń aplikacji)
@@ -284,14 +288,20 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     // Po odsłonięciu pozycja może być ta sama i przeglądarka nie wyśle scroll.
     if (el) pam.current.t = el.scrollTop;
   }, [granica, pierwsza, !!blad]);
-  const wczesniej = (klik) => {
+  const wczesniej = (klik, pilne = false) => {
     const el = scroller.current, o = stanOsi.current;
     if (!el || !o || (!od && !o.przed) || o.laduje || doczytuje.current != null) return;
-    doczytuje.current = { id: pierwsza, klik };
+    // Odpowiedź na pobranie w tle może nadejść już w trakcie rozpędu. O tym, kiedy
+    // pokazać nowe dymki z pamięci, zdecyduje wtedy obserwator, tak jak na pierwszej stronie.
+    const tryb = klik ? "start" : pilne ? "pilne" : od ? "zapas" : null;
+    doczytuje.current = { id: pierwsza, klik, tryb };
     if (klik) cel.current = null;
     zapamietajWidoczne();
     if (od) odswiezOkno((n) => n + 1);
-    else akcje.wczesniejsze(id);
+    else {
+      pam.current.przedStrona = el.scrollHeight;
+      akcje.wczesniejsze(id);
+    }
   };
   const pokazZespol = (klucz, otworz) => {
     // Wybór zespołu zastępuje przywracanie pozycji sprzed doczytania. Odkrywamy tylko
@@ -317,15 +327,54 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
       setPokazDol(!naDole.current);
     }
+    // Również własne kotwiczenie przeglądarki wyśle scroll po dołożeniu.
+    if (el && doczytuje.current) pam.current.t = el.scrollTop;
     doczytuje.current = null;
   }, [pierwsza, os && os.laduje]);
   useEffect(() => {
-    const el = gora.current;
-    if (!el || granica === undefined || przed || !window.IntersectionObserver) return undefined;
-    const io = new IntersectionObserver((w) => { if (w.some((x) => x.isIntersecting)) wczesniej(); }, { root: scroller.current, rootMargin: "200px 0px 0px 0px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [granica, id, !!przed, pierwsza, !!blad]);
+    const el = gora.current, root = scroller.current;
+    if (!el || granica === undefined || !okna || (!od && !os?.przed)) return;
+    // Nawet bez zapisu scrollTop kotwiczenie przeglądarki potrafi zatrzymać rozpęd.
+    // Zasoby.spokojnie czeka sekundę po dotknięciu, ale nie zna końca przewijania
+    // i nie pozwala odwołać pracy przy schowaniu rozmowy.
+    let timer, idle, koniec = false;
+    const odwolaj = () => {
+      clearTimeout(timer);
+      if (idle != null) window.cancelIdleCallback(idle);
+    };
+    const zapas = () => {
+      if (koniec) return;
+      const czekaj = pam.current.zapasOd - performance.now();
+      if (czekaj > 0) timer = setTimeout(zaplanuj, czekaj);
+      else wczesniej(false);
+    };
+    const zaplanuj = () => {
+      if (window.requestIdleCallback) idle = window.requestIdleCallback(zapas);
+      else timer = setTimeout(zapas, 50);
+    };
+    const pilne = new IntersectionObserver(([w]) => {
+      if (!koniec && w.isIntersecting) wczesniej(false, true);
+    }, { root, rootMargin: "100% 0px 0px 0px" });
+    pilne.observe(el);
+    // Cała pobrana strona może się złożyć w tle. Przy kolejnych machnięciach rozpęd
+    // się sumuje, więc po następną sięgamy w połowie tej strony, najpóźniej 10 ekranów przed końcem.
+    let strona;
+    if (od) zaplanuj();
+    else {
+      const px = Math.max(10 * root.clientHeight, (root.scrollHeight - pam.current.przedStrona) / 2);
+      strona = new IntersectionObserver(([w]) => {
+        odwolaj();
+        if (!koniec && w.isIntersecting) zaplanuj();
+      }, { root, rootMargin: `${px}px 0px 0px 0px` });
+      strona.observe(el);
+    }
+    return () => {
+      koniec = true;
+      pilne.disconnect();
+      if (strona) strona.disconnect();
+      odwolaj();
+    };
+  }, [granica, id, !!przed, pierwsza, !!od, !!os?.przed, !!blad]);
 
   // upuszczone pliki gdziekolwiek w wątku trafiają do kompozytora
   const [nad, setNad] = useState(false);
@@ -353,7 +402,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     .map((z) => [z.id, naEkranie[z.id]?.nieNizej === false ? "down" : "up"]));
   return html`<div class=${cx("j-watek", nad && "is-nad")} onDragOver=${(e) => { if (zPlikami(e)) { e.preventDefault(); setNad(true); } }}
       onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setNad(false); }} onDrop=${upusc}>
-    <div class="j-watek-s" ref=${scroller} onScroll=${naScroll}>${przed}
+    <div class="j-watek-s" ref=${scroller} onScroll=${naScroll} onPointerDown=${odlozZapas}>${przed}
       <div class="j-os" role="log" aria-live="off" tabIndex="0" aria-label=${(watek && watek.tytul) || T("watek.bez_tytulu")} ref=${tresc}>
         <div ref=${gora} class="j-os-gora"></div>
         ${os && (od > 0 || os.przed) && html`<button type="button" class="j-link j-wczesniej" disabled=${os.laduje} onClick=${() => wczesniej(true)}>

@@ -742,10 +742,12 @@ const Os = (() => {
   // Granica okna wypada między całymi dymkami, już po złożeniu tur. Na jednym ekranie mieści się
   // kilka krótkich odpowiedzi, ale z długiego raportu zwykle tylko końcówka. Reszta strony zostaje
   // w pamięci na przewinięcie w górę. Nie odcinaj kontekstu nad pierwszą nieprzeczytaną wiadomością.
-  function poczatekOkna(pozycje, koniec, granica) {
+  const OKNA = { start: [8, 1800], zapas: [4, 1000], pilne: [24, 6400] };
+  function poczatekOkna(pozycje, koniec, granica, tryb = "start") {
     const g = granica ? pozycje.findIndex((x) => x.id === granica) : -1;
+    const [ile, limit] = OKNA[tryb];
     let i = g < 0 ? koniec : Math.min(g, koniec), znaki = 0;
-    for (let n = 0; i > 0 && n < 8 && znaki < 1800; n++) znaki += (pozycje[--i].tekst || "").length;
+    for (let n = 0; i > 0 && n < ile && znaki < limit; n++) znaki += (pozycje[--i].tekst || "").length;
     return i;
   }
 

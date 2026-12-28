@@ -541,7 +541,14 @@ function oknoWatku(rozmowca) {
     getBoundingClientRect: () => ({ top: 0, bottom: 600 }) };
   // układ: narysowane dymki jeden pod drugim, każdy po 60 px albo tyle, ile ma w `wysokosci`
   const wysokosci = {}, dymki = {};
-  let narysowane = [], obserwuj, urosla, pilnujGory, widacGore;
+  let narysowane = [], obserwuj, urosla, pilnujGory, teraz = 0;
+  const obserwatorzy = new Set(), kolejka = new Map();
+  const pozniej = (f, ms = 0) => { kolejka.set(f, teraz + ms); return f; };
+  const odwolaj = (f) => kolejka.delete(f);
+  const minelo = (ms) => {
+    teraz += ms;
+    for (const [f, kiedy] of kolejka) if (kiedy <= teraz) { odwolaj(f); f(); }
+  };
   const miejsce = (id) => narysowane.slice(0, narysowane.indexOf(id)).reduce((s, x) => s + (wysokosci[x] ?? 60), 0) - el.scrollTop;
   const dymek = (id) => dymki[id] ??= { classList: { contains: () => false }, get isConnected() { return narysowane.includes(id); },
     getBoundingClientRect: () => ({ top: miejsce(id), bottom: miejsce(id) + (wysokosci[id] ?? 60) }) };
@@ -550,11 +557,13 @@ function oknoWatku(rozmowca) {
   const ctx = vm.createContext({ Os, T, isPL: () => true, useSklep: (f) => f(stan), plytko, useMemo: (f) => f(), Trasa: { biezaca: () => trasa },
     BanerRozmowcy: 0, PasekPodagentow: 0, useRef: ref, useCallback: (f) => f, useKartyWatku() {}, czekaNaTak: () => false,
     useEffect(f) { if (String(f).includes("new ResizeObserver")) obserwuj = f; if (String(f).includes("new IntersectionObserver")) pilnujGory = f; },
-    IntersectionObserver: class { constructor(f) { widacGore = () => f([{ isIntersecting: true }]); } observe() {} },
+    performance: { now: () => teraz }, setTimeout: pozniej, clearTimeout: odwolaj,
+    IntersectionObserver: class { constructor(f) { this.f = f; } observe() { obserwatorzy.add(this); } disconnect() { obserwatorzy.delete(this); } },
     ResizeObserver: class { constructor(f) { urosla = f; } observe() {} },
     useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
     CSS: { escape: (x) => x },
-    React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) }, window: { IntersectionObserver: true, ResizeObserver: true },
+    React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) },
+    window: { IntersectionObserver: true, ResizeObserver: true, requestIdleCallback: pozniej, cancelIdleCallback: odwolaj },
     html: htm.bind((typ, props) => { const w = { typ, ...props }; wezly.push(w); return w; }), cx: (x) => x,
     akcje: { wczesniejsze() { pobrania++; } }, Spinner: 0, Ikona: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E" });
   const Watek = vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8") + "\n;Watek", ctx);
@@ -572,8 +581,13 @@ function oknoWatku(rozmowca) {
   };
   const przewin = (t) => { el.scrollTop = t; klasa("j-watek-s").onScroll({ currentTarget: el }); };
   const rosnie = (id, px) => { wysokosci[id] = px; obserwuj(); urosla(); };
-  const gora = () => { pilnujGory(); widacGore(); };
-  return { os, watek, trasa, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  const zapas = () => pilnujGory();
+  const gora = () => {
+    const sprzataj = zapas();
+    for (const io of obserwatorzy) io.f([{ isIntersecting: true }]);
+    sprzataj();
+  };
+  return { os, watek, trasa, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, minelo, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -626,6 +640,30 @@ test("Rozmowa złożona na zapas liczy „Nowe od tąd” przy odsłonięciu, ni
   o.trasa.rozmowca = "f:jarvo";
   o.rysuj();
   assert.strictEqual(nad(o.rysuj()), "m40");
+});
+
+test("Zapas nad osią czeka do końca rozpędu i nie dochodzi po schowaniu rozmowy", () => {
+  const o = oknoWatku();
+  o.rysuj();
+  const pierwsza = o.narysowane()[0], sprzataj = o.zapas();
+  o.minelo(250);
+  o.przewin(1200);
+  o.minelo(100);
+  o.przewin(900);
+  o.minelo(100);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], pierwsza);
+  o.minelo(100);
+  o.rysuj();
+  sprzataj();
+  assert.notStrictEqual(o.narysowane()[0], pierwsza);
+  const druga = o.narysowane()[0], schowaj = o.zapas();
+  o.przewin(700);
+  o.minelo(50);
+  schowaj();
+  o.minelo(500);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], druga);
 });
 
 test("Spóźnione żądanie starszych wiadomości nie pobiera strony po odpięciu rozmowy", () => {
@@ -987,6 +1025,7 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   const r = miniReact(magazyn, () => Watek({ id: "w" }));
   const Io = obserwator(obserwowane.io), Ro = obserwator(obserwowane.ro);
   const ctx = vm.createContext({ ...r.haki, Os, T: slowa, isPL: () => jezyk === "pl", plytko, sklep: magazyn, useKartyWatku() {}, czekaNaTak: () => false,
+    performance, setTimeout, clearTimeout,
     IntersectionObserver: Io, ResizeObserver: Ro, window: { IntersectionObserver: Io, ResizeObserver: Ro },
     document: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, api: { rozmowy: {} }, Ruch: { zachowanie: () => "auto" },
     Strumien: { subskrybuj: () => new Promise(() => {}), naZdarzenie: (t, f) => { haki[t] = f; return () => {}; } },
@@ -1107,11 +1146,17 @@ test("powrót do długiej rozmowy składa tylko ekran, przewijanie odkrywa cało
   const granica = Os.noweOdTad(historia, 17);
   const pierwsza = Os.poczatekOkna(historia, historia.length, granica);
   assert.ok(pierwsza < historia.findIndex((x) => x.id === granica));
-  const krotkie = Array.from({ length: 80 }, (_, i) => p(`w${i}`));
+});
+test("okna osi: pierwszy ekran, zapas i pilne porcje aż do początku bez powtórek", () => {
+  const krotkie = Array.from({ length: 81 }, (_, i) => p(`w${i}`, { tekst: "tak" }));
+  const dluzsze = krotkie.map(x => ({ ...x, tekst: "a".repeat(900) }));
+  assert.strictEqual(Os.poczatekOkna(dluzsze, 81), 79);
+  assert.strictEqual(Os.poczatekOkna(dluzsze, 81, null, "pilne"), 73);
   const widoczne = [];
-  for (let i = krotkie.length; i;) {
-    const j = Os.poczatekOkna(krotkie, i);
-    assert.ok(j < i && i - j < 20);
+  for (let i = krotkie.length, n = 0; i; n++) {
+    const tryb = n === 0 ? undefined : n % 2 ? "pilne" : "zapas";
+    const j = Os.poczatekOkna(krotkie, i, null, tryb);
+    assert.strictEqual(j, Math.max(0, i - (n === 0 ? 8 : n % 2 ? 24 : 4)));
     widoczne.unshift(...krotkie.slice(j, i));
     i = j;
   }
