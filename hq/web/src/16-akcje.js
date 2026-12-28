@@ -161,7 +161,8 @@ const akcje = {
   // przebiegów, bo jego ramek karta nie słucha.
   otworzWatek(id, przyrost) {
     return Strumien.migawka(id, async () => {
-      const os0 = sklep.stan().os[id], po = przyrost && os0 ? os0.po : null;
+      const { os: osie, przebiegi: przedOdczytem } = sklep.stan();
+      const os0 = osie[id], po = przyrost && os0 ? os0.po : null;
       const [w, os] = await Promise.all([api.rozmowy.wez(id), api.rozmowy.os(id, po ? Os.dalszyCiag(os0) : {})]);
       const ids = new Set(((!przyrost || Strumien.slucha(id)) && w.watek.przebiegi_aktywne || []).map((p) => p.id));
       const lista = w.watek.przebiegi_do_ponowienia || [], ponowienia = lista.concat(os.zatrzymane || []);
@@ -182,7 +183,7 @@ const akcje = {
       const pelne = await Promise.all([...ids, ...sprawdz].map((pid) => api.przebiegi.wez(pid).then((r) => r.przebieg, () => null)));
       const nadal = new Set(ponowienia.filter((p) => p.mozna_ponowic).map((p) => p.id));
       for (const p of pelne) if (p?.mozna_ponowic) nadal.add(p.id);
-      return { seq: w.seq, watek: w.watek, os, po, pelne: pelne.filter((p) => p && ids.has(p.id)), ponowienia, nadal };
+      return { seq: w.seq, watek: w.watek, os, po, pelne: pelne.filter((p) => p && ids.has(p.id)), ponowienia, nadal, przedOdczytem };
     }, (r) => {
       // Przyrost nie powtarza starszych błędów. Po powrocie o „Ponów” rozstrzyga świeża lista z wątku.
       const wygaslo = (p) => p?.mozna_ponowic && !r.nadal.has(p.przebieg_id || p.id);
@@ -198,7 +199,7 @@ const akcje = {
         return os && os.akt !== akt ? { ...os, akt } : os;
       };
       sklep.ustaw((s) => {
-        const przebiegi = { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia), ...Object.fromEntries(r.pelne.map((p) => [p.id, Os.zMigawki(p)])) };
+        const przebiegi = { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia, r.przedOdczytem), ...Object.fromEntries(r.pelne.map((p) => [p.id, Os.zMigawki(p)])) };
         if (r.po) for (const p of Object.values(s.przebiegi)) {
           if (p.watek_id === id && wygaslo(p)) przebiegi[p.id] = { ...przebiegi[p.id], mozna_ponowic: false };
         }
@@ -268,13 +269,14 @@ const akcje = {
     if (st.trwa) { st.jeszcze = true; return; }
     clearTimeout(st.czas);
     st.trwa = true;
-    const os0 = sklep.stan().os[id], calosc = st.pelny || !os0 || !os0.po;
+    const { os: osie, przebiegi: przedOdczytem } = sklep.stan();
+    const os0 = osie[id], calosc = st.pelny || !os0 || !os0.po;
     st.pelny = false;
     api.rozmowy.os(id, calosc ? {} : Os.dalszyCiag(os0)).then((odp) => {
       st.proba = 0;
       sklep.ustaw((s) => Os.bezPonowionych({
         ...s, os: { ...s.os, [id]: Os.osStrona(calosc ? null : s.os[id], odp, calosc ? undefined : "po") },
-        przebiegi: Os.dodajPrzebiegi(s.przebiegi, odp.zatrzymane),
+        przebiegi: Os.dodajPrzebiegi(s.przebiegi, odp.zatrzymane, przedOdczytem),
       }, id, odp.ponowione));
       if (!calosc && Os.jestDalej(odp, os0.po)) st.jeszcze = true;
     }, (e) => {
@@ -469,13 +471,14 @@ const akcje = {
   podglad(plik) { sklep.ustaw({ podglad: plik || null }); },
 
   async wczesniejsze(id) {
-    const os = sklep.stan().os[id];
+    const { os: osie, przebiegi: przedOdczytem } = sklep.stan();
+    const os = osie[id];
     if (!os || !os.przed || os.laduje) return;
     sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: { ...s.os[id], laduje: true } } }));
     try {
       const odp = await api.rozmowy.os(id, { przed: os.przed });
       sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: Os.osStrona(s.os[id], odp, "przed") },
-        przebiegi: Os.dodajPrzebiegi(s.przebiegi, odp.zatrzymane) }));
+        przebiegi: Os.dodajPrzebiegi(s.przebiegi, odp.zatrzymane, przedOdczytem) }));
     } catch (_) {
       sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: { ...s.os[id], laduje: false } } }));
     }

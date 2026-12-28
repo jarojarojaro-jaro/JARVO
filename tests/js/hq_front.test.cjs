@@ -1814,6 +1814,18 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   const wyniki = await Promise.all([false, true].map((ponow) => stan([calosc, przyrost], powrot(ponow))));
   // Przy powrocie przyrost nie zawiera starej tury. Nowa migawka wątku nie daje jej już prawa do ponowienia.
   const poprzednia = { ...stop, mozna_ponowic: true };
+  for (const wczesniejsze of [true, false]) {
+    const stronaStop = { pozycje: [strona.pozycje[0]], zatrzymane: [poprzednia], po: "k1", przed: "k0" };
+    await stan([stronaStop, stronaStop], async (a, sklep) => {
+      await a.otworzWatek("w1");
+      const odczyt = wczesniejsze ? a.wczesniejsze("w1") : a.dociagnijOs("w1");
+      sklep.ustaw((s) => Os.zastosujZdarzenie(s, "przebieg.stan", { przebieg: { ...poprzednia, mozna_ponowic: false } }));
+      await odczyt;
+      const s = sklep.stan();
+      const dymek = Os.widok(s.os.w1.pozycje, Object.values(s.przebiegi)).find((x) => x.id === "z:p1");
+      assert.strictEqual(dymek.przebieg.mozna_ponowic, false, jezyk);
+    });
+  }
   for (const os of [
     { ...strona, pozycje: [strona.pozycje[0], { ...strona.pozycje[1], zatrzymany: poprzednia }] },
     { pozycje: [strona.pozycje[0]], zatrzymane: [poprzednia] },

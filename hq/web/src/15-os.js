@@ -218,7 +218,7 @@ const Os = (() => {
 
   // przebiegi z odpowiedzi POST wysyłki (widok bez tekst_dotad): nowe dodane, znane zostają ze swoim tekstem i stanem
   // (strumień mógł być szybszy niż odpowiedź); brakujące pola uzupełnione
-  function dodajPrzebiegi(przebiegi, lista) {
+  function dodajPrzebiegi(przebiegi, lista, przedOdczytem) {
     let out = przebiegi;
     for (const p of lista || []) {
       if (!p || !p.id) continue;
@@ -227,7 +227,10 @@ const Os = (() => {
       if (out[p.id]) {
         const jest = out[p.id];
         const m = { ...reszta, ...jest };
-        if (reszta.mozna_ponowic !== undefined) m.mozna_ponowic = reszta.mozna_ponowic;
+        // Spóźniona strona nie przywraca „Ponów” odebranego w trakcie odczytu. Świeża może, np. po anulowaniu.
+        if (reszta.mozna_ponowic === false || (reszta.mozna_ponowic && przedOdczytem?.[p.id] === jest)) {
+          m.mozna_ponowic = reszta.mozna_ponowic;
+        }
         if (KONCOWE.has(reszta.stan) && !KONCOWE.has(jest.stan)) {
           m.stan = reszta.stan;
           if (reszta.blad) m.blad = reszta.blad;
