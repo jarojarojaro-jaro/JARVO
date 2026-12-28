@@ -896,19 +896,58 @@ mod testy {
         out
     }
 
-    fn zgodne_z_wzorcem(tekst: &str, zrodla: &[Zrodlo]) -> Vec<Cytat> {
+    #[derive(Debug, Default)]
+    struct Pokrycie {
+        dymki: usize,
+        bez_agenta: usize,
+        cale_wlasne: usize,
+        bez_skrotu: usize,
+        bez_agenta_z_czescia_wlasnego: usize,
+        remis: usize,
+        dluzsze: usize,
+        krotsze: usize,
+        czesc_agenta_z_calym_wlasnym: usize,
+    }
+
+    fn zgodne_z_wzorcem(tekst: &str, zrodla: &[Zrodlo], p: &mut Pokrycie) -> Vec<Cytat> {
         let nazwy = ["Operator".to_owned()];
         let wynik = rozpoznaj(tekst, zrodla, &nazwy);
-        assert_eq!(
-            wynik,
-            rozpoznaj_z(tekst, zrodla, &nazwy, trafienia_sprzed_zmiany),
-            "{tekst:?} {zrodla:?}"
-        );
+        let wzorzec = rozpoznaj_z(tekst, zrodla, &nazwy, |w, zrodla, dymki| {
+            // Liczymy na surowych trafieniach wzorca, zanim skrót usunie część z nich.
+            let trafy = trafienia_sprzed_zmiany(w, zrodla, dymki);
+            let agenta = |t: &Traf| zrodla[t.zrodlo].kto.is_some();
+            let cale = |t: &Traf| t.a == 0 && t.b == w.len();
+            let pasuje_agent = trafy.iter().any(agenta);
+            let cale_wlasne = trafy.iter().any(|t| !agenta(t) && cale(t));
+            if dymki {
+                p.dymki += 1;
+            } else if !pasuje_agent {
+                p.bez_agenta += 1;
+                p.bez_agenta_z_czescia_wlasnego += usize::from(!trafy.is_empty() && !cale_wlasne);
+            } else if cale_wlasne {
+                p.cale_wlasne += 1;
+                p.czesc_agenta_z_calym_wlasnym += usize::from(!trafy.iter().any(|t| agenta(t) && cale(t)));
+            } else {
+                p.bez_skrotu += 1;
+            }
+            let wlasne = || trafy.iter().filter(|t| !agenta(t)).map(|t| &zrodla[t.zrodlo]);
+            p.dluzsze += usize::from(wlasne().any(|z| z.tekst.len() > w.len()));
+            p.krotsze += usize::from(wlasne().any(|z| z.tekst.len() < w.len()));
+            p.remis += usize::from(
+                trafy
+                    .iter()
+                    .filter(|t| agenta(t))
+                    .any(|t| wlasne().any(|z| z.kiedy == zrodla[t.zrodlo].kiedy)),
+            );
+            trafy
+        });
+        assert_eq!(wynik, wzorzec, "{tekst:?} {zrodla:?}");
         wynik
     }
 
     #[test]
     fn powtorzenia_i_nakladajace_sie_cytaty_zgodne_z_wzorcem() {
+        let mut p = Pokrycie::default();
         let mut stan = 0x324_u32;
         let mut los = |n: usize| {
             stan = stan.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -942,7 +981,43 @@ mod testy {
                 Zrodlo::nowe(None, 3.0, &tekst),
                 Zrodlo::nowe(Some("Web".into()), 4.0, &format!("{b}{a}{b}")),
             ];
-            zgodne_z_wzorcem(&tekst, &zrodla);
+            zgodne_z_wzorcem(&tekst, &zrodla, &mut p);
+
+            // Druga historia dla tej samej wiadomości. Litery spoza alfabetu oddzielają
+            // częściowe dopasowania, również gdy generator wylosował tylko jedną literę.
+            let czesc = format!("{a}{b}");
+            let agent = if i % 3 == 0 {
+                czesc.replace(['a', 'b', 'c'], "x")
+            } else {
+                format!("{czesc}x")
+            };
+            let dawne = if i % 3 == 1 {
+                format!("{tekst}y{c}")
+            } else {
+                format!("{czesc}y{c}")
+            };
+            let zrodla = [
+                Zrodlo::nowe(None, 2.0, &czesc),
+                Zrodlo::nowe(Some("Operator".into()), 2.0, &agent),
+                Zrodlo::nowe(None, 2.0, &dawne),
+                Zrodlo::nowe(Some("Web".into()), 3.0, &format!("z{agent}")),
+            ];
+            zgodne_z_wzorcem(&tekst, &zrodla, &mut p);
+        }
+        eprintln!("{p:?}");
+        assert_eq!(p.dymki + p.bez_agenta + p.cale_wlasne + p.bez_skrotu, 1200);
+        for ile in [
+            p.dymki,
+            p.bez_agenta,
+            p.cale_wlasne,
+            p.bez_skrotu,
+            p.bez_agenta_z_czescia_wlasnego,
+            p.remis,
+            p.dluzsze,
+            p.krotsze,
+            p.czesc_agenta_z_calym_wlasnym,
+        ] {
+            assert!(ile >= 50, "{p:?}");
         }
     }
 
@@ -975,7 +1050,7 @@ mod testy {
             &format!("{wiersz}\n{drugi}"),
         )];
         let tekst = format!("{wiersz}\n{wiersz}");
-        let wynik = zgodne_z_wzorcem(&tekst, &zrodla);
+        let wynik = zgodne_z_wzorcem(&tekst, &zrodla, &mut Pokrycie::default());
         assert_eq!(bez_cytatow(&tekst, &wynik), "");
     }
 
