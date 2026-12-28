@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Ponowne wysłanie tego samego długiego tekstu (wklejony log) nie zatrzymuje już wysyłania we wszystkich rozmowach: przy 20, 50 i 100 tys. znaków krótka wiadomość w innej rozmowie jest przyjmowana w pół sekundy (wcześniej od kilku do ponad 90 sekund).
 - Po odświeżeniu i powrocie do rozmowy zatrzymana odpowiedź nadal ma oznaczenie „Zatrzymane”, a przy odpowiedzi przerwanej restartem Jarva widać powód zamiast rady o ustawieniach modelu. W obu przypadkach „Ponów” jest dostępne tylko przy ostatniej pracy tego agenta w rozmowie.
 - Pasek „Wróć do zadań” nie ma już listy „Inne zlecenia”; przy kilku trwających zleceniach prowadzi do najnowszego.
 - Mózg podłączony, gdy Jarvo właśnie zmienia język agentów, zostaje podłączony (wcześniej wdrożenie potrafiło cofnąć wybór i pierwsza sesja nie ruszała).
