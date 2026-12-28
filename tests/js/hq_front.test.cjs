@@ -1694,6 +1694,19 @@ test("Os.widok: żywy dymek za wpisem, schowane pozycje w toku, koniec po odpowi
   // po Ponów (nowy przebieg z ponowienie_z) linia znika
   eq(Os.widok(zOdp, [stop, { id: "p9", wpis_id: "m1", stan: "gotowe", tekst: "x", ponowienie_z: "p1" }]).some((x) => x.zatrzymany), false);
 });
+test("Os.widok: odpowiedź na dopisek wysłany osobno nie zastępuje zatrzymanej tury", () => {
+  const stop = { id: "p1", wpis_id: "m1", agent: "jarvo", stan: "zatrzymane", tekst: "" };
+  const dopisek = { id: "q", wpis_id: "m2", agent: "jarvo", stan: "gotowe" };
+  const wpisy = [p("m1", { rodzaj: "wlasciciel" }), p("m2", { rodzaj: "wlasciciel", wpis: { dane: { dopisane_do: "p1" } } })];
+  const blad = p("t1", { rodzaj: "blad_tury", przebieg_id: "p1", zatrzymany: stop });
+  const odpowiedz = p("aq", { rodzaj: "agent", agent: "jarvo", przebieg_id: "q", tekst: "391" });
+  const czesc = p("a1", { rodzaj: "agent", agent: "jarvo", przebieg_id: "p1", tekst: "Zaczynam" });
+  const widok = (pozycje, przebiegi) => Os.widok(pozycje, przebiegi).map((x) => [x.id, (x.zatrzymany || x.przebieg)?.id || null]);
+  eq([widok([...wpisy, blad, odpowiedz], [stop, dopisek]), widok([...wpisy, czesc, blad, odpowiedz], [])], [
+    [["m1", null], ["m2", null], ["z:p1", "p1"], ["aq", null]],
+    [["m1", null], ["m2", null], ["a1", "p1"], ["aq", null]],
+  ]);
+});
 // Plan 323, nr 7: zatrzymana tura po następnej wiadomości i odświeżeniu pokazywała się jako urwana odpowiedź
 for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   const stop = { id: "p1", watek_id: "w1", wpis_id: "m1", agent: "jarvo", stan: "zatrzymane", utworzony_at: 1, zakonczony_at: 2 };
