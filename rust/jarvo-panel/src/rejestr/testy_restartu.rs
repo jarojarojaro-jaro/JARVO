@@ -515,6 +515,88 @@ async fn dzierzawa_zabitej_bramy_nie_wstrzymuje_rozmowy() {
     s.czekaj_na(&pid, "gotowe").await;
 }
 
+/// Zabita brama, której rodzic nie odebrał (zombie), dalej ma swój numer procesu.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn po_restarcie_bramy_kolejka_nie_czeka_na_odebranie_procesu() {
+    let mut brama = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+    let s = Proba::nowa().await;
+    let c = Connection::open(s.dom.path().join("profiles/jarvo/state.db")).unwrap();
+    c.execute(
+        "INSERT INTO session_turn_leases VALUES ('s1', ?, ?, ?)",
+        rusqlite::params![format!("pid={}:pidns=1:turn=x", brama.id()), zegar(), zegar() + 300.0],
+    )
+    .unwrap();
+    brama.kill().unwrap();
+    s.rej.start();
+    let nastepna = s.wiadomosc("co dalej");
+    s.czekaj_na(&nastepna, "gotowe").await;
+    brama.wait().unwrap();
+    assert_eq!(s.hermes().wykonane, ["co dalej"]);
+}
+
+#[tokio::test]
+async fn po_restarcie_bramy_os_zachowuje_powod_przerwania_i_ponowienie() {
+    use tower::ServiceExt;
+    let s = Proba::nowa().await;
+    let flota = s.dom.path().join("plugins/jarvo-hq/dashboard");
+    std::fs::create_dir_all(&flota).unwrap();
+    std::fs::write(flota.join("fleet.json"), r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
+    let c = Connection::open(s.dom.path().join("profiles/jarvo/state.db")).unwrap();
+    c.execute(
+        "INSERT INTO messages (id, session_id, role, content, display_kind, timestamp) VALUES
+         (1, 's1', 'user', 'kup bilet', NULL, ?1), (2, 's1', 'assistant', 'Some actions may already have run.', 'failed_turn', ?1)",
+        [zegar() - 500.0],
+    )
+    .unwrap();
+    let przerwana = s.sprzed_restartu("kup bilet", "pracuje", "unknown");
+    let db = s.rej.db().unwrap();
+    z_k(|k| db.zmien_przebieg(k, &przerwana, mapa_z_pol(vec![("user_msg_id", json!(1))]))).unwrap();
+    s.rej.start();
+    s.czekaj_na(&przerwana, "przerwane").await;
+
+    let app = crate::os_rozmowy::router(s.dom.path().to_path_buf(), s.rej.clone());
+    let os = || async {
+        let zadanie = axum::extract::Request::builder()
+            .uri(format!("/rozmowy/{}/os", s.wid))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let odp = app.clone().oneshot(zadanie).await.unwrap();
+        let strona = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+        let strona: Value = serde_json::from_slice(&strona).unwrap();
+        strona["pozycje"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["rodzaj"] == "blad_tury")
+            .cloned()
+    };
+    let blad = os().await.expect("błąd przerwanej tury");
+    assert_eq!(blad["przebieg_id"], przerwana);
+    assert_eq!(blad["blad"]["kod"], "przerwana_restartem", "{blad}");
+    assert_eq!(blad["mozna_ponowic"], true);
+    po_ludzku(&blad["blad"], "Restart Jarva przerwał", "A Jarvo restart interrupted");
+
+    // Po wygaśnięciu treści wiadomości powód zostaje, ale nie ma czego ponowić.
+    z_k(|k| db.zmien_przebieg(k, &przerwana, mapa_z_pol(vec![("payload", Value::Null)]))).unwrap();
+    let wygasla = os().await.unwrap();
+    assert_eq!(wygasla["mozna_ponowic"], false);
+    po_ludzku(
+        &wygasla["blad"],
+        "Restart Jarva przerwał",
+        "A Jarvo restart interrupted",
+    );
+    assert!(!wygasla["blad"]["komunikat"].as_str().unwrap().contains("Ponów"));
+    assert!(!wygasla["blad"]["komunikat_en"].as_str().unwrap().contains("Retry"));
+
+    // Inne przerwanie nie zastępuje zwykłego błędu sesji. Po ponowieniu znika także on.
+    z_k(|k| db.zmien_przebieg(k, &przerwana, mapa_z_pol(vec![("blad", json!({"kod": "inny"}))]))).unwrap();
+    let inna = os().await.unwrap();
+    assert!(inna["blad"].is_null() && inna["mozna_ponowic"].is_null());
+    s.przebieg("ponowienie", json!({"ponowienie_z": przerwana, "stan": "gotowe"}));
+    assert!(os().await.is_none());
+}
+
 #[tokio::test]
 async fn dopisek_czeka_na_rodowod_i_trafia_do_trwajacej_tury() {
     let s = Proba::nowa().await;

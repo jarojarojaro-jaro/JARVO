@@ -277,7 +277,8 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Ve
 }
 
 /// Czy proces z `pid=<n>` w dzierżawie tury jeszcze jest. Zabita brama jej nie oddaje i dzierżawa stoi do końca swoich
-/// 5 minut; Hermes przejmuje taką od razu. Dzierżawa bez numeru procesu i każda wątpliwość = żyje.
+/// 5 minut; Hermes przejmuje taką od razu. Zakończony proces, którego rodzic nie odebrał (zombie), też już nie pracuje.
+/// Dzierżawa bez numeru procesu i każda wątpliwość = żyje.
 pub(crate) fn dzierzawca_zyje(trzyma: &str) -> bool {
     let pid = trzyma
         .split(':')
@@ -288,7 +289,17 @@ pub(crate) fn dzierzawca_zyje(trzyma: &str) -> bool {
     #[cfg(unix)]
     {
         // SAFETY: sygnał 0 tylko sprawdza, czy proces istnieje.
-        unsafe { libc::kill(pid, 0) == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) }
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH);
+        }
+        // kill(pid, 0) widzi też zombie. Nazwa procesu w nawiasach może sama zawierać „)”.
+        #[cfg(target_os = "linux")]
+        if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            && let Some((_, stan)) = stat.rsplit_once(')')
+        {
+            return !stan.starts_with(" Z ");
+        }
+        true
     }
     #[cfg(windows)]
     {

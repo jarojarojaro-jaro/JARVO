@@ -457,6 +457,34 @@ fn tura_tla(p: &Map<String, Value>) -> String {
         .to_owned()
 }
 
+/// Ten sam powód i możliwość ponowienia w dymku oraz na osi po odświeżeniu.
+/// Jak w `ponow_wew`, tury w tle i wiadomości bez zachowanej treści nie da się ponowić.
+pub(crate) fn pokaz_restart(p: &Map<String, Value>, widok: &mut Map<String, Value>) {
+    if p.get("stan").and_then(Value::as_str) != Some("przerwane") {
+        return;
+    }
+    let Some(blad) = p.get("blad").filter(|b| b["kod"] == "przerwana_restartem") else {
+        return;
+    };
+    let ponow = tura_tla(p).is_empty()
+        && p.get("payload")
+            .and_then(Value::as_object)
+            .is_some_and(|m| !m.is_empty());
+    widok.insert("mozna_ponowic".to_owned(), Value::Bool(ponow));
+    if ponow {
+        widok.entry("blad").or_insert_with(|| blad.clone());
+    } else {
+        widok.insert(
+            "blad".to_owned(),
+            json!({
+                "kod": "przerwana_restartem",
+                "komunikat": "Restart Jarva przerwał tę pracę. Nie została wykonana ponownie.",
+                "komunikat_en": "A Jarvo restart interrupted this work. It was not run again.",
+            }),
+        );
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod testy;
 #[cfg(test)]
@@ -1231,6 +1259,7 @@ impl Rejestr {
         ] {
             out.insert(k.to_owned(), p.get(k).cloned().unwrap_or(Value::Null));
         }
+        pokaz_restart(p, &mut out);
         out.insert("odlaczony".to_owned(), Value::Bool(jako_prawda(p.get("odlaczony"))));
         out.insert("dlugo".to_owned(), Value::Bool(st.dlugo.contains(&pid)));
         let tryb = payload_get(p, "tryb")

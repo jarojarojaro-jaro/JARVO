@@ -1571,7 +1571,7 @@ fn strona_osi_z_pamieci(
     );
     match strona {
         Ok(mut v) => {
-            bez_ponowionych_bledow(&db, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
+            bledy_tur(&db, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
             zatrzymane_strony(&stan.rej, &db, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
             crate::komendy::odtworz_komendy(&stan.rej, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
             Ok(v)
@@ -1584,24 +1584,32 @@ fn strona_osi_z_pamieci(
     }
 }
 
-/// Błąd tury, którą ponowiono, znika z osi: stan pokazuje ponowienie, a nie rząd starych odmów.
-fn bez_ponowionych_bledow(
-    db: &Rozmowy<BazaSqlite>,
-    wid: &str,
-    strona: &mut Value,
-) -> Result<(), hq_rozmowy::BladSqlite> {
+/// Błąd tury, którą ponowiono, znika z osi: stan pokazuje ponowienie, a nie rząd starych odmów. Tura przerwana
+/// restartem dostaje powód z przebiegu: Hermes zapisuje w sesji tylko ogólne zdanie.
+fn bledy_tur(db: &Rozmowy<BazaSqlite>, wid: &str, strona: &mut Value) -> Result<(), hq_rozmowy::BladSqlite> {
     let Some(Value::Array(pozycje)) = strona.get_mut("pozycje") else {
         return Ok(());
     };
     if !pozycje.iter().any(|x| x["rodzaj"] == "blad_tury") {
         return Ok(());
     }
-    let ponowienia = db.przebiegi_gdzie(
+    let przebiegi = db.przebiegi_gdzie(
         db.polaczenie(),
-        "watek_id = ? AND ponowienie_z IS NOT NULL",
+        "watek_id = ? AND (ponowienie_z IS NOT NULL OR (stan = 'przerwane' AND blad IS NOT NULL))",
         &[Wartosc::Text(wid.to_owned())],
     )?;
-    pozycje.retain(|x| x["rodzaj"] != "blad_tury" || !ponowienia.iter().any(|p| p["ponowienie_z"] == x["przebieg_id"]));
+    pozycje.retain_mut(|x| {
+        if x["rodzaj"] != "blad_tury" || x["przebieg_id"].is_null() {
+            return true;
+        }
+        if przebiegi.iter().any(|p| p["ponowienie_z"] == x["przebieg_id"]) {
+            return false;
+        }
+        if let Some(p) = przebiegi.iter().find(|p| p["id"] == x["przebieg_id"]) {
+            crate::rejestr::pokaz_restart(p, x.as_object_mut().unwrap());
+        }
+        true
+    });
     Ok(())
 }
 

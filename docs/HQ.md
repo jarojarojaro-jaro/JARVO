@@ -1478,8 +1478,9 @@ innych kanałów etap 6.
   przyciski **Ponów** (`POST /przebiegi/<id>/ponow`) i, gdy to wina klucza albo modelu, Klucze/Modele. Karta błędu
   przeżywa przeładowanie: `GET /rozmowy/<id>` niesie `przebiegi_do_ponowienia` (ostatnie nieudane przebiegi
   wątku, po których ten agent już w nim nie pracował, do 5), a po **Ponów** lista jest pusta i stary błąd znika
-  z osi (`bez_ponowionych_bledow` w `os_rozmowy.rs`). Tura zatrzymana przez właściciela zostaje „Zatrzymane · Ponów”
-  także po następnych wiadomościach i powrocie do rozmowy. Po odpowiedzi na zgodę fokus idzie na
+  z osi (`bledy_tur` w `os_rozmowy.rs`). Tura zatrzymana przez właściciela zostaje „Zatrzymane · Ponów”
+  także po następnych wiadomościach i powrocie do rozmowy, a tura przerwana restartem Jarva zachowuje na osi
+  swój powód i **Ponów**. Po odpowiedzi na zgodę fokus idzie na
   zdanie z wynikiem pod kartą (`[data-zgoda-po]`), gdy był w karcie.
 - **Zgoda** (`Zgoda` w `32-wiadomosc.js`): karta w wątku pokazuje dokładnie wybory z wydarzenia `przebieg.zgoda`:
   **Zezwól raz**, **Zezwól do końca tej odpowiedzi** (`session`), **Odmów**, a **Zawsze** tylko pod **Więcej**.

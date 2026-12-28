@@ -516,14 +516,15 @@ function BladPrzebiegu({ p }) {
   const b = p.blad || {};
   const kl = Os.klasaBledu(b);
   const tekst = (isPL() ? b.komunikat : b.komunikat_en || b.komunikat) || T(`przebieg.${p.stan}`);
+  const ponow = !p.tlo && p.mozna_ponowic !== false;
   return html`<div class="j-blad-p" role="group" aria-label=${T("przebieg.blad")}>
     <p class="j-blad-t"><${Ikona} n="alert" r=${16}/><span>${tekst}</span></p>
     <${SzczegolyBledu} tekst=${b.szczegoly}/>
-    ${(kl.sekcja || kl.uruchomModel || !p.tlo) && html`<div class="j-blad-b">
+    ${(kl.sekcja || kl.uruchomModel || ponow) && html`<div class="j-blad-b">
       ${kl.uruchomModel && html`<${PrzyciskUruchomModel}/>`}
       ${kl.sekcja && html`<${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: kl.sekcja, ...(kl.pod ? { pod: kl.pod } : {}) })}>
         ${T(kl.pod === "klucze" ? "blad.otworz_klucze" : kl.pod === "modele" ? "blad.otworz_modele" : "blad.otworz_model")}</${Przycisk}>`}
-      ${!p.tlo && html`<${Przycisk} maly rodzaj=${kl.uruchomModel ? "zwykly" : "mocny"} ikona="repeat" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</${Przycisk}>`}
+      ${ponow && html`<${Przycisk} maly rodzaj=${kl.uruchomModel ? "zwykly" : "mocny"} ikona="repeat" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</${Przycisk}>`}
     </div>`}</div>`;
 }
 
@@ -729,13 +730,15 @@ function BladTury({ x }) {
   const kl = b ? Os.klasaBledu(b) : { sekcja: "model", pod: null };
   const tekst = (b && (isPL() ? b.komunikat : b.komunikat_en || b.komunikat)) || T("os.blad_tury", { agent: nazwaAgenta(x.agent) });
   const szczegoly = (b && b.szczegoly) || x.tekst;
+  const ponow = x.mozna_ponowic && x.przebieg_id;
   return html`<div class="j-msg j-blad-tury" role="note"><p class="j-blad-t"><${Ikona} n="alert" r=${14}/>
     <span>${tekst}</span></p>
     <${SzczegolyBledu} tekst=${szczegoly}/>
-    ${(kl.sekcja || kl.uruchomModel) && html`<div class="j-blad-b">
+    ${(kl.sekcja || kl.uruchomModel || ponow) && html`<div class="j-blad-b">
       ${kl.uruchomModel && html`<${PrzyciskUruchomModel}/>`}
       ${kl.sekcja && html`<${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: kl.sekcja, ...(kl.pod ? { pod: kl.pod } : {}) })}>
         ${T(kl.pod === "klucze" ? "blad.otworz_klucze" : kl.pod === "modele" ? "blad.otworz_modele" : "blad.otworz_model")}</${Przycisk}>`}
+      ${ponow && html`<${Przycisk} maly rodzaj="mocny" ikona="repeat" onClick=${() => akcje.ponow(x.przebieg_id)}>${T("przebieg.ponow")}</${Przycisk}>`}
     </div>`}</div>`;
 }
 

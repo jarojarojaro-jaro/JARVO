@@ -1433,6 +1433,37 @@ test("Os.widok: /compact z panelu to jedna pozycja, kompresja z pliku sesji w je
   eq(Os.widok([kom({ ok: false }), sep(150)], []).map((x) => x.id), ["e1", "s150"]);          // nieudana nic nie zastępuje
 });
 
+test("Tura przerwana restartem mówi to i ma Ponów także z osi po odświeżeniu, bez rady o modelu", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const ponowione = [];
+  const { BladTury, BladPrzebiegu } = vm.runInNewContext(zrodloStartu("32-wiadomosc.js") + "\n;({ BladTury, BladPrzebiegu })", {
+    Os, T, isPL: () => T.wymus === "pl", nazwaAgenta: (a) => a, React: { memo: (f) => f }, Przycisk: "button", Ikona: "icon",
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), akcje: { ponow: (id) => ponowione.push(id) },
+  });
+  const drzewo = (x) => (Array.isArray(x) ? x.flatMap(drzewo) : x?.typ ? [x, ...x.dzieci.flatMap(drzewo)] : [x]);
+  const blad = { kod: "przerwana_restartem", komunikat: "Restart Jarva przerwał tę pracę.", komunikat_en: "A Jarvo restart interrupted this work." };
+  const rysuj = (b, mozna_ponowic = false) => {
+    const d = drzewo(BladTury({ x: { rodzaj: "blad_tury", przebieg_id: "p1", agent: "jarvo", tekst: "x", blad: b, mozna_ponowic } }));
+    return { teksty: d.filter((v) => typeof v === "string").map((v) => v.trim()), przyciski: d.filter((v) => v?.typ === "button") };
+  };
+  try {
+    for (const [lang, zdanie, napis] of [["pl", blad.komunikat, "Ponów"], ["en", blad.komunikat_en, "Retry"]]) {
+      T.wymus = lang;
+      const w = rysuj(blad, true);
+      assert.ok(w.teksty.includes(zdanie));
+      eq(w.przyciski.map((g) => g.dzieci.join("").trim()), [napis]);
+      w.przyciski[0].props.onClick();
+      assert.strictEqual(ponowione.pop(), "p1");
+      eq(rysuj(blad).przyciski, []);
+      const dymek = (mozna_ponowic) => drzewo(BladPrzebiegu({ p: { id: "p1", blad, mozna_ponowic } }))
+        .filter((v) => v?.typ === "button").map((g) => g.dzieci.join("").trim());
+      eq(dymek(true), [napis]);
+      eq(dymek(false), []);
+      eq(rysuj(undefined).przyciski.map((g) => g.dzieci.join("").trim()), [T("blad.otworz_model")]);
+    }
+  } finally { T.wymus = null; }
+});
+
 test("Kompresja, dopisek i czas tury: wynik nie wraca do oczekiwania, kolejka znika po dostarczeniu", () => {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   const kod = ["32-wiadomosc.js", "33-komendy.js", "33-kompozytor.js"].map((p) => fs.readFileSync(path.join(SRC, p), "utf8")).join("\n");
