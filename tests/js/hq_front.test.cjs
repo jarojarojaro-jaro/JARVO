@@ -1054,6 +1054,23 @@ test("Spóźnione żądanie starszych wiadomości nie pobiera strony po odpięci
   assert.strictEqual(o.pobrania(), 0);
 });
 
+test("Pierwszy ruch po cichym dołożeniu na dole zakłada kotwicę dla obrazu nad widokiem", () => {
+  const o = oknoWatku();
+  o.os.pozycje.length = 12;
+  o.wysokosci.m11 = 720;
+  Object.defineProperty(o.el, "scrollHeight", { get: () => o.narysowane().reduce((s, id) => s + (o.wysokosci[id] ?? 60), 0) });
+  o.el.scrollTo = () => { o.el.scrollTop = o.el.scrollHeight - o.el.clientHeight; };
+  o.rysuj();
+  o.gora();
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m0");
+  o.przewin(270);
+  assert.strictEqual(o.pobrania(), 1);
+  const y = o.miejsce("m5");
+  o.rosnie("m0", 400);
+  assert.strictEqual(o.miejsce("m5"), y);
+});
+
 test("Doczytanie starszych wiadomości zostawia pierwszy widoczny dymek w tym samym miejscu ekranu", () => {
   const o = oknoWatku();
   const czytany = () => o.narysowane().find((id) => o.miejsce(id) + 60 > 0);

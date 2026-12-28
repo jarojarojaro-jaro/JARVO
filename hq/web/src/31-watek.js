@@ -275,7 +275,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       }
     }
     if (naDole.current && !doczytuje.current?.klik) widoczne.current = null;
-    else if (ruch && widoczne.current) zapamietajWidoczne();
+    else if (ruch) zapamietajWidoczne();
   };
   // nowa treść (tresc) i zmiana wysokości samej osi (scroller: klawiatura telefonu zmienia --j-vh, a .jarvo-app jest
   // fixed, więc przeglądarka nie trzyma pozycji sama): przewinięcie z powrotem na dół, jeśli właściciel tam był
