@@ -395,8 +395,8 @@ def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict
     if not prawdziwy:
         for trasa, cialo in (("openai-codex/start", OAUTH_START), ("openai-codex/poll/**", {"status": "pending"}),
                              ("sessions/**", {"ok": True})):
-            ctx.route(f"**/api/providers/oauth/{trasa}", lambda r, c=cialo: r.fulfill(
-                status=200, content_type="application/json", body=json.dumps(c)))
+            ctx.route(f"**/api/providers/oauth/{trasa}", (lambda c: lambda r: r.fulfill(   # handler z jednym parametrem
+                status=200, content_type="application/json", body=json.dumps(c)))(cialo))
     # najprostsza droga jest wybrana od razu: logowanie jednym przyciskiem w polu szczegółów pod wierszami
     musi(strona.get_attribute('.j-poz-kupon[data-kupon="chatgpt"]', "aria-pressed") == "true", "konto ChatGPT nie jest otwarte od razu")
     enter(strona, ".j-mozg-panel .j-btn-glowny")
