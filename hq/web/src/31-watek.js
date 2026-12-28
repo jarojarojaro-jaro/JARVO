@@ -203,25 +203,46 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0, ponowOd: 0, kursor: null });
   const odlozZapas = () => { pam.current.zapasOd = Math.max(pam.current.zapasOd, performance.now() + 140); };
   const przytrzymaj = (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     const m = pam.current;
     if (!m.palce) {
       m.palce = new Set();
-      const pusc = (zdarzenie) => {
-        if (zdarzenie.pointerId === m.mysz) m.mysz = null;
-        if (!m.palce.delete(zdarzenie.pointerId) || m.palce.size) return;
+      const sluchacze = new AbortController();
+      const opcje = { signal: sluchacze.signal, capture: true, passive: true };
+      m.zwolnij = () => {
+        sluchacze.abort();
+        m.zwolnij = m.palce = m.mysz = null;
+      };
+      const koniec = () => {
         m.zwolnij();
         odlozZapas();
         m.wznow?.();
         m.wznow = null;
       };
-      m.zwolnij = () => {
-        window.removeEventListener("pointerup", pusc, true);
-        window.removeEventListener("pointercancel", pusc, true);
-        m.zwolnij = m.palce = m.mysz = null;
+      const pusc = (id) => {
+        if (id === m.mysz) m.mysz = null;
+        if (m.palce.delete(id) && !m.palce.size) koniec();
       };
-      // Zaznaczanie tekstu może skończyć się poza osią.
-      window.addEventListener("pointerup", pusc, true);
-      window.addEventListener("pointercancel", pusc, true);
+      // Natywny suwak może przejąć pointerup. Zwykły scroll nie ma buttons,
+      // więc sam ruch suwaka nie jest dowodem puszczenia przycisku.
+      const sprawdz = (z) => {
+        if (m.mysz != null && z.buttons != null && !(z.buttons & 1) && (!z.pointerType || z.pointerType === "mouse")) pusc(m.mysz);
+      };
+      const zwolnij = (z) => pusc(z.pointerId);
+      window.addEventListener("pointerup", zwolnij, opcje);
+      window.addEventListener("pointercancel", zwolnij, opcje);
+      window.addEventListener("pointermove", sprawdz, opcje);
+      window.addEventListener("wheel", sprawdz, opcje);
+      window.addEventListener("scroll", sprawdz, opcje);
+      window.addEventListener("contextmenu", koniec, opcje);
+      window.addEventListener("blur", koniec, { signal: sluchacze.signal });
+      document.addEventListener("visibilitychange", koniec, opcje);
+    }
+    // Pierwszy palec nowego gestu oznacza, że poprzednich już nie ma,
+    // nawet gdy system przejął gest bez wysłania pointercancel.
+    if (e.pointerType === "touch" && e.isPrimary) {
+      m.palce.clear();
+      if (m.mysz != null) m.palce.add(m.mysz);
     }
     m.palce.add(e.pointerId);
     if (e.pointerType === "mouse") m.mysz = e.pointerId;

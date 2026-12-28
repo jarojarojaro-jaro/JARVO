@@ -542,8 +542,8 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
   // układ: narysowane dymki jeden pod drugim, każdy po 60 px albo tyle, ile ma w `wysokosci`
   const wysokosci = {}, dymki = {};
   let narysowane = [], obserwuj, urosla, pilnujGory, teraz = 0;
-  const obserwatorzy = new Set(), kolejka = new Map(), sluchacze = new Map();
-  const wskaznik = (typ, pointerId = 1) => sluchacze.get(typ)?.({ pointerId });
+  const obserwatorzy = new Set(), kolejka = new Map(), okno = new EventTarget();
+  const wskaznik = (typ, pointerId = 1, dane = {}) => okno.dispatchEvent(Object.assign(new Event(typ), { pointerId, ...dane }));
   const pozniej = (f, ms = 0) => { kolejka.set(f, teraz + ms); return f; };
   const odwolaj = (f) => kolejka.delete(f);
   const bezczynnie = (f, opcje) => pozniej(f, bezWolnychKlatek ? opcje?.timeout ?? Infinity : 0);
@@ -567,8 +567,8 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
     CSS: { escape: (x) => x },
     React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) },
     Ruch: { zachowanie: () => "smooth" },
-    window: { IntersectionObserver: true, ResizeObserver: true, requestIdleCallback: bezczynnie, cancelIdleCallback: odwolaj,
-      addEventListener: (typ, f) => sluchacze.set(typ, f), removeEventListener: (typ, f) => { if (sluchacze.get(typ) === f) sluchacze.delete(typ); } },
+    AbortController, document: okno,
+    window: Object.assign(okno, { IntersectionObserver: true, ResizeObserver: true, requestIdleCallback: bezczynnie, cancelIdleCallback: odwolaj }),
     html: htm.bind((typ, props) => { const w = { typ, ...props }; wezly.push(w); return w; }), cx: (x) => x,
     akcje: { wczesniejsze() { pobrania++; } }, Spinner: 0, Ikona: 0, Kompozytor: 0, Leniwy: "L", ElementOsi: "E" });
   const Watek = vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8") + "\n;Watek", ctx);
@@ -853,7 +853,7 @@ test("Chwycony suwak nie powiększa okna, ale ruch palcem w tym samym miejscu ta
     const o = oknoWatku();
     o.rysuj();
     const sprzataj = o.zapas();
-    o.klasa("j-watek-s").onPointerDown({ pointerType, pointerId: 1 });
+    o.klasa("j-watek-s").onPointerDown({ pointerType, pointerId: 1, button: 0 });
     o.przewin(1200);
     o.minelo(600);
     o.rysuj();
@@ -866,6 +866,55 @@ test("Chwycony suwak nie powiększa okna, ale ruch palcem w tym samym miejscu ta
     }
     sprzataj();
   }
+});
+
+test("Po zgubieniu pointerup suwaka kółko, powrót do okna i ruch myszy odblokowują historię", () => {
+  for (const typ of ["wheel", "pointermove", "scroll", "blur", "visibilitychange"]) {
+    const o = oknoWatku();
+    o.rysuj();
+    o.klasa("j-watek-s").onPointerDown({ pointerType: "mouse", pointerId: 1, button: 0 });
+    o.wskaznik("scroll");
+    o.wskaznik("pointermove", 1, { pointerType: "mouse", buttons: 1 });
+    o.przewin(1200);
+    o.rysuj();
+    assert.strictEqual(o.narysowane()[0], "m32");
+    o.wskaznik(typ, 1, { buttons: 0 });
+    o.przewin(900);
+    o.rysuj();
+    assert.strictEqual(o.narysowane()[0], "m8", typ);
+  }
+});
+
+test("Prawy przycisk nie blokuje zapasu, pierwszy palec kolejnego gestu zastępuje zgubiony dotyk", () => {
+  for (const mysz of [true, false]) {
+    const o = oknoWatku();
+    o.rysuj();
+    const pole = o.klasa("j-watek-s"), sprzataj = o.zapas();
+    if (mysz) pole.onPointerDown({ pointerType: "mouse", pointerId: 1, button: 2 });
+    else {
+      pole.onPointerDown({ pointerType: "touch", isPrimary: true, pointerId: 2 });
+      o.minelo(500);
+      pole.onPointerDown({ pointerType: "touch", isPrimary: true, pointerId: 3 });
+      o.wskaznik("pointerup", 3);
+    }
+    o.minelo(500);
+    o.rysuj();
+    assert.strictEqual(o.narysowane()[0], "m28");
+    sprzataj();
+  }
+});
+
+test("Menu systemowe po przytrzymaniu tekstu na telefonie zwalnia zapas bez pointerup", () => {
+  const o = oknoWatku();
+  o.rysuj();
+  const sprzataj = o.zapas();
+  o.klasa("j-watek-s").onPointerDown({ pointerType: "touch", isPrimary: true, pointerId: 7 });
+  o.minelo(800);
+  o.wskaznik("contextmenu");
+  o.minelo(200);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m28");
+  sprzataj();
 });
 
 test("Przytrzymanie na osi wstrzymuje zapas do puszczenia ostatniego palca i chwili ciszy", () => {
