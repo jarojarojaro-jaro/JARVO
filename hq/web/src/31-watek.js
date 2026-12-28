@@ -212,9 +212,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (d || wGore) naDole.current = d;
     pam.current.t = t;
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
-    // Samo otwarcie krótkiego okna nie jest pilne. Duża porcja jest potrzebna
-    // dopiero w ruchu ku górze. wczesniej zapamiętuje już dymki w tym położeniu.
-    if (wGore && okna && granica !== undefined && t < el.clientHeight && wczesniej(false, true)) return;
+    // W rozpędzie obraz może przejechać kilka ekranów, zanim React złoży porcję.
+    // Samo otwarcie krótkiego okna nie jest pilne. wczesniej zapamiętuje już dymki.
+    if (wGore && okna && granica !== undefined && t < 8 * el.clientHeight && wczesniej(false, true)) return;
     if (naDole.current && doczytuje.current == null) widoczne.current = null;
     else if (widoczne.current) zapamietajWidoczne();
   };
@@ -295,9 +295,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   const wczesniej = (klik, pilne = false) => {
     const el = scroller.current, o = stanOsi.current;
     if (!el || !o || (!od && !o.przed) || o.laduje || doczytuje.current != null) return;
-    // Odpowiedź na pobranie w tle może nadejść już w trakcie rozpędu. O tym, kiedy
-    // pokazać nowe dymki z pamięci, zdecyduje wtedy obserwator, tak jak na pierwszej stronie.
-    const tryb = klik ? "start" : pilne ? "pilne" : od ? "zapas" : null;
+    // Pobranie bez kliknięcia uzupełnia tylko pamięć. Dymki pojawią się w kolejnym
+    // ruchu ku górze albo w ciszy, tak jak na pierwszej stronie.
+    const tryb = klik ? "start" : !od ? null : pilne ? "pilne" : "zapas";
     doczytuje.current = { id: pierwsza, klik, tryb };
     if (klik) cel.current = null;
     zapamietajWidoczne();
@@ -339,14 +339,21 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   useEffect(() => {
     const el = gora.current, root = scroller.current;
     if (!el || granica === undefined || !okna || (!od && !os?.przed)) return;
-    // Nawet bez zapisu scrollTop kotwiczenie przeglądarki potrafi zatrzymać rozpęd.
-    // Zasoby.spokojnie czeka sekundę po dotknięciu, ale nie zna końca przewijania
-    // i nie pozwala odwołać pracy przy schowaniu rozmowy.
-    let timer, idle, koniec = false;
-    const odwolaj = () => {
-      clearTimeout(timer);
-      if (idle != null) window.cancelIdleCallback(idle);
-    };
+    let koniec = false;
+    // Pobieraj bez czekania na ciszę. Przy kolejnych machnięciach rozpęd się sumuje,
+    // więc sięgamy po następną stronę w połowie obecnej, najpóźniej 10 ekranów przed końcem.
+    if (!od) {
+      const px = Math.max(10 * root.clientHeight, (root.scrollHeight - pam.current.przedStrona) / 2);
+      const strona = new IntersectionObserver(([w]) => {
+        if (!koniec && w.isIntersecting) wczesniej(false);
+      }, { root, rootMargin: `${px}px 0px 0px 0px` });
+      strona.observe(el);
+      return () => { koniec = true; strona.disconnect(); };
+    }
+    // Małe porcje montuj w ciszy. Bez kotwiczenia przeglądarki utrzymanie widoku
+    // wymaga zapisu scrollTop, który może przerwać rozpęd. Zasoby.spokojnie nie śledzi
+    // końca przewijania ani nie pozwala odwołać pracy po schowaniu rozmowy.
+    let timer, idle;
     const zapas = () => {
       if (koniec) return;
       const czekaj = pam.current.zapasOd - performance.now();
@@ -359,22 +366,11 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       if (window.requestIdleCallback) idle = window.requestIdleCallback(zapas, { timeout: 140 });
       else timer = setTimeout(zapas, 50);
     };
-    // Cała pobrana strona może się złożyć w tle. Przy kolejnych machnięciach rozpęd
-    // się sumuje, więc po następną sięgamy w połowie tej strony, najpóźniej 10 ekranów przed końcem.
-    let strona;
-    if (od) zaplanuj();
-    else {
-      const px = Math.max(10 * root.clientHeight, (root.scrollHeight - pam.current.przedStrona) / 2);
-      strona = new IntersectionObserver(([w]) => {
-        odwolaj();
-        if (!koniec && w.isIntersecting) zaplanuj();
-      }, { root, rootMargin: `${px}px 0px 0px 0px` });
-      strona.observe(el);
-    }
+    zaplanuj();
     return () => {
       koniec = true;
-      if (strona) strona.disconnect();
-      odwolaj();
+      clearTimeout(timer);
+      if (idle != null) window.cancelIdleCallback(idle);
     };
   }, [granica, id, !!przed, pierwsza, !!od, !!os?.przed, !!blad]);
 

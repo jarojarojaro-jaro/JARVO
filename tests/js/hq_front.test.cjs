@@ -583,10 +583,10 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
   const przewin = (t) => { el.scrollTop = t; klasa("j-watek-s").onScroll({ currentTarget: el }); };
   const rosnie = (id, px) => { wysokosci[id] = px; obserwuj(); urosla(); };
   const zapas = () => pilnujGory();
-  const gora = () => {
+  const gora = (ms = 500) => {
     const sprzataj = zapas();
     for (const io of obserwatorzy) io.f([{ isIntersecting: true }]);
-    minelo(500);
+    minelo(ms);
     sprzataj();
   };
   return { os, watek, trasa, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, minelo, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
@@ -662,14 +662,36 @@ test("Krótkie pierwsze okno czeka w spoczynku, pilnie rośnie dopiero w ruchu w
   assert.strictEqual(o.narysowane()[0], "m4");
 });
 
+test("Strona pobiera się jeszcze w rozpędzie, a duża porcja dochodzi kilka ekranów przed krawędzią", () => {
+  const o = oknoWatku();
+  o.os.pozycje.length = 5;
+  o.el.scrollHeight = 7600;
+  o.el.scrollTo = () => { o.el.scrollTop = 7000; };
+  o.rysuj();
+  o.przewin(5500);
+  o.gora(0);
+  assert.strictEqual(o.pobrania(), 1);
+  o.os.laduje = true;
+  o.rysuj();
+  o.os.laduje = false;
+  o.os.pozycje.unshift(...Array.from({ length: 30 }, (_, i) => p(`s${i}`, { przebieg_id: `p_s${i}` })));
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m0");
+  o.przewin(2200);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "s6");
+});
+
 test("Zapas nad osią czeka do końca rozpędu i nie dochodzi po schowaniu rozmowy", () => {
   const o = oknoWatku();
+  o.el.scrollHeight = 13000;
+  o.el.scrollTo = () => { o.el.scrollTop = 12400; };
   o.rysuj();
   const pierwsza = o.narysowane()[0], sprzataj = o.zapas();
   o.minelo(250);
-  o.przewin(1200);
+  o.przewin(11000);
   o.minelo(100);
-  o.przewin(900);
+  o.przewin(10000);
   o.minelo(100);
   o.rysuj();
   assert.strictEqual(o.narysowane()[0], pierwsza);
@@ -678,7 +700,7 @@ test("Zapas nad osią czeka do końca rozpędu i nie dochodzi po schowaniu rozmo
   sprzataj();
   assert.notStrictEqual(o.narysowane()[0], pierwsza);
   const druga = o.narysowane()[0], schowaj = o.zapas();
-  o.przewin(700);
+  o.przewin(9000);
   o.minelo(50);
   schowaj();
   o.minelo(500);
@@ -727,6 +749,9 @@ test("Doczytanie starszych wiadomości zostawia pierwszy widoczny dymek w tym sa
   o.os.laduje = false;
   o.os.pozycje.unshift(...Array.from({ length: 30 }, (_, i) => p(`s${i}`, { przebieg_id: `s${i}` })));
   o.wysokosci.m39 = 400;                                            // odpowiedź na dole rośnie w tej samej chwili
+  o.rysuj();
+  assert.strictEqual(o.miejsce(id), y);
+  o.gora();                                                         // po wyhamowaniu dochodzą dymki z pobranej strony
   o.rysuj();
   assert.ok(o.narysowane().includes("s29"));
   assert.strictEqual(o.miejsce(id), y);
