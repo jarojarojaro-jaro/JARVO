@@ -516,7 +516,7 @@ async fn dzierzawa_zabitej_bramy_nie_wstrzymuje_rozmowy() {
 }
 
 /// Zabita brama, której rodzic nie odebrał (zombie), dalej ma swój numer procesu.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
 async fn po_restarcie_bramy_kolejka_nie_czeka_na_odebranie_procesu() {
     let mut brama = std::process::Command::new("sleep").arg("60").spawn().unwrap();
