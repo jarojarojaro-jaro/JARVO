@@ -709,6 +709,21 @@ test("Brak sieci: sześćdziesiąt przewinięć wysyła tylko jedno żądanie, p
   assert.strictEqual(o.pobrania(), 3);
 });
 
+test("Nowy kursor bez nowego dymku pozwala od razu przewinąć do następnej strony", () => {
+  const o = oknoWatku();
+  o.os.pozycje.length = 5;
+  o.rysuj();
+  o.przewin(1200);
+  assert.strictEqual(o.pobrania(), 1);
+  o.os.laduje = true;
+  o.rysuj();
+  o.os.laduje = false;
+  o.os.przed = "starsza";
+  o.rysuj();
+  o.przewin(950);
+  assert.strictEqual(o.pobrania(), 2);
+});
+
 test("Zapas kończy się po dziesięciu ekranach, w oszczędnym nie rusza i nie pobiera stron na dole", () => {
   const o = oknoWatku();
   o.el.scrollHeight = 8000;

@@ -195,7 +195,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   };
   // dół trzyma przewinięcie właściciela w górę; ruch w dół (gładkie przewinięcie na dół w toku, kotwica przeglądarki)
   // nie odkleja, więc treść dopisana w trakcie animacji dalej ciągnie oś na dół
-  const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0, ponowOd: 0 });
+  const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0, ponowOd: 0, kursor: null });
   const odlozZapas = () => { pam.current.zapasOd = performance.now() + 140; };
   const naScroll = (e) => {
     // Po schowaniu Activity może jeszcze dojść zdarzenie przewinięcia poprzedniego widoku.
@@ -272,6 +272,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       ustawiona.current = false;
       naDole.current = true;
       pam.current.t = pam.current.przedStrona = pam.current.ponowOd = 0;
+      pam.current.kursor = null;
       nieprzeczytane0.current = kotwica.current = doczytuje.current = skok.current = widoczne.current = cel.current = null;
       nowe.current = undefined;
     };
@@ -312,7 +313,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     else {
       // Przy braku sieci odrzucenie żądania bywa szybsze od kolejnej klatki.
       const teraz = performance.now();
-      if (!klik && teraz < pam.current.ponowOd) return;
+      // Cała strona kroków może wejść w widoczną turę bez dodania dymku.
+      if (!klik && o.przed === pam.current.kursor && teraz < pam.current.ponowOd) return;
+      pam.current.kursor = o.przed;
       pam.current.ponowOd = teraz + 3000;
       pam.current.przedStrona = el.scrollHeight;
       akcje.wczesniejsze(id);
@@ -376,7 +379,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     // Ogranicz zapas z pamięci do dziesięciu ekranów. Poza zasięgiem nie pracuje nawet zegar.
     const io = new IntersectionObserver((w) => {
       odwolaj();
-      if (!koniec && w.at(-1).isIntersecting) zaplanuj();
+      if (!koniec && w.some((x) => x.isIntersecting)) zaplanuj();
     }, { root, rootMargin: "1000% 0px 0px 0px" });
     io.observe(el);
     return () => {
