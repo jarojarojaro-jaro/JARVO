@@ -654,6 +654,17 @@ test("Rozmowa złożona na zapas liczy „Nowe od tąd” przy odsłonięciu, ni
   assert.strictEqual(nad(o.rysuj()), "m40");
 });
 
+test("Schowanie klawiatury na dole nie uruchamia pilnego dokładania", () => {
+  const o = oknoWatku();
+  o.rysuj();
+  const pierwsza = o.narysowane()[0];
+  o.el.clientHeight += 300;
+  o.przewin(o.el.scrollHeight - o.el.clientHeight);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], pierwsza);
+  assert.ok(!o.klasa("j-dodolu"));
+});
+
 test("Krótkie pierwsze okno czeka w spoczynku, pilnie rośnie dopiero w ruchu w górę", () => {
   const o = oknoWatku();
   o.el.scrollHeight = 800;

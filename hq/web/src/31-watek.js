@@ -237,10 +237,10 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
     // W rozpędzie obraz może przejechać kilka ekranów, zanim React złoży porcję.
     // Samo otwarcie krótkiego okna nie jest pilne. wczesniej zapamiętuje już dymki.
-    if (wGore && okna && granica !== undefined) {
+    if (wGore && !d && okna && granica !== undefined) {
       if (od && t < 8 * el.clientHeight && wczesniej(false, true)) return;
       // Dopiero ruch czytającego po historię pozwala pobrać następną stronę.
-      if (!od && !d && os.przed && t < Math.max(10 * el.clientHeight, (el.scrollHeight - pam.current.przedStrona) / 2)
+      if (!od && os?.przed && t < Math.max(10 * el.clientHeight, (el.scrollHeight - pam.current.przedStrona) / 2)
           && wczesniej(false)) return;
     }
     if (naDole.current && !doczytuje.current?.klik) widoczne.current = null;
