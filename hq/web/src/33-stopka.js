@@ -128,7 +128,8 @@ const ZEWNETRZNY_OPIS = () => L(
 // inaczej sekcja Model w Ustawieniach (klucze floty Hermesa)
 function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLokalny = null, onZamknij = null }) {
   const [q, setQ] = useState("");
-  const [potw, setPotw] = useState(null);
+  const [doPotwierdzenia, setPotw] = useState(null);
+  const potw = doPotwierdzenia && o.modele.find((m) => tenModel(m, doPotwierdzenia) && m.grupa === doPotwierdzenia.grupa);
   const telefon = useTelefon();
   const biezacy = o.modele.find((m) => m.biezacy);
   const grupa = biezacy && o.grupy.find((g) => g.slug === biezacy.grupa);
@@ -163,7 +164,7 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
   const idzDoModelu = () => { if (onZamknij) onZamknij(); Trasa.idz({ widok: "ustawienia", sekcja: "model" }); };
   const agentFloty = o.agent_floty !== false && o.zaplecze !== "omp";
   const klikModel = (m, g) => {
-    if (!m.biezacy && agentFloty && czyZewnetrzny(g)) { setPotw({ m, g }); return; }
+    if (!m.biezacy && agentFloty && czyZewnetrzny(g)) { setPotw(m); return; }
     setPotw(null);
     onWybierz(m);
   };
@@ -178,10 +179,10 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
         aria-label=${L("Szukaj modelu", "Search models")} onInput=${(e) => { setQ(e.currentTarget.value); if (wyniki.size) setWyniki(new Map()); }}
         onKeyDown=${(e) => { if (e.key === "Enter") { const s0 = sekcje.find(({ g }) => rozwinieta(g)); if (s0) klikModel(s0.rodziny[0][1][0], s0.g); } }}/></label>
     ${potw && html`<div class="j-wm-potw" role="alertdialog" aria-label=${L("Potwierdzenie zewnętrznego agenta", "External agent confirmation")}>
-      <p class="j-wm-potw-t">${L(`Przełączyć ${o.agent_nazwa || "agenta"} na ${bezRodziny(potw.m.nazwa)}?`, `Switch ${o.agent_nazwa || "agent"} to ${bezRodziny(potw.m.nazwa)}?`)}</p>
+      <p class="j-wm-potw-t">${L(`Przełączyć ${o.agent_nazwa || "agenta"} na ${bezRodziny(potw.nazwa)}?`, `Switch ${o.agent_nazwa || "agent"} to ${bezRodziny(potw.nazwa)}?`)}</p>
       <p class="j-wm-potw-o">${ZEWNETRZNY_OPIS()}</p>
       <div class="j-wm-potw-b">
-        <button type="button" class="j-wm-potw-tak" data-potwierdz-zewn="" onClick=${() => { const x = potw.m; setPotw(null); onWybierz(x); }}>${L("Tak, przełącz", "Yes, switch")}</button>
+        <button type="button" class="j-wm-potw-tak" data-potwierdz-zewn="" onClick=${() => { setPotw(null); onWybierz(potw); }}>${L("Tak, przełącz", "Yes, switch")}</button>
         <button type="button" class="j-wm-potw-nie" onClick=${() => setPotw(null)}>${L("Anuluj", "Cancel")}</button>
       </div>
     </div>`}
@@ -453,11 +454,13 @@ function listaOpcji(klucz, model, pobierz) {
     if (x.w) return x.w;
     if (x.t && Date.now() - x.t < OPCJE_MS) return Promise.resolve(x.o);
   }
-  const wpis = { model, t: 0, o: x?.o };
+  // Lista modeli może zostać z poprzedniej odpowiedzi, ale jej skala wysiłku należy do oModel.
+  const wpis = { model, t: 0, o: x?.o, oModel: x?.oModel };
   OPCJE.set(klucz, wpis);
   wpis.w = pobierz().then((r) => {
     wpis.w = null;
     wpis.o = r.opcje;
+    wpis.oModel = model;
     wpis.odswiezana = r.odswiezana;
     // Lista niepełna, pusta albo odświeżana na serwerze: następne otwarcie pyta na nowo.
     if (!r.odswiezana && !r.opcje.niepelne && r.opcje.modele?.length) wpis.t = Date.now();
@@ -469,6 +472,14 @@ function opcjeWatku(watek, model = "") {
   return listaOpcji(watek, model, () => api.rozmowy.opcje(watek));
 }
 const opcjeZPamieci = (klucz) => OPCJE.get(klucz)?.o || null;
+// Odświeżenie mogło wycofać model lub zmienić adres podłączenia między wyświetleniem a kliknięciem.
+function nadalDostepny(klucz, m) {
+  const o = opcjeZPamieci(klucz);
+  if (o?.modele.some((x) => tenModel(x, m) && x.grupa === m.grupa && x.podlacz === m.podlacz)
+      && !o.grupy?.some((g) => g.slug === m.grupa && g.zalogowany === false)) return true;
+  Komunikaty.pokaz(L("Lista modeli się zmieniła. Wybierz model ponownie.", "The model list changed. Choose a model again."), { rodzaj: "blad" });
+  return false;
+}
 
 // Jedno przygotowanie po pokazaniu pigułki. Zmiana rozmowy lub ukrycie karty
 // przed wolną chwilą odwołuje pracę. Nie ma zegara odpytywania w tle.
@@ -494,7 +505,7 @@ function usePrzygotujOpcje(klucz, model, pobierz) {
         anuluj = () => clearTimeout(id);
       }
     };
-    const obserwator = widoczna ? null : new IntersectionObserver(([w]) => { widoczna = w.isIntersecting; sprawdz(); });
+    const obserwator = widoczna ? null : new IntersectionObserver((wpisy) => { widoczna = wpisy.at(-1).isIntersecting; sprawdz(); });
     const koniec = () => {
       obserwator?.disconnect();
       document.removeEventListener("visibilitychange", sprawdz);
@@ -564,7 +575,7 @@ function Stopka({ watek }) {
   const praca = useSklep((s) => Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)).length > 0);
   const [d, setD] = useState(null);
   const [nr, setNr] = useState(0);
-  const [zmianaModelu, setZmianaModelu] = useState(false);
+  const [zmianyModelu, setZmianyModelu] = useState(0);
   const [menu, setMenu] = useState(null);           // {co: model|wysilek|kontekst|limit, kotwica, o}
   const limity = useLimity();
   const telefon = useTelefon();
@@ -604,17 +615,21 @@ function Stopka({ watek }) {
   useEffect(() => { sklep.ustaw((s) => zTrybem(s, watek, dTryb)); }, [watek, dTryb]);
   const modelOpcji = `${dDostawca}:${dModel}`;
   const odswiezOpcje = (naZyczenie = false) => {
+    if (zmianyModelu) return;
     const wynik = opcjeWatku(watek, modelOpcji);
     const wpis = OPCJE.get(watek);
     wynik.then((o) => {
-      if (wpis === OPCJE.get(watek)) setMenu((m) => m?.watek === watek && m.o !== o ? { ...m, o } : m);
+      if (wpis !== OPCJE.get(watek)) return;
+      if (o.model !== dModel) wpis.t = 0;
+      setMenu((m) => m?.watek === watek && (m.o !== o || o.model !== dModel)
+        ? { ...m, o, oModel: wpis.oModel, blad: o.model !== dModel ? modelOpcji : null } : m);
     }, (e) => {
       if (wpis !== OPCJE.get(watek)) return;
       if (naZyczenie) akcje._blad(e);
-      setMenu((m) => m?.watek === watek && !m.o ? { ...m, blad: true } : m);
+      setMenu((m) => m?.watek === watek ? { ...m, blad: modelOpcji } : m);
     });
   };
-  const pigulki = usePrzygotujOpcje(watek, jest && !zmianaModelu ? modelOpcji : null, odswiezOpcje);
+  const pigulki = usePrzygotujOpcje(watek, jest && !zmianyModelu ? modelOpcji : null, odswiezOpcje);
   if (!jest) return html`<span class="j-rozpych"></span>`;
   // model, wysiłek i tryb szybki cicho (stan widać w stopce, bez wpisu w rozmowie); odmowa jako komunikat. Pigułka
   // pokazuje wybór od razu (licznik po komendzie potwierdza albo cofa), opcje po zmianie modelu trzeba pobrać na nowo
@@ -632,7 +647,7 @@ function Stopka({ watek }) {
     if (nazwa === "effort" && arg) setD((s) => s && { ...s, wysilek: arg });
     if (nazwa === "fast" && arg) setD((s) => s && { ...s, fast: arg === "on" });
     // Nie pytaj o poziomy dla optymistycznego wyboru przed wykonaniem komendy.
-    if (nazwa === "model") setZmianaModelu(true);
+    if (nazwa === "model") setZmianyModelu((n) => n + 1);
     let udane = false;
     try {
       const odp = await Komendy.wykonaj({ watek, tekst: t, cicho });
@@ -643,7 +658,7 @@ function Stopka({ watek }) {
     if (nazwa === "model") {
       const wpis = OPCJE.get(watek);
       if (wpis) OPCJE.set(watek, { o: wpis.o });
-      setZmianaModelu(false);
+      setZmianyModelu((n) => n - 1);
     }
     setNr((n) => n + 1);
     return udane;
@@ -653,9 +668,10 @@ function Stopka({ watek }) {
     if (menu && menu.kotwica === kotwica) { setMenu(null); return; }
     if (co === "fast") { kom(`/fast ${d.fast ? "off" : "on"}`); return; }
     if (co === "limit") otworzLimit();
-    else if (co === "model" && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS) limityWczytaj(true);
+    else if (co === "model" && !zmianyModelu && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS) limityWczytaj(true);
     if (co === "kontekst" || co === "limit" || co === "tryb") { setMenu({ co, kotwica }); return; }
-    setMenu({ co, kotwica, watek, o: opcjeZPamieci(watek) });
+    const wpis = OPCJE.get(watek);
+    setMenu({ co, kotwica, watek, o: wpis?.o, oModel: wpis?.oModel });
     odswiezOpcje(true);
   };
   const poZapisie = () => {
@@ -668,12 +684,13 @@ function Stopka({ watek }) {
   // dotknięcie pigułki (pointerdown przed „click”) już pyta o opcje, jeśli pamięć jest pusta albo stara
   const pig = (co, tresc, tip, klasa) => html`<button type="button" class=${cx("j-pig", klasa, menu && menu.co === co && "is-otw")} title=${tip}
     aria-haspopup=${co === "fast" ? undefined : "dialog"} aria-expanded=${co === "fast" ? undefined : String(!!(menu && menu.co === co))}
-    onPointerDown=${co === "model" || co === "wysilek" ? () => opcjeWatku(watek, modelOpcji).catch(() => {}) : undefined}
+    onPointerDown=${!zmianyModelu && (co === "model" || co === "wysilek") ? () => opcjeWatku(watek, modelOpcji).catch(() => {}) : undefined}
     onClick=${(e) => otworz(co, e)}>${tresc}</button>`;
   const zamknij = () => setMenu(null);
   // model z serwera na tym komputerze, którego profile jeszcze nie znają (`podlacz`): najpierw podpięcie
   // (POST /app/lokalne, rust/jarvo-logika-instalacji/src/local_ai.rs), potem zwykłe /model
   const wybierz = async (m) => {
+    if (!nadalDostepny(watek, m)) return;
     if (m.biezacy) { zamknij(); return; }
     if (m.podlacz) {
       zamknij();
@@ -686,7 +703,7 @@ function Stopka({ watek }) {
   };
   const o = menu && zLicznikiem(menu.o, d);
   const wczytuje = (tytul, teraz) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span><span class="j-wys-teraz">${teraz}</span></div>
-    <p class="j-wm-pusto" role="status">${menu.blad
+    <p class="j-wm-pusto" role="status">${menu.blad === modelOpcji
       ? L("Nie udało się pobrać listy. Otwórz okno ponownie.", "Could not load choices. Reopen this window to try again.")
       : L("Wczytuję…", "Loading…")}</p>`;
   const trybPowod = dTryb ? ((isPL() ? dTryb.powod : dTryb.powod_en || dTryb.powod) || "") : "";
@@ -733,7 +750,8 @@ function Stopka({ watek }) {
     ${menu && menu.co === "tryb" && dTryb && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${T("tryb.tytul")} klasa="is-tryb">
       <${TrybWybor} info=${dTryb} onWybierz=${(t) => kom(`/tryb ${t}`)}/></${Wysuwka}>`}
     ${menu && menu.co === "wysilek" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wysiłek myślenia", "Thinking effort")} klasa="is-wysilek">
-      ${o ? html`<${WysilekWybor} poziomy=${o.poziomy} biezacy=${o.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/>`
+      ${!zmianyModelu && menu.oModel === modelOpcji && menu.o?.model === dModel
+        ? html`<${WysilekWybor} poziomy=${o.poziomy} biezacy=${o.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/>`
         : wczytuje(L("Wysiłek myślenia", "Thinking effort"), d.wysilek || "auto")}</${Wysuwka}>`}
     ${menu && menu.co === "kontekst" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Kontekst rozmowy", "Conversation context")} klasa="is-kontekst">
       <${KontekstWybor} d=${d} onKomenda=${kom}/></${Wysuwka}>`}`;
@@ -746,6 +764,22 @@ function Stopka({ watek }) {
 const tenModel = (m, x) => m.model === x.model && m.provider === x.provider;
 // wybór w liście startu: null = domyślny agenta (bez wyboru rozmowy), inaczej {model, provider} do POST /rozmowy
 const wyborStartu = (o, m) => (o.modele.some((x) => x.biezacy && tenModel(x, m)) ? null : { model: m.model, provider: m.provider });
+// Nazwa z profilu ma pierwszeństwo przed zapamiętaną listą. Bez potwierdzonego
+// modelu lub przy kilku dostawcach tej samej nazwy kliknięcie jest jawnym wyborem.
+function zDomyslnym(lista, profil) {
+  if (lista === profil) return lista;
+  const model = profil?.model;
+  let wybrany;
+  if (model) {
+    for (const m of lista.modele) {
+      if (m.model !== model) continue;
+      if (wybrany) { wybrany = null; break; }
+      wybrany = m;
+    }
+  }
+  if (lista.model === model && lista.modele.every((m) => !!m.biezacy === (m === wybrany))) return lista;
+  return { ...lista, model, modele: lista.modele.map((m) => !!m.biezacy === (m === wybrany) ? m : { ...m, biezacy: m === wybrany }) };
+}
 // lista do ModelWybor z zaznaczonym wyborem startu (bez wyboru: domyślny z opcji)
 const listaStartu = (o, wybor) => (wybor ? { ...o, modele: o.modele.map((m) => ({ ...m, biezacy: tenModel(m, wybor) })) } : o);
 
@@ -755,31 +789,38 @@ function ModelStartu({ agent }) {
   const [menu, setMenu] = useState(null);              // {kotwica, co: "model"|"lokalny"}
   const [blad, setBlad] = useState(false);
   const wybor = useSklep((s) => s.model_startu || null);
-  // Pigułka potrzebuje tylko nazwy. Spóźniona odpowiedź nie może przykryć otwartego już wybieraka.
-  const kolejnosc = useRef(0);
+  // Zamknięcie lub awaria listy nie przerywa sprawdzania nazwy. Dopiero gotowa lista zastępuje odczyt pigułki.
+  const kolejnosc = useRef({ nazwa: 0, lista: 0 });
   const url = `/opcje?agent=${encodeURIComponent(agent || "")}`;
   const listaStartowa = () => listaOpcji(url, "", () => zadanie("GET", url));
   const wczytaj = (lista, ponownie = 0) => {
-    const nr = ++kolejnosc.current;
+    const rodzaj = lista ? "lista" : "nazwa";
+    const nr = ++kolejnosc.current[rodzaj];
+    const poprzednia = lista && opcjeZPamieci(url);
     const wynik = lista ? listaStartowa() : zadanie("GET", `${url}&tylko=model`).then((r) => r.opcje);
     wynik.then((dane) => {
-      if (nr !== kolejnosc.current) return;
+      if (nr !== kolejnosc.current[rodzaj]) return;
       const wpis = OPCJE.get(url);
-      if (!lista && wpis?.o && wpis.o.model !== dane.model) wpis.t = 0;
-      setO(dane);
-      setBlad(false);
+      if (lista && (dane === poprzednia || wpis?.odswiezana)) {
+        // Wynik z pamięci karty lub serwera nie zastępuje odczytu domyślnego modelu.
+        setMenu((m) => m && m.lista !== dane ? { ...m, lista: dane } : m);
+      } else {
+        if (lista) kolejnosc.current.nazwa++;
+        else if (wpis?.o && wpis.o.model !== dane.model) wpis.t = 0;
+        setO(dane);
+        setBlad(false);
+      }
       // Tylko otwarty wybierak dopytuje o wynik odświeżenia na serwerze.
-      if (lista && wpis?.odswiezana && ponownie < 3) setTimeout(() => { if (nr === kolejnosc.current) wczytaj(true, ponownie + 1); }, 1000);
+      if (lista && wpis?.odswiezana && ponownie < 3) setTimeout(() => { if (nr === kolejnosc.current.lista) wczytaj(true, ponownie + 1); }, 1000);
     }, (e) => {
-      if (nr !== kolejnosc.current || ponownie) return;
+      if (nr !== kolejnosc.current[rodzaj] || ponownie) return;
       if (lista) {
         akcje._blad(e);
-        if (opcjeZPamieci(url)) return;
-        setMenu(null);
+        if (!opcjeZPamieci(url)) setMenu(null);
+        return;
       }
-      if (o?.model && lista) return;
       setBlad(true);
-      if (!e.status || e.status >= 500) setTimeout(() => { if (nr === kolejnosc.current) wczytaj(false); }, 5000);
+      if (!e.status || e.status >= 500) setTimeout(() => { if (nr === kolejnosc.current.nazwa) wczytaj(false); }, 5000);
     });
   };
   const pigulki = usePrzygotujOpcje(url, o?.model && !o.modele ? o.model : null,
@@ -789,7 +830,7 @@ function ModelStartu({ agent }) {
     setMenu(null);
     setBlad(false);
     wczytaj(false);
-    return () => { kolejnosc.current++; sklep.ustaw({ model_startu: null }); };
+    return () => { kolejnosc.current.nazwa++; kolejnosc.current.lista++; sklep.ustaw({ model_startu: null }); };
   }, [agent]);
   // Bez wyboru wiadomość idzie na domyślnym modelu z serwera, który mógł się zmienić na innym urządzeniu: do odpowiedzi
   // pigułka nie podaje żadnej nazwy, także tej z ostatniego wejścia.
@@ -799,9 +840,11 @@ function ModelStartu({ agent }) {
   const podpowiedz = model || !blad ? `${model || napis}: ${L("kliknij, żeby zmienić model", "click to change the model")}`
     : L("Nie udało się sprawdzić, który model odpowie. Kliknij, żeby spróbować ponownie.", "Could not check which model will reply. Click to try again.");
   // Zamknięty wybierak nie dopytuje już o wynik odświeżenia.
-  const zamknij = () => { kolejnosc.current++; setMenu(null); };
-  const lista = menu && (opcjeZPamieci(url) || menu.lista);
+  const zamknij = () => { kolejnosc.current.lista++; setMenu(null); };
+  const zapamietana = menu && (opcjeZPamieci(url) || menu.lista);
+  const lista = zapamietana && zDomyslnym(zapamietana, o);
   const wybierz = async (m) => {
+    if (!nadalDostepny(url, m)) return;
     zamknij();
     if (m.podlacz) {
       try { const r = await podlaczLokalny(m.podlacz); Komunikaty.pokaz(isPL() ? r.uwaga : r.uwaga_en || r.uwaga); } catch (e) { akcje._blad(e); return; }
