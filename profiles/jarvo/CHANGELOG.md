@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Panel przygotowuje listę modeli i poziomy wysiłku myślenia już po otwarciu rozmowy. Na telefonie i komputerze widzisz wybór od razu, także przy zakładaniu rozmowy. Gdy lista się odświeża, możesz nadal z niej korzystać.
 - Na telefonie możesz płynniej przewijać długą rozmowę do starszych wiadomości. Panel przygotowuje je z wyprzedzeniem, zamiast czekać, aż dojdziesz do góry ekranu.
 - Ponowne wysłanie tego samego długiego tekstu (wklejony log) nie zatrzymuje już wysyłania we wszystkich rozmowach: przy 20, 50 i 100 tys. znaków krótka wiadomość w innej rozmowie jest przyjmowana w pół sekundy (wcześniej od kilku do ponad 90 sekund).
 - Odpowiedź zatrzymana, przerwana restartem albo zgubiona zachowuje swój opis po następnych wiadomościach i odświeżeniu (wcześniej zmieniała się w „Odpowiedź się urwała” albo znikała); „Ponów” jest przy ostatniej pracy agenta.
