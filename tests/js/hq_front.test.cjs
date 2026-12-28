@@ -765,6 +765,18 @@ test("Doczytanie starszych wiadomości zostawia pierwszy widoczny dymek w tym sa
   assert.strictEqual(o.miejsce(id), y);
 });
 
+test("Dołożenie zapasu trzyma dół przed malowaniem także bez kotwiczenia przeglądarki", () => {
+  const o = oknoWatku();
+  o.el.scrollTo = () => { o.el.scrollTop = o.el.scrollHeight - o.el.clientHeight; };
+  o.rysuj();
+  o.gora();
+  o.el.scrollHeight += 240;
+  o.el.clientHeight -= 100;
+  o.rysuj();
+  assert.strictEqual(o.el.scrollTop, o.el.scrollHeight - o.el.clientHeight);
+  assert.ok(!o.klasa("j-dodolu"));
+});
+
 test("Odpowiedź pisana na dole nie ściąga widoku po kliknięciu „Wcześniejsze”, a samo dociąganie dalej ją śledzi", () => {
   for (const klik of [true, false]) {
     const o = oknoWatku(), dol = () => Math.max(0, o.el.scrollHeight - 600);
@@ -777,10 +789,12 @@ test("Odpowiedź pisana na dole nie ściąga widoku po kliknięciu „Wcześniej
     o.os.laduje = true;
     o.rysuj();
     o.rosnie("m4", 700);                                            // agent pisze w trakcie pobierania
+    if (!klik) assert.strictEqual(o.el.scrollTop, dol());
     o.os.laduje = false;
     o.os.pozycje.unshift(...Array.from({ length: 30 }, (_, i) => p(`s${i}`, { przebieg_id: `s${i}` })));
     o.rysuj();
-    assert.strictEqual(o.miejsce("m0"), 0);
+    if (klik) assert.strictEqual(o.miejsce("m0"), 0);
+    else assert.strictEqual(o.el.scrollTop, dol());
     o.rosnie("m4", 900);                                            // i pisze dalej
     if (klik) assert.strictEqual(o.miejsce("m0"), 0);
     else assert.strictEqual(o.el.scrollTop, dol());

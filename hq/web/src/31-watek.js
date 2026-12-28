@@ -215,7 +215,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     // W rozpędzie obraz może przejechać kilka ekranów, zanim React złoży porcję.
     // Samo otwarcie krótkiego okna nie jest pilne. wczesniej zapamiętuje już dymki.
     if (wGore && okna && granica !== undefined && t < 8 * el.clientHeight && wczesniej(false, true)) return;
-    if (naDole.current && doczytuje.current == null) widoczne.current = null;
+    if (naDole.current && !doczytuje.current?.klik) widoczne.current = null;
     else if (widoczne.current) zapamietajWidoczne();
   };
   // nowa treść (tresc) i zmiana wysokości samej osi (scroller: klawiatura telefonu zmienia --j-vh, a .jarvo-app jest
@@ -224,7 +224,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     const el = tresc.current;
     if (!el || !window.ResizeObserver) return undefined;
     const ro = new ResizeObserver(() => {
-      if (naDole.current && doczytuje.current == null) naDol(false);
+      if (naDole.current && !doczytuje.current?.klik) naDol(false);
       else trzymajWidoczne();
     });
     ro.observe(el);
@@ -244,7 +244,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   if (okna && os && pozycje.length) {
     od = kotwica.current ? pozycje.findIndex((x) => x.id === kotwica.current) : -1;
     if (od < 0) od = Os.poczatekOkna(pozycje, pozycje.length, granica);
-    else if (od && !os.laduje && doczytuje.current?.id === kotwica.current && doczytuje.current.tryb) {
+    else if (od && !os.laduje && doczytuje.current?.id === kotwica.current) {
       od = Os.poczatekOkna(pozycje, od, null, doczytuje.current.tryb);
     }
     // Podczas doczytywania znamy już koniec osi, ale jeszcze nie granicę nieprzeczytanych.
@@ -297,10 +297,12 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (!el || !o || (!od && !o.przed) || o.laduje || doczytuje.current != null) return;
     // Pobranie bez kliknięcia uzupełnia tylko pamięć. Dymki pojawią się w kolejnym
     // ruchu ku górze albo w ciszy, tak jak na pierwszej stronie.
-    const tryb = klik ? "start" : !od ? null : pilne ? "pilne" : "zapas";
-    doczytuje.current = { id: pierwsza, klik, tryb };
-    if (klik) cel.current = null;
-    zapamietajWidoczne();
+    if (klik || od) {
+      const tryb = klik ? "start" : pilne ? "pilne" : "zapas";
+      doczytuje.current = { id: pierwsza, klik, tryb };
+      if (klik) cel.current = null;
+      if (klik || !naDole.current) zapamietajWidoczne();
+    }
     if (od) odswiezOkno((n) => n + 1);
     else {
       pam.current.przedStrona = el.scrollHeight;
@@ -322,7 +324,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     odswiezOkno((n) => n + 1);
   };
   React.useLayoutEffect(() => {
-    trzymajWidoczne();
+    // Bez kotwiczenia przeglądarki nowa porcja przesuwa dół jeszcze przed pierwszym malowaniem.
+    if (doczytuje.current && naDole.current && !doczytuje.current.klik) naDol(false);
+    else trzymajWidoczne();
     if (skok.current) { const f = skok.current; skok.current = null; f(); }
     if (!os || os.laduje) return;
     // Przycisk to prośba o historię: odpowiedź pisana na dole nie ściąga już widoku, jeśli dół uciekł z ekranu. Samo
