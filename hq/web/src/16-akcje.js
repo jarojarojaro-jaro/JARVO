@@ -188,12 +188,12 @@ const akcje = {
           if (p.watek_id === id && wygaslo(p)) przebiegi[p.id] = { ...przebiegi[p.id], mozna_ponowic: false };
         }
         const os = osOdczytu(s.os[id]);
-        return {
+        return Os.bezPonowionych({
           ...s, przebiegi,
           // drugi odczyt zaraz po otwarciu zwykle nic nie wnosi: te same obiekty, więc rozmowa nie rysuje się drugi raz
           watki: r.po && JSON.stringify(s.watki[id]) === JSON.stringify(r.watek) ? s.watki : { ...s.watki, [id]: r.watek },
           os: os === s.os[id] ? s.os : { ...s.os, [id]: os },
-        };
+        }, id, r.os.ponowione);
       });
       if (Os.jestDalej(r.os, r.po)) akcje.dociagnijOs(id);
     });
@@ -257,8 +257,10 @@ const akcje = {
     st.pelny = false;
     api.rozmowy.os(id, calosc ? {} : Os.dalszyCiag(os0)).then((odp) => {
       st.proba = 0;
-      sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: Os.osStrona(calosc ? null : s.os[id], odp, calosc ? undefined : "po") },
-        przebiegi: Os.dodajPrzebiegi(s.przebiegi, odp.zatrzymane) }));
+      sklep.ustaw((s) => Os.bezPonowionych({
+        ...s, os: { ...s.os, [id]: Os.osStrona(calosc ? null : s.os[id], odp, calosc ? undefined : "po") },
+        przebiegi: Os.dodajPrzebiegi(s.przebiegi, odp.zatrzymane),
+      }, id, odp.ponowione));
       if (!calosc && Os.jestDalej(odp, os0.po)) st.jeszcze = true;
     }, (e) => {
       st.pelny = st.pelny || calosc;

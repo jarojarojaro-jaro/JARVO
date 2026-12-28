@@ -1571,6 +1571,24 @@ fn strona_osi_z_pamieci(
     );
     match strona {
         Ok(mut v) => {
+            if po_opt.is_some() {
+                // Przyrost nie powtarza starych błędów. Karta bez subskrypcji nie zna ich ponowień.
+                // Tury w kolejce można jeszcze anulować, więc nie kasują wpisu z pamięci karty.
+                let wynik = baza
+                    .zapytanie(
+                        "SELECT DISTINCT ponowienie_z FROM przebiegi WHERE watek_id = ? AND ponowienie_z IS NOT NULL \
+                         AND stan IN ('gotowe','blad','zatrzymane','przerwane','zgubione','wlaczony')",
+                        &[Wartosc::Text(wid.to_owned())],
+                    )
+                    .map_err(|_| BladTrasy::Wewnetrzny)?;
+                if !wynik.wiersze.is_empty() {
+                    let ids = wynik.wiersze.into_iter().filter_map(|mut w| match w.pop()? {
+                        Wartosc::Text(id) => Some(Value::String(id)),
+                        _ => None,
+                    });
+                    v["ponowione"] = Value::Array(ids.collect());
+                }
+            }
             bledy_tur(&db, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
             zatrzymane_strony(&stan.rej, &db, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
             crate::komendy::odtworz_komendy(&stan.rej, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
@@ -2219,6 +2237,27 @@ mod testy_osi {
             assert_eq!(strona["zatrzymane"][0]["id"], panel.tura, "{strona}");
             assert_eq!(strona["zatrzymane"][0]["mozna_ponowic"], false);
         }
+    }
+
+    #[tokio::test]
+    async fn przyrost_osi_zwraca_ponowienia_z_innej_karty() {
+        let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+        ustaw_ture(&panel, &panel.tura, json!({"stan": "zatrzymane"}));
+        let app = router(panel.rej.home().to_path_buf(), panel.rej.clone());
+        let os = async |po: &str| -> Value {
+            let uri = format!("/rozmowy/{}/os?po={po}", panel.wid);
+            let req = Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+            let odp = app.clone().oneshot(req).await.unwrap();
+            serde_json::from_slice(&axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap()).unwrap()
+        };
+        let pierwsza = os("").await;
+        let po = pierwsza["po"].as_str().unwrap();
+        let druga = panel.tura(&panel.wid, "run_2");
+        ustaw_ture(&panel, &druga, json!({"stan": "anulowane", "ponowienie_z": panel.tura}));
+        assert_eq!(os(po).await["ponowione"], Value::Null);
+        let trzecia = panel.tura(&panel.wid, "run_3");
+        ustaw_ture(&panel, &trzecia, json!({"stan": "gotowe", "ponowienie_z": panel.tura}));
+        assert_eq!(os(po).await["ponowione"], json!([panel.tura]));
     }
 
     /// Plan 323, nr 7: zatrzymana tura po następnej wiadomości i odświeżeniu pokazywała się jako urwana odpowiedź.

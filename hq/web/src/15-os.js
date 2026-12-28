@@ -61,6 +61,19 @@ const Os = (() => {
   }
 
   // ------------------------------------------------------------------------------------------- oś wątku
+  // Przyrost może unieważnić stary błąd lub dymek, nawet gdy nie zawiera żadnej nowej pozycji.
+  function bezPonowionych(s, id, ids) {
+    if (!ids?.length) return s;
+    const ponowione = new Set(ids), os = s.os[id];
+    let przebiegi = s.przebiegi, osie = s.os;
+    for (const pid of ponowione) if (przebiegi[pid]) {
+      if (przebiegi === s.przebiegi) przebiegi = { ...przebiegi };
+      delete przebiegi[pid];
+    }
+    const znika = (x) => x.rodzaj === "blad_tury" && ponowione.has(x.przebieg_id);
+    if (os?.pozycje.some(znika)) osie = { ...osie, [id]: { ...os, pozycje: os.pozycje.filter((x) => !znika(x)) } };
+    return osie === s.os && przebiegi === s.przebiegi ? s : { ...s, os: osie, przebiegi };
+  }
   // strona osi: `kierunek` "przed" (starsze, na początek), "po" (nowsze, na koniec) albo brak (najnowsza strona).
   // Pozycje o znanym id podmieniane w miejscu; `pelny` (kompresja) zastępuje wszystko. Nowe wiersze agenta ze strony
   // „po” stają przed wpisami panelu o późniejszym czasie, jak w scalaniu serwera (25.11: odpowiedź Jarva z 876,25
@@ -982,7 +995,8 @@ const Os = (() => {
   }
 
   return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, dalszyCiag, osWpis,
-    zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku, ponowioneTury,
+    zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
+    ponowioneTury, bezPonowionych,
     noweOdTad, poczatekOkna, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, trwaMysl, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,

@@ -1814,6 +1814,17 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
     { pozycje: [strona.pozycje[0]], zatrzymane: [poprzednia] },
     { pozycje: [{ ...strona.pozycje[1], zatrzymany: null, mozna_ponowic: true, blad: { kod: "przerwana_restartem" } }] },
   ]) {
+    for (const powrot of [true, false]) {
+      const nowa = { po: "k2", pozycje: [dalej[1]], ponowione: ["p1"] };
+      const widoczne = await stan([{ ...os, po: "k1" }, nowa], async (a) => {
+        await a.otworzWatek("w1");
+        if (powrot) {
+          a.zapomnijWatek("w1");
+          await a.otworzWatek("w1", true);
+        } else a.dociagnijOs("w1");
+      });
+      eq(widoczne.map(([id]) => id), os.pozycje[0].id === "m1" ? ["m1", "a2"] : ["a2"]);
+    }
     await stan([{ ...os, po: "k1" }, { po: "k2", pozycje: dalej }], async (a, sklep) => {
       const moze = () => {
         const s = sklep.stan(), x = Os.widok(s.os.w1.pozycje, Object.values(s.przebiegi)).find((x) => x.id === "z:p1" || x.id === "t1");
