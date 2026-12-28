@@ -7350,6 +7350,7 @@ for (const jezyk of ["pl", "en"]) {
         stary?.koniec?.();
         efekty[n] = { deps, koniec: f() };
       },
+      Leniwy() {},
       Komunikaty: { pokaz: (tekst) => bledy.push(tekst) },
       Komendy: { komendaModelu: (m) => `/model ${m.model}`, wykonaj: () => new Promise((ok) => komendy.push(ok)) },
       akcje: { _blad: (e) => bledy.push(e) }, api: { limity: async () => ({}), rozmowy: {
@@ -7481,9 +7482,28 @@ for (const jezyk of ["pl", "en"]) {
     okno("w1").props.onZamknij();
     klik("w1", 1);
     czeka();
-    pytania[6].ok(odpowiedz(["high", "xhigh"]));
+    const przedZapisem = odpowiedz(["high", "xhigh"]);
+    przedZapisem.opcje.sesja = { nazwa: "test" };
+    pytania[6].ok(przedZapisem);
     await chwila();
     eq(okno("w1").dzieci[0].props.poziomy, ["high", "xhigh"]);
+    okno("w1").props.onZamknij();
+    klik("w1", 0);
+    okno("w1").dzieci[0].props.onDodaj();
+    okno("w1").dzieci[0].props.onZapisano();
+    pytania[7].nie("offline");
+    await chwila();
+    okno("w1").dzieci[0].props.onWroc();
+    czeka();
+    const poZapisie = odpowiedz(["high"]);
+    poZapisie.opcje.modele.push({ model: "nowy" });
+    pytania[8].ok(poZapisie);
+    await chwila();
+    const wybor = okno("w1").dzieci[0].props;
+    assert.strictEqual(wybor.o.modele.at(-1).model, "nowy");
+    await wybor.onWybierz(wybor.o.modele.at(-1));
+    eq(komendy.length, 3);
+    komendy[2]();
   })());
   ASYNC.push((async function modelPrzedOtwarciemWyboru() {
     const stany = [null, null, null, false], ref = {}, efekty = [], pytania = [], zegary = [], bledy = [];
@@ -7496,6 +7516,7 @@ for (const jezyk of ["pl", "en"]) {
         ref.current ??= v;
         return ref;
       },
+      Leniwy() {},
       akcje: { _blad: (e) => bledy.push(e.status) }, Date: { now: () => teraz },
       document: { addEventListener() {}, removeEventListener() {} }, window: {}, clearTimeout() {},
       html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useMemo: (f) => f(), useEffect: (f) => efekty.push(f),
@@ -7641,6 +7662,15 @@ for (const jezyk of ["pl", "en"]) {
     eq(lista().o.modele.map((m) => m.biezacy), [false, true]);
     await lista().onWybierz(lista().o.modele[1]);
     eq(wybory.at(-1), null);
+    pigulka().props.onClick({ currentTarget: przycisk });
+    lista().onLokalny();
+    lista().onZapisano();
+    lista().onWroc();
+    assert.ok(JSON.stringify(render()).includes(jezyk === "pl" ? "Wczytuję…" : "Loading…"));
+    pytania.at(-1).ok({ opcje: { model: "b", modele: [b, { model: "lokalny", provider: "local-ai" }] } });
+    await chwila();
+    await lista().onWybierz(lista().o.modele[1]);
+    eq(wybory.at(-1), { model: "lokalny", provider: "local-ai" });
   })());
 
   ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {
