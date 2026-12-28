@@ -195,7 +195,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   };
   // dół trzyma przewinięcie właściciela w górę; ruch w dół (gładkie przewinięcie na dół w toku, kotwica przeglądarki)
   // nie odkleja, więc treść dopisana w trakcie animacji dalej ciągnie oś na dół
-  const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0 });
+  const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0, ponowOd: 0 });
   const odlozZapas = () => { pam.current.zapasOd = performance.now() + 140; };
   const naScroll = (e) => {
     // Po schowaniu Activity może jeszcze dojść zdarzenie przewinięcia poprzedniego widoku.
@@ -271,7 +271,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       schowana.current = true;
       ustawiona.current = false;
       naDole.current = true;
-      pam.current.t = pam.current.przedStrona = 0;
+      pam.current.t = pam.current.przedStrona = pam.current.ponowOd = 0;
       nieprzeczytane0.current = kotwica.current = doczytuje.current = skok.current = widoczne.current = cel.current = null;
       nowe.current = undefined;
     };
@@ -310,6 +310,10 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     }
     if (od) odswiezOkno((n) => n + 1);
     else {
+      // Przy braku sieci odrzucenie żądania bywa szybsze od kolejnej klatki.
+      const teraz = performance.now();
+      if (!klik && teraz < pam.current.ponowOd) return;
+      pam.current.ponowOd = teraz + 3000;
       pam.current.przedStrona = el.scrollHeight;
       akcje.wczesniejsze(id);
     }

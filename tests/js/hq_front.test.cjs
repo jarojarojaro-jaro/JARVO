@@ -688,6 +688,27 @@ test("Strona pobiera się jeszcze w rozpędzie, a duża porcja dochodzi kilka ek
   assert.strictEqual(o.narysowane()[0], "s6");
 });
 
+test("Brak sieci: sześćdziesiąt przewinięć wysyła tylko jedno żądanie, przycisk nie czeka", () => {
+  const o = oknoWatku();
+  o.os.pozycje.length = 5;
+  o.rysuj();
+  for (let i = 0; i < 60; i++) {
+    o.przewin(1600 - i * 10);
+    o.os.laduje = true;
+    o.rysuj();
+    o.os.laduje = false;
+    o.rysuj();
+    o.minelo(16);
+  }
+  assert.strictEqual(o.pobrania(), 1);
+  o.klasa("j-link j-wczesniej").onClick();
+  assert.strictEqual(o.pobrania(), 2);
+  o.rysuj();
+  o.minelo(3000);
+  o.przewin(900);
+  assert.strictEqual(o.pobrania(), 3);
+});
+
 test("Zapas kończy się po dziesięciu ekranach, w oszczędnym nie rusza i nie pobiera stron na dole", () => {
   const o = oknoWatku();
   o.el.scrollHeight = 8000;
