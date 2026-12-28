@@ -203,7 +203,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0, ponowOd: 0, odstep: 0, kursor: null });
   const odlozZapas = () => { pam.current.zapasOd = Math.max(pam.current.zapasOd, performance.now() + 140); };
   const przytrzymaj = (e) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const suwak = e.pointerType === "mouse" || e.pointerType === "pen";
+    if (suwak && e.button !== 0) return;
     const m = pam.current;
     if (!m.palce) {
       m.palce = new Set();
@@ -228,7 +229,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       // Natywny suwak może przejąć pointerup. Zwykły scroll nie ma buttons,
       // więc sam ruch suwaka nie jest dowodem puszczenia przycisku.
       const sprawdz = (z) => {
-        if (m.mysz != null && z.buttons != null && !(z.buttons & 1) && (!z.pointerType || z.pointerType === "mouse")) pusc(m.mysz);
+        if (m.mysz != null && z.buttons != null && !(z.buttons & 1) && (!z.pointerType || z.pointerType === "mouse" || z.pointerType === "pen")) pusc(m.mysz);
       };
       const zwolnij = (z) => pusc(z.pointerId);
       window.addEventListener("pointerup", zwolnij, opcje);
@@ -246,8 +247,11 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       m.palce.clear();
       if (m.mysz != null) m.palce.add(m.mysz);
     }
+    if (suwak) {
+      if (m.mysz != null) m.palce.delete(m.mysz);
+      m.mysz = e.pointerId;
+    }
     m.palce.add(e.pointerId);
-    if (e.pointerType === "mouse") m.mysz = e.pointerId;
   };
   const naScroll = (e) => {
     // Po schowaniu Activity może jeszcze dojść zdarzenie przewinięcia poprzedniego widoku.

@@ -958,7 +958,7 @@ test("Każda porcja czeka na ciszę po montażu, pisaniu i wzroście odpowiedzi 
 });
 
 test("Chwycony suwak nie powiększa okna, ale ruch palcem w tym samym miejscu tak", () => {
-  for (const pointerType of ["mouse", "touch"]) {
+  for (const pointerType of ["mouse", "pen", "touch"]) {
     const o = oknoWatku();
     o.rysuj();
     const sprzataj = o.zapas();
@@ -966,15 +966,28 @@ test("Chwycony suwak nie powiększa okna, ale ruch palcem w tym samym miejscu ta
     o.przewin(1200);
     o.minelo(600);
     o.rysuj();
-    assert.strictEqual(o.narysowane()[0], pointerType === "mouse" ? "m32" : "m8");
+    assert.strictEqual(o.narysowane()[0], pointerType === "touch" ? "m8" : "m32");
     o.wskaznik("pointerup");
-    if (pointerType === "mouse") {
+    if (pointerType !== "touch") {
       o.minelo(200);
       o.rysuj();
       assert.strictEqual(o.narysowane()[0], "m28");
     }
     sprzataj();
   }
+});
+
+test("Po zgubionym puszczeniu rysika nowy chwyt i uniesienie końcówki odblokowują zapas", () => {
+  const o = oknoWatku();
+  o.rysuj();
+  const sprzataj = o.zapas(), pole = o.klasa("j-watek-s");
+  for (const pointerId of [7, 9]) pole.onPointerDown({ pointerType: "pen", pointerId, button: 0 });
+  o.minelo(500);
+  o.wskaznik("pointermove", 9, { pointerType: "pen", buttons: 0 });
+  o.minelo(200);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m28");
+  sprzataj();
 });
 
 test("Po zgubieniu pointerup suwaka kółko, powrót do okna i ruch myszy odblokowują historię", () => {
