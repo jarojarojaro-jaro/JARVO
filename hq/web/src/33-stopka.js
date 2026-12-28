@@ -453,11 +453,13 @@ function listaOpcji(klucz, model, pobierz) {
     if (x.w) return x.w;
     if (x.t && Date.now() - x.t < OPCJE_MS) return Promise.resolve(x.o);
   }
-  const wpis = { model, t: 0, o: x?.o };
+  // Lista modeli może zostać z poprzedniej odpowiedzi, ale jej skala wysiłku należy do oModel.
+  const wpis = { model, t: 0, o: x?.o, oModel: x?.oModel };
   OPCJE.set(klucz, wpis);
   wpis.w = pobierz().then((r) => {
     wpis.w = null;
     wpis.o = r.opcje;
+    wpis.oModel = model;
     wpis.odswiezana = r.odswiezana;
     // Lista niepełna, pusta albo odświeżana na serwerze: następne otwarcie pyta na nowo.
     if (!r.odswiezana && !r.opcje.niepelne && r.opcje.modele?.length) wpis.t = Date.now();
@@ -564,7 +566,7 @@ function Stopka({ watek }) {
   const praca = useSklep((s) => Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)).length > 0);
   const [d, setD] = useState(null);
   const [nr, setNr] = useState(0);
-  const [zmianaModelu, setZmianaModelu] = useState(false);
+  const [zmianyModelu, setZmianyModelu] = useState(0);
   const [menu, setMenu] = useState(null);           // {co: model|wysilek|kontekst|limit, kotwica, o}
   const limity = useLimity();
   const telefon = useTelefon();
@@ -604,17 +606,21 @@ function Stopka({ watek }) {
   useEffect(() => { sklep.ustaw((s) => zTrybem(s, watek, dTryb)); }, [watek, dTryb]);
   const modelOpcji = `${dDostawca}:${dModel}`;
   const odswiezOpcje = (naZyczenie = false) => {
+    if (zmianyModelu) return;
     const wynik = opcjeWatku(watek, modelOpcji);
     const wpis = OPCJE.get(watek);
     wynik.then((o) => {
-      if (wpis === OPCJE.get(watek)) setMenu((m) => m?.watek === watek && m.o !== o ? { ...m, o } : m);
+      if (wpis !== OPCJE.get(watek)) return;
+      if (o.model !== dModel) wpis.t = 0;
+      setMenu((m) => m?.watek === watek && (m.o !== o || o.model !== dModel)
+        ? { ...m, o, oModel: wpis.oModel, blad: o.model !== dModel ? modelOpcji : null } : m);
     }, (e) => {
       if (wpis !== OPCJE.get(watek)) return;
       if (naZyczenie) akcje._blad(e);
-      setMenu((m) => m?.watek === watek && !m.o ? { ...m, blad: true } : m);
+      setMenu((m) => m?.watek === watek ? { ...m, blad: modelOpcji } : m);
     });
   };
-  const pigulki = usePrzygotujOpcje(watek, jest && !zmianaModelu ? modelOpcji : null, odswiezOpcje);
+  const pigulki = usePrzygotujOpcje(watek, jest && !zmianyModelu ? modelOpcji : null, odswiezOpcje);
   if (!jest) return html`<span class="j-rozpych"></span>`;
   // model, wysiłek i tryb szybki cicho (stan widać w stopce, bez wpisu w rozmowie); odmowa jako komunikat. Pigułka
   // pokazuje wybór od razu (licznik po komendzie potwierdza albo cofa), opcje po zmianie modelu trzeba pobrać na nowo
@@ -632,7 +638,7 @@ function Stopka({ watek }) {
     if (nazwa === "effort" && arg) setD((s) => s && { ...s, wysilek: arg });
     if (nazwa === "fast" && arg) setD((s) => s && { ...s, fast: arg === "on" });
     // Nie pytaj o poziomy dla optymistycznego wyboru przed wykonaniem komendy.
-    if (nazwa === "model") setZmianaModelu(true);
+    if (nazwa === "model") setZmianyModelu((n) => n + 1);
     let udane = false;
     try {
       const odp = await Komendy.wykonaj({ watek, tekst: t, cicho });
@@ -643,7 +649,7 @@ function Stopka({ watek }) {
     if (nazwa === "model") {
       const wpis = OPCJE.get(watek);
       if (wpis) OPCJE.set(watek, { o: wpis.o });
-      setZmianaModelu(false);
+      setZmianyModelu((n) => n - 1);
     }
     setNr((n) => n + 1);
     return udane;
@@ -653,9 +659,10 @@ function Stopka({ watek }) {
     if (menu && menu.kotwica === kotwica) { setMenu(null); return; }
     if (co === "fast") { kom(`/fast ${d.fast ? "off" : "on"}`); return; }
     if (co === "limit") otworzLimit();
-    else if (co === "model" && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS) limityWczytaj(true);
+    else if (co === "model" && !zmianyModelu && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS) limityWczytaj(true);
     if (co === "kontekst" || co === "limit" || co === "tryb") { setMenu({ co, kotwica }); return; }
-    setMenu({ co, kotwica, watek, o: opcjeZPamieci(watek) });
+    const wpis = OPCJE.get(watek);
+    setMenu({ co, kotwica, watek, o: wpis?.o, oModel: wpis?.oModel });
     odswiezOpcje(true);
   };
   const poZapisie = () => {
@@ -668,7 +675,7 @@ function Stopka({ watek }) {
   // dotknięcie pigułki (pointerdown przed „click”) już pyta o opcje, jeśli pamięć jest pusta albo stara
   const pig = (co, tresc, tip, klasa) => html`<button type="button" class=${cx("j-pig", klasa, menu && menu.co === co && "is-otw")} title=${tip}
     aria-haspopup=${co === "fast" ? undefined : "dialog"} aria-expanded=${co === "fast" ? undefined : String(!!(menu && menu.co === co))}
-    onPointerDown=${co === "model" || co === "wysilek" ? () => opcjeWatku(watek, modelOpcji).catch(() => {}) : undefined}
+    onPointerDown=${!zmianyModelu && (co === "model" || co === "wysilek") ? () => opcjeWatku(watek, modelOpcji).catch(() => {}) : undefined}
     onClick=${(e) => otworz(co, e)}>${tresc}</button>`;
   const zamknij = () => setMenu(null);
   // model z serwera na tym komputerze, którego profile jeszcze nie znają (`podlacz`): najpierw podpięcie
@@ -686,7 +693,7 @@ function Stopka({ watek }) {
   };
   const o = menu && zLicznikiem(menu.o, d);
   const wczytuje = (tytul, teraz) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span><span class="j-wys-teraz">${teraz}</span></div>
-    <p class="j-wm-pusto" role="status">${menu.blad
+    <p class="j-wm-pusto" role="status">${menu.blad === modelOpcji
       ? L("Nie udało się pobrać listy. Otwórz okno ponownie.", "Could not load choices. Reopen this window to try again.")
       : L("Wczytuję…", "Loading…")}</p>`;
   const trybPowod = dTryb ? ((isPL() ? dTryb.powod : dTryb.powod_en || dTryb.powod) || "") : "";
@@ -733,7 +740,8 @@ function Stopka({ watek }) {
     ${menu && menu.co === "tryb" && dTryb && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${T("tryb.tytul")} klasa="is-tryb">
       <${TrybWybor} info=${dTryb} onWybierz=${(t) => kom(`/tryb ${t}`)}/></${Wysuwka}>`}
     ${menu && menu.co === "wysilek" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wysiłek myślenia", "Thinking effort")} klasa="is-wysilek">
-      ${o ? html`<${WysilekWybor} poziomy=${o.poziomy} biezacy=${o.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/>`
+      ${!zmianyModelu && menu.oModel === modelOpcji && menu.o?.model === dModel
+        ? html`<${WysilekWybor} poziomy=${o.poziomy} biezacy=${o.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/>`
         : wczytuje(L("Wysiłek myślenia", "Thinking effort"), d.wysilek || "auto")}</${Wysuwka}>`}
     ${menu && menu.co === "kontekst" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Kontekst rozmowy", "Conversation context")} klasa="is-kontekst">
       <${KontekstWybor} d=${d} onKomenda=${kom}/></${Wysuwka}>`}`;

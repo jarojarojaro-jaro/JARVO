@@ -7321,6 +7321,7 @@ for (const jezyk of ["pl", "en"]) {
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
     const pytania = [], bledy = [], stany = [], efekty = [], nasluch = new Set(), wolne = new Set();
     let i, j, widok, teraz = 100000, model = "a";
+    const komendy = [];
     const document = { hidden: true, addEventListener: (_, f) => nasluch.add(f), removeEventListener: (_, f) => nasluch.delete(f) };
     const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl, document,
       html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useTelefon: () => false,
@@ -7345,6 +7346,7 @@ for (const jezyk of ["pl", "en"]) {
         stary?.koniec?.();
         efekty[n] = { deps, koniec: f() };
       },
+      Komendy: { komendaModelu: (m) => `/model ${m.model}`, wykonaj: () => new Promise((ok) => komendy.push(ok)) },
       akcje: { _blad: (e) => bledy.push(e) }, api: { limity: async () => ({}), rozmowy: {
         licznik: async () => ({ licznik: { model, wysilek: "high" } }),
         opcje: (w) => new Promise((ok, nie) => pytania.push({ w, ok, nie })),
@@ -7355,7 +7357,11 @@ for (const jezyk of ["pl", "en"]) {
     const chwila = () => new Promise((ok) => setImmediate(ok));
     const widocznosc = () => nasluch.forEach((f) => f());
     const bezczynnie = () => { for (const f of wolne) f(); };
-    const klik = (w, n) => render(w)[0].dzieci.filter((x) => x?.typ === "button")[n].props.onClick({ currentTarget: {} });
+    const klik = (w, n) => {
+      const p = render(w)[0].dzieci.filter((x) => x?.typ === "button")[n].props;
+      p.onPointerDown?.();
+      p.onClick({ currentTarget: {} });
+    };
     const okno = (w) => render(w).find((x) => x?.typ?.name === "Wysuwka");
     const odpowiedz = (poziomy) => ({ opcje: { model, poziomy, modele: [{ model, biezacy: true }] } });
     render();
@@ -7388,12 +7394,20 @@ for (const jezyk of ["pl", "en"]) {
     pytania[1].ok(odpowiedz(["high", "max"]));
     await chwila();
     eq(okno("w1").dzieci[0].props.poziomy, ["high", "max"]);
+    const czeka = () => {
+      const ok = okno("w1");
+      assert.ok(JSON.stringify(ok).includes(jezyk === "pl" ? "Wczytuję…" : "Loading…"));
+      assert.ok(!ok.dzieci[0].props?.poziomy);
+    };
     model = "b";
     widocznosc();
     await chwila();
-    render();
+    czeka(); // licznik zmienił się przy otwartej tarczy
     widok(true);
     bezczynnie();
+    okno("w1").props.onZamknij();
+    klik("w1", 1);
+    czeka(); // zapytanie o b jeszcze trwa
     pytania[2].ok(odpowiedz(["low", "high"]));
     await chwila();
     eq(okno("w1").dzieci[0].props.poziomy, ["low", "high"]);
@@ -7416,6 +7430,41 @@ for (const jezyk of ["pl", "en"]) {
     await chwila();
     eq(okno("w2").dzieci[0].props.poziomy, ["high"]);
     eq(pytania.map((x) => x.w), ["w1", "w1", "w1", "w2", "w2"]);
+    okno("w2").props.onZamknij();
+    render("w1");
+    await chwila();
+    for (const nowy of ["c", "d"]) {
+      klik("w1", 0);
+      okno("w1").dzieci[0].props.onWybierz({ model: nowy });
+      klik("w1", 1);
+      czeka();
+      eq(pytania.length, 5);
+      okno("w1").props.onZamknij();
+    }
+    model = "c";
+    komendy[0]();
+    await chwila();
+    klik("w1", 1);
+    czeka();
+    eq(pytania.length, 5);
+    model = "d";
+    komendy[1]();
+    await chwila();
+    render();
+    await chwila();
+    czeka();
+    widok(true);
+    bezczynnie();
+    czeka();
+    pytania[5].nie("offline");
+    await chwila();
+    assert.match(JSON.stringify(okno("w1")), jezyk === "pl" ? /Otwórz okno ponownie/ : /Reopen this window/);
+    okno("w1").props.onZamknij();
+    klik("w1", 1);
+    czeka();
+    pytania[6].ok(odpowiedz(["high", "xhigh"]));
+    await chwila();
+    eq(okno("w1").dzieci[0].props.poziomy, ["high", "xhigh"]);
   })());
   ASYNC.push((async function modelPrzedOtwarciemWyboru() {
     const stany = [null, null, null, false], ref = { current: 0 }, efekty = [], pytania = [], zegary = [];
