@@ -7718,6 +7718,17 @@ for (const jezyk of ["pl", "en"]) {
     pytania.at(-1).ok({ opcje: { model: "a", modele: [a] } });
     await chwila();
     eq((zmiana ? lista() : przed).o.modele.map((m) => m.model), ["a"]);
+    // Awaria odświeżenia po zapisie nie zamyka potwierdzenia instalacji.
+    lista().onLokalny();
+    lista().onZapisano();
+    pytania.at(-1).nie({ status: 502 });
+    await chwila();
+    eq(bledy.at(-1), 502);
+    assert.strictEqual(lista().nazwa, "ModelLokalny");
+    lista().onWroc();
+    pytania.at(-1).ok({ opcje: { model: "a", modele: [a, b] } });
+    await chwila();
+    eq(lista().o.modele.map((m) => m.model), ["a", "b"]);
   })());
 
   ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {
