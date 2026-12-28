@@ -559,6 +559,7 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
     BanerRozmowcy: 0, PasekPodagentow: 0, useRef: ref, useCallback: (f) => f, useKartyWatku() {}, czekaNaTak: () => false,
     useEffect(f) { if (String(f).includes("new ResizeObserver")) obserwuj = f; if (String(f).includes("new IntersectionObserver")) pilnujGory = f; },
     performance: { now: () => teraz }, setTimeout: pozniej, clearTimeout: odwolaj,
+    Zasoby: { oszczednie: () => !!stan.oszczednie },
     IntersectionObserver: class { constructor(f) { this.f = f; } observe() { obserwatorzy.add(this); } disconnect() { obserwatorzy.delete(this); } },
     ResizeObserver: class { constructor(f) { urosla = f; } observe() {} },
     useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
@@ -582,14 +583,20 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
   };
   const przewin = (t) => { el.scrollTop = t; klasa("j-watek-s").onScroll({ currentTarget: el }); };
   const rosnie = (id, px) => { wysokosci[id] = px; obserwuj(); urosla(); };
-  const zapas = () => pilnujGory();
+  const przeciecie = (...stany) => {
+    for (const io of obserwatorzy) io.f(stany.map((isIntersecting) => ({ isIntersecting })));
+  };
+  const zapas = () => {
+    const sprzataj = pilnujGory();
+    przeciecie(el.scrollTop < 10 * el.clientHeight);
+    return sprzataj;
+  };
   const gora = (ms = 500) => {
     const sprzataj = zapas();
-    for (const io of obserwatorzy) io.f([{ isIntersecting: true }]);
     minelo(ms);
-    sprzataj();
+    sprzataj?.();
   };
-  return { os, watek, trasa, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, minelo, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  return { os, watek, trasa, stan, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, przeciecie, minelo, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -669,7 +676,6 @@ test("Strona pobiera się jeszcze w rozpędzie, a duża porcja dochodzi kilka ek
   o.el.scrollTo = () => { o.el.scrollTop = 7000; };
   o.rysuj();
   o.przewin(5500);
-  o.gora(0);
   assert.strictEqual(o.pobrania(), 1);
   o.os.laduje = true;
   o.rysuj();
@@ -682,16 +688,46 @@ test("Strona pobiera się jeszcze w rozpędzie, a duża porcja dochodzi kilka ek
   assert.strictEqual(o.narysowane()[0], "s6");
 });
 
+test("Zapas kończy się po dziesięciu ekranach, w oszczędnym nie rusza i nie pobiera stron na dole", () => {
+  const o = oknoWatku();
+  o.el.scrollHeight = 8000;
+  o.el.scrollTo = () => { o.el.scrollTop = 7400; };
+  o.rysuj();
+  const sprzataj = o.zapas();
+  o.minelo(1000);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m32");
+  o.przewin(5600);
+  o.przeciecie(true);
+  o.przeciecie(false);
+  o.minelo(500);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m32");
+  sprzataj();
+  o.stan.oszczednie = true;
+  o.gora();
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m32");
+  o.przewin(3500);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m8");
+  const k = oknoWatku();
+  k.os.pozycje.length = 5;
+  k.rysuj();
+  k.gora();
+  assert.strictEqual(k.pobrania(), 0);
+});
+
 test("Zapas nad osią czeka do końca rozpędu i nie dochodzi po schowaniu rozmowy", () => {
   const o = oknoWatku();
-  o.el.scrollHeight = 13000;
-  o.el.scrollTo = () => { o.el.scrollTop = 12400; };
+  o.el.scrollHeight = 6500;
+  o.el.scrollTo = () => { o.el.scrollTop = 5900; };
   o.rysuj();
   const pierwsza = o.narysowane()[0], sprzataj = o.zapas();
   o.minelo(250);
-  o.przewin(11000);
+  o.przewin(5600);
   o.minelo(100);
-  o.przewin(10000);
+  o.przewin(5400);
   o.minelo(100);
   o.rysuj();
   assert.strictEqual(o.narysowane()[0], pierwsza);
@@ -700,7 +736,7 @@ test("Zapas nad osią czeka do końca rozpędu i nie dochodzi po schowaniu rozmo
   sprzataj();
   assert.notStrictEqual(o.narysowane()[0], pierwsza);
   const druga = o.narysowane()[0], schowaj = o.zapas();
-  o.przewin(9000);
+  o.przewin(5100);
   o.minelo(50);
   schowaj();
   o.minelo(500);
@@ -782,9 +818,11 @@ test("Odpowiedź pisana na dole nie ściąga widoku po kliknięciu „Wcześniej
     const o = oknoWatku(), dol = () => Math.max(0, o.el.scrollHeight - 600);
     Object.defineProperty(o.el, "scrollHeight", { get: () => o.narysowane().reduce((s, id) => s + (o.wysokosci[id] ?? 60), 0) });
     o.el.scrollTo = () => { o.el.scrollTop = dol(); };
-    o.os.pozycje.length = 5;                                        // cała rozmowa mieści się na ekranie
+    o.os.pozycje.length = 5;
+    if (!klik) o.wysokosci.m4 = 500;
     o.rysuj();
-    if (klik) o.klasa("j-link j-wczesniej").onClick(); else o.gora();
+    if (klik) o.klasa("j-link j-wczesniej").onClick();
+    else { o.przewin(0); o.przewin(dol()); }                        // powrót na dół w czasie pobierania
     assert.strictEqual(o.pobrania(), 1);
     o.os.laduje = true;
     o.rysuj();
@@ -833,11 +871,14 @@ test("Wróć do zadań: nagłówek bloku staje pod górną krawędzią i zostaje
     o.rosnie(o.narysowane().at(-1), 700);                           // agent pisze na dole
     zdarzenie();
     assert.strictEqual(o.miejsce("z"), stoi);
-    while (!o.pobrania()) { o.gora(); o.rysuj(); zdarzenie(); }     // starsze wiadomości z pamięci, potem z serwera
+    while (o.narysowane()[0] !== "m0") { o.gora(); o.rysuj(); zdarzenie(); }
+    assert.strictEqual(o.pobrania(), 0);                            // sam skok nie pobiera historii
     o.os.laduje = true;
     o.rysuj();
     o.os.laduje = false;
     o.os.pozycje.unshift(...Array.from({ length: 30 }, (_, i) => p(`s${i}`, { przebieg_id: `s${i}` })));
+    o.rysuj();
+    o.gora();
     o.rysuj();
     zdarzenie();
     o.rosnie("s29", 340);                                           // obraz nad blokiem dostaje wysokość
@@ -1094,7 +1135,7 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   const r = miniReact(magazyn, () => Watek({ id: "w" }));
   const Io = obserwator(obserwowane.io), Ro = obserwator(obserwowane.ro);
   const ctx = vm.createContext({ ...r.haki, Os, T: slowa, isPL: () => jezyk === "pl", plytko, sklep: magazyn, useKartyWatku() {}, czekaNaTak: () => false,
-    performance, setTimeout, clearTimeout,
+    performance, setTimeout, clearTimeout, Zasoby: { oszczednie: () => false },
     IntersectionObserver: Io, ResizeObserver: Ro, window: { IntersectionObserver: Io, ResizeObserver: Ro },
     document: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, api: { rozmowy: {} }, Ruch: { zachowanie: () => "auto" },
     Strumien: { subskrybuj: () => new Promise(() => {}), naZdarzenie: (t, f) => { haki[t] = f; return () => {}; } },

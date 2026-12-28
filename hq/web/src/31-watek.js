@@ -214,7 +214,12 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
     // W rozpędzie obraz może przejechać kilka ekranów, zanim React złoży porcję.
     // Samo otwarcie krótkiego okna nie jest pilne. wczesniej zapamiętuje już dymki.
-    if (wGore && okna && granica !== undefined && t < 8 * el.clientHeight && wczesniej(false, true)) return;
+    if (wGore && okna && granica !== undefined) {
+      if (od && t < 8 * el.clientHeight && wczesniej(false, true)) return;
+      // Dopiero ruch czytającego po historię pozwala pobrać następną stronę.
+      if (!od && !d && os.przed && t < Math.max(10 * el.clientHeight, (el.scrollHeight - pam.current.przedStrona) / 2)
+          && wczesniej(false)) return;
+    }
     if (naDole.current && !doczytuje.current?.klik) widoczne.current = null;
     else if (widoczne.current) zapamietajWidoczne();
   };
@@ -342,24 +347,14 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   }, [pierwsza, os && os.laduje]);
   useEffect(() => {
     const el = gora.current, root = scroller.current;
-    if (!el || granica === undefined || !okna || (!od && !os?.przed)) return;
+    if (!el || granica === undefined || !okna || !od || Zasoby.oszczednie()) return;
     let koniec = false;
-    // Pobieraj bez czekania na ciszę. Przy kolejnych machnięciach rozpęd się sumuje,
-    // więc sięgamy po następną stronę w połowie obecnej, najpóźniej 10 ekranów przed końcem.
-    if (!od) {
-      const px = Math.max(10 * root.clientHeight, (root.scrollHeight - pam.current.przedStrona) / 2);
-      const strona = new IntersectionObserver(([w]) => {
-        if (!koniec && w.isIntersecting) wczesniej(false);
-      }, { root, rootMargin: `${px}px 0px 0px 0px` });
-      strona.observe(el);
-      return () => { koniec = true; strona.disconnect(); };
-    }
     // Małe porcje montuj w ciszy. Bez kotwiczenia przeglądarki utrzymanie widoku
     // wymaga zapisu scrollTop, który może przerwać rozpęd. Zasoby.spokojnie nie śledzi
     // końca przewijania ani nie pozwala odwołać pracy po schowaniu rozmowy.
     let timer, idle;
     const zapas = () => {
-      if (koniec) return;
+      if (koniec || root.scrollTop >= 10 * root.clientHeight) return;
       const czekaj = pam.current.zapasOd - performance.now();
       if (czekaj > 0) timer = setTimeout(zaplanuj, czekaj);
       else wczesniej(false);
@@ -370,13 +365,22 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       if (window.requestIdleCallback) idle = window.requestIdleCallback(zapas, { timeout: 140 });
       else timer = setTimeout(zapas, 50);
     };
-    zaplanuj();
-    return () => {
-      koniec = true;
+    const odwolaj = () => {
       clearTimeout(timer);
       if (idle != null) window.cancelIdleCallback(idle);
     };
-  }, [granica, id, !!przed, pierwsza, !!od, !!os?.przed, !!blad]);
+    // Ogranicz zapas z pamięci do dziesięciu ekranów. Poza zasięgiem nie pracuje nawet zegar.
+    const io = new IntersectionObserver((w) => {
+      odwolaj();
+      if (!koniec && w.at(-1).isIntersecting) zaplanuj();
+    }, { root, rootMargin: "1000% 0px 0px 0px" });
+    io.observe(el);
+    return () => {
+      koniec = true;
+      io.disconnect();
+      odwolaj();
+    };
+  }, [granica, id, !!przed, pierwsza, !!od, !!blad]);
 
   // upuszczone pliki gdziekolwiek w wątku trafiają do kompozytora
   const [nad, setNad] = useState(false);
