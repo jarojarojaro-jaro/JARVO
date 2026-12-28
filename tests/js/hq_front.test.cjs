@@ -7526,12 +7526,28 @@ for (const jezyk of ["pl", "en"]) {
     efekty.at(-2)();
     zegary.pop()();
     eq(pytania[2].url, "/opcje?agent=jarvo");
-    pytania[2].ok({ opcje: { model: "chmurowy", modele: [{ model: "chmurowy", biezacy: true }] } });
+    pytania[2].ok({ opcje: { model: "chmurowy", modele: [
+      { model: "chmurowy", provider: "klucz" }, { model: "chmurowy", provider: "plan", biezacy: true },
+    ] } });
     await chwila();
     pigulka().props.onClick({ currentTarget: przycisk });
     assert.ok(!JSON.stringify(render()).includes(jezyk === "pl" ? "Wczytuję" : "Loading"));
     await chwila();
     eq(pytania.length, 3);
+    assert.strictEqual(lista().o.modele.find((m) => m.biezacy)?.provider, "plan");
+    await lista().onWybierz(lista().o.modele[1]);
+    eq(wybory.at(-1), null);
+    // Świeża lista nie zastępuje ponowienia odczytu nazwy po błędzie.
+    efekty.at(-1)();
+    pytania[3].nie({ status: 400 });
+    await chwila();
+    eq(pigulka().dzieci, [jezyk === "pl" ? "Model niepotwierdzony" : "Model not confirmed"]);
+    pigulka().props.onClick({ currentTarget: przycisk });
+    eq(pytania[4].url, "/opcje?agent=jarvo&tylko=model");
+    pytania[4].ok({ opcje: { model: "chmurowy" } });
+    await chwila();
+    eq(pigulka().dzieci, ["chmurowy"]);
+    assert.strictEqual(lista().o.modele.find((m) => m.biezacy)?.provider, "plan");
     pigulka().props.onClick({ currentTarget: przycisk });
     teraz += 31000;
     pytania.length = 0;

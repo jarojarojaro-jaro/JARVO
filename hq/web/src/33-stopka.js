@@ -764,11 +764,10 @@ function Stopka({ watek }) {
 const tenModel = (m, x) => m.model === x.model && m.provider === x.provider;
 // wybór w liście startu: null = domyślny agenta (bez wyboru rozmowy), inaczej {model, provider} do POST /rozmowy
 const wyborStartu = (o, m) => (o.modele.some((x) => x.biezacy && tenModel(x, m)) ? null : { model: m.model, provider: m.provider });
-// Nazwa z profilu ma pierwszeństwo przed zapamiętaną listą. Bez potwierdzonego
-// modelu lub przy kilku dostawcach tej samej nazwy kliknięcie jest jawnym wyborem.
+// Odczyt nazwy nie podaje dostawcy. Jeśli model się nie zmienił, zachowaj oznaczenie z listy.
 function zDomyslnym(lista, profil) {
-  if (lista === profil) return lista;
   const model = profil?.model;
+  if (model && lista.model === model) return lista;
   let wybrany;
   if (model) {
     for (const m of lista.modele) {
@@ -777,7 +776,6 @@ function zDomyslnym(lista, profil) {
       wybrany = m;
     }
   }
-  if (lista.model === model && lista.modele.every((m) => !!m.biezacy === (m === wybrany))) return lista;
   return { ...lista, model, modele: lista.modele.map((m) => !!m.biezacy === (m === wybrany) ? m : { ...m, biezacy: m === wybrany }) };
 }
 // lista do ModelWybor z zaznaczonym wyborem startu (bez wyboru: domyślny z opcji)
@@ -857,6 +855,7 @@ function ModelStartu({ agent }) {
       aria-expanded=${String(!!menu)} title=${podpowiedz}
       onClick=${(e) => {
         if (menu) { zamknij(); return; }
+        if (blad) wczytaj(false);
         setMenu({ kotwica: e.currentTarget, co: "model", lista: opcjeZPamieci(url) });
         wczytaj(true);
       }}>${napis}</button></span><span class="j-rozpych"></span>
