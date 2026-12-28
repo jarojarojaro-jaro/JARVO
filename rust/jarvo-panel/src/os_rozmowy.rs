@@ -1593,7 +1593,7 @@ fn bledy_tur(db: &Rozmowy<BazaSqlite>, wid: &str, strona: &mut Value) -> Result<
     if !pozycje.iter().any(|x| x["rodzaj"] == "blad_tury") {
         return Ok(());
     }
-    let przebiegi = db.przebiegi_gdzie(
+    let przebiegi = db.przebiegi_z_ostatnia_tura(
         db.polaczenie(),
         "watek_id = ? AND (ponowienie_z IS NOT NULL OR (stan = 'przerwane' AND blad IS NOT NULL))",
         &[Wartosc::Text(wid.to_owned())],
@@ -1606,7 +1606,10 @@ fn bledy_tur(db: &Rozmowy<BazaSqlite>, wid: &str, strona: &mut Value) -> Result<
             return false;
         }
         if let Some(p) = przebiegi.iter().find(|p| p["id"] == x["przebieg_id"]) {
-            crate::rejestr::pokaz_restart(p, x.as_object_mut().unwrap());
+            crate::rejestr::pokaz_ponowienie(p, x.as_object_mut().unwrap(), || prawdziwa(&p["ostatnia_tura"]));
+            if x["mozna_ponowic"] == true {
+                x["utworzony_at"] = p["utworzony_at"].clone();
+            }
         }
         true
     });
@@ -1636,11 +1639,11 @@ fn zatrzymane_strony(
     if wpisy.is_empty() && bledy.is_empty() {
         return Ok(());
     }
-    let zatrzymane = db.przebiegi_gdzie(
+    let zatrzymane = db.przebiegi_z_ostatnia_tura(
         db.polaczenie(),
         "watek_id = ? AND stan = 'zatrzymane' AND rola = 'rozmowa' AND COALESCE(zrodlo, '') != 'nadzor' \
          AND (wpis_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?))) \
-         AND NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = przebiegi.watek_id AND n.ponowienie_z = przebiegi.id)",
+         AND NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id AND n.ponowienie_z = p.id)",
         &[
             Wartosc::Text(wid.to_owned()),
             Wartosc::Text(json!(wpisy).to_string()),
@@ -2229,9 +2232,7 @@ mod testy_osi {
                 .unwrap();
             wpis["id"].clone()
         };
-        let druga = panel.tura(&panel.wid, "run_2");
         let wpis = tura(&panel.tura, "pierwsza", 1, "zatrzymane", None);
-        tura(&druga, "druga", 3, "gotowe", None);
         let app = router(home, panel.rej.clone());
         let os = async || -> Value {
             let uri = format!("/rozmowy/{}/os?limit={limit}", panel.wid);
@@ -2239,6 +2240,17 @@ mod testy_osi {
             let odp = app.clone().oneshot(req).await.unwrap();
             serde_json::from_slice(&axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap()).unwrap()
         };
+        let ostatnia = os().await;
+        let blad = ostatnia["pozycje"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["rodzaj"] == "blad_tury")
+            .unwrap();
+        assert_eq!(blad["zatrzymany"]["mozna_ponowic"], true, "{ostatnia}");
+
+        let druga = panel.tura(&panel.wid, "run_2");
+        tura(&druga, "druga", 3, "gotowe", None);
         let strona = os().await;
         let rodzaje: Vec<_> = strona["pozycje"]
             .as_array()
@@ -2255,6 +2267,7 @@ mod testy_osi {
         let blad = pozycje.iter().find(|x| x["rodzaj"] == "blad_tury").unwrap();
         let stop = &blad["zatrzymany"];
         assert_eq!(stop["stan"], "zatrzymane", "{strona}");
+        assert_eq!(stop["mozna_ponowic"], false, "{strona}");
         assert_eq!(stop["id"], panel.tura);
         assert_eq!(stop["wpis_id"], if z_wpisem { wpis } else { Value::Null });
 
@@ -2269,6 +2282,17 @@ mod testy_osi {
                 .iter()
                 .any(|x| x["rodzaj"] == "blad_tury")
         );
+
+        // Przebiegi bez wiersza failed_turn trafiają do osobnej listy.
+        let starsza = panel.tura(&panel.wid, "run_4");
+        tura(&starsza, "czwarta", 6, "zatrzymane", None);
+        let ostatnia = panel.tura(&panel.wid, "run_5");
+        tura(&ostatnia, "piąta", 7, "zatrzymane", None);
+        let po = os().await;
+        assert_eq!(po["zatrzymane"][0]["id"], starsza, "{po}");
+        assert_eq!(po["zatrzymane"][0]["mozna_ponowic"], false);
+        assert_eq!(po["zatrzymane"][1]["id"], ostatnia);
+        assert_eq!(po["zatrzymane"][1]["mozna_ponowic"], true);
     }
 
     /// `trwa=`: wpis sprzed kursora, który klient zna jako trwającą komendę, wraca w stronie `po`.

@@ -209,6 +209,7 @@ const Os = (() => {
       if (out[p.id]) {
         const jest = out[p.id];
         const m = { ...reszta, ...jest };
+        if (reszta.mozna_ponowic === false) m.mozna_ponowic = false;
         if (KONCOWE.has(reszta.stan) && !KONCOWE.has(jest.stan)) {
           m.stan = reszta.stan;
           if (reszta.blad) m.blad = reszta.blad;
@@ -323,6 +324,12 @@ const Os = (() => {
   // zatrzymany przed pierwszym słowem (żadnej pozycji agenta) zostaje pustym dymkiem z tą linią.
   function widok(pozycje, przebiegiWatku, { szczegoly = false, oczekujace = null } = {}) {
     const lista = przebiegiWatku || [];
+    // Strumień może już znać następną turę, choć w pamięci wciąż jest poprzednia z „Ponów”.
+    const aktualny = (p) => {
+      if (!p || p.mozna_ponowic === false || !(p.mozna_ponowic || PONOWIALNE.has(p.stan))) return p;
+      return lista.some((q) => q.agent === p.agent && q.rola === "rozmowa" && q.utworzony_at > p.utworzony_at)
+        ? { ...p, mozna_ponowic: false } : p;
+    };
     // odpowiedź sesji omp na partię wiadomości panelu niesie wszystkie ich przebiegi (`przebiegi`); tura z dopiskami
     // kończy się odpowiedzią z przebiegiem ostatniego dopisku, więc jest też odpowiedzią przebiegu, do którego go
     // dopisano (24.11: dymek tury stał z odpowiedzią nad dopiskami, choć oś miała ją pod nimi)
@@ -357,7 +364,7 @@ const Os = (() => {
       const koniec = oddanie.get(tura.id);
       return !koniec || i > koniec[0];
     };
-    const stop = new Map(lista.filter((p) => p.stan === "zatrzymane" && !ponowione.has(p.id) && !ukryte.has(p.id)).map((p) => [p.id, p]));
+    const stop = new Map(lista.filter((p) => p.stan === "zatrzymane" && !ponowione.has(p.id) && !ukryte.has(p.id)).map((p) => [p.id, aktualny(p)]));
     // Zlecenie ma numer przebiegu, nie zależy od liczby dopisków właściciela. Ponowienie tej samej karty
     // (nawet z innego przebiegu) należy do pierwszego zlecenia. Końce przychodzą w dowolnej kolejności.
     const karty = kartyWatku(pozycje), ostatniKoniec = new Map(), zespoly = new Map(), przekazane = new Set();
@@ -412,13 +419,15 @@ const Os = (() => {
       // błąd tury przebiegu z dymkiem pokazuje sam dymek (z „Ponów”), nie drugi raz na osi; po ponowieniu już żaden
       if (x.rodzaj === "blad_tury" && x.przebieg_id) {
         if (ukryte.has(x.przebieg_id) || ponowione.has(x.przebieg_id)) continue;
-        const zatrzymany = stop.get(x.przebieg_id) || x.zatrzymany;
+        const zatrzymany = stop.get(x.przebieg_id) || aktualny(x.zatrzymany);
         if (zatrzymany) {
           // Linia może stanąć tylko pod własnym tekstem tury, nie pod odpowiedzią na dopisek wysłany osobno.
           if (pozycje.some((y) => y.rodzaj === "agent" && y.przebieg_id === x.przebieg_id)) stop.set(x.przebieg_id, zatrzymany);
           else out.push({ rodzaj: "zywy", id: `z:${x.przebieg_id}`, przebieg: zatrzymany });
           continue;
         }
+        out.push(aktualny(x));
+        continue;
       }
       const pop = out[out.length - 1];
       if (!szczegoly && x.rodzaj === "kroki" && pop && pop.rodzaj === "kroki" && pop.agent === x.agent
@@ -488,7 +497,8 @@ const Os = (() => {
       if (!KONCOWE.has(p.stan)) naDole.push(z);
       else wstaw(kotwica, z, p.zakonczony_at || Infinity);
     };
-    for (const p of pokazane) {
+    for (const przebieg of pokazane) {
+      const p = aktualny(przebieg);
       const tekst = p.tekst || "", kroki = p.kroki || [], o = oddanie.get(p.id);
       const gdzie = (id) => out.findIndex((x) => x.id === id);
       let ciecia = (p.ciecia || []).filter((c) => out.some((x) => x.id === c.wpis));

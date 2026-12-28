@@ -515,8 +515,10 @@ function PrzyciskUruchomModel() {
 function BladPrzebiegu({ p }) {
   const b = p.blad || {};
   const kl = Os.klasaBledu(b);
-  const tekst = (isPL() ? b.komunikat : b.komunikat_en || b.komunikat) || T(`przebieg.${p.stan}`);
-  const ponow = !p.tlo && p.mozna_ponowic !== false;
+  const restart = b.kod === "przerwana_restartem";
+  const ponow = !p.tlo && (restart ? p.mozna_ponowic === true : p.mozna_ponowic !== false);
+  const tekst = restart && !ponow ? T("przebieg.restart_bez_ponowienia")
+    : (isPL() ? b.komunikat : b.komunikat_en || b.komunikat) || T(`przebieg.${p.stan}`);
   return html`<div class="j-blad-p" role="group" aria-label=${T("przebieg.blad")}>
     <p class="j-blad-t"><${Ikona} n="alert" r=${16}/><span>${tekst}</span></p>
     <${SzczegolyBledu} tekst=${b.szczegoly}/>
@@ -584,7 +586,7 @@ function MetaPrzebiegu({ p }) {
     : p.stan === "zatrzymane" ? T("przebieg.zatrzymane") : T("przebieg.dlugo");
   return html`<p class="j-msg-meta" data-stan=${p.stan}>${kolejka ? html`<span class="j-kropka"></span>` : null}<span>${tekst}</span>
     ${kolejka && html`<${PrzyciskiKolejki} p=${p}/>`}
-    ${p.stan === "zatrzymane" && !p.tlo && html`<button type="button" class="j-link" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</button>`}
+    ${p.stan === "zatrzymane" && p.mozna_ponowic && !p.tlo && html`<button type="button" class="j-link" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</button>`}
   </p>`;
 }
 
@@ -627,7 +629,8 @@ function usePostepLokalny(aktywny) {
 // (`is-zywy`) tylko w trakcie tury: skończony dymek wygląda jak odpowiedź (28.11 „odpowiedź na czerwono”: dymek
 // skończonej tury Operatora stał do przeładowania, bo `?po=` osi nie przynosił jej odpowiedzi).
 function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
-  const p = useSklep((s) => s.przebiegi[szkielet.id]) || szkielet;
+  // Skończony szkielet ma pełną treść oraz aktualne prawo do ponowienia z osi.
+  const p = useSklep((s) => Os.KONCOWE.has(szkielet.stan) ? szkielet : s.przebiegi[szkielet.id]) || szkielet;
   const ostatni = !odcinek || odcinek.ostatni;
   const trwa = ostatni && !Os.KONCOWE.has(p.stan);
   const odTs = odcinek && ostatni ? odcinek.odTs : null;
@@ -728,9 +731,10 @@ function WiadomoscObca({ x }) {
 function BladTury({ x }) {
   const b = x.blad || null;
   const kl = b ? Os.klasaBledu(b) : { sekcja: "model", pod: null };
-  const tekst = (b && (isPL() ? b.komunikat : b.komunikat_en || b.komunikat)) || T("os.blad_tury", { agent: nazwaAgenta(x.agent) });
+  const ponow = b?.kod === "przerwana_restartem" && x.mozna_ponowic && x.przebieg_id;
+  const tekst = b?.kod === "przerwana_restartem" && !ponow ? T("przebieg.restart_bez_ponowienia")
+    : (b && (isPL() ? b.komunikat : b.komunikat_en || b.komunikat)) || T("os.blad_tury", { agent: nazwaAgenta(x.agent) });
   const szczegoly = (b && b.szczegoly) || x.tekst;
-  const ponow = x.mozna_ponowic && x.przebieg_id;
   return html`<div class="j-msg j-blad-tury" role="note"><p class="j-blad-t"><${Ikona} n="alert" r=${14}/>
     <span>${tekst}</span></p>
     <${SzczegolyBledu} tekst=${szczegoly}/>

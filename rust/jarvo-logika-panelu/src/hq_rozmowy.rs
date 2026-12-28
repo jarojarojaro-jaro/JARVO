@@ -69,6 +69,9 @@ pub const STANY_AKTYWNE: [&str; 8] = [
 /// Warunek wpisany w SQL wprost (indeks częściowy `przebiegi_aktywne`).
 pub(crate) const SQL_AKTYWNE: &str =
     "stan IN ('kolejka','wysylanie','przyjety','pracuje','czeka_na_ture','czeka_na_zgode','zatrzymywanie','dopisany')";
+/// Ponowienie odnosi się do ostatniej wiadomości w rozmowie tego agenta (również gdy następna już czeka).
+const SQL_OSTATNIA_TURA: &str = "NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id \
+    AND n.agent = p.agent AND n.rola = 'rozmowa' AND n.utworzony_at > p.utworzony_at)";
 /// Stany zakończonego przebiegu.
 pub const STANY_KONCOWE: [&str; 7] = [
     "gotowe",
@@ -2884,15 +2887,37 @@ impl<B: Baza> Rozmowy<B> {
         self.przebiegi_gdzie(baza, &gdzie, &[Wartosc::Text(agent.to_owned())])
     }
 
+    pub fn ostatnia_tura(&self, baza: &B, pid: &str) -> Result<bool, B::Blad> {
+        let sql = format!("SELECT 1 FROM przebiegi p WHERE p.id = ? AND {SQL_OSTATNIA_TURA}");
+        let wynik = baza.zapytanie(&sql, &[Wartosc::Text(pid.to_owned())])?;
+        Ok(!wynik.wiersze.is_empty())
+    }
+
+    /// Oś odczytuje również starsze tury. Ustalamy możliwość ponowienia bez osobnego zapytania dla każdej.
+    pub fn przebiegi_z_ostatnia_tura(
+        &self,
+        baza: &B,
+        gdzie: &str,
+        arg: &[Wartosc],
+    ) -> Result<Vec<Map<String, Value>>, B::Blad> {
+        let sql = format!(
+            "SELECT p.*, {SQL_OSTATNIA_TURA} AS ostatnia_tura FROM przebiegi p WHERE {gdzie} ORDER BY p.utworzony_at, p.id"
+        );
+        let wynik = baza.zapytanie(&sql, arg)?;
+        Ok((0..wynik.wiersze.len())
+            .map(|i| wiersz_z_wyniku("przebiegi", &wynik, i))
+            .collect())
+    }
+
     /// `przebiegi_do_ponowienia`: nieudane/przerwane/zgubione/zatrzymane po ostatniej pracy agenta.
     pub fn przebiegi_do_ponowienia(&self, baza: &B, wid: &str, limit: i64) -> Result<Vec<Map<String, Value>>, B::Blad> {
         let limit = limit.clamp(1, 20);
-        let gdzie = "id IN (SELECT p.id FROM przebiegi p WHERE p.watek_id = ? AND p.rola = 'rozmowa' \
-                     AND COALESCE(p.zrodlo, '') != 'nadzor' AND p.stan IN ('blad', 'przerwane', 'zgubione', 'zatrzymane') \
-                     AND NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id AND n.agent = p.agent \
-                     AND n.rola = 'rozmowa' AND n.utworzony_at > p.utworzony_at) \
-                     ORDER BY p.utworzony_at DESC LIMIT ?)";
-        self.przebiegi_gdzie(baza, gdzie, &[Wartosc::Text(wid.to_owned()), Wartosc::Int(limit)])
+        let gdzie = format!(
+            "id IN (SELECT p.id FROM przebiegi p WHERE p.watek_id = ? AND p.rola = 'rozmowa' \
+             AND COALESCE(p.zrodlo, '') != 'nadzor' AND p.stan IN ('blad', 'przerwane', 'zgubione', 'zatrzymane') \
+             AND {SQL_OSTATNIA_TURA} ORDER BY p.utworzony_at DESC LIMIT ?)"
+        );
+        self.przebiegi_gdzie(baza, &gdzie, &[Wartosc::Text(wid.to_owned()), Wartosc::Int(limit)])
     }
 
     /// `przebiegi_lancucha`.

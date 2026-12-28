@@ -589,12 +589,41 @@ async fn po_restarcie_bramy_os_zachowuje_powod_przerwania_i_ponowienie() {
     assert!(!wygasla["blad"]["komunikat"].as_str().unwrap().contains("Ponów"));
     assert!(!wygasla["blad"]["komunikat_en"].as_str().unwrap().contains("Retry"));
 
+    let tresc = mapa_z_pol(vec![("payload", json!({"prosba": "kup bilet"}))]);
+    z_k(|k| db.zmien_przebieg(k, &przerwana, tresc)).unwrap();
+    let nastepna = s.wiadomosc("wyślij raport");
+    s.czekaj_na(&nastepna, "gotowe").await;
+    let starsza = os().await.unwrap();
+    assert_eq!(starsza["mozna_ponowic"], false);
+    assert_eq!(starsza["blad"]["kod"], "przerwana_restartem");
+    po_ludzku(
+        &starsza["blad"],
+        "Restart Jarva przerwał",
+        "A Jarvo restart interrupted",
+    );
+    assert!(!starsza["blad"]["komunikat"].as_str().unwrap().contains("Ponów"));
+    assert!(!starsza["blad"]["komunikat_en"].as_str().unwrap().contains("Retry"));
+
     // Inne przerwanie nie zastępuje zwykłego błędu sesji. Po ponowieniu znika także on.
     z_k(|k| db.zmien_przebieg(k, &przerwana, mapa_z_pol(vec![("blad", json!({"kod": "inny"}))]))).unwrap();
     let inna = os().await.unwrap();
     assert!(inna["blad"].is_null() && inna["mozna_ponowic"].is_null());
     s.przebieg("ponowienie", json!({"ponowienie_z": przerwana, "stan": "gotowe"}));
     assert!(os().await.is_none());
+}
+
+#[tokio::test]
+async fn ponowienie_starszej_tury_nie_powtarza_nowszego_zlecenia() {
+    for stan in ["zatrzymane", "przerwane", "blad", "zgubione"] {
+        let s = Proba::nowa().await;
+        let pid = s.przebieg("kup bilet", json!({"stan": stan, "utworzony_at": 1, "user_msg_id": 1}));
+        s.przebieg("wyślij raport", json!({"stan": "gotowe", "utworzony_at": 2}));
+        let blad = s.rej.ponow(&pid).await.unwrap_err();
+        assert_eq!(blad.status, 409);
+        assert!(blad.komunikat.contains("nowszą wiadomość"), "{blad:?}");
+        assert!(blad.komunikat_en.contains("newer message"), "{blad:?}");
+        assert_eq!(s.ostatni(&pid), pid);
+    }
 }
 
 #[tokio::test]

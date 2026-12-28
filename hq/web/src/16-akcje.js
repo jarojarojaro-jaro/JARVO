@@ -169,18 +169,32 @@ const akcje = {
       return { seq: w.seq, watek: w.watek, os, po, pelne: pelne.filter(Boolean),
         ponowienia: (w.watek.przebiegi_do_ponowienia || []).concat(os.zatrzymane || []) };
     }, (r) => {
+      // Przyrost nie powtarza starszych błędów. Po powrocie o „Ponów” rozstrzyga świeża lista z wątku.
+      const wygaslo = (p) => p?.mozna_ponowic && !r.ponowienia.some((q) => q.id === (p.przebieg_id || p.id) && q.mozna_ponowic);
       const osOdczytu = (stara) => {
+        if (r.po && !r.os.pelny && stara?.pozycje.some((x) => wygaslo(x.zatrzymany || x))) {
+          stara = { ...stara, pozycje: stara.pozycje.map((x) => {
+            if (wygaslo(x.zatrzymany)) return { ...x, zatrzymany: { ...x.zatrzymany, mozna_ponowic: false } };
+            return wygaslo(x) ? { ...x, mozna_ponowic: false } : x;
+          }) };
+        }
         const os = r.po && !r.os.pelny && !r.os.pozycje?.length ? stara : Os.osStrona(r.po ? stara : null, r.os, r.po ? "po" : undefined);
         const akt = r.watek.aktywnosc_at;            // do tej aktywności wątku oś jest kompletna
         return os && os.akt !== akt ? { ...os, akt } : os;
       };
-      sklep.ustaw((s) => ({
-        ...s,
-        // drugi odczyt zaraz po otwarciu zwykle nic nie wnosi: te same obiekty, więc rozmowa nie rysuje się drugi raz
-        watki: r.po && JSON.stringify(s.watki[id]) === JSON.stringify(r.watek) ? s.watki : { ...s.watki, [id]: r.watek },
-        os: ((os) => (os === s.os[id] ? s.os : { ...s.os, [id]: os }))(osOdczytu(s.os[id])),
-        przebiegi: { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia), ...Object.fromEntries(r.pelne.map((p) => [p.id, Os.zMigawki(p)])) },
-      }));
+      sklep.ustaw((s) => {
+        const przebiegi = { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia), ...Object.fromEntries(r.pelne.map((p) => [p.id, Os.zMigawki(p)])) };
+        if (r.po) for (const p of Object.values(s.przebiegi)) {
+          if (p.watek_id === id && wygaslo(p)) przebiegi[p.id] = { ...przebiegi[p.id], mozna_ponowic: false };
+        }
+        const os = osOdczytu(s.os[id]);
+        return {
+          ...s, przebiegi,
+          // drugi odczyt zaraz po otwarciu zwykle nic nie wnosi: te same obiekty, więc rozmowa nie rysuje się drugi raz
+          watki: r.po && JSON.stringify(s.watki[id]) === JSON.stringify(r.watek) ? s.watki : { ...s.watki, [id]: r.watek },
+          os: os === s.os[id] ? s.os : { ...s.os, [id]: os },
+        };
+      });
       if (Os.jestDalej(r.os, r.po)) akcje.dociagnijOs(id);
     });
   },

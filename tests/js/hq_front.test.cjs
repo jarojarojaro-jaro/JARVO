@@ -1433,6 +1433,37 @@ test("Os.widok: /compact z panelu to jedna pozycja, kompresja z pliku sesji w je
   eq(Os.widok([kom({ ok: false }), sep(150)], []).map((x) => x.id), ["e1", "s150"]);          // nieudana nic nie zastępuje
 });
 
+test("Zatrzymane i restart: tylko ostatnia tura agenta ma Ponów, także na żywo", () => {
+  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+  const { MetaPrzebiegu, BladPrzebiegu } = vm.runInNewContext(zrodloStartu("32-wiadomosc.js") + "\n;({ MetaPrzebiegu, BladPrzebiegu })", {
+    Os, T, isPL: () => T.wymus === "pl", React: { memo: (f) => f }, Przycisk: "button", Ikona: "icon",
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
+  });
+  const drzewo = (x) => x?.typ ? [x, ...x.dzieci.flatMap(drzewo)] : [x];
+  const przyciski = (x) => drzewo(x).filter((v) => v?.typ === "button").map((g) => g.dzieci.join("").trim());
+  const stop = { id: "p1", agent: "jarvo", rola: "rozmowa", stan: "zatrzymane", utworzony_at: 1, mozna_ponowic: true };
+  const nowsza = { ...stop, id: "p2", stan: "gotowe", utworzony_at: 2 };
+  const restart = { ...stop, stan: "przerwane", blad: { kod: "przerwana_restartem", komunikat: "Przerwane", komunikat_en: "Interrupted" } };
+  const zywy = (p, q) => Os.widok([], [p, q]).find((x) => x.przebieg?.id === p.id).przebieg;
+  try {
+    for (const [lang, napis, stan] of [["pl", "Ponów", "Zatrzymane"], ["en", "Retry", "Stopped"]]) {
+      T.wymus = lang;
+      for (const mozna_ponowic of [false, undefined, true]) {
+        const meta = MetaPrzebiegu({ p: { ...stop, mozna_ponowic } });
+        assert.ok(drzewo(meta).includes(stan));
+        eq(przyciski(meta), mozna_ponowic ? [napis] : []);
+        eq(przyciski(BladPrzebiegu({ p: { ...restart, mozna_ponowic } })), mozna_ponowic ? [napis] : []);
+      }
+      eq(przyciski(MetaPrzebiegu({ p: zywy(stop, nowsza) })), []);
+      eq(przyciski(BladPrzebiegu({ p: zywy(restart, nowsza) })), []);
+      const odmowa = { ...stop, stan: "blad", mozna_ponowic: undefined, blad: { kod: "limit_modelu" } };
+      eq(przyciski(BladPrzebiegu({ p: zywy(odmowa, nowsza) })), []);
+      eq(przyciski(BladPrzebiegu({ p: zywy(odmowa, { ...nowsza, rola: "nadzor" }) })), [napis]);
+      eq(przyciski(MetaPrzebiegu({ p: zywy(stop, { ...nowsza, agent: "inny" }) })), [napis]);
+    }
+  } finally { T.wymus = null; }
+});
+
 test("Tura przerwana restartem mówi to i ma Ponów także z osi po odświeżeniu, bez rady o modelu", () => {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   const ponowione = [];
@@ -1766,6 +1797,25 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   };
   const przyrost = { po: "k2", pozycje: [] };
   const wyniki = await Promise.all([false, true].map((ponow) => stan([calosc, przyrost], powrot(ponow))));
+  // Przy powrocie przyrost nie zawiera starej tury. Nowa migawka wątku nie daje jej już prawa do ponowienia.
+  const poprzednia = { ...stop, mozna_ponowic: true };
+  for (const os of [
+    { ...strona, pozycje: [strona.pozycje[0], { ...strona.pozycje[1], zatrzymany: poprzednia }] },
+    { pozycje: [strona.pozycje[0]], zatrzymane: [poprzednia] },
+    { pozycje: [{ ...strona.pozycje[1], zatrzymany: null, mozna_ponowic: true, blad: { kod: "przerwana_restartem" } }] },
+  ]) {
+    await stan([{ ...os, po: "k1" }, { po: "k2", pozycje: dalej }], async (a, sklep) => {
+      const moze = () => {
+        const s = sklep.stan(), x = Os.widok(s.os.w1.pozycje, Object.values(s.przebiegi)).find((x) => x.id === "z:p1" || x.id === "t1");
+        return (x.przebieg || x).mozna_ponowic;
+      };
+      await a.otworzWatek("w1");
+      assert.strictEqual(moze(), true);
+      a.zapomnijWatek("w1");
+      await a.otworzWatek("w1", true);
+      assert.strictEqual(moze(), false);
+    });
+  }
   eq(wyniki, [poprawne, [poprawne[0], ...poprawne.slice(2)]]);
   eq(await stan([{ ...calosc, pozycje: calosc.pozycje.slice(1) }], (a) => a.otworzWatek("w1")), poprawne.slice(1));
   const bezBledu = { pozycje: [strona.pozycje[0], ...dalej], zatrzymane: [stop], po: "k2" };
