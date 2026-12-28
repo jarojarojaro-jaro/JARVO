@@ -515,9 +515,9 @@ function PrzyciskUruchomModel() {
 function BladPrzebiegu({ p }) {
   const b = p.blad || {};
   const kl = Os.klasaBledu(b);
-  const restart = b.kod === "przerwana_restartem";
-  const ponow = !p.tlo && (!restart || p.mozna_ponowic);
-  const tekst = restart && !ponow ? T("przebieg.restart_bez_ponowienia")
+  const urwana = Os.urwanaTura(p);
+  const ponow = !p.tlo && (!urwana || p.mozna_ponowic);
+  const tekst = urwana && !ponow ? T(`przebieg.${b.kod === "przerwana_restartem" ? "restart" : p.stan}_bez_ponowienia`)
     : (isPL() ? b.komunikat : b.komunikat_en || b.komunikat) || T(`przebieg.${p.stan}`);
   return html`<div class="j-blad-p" role="group" aria-label=${T("przebieg.blad")}>
     <p class="j-blad-t"><${Ikona} n="alert" r=${16}/><span>${tekst}</span></p>
@@ -730,9 +730,11 @@ function WiadomoscObca({ x }) {
 
 function BladTury({ x }) {
   const b = x.blad || null;
-  const kl = b ? Os.klasaBledu(b) : { sekcja: "model", pod: null };
-  const ponow = b?.kod === "przerwana_restartem" && x.mozna_ponowic && x.przebieg_id;
+  const urwana = Os.urwanaTura(x);
+  const kl = b || urwana ? Os.klasaBledu(b) : { sekcja: "model", pod: null };
+  const ponow = urwana && x.mozna_ponowic && x.przebieg_id;
   const tekst = b?.kod === "przerwana_restartem" && !ponow ? T("przebieg.restart_bez_ponowienia")
+    : urwana && !b?.kod ? T(`przebieg.${x.stan}${ponow ? "" : "_bez_ponowienia"}`)
     : (b && (isPL() ? b.komunikat : b.komunikat_en || b.komunikat)) || T("os.blad_tury", { agent: nazwaAgenta(x.agent) });
   const szczegoly = (b && b.szczegoly) || x.tekst;
   return html`<div class="j-msg j-blad-tury" role="note"><p class="j-blad-t"><${Ikona} n="alert" r=${14}/>

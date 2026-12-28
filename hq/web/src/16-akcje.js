@@ -245,14 +245,15 @@ const akcje = {
         const pozycje = os.pozycje.filter((x) => x.rodzaj !== "blad_tury" || !ponowione.has(x.przebieg_id));
         if (pozycje.length !== os.pozycje.length) wynik = { ...s, os: { ...s.os, [id]: { ...os, pozycje } } };
       }
-      // Stop bez własnego wiersza w sesji (np. omp) ma tylko dymek przebiegu.
+      // Bez wiersza błędu sesji tylko przebieg pamięta Stop lub przyczynę przerwania.
+      const zachowaj = (p) => p.stan === "zatrzymane" || Os.urwanaTura(p);
       const zapisane = new Set();
-      if (os && lista.some((p) => p.stan === "zatrzymane")) {
-        for (const x of os.pozycje) if (x.zatrzymany) zapisane.add(x.przebieg_id);
+      if (os && lista.some(zachowaj)) {
+        for (const x of os.pozycje) if (x.rodzaj === "blad_tury" && (x.zatrzymany || Os.urwanaTura(x))) zapisane.add(x.przebieg_id);
       }
       for (const p of lista) {
         if (!Os.KONCOWE.has(p.stan) || p.zgoda_wygasla) continue;
-        if (os && p.stan === "zatrzymane" && !ponowione.has(p.id) && !zapisane.has(p.id)) continue;
+        if (os && zachowaj(p) && !ponowione.has(p.id) && !zapisane.has(p.id)) continue;
         if (wynik.przebiegi === s.przebiegi) wynik = { ...wynik, przebiegi: { ...s.przebiegi } };
         delete wynik.przebiegi[p.id];
       }

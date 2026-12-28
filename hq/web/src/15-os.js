@@ -7,6 +7,8 @@
 const Os = (() => {
   const KONCOWE = new Set(["gotowe", "blad", "zatrzymane", "przerwane", "zgubione", "anulowane", "wlaczony"]);
   const PONOWIALNE = new Set(["blad", "przerwane", "zgubione", "zatrzymane"]);
+  const urwanaTura = (p) => p.blad?.kod === "przerwana_restartem"
+    || (!p.blad?.kod && (p.stan === "przerwane" || p.stan === "zgubione"));
   function ponowioneTury(lista) {
     const ids = new Set();
     for (const p of lista) if (p.ponowienie_z && p.stan !== "anulowane") ids.add(p.ponowienie_z);
@@ -484,6 +486,15 @@ const Os = (() => {
         if (pid) ostatnia.set(pid, i);
       });
       for (const [pid, i] of ostatnia) out[i] = { ...out[i], zatrzymany: stop.get(pid) };
+    }
+    // Brama mogła zostawić część odpowiedzi bez failed_turn. Zachowaj tekst i dopisz tylko powód,
+    // chyba że inna strona przyniosła już wiersz błędu tej tury.
+    for (const p of lista) {
+      if (!urwanaTura(p) || p.zrodlo === "nadzor" || ponowione.has(p.id) || ukryte.has(p.id)) continue;
+      if (out.some((x) => x.rodzaj === "blad_tury" && x.przebieg_id === p.id)) continue;
+      const i = out.findLastIndex((x) => x.rodzaj === "agent" && jego(x, p));
+      if (i >= 0) out.splice(i + 1, 0, { rodzaj: "blad_tury", id: `b:${p.id}`, przebieg_id: p.id, agent: p.agent,
+        ts: p.zakonczony_at || out[i].ts, stan: p.stan, blad: p.blad, mozna_ponowic: aktualny(p).mozna_ponowic });
     }
     for (const o of oczekujaceWidoczne(pozycje, oczekujace)) out.push({ rodzaj: "wlasciciel", id: `o:${o.klucz}`, ts: o.ts, tekst: o.tekst, oczekuje: o });
     // dopiski do trwającej tury tną jej dymek (`ciecia`): odcinek j stoi pod swoją kotwicą (wpis tury, potem kolejne
@@ -999,7 +1010,7 @@ const Os = (() => {
 
   return { KONCOWE, DO_ZATRZYMANIA, porownaj, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, dalszyCiag, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    ponowioneTury, bezPonowionych,
+    ponowioneTury, bezPonowionych, urwanaTura,
     noweOdTad, poczatekOkna, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, trwaMysl, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,

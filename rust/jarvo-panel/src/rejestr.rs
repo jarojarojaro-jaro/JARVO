@@ -468,8 +468,14 @@ pub(crate) fn pokaz_ponowienie(
     let restart = p
         .get("blad")
         .filter(|b| stan == Some("przerwane") && b["kod"] == "przerwana_restartem");
-    if stan != Some("zatrzymane") && restart.is_none() {
+    let bez_kodu = matches!(stan, Some("przerwane" | "zgubione"))
+        && p.get("blad").and_then(|b| b["kod"].as_str()).is_none_or(str::is_empty);
+    if stan != Some("zatrzymane") && restart.is_none() && !bez_kodu {
         return;
+    }
+    if bez_kodu {
+        // Wiersz sesji nie ma własnego stanu, a brama nie podała szczegółowej przyczyny.
+        widok.entry("stan").or_insert_with(|| p["stan"].clone());
     }
     let ponow = tura_tla(p).is_empty()
         && p.get("payload")

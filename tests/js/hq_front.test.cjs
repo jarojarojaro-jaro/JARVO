@@ -1483,6 +1483,31 @@ test("Zatrzymane i restart: tylko ostatnia tura agenta ma Ponów, także na żyw
   } finally { T.wymus = null; }
 });
 
+test("Przerwanie i zgubienie bez kodu: po następnej turze zostaje opis bez Ponów", () => {
+  const { BladPrzebiegu, BladTury, drzewo } = komunikatyTury();
+  const druga = { id: "p2", stan: "gotowe", agent: "jarvo", rola: "rozmowa", utworzony_at: 2 };
+  try {
+    for (const jezyk of ["pl", "en"]) {
+      T.wymus = jezyk;
+      for (const stan of ["przerwane", "zgubione"]) {
+        const tura = { ...druga, id: "p1", stan, utworzony_at: 1, mozna_ponowic: true, blad: null };
+        const czesc = { id: "a1", rodzaj: "agent", przebieg_id: "p1", tekst: "391" };
+        const blad = { ...tura, id: "b1", rodzaj: "blad_tury", przebieg_id: "p1" };
+        for (const poz of [[], [czesc], [blad], [czesc, blad]]) for (const ostatnia of [false, true]) {
+          const lista = ostatnia ? [tura] : [tura, druga];
+          const bledy = Os.widok(poz, lista).filter((x) => x.rodzaj === "blad_tury" || x.przebieg);
+          assert.strictEqual(bledy.length, 1, stan);
+          const [x] = bledy;
+          const d = drzewo(x.przebieg ? BladPrzebiegu({ p: x.przebieg }) : BladTury({ x }));
+          eq(d.filter((v) => v?.typ === "button").map((g) => g.dzieci.join("").trim()), ostatnia ? [T("przebieg.ponow")] : []);
+          const tekst = T(`przebieg.${stan}`);
+          assert.ok(d.includes(ostatnia ? tekst : tekst.split(",")[0]));
+        }
+      }
+    }
+  } finally { T.wymus = null; }
+});
+
 test("Tura przerwana restartem mówi to i ma Ponów także z osi po odświeżeniu, bez rady o modelu", () => {
   const { BladTury, drzewo, ponowione } = komunikatyTury();
   const blad = { kod: "przerwana_restartem", komunikat: "Restart Jarva przerwał tę pracę.", komunikat_en: "A Jarvo restart interrupted this work." };
@@ -1803,6 +1828,40 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
     return Os.widok(s.os.w1.pozycje, Object.values(s.przebiegi)).map((x) => [x.id, x.przebieg?.stan || null]);
   };
   const poprawne = [["m1", null], ["z:p1", "zatrzymane"], ["m2", null], ["a2", null]];
+  const restart = { ...stop, stan: "przerwane", mozna_ponowic: false, blad: { kod: "przerwana_restartem",
+    komunikat: "Restart Jarva przerwał tę pracę.", komunikat_en: "A Jarvo restart interrupted this work." } };
+  const bezWiersza = { pozycje: [strona.pozycje[0]], zatrzymane: [restart], po: "k1" };
+  const poRestarcie = [["m1", null], ["z:p1", "przerwane"], ["m2", null], ["a2", null]];
+  const poNastepnej = { ...bezWiersza, pozycje: [...bezWiersza.pozycje, ...dalej], po: "k2" };
+  eq(await stan([poNastepnej], (a) => a.otworzWatek("w1")), poRestarcie);
+  eq(await stan([bezWiersza, nowsza], async (a) => {
+    await a.otworzWatek("w1");
+    a.zapomnijWatek("w1");
+    await a.otworzWatek("w1", true);
+  }), poRestarcie);
+  eq(await stan([nowsza, bezWiersza], async (a) => { await a.otworzWatek("w1"); await a.wczesniejsze("w1"); }), poRestarcie);
+  eq(await stan([bezWiersza, { ...nowsza, ponowione: ["p1"] }], async (a) => {
+    await a.otworzWatek("w1");
+    a.dociagnijOs("w1");
+  }), [poRestarcie[0], ...poRestarcie.slice(2)]);
+  const czesc = p("a1", { rodzaj: "agent", agent: "jarvo", przebieg_id: "p1", tekst: "391", ts: 2 });
+  const { BladTury, BladPrzebiegu, drzewo } = komunikatyTury();
+  try {
+    T.wymus = jezyk;
+    for (const mozna_ponowic of [true, false]) {
+      const tura = { ...restart, mozna_ponowic };
+      const blad = { ...strona.pozycje[1], zatrzymany: null, blad: tura.blad, mozna_ponowic };
+      for (const poz of [bezWiersza.pozycje, [czesc], [czesc, blad], [...bezWiersza.pozycje, blad]]) {
+        const wynik = Os.widok(poz, [tura]);
+        const bledy = wynik.filter((x) => x.rodzaj === "blad_tury" || x.przebieg?.blad);
+        assert.strictEqual(bledy.length, 1, jezyk);
+        const [x] = bledy;
+        const d = drzewo(x.przebieg ? BladPrzebiegu({ p: x.przebieg }) : BladTury({ x }));
+        assert.ok(d.includes(mozna_ponowic ? (jezyk === "pl" ? tura.blad.komunikat : tura.blad.komunikat_en) : T("przebieg.restart_bez_ponowienia")));
+        eq(d.filter((v) => v?.typ === "button").map((g) => g.dzieci.join("").trim()), mozna_ponowic ? [T("przebieg.ponow")] : []);
+      }
+    }
+  } finally { T.wymus = null; }
   const powrot = (ponow) => async (a, sklep) => {
     await a.otworzWatek("w1");
     sklep.ustaw((s) => Os.zastosujZdarzenie(s, "przebieg.stan", { przebieg: stop }));

@@ -1613,7 +1613,7 @@ fn bledy_tur(db: &Rozmowy<BazaSqlite>, wid: &str, strona: &mut Value) -> Result<
     }
     let przebiegi = db.przebiegi_z_ostatnia_tura(
         db.polaczenie(),
-        "watek_id = ? AND ((ponowienie_z IS NOT NULL AND stan != 'anulowane') OR (stan = 'przerwane' AND blad IS NOT NULL))",
+        "watek_id = ? AND ((ponowienie_z IS NOT NULL AND stan != 'anulowane') OR stan IN ('przerwane','zgubione'))",
         &[Wartosc::Text(wid.to_owned())],
     )?;
     pozycje.retain_mut(|x| {
@@ -1634,8 +1634,8 @@ fn bledy_tur(db: &Rozmowy<BazaSqlite>, wid: &str, strona: &mut Value) -> Result<
     Ok(())
 }
 
-/// Po odfiltrowaniu ponowień sam wiersz błędu Hermesa musi pamiętać Stop, także gdy wiadomość jest na innej
-/// stronie albo nie było jej wcale (budzenie). W omp wystarczy wpis właściciela lub fragment odpowiedzi.
+/// Brama nie zawsze zdąży zapisać failed_turn, a omp go nie ma. Wtedy Stop lub przyczyna przerwania
+/// wraca przy wiadomości właściciela albo fragmencie odpowiedzi, także na granicy stron.
 fn zatrzymane_strony(
     rej: &crate::rejestr::Rejestr,
     db: &Rozmowy<BazaSqlite>,
@@ -1665,7 +1665,7 @@ fn zatrzymane_strony(
     }
     let zatrzymane = db.przebiegi_z_ostatnia_tura(
         db.polaczenie(),
-        "watek_id = ? AND stan = 'zatrzymane' AND rola = 'rozmowa' AND COALESCE(zrodlo, '') != 'nadzor' \
+        "watek_id = ? AND stan IN ('zatrzymane','przerwane','zgubione') AND rola = 'rozmowa' AND COALESCE(zrodlo, '') != 'nadzor' \
          AND (wpis_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?))) \
          AND NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id AND n.ponowienie_z = p.id \
                          AND n.stan != 'anulowane')",
@@ -1677,14 +1677,19 @@ fn zatrzymane_strony(
     )?;
     let mut bez_bledu = Vec::new();
     for p in zatrzymane {
-        let widok = Value::Object(rej.widok(&p, false));
         if let Some(x) = pozycje
             .iter_mut()
             .find(|x| x["rodzaj"] == "blad_tury" && x["przebieg_id"] == p["id"])
         {
-            x["zatrzymany"] = widok;
+            // Przyczynę przerwania dopisały już bledy_tur.
+            if p["stan"] == "zatrzymane" {
+                x["zatrzymany"] = Value::Object(rej.widok(&p, false));
+            }
         } else {
-            bez_bledu.push(widok);
+            let widok = rej.widok(&p, false);
+            if widok.contains_key("mozna_ponowic") {
+                bez_bledu.push(Value::Object(widok));
+            }
         }
     }
     if !bez_bledu.is_empty() {
@@ -2258,6 +2263,94 @@ mod testy_osi {
         let trzecia = panel.tura(&panel.wid, "run_3");
         ustaw_ture(&panel, &trzecia, json!({"stan": "gotowe", "ponowienie_z": panel.tura}));
         assert_eq!(os(po).await["ponowione"], json!([panel.tura]));
+    }
+
+    #[tokio::test]
+    async fn przerwanie_i_zgubienie_bez_kodu_na_osi() {
+        for stan in ["przerwane", "zgubione"] {
+            let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+            let db = panel.rej.db().unwrap();
+            ustaw_ture(&panel, &panel.tura, json!({"stan": stan, "blad": null}));
+            let czesc = || {
+                let mut strona = json!({"pozycje": [{"rodzaj": "agent", "przebieg_id": panel.tura}]});
+                zatrzymane_strony(&panel.rej, &db, &panel.wid, &mut strona).unwrap();
+                strona
+            };
+            let ostatnia = czesc();
+            assert_eq!(ostatnia["zatrzymane"][0]["stan"], stan, "{ostatnia}");
+            assert_eq!(ostatnia["zatrzymane"][0]["mozna_ponowic"], true);
+            let druga = panel.tura(&panel.wid, "run_2");
+            ustaw_ture(&panel, &druga, json!({"stan": "gotowe"}));
+            assert_eq!(czesc()["zatrzymane"][0]["mozna_ponowic"], false);
+            let mut z_bledem = json!({"pozycje": [{"rodzaj": "blad_tury", "przebieg_id": panel.tura}]});
+            bledy_tur(&db, &panel.wid, &mut z_bledem).unwrap();
+            zatrzymane_strony(&panel.rej, &db, &panel.wid, &mut z_bledem).unwrap();
+            assert_eq!(z_bledem["pozycje"][0]["stan"], stan);
+            assert_eq!(z_bledem["pozycje"][0]["mozna_ponowic"], false);
+            assert!(z_bledem["zatrzymane"].is_null());
+        }
+    }
+
+    #[tokio::test]
+    async fn restart_bez_wiersza_sesji_zostaje_na_osi_po_nastepnej_turze() {
+        let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+        let db = panel.rej.db().unwrap();
+        let mut k = hq_rozmowy::Kontekst {
+            ot: &mut crate::rozmowy::System,
+            przerwanie: &mut || Ok::<(), std::io::Error>(()),
+        };
+        let wpis = db
+            .dodaj_wpis(
+                &mut k,
+                &panel.wid,
+                "wlasciciel",
+                "pierwsza",
+                "",
+                &[],
+                "jarvo",
+                &[],
+                &[],
+                &Map::new(),
+                Some(&panel.tura),
+                None,
+            )
+            .unwrap();
+        ustaw_ture(
+            &panel,
+            &panel.tura,
+            json!({"wpis_id": wpis["id"], "stan": "przerwane", "blad": {"kod": "przerwana_restartem"}}),
+        );
+        let app = router(panel.rej.home().to_path_buf(), panel.rej.clone());
+        let os = async || -> Value {
+            let uri = format!("/rozmowy/{}/os", panel.wid);
+            let req = Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+            let odp = app.clone().oneshot(req).await.unwrap();
+            serde_json::from_slice(&axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap()).unwrap()
+        };
+        let druga = panel.tura(&panel.wid, "run_2");
+        ustaw_ture(&panel, &druga, json!({"stan": "gotowe"}));
+        let strona = os().await;
+        let przerwana = &strona["zatrzymane"][0];
+        assert_eq!(przerwana["id"], panel.tura, "{strona}");
+        assert_eq!(przerwana["blad"]["kod"], "przerwana_restartem");
+        assert_eq!(przerwana["mozna_ponowic"], false);
+
+        let mut z_bledem = json!({"pozycje": [
+            {"rodzaj": "wlasciciel", "id": wpis["id"]},
+            {"rodzaj": "blad_tury", "przebieg_id": panel.tura}
+        ]});
+        bledy_tur(&db, &panel.wid, &mut z_bledem).unwrap();
+        zatrzymane_strony(&panel.rej, &db, &panel.wid, &mut z_bledem).unwrap();
+        let blad = &z_bledem["pozycje"][1];
+        assert_eq!(blad["blad"]["kod"], "przerwana_restartem");
+        assert!(blad["zatrzymany"].is_null() && z_bledem["zatrzymane"].is_null());
+        let ponowiona = panel.tura(&panel.wid, "run_3");
+        ustaw_ture(
+            &panel,
+            &ponowiona,
+            json!({"stan": "gotowe", "ponowienie_z": panel.tura}),
+        );
+        assert!(os().await["zatrzymane"].is_null());
     }
 
     /// Plan 323, nr 7: zatrzymana tura po następnej wiadomości i odświeżeniu pokazywała się jako urwana odpowiedź.
