@@ -763,31 +763,32 @@ function ModelStartu({ agent }) {
   const [menu, setMenu] = useState(null);              // {kotwica, co: "model"|"lokalny"}
   const [blad, setBlad] = useState(false);
   const wybor = useSklep((s) => s.model_startu || null);
-  // Pigułka potrzebuje tylko nazwy. Spóźniona odpowiedź nie może przykryć otwartego już wybieraka.
-  const kolejnosc = useRef(0);
+  // Zamknięcie lub awaria listy nie przerywa sprawdzania nazwy. Dopiero gotowa lista zastępuje odczyt pigułki.
+  const kolejnosc = useRef({ nazwa: 0, lista: 0 });
   const url = `/opcje?agent=${encodeURIComponent(agent || "")}`;
   const listaStartowa = () => listaOpcji(url, "", () => zadanie("GET", url));
   const wczytaj = (lista, ponownie = 0) => {
-    const nr = ++kolejnosc.current;
+    const rodzaj = lista ? "lista" : "nazwa";
+    const nr = ++kolejnosc.current[rodzaj];
     const wynik = lista ? listaStartowa() : zadanie("GET", `${url}&tylko=model`).then((r) => r.opcje);
     wynik.then((dane) => {
-      if (nr !== kolejnosc.current) return;
+      if (nr !== kolejnosc.current[rodzaj]) return;
+      if (lista) kolejnosc.current.nazwa++;
       const wpis = OPCJE.get(url);
       if (!lista && wpis?.o && wpis.o.model !== dane.model) wpis.t = 0;
       setO(dane);
       setBlad(false);
       // Tylko otwarty wybierak dopytuje o wynik odświeżenia na serwerze.
-      if (lista && wpis?.odswiezana && ponownie < 3) setTimeout(() => { if (nr === kolejnosc.current) wczytaj(true, ponownie + 1); }, 1000);
+      if (lista && wpis?.odswiezana && ponownie < 3) setTimeout(() => { if (nr === kolejnosc.current.lista) wczytaj(true, ponownie + 1); }, 1000);
     }, (e) => {
-      if (nr !== kolejnosc.current || ponownie) return;
+      if (nr !== kolejnosc.current[rodzaj] || ponownie) return;
       if (lista) {
         akcje._blad(e);
-        if (opcjeZPamieci(url)) return;
-        setMenu(null);
+        if (!opcjeZPamieci(url)) setMenu(null);
+        return;
       }
-      if (o?.model && lista) return;
       setBlad(true);
-      if (!e.status || e.status >= 500) setTimeout(() => { if (nr === kolejnosc.current) wczytaj(false); }, 5000);
+      if (!e.status || e.status >= 500) setTimeout(() => { if (nr === kolejnosc.current.nazwa) wczytaj(false); }, 5000);
     });
   };
   const pigulki = usePrzygotujOpcje(url, o?.model && !o.modele ? o.model : null,
@@ -797,7 +798,7 @@ function ModelStartu({ agent }) {
     setMenu(null);
     setBlad(false);
     wczytaj(false);
-    return () => { kolejnosc.current++; sklep.ustaw({ model_startu: null }); };
+    return () => { kolejnosc.current.nazwa++; kolejnosc.current.lista++; sklep.ustaw({ model_startu: null }); };
   }, [agent]);
   // Bez wyboru wiadomość idzie na domyślnym modelu z serwera, który mógł się zmienić na innym urządzeniu: do odpowiedzi
   // pigułka nie podaje żadnej nazwy, także tej z ostatniego wejścia.
@@ -807,7 +808,7 @@ function ModelStartu({ agent }) {
   const podpowiedz = model || !blad ? `${model || napis}: ${L("kliknij, żeby zmienić model", "click to change the model")}`
     : L("Nie udało się sprawdzić, który model odpowie. Kliknij, żeby spróbować ponownie.", "Could not check which model will reply. Click to try again.");
   // Zamknięty wybierak nie dopytuje już o wynik odświeżenia.
-  const zamknij = () => { kolejnosc.current++; setMenu(null); };
+  const zamknij = () => { kolejnosc.current.lista++; setMenu(null); };
   const lista = menu && (opcjeZPamieci(url) || menu.lista);
   const wybierz = async (m) => {
     zamknij();

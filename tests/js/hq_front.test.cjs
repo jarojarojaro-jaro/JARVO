@@ -7467,11 +7467,16 @@ for (const jezyk of ["pl", "en"]) {
     eq(okno("w1").dzieci[0].props.poziomy, ["high", "xhigh"]);
   })());
   ASYNC.push((async function modelPrzedOtwarciemWyboru() {
-    const stany = [null, null, null, false], ref = { current: 0 }, efekty = [], pytania = [], zegary = [];
+    const stany = [null, null, null, false], ref = {}, efekty = [], pytania = [], zegary = [], bledy = [];
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
     let i = 0, teraz = 100000;
     const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl,
-      useRef: (v) => v === null ? { current: { getClientRects: () => [{}] } } : ref, Date: { now: () => teraz },
+      useRef(v) {
+        if (v === null) return { current: { getClientRects: () => [{}] } };
+        ref.current ??= v;
+        return ref;
+      },
+      akcje: { _blad: (e) => bledy.push(e.status) }, Date: { now: () => teraz },
       document: { addEventListener() {}, removeEventListener() {} }, window: {}, clearTimeout() {},
       html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useMemo: (f) => f(), useEffect: (f) => efekty.push(f),
       useState: () => { const nr = i++; return [stany[nr], (n) => { stany[nr] = n; }]; },
@@ -7550,6 +7555,30 @@ for (const jezyk of ["pl", "en"]) {
     pigulka().props.onClick({ currentTarget: przycisk });               // zamknięcie przed upływem sekundy
     zegary.pop()();
     eq(pytania.length, 5);
+
+    // Po powrocie na start można otworzyć starą listę jeszcze przed ustaleniem nazwy modelu.
+    for (const zamknij of [false, true]) {
+      teraz += 31000;
+      pytania.length = 0;
+      efekty.at(-1)();
+      pigulka().props.onClick({ currentTarget: przycisk });
+      if (zamknij) {
+        pigulka().props.onClick({ currentTarget: przycisk });
+        pytania[1].ok({ opcje: { model: "z listy", modele: [{ model: "z listy" }] } });
+      } else {
+        pytania[1].nie({ status: 503 });
+      }
+      await chwila();
+      const model = zamknij ? "po zamknięciu" : "po błędzie";
+      pytania[0].ok({ opcje: { model } });
+      await chwila();
+      eq(pigulka().dzieci, [model]);
+      if (!zamknij) {
+        eq(bledy, [503]);
+        assert.ok(stany[2]);
+        pigulka().props.onClick({ currentTarget: przycisk });
+      }
+    }
   })());
 
   ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {
