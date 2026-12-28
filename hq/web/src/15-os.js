@@ -9,9 +9,11 @@ const Os = (() => {
   const PONOWIALNE = new Set(["blad", "przerwane", "zgubione", "zatrzymane"]);
   const urwanaTura = (p) => p.blad?.kod === "przerwana_restartem"
     || (!p.blad?.kod && (p.stan === "przerwane" || p.stan === "zgubione"));
-  function ponowioneTury(lista) {
+  function ponowioneTury(lista, tylkoZakonczone = false) {
     const ids = new Set();
-    for (const p of lista) if (p.ponowienie_z && p.stan !== "anulowane") ids.add(p.ponowienie_z);
+    for (const p of lista) {
+      if (p.ponowienie_z && p.stan !== "anulowane" && (!tylkoZakonczone || KONCOWE.has(p.stan))) ids.add(p.ponowienie_z);
+    }
     return ids;
   }
   // Stop: przebiegi z turą u bramy (i wysyłane: stop zaraz po przyjęciu); drugi Stop na „zatrzymywanie” ponawia

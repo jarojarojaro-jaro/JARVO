@@ -1873,6 +1873,24 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   const wyniki = await Promise.all([false, true].map((ponow) => stan([calosc, przyrost], powrot(ponow))));
   // Przy powrocie przyrost nie zawiera starej tury. Nowa migawka wątku nie daje jej już prawa do ponowienia.
   const poprzednia = { ...stop, mozna_ponowic: true };
+  // Przy wyjściu ponowienie jeszcze czekało w kolejce. Po anulowaniu pierwotna tura nadal jest ostatnia,
+  // choć w migawce wątku pięć nowszych prac innych agentów zajmuje całą listę.
+  for (const koniec of ["przerwane", "zgubione"]) {
+    const tura = { ...poprzednia, stan: koniec, rola: "rozmowa" };
+    await stan([{ ...bezWiersza, zatrzymane: [tura] }, przyrost], async (a, sklep) => {
+      await a.otworzWatek("w1");
+      const zmien = (q) => sklep.ustaw((s) => Os.zastosujZdarzenie(s, "przebieg.stan", { przebieg: q }));
+      zmien({ ...tura, id: "dopisek", stan: "wlaczony", utworzony_at: 2, mozna_ponowic: false });
+      const q = { id: "q", watek_id: "w1", agent: "jarvo", rola: "rozmowa", ponowienie_z: tura.id, utworzony_at: 3 };
+      zmien({ ...q, stan: "kolejka" });
+      a.zapomnijWatek("w1");
+      zmien({ ...q, stan: "anulowane" });
+      await a.otworzWatek("w1", true);
+      const s = sklep.stan();
+      const p = Os.widok(s.os.w1.pozycje, Object.values(s.przebiegi)).find((x) => x.id === "z:p1")?.przebieg;
+      assert.strictEqual(p?.mozna_ponowic, true, `${jezyk}: ${koniec}`);
+    }, tura);
+  }
   for (const wczesniejsze of [true, false]) {
     const stronaStop = { pozycje: [strona.pozycje[0]], zatrzymane: [poprzednia], po: "k1", przed: "k0" };
     await stan([stronaStop, stronaStop], async (a, sklep) => {

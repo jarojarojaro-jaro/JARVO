@@ -2266,6 +2266,28 @@ mod testy_osi {
     }
 
     #[tokio::test]
+    async fn dopisek_i_anulowane_ponowienie_nie_postarzaja_tury_bez_kodu() {
+        for stan in ["przerwane", "zgubione"] {
+            let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+            let db = panel.rej.db().unwrap();
+            ustaw_ture(&panel, &panel.tura, json!({"stan": stan, "blad": null}));
+            let dopisek = panel.tura(&panel.wid, "run_2");
+            for pola in [
+                json!({"stan": "dopisany", "dopisany_do": panel.tura}),
+                json!({"stan": "wlaczony", "dopisany_do": null}),
+                json!({"stan": "anulowane", "ponowienie_z": panel.tura}),
+            ] {
+                ustaw_ture(&panel, &dopisek, pola);
+                let lista = db.przebiegi_do_ponowienia(db.polaczenie(), &panel.wid, 5).unwrap();
+                assert!(lista.iter().any(|p| p["id"] == panel.tura), "{stan}: {lista:?}");
+                let mut strona = json!({"pozycje": [{"rodzaj": "agent", "przebieg_id": panel.tura}]});
+                zatrzymane_strony(&panel.rej, &db, &panel.wid, &mut strona).unwrap();
+                assert_eq!(strona["zatrzymane"][0]["mozna_ponowic"], true, "{stan}: {strona}");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn przerwanie_i_zgubienie_bez_kodu_na_osi() {
         for stan in ["przerwane", "zgubione"] {
             let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;

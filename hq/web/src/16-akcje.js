@@ -239,7 +239,8 @@ const akcje = {
     sklep.ustaw((s) => {
       // Powrót czyta tylko przyrost. Usuń z pamięci ponowione błędy tak samo jak serwer z pełnej strony.
       const os = s.os[id], lista = Object.values(s.przebiegi).filter((p) => p.watek_id === id);
-      const ponowione = Os.ponowioneTury(lista);
+      // Ponowienie w kolejce tylko ukrywa poprzednią turę: można je jeszcze anulować.
+      const ponowione = Os.ponowioneTury(lista, true);
       let wynik = s;
       if (os && ponowione.size) {
         const pozycje = os.pozycje.filter((x) => x.rodzaj !== "blad_tury" || !ponowione.has(x.przebieg_id));
