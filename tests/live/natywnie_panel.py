@@ -748,7 +748,7 @@ def main(argv=None) -> int:
                       lambda: jezyk_floty(base, u, "en" if JEZYK_EN in (stan.kopie["user_md"] or b"") else "pl")):
                 try:
                     f()
-                except (OSError, Niepowodzenie) as e:
+                except Exception as e:             # noqa: BLE001 - sprzątanie nie przerywa raportu
                     bledy.append(f"{type(e).__name__}: {e}")
     if raport.get("401"):
         raport["punkty"].append({"punkt": "401", "ok": False, "blad": f"odpowiedzi 401: {raport['401'][:5]}"})
