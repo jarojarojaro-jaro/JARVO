@@ -1773,6 +1773,7 @@ test("Os.widok: odpowiedź na dopisek wysłany osobno nie zastępuje zatrzymanej
   const odpowiedz = p("aq", { rodzaj: "agent", agent: "jarvo", przebieg_id: "q", tekst: "391" });
   const czesc = p("a1", { rodzaj: "agent", agent: "jarvo", przebieg_id: "p1", tekst: "Zaczynam" });
   const widok = (pozycje, przebiegi) => Os.widok(pozycje, przebiegi).map((x) => [x.id, (x.zatrzymany || x.przebieg)?.id || null]);
+  eq(widok([...wpisy, odpowiedz], [stop, dopisek]), [["m1", null], ["m2", null], ["z:p1", "p1"], ["aq", null]]);
   eq([widok([...wpisy, blad, odpowiedz], [stop, dopisek]), widok([...wpisy, czesc, blad, odpowiedz], [])], [
     [["m1", null], ["m2", null], ["z:p1", "p1"], ["aq", null]],
     [["m1", null], ["m2", null], ["a1", "p1"], ["aq", null]],

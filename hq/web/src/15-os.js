@@ -342,7 +342,7 @@ const Os = (() => {
     // po wejściu do tury przebieg dopisku traci `dopisany_do`; zostaje wpis właściciela z `dane.dopisane_do`
     const celWpisu = new Map();
     for (const x of pozycje) if (x.rodzaj === "wlasciciel" && x.wpis && x.wpis.dane && x.wpis.dane.dopisane_do) celWpisu.set(x.id, x.wpis.dane.dopisane_do);
-    for (const q of lista) if (!q.dopisany_do && celWpisu.has(q.wpis_id)) dodaj(celWpisu.get(q.wpis_id), q.id);
+    for (const q of lista) if (q.stan === "wlaczony" && !q.dopisany_do) dodaj(celWpisu.get(q.wpis_id), q.id);
     const ids = (p) => [p.id, ...(dopiskiDo.get(p.id) || [])];
     const jego = (x, p) => ids(p).some((id) => x.przebieg_id === id || (x.przebiegi && x.przebiegi.includes(id)));
     const maOdpowiedz = (p) => pozycje.some((x) => jego(x, p) && !x.w_toku && x.rodzaj === "agent");
