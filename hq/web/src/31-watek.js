@@ -383,9 +383,10 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       // Cała seria cichych porcji ma jeden punkt odniesienia. Po każdej korekcie
       // przeglądarka zaokrągla scrollTop, więc ponowny pomiar sumowałby ułamki piksela.
       if (klik || (!naDole.current && (pilne || !widoczne.current?.some((x) => x.w.isConnected)))) zapamietajWidoczne();
+      // Także przy kliknięciu na granicy strony: szybki błąd może nie pokazać stanu ładowania.
+      odswiezOkno((n) => n + 1);
     }
-    if (od) odswiezOkno((n) => n + 1);
-    else {
+    if (!od) {
       // Przy braku sieci odrzucenie żądania bywa szybsze od kolejnej klatki.
       const teraz = performance.now();
       // Cała strona kroków może wejść w widoczną turę bez dodania dymku.
@@ -428,8 +429,10 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       pam.current.t = el.scrollTop;
       odlozZapas();   // każda następna porcja czeka na własną przerwę
     }
+    // Porcja mogła zniknąć przed renderem, np. po usunięciu błędu tury.
+    // Samo żądanie zmiany okna też kończy doczytywanie, nawet bez zmiany pierwszej pozycji.
     doczytuje.current = null;
-  }, [pierwsza, os && os.laduje]);
+  }, [zmianaOkna, pierwsza, os && os.laduje]);
   // Odpowiedź mogła przyjść po wyhamowaniu na krawędzi. To nie zapas:
   // odkryj jedną porcję także przy oszczędzaniu danych, bez czekania na scroll.
   React.useLayoutEffect(() => {

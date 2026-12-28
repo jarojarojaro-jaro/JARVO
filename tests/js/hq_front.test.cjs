@@ -533,6 +533,18 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   let nr, efekty, wezly, sprzatanie;
   const pamiec = [], ref = (v) => pamiec[nr++] ??= { current: v };
+  const uklady = [];
+  const uklad = (f, od) => {
+    const n = efekty.length;
+    efekty.push(() => {
+      const stary = uklady[n];
+      if (stary && od && od.every((x, i) => Object.is(x, stary.od[i]))) return stary.sprzataj;
+      stary?.sprzataj?.();
+      const sprzataj = f();
+      uklady[n] = { od, sprzataj };
+      return sprzataj;
+    });
+  };
   const os = { pozycje: Array.from({ length: 40 }, (_, i) => p(`m${i}`, { przebieg_id: `p${i}` })), przed: "k", akt: 0 };
   const watek = { nieprzeczytane: 0 }, trasa = { rozmowca };
   const stan = { os: { w: os }, watki: { w: watek }, przebiegi: {}, wysylane: {}, ustawienia: {} };
@@ -565,7 +577,7 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
     ResizeObserver: class { constructor(f) { urosla = f; } observe() {} },
     useState(v) { const r = ref(v); return [r.current, (x) => { r.current = typeof x === "function" ? x(r.current) : x; }]; },
     CSS: { escape: (x) => x },
-    React: { Fragment: "F", useLayoutEffect: (f) => efekty.push(f) },
+    React: { Fragment: "F", useLayoutEffect: uklad },
     Ruch: { zachowanie: () => "smooth" },
     AbortController, document: okno,
     window: Object.assign(okno, { IntersectionObserver: true, ResizeObserver: true, requestIdleCallback: bezczynnie, cancelIdleCallback: odwolaj }),
@@ -599,7 +611,8 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
     minelo(ms);
     sprzataj?.();
   };
-  return { os, watek, trasa, stan, okno: ctx.window, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, przeciecie, minelo, wskaznik, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  const schowaj = () => { sprzatanie.forEach((f) => f()); uklady.length = 0; };
+  return { os, watek, trasa, stan, okno: ctx.window, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, przeciecie, minelo, wskaznik, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -769,6 +782,24 @@ test("Puszczenie suwaka u góry bez kolejnego scroll odkrywa zapas albo pobiera 
     o.rysuj();
     if (wPamieci) assert.strictEqual(o.narysowane()[0], "m8");
     else assert.strictEqual(o.pobrania(), 1);
+  }
+});
+
+test("Zniknięcie ostatniej pozycji nad oknem podczas doczytywania nie blokuje przycisku historii", () => {
+  for (const klik of [false, true]) {
+    const o = oknoWatku();
+    o.os.pozycje.length = 9;
+    o.os.pozycje[0] = { id: "k", rodzaj: "kompresja", ts: 1 };
+    const wczesniej = () => o.klasa("j-link j-wczesniej").onClick();
+    o.rysuj();
+    assert.strictEqual(o.narysowane()[0], "m1");
+    if (klik) wczesniej(); else o.gora();
+    o.os.pozycje.shift();
+    o.rysuj();
+    assert.strictEqual(o.narysowane()[0], "m1");
+    assert.strictEqual(o.pobrania(), 0);
+    wczesniej();
+    assert.strictEqual(o.pobrania(), 1);
   }
 });
 
