@@ -776,6 +776,8 @@ fn wdroz_i_czekaj<E: From<Blad>>(
                         ("opis", wartosc_str("trwa aktualizacja")),
                     ];
                     zapisz_stan(u, &pola, teraz()).map_err(E::from)?;
+                    // aktualizacja nie zapisuje wyniku dla panelu: zrobi to wdrożenie, które pomocnik uruchomi po niej
+                    zlec_przebudowe(&u.jarvo_dane()).map_err(E::from)?;
                     return Ok(75);
                 }
                 czekaj(0.2).map_err(|e| e.wlasny())?;
@@ -1285,6 +1287,54 @@ mod testy {
         assert!(praca.borrow().is_empty());
         zapisz_stan(&u, &[("stan", wartosc_str("czeka"))], teraz() - 3600.0).unwrap();
         assert_eq!(widac(), blad, "po końcu procesu");
+    }
+
+    /// Przegląd 323 (Sonnet 4 nr 1): wdrożenie, które trafiło na aktualizację, kończy się po niej prawdziwym wynikiem.
+    #[test]
+    fn wdrozenie_w_trakcie_aktualizacji_konczy_sie_po_niej() {
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        let dane = u.jarvo_dane();
+        let wdrozenia = std::cell::Cell::new(0);
+        let uruchom = || {
+            let mut flota = |u: &Uklad| {
+                wdrozenia.set(wdrozenia.get() + 1);
+                potwierdz_jezyk(&u.jarvo_dane(), true).unwrap();
+                Ok(WynikWdrozenia::default())
+            };
+            let (log, zegar, przerwanie) = (&mut |_: &str| Ok(()), &mut || Ok(0.0), &mut || Ok(()));
+            let zamek = crate::aktualizacja::ZAMEK;
+            let mut karty = |_: &Uklad| Ok(vec![]);
+            let kod: Result<i32, BladTest> = wdroz(
+                &u,
+                &mut karty,
+                &mut flota,
+                log,
+                &mut |_| Ok(()),
+                zegar,
+                zamek,
+                przerwanie,
+            );
+            kod.unwrap()
+        };
+        zlec_przebudowe(&dane).unwrap();
+        assert!(wez_prosbe(&u));
+        let zamek = przenosne::Zamek::new(&u.stan.join(crate::aktualizacja::ZAMEK), false);
+        let aktualizacja = zamek.zajmij(&mut || Ok(())).unwrap();
+        assert_eq!(uruchom(), 75);
+        // aktualizacja trwa dłużej niż czas na start procesu
+        zapisz_stan(&u, &[], teraz() - 2.0 * START_S).unwrap();
+        assert_eq!(stan(&u)["opis"], "trwa aktualizacja");
+        drop(aktualizacja);
+        assert_eq!(stan(&u)["stan"], "czeka");
+        assert_eq!(stan_jezyka(&dane, "en"), "czeka");
+        // pomocnik bierze prośbę po zwolnieniu zamka
+        assert!(wez_prosbe(&u));
+        assert_eq!(uruchom(), 0);
+        assert_eq!(stan(&u)["stan"], "gotowe");
+        assert_eq!(stan_jezyka(&dane, "en"), "gotowe");
+        assert!(!prosba(&u) && !wez_prosbe(&u), "bez kolejnego wdrożenia");
+        assert_eq!(wdrozenia.get(), 1);
     }
 
     #[test]
