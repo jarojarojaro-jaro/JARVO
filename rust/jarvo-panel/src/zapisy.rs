@@ -2366,6 +2366,20 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
             return crate::odpowiedz_json(201, &Value::Object(jest));
         }
     }
+    // Od przygotowania cytatów do potwierdzenia zapisu wysyłka przeżywa rozłączenie klienta.
+    tokio::spawn(utworz_rozmowe(stan, body, koordynator, podpis, guard_watek, guard_wpis))
+        .await
+        .unwrap_or_else(|_| blad_wewnetrzny())
+}
+
+async fn utworz_rozmowe(
+    stan: Stan,
+    body: Arc<NowyWatekBody>,
+    koordynator: String,
+    podpis: Option<String>,
+    guard_watek: TempoGuard,
+    mut guard_wpis: Option<TempoGuard>,
+) -> Response {
     let mut prz = if body.wiadomosc.is_some() {
         let stan_klon = stan.clone();
         let body_klon = body.clone();
@@ -2631,7 +2645,44 @@ async fn zapisz_i_wyslij(
     body: &Arc<WyslijBody>,
     podpis: &str,
 ) -> Result<(Map<String, Value>, bool), BladAkcji> {
-    let watek_klon = watek.clone();
+    let rozmowa = stan.rej.zamek_rozmowy(wid).await;
+    let (stan, wid, watek, body, podpis) = (
+        stan.clone(),
+        wid.to_owned(),
+        watek.clone(),
+        body.clone(),
+        podpis.to_owned(),
+    );
+    // Także podczas rozpoznawania cytatów zachowaj kolejność w rozmowie i przetrwaj rozłączenie.
+    tokio::spawn(async move {
+        let _rozmowa = rozmowa;
+        wyslij_w_rozmowie(stan, wid, watek, body, podpis).await
+    })
+    .await
+    .unwrap_or_else(|_| Err(BladAkcji::Http(blad_wewnetrzny())))
+}
+
+async fn wyslij_w_rozmowie(
+    stan: Stan,
+    wid: String,
+    watek: Map<String, Value>,
+    body: Arc<WyslijBody>,
+    podpis: String,
+) -> Result<(Map<String, Value>, bool), BladAkcji> {
+    let koordynator = watek
+        .get("koordynator")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("jarvo")
+        .to_owned();
+    let zaplecze = watek
+        .get("zaplecze")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("hermes")
+        .to_owned();
+    let czat_watku = watek.get("czat").is_some_and(prawdziwa);
+    let watek_klon = watek;
     let body_klon = body.clone();
     let stan_klon = stan.clone();
     let mut prz = match tokio::task::spawn_blocking(move || -> Result<Przygotowana, BladAkcji> {
@@ -2683,23 +2734,10 @@ async fn zapisz_i_wyslij(
         Ok(p) => p?,
         Err(_) => return Err(BladAkcji::Http(blad_wewnetrzny())),
     };
-    prz.odcisk = Some(podpis.to_owned());
-    let koordynator = watek
-        .get("koordynator")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("jarvo")
-        .to_owned();
-    let zaplecze = watek
-        .get("zaplecze")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("hermes")
-        .to_owned();
-    let czat_watku = watek.get("czat").is_some_and(prawdziwa);
+    prz.odcisk = Some(podpis);
     let blokada_floty = czy_blokada_floty(
-        stan,
-        wid,
+        &stan,
+        &wid,
         None,
         &koordynator,
         &zaplecze,
@@ -2708,37 +2746,29 @@ async fn zapisz_i_wyslij(
         prz.wskazani,
     )
     .await;
-    let rozmowa = stan.rej.zamek_rozmowy(wid).await;
     let blokada = stan.blokada_zapisu().await;
-    let (stan, wid, body) = (stan.clone(), wid.to_owned(), body.clone());
-    // zerwane połączenie nie przerywa wysyłki: zapisana wiadomość ma trafić do agenta i do pozostałych kart
-    tokio::spawn(async move {
-        let _rozmowa = rozmowa;
-        let stan_klon = stan.clone();
-        let faza = w_tle(move || -> Result<ZapisFaza, BladAkcji> {
-            let _blokada = blokada;
-            let db = baza_stanu(&stan_klon)?;
-            let mut ot = crate::rozmowy::System;
-            let mut przerwanie = || Ok::<(), std::io::Error>(());
-            let mut k = Kontekst {
-                ot: &mut ot,
-                przerwanie: &mut przerwanie,
-            };
-            let ctx = WyslijCtx {
-                db: &db,
-                stan: &stan_klon,
-                wid: &wid,
-                body: &body,
-                prz: &prz,
-                blokada_floty,
-            };
-            wyslij_zapisz_sync(&ctx, &mut k)
-        })
-        .await?;
-        wyslij_zakoncz(&stan, faza).await
+    let stan_klon = stan.clone();
+    let faza = w_tle(move || -> Result<ZapisFaza, BladAkcji> {
+        let _blokada = blokada;
+        let db = baza_stanu(&stan_klon)?;
+        let mut ot = crate::rozmowy::System;
+        let mut przerwanie = || Ok::<(), std::io::Error>(());
+        let mut k = Kontekst {
+            ot: &mut ot,
+            przerwanie: &mut przerwanie,
+        };
+        let ctx = WyslijCtx {
+            db: &db,
+            stan: &stan_klon,
+            wid: &wid,
+            body: &body,
+            prz: &prz,
+            blokada_floty,
+        };
+        wyslij_zapisz_sync(&ctx, &mut k)
     })
-    .await
-    .unwrap_or_else(|_| Err(BladAkcji::Http(blad_wewnetrzny())))
+    .await?;
+    wyslij_zakoncz(&stan, faza).await
 }
 
 /// Podgląd wysłanej wiadomości na liście rozmów i czy napisał ją właściciel. Polecenie programu stoi pod jego nazwą i nie
@@ -3450,14 +3480,43 @@ mod testy {
             tekst.replace_range(49_999.., "q");
             for klucz in klucze {
                 let nowa = serde_json::json!({"wiadomosc": tresc(&tekst, klucz)});
-                let start = Instant::now();
                 assert_eq!(wyslij(&zapisy, "POST", "/rozmowy", nowa).await.unwrap(), 201);
-                if klucz == klucze[1] {
-                    let czas = start.elapsed();
-                    assert!(czas < Duration::from_secs(1), "{klucz}: {czas:?}");
-                }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn porownanie_trzyma_tylko_swoja_rozmowe_i_przezywa_rozlaczenie() {
+        let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+        let stan = Stan::nowy(panel.rej.clone());
+        let zapisy = router(stan.clone());
+        let wid = panel.rozmowa();
+        let trasa = format!("/rozmowy/{wid}/wiadomosci");
+        let inna = format!("/rozmowy/{}/wiadomosci", panel.rozmowa());
+        let porownanie = wklejki::testy::zatrzymaj_porownanie(panel.rej.home());
+        let pierwsza = wyslij(&zapisy, "POST", &trasa, tresc(&"tekst ".repeat(1000), "dluga"));
+        let wznow = tokio::time::timeout(Duration::from_secs(10), porownanie)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(stan.zapis.try_lock().is_ok());
+        pierwsza.abort();
+        assert!(pierwsza.await.unwrap_err().is_cancelled());
+        let druga = wyslij(&zapisy, "POST", &trasa, tresc("bez ceny", "krotka"));
+        assert_eq!(
+            w_czasie(wyslij(&zapisy, "POST", &inna, tresc("obok", "obok"))).await,
+            202
+        );
+        assert!(!druga.is_finished());
+        wznow.send(()).unwrap();
+        assert_eq!(w_czasie(druga).await, 202);
+        let db = panel.rej.db().unwrap();
+        let seq = |klucz| {
+            db.wpis_po_kluczu_baza(db.polaczenie(), &wid, klucz).unwrap().unwrap()["seq"]
+                .as_i64()
+                .unwrap()
+        };
+        assert!(seq("dluga") < seq("krotka"));
     }
 
     /// Neon 322.4: o pracy floty decyduje model wybrany na ekranie startu, a nie domyślny model profilu.

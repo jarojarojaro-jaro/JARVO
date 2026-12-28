@@ -175,7 +175,7 @@ struct Traf {
     caly: bool,
 }
 
-fn trafienia(w: &[Znak], zrodla: &[Zrodlo]) -> Vec<Traf> {
+fn trafienia(w: &[Znak], zrodla: &[Zrodlo], skopiowane_dymki: bool) -> Vec<Traf> {
     let mut ziarna: HashMap<u64, Vec<usize>> = HashMap::new();
     // większość okien źródeł odpada na jednym bicie, bez zaglądania do mapy
     let mut sito = vec![0_u64; 1 << 10];
@@ -186,7 +186,15 @@ fn trafienia(w: &[Znak], zrodla: &[Zrodlo]) -> Vec<Traf> {
         sito[nr] |= b;
     }
     let mut out: Vec<Traf> = Vec::new();
-    for (zrodlo, zr) in zrodla.iter().enumerate() {
+    // Bez nagłówków dymków dawne słowa właściciela służą wyłącznie do odrzucania
+    // cytatów agentów. Jeśli żaden agent nie pasuje, nie trzeba ich porównywać.
+    let agenci = zrodla.iter().enumerate().filter(|(_, z)| z.kto.is_some());
+    let wlasne = zrodla.iter().enumerate().filter(|(_, z)| z.kto.is_none());
+    'zrodla: for (zrodlo, zr) in agenci.chain(wlasne) {
+        let tylko_do_odrzucania = zr.kto.is_none() && !skopiowane_dymki;
+        if tylko_do_odrzucania && out.is_empty() {
+            break;
+        }
         let t = &zr.tekst;
         let mut od = 0;
         for (z, h) in skroty(t).enumerate() {
@@ -194,13 +202,7 @@ fn trafienia(w: &[Znak], zrodla: &[Zrodlo]) -> Vec<Traf> {
             if z < od || sito[s] & b == 0 {
                 continue;
             }
-            // Tak jak w źródle, nie rozwijaj ponownie okien już pokrytych trafieniem.
-            // Przy powtarzającym się ziarnie każde przesunięcie porównywałoby cały pozostały tekst.
-            let mut od_w = 0;
             for &i in ziarna.get(&h).into_iter().flatten() {
-                if i < od_w {
-                    continue;
-                }
                 let rowne = |(x, y): &(&Znak, &Znak)| x.litera() == y.litera();
                 let wstecz = w[..i].iter().rev().zip(t[..z].iter().rev()).take_while(rowne).count();
                 let (a, z) = (i - wstecz, z - wstecz);
@@ -214,7 +216,11 @@ fn trafienia(w: &[Znak], zrodla: &[Zrodlo]) -> Vec<Traf> {
                         caly: false,
                     });
                     od = od.max(z + dl - ZIARNO + 1);
-                    od_w = a + dl - ZIARNO + 1;
+                    // Całość nie podlega przycięciu i pokrywa każdy cytat co najmniej
+                    // tak dobrze jak dowolny jej fragment z tą samą datą.
+                    if tylko_do_odrzucania && dl == w.len() {
+                        continue 'zrodla;
+                    }
                 }
             }
         }
@@ -317,9 +323,21 @@ pub fn moze_miec_cytat(wiadomosc: &str) -> bool {
 /// Cytaty w wiadomości, od początku, bez nakładania. `zrodla` to wcześniejsze wiadomości agentów i właściciela od
 /// najstarszej, `nazwy` to nazwy agentów, które panel pisze nad dymkami.
 pub fn rozpoznaj(wiadomosc: &str, zrodla: &[Zrodlo], nazwy: &[String]) -> Vec<Cytat> {
+    rozpoznaj_z(wiadomosc, zrodla, nazwy, trafienia)
+}
+
+fn rozpoznaj_z(
+    wiadomosc: &str,
+    zrodla: &[Zrodlo],
+    nazwy: &[String],
+    szukaj: impl FnOnce(&[Znak], &[Zrodlo], bool) -> Vec<Traf>,
+) -> Vec<Cytat> {
     let (w, gdzie): (Vec<Znak>, Vec<Range<usize>>) = znaki(wiadomosc).unzip();
     let bajty = |a: usize, b: usize| gdzie[a].start..gdzie[b - 1].end;
-    let mut trafy = trafienia(&w, zrodla);
+    let skopiowane_dymki = wiadomosc
+        .lines()
+        .any(|l| l.contains(':') && l.contains(',') && naglowek_dymka(l, nazwy) == Some(true));
+    let mut trafy = szukaj(&w, zrodla, skopiowane_dymki);
     for t in &mut trafy {
         przytnij(t, &w, &zrodla[t.zrodlo].tekst);
     }
@@ -383,6 +401,7 @@ pub fn rozpoznaj(wiadomosc: &str, zrodla: &[Zrodlo], nazwy: &[String]) -> Vec<Cy
         zrodla,
         dawne,
         nazwy,
+        skopiowane_dymki,
         &mut cytaty,
     );
     scal(wiadomosc, cytaty)
@@ -430,6 +449,7 @@ fn dolacz_linie(
     zrodla: &[Zrodlo],
     dawne: Vec<(Range<usize>, f64)>,
     nazwy: &[String],
+    skopiowane_dymki: bool,
     cytaty: &mut Vec<Cytat>,
 ) {
     let linie = m.linie();
@@ -438,10 +458,6 @@ fn dolacz_linie(
         .iter()
         .map(|r| naglowek_dymka(&m.tekst[r.clone()], nazwy))
         .collect();
-    let skopiowane_dymki = linie.iter().zip(&dymki).any(|(r, d)| {
-        let l = &m.tekst[r.clone()];
-        *d == Some(true) && l.contains(':') && l.contains(',')
-    });
     if skopiowane_dymki {
         // między nagłówkami stoi treść cudzych dymków; sama godzina lub nazwa agenta otwiera/zamyka zakres tylko przy cytacie albo nagłówku
         let cytat_do_konca = |r: &Range<usize>| {
@@ -839,6 +855,129 @@ mod testy {
 
     const PL: &str = "**SEDNO:** znalazłem 11 nowych darmowych ofert, w tym 2 USD bez karty na Public AI i plan Munito z limitem 4 mln tokenów dziennie.\n\n## Co dalej\n1. Karta graficzna wraca do serwera jutro rano.\n2. [Raport](https://a.pl/r) czeka.";
     const EN: &str = "**Done:** the new bakery page is live, and every order form was tested on a phone.\n\n- Photos load twice as fast as before.\n- Kate still has to approve the prices.";
+
+    // Punkt odniesienia z e883dbf3ed9f: rozwija każde przesunięcie, również nakładające się.
+    fn trafienia_sprzed_zmiany(w: &[Znak], zrodla: &[Zrodlo], _: bool) -> Vec<Traf> {
+        let mut ziarna: HashMap<u64, Vec<usize>> = HashMap::new();
+        let mut sito = vec![0_u64; 1 << 10];
+        let bit = |h: u64| ((h >> 48) as usize & 0x3ff, 1_u64 << (h >> 58));
+        for (i, h) in skroty(w).enumerate() {
+            ziarna.entry(h).or_default().push(i);
+            let (nr, b) = bit(h);
+            sito[nr] |= b;
+        }
+        let mut out: Vec<Traf> = Vec::new();
+        for (zrodlo, zr) in zrodla.iter().enumerate() {
+            let t = &zr.tekst;
+            let mut od = 0;
+            for (z, h) in skroty(t).enumerate() {
+                let (s, b) = bit(h);
+                if z < od || sito[s] & b == 0 {
+                    continue;
+                }
+                for &i in ziarna.get(&h).into_iter().flatten() {
+                    let rowne = |(x, y): &(&Znak, &Znak)| x.litera() == y.litera();
+                    let wstecz = w[..i].iter().rev().zip(t[..z].iter().rev()).take_while(rowne).count();
+                    let (a, z) = (i - wstecz, z - wstecz);
+                    let dl = w[a..].iter().zip(&t[z..]).take_while(rowne).count();
+                    if dl >= ZIARNO {
+                        out.push(Traf {
+                            a,
+                            b: a + dl,
+                            zrodlo,
+                            z,
+                            caly: false,
+                        });
+                        od = od.max(z + dl - ZIARNO + 1);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn zgodne_z_wzorcem(tekst: &str, zrodla: &[Zrodlo]) -> Vec<Cytat> {
+        let nazwy = ["Operator".to_owned()];
+        let wynik = rozpoznaj(tekst, zrodla, &nazwy);
+        assert_eq!(
+            wynik,
+            rozpoznaj_z(tekst, zrodla, &nazwy, trafienia_sprzed_zmiany),
+            "{tekst:?} {zrodla:?}"
+        );
+        wynik
+    }
+
+    #[test]
+    fn powtorzenia_i_nakladajace_sie_cytaty_zgodne_z_wzorcem() {
+        let mut stan = 0x324_u32;
+        let mut los = |n: usize| {
+            stan = stan.wrapping_mul(1664525).wrapping_add(1013904223);
+            (stan >> 8) as usize % n
+        };
+        for i in 0..600 {
+            let alfabet = &['a', 'b', 'c'][..1 + los(3)];
+            let mut fragment = || {
+                let mut s = String::new();
+                for _ in 0..(5 + los(6)) {
+                    for _ in 0..(2 + los(6)) {
+                        s.push(alfabet[los(alfabet.len())]);
+                    }
+                    s.push(' ');
+                }
+                s
+            };
+            let (a, b, c) = (fragment(), fragment(), fragment());
+            let lacznik = ["\n", " ", ". ", ""][los(4)];
+            let mut tekst = format!("{a}{b}{lacznik}{a}{b}");
+            if i % 3 == 0 {
+                tekst.push_str(&c);
+            }
+            if i % 5 == 0 {
+                tekst.insert_str(0, "Operator, 10:30\n");
+            }
+            let wlasne = if i % 2 == 0 { tekst.clone() } else { format!("{b}{a}") };
+            let zrodla = [
+                Zrodlo::nowe(None, 1.0, &wlasne),
+                Zrodlo::nowe(Some("Operator".into()), 2.0, &format!("{a}{b}{lacznik}{a}{c}")),
+                Zrodlo::nowe(None, 3.0, &tekst),
+                Zrodlo::nowe(Some("Web".into()), 4.0, &format!("{b}{a}{b}")),
+            ];
+            zgodne_z_wzorcem(&tekst, &zrodla);
+        }
+    }
+
+    #[test]
+    fn ponowna_wysylka_nie_rozwija_kazdego_przesuniecia() {
+        for wzor in ["xxx ", "xxxx"] {
+            let mut tekst = wzor.repeat(12_500);
+            tekst.replace_range(49_999.., "q");
+            let w: Vec<_> = znaki(&tekst).map(|(z, _)| z).collect();
+            let zrodla = [
+                Zrodlo::nowe(None, 1.0, &tekst),
+                Zrodlo::nowe(Some("Web".into()), 2.0, "xxxxxxxxxxxxxxxq"),
+            ];
+            // Bez pasującego agenta nie ma czego odrzucać. Gdy pasuje ostatnie okno,
+            // wystarczy jedno rozwinięcie tekstu właściciela i jedno okna agenta.
+            assert!(trafienia(&w, &zrodla[..1], false).is_empty());
+            let trafy = trafienia(&w, &zrodla, false);
+            assert_eq!(trafy.len(), 2);
+            assert!(trafy.iter().any(|t| t.zrodlo == 0 && t.a == 0 && t.b == w.len()));
+        }
+    }
+
+    #[test]
+    fn podwojnie_wklejony_wiersz_o_wspolnym_poczatku() {
+        let wiersz = "Zamówienie ze sklepu internetowego numer 101 czeka na wpłatę od klientki z Poznania, która prosi o fakturę.";
+        let drugi = "Zamówienie ze sklepu internetowego numer 102 jest spakowane i jedzie do Krakowa.";
+        let zrodla = [Zrodlo::nowe(
+            Some("Operator".into()),
+            1.0,
+            &format!("{wiersz}\n{drugi}"),
+        )];
+        let tekst = format!("{wiersz}\n{wiersz}");
+        let wynik = zgodne_z_wzorcem(&tekst, &zrodla);
+        assert_eq!(bez_cytatow(&tekst, &wynik), "");
+    }
 
     fn zrodla() -> Vec<Zrodlo> {
         vec![

@@ -164,6 +164,8 @@ pub(crate) fn rozpoznaj(home: &Path, db: &Rozmowy<BazaSqlite>, tekst: &str, adre
     if !wklejka::moze_miec_cytat(tekst) {
         return Vec::new();
     }
+    #[cfg(test)]
+    testy::przed_porownaniem(home);
     let mut p = PAMIEC.lock().unwrap_or_else(|e| e.into_inner());
     let nazwy = p.odswiez(home, db, chwila_teraz());
     let teksty = p.teksty.clone();
@@ -211,9 +213,28 @@ pub(crate) fn dla_agenta(home: &Path, tekst: &str, cytaty: &[Cytat], adresat: &s
 }
 
 #[cfg(test)]
-mod testy {
+pub(crate) mod testy {
     use super::*;
     use std::io::Write as _;
+
+    type Wznow = std::sync::mpsc::Sender<()>;
+    static PAUZY: LazyLock<Mutex<HashMap<PathBuf, tokio::sync::oneshot::Sender<Wznow>>>> =
+        LazyLock::new(Mutex::default);
+
+    pub(crate) fn zatrzymaj_porownanie(home: &Path) -> tokio::sync::oneshot::Receiver<Wznow> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        PAUZY.lock().unwrap().insert(home.to_owned(), tx);
+        rx
+    }
+
+    pub(super) fn przed_porownaniem(home: &Path) {
+        let pauza = PAUZY.lock().unwrap().remove(home);
+        if let Some(pauza) = pauza {
+            let (tx, rx) = std::sync::mpsc::channel();
+            pauza.send(tx).unwrap();
+            let _ = rx.recv();
+        }
+    }
 
     fn linia(rola: &str, tekst: &str) -> String {
         let tresc = json!([{"type": "text", "text": tekst}]);
