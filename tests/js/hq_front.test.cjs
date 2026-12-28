@@ -767,6 +767,43 @@ test("Na górze spóźniona strona od razu odsłania porcję bez kolejnego ruchu
   }
 });
 
+test("Na górze dotknięcie nie pobiera historii, a kliknięcie „Wcześniejsze” pobiera tylko raz", () => {
+  for (const pointerType of ["touch", "mouse"]) {
+    const o = oknoWatku();
+    o.os.pozycje.length = 5;
+    o.rysuj();
+    o.przewin(0);
+    o.os.laduje = true;
+    o.rysuj();
+    o.os.laduje = false;
+    o.rysuj();
+    o.minelo(3100); // wolno już ponowić nieudany odczyt
+    o.klasa("j-watek-s").onPointerDown({ pointerType, pointerId: 1, button: 0 });
+    o.wskaznik("pointerup");
+    o.rysuj();
+    assert.strictEqual(o.pobrania(), 1);
+    o.klasa("j-link j-wczesniej").onClick();
+    o.rysuj();
+    assert.strictEqual(o.pobrania(), 2);
+  }
+});
+
+test("Schowanie karty przy górze nie pobiera strony ani nie montuje porcji po nadejściu danych", () => {
+  const o = oknoWatku();
+  o.os.pozycje.length = 5;
+  o.rysuj();
+  o.klasa("j-watek-s").onPointerDown({ pointerType: "mouse", pointerId: 1, button: 0 });
+  o.przewin(0);
+  o.okno.hidden = true;
+  o.wskaznik("visibilitychange");
+  o.rysuj();
+  assert.strictEqual(o.pobrania(), 0);
+  o.os.pozycje.unshift(p("starsza", { rodzaj: "wlasciciel" }));
+  o.rysuj();
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m0");
+});
+
 test("Puszczenie suwaka u góry bez kolejnego scroll odkrywa zapas albo pobiera stronę", () => {
   for (const wPamieci of [false, true]) {
     const o = oknoWatku();

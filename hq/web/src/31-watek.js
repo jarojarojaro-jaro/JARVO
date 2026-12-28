@@ -219,11 +219,13 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
         odlozZapas();
         m.wznow?.();
         m.wznow = null;
-        // Po puszczeniu suwaka na samej górze nie będzie już ruchu.
-        if (!naDole.current && scroller.current?.scrollTop <= 1) odswiezOkno((n) => n + 1);
       };
       const pusc = (id) => {
-        if (id === m.mysz) m.mysz = null;
+        if (id === m.mysz) {
+          m.mysz = null;
+          // Tylko przeciągnięcie do góry. Samo kliknięcie „Wcześniejsze” ma własną porcję.
+          if (m.przeciagnal && !document.hidden && !naDole.current && scroller.current?.scrollTop <= 1) odswiezOkno((n) => n + 1);
+        }
         if (m.palce.delete(id) && !m.palce.size) koniec();
       };
       // Natywny suwak może przejąć pointerup. Zwykły scroll nie ma buttons,
@@ -250,6 +252,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (suwak) {
       if (m.mysz != null) m.palce.delete(m.mysz);
       m.mysz = e.pointerId;
+      m.przeciagnal = false;
     }
     m.palce.add(e.pointerId);
   };
@@ -264,6 +267,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       cel.current = null;
     }
     const ruch = t !== pam.current.t, wGore = t < pam.current.t;
+    if (wGore && pam.current.mysz != null) pam.current.przeciagnal = true;
     if (ruch) odlozZapas();
     if (d || wGore) naDole.current = d;
     pam.current.t = t;
@@ -448,7 +452,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // odkryj jedną porcję także przy oszczędzaniu danych, bez czekania na scroll.
   React.useLayoutEffect(() => {
     const el = scroller.current;
-    if (!el || !okna || granica === undefined || naDole.current || cel.current || pam.current.mysz != null) return;
+    if (!el || !okna || granica === undefined || naDole.current || cel.current || pam.current.mysz != null || document.hidden) return;
     if (el.scrollTop <= 1 && el.scrollHeight > el.clientHeight + 8) wczesniej(false, true);
   }, [zmianaOkna, granica, pierwsza, !!od, os?.laduje, os?.przed, !!przed]);
   useEffect(() => {
