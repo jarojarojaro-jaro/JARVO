@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Pasek „Wróć do zadań” nie ma już listy „Inne zlecenia”; przy kilku trwających zleceniach prowadzi do najnowszego.
 - Mózg podłączony, gdy Jarvo właśnie zmienia język agentów, zostaje podłączony (wcześniej wdrożenie potrafiło cofnąć wybór i pierwsza sesja nie ruszała).
 - Własny dostawca modelu (adres i klucz wpisane w Hermesie) przetrwa każdą aktualizację Jarva; wcześniej znikał jego adres.
 - Programy Jarva na macOS buduje maszyna Ubuntu (ok. 10 min bez kolejki zamiast 40 do 90 min czekania na maszynę macOS); maszyna macOS tylko sprawdza je po wydaniu.

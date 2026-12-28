@@ -1096,8 +1096,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   aktualizuje ten sam wiersz, a wynik i pliki otwiera się w nim zamiast szukać osobnej wiadomości o końcu.
   Kolor bloku to jego najpilniejszy stan w kolorach listy rozmówców (praca jak „w tle”), a czerwień tylko błąd.
   „Wróć do zadań” nad polem pisania jest tylko wtedy, gdy zadanie trwa albo czeka na właściciela, a jego bloku nie
-  widać; nagłówek bloku staje pod górną krawędzią i zostaje tam do pierwszego przewinięcia. „Inne zlecenia” są tylko
-  przy kolejnych takich blokach. Stan z `GET /karty`
+  widać; nagłówek bloku staje pod górną krawędzią i zostaje tam do pierwszego przewinięcia. Przy kilku takich blokach
+  pasek prowadzi do najnowszego. Stan z `GET /karty`
   co 4 s, dopóki któraś karta wątku nie jest gotowa, i od razu po `watek.os`; w ukrytej karcie przeglądarki bez
   odpytywania. **Czeka na decyzję** oznacza pytanie z polem odpowiedzi. Przeszkoda techniczna pokazuje
   przyczynę i kto się nią zajmuje. Czas pracy i oczekiwania są osobno. Po wznowieniu lub zakończeniu zadania

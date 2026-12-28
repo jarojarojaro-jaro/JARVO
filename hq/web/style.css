@@ -3882,13 +3882,10 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
 .j-dok > .j-po-powrot { flex-direction: row; }
 .j-po-powrot .j-po-g { flex: 1; min-width: 0; }
 .j-po-powrot .is-w-dol { transform: rotate(180deg); }      /* blok jest niżej */
-.j-po-inne { flex: none; display: flex; align-items: center; gap: 8px; max-width: 34%; padding: 0 12px; border: 0; background: none; color: var(--j-tekst-2); font: inherit; cursor: pointer; }
-.j-po-inne:hover, .j-po-inne:focus-visible { background: var(--j-tlo-hover); color: var(--j-tekst); }
 @media (max-width: 639px) {
   .j-po-powrot .j-po-g { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; align-content: center; padding-block: 4px; }
   .j-po-powrot .j-po-g .j-i { grid-row: span 2; }
   .j-po-powrot .j-po-n { white-space: normal; }
-  .j-po-inne { max-width: 40%; }
 }
 /* @@pakiet reaktor */
 /* REACTOR obok rozmowy (42-reaktor.js; Kernel i rozmowy z modelem Local AI): styl panelu (tokeny motywu, ostre

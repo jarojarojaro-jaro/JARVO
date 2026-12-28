@@ -3606,48 +3606,46 @@ test("Podgląd na żywo: „Przejmij” zamienia klik i klawisz właściciela na
   for (const m of ["Shift", "Control", "Alt", "Meta", "Dead", "Unidentified"]) assert.strictEqual(kl(m), null, m);
 });
 
-test("Wróć do zadań: pasek tylko przy trwającym zadaniu poza widokiem, „Inne zlecenia” tylko przy kolejnych takich", () => {
+test("Wróć do zadań: pasek tylko przy trwającym zadaniu poza widokiem, bez listy innych zleceń, skok do najnowszego", () => {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
   const karty = {}, skoki = [];
   const ctx = vm.createContext({ T, React: {}, SLOWNIK: { pl: {}, en: {} }, isPL: () => T.wymus !== "en", Zasoby: { daj() {} }, Os, Czas, nazwaAgenta: (a) => a,
     L: (pl, en) => (T.wymus === "en" ? en : pl), useSklep: (f) => f({ karty, przebiegi: {} }), useEffect() {}, cx: (...a) => a.filter(Boolean).join(" "), Ikona: "i",
-    Menu: "Menu", useRef: () => ({}), useState: () => [true, () => {}], useCallback: (f) => f,
     html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })) });
   Object.assign(SLOWNIK.pl, PODAGENTY.SLOWNIK.pl); Object.assign(SLOWNIK.en, PODAGENTY.SLOWNIK.en);
   const { PowrotDoZadan } = vm.runInContext(["13-markdown.js", "35-karty.js", "37-podagenci-pasek.js"].map(zrodloStartu).join("\n") + "\n;({ PowrotDoZadan })", ctx);
   const grupy = ["a", "b", "c"].map((id, i) => ({ id, ts: i, pidy: [], karty: [{ karta: { task_id: id, agent: "jarvo", tytul: `Zlecenie ${id}` } }] }));
-  // rozwinięta lista: menu panelu przy swoim przycisku, a wybór skacze do bloku
-  const menu = (w) => {
-    const m = w.typ(w.props)[1];
-    m.props.pozycje.forEach((x) => x.akcja());
-    assert.ok(m.props.nad);
-    return [m.typ, m.props.etykieta, ...m.props.pozycje.map((x) => x.id), ...skoki.splice(0)];
-  };
   const pasek = (etapy, poza, strona = "up") => {
     Object.assign(karty, Object.fromEntries(Object.entries(etapy).map(([id, e]) => [id, { agent: "jarvo", tytul: `Zlecenie ${id}`, ...(typeof e === "string" ? { etap: e } : e) }])));
     const w = PowrotDoZadan({ grupy, watek: "w", delegacje: [], poza: new Map(poza.map((id) => [id, strona])), pokazZespol: (id) => skoki.push(id) });
     if (!w) return null;
     const teksty = (x) => (Array.isArray(x) ? x.flatMap(teksty) : typeof x === "string" ? [x] : x?.dzieci ? teksty(x.dzieci) : []);
-    const [guzik, wybor] = w.dzieci;
-    return { strzalka: guzik.dzieci.find((x) => x.typ === "i").props.klasa || "", napis: teksty(guzik).join(" "), klik: guzik.props.onClick, wybor: wybor ? menu(wybor) : null };
+    const guziki = w.dzieci.filter((x) => x && x.typ), guzik = guziki[0];
+    return { strzalka: guzik.dzieci.find((x) => x.typ === "i").props.klasa || "", napis: teksty(guzik).join(" "), klik: guzik.props.onClick, ile: guziki.length };
   };
   const wszedzie = ["a", "b", "c"], gotowe = { a: "gotowe", b: "gotowe", c: "gotowe" };
   try {
-    for (const [j, napis, inne] of [["pl", "Wróć do zadań 1 zadanie: 1 w toku", "Inne zlecenia"], ["en", "Back to tasks 1 task: 1 in progress", "Other assignments"]]) {
+    for (const [j, napis] of [["pl", "Wróć do zadań 1 zadanie: 1 w toku"], ["en", "Back to tasks 1 task: 1 in progress"]]) {
       T.wymus = j;
       // (a) nic nie trwa, stan nieznany, przeszkoda, którą zajmuje się zespół, albo blok na ekranie: nie ma paska
       for (const etapy of [gotowe, { ...gotowe, b: "czeka" }, { ...gotowe, b: "zablokowana" }, { ...gotowe, b: null }]) assert.strictEqual(pasek(etapy, wszedzie), null);
       assert.strictEqual(pasek({ ...gotowe, b: "pracuje" }, ["a", "c"]), null);
-      // (c) jeden trwający blok poza widokiem: sam pasek, bez listy skończonych zleceń; skok do tego bloku
+      // (c) jeden trwający blok poza widokiem: sam pasek z jednym przyciskiem; skok do tego bloku
       const jeden = pasek({ ...gotowe, b: "pracuje" }, wszedzie);
-      eq([jeden.napis, jeden.wybor], [napis, null]);
+      eq([jeden.napis, jeden.ile], [napis, 1]);
       // strzałka pokazuje stronę, po której jest blok
       eq([jeden.strzalka, pasek({ ...gotowe, b: "pracuje" }, wszedzie, "down").strzalka], ["", "is-w-dol"]);
       jeden.klik();
       assert.strictEqual(skoki.pop(), "b");
       assert.ok(pasek({ ...gotowe, a: { etap: "zablokowana", pytanie: 7 } }, wszedzie));
-      eq(pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, wszedzie).wybor, ["Menu", inne, "a", "a"]);
-      assert.strictEqual(pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, ["a", "b"]).wybor, null);
+      // (d) dwa trwające bloki poza widokiem: dalej jeden przycisk, prowadzi do najnowszego (28.12: lista innych zleceń zdjęta)
+      const dwa = pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, wszedzie);
+      eq([dwa.napis, dwa.ile], [napis, 1]);
+      dwa.klik();
+      assert.strictEqual(skoki.pop(), "c");
+      // najnowszy na ekranie: pasek prowadzi do starszego trwającego
+      pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, ["a", "b"]).klik();
+      assert.strictEqual(skoki.pop(), "a");
     }
   } finally { T.wymus = null; }
 });

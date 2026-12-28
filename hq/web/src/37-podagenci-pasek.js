@@ -19,7 +19,7 @@ Object.assign(SLOWNIK.pl, {
   "pod.blad": { one: "{n} nieudane", few: "{n} nieudane", many: "{n} nieudanych", other: "{n} nieudanego" },
   "pod.trwa": "{n} w toku", "pod.kolejka": "{n} w kolejce", "pod.odczyt": "sprawdzam stan ({n})",
   "pod.przerwana": { one: "{n} zatrzymane", few: "{n} zatrzymane", many: "{n} zatrzymanych", other: "{n} zatrzymanego" },
-  "pod.powrot": "Wróć do zadań", "pod.inne": "Inne zlecenia",
+  "pod.powrot": "Wróć do zadań",
   "pod.st_czeka": "zaplanowane", "pod.log_pusty": "Jeszcze nic nie napisano.", "pod.zlecenie": "Zlecenie", "pod.wiadomosc": "Wiadomość",
   "pod.bez_odpowiedzi": "Jeszcze bez odpowiedzi: pomocnik oddaje ją w całości na końcu.", "pod.linia": "{plik}, linia {n}: {tekst}",
   "pod.jsonl": { one: "Dane JSONL: {n} wiersz", few: "Dane JSONL: {n} wiersze", many: "Dane JSONL: {n} wierszy", other: "Dane JSONL: {n} wiersza" },
@@ -37,7 +37,7 @@ Object.assign(SLOWNIK.en, {
   "pod.gotowe": { one: "{n} done", other: "{n} done" }, "pod.pomoc": { one: "{n} needs help", other: "{n} need help" },
   "pod.blokada": { one: "{n} blocked", other: "{n} blocked" }, "pod.blad": { one: "{n} failed", other: "{n} failed" },
   "pod.trwa": "{n} in progress", "pod.kolejka": "{n} queued", "pod.odczyt": "checking status ({n})", "pod.przerwana": { one: "{n} stopped", other: "{n} stopped" },
-  "pod.powrot": "Back to tasks", "pod.inne": "Other assignments",
+  "pod.powrot": "Back to tasks",
   "pod.st_czeka": "scheduled", "pod.log_pusty": "Nothing written yet.", "pod.zlecenie": "Task", "pod.wiadomosc": "Message",
   "pod.bez_odpowiedzi": "No answer yet: the helper delivers it in one piece at the end.", "pod.linia": "{plik}, line {n}: {tekst}",
   "pod.jsonl": { one: "JSONL data: {n} line", other: "JSONL data: {n} lines" },
@@ -363,19 +363,9 @@ function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
 }
 
 // Jeden odczyt delegacji dla wszystkich zleceń wątku. Kartami, także w zwiniętych grupach, zajmuje się useKartyWatku.
-// menu panelu, bo systemowa lista wyboru rozwijała się w dół, na pole wiadomości
-function InneZlecenia({ zlecenia, skocz }) {
-  const guzik = useRef(null);
-  const [otwarte, setOtwarte] = useState(false);
-  const zamknij = useCallback(() => setOtwarte(false), []);
-  return html`<button type="button" class="j-po-inne" ref=${guzik} aria-haspopup="menu" aria-expanded=${String(otwarte)} onClick=${() => setOtwarte(!otwarte)}>
-      ${T("pod.inne")}<${Ikona} n="down" r=${14} klasa="j-po-s"/></button>
-    ${otwarte && html`<${Menu} kotwica=${guzik.current} etykieta=${T("pod.inne")} nad=${true} onZamknij=${zamknij}
-      pozycje=${zlecenia.map((g) => ({ id: g.id, tekst: `${Czas.godzina(g.ts)} · ${g.zadania[0].opis}`, akcja: () => skocz(g.id) }))}/>`}`;
-}
-
 // Pasek jest tylko wtedy, gdy zadanie trwa albo czeka na właściciela, a jego bloku nie widać (27.12 właściciel: „jest
-// jakiś dziwny wróć do zadań, po co to”); lista „Inne zlecenia” tylko przy kolejnych takich blokach.
+// jakiś dziwny wróć do zadań, po co to”). Prowadzi do najnowszego takiego bloku; listy pozostałych zleceń nie ma
+// (28.12 właściciel: „co to są za inne zadania, do wywalenia”).
 const ZYWE_ZADANIA = new Set(["pracuje", "pomoc"]);
 function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, poza, pokazZespol }) {
   const karty = useSklep((s) => s.karty);
@@ -412,7 +402,6 @@ function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, poza, pokazZespo
       <${Ikona} n="up" r=${14} klasa=${poza.get(cel.id) === "down" ? "is-w-dol" : undefined}/><b class="j-po-t">${T("pod.powrot")}</b>
       <span class="j-po-n">${naglowekZadan(cel.zadania)}</span>
     </button>
-    ${zywe.length > 0 && html`<${InneZlecenia} zlecenia=${zywe} skocz=${skocz}/>`}
   </div>`;
 }
 
