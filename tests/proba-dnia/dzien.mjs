@@ -379,6 +379,45 @@ async function przebieg(browser, szerokosc, jezyk) {
       krok.widok = await page.evaluate(() => `${document.querySelector('.j-gora-t').innerText}, ${document.querySelector('.j-sygn').innerText}, ${probaDnia.os().querySelectorAll('.j-msg').length} msg`);
     });
   }
+  async function wybierak(nazwa, przycisk, gotowe) {
+    await mierz(nazwa, 300, async () => {
+      // Zaczynamy przed dotknięciem. Pojedynczy odczyt po pokazaniu listy przegapiłby nawet kilka klatek ładowania.
+      await el(przycisk).evaluate((el, selektor) => {
+        const pasek = el.closest('.j-komp-pasek');
+        let ladowanie = false, pusty = false;
+        const obserwator = new MutationObserver(() => {
+          const okno = pasek.querySelector('.j-wys');
+          if (!okno) return;
+          if (/Wczytuję…|Loading…/.test(okno.textContent)) ladowanie = true;
+          if (!okno.querySelector(selektor)) pusty = true;
+        });
+        obserwator.observe(pasek, { childList: true, subtree: true, characterData: true });
+        probaDnia.wybierak = () => {
+          obserwator.disconnect();
+          return { ladowanie, pusty };
+        };
+      }, gotowe);
+      try {
+        await klik(przycisk);
+        await widac(gotowe);
+        krok.widok = await el('.j-wys .j-wys-t').innerText();
+      } finally {
+        const stan = await page.evaluate(() => probaDnia.wybierak());
+        Object.assign(krok, stan);
+        if (stan.ladowanie) krok.blad = etykieta('Mignęło „Wczytuję…”', '“Loading…” flashed');
+        else if (stan.pusty) krok.blad = etykieta('Okno otwarte bez listy', 'Dialog opened without choices');
+      }
+    });
+  }
+  async function oknaRozmowy() {
+    await pauza(2000);
+    await wybierak('Wysiłek myślenia', '.j-pig-w .j-pig.is-zb:not(.is-fast):visible', '.j-ww-zegar');
+    await page.keyboard.press('Escape');
+    await el('.j-wys.is-wysilek').waitFor({ state: 'detached' });
+    await wybierak('Model w rozmowie', '.j-pig-w .j-pig:first-child:visible', '.j-wm .j-wm-g');
+    await page.keyboard.press('Escape');
+    await el('.j-wys.is-model').waitFor({ state: 'detached' });
+  }
   async function przewin(nazwa, selektor) {
     await mierz(`Przewijanie: ${nazwa}`, null, async () => {
       const lista = el(selektor);
@@ -500,6 +539,7 @@ async function przebieg(browser, szerokosc, jezyk) {
     await wejdz(false);
     await wejdz(true);
     await rozmowca('f:jarvo', 'Jarvo');
+    await oknaRozmowy();
     if (telefon) await historia();
     await rozmowca(null, 'Inny agent');
     await rozmowca('f:jarvo', 'Powrót do Jarva');
@@ -544,11 +584,7 @@ async function przebieg(browser, szerokosc, jezyk) {
       await el('.j-start .j-zal-p').waitFor({ state: 'detached' });
       krok.widok = etykieta('Bez załącznika', 'No attachment');
     });
-    await mierz('Wybór modelu', 300, async () => {
-      await klik('.j-start .j-pig');
-      await widac('.j-wm .j-wm-g');
-      krok.widok = await el('.j-wm .j-wys-t').innerText();
-    });
+    await wybierak('Wybór modelu', '.j-start .j-pig', '.j-wm .j-wm-g');
     await mierz('Zamknięcie wyboru', 300, async () => {
       await page.keyboard.press('Escape');
       await el('.j-wys.is-model').waitFor({ state: 'detached' });

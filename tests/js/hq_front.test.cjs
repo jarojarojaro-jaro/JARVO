@@ -7317,11 +7317,113 @@ for (const jezyk of ["pl", "en"]) {
     eq([haki["rozmowca.stan"].size, haki["watek.zmiana"].size], [0, 0]);
   })());
 
-  ASYNC.push((async function modelDopieroPoOtwarciuWyboru() {
+  ASYNC.push((async function opcjeWidocznejRozmowy() {
+    const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
+    const pytania = [], bledy = [], stany = [], efekty = [], nasluch = new Set(), wolne = new Set();
+    let i, j, widok, teraz = 100000, model = "a";
+    const document = { hidden: true, addEventListener: (_, f) => nasluch.add(f), removeEventListener: (_, f) => nasluch.delete(f) };
+    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl, document,
+      html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useTelefon: () => false,
+      L: (p, e) => jezyk === "pl" ? p : e, cx: (...a) => a.filter(Boolean).join(" "), krotkiModel: (m) => m,
+      useSklep: () => false, sklep: { ustaw() {} }, Strumien: { naZdarzenie: () => () => {} },
+      Date: { now: () => teraz }, setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {},
+      window: { requestIdleCallback(f) { wolne.add(f); return f; }, cancelIdleCallback: (f) => wolne.delete(f) },
+      IntersectionObserver: class {
+        constructor(f) { widok = (w) => f([{ isIntersecting: w }]); }
+        observe() {}
+        disconnect() { widok = null; }
+      },
+      useRef: () => ({ current: { getClientRects: () => [{}] } }),
+      useState(v) {
+        const n = i++;
+        if (!(n in stany)) stany[n] = v;
+        return [stany[n], (x) => { stany[n] = typeof x === "function" ? x(stany[n]) : x; }];
+      },
+      useEffect(f, deps) {
+        const n = j++, stary = efekty[n];
+        if (stary && deps.every((x, k) => x === stary.deps[k])) return;
+        stary?.koniec?.();
+        efekty[n] = { deps, koniec: f() };
+      },
+      akcje: { _blad: (e) => bledy.push(e) }, api: { limity: async () => ({}), rozmowy: {
+        licznik: async () => ({ licznik: { model, wysilek: "high" } }),
+        opcje: (w) => new Promise((ok, nie) => pytania.push({ w, ok, nie })),
+      } },
+    });
+    const Stopka = vm.runInContext(zrodloStartu("33-stopka.js") + "\n;Stopka", kon);
+    const render = (watek = "w1") => { i = j = 0; return Stopka({ watek }); };
+    const chwila = () => new Promise((ok) => setImmediate(ok));
+    const widocznosc = () => nasluch.forEach((f) => f());
+    const bezczynnie = () => { for (const f of wolne) f(); };
+    const klik = (w, n) => render(w)[0].dzieci.filter((x) => x?.typ === "button")[n].props.onClick({ currentTarget: {} });
+    const okno = (w) => render(w).find((x) => x?.typ?.name === "Wysuwka");
+    const odpowiedz = (poziomy) => ({ opcje: { model, poziomy, modele: [{ model, biezacy: true }] } });
+    render();
+    document.hidden = false;
+    widocznosc();
+    await chwila();
+    render();
+    widok(false);
+    bezczynnie();
+    eq(pytania, []);
+    widok(true);
+    document.hidden = true;
+    widocznosc();
+    bezczynnie();
+    eq(pytania, []);
+    document.hidden = false;
+    widocznosc();
+    bezczynnie();
+    pytania[0].ok(odpowiedz(["high"]));
+    await chwila();
+    teraz += 31000;
+    render();
+    widocznosc();
+    await chwila();
+    render();
+    bezczynnie();
+    eq(pytania.map((x) => x.w), ["w1"]);
+    klik("w1", 1);
+    eq(okno("w1").dzieci[0].props.poziomy, ["high"]); // pierwszy render, zapytanie jeszcze trwa
+    pytania[1].ok(odpowiedz(["high", "max"]));
+    await chwila();
+    eq(okno("w1").dzieci[0].props.poziomy, ["high", "max"]);
+    model = "b";
+    widocznosc();
+    await chwila();
+    render();
+    widok(true);
+    bezczynnie();
+    pytania[2].ok(odpowiedz(["low", "high"]));
+    await chwila();
+    eq(okno("w1").dzieci[0].props.poziomy, ["low", "high"]);
+    okno("w1").props.onZamknij();
+    klik("w1", 0);
+    eq(okno("w1").dzieci[0].props.o.model, "b");
+    okno("w1").props.onZamknij();
+    render("w2");
+    widok(true);
+    bezczynnie();
+    klik("w2", 1);
+    assert.ok(JSON.stringify(okno("w2")).includes(jezyk === "pl" ? "Wczytuję…" : "Loading…"));
+    pytania[3].nie("offline");
+    await chwila();
+    eq(bledy, ["offline"]);
+    assert.match(JSON.stringify(okno("w2")), jezyk === "pl" ? /Otwórz okno ponownie/ : /Reopen this window/);
+    okno("w2").props.onZamknij();
+    klik("w2", 1);
+    pytania[4].ok(odpowiedz(["high"]));
+    await chwila();
+    eq(okno("w2").dzieci[0].props.poziomy, ["high"]);
+    eq(pytania.map((x) => x.w), ["w1", "w1", "w1", "w2", "w2"]);
+  })());
+  ASYNC.push((async function modelPrzedOtwarciemWyboru() {
     const stany = [null, null, null, false], ref = { current: 0 }, efekty = [], pytania = [], zegary = [];
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
-    let i = 0;
-    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl, useRef: () => ref,
+    let i = 0, teraz = 100000;
+    const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl,
+      useRef: (v) => v === null ? { current: { getClientRects: () => [{}] } } : ref, Date: { now: () => teraz },
+      document: { addEventListener() {}, removeEventListener() {} }, window: {}, clearTimeout() {},
       html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useMemo: (f) => f(), useEffect: (f) => efekty.push(f),
       useState: () => { const nr = i++; return [stany[nr], (n) => { stany[nr] = n; }]; },
       cx: (...a) => a.filter(Boolean).join(" "), L: (p, e) => jezyk === "pl" ? p : e, isPL: () => jezyk === "pl",
@@ -7346,11 +7448,22 @@ for (const jezyk of ["pl", "en"]) {
     pytania[1].ok({ opcje: { model: "chmurowy" } });
     await chwila();
     eq(pigulka().dzieci, ["chmurowy"]);
+    efekty.at(-2)();
+    zegary.pop()();
+    eq(pytania[2].url, "/opcje?agent=jarvo");
+    pytania[2].ok({ opcje: { model: "chmurowy", modele: [{ model: "chmurowy", biezacy: true }] } });
+    await chwila();
+    pigulka().props.onClick({ currentTarget: przycisk });
+    assert.ok(!JSON.stringify(render()).includes(jezyk === "pl" ? "Wczytuję" : "Loading"));
+    await chwila();
+    eq(pytania.length, 3);
+    pigulka().props.onClick({ currentTarget: przycisk });
+    teraz += 31000;
     pytania.length = 0;
     efekty.at(-1)();
     pigulka().props.onClick({ currentTarget: przycisk });
     eq(pytania.map((p) => p.url), ["/opcje?agent=jarvo&tylko=model", "/opcje?agent=jarvo"]);
-    assert.ok(JSON.stringify(render()).includes(jezyk === "pl" ? "Wczytuję" : "Loading"));
+    assert.ok(!JSON.stringify(render()).includes(jezyk === "pl" ? "Wczytuję" : "Loading"));
     pytania[1].ok({ opcje: { model: "nowy", modele: [{ model: "nowy", biezacy: true }] } });
     pytania[0].ok({ opcje: { model: "stary" } });
     await chwila();
@@ -7359,7 +7472,7 @@ for (const jezyk of ["pl", "en"]) {
     eq(zegary.length, 0);
     pytania.length = 0;
     pigulka().props.onClick({ currentTarget: przycisk });               // zamknięcie
-    stany[1] = null;
+    teraz += 31000;
     pigulka().props.onClick({ currentTarget: przycisk });
     pytania[0].ok({ odswiezana: true, opcje: { model: "nowy", modele: [{ model: "nowy", biezacy: true }] } });
     await chwila();
@@ -7370,6 +7483,7 @@ for (const jezyk of ["pl", "en"]) {
     await chwila();
     eq(stany[1].modele.map((m) => m.model), ["nowy", "lokalny"]);
     eq(zegary.length, 0);
+    teraz += 31000;
     pigulka().props.onClick({ currentTarget: przycisk });
     pigulka().props.onClick({ currentTarget: przycisk });
     pytania[2].ok({ odswiezana: true, opcje: { model: "nowy", modele: [{ model: "nowy", biezacy: true }] } });
