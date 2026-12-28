@@ -527,9 +527,13 @@ async fn po_restarcie_bramy_kolejka_nie_czeka_na_odebranie_procesu() {
         rusqlite::params![format!("pid={}:pidns=1:turn=x", brama.id()), zegar(), zegar() + 300.0],
     )
     .unwrap();
-    brama.kill().unwrap();
     s.rej.start();
     let nastepna = s.wiadomosc("co dalej");
+    s.czekaj("żywa brama trzyma kolejkę", |s| {
+        s.rej.przebieg(&nastepna).unwrap()["powod"] == "tura"
+    })
+    .await;
+    brama.kill().unwrap();
     s.czekaj_na(&nastepna, "gotowe").await;
     brama.wait().unwrap();
     assert_eq!(s.hermes().wykonane, ["co dalej"]);

@@ -304,10 +304,19 @@ pub(crate) fn dzierzawca_zyje(trzyma: &str) -> bool {
             // SAFETY: proc_bsdinfo zawiera wyłącznie liczby i tablice liczb.
             let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
             let rozmiar = std::mem::size_of_val(&info) as i32;
-            // SAFETY: PROC_PIDTBSDINFO (3) zapisuje proc_bsdinfo do bufora podanego rozmiaru.
-            let n = unsafe { libc::proc_pidinfo(pid, 3, 0, std::ptr::from_mut(&mut info).cast(), rozmiar) };
+            // XNU szuka również zombie tylko przy niezerowym trzecim argumencie.
+            // SAFETY: PROC_PIDTBSDINFO zapisuje proc_bsdinfo do bufora podanego rozmiaru.
+            let n = unsafe {
+                libc::proc_pidinfo(
+                    pid,
+                    libc::PROC_PIDTBSDINFO,
+                    1,
+                    std::ptr::from_mut(&mut info).cast(),
+                    rozmiar,
+                )
+            };
             if n == rozmiar && info.pbi_pid == pid as u32 {
-                return info.pbi_status != 5; // SZOMB
+                return info.pbi_status != libc::SZOMB;
             }
         }
         true
