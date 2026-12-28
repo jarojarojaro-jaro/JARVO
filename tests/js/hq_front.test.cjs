@@ -586,6 +586,7 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
   const gora = () => {
     const sprzataj = zapas();
     for (const io of obserwatorzy) io.f([{ isIntersecting: true }]);
+    minelo(500);
     sprzataj();
   };
   return { os, watek, trasa, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, minelo, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
@@ -641,6 +642,24 @@ test("Rozmowa złożona na zapas liczy „Nowe od tąd” przy odsłonięciu, ni
   o.trasa.rozmowca = "f:jarvo";
   o.rysuj();
   assert.strictEqual(nad(o.rysuj()), "m40");
+});
+
+test("Krótkie pierwsze okno czeka w spoczynku, pilnie rośnie dopiero w ruchu w górę", () => {
+  const o = oknoWatku();
+  o.el.scrollHeight = 800;
+  o.el.scrollTo = () => { o.el.scrollTop = o.el.scrollHeight - o.el.clientHeight; };
+  o.rysuj();
+  o.gora();
+  o.el.scrollHeight += 4 * 60;
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m28");  // 8 na start i 4 w ciszy
+  o.el.scrollHeight += 100;                    // dopisana odpowiedź, ruch w dół
+  o.przewin(450);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m28");
+  o.przewin(300);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "m4");
 });
 
 test("Zapas nad osią czeka do końca rozpędu i nie dochodzi po schowaniu rozmowy", () => {
@@ -1063,10 +1082,13 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
   assert.ok(!drzewo.some((x) => x?.typ === "pusto"), "po udanym odczycie nie ma ekranu błędu");
   const widac = drzewo.filter((x) => x?.typ === "E").map((x) => x.props.x.id);
   assert.strictEqual(widac.at(-1), "m39");
-  const [scroller, tresc, gora] = ["j-watek-s", "j-os", "j-os-gora"].map((k) => drzewo.find((x) => x?.props?.class === k).props.ref.current);
+  const pole = drzewo.find((x) => x?.props?.class === "j-watek-s").props;
+  const scroller = pole.ref.current, tresc = drzewo.find((x) => x?.props?.class === "j-os").props.ref.current;
   assert.strictEqual(scroller.scrollTop, 4400);
   assert.ok(obserwowane.ro.has(tresc) || obserwowane.ro.has(scroller), "dół trzyma się przy nowej treści");
-  assert.ok(obserwowane.io.has(gora), "starsze wiadomości doczytują się przy przewijaniu");
+  scroller.scrollTop = 250;
+  await zdarzenie(() => pole.onScroll({ currentTarget: scroller }));
+  assert.ok(drzewo.some((x) => x?.typ === "E" && x.props.x.id === "m10"), "starsze wiadomości doczytują się przy przewijaniu");
   // rozmowa chwilowo niedostępna (404), mimo że jej treść jest już w pamięci: po powrocie też stoi na dole
   siec = false; blad.status = 404;
   await zdarzenie(() => haki.reset());

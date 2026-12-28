@@ -207,10 +207,14 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       if (t === pam.current.t || (c != null && Math.abs(c) < 1)) { pam.current.t = t; return; }     // własne przewinięcie skoku
       cel.current = null;
     }
+    const wGore = t < pam.current.t;
     if (t !== pam.current.t) odlozZapas();
-    if (d || t < pam.current.t) naDole.current = d;
+    if (d || wGore) naDole.current = d;
     pam.current.t = t;
     if (naDole.current === pokazDol) setPokazDol(!naDole.current);
+    // Samo otwarcie krótkiego okna nie jest pilne. Duża porcja jest potrzebna
+    // dopiero w ruchu ku górze. wczesniej zapamiętuje już dymki w tym położeniu.
+    if (wGore && okna && granica !== undefined && t < el.clientHeight && wczesniej(false, true)) return;
     if (naDole.current && doczytuje.current == null) widoczne.current = null;
     else if (widoczne.current) zapamietajWidoczne();
   };
@@ -302,6 +306,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       pam.current.przedStrona = el.scrollHeight;
       akcje.wczesniejsze(id);
     }
+    return true;
   };
   const pokazZespol = (klucz, otworz) => {
     // Wybór zespołu zastępuje przywracanie pozycji sprzed doczytania. Odkrywamy tylko
@@ -354,10 +359,6 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       if (window.requestIdleCallback) idle = window.requestIdleCallback(zapas, { timeout: 140 });
       else timer = setTimeout(zapas, 50);
     };
-    const pilne = new IntersectionObserver(([w]) => {
-      if (!koniec && w.isIntersecting) wczesniej(false, true);
-    }, { root, rootMargin: "100% 0px 0px 0px" });
-    pilne.observe(el);
     // Cała pobrana strona może się złożyć w tle. Przy kolejnych machnięciach rozpęd
     // się sumuje, więc po następną sięgamy w połowie tej strony, najpóźniej 10 ekranów przed końcem.
     let strona;
@@ -372,7 +373,6 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     }
     return () => {
       koniec = true;
-      pilne.disconnect();
       if (strona) strona.disconnect();
       odwolaj();
     };
