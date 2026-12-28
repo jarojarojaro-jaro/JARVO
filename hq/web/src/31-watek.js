@@ -200,7 +200,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   };
   // dół trzyma przewinięcie właściciela w górę; ruch w dół (gładkie przewinięcie na dół w toku, kotwica przeglądarki)
   // nie odkleja, więc treść dopisana w trakcie animacji dalej ciągnie oś na dół
-  const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0, ponowOd: 0, kursor: null });
+  const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0, ponowOd: 0, odstep: 0, kursor: null });
   const odlozZapas = () => { pam.current.zapasOd = Math.max(pam.current.zapasOd, performance.now() + 140); };
   const przytrzymaj = (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -340,7 +340,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       schowana.current = true;
       ustawiona.current = false;
       naDole.current = true;
-      pam.current.t = pam.current.przedStrona = pam.current.ponowOd = 0;
+      pam.current.t = pam.current.przedStrona = pam.current.ponowOd = pam.current.odstep = 0;
       pam.current.kursor = null;
       okno.current.ile = 0;
       okno.current.druga = null;
@@ -387,13 +387,12 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       odswiezOkno((n) => n + 1);
     }
     if (!od) {
-      // Przy braku sieci odrzucenie żądania bywa szybsze od kolejnej klatki.
-      const teraz = performance.now();
-      // Cała strona kroków może wejść w widoczną turę bez dodania dymku.
-      if (!klik && o.przed === pam.current.kursor && teraz < pam.current.ponowOd) return;
-      pam.current.kursor = o.przed;
-      pam.current.ponowOd = teraz + 3000;
-      pam.current.przedStrona = el.scrollHeight;
+      const m = pam.current, teraz = performance.now();
+      if (!klik && o.przed === m.kursor && teraz < m.ponowOd) return;
+      m.odstep = klik || o.przed !== m.kursor ? 3000 : Math.min(60000, m.odstep * 2);
+      m.kursor = o.przed;
+      m.ponowOd = teraz + m.odstep;  // także gdy szybki błąd nie pokaże stanu ładowania
+      m.przedStrona = el.scrollHeight;
       akcje.wczesniejsze(id);
     }
     return true;
@@ -416,7 +415,15 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (doczytuje.current && naDole.current && !doczytuje.current.klik) naDol(false);
     else trzymajWidoczne();
     if (skok.current) { const f = skok.current; skok.current = null; f(); }
-    if (!os || os.laduje) return;
+    if (!os) return;
+    const m = pam.current;
+    if (os.laduje) { m.ponowOd = Infinity; return; }
+    // Czekamy od końca błędu, nie od startu żądania. Nowy kursor wystarczy,
+    // bo cała strona kroków może wejść w widoczną turę bez dodania dymku.
+    if (m.ponowOd === Infinity) {
+      if (od || os.przed !== m.kursor) { m.kursor = null; m.ponowOd = 0; }
+      else m.ponowOd = performance.now() + m.odstep;
+    }
     // Przycisk to prośba o historię: odpowiedź pisana na dole nie ściąga już widoku, jeśli dół uciekł z ekranu. Samo
     // dociąganie krótkiej osi stojącej na dole dalej śledzi odpowiedź.
     const el = scroller.current;

@@ -824,6 +824,39 @@ test("Brak sieci: sześćdziesiąt przewinięć wysyła tylko jedno żądanie, p
   assert.strictEqual(o.pobrania(), 3);
 });
 
+test("Wolny błąd na górze nie ponawia sam żądania, kolejne przerwy liczą się od końca błędu", () => {
+  const o = oknoWatku();
+  o.os.pozycje.length = 5;
+  o.rysuj();
+  const doGory = () => { o.przewin(50); o.przewin(0); };
+  const blad = () => {
+    o.os.laduje = true;
+    o.rysuj();
+    o.minelo(7000);
+    o.os.laduje = false;
+    o.rysuj();
+  };
+  o.przewin(0);
+  let ile = 1;
+  for (const ms of [3000, 6000, 12000, 24000, 48000, 60000, 60000]) {
+    blad();
+    assert.strictEqual(o.pobrania(), ile);
+    o.minelo(ms - 1);
+    doGory();
+    assert.strictEqual(o.pobrania(), ile);
+    o.minelo(1);
+    doGory();
+    assert.strictEqual(o.pobrania(), ++ile);
+  }
+  blad();
+  o.klasa("j-link j-wczesniej").onClick();
+  assert.strictEqual(o.pobrania(), ++ile);
+  blad();
+  o.minelo(3000);
+  doGory();
+  assert.strictEqual(o.pobrania(), ile + 1);
+});
+
 test("Nowy kursor bez nowego dymku pozwala od razu przewinąć do następnej strony", () => {
   const o = oknoWatku();
   o.os.pozycje.length = 5;
