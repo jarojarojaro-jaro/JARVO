@@ -599,7 +599,7 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
     minelo(ms);
     sprzataj?.();
   };
-  return { os, watek, trasa, stan, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, przeciecie, minelo, wskaznik, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
+  return { os, watek, trasa, stan, okno: ctx.window, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, przeciecie, minelo, wskaznik, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj: () => sprzatanie.forEach((f) => f()) };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -792,6 +792,35 @@ test("Zapas nad osią czeka do końca rozpędu i nie dochodzi po schowaniu rozmo
   o.minelo(500);
   o.rysuj();
   assert.strictEqual(o.narysowane()[0], druga);
+});
+
+test("Każda porcja czeka na ciszę po montażu, pisaniu i wzroście odpowiedzi także bez wolnych klatek", () => {
+  for (const bezIdle of [false, true]) {
+    const o = oknoWatku();
+    if (bezIdle) delete o.okno.requestIdleCallback;
+    o.rysuj();
+    o.gora();
+    o.rysuj();
+    const sprzataj = o.zapas();
+    const czeka = () => {
+      o.minelo(100);
+      o.rysuj();
+      assert.strictEqual(o.narysowane()[0], "m28");
+    };
+    czeka();
+    o.klasa("j-dok").onKeyDownCapture();
+    czeka();
+    o.klasa("j-dok").onInputCapture();
+    czeka();
+    o.el.scrollHeight += 180;
+    o.rosnie("m39", 240);
+    czeka();
+    o.minelo(150);
+    o.minelo(50);
+    o.rysuj();
+    assert.strictEqual(o.narysowane()[0], "m24");
+    sprzataj();
+  }
 });
 
 test("Przytrzymanie na osi wstrzymuje zapas do puszczenia ostatniego palca i chwili ciszy", () => {

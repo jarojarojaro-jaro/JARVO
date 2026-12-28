@@ -197,7 +197,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // dół trzyma przewinięcie właściciela w górę; ruch w dół (gładkie przewinięcie na dół w toku, kotwica przeglądarki)
   // nie odkleja, więc treść dopisana w trakcie animacji dalej ciągnie oś na dół
   const pam = useRef({ t: 0, zapasOd: 0, przedStrona: 0, ponowOd: 0, kursor: null });
-  const odlozZapas = () => { pam.current.zapasOd = performance.now() + 140; };
+  const odlozZapas = () => { pam.current.zapasOd = Math.max(pam.current.zapasOd, performance.now() + 140); };
   const przytrzymaj = (e) => {
     const m = pam.current;
     if (!m.palce) {
@@ -252,8 +252,10 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     const el = tresc.current;
     if (!el || !window.ResizeObserver) return undefined;
     const ro = new ResizeObserver(() => {
-      if (naDole.current && !doczytuje.current?.klik) naDol(false);
-      else trzymajWidoczne();
+      if (naDole.current && !doczytuje.current?.klik) {
+        odlozZapas();   // również gdy dół rośnie od pisanej odpowiedzi
+        naDol(false);
+      } else trzymajWidoczne();
     });
     ro.observe(el);
     if (scroller.current) ro.observe(scroller.current);
@@ -374,7 +376,10 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       setPokazDol(!naDole.current);
     }
     // Również własne kotwiczenie przeglądarki wyśle scroll po dołożeniu.
-    if (el && doczytuje.current) pam.current.t = el.scrollTop;
+    if (el && doczytuje.current) {
+      pam.current.t = el.scrollTop;
+      odlozZapas();   // każda następna porcja czeka na własną przerwę
+    }
     doczytuje.current = null;
   }, [pierwsza, os && os.laduje]);
   useEffect(() => {
@@ -458,7 +463,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       </div>
     </div>
     <p class="j-sr" aria-live="polite" aria-atomic="true">${ogloszenie}</p>
-    <div class="j-dok">
+    <div class="j-dok" onKeyDownCapture=${odlozZapas} onInputCapture=${odlozZapas}>
       ${granica !== undefined && pokazDol && html`<button type="button" class="j-dodolu" onClick=${() => naDol(true)} aria-label=${T("watek.na_dol")}>
         <${Ikona} n="down" r=${18}/></button>`}
       ${rozmowca && html`<${BanerRozmowcy} klucz=${rozmowca}/>`}
