@@ -1433,13 +1433,18 @@ test("Os.widok: /compact z panelu to jedna pozycja, kompresja z pliku sesji w je
   eq(Os.widok([kom({ ok: false }), sep(150)], []).map((x) => x.id), ["e1", "s150"]);          // nieudana nic nie zastępuje
 });
 
-test("Zatrzymane i restart: tylko ostatnia tura agenta ma Ponów, także na żywo", () => {
+function komunikatyTury() {
   const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
-  const { MetaPrzebiegu, BladPrzebiegu } = vm.runInNewContext(zrodloStartu("32-wiadomosc.js") + "\n;({ MetaPrzebiegu, BladPrzebiegu })", {
-    Os, T, isPL: () => T.wymus === "pl", React: { memo: (f) => f }, Przycisk: "button", Ikona: "icon",
-    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })),
+  const ponowione = [];
+  const widok = vm.runInNewContext(zrodloStartu("32-wiadomosc.js") + "\n;({ MetaPrzebiegu, BladTury, BladPrzebiegu })", {
+    Os, T, isPL: () => T.wymus === "pl", nazwaAgenta: (a) => a, React: { memo: (f) => f }, Przycisk: "button", Ikona: "icon",
+    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), akcje: { ponow: (id) => ponowione.push(id) },
   });
-  const drzewo = (x) => x?.typ ? [x, ...x.dzieci.flatMap(drzewo)] : [x];
+  const drzewo = (x) => (Array.isArray(x) ? x.flatMap(drzewo) : x?.typ ? [x, ...x.dzieci.flatMap(drzewo)] : [x]);
+  return { ...widok, drzewo, ponowione };
+}
+test("Zatrzymane i restart: tylko ostatnia tura agenta ma Ponów, także na żywo", () => {
+  const { MetaPrzebiegu, BladPrzebiegu, drzewo } = komunikatyTury();
   const przyciski = (x) => drzewo(x).filter((v) => v?.typ === "button").map((g) => g.dzieci.join("").trim());
   const stop = { id: "p1", agent: "jarvo", rola: "rozmowa", stan: "zatrzymane", utworzony_at: 1, mozna_ponowic: true };
   const nowsza = { ...stop, id: "p2", stan: "gotowe", utworzony_at: 2 };
@@ -1456,22 +1461,24 @@ test("Zatrzymane i restart: tylko ostatnia tura agenta ma Ponów, także na żyw
       }
       eq(przyciski(MetaPrzebiegu({ p: zywy(stop, nowsza) })), []);
       eq(przyciski(BladPrzebiegu({ p: zywy(restart, nowsza) })), []);
-      const odmowa = { ...stop, stan: "blad", mozna_ponowic: undefined, blad: { kod: "limit_modelu" } };
-      eq(przyciski(BladPrzebiegu({ p: zywy(odmowa, nowsza) })), []);
-      eq(przyciski(BladPrzebiegu({ p: zywy(odmowa, { ...nowsza, rola: "nadzor" }) })), [napis]);
+      for (const kod of ["klucz", "model", "limit_modelu", "brama_niedostepna", "zgubione"]) {
+        const blad = { kod, komunikat: "Próba nieudana", komunikat_en: "Attempt failed" };
+        const p = zywy({ ...stop, stan: kod === "zgubione" ? kod : "blad", mozna_ponowic: undefined, blad }, nowsza);
+        const karta = BladPrzebiegu({ p });
+        assert.ok(przyciski(karta).includes(napis), kod);
+        assert.ok(drzewo(karta).includes(lang === "pl" ? blad.komunikat : blad.komunikat_en), kod);
+      }
+      for (const q of [{ stan: "wlaczony" }, { stan: "anulowane" }, { stan: "dopisany", dopisany_do: stop.id }]) {
+        eq(przyciski(MetaPrzebiegu({ p: zywy(stop, { ...nowsza, ...q }) })), [napis]);
+        eq(przyciski(BladPrzebiegu({ p: zywy(restart, { ...nowsza, ...q }) })), [napis]);
+      }
       eq(przyciski(MetaPrzebiegu({ p: zywy(stop, { ...nowsza, agent: "inny" }) })), [napis]);
     }
   } finally { T.wymus = null; }
 });
 
 test("Tura przerwana restartem mówi to i ma Ponów także z osi po odświeżeniu, bez rady o modelu", () => {
-  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
-  const ponowione = [];
-  const { BladTury, BladPrzebiegu } = vm.runInNewContext(zrodloStartu("32-wiadomosc.js") + "\n;({ BladTury, BladPrzebiegu })", {
-    Os, T, isPL: () => T.wymus === "pl", nazwaAgenta: (a) => a, React: { memo: (f) => f }, Przycisk: "button", Ikona: "icon",
-    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), akcje: { ponow: (id) => ponowione.push(id) },
-  });
-  const drzewo = (x) => (Array.isArray(x) ? x.flatMap(drzewo) : x?.typ ? [x, ...x.dzieci.flatMap(drzewo)] : [x]);
+  const { BladTury, drzewo, ponowione } = komunikatyTury();
   const blad = { kod: "przerwana_restartem", komunikat: "Restart Jarva przerwał tę pracę.", komunikat_en: "A Jarvo restart interrupted this work." };
   const rysuj = (b, mozna_ponowic = false) => {
     const d = drzewo(BladTury({ x: { rodzaj: "blad_tury", przebieg_id: "p1", agent: "jarvo", tekst: "x", blad: b, mozna_ponowic } }));
@@ -1486,10 +1493,6 @@ test("Tura przerwana restartem mówi to i ma Ponów także z osi po odświeżeni
       w.przyciski[0].props.onClick();
       assert.strictEqual(ponowione.pop(), "p1");
       eq(rysuj(blad).przyciski, []);
-      const dymek = (mozna_ponowic) => drzewo(BladPrzebiegu({ p: { id: "p1", blad, mozna_ponowic } }))
-        .filter((v) => v?.typ === "button").map((g) => g.dzieci.join("").trim());
-      eq(dymek(true), [napis]);
-      eq(dymek(false), []);
       eq(rysuj(undefined).przyciski.map((g) => g.dzieci.join("").trim()), [T("blad.otworz_model")]);
     }
   } finally { T.wymus = null; }

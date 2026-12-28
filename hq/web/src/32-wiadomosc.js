@@ -516,7 +516,7 @@ function BladPrzebiegu({ p }) {
   const b = p.blad || {};
   const kl = Os.klasaBledu(b);
   const restart = b.kod === "przerwana_restartem";
-  const ponow = !p.tlo && (restart ? p.mozna_ponowic === true : p.mozna_ponowic !== false);
+  const ponow = !p.tlo && (!restart || p.mozna_ponowic);
   const tekst = restart && !ponow ? T("przebieg.restart_bez_ponowienia")
     : (isPL() ? b.komunikat : b.komunikat_en || b.komunikat) || T(`przebieg.${p.stan}`);
   return html`<div class="j-blad-p" role="group" aria-label=${T("przebieg.blad")}>
@@ -630,7 +630,7 @@ function usePostepLokalny(aktywny) {
 // skończonej tury Operatora stał do przeładowania, bo `?po=` osi nie przynosił jej odpowiedzi).
 function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   // Skończony szkielet ma pełną treść oraz aktualne prawo do ponowienia z osi.
-  const p = useSklep((s) => Os.KONCOWE.has(szkielet.stan) ? szkielet : s.przebiegi[szkielet.id]) || szkielet;
+  const p = useSklep((s) => szkielet.mozna_ponowic === false ? szkielet : s.przebiegi[szkielet.id]) || szkielet;
   const ostatni = !odcinek || odcinek.ostatni;
   const trwa = ostatni && !Os.KONCOWE.has(p.stan);
   const odTs = odcinek && ostatni ? odcinek.odTs : null;

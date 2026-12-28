@@ -209,7 +209,7 @@ const Os = (() => {
       if (out[p.id]) {
         const jest = out[p.id];
         const m = { ...reszta, ...jest };
-        if (reszta.mozna_ponowic === false) m.mozna_ponowic = false;
+        if (reszta.mozna_ponowic !== undefined) m.mozna_ponowic = reszta.mozna_ponowic;
         if (KONCOWE.has(reszta.stan) && !KONCOWE.has(jest.stan)) {
           m.stan = reszta.stan;
           if (reszta.blad) m.blad = reszta.blad;
@@ -325,11 +325,9 @@ const Os = (() => {
   function widok(pozycje, przebiegiWatku, { szczegoly = false, oczekujace = null } = {}) {
     const lista = przebiegiWatku || [];
     // Strumień może już znać następną turę, choć w pamięci wciąż jest poprzednia z „Ponów”.
-    const aktualny = (p) => {
-      if (!p || p.mozna_ponowic === false || !(p.mozna_ponowic || PONOWIALNE.has(p.stan))) return p;
-      return lista.some((q) => q.agent === p.agent && q.rola === "rozmowa" && q.utworzony_at > p.utworzony_at)
-        ? { ...p, mozna_ponowic: false } : p;
-    };
+    const aktualny = (p) => p?.mozna_ponowic && lista.some((q) => q.agent === p.agent && q.rola === "rozmowa"
+      && q.utworzony_at > p.utworzony_at && q.stan !== "wlaczony" && q.stan !== "anulowane" && q.dopisany_do !== (p.przebieg_id || p.id))
+      ? { ...p, mozna_ponowic: false } : p;
     // odpowiedź sesji omp na partię wiadomości panelu niesie wszystkie ich przebiegi (`przebiegi`); tura z dopiskami
     // kończy się odpowiedzią z przebiegiem ostatniego dopisku, więc jest też odpowiedzią przebiegu, do którego go
     // dopisano (24.11: dymek tury stał z odpowiedzią nad dopiskami, choć oś miała ją pod nimi)

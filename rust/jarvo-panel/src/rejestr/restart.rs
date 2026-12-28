@@ -265,9 +265,7 @@ impl Rejestr {
         if jako_tekst(koniec.get("stan")) != stan {
             return false;
         }
-        // To przywrócenie niewykonanej wiadomości na jej miejsce w kolejce, nie „Ponów” właściciela.
-        // Następna wiadomość może już czekać za nią.
-        if miejsce_ponowionej(&koniec).is_some() && self.ponow_zlecenie_wew(&mut st, pid, &koniec).is_err() {
+        if miejsce_ponowionej(&koniec).is_some() && self.ponow_wew(&mut st, pid).is_err() {
             self.zmien_wew(
                 &mut st,
                 &koniec,

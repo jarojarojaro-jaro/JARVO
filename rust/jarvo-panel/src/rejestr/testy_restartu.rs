@@ -613,17 +613,52 @@ async fn po_restarcie_bramy_os_zachowuje_powod_przerwania_i_ponowienie() {
 }
 
 #[tokio::test]
-async fn ponowienie_starszej_tury_nie_powtarza_nowszego_zlecenia() {
-    for stan in ["zatrzymane", "przerwane", "blad", "zgubione"] {
+async fn ponow_po_dopisku_lub_anulowaniu() {
+    for stan in ["wlaczony", "anulowane", "dopisany"] {
         let s = Proba::nowa().await;
-        let pid = s.przebieg("kup bilet", json!({"stan": stan, "utworzony_at": 1, "user_msg_id": 1}));
-        s.przebieg("wyślij raport", json!({"stan": "gotowe", "utworzony_at": 2}));
-        let blad = s.rej.ponow(&pid).await.unwrap_err();
-        assert_eq!(blad.status, 409);
-        assert!(blad.komunikat.contains("nowszą wiadomość"), "{blad:?}");
-        assert!(blad.komunikat_en.contains("newer message"), "{blad:?}");
-        assert_eq!(s.ostatni(&pid), pid);
+        let pid = s.przebieg("zrób plan", json!({"stan": "zatrzymane", "utworzony_at": 1}));
+        // Stan końcowy rodzica trafia do strumienia przed rozstrzygnięciem jego własnego dopisku.
+        let cel = (stan == "dopisany").then_some(&pid);
+        s.przebieg(
+            "dodaj daty",
+            json!({"stan": stan, "utworzony_at": 2, "dopisany_do": cel}),
+        );
+        let db = s.rej.db().unwrap();
+        let lista = db.przebiegi_do_ponowienia(db.polaczenie(), &s.wid, 5).unwrap();
+        let ostatnia = lista.iter().find(|p| p["id"] == pid).expect("zatrzymana tura");
+        assert_eq!(s.rej.widok(ostatnia, false)["mozna_ponowic"], true, "{stan}");
     }
+}
+
+#[tokio::test]
+async fn ponow_po_limicie_krokow_z_dopiskiem() {
+    let s = Proba::nowa().await;
+    let pid = s.przebieg("zrób plan", json!({"utworzony_at": 1}));
+    s.przebieg("dodaj daty", json!({"stan": "wlaczony", "utworzony_at": 2}));
+    s.rej.stan_lock().dziennik(&pid).liczba_krokow = 12;
+    s.rej
+        .zakoncz_w_tescie(&pid, &json!({"status": "failed", "turn_exit_reason": "max_iterations"}));
+    assert_eq!(s.blad(&pid)["kod"], "bez_odpowiedzi");
+    let q = s.rej.przebieg(&s.ostatni(&pid)).unwrap();
+    assert_eq!(q["ponowienie_z"], pid);
+    assert!(q["payload"]["prosba"].as_str().unwrap().contains("po 12 krokach"));
+}
+
+#[tokio::test]
+async fn ponow_dwuklik_zwraca_te_sama_prace() {
+    let s = Proba::nowa().await;
+    let pid = s.przebieg("zrób plan", json!({"stan": "blad"}));
+    let q = s.rej.ponow(&pid).await.unwrap();
+    assert_eq!(q["ponowienie_z"], pid);
+    assert_eq!(s.rej.ponow(&pid).await.unwrap()["id"], q["id"]);
+}
+
+#[tokio::test]
+async fn ponow_starsza_niedostarczona_wiadomosc_z_pelna_trescia() {
+    let s = Proba::nowa().await;
+    let pid = s.przebieg("zrób plan", json!({"stan": "blad", "utworzony_at": 1}));
+    s.przebieg("wyślij raport", json!({"stan": "gotowe", "utworzony_at": 2}));
+    assert_eq!(s.rej.ponow(&pid).await.unwrap()["payload"]["prosba"], "zrób plan");
 }
 
 #[tokio::test]

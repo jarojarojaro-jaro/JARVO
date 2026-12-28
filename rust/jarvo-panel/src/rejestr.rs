@@ -597,15 +597,6 @@ pub(crate) struct BladRejestru {
 }
 
 impl BladRejestru {
-    fn odczyt_rozmowy(_: BladSqlite) -> Self {
-        Self::nowy(
-            500,
-            "wewnetrzny",
-            "Błąd odczytu rozmowy.",
-            "Could not read the conversation.",
-        )
-    }
-
     fn nowy(status: u16, kod: &str, pl: &str, en: &str) -> Self {
         Self {
             status,
@@ -5514,32 +5505,10 @@ impl Rejestr {
                 "This work did not start with a message from the app, there is nothing to retry.",
             ));
         }
-        let ostatnia = self
-            .db()
-            .and_then(|db| db.ostatnia_tura(db.polaczenie(), pid))
-            .map_err(BladRejestru::odczyt_rozmowy)?;
-        if !ostatnia {
-            return Err(BladRejestru::nowy(
-                409,
-                "nowsza_tura",
-                "Agent ma już nowszą wiadomość w tej rozmowie. Aby wrócić do wcześniejszej, wyślij ją ponownie.",
-                "The agent has a newer message in this conversation. To return to the earlier one, send it again.",
-            ));
-        }
-        self.ponow_zlecenie_wew(st, pid, &p)
-    }
-
-    fn ponow_zlecenie_wew(
-        &self,
-        st: &mut StanWewnetrzny,
-        pid: &str,
-        p: &Map<String, Value>,
-    ) -> Result<Map<String, Value>, BladRejestru> {
-        if let Some(juz) = self.ponowienie(p) {
+        if let Some(juz) = self.ponowienie(&p) {
             return Ok(juz);
         }
-        let stan = jako_tekst(p.get("stan"));
-        let payload = payload_map(p);
+        let payload = payload_map(&p);
         if payload.is_empty() {
             return Err(BladRejestru::nowy(
                 409,
@@ -5550,12 +5519,12 @@ impl Rejestr {
         }
         let mut jest = p.get("user_msg_id").filter(|v| prawdziwa(v)).and_then(Value::as_i64);
         if jest.is_none() && p.get("payload_sha").is_some_and(prawdziwa) && p.get("wyslany_at").is_some_and(prawdziwa) {
-            let profil = self.profil_bramy(p);
-            let rodowod = self.rodowod(p);
+            let profil = self.profil_bramy(&p);
+            let rodowod = self.rodowod(&p);
             let sha = jako_tekst(p.get("payload_sha"));
             let wyslany = jako_f64(p.get("wyslany_at")).unwrap_or(0.0);
             jest = self.nasz_wiersz(&profil, &rodowod, &sha, wyslany - OKNO_SHA);
-            if let Some(juz) = self.ponowienie(p) {
+            if let Some(juz) = self.ponowienie(&p) {
                 return Ok(juz);
             }
         }
@@ -5576,15 +5545,15 @@ impl Rejestr {
         let lancuch_id = p.get("lancuch_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
         let hop = jako_i64(p.get("hop"));
         let czat = jako_prawda(payload.get("czat"));
-        let utworzony_at = restart::miejsce_ponowionej(p);
-        let lancuch_zrodlo = if zrodlo == "system" && czy_budzenie(p) {
+        let utworzony_at = restart::miejsce_ponowionej(&p);
+        let lancuch_zrodlo = if zrodlo == "system" && czy_budzenie(&p) {
             "budzenie"
         } else {
             "wpis"
         };
         // pierwsza sesja, która nie ruszyła, dostaje swoją prośbę od nowa: „odpowiedz na ostatnią wiadomość” nie ma do
         // czego się odnieść, a skill rozpoznaje sesję po tej prośbie
-        let od_nowa = bez_krokow(p) && crate::aplikacja::przebieg_pierwszej(self.home(), p).is_some();
+        let od_nowa = bez_krokow(&p) && crate::aplikacja::przebieg_pierwszej(self.home(), &p).is_some();
         let q = if !od_nowa && (jest.is_some() || blad_kod == "bez_odpowiedzi") {
             let powod = match stan.as_str() {
                 "przerwane" => "praca przerwana".to_owned(),
@@ -5674,12 +5643,6 @@ impl Rejestr {
     }
 
     pub(crate) async fn ponow(&self, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
-        let p = self
-            .db()
-            .and_then(|db| db.przebieg_strumienia(db.polaczenie(), pid))
-            .map_err(BladRejestru::odczyt_rozmowy)?
-            .ok_or_else(|| BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run."))?;
-        let _zamek = self.zamek_rozmowy(&jako_tekst(p.get("watek_id"))).await;
         self.ponow_od_razu(pid)
     }
 

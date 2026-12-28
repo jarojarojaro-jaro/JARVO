@@ -2,8 +2,7 @@
 
 ## Niewydane
 
-- Zatrzymana odpowiedź zostaje „Zatrzymane · Ponów” także po następnych wiadomościach, odświeżeniu i powrocie do rozmowy (wcześniej zmieniała się w „Odpowiedź się urwała”).
-- Odpowiedź przerwana restartem Jarva zachowuje po odświeżeniu swój powód i przycisk „Ponów” (wcześniej zostawał ogólny błąd z radą o ustawieniach modelu).
+- Po odświeżeniu i powrocie do rozmowy zatrzymana odpowiedź nadal ma oznaczenie „Zatrzymane”, a przy odpowiedzi przerwanej restartem Jarva widać powód zamiast rady o ustawieniach modelu. W obu przypadkach „Ponów” jest dostępne tylko przy ostatniej pracy tego agenta w rozmowie.
 - Pasek „Wróć do zadań” nie ma już listy „Inne zlecenia”; przy kilku trwających zleceniach prowadzi do najnowszego.
 - Mózg podłączony, gdy Jarvo właśnie zmienia język agentów, zostaje podłączony (wcześniej wdrożenie potrafiło cofnąć wybór i pierwsza sesja nie ruszała).
 - Własny dostawca modelu (adres i klucz wpisane w Hermesie) przetrwa każdą aktualizację Jarva; wcześniej znikał jego adres.

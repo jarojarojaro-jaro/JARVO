@@ -69,9 +69,13 @@ pub const STANY_AKTYWNE: [&str; 8] = [
 /// Warunek wpisany w SQL wprost (indeks częściowy `przebiegi_aktywne`).
 pub(crate) const SQL_AKTYWNE: &str =
     "stan IN ('kolejka','wysylanie','przyjety','pracuje','czeka_na_ture','czeka_na_zgode','zatrzymywanie','dopisany')";
-/// Ponowienie odnosi się do ostatniej wiadomości w rozmowie tego agenta (również gdy następna już czeka).
+/// Po Stop i restarcie dopisek włączony do tury ani anulowana wiadomość nie odbierają jej „Ponów”.
+/// Dla pozostałych błędów lista zachowuje dotychczasowe kryterium.
 const SQL_OSTATNIA_TURA: &str = "NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id \
-    AND n.agent = p.agent AND n.rola = 'rozmowa' AND n.utworzony_at > p.utworzony_at)";
+    AND n.agent = p.agent AND n.rola = 'rozmowa' AND n.utworzony_at > p.utworzony_at \
+    AND ((n.stan NOT IN ('wlaczony', 'anulowane') AND n.dopisany_do IS NOT p.id) \
+    OR NOT (p.stan = 'zatrzymane' OR (p.stan = 'przerwane' \
+    AND CASE WHEN json_valid(p.blad) THEN json_extract(p.blad, '$.kod') END IS 'przerwana_restartem'))))";
 /// Stany zakończonego przebiegu.
 pub const STANY_KONCOWE: [&str; 7] = [
     "gotowe",

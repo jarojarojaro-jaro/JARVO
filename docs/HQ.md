@@ -1467,7 +1467,7 @@ innych kanałów etap 6.
   nie ma pustego dymka agenta, tylko linię „Czeka w kolejce” (powód i przyciski kolejki) pod sobą (28.11: przy Kernelu
   w pracy każda dosłana wiadomość miała pusty dymek „Kernel ▪▪▪”). Stan, czas
   i **Zatrzymaj** pokazuje raz pasek nad kompozytorem; pod dymkiem zostaje tylko to, czego pasek nie mówi („trwa
-  dłużej niż zwykle”, „Zatrzymane · Ponów”). Wiadomość w trakcie pracy stoi pod wcześniejszymi krokami,
+  dłużej niż zwykle”, „Zatrzymane”). Wiadomość w trakcie pracy stoi pod wcześniejszymi krokami,
   a dalsza praca pod wiadomością. Widać ostatnie 3 linie, reszta pod „Pokaż wcześniejsze” z liczbą ukrytych kroków (narzędzi, jak w nagłówku).
   W obu trybach narzędzie pokazuje nazwę, a polecenie, kod i wynik dopiero po rozwinięciu.
   Widoczny na bieżąco opis myślenia po zakończeniu zwija się w jeden wiersz.
@@ -1478,9 +1478,10 @@ innych kanałów etap 6.
   przyciski **Ponów** (`POST /przebiegi/<id>/ponow`) i, gdy to wina klucza albo modelu, Klucze/Modele. Karta błędu
   przeżywa przeładowanie: `GET /rozmowy/<id>` niesie `przebiegi_do_ponowienia` (ostatnie nieudane przebiegi
   wątku, po których ten agent już w nim nie pracował, do 5), a po **Ponów** lista jest pusta i stary błąd znika
-  z osi (`bledy_tur` w `os_rozmowy.rs`). Tura zatrzymana przez właściciela zostaje „Zatrzymane · Ponów”
-  także po następnych wiadomościach i powrocie do rozmowy, a tura przerwana restartem Jarva zachowuje na osi
-  swój powód i **Ponów**. Po odpowiedzi na zgodę fokus idzie na
+  z osi (`bledy_tur` w `os_rozmowy.rs`). Także po następnych wiadomościach i powrocie do rozmowy tura zatrzymana
+  przez właściciela zachowuje oznaczenie „Zatrzymane”, a przerwana restartem Jarva — powód przerwania.
+  W obu przypadkach **Ponów** jest tylko przy ostatniej turze tego agenta w rozmowie. Dopisek włączony do tury
+  i anulowana wiadomość nie odbierają jej przycisku. Po odpowiedzi na zgodę fokus idzie na
   zdanie z wynikiem pod kartą (`[data-zgoda-po]`), gdy był w karcie.
 - **Zgoda** (`Zgoda` w `32-wiadomosc.js`): karta w wątku pokazuje dokładnie wybory z wydarzenia `przebieg.zgoda`:
   **Zezwól raz**, **Zezwól do końca tej odpowiedzi** (`session`), **Odmów**, a **Zawsze** tylko pod **Więcej**.
@@ -1670,7 +1671,8 @@ innych kanałów etap 6.
   ma już skończoną odpowiedź z tym `przebieg_id` (bez mrugnięcia między końcem przebiegu a wpisem osi); tura omp
   oddana partią to jeden dymek. Przebieg zatrzymany (Stop), po którym oś ma
   już odpowiedź agenta, nie zostawia drugiego dymka: ostatnia jego pozycja agenta dostaje `zatrzymany` i pod
-  wiadomością stoi linia stanu „Zatrzymane” z **Ponów** (przebieg ponowiony albo ukryty jej nie dostaje). Teksty agentów, tytuły i nazwy plików idą
+  wiadomością stoi linia stanu „Zatrzymane” (przebieg ponowiony albo ukryty jej nie dostaje).
+  **Ponów** pojawia się tylko przy ostatniej turze tego agenta. Teksty agentów, tytuły i nazwy plików idą
   zawsze jako węzły tekstowe (bez `innerHTML`, sekcja 2e). Pomocnicze: `Os.noweOdTad`, `ryzyko`, `wyboryZgody`,
   `krokiPodsumowanie`, `doZatrzymania`, `klasaBledu`; adresat i podpowiedzi kompozytora w `Pisanie` (ten sam plik).
 - **Wygląd** (`06-tokeny.js`, `style.css` od „Aplikacja Jarvo”; motyw TARS, sekcja [5a](#5a-motyw-tars-wygląd-aplikacji)): tokeny
