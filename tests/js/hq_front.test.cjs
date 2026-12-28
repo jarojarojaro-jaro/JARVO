@@ -3833,6 +3833,10 @@ test("Wybór modelu: niezalogowany dostawca wyszarzony z Zaloguj, zewnętrzny AC
   const tak = w.find((x) => x.s.includes("data-potwierdz-zewn"));
   tak.v.find((f) => typeof f === "function")();
   eq(wybrane.map((m) => m.model), ["gemini-4-neon"]);
+  // Odświeżenie wycofało model między pierwszym kliknięciem a potwierdzeniem.
+  btnAgy.v.find((f) => typeof f === "function")();
+  o.modele = modele.slice(0, 1);
+  assert.ok(!rysuj().some((x) => x.s.includes("data-potwierdz-zewn")));
 
   // Przegląd F: wyszukiwanie niepasującej frazy ukrywa niezalogowanego bieżącego dostawcę i pokazuje brak wyników
   const szukaj = w.find((x) => x.s.includes("onInput="));
@@ -7346,6 +7350,7 @@ for (const jezyk of ["pl", "en"]) {
         stary?.koniec?.();
         efekty[n] = { deps, koniec: f() };
       },
+      Komunikaty: { pokaz: (tekst) => bledy.push(tekst) },
       Komendy: { komendaModelu: (m) => `/model ${m.model}`, wykonaj: () => new Promise((ok) => komendy.push(ok)) },
       akcje: { _blad: (e) => bledy.push(e) }, api: { limity: async () => ({}), rozmowy: {
         licznik: async () => ({ licznik: { model, wysilek: "high" } }),
@@ -7363,7 +7368,7 @@ for (const jezyk of ["pl", "en"]) {
       p.onClick({ currentTarget: {} });
     };
     const okno = (w) => render(w).find((x) => x?.typ?.name === "Wysuwka");
-    const odpowiedz = (poziomy) => ({ opcje: { model, poziomy, modele: [{ model, biezacy: true }] } });
+    const odpowiedz = (poziomy) => ({ opcje: { model, poziomy, modele: ["a", "b", "c", "d"].map((id) => ({ model: id, biezacy: model === id })) } });
     render();
     document.hidden = false;
     widocznosc();
@@ -7408,7 +7413,20 @@ for (const jezyk of ["pl", "en"]) {
     okno("w1").props.onZamknij();
     klik("w1", 1);
     czeka(); // zapytanie o b jeszcze trwa
-    pytania[2].ok(odpowiedz(["low", "high"]));
+    okno("w1").props.onZamknij();
+    klik("w1", 0);
+    const staraLista = okno("w1").dzieci[0].props;
+    eq(staraLista.o.modele.filter((m) => m.biezacy).map((m) => m.model), ["b"]);
+    const odswiezona = odpowiedz(["low", "high"]);
+    odswiezona.opcje.modele.shift(); // wycofano a
+    pytania[2].ok(odswiezona);
+    await chwila();
+    await staraLista.onWybierz(staraLista.o.modele[0]);
+    eq(komendy, []);
+    assert.match(bledy.pop(), jezyk === "pl" ? /Lista modeli/ : /model list/);
+    assert.ok(okno("w1"));
+    okno("w1").props.onZamknij();
+    klik("w1", 1);
     await chwila();
     eq(okno("w1").dzieci[0].props.poziomy, ["low", "high"]);
     okno("w1").props.onZamknij();
@@ -7435,7 +7453,8 @@ for (const jezyk of ["pl", "en"]) {
     await chwila();
     for (const nowy of ["c", "d"]) {
       klik("w1", 0);
-      okno("w1").dzieci[0].props.onWybierz({ model: nowy });
+      const lista = okno("w1").dzieci[0].props;
+      lista.onWybierz(lista.o.modele.find((m) => m.model === nowy));
       klik("w1", 1);
       czeka();
       eq(pytania.length, 5);
@@ -7468,6 +7487,7 @@ for (const jezyk of ["pl", "en"]) {
   })());
   ASYNC.push((async function modelPrzedOtwarciemWyboru() {
     const stany = [null, null, null, false], ref = {}, efekty = [], pytania = [], zegary = [], bledy = [];
+    const wybory = [];
     const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
     let i = 0, teraz = 100000;
     const kon = vm.createContext({ SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, React: {}, Intl,
@@ -7479,15 +7499,16 @@ for (const jezyk of ["pl", "en"]) {
       akcje: { _blad: (e) => bledy.push(e.status) }, Date: { now: () => teraz },
       document: { addEventListener() {}, removeEventListener() {} }, window: {}, clearTimeout() {},
       html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })), useMemo: (f) => f(), useEffect: (f) => efekty.push(f),
-      useState: () => { const nr = i++; return [stany[nr], (n) => { stany[nr] = n; }]; },
+      useState: () => { const nr = i++; return [stany[nr], (n) => { stany[nr] = typeof n === "function" ? n(stany[nr]) : n; }]; },
       cx: (...a) => a.filter(Boolean).join(" "), L: (p, e) => jezyk === "pl" ? p : e, isPL: () => jezyk === "pl",
       // nazwa zapamiętana przy poprzednim wejściu, zanim domyślny model zmienił się na innym urządzeniu
-      Pamiec: { wez: () => "stary-lokalny", daj() {} }, useSklep: (f) => f({}), setTimeout: (f) => zegary.push(f),
-      sklep: { ustaw() {} }, krotkiModel: (m) => m, zadanie: (metoda, url) => new Promise((ok, nie) => pytania.push({ url, ok, nie })),
+      Pamiec: { wez: () => "stary-lokalny", daj() {} }, useSklep: (f) => f({ model_startu: wybory.at(-1) }), setTimeout: (f) => zegary.push(f),
+      sklep: { ustaw: (s) => wybory.push(s.model_startu) }, krotkiModel: (m) => m, zadanie: (metoda, url) => new Promise((ok, nie) => pytania.push({ url, ok, nie })),
     });
     const pokaz = vm.runInContext(zrodloStartu("33-stopka.js") + "\n;ModelStartu", kon);
     const render = () => { i = 0; return pokaz({ agent: "jarvo" }); };
     const pigulka = () => render()[0].dzieci[0], chwila = () => new Promise((ok) => setImmediate(ok));
+    const lista = () => render().find((x) => x?.typ?.name === "Wysuwka").dzieci[0].props;
     const przycisk = pigulka();
     eq(przycisk.dzieci, [jezyk === "pl" ? "Sprawdzam model…" : "Checking model…"]);
     efekty.at(-1)();
@@ -7545,7 +7566,8 @@ for (const jezyk of ["pl", "en"]) {
     zegary.pop()();
     pytania[3].nie({ status: 503 });
     await chwila();
-    assert.ok(stany[2] && stany[1].modele.length === 1 && !stany[3]);
+    eq(lista().o.modele.map((m) => m.model), ["nowy"]);
+    assert.ok(!stany[3]);
     eq(zegary.length, 0);
     // zamknięty wybierak nie pyta już o świeżą listę
     pigulka().props.onClick({ currentTarget: przycisk });
@@ -7579,6 +7601,30 @@ for (const jezyk of ["pl", "en"]) {
         pigulka().props.onClick({ currentTarget: przycisk });
       }
     }
+    const a = { model: "a", provider: "p", biezacy: true }, b = { model: "b", provider: "p", biezacy: false };
+    teraz += 31000;
+    pigulka().props.onClick({ currentTarget: przycisk });
+    pytania.at(-1).ok({ opcje: { model: "a", modele: [a, b] } });
+    await chwila();
+    pigulka().props.onClick({ currentTarget: przycisk });
+    efekty.at(-1)();
+    pytania.at(-1).ok({ opcje: { model: "b" } });
+    await chwila();
+    pigulka().props.onClick({ currentTarget: przycisk });
+    eq(lista().o.modele.map((m) => m.biezacy), [false, true]);
+    pytania.at(-1).nie({ status: 503 });
+    await chwila();
+    await lista().onWybierz(lista().o.modele[0]);
+    eq(wybory.at(-1), { model: "a", provider: "p" });
+    eq(pigulka().dzieci, ["a"]);
+    wybory.length = 0;
+    pigulka().props.onClick({ currentTarget: przycisk });
+    pytania.at(-1).ok({ odswiezana: true, opcje: { model: "a", modele: [a, b] } });
+    await chwila();
+    eq(pigulka().dzieci, ["b"]);
+    eq(lista().o.modele.map((m) => m.biezacy), [false, true]);
+    await lista().onWybierz(lista().o.modele[1]);
+    eq(wybory.at(-1), null);
   })());
 
   ASYNC.push((async function klasycznaZakladkaIZmianaPaczki() {

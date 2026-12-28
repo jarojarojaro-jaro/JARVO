@@ -128,7 +128,8 @@ const ZEWNETRZNY_OPIS = () => L(
 // inaczej sekcja Model w Ustawieniach (klucze floty Hermesa)
 function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLokalny = null, onZamknij = null }) {
   const [q, setQ] = useState("");
-  const [potw, setPotw] = useState(null);
+  const [doPotwierdzenia, setPotw] = useState(null);
+  const potw = doPotwierdzenia && o.modele.find((m) => tenModel(m, doPotwierdzenia) && m.grupa === doPotwierdzenia.grupa);
   const telefon = useTelefon();
   const biezacy = o.modele.find((m) => m.biezacy);
   const grupa = biezacy && o.grupy.find((g) => g.slug === biezacy.grupa);
@@ -163,7 +164,7 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
   const idzDoModelu = () => { if (onZamknij) onZamknij(); Trasa.idz({ widok: "ustawienia", sekcja: "model" }); };
   const agentFloty = o.agent_floty !== false && o.zaplecze !== "omp";
   const klikModel = (m, g) => {
-    if (!m.biezacy && agentFloty && czyZewnetrzny(g)) { setPotw({ m, g }); return; }
+    if (!m.biezacy && agentFloty && czyZewnetrzny(g)) { setPotw(m); return; }
     setPotw(null);
     onWybierz(m);
   };
@@ -178,10 +179,10 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
         aria-label=${L("Szukaj modelu", "Search models")} onInput=${(e) => { setQ(e.currentTarget.value); if (wyniki.size) setWyniki(new Map()); }}
         onKeyDown=${(e) => { if (e.key === "Enter") { const s0 = sekcje.find(({ g }) => rozwinieta(g)); if (s0) klikModel(s0.rodziny[0][1][0], s0.g); } }}/></label>
     ${potw && html`<div class="j-wm-potw" role="alertdialog" aria-label=${L("Potwierdzenie zewnętrznego agenta", "External agent confirmation")}>
-      <p class="j-wm-potw-t">${L(`Przełączyć ${o.agent_nazwa || "agenta"} na ${bezRodziny(potw.m.nazwa)}?`, `Switch ${o.agent_nazwa || "agent"} to ${bezRodziny(potw.m.nazwa)}?`)}</p>
+      <p class="j-wm-potw-t">${L(`Przełączyć ${o.agent_nazwa || "agenta"} na ${bezRodziny(potw.nazwa)}?`, `Switch ${o.agent_nazwa || "agent"} to ${bezRodziny(potw.nazwa)}?`)}</p>
       <p class="j-wm-potw-o">${ZEWNETRZNY_OPIS()}</p>
       <div class="j-wm-potw-b">
-        <button type="button" class="j-wm-potw-tak" data-potwierdz-zewn="" onClick=${() => { const x = potw.m; setPotw(null); onWybierz(x); }}>${L("Tak, przełącz", "Yes, switch")}</button>
+        <button type="button" class="j-wm-potw-tak" data-potwierdz-zewn="" onClick=${() => { setPotw(null); onWybierz(potw); }}>${L("Tak, przełącz", "Yes, switch")}</button>
         <button type="button" class="j-wm-potw-nie" onClick=${() => setPotw(null)}>${L("Anuluj", "Cancel")}</button>
       </div>
     </div>`}
@@ -471,6 +472,14 @@ function opcjeWatku(watek, model = "") {
   return listaOpcji(watek, model, () => api.rozmowy.opcje(watek));
 }
 const opcjeZPamieci = (klucz) => OPCJE.get(klucz)?.o || null;
+// Odświeżenie mogło wycofać model lub zmienić adres podłączenia między wyświetleniem a kliknięciem.
+function nadalDostepny(klucz, m) {
+  const o = opcjeZPamieci(klucz);
+  if (o?.modele.some((x) => tenModel(x, m) && x.grupa === m.grupa && x.podlacz === m.podlacz)
+      && !o.grupy?.some((g) => g.slug === m.grupa && g.zalogowany === false)) return true;
+  Komunikaty.pokaz(L("Lista modeli się zmieniła. Wybierz model ponownie.", "The model list changed. Choose a model again."), { rodzaj: "blad" });
+  return false;
+}
 
 // Jedno przygotowanie po pokazaniu pigułki. Zmiana rozmowy lub ukrycie karty
 // przed wolną chwilą odwołuje pracę. Nie ma zegara odpytywania w tle.
@@ -681,6 +690,7 @@ function Stopka({ watek }) {
   // model z serwera na tym komputerze, którego profile jeszcze nie znają (`podlacz`): najpierw podpięcie
   // (POST /app/lokalne, rust/jarvo-logika-instalacji/src/local_ai.rs), potem zwykłe /model
   const wybierz = async (m) => {
+    if (!nadalDostepny(watek, m)) return;
     if (m.biezacy) { zamknij(); return; }
     if (m.podlacz) {
       zamknij();
@@ -754,6 +764,22 @@ function Stopka({ watek }) {
 const tenModel = (m, x) => m.model === x.model && m.provider === x.provider;
 // wybór w liście startu: null = domyślny agenta (bez wyboru rozmowy), inaczej {model, provider} do POST /rozmowy
 const wyborStartu = (o, m) => (o.modele.some((x) => x.biezacy && tenModel(x, m)) ? null : { model: m.model, provider: m.provider });
+// Nazwa z profilu ma pierwszeństwo przed zapamiętaną listą. Bez potwierdzonego
+// modelu lub przy kilku dostawcach tej samej nazwy kliknięcie jest jawnym wyborem.
+function zDomyslnym(lista, profil) {
+  if (lista === profil) return lista;
+  const model = profil?.model;
+  let wybrany;
+  if (model) {
+    for (const m of lista.modele) {
+      if (m.model !== model) continue;
+      if (wybrany) { wybrany = null; break; }
+      wybrany = m;
+    }
+  }
+  if (lista.model === model && lista.modele.every((m) => !!m.biezacy === (m === wybrany))) return lista;
+  return { ...lista, model, modele: lista.modele.map((m) => !!m.biezacy === (m === wybrany) ? m : { ...m, biezacy: m === wybrany }) };
+}
 // lista do ModelWybor z zaznaczonym wyborem startu (bez wyboru: domyślny z opcji)
 const listaStartu = (o, wybor) => (wybor ? { ...o, modele: o.modele.map((m) => ({ ...m, biezacy: tenModel(m, wybor) })) } : o);
 
@@ -770,14 +796,20 @@ function ModelStartu({ agent }) {
   const wczytaj = (lista, ponownie = 0) => {
     const rodzaj = lista ? "lista" : "nazwa";
     const nr = ++kolejnosc.current[rodzaj];
+    const poprzednia = lista && opcjeZPamieci(url);
     const wynik = lista ? listaStartowa() : zadanie("GET", `${url}&tylko=model`).then((r) => r.opcje);
     wynik.then((dane) => {
       if (nr !== kolejnosc.current[rodzaj]) return;
-      if (lista) kolejnosc.current.nazwa++;
       const wpis = OPCJE.get(url);
-      if (!lista && wpis?.o && wpis.o.model !== dane.model) wpis.t = 0;
-      setO(dane);
-      setBlad(false);
+      if (lista && (dane === poprzednia || wpis?.odswiezana)) {
+        // Wynik z pamięci karty lub serwera nie zastępuje odczytu domyślnego modelu.
+        setMenu((m) => m && m.lista !== dane ? { ...m, lista: dane } : m);
+      } else {
+        if (lista) kolejnosc.current.nazwa++;
+        else if (wpis?.o && wpis.o.model !== dane.model) wpis.t = 0;
+        setO(dane);
+        setBlad(false);
+      }
       // Tylko otwarty wybierak dopytuje o wynik odświeżenia na serwerze.
       if (lista && wpis?.odswiezana && ponownie < 3) setTimeout(() => { if (nr === kolejnosc.current.lista) wczytaj(true, ponownie + 1); }, 1000);
     }, (e) => {
@@ -809,8 +841,10 @@ function ModelStartu({ agent }) {
     : L("Nie udało się sprawdzić, który model odpowie. Kliknij, żeby spróbować ponownie.", "Could not check which model will reply. Click to try again.");
   // Zamknięty wybierak nie dopytuje już o wynik odświeżenia.
   const zamknij = () => { kolejnosc.current.lista++; setMenu(null); };
-  const lista = menu && (opcjeZPamieci(url) || menu.lista);
+  const zapamietana = menu && (opcjeZPamieci(url) || menu.lista);
+  const lista = zapamietana && zDomyslnym(zapamietana, o);
   const wybierz = async (m) => {
+    if (!nadalDostepny(url, m)) return;
     zamknij();
     if (m.podlacz) {
       try { const r = await podlaczLokalny(m.podlacz); Komunikaty.pokaz(isPL() ? r.uwaga : r.uwaga_en || r.uwaga); } catch (e) { akcje._blad(e); return; }
