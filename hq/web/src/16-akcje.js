@@ -166,7 +166,8 @@ const akcje = {
       const ids = new Set(((!przyrost || Strumien.slucha(id)) && w.watek.przebiegi_aktywne || []).map((p) => p.id));
       for (const p of Object.values(sklep.stan().przebiegi)) if (p.watek_id === id && !Os.KONCOWE.has(p.stan)) ids.add(p.id);
       const pelne = await Promise.all([...ids].map((pid) => api.przebiegi.wez(pid).then((r) => r.przebieg, () => null)));
-      return { seq: w.seq, watek: w.watek, os, po, pelne: pelne.filter(Boolean), ponowienia: w.watek.przebiegi_do_ponowienia || [] };
+      return { seq: w.seq, watek: w.watek, os, po, pelne: pelne.filter(Boolean),
+        ponowienia: (w.watek.przebiegi_do_ponowienia || []).concat(os.zatrzymane || []) };
     }, (r) => {
       const osOdczytu = (stara) => {
         const os = r.po && !r.os.pelny && !r.os.pozycje?.length ? stara : Os.osStrona(r.po ? stara : null, r.os, r.po ? "po" : undefined);
@@ -224,7 +225,8 @@ const akcje = {
     st.pelny = false;
     api.rozmowy.os(id, calosc ? {} : Os.dalszyCiag(os0)).then((odp) => {
       st.proba = 0;
-      sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: Os.osStrona(calosc ? null : s.os[id], odp, calosc ? undefined : "po") } }));
+      sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: Os.osStrona(calosc ? null : s.os[id], odp, calosc ? undefined : "po") },
+        przebiegi: Os.dodajPrzebiegi(s.przebiegi, odp.zatrzymane) }));
       if (!calosc && Os.jestDalej(odp, os0.po)) st.jeszcze = true;
     }, (e) => {
       st.pelny = st.pelny || calosc;
@@ -423,7 +425,8 @@ const akcje = {
     sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: { ...s.os[id], laduje: true } } }));
     try {
       const odp = await api.rozmowy.os(id, { przed: os.przed });
-      sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: Os.osStrona(s.os[id], odp, "przed") } }));
+      sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: Os.osStrona(s.os[id], odp, "przed") },
+        przebiegi: Os.dodajPrzebiegi(s.przebiegi, odp.zatrzymane) }));
     } catch (_) {
       sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: { ...s.os[id], laduje: false } } }));
     }

@@ -1694,6 +1694,27 @@ test("Os.widok: żywy dymek za wpisem, schowane pozycje w toku, koniec po odpowi
   // po Ponów (nowy przebieg z ponowienie_z) linia znika
   eq(Os.widok(zOdp, [stop, { id: "p9", wpis_id: "m1", stan: "gotowe", tekst: "x", ponowienie_z: "p1" }]).some((x) => x.zatrzymany), false);
 });
+// Plan 323, nr 7: zatrzymana tura po następnej wiadomości i odświeżeniu pokazywała się jako urwana odpowiedź
+for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
+  const strona = { pozycje: [p("m1", { rodzaj: "wlasciciel", ts: 1 }), p("t1", { rodzaj: "blad_tury", agent: "jarvo", przebieg_id: "p1", ts: 2 })],
+    zatrzymane: [{ id: "p1", watek_id: "w1", wpis_id: "m1", agent: "jarvo", stan: "zatrzymane", utworzony_at: 1, zakonczony_at: 2 }] };
+  const dalej = [p("m2", { rodzaj: "wlasciciel", ts: 3 }), p("a2", { agent: "jarvo", przebieg_id: "p2", ts: 4 })];
+  const nowsza = { pozycje: dalej, przed: "k1", po: "k2" }, calosc = { ...strona, pozycje: [...strona.pozycje, ...dalej], po: "k2" };
+  const stan = async (strony, droga) => {
+    const ctx = vm.createContext({ setTimeout, clearTimeout, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, isPL: () => jezyk === "pl", T: (k) => SLOWNIK[jezyk][k],
+      window: { addEventListener() {} }, document: { addEventListener() {} }, React: {}, Strumien: { migawka: async (_, pobierz, wgraj) => wgraj(await pobierz()) },
+      api: { rozmowy: { wez: async () => ({ watek: { id: "w1", przebiegi_do_ponowienia: [] } }), os: async () => strony.shift() } } });
+    const { sklep, akcje } = vm.runInContext(["02-sklep.js", "15-os.js", "16-akcje.js"].map(zrodloStartu).join("\n") + "\n;({ sklep, akcje })", ctx);
+    await droga(akcje);
+    await new Promise((ok) => setTimeout(ok, 0));
+    const s = sklep.stan();
+    return Os.widok(s.os.w1.pozycje, Object.values(s.przebiegi)).map((x) => [x.id, x.przebieg?.stan || null]);
+  };
+  const poprawne = [["m1", null], ["z:p1", "zatrzymane"], ["m2", null], ["a2", null]];
+  eq(await stan([calosc], (a) => a.otworzWatek("w1")), poprawne);
+  eq(await stan([nowsza, strona], async (a) => { await a.otworzWatek("w1"); await a.wczesniejsze("w1"); }), poprawne);
+  eq(await stan([calosc], (a) => a.dociagnijOs("w1", true)), poprawne);
+});
 test("Os.klasaBledu", () => {
   eq(Os.klasaBledu({ kod: "klucz" }), { rodzaj: "klucz", sekcja: "model", pod: "klucze", ponow: false });
   eq(Os.klasaBledu({ kod: "brak_logowania" }), { rodzaj: "brak_logowania", sekcja: "model", pod: null, ponow: true });

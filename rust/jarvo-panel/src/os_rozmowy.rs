@@ -1572,6 +1572,7 @@ fn strona_osi_z_pamieci(
     match strona {
         Ok(mut v) => {
             bez_ponowionych_bledow(&db, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
+            zatrzymane_strony(&stan.rej, &db, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
             crate::komendy::odtworz_komendy(&stan.rej, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
             Ok(v)
         }
@@ -1601,6 +1602,37 @@ fn bez_ponowionych_bledow(
         &[Wartosc::Text(wid.to_owned())],
     )?;
     pozycje.retain(|x| x["rodzaj"] != "blad_tury" || !ponowienia.iter().any(|p| p["ponowienie_z"] == x["przebieg_id"]));
+    Ok(())
+}
+
+/// `zatrzymane`: tury zatrzymane przez właściciela, których wiadomości są na tej stronie. Wątek niesie tylko te po
+/// ostatniej pracy agenta, a starsza ma w sesji Hermesa sam wiersz nieudanej tury i wyglądała na błąd.
+fn zatrzymane_strony(
+    rej: &crate::rejestr::Rejestr,
+    db: &Rozmowy<BazaSqlite>,
+    wid: &str,
+    strona: &mut Value,
+) -> Result<(), BladSqlite> {
+    let wpisy: Vec<&Value> = strona["pozycje"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|x| x["rodzaj"] == "wlasciciel")
+        .map(|x| &x["id"])
+        .collect();
+    if wpisy.is_empty() {
+        return Ok(());
+    }
+    let zatrzymane = db.przebiegi_gdzie(
+        db.polaczenie(),
+        "watek_id = ? AND stan = 'zatrzymane' AND rola = 'rozmowa' AND COALESCE(zrodlo, '') != 'nadzor' \
+         AND wpis_id IN (SELECT value FROM json_each(?)) \
+         AND NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = przebiegi.watek_id AND n.ponowienie_z = przebiegi.id)",
+        &[Wartosc::Text(wid.to_owned()), Wartosc::Text(json!(wpisy).to_string())],
+    )?;
+    if !zatrzymane.is_empty() {
+        strona["zatrzymane"] = zatrzymane.iter().map(|p| Value::Object(rej.widok(p, false))).collect();
+    }
     Ok(())
 }
 
@@ -2104,6 +2136,83 @@ mod testy_osi {
             teraz("12:00:03 think | Sprawdzam **reguły**"),
             json!({"tekst": "Sprawdzam **reguły**"})
         );
+    }
+
+    /// Plan 323, nr 7: zatrzymana tura po następnej wiadomości i odświeżeniu pokazywała się jako urwana odpowiedź.
+    #[tokio::test]
+    async fn zatrzymana_tura_zostaje_zatrzymana_po_nastepnej() {
+        let panel = crate::rejestr::testy::PanelPrzyBramie::nowy().await;
+        let home = panel.rej.home().to_path_buf();
+        rusqlite::Connection::open(home.join("profiles/jarvo/state.db"))
+            .unwrap()
+            .execute_batch(concat!(
+                include_str!("../../../tests/data/hermes_state_schema.sql"),
+                "\nINSERT INTO sessions (id, source, started_at) VALUES ('s1', 'api_server', 0);",
+                "\nINSERT INTO messages (id, session_id, role, content, display_kind, timestamp) VALUES
+                    (1, 's1', 'user', 'pierwsza', NULL, 1),
+                    (2, 's1', 'assistant', 'This turn did not complete.', 'failed_turn', 2),
+                    (3, 's1', 'user', 'druga', NULL, 3), (4, 's1', 'assistant', '391', NULL, 4);"
+            ))
+            .unwrap();
+        let db = panel.rej.db().unwrap();
+        let mut k = hq_rozmowy::Kontekst {
+            ot: &mut crate::rozmowy::System,
+            przerwanie: &mut || Ok::<(), std::io::Error>(()),
+        };
+        db.ustaw_sesje(&mut k, &panel.wid, "jarvo", "s1", "rozmowa", "start", None, false)
+            .unwrap();
+        let mut tura = |pid: &str, tekst: &str, wiersz: i64, stan: &str, ponowienie_z: Option<&str>| {
+            let wpis = db
+                .dodaj_wpis(
+                    &mut k,
+                    &panel.wid,
+                    "wlasciciel",
+                    tekst,
+                    "",
+                    &[],
+                    "jarvo",
+                    &[],
+                    &[],
+                    &Map::new(),
+                    Some(pid),
+                    None,
+                )
+                .unwrap();
+            let pola = json!({"wpis_id": wpis["id"], "stan": stan, "sesja_id": "s1", "user_msg_id": wiersz,
+                "ponowienie_z": ponowienie_z});
+            db.zmien_przebieg(&mut k, pid, pola.as_object().unwrap().clone())
+                .unwrap();
+            wpis["id"].clone()
+        };
+        let druga = panel.tura(&panel.wid, "run_2");
+        let wpis = tura(&panel.tura, "pierwsza", 1, "zatrzymane", None);
+        tura(&druga, "druga", 3, "gotowe", None);
+        let app = router(home, panel.rej.clone());
+        let os = async || -> Value {
+            let uri = format!("/rozmowy/{}/os", panel.wid);
+            let req = Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+            let odp = app.clone().oneshot(req).await.unwrap();
+            serde_json::from_slice(&axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap()).unwrap()
+        };
+        let strona = os().await;
+        let rodzaje: Vec<_> = strona["pozycje"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| (x["rodzaj"].as_str().unwrap(), x["przebieg_id"].as_str()))
+            .collect();
+        assert!(rodzaje.contains(&("blad_tury", Some(&panel.tura))), "{strona}");
+        assert!(rodzaje.contains(&("agent", Some(&druga))), "{strona}");
+        let zatrzymane = strona["zatrzymane"].as_array().expect("strona zgubiła zatrzymanie");
+        assert_eq!(zatrzymane.len(), 1, "{strona}");
+        assert_eq!(
+            [&zatrzymane[0]["id"], &zatrzymane[0]["stan"], &zatrzymane[0]["wpis_id"]],
+            [&json!(panel.tura), &json!("zatrzymane"), &wpis]
+        );
+
+        let ponowiona = panel.tura(&panel.wid, "run_3");
+        tura(&ponowiona, "trzecia", 5, "gotowe", Some(&panel.tura));
+        assert_eq!(os().await["zatrzymane"], Value::Null);
     }
 
     /// `trwa=`: wpis sprzed kursora, który klient zna jako trwającą komendę, wraca w stronie `po`.
