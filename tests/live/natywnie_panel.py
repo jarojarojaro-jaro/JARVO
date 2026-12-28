@@ -755,7 +755,8 @@ def main(argv=None) -> int:
     if raport.get("bledy_js") or raport.get("bledy_konsoli"):
         raport["punkty"].append({"punkt": "konsola", "ok": False,
                                  "blad": f"wyjątki JS: {raport.get('bledy_js')}, konsola: {raport.get('bledy_konsoli')}"[:600]})
-    raport["ok"] = bool(raport["punkty"]) and all(p["ok"] for p in raport["punkty"]) and "blad" not in raport
+    raport["ok"] = (bool(raport["punkty"]) and all(p["ok"] for p in raport["punkty"]) and "blad" not in raport
+                    and not raport.get("sprzatanie_bledy"))   # nieudane sprzątanie zostawia instalację inną niż przed testem
     tekst = json.dumps(raport, ensure_ascii=False, indent=1)
     (wyniki / "raport.json").write_text(tekst + "\n", encoding="utf-8")
     print(tekst)
