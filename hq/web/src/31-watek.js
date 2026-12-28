@@ -240,8 +240,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     if (wGore && !d && okna && granica !== undefined) {
       if (od && t < 8 * el.clientHeight && wczesniej(false, true)) return;
       // Dopiero ruch czytającego po historię pozwala pobrać następną stronę.
-      if (!od && os?.przed && t < Math.max(10 * el.clientHeight, (el.scrollHeight - pam.current.przedStrona) / 2)
-          && wczesniej(false)) return;
+      if (!od && os?.przed && t < Math.max(10 * el.clientHeight, (el.scrollHeight - pam.current.przedStrona) / 2)) {
+        wczesniej(false);  // samo pobranie nie zapamiętuje położenia widocznych dymków
+      }
     }
     if (naDole.current && !doczytuje.current?.klik) widoczne.current = null;
     else if (widoczne.current) zapamietajWidoczne();
@@ -268,17 +269,30 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // resztę z pamięci. Kotwica to id, nie liczba: nowa odpowiedź nie usuwa
   // dymków czytanych wyżej. W aplikacji z panelem nad rozmową początek musi być od razu.
   const skok = useRef(null);
+  const okno = useRef({ ile: 0, druga: null });
   const [, odswiezOkno] = useState(0);
   const okna = !przed && window.IntersectionObserver;
   let od = 0;
   if (okna && os && pozycje.length) {
     od = kotwica.current ? pozycje.findIndex((x) => x.id === kotwica.current) : -1;
+    // Starsza strona może wchłonąć pierwsze kroki okna w turę o innym id.
+    // Druga pozycja wyznacza miejsce tej tury nawet przy równoczesnej nowej odpowiedzi.
+    if (od < 0 && kotwica.current && okno.current.druga) {
+      const druga = pozycje.findIndex((x) => x.id === okno.current.druga);
+      if (druga >= 0) od = Math.max(0, druga - 1);
+    }
     if (od < 0) od = Os.poczatekOkna(pozycje, pozycje.length, granica);
     else if (od && !os.laduje && doczytuje.current?.id === kotwica.current) {
       od = Os.poczatekOkna(pozycje, od, null, doczytuje.current.tryb);
     }
+    // Utrata obu id nie może zwinąć historii do pierwszego okna.
+    od = Math.min(od, Math.max(0, pozycje.length - okno.current.ile));
     // Podczas doczytywania znamy już koniec osi, ale jeszcze nie granicę nieprzeczytanych.
-    if (granica !== undefined) kotwica.current = pozycje[od].id;
+    if (granica !== undefined) {
+      kotwica.current = pozycje[od].id;
+      okno.current.druga = pozycje[od + 1]?.id;
+      okno.current.ile = pozycje.length - od;
+    }
   }
   const pierwsza = pozycje.length ? pozycje[od].id : null;
   // Na dużym ekranie kilka krótkich wpisów może nie wystarczyć. Dobierz z pamięci przed
@@ -298,6 +312,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       naDole.current = true;
       pam.current.t = pam.current.przedStrona = pam.current.ponowOd = 0;
       pam.current.kursor = null;
+      okno.current.ile = 0;
+      okno.current.druga = null;
       pam.current.zwolnij?.();
       pam.current.wznow = null;
       nieprzeczytane0.current = kotwica.current = doczytuje.current = skok.current = widoczne.current = cel.current = null;

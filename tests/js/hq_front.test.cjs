@@ -683,6 +683,31 @@ test("Krótkie pierwsze okno czeka w spoczynku, pilnie rośnie dopiero w ruchu w
   assert.strictEqual(o.narysowane()[0], "m4");
 });
 
+test("Strona kończąca się w środku tury nie zwija okna po wchłonięciu pierwszych kroków", () => {
+  const o = oknoWatku();
+  const kroki = (id) => ({ id, rodzaj: "kroki", agent: "jarvo", przebieg_id: "t", kroki: [{ ts: 1, narzedzie: id }] });
+  o.os.pozycje[0] = kroki("k1");
+  Object.defineProperty(o.el, "scrollHeight", { get: () => o.narysowane().length * 60 });
+  o.el.scrollTo = () => { o.el.scrollTop = Math.max(0, o.el.scrollHeight - 600); };
+  o.rysuj();
+  o.rysuj();
+  o.przewin(120);
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "k1");
+  o.przewin(90);
+  const ile = o.narysowane().length, odDolu = () => o.el.scrollHeight - o.el.clientHeight - o.el.scrollTop;
+  const miejsce = odDolu();
+  o.os.laduje = true;
+  o.rysuj();
+  o.os.laduje = false;
+  o.os.pozycje.unshift(p("pytanie", { rodzaj: "wlasciciel" }), p("a0", { agent: "jarvo", przebieg_id: "t" }), kroki("k0"));
+  o.rysuj();
+  assert.strictEqual(o.narysowane()[0], "a0");
+  assert.strictEqual(o.narysowane().length, ile);
+  assert.strictEqual(odDolu(), miejsce);
+  assert.strictEqual(o.miejsce("m2"), 30);
+});
+
 test("Strona pobiera się jeszcze w rozpędzie, a duża porcja dochodzi kilka ekranów przed krawędzią", () => {
   const o = oknoWatku();
   o.os.pozycje.length = 5;
