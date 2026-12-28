@@ -4,7 +4,7 @@
 //!
 //! Porównanie idzie po samych literach i cyfrach, więc przeżywa utracone pogrubienia, punktory, tabele i podziały linii.
 
-use std::borrow::Cow;
+use std::borrow::{Borrow, Cow};
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -175,7 +175,7 @@ struct Traf {
     caly: bool,
 }
 
-fn trafienia(w: &[Znak], zrodla: &[Zrodlo], skopiowane_dymki: bool) -> Vec<Traf> {
+fn trafienia(w: &[Znak], zrodla: &[impl Borrow<Zrodlo>], skopiowane_dymki: bool) -> Vec<Traf> {
     let mut ziarna: HashMap<u64, Vec<usize>> = HashMap::new();
     // większość okien źródeł odpada na jednym bicie, bez zaglądania do mapy
     let mut sito = vec![0_u64; 1 << 10];
@@ -188,8 +188,9 @@ fn trafienia(w: &[Znak], zrodla: &[Zrodlo], skopiowane_dymki: bool) -> Vec<Traf>
     let mut out: Vec<Traf> = Vec::new();
     // Bez nagłówków dymków dawne słowa właściciela służą wyłącznie do odrzucania
     // cytatów agentów. Jeśli żaden agent nie pasuje, nie trzeba ich porównywać.
-    let agenci = zrodla.iter().enumerate().filter(|(_, z)| z.kto.is_some());
-    let wlasne = zrodla.iter().enumerate().filter(|(_, z)| z.kto.is_none());
+    let wszystkie = zrodla.iter().map(Borrow::borrow).enumerate();
+    let agenci = wszystkie.clone().filter(|(_, z)| z.kto.is_some());
+    let wlasne = wszystkie.filter(|(_, z)| z.kto.is_none());
     'zrodla: for (zrodlo, zr) in agenci.chain(wlasne) {
         let tylko_do_odrzucania = zr.kto.is_none() && !skopiowane_dymki;
         if tylko_do_odrzucania && out.is_empty() {
@@ -322,15 +323,15 @@ pub fn moze_miec_cytat(wiadomosc: &str) -> bool {
 
 /// Cytaty w wiadomości, od początku, bez nakładania. `zrodla` to wcześniejsze wiadomości agentów i właściciela od
 /// najstarszej, `nazwy` to nazwy agentów, które panel pisze nad dymkami.
-pub fn rozpoznaj(wiadomosc: &str, zrodla: &[Zrodlo], nazwy: &[String]) -> Vec<Cytat> {
+pub fn rozpoznaj(wiadomosc: &str, zrodla: &[impl Borrow<Zrodlo>], nazwy: &[String]) -> Vec<Cytat> {
     rozpoznaj_z(wiadomosc, zrodla, nazwy, trafienia)
 }
 
-fn rozpoznaj_z(
+fn rozpoznaj_z<Z: Borrow<Zrodlo>>(
     wiadomosc: &str,
-    zrodla: &[Zrodlo],
+    zrodla: &[Z],
     nazwy: &[String],
-    szukaj: impl FnOnce(&[Znak], &[Zrodlo], bool) -> Vec<Traf>,
+    szukaj: impl FnOnce(&[Znak], &[Z], bool) -> Vec<Traf>,
 ) -> Vec<Cytat> {
     let (w, gdzie): (Vec<Znak>, Vec<Range<usize>>) = znaki(wiadomosc).unzip();
     let bajty = |a: usize, b: usize| gdzie[a].start..gdzie[b - 1].end;
@@ -338,28 +339,29 @@ fn rozpoznaj_z(
         .lines()
         .any(|l| l.contains(':') && l.contains(',') && naglowek_dymka(l, nazwy) == Some(true));
     let mut trafy = szukaj(&w, zrodla, skopiowane_dymki);
+    let zrodlo = |t: &Traf| zrodla[t.zrodlo].borrow();
     for t in &mut trafy {
-        przytnij(t, &w, &zrodla[t.zrodlo].tekst);
+        przytnij(t, &w, &zrodlo(t).tekst);
     }
     // sam adres albo ścieżka pada u obu stron bez wklejania
     trafy.retain(|t| t.b > t.a && wiadomosc[bajty(t.a, t.b)].split_whitespace().count() >= MIN_SLOW);
     let urwane: Vec<Traf> = trafy.extract_if(.., |t| !t.caly || t.b < t.a + MIN_CYTAT).collect();
-    let (wlasne, mut agenta): (Vec<Traf>, Vec<Traf>) = trafy.iter().partition(|t| zrodla[t.zrodlo].kto.is_none());
+    let (wlasne, mut agenta): (Vec<Traf>, Vec<Traf>) = trafy.iter().partition(|t| zrodlo(t).kto.is_none());
     // słowa, które właściciel napisał pierwszy, a agent tylko powtórzył, zostają słowami właściciela
     agenta.retain(|t| {
         let u_agenta = trafy
             .iter()
-            .filter(|x| zrodla[x.zrodlo].kto.is_some() && x.a <= t.a && x.b >= t.b);
-        let pierwszy = u_agenta.map(|x| zrodla[x.zrodlo].kiedy).fold(f64::INFINITY, f64::min);
+            .filter(|x| zrodlo(x).kto.is_some() && x.a <= t.a && x.b >= t.b);
+        let pierwszy = u_agenta.map(|x| zrodlo(x).kiedy).fold(f64::INFINITY, f64::min);
         !wlasne.iter().any(|o| {
             let wspolne = o.b.min(t.b).saturating_sub(o.a.max(t.a));
-            zrodla[o.zrodlo].kiedy < pierwszy && wspolne * 10 >= (t.b - t.a) * 9
+            zrodlo(o).kiedy < pierwszy && wspolne * 10 >= (t.b - t.a) * 9
         })
     });
     agenta.sort_by(|x, y| {
         (y.b - y.a)
             .cmp(&(x.b - x.a))
-            .then(zrodla[y.zrodlo].kiedy.total_cmp(&zrodla[x.zrodlo].kiedy))
+            .then(zrodlo(y).kiedy.total_cmp(&zrodlo(x).kiedy))
     });
     let mut wziete: Vec<Traf> = Vec::new();
     for mut t in agenta {
@@ -380,7 +382,7 @@ fn rozpoznaj_z(
     let mut cytaty: Vec<Cytat> = wziete
         .iter()
         .map(|t| {
-            let z = &zrodla[t.zrodlo];
+            let z = zrodlo(t);
             Cytat {
                 gdzie: bajty(t.a, t.b),
                 kto: z.kto.clone(),
@@ -388,10 +390,7 @@ fn rozpoznaj_z(
             }
         })
         .collect();
-    let dawne: Vec<(Range<usize>, f64)> = wlasne
-        .iter()
-        .map(|t| (bajty(t.a, t.b), zrodla[t.zrodlo].kiedy))
-        .collect();
+    let dawne: Vec<(Range<usize>, f64)> = wlasne.iter().map(|t| (bajty(t.a, t.b), zrodlo(t).kiedy)).collect();
     dolacz_linie(
         &Wiadomosc {
             tekst: wiadomosc,
@@ -446,7 +445,7 @@ impl Wiadomosc<'_> {
 /// i wcześniejsze słowa właściciela.
 fn dolacz_linie(
     m: &Wiadomosc<'_>,
-    zrodla: &[Zrodlo],
+    zrodla: &[impl Borrow<Zrodlo>],
     dawne: Vec<(Range<usize>, f64)>,
     nazwy: &[String],
     skopiowane_dymki: bool,
@@ -512,7 +511,7 @@ fn dolacz_linie(
                     || (!lit.is_empty()
                         && zrodla
                             .iter()
-                            .any(|z| cala_linia(z, &m.w[lit.clone()]) == Some(lit.len())));
+                            .any(|z| cala_linia(z.borrow(), &m.w[lit.clone()]) == Some(lit.len())));
                 let slow = m.tekst[r.clone()]
                     .split_whitespace()
                     .filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() >= 2)
@@ -584,6 +583,7 @@ fn dolacz_linie(
                 zrodla
                     .iter()
                     .rev()
+                    .map(Borrow::borrow)
                     .filter_map(|z| Some((cala_linia(z, tresc)?, z)))
                     .collect()
             });

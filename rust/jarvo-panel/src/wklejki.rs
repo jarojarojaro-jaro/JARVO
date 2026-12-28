@@ -23,7 +23,8 @@ const ROLA: &[u8] = br#""role":"assistant""#;
 
 #[derive(Default)]
 struct Pamiec {
-    teksty: Arc<Vec<Zrodlo>>,
+    // Porównanie trzyma poprzedni widok. Przy dopisywaniu kopiujemy tylko wskaźniki.
+    teksty: Arc<Vec<Arc<Zrodlo>>>,
     /// Ostatni przeczytany wiersz `messages` agenta.
     hermes: HashMap<String, i64>,
     /// Miejsce, do którego przeczytana jest sesja omp.
@@ -64,7 +65,7 @@ impl Pamiec {
                     if !nowe.is_empty() {
                         Arc::make_mut(&mut self.teksty).extend(
                             nowe.iter()
-                                .map(|(kiedy, t)| Zrodlo::nowe(Some(nazwa.clone()), *kiedy, t)),
+                                .map(|(kiedy, t)| Arc::new(Zrodlo::nowe(Some(nazwa.clone()), *kiedy, t))),
                         );
                     }
                 }
@@ -72,7 +73,8 @@ impl Pamiec {
         }
         for (kiedy, agenta, tekst) in teksty_wpisow(db.polaczenie(), self.wpisy.max(od)).unwrap_or_default() {
             self.wpisy = self.wpisy.max(kiedy);
-            Arc::make_mut(&mut self.teksty).push(Zrodlo::nowe(agenta.then(|| "Jarvo".to_owned()), kiedy, &tekst));
+            let z = Zrodlo::nowe(agenta.then(|| "Jarvo".to_owned()), kiedy, &tekst);
+            Arc::make_mut(&mut self.teksty).push(Arc::new(z));
         }
         if self.teksty.len() != ile {
             let teksty = Arc::make_mut(&mut self.teksty);
@@ -119,8 +121,11 @@ impl Pamiec {
                         _ => continue,
                     };
                     if !teksty.is_empty() {
-                        Arc::make_mut(&mut self.teksty)
-                            .extend(teksty.iter().map(|t| Zrodlo::nowe(Some(nazwa.to_owned()), kiedy, t)));
+                        Arc::make_mut(&mut self.teksty).extend(
+                            teksty
+                                .iter()
+                                .map(|t| Arc::new(Zrodlo::nowe(Some(nazwa.to_owned()), kiedy, t))),
+                        );
                     }
                 }
             }
@@ -260,11 +265,14 @@ pub(crate) mod testy {
         let mut p = Pamiec::default();
         p.sesja_omp(&plik, "Operator", 0.0);
         assert_eq!(p.teksty.len(), 1);
+        let w_porownaniu = p.teksty.clone();
         let mut f = std::fs::OpenOptions::new().append(true).open(&plik).unwrap();
         f.write_all(&druga.as_bytes()[40..]).unwrap();
         p.sesja_omp(&plik, "Operator", 0.0);
         p.sesja_omp(&plik, "Operator", 0.0);
         assert_eq!(p.teksty.len(), 2);
+        assert_eq!(w_porownaniu.len(), 1);
+        assert!(Arc::ptr_eq(&w_porownaniu[0], &p.teksty[0]));
         assert!(
             p.teksty
                 .iter()
