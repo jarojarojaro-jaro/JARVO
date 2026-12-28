@@ -3,7 +3,7 @@
 ## Niewydane
 
 - Ponowne wysłanie tego samego długiego tekstu (wklejony log) nie zatrzymuje już wysyłania we wszystkich rozmowach: przy 20, 50 i 100 tys. znaków krótka wiadomość w innej rozmowie jest przyjmowana w pół sekundy (wcześniej od kilku do ponad 90 sekund).
-- Po odświeżeniu i powrocie do rozmowy zatrzymana odpowiedź nadal ma oznaczenie „Zatrzymane”, a przy odpowiedzi przerwanej restartem Jarva widać powód zamiast rady o ustawieniach modelu. W obu przypadkach „Ponów” jest dostępne tylko przy ostatniej pracy tego agenta w rozmowie.
+- Odpowiedź, która skończyła się bez wyniku (zatrzymana przez Ciebie, przerwana restartem Jarva albo zgubiona), zachowuje swój opis także po następnych wiadomościach, odświeżeniu i powrocie do rozmowy, również wtedy, gdy brama nie zdążyła nic zapisać (wcześniej zmieniała się w „Odpowiedź się urwała” z radą o ustawieniach modelu albo znikała bez śladu). „Ponów” jest przy ostatniej pracy tego agenta w rozmowie.
 - Pasek „Wróć do zadań” nie ma już listy „Inne zlecenia”; przy kilku trwających zleceniach prowadzi do najnowszego.
 - Mózg podłączony, gdy Jarvo właśnie zmienia język agentów, zostaje podłączony (wcześniej wdrożenie potrafiło cofnąć wybór i pierwsza sesja nie ruszała).
 - Własny dostawca modelu (adres i klucz wpisane w Hermesie) przetrwa każdą aktualizację Jarva; wcześniej znikał jego adres.
