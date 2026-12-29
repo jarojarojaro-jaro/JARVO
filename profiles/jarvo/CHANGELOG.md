@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Pierwsze spotkanie chroni zapisany opis przed pustą odpowiedzią z innego okna, ukrywa dane logowania podane w zdaniu i usuwa stary adres strony po zmianie profilu.
 - Wysiłek myślenia przy pierwszym otwarciu nie proponuje poziomu, który po wczytaniu katalogu model by odrzucił.
 - Okna w stopce rozmowy pojawiają się bez czekania na animację, a dymki korzystają z gotowego tła.
 - Po zapisie w Mózgu pod potwierdzeniem nie pojawia się już stary licznik ani poprzednia treść pamięci.

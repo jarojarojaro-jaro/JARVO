@@ -33,7 +33,13 @@ _PLUS = "\ue000"
 _SEKRET_PO_ZNAKU = re.compile(
     r"\b(?:(has[łl][oa]|password|passwd|pass|pwd)|pin|api[ _-]?key|klucz api|secret|token)\s*[:=]\s*(\S{4,})", re.I)
 _BRZEG = ".,;:!?()\"'„”’"
-_O_HASLE = {"hasło", "hasła", "haslo", "password", "pin"}
+_O_HASLE = {"hasło", "hasła", "haslo", "password", "passwd", "pin", "token", "secret"}
+# Tylko jawne podanie wartości, nie np. „hasło reklamowe to smak z pieca”.
+_PODANA_WARTOSC = re.compile(
+    r"\b(?:has[łl][oa]|password|passwd|passphrase|pin|api[ _-]?(?:key|token)|klucz api|secret|token)"
+    r"(?:[ \t]+(?:do|dla|for)[ \t]+(?:[^\s:=,;]+[ \t]+){0,3}?[^\s:=,;]+)?"
+    r"(?:[ \t]+(?:to|jest|brzmi|is)[ \t]+|[ \t]*[:=][ \t]*)"
+    r"(?P<wartosc>\"[^\"\n]+\"|„[^”\n]+”|'[^'\n]+'|[^\s,;]+)", re.I)
 
 
 def _ochrona():
@@ -91,7 +97,12 @@ def bez_sekretow(tekst: str) -> str:
         return ""
     ochrona = _ochrona()
     tekst = _TELEFON.sub(lambda m: m[0].replace("+", _PLUS, 1), tekst.replace(_PLUS, ""))
-    tekst = ochrona.utajnij_krok(tekst).replace(_PLUS, "+")
+    def ukryj(m: re.Match) -> str:
+        wartosc = m["wartosc"]
+        przed = m[0][:-len(wartosc)].rstrip().rstrip(":=").rstrip()
+        return przed + " " + ochrona.UKRYTE + wartosc[len(wartosc.rstrip(".!?")):]
+
+    tekst = ochrona.utajnij_krok(_PODANA_WARTOSC.sub(ukryj, tekst)).replace(_PLUS, "+")
 
     def po_znaku(m: re.Match) -> str:
         wartosc = m[2]

@@ -1370,7 +1370,7 @@ innych kanałów etap 6.
   - **Opowieść właściciela** (`historia`, tekst z akapitami do 20 000 znaków, dłuższy = 422 `zle_dane` z polem
     `historia`; `hq/plugin/opowiesc.py`) trafia słowo w słowo do `knowledge/user/opowieść właściciela.md`, a `USER.md`
     dostaje w „Kim jestem” jeden wiersz odesłania. Klucze, hasła i numery kart są przed zapisem zamienione na „[ukryte]”.
-    Nowa wersja zastępuje całą opowieść, brak pola jej nie rusza, pusty tekst usuwa plik i odesłanie.
+    Nowa wersja zastępuje całą opowieść, brak pola jej nie rusza, pusty tekst usuwa plik i odesłanie tylko przy poprawce zapisanego profilu.
   - `GET /app/poznanie` (`hq/plugin/spotkanie.py`) = `{imie, firma, jezyk, zajecie, linki, cele, historia}` z tego, co
     zapisane (puste = "" i []); klient wypełnia nim ekran przy powrocie.
   - `POST /app/klucz {klucz ≤ 400}` (`hq/plugin/mozg.py`, jeden naraz): rozpoznanie dostawcy, jedno zapytanie do

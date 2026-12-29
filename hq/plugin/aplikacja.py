@@ -344,15 +344,17 @@ def zapisz_jezyk(sciezka: Path | str, jezyk: str) -> None:
 def zapisz_poznanie(sciezka: Path | str, dane: dict, dzis: str) -> dict:
     """Wynik pierwszego spotkania → USER.md (pola skillu onboarding-interview) i opowieść; zwraca to co `wlasciciel`.
     `dane`: {imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele: [str], historia, jezyk, poprawka}; puste pole nie
-    nadpisuje pliku, chyba że to `poprawka` zapisanego profilu. Brak `historia` = opowieść zostaje, pusta ją usuwa."""
+    nadpisuje pliku, chyba że to `poprawka` zapisanego profilu. Brak `historia` zawsze zachowuje opowieść."""
     p = Path(sciezka)
     with _ZAMEK_PROFILU:
         opowiesc = _modul("opowiesc")
-        plik_o, tresc_o = opowiesc.plik(p), None
-        zmienia_o = dane.get("historia") is not None
-        if zmienia_o:
-            tresc_o = opowiesc.tresc(p, dane["historia"], dzis)
-        tekst = _linie_poznania(p, dane, dzis, tresc_o is not None if zmienia_o else None)
+        bylo = poznanie_zapisane(p)
+        poprawka = bool(dane.get("poprawka") and bylo["imie"])
+        plik_o = opowiesc.plik(p)
+        historia = dane.get("historia")
+        tresc_o = opowiesc.tresc(p, historia, dzis) if historia is not None else None
+        zmienia_o = historia is not None and (tresc_o is not None or poprawka)
+        tekst = _linie_poznania(p, dane, dzis, bylo, poprawka, tresc_o is not None if zmienia_o else None)
         przed = plik_o.read_text(encoding="utf-8", errors="replace") if zmienia_o and plik_o.exists() else None
         try:
             if zmienia_o and tresc_o != przed:
@@ -372,11 +374,9 @@ def _zapisz_opowiesc(p: Path, tresc: str | None) -> None:
         _zapisz_atomowo(p, tresc)
 
 
-def _linie_poznania(p: Path, dane: dict, dzis: str, ma_opowiesc: bool | None) -> str:
+def _linie_poznania(p: Path, dane: dict, dzis: str, bylo: dict, poprawka: bool, ma_opowiesc: bool | None) -> str:
     """Nowa treść USER.md; `ma_opowiesc` None = wiersz odesłania do opowieści zostaje taki, jaki jest."""
     tekst = _tekst_profilu(p)
-    bylo = poznanie_zapisane(p)
-    poprawka = bool(dane.get("poprawka")) and bool(bylo["imie"])
     linie = tekst.splitlines()
     imie = wiersz_poznania(dane.get("imie"), IMIE_MAKS)
     firma = wiersz_poznania(dane.get("firma"), FIRMA_MAKS)
@@ -396,10 +396,19 @@ def _linie_poznania(p: Path, dane: dict, dzis: str, ma_opowiesc: bool | None) ->
         _ustaw_pole(linie, "Imię / jak się zwracać", imie)
     if zapisac("zajecie", zajecie) and zajecie != bylo["zajecie"]:
         _ustaw_pole(linie, "Czym się zajmuję", zajecie)
-    if zapisac("firma", firma):
+    # Adres jest też w wierszu firmy. Porównujemy całe pole, nie fragment adresu ani tekst etykiety.
+    zmiana_firmy = zapisac("firma", firma) and firma != bylo["firma"]
+    if zmiana_firmy or zapisac("linki", linki):
+        nazwa = firma if zmiana_firmy else bylo["firma"]
+        pole = _pole(tekst, "Firma / marki (nazwa → strona → brand kit)")
+        czesci = re.split(r"\s*(?:→|->)\s*", pole if pole is not None else _pole(tekst, "Firma / marki") or "", maxsplit=2)
+        dawna = czesci[1] if len(czesci) > 1 else ""
         strona = next((w for r, w in linki if r == "strona"), "")
-        if firma != bylo["firma"] or strona not in (_pole(tekst, "Firma / marki") or ""):
-            _ustaw_pole(linie, "Firma / marki", f"{firma} → {strona}" if firma and strona else firma)
+        if zmiana_firmy or (nazwa and strona != dawna):
+            wartosc = f"{nazwa} → {strona}" if nazwa and strona else nazwa
+            if not zmiana_firmy and len(czesci) == 3:
+                wartosc = f"{nazwa} → {strona} → {czesci[2]}"
+            _ustaw_pole(linie, "Firma / marki", wartosc)
     if zapisac("cele", cele):
         if poprawka:
             _popraw_liste(linie, "Cele", cele, wiersz_poznania)
@@ -448,27 +457,25 @@ def id_instalacji(state: Path | str) -> str:
     trzyma szkic pierwszego spotkania pod adresem panelu, a pod tym samym portem może stanąć inna instalacja: po tym
     numerze poznaje, czyj to szkic (hq/web/src/03-trasa.js). "" = katalogu nie da się zapisać, szkic działa bez numeru."""
     p = Path(state) / "instalacja-id"
-    for _ in range(2):
+
+    def odczytaj() -> str:
         try:
-            jest = p.read_text(encoding="ascii").strip()
-            if re.fullmatch(r"[0-9a-f]{16}", jest):
-                return jest
-            p.unlink()                                       # uszkodzony plik: nowy numer
+            dane = p.read_bytes().strip()
         except FileNotFoundError:
-            pass
-        except (OSError, ValueError):
             return ""
-        try:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            with open(p, "x", encoding="ascii") as f:        # dwa pytania naraz: numer zakłada pierwsze
-                f.write(secrets.token_hex(8))
-        except FileExistsError:
-            pass
-        except OSError:
-            return ""
+        return dane.decode("ascii") if re.fullmatch(rb"[0-9a-f]{16}", dane) else ""
+
     try:
-        return p.read_text(encoding="ascii").strip()
-    except (OSError, ValueError):
+        if jest := odczytaj():
+            return jest
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with _przenosne().zamek(p.with_suffix(".lock")):
+            if jest := odczytaj():
+                return jest
+            numer = secrets.token_hex(8)
+            _zapisz_atomowo(p, numer)
+            return numer
+    except OSError:
         return ""
 
 

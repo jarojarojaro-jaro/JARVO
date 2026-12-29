@@ -79,7 +79,8 @@ def test_opowiesc_wraca_slowo_w_slowo_a_poprawka_zastepuje(tmp_path):
     pusto = zapisz(p, firma="", linki=[], cele=[], poprawka=True)
     assert (pusto["firma"], pusto["linki"], pusto["cele"]) == ("", [], [])
     assert pusto["zajecie"] == "pizzeria" and pusto["historia"] == "Sprzedałam piec."
-    assert zapisz(p, historia=" \n ")["historia"] == "" and not plik.exists()
+    assert zapisz(p, historia=" \n ")["historia"] == "Sprzedałam piec."
+    assert zapisz(p, historia=" \n ", poprawka=True)["historia"] == "" and not plik.exists()
     assert O.ODESLANIE not in p.read_text(encoding="utf-8")
     assert sorted(f.name for f in p.parent.iterdir()) == ["USER.md"]          # bez plików roboczych
 
@@ -110,6 +111,28 @@ def test_sekrety_z_opowiesci_nie_trafiaja_do_pliku(tmp_path):
         assert zostaje in plik, plik
     A.zapisz_poznanie(p, {"imie": "Ania", "historia": O.czytaj(p)}, "2027-01-02")      # zapis odczytanego nic nie zmienia
     assert O.plik(p).read_text(encoding="utf-8") == plik
+
+
+def test_opowiesc_bez_danych_logowania_w_zdaniu_pl_en(tmp_path):
+    p = tmp_path / "USER.md"
+    wartosci = ("Przyklad@415", "Przyklad/21!", "pole_testowe", "pierwszy-drugi", "testowe 923", "proba_API28")
+    historia = (f"Hasło do poczty to {wartosci[0]}. Hasło do aplikacji: {wartosci[1]}\n"
+                f"Hasło do Wi-Fi to {wartosci[2]}. My password is {wartosci[3]}.\n"
+                f"My API token is \"{wartosci[4]}\". Klucz API to {wartosci[5]}.\n"
+                "Poczta: biuro@example.org, www.kometa.pl/menu. Hasło reklamowe to smak z pieca.")
+    zapis = zapisz(p, historia=historia)["historia"]
+    assert not any(w in zapis for w in wartosci)
+    assert zapis.endswith(historia.splitlines()[-1])
+    assert zapisz(p, historia=zapis, poprawka=True)["historia"] == zapis
+
+
+def test_skrocenie_i_usuniecie_adresu_zmienia_tez_firme(tmp_path):
+    p = tmp_path / "USER.md"
+    zapisz(p, firma="Kometa", linki=[{"rodzaj": "strona", "wartosc": "kometa.pl/sklep"}])
+    zapisz(p, firma="Kometa", linki=[{"rodzaj": "strona", "wartosc": "kometa.pl"}], poprawka=True)
+    assert "Kometa → kometa.pl\n" in p.read_text(encoding="utf-8") and "/sklep" not in p.read_text(encoding="utf-8")
+    assert zapisz(p, linki=[], poprawka=True)["firma"] == "Kometa"
+    assert "kometa.pl" not in p.read_text(encoding="utf-8")
 
 
 def test_jezyk_spotkania_w_profilu(tmp_path):
@@ -143,7 +166,7 @@ def test_blad_zapisu_profilu_cofa_opowiesc(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", pada)
     for tekst in ("", "Inna firma"):
         with pytest.raises(OSError):
-            zapisz(p, historia=tekst)
+            zapisz(p, historia=tekst, poprawka=True)
         assert {f.name: f.read_bytes() for f in tmp_path.iterdir()} == przed
 
 
@@ -348,6 +371,22 @@ def test_nagrania_tylko_z_tej_instalacji(swiat):
     for zla in ("pl/obcy", "pl/brak", "pl/..%2f..%2fobcy", "de/imie", "pl/IMIE"):
         assert swiat.ka.get(f"{P}/app/glos/nagrania/{zla}").status_code == 404, zla
     assert swiat.ka.get(f"{P}/app/glos/nagrania", headers={"Sec-Fetch-Site": "same-site"}).status_code == 403
+
+
+def test_uszkodzony_numer_instalacji_dwa_pierwsze_odczyty(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    plik = tmp_path / "instalacja-id"
+    plik.write_bytes(b"\xff\xfe")
+    start = threading.Barrier(2)
+
+    def pierwszy():
+        start.wait(timeout=5)
+        return A.id_instalacji(tmp_path)
+
+    with ThreadPoolExecutor(max_workers=2) as pula:
+        a, b = [pula.submit(pierwszy) for _ in range(2)]
+    assert re.fullmatch(r"[0-9a-f]{16}", a.result())
+    assert a.result() == b.result() == plik.read_text(encoding="ascii")
 
 
 def test_identyfikator_instalacji(tmp_path, swiat):
