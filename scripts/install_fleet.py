@@ -21,12 +21,12 @@ Kroki:
       blokadą kompilacji `state/wiedza.lock` (ten sam plik i format co wiedza/kompilacja.py: PID i czas), w niej
       lint informacyjny (`lint --json`; błędy idą do logu i podsumowania, nie zatrzymują instalacji),
   2.  profil hosta: scalenie config.yaml (merge_host_config.py; --first-run wymusza model floty), SOUL.md, host.env,
-  3.  profile agentów: `hermes profile install` albo `profile update --force-config` z modelem wybranym w panelu
-      (profile_model.py), źródło aktualizacji zawsze = bieżący build, skille spoza buildu (prune_skills.py),
+  3.  profile agentów: `hermes profile install` albo `profile update`, potem config z buildu z modelem i zgodami
+      właściciela, pod zamkiem wspólnym z Hermesem i panelem (profile_model.py), źródło aktualizacji zawsze = bieżący build, skille spoza buildu (prune_skills.py),
       sekrety <agent>.env; katalog profilu bez distribution.yaml instalujemy z --force (dane profilu zostają);
       klucze configu zależne od instalacji z --ustawienia-profili (JSON {"wszystkie": {klucz: wartość},
       "profile": {agent: {klucz: wartość}}}, klucze z kropkami, np. updates.check, terminal.shell_init_files)
-      w tym samym przebiegu co `--force-config`, więc drugi przebieg ich nie zmienia,
+      w tym samym zapisie co config z buildu, więc drugi przebieg ich nie zmienia,
   3b. klucze API (H05): API_SERVER_KEY hosta i profili, generowane brakujące (secrets.token_hex(32)), istniejących
       nie ruszamy; klucz hosta podany w otoczeniu procesu wygrywa (jak stage2-hook obrazu Hermesa); .env tylko dla
       właściciela (jarvo.przenosne.chron: POSIX 0600, Windows ACL),
@@ -75,9 +75,7 @@ import re
 import secrets
 import shutil
 import stat
-import subprocess
 import sys
-import threading
 import time
 import traceback
 from collections import deque
@@ -89,7 +87,7 @@ if str(SKRYPTY) not in sys.path:
     sys.path.insert(0, str(SKRYPTY))                # pomocnicy (merge_env, share_keys…) i fleetlib
 if str(SKRYPTY.parent) not in sys.path:
     sys.path.append(str(SKRYPTY.parent))            # pakiet jarvo (zapis atomowy, chron) na końcu: niczego nie zasłoni
-from jarvo import przenosne, sciezki  # noqa: E402
+from jarvo import proces, przenosne, sciezki  # noqa: E402
 
 WINDOWS = os.name == "nt"
 ORKIESTRATOR = "jarvo"
@@ -114,7 +112,6 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 CZAS_INSTALACJI = re.compile(r"^installed_at:.*$", re.M)   # Hermes stawia go przy każdym install i update
 BLOKADA_STARA_S = 2 * 3600                          # jak wiedza/kompilacja.py: starsza blokada to resztka po awarii
 CZAS_HERMESA = 900                                  # s na jedno polecenie Hermesa (profile update kopiuje skille)
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 ODCISKI_SOUL = "odciski-soul.json"                  # <dane>/jarvo/state: {profil: sha256 SOUL.md, który znają rozmowy}
 
 
@@ -518,28 +515,25 @@ class Flota:
     def uruchom(self, argv: list, *, env: dict | None = None, pokaz: bool = True, czas: float = CZAS_HERMESA,
                 wciecie: str = "    ", linie: int | None = 60) -> tuple[int, list[str]]:
         """Program z wyjściem linia po linii do logu (maskowanie sekretów), bez wejścia i bez okna konsoli; po `czas`
-        sekundach zabity. Zwraca kod i ostatnie `linie` linii wyjścia (None = całe)."""
+        sekundach zatrzymany z potomkami: kod 124 i wiersz, co się nie skończyło. Zwraca kod i ostatnie `linie` linii wyjścia (None = całe)."""
         ogon: deque[str] = deque(maxlen=linie)
+
+        def na_linie(surowa: str) -> None:
+            linia = ANSI.sub("", surowa).rstrip()
+            if linia.strip():
+                ogon.append(linia)
+                if pokaz:
+                    self.log(wciecie + linia)
+
+        co = " ".join(str(x) for x in [Path(str(argv[0])).name, *argv[1:]][:8])
         try:
-            proc = subprocess.Popen([str(x) for x in argv], cwd=str(self.dane), env=env or self.env_hermesa(),
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+            kod = proces.strumien(argv, na_linie, cwd=self.dane, env=env or self.env_hermesa(), limit=czas)
+        except proces.LimitCzasu:                             # wołający decyduje, czy to zatrzymuje instalację
+            ogon.append(f"{co}: brak końca po {proces.opis_czasu(czas)}")
+            self.log(f"{wciecie}{ogon[-1]}")
+            return 124, list(ogon)
         except OSError as e:
             raise BladFloty(f"Nie uruchomię {Path(str(argv[0])).name}: {e}") from None
-        zegar = threading.Timer(czas, proc.kill)
-        zegar.start()
-        try:
-            with proc:
-                for surowa in proc.stdout:
-                    linia = ANSI.sub("", surowa).rstrip()
-                    if not linia.strip():
-                        continue
-                    ogon.append(linia)
-                    if pokaz:
-                        self.log(wciecie + linia)
-                kod = proc.wait()
-        finally:
-            zegar.cancel()
         return kod, list(ogon)
 
     def hermes(self, *argumenty: str, pokaz: bool = True) -> tuple[int, list[str]]:
@@ -582,7 +576,7 @@ class Flota:
         return [str(x) for x in wtyczki.get("enabled") or []], [str(x) for x in wtyczki.get("disabled") or []]
 
     def w_buildzie(self, agent: str) -> list[str]:
-        """plugins.enabled z configu profilu w buildzie (to, co profil dostanie po `profile update --force-config`)."""
+        """plugins.enabled z configu profilu w buildzie (to, co profil dostanie przy instalacji)."""
         if agent not in self._w_buildzie:
             self._w_buildzie[agent] = self.wlaczone(self.build / "profiles" / agent / "config.yaml")[0]
         return self._w_buildzie[agent]
@@ -600,12 +594,11 @@ class Flota:
                         "home": (home / "home").is_dir()})
 
     def zapisz_env(self, plik: Path, tekst: str) -> None:
-        """.env z sekretami: zapis atomowy (plik tymczasowy jest od razu 0600 na POSIX), potem tylko dla właściciela."""
-        przenosne.zapisz_atomowo(plik, tekst)
+        """.env z sekretami: zapis atomowy, od pierwszego bajtu tylko dla właściciela."""
         try:
-            przenosne.chron(plik, katalog=False)
+            przenosne.zapisz_atomowo(plik, tekst, tryb=0o600)
         except OSError as e:
-            raise BladFloty(f"Nie mogę ograniczyć dostępu do {plik} do właściciela: {e}") from None
+            raise BladFloty(f"Nie zapiszę {plik} z dostępem tylko dla właściciela: {e}") from None
 
     # -- przebieg
     def uruchom_wszystko(self) -> dict:
@@ -804,9 +797,10 @@ class Flota:
         soul = _soul(home)
         if (home / "distribution.yaml").is_file():
             self.krok(f"Aktualizacja profilu {agent}")
-            self.pomocnik("profile_model", ["snapshot", home])
+            # bez --force-config: Hermes podmieniłby config, gubiąc wybór mózgu zapisany w trakcie wdrożenia; config
+            # z budowy zakłada niżej profile_model.py
             self.ustaw_zrodlo(home / "distribution.yaml", src)
-            kod, _ = self.hermes("-p", "default", "profile", "update", agent, "--force-config", "--yes")
+            kod, _ = self.hermes("-p", "default", "profile", "update", agent, "--yes")
             if kod:
                 raise BladFloty(f"hermes profile update {agent}: kod {kod} (wyjście wyżej)")
         else:
@@ -819,7 +813,7 @@ class Flota:
             kod, _ = self.hermes("-p", "default", "profile", "install", str(src), "--yes", *dodatki)
             if kod:
                 raise BladFloty(f"hermes profile install {agent}: kod {kod} (wyjście wyżej)")
-        self.pomocnik("profile_model", ["restore", home])
+        self.config_profilu(agent, src / "config.yaml", home)
         # skille floty i zewnętrzne, których nie ma już w buildzie (utworzone przez agenta zostają)
         self.pomocnik("prune_skills", [src / "skills", home / "skills"])
         if self.sekrety is not None:
@@ -831,7 +825,6 @@ class Flota:
                 self.log(f"  ! brak {plik} (agent nie ma klucza OpenRouter)")
         (home / "home").mkdir(parents=True, exist_ok=True)   # terminal.home_mode: profile (H24)
         zasiej_pamiec(home)
-        self.ustaw_klucze_profilu(agent, home / "config.yaml")
         self.odswiez_prompty(agent, home, soul)
         if self.odcisk_profilu(home) != przed:
             self.zmiana(f"profil {agent}")
@@ -882,23 +875,40 @@ class Flota:
                 self._ustawienia = dane if isinstance(dane, dict) else {}
         return self._ustawienia
 
-    def ustaw_klucze_profilu(self, agent: str, config: Path) -> None:
-        """Klucze z --ustawienia-profili w config.yaml profilu (po `profile update --force-config`); zapis tylko
-        przy innej wartości, z LF (ruamel zachowuje resztę pliku). Klucz listy z `+` na końcu dopisuje wpisy na koniec
-        listy (wpis o tym samym `provider` zastępuje stary), z `-` usuwa wpisy o podanych `provider`: lista
-        `fallback_providers` zestawu modeli zostaje, a instalacja dokłada do niej swoje (jarvo/local_ai.py)."""
+    def klucze_profilu(self, agent: str) -> dict:
         u = self.ustawienia_profili()
-        klucze = {**(u.get("wszystkie") or {}), **((u.get("profile") or {}).get(agent) or {})}
+        return {**(u.get("wszystkie") or {}), **((u.get("profile") or {}).get(agent) or {})}
+
+    def config_profilu(self, agent: str, zrodlo: Path, home: Path) -> None:
+        """Config z budowy z wyborami właściciela (profile_model.py) i kluczami z --ustawienia-profili w jednym
+        zapisie: brama nie przeczyta w trakcie wdrożenia configu bez nich. Ta sama treść = bez zapisu."""
+        modul = importlib.import_module("profile_model")
+        dump, modul.dump = modul.dump, _zapis_yaml_lf(modul.dump)
+        try:
+            with self.do_logu():
+                modul.config_profilu(zrodlo, home, self.klucze_profilu(agent), ustaw_klucze)
+        finally:
+            modul.dump = dump
+
+    def ustaw_klucze_profilu(self, agent: str, config: Path) -> None:
+        """Same klucze z --ustawienia-profili w config.yaml zainstalowanego profilu (jarvo telefon, jarvo local-ai);
+        zapis tylko przy innej wartości, z LF (ruamel zachowuje resztę pliku), pod zamkiem configu. Klucz listy z `+`
+        na końcu dopisuje wpisy na koniec listy (wpis o tym samym `provider` zastępuje stary), z `-` usuwa wpisy
+        o podanych `provider`: lista `fallback_providers` zestawu modeli zostaje, a instalacja dokłada do niej swoje
+        (jarvo/local_ai.py)."""
+        klucze = self.klucze_profilu(agent)
         if not klucze or not config.is_file():
             return
         import fleetlib
         load, dump = fleetlib.rt_yaml()
-        cfg = load(config)
-        if cfg is None:
-            cfg = {}
-        zmiana = ustaw_klucze(cfg, klucze)
+        with fleetlib.zamek_configu(config):
+            cfg = load(config)
+            if cfg is None:
+                cfg = {}
+            zmiana = ustaw_klucze(cfg, klucze)
+            if zmiana:
+                _zapis_yaml_lf(dump)(cfg, config)
         if zmiana:
-            _zapis_yaml_lf(dump)(cfg, config)
             self.log(f"  ustawienia instalacji w profilu {agent}: {', '.join(sorted(klucze))}")
 
     def klucze_api(self) -> None:
@@ -1183,7 +1193,11 @@ def main(argv: list[str] | None = None, wypisz: Callable[[str], None] | None = N
     a = parser().parse_args(argv)
     flota = Flota(a, wypisz)
     try:
-        wynik = flota.uruchom_wszystko()
+        with proces.sygnaly_konca():
+            wynik = flota.uruchom_wszystko()
+    except KeyboardInterrupt:
+        flota.log("✗ instalacja floty przerwana")
+        return 130
     except BladFloty as e:
         flota.log(f"✗ {e}")
         return 1

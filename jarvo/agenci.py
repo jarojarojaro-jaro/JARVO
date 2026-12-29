@@ -31,13 +31,18 @@ import unicodedata
 from pathlib import Path
 from typing import Callable
 
-from . import przenosne, srodowisko
+from . import angielski, proces, przenosne, srodowisko
 from .sciezki import Uklad
 
 KATALOG = "agenci"                                    # <dane>/jarvo/agenci
 PROSBA = Path("state") / "agenci-request"             # w <dane>/jarvo: prośba o wdrożenie dla pomocnika aktualizacji
 STAN = Path("state") / "agenci-wdrozenie.json"
 LOG = "agenci-wdrozenie.log"                          # w <logi>: wyjście wdrożenia uruchomionego przez pomocnika
+ZYWE = Path("state") / "agenci-wdrozenie.lock"        # zajęty = wdrożenie działa (jedno naraz)
+ZAMEK_ZAPISU = Path("state") / "agenci-zapis.lock"    # odczyt i zapis listy agentów albo stanu wdrożenia razem
+W_TOKU = ("czeka", "wdraza")
+PRZERWANE = "wdrożenie zostało przerwane"
+START_S = 120.0                                       # tyle proces wdrożenia ma na start, zanim uznamy go za przerwany
 NAZWA_MAKS, ROLA_MAKS, INSTRUKCJA_MAKS = 40, 200, 60_000
 CZEKAJ_S, CZEKAJ_MAKS_S = 30.0, 6 * 3600.0            # wdrożenie czeka, aż agenci skończą pracę
 ZNACZNIK = "<!-- Jarvo:PROTOCOL -->"                  # scripts/fleetlib.py PROTOCOL_MARKER
@@ -72,13 +77,32 @@ def katalog(u: Uklad) -> Path:
 
 
 def lista(u: Uklad) -> list[dict]:
-    """Wpisy `agents:` z `<dane>/jarvo/agenci/fleet.yaml` (pusta lista bez pliku albo przy złej treści)."""
+    """Wpisy `agents:` z `<dane>/jarvo/agenci/fleet.yaml`; bez pliku pusto. Plik nieczytelny albo z błędem to
+    BladAgenta, nie pusta lista: następny zapis skasowałby z niego wszystkich agentów."""
+    plik = katalog(u) / "fleet.yaml"
+
+    def zly(pl: str, en: str) -> BladAgenta:
+        return BladAgenta(f"Nie czytam listy agentów {plik} ({pl}). Popraw plik; do tego czasu nic w nim nie zmienię.",
+                          f"Cannot read the agent list {plik} ({en}). Fix the file; until then I will not change it.",
+                          "zly_plik")
     try:
-        tekst = (katalog(u) / "fleet.yaml").read_text(encoding="utf-8")
-        dane = json.loads("\n".join(x for x in tekst.splitlines() if not x.lstrip().startswith("#")) or "{}")
-    except (OSError, ValueError):
+        tekst = przenosne.czytaj_tekst(plik)
+        # komentarze jako puste wiersze: numer wiersza w opisie błędu zgadza się z plikiem
+        dane = json.loads("\n".join("" if x.lstrip().startswith("#") else x for x in tekst.splitlines()).rstrip()
+                          or "{}")
+    except FileNotFoundError:
         return []
-    return [a for a in (dane.get("agents") or []) if isinstance(a, dict)] if isinstance(dane, dict) else []
+    except json.JSONDecodeError as e:
+        raise zly(f"błąd zapisu w wierszu {e.lineno}, znak {e.colno}",
+                  f"syntax error in line {e.lineno}, column {e.colno}") from None
+    except UnicodeDecodeError:
+        raise zly("to nie jest tekst w UTF-8", "it is not UTF-8 text") from None
+    except OSError as e:
+        raise zly(e.strerror or str(e), e.strerror or str(e)) from None
+    agenci = dane.get("agents") or [] if isinstance(dane, dict) else None
+    if not isinstance(agenci, list) or not all(isinstance(a, dict) for a in agenci):
+        raise zly("agents: ma być listą wpisów", "agents: must be a list of entries")
+    return agenci
 
 
 def zajete(u: Uklad) -> set[str]:
@@ -129,43 +153,75 @@ def nowy(u: Uklad, nazwa: str, rola: str, instrukcja: str = "", *, zegar: Callab
         raise BladAgenta(f"Instrukcja jest za długa (najwyżej {INSTRUKCJA_MAKS // 1000} tys. znaków).",
                          f"The instructions are too long (at most {INSTRUKCJA_MAKS // 1000}k characters).")
     imie, uchwyt = f"jarvo-{s}", s.replace("-", "")[:20]
-    if {imie, s, uchwyt, zloz(nazwa)} & zajete(u):
-        raise BladAgenta(f"Agent o nazwie „{nazwa}” już jest we flocie. Wybierz inną nazwę.",
-                         f"An agent named “{nazwa}” is already in the fleet. Pick another name.", "zajete")
     wpis = {"name": imie, "title": nazwa, "hq_short": nazwa, "hq_label": nazwa, "handle": uchwyt, "rola": rola,
             "description": rola, "oddaj_gdy": rola, "model_tier": "strong",
             "delegation_tier": "fast", "autonomy_max": "A1", "hq_room": "office",
             "en": {"title": nazwa, "rola": rola, "description": rola},
             "utworzony": time.strftime("%Y-%m-%d %H:%M", time.localtime(zegar()))}
-    przenosne.zapisz_atomowo(katalog(u) / "profiles" / imie / "SOUL.md", soul(nazwa, rola, instrukcja))
-    przenosne.zapisz_atomowo(katalog(u) / "fleet.yaml",
-                             NAGLOWEK + json.dumps({"agents": [*lista(u), wpis]}, ensure_ascii=False, indent=1) + "\n")
+    with przenosne.Zamek(u.jarvo_dane / ZAMEK_ZAPISU):    # dwa równoczesne dodania: bez zamka ginęło jedno
+        agenci = lista(u)
+        if {imie, s, uchwyt, zloz(nazwa)} & zajete(u):
+            raise BladAgenta(f"Agent o nazwie „{nazwa}” już jest we flocie. Wybierz inną nazwę.",
+                             f"An agent named “{nazwa}” is already in the fleet. Pick another name.", "zajete")
+        przenosne.zapisz_atomowo(katalog(u) / "profiles" / imie / "SOUL.md", soul(nazwa, rola, instrukcja))
+        przenosne.zapisz_atomowo(katalog(u) / "fleet.yaml", NAGLOWEK
+                                 + json.dumps({"agents": [*agenci, wpis]}, ensure_ascii=False, indent=1) + "\n")
     return wpis
 
 
 # ---------------------------------------------------------------- wdrożenie
 
+def _zajety(plik: Path) -> bool:
+    if not plik.is_file():
+        return False
+    try:
+        with przenosne.Zamek(plik, czekaj=False):
+            return False
+    except BlockingIOError:
+        return True
+
+
+def _trwa(u: Uklad, at: object) -> bool:
+    """Czy zapisane „czeka” albo „wdraza” ma wykonawcę: proces właśnie startuje, działa, albo robi to aktualizacja."""
+    from . import aktualizacja
+    return (isinstance(at, (int, float)) and abs(time.time() - at) < START_S) or _zajety(u.jarvo_dane / ZYWE) \
+        or _zajety(u.stan / aktualizacja.ZAMEK)
+
+
 def stan(u: Uklad) -> dict:
-    """Ostatnie wdrożenie: {stan: czeka|wdraza|gotowe|blad, agenci, at, opis} albo {} (nic nie zlecono)."""
+    """Ostatnie wdrożenie: {stan: czeka|wdraza|gotowe|blad, agenci, at, opis} albo {} (nic nie zlecono). Wdrożenie,
+    którego nikt już nie robi (proces zabity, restart komputera), to „blad”, a nie czekanie bez końca."""
     d = srodowisko.wczytaj_json(u.jarvo_dane / STAN)
     if not isinstance(d, dict):
         return {}
-    if d.get("stan") == "gotowe" and prosba(u):
-        return {**d, "stan": "czeka", "opis": "czeka na kolejny przebieg wdrożenia"}
+    if prosba(u):
+        opis = "czeka na kolejny przebieg wdrożenia"
+        return {**d, "stan": "czeka", "opis": opis, "opis_en": angielski.opis(opis)} if d.get("stan") == "gotowe" else d
+    if d.get("stan") in W_TOKU and not _trwa(u, d.get("at")):
+        return {**d, "stan": "blad", "opis": PRZERWANE, "opis_en": angielski.opis(PRZERWANE)}
     return d
 
 
 def _zapisz_stan(u: Uklad, **pola) -> dict:
-    d = {**stan(u), **pola, "at": time.time()}
-    przenosne.zapisz_atomowo(u.jarvo_dane / STAN, json.dumps(d, ensure_ascii=False, indent=1) + "\n")
+    if "opis" in pola:
+        pola["opis_en"] = angielski.opis(pola["opis"], "agenci-wdrozenie")
+    with przenosne.Zamek(u.jarvo_dane / ZAMEK_ZAPISU):
+        d = {**srodowisko.wczytaj_json(u.jarvo_dane / STAN), **pola, "at": time.time()}
+        przenosne.zapisz_atomowo(u.jarvo_dane / STAN, json.dumps(d, ensure_ascii=False, indent=1) + "\n")
     return d
+
+
+def zlec_przebudowe(u: Uklad) -> None:
+    """Jedna przebudowa floty, gdy agenci skończą bieżącą pracę (pomocnik aktualizacji), bez zmiany listy agentów."""
+    przenosne.zapisz_atomowo(u.jarvo_dane / PROSBA, f"{time.time()}\n")
 
 
 def zlec_wdrozenie(u: Uklad) -> dict:
     """Prośba o wdrożenie dla pomocnika aktualizacji (usługa `aktualizacje` nadzorcy uruchamia `jarvo agent wdroz`
     w tle, aktualizacja.pomocnik); stan „czeka”."""
-    przenosne.zapisz_atomowo(u.jarvo_dane / PROSBA, f"{time.time()}\n")
-    return _zapisz_stan(u, stan="czeka", agenci=[a.get("name") for a in lista(u)], opis="")
+    nazwy = [a.get("name") for a in lista(u)]
+    zlec_przebudowe(u)
+    return _zapisz_stan(u, stan="czeka", agenci=nazwy, opis="")
 
 
 def prosba(u: Uklad) -> bool:
@@ -173,7 +229,11 @@ def prosba(u: Uklad) -> bool:
 
 
 def wez_prosbe(u: Uklad) -> bool:
-    """Pomocnik bierze prośbę (plik znika); True = była."""
+    """Pomocnik bierze prośbę (plik znika); True = była. Stan „czeka” powstaje, zanim prośba zniknie, więc panel nie
+    zobaczy w międzyczasie wyniku poprzedniego wdrożenia."""
+    if not prosba(u):
+        return False
+    _zapisz_stan(u, stan="czeka", opis="")
     try:
         (u.jarvo_dane / PROSBA).unlink()
         return True
@@ -184,11 +244,44 @@ def wez_prosbe(u: Uklad) -> bool:
 def wdroz(u: Uklad, ot, *, log: Callable[[str], None] = print, czekaj: Callable[[float], None] = time.sleep,
           zegar: Callable[[], float] = time.monotonic) -> int:
     """`jarvo agent wdroz`: czeka, aż agenci skończą pracę (najwyżej CZEKAJ_MAKS_S), potem pod zamkiem aktualizacji
-    build i instalacja floty z restartem bramy i panelu przez nadzorcę. 0 = gotowe, 1 = błąd, 75 = trwa aktualizacja
-    (ta i tak wdroży agentów)."""
+    build i instalacja floty z restartem bramy i panelu przez nadzorcę. 0 = gotowe, 1 = błąd, 75 = robi to już inne
+    wdrożenie albo trwa aktualizacja (prośba zostaje, więc po niej ruszy jeszcze jedno). Przerwane (Ctrl+C, SIGTERM)
+    zostawia stan „blad”."""
+    zycie = przenosne.Zamek(u.jarvo_dane / ZYWE, czekaj=False)
+    if not _wez_zamek(zycie, czekaj):
+        if srodowisko.wczytaj_json(u.jarvo_dane / STAN).get("stan") == "wdraza":
+            zlec_przebudowe(u)                # tamto już buduje: agent dopisany w tej chwili mógł się nie załapać
+        log("Wdrożenie agentów już trwa: ten przebieg mu ustępuje.")
+        return 75
+    try:
+        with proces.sygnaly_konca():
+            return _wdroz(u, ot, log=log, czekaj=czekaj, zegar=zegar)
+    except BaseException:
+        if srodowisko.wczytaj_json(u.jarvo_dane / STAN).get("stan") in W_TOKU:
+            _zapisz_stan(u, stan="blad", opis=PRZERWANE)
+        raise
+    finally:
+        zycie.__exit__(None, None, None)
+
+
+def _wez_zamek(zamek: przenosne.Zamek, czekaj: Callable[[float], None]) -> bool:
+    """Zamek bez czekania; kilka prób, bo odczyt stanu (`_trwa`, aktualizacja.trwa) bierze go na chwilę."""
+    for proba in range(6):
+        try:
+            zamek.__enter__()
+            return True
+        except BlockingIOError:
+            if proba < 5:
+                czekaj(0.2)
+    return False
+
+
+def _wdroz(u: Uklad, ot, *, log: Callable[[str], None], czekaj: Callable[[float], None],
+           zegar: Callable[[], float]) -> int:
     from . import aktualizacja, wiedza_cli
     koniec, zglosil = zegar() + CZEKAJ_MAKS_S, False
     try:
+        lista(u)
         while praca := aktualizacja.karty_w_toku(u):
             if zegar() >= koniec:
                 raise aktualizacja.BladAktualizacji("Agenci nadal pracują. Ponów wdrożenie po zakończeniu pracy.")
@@ -197,21 +290,17 @@ def wdroz(u: Uklad, ot, *, log: Callable[[str], None] = print, czekaj: Callable[
                 _zapisz_stan(u, stan="czeka", opis="czeka na koniec pracy agentów")
                 zglosil = True
             czekaj(CZEKAJ_S)
-    except aktualizacja.BladAktualizacji as e:
+    except (aktualizacja.BladAktualizacji, BladAgenta) as e:
         _zapisz_stan(u, stan="blad", opis=str(e))
         log(f"BŁĄD: {e}")
         return 1
     zamek = przenosne.Zamek(u.stan / aktualizacja.ZAMEK, czekaj=False)
-    for proba in range(6):                    # trwa() pomocnika bierze blokadę na chwilę: to jeszcze nie aktualizacja
-        try:
-            zamek.__enter__()
-            break
-        except BlockingIOError:
-            if proba == 5:
-                log("Trwa aktualizacja Jarva: nowi agenci wejdą razem z nią.")
-                _zapisz_stan(u, stan="czeka", opis="trwa aktualizacja")
-                return 75
-            czekaj(0.2)
+    if not _wez_zamek(zamek, czekaj):
+        # aktualizacja nie zapisuje wyniku wdrożenia, więc prośba zostaje: po niej ruszy jeszcze jedno
+        log("Trwa aktualizacja Jarva: nowi agenci wejdą razem z nią.")
+        _zapisz_stan(u, stan="czeka", opis="trwa aktualizacja")
+        zlec_przebudowe(u)
+        return 75
     try:
         _zapisz_stan(u, stan="wdraza", opis="")
         wynik = wiedza_cli.wdroz_flote(u, ot, log=log)
@@ -284,7 +373,10 @@ def polecenie_nowy(u: Uklad, a, _reszta, ot) -> int:
 
 
 def polecenie_lista(u: Uklad, a, _reszta, _ot) -> int:
-    agenci, s = lista(u), stan(u)
+    try:
+        agenci, s = lista(u), stan(u)
+    except BladAgenta as e:
+        return 2
     if a.json:
         print(json.dumps({"agenci": agenci, "wdrozenie": s, "prosba": prosba(u)}, ensure_ascii=False, indent=1))
         return 0

@@ -138,8 +138,8 @@ def _ps(polecenie: str, env: dict | None = None, program: str | None = None) -> 
         pytest.skip(f"brak {program or 'PowerShella'}")
     return subprocess.run([ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                            "-Command", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " + polecenie],
-                          env={**os.environ, **(env or {})}, capture_output=True, encoding="utf-8", errors="replace",
-                          timeout=180)
+                          env={**os.environ, "JARVO_JEZYK": "pl", **(env or {})}, capture_output=True,
+                          encoding="utf-8", errors="replace", timeout=180)
 
 
 def _ps_na_sucho(tmp_path: Path, **env) -> subprocess.CompletedProcess:
@@ -147,7 +147,7 @@ def _ps_na_sucho(tmp_path: Path, **env) -> subprocess.CompletedProcess:
     if ps is None:
         pytest.skip("brak PowerShella")
     czyste = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_")}
-    czyste.update({"JARVO_DRY_RUN": "1", "JARVO_ROOT": str(tmp_path / "root"), **env})
+    czyste.update({"JARVO_DRY_RUN": "1", "JARVO_JEZYK": "pl", "JARVO_ROOT": str(tmp_path / "root"), **env})
     return subprocess.run([ps, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                            "-File", str(PS1)], env=czyste, capture_output=True, encoding="utf-8", errors="replace",
                           timeout=120)
@@ -157,7 +157,7 @@ def _sh(skrypt: str, **env) -> subprocess.CompletedProcess:
     # bez JARVO_* z otoczenia; bez MSYS_NO_PATHCONV, bo curl z Git Bash dostaje wtedy /c/... zamiast C:/...
     czyste = {k: v for k, v in os.environ.items()
               if not k.startswith("JARVO_") and k not in ("MSYS_NO_PATHCONV", "MSYS2_ARG_CONV_EXCL")}
-    return uruchom_bash("-c", skrypt, env={**czyste, **env}, timeout=120)
+    return uruchom_bash("-c", skrypt, env={**czyste, "JARVO_JEZYK": "pl", **env}, timeout=120)
 
 
 ATRAPA_UNAME = ('uname() { case "${1:-}" in -m) echo "$FAKE_M" ;; *) echo "$FAKE_S" ;; esac; }\n'
@@ -2041,7 +2041,7 @@ def test_kiedy_dziala_nowy_path():
 
 def test_tresc_polecen_jarvo_i_korzen_w_nich():
     cmd = instalator.tresc_jarvo_cmd(Path(r"C:\J\program\python.exe"), Path(r"C:\J\program\app\x\jarvo\start.py"))
-    assert cmd.isascii() and cmd.count(b"\r\n") == 4 and b"\n" not in cmd.replace(b"\r\n", b"")
+    assert cmd.isascii() and cmd.count(b"\r\n") == 3 and b"\n" not in cmd.replace(b"\r\n", b"")
     assert b'"C:\\J\\program\\python.exe" -I -X utf8 "C:\\J\\program\\app\\x\\jarvo\\start.py" %*' in cmd
     assert instalator.ZNACZNIK.encode() in cmd and instalator.korzen_polecenia(cmd.decode()) is None
     z_korzeniem = instalator.tresc_jarvo_cmd(Path(r"C:\p.exe"), Path(r"C:\s.py"), ["--korzen", r"D:\Jarvo Test"])
@@ -2170,3 +2170,44 @@ def test_instaluj_z_prawdziwym_dziennikiem_zmian_i_nadzorca(tmp_path, stanowisko
     assert instalator.zatrzymanie(u)["powod"] == "próba"
     instalator.zdejmij_zatrzymanie(u, ot)
     assert instalator.zatrzymanie(u) is None
+
+
+POLSKIE = re.compile("[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]")
+
+
+@pytest.mark.linux_only
+@pytest.mark.parametrize("env,polski", [({"LANG": "pl_PL.UTF-8"}, True), ({"LANG": "en_US.UTF-8"}, False),
+                                        ({"LANG": "C"}, False), ({"LANG": "pl_PL.UTF-8", "LC_ALL": "de_DE.UTF-8"}, False),
+                                        ({"LANG": "pl_PL.UTF-8", "JARVO_JEZYK": "en"}, False),
+                                        ({"LANG": "en_US.UTF-8", "JARVO_JEZYK": "PL"}, True)])
+def test_bootstrap_sh_mowi_jezykiem_komputera(tmp_path, env, polski):
+    pelne = {"LC_ALL": "", "LC_MESSAGES": "", "JARVO_JEZYK": "", **env}
+    r = _sh_na_sucho(tmp_path, "Linux", "x86_64", JARVO_REF=SHA_JARVA, **pelne)
+    assert r.returncode == 0, r.stderr
+    assert ("(na sucho) pobierz https://" in r.stdout) is polski and ("(dry run) download https://" in r.stdout) is not polski
+    assert polski or not POLSKIE.search(r.stdout), r.stdout
+    r = _sh_na_sucho(tmp_path, "Linux", "ppc64", **pelne)                                  # błędy też
+    assert r.returncode == 1 and ("a ten komputer ma ppc64" if polski else "this computer is ppc64") in r.stderr
+
+
+@pytest.mark.linux_only
+def test_bootstrap_sh_zla_suma_i_brak_wersji_po_angielsku(tmp_path):
+    (tmp_path / "plik").write_text("inna treść", encoding="utf-8")
+    r = _sh(f'source "{SH}"\npobierz "file://{tmp_path}/plik" "{tmp_path}/cel" {"0" * 64}\n', JARVO_JEZYK="en")
+    assert r.returncode == 1 and "checksum" in r.stderr and "nothing was run" in r.stderr and not (tmp_path / "cel").exists()
+    r = _sh(f'source "{SH}"\nDRY=0\ncurl() {{ return 22; }}\nwersja\n', JARVO_JEZYK="en", JARVO_REF="nie-ma")
+    assert r.returncode == 1 and "Couldn't find version 'nie-ma'" in r.stderr and not POLSKIE.search(r.stderr)
+
+
+def test_panel_ktory_nie_wstaje_konczy_czekanie_po_czwartym_upadku(tmp_path, monkeypatch):
+    """Aktualizacja z zepsutym panelem wraca do poprzedniej wersji po ok. 40 s, a nie po całym limicie; panel, który
+    padł raz i wstaje, dostaje swój czas."""
+    u = _zainstalowane(tmp_path)
+    ot = _ot(tmp_path, moduly={"nadzorca": AtrapaNadzorcy(dziala=True, panel="ponowienie", powod_panelu="kod 1")},
+             zapytaj_http=lambda url, czas: None)
+    monkeypatch.setattr(instalator, "stan_serwisu", lambda _u, o: (
+        {"uslugi": {"panel": {"stan": "ponowienie", "bledy_z_rzedu": int(o.zegar() // 10), "powod": "kod 1"}}}, ""))
+    monkeypatch.setattr(instalator, "usluga_nadzorcy", lambda s, n: s["uslugi"][n])
+    with pytest.raises(instalator.BladInstalacji, match="panel nie wstaje .4 razy z rzędu: kod 1"):
+        instalator.czekaj_na_panel(u, ot, lambda t: None)
+    assert 40 <= ot.zegar() < 45

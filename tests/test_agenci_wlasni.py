@@ -154,3 +154,75 @@ def test_wdrozenie_nie_restartuje_po_bledzie_kontroli_ani_uplywie_czasu(u, monke
     czas = iter((0, agenci.CZEKAJ_MAKS_S))
     assert agenci.wdroz(u, None, zegar=lambda: next(czas)) == 1
     assert "nadal pracują" in agenci.stan(u)["opis"] and not wdrozenia
+
+
+@pytest.mark.parametrize("tresc,szukane", [("agents:\n  - {name: jarvo-reczny}\n", "wierszu 1"), ('{"agents": {"a": 1}}', "listą wpisów"),
+                                           ('# mój\n{"agents": [}\n', "wierszu 2")])
+def test_zly_plik_listy_nie_jest_nadpisywany(u, tresc, szukane):
+    """Błąd w pliku listy czytał się jako pusta lista i następny agent kasował wszystkich poprzednich."""
+    plik = agenci.katalog(u) / "fleet.yaml"
+    plik.parent.mkdir(parents=True)
+    plik.write_text(tresc, encoding="utf-8")
+    with pytest.raises(agenci.BladAgenta) as e:
+        agenci.nowy(u, "FutureDoze", "kanał YouTube")
+    assert e.value.kod == "zly_plik" and szukane in e.value.pl and str(plik) in e.value.pl and str(plik) in e.value.en
+    assert plik.read_text(encoding="utf-8") == tresc and not (plik.parent / "profiles").exists()
+
+
+def test_panel_mowi_co_poprawic_w_pliku_listy(u, monkeypatch):
+    from fleetlib import REPO_ROOT
+    ap = load_script("hq/plugin/aplikacja.py", "jarvo_test_aplikacja_wlasni")
+    w = ap.AgenciWlasni({"JARVO_ROOT": str(u.root), "JARVO_REPO": str(REPO_ROOT)})
+    agenci.nowy(u, "FutureDoze", "kanał YouTube")
+    assert "blad" not in w.stan() and w.stan()["agenci"][0]["title"] == "FutureDoze"
+    (agenci.katalog(u) / "fleet.yaml").write_text("agents: [\n", encoding="utf-8")
+    s = w.stan()
+    assert s["dostepne"] and s["agenci"] == [] and "Popraw plik" in s["blad"]["komunikat"] and "Fix the file" in s["blad"]["komunikat_en"]
+
+
+def test_dwa_dodania_naraz_zostawiaja_obu(u):
+    import threading
+    bramka = threading.Barrier(8)
+
+    def dodaj(i):
+        bramka.wait()
+        agenci.nowy(u, f"Firma {'abcdefgh'[i]}", "prowadzi firmę")
+    watki = [threading.Thread(target=dodaj, args=(i,)) for i in range(8)]
+    for w in watki:
+        w.start()
+    for w in watki:
+        w.join(30)
+    assert len({a["name"] for a in agenci.lista(u)}) == 8
+
+
+def test_przerwane_wdrozenie_nie_czeka_bez_konca(u, monkeypatch):
+    from jarvo import aktualizacja, przenosne, wiedza_cli
+    monkeypatch.setattr(aktualizacja, "karty_w_toku", lambda u: [])
+    agenci.nowy(u, "Alfa", "pierwsza firma")
+
+    def ctrl_c(*_a, **_kw):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(wiedza_cli, "wdroz_flote", ctrl_c)
+    with pytest.raises(KeyboardInterrupt):
+        agenci.wdroz(u, None)
+    s = agenci.stan(u)
+    assert s["stan"] == "blad" and "przerwane" in s["opis"] and "interrupted" in s["opis_en"]
+    # proces zabity bez sprzątania: po czasie na start stan sam przechodzi na „blad”, a dopóki ktoś pracuje, nie
+    agenci._zapisz_stan(u, stan="wdraza", opis="")
+    assert agenci.stan(u)["stan"] == "wdraza"
+    zegar = agenci.time.time
+    monkeypatch.setattr(agenci.time, "time", lambda: zegar() + agenci.START_S + 1)
+    with przenosne.Zamek(u.jarvo_dane / agenci.ZYWE):
+        assert agenci.stan(u)["stan"] == "wdraza"
+    assert agenci.stan(u)["stan"] == "blad"
+
+
+def test_wdrozenie_w_trakcie_aktualizacji_zostawia_prosbe(u, monkeypatch):
+    from jarvo import aktualizacja, przenosne, wiedza_cli
+    monkeypatch.setattr(aktualizacja, "karty_w_toku", lambda u: [])
+    monkeypatch.setattr(wiedza_cli, "wdroz_flote", lambda *a, **kw: pytest.fail("dwie instalacje naraz"))
+    agenci.nowy(u, "Alfa", "pierwsza firma")
+    u.stan.mkdir(parents=True, exist_ok=True)
+    with przenosne.Zamek(u.stan / aktualizacja.ZAMEK):
+        assert agenci.wdroz(u, None, czekaj=lambda s: None) == 75
+    assert agenci.prosba(u) and agenci.stan(u)["stan"] == "czeka"

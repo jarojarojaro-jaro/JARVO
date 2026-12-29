@@ -30,7 +30,7 @@ w żadnym configu nie ma wpisu `phone` (repo go nie zawiera); bez przydziału ag
         <dane>/jarvo/knowledge/fleet/telefony.md między znacznikami spis; to odczyt, więc może każdy
 
 Wpis przeżywa `jarvo update`: `flota.ustawienia_profili` bierze go z `klucze_profili` (jeden wzór, ten moduł), a
-install_fleet.py ustawia go w tym samym przebiegu co `profile update --force-config`. `env` serwera: ADB = adb
+install_fleet.py ustawia go w tym samym zapisie co config z buildu. `env` serwera: ADB = adb
 z platform-tools Jarva (jarvo/android.py), żeby działał jeden serwer adb jednej wersji; PHONEUSE_PHONE = --telefon
 (u agenta z przydziałem: jego telefon, plus PHONEUSE_ONLY);
 HOME (Windows: USERPROFILE) = prawdziwy katalog domowy właściciela z chwili `on` (`dom` w telefon.json), bo PHONEUSE

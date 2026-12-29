@@ -120,7 +120,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import chrome, manifest, pobieracz, przenosne, sciezki, srodowisko
+from . import angielski, chrome, manifest, pobieracz, proces, przenosne, sciezki, srodowisko
 from .sciezki import MACOS, WINDOWS, Uklad
 
 # bez resolve(): na Windows rozwinąłby krótką nazwę 8.3 (ASCII) do pełnej z polskimi znakami, a `<program>` ma mieć
@@ -135,6 +135,7 @@ PIERWSZE = ("uv", "python313", "python312", "git", "node")
 OPISY = {"uv": "uv", "python313": "Python 3.13", "python312": "Python 3.12", "git": "git i Git Bash",
          "node": "Node.js i npm"}
 CZAS_PANELU = 180.0             # pierwszy start panelu (import Hermesa, bazy) trwa kilkanaście–kilkadziesiąt sekund
+PADNIEC_PANELU = 4               # tyle padnięć panelu z rzędu (nadzorca ponawia po 5, 10 i 20 s) = już nie wstanie
 CZAS_TUR = 1800.0               # restart bramy czeka na koniec odpowiedzi agentów najwyżej 30 min (_czekaj_na_tury)
 CZAS_NADZORCY = 30.0            # tyle czekamy, aż nadzorca otworzy kanał (start przez autostart, czekanie na panel)
 CZAS_STOPU = 120.0              # drenaż bramy i zatrzymanie panelu; dłużej, gdy nadzorca poda CZAS_ZATRZYMANIA
@@ -1007,6 +1008,11 @@ def czekaj_na_panel(u: Uklad, ot: Otoczenie, log: Callable[[str], None], limit: 
                 raise BladInstalacji(f"nadzorca zatrzymał panel (kod {panel.get('ostatni_kod', '?')}: "
                                      f"{panel.get('powod') or 'bez powodu'}). Zobacz `jarvo logs panel`, popraw "
                                      "przyczynę, potem `jarvo down` i `jarvo up`.")
+            padl = int(panel.get("bledy_z_rzedu") or 0)
+            if padl >= PADNIEC_PANELU and panel.get("stan") == "ponowienie":
+                # aktualizacja wraca do poprzedniej wersji po ok. 40 s zamiast po całym limicie
+                raise BladInstalacji(f"panel nie wstaje ({padl} razy z rzędu: {panel.get('powod') or 'bez powodu'}). "
+                                     "Zobacz `jarvo logs panel`, popraw przyczynę, potem `jarvo down` i `jarvo up`.")
         minelo = teraz - start
         if minelo >= limit:
             raise BladInstalacji(f"panel {adres} nie odpowiada po {int(limit)} s ({opis}). Sprawdź `jarvo status` "
@@ -1195,7 +1201,8 @@ def tresc_jarvo_cmd(python: Path, start: Path, korzen: list[str] = ()) -> bytes:
     są ASCII, c1); CRLF, bo etykiety i goto w cmd psują się na LF. .cmd, bo polityka Restricted blokuje .ps1 (N01)."""
     dodatki = "".join(f' "{a}"' if a != "--korzen" else " --korzen" for a in korzen)
     tekst = (f"@echo off\r\nrem {ZNACZNIK}: polecenie jarvo. Instalator nadpisuje ten plik przy kazdej wersji.\r\n"
-             f'"{python}" -I -X utf8 "{start}"{dodatki} %*\r\nexit /b %ERRORLEVEL%\r\n')
+             # jeden wiersz: cmd po każdym poleceniu czyta plik od zapamiętanego miejsca, a `jarvo update` podmienia go
+             f'"{python}" -I -X utf8 "{start}"{dodatki} %* & call exit /b %%ERRORLEVEL%%\r\n')
     if not tekst.isascii() or "%" in "".join(korzen):
         raise BladInstalacji(f"ścieżka {python}, {start} albo {' '.join(korzen)} ma znaki spoza ASCII albo %, "
                              "a cmd.exe ich nie odczyta. Ustaw JARVO_ROOT na katalog z samymi literami ASCII "
@@ -1949,6 +1956,8 @@ class _Instalacja:
               ("Klucz API bramy", self.klucz_api), ("Przełączenie wersji", self.przelaczenie),
               ("Programy floty", self.programy_floty), ("Flota", self.flota),
               ("Środowisko procesów", self.zapis_srodowiska)]
+        if self._funkcja("glos_spotkania", "zainstaluj") is not None:
+            k.append(("Głos spotkania", self.glos_spotkania))
         k.append(("Polecenie jarvo", self.polecenie))
         if self.autostart:
             k.append(("Autostart", self.wlacz_autostart))
@@ -1978,6 +1987,11 @@ class _Instalacja:
                 self._po_bledzie()
                 self.log("Instalację można uruchomić ponownie: gotowe kroki zostaną pominięte.")
                 return 1
+            except KeyboardInterrupt:            # Ctrl+C, zamknięte okno, SIGTERM (jarvo/proces.py zatrzymał programy)
+                self._po_bledzie()
+                self.log("Instalację przerwano: programy, które uruchomiła, już nie działają. Uruchom ją jeszcze raz, "
+                         "a gotowe kroki zostaną pominięte.")
+                raise
         if self.oznaczone:                   # bez startu teraz (--bez-startu): autostart podniesie nową wersję sam
             zdejmij_zatrzymanie(self.u, self.ot)
         self.sprzatanie()
@@ -2431,7 +2445,7 @@ class _Instalacja:
             tekst = ustaw_w_env(tekst, "API_SERVER_PORT", port)
             co.append(f"port API {port}")
         if co:
-            przenosne.zapisz_atomowo(plik, tekst)
+            przenosne.zapisz_atomowo(plik, tekst, tryb=0o600)
             self.zmiany += co
             self.restart = True                  # brama czyta .env tylko przy starcie
         try:
@@ -2544,6 +2558,13 @@ class _Instalacja:
             self.uwagi.append(f"flota: {ostrzezenie}")
         if zmiany:
             self.zmiany.append("flota")
+
+    def glos_spotkania(self) -> None:
+        """Nagrania głosu Jarva do pierwszego spotkania (jarvo/glos_spotkania.py). Bez nich spotkanie mówi lektorem,
+        więc brak sieci to uwaga, nie błąd."""
+        if not self._funkcja("glos_spotkania", "zainstaluj")(self.u, self.podlog):
+            self.uwagi.append("głos spotkania: nie pobrano nagrań, Jarvo mówi lektorem; pobiorą się przy następnej "
+                              "aktualizacji")
 
     def uslugi_floty(self) -> list[str]:
         """Usługi nadzorcy do restartu po instalacji floty (brama, panel)."""
@@ -2734,8 +2755,9 @@ class _Instalacja:
 
 def wypisz(tekst: str) -> None:
     """Domyślny `log`: wiersz od razu na ekran (pasek pobierania idzie na stderr, więc bez flush kolejność w logu
-    CI się miesza)."""
-    print(tekst, flush=True)
+    CI się miesza). Na terminalu z innym językiem niż polski po angielsku (jarvo/angielski.py)."""
+    if (wiersz := angielski.wiersz(tekst, sys.stdout)) is not None:
+        print(wiersz, flush=True)
 
 
 def instaluj(u: Uklad, app: Path, *, autostart: bool = True, web_lokalnie: bool = False, start: bool = True,
@@ -2746,5 +2768,5 @@ def instaluj(u: Uklad, app: Path, *, autostart: bool = True, web_lokalnie: bool 
     w `<root>/bin`, bez PATH i plików startowych powłoki (próby na komputerze właściciela)."""
     inst = _Instalacja(bezwzgledny(u), app, otoczenie or Otoczenie(), log, autostart=autostart,
                        web_lokalnie=web_lokalnie, start=start, bez_path=bez_path, platforma=platforma)
-    with _katalog_biezacy(inst.app):
+    with _katalog_biezacy(inst.app), proces.sygnaly_konca():
         return inst.uruchom()

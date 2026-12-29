@@ -511,13 +511,18 @@ class AgenciWlasni:
         return agenci, przy_uzyciu.uklad(self.env)
 
     def stan(self) -> dict:
-        """{dostepne, agenci: [{name, title, handle, rola, utworzony}], wdrozenie: {stan, opis, at}}."""
+        """{dostepne, agenci: [{name, title, handle, rola, utworzony}], wdrozenie: {stan, opis, opis_en, at}}; przy
+        pliku listy z błędem także `blad` {komunikat, komunikat_en}: panel mówi, co poprawić."""
         if self.app is None:
             return {"dostepne": False, "agenci": [], "wdrozenie": {}}
         agenci, u = self._modul()
         pola = ("name", "title", "handle", "rola", "utworzony")
-        return {"dostepne": True, "agenci": [{k: a.get(k, "") for k in pola} for a in agenci.lista(u)],
-                "wdrozenie": {k: v for k, v in agenci.stan(u).items() if k in ("stan", "opis", "at")}}
+        try:
+            wpisy, zly_plik = agenci.lista(u), {}
+        except agenci.BladAgenta as e:
+            wpisy, zly_plik = [], {"blad": {"komunikat": e.pl, "komunikat_en": e.en}}
+        return {"dostepne": True, "agenci": [{k: a.get(k, "") for k in pola} for a in wpisy], **zly_plik,
+                "wdrozenie": {k: v for k, v in agenci.stan(u).items() if k in ("stan", "opis", "opis_en", "at")}}
 
     def nowy(self, nazwa: str, rola: str, instrukcja: str) -> dict:
         """Zapis agenta i prośba o wdrożenie; `agenci.BladAgenta` (pl, en, kod) przy złych danych."""

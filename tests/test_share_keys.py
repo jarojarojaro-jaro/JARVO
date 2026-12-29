@@ -4,6 +4,7 @@ import importlib.util
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -108,3 +109,40 @@ def test_removed_key_disappears_and_sync_is_idempotent(tmp_path):
     assert "COMMANDCODE_API_KEY" not in text and sk.BEGIN not in text
     sk.sync(h)
     assert (h / "profiles" / "jarvo" / ".env").read_text(encoding="utf-8") == text
+
+
+def test_zakazany_klucz_nie_wraca_po_przebiegu_bez_hermesa(tmp_path, monkeypatch):
+    """Listę zakazów zna tylko proces z Hermesem; instalator i strażnik panelu bez niego oddawali zakazany klucz."""
+    h = home(tmp_path, "COMMANDCODE_API_KEY=cc-1\nZAKAZANY_API_KEY=z-1\nWLASNA_NAZWA=w-1\n")
+    monkeypatch.setattr(sk, "shareable_names", lambda: ({"WLASNA_NAZWA"}, {"ZAKAZANY_API_KEY"}))
+    sk.sync(h)
+    e = env(h, "jarvo")
+    assert "ZAKAZANY_API_KEY" not in e and e["WLASNA_NAZWA"][1] == "w-1"
+    monkeypatch.setattr(sk, "shareable_names", lambda: (None, set()))                       # bez Hermesa
+    (h / ".env").write_text("COMMANDCODE_API_KEY=cc-2\nZAKAZANY_API_KEY=z-2\nWLASNA_NAZWA=w-1\n", encoding="utf-8")
+    sk.sync(h)
+    e = env(h, "jarvo")
+    assert "ZAKAZANY_API_KEY" not in e and e["COMMANDCODE_API_KEY"][1] == "cc-2" and e["WLASNA_NAZWA"][1] == "w-1"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="tryb pliku POSIX")
+def test_plik_z_kluczem_od_poczatku_tylko_dla_wlasciciela(tmp_path, monkeypatch):
+    """Żaden plik, także tymczasowy, nie jest czytelny dla innych, gdy ma już treść z kluczem (umask 0)."""
+    h = home(tmp_path, "COMMANDCODE_API_KEY=cc-tajny\n")
+    widziane = []
+    prawdziwe = Path.replace
+
+    def replace(self, cel):
+        widziane.append((stat.S_IMODE(self.stat().st_mode), "cc-tajny" in self.read_text(encoding="utf-8")))
+        return prawdziwe(self, cel)
+    monkeypatch.setattr(Path, "replace", replace)
+    stara = os.umask(0)
+    try:
+        sk.sync(h)
+        r = subprocess.run([sys.executable, str(REPO / "scripts" / "merge_env.py"), str(h / ".env"),
+                            str(tmp_path / "nowy" / ".env"), "COMMANDCODE_API_KEY"], capture_output=True, text=True)
+    finally:
+        os.umask(stara)
+    assert r.returncode == 0, r.stderr
+    assert {t for t, _ in widziane} == {0o600} and any(tajny for _, tajny in widziane)
+    assert stat.S_IMODE((tmp_path / "nowy" / ".env").stat().st_mode) == 0o600

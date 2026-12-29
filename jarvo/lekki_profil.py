@@ -17,7 +17,6 @@ Sama biblioteka standardowa (Python Jarva). Testy: tests/test_lekki_profil.py.
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 from pathlib import Path
@@ -195,15 +194,7 @@ def _zapisz_jesli_inny(plik: Path, tresc: str, *, tryb: int | None = None) -> bo
     except OSError:
         pass
     plik.parent.mkdir(parents=True, exist_ok=True)
-    przenosne.zapisz_atomowo(plik, tresc)
-    if tryb is not None:
-        try:
-            if tryb == 0o600:
-                przenosne.chron(plik, katalog=False)
-            elif os.name != "nt":
-                os.chmod(plik, tryb)
-        except OSError:
-            pass
+    przenosne.zapisz_atomowo(plik, tresc, tryb=tryb)
     return True
 
 

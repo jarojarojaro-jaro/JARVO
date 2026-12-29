@@ -850,6 +850,9 @@ def jednostka_systemd(argv, u: Uklad, *, zmienne: dict | None = None) -> str:
               # nadzorca kończy się dopiero po bramie i panelu
               "KillMode=mixed",
               f"TimeoutStopSec={LIMIT_ZATRZYMANIA}",
+              # domyślnie systemd po jednym OOM kończy całą usługę; ma zginąć tylko proces, który zajął pamięć
+              # (przeglądarka, build), a brama i panel mają działać dalej
+              "OOMPolicy=continue",
               "",
               "[Install]",
               "WantedBy=default.target",

@@ -10,6 +10,7 @@ ustawia `dashboard.theme` na `default` z palettes.yaml; wybór zrobiony w dashbo
 
 from __future__ import annotations
 
+import io
 import sys
 from pathlib import Path
 
@@ -145,19 +146,27 @@ BRAND_SWITCH = ".jarvo-bialo-czerwony"
 def set_default_theme(config: Path, name: str, switch_from: tuple[str, ...] = ()) -> bool:
     if not config.exists():
         return False
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import fleetlib
+    with fleetlib.zamek_configu(config):          # panel i Hermes zapisują ten sam plik
+        return _ustaw_motyw(config, name, switch_from)
+
+
+def _ustaw_motyw(config: Path, name: str, switch_from: tuple[str, ...]) -> bool:
+    from jarvo import przenosne
     try:
         from ruamel.yaml import YAML
         y = YAML()
         y.preserve_quotes = True
         data = y.load(config.read_text(encoding="utf-8")) or {}
 
-        def dump(d) -> None:
-            with config.open("w", encoding="utf-8", newline="\n") as f:    # LF i zamknięty plik także na Windows
-                y.dump(d, f)
+        def dump(d) -> str:
+            f = io.StringIO()
+            y.dump(d, f)
+            return f.getvalue()
     except ImportError:  # pragma: no cover
         data = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
-        dump = lambda d: config.write_text(yaml.safe_dump(d, allow_unicode=True, sort_keys=False), encoding="utf-8",  # noqa: E731
-                                           newline="\n")
+        dump = lambda d: yaml.safe_dump(d, allow_unicode=True, sort_keys=False)  # noqa: E731
     dash = data.get("dashboard")
     if not isinstance(dash, dict):
         dash = {}
@@ -165,7 +174,7 @@ def set_default_theme(config: Path, name: str, switch_from: tuple[str, ...] = ()
     if dash.get("theme") not in HERMES_DEFAULT_THEMES and dash.get("theme") not in switch_from:
         return False
     dash["theme"] = name
-    dump(data)
+    przenosne.zapisz_atomowo(config, dump(data))
     return True
 
 

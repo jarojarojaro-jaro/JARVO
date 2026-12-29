@@ -17,8 +17,8 @@
      od instalacji (I13, H24): `updates.check: false` w każdym profilu (bez pytania GitHuba o wersję Hermesa), a na
      Windows `terminal.shell_init_files` z plikiem `<stan>/powloka/<agent>.sh` (USERPROFILE, APPDATA… w katalogu
      domowym profilu, jarvo/hermes.py), a po `jarvo telefon on` serwer MCP phone (PHONEUSE) w jarvo i u agentów
-     z przydziałem telefonu (jarvo/telefon.py klucze_profili). install_fleet.py ustawia je w tym samym przebiegu co
-     `profile update --force-config`, więc drugi przebieg niczego nie zmienia; plik powłoki i katalogi pisze potem
+     z przydziałem telefonu (jarvo/telefon.py klucze_profili). install_fleet.py ustawia je w tym samym zapisie co
+     config z buildu, więc drugi przebieg niczego nie zmienia; plik powłoki i katalogi pisze potem
      ten moduł.
   3. Wynik: podsumowanie install_fleet.py (agenci, wtyczki, dowiązania, zmiany, `restart_bramy`, `restart_panelu`,
      skarbiec, lint, ostrzeżenia, bez sekretów) i `build` (katalog, użyte opcje, czas).
@@ -39,13 +39,12 @@ import json
 import re
 import shutil
 import subprocess
-import threading
 import time
 from collections import deque
 from pathlib import Path
 from typing import Callable
 
-from . import przenosne, sciezki, srodowisko
+from . import proces, przenosne, sciezki, srodowisko
 from .sciezki import WINDOWS, Uklad
 
 APP = Path(__file__).resolve().parent.parent          # kod tej wersji Jarva (zawiera scripts/ i jarvo/)
@@ -96,7 +95,6 @@ OPCJA_BEZ_ZRODLA = "--bez-zrodla"  # lekka instalacja: bez skilli z tych źróde
 _OPCJA = re.compile(r"^\s+(?:-\w(?: \S+)?, )?(--[a-z][a-z0-9-]*)")
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _SLOWO = re.compile(r"[A-Za-z0-9_./:@%+=,-]+")              # słowo polecenia powłoki, które nie wymaga cudzysłowu
-_FLAGI = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WINDOWS else 0
 
 
 class BladFloty(RuntimeError):
@@ -122,58 +120,37 @@ def _env(u: Uklad, env: dict, python: Path) -> dict[str, str]:
 CISZA = 30.0                     # s bez wyjścia programu, po których log dostaje znak życia (build klonuje po cichu)
 
 
-def _strumien(argv: list, *, cwd: Path, env: dict, log: Callable[[str], None], czas: float,
+def _strumien(argv: list, *, cwd: Path, env: dict, log: Callable[[str], None], czas: float, co: str,
               wciecie: str = "    ", opis_ciszy: str = "") -> tuple[int, list[str]]:
     """Program bez wejścia i bez okna konsoli; jego wyjście linia po linii do `log`, a po CISZA s bez wyjścia znak
-    życia („… nadal pracuję”, z `opis_ciszy`). Po `czas` sekundach zabity. Zwraca kod wyjścia i ostatnie linie."""
+    życia („… nadal pracuję”, z `opis_ciszy`). Zwraca kod wyjścia i ostatnie linie. Po `czas` sekundach zatrzymany
+    z potomkami: BladFloty z `co` (co się nie skończyło)."""
     ogon: deque[str] = deque(maxlen=12)
+
+    def na_linie(surowa: str) -> None:
+        linia = _ANSI.sub("", surowa).rstrip()
+        if linia.strip():
+            ogon.append(linia)
+            log(wciecie + linia)
+
+    def na_cisze(sekundy: int) -> None:
+        log(f"{wciecie}… nadal pracuję ({sekundy} s{', ' + opis_ciszy if opis_ciszy else ''})")
+
     try:
-        proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                errors="replace", creationflags=_FLAGI)
+        kod = proces.strumien(argv, na_linie, cwd=cwd, env=env, limit=czas, cisza=CISZA, na_cisze=na_cisze)
+    except proces.LimitCzasu:
+        raise BladFloty(f"{co}: brak końca po {proces.opis_czasu(czas)}. Ostatnie linie:\n"
+                        + "\n".join(f"    {x}" for x in list(ogon)[-6:])) from None
     except OSError as e:
         raise BladFloty(f"Nie uruchomię {Path(str(argv[0])).name}: {e}") from None
-    zabity, koniec = threading.Event(), threading.Event()
-    start = time.monotonic()
-    ostatnia = [start]
-
-    def zabij() -> None:
-        zabity.set()
-        proc.kill()
-
-    def straznik() -> None:
-        while not koniec.wait(5.0):
-            if time.monotonic() - ostatnia[0] >= CISZA:
-                ostatnia[0] = time.monotonic()
-                log(f"{wciecie}… nadal pracuję ({int(ostatnia[0] - start)} s{', ' + opis_ciszy if opis_ciszy else ''})")
-
-    zegar = threading.Timer(czas, zabij)
-    zegar.start()
-    threading.Thread(target=straznik, daemon=True).start()
-    try:
-        with proc:
-            for surowa in proc.stdout:
-                linia = _ANSI.sub("", surowa).rstrip()
-                if linia.strip():
-                    ostatnia[0] = time.monotonic()
-                    ogon.append(linia)
-                    log(wciecie + linia)
-            kod = proc.wait()
-    finally:
-        koniec.set()
-        zegar.cancel()
-    if zabity.is_set():
-        ogon.append(f"(przerwane po {int(czas)} s)")
     return kod, list(ogon)
 
 
 def opcje_buildu(python: Path, build_py: Path, env: dict, cwd: Path) -> set[str]:
     """Opcje, które zna ta wersja build.py (z `--help`; tylko lista opcji, nie opis w docstringu)."""
     try:
-        w = subprocess.run([str(python), "-P", str(build_py), "--help"], cwd=str(cwd), env=env,
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=180, creationflags=_FLAGI)
-    except (OSError, subprocess.TimeoutExpired) as e:
+        w = proces.przechwyc([python, "-P", build_py, "--help"], cwd=cwd, env=env, limit=180)
+    except OSError as e:                              # także proces.LimitCzasu
         raise BladFloty(f"build.py --help: {e}") from None
     if w.returncode:
         koniec = " / ".join(x for x in (w.stdout + w.stderr).splitlines()[-3:] if x.strip())
@@ -245,7 +222,7 @@ def argv_buildu(u: Uklad, app: Path, checkout: Path, python: Path, py_floty: Pat
     jd = u.jarvo_dane
     argv = [str(python), "-P", str(Path(app) / "scripts" / "build.py"), "--hermes-src", str(checkout),
             "--out", str(u.build), "--cache", str(u.cache / "build"), "--runtime-build-dir", u.build.as_posix(),
-            "--wybor-modelu", str(jd / "state" / "dostawca-modeli.json")]
+            "--wybor-modelu", str(jd / WYBOR_MOZGU)]
     konfig = jd / "konfig" / "jarvo.env"
     if konfig.is_file():
         argv += ["--env-file", str(konfig)]
@@ -328,8 +305,16 @@ def przygotuj_powloki(u: Uklad, agenci: list[str]) -> None:
 # --- przebieg -----------------------------------------------------------------------------------------------------
 
 NAKLADKA_ENV = "JARVO_NAKLADKA"                      # jak scripts/fleetlib.py
+WYBOR_MOZGU = Path("state") / "dostawca-modeli.json"   # w <dane>/jarvo
 AGENCI_ENV = "JARVO_AGENCI"                          # jak scripts/fleetlib.py (agenci właściciela, jarvo/agenci.py)
 CZAS_PULL = 120.0                                    # git pull nakładki: dłużej nie czekamy, aktualizacja idzie dalej
+
+
+def _git_nakladki(git: str, n: Path, env: dict, *argumenty: str) -> subprocess.CompletedProcess:
+    """`git -C <nakładka> …` bez pytań o hasło (przy instalacji nikt na nie nie odpowie), najwyżej CZAS_PULL s."""
+    return proces.przechwyc([git, "-C", n, *argumenty], limit=CZAS_PULL,
+                            env={**env, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never",
+                                 "SSH_ASKPASS_REQUIRE": "never"})
 
 
 def nakladka_floty(u: Uklad, env: dict, log: Callable[[str], None] = print) -> Path | None:
@@ -345,14 +330,49 @@ def nakladka_floty(u: Uklad, env: dict, log: Callable[[str], None] = print) -> P
             log("  ! bez gita: nakładka bez git pull")
             return n
         try:
-            w = subprocess.run([git, "-C", str(n), "pull", "--ff-only", "--quiet"], env={**env, "GIT_TERMINAL_PROMPT": "0"},
-                               stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=CZAS_PULL, creationflags=_FLAGI)
+            w = _git_nakladki(git, n, env, "pull", "--ff-only", "--quiet")
             if w.returncode:
                 log(f"  ! git pull nakładki (kod {w.returncode}): {(w.stderr or w.stdout).strip()[-300:]}; buduję to, co jest")
-        except (OSError, subprocess.TimeoutExpired) as ex:
+        except OSError as ex:                              # także proces.LimitCzasu
             log(f"  ! git pull nakładki: {ex}; buduję to, co jest")
     return n
+
+
+def zmiany_nakladki(u: Uklad, env: dict) -> list[dict]:
+    """Commity prywatnej nakładki, których nie ma w ostatniej budowie ([{sha, subject}], najnowszy pierwszy): z sieci
+    (`git fetch`, tylko gdy gałąź zdalna jest dalszym ciągiem tej na dysku, bo instalacja robi `pull --ff-only`) albo
+    z dysku. Bez nakładki, gita albo budowy pusto. Pliki nakładki się nie zmieniają: pull robi dopiero instalacja."""
+    n = sciezki.nakladka(u, env)
+    budowa = srodowisko.wczytaj_json(u.build / "BUILD.json")
+    git = shutil.which("git", path=env.get("PATH"))
+    if n is None or not budowa or git is None or not (n / ".git").exists():
+        return []
+
+    def g(*argumenty: str) -> str | None:
+        try:
+            w = _git_nakladki(git, n, env, *argumenty)
+        except OSError:
+            return None
+        return w.stdout.strip() if w.returncode == 0 else None
+
+    g("fetch", "--quiet")
+    z_sieci = g("merge-base", "--is-ancestor", "HEAD", "@{upstream}") is not None
+    nowy = g("rev-parse", "@{upstream}" if z_sieci else "HEAD")
+    zbudowany = str((budowa.get("nakladka") or {}).get("commit") or "")
+    if not nowy or nowy == zbudowany:
+        return []
+    zmiany = g("log", "--format=%h %s", f"{zbudowany}..{nowy}") if zbudowany else None
+    # pierwsza budowa z nakładką, cofnięta albo przepisana historia: sam commit, który wejdzie
+    zmiany = zmiany or g("log", "-1", "--format=%h %s", nowy) or ""
+    return [{"sha": sha, "subject": temat} for sha, _, temat in (x.partition(" ") for x in zmiany.splitlines())]
+
+
+def _wybor_mozgu(u: Uklad) -> bytes | None:
+    """Mózg wybrany w panelu (hq/plugin/mozg.py zapisz_wybor); build bierze go z `--wybor-modelu`."""
+    try:
+        return (u.jarvo_dane / WYBOR_MOZGU).read_bytes()
+    except OSError:
+        return None
 
 
 def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print, pierwsza: bool | None = None,
@@ -386,7 +406,8 @@ def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print,
     elif bez_zrodel:
         log(f"  ! ta wersja build.py nie zna {OPCJA_BEZ_ZRODLA}: buduję wszystkie skille")
     start = time.monotonic()
-    kod, ogon = _strumien(argv, cwd=app, env=e, log=log, czas=CZAS_BUILDU,
+    mozg_budowy = _wybor_mozgu(u)
+    kod, ogon = _strumien(argv, cwd=app, env=e, log=log, czas=CZAS_BUILDU, co="budowa floty",
                           opis_ciszy="pierwszy build pobiera źródła skilli, ok. 0,1 GB")
     czas_buildu = round(time.monotonic() - start, 1)
     if kod or not (u.build / "BUILD.json").is_file():
@@ -404,10 +425,15 @@ def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print,
     start = time.monotonic()
     kod, ogon = _strumien(argv_instalacji(u, app, python, pierwsza=pierwsza, wznow_rutyny=wznow_rutyny,
                                           ustawienia=ustawienia),
-                          cwd=u.dane, env=e, log=log, czas=CZAS_INSTALACJI, wciecie="  ")
+                          cwd=u.dane, env=e, log=log, czas=CZAS_INSTALACJI, co="instalacja floty", wciecie="  ")
     wynik = srodowisko.wczytaj_json(podsumowanie)
     if kod or not wynik:
         raise BladFloty(f"instalacja floty nie przeszła (kod {kod}):\n" + "\n".join(f"    {x}" for x in ogon[-6:]))
+    if _wybor_mozgu(u) != mozg_budowy:
+        # profile są z budowy sprzed zmiany: delegację, model wiedzy i zapas nowego mózgu założy dopiero następna
+        from . import agenci as wlasni
+        wlasni.zlec_przebudowe(u)
+        log("  mózg zmienił się w trakcie wdrożenia: flota przebuduje się jeszcze raz")
     przygotuj_powloki(u, [str(a) for a in wynik.get("agenci") or agenci])
     from . import lekki_profil
     lekki = lekki_profil.zapewnij(u)

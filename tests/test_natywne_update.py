@@ -934,6 +934,11 @@ def test_sprzatanie_starych_wersji_poza_uzywanymi(tmp_path):
     (pobrane / f"{'cd' * 8}-stary.zip").write_bytes(b"z")
     (pobrane / f"jarvo-{SHA_STARA}.tar.gz").write_bytes(b"z")
     _kod(app, SHA_STARA, sumy=(znana,))
+    swiezy = pobrane / f"{'ef' * 8}-pobierany.zip.czesc"          # właśnie pobiera go inny proces
+    swiezy.write_bytes(b"z")
+    for stary in pobrane.iterdir():
+        if stary != swiezy:
+            os.utime(stary, (time.time() - 3600,) * 2)
     log: list[str] = []
     wynik = aktualizacja.sprzataj(u, _zaplecze(procesy=lambda: [uzywa]), log.append, app=app)
     zostaja = sorted(str(k.relative_to(p)).replace("\\", "/") for k in p.glob("*/*") if k.is_dir())
@@ -948,7 +953,7 @@ def test_sprzatanie_starych_wersji_poza_uzywanymi(tmp_path):
         assert zostaje in zostaja, zostaje                                  # web_dist z current.json zostaje
     assert sorted(x.name for x in (p / "web-dist").glob("*.json")) == ["biezacy000000000.json"]
     assert wynik["w_uzyciu"][0]["procesy"] == ["python.exe (PID 55)"]
-    assert sorted(x.name for x in pobrane.iterdir()) == [f"{znana[:16]}-uv.zip"]
+    assert sorted(x.name for x in pobrane.iterdir()) == [f"{znana[:16]}-uv.zip", swiezy.name]
     assert wynik["zwolnione_mb"] > 0 and not list(p.rglob("*.usun-*"))
 
 
@@ -2333,3 +2338,141 @@ def test_bootstrap_sh_zapisuje_ref(tmp_path, pliki):
     assert aktualizacja.ref_kodu(app) == "v1.2" and aktualizacja.wersja_kodu(app) == SHA_NOWA
     tekst = SH.read_text(encoding="utf-8")
     assert re.search(r'REF="\$ref"', tekst) and ".jarvo-ref" in tekst
+
+
+# ---------------------------------------------------------------- sama nakładka, przerwanie, nieczytelne pliki
+
+def _git(kat: Path, *argumenty: str) -> str:
+    return subprocess.run(["git", "-C", str(kat), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                           *argumenty], check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+
+
+def _nakladka_zdalna(u: sciezki.Uklad, tmp_path: Path) -> tuple[Path, Path]:
+    """Prywatna nakładka jako klon lokalnego repo; ostatnia budowa jest z jej pierwszego commitu."""
+    zdalna, n = tmp_path / "zdalna", u.root / "nakladka"
+    zdalna.mkdir()
+    _git(zdalna, "init", "-q", "-b", "main")
+    (zdalna / "fleet.yaml").write_text("agents: []\n", encoding="utf-8")
+    _git(zdalna, "add", ".")
+    _git(zdalna, "commit", "-q", "-m", "pierwsza")
+    subprocess.run(["git", "clone", "-q", str(zdalna), str(n)], check=True, capture_output=True)
+    u.build.mkdir(parents=True, exist_ok=True)
+    (u.build / "BUILD.json").write_text(json.dumps({"nakladka": {"commit": _git(n, "rev-parse", "HEAD")}}), encoding="utf-8")
+    return zdalna, n
+
+
+def test_zmiana_samej_nakladki_to_aktualizacja(tmp_path):
+    u, stara = _instalacja(tmp_path)
+    zdalna, n = _nakladka_zdalna(u, tmp_path)
+    inst = Instalator(u)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_STARA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    z = _zaplecze(strumien=inst, przechwyc=Doctor())
+    kod, raport, log = _aktualizuj(u, ot, z)
+    assert kod == 0 and raport["wynik"] == "aktualne" and not inst.wywolania, log
+    (zdalna / "wzorce.md").write_text("nowe\n", encoding="utf-8")
+    _git(zdalna, "add", ".")
+    _git(zdalna, "commit", "-q", "-m", "nowy wzorzec sklepu")
+    przed = _git(n, "rev-parse", "HEAD")
+    # przycisk w panelu pokazuje zmianę, samo sprawdzenie niczego nie instaluje
+    panel = aktualizacja.sprawdz_dla_panelu(u, ot, lambda _u: None)
+    assert panel["behind"] == 1 and panel["commits"][0]["subject"] == "nowy wzorzec sklepu"
+    kod, raport, log = _aktualizuj(u, ot, z, tylko_sprawdz=True)
+    assert raport["wynik"] == "dostepna" and "prywatnej nakładce" in log and not inst.wywolania
+    assert _git(n, "rev-parse", "HEAD") == przed
+    kod, raport, log = _aktualizuj(u, ot, z)
+    assert kod == 0 and raport["wynik"] == "zaktualizowano" and inst.aplikacje() == [stara.name], log
+    assert "nową prywatną nakładką" in log
+
+
+def test_ctrl_c_w_instalatorze_zostawia_stara_wersje_i_serwis(tmp_path):
+    """Instalator przełączył już current.json, gdy ktoś wcisnął Ctrl+C: wraca poprzednia wersja, a wynik jest zapisany."""
+    u, stara = _instalacja(tmp_path)
+    cur = (u.program / "current.json").read_bytes()
+    prawdziwy = Instalator(u)
+
+    def przerwany(argv, **kw):
+        prawdziwy(argv, **kw)
+        raise KeyboardInterrupt
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    with pytest.raises(KeyboardInterrupt):
+        _aktualizuj(u, ot, _zaplecze(strumien=przerwany, przechwyc=Doctor()))
+    assert len(prawdziwy.wywolania) == 1 and (u.program / "current.json").read_bytes() == cur and stara.is_dir()
+    assert aktualizacja.stan(u)["wynik"] == "przerwano"
+    panel = aktualizacja.stan_panelu(u)
+    assert panel["state"] == "failed" and "przerwano" in panel["error"]
+    # następna próba rusza normalnie: zamek jest wolny
+    kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=Instalator(u), przechwyc=Doctor()))
+    assert kod == 0 and raport["wynik"] == "zaktualizowano", log
+
+
+def test_ctrl_c_po_instalacji_zostawia_nowa_wersje(tmp_path):
+    u, _ = _instalacja(tmp_path)
+    doc, wywolania = Doctor(), []
+
+    def przechwyc(argv, **kw):
+        wywolania.append(argv)
+        if len(wywolania) == 2:                       # diagnoza nowej wersji
+            raise KeyboardInterrupt
+        return doc(argv, **kw)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    with pytest.raises(KeyboardInterrupt):
+        _aktualizuj(u, ot, _zaplecze(strumien=Instalator(u), przechwyc=przechwyc))
+    assert srodowisko.biezace(u)["wersja"] == SHA_NOWA[:12] and aktualizacja.stan(u)["wynik"] == "przerwano"
+    assert SHA_NOWA[:12] in aktualizacja.stan(u)["opis"]
+
+
+@pytest.mark.skipif(WINDOWS or getattr(os, "geteuid", lambda: 1)() == 0, reason="prawa pliku nie dotyczą roota i Windows")
+def test_nieczytelny_plik_nie_zatrzymuje_sprzatania(tmp_path):
+    u, app = _instalacja(tmp_path)
+    stara = u.program / "app" / "111111111111"
+    stara.mkdir()
+    dom = tmp_path / "dom"
+    jednostka = dom / ".config" / "systemd" / "user" / "moja.service"
+    jednostka.parent.mkdir(parents=True)
+    jednostka.write_text("ExecStart=/bin/true\n", encoding="utf-8")
+    prawdziwe, nieczytelny = aktualizacja._linie_pliku, []
+
+    def linie(p, publiczne):
+        if Path(p) == jednostka:
+            nieczytelny.append(p)
+            raise PermissionError(13, "Odmowa dostępu")
+        return prawdziwe(p, publiczne)
+    log: list[str] = []
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(aktualizacja, "_linie_pliku", linie)
+        aktualizacja.sprzataj(u, _zaplecze(), log.append, app=app, dom=dom)
+    assert nieczytelny and not stara.exists(), log
+    assert any(str(jednostka) in w and "Odmowa dostępu" in w for w in log)
+
+
+def test_odinstalowanie_ctrl_c_przy_pytaniu_i_w_polowie(tmp_path, dom, monkeypatch):
+    """Ctrl+C przy pytaniu niczego nie rusza, w połowie kasowania kończy od razu i zostawia dane, a drugie uruchomienie
+    dokańcza."""
+    rejestr = Rejestr()
+    u = _do_odinstalowania(tmp_path, dom, rejestr)
+    ot = _ot(tmp_path, moduly={"nadzorca": Nadzorca(), "autostart": Autostart()}, rejestr=rejestr)
+
+    def ctrl_c(*_a, **_kw):
+        raise KeyboardInterrupt
+    przed = sorted(tmp_path.rglob("*"))
+    with pytest.raises(KeyboardInterrupt):
+        _odinstaluj(u, ot, _zaplecze(terminal=lambda: True, pytaj=ctrl_c))
+    assert sorted(tmp_path.rglob("*")) == przed
+    prawdziwe, skasowane, log = odinstalowanie.usun_drzewo, [], []
+
+    def usun(p, *a, **kw):
+        if skasowane:
+            raise KeyboardInterrupt
+        skasowane.append(Path(p))
+        return prawdziwe(p, *a, **kw)
+    with monkeypatch.context() as mp:
+        mp.setattr(odinstalowanie, "usun_drzewo", usun)
+        with pytest.raises(KeyboardInterrupt):
+            odinstalowanie.odinstaluj(u, ot, log=log.append, zaplecze=_zaplecze(), tak=True)
+    assert len(skasowane) == 1 and not skasowane[0].exists() and (u.dane / "config.yaml").is_file()
+    assert "Uruchom jarvo uninstall jeszcze raz" in log[-1]
+    kod, raport, log2 = _odinstaluj(u, ot, _zaplecze(), tak=True)
+    assert kod == 0 and raport["wynik"] == "odinstalowane" and not u.program.exists(), log2

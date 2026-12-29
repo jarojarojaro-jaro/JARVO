@@ -12,13 +12,18 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fleetlib import rt_yaml  # noqa: E402
+from fleetlib import rt_yaml, zamek_configu  # noqa: E402
 
 load, dump = rt_yaml()
 
 
 def main(argv: list[str]) -> int:
     path, name = Path(argv[0]), argv[1]
+    with zamek_configu(path):
+        return wlacz(path, name)
+
+
+def wlacz(path: Path, name: str) -> int:
     cfg = load(path) or {}
     plugins = cfg.get("plugins")
     if not isinstance(plugins, dict):

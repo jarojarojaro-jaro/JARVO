@@ -165,3 +165,14 @@ def test_wlasne_skille_bez_sudo():
             if p.is_file() and p.suffix in (".md", ".sh", ".py", ".mjs", ".js")
             for n, l in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1) if re.search(r"\bsudo\b", l)]
     assert not sudo, sudo
+
+
+def test_plik_ktorego_nie_da_sie_sprawdzic_zatrzymuje_skill(tmp_path):
+    """Plik tekstowy ponad 2 MB albo nie w UTF-8 przechodził bez sprawdzenia."""
+    d = skill(tmp_path, "Czytasz plik.", pliki={"duzy.md": "a" * (S.MAX_PLIK + 1), "scripts/zly.py": b"# \xff\xfe\x00zle\n",
+                                                "obraz.png": png("k", "t"), "rowny.txt": "a" * S.MAX_PLIK})
+    zle = [u for u in S.skanuj(d) if u.regula == "plik-bez-skanu"]
+    assert [(u.plik, u.waga) for u in zle] == [("duzy.md", "high"), ("scripts/zly.py", "high")]
+    st = S.Straznik(None, None, wyjatki=[])
+    st.sprawdz(d, "jarvo-web", "src", "git", "abc123", "skills/a")
+    assert "plik-bez-skanu" in st.blad()

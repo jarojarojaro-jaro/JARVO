@@ -672,17 +672,17 @@ def test_pomiar_promptu_lekkiego_ponizej_2000_tokenow(tmp_path, monkeypatch):
 
 
 def test_lekki_profil_env_chroni_acl_na_windows(tmp_path, monkeypatch):
-    """Regresja E (Windows): plik `profiles/jarvo-lekki/.env` dostaje ochronę `przenosne.chron` również na Windows."""
+    """Regresja E (Windows): plik `profiles/jarvo-lekki/.env` dostaje ochronę `przenosne.chron` również na Windows,
+    i to zanim trafi do niego klucz."""
     from jarvo import lekki_profil, przenosne
     katalog = tmp_path / "jarvo-lekki"
     katalog.mkdir(parents=True, exist_ok=True)
     plik = katalog / ".env"
-    chronione: list[tuple[str, bool | None]] = []
-    monkeypatch.setattr(przenosne, "zapisz_atomowo", lambda p, t, **_k: None)
-    monkeypatch.setattr(przenosne, "chron", lambda p, katalog=None: chronione.append((str(p), katalog)))
-    monkeypatch.setattr(lekki_profil.os, "name", "nt")
+    chronione: list[tuple[Path, bytes, bool | None]] = []
+    monkeypatch.setattr(przenosne, "WINDOWS", True)
+    monkeypatch.setattr(przenosne, "chron", lambda p, katalog=None: chronione.append((p.parent, p.read_bytes(), p.is_dir())))
     lekki_profil._zapisz_jesli_inny(plik, "API_SERVER_KEY=abc\n", tryb=0o600)
-    assert chronione == [(str(plik), False)]
+    assert chronione == [(katalog, b"", False)] and plik.read_text(encoding="utf-8") == "API_SERVER_KEY=abc\n"
 
 
 def test_tryb_dla_rozpoznaje_custom_local_ai_i_czysci_cache_po_samonaprawie(tmp_path):

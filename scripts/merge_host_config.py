@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fleetlib import rt_yaml  # noqa: E402
+from fleetlib import rt_yaml, zamek_configu  # noqa: E402
 
 load, dump = rt_yaml()
 
@@ -39,7 +39,12 @@ def main(argv: list[str]) -> int:
     force_model = "--force-model" in argv
     argv = [a for a in argv if a != "--force-model"]
     fleet_path, target_path = Path(argv[0]), Path(argv[1])
-    fleet = load(fleet_path) or {}
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    with zamek_configu(target_path):            # panel i Hermes zapisują ten sam plik
+        return scal(load(fleet_path) or {}, target_path, force_model)
+
+
+def scal(fleet, target_path: Path, force_model: bool) -> int:
     target = load(target_path) or {}
     for key in REPLACE:
         if key in fleet:

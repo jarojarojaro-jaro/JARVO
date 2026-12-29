@@ -17,6 +17,8 @@ Zasady:
 - klucz zmieniony w agencie wewnątrz bloku (np. w dashboardzie przy wybranym agencie) zostaje wyjęty
   z bloku jako ustawienie tego agenta, a nie cofnięty,
 - klucz usunięty z głównego .env znika z bloków. Wartości nigdy nie są wypisywane,
+- listę zakazów i nazw spoza końcówek zna tylko proces z Hermesem: zakazy zostają w pliku stanu, a klucz raz
+  podzielony zostaje, więc przebieg bez Hermesa (instalator, strażnik) nie oddaje zakazanego i nie gubi rozdanego,
 - .env agentów i plik stanu są tylko dla właściciela (POSIX: tryb 600, Windows: ACL przez icacls).
 Skrypt jest samodzielny (bez fleetlib), bo build kopiuje go do wtyczki Jarvo HQ (scripts/hqbuild.py).
 OAuth (logowanie przez przeglądarkę) nie wymaga tego: Hermes sam czyta główny auth.json jako zapas.
@@ -31,6 +33,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -38,6 +41,7 @@ LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
 BEGIN = "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)"
 END = "# <<< Jarvo: klucze wspólne"
 STATE = ".jarvo-shared-keys.json"
+BLOCKED = ".zablokowane"     # wpis w STATE obok profili: nazwy, których Hermes nie pozwala dać agentom
 # gdy katalogu Hermesa nie da się zaimportować: klucze dostawców/narzędzi po nazwie
 FALLBACK_SUFFIXES = ("_API_KEY", "_API_TOKEN", "_BASE_URL", "_API_URL", "_ACCESS_KEY", "_SECRET_KEY")
 NEVER_SHARED = {"API_SERVER_KEY", "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD", "SUDO_PASSWORD"}
@@ -127,6 +131,20 @@ def zamien(tmp: Path, cel: Path) -> None:
             time.sleep(0.1)
 
 
+def zapisz_tajne(cel: Path, tekst: str) -> None:
+    """Plik z sekretami przez plik tymczasowy, który jest tylko dla właściciela, zanim dostanie treść."""
+    fd, nazwa = tempfile.mkstemp(dir=str(cel.parent), prefix=f".{cel.name}.")
+    tmp = Path(nazwa)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            tylko_dla_wlasciciela(tmp)      # przeniesienie w obrębie dysku zachowuje uprawnienia i ACL
+            f.write(tekst)
+        zamien(tmp, cel)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def sync_profile(env_path: Path, shared: dict[str, tuple[str, str]], last: dict[str, str],
                  nadpisz: frozenset[str] = frozenset()) -> dict[str, str]:
     text = env_path.read_text(encoding="utf-8") if env_path.exists() else ""
@@ -148,27 +166,28 @@ def sync_profile(env_path: Path, shared: dict[str, tuple[str, str]], last: dict[
     if block:
         new += "\n" + BEGIN + "\n" + "\n".join(block) + "\n" + END + "\n"
     if new != text:
-        tmp = env_path.with_name(env_path.name + ".jarvo-tmp")
-        tmp.write_text(new, encoding="utf-8", newline="\n")
-        tylko_dla_wlasciciela(tmp)          # przeniesienie w obrębie dysku zachowuje uprawnienia i ACL
-        zamien(tmp, env_path)
+        zapisz_tajne(env_path, new)
     return {name: digest(v) for name, (_, v) in shared.items() if name not in own}
 
 
 def sync(home: Path, nadpisz: frozenset[str] = frozenset()) -> int:
     names, blocked = shareable_names()
     root = assignments(parse((home / ".env").read_text(encoding="utf-8"))[0]) if (home / ".env").exists() else {}
-    shared = {k: lv for k, lv in root.items() if lv[1] and is_shared(k, names, blocked)}
     state_path = home / STATE
     try:
         state = json.loads(state_path.read_text(encoding="utf-8"))
     except Exception:
         state = {}
+    if names is not None:
+        state[BLOCKED] = sorted(blocked)
+    else:
+        blocked = blocked | set(state.get(BLOCKED) or ())
+        names = {k for prof, klucze in state.items() if prof != BLOCKED for k in klucze}
+    shared = {k: lv for k, lv in root.items() if lv[1] and is_shared(k, names, blocked)}
     profiles = sorted(p for p in (home / "profiles").glob("*/") if (p / "config.yaml").exists())
     for prof in profiles:
         state[prof.name] = sync_profile(prof / ".env", shared, state.get(prof.name, {}), nadpisz)
-    state_path.write_text(json.dumps(state, indent=1), encoding="utf-8", newline="\n")
-    tylko_dla_wlasciciela(state_path)
+    zapisz_tajne(state_path, json.dumps(state, indent=1))
     return len(profiles)
 
 

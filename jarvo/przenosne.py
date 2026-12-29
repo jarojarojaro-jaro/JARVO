@@ -22,13 +22,16 @@ WINDOWS = os.name == "nt"
 
 
 def zapisz_atomowo(cel: Path, tresc: str | bytes, tryb: int | None = None, proby: int = 20) -> None:
-    """Zapis całego pliku naraz: czytelnik widzi starą albo nową treść, nigdy połowę. Tekst w UTF-8 z LF."""
+    """Zapis całego pliku naraz: czytelnik widzi starą albo nową treść, nigdy połowę. Tekst w UTF-8 z LF.
+    `tryb` 0o600 (sekrety): plik jest tylko dla właściciela, zanim dostanie treść, także na Windows (`chron`)."""
     cel = Path(cel)
     cel.parent.mkdir(parents=True, exist_ok=True)
     dane = tresc.encode("utf-8") if isinstance(tresc, str) else tresc
     fd, tmp = tempfile.mkstemp(prefix=f".{cel.name}.", suffix=".tmp", dir=str(cel.parent))
     try:
         with os.fdopen(fd, "wb") as f:
+            if tryb == 0o600:
+                chron(Path(tmp), katalog=False)
             f.write(dane)
             f.flush()
             os.fsync(f.fileno())

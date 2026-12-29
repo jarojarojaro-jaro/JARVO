@@ -323,6 +323,13 @@ Instalator klonuje gałąź `main`, `JARVO_BRANCH=…` wybiera inną; przy prywa
   (Linux `~/.local/share/jarvo/nakladka`, macOS `~/.jarvo/nakladka`, Windows `%LOCALAPPDATA%\Jarvo\nakladka`), albo
   katalog z `JARVO_NAKLADKA`; instalacja i `jarvo update` robią najpierw `git pull --ff-only` nakładki (błąd tylko w logu),
   `BUILD.json` ma pole `nakladka`, a `jarvo status` linię `nakładka: <ścieżka> <commit>` albo `nakładka: brak`.
+  Nowy commit samej nakładki to też aktualizacja: `jarvo update` i przycisk w panelu instalują go bez zmiany kodu Jarva.
+- **Język:** instalator, `jarvo update` i `jarvo uninstall` mówią w terminalu językiem komputera: po polsku albo po
+  angielsku. `JARVO_JEZYK=pl` albo `en` wybiera język; dzienniki (`jarvo logs`) są zawsze po polsku.
+- **Przerwanie i limity:** Ctrl+C, zamknięte okno i SIGTERM kończą też program, który instalacja właśnie uruchomiła,
+  razem z jego potomkami (`jarvo/proces.py`). Program, który nie kończy się w limicie, jest zatrzymywany, a błąd mówi,
+  co się nie skończyło (`budowa floty: brak końca po 60 min`). Przerwany `jarvo update` zostawia poprzednią wersję,
+  a gdy nowa zdążyła się zainstalować w całości, nową. Przerwane odinstalowanie dokończy drugie `jarvo uninstall`.
 - **Idempotencja:** ponowne wklejenie tego samego polecenia = aktualizacja, nigdy druga instalacja.
 - **Test dymny na końcu:** healthchecki z `deploy.sh`, otwarcie dashboardu w przeglądarce
   (`xdg-open` / `open` / `Start-Process`), hasło wypisane raz i zapisane w `~/jarvo-local/compose/.env`.

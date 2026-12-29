@@ -199,12 +199,12 @@ function NowyAgent() {
       <label><span>${T("agent.instrukcja")}</span><textarea rows="6" value=${f.instrukcja} onInput=${pole("instrukcja")}
         placeholder=${T("agent.instrukcja_opis")}></textarea></label>
       <label class="j-agent-plik"><span>${T("agent.z_pliku")}</span><input type="file" accept=".md,.txt,text/plain,text/markdown" onChange=${plik}/></label>
-      ${blad && html`<p class="j-agent-blad" role="alert">${blad}</p>`}
+      ${(blad || (d && d.blad)) && html`<p class="j-agent-blad" role="alert">${blad || L(d.blad.komunikat, d.blad.komunikat_en)}</p>`}
       <div><${Przycisk} type="submit" disabled=${wysyla}>${T(wysyla ? "agent.tworze" : "agent.utworz")}</${Przycisk}></div>
     </form>
     ${d && d.agenci && d.agenci.length > 0 && html`<ul class="j-karta j-agent-l">${d.agenci.map((a) => html`<li key=${a.name}>
       <b>${a.title} <small>@${a.handle}</small></b><small>${a.rola}</small></li>`)}</ul>`}
-    ${w.stan && html`<p class="j-sz-uwaga" role="status">${T(`agent.stan_${w.stan}`)}${w.opis ? ` (${w.opis})` : ""}</p>`}`;
+    ${w.stan && html`<p class="j-sz-uwaga" role="status">${T(`agent.stan_${w.stan}`)}${w.opis ? ` (${L(w.opis, w.opis_en)})` : ""}</p>`}`;
 }
 // „Kopiuj” do schowka (polecenia pomocnika, adres panelu w Dostępie)
 function KopiujKod({ kod }) {

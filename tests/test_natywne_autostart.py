@@ -979,6 +979,7 @@ def test_jednostka_systemd_cytowanie_i_ustawienia(u):
     assert _rozbierz_systemd(linie["ExecStart"]) == argv
     assert (linie["Type"], linie["Restart"], linie["KillMode"], linie["TimeoutStopSec"]) == (
         "simple", "on-failure", "mixed", "45")
+    assert linie["OOMPolicy"] == "continue"                  # brak pamięci zabija proces, nie całą usługę
     assert linie["WantedBy"] == "default.target" and linie["WorkingDirectory"] == str(u.root).replace("%", "%%")
     assert "Environment" not in linie
     zmienne = {"JARVO_ROOT": str(u.root), "XDG_DATA_HOME": '/home/ola/dane 100% $HOME "x" \\'}

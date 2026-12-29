@@ -57,6 +57,7 @@ GetOverlappedResult
 GetSecurityInfo
 GetSidSubAuthority
 GetSidSubAuthorityCount
+GetUserDefaultUILanguage
 GetVolumeInformationW
 GetVolumePathNameW
 GlobalMemoryStatusEx
@@ -102,11 +103,13 @@ S_ISREG
 SelectorEventLoop
 Semaphore
 SequenceMatcher
+SetConsoleMode
 SetInformationJobObject
 SetNamedPipeHandleState
 SetThreadExecutionState
 SetValueEx
 Signals
+SimpleQueue
 SourceFileLoader
 Stats
 Stream
@@ -404,6 +407,7 @@ get_rowstride
 get_running_loop
 get_size
 get_task
+get_terminal_size
 get_text
 get_text_bounded
 get_text_iface
@@ -603,6 +607,7 @@ randint
 randrange
 ravel
 raw_decode
+read1
 read_from_string
 read_raw_bytes
 reader

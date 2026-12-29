@@ -54,13 +54,12 @@ import signal
 import stat
 import subprocess
 import sys
-import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from . import instalator, sciezki, zmiany_hosta
+from . import angielski, instalator, proces, sciezki, zmiany_hosta
 from .instalator import Otoczenie
 from .sciezki import LINUX, MACOS, WINDOWS, Uklad
 
@@ -580,7 +579,7 @@ def pytaj(tekst: str) -> str:
     Nie input(): ten pisze pytanie na stdout, a przy `--json` (np. `> raport.json`) stdout to sam raport JSON."""
     strumien = sys.stderr or sys.stdout
     with contextlib.suppress(AttributeError, OSError, ValueError):
-        strumien.write(tekst)
+        strumien.write(angielski.wiersz(tekst, strumien) or tekst)
         strumien.flush()
     try:
         linia = sys.stdin.readline() if sys.stdin is not None else ""
@@ -673,44 +672,22 @@ def uruchom_odlaczony(argv: list[str], *, cwd: str | None = None) -> int:
 def strumien(argv: list[str], *, env: dict, cwd: Path | str | None, log: Callable[[str], None],
              czas: float | None = None) -> int:
     """Program z wyjściem przekazywanym wiersz po wierszu do `log` (UTF-8); kod wyjścia, 124 po `czas` sekundach
-    (proces zabity). Bez okna konsoli na Windows."""
-    proc = subprocess.Popen([str(a) for a in argv], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, env=env, cwd=str(cwd) if cwd else None,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    koniec = None if czas is None else time.monotonic() + czas
-    zabity = False
-
-    def pilnuj() -> None:
-        nonlocal zabity
-        while proc.poll() is None:
-            if koniec is not None and time.monotonic() > koniec:
-                zabity = True
-                with contextlib.suppress(OSError):
-                    proc.kill()
-                return
-            time.sleep(1.0)
-
-    straznik = threading.Thread(target=pilnuj, daemon=True)
-    straznik.start()
-    assert proc.stdout is not None
-    for wiersz in iter(proc.stdout.readline, b""):
-        log(wiersz.decode("utf-8", "replace").rstrip("\r\n"))
-    kod = proc.wait()
-    straznik.join(timeout=5)
-    return 124 if zabity else kod
+    (zatrzymany razem z potomkami, jarvo/proces.py)."""
+    try:
+        return proces.strumien(argv, lambda linia: log(linia.rstrip("\r")), env=env, cwd=cwd, limit=czas)
+    except proces.LimitCzasu:
+        return 124
 
 
 def przechwyc(argv: list[str], *, env: dict, cwd: Path | str | None, czas: float = 600) -> tuple[int, str]:
     """Program z przechwyconym wyjściem (stdout; stderr osobno, pomijany): (kod, tekst); 124 po limicie czasu."""
     try:
-        r = subprocess.run([str(a) for a in argv], stdin=subprocess.DEVNULL, capture_output=True, env=env,
-                           cwd=str(cwd) if cwd else None, timeout=czas,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except subprocess.TimeoutExpired:
+        r = proces.przechwyc(argv, env=env, cwd=cwd, limit=czas)
+    except proces.LimitCzasu:
         return 124, ""
     except OSError as e:
         return 126, str(e)
-    return r.returncode, r.stdout.decode("utf-8", "replace")
+    return r.returncode, r.stdout
 
 
 def _wpis_aplikacji(nazwa: str) -> dict | None:
@@ -1075,12 +1052,17 @@ def _tak(odp: str | None) -> bool:
     return str(odp or "").strip().casefold() in TAK
 
 
+def _na(strumien, tekst: str) -> None:
+    if (wiersz := angielski.wiersz(tekst, strumien)) is not None:
+        print(wiersz, file=strumien, flush=True)
+
+
 def _wypisz(tekst: str) -> None:
-    print(tekst, flush=True)
+    _na(sys.stdout, tekst)
 
 
 def _na_stderr(tekst: str) -> None:
-    print(tekst, file=sys.stderr, flush=True)
+    _na(sys.stderr, tekst)
 
 
 class _Odinstalowanie:
@@ -1376,6 +1358,9 @@ def odinstaluj(u: Uklad, ot: Otoczenie | None = None, *, wszystko: bool = False,
     with instalator._katalog_biezacy(Path.home()):       # bieżący katalog w korzeniu zablokowałby usunięcie (Windows)
         try:
             kod = przebieg.uruchom()
+        except KeyboardInterrupt:
+            przebieg.log("Odinstalowanie przerwano. Uruchom jarvo uninstall jeszcze raz, żeby dokończyć.")
+            raise
         except BladOdinstalowania as e:
             kod = przebieg._koniec("odmowa", f"BŁĄD: {e}", kod=1)
     return kod, przebieg.raport

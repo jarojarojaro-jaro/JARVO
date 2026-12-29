@@ -238,7 +238,7 @@ def skanuj_hermesem(katalog: Path, hermes_src: Path | None) -> list[Ustalenie]:
                PYTHONUTF8="1")
     python = os.environ.get("JARVO_HERMES_PYTHON") or sys.executable
     res = subprocess.run([python, "-c", _SKAN_HERMESA, str(katalog)], env=env, capture_output=True, text=True,
-                         encoding="utf-8", errors="replace")
+                         encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=30 * 60)
     if res.returncode != 0:
         raise SystemExit(f"Skan skilli: skaner Hermesa nie ruszył ({katalog}):\n{res.stderr}")
     return [Ustalenie(f"hermes:{wzor}", waga, _z_ukosnikiem(plik), linia, opis, (dowod or "")[:160])
@@ -254,13 +254,21 @@ def skanuj(katalog: Path, hermes_src: Path | None = None) -> list[Ustalenie]:
     katalog = Path(katalog)
     out = skanuj_strukture(katalog)
     for p in sorted(katalog.rglob("*")):
-        if p.is_symlink() or not p.is_file() or p.suffix.lower() not in TEKSTOWE or p.stat().st_size > MAX_PLIK:
+        if p.is_symlink() or not p.is_file() or p.suffix.lower() not in TEKSTOWE:
             continue
+        rel = p.relative_to(katalog).as_posix()
         try:
-            tekst = p.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue
-        out.extend(skanuj_tekst(tekst, p.relative_to(katalog).as_posix()))
+            if p.stat().st_size > MAX_PLIK:
+                powod = f"większy niż {MAX_PLIK // 2 ** 20} MB"
+            else:
+                out.extend(skanuj_tekst(p.read_text(encoding="utf-8"), rel))
+                continue
+        except UnicodeDecodeError:
+            powod = "nie czyta się jako tekst UTF-8"
+        except OSError as e:
+            powod = e.strerror or type(e).__name__
+        # pliku, którego nikt nie sprawdził, nie przepuszczamy po cichu
+        out.append(Ustalenie("plik-bez-skanu", "high", rel, 0, "pliku tekstowego nie dało się sprawdzić", powod))
     out.extend(skanuj_hermesem(katalog, hermes_src))
     return out
 
@@ -299,7 +307,7 @@ def ocen(ustalenia: list[Ustalenie], zrodlo: str, rev: str, sciezka: str, wyjatk
     return blok, ostrz, uzyte
 
 
-SKANER_WERSJA = "jarvo-skan-1"
+SKANER_WERSJA = "jarvo-skan-2"
 ZAUFANE_TYPY = {"hermes-tree"}   # skille z obrazu Hermesa: Hermes sam instaluje je jako „builtin” (raport bez blokady)
 
 

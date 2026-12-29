@@ -49,6 +49,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -57,6 +58,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fleetlib as fl  # noqa: E402
 if str(fl.REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(fl.REPO_ROOT))
+from jarvo import proces  # noqa: E402
 from jarvo.lekki_profil import CZAS_LADOWANIA_WTYCZKI_S  # noqa: E402
 import skan_skilli  # noqa: E402
 
@@ -64,6 +66,10 @@ ISO_KROJ = fl.ISO_KROJE
 COPY_IGNORE = shutil.ignore_patterns(
     "__pycache__", "*.pyc", ".DS_Store", "node_modules", ".git", ".github", ".env", "*.env", "jobs.yaml"
 )
+
+# jeden program w budowie (git, Python Hermesa): pobranie źródła na wolnym łączu trwa minuty, a program, który stoi pół
+# godziny, już nie skończy
+CZAS_PROCESU = 30 * 60
 
 CATEGORY_DESCRIPTIONS = {
     # kategorie własne
@@ -385,7 +391,7 @@ def klucze_wzorcow(hermes_src: Path | None) -> list[str]:
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(hermes_src), os.environ.get("PYTHONPATH", "")]))
     python = os.environ.get("JARVO_HERMES_PYTHON") or sys.executable
     res = subprocess.run([python, "-c", _WZORCE_SNIPPET], env=env, capture_output=True, text=True, encoding="utf-8",
-                         errors="replace")
+                         errors="replace", stdin=subprocess.DEVNULL, timeout=CZAS_PROCESU)
     if res.returncode != 0:
         raise SystemExit(f"Wzorce zgód Hermesa: nie czytam approval/detection/patterns.py:\n{res.stderr}")
     return json.loads(res.stdout)
@@ -559,6 +565,36 @@ class SourceResolver:
         self._resolved[name] = path
         return path
 
+    def pobierz_naraz(self, agenci: list[str]) -> None:
+        """Klony źródeł gita, których potrzebują `agenci`, po NARAZ: świeża instalacja pobiera ich ponad 30, a jeden po
+        drugim trwały minutę i dłużej. `resolve` zastaje je w cache. Błąd: pierwszy w kolejności locka."""
+        nazwy = dict.fromkeys(str(e["source"]) for a in agenci for e in (self.lock.get("agents") or {}).get(a) or [])
+        nazwy = [n for n in nazwy if n not in self.pomin and n not in self.local_src
+                 and self.sources[n]["type"] not in ("repo-tree", "hermes-tree")]
+        brak = sum(not (self.katalog(n) / ".git" / ZNACZNIK_RZADKI).is_file() for n in nazwy)
+        if brak:
+            print(f"Źródła skilli do pobrania: {brak}, po {NARAZ} naraz", flush=True)
+        kolejka, zamek, bledy = iter(enumerate(nazwy)), threading.Lock(), {}
+
+        def praca() -> None:
+            while not bledy:
+                with zamek:
+                    nr, nazwa = next(kolejka, (None, None))
+                if nazwa is None:
+                    return
+                try:
+                    self.resolve(nazwa)
+                except BaseException as e:  # noqa: BLE001 - SystemExit z opisem też; rzuca go wątek główny
+                    bledy[nr] = e
+        # wątki demony: przerwana budowa kończy się od razu, a nie po ponowieniach pobierania
+        watki = [threading.Thread(target=praca, daemon=True) for _ in range(min(NARAZ, len(nazwy)))]
+        for w in watki:
+            w.start()
+        for w in watki:
+            w.join()
+        if bledy:
+            raise bledy[min(bledy)]
+
     def _klon(self, path: Path, spec: dict, wzorce: list[str] | None) -> None:
         """Rzadki klon jednego commitu (opis przy ZNACZNIK_RZADKI); gotowy z tymi samymi wzorcami zostaje bez gita."""
         znacznik = path / ".git" / ZNACZNIK_RZADKI
@@ -612,10 +648,13 @@ def _usun_klon(path: Path) -> None:
 
 
 def _git(args: list[str], cwd: Path | None = None) -> str:
+    # repozytorium, którego nie ma, to błąd, a nie pytanie o hasło: przy budowie nikt na nie nie odpowie
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace").stdout
+                          errors="replace", stdin=subprocess.DEVNULL, timeout=CZAS_PROCESU,
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}).stdout
 
 
+NARAZ = 8                                          # tyle klonów źródeł naraz (SourceResolver.pobierz_naraz)
 PRZERWY_POBRANIA_S = (2.0, 6.0)                    # przerwy między próbami pobrania źródła z sieci
 
 
@@ -1142,7 +1181,7 @@ def build_cron(agent_dir: Path, out_dir: Path, tokens: dict[str, str], hermes_sr
         env["PYTHONPATH"] = os.pathsep.join([str(hermes_src), env.get("PYTHONPATH", "")])
         python = os.environ.get("JARVO_HERMES_PYTHON") or sys.executable
         res = subprocess.run([python, "-c", code], env=env, capture_output=True, text=True, encoding="utf-8",
-                             errors="replace")
+                             errors="replace", stdin=subprocess.DEVNULL, timeout=CZAS_PROCESU)
         if res.returncode != 0:
             raise SystemExit(f"Budowa crona dla {agent_dir.name} nie powiodła się:\n{res.stdout}\n{res.stderr}")
     return len(jobs)
@@ -1482,9 +1521,9 @@ def main(argv: list[str] | None = None) -> int:
     report: list[dict] = []
     summary = []
     straznik = skan_skilli.Straznik(hermes_src, cache / "skan")
-    for agent in fleet.active():
-        if args.agent and agent.name not in args.agent:
-            continue
+    budowani = [a for a in fleet.active() if not args.agent or a.name in args.agent]
+    resolver.pobierz_naraz([a.name for a in budowani])
+    for agent in budowani:
         n_jobs = build_agent(fleet, agent, profiles_out, lock, resolver, protocol,
                              uklad.build, env, hermes_src, report, straznik, uklad)
         n_skills = len(list(fl.iter_skill_files(profiles_out / agent.name / "skills")))
@@ -1609,5 +1648,17 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def uruchom() -> int:
+    """Wejście z powłoki i z jarvo/flota.py: przerwanie i limit jednego programu kończą budowę jednym zdaniem."""
+    try:
+        with proces.sygnaly_konca():
+            return main()
+    except KeyboardInterrupt:
+        print("✗ budowa floty przerwana", file=sys.stderr)
+        return 130
+    except subprocess.TimeoutExpired as e:
+        raise SystemExit(f"{Path(str(e.cmd[0])).name}: brak końca po {proces.opis_czasu(e.timeout)}") from None
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(uruchom())

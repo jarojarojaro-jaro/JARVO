@@ -21,6 +21,7 @@
 # Zmienne (opcjonalne): JARVO_ROOT, JARVO_REF (galaz, tag albo pelny SHA), JARVO_TOKEN (klucz do prywatnej kopii
 # repo: idzie tylko w naglowku do api.github.com, nigdy na ekran), JARVO_NO_AUTOSTART=1, JARVO_WEB_LOKALNIE=1,
 # JARVO_BEZ_PATH=1 (polecenie jarvo tylko w <root>\bin, PATH uzytkownika bez zmian: proby),
+# JARVO_JEZYK=pl albo en (inaczej jezyk Windows),
 # JARVO_DRY_RUN=1 (tylko plan, bez pobierania i zapisu; JARVO_FAKE_ARCH udaje wtedy architekture).
 # Ten sam skrypt pod krotszym adresem: install.ps1 z katalogu glownego repo przekazuje tutaj (stare linki).
 #
@@ -56,9 +57,20 @@
        sha256 = '56cde3b1a1dcc36576753cb408ee0c3568d211baafa0eee40423adc147c480f2' }
   )
 
-  function JarvoKrok([string]$Tekst) { Write-Host "[jarvo] $Tekst" }
-  function JarvoPlan([string]$Tekst) { Write-Host "  (na sucho) $Tekst" -ForegroundColor DarkGray }
-  function JarvoBlad([string]$Tekst) { throw "JARVO: $Tekst" }
+  # Jezyk komputera, jak w jarvo/angielski.py: JARVO_JEZYK=pl|en albo jezyk Windows uzytkownika.
+  # Kazdy tekst dla czlowieka to para: po polsku, po angielsku.
+  function JarvoTekst([string]$Pl, [string]$En) {
+    $jezyk = [string]$env:JARVO_JEZYK
+    if (@('pl', 'en') -notcontains $jezyk) { $jezyk = [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName }
+    if ($jezyk -eq 'pl' -or -not $En) { return $Pl }
+    return $En
+  }
+
+  function JarvoKrok([string]$Pl, [string]$En) { Write-Host "[jarvo] $(JarvoTekst $Pl $En)" }
+  function JarvoPlan([string]$Pl, [string]$En) {
+    Write-Host "  ($(JarvoTekst 'na sucho' 'dry run')) $(JarvoTekst $Pl $En)" -ForegroundColor DarkGray
+  }
+  function JarvoBlad([string]$Pl, [string]$En) { throw "JARVO: $(JarvoTekst $Pl $En)" }
 
   # Program spoza PowerShella. W Windows PowerShell 5.1 wiersz na stderr przy przekierowaniu staje sie bledem,
   # a przy ErrorActionPreference=Stop przerywa skrypt (curl.exe pisze tam pasek postepu): decyduje kod wyjscia.
@@ -72,7 +84,7 @@
     } finally {
       $ErrorActionPreference = $stary
     }
-    if ($Dozwolone -notcontains $kod) { JarvoBlad "$Blad (kod $kod)" }
+    if ($Dozwolone -notcontains $kod) { JarvoBlad "$Blad (kod $kod)" "$Blad (code $kod)" }
   }
 
   function JarvoSuma([string]$Plik) {
@@ -107,7 +119,8 @@
       'AMD64' { return 'windows-x64' }
       'ARM64' { return 'windows-arm64' }
     }
-    JarvoBlad "Jarvo potrzebuje 64-bitowego Windowsa 10 albo 11 (x64 albo ARM64), a ten komputer ma architekture '$Architektura'."
+    JarvoBlad "Jarvo potrzebuje 64-bitowego Windowsa 10 albo 11 (x64 albo ARM64), a ten komputer ma architekture '$Architektura'." `
+      "Jarvo needs 64-bit Windows 10 or 11 (x64 or ARM64), but this computer is '$Architektura'."
   }
 
   # JARVO_ROOT wzgledny albo z ~ liczymy od biezacego katalogu PowerShella (GetFullPath liczylby od katalogu procesu
@@ -123,7 +136,10 @@
   function JarvoKorzen {
     $r = $env:JARVO_ROOT
     if (-not $r) {
-      if (-not $env:LOCALAPPDATA) { JarvoBlad 'brak zmiennej LOCALAPPDATA: ustaw JARVO_ROOT na katalog instalacji.' }
+      if (-not $env:LOCALAPPDATA) {
+        JarvoBlad 'brak zmiennej LOCALAPPDATA: ustaw JARVO_ROOT na katalog instalacji.' `
+          'the LOCALAPPDATA variable is missing: set JARVO_ROOT to the installation folder.'
+      }
       $domyslny = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Jarvo'))
       # stara instalacja z WSL zajmuje domyslny katalog: wersja natywna obok, w Jarvo-natywnie (uprawnienia starego
       # katalogu i dysku WSL bez zmian)
@@ -140,7 +156,8 @@
       $pelna = ''
     }
     if ($pelna -notmatch '^([A-Za-z]:\\|\\\\[^\\])') {
-      JarvoBlad "JARVO_ROOT='$r' to nie sciezka katalogu na dysku: podaj pelna sciezke (np. D:\Jarvo) i uruchom polecenie ponownie."
+      JarvoBlad "JARVO_ROOT='$r' to nie sciezka katalogu na dysku: podaj pelna sciezke (np. D:\Jarvo) i uruchom polecenie ponownie." `
+        "JARVO_ROOT='$r' is not a folder on a disk: give the full path (e.g. D:\Jarvo) and run the command again."
     }
     $pelna = [IO.Path]::GetFullPath($pelna).TrimEnd('\')
     if ($pelna -match '^[A-Za-z]:$') { $pelna += '\' }
@@ -157,7 +174,8 @@
     $krotki = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($Korzen).ShortPath
     $p = Join-Path $krotki 'program'
     if ($p -match '[^\x00-\x7F]') {
-      JarvoBlad "sciezka $Korzen ma znaki spoza ASCII, a system nie podal krotkiej nazwy. Ustaw JARVO_ROOT na katalog z samymi literami ASCII (np. C:\Jarvo) i uruchom polecenie ponownie."
+      JarvoBlad "sciezka $Korzen ma znaki spoza ASCII, a system nie podal krotkiej nazwy. Ustaw JARVO_ROOT na katalog z samymi literami ASCII (np. C:\Jarvo) i uruchom polecenie ponownie." `
+        "the path $Korzen has non-ASCII characters and the system gave no short name. Set JARVO_ROOT to a folder with ASCII letters only (e.g. C:\Jarvo) and run the command again."
     }
     return $p
   }
@@ -173,7 +191,9 @@
     if ($suma -ne $Sha256) {
       Remove-Item -LiteralPath $czesc -Force
       JarvoBlad ("suma sha256 pliku $Url sie nie zgadza (jest $($suma.Substring(0, 12))..., ma byc " +
-                 "$($Sha256.Substring(0, 12))...). Plik usuniety, niczego nie uruchomilem.")
+                 "$($Sha256.Substring(0, 12))...). Plik usuniety, niczego nie uruchomilem.") `
+        ("the sha256 checksum of $Url doesn't match (it is $($suma.Substring(0, 12))..., it should be " +
+         "$($Sha256.Substring(0, 12))...). The file was deleted, nothing was run.")
     }
     Move-Item -LiteralPath $czesc -Destination $Cel -Force
   }
@@ -182,7 +202,7 @@
   function JarvoSciagnij([string]$Url, [string]$Cel) {
     $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
     if (Test-Path -LiteralPath $curl) {
-      JarvoProgram $curl @('-fL', '--retry', '3', '--retry-delay', '2', '--progress-bar', '-o', $Cel, $Url) "nie udalo sie pobrac $Url (siec?). Uruchom polecenie ponownie"
+      JarvoProgram $curl @('-fL', '--retry', '3', '--retry-delay', '2', '--progress-bar', '-o', $Cel, $Url) (JarvoTekst "nie udalo sie pobrac $Url (siec?). Uruchom polecenie ponownie" "couldn't download $Url (network?). Run the command again")
     } else {
       Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Cel
     }
@@ -196,18 +216,20 @@
   function JarvoNarzedzie($Wpis, [string]$Cel, [string]$Pobrane) {
     $znacznik = Join-Path $Cel '.jarvo-suma'
     if ((Test-Path -LiteralPath $znacznik) -and ((Get-Content -LiteralPath $znacznik -Raw).Trim() -eq $Wpis.sha256)) {
-      JarvoKrok "$($Wpis.nazwa) $($Wpis.katalog): juz jest"
+      JarvoKrok "$($Wpis.nazwa) $($Wpis.katalog): juz jest" "$($Wpis.nazwa) $($Wpis.katalog): already there"
       return
     }
     $plik = $Wpis.url.Substring($Wpis.url.LastIndexOf('/') + 1)
     $archiwum = Join-Path $Pobrane ('{0}-{1}' -f $Wpis.sha256.Substring(0, 16), $plik)
     if ($JarvoNaSucho) {
-      JarvoPlan "pobierz $($Wpis.url)"
+      JarvoPlan "pobierz $($Wpis.url)" "download $($Wpis.url)"
       JarvoPlan "  sha256 $($Wpis.sha256) -> $archiwum"
-      JarvoPlan "  rozpakuj ($($Wpis.format), poziom $($Wpis.poziom)) -> $Cel"
+      JarvoPlan "  rozpakuj ($($Wpis.format), poziom $($Wpis.poziom)) -> $Cel" `
+        "  unpack ($($Wpis.format), level $($Wpis.poziom)) -> $Cel"
       return
     }
-    JarvoKrok "pobieram $($Wpis.nazwa) $($Wpis.katalog) ($([math]::Round($Wpis.rozmiar / 1MB)) MB)"
+    $opis = "$($Wpis.nazwa) $($Wpis.katalog) ($([math]::Round($Wpis.rozmiar / 1MB)) MB)"
+    JarvoKrok "pobieram $opis" "downloading $opis"
     JarvoPobierz $Wpis.url $archiwum $Wpis.sha256
     $nowy = "$Cel.new"
     if (Test-Path -LiteralPath $nowy) { Remove-Item -LiteralPath $nowy -Recurse -Force }
@@ -220,7 +242,7 @@
       [System.IO.Compression.ZipFile]::ExtractToDirectory($archiwum, $nowy)
     } else {
       $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
-      JarvoProgram $tar @('-xzf', $archiwum, '-C', $nowy, "--strip-components=$($Wpis.poziom)") "nie udalo sie rozpakowac $archiwum"
+      JarvoProgram $tar @('-xzf', $archiwum, '-C', $nowy, "--strip-components=$($Wpis.poziom)") (JarvoTekst "nie udalo sie rozpakowac $archiwum" "couldn't unpack $archiwum")
     }
     [IO.File]::WriteAllText((Join-Path $nowy '.jarvo-suma'), "$($Wpis.sha256)`n")
     if (Test-Path -LiteralPath $Cel) { Remove-Item -LiteralPath $Cel -Recurse -Force }
@@ -234,12 +256,17 @@
     return $h
   }
 
+  function JarvoUkryty {
+    if ($env:JARVO_TOKEN) { return " (Authorization: Bearer <$(JarvoTekst 'ukryty' 'hidden')>)" }
+    return ''
+  }
+
   # ref -> pelny SHA (Accept: application/vnd.github.sha zwraca sam SHA, bez JSON)
   function JarvoWersja([string]$Ref) {
     if ($Ref -match '^[0-9a-fA-F]{40}$') { return $Ref.ToLowerInvariant() }
     $adres = "https://api.github.com/repos/$JarvoRepo/commits/$Ref"
     if ($JarvoNaSucho) {
-      JarvoPlan ("GET $adres" + $(if ($env:JARVO_TOKEN) { ' (Authorization: Bearer <ukryty>)' } else { '' }))
+      JarvoPlan "GET $adres$(JarvoUkryty)"
       return $null
     }
     $h = JarvoNaglowki
@@ -247,12 +274,15 @@
     try {
       $odp = Invoke-WebRequest -UseBasicParsing -Uri $adres -Headers $h
     } catch {
-      JarvoBlad "nie znalazlem wersji '$Ref' w $JarvoRepo ($($_.Exception.Message)). Prywatna kopia repo: ustaw JARVO_TOKEN."
+      JarvoBlad "nie znalazlem wersji '$Ref' w $JarvoRepo ($($_.Exception.Message)). Prywatna kopia repo: ustaw JARVO_TOKEN." `
+        "couldn't find version '$Ref' in $JarvoRepo ($($_.Exception.Message)). Private copy of the repo: set JARVO_TOKEN."
     }
     $tresc = $odp.Content
     if ($tresc -is [byte[]]) { $tresc = [Text.Encoding]::ASCII.GetString($tresc) }
     $sha = ([string]$tresc).Trim().ToLowerInvariant()
-    if ($sha -notmatch '^[0-9a-f]{40}$') { JarvoBlad "API GitHuba nie podalo SHA dla '$Ref'." }
+    if ($sha -notmatch '^[0-9a-f]{40}$') {
+      JarvoBlad "API GitHuba nie podalo SHA dla '$Ref'." "the GitHub API gave no SHA for '$Ref'."
+    }
     return $sha
   }
 
@@ -270,7 +300,7 @@
   # Kod Pythona bez cudzyslowow: Windows PowerShell 5.1 nie zabezpiecza ich w argumentach programow.
   function JarvoRozpakujKod([string]$Python, [string]$Archiwum, [string]$Cel) {
     $kod = 'import sys, tarfile; t = tarfile.open(sys.argv[1]); m = [x for x in t.getmembers() if ''/'' in x.name]; [setattr(x, ''name'', x.name.split(''/'', 1)[1]) for x in m]; t.extractall(sys.argv[2], members=m, filter=''data''); t.close()'
-    JarvoProgram $Python @('-I', '-X', 'utf8', '-c', $kod, $Archiwum, $Cel) 'nie udalo sie rozpakowac kodu Jarva'
+    JarvoProgram $Python @('-I', '-X', 'utf8', '-c', $kod, $Archiwum, $Cel) (JarvoTekst 'nie udalo sie rozpakowac kodu Jarva' 'couldn''t unpack Jarvo''s code')
   }
 
   # Kod Jarva z commitu $Sha do $Cel (bez .git); .jarvo-wersja = pelny SHA dla instalatora i `jarvo --wersja`,
@@ -279,15 +309,16 @@
     $archiwum = Join-Path $Pobrane "jarvo-$Sha.tar.gz"
     $adres = JarvoAdresKodu $Sha
     if ($JarvoNaSucho) {
-      JarvoPlan ("pobierz $adres" + $(if ($env:JARVO_TOKEN) { ' (Authorization: Bearer <ukryty>)' } else { '' }))
-      JarvoPlan "  rozpakuj (tar.gz, poziom 1) -> $Cel"
+      $naglowek = JarvoUkryty
+      JarvoPlan "pobierz $adres$naglowek" "download $adres$naglowek"
+      JarvoPlan "  rozpakuj (tar.gz, poziom 1) -> $Cel" "  unpack (tar.gz, level 1) -> $Cel"
       return
     }
     if (Test-Path -LiteralPath (Join-Path $Cel 'jarvo\start.py')) {
-      JarvoKrok "kod Jarva $($Sha.Substring(0, 12)): juz jest"
+      JarvoKrok "kod Jarva $($Sha.Substring(0, 12)): juz jest" "Jarvo code $($Sha.Substring(0, 12)): already there"
       return
     }
-    JarvoKrok "pobieram kod Jarva $($Sha.Substring(0, 12))"
+    JarvoKrok "pobieram kod Jarva $($Sha.Substring(0, 12))" "downloading Jarvo code $($Sha.Substring(0, 12))"
     New-Item -ItemType Directory -Force -Path $Pobrane | Out-Null
     Remove-Item -LiteralPath $archiwum -Force -ErrorAction SilentlyContinue
     if ($env:JARVO_TOKEN) {
@@ -300,7 +331,8 @@
     New-Item -ItemType Directory -Force -Path $nowy | Out-Null
     JarvoRozpakujKod $Python $archiwum $nowy
     if (-not (Test-Path -LiteralPath (Join-Path $nowy 'jarvo\start.py'))) {
-      JarvoBlad "archiwum $adres nie ma jarvo\start.py (zly ref? ustaw JARVO_REF)."
+      JarvoBlad "archiwum $adres nie ma jarvo\start.py (zly ref? ustaw JARVO_REF)." `
+        "the archive $adres has no jarvo\start.py (wrong ref? set JARVO_REF)."
     }
     [IO.File]::WriteAllText((Join-Path $nowy '.jarvo-wersja'), "$Sha`n")
     if ($Ref) { [IO.File]::WriteAllText((Join-Path $nowy '.jarvo-ref'), "$Ref`n") }
@@ -316,19 +348,19 @@
     $klucz = $env:JARVO_TOKEN
     Remove-Item -LiteralPath 'Env:JARVO_TOKEN' -ErrorAction SilentlyContinue
     try {
-      JarvoProgram $Python $Argumenty 'instalator Jarva zakonczyl sie bledem (opis wyzej)'
+      JarvoProgram $Python $Argumenty (JarvoTekst 'instalator Jarva zakonczyl sie bledem (opis wyzej)' 'Jarvo''s installer ended with an error (described above)')
     } finally {
       if ($klucz) { $env:JARVO_TOKEN = $klucz }
     }
   }
 
   function JarvoInstaluj {
-    JarvoKrok 'Jarvo natywnie: instalacja bez WSL i bez Dockera'
+    JarvoKrok 'Jarvo natywnie: instalacja bez WSL i bez Dockera' 'Jarvo native: installing without WSL or Docker'
     $platforma = JarvoPlatforma (JarvoArchitektura)
     $korzen = JarvoKorzen
     $program = JarvoKatalogProgramu $korzen
     $pobrane = Join-Path $korzen 'cache\pobrane'
-    JarvoKrok "platforma $platforma, katalog $korzen"
+    JarvoKrok "platforma $platforma, katalog $korzen" "platform $platforma, folder $korzen"
     $python = $null
     foreach ($wpis in @($JarvoPliki | Where-Object { $_.platforma -eq $platforma })) {
       $cel = JarvoKatalogNarzedzia $program $wpis
@@ -352,12 +384,15 @@
     JarvoUruchomInstalator $python $argumenty
     $bin = Join-Path $korzen 'bin'
     if ($env:JARVO_BEZ_PATH -eq '1') {
-      JarvoKrok "Gotowe. Polecenie: $bin\jarvo.cmd (PATH bez zmian: JARVO_BEZ_PATH=1), np. $bin\jarvo.cmd panel."
+      JarvoKrok "Gotowe. Polecenie: $bin\jarvo.cmd (PATH bez zmian: JARVO_BEZ_PATH=1), np. $bin\jarvo.cmd panel." `
+        "Done. Command: $bin\jarvo.cmd (PATH unchanged: JARVO_BEZ_PATH=1), e.g. $bin\jarvo.cmd panel."
       return
     }
     if (-not (@($env:Path -split ';') -contains $bin)) { $env:Path = "$env:Path;$bin" }   # to okno tez
     JarvoKrok ('Gotowe. Polecenie jarvo dziala w tym oknie i w kazdym nowym (Windows Terminal: po zamknieciu ' +
-               'wszystkich jego okien): jarvo (rozmowa w terminalu), jarvo panel, jarvo status, jarvo doctor.')
+               'wszystkich jego okien): jarvo (rozmowa w terminalu), jarvo panel, jarvo status, jarvo doctor.') `
+      ('Done. The jarvo command works in this window and in every new one (Windows Terminal: after closing all its ' +
+       'windows): jarvo (chat in the terminal), jarvo panel, jarvo status, jarvo doctor.')
   }
 
   JarvoInstaluj

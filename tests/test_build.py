@@ -964,3 +964,61 @@ def test_model_agenta_z_nieznanym_dostawca_zatrzymuje_flote(tmp_path):
                                   "    model: {provider: nie-ma, default: x}\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="jarvo-proba"):
         fl.load_fleet(nakladka=n, wlasni=None)
+
+
+def _zrodla_gita(tmp_path, ile: int) -> tuple[dict, build.SourceResolver]:
+    lock = {"sources": {f"z{i}": {"type": "git", "repo": f"https://127.0.0.1.invalid/{i}", "rev": f"{i:040x}"} for i in range(ile)}
+            | {"jarvo": {"type": "repo-tree"}},
+            "agents": {"a": [{"source": f"z{i}", "path": ".", "dest": "x/y"} for i in range(ile)]
+                       + [{"source": "jarvo", "path": "s", "dest": "x/z"}, {"source": "z0", "path": "b", "dest": "x/b"}],
+                       "b": [{"source": "z1", "path": ".", "dest": "x/y"}]}}
+    return lock, build.SourceResolver(lock, None, tmp_path / "c", {})
+
+
+def test_zrodla_skilli_po_osiem_naraz_kazde_raz(tmp_path, monkeypatch):
+    import threading
+    import time
+    _, r = _zrodla_gita(tmp_path, 20)
+    zamek, naraz, szczyt, wolane = threading.Lock(), [0], [0], []
+
+    def resolve(nazwa):
+        with zamek:
+            naraz[0] += 1
+            szczyt[0] = max(szczyt[0], naraz[0])
+            wolane.append(nazwa)
+        time.sleep(0.05)
+        with zamek:
+            naraz[0] -= 1
+    monkeypatch.setattr(r, "resolve", resolve)
+    r.pobierz_naraz(["a", "b"])
+    assert szczyt[0] == build.NARAZ == 8 and sorted(wolane) == sorted(f"z{i}" for i in range(20))
+
+
+def test_blad_pobrania_zrodla_konczy_budowe_pierwszym_bledem_z_locka(tmp_path, monkeypatch):
+    import time
+    _, r = _zrodla_gita(tmp_path, 30)
+    wolane = []
+
+    def resolve(nazwa):
+        wolane.append(nazwa)
+        if nazwa in ("z1", "z3"):
+            time.sleep(0.1 if nazwa == "z1" else 0)
+            raise SystemExit(f"źródło {nazwa}: brak")
+        time.sleep(0.2)
+    monkeypatch.setattr(r, "resolve", resolve)
+    with pytest.raises(SystemExit, match="źródło z1: brak"):
+        r.pobierz_naraz(["a"])
+    assert len(wolane) <= build.NARAZ + 1, "po błędzie nie zaczyna następnych"
+
+
+def test_git_w_budowie_nie_pyta_o_haslo_i_ma_limit(tmp_path, monkeypatch):
+    kat = tmp_path / "bin"
+    kat.mkdir()
+    (kat / "git").write_text('#!/bin/sh\nif [ "$1" = stoj ]; then exec sleep 30; fi\necho "$GIT_TERMINAL_PROMPT"\n', encoding="utf-8")
+    (kat / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{kat}{os.pathsep}{os.environ['PATH']}")
+    assert build._git(["x"]).strip() == "0"
+    monkeypatch.setattr(build, "CZAS_PROCESU", 0.5)
+    monkeypatch.setattr(build, "main", lambda: build._git(["stoj"]))
+    with pytest.raises(SystemExit, match="git: brak końca po 0.5 s"):
+        build.uruchom()

@@ -20,7 +20,7 @@ import atrapy
 from conftest import REPO, uruchom_bash
 
 sys.path.insert(0, str(REPO))
-from jarvo import hermes, sciezki, srodowisko  # noqa: E402
+from jarvo import hermes, proces, sciezki, srodowisko  # noqa: E402
 
 WINDOWS = os.name == "nt"
 COMMIT = "a6a705983d77be85fa50121eb5f7768f4f6c321d"
@@ -698,12 +698,12 @@ def test_przerwanie_zatrzymuje_cale_drzewo_procesow(tmp_path, monkeypatch):
 
 def test_uruchomienie_bez_okna_tylko_bez_konsoli(monkeypatch):
     if WINDOWS:
-        monkeypatch.setattr(hermes, "_ma_konsole", lambda: True)       # z konsolą Ctrl+C dociera do programu
-        assert hermes._uruchomienie() == {"creationflags": 0}
-        monkeypatch.setattr(hermes, "_ma_konsole", lambda: False)      # pythonw, przycisk w panelu: bez mignięcia
-        assert hermes._uruchomienie() == {"creationflags": subprocess.CREATE_NO_WINDOW}
+        monkeypatch.setattr(proces, "ma_konsole", lambda: True)        # z konsolą Ctrl+C dociera do programu
+        assert proces.uruchomienie() == {"creationflags": 0}
+        monkeypatch.setattr(proces, "ma_konsole", lambda: False)       # pythonw, przycisk w panelu: bez mignięcia
+        assert proces.uruchomienie() == {"creationflags": subprocess.CREATE_NO_WINDOW}
     else:
-        assert hermes._uruchomienie() == {"start_new_session": True}   # cała grupa do zatrzymania
+        assert proces.uruchomienie() == {"start_new_session": True}   # cała grupa do zatrzymania
 
 
 @pytest.fixture(scope="module")

@@ -449,8 +449,7 @@ konta i logowania, gdzie nie ma API, robi sam; dłuższe niż kilka minut daje n
 | `approvals` | `mode: smart`, cron i tryby bez nadzoru odmawiają; `smart_policy` zatwierdza wszystko, czego wymaga praca, i eskaluje tylko płatności i zakupy |
 | model | model profilu `jarvo` z `fleet.yaml` (ten sam, którym Jarvo prowadzi rozmowę i sędziuje) |
 
-Deploy nadpisuje `config.yaml` profilu z repo (`hermes profile update --force-config`), więc zgoda „zawsze” dana
-w rozmowie trwa tylko do następnego wdrożenia.
+Deploy zakłada `config.yaml` profilu z repo, ale zgody „zawsze” dane w rozmowie zostają (`scripts/profile_model.py`).
 
 **Pętla pracy** (SOUL i skill `praca-na-ekranie`): najpierw droga bez ekranu (`web_extract`); potem plan w `todo`
 i `komputer` `stan`. Strony natywnie robi narzędziem `komputer`, jak telefon: `idz` (adres) → `patrz` (drzewo

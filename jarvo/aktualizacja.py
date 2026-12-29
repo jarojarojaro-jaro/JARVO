@@ -102,7 +102,8 @@ import zlib
 from pathlib import Path
 from typing import Callable
 
-from . import agenci, instalator, manifest, pobieracz, przenosne, srodowisko, venvy, zmiany_hosta
+from . import (agenci, angielski, flota, instalator, manifest, pobieracz, proces, przenosne, przy_uzyciu, sciezki,
+               srodowisko, venvy, zmiany_hosta)
 from .instalator import Otoczenie
 from .odinstalowanie import (MAGAZYN_KLUCZA, Proces, Zaplecze, env_podprocesu, rozmiar, uklad_instalacji, usun_drzewo,
                              uzywaja, zawiera_sciezke)
@@ -504,8 +505,9 @@ def zapisz_panel(u: Uklad, **pola) -> None:
     """`<dane>/jarvo/state/update.json` dla panelu (pola jak w scripts/updater.py, czasy jako sekundy epoki)."""
     if not u.jarvo_dane.is_dir():
         return
-    dane = {**stan_panelu(u), **pola, "mode": "natywny", "auto": False}
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(OSError), przenosne.Zamek(plik_panelu(u).with_suffix(".lock")):
+        # odczyt i zapis razem: pomocnik (sprawdzanie wersji) i `jarvo update` to osobne procesy
+        dane = {**stan_panelu(u), **pola, "mode": "natywny", "auto": False}
         przenosne.zapisz_atomowo(plik_panelu(u), json.dumps(dane, ensure_ascii=False) + "\n")
 
 
@@ -624,9 +626,11 @@ def stare_node_floty(u: Uklad, zostaja: set[str]) -> list[Path]:
     return wynik + sorted(wersje, key=czas, reverse=True)[1:]
 
 
-def stare_archiwa(u: Uklad, app: Path) -> list[Path]:
+def stare_archiwa(u: Uklad, app: Path, teraz: float | None = None) -> list[Path]:
     """Pliki w `<cache>/pobrane`, których nie zna manifest bieżącej wersji (`<16 znaków sumy>-<nazwa>`), archiwa kodu
-    `jarvo-<sha>.tar.gz` i niedokończone `.czesc`."""
+    `jarvo-<sha>.tar.gz` i niedokończone `.czesc`, poza młodszymi niż instalator.SWIEZE_S: te może właśnie pobierać
+    inny proces."""
+    teraz = time.time() if teraz is None else teraz
     try:
         lock = json.loads((Path(app) / manifest.LOCK).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -640,7 +644,10 @@ def stare_archiwa(u: Uklad, app: Path) -> list[Path]:
     except OSError:
         return []
     for e in wpisy:
-        if not e.is_file(follow_symlinks=False):
+        try:
+            if not e.is_file(follow_symlinks=False) or teraz - e.stat().st_mtime < instalator.SWIEZE_S:
+                continue
+        except OSError:                           # zniknął po skanie: pobieranie właśnie nadało mu nazwę
             continue
         m = re.match(r"([0-9a-f]{16})-", e.name)
         if (m and m.group(1) not in znane) or re.fullmatch(r"jarvo-[0-9a-f]{40}\.tar\.gz", e.name) \
@@ -714,31 +721,36 @@ def miejsca_odwolan(u: Uklad, dom: Path) -> list[tuple[Path, bool]]:
 
 
 def _linie_pliku(p: Path, publiczne: bool) -> list[str]:
-    """Linie zwykłego pliku tekstowego (bez bajtu 0, do MAX_PLIKU); dowiązanie: sam jego cel (bez otwierania)."""
+    """Linie zwykłego pliku tekstowego (bez bajtu 0, do MAX_PLIKU); dowiązanie: sam jego cel (bez otwierania).
+    OSError, gdy pliku nie da się odczytać."""
     if not wolno_czytac(p):
         return []
-    try:
-        st = os.lstat(p)
-        if stat.S_ISLNK(st.st_mode):
-            return [os.readlink(p)]
-        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_PLIKU or (publiczne and not WINDOWS
-                                                                       and not st.st_mode & 0o044):
-            return []
-        with open(p, "rb") as f:
-            dane = f.read(MAX_PLIKU)
-    except OSError:
+    st = os.lstat(p)
+    if stat.S_ISLNK(st.st_mode):
+        return [os.readlink(p)]
+    if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_PLIKU or (publiczne and not WINDOWS
+                                                                   and not st.st_mode & 0o044):
         return []
+    with open(p, "rb") as f:
+        dane = f.read(MAX_PLIKU)
     if b"\0" in dane[:8192]:
         return []
     return dane.decode("utf-8", "replace").splitlines()
 
 
-def odwolania(u: Uklad, z: Zaplecze, dom: Path | None = None) -> list[tuple[str, int, str]]:
+def odwolania(u: Uklad, z: Zaplecze, dom: Path | None = None,
+              log: Callable[[str], None] = lambda _t: None) -> list[tuple[str, int, str]]:
     """(źródło, numer linii, linia) z miejsc_odwolan i z harmonogramów: `crontab -l` (macOS, Linux) albo
-    `schtasks /Query /XML` (Windows). Linii nie zapisujemy w logu (mogą mieć coś poza ścieżką)."""
+    `schtasks /Query /XML` (Windows). Linii nie zapisujemy w logu (mogą mieć coś poza ścieżką). Plik, którego nie da
+    się odczytać, nie wstrzymuje sprzątania: mówi o nim `log`."""
     wynik: list[tuple[str, int, str]] = []
     for p, publiczne in miejsca_odwolan(u, Path.home() if dom is None else dom):
-        wynik += [(str(p), nr, linia) for nr, linia in enumerate(_linie_pliku(p, publiczne), 1)]
+        try:
+            wynik += [(str(p), nr, linia) for nr, linia in enumerate(_linie_pliku(p, publiczne), 1)]
+        except FileNotFoundError:
+            continue                              # zniknął po spisie
+        except OSError as e:
+            log(f"pomijam {p} przy szukaniu odwołań do starych wersji: {e.strerror or type(e).__name__}")
     for argv, opis in ((["schtasks", "/Query", "/XML"], "Harmonogram zadań"),) if WINDOWS else \
             ((["crontab", "-l"], "crontab"),):
         with contextlib.suppress(Exception):
@@ -805,7 +817,7 @@ def sprzataj(u: Uklad, z: Zaplecze, log: Callable[[str], None], *, app: Path | N
     pomin = set()                                 # ten proces też się liczy: jego kod i Python zostają
     zwolnione = 0
     wersje = [k for k in kandydaci if k.parent.name in ("app", venvy.KATALOG) and k.parent.parent == u.program]
-    linie = odwolania(u, z, dom) if wersje else []
+    linie = odwolania(u, z, dom, log) if wersje else []
     for k in kandydaci:
         stala = srodowisko.stala_wersji(u, k)
         uzywajacy = uzywaja(k, lista, pomin) or (_przez_stala(stala, lista, pomin) if stala else [])
@@ -840,12 +852,18 @@ def sprzataj(u: Uklad, z: Zaplecze, log: Callable[[str], None], *, app: Path | N
         else:
             wynik["bledy"] += bledy[:5]
             log(f"nie cały {k}: {'; '.join(bledy[:2])} (dokończy następna aktualizacja)")
-    for p in stare_archiwa(u, app or instalator.katalog_aplikacji(u)):
-        with contextlib.suppress(OSError):
-            bajty = p.stat().st_size
-            p.unlink()
-            zwolnione += bajty
-            wynik["usuniete"].append(str(p))
+    try:
+        # ten sam zamek co instalacja narzędzia przy pierwszym użyciu (przy_uzyciu.py), bez czekania
+        with przenosne.Zamek(u.stan / przy_uzyciu.ZAMEK, czekaj=False):
+            for p in stare_archiwa(u, app or instalator.katalog_aplikacji(u)):
+                with contextlib.suppress(OSError):
+                    bajty = p.stat().st_size
+                    p.unlink()
+                    zwolnione += bajty
+                    wynik["usuniete"].append(str(p))
+    except BlockingIOError:
+        log("archiwa w <cache>/pobrane zostają do następnej aktualizacji: trwa instalacja narzędzia przy pierwszym "
+            "użyciu")
     wynik["zwolnione_mb"] = round(zwolnione / 1e6, 1)
     return wynik
 
@@ -885,6 +903,13 @@ def regresje(przed: dict | None, po: dict | None) -> tuple[list[str], list[str]]
     return reg, nowe
 
 
+def zmiany_nakladki(u: Uklad, env: dict) -> list[dict]:
+    """Commity prywatnej nakładki spoza ostatniej budowy (flota.zmiany_nakladki), w kształcie zmian z GitHuba."""
+    if sciezki.nakladka(u, env) is None:
+        return []
+    return flota.zmiany_nakladki(u, srodowisko.srodowisko(u, env))[:ZMIANY_NAJWYZEJ]
+
+
 # ---------------------------------------------------------------- przebieg aktualizacji
 
 def _pisz(strumien, tekst: str) -> None:
@@ -892,8 +917,10 @@ def _pisz(strumien, tekst: str) -> None:
     potok `| tail`, zamknięte okno), strumień idzie do os.devnull i przebieg trwa dalej. 20.11 BrokenPipeError
     w diagnozie nowej wersji przerwał `jarvo update` po przełączeniu, bez wyniku w aktualizacja.json, a panel został
     z „Aktualizacja nieudana”. Devnull, a nie samo pominięcie: bufor z niewysłanym wierszem opróżni się przy wyjściu."""
+    if (wiersz := angielski.wiersz(tekst, strumien)) is None:
+        return                                # szczegół tylko po polsku: zostaje w dzienniku
     try:
-        print(tekst, file=strumien, flush=True)
+        print(wiersz, file=strumien, flush=True)
     except (OSError, ValueError):             # BrokenPipeError, EIO; ValueError: strumień zamknięty
         with contextlib.suppress(OSError, ValueError, AttributeError):
             devnull = os.open(os.devnull, os.O_WRONLY)
@@ -1072,6 +1099,7 @@ class _Aktualizacja:
         self.dzialal = False                  # serwis działał przed aktualizacją (start po awaryjnym powrocie)
         self.opcje: list[str] = []            # opcje instalatora i migawka plików stanu z _kroki: potrzebne do powrotu
         self.migawka: dict = {}               # także po nieprzewidzianym błędzie (_aktualizuj)
+        self.zainstalowana: str | None = None  # wersja, której instalator skończył bez błędu (_przerwana)
         self.t0 = time.monotonic()
         self._puls_stop = threading.Event()
         self._puls: threading.Thread | None = None
@@ -1127,7 +1155,13 @@ class _Aktualizacja:
         aktualne = zdalna == przed or (przed is None and str(self.biez.get("wersja") or "") == zdalna[:12])
         nowsza = not aktualne and ref == REF_DOMYSLNY and wyprzedza(przed, zdalna, self.klucz, self.ot.env)
         aktualne = aktualne or nowsza
-        behind, zmiany, pelna = (0, [], True) if aktualne else nowe_zmiany(przed, zdalna, self.klucz, self.ot.env)
+        # ta sama wersja kodu, ale nowa prywatna nakładka: instalacja od nowa z kodem, który działa
+        nakladka = zmiany_nakladki(u, self.ot.env) if aktualne else []
+        aktualne = aktualne and not nakladka
+        if nakladka:
+            behind, zmiany, pelna = len(nakladka), nakladka, True
+        else:
+            behind, zmiany, pelna = (0, [], True) if aktualne else nowe_zmiany(przed, zdalna, self.klucz, self.ot.env)
         self.wynik.update(behind=behind, zmiany=zmiany)
         zapisz_panel(u, branch=ref, current=self.wynik["wersja_przed"][:7], latest=zdalna[:7], behind=behind,
                      commits=zmiany, checked_at=time.time(), error=None, state=_stan_po_sprawdzeniu(u, aktualne))
@@ -1145,13 +1179,18 @@ class _Aktualizacja:
                                     f"({zdalna[:12]}): nic do zrobienia.", kod=0)
             return self._koniec("aktualne", f"Jarvo jest aktualne ({zdalna[:12]}, ref {ref}): nic do zrobienia.",
                                 kod=0)
-        opis_zmian = opis_liczby_zmian(behind, pelna) if przed else "inna wersja"
-        self.podlog(f"{zrodlo}: {ref} = {zdalna[:12]} ({opis_zmian})")
+        if nakladka:
+            opis_zmian = f"{opis_liczby_zmian(behind)} w prywatnej nakładce"
+            self.podlog(f"{zrodlo}: {ref} = {zdalna[:12]}, kod bez zmian; {opis_zmian}")
+        else:
+            opis_zmian = opis_liczby_zmian(behind, pelna) if przed else "inna wersja"
+            self.podlog(f"{zrodlo}: {ref} = {zdalna[:12]} ({opis_zmian})")
         for c in zmiany[:10]:
             self.podlog(f"  {c['sha']} {c['subject']}")
         if self.tylko_sprawdz:
-            return self._koniec("dostepna", f"Jest nowa wersja {zdalna[:12]} ({opis_zmian}). Aktualizacja: "
-                                "jarvo update", kod=0)
+            return self._koniec("dostepna", (f"Jest zmiana do instalacji: {opis_zmian}." if nakladka else
+                                             f"Jest nowa wersja {zdalna[:12]} ({opis_zmian}).")
+                                + " Aktualizacja: jarvo update", kod=0)
         try:
             karty = karty_w_toku(u)
             self._dopuszczone = {_klucz_pracy(k) for k in karty} if self.mimo_kart else set()
@@ -1179,7 +1218,8 @@ class _Aktualizacja:
             return self._koniec("karty", f"Na tablicy pracuje agent ({len(karty)} kart): aktualizuję po ich końcu, bo "
                                 "restart bramy przerywa kartę. Poczekaj na koniec: jarvo update --po-kartach; "
                                 "teraz mimo to: jarvo update --mimo-kart.", kod=1)
-        return self._aktualizuj(Path(app), zdalna, ref)
+        # kod nowszy niż wydany zostaje, gdy zmieniła się sama nakładka
+        return self._aktualizuj(Path(app), (przed if nakladka else None) or zdalna, ref)
 
     def _aktualizuj(self, stara: Path, zdalna: str, ref: str) -> int:
         u = self.u
@@ -1187,16 +1227,16 @@ class _Aktualizacja:
                      updater_pid=os.getpid(), log="\n".join(self.ogon), error=None)
         self._start_pulsu()
         try:
-            return self._kroki(stara, zdalna, ref)
-        except KeyboardInterrupt:
-            self._stop_pulsu()
-            zapisz_panel(u, state="failed", finished_at=time.time(), log="\n".join(self.ogon),
-                         error="aktualizację przerwano (Ctrl+C)")
+            try:
+                return self._kroki(stara, zdalna, ref)
+            except Exception as e:        # noqa: BLE001 - nieprzewidziany błąd: powrót i „failed”, bez śladu na ekranie
+                self.slad()
+                return self._nieudana(f"nieprzewidziany błąd ({type(e).__name__}: "
+                                      f"{_bez_klucza(str(e), self.klucz)[:200]}; pełny opis w {u.logi / LOG})", stara,
+                                      self.opcje, self.migawka)
+        except KeyboardInterrupt:         # także w trakcie powrotu do poprzedniej wersji
+            self._przerwana()
             raise
-        except Exception as e:            # noqa: BLE001 - nieprzewidziany błąd: powrót i „failed”, bez śladu na ekranie
-            self.slad()
-            return self._nieudana(f"nieprzewidziany błąd ({type(e).__name__}: {_bez_klucza(str(e), self.klucz)[:200]};"
-                                  f" pełny opis w {u.logi / LOG})", stara, self.opcje, self.migawka)
         finally:
             self._stop_pulsu()
 
@@ -1236,6 +1276,7 @@ class _Aktualizacja:
         if not instalator.ten_sam_katalog(str(self.biez.get("app") or ""), nowa):
             return self._nieudana(f"instalator nie przełączył wersji (current.json: {self.biez.get('app')})", stara,
                                   opcje, migawka)
+        self.zainstalowana = zdalna[:12]
         self.log("[Diagnoza nowej wersji]")
         po, reg, nowe = self._doctor_po(nowa, przed_doctor)
         if po is None:
@@ -1248,7 +1289,9 @@ class _Aktualizacja:
             self.podlog(f"uwaga: nowe sprawdzenia z błędem: {', '.join(nowe)} (zobacz jarvo doctor)")
         self.podlog(f"doctor: {po.get('bledy', '?')} błędów, {po.get('uwagi', '?')} uwag")
         self.wynik["wersja_po"] = (wersja_kodu(self.biez.get("app")) or str(self.biez.get("wersja") or "?"))[:12]
-        opis = f"Gotowe: Jarvo {self.wynik['wersja_po']} (było {self.wynik['wersja_przed']})."
+        opis = (f"Gotowe: Jarvo {self.wynik['wersja_po']} z nową prywatną nakładką."
+                if self.wynik["wersja_po"] == self.wynik["wersja_przed"] else
+                f"Gotowe: Jarvo {self.wynik['wersja_po']} (było {self.wynik['wersja_przed']}).")
         self._zapisz_wynik("zaktualizowano", opis, self.wynik["wersja_po"], opcje=opcje)
         self.log("[Sprzątanie starych wersji]")
         self._sprzatanie(app=nowa)
@@ -1300,6 +1343,7 @@ class _Aktualizacja:
 
     def _nieudana(self, powod: str, stara: Path, opcje: list[str], migawka: dict, *, wycofaj: bool = True) -> int:
         u = self.u
+        self.zainstalowana = None
         self.log(f"BŁĄD: {powod}")
         zmienione = any((p.read_bytes() if p.is_file() else None) != tresc for p, tresc in migawka.items())
         wynik, opis = "blad", f"Aktualizacja się nie udała: {powod}."
@@ -1327,6 +1371,26 @@ class _Aktualizacja:
         zapisz_panel(u, state="failed", finished_at=time.time(), log="\n".join(self.ogon), error=powod[:300])
         return self._koniec(wynik, opis, kod=1)
 
+    def _przerwana(self) -> None:
+        """Ctrl+C, zamknięte okno albo SIGTERM: programy tego przebiegu już nie działają (jarvo/proces.py). Gdy
+        instalator nie skończył, wraca current.json sprzed aktualizacji (bez instalatora poprzedniej wersji: właściciel
+        nie czeka kilku minut na koniec) i rusza serwis, jeśli działał. Wersja zainstalowana w całości zostaje: flota
+        jest już z niej."""
+        self._stop_pulsu()
+        if self.zainstalowana:
+            wersja = self.zainstalowana
+            opis = (f"Przerwano po instalacji. Działa nowa wersja {wersja}, bez diagnozy: sprawdź ją poleceniem "
+                    "jarvo doctor.")
+        else:
+            wersja = self.wynik["wersja_przed"]
+            if self.migawka:
+                self._awaryjnie(self.migawka)
+            opis = f"Aktualizację przerwano. Działa wersja {wersja}. Ponów: jarvo update"
+        self._zapisz_wynik("przerwano", opis, wersja)
+        zapisz_panel(self.u, state="failed", finished_at=time.time(), log="\n".join(self.ogon),
+                     error="aktualizację przerwano (Ctrl+C)")
+        self._koniec("przerwano", opis, kod=130)
+
     def _zapisz_wynik(self, wynik: str, opis: str, wersja: str, **pola) -> None:
         """Wynik przebiegu w aktualizacja.json zawsze w komplecie (wynik, kiedy, opis, działająca wersja, poprzednia
         i cel), więc nic nie zostaje z wcześniejszego przebiegu (20.11: udana aktualizacja zostawiła obok „wynik:
@@ -1336,15 +1400,21 @@ class _Aktualizacja:
 
     def _awaryjnie(self, migawka: dict) -> None:
         """Ostatnia deska: current.json i narzedzia.json sprzed aktualizacji, stałe ścieżki na nie, potem start
-        serwisu, jeśli działał."""
+        serwisu, jeśli działał (działający z nowej wersji albo właśnie zatrzymywany przez instalator: od nowa)."""
+        zmienione = any((p.read_bytes() if p.is_file() else None) != tresc for p, tresc in migawka.items())
         for p, tresc in migawka.items():
             if tresc is not None:
                 with contextlib.suppress(OSError):
                     przenosne.zapisz_atomowo(p, tresc)
         self._stale_sciezki()
-        if self.dzialal and instalator.stan_serwisu(self.u, self.ot)[0] is None:
-            with contextlib.suppress(Exception):
-                instalator.uruchom_serwis(self.u, self.ot, self.podlog)
+        if not self.dzialal:
+            return
+        with contextlib.suppress(Exception):
+            if instalator.stan_serwisu(self.u, self.ot)[0] is not None:
+                if not zmienione and instalator.zatrzymanie(self.u) is None:
+                    return                        # serwis poprzedniej wersji działa bez przerwy
+                instalator.zatrzymaj_serwis(self.u, self.ot, "powrót do poprzedniej wersji")
+            instalator.uruchom_serwis(self.u, self.ot, self.podlog)
 
     def _stale_sciezki(self) -> None:
         """Stałe ścieżki (`app/current`, `venvs/narzedzia`) na wersję z current.json i narzedzia.json po powrocie:
@@ -1422,7 +1492,7 @@ def aktualizuj(u: Uklad, ot: Otoczenie | None = None, *, ref: str | None = None,
                 return kod, przebieg.wynik
             time.sleep(0.2)
     try:
-        with instalator._katalog_biezacy(u.root):
+        with instalator._katalog_biezacy(u.root), proces.sygnaly_konca():
             return _bezpiecznie(przebieg), przebieg.wynik
     finally:
         zamek.__exit__(None, None, None)
@@ -1497,7 +1567,12 @@ def sprawdz_dla_panelu(u: Uklad, ot: Otoczenie, magazyn: Callable[[Uklad], str |
         return stan_panelu(u)
     aktualne = zdalna == przed or (przed is None and str(biez.get("wersja") or "") == zdalna[:12])
     aktualne = aktualne or (ref == REF_DOMYSLNY and wyprzedza(przed, zdalna, klucz, ot.env))
-    behind, zmiany, _ = (0, [], True) if aktualne else nowe_zmiany(przed, zdalna, klucz, ot.env)
+    nakladka = zmiany_nakladki(u, ot.env) if aktualne else []
+    aktualne = aktualne and not nakladka
+    if nakladka:
+        behind, zmiany = len(nakladka), nakladka
+    else:
+        behind, zmiany, _ = (0, [], True) if aktualne else nowe_zmiany(przed, zdalna, klucz, ot.env)
     zapisz_panel(u, branch=ref, current=obecna[:7], latest=zdalna[:7], behind=behind, commits=zmiany,
                  checked_at=time.time(), error=None, state=_stan_po_sprawdzeniu(u, aktualne), updater_pid=os.getpid())
     zapisz_stan(u, ref=ref, repo=REPO_GH, sprawdzono=time.strftime("%Y-%m-%dT%H:%M:%S"), zdalna=zdalna)

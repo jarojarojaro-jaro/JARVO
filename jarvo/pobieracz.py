@@ -32,6 +32,28 @@ class BladPobierania(RuntimeError):
     """Pobranie albo rozpakowanie się nie udało (komunikat po polsku, bez sekretów)."""
 
 
+def _szerokosc(wyjscie) -> int:
+    try:
+        return max(os.get_terminal_size(wyjscie.fileno()).columns, 10)
+    except (OSError, ValueError, AttributeError):
+        return 80
+
+
+def _ansi(wyjscie) -> bool:
+    """Czy terminal wykonuje sekwencje ANSI. Stara konsola Windows robi to dopiero po włączeniu, inaczej je wypisuje."""
+    if os.name != "nt":
+        return True
+    import ctypes
+    import msvcrt
+    try:
+        uchwyt = ctypes.c_void_p(msvcrt.get_osfhandle(wyjscie.fileno()))
+        tryb = ctypes.c_ulong()
+        k = ctypes.windll.kernel32
+        return bool(k.GetConsoleMode(uchwyt, ctypes.byref(tryb)) and k.SetConsoleMode(uchwyt, tryb.value | 0x4))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 class _Pasek:
     def __init__(self, nazwa: str, razem: int | None, start: int = 0, wyjscie=None):
         self.nazwa, self.razem, self.mam = nazwa, razem, start
@@ -39,6 +61,8 @@ class _Pasek:
         self.tty = getattr(self.wyjscie, "isatty", lambda: False)()
         self.t0, self.ostatni, self.ostatni_proc = time.monotonic(), 0.0, -10
         self.start = start
+        self.dlugosc = 0                       # ile znaków ma wiersz na ekranie
+        self.ansi = self.tty and _ansi(self.wyjscie)
 
     def dodaj(self, n: int) -> None:
         self.mam += n
@@ -62,7 +86,17 @@ class _Pasek:
         else:
             tekst = f"  {self.nazwa}: {mb:7.1f} MB  {szybkosc:5.1f} MB/s"
         if self.tty:
-            self.wyjscie.write("\r" + tekst + ("\n" if koniec else ""))
+            szerokosc = _szerokosc(self.wyjscie)
+            # węższe okno zawinęło poprzedni pasek na kilka wierszy: wracamy na jego początek
+            wiersze = max(self.dlugosc - 1, 0) // szerokosc
+            tekst = tekst[:szerokosc - 1]      # pełny wiersz niektóre terminale zawijają od razu
+            if self.ansi:
+                self.wyjscie.write((f"\x1b[{wiersze}A" if wiersze else "") + "\r" + tekst + "\x1b[J")
+            else:
+                self.wyjscie.write("\r" + tekst.ljust(min(self.dlugosc, szerokosc - 1)))
+            self.dlugosc = len(tekst)
+            if koniec:
+                self.wyjscie.write("\n")
         else:
             self.wyjscie.write(tekst + "\n")
         self.wyjscie.flush()

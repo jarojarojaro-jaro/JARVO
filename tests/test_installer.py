@@ -49,6 +49,7 @@ def _run(tmp_path: Path, *, system: str = "Linux", arch: str = "x86_64", proc_ve
         "PATH": _bare_path(tmp_path, shims),
         "HOME": str(home),
         "LANG": "C.UTF-8",
+        "JARVO_JEZYK": "pl",
         "JARVO_DRY_RUN": "1",
         "JARVO_PROC_VERSION": str(proc),
         "JARVO_LOCAL": str(home / "jarvo-local"),
@@ -149,3 +150,12 @@ def test_nieobslugiwany_system_i_architektura(tmp_path):
     assert r_sys.returncode == 1 and "Nieobsługiwany system" in r_sys.stderr
     r_arch = _run(tmp_path / "arch", system="Linux", arch="riscv64")
     assert r_arch.returncode == 1 and "Nieobsługiwany procesor" in r_arch.stderr
+
+
+@pytest.mark.linux_only
+def test_mowi_po_angielsku_takze_w_bledach(tmp_path):
+    r = _run(tmp_path, JARVO_JEZYK="", LANG="en_US.UTF-8")
+    assert r.returncode == 0 and "starting the native installation" in r.stdout and "(dry run) curl" in r.stdout
+    r = _run(tmp_path, JARVO_JEZYK="", LANG="en_US.UTF-8", arch="mips")
+    assert r.returncode == 1 and "Unsupported processor: mips" in r.stderr
+    assert _run(tmp_path, JARVO_JEZYK="", LANG="pl_PL.UTF-8", arch="mips").stderr.count("Nieobsługiwany procesor")

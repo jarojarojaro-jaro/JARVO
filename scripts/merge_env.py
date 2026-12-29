@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from share_keys import tylko_dla_wlasciciela  # noqa: E402  (ta sama ochrona .env co przy kluczach wspólnych)
+from share_keys import zapisz_tajne  # noqa: E402  (ta sama ochrona .env co przy kluczach wspólnych)
 
 LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 
@@ -54,8 +54,7 @@ def main(argv: list[str]) -> int:
         if k not in seen:
             lines.append(f"{k}={v}")
     dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-    tylko_dla_wlasciciela(dst)
+    zapisz_tajne(dst, "\n".join(lines) + "\n")
     print(f"{dst}: ustawiono {len(updates)} kluczy ({', '.join(sorted(updates))})")
     return 0
 

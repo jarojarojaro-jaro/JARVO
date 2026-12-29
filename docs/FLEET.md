@@ -147,7 +147,7 @@ Układ nakładki odpowiada repo:
 
 | Plik | Co |
 |---|---|
-| `fleet.yaml` | tylko lista `agents:` |
+| `fleet.yaml` | lista `agents:`, ewentualnie `wlasciciel:` i własni dostawcy modeli `dostawcy:` (kształt jak `models.dostawcy` w publicznym `fleet.yaml`) |
 | `profiles/<agent>/**`, `evals/<agent>/scenarios.yaml` | profil i scenariusze jak w publicznym repo |
 | `profiles/<orkiestrator>/MAPA.md` | część prywatna mapy Jarva (te same sekcje co w repo): bloki RDZEN idą do jego promptu, całość do skarbca |
 | `security/redteam/testy.yaml` | lista testów promptfoo, dopisywana przez `scripts/redteam.sh` |
@@ -175,6 +175,10 @@ Pole `model: {provider, default}` daje agentowi model spoza poziomów floty u do
 (`<dane>/jarvo/konfig/<plik_klucza>`): build wpisuje wtedy `providers:` do każdego profilu, a agentowi model,
 podagentów na tym samym modelu i `fallback_providers` z jego `model_tier` u dostawcy floty na początku, więc 429 albo
 błąd dostawcy przechodzi na flotę. Bez pliku klucza agent zostaje na `model_tier`.
+
+Dostawca z `dostawcy:` nakładki, z polem `zapasowy` i plikiem klucza na tej instalacji, jest pierwszy w
+`fallback_providers` każdego profilu: Jarvo przechodzi na niego, gdy główny mózg odmówi albo skończy się jego limit.
+Nazwa taka sama jak u publicznego dostawcy zastępuje jego wpis.
 
 **Inżynier floty to dodatek instalacji.** Publiczny Jarvo nie zna nikogo, kto zmienia kod floty: czego nie zrobi sam
 (kod floty, konfiguracja agentów i Hermesa, `sudo`, plik poza jego zapisem), mówi właścicielowi jednym zdaniem razem

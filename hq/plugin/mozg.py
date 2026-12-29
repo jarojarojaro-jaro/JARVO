@@ -209,8 +209,8 @@ def _zapisz_atomowo(sciezka: Path, tekst: str, tryb: int) -> None:
     fd, tmp = tempfile.mkstemp(dir=str(sciezka.parent), prefix=f".{sciezka.name}.")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            _przenosne().tryb_pliku(tmp, tryb)     # zanim plik dostanie treść z kluczem
             f.write(tekst)
-        _przenosne().tryb_pliku(tmp, tryb)
         _przenosne().zastap(tmp, sciezka)      # .env czyta co chwilę wątek wspólnych kluczy (share_keys.py)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)

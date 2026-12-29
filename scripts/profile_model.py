@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""Model agenta wybrany w dashboardzie przetrwa aktualizację floty.
+"""Config profilu z nowej budowy floty, bez utraty wyborów właściciela.
 
-    python profile_model.py snapshot <katalog profilu>   # przed `hermes profile update --force-config`
-    python profile_model.py restore  <katalog profilu>   # po nim
+    python profile_model.py <config.yaml z buildu> <katalog profilu>   # po `hermes profile install|update`
 
-`hermes profile update --force-config` nadpisuje config.yaml profilu tym z buildu floty. Blok `model`
-wracamy do wersji sprzed aktualizacji, jeśli ktoś go zmienił (strona Models / `/model` przy wybranym
-agencie), czyli gdy różni się od tego, co flota ustawiła poprzednio (.jarvo-fleet-model.json). Model
-nietknięty przez człowieka idzie za flotą (np. po zmianie JARVO_MODEL_PROVIDER).
+`hermes profile update --force-config` podmienia cały config.yaml, więc ginął adres własnego dostawcy (`base_url`)
+i każdy zapis zrobiony między odczytem a podmianą (np. mózg podłączony w panelu, gdy flota właśnie się wdraża).
+Dlatego Hermes aktualizuje profil bez podmiany configu, a config z budowy zakłada ten skrypt: obecny plik czyta
+i zastępuje pod jednym zamkiem `config.yaml.lock`, tym samym, który biorą Hermes i panel (fleetlib.zamek_configu).
+
+Z obecnego configu zostają:
+- zgody właściciela (`command_allowlist`, `hooks_auto_accept`, uprawnienia wtyczek w `plugins.entries`): dokładnie
+  te ścieżki, które Hermes przenosi przy `--force-config`; zgody z budowy nie są zgodami właściciela,
+- cała sekcja `model`, gdy ktoś ją zmienił (strona Models, `/model`, `hermes config set`), czyli gdy różni się od
+  tej, którą flota ustawiła poprzednio (.jarvo-fleet-model.json). Model nietknięty przez człowieka idzie za flotą
+  (np. po zmianie JARVO_MODEL_PROVIDER).
 """
 
 from __future__ import annotations
@@ -17,11 +23,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fleetlib import rt_yaml  # noqa: E402
+import fleetlib  # noqa: E402
 
-load, dump = rt_yaml()
+load, dump = fleetlib.rt_yaml()
 
-SNAP, MARK = ".jarvo-model-before.json", ".jarvo-fleet-model.json"
+MARK = ".jarvo-fleet-model.json"
+WLASNY_DOSTAWCA = ("base_url", "api_key", "api_mode")       # pola sekcji `model`, których flota nie ustawia
+_BRAK = object()
 
 
 def model_of(cfg) -> dict | None:
@@ -35,8 +43,6 @@ def recalibrate(prof: Path, model_id: str | None) -> None:
     if not model_id or not soul_path.exists():
         return
     try:  # kalibracja to dodatek: jej błąd nie może zatrzymać instalacji profilu
-        import fleetlib
-
         new = fleetlib.recalibrate_soul(soul_path.read_text(encoding="utf-8"), model_id)
         if new is not None:
             soul_path.write_text(new, encoding="utf-8", newline="\n")
@@ -45,33 +51,86 @@ def recalibrate(prof: Path, model_id: str | None) -> None:
         print(f"  ! kalibracja SOUL pominięta: {exc}")
 
 
+def _wez(cfg, sciezka: tuple):
+    for k in sciezka:
+        if not isinstance(cfg, dict) or k not in cfg:
+            return _BRAK
+        cfg = cfg[k]
+    return cfg
+
+
+def _sciezki_zgod(cfg) -> set[tuple]:
+    """Jak hermes_cli/profiles_initialization.py `_consent_paths`; stare bramki `allow_*` (także w `llm`) po nazwie."""
+    out = {("hooks_auto_accept",), ("HERMES_ACCEPT_HOOKS",), ("command_allowlist",)}
+    wpisy = _wez(cfg, ("plugins", "entries"))
+    for id_, wpis in wpisy.items() if isinstance(wpisy, dict) else ():
+        baza = ("plugins", "entries", id_)
+        if isinstance(wpis, dict):
+            out |= {(*baza, k) for k in wpis if k in ("granted_capabilities", "capabilities_consent")
+                    or str(k).startswith("allow_")}
+            if isinstance(wpis.get("llm"), dict):
+                out |= {(*baza, "llm", k) for k in wpis["llm"] if str(k).startswith("allow_")}
+    return out
+
+
+def _przenies_zgody(obecny, nowy) -> None:
+    for sciezka in sorted(_sciezki_zgod(obecny) | _sciezki_zgod(nowy), key=str):
+        zgoda, (*rodzice, ostatni) = _wez(obecny, sciezka), sciezka
+        if zgoda is _BRAK:
+            wezel = _wez(nowy, tuple(rodzice))
+            if isinstance(wezel, dict):
+                wezel.pop(ostatni, None)
+            continue
+        wezel = nowy
+        for k in rodzice:
+            if not isinstance(wezel.get(k), dict):
+                wezel[k] = {}
+            wezel = wezel[k]
+        wezel[ostatni] = zgoda
+
+
+def _wybor_wlasciciela(obecny, z_budowy: dict | None, ostatni_floty: dict | None) -> bool:
+    """Czy sekcja `model` obecnego configu to wybór człowieka, a nie model poprzedniej budowy."""
+    model = model_of(obecny)
+    if not model or ostatni_floty is None:
+        return False
+    if any(obecny["model"].get(k) for k in WLASNY_DOSTAWCA):
+        return True
+    return model != ostatni_floty and model != z_budowy
+
+
+def config_profilu(zrodlo: Path, prof: Path, klucze: dict | None = None, ustaw=None) -> None:
+    """Config `zrodlo` w profilu `prof` (zasady w docstringu modułu). `ustaw(config, klucze)` dopisuje w tym samym
+    zapisie klucze zależne od instalacji, więc nikt nie zobaczy configu bez nich."""
+    nowy = load(zrodlo)
+    if not isinstance(nowy, dict):
+        return
+    cel = prof / "config.yaml"
+    model_floty = model_of(nowy)
+    try:
+        ostatni_floty = json.loads((prof / MARK).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        ostatni_floty = None
+    wybrany = None
+    with fleetlib.zamek_configu(cel):
+        obecny = load(cel)
+        if isinstance(obecny, dict):
+            _przenies_zgody(obecny, nowy)
+            if _wybor_wlasciciela(obecny, model_floty, ostatni_floty):
+                wybrany = model_of(obecny)
+                nowy["model"] = obecny["model"]
+        if ustaw is not None and klucze:
+            ustaw(nowy, klucze)
+        dump(nowy, cel)
+    if wybrany:
+        print(f"  model wybrany przez właściciela zostaje: {wybrany.get('provider')} / {wybrany.get('default')}")
+        recalibrate(prof, wybrany.get("default"))
+    if model_floty is not None:
+        (prof / MARK).write_text(json.dumps(model_floty), encoding="utf-8")
+
+
 def main(argv: list[str]) -> int:
-    action, prof = argv[0], Path(argv[1])
-    cfg_path = prof / "config.yaml"
-    if action == "snapshot":
-        before = model_of(load(cfg_path))
-        (prof / SNAP).write_text(json.dumps(before), encoding="utf-8")
-        return 0
-    cfg = load(cfg_path)
-    fleet_model = model_of(cfg)
-    try:
-        before = json.loads((prof / SNAP).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        before = None
-    try:
-        last_fleet = json.loads((prof / MARK).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        last_fleet = None
-    chosen = before and last_fleet is not None and before != last_fleet
-    if chosen and cfg is not None and before != fleet_model:
-        for k, v in before.items():
-            cfg["model"][k] = v
-        dump(cfg, cfg_path)
-        print(f"  model wybrany w panelu zostaje: {before.get('provider')} / {before.get('default')}")
-        recalibrate(prof, before.get("default"))
-    if fleet_model is not None:
-        (prof / MARK).write_text(json.dumps(fleet_model), encoding="utf-8")
-    (prof / SNAP).unlink(missing_ok=True)
+    config_profilu(Path(argv[0]), Path(argv[1]))
     return 0
 
 

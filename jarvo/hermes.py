@@ -85,7 +85,7 @@ każdą ścieżką, chyba że proces ma NoDefaultCurrentDirectoryInExePath: usta
 każdego wywołania (cmd.exe w pnpm i git też nie szuka wtedy w bieżącym katalogu). Programy uruchamiamy na Windows bez
 okna konsoli tylko wtedy, gdy sami jej nie mamy (pythonw, przycisk w panelu), żeby Ctrl+C docierało do nich z konsoli;
 na POSIX we własnej grupie procesów. Po przerwaniu albo limicie czasu zatrzymujemy całe drzewo procesów, zanim zwolnimy
-zamek hermes.lock.
+zamek hermes.lock (jarvo/proces.py).
 """
 from __future__ import annotations
 
@@ -95,7 +95,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import stat
 import subprocess
 import sys
@@ -107,7 +106,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable
 
-from . import przenosne, srodowisko
+from . import proces, przenosne, srodowisko
 from .sciezki import WINDOWS, Uklad
 
 ZNACZNIK = srodowisko.ZNACZNIK_HERMESA   # w checkoucie: commit, dodatki, Python uruchamiający pm i katalog środowiska
@@ -150,6 +149,7 @@ GIT_C = ("-c", "core.longpaths=true", "-c", "core.autocrlf=false", "-c", "gc.aut
 # zmienne UV_* z otoczenia, które zostają: dotyczą sieci, nie tego, co i skąd instalujemy
 UV_ZOSTAJE = ("UV_NATIVE_TLS", "UV_HTTP_TIMEOUT")
 CZAS_CLI = 180                          # s na jedno wywołanie CLI Hermesa (config, --version)
+CZAS_PROGRAMU = 3600.0                  # s na jeden program instalacji (git, pm, pnpm, uv): dłużej = zawieszony
 
 # (klucz, wartość dla `config set`, wartość z `config get --json`, czy wymagany w każdej wersji); na Windows
 # dochodzi terminal.shell_init_files z plikiem profilu (_klucze_profilu)
@@ -294,107 +294,48 @@ def _ta_sama(a, b) -> bool:
     return os.path.normcase(os.path.abspath(str(a))) == os.path.normcase(os.path.abspath(str(b)))
 
 
-def _ma_konsole() -> bool:
-    """Czy ten proces ma konsolę (Windows): pythonw i procesy w tle bez okna jej nie mają."""
-    if not WINDOWS:
-        return False
-    try:
-        import ctypes
-        return bool(ctypes.windll.kernel32.GetConsoleWindow())
-    except (AttributeError, OSError):
-        return False
-
-
-def _uruchomienie() -> dict:
-    """Argumenty Popen: na Windows CREATE_NO_WINDOW tylko bez własnej konsoli (inaczej mignęłoby okno, a z konsolą
-    Ctrl+C dociera też do programu); na POSIX nowa sesja, żeby zatrzymać całą grupę procesów (_zakoncz)."""
-    if WINDOWS:
-        return {"creationflags": 0 if _ma_konsole() else subprocess.CREATE_NO_WINDOW}
-    return {"start_new_session": True}
-
-
-def _zakoncz(proc: subprocess.Popen) -> None:
-    """Zatrzymuje program razem z jego procesami potomnymi (git, uv i npm mają własne) po Ctrl+C albo limicie czasu,
-    żeby nic nie pisało dalej w checkoucie ani nie trzymało jego plików, gdy zwalniamy hermes.lock."""
-    if proc.poll() is None:
-        try:
-            if WINDOWS:
-                taskkill = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "taskkill.exe"
-                subprocess.run([str(taskkill), "/PID", str(proc.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
-                               creationflags=subprocess.CREATE_NO_WINDOW)
-            else:
-                os.killpg(proc.pid, signal.SIGTERM)
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    pass
-                os.killpg(proc.pid, signal.SIGKILL)
-        except (OSError, subprocess.SubprocessError):
-            pass
-        try:
-            proc.kill()
-        except OSError:
-            pass
-    try:
-        proc.communicate(timeout=15)          # domyka potoki (i wątki czytające communicate na Windows)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
-
-
 def _strumien(argv: list, *, cwd: Path, env: dict, log: Callable[[str], None],
-              przemilcz: Callable[[str], bool] | None = None) -> tuple[int, list[str]]:
+              przemilcz: Callable[[str], bool] | None = None, czas: float = CZAS_PROGRAMU) -> tuple[int, list[str]]:
     """Uruchamia program, a jego wyjście (stdout i stderr) przekazuje do `log` linia po linii; paski postępu co 5 s.
-    Zwraca kod wyjścia i ostatnie linie (do komunikatu błędu). Wyjątek w trakcie (Ctrl+C) zatrzymuje drzewo procesów."""
+    Zwraca kod wyjścia i ostatnie linie (do komunikatu błędu). Wyjątek w trakcie (Ctrl+C) i limit `czas` zatrzymują
+    drzewo procesów (jarvo/proces.py)."""
     ogon: deque[str] = deque(maxlen=40)
-    try:
-        proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                errors="replace", **_uruchomienie())
-    except OSError as e:
-        raise BladHermesa(f"Nie uruchomię {Path(str(argv[0])).name}: {e}") from None
     ostatni_postep = 0.0
-    with proc:
-        try:
-            for surowa in proc.stdout:
-                linia = _bez_sekretow(_ANSI.sub("", surowa).rstrip())
-                if not linia.strip():
-                    continue
-                ogon.append(linia)
-                if przemilcz and przemilcz(linia):
-                    continue
-                if _POSTEP.search(linia) and "100%" not in linia:
-                    teraz = time.monotonic()
-                    if teraz - ostatni_postep < 5:
-                        continue
-                    ostatni_postep = teraz
-                log(f"    {linia}")
-            kod = proc.wait()
-        except BaseException:
-            _zakoncz(proc)
-            raise
+
+    def na_linie(surowa: str) -> None:
+        nonlocal ostatni_postep
+        linia = _bez_sekretow(_ANSI.sub("", surowa).rstrip())
+        if not linia.strip():
+            return
+        ogon.append(linia)
+        if przemilcz and przemilcz(linia):
+            return
+        if _POSTEP.search(linia) and "100%" not in linia:
+            teraz = time.monotonic()
+            if teraz - ostatni_postep < 5:
+                return
+            ostatni_postep = teraz
+        log(f"    {linia}")
+
+    nazwa = Path(str(argv[0])).name
+    try:
+        kod = proces.strumien(argv, na_linie, cwd=cwd, env=env, limit=czas)
+    except proces.LimitCzasu:
+        raise BladHermesa(f"{nazwa}: brak końca po {proces.opis_czasu(czas)}. Ostatnie linie:\n"
+                          + _koncowka(*ogon)) from None
+    except OSError as e:
+        raise BladHermesa(f"Nie uruchomię {nazwa}: {e}") from None
     return kod, list(ogon)
 
 
 def _wywolaj(argv: list, *, env: dict, cwd: Path, opis: str, czas: int = CZAS_CLI) -> subprocess.CompletedProcess:
     """Krótkie wywołanie z przechwyconym wyjściem i limitem czasu (stdin zamknięty: nic nie czeka na człowieka)."""
-    argv = [str(a) for a in argv]
     try:
-        proc = subprocess.Popen(argv, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                **_uruchomienie())
+        return proces.przechwyc(argv, cwd=cwd, env=env, limit=czas)
+    except proces.LimitCzasu:
+        raise BladHermesa(f"{opis}: brak odpowiedzi po {czas} s.") from None
     except OSError as e:
-        raise BladHermesa(f"{opis}: nie uruchomię {Path(argv[0]).name}: {e}") from None
-    with proc:
-        try:
-            wyjscie, bledy = proc.communicate(timeout=czas)
-        except subprocess.TimeoutExpired:
-            _zakoncz(proc)
-            raise BladHermesa(f"{opis}: brak odpowiedzi po {czas} s.") from None
-        except BaseException:
-            _zakoncz(proc)
-            raise
-    return subprocess.CompletedProcess(argv, proc.returncode, wyjscie, bledy)
+        raise BladHermesa(f"{opis}: nie uruchomię {Path(str(argv[0])).name}: {e}") from None
 
 
 def _koncowka(*teksty: str, linie: int = 8) -> str:

@@ -187,6 +187,17 @@ def _yaml_backend():
         return "ruamel", YAML(typ="safe", pure=True)
 
 
+def zamek_configu(config: Path):
+    """Zamek na cały odczyt, zmianę i zapis `config.yaml` (hosta albo profilu): plik `config.yaml.lock` obok, ten sam
+    i tak samo blokowany co w Hermesie (hermes_cli/config_backend.py path_write_lock) i w panelu. Nie jest
+    rekurencyjny: pod nim nie wołamy Hermesa ani funkcji, która bierze go drugi raz."""
+    import sys
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.append(str(REPO_ROOT))
+    from jarvo import przenosne
+    return przenosne.Zamek(Path(config).with_name(Path(config).name + ".lock"))
+
+
 def rt_yaml():
     """(load, dump) dla plików konfiguracji Hermesa: ruamel zachowuje komentarze i cudzysłowy (środowisko Hermesa),
     bez niego PyYAML. load(ścieżka) zwraca None dla brakującego pliku."""
@@ -316,6 +327,7 @@ class Fleet:
     raw: dict
     agents: list[Agent]
     nakladka: Path | None = None              # nakładka prywatna, z której doszli agenci (load_fleet)
+    dostawcy_nakladki: tuple[str, ...] = ()   # jej własni dostawcy modeli: pierwsi na liście zapasowych (zapasowe)
     wlasciciel: dict = field(default_factory=dict)   # kim jest właściciel i `odmiana` imienia (nakładka; repo jest publiczne)
     dostepni: set[str] = field(default_factory=set)  # dostawcy z `models.dostawcy` z plikiem klucza (ustaw_dostepnych)
 
@@ -431,20 +443,23 @@ class Fleet:
 
     def zapasowe(self, agent: Agent) -> list[dict]:
         """fallback_providers agenta: przy własnym modelu najpierw jego poziom u dostawcy floty (429 albo błąd
-        własnego dostawcy przechodzi na zestaw floty), potem model zapasowy zestawu."""
+        własnego dostawcy przechodzi na zestaw floty), potem dostawcy prywatnej nakładki, model zapasowy zestawu
+        i publiczni dostawcy."""
         out = [{"provider": self.provider, "model": self.model_for(agent.model_tier)}] \
             if self.wlasny_aktywny(agent) else []
+        out += self._zapasowi_dostawcy(agent, out, self.dostawcy_nakladki)
         if self.fallback and self.fallback not in out:
             out.append(self.fallback)
         # zapasowy u INNEGO dostawcy (plan naprawy 1.5): model zapasowy zestawu stoi zwykle u tego samego dostawcy co
         # główny, więc awaria albo limit konta dostawcy kładł oba naraz; dostawca z `models.dostawcy` z polem
         # `zapasowy` i plikiem klucza na tej instalacji idzie na koniec listy
-        for nazwa, d in self.dostawcy.items():
-            wpis = {"provider": nazwa, "model": str(d.get("zapasowy") or "")}
-            if wpis["model"] and nazwa in self.dostepni and nazwa != self.provider and wpis not in out \
-                    and (agent.model_wlasny or {}).get("provider") != nazwa:
-                out.append(wpis)
-        return out
+        return out + self._zapasowi_dostawcy(agent, out, self.dostawcy)
+
+    def _zapasowi_dostawcy(self, agent: Agent, juz: list[dict], nazwy) -> list[dict]:
+        """Wpisy `zapasowy` dostępnych dostawców `nazwy` (z plikiem klucza), których nie ma w `juz`."""
+        wpisy = [{"provider": n, "model": str(self.dostawcy[n].get("zapasowy") or "")} for n in nazwy
+                 if n in self.dostepni and n != self.provider and (agent.model_wlasny or {}).get("provider") != n]
+        return [w for w in wpisy if w["model"] and w not in juz]
 
 
 def katalog_nakladki() -> Path | None:
@@ -571,7 +586,17 @@ def load_fleet(path: Path | None = None, nakladka: Path | None = _Z_ENV, wlasni:
     n = _nakladka(nakladka)
     fleet = Fleet(raw=raw, agents=agents, nakladka=n)
     if n is not None:
-        dane = _plik_nakladki(n, "fleet.yaml", {"agents", "wlasciciel"})
+        dane = _plik_nakladki(n, "fleet.yaml", {"agents", "dostawcy", "wlasciciel"})
+        wlasni_dostawcy = dane.get("dostawcy") or {}
+        if not isinstance(wlasni_dostawcy, dict) or not all(isinstance(d, dict) for d in wlasni_dostawcy.values()):
+            raise SystemExit(f"nakładka {n}: dostawcy to mapa nazwa → {{api, key_env, plik_klucza, zapasowy}}, jak "
+                             "models.dostawcy w publicznym fleet.yaml")
+        if wlasni_dostawcy:
+            # przed publicznymi, więc ich model zapasowy jest pierwszy (zapasowe); ta sama nazwa: wygrywa nakładka
+            modele = raw.setdefault("models", {})
+            modele["dostawcy"] = {**wlasni_dostawcy, **{k: v for k, v in (modele.get("dostawcy") or {}).items()
+                                                        if k not in wlasni_dostawcy}}
+            fleet.dostawcy_nakladki = tuple(map(str, wlasni_dostawcy))
         wpisy = list(dane.get("agents") or [])
         wlasciciel = {str(k): v for k, v in (dane.get("wlasciciel") or {}).items()}
         odmiana = wlasciciel.pop(WLASCICIEL_KLUCZ_ODMIANY, None) or {}

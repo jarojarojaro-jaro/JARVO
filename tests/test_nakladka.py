@@ -218,3 +218,27 @@ def test_status_pokazuje_nakladke_z_buildu(tmp_path):
     u.build.mkdir(parents=True)
     (u.build / "BUILD.json").write_text(json.dumps({"nakladka": {"sciezka": "/n", "commit": "abc"}}), encoding="utf-8")
     assert cli.stan_nakladki(u) == {"sciezka": "/n", "commit": "abc"}
+
+
+def test_wlasny_dostawca_nakladki_pierwszym_zapasem(tmp_path):
+    """Dostawca z `dostawcy:` nakładki jest pierwszy w fallback_providers, ale tylko z plikiem klucza na tej instalacji."""
+    n, konfig = tmp_path / "nakladka", tmp_path / "konfig"
+    n.mkdir()
+    dostawca = {"api": "https://moj.example/v1", "key_env": "MOJ_API_KEY", "plik_klucza": "moj.env", "zapasowy": "moj/model"}
+    (n / "fleet.yaml").write_text(yaml.safe_dump({"agents": [], "dostawcy": {"moj": dostawca}}), encoding="utf-8")
+    publiczna, f = fl.load_fleet(nakladka=None, wlasni=None), fl.load_fleet(nakladka=n, wlasni=None)
+    assert f.dostawcy["moj"]["api"] == "https://moj.example/v1" and set(publiczna.dostawcy) < set(f.dostawcy)
+    agent, wzor = f.agents[0], publiczna.zapasowe(publiczna.agents[0])
+    f.ustaw_dostepnych(konfig)
+    assert f.zapasowe(agent) == wzor, "bez klucza bez zmian"
+    konfig.mkdir()
+    (konfig / "moj.env").write_text("MOJ_API_KEY=probny\n", encoding="utf-8")
+    f.ustaw_dostepnych(konfig)
+    assert f.zapasowe(agent) == [{"provider": "moj", "model": "moj/model"}, *wzor]
+    # ta sama nazwa co publiczny dostawca: wpis nakładki wygrywa
+    nazwa = next(iter(publiczna.dostawcy))
+    (n / "fleet.yaml").write_text(yaml.safe_dump({"agents": [], "dostawcy": {nazwa: dostawca}}), encoding="utf-8")
+    assert fl.load_fleet(nakladka=n, wlasni=None).dostawcy[nazwa]["key_env"] == "MOJ_API_KEY"
+    (n / "fleet.yaml").write_text("agents: []\ndostawcy: [moj]\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="dostawcy to mapa"):
+        fl.load_fleet(nakladka=n, wlasni=None)

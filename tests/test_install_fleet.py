@@ -15,9 +15,11 @@ import glob
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -63,8 +65,13 @@ for env in (home / ".env", *sorted((home / "profiles").glob("*/.env"))):
 
 
 def kopiuj(src, dst):
-    # jak Hermes: pliki dystrybucji nadpisane, skille scalone, manifest z source i nowym installed_at
+    # jak Hermes: pliki dystrybucji nadpisane (config tylko z --force-config), skille scalone, manifest z source i
+    # nowym installed_at
+    zostaje = dst / "config.yaml"
+    config = zostaje.read_bytes() if argv[1] == "update" and "--force-config" not in argv else None
     shutil.copytree(src, dst, dirs_exist_ok=True)
+    if config is not None:
+        zostaje.write_bytes(config)
     tekst = re.sub(r"^(source|installed_at):.*\n?", "", (src / "distribution.yaml").read_text(encoding="utf-8"),
                    flags=re.M)
     (dst / "distribution.yaml").write_text(tekst.rstrip("\n") + f"\nsource: {src}\ninstalled_at: '{time.time_ns()}'\n",
@@ -743,3 +750,80 @@ def test_samodzielna_instalacja_profilu_bez_alias_i_z_home(tmp_path, monkeypatch
     instalacje = [x for x in wywolania if x[:4] == ("-p", "default", "profile", "install")]
     assert len(instalacje) == 1 and "--alias" not in instalacje[0]
     assert (u.dane / "profiles" / "jarvo" / "home").is_dir()
+
+
+def test_wlasny_dostawca_przetrwa_wdrozenie_nowej_budowy(dwa_przebiegi, tmp_path):
+    """Adres i klucz własnego dostawcy zapisane w profilu zostają, reszta configu idzie z nowej budowy."""
+    import yaml
+    dane, build = tmp_path / "dane", tmp_path / "build"
+    shutil.copytree(dwa_przebiegi["dane"] / "profiles" / "jarvo-web", dane / "profiles" / "jarvo-web", symlinks=True)
+    zbuduj(build)
+    cfg = dane / "profiles" / "jarvo-web" / "config.yaml"
+    d = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    d["model"] = {"provider": "custom", "default": "moj", "base_url": "https://moj.example/v1", "api_key": "probny"}
+    cfg.write_text(yaml.safe_dump(d), encoding="utf-8")
+    nowy = build / "profiles" / "jarvo-web" / "config.yaml"
+    nowy.write_text(nowy.read_text(encoding="utf-8").replace("default: atrapa/jarvo-web", "default: atrapa/nowy")
+                    + "agent:\n  max_turns: 7\n", encoding="utf-8")
+    ustawienia = tmp_path / "u.json"
+    ustawienia.write_text(json.dumps({"wersja": 1, "wszystkie": {"updates.check": False}, "profile": {}}), encoding="utf-8")
+    f = flota_na(dane, build, "--ustawienia-profili", str(ustawienia))
+    f.config_profilu("jarvo-web", nowy, cfg.parent)
+    po = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    assert po["model"] == d["model"] and po["agent"] == {"max_turns": 7} and po["updates"] == {"check": False}
+    # drugi przebieg nie dotyka pliku
+    mtime = cfg.stat().st_mtime_ns
+    f.config_profilu("jarvo-web", nowy, cfg.parent)
+    assert cfg.stat().st_mtime_ns == mtime
+
+
+def test_zawieszony_program_konczy_sie_po_limicie_z_nazwa(tmp_path):
+    wiersze: list[str] = []
+    f = flota_na(tmp_path, tmp_path / "build")
+    f.log = wiersze.append
+    start = time.monotonic()
+    kod, ogon = f.uruchom([sys.executable, "-c", "import time; print('ruszam', flush=True); time.sleep(60)"], czas=1.0)
+    assert kod == 124 and time.monotonic() - start < 20
+    assert ogon[0] == "ruszam" and "brak końca po 1 s" in ogon[-1] and any("brak końca po 1 s" in w for w in wiersze)
+
+
+def test_wtyczka_wiedzy_ma_kazdy_modul(tmp_path):
+    """tematy.py i każdy sąsiedni moduł wtyczki wiedzy trafia do budowy, do <dane>/plugins i ładuje się tam."""
+    import build as budowa
+    build, dane = tmp_path / "build", tmp_path / "dane"
+    budowa.build_wiedza_plugin(build / "plugins" / "jarvo-wiedza")
+    f = flota_na(dane, build)
+    assert f.wtyczka("jarvo-wiedza") == "nowa"
+    kat = dane / "plugins" / "jarvo-wiedza"
+    moduly = {p.name for p in (REPO / "wiedza" / "plugin").glob("*.py")}
+    assert "tematy.py" in moduly and moduly <= {p.name for p in kat.glob("*.py")}
+    r = subprocess.run([sys.executable, "-c", "import runpy, sys; sys.path.insert(0, sys.argv[1]); import tematy", str(kat)],
+                       capture_output=True, text=True, cwd=str(tmp_path))
+    assert r.returncode == 0, r.stderr
+
+
+def test_mozg_zmieniony_w_trakcie_wdrozenia_zleca_jeszcze_jedna_przebudowe(instalacja):
+    """Profile z budowy sprzed wyboru mózgu nie zostają na stałe: pomocnik przebuduje flotę jeszcze raz, i tylko raz."""
+    from jarvo import agenci
+    u, app, _checkout, env = instalacja
+    wybor = u.jarvo_dane / flota.WYBOR_MOZGU
+    _pisz(wybor, '{"dostawca": "openrouter"}')
+    flota.zainstaluj_flote(u, env, log=lambda _t: None)
+    assert not agenci.prosba(u)
+    zmiana = f"\nPath({str(wybor)!r}).write_text('{{\"dostawca\": \"openai-codex\"}}', encoding='utf-8')\n"
+    _pisz(app / "scripts" / "install_fleet.py", ATRAPA_INSTALACJI + zmiana)
+    linie: list[str] = []
+    flota.zainstaluj_flote(u, env, log=linie.append)
+    assert agenci.wez_prosbe(u) and any("mózg zmienił się w trakcie wdrożenia" in x for x in linie)
+    flota.zainstaluj_flote(u, env, log=lambda _t: None)
+    assert not agenci.prosba(u)
+
+
+def test_zawieszona_budowa_mowi_co_sie_nie_skonczylo(instalacja, monkeypatch):
+    u, app, _checkout, env = instalacja
+    _pisz(app / "scripts" / "build.py", ATRAPA_BUILDU.replace('print("Build gotowy")',
+          'print("Źródła skilli do pobrania: 3", flush=True)\nimport time\ntime.sleep(60)'))
+    monkeypatch.setattr(flota, "CZAS_BUILDU", 2.0)
+    with pytest.raises(flota.BladFloty, match=r"budowa floty: brak końca po 2 s(?s:.*)Źródła skilli do pobrania: 3"):
+        flota.zainstaluj_flote(u, env, log=lambda _t: None)
+    assert not (u.dane / "argv-instalacji.json").exists()

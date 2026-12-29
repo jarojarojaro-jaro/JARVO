@@ -2242,7 +2242,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-agent-f textarea { resize: vertical; min-height: 96px; }
 .j-agent-plik input[type=file] { font-size: 12.5px; color: var(--j-tekst-2); max-width: 100%; }
 .j-agent-f :is(input[type=text], textarea):focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
-.j-agent-blad { color: var(--j-blad); font-size: 13px; }
+.j-agent-blad { color: var(--j-blad); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
 .j-agent-l { list-style: none; margin-top: 8px; }
 .j-agent-l li { display: grid; padding: 10px 16px; }
 .j-agent-l li + li { box-shadow: inset 0 1px 0 var(--j-linia); }
