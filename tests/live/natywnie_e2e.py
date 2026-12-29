@@ -1003,7 +1003,7 @@ def odpowiedz_e2e(wiadomosci: list[dict], model: str, dalej: Callable[[list[dict
                       for c in w.get("tool_calls") or []]
         if poprzednie and poprzednie[-1] == "browser_exec":      # wynik przeglądarki trafia do podsumowania karty
             return {"narzedzie": ("kanban_complete",
-                                  {"summary": "browser_exec: " + str(ostatnia.get("content") or "")[-600:]})}
+                                  {"summary": "browser_exec: " + str(ostatnia.get("content") or "")})}
     return dalej(wiadomosci, model)
 
 

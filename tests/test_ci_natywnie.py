@@ -555,7 +555,14 @@ def test_bez_sekretow_maskuje(e2e, monkeypatch):
 def test_przegladarka_wymaga_odczytu_dla_wlasnej_sesji(e2e):
     wynik = dict(success=True, exit_code=0, session="e2e-karta", output="new_tab: id42 data:text/html,...\nJarvo-karta\n")
     assert e2e._odczyt_strony(json.dumps(wynik), "karta")
-    ramka = '<untrusted_tool_result source="browser_exec">\nExternal source.\n\n' + json.dumps(wynik) + '\n</untrusted_tool_result>'
+    ramka = ('<untrusted_tool_result source="browser_exec">\nExternal source.\n\n'
+             + json.dumps(wynik | {"output": "new_tab: " + "x" * 640 + "\nJarvo-karta\n"})
+             + '\n</untrusted_tool_result>')
+    historia = [{"role": "user", "content": "work kanban task t_ab12"},
+                {"role": "assistant", "tool_calls": [{"function": {"name": "browser_exec"}}]},
+                {"role": "tool", "content": ramka}]
+    plan = e2e.odpowiedz_e2e(historia, e2e.MODEL_PRZEGL, None)
+    assert e2e._odczyt_strony(plan["narzedzie"][1]["summary"].removeprefix("browser_exec: "), "karta")
     assert e2e._odczyt_strony(ramka, "karta") and not e2e._odczyt_strony(ramka[10:], "karta")
     assert not e2e._odczyt_strony(json.dumps(wynik), "rozmowa")
     assert not e2e._odczyt_strony("Chromium is not installed", "karta")
