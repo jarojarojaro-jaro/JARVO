@@ -190,8 +190,10 @@ const stanPracy = (p) => (p.tlo && p.stan === "pracuje" ? opisTla(p) : p.stan ==
 // `staly`: rozmowa z rozmówcą (Operator, Jarvo, Kernel…) idzie zawsze do niego: bez wyboru „Do:” i bez kierowania
 // wzmianką (23.11 właściciel: „w tych czatach wybór, do kogo wiadomość, wypierdolmy; zawsze jest do danego agenta”).
 // `czat`: zwykła rozmowa: bez wyboru wiadomość idzie do modelu (DO_CZAT), agenta woła wybór albo wiodąca @wzmianka
-const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, koordynator = "jarvo", start = false, staly = false, czat: czatWatku = false }) {
+// `proba`: rozmowa próbna (docs/HQ.md): nowa zakłada wątek `wp_…`
+const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, koordynator = "jarvo", start = false, staly = false, czat: czatWatku = false, proba = false }) {
   const k = watek || "nowa";
+  const idSzkicu = !watek && proba ? "wp_nowa" : k;
   const kluczA = `${panel}:${k}`;
   const brama = useSklep((s) => (s.gotowosc && s.gotowosc.brama) || null);
   const aktywne = useSklep((s) => (watek ? Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)) : []), Os.rowneAktywne);
@@ -204,7 +206,8 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   const opcje = useMemo(() => (!watek || czatWatku ? [{ name: DO_CZAT }, ...agenci] : agenci), [watek, czatWatku, agenci]);
   const aliasy = useMemo(() => Wzmianki.mapaAliasow(agenci), [agenci]);
   const nazwy = useMemo(() => Wzmianki.nazwyAgentow(agenci), [agenci]);
-  const szkic = useMemo(() => sklep.stan().szkice[k] || {}, [k]);
+  const szkic = useMemo(() => sklep.stan().szkice[idSzkicu] || {}, [idSzkicu]);
+  const znanySzkic = useRef(sklep.stan().szkice[idSzkicu]);
   const [tekst, setTekst] = useState(szkic.tekst || "");
   const [pliki, setPliki] = useState(szkic.pliki || []);
   const [obrazy, setObrazy] = useState([]);
@@ -219,7 +222,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   const a = useMemo(() => (staly ? Pisanie.adresat("", null, aliasy, koordynator, nazwy)
     : Pisanie.adresat(tekst, wybrany === DO_CZAT ? null : wybrany, aliasy, baza, nazwy)), [staly, tekst, wybrany, aliasy, baza, koordynator, nazwy]);
-  const wyslanoSzkic = useSzkicPamieci(tekst, a.agenci.length === 1 && a.agenci[0] !== DO_CZAT ? a.agenci[0] : null, watek);
+  const wyslanoSzkic = useSzkicPamieci(tekst, !proba && !idSzkicu.startsWith("wp_") && a.agenci.length === 1 && a.agenci[0] !== DO_CZAT ? a.agenci[0] : null, watek);
   const ustawWybor = (agent) => {
     sklep.zmien("adresaci", { [kluczA]: agent || undefined });
     if (!watek) Pamiec.daj(DO_PAMIEC, agent || null);
@@ -253,7 +256,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     if (stan.current.pliki.length || stan.current.obrazy.length) { pokazUwage(T("komendy.bez_plikow"), true, 6000); return; }
     setTekst(""); setWzm(null); setKomZamkniete(false); setIKom(0);
     stan.current = { ...stan.current, tekst: "" };
-    zapiszSzkic(k, "", stan.current.pliki);
+    zapiszSzkic(idSzkicu, "", stan.current.pliki);
     pokazUwage(T("komendy.wykonuje", { komenda: t.split(/\s+/)[0] }), false, 20000);
     try {
       const odp = await Komendy.wykonaj({ watek, agent: agentKom, tekst: t });
@@ -273,14 +276,21 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   // szkic tego wątku: zapis po chwili bez pisania i przy wyjściu z wątku; wybór adresata nie przechodzi na inny wątek
   useEffect(() => {
-    const t = setTimeout(() => zapiszSzkic(k, tekst, pliki), 400);
+    const t = setTimeout(() => zapiszSzkic(idSzkicu, tekst, pliki), 400);
     return () => clearTimeout(t);
-  }, [tekst, pliki, k]);
+  }, [tekst, pliki, idSzkicu]);
+  // Schowana rozmowa zostaje zamontowana (React.Activity, 90-app.js): przy pokazaniu pole bierze szkic, który ktoś dopisał
+  // w tym czasie („Odpowiedz” w Aktualizacjach, „Edytuj” w Mózgu), zanim zapis wyżej nadpisze go starym tekstem.
+  React.useLayoutEffect(() => {
+    const sz = sklep.stan().szkice[idSzkicu];
+    if (sz && sz !== znanySzkic.current) setTekst(sz.tekst || "");
+  }, [idSzkicu]);
   useEffect(() => () => {
     clearTimeout(czasUwagi.current);
-    zapiszSzkic(k, stan.current.tekst, stan.current.pliki);
     if (sklep.stan().adresaci[kluczA]) sklep.zmien("adresaci", { [kluczA]: undefined });
-  }, [k]);
+    zapiszSzkic(idSzkicu, stan.current.tekst, stan.current.pliki);
+    znanySzkic.current = sklep.stan().szkice[idSzkicu];
+  }, [idSzkicu]);
 
   // wysokość pola rośnie z treścią (do max-height w CSS)
   React.useLayoutEffect(() => {
@@ -356,10 +366,10 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     // powyżej progu WIELU (wzmianki.py i 12-wzmianki.js) pytamy, zanim praca pójdzie do kilku agentów naraz
     if (a.wielu && !(await akcje.zapytaj({ rodzaj: "wielu", dane: { n: a.agenci.length } }))) return;
     wyslanoSzkic();
-    akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat });
+    akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat, proba: !watek && proba });
     setTekst(""); setPliki([]); setObrazy([]); setWzm(null);
     stan.current = { tekst: "", pliki: [], obrazy: [] };
-    zapiszSzkic(k, "", []);
+    zapiszSzkic(idSzkicu, "", []);
     if (wybrany && watek) ustawWybor(null);       // nowa rozmowa: wybór „Do:” zostaje (DO_PAMIEC)
   };
   // ↑ w pustym polu: ostatnia własna wiadomość jako szkic (historia Hermesa jest tylko do dopisywania)
@@ -427,6 +437,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   else if (a.zrodlo === "wybor") pod = { t: T("kompozytor.wybor_opis") };
   // na starcie stan bramy pokazuje karta gotowości (jedno miejsce, nie dwa)
   else if (!start && (brama === "startuje" || brama === "niedostepna")) pod = { t: T(`kompozytor.brama_${brama}`) };
+  else if (proba) pod = { t: T("proba.opis") };
   else if (czat && !a.zrodlo) pod = { t: `${T("czat.opis")} ${T("czat.wezwij")}` };
   const placeholder = T(start ? "kompozytor.ph_start" : "kompozytor.ph");
   const aktywnaWzm = wzm && podp.length ? `${id}-w-${wzm.i || 0}` : !wzm && podpKom.length ? `${id}-k-${iK}` : undefined;

@@ -34,7 +34,8 @@ function kartaBezczynna() {
   const s = sklep.stan();
   if (Object.values(s.wysylane).some((l) => (l || []).length)) return false;
   if (Os.doZatrzymania(Object.values(s.przebiegi)).length) return false;
-  const sz = s.szkice[Trasa.biezaca().watek || "nowa"];
+  const trasa = Trasa.biezaca();
+  const sz = s.szkice[trasa.watek || (trasa.proba ? "wp_nowa" : "nowa")];
   if (sz && (String(sz.tekst || "").trim() || (sz.pliki || []).length)) return false;
   return ![...document.querySelectorAll("[data-jarvo-korzen] [data-kompozytor]")].some((el) => String(el.value || "").trim());
 }
@@ -141,6 +142,7 @@ function Gora({ trasa }) {
     ${wWatku && watek && edycja ? html`<${EdycjaTytulu} watek=${watek} onKoniec=${() => setEdycja(false)} klasa="j-gora-pole" fokusPo=".j-gora-t"/>`
       : tytul ? html`<h1 class="j-gora-t" tabIndex="-1" onDoubleClick=${() => watek && !watek.usuniety_at && setEdycja(true)}>${tytul}</h1>` : null}
     ${wWatku && watek && watek.usuniety_at && html`<span class="j-tag">${T("watek.w_koszu_tag")}</span>`}
+    ${(wWatku ? watek && watek.proba : trasa.proba) && html`<span class="j-tag" title=${T("proba.opis")}>${T("proba.tag")}</span>`}
     <span class="j-rozpych"></span>
     ${wWatku && watek && html`<${MenuWatku} watek=${watek} onZmienNazwe=${() => setEdycja(true)}/>`}
   </header>`;
@@ -384,8 +386,8 @@ function AplikacjaJarvo() {
 
   // przejście w inne miejsce zamyka wysunięty pasek (telefon); ostatni wątek i rozmówca zostają w pamięci przeglądarki
   useEffect(() => {
-    sklep.zmien("pasek", { otwarty: false });
-    if (trasa.watek) Pamiec.daj("jarvo.ostatni_watek", trasa.watek);
+    if (sklep.stan().pasek.otwarty) sklep.zmien("pasek", { otwarty: false });
+    if (trasa.watek && !trasa.watek.startsWith("wp_")) Pamiec.daj("jarvo.ostatni_watek", trasa.watek);   // próba nie zostawia śladu
     if (trasa.rozmowca) Pamiec.daj("jarvo.ostatni_rozmowca", trasa.rozmowca);
   }, [trasa.widok, trasa.watek, trasa.rozmowca]);
 
@@ -462,8 +464,8 @@ function AplikacjaJarvo() {
   // stroną wczytaną z wyprzedzeniem (aplWyprzedz, 17-aplikacje-pamiec.js) ma ramkę w stałym gnieździe niżej, a trasa
   // tylko ją pokazuje
   else if (trasa.widok === "app") widok = ramkaApl ? null : html`<${Leniwy} pakiet="aplikacje" nazwa="AplikacjaAgenta" key=${trasa.agent}
-    agent=${trasa.agent} zakladka=${trasa.zakladka || null} zastepczy=${zastepczy}/>`;
-  else widok = html`<${EkranStartu} key=${trasa.agent || "start"} agent=${trasa.widok === "nowa" ? trasa.agent : null}/>`;
+    agent=${trasa.agent} zakladka=${trasa.zakladka || null} ekran=${true} zastepczy=${zastepczy}/>`;
+  else widok = html`<${EkranStartu} key=${trasa.agent || "start"} agent=${trasa.widok === "nowa" ? trasa.agent : null} proba=${!!trasa.proba}/>`;
   return html`<div class="jarvo-app" data-jarvo-korzen="" data-motyw=${motyw} data-paleta=${paleta} lang=${isPL() ? "pl" : "en"} ref=${korzen}>
     <div class=${cx("j-uklad", pasek.zwiniety && "is-zwiniety", pasek.otwarty && "is-wysuniety")} ref=${uklad}>
       <${Pasek} trasa=${trasa} warstwa=${pasekWarstwa}/>
