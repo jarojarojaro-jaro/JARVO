@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import signal
 import socket
 import sqlite3
 import subprocess
@@ -49,13 +48,13 @@ def na_silniku(s, coro):
 
 # ----------------------------------------------------------------------------------------------- przypomnienie zlecenia
 
-@pytest.mark.parametrize("en", [False, True])
+@pytest.mark.parametrize("en", [None, "English", "en_US", "en_GB"])
 def test_dopisek_niesie_zlecenie_a_rozmowa_go_nie_pokazuje(swiat, en):
     s = swiat
     if en:
         plik = s.jarvo / "knowledge" / "user" / "USER.md"
         plik.parent.mkdir(parents=True)
-        plik.write_text("# Owner\n- Language: English\n", encoding="utf-8")
+        plik.write_text(f"# Owner\n- Language: {en}\n", encoding="utf-8")
     wid, pid, p = praca(s, "[wolno:1.5] zrób raport\nze sprzedaży")
     q = dopisz(s, wid, "gdzie jest plik?", "d-1")
     s.do_stanu(q, "wlaczony")
@@ -126,6 +125,40 @@ def test_blad_bramy_oddaje_dopisek_wlascicielowi(swiat):
     assert s.k.post(f"{P}/przebiegi/{q}/wyslij-teraz").status_code in (200, 202)
     s.do_stanu(q, "gotowe")
     assert len(s.brama.runs(AGENT)) == 3
+
+
+@pytest.mark.parametrize("dotarlo", [True, False], ids=["read-timeout", "connect-error"])
+def test_niedostepnosc_bramy_nie_blokuje_dopisku_bez_konca(swiat, monkeypatch, dotarlo):
+    s = swiat
+    monkeypatch.setattr(M.przebiegi, "CZAS_ODBIORU_S", 0.1, raising=False)
+    pytania = odbior(s, BR.BladBramy("niedostepna", dotarlo=dotarlo))
+    wid, pid, p = praca(s, "[wolno:0.6] plan")
+    s.brama.przebiegi[p["run_id"]].koncowka = True
+    q = dopisz(s, wid, "dodaj koszty", "d-1")
+    s.do_stanu(pid, "gotowe")
+    assert s.do_stanu(q, "kolejka", czas=5)["powod"] == "wstrzymane"
+    assert len(pytania) >= 2 and len(s.brama.runs(AGENT)) == 1
+    r = s.wyslij(wid, "@teste2ea następna").json()["przebiegi"][0]["id"]
+    s.do_stanu(r, "gotowe")
+    assert s.p(q)["powod"] == "wstrzymane" and len(s.brama.runs(AGENT)) == 2
+
+
+def test_slad_wczesniejszej_proby_nie_kwituje_ponownego_dopisku(swiat, monkeypatch):
+    s = swiat
+    monkeypatch.setattr(M.przebiegi, "PROB_ODBIORU", 1)
+    znaki = odbior(s, BR.BladBramy("odrzucone", status=500))
+    wid, _, p = praca(s, "[wolno:0.6] plan")
+    s.brama.przebiegi[p["run_id"]].koncowka = True
+    q = dopisz(s, wid, "dodaj koszt", "d-1")
+    assert s.do_stanu(q, "kolejka")["powod"] == "wstrzymane"
+    # Po odzyskaniu historii jedynym śladem jest pierwsza próba. Druga tura nie zdążyła go odczytać.
+    monkeypatch.setattr(s.sil.czytnik, "steery_po", lambda *_: [znaki[0]])
+    odbior(s, "brak")
+    r = s.wyslij(wid, "@teste2ea [wolno:1] nowy plan").json()["przebiegi"][0]["id"]
+    s.brama.przebiegi[s.do_stanu(r, "pracuje")["run_id"]].koncowka = True
+    assert s.k.post(f"{P}/przebiegi/{q}/dopisz", json={"klucz": "ponow-1"}).is_success
+    s.do_stanu(q, "gotowe", czas=7)
+    assert len(s.brama.runs(AGENT)) == 3 and s.brama.runs(AGENT)[-1]["cialo"]["input"].endswith("dodaj koszt")
 
 
 def test_chwilowy_blad_bramy_nie_wstrzymuje_dopisku(swiat):
@@ -427,7 +460,6 @@ class SwiatProcesu(T.Swiat):
             self.port = wolny_port()
             (self.home / ".env").write_text(f"API_SERVER_KEY={'d' * 16}\nAPI_SERVER_PORT={self.port}\n", encoding="utf-8")
             self.proces = self.uruchom_brame()
-        M.przebiegi.Rejestr.auto_dopisek = False
         s = M.silnik.Silnik(moduly=M, home=self.home, jarvo_dir=self.jarvo, api_base=BR.adres_api(self.home),
                             agenci=self.agenci, hub=self.hub, log=self.logi.append, limit=self.limit,
                             odstep_odpytania=0.2)
@@ -462,6 +494,7 @@ class SwiatProcesu(T.Swiat):
 def swiat_procesu(tmp_path, monkeypatch):
     for k in ("JARVO_HQ_API_BASE", "API_SERVER_PORT"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(M.przebiegi.Rejestr, "auto_dopisek", False)
     s = SwiatProcesu(tmp_path)
     yield s
     s.zamknij()
@@ -476,7 +509,7 @@ def test_zabita_brama_zwalnia_rozmowe_i_dopisek_po_powrocie(swiat_procesu, resta
     q = dopisz(s, wid, "[bufor] dodaj koszty", "d-1")
     assert s.p(q)["stan"] == "dopisany"
     r = s.wyslij(wid, "@teste2ea co dalej?", klucz="n-1").json()["przebiegi"][0]["id"]
-    s.proces.send_signal(signal.SIGKILL)
+    s.proces.kill()
     s.proces.wait(5)
     if restart_panelu:
         s.restart()
@@ -498,9 +531,22 @@ def test_zabita_brama_zwalnia_rozmowe_i_dopisek_po_powrocie(swiat_procesu, resta
     assert [sum(z in w for w in wiersze) for z in ("zrób raport", "dodaj koszty", "co dalej?")] == [1, 1, 1]
 
 
+@pytest.mark.parametrize("linia", ["API_SERVER_PORT=8645 # port", "export API_SERVER_PORT='8645'  # port"])
+def test_numer_portu_z_komentarzem(tmp_path, linia):
+    plik = tmp_path / "ustawienia-testowe.txt"
+    plik.write_text(linia, encoding="utf-8")
+    assert BR._czytaj_env(plik)["API_SERVER_PORT"] == "8645"
+
+
 def test_panel_pyta_brame_na_porcie_z_instalacji(swiat_procesu, monkeypatch, tmp_path):
     s = swiat_procesu
     assert s.sil.api_base == f"http://127.0.0.1:{s.port}" and s.port != 8642
+    monkeypatch.setenv("HERMES_HOME", str(s.home))
+    monkeypatch.setenv("JARVO_HQ_SILNIK", "0")
+    monkeypatch.setenv("JARVO_PREVIEW_PORT", "0")
+    monkeypatch.setenv("JARVO_SHARE_KEYS", "0")
+    panel = load_script("hq/plugin/plugin_api.py", f"jarvo_test_port_{tmp_path.name}")
+    assert panel.API_BASE == f"http://127.0.0.1:{s.port}"
     pid = s.nowy("@teste2ea hej")["przebiegi"][0]["id"]
     s.do_stanu(pid, "gotowe")
     # otoczenie procesu z innej instalacji nie wygrywa z portem tej instalacji
@@ -515,8 +561,8 @@ def test_panel_pyta_brame_na_porcie_z_instalacji(swiat_procesu, monkeypatch, tmp
 
 def test_dzierzawa_liczy_sie_tylko_z_zywym_procesem_tej_przestrzeni(tmp_path):
     baza = T.atrapa_bramy.baza_profilu(tmp_path / "state.db")
-    proces = subprocess.Popen(["sleep", "30"])
-    ns = os.readlink("/proc/self/ns/pid").strip("pid:[]")
+    proces = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(30)"])
+    ns = os.readlink("/proc/self/ns/pid").strip("pid:[]") if sys.platform.startswith("linux") else ""
 
     def trzyma(holder):
         with sqlite3.connect(baza) as c:
@@ -524,14 +570,16 @@ def test_dzierzawa_liczy_sie_tylko_z_zywym_procesem_tej_przestrzeni(tmp_path):
                       (holder, time.time(), time.time() + 300))
         return bool(CZ.dzierzawy(baza, ["s1"], time.time()))
 
-    nasz, obcy = f"pid={proces.pid}:pidns={ns}:turn=x", f"pid={proces.pid}:pidns=1:turn=x"
+    nasz = f"pid={proces.pid}:" + (f"pidns={ns}:" if ns else "") + "turn=x"
     try:
         assert trzyma(nasz)
     finally:
         proces.kill()
         proces.wait()
     assert not trzyma(nasz)
-    assert trzyma(obcy) and trzyma("bez numeru")      # wątpliwość = tura trwa
+    if ns:
+        assert trzyma(f"pid={proces.pid}:pidns={int(ns) + 1}:turn=x")
+    assert trzyma("bez numeru")      # wątpliwość = tura trwa
 
 
 # ----------------------------------------------------------------------------------------------- pliki, status, stary czat

@@ -1272,6 +1272,16 @@ class Tura:
 
     def _przygotuj(self, nazwa: str, m: dict) -> None:
         tekst, obrazy = dopisek(self.w, m)
+        # Tylko dla modelu, przed nagłówkiem wiadomości. Skrzynka, pamięć i historia zachowują sam dopisek.
+        if self.partia and not od_automatu(m):
+            zlecenie = next((str(x["tekst"]) for _, x in reversed(self.partia)
+                              if x.get("tekst") and not od_automatu(x) and cel(self.w, x) == cel(self.w, m)), "")
+            if zlecenie:
+                przyp = _modul_hq("jarvo_hq_przypomnienia", "przypomnienia.py")
+                cz = _modul_hq("jarvo_hq_czytnik", "czytnik.py")
+                zlecenie = ochrona.utajnij_krok(zlecenie)
+                wstep, _, reszta = tekst.partition("\n\n")
+                tekst = cz.z_przypomnieniem(wstep, zlecenie, przyp.jezyk(zlecenie) == "en") + "\n\n" + reszta
         self.przygotowane.put((nazwa, tekst, obrazy))
 
     def do_ponowienia(self) -> list[tuple[Path, dict]]:

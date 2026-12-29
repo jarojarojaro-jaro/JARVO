@@ -83,6 +83,7 @@ import json
 import os
 import random
 import re
+import secrets
 import sqlite3
 import time
 import traceback
@@ -255,7 +256,7 @@ ZGODA_TOLERANCJA_S = 1.0         # brama liczy swój czas od chwili po zdarzeniu
 WYGASLE_PAMIEC_S = 3600.0        # wygasłe prośby o zgodę pamiętane godzinę (późne zdarzenia tej samej prośby)
 # Los dopisku po końcu tury kontrola sprawdza co sekundę. Po tylu niejasnych odpowiedziach z rzędu decyduje właściciel:
 PROB_ODBIORU = 5                 # brama odpowiada błędem albo nie da się odczytać historii
-PROB_ODBIORU_BEZ_BRAMY = 180     # brama wstaje (502-504) albo nie odpowiada w czasie
+CZAS_ODBIORU_S = 180.0           # od pierwszego sprawdzenia po turze, nie od wysłania wiadomości
 PROB_BRAKU = 2                   # brama nie ma dopisku ani w turze, ani w buforze: drugi odczyt i idzie osobno
 STOP_PONOW_S = 5.0
 STOP_PROBY = 5
@@ -858,9 +859,9 @@ class Rejestr:
         self._odpytywane: dict[str, asyncio.Task] = {}
         self._wygasle: dict[str, float] = {}          # request_id → kiedy wygasła albo dostała odpowiedź
         self._odpowiadane: set[str] = set()            # request_id, na które odpowiedź właśnie idzie do bramy
-        self._decyzje: dict[str, str] = {}             # request_id → decyzja, którą brama przyjęła albo mogła przyjąć
+        self._decyzje: dict[str, str | None] = {}      # None = wynik wysyłki nieznany, nie pokwitowanie
         self._w_locie: set[str] = set()                # przebiegi `dopisany`, których steer właśnie idzie do bramy
-        self._proby_odbioru: dict[str, int] = {}
+        self._proby_odbioru: dict[str, tuple[float, int, int]] = {}  # początek, błędy z rzędu, kolejne potwierdzenia braku
         self.angielski: Callable[[], bool] = lambda: False      # język właściciela (silnik.py: USER.md)
         self._sprawdzona_kolejka: set[str] = set()
         self._konflikty: dict[str, float] = {}
@@ -2462,14 +2463,17 @@ class Rejestr:
         if p["stan"] == "zatrzymywanie" or p.get("stop_lokalny"):
             raise Blad(409, "nieaktywny", "Pracę zatrzymano lub trwa jej zatrzymywanie. Nie przekazano decyzji.",
                        "The run has stopped or is stopping. The decision was not forwarded.")
-        wyslana = self._decyzje.get(request_id)       # poprzednia decyzja mogła dojść mimo zerwanego połączenia z bramą
+        wyslana = self._decyzje.get(request_id)
+        niepewna = request_id in self._decyzje and wyslana is None
+        brak_potwierdzenia = Blad(409, "brak_potwierdzenia", "Nie udało się potwierdzić decyzji. Sprawdź wynik pracy agenta.",
+                                  "The decision could not be confirmed. Check the result of the agent's work.")
         if p["stan"] != "czeka_na_zgode" or z is None:
             if wyslana:
                 return self._decyzja_doszla(p, wyslana, wybor)
-            raise wygasla
+            raise brak_potwierdzenia if niepewna else wygasla
         if self.zegar() >= float(z["wygasa_at"]):
             self._wygas(p, z)
-            raise wygasla
+            raise brak_potwierdzenia if niepewna else wygasla
         if wybor not in (z.get("wybory") or []):
             raise Blad(422, "zly_wybor", "Taki wybór nie był proponowany.", "That choice was not offered.")
         if request_id in self._odpowiadane:
@@ -2481,13 +2485,17 @@ class Rejestr:
         except self.BladBramy as e:
             self._odpowiadane.discard(request_id)
             if e.dotarlo:
-                self._decyzje[request_id] = wybor
+                # Zakończenie prośby nie mówi, którą decyzję przyjęto ani czy minął czas.
+                self._decyzje[request_id] = None
+                self._wygasle[request_id] = self.zegar()
+                niepewna = True
             if e.status == 409 or e.typ in ("approval_not_pending", "approval_not_active"):
                 q = self.db.przebieg(pid)
                 czeka = bool(q) and q["stan"] == "czeka_na_zgode" and any(x["request_id"] == request_id for x in prosby(q))
-                if wyslana and q:
-                    self._wygasle[request_id] = self.zegar()
-                    return self._decyzja_doszla(self._zdejmij(q, z) if czeka else q, wyslana, wybor)
+                if niepewna:
+                    if czeka:
+                        self._po_zgodzie(q, z)
+                    raise brak_potwierdzenia from None
                 if czeka:
                     self._wygas(q, z)
                 raise wygasla from None
@@ -2696,9 +2704,9 @@ class Rejestr:
         if klucz:
             nowy["klucz_dopisz"] = klucz
         if akt.get("zaplecze") != "omp":
-            nowy["znak_dopisku"] = f"[Panel: dopisek {pid}]"
-            tekst = self.czytnik.z_przypomnieniem(tekst.strip(), self._zlecenie_tury(akt), self.angielski())
-            tekst = f"{tekst}\n{nowy['znak_dopisku']}"
+            # Ta sama wiadomość może wrócić do kolejki i trafić do innej tury. Stary ślad nie kwituje nowej próby.
+            znak = pid if not payload.get("znak_dopisku") else f"p_{secrets.token_hex(11)[:21]}"
+            nowy["znak_dopisku"] = f"[Panel: dopisek {znak}]"
         q = self._przejdz(q, "dopisany", dopisany_do=akt["id"], payload=nowy)
         if q["stan"] != "dopisany":
             raise Blad(409, "nieaktywny", "Ta wiadomość już nie czeka w kolejce.", "This message is no longer queued.")
@@ -2720,6 +2728,9 @@ class Rejestr:
                 tekst = payload.get("tekst") or tekst
                 wynik = await self._w_tle(lambda: self.omp.dopisz(w, tekst, pid, media))
             else:
+                angielski = await self._w_tle(self.angielski)
+                tekst = self.czytnik.z_przypomnieniem(tekst.strip(), self._zlecenie_tury(akt), angielski)
+                tekst = f"{tekst}\n{nowy['znak_dopisku']}"
                 odp = await self.brama.dopisz(self._profil_bramy(akt), akt["run_id"], tekst)
                 if odp.get("accepted") is False:
                     raise self.BladBramy("nieaktywny")
@@ -2899,6 +2910,7 @@ class Rejestr:
         znak = pay.get("znak_dopisku")
         profil, sesje = self._profil_bramy(cel or q), self._rodowod(cel or q)
         od = float(q.get("utworzony_at") or 0) - OKNO_SHA
+        start, bledy, braki = self._proby_odbioru.get(pid, (time.monotonic(), 0, 0))
 
         async def w_historii():
             steery = await self._w_tle(self.czytnik.steery_po, profil, sesje, od)
@@ -2912,7 +2924,7 @@ class Rejestr:
         dz = self._dzienniki.get(cel["id"]) if cel else None
         zwrocony = bool(dz and pid in dz.zwrocone)
         restart = bool(not jest and cel and self._brama_po_turze(cel))
-        prob = PROB_ODBIORU
+        niedostepna = brak = False
         if znak and not jest and not restart:
             try:
                 if not dz and cel and cel.get("run_id"):
@@ -2926,16 +2938,12 @@ class Rejestr:
                     zwrocony = znak in str(st.get("pending_steer") or "")
                 los = await self.brama.odbierz_dopisek(znak)
             except self.BladBramy as e:
-                if e.kod == "niedostepna" and e.status is None and not e.dotarlo:
-                    # Bramy nie ma, więc nic nie ruszy samo. Po starcie odpowie albo okaże się nowsza niż ta tura.
-                    return
-                if e.kod == "niedostepna":
-                    prob = PROB_ODBIORU_BEZ_BRAMY
+                niedostepna = e.kod == "niedostepna"
                 # Stara brama bez obsługi odbioru: tylko jawny zwrot pending_steer rozstrzyga niewykonanie.
                 if e.kod not in ("brak", "klucz"):
                     zwrocony = False
                 elif jest is False:
-                    prob = 0
+                    bledy = PROB_ODBIORU
             else:
                 if los == "weszla":
                     jest = True
@@ -2945,16 +2953,18 @@ class Rejestr:
                     jest = await w_historii()
                     # Hermes zapisuje dopisek przed następnym krokiem. Po rozstrzygniętej turze, bez śladu w historii
                     # i w pamięci bramy, nikt go już nie wykona. Po Stopie i zgubionej turze decyduje właściciel.
-                    if (los == "brak" and jest is False and cel and cel["stan"] in ("gotowe", "blad", "przerwane")
-                            and self._proby_odbioru.get(pid, 0) + 1 >= PROB_BRAKU):
+                    brak = los == "brak" and jest is False and cel and cel["stan"] in ("gotowe", "blad", "przerwane")
+                    if brak and braki + 1 >= PROB_BRAKU:
                         zwrocony = True
         q = self.db.przebieg(pid)
         if not q or q["stan"] != "dopisany":
+            self._proby_odbioru.pop(pid, None)
             return
         pewny = jest is False and (zwrocony or (znak and restart))
         if not jest and not pewny:
-            self._proby_odbioru[pid] = self._proby_odbioru.get(pid, 0) + 1
-            if self._proby_odbioru[pid] < prob:
+            bledy = 0 if niedostepna or brak else bledy + 1
+            if bledy < PROB_ODBIORU and time.monotonic() - start < CZAS_ODBIORU_S:
+                self._proby_odbioru[pid] = (start, bledy, braki + 1 if brak else 0)
                 return
         self._proby_odbioru.pop(pid, None)
         if jest:
@@ -3459,7 +3469,8 @@ class Rejestr:
         przerwane = []
         for q in reversed(self.db.przebiegi_watku(p["watek_id"])):
             if (not q.get("run_id") or q["stan"] not in STANY_KONCOWE or q.get("sesja_id") not in sesje
-                    or self._profil_bramy(q) != profil or q["utworzony_at"] >= p["utworzony_at"]):
+                    or self._profil_bramy(q) != profil
+                    or (q["utworzony_at"], q["id"]) >= (p["utworzony_at"], p["id"])):
                 continue
             if q["stan"] == "gotowe":
                 break

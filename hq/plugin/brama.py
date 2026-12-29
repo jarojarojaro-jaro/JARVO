@@ -85,7 +85,10 @@ def _czytaj_env(sciezka: Path) -> dict[str, str]:
         for linia in sciezka.read_text(encoding="utf-8-sig").splitlines():
             if "=" in linia and not linia.lstrip().startswith("#"):
                 k, _, v = linia.partition("=")
-                out[k.strip().removeprefix("export ").strip()] = v.strip().strip('"').strip("'")
+                nazwa = k.strip().removeprefix("export ").strip()
+                if nazwa == "API_SERVER_PORT":
+                    v = re.split(r"\s+#", v, maxsplit=1)[0]
+                out[nazwa] = v.strip().strip('"').strip("'")
     except (OSError, UnicodeDecodeError):
         pass
     return out

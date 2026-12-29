@@ -188,12 +188,30 @@ def test_ponowienie_po_zgubionej_odpowiedzi_nie_udaje_ze_czas_minal(swiat):
     swiat.brama.gubi_odpowiedz = True
     pid, z = prosba(swiat)
     assert odpowiedz(swiat, pid, z, "once").status_code == 503
-    r = odpowiedz(swiat, pid, z, "once")
-    assert r.status_code == 200, r.text
-    r = odpowiedz(swiat, pid, z, "deny")
-    assert r.status_code == 409 and r.json()["blad"]["kod"] == "decyzja_przyjeta"
+    for wybor in ("once", "deny"):
+        r = odpowiedz(swiat, pid, z, wybor)
+        assert r.status_code == 409 and r.json()["blad"]["kod"] == "brak_potwierdzenia"
     swiat.do_stanu(pid, "gotowe")
     assert swiat.brama.przebiegi[swiat.p(pid)["run_id"]].odpowiedz.count("zgoda:once") == 1
+
+
+def test_timeout_i_odmowa_z_innego_urzadzenia_nie_potwierdzaja_zgody(swiat, monkeypatch):
+    pid, z = prosba(swiat)
+    poprzednie = swiat.brama._zadanie
+
+    async def odmowa(metoda, sciezka, agent, dane, *reszta):
+        if sciezka.endswith("/approval"):
+            await poprzednie(metoda, sciezka, agent, {**dane, "choice": "deny"}, *reszta)
+            raise httpx.ReadTimeout("utracona odpowiedź")
+        return await poprzednie(metoda, sciezka, agent, dane, *reszta)
+
+    monkeypatch.setattr(swiat.brama, "_zadanie", odmowa)
+    assert odpowiedz(swiat, pid, z, "once").status_code == 503
+    swiat.do_stanu(pid, "gotowe")
+    assert swiat.brama.przebiegi[swiat.p(pid)["run_id"]].odpowiedz.startswith("zgoda:deny")
+    r = odpowiedz(swiat, pid, z, "once")
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "brak_potwierdzenia"
+    assert "potwierdzić" in r.json()["blad"]["komunikat"] and "confirmed" in r.json()["blad"]["komunikat_en"]
 
 
 # ------------------------------------------------------------------------------------- dwie prośby naraz

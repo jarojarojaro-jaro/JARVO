@@ -246,6 +246,18 @@ def test_po_potwierdzeniu_bramy_liczy_sie_wynik_nie_sama_zgoda(swiat):
     assert potwierdzenia == [(AGENT, dane)] and len(s.brama.runs(AGENT)) == 1
 
 
+def test_przerwana_z_tym_samym_czasem_nie_blokuje_nastepnej(swiat, teksty):
+    s = swiat
+    out = s.nowy("@teste2ea [przerwij] " + teksty[0])
+    p = s.do_stanu(out["przebiegi"][0]["id"], "przerwane")
+    potwierdzenia, dane = restart_bramy(s, p)
+    # Drugi identyfikator jest późniejszy w tym samym tyknięciu zegara.
+    nastepna = {**p, "id": p["id"] + "1", "stan": "wysylanie", "run_id": None}
+    wynik = asyncio.run_coroutine_threadsafe(s.sil.rejestr._odblokuj_wczesniejsze(nastepna), s.sil.loop)
+    assert wynik.result(5) and potwierdzenia == [(AGENT, dane)]
+    assert s.brama.przebiegi[p["run_id"]].status == "cancelled"
+
+
 @pytest.mark.parametrize("odmawia", [False, True])
 def test_unknown_execution_rozlicza_juz_przyjeta_wiadomosc(swiat, teksty, odmawia):
     s = swiat

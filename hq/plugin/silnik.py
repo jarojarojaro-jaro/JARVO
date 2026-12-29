@@ -626,7 +626,7 @@ class Silnik:
             profil = (skarbiec / "user" / "USER.md").read_text(encoding="utf-8", errors="replace")
         except OSError:
             return False
-        return bool(re.search(r"^[ \t]*-?[ \t]*(?:Język|Language):[ \t]*(?:angielski|english|en)\b",
+        return bool(re.search(r"^[ \t]*-?[ \t]*(?:Język|Language):[ \t]*(?:angielski|english|en(?:_[a-z]{2})?)\b",
                               profil[:20000].replace("**", ""), re.I | re.M))
 
     def _czas_zgody(self, agent: str) -> float:

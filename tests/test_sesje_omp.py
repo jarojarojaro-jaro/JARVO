@@ -673,6 +673,8 @@ def test_dopisek_w_trakcie_tury(w, at):
     watek.join(20)
     (steer,) = komendy(at, "steer")
     assert steer["message"].startswith(so.WSTEP_DOPISKU) and "#k2 · wiadomość 1/1]\ni dodaj wykres" in steer["message"]
+    assert "wcześniejszym zleceniem: „zrób raport”" in steer["message"]
+    assert "zwykła, po turze" not in steer["message"]
     # ta sama tura co wiadomość k1; czytana po końcu pracy, bo między końcem tury a przeniesieniem wiadomości do
     # zrobione/ jej stan przez chwilę nie niesie tury (pod obciążeniem test trafiał w tę chwilę)
     k1 = om.przebieg(w, "k1")
@@ -682,6 +684,18 @@ def test_dopisek_w_trakcie_tury(w, at):
     assert len(tury(at)) == 2 and "zwykła, po turze" in tury(at)[1]["message"]
     assert om.przebieg(w, "k3")["stan"] == "gotowe" and om.przebieg(w, "k3")["tura"] != tura
     assert om.dopisz(w, "po wszystkim", "k4")["tryb"] == "kolejka"
+
+
+def test_angielski_dopisek_przypomina_tylko_zadanie_wlasciciela(w):
+    om.wyslij(w, "Please write the report", "k1")
+    partia = so.wczytaj(w)
+    t = so.Tura(type("S", (), {"w": w, "rpc": None})(), partia, so.cel(w, partia[0][1]))
+    om.dopisz(w, "Add a chart", "k2")
+    t._zbierz_dopiski()
+    _, tekst, _ = t.przygotowane.get(timeout=3)
+    wstep, tresc = tekst.split("[Panel · ", 1)
+    assert "earlier task: “Please write the report”" in wstep
+    assert "Please write" not in tresc and tresc.endswith("Add a chart")
 
 
 def test_tura_bez_wiadomosci_przyjmuje_dopisek(w):

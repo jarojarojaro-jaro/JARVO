@@ -2,6 +2,11 @@
 
 ## Niewydane
 
+- W rozmowach uruchamianych z kolejki Hermesa panel pokazuje na żywo kroki, tekst przesyłany przez model i kod wpisywany do narzędzi.
+
+- Po zerwaniu połączenia panel nie potwierdza decyzji bez odpowiedzi bramy, a nierozliczony dopisek wraca do kolejki jako wstrzymany i nie blokuje kolejnych zleceń.
+- Dopisek w sesji Operatora przypomina rozpoczęte zadanie bez powtarzania go w rozmowie.
+
 - Wybór modelu odróżnia własny serwer od abonamentu i zewnętrznego agenta.
 
 - Po trzech nieudanych próbach tego samego kroku bez postępu Jarvo może dalej pracować, ale nie wykonuje w kółko tej samej czynności.
