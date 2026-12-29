@@ -74,7 +74,8 @@ def test_czytanie_i_przekazanie(panel, strona, jezyk, szerokosc):
     dawny_brief(panel)
     raport(panel.a, wczoraj, "wczoraj", "jarvo", panel.od - 60)
     raport(panel.a, ("SEDNO: Plan dnia" if pl else "SUMMARY: Daily plan") + "\n\n" + szczegoly, profil="jarvo")
-    raport(panel.a, ("Pytania:\n" if pl else "Questions:\n") + "\n".join(f"- {pytanie} {i}?" for i in range(1, 13)))
+    raport(panel.a, ("Pytania:\n" if pl else "Questions:\n") + "\n".join(f"- {pytanie} {i}?" for i in range(1, 13)),
+           stem="nowe-zamowienia")
     panel.a.zbierz()
     with sync_playwright() as pw:
         przegladarka = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))

@@ -654,17 +654,19 @@ def test_zapis_pamieci_zgodny_z_hermesem_co_do_bajtu(tmp_path):
     wpisy = ["JARO pisze krótko, ZDANIA WIELKIMI", "Wpis z § w środku i\ndrugą linią", "Ostatni: ąęśćżźół"]
     stan = w.zapisz_pamiec(profil, "user", wpisy, w.czytaj_pamiec(w.plik_pamieci(profil, "user"))["wersja"])
     assert (profil / "memories" / "USER.md.lock").exists() and oct((profil / "memories" / "USER.md.lock").stat().st_mode)[-3:] == "600"
-    skrypt = ("import json, sys\nfrom tools import memory_tool as mt\nfrom tools.memory_tool_store import MemoryStore\n"
+    skrypt = ("import json\nfrom tools.memory_tool_store import MemoryStore\n"
               "s = MemoryStore(3000, 2000)\ns.load_from_disk()\n"
-              "dryf = s._detect_external_drift('user', mt.get_memory_dir().joinpath('USER.md').read_text(encoding='utf-8'))\n"
+              "przed = list(s.user_entries)\n"
+              "zmiana = s.replace('user', 'JARO pisze krótko', 'Nowa treść po zmianie')\n"
               "r = s.add('memory', 'Wpis od Hermesa')\n"
-              "print(json.dumps({'user': s.user_entries, 'dryf': dryf, 'ok': r.get('success')}))\n")
+              "print(json.dumps({'user': przed, 'zmiana': zmiana.get('success'), 'ok': r.get('success')}))\n")
     wynik = subprocess.run([py, "-c", skrypt], cwd=hermes, env={**os.environ, "HERMES_HOME": str(profil), "PYTHONPATH": hermes},
                            capture_output=True, text=True, timeout=120)
     assert wynik.returncode == 0, wynik.stderr[-2000:]
     d = json.loads(wynik.stdout.strip().splitlines()[-1])
-    assert d == {"user": wpisy, "dryf": None, "ok": True}
+    assert d == {"user": wpisy, "zmiana": True, "ok": True}
     assert stan["wpisy"] == wpisy
+    assert w.czytaj_pamiec(profil / "memories" / "USER.md")["wpisy"] == ["Nowa treść po zmianie", *wpisy[1:]]
     od_hermesa = (profil / "memories" / "MEMORY.md").read_bytes()
     assert w.wpisy_z_pamieci(od_hermesa.decode("utf-8")) == ["Wpis od Hermesa"]
     w.zapisz_pamiec(profil, "memory", ["Wpis od Hermesa"], w.czytaj_pamiec(w.plik_pamieci(profil, "memory"))["wersja"])
