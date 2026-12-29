@@ -312,6 +312,24 @@ def test_ocena_doctora(e2e):
         e2e.parsuj_dopusc(["bez-stanu"])
 
 
+@pytest.mark.parametrize("raport", [
+    {"wyniki": []},
+    {"wyniki": [{}]},
+    {"wyniki": [{"nazwa": "brama", "stan": "nie wiadomo"}]},
+    {"wyniki": [{"nazwa": "brama", "stan": "ok"}], "bledy": 1},
+    {"wyniki": [{"nazwa": "brama", "stan": "ok"}], "uwagi": 1},
+])
+def test_wadliwy_raport_nie_zalicza_instalacji_nawet_z_wyjatkiem(e2e, raport):
+    ok, problemy, uzyte = e2e.ocen_doctora(raport, e2e.parsuj_dopusc(["*=uwaga,blad:próba"]))
+    assert not ok and problemy[0]["nazwa"] == "doctor" and not uzyte
+
+
+def test_przerwany_doctor_nie_zalicza_instalacji_po_wypisaniu_json(e2e):
+    raport = {"wyniki": [{"nazwa": "brama", "stan": "ok"}]}
+    assert not e2e.ocen_doctora(raport, [], 124)[0]
+    assert not e2e.ocen_doctora(raport, [], 1)[0]
+
+
 @pytest.mark.parametrize("kodowanie", ["utf-8", "utf-16"])
 def test_drugi_przebieg(e2e, tmp_path, kodowanie):
     art = tmp_path / "art"

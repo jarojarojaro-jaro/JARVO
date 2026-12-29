@@ -229,8 +229,8 @@ class Doctor:
         if wyniki is None:
             return 1, "Traceback: atrapa doctor nie działa"
         d = {"wyniki": [{"nazwa": n, "stan": s, "opis": "", "rada": ""} for n, s in wyniki],
-             "bledy": sum(s == "blad" for _, s in wyniki), "uwagi": 0}
-        return 0, "Uwaga przed JSON-em\n" + json.dumps(d, ensure_ascii=False)
+             "bledy": sum(s == "blad" for _, s in wyniki), "uwagi": sum(s == "uwaga" for _, s in wyniki)}
+        return int(d["bledy"] > 0), "Uwaga przed JSON-em\n" + json.dumps(d, ensure_ascii=False)
 
 
 def _zaplecze(**kw) -> Zaplecze:
@@ -695,6 +695,26 @@ def test_starsza_wersja_bez_kontroli_nie_przepuszcza_awarii_po_przelaczeniu(tmp_
              moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
     kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=doc))
     assert kod == 1 and raport["wynik"] == "wycofano" and raport["regresje"] == [kontrola], log
+    assert inst.aplikacje() == [SHA_NOWA[:12], SHA_STARA[:12]]
+    assert srodowisko.biezace(u)["app"] == str(stara)
+
+
+@pytest.mark.parametrize("przed,po", [
+    ([("Hermes", "ok")], []),
+    ([("Hermes", "ok")], [("Hermes", "nieznany")]),
+    ([("Hermes", "ok")], [("Hermes", "blad"), ("Hermes", "ok")]),
+    (None, [("Hermes", "blad")]),
+    ([("nadzór bramy", "blad")], [("nadzór bramy", "blad")]),
+    ([("zadania z listy", "ok")], [("Hermes", "ok")]),
+])
+def test_wadliwa_diagnoza_lub_niesprawna_brama_nie_zostawia_nowej_wersji(tmp_path, przed, po):
+    u, stara = _instalacja(tmp_path)
+    inst = Instalator(u)
+    doc = Doctor({SHA_STARA[:12]: przed, SHA_NOWA[:12]: po})
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=doc))
+    assert kod == 1 and raport["wynik"] == "wycofano", log
     assert inst.aplikacje() == [SHA_NOWA[:12], SHA_STARA[:12]]
     assert srodowisko.biezace(u)["app"] == str(stara)
 

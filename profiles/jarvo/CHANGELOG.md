@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Aktualizacja cofa przełączenie, gdy kontrola zwróci pusty lub niespójny wynik, pominie wcześniejszą kontrolę bramy albo nadal wykrywa jej awarię.
+
 - Mózg zachowuje podkreślniki w nazwach plików i zmiennych w tytułach oraz streszczeniach, także w już zapisanych notatkach.
 - Aktualizacja sprawdza pracę na wszystkich tablicach i wycofuje zmianę, gdy po rozruchu odpowiada brama poza nadzorcą albo zadanie straciło wykonawcę.
 - Zawieszony pomiar maszyny nie blokuje sprawdzania pozostałych, a brak wiarygodnego pomiaru obciążenia nie oznacza wolnego miejsca.

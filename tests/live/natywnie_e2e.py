@@ -75,7 +75,7 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 from jarvo import hermes as jhermes  # noqa: E402  (pakiet jarvo: sama biblioteka standardowa)
-from jarvo import instalator, sciezki, srodowisko  # noqa: E402
+from jarvo import aktualizacja, instalator, sciezki, srodowisko  # noqa: E402
 from jarvo.sciezki import Uklad  # noqa: E402
 
 WINDOWS = os.name == "nt"
@@ -897,11 +897,10 @@ def parsuj_dopusc(teksty: Iterable[str]) -> list[tuple[str, set[str], str]]:
     return wynik
 
 
-def ocen_doctora(d: Any, dopusc: list[tuple[str, set[str], str]]) -> tuple[bool, list[dict], list[dict]]:
-    """(zielony, problemy, użyte wyjątki): każdy wynik „ok”, a „uwaga” i „blad” tylko z jawnym wyjątkiem. Inne stany
-    (np. pominięte z powodu braku platformy) są informacją, nie błędem."""
-    if not isinstance(d, dict) or not isinstance(d.get("wyniki"), list):
-        return False, [{"nazwa": "doctor", "stan": "blad", "opis": "brak wyniku JSON"}], []
+def ocen_doctora(d: Any, dopusc: list[tuple[str, set[str], str]], kod: int | None = None) -> tuple[bool, list[dict], list[dict]]:
+    """(zielony, problemy, użyte wyjątki): tylko jawny wyjątek może dopuścić ostrzeżenie lub błąd."""
+    if not aktualizacja.wiarygodna_diagnoza(d, kod):
+        return False, [{"nazwa": "doctor", "stan": "blad", "opis": "brak wiarygodnego wyniku JSON"}], []
     problemy, uzyte = [], []
     for w in d["wyniki"]:
         stan, nazwa = str(w.get("stan")), str(w.get("nazwa"))
@@ -1304,17 +1303,20 @@ def _doctor_status_panel(inst: Instalacja, rap: Raport, art: Path, dopusc: list,
     while True:
         r = inst.jarvo_cmd("doctor", "--json", czas=300)
         d = json_z_wyjscia(r.out)
-        wektory = [w for w in (d or {}).get("wyniki", []) if isinstance(d, dict) and w.get("nazwa") == "wektory skarbca"]
-        if not (wektory and wektory[0].get("stan") == "uwaga" and "tylko słowami" in str(wektory[0].get("opis"))
-                and "wektory:" in str(wektory[0].get("opis")) and time.monotonic() < koniec):
+        wyniki = d.get("wyniki") if isinstance(d, dict) else None
+        if not isinstance(wyniki, list):
+            wyniki = []
+        wektory = next((w for w in wyniki if isinstance(w, dict) and w.get("nazwa") == "wektory skarbca"), None)
+        if not (wektory and wektory.get("stan") == "uwaga" and "tylko słowami" in str(wektory.get("opis"))
+                and "wektory:" in str(wektory.get("opis")) and time.monotonic() < koniec):
             break
         time.sleep(20)
     if d is not None:
         zapisz_json(art / "doctor.json", d)
     else:
         (art / "doctor.txt").write_text(bez_sekretow(r.tekst), encoding="utf-8")
-    zielony, problemy, uzyte = ocen_doctora(d, dopusc)
-    ok_n = sum(1 for w in (d or {}).get("wyniki", []) if w.get("stan") == "ok") if isinstance(d, dict) else 0
+    zielony, problemy, uzyte = ocen_doctora(d, dopusc, r.kod)
+    ok_n = sum(1 for w in wyniki if isinstance(w, dict) and w.get("stan") == "ok")
     opis = (f"{ok_n} ok" + (f", dopuszczone: " + "; ".join(f"{x['nazwa']} ({x['stan']}: {x['powod']})"
                                                              for x in uzyte) if uzyte else "")
             + (f"; problemy: " + "; ".join(f"{x['nazwa']} [{x['stan']}] {x.get('opis') or ''}" for x in problemy)

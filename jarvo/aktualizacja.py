@@ -892,16 +892,38 @@ def opis_liczby_zmian(n: int, pelna: bool = True) -> str:
     return f"{'' if pelna else 'co najmniej '}{n} {rzeczownik}"
 
 
+def wiarygodna_diagnoza(raport: object, kod: int | None = None) -> bool:
+    """Aktualizacja i próba instalacji używają tego samego protokołu `doctor --json`."""
+    if not isinstance(raport, dict) or not isinstance(wyniki := raport.get("wyniki"), list) or not wyniki:
+        return False
+    bledy = uwagi = 0
+    for w in wyniki:
+        if not isinstance(w, dict) or not isinstance(w.get("nazwa"), str) or not w["nazwa"].strip():
+            return False
+        stan = w.get("stan")
+        if stan not in ("ok", "uwaga", "blad", "brak_platformy"):
+            return False
+        bledy += stan == "blad"
+        uwagi += stan == "uwaga"
+    return (raport.get("bledy", bledy) == bledy and raport.get("uwagi", uwagi) == uwagi
+            and (kod is None or kod == int(bledy > 0)))
+
+
 def regresje(przed: dict | None, po: dict | None) -> tuple[list[str], list[str]]:
-    """(regresje, nowe błędy): sprawdzenia `jarvo doctor`, które przed aktualizacją nie były błędem, a teraz są /
-    błędy w sprawdzeniach, których przed nią nie było. Niesprawna brama lub porzucone zadania blokują także
-    przejście ze starszej wersji, która nie umiała tego sprawdzić."""
-    def stany(d: dict | None) -> dict[str, str]:
-        return {str(w.get("nazwa")): str(w.get("stan")) for w in (d or {}).get("wyniki") or [] if isinstance(w, dict)}
-    a, b = stany(przed), stany(po)
-    bledy = {n for n, s in b.items() if s == "blad" and a.get(n) != "blad"}
-    nowe = bledy.difference(a, {"nadzór bramy", "zadania z listy"})
-    return sorted(bledy - nowe), sorted(nowe)
+    """Błąd krytyczny blokuje przełączenie także wtedy, gdy już występował. Bez diagnozy sprzed zmiany
+    nie ma podstaw, żeby uznać błąd za znany albo za nową, nieobowiązkową kontrolę."""
+    if po is None:
+        return [], []
+    bledy = {w["nazwa"] for w in po["wyniki"] if w["stan"] == "blad"}
+    if przed is None:
+        return sorted(bledy), []
+    krytyczne = {"nadzór bramy", "API bramy", "zadania z listy"}
+    znane = {w["nazwa"] for w in przed["wyniki"]}
+    stare = {w["nazwa"] for w in przed["wyniki"] if w["stan"] == "blad"}
+    # Ta sama nazwa może występować kilka razy, np. dla rutyn różnych profili.
+    nowe = bledy - znane - krytyczne
+    brak = (znane & krytyczne).difference(w["nazwa"] for w in po["wyniki"])
+    return sorted(brak | (bledy - (stare - krytyczne) - nowe)), sorted(nowe)
 
 
 def zmiany_nakladki(u: Uklad, env: dict) -> list[dict]:
@@ -1293,7 +1315,7 @@ class _Aktualizacja:
             return self._nieudana("jarvo doctor nowej wersji nie działa", stara, opcje, migawka)
         self.wynik.update(regresje=reg, nowe_bledy=nowe)
         if reg:
-            return self._nieudana(f"po aktualizacji nie przechodzi: {', '.join(reg)} (wcześniej przechodziło)",
+            return self._nieudana(f"po aktualizacji nie przechodzi: {', '.join(reg)}",
                                   stara, opcje, migawka)
         if nowe:
             self.podlog(f"uwaga: nowe sprawdzenia z błędem: {', '.join(nowe)} (zobacz jarvo doctor)")
@@ -1329,10 +1351,10 @@ class _Aktualizacja:
         kod, tekst = self.z.przechwyc(self._argv(app, "doctor", "--json"), env=self._env(), cwd=app,
                                       czas=CZAS_DOCTORA)
         d = _json_z(tekst)
-        if d is None or "wyniki" not in d:
-            self.podlog(f"doctor {kiedy}: brak wyniku (kod {kod})")
+        if not wiarygodna_diagnoza(d, kod):
+            self.podlog(f"doctor {kiedy}: brak wiarygodnego wyniku (kod {kod})")
             return None
-        bledy = [w.get("nazwa") for w in d["wyniki"] if isinstance(w, dict) and w.get("stan") == "blad"]
+        bledy = [w["nazwa"] for w in d["wyniki"] if w["stan"] == "blad"]
         self.podlog(f"doctor {kiedy}: {len(bledy)} błędów" + (f" ({', '.join(map(str, bledy[:6]))})" if bledy else ""))
         return d
 
