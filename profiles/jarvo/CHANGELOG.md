@@ -2,11 +2,12 @@
 
 ## Niewydane
 - Classic rozróżnia niezależne decyzje tego samego tematu, źródła i słowa autora, oddziela rozmowy próbne, przypomina kontekst krótkich pytań i prostuje niepotwierdzony zapis w pamięci.
-+- Classic: katalog usług jest dostępny na żądanie, a dawne błędy i niepotwierdzone ustalenia nie wchodzą do zwykłych przypomnień.
-+- Classic: wcześniejsze odpowiedzi z briefu widać w dniu odpowiedzi bez powtarzania zleceń, a na telefonie suwak wysiłku otwiera się od razu na swoim miejscu.
-+- Classic: Mózg pokazuje aktualną decyzję z datą i cytatem, a w porannym briefie można wrócić do dnia i historii odpowiedzi.
-+- Classic: w rozmowie widać postęp i wynik jej własnych prac, a po przerwaniu wysyłki kolejka sprawdza, czy agent już przyjął wiadomość.
-+- Classic: panel przygotowuje wybór modelu podczas otwierania rozmowy i odświeża odpowiedź również wtedy, gdy czytasz inną rozmowę.
+- Usunięcie próby zachowuje katalogi używane przez inne zadania, także przez skrót na innej tablicy, a po przerwaniu można je dokończyć bez ponownego uruchomienia pracy.
+- Classic: katalog usług jest dostępny na żądanie, a dawne błędy i niepotwierdzone ustalenia nie wchodzą do zwykłych przypomnień.
+- Classic: wcześniejsze odpowiedzi z briefu widać w dniu odpowiedzi bez powtarzania zleceń, a na telefonie suwak wysiłku otwiera się od razu na swoim miejscu.
+- Classic: Mózg pokazuje aktualną decyzję z datą i cytatem, a w porannym briefie można wrócić do dnia i historii odpowiedzi.
+- Classic: w rozmowie widać postęp i wynik jej własnych prac, a po przerwaniu wysyłki kolejka sprawdza, czy agent już przyjął wiadomość.
+- Classic: panel przygotowuje wybór modelu podczas otwierania rozmowy i odświeża odpowiedź również wtedy, gdy czytasz inną rozmowę.
 - Mózg znajduje także „Łódź” po wpisaniu „lodz”, szuka w wybranym folderze i przygotowuje pytanie podczas pisania bez zapisywania szkicu w skarbcu.
 - Wysiłek myślenia jest dostępny z licznika rozmowy, a jego odświeżanie nie pobiera już całej historii kroków.
 - Sprzątanie starych wersji po `jarvo update` nigdy nie usuwa działającego środowiska Hermesa.

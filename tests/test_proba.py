@@ -342,8 +342,9 @@ def test_usuniecie_zabiera_cala_probe_i_nic_wiecej(swiat):
     znikly = {n for n in przed if n not in pliki(swiat.home)}
     assert {n for n in znikly if not any(k in n for k in swoje)} == \
         {n for n in przed if n.startswith("jarvo/inbox/") and ("probny" in n or "foto" in n)}
-    for t, k in (("default", k) for k in swoje):
-        assert not (kb.workspaces_root(t) / k).exists() and not kb.task_attachments_dir(k, t).exists()
+    for k in swoje:
+        for t in ("default", "reklamy"):
+            assert not (kb.workspaces_root(t) / k).exists() and not kb.task_attachments_dir(k, t).exists()
     assert {k: v for k, v in pliki(swiat.home).items()} == {k: v for k, v in przed.items() if k not in znikly}
     # w bazie panelu nie zostaje nawet wzmianka, a kosz i „Cofnij” nie istnieją
     assert slady_w_bazie(swiat, wid, "po-kompresji", *swoje) == []
@@ -360,6 +361,67 @@ def test_katalog_roboczy_uzywany_przez_prawdziwa_karte_zostaje(swiat):
     k2 = karta(swiat, "Prawdziwa", None, praca=katalog / "out")
     assert usun(swiat, wid).status_code == 204
     assert karty_na_tablicy(swiat) == {k2} and (katalog / "out" / "r.md").read_text(encoding="utf-8") == k1
+
+
+def test_dowiazanie_z_innej_tablicy_chroni_prawdziwe_pliki(swiat, tmp_path):
+    wid = gotowa(swiat)
+    k1 = karta(swiat, "Próba", f"jarvo_{wid}_test-e2e-a")
+    katalog = PROBA._hermes()[0].workspaces_root("default") / k1
+    skrot = tmp_path / "inna-nazwa"
+    try:
+        skrot.symlink_to(katalog, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        pytest.skip("Windows bez prawa tworzenia dowiązań")
+    k2 = karta(swiat, "Prawdziwa", None, tablica="reklamy", praca=skrot / "out")
+    assert usun(swiat, wid).status_code == 204
+    assert karty_na_tablicy(swiat) == {k2}
+    assert (skrot / "out" / "r.md").read_text(encoding="utf-8") == k1
+
+
+def test_pelna_strona_samych_przypietych_nie_konczy_rodowodu(swiat, monkeypatch):
+    wid = gotowa(swiat)
+    monkeypatch.setattr(PROBA, "STRONA", 2)
+    b = swiat.brama
+    b.zaloz("test-e2e-a", "dziecko", rodzic=f"jarvo_{wid}_test-e2e-a")
+    for i in range(6):
+        b.zaloz("test-e2e-a", f"obca-{i}", przypieta=i < 4, kiedy=time.time() + 10 + i)
+    assert usun(swiat, wid).status_code == 204
+    assert b.sesje_profilu("test-e2e-a") == {f"obca-{i}" for i in range(6)}
+
+
+@pytest.mark.parametrize("odmowa", [True, False])
+def test_zadanie_powstale_podczas_usuwania_tez_znika(swiat, odmowa):
+    wid = gotowa(swiat)
+    sid = f"jarvo_{wid}_test-e2e-a"
+    brama = swiat.brama
+    usuwanie = brama._usun
+    pozne = []
+
+    def w_ostatniej_chwili(agent, sesja):
+        if sesja == sid and not pozne:
+            pozne.append(karta(swiat, "Jeszcze jedna", sid))
+            pracownik(swiat, pozne[0], "pozny-pracownik")
+            if odmowa:
+                return 409, {"error": {"code": "session_active_turn", "message": sesja}}
+        return usuwanie(agent, sesja)
+
+    brama._usun = w_ostatniej_chwili
+    assert usun(swiat, wid).status_code == 204
+    assert pozne and not karty_na_tablicy(swiat)
+    assert not brama.sesje_profilu("test-e2e-b")
+
+
+def test_nieprawidlowy_wykonawca_proby_nie_przeszkadza_w_usuwaniu(swiat):
+    wid = gotowa(swiat)
+    k = karta(swiat, "Bez wykonawcy", f"jarvo_{wid}_test-e2e-a")
+    _, polaczenie, tx = PROBA._hermes()
+    with polaczenie(board="default") as conn, tx(conn):
+        conn.execute("UPDATE tasks SET assignee = '..' WHERE id = ?", (k,))
+        conn.execute("UPDATE task_runs SET profile = '' WHERE task_id = ?", (k,))
+    assert usun(swiat, wid).status_code == 204
+    assert not karty_na_tablicy(swiat)
 
 
 def test_wiele_stron_sesji_z_przypietymi(swiat, monkeypatch):
@@ -414,10 +476,26 @@ def test_przerwane_w_polowie_konczy_sie_za_drugim_razem_mimo_utraty_rodowodu(swi
     assert zachowaj.read_bytes() == b'probny.pdf'
 
 
+def test_po_czesciowym_usunieciu_ponow_nie_odtwarza_sesji(swiat, monkeypatch):
+    wid, pid = rozmowa(swiat, "@teste2ea [przerwij] próba")
+    swiat.do_stanu(pid, "przerwane")
+    swiat.brama.zaloz("test-e2e-a", "pozostala", rodzic=f"jarvo_{wid}_test-e2e-a")
+    swiat.brama.odmawia["pozostala"] = 1
+    with monkeypatch.context() as m:
+        m.setattr(PROBA, "CZAS", 0)
+        assert usun(swiat, wid).status_code == 503
+    assert swiat.brama.sesje_profilu("test-e2e-a") == {"pozostala"}
+    r = swiat.k.post(f"{P}/przebiegi/{pid}/ponow")
+    assert (r.status_code, r.json()["blad"]["kod"]) == (409, "usuwanie")
+    assert r.json()["blad"]["komunikat_en"].startswith("This trial conversation")
+    assert len(swiat.brama.runs("test-e2e-a")) == 1
+    assert usun(swiat, wid).status_code == 204
+
+
 def test_panel_zamkniety_w_trakcie_usuwania_oddaje_probe_na_liste(swiat):
     wid = gotowa(swiat)
     T.asyncio.run_coroutine_threadsafe(_na_silniku(swiat.sil.db.usun, wid), swiat.sil.loop).result(5)
-    assert wid not in lista(swiat)
+    assert wid not in lista(swiat) and wid not in lista(swiat, "kosz")
     r = swiat.wyslij(wid, "@teste2ea x")
     assert (r.status_code, r.json()["blad"]["kod"]) == (409, "usuwanie")
     swiat.restart()

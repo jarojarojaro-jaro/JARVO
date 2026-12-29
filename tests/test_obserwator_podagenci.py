@@ -74,6 +74,28 @@ def test_stop_nie_budzi_po_zakonczeniu_delegacji(tmp_path, stan, stop):
     assert not db.wpisy and not rej.zlecone
 
 
+@pytest.mark.parametrize("przerwane", [False, True])
+def test_zakonczona_delegacja_nie_budzi_usuwanej_proby(tmp_path, przerwane):
+    rz = load_script("hq/plugin/rozmowy.py", "test_budzenie_db")
+    db = rz.Rozmowy(tmp_path / "rozmowy.db")
+    try:
+        db.migruj()
+        wid = db.utworz_watek(probna=True)["id"]
+        db.dodaj_przebieg(watek_id=wid, agent="jarvo", stan="gotowe", zakonczony_at=90.0,
+                          lancuch_id="l1", kroki=["deleg_123456"])
+        _manifest(tmp_path, "deleg_123456", ["completed"])
+        o, _, rej = _obserwator(tmp_path, [])
+        o.db = db
+        db.usun(wid)
+        if przerwane:
+            db.ustaw_meta(rz.proba.META + wid, '{"sesje": [], "karty": []}')
+            db.przywroc(wid)
+        asyncio.run(o._podagenci(100))
+        assert not db.wpisy(wid) and not rej.zlecone
+    finally:
+        db.zamknij()
+
+
 def test_awaria_zapisu_budzenia_i_restart_obserwatora(tmp_path, monkeypatch):
     rz = load_script("hq/plugin/rozmowy.py", "test_budzenie_db")
     pr = load_script("hq/plugin/przebiegi.py", "test_budzenie_przebiegi")

@@ -126,10 +126,32 @@ def zatrzymaj_karty(home: Path, karty: Iterable[Karta]) -> None:
                 kb.archive_task(conn, karta)
 
 
-def usun_karty(home: Path, karty: Iterable[Karta]) -> None:
+def _wspolne_katalogi(home: Path, polacz, usuwane: set[Karta]) -> set[Path]:
+    """Karta na innej tablicy może pracować w podkatalogu próby, także przez dowiązanie."""
+    zajete = set()
+    for tablica, baza in tablice(home):
+        conn = polacz(baza)
+        if conn is None:
+            raise Nieudane("tablica")
+        try:
+            for kid, nazwa in conn.execute("SELECT id, workspace_path FROM tasks WHERE workspace_path IS NOT NULL "
+                                           "AND workspace_path != ''"):
+                if (tablica, kid) in usuwane:
+                    continue
+                p = Path(nazwa)
+                for cel in (p.absolute(), p.resolve()):
+                    zajete.add(cel)
+                    zajete.update(cel.parents)
+        finally:
+            conn.close()
+    return zajete
+
+
+def usun_karty(home: Path, karty: set[Karta], polacz) -> None:
     """Trwale usuwa zarchiwizowane karty z ich załącznikami, katalogiem roboczym i dziennikiem. Katalog, w którym
     pracuje też inna karta, zostaje. Drugi raz to samo = bez błędu."""
     kb, polaczenie, tx = _hermes()
+    zajete = _wspolne_katalogi(home, polacz, karty)
     for tablica, ids in _wedlug_tablic(kb, home, karty).items():
         with polaczenie(board=tablica) as conn:
             for karta in ids:
@@ -138,14 +160,8 @@ def usun_karty(home: Path, karty: Iterable[Karta]) -> None:
                     raise Nieudane("karta")        # ktoś przywrócił kartę z archiwum
                 with tx(conn):
                     conn.execute("DELETE FROM task_attachments WHERE task_id = ?", (karta,))
-                katalogi = [Path(kb.task_attachments_dir(karta, tablica))]
-                roboczy = Path(kb.workspaces_root(tablica)) / karta
-                cudze = (Path(r[0]) for r in conn.execute(
-                    "SELECT workspace_path FROM tasks WHERE workspace_path IS NOT NULL AND workspace_path != ''"))
-                if not any(c == roboczy or roboczy in c.parents for c in cudze):
-                    katalogi.append(roboczy)
-                for katalog in katalogi:
-                    if katalog.is_dir() and not katalog.is_symlink():
+                for katalog in (Path(kb.task_attachments_dir(karta, tablica)), Path(kb.workspaces_root(tablica)) / karta):
+                    if katalog.is_dir() and not katalog.is_symlink() and katalog.resolve() not in zajete:
                         shutil.rmtree(katalog)
                 log = Path(kb.worker_log_path(karta, board=tablica))
                 for plik in log.parent.glob(f"{karta}.log*"):
@@ -187,7 +203,8 @@ class _Usuwanie:
         return not sid.startswith("jarvo_") or sid.startswith(f"jarvo_{self.wid}_")
 
     def _ma_profil(self, profil: str) -> bool:
-        return profil == "default" or (self.home / "profiles" / profil).is_dir()
+        return profil == "default" or (bool(self.sil.m.brama.PROFIL_RE.fullmatch(profil)) and
+                                       (self.home / "profiles" / profil).is_dir())
 
     def _zapisz(self) -> None:
         self.db.ustaw_meta(META + self.wid, json.dumps(
@@ -199,10 +216,13 @@ class _Usuwanie:
         out: dict[str, dict] = {}
         for nr in range(STRON):
             strona = (await self.brama.sesje(profil, limit=STRONA, offset=nr * STRONA)).get("data") or []
-            nowe = [w for w in strona if w["id"] not in out]
-            out.update((w["id"], w) for w in nowe)
+            out.update((w["id"], w) for w in strona)
+            # Pełna strona samych przypiętych może nie dodać ani jednego nowego id. Przypięte
+            # wliczają się do offsetu, ale do wyniku są też dołączane spoza bieżącego okna.
+            if (nr + 1) * STRONA > len(out):
+                return out
             zwykle = [w for w in strona if not w.get("pinned")]
-            if not nowe or (zwykle and all(float(w.get("last_active") or w.get("started_at") or 0) < self.od for w in zwykle)):
+            if zwykle and all(float(w.get("last_active") or w.get("started_at") or 0) < self.od for w in zwykle):
                 return out
         raise Nieudane("lista_sesji")
 
@@ -218,7 +238,7 @@ class _Usuwanie:
                 if not self._ma_profil(profil):
                     continue                       # wykonawca bez profilu nigdy nie ruszył
                 karty = {k for (_, k), d in self.karty.items() if profil in d["profile"]}
-                pracownicy = set().union(*(d["sesje"] for d in self.karty.values()))
+                pracownicy = set().union(*(d["sesje"] for d in self.karty.values() if profil in d["profile"]))
                 znane = {s for p, s in self.sesje if p == profil}
                 wiersze = await self._sesje_profilu(profil)
                 for sid, w in wiersze.items():
@@ -244,27 +264,36 @@ class _Usuwanie:
     async def wykonaj(self) -> None:
         await self._cisza()
         do = time.monotonic() + CZAS
-        await self._zbierz()
-        while zywe := [k for k, d in self.karty.items() if d["stan"] not in ("archived", "brak")]:
-            if time.monotonic() > do:
-                raise Nieudane("karty")
-            await asyncio.to_thread(zatrzymaj_karty, self.home, zywe)
-            await self._zbierz()                   # pracownik mógł jeszcze założyć kartę albo sesję
         usuniete: set[tuple[str, str]] = set()
-        while reszta := sorted(self.sesje - usuniete):
-            profil, sid = reszta[0]
-            try:
-                if self._ma_profil(profil):
-                    await self.brama.usun_sesje(profil, sid)
-                usuniete.add((profil, sid))
-            except self.sil.m.brama.BladBramy as e:
-                # 409: tura jeszcze trwa; 500: brama nie rozliczyła jeszcze zatrzymanej pracy
-                if e.status not in (409, 500) or time.monotonic() > do:
-                    raise
-                await asyncio.sleep(ODSTEP)
-                await self._zbierz()
+        poprzednie: set[Karta] = set()
+        while True:
+            # Pracownik mógł założyć kartę jeszcze podczas ostatniego DELETE albo po 409.
+            await self._zbierz()
+            zywe = {k for k, d in self.karty.items() if d["stan"] not in ("archived", "brak")}
+            if zywe:
+                if time.monotonic() > do:
+                    raise Nieudane("karty")
+                if zywe & poprzednie:
+                    await asyncio.sleep(ODSTEP)
+                await asyncio.to_thread(zatrzymaj_karty, self.home, zywe)
+                poprzednie = zywe
+                continue
+            reszta = self.sesje - usuniete
+            if not reszta:
+                break
+            for profil, sid in sorted(reszta):
+                try:
+                    if self._ma_profil(profil):
+                        await self.brama.usun_sesje(profil, sid)
+                    usuniete.add((profil, sid))
+                except self.sil.m.brama.BladBramy as e:
+                    # 409: tura jeszcze trwa; 500: brama nie rozliczyła jeszcze zatrzymanej pracy
+                    if e.status not in (409, 500) or time.monotonic() > do:
+                        raise
+                    await asyncio.sleep(ODSTEP)
+                    break
         if self.znane:
-            await asyncio.to_thread(usun_karty, self.home, self.znane)
+            await asyncio.to_thread(usun_karty, self.home, self.znane, self.sil.m.karty._polacz)
         await asyncio.to_thread(self.db.usun_pliki_proby, self.wid, self.inbox, self.od)
 
 
