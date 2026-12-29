@@ -19,7 +19,8 @@ function authHeaders(extra) {
 }
 
 // SDK.fetchJSON (JSON z obsługą wylogowania) z nagłówkiem panelu; tym idą wszystkie trasy JSON pluginu
-const jsonFetch = (url, init) => SDK.fetchJSON(url, { ...(init || {}), headers: authHeaders(init && init.headers) });
+const jsonFetch = (url, init) => SDK.fetchJSON(url, { ...(init || {}), headers: authHeaders(init && init.headers) })
+  .catch((e) => { if (/^401:/.test(e && e.message)) naLogowanie(); throw e; });
 
 async function rawFetch(path, init) {
   const res = await fetch(`${basePath()}${path}`, {
@@ -113,6 +114,10 @@ if (typeof window !== "undefined") window.addEventListener("pageshow", (e) => { 
 async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = false, przezZamkniecie = false, korzen = API_ROOT } = {}) {
   const init = { method: metoda, credentials: "include", cache: "no-store",
     headers: authHeaders(cialo === undefined ? null : { "Content-Type": "application/json" }) };
+  // pierwsze takie samo pytanie wyszło już razem ze stroną (hq/web/start.js); bez odpowiedzi pytamy jak zwykle
+  const start = metoda === "GET" && typeof window !== "undefined" && window.__JARVO_START__ && window.__JARVO_START__.wez(korzen + sciezka);
+  const gotowe = start && await start.catch(() => null);
+  if (gotowe) return gotowe.dane;
   if (cialo !== undefined) init.body = JSON.stringify(cialo);
   if (przezZamkniecie && new Blob([init.body]).size < 60000) init.keepalive = true;
   for (let proba = 0; ; proba++) {

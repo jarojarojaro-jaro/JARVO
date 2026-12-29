@@ -62,6 +62,8 @@ const akcje = {
   // rozmówcy lewej kolumny (GET /app, PATCH); stan i liczniki potem już tylko ze strumienia (15-os.js)
   ustawRozmowcow(lista) {
     sklep.ustaw((s) => ({ ...s, rozmowcy: lista || [], agenci: Os.agenciRozmowcow(s.agenci, lista || []) }));
+    // następny start strony (hq/web/start.js) pyta o oś rozmówcy z adresu, zanim wczyta się aplikacja
+    if (lista && lista.length) Pamiec.daj("jarvo.watki_rozmowcow", Object.fromEntries(lista.filter((r) => r.watek_id).map((r) => [r.klucz, r.watek_id])));
   },
   async zmienRozmowce(klucz, zmiana) {
     try {

@@ -14,17 +14,49 @@ const SIEC_MS = 60, PROG = { model: 300, wysilek: 300, krok: 300, plik: 300, ust
 
 // ------------------------------------------------------------------------------------------------ strona
 // React 19 nie ma gotowego pliku dla przeglądarki: sklejamy jego moduły z małym `require`
+let MODUL_REACTA;                 // to samo w kształcie pakietu z buildu Hermesa: funkcje zwracające `….exports`
 const REACT = (() => {
   const plik = (m, p) => fs.readFileSync(path.join(path.dirname(require.resolve(`${m}/package.json`)), p), "utf8");
   const moduly = { react: plik("react", "cjs/react.production.js"), "react-dom": plik("react-dom", "cjs/react-dom.production.js"),
     scheduler: plik("scheduler", "cjs/scheduler.production.js"), "react-dom/client": plik("react-dom", "cjs/react-dom-client.production.js") };
+  MODUL_REACTA = `const cjs = (e, t) => () => (t || (e((t = { exports: {} }).exports, t), e = null), t.exports);
+${Object.entries(moduly).map(([n, k], i) => `const m${i} = cjs((exports, module) => {${k}\n});`).join("\n")}
+const require = (n) => ({${Object.keys(moduly).map((n, i) => `${JSON.stringify(n)}: m${i}`).join(", ")}})[n]();
+export const a = 1, ${Object.keys(moduly).map((_, i) => `r${i} = m${i}`).join(", ")};`;
   return `(() => { const M = {}, K = {${Object.entries(moduly).map(([n, k]) => `${JSON.stringify(n)}: (module, exports, require) => {${k}\n}`).join(",")}};
 const wez = (n) => { if (!M[n]) { M[n] = { exports: {} }; K[n](M[n], M[n].exports, wez); } return M[n].exports; };
 window.React = wez("react"); window.ReactDOM = wez("react-dom/client"); })();`;
 })();
+// strona dashboardu Hermesa w kształcie z jego buildu: moduł startowy, React w osobnym pakiecie, arkusz i krój z sieci
+const HERMES = `<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jarvo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <script type="module" crossorigin src="/assets/index-Cmn-t024124.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/react-vendor-CZ3.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-bw.css">
+  </head>
+  <body>
+    <script id="jarvo-powloka-js">
+@@POWLOKA@@
+</script>
+    <div id="root"></div>
+  </body>
+</html>
+`;
 const ZASOBY = fs.mkdtempSync(path.join(os.tmpdir(), "jarvo-czat-"));
-const [RDZEN, STYL] = JSON.parse(execFileSync(process.env.PYTHON || "python3", ["-c",
-  "import sys, json, pathlib; sys.path.insert(0, 'scripts'); import hqbuild; print(json.dumps(hqbuild.zapisz_pakiety(pathlib.Path(sys.argv[1]))))", ZASOBY],
+const [RDZEN, STYL, START_JS = "", LEKKA = ""] = JSON.parse(execFileSync(process.env.PYTHON || "python3", ["-c",
+  `import sys, json, pathlib; sys.path[:0] = ["scripts", "branding"]; import hqbuild
+z = pathlib.Path(sys.argv[1]); wynik = [*hqbuild.zapisz_pakiety(z)]
+if hasattr(hqbuild, "start_js"):
+    import patch_dashboard
+    s = z / "index.html"
+    s.write_text(sys.argv[2].replace("@@POWLOKA@@", pathlib.Path("branding/powloka.js").read_text(encoding="utf-8")), encoding="utf-8")
+    assert patch_dashboard.patch_lekki(s)
+    wynik += [hqbuild.start_js(z, *wynik), s.read_text(encoding="utf-8")]
+print(json.dumps(wynik))`, ZASOBY, HERMES],
 { cwd: KATALOG, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").at(-1));
 const START = `window.__HERMES_PLUGIN_SDK__ = { React, hooks: React, fetchJSON: (u, i) => fetch(u, i).then((r) => r.json()) };`;
 const dokument = (lang) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -61,14 +93,22 @@ async function swiat(browser, lang, telefon, siec = SIEC_MS) {
   const rozmowcy = [["f:jarvo", "Jarvo", A, "jarvo", "hermes", 1020], ["f:web", "Web", B, "jarvo-web", "hermes", 30], ["f:kernel", "Kernel", K, "jarvo-kernel", "hermes", 5]]
     .map(([klucz, nazwa, watek_id, cel, zaplecze, n], i) => ({ klucz, nazwa, nazwa_en: "", watek_id, cel, zaplecze, stan: "wolny", kolejnosc: i, aktywnosc_at: T0 + n, nieprzeczytane: 0, inne: 0, podglad: "" }));
   const licznik = { model: "alpha", dostawca: "test", wysilek: "low", poziomy: ["off", "low", "high"], zaplecze: "hermes" };
-  let sse, nr = 1, opoznijOs = 0;
+  let sse, nr = 1, awaria = null;
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, "http://x"), p = u.pathname, q = u.searchParams, co = p.split("/").at(-1);
     const wyslij = (typ, t, ms = siec) => setTimeout(() => { res.setHeader("Content-Type", `${typ}; charset=utf-8`); res.end(t); }, ms);
     const json = (x, ms) => wyslij("application/json", JSON.stringify(x), ms);
+    if (awaria && awaria.test(p)) { pobrane.push(`awaria ${p}`); return req.socket.destroy(); }
     if (p === "/") return wyslij("text/html", dokument(lang), 0);
+    if (p === "/jarvo" || p === "/sessions") pobrane.push(`strona ${p}${u.search}`);
+    if (p === "/jarvo" || p === "/sessions") return wyslij("text/html", LEKKA.replace("</head>", '<script>window.__HERMES_BASE_PATH__="";window.__HERMES_AUTH_REQUIRED__=false;</script></head>'), 0);
+    if (p.startsWith("/assets/")) {
+      pobrane.push(p);
+      return p.includes("react-vendor") ? wyslij("application/javascript", MODUL_REACTA) : wyslij(p.endsWith(".css") ? "text/css" : "application/javascript", p.endsWith(".css") ? "" : "window.__PELNY__ = true;");
+    }
+    if (p === "/dashboard-plugins/jarvo-hq/dist/start.js") return wyslij("application/javascript", START_JS);
     if (p === "/react.js") return wyslij("application/javascript", REACT, 0);
-    if (p.startsWith("/zasoby/")) {
+    if (p.startsWith("/zasoby/") || p.startsWith("/dashboard-plugins/jarvo-hq/dist/zasoby/")) {
       const plik = path.join(ZASOBY, path.basename(p));
       if (!fs.existsSync(plik)) { res.statusCode = 404; return res.end(); }
       return wyslij(p.endsWith(".css") ? "text/css" : "application/javascript", fs.readFileSync(plik), p.includes("app-rdzen") ? 0 : siec);
@@ -95,7 +135,7 @@ async function swiat(browser, lang, telefon, siec = SIEC_MS) {
     if (co === "os") {
       const o = d.osie[w.id], limit = 80, doIdx = Number(q.get("przed")) || o.length, od = q.has("po") ? Number(q.get("po")) : Math.max(0, doIdx - limit);
       const cz = o.slice(od, Math.min(doIdx, od + limit));
-      return json({ pozycje: cz, po: String(q.has("przed") ? o.length : od + cz.length), przed: od > 0 ? String(od) : null, ponowione: [], do_ponowienia: [], ...(d.zatrzymane[w.id] && !q.has("po") ? { zatrzymane: d.zatrzymane[w.id] } : {}) }, siec + opoznijOs);
+      return json({ pozycje: cz, po: String(q.has("przed") ? o.length : od + cz.length), przed: od > 0 ? String(od) : null, ponowione: [], do_ponowienia: [], ...(d.zatrzymane[w.id] && !q.has("po") ? { zatrzymane: d.zatrzymane[w.id] } : {}) }, siec);
     }
     return json({});
   });
@@ -126,7 +166,7 @@ async function swiat(browser, lang, telefon, siec = SIEC_MS) {
     return Math.round(await page.evaluate(() => window.__czas) - t);
   };
   return { d, S, page, context, bledy, pobrane, ponowione, watki, rozmowcy, dotknij, poCzasie, zdarzenie, url: `http://127.0.0.1:${server.address().port}/`,
-    opoznijOs: (ms) => { opoznijOs = ms; }, async zamknij() { await context.close(); server.closeAllConnections(); server.close(); } };
+    psuj: (re) => { awaria = re; }, async zamknij() { await context.close(); server.closeAllConnections(); server.close(); } };
 }
 const rozmowca = (k) => `.j-rozm[data-rozmowca="${k}"]`, dymek = (id) => `[data-pozycja="${id}"]`;
 
@@ -264,6 +304,74 @@ async function ponowPakiet(browser, lang) {
   } finally { await s.zamknij(); }
 }
 
+// /jarvo bez pakietu dashboardu Hermesa: rozmowa z adresu, każde pytanie startu raz, a awaria i inne strony z pełnym
+async function lekkiStart(browser, lang) {
+  const s = await swiat(browser, lang, true), { page, pobrane } = s;
+  const pelny = () => page.evaluate(() => !!window.__PELNY__), ile = (re) => pobrane.filter((u) => re.test(u)).length;
+  try {
+    await page.addInitScript((j) => localStorage.setItem("hermes-locale", j), lang);
+    const t = Date.now();
+    await page.goto(`${s.url}jarvo#/o/f:jarvo`);
+    await page.locator(dymek("m1019")).waitFor();
+    const ms = Date.now() - t;
+    assert.equal(await page.evaluate(() => document.documentElement.lang), lang);
+    assert.equal(await page.locator("[data-kompozytor]:visible").getAttribute("placeholder"), s.S("Napisz wiadomość…", "Write a message…"));
+    await page.waitForTimeout(1200);
+    assert.equal(await pelny(), false);
+    assert.equal(ile(/^\/assets\/index/), 0, "pakiet Hermesa zostaje na serwerze");
+    // odpowiedź ze startu i jedno odświeżenie po połączeniu strumienia; oś dopytuje już tylko o nowe pozycje
+    for (const u of ["app", "rozmowy\\?filtr=rozmowy&limit=50", `rozmowy/${A}`]) assert.equal(ile(new RegExp(`^GET /${u}$`)), 2, u);
+    assert.equal(ile(new RegExp(`^GET /rozmowy/${A}/os$`)), 1);
+    assert.deepEqual(s.bledy, []);
+    await page.goto(`${s.url}sessions`);
+    assert.equal(await pelny(), true);
+    await page.goto(`${s.url}jarvo?pelny=1#/o/f:jarvo`);
+    assert.equal(await pelny(), true);
+    // zerwane połączenie w każdym miejscu startu: jedno przejście na pełny panel, z rozmową z adresu
+    const otworz = async (re) => {
+      s.psuj(re);
+      await page.goto("about:blank");
+      pobrane.length = 0;
+      await page.goto(`${s.url}jarvo#/o/f:jarvo`);
+    };
+    const strony = () => pobrane.filter((u) => u.startsWith("strona "));
+    for (const re of [/start\.js$/, /react-vendor/, /app-rdzen.*\.js$/, /app-rdzen.*\.css$/]) {
+      await otworz(re);
+      await page.waitForURL(`${s.url}jarvo?pelny=1#/o/f:jarvo`);
+      await page.waitForFunction(() => window.__PELNY__);
+      assert.deepEqual(strony(), ["strona /jarvo", "strona /jarvo?pelny=1"], String(re));
+    }
+    // nie ma też pełnego panelu: adres z rozmową zostaje, strona nie krąży
+    await otworz(/start\.js$|^\/assets\//);
+    await page.waitForURL(`${s.url}jarvo?pelny=1#/o/f:jarvo`);
+    await page.waitForTimeout(8500);
+    assert.deepEqual(strony(), ["strona /jarvo", "strona /jarvo?pelny=1"]);
+    assert.equal(page.url(), `${s.url}jarvo?pelny=1#/o/f:jarvo`);
+    // milczą same dane: aplikacja stoi i mówi o tym sama, bez przejścia; po powrocie sieci wczytuje rozmowę
+    await otworz(/^\/api\//);
+    await page.locator(".jarvo-app").waitFor();
+    await page.waitForTimeout(8500);
+    assert.deepEqual(strony(), ["strona /jarvo"]);
+    assert.equal(page.url(), `${s.url}jarvo#/o/f:jarvo`);
+    s.psuj(null);
+    await page.reload();
+    await page.locator(dymek("m1019")).waitFor();
+    // ramka na stronie z innego pochodzenia: ani lekkiego startu, ani zapytań o dane
+    await page.goto("about:blank");
+    pobrane.length = 0;
+    await page.goto(s.url.replace("127.0.0.1", "localhost") + "assets/obca.css");
+    await page.evaluate((u) => { const r = document.createElement("iframe"); r.src = u; document.body.append(r); }, `${s.url}jarvo#/o/f:jarvo`);
+    await page.waitForTimeout(1500);
+    const ramka = page.frames().find((f) => f.url().includes("/jarvo"));
+    assert.equal(await ramka.evaluate(() => document.documentElement.hasAttribute("data-jarvo-zablokuj") && !window.__JARVO_START__), true);
+    assert.equal(ile(/^GET \/(app|rozmowy|podpowiedzi)/), 0);
+    console.log(JSON.stringify({ lang, lekkiStart: ms }));
+  } catch (e) {
+    console.error(s.bledy, pobrane.slice(-14), page.url());
+    throw e;
+  } finally { await s.zamknij(); }
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/chromium" });
   const wyniki = [], proba = async (nazwa, f) => { try { return await f(); } catch (e) { console.error(`BŁĄD: ${nazwa}\n${e.stack}`); process.exitCode = 1; return null; } };
@@ -284,12 +392,15 @@ async function ponowPakiet(browser, lang) {
           for (const k of Object.keys(PROG)) if (w[k] >= 0) naj[k] = Math.min(naj[k] ?? Infinity, w[k]);
           zle = Object.keys(PROG).filter((k) => !(naj[k] <= PROG[k])).map((k) => `${k}: ${naj[k]} ms, próg ${PROG[k]}`);
         }
-        console.log(JSON.stringify({ lang, telefon, ...naj }));
+        console.log(JSON.stringify({ lang, telefon, obciazenie: Number(os.loadavg()[0].toFixed(1)), ...naj }));
         assert.deepEqual(zle, []);
       });
       await proba("zachowanie", () => zachowanie(browser, lang, telefon));
     }
-    if (!POMIAR) for (const lang of ["pl", "en"]) await proba("ponowPakiet", () => ponowPakiet(browser, lang));
+    if (!POMIAR) for (const lang of ["pl", "en"]) {
+      await proba("ponowPakiet", () => ponowPakiet(browser, lang));
+      await proba("lekkiStart", () => lekkiStart(browser, lang));
+    }
     if (POMIAR) fs.writeFileSync(POMIAR, JSON.stringify(wyniki, null, 1));
   } finally { await browser.close(); fs.rmSync(ZASOBY, { recursive: true, force: true }); }
 })();

@@ -327,6 +327,21 @@ function ZReaktorem({ watekId, rozmowca, zawsze }) {
     ${(zawsze || lokalny) && html`<${Leniwy} pakiet="reaktor" nazwa="ReaktorBok" model=${lokalny} watek=${watekId}/>`}</div>`;
 }
 
+// Odpowiedzi ze startu strony (hq/web/start.js) powstały, zanim karta zaczęła słuchać strumienia, a o zmianie z tej
+// przerwy (agent skończył, nowa rozmowa) nie przyjdzie już żadna ramka: „pracuje” zostałoby w pasku do odświeżenia
+// strony. Są więc wstępne, a pierwsze potwierdzenie strumienia pyta raz od nowa. Dopiero po pierwszych odpowiedziach,
+// żeby spóźniona stara nie przykryła świeżej.
+function useDaneStartu(wstepne) {
+  const slucha = useSklep((s) => s.strumien.stan === "ok");
+  useEffect(() => {
+    if (!slucha || !wstepne.current) return;
+    const [aplikacja, lista, nr] = wstepne.current;
+    wstepne.current = null;
+    aplikacja.then(() => akcje.wczytajAplikacje());
+    lista.then(() => { if (akcje._lista === nr) akcje.wczytajListe(); });
+  }, [slucha]);
+}
+
 function AplikacjaJarvo() {
   const trasa = useTrasa();
   const motyw = useMotyw(useSklep((s) => s.ustawienia.motyw));
@@ -349,6 +364,7 @@ function AplikacjaJarvo() {
   const ramki = useSklep((s) => s.apl_ramki);
   const ramkaApl = trasa.widok === "app" && ramki[trasa.agent] ? trasa.agent : null;
 
+  const wstepne = useRef(null);
   React.useLayoutEffect(() => {
     const d = document.documentElement;
     d.setAttribute("data-jarvo-app", "");
@@ -356,8 +372,8 @@ function AplikacjaJarvo() {
     if (window.performance && performance.mark) performance.mark("jarvo:gotowe");
     Trasa.przywroc();
     Strumien.start();
-    akcje.wczytajAplikacje();
-    akcje.wczytajListe();
+    const start = [akcje.wczytajAplikacje(), akcje.wczytajListe()];
+    if (window.__JARVO_START__) wstepne.current = [...start, akcje._lista];
     const haki = [
       // reset (przerwa dłuższa niż pierścień serwera, np. zablokowany telefon): lista i stan rozmówców od nowa, bo
       // `rozmowca.stan` przychodzi tylko przy zmianie (7.12: Kernel i Jarvo „pracuje” po końcu tury w czasie przerwy)
@@ -371,6 +387,8 @@ function AplikacjaJarvo() {
       ["data-jarvo-app", "data-jarvo-gotowe", "data-jarvo-wstepnie"].forEach((a) => d.removeAttribute(a));
     };
   }, []);
+
+  useDaneStartu(wstepne);
 
   // zasłona startowa schodzi, gdy wiadomo, co pokazać (gotowość wczytana: pierwsze spotkanie na całym ekranie albo
   // układ z paskiem), najpóźniej po 2,5 s; bez tego nowa instalacja mignęłaby paskiem rozmów przed pytaniami. Bez

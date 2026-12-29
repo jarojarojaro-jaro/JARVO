@@ -136,6 +136,60 @@ def patch_powloka(assets: list[Path], index: Path, brand: Path, natywnie: bool =
     return n
 
 
+# Lekki start /jarvo (docs/HQ.md §2c). Pakiet dashboardu to ponad 1 MB skryptów i kroje z sieci, a Jarvo bierze z niego
+# tylko Reacta. Skrypt „jarvo-lekki” decyduje w przeglądarce: na /jarvo wczytuje dist/start.js wtyczki, a na każdej
+# innej stronie, w ramce i przy ?pelny=1 wstawia te same znaczniki, które stały w <head>. Awaria i 7 s bez gotowego
+# widoku prowadzą na ?pelny=1.
+LEKKI_SKRYPT = re.compile(r'[ \t]*<script type="module"[^>]* src="[^"]*/assets/index-[^"]+\.js"[^>]*></script>\n?')
+LEKKI_REACT = re.compile(r'<link rel="modulepreload"[^>]* href="([^"]*/assets/react-vendor-[\w-]+\.js)"')
+LEKKI_LINKI = re.compile(r'[ \t]*<link\s+(?:rel="modulepreload"|rel="stylesheet"|rel="preconnect")[^>]*?\s'
+                         r'href="(?:[^"]*/assets/|https://fonts\.)[^"]*"[^>]*>\n?')
+LEKKI_JS = """(function () {
+  var w = window, d = document, b = (w.__HERMES_BASE_PATH__ || "").replace(/\\/+$/, "");
+  var jarvo = location.pathname.replace(/\\/+$/, "") === b + "/jarvo", q = /[?&]pelny=1(&|$)/.test(location.search);
+  if (!jarvo || q || w.top !== w.self) {
+    d.write(@@PELNY@@.replace(/ (href|src)="\\/assets\\//g, ' $1="' + b + "/assets/"));
+    return;
+  }
+  var przejscie = false;
+  w.__JARVO_REACT__ = b + "@@REACT@@";
+  w.__JARVO_PELNY__ = function (e) {
+    if (przejscie) return;
+    przejscie = true;
+    console.error("Jarvo: lekki start", e);
+    var u = new URL(location.href);
+    u.searchParams.set("pelny", "1");
+    location.replace(u.href);
+  };
+  setTimeout(function () { if (!d.documentElement.hasAttribute("data-jarvo-gotowe")) w.__JARVO_PELNY__("7 s"); }, 7000);
+  var l = d.createElement("link"), s = d.createElement("script");
+  l.rel = "modulepreload"; l.href = w.__JARVO_REACT__;
+  s.src = b + "/dashboard-plugins/jarvo-hq/dist/start.js";
+  s.onerror = function () { w.__JARVO_PELNY__("start.js"); };
+  d.head.appendChild(l); d.head.appendChild(s);
+})();"""
+
+
+def patch_lekki(index: Path) -> bool:
+    """Lekki start w index.html (raz). Strona o nieznanym kształcie zostaje z pełnym dashboardem."""
+    html = index.read_text(encoding="utf-8")
+    if 'id="jarvo-lekki"' in html:
+        return True
+    react, koniec = LEKKI_REACT.search(html), html.find('<script id="jarvo-powloka-js">')
+    skrypty = LEKKI_SKRYPT.findall(html)
+    if not react or len(skrypty) != 1 or koniec < 0:
+        print("  lekki start /jarvo: nieznany index.html, zostaje pełny dashboard")
+        return False
+    znaczniki = "".join(z.strip() + "\n" for z in LEKKI_LINKI.findall(html) + skrypty)
+    html = LEKKI_LINKI.sub("", LEKKI_SKRYPT.sub("", html))
+    js = (LEKKI_JS.replace("@@PELNY@@", json.dumps(znaczniki).replace("</", "<\\/")).replace("@@REACT@@", react[1]))
+    koniec = html.index("</script>", html.index('<script id="jarvo-powloka-js">')) + len("</script>")
+    html = html[:koniec] + f'\n    <script id="jarvo-lekki">\n{js}\n</script>' + html[koniec:]
+    index.write_text(html, encoding="utf-8", newline="\n")
+    print("  ✓ lekki start /jarvo")
+    return True
+
+
 def bust_cache(assets_dir: Path, index: Path) -> int:
     """Nowe nazwy dla zmienionych plików JS (i wszystkich, które je importują).
 
@@ -568,6 +622,7 @@ def main(argv: list[str]) -> int:
     sub_all(assets, r"footer:\{org:`Nous Research`\}", "footer:{org:`Jarvo · Hermes Agent`}", "stopka menu")
     add_polish(assets, index[0], brand / "i18n" / "pl.json")
     patch_sessions(assets)
+    patch_lekki(index[0])
     if HERMES is None:                                # --web: bez plików Pythona (S12)
         bust_cache(WEB / "assets", WEB / "index.html")
         return 0

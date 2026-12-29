@@ -144,6 +144,9 @@ PAKIETY = {
     # aplikacje agentów (#/app/<agent>, 66-aplikacje.js): komponenty z manifestu profilu, dopiero po wejściu w widok
     "aplikacje": {"pliki": ("66-aplikacje.js",), "zalezy": ()},
 }
+# Pakiet, od którego zaczyna się widok z adresu (#/<widok>): lekki start (hq/web/start.js) pobiera go razem ze stroną.
+PAKIETY_STARTU = {"start": "stopka", "nowa": "stopka", "o": "stopka", "r": "stopka", "os": "osfloty", "aktualizacje": "raporty",
+                  "mozg": "mozg", "ustawienia": "ustawienia", "app": "aplikacje", "en": "en"}
 # Próg sygnalizuje koszt dla pierwszego ekranu, ale nie może przerwać instalacji.
 BUDZET_GZIP = {"app-rdzen.js": 107 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
 # Budżety liczone gzipem Linuksa; build chodzi Pythonem środowiska Hermesa 1.0 (3.14), którego gzip na Windows
@@ -553,6 +556,29 @@ def loader_js(js: str, css: str) -> str:
     return out
 
 
+def start_js(zasoby: Path, js: str, css: str) -> str:
+    """dist/start.js: start bez pakietu dashboardu Hermesa (hq/web/start.js) z nazwami zasobów tego buildu. Mapę
+    pakietów czyta z zapisanego rdzenia, więc obie strony wskazują te same pliki."""
+    mapa = re.search(r'\((\{"\w+":\{"zalezy":.*?\}\})\)', (zasoby / js).read_text(encoding="utf-8"))
+    if not mapa:
+        raise SystemExit(f"{js}: brak mapy pakietów dla hq/web/start.js")
+    pakiety = json.loads(mapa[1])
+    widoki = {}
+    for widok, pakiet in PAKIETY_STARTU.items():
+        if pakiet not in pakiety:
+            raise SystemExit(f"hq/web/start.js: brak pakietu {pakiet} dla widoku {widok}")
+        widoki[widok] = [pakiety[p][k] for p in (pakiet, *pakiety[pakiet]["zalezy"]) for k in ("js", "css") if k in pakiety[p]]
+    web = HQ / "web"
+    reset = zwiez_css((web / "start.css").read_text(encoding="utf-8")).strip()
+    out = zwiez_js((web / "start.js").read_text(encoding="utf-8"))
+    for znacznik, tresc in (('"@@RESET@@"', json.dumps(reset)), ('"@@START_PAKIETY@@"', json.dumps(widoki, separators=(",", ":"))),
+                            ("@@JS@@", js), ("@@CSS@@", css)):
+        if znacznik not in out:
+            raise SystemExit(f"hq/web/start.js: brak znacznika {znacznik}")
+        out = out.replace(znacznik, tresc)
+    return out
+
+
 def zapisz_pakiety(zasoby: Path) -> tuple[str, str]:
     """Pakiety JS/CSS w zasobach (nazwy ze skrótu treści) i mapa pakietów na żądanie wstawiona do rdzenia; budżet
     gzip (BUDZET_GZIP) jest ostrzeżeniem. Zwraca (JS rdzenia, CSS rdzenia) dla loadera."""
@@ -614,6 +640,7 @@ def build_plugin(out: Path, fleet: fl.Fleet | None = None) -> Path:
         shutil.copy2(HQ / "plugin" / name, dash / name)
     js, css = zapisz_pakiety(zasoby)
     (dash / "dist" / "index.js").write_text(loader_js(js, css), encoding="utf-8", newline="\n")
+    (dash / "dist" / "start.js").write_text(start_js(zasoby, js, css), encoding="utf-8", newline="\n")
     for k in KROJE_APLIKACJI:
         shutil.copy2(HQ / "web" / "fonts" / "tars" / k, zasoby / "kroje" / k)
     for k in ("Inter-latin.woff2", "Inter-latin-ext.woff2"):

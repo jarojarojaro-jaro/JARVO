@@ -604,6 +604,17 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   127.0.0.1; Jarvo zawsze wdraża go z logowaniem) wpuszcza `/api/` tylko z tokenem w nagłówku, którego `<script>` nie
   wyśle: tam loader bierze tę samą kopię ze statycznego `/dashboard-plugins/jarvo-hq/dist/zasoby/`, a panel dokłada
   token (`X-Hermes-Session-Token`) do swoich zapytań.
+- **Lekki start.** Pakiet dashboardu Hermesa to ponad 1 MB skryptów i kroje z sieci, a aplikacja bierze z niego tylko
+  Reacta. `patch_dashboard.py` (`patch_lekki`) przenosi więc znaczniki tego pakietu z `<head>` do skryptu
+  `jarvo-lekki`. Na `/jarvo` skrypt wczytuje `dist/start.js` wtyczki (źródło `hq/web/start.js`, nazwy zasobów wstawia
+  `hqbuild.start_js`): React z pakietu Hermesa, wyzerowanie stylów (`start.css`, osobna warstwa), rdzeń, pakiet widoku
+  z adresu i od razu pytania o dane: `/app`, lista rozmów, wątek i oś z adresu. Odpowiedzi bierze pierwsze takie samo
+  pytanie aplikacji (`zadanie` w `10-api.js`), a po połączeniu strumienia aplikacja pyta raz od nowa
+  (`useDaneStartu`), bo o zmianie z przerwy nie przyszłaby żadna ramka. Każda inna strona dashboardu, ramka i adres
+  z `?pelny=1` dostają te same znaczniki co dawniej. Nieudany plik, wyjątek przy rysowaniu albo 7 s bez gotowego widoku
+  prowadzą jeden raz na `/jarvo?pelny=1` z tą samą kotwicą; stamtąd strona już nie przechodzi. Sam brak danych nie
+  zmienia strony: aplikacja mówi o nim u siebie. `index.html` o nieznanym kształcie (bez osobnego pakietu
+  `react-vendor`) zostaje z pełnym dashboardem, a build mówi o tym w wyniku.
 - **Zasłona i bezpiecznik.** Na `/jarvo` skrypt powłoki stawia na `<html>` atrybut `data-jarvo-wstepnie` (ekran
   startowy ze stylu w `index.html`, w kolorze tła aktywnego motywu dashboardu, `--background-base`). Loader zdejmuje
   go, gdy aplikacja się pokaże (`data-jarvo-gotowe`). Gdy po 8 s nadal nie ma gotowego widoku, skrypt sam zdejmuje
@@ -630,7 +641,8 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
 - **Testy.** `tests/test_powloka.py` (łatka na pakiecie testowym: liczby trafień, kod 1, druga łatka, logika
   `__JARVO_CEL__`, zasłona bez wtyczki, poprawki cofniętego przekierowania i bezpiecznika, `inert` poza korzeniem
   aplikacji, restart `-d`/`-u` w `install-fleet.sh`), `tests/test_hq_zasoby.py` (nazwy, gzip, nagłówki, biała lista,
-  loader w node: błąd, 7 s, wiszący arkusz, ponowna próba), `tests/test_csrf.py` (sekcja 3) i na żywo w przeglądarce
+  loader w node: błąd, 7 s, wiszący arkusz, ponowna próba), `tests/test_csrf.py` (sekcja 3), `node tests/js/hq_czat_ui.test.cjs`
+  (lekki start w Chromium: zerwane połączenie w każdym miejscu, brak pętli, obca ramka) i na żywo w przeglądarce
   `node tests/live/jarvo_e2e.cjs etap1` (raport JSON; w punktach 4, 5 i 9 na nowej aplikacji: powłoka schowana,
   `inert` i Tab w aplikacji; trasy testowe tylko z `JARVO_E2E=1`).
 
@@ -982,7 +994,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   | `POST /rozmowy {tytul, koordynator, proba?, wiadomosc?}` | nowy wątek (201); `proba`: rozmowa próbna (niżej); koordynator: Jarvo, a z `JARVO_E2E=1` także testowy `test-e2e-j`; z wiadomością: ten sam `wiadomosc.klucz` = ten sam wątek, wpis i przebiegi (powtórka po zerwanym połączeniu, też dwa żądania naraz), a nieudana pierwsza wysyłka nie zostawia pustego wątku |
   | `GET /rozmowy/<id>`, `PATCH` (`tytul`, `przypiety`, `archiwum`, `praca`), `DELETE ?trwale&praca=` | wątek; archiwum i kosz z pracą w toku = 409 `praca_trwa`, aż wybierzesz `praca=zatrzymaj\|zostaw` |
   | `POST /rozmowy/<id>/przywroc`, `/przeczytane` | z kosza; licznik nieprzeczytanych |
-  | `GET /rozmowy/<id>/os` | oś czasu (wyżej) |
+  | `GET /rozmowy/<id>/os?przed=\|po=&limit=&trwa=` | oś czasu (wyżej). `trwa`: numery wpisów komend, które karta zna jako trwające; ich bieżący stan wraca przy kursorze `po`. Każda odpowiedź ma stan ponowień całego wątku: `ponowione` (tury z zakończonym ponowieniem, ich błąd znika) i `do_ponowienia` (tury, które można jeszcze ponowić), bo przyrost nie powtarza starych pozycji. Wiadomość właściciela z wklejonym tekstem agentów ma `dane.cytaty` (`{od, do, kto, kiedy}`) i `dane.wlasne`, jego własne słowa (`hq/plugin/wklejki.py`) |
   | `GET /rozmowy/<id>/krok?ref=&wiecej=0\|1` | szczegóły jednego kroku dopiero po jego rozwinięciu (oś ich nie niesie): argumenty (polecenie, plik, wzorzec…), myśl i tekst modelu tuż przed wywołaniem, wynik (60 linii / 4 KB, po „Pokaż więcej” do 64 KB), diff edycji, kod wyjścia, czas. Tylko z zapisu sesji: omp z offsetów czytnika (`czytnik_omp.szczegoly`, dwie linie pliku, bez skanowania), Hermes z linii członka tego wątku (`scalanie.krok_hermesa`, `reasoning` wiersza). Redakcja `ochrona.utajnij_krok` przed przycięciem; krok przy pliku z poświadczeniami (`.env`, `auth.json`, `~/.ssh`…) bez wyniku i treści zapisu. Adres spoza wątku = 404, odczyt tylko z panelu (`Sec-Fetch-Site`) |
   | `POST /rozmowy/<id>/wiadomosci {tekst, klucz, zalaczniki, obrazy, adresaci?, tryb_kolejki?}` | wysyłka (202): wpis właściciela i przebieg na adresata; ten sam `klucz` = ten sam wpis; wątek w koszu = 409 `w_koszu`, usunięty = 404, także gdy DELETE przyszedł w trakcie sprawdzania wysyłki (silnik czyta wątek na nowo przed zapisem obrazów, steerem i wpisem) |
   | `GET /rozmowy/<id>/eksport` | cała rozmowa jako plik Markdown do pobrania (`rozmowa-<tytuł ASCII>.md`, `Content-Disposition: attachment`): teksty, ścieżki plików, kroki w jednej linii, notatki kursywą; całość przez `ochrona.utajnij`, najwyżej 100 stron osi |
@@ -2436,11 +2448,11 @@ z pierwszym zdaniem, a do trwającej tury agenta Hermesa nie wchodzi, tylko czek
 
 ### Podagenci w tle (delegate_task)
 
-Pod wiadomością agenta, który zlecił podagentów, stoi lista w szerokości kolumny rozmowy (`42-podglad.js`
-`PodagenciLinia`, odpytuje `GET /rozmowy/{wid}/podagenci` co 3 s, dopóki któraś delegacja trwa): nagłówek „Podagenci:
-1 z 3 gotowe · czas” z paskiem stanu każdego podagenta (zwija listę), wspólny cel raz, a pod nim wiersz na podagenta:
-numer, wyróżnik celu (to, czym jego cel różni się od reszty; bez niego „Podagent N”), stan, czas, liczba narzędzi
-i błędów, w drugiej linii ostatnia czynność (pracuje) albo wynik (gotowe); klik pokazuje koniec dziennika. Serwer
+Zadania zlecone w jednej turze (podagenci `delegate_task` i karty dla agentów) stoją w jednym bloku pod wiadomością,
+która je zleciła (`37-zadania.js` `ZespolJarva`; `GET /rozmowy/{wid}/podagenci` co 3 s, dopóki któraś delegacja trwa):
+nagłówek z liczbą gotowych, wiersz na zadanie ze stanem, czasem i ostatnią czynnością albo wynikiem; klik pokazuje
+dziennik podagenta albo kartę pracy. Ponowiona karta zostaje w pierwszym zleceniu. Gdy blok z trwającą pracą jest poza
+widokiem, przycisk „Wróć do zadań” prowadzi prosto do niego. Serwer
 (`obserwator.stan_delegacji`) czyta manifest Hermesa, dziennik `task-<n>.log` tylko od ostatniej pozycji
 (`postep_podagenta`: linie `tool`, `result … ERROR`, `think`, `final` z `duration` i `summary`) i pełne cele
 z `jarvo-cele.json`, który wtyczka jarvo-sesje zapisuje hakiem `post_tool_call` po `delegate_task` (manifest ucina cel

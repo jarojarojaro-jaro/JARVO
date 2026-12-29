@@ -48,10 +48,23 @@ INDEX = """<!doctype html>
 """
 
 
-def _dist(root, js: str = DIST_JS):
+# kształt index.html z buildu Hermesa 1.0.8: React w osobnym pakiecie, kroje z sieci
+INDEX_PELNY = INDEX.replace("""    <script type="module" crossorigin src="/assets/index-9f8e7d.js"></script>
+""", """    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Oswald&amp;display=swap"
+    />
+    <script type="module" crossorigin src="/assets/index-9f8e7d.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/react-vendor-1a2b3c.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-bw.css">
+""")
+
+
+def _dist(root, js: str = DIST_JS, index: str = INDEX):
     web = root / "hermes_cli" / "web_dist"
     (web / "assets").mkdir(parents=True)
-    (web / "index.html").write_text(INDEX, encoding="utf-8")
+    (web / "index.html").write_text(index, encoding="utf-8")
     (web / "assets" / "index-9f8e7d.js").write_text(js, encoding="utf-8")
     (web / "assets" / "vendor-1a2b3c.js").write_text(VENDOR_JS, encoding="utf-8")
     return web
@@ -147,6 +160,36 @@ def test_brak_tytulu_wywraca_build(tmp_path):
     web = _dist(tmp_path)
     (web / "index.html").write_text(INDEX.replace("<title>Hermes Agent - Dashboard</title>", ""), encoding="utf-8")
     assert _patch(tmp_path).returncode == 1
+
+
+# --------------------------------------------------------------- lekki start (całość w Chromium: tests/js/hq_czat_ui.test.cjs)
+
+def test_lekki_start_zabiera_pakiet_hermesa_z_glowy_a_zostawia_go_innym_stronom(tmp_path):
+    web = _dist(tmp_path, index=INDEX_PELNY)
+    r = _patch(tmp_path)
+    assert r.returncode == 0 and "✓ lekki start" in r.stdout, r.stdout + r.stderr
+    html = (web / "index.html").read_text(encoding="utf-8")
+    glowa, cialo = html.split("</head>", 1)
+    assert "/assets/" not in glowa and "https://fonts" not in glowa and "<title>Jarvo</title>" in glowa
+    skrypt = re.search(r'<script id="jarvo-lekki">\n(.*?)\n</script>', cialo, re.S)[1]
+    assert cialo.index('id="jarvo-powloka-js"') < cialo.index('id="jarvo-lekki"') < cialo.index('<div id="root">')
+    # pełny dashboard dostaje te same znaczniki, już z nową nazwą zmienionego pliku
+    nowy = next((web / "assets").glob("index-*.js")).name
+    znaczniki = json.loads(re.search(r'd\.write\((".*?")\.replace\(', skrypt)[1])
+    assert f'<script type="module" crossorigin src="/assets/{nowy}"></script>' in znaczniki
+    for link in ("/assets/react-vendor-1a2b3c.js", "/assets/index-bw.css", "fonts.gstatic.com", "fonts.googleapis.com/css2"):
+        assert znaczniki.count(link) == 1
+    assert 'w.__JARVO_REACT__ = b + "/assets/react-vendor-1a2b3c.js";' in skrypt
+    # druga łatka niczego nie zmienia
+    r = _patch(tmp_path)
+    assert r.returncode == 0 and (web / "index.html").read_text(encoding="utf-8") == html
+
+
+def test_nieznany_index_zostaje_z_pelnym_dashboardem(lata):
+    _, web, r = lata                               # INDEX bez osobnego pakietu Reacta
+    html = (web / "index.html").read_text(encoding="utf-8")
+    assert "zostaje pełny dashboard" in r.stdout and "jarvo-lekki" not in html
+    assert '<script type="module" crossorigin src="/assets/' in html.split("</head>", 1)[0]
 
 
 # --------------------------------------------------------------- skrypt powłoki w node
