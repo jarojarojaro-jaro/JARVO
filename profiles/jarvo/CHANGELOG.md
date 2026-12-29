@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Rozmowa próbna ma osobny wybór adresata, szkice i niewysłane wiadomości, a po jej usunięciu nie zostają one w karcie.
+
 - Po odpowiedzi w osobnej rozmowie, także próbnej, status „pracuje w innej rozmowie” odświeża się od razu.
 
 - W rozmowach uruchamianych z kolejki Hermesa panel pokazuje na żywo kroki, tekst przesyłany przez model i kod wpisywany do narzędzi.

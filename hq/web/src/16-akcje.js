@@ -29,6 +29,7 @@ function nazwaAgenta(nazwa) {
 // Migawka i przyrosty mają wspólną kolejność. Kursor serwera jest nieprzezroczysty,
 // więc porównujemy kolejność rozpoczęcia GET, nie tekst kursora ani czas powrotu.
 const odczytyOsi = new Map();
+const usuwaneProby = new Set();
 function odczytOsi(id) {
   if (!odczytyOsi.has(id)) odczytyOsi.set(id, { numer: 0, przyjety: 0, aktywnosc: 0, proba: 0, czas: 0 });
   return odczytyOsi.get(id);
@@ -40,7 +41,7 @@ async function pobierzOs(id, pelny) {
   const st = odczytOsi(id), nr = ++st.numer, przed = sklep.stan(), os0 = przed.os[id];
   const po = !pelny && os0?.po, akt = aktywnoscWatku(przed, id);
   const odp = await api.rozmowy.os(id, po ? Os.dalszyCiag(os0) : {});
-  if (nr < st.przyjety) return;
+  if (odczytyOsi.get(id) !== st || nr < st.przyjety) return;
   st.przyjety = nr;
   sklep.ustaw((s) => {
     let os = Os.osStrona(po ? s.os[id] : null, odp, po ? "po" : undefined);
@@ -210,8 +211,9 @@ const akcje = {
       const ids = new Set((w.watek.przebiegi_aktywne || []).map((p) => p.id));
       for (const p of Object.values(sklep.stan().przebiegi)) if (p.watek_id === id && !Os.KONCOWE.has(p.stan)) ids.add(p.id);
       const pelne = await Promise.all([...ids].map((pid) => api.przebiegi.wez(pid).then((r) => r.przebieg, () => null)));
-      return { seq: w.seq, watek: w.watek, poprzedni, pelne: pelne.filter(Boolean), ponowienia: w.watek.przebiegi_do_ponowienia || [] };
+      return { seq: w.seq, watek: w.watek, poprzedni, st, pelne: pelne.filter(Boolean), ponowienia: w.watek.przebiegi_do_ponowienia || [] };
     }, (r) => sklep.ustaw((s) => {
+      if (odczytyOsi.get(id) !== r.st) return s;
       const teraz = s.watki[id] || s.lista.wg_klucza[`w:${id}`]?.watek;
       const watek = teraz !== r.poprzedni && teraz?.aktywnosc_at >= r.watek.aktywnosc_at ? { ...r.watek, ...teraz } : r.watek;
       const przebiegi = { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia) };
@@ -294,9 +296,9 @@ const akcje = {
   // wiadomością i przejście do nowego wątku. Ten sam `klucz` przy ponowieniu = ta sama wiadomość na serwerze.
   // Zawsze `tryb_kolejki: "dopisz"`: Enter w trakcie pracy agenta dopisuje wiadomość do trwającej tury (jak terminal).
   async wyslij({ watek = null, tekst = "", pliki = [], obrazy = [], adresaci = null, koordynator = "jarvo", klucz = null, czat = false, proba = false }) {
-    const k = watek || "nowa";
+    const k = Pisanie.kluczPola(watek, proba);
     klucz = klucz || Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16)));
-    const o = { klucz, tekst, pliki, obrazy, adresaci, koordynator, czat, proba, ts: Date.now() / 1000, stan: "wysylanie", blad: null };
+    const o = { watek, klucz, tekst, pliki, obrazy, adresaci, koordynator, czat, proba, ts: Date.now() / 1000, stan: "wysylanie", blad: null };
     const zmienO = (s, f) => ({ ...s.wysylane, [k]: (s.wysylane[k] || []).flatMap((x) => (x.klucz === klucz ? f(x) : [x])) });
     sklep.ustaw((s) => ({ ...s, wysylane: { ...s.wysylane, [k]: (s.wysylane[k] || []).filter((x) => x.klucz !== klucz).concat([o]) } }));
     if (window.performance && performance.mark) performance.mark("jarvo:babel");
@@ -313,8 +315,11 @@ const akcje = {
           os: s.os[id] ? s.os : { ...s.os, [id]: Os.osStrona(null, { pozycje: odp.wpis ? [Os.zWpisu(odp.wpis)] : [] }) },
           przebiegi: Os.dodajPrzebiegi(s.przebiegi, odp.przebiegi), lista: Os.listaZmiana(s.lista, odp.watek) }));
         akcje.ostrzezenia(odp.ostrzezenia, koordynator);
-        Fokus.odloz("kompozytor");
-        Trasa.idz({ widok: "watek", watek: id });
+        const teraz = Trasa.biezaca();
+        if ((teraz.widok === "nowa" || teraz.widok === "start") && !!teraz.proba === proba) {
+          Fokus.odloz("kompozytor");
+          Trasa.idz({ widok: "watek", watek: id });
+        }
         return id;
       }
       const odp = await api.rozmowy.wyslij(watek, cialo);
@@ -330,7 +335,7 @@ const akcje = {
   },
   ponowWysylke(k, klucz) {
     const o = (sklep.stan().wysylane[k] || []).find((x) => x.klucz === klucz);
-    if (o) akcje.wyslij({ ...o, watek: k === "nowa" ? null : k });
+    if (o) akcje.wyslij(o);
   },
   // „Usuń” na nieudanej wiadomości: dymek znika, treść wraca do kompozytora (gdy jest pusty)
   porzucWysylke(k, klucz) {
@@ -442,13 +447,19 @@ const akcje = {
   },
   // rozmowa próbna nie ma kosza: znika od razu ze swoimi sesjami i kartami, bez „na zawsze?” i bez „Cofnij”
   async usunProbe(id) {
+    if (usuwaneProby.has(id)) return;
+    usuwaneProby.add(id);
     const trwa = Komunikaty.pokaz(T("proba.usuwam"), { czas: 60000 });
     try {
       await api.rozmowy.usun(id, { praca: "zatrzymaj" });
-      zapiszSzkic(id, "", []);
-      sklep.ustaw((s) => ({ ...s, lista: Os.listaUsun(s.lista, id) }));
+      clearTimeout(odczytyOsi.get(id)?.czas);
+      odczytyOsi.delete(id);
+      sklep.ustaw((s) => Os.zastosujZdarzenie(s, "watek.usuniety", { id }));
       akcje._poUsunieciu(id);
-    } catch (e) { akcje._blad(e); } finally { Komunikaty.zamknij(trwa); }
+    } catch (e) { akcje._blad(e); } finally {
+      usuwaneProby.delete(id);
+      Komunikaty.zamknij(trwa);
+    }
   },
   async usunNaZawsze(id) {
     if (!(await akcje.zapytaj({ rodzaj: "usun" }))) return;

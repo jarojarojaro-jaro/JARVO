@@ -35,7 +35,7 @@ function kartaBezczynna() {
   if (Object.values(s.wysylane).some((l) => (l || []).length)) return false;
   if (Os.doZatrzymania(Object.values(s.przebiegi)).length) return false;
   const trasa = Trasa.biezaca();
-  const sz = s.szkice[trasa.watek || (trasa.proba ? "wp_nowa" : "nowa")];
+  const sz = s.szkice[Pisanie.kluczPola(trasa.watek, trasa.proba)];
   if (sz && (String(sz.tekst || "").trim() || (sz.pliki || []).length)) return false;
   return ![...document.querySelectorAll("[data-jarvo-korzen] [data-kompozytor]")].some((el) => String(el.value || "").trim());
 }
@@ -138,7 +138,7 @@ function Gora({ trasa }) {
   const telefon = useTelefon();
   const start = trasa.widok === "start" || trasa.widok === "nowa";
   // telefon: menu zawsze po lewej (lista rozmówców w wysuwanym pasku), na nowej rozmowie znak Jarva na środku
-  return html`<header class=${cx("j-gora", (wWatku || trasa.rozmowca) && "is-watek", trasa.rozmowca && "is-rozmowca")}>
+  return html`<header class=${cx("j-gora", (wWatku || trasa.rozmowca) && "is-watek", trasa.rozmowca && "is-rozmowca", trasa.proba && "is-widok")}>
     <${Przycisk} rodzaj="cichy" ikona="menu" etykieta=${T("pasek.pokaz")} klasa="j-menu-btn"
       aria-expanded=${String(!!otwarty)} aria-controls="jarvo-pasek"
       onClick=${() => sklep.zmien("pasek", (p) => ({ ...p, otwarty: true, zwiniety: false }))}/>
@@ -147,7 +147,7 @@ function Gora({ trasa }) {
     ${wWatku && watek && edycja ? html`<${EdycjaTytulu} watek=${watek} onKoniec=${() => setEdycja(false)} klasa="j-gora-pole" fokusPo=".j-gora-t"/>`
       : tytul ? html`<h1 class="j-gora-t" tabIndex="-1" onDoubleClick=${() => watek && !watek.usuniety_at && setEdycja(true)}>${tytul}</h1>` : null}
     ${wWatku && watek && watek.usuniety_at && html`<span class="j-tag">${T("watek.w_koszu_tag")}</span>`}
-    ${(wWatku ? watek && watek.proba : trasa.proba) && html`<span class="j-tag" title=${T("proba.opis")}>${T("proba.tag")}</span>`}
+    ${(wWatku ? Os.probna(trasa.watek, watek) : trasa.proba) && html`<span class="j-tag" title=${T("proba.opis")}>${T("proba.tag")}</span>`}
     <span class="j-rozpych"></span>
     ${wWatku && watek && html`<${MenuWatku} watek=${watek} onZmienNazwe=${() => setEdycja(true)}/>`}
   </header>`;
@@ -430,7 +430,7 @@ function AplikacjaJarvo() {
     if (sklep.stan().pasek.otwarty) sklep.zmien("pasek", { otwarty: false });
     if (trasa.watek && !trasa.watek.startsWith("wp_")) Pamiec.daj("jarvo.ostatni_watek", trasa.watek);   // próba nie zostawia śladu
     if (trasa.rozmowca) Pamiec.daj("jarvo.ostatni_rozmowca", trasa.rozmowca);
-  }, [trasa.widok, trasa.watek, trasa.rozmowca]);
+  }, [trasa.widok, trasa.watek, trasa.rozmowca, trasa.proba, trasa.agent]);
 
   // pierwsze wejście bez adresu (#/) na komputerze: ostatni rozmówca, domyślnie pierwszy (centrum §3.3); telefon
   // zaczyna od nowej rozmowy (23.11 właściciel: „jak się otworzy, to powinien być nowy chat”), rozmówcy są w pasku.

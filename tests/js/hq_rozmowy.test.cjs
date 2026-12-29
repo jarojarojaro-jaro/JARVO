@@ -191,14 +191,30 @@ async function proba(browser, lang, pierwsza, telefon) {
       await page.waitForFunction((k) => !JSON.parse(localStorage.getItem("jarvo.szkice.v1"))?.[k], A);
       assert.deepEqual(wyslane, [zwykly, ""]);
       await page.goto(`http://127.0.0.1:${server.address().port}/#/nowa?proba=1`);
-      await page.waitForFunction(() => !document.querySelector(".j-komp-pole:focus")?.value);
+      await page.locator(".j-start .j-komp-pole:visible").waitFor();
+      await page.locator(".j-gora .j-tag:visible").waitFor();
+      assert.equal(await pole.inputValue(), "");
       await pole.fill(probny);
       await page.waitForTimeout(1150);
       assert.equal(await pole.inputValue(), probny);
       assert.ok(!wyslane.includes(probny));
       assert.ok(!await page.evaluate((s) => JSON.stringify(localStorage).includes(s), probny));
       await page.goto(`http://127.0.0.1:${server.address().port}/#/nowa`);
-      await page.waitForFunction(() => [...document.querySelectorAll(".j-komp-pole")].some(e => e.offsetWidth && !e.value));
+      await page.locator(".j-gora .j-tag").waitFor({ state: "detached" });
+      await page.waitForFunction(() => [...document.querySelectorAll(".j-start .j-komp-pole")].some(e => e.offsetWidth && !e.value));
+      const testId = "wp_" + "c".repeat(21);
+      watki.push({ id: testId, tytul: "Test", koordynator: "jarvo", aktywnosc_at: 12 });
+      osie[testId] = [wpis(0, "Test 1812")];
+      wybor[testId] = "alpha";
+      await page.goto(`http://127.0.0.1:${server.address().port}/#/r/${testId}`);
+      await page.locator(".j-watek-s:visible").getByText("Test 1812", { exact: true }).waitFor();
+      await page.locator(".j-gora .j-tag:visible").waitFor();
+      const kolejny = probny + " 2";
+      await pole.fill(kolejny);
+      await page.waitForTimeout(1150);
+      assert.equal(await pole.inputValue(), kolejny);
+      assert.ok(!wyslane.includes(kolejny));
+      assert.ok(!await page.evaluate((s) => JSON.stringify(localStorage).includes(s), kolejny));
     }
     assert.deepEqual(bledy, []);
   } catch (e) {

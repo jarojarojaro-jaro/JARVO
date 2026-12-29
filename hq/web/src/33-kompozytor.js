@@ -29,6 +29,8 @@ function useAgenciFloty(koordynator) {
 
 function zapiszSzkic(k, tekst, pliki) {
   sklep.ustaw((s) => {
+    // Odmontowanie po usunięciu otwartej próby nie odtwarza właśnie usuniętego szkicu.
+    if (k.startsWith("wp_") && k !== "wp_nowa" && !s.watki[k]) return s;
     const sz = { ...s.szkice };
     if (String(tekst || "").trim() || (pliki && pliki.length)) sz[k] = { tekst, pliki, ts: Date.now() / 1000 };
     else if (sz[k]) delete sz[k];
@@ -194,8 +196,7 @@ const stanPracy = (p) => (p.tlo && p.stan === "pracuje" ? opisTla(p) : p.stan ==
 // `czat`: zwykła rozmowa: bez wyboru wiadomość idzie do modelu (DO_CZAT), agenta woła wybór albo wiodąca @wzmianka
 // `proba`: rozmowa próbna (docs/HQ.md): nowa zakłada wątek `wp_…`
 const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, koordynator = "jarvo", start = false, staly = false, czat: czatWatku = false, proba = false }) {
-  const k = watek || "nowa";
-  const idSzkicu = !watek && proba ? "wp_nowa" : k;
+  const k = Pisanie.kluczPola(watek, proba);
   const kluczA = `${panel}:${k}`;
   const brama = useSklep((s) => (s.gotowosc && s.gotowosc.brama) || null);
   const aktywne = useSklep((s) => (watek ? Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)) : []), Os.rowneAktywne);
@@ -203,15 +204,15 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   // nowa rozmowa: bez wyboru w sklepie ostatni wybór „Do:” z tego urządzenia (agent, który zniknął, = koordynator)
   // (`null` w sklepie = wybór cofnięty tutaj: inna wartość niż brak wyboru, więc pole przerysowuje się od razu)
   const wSklepie = useSklep((s) => s.adresaci[kluczA]);
-  const wybrany = wSklepie !== undefined || watek ? wSklepie || null : Pisanie.zapamietany(Pamiec.wez(DO_PAMIEC, null), agenci);
+  const wybrany = wSklepie !== undefined || watek || proba ? wSklepie || null : Pisanie.zapamietany(Pamiec.wez(DO_PAMIEC, null), agenci);
   const czat = czatWatku || (!watek && wybrany === DO_CZAT);
   const baza = czat ? DO_CZAT : koordynator;
   const rdzen = czatWatku ? DO_CZAT : koordynator;
   const opcje = useMemo(() => (!watek || czatWatku ? [{ name: DO_CZAT }, ...agenci] : agenci), [watek, czatWatku, agenci]);
   const aliasy = useMemo(() => Wzmianki.mapaAliasow(agenci), [agenci]);
   const nazwy = useMemo(() => Wzmianki.nazwyAgentow(agenci), [agenci]);
-  const szkic = useMemo(() => sklep.stan().szkice[idSzkicu] || {}, [idSzkicu]);
-  const znanySzkic = useRef(sklep.stan().szkice[idSzkicu]);
+  const szkic = useMemo(() => sklep.stan().szkice[k] || {}, [k]);
+  const znanySzkic = useRef(sklep.stan().szkice[k]);
   const [tekst, setTekst] = useState(szkic.tekst || "");
   const [pliki, setPliki] = useState(szkic.pliki || []);
   const [obrazy, setObrazy] = useState([]);
@@ -226,10 +227,10 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   const a = useMemo(() => (staly ? Pisanie.adresat("", null, aliasy, koordynator, nazwy)
     : Pisanie.adresat(tekst, wybrany === DO_CZAT ? null : wybrany, aliasy, baza, nazwy)), [staly, tekst, wybrany, aliasy, baza, koordynator, nazwy]);
-  const wyslanoSzkic = useSzkicPamieci(tekst, !proba && !idSzkicu.startsWith("wp_") && a.agenci.length === 1 && a.agenci[0] !== DO_CZAT ? a.agenci[0] : null, watek);
+  const wyslanoSzkic = useSzkicPamieci(tekst, !proba && !k.startsWith("wp_") && a.agenci.length === 1 && a.agenci[0] !== DO_CZAT ? a.agenci[0] : null, watek);
   const ustawWybor = (agent) => {
     sklep.zmien("adresaci", { [kluczA]: agent || null });
-    if (!watek) Pamiec.daj(DO_PAMIEC, agent || null);
+    if (!watek && !proba) Pamiec.daj(DO_PAMIEC, agent || null);
   };
   const pokazUwage = (t, zle = false, ms = 4000) => {
     clearTimeout(czasUwagi.current);
@@ -260,7 +261,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     if (stan.current.pliki.length || stan.current.obrazy.length) { pokazUwage(T("komendy.bez_plikow"), true, 6000); return; }
     setTekst(""); setWzm(null); setKomZamkniete(false); setIKom(0);
     stan.current = { ...stan.current, tekst: "" };
-    zapiszSzkic(idSzkicu, "", stan.current.pliki);
+    zapiszSzkic(k, "", stan.current.pliki);
     pokazUwage(T("komendy.wykonuje", { komenda: t.split(/\s+/)[0] }), false, 20000);
     try {
       const odp = await Komendy.wykonaj({ watek, agent: agentKom, tekst: t });
@@ -280,21 +281,21 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   // szkic tego wątku: zapis po chwili bez pisania i przy wyjściu z wątku; wybór adresata nie przechodzi na inny wątek
   useEffect(() => {
-    const t = setTimeout(() => zapiszSzkic(idSzkicu, tekst, pliki), 400);
+    const t = setTimeout(() => zapiszSzkic(k, tekst, pliki), 400);
     return () => clearTimeout(t);
-  }, [tekst, pliki, idSzkicu]);
+  }, [tekst, pliki, k]);
   // Schowana rozmowa zostaje zamontowana (React.Activity, 90-app.js): przy pokazaniu pole bierze szkic, który ktoś dopisał
   // w tym czasie („Odpowiedz” w Aktualizacjach, „Edytuj” w Mózgu), zanim zapis wyżej nadpisze go starym tekstem.
   React.useLayoutEffect(() => {
-    const sz = sklep.stan().szkice[idSzkicu];
+    const sz = sklep.stan().szkice[k];
     if (sz && sz !== znanySzkic.current) setTekst(sz.tekst || "");
-  }, [idSzkicu]);
+  }, [k]);
   useEffect(() => () => {
     clearTimeout(czasUwagi.current);
-    zapiszSzkic(idSzkicu, stan.current.tekst, stan.current.pliki);
-    znanySzkic.current = sklep.stan().szkice[idSzkicu];
+    zapiszSzkic(k, stan.current.tekst, stan.current.pliki);
+    znanySzkic.current = sklep.stan().szkice[k];
     if (sklep.stan().adresaci[kluczA] !== undefined) sklep.zmien("adresaci", { [kluczA]: undefined });
-  }, [idSzkicu]);
+  }, [k]);
 
   // wysokość pola rośnie z treścią (do max-height w CSS)
   React.useLayoutEffect(() => {
@@ -375,7 +376,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat, proba: !watek && proba });
     setTekst(""); setPliki([]); setObrazy([]); setWzm(null);
     stan.current = { tekst: "", pliki: [], obrazy: [] };
-    zapiszSzkic(idSzkicu, "", []);
+    zapiszSzkic(k, "", []);
     if (wybrany && watek) ustawWybor(null);       // nowa rozmowa: wybór „Do:” zostaje (DO_PAMIEC)
   };
   // ↑ w pustym polu: ostatnia własna wiadomość jako szkic (historia Hermesa jest tylko do dopisywania)

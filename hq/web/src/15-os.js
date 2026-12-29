@@ -309,7 +309,19 @@ const Os = (() => {
         }
         return { ...s, lista: listaZmiana(s.lista, w), watki };
       }
-      case "watek.usuniety": return { ...s, lista: listaUsun(s.lista, d.id) };
+      case "watek.usuniety": {
+        const lista = listaUsun(s.lista, d.id);
+        if (!d.id.startsWith("wp_")) return { ...s, lista };
+        // Próba znika bez kosza. Usuwamy też kopie trzymane przez tę kartę po zmianie rozmowy.
+        const wynik = { ...s, lista };
+        for (const nazwa of ["watki", "wysylane", "szkice", "os"]) {
+          if (!s[nazwa]?.[d.id]) continue;
+          wynik[nazwa] = { ...s[nazwa] };
+          delete wynik[nazwa][d.id];
+        }
+        wynik.przebiegi = Object.fromEntries(Object.entries(s.przebiegi).filter(([, p]) => p.watek_id !== d.id));
+        return wynik;
+      }
       case "watek.wpis": {
         const os = s.os[d.watek_id];
         if (!d.wpis) return s;
@@ -1027,7 +1039,8 @@ const Os = (() => {
       : T("msg.czeka_narzedzie", { nazwa: (isPL() ? k.verb : k.verb_en) || k.narzedzie });
   }
 
-  return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, dalszyCiag, osWpis,
+  const probna = (id, w) => !!(id?.startsWith("wp_") || w?.proba);
+  return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, dalszyCiag, osWpis, probna,
     ponowioneTury, stanPonowien, urwanaTura, poczatekOkna, trwaMysl, pyta,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, rodzajZgody, opisPlatnosci, prosby, bezProsby, dodajOdpowiedz, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
@@ -1091,5 +1104,6 @@ const Pisanie = (() => {
   const CZAT = "~czat";
   const zapamietany = (m, agenci) => (m === CZAT || (agenci || []).some((a) => a && a.name === m) ? m : null);
 
-  return { adresat, wzmiankaPrzyKursorze, podpowiedzi, wstawWzmianke, klucz, CZAT, zapamietany };
+  const kluczPola = (id, proba) => id || (proba ? "wp_nowa" : "nowa");
+  return { adresat, wzmiankaPrzyKursorze, podpowiedzi, wstawWzmianke, klucz, CZAT, zapamietany, kluczPola };
 })();

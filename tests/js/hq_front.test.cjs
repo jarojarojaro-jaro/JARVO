@@ -344,6 +344,18 @@ test("Os.zMigawki i przebieg: delty tylko po kursorze migawki", () => {
   assert.strictEqual(Os.przebieg(pusty, "przebieg.delta", { tekst: "x" }, "e1.1"), pusty);
   assert.strictEqual(Os.przebieg(pusty, "przebieg.nieznane", { id: "p3" }, "e1.1"), pusty);
 });
+test("Usunięcie próby usuwa jej wiadomości i pliki z bieżącej karty, nie rusza zwykłych rozmów", () => {
+  const id = "wp_" + "a".repeat(21), normalny = "w_" + "b".repeat(21);
+  const s = stanPoczatkowy();
+  for (const nazwa of ["watki", "wysylane", "szkice", "os"]) {
+    s[nazwa] = { [id]: { tekst: "test", pliki: [{ nazwa: "test.txt" }] }, [normalny]: { tekst: "praca" } };
+  }
+  s.przebiegi = { a: { watek_id: id }, b: { watek_id: normalny } };
+  const wynik = Os.zastosujZdarzenie(s, "watek.usuniety", { id });
+  for (const nazwa of ["watki", "wysylane", "szkice", "os"]) eq(wynik[nazwa], { [normalny]: { tekst: "praca" } });
+  eq(wynik.przebiegi, { b: { watek_id: normalny } });
+});
+
 test("Os.zastosujZdarzenie", () => {
   const s0 = stanPoczatkowy();
   let s = { ...s0, lista: Os.listaStrona(s0.lista, { watki: [w("w_a")] }), watki: { w_a: w("w_a") },

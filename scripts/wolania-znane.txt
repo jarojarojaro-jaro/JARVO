@@ -818,6 +818,7 @@ to_be_disabled
 to_be_visible
 to_bytes
 to_contain_text
+to_have_attribute
 to_have_count
 to_have_text
 to_have_value

@@ -181,22 +181,24 @@ function EkranStartu({ agent, proba = false }) {
   const got = useSklep((s) => s.gotowosc);
   const ileAgentow = useSklep((s) => s.kolejnosc.filter((n) => n !== "jarvo").length);
   const podp = useSklep((s) => s.podpowiedzi);
-  const oczekujace = useSklep((s) => s.wysylane.nowa);
+  const k = Pisanie.kluczPola(null, proba);
+  const oczekujace = useSklep((s) => s.wysylane[k]);
   const koordynator = useKoordynatorStartu();
   const [godzina] = useState(() => new Date().getHours());
   // #/nowa/<agent>: ten agent dostaje pierwszą wiadomość (wybór na jedną wiadomość, jak „Napisz do Web”)
   useEffect(() => {
-    if (agent) sklep.zmien("adresaci", { "0:nowa": agent });
-  }, [agent]);
+    if (agent) sklep.zmien("adresaci", { [`0:${k}`]: agent });
+  }, [agent, k]);
   // „Czeka na Ciebie” i startery: przy wejściu i po zmianach wątków (zgoda, błąd), zebrane po 1,5 s
   useEffect(() => {
+    if (proba) return undefined;
     akcje.wczytajPodpowiedzi();
     let t = 0;
     const odswiez = () => { clearTimeout(t); t = setTimeout(() => akcje.wczytajPodpowiedzi(), 1500); };
     const usun = [Strumien.naZdarzenie("watek.zmiana", odswiez), Strumien.naZdarzenie("watek.usuniety", odswiez),
       Strumien.naZdarzenie("reset", odswiez)];
     return () => { clearTimeout(t); usun.forEach((f) => f()); };
-  }, []);
+  }, [proba]);
   const imie = wlasciciel && wlasciciel.imie, firma = wlasciciel && wlasciciel.firma;
   const pora = poraDnia(godzina);
   const nowy = !imie && !!got && !got.profil_wlasciciela;
@@ -214,9 +216,9 @@ function EkranStartu({ agent, proba = false }) {
         ${podtytul && html`<p class="j-start-p">${podtytul}</p>`}
         ${got && html`<${LiniaGotowosci} got=${got}/>`}
       </div>
-      ${pozycje.length > 0 && html`<div class="j-start-os">${pozycje.map((x) => html`<${WiadomoscWlasciciela} key=${x.id} x=${x} k="nowa"/>`)}</div>`}
+      ${pozycje.length > 0 && html`<div class="j-start-os">${pozycje.map((x) => html`<${WiadomoscWlasciciela} key=${x.id} x=${x} k=${k}/>`)}</div>`}
       <${Kompozytor} key=${`${proba ? "proba" : "nowa"}:${agent || ""}`} start=${true} koordynator=${koordynator} proba=${proba}/>
-      ${(czeka.length > 0 || startery.length > 0) && html`<div class="j-start-pod">
+      ${!proba && (czeka.length > 0 || startery.length > 0) && html`<div class="j-start-pod">
         <${CzekaNaCiebie} wiersze=${czeka} koordynator=${koordynator}/>
         <${NaPoczatek} lista=${startery} koordynator=${koordynator}/>
       </div>`}

@@ -121,6 +121,83 @@ def uruchom_panel(tmp_path_factory, request):
     brama.zamknij()
 
 
+@pytest.mark.parametrize("jezyk,szer", [("pl", 390), ("en", 1280)])
+def test_nieudana_proba_nie_przechodzi_do_nowej_rozmowy(panel, jezyk, szer):
+    t = TEKSTY[jezyk]
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None)
+        ctx = browser.new_context(viewport={"width": szer, "height": 844}, has_touch=szer == 390, locale=jezyk,
+                                  storage_state={"cookies": [], "origins": [{"origin": panel.adres, "localStorage": [
+                                      {"name": "hermes-locale", "value": jezyk},
+                                      {"name": "jarvo.poznanie.pominiete.v1", "value": "true"},
+                                      {"name": "jarvo.do.v1", "value": json.dumps("~czat")}]}]})
+        s = ctx.new_page()
+        s.set_default_timeout(5000)
+        szkice, wyslane = [], []
+
+        def odmowa(route):
+            if route.request.method != "POST":
+                return route.continue_()
+            wyslane.append(route.request.post_data_json)
+            route.fulfill(status=422, json={"blad": {"komunikat": "Nie wysłano", "komunikat_en": "Not sent"}})
+
+        s.route("**/jarvo-hq/rozmowy", odmowa)
+        s.on("request", lambda r: szkice.append(r.post_data) if r.url.endswith("/szkic") else None)
+        s.goto(f"{panel.adres}/jarvo#/nowa")
+        chip = s.locator(".j-start .j-do-b")
+        expect(chip).to_have_attribute("data-agent", "~czat")
+
+        def menu():
+            if szer == 390:
+                s.locator(".j-menu-btn").click()
+            inne = s.locator(".j-inne")
+            expect(inne).to_be_visible()
+            if inne.get_attribute("aria-expanded") == "false":
+                inne.click()
+
+        def proba():
+            menu()
+            s.locator(".j-szukaj-m").click()
+            s.get_by_role("menuitem", name=t["nowa"]).click()
+            expect(s.locator(".j-gora .j-tag")).to_have_text(t["tag"])
+            expect(s.locator(".j-gora .j-tag")).to_be_visible()
+            expect(s.locator(".j-uklad.is-wysuniety")).to_have_count(0)
+            expect(chip).to_have_attribute("data-agent", "jarvo")
+
+        proba()
+        assert not s.locator(".j-start-pod").count()
+        chip.click()
+        s.locator('[role=option][data-agent="~czat"]').click()
+        chip.click()
+        s.locator('[role=option][data-agent="jarvo"]').click()
+        tekst = t["tresc"] + " 1042"
+        pole = s.locator(".j-start .j-komp-pole")
+        pole.fill(tekst)
+        pole.press("Enter")
+        blad = s.locator(".j-start .j-msg-stan.is-blad")
+        expect(blad).to_be_visible()
+        menu()
+        s.locator(".j-pisz" if szer == 390 else ".j-nowa:visible").first.click()
+        expect(s.locator(".j-gora .j-tag")).to_have_count(0)
+        expect(s.locator(".j-uklad.is-wysuniety")).to_have_count(0)
+        expect(blad).to_have_count(0)
+        expect(chip).to_have_attribute("data-agent", "~czat")
+        expect(pole).to_have_value("")
+        proba()
+        expect(blad).to_be_visible()
+        blad.locator("button").first.click()
+        expect(blad).to_be_visible()
+        assert len(wyslane) == 2 and all(d["proba"] and not d["czat"] for d in wyslane)
+        assert wyslane[0]["wiadomosc"]["klucz"] == wyslane[1]["wiadomosc"]["klucz"]
+        blad.locator("button").last.click()
+        expect(pole).to_have_value(tekst)
+        s.wait_for_timeout(1100)  # przejście obu opóźnionych zapisów
+        assert not any("1042" in (x or "") for x in szkice)
+        assert "1042" not in s.evaluate("JSON.stringify(localStorage)")
+        assert json.loads(s.evaluate("localStorage.getItem('jarvo.do.v1')")) == "~czat"
+        browser.close()
+
+
 @pytest.mark.parametrize("jezyk,szer,wys", [("pl", 1280, 800), ("en", 390, 844)])
 def test_proba_od_menu_do_usuniecia(panel, jezyk, szer, wys):
     t, brama = TEKSTY[jezyk], panel.brama
@@ -166,6 +243,12 @@ def test_proba_od_menu_do_usuniecia(panel, jezyk, szer, wys):
         # znaczek w nagłówku i na liście, także po odświeżeniu i po zmianach ze strumienia
         s.reload()
         expect(s.locator(".j-gora .j-tag")).to_have_text(t["tag"])
+        expect(s.locator(".j-komp-w:visible").first).to_contain_text(t["opis"])
+        pole = s.locator("[data-kompozytor]:visible").first
+        szkic = t["tresc"] + " 7712"
+        pole.fill(szkic)
+        s.wait_for_timeout(1100)
+        assert "7712" not in s.evaluate("JSON.stringify(localStorage)")
         pasek()
         wiersz = s.locator(f"[data-watek='{proba}']")
         expect(wiersz.locator(".j-tag")).to_have_text(t["tag"])
@@ -188,6 +271,7 @@ def test_proba_od_menu_do_usuniecia(panel, jezyk, szer, wys):
         expect(s.locator(".j-toast.is-blad")).to_contain_text(t["blad"])
         expect(wiersz.locator(".j-tag")).to_have_text(t["tag"])
         assert t["kosz"] not in s.inner_text("body")
+        expect(pole).to_have_value(szkic)
         brama.niedostepna = False
         usun()
         expect(wiersz).to_have_count(0)

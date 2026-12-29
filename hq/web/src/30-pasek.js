@@ -24,7 +24,7 @@ function pozycjeMenuWatku(w, { onZmienNazwe } = {}) {
   p.push({ id: "archiwum", ikona: "folder", tekst: T(w.archiwum ? "watek.z_archiwum" : "watek.archiwizuj"),
     akcja: () => akcje.archiwizuj(w.id, !w.archiwum) });
   p.push({ oddzielnik: true }, { id: "kosz", ikona: "trash", tekst: T("watek.usun"), niebezpieczna: true,
-    akcja: () => (w.proba ? akcje.usunProbe(w.id) : akcje.doKosza(w.id)) });
+    akcja: () => (Os.probna(w.id, w) ? akcje.usunProbe(w.id) : akcje.doKosza(w.id)) });
   return p;
 }
 
@@ -53,7 +53,7 @@ function WierszWatku({ w, aktywny, edycja, onMenu, onKoniecEdycji }) {
         aria-current=${aktywny ? "page" : undefined} data-watek=${w.id} ...${dotyk}>
       <span class="j-wiersz-zr" title=${w.czat ? T("czat.nazwa") : undefined}><${Ikona} n=${w.przypiety ? "pin" : w.kanal === "telegram" ? "tg" : w.czat ? "spark" : "msg"} r=${16}/></span>
       <span class="j-wiersz-tyt">${w.tytul || T("watek.bez_tytulu")}</span>
-      ${w.proba && html`<span class="j-tag" title=${T("proba.opis")}>${T("proba.tag")}</span>`}
+      ${Os.probna(w.id, w) && html`<span class="j-tag" title=${T("proba.opis")}>${T("proba.tag")}</span>`}
       <span class="j-wiersz-st"><${ZnakStanu} stan=${w.status}/>${w.nieprzeczytane > 0
         && html`<span class="j-sr">${T("watek.nieprzeczytane", { n: w.nieprzeczytane })}</span>`}</span>
     </a>
