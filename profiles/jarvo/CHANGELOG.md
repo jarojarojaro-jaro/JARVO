@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wysiłek myślenia przy pierwszym otwarciu nie proponuje poziomu, który po wczytaniu katalogu model by odrzucił.
+- Okna w stopce rozmowy pojawiają się bez czekania na animację, a dymki korzystają z gotowego tła.
+- Po zapisie w Mózgu pod potwierdzeniem nie pojawia się już stary licznik ani poprzednia treść pamięci.
 - Classic rozróżnia niezależne decyzje tego samego tematu, źródła i słowa autora, oddziela rozmowy próbne, przypomina kontekst krótkich pytań i prostuje niepotwierdzony zapis w pamięci.
 - Usunięcie próby zachowuje katalogi używane przez inne zadania, także przez skrót na innej tablicy, a po przerwaniu można je dokończyć bez ponownego uruchomienia pracy.
 - Classic: katalog usług jest dostępny na żądanie, a dawne błędy i niepotwierdzone ustalenia nie wchodzą do zwykłych przypomnień.

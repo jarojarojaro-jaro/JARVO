@@ -301,6 +301,31 @@ def test_komenda_po_zerwanym_polaczeniu_z_przegladarki(s, monkeypatch):
             przegladarka.close()
 
 
+def test_zimny_katalog_nie_podsuwa_wysilku_ktorego_model_nie_przyjmie(s):
+    pusc = threading.Event()
+    katalog = s.wyk.lista_omp
+
+    def pierwszy_odczyt(*args):
+        assert pusc.wait(12)
+        return katalog(*args)
+
+    s.wyk.lista_omp = pierwszy_odczyt
+    try:
+        with _strona(s, s.op) as page:
+            page.locator(".j-pig.is-zb").first.click()
+            page.locator(".j-wys.is-wysilek").wait_for()
+            suwak = page.locator(".j-ww-suwak")
+            assert not suwak.count()
+            pusc.set()
+            suwak.focus()
+            page.keyboard.press("End")
+            assert suwak.get_attribute("aria-valuetext") == "xhigh"
+            page.keyboard.press("Enter")
+            _do(page, lambda: M.omp_sesje.opcje_skrzynki(s.w)["myslenie"] == "xhigh")
+    finally:
+        pusc.set()
+
+
 def test_wysilek_a_zaraz_po_nim_model_zanim_skonczy_sie_pierwszy_zapis(s):
     """313/144: odwrotna kolejność i zapisy, które się nakładają."""
     zadania = []

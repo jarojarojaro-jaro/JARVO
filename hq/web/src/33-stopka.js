@@ -544,7 +544,7 @@ function Stopka({ watek }) {
   const odczyt = useRef(0);
   const [menu, setMenu] = useState(null);           // {co: model|wysilek|kontekst|limit, kotwica}
   const { lista, blad: bladListy, wczytaj: przygotuj } = useListaOpcji(watek, () => opcjeWatku(watek),
-    !!(menu && menu.co === "model"), () => !zapisyStopki.has(watek));
+    !!(menu && (menu.co === "model" || menu.co === "wysilek")), () => !zapisyStopki.has(watek));
   const odswiez = () => { odnowOpcje(watek); przygotuj(); };
   const poKoncie = () => { limityInnegoKonta(null); limityWczytaj(true); odswiez(); };
   const numerWyboru = useRef(0);
@@ -650,7 +650,7 @@ function Stopka({ watek }) {
     if (co === "limit") limityWczytaj(NA_ZYWO);
     else if (co === "model" && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS) limityWczytaj(true);
     setMenu({ co, kotwica });
-    if (co === "model") przygotuj();
+    if (co === "model" || (co === "wysilek" && !d.poziomy)) przygotuj();
   };
   const zaj = d.okno ? Math.round(d.procent) : null;
   const konto = kontoLimitu(limity, d);
@@ -678,6 +678,8 @@ function Stopka({ watek }) {
     kom(Komendy.komendaModelu(m));
   };
   const o = menu && menu.co !== "wysilek" && zLicznikiem(lista, d);
+  // Przy pierwszym odczycie licznik może wyprzedzić katalog. Nie używaj poziomów poprzedniego modelu.
+  const poziomy = d.poziomy || (lista && lista.model === d.model && lista.dostawca === d.dostawca && lista.poziomy);
   const wycofany = !!(lista && lista.modele.some((m) => m.wycofany && modelRozmowy(m, d)));
   const wczytuje = (tytul, teraz) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span><span class="j-wys-teraz">${teraz}</span></div>
     <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
@@ -727,8 +729,8 @@ function Stopka({ watek }) {
     ${menu && menu.co === "tryb" && dTryb && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${T("tryb.tytul")} klasa="is-tryb">
       <${TrybWybor} info=${dTryb} onWybierz=${(t) => kom(`/tryb ${t}`)}/></${Wysuwka}>`}
     ${menu && menu.co === "wysilek" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wysiłek myślenia", "Thinking effort")} klasa="is-wysilek">
-      ${d.poziomy ? html`<${WysilekWybor} key=${d.model} poziomy=${d.poziomy} biezacy=${d.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/>`
-        : wczytuje(L("Wysiłek myślenia", "Thinking effort"), d.wysilek || "auto")}</${Wysuwka}>`}
+      ${poziomy ? html`<${WysilekWybor} key=${d.model} poziomy=${poziomy} biezacy=${d.wysilek} onWybierz=${(p) => kom(`/effort ${p}`)}/>`
+        : bladListy ? BLAD_LISTY() : wczytuje(L("Wysiłek myślenia", "Thinking effort"), d.wysilek || "auto")}</${Wysuwka}>`}
     ${menu && menu.co === "kontekst" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Kontekst rozmowy", "Conversation context")} klasa="is-kontekst">
       <${KontekstWybor} d=${d} onKomenda=${kom}/></${Wysuwka}>`}`;
 }

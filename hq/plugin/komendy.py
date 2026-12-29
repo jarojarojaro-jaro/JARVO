@@ -827,7 +827,10 @@ class Wykonawca:
 
     def model_omp(self, model: str, w=None) -> dict:
         """Wpis katalogu dla `dostawca/id` (albo samego id); {} = nie wiadomo."""
-        kat = self.katalog_omp(w)
+        return self._w_katalogu(self.katalog_omp(w), model)
+
+    @staticmethod
+    def _w_katalogu(kat: dict[str, dict], model: str) -> dict:
         if model in kat:
             return kat[model]
         id_ = model.split("/", 1)[-1]
@@ -1064,10 +1067,13 @@ class Wykonawca:
         return w
 
     # ------------------------------------------------------------------- /effort, /fast, opcje stopki
-    def _poziomy(self, k: Kontekst, model: str) -> list[str]:
-        """Poziomy wysiłku: omp z katalogu modelu (`thinking`, plus `off`), Hermes `model_options.reasoning_effort`."""
+    def _poziomy(self, k: Kontekst, model: str) -> list[str] | None:
+        """None: pierwszy katalog jeszcze nie przyszedł. Suwak nie oferuje w tym czasie zgadywanych poziomów."""
         if k.zaplecze == "omp":
-            m = [x for x in self.model_omp(model, k.wpis_omp).get("myslenie") or [] if x in self.m.omp_sesje.MYSLENIE]
+            kat, trwa = self._migawka_omp(k.wpis_omp, KATALOG_OMP_S)
+            if not kat and trwa is not None:
+                return None
+            m = [x for x in self._w_katalogu(kat, model).get("myslenie") or [] if x in self.m.omp_sesje.MYSLENIE]
             return ["off"] + [x for x in m if x != "off"] if m else list(self.m.omp_sesje.MYSLENIE)
         return list(self.m.przebiegi.WYSILKI_HERMESA)
 
@@ -1095,7 +1101,13 @@ class Wykonawca:
         if (b := self._bez_opcji(k)) is not None:
             return b
         d = await self.licznik(k)
-        poziomy = self._poziomy(k, d["model"])
+        poziomy = d["poziomy"]
+        if poziomy is None:
+            await self._pierwszy_katalog_omp(k.wpis_omp)
+            poziomy = self._poziomy(k, d["model"])
+            if poziomy is None:
+                return blad("Katalog modelu jeszcze się wczytuje. Spróbuj za chwilę.",
+                            "The model catalog is still loading. Try again shortly.")
         a = args.strip().lower()
         lista = ", ".join(_kod(p) for p in poziomy)
         if not a:
@@ -1306,6 +1318,13 @@ class Wykonawca:
             time.sleep(PODGRZEJ_CO_S)
             gotowa = koordynator()
 
+    async def _pierwszy_katalog_omp(self, w) -> tuple[dict[str, dict], threading.Thread | None]:
+        kat, trwa = self._migawka_omp(w, KATALOG_OMP_WYBOR_S)
+        if not kat and trwa is not None:
+            await asyncio.to_thread(trwa.join, KATALOG_OMP_CZEKAJ_S)
+            return self._migawka_omp(w, KATALOG_OMP_WYBOR_S)
+        return kat, trwa
+
     async def _zbuduj_opcje(self, k: Kontekst, d: dict) -> dict:
         """Modele do wyboru (Hermes: tylko działający dostawcy bramy, omp: cały katalog omp), poziomy wysiłku, bieżący
         wysiłek i tryb szybki. Model niesie `grupa` (slug dostawcy), a `grupy` opisują dostawców jako subskrypcje,
@@ -1320,10 +1339,7 @@ class Wykonawca:
         if k.zaplecze == "omp":
             w = k.wpis_omp
             odswieza = self.odswiezanie is not None and await asyncio.to_thread(self.odswiezanie.zlec)
-            kat, trwa = self._migawka_omp(w, KATALOG_OMP_WYBOR_S)
-            if not kat and trwa is not None:         # pierwsze otwarcie korzysta z tego samego odczytu co stopka
-                await asyncio.to_thread(trwa.join, KATALOG_OMP_CZEKAJ_S)
-                kat, trwa = self._migawka_omp(w, KATALOG_OMP_WYBOR_S)
+            kat, trwa = await self._pierwszy_katalog_omp(w)
             niepelne = odswieza or trwa is not None
             brak_modelu = not niepelne and d["model"] not in kat and any(
                 x.get("provider") == d["dostawca"] for x in kat.values())
