@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 import urllib.robotparser
 from dataclasses import asdict, dataclass, field
+from email.message import Message
 from pathlib import Path
 
 UA = "Mozilla/5.0 (compatible; jarvo-mobile/1.0; +https://jarvo.pl)"
@@ -66,6 +67,7 @@ def polecenie(argv: list[str]) -> list[str]:
 def uruchom(argv: list[str], cwd: Path, env: dict, timeout: int) -> subprocess.CompletedProcess:
     """Polecenie z wyjściem jako tekst. Przerwane (limit czasu, Ctrl+C) kończy się razem z potomkami: npm i npx
     uruchamiają Node jako dziecko, które inaczej dalej pisałoby w katalogu aplikacji albo wysyłało do sklepu."""
+    from urzadzenie import bez_przerwan
     osobno = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
     argv = polecenie(argv)
     with subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -73,15 +75,27 @@ def uruchom(argv: list[str], cwd: Path, env: dict, timeout: int) -> subprocess.C
         try:
             out, err = p.communicate(timeout=timeout)
         except BaseException:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
-            else:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(p.pid, signal.SIGKILL)
+            with bez_przerwan():
+                if os.name == "nt":
+                    exe = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "taskkill.exe"
+                    if p.poll() is None:
+                        with contextlib.suppress(OSError, subprocess.SubprocessError):
+                            subprocess.run([str(exe), "/PID", str(p.pid), "/T", "/F"], capture_output=True,
+                                           timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+                    if p.poll() is None:
+                        p.kill()
                     p.wait()
-                    for _ in range(100):                      # dopóki żyje potomek, sprzątanie by się z nim ścigało
-                        os.killpg(p.pid, 0)
-                        time.sleep(0.02)
+                    # Procesy Node dziedziczą potoki. Zamknięcie potoków czeka na wyjście także ich czytelników.
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        p.communicate(timeout=10)
+                else:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(p.pid, signal.SIGKILL)
+                        p.wait()
+                        koniec = time.monotonic() + 2
+                        while time.monotonic() < koniec:
+                            os.killpg(p.pid, 0)
+                            time.sleep(0.02)
             raise
     return subprocess.CompletedProcess(argv, p.returncode, out, err)
 
@@ -189,9 +203,10 @@ def pobierz(url: str, pamiec_h: float = 6.0, timeout: int = 25, max_mb: int = 4,
     if len(surowe) > max_mb * 1_000_000:
         raise ConnectionError(f"{url}: odpowiedź większa niż {max_mb} MB")
     typ = {k.lower(): v for k, v in h.items()}.get("content-type", "")
-    m = re.search(r"charset=([\w-]+)", typ)
+    naglowek = Message()
+    naglowek["Content-Type"] = typ
     try:
-        tresc = surowe.decode(m.group(1) if m else "utf-8", "replace")
+        tresc = surowe.decode(naglowek.get_content_charset() or "utf-8", "replace")
     except LookupError:                                       # strona podaje kodowanie, którego nie ma
         tresc = surowe.decode("utf-8", "replace")
     if kod in (403, 429) or (tresc[:1].strip() in ("<", "") and any(o in tresc[:6000] for o in OZNAKI_BLOKADY)):

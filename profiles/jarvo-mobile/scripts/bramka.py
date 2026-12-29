@@ -20,12 +20,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import mobile_lib as ml  # noqa: E402
 
 OSIE = {1: "Pierwsze 30 sekund", 2: "Nawigacja wg platformy", 3: "Kciuk i cele dotyku", 4: "Tekst i duża czcionka",
         5: "Stany ekranów", 6: "Formularze i klawiatura", 7: "Tryb ciemny i kontrast", 8: "Ruch i płynność",
@@ -140,13 +142,13 @@ def wrogie_web(app: Path, trasy: list[str]) -> dict:
     prefiks = m.group(1) if m else ""
     srv, port = aplikacja.serwer_spa(dist, prefiks)
     out = app / "out" / "jakosc" / "wrogie"
-    (out / "wrogie.json").unlink(missing_ok=True)             # wynik poprzedniej próby nie udaje tej
     try:
-        r = subprocess.run(["node", str(Path(__file__).resolve().parent / "wrogie.cjs"), f"http://127.0.0.1:{port}{prefiks}",
-                            str(out), "--trasy", ",".join(trasy)], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=900)
+        (out / "wrogie.json").unlink(missing_ok=True)             # wynik poprzedniej próby nie udaje tej
+        r = ml.uruchom(["node", str(Path(__file__).with_name("wrogie.cjs")), f"http://127.0.0.1:{port}{prefiks}",
+                        str(out), "--trasy", ",".join(trasy)], Path.cwd(), os.environ, 900)
     finally:
         srv.shutdown()
+        srv.server_close()
     if r.returncode not in (0, 1) or not (out / "wrogie.json").exists():
         raise SystemExit(f"wrogie.cjs: {(r.stdout + r.stderr)[-1200:]}")
     return json.loads((out / "wrogie.json").read_text(encoding="utf-8"))

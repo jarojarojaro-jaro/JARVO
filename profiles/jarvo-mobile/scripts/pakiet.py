@@ -32,7 +32,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 TU = Path(__file__).resolve().parent
@@ -257,65 +259,72 @@ def _kadry_cjs(zadania: list[dict], katalog: Path) -> list[dict]:
     plik = katalog / "zadania.json"
     plik.write_text(json.dumps(zadania, ensure_ascii=False), encoding="utf-8")
     try:
-        r = subprocess.run(["node", str(TU / "kadry.cjs"), str(plik)], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=900)
+        r = ml.uruchom(["node", str(TU / "kadry.cjs"), str(plik)], Path.cwd(), os.environ, 900)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Blad(f"kadry.cjs: {e}") from None
     try:
         wyniki = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode in (0, 1) else None
     except (ValueError, IndexError):                    # Node bez paczki też kończy się kodem 1, ale bez wyniku
         wyniki = None
-    if wyniki is None:
+    if not isinstance(wyniki, list) or not all(isinstance(w, dict) and "ok" in w and "out" in w for w in wyniki):
         raise Blad(f"kadry.cjs: {(r.stdout + r.stderr).strip()[-1200:]}")
     zle = [w for w in wyniki if not w["ok"]]
     if zle:
         raise Blad(f"kadry.cjs: złe wymiary albo alfa: {zle}")
+    if r.returncode or len(wyniki) != len(zadania) or any(
+            w["out"] != z["out"] or not Path(z["out"]).is_file() for w, z in zip(wyniki, zadania)):
+        raise Blad("kadry.cjs: brak pełnego zestawu kadrów")
     return wyniki
 
 
-def _nowe(robocze: Path) -> Path:
-    """Pusty katalog, w którym powstaje nowy zestaw obrazów, zanim zastąpi gotowy."""
-    nowe = robocze / "nowe"
-    if nowe.exists():
-        shutil.rmtree(nowe)
-    nowe.mkdir(parents=True)
-    return nowe
+def _robocze(kat: Path) -> tempfile.TemporaryDirectory:
+    baza = kat / "out" / "sklep" / ".robocze"
+    baza.mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(dir=baza)
 
 
-def _podmien(nowe: Path, cel: Path) -> None:
-    """Udany zestaw (katalog albo plik) na miejsce gotowego. Poprzedni odchodzi na bok i wraca, gdy podmiana padnie."""
-    stare = nowe.with_name(nowe.name + ".stare")
-    cel.parent.mkdir(parents=True, exist_ok=True)
+def _podmien(nowe: Path, cel: Path, *pozostale: tuple[Path, Path]) -> None:
+    """Cofaj przeniesienia w odwrotnej kolejności, aż cały zestaw trafi na miejsce."""
     with bez_przerwan():
-        if cel.exists():
-            os.replace(cel, stare)
+        cel.parent.mkdir(parents=True, exist_ok=True)
+        kopie = Path(tempfile.mkdtemp(dir=cel.parent, prefix=".poprzednie-"))
         try:
-            os.replace(nowe, cel)
-        except OSError:
-            if stare.exists():
-                os.replace(stare, cel)
+            with ExitStack() as cofnij:
+                for i, (src, dst) in enumerate(((nowe, cel), *pozostale)):
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    if dst.exists() or dst.is_symlink():
+                        stare = kopie / str(i)
+                        os.replace(dst, stare)
+                        cofnij.callback(os.replace, stare, dst)
+                    os.replace(src, dst)
+                    cofnij.callback(os.replace, dst, src)
+                cofnij.pop_all()
+        except (OSError, KeyboardInterrupt):
+            if not any(kopie.iterdir()):  # gdy zawiedzie też cofanie, nie kasuj ostatniej kopii
+                kopie.rmdir()
             raise
-        if stare.is_dir():
-            shutil.rmtree(stare)
-        else:
-            stare.unlink(missing_ok=True)
+        shutil.rmtree(kopie)
 
 
 def grafiki(kat: Path) -> dict:
+    with _robocze(kat) as katalog:
+        return _grafiki(kat, Path(katalog))
+
+
+def _grafiki(kat: Path, robocze: Path) -> dict:
     app = _app(kat)
     ikona = kat / "assets" / "icon.png"
     if not ikona.exists():
         raise Blad("brak assets/icon.png: najpierw `aplikacja.py ustaw`")
     obr = kat / "out" / "sklep" / "google" / "pl-PL" / "images"
-    robocze = kat / "out" / "sklep" / ".robocze"
-    nowe = _nowe(robocze)
+    nowe = robocze / "nowe"
+    nowe.mkdir()
     kolory = aplikacja.paleta(app.get("kolory", {}).get("glowny", "#2F5BEA"))["jasny"]
     (robocze / "promo.html").write_text(html_promo(app, ikona, kolory), encoding="utf-8")
     _kadry_cjs([{"ikona": str(ikona), "out": str(nowe / "icon.png"), "rozmiar": 512},
                 {"html": str(robocze / "promo.html"), "out": str(nowe / "featureGraphic.png"), "w": 1024, "h": 500}], robocze)
     pliki = [obr / "icon.png", obr / "featureGraphic.png"]
-    for p in pliki:
-        _podmien(nowe / p.name, p)
+    _podmien(nowe / "icon.png", pliki[0], (nowe / "featureGraphic.png", pliki[1]))
     return {"pliki": [p.relative_to(kat).as_posix() for p in pliki]}
 
 
@@ -325,32 +334,36 @@ def _nazwa(trasa: str) -> str:
     return "start" if trasa == "/" else re.sub(r"[^\w-]+", "_", trasa.lstrip("/"))
 
 
-def ekrany_web(kat: Path, trasy: list[str], urzadzenia: list[str], motyw: str) -> dict[str, Path]:
+def ekrany_web(kat: Path, trasy: list[str], urzadzenia: list[str], motyw: str, *, robocze: Path) -> dict[str, Path]:
     dist = kat / "dist-web"
     if not (dist / "index.html").exists():
         raise Blad("brak dist-web: najpierw `aplikacja.py podglad <app>` (eksport webowy)")
     m = re.search(r'src="(/[^"/]+)/_expo/', (dist / "index.html").read_text(encoding="utf-8", errors="replace"))
     prefiks = m.group(1) if m else ""
-    surowe = kat / "out" / "sklep" / ".robocze" / "surowe"
-    if surowe.exists():
-        shutil.rmtree(surowe)                         # ekrany i raport poprzedniego przebiegu nie udają nowych
+    surowe = robocze / "surowe"
     srv, port = aplikacja.serwer_spa(dist, prefiks)
     try:
-        r = subprocess.run(["node", str(TU / "zrzuty.cjs"), f"http://127.0.0.1:{port}{prefiks}", str(surowe), "--trasy",
-                            ",".join(trasy), "--urzadzenia", ",".join(urzadzenia), "--motywy", motyw],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+        r = ml.uruchom(["node", str(TU / "zrzuty.cjs"), f"http://127.0.0.1:{port}{prefiks}", str(surowe), "--trasy",
+                        ",".join(trasy), "--urzadzenia", ",".join(urzadzenia), "--motywy", motyw],
+                       Path.cwd(), os.environ, 900)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Blad(f"zrzuty.cjs: {e}") from None
     finally:
         srv.shutdown()
+        srv.server_close()
     if r.returncode not in (0, 1) or not (surowe / "zrzuty.json").exists():
         raise Blad(f"zrzuty.cjs: {(r.stdout + r.stderr).strip()[-1200:]}")
     raport = json.loads((surowe / "zrzuty.json").read_text(encoding="utf-8"))
     puste = [w["trasa"] for w in raport["wyniki"] if w.get("pusty") or (w.get("status") or 200) >= 400]
     if puste:
         raise Blad(f"puste albo niedziałające ekrany: {', '.join(sorted(set(puste)))}")
-    return {f"{u}:{t}": surowe / f"{u}-{motyw}" / f"{_nazwa(t)}.png" for u in urzadzenia for t in trasy}
+    ekrany = {f"{u}:{t}": surowe / f"{u}-{motyw}" / f"{_nazwa(t)}.png" for u in urzadzenia for t in trasy}
+    if not all(p.is_file() for p in ekrany.values()):
+        raise Blad("zrzuty.cjs: brak pełnego zestawu ekranów")
+    return ekrany
 
 
-def ekrany_android(kat: Path, trasy: list[str]) -> dict[str, Path]:
+def ekrany_android(kat: Path, trasy: list[str], *, robocze: Path | None = None) -> dict[str, Path]:
     """Zrzuty z telefonu testowego floty w trybie demo paska stanu (9:41, pełna bateria, bez powiadomień). Zgoda na
     tryb demo i sam tryb wracają po zrzutach do stanu sprzed nich (urzadzenie.Zmiany: wartość zapisana przed zmianą,
     przywrócona i sprawdzona także po błędzie); telefon właściciela, którego ustawienia nie da się odczytać, nie
@@ -360,9 +373,20 @@ def ekrany_android(kat: Path, trasy: list[str]) -> dict[str, Path]:
     adb = ur.Adb()
     try:
         adb.polacz()
+        surowe = (robocze or kat / "out" / "sklep" / ".robocze") / "surowe" / "android"
+        return _android(adb, app, trasy, surowe)
     except ur.BrakUrzadzenia as e:
         raise Blad(f"telefon testowy: {e}") from None
-    surowe = kat / "out" / "sklep" / ".robocze" / "surowe" / "android"
+    except KeyboardInterrupt:
+        # Drugi sygnał może przerwać powrót z przywroc(), już po opróżnieniu wpisów.
+        nie = [ur.opis(w) for w in ur.zalegle_przywrocenia(adb)] if adb.serial else []
+        if nie or adb.zalegle:
+            print(ur._komunikat_zmian(nie or adb.zalegle), file=sys.stderr)
+        raise
+
+
+def _android(adb, app: dict, trasy: list[str], surowe: Path) -> dict[str, Path]:
+    import urzadzenie as ur
     pakiet, schemat = app.get("pakiet_android"), app.get("scheme")
     demo = ["am broadcast -a com.android.systemui.demo -e command enter",
             "am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941",
@@ -392,10 +416,6 @@ def ekrany_android(kat: Path, trasy: list[str]) -> dict[str, Path]:
         blad = Blad(f"telefon testowy (adb): {e}")
     except Blad as e:
         blad = e
-    except KeyboardInterrupt:
-        if nie := zm.przywroc():
-            print(ur._komunikat_zmian(nie), file=sys.stderr)
-        raise
     finally:
         nie = zm.przywroc()
     if nie:
@@ -421,6 +441,11 @@ def ekrany_ios(kat: Path, trasy: list[str]) -> dict[str, Path]:
 
 
 def zrzuty(kat: Path, zrodlo: str = "web", scenariusz: Path | None = None) -> dict:
+    with _robocze(kat) as katalog:
+        return _zrzuty(kat, zrodlo, scenariusz, Path(katalog))
+
+
+def _zrzuty(kat: Path, zrodlo: str, scenariusz: Path | None, robocze: Path) -> dict:
     app = _app(kat)
     sc_plik = scenariusz or kat / "out" / "sklep" / "zrzuty.yaml"
     if not sc_plik.exists():
@@ -434,18 +459,17 @@ def zrzuty(kat: Path, zrodlo: str = "web", scenariusz: Path | None = None) -> di
     tablet = bool(app.get("tablet"))
     cele = ["ios-6.9", "google"] + (["ipad-13"] if tablet else [])
     if zrodlo == "web":
-        ekrany = ekrany_web(kat, trasy, ["iphone", "pixel"] + (["ipad"] if tablet else []), motyw)
+        ekrany = ekrany_web(kat, trasy, ["iphone", "pixel"] + (["ipad"] if tablet else []), motyw, robocze=robocze)
         zrodla = {"ios-6.9": "iphone", "google": "pixel", "ipad-13": "ipad"}
     elif zrodlo == "android":
-        ekrany, zrodla, cele = ekrany_android(kat, trasy), {"google": "android"}, ["google"]
+        ekrany, zrodla, cele = ekrany_android(kat, trasy, robocze=robocze), {"google": "android"}, ["google"]
     elif zrodlo == "ios":
         ekrany, zrodla, cele = ekrany_ios(kat, trasy), {"ios-6.9": "ios"}, ["ios-6.9"]
     else:
         raise Blad(f"nieznane źródło {zrodlo!r}: web, android albo ios")
     kolory = aplikacja.paleta(app.get("kolory", {}).get("glowny", "#2F5BEA"))["jasny"]
     sklep = kat / "out" / "sklep"
-    robocze = sklep / ".robocze"
-    nowe = _nowe(robocze)                             # kadry powstają obok gotowych
+    nowe = robocze / "nowe"
     zadania = []
     for cel in cele:
         for i, (k, t) in enumerate(zip(kadry, trasy), 1):
@@ -455,14 +479,14 @@ def zrzuty(kat: Path, zrodlo: str = "web", scenariusz: Path | None = None) -> di
                                     pasek=zrodlo == "web"), encoding="utf-8")
             zadania.append({"html": str(h), "out": str(nowe / cel / f"{i:02d}.png"), "w": CELE[cel][1], "h": CELE[cel][2]})
     _kadry_cjs(zadania, robocze)
-    for cel in cele:
-        _podmien(nowe / cel, sklep / CELE[cel][0])    # cały katalog: dokładnie te kadry, bez starych plików w zestawie
     meta = {"zrodlo": zrodlo, "motyw": motyw, "kadry": [{"trasa": t, "naglowek": k.get("naglowek"), "podtytul": k.get("podtytul")}
                                                         for k, t in zip(kadry, trasy)],
             "cele": {c: CELE[c][0] for c in cele},
             "pliki": [f"out/sklep/{CELE[c][0]}/{i:02d}.png" for c in cele for i in range(1, len(kadry) + 1)],
             "uwaga": "źródło web to przybliżenie do szkicu karty; do wysłania przechwyć z buildu (android / ios)" if zrodlo == "web" else ""}
-    ml.zapisz(sklep / "zrzuty.json", json.dumps(meta, ensure_ascii=False, indent=2))
+    opis = ml.zapisz(nowe / "zrzuty.json", json.dumps(meta, ensure_ascii=False, indent=2))
+    zmiany = [(nowe / c, sklep / CELE[c][0]) for c in cele]
+    _podmien(*zmiany[0], *zmiany[1:], (opis, sklep / "zrzuty.json"))
     return meta
 
 
@@ -529,11 +553,11 @@ def main(argv: list[str] | None = None) -> int:
                 r = grafiki(kat)
             else:
                 r = zrzuty(kat, a.zrodlo, Path(a.scenariusz) if a.scenariusz else None)
-    except Blad as e:
+    except (Blad, OSError) as e:
         print(f"✗ {e}", file=sys.stderr)
         return 2 if "brak jarvo.app.json" in str(e) else 1
     except KeyboardInterrupt:
-        print("\nPrzerwane: gotowe kadry i grafiki zostają bez zmian.", file=sys.stderr)
+        print("\nPrzerwane.", file=sys.stderr)
         return 130
     if a.cmd != "szkic":
         r["galeria"] = galeria(kat).relative_to(kat).as_posix()

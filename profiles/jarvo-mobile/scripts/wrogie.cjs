@@ -20,7 +20,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright-core');
 
 const WEB = ['konsola', 'maly-ekran', 'ciemny', 'offline', 'dlugie-slowa', 'ograniczony-ruch', 'nieznana-trasa'];
 const TYLKO_URZADZENIE = {
@@ -193,6 +192,7 @@ async function scenariusz(browser, id, baza, trasy, outdir, axePath) {
     console.error(`Nie ma testu ${nieznane.join(', ') || '(pusta lista)'}. Testy: ${WEB.join(', ')}`);
     process.exit(2);
   }
+  const { chromium } = require('playwright-core');
   const axePath = (() => { try { return require.resolve('axe-core/axe.min.js'); } catch { return null; } })();
   fs.mkdirSync(outdir, { recursive: true });
   const browser = await chromium.launch({ executablePath: browserPath(), args: ['--no-sandbox'] });

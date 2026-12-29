@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Twórca aplikacji chroni poprzednie grafiki i ustawienia telefonu przy przerwaniu, rozpoznaje błędne zrzuty, odczytuje osobne numery z danych firmy i nie zapisuje hasła demo w plikach tymczasowych.
+
 - Instalator nie czeka na dalsze komunikaty uruchomionej usługi po zakończeniu programu i dokładnie podaje przekroczony czas.
 - Przy przerwaniu usuwania danych i pamięci podręcznej polecenie odinstalowania pozostaje dostępne, a kolejna próba ponownie wymaga decyzji o danych.
 

@@ -74,7 +74,11 @@ class AtrapaEAS:
             out = "Build details:\n" + json.dumps({"id": args[1], "status": "FINISHED", "appBuildVersion": "7",
                                                    "artifacts": {"buildUrl": f"https://expo.dev/artifacts/{args[1]}.{'ipa' if ios else 'aab'}"}})
         elif args[0] == "metadata:push":
-            self.store_w_trakcie = (kat / "store.config.json").read_text(encoding="utf-8")
+            ios = json.loads((kat / "eas.json").read_text(encoding="utf-8"))["submit"]["production"]["ios"]
+            sciezka = ios.get("metadataPath", "./store.config.json")
+            self.store_w_trakcie = subprocess.run(
+                ["node", "-e", "console.log(JSON.stringify(require(process.argv[1])))", sciezka], cwd=kat,
+                check=True, capture_output=True, encoding="utf-8", timeout=15).stdout
             out = "Store configuration uploaded"
         else:
             out = "Submitted"
@@ -135,6 +139,7 @@ def test_testy_po_buildzie(gotowa, monkeypatch, tmp_path):
     assert ["submit", "--platform", "ios", "--profile", "production", "--id", "b-ios", "--non-interactive", "--wait"] in sub
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="dynamiczna konfiguracja Expo wymaga Node")
 def test_karta_wstawia_haslo_tylko_na_czas_wysylki(gotowa, monkeypatch, tmp_path):
     eas = AtrapaEAS(monkeypatch, tmp_path)
     przed = (gotowa / "store.config.json").read_text(encoding="utf-8")
@@ -142,6 +147,15 @@ def test_karta_wstawia_haslo_tylko_na_czas_wysylki(gotowa, monkeypatch, tmp_path
     assert "haslo-z-env-profilu" in eas.store_w_trakcie                     # EAS dostał hasło
     assert (gotowa / "store.config.json").read_text(encoding="utf-8") == przed  # w repo go nie ma
     assert "Salon Ola" in (gotowa / "out" / "wydanie" / "GOOGLE.md").read_text(encoding="utf-8") and "google" in r
+
+
+def test_nieczytelny_dziennik_wstrzymuje_wysylke_bez_utraty_zgod(gotowa, monkeypatch):
+    monkeypatch.setattr(wy, "_eas", lambda *a, **kw: pytest.fail("wysyłka bez zachowania zgód"))
+    dziennik = ml.zapisz(gotowa / "out/wydanie/zgody.json", '{"zgody":[{"krok":"build"}')
+    przed = dziennik.read_bytes()
+    with pytest.raises(wy.Blad, match="dziennik zgód"):
+        wy.karta(gotowa, "tak, wyślij kartę do App Store")
+    assert dziennik.read_bytes() == przed
 
 
 def test_plan_recenzja_wersja(gotowa, monkeypatch, tmp_path):

@@ -25,6 +25,7 @@ sys.path.insert(0, str(SKRYPTY))
 
 import aplikacja as ap  # noqa: E402
 import audyt_mobilny as am  # noqa: E402
+import bramka  # noqa: E402
 import ios_ci  # noqa: E402
 import mobile_lib as ml  # noqa: E402
 import pakiet  # noqa: E402
@@ -195,6 +196,60 @@ def test_przerwany_npm_install_nie_zostawia_polowy_projektu(npm, tmp_path, sygna
     assert not npm.exists()
 
 
+@posix
+def test_drugie_przerwanie_nie_omija_zatrzymania_potomka(tmp_path, monkeypatch):
+    # Drugi sygnał dociera po decyzji o zakończeniu, ale jeszcze przed zatrzymaniem grupy.
+    zabij = os.killpg
+    znacznik = tmp_path / "pozostawiony"
+    dziecko = "import time, pathlib; time.sleep(0.65); pathlib.Path('pozostawiony').touch()"
+    program = "import sys, subprocess, time; subprocess.Popen([sys.executable, '-c', sys.argv[1]]); time.sleep(1.3)"
+
+    def drugie_przerwanie(pid, sig):
+        if sig == signal.SIGKILL:
+            signal.raise_signal(signal.SIGINT)
+        zabij(pid, sig)
+
+    monkeypatch.setattr(os, "killpg", drugie_przerwanie)
+    with pytest.raises(KeyboardInterrupt):
+        ml.uruchom([sys.executable, "-c", program, dziecko], tmp_path, os.environ, 0.4)
+    time.sleep(0.45)
+    assert not znacznik.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows: narzędzia systemowe poza PATH")
+def test_windows_zatrzymanie_drzewek_bez_taskkill_w_path(tmp_path):
+    dziecko = "import time, pathlib; time.sleep(2); pathlib.Path('pozostawiony').touch()"
+    program = "import sys, subprocess, time; subprocess.Popen([sys.executable, '-c', sys.argv[1]]); time.sleep(5)"
+    with pytest.raises(subprocess.TimeoutExpired):
+        ml.uruchom([sys.executable, "-c", program, dziecko], tmp_path, {**os.environ, "PATH": str(tmp_path)}, 1)
+    time.sleep(1.5)
+    assert not (tmp_path / "pozostawiony").exists()
+
+
+@pytest.mark.parametrize("nazwa", ["ciemnyy", "konsola,zz", ","])
+@pytest.mark.skipif(not shutil.which("node"), reason="potrzebny Node do walidacji poleceń web")
+def test_bledna_lista_web_nie_wymaga_przegladarki_i_nie_daje_wyniku(tmp_path, nazwa):
+    out = tmp_path / "wynik"
+    r = subprocess.run(["node", str(SKRYPTY / "wrogie.cjs"), "http://127.0.0.1:1", str(out), "--tylko", nazwa],
+                       capture_output=True, encoding="utf-8", timeout=15)
+    assert r.returncode == 2 and "Nie ma testu" in r.stderr and "offline" in r.stderr
+    assert not out.exists()
+
+
+def test_awaria_node_nie_oddaje_raportow_poprzedniej_wersji(tmp_path, monkeypatch):
+    atrapy.program(tmp_path / "bin", "node", 'import sys; sys.exit("nie działa render")')
+    monkeypatch.setenv("PATH", atrapy.sciezka(tmp_path / "bin"))
+    ml.zapisz(tmp_path / "dist-web/index.html", "aplikacja")
+    out = tmp_path / "out/jakosc/wrogie"
+    for plik in [out / "wrogie.json", out / "zrzuty.json"]:
+        ml.zapisz(plik, '{"wyniki":[{"status":"ok"}]}')
+    with pytest.raises(ap.Blad, match="nie działa render"):
+        ap.zrzuty("http://127.0.0.1:1", out, ["/"])
+    with pytest.raises(SystemExit, match="nie działa render"):
+        bramka.wrogie_web(tmp_path, ["/"])
+    assert not (out / "zrzuty.json").exists() and not (out / "wrogie.json").exists()
+
+
 def test_podglad_nie_oddaje_plikow_spoza_aplikacji(tmp_path):
     dist = tmp_path / "dist-web"
     dist.mkdir()
@@ -214,12 +269,15 @@ def test_podglad_nie_oddaje_plikow_spoza_aplikacji(tmp_path):
 
 # ------------------------------------------------------------------ karta App Store i hasło konta demo
 
-NPX = """import os, shutil, sys, time
+NPX = """import json, os, subprocess, sys, time
 from pathlib import Path
 wynik = Path(os.environ["NPX_WYNIK"])
 wynik.mkdir(exist_ok=True)
 ja = wynik / str(os.getpid())
-ja.write_text(Path("store.config.json").read_text(encoding="utf-8"), encoding="utf-8")
+konf = json.loads(Path("eas.json").read_text(encoding="utf-8"))["submit"]["production"]["ios"].get("metadataPath", "./store.config.json")
+karta = subprocess.run(["node", "-e", "console.log(JSON.stringify(require(process.argv[1])))", konf],
+                       check=True, capture_output=True, timeout=10).stdout
+ja.write_bytes(karta)
 (wynik / (ja.name + ".pliki")).write_text(" ".join(sorted(p.name for p in Path(".").iterdir() if p.exists())))
 time.sleep(float(os.environ["NPX_TRWA"]))
 print("Błędna karta, hasło " + os.environ["JARVO_DEMO_HASLO"], file=sys.stderr)
@@ -231,6 +289,8 @@ HASLO = "Tajne-Haslo-Demo-77"
 @pytest.fixture
 def karta(gotowa, tmp_path):  # noqa: F811
     """`karta(trwa)` uruchamia prawdziwe `wydanie.py karta` z atrapą EAS, która czyta kartę i czeka."""
+    if not shutil.which("node"):
+        pytest.skip("dynamiczna konfiguracja Expo wymaga Node")
     sc = gotowa / "store.config.json"
     sc.write_bytes(sc.read_bytes().replace(b'"apple": {', b'"apple":\r\n {', 1) + b"\r\n")     # mieszane końce linii
     atrapy.program(tmp_path / "bin", "npx", NPX)
@@ -262,6 +322,8 @@ def test_dwie_sesje_wysylaja_karte_i_plik_zostaje_co_do_bajtu(karta, tmp_path):
         out, err = p.communicate(timeout=30)
         assert p.returncode == 0 and "karta wysłana" in out, err
     assert [k["apple"]["review"]["demoPassword"] for k in karty()] == [HASLO] * 2
+    zgody = json.loads((kat / "out/wydanie/zgody.json").read_text(encoding="utf-8"))["zgody"]
+    assert [z["krok"] for z in zgody] == ["karta", "karta"]
     assert [list(k["apple"]["info"]) for k in karty()] == [["pl"]] * 2 and "pl-PL" in json.loads(przed)["apple"]["info"]
     pliki = next(wynik.glob("*.pliki")).read_text(encoding="utf-8").split()
     assert {"eas.json", "app.config.ts", "package.json", "jarvo.app.json", "store.config.json", "assets"} <= set(pliki)
@@ -284,18 +346,26 @@ def test_przerwana_wysylka_karty_nie_zostawia_hasla(karta, tmp_path, sygnal):
         with pytest.raises(ProcessLookupError):                             # wysyłka nie trwa dalej w tle
             os.kill(eas, 0)
         return
-    # po SIGKILL nikt nie sprząta: kopia jest poza aplikacją, tylko dla tego konta, i znika przy następnej wysyłce
+    # SIGKILL nie daje szans na sprzątanie. Nawet wtedy na dysku nie ma hasła.
     os.kill(eas, signal.SIGKILL)
-    assert len(kopie) == 1 and kopie[0].stat().st_mode & 0o077 == 0
-    os.utime(kopie[0], (time.time() - 7200,) * 2)
+    assert len(kopie) == 1 and kopie[0].stat().st_mode & 0o077 == 0 and bez_hasla(kopie[0])
+
+
+def test_wysylka_nie_sprzata_cudzego_katalogu_po_nazwie_i_wieku(karta, tmp_path):
+    kat, _, _, start, _, _ = karta
+    obcy = tmp_path / "tmp/jarvo-karta-innej-osoby"
+    p = ml.zapisz(obcy / "projekt", "nie kasuj")
+    os.utime(obcy, (time.time() - 7200,) * 2)
     q = start(0)
-    assert q.communicate(timeout=20) and q.returncode == 0 and not list((tmp_path / "tmp").glob("jarvo-karta-*"))
+    _, err = q.communicate(timeout=20)
+    assert q.returncode == 0, err
+    assert p.read_text(encoding="utf-8").strip() == "nie kasuj"
 
 
 def test_blad_wysylki_karty_nie_pokazuje_hasla(karta):
     kat, sc, przed, start, _, _ = karta
     out, err = (p := start(0, 1)).communicate(timeout=20)
-    assert p.returncode == 1 and "Błędna karta, hasło •••" in err and HASLO not in out + err
+    assert p.returncode == 1 and "metadata:push: kod 1" in err and HASLO not in out + err
     assert sc.read_bytes() == przed and bez_hasla(kat)
     dane = json.loads(przed)
     del dane["apple"]["review"]
@@ -471,6 +541,10 @@ def test_uruchom_odmawia_gdy_na_galezi_jest_inny_kod(repo, monkeypatch, capsys):
     ("+48 12 345 67 89, 600 700 800", ["+48123456789", "600700800"]),
     ("600 700 800 / 600 700 801", ["600700800", "600700801"]), ("22/123 45 67", ["221234567"]),
     ("+48 600 700 800 +48 600 700 801", ["+48600700800", "+48600700801"]),
+    (["Pn-Pt 9-17", "biuro w Warszawie: +48 22 123 45 67"], ["+48221234567"]),
+    ("600 700 800, godz. 8-16", ["600700800"]),
+    ("+1 555 234 5678 +1 555 234 5679", ["+15552345678", "+15552345679"]),
+    ("+44 20 7946 0958 ext. 1 +44 20 7946 0959", ["+442079460958", "+442079460959"]),
     ("tel:+48-600-700-800 wew. 12", ["+48600700800"]), (600700800, ["600700800"]), (None, []), ([], [])])
 def test_telefony_z_danych_strony_to_osobne_kontakty(pole, oczekiwane):
     assert zs._telefony_z_jsonld(pole) == oczekiwane
@@ -488,8 +562,9 @@ def test_lista_kontaktow_firmy_w_planie_aplikacji(monkeypatch):
     assert 'email: "czesc@pizzerianova.pl"' in yaml and 'telefon: "+48123456789"' in yaml
 
 
-@pytest.mark.parametrize("kodowanie", ["utf-8", "utf8mb4", "iso-8859-2"])
-def test_audyt_mobilny_polskie_litery_w_skrypcie(tmp_path, monkeypatch, kodowanie):
+@pytest.mark.parametrize("parametr,kodowanie", [("charset=utf-8", "utf-8"), ("charset=utf8mb4", "utf8mb4"),
+                                         ("charset=iso-8859-2", "iso-8859-2"), ('Charset = "iso-8859-2"', "iso-8859-2")])
+def test_audyt_mobilny_polskie_litery_w_skrypcie(tmp_path, monkeypatch, parametr, kodowanie):
     tresc = "".join(f"<script>var x = 'zażółć </{z}';</script>" for z in ("ą", "aą", "scripą", "🍕" if kodowanie != "iso-8859-2" else "ź")) \
         + '<title>Żółć</title><a href="/prywatnosc">Polityka prywatności</a><script>var niedomkniety = "</ąść'
     dane = tresc.encode("utf-8" if kodowanie == "utf8mb4" else kodowanie)
@@ -497,7 +572,7 @@ def test_audyt_mobilny_polskie_litery_w_skrypcie(tmp_path, monkeypatch, kodowani
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200 if self.path == "/" else 404)
-            self.send_header("Content-Type", f"text/html; charset={kodowanie}")
+            self.send_header("Content-Type", f"text/html; {parametr}")
             self.end_headers()
             self.wfile.write(dane if self.path == "/" else b"")
 

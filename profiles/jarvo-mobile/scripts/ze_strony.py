@@ -208,16 +208,19 @@ def _wartosci(pole: object) -> list[str]:
 def _telefony_z_jsonld(pole: object) -> list[str]:
     numery: list[str] = []
     for w in _wartosci(pole):
-        w = re.sub(r"\b(?:wew|ext|w)\b.*$", "", w, flags=re.I)
-        osobno = w.split("/")                         # „600 700 800 / 600 700 801” to dwa numery, „22/123 45 67” jeden
-        if min(len(re.sub(r"\D", "", c)) for c in osobno) < 9:
-            osobno = [w]
-        for c in osobno:
-            # więcej niż 15 cyfr nie ma żaden numer (E.164): to kilka numerów rozdzielonych samą spacją
-            for n in TELEFON.findall(c) if len(re.sub(r"\D", "", c)) > 15 else [c]:
-                n = re.sub(r"[^\d+]", "", n)
-                if n and n not in numery:
-                    numery.append(n)
+        # Litery (także „wew.”) i kolejny plus kończą numer, nie całą listę kontaktów.
+        for c in re.findall(r"(?:\+[\s(]*)?\d[\d\s()./-]*", w):
+            osobno = c.split("/")                   # „22/123 45 67” to jeden numer, a nie dwa
+            if len(osobno) > 1 and any(len(re.sub(r"\D", "", t)) < 9 for t in osobno):
+                osobno = [c]
+            for t in osobno:
+                cyfry = re.sub(r"[^\d+]", "", t)
+                # E.164: ponad 15 cyfr to nie jeden numer. Rozpoznaj też dwa polskie numery bez separatora.
+                kandydaci = TELEFON.findall(t) if len(cyfry.lstrip("+")) > 15 else [cyfry]
+                for n in kandydaci:
+                    n = re.sub(r"[^\d+]", "", n)
+                    if len(n.lstrip("+")) >= 9 and n not in numery:
+                        numery.append(n)
     return numery
 
 

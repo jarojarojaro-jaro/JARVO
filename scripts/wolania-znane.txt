@@ -242,6 +242,7 @@ c_void_p
 calcsize
 call_soon_threadsafe
 call_sync
+callback
 can_write_eof
 capitalize
 casefold
@@ -644,6 +645,7 @@ phonemize
 pipe
 pixbuf_get_from_window
 pointer
+pop_all
 popitem
 popleft
 posix_spawn

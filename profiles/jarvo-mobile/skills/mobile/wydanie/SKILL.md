@@ -40,7 +40,7 @@ bo jego polecenie jest zgodą. Do recenzji wysyła właściciel jednym kliknięc
 5. **Przejście na telefonie:** właściciel instaluje z TestFlight / testów wewnętrznych i przechodzi aplikację
    (punkt 33); Ty czytasz raport przedpremierowy Google. Potwierdzenie: `sklep_check.py potwierdz <app> 33 …`.
 6. **Karta:** `wydanie.py karta <app> --zgoda "…"` → karta App Store (`eas metadata:push`, hasło demo
-   z `JARVO_DEMO_HASLO` idzie w kopii karty poza aplikacją, `store.config.json` się nie zmienia)
+   z `JARVO_DEMO_HASLO` odczytuje EAS w pamięci, `store.config.json` się nie zmienia)
    i `out/wydanie/GOOGLE.md` do wklejenia w Play Console.
 7. **Recenzja:** `wydanie.py recenzja <app>` → `out/wydanie/RECENZJA.md`: kliknięcia właściciela (wydanie ręczne
    w App Store, wdrożenie stopniowe 20% w Google) i ☐ do potwierdzenia przed kliknięciem. Wiadomość od recenzenta →

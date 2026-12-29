@@ -13,6 +13,7 @@ import argparse
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -664,6 +665,51 @@ def test_zerwane_polaczenie_zostawia_dziennik_i_przywraca_przy_nastepnym_polecen
     assert "Przywrócone:" in out and "Wi-Fi (było: 1)" in out and "tryb samolotowy (było: 0)" in out
     assert zywo.roznice_telefonu(zywo.TELEFON, telefon.czytaj()) == [] and not telefon.dziennik.exists()
     assert ur.main(["przywroc"]) == 0 and "Nic do przywrócenia" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("odmowa", [False, True])
+def test_ctrl_c_przy_zaleglych_dokancza_i_mowi_co_zostalo(telefon, monkeypatch, capsys, odmowa):
+    telefon.ustaw(samolot="1", wifi="0", odmawia=["svc wifi enable"] if odmowa else [])
+    wpisy = [{"id": "a", "ustawienie": "samolot", "wartosc": "0"},
+             {"id": "b", "ustawienie": "wifi", "wartosc": "1"}]
+    serial = zywo.TELEFON["serial"]
+    telefon.dziennik.write_text(json.dumps({serial: wpisy}), encoding="utf-8")
+    sh = ur.Adb.sh
+
+    def przerwij(self, p, **kw):
+        wynik = sh(self, p, **kw)
+        if p == "cmd connectivity airplane-mode disable":
+            signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+        return wynik
+
+    monkeypatch.setattr(ur.Adb, "sh", przerwij)
+    assert ur.main(["przywroc"]) == 130
+    err = capsys.readouterr().err
+    assert telefon.czytaj()["samolot"] == "0" and "svc wifi enable" in telefon.czytaj()["polecenia"]
+    assert "Przerwane" in err and "tryb samolotowy" not in err
+    if odmowa:
+        assert "UWAGA" in err and "Wi-Fi (było: 1)" in err
+        assert json.loads(telefon.dziennik.read_text(encoding="utf-8")) == {serial: wpisy[1:]}
+    else:
+        assert "ustawienia sprzed testu" in err and telefon.czytaj()["wifi"] == "1"
+        assert not telefon.dziennik.exists()
+
+
+def test_kolejne_ctrl_c_czeka_na_zapis_wyniku_bez_dziennika(monkeypatch):
+    adb = ur.Adb("S1", "adb")
+    adb.plik_przywrocen = None
+    zm = ur.Zmiany(adb)
+    zm.zmien("wifi", "1", [])
+
+    def odmow(p, **kw):
+        signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+        raise RuntimeError("odmowa")
+
+    monkeypatch.setattr(adb, "sh", odmow)
+    with pytest.raises(KeyboardInterrupt):
+        with ur.bez_przerwan():
+            wynik = zm.przywroc()
+    assert wynik == adb.zalegle == ["Wi-Fi (było: 1)"] and not zm.wpisy
 
 
 def test_wrogie_nie_rusza_przy_zaleglych_zmianach(telefon, tmp_path, capsys):

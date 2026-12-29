@@ -7,6 +7,7 @@ import io
 import json
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT / "profiles" / "jarvo-mobile" / "scripts"))
 import bramka  # noqa: E402
 import ios_ci  # noqa: E402
 import urzadzenie as ur  # noqa: E402
+from test_mobile_sklep import _png_bajty  # noqa: E402
 
 
 def zapisz(p: Path, dane) -> None:
@@ -95,7 +97,7 @@ class FakeAdb(ur.Adb):
 
     def run(self, *args, timeout=60, binarnie=False):
         if binarnie:
-            return b"\x89PNG\r\n\x1a\n fake IEND\xaeB`\x82"
+            return _png_bajty(2, 3, True)
         return self.sh(" ".join(args[1:]) if args and args[0] == "shell" else " ".join(args))
 
     def sh(self, p, timeout=60):
@@ -125,6 +127,34 @@ class FakeAdb(ur.Adb):
                 return "1 packets transmitted, 1 received, 0% packet loss"
             raise RuntimeError("unreachable")
         return ""
+
+
+def test_android_literowka_przed_polaczeniem_i_pierwszym_testem(tmp_path, monkeypatch):
+    adb = FakeAdb()
+    monkeypatch.setattr(adb, "polacz", lambda: pytest.fail("nie wolno łączyć się z telefonem"))
+    with pytest.raises(ValueError, match="ciemnyy"):
+        ur.wrogie(adb, "pl.salonola.app", tmp_path, ["start", "ciemnyy"])
+    with pytest.raises(ValueError, match="ciemnyy"):
+        ur.scenariusz(adb, "ciemnyy", "pl.salonola.app", tmp_path)
+    assert not adb.polecenia and not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("usterka", ["crc", "strumien", "wysokosc"])
+def test_android_uszkodzony_srodek_png_to_blad_scenariusza(tmp_path, monkeypatch, usterka):
+    adb = FakeAdb()
+    png = bytearray(_png_bajty(2, 3, True))
+    i = png.index(b"IHDR" if usterka == "wysokosc" else b"IDAT")
+    koniec = i + 4 + int.from_bytes(png[i - 4:i], "big")
+    if usterka == "crc":
+        png[koniec] ^= 1
+    else:
+        png[i + (11 if usterka == "wysokosc" else 4)] ^= 1
+        png[koniec:koniec + 4] = zlib.crc32(png[i:koniec]).to_bytes(4, "big")
+    monkeypatch.setattr(adb, "run", lambda *a, **kw: bytes(png))
+    monkeypatch.setattr(ur, "CZEKAJ_S", 0)
+    wynik = ur.scenariusz(adb, "start", "pl.salonola.app", tmp_path)
+    assert wynik["status"] == "blad" and "PNG" in wynik["dlaczego"]
+    assert not wynik["zrzuty"] and not (tmp_path / "start-ekran.png").exists()
 
 
 def test_android_wrogie_ok_i_przywraca_ustawienia(tmp_path, monkeypatch):

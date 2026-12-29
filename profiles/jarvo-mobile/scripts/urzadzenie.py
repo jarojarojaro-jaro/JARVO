@@ -55,11 +55,14 @@ import platform
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
+import zlib
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
@@ -106,18 +109,35 @@ def przerwania():
             signal.signal(n, poprzedni)
 
 
+_odraczamy = False
+
+
 @contextlib.contextmanager
 def bez_przerwan():
-    """Ctrl+C, SIGTERM i SIGHUP czekają do końca bloku: przywracanie telefonu nie urywa się w połowie."""
-    czekaja: list[int] = []
-    stare = {n: signal.signal(n, lambda nr, _ramka: czekaja.append(nr)) for n in _sygnaly("SIGINT", "SIGTERM", "SIGHUP")
-             if signal.getsignal(n) != signal.SIG_IGN}
+    """Tylko najbardziej zewnętrzny blok zgłasza przerwanie, po zapisaniu wyniku przywracania."""
+    global _odraczamy
+    if _odraczamy or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    przerwano = False
+
+    def odloz(_nr, _ramka):
+        nonlocal przerwano
+        przerwano = True
+
+    stare = {}
     try:
+        _odraczamy = True
+        for n in _sygnaly("SIGINT", "SIGTERM", "SIGHUP"):
+            if signal.getsignal(n) != signal.SIG_IGN:
+                stare[n] = signal.signal(n, odloz)
         yield
     finally:
+        _odraczamy = False
         for n, poprzedni in stare.items():
             signal.signal(n, poprzedni)
-    if czekaja:
+    if przerwano:
         raise KeyboardInterrupt
 
 
@@ -315,8 +335,9 @@ class Adb:
         if stan.stdout.strip() != "device":
             raise BrakUrzadzenia(f"urządzenie {self.serial} niedostępne ({(stan.stderr or stan.stdout).strip()[:200]}); "
                                  f"{WLACZ}")
-        self.polaczony = True
-        self.przywrocone_zalegle, self.zalegle = przywroc_zalegle(self)
+        with bez_przerwan():
+            self.przywrocone_zalegle, self.zalegle = przywroc_zalegle(self)
+            self.polaczony = True
         if self.przywrocone_zalegle:
             print("Przywróciłem ustawienia telefonu zostawione przez przerwany test: "
                   + ", ".join(self.przywrocone_zalegle) + ".", file=sys.stderr)
@@ -483,6 +504,7 @@ def opis(wpis: dict) -> str:
     return f"{OPISY.get(u, u)} (było: {'domyślne' if v in ('-', 'null') else v})"
 
 
+@bez_przerwan()
 def przywroc_wpisy(adb: Adb, wpisy: list[dict]) -> list[dict]:
     """Przywraca wpisy od końca, każdy osobno, i sprawdza odczytem; zwraca wpisy nieprzywrócone. Dziennik na dysku
     traci wpisy przywrócone, a nieprzywrócone w nim zostają. Gdy urządzenie zniknęło (odłączone, brak odpowiedzi),
@@ -530,6 +552,7 @@ def _znany(wpis: dict) -> bool:
     return True
 
 
+@bez_przerwan()
 def przywroc_zalegle(adb: Adb) -> tuple[list[str], list[str]]:
     """(przywrócone, nieprzywrócone) z dziennika na dysku dla tego urządzenia: zmiany z testu, który się nie
     skończył (telefon odłączony w trakcie, proces zabity). Wpis spoza listy ustawień znika bez wykonania."""
@@ -682,12 +705,68 @@ def awarie(adb: Adb, pakiet: str | None = None, od: int | None = None) -> list[s
     return wynik[:8]
 
 
+def _poprawny_png(dane: bytes) -> bool:
+    """PNG z Androidowego screencap (bez przeplotu): bloki z CRC i jeden kompletny strumień wierszy."""
+    if not dane.startswith(PNG_POCZATEK) or not dane.endswith(PNG_KONIEC):
+        return False
+    widok = memoryview(dane)
+    i = len(PNG_POCZATEK)
+    wiersz = rozmiar = odczytano = 0
+    obraz = zlib.decompressobj()
+    po_idat = False
+    while i + 12 <= len(dane):
+        ile, typ = struct.unpack_from(">I4s", dane, i)
+        koniec = i + 8 + ile
+        if koniec + 4 > len(dane) or zlib.crc32(widok[i + 4:koniec]) != struct.unpack_from(">I", dane, koniec)[0]:
+            return False
+        blok = widok[i + 8:koniec]
+        i = koniec + 4
+        if not wiersz:
+            if typ != b"IHDR" or ile != 13:
+                return False
+            w, h, bity, kolor, kompresja, filtr, przeplot = struct.unpack(">IIBBBBB", blok)
+            kanaly = {0: 1, 2: 3, 4: 2, 6: 4}.get(kolor)
+            if not w or not h or not kanaly or bity not in (8, 16) or kompresja or filtr or przeplot:
+                return False
+            wiersz = 1 + w * kanaly * (bity // 8)
+            rozmiar = h * wiersz
+            if rozmiar > 256 * 1024 * 1024:
+                return False
+        elif typ == b"IDAT":
+            if po_idat:
+                return False
+            # Nie budujemy drugiej kopii całego obrazu, także przy dużym lub uszkodzonym zrzucie.
+            while blok:
+                try:
+                    fragment = obraz.decompress(blok[:65536], 1024 * 1024)
+                except zlib.error:
+                    return False
+                if obraz.unused_data or odczytano + len(fragment) > rozmiar:
+                    return False
+                if any(f > 4 for f in fragment[-odczytano % wiersz::wiersz]):
+                    return False
+                odczytano += len(fragment)
+                blok = blok[min(len(blok), 65536) - len(obraz.unconsumed_tail):]
+        elif typ == b"IEND":
+            return not ile and i == len(dane) and obraz.eof and odczytano == rozmiar
+        elif typ == b"PLTE" and kolor in (2, 6) and not odczytano:
+            if not 0 < ile <= 768 or ile % 3:
+                return False
+        elif typ[0] & 32:
+            po_idat = odczytano > 0
+        else:
+            return False
+    return False
+
+
 def zrzut(adb: Adb, plik: Path) -> Path:
     """Zrzut ekranu do pliku. Obraz urwany w połowie albo komunikat zamiast obrazu to błąd, a nie plik."""
     dane = adb.run("exec-out", "screencap", "-p", binarnie=True, timeout=30)
-    if not (dane.startswith(PNG_POCZATEK) and dane.endswith(PNG_KONIEC)):
-        co = f"obraz urwany po {len(dane)} bajtach" if dane.startswith(PNG_POCZATEK) else \
-            dane[:200].decode(errors="replace").strip()[:120] or "pusta odpowiedź"
+    if not _poprawny_png(dane):
+        if not dane.startswith(PNG_POCZATEK):
+            co = dane[:200].decode(errors="replace").strip()[:120] or "pusta odpowiedź"
+        else:
+            co = "uszkodzony obraz" if dane.endswith(PNG_KONIEC) else f"obraz urwany po {len(dane)} bajtach"
         raise RuntimeError(f"zrzut ekranu: telefon nie oddał całego obrazu PNG ({co})")
     plik.parent.mkdir(parents=True, exist_ok=True)
     plik.write_bytes(dane)
@@ -712,6 +791,7 @@ def _ma_siec(adb: Adb) -> bool:
 
 def scenariusz(adb: Adb, id_: str, cel: str, outdir: Path, urz: dict | None = None) -> dict:
     """Jeden test wrogi. `urz` = urzadzenie_testowe(adb); bez niego traktuje urządzenie jak jednorazowe."""
+    _sprawdz_nazwy([id_])
     urz = urz or {"jednorazowe": True, "przez_siec": False, "dlaczego": "urządzenie jednorazowe"}
     jednorazowe = urz["jednorazowe"]
     expo_go = cel.startswith(("exp://", "exps://"))
@@ -845,6 +925,8 @@ def scenariusz(adb: Adb, id_: str, cel: str, outdir: Path, urz: dict | None = No
 
 
 def wrogie(adb: Adb, cel: str, outdir: Path, tylko: list[str] | None = None) -> dict:
+    if tylko is not None:
+        _sprawdz_nazwy(tylko)
     adb.polacz()
     if adb.zalegle:
         raise TelefonZmieniony("na telefonie są jeszcze ustawienia zmienione przez przerwany test: "
@@ -864,12 +946,19 @@ def wrogie(adb: Adb, cel: str, outdir: Path, tylko: list[str] | None = None) -> 
     return raport
 
 
+def _sprawdz_nazwy(nazwy: list[str]) -> None:
+    zle = [n for n in nazwy if n not in SCENARIUSZE]
+    if zle or not nazwy:
+        raise ValueError(f"nie ma testu {', '.join(zle) or '(pusta lista)'}; testy: {', '.join(SCENARIUSZE)}")
+
+
 def _testy(wartosc: str) -> list[str]:
     """Wartość `--tylko`: nazwy testów po przecinku. Literówka to błąd z listą nazw, a nie zero testów i kod 0."""
     nazwy = [n.strip() for n in wartosc.split(",") if n.strip()]
-    zle = [n for n in nazwy if n not in SCENARIUSZE]
-    if zle or not nazwy:
-        raise argparse.ArgumentTypeError(f"nie ma testu {', '.join(zle) or '(pusta lista)'}; testy: {', '.join(SCENARIUSZE)}")
+    try:
+        _sprawdz_nazwy(nazwy)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
     return nazwy
 
 
