@@ -115,6 +115,9 @@ def test_podagent_na_dlugim_czekaniu_trzyma_proces(w):  # noqa: F811
             ([NARZEDZIE], so.PODAGENCI_RUCH_S + 5, False),
             ([NARZEDZIE, ODPOWIEDZ], so.PODAGENCI_PO_KONCU_S + 5, False),
             ([NARZEDZIE, ODPOWIEDZ], 5, True),            # chwila na następne zlecenie
+            ([NARZEDZIE, {"type": "message", "message": {"role": "assistant", "stopReason": "stop",
+                                                       "content": "raport" * 30_000}}], 300, False),
+            ([{"type": "message", "message": {"role": "assistant", "stopReason": "length"}}], 300, False),
             ([ODPOWIEDZ, {"type": "custom", "customType": "session_exit"}], 300, False),
             ([NARZEDZIE, {"type": "message", "message": {"role": "toolResult", "content": "x" * 70_000}}], 300, True)):
         wpis_podagenta(p, *linie, wiek=wiek)
@@ -181,11 +184,34 @@ def test_dawny_dopisek_przerwanej_tury_nie_idzie_drugi_raz(w):  # noqa: F811
     wynik = so._po_ubitej_turze(w, [(p, json.loads(p.read_text())) for p in nowe.values()])
     assert [p.name for p, _ in wynik] == ["panel-1.json", "panel-3.json"]
     assert "przerwania" not in wynik[0][1] and wynik[1][1]["przerwania"] == 1 and "wlaczony_o" not in wynik[1][1]
-    assert {p.name for p in w.zrobione.glob("panel-*.json")} == {"panel-2.json", "panel-4.json"}
+    assert {p.name for p in w.zrobione.glob("panel-*.json")} == {"panel-2.json"}
+    assert json.loads((w.bledy / "panel-4.json").read_text())["kod"] == 1
     assert json.loads((w.nowe / "panel-3.json").read_text())["przerwania"] == 1
     # sam dawny dopisek (tura ruszyła od wiadomości, która już jest gotowa): wraca ostatni, żeby praca nie zginęła
     dawne = [(nowe["1"], {"wlaczony_o": 1.0}), (nowe["3"], {"wlaczony_o": 2.0})]
     assert so._do_ponowienia([], dawne, teraz) == dawne[-1:]
+
+
+@pytest.mark.parametrize("restart", [True, False])
+def test_po_drugim_przerwaniu_nie_udaje_wykonania_dopisku(w, restart):  # noqa: F811
+    teraz = time.time()
+    om.wyslij(w, "podstawa", "glowna")
+    om.wyslij(w, "dawny", "dawny", wlaczony="t", wlaczony_o=teraz - 1200)
+    om.wyslij(w, "nowy", "nowy", wlaczony="t", wlaczony_o=teraz - 5, przerwania=1)
+    wpisy = {m["klucz"]: (p, m) for p, m in so.wczytaj(w)}
+    if restart:
+        wpisy["glowna"][1].update(przerwania=1, wznowiona=True)
+        wynik = so._po_ubitej_turze(w, list(wpisy.values()))
+        assert [m["klucz"] for _, m in wynik] == ["glowna"]
+    else:
+        s = so.Sesja(w)
+        t = so.Tura(s, [wpisy["glowna"]], (w.czat, w.watek))
+        t.przerwanie, t.blad, t.kod = "SIGKILL", "Przerwano", 1
+        t.dopiski = {p.name: {"p": p, "m": m, "stan": "wlaczony"} for p, m in wpisy.values() if m.get("wlaczony_o")}
+        s.po_turze(t, False, 2)
+    assert [p.name for p in w.nowe.glob("panel-*.json")] == [wpisy["glowna"][0].name]
+    assert [p.name for p in w.zrobione.glob("panel-*.json")] == [wpisy["dawny"][0].name]
+    assert [p.name for p in w.bledy.glob("panel-*.json")] == [wpisy["nowy"][0].name]
 
 
 USLUGA = ("import json, signal, sys; from pathlib import Path; sys.path.insert(0, sys.argv[3])\n"
@@ -250,12 +276,13 @@ def test_oddaj_potwierdza_dopiero_zapisana_wiadomosc(w, monkeypatch, capsys):  #
     assert oddaj("Gotowe.") == 0                          # terminal właściciela: bez skrzynki
     monkeypatch.setenv(so.ZMIENNA_ODDANIA, str(w.skrzynka))
     assert oddaj("Gotowe.") == 2 and "NIE dostał" in capsys.readouterr().err
-    om.zapisz_stan(w, tura={"id": "20261226-100000-abcdef", "pid": os.getpid()})
-    plik = w.tura / "20261226-100000-abcdef.jsonl"
+    t = so.Tura(so.Sesja(w), [], None)
+    om.zapisz_stan(w, tura={"id": t.id, "pid": os.getpid()})
 
     def zapis(tekst):
-        with plik.open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"typ": "wiadomosc", "tekst": f"{so.ZNACZNIK_ODDAJ} {tekst}"}, ensure_ascii=False) + "\n")
+        with t.plik.open("a", encoding="utf-8") as t.f:
+            t.zdarzenie({"type": "tool_execution_start", "toolName": "bash", "toolCallId": "k1",
+                         "args": {"command": "jarvo oddaj <<EOF\n" + tekst + "\nEOF"}})
 
     zapis("Pierwszy wynik.")
     assert oddaj("Drugi wynik.") == 2 and oddaj("Pierwszy\nwynik.") == 0
@@ -266,6 +293,24 @@ def test_oddaj_potwierdza_dopiero_zapisana_wiadomosc(w, monkeypatch, capsys):  #
     assert oddaj("Spóźniony zapis.") == 0
     monkeypatch.setenv("PI_TOOL_BRIDGE_SESSION", "x")
     assert oddaj("Pierwszy wynik.") == 2
+
+
+def test_oddaj_nie_potwierdza_cudzego_wyjscia_fragmentu_ani_zamknietego_kroku(w, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(so, "ODDANIE_CZEKA_S", 0)
+    monkeypatch.delenv("PI_TOOL_BRIDGE_SESSION", raising=False)
+    monkeypatch.setenv(so.ZMIENNA_ODDANIA, str(w.skrzynka))
+    t = so.Tura(so.Sesja(w), [], None)
+    om.zapisz_stan(w, tura={"id": t.id, "pid": os.getpid()})
+    with t.plik.open("w", encoding="utf-8") as t.f:
+        t.zdarzenie({"type": "tool_execution_start", "toolName": "bash", "toolCallId": "x",
+                     "args": {"command": "jarvo oddaj 'Pierwszy wynik OK.'; jarvo oddaj 'Second result.'"}})
+        assert oddaj("Pierwszy wynik OK.") == oddaj("Second result.") == 0
+        assert oddaj("wynik OK.") == 2
+        t.zdarzenie({"type": "tool_execution_end", "toolName": "bash", "toolCallId": "x", "result": "[[oddaj]] Inny."})
+        assert oddaj("Second result.") == oddaj("Inny.") == 2
+        t.f.write('{"typ":"delta","oddaj":"y","tekst":"[[oddaj]] Urwany')
+        t.f.flush()
+        assert oddaj("Urwany") == 2
 
 
 def test_skrzynka_daje_omp_swoj_katalog(w, at, monkeypatch):  # noqa: F811

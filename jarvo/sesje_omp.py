@@ -343,7 +343,11 @@ def okna_modelu(dane: dict, dostawca: str, model: str, teraz: float) -> tuple[li
 def _reset_limitu(w, model: str, teraz: float) -> float | None:
     """Pracę blokuje każde wyczerpane okno tego konta lub modelu, nie samo ostrzeżenie."""
     z = _pamiec_uzycia(w)
-    okna, _ = okna_modelu(z.get("dane") or {}, dostawca_modelu(model), model, teraz)
+    dostawca = dostawca_modelu(model)
+    if _po_resecie(w, z, dostawca, teraz):
+        _odswiez_w_tle(w, z, teraz, wymus=True)
+        return None
+    okna, _ = okna_modelu(z.get("dane") or {}, dostawca, model, teraz)
     return max((o["reset"] for o in okna if o["procent"] >= 100 and o["reset"]), default=None)
 
 
@@ -423,25 +427,47 @@ def podagenci_pracuja(w, teraz: float | None = None) -> bool:
     return False
 
 
+def _od_konca(f):
+    """Niepuste wiersze JSONL od końca, z pamięcią proporcjonalną do pojedynczego wpisu."""
+    pozycja = f.seek(0, os.SEEK_END)
+    fragmenty = []
+    while pozycja:
+        ile = min(pozycja, 64 * 1024)
+        pozycja -= ile
+        f.seek(pozycja)
+        blok = f.read(ile)
+        koniec = len(blok)
+        while (i := blok.rfind(b"\n", 0, koniec)) >= 0:
+            fragmenty.append(blok[i + 1:koniec])
+            linia = b"".join(reversed(fragmenty))
+            fragmenty.clear()
+            if linia.strip():
+                yield linia
+            koniec = i
+        fragmenty.append(blok[:koniec])
+    linia = b"".join(reversed(fragmenty))
+    if linia.strip():
+        yield linia
+
+
 def _podagent_w_trakcie(plik: str) -> bool:
     """Czy ostatni wpis transkryptu zostawia turę otwartą; koniec to odpowiedź bez narzędzia albo `session_exit`."""
     try:
         with open(plik, "rb") as f:
-            f.seek(max(0, f.seek(0, os.SEEK_END) - 64 * 1024))
-            ostatni = next((ln for ln in reversed(f.read().split(b"\n")) if ln.strip()), b"")
+            ostatni = next(_od_konca(f), b"")
     except OSError:
         return False
     try:
         e = json.loads(ostatni)
     except ValueError:
-        return bool(ostatni)                       # wpis dłuższy niż ogon to wynik narzędzia
+        return bool(ostatni)                       # nie kończ pracy w trakcie zapisu
     if not isinstance(e, dict):
         return True
     if e.get("type") == "custom":
         return e.get("customType") != "session_exit"
     m = e.get("message") if e.get("type") == "message" else None
     return not (isinstance(m, dict) and m.get("role") == "assistant"
-                and m.get("stopReason") in ("stop", "aborted", "error"))
+                and m.get("stopReason") in ("stop", "aborted", "error", "length"))
 
 
 def _starczy_na_czuwanie() -> bool:
@@ -1069,9 +1095,8 @@ class Tura:
         elif typ == "tool_execution_start":
             self._mysl()
             nazwa = str(e.get("toolName") or "")
-            oddany = czytnik.tekst_oddania(nazwa, e.get("args"))
-            if oddany:                                 # `jarvo oddaj`: wiadomość do właściciela od razu, jak [[oddaj]]
-                self._zapisz({"typ": "delta", "tekst": f"\n\n{ZNACZNIK_ODDAJ} {oddany}\n\n"})
+            for oddany in czytnik.teksty_oddania(nazwa, e.get("args")):
+                self._zapisz({"typ": "delta", "tekst": f"\n\n{ZNACZNIK_ODDAJ} {oddany}\n\n", "oddaj": e.get("toolCallId")})
                 self.oddane.append(oddany)
                 self.s.oddaj(self, oddany)
             z = {"typ": "narzedzie", "nazwa": nazwa, "id": str(e.get("toolCallId") or ""),
@@ -1306,6 +1331,10 @@ class Tura:
         return "\n\n".join(self.oddane + ([self.odpowiedz] if self.odpowiedz else []))
 
 
+def _swiezy_dopisek(m: dict, teraz: float) -> bool:
+    return teraz - float(m.get("wlaczony_o") or teraz) <= DOPISEK_WRACA_S
+
+
 def _do_ponowienia(partia: list, dopiski: list, teraz: float) -> list[tuple[Path, dict]]:
     """Po przerwaniu wracają wiadomości, od których tura ruszyła, i dopiski z ostatnich DOPISEK_WRACA_S, każda najwyżej
     PRZERWANIA_PONOW razy: dawniejsze sesja ma już w historii i zrobiłaby je drugi raz. Gdy nic z tego nie zostaje,
@@ -1313,7 +1342,7 @@ def _do_ponowienia(partia: list, dopiski: list, teraz: float) -> list[tuple[Path
     def moze(m: dict) -> bool:
         return int(m.get("przerwania") or 0) < PRZERWANIA_PONOW
     wynik = [x for x in partia if moze(x[1])]
-    wynik += [x for x in dopiski if moze(x[1]) and teraz - float(x[1].get("wlaczony_o") or teraz) <= DOPISEK_WRACA_S]
+    wynik += [x for x in dopiski if moze(x[1]) and _swiezy_dopisek(x[1], teraz)]
     return wynik or [x for x in dopiski if moze(x[1])][-1:]
 
 
@@ -1331,11 +1360,23 @@ def _po_ubitej_turze(w, wszystkie: list[tuple[Path, dict]]) -> list[tuple[Path, 
     doszly = [x for x in wszystkie if x[1].get("wlaczony_o")]
     if not doszly:
         return wszystkie
-    wracaja = {p for p, _ in _do_ponowienia([x for x in wszystkie if not x[1].get("wlaczony_o")], doszly, time.time())}
+    # Po restarcie wiadomość główna wraca niezależnie od limitu ponowień samego modelu. Nie wybieraj
+    # dla niej jeszcze dawnego dopisku. Wiadomość z innego czatu nie wznawia tej rozmowy.
+    teraz = time.time()
+    rusza = {cel(w, m) for _, m in wszystkie if not m.get("wlaczony_o")}
+    same = collections.defaultdict(list)
+    for p, m in doszly:
+        same[cel(w, m)].append((p, m))
+    wracaja = {p for gdzie, grupa in same.items() for p, m in _do_ponowienia([], grupa, teraz)
+               if gdzie not in rusza or _swiezy_dopisek(m, teraz)}
     wynik = []
     for p, m in wszystkie:
         if m.get("wlaczony_o"):
             if p not in wracaja:
+                if _swiezy_dopisek(m, teraz):
+                    przenies(p, m, w.bledy, tura=m.get("wlaczony"), kod=1, blad="Ponownie przerwano turę z dopiskiem.")
+                    rdzen.zapisz_stan(w, ostatni_blad=teraz)
+                    continue
                 przenies(p, m, w.zrobione, tura=m.get("wlaczony"))
                 log(w, f"dopisek {p.name} doszedł do przerwanej tury {m.get('wlaczony')}: nie idzie drugi raz")
                 continue
@@ -1904,10 +1945,12 @@ class Sesja:
                        f"(ponowienie, najwyżej {PRZERWANIA_PONOW}): {', '.join(p.name for p, _ in wracaja)}")
                 ponowione = {p for p, _ in wracaja}
                 wszystkie = [x for x in wszystkie if x[0] not in ponowione]
-            for p, m in [x for x in wszystkie if x[1].get("wlaczony_o")] if wracaja else []:
-                # dawny dopisek sesja ma już w historii: ani drugi raz do modelu, ani do bledy/
-                przenies(p, m, w.zrobione, odpowiedz=t.pelna, sekundy=sekundy, tura=t.id)
-                wszystkie = [x for x in wszystkie if x[0] != p]
+            if wracaja:
+                teraz = time.time()
+                for p, m in wszystkie:
+                    if m.get("wlaczony_o") and not _swiezy_dopisek(m, teraz):
+                        przenies(p, m, w.zrobione, odpowiedz=t.pelna, sekundy=sekundy, tura=t.id)
+                wszystkie = [(p, m) for p, m in wszystkie if not m.get("wlaczony_o") or _swiezy_dopisek(m, teraz)]
             if not wszystkie:
                 return
         if not ok:
@@ -2420,10 +2463,11 @@ ODDANIE_CZEKA_S = 8.0
 def _ta_sama_tresc(zapis: str, tekst: str) -> bool:
     """Treść wywołania a tekst, który dostało polecenie. Bez cudzysłowu w `<<EOF` powłoka podstawia zmienne, więc
     zgadzać się muszą kawałki między nimi, w tej samej kolejności."""
-    if tekst in zapis:
+    if tekst == zapis:
         return True
     kawalki = re.split(r"\$\([^)]*\)|\$\{[^}]*\}|\$\w+|`[^`]*`|\\", zapis)
-    if len(kawalki) < 2 or not "".join(kawalki).strip():
+    if (len(kawalki) < 2 or not "".join(kawalki).strip()
+            or not tekst.startswith(kawalki[0].strip()) or not tekst.endswith(kawalki[-1].strip())):
         return False
     i = 0
     for k in kawalki:
@@ -2441,15 +2485,26 @@ def _oddanie_w_turze(skrzynka: Path, tekst: str) -> bool:
     while True:
         try:
             tura = json.loads((skrzynka / "stan.json").read_text(encoding="utf-8")).get("tura") or {}
-            linie = (skrzynka / "tura" / f"{tura['id']}.jsonl").read_text(encoding="utf-8").splitlines()
+            with (skrzynka / "tura" / f"{tura['id']}.jsonl").open("rb") as f:
+                zakonczone = set()
+                for linia in _od_konca(f):
+                    if b'"oddaj"' not in linia and b'narzedzie_koniec' not in linia:
+                        continue
+                    try:
+                        e = json.loads(linia)
+                    except ValueError:                # skrzynka dopisuje ostatni wiersz
+                        continue
+                    if not isinstance(e, dict):
+                        continue
+                    if e.get("typ") == "narzedzie_koniec":
+                        zakonczone.add(e.get("id"))
+                    if e.get("typ") != "delta" or not e.get("oddaj") or e["oddaj"] in zakonczone:
+                        continue
+                    zapis = e["tekst"].strip().removeprefix(ZNACZNIK_ODDAJ)
+                    if _ta_sama_tresc(" ".join(zapis.split()), zwin):
+                        return True
         except (OSError, ValueError, KeyError, AttributeError, TypeError):
-            linie = []
-        for linia in reversed(linie):
-            if ZNACZNIK_ODDAJ not in linia:
-                continue
-            zapis = str(json.loads(linia).get("tekst") or "").replace(ZNACZNIK_ODDAJ, "")
-            if _ta_sama_tresc(" ".join(zapis.split()), zwin):
-                return True
+            pass
         if time.monotonic() >= koniec:
             return False
         time.sleep(0.1)

@@ -747,6 +747,12 @@ def test_reset_przed_terminem_w_panelu_u_operatora_i_jarva(tmp_path, monkeypatch
     monkeypatch.setattr(sesje_omp, "_odswiez_w_tle", lambda *a, **k: None)
     godz = time.strftime("%d.%m, %H:%M", time.localtime(T0 + 60))
     assert sesje_omp.linia_modelu(w, teraz=T0 + 120).endswith(f"reset wykorzystany {godz}]")
+    # Terminal mógł zachować 100% sprzed wcześniejszego resetu, z datą odnowienia w przyszłości.
+    raport = omp.konto("wl@x.pl", ("5h", 100, tydzien))
+    for odczyt, termin in ((T0, None), (T0 + 90, tydzien)):
+        raport["fetchedAt"] = odczyt * 1000
+        om.zapisz_atomowo(w.skrzynka / "uzycie.json", {"t": T0 + 100, "dane": {"reports": [raport]}})
+        assert sesje_omp._reset_limitu(w, "anthropic/claude-opus-5-5", T0 + 120) == termin
     u = types.SimpleNamespace(dane=tmp_path, jarvo_dane=tmp_path / "jarvo")
     assert stan._resety_kont(u, T0 + 120) == [f"limit konta Claude: reset wykorzystany {godz}"]
     po = T0 + 61 + 7 * 86400                                # okno tygodnia nie ruszyło: liczone od resetu

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Sesje odróżniają zakończone długie odpowiedzi od pracy, nie potwierdzają fragmentu cudzej wiadomości i po kolejnym przerwaniu zgłaszają niewykonany dopisek.
+
 - Aktualizacje rozróżniają konkursy i nowe warunki decyzji, a pytania o dane właściciela, weryfikację tożsamości i umowy zostają u niego w obu językach.
 
 - Zamówione przypomnienia pojawiają się również po porannym briefie, a lista zadań agenta pokazuje przyczynę niepowodzenia.
