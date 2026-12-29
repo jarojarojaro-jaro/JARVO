@@ -122,6 +122,13 @@ def test_argumenty_na_zywo_odczytuja_kod_z_kazdego_podzialu_json():
                 assert p.sciezka == sciezka
 
 
+def test_polecenie_terminala_widac_w_trakcie_pisania():
+    s = load()
+    a = s.ArgumentyNaZywo()
+    kawalki = _kawalki(json.dumps({"command": "echo \"część\" && ls", "timeout": 60, "workdir": "/tmp"}), (4, 1, 7))
+    assert "".join(a.karm(k) for k in kawalki) == 'echo "część" && ls'
+
+
 def test_kod_z_argumentow_i_tempo_tury_ida_do_strumienia_raz_i_po_starcie_kroku(monkeypatch):
     """Akumulator głównej pętli oddaje każdy kawałek argumentów raz (kopia Relay ma oryginalną klasę), kod idzie
     po `tool.generating`, cały przed `tool.started`; `run.tempo` liczy tokeny zakończonych wywołań z bieżącymi
@@ -146,7 +153,7 @@ def test_kod_z_argumentow_i_tempo_tury_ida_do_strumienia_raz_i_po_starcie_kroku(
                 return e["function"]["name"]
             return None
 
-    cch = types.SimpleNamespace(_ToolCallAccumulator=Akum)
+    klasy, cch = types.SimpleNamespace(_ToolCallAccumulator=Akum), types.SimpleNamespace()   # jak w Hermesie 1.0.8
     kopia_relay = []
 
     class Wolanie:
@@ -155,7 +162,7 @@ def test_kod_z_argumentow_i_tempo_tury_ida_do_strumienia_raz_i_po_starcie_kroku(
 
         def _call_chat_completions(self, delty):
             import time as _t
-            glowny, relay = cch._ToolCallAccumulator(), Akum()     # relay: klasa zaimportowana po nazwie
+            glowny, relay = klasy._ToolCallAccumulator(), Akum()     # relay: klasa zaimportowana po nazwie
             for i, d in enumerate(delty):
                 if i and i % 40 == 0:
                     _t.sleep(0.01)                                 # model pisze w tempie: kilka paczek kodu
@@ -167,8 +174,8 @@ def test_kod_z_argumentow_i_tempo_tury_ida_do_strumienia_raz_i_po_starcie_kroku(
             return glowny.acc
 
     cch._StreamingCall = Wolanie
-    assert s.wlacz_argumenty_na_zywo(cch) is True
-    assert s.wlacz_argumenty_na_zywo(cch) is False
+    assert s.wlacz_argumenty_na_zywo(cch, klasy) is True
+    assert s.wlacz_argumenty_na_zywo(cch, klasy) is False
 
     kod = "<html>\n" + "".join(f"<p>{i} ąę</p>\n" for i in range(200)) + "</html>"
     tekst = json.dumps({"path": "gra/index.html", "content": kod})
