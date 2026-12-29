@@ -264,12 +264,13 @@ def test_historia_szeroko_ma_pelne_zdania(p, adres):  # noqa: F811
         try:
             st, bledy = otworz(b, adres, p, "pl", 1500)
             st.locator("[data-historia]").wait_for()
-            st.wait_for_timeout(700)                                  # wejście widoku jest animowane
             gora = st.locator(".j-gora").bounding_box()
+            assert gora["y"] == pytest.approx(0, abs=0.5)
             st.locator("[data-historia]").click()
+            st.locator(".j-rap.is-historia").wait_for()
+            assert st.locator(".j-gora").bounding_box() == pytest.approx(gora, abs=0.5)
             st.locator(".j-rap-pelny").wait_for()
             assert zdanie in st.inner_text(".j-rap-pelny")
-            st.wait_for_timeout(700)
             assert st.locator(".j-gora").bounding_box() == pytest.approx(gora, abs=0.5)
             assert st.evaluate("document.documentElement.scrollWidth <= innerWidth") and not bledy
         except Exception:

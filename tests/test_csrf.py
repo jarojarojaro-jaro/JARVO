@@ -199,6 +199,8 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         "/app", "/app/agenci", "/podpowiedzi",
         # programy z subskrypcją (trasy_aplikacji.py): `which` i sesja próbna ACP bez generowania, wynik w pamięci procesu
         "/app/mozg/narzedzia",
+        # spotkanie.py: zapisane pola profilu i odtwarzanie gotowych nagrań. Zmiana profilu pozostaje za POST.
+        "/app/poznanie", "/app/glos/nagrania", "/app/glos/nagrania/{jezyk}/{kwestia}",
         # dostawcy klucza API (trasy_aplikacji.py): rejestr Hermesa i fleet.yaml tylko do odczytu
         "/app/klucz",
         # logowanie omp subskrypcją (klucze_omp.py): lista dostawców omp i stan trwającego logowania z pamięci procesu
@@ -213,6 +215,8 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         # licznik zużycia (komendy.py): licznik.json skrzynki omp, plik sesji omp, state.db członka (czytnik, mode=ro);
         # pamięć podręczna w procesie, bez zapisu
         "/rozmowy/{wid}/licznik",
+        # trasy_rozmow.py: wyłącznie podgląd pracy znalezionej w tej rozmowie.
+        "/rozmowy/{wid}/praca/{ident}",
         # opcje stopki (komendy.py): katalog modeli, poziomy myślenia, bieżący wybór z rozmowy/model.json, bez zapisu
         "/rozmowy/{wid}/opcje",
         # wybór modelu na starcie (komendy.py, ta sama lista bez rozmowy): katalog modeli z bramy, bez zapisu
@@ -339,7 +343,8 @@ def test_szkic_przyspiesza_tylko_identyczne_pytanie_i_mozna_go_wycofac(tmp_path,
         assert zanotowane == [pytanie, pytanie + " jutro", pytanie]
         assert szkic(4, "x" * 4097).status_code == 400
         assert szkic(5, "/model text here").is_success and len(zanotowane) == 3
-        for i, prywatne in enumerate(("Password is 9myPass", "Moje hasło to 12test", "thanks very much", "Dzięki bardzo!"), 6):
+        for i, prywatne in enumerate(("Password is 9myPass", "Moje hasło to 12test", "thanks very much", "Dzięki bardzo!",
+                                     "Hasło do serwera to TylkoPrzyklad", "Password for the server is JustAnExample"), 6):
             assert szkic(i, prywatne).is_success
         assert zanotowane == [pytanie, pytanie + " jutro", pytanie]
         assert not api.PANEL.sk.root.exists()

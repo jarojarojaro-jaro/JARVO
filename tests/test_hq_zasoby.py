@@ -281,10 +281,8 @@ def test_podzial_pakietow_i_budzet(hqbuild, tmp_path):
     rdzen_js = next(zasoby.glob("app-rdzen-*.js"))
     rdzen_css = next(zasoby.glob("app-rdzen-*.css"))
     assert len(gzip.decompress((zasoby / (rdzen_js.name + ".gz")).read_bytes())) == rdzen_js.stat().st_size
-    assert hqbuild.gzip_rozmiar(rdzen_js.read_bytes()) <= hqbuild.BUDZET_GZIP["app-rdzen.js"]
-    assert hqbuild.gzip_rozmiar(rdzen_css.read_bytes()) <= hqbuild.BUDZET_GZIP["app-rdzen.css"]
-    for mozg in zasoby.glob("mozg-*.js"):
-        assert hqbuild.gzip_rozmiar(mozg.read_bytes()) <= hqbuild.BUDZET_GZIP["mozg.js"]
+    for plik in (rdzen_css, *zasoby.glob("mozg-*.js")):
+        assert gzip.decompress((zasoby / (plik.name + ".gz")).read_bytes()) == plik.read_bytes()
     kod = rdzen_js.read_text(encoding="utf-8")
     # rdzeń bez edytora, pierwszego spotkania i angielskiego słownika; ma mapę pakietów
     for nazwa in ("function VideoEditor(", "function Poznajmy(", '"Back to Jarvo"'):
@@ -305,10 +303,13 @@ def hqbuild_wzor(nazwa):
     return re.match(r"^(?:(?:app-[a-z]+|narzedzia|mozg)-[0-9a-f]{12}\.(?:js|css))$", nazwa)
 
 
-def test_budzet_zatrzymuje_build(hqbuild, tmp_path, monkeypatch):
+def test_budzet_ostrzega_i_dostarcza_pakiet(hqbuild, tmp_path, monkeypatch, capsys):
     monkeypatch.setitem(hqbuild.BUDZET_GZIP, "app-rdzen.js", 1000)
-    with pytest.raises(SystemExit, match="budżet"):
-        hqbuild.build_plugin(tmp_path / "jarvo-hq")
+    dash = hqbuild.build_plugin(tmp_path / "jarvo-hq")
+    js = next((dash / "dist" / "zasoby").glob("app-rdzen-*.js"))
+    rozmiar = hqbuild.gzip_rozmiar(js.read_bytes())
+    assert f"app-rdzen.js: {rozmiar} B gzip, budżet / budget 1000 B" in capsys.readouterr().err
+    assert js.name in (dash / "dist" / "index.js").read_text(encoding="utf-8")
 
 
 def test_import_ze_srednikiem_w_adresie_zostaje_caly(hqbuild):

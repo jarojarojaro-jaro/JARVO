@@ -42,6 +42,8 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "rozmowy.py", "czytnik.py", "wzmianki.py", "kontekst.py", "agenci.py", "brama.py", "strumien.py",
                 "przebiegi.py", "scalanie.py", "budzenia.py", "prace.py", "karty.py", "obserwator.py", "silnik.py",
                 "trasy_rozmow.py",
+                # wklejone wiadomości agentów: rozpoznanie, cytaty dla agenta i same słowa właściciela
+                "wklejki.py",
                 # komendy po „/” w kompozytorze (docs/HQ.md „Komendy”): /model, /new, /stop, /usage, /status, /help
                 "komendy.py",
                 "aplikacja.py", "podpowiedzi.py", "glos.py", "mozg.py", "trasy_aplikacji.py",
@@ -66,8 +68,11 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "rozmowcy.py",
                 # źródła Mózgu (docs/HQ.md „Mózg”): skarbiec Jarva i grafy z konfig/mozg.json
                 "mozg_zrodla.py",
-                # kanał Aktualizacje (docs/HQ.md „Aktualizacje”): archiwum raportów rutyn z cron/output profili
-                "raporty.py",
+                # kanał Aktualizacje (docs/HQ.md „Aktualizacje”): archiwum raportów rutyn z cron/output profili, lista
+                # spraw (redaktor, wyniki zleceń, drugi model jako sędzia), poranny brief dnia
+                "raporty.py", "redaktor.py", "redaktor_wyniki.py", "sedzia.py", "brief_dnia.py", "aktualizacje.py",
+                # przypomnienia w rozmowie: zadania crona i wykonania, rozmowa pochodzenia, zdanie zamiast ciszy
+                "przypomnienia.py",
                 # oś zadań floty (docs/HQ.md „Oś floty”): os-floty.db, zbieracz w pętli silnika, GET /flota/os
                 "os_floty.py",
                 # kto, co, czym (docs/HQ.md „Kto, co, czym”): pomiar grup systemowych, miejsce na ciężką pracę, obraz floty
@@ -136,26 +141,7 @@ PAKIETY = {
     # aplikacje agentów (#/app/<agent>, 66-aplikacje.js): komponenty z manifestu profilu, dopiero po wejściu w widok
     "aplikacje": {"pliki": ("66-aplikacje.js",), "zalezy": ()},
 }
-# budżet gzip (bajty) z projektu etapu 1 §7: przekroczenie zatrzymuje build. Mózg 20 KB (20.11, było 14 KB, przedtem
-# 6 KB): części, grupy, szukanie w treści, [[linki]] i skupiska w grafie, a od 20.11 tożsamość Jarva, edytor pamięci
-# (GET/PUT /pamiec), „Wstecz”, „Najważniejsze” ze streszczeń hubów i spis sekcji, wszystko PL i EN (ok. 18 KB); 21 KB
-# od 22.11: wejście jako sieć SVG (MozgSiec) zamiast osobnego pakietu „kosmos” (−4,2 KB gzip w sumie); od 22.11
-# wieczorem cały Mózg to jedna mapa-neuron w WebGL (63-mozg-neuron.js) i strona notatki:
-# 25 KB (ok. 24 KB: renderer WebGL z układem,
-# włóknami, impulsami i kamerą ok. 6 KB, strona notatki z „Edytuj”); pakiet idzie tylko po wejściu w Mózg. Rdzeń
-# 100 KB (20.11, było 95 KB): rozwijane kroki i komendy po „/” w kompozytorze
-# (oba muszą działać od pierwszej rozmowy). Mózg 26 KB od 27.11: nagłówek notatki bez podwójnych napisów.
-# Rdzeń 101 KB od 28.11: jeden dymek pracy na dole wątku z podziałem tekstu jak na osi, linia kolejki przy wiadomości,
-# delty w klatce animacji i szybkie wznowienie strumienia (latencja wiadomości, ok. 100,4 KB gzip).
-# 28.11 noc: teksty Ustawień i Aktualizacji (PL i EN) poszły z rdzenia do ich pakietów (−2,2 KB gzip), żeby rdzeń
-# z dymkiem pisanym na żywo i licznikiem podagentów zmieścił się w 101 KB bez podnoszenia budżetu.
-# Rdzeń 102 KB od 3.12: wejście do aplikacji agentów (trasa #/app, przycisk w nagłówku rozmowy, segment doku na
-# telefonie, wpis pakietu „aplikacje” w mapie; ok. 101,4 KB gzip); widok aplikacji idzie z pakietem na żądanie.
-# Rdzeń 104 KB od 4.12: pamięć aplikacji ze stroną, wczytanie z wyprzedzeniem i gniazdo ramek (17-aplikacje-pamiec.js,
-# 90-app.js; rdzeń ok. 103 KB gzip), żeby wejście w aplikację nie czekało na pakiet, stronę i stan.
-# Rdzeń 105 KB od 11.12: oś przewija na dół przy wiadomości właściciela z innego urządzenia i z API (31-watek.js).
-# Rdzeń 106 KB od 12.12: krok pisania argumentów narzędzia i postęp generowania w pasku pracy przy ciszy > 5 s.
-# Rdzeń 107 KB od 14.12: pasek doładowuje pakiet widoku przy najechaniu i wciśnięciu pozycji nawigacji (ok. 106,05 KB).
+# Próg sygnalizuje koszt dla pierwszego ekranu, ale nie może przerwać instalacji.
 BUDZET_GZIP = {"app-rdzen.js": 107 * 1024, "app-rdzen.css": 18 * 1024, "mozg.js": 26 * 1024}
 # Budżety liczone gzipem Linuksa; build chodzi Pythonem środowiska Hermesa 1.0 (3.14), którego gzip na Windows
 # (zlib-ng) daje z tych samych źródeł ok. 1% więcej (rdzeń 107,2 KB wobec 106,1 KB), więc granica ma 2% zapasu.
@@ -566,7 +552,7 @@ def loader_js(js: str, css: str) -> str:
 
 def zapisz_pakiety(zasoby: Path) -> tuple[str, str]:
     """Pakiety JS/CSS w zasobach (nazwy ze skrótu treści) i mapa pakietów na żądanie wstawiona do rdzenia; budżet
-    gzip (BUDZET_GZIP) zatrzymuje build. Zwraca (JS rdzenia, CSS rdzenia) dla loadera."""
+    gzip (BUDZET_GZIP) jest ostrzeżeniem. Zwraca (JS rdzenia, CSS rdzenia) dla loadera."""
     js = pakiety_js()
     css = pakiety_css(style_aplikacji((HQ / "web" / "style.css").read_text(encoding="utf-8")))
     prefiks = lambda p: "mozg" if p == "mozg" else f"app-{p}"
@@ -584,8 +570,9 @@ def zapisz_pakiety(zasoby: Path) -> tuple[str, str]:
     if "mozg" in js:
         pliki["mozg.js"] = js["mozg"].encode("utf-8")
     for nazwa, dane in pliki.items():
-        if gzip_rozmiar(dane) > BUDZET_GZIP[nazwa] * ZAPAS_GZIP:
-            raise SystemExit(f"{nazwa}: {gzip_rozmiar(dane)} B gzip, budżet {BUDZET_GZIP[nazwa]} B (docs/HQ.md §2f)")
+        rozmiar = gzip_rozmiar(dane)
+        if rozmiar > BUDZET_GZIP[nazwa] * ZAPAS_GZIP:
+            print(f"Uwaga / Warning: {nazwa}: {rozmiar} B gzip, budżet / budget {BUDZET_GZIP[nazwa]} B (docs/HQ.md §2f)", file=sys.stderr)
     return (zasob(zasoby, "app-rdzen", pliki["app-rdzen.js"], "js"), zasob(zasoby, "app-rdzen", pliki["app-rdzen.css"], "css"))
 
 

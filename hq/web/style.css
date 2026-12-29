@@ -2773,6 +2773,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rap.is-historia .j-rap-uklad { grid-template-columns: minmax(0, 1fr) 328px; max-width: 1192px; margin: 0 auto; padding: 8px 0 24px; gap: 16px; }
 .j-rap-glowna { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .j-rap-wpisy { margin: 28px 0 10px; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
+/* Lista, Historia i brief wymieniają zawartość pod nieruchomym paskiem nawigacji. */
+.j-rap > .j-gora { animation: none; }
 .j-rap-nawig { align-self: stretch; display: flex; align-items: stretch; box-shadow: inset 2px 0 0 var(--j-rowek); }
 .j-rap-nawig > .j-btn { height: auto; width: 44px; }
 .j-rap-nawig > .j-btn:last-child .j-tip { left: auto; right: 0; transform: none; }   /* przy prawej krawędzi okna */

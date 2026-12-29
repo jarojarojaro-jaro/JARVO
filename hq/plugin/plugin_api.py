@@ -2435,14 +2435,16 @@ from types import SimpleNamespace  # noqa: E402
 roz = SimpleNamespace(hq_core=core, ochrona=ochrona)
 for _nazwa in ("agenci", "rozmowy", "czytnik", "kontekst", "wzmianki", "budzenia", "scalanie", "brama", "strumien",
                "przebiegi", "prace", "karty", "obserwator", "aplikacja", "podpowiedzi", "glos", "mozg",
-               "omp_sesje", "czytnik_omp", "podagenci_omp", "rozmowcy", "raporty", "os_floty", "silnik",
-               "komendy", "klucze_omp", "lokalne", "reaktor_lokalny"):
+               "omp_sesje", "czytnik_omp", "podagenci_omp", "rozmowcy", "raporty", "aktualizacje", "os_floty",
+               "silnik", "opowiesc", "pierwsza_sesja",
+               "komendy", "klucze_omp", "lokalne", "reaktor_lokalny", "wklejki"):
     setattr(roz, _nazwa, _load(f"jarvo_hq_{_nazwa}", f"{_nazwa}.py"))
 trasy_rozmow = _load("jarvo_hq_trasy_rozmow", "trasy_rozmow.py")
 roz.odzyskaj_zgody = trasy_rozmow.odzyskaj_zgody
 trasy_aplikacji = _load("jarvo_hq_trasy_aplikacji", "trasy_aplikacji.py")
-# kanał Aktualizacje (raporty.py): archiwum raportów rutyn z cron/output profili, zbiera je pętla silnika
-RAPORTY = roz.raporty.Archiwum(HOME, core.JARVO_DIR / "state" / "raporty.db", utajnij=ochrona.utajnij)
+# kanał Aktualizacje (raporty.py, brief_dnia.py, aktualizacje.py): archiwum raportów rutyn z cron/output profili, które
+# zbiera pętla silnika, lista spraw i poranny brief
+RAPORTY = roz.aktualizacje.Aktualizacje(HOME, core.JARVO_DIR / "state" / "raporty.db", utajnij=ochrona.utajnij)
 _dziennik_hq = roz.silnik.ustaw_dziennik(HOME / "logs" / "jarvo-hq.log"
                                          if os.environ.get("JARVO_HQ_SILNIK", "1") != "0" else None)
 AGENCI = roz.agenci.Agenci(FLEET_FILE, core.JARVO_DIR / "state" / "agenci.json")
@@ -2607,8 +2609,9 @@ _spotkanie.dolacz(router, trasy=trasy_rozmow, ochrona=ochrona, gotowosc=GOTOWOSC
                   nagrania=_spotkanie.Nagrania(core.JARVO_DIR / "glos-spotkania"))
 # Mózg aplikacji (#/mozg): skarbiec Jarva i grafy z konfig/mozg.json instalacji (mozg_zrodla.py)
 _load("jarvo_hq_mozg_zrodla", "mozg_zrodla.py").dolacz(router, konfig=core.JARVO_DIR / "konfig" / "mozg.json", log=_log_hq)
-# Aktualizacje (#/aktualizacje): GET /raporty, POST /raporty/przeczytane
-roz.raporty.dolacz(router, archiwum=RAPORTY, hub=HUB, log=_log_hq, silnik=_silnik)
+# Aktualizacje (#/aktualizacje): /aktualizacje (lista i brief), /raporty (Historia); wątek redaktora działa z silnikiem
+roz.aktualizacje.dolacz(router, archiwum=RAPORTY, hub=HUB, log=_log_hq, silnik=_silnik,
+                        redaktor=os.environ.get("JARVO_HQ_SILNIK", "1") != "0")
 # Oś floty: GET /flota/os, GET /flota/os/{id} (tylko odczyt os-floty.db)
 roz.os_floty.dolacz(router, plik=OS_FLOTY.plik, log=_log_hq)
 flota_obraz.dolacz(router, obraz=OS_FLOTY.obraz, log=_log_hq)

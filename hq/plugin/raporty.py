@@ -1,56 +1,61 @@
 """Raporty rutyn (docs/HQ.md „Aktualizacje”): archiwum raportów rutyn floty dla kanału „Aktualizacje” pod rozmówcami.
 W kodzie „raporty”, bo „aktualizacja” to już aktualizacja Jarva (odznaka ⬆, GET /update).
 
+Trzy warstwy: archiwum i Historia (ten plik), sprawy i poranny brief (brief_dnia.py), redaktor, lista spraw, odpowiedzi
+i trasy `/aktualizacje` (aktualizacje.py). Plik `<jarvo>/state/raporty.db` ma ten sam schemat co Jarvo natywne.
+
 - **Źródło**: zapis każdego przebiegu crona Hermesa `<dane>/profiles/<profil>/cron/output/<zadanie>/<data>.md`.
   Hermes trzyma najwyżej 50 zapisów na zadanie (`cron.output_retention`), więc silnik (`runda`, co 30 s) przepisuje
-  nowe raporty do własnego archiwum `<jarvo>/state/raporty.db`; każdy plik czyta raz (tabela `widziane`).
+  nowe raporty do własnego archiwum; każdy plik czyta raz (tabela `widziane`, w jednej transakcji z raportem, więc zajęta
+  baza nie gubi raportu). Obok nich stoją skończone zadania z tablicy (rodzaj `karta`) i końce prac z rozmów (`praca`):
+  w rozmowach mają już swoje wpisy, więc do nich nie wracają.
 - **Raport** = to, co rutyna wysłała: odpowiedź modelu po ostatnim `## Response`, wyjście skryptu `no_agent` po `---`
-  albo błąd (`**Status:** script failed`, `## Error`: `blad: true`). Cisza nie jest raportem: `[SILENT]` (cała
-  odpowiedź albo pierwsza/ostatnia linia, też SILENT, NO_REPLY, NO REPLY, jak Hermes `is_autonomous_silence_response`),
-  `**Status:** silent…`, `no_change`, `wakeAgent=false`. Rodzaj raportu = id zadania (`jarvo-daily-brief`), nazwa
-  z nagłówka `# Cron Job: <nazwa>`. Czas = chwila zapisu pliku. Treść przez `utajnij`, najwyżej 20 000 znaków.
-- **Poranny brief** (`GET /raporty/brief?od=…&przed=…`): oryginalne raporty dnia i otwarte sprawy z wcześniejszych dni.
-  `POST /raporty/brief` zapisuje kolejny krok właściciela, a odpowiedź przekazuje do wątku agenta raportu. Pętla
-  silnika zbiera wynik. `POST /raporty/brief/miejsce` pamięta, na którym agencie przerwano przegląd danego dnia.
-- **Historia** (domyślny widok) i **Przegląd** (tylko gdy są nowe, nieprzejrzane karty): raporty dnia pogrupowane po
-  agencie (profil); nazwy kart i rutyn to nazwa agenta wersalikami (`HACKER`, `STEVEJOBS`, `WORKOUT`, `BIGSHORT`…),
-  u Jarva `PORANNY BRIEF` dla porannego briefu i `JARVO` dla pozostałych rutyn. Rutyny wewnętrzne (`WEWNETRZNE`: patrol,
-  świeżość wiedzy, nowe wersje) w Przeglądzie idą do „Stan systemu”, kartą są tylko z problemem albo pytaniem.
-  Kolejność: karta z porannym briefem, karty z decyzjami, z problemem, reszta (`karty_dnia`). Właściciel oznacza raporty
-  karty jako `gotowe` albo `pominiete` (kolumna `przeglad`), więc telefon i komputer widzą tę samą kolejkę.
-- **Licznik** (`nieprzeczytane`) = karty dzisiejszego dnia (czas lokalny serwera) z raportem bez oznaczenia. Znacznik
-  `przeczytane_do` (czas najnowszego raportu obejrzanego w Historii) zostaje dla flagi `nowy` (raport nowszy od
-  znacznika i nieprzejrzany). Nowe raporty idą zdarzeniem `raporty.nowe` strumienia, zmiana licznika `raporty.licznik`
-  (po oznaczeniu z `przeglad: true`: otwarte widoki wczytują kolejkę na nowo), we wszystkich kartach.
+  albo błąd (`**Status:** script failed`, `## Error`, tura bez odpowiedzi: `blad: true`). Cisza nie jest raportem:
+  `[SILENT]` (cała odpowiedź albo pierwsza/ostatnia linia, też SILENT, NO_REPLY, NO REPLY, jak Hermes
+  `is_autonomous_silence_response`), `**Status:** silent…`, `no_change`, `wakeAgent=false`. Przypomnienie zamówione
+  w rozmowie zawsze coś oddaje (przypomnienia.py). Rodzaj raportu = id zadania (`jarvo-daily-brief`), nazwa z nagłówka
+  `# Cron Job: <nazwa>`. Czas = chwila zapisu pliku. Treść przez `utajnij`, najwyżej 20 000 znaków.
+- **Powtórka** (`losy.los = powtorka`): ta sama treść co poprzedni raport tej rutyny. Zostaje w Historii, ale nie budzi
+  redaktora, rozmowy ani licznika. Poranny brief i wynik zamówiony w rozmowie powtórką nie są nigdy.
 - **Streszczenie** (`streszczenie`, przy zapisie i leniwie dla starych wierszy): `sedno` (1 zdanie), `punkty` (≤ 3), `stan`
   (decyzja, problem, ok, info), `decyzje`, `pytania`; z bloku `SEDNO:` / `• etykieta: wartość` na początku raportu
   (konwencja rutyn), bez niego z heurystyki na treści.
-- **Trasy** (router wtyczki, GET tylko z karty panelu: `Sec-Fetch-Site` same-origin/none; POST z ochroną zapisu
+- **Trasy Historii** (router wtyczki, GET tylko z karty panelu: `Sec-Fetch-Site` same-origin/none; POST z ochroną zapisu
   routera `ochrona.Trasa`):
   `GET /raporty?rodzaj=<zadanie>&od=<ts>&przed=<ts>&limit=<1..100>` → {raporty (od najnowszego, `nowy` = nieprzeczytany,
-  pola streszczenia, `szczegoly` = treść za blokiem SEDNO, gdy raport go ma),
-  rodzaje [{rodzaj, nazwa, liczba, ostatni}], nieprzeczytane, przeczytane_do, dalej (ts następnej strony albo null);
-  z `od` (okno dnia) też poprzedni / nastepny: czas najbliższego raportu przed i po oknie, w obrębie rodzaju};
-  `GET /raporty/kalendarz?od=<ts>&do=<ts>` (okno ≤ 62 dni) → {wpisy [{ts, rodzaj, nowy, blad}] bez treści, rodzaje,
-  najnowszy}; `POST /raporty/przeczytane` {do: ts} → {nieprzeczytane, przeczytane_do} (znacznik tylko rośnie);
-  `GET /raporty/przeglad?od=<ts>&przed=<ts>` (okno ≤ 2 dni) → {karty, system, razem, zostalo};
-  `POST /raporty/przeglad` {ids: [id raportu ≤ 100], stan: gotowe|pominiete|null} → {nieprzeczytane, oznaczone}
-  (null = „Cofnij”: raporty wracają do kolejki).
-Rozmowa o raporcie zostaje w rozmowie z agentem: rutyna z `attach_to_session` wpisuje go też do sesji tematu agenta
-(lustro Hermesa), a gdy temat nie ma jeszcze sesji bramy, silnik wpisuje go do wątku rozmówcy (`rozmowcy.raporty`).
+  `los`, pola streszczenia, `szczegoly` = treść bez bloku SEDNO i sekcji decyzji, gdy różni się od `tekst`),
+  rodzaje [{rodzaj, nazwa, liczba, ostatni, techniczny}], nieprzeczytane, przeczytane_do, dalej (ts następnej strony albo
+  null); z `od` (okno dnia) też poprzedni / nastepny: czas najbliższego raportu przed i po oknie, w obrębie rodzaju};
+  `GET /raporty/kalendarz?od=<ts>&do=<ts>` (okno ≤ 62 dni) → {wpisy [{ts, rodzaj, nowy, blad, techniczny}] bez treści,
+  briefy [{dzien, przejrzany}] (null: z archiwum raportów), ostatni_brief, rodzaje};
+  `POST /raporty/przeczytane` {do: ts} → {nieprzeczytane, przeczytane_do} (znacznik tylko rośnie).
 Testy: tests/test_raporty.py.
 """
 
 import asyncio
+import importlib.util
 import json
-import math
 import re
 import sqlite3
+import sys
 import threading
 import time
-import uuid
 from pathlib import Path
 from typing import Callable
+
+
+def _modul(nazwa: str):
+    klucz = f"jarvo_hq_{nazwa}"
+    mod = sys.modules.get(klucz)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(klucz, Path(__file__).with_name(f"{nazwa}.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[klucz] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+przypomnienia = _modul("przypomnienia")
 
 RUNDA_S = 30.0
 TEKST_MAKS = 20_000
@@ -58,40 +63,55 @@ LIMIT = 40
 LIMIT_MAKS = 100
 KALENDARZ_OKNO_S = 62 * 86400          # kalendarz pyta o miesiąc widoku (z zapasem na strefy i zmianę czasu)
 KALENDARZ_MAKS = 5000
+SWIEZE_S = 1.5 * 86400                 # skończone zadania i prace starsze niż tyle nie wchodzą już do archiwum
 ODCZYT_ZRODLA = ("same-origin", "none")
-PRZEGLAD_OKNO_S = 2 * 86400            # dzień przeglądu z zapasem na zmianę czasu
-PRZEGLAD_STANY = ("gotowe", "pominiete", None)          # None: „Cofnij” zdejmuje oznaczenie
-PRZEGLAD_IDS_MAKS = 100
-# rutyny kontrolne systemu bez pytań do właściciela (profiles/jarvo/cron/jobs.yaml): w Przeglądzie dnia idą do
-# zwiniętego „Stan systemu”, kartą są tylko z problemem albo pytaniem
-WEWNETRZNE = frozenset({"jarvo-patrol", "jarvo-knowledge-freshness", "jarvo-new-versions"})
 RODZAJ_GLOWNY = "jarvo-daily-brief"
+BEZ_ODPOWIEDZI = przypomnienia.BEZ_ODPOWIEDZI          # zapis Hermesa, gdy model skończył turę bez tekstu
 CISZA = {"[silent]", "silent", "no_reply", "no reply"}
 ZADANIE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
-NAGLOWEK = re.compile(r"^# Cron Job: (.+)$", re.M)
+NAGLOWEK = re.compile(r"^# Cron Job: (.+?)(?: \(FAILED\))?$", re.M)
 STATUS = re.compile(r"^\*\*Status:\*\* (.*)$", re.M)
+# Wyłącznie jawny licznik, godzina sprawdzenia albo odliczanie. Liczby w punktach, kwotach i terminach to część wyniku.
+POMIAR = re.compile(
+    r"^(?:pomiary|measurements):\s*(\d+)$|^(?:godzina (?:pomiaru|sprawdzenia):|sprawdzono o|checked at|measurement time:)\s*"
+    r"((?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)$|\((?:zostało|pozostało|remaining) (\d+) h\)", re.I)
 
 SCHEMAT = """
 CREATE TABLE IF NOT EXISTS raporty (
   id TEXT PRIMARY KEY, profil TEXT NOT NULL, rodzaj TEXT NOT NULL, nazwa TEXT NOT NULL, ts REAL NOT NULL,
   tekst TEXT NOT NULL, blad INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS raporty_ts ON raporty (ts DESC);
+CREATE INDEX IF NOT EXISTS raporty_zadanie ON raporty (profil, rodzaj, ts DESC, id DESC);
 CREATE TABLE IF NOT EXISTS widziane (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS do_rozmow (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS stan (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS brief_sprawy (
-  id INTEGER PRIMARY KEY, raport TEXT NOT NULL, pozycja INTEGER NOT NULL, pytanie TEXT NOT NULL, od REAL NOT NULL,
-  zamknieta REAL, UNIQUE (raport, pozycja));
-CREATE TABLE IF NOT EXISTS brief_numery (
-  numer TEXT PRIMARY KEY, sprawa INTEGER NOT NULL, ts REAL NOT NULL, raport TEXT NOT NULL, pytanie TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS brief_wersje ON brief_numery (sprawa, ts);
-CREATE INDEX IF NOT EXISTS brief_otwarte ON brief_sprawy (zamknieta, od);
-CREATE TABLE IF NOT EXISTS brief_kroki (
-  sprawa INTEGER NOT NULL, nr INTEGER NOT NULL, ts REAL NOT NULL, akcja TEXT NOT NULL, tekst TEXT NOT NULL,
-  klucz TEXT UNIQUE, watek TEXT, cytat TEXT, przebieg TEXT, przekazano REAL, koniec REAL, stan TEXT, wynik TEXT,
-  PRIMARY KEY (sprawa, nr));
-CREATE INDEX IF NOT EXISTS brief_w_toku ON brief_kroki (klucz) WHERE koniec IS NULL AND klucz IS NOT NULL;
+CREATE TABLE IF NOT EXISTS sprawy (
+  id INTEGER PRIMARY KEY, stan TEXT NOT NULL, karta TEXT NOT NULL, od REAL NOT NULL, zmieniona REAL NOT NULL,
+  odlozona_do REAL, obejrzana REAL NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS losy (raport_id TEXT PRIMARY KEY, los TEXT NOT NULL, sprawa INTEGER, at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS losy_sprawa ON losy (sprawa);
+CREATE TABLE IF NOT EXISTS zlecenia (
+  id INTEGER PRIMARY KEY, profil TEXT NOT NULL, pytanie TEXT NOT NULL, zasada TEXT NOT NULL, at REAL NOT NULL,
+  klucz TEXT NOT NULL, wyslane REAL);
+CREATE TABLE IF NOT EXISTS wyciszone (id INTEGER PRIMARY KEY, tekst TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS briefy (
+  dzien TEXT PRIMARY KEY, od REAL NOT NULL, ekrany TEXT NOT NULL, glowny TEXT NOT NULL, cisi TEXT NOT NULL,
+  brakuje TEXT NOT NULL, krok INTEGER, koniec REAL);
+CREATE TABLE IF NOT EXISTS briefy_odpowiedzi (
+  dzien TEXT NOT NULL, sprawa INTEGER NOT NULL, pytanie TEXT NOT NULL, tresc TEXT NOT NULL, odp TEXT NOT NULL,
+  at REAL NOT NULL, klucz TEXT, PRIMARY KEY (dzien, sprawa, pytanie));
+CREATE TABLE IF NOT EXISTS pytania_kart (
+  wpis TEXT NOT NULL, pytanie TEXT NOT NULL, sprawa INTEGER NOT NULL, at REAL NOT NULL, PRIMARY KEY (wpis, pytanie));
+CREATE TABLE IF NOT EXISTS prace (klucz TEXT PRIMARY KEY, stan TEXT NOT NULL);
 """
+# kolumny, które dochodzą przy otwarciu także do starszego archiwum
+KOLUMNY = (("streszczenie", "TEXT"), ("sesja", "TEXT"), ("jednorazowa", "INTEGER NOT NULL DEFAULT 0"),
+           ("jezyk", "TEXT NOT NULL DEFAULT 'pl'"))
+WYBOR = "SELECT raporty.*, (SELECT los FROM losy WHERE raport_id = raporty.id) AS los FROM raporty"
+# Wyniki zadań i końce prac: w rozmowach już stoją jako własne wpisy, więc raporty do rozmów i oś floty ich nie biorą.
+BEZ_PRAC = "rodzaj NOT IN ('karta', 'praca')"
+DO_ROZMOW = ("SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.blad, r.sesja, r.jednorazowa, r.jezyk "
+             "FROM raporty r ")
 
 
 def nazwa_raportu(profil: str, rodzaj: str) -> str:
@@ -118,13 +138,16 @@ def cisza(tekst: str) -> bool:
 
 def raport(tresc: str) -> dict | None:
     """Raport z zapisu przebiegu crona: {nazwa, tekst, blad} albo None (cisza, przebieg bez wysyłki)."""
-    tresc = str(tresc or "")
-    m = NAGLOWEK.search(tresc)
+    tresc = przypomnienia.bez_polecenia(str(tresc or ""))
+    glowa = tresc.partition("\n## ")[0]                # nagłówek Hermesa; wyjście skryptu też potrafi cytować znaczniki
+    m = NAGLOWEK.search(glowa)
     nazwa = m.group(1).strip()[:200] if m else ""
-    if "\n## Response\n" in tresc or tresc.startswith("## Response\n"):
-        tekst = tresc.rpartition("## Response\n")[2].strip()
+    st = STATUS.search(glowa)
+    if not st and ("\n## Response\n" in tresc or tresc.startswith("## Response\n")):
+        tekst = tresc.partition("## Response\n")[2].strip()
+        if tekst == BEZ_ODPOWIEDZI:
+            return {"nazwa": nazwa, "tekst": tekst, "blad": True}
         return None if cisza(tekst) else {"nazwa": nazwa, "tekst": tekst, "blad": False}
-    st = STATUS.search(tresc)
     if st:
         if st.group(1).startswith("script failed"):
             return {"nazwa": nazwa, "tekst": tresc[st.end():].strip() or st.group(1), "blad": True}
@@ -136,6 +159,16 @@ def raport(tresc: str) -> dict | None:
         tekst = tresc.rpartition("## Error\n")[2].strip().strip("`").strip()
         return {"nazwa": nazwa, "tekst": tekst, "blad": True}
     return None
+
+
+def _stala_czesc(linia: str) -> tuple:
+    m = POMIAR.search(linia)
+    return (linia[:m.start(m.lastindex)], linia[m.end(m.lastindex):]) if m else (linia, None)
+
+
+def ten_sam_wynik(stary: str, nowy: str) -> bool:
+    """Raport różni się najwyżej licznikiem pomiarów, godziną sprawdzenia albo odliczaniem."""
+    return stary == nowy or list(map(_stala_czesc, stary.splitlines())) == list(map(_stala_czesc, nowy.splitlines()))
 
 
 # ------------------------------------------------------------------------------------------- streszczenie
@@ -163,11 +196,6 @@ DECYZJE = re.compile(r"^(?:czeka na ciebie\b.*|potrzebuj\w* \d+ decyzj\w*|decyzj
 TYTUL = re.compile(r"^(?:raport|brief|przegląd|podsumowanie|tydzień floty|dzień dobry|cześć|hej)\b", re.I)
 SUKCES = re.compile(r"✅|\b(?:gotowe|zrobione|domknięt\w*|zamknięt\w*|bez (?:zmian|problemów|błędów)|wszystko działa)", re.I)
 PROBLEM = re.compile(r"^(?:awaria|błąd|problem|nie działa|error|failure|outage|failed)\b", re.I)
-PILNE = re.compile(r"\b(?:piln[eyia]|dziś|dzisiaj|natychmiast|urgent|today|asap|immediately)\b", re.I)
-NIEDOKONCZONE = re.compile(
-    r"\b(?:nie (?:udało|mogę|zdołał\w*|skończył\w*|wykonał\w*|wysłał\w*|zrobił\w*)|przerwan\w*|czekam na|"
-    r"potrzebuję|w toku|przerwał\w*|interrupted|cancelled|canceled|failed|unable to|could not|couldn['’]t|can['’]t|cannot|"
-    r"not (?:done|completed|finished|sent)|waiting for|in progress|i need)\b", re.I)
 NUMER_BRIEFU = re.compile(r"\b(B-\d{4}-\d{2}-\d{2})(?!/)\b")
 NUMER_PYTANIA = re.compile(r"^\s*(\d{1,4})[.)]\s+(.+)$", re.M)
 ODNOSNIK = re.compile(r"\s*\((?:z|from) ([BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+)\)")
@@ -376,62 +404,150 @@ def streszczenie(tekst: str, blad: bool = False) -> dict:
             "pomin": sorted(i + od for i in sekcje) if pytania else []}
 
 
-def _zapis_streszczenia(tekst: str, blad: bool) -> str:
+def zapis_streszczenia(tekst: str, blad: bool) -> str:
     return json.dumps({"w": WERSJA_STRESZCZENIA, **streszczenie(tekst, blad)}, ensure_ascii=False)
 
 
-def _do_widoku(w: dict, granica: float) -> dict:
-    """Wiersz archiwum dla GET /raporty: pola streszczenia obok treści; `szczegoly` = treść bez bloku SEDNO i bez sekcji
-    decyzji (widok pokazuje pytania osobno), tylko gdy różni się od `tekst`; `tekst` zostaje cały do kopiowania;
-    `przeglad` = gotowe | pominiete | None, `nowy` = nowszy od znacznika przeczytanych i nieprzejrzany."""
+JAK_ODPISAC = re.compile(r"^\s*(?:odpowiedz|odpisz|reply) (?:np\.|e\.g\.)", re.I)
+W_NAWIASIE = re.compile(r"\s*\([^()]*\)")
+SKROT_MAKS = 320
+
+
+def bez_pytan(tekst: str) -> tuple[str, list[str]]:
+    """Raport bez sekcji decyzji i podpowiedzi, jak na nią odpisać, oraz same pytania z tej sekcji: widok daje im przyciski
+    albo wynik."""
+    linie = str(tekst or "").strip().splitlines()
+    blok = _blok(linie)
+    od = blok[2] if blok else 0
+    _, pytania, sekcje = _decyzje(linie[od:])
+    if not pytania:
+        return "\n".join(linie), []
+    reszta = [x for i, x in enumerate(linie) if i - od not in sekcje and not JAK_ODPISAC.search(x)]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(reszta)).strip(), pytania
+
+
+def skrot_wyniku(tekst: str) -> str | None:
+    """Skończone zadanie zaczyna się od tytułu, który stoi już nad nim: skrót to pierwsze zdania wyniku, bez nazw plików
+    i wyliczeń w nawiasach. None dla raportu rutyny, który ma własne sedno."""
+    tytul, jest, wynik = tekst.strip().partition("\n")
+    if not jest or not tytul.startswith("Skończone zadanie: "):
+        return None
+    akapit = wynik.strip().split("\n\n")[0]
+    while W_NAWIASIE.search(akapit):
+        akapit = W_NAWIASIE.sub("", akapit)
+    skrot = ""
+    for z in ZDANIA.split(_czysc(akapit))[:3]:
+        if skrot and len(skrot) + len(z) > SKROT_MAKS:
+            break
+        skrot = f"{skrot} {z}".strip()
+    return _przytnij(skrot, SKROT_MAKS) or None
+
+
+def pozycje_briefu(tekst: str) -> list[tuple[str, str | None, str]]:
+    """Pytania porannego briefu: (numer „B-…/n”, numer wcześniejszego, z którego przeszło, treść bez odnośnika)."""
+    numer = NUMER_BRIEFU.search(tekst)
+    if numer is None:
+        return []
+    linie, out = tekst.strip().splitlines(), []
+    for nr in streszczenie(tekst)["pomin"]:
+        if m := NUMER_PYTANIA.fullmatch(linie[nr]):
+            z = ODNOSNIK.search(m[2])
+            out.append((f"{numer[1]}/{m[1]}", z and z[1], ODNOSNIK.sub("", m[2]).strip()))
+    return out
+
+
+def numer_pytania(tekst: str, pasuje: Callable[[str], bool]) -> str | None:
+    """„B-…/n” pytania porannego briefu, na które odpowiada karta: po nim skarbiec dopisuje odpowiedź do tabeli decyzji."""
+    return next((numer for numer, _, tresc in pozycje_briefu(tekst) if pasuje(tresc)), None)
+
+
+def do_widoku(w: dict, granica: float) -> dict:
+    """Wiersz archiwum dla widoku: pola streszczenia obok treści; `szczegoly` = treść bez bloku SEDNO i bez sekcji decyzji
+    (widok pokazuje pytania osobno), tylko gdy różni się od `tekst`; `tekst` zostaje cały do kopiowania; `nowy` = nowszy
+    od znacznika przeczytanych i nie powtórka."""
     s = w["streszczenie"]
-    out = {k: v for k, v in w.items() if k != "streszczenie"}
-    out.update(nazwa=nazwa_raportu(w["profil"], w["rodzaj"]),
-               blad=bool(w["blad"]), nowy=w["ts"] > granica and not w.get("przeglad"), przeglad=w.get("przeglad"),
+    out = {k: v for k, v in w.items() if k not in ("streszczenie", "przeglad")}
+    out.update(nazwa=nazwa_raportu(w["profil"], w["rodzaj"]), blad=bool(w["blad"]), jednorazowa=bool(w["jednorazowa"]),
+               nowy=w["ts"] > granica and w["los"] != "powtorka",
                **{k: s[k] for k in ("sedno", "punkty", "stan", "decyzje", "pytania")})
-    if s.get("od") or s.get("pomin"):
-        pomin, linie = set(s.get("pomin") or ()), str(w["tekst"]).strip().splitlines()
+    out["sedno"] = skrot_wyniku(w["tekst"]) or out["sedno"]
+    linie = str(w["tekst"]).strip().splitlines()
+    if any(p["wartosc"].endswith("…") for p in s["punkty"]):
+        # punkt skrócony do kilku słów: treść ma jego pełne zdanie, bez sedna i pytań, które stoją obok
+        tresc = bez_pytan(w["tekst"])[0]
+        pierwsza, _, reszta = tresc.partition("\n")
+        out["szczegoly"] = reszta.strip() if BLOK_SEDNO.match(_bez_md(pierwsza)) else tresc
+    elif s.get("od") or s.get("pomin"):
+        pomin = set(s.get("pomin") or ())
         tresc = "\n".join(x for i, x in enumerate(linie) if i >= s["od"] and i not in pomin)
         out["szczegoly"] = re.sub(r"\n{3,}", "\n\n", tresc).strip()
     return out
 
 
-# ------------------------------------------------------------------------------------------- przegląd dnia
-WAGA_KARTY = {"brief": 0, "decyzja": 1, "problem": 2, "raport": 3}
-
-
-def karty_dnia(raporty: list[dict]) -> dict:
-    """Raporty jednego dnia (pola widoku: id, profil, rodzaj, ts, stan, przeglad) → {karty, system}.
-    Karta = agent (profil): {klucz, profil, rodzaj, ts, raporty, zostalo}; raporty karty od najnowszego, z porannym
-    briefem na wierzchu jego karty. `rodzaj` karty: brief (ma poranny brief), decyzja, problem albo raport, liczony
-    z raportów jeszcze nieprzejrzanych (karta, która wróciła z nowym raportem, ma rodzaj nowego). `zostalo` = karta ma
-    raport bez oznaczenia. Kolejność: brief, decyzje, problemy, raporty, w każdej grupie od najnowszej. Rutyny
-    WEWNETRZNE bez problemu i pytania idą do `system` (od najnowszego), z nimi dołączają do karty swojego agenta."""
-    karty: dict[str, list[dict]] = {}
-    system: list[dict] = []
-    for r in sorted(raporty, key=lambda r: (-r["ts"], r["id"])):
-        if r["rodzaj"] in WEWNETRZNE and r.get("stan") not in ("problem", "decyzja"):
-            system.append(r)
-        else:
-            karty.setdefault(r["profil"], []).append(r)
-    out = []
-    for profil, lista in karty.items():
-        lista.sort(key=lambda r: r["rodzaj"] != RODZAJ_GLOWNY)          # stabilnie: brief na wierzch, reszta po czasie
-        otwarte = [r for r in lista if not r.get("przeglad")]
-        stany = {r.get("stan") for r in otwarte or lista}
-        rodzaj = ("brief" if any(r["rodzaj"] == RODZAJ_GLOWNY for r in lista) else "decyzja" if "decyzja" in stany
-                  else "problem" if "problem" in stany else "raport")
-        out.append({"klucz": profil, "profil": profil, "rodzaj": rodzaj, "ts": max(r["ts"] for r in lista),
-                    "raporty": lista, "zostalo": bool(otwarte)})
-    out.sort(key=lambda k: (WAGA_KARTY[k["rodzaj"]], -k["ts"]))
-    return {"karty": out, "system": system}
-
-
-def _granice_dnia(ts: float) -> tuple[float, float]:
+def granice_dnia(ts: float) -> tuple[float, float]:
     """Północ dnia `ts` i następna północ w czasie lokalnym serwera (zmiana czasu: mktime liczy sam)."""
     t = time.localtime(ts)
     od = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
     return od, time.mktime((t.tm_year, t.tm_mon, t.tm_mday + 1, 0, 0, 0, 0, 0, -1))
+
+
+def dzien_iso(ts: float) -> str:
+    """Dzień lokalny „RRRR-MM-DD”."""
+    return time.strftime("%Y-%m-%d", time.localtime(ts))
+
+
+def do_odczytu(plik: Path | str) -> sqlite3.Connection:
+    """Baza tylko do odczytu; sqlite3.Error, gdy jej nie ma."""
+    db = sqlite3.connect(Path(plik).resolve().as_uri() + "?mode=ro", uri=True, timeout=2, check_same_thread=False)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def odczytaj(plik: Path | str, sql: str, arg=()) -> list[sqlite3.Row]:
+    """Wiersze z cudzej bazy (rozmowy, tablica); pusto, gdy bazy nie ma albo jest zajęta."""
+    try:
+        db = do_odczytu(plik)
+    except sqlite3.Error:
+        return []
+    try:
+        return db.execute(sql, arg).fetchall()
+    except sqlite3.Error:
+        return []
+    finally:
+        db.close()
+
+
+def zadania_skonczone(kanban: Path, od: float) -> list[dict]:
+    out = []
+    for r in odczytaj(kanban, "SELECT t.id, t.title, COALESCE(t.assignee, '') AS profil, t.completed_at AS ts, COALESCE("
+                      "(SELECT r.summary FROM task_runs r WHERE r.task_id = t.id AND r.summary IS NOT NULL ORDER BY r.id DESC "
+                      "LIMIT 1), t.result, '') AS wynik, COALESCE((SELECT group_concat(a.stored_path, char(10)) FROM "
+                      "task_attachments a WHERE a.task_id = t.id), '') AS pliki FROM tasks t "
+                      "WHERE t.status = 'done' AND t.completed_at >= ?", (od,)):
+        ts = float(r["ts"])
+        # zapis czasu jak w Jarvie natywnym: ten sam koniec zadania ma w obu aplikacjach ten sam identyfikator
+        czas = int(ts) if ts == int(ts) else ts
+        out.append({"id": f"karta/{r['id']}/{czas}", "profil": r["profil"], "rodzaj": "karta", "nazwa": r["title"], "ts": ts,
+                    "tekst": f"Skończone zadanie: {r['title']}\n\n{r['wynik']}"
+                             + (f"\n\nPliki:\n{r['pliki']}" if r["pliki"] else ""), "blad": False})
+    return out
+
+
+def prace_skonczone(rozmowy: Path, od: float) -> list[dict]:
+    """Końce prac agentów floty. Sesje omp (Operator, Kernel) są pominięte: ich pomocnicy kończą dziesiątki prac dziennie,
+    a wynik oddaje właścicielowi sama sesja w swojej rozmowie, więc w Aktualizacjach byłby to drugi raz i bez treści."""
+    out = []
+    for r in odczytaj(rozmowy, "SELECT w.klucz, r.cel, w.dane, w.utworzony_at AS ts FROM wpisy w JOIN rozmowcy r "
+                      "ON r.watek_id = w.watek_id WHERE w.rodzaj = 'system' AND w.utworzony_at >= ? AND w.klucz IS NOT NULL "
+                      "AND json_extract(w.dane, '$.typ') = 'koniec_pracy' AND r.zaplecze IS NOT 'omp'", (od,)):
+        d = json.loads(r["dane"])
+        blad, nazwa = d.get("stan") == "blad", str(d.get("nazwa") or "")
+        linki = [x if isinstance(x, str) else str(x.get("cel") or "") for x in d.get("linki") or []]
+        tekst = "\n".join([f"{'Praca padła' if blad else 'Skończona praca'}: {nazwa}", str(d.get("opis") or ""), "",
+                           str(d.get("skrot") or ""), *linki]).strip()
+        out.append({"id": f"praca/{r['klucz']}", "profil": r["cel"], "rodzaj": "praca", "nazwa": nazwa, "ts": r["ts"],
+                    "tekst": tekst, "blad": blad})
+    return out
 
 
 class Archiwum:
@@ -440,32 +556,54 @@ class Archiwum:
         self.dane, self.plik = Path(dane), Path(plik)
         self.utajnij = utajnij or (lambda t: t)
         self.zegar = zegar
+        self._start = zegar()
         self._lock = threading.Lock()
         self._db: sqlite3.Connection | None = None
-        self._archiwum_briefow = False
         self._katalogi: dict[str, tuple] = {}
         self._runda_at = 0.0
-        self.silnik = None
+
+    @property
+    def rozmowy(self) -> Path:
+        return self.plik.with_name("rozmowy.db")
 
     # ------------------------------------------------------------------------------------------- baza
     def _baza(self) -> sqlite3.Connection:
         if self._db is None:
             self.plik.parent.mkdir(parents=True, exist_ok=True)
             db = sqlite3.connect(self.plik, timeout=5, check_same_thread=False)
-            db.row_factory = sqlite3.Row
-            db.executescript(SCHEMAT)
-            self._archiwum_briefow = db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='briefy_odpowiedzi'"
-            ).fetchone() is not None
-            # kolumny streszczenia (3.12) i przeglądu dnia (7.12) dochodzą przy otwarciu, także do starszego archiwum
-            kolumny = {k[1] for k in db.execute("PRAGMA table_info(raporty)")}
-            for kolumna in ("streszczenie", "przeglad"):
-                if kolumna not in kolumny:
-                    db.execute(f"ALTER TABLE raporty ADD COLUMN {kolumna} TEXT")
-            self._uzupelnij_brief(db)
-            db.commit()
+            try:
+                db.row_factory = sqlite3.Row
+                # lista czyta swoją migawkę, a zapisy na nią nie czekają
+                db.execute("PRAGMA journal_mode = WAL")
+                db.execute("PRAGMA synchronous = NORMAL")
+                db.executescript(SCHEMAT)
+                kolumny = {k[1] for k in db.execute("PRAGMA table_info(raporty)")}
+                for kolumna, typ in KOLUMNY:
+                    if kolumna not in kolumny:
+                        db.execute(f"ALTER TABLE raporty ADD COLUMN {kolumna} {typ}")
+                with db:
+                    self._po_otwarciu(db, kolumny)
+            except BaseException:
+                db.close()
+                raise
             self._db = db
         return self._db
+
+    def _po_otwarciu(self, db, kolumny: set[str]) -> None:
+        """Jednorazowe przeniesienia ze starszego archiwum, w jednej transakcji."""
+
+    def _pusto(self) -> bool:
+        """Odczyt nie zakłada archiwum (robi to runda)."""
+        return self._db is None and not self.plik.exists()
+
+    def _do_czytania(self) -> sqlite3.Connection:
+        """Lista i brief czytają też rozmowy i stan prac, a te potrafią czekać na zapis. Mają więc własne połączenie z jedną
+        migawką, żeby reszta panelu nie stała za ich blokadą; ta służy tylko założeniu bazy."""
+        with self._lock:
+            self._baza()
+        db = do_odczytu(self.plik)
+        db.execute("BEGIN")
+        return db
 
     def _streszczenie(self, db, w: dict) -> dict:
         """Streszczenie wiersza z kolumny; stary wiersz (bez niej albo z inną wersją) liczy i zapisuje teraz."""
@@ -474,9 +612,8 @@ class Archiwum:
         except ValueError:
             s = {}
         if s.get("w") != WERSJA_STRESZCZENIA:
-            zapis = _zapis_streszczenia(w["tekst"], bool(w["blad"]))
-            if not self._archiwum_briefow:
-                db.execute("UPDATE raporty SET streszczenie = ? WHERE id = ?", (zapis, w["id"]))
+            zapis = zapis_streszczenia(w["tekst"], bool(w["blad"]))
+            db.execute("UPDATE raporty SET streszczenie = ? WHERE id = ?", (zapis, w["id"]))
             s = json.loads(zapis)
         return s
 
@@ -489,119 +626,190 @@ class Archiwum:
 
     def _wiersze(self, db, sql: str, arg) -> list[dict]:
         """Wiersze archiwum ze streszczeniem (stare liczone i zapisane teraz)."""
-        wiersze = [dict(r) for r in db.execute(sql, arg)]
-        wiersze = [{**w, "streszczenie": self._streszczenie(db, w)} for w in wiersze]
-        db.commit()
-        return wiersze
+        with db:
+            wiersze = [dict(r) for r in db.execute(sql, arg).fetchall()]
+            return [{**w, "streszczenie": self._streszczenie(db, w)} for w in wiersze]
 
-    def _przeglad(self, db, od: float, przed: float) -> dict:
-        granica = self._przeczytane_do(db)
-        wiersze = self._wiersze(db, "SELECT * FROM raporty WHERE ts >= ? AND ts < ? ORDER BY ts DESC LIMIT ?",
-                                (float(od), float(przed), LIMIT_MAKS))
-        return karty_dnia([_do_widoku(w, granica) for w in wiersze])
+    def profile_omp(self) -> list[str]:
+        """Rozmówcy, którymi są sesje omp (Operator, Kernel): ich pomocnicy kończą dziesiątki prac dziennie."""
+        return [r[0] for r in odczytaj(self.rozmowy, "SELECT cel FROM rozmowcy WHERE zaplecze = 'omp'")]
 
     def _rodzaje(self, db) -> list[dict]:
-        """Grupy filtra i legendy: jedna pozycja na agenta (PORANNY BRIEF osobno), bez dubli nazw."""
-        grupy: dict[str, dict] = {}
+        """Grupy filtra i legendy: jedna pozycja na agenta (PORANNY BRIEF osobno), bez dubli nazw. `techniczny`: same końce
+        prac pomocników sesji omp z czasu, gdy jeszcze były wpisami; widać je dopiero po wybraniu ich filtra."""
+        omp, grupy = self.profile_omp(), {}
         for r in db.execute("SELECT profil, rodzaj, COUNT(*) AS liczba, MAX(ts) AS ostatni FROM raporty "
                             "GROUP BY profil, rodzaj"):
             g = grupa_raportu(r["profil"], r["rodzaj"])
-            wpis = grupy.get(g)
-            if wpis is None:
-                grupy[g] = {"rodzaj": g, "nazwa": nazwa_raportu(r["profil"], r["rodzaj"]),
-                            "liczba": r["liczba"], "ostatni": r["ostatni"]}
-            else:
-                wpis["liczba"] += r["liczba"]
-                wpis["ostatni"] = max(wpis["ostatni"], r["ostatni"])
+            techniczny = r["rodzaj"] == "praca" and r["profil"] in omp
+            wpis = grupy.setdefault(g, {"rodzaj": g, "nazwa": nazwa_raportu(r["profil"], r["rodzaj"]), "liczba": 0,
+                                        "ostatni": r["ostatni"], "techniczny": techniczny})
+            wpis["liczba"] += r["liczba"]
+            wpis["ostatni"] = max(wpis["ostatni"], r["ostatni"])
+            wpis["techniczny"] = wpis["techniczny"] and techniczny
         return sorted(grupy.values(), key=lambda x: -x["ostatni"])
 
-    def _filtr_rodzaju(self, rodzaj: str) -> tuple[str, list]:
+    def _filtr_rodzaju(self, rodzaj: str | None) -> tuple[str, list]:
+        if not rodzaj:
+            return ("NOT (rodzaj = 'praca' AND profil IN (SELECT value FROM json_each(?)))", [json.dumps(self.profile_omp())])
         if rodzaj == RODZAJ_GLOWNY:
             return "rodzaj = ?", [rodzaj]
         return "(rodzaj = ? OR (profil = ? AND rodzaj != ?))", [rodzaj, rodzaj, RODZAJ_GLOWNY]
 
     def _nieprzeczytane(self, db) -> int:
-        """Licznik przy „Aktualizacje”: karty dzisiejszego przeglądu do przejrzenia."""
-        return sum(k["zostalo"] for k in self._przeglad(db, *_granice_dnia(self.zegar()))["karty"])
+        """Licznik przy „Aktualizacje”: nowe karty na wierzchu listy (aktualizacje.py); samo archiwum kart nie ma."""
+        return 0
 
     # ------------------------------------------------------------------------------------------- zbieranie
-    def _katalogi_zadan(self) -> list[tuple[str, Path]]:
-        out = []
-        for wyjscie in sorted((self.dane / "profiles").glob("*/cron/output")):
-            profil = wyjscie.parent.parent.name
-            for k in sorted(wyjscie.iterdir()) if wyjscie.is_dir() else []:
-                if k.is_dir() and ZADANIE.match(k.name):
-                    out.append((profil, k))
-        return out
+    def _profile_rutyn(self) -> list[tuple[str, Path]]:
+        return [(k.parent.parent.name, k.parent.parent) for k in sorted((self.dane / "profiles").glob("*/cron/output"))
+                if k.is_dir()]
+
+    def _wpisz(self, db, rid: str, r: dict, ts: float, zadanie: dict) -> dict | None:
+        """Raport do archiwum; None, gdy to powtórka. Porównanie z ostatnim wynikiem tego zadania, nie ze wszystkimi: powrót
+        awarii to zmiana. Przypomnienie zamówione w rozmowie ma wrócić nawet tymi samymi słowami."""
+        profil, rodzaj, _ = rid.split("/", 2)
+        tekst = self.utajnij(r["tekst"])[:TEKST_MAKS]
+        wpis = {"id": rid, "profil": profil, "rodzaj": rodzaj, "nazwa": r["nazwa"] or rodzaj, "ts": ts, "tekst": tekst,
+                "blad": r["blad"], "streszczenie": zapis_streszczenia(tekst, r["blad"]), "sesja": zadanie.get("sesja"),
+                "jednorazowa": bool(zadanie.get("jednorazowe")), "jezyk": zadanie.get("jezyk") or "pl"}
+        stary = None
+        if not wpis["jednorazowa"] and wpis["sesja"] is None and rodzaj != RODZAJ_GLOWNY:
+            stary = db.execute("SELECT blad, tekst FROM raporty WHERE profil = ? AND rodzaj = ? AND sesja IS NULL "
+                               "ORDER BY ts DESC, id DESC LIMIT 1", (profil, rodzaj)).fetchone()
+        dodany = db.execute(
+            "INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie, sesja, jednorazowa, jezyk) "
+            "VALUES (:id, :profil, :rodzaj, :nazwa, :ts, :tekst, :blad, :streszczenie, :sesja, :jednorazowa, :jezyk)", wpis)
+        if not dodany.rowcount:
+            return None
+        if stary and bool(stary["blad"]) == r["blad"] and ten_sam_wynik(stary["tekst"], tekst):
+            db.execute("INSERT OR IGNORE INTO losy (raport_id, los, at) VALUES (?, 'powtorka', ?)", (rid, ts))
+            return None
+        db.execute("INSERT OR IGNORE INTO do_rozmow (id) VALUES (?)", (rid,))
+        return wpis
+
+    def _przypomnienie(self, db, rid: str, tresc: str, zadanie: dict) -> dict | None:
+        """Wynik zadania z rozmowy, gdy zapis nie jest zwykłym raportem: przypomnienie zawsze coś oddaje, a zatrzymana
+        rutyna powód, dopóki się nie zmieni."""
+        if not zadanie.get("jednorazowe") and not zadanie.get("sesja"):
+            return None
+        r = przypomnienia.nic_nowego(tresc, zadanie.get("nazwa") or "", zadanie.get("jezyk") or "pl")
+        if zadanie.get("jednorazowe") or r is None:
+            return r
+        profil, rodzaj, _ = rid.split("/", 2)
+        stary = db.execute("SELECT tekst FROM raporty WHERE profil = ? AND rodzaj = ? ORDER BY ts DESC, id DESC LIMIT 1",
+                           (profil, rodzaj)).fetchone()
+        return r if r["blad"] and (stary is None or stary["tekst"] != self.utajnij(r["tekst"])[:TEKST_MAKS]) else None
 
     def zbierz(self) -> list[dict]:
-        """Nowe raporty z katalogów crona (katalog bez zmian od ostatniej rundy pomijany). Zwraca dodane raporty."""
+        """Nowe raporty z katalogów crona (katalog bez zmian od ostatniej rundy pomijany) i przypomnienia, które przepadły.
+        Zwraca dodane raporty, bez powtórek."""
         nowe: list[dict] = []
         with self._lock:
             db = self._baza()
-            for profil, kat in self._katalogi_zadan():
+            for profil, katalog in self._profile_rutyn():
                 try:
-                    st = kat.stat()
-                except OSError:
+                    zadania = przypomnienia.zadania(katalog)
+                except (OSError, ValueError):
+                    # Brak dostępu do origin nie znaczy „główna rozmowa”. Nie oznaczaj raportu jako widziany.
                     continue
-                znak = (st.st_mtime_ns, st.st_size)
-                if self._katalogi.get(str(kat)) == znak:
+                for kat in sorted((katalog / "cron" / "output").iterdir()):
+                    if kat.name not in zadania and re.fullmatch(r"[a-f0-9]{12}", kat.name):
+                        # Id generowane w rozmowie, lecz jeszcze bez potwierdzonego adresata.
+                        continue
+                    if kat.is_dir() and ZADANIE.match(kat.name):
+                        nowe += self._zbierz_zadanie(db, profil, kat, zadania.get(kat.name) or {})
+                try:       # nieczytelna baza wykonań nie zatrzymuje raportów: następna runda sprawdzi jeszcze raz
+                    przepadle = przypomnienia.przepadle(katalog, zadania, self.zegar(), od=self._start)
+                except sqlite3.Error:
                     continue
-                pliki = sorted(kat.glob("*.md"))
-                ids = [f"{profil}/{kat.name}/{p.stem}" for p in pliki]
-                znane = {r[0] for r in db.execute(
-                    f"SELECT id FROM widziane WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else set()
-                komplet = True
-                for p, rid in zip(pliki, ids):
-                    if rid in znane:
-                        continue
-                    try:
-                        tresc, ts = p.read_text(encoding="utf-8", errors="replace"), p.stat().st_mtime
-                    except OSError:
-                        komplet = False
-                        continue
-                    if not tresc:
-                        # Utworzenie pliku zmienia mtime katalogu, późniejsze dopisanie treści już nie.
-                        komplet = False
-                        continue
-                    r = raport(tresc)
-                    db.execute("INSERT OR IGNORE INTO widziane (id) VALUES (?)", (rid,))
-                    if r is None:
-                        continue
-                    tekst = self.utajnij(r["tekst"])[:TEKST_MAKS]
-                    wpis = {"id": rid, "profil": profil, "rodzaj": kat.name, "nazwa": r["nazwa"] or kat.name, "ts": ts,
-                            "tekst": tekst, "blad": r["blad"], "streszczenie": _zapis_streszczenia(tekst, r["blad"])}
-                    dodany = db.execute(
-                        "INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie) "
-                        "VALUES (:id, :profil, :rodzaj, :nazwa, :ts, :tekst, :blad, :streszczenie)", wpis)
-                    if not dodany.rowcount:
-                        continue
-                    db.execute("INSERT OR IGNORE INTO do_rozmow (id) VALUES (?)", (rid,))
-                    self._sprawy(db, wpis, json.loads(wpis["streszczenie"]))
-                    nowe.append(wpis)
-                db.commit()
-                if komplet:
-                    self._katalogi[str(kat)] = znak
+                for p in przepadle:
+                    rid = f"{profil}/{p['zadanie']}/{p['klucz']}"
+                    with db:
+                        if db.execute("INSERT OR IGNORE INTO widziane (id) VALUES (?)", (rid,)).rowcount:
+                            wpis = self._wpisz(db, rid, {"nazwa": p["nazwa"], "tekst": p["powod"], "blad": True},
+                                               self.zegar(), zadania.get(p["zadanie"]) or {})
+                            nowe += [wpis] if wpis else []
         return nowe
+
+    def _zbierz_zadanie(self, db, profil: str, kat: Path, zadanie: dict) -> list[dict]:
+        try:
+            st = kat.stat()
+        except OSError:
+            return []
+        znak = (st.st_mtime_ns, st.st_size)
+        if self._katalogi.get(str(kat)) == znak:
+            return []
+        pliki = sorted(kat.glob("*.md"))
+        ids = [f"{profil}/{kat.name}/{p.stem}" for p in pliki]
+        znane = {r[0] for r in db.execute(
+            f"SELECT id FROM widziane WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else set()
+        nowe, komplet = [], True
+        for p, rid in zip(pliki, ids):
+            if rid in znane:
+                continue
+            try:
+                tresc, ts = p.read_text(encoding="utf-8", errors="replace"), p.stat().st_mtime
+            except OSError:
+                komplet = False
+                continue
+            if not tresc:
+                # Utworzenie pliku zmienia mtime katalogu, późniejsze dopisanie treści już nie.
+                komplet = False
+                continue
+            # „widziane” i sam raport razem: przerwany zapis (zajęta baza) wraca w następnej rundzie
+            with db:
+                db.execute("INSERT OR IGNORE INTO widziane (id) VALUES (?)", (rid,))
+                if zadanie.get("obcy"):          # cudze przypomnienie z innego kanału: wynik oddaje mu Hermes
+                    continue
+                r = raport(tresc) or self._przypomnienie(db, rid, tresc, zadanie)
+                wpis = self._wpisz(db, rid, r, ts, zadanie) if r else None
+            if wpis:
+                nowe.append(wpis)
+        if komplet:
+            self._katalogi[str(kat)] = znak
+        return nowe
+
+    def zbierz_prace(self) -> None:
+        """Skończone zadania z tablicy i końce prac z rozmów jako wpisy: redaktor widzi też wyniki, nie tylko rutyny."""
+        od = self.zegar() - SWIEZE_S
+        wpisy = zadania_skonczone(self.dane / "kanban.db", od) + prace_skonczone(self.rozmowy, od)
+        if not wpisy:
+            return
+        with self._lock:
+            db = self._baza()
+            for w in wpisy:
+                with db:
+                    if db.execute("INSERT OR IGNORE INTO widziane (id) VALUES (?)", (w["id"],)).rowcount:
+                        tekst = self.utajnij(w["tekst"])[:TEKST_MAKS]
+                        db.execute("INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie) "
+                                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (
+                                       w["id"], w["profil"], w["rodzaj"], w["nazwa"], w["ts"], tekst, w["blad"],
+                                       zapis_streszczenia(tekst, w["blad"])))
+
+    def dla_rozmow_od(self, od: float) -> list[dict]:
+        """Raporty od podanej chwili dla wątków rozmów (po starcie panelu; wpisane już wracają bez zmian)."""
+        with self._lock:
+            if self._pusto():
+                return []
+            return [dict(r) for r in self._baza().execute(
+                f"{DO_ROZMOW}WHERE r.ts >= ? AND r.{BEZ_PRAC} AND NOT EXISTS (SELECT 1 FROM losy WHERE raport_id = r.id "
+                "AND los = 'powtorka') ORDER BY r.ts", (od,))]
 
     def runda(self, po_nowych: Callable[[list[dict]], object] | None = None) -> dict | None:
         """Wątek tła silnika (co 2 s, zbiera co RUNDA_S): {nieprzeczytane, nowe: [{id, rodzaj, nazwa, ts}]} albo None.
         `po_nowych` dostaje pełne nowe raporty (z profilem i treścią): silnik wpisuje je do wątków rozmówców."""
-        if self.silnik and self._db is not None:
-            sil = self.silnik()
-            if sil and self._wyniki(sil):
-                sil.hub.nadaj("raporty.licznik", {**self.licznik(), "przeglad": True})
         teraz = self.zegar()
         if teraz - self._runda_at < RUNDA_S:
             return None
         self._runda_at = teraz
         nowe = self.zbierz()
+        self.zbierz_prace()
         if po_nowych is not None:
             # Awaria między archiwum i rozmową: powtarzamy tylko niepotwierdzone wpisy, także po restarcie.
             with self._lock:
                 oczekujace = [dict(r) for r in self._baza().execute(
-                    "SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.blad "
-                    "FROM do_rozmow d JOIN raporty r ON r.id=d.id ORDER BY r.ts")]
+                    f"{DO_ROZMOW}JOIN do_rozmow d ON d.id = r.id ORDER BY r.ts")]
             if oczekujace and po_nowych(oczekujace) is not False:
                 with self._lock, self._baza() as db:
                     db.executemany("DELETE FROM do_rozmow WHERE id=?", ((r["id"],) for r in oczekujace))
@@ -614,7 +822,7 @@ class Archiwum:
     # ------------------------------------------------------------------------------------------- odczyt
     def licznik(self) -> dict:
         with self._lock:
-            if self._db is None and not self.plik.exists():       # odczyt nie zakłada archiwum (robi to runda)
+            if self._pusto():
                 return {"nieprzeczytane": 0, "przeczytane_do": 0.0}
             db = self._baza()
             return {"nieprzeczytane": self._nieprzeczytane(db), "przeczytane_do": self._przeczytane_do(db)}
@@ -623,55 +831,57 @@ class Archiwum:
               limit: int = LIMIT) -> dict:
         limit = max(1, min(LIMIT_MAKS, int(limit)))
         with self._lock:
-            if self._db is None and not self.plik.exists():
+            if self._pusto():
                 return {"raporty": [], "rodzaje": [], "nieprzeczytane": 0, "przeczytane_do": 0.0, "dalej": None}
             db = self._baza()
-            gdzie, arg = [], []
-            if rodzaj:
-                war, w_arg = self._filtr_rodzaju(rodzaj)
-                gdzie.append(war)
-                arg.extend(w_arg)
+            filtr, f_arg = self._filtr_rodzaju(rodzaj)
+            gdzie, arg = [filtr], list(f_arg)
             if przed is not None:
                 gdzie.append("ts < ?")
                 arg.append(float(przed))
             if od is not None:
                 gdzie.append("ts >= ?")
                 arg.append(float(od))
-            sql = "SELECT * FROM raporty" + (f" WHERE {' AND '.join(gdzie)}" if gdzie else "") + \
-                " ORDER BY ts DESC, id DESC LIMIT ?"
-            wiersze = self._wiersze(db, sql, [*arg, limit + 1])
-            granica = self._przeczytane_do(db)
-            rodzaje = self._rodzaje(db)
-            nieprzeczytane = self._nieprzeczytane(db)
+            wiersze = self._wiersze(db, f"{WYBOR} WHERE {' AND '.join(gdzie)} ORDER BY ts DESC, id DESC LIMIT ?",
+                                    [*arg, limit + 1])
+            granica, rodzaje, nieprzeczytane = self._przeczytane_do(db), self._rodzaje(db), self._nieprzeczytane(db)
             # okno dnia (od i przed): czas najbliższego raportu przed oknem i po nim (tego samego rodzaju), żeby ‹ ›
             # skakały po dniach z raportami bez pobierania kalendarza
             sasiedzi = {}
             if od is not None:
-                warunek, tyl = (" AND " + self._filtr_rodzaju(rodzaj)[0], self._filtr_rodzaju(rodzaj)[1]) if rodzaj else ("", [])
-                sasiedzi["poprzedni"] = db.execute(f"SELECT MAX(ts) FROM raporty WHERE ts < ?{warunek}",
-                                                   [float(od), *tyl]).fetchone()[0]
+                sasiedzi["poprzedni"] = db.execute(f"SELECT MAX(ts) FROM raporty WHERE ts < ? AND {filtr}",
+                                                   [float(od), *f_arg]).fetchone()[0]
                 if przed is not None:
-                    sasiedzi["nastepny"] = db.execute(f"SELECT MIN(ts) FROM raporty WHERE ts >= ?{warunek}",
-                                                      [float(przed), *tyl]).fetchone()[0]
+                    sasiedzi["nastepny"] = db.execute(f"SELECT MIN(ts) FROM raporty WHERE ts >= ? AND {filtr}",
+                                                      [float(przed), *f_arg]).fetchone()[0]
         dalej = wiersze[limit - 1]["ts"] if len(wiersze) > limit else None
-        raporty = [_do_widoku(w, granica) for w in wiersze[:limit]]
-        return {"raporty": raporty, "rodzaje": rodzaje, "nieprzeczytane": nieprzeczytane, "przeczytane_do": granica,
-                "dalej": dalej, **sasiedzi}
+        return {"raporty": [do_widoku(w, granica) for w in wiersze[:limit]], "rodzaje": rodzaje,
+                "nieprzeczytane": nieprzeczytane, "przeczytane_do": granica, "dalej": dalej, **sasiedzi}
 
     def kalendarz(self, od: float, do: float) -> dict:
-        """Kalendarz widoku: raporty z [od, do) bez treści, [{ts, rodzaj, nowy, blad}] od najstarszego; dzień liczy
-        przeglądarka w swojej strefie. Rodzaje jak w `lista` (filtr i legenda kolorów)."""
+        """Kalendarz widoku: raporty z [od, do) bez treści od najstarszego i dni z briefem (`przejrzany` null: dzień sprzed
+        zapisywania briefów, z archiwum raportów). Dzień wpisu liczy przeglądarka w swojej strefie."""
         with self._lock:
-            if self._db is None and not self.plik.exists():
-                return {"wpisy": [], "rodzaje": [], "najnowszy": None}
+            if self._pusto():
+                return {"wpisy": [], "briefy": [], "ostatni_brief": None, "rodzaje": []}
             db = self._baza()
-            granica = self._przeczytane_do(db)
+            granica, omp = self._przeczytane_do(db), self.profile_omp()
             wpisy = [{"ts": r["ts"], "rodzaj": grupa_raportu(r["profil"], r["rodzaj"]),
-                      "nowy": r["ts"] > granica and not r["przeglad"], "blad": bool(r["blad"])}
-                     for r in db.execute("SELECT profil, ts, rodzaj, blad, przeglad FROM raporty WHERE ts >= ? AND ts < ? "
-                                         "ORDER BY ts LIMIT ?", (float(od), float(do), KALENDARZ_MAKS))]
-            rodzaje = self._rodzaje(db)
-        return {"wpisy": wpisy, "rodzaje": rodzaje, "najnowszy": rodzaje[0]["ostatni"] if rodzaje else None}
+                      "nowy": r["ts"] > granica and r["los"] != "powtorka", "blad": bool(r["blad"]),
+                      "techniczny": r["rodzaj"] == "praca" and r["profil"] in omp}
+                     for r in db.execute("SELECT profil, ts, rodzaj, blad, (SELECT los FROM losy WHERE raport_id = raporty.id) "
+                                         "AS los FROM raporty WHERE ts >= ? AND ts < ? ORDER BY ts LIMIT ?",
+                                         (float(od), float(do), KALENDARZ_MAKS))]
+            dni = {dzien_iso(r[0]): None for r in db.execute(
+                "SELECT ts FROM raporty WHERE rodzaj = ? AND ts >= ? AND ts < ?", (RODZAJ_GLOWNY, float(od), float(do)))}
+            dni.update((r[0], bool(r[1])) for r in db.execute(
+                "SELECT dzien, koniec IS NOT NULL FROM briefy WHERE dzien BETWEEN ? AND ?",
+                (dzien_iso(od), dzien_iso(do - 1))))
+            ostatni = [db.execute("SELECT MAX(dzien) FROM briefy").fetchone()[0]]
+            ts = db.execute("SELECT MAX(ts) FROM raporty WHERE rodzaj = ?", (RODZAJ_GLOWNY,)).fetchone()[0]
+            ostatni.append(None if ts is None else dzien_iso(ts))
+            return {"wpisy": wpisy, "briefy": [{"dzien": d, "przejrzany": p} for d, p in sorted(dni.items())],
+                    "ostatni_brief": max(filter(None, ostatni), default=None), "rodzaje": self._rodzaje(db)}
 
     def przeczytane(self, do: float) -> dict:
         """Znacznik przeczytanych rośnie (stara karta nie cofnie go); nie dalej niż najnowszy raport."""
@@ -679,402 +889,71 @@ class Archiwum:
             db = self._baza()
             najnowszy = db.execute("SELECT MAX(ts) FROM raporty").fetchone()[0] or 0.0
             nowy = max(self._przeczytane_do(db), min(float(do), float(najnowszy)))
-            db.execute("INSERT INTO stan (klucz, wartosc) VALUES ('przeczytane_do', ?) "
-                       "ON CONFLICT(klucz) DO UPDATE SET wartosc = excluded.wartosc", (repr(nowy),))
-            db.commit()
+            with db:
+                zapisz_stan(db, "przeczytane_do", repr(nowy))
             return {"nieprzeczytane": self._nieprzeczytane(db), "przeczytane_do": nowy}
 
-    def przeglad(self, od: float, przed: float) -> dict:
-        """Przegląd dnia [od, przed): {karty, system, razem: kart, zostalo: kart do przejrzenia} (karty_dnia)."""
-        with self._lock:
-            if self._db is None and not self.plik.exists():
-                return {"karty": [], "system": [], "razem": 0, "zostalo": 0}
-            p = self._przeglad(self._baza(), od, przed)
-        return {**p, "razem": len(p["karty"]), "zostalo": sum(k["zostalo"] for k in p["karty"])}
 
-    def oznacz(self, ids: list[str], stan: str | None) -> dict:
-        """Raporty karty przejrzane (gotowe albo pominiete; None zdejmuje oznaczenie); ponowne oznaczenie podmienia
-        stan. Zwraca nowy licznik i liczbę oznaczonych raportów."""
-        with self._lock:
-            db = self._baza()
-            n = db.execute(f"UPDATE raporty SET przeglad = ? WHERE id IN ({','.join('?' * len(ids))})",
-                           [stan, *ids]).rowcount if ids else 0
-            db.commit()
-            return {"nieprzeczytane": self._nieprzeczytane(db), "oznaczone": n}
+def zapisz_stan(db, klucz: str, wartosc: str) -> None:
+    db.execute("INSERT INTO stan (klucz, wartosc) VALUES (?, ?) ON CONFLICT(klucz) DO UPDATE SET wartosc = excluded.wartosc",
+               (klucz, wartosc))
 
 
-    # ------------------------------------------------------------------------------------------- poranny brief
-    @staticmethod
-    def _sprawy(db, r, s):
-        pytania = s["pytania"]
-        if not pytania and (s["stan"] in ("problem", "decyzja") or s["sedno"].endswith("?")):
-            pytania = [s["sedno"]]
-        if not pytania:
-            return
-        # Identyfikator pozycji z briefy.py, a nie jej kolejność w panelu. Ponowienie (z B-…/n)
-        # dopisuje wersję pytania, nie drugą kartę. Wczorajsza treść zostaje wczorajsza.
-        numer = NUMER_BRIEFU.search(r["tekst"]) if r["rodzaj"] == RODZAJ_GLOWNY and r["profil"] == "jarvo" else None
-        linie = r["tekst"].splitlines() if numer else []
-        punkty = (m for nr in s["pomin"] if (m := NUMER_PYTANIA.fullmatch(linie[nr]))) if numer else iter(())
-        punkt = next(punkty, None)
-        for i, pytanie in enumerate(pytania, 1):
-            pytanie = pytanie.strip()
-            if not pytanie:
-                continue
-            pozycja = poprzedni = None
-            if punkt and ODNOSNIK.sub("", punkt[2]).strip() == pytanie:
-                pozycja = f"{numer[1]}/{punkt[1]}"
-                if m := ODNOSNIK.search(punkt[2]):
-                    poprzedni = db.execute("SELECT sprawa FROM brief_numery WHERE numer=?", (m[1],)).fetchone()
-                punkt = next(punkty, None)
-            if poprzedni:
-                sid = poprzedni[0]
-            else:
-                w = db.execute("INSERT OR IGNORE INTO brief_sprawy (raport, pozycja, pytanie, od) VALUES (?,?,?,?)",
-                               (r["id"], i, pytanie, r["ts"]))
-                if not w.rowcount:
-                    continue
-                sid = w.lastrowid
-            if pozycja:
-                db.execute("INSERT OR IGNORE INTO brief_numery VALUES (?,?,?,?,?)",
-                           (pozycja, sid, r["ts"], r["id"], pytanie))
-
-    def _uzupelnij_brief(self, db):
-        """Archiwa sprzed briefu: jednorazowo odkryj pytania także w raportach starszych niż retencja crona."""
-        if db.execute("SELECT 1 FROM stan WHERE klucz='brief.indeks'").fetchone():
-            return
-        # Wersja z redaktorem łączyła wiele raportów w jedną sprawę. Ponowne parsowanie
-        # starych raportów wznowiłoby także rozstrzygnięte pytania jako nowe zlecenia.
-        if not self._archiwum_briefow:
-            for r in db.execute("SELECT * FROM raporty ORDER BY ts, id"):
-                self._sprawy(db, r, self._streszczenie(db, dict(r)))
-        db.execute("INSERT INTO stan VALUES ('brief.indeks', '1')")
-
-    def _dawne_odpowiedzi(self, db, od, do):
-        """Wiele wydań mogło zawierać tę samą decyzję. Pokaż ją raz, w dniu odpowiedzi."""
-        if not self._archiwum_briefow:
-            return []
-        odpowiedzi = []
-        for r in db.execute("SELECT DISTINCT sprawa, pytanie, tresc, odp, at FROM briefy_odpowiedzi "
-                            "WHERE at >= ? AND at < ? ORDER BY at, sprawa, pytanie", (od, do)):
-            try:
-                t = json.loads(r["tresc"])
-            except ValueError:
-                t = None
-            en = t.get("en") if isinstance(t, dict) else None
-            odpowiedzi.append({"pl": self.utajnij(r["pytanie"]),
-                               "en": self.utajnij(en) if isinstance(en, str) else "",
-                               "tekst": self.utajnij(r["odp"]), "ts": r["at"]})
-        return odpowiedzi
-
-    def miejsce(self, od, profil):
-        with self._lock, self._baza() as db:
-            if profil and not db.execute("SELECT 1 FROM raporty WHERE profil=? LIMIT 1", (profil,)).fetchone():
-                raise ValueError
-            db.execute("INSERT INTO stan VALUES (?, ?) ON CONFLICT(klucz) DO UPDATE SET wartosc=excluded.wartosc",
-                       (f"brief:{int(od)}", profil))
-
-    def _wyniki(self, sil, klucz=None) -> bool:
-        """Nie trzymamy blokady archiwum podczas odczytu rozmów. Po utracie potwierdzenia szukamy po kluczu."""
-        with self._lock:
-            sql = ("SELECT sprawa, klucz, watek, przebieg FROM brief_kroki "
-                   "WHERE klucz IS NOT NULL AND koniec IS NULL")
-            if klucz:
-                sql += " AND klucz=?"
-            kroki = self._baza().execute(sql, (klucz,) if klucz else ()).fetchall()
-        zmiana = False
-        for k in kroki:
-            if k["przebieg"]:
-                stan = sil.db.przebieg_strumienia(k["przebieg"])
-                if stan and stan["stan"] not in ("gotowe", "blad", "zatrzymane", "przerwane", "zgubione", "anulowane", "wlaczony"):
-                    continue
-                p = sil.db.przebieg(k["przebieg"])
-            else:
-                w = sil.db.wpis_po_kluczu(k["watek"], k["klucz"])
-                if not w:
-                    continue
-                p = next((p for p in sil.db.przebiegi_lancucha(w["id"]) if p["wpis_id"] == w["id"]), None)
-            if not p:
-                if k["przebieg"]:
-                    with self._lock, self._baza() as db:
-                        db.execute("UPDATE brief_kroki SET stan='zgubione', koniec=? WHERE klucz=? AND koniec IS NULL",
-                                   (self.zegar(), k["klucz"]))
-                    zmiana = True
-                continue
-            if p["stan"] == "wlaczony" and p["dopisany_do"]:
-                p = sil.db.przebieg(p["dopisany_do"]) or p
-            koniec, stan, wynik = p["zakonczony_at"], p["stan"], ""
-            if koniec and stan == "gotowe":
-                if p["user_msg_id"] and p["sesja_id"]:
-                    profil = sil.rejestr._profil_bramy(p)
-                    wynik = self.utajnij(sil.czytnik.odpowiedz_tury(
-                        profil, [p["sesja_id"]], p["user_msg_id"]))[:TEKST_MAKS].strip()
-                if not wynik or NIEDOKONCZONE.search(wynik) or wynik.endswith("?") or streszczenie(wynik)["pytania"]:
-                    stan = "niedokonczone"
-            if k["przebieg"] == p["id"] and not koniec:
-                continue
-            with self._lock, self._baza() as db:
-                if not db.execute("UPDATE brief_kroki SET przebieg=?, przekazano=COALESCE(przekazano,?), "
-                                  "koniec=?, stan=?, wynik=? WHERE klucz=? AND koniec IS NULL",
-                                  (p["id"], p["utworzony_at"], koniec, stan, wynik, k["klucz"])).rowcount:
-                    continue
-                zmiana = True
-                if koniec and stan == "gotowe":
-                    db.execute("UPDATE brief_sprawy SET zamknieta=? WHERE id=?", (koniec, k["sprawa"]))
-        return zmiana
-
-    def brief(self, od: float, przed: float) -> dict:
-        """Pytania i dziennik do końca wybranego dnia, nigdy późniejsza odpowiedź ani późniejszy wynik."""
-        teraz = self.zegar()
-        with self._lock:
-            if self._db is None and not self.plik.exists():
-                return {"dzis": od <= teraz < przed, "raporty": {}, "sprawy": [], "profil": ""}
-            db = self._baza()
-            raporty = {}
-            sprawy = {}
-            do = min(przed, math.nextafter(teraz, math.inf))
-            for s in db.execute("SELECT s.id, COALESCE(n.raport,s.raport) AS raport, COALESCE(n.pytanie,s.pytanie) "
-                                "AS pytanie, s.od FROM brief_sprawy s LEFT JOIN brief_numery n ON n.rowid="
-                                "(SELECT rowid FROM brief_numery WHERE sprawa=s.id AND ts < ? ORDER BY ts DESC LIMIT 1) "
-                                "WHERE s.od < ? AND (s.zamknieta IS NULL OR s.zamknieta >= ?) ORDER BY s.od,s.id",
-                                (do, do, od)):
-                sprawy[s["id"]] = {**s, "pilne": bool(PILNE.search(s["pytanie"])), "kroki": []}
-            for k in db.execute("SELECT k.* FROM brief_kroki k JOIN brief_sprawy s ON s.id=k.sprawa "
-                                "WHERE k.ts < ? AND (s.zamknieta IS NULL OR s.zamknieta >= ?) ORDER BY k.nr", (do, od)):
-                krok = {x: k[x] for x in ("nr", "akcja", "ts", "tekst")}
-                if k["akcja"] == "wyslij":
-                    krok["stan"] = "nieprzekazane"
-                    if k["przekazano"] and k["przekazano"] < do:
-                        krok.update(stan="w_toku", przebieg=k["przebieg"])
-                    if k["koniec"] and k["koniec"] < do:
-                        krok.update(stan=k["stan"], wynik=k["wynik"], koniec=k["koniec"])
-                sprawy[k["sprawa"]]["kroki"].append(krok)
-            for s in sprawy.values():
-                k = s["kroki"][-1] if s["kroki"] else {}
-                s["stan"] = k.get("stan", k.get("akcja", "otwarte"))
-                if s["stan"] == "jutro" and k["ts"] < od:
-                    s["stan"] = "otwarte"
-            zrodla = {s["raport"] for s in sprawy.values() if s["od"] < od}
-            warunek = f" OR id IN ({','.join('?' * len(zrodla))})" if zrodla else ""
-            for r in db.execute(f"SELECT * FROM raporty WHERE (ts >= ? AND ts < ?){warunek} "
-                                "ORDER BY rodzaj=? DESC, ts DESC, id", (od, do, *zrodla, RODZAJ_GLOWNY)):
-                raporty[r["id"]] = {**{x: r[x] for x in ("profil", "rodzaj", "ts", "tekst")},
-                                    "sedno": self._streszczenie(db, dict(r))["sedno"]}
-            poz = db.execute("SELECT wartosc FROM stan WHERE klucz=?", (f"brief:{int(od)}",)).fetchone()
-            return {"dzis": od <= teraz < przed, "raporty": raporty, "sprawy": list(sprawy.values()),
-                    "archiwum": self._dawne_odpowiedzi(db, od, do), "profil": poz[0] if poz else ""}
-
-    def krok(self, sprawa, nr, akcja, tekst, sil, jezyk, raport):
-        """Numer kroku to wersja karty. Powtórzenie POST po utracie odpowiedzi korzysta z tego samego klucza."""
-        with self._lock, self._baza() as db:
-            s = db.execute("SELECT s.*, r.profil FROM brief_sprawy s JOIN raporty r ON r.id=s.raport WHERE s.id=?",
-                           (sprawa,)).fetchone()
-            k = db.execute("SELECT * FROM brief_kroki WHERE sprawa=? ORDER BY nr DESC LIMIT 1", (sprawa,)).fetchone()
-            if not s:
-                raise ValueError
-            if k and nr == k["nr"] and akcja == k["akcja"] and tekst == k["tekst"]:
-                if akcja != "wyslij" or k["przebieg"]:
-                    return None
-                return {**k, "profil": s["profil"]}
-            teraz = self.zegar()
-            wersja = db.execute("SELECT * FROM brief_numery WHERE sprawa=? AND ts<=? ORDER BY ts DESC LIMIT 1",
-                                 (sprawa, teraz)).fetchone()
-            zrodlo = wersja or s
-            if (s["zamknieta"] or s["od"] > teraz or raport != zrodlo["raport"] or nr != (k["nr"] + 1 if k else 1)
-                    or (k and k["klucz"] and not k["koniec"])):
-                raise ValueError
-            klucz = wid = cytat = None
-            if akcja == "wyslij":
-                r = sil.db.rozmowca("f:" + s["profil"])
-                if not r or r["usuniety_at"] or r["zaplecze"] != "hermes" or r["cel"] != s["profil"]:
-                    raise LookupError
-                klucz, wid = "brief-" + uuid.uuid4().hex, r["watek_id"]
-                if wersja:
-                    tytul = ("Morning brief " if jezyk == "en" else "Poranny brief ") + wersja["numer"]
-                else:
-                    tytul = "Morning brief" if jezyk == "en" else "Raport"
-                data = time.strftime("%Y-%m-%d %H:%M", time.localtime(wersja["ts"] if wersja else s["od"]))
-                cytat = f"> {tytul} · {data}: {zrodlo['pytanie']}"
-            db.execute("INSERT INTO brief_kroki (sprawa, nr, ts, akcja, tekst, klucz, watek, cytat) VALUES (?,?,?,?,?,?,?,?)",
-                       (sprawa, nr, teraz, akcja, tekst, klucz, wid, cytat))
-            if akcja == "zamknij":
-                db.execute("UPDATE brief_sprawy SET zamknieta=? WHERE id=?", (teraz, sprawa))
-            if klucz:
-                return {"klucz": klucz, "watek": wid, "tekst": tekst, "sprawa": sprawa,
-                        "cytat": cytat, "profil": s["profil"]}
-
-    @staticmethod
-    def przekaz(sil, krok):
-        """Na pętli silnika: właściciel odpowiada wyłącznie agentowi raportu, nawet przy wzmiankach w cytacie."""
-        wid, db, agent = krok["watek"], sil.db, krok["profil"]
-        tekst = f"{krok['cytat']}\n\n{krok['tekst']}"
-        nowe = []
-        with db.zapis_wysylki():
-            r = db.rozmowca_watku(wid)
-            if not r or r["usuniety_at"] or r["cel"] != agent or r["zaplecze"] != "hermes":
-                raise LookupError
-            w = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=tekst, tresc=tekst, adresaci=[agent],
-                              dane={"brief": krok["sprawa"]}, klucz=krok["klucz"])
-            if w["powtorzony"]:
-                return
-            db.zapewnij_czlonka(wid, agent)
-            sil.rejestr.zlec(watek_id=wid, wpis_id=w["id"], agent=agent, prosba=tekst, po_zapisie=nowe)
-            db.aktywnosc(wid, at=w["utworzony_at"], podglad=krok["tekst"])
-        sil.hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
-        sil.rejestr.oglos_zlecenia(wid, nowe)
+def blad(status: int, kod: str, pl: str, en: str):
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"blad": {"kod": kod, "komunikat": pl, "komunikat_en": en}}, status_code=status)
 
 
-def dolacz(router, *, archiwum: Archiwum, hub=None, log: Callable[[str], None] | None = None, silnik=None) -> None:
-    """Trasy kanału Aktualizacje na routerze wtyczki. `hub`: strumień SSE (po „przeczytane” licznik do wszystkich kart)."""
+def odmowa_odczytu(request, log: Callable[[str], None]):
+    """Odpowiedź 403 dla odczytu spoza karty panelu, inaczej None."""
+    skad = (request.headers.get("sec-fetch-site") or "").strip().lower()
+    if not skad or skad in ODCZYT_ZRODLA:
+        return None
+    log(f"jarvo-hq: odczyt odrzucony GET {request.url.path} (sec-fetch-site={skad[:20]})")
+    return blad(403, "csrf", "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
+                "Read refused: the request did not come from the Jarvo dashboard.")
+
+
+async def w_tle(log: Callable[[str], None], fn: Callable, *arg, **kw):
+    """Odczyt albo zapis archiwum w wątku; zajęta albo uszkodzona baza to 503, a nie błąd serwera."""
+    try:
+        return await asyncio.to_thread(fn, *arg, **kw)
+    except sqlite3.Error as e:
+        log(f"jarvo-hq: raporty: {type(e).__name__}")
+        return blad(503, "archiwum", "Archiwum raportów jest niedostępne.", "The report archive is unavailable.")
+
+
+def dolacz(router, *, archiwum: Archiwum, hub=None, log: Callable[[str], None] | None = None) -> None:
+    """Trasy Historii na routerze wtyczki. `hub`: strumień SSE (po „przeczytane” licznik do wszystkich kart)."""
     # import tutaj (bez `from __future__ import annotations`): adnotacja trasy to klasa FastAPI w chwili rejestracji
     from fastapi import Request
-    from fastapi.responses import JSONResponse
 
     log = log or (lambda _m: None)
-
-    def blad(status: int, kod: str, pl: str, en: str):
-        return JSONResponse({"blad": {"kod": kod, "komunikat": pl, "komunikat_en": en}}, status_code=status)
-
-    def obca(request) -> bool:
-        skad = (request.headers.get("sec-fetch-site") or "").strip().lower()
-        if skad and skad not in ODCZYT_ZRODLA:
-            log(f"jarvo-hq: odczyt odrzucony GET {request.url.path} (sec-fetch-site={skad[:20]})")
-            return True
-        return False
-
-    def aktywny():
-        s = silnik() if silnik else None
-        return s if s and s.dziala() else None
-
-    archiwum.silnik = aktywny if silnik else None
-
-    @router.get("/raporty/brief")
-    async def brief(request: Request, od: float, przed: float):
-        if obca(request):
-            return blad(403, "csrf", "Odmowa odczytu.", "Read refused.")
-        if not 0 < przed - od <= PRZEGLAD_OKNO_S:
-            return blad(422, "zle_dane", "Niepoprawny zakres dnia.", "Invalid day range.")
-        try:
-            return await asyncio.to_thread(archiwum.brief, od, przed)
-        except sqlite3.Error as e:
-            log(f"jarvo-hq: brief: {type(e).__name__}")
-            return blad(503, "archiwum", "Brief jest niedostępny.", "The brief is unavailable.")
-
-    @router.post("/raporty/brief/miejsce")
-    async def miejsce(request: Request):
-        try:
-            c = json.loads(await request.body())
-            od, profil = float(c["od"]), c["profil"]
-            if not math.isfinite(od) or not isinstance(profil, str) or len(profil) > 128:
-                raise ValueError
-            await asyncio.to_thread(archiwum.miejsce, od, profil)
-        except (ValueError, KeyError, TypeError, OverflowError):
-            return blad(422, "zle_dane", "Niepoprawne miejsce w briefie.", "Invalid position in the brief.")
-        except sqlite3.Error:
-            return blad(503, "archiwum", "Nie zapisano miejsca.", "Could not save your place.")
-        return {"ok": True}
-
-    @router.post("/raporty/brief")
-    async def odpowiedz(request: Request):
-        try:
-            c = json.loads(await request.body())
-            sprawa, nr, akcja, raport_id = c["sprawa"], c["nr"], c["akcja"], c["raport"]
-            tekst, jezyk = c.get("tekst", ""), c.get("jezyk", "pl")
-            if (type(sprawa) is not int or type(nr) is not int or not 0 < sprawa < 2**63 or not 0 < nr < 2**63
-                    or not isinstance(raport_id, str) or not raport_id
-                    or akcja not in ("wyslij", "jutro", "zamknij") or jezyk not in ("pl", "en")
-                    or not isinstance(tekst, str) or len(tekst) > 8000 or bool(tekst.strip()) != (akcja == "wyslij")):
-                raise ValueError
-        except (ValueError, KeyError, TypeError):
-            return blad(422, "zle_dane", "Sprawdź dane odpowiedzi.", "Check the reply.")
-        s = aktywny()
-        try:
-            if akcja == "wyslij" and not s:
-                raise LookupError
-            krok = await asyncio.to_thread(archiwum.krok, sprawa, nr, akcja, tekst.strip(), s, jezyk, raport_id)
-            if krok:
-                await s.wykonaj_fn(archiwum.przekaz, s, krok)
-                await asyncio.to_thread(archiwum._wyniki, s, krok["klucz"])
-        except ValueError:
-            return blad(409, "zmiana", "Sprawa się zmieniła. Odśwież brief.", "This item changed. Refresh the brief.")
-        except (LookupError, RuntimeError, sqlite3.Error) as e:
-            log(f"jarvo-hq: brief: {type(e).__name__}")
-            return blad(503, "przekaz", "Brak potwierdzenia. Spróbuj ponownie.", "Not confirmed. Try again.")
-        if hub is not None:
-            hub.nadaj("raporty.licznik", {**await asyncio.to_thread(archiwum.licznik), "przeglad": True})
-        return {"ok": True}
 
     @router.get("/raporty")
     async def raporty(request: Request, rodzaj: str | None = None, przed: float | None = None, od: float | None = None,
                       limit: int = LIMIT):
-        if obca(request):
-            return blad(403, "csrf", "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
-                        "Read refused: the request did not come from the Jarvo dashboard.")
+        if odmowa := odmowa_odczytu(request, log):
+            return odmowa
         if rodzaj is not None and not ZADANIE.match(rodzaj):
             return blad(422, "zle_dane", "Niepoprawny rodzaj raportu.", "Invalid report type.")
-        try:
-            return await asyncio.to_thread(archiwum.lista, rodzaj=rodzaj or None, przed=przed, od=od, limit=limit)
-        except sqlite3.Error as e:
-            log(f"jarvo-hq: raporty: {type(e).__name__}")
-            return blad(503, "archiwum", "Archiwum raportów jest niedostępne.", "The report archive is unavailable.")
+        return await w_tle(log, archiwum.lista, rodzaj=rodzaj or None, przed=przed, od=od, limit=limit)
 
     @router.get("/raporty/kalendarz")
     async def kalendarz(request: Request, od: float, do: float):
-        if obca(request):
-            return blad(403, "csrf", "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
-                        "Read refused: the request did not come from the Jarvo dashboard.")
+        if odmowa := odmowa_odczytu(request, log):
+            return odmowa
         if not 0 < do - od <= KALENDARZ_OKNO_S:
             return blad(422, "zle_dane", "Niepoprawny zakres kalendarza (od, do).", "Invalid calendar range (od, do).")
-        try:
-            return await asyncio.to_thread(archiwum.kalendarz, od, do)
-        except sqlite3.Error as e:
-            log(f"jarvo-hq: raporty: {type(e).__name__}")
-            return blad(503, "archiwum", "Archiwum raportów jest niedostępne.", "The report archive is unavailable.")
+        return await w_tle(log, archiwum.kalendarz, od, do)
 
     @router.post("/raporty/przeczytane")
     async def przeczytane(request: Request):
         try:
-            cialo = json.loads(await request.body() or b"{}")
-            do = float(cialo["do"])
+            do = float(json.loads(await request.body() or b"{}")["do"])
         except (ValueError, TypeError, KeyError):
             return blad(422, "zle_dane", "Niepoprawne dane (do).", "Invalid data (do).")
-        try:
-            wynik = await asyncio.to_thread(archiwum.przeczytane, do)
-        except sqlite3.Error as e:
-            log(f"jarvo-hq: raporty: {type(e).__name__}")
-            return blad(503, "archiwum", "Archiwum raportów jest niedostępne.", "The report archive is unavailable.")
-        if hub is not None:
+        wynik = await w_tle(log, archiwum.przeczytane, do)
+        if hub is not None and isinstance(wynik, dict):
             hub.nadaj("raporty.licznik", wynik)
-        return wynik
-
-    @router.get("/raporty/przeglad")
-    async def przeglad(request: Request, od: float, przed: float):
-        if obca(request):
-            return blad(403, "csrf", "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
-                        "Read refused: the request did not come from the Jarvo dashboard.")
-        if not 0 < przed - od <= PRZEGLAD_OKNO_S:
-            return blad(422, "zle_dane", "Niepoprawny zakres dnia (od, przed).", "Invalid day range (od, przed).")
-        try:
-            return await asyncio.to_thread(archiwum.przeglad, od, przed)
-        except sqlite3.Error as e:
-            log(f"jarvo-hq: raporty: {type(e).__name__}")
-            return blad(503, "archiwum", "Archiwum raportów jest niedostępne.", "The report archive is unavailable.")
-
-    @router.post("/raporty/przeglad")
-    async def oznacz(request: Request):
-        try:
-            cialo = json.loads(await request.body() or b"{}")
-            ids, stan = cialo["ids"], cialo["stan"]
-            if (stan not in PRZEGLAD_STANY or not isinstance(ids, list) or not 0 < len(ids) <= PRZEGLAD_IDS_MAKS
-                    or not all(isinstance(i, str) and 0 < len(i) <= 400 for i in ids)):
-                raise ValueError
-        except (ValueError, TypeError, KeyError):
-            return blad(422, "zle_dane", "Niepoprawne dane (ids, stan).", "Invalid data (ids, stan).")
-        try:
-            wynik = await asyncio.to_thread(archiwum.oznacz, ids, stan)
-        except sqlite3.Error as e:
-            log(f"jarvo-hq: raporty: {type(e).__name__}")
-            return blad(503, "archiwum", "Archiwum raportów jest niedostępne.", "The report archive is unavailable.")
-        if hub is not None:
-            hub.nadaj("raporty.licznik", {"nieprzeczytane": wynik["nieprzeczytane"], "przeglad": True})
         return wynik
