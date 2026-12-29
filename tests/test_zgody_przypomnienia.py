@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -59,7 +60,12 @@ def hermes(monkeypatch):
           _get_platform_tools=lambda cfg, platforma: set(h.zestawy[platforma]))
     modul("cron.scheduler", _resolve_cron_disabled_toolsets=lambda cfg: ["cronjob", "clarify"],
           _resolve_cron_enabled_toolsets=wlaczone)
-    modul("cron.jobs", get_job=h.zadania.get, update_job=lambda jid, zmiany: h.zadania[jid].update(zmiany))
+    def znajdz(ref):
+        jid = ref if ref in h.zadania else next((k for k, z in h.zadania.items() if z.get("name") == ref), None)
+        return {**h.zadania[jid], "id": jid} if jid else None
+
+    modul("cron.jobs", get_job=h.zadania.get, update_job=lambda jid, zmiany: h.zadania[jid].update(zmiany),
+          resolve_job_ref=znajdz, AmbiguousJobReference=type("AmbiguousJobReference", (Exception,), {}))
     modul("gateway.session_context", get_session_env=lambda nazwa, domyslne="": h.platforma)
     monkeypatch.setattr(p, "_konfiguracja", dict)
     return h
@@ -69,6 +75,7 @@ def wywolaj(h, **args):
     """Middleware z narzędziem, które zapisuje zadanie jak `cronjob_manage` (update oddaje id tylko w `job`)."""
     def narzedzie(a):
         jid = a.get("job_id") or ID
+        jid = next((k for k, z in h.zadania.items() if z.get("name") == jid), jid)
         z = h.zadania.setdefault(jid, {})
         z.update({k: v for k, v in a.items() if v is not None and k not in ("action", "schedule")})
         if a.get("schedule"):
@@ -118,7 +125,28 @@ def test_zmiana_naprawia_rutyne_z_rozmowy_a_rutyna_z_repo_zostaje_przy_swojej_li
     assert "origin" not in hermes.zadania["jarvo-patrol"] and "deliver" not in hermes.zadania[ID]
     hermes.zestawy["api_server"] = {"file", "phone"}                             # jak domyślna: lista i tak wpisana
     wywolaj(hermes, action="update", job_id=ID, prompt="x")
-    assert hermes.zadania[ID]["enabled_toolsets"] == ["file", "phone"]
+    assert hermes.zadania[ID]["enabled_toolsets"] == ["file"]                    # serwery MCP dokłada Hermes
+
+
+def test_zmiana_nie_dodaje_serwera_mcp_ktorego_rozmowa_nie_ma(hermes):
+    hermes.zestawy.update(api_server={"file", "cronjob"}, cron={"file"})
+    hermes.zadania[ID] = {"prompt": "x"}
+    wywolaj(hermes, action="update", job_id=ID, prompt="y")
+    assert hermes.zadania[ID]["enabled_toolsets"] == ["file", "no_mcp"]
+
+
+def test_zmiana_szanuje_rutyne_z_repo_skrypt_i_nazwe(hermes):
+    hermes.zadania.update({"jarvo-patrol": {"prompt": "x", "deliver": "local"},
+                           ID: {"name": "DM", "prompt": "x"}, "0123456789ab": {"no_agent": True, "script": "a.py"}})
+    wywolaj(hermes, action="update", job_id="jarvo-patrol", deliver="telegram:1")
+    assert hermes.zadania["jarvo-patrol"]["deliver"] == "telegram:1"
+    wywolaj(hermes, action="update", job_id="0123456789ab", schedule="in 2h")
+    assert "enabled_toolsets" not in hermes.zadania["0123456789ab"]
+    wywolaj(hermes, action="update", job_id="0123456789ab", no_agent=False, prompt="x")
+    assert hermes.zadania["0123456789ab"]["enabled_toolsets"] == ["file", "komputer", "terminal"]
+    wywolaj(hermes, action="update", job_id="DM", deliver="all")                 # zadanie wskazane nazwą
+    assert hermes.zadania[ID]["deliver"] == "local"
+    assert hermes.zadania[ID]["enabled_toolsets"] == ["file", "komputer", "terminal"]
 
 
 def test_rozmowa_w_kanale_z_wysylka_dostaje_wynik_w_nim(hermes):
@@ -147,8 +175,20 @@ def test_brak_narzedzia_wychodzi_przy_zakladaniu(hermes, polecenie, brak):
     assert brak in w["uwaga"] and f"job_id={ID}" in w["uwaga"]
 
 
-def test_narzedzia_serwera_mcp_nie_sa_brakiem(hermes):
+def test_narzedzia_serwera_mcp_sa_brakiem_tylko_gdy_go_nie_ma(hermes):
     assert "uwaga" not in wywolaj(hermes, action="create", schedule="in 1h", prompt="Dotknij phone_tap na telefonie.")
+    hermes.mcp = set()
+    for zestaw in hermes.zestawy.values():
+        zestaw.discard("phone")
+    assert "`phone_tap`" in wywolaj(hermes, action="create", schedule="in 1h", prompt="Dotknij phone_tap")["uwaga"]
+    raz = wywolaj(hermes, action="create", schedule="in 1h", prompt="Dotknij phone_tap na telefonie.")["uwaga"]
+    assert "telefonów floty" in raz and "phone_tap" not in raz
+
+
+@pytest.mark.parametrize("polecenie", ["Check in jarvo's computer", "sprawdź komputerem jarva", "use the komputer tool"])
+def test_brak_komputera_bez_wielkich_liter(hermes, polecenie):
+    hermes.zestawy["api_server"].discard("komputer")
+    assert "Komputera" in wywolaj(hermes, action="create", schedule="in 1h", prompt=polecenie)["uwaga"]
 
 
 def prosba(*nazwy):
@@ -192,12 +232,18 @@ def test_to_samo_przypomnienie_drugi_raz_i_sprawdz_bez_ogonkow(sr, monkeypatch):
     assert tz.akcja(zaloz("sprawdz-dm", "every 1h")) == "block" and tz.akcja(zaloz("test")) == "block"
     plik.write_text(json.dumps({"jobs": [{"id": ID, "name": "Lek", "enabled": True, "state": "scheduled"}]}))
     assert tz.akcja(zaloz("lek")) == "block"
+    # brama obsługuje kilka profili: liczy się profil tury, nie HERMES_HOME procesu
+    inny = sr.tmp / "inny"
+    inny.mkdir()
+    monkeypatch.setattr(tz.z, "_hermes_home", lambda: inny)
+    assert zaloz("lek") is None
 
 
 @hermes_prawdziwy
 def test_zalozenie_i_jeden_przebieg_na_prawdziwym_hermesie(tmp_path):
-    """Prawdziwe `cronjob_manage`, zegar harmonogramu i agent z atrapą modelu: zadanie ma terminal rozmowy, używa go,
-    zapisuje odpowiedź, a kolejne takty (nowe procesy) nie uruchamiają go drugi raz."""
+    """Wtyczka wczytana przez Hermesa, `cronjob_manage` jego zwykłą drogą narzędzia, zegar harmonogramu i agent z atrapą
+    modelu: zadanie ma terminal rozmowy, używa go, zapisuje odpowiedź, a kolejne takty (nowe procesy) nie uruchamiają
+    go drugi raz."""
     am = load_script("scripts/atrapa_modelu.py", "jarvo_test_zprz_atrapa")
     serwer = am.Serwer(("127.0.0.1", 0), am.Obsluga)
     threading.Thread(target=serwer.serve_forever, daemon=True).start()
@@ -205,33 +251,50 @@ def test_zalozenie_i_jeden_przebieg_na_prawdziwym_hermesie(tmp_path):
     panel = Swiat(tmp_path)
     home = panel.profil
     panel.db.ustaw_sesje(panel.boczna, "jarvo", "s-1")
+    wtyczka = home / "plugins" / "jarvo-zgody"
+    shutil.copytree(REPO / "zgody" / "plugin", wtyczka, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(REPO / "komputer" / "zgoda_karty.py", wtyczka)
     (home / "config.yaml").write_text(
-        "platform_toolsets:\n  api_server: [file, terminal, cronjob]\n  cron: [file]\n"
+        "platform_toolsets:\n  api_server: [file, terminal, cronjob]\n  cron: [file]\nplugins:\n  enabled: [jarvo-zgody]\n"
         f"model: {{provider: custom, base_url: 'http://127.0.0.1:{serwer.server_port}/v1', default: atrapa}}\n",
         encoding="utf-8")
     zaloz = f"""
-import importlib.util, json, sys
+import json, os, sys
 sys.path[:0] = [{HERMES_SRC!r}]
-spec = importlib.util.spec_from_file_location("p", {str(REPO / "zgody/plugin/przypomnienia.py")!r})
-p = importlib.util.module_from_spec(spec); spec.loader.exec_module(p)
+os.environ["HERMES_EXEC_ASK"] = "1"          # jak brama panelu: po drugiej stronie jest właściciel
+from hermes_cli.plugins import discover_plugins
+discover_plugins()
 from gateway.session_context import set_session_vars
 set_session_vars(platform="api_server", chat_id="s-1")
-import tools.cronjob_tools as ct
-from cron.jobs import get_job, update_job
+import tools.cronjob_tools
+from tools.calls import handle_function_call
+from cron.jobs import get_job
 from cron.scheduler import _resolve_cron_enabled_toolsets
-from agent import conversation_loop as petla
+from hermes_cli.config import load_config
+def wolaj(**a):
+    return json.loads(handle_function_call("cronjob_manage", a, session_id="s-1"))
 def nowe(**a):
-    return json.loads(p.rutyna_z_rozmowy("cronjob_manage", {{"action": "create", "schedule": "in 1m", **a}},
-                                         ct._cronjob_handler, session_id="s-1"))
+    w = wolaj(**{{"action": "create", "schedule": "in 1m", **a}})
+    assert w.get("success"), w
+    return w
 w = nowe(name="DM", prompt='Sprawdź. [narzedzie:terminal {{"command": "echo dziala-$((40+2))"}}]', deliver="all")
 z = get_job(w["job_id"])
 b = nowe(name="GIMP", prompt="Otwórz GIMP na pulpicie.", schedule="in 5h")
-u = json.loads(p.rutyna_z_rozmowy("cronjob_manage", {{"action": "update", "job_id": b["job_id"], "prompt": "Zamknij."}},
-                                  ct._cronjob_handler, session_id="s-1"))
+u = wolaj(action="update", job_id=b["job_id"], prompt="Zamknij.")
 print(json.dumps({{"id": w["job_id"], "z": z, "wynik": w.get("wynik"), "uwaga": w.get("uwaga"), "pulpit": b.get("uwaga"),
     "po_zmianie": u.get("uwaga"), "zmiana": u["success"],
-    "narzedzia": _resolve_cron_enabled_toolsets(z, p._konfiguracja()),
-    "petla": callable(petla._invalid_tool_name_error_content)}}))
+    "narzedzia": _resolve_cron_enabled_toolsets(z, load_config())}}))
+"""
+    brak = f"""
+import json, os, sys
+sys.path[:0] = [{HERMES_SRC!r}]
+from hermes_cli.plugins import discover_plugins
+discover_plugins()
+from agent import conversation_loop as petla
+w = [petla._invalid_tool_name_error_content("terminal", ["read_file"])]
+os.environ["HERMES_CRON_SESSION"] = "1"
+w.append(petla._invalid_tool_name_error_content("terminal", ["read_file"]))
+print(json.dumps(w))
 """
     takt = f"""
 import sys
@@ -266,10 +329,12 @@ print("koniec", pid)
     try:
         w = json.loads(uruchom(zaloz))
         z = w["z"]
-        assert z["deliver"] == "local" and z["catch_up"] is True and w["uwaga"] is None and w["petla"]
+        assert z["deliver"] == "local" and z["catch_up"] is True and w["uwaga"] is None
         assert z["origin"] == {"platform": "api_server", "chat_id": "s-1"} and "tej rozmowy" in w["wynik"]
         assert {"terminal", "file"} <= set(w["narzedzia"]) and "cronjob" not in w["narzedzia"]
         assert "pulpitu" in w["pulpit"] and w["zmiana"] and w["po_zmianie"] is None
+        rozmowa, rutyna = json.loads(uruchom(brak))
+        assert p.JEDNO_ZDANIE in rutyna and p.JEDNO_ZDANIE not in rozmowa
         jobs = home / "cron" / "jobs.json"
         dane = json.loads(jobs.read_text(encoding="utf-8"))          # termin minął godzinę temu: komputer był wyłączony
         for x in dane["jobs"]:

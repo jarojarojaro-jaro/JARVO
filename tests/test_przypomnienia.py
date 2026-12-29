@@ -197,21 +197,19 @@ def test_dlugie_przypomnienie_jest_na_osi_floty_i_zamyka_je_ten_sam_raport(s):
                             kanban_db=s.tmp / "brak.db", raporty_db=s.tmp / "state" / "raporty.db",
                             telefony=s.tmp / "brak.json", zegar=lambda: s.teraz)
 
-    def na_osi():
-        s.teraz += 60                                              # nowe katalogi baz przegląda co jakiś czas
-        zbieracz.zbierz(s.teraz)
+    def na_osi(teraz):
+        s.teraz = teraz
+        zbieracz.zbierz(teraz)
         return [(w["tytul"], w["stan"], w["start_at"], w["watek_id"], w["wynik"])
                 for w in map(dict, zbieracz._baza().execute("SELECT * FROM zadania"))]
     s.zadania(zadanie("abcdef012345", enabled=True, state="scheduled"))
     s.wykonanie("e1", "abcdef012345", "running")
-    s.teraz = T + 200
-    assert na_osi() == []
-    s.teraz = T + 300
-    assert na_osi() == [("Sprawdź DM", "w_toku", T, s.boczna, "")]
+    assert na_osi(T + 299.9) == []
+    assert na_osi(T + 300) == [("Sprawdź DM", "w_toku", T, s.boczna, "")]
     s.odpowiedz("abcdef012345", "Andre odpisał.", ts=s.teraz)
     s.wykonanie("e1", "abcdef012345", "completed", koniec=s.teraz)
     s.runda()
-    assert na_osi() == [("Sprawdź DM", "gotowe", T, s.boczna, "Andre odpisał.")]
+    assert na_osi(s.teraz + 60) == [("Sprawdź DM", "gotowe", T, s.boczna, "Andre odpisał.")]
     assert s.teksty(s.boczna) == ["Andre odpisał."]
 
 
@@ -252,6 +250,72 @@ def test_nieudany_start_ma_nazwe_przypomnienia_a_nie_identyfikator():
     r = pr.nic_nowego("# Cron Job: Sprawdź DM\n\nError: script timed out\n", "Sprawdź DM")
     assert r["blad"] and r["tekst"] == "script timed out"
     assert pr.nic_nowego("  \n", "Sprawdź DM") is None             # plik jeszcze pusty: następna runda
+
+
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+@pytest.mark.parametrize("tresc,powod", [
+    ("# Cron Job: DM\n\n**Job ID:** abc\n**Run Time:** 2026-12-23\n\nError: script timed out\n", "script timed out"),
+    ("# Cron Job: abc (FAILED)\n\n**Job ID:** abc\n\nworker exited early\n", "worker exited early"),
+    ("# Cron Job: DM\n\n**Job ID:** abc\n\n**Status:** BLOCKED\n\n**Reason:** no key\n", "no key"),
+    ("# Cron Job: DM\n\n**Job ID:** abc\n\n## Prompt\n\nCheck wakeAgent=false\n**Status:** silent\n", None),
+    ("# Cron Job: DM\n\n**Job ID:** abc\n\n## Prompt\n\nx\n\nError: to cytat z polecenia\n", None),
+])
+def test_blad_z_metadanymi_i_uciety_zapis_nie_sa_sukcesem(tresc, powod, jezyk):
+    assert pr.nic_nowego(tresc, "DM", jezyk) == {
+        "nazwa": "DM", "tekst": powod or pr.zdanie("puste", jezyk, nazwa="DM"), "blad": True}
+
+
+def test_pusty_zapis_przerwanej_pracy_nie_milczy(s):
+    s.zadania(zadanie("abcdef012345", nazwa="DM"))
+    s.zapis("abcdef012345", "")
+    s.wykonanie("e1", "abcdef012345", "failed", koniec=T + 30)
+    s.runda()
+    assert s.teksty(s.boczna) == []
+    s.runda(600)
+    s.runda()
+    assert s.teksty(s.boczna) == ["DM: praca przerwała się w trakcie, więc nie mam wyniku."]
+
+
+def test_zapis_z_zegarem_tuz_przed_terminem_to_wynik(s):
+    s.zadania(zadanie("abcdef012345"))
+    s.odpowiedz("abcdef012345", "Andre odpisał.", ts=T - 0.004)
+    s.wykonanie("e1", "abcdef012345", "completed", koniec=T + 1)
+    s.runda()
+    s.runda(600)
+    assert s.teksty(s.boczna) == ["Andre odpisał."]
+
+
+def test_praca_dluzsza_niz_doba_nie_jest_zgubiona_a_jej_przerwanie_dochodzi(s):
+    s.zadania(zadanie("abcdef012345", nazwa="DM", prompt="Check whether Andre has replied."))
+    s.wykonanie("e1", "abcdef012345", "running")
+    s.runda(3600)
+    s.runda(100_000)
+    assert s.teksty(s.boczna) == []
+    s.wykonanie("e1", "abcdef012345", "unknown", koniec=s.teraz)     # Hermes stwierdził śmierć wykonawcy
+    s.runda(pr.ZAPIS_S - 1)
+    assert s.teksty(s.boczna) == []
+    s.runda(31)
+    assert s.teksty(s.boczna) == ["DM: the work was interrupted, so I have no result."]
+    assert pr.przepadle(s.profil, pr.zadania(s.profil), s.teraz + 86_500) == []
+
+
+def test_usunieta_rozmowa_agenta_spoza_listy_oddaje_wynik_u_koordynatora(s):
+    s.db.ustaw_sesje(s.boczna, "jarvo-web", "s-web")
+    s.db.zmien_czlonka(s.glowna, "jarvo", widzial_at=T + 45)
+    s.profil = s.profil.parent / "jarvo-web"
+    (s.profil / "cron").mkdir(parents=True)
+    s.zadania(zadanie("abcdef012345", "s-web"), zadanie("web-raport", None))
+    s.odpowiedz("abcdef012345", "Strona działa.")
+    s.odpowiedz("web-raport", "Raport z repo.")                    # rutyna bez rozmowy zostaje w Aktualizacjach
+    s.db.usun(s.boczna)
+    s.runda()
+    assert s.teksty(s.glowna) == ["Strona działa."]
+
+
+@pytest.mark.parametrize("jezyk,zdanie", [
+    ("en", "Reminder: not done (HTTP 500)."), ("pl", "Przypomnienie: nie zrobiłem tego (HTTP 500).")])
+def test_blad_bez_nazwy_w_jezyku_polecenia(jezyk, zdanie):
+    assert rc.zdanie_bledu({"tekst": "HTTP 500", "jednorazowa": True, "jezyk": jezyk}) == zdanie
 
 
 def test_cykliczna_rutyna_z_rozmowy_milczy_gdy_nic_nowego_a_ten_sam_wynik_oddaje_za_kazdym_razem(s):
@@ -326,16 +390,25 @@ def test_rutyna_z_repo_i_innego_kanalu_nie_ma_rozmowy(s):
 
 @pytest.mark.parametrize("tekst,jezyk", [
     ("Check whether Andre has replied", "en"), ("Remind me to call mom at 5pm", "en"),
-    ("Sprawdź DM", "pl"), ("sprawdz dm na instagramie", "pl"), ("DM", "pl"), ("Take the Żabka order", "pl"),
+    ("Sprawdź DM", "pl"), ("sprawdz dm na instagramie", "pl"), ("DM", "pl"), ("Take the Żabka order", "en"),
+    ("Remind me to call Paweł about the meeting in Kraków", "en"), ("Zadzwoń do Łukasza", "pl"),
+    ("Weź lek", "pl"), ("sprawdz to w the New York Times", "pl"),
 ])
 def test_jezyk_zdania_z_polecenia(tekst, jezyk):
     assert pr.jezyk(tekst) == jezyk
 
 
-def test_krotkie_polecenie_bierze_jezyk_wlasciciela(s):
+def test_krotkie_polecenie_bierze_jezyk_wlasciciela(s, monkeypatch):
+    monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
     s.zadania(zadanie("abcdef012345", nazwa="DM", prompt="DM Andre"), zadanie("0123456789ab", prompt="Sprawdź DM"))
     assert pr.zadania(s.profil)["abcdef012345"]["jezyk"] == "pl"
     user = s.tmp / "dane" / "jarvo" / "knowledge" / "user" / "USER.md"
     user.parent.mkdir(parents=True)
     user.write_text("# Owner\n- Language: English\n", encoding="utf-8")
     assert {k: v["jezyk"] for k, v in pr.zadania(s.profil).items()} == {"abcdef012345": "en", "0123456789ab": "pl"}
+    inny = s.tmp / "inny-skarbiec"
+    monkeypatch.setenv("JARVO_KNOWLEDGE_DIR", str(inny))
+    assert pr.zadania(s.profil)["abcdef012345"]["jezyk"] == "pl"
+    (inny / "user").mkdir(parents=True)
+    (inny / "user" / "USER.md").write_text("- Język: angielski\n", encoding="utf-8")
+    assert pr.zadania(s.profil)["abcdef012345"]["jezyk"] == "en"

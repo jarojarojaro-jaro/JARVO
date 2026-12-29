@@ -4000,9 +4000,8 @@ RAZ = re.compile(r"in\s+\d|\d{4}-\d{2}-\d{2}", re.I)          # harmonogram jedn
 
 
 def _rutyny_profilu() -> List[Dict[str, Any]]:
-    home = os.environ.get("HERMES_HOME")
-    try:
-        dane = json.loads((Path(home) / "cron" / "jobs.json").read_text(encoding="utf-8")) if home else {}
+    try:        # profil tej tury, nie procesu: jedna brama obsługuje wiele profili
+        dane = json.loads((_hermes_home() / "cron" / "jobs.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return []
     jobs = dane.get("jobs") if isinstance(dane, dict) else dane

@@ -54,8 +54,9 @@ _BLAD_PRZYPOMNIENIA = {
 def zdanie_bledu(rap: Mapping) -> str:
     """Błąd rutyny jednym zdaniem zamiast śladu stosu Pythona (11.12 Mac właściciela: w rozmowie Jarva stał
     „Traceback … cron/scheduler.py …”); pełny tekst zostaje w pliku raportu (`dane.plik`, „Szczegóły”)."""
-    nazwa = str(rap.get("nazwa") or "Rutyna")
     przypomnienie = bool(rap.get("sesja") or rap.get("jednorazowa"))
+    en = przypomnienie and rap.get("jezyk") == "en"
+    nazwa = str(rap.get("nazwa") or ("Reminder" if en else "Przypomnienie" if przypomnienie else "Rutyna"))
     if przypomnienie and str(rap.get("tekst") or "").startswith(f"{nazwa}: "):
         return str(rap["tekst"])               # gotowe zdanie (przypomnienia.przepadle): nie ruszyło albo się przerwało
     linie = [x.strip() for x in str(rap.get("tekst") or "").splitlines() if x.strip()]
@@ -65,7 +66,7 @@ def zdanie_bledu(rap: Mapping) -> str:
         ostatnia = ""
     ostatnia = _MYSLNIK_RE.sub(": ", ostatnia).strip()
     if przypomnienie:
-        milczy, z_powodem, bez, potem = _BLAD_PRZYPOMNIENIA["en" if rap.get("jezyk") == "en" else "pl"]
+        milczy, z_powodem, bez, potem = _BLAD_PRZYPOMNIENIA["en" if en else "pl"]
         if _MODEL_MILCZY.search(ostatnia):
             return f"{nazwa}: {milczy}{'' if rap.get('jednorazowa') else potem}"
         return f"{nazwa}: {z_powodem.format(ostatnia[:160].rstrip('. ')) if ostatnia else bez}"
@@ -150,12 +151,16 @@ class Serwis:
 
     # ------------------------------------------------------------------------------------------- raporty rutyn
     def _rozmowa_raportu(self, rap: Mapping, r: Mapping | None) -> str | None:
-        """Rozmowa, w której powstało przypomnienie; bez niej, po usunięciu albo w koszu główna rozmowa agenta."""
+        """Rozmowa, w której powstało przypomnienie; bez niej, po usunięciu albo w koszu główna rozmowa agenta, a gdy
+        agent jej nie ma (spoza listy rozmówców), główna rozmowa koordynatora."""
         if rap.get("sesja"):
             z_sesji = self.db.watek_sesji(str(r["cel"] if r else rap.get("profil")), str(rap["sesja"]))
             w = self.db.watek(z_sesji[0]) if z_sesji else None
             if w and not w.get("usuniety_at"):
                 return w["id"]
+        if rap.get("sesja") and (not r or not r.get("watek_id") or r.get("usuniety_at")):
+            k = next((k for k in self._lista if k.get("profil") == "jarvo"), None)
+            r = self.db.rozmowca(k["klucz"]) if k else None
         return r["watek_id"] if r and not r.get("usuniety_at") else None
 
     def raporty(self, raporty: Iterable[Mapping]) -> int:
@@ -176,9 +181,9 @@ class Serwis:
             at = max([float(rap["ts"])] + [float(w["utworzony_at"]) for w in ostatni])
             # raport zapisany w trakcie tury agenta, a wpisany po niej: późniejszy niż „widział do”, inaczej agent
             # nie dostałby go w bloku kontekstu następnej wiadomości
-            czlonek = self.db.czlonek(wid, agent)
-            if czlonek and float(czlonek.get("widzial_at") or 0) >= at:
-                at = float(czlonek["widzial_at"]) + 0.001
+            widzial = max((float(c.get("widzial_at") or 0) for c in self.db.czlonkowie(wid)), default=0.0)
+            if widzial >= at:
+                at = widzial + 0.001
             profil, zadanie, stem = str(rap["id"]).split("/", 2)
             plik = self.dane / "profiles" / profil / "cron" / "output" / zadanie / f"{stem}.md"
             w = self.db.dodaj_raport(

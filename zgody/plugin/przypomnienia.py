@@ -31,7 +31,7 @@ WZMIANKI = (
     ("phone", "telefonów floty", re.compile(
         r"\btelefon(?:ie|ach|ami|em|ów|u|y)?\b|\bphones?\b|\bmcp__phone__|\bsms", re.I)),
     ("komputer", "Komputera", re.compile(
-        r"\bnarzędzi\w+ `?komputer|\bKomputer\w* Jarva|\bJarvo(?:'s)? Computer|\b`?komputer`? tool\b")),
+        r"\bnarzędzi\w+ `?komputer|\bkomputer\w* Jarva|\bJarvo(?:['’]s)? computer|\bkomputer`? tool\b", re.I)),
     ("pulpit", "pulpitu", re.compile(r"\bpulpi[tc]\w*|\bdesktop\b", re.I)),
     ("cronjob", "zakładania rutyn", re.compile(
         r"\bcronjob|\bzałóż\s+(?:\w+\s+)?rutyn|\bustaw\s+(?:\w+\s+)?przypomnieni"
@@ -59,7 +59,11 @@ def zapamietaj_narzedzia(session_id: str = "", request: Any = None, **_: Any) ->
 def straznik_pulpitu(narzedzie: str, args: Dict[str, Any], session_id: str) -> Optional[Dict[str, str]]:
     """Program z oknem uruchamia polecenia systemu (makro, konsola, menedżer plików), więc pulpit wymaga terminala.
     Sesja, której listy narzędzi nie znamy, przechodzi."""
-    if narzedzie != "pulpit" or _TERMINAL.get(session_id, True):
+    if narzedzie != "pulpit":
+        return None
+    with _BLOKADA:
+        terminal = _TERMINAL.get(session_id, True)
+    if terminal:
         return None
     akcje = ({str(k.get("akcja")) for k in args.get("kroki") or [] if isinstance(k, dict)}
              or {str(args.get("akcja") or "zobacz")})
@@ -75,15 +79,16 @@ def _konfiguracja() -> dict:
     return load_config() or {}
 
 
-def narzedzia_rozmowy(cfg: dict, platforma: str) -> Optional[List[str]]:
-    """Toolsety rozmowy dla rutyny; None = rutyna bez własnej listy dostaje dokładnie te same. Serwerów MCP zwykle nie
-    wymieniamy, bo Hermes dokłada wszystkie włączone, a wymieniony i chwilowo niedostępny zatrzymałby całą rutynę;
-    wymieniamy je, gdy rozmowa ma tylko część z nich albo nie ma nic poza nimi."""
+def narzedzia_rozmowy(cfg: dict, platforma: str, zalozenie: bool = True) -> Optional[List[str]]:
+    """Toolsety rozmowy dla rutyny; None (tylko przy zakładaniu, bo przy zmianie znaczy „bez zmian”) = rutyna bez
+    własnej listy dostaje dokładnie te same. Serwerów MCP zwykle nie wymieniamy, bo Hermes dokłada wszystkie włączone,
+    a wymieniony i chwilowo niedostępny zatrzymałby całą rutynę; wymieniamy je, gdy rozmowa ma tylko część z nich albo
+    nie ma nic poza nimi."""
     from cron.scheduler import _resolve_cron_disabled_toolsets
     from tools.toolsets import _get_platform_tools, enabled_mcp_server_names
     poza, serwery = set(_resolve_cron_disabled_toolsets(cfg)), set(enabled_mcp_server_names(cfg))
     rozmowa = set(_get_platform_tools(cfg, platforma)) - poza
-    if rozmowa == set(_get_platform_tools(cfg, "cron")) - poza:
+    if zalozenie and rozmowa == set(_get_platform_tools(cfg, "cron")) - poza:
         return None
     mcp = {s for s in serwery if s in rozmowa or f"mcp-{s}" in rozmowa}
     toolsety = sorted(rozmowa - serwery - {f"mcp-{s}" for s in serwery})
@@ -98,30 +103,38 @@ def braki(polecenie: str, zadanie: dict, cfg: dict) -> List[str]:
     from tools.registry import registry
     ma = {t[4:] if t.startswith("mcp-") else t for t in _resolve_cron_enabled_toolsets(zadanie, cfg)}
     ma -= set(_resolve_cron_disabled_toolsets(cfg))
-    brak = [opis for toolset, opis, wzor in WZMIANKI if toolset not in ma and wzor.search(polecenie)]
-    znane = {t for t, _, _ in WZMIANKI}
+    zgloszone = {toolset: opis for toolset, opis, wzor in WZMIANKI if toolset not in ma and wzor.search(polecenie)}
+    brak = list(zgloszone.values())
     for nazwa in sorted(set(NAZWA_NARZEDZIA.findall(polecenie)) & set(registry.get_all_tool_names())):
         toolset = str(registry.get_toolset_for_tool(nazwa) or "")
         toolset = toolset[4:] if toolset.startswith("mcp-") else toolset
-        if toolset and toolset not in ma and toolset not in znane:
+        if toolset and toolset not in ma and toolset not in zgloszone:
             brak.append(f"`{nazwa}`")
     return brak
+
+
+def _zadanie(ref: Any) -> dict:
+    """Zapisane zadanie po id albo nazwie, jak w `cronjob_manage`; {} dla nieznanego i niejednoznacznego."""
+    from cron.jobs import AmbiguousJobReference, resolve_job_ref
+    try:
+        return resolve_job_ref(str(ref or "")) or {}
+    except AmbiguousJobReference:
+        return {}
 
 
 def _przygotuj(args: Dict[str, Any], platforma: str, cfg: dict) -> Dict[str, Any]:
     zalozenie = args["action"] == "create"
     nowe = dict(args)
+    zadanie = {} if zalozenie else _zadanie(args.get("job_id"))
+    if not zalozenie and not Z_ROZMOWY.fullmatch(str(zadanie.get("id") or "")):
+        return nowe
     if zalozenie or args.get("deliver") is not None:
         nowe["deliver"] = "local" if platforma in BEZ_WYSYLKI else "origin"
     if zalozenie and args.get("catch_up") is None:
         nowe["catch_up"] = True
-    if args.get("no_agent") or not (zalozenie or Z_ROZMOWY.fullmatch(str(args.get("job_id") or ""))):
-        return nowe
-    toolsety = narzedzia_rozmowy(cfg, platforma)
-    if toolsety is None and not zalozenie:       # przy zmianie pominięta lista znaczy „bez zmian”, a nie „domyślna”
-        from tools.toolsets import _get_platform_tools
-        toolsety = sorted(_get_platform_tools(cfg, "cron"))
-    nowe["enabled_toolsets"] = toolsety
+    bez_agenta = args.get("no_agent")
+    if not (zadanie.get("no_agent") if bez_agenta is None else bez_agenta):
+        nowe["enabled_toolsets"] = narzedzia_rozmowy(cfg, platforma, zalozenie)
     return nowe
 
 

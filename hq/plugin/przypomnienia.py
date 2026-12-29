@@ -11,6 +11,7 @@ nie widać, język właściciela.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 from datetime import datetime
@@ -19,7 +20,8 @@ from typing import Any, Mapping
 
 START_S = 180.0            # tyle po terminie harmonogram ma na start (takt 60 s i start procesu wykonawcy)
 ZAPIS_S = 120.0            # tyle po końcu wykonania raport ma na zapis
-WSTECZ_S = 86400.0         # starsze terminy to historia
+WSTECZ_S = 86400.0         # starsze terminy i końce pracy to historia
+LUZ_S = 60.0               # wykonanie i jego zapis mogą mieć czas odrobinę sprzed terminu (zegar pliku)
 BEZ_ODPOWIEDZI = "(No response generated)"          # Hermes cron/scheduler.py: tura bez końcowej odpowiedzi
 
 ZDANIA = {
@@ -35,30 +37,34 @@ ZDANIA = {
            "puste": "{nazwa}: the work ended without an answer."},
 }
 _POLSKIE = re.compile(r"[ąćęłńóśźż]", re.I)
+_SLOWO = re.compile(r"[^\W\d_]+")
 _ANGIELSKI = re.compile(r"^\s*-?\s*(?:Język|Language):\s*(?:angielski|english|en)\b", re.I | re.M)   # jak tematy.py
 _SLOWA = {"en": frozenset("the a an and or if is are was to of for in on at my your me i it with from about this that "
                           "please check remind reminder tell whether has have any new write send take drink call pay buy "
                           "you do be when what how time day meeting".split()),
-          "pl": frozenset("i w z na do o od po za czy to jest nie co jak mi mnie dla oraz albo ze lub sprawdz przypomnij "
+          "pl": frozenset("a i on w z na do o od po za czy to jest nie co jak mi mnie dla oraz albo ze lub sprawdz przypomnij "
                           "przypomnienie napisz wyslij powiedz nowe nowego jego jej".split())}
 _NAGLOWEK = re.compile(r"^# Cron Job: (.+?)(?: \(FAILED\))?$", re.M)
 _STATUS = re.compile(r"^\*\*Status:\*\* (.*)$", re.M)
 _POWOD = re.compile(r"^\*\*(?:Reason|Scanner result):\*\* (.+)$", re.M)
-_BLAD = re.compile(r"^(?:[^\n]*\n)\s*Error: (.+)$", re.S)
+_METADANE = r"(?:\s*\*\*[^*\n]+:\*\*[^\n]*\n)*\s*"
+_BLAD = re.compile(rf"{_METADANE}Error: (.+)", re.S)
 _KOLUMNY = "id, status, COALESCE(started_at, claimed_at) AS start, finished_at AS koniec"
 
 
 def jezyk(tekst: str, profil: Path | None = None) -> str:
     """Język polecenia; gdy sam tekst go nie zdradza („DM”), język właściciela z USER.md skarbca."""
-    if _POLSKIE.search(tekst):
-        return "pl"
-    slowa = re.findall(r"[a-z]+", tekst.lower())
-    en, pl = (sum(s in _SLOWA[j] for s in slowa) for j in ("en", "pl"))
+    en = pl = 0
+    for linia in tekst.splitlines():
+        for i, slowo in enumerate(_SLOWO.findall(linia)):
+            en += slowo.lower() in _SLOWA["en"]
+            # polskie litery w nazwie własnej („Paweł”, „Kraków”) nie mówią nic o języku zdania
+            pl += slowo.lower() in _SLOWA["pl"] or bool(_POLSKIE.search(slowo) and (i == 0 or slowo[0].islower()))
     if en != pl or profil is None:
         return "en" if en > pl else "pl"
     try:
-        user = (Path(profil).parent.parent / "jarvo" / "knowledge" / "user" / "USER.md").read_text(
-            encoding="utf-8", errors="replace")
+        skarbiec = os.environ.get("JARVO_KNOWLEDGE_DIR") or Path(profil).parent.parent / "jarvo" / "knowledge"
+        user = (Path(skarbiec) / "user" / "USER.md").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return "pl"
     return "en" if _ANGIELSKI.search(user[:20000]) else "pl"
@@ -117,26 +123,30 @@ def nic_nowego(tresc: str, nazwa: str, jezyk: str = "pl") -> dict | None:
         if not odpowiedz or odpowiedz == BEZ_ODPOWIEDZI:
             return {"nazwa": nazwa, "tekst": BEZ_ODPOWIEDZI, "blad": True}
         return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}
-    st = _STATUS.search(tresc)
+    glowa = tresc.partition("\n## Prompt\n")[0]           # polecenie może cytować znaczniki harmonogramu
+    st = _STATUS.search(glowa)
     if st:
         if st[1].startswith(("silent", "no_change")):
             return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}
         powod = _POWOD.search(tresc)
         reszta = tresc[st.end():].strip()
         return {"nazwa": nazwa, "tekst": powod[1].strip() if powod else reszta or st[1].strip(), "blad": True}
-    if m and tresc[m.start():m.end()].endswith("(FAILED)"):
-        return {"nazwa": nazwa, "tekst": tresc[m.end():].strip() or BEZ_ODPOWIEDZI, "blad": True}
-    blad = _BLAD.match(tresc) if m else None
+    if m and m[0].endswith("(FAILED)"):
+        reszta = re.sub(rf"\A{_METADANE}", "", tresc[m.end():] + "\n").strip()
+        return {"nazwa": nazwa, "tekst": reszta or BEZ_ODPOWIEDZI, "blad": True}
+    blad = _BLAD.match(glowa, m.end()) if m else None
     if blad:
         return {"nazwa": nazwa, "tekst": blad[1].strip(), "blad": True}
-    if "wakeAgent=false" in tresc:
+    if "wakeAgent=false" in glowa:
         return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}
     return {"nazwa": nazwa, "tekst": zdanie("puste", jezyk, nazwa=nazwa), "blad": True}
 
 
 def _jest_raport(profil: Path, zadanie: str, od: float) -> bool:
+    """Czy zadanie zapisało coś od tej chwili; pusty plik to przerwany zapis, a nie wynik."""
     try:
-        return any(p.stat().st_mtime >= od for p in (profil / "cron" / "output" / zadanie).glob("*.md"))
+        return any(st.st_mtime >= od and st.st_size
+                   for st in (p.stat() for p in (profil / "cron" / "output" / zadanie).glob("*.md")))
     except OSError:
         return False
 
@@ -144,13 +154,14 @@ def _jest_raport(profil: Path, zadanie: str, od: float) -> bool:
 def przepadle(profil: Path, zadania: Mapping[str, Mapping], teraz: float, od: float = 0.0) -> list[dict]:
     """Jednorazowe przypomnienia, które nie ruszyły o czasie albo skończyły się bez zapisu: [{zadanie, klucz, nazwa,
     powod}], `powod` = całe zdanie, `klucz` stały dla tego terminu i wykonania. Zatrzymane przez właściciela (`cancelled`,
-    wstrzymane) nie są awarią. `od`: start panelu; brama wstaje razem z nim i też dostaje START_S na nadrobienie.
-    Nieczytelna baza wykonań rzuca sqlite3.Error: brak odczytu to nie brak startu."""
+    wstrzymane) nie są awarią, a praca w toku nie jest zgubiona, choćby trwała dobę: przerwaną oznacza w księdze Hermes.
+    `od`: start panelu; brama wstaje razem z nim i też dostaje START_S na nadrobienie. Nieczytelna baza wykonań rzuca
+    sqlite3.Error: brak odczytu to nie brak startu."""
     profil = Path(profil)
     kandydaci = [(id_, z) for id_, z in zadania.items()
                  if z["jednorazowe"] and z["termin"] is not None
-                 and max(z["termin"], od) + START_S <= teraz <= z["termin"] + WSTECZ_S
-                 and not _jest_raport(profil, id_, z["termin"])]
+                 and max(z["termin"], od) + START_S <= teraz
+                 and not _jest_raport(profil, id_, z["termin"] - LUZ_S)]
     if not kandydaci:
         return []
     out = []
@@ -161,12 +172,14 @@ def przepadle(profil: Path, zadania: Mapping[str, Mapping], teraz: float, od: fl
             # wykonania sprzed terminu należą do wcześniejszego terminu przestawionego przypomnienia
             w = next((x for x in db.execute(f"SELECT {_KOLUMNY} FROM executions WHERE job_id = ? "
                                             "ORDER BY claimed_at DESC LIMIT 1", (id_,))
-                      if (_czas(x[2]) or 0) >= z["termin"] - 60), None) if db else None
-            koniec = _czas(w[3]) if w else None
+                      if (_czas(x[2]) or 0) >= z["termin"] - LUZ_S), None) if db else None
+            koniec = (_czas(w[3]) or _czas(w[2])) if w else None
+            if max(z["termin"], koniec or 0) + WSTECZ_S < teraz:
+                continue
             if (w is None and z["wlaczone"]) or (w and w[1] == "missed"):
                 klucz = f"nie-ruszylo-{int(z['termin'])}"
                 wzor = "czeka" if w is None and z["nadrabia"] else "minelo"
-            elif w and koniec is not None and koniec + ZAPIS_S <= teraz and w[1] in ("failed", "unknown", "completed"):
+            elif w and w[1] in ("failed", "unknown", "completed") and koniec + ZAPIS_S <= teraz:
                 klucz, wzor = str(w[0]), "puste" if w[1] == "completed" else "przerwane"
             else:
                 continue
