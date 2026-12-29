@@ -30,7 +30,7 @@ from typing import Callable
 WZOR_SCOPE = re.compile(r"hermes-worker-kanban-(t_[0-9a-f]+)-run-(\d+|missing)\.scope")
 ZAPAS = 120.0                  # sekundy po końcu przebiegu: agent kończy zapisy, Hermes zamyka sesję
 STANY_ZAMKNIETE = ("done", "archived")
-KARTA = re.compile(r"t_[0-9a-f]{4,32}")
+KARTA = re.compile(r"t_[0-9a-f]{2,32}")      # same cyfry szesnastkowe, bo numer idzie do wzorca nazwy scope
 PLIK_ODWOLANYCH = Path("jarvo") / "state" / "odwolane-zadania.json"
 CZAS_NA_KONIEC = 4.0           # sekundy na SIGTERM przy odwołaniu, potem SIGKILL całego scope
 GRUPY = Path("/sys/fs/cgroup/user.slice")
