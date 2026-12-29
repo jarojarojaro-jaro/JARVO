@@ -150,6 +150,41 @@ def test_przerwanie_konczy_drzewo(drzewo, sygnal):
     assert _zywi(drzewo) == []
 
 
+def test_blad_grupowania_nie_przejmuje_ctrl_c(monkeypatch):
+    przed = signal.getsignal(signal.SIGINT)
+    procesy = []
+    system, opcje = proces.WINDOWS, proces.uruchomienie()
+
+    def odmowa(proc):
+        # Zawodzi tylko dołączenie do zadania. Zatrzymanie procesu wykonuje prawdziwy system.
+        proces.WINDOWS = system
+        procesy.append(proc)
+        raise OSError("job refused")
+
+    monkeypatch.setattr(proces, "WINDOWS", True)
+    monkeypatch.setattr(proces, "uruchomienie", lambda: opcje)
+    monkeypatch.setattr(proces, "_zadanie", odmowa)
+    try:
+        with pytest.raises(OSError, match="job refused"):
+            proces.przechwyc([sys.executable, "-c", "import time; time.sleep(8)"], limit=2)
+        assert signal.getsignal(signal.SIGINT) is przed and procesy[0].poll() is not None
+    finally:
+        signal.signal(signal.SIGINT, przed)
+
+
+def test_powolny_dziennik_odbiera_takze_ostatnia_linie(monkeypatch):
+    monkeypatch.setattr(proces, "TAKT", 0.02)
+    monkeypatch.setattr(proces, "RESZTKI_S", 0.04)
+    linie = []
+
+    def log(w):
+        linie.append(w)
+        time.sleep(0.02)
+
+    kod = proces.strumien([sys.executable, "-c", "for n in range(18): print(n)"], log, limit=4)
+    assert kod == 0 and linie == list(map(str, range(18)))
+
+
 @POSIX
 def test_przerwanie_przez_dwa_pietra(drzewo):
     """`jarvo update` → instalator → program: środkowe piętro zdąży posprzątać, zanim samo zginie, także gdy program

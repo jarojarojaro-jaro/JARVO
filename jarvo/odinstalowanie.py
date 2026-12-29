@@ -14,7 +14,7 @@ Kolejność (c4):
   3. autostart off (jarvo/autostart.wylacz: zadanie Harmonogramu, LaunchAgent, jednostka systemd --user, wpis HKCU
      Run),
   4. cofnięcie dziennika zmian hosta od końca (jarvo/zmiany_hosta.cofnij), tylko tam, gdzie dalej jest nasza wartość.
-     Polecenie i PATH zostają do końca usuwania danych i dużych katalogów, żeby dało się wznowić. Wpis pliku z korzenia
+     Samo polecenie zostaje do końca usuwania danych i dużych katalogów, żeby dało się wznowić. Wpis pliku z korzenia
      (jarvo.cmd, `<root>/bin/jarvo`) zapominamy, a plik znika razem z korzeniem: cmd.exe czyta jarvo.cmd jeszcze po
      końcu tego polecenia (usunięty wcześniej daje „The batch file cannot be found.” i kod 1, sprawdzone na Windows 11).
      Wpis, którego nie dało się cofnąć: pytanie (z --yes dalej), opis w raporcie i kod 1,
@@ -468,7 +468,7 @@ def _jest_linkiem(wpis: os.DirEntry) -> bool:
     return False
 
 
-def _usun_wpis(funkcja: Callable[[str], None], sciezka: str, bledy: list[str]) -> bool:
+def _usun_wpis(funkcja: Callable[[str], None], sciezka: str, bledy: list[str], *, link: bool = False) -> bool:
     for proba in range(3):
         try:
             funkcja(sciezka)
@@ -476,7 +476,7 @@ def _usun_wpis(funkcja: Callable[[str], None], sciezka: str, bledy: list[str]) -
         except FileNotFoundError:
             return True
         except OSError as e:
-            if proba == 0:
+            if WINDOWS and proba == 0 and not link:
                 with contextlib.suppress(OSError):
                     os.chmod(sciezka, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if os.path.isdir(sciezka) else 0))
                 continue
@@ -516,28 +516,42 @@ def usun_drzewo(p: Path | str, bledy: list[str] | None = None, *, pomin: tuple |
                 katalog = False
         if link:
             # junction i dowiązanie do katalogu na Windows usuwa rmdir, resztę unlink
-            return _usun_wpis(os.rmdir if (WINDOWS and os.path.isdir(sciezka)) else os.unlink, sciezka, bledy)
+            return _usun_wpis(os.rmdir if (WINDOWS and os.path.isdir(sciezka)) else os.unlink, sciezka, bledy, link=True)
         if not katalog:
             return _usun_wpis(os.unlink, sciezka, bledy)
-        wszystko = True
+        # Do usunięcia wpisu na POSIX potrzebny jest zapis w katalogu, nie w pliku.
+        # Nie dotykaj praw twardych dowiązań ani katalogu nadrzędnego poza usuwanym drzewem.
+        przed = None
         try:
+            if not WINDOWS and not os.access(sciezka, os.R_OK | os.W_OK | os.X_OK):
+                stan = os.lstat(sciezka)
+                if not stat.S_ISDIR(stan.st_mode):
+                    return _usun_wpis(os.unlink, sciezka, bledy, link=True)
+                os.chmod(sciezka, stat.S_IMODE(stan.st_mode) | stat.S_IRWXU, follow_symlinks=False)
+                przed = stan
             with os.scandir(sciezka) as it:
                 wpisy = list(it)
+            wszystko = True
+            for w in wpisy:
+                wszystko = usun(os.path.join(sciezka, w.name), w) and wszystko
+            usuniety = wszystko and _usun_wpis(os.rmdir, sciezka, bledy)
+            if usuniety:
+                przed = None
+            return usuniety
         except FileNotFoundError:
             return True
         except OSError as e:
-            if not _usun_wpis(lambda s: os.chmod(s, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC), sciezka, bledy):
-                bledy.append(f"{_krotka(sciezka)}: {e.strerror or e}")
-                return False
-            try:
-                with os.scandir(sciezka) as it:
-                    wpisy = list(it)
-            except OSError as e2:
-                bledy.append(f"{_krotka(sciezka)}: {e2.strerror or e2}")
-                return False
-        for w in wpisy:
-            wszystko = usun(os.path.join(sciezka, w.name), w) and wszystko
-        return _usun_wpis(os.rmdir, sciezka, bledy) if wszystko else False
+            bledy.append(f"{_krotka(sciezka)}: {e.strerror or e}")
+            return False
+        finally:
+            if przed is not None:                         # pomin, przerwanie albo błąd
+                try:
+                    if os.path.samestat(przed, os.lstat(sciezka)):
+                        os.chmod(sciezka, stat.S_IMODE(przed.st_mode), follow_symlinks=False)
+                except FileNotFoundError:
+                    pass
+                except OSError as e:
+                    bledy.append(f"{_krotka(sciezka)}: {e.strerror or e}")
 
     return usun(_dluga(p), None)
 
@@ -849,8 +863,7 @@ def skan_sladow(u: Uklad, ot: Otoczenie, z: Zaplecze, *, dane_zostaja: bool, na_
     def zostaje(rodzaj: str, opis: str, powod: str) -> None:
         celowo.append({"rodzaj": rodzaj, "opis": opis, "powod": powod})
 
-    usun = ("Usuń ręcznie" + (" (Eksplorator albo Remove-Item -Recurse)" if WINDOWS else " (rm -rf)")
-            + " albo uruchom jarvo uninstall jeszcze raz po ponownej instalacji.")
+    usun = "Sprawdź zawartość przed ręcznym usunięciem albo ponów jarvo uninstall po ponownej instalacji."
     for nazwa, k in (("program", u.program), ("stan", u.stan), ("polecenie", u.root / "bin"), ("build", u.build),
                      ("logi", u.logi), ("cache", u.cache)):
         if not os.path.lexists(k):
@@ -877,7 +890,7 @@ def skan_sladow(u: Uklad, ot: Otoczenie, z: Zaplecze, *, dane_zostaja: bool, na_
     if not WINDOWS:
         cel = _plik_polecenia_posix(u)
         if cel is not None:
-            slad("polecenie", str(cel), f"Usuń plik: rm {cel}")
+            slad("polecenie", str(cel), "Usuń plik polecenia po sprawdzeniu jego zawartości.")
         for p in pliki_rc:
             try:
                 if "# >>> jarvo >>>" in Path(p).read_text(encoding="utf-8", errors="replace"):
@@ -1073,6 +1086,7 @@ class _Odinstalowanie:
         self.wszystko, self.tak = wszystko, tak
         self.usun_dane = False
         self.rozpoczeto = False
+        self.odlaczam_polecenie = False
         self.na_pozniej: list[Path] = []
         self.pliki_rc: list[str] = []
         self.bledy: list[str] = []
@@ -1111,6 +1125,9 @@ class _Odinstalowanie:
             self.log(f"[{nazwa}]")
             try:
                 if krok() is False:
+                    if self.odlaczam_polecenie:
+                        return self._koniec("przerwane", f"Zachowano program i dziennik zmian w {u.root}. "
+                                            "Sprawdź usunięte pliki wymienione powyżej.", kod=1)
                     return self._koniec("przerwane", "Przerwano: pliki Jarva zostają, możesz uruchomić jarvo "
                                                      "uninstall jeszcze raz.", kod=1)
             except Exception as e:            # noqa: BLE001 - krok nie może zostawić połowy bez raportu
@@ -1200,8 +1217,13 @@ class _Odinstalowanie:
         if not wpisy:
             self.podlog("dziennik pusty: Jarvo niczego nie zmieniał poza swoim katalogiem")
             return True
-        inne = {w["rodzaj"] for w in wpisy} - {"plik", "blok-rc", "path-uzytkownika", "katalog"}
-        bledy = self._cofnij(inne)
+        return self._cofnij({w["rodzaj"] for w in wpisy} - {"plik", "katalog"})
+
+    def _cofnij(self, rodzaje: set[str]) -> bool:
+        raport = zmiany_hosta.cofnij(self.u, self.z.wykonaj, rodzaje=rodzaje, rejestr=self.ot.rejestr, log=self.podlog)
+        self.raport["cofniete"].extend(raport)
+        bledy = [r["opis"] for r in raport if r["wynik"] == "blad"]
+        self.bledy_dziennika.extend(bledy)
         if not bledy:
             return True
         self.podlog(f"nie cofnąłem {len(bledy)} zmian (opis wyżej)")
@@ -1209,13 +1231,6 @@ class _Odinstalowanie:
             return True
         return _tak(self.z.pytaj("Usunąć mimo to pliki Jarva? Tych zmian nie da się wtedy cofnąć poleceniem jarvo, "
                                  "tylko ręcznie. [t/N] "))
-
-    def _cofnij(self, rodzaje: set[str]) -> list[str]:
-        raport = zmiany_hosta.cofnij(self.u, self.z.wykonaj, rodzaje=rodzaje, rejestr=self.ot.rejestr, log=self.podlog)
-        self.raport["cofniete"].extend(raport)
-        bledy = [r["opis"] for r in raport if r["wynik"] == "blad"]
-        self.bledy_dziennika.extend(bledy)
-        return bledy
 
     def aplikacje(self) -> None:
         wpis = self.z.aplikacje(NAZWA_APLIKACJI)
@@ -1250,7 +1265,7 @@ class _Odinstalowanie:
         else:
             self.podlog(f"BŁĄD: klucz {MAGAZYN_KLUCZA} nie dał się usunąć z magazynu systemu (opis w skanie śladów)")
 
-    def pliki(self) -> None:
+    def pliki(self) -> bool:
         u = self.u
         if WINDOWS:
             python = _python_w_korzeniu(u)
@@ -1267,7 +1282,10 @@ class _Odinstalowanie:
         # interpreter, kod, dziennik i znaczniki. Samo istnienie katalogu danych nigdy nie uprawnia do usuwania.
         for cel in [*cele, u.program, u.root / "bin", u.stan]:
             if cel == u.program:
-                self._cofnij({"plik", "blok-rc", "path-uzytkownika", "katalog"})
+                self.raport["dane_usuniete"] = self.usun_dane and not u.dane.exists()
+                self.odlaczam_polecenie = True
+                if not self._cofnij({"plik", "katalog"}):
+                    return False
             if not os.path.lexists(cel):
                 continue
             bledy: list[str] = []
@@ -1285,7 +1303,6 @@ class _Odinstalowanie:
             else:
                 self.bledy += bledy[:20]
                 self.podlog(f"nie usunąłem wszystkiego z {cel}: {'; '.join(bledy[:3])}")
-        self.raport["dane_usuniete"] = self.usun_dane and not u.dane.exists()
         if LINUX:                                       # katalogi XDG Jarva: ~/.local/state/jarvo bez logów
             for k in (u.logi.parent,):
                 if k.name == "jarvo" and k.is_dir() and not _klucz(k).startswith(_klucz(u.root)):
@@ -1294,6 +1311,7 @@ class _Odinstalowanie:
         if u.root.is_dir() and not self.na_pozniej:
             with contextlib.suppress(OSError):
                 u.root.rmdir()                          # tylko pusty (bez danych i obcych plików)
+        return True
 
     # -- koniec
     def _sprzatanie(self) -> None:
@@ -1373,7 +1391,7 @@ def odinstaluj(u: Uklad, ot: Otoczenie | None = None, *, wszystko: bool = False,
         except KeyboardInterrupt:
             if not przebieg.rozpoczeto:
                 przebieg.log("Anulowano: niczego nie zmieniłem.")
-            elif (u.program / "current.json").is_file():
+            elif not przebieg.odlaczam_polecenie and (u.program / "current.json").is_file():
                 przebieg.log("Odinstalowanie przerwano. Uruchom jarvo uninstall jeszcze raz, żeby dokończyć.")
             else:
                 przebieg.log(f"Odinstalowanie przerwano podczas usuwania programu. Sprawdź pozostałe pliki w {u.root}.")

@@ -162,6 +162,8 @@ def _zadanie(proc: subprocess.Popen) -> int | None:
     """Windows: program zaraz po starcie w nowym Job Object, żeby `zakoncz` znalazł potomków także wtedy, gdy sam
     program już się skończył (taskkill /T idzie tylko od żywego rodzica). None = system odmówił. Zamknięcie uchwytu
     niczego nie zabija: to, co program celowo zostawił w tle, działa dalej."""
+    if not WINDOWS:
+        return None
     import ctypes
     from ctypes import wintypes
     k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -249,8 +251,10 @@ def _program(argv: list, *, cwd, env, **potoki) -> Iterator[subprocess.Popen]:
             raise
         zabij = True
         try:
-            zadanie = _zadanie(proc) if WINDOWS else None
-            odlozone.oddaj()
+            try:
+                zadanie = _zadanie(proc)
+            finally:
+                odlozone.oddaj()
             yield proc
             zabij = False
         except BaseException:
@@ -306,8 +310,11 @@ def strumien(argv: list, na_linie: Callable[[str], None], *, cwd=None, env: dict
                     else:
                         kontrola = min(teraz + TAKT, koniec)
                 if resztki is not None:
-                    if teraz >= resztki:
-                        break
+                    if teraz >= resztki and odbieraj:
+                        # Powolny odbiorca nadal ma dostać linie zapisane przed końcem programu.
+                        # Znacznik ogranicza odczyt nawet wtedy, gdy potomek wciąż pisze.
+                        odbieraj = False
+                        linie.put(None)
                     do = resztki
                 else:
                     do = kontrola

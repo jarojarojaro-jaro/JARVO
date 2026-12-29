@@ -329,7 +329,9 @@ Instalator klonuje gałąź `main`, `JARVO_BRANCH=…` wybiera inną; przy prywa
 - **Przerwanie i limity:** Ctrl+C, zamknięte okno i SIGTERM kończą też program, który instalacja właśnie uruchomiła,
   razem z jego potomkami (`jarvo/proces.py`). Program, który nie kończy się w limicie, jest zatrzymywany, a błąd mówi,
   co się nie skończyło (`budowa floty: brak końca po 60 min`). Przerwany `jarvo update` zostawia poprzednią wersję,
-  a gdy nowa zdążyła się zainstalować w całości, nową. Przerwanie na pytaniu o zgodę niczego nie zmienia.
+  a gdy nowa zdążyła się zainstalować w całości, nową. Po udanej diagnozie przerwanie sprzątania nie zmienia wyniku.
+  Przerwanie przy pierwszym pytaniu o odinstalowanie niczego nie zmienia. Jeśli nie uda się cofnąć zmian na komputerze,
+  odmowa dalszego usuwania zachowuje program i dziennik zmian. Nie przywraca plików usuniętych za wcześniejszą zgodą.
   Po przerwaniu usuwania pamięci podręcznej albo danych nadal działa `jarvo uninstall`. Jeśli chcesz też usunąć dane,
   ponownie użyj `--all`. Gdy przerwano usuwanie samego programu, sprawdź wypisany katalog.
 - **Idempotencja:** ponowne wklejenie tego samego polecenia = aktualizacja, nigdy druga instalacja.

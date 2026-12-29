@@ -2441,6 +2441,69 @@ def test_ctrl_c_w_instalatorze_zostawia_stara_wersje_i_serwis(tmp_path):
     assert kod == 0 and raport["wynik"] == "zaktualizowano", log
 
 
+def test_przerwanie_sprzatania_nie_cofa_udanej_diagnozy(tmp_path, monkeypatch):
+    u, _ = _instalacja(tmp_path)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+
+    def przerwij(*args, **kw):
+        assert aktualizacja.stan(u)["wynik"] == "zaktualizowano"
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(aktualizacja, "sprzataj", przerwij)
+    with pytest.raises(KeyboardInterrupt):
+        _aktualizuj(u, ot, _zaplecze(strumien=Instalator(u), przechwyc=Doctor()))
+    stan, panel = aktualizacja.stan(u), aktualizacja.stan_panelu(u)
+    assert stan["wynik"] == "zaktualizowano" and stan["wersja"] == SHA_NOWA[:12]
+    assert panel["state"] == "done" and not panel["error"] and panel["current"] == SHA_NOWA[:7]
+    assert srodowisko.biezace(u)["wersja"] == SHA_NOWA[:12]
+
+
+@pytest.mark.parametrize("tryb", ["czas", pytest.param("sygnal", marks=pytest.mark.skipif(WINDOWS, reason="SIGTERM na POSIX"))])
+def test_przerwanie_prawdziwego_instalatora_zwalnia_zamek_i_zatrzymuje_potomka(tmp_path, tryb):
+    # Sygnał dostaje odizolowany proces aktualizatora, nigdy pytest. Nie korzysta z magazynu użytkownika.
+    dziecko = """import time, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+for nr in range(300):
+    p.write_text(str(nr))
+    time.sleep(.025)
+"""
+    program = """import os, signal, subprocess, sys, time
+from pathlib import Path
+plik = Path({plik!r})
+subprocess.Popen([sys.executable, '-c', {dziecko!r}, str(plik)])
+while not plik.exists(): time.sleep(.02)
+if {tryb!r} == 'sygnal': os.kill(os.getppid(), signal.SIGTERM)
+time.sleep(12)
+"""
+    plik = tmp_path / "potomek"
+    zrodlo = _kod(tmp_path / "zrodlo", SHA_NOWA)
+    (zrodlo / "jarvo/start.py").write_text(program.format(plik=str(plik), dziecko=dziecko, tryb=tryb), encoding="utf-8")
+    skrypt = """import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+import test_natywne_update as t
+kat = Path(sys.argv[2])
+u, stara = t._instalacja(kat)
+ot = t._ot(kat, env={t.aktualizacja.FAKE:str(kat/'zrodlo'), 'JARVO_UPDATE_TIMEOUT':sys.argv[3]},
+           moduly={'nadzorca':t.Nadzorca(), 'autostart':t.Autostart()})
+try:
+    kod, raport, log = t._aktualizuj(u, ot, t._zaplecze(przechwyc=t.Doctor()))
+    assert sys.argv[3] == '1.5' and kod == 1 and 'instalator nie skończył w 1.5 s' in log, log
+except KeyboardInterrupt:
+    assert sys.argv[3] == '10' and t.aktualizacja.stan(u)['wynik'] == 'przerwano'
+assert Path(t.srodowisko.biezace(u)['app']) == stara and t.aktualizacja.stan_panelu(u)['state'] == 'failed'
+kod, raport, log = t._aktualizuj(u, ot, t._zaplecze(strumien=t.Instalator(u), przechwyc=t.Doctor()))
+assert kod == 0 and raport['wynik'] == 'zaktualizowano', log
+"""
+    r = subprocess.run([sys.executable, "-I", "-c", skrypt, str(REPO / "tests"), str(tmp_path),
+                        "1.5" if tryb == "czas" else "10"], capture_output=True, timeout=35)
+    assert r.returncode == 0, r.stderr[-1400:]
+    stan = plik.stat().st_mtime_ns
+    time.sleep(0.25)
+    assert plik.stat().st_mtime_ns == stan
+
+
 def test_ctrl_c_po_instalacji_zostawia_nowa_wersje(tmp_path):
     u, _ = _instalacja(tmp_path)
     doc, wywolania = Doctor(), []
@@ -2530,6 +2593,36 @@ def test_json_na_angielskim_terminalu_zostaje_jsonem(tmp_path, monkeypatch):
     assert json.loads(ekran.getvalue())["wynik"] == "aktualne"
 
 
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+def test_raport_terminala_wymienia_zachowane_pliki_i_sposob_usuniecia(tmp_path, dom, monkeypatch, jezyk):
+    rejestr = Rejestr()
+    u = _do_odinstalowania(tmp_path, dom, rejestr)
+    (u.root / "Moje zdjęcie.jpg").write_bytes(b"moja zawartosc")
+    ot = _ot(tmp_path, moduly={"nadzorca": Nadzorca(), "autostart": Autostart()}, rejestr=rejestr)
+    ekran = io.StringIO()
+    ekran.isatty = lambda: True
+    monkeypatch.setenv("JARVO_JEZYK", jezyk)
+    monkeypatch.setattr(sys, "stdout", ekran)
+    pierwotne = odinstalowanie.usun_drzewo
+
+    def zostaw_cache(cel, bledy, **kw):
+        if cel == u.cache:
+            bledy.append(f"{cel}: Permission denied")
+            return False
+        return pierwotne(cel, bledy, **kw)
+
+    monkeypatch.setattr(odinstalowanie, "usun_drzewo", zostaw_cache)
+    kod, raport = odinstalowanie.odinstaluj(u, ot, tak=True, zaplecze=_zaplecze())
+    assert kod == 1 and raport["slady"]
+    tekst = ekran.getvalue()
+    zachowane = "Kept on purpose:" if jezyk == "en" else "Zostaje celowo:"
+    usun = "Left to remove by hand:" if jezyk == "en" else "Ślady do usunięcia ręcznie:"
+    celowe, slady = tekst.split(zachowane, 1)[1].split(usun, 1)
+    assert str(u.dane) in celowe and "Moje zdjęcie.jpg" in celowe and "--all" in celowe
+    assert str(u.cache) in slady and "jarvo uninstall" in slady
+    assert (u.root / "Moje zdjęcie.jpg").read_bytes() == b"moja zawartosc"
+
+
 def test_odinstalowanie_ctrl_c_przy_pytaniu_i_w_polowie(tmp_path, dom, monkeypatch):
     """Ctrl+C przy pytaniu niczego nie rusza, w połowie kasowania kończy od razu i zostawia dane, a drugie uruchomienie
     dokańcza."""
@@ -2560,6 +2653,49 @@ def test_odinstalowanie_ctrl_c_przy_pytaniu_i_w_polowie(tmp_path, dom, monkeypat
     assert "Uruchom jarvo uninstall jeszcze raz" in log[-1]
     kod, raport, log2 = _odinstaluj(u, ot, _zaplecze(), tak=True)
     assert kod == 0 and raport["wynik"] == "odinstalowane" and not u.program.exists(), log2
+
+
+@pytest.mark.parametrize("pozno", [False, True])
+def test_odmowa_po_bledzie_zmian_hosta_zachowuje_dziennik_i_program(tmp_path, dom, monkeypatch, pozno):
+    rejestr = Rejestr()
+    u = _do_odinstalowania(tmp_path, dom, rejestr)
+    ot = _ot(tmp_path, moduly={"nadzorca": Nadzorca(), "autostart": Autostart()}, rejestr=rejestr)
+    pytania = []
+
+    def zapytaj(t):
+        pytania.append(t)
+        return "t" if t.startswith("Odinstalować") else "n"
+
+    def odmowa(*a, **kw):
+        raise PermissionError("read-only directory")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(zmiany_hosta, "_cofnij_plik" if pozno else "_cofnij_blok", odmowa)
+        kod, raport, log = _odinstaluj(u, ot, _zaplecze(terminal=lambda: True, pytaj=zapytaj))
+    assert kod == 1 and raport["wynik"] == "przerwane" and "Usunąć mimo to" in pytania[-1], log
+    assert (u.program / "current.json").exists() and (u.dane / "config.yaml").exists()
+    assert any(w["rodzaj"] == ("plik" if pozno else "blok-rc") for w in zmiany_hosta.wpisy(u))
+    kod, raport, log = _odinstaluj(u, ot, _zaplecze(), tak=True)
+    assert kod == 0 and not u.program.exists() and (u.dane / "config.yaml").is_file(), log
+
+
+def test_przerwanie_przy_odlaczonym_poleceniu_nie_obiecuje_ponowienia(tmp_path, dom, monkeypatch):
+    rejestr = Rejestr()
+    u = _do_odinstalowania(tmp_path, dom, rejestr)
+    ot = _ot(tmp_path, moduly={"nadzorca": Nadzorca(), "autostart": Autostart()}, rejestr=rejestr)
+    stary, log = odinstalowanie.usun_drzewo, []
+
+    def przerwij(p, *a, **kw):
+        if p == u.program:
+            assert (p / "current.json").exists() and not (dom / ".local/bin/jarvo").exists()
+            signal.raise_signal(signal.SIGINT)
+        return stary(p, *a, **kw)
+
+    monkeypatch.setattr(odinstalowanie, "usun_drzewo", przerwij)
+    with pytest.raises(KeyboardInterrupt):
+        odinstalowanie.odinstaluj(u, ot, log=log.append, zaplecze=_zaplecze(), tak=True)
+    assert "jarvo uninstall" not in log[-1] and str(u.root) in log[-1]
+    assert (u.dane / "config.yaml").is_file()
 
 
 @pytest.mark.parametrize("czesc", ["cache", "dane"])
@@ -2600,12 +2736,34 @@ def test_doctor_po_limicie_wskazuje_program_i_dokladny_czas(tmp_path, monkeypatc
 
 
 @pytest.mark.skipif(WINDOWS or getattr(os, "geteuid", lambda: 1)() == 0, reason="prawa pliku nie dotyczą roota i Windows")
-def test_usun_drzewo_z_nieczytelnym_katalogiem_i_plikiem(tmp_path):
+@pytest.mark.parametrize("tryb", [0, 0o500, 0o400])
+def test_usun_drzewo_z_nieczytelnym_katalogiem_i_plikiem(tmp_path, tryb):
     k = tmp_path / "0.1.0.stary-1"
     (k / "zamkniety" / "glebiej").mkdir(parents=True)
     (k / "zamkniety" / "glebiej" / "plik").write_text("x", encoding="utf-8")
     (k / "tajny").write_text("x", encoding="utf-8")
     (k / "tajny").chmod(0)
-    (k / "zamkniety" / "glebiej").chmod(0)
-    (k / "zamkniety").chmod(0)
+    (k / "zamkniety" / "glebiej").chmod(tryb)
+    (k / "zamkniety").chmod(tryb)
     assert instalator.usun_drzewo(k) == [] and not k.exists()
+
+
+@pytest.mark.skipif(WINDOWS or getattr(os, "geteuid", lambda: 1)() == 0, reason="prawa POSIX")
+def test_pominiety_katalog_i_prawa_obcego_pliku_nie_zmieniaja_sie(tmp_path):
+    poza = tmp_path / "plik"
+    poza.write_text("treść", encoding="utf-8")
+    poza.chmod(0o400)
+    k = tmp_path / "stara"
+    k.mkdir()
+    (k / "zostaw").touch()
+    (k / "link").symlink_to(poza)
+    os.link(poza, k / "wspolny")
+    k.chmod(0o500)
+    try:
+        bledy = []
+        assert not odinstalowanie.usun_drzewo(k, bledy, pomin=[k / "zostaw"])
+        assert not bledy and list(k.iterdir()) == [k / "zostaw"]
+        assert stat.S_IMODE(k.stat().st_mode) == 0o500 and stat.S_IMODE(poza.stat().st_mode) == 0o400
+        assert poza.read_text(encoding="utf-8") == "treść"
+    finally:
+        k.chmod(0o700)

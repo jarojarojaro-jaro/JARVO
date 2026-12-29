@@ -1667,10 +1667,35 @@ KROKI = ("Sprawdzenie komputera", "Katalogi", "uv", "Python 3.13", "Python 3.12"
          "Programy floty", "Flota", "Środowisko procesów", "Polecenie jarvo", "Autostart", "Serwis", "Panel")
 
 
-def test_instaluj_na_atrapach_i_drugi_przebieg_niczego_nie_zmienia(tmp_path, stanowisko):
+def test_instaluj_na_atrapach_i_drugi_przebieg_niczego_nie_zmienia(tmp_path, stanowisko, monkeypatch):
     s, u = stanowisko, stanowisko["u"]
     app = _aplikacja(tmp_path, s["adres"], s["www"])
-    assert _instaluj(s, app) == 0, "\n".join(s["log"])
+    # Nie czytamy treści. Na chwilę przed pierwszym zapisem plik ma być pusty i prywatny,
+    # a do miejsca docelowego ma trafić już zabezpieczony, nigdy z prawami nadawanymi po podmianie.
+    przed_zapisem, przy_podmianie = [], []
+    chron, zastap = instalator.przenosne.chron, os.replace
+
+    def obserwuj(p, *, katalog):
+        chron(p, katalog=katalog)
+        if p.parent == u.dane and p.name.startswith("..env.") and p.name.endswith(".tmp"):
+            przed_zapisem.append((p, p.stat().st_size))
+            if not WINDOWS:
+                assert not stat.S_IMODE(p.stat().st_mode) & 0o077
+
+    def podmien(src, dst, *a, **kw):
+        if Path(dst) == u.dane / ".env":
+            assert (Path(src), 0) in przed_zapisem
+            assert Path(src).stat().st_size > 0
+            if not WINDOWS:
+                assert stat.S_IMODE(Path(src).stat().st_mode) == 0o600
+            przy_podmianie.append(Path(dst))
+        return zastap(src, dst, *a, **kw)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(instalator.przenosne, "chron", obserwuj)
+        mp.setattr(os, "replace", podmien)
+        assert _instaluj(s, app) == 0, "\n".join(s["log"])
+    assert przy_podmianie
     log = "\n".join(s["log"])
     for i, krok in enumerate(KROKI, 1):
         assert re.search(rf"\[[#-]+\] +{i}/{len(KROKI)}  {re.escape(krok)}$", log, re.M), krok
@@ -2251,25 +2276,39 @@ def test_bootstrap_sh_zla_suma_i_brak_wersji_po_angielsku(tmp_path):
     assert r.returncode == 1 and "Couldn't find version 'nie-ma'" in r.stderr and not POLSKIE.search(r.stderr)
 
 
-def test_panel_ktory_nie_wstaje_konczy_czekanie_po_czwartym_upadku(tmp_path):
-    """Aktualizacja z zepsutym panelem wraca do poprzedniej wersji po ok. 40 s, a nie po całym limicie; panel, który
-    padł raz i wstaje, dostaje swój czas."""
-    u = _zainstalowane(tmp_path)
+@pytest.mark.parametrize("odzyskany", [False, True])
+def test_panel_ktory_nie_wstaje_konczy_czekanie_po_czwartym_upadku(tmp_path, monkeypatch, odzyskany):
+    """Każdy proces pada po sekundzie. Odstępy i stan do odczytu wyznacza prawdziwy nadzorca."""
+    from types import SimpleNamespace
+    from jarvo import nadzorca
 
-    class Nadzorca(AtrapaNadzorcy):
-        def status(self):                        # pola jak w nadzorca.py (tests/test_natywne_nadzorca.py bledy_z_rzedu)
+    u = _zainstalowane(tmp_path)
+    n = nadzorca.Nadzorca(u, [nadzorca.Usluga("panel", [sys.executable])], kanal=False)
+    panel = n._stany["panel"]
+
+    class Kanal(AtrapaNadzorcy):
+        def status(self):
+            if ot.zegar() >= panel.nastepny + 1:
+                panel.start_mono = panel.nastepny
+                n._po_wyjsciu(panel, 1)
             s = super().status()
-            s["uslugi"]["panel"]["bledy_z_rzedu"] = int(ot.zegar() // 10)
+            s["uslugi"]["panel"] = n._opis(panel)
             return s
-    nadzorca = Nadzorca(dziala=True, panel="ponowienie", powod_panelu="kod 1")
-    ot = _ot(tmp_path, moduly={"nadzorca": nadzorca}, zapytaj_http=lambda url, czas: None)
-    with pytest.raises(instalator.BladInstalacji, match="panel nie wstaje .4 razy z rzędu: kod 1"):
-        instalator.czekaj_na_panel(u, ot, lambda t: None)
-    assert 40 <= ot.zegar() < 45
-    # trzy upadki, a potem panel odpowiada
-    ot = _ot(tmp_path, moduly={"nadzorca": nadzorca}, zapytaj_http=lambda url, czas: (
-        (200, {"version": "1", "hermes_home": str(u.dane)}) if ot.zegar() >= 38 else None))
-    assert instalator.czekaj_na_panel(u, ot, lambda t: None) and 38 <= ot.zegar() < 40
+
+    def http(url, czas):
+        if odzyskany and panel.bledy == 3 and ot.zegar() >= panel.nastepny:
+            return 200, {"version": "1", "hermes_home": str(u.dane)}
+        return None
+
+    ot = _ot(tmp_path, moduly={"nadzorca": Kanal(dziala=True)}, zapytaj_http=http)
+    monkeypatch.setattr(nadzorca, "time", SimpleNamespace(monotonic=ot.zegar, time=time.time, strftime=time.strftime,
+                                                         localtime=time.localtime))
+    if odzyskany:
+        assert instalator.czekaj_na_panel(u, ot, lambda t: None) and panel.bledy == 3
+    else:
+        with pytest.raises(instalator.BladInstalacji, match="panel nie wstaje .4 razy z rzędu: kod 1"):
+            instalator.czekaj_na_panel(u, ot, lambda t: None)
+    assert 38 <= ot.zegar() < 45
 
 
 @pytest.mark.linux_only

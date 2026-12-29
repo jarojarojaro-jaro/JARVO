@@ -1327,10 +1327,13 @@ class _Aktualizacja:
         self._zapisz_wynik("zaktualizowano", opis, self.wynik["wersja_po"], opcje=opcje)
         self.log("[Sprzątanie starych wersji]")
         self._sprzatanie(app=nowa)
-        self._stop_pulsu()
-        zapisz_panel(u, state="done", finished_at=time.time(), current=self.wynik["wersja_po"][:7], behind=0,
-                     commits=[], latest=zdalna[:7], log="\n".join(self.ogon), error=None)
+        self._panel_gotowy()
         return self._koniec("zaktualizowano", opis, kod=0)
+
+    def _panel_gotowy(self) -> None:
+        self._stop_pulsu()
+        zapisz_panel(self.u, state="done", finished_at=time.time(), current=self.wynik["wersja_po"][:7], behind=0,
+                     commits=[], latest=self.wynik["zdalna"][:7], log="\n".join(self.ogon), error=None)
 
     def _opcje(self) -> tuple[list[str], bool]:
         return opcje_instalacji(self.u, self.ot)
@@ -1344,7 +1347,7 @@ class _Aktualizacja:
             self.podlog(f"BŁĄD: instalator się nie uruchomił ({e})")
             return 126
         if kod == 124:
-            self.podlog(f"BŁĄD: instalator nie skończył w {int(czas)} s")
+            self.podlog(f"BŁĄD: instalator nie skończył w {proces.opis_czasu(czas)}")
         return kod
 
     def _doctor(self, app: Path, kiedy: str) -> dict | None:
@@ -1411,6 +1414,11 @@ class _Aktualizacja:
         instalator nie skończył, wraca current.json sprzed aktualizacji (bez instalatora poprzedniej wersji: właściciel
         nie czeka kilku minut na koniec) i rusza serwis, jeśli działał. Wersja zainstalowana w całości zostaje: flota
         jest już z niej."""
+        if self.wynik["wersja_po"] and self.zainstalowana:
+            # Po udanej diagnozie sprzątanie nie może zmienić wyniku aktualizacji.
+            self.log("Aktualizacja zakończona. Sprzątanie dokończy następna aktualizacja.")
+            self._panel_gotowy()
+            return
         self._stop_pulsu()
         if self.zainstalowana:
             wersja = self.zainstalowana

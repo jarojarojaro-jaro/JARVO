@@ -69,6 +69,28 @@ def test_sciezka_zostaje_w_zdaniu_takze_ze_spacjami_i_polskimi_literami(korzen):
     assert angielski.przetlumacz(f"{korzen}: coś się popsuło, szczegół który znika") is None
 
 
+@pytest.mark.parametrize("korzen", ["/mnt/Mój nowy dysk/Jarvo", r"C:\Users\Jan Kowalski\Jarvo"])
+def test_raport_po_odinstalowaniu_zachowuje_pelne_sciezki(monkeypatch, korzen):
+    monkeypatch.setenv("JARVO_JEZYK", "en")
+    brak = f"Jarvo nie jest zainstalowane w {korzen} (brak current.json i plików w {korzen}). Sprawdzam tylko ślady."
+    assert f"not installed in {korzen}." in angielski.wiersz(brak, Ekran())
+    for linia in [f"  - {korzen}: bez --all dane zostają (profile, rozmowy)",
+                  f"  - w {korzen}: zdjęcie.jpg: nie należą do Jarva, więc ich nie ruszam",
+                  f"  - blok jarvo w {korzen}. Usuń z {korzen} wiersze od „# >>> jarvo >>>” do „# <<< jarvo <<<”."]:
+        wynik = angielski.wiersz(linia, Ekran())
+        assert wynik and korzen in wynik and angielski.W_DZIENNIKU not in wynik
+        assert angielski.wiersz(linia, io.StringIO()) == linia
+
+
+def test_aktualizacja_wskazuje_kontrole_ktora_nie_przeszla(monkeypatch):
+    monkeypatch.setenv("JARVO_JEZYK", "en")
+    blad = "po aktualizacji nie przechodzi: API bramy, Hermes"
+    for tekst in [f"BŁĄD: {blad}", f"Aktualizacja się nie udała ({blad}), więc wróciła poprzednia wersja abc (jej instalatorem)."]:
+        wynik = angielski.wiersz(tekst, Ekran())
+        assert "gateway API, Hermes" in wynik and angielski.W_DZIENNIKU not in wynik
+        assert angielski.wiersz(tekst, io.StringIO()) == tekst
+
+
 def test_blad_polecenia_windows_pokazuje_sciezki():
     from jarvo import instalator
     with pytest.raises(instalator.BladInstalacji) as e:

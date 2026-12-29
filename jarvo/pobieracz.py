@@ -133,12 +133,14 @@ def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, naz
         return cel
     cel.parent.mkdir(parents=True, exist_ok=True)
     czesc = cel.with_name(cel.name + ".czesc")
-    ostatni_blad, bez_postepu, najdalej = "", 0, czesc.stat().st_size if czesc.exists() else 0
+    ostatni_blad, bez_postepu, najdalej = "", 0, None
     while bez_postepu < proby:
         mam = czesc.stat().st_size if czesc.exists() else 0
         if rozmiar and mam > rozmiar:
             czesc.unlink()
             mam = 0
+        if najdalej is None:
+            najdalej = mam                  # dopiero po odrzuceniu uszkodzonej części
         zadanie = urllib.request.Request(url, headers={"User-Agent": AGENT, **(naglowki or {})})
         if mam:
             zadanie.add_header("Range", f"bytes={mam}-")

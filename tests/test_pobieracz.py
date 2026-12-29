@@ -79,6 +79,39 @@ def test_pasek_rysuje_sie_czysto_po_zmianie_szerokosci_okna(monkeypatch):
     assert t.wiersze[0].startswith("  narzędzie-o-dość-długiej") and t.wiersze[1:] == [""]
 
 
+def test_za_duza_czesc_nie_odbiera_kolejnych_wznowien(tmp_path, monkeypatch):
+    import hashlib
+    import http.server
+    import threading
+
+    import jarvo.pobieracz as pb
+    dane = b"abcdef"
+    (tmp_path / "plik.czesc").write_bytes(b"uszkodzona czesc")
+    od = []
+
+    class Serwer(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            poczatek = int(self.headers.get("Range", "bytes=0-")[6:-1])
+            od.append(poczatek)
+            self.send_response(206 if poczatek else 200)
+            self.send_header("Content-Length", str(len(dane) - poczatek))
+            self.end_headers()
+            self.wfile.write(dane[poczatek:poczatek + 1])
+
+        def log_message(self, *_a):
+            pass
+
+    monkeypatch.setattr(pb.time, "sleep", lambda _s: None)
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Serwer) as s:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        try:
+            p = pb.pobierz(f"http://127.0.0.1:{s.server_port}/plik", tmp_path / "plik", hashlib.sha256(dane).hexdigest(),
+                           len(dane), proby=2, pasek=False)
+        finally:
+            s.shutdown()
+    assert od == list(range(len(dane))) and p.read_bytes() == dane
+
+
 def test_serwer_bez_wznawiania_ktory_ciagle_zrywa_konczy_sie_bledem(tmp_path, monkeypatch):
     """Serwer odpowiada zawsze od zera i zrywa raz dalej, raz bliżej: porównanie z poprzednią próbą brało to za postęp
     i pobieranie nie miało końca."""
