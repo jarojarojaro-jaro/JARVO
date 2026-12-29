@@ -492,7 +492,7 @@ class Odswiezanie:
             except BladListy as e:
                 if e.kod in ODMOWY or not ok:
                     raise
-        elif not ok:
+        if not ok:                                   # dostawca odpowiada, ale lista omp została stara
             raise BladListy("omp")
         return []
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -212,24 +213,38 @@ def test_dwa_panele_naraz_to_jedno_pytanie(s):
     assert len(s.d.zapytania) == 1 and [m["id"] for m in s.modele()] == ["fortytwo/laser-blue", "nowy"]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="skrypt sh")
-@pytest.mark.parametrize("wynik,odp,blad", [(0, _lista("x"), None), (0, (401, ""), "401"), (0, (503, ""), None), (1, (503, ""), "503"),
-                                            (1, _lista("x"), None),
-                                            ("0; echo 'Warning: x model discovery failed (cached): HTTP 503' >&2", (503, ""), "503")])
-def test_lista_z_serwera_przez_omp_z_kluczem_sesji(s, wynik, odp, blad):
-    """`discovery`: listę zapisuje omp, panel pyta dostawcę tylko o odmowę, której omp nie mówi (kod 0, stara lista)."""
-    program = s.tmp / "omp-atrapa"
-    kod, _, wypis = str(wynik).partition("; ")
-    program.write_text(f'#!/bin/sh\necho "$@ $FORTYTWO_API_KEY" >> {s.tmp}/wolane\n{wypis}\nexit {kod}\n', encoding="utf-8")
-    program.chmod(0o700)
-    s.o.program = lambda: str(program)
+OSTRZEZENIE_OMP = b"Warning: x model discovery failed (cached): HTTP 503"          # omp 19.8.4 kończy się wtedy kodem 0
+
+
+@pytest.mark.parametrize("wynik,odp,blad", [
+    ((0, b""), _lista("x"), None), ((0, b""), (401, ""), "401"), ((0, b""), (503, ""), None), ((1, b""), (503, ""), "503"),
+    ((0, OSTRZEZENIE_OMP), (503, ""), "503"),
+    # dostawca odpowiada, ale omp nie zapisał jego listy: to nie jest świeża lista
+    ((1, b""), _lista("x"), "omp"), ((0, OSTRZEZENIE_OMP), _lista("x"), "omp"), (OSError("brak programu"), _lista("x"), "omp"),
+    (subprocess.TimeoutExpired("omp", 30), _lista("x"), "omp")])
+def test_lista_z_serwera_przez_omp_z_kluczem_sesji(s, monkeypatch, wynik, odp, blad):
+    """`discovery`: listę zapisuje omp, panel pyta dostawcę tylko o odmowę, której omp nie mówi (kod 0, stara lista).
+    Po nieudanym odświeżeniu zostaje poprzedni stan, a model rozmowy nie jest ogłaszany wycofanym."""
+    wolane = []
+
+    def run(argv, **kw):
+        wolane.append((argv[1:], kw["env"]["FORTYTWO_API_KEY"]))
+        if isinstance(wynik, Exception):
+            raise wynik
+        return SimpleNamespace(returncode=wynik[0], stdout=b"", stderr=wynik[1])
+    monkeypatch.setattr(O.subprocess, "run", run)
+    s.o._zapisz_stan({"fortytwo-api": {"czas": 1.0, "wycofane": [], "discovery": True}})
     s.plik(modele="", dodatki="    discovery:\n      type: openai-models-list\n")
     przed = s.yml.read_bytes()
     s.d.odp = odp
+    s.czas += O.TLO_S
     s.o.odswiez()
-    assert (s.tmp / "wolane").read_text(encoding="utf-8") == f"models refresh fortytwo-api {KLUCZ}\n"
-    assert s.d.zapytania[0][0] == "/v1/models" and s.o.stan()["fortytwo-api"].get("blad") == blad
-    assert s.yml.read_bytes() == przed
+    h = s.o.stan()["fortytwo-api"]
+    assert wolane == [(["models", "refresh", "fortytwo-api"], KLUCZ)] and s.d.zapytania[0][0] == "/v1/models"
+    assert h.get("blad") == blad and h["czas"] == (1.0 if blad else s.czas) and s.yml.read_bytes() == przed
+    m = {"model": "fortytwo-api/moj", "biezacy": True}
+    s.o.oznacz([m], [], True)
+    assert m.get("wycofany") is (None if blad else True)
 
 
 def test_reczny_wpis_wygrywa_z_archiwum_a_uszkodzony_plik_zostaje(s):

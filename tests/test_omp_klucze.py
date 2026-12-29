@@ -77,13 +77,13 @@ def panel(tmp_path, monkeypatch):
     omp_dir.mkdir()
     (omp_dir / "models.yml").write_text(MODELS_YML, encoding="utf-8")
     monkeypatch.setenv("PI_CODING_AGENT_DIR", str(omp_dir))
-    s = SimpleNamespace(dane=dane, konfig=konfig, yml=omp_dir / "models.yml", logi=[], odswiezone=[], dostawca=Dostawca(),
+    s = SimpleNamespace(dane=dane, konfig=konfig, yml=omp_dir / "models.yml", logi=[], odswiezone=[], konta=[], dostawca=Dostawca(),
                         dom=tmp_path)
     app = FastAPI()
     router = APIRouter(route_class=M.ochrona.Trasa)
     KO.dolacz(router, trasy=T.trasy, omp=M.omp_sesje, dane=dane, utajnij=M.ochrona.utajnij, log=s.logi.append,
               otworz=lambda req, timeout=None: s.dostawca(req, timeout), dom=tmp_path,
-              okna=lambda i: 1_000_000 if i == "claude-opus-5-5" else 0, po_zapisie=s.odswiezone.append)
+              okna=lambda i: 1_000_000 if i == "claude-opus-5-5" else 0, po_zapisie=s.odswiezone.append, po_koncie=s.konta.append)
     app.include_router(router, prefix=P)
     s.k = TestClient(app, headers={"X-Jarvo-Request": "1"})
     s.zapisz = lambda **cialo: s.k.post(f"{P}/omp/klucze", json={"sesja": "op", "klucz": KLUCZ, **cialo})
@@ -292,6 +292,7 @@ def test_logowanie_subskrypcja_kodem_i_kodem_urzadzenia(panel, tmp_path, monkeyp
     w = _czekaj_na(panel, w["id"], {"gotowe", "blad"})
     assert w["etap"] == "gotowe" and (k / "wklejone").read_text() == "dobry#kod"
     assert panel.odswiezone == ["op"]                     # katalog modeli każdej sesji omp na nowo
+    assert panel.konta == [""]                            # i limit poprzedniego konta zapomniany przed „gotowe”
     assert not any("dobry#kod" in x for x in panel.logi)
     assert panel.k.post(f"{P}/omp/logowania/{w['id']}/kod", json={"kod": "x"}).status_code == 409
     # zły kod: błąd z omp, nic po stronie panelu
@@ -310,3 +311,18 @@ def test_logowanie_subskrypcja_kodem_i_kodem_urzadzenia(panel, tmp_path, monkeyp
     assert panel.k.get(f"{P}/omp/logowania/{w['id']}").json()["etap"] == "blad"
     assert panel.k.get(f"{P}/omp/logowania/nie-ma").status_code == 404
     assert TestClient(panel.k.app).get(f"{P}/omp/logowania", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+
+
+def test_logowanie_zapomina_limit_poprzedniego_konta_mimo_bledu_odczytu_sesji(panel, tmp_path, monkeypatch):
+    """318/12: konto w omp jest już inne, więc limit starego znika także wtedy, gdy sesje.json chwilowo się nie czyta."""
+    import atrapy
+    k = tmp_path / "atrapa-logowania"
+    k.mkdir()
+    monkeypatch.setenv("JARVO_OMP", str(atrapy.program(tmp_path / "bin", "omp", OMP_LOGOWANIE)))
+    monkeypatch.setenv("ATRAPA_LOGOWANIA", str(k))
+
+    def bez_odczytu(*_a, **_k):
+        raise OSError("dysk")
+    monkeypatch.setattr(M.omp_sesje, "wpisy", bez_odczytu)
+    w = panel.k.post(f"{P}/omp/logowania", json={"dostawca": "openai-codex-device"}).json()
+    assert _czekaj_na(panel, w["id"], {"gotowe", "blad"})["etap"] == "gotowe" and panel.konta == [""]

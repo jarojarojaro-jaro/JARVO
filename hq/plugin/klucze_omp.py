@@ -418,12 +418,12 @@ class Logowanie:
                             self.stan.update(etap="wklej", prosba=str(r.get("title") or "")[:200])
                 elif r.get("type") == "response" and r.get("command") == "login":
                     if r.get("success"):
-                        self._ustaw(etap="gotowe", komunikat="")
-                        if self.po_sukcesie is not None:
+                        if self.po_sukcesie is not None:       # przed „gotowe”: karta zaraz po nim pyta o limity i modele
                             try:
                                 self.po_sukcesie()
                             except Exception:
                                 pass
+                        self._ustaw(etap="gotowe", komunikat="")
                     else:
                         self._ustaw(etap="blad", komunikat=self.utajnij(str(r.get("error") or "")[:300]))
                     self._zakoncz()
@@ -586,12 +586,12 @@ def dolacz(router, *, trasy, omp, dane: Path, utajnij: Callable[[str], str], log
 
     def _po_logowaniu() -> None:
         stan["do"] = 0.0
+        if po_koncie is not None:                 # najpierw limit: błąd odczytu sesji nie zostawia go po starym koncie
+            po_koncie("")
         if po_zapisie is not None:
             for w in omp.wpisy(dane, dom).values():
                 if not w.blad:
                     po_zapisie(w.klucz)
-        if po_koncie is not None:
-            po_koncie("")
 
     def _lista() -> list[dict]:
         import time

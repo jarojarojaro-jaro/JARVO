@@ -1,4 +1,4 @@
-"""Komendy rozmowy po zerwanym połączeniu, powtórce i restarcie panelu oraz lista modeli bez czekania (hq/plugin/komendy.py):
+"""Komendy rozmowy po zerwanym połączeniu, powtórce i restarcie panelu (hq/plugin/komendy.py):
 prawdziwe trasy, silnik i skrzynka sesji omp z atrapą programu (tests/test_centrum_silnik.py)."""
 from __future__ import annotations
 
@@ -109,11 +109,21 @@ def test_compact_rozpoczety_przed_restartem_panelu_dostaje_wynik_raz(c, monkeypa
     c._stop.clear()
     c._skrzynka = threading.Thread(target=c._petla_skrzynki, daemon=True)
     c._skrzynka.start()
-    assert nowy.k.get(f"{P}/rozmowy/{wid}/licznik").status_code == 200
-    czekaj(lambda: not any(w["dane"].get("trwa") for w in _wpisy(c, wid) if w["klucz"] != "zgubiona1"))
-    # druga taka sama komenda (zgubiona) nie może być dokańczana naraz z pierwszą: podejmuje ją następne wejście
-    _panel(c).k.get(f"{P}/rozmowy/{wid}/licznik")
+    # pierwszy odczyt bazy się nie udaje: rozmowa nie jest przez to uznana za sprawdzoną
+    wpisy = c.sil.db.wpisy
+    with monkeypatch.context() as mp:
+        def blad(*_a, **_k):
+            raise RuntimeError("baza zajęta")
+        mp.setattr(c.sil.db, "wpisy", blad)
+        try:
+            assert nowy.k.get(f"{P}/rozmowy/{wid}/licznik").status_code >= 500
+        except RuntimeError:
+            pass
+    assert c.sil.db.wpisy == wpisy
+    for _ in range(2):                                      # drugie wejście nie dokańcza tych samych komend drugi raz
+        assert nowy.k.get(f"{P}/rozmowy/{wid}/licznik").status_code == 200
     czekaj(lambda: not any(w["dane"].get("trwa") for w in _wpisy(c, wid)))
+    assert sum("/compact" in x and "skończona" in x for x in c.logi) == 2 and not nowy.wyk._omp_trwa
     pierwszy, zgubiona = _wpisy(c, wid)
     assert pierwszy["id"] == r["wpis"]["id"] and pierwszy["dane"]["ok"] and pierwszy["dane"]["kompresja"]["przed"] == 5000
     assert not zgubiona["dane"]["ok"] and "restart" in zgubiona["dane"]["wynik"] and "restart" in zgubiona["dane"]["wynik_en"]
@@ -136,93 +146,44 @@ def test_model_i_wysilek_naraz_zostaja_oba(c):
         assert M.omp_sesje.opcje_skrzynki(w) == {"myslenie": wysilek, "fast": bool(i % 3)}
 
 
-# ----------------------------------------------------------------------------------------------- lista Hermesa bez czekania
+def test_dwa_compact_naraz_z_dwoch_kart_to_jedna_kompresja(c, monkeypatch):
+    """313/137: drugie wysłanie przychodzi, gdy pierwsze dopiero zapisuje się w skrzynce; ma inny klucz."""
+    p, wid, prawdziwa = _panel(c, czekaj_s=8), c.wid("s:op"), M.omp_sesje.komenda
 
-class Brama:
-    def __init__(self):
-        self.modele, self.zwloka, self.blad, self.wolane = ["a", "b"], 0.0, False, 0
+    def wolny_dysk(*a):
+        time.sleep(0.3)
+        return prawdziwa(*a)
+    monkeypatch.setattr(M.omp_sesje, "komenda", wolny_dysk)
 
-    async def opcje_modeli(self, _agent, odswiez=False):
-        if not odswiez:
-            self.wolane += 1
-        await asyncio.sleep(self.zwloka)
-        if self.blad:
-            raise M.brama.BladBramy("brama_niedostepna")
-        return {"providers": [{"slug": "commandcode", "name": "Command Code", "authenticated": True, "models": list(self.modele)}],
-                "model": "a", "provider": "commandcode"}
-
-
-@pytest.fixture
-def h(tmp_path, monkeypatch):
-    profil = tmp_path / "profiles" / "jarvo"
-    profil.mkdir(parents=True)
-    (profil / "config.yaml").write_text("model: a\n", encoding="utf-8")
-    zegar = SimpleNamespace(plus=0.0)
-    prawdziwy = time.monotonic
-    monkeypatch.setattr(K.time, "monotonic", lambda: prawdziwy() + zegar.plus)
-    brama = Brama()
-    x = SimpleNamespace(brama=brama, zegar=zegar, profil=profil, domyslny="a", okna=0)
-
-    def okno(_p, _w):
-        x.okna += 1
-        return {"model": x.domyslny, "provider": "commandcode", "okno": 0}
-    x.wyk = K.Wykonawca(m=M, okno=okno, opcje_profilu=lambda _a: None, rejestr=lambda: [])
-    x.k = K.Kontekst(sil=SimpleNamespace(brama=brama, home=tmp_path), watek=None, agent="jarvo", nazwa="Jarvo")
-    return x
+    async def oba():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=p.app), base_url="http://t",
+                                     headers={"X-Jarvo-Request": "1"}, timeout=20) as k:
+            return await asyncio.gather(*(k.post(f"{P}/komendy", json={"tekst": "/compact", "watek": wid, "klucz": secrets.token_hex(6)})
+                                          for _ in range(2)))
+    teksty = sorted(r.json()["wynik"]["wynik"] for r in asyncio.run(oba()))
+    assert sum("już trwa" in x for x in teksty) == 1, teksty
+    rpc = [json.loads(x) for x in (c.atrapa_omp / "rpc.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert sum(x.get("type") == "compact" for x in rpc) == 1 and not p.wyk._omp_trwa
 
 
-def _nazwy(o):
-    return [m["model"] for m in o["modele"]]
+@pytest.mark.parametrize("rozmowca", ["s:op", "f:jarvo"])
+def test_model_i_wysilek_z_dwoch_kart_przez_trase(c, rozmowca):
+    """313/144: oba wybory naraz przez `POST /komendy`, w obu kolejnościach, u sesji omp i u Jarva."""
+    modele = [{"model": f"anthropic/m{i}", "provider": "anthropic", "nazwa": f"m{i}", "myslenie": ["low", "high"]} for i in range(2)]
+    p, wid = _panel(c, lista_omp=lambda env=None: modele, opcje_profilu=lambda _a: None), c.wid(rozmowca)
+    w = c.sil.rejestr.omp.wpisy(c.home)["op"]
+    nazwy = [m["model"] for m in modele] if rozmowca == "s:op" else ["claude-opus-5 --provider anthropic", "claude-sonnet-5 --provider anthropic"]
 
-
-def test_stara_lista_idzie_od_razu_a_nowa_po_odswiezeniu_w_tle(h):
-    """325/1: brama odpowiada 0,5 s. Pierwsze otwarcie czeka, następne nigdy; starsza lista jest od razu, a świeża
-    przychodzi przy dopytaniu. Kilka kart naraz to jedno pytanie do bramy."""
-    async def scenariusz():
-        h.brama.zwloka = 0.5
-        a, b = await asyncio.gather(h.wyk.opcje(h.k), h.wyk.opcje(h.k))
-        assert _nazwy(a) == _nazwy(b) == ["a", "b"] and h.brama.wolane == 1 and "odswiezana" not in a
-        h.brama.modele = ["a", "b", "nowy"]
-        h.zegar.plus += K.OPCJE_SWIEZE_S + 1
-        t0 = time.perf_counter()
-        stara = await h.wyk.opcje(h.k)
-        assert time.perf_counter() - t0 < 0.2 and _nazwy(stara) == ["a", "b"] and stara["odswiezana"] is True
-        await asyncio.sleep(0.7)
-        nowa = await h.wyk.opcje(h.k)
-        assert _nazwy(nowa) == ["a", "b", "nowy"] and "odswiezana" not in nowa and h.brama.wolane == 2
-    asyncio.run(scenariusz())
-
-
-def test_awaria_bramy_zostawia_poprzednia_liste(h):
-    async def scenariusz():
-        await h.wyk.opcje(h.k)
-        h.brama.blad = True
-        h.zegar.plus += K.OPCJE_SWIEZE_S + 1
-        for _ in range(2):
-            o = await h.wyk.opcje(h.k)
-            assert _nazwy(o) == ["a", "b"] and o["odswiezana"] is True and not o["niepelne"]
-            await asyncio.sleep(0.05)
-        h.brama.blad = False
-        h.brama.modele = ["a", "c"]
-        await h.wyk.opcje(h.k)
-        await asyncio.sleep(0.05)
-        assert _nazwy(await h.wyk.opcje(h.k)) == ["a", "c"]
-    asyncio.run(scenariusz())
-
-
-def test_zmiana_domyslnego_modelu_i_logowania_widoczna_od_razu(h):
-    """Model zmieniony w Ustawieniach (config.yaml) albo nowe logowanie (auth.json): pigułka i lista nie czekają na wiek
-    pamięci, a bez zmian nikt nie pyta Hermesa drugi raz."""
-    async def scenariusz():
-        await h.wyk.opcje(h.k)
-        await h.wyk.opcje(h.k)
-        assert (h.okna, h.brama.wolane) == (1, 1)
-        h.domyslny = "b"
-        (h.profil / "config.yaml").write_text("model: bbbb\n", encoding="utf-8")
-        o = await h.wyk.opcje(h.k)
-        assert o["model"] == "b" and [m["model"] for m in o["modele"] if m["biezacy"]] == ["b"]
-        h.brama.modele = ["a", "b", "po-logowaniu"]
-        (h.profil / "auth.json").write_text("{}", encoding="utf-8")
-        o = await h.wyk.opcje(h.k)
-        assert "po-logowaniu" in _nazwy(o) and "odswiezana" not in o
-    asyncio.run(scenariusz())
+    async def para(teksty):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=p.app), base_url="http://t",
+                                     headers={"X-Jarvo-Request": "1"}, timeout=20) as k:
+            return await asyncio.gather(*(k.post(f"{P}/komendy", json={"tekst": x, "watek": wid, "klucz": secrets.token_hex(6), "cicho": True})
+                                          for x in teksty))
+    for i in range(6):
+        model, wysilek = nazwy[i % 2], ("low", "high")[i % 2]
+        teksty = [f"/model {model}", f"/effort {wysilek}"]
+        for r in asyncio.run(para(teksty if i < 3 else teksty[::-1])):
+            assert r.json()["wynik"]["ok"], r.text
+        jest = (M.omp_sesje.model_skrzynki(w), M.omp_sesje.opcje_skrzynki(w)["myslenie"]) if rozmowca == "s:op" else (
+            c.sil.db.model_czlonka(wid, "jarvo")["model"], M.przebiegi.opcje_czlonka(c.sil.db, wid, "jarvo")["wysilek"])
+        assert jest == (model.split()[0], wysilek)

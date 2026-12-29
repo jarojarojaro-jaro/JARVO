@@ -1863,7 +1863,7 @@ są pytani w tle co 6 h, a przy otwarciu okna wyboru, gdy lista ma ponad godzin�
 modele rozmowy dochodzą do listy, wycofane stają się komentarzem `# jarvo:retired` i wracają z ręcznymi ustawieniami,
 gdy wróci do nich dostawca; reszta pliku zostaje. Panel wpisuje tylko to, co dostawca podał: Fortytwo daje same
 identyfikatory, więc okno i myślenie bierze omp ze swojego katalogu. Przy awarii, niepełnej odpowiedzi i zmianie pliku
-w trakcie pytania lista zostaje, a próby rzadną do doby. Okno wyboru na to nie czeka: `GET /rozmowy/{id}/opcje` oddaje
+w trakcie pytania lista zostaje (przy `discovery` udane jest dopiero odświeżenie, które zapisał omp), a próby rzadną do doby. Okno wyboru na to nie czeka: `GET /rozmowy/{id}/opcje` oddaje
 listę z pamięci i `niepelne: true`, karta dopytuje. `wycofany` przy modelu rozmowy = ostrzeżenie na pigułce i w oknie,
 `blad_konta` przy dostawcy = odmowa 401, 402, 403 albo 412. Stan: `<katalog omp>/.models.jarvo.json`, bez kluczy.
 Lista Hermesa: ostatnia pełna idzie od razu, starsza niż 30 s z `odswiezana: true` i odświeżeniem w tle;
