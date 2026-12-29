@@ -108,11 +108,13 @@ if (typeof window !== "undefined") window.addEventListener("pageshow", (e) => { 
 
 // JSON w obie strony. Zapisy niosą X-Jarvo-Request (authHeaders). `ponawiaj`: 429 czeka ponow_za_s i próbuje
 // najwyżej dwa razy (tylko żądania z kluczem, które serwer rozpoznaje jako powtórkę).
+// `przezZamkniecie`: przeglądarka dokończy żądanie po zamknięciu karty (jej limit to 64 KB na wszystkie takie naraz)
 // `korzen`: "" = trasa Hermesa (/api/…), nie pluginu; błąd Hermesa ({detail}) w kształcie błędów aplikacji
-async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = false, korzen = API_ROOT } = {}) {
+async function zadanie(metoda, sciezka, cialo, { ponawiaj = false, bez401 = false, przezZamkniecie = false, korzen = API_ROOT } = {}) {
   const init = { method: metoda, credentials: "include", cache: "no-store",
     headers: authHeaders(cialo === undefined ? null : { "Content-Type": "application/json" }) };
   if (cialo !== undefined) init.body = JSON.stringify(cialo);
+  if (przezZamkniecie && new Blob([init.body]).size < 60000) init.keepalive = true;
   for (let proba = 0; ; proba++) {
     let r;
     try { r = await fetch(`${basePath()}${korzen}${sciezka}`, init); } catch (_) { throw new BladApi(0, null); }
@@ -198,13 +200,20 @@ Object.assign(api, {
   limity: (swieze) => zadanie("GET", swieze ? "/limity?swieze=1" : "/limity"),
   // REACTOR serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
   reaktor: () => zadanie("GET", "/reactor"),
-  // Aktualizacje (raporty.py): archiwum raportów rutyn, znacznik przeczytanych Historii i karty Przeglądu dnia
+  // Aktualizacje (aktualizacje.py): lista spraw redaktora i Historia (wszystkie wpisy, znacznik przeczytanych)
+  aktualizacje: {
+    lista: () => zadanie("GET", "/aktualizacje"),
+    wpisy: (id) => zadanie("GET", `/aktualizacje/${id}/wpisy`),
+    // {akcja: odpowiedz | odloz | zalatwione | przywroc | wycisz, …}; z `wiadomosc` {watek, tekst} idzie też do agenta
+    zmien: (id, zmiana) => zadanie("POST", `/aktualizacje/${id}`, zmiana, { ponawiaj: true, przezZamkniecie: true }),
+    brief: (gdzie) => zadanie("POST", "/aktualizacje/brief", gdzie),            // {dzien, krok, koniec}
+    briefDnia: (dzien) => zadanie("GET", `/aktualizacje/brief/${dzien}`),       // brief z archiwum albo null
+    obejrzane: () => zadanie("POST", "/aktualizacje/obejrzane", {}),
+  },
   raporty: {
     lista: (p) => zadanie("GET", `/raporty${zapytanieUrl(p)}`),                // {rodzaj, od, przed, limit}
     kalendarz: (p) => zadanie("GET", `/raporty/kalendarz${zapytanieUrl(p)}`),  // {od, do}: miesiąc widoku
     przeczytane: (ts) => zadanie("POST", "/raporty/przeczytane", { do: ts }),
-    przeglad: (p) => zadanie("GET", `/raporty/przeglad${zapytanieUrl(p)}`),   // {od, przed}: dzień przeglądu
-    oznacz: (ids, stan) => zadanie("POST", "/raporty/przeglad", { ids, stan }), // stan: gotowe | pominiete
   },
   aplikacja: () => zadanie("GET", "/app"),
   agenci: () => zadanie("GET", "/agenci"),

@@ -934,6 +934,8 @@ class Zbieracz:
         wiersze = conn.execute("SELECT rowid, * FROM raporty WHERE rowid > ? ORDER BY rowid", (znak,)).fetchall()
         for r in wiersze:
             nowy_znak = max(nowy_znak, int(r["rowid"]))
+            if r["rodzaj"] in ("karta", "praca"):      # koniec pracy z tablicy i sesji omp oś zna z ich własnych baz
+                continue
             w_toku = self._w_toku_do_raportu(r)
             self._zapisz(self._wpis(
                 id_=w_toku["id"] if w_toku else f"r:{r['id']}", rodzaj="rutyna", agent=r["profil"], zlecil="rutyna", kanal="cron",
