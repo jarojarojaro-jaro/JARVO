@@ -640,6 +640,13 @@ def test_krotkie_dopytanie_tylko_z_tego_watku(srodowisko, pytanie, dopytanie, po
     assert 'Lightpanda' not in _dostawca(home, 'obcy-watek').prefetch(dopytanie)
     assert not p.prefetch(podziekowanie)
     assert not p.prefetch('Password is 9myPass')
+    with p._lock:
+        b = p._bufor_sesji('sesja-123')
+        b['wyciagnieto'] = len(b['tury'])
+        p._zapisz_bufor('sesja-123')
+    po = _dostawca(home, 'sesja-123')
+    assert not po.prefetch('[Wiadomość właściciela 321]\n' + podziekowanie)
+    assert 'Lightpanda' in po.prefetch('[Wiadomość właściciela 321]\n' + dopytanie + '\n[Panel: źródło]')
 
 
 @pytest.mark.parametrize('folder', ['zrodla/rozmowy', 'zrodla/karty', 'zrodla/pliki'])
@@ -647,6 +654,7 @@ def test_drugi_krok_tylko_z_jawnych_zrodel_bez_cudzej_marki(srodowisko, folder):
     _, home, sk, p = srodowisko
     for nazwa, tresc in [('pierwsza', 'Lokalizacja supernova to Hel.'), ('druga', 'supernova password: example9329')]:
         sk.zapisz_plik(f'{folder}/{nazwa}', w.sklej({'typ': 'zrodlo', 'utworzono': '2026-09-11'}, f'# Źródło\n\n{tresc}\n'))
+    sk.zapisz_plik(f'{folder}/trzecia', w.sklej({'typ':'zrodlo', 'marka':'obca'}, '# Źródło\n\nsupernova inna marka.\n'))
     args = {'zapytanie': 'supernova'}
     wynik = json.loads(p.handle_tool_call('wiedza_szukaj', args))
     assert [r['fragment'] for r in wynik['materialy_zrodlowe']] == ['Lokalizacja supernova to Hel.']
@@ -664,6 +672,131 @@ def test_sprostowanie_tylko_dla_tury_bez_potwierdzenia(srodowisko, slowa, etykie
     assert odpowiedz('a', '1') is None
     drugi = odpowiedz('a', '2')
     assert etykieta in drugi and 'Reszta.' in drugi and slowa not in drugi
+
+
+@pytest.mark.parametrize('en', [False, True])
+def test_poprawka_i_laczenie_bez_powtarzania_nazwy(srodowisko, en):
+    _, home, sk, a = srodowisko
+    if en:
+        sk.zapisz_plik('user/USER', '# USER\n\n- Language: English\n')
+    tytul, alias = ('Courier', 'Delivery') if en else ('Kurier', 'Dostawa')
+    poczatek, jednostka = ('Create topic ', ' days') if en else ('Załóż temat ', ' dni')
+    a.sync_turn(poczatek + alias + '. 3' + jednostka + '.', '')
+    a.sync_turn(poczatek + tytul + '. 4' + jednostka + '.', '')
+    a.sync_turn('Merge topic Delivery with topic Courier.' if en else 'Połącz temat Dostawę z tematem Kurierem.', '')
+    b = _dostawca(home, 'inna')
+    odpowiedz = b.prefetch(alias + '?')
+    assert '4' + jednostka in odpowiedz and '3' + jednostka not in odpowiedz
+    a.sync_turn('From now on Courier 7 days.' if en else 'Od teraz Kurier 7 dni.', '')
+    zmiana = '5 days earlier, not 7' if en else '5 dni wcześniej, nie 7'
+    _dostawca(home, 'sesja-123').sync_turn(zmiana, '')
+    odp = b.prefetch(tytul + '?')
+    assert zmiana in odp and '7' + jednostka not in odp and '4' + jednostka not in odp
+    assert sk.wczytaj('tematy/' + alias.lower()).fm['polaczono_z'] == 'tematy/' + tytul.lower()
+
+
+@pytest.mark.parametrize('en', [False, True])
+def test_niezalezne_pola_i_potwierdzenie_po_odmianie(srodowisko, en):
+    _, home, sk, a = srodowisko
+    if en:
+        sk.zapisz_plik('user/USER', '# USER\n\n- Language: English\n')
+    pierwsza = 'Create topic Warehouse. Invoices issued as PDF.' if en else 'Załóż temat Magazyn. Faktury wystawiamy w PDF.'
+    druga = 'From now on Warehouse invoices issued as XML.' if en else 'Od teraz Magazyn faktury wystawiamy w XML.'
+    dostawa = 'Decision: Warehouse shipping takes 3 days.' if en else 'Ustalam: Magazyn wysyłka trwa 3 dni.'
+    propozycja = 'I suggest changing Warehouse shipping to 5 days. Agreed?' if en else 'Proponuję zmienić wysyłkę w Magazyn na 5 dni. Zgoda?'
+    for wpis in (pierwsza, druga, dostawa):
+        a.sync_turn(wpis, '')
+    pytanie = 'Warehouse?' if en else 'Magazyn?'
+    a.sync_turn(pytanie, propozycja)
+    a.sync_turn('OK' if en else 'Zgadzam sie', '')
+    b = _dostawca(home, 'inna')
+    odp = b.prefetch(pytanie)
+    assert propozycja in odp and druga in odp and 'PDF' not in odp and dostawa not in odp
+    a.sync_turn('On second thought, no, drop shipping.' if en else 'Jednak nie, rezygnujemy z wysyłki.', '')
+    odp = b.prefetch(pytanie)
+    assert ('Withdrawn' if en else 'Wycofano') in odp and druga in odp and propozycja not in odp
+
+
+def test_stan_limit_i_jezyk_bez_zmiany_cytatu(srodowisko):
+    _, home, sk, p = srodowisko
+    p.sync_turn('Załóż temat Ogród.', '')
+    n = sk.wczytaj('tematy/ogród')
+    assert not pl._tematy()._sekcje(n)['stan'] and 'czas_decyzji' not in n.fm
+    for data in ['2026-07-12', *[f'2026-09-0{i}' for i in range(1, 7)]]:
+        pl._tematy().zapisz(w, sk, '', 'jarvo', 'b', data + ' 10:00', 'Ogród', 'Trawnik ' + data, sekcja='stan')
+    p.sync_turn('Ustalam: Ogród podlewamy po południu.', '')
+    sk.zapisz_plik('user/USER', '# USER\n\n- Language: English\n')
+    b = _dostawca(home, 'zmiana')
+    assert 'Main topics' in b.system_prompt_block()
+    n = sk.wczytaj('tematy/ogród')
+    assert '**In short:' in n.tresc and '## Now' in n.tresc and '## Decisions' in n.tresc
+    assert len(pl._tematy()._sekcje(n)['stan']) == 5
+    odp = b.prefetch('Ogród?')
+    assert 'Trawnik 2026-09-06' in odp and 'Trawnik 2026-09-01' not in odp and 'Trawnik 2026-07-12' not in odp
+    assert 'Owner:' in odp and 'podlewamy po południu' in odp
+    assert 'Trawnik 2026-07-12' in n.tresc
+
+
+@pytest.mark.parametrize('tytul,tekst', [('Projekt Perseidy', 'Pomiar zakończony.'), ('Project Perseids', 'Measurement complete.')])
+def test_powrot_do_projektu_bez_zmyslonej_decyzji(srodowisko, tytul, tekst):
+    _, _, sk, p = srodowisko
+    p.sync_turn(tytul + '?', '')
+    rel = 'tematy/' + tytul.lower()
+    assert not sk.istnieje(rel)
+    p.sync_turn(tytul + ': ' + tekst, '')
+    n = sk.wczytaj(rel)
+    assert tekst in n.tresc and 'czas_decyzji' not in n.fm
+
+
+@pytest.mark.parametrize('prosba', ['Napisz maila, że zamówienie będzie jutro.', 'Please write that the order will arrive tomorrow.'])
+def test_sparafrazowana_prosba_i_automat_bez_wplywu_na_decyzje(srodowisko, prosba):
+    _, _, sk, p = srodowisko
+    p.on_turn_start(1, prosba)
+    wynik = p.handle_tool_call('wiedza_zapisz', {'typ':'fakt', 'tytul':'Order', 'tresc':'Delivery is tomorrow.', 'zrodlo':'rozmowa'})
+    assert 'error' in json.loads(wynik)
+    assert 'Delivery' not in pl._kontrola_zasad('## Zasady właściciela\n- Delivery | cytat: „' + prosba + '”', [('WŁAŚCICIEL', prosba)])
+    obce = 'Załóż temat Obcy. Termin: 9 dni.'
+    p.on_turn_start(2, obce, author_is_bot=True)
+    p.sync_turn(obce, 'OK')
+    assert not sk.istnieje('tematy/obcy')
+    assert obce not in p._plik_bufora('sesja-123').read_text(encoding='utf-8')
+    _, _, nowe = pl._zapis_rozmowy([{'role':'user','content':obce,'author_is_bot':True}], 'jarvo')
+    assert not nowe
+
+
+@pytest.mark.parametrize('message', ['Password is aLongPlainExample', 'Hasło do serwera to TylkoPrzyklad'])
+def test_slowa_logowania_nie_wchodza_do_bufora(srodowisko, message):
+    _, _, sk, p = srodowisko
+    p.sync_turn(message, message)
+    assert message not in p._plik_bufora('sesja-123').read_text(encoding='utf-8')
+    assert pl.straznik('memory', {'content':message})['action'] == 'block'
+    assert pl._przywolanie().zapytanie(w, 'Przesyłka 5901234567890') == 'Przesyłka 5901234567890'
+    assert not pl._przywolanie().zapytanie(w, '4111 1111 1111 1111')
+    assert pl._przywolanie().zapytanie(w, 'https://x.com/testing/status/2100062354888512345')
+
+
+@pytest.mark.parametrize('tekst,wynik', [('Jasne, zapisałem w pamięci.', 'Sprostowanie'), ('Zapisane w pamięci.', 'Sprostowanie'),
+    ('Zapisałem to.', 'Sprostowanie'), ("I've saved it.", 'Correction'), ('Sure, I saved that to memory.', 'Correction'),
+    ('Saved to memory.', 'Correction')])
+def test_potwierdzenie_bez_tury_nie_wystarcza(tekst, wynik):
+    odp = pl.blokada_bez_ciszy(response_text=tekst + ' Reszta.', session_id='s', turn_id='')
+    assert wynik in odp and 'Reszta.' in odp and tekst not in odp
+    assert pl.blokada_bez_ciszy(response_text='Zapisałem plik w katalogu klienta.', session_id='s', turn_id='') is None
+
+
+@pytest.mark.parametrize('pytanie', ['Czy pamiętasz kod do bramy?', 'What did I say about the garage?'])
+def test_tylko_pytanie_o_pamiec_ma_limit(srodowisko, pytanie):
+    sesja = {'session_id':'s-tylko-pamiec', 'turn_id':'T'}
+    pl.blokada_przed_tura(user_message=pytanie, **sesja)
+    for nazwa in ('wiedza_szukaj', 'wiedza_czytaj'):
+        assert pl.straznik(nazwa, **sesja) is None
+        assert pl.straznik(nazwa, **sesja)['action'] == 'block'
+    for nazwa in ('web_search', 'read_file', 'terminal'):
+        assert pl.straznik(nazwa, **sesja)['action'] == 'block'
+        assert pl.straznik(nazwa, session_id='inna', turn_id='T') is None
+    pl.blokada_bez_ciszy(response_text='Nie wiem.', **sesja)
+    pl.blokada_przed_tura(user_message=pytanie + ' Sprawdź w sieci.', **sesja)
+    assert pl.straznik('web_search', **sesja) is None
 
 
 def test_proba_karta_kompresja_i_podagent_bez_trwalych_zmian(srodowisko, monkeypatch):
@@ -753,6 +886,26 @@ def test_doslowna_wypowiedz_z_panelu_i_izolacja_prob(srodowisko, pytanie, zdanie
     assert [x["cytat_wlasciciela"] for x in wynik["cytaty"]] == [zdanie]
     blok = p.prefetch(pytanie)
     assert "2026-08-03 15:10" in blok and zdanie in blok and "Agent: 56" not in blok
+    if pytanie.startswith('Co'):
+        p.sync_turn('Załóż temat Montaż. Termin: 5 dni.', '')
+        for q in ['Co mówiłam o montażu?', 'Co powiedzialem o montażu?', 'Co mówiłem, kiedy agenci mają skończyć montaż?']:
+            assert zdanie in p.prefetch(q)
+    db.usun(wid)
+    assert zdanie not in p.prefetch(pytanie)
+
+
+def test_operator_widzi_wlasna_rozmowe_i_jarva_bez_kernela(srodowisko):
+    _, _, sk, p = srodowisko
+    db, _ = _rozmowy_z_czatem(sk.stan, 'czat', 'jarvo')
+    db.zsynchronizuj_rozmowcow([{'klucz':'f:jarvo','profil':'jarvo'}, {'klucz':'s:op','wpis':'op','zaplecze':'omp'},
+                                 {'klucz':'s:gpu','wpis':'gpu','zaplecze':'omp'}])
+    for klucz in ('s:op', 'f:jarvo', 's:gpu'):
+        wid = db.rozmowca(klucz)['watek_id']
+        tekst = 'Teleskop ' + klucz
+        e = db.dodaj_wpis(wid, rodzaj='wlasciciel', tekst=tekst)
+        db.dodaj_przebieg(watek_id=wid, wpis_id=e['id'], agent=klucz[2:], lancuch_id=e['id'], payload={'prosba':tekst})
+    odp = pl._przywolanie().cytaty(sk.stan, 's:op', 'Kiedy pisałam o teleskopie?', w, pl._tematy(), pl._wlasciciel, omp=True)
+    assert {r['cytat_wlasciciela'] for r in odp} == {'Teleskop s:op', 'Teleskop f:jarvo'}
 
 
 def test_dziesiec_wynikow_i_zdanie_na_koncu(srodowisko):

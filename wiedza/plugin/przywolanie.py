@@ -13,14 +13,23 @@ _DROBNE = frozenset('ok okay okej oki tak nie dzieki dziekuje bardzo wielkie swi
 _NAWIAZANIE = re.compile(r'\b(?:to|tamto|tego|nadal|dalej|znowu|wczesniej|powyz(?:ej|sze)|tamten|ponownie|'
                           r'it|this|that|them|these|those|again|same|above|still|previous|earlier)\b')
 _POUFNE = re.compile(r'\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz api|api[ _-]?key|'
-                     r'authorization|bearer|login|username)\b(?:\s*[:=]|\s+(?:to|is|jest)\s+|\s+\S*\d)|'
-                     r'(?<![\w/])(?:\d[ -]?){12,18}\d\b', re.I)
-PYTANIE_O_CYTAT = re.compile(r'\b(?:(?:co|kiedy) (?:dokładnie |dokladnie )?(?:mówiłem|mowilem|pisałem|pisalem|powiedziałem)|'
+                     r'authorization|bearer|login|username|nazwa użytkownika)\b(?:[ \t]+[\w.-]{1,24}){0,4}?'
+                     r'(?:[ \t]*[:=]|[ \t]+(?:to|is|jest)\s+(?!(?:w sejfie|in the vault)\b)\S+|[ \t]+\S*[\d!@#$%^&*])', re.I)
+_NUMER = re.compile(r'(?<![\w/])\d+(?:[ -]\d+)*\b')
+PYTANIE_O_CYTAT = re.compile(r'\b(?:(?:co|kiedy) (?:dokładnie |dokladnie )?(?:m[oó]wi|pisa|powiedzia)[łl][ea]m|'
                              r'dosłownie|cytuj|cytat|(?:when|what) (?:exactly )?did i (?:say|write)|verbatim|exact words|quote me)\b', re.I)
 
 
 def poufne(lib, tekst):
-    return bool(lib.zawiera_sekret(tekst) or _POUFNE.search(tekst))
+    if lib.zawiera_sekret(tekst) or _POUFNE.search(tekst):
+        return True
+    for m in _NUMER.finditer(tekst):
+        if not 13 <= len(m[0]) <= 37:
+            continue
+        cyfry = [int(c) for c in reversed(m[0]) if c.isdigit()]
+        if 13 <= len(cyfry) <= 19 and sum(c if i % 2 == 0 else (c * 2 - 9 if c > 4 else c * 2) for i, c in enumerate(cyfry)) % 10 == 0:
+            return True
+    return False
 
 
 def zapytanie(lib, tekst, poprzednie=()):
@@ -35,6 +44,8 @@ def zapytanie(lib, tekst, poprzednie=()):
     kontekst = []
     for wpis in poprzednie:
         if not wpis or wpis == tekst or poufne(lib, wpis) or wpis.lstrip().startswith(('/', '[')):
+            continue
+        if set(re.findall(r'\w+', lib.bez_ogonkow(wpis.lower()))) <= _DROBNE:
             continue
         bez_adresow = re.sub(r'https?://\S+', '', wpis, flags=re.I)
         slowa = [s for s in re.findall(r'\w+', bez_adresow) if len(s) > 2 and s.lower() not in lib.STOPSLOWA]
@@ -56,7 +67,9 @@ def cytaty(stan, agent, pytanie, lib, tematy, wlasne, *, brak_notatek=False, omp
         return []
     slowa = sorted(klucze, key=lambda x: (-len(x), x))[:8]
     filtr = ' OR '.join('instr(e.szukaj, ?) > 0' for _ in slowa)
-    odbiorca = "w.zaplecze='omp' AND w.rozmowca=?" if omp else "w.zaplecze='hermes' AND p.agent=?"
+    odbiorca = "w.zaplecze='hermes' AND p.agent=?"
+    if omp:
+        odbiorca = "((w.zaplecze='omp' AND w.rozmowca=?) OR (w.zaplecze='hermes' AND p.agent='jarvo' AND w.rozmowca='f:jarvo'))"
     sql = ("SELECT DISTINCT e.tekst, e.dane, e.utworzony_at, e.id FROM przebiegi p JOIN wpisy e ON e.id=p.wpis_id "
            "JOIN watki w ON e.watek_id=w.id WHERE e.rodzaj='wlasciciel' AND w.rodzaj!='test' AND w.czat=0 "
            "AND w.usuniety_at IS NULL AND substr(w.id,1,3)!='wp_' AND p.zrodlo='wlasciciel' "
@@ -116,12 +129,39 @@ def zrodla(ix, lib, tematy, pytanie):
 
 
 # Hermes wywołuje transform_tool_result i transform_llm_output z tymi samymi identyfikatorami.
-_ZAPIS = re.compile(r'\b(?:zapisa[łl][ea]m|zapamięta[łl][ea]m|doda[łl][ea]m do pamięci|'
-                    r'i(?:[’\']ve| have)? (?:saved|memorized|remembered|stored|recorded))\b', re.I)
+_ZAPIS = re.compile(r'^(?:(?:jasne|dobrze|oczywiście|ok|okej|sure|of course|done)[,!:.\s]+)?'
+                    r'(?:zapisa(?:[łl][ea]m|ne|no)|zapamięta(?:[łl][ea]m|ne|no)|doda[łl][ea]m do pamięci|'
+                    r'(?P<en>(?:i(?:[’\']ve| have)? )?(?:saved|memorized|remembered|stored|recorded)))\b', re.I)
 _PAMIEC = re.compile(r'\b(?:w pamięci|do pamięci|w skarbcu|w notatkach|decyzj\w*|ustaleni\w*|zasad\w*|'
                      r'memory|vault|notes|rule|decision|preference)\b', re.I)
 _ZAMEK = threading.Lock()
 _POTWIERDZONE = {}
+_PYTANIA = {}
+_PRZYPOMNIJ = re.compile(r'^(?:(?:czy )?pamiętasz|czy pamietasz|co (?:o .{1,100} )?pamiętasz|co ustaliliśmy|'
+                         r'do you remember|what (?:do you remember|did we decide))\b', re.I)
+
+
+def poczatek(sesja, tura, tekst):
+    if not sesja or not tura or not (_PRZYPOMNIJ.match(tekst) or PYTANIE_O_CYTAT.match(tekst)):
+        return
+    if re.search(r'\?\s*\S|\b(?:sprawdź|sprawdz|pobierz|napisz|wyślij|wyszukaj w sieci|search online|check|fetch|look up|write|send)\b', tekst, re.I):
+        return
+    with _ZAMEK:
+        if len(_PYTANIA) >= 512:
+            _PYTANIA.pop(next(iter(_PYTANIA)))
+        _PYTANIA.setdefault((sesja, tura), set())
+
+
+def limit(sesja, tura, narzedzie):
+    with _ZAMEK:
+        uzyte = _PYTANIA.get((sesja, tura))
+        if uzyte is None:
+            return None
+        if narzedzie in ('wiedza_szukaj', 'wiedza_czytaj') and narzedzie not in uzyte:
+            uzyte.add(narzedzie)
+            return None
+        return {'action': 'block', 'message': 'Pytanie o pamięć: jedno szukanie i jeden odczyt. Wskaż źródło albo powiedz, że nie wiesz. '
+                'Recall question: one search and one read. Cite your source or say you do not know.'}
 
 
 def odnotuj(sesja, tura, narzedzie, wynik):
@@ -142,18 +182,18 @@ def odnotuj(sesja, tura, narzedzie, wynik):
 
 
 def sprawdz_zapis(tekst, sesja, tura):
-    if not sesja or not tura:
-        return tekst
     with _ZAMEK:
+        _PYTANIA.pop((sesja, tura), None)
         if _POTWIERDZONE.pop((sesja, tura), False):
             return tekst
     if not isinstance(tekst, str):
         return tekst
     for zdanie in re.split(r'(?<=[.!?])\s+|\n+', tekst.strip()):
-        m = _ZAPIS.match(zdanie.lstrip(' *'))
-        if not m or not (_PAMIEC.search(zdanie) or zdanie.strip(' *.!').lower() in {'zapisałem', 'zapisałam', 'zapamiętałem', 'zapamiętałam', 'i saved it'}):
+        fraza = zdanie.lstrip(' *•-')
+        m = _ZAPIS.match(fraza)
+        if not m or not (_PAMIEC.search(fraza) or fraza[m.end():].strip(' *.!').lower() in {'', 'to', 'it', 'this', 'that'}):
             continue
-        poprawka = ('Correction: I cannot confirm that this was saved to memory.' if m[0].lower().startswith('i')
+        poprawka = ('Correction: I cannot confirm that this was saved to memory.' if m['en']
                     else 'Sprostowanie: nie mam potwierdzenia zapisu w pamięci.')
         tekst = tekst.replace(zdanie, poprawka)
     return tekst

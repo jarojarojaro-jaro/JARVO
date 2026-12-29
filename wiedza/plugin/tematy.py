@@ -8,12 +8,14 @@ import re
 
 
 SEKCJE = {
-    'stan': ('Stan teraz', 'Current status'), 'decyzja': ('Decyzje', 'Decisions'),
+    'stan': ('Stan teraz', 'Now'), 'decyzja': ('Decyzje', 'Decisions'),
     'plan': ('Plan', 'Plan'), 'lekcja': ('Lekcje', 'Lessons'), 'otwarte': ('Otwarte pytania', 'Open questions'),
     'linki': ('Powiązane', 'Related'), 'dziennik': ('Dziennik', 'History'),
 }
-COFNIECIE = re.compile(r"\b(cofam|wycofuję|wycofuje|odwołuję|odwoluje|anuluję|anuluje|jednak nie(?=[.! ]*$)|revoke|retract|withdraw|cancel that|take (?:it|that) back|undo that|on second thought,? no(?=[.! ]*$))\b", re.I)
-ZGODA = re.compile(r"(?:tak|zgadzam się|rób tak|działaj|yes|agreed|let['’]s do it|go ahead|ok go)[.! ]*", re.I)
+COFNIECIE = re.compile(r"\b(cofam|wycofuję|wycofuje|odwołuję|odwoluje|anuluję|anuluje|jednak nie(?=\s*[,!.;]|\s*$)|"
+                       r"revoke|retract|withdraw|cancel that|take (?:it|that) back|undo that|on second thought,? no(?=\s*[,!.;]|\s*$))\b", re.I)
+ZGODA = re.compile(r"(?:tak|zgadzam si[ęe]|rób tak|działaj|ok(?:ej|ay)?|jasne|yes|agreed|let['’]s do it|go ahead|ok go)[.! ]*", re.I)
+KOREKTA = re.compile(r'^(?:jednak|zmieniam|od teraz|make it|instead|change of plan|from now on)\b|^\d+\b.{0,60}\b(?:nie|not)\s+\d+\b', re.I)
 PROPOZYCJA = re.compile(r"\b(proponuję|proponuje|zgoda|może ustalimy|i (?:suggest|propose)|shall we|how about|agreed)\b", re.I)
 DECYZJA = re.compile(r"\b(ustalam[y]?|ustalmy|decyzja|postanawiam|od (?:teraz|dziś|dzisiaj)|jednak|zmieniam[y]?|"
                      r"zapamiętaj|obowiązuje|wybieram|i decide|decision|i choose|from now on|as of today|change of plan|"
@@ -24,7 +26,8 @@ WARUNEK = re.compile(r"\b(?:wcześniej|wyprzedzeni\w*|najpóźniej|minimum|co na
 PROSBA = re.compile(r"^(?:(?:proszę|please|can you|could you)[, ]+)?(?:napisz|wyślij|przetłumacz|zacytuj|sprawdź|powiedz|przygotuj|czy|"
                     r"write|send|draft|translate|quote|check|tell|what|when|how|do you|is it)\b", re.I)
 NAZWA = re.compile(r"^(?:(?:załóż|zróbmy|utwórz) (?:główny )?temat|(?:make|create|start) (?:a )?(?:main )?topic)[: ]+([^,.:;\n]+)", re.I)
-POLACZ = re.compile(r"^(?:połącz|polacz|merge|combine) (?:tematy? |topics? )?(.{1,70}?) (?:z|ze|with|into) (.{1,70}?)[.! ]*$", re.I)
+POLACZ = re.compile(r"^(?:połącz|polacz|merge|combine) (?:tematy? |topics? )?(.{1,70}?) (?:z|ze|with|into) (?:tematem |temat |topic )?(.{1,70}?)[.! ]*$", re.I)
+PROJEKT_TEKSTU = re.compile(r'^(?:(?:proszę|please|can you|could you)[, ]+)?(?:napisz|przetłumacz|zacytuj|write|draft|translate|quote)\b', re.I)
 _POLA = ('czas_decyzji', 'cytat_wlasciciela', 'propozycja', 'wycofana', 'zrodlo', 'przedmiot')
 _ZRODLO = re.compile(r'zrodla/decyzje/\d{4}-\d\d-\d\d-[\da-f]{20}')
 
@@ -112,6 +115,42 @@ def znajdz(lib, sk, marka, tekst):
     return ''
 
 
+def temat_powrotu(lib, tekst, poprzednie):
+    """Nie awansuj przypadkowych słów. Ta sama nazwana sprawa, dwie różne wypowiedzi właściciela."""
+    if not stwierdzenie(tekst):
+        return ''
+    nazwa = re.match(r'^((?:(?:projekt|projektu|project|temat|topic)\s+)?[\w][\w .-]{2,60}):\s+\S', tekst, re.I)
+    if not nazwa:
+        return ''
+    tytul = nazwa[1].strip()
+    klucz = rdzenie(lib, tytul)
+    if not klucz or len(klucz) < 2 and not re.search(r'[A-Z].*[A-Z]', tytul):
+        return ''
+    return tytul if any(w != tekst and klucz <= rdzenie(lib, w) for w in poprzednie) else ''
+
+
+def odswiez_jezyk(lib, sk, marka):
+    """Tylko wygenerowane sekcje Classic. Oryginały, cytaty i ręczne nagłówki zostają."""
+    en = angielski(sk)
+    for rel in sciezki(sk, marka):
+        try:
+            n = sk.wczytaj(rel)
+            if n.fm.get('jezyk_tematu') not in ('pl', 'en') or n.fm['jezyk_tematu'] == ('en' if en else 'pl'):
+                continue
+            with lib.zamek_pliku(sk.stan / 'wiedza-tematy.lock') as wzieta:
+                if not wzieta:
+                    return
+                n = sk.wczytaj(rel)
+                if n.typ != 'temat' or n.fm.get('polaczono_z') or n.fm.get('marka', '') != marka:
+                    continue
+                sekcje = _sekcje(n)
+                fm = dict(n.fm, jezyk_tematu='en' if en else 'pl')
+                _ustaw_reguly(fm, sekcje, _reguly(n), en)
+                sk.zapisz_plik(rel, lib.sklej(fm, _tresc(n.tytul, sekcje, en)))
+        except (OSError, ValueError):
+            continue
+
+
 def spis(sk, marka):
     linie = []
     for rel in sciezki(sk, marka):
@@ -131,7 +170,7 @@ def _sekcje(n):
     sekcje = {k: [] for k in SEKCJE}
     if n:
         nazwy = {nazwa: k for k, nazwy in SEKCJE.items() for nazwa in nazwy}
-        nazwy.update({"Now": "stan", "Czego się nauczyliśmy": "lekcja", "What we learned": "lekcja",
+        nazwy.update({"Current status": "stan", "Czego się nauczyliśmy": "lekcja", "What we learned": "lekcja",
                       "Linki i badania": "linki", "Links": "linki", "Log": "dziennik",
                       "Decyzje właściciela": "decyzja"})
         cel = None
@@ -176,13 +215,23 @@ def _przedmiot(lib, tytul, tekst):
     """Używaj słów właściciela, nie klucza wymyślonego przez model. Sama liczba nie identyfikuje reguły."""
     tekst = NAZWA.sub('', tekst)
     tekst = re.sub(rf'(?<!\w){re.escape(tytul)}(?!\w)', ' ', tekst, flags=re.I)
+    # Oddziel orzeczenie o formacie od wartości („faktury wystawiamy w PDF” / „invoices issued as XML”).
+    tekst = re.sub(r'\s+(?:w|in|as)\s+[A-Z]{2,8}[.! ]*$', '', tekst)
     tekst = DECYZJA.sub('', COFNIECIE.sub('', tekst))
     tekst = re.sub(r'\b(?:wcześniej|minimum|dni|dzień|zamawiamy|godzin\w*|tygodni\w*|days?|hours?|weeks?|'
                    r'notice|in advance|earlier|takes?|orders?|needs?|proponuję|zgoda|suggest|agreed|obowiązuje|'
-                   r'jednak|zmień|zmieniam|poprzedni\w*|dotycząc\w*|teraz|reguł\w*|zasad\w*|rule|previous|that)\b', ' ', tekst, flags=re.I)
+                   r'jednak|zmie[ńn]|zmieni[ćc]|zmieniam|trwa|rezygnujemy|poprzedni\w*|dotycząc\w*|teraz|reguł\w*|zasad\w*|'
+                   r'rule|previous|that|change|changing|drop|propose|set)\b', ' ', tekst, flags=re.I)
     tekst = re.split(r'\s*[:=]\s*|\d+', tekst.strip(' ,.:;!'), maxsplit=1)[0]
+    tytulowe = rdzenie(lib, tytul)
     return {w for w in re.findall(r'\w+', lib.bez_ogonkow(tekst.lower()))
-            if len(w) > 2 and w not in lib.STOPSLOWA and w not in {'the', 'our', 'from', 'this', 'that', 'about', 'ustalam', 'ciagu'}}
+            if len(w) > 2 and w not in lib.STOPSLOWA and w not in {'the', 'our', 'from', 'this', 'that', 'about', 'ustalam', 'ciagu'}
+            and w[:4] not in tytulowe}
+
+
+def _odmiana(slowa):
+    # Zachowaj pełne nazwy, nie zlewaj „wysyłki krajowej” z „wysyłką zagraniczną” po pierwszych literach.
+    return frozenset(re.sub(r'(?<=\w{5})(?:ami|ach|om|ow|em|[aeiyu])$', '', w) for w in slowa)
 
 
 def _cel_decyzji(lib, tytul, reguly, tresc, cofa, ostatnia):
@@ -190,18 +239,24 @@ def _cel_decyzji(lib, tytul, reguly, tresc, cofa, ostatnia):
     pasuja = []
     for r in reguly:
         stary = set(r['przedmiot'].split())
-        if stary == klucz:
+        if _odmiana(stary) == _odmiana(klucz):
             pasuja.append(r)
-    if len(pasuja) == 1 and (klucz or not cofa):
+    if klucz and len(pasuja) == 1:
         return pasuja[0]
-    if cofa or (not klucz and re.match(r'^(?:jednak|zmieniam|make it|instead|change of plan)\b', tresc, re.I)):
+    if cofa and klucz:
+        zawarte = [r for r in reguly if r['przedmiot'] and _odmiana(r['przedmiot'].split()) <= _odmiana(klucz)]
+        if len(zawarte) == 1:
+            return zawarte[0]
+    if cofa or (reguly and not klucz and KOREKTA.match(tresc)):
         if not klucz and ostatnia:
             for r in reguly:
                 if r['zrodlo'] == ostatnia:
                     return r
-        elif len(reguly) == 1 and not klucz:
+        elif not klucz and len(reguly) == 1:
             return reguly[0]
         raise ValueError('Wskaż jedną aktualną decyzję / Identify one current decision')
+    if len(pasuja) == 1:
+        return pasuja[0]
     if pasuja:
         raise ValueError('Niejednoznaczna zmiana / Ambiguous change')
     return None
@@ -230,7 +285,7 @@ def _odswiez_stan(sekcje, dzis):
 
 def _tresc(tytul, sekcje, en):
     opis = (sekcje['stan'] or sekcje['decyzja'] or [tytul])[0].removeprefix('- ')
-    body = [f'# {tytul}', f'**{opis}**']
+    body = [f'# {tytul}', f'**In short: {opis}**' if en else f'**W skrócie: {opis}**']
     for k, nazwy in SEKCJE.items():
         body.append('\n'.join([f'## {nazwy[en]}', *sekcje[k]]))
     if 'inne' in sekcje:
@@ -300,6 +355,7 @@ def zapisz(lib, sk, marka, agent, sid, czas, tytul, tekst, *, sekcja='decyzja', 
         _odswiez_stan(sekcje, lib.dzis())
         fm.setdefault('zrodlo', zrodlo)
         fm['zmieniono'] = lib.dzis()
+        fm['jezyk_tematu'] = 'en' if en else 'pl'
         hub = lib.hub_marki(marka) if marka else 'tematy/_hub-tematy'
         for cel in (hub, *powiazane):
             link = f'- [[{cel}]]'
@@ -315,7 +371,10 @@ def polacz(lib, sk, marka, nazwy):
     with lib.zamek_pliku(sk.stan / 'wiedza-tematy.lock') as wzieta:
         if not wzieta:
             raise TimeoutError('Trwa aktualizacja tematu')
-        a, b = [_cel(sk, marka, f'{katalog(marka)}/{lib.nazwa_pliku(s)}') for s in nazwy]
+        def adres(s):
+            rel = f'{katalog(marka)}/{lib.nazwa_pliku(s)}'
+            return _cel(sk, marka, rel) if sk.istnieje(rel) else znajdz(lib, sk, marka, s)
+        a, b = map(adres, nazwy)
         if not a or not b:
             raise ValueError('Nie znaleziono obu tematów / Both topics are required')
         if a == b:
@@ -341,8 +400,12 @@ def polacz(lib, sk, marka, nazwy):
             for r in _reguly(n):
                 if r.get('przedmiot') is None:
                     r['przedmiot'] = ' '.join(sorted(_przedmiot(lib, n.tytul, r['propozycja'] or r['cytat_wlasciciela'])))
-                reguly[r['zrodlo']] = r
+                klucz = _odmiana(r['przedmiot'].split())
+                poprzednia = reguly.get(klucz)
+                if not poprzednia or (r['czas_decyzji'], r['zrodlo']) > (poprzednia['czas_decyzji'], poprzednia['zrodlo']):
+                    reguly[klucz] = r
         en = angielski(sk)
+        fm['jezyk_tematu'] = 'en' if en else 'pl'
         _ustaw_reguly(fm, sekcje, list(reguly.values()), en)
         _odswiez_stan(sekcje, lib.dzis())
         sk.zapisz_plik(b, lib.sklej(fm, _tresc(cel.tytul, sekcje, en)))
@@ -408,9 +471,9 @@ def opis(lib, n, pytanie):
         reguly = _wg_pytania(lib, n, pytanie)
         en = '## Decisions\n' in n.tresc
         tekst = ' · '.join(f"{r['czas_decyzji']} · {_wpis(r, en)} [[{r['zrodlo']}]]" for r in reguly)
-        if not tekst:
-            tekst = sekcje['stan'][0].removeprefix('- ') if sekcje['stan'] else n.tytul
-        for klucz in ('plan', 'lekcja', 'otwarte', 'stan'):
+        stan = ' · '.join(w.removeprefix('- ') for w in sekcje['stan'][:5])
+        tekst = ' · '.join(x for x in (tekst, stan) if x) or n.streszczenie or n.tytul
+        for klucz in ('plan', 'lekcja', 'otwarte'):
             if sekcje[klucz] and rdzenie(lib, pytanie) & rdzenie(lib, ' '.join(SEKCJE[klucz])):
                 tekst += ' · ' + sekcje[klucz][0].removeprefix('- ')
         return '', tekst

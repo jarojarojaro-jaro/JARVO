@@ -103,7 +103,11 @@ def test_nieaktualna_nie_wraca(tmp_path, wiki):
 def test_nawiazanie_uwzglednia_tylko_baze_wlasnej_sesji(tmp_path, wiki):
     cfg = cfg_z(tmp_path, wiki)
     notatka(wiki, 'tematy/dostawa', 'Dostawa', 'Termin nadania 3 dni.', typ='temat')
+    for _ in range(2):
+        assert 'Termin nadania 3 dni.' in M.przypomnienie(cfg, [{'tekst': 'Dostawa?'}])
     M.przypomnienie(cfg, [{'tekst': 'Jak wypada inkling MoE?'}])
+    for _ in range(5):
+        assert not M.przypomnienie(cfg, [{'tekst':'Thanks!'}])
     assert 'llm/inkling-2-mini' in M.przypomnienie(cfg, [{'tekst':'Same as above'}])
     assert not M.przypomnienie(cfg, [{'tekst':'Thanks!'}])
     assert not M.przypomnienie(cfg, [{'tekst':'Hasło to fota193.'}])
