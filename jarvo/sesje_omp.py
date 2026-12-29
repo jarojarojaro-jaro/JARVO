@@ -470,14 +470,27 @@ def _podagent_w_trakcie(plik: str) -> bool:
                 and m.get("stopReason") in ("stop", "aborted", "error", "length"))
 
 
+def _pamiec_macos() -> tuple[int, int]:
+    """Pamięć fizyczna i dostępna. Strony spekulacyjne są już w wolnych, nie liczymy ich ponownie."""
+    def odczyt(*argv):
+        return subprocess.check_output(argv, text=True, env={"LC_ALL": "C"}, stderr=subprocess.DEVNULL, timeout=2)
+
+    cala, strona = map(int, odczyt("/usr/sbin/sysctl", "-n", "hw.memsize", "hw.pagesize").split())
+    strony = dict(re.findall(r"^Pages (free|inactive):\s*(\d+)\.", odczyt("/usr/bin/vm_stat"), re.M))
+    return cala, strona * (int(strony["free"]) + int(strony["inactive"]))
+
+
 def _starczy_na_czuwanie() -> bool:
-    """Czy proces omp bez pracy może zostać w pamięci; poza Linuksem nie wiadomo, więc zamyka się po staremu."""
+    """Proces może zostać w pamięci tylko przy znanym zapasie RAM."""
     try:
-        kb = {ln.split(":")[0]: int(ln.split()[1]) for ln in Path("/proc/meminfo").read_text().splitlines()[:8]}
-        cala, wolna = kb["MemTotal"] * 1024, kb["MemAvailable"] * 1024
-    except (OSError, ValueError, IndexError, KeyError):
+        if sys.platform == "darwin":
+            cala, wolna = _pamiec_macos()
+        else:
+            kb = {ln.split(":")[0]: int(ln.split()[1]) for ln in Path("/proc/meminfo").read_text().splitlines()[:8]}
+            cala, wolna = kb["MemTotal"] * 1024, kb["MemAvailable"] * 1024
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError):
         return False
-    return wolna >= CZUWANIE_WOLNE_B and wolna >= cala * CZUWANIE_WOLNE
+    return 0 < cala and CZUWANIE_WOLNE_B <= wolna <= cala and wolna >= cala * CZUWANIE_WOLNE
 
 
 def od_automatu(m: dict) -> bool:

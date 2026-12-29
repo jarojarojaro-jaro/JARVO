@@ -37,6 +37,22 @@ def czuwa(monkeypatch):
 
 # ---------------------------------------------------------------- gotowość
 
+@pytest.mark.parametrize("gib,strona,wolne,nieaktywne,czuwanie", [
+    (16, 16384, 131072, 131072, True), (16, 16384, 131072, 131071, False),
+    (32, 4096, 1048576, 524288, False), (32, 4096, 1048576, 1048576, True), (8, 4096, 786432, 0, False)])
+def test_gotowosc_maca_wymaga_i_czterech_gib_i_cwierci_ram(monkeypatch, gib, strona, wolne, nieaktywne, czuwanie):
+    def odczyt(argv, **kwargs):
+        if argv[0].endswith("sysctl"):
+            return f"{gib << 30}\n{strona}\n"
+        return (f"Mach Virtual Memory Statistics: (page size of {strona} bytes)\nPages free: {wolne}.\n"
+                f"Pages active: 3.\nPages inactive: {nieaktywne}.\nPages speculative: 512.\n")
+    monkeypatch.setattr(so.sys, "platform", "darwin")
+    monkeypatch.setattr(so.subprocess, "check_output", odczyt)
+    assert so._starczy_na_czuwanie() is czuwanie
+    monkeypatch.setattr(so.subprocess, "check_output", lambda *a, **k: "")
+    assert not so._starczy_na_czuwanie()
+
+
 def test_proces_na_zapas_i_wiadomosc_bez_startu(w, at, czuwa):  # noqa: F811
     """24.12: start sesji trwał kilkanaście sekund, a zaczynał się dopiero po „Wyślij”."""
     om.przygotuj(w)
@@ -90,6 +106,30 @@ def test_licznik_bez_pelnego_odczytu_przed_wiadomoscia(w, at, czuwa):  # noqa: F
     assert typy.index("prompt") < typy.index("get_session_stats")
     czekaj(lambda: "zostaje w gotowości" in log(w), opis="czuwanie")
     assert om.licznik(w)["wejscie"] == 100                # pełny odczyt niczego nie dodał drugi raz
+
+
+def test_licznik_panelu_obejmuje_prace_terminala_miedzy_turami(w, at):  # noqa: F811
+    om.wyslij(w, "pierwsza", "a")
+    so.skrzynka(w)
+    assert om.licznik(w)["wejscie"] == 100
+    with om.plik_sesji(w).open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"type": "message", "id": "terminal", "message": {"role": "assistant", "usage": {
+            "input": 321, "output": 22, "cacheRead": 300, "cost": {"total": 0.1}}}}) + "\n")
+    om.wyslij(w, "druga", "b")
+    so.skrzynka(w)
+    lic = om.licznik(w)
+    assert (lic["wejscie"], lic["wyjscie"], lic["cache_odczyt"], lic["koszt"]) == (521, 42, 2100, 0.12)
+
+
+def test_odmowa_filtra_bez_id_nie_blokuje_pelnego_licznika(w, at, czuwa):  # noqa: F811
+    (at / "stary_omp").write_text("")
+    om.przygotuj(w)
+    watek = w_tle(w)
+    czekaj(lambda: komendy(at, "get_session_stats"), opis="pełny licznik po odmowie filtra")
+    czekaj(lambda: om.licznik(w)["okno"] == 200000, opis="odczytane okno sesji")
+    czuwa["dosc"] = False
+    watek.join(10)
+    assert not watek.is_alive()
 
 
 # ---------------------------------------------------------------- podagenci
@@ -163,6 +203,22 @@ def test_wiadomosc_z_chwil_startu_wchodzi_do_tury(w, at, monkeypatch):  # noqa: 
     assert om.przebieg(w, "k2")["stan"] == "wlaczony"
 
 
+def test_meldunek_operatora_przy_starcie_jest_dopiskiem_programu(w, at, monkeypatch):  # noqa: F811
+    (at / "tryb").write_text("czekaj")
+    om.wyslij(w, "raport", "k1")
+    start = so.Sesja.proces
+
+    def proces(self, *a, **k):
+        om.dopisz(w, "[Zwiad, nie właściciel] ukończono pomiar", "k2")
+        return start(self, *a, **k)
+
+    monkeypatch.setattr(so.Sesja, "proces", proces)
+    so.skrzynka(w)
+    (dopisek,) = komendy(at, "steer")
+    assert dopisek["message"].startswith(so.WSTEP_AUTOMATU) and "ukończono pomiar" in dopisek["message"]
+    assert len(tury(at)) == 1 and om.przebieg(w, "k2")["stan"] == "wlaczony"
+
+
 def test_omp_wyszedl_bez_bledu_w_trakcie_tury(w, at):  # noqa: F811
     (at / "tryb").write_text("wyjdz")
     om.wyslij(w, "długie", "k1")
@@ -190,6 +246,18 @@ def test_dawny_dopisek_przerwanej_tury_nie_idzie_drugi_raz(w):  # noqa: F811
     # sam dawny dopisek (tura ruszyła od wiadomości, która już jest gotowa): wraca ostatni, żeby praca nie zginęła
     dawne = [(nowe["1"], {"wlaczony_o": 1.0}), (nowe["3"], {"wlaczony_o": 2.0})]
     assert so._do_ponowienia([], dawne, teraz) == dawne[-1:]
+
+
+def test_przerwana_praca_w_innym_czacie_nie_gubi_wznowienia(w):  # noqa: F811
+    w.czat, w.watek = "", ""
+    for i, czat, wiek in [(1, "A", None), (2, "B", 1800), (3, "B", 1200)]:
+        dane = {"tekst": str(i), "chat_id": czat}
+        if wiek:
+            dane.update(wlaczony="przerwana", wlaczony_o=time.time() - wiek)
+        om.zapisz_atomowo(w.nowe / f"panel-{i}.json", dane)
+    gotowe = so._po_ubitej_turze(w, so.wczytaj(w))
+    assert [(m["chat_id"], m["tekst"]) for _, m in gotowe] == [("A", "1"), ("B", "3")]
+    assert [p.name for p in w.zrobione.glob("panel-*.json")] == ["panel-2.json"]
 
 
 @pytest.mark.parametrize("restart", [True, False])

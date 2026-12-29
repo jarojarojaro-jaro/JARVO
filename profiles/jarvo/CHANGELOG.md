@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Na Macu otwarcie rozmowy może przygotować sesję Operatora przed wysłaniem wiadomości, jeśli dostępne jest co najmniej 4 GiB i jedna czwarta pamięci.
+
 - Sesje odróżniają zakończone długie odpowiedzi od pracy, nie potwierdzają fragmentu cudzej wiadomości i po kolejnym przerwaniu zgłaszają niewykonany dopisek.
 
 - Aktualizacje rozróżniają konkursy i nowe warunki decyzji, a pytania o dane właściciela, weryfikację tożsamości i umowy zostają u niego w obu językach.
