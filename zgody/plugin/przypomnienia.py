@@ -147,7 +147,12 @@ def _dopisz(wynik: Any, args: Dict[str, Any], platforma: str, cfg: dict, session
     zadanie = get_job(jid) or {}
     if (platforma == "api_server" and session_id and Z_ROZMOWY.fullmatch(jid)
             and (args["action"] == "create" or not zadanie.get("origin"))):
-        update_job(jid, {"origin": {"platform": platforma, "chat_id": session_id}})
+        cel = {"platform": platforma, "chat_id": session_id}
+        po = update_job(jid, {"origin": cel})
+        if not po or po.get('origin') != cel:
+            dane['uwaga'] = ('Nie potwierdzono przypisania przypomnienia do rozmowy. Sprawdź jego stan przed ponowieniem. '
+                             'Delivery to this conversation is not confirmed. Check the reminder before retrying.')
+            return json.dumps(dane, ensure_ascii=False)
         raz = (zadanie.get("schedule") or {}).get("kind") == "once"
         dane["wynik"] = ("Panel wpisze wynik do tej rozmowy, także gdy nic nowego nie będzie albo się nie uda." if raz
                          else "Panel wpisze do tej rozmowy każdy wynik, także nieudany; przebieg bez nic nowego milczy.")

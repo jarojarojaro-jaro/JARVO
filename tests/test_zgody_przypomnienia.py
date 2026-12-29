@@ -64,7 +64,11 @@ def hermes(monkeypatch):
         jid = ref if ref in h.zadania else next((k for k, z in h.zadania.items() if z.get("name") == ref), None)
         return {**h.zadania[jid], "id": jid} if jid else None
 
-    modul("cron.jobs", get_job=h.zadania.get, update_job=lambda jid, zmiany: h.zadania[jid].update(zmiany),
+    def zmien(jid, zmiany):
+        h.zadania[jid].update(zmiany)
+        return h.zadania[jid]
+
+    modul("cron.jobs", get_job=h.zadania.get, update_job=zmien,
           resolve_job_ref=znajdz, AmbiguousJobReference=type("AmbiguousJobReference", (Exception,), {}))
     modul("gateway.session_context", get_session_env=lambda nazwa, domyslne="": h.platforma)
     monkeypatch.setattr(p, "_konfiguracja", dict)
@@ -147,6 +151,12 @@ def test_zmiana_szanuje_rutyne_z_repo_skrypt_i_nazwe(hermes):
     wywolaj(hermes, action="update", job_id="DM", deliver="all")                 # zadanie wskazane nazwą
     assert hermes.zadania[ID]["deliver"] == "local"
     assert hermes.zadania[ID]["enabled_toolsets"] == ["file", "komputer", "terminal"]
+
+
+def test_usuniete_podczas_zapisu_nie_obiecuje_dostarczenia(hermes, monkeypatch):
+    monkeypatch.setattr(sys.modules['cron.jobs'], 'update_job', lambda *_: None)
+    w = wywolaj(hermes, action='create', schedule='in 1h', prompt='Check the calendar')
+    assert 'wynik' not in w and 'Nie potwierdzono' in w['uwaga'] and 'not confirmed' in w['uwaga']
 
 
 def test_rozmowa_w_kanale_z_wysylka_dostaje_wynik_w_nim(hermes):
