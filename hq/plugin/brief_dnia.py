@@ -869,8 +869,11 @@ class BriefDnia(raporty.Archiwum):
         opisy = "\n".join(f"- {k['profil']}: {_opis(k)}" for k in karty)
         tresc = (f"{red.naglowek_dnia(teraz)}\nPORANNY RAPORT JARVA:\n{w['tekst']}\n\n"
                  f"KARTY, KTÓRE JUŻ WIDZIAŁ:\n{opisy}\n")
+        agenci = {k["profil"]: "" for k in karty}
+        agenci.update((r["cel"], r["nazwa"]) for r in raporty.odczytaj(
+            self.rozmowy, "SELECT cel, nazwa FROM rozmowcy WHERE usuniety_at IS NULL"))
         wynik = red.glowny(pytaj(red.SYSTEM_BRIEFU, tresc), f"{w['tekst']}\n{opisy}",
-                           dopiski(self.rozmowy, teraz - PAMIEC_SPRAW_S))
+                           dopiski(self.rozmowy, teraz - PAMIEC_SPRAW_S), agenci)
         if wynik is None:
             raise ValueError("główny brief: odpowiedź bez zdań")
         with self._lock, self._baza() as db:

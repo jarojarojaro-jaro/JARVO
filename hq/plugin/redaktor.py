@@ -99,6 +99,8 @@ KONIEC_TECHNICZNY = re.compile(r'^\s*\{"wakeAgent".*?\}\s*$|^\s*(?:⚠️\s*)?Fi
 LICZBA = re.compile(r"\d+(?:[ \xa0\u202f.,:/]\d+)*")
 ALBO = re.compile(r"^czy\b.*\sczy\s", re.I)
 # Słowa agentów, których właściciel nie używa, i dni względem chwili pisania: karta stoi dłużej niż jeden dzień.
+# Ścieżki z raportów są dostępne po otwarciu źródła, nie na kartach ani w podsumowaniu.
+SCIEZKA_DOMOWA = re.compile(r"(?<![\w/])(?:~[/\\]|/(?:home|Users)/|[A-Z]:[/\\]|\\\\[^\\\s]+\\)\S+", re.I)
 OBCE_SLOWA = re.compile(
     r"\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|h?capt?ch\w*|ping\w*|sum\w* kontroln\w*|"
     r"console|narzędzi\w* telefonu|ekran\w* .{0,20}zablokowan\w*|(?:zablokow|blokow|blokad|blokuj)\w* .{0,12}ekran\w*|"
@@ -106,7 +108,7 @@ OBCE_SLOWA = re.compile(
     r"ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|"
     r"dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|"
     r"timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|url|deadline\w*|username|"
-    r"open build|vps|ssh|api|sdk)\b|[—–]|/home/", re.I)
+    r"open build|vps|ssh|api|sdk)\b|[—–]|" + SCIEZKA_DOMOWA.pattern, re.I)
 DATA_SLOWNIE = re.compile(
     r"\b(\d{1,2}) (stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|"
     r"grudnia)\b(?: (20[2-4]\d)\b)?")
@@ -252,7 +254,7 @@ O_INSTRUKCJACH = re.compile(
     r"zatwierdz\w*.*(?:regu|zasad|umiejętno|skill|propozycj|wymóg|instrukcj|wpis)|dopisa\w*.*(?:instrukcj|zasad|regu)", re.I)
 TOZSAMOSC = re.compile(r"weryfikac|tożsamoś|dowód|dowod|paszport|kyc|deklaracj|oświadcz|"
                        r"\b(?:identity|passport|photo id|id card|verification code|legal declaration)\b", re.I)
-NAZWA_PLIKU = re.compile(r"\w[\w-]*\.(?:mp4|mov|md|csv|py|html|json|png|jpe?g|pdf|txt|docx|gguf)\b|/home/|~/", re.I)
+NAZWA_PLIKU = re.compile(r"\w[\w-]*\.(?:mp4|mov|md|csv|py|html|json|png|jpe?g|pdf|txt|docx|gguf)\b|" + SCIEZKA_DOMOWA.pattern, re.I)
 # Jego pieniądze i prawo: tylko takie „warto wiedzieć” wchodzi na listę.
 O_PIENIADZACH = re.compile(
     r"wpłyn|wpłat|przyszł|pobra|obciąż|zapłac|zwró|zwrot|saldo|kredyt|mandat|\bkar[aęy]\b|podat|faktur|umow|pozew|sąd", re.I)
@@ -1371,7 +1373,7 @@ class _Sprawdzanie:
         p = self.podstawa(zrodla)
         if not zrodla:
             powod = "bez źródła"
-        elif NAZWA_PLIKU.search(t["pl"]):
+        elif any(NAZWA_PLIKU.search(tekst) for tekst in t.values()):
             powod = "nazwa pliku"
         elif O_PROSBIE.search(t["pl"]):
             powod = "mówi o jego prośbie, a nie o wyniku"
@@ -1776,11 +1778,7 @@ def moze_wazne(w: dict, pytania: list[str], dawne: list[str], znane: list[str], 
     return out
 
 
-# Agenci, o których główny brief może mówić: zdanie o agencie musi się opierać na urywku, w którym on stoi.
-AGENCI_BRIEFU = ("trader", "jarodev", "translator", "hacker", "stevejobs", "bigshort", "workout", "operator", "kernel")
-
-
-def glowny(odpowiedz: str, zrodlo: str, dopiski: list[dict]) -> tuple[list[dict], list[dict]] | None:
+def glowny(odpowiedz: str, zrodlo: str, dopiski: list[dict], agenci: dict[str, str]) -> tuple[list[dict], list[dict]] | None:
     """Ostatni ekran porannego briefu: zdania o całości i plan dnia. Zostaje tylko to, co ma pokrycie w raporcie i o czym
     właściciel nie powiedział, że odpuszcza."""
     dane = czytaj_odpowiedz(odpowiedz)
@@ -1792,11 +1790,20 @@ def glowny(odpowiedz: str, zrodlo: str, dopiski: list[dict]) -> tuple[list[dict]
         return " ".join(t.lower().replace("*", "").replace("`", "").split()).strip('.… „”"')
 
     calosc = zlane(zrodlo)
+    # Nazwa widoczna w panelu i identyfikator z raportu oznaczają tego samego agenta.
+    nazwy = []
+    for profil, nazwa in agenci.items():
+        aliasy = {profil.removeprefix("jarvo-"), nazwa.partition(":")[0].strip()} - {""}
+        if aliasy:
+            wzor = "|".join(re.escape(a) for a in aliasy)
+            nazwy.append(re.compile(rf"(?<!\w)(?:{wzor})(?:a|em|owi|ie)?(?!\w)", re.I))
 
     def dobry(cytat, t):
-        z, pl = zlane(cytat), t["pl"].lower()
+        z = zlane(cytat)
+        oba = t["pl"] + "\n" + t["en"]
         return (len(z.split(" ")) >= 3 and z in calosc and t["pl"] and t["en"]
-                and all(a not in pl or a in z for a in AGENCI_BRIEFU) and not NIE_DO_GLOWNEGO.search(t["pl"])
+                and not NAZWA_PLIKU.search(oba) and not NIE_DO_GLOWNEGO.search(t["pl"])
+                and all(not a.search(oba) or a.search(z) for a in nazwy)
                 and podstawa.obca_liczba(t["pl"]) is None and podstawa.obca_liczba(t["en"]) is None
                 and not odpuszczone(f"Sprawa {cytat}", dopiski) and not odpuszczone(f"Sprawa {t['pl']}", dopiski))
 

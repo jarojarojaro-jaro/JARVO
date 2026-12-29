@@ -45,7 +45,6 @@ ODPUSCIC = re.compile(r"\b(?:czy (?:odpu[sś]|rezygn|zostawia|nie\b)|or (?:drop|
 O_FAKT = re.compile(
     r"^(?:z |na |w |od |do )?(?:kto|kogo|komu|co|czego|jak\w*|któr\w+|ile|kiedy|gdzie|dokąd|podaj|wskaż|who|what|"
     r"which|when|where|how)\b", re.I)
-ZE_SCIEZKA = re.compile(r"(?:^|\s)[`(]?(?:~|/home)/\S+")
 KONIEC_PYTANIA = re.compile(r"[.!?](?:\s+|$)")
 # „1 mln słów”: model tłumaczył tak tokeny, a to inna wielkość.
 SLOWA_Z_LICZBA = re.compile(
@@ -91,7 +90,7 @@ def karta_z_pytania(w: dict, tresc: str, teraz: float) -> dict:
     for k in [*(m.end() for m in KONIEC_PYTANIA.finditer(reszta)), len(reszta)]:
         z, od = reszta[od:k].strip(), k
         # ścieżki plików są w pełnym raporcie
-        if len(z) >= 12 and not ZE_SCIEZKA.search(z) and len(zdania) < 2:
+        if len(z) >= 12 and not red.SCIEZKA_DOMOWA.search(z) and len(zdania) < 2:
             zdania.append({**sam(red.skroc(z, ZDANIE_MAKS)), "z": [w["id"]]})
     powod = ("platnosc" if red.PROSBA_O_PIENIADZE.search(calosc) else "reka" if red.PROSBA_O_REKE.search(calosc)
              else "dane" if fakt else "cel")

@@ -786,6 +786,30 @@ def test_glowny_brief_ma_tylko_to_co_jest_w_raporcie():
     odp = {"zdania": [dobre, z("Zarobiliśmy 500 zł.", "sklep Piekarni działa"), z("Wszystko gra.", "nie ma tego nigdzie"),
                       z("Trader odpoczywa.", "Hacker wysłał zgłoszenie do OOBE"), z("Zgłoszenie do OOBE poszło.", "Hacker wysłał zgłoszenie do OOBE Protocol")],
            "plan": [z("Hacker dopilnuje zgłoszenia.", "Hacker wysłał zgłoszenie")]}
-    zdania, plan = red.glowny(json.dumps(odp), zrodlo, [dopisek("odpuszczamy OOBE")])
+    agenci = {"jarvo-trader": "Trader", "jarvo-hacker": "Hacker"}
+    zdania, plan = red.glowny(json.dumps(odp), zrodlo, [dopisek("odpuszczamy OOBE")], agenci)
     assert [x["pl"] for x in zdania] == ["Sklep Piekarni działa od 9:00."] and len(plan) == 1
-    assert red.glowny("nie wiem", zrodlo, []) is None and red.glowny('{"zdania": []}', zrodlo, []) is None
+    assert red.glowny("nie wiem", zrodlo, [], agenci) is None and red.glowny('{"zdania": []}', zrodlo, [], agenci) is None
+
+
+@pytest.mark.parametrize("sciezka", ["/home/anna/wyniki", "/Users/Ann/MyFiles", r"C:\Users\Ann\wyniki", "D:/dane/wyniki", r"\\biuro\dane\wyniki"])
+def test_w_briefie_bez_sciezek_z_komputera(sciezka):
+    tekst = f"Wysłać materiały? Pliki leżą w {sciezka}. Nakład jest przygotowany."
+    k = wyn.karta_z_pytania(wpis(tekst), tekst, 5.0)
+    assert [z["pl"] for z in k["zdania"]] == ["Nakład jest przygotowany."]
+    cytat = "Nakład jest przygotowany"
+    for pole in ("pl", "en"):
+        zdanie = {"z": cytat, "pl": cytat, "en": "The material is ready."}
+        zdanie[pole] += " " + sciezka
+        assert red.glowny(json.dumps({"zdania": [zdanie]}), tekst, [], {}) is None
+
+
+def test_brief_rozroznia_nazwe_profil_i_podobne_slowo_w_obu_jezykach():
+    agenci = {"jarvo-sales": "Marta", "jarvo-web": "Web"}
+    cytat = "jarvo-sales: kampania wystartowała rano"
+    dobre = {"pl": "Marta rozpoczęła kampanię.", "en": "Marta started the campaign."}
+    odp = {"zdania": [{"z": cytat, **dobre}, {"z": cytat, **dobre, "en": "Web started the campaign."},
+                     {"z": cytat, **dobre, "pl": "Web rozpoczął kampanię."}],
+           "plan": [{"z": cytat, "pl": "Marta poprowadzi webinar.", "en": "Marta will host a webinar."}]}
+    zdania, plan = red.glowny(json.dumps(odp), cytat, [], agenci)
+    assert zdania == [dobre] and len(plan) == 1

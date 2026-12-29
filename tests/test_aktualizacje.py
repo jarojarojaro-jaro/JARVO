@@ -728,7 +728,9 @@ def test_brief_od_osmej_do_historii(p):
     # główny brief układa model, gdy redaktor już przejrzał raport Jarva; błąd i drugi raz nic nie psują
     with pytest.raises(RuntimeError):
         p.a.uloz_glowny(lambda *_: (_ for _ in ()).throw(RuntimeError("limit")))
-    dobry = json.dumps({"zdania": [{"z": "Sklep Piekarni działa od 9:00", "pl": "Sklep działa od 9:00.", "en": "The shop runs from 9:00."}]})
+    dobry = json.dumps({"zdania": [
+        {"z": "Sklep Piekarni działa od 9:00", "pl": "Sklep działa od 9:00.", "en": "The shop runs from 9:00."},
+        {"z": "Sklep Piekarni działa od 9:00", "pl": "Sklep działa od 9:00.", "en": "Web opened the shop."}]})
     assert p.a.uloz_glowny(lambda *_: dobry) and not p.a.uloz_glowny(lambda *_: dobry)
     p.a.zapisz_brief()
     assert [z["en"] for z in p.brief()["glowny"]["zdania"]] == ["The shop runs from 9:00."]
@@ -801,14 +803,19 @@ def test_spozniony_brief_nie_przywraca_pytania_po_terminie(p, stare, aktualne):
 def test_pytania_wygasaja_w_strefie_terminu(p):
     p.teraz = czas(8.5)
     pt = "Orion: submit by 8pm PT?"
-    sgt = "Alpha: wysłać zgłoszenie do 24.12 16:00 SGT?"
+    # O 8:30 w Los Angeles w Singapurze jest już następny dzień.
+    termin_sgt = p.teraz + 30 * 60
+    singapur = dt.datetime.fromtimestamp(termin_sgt, dt.timezone(dt.timedelta(hours=8)))
+    sgt = f"Alpha: wysłać zgłoszenie do {singapur:%d.%m %H:%M} SGT?"
     p.raport(f"Do decyzji:\n1. {pt}\n2. {sgt}", ts=czas(7))
     p.redaguj(PUSTO)
     p.a.zapisz_brief()
     def pytania():
         return {q["pl"]: q["termin"] for k in p.lista()["wierzch"] for q in k["pytania"]}
     koniec = dt.datetime(2026, 12, 25, 4, tzinfo=dt.timezone.utc).timestamp()
-    assert pytania() == {pt: koniec, sgt: koniec - 20 * GODZ}
+    assert pytania() == {pt: koniec, sgt: termin_sgt}
+    p.teraz = termin_sgt + 1
+    assert pytania() == {pt: koniec}
     p.teraz = koniec - 1
     assert pytania() == {pt: koniec}
     p.teraz = koniec + 1

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Poranne podsumowanie sprawdza w obu językach, czy cytat dotyczy wskazanego agenta z floty, i pomija lokalne ścieżki do plików.
+
 - Odmowa podczas przygotowywania zgody zatrzymuje zlecenie, a usuwana próba nie przerywa przywracania pozostałych rozmów.
 
 - Gdy brakuje potwierdzenia decyzji albo ktoś odpowiedział w innym oknie, panel prosi o sprawdzenie wyniku i nie twierdzi, że polecenie się nie wykonało.
