@@ -2542,6 +2542,7 @@ def _start_silnika():
                               hub=hub, log=_log_hq, stan_aktualizacji=_update_state, raporty=RAPORTY, os_floty=OS_FLOTY,
                               lokalne=LOKALNE, mozg=mozg_zrodla.Zmiany(os.environ.get("JARVO_KNOWLEDGE_DIR")
                                                                        or core.JARVO_DIR / "knowledge"))
+        RAPORTY.angielski = s.angielski
         roz.silnik.zarejestruj(s).start(czekaj=2.0)
         roz.silnik.zahacz_uvicorn(hub.zamknij_wszystkie)
     except Exception as exc:  # wtyczka działa dalej (stare trasy), /health i hello mówią „awaria”
@@ -2549,6 +2550,14 @@ def _start_silnika():
     return hub
 
 
+def _prace_sesji(klucz: str) -> list[dict] | None:
+    """None oznacza, że czujnik sesji omp jeszcze nie zebrał stanu."""
+    czujnik = getattr(getattr(_silnik(), "rozmowcy", None), "podagenci", None)
+    stan = czujnik.stan(f"s:{klucz}") if czujnik is not None else {}
+    return stan["podagenci"] if stan.get("podagenci_at") else None
+
+
+OS_FLOTY.zrodlo_prac = _prace_sesji
 HUB = _start_silnika()
 trasy_rozmow.dolacz(router, m=roz, silnik=_silnik, hub=HUB, agenci=AGENCI, inbox=core.JARVO_DIR / "inbox", log=_log_hq)
 # komendy po „/” w kompozytorze (komendy.py, docs/HQ.md „Komendy”): brama ich nie wykonuje, robi to panel
@@ -2638,14 +2647,6 @@ roz.os_floty.dolacz(router, plik=OS_FLOTY.plik, log=_log_hq)
 flota_obraz.dolacz(router, obraz=OS_FLOTY.obraz, log=_log_hq)
 
 
-def _prace_sesji(klucz: str) -> list[dict] | None:
-    """Podagenci i prace w tle sesji omp (podagenci_omp.Czujnik) dla osi floty; None = czujnik jeszcze nie patrzył."""
-    czujnik = getattr(getattr(_silnik(), "rozmowcy", None), "podagenci", None)
-    stan = czujnik.stan(f"s:{klucz}") if czujnik is not None else {}
-    return stan["podagenci"] if stan.get("podagenci_at") else None
-
-
-OS_FLOTY.zrodlo_prac = _prace_sesji
 # limity planów modeli w pasku (limity.py, docs/HQ.md „Limity planów”): GET /limity z `omp usage --json`
 _limity = _load("jarvo_hq_limity", "limity.py")
 _limity_panelu = _limity.Limity(flota=lambda: _limity.z_floty(HOME / "profiles" / "jarvo", roz.aplikacja.dostawca), dane=HOME)

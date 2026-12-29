@@ -470,8 +470,9 @@ LOADER = """/* Jarvo: loader zakładki /jarvo. Plik generowany przez scripts/hqb
   var B = (window.__HERMES_BASE_PATH__ || "").replace(/\\/+$/, "");
   var Z = B + (window.__HERMES_AUTH_REQUIRED__ === false ? "/dashboard-plugins/jarvo-hq/dist/zasoby/" : "/api/plugins/jarvo-hq/zasoby/");
   var JS = Z + "@@JS@@", CSS = Z + "@@CSS@@", obietnica = null;
-  var pl = true;
-  try { pl = /^pl/i.test(localStorage.getItem("hermes-locale") || "pl"); } catch (e) {}
+  var jezyk;
+  try { jezyk = localStorage.getItem("hermes-locale"); } catch (e) {}
+  var pl = /^pl/i.test(jezyk || (window.navigator || {}).language || "pl");
   function T(a, b) { return pl ? a : b; }
   function laduj() {
     if (obietnica) return obietnica;
