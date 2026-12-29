@@ -238,7 +238,7 @@ class Teraz:
         wg = {w["id"]: w for w in otwarte}
         for w in otwarte:
             klucz, agent = w["klucz"] or "", w["agent"]
-            sesja = wpisy.get(agent) if w["rodzaj"] in ("panel", "omp") else None
+            sesja = wpisy.get(agent) if w["rodzaj"] in ("panel", "omp") and not klucz else None
             rodzic = wg.get(w["rodzic"]) if w["id"].startswith("p:") else None
             glowna = next((p for p in prace if p["zadanie"] == w["rodzic"]), None) if rodzic and rodzic["agent"] == agent else None
             if glowna is not None:

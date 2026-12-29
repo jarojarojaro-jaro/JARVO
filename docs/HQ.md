@@ -1985,7 +1985,10 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
     failed → `blad`, archived: zakończona → `gotowe`, ostatni bieg crashed/timed_out → `blad`, inaczej `przerwane`.
     `rodzic` z `task_links`, a bez niego przebieg, w którego sesji karta powstała; wynik z `task_runs.summary`
     albo `tasks.result`; `created_by` operator → Operator, puste → JARO;
-  - rutyny (`raporty.db`, `r:<id>`): raport = wpis `gotowe` albo `blad`, start = koniec = czas raportu, kanał `cron`;
+  - rutyny (`raporty.db`, `r:<id>`): raport = wpis `gotowe` albo `blad`, start = koniec = czas raportu, kanał `cron`.
+    Raport biegu dłuższego niż 5 minut zamyka jego wpis `w:<wykonanie>`; który bieg go napisał, mówi księga
+    `cron/executions.db` (czas raportu mieści się w biegu), także gdy ta sama rutyna trwa kilka razy naraz. Gdy nie
+    wiadomo, raport ma osobny wpis;
   - sesje omp (`o:<klucz>:<plik>`): `zrobione/` i `bledy/` skrzynki bez wiadomości panelu (te są przebiegami),
     czas → start, start tury z id tury + `sekundy` → koniec, `odpowiedz` → wynik; stare wpisy bez `zrodlo` (Telegram) → JARO, `operator` i
     `reczne` → Operator (terminal), skrypty (czuwanie, zwiad, turbo, vast) → rutyna; tura w toku z `stan.json`
@@ -2003,7 +2006,7 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   ≤ ~160 znaków}` przy słowie spoza pierwszych 40 znaków tytułu (dalej tytuł na telefonie jest ucięty), inaczej
   `null`. Kopia bazy z 28.11 (1031 wpisów, 22 dni): „sms” 28 trafień z 6 dni w ~15 ms, „huntera” ~7 ms (bez
   kolumny, w locie: 200–420 ms).
-- **Podagenci i prace w tle sesji omp** (`a:<sesja>:<nazwa>:<start>`, rodzaj `podagent`; `b:<sesja>:<id>`, rodzaj
+- **Podagenci i prace w tle sesji omp** (`a:<sesja>:<nazwa>:<start w ms>`, rodzaj `podagent`; `b:<sesja>:<id>`, rodzaj
   `praca`): lista rozmówcy z panelu (`podagenci_omp.py`), jeden wpis na bieg; zniknięcie z listy bez wyniku nie jest „gotowe”: agent dostaje `przerwane`, a program `nieznany` („wynik nieznany”), który nie wchodzi do zwykłego czasu trwania. Tytuł to nazwa
   i jedno zdanie, w `zasoby` stoją model (`model:<nazwa>`) i maszyny. Na dole dnia są w jednej zwiniętej sekcji, a pod nią w drugiej meldunki automatów.
 - **Tura sesji omp z dosłanymi wiadomościami:** w toku jest ostatnia wiadomość właściciela, a wcześniejszą zamyka

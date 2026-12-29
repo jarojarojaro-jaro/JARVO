@@ -14,7 +14,7 @@ w telefon `first`), a JARO, co flota zrobiła dziś.
 - **Kolejka i tura sesji omp:** zadanie odłożone albo nieprzydzielone i wiadomość, której tura jeszcze nie wzięła, mają
   stan `czeka`. Wiadomości dosłane do trwającej tury sesji omp należą do niej: w toku jest ostatnia wiadomość
   właściciela (`TuraOmp`), a wcześniejszą zamyka chwila następnej; meldunek programu niczego nie przejmuje.
-- **Podagenci i prace w tle sesji omp** (`a:<sesja>:<nazwa>:<start>`, `b:<sesja>:<id>`): z listy rozmówcy w panelu
+- **Podagenci i prace w tle sesji omp** (`a:<sesja>:<nazwa>:<start w ms>`, `b:<sesja>:<id>`): z listy rozmówcy w panelu
   (podagenci_omp.py, `zrodlo_prac`), jeden wpis na bieg. Rutyna dłuższa niż RUTYNA_W_TOKU_S jest w toku od razu
   (`w:<wykonanie>` z `cron/executions.db` profilu), a raport zamyka ten sam wpis.
 - **Obraz „teraz”** (flota_obraz.py, `obraz`): kto pracuje, na czym i ile zajmuje; składa go ta sama runda.
@@ -46,6 +46,7 @@ import sys
 import threading
 import time
 import unicodedata
+import zlib
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -244,6 +245,29 @@ def _czas_iso(tekst: Any) -> float | None:
         return datetime.datetime.fromisoformat(str(tekst or "").replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
+
+
+def _bieg_raportu(biegi: dict[str, tuple[float | None, float | None]], ts: float) -> str | None:
+    """Numer wykonania {numer: (start, koniec)}, które zapisało raport o czasie `ts`: Hermes zapisuje raport tuż przed
+    końcem wykonania. Gdy trwa ich naraz kilka i żadne się jeszcze nie skończyło, nie wiadomo które."""
+    zaczete = {nr: koniec for nr, (start, koniec) in biegi.items() if start is not None and start <= ts}
+    w_trakcie = {nr: koniec for nr, koniec in zaczete.items() if koniec is None or koniec >= ts}
+    skonczone = {nr: koniec for nr, koniec in w_trakcie.items() if koniec is not None}
+    if skonczone:
+        return min(skonczone, key=skonczone.__getitem__)
+    if w_trakcie:
+        return next(iter(w_trakcie)) if len(w_trakcie) == 1 else None
+    przed_chwila = {nr: koniec for nr, koniec in zaczete.items() if koniec >= ts - RAPORT_S}
+    return max(przed_chwila, key=przed_chwila.__getitem__, default=None)
+
+
+def id_podagenta(klucz: str, nazwa: str, od: float) -> str:
+    """Id jednego biegu podagenta: milisekunda startu odróżnia biegi o tej samej nazwie, a nazwa ze znakami spoza ID_RE
+    (np. zasłonięty sekret) dostaje swój skrót."""
+    czysta = re.sub(r"[^A-Za-z0-9_-]+", "-", nazwa)[:64]
+    if czysta != nazwa:
+        czysta += f"-{zlib.crc32(nazwa.encode('utf-8')):08x}"
+    return f"a:{klucz}:{czysta}:{round(od * 1000)}"
 
 
 def _czas_omp(tekst: Any) -> float | None:
@@ -919,14 +943,24 @@ class Zbieracz:
         return bool(self._otwarte("w:"))
 
     def _w_toku_do_raportu(self, r: sqlite3.Row) -> dict | None:
-        """Wpis `w:`, na który czeka ten raport: to samo zadanie, start przed raportem, jeszcze bez wyniku. Raport
-        z numerem wykonania zamiast nazwy pliku zamyka dokładnie to wykonanie."""
-        zadanie, _, wykonanie = str(r["id"]).partition("/")[2].partition("/")
-        w = self._baza().execute(
-            "SELECT * FROM zadania WHERE klucz = ? AND id LIKE 'w:%' AND wynik = '' AND start_at <= ? "
-            "ORDER BY id = ? DESC, start_at DESC LIMIT 1",
-            (f"rutyna:{r['profil']}/{zadanie}", r["ts"], f"w:{wykonanie}")).fetchone()
-        return dict(w) if w else None
+        """Wpis `w:` wykonania, które napisało ten raport, jeszcze bez wyniku; None = raport ma własny wpis (krótki bieg
+        albo nie wiadomo, czyj jest). Raport z numerem wykonania zamiast nazwy pliku należy dokładnie do niego."""
+        zadanie, _, znak = str(r["id"]).partition("/")[2].partition("/")
+        czekaja = {w["id"][2:]: dict(w) for w in self._baza().execute(
+            "SELECT * FROM zadania WHERE klucz = ? AND id LIKE 'w:%' AND wynik = '' AND start_at <= ?",
+            (f"rutyna:{r['profil']}/{zadanie}", r["ts"])).fetchall()}
+        if not czekaja or znak in czekaja:
+            return czekaja.get(znak)
+        if znak.startswith("nie-ruszylo-"):                # wiadomość o terminie, który minął bez wykonania
+            return None
+        # wykonania z księgi harmonogramu, także krótkie, których na osi nie ma; księga usuwa najstarsze
+        biegi = {nr: (w["start_at"], w["koniec_at"]) for nr, w in czekaja.items()}
+        _wersja, conn = self._zrodlo_db(self.dane / "profiles" / str(r["profil"]) / "cron" / "executions.db")
+        if conn is not None:
+            biegi.update((w["id"], (_czas_iso(w["start"]), _czas_iso(w["finished_at"]))) for w in conn.execute(
+                "SELECT id, COALESCE(started_at, claimed_at) AS start, finished_at FROM executions "
+                "WHERE job_id = ? AND status != 'missed'", (zadanie,)).fetchall())
+        return czekaja.get(_bieg_raportu(biegi, r["ts"]) or "")
 
     def _rutyny(self, teraz: float) -> None:
         vr, conn = self._zrodlo_db(self.raporty_db)
@@ -1076,15 +1110,23 @@ class Zbieracz:
                 od, w_tle = p.get("od"), bool(p.get("id"))
                 if not isinstance(od, (int, float)):
                     continue
-                nazwa = str(p.get("nazwa") or "")
-                id_ = f"b:{klucz}:{p['id']}" if w_tle else f"a:{klucz}:{nazwa}:{int(od)}"
+                nazwa, opis = str(p.get("nazwa") or ""), p.get("opis")
+                id_ = f"b:{klucz}:{p['id']}" if w_tle else id_podagenta(klucz, nazwa, od)
                 stary = otwarte.pop(id_, None) or self._stary(id_)
+                if stary is None and not w_tle:         # bieg zapisany przed milisekundami w id ma dalej jeden wpis
+                    dawny = self._stary(f"a:{klucz}:{nazwa}:{int(od)}")
+                    if dawny and dawny["start_at"] is not None and abs(dawny["start_at"] - od) < 0.001:
+                        stary, id_ = dawny, dawny["id"]
+                        otwarte.pop(id_, None)
                 stan = {"gotowe": "gotowe", "przerwany": "przerwane", "blad": "blad", "czeka": "czeka"}.get(p.get("stan"), "w_toku")
                 koncowy = stan in STANY_KONCOWE
                 if stary and koncowy and stary["stan"] in STANY_KONCOWE:
                     continue
+                tytul = tytul_pracy(nazwa, opis)
+                if stary and not opis and stary["tytul"].startswith(f"{nazwa}: "):
+                    tytul = stary["tytul"]              # lista bez opisu nie kasuje opisu tego samego biegu
                 nowy = self._wpis(id_=id_, rodzaj="praca" if w_tle else "podagent", agent=klucz, zlecil=klucz,
-                                  kanal="terminal", tytul=tytul_pracy(nazwa, p.get("opis")), stan=stan, start_at=od,
+                                  kanal="terminal", tytul=tytul, stan=stan, start_at=od,
                                   koniec_at=(p.get("koniec") or teraz) if koncowy else None,
                                   wynik=str(p.get("wynik") or "") if koncowy else "",
                                   wywolania=p.get("kroki") if type(p.get("kroki")) is int else None,
@@ -1126,7 +1168,10 @@ class Zbieracz:
             opis = krotki_opis(prompt)
             if automat(prompt):         # meldunek w trakcie pracy nie jest jej opisem
                 opis = self._zlecenie_wlasciciela(w["agent"], w["watek_id"], w["start_at"]) or opis
-            w["opis"] = self._tematy.get(w["agent"]) or opis or w["tytul"]
+            # temat tury należy do jej wiadomości, a nie do podagentów, prac w tle i zadań tej sesji ani do agenta Hermesa
+            # o tej samej nazwie (jego wpis ma klucz sesji)
+            temat = self._tematy.get(w["agent"]) if w["rodzaj"] in ("panel", "omp") and not w["klucz"] else ""
+            w["opis"] = temat or opis or w["tytul"]
             out.append(w)
         return out
 

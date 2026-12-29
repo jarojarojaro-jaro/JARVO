@@ -24,6 +24,10 @@ TERAZ = load_script("wiedza/plugin/flota_teraz.py", "jarvo_test_obraz_blok")
 T = 1_798_052_100.0
 
 
+def _a(nazwa, od, klucz="op"):
+    return OS.id_podagenta(klucz, nazwa, od)
+
+
 class Swiat:
     def __init__(self, tmp):
         self.tmp, self.dane = tmp, tmp / "dane"
@@ -280,6 +284,157 @@ def test_dluga_rutyna_jest_w_toku_a_raport_zamyka_ten_sam_wpis(s):
     db.close()
 
 
+class Harmonogram:
+    """Księga wykonań i archiwum raportów Hermesa jednego profilu."""
+
+    def __init__(self, s, profil="jarvo"):
+        self.s, self.profil = s, profil
+        cron = s.dane / "profiles" / profil / "cron"
+        cron.mkdir(parents=True)
+        self.db = sqlite3.connect(cron / "executions.db", isolation_level=None)
+        self.db.execute("CREATE TABLE executions (id TEXT PRIMARY KEY, job_id TEXT, status TEXT, claimed_at TEXT, "
+                        "started_at TEXT, finished_at TEXT)")
+        self.rap = sqlite3.connect(s.state / "raporty.db", isolation_level=None)
+        self.rap.executescript(RAP.SCHEMAT)
+
+    def bieg(self, id_, start, koniec=None, stan=None, zadanie="dm"):
+        def iso(t):
+            return datetime.fromtimestamp(T + t, timezone.utc).isoformat() if t is not None else None
+        self.db.execute("INSERT OR REPLACE INTO executions VALUES (?, ?, ?, ?, ?, ?)",
+                        (id_, zadanie, stan or ("completed" if koniec else "running"), iso(start), iso(start), iso(koniec)))
+
+    def raport(self, plik, t, tekst, zadanie="dm"):
+        self.rap.execute("INSERT INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad) VALUES (?, ?, ?, 'DM', ?, ?, 0)",
+                         (f"{self.profil}/{zadanie}/{plik}", self.profil, zadanie, T + t, tekst))
+
+    def zamknij(self):
+        self.db.close()
+        self.rap.close()
+
+
+@pytest.fixture
+def h(s):
+    x = Harmonogram(s)
+    yield x
+    x.zamknij()
+
+
+def _skrot(w):
+    return {k: (x["stan"], x["start_at"] - T, x["koniec_at"] and x["koniec_at"] - T, x["wynik"]) for k, x in w.items()}
+
+
+@pytest.mark.parametrize("stan", ["completed", "cancelled"])
+def test_raport_pozniejszego_biegu_nie_nadpisuje_cichego(s, h, stan):
+    """10:00 rutyna trwa 6 minut i milczy; 14:00 ten sam bieg w 15 sekund oddaje raport."""
+    h.bieg("e1", 0)
+    s.os(301)
+    h.bieg("e1", 0, 360, stan)
+    cichy = {"w:e1": ("gotowe" if stan == "completed" else "przerwane", 0, 360, "")}
+    assert _skrot(s.os(500)) == cichy
+    h.bieg("e2", 14400, 14415)
+    h.raport("2026-12-23_14-00-14", 14414.5, "Odpisał.")
+    assert _skrot(s.os(14420)) == {**cichy, "r:jarvo/dm/2026-12-23_14-00-14": ("gotowe", 14414.5, 14414.5, "Odpisał.")}
+
+
+def test_raport_krotkiego_biegu_obok_dlugiego_tej_samej_rutyny(s, h):
+    """Długi bieg trwa, a ta sama rutyna uruchomiona ręcznie obok kończy się po 15 s: każdy raport trafia do swojego."""
+    h.bieg("dlugi", 0)
+    s.os(301)
+    h.bieg("krotki", 600, 615)
+    h.raport("b", 614, "krótki")
+    w = _skrot(s.os(620))
+    assert w["w:dlugi"] == ("w_toku", 0, None, "") and w["r:jarvo/dm/b"][3] == "krótki"
+    h.bieg("dlugi", 0, 900)
+    h.raport("a", 899, "długi")
+    w = _skrot(s.os(905))
+    assert w["w:dlugi"] == ("gotowe", 0, 899, "długi") and set(w) == {"w:dlugi", "r:jarvo/dm/b"}
+
+
+def test_dwa_dlugie_biegi_naraz_nie_zamieniaja_raportow(s, h):
+    h.bieg("e1", 0)
+    h.bieg("e2", 60)
+    s.os(400)
+    h.bieg("e1", 0, 500)                                  # starszy kończy pierwszy, a nowszy pracuje dalej
+    h.raport("x", 499, "pierwszy")
+    assert _skrot(s.os(505)) == {"w:e1": ("gotowe", 0, 499, "pierwszy"), "w:e2": ("w_toku", 60, None, "")}
+    h.bieg("e3", 520)
+    s.os(850)
+    h.raport("y", 900, "nie wiadomo czyj")                   # e2 i e3 jeszcze trwają: raport ma własny wpis
+    w = _skrot(s.os(901))
+    assert w["w:e2"][0] == w["w:e3"][0] == "w_toku" and w["r:jarvo/dm/y"][3] == "nie wiadomo czyj"
+
+
+def test_raport_z_numerem_wykonania_i_ten_sam_numer_zadania_w_innym_profilu(s, h):
+    h.bieg("e1", 0)
+    s.os(301)
+    h.rap.execute("INSERT INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad) VALUES "
+                  "('jarvo-web/dm/z', 'jarvo-web', 'dm', 'DM', ?, 'cudzy', 0)", (T + 310,))
+    h.raport("nie-ruszylo-1798052100", 311, "Termin minął.")
+    w = _skrot(s.os(320))
+    assert w["w:e1"] == ("w_toku", 0, None, "") and set(w) == {"w:e1", "r:jarvo-web/dm/z", "r:jarvo/dm/nie-ruszylo-1798052100"}
+    h.bieg("e1", 0, 400, "failed")
+    s.os(600)
+    h.raport("e1", 7000, "Praca się przerwała.")             # wiadomość o zgubionym wyniku wymienia wykonanie
+    assert _skrot(s.os(7010))["w:e1"][3] == "Praca się przerwała."
+
+
+def test_podagenci_o_tej_samej_nazwie_maja_osobne_wpisy(s):
+    """Ta sama nazwa w tej samej sekundzie: kolejny bieg w sesji i podagent innej sesji nie nadpisują wpisu."""
+    fastapi = pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    s.z.prace = {"op": [{"nazwa": "Explore", "opis": "kod", "stan": "gotowe", "wynik": "pierwszy", "od": T + 10.1, "koniec": T + 10.3}],
+                 "kernel": [{"nazwa": "Explore", "opis": "dysk", "stan": "pracuje", "od": T + 10.1}]}
+    s.os(11)
+    s.z.prace = {"op": [{"nazwa": "Explore", "opis": "testy", "stan": "pracuje", "od": T + 10.6},
+                        {"nazwa": "Klucz [ukryte] ż", "stan": "pracuje", "od": T + 10.6},
+                        {"nazwa": "Klucz [ukryte] ź", "stan": "pracuje", "od": T + 10.6}]}
+    w = s.os(16)
+    assert sorted((x["agent"], x["tytul"], x["stan"], x["wynik"]) for x in w.values()) == [
+        ("kernel", "Explore: dysk", "w_toku", ""), ("op", "Explore: kod", "gotowe", "pierwszy"), ("op", "Explore: testy", "w_toku", ""),
+        ("op", "Klucz [ukryte] ź", "w_toku", ""), ("op", "Klucz [ukryte] ż", "w_toku", "")]
+    router, app = fastapi.APIRouter(), fastapi.FastAPI()
+    OS.dolacz(router, plik=s.z.plik)
+    app.include_router(router)
+    k = TestClient(app)
+    for id_, x in w.items():
+        assert k.get(f"/flota/os/{id_}").json()["zadanie"]["tytul"] == x["tytul"]
+
+
+def test_bieg_zapisany_przed_aktualizacja_ma_dalej_jeden_wpis(s):
+    p = {"nazwa": "Render", "opis": "film", "stan": "pracuje", "od": T + 100.25}
+    s.z.prace = {"op": [p]}
+    s.os(110)
+    dawny = f"a:op:Render:{int(T + 100)}"
+    s.z._baza().execute("UPDATE zadania SET id = ?", (dawny,))
+    s.z._baza().commit()
+    s.z.prace = {"op": [{**p, "stan": "gotowe", "koniec": T + 150, "wynik": "jest"}]}
+    assert [(x["id"], x["stan"], x["wynik"]) for x in s.os(151).values()] == [(dawny, "gotowe", "jest")]
+
+
+def test_lista_bez_opisu_nie_kasuje_opisu(s):
+    p = {"nazwa": "Render", "opis": "film", "stan": "pracuje", "od": T + 100}
+    s.z.prace = {"op": [p]}
+    s.os(110)
+    s.z.prace = {"op": [{**p, "opis": "", "stan": "gotowe", "koniec": T + 120}]}
+    assert [(x["tytul"], x["stan"]) for x in s.os(121).values()] == [("Render: film", "gotowe")]
+
+
+def test_temat_sesji_opisuje_tylko_jej_wiadomosci(s):
+    s.wiadomosc("a", "Zrób przegląd wszystkich zmian w briefach", 100, "pracuje", agent="s:op")
+    s.wiadomosc("h", "policz ceny", 101, "pracuje", agent="op", watek="v", sesja_id="S")     # agent Hermesa o tej samej nazwie
+    s.z.prace = {"op": [{"nazwa": "Recenzent", "opis": "sprawdź os_floty.py", "stan": "pracuje", "od": T + 110},
+                        {"id": "p:7:1:120", "nazwa": "pytest", "opis": "testy osi", "stan": "pracuje", "od": T + 120}]}
+    s.os(130)
+    s.wiadomosc("m", "[Automat Operatora, nie JARO] ok", 131, "wlaczony", 132, "s:op", dopisany_do="a")
+    s.os(140)
+    assert [w["opis"] for w in s.z.otwarte()] == ["Zrób przegląd wszystkich zmian w briefach", "policz ceny",
+                                                 "Recenzent: sprawdź os_floty.py", "pytest: testy osi"]
+    s.sesja_omp()
+    _teraz(s)
+    p = _runda(s, 150)[1]
+    assert (p["s:op"]["opis"], p["sesja:S"]["opis"]) == ("Zrób przegląd wszystkich zmian w briefach", "policz ceny")
+
+
 def test_podagent_i_praca_w_tle_maja_wpis_od_startu_do_konca(s):
     def prace(stan, **kw):
         return {"op": [{"nazwa": "Render", "opis": "film", "stan": stan, "od": T + 100, "koniec": T + 180,
@@ -287,12 +442,12 @@ def test_podagent_i_praca_w_tle_maja_wpis_od_startu_do_konca(s):
                        {"id": "p:7:1:120", "nazwa": "budowa", "stan": "pracuje", "od": T + 120}]}
     s.z.prace = prace("pracuje", kroki=1)
     s.os(130)
-    zmieniono = s.os(131)["a:op:Render:%d" % (T + 100)]["zmieniono_at"]
+    zmieniono = s.os(131)[_a("Render", T + 100)]["zmieniono_at"]
     s.z.prace = prace("pracuje", kroki=9)
-    assert s.os(140)["a:op:Render:%d" % (T + 100)]["zmieniono_at"] == zmieniono      # sam licznik kroków to nie zmiana
+    assert s.os(140)[_a("Render", T + 100)]["zmieniono_at"] == zmieniono      # sam licznik kroków to nie zmiana
     s.z.prace = prace("gotowe", wynik="Film gotowy")
     w = s.os(190)
-    r, b = w["a:op:Render:%d" % (T + 100)], w["b:op:p:7:1:120"]
+    r, b = w[_a("Render", T + 100)], w["b:op:p:7:1:120"]
     assert (r["tytul"], r["stan"], r["koniec_at"], r["wynik"], json.loads(r["zasoby"])) == (
         "Render: film", "gotowe", T + 180, "Film gotowy", ["flota-02", "model:opus"])
     assert b["stan"] == "w_toku" and OS.ID_RE.match(r["id"]) and OS.ID_RE.match(b["id"])
@@ -319,7 +474,7 @@ def test_podagent_i_praca_w_tle_maja_wpis_od_startu_do_konca(s):
     s.z.prace = {"op": [{"nazwa": "Audyt", "stan": "pracuje", "od": T + 300, "zasoby": ["model:opus"]}]}
     s.os(310)
     s.z.prace = {"op": []}
-    assert s.os(320)["a:op:Audyt:%d" % (T + 300)]["stan"] == "przerwane"
+    assert s.os(320)[_a("Audyt", T + 300)]["stan"] == "przerwane"
 
 
 # ------------------------------------------------------------------------------------------------ obraz „teraz”
@@ -371,7 +526,7 @@ def test_obraz_pokazuje_prawdziwego_winnego_i_sumuje_sie_do_calosci(s):
     assert sum(x["cpu"] for x in d["prace"]) == pytest.approx(3.6, abs=0.05)
     assert "tajne" not in json.dumps(d) and p["sesja:x"]["procesy"][0]["polecenie"] == "render.py [ukryte]"
     assert d["zajete_od"] == {"f2": T + 200}
-    assert "a:op:Dawny:%d" % (T + 1) in s.os(201)                        # skończony podagent zostaje na osi dnia
+    assert _a("Dawny", T + 1) in s.os(201)                        # skończony podagent zostaje na osi dnia
 
 
 def test_model_na_osi_jest_ten_sam_co_pod_rozmowa(s):
