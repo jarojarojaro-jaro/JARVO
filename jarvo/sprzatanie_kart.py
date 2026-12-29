@@ -9,7 +9,9 @@ nie ma w żadnej bazie, nie dotyka; scope bez numeru przebiegu (`run-missing`) t
 
 Zadanie odwołane przez właściciela (`jarvo flota stop`, `odwolaj`): wpis w `<dane>/jarvo/state/odwolane-zadania.json`
 i natychmiastowe zatrzymanie wszystkich scope'ów zadania (`zatrzymaj_karte`: SIGTERM, po chwili SIGKILL), także
-trwającego przebiegu. 8.12 odwołany zakup dawał kolejne przebiegi, a „stop” zostawiał pracujące procesy.
+trwającego przebiegu. 8.12 odwołany zakup dawał kolejne przebiegi, a „stop” zostawiał pracujące procesy. Gdy systemd nie
+odpowiada na pytanie o procesy, zatrzymanie i tak idzie (wzorem nazwy i wprost przez grupy systemowe), a wynik mówi
+„nie wiem” zamiast „nic nie działa”.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ STANY_ZAMKNIETE = ("done", "archived")
 KARTA = re.compile(r"t_[0-9a-f]{4,32}")
 PLIK_ODWOLANYCH = Path("jarvo") / "state" / "odwolane-zadania.json"
 CZAS_NA_KONIEC = 4.0           # sekundy na SIGTERM przy odwołaniu, potem SIGKILL całego scope
+GRUPY = Path("/sys/fs/cgroup/user.slice")
 
 
 def bazy_kanbana(dane: Path) -> list[Path]:
@@ -63,8 +66,8 @@ def _systemctl() -> str | None:
     return shutil.which("systemctl", path="/usr/bin:/bin")
 
 
-def scope_kart(uruchom: Callable = subprocess.run) -> list[str]:
-    """Działające scope'y pracowników kart (nazwy jednostek)."""
+def scope_kart(uruchom: Callable = subprocess.run) -> list[str] | None:
+    """Działające scope'y pracowników kart (nazwy jednostek); None = systemd nie odpowiada, więc nie wiadomo."""
     systemctl = _systemctl()
     if systemctl is None:
         return []
@@ -72,9 +75,9 @@ def scope_kart(uruchom: Callable = subprocess.run) -> list[str]:
         r = uruchom([systemctl, "--user", "list-units", "--type=scope", "--state=active", "--plain", "--no-legend",
                      "--no-pager", "hermes-worker-kanban-*"], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
-        return []
+        return None
     if r.returncode:
-        return []
+        return None
     return [linia.split()[0] for linia in r.stdout.splitlines() if linia.strip()]
 
 
@@ -97,39 +100,63 @@ def zapisz_odwolanie(dane: Path, karta: str, powod: str, *, teraz: float | None 
     os.replace(tymczasowy, plik)
 
 
-def scope_karty(karta: str, uruchom: Callable = subprocess.run) -> list[str]:
-    """Działające scope'y pracowników jednego zadania."""
-    return [n for n in scope_kart(uruchom) if (m := WZOR_SCOPE.fullmatch(n)) and m[1] == karta]
+def scope_karty(karta: str, uruchom: Callable = subprocess.run) -> list[str] | None:
+    """Działające scope'y pracowników jednego zadania; None = nie wiadomo."""
+    wszystkie = scope_kart(uruchom)
+    return None if wszystkie is None else [n for n in wszystkie if (m := WZOR_SCOPE.fullmatch(n)) and m[1] == karta]
+
+
+def grupy_karty(karta: str) -> list[Path]:
+    """Grupy systemowe (cgroup v2) działających procesów zadania, wprost z jądra, bez pytania systemd."""
+    if not KARTA.fullmatch(karta):
+        return []
+    wynik = []
+    for g in GRUPY.glob(f"**/hermes-worker-kanban-{karta}-run-*.scope"):
+        with contextlib.suppress(OSError):
+            if WZOR_SCOPE.fullmatch(g.name) and "populated 1" in (g / "cgroup.events").read_text():
+                wynik.append(g)
+    return sorted(wynik)
 
 
 def zatrzymaj_karte(karta: str, *, czekaj: float = CZAS_NA_KONIEC, uruchom: Callable = subprocess.run,
-                    spij: Callable = time.sleep, zegar: Callable = time.monotonic) -> tuple[list[str], list[str]]:
+                    spij: Callable = time.sleep, zegar: Callable = time.monotonic) -> tuple[list[str], list[str] | None]:
     """Zatrzymuje wszystkie scope'y zadania teraz: SIGTERM (`stop --no-block`), po `czekaj` s SIGKILL całego scope
     i jeszcze `czekaj` s na zniknięcie. Zwraca (zatrzymane, wciąż żywe); druga lista pusta = żaden proces zadania
-    nie żyje."""
+    nie żyje, None = nie wiadomo, bo systemd nie odpowiada (procesy i tak dostały SIGKILL)."""
     systemctl = _systemctl()
     scope = scope_karty(karta, uruchom) if systemctl else []
-    if not scope:
+    if scope == []:
         return [], []
 
     def polecenie(*argumenty: str) -> None:
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             uruchom([systemctl, "--user", *argumenty], capture_output=True, text=True, timeout=10)
 
-    def zywe() -> list[str]:
+    def zywe() -> list[str] | None:
         koniec = zegar() + czekaj
         while True:
-            zostaly = [n for n in scope_karty(karta, uruchom) if n in scope]
-            if not zostaly or zegar() >= koniec:
+            teraz = scope_karty(karta, uruchom)
+            zostaly = None if teraz is None else [n for n in teraz if scope is None or n in scope]
+            if zostaly == [] or zegar() >= koniec:
                 return zostaly
             spij(0.5)
 
-    for n in scope:
+    # bez listy celem jest wzór nazwy: systemd rozwija go sam, gdy przyjmie polecenie
+    cele = scope if scope is not None else [f"hermes-worker-kanban-{karta}-run-*.scope"]
+    widziane = {g.name for g in grupy_karty(karta)} if scope is None else set()
+    for n in cele:
         polecenie("stop", "--no-block", n)
     zostaly = zywe()
-    for n in zostaly:
+    if zostaly == []:
+        return (scope if scope is not None else sorted(widziane)), []
+    for n in zostaly or cele:
         polecenie("kill", "--kill-whom=all", "--signal=SIGKILL", n)
-    return scope, zywe() if zostaly else []
+    if zostaly is None:
+        for g in grupy_karty(karta):                 # systemd milczy: jądro kończy całą grupę bez niego
+            widziane.add(g.name)
+            with contextlib.suppress(OSError):
+                (g / "cgroup.kill").write_text("1")
+    return (scope if scope is not None else sorted(widziane)), zywe()
 
 
 def sprzataj(dane: Path, *, teraz: float | None = None, zapas: float = ZAPAS,
@@ -143,7 +170,7 @@ def sprzataj(dane: Path, *, teraz: float | None = None, zapas: float = ZAPAS,
     teraz = time.time() if teraz is None else teraz
     zatrzymane = []
     stop = odwolane(dane)
-    for nazwa in scope_kart(uruchom):
+    for nazwa in scope_kart(uruchom) or []:
         m = WZOR_SCOPE.fullmatch(nazwa)
         if m is None:
             continue

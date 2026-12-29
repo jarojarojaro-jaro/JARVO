@@ -1835,14 +1835,14 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   pierwszy obieg po wdrożeniu importuje całą historię). Błąd albo brak jednego źródła pomija tylko je.
 - **Źródła i mapowanie:**
   - przebiegi panelu (`rozmowy.db`, `p:<id>`, rodzaj `panel`): nowe od znacznika `utworzony_at` (z zakładką 2 min)
-    i wszystkie otwarte; pracuje/wysylanie/przyjety/czeka_na_ture/kolejka → `w_toku`, czeka_na_zgode → `pytanie`,
+    i wszystkie otwarte; pracuje/wysylanie/przyjety → `w_toku`, kolejka/czeka_na_ture → `czeka`, czeka_na_zgode → `pytanie`,
     gotowe → `gotowe`, zatrzymane/przerwane/anulowane → `przerwane`, blad/zgubione → `blad`; `wlaczony` (dopisek
-    w trakcie tury) ma stan tury, do której doszedł, i ją jako `rodzic`. Prompt z wpisu właściciela (albo
-    `payload.prosba`), wywołania = kroki z narzędziem, wynik: odpowiedź skrzynki omp (`panel-<id>.json`) albo ostatni
+    w trakcie tury) ma stan tury, do której doszedł, i ją jako `rodzic`. Prompt z wpisu właściciela (z wklejonym cytatem same jego
+    słowa, `dane.wlasne`; albo `payload.prosba`), wywołania = kroki z narzędziem, wynik: odpowiedź skrzynki omp (`panel-<id>.json`) albo ostatni
     tekst asystenta tury Hermesa (`czytnik.odpowiedz_tury`, tylko przebiegi skończone w ostatnich 2 dniach), przy
     błędzie komunikat błędu. Agent sesji omp bez przedrostka `s:`;
   - karty (`kanban.db`, `k:<task_id>`, rodzaj `karta`, kanał `lista`): pierwszy obieg wszystkie, potem karty
-    z nowymi `task_events`; running/todo/ready/triage/review → `w_toku`, blocked → `pytanie`, done → `gotowe`,
+    z nowymi `task_events`; running/review → `w_toku`, todo/ready/triage/scheduled → `czeka`, blocked → `pytanie`, done → `gotowe`,
     failed → `blad`, archived: zakończona → `gotowe`, ostatni bieg crashed/timed_out → `blad`, inaczej `przerwane`.
     `rodzic` z `task_links`, a bez niego przebieg, w którego sesji karta powstała; wynik z `task_runs.summary`
     albo `tasks.result`; `created_by` operator → Operator, puste → JARO;
@@ -1864,13 +1864,75 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   ≤ ~160 znaków}` przy słowie spoza pierwszych 40 znaków tytułu (dalej tytuł na telefonie jest ucięty), inaczej
   `null`. Kopia bazy z 28.11 (1031 wpisów, 22 dni): „sms” 28 trafień z 6 dni w ~15 ms, „huntera” ~7 ms (bez
   kolumny, w locie: 200–420 ms).
+- **Podagenci i prace w tle sesji omp** (`a:<sesja>:<nazwa>:<start>`, rodzaj `podagent`; `b:<sesja>:<id>`, rodzaj
+  `praca`): lista rozmówcy z panelu (`podagenci_omp.py`), jeden wpis na bieg; zniknięcie z listy bez wyniku nie jest „gotowe”. Tytuł to nazwa
+  i jedno zdanie, w `zasoby` stoją model (`model:<nazwa>`) i maszyny. Na dole dnia są w jednej zwiniętej sekcji, a pod nią w drugiej meldunki automatów.
+- **Tura sesji omp z dosłanymi wiadomościami:** w toku jest ostatnia wiadomość właściciela, a wcześniejszą zamyka
+  chwila następnej (`TuraOmp`); meldunek automatu niczego nie przejmuje. Wiadomość przyjęta, której tura nie wzięła,
+  oraz zadanie odłożone albo nieprzydzielone (`scheduled`, `todo`, `ready`, `triage`) mają stan `czeka`, a nie `w_toku`.
+- **Nadawca** (`os_floty.nadawca`): „[Operator] …” i „(Operator, …” w polu właściciela to Operator, a „Od Jarva …”
+  w skrzynce sesji omp to Jarvo, także w starych wpisach.
+- **Automaty:** wiadomość od „[Strażnik CPU serwera, nie właściciel]” albo „[Automat Operatora, nie JARO]”
+  (`omp_sesje.automat`, we froncie `Os.automat`) ma na osi nazwę programu zamiast właściciela, także w starych wpisach,
+  a w rozmowie jest cienką szarą linią. W trwającą pracę agenta Hermesa nie wchodzi: czeka w kolejce, aż agent skończy.
+
+#### Kto, co, czym: obraz „teraz”
+
+Góra widoku (`65-os-teraz.js`) pokazuje, kto pracuje, nad czym, na czym i ile naprawdę zajmuje. Obraz składa co 5 s (co 10 s, gdy nikt nie patrzy)
+`hq/plugin/flota_obraz.py` i zapisuje w `state/flota-teraz.json`; czytają go widok (`GET /flota/teraz`, co 5 s,
+tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszyscy widzą to samo.
+
+- **Pomiar** (`hq/plugin/flota_zuzycie.py`, Linux z cgroup v2; na macOS i Windows widok mówi, że pomiaru nie ma): prawdą jest licznik `cpu.stat` każdej grupy, bo obejmuje
+  też procesy skończone między pomiarami; procesy z `/proc/<pid>/stat` dzielą go między siebie, reszta należy do
+  właściciela grupy, a to, co poza grupami użytkownika, to „System”. Suma wierszy zgadza się z `/proc/stat`. Średnia
+  z ok. 15 s. Pamięć to pamięć własna procesów (bez współdzielonej).
+- **Czyj jest proces**, kolejno: zgłoszona praca w tle (`<skrzynka>/w-tle`: jednostka albo proces), grupa zadania
+  (`hermes-worker-kanban-<zadanie>-run-*`), podagent omp (`PI_SESSION_FILE`), rodzic, zadanie i sesja Hermesa
+  (`HERMES_KANBAN_TASK`, `HERMES_SESSION_ID`), profil. Nazwa programu nie ma znaczenia. Z otoczenia procesu program bierze
+  tylko te cztery nazwy, niczego innego nie zapisuje ani nie pokazuje; polecenia przechodzą przez ukrywanie sekretów.
+- **Maszyny** poza serwerem opisuje `konfig/flota-maszyny.json` (bez pliku jest sam serwer): `{"limit": 0.8, "maszyny":
+  [{"id", "nazwa", "wzory": [napis z polecenia], "rdzenie", "ciezka": true, "jak": "polecenie dla agenta"}], "pomiar":
+  [polecenie, które wypisuje {"<id>": {"stan", "cpu", "rdzenie", "pamiec", "pamiec_razem", "at"}}]}`. Pomiar idzie tylko
+  przy otwartym widoku (co 3 min) i przy pytaniu o miejsce. Tunel i przekierowanie portu nie są pracą na maszynie.
+- **Stan serwera** liczy się od limitu prac floty (80%): od 60% limitu zajęty, od 90% „pracuje pełną parą”. Przeciążony
+  jest dopiero wtedy, gdy żywy Jarvo naprawdę czeka na procesor (`cpu.pressure` grupy `jarvo.service`, co najmniej 15%
+  czasu z ostatnich 10 s), bo prace w tle mu ustępują. Rdzenie zabrane przez gospodarza maszyny wirtualnej (`steal`)
+  są osobną pozycją i nie liczą się jako wolne.
+- **Model** przy pracy (27.12) jest ten sam co pod rozmową: przebieg wysłany do agenta ma model zapisany przy wysyłce,
+  a przed wysłaniem i między turami liczy się wybór w rozmowie (`Zbieracz.model_pracy`, `model_rozmowcy`); sesja omp ma
+  wybór ze skrzynki albo model z licznika, zadanie `model_override`, rutyna swój `model`.
+  Dopiero bez nich jest to model z ustawień agenta.
+- **Zasoby:** własny wiersz ma maszyna, telefon, komputer albo pulpit, na których ktoś pracuje (kto, od kiedy, ile
+  zajęte), i maszyna obciążona bez znanej pracy. Początek liczy panel (`zajete_od`), przerwa do 2 min go nie zeruje.
+  Reszta to jedna zwinięta linia „Bez pracy: 4 maszyny, GPU 7900 XTX, Colab”; niedostępna maszyna stoi w niej osobno.
+- **Kto pracuje:** praca z modelem jest wierszem, choć nie zajmuje procesora. Rozmowa po turze, która tylko trzyma
+  pamięć (poniżej 0,4 rdzenia), jest w linii „Bez pracy” z modelem następnej tury albo „czeka na swoje prace w tle”.
+- **Nazwa usługi** serwera to opis jej jednostki systemd (`Description`, bez nawiasu), a tura sesji omp nazwa rozmówcy.
+- **Opis pracy** to słowa ostatniego zlecenia właściciela, a nie meldunek programu; po przerwie dłuższej niż 30 minut
+  program zaczyna własną pracę i opisem jest jego wiadomość.
+- **Milcząca maszyna** zostaje przy ostatnim pomiarze, a po 10 minutach kolejnych pytań bez odpowiedzi jest niedostępna;
+  pozostałe mają świeży pomiar. Obraz, którego panel nie odświeża, mówi, sprzed ilu minut jest, a prace w toku wracają
+  wtedy do listy dnia.
+
+#### Miejsce na ciężką pracę: `jarvo flota miejsce`
+
+`jarvo flota miejsce [--rdzenie N] [--minut N] [--opis tekst] [--czekaj N] [--wlasciciel] [--json] [-- polecenie]`
+(`hq/plugin/flota_miejsce.py`, funkcja `zapytaj`) odpowiada jednym zdaniem: wolne (kod 0 i od razu rezerwacja; polecenie po `--`
+rusza), zajęte przez kogo, od kiedy i do kiedy mniej więcej, i na którą maszynę iść (kod 75). Koniec bierze się
+z `--minut` albo ze zwykłego czasu wcześniejszych biegów tej samej pracy. Rezerwacje leżą w `state/flota-rezerwacje.json`
+pod blokadą, więc dwa pytania w tej samej sekundzie nie dostaną tego samego miejsca, i znikają razem z procesem. Praca,
+na którą czeka właściciel (jego rozmowa z agentem i zadania z niej), ma pierwszeństwo: praca w tle zostawia jej rdzeń
+zapasu i sama jej nie zatrzymuje. Nikt nie przerywa cudzej pracy wiadomością. Bez pomiaru (macOS, Windows) liczą
+się rdzenie komputera i rezerwacje, dopóki żyje ich proces, a praca większa niż komputer rusza, gdy jest pusty.
+
 - **`jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]`**
   (`jarvo/os_floty_cli.py`): ten sam odczyt w terminalu; linia kończy się `#<id>` do `--pelne` (prompt i pełny
   wynik); `--szukaj` daje trafienia wszystkich dni z datą przed linią i fragmentem pod nią.
 - **`jarvo flota stop <numer zadania> <powód>`** (`jarvo/os_floty_cli.py`, `jarvo/sprzatanie_kart.py`): zadanie odwołane
   przez właściciela. Zapis w `<dane>/jarvo/state/odwolane-zadania.json`, komentarz i archiwum na liście zadań (Hermes
   kończy przebieg), potem koniec wszystkich procesów zadania: scope'y `hermes-worker-kanban-<zadanie>-run-*` dostają
-  SIGTERM, po 4 s SIGKILL; kod 0 tylko, gdy żaden nie żyje. Nadzorca zatrzymuje też każdy późniejszy przebieg
+  SIGTERM, po 4 s SIGKILL; kod 0 tylko, gdy żaden nie żyje. Gdy systemd nie odpowiada na pytanie o procesy, polecenie
+  mówi „nie wiem” (kod 1, w JSON `nieznane`), a procesy i tak dobija, także wprost przez `cgroup.kill`. Nadzorca zatrzymuje też każdy późniejszy przebieg
   odwołanego zadania. Automat Hermesa, który przepisuje i wznawia zadania „do rozpisania”, jest wyłączony
   (`kanban.auto_decompose: false` w `profiles/_host/config.yaml`).
 - **Hak „Teraz we flocie”** (`pre_llm_call` wtyczki jarvo-wiedza, którą ma każdy profil Hermesa jako dostawcę
@@ -1878,7 +1940,9 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   w toku i z pytaniem z ostatniej doby poza bieżącym zadaniem (`klucz` = `sesja:<session_id>` haka albo
   `karta:<HERMES_KANBAN_TASK>`). Ten sam profil z innej sesji też widać, z dopiskiem „(twoja inna rozmowa)” albo
   „(twoja karta)”: 28.11 test OLX i SMS Jarva to były dwie sesje profilu `jarvo`. Dalej linie urządzeń zajętych przez
-  inne zadanie spoza tych wpisów; bez promptów i wyników. Nic innego i wolne urządzenia = nic nie dodaje; sesje omp
+  inne zadanie spoza tych wpisów; bez promptów i wyników. Gdy serwer jest zajęty, dochodzą dwie linie: kto go zajmuje,
+  gdzie jest wolne miejsce i że ciężka praca zaczyna się od `jarvo flota miejsce`. Blok jest po polsku albo po angielsku
+  według pola „Język” w `USER.md`. Nic innego i wolne urządzenia = nic nie dodaje; sesje omp
   (Kernel, Operator) Hermesa nie mają, więc bloku nie dostają.
 
 ### Aktualizacje (`#/aktualizacje`)

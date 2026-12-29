@@ -143,3 +143,64 @@ def test_trasa_za_ochrona_csrf_routera_wtyczki(monkeypatch):
     assert k.post(f"/flota/os/k:{KARTA}/odwolaj", headers={"sec-fetch-site": "cross-site"}).status_code == 403
     assert k.post(f"/flota/os/k:{KARTA}/odwolaj").status_code == 403 and wolania == []
     assert k.post(f"/flota/os/k:{KARTA}/odwolaj", headers={ochrona.NAGLOWEK: "1"}).status_code == 200 and wolania == [KARTA]
+
+
+# ------------------------------------------------------------------------------------------------ system nie odpowiada
+
+SCOPE = f"hermes-worker-kanban-{KARTA}-run-7.scope"
+
+
+def _zatrzymaj(monkeypatch, tmp_path, odpowiedzi, grupa=True):
+    """`zatrzymaj_karte` przy systemd, który na kolejne pytania o procesy odpowiada wpisami `odpowiedzi` (None = milczy)."""
+    from jarvo import sprzatanie_kart as sk
+    monkeypatch.setattr(sk, "_systemctl", lambda: "/usr/bin/systemctl")
+    monkeypatch.setattr(sk, "GRUPY", tmp_path)
+    for nazwa in ([SCOPE, "hermes-worker-kanban-t_00ff00ff-run-1.scope"] if grupa else []):
+        g = tmp_path / "user-1.slice" / nazwa
+        g.mkdir(parents=True)
+        (g / "cgroup.events").write_text("populated 1\nfrozen 0\n")
+        (g / "cgroup.kill").write_text("")
+    wolania, kolejka, zegar = [], list(odpowiedzi), iter(range(0, 1000, 3))
+
+    def uruchom(argv, **_kw):
+        wolania.append(argv[2:])
+        if "list-units" not in argv:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        o = kolejka.pop(0) if len(kolejka) > 1 else kolejka[0]
+        if o is None:
+            raise subprocess.TimeoutExpired(argv, 10)
+        return subprocess.CompletedProcess(argv, 0, "".join(f"{x} loaded active running x\n" for x in o), "")
+    wynik = sk.zatrzymaj_karte(KARTA, uruchom=uruchom, spij=lambda _s: None, zegar=lambda: next(zegar))
+    zabite = sorted(p.parent.name for p in tmp_path.glob("*/*/cgroup.kill") if p.read_text() == "1")
+    return wynik, [w for w in wolania if w[0] != "list-units"], zabite
+
+
+def test_milczacy_systemd_to_nie_wiem_a_procesy_i_tak_gina(monkeypatch, tmp_path):
+    (zatrzymane, zywe), polecenia, zabite = _zatrzymaj(monkeypatch, tmp_path, [None])
+    assert zywe is None and zatrzymane == [SCOPE] and zabite == [SCOPE]           # cudze zadanie pracuje dalej
+    wzor = f"hermes-worker-kanban-{KARTA}-run-*.scope"
+    assert polecenia == [["stop", "--no-block", wzor], ["kill", "--kill-whom=all", "--signal=SIGKILL", wzor]]
+
+
+def test_systemd_milknie_w_trakcie_a_potem_wraca(monkeypatch, tmp_path):
+    (zatrzymane, zywe), _p, zabite = _zatrzymaj(monkeypatch, tmp_path, [[SCOPE], None, None, []])
+    assert (zatrzymane, zywe, zabite) == ([SCOPE], [], [SCOPE])                   # potwierdzony koniec: nic nie żyje
+    (zatrzymane, zywe), polecenia, _z = _zatrzymaj(monkeypatch, tmp_path / "2", [[]], grupa=False)
+    assert (zatrzymane, zywe, polecenia) == ([], [], [])
+
+
+def test_polecenie_i_trasa_mowia_nie_wiem(monkeypatch, tmp_path, capsys):
+    from jarvo import sprzatanie_kart as sk
+    from jarvo import srodowisko
+    monkeypatch.setattr(srodowisko, "biezace", lambda _u: {})
+    monkeypatch.setattr(sk, "zatrzymaj_karte", lambda *_a, **_k: ([], None))
+    u = types.SimpleNamespace(dane=tmp_path)
+    a = types.SimpleNamespace(zadanie=KARTA, powod=["stop"], json=True)
+    assert os_floty_cli.polecenie_stop(u, a, None) == 1
+    d = json.loads(capsys.readouterr().out)
+    assert (d["zywe"], d["nieznane"], d["kod"]) == ([], True, 1)
+    a.json = False
+    assert os_floty_cli.polecenie_stop(u, a, None) == 1
+    assert "nie wiem" in capsys.readouterr().out
+    odp = _klient(monkeypatch, lambda _k: d).post(f"/flota/os/k:{KARTA}/odwolaj").json()["odwolanie"]
+    assert odp["nieznane"] is True and odp["ok"] is False

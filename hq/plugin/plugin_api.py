@@ -2453,6 +2453,16 @@ OS_FLOTY = roz.os_floty.Zbieracz(
     kanban_db=HOME / "kanban.db", raporty_db=core.JARVO_DIR / "state" / "raporty.db",
     telefony=HOME.parent / "stan" / "telefon-zadania.json", omp=roz.omp_sesje,
     utajnij=ochrona.utajnij, log=_dziennik_hq.info)
+# obraz „teraz” (flota_obraz.py, docs/HQ.md „Kto, co, czym”): kto pracuje, na czym i ile zajmuje; składa go runda osi
+flota_obraz = _load("jarvo_hq_flota_obraz", "flota_obraz.py")
+OS_FLOTY.obraz = flota_obraz.Teraz(
+    core.JARVO_DIR, profile=HOME / "profiles", utajnij=ochrona.utajnij_krok, log=_dziennik_hq.info,
+    model_profilu=lambda agent: _model_profilu(HOME / "profiles" / agent))
+
+
+def _model_profilu(profil: Path) -> str:
+    m = roz.aplikacja._config(profil).get("model")
+    return str(m.get("default") or m.get("model") or "") if isinstance(m, dict) else str(m or "")
 
 
 def _log_hq(linia: str) -> None:
@@ -2580,6 +2590,17 @@ _load("jarvo_hq_mozg_zrodla", "mozg_zrodla.py").dolacz(router, konfig=core.JARVO
 roz.raporty.dolacz(router, archiwum=RAPORTY, hub=HUB, log=_log_hq, silnik=_silnik)
 # Oś floty: GET /flota/os, GET /flota/os/{id} (tylko odczyt os-floty.db)
 roz.os_floty.dolacz(router, plik=OS_FLOTY.plik, log=_log_hq)
+flota_obraz.dolacz(router, obraz=OS_FLOTY.obraz, log=_log_hq)
+
+
+def _prace_sesji(klucz: str) -> list[dict] | None:
+    """Podagenci i prace w tle sesji omp (podagenci_omp.Czujnik) dla osi floty; None = czujnik jeszcze nie patrzył."""
+    czujnik = getattr(getattr(_silnik(), "rozmowcy", None), "podagenci", None)
+    stan = czujnik.stan(f"s:{klucz}") if czujnik is not None else {}
+    return stan["podagenci"] if stan.get("podagenci_at") else None
+
+
+OS_FLOTY.zrodlo_prac = _prace_sesji
 # limity planów modeli w pasku (limity.py, docs/HQ.md „Limity planów”): GET /limity z `omp usage --json`
 _limity = _load("jarvo_hq_limity", "limity.py")
 _limity_panelu = _limity.Limity(flota=lambda: _limity.z_floty(HOME / "profiles" / "jarvo", roz.aplikacja.dostawca))

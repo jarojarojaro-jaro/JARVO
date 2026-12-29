@@ -5,10 +5,13 @@ agent przed każdą turą widzi INNE zadania w toku (innych agentów i swoje z i
 kluczem zadania jak zgody/plugin `_klucz_zadania`) i zajęte urządzenia, z osi floty `<stan>/os-floty.db` (zbiera ją
 panel) i `<korzeń>/../stan/telefon-zadania.json` (strażnik telefonu zgód). Bez promptów i wyników, ≤ MAKS_LINII
 linii; nic innego w toku i wolne urządzenia = brak bloku. Tylko odczyt (sqlite `mode=ro`), koszt rzędu 1 ms.
+Gdy serwer jest zajęty, dochodzą dwie linie z obrazu panelu (`<stan>/flota-teraz.json`, hq/plugin/flota_obraz.py): kto
+go zajmuje, gdzie jest miejsce i że ciężka praca zaczyna się od `jarvo flota miejsce`. Blok jest w języku właściciela.
 """
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -19,7 +22,19 @@ TYTUL_MAKS = 80
 OKNO_S = 24 * 3600                   # wpis „w toku” starszy niż doba to raczej zgubiony koniec, nie praca teraz
 ZAJETY_S = 600.0                     # jak zgody/plugin _ZAJETY_S
 NAGLOWEK = "Teraz we flocie (inne zadania; zajętego urządzenia nie dotykaj):"
+NAGLOWEK_EN = "The fleet right now (other tasks; do not touch a busy device):"
 TWOJE = {"sesja": "twoja inna rozmowa", "karta": "twoja karta"}
+TWOJE_EN = {"sesja": "your other conversation", "karta": "your card"}
+OBRAZ_S = 60.0                       # starszy obraz panelu nic już nie mówi o zajętości serwera
+
+
+def _angielski(baza: Path) -> bool:
+    """Język właściciela z `knowledge/user/USER.md` obok katalogu stanu, ten sam wzór co tematy.py `angielski`."""
+    try:
+        profil = (baza.parent.parent / "knowledge" / "user" / "USER.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return bool(re.search(r"^\s*-?\s*(?:Język|Language):\s*(?:angielski|english|en)\b", profil[:20000], re.I | re.M))
 
 
 def _godz(ts) -> str:
@@ -65,10 +80,42 @@ def zajete(telefony: Path, wlasne: set[str], teraz: float) -> dict[str, tuple[st
     return out
 
 
+def _liczba(x) -> float:
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else 0.0
+
+
+def maszyna(obraz: Path, wlasne: set[str], teraz: float, en: bool = False) -> str:
+    """Dwie linie o serwerze, tylko gdy jest zajęty: kto go zajmuje, gdzie jest miejsce i że ciężka praca najpierw pyta.
+    Wolny serwer, brak obrazu albo stary obraz = ""."""
+    try:
+        d = json.loads(obraz.read_text(encoding="utf-8"))
+        maszyny, prace = ([x for x in d.get(k) or [] if isinstance(x, dict)] for k in ("maszyny", "prace"))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return ""
+    s = next((m for m in maszyny if m.get("id") == "serwer"), None)
+    if s is None or s.get("stan") == "wolna" or not 0 <= teraz - _liczba(d.get("at")) < OBRAZ_S:
+        return ""
+    rdzenie = max(1.0, _liczba(s.get("rdzenie")))
+    inne = sorted((p for p in prace if p.get("rodzaj") not in ("tlo", "system") and _liczba(p.get("cpu")) >= 0.2
+                   and not wlasne & {p.get("id"), *(p.get("klucze") or ())}), key=lambda p: -_liczba(p.get("cpu")))
+    kto = ", ".join(f"{p.get('nazwa') or '?'} {_liczba(p.get('cpu')) / rdzenie * 100:.0f}%" for p in inne[:3])
+    wolne = ", ".join(str(m.get("nazwa") or m.get("id")) for m in maszyny if m.get("ciezka") is True and not m.get("kto")
+                      and m.get("stan") in (None, "spi", "wolna"))
+    zajete = f"{(_liczba(s.get('zajete')) + _liczba(s.get('zabrane'))) / rdzenie * 100:.0f}%"
+    if en:
+        return (f"The server is {zajete} busy" + (f": {kto}" if kto else "") + (f". Free machines: {wolne}" if wolne else "")
+                + ".\nStart builds, tests and renders with `jarvo flota miejsce --opis \"what\" -- command`: it runs when "
+                "there is room, and otherwise says who is working and where to go.")
+    return (f"Serwer zajęty w {zajete}" + (f": {kto}" if kto else "") + (f". Wolne maszyny: {wolne}" if wolne else "")
+            + ".\nBudowę, testy i render zaczynaj przez `jarvo flota miejsce --opis \"co\" -- polecenie`: ruszy, gdy jest "
+            "miejsce, a gdy nie ma, powie, kto pracuje i dokąd iść.")
+
+
 def blok(baza: Path, telefony: Path, profil: str, wlasne: set[str], teraz: Optional[float] = None) -> str:
-    """Tekst bloku albo "" (nic innego w toku, urządzenia wolne). `wlasne`: klucze bieżącego zadania
+    """Tekst bloku albo "" (nic innego w toku, urządzenia i serwer wolne). `wlasne`: klucze bieżącego zadania
     (`sesja:<session_id>`, `karta:<task_id>`); wpis tego samego profilu z innym kluczem dostaje dopisek."""
     teraz = time.time() if teraz is None else teraz
+    en = _angielski(baza)
     zadania = w_toku(baza, wlasne, teraz)
     urzadzenia = zajete(telefony, wlasne, teraz)
     linie = []
@@ -84,12 +131,16 @@ def blok(baza: Path, telefony: Path, profil: str, wlasne: set[str], teraz: Optio
                     zasoby.append(x)
         kto = z["agent"]
         if kto == profil:
-            kto += f" ({TWOJE.get(str(z['klucz'] or '').partition(':')[0], 'twoje inne zadanie')})"
-        czesci = [kto, _tytul(z["tytul"]) + (" (czeka na odpowiedź)" if z["stan"] == "pytanie" else ""),
-                  f"od {_godz(z['start_at'])}" if z.get("start_at") else ""]
+            moje, inne = (TWOJE_EN, "your other task") if en else (TWOJE, "twoje inne zadanie")
+            kto += f" ({moje.get(str(z['klucz'] or '').partition(':')[0], inne)})"
+        pyta = (" (waiting for an answer)" if en else " (czeka na odpowiedź)") if z["stan"] == "pytanie" else ""
+        czesci = [kto, _tytul(z["tytul"]) + pyta,
+                  f"{'since' if en else 'od'} {_godz(z['start_at'])}" if z.get("start_at") else ""]
         linie.append(" · ".join(x for x in (*czesci, ", ".join(zasoby)) if x))
     for zasob, (klucz, t) in sorted(urzadzenia.items()):
-        linie.append(f"{zasob} · zajęty przez inne zadanie ({klucz or '?'}) · ostatni krok {_godz(t)}")
-    if not linie:
-        return ""
-    return "\n".join([NAGLOWEK, *linie[:MAKS_LINII - 1]])
+        linie.append(f"{zasob} · used by another task ({klucz or '?'}) · last step {_godz(t)}" if en
+                     else f"{zasob} · zajęty przez inne zadanie ({klucz or '?'}) · ostatni krok {_godz(t)}")
+    czesci = ["\n".join([NAGLOWEK_EN if en else NAGLOWEK, *linie[:MAKS_LINII - 1]])] if linie else []
+    if serwer := maszyna(baza.with_name("flota-teraz.json"), wlasne, teraz, en):
+        czesci.append(serwer)
+    return "\n".join(czesci)

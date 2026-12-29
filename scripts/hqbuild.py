@@ -66,6 +66,10 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "raporty.py",
                 # oś zadań floty (docs/HQ.md „Oś floty”): os-floty.db, zbieracz w pętli silnika, GET /flota/os
                 "os_floty.py",
+                # kto, co, czym (docs/HQ.md „Kto, co, czym”): pomiar grup systemowych, miejsce na ciężką pracę, obraz floty
+                "flota_zuzycie.py", "flota_miejsce.py", "flota_obraz.py",
+                # powód nieudanej pracy po angielsku (przebiegi.py)
+                "bledy_en.py",
                 # limity planów modeli w pasku (docs/HQ.md „Limity planów”): `omp usage --json`
                 "limity.py",
                 # podgląd na żywo telefonów floty i Komputera Jarva (docs/HQ.md „Podgląd na żywo”): WebSocket z obrazem
@@ -105,7 +109,7 @@ PAKIETY = {
     # Aktualizacje (#/aktualizacje): archiwum raportów rutyn, poza pierwszym wyświetleniem rozmowy
     "raporty": {"pliki": ("64-brief.js", "64-raporty.js"), "zalezy": ()},
     # Oś floty (#/os): zadania floty dzień po dniu; kalendarz, daty i style dnia z pakietu Aktualizacji
-    "osfloty": {"pliki": ("65-os-floty.js",), "zalezy": ("raporty",)},
+    "osfloty": {"pliki": ("65-os-floty.js", "65-os-teraz.js"), "zalezy": ("raporty",)},
     # stopka kompozytora (model, myślenie, tryb szybki, pierścień kontekstu z dymkiem): przy pierwszej otwartej
     # rozmowie, do tej pory rząd bloczka ma tylko „Do:”, spinacz i wysyłanie (ta sama wysokość)
     "stopka": {"pliki": ("33-stopka.js",), "zalezy": ()},

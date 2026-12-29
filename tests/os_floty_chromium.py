@@ -1,0 +1,209 @@
+"""Uruchamiany osobno przez pytest: Oś floty w prawdziwym Chromium na telefonie i komputerze, po polsku i angielsku.
+Playwright, uvicorn oraz pakiety react i react-dom 18 w NODE_MODULES; trasy i bazy prawdziwe (tests/test_flota_obraz.py)."""
+import json
+import os
+import shutil
+import socket
+import sqlite3
+import threading
+import time
+import types
+from pathlib import Path
+
+import pytest
+import uvicorn
+from fastapi import APIRouter, FastAPI
+from fastapi.responses import HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
+from playwright.sync_api import sync_playwright
+
+import test_flota_obraz as F
+from conftest import REPO
+from hqbuild import pakiety_css
+
+GB = 1 << 30
+ZRODLA = ["00-base", "02-sklep", "03-trasa", "04-i18n", "05-skroty", "06-tokeny", "07-sciezki", "10-api", "11-strumien", "13-markdown",
+          "14-czas", "15-os", "16-akcje", "20-ui", "21-ikony", "32-wiadomosc", "37-podagenci", "64-raporty", "65-os-floty", "65-os-teraz"]
+
+
+@pytest.fixture
+def os_(tmp_path, monkeypatch):
+    s = F.Swiat(tmp_path)
+    t = time.time()
+    monkeypatch.setattr(F, "T", t - 5000)
+    s.sesja_omp("claude-opus-5-6")
+    (s.jarvo / "konfig" / "flota-maszyny.json").write_text(json.dumps({"maszyny": [
+        {"id": f"f{i}", "nazwa": f"flota-0{i}", "ciezka": True, "rdzenie": 4} for i in range(1, 5)]
+        + [{"id": "gpu", "nazwa": "GPU 7900 XTX"}]}), encoding="utf-8")
+    F.OBR._obok("flota_miejsce").zapisz(s.state / "flota-zdalne.json", {"at": t, "maszyny": {
+        "f2": {"stan": "running", "cpu": 25, "rdzenie": 4, "at": t, "widziana": t},
+        "f4": {"stan": "error", "widziana": t}}})
+    s.wiadomosc("a", "Zrób film świąteczny z Mikołajem", 4000, "pracuje", sesja_id="x")
+    s.wiadomosc("o", "Napraw audyt kodu i sprawdź serwer", 3000, "pracuje", agent="s:op", watek="v")
+    s.wiadomosc("m", "[Automat Operatora, nie JARO] Limit podagentów", 3500, "wlaczony", 3501, "s:op", "v", dopisany_do="o")
+    s.wiadomosc("q", "Potem policz ceny dostaw", 4100, "kolejka", watek="u")
+    s.wiadomosc("g", "Sprawdź pocztę", 100, koniec=160, watek="u")
+    s.c.execute("UPDATE wpisy SET utworzony_at = utworzony_at")
+    Zuz = F.OBR._obok("flota_zuzycie")
+
+    def z(cpu, *zdalne, polecenie="render.py"):
+        return Zuz.Zuzycie(cpu, 200 << 20, set(zdalne), [{"pid": 1, "polecenie": polecenie, "cpu": cpu, "pamiec": 200 << 20}])
+    stan = types.SimpleNamespace(s=s, prace=[
+        {"nazwa": "Neon", "opis": "przegląd panelu", "stan": "pracuje", "od": t - 1500, "model": "claude-opus-5-6",
+         "poziom": "high", "faza": "model", "krok_at": t - 1200, "kroki": 4},
+        {"nazwa": "Testy", "opis": "egzamin floty", "stan": "pracuje", "od": t - 700, "model": "gpt-6.3-astra", "faza": "narzedzie"},
+        {"id": "p:77:1:10", "rodzaj": "program", "nazwa": "tunel", "stan": "pracuje", "od": t - 900}],
+        pomiar=Zuz.Obraz(rdzenie=4, zajete=3.1, pamiec_razem=32 * GB, pamiec_zajeta=8 * GB, jarvo_czeka=0.02, prace={
+            "sesja:x": z(0.6), "s:op/Testy": z(1.9, "f2", polecenie="pytest -q"), "w:op/77": z(0.0), "silnik": z(0.2),
+            "system": z(0.2), "s:op": z(0.0), "profil:jarvo-web": z(0.1)}))
+    stan.pomiar.prace["profil:jarvo-web"].pamiec = 900 << 20
+    obraz = F._teraz(s, None, stan.pomiar)
+    obraz.zegar = s.z.zegar = time.time
+    s.z.zrodlo_prac = lambda _k: stan.prace
+
+    def runda():
+        s.z._runda_at = 0
+        obraz.ktos_patrzy()
+        s.z.runda()
+    stan.runda = runda
+    runda()
+    router = APIRouter()
+    F.OS.dolacz(router, plik=s.z.plik, odwolaj=lambda _k: {"kod": 1, "zatrzymane": [], "zywe": [], "nieznane": True})
+    F.OBR.dolacz(router, obraz=obraz)
+    web, node = REPO / "hq" / "web", Path(os.environ["NODE_MODULES"])
+    js = "\n;".join(p.read_text(encoding="utf-8") for p in (web / "vendor/htm.umd.js", node / "react/umd/react.production.min.js",
+                                                           node / "react-dom/umd/react-dom.production.min.js"))
+    js += "\n;window.__HERMES_PLUGIN_SDK__ = {React:window.React,hooks:window.React}; (function(){\n"
+    js += "\n".join((web / "src" / f"{n}.js").read_text(encoding="utf-8") for n in ZRODLA)
+    js += """
+sklep.ustaw((s) => ({ ...s, wlasciciel: { imie: "Ola" }, rozmowcy: [{ klucz: "s:op", nazwa: "Operator" }],
+  agenci: { jarvo: { name: "jarvo", nazwa: "Jarvo", nazwa_en: "Jarvo" }, "jarvo-web": { name: "jarvo-web", nazwa: "Web", nazwa_en: "Web" },
+    "s:op": { name: "s:op", nazwa: "Operator", nazwa_en: "Operator" } } }));
+window.__sklep = sklep;
+function Widok() { return React.createElement(OsFloty, {trasa: useTrasa()}); }
+ReactDOM.createRoot(document.querySelector('main')).render(React.createElement(Widok));
+})();"""
+    app = FastAPI()
+    app.include_router(router, prefix="/api/plugins/jarvo-hq")
+    app.mount("/kroje", StaticFiles(directory=web / "fonts/tars"))
+    css = pakiety_css((web / "style.css").read_text(encoding="utf-8"))
+
+    @app.get("/")
+    def indeks():
+        return HTMLResponse('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+                            '<link rel="icon" href="data:,"><link rel="stylesheet" href="/styl">'
+                            '<main class="jarvo-app"></main><script src="/widok"></script>')
+
+    @app.get("/widok")
+    def widok():
+        return Response(js, media_type="application/javascript")
+
+    @app.get("/styl")
+    def styl():
+        return Response(css["rdzen"] + css["raporty"] + css["osfloty"], media_type="text/css")
+
+    with socket.socket() as gniazdo:
+        gniazdo.bind(("127.0.0.1", 0))
+        gniazdo.listen()
+        serwer = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        watek = threading.Thread(target=serwer.run, kwargs={"sockets": [gniazdo]})
+        watek.start()
+        stan.adres = f"http://127.0.0.1:{gniazdo.getsockname()[1]}/"
+        try:
+            yield stan
+        finally:
+            serwer.should_exit = True
+            watek.join(timeout=5)
+            s.z.zamknij()
+            s.c.close()
+            s.db.zamknij()
+
+
+@pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])
+def test_os_teraz(os_, jezyk, szerokosc):
+    pl = jezyk == "pl"
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=shutil.which("chromium") or "/usr/bin/chromium")
+        st = b.new_page(viewport={"width": szerokosc, "height": 900}, locale="pl-PL" if pl else "en-GB")
+        bledy = []
+        st.on("pageerror", lambda e: bledy.append(str(e)))
+        st.set_default_timeout(8000)
+        st.add_init_script(f"localStorage.setItem('hermes-locale', '{jezyk}')")
+        st.goto(os_.adres + "#/os")
+        st.wait_for_timeout(500)
+        assert bledy == []
+        st.wait_for_selector(".j-ost-serwer")
+        tekst = st.inner_text("main")
+
+        # serwer: kto zajmuje najwięcej i ile
+        assert ("Najwięcej bierze Testy (Operator): 48%" if pl else "Testy (Operator) takes the most: 48%") in tekst
+        # maszyna z pracą ma wiersz, a „zajęte 25%” nie czyta się jak wolne miejsce; reszta jest w jednej linii
+        f2 = st.inner_text('[data-zasob="f2"]')
+        assert ("zajęte 25%" if pl else "25% used") in f2 and "Testy (Operator)" in f2 and ("od " if pl else "since ") in f2
+        assert st.locator("[data-zasob]").count() == 1
+        bez = st.locator(".j-ost > .j-ost-zwin", has_text="Bez pracy" if pl else "Idle")
+        assert all(x in bez.inner_text() for x in ("Web", "2 maszyny" if pl else "2 machines", "GPU 7900 XTX"))
+        assert ("Niedostępne: flota-04" if pl else "Unavailable: flota-04") in bez.inner_text()
+        # pracują cztery: Jarvo, Operator i dwaj podagenci; sesja po turze i tunel się nie liczą
+        assert ("PRACUJĄ 4" if pl else "4 WORKING") in tekst.upper()
+        wiersze = st.locator(".j-ost-w")
+        assert [w.get_attribute("data-praca") for w in wiersze.all()] == ["sesja:x", "s:op/Testy", "s:op", "s:op/Neon"]
+        assert "Napraw audyt kodu" in st.inner_text('[data-praca="s:op"]')           # nie treść automatu
+        assert "Opus 5.6" in st.inner_text('[data-praca="s:op"]') and "op\n" not in tekst
+        assert ("stoi od 20 min" if pl else "stuck for 20 min") in st.inner_text('[data-praca="s:op/Neon"]').lower()
+        assert ("czekasz na to" if pl else "you are waiting") in st.inner_text('[data-praca="sesja:x"]').lower()
+        # praca w toku stoi raz (na górze), a w liście dnia jest kolejka i to, co skończone; meldunek zwinięty
+        lista = st.locator(".j-osf-w")
+        assert sorted(w.get_attribute("data-zadanie") for w in lista.all()) == ["p:g", "p:q"]
+        assert ("czeka w kolejce" if pl else "queued") in st.inner_text('[data-zadanie="p:q"]').lower()
+        st.get_by_role("button", name="Meldunki automatów" if pl else "Automatic messages").click()
+        assert "Automat Operatora" in st.inner_text('[data-zadanie="p:m"]')
+        # szczegóły po dotknięciu klawiaturą
+        st.locator('[data-praca="s:op/Testy"] button').focus()
+        st.keyboard.press("Enter")
+        assert "pytest -q" in st.inner_text('[data-praca="s:op/Testy"]')
+        assert st.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        plik = Path(f"os-{jezyk}-{szerokosc}.png")
+        st.screenshot(path=str(plik), full_page=True)
+
+        # powrót z innego dnia: praca w toku dalej widoczna
+        st.evaluate("location.hash = '#/os/2020-01-01'")
+        st.wait_for_selector(".j-ost-serwer", state="detached")
+        assert st.locator("[data-praca], [data-zadanie]").count() == 0
+        st.evaluate("location.hash = '#/os'")
+        st.wait_for_selector('[data-praca="sesja:x"]')
+        # stary obraz (silnik stanął): mówi, sprzed ilu minut jest, a praca w toku wraca na listę dnia
+        d = json.loads((os_.s.state / "flota-teraz.json").read_text(encoding="utf-8"))
+        d["at"] -= 600
+        (os_.s.state / "flota-teraz.json").write_text(json.dumps(d), encoding="utf-8")
+        st.wait_for_selector(".j-ost-stare", timeout=8000)
+        assert ("Obraz sprzed 10 min" if pl else "This picture is 10 min old") in st.inner_text(".j-ost-stare")
+        st.wait_for_selector('.j-osf-w[data-zadanie="p:a"]')
+        # Operator kończy turę: przechodzi do linii bez pracy, podagenci pracują dalej
+        os_.s.ustaw("o", stan="gotowe", zakonczony_at=time.time())
+        os_.pomiar.prace["s:op"].pamiec = 900 << 20
+        os_.runda()
+        st.wait_for_selector('[data-praca="s:op"]', state="detached", timeout=8000)
+        assert ("PRACUJĄ 3" if pl else "3 WORKING") in st.inner_text(".j-ost").upper()
+        assert bledy == []
+        b.close()
+
+
+def test_nie_wiem_po_odwolaniu(os_):
+    c = sqlite3.connect(os_.s.z.plik)
+    c.execute("INSERT INTO zadania (id, rodzaj, agent, zlecil, kanal, tytul, stan, start_at, zmieniono_at) VALUES "
+              "('k:t_0abc', 'karta', 'jarvo-web', 'jarvo', 'lista', 'Strona', 'pytanie', ?, ?)", (time.time() - 60,) * 2)
+    c.commit()
+    c.close()
+    os_.runda()
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=shutil.which("chromium") or "/usr/bin/chromium")
+        st = b.new_page(viewport={"width": 390, "height": 800}, locale="pl-PL")
+        st.add_init_script("localStorage.setItem('hermes-locale', 'pl')")
+        st.goto(os_.adres + "#/os")
+        st.locator('[data-praca="karta:t_0abc"], [data-praca="k:t_0abc"]').locator("button").first.click()
+        st.get_by_role("button", name="Odwołaj zadanie").click()
+        st.wait_for_timeout(600)
+        st.get_by_role("button", name="Na pewno odwołać?").click()
+        st.wait_for_selector("text=nie wiem, czy jego procesy jeszcze działają")
+        b.close()

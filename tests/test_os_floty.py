@@ -194,7 +194,7 @@ def test_zbieracz_wszystkie_zrodla(swiat):
     bl = _w(s, "o:op:20261128-070000-operator")
     assert (bl["stan"], bl["zlecil"], bl["kanal"], bl["wynik"]) == ("blad", "Operator", "terminal", "kod 1")
     assert _w(s, "o:op:20261128-110000-500")["stan"] == "w_toku"          # w trwającej turze
-    assert _w(s, "o:op:20261128-110500-501") is None                     # czeka na następną turę
+    assert _w(s, "o:op:20261128-110500-501")["stan"] == "czeka"          # czeka na następną turę
     assert OS.wpis(s.plik, "o:op:panel-p2") is None                      # panel to już przebieg p2
     assert _w(s, "p:p3")["klucz"] == "sesja:S1"                          # dopisek bez sesji: sesja członka wątku
     assert not [z for z in zmiany if z["id"].startswith("t:jarvo-lowca:")]
@@ -249,7 +249,7 @@ def test_przyrost_koniec_i_historia(swiat):
     assert _w(s, "p:p2")["wynik"] == "SMS wysłany"
     assert (_w(s, "k:t1")["stan"], _w(s, "k:t1")["wynik"], _w(s, "k:t1")["zasoby"]) == ("gotowe", "Strona stoi", ["pulpit"])
     assert _w(s, "o:op:20261128-110000-500")["wynik"] == "Zrzut zrobiony"
-    assert zmiany["p:p5"]["stan"] == "w_toku" and zmiany["p:p5"]["zmieniono_at"] == T0 + 3720
+    assert zmiany["p:p5"]["stan"] == "czeka" and zmiany["p:p5"]["zmieniono_at"] == T0 + 3720
 
 
 def test_zamyka_otwarty_wpis_telegrama(swiat):

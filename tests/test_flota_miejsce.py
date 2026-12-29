@@ -1,0 +1,268 @@
+"""`jarvo flota miejsce` (hq/plugin/flota_miejsce.py, jarvo/os_floty_cli.py): kto dostaje miejsce, kto czeka i dokąd iść.
+Rozstrzygnięcie na obrazach z życia, rezerwacje i polecenie prawdziwymi procesami."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import types
+from pathlib import Path
+
+import pytest
+from conftest import REPO, load_script
+
+M = load_script("hq/plugin/flota_miejsce.py", "jarvo_test_flota_miejsce")
+T = 1_798_120_200.0
+KONF = M.Konfiguracja.z({"maszyny": [
+    {"id": "flota-01", "rdzenie": 4, "ciezka": True, "jak": "zapas-mocy 01"},
+    {"id": "flota-03", "rdzenie": 4, "ciezka": True, "jak": "zapas-mocy 03"},
+    {"id": "gpu", "wzory": ["jaroserverai"]}]})
+
+
+def _serwer(rdzenie=4, zajete=0.05, prace=(), inne=()):
+    return {"at": T, "maszyny": [{"id": "serwer", "rdzenie": rdzenie, "zajete": zajete}, *inne], "prace": list(prace)}
+
+
+def _obraz():
+    """24.12 14:49: render Jarva dla właściciela i trzy ciężkie testy podagentów naraz."""
+    return {"at": T, "maszyny": [
+        {"id": "serwer", "rdzenie": 4, "zajete": 3.7, "zabrane": 0.3},
+        {"id": "flota-01", "zajete": 3.4, "pomiar_at": T - 20, "kto": ["HarnessGoose"]},
+        {"id": "flota-03", "stan": "spi", "kto": []}], "prace": [
+        {"id": "sesja:x", "nazwa": "Jarvo", "opis": "film", "rodzaj": "rozmowa", "cpu": 0.9, "wlasciciel": True,
+         "klucze": ["sesja:y"]},
+        {"id": "s:op/HarnessPi", "nazwa": "HarnessPi", "opis": "egzamin", "rodzaj": "podagent", "cpu": 1.3, "od": T - 600},
+        {"id": "s:op/Goose", "nazwa": "Goose", "opis": "egzamin", "rodzaj": "podagent", "cpu": 0.8},
+        {"id": "s:op/Mem0", "nazwa": "Mem0", "opis": "pomiar", "rodzaj": "podagent", "cpu": 0.5},
+        {"id": "silnik", "nazwa": "Jarvo", "rodzaj": "tlo", "cpu": 0.2}]}
+
+
+def _r(obraz, p, rez=(), konf=KONF, t=T):
+    return M.rozstrzygnij(obraz, list(rez), p, konf, t)
+
+
+def test_ciezki_test_idzie_na_wolna_maszyne_a_praca_wlasciciela_rusza():
+    odp = _r(_obraz(), M.Prosba(kto="s:op/Nowy", rdzenie=2))
+    assert (odp.wynik, odp.maszyna.id, odp.zajete["kto"]) == ("idz", "flota-03", "HarnessPi")
+    for kto in ("sesja:x", "sesja:y"):               # druga sesja tej samej rozmowy to ta sama praca
+        assert _r(_obraz(), M.Prosba(kto=kto, rdzenie=1.5)).wynik == "wolne"
+    assert _r(_obraz(), M.Prosba(rdzenie=1.5, wlasciciel=True)).wynik == "wolne"
+
+
+def test_swieza_rezerwacja_zajmuje_miejsce_zanim_widac_ja_w_pomiarze():
+    pusty, p = _serwer(zajete=0.3), M.Prosba(kto="s:op/B", rdzenie=2)
+    r = {"kto": "s:op/A", "nazwa": "A", "opis": "budowa", "maszyna": "serwer", "rdzenie": 2.0, "od": T - 1, "do": T + 600}
+    assert _r(pusty, p).wynik == "wolne"
+    odp = _r(pusty, p, [r])
+    assert odp.wynik == "czekaj" and (odp.zajete["kto"], odp.zajete["do"]) == ("A", T + 600)
+    assert _r(pusty, p, [{**r, "od": T - 90}]).wynik == "wolne"            # po rozpędzie mówi sam pomiar
+
+
+@pytest.mark.parametrize("rdzenie,ile", [(2, 2), (2, 1.6), (4, 3.2), (4, 4), (4, 64), (1, 1), (4, 2)])
+def test_praca_wieksza_niz_komputer_rusza_gdy_jest_pusty(rdzenie, ile):
+    assert _r(_serwer(rdzenie), M.Prosba(rdzenie=ile)).wynik == "wolne"
+
+
+@pytest.mark.parametrize("rdzenie,zajete,ile", [(2, 0.5, 2), (4, 1.5, 4), (4, 1.5, 2), (1, 0.7, 1)])
+def test_zajety_komputer_nie_puszcza(rdzenie, zajete, ile):
+    assert _r(_serwer(rdzenie, zajete), M.Prosba(rdzenie=ile)).wynik == "czekaj"
+
+
+def test_praca_za_duza_dla_komputera_idzie_na_maszyne_ktora_ja_wezmie():
+    z_flota = _serwer(2, inne=[{"id": "flota-03", "stan": "spi", "kto": []}])
+    assert _r(z_flota, M.Prosba(rdzenie=2)).wynik == "idz"
+    assert _r(z_flota, M.Prosba(rdzenie=8)).wynik == "wolne"               # żadna maszyna nie ma ośmiu rdzeni
+    niedostepna = _serwer(2, inne=[{"id": "flota-03", "stan": "niedostepna", "kto": []}])
+    assert _r(niedostepna, M.Prosba(rdzenie=2)).wynik == "wolne"
+
+
+def test_bez_pomiaru_licza_sie_rdzenie_i_rezerwacje(monkeypatch):
+    """macOS, Windows i komputer bez cgroup v2: wolne, dopóki rezerwacje nie zajmą rdzeni, także długo po starcie."""
+    monkeypatch.setattr(M.os, "cpu_count", lambda: 4)
+    r = {"kto": "budowa", "nazwa": "budowa", "maszyna": "serwer", "od": T - 3000, "rdzenie": 3.0}
+    for obraz in ({}, {"maszyny": [], "prace": []}):
+        assert _r(obraz, M.Prosba(rdzenie=1)).wynik == "wolne"
+        assert _r(obraz, M.Prosba(rdzenie=1), [r]).wynik == "czekaj"
+        assert _r(obraz, M.Prosba(rdzenie=1), [{**r, "rdzenie": 1.0}]).wynik == "wolne"
+
+
+def test_zepsuty_obraz_i_konfiguracja_nie_wywracaja_pytania():
+    konf = M.Konfiguracja.z({"limit": "dużo", "maszyny": [None, "x", {"id": ""}, {"id": "serwer"}, {"id": 3},
+                                                          {"id": "a", "rdzenie": "cztery", "ciezka": True}, {"id": "a"}],
+                             "pomiar": "polecenie"})
+    assert (konf.limit, [m.id for m in konf.maszyny], konf.pomiar) == (0.8, ["a"], ())
+    obraz = {"maszyny": [7, {"id": "serwer", "rdzenie": 4, "zajete": "?"}], "prace": [None, {"id": "x", "cpu": None}]}
+    assert _r(obraz, M.Prosba(), konf=konf).wynik == "wolne"
+
+
+def test_stan_serwera_i_przeciazenie():
+    def stan(zajete, czeka):
+        return M.serwer_json(types.SimpleNamespace(rdzenie=4, zajete=zajete, zabrane=0.0, pamiec_razem=1, pamiec_zajeta=1,
+                                                   jarvo_czeka=czeka), 0.8)["stan"]
+    assert [stan(3.7, 0.02), stan(3.7, 0.4), stan(2.4, 0.4), stan(0.5, 0.4), stan(3.7, None), stan(2.1, None)] == [
+        "pelna", "przeciazona", "przeciazona", "wolna", "pelna", "zajeta"]
+
+
+def _panel(stan: Path, **kw):
+    stan.mkdir(parents=True, exist_ok=True)
+    (stan / M.PLIK_OBRAZU).write_text(json.dumps({**_serwer(**kw), "at": time.time()}), encoding="utf-8")
+
+
+def test_dwa_pytania_naraz_nie_dostana_tego_samego_miejsca(tmp_path):
+    _panel(tmp_path)
+    wyniki = []
+    watki = [threading.Thread(target=lambda i=i: wyniki.append(
+        M.zapytaj(tmp_path, M.Konfiguracja(), M.Prosba(kto=f"s:op/P{i}", rdzenie=2)).wynik)) for i in range(4)]
+    for w in watki:
+        w.start()
+    for w in watki:
+        w.join()
+    assert sorted(wyniki) == ["czekaj", "czekaj", "czekaj", "wolne"]
+
+
+def test_rezerwacja_znika_z_procesem_a_ponowione_pytanie_ja_zastepuje(tmp_path):
+    _panel(tmp_path)
+    proc = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    try:
+        for _ in range(2):                           # kolejny etap tej samej pracy nie zajmuje miejsca drugi raz
+            assert M.zapytaj(tmp_path, M.Konfiguracja(), M.Prosba(kto="a", rdzenie=2, pid=proc.pid)).wynik == "wolne"
+        assert len(M.rezerwacje(tmp_path, time.time())) == 1
+        assert M.zapytaj(tmp_path, M.Konfiguracja(), M.Prosba(kto="b", rdzenie=2)).wynik == "czekaj"
+    finally:
+        proc.communicate(b"\n")
+    assert M.rezerwacje(tmp_path, time.time()) == []
+    assert M.zapytaj(tmp_path, M.Konfiguracja(), M.Prosba(kto="b", rdzenie=2)).wynik == "wolne"
+    r = M.czytaj(tmp_path / M.PLIK_REZERWACJI)["lista"]
+    assert [x["kto"] for x in r] == ["b"]
+    assert M.rezerwacje(tmp_path, r[0]["od"] + M.BEZ_PROCESU_S + 1) == []       # samo pytanie nie trzyma miejsca wiecznie
+    # numer procesu użyty ponownie nie trzyma cudzej rezerwacji
+    M.zapisz(tmp_path / M.PLIK_REZERWACJI, {"lista": [{"pid": os.getpid(), "start": "0", "od": time.time()}, {"pid": -5}]})
+    assert M.rezerwacje(tmp_path, time.time()) == []
+
+
+def test_milczaca_i_usunieta_maszyna_nie_zatrzymuje_pozostalych(tmp_path):
+    """Polecenie pomiaru raz podaje obie maszyny, potem tylko drugą: druga ma świeże liczby, pierwsza ostatnie, a po
+    MILCZY_S jest niedostępna. Maszyna zdjęta z listy znika."""
+    odpowiedz = tmp_path / "odpowiedz.json"
+    konf = M.Konfiguracja.z({"maszyny": [{"id": "a", "rdzenie": 4}, {"id": "b", "rdzenie": 4}, {"id": "c"}], "pomiar": [
+        sys.executable, "-c", f"print(open({str(odpowiedz)!r}).read())"]})
+    zegar = [1000.0]
+
+    def mierz(d, k=konf):
+        odpowiedz.write_text(json.dumps(d), encoding="utf-8")
+        assert M.odswiez_zdalne(tmp_path, k, 45, zegar=lambda: zegar[0])
+        obraz = {"maszyny": [], "prace": []}
+        M.doloz_zdalne(tmp_path, k, obraz)
+        return {m["id"]: m for m in obraz["maszyny"]}
+    pelna = {"stan": "running", "cpu": 80, "rdzenie": 4}
+    d = mierz({"a": pelna, "b": {**pelna, "cpu": 25}, "x": pelna})
+    assert (d["a"]["stan"], d["b"]["stan"], d["b"]["zajete"], d["c"].get("stan")) == ("pelna", "wolna", 1.0, None)
+    assert not M.odswiez_zdalne(tmp_path, konf, 45, zegar=lambda: zegar[0] + 44)        # świeży pomiar bez pytania
+    zegar[0] += 60
+    d = mierz({"b": pelna, "a": "nie odpowiada"})
+    assert (d["a"]["stan"], d["a"]["pomiar_at"], d["b"]["stan"], d["b"]["pomiar_at"]) == ("pelna", 1000.0, "pelna", 1060.0)
+    zegar[0] += M.MILCZY_S
+    d = mierz({"b": {**pelna, "stan": "suspended"}})
+    assert (d["a"]["stan"], d["b"]["stan"]) == ("niedostepna", "spi")
+    zegar[0] += 60
+    assert set(mierz({"b": pelna}, M.Konfiguracja.z({"maszyny": [{"id": "b"}], "pomiar": list(konf.pomiar)}))) == {"b"}
+
+
+@pytest.mark.posix_only
+def test_zawieszony_pomiar_konczy_sie_razem_z_potomkami(tmp_path):
+    znak = tmp_path / "pid"
+    konf = M.Konfiguracja.z({"maszyny": [{"id": "a"}], "pomiar": ["sh", "-c", f"sleep 30 & echo $! > {znak}; wait"]})
+    t0 = time.monotonic()
+    assert M.odswiez_zdalne(tmp_path, konf, 0, limit=0.5)
+    assert time.monotonic() - t0 < 5
+    pid = int(znak.read_text())
+    for _ in range(50):
+        if M.start_procesu(pid) is None:
+            return
+        time.sleep(0.05)
+    raise AssertionError("potomek pomiaru dalej działa")
+
+
+def test_kto_pyta():
+    obraz = {"prace": [{"id": "sesja:a", "klucze": ["sesja:b"], "nazwa": "jarvo"}]}
+    sesje = {"op": {"panel": {"sesje": "~/sesje"}}, "zla": 3}
+    assert M.pytajacy({"HOME": "/d", "PI_SESSION_FILE": "/d/sesje/s/Testy.jsonl"}, sesje, obraz) == ("s:op/Testy", "Testy")
+    assert M.pytajacy({"HERMES_SESSION_ID": "b"}, {}, obraz) == ("sesja:a", "jarvo")
+    assert M.pytajacy({"HERMES_KANBAN_TASK": "t_1", "HERMES_SESSION_ID": "b"}, {}, obraz) == ("karta:t_1", "t_1")
+    assert M.pytajacy({}, {}, obraz) == ("", "")
+
+
+def test_zdania_w_obu_jezykach():
+    odp = _r(_obraz(), M.Prosba(rdzenie=2))
+    od = time.strftime("%H:%M", time.localtime(T - 600))
+    assert M.zdanie(odp, teraz=T) == f"Serwer zajęty: HarnessPi (egzamin), 1,3 rdzenia, od {od}. Idź na flota-03: zapas-mocy 03"
+    assert M.zdanie(odp, en=True, teraz=T) == \
+        f"The server is busy: HarnessPi (egzamin), 1.3 cores, since {od}. Go to flota-03: zapas-mocy 03"
+    assert M.zdanie(M.Odpowiedz("wolne", wolne=2.25), en=True) == "Free: go ahead on the server (free cores: 2.2)."
+    assert M.zdanie(M.Odpowiedz("czekaj")).startswith("Serwer zajęty. Wolnej maszyny teraz nie ma")
+
+
+# ------------------------------------------------------------------------------------------------ polecenie
+
+@pytest.fixture
+def instalacja(tmp_path):
+    stan = tmp_path / "dane" / "jarvo" / "state"
+    env = {k: v for k, v in os.environ.items() if k not in ("PI_SESSION_FILE", "HERMES_SESSION_ID", "HERMES_KANBAN_TASK")}
+    env.update(JARVO_ROOT=str(tmp_path), HOME=str(tmp_path), PYTHONPATH=str(REPO), PYTHONUTF8="1")
+
+    def jarvo(*argi, **kw):
+        return subprocess.run([sys.executable, "-m", "jarvo", "flota", "miejsce", *argi], env=env, cwd=tmp_path,
+                              capture_output=True, text=True, encoding="utf-8", timeout=60, **kw)
+    return types.SimpleNamespace(stan=stan, jarvo=jarvo, tmp=tmp_path)
+
+
+def test_polecenie_rusza_z_miejscem_i_oddaje_swoj_kod(instalacja):
+    i = instalacja
+    _panel(i.stan)
+    r = i.jarvo("--rdzenie", "2", "--opis", "testy", "--", sys.executable, "-c",
+                "import sys; print(sys.argv[1:]); sys.exit(3)", "--", "-q")
+    assert (r.returncode, r.stdout.strip()) == (3, "['--', '-q']"), r.stderr
+    assert r.stderr.startswith("Wolne: ruszaj")                     # odpowiedź nie miesza się z wyjściem polecenia
+    assert M.rezerwacje(i.stan, time.time()) == []                    # koniec polecenia oddaje miejsce
+    r = i.jarvo("--json", "--opis", "samo pytanie")
+    assert r.returncode == 0 and json.loads(r.stdout)["wynik"] == "wolne"
+    assert M.czytaj(i.stan / M.PLIK_REZERWACJI)["lista"][0]["opis"] == "samo pytanie"
+
+
+def test_zajety_serwer_nie_uruchamia_polecenia(instalacja):
+    i = instalacja
+    _panel(i.stan, zajete=3.9, prace=[{"id": "s:op/X", "nazwa": "X", "rodzaj": "podagent", "cpu": 3.0}])
+    slad = i.tmp / "slad"
+    r = i.jarvo("--", sys.executable, "-c", f"open({str(slad)!r}, 'w')")
+    assert r.returncode == M.KOD_ZAJETE and "Serwer zajęty: X, 3,0 rdzenia" in r.stdout and not slad.exists()
+    user = i.tmp / "dane" / "jarvo" / "knowledge" / "user"
+    user.mkdir(parents=True)
+    (user / "USER.md").write_text("- Język: angielski: pisz do mnie po angielsku\n", encoding="utf-8")
+    assert "The server is busy: X, 3.0 cores" in i.jarvo().stdout
+
+
+def test_zle_argumenty_i_brak_programu(instalacja):
+    i = instalacja
+    _panel(i.stan)
+    assert i.jarvo("--rdzenie", "0").returncode == 2
+    assert i.jarvo("--minut", "nan").returncode == 2
+    r = i.jarvo("--", "nie-ma-takiego-programu")
+    assert r.returncode == 127 and "Nie ma takiego programu" in r.stderr
+    assert M.rezerwacje(i.stan, time.time()) == []
+
+
+def test_czekanie_dostaje_miejsce_gdy_sie_zwolni(tmp_path):
+    from jarvo import cli, os_floty_cli
+    u = types.SimpleNamespace(jarvo_dane=tmp_path)
+    _panel(tmp_path / "state", zajete=3.9)
+    a = cli._parser().parse_args(["flota", "miejsce", "--czekaj", "5"])
+    sny = []
+
+    def spij(s):
+        sny.append(s)
+        _panel(tmp_path / "state")
+    assert os_floty_cli.polecenie_miejsce(u, a, types.SimpleNamespace(env={}), spij=spij) == 0
+    assert sny == [os_floty_cli.CO_ILE_S]

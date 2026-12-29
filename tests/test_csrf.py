@@ -229,7 +229,7 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         # REACTOR (plugin_api.py): przekazuje odczyt monitora serwera GPU (tunel Kernela), bez zapisu
         "/reactor",
         # oś floty (os_floty.py lista, wpis): os-floty.db tylko do odczytu (mode=ro); bazę pisze zbieracz silnika
-        "/flota/os", "/flota/os/{id:path}",
+        "/flota/os", "/flota/os/{id:path}", "/flota/teraz",
         # aplikacje agentów (aplikacje_agentow.py): manifest app/app.json profilu, źródło danych = polecenie odczytu
         # z manifestu (np. gra.py aplikacja), własna strona aplikacji (app/<strona>.html do ramki) i stan mostu (to
         # samo źródło); zapis tylko akcją POST

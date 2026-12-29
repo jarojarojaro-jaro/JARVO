@@ -5,11 +5,17 @@ zajęte; `--pelne <id>` daje pełny prompt i wynik jednego wpisu, `--szukaj <tek
 tekstem w treści zlecenia, tytule albo wyniku (bez wielkości liter i polskich znaków). Bazę zbiera panel (silnik
 HQ), CLI jej nie zmienia.
 Odczyt i kolejność z hq/plugin/os_floty.py (jedna definicja dla panelu i CLI).
+
+`jarvo flota miejsce`: czy jest miejsce na ciężką pracę (hq/plugin/flota_miejsce.py, docs/HQ.md „Miejsce na ciężką
+pracę”); po `--` polecenie, które rusza tylko wtedy, gdy jest.
 """
 from __future__ import annotations
 
 import importlib.util
 import json
+import math
+import os
+import shutil
 import subprocess
 import sys
 import time
@@ -18,14 +24,17 @@ from pathlib import Path
 from .sciezki import Uklad
 
 _REPO = Path(__file__).resolve().parents[1]
-STANY = {"w_toku": "w toku", "pytanie": "pytanie", "gotowe": "gotowe", "przerwane": "przerwane", "blad": "błąd"}
+STANY = {"w_toku": "w toku", "pytanie": "pytanie", "czeka": "czeka", "gotowe": "gotowe", "przerwane": "przerwane", "blad": "błąd"}
 
 
-def _os_floty():
-    """hq/plugin/os_floty.py (jak sesje_omp._modul_hq: wtyczka HQ jest bez pakietu jarvo)."""
-    nazwa = "jarvo_os_floty"
+CO_ILE_S = 15.0                 # `flota miejsce --czekaj`: tyle między pytaniami
+
+
+def _os_floty(plik: str = "os_floty"):
+    """hq/plugin/<plik>.py (jak sesje_omp._modul_hq: wtyczka HQ jest bez pakietu jarvo)."""
+    nazwa = f"jarvo_{plik}"
     if nazwa not in sys.modules:
-        spec = importlib.util.spec_from_file_location(nazwa, _REPO / "hq" / "plugin" / "os_floty.py")
+        spec = importlib.util.spec_from_file_location(nazwa, _REPO / "hq" / "plugin" / f"{plik}.py")
         mod = importlib.util.module_from_spec(spec)
         sys.modules[nazwa] = mod
         spec.loader.exec_module(mod)
@@ -54,11 +63,14 @@ def linia(z: dict) -> str:
 
 def tekst_dnia(d: dict) -> str:
     otwarte = [z for z in d["zadania"] if z["stan"] in ("w_toku", "pytanie")]
-    reszta = [z for z in d["zadania"] if z["stan"] not in ("w_toku", "pytanie")]
+    czeka = [z for z in d["zadania"] if z["stan"] == "czeka"]
+    reszta = [z for z in d["zadania"] if z["stan"] not in ("w_toku", "pytanie", "czeka")]
     w = [f"Oś floty {d['dzien']}: {len(d['zadania'])} zadań"
          + (f" (dni z wpisami: {', '.join(d['dni'][:7])}{', …' if len(d['dni']) > 7 else ''})" if d["dni"] else "")]
     if otwarte:
         w += ["", "Teraz (w toku i pytania):"] + [linia(z) for z in otwarte]
+    if czeka:
+        w += ["", "Czeka w kolejce:"] + [linia(z) for z in czeka]
     if reszta:
         w += ["", "Skończone tego dnia (od najnowszego):"] + [linia(z) for z in reszta]
     if not d["zadania"]:
@@ -121,8 +133,10 @@ def polecenie_stop(u: Uklad, a, ot, *, uruchom=subprocess.run) -> int:
         print(json.dumps(w, ensure_ascii=False))
         return w["kod"]
     lista, zatrzymane, zywe = w["lista"], w["zatrzymane"], w["zywe"]
+    stan = "nie wiem, system nie odpowiada na pytanie o nie (dostały sygnał końca)" if w.get("nieznane") \
+        else ", ".join(zywe) or "brak"
     print(f"Zadanie {karta} odwołane przez właściciela: {lista}; zatrzymane przebiegi: {len(zatrzymane)}, "
-          f"żywe procesy zadania: {'brak' if not zywe else ', '.join(zywe)} ({w['czas_s']:.1f} s).")
+          f"żywe procesy zadania: {stan} ({w['czas_s']:.1f} s).")
     return w["kod"]
 
 
@@ -130,7 +144,7 @@ def odwolaj(u: Uklad, karta: str, powod: str, ot, *, uruchom=subprocess.run) -> 
     """Wspólne dla terminala i panelu (panel przez --json); wynik słownikiem, `kod` = kod wyjścia polecenia.
     `jarvo flota stop <zadanie> <powód>`: zadanie odwołane przez właściciela. Zapis odwołania, komentarz i archiwum
     na liście zadań (Hermes kończy przebieg i pracownika), potem zatrzymanie wszystkich procesów zadania; kod 0 tylko
-    wtedy, gdy żaden proces zadania nie żyje."""
+    wtedy, gdy na pewno żaden proces zadania nie żyje (`nieznane`: systemd nie odpowiedział)."""
     from . import hermes, sprzatanie_kart, srodowisko
     t0 = time.monotonic()
     sprzatanie_kart.zapisz_odwolanie(u.dane, karta, powod)
@@ -152,15 +166,60 @@ def odwolaj(u: Uklad, karta: str, powod: str, ot, *, uruchom=subprocess.run) -> 
         lista = "zarchiwizowane na liście zadań" if kody[-1] == 0 else f"lista zadań: kod {kody[-1]} (sprawdź numer zadania)"
     zatrzymane, zywe = sprzatanie_kart.zatrzymaj_karte(karta, uruchom=uruchom)
     lista_ok = kody[-1] == 0 if checkout else None
-    return {"zadanie": karta, "lista": lista, "lista_ok": lista_ok, "zatrzymane": zatrzymane, "zywe": zywe,
-            "czas_s": round(time.monotonic() - t0, 1), "kod": 1 if zywe or lista_ok is False else 0}
+    return {"zadanie": karta, "lista": lista, "lista_ok": lista_ok, "zatrzymane": zatrzymane, "zywe": zywe or [],
+            **({"nieznane": True} if zywe is None else {}),
+            "czas_s": round(time.monotonic() - t0, 1), "kod": 1 if zywe is None or zywe or lista_ok is False else 0}
+
+
+def polecenie_miejsce(u: Uklad, a, ot, *, spij=time.sleep) -> int:
+    """`jarvo flota miejsce`: 0 = wolne (miejsce zajęte od razu), 75 = zajęte albo idź na inną maszynę. Z poleceniem
+    po `--` kod wyjścia tego polecenia: przejmuje ono ten proces, więc rezerwacja kończy się razem z nim."""
+    m = _os_floty("flota_miejsce")
+    env = getattr(ot, "env", None) or os.environ
+    stan, konfig = u.jarvo_dane / "state", u.jarvo_dane / "konfig"
+    en = m.po_angielsku(u.jarvo_dane / "knowledge" / "user" / "USER.md")
+    praca = list(a.polecenie_pracy)
+    program = shutil.which(praca[0], path=env.get("PATH")) if praca else None
+    if praca and program is None:
+        print(f"No such program: {praca[0]}" if en else f"Nie ma takiego programu: {praca[0]}", file=sys.stderr)
+        return 127
+    kto, nazwa = m.pytajacy(env, m.czytaj(konfig / "sesje.json"), m.czytaj(stan / m.PLIK_OBRAZU))
+    prosba = m.Prosba(kto=kto, nazwa=nazwa, opis=a.opis or " ".join(praca)[:80], rdzenie=a.rdzenie, minuty=a.minut,
+                      wlasciciel=True if a.wlasciciel else None, pid=os.getpid() if praca else None)
+    koniec = time.monotonic() + (a.czekaj or 0) * 60
+    while True:
+        odp = m.zapytaj(stan, m.Konfiguracja.wczytaj(konfig), prosba)
+        zostalo = koniec - time.monotonic()
+        if odp.wynik != "czekaj" or zostalo <= 0:
+            break
+        spij(min(CO_ILE_S, zostalo))
+    # wyjście polecenia zostaje czyste: odpowiedź idzie wtedy na stderr
+    print(json.dumps(m.w_json(odp), ensure_ascii=False) if a.json else m.zdanie(odp, en=en),
+          file=sys.stderr if praca and odp.wynik == "wolne" else sys.stdout, flush=True)
+    if odp.wynik != "wolne":
+        return m.KOD_ZAJETE
+    if not praca:
+        return 0
+    if os.name == "nt":
+        return subprocess.call([program, *praca[1:]], env=dict(env))
+    os.execve(program, praca, dict(env))
+
+
+def _dodatnia(tekst: str) -> float:
+    x = float(tekst.replace(",", "."))
+    if not math.isfinite(x) or x <= 0:
+        raise ValueError(tekst)
+    return x
 
 
 def polecenie_flota(u: Uklad, a, _reszta, _ot) -> int:
     if getattr(a, "flota_polecenie", None) == "stop":
         return polecenie_stop(u, a, _ot)
+    if getattr(a, "flota_polecenie", None) == "miejsce":
+        return polecenie_miejsce(u, a, _ot)
     if getattr(a, "flota_polecenie", None) != "os":
         print("Użycie: jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]\n"
+              "        jarvo flota miejsce [--rdzenie N] [--minut N] [--opis tekst] [--czekaj MINUTY] [-- polecenie]\n"
               "        jarvo flota stop <numer zadania> <powód>")
         return 2
     m = _os_floty()
@@ -188,7 +247,8 @@ def polecenie_flota(u: Uklad, a, _reszta, _ot) -> int:
 
 
 def dodaj_polecenia(sub) -> None:
-    s = sub.add_parser("flota", help="flota: oś zadań (flota os) i odwołanie zadania (flota stop)",
+    s = sub.add_parser("flota", help="flota: oś zadań (flota os), miejsce na ciężką pracę (flota miejsce) i "
+                       "odwołanie zadania (flota stop)",
                        description="`jarvo flota os`: co zlecono flocie danego dnia, kto pracuje teraz i które "
                        "urządzenia są zajęte (baza zbierana przez panel).")
     fs = s.add_subparsers(dest="flota_polecenie", metavar="os")
@@ -202,6 +262,19 @@ def dodaj_polecenia(sub) -> None:
                    "znaków, każde słowo musi wystąpić, ≤ 100 najnowszych)")
     o.add_argument("--pelne", metavar="ID", help="pełny wpis: prompt i wynik")
     o.add_argument("--json", action="store_true", help="wynik w JSON")
+    mi = fs.add_parser("miejsce", help="czy jest miejsce na ciężką pracę: wolne, zajęte przez kogo i do kiedy, albo "
+                       "wolna maszyna",
+                       description="Zapytaj przed budową, testami albo renderem. Wolne: kod 0 i miejsce od razu zajęte. "
+                       "Zajęte: kod 75, kto pracuje, do kiedy mniej więcej i wolna maszyna. Po -- polecenie, które rusza "
+                       "tylko wtedy, gdy jest miejsce.")
+    mi.add_argument("--rdzenie", metavar="N", type=_dodatnia, default=1.0, help="ile rdzeni potrzebuje (domyślnie 1)")
+    mi.add_argument("--minut", metavar="N", type=_dodatnia, help="ile mniej więcej potrwa")
+    mi.add_argument("--opis", metavar="TEKST", help="co to za praca, dla innych (domyślnie początek polecenia)")
+    mi.add_argument("--czekaj", metavar="MINUTY", type=_dodatnia, help="poczekaj na miejsce najwyżej tyle minut")
+    mi.add_argument("--wlasciciel", action="store_true", help="czeka na to właściciel: pierwszeństwo przed pracą w tle")
+    mi.add_argument("--json", action="store_true", help="wynik w JSON")
+    mi.add_argument("polecenie_pracy", nargs="*", metavar="POLECENIE", help="polecenie do uruchomienia, gdy jest miejsce "
+                    "(po --)")
     st = fs.add_parser("stop", help="odwołanie zadania przez właściciela: archiwum i koniec wszystkich jego procesów",
                        description="Zadanie odwołane przez właściciela: zapis odwołania, komentarz i archiwum na liście "
                        "zadań, potem zatrzymanie wszystkich procesów zadania (także trwającego przebiegu).")

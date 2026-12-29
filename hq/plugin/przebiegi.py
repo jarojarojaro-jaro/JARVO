@@ -76,6 +76,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import importlib.util
 import io
 import json
 import os
@@ -88,6 +89,11 @@ import unicodedata
 from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
+
+# powód błędu po angielsku (bledy_en.py): plik obok, ładowany po ścieżce jak reszta wtyczki
+_spec = importlib.util.spec_from_file_location("jarvo_hq_bledy_en", Path(__file__).with_name("bledy_en.py"))
+bledy_en = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(bledy_en)
 
 STANY_AKTYWNE = ("kolejka", "wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie",
                  "dopisany")
@@ -1795,7 +1801,8 @@ class Rejestr:
             self._koniec(self.db.przebieg(pid), "blad", blad={"kod": "odrzucone", "komunikat": "Obraz z tej wiadomości zniknął z dysku."})
             return
         except Blad as e:
-            self._koniec(self.db.przebieg(pid), "blad", blad={"kod": e.kod, "komunikat": e.komunikat})
+            self._koniec(self.db.przebieg(pid), "blad", blad={"kod": e.kod, "komunikat": e.komunikat,
+                                                              "komunikat_en": e.komunikat_en})
             return
         except Exception as exc:
             # 29.11: trzy wiadomości panelu padły na RuntimeError przy wysyłce, ręczne ponowienie po 30 s przeszło;
@@ -3077,7 +3084,7 @@ class Rejestr:
         if uzycie:
             pola["uzycie"] = uzycie
         if blad:
-            pola["blad"] = blad
+            blad = pola["blad"] = bledy_en.dwujezyczny(blad)
         p = self.db.przebieg(pid) or p
         z = p.get("zgoda")
         if z and not z.get("wygasla"):

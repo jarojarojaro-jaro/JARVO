@@ -1,0 +1,516 @@
+"""„Czy jest miejsce?”: ciężka praca pyta, zanim ruszy (docs/HQ.md „Miejsce na ciężką pracę”).
+
+`jarvo flota miejsce` odpowiada: wolne (i od razu rezerwacja), zajęte przez kogo i do kiedy mniej więcej, albo idź na
+maszynę, która jest wolna. Stan bierze się z obrazu, który panel zapisuje co kilka sekund (`flota-teraz.json`,
+flota_obraz.py); bez świeżego obrazu komputer mierzy się sam (flota_zuzycie.py), a gdzie pomiaru nie ma (macOS,
+Windows), liczą się rdzenie i rezerwacje. Rezerwacja zajmuje miejsce od razu, więc dwie prace pytające w tej samej
+sekundzie nie dostaną tego samego rdzenia, i znika razem z procesem, który ją trzyma.
+
+Pierwszeństwo ma praca, na którą czeka właściciel: nie zatrzymuje jej praca w tle (system i tak oddaje jej procesor),
+a praca w tle zostawia jej zapas.
+
+Pliki w `<dane>/jarvo/state`: `flota-teraz.json`, `flota-rezerwacje.json` (z blokadą `.lock`), `flota-zdalne.json`;
+maszyny poza serwerem opisuje `<dane>/jarvo/konfig/flota-maszyny.json`. Używa tego panel i CLI (jarvo/os_floty_cli.py).
+Czysty Python; testy: tests/test_flota_miejsce.py.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import math
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+PLIK_OBRAZU = "flota-teraz.json"
+PLIK_REZERWACJI = "flota-rezerwacje.json"
+PLIK_MASZYN = "flota-maszyny.json"
+PLIK_ZDALNYCH = "flota-zdalne.json"
+SERWER = "serwer"
+KOD_ZAJETE = 75                 # jak EX_TEMPFAIL: spróbuj później albo gdzie indziej
+LIMIT = 0.8                     # tyle komputera wolno zająć pracom floty, gdy konfiguracja nie mówi inaczej
+JARVO_CZEKA = 0.15              # od takiej części czasu czekania na procesor Jarvo odpowiada wolniej (na co dzień 0,01–0,03)
+SWIEZY_S = 20.0                 # obraz panelu
+ROZPED_S = 60.0                 # tyle praca się rozpędza: do tej chwili liczy się rezerwacja, potem prawdziwe zużycie
+BEZ_PROCESU_S = 90.0            # rezerwacja bez procesu, który by ją trzymał
+ZAPAS_WLASCICIELA = 1.0
+SWIEZE_ZDALNE_S = 240.0         # pomiar maszyny młodszy niż tyle jest jej obciążeniem
+MILCZY_S = 600.0                # maszyna, która milczy w kolejnych pomiarach dłużej niż tyle, jest niedostępna
+ZDALNE_CO_S = 45.0              # pytanie o wolną maszynę nie mierzy częściej
+LIMIT_POMIARU_S = 60.0
+RDZENIE_MASZYNY = 4.0           # maszyna bez podanej liczby rdzeni
+WINDOWS = os.name == "nt"
+
+
+def _obok(nazwa: str):
+    """Moduł z tego samego katalogu pod nazwą wtyczki HQ (`_load` w plugin_api.py), jeden na proces."""
+    pelna = f"jarvo_hq_{nazwa}"
+    mod = sys.modules.get(pelna)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(pelna, Path(__file__).with_name(f"{nazwa}.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[pelna] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(pelna, None)
+            raise
+    return mod
+
+
+def liczba(x: Any, domyslna: float | None = 0.0) -> float | None:
+    """Skończona liczba z cudzego JSON-a albo wartość domyślna."""
+    return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else domyslna
+
+
+def czytaj(plik: Path) -> dict:
+    try:
+        d = json.loads(Path(plik).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def lista(d: Any, klucz: str) -> list[dict]:
+    v = d.get(klucz) if isinstance(d, Mapping) else None
+    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+
+
+def zapisz(plik: Path, dane: dict) -> None:
+    """Zapis całego pliku naraz, tylko dla właściciela (nazwy i opisy prac)."""
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{plik.name}.", suffix=".tmp", dir=str(plik.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(dane, f, ensure_ascii=False)
+        _obok("przenosne").zastap(tmp, plik)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+# ----------------------------------------------------------------------------------------------- konfiguracja
+
+@dataclass(frozen=True)
+class Maszyna:
+    id: str
+    nazwa: str
+    wzory: tuple[str, ...] = ()
+    rdzenie: float = 0.0
+    ciezka: bool = False            # przyjmuje ciężką pracę zamiast serwera
+    jak: str = ""                   # jak tam pójść: polecenie albo zdanie dla agenta
+
+
+@dataclass(frozen=True)
+class Konfiguracja:
+    limit: float = LIMIT
+    maszyny: tuple[Maszyna, ...] = ()
+    # polecenie, które wypisuje {"<id>": {"stan", "cpu" (%), "rdzenie", "pamiec", "pamiec_razem", "at"}}
+    pomiar: tuple[str, ...] = ()
+
+    @classmethod
+    def z(cls, d: Mapping) -> "Konfiguracja":
+        """Wpis z błędem nie zabiera pozostałych maszyn; powtórzone id liczy się raz."""
+        def napisy(v) -> tuple[str, ...]:
+            return tuple(x for x in v if isinstance(x, str) and x) if isinstance(v, list) else ()
+        maszyny = {}
+        for m in lista(d, "maszyny"):
+            id_ = m.get("id")
+            if isinstance(id_, str) and id_ and id_ != SERWER and id_ not in maszyny:
+                maszyny[id_] = Maszyna(id_, str(m.get("nazwa") or id_), napisy(m.get("wzory")),
+                                       max(0.0, liczba(m.get("rdzenie"))), m.get("ciezka") is True, str(m.get("jak") or ""))
+        limit = liczba(d.get("limit"), LIMIT)
+        return cls(limit if 0 < limit <= 1 else LIMIT, tuple(maszyny.values()), napisy(d.get("pomiar")))
+
+    @classmethod
+    def wczytaj(cls, konfig: Path) -> "Konfiguracja":
+        return cls.z(czytaj(Path(konfig) / PLIK_MASZYN))
+
+    def zdalne(self) -> dict[str, tuple[str, ...]]:
+        return {m.id: m.wzory for m in self.maszyny}
+
+
+def stan_maszyny(zajete: float, rdzenie: float, limit: float) -> str:
+    udzial = zajete / max(0.1, rdzenie * limit)
+    return "pelna" if udzial >= 0.9 else "zajeta" if udzial >= 0.6 else "wolna"
+
+
+def serwer_json(o, limit: float) -> dict:
+    """Wiersz serwera w obrazie. Pełna para to jeszcze nie przeciążenie: prace w tle ustępują Jarvowi, więc
+    przeciążony jest dopiero serwer, na którym żywy Jarvo naprawdę czeka na procesor."""
+    stan = stan_maszyny(o.zajete + o.zabrane, o.rdzenie, limit)
+    if stan != "wolna" and o.jarvo_czeka is not None and o.jarvo_czeka >= JARVO_CZEKA:
+        stan = "przeciazona"
+    return {"id": SERWER, "rdzenie": o.rdzenie, "limit": limit, "zajete": round(o.zajete, 2),
+            "zabrane": round(o.zabrane, 2), "pamiec_razem": o.pamiec_razem, "pamiec_zajeta": o.pamiec_zajeta,
+            "jarvo_czeka": o.jarvo_czeka, "stan": stan}
+
+
+# ----------------------------------------------------------------------------------------------- rozstrzygnięcie
+
+@dataclass
+class Prosba:
+    kto: str = ""                       # właściciel w obrazie (`s:op/Nazwa`, `karta:t_…`, `sesja:…`), pusty = nieznany
+    nazwa: str = ""
+    opis: str = ""
+    rdzenie: float = 1.0
+    minuty: float | None = None
+    wlasciciel: bool | None = None      # czeka na to właściciel; None = rozstrzyga obraz
+    pid: int | None = None              # proces, który trzyma rezerwację
+
+
+@dataclass
+class Odpowiedz:
+    wynik: str                          # wolne | idz | czekaj
+    wolne: float = 0.0
+    maszyna: Maszyna | None = None
+    zajete: dict = field(default_factory=dict)      # {kto, opis, rdzenie, od, do}
+
+
+def _nazwana(p: Mapping) -> bool:
+    return p.get("rodzaj") not in ("tlo", "system")
+
+
+def _czyja(p: Mapping, kto: str) -> bool:
+    return bool(kto) and (p.get("id") == kto or kto in (p.get("klucze") or ()))
+
+
+def _wlasciciela(obraz: Mapping, p: Prosba) -> bool:
+    if p.wlasciciel is not None:
+        return p.wlasciciel
+    return any(_czyja(x, p.kto) and x.get("wlasciciel") is True for x in lista(obraz, "prace"))
+
+
+def rozstrzygnij(obraz: Mapping, rezerwacje_: list[dict], p: Prosba, konf: Konfiguracja, teraz: float) -> Odpowiedz:
+    """Czyste rozstrzygnięcie: obraz floty, żywe rezerwacje i pytanie → odpowiedź."""
+    prace = lista(obraz, "prace")
+    maszyny = {m.get("id"): m for m in lista(obraz, "maszyny")}
+    serwer = maszyny.get(SERWER) or {}
+    rdzenie = liczba(serwer.get("rdzenie")) or float(os.cpu_count() or 1)
+    pojemnosc = rdzenie * konf.limit
+    # cały limit nigdy nie jest wolny, więc prośba o tyle albo więcej rusza na pustym komputerze
+    potrzeba = min(p.rdzenie, pojemnosc * 0.9)
+
+    def cpu(x: Mapping) -> float:
+        return liczba(x.get("cpu"))
+
+    def zarezerwowane(r: Mapping, maszyna: str) -> float:
+        """Świeża rezerwacja zajmuje swoje rdzenie, zanim widać ją w pomiarze."""
+        if r.get("maszyna") != maszyna:
+            return 0.0
+        ile = max(0.0, liczba(r.get("rdzenie"), 1.0))
+        if maszyna == SERWER and not serwer:
+            return ile                      # bez pomiaru rezerwacja liczy się, dopóki żyje jej proces
+        if teraz - liczba(r.get("od")) > ROZPED_S:
+            return 0.0
+        widac = next((cpu(x) for x in prace if _czyja(x, str(r.get("kto") or ""))), 0.0)
+        return max(0.0, ile - widac) if maszyna == SERWER else ile
+
+    wszystko, zabrane = liczba(serwer.get("zajete")), liczba(serwer.get("zabrane"))
+    if _wlasciciela(obraz, p):
+        # praca w tle ustępuje: licznikiem jest to, co zostanie, gdy odda procesor
+        ustapi = sum(cpu(x) for x in prace if _nazwana(x) and not x.get("wlasciciel") and not _czyja(x, p.kto))
+        zajete = max(0.0, wszystko - ustapi) + sum(zarezerwowane(r, SERWER) for r in rezerwacje_
+                                                   if r.get("wlasciciel") is True)
+    else:
+        czeka = any(x.get("wlasciciel") and _nazwana(x) and not _czyja(x, p.kto) for x in prace)
+        zajete = wszystko + zabrane + sum(zarezerwowane(r, SERWER) for r in rezerwacje_) \
+            + (ZAPAS_WLASCICIELA if czeka else 0.0)
+    wolne = pojemnosc - zajete
+    miesci_sie = wolne >= potrzeba
+    if miesci_sie and p.rdzenie <= pojemnosc:
+        return Odpowiedz("wolne", wolne=wolne)
+    kto = _najciezsza(prace, rezerwacje_, p)
+    for m in konf.maszyny:
+        s = maszyny.get(m.id)
+        if not m.ciezka or s is None or s.get("stan") == "niedostepna":
+            continue
+        ile = m.rdzenie or RDZENIE_MASZYNY
+        zmierzone = liczba(s.get("zajete"), None) if teraz - liczba(s.get("pomiar_at")) < SWIEZE_ZDALNE_S else None
+        if zmierzone is None:               # bez pomiaru maszyna, na której ktoś pracuje, jest zajęta
+            zmierzone = ile if s.get("kto") else 0.0
+        if ile * konf.limit - zmierzone - sum(zarezerwowane(r, m.id) for r in rezerwacje_) >= p.rdzenie:
+            return Odpowiedz("idz", maszyna=m, zajete=kto)
+    # większa niż ten komputer i żadna maszyna jej nie weźmie: bierze to, co jest tutaj
+    return Odpowiedz("wolne", wolne=wolne) if miesci_sie else Odpowiedz("czekaj", zajete=kto)
+
+
+def _najciezsza(prace: list[dict], rezerwacje_: list[dict], p: Prosba) -> dict:
+    """Kto trzyma serwer: praca z największym zużyciem poza pytającą (z pracami w tle, które sama puściła),
+    a przy pustym pomiarze największa rezerwacja."""
+    def razem(x: Mapping) -> float:
+        ile = liczba(x.get("cpu"))
+        if x.get("rodzaj") == "podagent":
+            ile += sum(liczba(y.get("cpu")) for y in prace if y.get("rodzic") == x.get("id") and y.get("rodzaj") == "praca")
+        return ile
+    x = max((x for x in prace if _nazwana(x) and not _czyja(x, p.kto) and razem(x) >= 0.2), key=razem, default=None)
+    if x is not None:
+        r = next((r for r in rezerwacje_ if _czyja(x, str(r.get("kto") or ""))), {})
+        return {"kto": str(x.get("nazwa") or ""), "opis": str(r.get("opis") or x.get("opis") or ""), "rdzenie": razem(x),
+                "od": liczba(x.get("od"), None), "do": liczba(r.get("do"), None) or liczba(x.get("do"), None)}
+    r = max((r for r in rezerwacje_ if r.get("maszyna") == SERWER and not (p.kto and r.get("kto") == p.kto)),
+            key=lambda r: liczba(r.get("rdzenie")), default=None)
+    if r is None:
+        return {}
+    return {"kto": str(r.get("nazwa") or ""), "opis": str(r.get("opis") or ""), "rdzenie": liczba(r.get("rdzenie")),
+            "od": liczba(r.get("od"), None), "do": liczba(r.get("do"), None)}
+
+
+# ----------------------------------------------------------------------------------------------- rezerwacje
+
+def start_procesu(pid: int) -> str | None:
+    """Znak konkretnego procesu, żeby numer użyty ponownie nie trzymał cudzej rezerwacji; None = nie działa."""
+    if pid <= 0:
+        return None
+    if sys.platform.startswith("linux"):
+        try:
+            pola = Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(")")[2].split()
+            return None if pola[0] in ("Z", "X") else pola[19]
+        except (OSError, IndexError):
+            return None
+    if WINDOWS:
+        return _start_windows(pid)
+    try:
+        r = subprocess.run(["/bin/ps", "-o", "stat=,lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=5,
+                           env={"LC_ALL": "C", "TZ": "UTC"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    stan, _, start = r.stdout.strip().partition(" ")
+    return start.strip() if start and not stan.startswith("Z") else None
+
+
+def _start_windows(pid: int) -> str | None:
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = wintypes.HANDLE
+    uchwyt = k.OpenProcess(0x1000, False, pid)               # PROCESS_QUERY_LIMITED_INFORMATION
+    if not uchwyt:
+        return None
+    uchwyt = wintypes.HANDLE(uchwyt)
+    try:
+        czasy = [wintypes.FILETIME() for _ in range(4)]
+        kod = wintypes.DWORD()
+        if not k.GetExitCodeProcess(uchwyt, ctypes.byref(kod)) or kod.value != 259 \
+                or not k.GetProcessTimes(uchwyt, *(ctypes.byref(c) for c in czasy)):
+            return None                                      # 259 = STILL_ACTIVE
+        return str(czasy[0].dwHighDateTime << 32 | czasy[0].dwLowDateTime)
+    finally:
+        k.CloseHandle(uchwyt)
+
+
+def _zywa(r: Mapping, teraz: float) -> bool:
+    pid = r.get("pid")
+    if pid is None:
+        return teraz - liczba(r.get("od")) < BEZ_PROCESU_S
+    return type(pid) is int and bool(r.get("start")) and start_procesu(pid) == r["start"]
+
+
+def rezerwacje(stan: Path, teraz: float) -> list[dict]:
+    """Żywe rezerwacje; do odczytu bez blokady (zapis jest atomowy)."""
+    return [r for r in lista(czytaj(Path(stan) / PLIK_REZERWACJI), "lista") if _zywa(r, teraz)]
+
+
+def zapytaj(stan: Path, konf: Konfiguracja, p: Prosba, *, zegar: Callable[[], float] = time.time) -> Odpowiedz:
+    """Zapytaj o miejsce i od razu je zajmij. Odczyt i zapis rezerwacji idą pod jedną blokadą."""
+    stan = Path(stan)
+    stan.mkdir(parents=True, exist_ok=True)
+    obraz = swiezy_obraz(stan, konf, zegar())
+    if konf.maszyny and rozstrzygnij(obraz, rezerwacje(stan, zegar()), p, konf, zegar()).wynik != "wolne":
+        # tutaj nie ma miejsca: dokąd iść, mówi świeży stan pozostałych maszyn
+        odswiez_zdalne(stan, konf, ZDALNE_CO_S, zegar=zegar)
+        doloz_zdalne(stan, konf, obraz)
+    with _obok("przenosne").zamek(stan / "flota-rezerwacje.lock"):
+        teraz = zegar()
+        # to samo zadanie pyta drugi raz (kolejny etap): nowa rezerwacja zastępuje starą
+        zajete = [r for r in rezerwacje(stan, teraz) if (r.get("pid") != p.pid if p.pid is not None else not (
+            r.get("pid") is None and r.get("kto") == p.kto and r.get("opis") == p.opis))]
+        odp = rozstrzygnij(obraz, zajete, p, konf, teraz)
+        maszyna = {"wolne": SERWER, "idz": odp.maszyna.id if odp.maszyna else None}.get(odp.wynik)
+        if maszyna:
+            # na inną maszynę praca dopiero pojedzie: rezerwacja trzyma miejsce przez chwilę, potem widać pomiar
+            pid = p.pid if maszyna == SERWER else None
+            zajete.append({"kto": p.kto, "nazwa": p.nazwa, "opis": p.opis, "maszyna": maszyna, "rdzenie": p.rdzenie,
+                           "od": teraz, "do": teraz + p.minuty * 60 if p.minuty else None, "pid": pid,
+                           "start": start_procesu(pid) if pid else None, "wlasciciel": _wlasciciela(obraz, p)})
+        zapisz(stan / PLIK_REZERWACJI, {"lista": zajete})
+    return odp
+
+
+def swiezy_obraz(stan: Path, konf: Konfiguracja, teraz: float) -> dict:
+    """Obraz z panelu, a gdy panel nie działa, własny pomiar jednej sekundy (bez nazw prac)."""
+    d = czytaj(Path(stan) / PLIK_OBRAZU)
+    if 0 <= teraz - liczba(d.get("at")) < SWIEZY_S:
+        return d
+    zuzycie = _obok("flota_zuzycie")
+    maszyny, pomiar = [], zuzycie.Pomiar.nowy()
+    if pomiar is not None:
+        reguly = zuzycie.Reguly(zdalne=konf.zdalne())
+        pomiar.zmierz(reguly)
+        time.sleep(1)
+        if (o := pomiar.zmierz(reguly)) is not None:
+            maszyny.append(serwer_json(o, konf.limit))
+    return {"maszyny": maszyny, "prace": []}
+
+
+# ----------------------------------------------------------------------------------------------- pozostałe maszyny
+
+def _wyjscie(argv: tuple[str, ...], limit: float) -> str:
+    """Wyjście polecenia pomiaru; po limicie czasu ginie razem ze swoimi procesami potomnymi."""
+    kw: dict = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if WINDOWS else {"start_new_session": True}
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **kw)
+    try:
+        return proc.communicate(timeout=limit)[0].decode("utf-8", "replace")
+    except subprocess.TimeoutExpired:
+        if WINDOWS:
+            proc.kill()
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                proc.kill()
+        proc.communicate()
+        return ""
+
+
+def odswiez_zdalne(stan: Path, konf: Konfiguracja, co_s: float, *, limit: float = LIMIT_POMIARU_S,
+                   zegar: Callable[[], float] = time.time) -> bool:
+    """Obciążenie pozostałych maszyn poleceniem z konfiguracji, gdy ostatnie pytanie jest starsze niż `co_s` sekund.
+    Maszyna, o której polecenie teraz milczy, zostaje przy ostatnim pomiarze, dopóki ten nie przeterminuje się
+    (`MILCZY_S`); pozostałe dostają świeży. Maszyna usunięta z listy znika też stąd."""
+    plik = Path(stan) / PLIK_ZDALNYCH
+    stare = czytaj(plik)
+    teraz = zegar()
+    if not konf.pomiar or 0 <= teraz - liczba(stare.get("at")) < co_s:
+        return False
+    try:
+        nowe = json.loads(_wyjscie(konf.pomiar, limit) or "{}")
+    except (OSError, ValueError):
+        nowe = {}
+    nowe = nowe if isinstance(nowe, dict) else {}
+    byly = stare.get("maszyny") if isinstance(stare.get("maszyny"), dict) else {}
+    maszyny = {}
+    for m in konf.maszyny:
+        if isinstance(nowe.get(m.id), dict):
+            maszyny[m.id] = {**nowe[m.id], "widziana": teraz}
+        elif isinstance(byly.get(m.id), dict):
+            maszyny[m.id] = byly[m.id]
+    zapisz(plik, {"at": zegar(), "maszyny": maszyny})
+    return True
+
+
+def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict) -> None:
+    """Ostatni pomiar maszyn dołożony do obrazu; maszyna spoza obrazu dostaje swój wiersz."""
+    d = czytaj(Path(stan) / PLIK_ZDALNYCH)
+    pomiary = d.get("maszyny") if isinstance(d.get("maszyny"), dict) else {}
+    maszyny = obraz.setdefault("maszyny", [])
+    for m in konf.maszyny:
+        w = next((x for x in maszyny if x.get("id") == m.id), None)
+        if w is None:
+            w = {"id": m.id, "nazwa": m.nazwa, "rdzenie": m.rdzenie, "ciezka": m.ciezka, "kto": []}
+            maszyny.append(w)
+        z = pomiary.get(m.id)
+        if not isinstance(z, dict):
+            continue
+        rdzenie = liczba(z.get("rdzenie")) or m.rdzenie or RDZENIE_MASZYNY
+        cpu = liczba(z.get("cpu"), None)
+        zajete = round(cpu / 100 * rdzenie, 2) if cpu is not None else None
+        stan_ = z.get("stan")
+        w.update(rdzenie=rdzenie, zajete=zajete, pamiec_zajeta=liczba(z.get("pamiec"), None),
+                 pamiec_razem=liczba(z.get("pamiec_razem"), None),
+                 pomiar_at=liczba(z.get("at"), liczba(z.get("widziana"), None)) if zajete is not None else None)
+        if stan_ == "running" and liczba(d.get("at")) - liczba(z.get("widziana")) < MILCZY_S:
+            w["stan"] = stan_maszyny(zajete or 0.0, rdzenie, konf.limit)
+        elif stan_ in ("suspended", "paused", "stopped"):
+            w["stan"] = "spi"
+        else:
+            w["stan"] = "niedostepna"
+
+
+# ----------------------------------------------------------------------------------------------- kto pyta, zdania
+
+def sesje_omp(sesje: Mapping, dom: str) -> dict[str, str]:
+    """Klucz rozmówcy omp → katalog transkryptów z `sesje.json` (z rozwiniętym `~`)."""
+    out = {}
+    for klucz, s in sesje.items():
+        panel = s.get("panel") if isinstance(s, dict) else None
+        katalog = panel.get("sesje") if isinstance(panel, dict) else None
+        if isinstance(katalog, str) and katalog:
+            out[str(klucz).strip().lower()] = dom + katalog[1:] if katalog.startswith("~") else katalog
+    return out
+
+
+def pytajacy(env: Mapping[str, str], sesje: Mapping, obraz: Mapping) -> tuple[str, str]:
+    """(właściciel w obrazie, nazwa): podagent i sesja omp z `PI_SESSION_FILE`, zadanie i sesja Hermesa z otoczenia."""
+    dom = env.get("HOME") or str(Path.home())
+    kto = ""
+    if env.get("PI_SESSION_FILE"):
+        kto = _obok("flota_zuzycie").z_pliku_sesji(env["PI_SESSION_FILE"], sesje_omp(sesje, dom)) or ""
+    if not kto and env.get("HERMES_KANBAN_TASK"):
+        kto = f"karta:{env['HERMES_KANBAN_TASK']}"
+    if not kto and env.get("HERMES_SESSION_ID"):
+        kto = f"sesja:{env['HERMES_SESSION_ID']}"
+    praca = next((x for x in lista(obraz, "prace") if _czyja(x, kto)), None)
+    if praca:
+        return str(praca.get("id") or kto), str(praca.get("nazwa") or "")
+    return kto, re.split(r"[/:]", kto)[-1]
+
+
+def po_angielsku(user_md: Path) -> bool:
+    """Język właściciela z pola „Język” profilu (`user/USER.md`), jak wiedza/plugin/tematy.py `angielski`."""
+    try:
+        profil = Path(user_md).read_text(encoding="utf-8", errors="replace")[:20000]
+    except OSError:
+        return False
+    return bool(re.search(r"^\s*-?\s*(?:Język|Language):\s*(?:angielski|english|en)\b", profil, re.I | re.M))
+
+
+def w_json(odp: Odpowiedz) -> dict:
+    zajete = {**odp.zajete, "rdzenie": round(liczba(odp.zajete.get("rdzenie")), 2)} if odp.zajete else {}
+    if odp.wynik == "wolne":
+        return {"wynik": "wolne", "maszyna": SERWER, "wolne": round(odp.wolne, 2)}
+    if odp.maszyna is not None:
+        return {"wynik": "idz", "maszyna": odp.maszyna.id, "jak": odp.maszyna.jak, "zajete": zajete}
+    return {"wynik": "czekaj", "zajete": zajete}
+
+
+def zdanie(odp: Odpowiedz, *, en: bool = False, teraz: float | None = None) -> str:
+    """Odpowiedź jednym zdaniem: kto, co, ile, od kiedy, do kiedy i dokąd iść."""
+    teraz = time.time() if teraz is None else teraz
+
+    def ile(x: float) -> str:
+        return f"{x:.1f}" if en else f"{x:.1f}".replace(".", ",")
+
+    def godz(ts: float) -> str:
+        return time.strftime("%H:%M", time.localtime(ts))
+
+    if odp.wynik == "wolne":
+        wolne = ile(max(0.0, odp.wolne))
+        return f"Free: go ahead on the server (free cores: {wolne})." if en \
+            else f"Wolne: ruszaj na serwerze (wolne rdzenie: {wolne})."
+    if odp.maszyna is not None:
+        dokad = ("Go to " if en else "Idź na ") + odp.maszyna.nazwa + (f": {odp.maszyna.jak}" if odp.maszyna.jak else ".")
+    else:
+        dokad = "No machine is free right now: wait (--czekaj MINUTES) and ask again." if en \
+            else "Wolnej maszyny teraz nie ma: poczekaj (--czekaj MINUTY) i zapytaj jeszcze raz."
+    z = odp.zajete
+    if not z.get("kto"):
+        return f"The server is busy. {dokad}" if en else f"Serwer zajęty. {dokad}"
+    t = ("The server is busy: " if en else "Serwer zajęty: ") + z["kto"] + (f" ({z['opis']})" if z.get("opis") else "")
+    t += f", {ile(liczba(z.get('rdzenie')))} " + ("cores" if en else "rdzenia")
+    if z.get("od"):
+        t += (", since " if en else ", od ") + godz(z["od"])
+    if z.get("do") and z["do"] > teraz:
+        t += (", until about " if en else ", do ok. ") + godz(z["do"])
+    return f"{t}. {dokad}"

@@ -10,7 +10,14 @@ w telefon `first`), a JARO, co flota zrobiła dziś.
   sesje omp (`<skrzynka>/zrobione|bledy/*.json` spoza panelu i tura w toku ze `stan.json`), obce tury Hermesa
   (dzierżawy tur w state.db przez czytnik panelu, tylko od wdrożenia) i zasoby z `<stan>/telefon-zadania.json`
   (strażnik telefonu w zgody/plugin). Brak źródła = pomija je. Tury zwykłej rozmowy panelu (`czat` w payloadzie albo
-  we wpisie) nie są zadaniami: nie trafiają do osi ani do haka „Teraz we flocie”.
+  we wpisie) i rozmowy próbnej (wątek `wp_…`) nie są zadaniami: nie trafiają do osi ani do haka „Teraz we flocie”.
+- **Kolejka i tura sesji omp:** zadanie odłożone albo nieprzydzielone i wiadomość, której tura jeszcze nie wzięła, mają
+  stan `czeka`. Wiadomości dosłane do trwającej tury sesji omp należą do niej: w toku jest ostatnia wiadomość
+  właściciela (`TuraOmp`), a wcześniejszą zamyka chwila następnej; meldunek programu niczego nie przejmuje.
+- **Podagenci i prace w tle sesji omp** (`a:<sesja>:<nazwa>:<start>`, `b:<sesja>:<id>`): z listy rozmówcy w panelu
+  (podagenci_omp.py, `zrodlo_prac`), jeden wpis na bieg. Rutyna dłuższa niż RUTYNA_W_TOKU_S jest w toku od razu
+  (`w:<wykonanie>` z `cron/executions.db` profilu), a raport zamyka ten sam wpis.
+- **Obraz „teraz”** (flota_obraz.py, `obraz`): kto pracuje, na czym i ile zajmuje; składa go ta sama runda.
 - **Wpis raz zapisany zostaje** (historia nie znika z rozmową): zbieracz zmienia stan, koniec, wynik i dokłada zasoby;
   pusty tytuł, prompt i wynik źródła nie zeruje zapisanych (np. treść przebiegu zerowana po 90 dniach).
 - Tytuł, prompt i wynik przez `utajnij` (ochrona.py); prompt i wynik pełny ≤ 20 000 znaków, tytuł ≤ 120, wynik ≤ 300.
@@ -55,7 +62,7 @@ DZIEN_MAKS = 1000
 ODCZYT_ZRODLA = ("same-origin", "none")
 DZIEN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 AGENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
-ID_RE = re.compile(r"^[pkrto]:[A-Za-z0-9_.:@+/-]{1,300}$")
+ID_RE = re.compile(r"^[pkrtoabw]:[A-Za-z0-9_.:@+/-]{1,300}$")
 KARTA_RE = re.compile(r"k:(t_[0-9a-f]{4,32})")      # wpis karty; numer zadania jak KARTA w jarvo/sprzatanie_kart.py
 POWOD_PANELU = "odwołane przyciskiem w panelu"
 ODWOLAJ_S = 180.0               # `jarvo flota stop`: dwa wywołania Hermesa po ≤ 60 s i zatrzymanie procesów zadania
@@ -68,16 +75,24 @@ SLOWA_MAKS = 8
 FRAGMENT_PRZED, FRAGMENT_PO = 50, 110
 TYTUL_WIDAC = 40                # słowo dalej w tytule (na telefonie ucięte „…”) też dostaje fragment promptu
 
-STANY_OTWARTE = ("w_toku", "pytanie")
+RUTYNA_W_TOKU_S = 300.0         # rutyna, która trwa dłużej, jest na osi, zanim odda raport
+PRZEGLAD_RUTYN_S = 60.0         # nowe pliki wykonań (agent dostał pierwszą rutynę) szukane co tyle
+RAPORT_S = 120.0                # tyle po końcu wykonania raport ma na zapis i to on zamyka wpis
+PRZERWA_W_PRACY_S = 1800.0      # po dłuższej przerwie wiadomość automatu zaczyna własną pracę
+TEMAT_OD = 25                   # krótsza wiadomość („dalej”) nie zmienia tego, nad czym sesja pracuje
+OPIS_MAKS = 220
+PROBNY_WATEK, PROBNA_SESJA = "wp_", "jarvo_wp_"      # rozmowa próbna: nie zostawia śladu na osi
+
+STANY_OTWARTE = ("w_toku", "pytanie", "czeka")
 STANY_KONCOWE = ("gotowe", "przerwane", "blad")
 # przebiegi panelu (rozmowy.py STANY_*) → stan wpisu; `wlaczony` = dopisek w trakcie tury: stan tury, do której doszedł
-STAN_PRZEBIEGU = {"kolejka": "w_toku", "wysylanie": "w_toku", "przyjety": "w_toku", "pracuje": "w_toku",
-                  "czeka_na_ture": "w_toku", "zatrzymywanie": "w_toku", "dopisany": "w_toku",
+STAN_PRZEBIEGU = {"kolejka": "czeka", "wysylanie": "w_toku", "przyjety": "w_toku", "pracuje": "w_toku",
+                  "czeka_na_ture": "czeka", "zatrzymywanie": "w_toku", "dopisany": "w_toku",
                   "czeka_na_zgode": "pytanie", "gotowe": "gotowe", "wlaczony": "gotowe",
                   "zatrzymane": "przerwane", "przerwane": "przerwane", "anulowane": "przerwane",
                   "blad": "blad", "zgubione": "blad"}
-# karty kanbana Hermesa: zlecona i nieskończona = w toku; zablokowana czeka na człowieka (needs_input i inne powody)
-STAN_KARTY = {"triage": "w_toku", "todo": "w_toku", "ready": "w_toku", "scheduled": "w_toku", "running": "w_toku",
+# karty kanbana Hermesa: nieprzydzielona i odłożona czeka; zablokowana czeka na człowieka (needs_input i inne powody)
+STAN_KARTY = {"triage": "czeka", "todo": "czeka", "ready": "czeka", "scheduled": "czeka", "running": "w_toku",
               "review": "w_toku", "blocked": "pytanie", "done": "gotowe", "failed": "blad"}
 BLEDY_KARTY = ("crashed", "timed_out", "spawn_failed", "gave_up", "failed")
 ZLECIL_KARTY = {"": "JARO", "user": "JARO", "dashboard": "JARO", "cli": "JARO", "operator": "Operator"}
@@ -172,6 +187,64 @@ def skrot_wyniku(tekst: str) -> str:
     return t if len(t) <= WYNIK_MAKS else t[:WYNIK_MAKS - 1].rstrip() + "…"
 
 
+def _obok(nazwa: str):
+    """Moduł wtyczki HQ z tego samego katalogu (`_load` w plugin_api.py), jeden na proces."""
+    pelna = f"jarvo_hq_{nazwa}"
+    mod = sys.modules.get(pelna)
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(pelna, Path(__file__).with_name(f"{nazwa}.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[pelna] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(pelna, None)
+            raise
+    return mod
+
+
+def automat(tekst: str) -> str | None:
+    """Nazwa programu z „[Strażnik CPU serwera, nie właściciel] …” (wzór w omp_sesje.py)."""
+    return _obok("omp_sesje").automat(tekst)
+
+
+def nadawca(tekst: Any) -> str | None:
+    """Kto naprawdę napisał wiadomość z pola właściciela: program albo Operator („[Operator] …”, „(Operator, …”)."""
+    t = str(tekst or "").lstrip()
+    return automat(t) or ("Operator" if t.startswith(("(Operator", "[Operator]", "[Operator,")) else None)
+
+
+def slowa_wlasciciela(tekst: Any, dane: Any) -> str:
+    """Zlecenie z wiadomości: dopisek pod wklejonym cytatem (`dane.wlasne`), a nie cytat. Wiadomość sprzed tego pola
+    ma cytat w liniach „>”; sam cytat bez dopisku zostaje cały."""
+    d = _json(dane, None)
+    wlasne = d.get("wlasne") if isinstance(d, dict) else None
+    if isinstance(wlasne, str) and wlasne.strip():
+        return wlasne
+    tekst = str(tekst or "")
+    linie = tekst.splitlines()
+    if any(x.lstrip().startswith(">") for x in linie):
+        reszta = "\n".join(x for x in linie if not x.lstrip().startswith(">")).strip()
+        return reszta or tekst
+    return tekst
+
+
+def krotki_opis(tekst: str) -> str:
+    """Słowa zlecenia do dwóch linii: białe znaki zwinięte, ucięte na granicy słowa."""
+    t = " ".join(tekst.split())
+    if len(t) <= OPIS_MAKS:
+        return t
+    uciete = t[:OPIS_MAKS]
+    return (uciete[:uciete.rfind(" ")] if " " in uciete else uciete) + "…"
+
+
+def _czas_iso(tekst: Any) -> float | None:
+    try:
+        return datetime.datetime.fromisoformat(str(tekst or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 def _czas_omp(tekst: Any) -> float | None:
     """`czas` wiadomości skrzynki ('%Y-%m-%d %H:%M:%S' albo ISO z 'T'), czas lokalny serwera."""
     try:
@@ -241,8 +314,8 @@ def fragment(tekst: str, slowa: list[str]) -> str:
 def lista(plik: Path | str, dzien: str | None = None, agent: str | None = None, *,
           teraz: float | None = None, q: str | None = None) -> dict:
     """{dzien, dni (z wpisami, malejąco, ≤ DNI_MAKS), zadania: [skrót]}: w toku i pytania na górze (od najstarszego
-    startu; dziś wszystkie, inny dzień tylko jego), potem reszta dnia malejąco po starcie. `agent`: jeden albo kilku
-    po przecinku. Niepusta fraza `q` zamiast dnia: wynik `szukaj` (wszystkie dni)."""
+    startu; dziś wszystkie, inny dzień tylko jego), potem reszta dnia malejąco po starcie (dziś z całą kolejką, także
+    z poprzednich dni). `agent`: jeden albo kilku po przecinku. Niepusta fraza `q` zamiast dnia: wynik `szukaj` (wszystkie dni)."""
     if slowa_frazy(q):
         return szukaj(plik, q, agent)
     dzis = _dzis(teraz)
@@ -266,7 +339,8 @@ def lista(plik: Path | str, dzien: str | None = None, agent: str | None = None, 
             + ("" if dzien_ == dzis else f" AND {start} >= ? AND {start} < ?")
             + f" ORDER BY {start}, id", [*arg] + ([] if dzien_ == dzis else [od, do]))]
         reszta = [_wiersz(r, SKROT) for r in conn.execute(
-            f"SELECT * FROM zadania WHERE NOT {otwarte} {warunek} AND {start} >= ? AND {start} < ? "
+            f"SELECT * FROM zadania WHERE NOT {otwarte} {warunek} AND ({start} >= ? AND {start} < ?"
+            + (" OR stan = 'czeka'" if dzien_ == dzis else "") + ") "
             f"ORDER BY {start} DESC, id DESC LIMIT ?", [*arg, od, do, DZIEN_MAKS])]
     finally:
         conn.close()
@@ -375,6 +449,12 @@ class Zbieracz:
         self._lock = threading.Lock()
         self._runda_at = 0.0
         self._zmienione: dict[str, dict] = {}
+        self._tematy: dict[str, str] = {}               # sesja omp → nad czym pracuje jej trwająca tura
+        self._trwaja: dict[str, float | None] = {}      # tytuł → zwykły czas pracy
+        # podpina panel (plugin_api.py): lista prac sesji omp po jej kluczu i obraz „teraz” (flota_obraz.Teraz)
+        self.zrodlo_prac: Callable[[str], list[dict] | None] | None = None
+        self.obraz = None
+        self.prace: dict[str, list[dict]] | None = None     # listy tej rundy; None = lista nieznana, nic nie zamykamy
 
     # ---- baza
     def _baza(self) -> sqlite3.Connection:
@@ -396,6 +476,12 @@ class Zbieracz:
                 db.execute("ALTER TABLE zadania ADD COLUMN szukaj TEXT NOT NULL DEFAULT ''")
             db.create_function("normuj", 3, normuj, deterministic=True)
             db.execute("UPDATE zadania SET szukaj = normuj(tytul, prompt, wynik_pelny) WHERE szukaj = ''")
+            if db.execute("SELECT 1 FROM stan WHERE klucz = 'nadawcy'").fetchone() is None:
+                # wpisy sprzed rozpoznawania nadawców: zlecił je program albo Operator, a nie właściciel. Raz na bazę.
+                for id_, prompt in db.execute("SELECT id, prompt FROM zadania WHERE zlecil = 'JARO'").fetchall():
+                    if kto := nadawca(prompt):
+                        db.execute("UPDATE zadania SET zlecil = ? WHERE id = ?", (kto, id_))
+                db.execute("INSERT INTO stan (klucz, wartosc) VALUES ('nadawcy', '1')")
             db.commit()
             self._db = db
         return self._db
@@ -471,7 +557,7 @@ class Zbieracz:
 
     def _otwarte(self, prefiks: str) -> list[dict]:
         return [dict(r) for r in self._baza().execute(
-            "SELECT * FROM zadania WHERE id LIKE ? AND stan IN ('w_toku', 'pytanie')", (prefiks + "%",))]
+            "SELECT * FROM zadania WHERE id LIKE ? AND stan IN ('w_toku', 'pytanie', 'czeka')", (prefiks + "%",))]
 
     def _zapisz(self, nowy: dict, stary: dict | None = None, *, stary_znany: bool = False) -> bool:
         """Wpis do bazy, gdy coś się zmieniło; pustych pól tekstu i braków źródła nie przepisuje na stare."""
@@ -499,6 +585,12 @@ class Zbieracz:
         self._zmienione[w["id"]] = w
         return True
 
+    def _zamknij_wpis(self, stary: dict, stan: str, koniec: float, wynik: str = "") -> None:
+        nowy = {**stary, "zasoby": _json(stary["zasoby"], []), "stan": stan, "koniec_at": koniec}
+        if wynik:
+            nowy.update(wynik=skrot_wyniku(wynik), wynik_pelny=wynik)
+        self._zapisz(nowy, stary, stary_znany=True)
+
     def _tekst(self, t: Any, maks: int = TEKST_MAKS) -> str:
         return self.utajnij(str(t or ""))[:maks]
 
@@ -520,7 +612,7 @@ class Zbieracz:
         if teraz - self._runda_at < RUNDA_S:
             return None
         self._runda_at = teraz
-        zmiany = self.zbierz(teraz)
+        zmiany = self.zbierz(teraz) if self.obraz is None else self.obraz.runda(self, teraz)
         return zmiany or None
 
     def zbierz(self, teraz: float | None = None) -> list[dict]:
@@ -539,8 +631,9 @@ class Zbieracz:
                         db.execute("DELETE FROM stan WHERE klucz = ?", (f"tg:{stary['id']}",))
                 db.commit()
                 self._stan_zrodel["t:"] = True
-            for nazwa, zrodlo in (("przebiegi", self._przebiegi), ("karty", self._karty), ("rutyny", self._rutyny),
-                                  ("omp", self._omp), ("zasoby", self._zasoby)):
+            for nazwa, zrodlo in (("przebiegi", self._przebiegi), ("karty", self._karty),
+                                  ("rutyny w toku", self._rutyny_w_toku), ("rutyny", self._rutyny), ("omp", self._omp),
+                                  ("podagenci", self._podagenci), ("zasoby", self._zasoby)):
                 self._do_zatwierdzenia = []
                 try:
                     zrodlo(teraz)
@@ -564,7 +657,8 @@ class Zbieracz:
         if wersja == self._stan_zrodel.get("przebiegi"):
             return
         znak = float(self._znak("przebiegi", "0") or 0)
-        otwarte = [w["id"][2:] for w in self._otwarte("p:")]
+        otwarte_wpisy = {w["id"][2:]: w for w in self._otwarte("p:")}
+        otwarte = list(otwarte_wpisy)
         # klucz sesji: sesja przebiegu, a przed jej nadaniem (kolejka, dopisek) sesja członka wątku
         sql = ("SELECT p.*, w.tekst AS wpis_tekst, w.dane AS wpis_dane, c.sesja_id AS sesja_czlonka FROM przebiegi p "
                "LEFT JOIN wpisy w ON w.id = p.wpis_id LEFT JOIN czlonkowie c ON c.watek_id = p.watek_id "
@@ -575,6 +669,13 @@ class Zbieracz:
             kawalek = otwarte[i:i + 500]
             wiersze.update({r["id"]: r for r in conn.execute(
                 sql + f"p.id IN ({','.join('?' * len(kawalek))})", kawalek).fetchall()})
+        for pid in otwarte_wpisy.keys() - wiersze.keys():       # usunięty z rozmową na stałe: stanu końcowego nie będzie
+            self._zamknij_wpis(otwarte_wpisy[pid], "przerwane", teraz)
+        tury = _tury_omp(conn)
+        tematy = {a[2:]: krotki_opis(self._tekst(t.temat)) for a, t in tury.items() if t.temat}
+        for t in tury.values():
+            if t.ostatnia not in wiersze:
+                wiersze.update({r["id"]: r for r in conn.execute(sql + "p.id = ?", (t.ostatnia,)).fetchall()})
         cele = {r["dopisany_do"] for r in wiersze.values() if r["dopisany_do"]} - set(wiersze)
         stany_celow = {r[0]: r[1] for r in conn.execute(
             f"SELECT id, stan FROM przebiegi WHERE id IN ({','.join('?' * len(cele))})", list(cele)).fetchall()} if cele else {}
@@ -591,9 +692,12 @@ class Zbieracz:
                 continue          # przebieg, który tylko śledzi turę sesji omp bez wiadomości z panelu, to nie zadanie
             if _czy_czat(r["payload"]) or _czy_czat(r["wpis_dane"]):
                 continue          # tura zwykłej rozmowy (docs/HQ.md „Zwykła rozmowa”): nie zadanie floty, nie wraca w osi
+            if str(r["watek_id"] or "").startswith(PROBNY_WATEK):
+                continue
             id_ = f"p:{r['id']}"
             stary = self._stary(id_)
-            if stary is not None and stary["stan"] in STANY_KONCOWE:
+            tura = tury.get(str(r["agent"] or ""))
+            if stary is not None and stary["stan"] in STANY_KONCOWE and not (tura and tura.ostatnia == r["id"]):
                 continue                                  # skończony wpis zostaje, jak był
             stan_p = r["stan"]
             if stan_p == "wlaczony" and r["dopisany_do"]:
@@ -602,9 +706,17 @@ class Zbieracz:
             agent = str(r["agent"] or "")
             omp = r["zaplecze"] == "omp" or agent.startswith("s:")
             agent = agent[2:] if agent.startswith("s:") else agent
+            koniec_w_turze = None
+            if tura is not None:
+                stan, koniec_w_turze = tura.stan(r["id"], float(r["utworzony_at"] or 0), stan_p, stan)
+            elif omp and stan_p == "przyjety" and r["powod"] in ("kolejka", "terminal"):
+                stan = "czeka"                            # leży w skrzynce sesji
+            if omp and koniec_w_turze is None and r["stan"] == "wlaczony" and stary and stary["stan"] in STANY_OTWARTE:
+                koniec_w_turze = teraz                    # tura skończyła się teraz, a nie wtedy, gdy doszła wiadomość
             payload = _json(r["payload"], {}) or {}
-            prompt = r["wpis_tekst"] or (payload.get("prosba") if isinstance(payload, dict) else "") or ""
-            koniec = (r["zakonczony_at"] or r["ostatnie_zdarzenie_at"] or r["utworzony_at"]) \
+            prompt = slowa_wlasciciela(r["wpis_tekst"], r["wpis_dane"]) \
+                or (payload.get("prosba") if isinstance(payload, dict) else "") or ""
+            koniec = (koniec_w_turze or r["zakonczony_at"] or r["ostatnie_zdarzenie_at"] or r["utworzony_at"]) \
                 if stan in STANY_KONCOWE else None
             wynik = ""
             if stan in STANY_KONCOWE:
@@ -613,8 +725,8 @@ class Zbieracz:
                 wynik = self._wynik_przebiegu(r, agent, omp, wpisy_omp or {}, teraz)
             kroki = _json(r["kroki"], None)
             zlecil = {"wlasciciel": "JARO", "decyzja": "JARO", "nadzor": "JARO"}.get(r["zrodlo"], agent)
-            if zlecil == "JARO" and str(prompt).lstrip().startswith("(Operator"):
-                zlecil = "Operator"          # Operator pisze z panelu jak właściciel, ale podpisuje się na początku
+            if zlecil == "JARO":             # Operator i programy piszą z panelu jak właściciel, ale podpisują się
+                zlecil = nadawca(prompt) or zlecil
             if r["zrodlo"] == "przekaz" and r["przekaz_z"]:
                 z = str(agenci_przekazu.get(r["przekaz_z"]) or agent)
                 zlecil = z[2:] if z.startswith("s:") else z
@@ -628,6 +740,7 @@ class Zbieracz:
                 else f"sesja:{r['sesja_id'] or r['sesja_czlonka']}"), stary, stary_znany=True)
         if nowy_znak != znak:
             self._ustaw_znak("przebiegi", repr(nowy_znak))
+        self._tematy = tematy
         self._do_zatwierdzenia.append(("przebiegi", wersja))
 
     def _wynik_przebiegu(self, r, agent: str, omp: bool, wpisy_omp: dict, teraz: float) -> str:
@@ -687,6 +800,9 @@ class Zbieracz:
                 karty.append((dict(r), rodzice.get(r["id"]), biegi.get(r["id"]) or {}, ostatnie.get(r["id"])))
         powiazania = self._karty_z_rozmow([k[0] for k in karty])
         for t, rodzic, bieg, ostatnie in karty:
+            if str(t.get("session_id") or "").startswith(PROBNA_SESJA) \
+                    or str(powiazania.get(t["id"], ("",))[0] or "").startswith(PROBNY_WATEK):
+                continue
             stan = STAN_KARTY.get(t["status"])
             if stan is None:
                 if t["status"] == "archived":
@@ -726,10 +842,86 @@ class Zbieracz:
             p = conn.execute("SELECT id, watek_id FROM przebiegi WHERE sesja_id = ? AND utworzony_at <= ? "
                              "ORDER BY utworzony_at DESC LIMIT 1",
                              (t["session_id"], float(t["created_at"] or 0) + 1)).fetchone() if t.get("session_id") else None
-            out[t["id"]] = ((r[0] if r else None) or (p["watek_id"] if p else None), p["id"] if p else None)
+            watek = (r[0] if r else None) or (p["watek_id"] if p else None) or self._watek_sesji(conn, t.get("session_id"))
+            out[t["id"]] = (watek, p["id"] if p else None)
         return out
 
+    @staticmethod
+    def _watek_sesji(conn: sqlite3.Connection, sesja: Any) -> str | None:
+        """Wątek panelu, do którego należy sesja Hermesa (także po kompresji)."""
+        r = conn.execute("SELECT watek_id FROM sesje WHERE sesja_id = ? AND watek_id IS NOT NULL",
+                         (str(sesja),)).fetchone() if sesja else None
+        return r[0] if r else None
+
     # ---- rutyny
+    def _zadania_rutyn(self, profil: str) -> dict[str, dict]:
+        """Zadania harmonogramu profilu (`cron/jobs.json`) po id."""
+        lista_ = (_czytaj_json(self.dane / "profiles" / profil / "cron" / "jobs.json") or {}).get("jobs")
+        return {str(j["id"]): j for j in lista_ if isinstance(j, dict) and j.get("id")} if isinstance(lista_, list) else {}
+
+    def _rutyny_w_toku(self, teraz: float) -> None:
+        """Rutyny i przypomnienia, które trwają dłużej niż RUTYNA_W_TOKU_S (`w:<wykonanie>`). Wpis zamyka raport
+        (`_rutyny`), a gdy raportu nie ma, stan wykonania z księgi harmonogramu. Bez trwającej rutyny runda to sam
+        `PRAGMA data_version` na profil."""
+        stare = self._stan_zrodel.get("wykonania") or {"at": float("-inf"), "bazy": {}, "otwarte": True}
+        nowe = dict(stare)
+        if teraz - stare["at"] >= PRZEGLAD_RUTYN_S or teraz < stare["at"]:
+            nowe["at"] = teraz
+            nowe["bazy"] = {p: stare["bazy"].get(p) for p in (self.dane / "profiles").glob("*/cron/executions.db")}
+        trwajace = {}
+        for plik, znane in nowe["bazy"].items():
+            wersja, conn = self._zrodlo_db(plik)
+            if conn is None:
+                continue
+            if znane is None or znane[0] != wersja:
+                znane = wersja, [(w["id"], w["job_id"], _czas_iso(w["start"])) for w in conn.execute(
+                    "SELECT id, job_id, COALESCE(started_at, claimed_at) AS start FROM executions "
+                    "WHERE status IN ('claimed', 'running')").fetchall()]
+            nowe["bazy"] = {**nowe["bazy"], plik: znane}
+            trwajace[plik] = conn, [w for w in znane[1] if w[2] is not None and teraz - w[2] >= RUTYNA_W_TOKU_S]
+        if stare["otwarte"] or any(dlugie for _c, dlugie in trwajace.values()):
+            nowe["otwarte"] = self._wpisy_rutyn(trwajace, teraz)
+        self._do_zatwierdzenia.append(("wykonania", nowe))
+
+    def _wpisy_rutyn(self, trwajace: dict[Path, tuple], teraz: float) -> bool:
+        """Zakłada wpisy długich rutyn i zamyka skończone; True = coś jest jeszcze w toku."""
+        otwarte = {w["id"]: w for w in self._otwarte("w:")}
+        for plik, (conn, dlugie) in trwajace.items():
+            profil = plik.parent.parent.name
+            zadania = None
+            for nr, zadanie, start in dlugie:
+                id_ = f"w:{nr}"
+                if id_ in otwarte or self._stary(id_):     # skończony wpis: raport był przed końcem wykonania
+                    continue
+                zadania = self._zadania_rutyn(profil) if zadania is None else zadania
+                z = zadania.get(zadanie) or {}
+                zrodlo = z.get("origin") if isinstance(z.get("origin"), dict) else {}
+                _wr, rozmowy = self._zrodlo_db(self.rozmowy_db)
+                watek = self._watek_sesji(rozmowy, zrodlo.get("chat_id")) \
+                    if rozmowy is not None and zrodlo.get("platform") == "api_server" else None
+                self._zapisz(self._wpis(
+                    id_=id_, rodzaj="rutyna", agent=profil, zlecil="rutyna", kanal="cron",
+                    tytul=str(z.get("name") or zadanie), prompt=str(z.get("prompt") or ""), stan="w_toku",
+                    start_at=start, watek_id=watek, klucz=f"rutyna:{profil}/{zadanie}"))
+            for stary in [x for x in otwarte.values() if x["agent"] == profil]:
+                w = conn.execute("SELECT status, finished_at FROM executions WHERE id = ?", (stary["id"][2:],)).fetchone()
+                koniec = _czas_iso(w["finished_at"]) if w else None
+                if w and (w["status"] in ("claimed", "running") or (koniec and teraz - koniec < RAPORT_S)):
+                    continue
+                stan = {"completed": "gotowe", "cancelled": "przerwane"}.get(w["status"], "blad") if w else "przerwane"
+                self._zamknij_wpis(stary, stan, koniec or teraz)
+        return bool(self._otwarte("w:"))
+
+    def _w_toku_do_raportu(self, r: sqlite3.Row) -> dict | None:
+        """Wpis `w:`, na który czeka ten raport: to samo zadanie, start przed raportem, jeszcze bez wyniku. Raport
+        z numerem wykonania zamiast nazwy pliku zamyka dokładnie to wykonanie."""
+        zadanie, _, wykonanie = str(r["id"]).partition("/")[2].partition("/")
+        w = self._baza().execute(
+            "SELECT * FROM zadania WHERE klucz = ? AND id LIKE 'w:%' AND wynik = '' AND start_at <= ? "
+            "ORDER BY id = ? DESC, start_at DESC LIMIT 1",
+            (f"rutyna:{r['profil']}/{zadanie}", r["ts"], f"w:{wykonanie}")).fetchone()
+        return dict(w) if w else None
+
     def _rutyny(self, teraz: float) -> None:
         vr, conn = self._zrodlo_db(self.raporty_db)
         if conn is None:
@@ -742,9 +934,11 @@ class Zbieracz:
         wiersze = conn.execute("SELECT rowid, * FROM raporty WHERE rowid > ? ORDER BY rowid", (znak,)).fetchall()
         for r in wiersze:
             nowy_znak = max(nowy_znak, int(r["rowid"]))
+            w_toku = self._w_toku_do_raportu(r)
             self._zapisz(self._wpis(
-                id_=f"r:{r['id']}", rodzaj="rutyna", agent=r["profil"], zlecil="rutyna", kanal="cron",
-                tytul=r["nazwa"] or r["rodzaj"], stan="blad" if r["blad"] else "gotowe", start_at=r["ts"],
+                id_=w_toku["id"] if w_toku else f"r:{r['id']}", rodzaj="rutyna", agent=r["profil"], zlecil="rutyna", kanal="cron",
+                tytul=r["nazwa"] or r["rodzaj"], stan="blad" if r["blad"] else "gotowe",
+                start_at=w_toku["start_at"] if w_toku else r["ts"],
                 koniec_at=r["ts"], wynik=r["tekst"]))
         if nowy_znak != znak:
             self._ustaw_znak("rutyny_rowid", nowy_znak)
@@ -791,7 +985,7 @@ class Zbieracz:
                         mtime = p.stat().st_mtime
                     except OSError:
                         continue
-                    if mtime <= znak - ZAKLADKA_S or p.name.startswith("panel-"):
+                    if mtime <= znak - ZAKLADKA_S:
                         continue
                     d = _czytaj_json(p)
                     if not d or d.get("zrodlo") == "panel":
@@ -818,39 +1012,182 @@ class Zbieracz:
         zlecil, kanal = ZRODLO_OMP.get(zrodlo, ("rutyna", "cron"))
         if zrodlo == "telegram" and str(d.get("nazwa") or w.nazwa) != w.nazwa:
             zlecil, kanal = "rutyna", "cron"                 # skrypt piszący do skrzynki (czuwanie, wyścigi)
+        if zlecil == "JARO":
+            zlecil = nadawca(d.get("tekst")) or zlecil
+        elif zlecil == "Operator" and str(d.get("tekst") or "").lstrip().startswith("Od Jarva"):
+            zlecil = "jarvo"
         return self._wpis(id_=f"o:{w.klucz}:{stem}", rodzaj="omp", agent=w.klucz, zlecil=zlecil, kanal=kanal,
                           prompt=str(d.get("tekst") or ""), stan=stan, start_at=start, koniec_at=koniec,
                           wynik=str(wynik or ""))
 
     def _omp_w_toku(self, w, teraz: float, widziane: set[str]) -> tuple[Any, bool]:
-        """Tura skrzynki w toku (`stan.json`, żywy proces): wiadomości spoza panelu z `nowe/` sprzed jej startu."""
+        """Wiadomości spoza panelu z `nowe/`: sprzed startu trwającej tury (`stan.json`, żywy proces) są w toku, a te,
+        których tura nie wzięła, czekają w kolejce."""
         stan = self.omp.czytaj_stan(w)
         tura = stan.get("tura") if isinstance(stan.get("tura"), dict) else None
-        w_turze = set()
-        aktywny_pid, ma_start = None, False
+        obecne = set()
+        aktywny_pid, start_tury = None, None
         if tura and self.omp.zyje(tura.get("pid")):
             aktywny_pid = tura.get("pid")
-            ma_start = bool(tura.get("start"))
             start_tury = float(tura.get("start") or teraz)
-            for p in sorted(w.nowe.glob("*.json")) if w.nowe.is_dir() else []:
-                d = _czytaj_json(p)
-                if not d or d.get("zrodlo") == "panel" or p.name.startswith("panel-"):
-                    continue
-                start = _czas_omp(d.get("czas"))
-                if start is None or start > start_tury + 2:
-                    continue                                 # czeka na następną turę
-                w_turze.add(p.stem)
-                self._zapisz(self._wpis_omp(w, p.stem, d, "w_toku", start, None, ""))
+        for p in sorted(w.nowe.glob("*.json")) if w.nowe.is_dir() else []:
+            d = _czytaj_json(p)
+            if not d or d.get("zrodlo") == "panel":
+                continue
+            try:
+                start = _czas_omp(d.get("czas")) or p.stat().st_mtime
+            except OSError:
+                continue                                     # skrzynka właśnie ją przeniosła
+            obecne.add(p.stem)
+            w_turze = start_tury is not None and start <= start_tury + 2
+            self._zapisz(self._wpis_omp(w, p.stem, d, "w_toku" if w_turze else "czeka", start, None, ""))
         for stary in self._otwarte(f"o:{w.klucz}:"):
             stem = stary["id"].split(":", 2)[2]
-            if stem in w_turze or stem in widziane:
+            if stem in obecne or stem in widziane:
                 continue
             if (w.zrobione / f"{stem}.json").exists() or (w.bledy / f"{stem}.json").exists() \
                     or (w.nowe / f"{stem}.json").exists():
                 continue                                     # zrobione dojdzie w obiegu po znaczniku, nowe czeka
-            self._zapisz({**stary, "zasoby": _json(stary["zasoby"], []), "stan": "przerwane", "koniec_at": teraz},
-                         stary, stary_znany=True)
-        return aktywny_pid, ma_start
+            self._zamknij_wpis(stary, "przerwane", teraz)
+        return aktywny_pid, bool(aktywny_pid and tura.get("start"))
+
+    # ---- podagenci i prace w tle sesji omp
+    def _podagenci(self, teraz: float) -> None:
+        """Jeden wpis na bieg podagenta (`a:`) i pracy w tle (`b:`), od startu do końca. Zlecenie i odpowiedź zostają
+        w rozmowie sesji; na osi jest nazwa, jedno zdanie, model i maszyny."""
+        prace, self.prace = self.prace, None
+        if prace is None:
+            return
+        wpisy = self._wpisy_omp()               # sesja bez listy zostawia swoje wpisy, a usunięta z listy sesji je kończy
+        otwarte = {w["id"]: w for x in ("a:", "b:") for w in self._otwarte(x)
+                   if w["agent"] in prace or (wpisy and w["agent"] not in wpisy)}
+        for klucz, lista_ in prace.items():
+            for p in lista_:
+                od, w_tle = p.get("od"), bool(p.get("id"))
+                if not isinstance(od, (int, float)):
+                    continue
+                nazwa = str(p.get("nazwa") or "")
+                id_ = f"b:{klucz}:{p['id']}" if w_tle else f"a:{klucz}:{nazwa}:{int(od)}"
+                stary = otwarte.pop(id_, None) or self._stary(id_)
+                stan = {"gotowe": "gotowe", "przerwany": "przerwane", "blad": "blad", "czeka": "czeka"}.get(p.get("stan"), "w_toku")
+                koncowy = stan in STANY_KONCOWE
+                if stary and koncowy and stary["stan"] in STANY_KONCOWE:
+                    continue
+                nowy = self._wpis(id_=id_, rodzaj="praca" if w_tle else "podagent", agent=klucz, zlecil=klucz,
+                                  kanal="terminal", tytul=tytul_pracy(nazwa, p.get("opis")), stan=stan, start_at=od,
+                                  koniec_at=(p.get("koniec") or teraz) if koncowy else None,
+                                  wynik=str(p.get("wynik") or "") if koncowy else "",
+                                  wywolania=p.get("kroki") if type(p.get("kroki")) is int else None,
+                                  zasoby=[z for z in p.get("zasoby") or [] if isinstance(z, str)])
+                # sam licznik kroków nie jest zmianą, o której trzeba mówić co 5 sekund
+                if stary and stary["stan"] == stan and stary["tytul"] == nowy["tytul"] \
+                        and set(nowy["zasoby"]) <= set(_json(stary["zasoby"], [])):
+                    continue
+                self._zapisz(nowy, stary, stary_znany=True)
+        for stary in otwarte.values():
+            # zniknięcie z listy nie jest dowodem powodzenia: agent bez odpowiedzi jest przerwany, a program skończony
+            if stary["rodzaj"] == "podagent" or any(z.startswith("model:") for z in _json(stary["zasoby"], [])):
+                self._zamknij_wpis(stary, "przerwane", teraz)
+            else:
+                en = _obok("flota_miejsce").po_angielsku(self.dane / "jarvo" / "knowledge" / "user" / "USER.md")
+                self._zamknij_wpis(stary, "gotowe", teraz, "The program ended; its result is unknown." if en
+                                   else "Program się skończył; jego wyniku nie znam.")
+
+    # ---- dane do obrazu „teraz” (flota_obraz.py)
+    def otwarte(self) -> list[dict]:
+        """Wpisy w toku i pytania od najstarszego, z `opis` (nad czym to jest, słowami właściciela) i `wlasciciela`
+        (czeka na to właściciel: jego wiadomość albo zadanie z jego rozmowy)."""
+        out = []
+        for r in self._baza().execute(
+                "SELECT id, rodzaj, agent, zlecil, tytul, stan, start_at, zasoby, rodzic, watek_id, klucz, "
+                "CASE WHEN rodzaj IN ('panel', 'omp') THEN substr(prompt, 1, 600) ELSE '' END AS prompt FROM zadania "
+                "WHERE stan IN ('w_toku', 'pytanie') ORDER BY COALESCE(start_at, zmieniono_at), id").fetchall():
+            w = _wiersz(r, r.keys())
+            prompt = w.pop("prompt")
+            w["wlasciciela"], rodzic = w["zlecil"] == "JARO", w["rodzic"]
+            for _ in range(5):
+                x = self._stary(rodzic) if rodzic and not w["wlasciciela"] else None
+                # dopisek do trwającej tury liczy się sam: do tury właściciela potrafi dopisać się automat
+                if x is None or (rodzic.startswith("p:") and x["agent"] == w["agent"]):
+                    break
+                w["wlasciciela"], rodzic = x["zlecil"] == "JARO", x["rodzic"]
+            opis = krotki_opis(prompt)
+            if automat(prompt):         # meldunek w trakcie pracy nie jest jej opisem
+                opis = self._zlecenie_wlasciciela(w["agent"], w["start_at"]) or opis
+            w["opis"] = self._tematy.get(w["agent"]) or opis or w["tytul"]
+            out.append(w)
+        return out
+
+    def _zlecenie_wlasciciela(self, agent: str, do_kiedy: float | None) -> str:
+        """Ostatnie zlecenie właściciela sprzed `do_kiedy`: wstecz po meldunkach programów, dopóki praca szła bez
+        przerwy. Po przerwie automat zaczyna własną pracę i jej opisem jest jego wiadomość."""
+        if do_kiedy is None:
+            return ""
+        nastepna = do_kiedy
+        for r in self._baza().execute(
+                "SELECT substr(prompt, 1, 600) AS prompt, zlecil, start_at, koniec_at FROM zadania WHERE agent = ? "
+                "AND rodzaj IN ('panel', 'omp') AND start_at >= ? AND start_at < ? ORDER BY start_at DESC LIMIT 20",
+                (agent, do_kiedy - 86400, do_kiedy)).fetchall():
+            if nastepna - (r["koniec_at"] or nastepna) > PRZERWA_W_PRACY_S:
+                return ""
+            nastepna = r["start_at"]
+            if automat(r["prompt"]):
+                continue
+            if r["zlecil"] != "JARO":
+                return ""
+            if opis := krotki_opis(r["prompt"]):
+                return opis
+        return ""
+
+    def model_pracy(self, w: dict) -> str:
+        """Model, na którym idzie ta praca agenta Hermesa, ten sam co pod rozmową; pusty = z ustawień agenta."""
+        nr = w["id"].partition(":")[2]
+        try:
+            if w["rodzaj"] == "panel":
+                _wersja, conn = self._zrodlo_db(self.rozmowy_db)
+                r = conn.execute("SELECT payload, wyslany_at FROM przebiegi WHERE id = ?", (nr,)).fetchone() if conn else None
+                payload = _json(r["payload"], None) if r else None
+                wybor = payload.get("model") if isinstance(payload, dict) else None
+                if isinstance(wybor, dict) and wybor.get("model"):
+                    return str(wybor["model"])
+                # wysłana bez wyboru idzie na modelu z ustawień, a jeszcze niewysłana weźmie wybór z rozmowy
+                return "" if r is None or r["wyslany_at"] else self._model_watku(conn, w["watek_id"], w["agent"])
+            if w["rodzaj"] == "karta":
+                _wersja, conn = self._zrodlo_db(self.kanban_db)
+                r = conn.execute("SELECT model_override FROM tasks WHERE id = ?", (nr,)).fetchone() if conn else None
+                return str(r[0] or "") if r else ""
+            if w["rodzaj"] == "rutyna":
+                profil, _, zadanie = str(w["klucz"] or "").removeprefix("rutyna:").partition("/")
+                return str((self._zadania_rutyn(profil).get(zadanie) or {}).get("model") or "") if zadanie else ""
+        except sqlite3.Error:
+            pass
+        return ""
+
+    @staticmethod
+    def _model_watku(conn: sqlite3.Connection, watek: Any, agent: str) -> str:
+        r = conn.execute("SELECT wartosc FROM meta WHERE klucz = ?", (f"model:{watek}:{agent}",)).fetchone()
+        d = _json(r[0], None) if r else None
+        return str(d.get("model") or "") if isinstance(d, dict) else ""
+
+    def model_rozmowcy(self, agent: str) -> str:
+        """Model następnej tury agenta w jego stałej rozmowie; pusty = z ustawień agenta."""
+        try:
+            _wersja, conn = self._zrodlo_db(self.rozmowy_db)
+            r = conn.execute("SELECT id FROM watki WHERE rozmowca = ?", (f"f:{agent}",)).fetchone() if conn else None
+            return self._model_watku(conn, r[0], agent) if r else ""
+        except sqlite3.Error:
+            return ""
+
+    def zwykle_trwa(self, tytul: str) -> float | None:
+        """Ile zwykle trwa praca o tym tytule: środkowy z ostatnich udanych biegów (co najmniej dwóch)."""
+        if tytul not in self._trwaja:
+            czasy = sorted(r[0] for r in self._baza().execute(
+                "SELECT koniec_at - start_at FROM zadania WHERE tytul = ? AND stan = 'gotowe' AND koniec_at > start_at "
+                "ORDER BY start_at DESC LIMIT 9", (tytul_z(tytul),)).fetchall())
+            if len(self._trwaja) > 300:
+                self._trwaja.clear()
+            self._trwaja[tytul] = czasy[len(czasy) // 2] if len(czasy) >= 2 else None
+        return self._trwaja[tytul]
 
     # ---- zasoby
     def _zasoby(self, teraz: float) -> None:
@@ -873,6 +1210,56 @@ class Zbieracz:
                 if zasob in _json(stary["zasoby"], []):
                     continue
                 self._zapisz({**stary, "zasoby": [*_json(stary["zasoby"], []), zasob]}, stary, stary_znany=True)
+
+
+def tytul_pracy(nazwa: str, opis: Any) -> str:
+    """Tytuł podagenta albo pracy w tle na osi; po nim szuka się wcześniejszych biegów."""
+    return f"{nazwa}: {opis}" if opis else nazwa
+
+
+class TuraOmp:
+    """Trwająca tura sesji omp: wiadomości dosłane w trakcie należą do niej, a pracą w toku jest ostatnia z nich.
+    24.12 pierwsza wisiała „w toku” od 02:12 cały dzień, a najnowsza, nad którą sesja pracowała, była „gotowa”."""
+
+    def __init__(self, start: float):
+        self.start, self.wiadomosci, self.ostatnia, self.temat = start, [], "", ""
+
+    def stan(self, id_: str, utworzony: float, surowy: str, stan: str) -> tuple[str, float | None]:
+        """(stan, koniec) wiadomości: starszą zamyka chwila następnej, a meldunek programu jest gotowy od razu;
+        wiadomość spoza tury zostaje przy swoim."""
+        if id_ == self.ostatnia:
+            return "w_toku", None
+        if surowy == "przyjety":                         # tura jej nie wzięła: czeka w kolejce sesji
+            return "czeka", None
+        if utworzony >= self.start and surowy in ("pracuje", "wlaczony"):
+            return "gotowe", next((t for t in self.wiadomosci if t > utworzony), None)
+        return stan, None
+
+
+def _tury_omp(conn: sqlite3.Connection) -> dict[str, TuraOmp]:
+    """Trwające tury sesji omp po agencie (`s:op`); lista stanów w SQL jak w indeksie `przebiegi_aktywne`."""
+    tury: dict[str, TuraOmp] = {}
+    for a in conn.execute(
+            "SELECT agent, watek_id, MAX(utworzony_at) AS start FROM przebiegi WHERE stan IN ('kolejka','wysylanie',"
+            "'przyjety','pracuje','czeka_na_ture','czeka_na_zgode','zatrzymywanie','dopisany') AND stan = 'pracuje' "
+            "AND agent LIKE 's:%' GROUP BY agent").fetchall():
+        tura = TuraOmp(float(a["start"] or 0))
+        for r in conn.execute(
+                "SELECT p.id, p.utworzony_at, w.tekst, w.dane FROM przebiegi p LEFT JOIN wpisy w ON w.id = p.wpis_id "
+                "WHERE p.watek_id = ? AND p.utworzony_at >= ? AND p.agent = ? AND p.stan IN ('pracuje', 'wlaczony') "
+                "AND NOT (p.zrodlo = 'system' AND p.wpis_id IS NULL) "
+                "ORDER BY p.utworzony_at", (a["watek_id"], a["start"], a["agent"])).fetchall():
+            tekst = slowa_wlasciciela(r["tekst"], r["dane"])
+            meldunek = automat(tekst) is not None
+            if meldunek and tura.ostatnia:
+                continue                                 # meldunek programu nie zmienia tego, nad czym sesja pracuje
+            tura.wiadomosci.append(float(r["utworzony_at"] or 0))
+            tura.ostatnia = r["id"]
+            if not meldunek and (len(tekst) >= TEMAT_OD or not tura.temat):
+                tura.temat = tekst
+        if tura.ostatnia:
+            tury[a["agent"]] = tura
+    return tury
 
 
 def _czytaj_json(p: Path) -> dict | None:
@@ -997,5 +1384,6 @@ def dolacz(router, *, plik: Path | str, log: Callable[[str], None] | None = None
         zywe = [str(n)[:200] for n in (wynik.get("zywe") or [])][:50]
         log(f"jarvo-hq: zadanie {karta} odwołane przyciskiem (zatrzymane: {zatrzymane}, żywe: {len(zywe)})")
         return {"odwolanie": {"zadanie": id, "ok": wynik.get("kod") == 0, "zatrzymane": zatrzymane, "zywe": zywe,
-                              "lista_ok": wynik.get("lista_ok")}}
+                              "lista_ok": wynik.get("lista_ok"),
+                              **({"nieznane": True} if wynik.get("nieznane") else {})}}
 
