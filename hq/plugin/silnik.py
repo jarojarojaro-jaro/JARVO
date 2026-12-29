@@ -297,6 +297,9 @@ class Silnik:
         omp = getattr(m, "omp_sesje", None)
         self.rejestr.omp, self.rejestr.omp_dane = omp, self.home
         self.rejestr.po_zmianie = self._po_zmianie_przebiegu
+        # pierwsza sesja po odmowie modelu rusza jeszcze raz sama (pierwsza_sesja.py)
+        if getattr(m, "pierwsza_sesja", None) is not None:
+            self.rejestr.pierwsza = m.pierwsza_sesja.Pilnuj(self.jarvo_dir / "state" / "pierwsza-sesja.json")
         self.rozmowcy = m.rozmowcy.Serwis(db=self.db, agenci=self.agenci, hub=self.hub, dane=self.home,
                                           omp=omp, czytnik=self.czytnik,
                                           czytnik_omp=getattr(m, "czytnik_omp", None), log=self.log)

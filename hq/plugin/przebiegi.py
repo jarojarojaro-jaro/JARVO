@@ -480,6 +480,30 @@ def blad_serwera_lokalnego(surowy: str = "", dostawca: str = "local-ai", *, mode
     return out
 
 
+def odmowa_dostawcy(surowy: str, powod: str | None = None, dostawca: str = "") -> dict | None:
+    """Odmowa modelu w sieci (za dużo zapytań, brak środków, zły klucz, awaria, brak sieci) zwykłym zdaniem PL i EN:
+    pierwsza_sesja.odmowa_dostawcy; None = inny błąd albo model na tym komputerze (blad_serwera_lokalnego)."""
+    if czy_lokalny(dostawca):
+        return None
+    slug = str(dostawca or "").strip().lower().removeprefix("custom:")
+    return _pierwsza().odmowa_dostawcy(surowy, powod, _nazwa_dostawcy(slug) if slug and slug != "custom" else "",
+                                       logowanie=slug in _OAUTH_DOSTAWCY)
+
+
+def _pierwsza():
+    """pierwsza_sesja.py wtyczki (załadowana przez plugin_api jako jarvo_hq_pierwsza_sesja albo z pliku obok)."""
+    import importlib.util
+    import sys
+    mod = sys.modules.get("jarvo_hq_pierwsza_sesja")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("jarvo_hq_pierwsza_sesja",
+                                                      Path(__file__).with_name("pierwsza_sesja.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["jarvo_hq_pierwsza_sesja"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
 def blad_braku_logowania(dostawca: str = "", sposob: str = "oauth", *, szczegoly: str = "", glowny: bool = False) -> dict:
     """Błąd `brak_logowania` w jednym zdaniu po polsku i angielsku (bez wiszenia w `czeka_na_ture`). Dostawca na
     tym komputerze nie ma logowania: dla niego błąd serwera lokalnego (blad_serwera_lokalnego)."""
@@ -806,6 +830,7 @@ class Rejestr:
         # centrum (krok 1b/1d): koniec przebiegu dla lustra (silnik: Lustro.po_koncu) i zaplecze omp (omp_sesje.py
         # wtyczki z katalogiem danych; wpis z `rozmowcy.cel`). Bez nich przebiegi omp kończą się błędem „niedostępny”.
         self.po_koncu: Callable[[dict, str, str], Any] | None = None
+        self.pierwsza = None                          # pierwsza_sesja.Pilnuj: sesja po odmowie modelu rusza sama (silnik)
         self.omp = None
         self.omp_dane: Path | None = None
         self._omp_sledzone: dict[str, asyncio.Task] = {}
@@ -1019,6 +1044,8 @@ class Rejestr:
                 self._odpytuj_start(p["id"])
                 if p["stan"] == "zatrzymywanie" and p.get("stop_lokalny"):
                     self._zadanie(self._stop_bramy(p))      # stop sprzed restartu mógł nie dojść do bramy
+        if self.pierwsza is not None:
+            self._zadanie(self._wroc_do_pierwszej())
         self._zadanie(self._dyspozytor())
         self._zadanie(self._kontrola())
         self._zadanie(self._straznik())
@@ -2133,6 +2160,13 @@ class Rejestr:
                     "podglad": (self.utajnij(probka) if self.utajnij else probka)[-PODGLAD_MAKS:]}
             dz.dodaj_krok(krok)
             self._nadaj(p, "przebieg.narzedzie", {"faza": "start", "krok": dict(krok)})
+        elif typ == "run.bez_sieci":                   # Hermes czeka na sieć godzinami: pierwsza sesja mówi to od razu
+            if self.pierwsza is not None and not dz.liczba_krokow and not dz.tekst.strip() and self.pierwsza.to_ona(p):
+                self._koniec(p, "blad", blad=odmowa_dostawcy("Connection error.", "", self._dostawca_przebiegu(p))
+                             or blad_serwera_lokalnego("", self._dostawca_przebiegu(p), **self._lokalny_kontekst(p)))
+                if p.get("run_id"):
+                    self._zadanie(self._stop_w_bramie(pid, self._profil_bramy(p), p["run_id"], sierota=True))
+                return True
         elif typ == "run.steered":
             self._nadaj(p, "przebieg.komentarz", {"tekst": "", "typ": "dopisano", "przyjete": bool(ev.get("accepted", True))})
         elif typ == "run.unknown" or (typ in ("error", "run.failed") and
@@ -2959,8 +2993,9 @@ class Rejestr:
             powod = st.get("turn_exit_reason")
             # właściciel czyta krótkie zdanie po polsku; surowy błąd Hermesa (bez sekretów) idzie do „Szczegóły”
             surowy = self.utajnij(str(st.get("error") or ""))[:300]
-            b_auth = blad_za_duzej_rozmowy(surowy, powod) \
-                or blad_uwierzytelnienia(surowy, powod, self._dostawca_przebiegu(p), **self._lokalny_kontekst(p))
+            dost_p = self._dostawca_przebiegu(p)
+            b_auth = blad_za_duzej_rozmowy(surowy, powod) or odmowa_dostawcy(surowy, powod, dost_p) \
+                or blad_uwierzytelnienia(surowy, powod, dost_p, **self._lokalny_kontekst(p))
             # Hermes: „max_iterations_reached(200/200)”; 16.12 17:46 tura Jarva po 200 wywołaniach skończyła się
             # z „unknown” i bez odpowiedzi, a właściciel dostał samo „Praca się nie udała”
             klucz = re.sub(r"\(.*", "", str(powod or ""))
@@ -3015,7 +3050,7 @@ class Rejestr:
                 surowy = self.utajnij(str(st.get("error") or ""))[:300]
                 powod = st.get("turn_exit_reason")
                 dost = self._dostawca_przebiegu(p)
-                b_auth = (blad_za_duzej_rozmowy(surowy, powod)
+                b_auth = (blad_za_duzej_rozmowy(surowy, powod) or odmowa_dostawcy(surowy, powod, dost)
                           or blad_uwierzytelnienia(surowy, powod, dost, **self._lokalny_kontekst(p)))
                 if b_auth is None and dost and self.sprawdz_dostawce is not None:
                     if st_dost is _NIEZNANE:
@@ -3045,9 +3080,15 @@ class Rejestr:
             if pay.get("zmiana_modelu") and _wykonawca(pay.get("model")) == wykonawca:
                 wykonawca["powod"] = pay["zmiana_modelu"]
             uzycie = {**(uzycie if isinstance(uzycie, Mapping) else {}), "wykonawca": wykonawca}
+        za_s = None                                   # pierwsza sesja, której model odmówił na chwilę: sekundy do ponowienia
+        if stan == "blad" and self.pierwsza is not None and not p.get("stop_lokalny") and not dz.kroki and not dz.tekst.strip():
+            za_s = self.pierwsza.za_ile(p, blad, self.db.przebiegi_lancucha(p["lancuch_id"]))
         self._koniec(p, stan, blad=blad, pending=st.get("pending_steer") or "", uzycie=uzycie)
         if p.get("stop_lokalny") or p["stan"] == "zatrzymywanie":
             return  # Spóźniony wynik bramy nie uprawnia do automatycznego ponowienia.
+        if stan == "blad" and za_s is not None:
+            self.log(f"jarvo-hq: przebieg {p['id']}: pierwsza sesja po odmowie modelu, ponowię sam za {za_s} s")
+            self._zadanie(self._ponow_pierwsza(p["id"], za_s))
         if stan == "blad" and (blad or {}).get("kod") == "bez_odpowiedzi" and not p.get("ponowienie_z") \
                 and not tura_tla(p):
             self.log(f"jarvo-hq: przebieg {p['id']}: koniec po krokach bez odpowiedzi, proszę agenta o odpowiedź")
@@ -3561,8 +3602,11 @@ class Rejestr:
             juz = self._ponowienie(p)               # równoległe Ponów w czasie sondy
             if juz is not None:
                 return juz
+        # pierwsza sesja, która nie ruszyła, dostaje swoją prośbę od nowa: „odpowiedz na ostatnią wiadomość” nie ma do
+        # czego się odnieść, a skill rozpoznaje sesję po tej prośbie
+        od_nowa = self.pierwsza is not None and not p.get("kroki") and self.pierwsza.to_ona(p)
         # po krokach bez odpowiedzi historia tury jest w sesji agenta: zawsze krótka prośba, nigdy cała treść od nowa
-        if jest or (p.get("blad") or {}).get("kod") == "bez_odpowiedzi":
+        if not od_nowa and (jest or (p.get("blad") or {}).get("kod") == "bez_odpowiedzi"):
             powod = {"przerwane": "praca przerwana", "zgubione": "połączenie z pracą zerwane",
                      "zatrzymane": "zatrzymana"}.get(p["stan"]) or przyczyna((p.get("blad") or {}).get("powod_hermesa")).lower()
             b = p.get("blad") or {}
@@ -3574,12 +3618,30 @@ class Rejestr:
                           czat=bool(payload.get("czat")))
         else:
             q = self.zlec(watek_id=p["watek_id"], wpis_id=p.get("wpis_id"), agent=p["agent"],
-                          prosba=payload.get("prosba") or "", obrazy=payload.get("obrazy") or [],
+                          prosba=_pierwsza().kolejna_prosba(payload.get("prosba") or "") if od_nowa else payload.get("prosba") or "",
+                          obrazy=payload.get("obrazy") or [],
                           rola=p.get("rola") or "rozmowa", zrodlo=p.get("zrodlo") or "wlasciciel", autor=p.get("autor"),
                           lancuch_id=p["lancuch_id"], ponowienie_z=pid, hop=int(p.get("hop") or 0),
                           czat=bool(payload.get("czat")))
-        self.log(f"jarvo-hq: przebieg {q['id']}: ponowienie {pid} ({'kontynuacja' if jest else 'cała treść'})")
+        self.log(f"jarvo-hq: przebieg {q['id']}: ponowienie {pid} ({'kontynuacja' if jest and not od_nowa else 'cała treść'})")
         return q
+
+    async def _wroc_do_pierwszej(self) -> None:
+        """Panel wstał w trakcie czekania na samo ponowienie pierwszej sesji: obietnica z komunikatu zostaje."""
+        wpis = self.pierwsza.wpis()
+        p = _pierwsza().ostatni(self.db.przebiegi_lancucha(wpis), wpis) if wpis else None
+        za_s = ((p or {}).get("blad") or {}).get("ponowi_za_s")
+        if p and p["stan"] == "blad" and za_s:
+            await self._ponow_pierwsza(p["id"], max(0.0, float(p.get("zakonczony_at") or 0) + za_s - self.zegar()))
+
+    async def _ponow_pierwsza(self, pid: str, za_s: float) -> None:
+        """Samo ponowienie pierwszej sesji po `za_s`, chyba że właściciel sam kliknął Ponów, napisał coś w wątku albo
+        go usunął."""
+        await asyncio.sleep(za_s)
+        p = self.db.przebieg(pid)
+        w = self.db.watek(p["watek_id"]) if p else None
+        if w and not w.get("usuniety_at") and pid in {q["id"] for q in self.db.przebiegi_do_ponowienia(p["watek_id"])}:
+            await self.ponow(pid)
 
     def _ponowienie(self, p: Mapping) -> dict | None:
         """Ponowienie `p`, które trwa albo się udało (drugi klik dostaje je, bez drugiej wysyłki). Anulowane albo

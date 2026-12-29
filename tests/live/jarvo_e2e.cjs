@@ -1577,11 +1577,13 @@ async function etap3(browser) {
     });
     musi((out.glos.s === 200 && /audio\/wav/.test(out.glos.typ) && out.glos.riff === "RIFF" && out.glos.bajty > 1000) || out.glos.s === 503,
       `POST /app/glos: ${JSON.stringify(out.glos)}`);
-    // pierwsze spotkanie bez modelu: USER.md bez imienia → rozmowa (imię, firma, linki, cele) → pola w USER.md →
-    // „Brakuje mi tylko mózgu” (albo „Do pracy”) → start z imieniem; plik wraca do poprzedniej treści
-    const userMd = path.join(KNOWLEDGE, "user", "USER.md");
-    let staryUser = null;
-    try { staryUser = fs.readFileSync(userMd, "utf8"); } catch (_) { /* brak pliku */ }
+    // pierwsze spotkanie bez modelu: USER.md bez imienia → rozmowa (światło, imię, zajęcie, firma, cel, opowieść, pokaz)
+    // → pola w USER.md i opowieść słowo w słowo → „Brakuje mi tylko mózgu” (albo „Do pracy”) → start z imieniem; oba
+    // pliki wracają do poprzedniej treści
+    const userMd = path.join(KNOWLEDGE, "user", "USER.md"), opowiesc = path.join(KNOWLEDGE, "user", "opowieść właściciela.md");
+    const wczytaj = (p) => { try { return fs.readFileSync(p, "utf8"); } catch (_) { return null; } };
+    let staryUser = wczytaj(userMd);
+    const staraOpowiesc = wczytaj(opowiesc);
     try {
       fs.mkdirSync(path.dirname(userMd), { recursive: true });
       fs.writeFileSync(userMd, "# Profil użytkownika\n\n## Kim jestem\n- Imię / jak się zwracać:\n- Czym się zajmuję:\n"
@@ -1589,37 +1591,44 @@ async function etap3(browser) {
       await page.evaluate(() => { sessionStorage.setItem("jarvo.e2e.poznanie", "1"); localStorage.removeItem("jarvo.poznanie.pominiete.v1"); });
       await przeladuj();
       await page.waitForSelector('.j-poz[data-krok="witaj"]', { timeout: 10000 });
-      await page.click('.j-poz button[type="submit"]');
-      await page.waitForSelector('.j-poz[data-krok="imie"]', { timeout: 5000 });
-      await page.fill(".j-poz-pole input", "Ola");
+      // Enter zamiast myszy: kliknięcie w pierwszych chwilach po zmianie ekranu spotkanie pomija celowo
+      const krokPoz = (k) => page.waitForSelector(`.j-poz[data-krok="${k}"]`, { timeout: 12000 });
+      await page.press(".j-poz [data-swiatlo]", "Enter");
+      await krokPoz("imie");
+      await page.fill(".j-poz [data-imie]", "Ola");
       await page.keyboard.press("Enter");
-      await page.waitForSelector('.j-poz[data-krok="firma"]', { timeout: 5000 });
-      await page.locator(".j-poz-pole input").nth(0).fill("Piekarnia Testowa");
-      await page.locator(".j-poz-pole input").nth(1).fill("chleb na zakwasie");
-      await page.click('.j-poz button[type="submit"]');
-      await page.waitForSelector('.j-poz[data-krok="linki"]', { timeout: 5000 });
-      await page.fill(".j-poz-pole textarea", "piekarnia-testowa.pl @piekarnia.testowa");
-      await page.waitForSelector(".j-poz-znacznik", { timeout: 5000 });
+      await krokPoz("zajecie");
+      await page.fill(".j-poz [data-zajecie]", "chleb na zakwasie");
       await page.keyboard.press("Enter");
-      await page.waitForSelector('.j-poz[data-krok="cele"]', { timeout: 5000 });
-      await page.click(".j-poz-cel >> nth=0");
-      await page.click('.j-poz button[type="submit"]');
-      await page.waitForSelector('.j-poz[data-krok="mozg"]', { timeout: 10000 });
-      out.poznanie = await korzen(() => ({ zdanie: document.querySelector(".j-poz-zd").textContent,
-        mowa: document.querySelector(".j-poz-mowa").textContent, kupony: document.querySelectorAll(".j-poz-kupon").length }));
+      await krokPoz("firma");
+      await page.press('.j-poz [data-firma="tak"]', "Enter");
+      await page.fill(".j-poz [data-firma-nazwa]", "Piekarnia Testowa");
+      await page.fill(".j-poz [data-firma-linki]", "piekarnia-testowa.pl @piekarnia.testowa");
+      await page.keyboard.press("Enter");
+      await krokPoz("cel");
+      await page.press(".j-poz [data-wybor] >> nth=0", "Enter");
+      await krokPoz("historia");
+      await page.fill(".j-poz [data-historia]", "Piekę od 1998 roku.\n\nBochenek z Krakowa.");
+      await page.press('.j-poz button[type="submit"]', "Enter");
+      await krokPoz("pokaz");
+      await page.press('.j-poz button[type="submit"]', "Enter");
+      await krokPoz("mozg");
+      out.poznanie = await korzen(() => ({ naglowek: (document.querySelector(".j-poz .j-napis") || {}).textContent || "",
+        kupony: document.querySelectorAll(".j-poz-kupon").length }));
       const plik = fs.readFileSync(userMd, "utf8");
       out.user_md = ["Imię / jak się zwracać: Ola", "Czym się zajmuję: chleb na zakwasie", "Piekarnia Testowa → piekarnia-testowa.pl",
         "- Strona: piekarnia-testowa.pl", "- Instagram: @piekarnia.testowa"].filter((f) => !plik.includes(f));
       musi(!out.user_md.length && /\n## Cele[^\n]*\n- \S/.test(plik), `USER.md po pierwszym spotkaniu bez: ${out.user_md}`);
-      musi(/Piekarnia Testowa/.test(out.poznanie.zdanie) && /chleb na zakwasie/.test(out.poznanie.zdanie)
-        && (got.model.polaczony || (/mózgu/.test(out.poznanie.mowa) && out.poznanie.kupony === 2)), `ekran „mózg”: ${JSON.stringify(out.poznanie)}`);
-      await page.click(got.model.polaczony ? ".j-poz .j-btn-glowny" : ".j-poz-pozniej");
+      musi((wczytaj(opowiesc) || "").endsWith("\nPiekę od 1998 roku.\n\nBochenek z Krakowa.\n"), "opowieść nie została zapisana słowo w słowo");
+      musi(got.model.polaczony || out.poznanie.kupony >= 2, `ekran „mózg”: ${JSON.stringify(out.poznanie)}`);
+      await page.press(got.model.polaczony ? ".j-poz .j-btn-glowny" : ".j-poz [data-pozniej]", "Enter");
       await page.waitForSelector(".j-witaj", { timeout: 10000 });
       out.poznanie.start = await korzen(() => document.querySelector(".j-witaj").textContent.trim());
       musi(/Ola/.test(out.poznanie.start), `start po pierwszym spotkaniu: ${out.poznanie.start}`);
     } finally {
       await page.evaluate(() => { sessionStorage.removeItem("jarvo.e2e.poznanie"); }).catch(() => {});
       if (staryUser != null) fs.writeFileSync(userMd, staryUser); else fs.rmSync(userMd, { force: true });
+      if (staraOpowiesc != null) fs.writeFileSync(opowiesc, staraOpowiesc); else fs.rmSync(opowiesc, { force: true });
     }
     // powitanie z USER.md wpisanego ręcznie (imię i firma); plik wraca do poprzedniej treści
     staryUser = null;

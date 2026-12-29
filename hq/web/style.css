@@ -1238,178 +1238,495 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .jarvo-app .j-got-x { width: 26px; height: 26px; display: inline-grid; place-items: center; color: var(--j-tekst-3); }
 .jarvo-app .j-got-x:hover { background: var(--j-tlo-hover); color: var(--j-tekst); }
 /* @@pakiet poznajmy */
-/* ---- pierwsze spotkanie (37-poznajmy.js, pakiet „poznajmy”: styl przychodzi razem z kodem): próżnia TARS, robot z falą
-   głosu, arkusz „Bohater:” z rosnącym zdaniem (bursztynowe podkreślenia i notki mono) i moduł rozmowy z Jarvem obok;
-   na wąskim ekranie jedno pod drugim */
-.j-poz-ekran { display: flex; height: 100%; overflow: auto; background: var(--j-tlo); color: var(--j-tekst); outline: 0; }
-.j-poz { flex: 1; display: flex; flex-direction: column; min-height: 100%; width: 100%; padding: 22px 36px 28px; }
-.j-poz-gora { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 0 14px; box-shadow: inset 0 -2px 0 var(--j-rowek), inset 0 -3px 0 var(--j-linia); }
-.j-poz-kto { display: flex; flex-direction: column; gap: 4px; margin-right: auto; }
-.j-poz-kto b { font: 700 18px/1 var(--j-font-naglowek); font-stretch: 125%; letter-spacing: .18em; text-transform: uppercase; }
-.j-poz-pomin { color: var(--j-tekst-2); }
+/* ---- pierwsze spotkanie (37-poznajmy.js, pakiet „poznajmy”; scenę rysuje 37-budynek.js): pierwszy dzień w budynku z jarvo.pl.
+   Ta sama ręka co strona: Midnight, Warm White, crimson, Circuit, DM Sans i JetBrains Mono, obrys z pikseli zamiast cieni.
+   Własne kolory w obu motywach aplikacji: tokeny --j-* są tu podmienione, więc karta mózgu wygląda w spotkaniu jak budynek,
+   a w Ustawieniach jak reszta aplikacji. Szeroki ekran: treść na ścianie po lewej, scena pod całością; wąski: scena nad
+   treścią. --p (piksel rysunku), --os (oś sceny) i --grunt (wysokość podłogi) wpisuje Budynek. */
+@font-face { font-family: "DM Sans Jarvo"; font-weight: 100 1000; font-display: swap; src: url(fonts/dmsans-latin.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "DM Sans Jarvo"; font-weight: 100 1000; font-display: swap; src: url(fonts/dmsans-latin-ext.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "JetBrains Mono Jarvo"; font-weight: 100 800; font-display: swap; src: url(fonts/kroje/jetbrains-mono-latin-wght-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+2000-206F; }
+@font-face { font-family: "JetBrains Mono Jarvo"; font-weight: 100 800; font-display: swap; src: url(fonts/kroje/jetbrains-mono-latin-ext-wght-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
+.j-poz-ekran { display: flex; align-items: flex-start; height: 100%; overflow: auto; background: #0E121A; color: #F2F1E8; outline: 0; }
+.jarvo-app .j-poz { --j-font-ui: "DM Sans Jarvo", system-ui, sans-serif; --j-font-naglowek: var(--j-font-ui); --j-font-mono: "JetBrains Mono Jarvo", ui-monospace, Menlo, monospace;
+  --m0: #0A0D14; --tlo-kroku: #0E121A; --bok: clamp(48px, 5vw, 110px);
+  --j-tlo: #0E121A; --j-tlo-pasek: #171D29; --j-tlo-karta: #171D29; --j-tlo-2: #1C2331; --j-tlo-3: #232B3B; --j-tlo-pop: #171D29; --j-wneka: #0A0D14; --j-rowek: #0A0D14; --j-stal: none;
+  --j-linia: #343D50; --j-linia-2: #525C72; --j-linia-mocna: #A7AEBE; --j-hi: transparent; --j-tekst: #FFFDF4; --j-tresc: #DEDBCD; --j-tekst-2: #C6CBD7; --j-tekst-3: #A7AEBE;
+  --j-akcent: #B8FF3D; --j-akcent-hover: #E2FF9E; --j-akcent-na: #0E121A; --j-fokus: #FFFDF4; --j-uwaga: #FFB58F; --j-uwaga-linia: #7A4A38; --j-link: #B8FF3D; --j-ok: #B8FF3D; --j-blad: #FF9C8E; --j-blad-tlo: #3D0D19;
+  --akcent-napisu: #B8FF3D; color-scheme: dark;
+  position: relative; flex: 1; display: grid; grid-template: auto / minmax(0, 1fr); width: 100%; min-height: 100%; color: var(--j-tekst); font: 400 18px/1.5 var(--j-font-ui);
+  overflow-y: clip; }                              /* wjazd treści (9 px) nie pokazuje na chwilę paska przewijania */
+/* jasna pracownia: te same nazwy, papier i tusz */
+.jarvo-app .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) { --j-tekst: #0E121A; --j-tresc: #232B3B; --j-tekst-2: #343D50; --j-tekst-3: #525C72; --j-link: #98162C; --j-fokus: #D4213D; --j-blad: #98162C; --j-linia: #C2BDAC;
+  --tlo-kroku: #F2F1E8; --j-tlo-pop: #FFFDF4; --j-tlo-3: #DEDBCD; --j-uwaga: #98162C; --j-akcent: #B8FF3D; --akcent-napisu: #D4213D; color-scheme: light; }
+.j-poz > * { grid-area: 1 / 1; }
+.j-bud { position: sticky; top: 0; height: var(--j-vh, 100dvh); overflow: hidden; background: #0E121A; }
+.j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-bud { background: #F2F1E8; }
+.j-bud canvas { position: absolute; left: 0; bottom: 0; image-rendering: pixelated; }
+/* górny pasek: Jarvo z falą głosu, piętra windy (postęp), głos, „Dokończę później”; z tłem, gdy treść jedzie pod nim */
+.j-poz-gora { position: sticky; top: 0; z-index: 5; align-self: start; display: flex; align-items: center; gap: 22px; padding: 18px var(--bok) 10px; pointer-events: none; }
+.j-poz.is-przewiniete > .j-poz-gora { background: var(--tlo-kroku); box-shadow: 0 3px 0 var(--j-linia-2); }
+.j-poz-gora > * { pointer-events: auto; }
+.j-poz-kto { display: flex; align-items: center; gap: 12px; margin-right: auto; }
+.j-poz-kto b { font: 800 19px/1 var(--j-font-ui); letter-spacing: .12em; text-transform: uppercase; }
+.j-poz-gora .j-link { min-height: 44px; font-size: 15px; font-weight: 500; color: inherit; }
+.j-poz-kroki { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.j-poz-kroki li { width: 12px; height: 12px; background: var(--j-linia-2); }
+.j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-kroki li { background: #C2BDAC; }
+.j-poz .j-poz-kroki li.is-zrobiony { background: #8FCB26; }
+.j-poz .j-poz-kroki li.is-teraz { background: #B8FF3D; box-shadow: 0 0 0 3px var(--m0); }
 .j-fala { display: inline-flex; align-items: center; gap: 3px; height: 16px; }
-.j-fala i { display: block; width: 3px; height: 16px; background: currentColor; opacity: .35; transform: scaleY(.18);
-  transform-origin: 50% 50%; transition: transform .08s linear; }
+.j-fala i { display: block; width: 3px; height: 16px; background: currentColor; opacity: .35; transform: scaleY(.18); transform-origin: 50% 50%; transition: transform .08s linear; }
 .j-fala.is-mowi i { background: var(--j-uwaga); opacity: 1; }
-.j-glos { position: relative; display: flex; align-items: center; gap: 8px; }
-.j-glos-b { color: inherit; }
-.j-glos-wlacz { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; background: var(--j-akcent); color: var(--j-akcent-na); font-size: 13px; font-weight: 600; }
-.j-glos-p { position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: 280px; padding: 14px; display: flex; flex-direction: column;
-  gap: 12px; align-items: flex-start; background: var(--j-tlo-pop); color: var(--j-tekst); box-shadow: var(--j-cien-2); }
-.j-glos-w { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; background: var(--j-rowek); }
-.j-glos-e { width: 100%; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--j-tekst-3); }
-.j-glos-o { height: 30px; padding: 0 12px; background: var(--j-tlo-3); font-size: 13px; color: var(--j-tekst-2); }
-.j-glos-o.is-wybrany { background: var(--j-akcent); color: var(--j-akcent-na); }
-.j-glos-i { font-size: 12px; line-height: 1.45; color: var(--j-tekst-2); }
-/* duży monitor: arkusz i pytanie trzymają się środka (najwyżej 1360 px) i schodzą niżej razem z wysokością okna */
-.j-poz-in { flex: 1; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 48px; padding-top: clamp(30px, 9vh, 110px);
-  align-items: start; width: 100%; max-width: 1360px; margin-inline: auto; }
-.j-poz-arkusz { min-width: 0; padding-top: 6px; }
-.j-poz-kicker { font: 500 11px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--j-uwaga); }
-.j-poz-boh { margin-top: 10px; font: 700 clamp(40px, 5.6vw, 76px)/1 var(--j-font-naglowek); font-stretch: 125%; letter-spacing: -.02em; }
-.j-poz-boh em { font-style: normal; color: var(--j-uwaga); }
-.j-poz-boh em.is-puste { display: inline-block; width: 3.2em; border-bottom: 3px solid currentColor; vertical-align: -.08em; }
-.j-poz-zd { margin-top: 26px; font: 400 clamp(19px, 2vw, 26px)/1.9 var(--j-font-ui); color: var(--j-tresc); }
-.j-poz-zd.is-puste { color: var(--j-tekst-3); }
-.j-poz-u { position: relative; display: inline-block; color: var(--j-tekst); text-decoration: underline; text-decoration-color: var(--j-uwaga);
-  text-decoration-thickness: 2px; text-underline-offset: 5px; animation: j-poz-wpis .45s var(--j-serwo) both; }
-.j-poz-zn { display: inline-block; font-style: normal; color: var(--j-tresc); }
-.j-poz-u small { position: absolute; left: 0; top: calc(100% - 2px); font: 500 10.5px/1 var(--j-font-mono); letter-spacing: .1em; text-transform: uppercase;
-  color: var(--j-uwaga); white-space: nowrap; }
-@keyframes j-poz-wpis { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.j-poz-rozm { display: flex; flex-direction: column; gap: 16px; padding: 22px 24px 18px; background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1), inset 2px 0 0 var(--j-akcent); }
-.j-poz-mowa { display: flex; flex-direction: column; gap: 6px; font: 400 17px/1.45 var(--j-font-ui); color: var(--j-tresc); }
-.j-poz-mowa p.is-pytanie { font: 600 22px/1.3 var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); }
-/* powitanie: robot i „Cześć. Jestem Jarvo.” wchodzą po kolei, kreska pod imieniem się rysuje, potem całość zjeżdża
-   w górę i zaczyna się rozmowa; kolejne kroki wchodzą z boków (arkusz i moduł rozmowy) */
-.j-poz[data-krok="witaj"] .j-poz-gora .j-robot, .j-poz[data-krok="witaj"] .j-poz-kto { visibility: hidden; }
-.j-intro { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 32px 0 12vh;
-  text-align: center; cursor: pointer; user-select: none; }
-.j-intro-robot { animation: j-intro-robot .9s var(--j-serwo) both; }
-.j-intro-t { margin: 6px 0 0; font: 700 clamp(48px, 8vw, 116px)/.95 var(--j-font-naglowek); font-stretch: 125%; letter-spacing: -.02em; }
-.j-intro-s { display: inline-block; margin-right: .22em; opacity: 0; transform: translateY(.32em);
-  animation: j-intro-slowo .6s var(--j-serwo) forwards; animation-delay: calc(.6s + var(--i) * .24s); }
-.j-intro-imie { position: relative; margin-right: 0; color: var(--j-uwaga); }
-.j-intro-imie::after { content: ""; position: absolute; left: .04em; right: .12em; bottom: -.04em; height: .05em; min-height: 3px;
-  background: currentColor; transform: scaleX(0); transform-origin: left; animation: j-intro-kreska .6s var(--j-serwo) 1.85s forwards; }
-.j-intro-o { font: 500 12px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; opacity: 0; animation: j-intro-pojaw .6s var(--j-ease) 2.15s forwards; }
-.j-intro-d { font-size: 13px; opacity: 0; animation: j-intro-pojaw .6s var(--j-ease) 2.8s forwards; --j-do: .6; }
-.j-intro.is-wyjscie { animation: j-intro-wyjscie .42s var(--j-serwo) forwards; }
-@keyframes j-intro-robot { from { opacity: 0; transform: translateY(26px) scale(.62); } to { opacity: 1; transform: none; } }
-@keyframes j-intro-slowo { to { opacity: 1; transform: none; } }
-@keyframes j-intro-kreska { to { transform: scaleX(1); } }
-@keyframes j-intro-pojaw { from { opacity: 0; transform: translateY(6px); } to { opacity: var(--j-do, .7); transform: none; } }
-@keyframes j-intro-wyjscie { to { opacity: 0; transform: translateY(-28px); } }
-.j-poz:not([data-krok="witaj"]) .j-poz-arkusz { animation: j-poz-z-lewej .6s var(--j-serwo) both; }
-.j-poz:not([data-krok="witaj"]) .j-poz-rozm { animation: j-poz-z-prawej .6s var(--j-serwo) .1s both; }
-.j-poz-mowa p { animation: j-poz-wpis .55s var(--j-serwo) both; }
-.j-poz-mowa p:nth-child(2) { animation-delay: .18s; }
-.j-poz-mowa p:nth-child(3) { animation-delay: .36s; }
-@keyframes j-poz-z-lewej { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
-@keyframes j-poz-z-prawej { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) {
-  .j-intro, .j-intro *, .j-intro *::after, .j-poz-arkusz, .j-poz-rozm, .j-poz-mowa p { animation: none !important; opacity: 1 !important; transform: none !important; }
-  .j-intro-imie::after { transform: scaleX(1) !important; }
-  .j-intro-d { opacity: .6 !important; }
-}
+.j-glos-b { gap: 9px; }
+.j-poz-gora .j-jezyk-b { flex: none; gap: 0; font: 700 14px/1 var(--j-font-ui); letter-spacing: .04em; }
+.jarvo-app .j-poz-gora .j-jezyk-b:hover { text-decoration: none; }
+.j-jezyk-b span { padding: 6px 7px; }
+.j-jezyk-b .is-teraz { background: #B8FF3D; color: #0E121A; }
+.j-glos-b svg { flex: none; }
+
+/* treść na ścianie; wchodzi, gdy winda stanie na piętrze */
+.j-poz-tresc { position: relative; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 22px;
+  width: min(47%, 720px + var(--bok)); min-height: var(--j-vh, 100dvh); padding: 84px 0 64px var(--bok); animation: j-poz-wejdz .2s steps(3) both; }
+/* tylko przejazd windą: treść wchodzi, gdy nowe piętro jest już pod napisami */
+.j-poz:is([data-krok="zajecie"], [data-krok="pokaz"], [data-krok="mozg"]) .j-poz-tresc { animation-delay: .3s; }
+/* Jarvo zapala światło: przycisk wciska się i znika z resztą, nagłówek zostaje do pytania o imię */
+.j-poz[data-zapala] .j-poz-tresc { pointer-events: none; }
+.j-poz[data-zapala] .j-poz-tresc > :not(.j-napis) { opacity: 0; transition: opacity .15s steps(3) .09s; }
+@keyframes j-poz-wejdz { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
+.j-napis { --n: clamp(3px, .3vw, 6px); display: flex; flex-wrap: wrap; gap: calc(var(--n) * 1) calc(var(--n) * 5); margin: 0 0 calc(var(--n) * -1); color: var(--j-tekst); }
+.j-napis svg { display: block; width: calc(var(--w) * var(--n)); max-width: 100%; height: auto; overflow: visible; }
+.j-napis svg.is-akcent { color: var(--akcent-napisu); }
+.j-napis.is-tekst { font: 800 clamp(34px, 4vw, 64px)/1.05 var(--j-font-ui); letter-spacing: -.02em; }
+.j-poz-o { max-width: 34em; font-size: clamp(18px, 1.45vw, 24px); line-height: 1.45; color: var(--j-tresc); text-wrap: pretty; }
+.j-poz-drobne { max-width: 40em; font-size: 15px; line-height: 1.5; color: var(--j-tekst-3); text-wrap: pretty; }
+.j-poz-akcje { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 26px; }
+.j-poz .j-link { min-height: 44px; font-size: 16px; font-weight: 500; color: var(--j-tekst-2); }
+.jarvo-app .j-poz .j-link:hover { color: var(--j-tekst); }
+.j-poz .j-btn { max-width: 100%; height: auto; min-height: 48px; white-space: normal; padding: 0 20px; background: var(--j-tlo-3); color: var(--j-tekst); box-shadow: none; font: 600 16px/1.2 var(--j-font-ui); }
+.jarvo-app .j-poz .j-btn-glowny { min-height: 60px; padding: 0 30px; gap: 18px; background: #B8FF3D; color: #0E121A; font-size: 21px; margin: 4px;
+  box-shadow: inset 0 -6px 0 #8FCB26, 0 -4px 0 var(--m0), 0 4px 0 var(--m0), 4px 0 0 var(--m0), -4px 0 0 var(--m0); }
+.jarvo-app .j-poz .j-btn-glowny:hover { background: #E2FF9E; }
+.jarvo-app .j-poz .j-btn-glowny:active:not(:disabled) { transform: translateY(4px); box-shadow: inset 0 -2px 0 #8FCB26, 0 -4px 0 var(--m0), 0 4px 0 var(--m0), 4px 0 0 var(--m0), -4px 0 0 var(--m0); opacity: 1; }
+.jarvo-app .j-poz .j-btn-glowny:disabled { opacity: 1; background: #A7AEBE; color: #343D50; box-shadow: inset 0 -6px 0 #747D90, 0 -4px 0 var(--m0), 0 4px 0 var(--m0), 4px 0 0 var(--m0), -4px 0 0 var(--m0); }
+.jarvo-app .j-poz .j-mozg-karta .j-btn-glowny { min-height: 52px; padding: 0 22px; font-size: 18px; }
+.j-poz .j-btn-glowny > .j-i { stroke-width: 3; }
+.j-poz-strz { flex: none; width: 18px; height: 14px; background: currentColor;
+  clip-path: polygon(0 6px, 12px 6px, 12px 4px, 10px 4px, 10px 2px, 8px 2px, 8px 0, 11px 0, 11px 2px, 13px 2px, 13px 4px, 15px 4px, 15px 6px, 17px 6px, 17px 8px, 15px 8px, 15px 10px, 13px 10px, 13px 12px, 11px 12px, 11px 14px, 8px 14px, 8px 12px, 10px 12px, 10px 10px, 12px 10px, 12px 8px, 0 8px); }
+
+/* pola: papier z obrysem z pikseli */
 .j-poz-pole { display: flex; flex-direction: column; gap: 6px; }
-.j-poz-e { font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--j-tekst-3); }
+.j-poz-e { font: 500 14px/20px var(--j-font-ui); color: var(--j-tekst-2); }
 .j-poz-pole :is(input, textarea, select) { width: 100%; padding: 10px 12px; border: 0; background: var(--j-wneka) !important; box-shadow: inset 0 0 0 1px var(--j-linia-2);
-  color: inherit; font: 400 18px/1.4 var(--j-font-ui); resize: none; }
+  color: inherit; font: 400 16px/1.4 var(--j-font-ui); resize: none; }
 .j-poz-pole :is(input, textarea, select):focus { box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
-.j-poz-rozpoznane { display: flex; flex-wrap: wrap; gap: 6px; }
-.j-poz-znacznik { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; box-shadow: inset 0 0 0 1px var(--j-link);
-  color: var(--j-link); font: 400 11.5px var(--j-font-mono); }
-.j-poz-cele { display: flex; flex-wrap: wrap; gap: 1px; background: var(--j-rowek); width: fit-content; }
-.j-poz-cel { height: 36px; padding: 0 14px; background: var(--j-tlo-3); color: var(--j-tresc); font-size: 14px; box-shadow: inset 0 1px 0 var(--j-hi); }
-.j-poz-cel:hover { color: var(--j-tekst); }
-.j-poz-cel.is-wybrany { background: var(--j-akcent); color: var(--j-akcent-na); }
-.j-poz-akcje { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
-.j-poz-akcje .j-link { color: var(--j-tekst-2); }
-.j-poz-kupony { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.j-poz-kupon { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px; text-align: left; color: inherit;
-  background: var(--j-tlo-karta); box-shadow: inset 0 1px 0 var(--j-hi), inset 0 0 0 1px var(--j-linia); transition: background .24s var(--j-ease), transform .28s var(--j-serwo); }
-.j-poz-kupon:hover { background: var(--j-tlo-3); transform: translateY(-2px); }
-.j-poz-kupon b { font: 600 16px/1.2 var(--j-font-naglowek); font-stretch: 125%; }
-.j-poz-kupon small { font-size: 13px; line-height: 1.4; color: var(--j-tekst-2); }
-.j-poz-pozniej { grid-column: 1 / -1; justify-self: start; color: var(--j-tekst-2); }
-.j-poz-blad { font-size: 13px; color: var(--j-blad); }
-/* karta „Mózg”: dwa kupony (ChatGPT, klucz API), pod wybranym jego treść; kod urządzenia duży, mono, do przepisania */
-.j-poz .j-mozg { display: flex; flex-direction: column; gap: 14px; }
-.j-poz .j-mozg .j-poz-pozniej { align-self: flex-start; }
-.j-poz-kupon.is-wybrany { background: var(--j-tlo-3); box-shadow: inset 2px 0 0 var(--j-akcent), inset 0 0 0 1px var(--j-linia-2); }
-.j-poz-kupon.is-pierwszy { grid-column: 1 / -1; }
-.j-mozg-tresc { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 4px; animation: j-poz-wpis .3s var(--j-serwo) both; }
+.jarvo-app .j-poz-imie { width: min(100%, 460px); margin: 4px; }
+.jarvo-app .j-poz-imie :is(input, textarea) { display: block; min-height: 68px; padding: 16px 22px 19px; overflow: hidden; background: #FFFDF4 !important; color: #0E121A; font: 600 28px/1.2 var(--j-font-ui); box-shadow: 0 0 0 4px var(--m0), inset 0 -5px 0 #DEDBCD; }
+.jarvo-app .j-poz-imie :is(input, textarea):focus-visible { outline: 3px solid #B8FF3D !important; outline-offset: 5px; }
+.jarvo-app .j-poz-imie :is(input, textarea)::placeholder { color: #747D90 !important; font-weight: 400; }
+
+.jarvo-app .j-poz-mniejsze :is(input, textarea) { min-height: 56px; padding-block: 14px 17px; font-size: 19px; font-weight: 500; }
+.j-poz-mniejsze .j-poz-e { margin-bottom: 4px; font-size: 16px; }
+/* odpowiedzi jednym ruchem: klocki z obrysem z pikseli */
+.j-poz-wybory { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px; max-width: 600px; }
+.j-poz-wybory button { min-height: 52px; padding: 8px 18px 11px; background: #FFFDF4; color: #0E121A; font-size: 18px; font-weight: 600; text-align: left; box-shadow: 0 0 0 3px #0E121A, inset 0 -4px 0 #DEDBCD; }
+/* dwa szyldy na wspólnej belce */
+.j-poz-tak-nie { position: relative; align-self: stretch; display: grid; grid-template-columns: 1fr 1fr; gap: 30px; max-width: 620px; margin: 4px; padding: 46px 18px 6px; }
+.j-poz-tak-nie::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 12px; background: #525C72; box-shadow: 0 0 0 3px #0E121A, inset 0 3px 0 #A7AEBE; }
+.j-poz-tak-nie button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 24px 14px 22px; background: #FFFDF4; color: #0E121A; text-align: center; box-shadow: 0 0 0 4px #0E121A, inset 0 -6px 0 #DEDBCD, inset 0 0 0 4px #FFFDF4; transform-origin: 50% -34px; }
+.j-poz-tak-nie button::before { content: ""; position: absolute; left: 14%; right: 14%; bottom: calc(100% + 4px); height: 30px;
+  background: repeating-linear-gradient(#0E121A 0 6px, #747D90 6px 9px) 0 0 / 5px 100% no-repeat, repeating-linear-gradient(#0E121A 0 6px, #747D90 6px 9px) 100% 0 / 5px 100% no-repeat; }
+.j-poz-rys { width: min(100%, 192px); height: auto; margin-bottom: 14px; }
+.j-poz-tak-nie b { font-size: clamp(20px, 1.8vw, 28px); font-weight: 700; line-height: 1.2; }
+.j-poz-tak-nie small { font-size: 16px; line-height: 1.35; color: #343D50; }
+@media (prefers-reduced-motion: no-preference) { .j-poz-tak-nie button:hover { animation: j-poz-kolysz .7s steps(6); } }
+@keyframes j-poz-kolysz { 30% { transform: rotate(-1.6deg); } 70% { transform: rotate(1.2deg); } }
+@media (hover: hover) { .jarvo-app .j-poz-tak-nie button:hover { background: #E2FF9E; box-shadow: 0 0 0 4px #0E121A, inset 0 -6px 0 #B8FF3D; }
+  .jarvo-app .j-poz-wybory button:hover { background: #E2FF9E; box-shadow: 0 0 0 3px #0E121A, inset 0 -4px 0 #B8FF3D; } }
+.jarvo-app .j-poz-tak-nie button.is-wybrany { background: #E2FF9E; box-shadow: 0 0 0 4px #0E121A, inset 0 -6px 0 #B8FF3D; }
+.jarvo-app .j-poz-wybory button.is-wybrany { background: #B8FF3D; box-shadow: 0 0 0 3px #0E121A, inset 0 -4px 0 #8FCB26; }
+.jarvo-app :is(.j-poz-wybory, .j-poz-tak-nie) button:focus-visible { outline: 3px solid #D4213D !important; outline-offset: 5px; }
+
+/* opowieść: duża kartka i początki zdań */
+.j-poz[data-krok="historia"] .j-poz-tresc { justify-content: flex-start; gap: 14px; padding-block: 84px 92px; }
+/* odnośniki pod wyborem mózgu wypadają na chodniku sceny, więc mają własne tło */
+.j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-akcje:last-child { margin-left: -12px; padding: 0 12px; background: var(--tlo-kroku); }
+/* niski ekran: opowieść kończy się nad podłogą biura, a drobny tekst zawsze ma pod sobą kolor ściany */
+.j-poz[data-krok="historia"] .j-poz-drobne { padding: 3px 10px 4px 0; background: var(--tlo-kroku); }
+@media (min-width: 1024px) and (max-height: 820px) {
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-akcje { padding-right: 14px; background: var(--tlo-kroku); }
+  .j-poz[data-krok="historia"] .j-poz-tresc { gap: 10px; } .j-poz[data-krok="historia"] .j-poz-kartka { flex-basis: 110px; min-height: 110px; } }
+.j-poz-kartka { align-self: stretch; flex: 1 1 150px; display: flex; min-height: 150px; margin: 4px; padding-top: 14px; border-top: 8px solid #D4213D; background: #FFFDF4; box-shadow: 0 0 0 4px #0E121A; }
+.j-poz-kartka:focus-within { outline: 3px solid #D4213D; outline-offset: 6px; }
+/* odstęp pod czerwonym paskiem trzyma kartka, nie pole, więc przewijany tekst nie wchodzi pod pasek */
+.jarvo-app .j-poz-kartka textarea { flex: 1; width: 100%; padding: 6px 24px 20px; border: 0; resize: none; background: #FFFDF4 !important; color: #0E121A; font: 400 19px/1.6 var(--j-font-ui);
+  caret-color: #D4213D; scrollbar-color: #A7AEBE transparent; }
+.jarvo-app .j-poz-kartka textarea:focus-visible { outline: none !important; }
+.jarvo-app .j-poz-kartka textarea::placeholder { color: #525C72 !important; }
+.j-poz-zdania { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.j-poz-zdania p { width: 100%; font-size: 16px; color: var(--j-tekst-2); }
+.j-poz-zdania button { min-height: 44px; font-size: 17px; font-weight: 600; color: #98162C; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; text-decoration-color: #C2BDAC; }
+.jarvo-app .j-poz-zdania button:hover { text-decoration-color: currentColor; }
+/* tablica w biurze: ramę, kreski i rysunki maluje scena, a słowa to prawdziwy tekst krojem markera; 14 pikseli rysunku na firet */
+.j-tab { --tab-c4: #D4213D; --tab-n4: #3F5FB8; --tab-l1: #4A6E12; position: absolute; z-index: 2; overflow: hidden; font-family: "Jarvo Marker", var(--j-font-mono); font-weight: 500; color: #0E121A; }
+.j-tab ul { list-style: none; margin: 0; padding: 0; }
+.j-tab > ul > li { position: absolute; animation: j-tab-pisz .55s steps(14) .12s both; }
+.j-tab :is(small, b) { font: inherit; }
+.j-tab-imie b { display: block; text-align: center; white-space: nowrap; }
+.j-tab small { display: block; padding-left: calc(var(--px) * 19); white-space: nowrap; color: var(--kolor); }
+.j-tab li > div { padding-left: var(--dx, 0px); }
+.j-tab b > span:not(.j-sr) { display: block; white-space: pre; }
+.jarvo-app .j-tab button { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 100%; padding: 0 0 0 var(--dx, 0px); font: inherit; color: inherit; text-align: left; }
+.jarvo-app .j-tab button::after { content: ""; position: absolute; inset: -5px -8px; }
+/* na szerokim ekranie krzyżyk pokazuje się po najechaniu, żeby nie zabierał miejsca słowom; dotyk widzi go zawsze */
+.j-tab button .j-i { flex: none; color: #747D90; stroke-width: 3; }
+@media (hover: hover) { .j-tab .is-maly button .j-i { position: absolute; right: 0; opacity: 0; background: #FFFDF4; } .j-tab .is-maly button:is(:hover, :focus-visible) .j-i { opacity: 1; } }
+.jarvo-app .j-tab button:hover b { text-decoration: line-through; text-decoration-color: #D4213D; text-decoration-thickness: calc(var(--px) * 1.5); }
+.jarvo-app .j-tab button:hover .j-i { color: #D4213D; }
+.jarvo-app .j-tab .j-tab-stos > button { height: auto; padding: 0 8px; font: 800 15px/22px var(--j-font-ui); background: #0E121A; color: #B8FF3D; }
+.j-tab .j-tab-stos { z-index: 2; }
+.j-tab > ul > .j-tab-lista { inset: 34px 4px 4px; padding: 8px 10px; background: #FFFDF4; box-shadow: 0 0 0 3px #0E121A; overflow: hidden auto; }
+.j-tab-lista ul { display: flex; flex-wrap: wrap; gap: 12px 22px; }
+.j-tab-lista li { max-width: 100%; }
+.j-tab-lista b > span:not(.j-sr) { white-space: normal; overflow-wrap: anywhere; }
+.j-tab-lista small { padding: 0; }
+.j-tab-obrys { position: absolute; left: 50%; bottom: 0; margin: 0; padding: 0 calc(var(--px) * 5); transform: translateX(-50%); background: #FFFDF4; color: #D4213D; white-space: nowrap; animation: j-tab-pisz .5s steps(12) .75s both; }
+@keyframes j-tab-pisz { from { clip-path: inset(-6px 100% -6px -8px); } to { clip-path: inset(-6px -80px -6px -8px); } }
+/* wejście do biura: pytanie i zapiski pokazują się pod koniec ruchu, ale pole działa od razu; klawisz albo dotknięcie przeskakuje */
+.j-poz[data-wchodzi] .j-poz-tresc { animation-delay: 1.55s !important; }
+.j-poz[data-wchodzi] .j-tab > ul > li { animation-delay: 1.85s; }
+.j-poz[data-wchodzi] .j-poz-mowa { animation-delay: 2s; }
+/* dymek Jarva jak na jarvo.pl */
+.j-poz-mowa { position: absolute; z-index: 3; left: var(--dym-x); bottom: var(--dym-d); box-sizing: border-box; min-width: calc(var(--dym-ogon) + 34px); max-width: max(var(--dym-w), var(--dym-ogon) + 34px); padding: 11px 15px 12px; background: #FFFDF4; color: #0E121A; font: 500 15px/1.45 var(--j-font-mono);
+  box-shadow: 0 0 0 3px var(--m0); animation: j-poz-wejdz .2s steps(3) .15s both; }
+.j-poz-mowa::before { content: ""; position: absolute; left: calc(var(--dym-ogon) - 3px); top: 100%; width: 24px; height: 21px; background: var(--m0); clip-path: polygon(0 0, 100% 0, 100% 9px, 75% 9px, 75% 15px, 50% 15px, 50% 21px, 0 21px); }
+.j-poz-mowa::after { content: ""; position: absolute; left: var(--dym-ogon); top: 100%; width: 18px; height: 18px; background: #FFFDF4; clip-path: polygon(0 0, 100% 0, 100% 6px, 66% 6px, 66% 12px, 33% 12px, 33% 18px, 0 18px); }
+
+/* pokaz „co umiemy”: teksty czterech pokojów leżą na sobie, więc nic nie skacze przy zmianie; na szerokim ekranie sam pokój
+   też jest przyciskiem (--sale i --grunt wpisuje Budynek, pokój ma 100 × 84 piksele rysunku i 3 piksele ściany) */
+.j-pokaz-teksty { display: grid; align-self: stretch; }
+.j-pokaz-teksty > div { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; visibility: hidden; }
+.j-pokaz-teksty > .is-teraz { visibility: visible; animation: j-poz-wejdz .2s steps(3) both; }
+.j-pokaz-kropki { display: flex; gap: 4px 10px; margin-left: -8px; }
+.j-pokaz-kropki button { position: relative; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 8px; font: 500 16px/1.2 var(--j-font-ui); color: var(--j-tekst-3); }
+.j-pokaz-kropki button::before { content: ""; flex: none; width: 12px; height: 12px; background: var(--j-linia-2); }
+.j-pokaz-kropki button.is-zrobiony::before { background: #8FCB26; }
+.j-pokaz-kropki button.is-teraz { color: var(--j-tekst); font-weight: 700; }
+.j-pokaz-kropki button.is-teraz::before { background: #B8FF3D; box-shadow: 0 0 0 3px var(--m0), 0 0 0 5px #B8FF3D; }
+.jarvo-app .j-pokaz-kropki button:hover { color: var(--j-tekst); }
+.j-poz[data-krok="pokaz"] .j-poz-tresc { width: min(47%, var(--tresc, 47%)); }
+.j-poz[data-jedna-sala] .j-pokaz-sale { display: none; }
+.j-pokaz-sale button { position: absolute; left: calc(var(--sale) + var(--sala-kx) * var(--k)); bottom: calc(var(--grunt) + 2px + var(--sala-ky) * var(--r)); width: var(--sala-w); height: var(--sala-h); }
+
+/* karta mózgu (także w Ustawieniach › Model): pytanie i odpowiedzi, szczegóły pod wybraną */
+.j-mozg-karta { align-self: stretch; }
+.j-poz-kupony { display: flex; flex-direction: column; gap: 8px; }
+.j-poz-opcja { background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); }
+.j-poz-opcja.is-wybrany { box-shadow: inset 0 0 0 1px var(--j-linia-2), inset 4px 0 0 var(--j-akcent); }
+.j-poz-kupon { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 14px 16px 14px 20px; color: inherit; text-align: left; }
+.j-poz-kupon:hover { background: var(--j-tlo-hover); }
+.j-poz-kupon-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.j-poz-kupon b { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font: 600 16px/1.25 var(--j-font-naglowek); color: var(--j-tekst); }
+.j-poz-kupon em { padding: 2px 8px; font: 600 12.5px/18px var(--j-font-ui); background: var(--j-akcent); color: var(--j-akcent-na); }
+.j-poz-kupon small { font-size: 13.5px; line-height: 1.45; color: var(--j-tekst-2); }
+.j-poz-kupon .j-i { color: var(--j-tekst-3); }
+.j-poz-kupon[aria-expanded="true"] .j-i { transform: rotate(180deg); }
+.j-poz-opcja > div { padding: 0 20px 18px; }
+.j-poz .j-poz-opcja { box-shadow: 0 0 0 3px var(--m0), inset 0 0 0 3px var(--j-tlo-3); }
+.j-poz .j-poz-opcja.is-wybrany { box-shadow: 0 0 0 3px var(--m0), inset 6px 0 0 var(--j-akcent), inset 0 0 0 3px var(--j-linia-2); }
+.j-poz .j-poz-kupony { gap: 12px; padding: 3px; }
+.j-poz .j-poz-kupon b { font-size: 20px; }
+.j-poz .j-poz-kupon small { font-size: 16px; }
+.j-poz .j-poz-opcja > div { padding: 0 24px 22px; }
+.j-poz .j-poz-kupon { padding-left: 24px; }
+.j-poz-blad { font-size: 14px; color: var(--j-blad); }
+.j-poz .j-poz-blad { font-size: 16px; font-weight: 500; }
+.j-poz-akcje > .j-poz-blad { flex-basis: 100%; }
+.j-poz-znacznik { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--j-tekst); }
+@media (max-height: 730px) { .j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-o { display: none; } }
+@media (max-width: 1023px) and (max-height: 860px) { .j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-o { display: none; } }
+@media (max-width: 640px) { .j-poz[data-krok="mozg"]:not(.is-final) .j-napis { --n: 2px !important; }
+  .j-mozg-panel .j-mozg-kroki { grid-template-columns: minmax(0, 1fr) !important; } .j-mozg-panel .j-mozg-kroki li { flex-wrap: nowrap !important; justify-content: space-between; } .j-mozg-panel .j-mozg-kroki li > span:first-child { flex: 0 1 auto !important; }
+  .j-mozg-panel .j-mozg-kod { padding: 3px 8px !important; font-size: 19px !important; letter-spacing: .03em; }
+  .j-mozg-panel :is(.j-mozg-o, .j-mozg-cli-uwaga) { font-size: 13.5px !important; } .j-mozg-panel :is([data-lokalny-slaby], [data-narzedzie], .j-mozg-kroki) .j-btn { padding-inline: 12px !important; font-size: 15px !important; white-space: nowrap; } .j-mozg-panel .j-mozg-tresc:has([data-narzedzie]) > .j-mozg-o { display: none; }
+  .j-mozg-panel .j-mozg-tresc { gap: 7px !important; } .j-poz .j-mozg-panel .j-poz-blad { font-size: 13.5px !important; } .j-mozg-panel [data-lokalny-slaby] .j-poz-akcje { flex-wrap: nowrap; }
+  .j-poz .is-zwarta .j-poz-kupon b { gap: 7px !important; font-size: 15px !important; } .jarvo-app .j-poz .is-zwarta .j-poz-kupon { padding-inline: 14px 8px !important; } }
+/* spotkanie, krok „mózg”: jeden ekran bez przewijania. Wiersze wyboru, pod nimi panel stałej wysokości, na dole odnośniki */
+.j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc { height: var(--j-vh, 100dvh); min-height: 0; gap: 10px; padding-block: 66px 8px; }
+.j-poz[data-krok="mozg"]:not(.is-final) .j-napis { --n: clamp(3px, .26vw, 5px); }
+.j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-akcje:last-child { gap: 4px 22px; }
+.j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-akcje .j-link { min-height: 40px; }
+.j-poz .is-zwarta { display: flex; flex-direction: column; gap: 10px; min-height: 0; max-width: 640px; }
+.j-poz .is-zwarta .j-poz-kupony { gap: 7px; }
+.jarvo-app .j-poz .is-zwarta .j-poz-kupon { display: block; min-height: 48px; padding: 5px 14px 6px 18px; background: var(--j-tlo-karta); box-shadow: 0 0 0 2px var(--m0), inset 0 0 0 2px var(--j-tlo-3); }
+.jarvo-app .j-poz .is-zwarta .j-poz-kupon:hover { background: var(--j-tlo-hover); }
+.jarvo-app .j-poz .is-zwarta .j-poz-kupon.is-wybrany { background: var(--j-tlo-3); box-shadow: 0 0 0 2px var(--m0), inset 6px 0 0 var(--j-akcent), inset 0 0 0 2px var(--j-linia-2); }
+.j-poz .is-zwarta .j-poz-kupon b { flex-wrap: nowrap; gap: 10px; font-size: 16.5px; white-space: nowrap; }
+.j-poz .is-zwarta .j-poz-kupon em { padding: 0 7px; font-size: 13px; line-height: 17px; }
+.j-poz .is-zwarta .j-poz-kupon small { display: block; overflow: hidden; font-size: 14px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.j-mozg-panel { box-sizing: border-box; display: flex; flex-direction: column; height: clamp(236px, calc(var(--j-vh, 100dvh) - 470px), 320px); margin: 3px; padding: 14px 18px; overflow: hidden auto; background: var(--j-tlo-karta); box-shadow: 0 0 0 2px var(--m0), inset 0 0 0 2px var(--j-tlo-3); }
+.j-mozg-panel .j-mozg-tresc { flex: 1; min-height: 0; gap: 9px; }
+.jarvo-app .j-mozg-panel .j-btn { min-height: 44px; padding-block: 0; font-size: 16px; }
+.jarvo-app .j-poz .j-mozg-panel .j-btn-glowny { min-height: 46px; padding: 0 20px; font-size: 17px; }
+.j-poz .j-mozg-panel :is(.j-mozg-o, .j-mozg-cli-uwaga, .j-mozg-czeka, .j-poz-blad) { font-size: 14.5px; line-height: 1.4; }
+.j-mozg-panel .j-mozg-cli-uwaga { padding: 7px 10px; }
+.j-mozg-panel .j-poz-akcje { gap: 8px 12px; }
+.j-mozg-panel .j-mozg-kroki { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px 16px; }
+.j-mozg-panel .j-mozg-kroki li { align-content: start; gap: 6px 10px; }
+.j-mozg-panel .j-mozg-kroki li > span:first-child { font-size: 14.5px; }
+.j-mozg-panel .j-mozg-kod { padding: 3px 10px; font-size: 22px; white-space: nowrap; }
+/* program z subskrypcją: przyciski obok siebie, a pytanie zajmuje ich miejsce */
+.j-mozg-panel .j-mozg-tresc:has([data-narzedzie]) { flex-flow: row wrap; align-content: flex-start; }
+.j-mozg-panel .j-mozg-tresc:has([data-narzedzie]) > :not([data-narzedzie]) { flex: 0 0 100%; box-sizing: border-box; }
+.j-mozg-panel .j-mozg-tresc:has(.j-mozg-potw) > .j-mozg-o { display: none; }
+.j-mozg-panel [data-narzedzie]:has(.j-mozg-potw) { flex: 1; }
+.j-mozg-panel .j-mozg-potw { padding: 9px 12px; gap: 8px; }
+/* klucz i dostawca obok siebie */
+.j-mozg-panel .j-mozg-tresc:has([data-klucz]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 9px 14px; }
+.j-mozg-panel .j-mozg-tresc:has([data-klucz]) > :not(.j-poz-pole) { grid-column: 1 / -1; }
+.jarvo-app .j-poz .j-mozg-panel .j-poz-pole { gap: 4px; }
+.jarvo-app .j-poz .j-mozg-panel .j-poz-pole :is(input, select) { box-sizing: border-box; width: 100%; height: 44px; min-height: 44px; padding: 0 12px; font-size: 16px; }
+.j-poz .j-mozg-panel .j-poz-e { font-size: 13.5px; }
+/* własny model: przewija się tylko lista wariantów */
+.j-mozg-panel .is-hf { position: relative; }
+.jarvo-app .j-mozg-panel .j-mozg-hf-x { position: absolute; right: 0; top: -14px; z-index: 1; min-height: 44px; }
+.j-mozg-panel .is-hf :is(.j-mozg-hf-t, .j-mozg-hf-wynik) { align-self: stretch; display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 7px; }
+.j-mozg-panel .j-mozg-hf-lista { flex: 1 1 46px; min-height: 46px; max-height: none; }
+.j-mozg-panel:has(.is-hf) { padding-block: 9px; }
+.j-mozg-panel .is-hf :is(.j-mozg-hf-t, .j-mozg-hf-wynik) { gap: 5px; }
+.j-mozg-panel [data-hf-uwaga] { display: none; }
+.j-mozg-panel :is(.j-mozg-hf-tag, .j-mozg-hf-r, .j-mozg-hf-stan, .j-mozg-hf-k small) { font-size: 13px; }
+.j-mozg-panel .j-mozg-hf-nagl { flex-wrap: nowrap; } .j-mozg-panel .j-mozg-hf-nagl b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-mozg-panel .j-mozg-kroki-inst { margin: 0; }
+.j-mozg-panel [data-instalacja-trwa] { justify-content: center; }
+.j-mozg-tresc { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 2px; animation: j-poz-wejdz .2s steps(3) both; }
 .j-mozg-lok { align-self: stretch; }
 .j-mozg-zdanie { color: var(--j-tekst); font-weight: 500; }
 .j-mozg-lok .j-mozg-czeka { width: 100%; }
-.j-mozg-lok .j-mozg-czeka b { margin-left: auto; font: 600 12px var(--j-font-mono); color: var(--j-tekst); }
-.j-mozg-tor { width: 100%; height: 6px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); overflow: hidden; }
+.j-mozg-lok .j-mozg-czeka b { margin-left: auto; font: 600 14px var(--j-font-mono); color: var(--j-tekst); }
+.j-mozg-tor { width: 100%; height: 12px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); overflow: hidden; }
 .j-mozg-wyp { height: 100%; background: var(--j-akcent); transition: width .3s var(--j-ease); }
-.j-mozg-meta { font: 400 11.5px var(--j-font-mono); color: var(--j-tekst-3); }
-.j-mozg-kroki-inst { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; width: 100%; margin: 4px 0 0; padding: 10px 12px; list-style: none; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); }
-.j-mozg-krok-i { display: flex; align-items: center; gap: 8px; font: 500 12px/1.3 var(--j-font-mono); color: var(--j-tekst-3); }
+.j-mozg-meta { font: 400 13px var(--j-font-mono); color: var(--j-tekst-3); }
+.j-mozg-kroki-inst { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; width: 100%; margin: 4px 0 0; padding: 0; list-style: none; }
+.j-mozg-krok-i { display: flex; align-items: center; gap: 8px; font: 500 13px/1.3 var(--j-font-mono); color: var(--j-tekst-3); }
 .j-mozg-krok-i.is-gotowy { color: var(--j-ok); }
 .j-mozg-krok-i.is-trwa { color: var(--j-tekst); }
 .j-mozg-krok-zn { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; }
 .j-mozg-krok-kropka { width: 5px; height: 5px; background: var(--j-linia-2); }
-.j-mozg-blad-blok { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: 100%; padding: 12px 14px; background: var(--j-blad-tlo); box-shadow: inset 2px 0 0 var(--j-blad), inset 0 0 0 1px var(--j-linia); }
+.j-mozg-blad-blok { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; width: 100%; padding: 12px 14px; background: var(--j-blad-tlo); box-shadow: inset 3px 0 0 var(--j-blad); }
 .j-mozg-blad-blok .j-poz-blad { margin: 0; }
-.j-mozg-hf { display: flex; flex-direction: column; gap: 8px; align-self: stretch; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--j-linia); }
+.j-mozg-hf { align-self: stretch; margin-top: 2px; }
+.j-mozg-hf > summary { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--j-tekst-2); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.j-mozg-hf-t { display: flex; flex-direction: column; gap: 8px; }
 .j-mozg-hf-wiersz { display: flex; gap: 8px; align-items: stretch; }
-.j-mozg-hf-wiersz input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; font-size: 14px; }
-.j-mozg-hf-wiersz .j-btn { flex: none; gap: 6px; height: 40px; align-self: stretch; }
+.j-mozg-hf-wiersz input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; font-size: 16px; }
+.j-mozg-hf-wiersz .j-btn { flex: none; gap: 6px; height: 44px; min-height: 44px; align-self: stretch; }
 .j-mozg-hf-wynik { display: flex; flex-direction: column; gap: 8px; }
-.j-mozg-hf-nagl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 600 13px/1.3 var(--j-font-mono); color: var(--j-tekst); }
-.j-mozg-hf-tag { padding: 2px 6px; font: 500 10.5px var(--j-font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--j-tekst-2); background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); }
+.j-mozg-hf-nagl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 600 13px/1.3 var(--j-font-mono); color: var(--j-tekst); overflow-wrap: anywhere; }
+.j-mozg-hf-tag { padding: 2px 6px; font: 500 12px var(--j-font-mono); color: var(--j-tekst-2); background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); }
 .j-mozg-hf-lista { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; max-height: 210px; overflow-y: auto; }
-.j-mozg-hf-poz { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; text-align: left; color: inherit; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); cursor: pointer; }
+.j-mozg-hf-poz { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; text-align: left; color: inherit; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); cursor: pointer; }
 .j-mozg-hf-poz:hover { background: var(--j-tlo-3); }
-.j-mozg-hf-poz.is-wybrany { background: var(--j-tlo-3); box-shadow: inset 2px 0 0 var(--j-akcent), inset 0 0 0 1px var(--j-linia-2); }
+.j-mozg-hf-poz.is-wybrany { background: var(--j-tlo-3); box-shadow: inset 3px 0 0 var(--j-akcent), inset 0 0 0 1px var(--j-linia-2); }
 .j-mozg-hf-poz.is-za-duzy { opacity: .75; }
 .j-mozg-hf-k { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.j-mozg-hf-k b { font: 600 12.5px var(--j-font-mono); color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.j-mozg-hf-k small { flex: none; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); }
+.j-mozg-hf-k b { font: 600 13px var(--j-font-mono); color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-mozg-hf-k small { flex: none; font: 400 12px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-mozg-hf-m { display: flex; align-items: center; gap: 8px; flex: none; white-space: nowrap; }
-.j-mozg-hf-r { font: 500 12px var(--j-font-mono); color: var(--j-tekst-2); }
-.j-mozg-hf-stan { padding: 2px 6px; font: 500 10.5px var(--j-font-mono); background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); color: var(--j-tekst-2); }
+.j-mozg-hf-r { font: 500 12.5px var(--j-font-mono); color: var(--j-tekst-2); }
+.j-mozg-hf-stan { padding: 2px 6px; font: 500 12px var(--j-font-mono); background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia); color: var(--j-tekst-2); }
 .j-mozg-hf-stan.is-ok { color: var(--j-ok); }
 .j-mozg-hf-stan.is-uwaga { color: var(--j-uwaga); }
 .j-mozg-hf-stan.is-blad { color: var(--j-blad); }
 .j-mozg-tresc .j-poz-pole { align-self: stretch; }
-.j-mozg-cli-uwaga { margin: 0; align-self: stretch; padding: 10px 12px; font-size: 13px; line-height: 1.45; color: var(--j-uwaga); background: var(--j-tlo-3); box-shadow: inset 2px 0 0 var(--j-uwaga), inset 0 0 0 1px var(--j-uwaga-linia); }
-.j-mozg-potw { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 12px 14px; background: var(--j-tlo-3); box-shadow: inset 2px 0 0 var(--j-uwaga), inset 0 0 0 1px var(--j-linia-2); }
-.j-mozg-potw-t { margin: 0; font-size: 13.5px; font-weight: 600; color: var(--j-tekst); }
+.j-mozg-cli-uwaga { margin: 0; align-self: stretch; padding: 10px 12px; font-size: 14px; line-height: 1.45; color: var(--j-uwaga); background: var(--j-tlo-3); box-shadow: inset 3px 0 0 var(--j-uwaga); }
+.j-mozg-potw { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 12px 14px; background: var(--j-tlo-3); box-shadow: inset 3px 0 0 var(--j-uwaga), inset 0 0 0 1px var(--j-linia-2); }
+.j-mozg-potw-t { margin: 0; font-size: 15px; font-weight: 600; color: var(--j-tekst); }
 .j-mozg-potw-b { display: flex; flex-wrap: wrap; gap: 8px; }
-.j-mozg-o { font-size: 13px; line-height: 1.45; color: var(--j-tresc); }
+.j-mozg-o { font-size: 14px; line-height: 1.45; color: var(--j-tresc); }
+.j-poz .j-mozg-o { font-size: 16px; }
 .j-mozg-o a { color: var(--j-link); text-decoration: underline; text-underline-offset: 3px; }
 .j-mozg-kroki { display: flex; flex-direction: column; gap: 14px; align-self: stretch; list-style: none; padding: 0; margin: 0; }
 .j-mozg-kroki li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.j-mozg-kroki li > span:first-child { flex-basis: 100%; font-size: 14px; color: var(--j-tresc); }
-.j-mozg-kod { font: 700 30px var(--j-font-mono); letter-spacing: .12em; padding: 6px 14px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia-mocna); user-select: all; }
-.j-mozg-czeka { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.j-mozg-kroki li > span:first-child { flex-basis: 100%; font-size: 15px; color: var(--j-tresc); }
+.j-mozg-kod { font: 700 32px var(--j-font-mono); letter-spacing: .1em; padding: 6px 14px; background: var(--j-wneka); color: var(--j-tekst); box-shadow: inset 0 0 0 1px var(--j-linia-mocna); user-select: all; }
+.j-mozg-recznie { font-size: 15px; }
+.j-mozg-konto { display: flex; flex-direction: column; gap: 8px; align-self: stretch; padding: 14px 16px; background: var(--j-wneka); font-size: 15px; line-height: 1.5; color: var(--j-tresc); }
+.j-mozg-konto b { font-size: 16px; color: var(--j-tekst); }
+.j-mozg-konto ol { display: grid; gap: 6px; margin: 0; padding-left: 20px; list-style: decimal; }
+.j-mozg-konto :is(a, .j-link) { display: inline; min-height: 0; font: inherit; font-weight: 600; color: var(--j-link); text-decoration: underline; text-underline-offset: 3px; }
+.j-mozg-czeka { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 .j-mozg-czeka .j-spin { width: 14px; height: 14px; color: var(--j-uwaga); }
-.j-poz-kroki { display: flex; gap: 10px; margin-top: 4px; list-style: none; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); }
-.j-poz-kroki li.is-zrobiony { text-decoration: line-through; }
-.j-poz-kroki li.is-teraz { color: var(--j-uwaga); font-weight: 600; }
-/* wąski ekran: pytanie nad arkuszem, jedno pod drugim. Reguły stoją w pakiecie, bo jego styl wchodzi po rdzeniu
-   i przy tej samej wadze selektora wygrywa: te same linie w rdzeniu nie działały (od 17.11 telefon i tablet miały dwie
-   ściśnięte kolumny; pilnuje tego tests/test_hq_zasoby.py) */
+
+/* finał: scena na cały ekran */
+.j-poz.is-final .j-poz-o { color: var(--j-tekst); }
+.j-poz-haslo { animation: j-poz-wejdz .24s steps(3) both; }
+.j-poz.is-final .j-poz-drobne { color: #DEDBCD; }
+.j-poz.is-final .j-poz-tresc { animation-delay: .1s; }
+
+@container app (max-width: 1279px) { .j-pokaz-kropki { align-self: stretch; gap: 0; } .j-pokaz-kropki button { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 8px; min-height: 52px; padding: 0; font-size: 14.5px; } }
+/* wąski ekran: scena nad treścią, przycisk zawsze pod ręką. Reguły stoją w pakiecie, bo jego styl wchodzi po rdzeniu
+   i przy tej samej wadze selektora wygrywa */
 @container app (max-width: 1023px) {
-  .j-poz-in { grid-template-columns: minmax(0, 1fr); align-content: start; padding-top: 30px; max-width: 720px; }
-  .j-poz-rozm { order: -1; }
+  .jarvo-app .j-poz { --bok: 40px; grid-template: auto auto 1fr / minmax(0, 1fr); font-size: 17px; background: #0E121A; }
+  .jarvo-app .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) { background: #F2F1E8; }
+  .j-poz-gora { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; gap: 14px; background: var(--tlo-kroku); }
+  .j-poz.is-final:not(.is-przewiniete) > .j-poz-gora { background: none; }
+  .j-poz > .j-bud { grid-area: 2 / 1; position: relative; height: clamp(150px, calc(var(--j-vh, 100dvh) * .44), 520px); }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) > .j-bud { height: clamp(118px, calc(var(--j-vh, 100dvh) * .6 - 253px), 400px); }
+  .j-poz[data-krok="historia"] > .j-bud { height: clamp(118px, calc(var(--j-vh, 100dvh) * .6 - 290px), 400px); }
+  .j-poz[data-krok="pokaz"] > .j-bud { height: clamp(150px, calc(var(--j-vh, 100dvh) - 448px), 340px); }
+  .j-poz[data-krok="pokaz"] > .j-poz-tresc { width: 100%; gap: 14px; padding-top: 22px; }
+  .j-pokaz-teksty > div { gap: 12px; }
+  .j-pokaz-kropki { margin: 0; max-width: 480px; }
+  .j-poz[data-krok="mozg"] > .j-bud { height: clamp(120px, calc(var(--j-vh, 100dvh) * .33), 440px); }
+  .j-poz > .j-poz-tresc { grid-area: 3 / 1; width: 100%; min-height: 0; justify-content: flex-start; gap: 16px; padding: 26px var(--bok) 22px; box-shadow: 0 -4px 0 var(--m0); }
+  .j-poz[data-krok="historia"] > .j-poz-tresc { padding-block: 20px 12px; gap: 12px; }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-akcje { position: sticky; z-index: 3; bottom: 0; align-self: stretch; margin-inline: calc(var(--bok) * -1); padding: 10px var(--bok) max(10px, env(safe-area-inset-bottom)); background: #F2F1E8; box-shadow: 0 -3px 0 #C2BDAC; }
+  .j-napis { --n: 4px; }
+  .j-poz-mowa { display: none; }
+  .j-poz-kartka { flex-basis: 200px; min-height: 200px; }
+  .j-poz.is-niski:not(.is-final, [data-krok="witaj"]) > .j-bud { height: 118px; }
+  .j-poz.is-niski:not(.is-final, [data-krok="witaj"], [data-krok="mozg"]) > .j-poz-tresc { padding-top: 12px; gap: 10px; }
+  .j-poz.is-niski:not(.is-final, [data-krok="witaj"], [data-krok="mozg"]) :is(.j-poz-o, .j-poz-zdania, .j-poz-drobne) { display: none; }
+  .j-poz.is-niski .j-poz-kartka { min-height: 120px; flex-basis: 120px; }
+  .j-poz.is-niski .j-poz-akcje { flex-wrap: nowrap; gap: 18px; }
+  .j-poz.is-niski .j-poz-akcje:has(> .j-poz-blad) { flex-wrap: wrap; }
+  .j-poz.is-niski .j-poz-akcje > .j-btn-glowny { min-height: 48px; padding: 0 20px; font-size: 18px; }
+  /* krok „mózg” mieści się na ekranie: treść ma swoją wysokość, a scena bierze resztę */
+  .j-poz[data-krok="mozg"]:not(.is-final) { height: var(--j-vh, 100dvh); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .j-poz[data-krok="mozg"]:not(.is-final) > .j-bud { height: auto; min-height: 0; }
+  .j-poz[data-krok="mozg"]:not(.is-final) > .j-poz-tresc { height: auto; gap: 8px; padding-block: 12px max(4px, env(safe-area-inset-bottom)); }
+  .j-poz .is-zwarta { max-width: none; gap: 8px; }
+  .j-mozg-panel { height: 226px; padding: 12px 14px; }
+  .j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-akcje:last-child { margin: 0; padding: 0; justify-content: space-between; }
+  .j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-akcje .j-link { min-height: 44px; font-size: 14.5px; }
+  /* mały albo mocno powiększony ekran: scena ustępuje odpowiedzi, a pasek jedzie z treścią, zamiast zasłaniać pół ekranu */
+  .j-poz.is-maly:not(.is-final) > .j-bud { height: clamp(96px, calc(var(--j-vh, 100dvh) * .26), 150px); }
+  .j-poz.is-maly:not(.is-final) > .j-poz-tresc { gap: 12px; padding-top: 16px; }
+  .j-poz.is-maly .j-poz-akcje { position: static; margin-inline: 0; padding: 4px 0 10px; background: none; box-shadow: none; }
+  .j-poz.is-maly[data-krok="historia"] .j-poz-o { display: none; }
+  .j-poz.is-maly .j-napis { --n: 2px; }
+  .j-poz.is-maly .j-poz-kartka { min-height: 150px; flex-basis: 150px; }
+  /* finał: scena rośnie na cały ekran, treść zostaje pod nią */
+  .j-poz.is-final { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); height: 100%; }
+  .j-poz.is-final > .j-poz-gora { grid-area: 1 / 1; }
+  .j-poz.is-final > .j-bud { grid-area: 1 / 1; height: 100%; }
+  .j-poz.is-final > .j-poz-tresc { grid-area: 2 / 1; padding-block: 20px max(18px, env(safe-area-inset-bottom)); }
+}
+@container app (min-width: 640px) and (max-width: 1023px) {     /* tablet: scena oddaje tyle, ile trzeba opowieści */
+  .j-poz[data-krok="historia"] > .j-bud { height: clamp(118px, calc(var(--j-vh, 100dvh) - 718px), 400px); }
 }
 @container app (max-width: 639px) {
-  .j-poz { padding: 16px 16px 22px; }
-  .j-poz-in { gap: 26px; padding-top: 20px; }
-  .j-poz-rozm { padding: 18px 16px 16px; }
-  .j-poz-kupony { grid-template-columns: minmax(0, 1fr); }
-  .j-poz-cel { height: 40px; }
-  .j-mozg-hf-wiersz input { height: 44px; font-size: 16px; }
-  .j-mozg-hf-wiersz .j-btn { height: 44px; }
+  .jarvo-app .j-poz { --bok: 20px; font-size: 16px; }
+  .j-poz-gora .j-glos-b { min-width: 44px; justify-content: center; }
+  .j-glos-b span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .j-poz-kto .j-fala { display: none; }
+  .j-poz:is([data-krok="zajecie"], [data-krok="cel"]) .j-poz-akcje .j-btn-glowny:disabled { display: none; }      /* zostaje „Pomiń pytanie” i „Wróć” w jednym rzędzie */
+  .j-poz-kto b { display: none; }              /* robot wystarczy, a „Dokończę później” potrzebuje miejsca */
+  .j-poz-kto { gap: 8px; }
+  .j-poz-gora { gap: 6px; }
+  .j-poz-kroki { gap: 4px; }
+  .j-poz-kroki li { width: 9px; height: 9px; }
+  .j-poz-gora .j-poz-pomin { min-width: 44px; justify-content: flex-end; }
+  .j-napis { --n: 3px; }
+  .j-poz-o { font-size: 17px; }
+  .j-poz-haslo { display: flex; align-items: flex-end; min-height: 87px; }          /* jedna i dwie linie: scena nie skacze */
+  .jarvo-app .j-poz-kartka textarea { padding: 6px 16px 14px; font-size: 17px; line-height: 1.55; }
+  .j-poz-zdania { gap: 0 16px; }
+  .j-poz-zdania button { font-size: 16px; }
+  .j-poz-wybory { gap: 12px; }
+  .j-poz-tak-nie { gap: 20px; padding: 40px 4px 4px; }
+  .j-poz-tak-nie button { padding: 16px 8px 18px; }
+  .j-poz-tak-nie small { font-size: 14.5px; }
+  .j-poz-wybory button { min-height: 48px; padding: 6px 14px 9px; font-size: 17px; }
+  .jarvo-app .j-poz-imie :is(input, textarea) { min-height: 60px; padding: 14px 16px 17px; font-size: 22px; }
+  .jarvo-app .j-poz-mniejsze :is(input, textarea) { min-height: 52px; font-size: 17px; }
+  .j-poz .j-poz-kupon { padding-inline: 18px 12px; }
+  .j-poz .j-poz-kupon b { font-size: 18px; }
+  .j-poz .j-poz-opcja > div { padding: 0 18px 18px; }
+  .j-poz-opcja > div { padding-inline: 16px; }
   .j-mozg-kroki-inst { grid-template-columns: minmax(0, 1fr); }
-  .j-glos-p { right: auto; left: 0; width: min(280px, calc(100vw - 32px)); }
-  .j-poz-pomin, .j-glos-b { min-height: 44px; }
+  .j-poz-mowa { font-size: 13.5px; }
+}
+@container app (max-width: 420px) { .j-poz-gora .j-poz-pomin { width: min-content; font-size: 14px; line-height: 1.15; text-align: right; } }
+@container app (max-width: 385px) { .j-napis { --n: 2.5px; } .j-poz-kroki { gap: 3px; } .j-poz-kroki li { width: 8px; height: 8px; } .jarvo-app .j-poz .j-poz-akcje > .j-btn-glowny { padding: 0 18px; font-size: 19px; gap: 14px; } .j-poz .j-poz-akcje { gap: 10px 20px; } }
+@container app (max-width: 345px) { .j-poz-gora .j-poz-kroki { display: none; } .jarvo-app .j-poz .j-btn-glowny { padding: 0 18px; font-size: 18px; } }
+/* każdy krok na jednym ekranie, bez przewijania: niskie okna komputera i telefony (miary: 1280 × 600, 1366 × 640, 390 × 664, 360 × 640) */
+@media (min-width: 1024px) and (max-height: 790px) {
+  .j-poz:not(.is-final, [data-krok="mozg"]) .j-poz-tresc { gap: 14px; padding-block: 66px 60px; }
+  .j-poz:not(.is-final) .j-napis { --n: 3px; }
+  .j-poz-o { font-size: 17px; }
+  .jarvo-app .j-poz .j-poz-imie :is(input, textarea) { min-height: 58px; padding: 12px 20px 14px; font-size: 24px; }
+  .jarvo-app .j-poz .j-poz-mniejsze :is(input, textarea) { min-height: 48px; padding-block: 9px 12px; font-size: 17px; }
+  .j-poz-wybory { gap: 10px 12px; }
+  .j-poz-wybory button { min-height: 44px; padding: 5px 15px 8px; font-size: 16.5px; }
+  .j-poz-tak-nie { gap: 24px; max-width: 520px; padding-top: 34px; }
+  .j-poz-tak-nie button { padding: 12px 12px 14px; }
+  .j-poz-tak-nie button::before { height: 18px; }
+  .j-poz-tak-nie b { font-size: 20px; }
+  .j-poz-tak-nie small { font-size: 15px; }
+  .j-poz-tak-nie .j-poz-rys { width: 120px; }
+  .j-poz[data-krok="historia"] .j-poz-tresc { gap: 8px; padding-bottom: 88px; }
+  .j-poz[data-krok="historia"] .j-poz-kartka { flex: 1 1 84px; min-height: 84px; }
+}
+@media (min-width: 1024px) and (max-height: 680px) {
+  .j-poz[data-krok="historia"] :is(.j-poz-zdania p, .j-poz-drobne) { display: none; }
+  .j-poz:is([data-krok="cel"], [data-krok="historia"]) .j-poz-tresc { gap: 9px; padding-bottom: 60px; }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-btn-glowny { min-height: 50px; }
+}
+@media (max-width: 640px) and (max-height: 900px) {
+  .j-poz:not(.is-final) .j-napis { --n: 3px; }
+  .j-poz:not(.is-final, [data-krok="mozg"]) > .j-poz-tresc { gap: 12px; padding-block: 16px 10px; }
+  .j-poz-o { font-size: 16px; line-height: 1.4; }
+  .j-poz-wybory { gap: 9px 10px; margin: 3px; }
+  .j-poz-wybory button { min-height: 44px; padding: 5px 12px 8px; font-size: 16px; }
+  .jarvo-app .j-poz .j-poz-imie :is(input, textarea) { min-height: 52px; padding: 10px 14px 13px; font-size: 20px; }
+  .jarvo-app .j-poz .j-poz-mniejsze :is(input, textarea) { min-height: 46px; padding-block: 9px 11px; font-size: 16px; }
+  .j-poz-tak-nie { padding-top: 30px; }
+  .j-poz-tak-nie button { padding: 10px 8px 13px; }
+  .j-poz-tak-nie button::before { height: 14px; }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-akcje { padding-block: 7px max(7px, env(safe-area-inset-bottom)); }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-btn-glowny { min-height: 48px; }
+  .j-poz[data-krok="historia"] > .j-poz-tresc { gap: 9px; }
+  .j-poz .j-poz-kartka { flex: 1 1 110px; min-height: 110px; }
+  .j-poz[data-krok="historia"] .j-poz-zdania p { display: none; }
+  /* początki zdań w jednym rzędzie, który jedzie w bok */
+  .j-poz-zdania { flex-wrap: nowrap; align-self: stretch; margin-inline: calc(var(--bok) * -1); padding-inline: var(--bok); overflow: auto hidden; scrollbar-width: none; white-space: nowrap; }
+  .j-poz-zdania button { flex: none; }
+}
+@media (max-width: 640px) and (max-height: 720px) {
+  .j-poz:not(.is-final, [data-krok="witaj"], [data-krok="imie"], [data-krok="pokaz"], [data-krok="mozg"]) .j-poz-o, .j-poz[data-krok="historia"] .j-poz-drobne { display: none; }
+  .j-poz:is([data-krok="witaj"], [data-krok="imie"]) > .j-bud { height: calc(var(--j-vh, 100dvh) * .37); }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) > .j-bud { height: clamp(118px, calc(var(--j-vh, 100dvh) - 522px), 170px); }
+  .j-poz[data-krok="cel"] > .j-bud { height: clamp(66px, calc(var(--j-vh, 100dvh) - 574px), 150px); }
+  .j-poz[data-krok="cel"] .j-poz-wybory { gap: 8px; }
+  .j-poz[data-krok="cel"] .j-poz-wybory button { padding-inline: 10px; font-size: 15px; }
+  .j-poz-tak-nie .j-poz-rys { width: 96px; }
+}
+/* otwarta klawiatura telefonu (`data-pisze`, 37-poznajmy.js): zostaje pytanie, pole i przycisk, najniżej w 360 × 329. Scena stoi
+   niewidoczna w swoim rozmiarze. Bez zmiany animacji: ruszyłaby od nowa po schowaniu klawiatury */
+.jarvo-app .j-poz[data-pisze] { height: auto; min-height: 100%; grid-template-rows: auto auto 1fr; overflow: clip; }
+.jarvo-app .j-poz[data-pisze] > .j-bud { position: absolute; inset: 0 0 auto; height: var(--scena-h); visibility: hidden; }
+.jarvo-app .j-poz[data-pisze] > .j-poz-tresc { grid-area: 3 / 1; height: auto; min-height: 0; justify-content: flex-start; gap: 10px; padding: 8px var(--bok) 6px; box-shadow: none; }
+.jarvo-app .j-poz[data-pisze] .j-napis { --n: 2px !important; margin: 0; }
+.jarvo-app .j-poz[data-pisze] :is(.j-poz-o, .j-poz-drobne, .j-poz-zdania, .j-poz-wybory, .j-poz-kupony) { display: none; }
+.jarvo-app .j-poz[data-pisze] .j-poz-imie { width: calc(100% - 8px); }
+.jarvo-app .j-poz[data-pisze] .j-poz-kartka { flex: 1 1 96px; min-height: 96px; }
+.jarvo-app .j-poz[data-pisze] .j-poz-tresc > .j-poz-akcje { position: static; margin: 0; padding: 4px; background: none; box-shadow: none; }
+.jarvo-app .j-poz[data-pisze] .j-poz-tresc > .j-poz-akcje > .j-btn-glowny { display: inline-flex; min-height: 46px; }
+.jarvo-app .j-poz[data-pisze] .j-poz-tresc > .j-poz-akcje > :not(.j-btn-glowny, .j-poz-blad), .jarvo-app .j-poz[data-pisze][data-krok="mozg"] .j-poz-tresc > .j-poz-akcje { display: none; }
+.jarvo-app .j-poz[data-pisze] .j-mozg-panel { height: auto; }
+.jarvo-app .j-poz[data-pisze] .j-mozg-tresc:has(> .j-poz-blad) > .j-mozg-o { display: none; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] > .j-poz-tresc { gap: 6px; padding-block: 4px 3px; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-imie { gap: 8px; margin-block: 3px; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-imie input { min-height: 44px; padding-block: 7px 10px; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-e { margin: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.jarvo-app .j-poz[data-pisze="ciasno"] :is(.j-poz-gora, h1, .j-poz-e) { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .j-poz-tresc, .j-poz-haslo, .j-pokaz-teksty > .is-teraz, .j-poz-mowa, .j-tab > ul > li, .j-tab-obrys, .j-mozg-tresc { animation: none !important; }
 }
 /* @@pakiet rdzen */
 .j-czeka, .j-podp { min-width: 0; }

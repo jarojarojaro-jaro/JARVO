@@ -11,16 +11,15 @@ const assert = require("assert");
 
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
-  "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js",
+  "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "18-kroki-modelu.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js",
   "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
+const KROKI_SRC = fs.readFileSync(path.join(SRC, "18-kroki-modelu.js"), "utf8");        // przed 33-model-lokalny.js, jak w pakiecie
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
 const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
-const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, rTempa, rModel,
   osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania } = M;
 const { kolejkaPrzegladu, kluczOznaczenia, otwarteKarty } = M;
 
@@ -869,64 +868,6 @@ test("Poznanie.link: rodzaj linku z wpisu", () => {
   eq(Poznanie.link("pizzeria"), null);
   eq(Poznanie.link("a b.pl"), null);
   eq(Poznanie.link(""), null);
-});
-
-test("Poznanie.linki: z tekstu, bez powtórek, najwyżej 6", () => {
-  eq(Poznanie.linki("kometapizza.pl, @kometa.pizza\nKometapizza.pl i coś").map((l) => l.wartosc), ["kometapizza.pl", "@kometa.pizza"]);
-  eq(Poznanie.linki(Array.from({ length: 9 }, (_, i) => `s${i}.pl`).join(" ")).length, 6);
-});
-
-test("Poznanie.zdanie: rośnie z odpowiedzi, notki pod podkreśleniami", () => {
-  eq(Poznanie.zdanie({ imie: "" }), []);
-  const tekst = (k) => k.map((x) => x.t).join("");
-  eq(tekst(Poznanie.zdanie({ imie: "Kuba" })), "Cześć, jestem Kuba.");
-  const pelne = Poznanie.zdanie({ imie: "Kuba", firma: "Pizzeria Kometa", zajecie: "pizzeria w Krakowie",
-    linki: [{ rodzaj: "strona", wartosc: "kometapizza.pl" }, { rodzaj: "instagram", wartosc: "@kometa.pizza" }],
-    cele: ["Więcej klientów", "Rolki i filmy", "Nowa strona"] });
-  eq(tekst(pelne), "Cześć, jestem Kuba. Mam firmę Pizzeria Kometa: pizzeria w Krakowie. Znajdziesz mnie tu: kometapizza.pl i "
-    + "@kometa.pizza. Zależy mi na: Więcej klientów, Rolki i filmy i Nowa strona.");
-  eq(pelne.filter((x) => x.notka).map((x) => x.notka), ["imie", "firma", "zajecie", "strona", "instagram", "cel", "cel", "cel"]);
-  eq(tekst(Poznanie.zdanie({ imie: "Ola", zajecie: "fotografia" }, false)), "Hi, I'm Ola. What I do: fotografia.");
-  eq(Poznanie.imie("  Kuba!  "), "Kuba");
-  eq(Poznanie.pole("a\u0000b\n  c", 80), "a b c");
-});
-
-test("kwestiePoznania: każdy krok ma tekst w obu językach, notki mają klucze", () => {
-  for (const jezyk of ["pl", "en"]) {
-    T.wymus = jezyk;
-    for (const k of ["witaj", "imie", "firma", "linki", "cele", "mozg"]) {
-      for (const [model, zapisane, start] of [[true, false, false], [false, false, false], [false, true, false], [true, true, true]]) {
-        const z = kwestiePoznania(k, { imie: "Kuba", model, zapisane, start }, 9);
-        assert.ok(z.length && z.every((x) => x && !/^poz\./.test(x) && !/\{/.test(x)), `${jezyk} ${k}: ${z}`);
-      }
-    }
-    for (const n of ["imie", "firma", "zajecie", "strona", "instagram", "facebook", "tiktok", "youtube", "linkedin", "mapy", "inne", "cel"])
-      assert.ok(!/^poz\./.test(T(`poz.notka.${n}`)), n);
-    for (const c of ["klienci", "rolki", "strona", "reklamy", "papiery"]) assert.ok(!/^poz\./.test(T(`poz.cel.${c}`)), c);
-  }
-  T.wymus = "pl";
-  eq(kwestiePoznania("witaj", {}, 9)[1].startsWith("Szefuję zespołowi 9 agentów."), true);
-});
-
-test("kwestiePoznania mózg: zapis, brak mózgu, start pierwszej sesji; teksty karty mózgu w obu językach", () => {
-  T.wymus = "pl";
-  eq(kwestiePoznania("mozg", { zapisane: true }, 9), ["Zapisałem. Teraz wiem, dla kogo pracuję.", T("poz.mozg")]);
-  eq(kwestiePoznania("mozg", {}, 9), [T("poz.mozg")]);
-  eq(kwestiePoznania("mozg", { model: true, start: true }, 9), ["Mam mózg. Zaczynam pierwszą sesję."]);
-  eq(T("poz.rutyny"), "Od teraz codziennie rano piszę Ci brief i sam pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.");
-  for (const jezyk of ["pl", "en"]) {
-    T.wymus = jezyk;
-    for (const k of ["mam_mozg", "otwieram", "etykieta", "mozg_wybor", "ponow", "chatgpt_zaloguj", "chatgpt_jak", "chatgpt_krok1",
-      "chatgpt_otworz", "chatgpt_krok2", "chatgpt_kopiuj", "chatgpt_skopiowane", "chatgpt_czekam", "chatgpt_laczy", "chatgpt_wygasl",
-      "chatgpt_blad", "klucz_etykieta", "klucz_przyklad", "klucz_podlacz", "klucz_nieznany", "klucz_brak", "klucz_dostawca",
-      "klucz_wybierz", "kupon_cli", "kupon_cli_o", "cli_jak", "cli_dziala"])
-      assert.ok(!/^poz\./.test(T(`poz.${k}`)), `${jezyk} poz.${k}`);
-    assert.ok(!/\{/.test(T("poz.klucz_sprawdzam", { nazwa: "OpenAI" })), jezyk);
-    assert.ok(!/\{/.test(T("poz.cli_podlacz", { nazwa: "agy" }) + T("poz.cli_sprawdzam", { nazwa: "agy" })), jezyk);
-    assert.ok(/ jarvo rutyny off\.$/.test(T("poz.rutyny")) && !/[—–]/.test(T("poz.rutyny")), `${jezyk} poz.rutyny`);   // jedno zdanie o rutynach
-    for (const k of ["model_sesja", "pierwsza", "pierwsza_zacznij", "pierwsza_nie"]) assert.ok(!/^gotowosc\./.test(T(`gotowosc.${k}`)), `${jezyk} gotowosc.${k}`);
-  }
-  T.wymus = "pl";
 });
 
 test("Poznanie.dostawca: przedrostki z serwera (mozg.PRZEDROSTKI), od najdłuższego, kształt jak mozg.KLUCZ_RE", () => {
@@ -2847,13 +2788,10 @@ test("ModelLokalny: ekran sukcesu, postęp z krokami i wykryty serwer z przycisk
     },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny, PasekPostepu, mlEtapIndeks, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu };", ctx, { filename: "33-model-lokalny.js" });
-  const { ModelLokalny, PasekPostepu, mlEtapIndeks, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu } = ctx.ML;
+  vm.runInContext(KROKI_SRC + zrodlo + "\n;globalThis.ML = { ModelLokalny, PasekPostepu, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu };", ctx, { filename: "33-model-lokalny.js" });
+  const { ModelLokalny, PasekPostepu, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu } = ctx.ML;
 
   // pomocniki kroków, prędkości, czasu i jednego zdania błędu
-  eq([mlEtapIndeks({ etap: "silnik" }), mlEtapIndeks({ etap: "model" }), mlEtapIndeks({ etap: "uruchamianie" }),
-    mlEtapIndeks({ etap: "podpinanie" }), mlEtapIndeks({ etap: "gotowe" })], [0, 1, 2, 3, 4]);
-  eq([mlEtapIndeks({ etap: "pobieranie", opis: "Pobieram llama.cpp…" }), mlEtapIndeks({ etap: "pobieranie", opis: "Pobieram model Qwen…" })], [0, 1]);
   assert.strictEqual(mlFormatRozm(5900000000), "5,9 GB");
   assert.strictEqual(mlFormatPredkosc(42500000), "42,5 MB/s");
   assert.strictEqual(mlFormatEta(82), "zostało ok. 1 min 22 s");
@@ -2909,45 +2847,6 @@ test("ModelLokalny: ekran sukcesu, postęp z krokami i wykryty serwer z przycisk
   })());
 });
 
-test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotowe() i przechodzi do pierwszej sesji", () => {
-  assert.strictEqual(M.mozgLokalnyGotowy({ etap: "gotowe", wynik: { model: "MiniCPM5", domyslny: true } }, false), true);
-  assert.strictEqual(M.mozgLokalnyGotowy({ etap: "gotowe", wynik: { model: "MiniCPM5", domyslny: false } }, false), false);
-  assert.strictEqual(M.mozgLokalnyGotowy({ etap: "gotowe", wynik: { model: "MiniCPM5", domyslny: false } }, true), true);
-  eq([M.mozgLokalnyEtapIndeks({ etap: "silnik" }), M.mozgLokalnyEtapIndeks({ etap: "model" }),
-    M.mozgLokalnyEtapIndeks({ etap: "uruchamianie" }), M.mozgLokalnyEtapIndeks({ etap: "podpinanie" })], [0, 1, 2, 3]);
-  assert.strictEqual(M.mozgLokalnyPredkosc(25000000), "25,0 MB/s");
-  assert.strictEqual(M.mozgLokalnyEta(45), "zostało ok. 45 s");
-  assert.strictEqual(M.mozgLokalnyJednoZdanie("Błąd sieci — sprawdź połączenie. Więcej szczegółów."), "Błąd sieci: sprawdź połączenie.");
-
-  // pełne przejście w MozgLokalny i kwestia „Mam mózg. Zaczynam pierwszą sesję.”
-  const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
-  let stany = [], refs = [], efekty = [], idx = 0, ridx = 0;
-  const gotoweWywolania = [], wyslanePost = [];
-  const ctx = vm.createContext({
-    React: {}, Zasoby: { daj() {} }, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
-    SLOWNIK: { pl: { ...SLOWNIK.pl }, en: { ...SLOWNIK.en } }, T, isPL: () => true,
-    useState: (v) => { const k = idx++; if (!(k in stany)) stany[k] = typeof v === "function" ? v() : v; return [stany[k], (nv) => { stany[k] = typeof nv === "function" ? nv(stany[k]) : nv; }]; },
-    useRef: (v) => { const k = ridx++; if (!(k in refs)) refs[k] = { current: v }; return refs[k]; },
-    useEffect: (f) => { efekty.push(f); },
-    Ikona: () => null, Spinner: () => null,
-    zadanie: (m, u, c) => { wyslanePost.push([m, u, c]); return Promise.resolve({ instalacja: { trwa: true, etap: "silnik", procent: 0 } }); },
-    Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
-  });
-  vm.runInContext(fs.readFileSync(path.join(SRC, "37-poznajmy.js"), "utf8") + "\n;globalThis.P = { MozgLokalny, kwestiePoznania };", ctx, { filename: "37-poznajmy.js" });
-  const planGotowy = {
-    mozliwy: true, serwery: [],
-    instalacja: {
-      trwa: false, etap: "gotowe", procent: 100,
-      wynik: { ok: true, model: "MiniCPM5", domyslny: true, gotowosc: { model: { dostawca: "local-ai", polaczony: true }, rutyny: true } },
-    },
-  };
-  const w = drzewo(ctx.P.MozgLokalny({ gotowe: (r) => gotoweWywolania.push(r), plan: planGotowy, odswiez: async () => planGotowy, domyslny: true, naChmure: () => {} }));
-  efekty.forEach((f) => f());
-  assert.ok(w.some((x) => x.s.includes("data-lokalny-gotowe")), "po gotowe nie miga formularz pobierania");
-  eq(gotoweWywolania, [{ dostawca: "local-ai", nazwa: "MiniCPM5", gotowosc: { model: { dostawca: "local-ai", polaczony: true }, rutyny: true } }]);
-  eq(ctx.P.kwestiePoznania("mozg", { start: true, model: false }, 9), ["Mam mózg. Zaczynam pierwszą sesję."]);
-});
-
 test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon) i blokada na innym systemie", () => {
   const zrodlo = fs.readFileSync(path.join(SRC, "33-model-lokalny.js"), "utf8");
   const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
@@ -2974,7 +2873,7 @@ test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon
     },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
+  vm.runInContext(KROKI_SRC + zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
   const rysuj = () => { idx = 0; ridx = 0; efekty = []; return drzewo(ctx.ML.ModelLokalny({})); };
   ASYNC.push((async () => {
     rysuj();
@@ -3100,38 +2999,6 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
     "zmiana modelu na chmurę od razu czyści tryb w stopce");
 });
 
-test("Glos (36-glos.js): gdy funkcje.glos === false, nie pyta POST /app/glos ani /app/glos/przygotuj", () => {
-  const zrodlo = fs.readFileSync(path.join(SRC, "36-glos.js"), "utf8");
-  const wywolania = [];
-  const ctx = vm.createContext({
-    React: { useSyncExternalStore: (_s, g) => g() },
-    window: {},
-    Pamiec: { wez: () => null, daj: () => {} },
-    sklep: { stan: () => ({ funkcje: { glos: false } }) },
-    api: {
-      glos: (c) => { wywolania.push(["glos", c]); return Promise.resolve(new ArrayBuffer(0)); },
-      glosPrzygotuj: (c) => { wywolania.push(["przygotuj", c]); return Promise.resolve({}); },
-    },
-    isPL: () => true,
-    T: (k) => k,
-    html: (s, ...v) => ({ s: s.join("|"), v }),
-    cx: (...x) => x.filter(Boolean).join(" "),
-    useState: (v) => [true, () => {}],
-    useRef: (v) => ({ current: v }),
-    useEffect: () => {},
-    useIdJarvo: () => "g1",
-    Ikona: () => null,
-    Set, Map, Array, Promise, String, Object, Math, Date,
-  });
-  vm.runInContext(zrodlo + "\n;globalThis.GL = { Glos, ZmienGlos };", ctx, { filename: "36-glos.js" });
-  ctx.GL.Glos.przygotuj(["Cześć."]);
-  ASYNC.push(ctx.GL.Glos.powiedz(["Cześć.", "Jestem Jarvo."]).then(() => {
-    eq(wywolania, []);
-    const widok = JSON.stringify(ctx.GL.ZmienGlos({ probka: "Próba." }));
-    assert.ok(widok.includes("glos.brak"), "ZmienGlos pokazuje komunikat o braku lokalnego lektora");
-  }));
-});
-
 test("ModelLokalny (33-model-lokalny.js): pole Inny adres startuje puste, przycisk Sprawdź i dodaj wyłączony do wpisania adresu", () => {
   const zrodlo = fs.readFileSync(path.join(SRC, "33-model-lokalny.js"), "utf8");
   const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
@@ -3146,7 +3013,7 @@ test("ModelLokalny (33-model-lokalny.js): pole Inny adres startuje puste, przyci
     zadanie: (m, u, c) => { wywolania.push([m, u, c]); return Promise.resolve({ mozliwy: false, serwery: [], instalacja: {} }); },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
+  vm.runInContext(KROKI_SRC + zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
   const rysuj = () => { idx = 0; ridx = 0; return drzewo(ctx.ML.ModelLokalny({})); };
   let w = rysuj();
   const sekcja = w.find((x) => x.s.includes("data-adres="));

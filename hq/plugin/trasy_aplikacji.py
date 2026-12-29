@@ -10,8 +10,9 @@
   (nawyki.db, podpowiedzi.py) w budżecie 4 rzeczy; instalacja z historią pracy (`gotowosc.historia`) bez starterów.
 - `POST /podpowiedzi/{id}/reakcja` `{rodzaj, klucz}`: pokazana / kliknieta / odrzucona / nigdy; 204, idempotentne po
   `klucz`; nieznana podpowiedź = 409 `nieznana`. Ochrona zapisu (CSRF) z routera wtyczki (`ochrona.Trasa`).
-- `POST /app/poznanie` `{imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele}`: pierwsze spotkanie bez modelu
-  → USER.md (aplikacja.zapisz_poznanie); odpowiedź `{wlasciciel, gotowosc}`. Treści nie logujemy.
+- `POST /app/poznanie` `{imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele, historia, jezyk, poprawka}`: pierwsze
+  spotkanie bez modelu → USER.md i opowieść w skarbcu (aplikacja.zapisz_poznanie); odpowiedź `{wlasciciel, gotowosc}`.
+  Brak pola = zapisane zostaje; puste czyści je tylko przy `poprawka`. Treści nie logujemy. Odczyt: spotkanie.py.
 - `POST /app/glos` `{tekst, glos, tempo, jezyk}` → `audio/wav` z lokalnego lektora (glos.py); 503 `brak_glosu`, gdy
   w instalacji nie ma `jarvo-tts`, 502 `glos_blad`, gdy lektor nie zrobił pliku.
 - `POST /app/glos/przygotuj` `{teksty, glos, tempo, jezyk}` → 202 `{w_kolejce}`: stałe kwestie rozmowy w tle.
@@ -38,8 +39,9 @@
   `adres_zewnetrzny` (http poza tym komputerem i siecią prywatną), `brak_serwera`, `klucz`, `nie_openai`,
   `brak_modeli`; 503 `brak_instalacji`. Klucz (opcjonalny) idzie do .env jako LOCAL_AI_API_KEY i nie wraca.
 - `POST /app/pierwsza-sesja` `{jezyk}`: raz na instalację wątek „Pierwsza sesja” z wpisem systemowym i przebiegiem
-  Jarva (skill `pierwsza-sesja`, treść `aplikacja.PIERWSZA_PROSBA`, bez wiadomości właściciela); odpowiedź
-  `{watek_id, nowa}`. Druga próba zwraca ten sam wątek (`nowa: false`; pusty `watek_id`, gdy wątek usunięto).
+  Jarva (skill `pierwsza-sesja`, treść `aplikacja.pierwsza_prosba`, bez wiadomości właściciela); odpowiedź
+  `{watek_id, nowa}`. Druga próba zwraca ten sam wątek (`nowa: false`; pusty `watek_id`, gdy wątek usunięto), a po
+  odmowie modelu rusza w nim jeszcze raz (pierwsza_sesja.py). Język z żądania trafia do USER.md.
   Bez podłączonego modelu 409 `brak_modelu`, bez imienia w USER.md 409 `brak_profilu`.
 - `GET /app/agenci`: agenci właściciela i stan ich wdrożenia (aplikacja.AgenciWlasni, jarvo/agenci.py);
   `POST /app/agenci` `{nazwa, rola, instrukcja}`: nowy agent z własną rozmową (Ustawienia › Zespół › Nowy agent),
@@ -127,6 +129,9 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         zajecie: str = Field("", max_length=120)
         linki: list[LinkBody] = Field(default_factory=list, max_length=6)
         cele: list[str] = Field(default_factory=list, max_length=6)
+        historia: str | None = Field(None, max_length=m.aplikacja.HISTORIA_MAKS)
+        jezyk: Literal["pl", "en"] | None = None
+        poprawka: bool = False
 
     class GlosBody(trasy._Model):
         tekst: str = Field(..., min_length=1, max_length=400)
@@ -230,6 +235,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
             except Exception as exc:
                 log(f"jarvo-hq: GET /app rozmówcy: {type(exc).__name__}")
         return {
+            "instalacja": await asyncio.to_thread(gotowosc.instalacja),
             "wersja": hello().get("wersja", ""), "silnik": hello().get("silnik", "awaria"),
             "agenci": lista, "rozmowcy": rozmowcy, "wlasciciel": wlasciciel, "gotowosc": got,
             "ustawienia": {"limit_przebiegow": getattr(s, "limit", None), "upload_max": UPLOAD_MAX,
@@ -278,11 +284,12 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
     @trasa("POST", "/app/poznanie")
     @obsluga
     async def poznanie(request: Request):
-        body = await trasy.czytaj_cialo(request, PoznanieBody)
+        # 20 000 znaków opowieści, każdy zapisany w JSON jako para \\uXXXX, i reszta pól
+        body = await trasy.czytaj_cialo(request, PoznanieBody, maks=262_144)
         if not m.aplikacja.wiersz_poznania(body.imie, m.aplikacja.IMIE_MAKS):
             raise trasy.BladTrasy(422, "zle_dane", "Podaj imię.", "Enter your name.")
         try:
-            wlasciciel = await asyncio.to_thread(gotowosc.zapisz_poznanie, body.model_dump())
+            wlasciciel = await asyncio.to_thread(gotowosc.zapisz_poznanie, body.model_dump(exclude_unset=True))
         except OSError as exc:
             log(f"jarvo-hq: poznanie: zapis USER.md ({type(exc).__name__})")
             raise trasy.BladTrasy(500, "zapis", "Nie udało się zapisać profilu.", "Could not save the profile.") from None
@@ -663,7 +670,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
             raise trasy.BladTrasy(503, "silnik", "Rozmowy jeszcze startują. Spróbuj za chwilę.",
                                   "Conversations are still starting. Try again in a moment.")
         jest = m.aplikacja.pierwsza_sesja(gotowosc.pierwsza)
-        if jest:
+        if jest and not await asyncio.to_thread(gotowosc.sesja_odmowiona):
             return {"watek_id": await asyncio.to_thread(_istniejacy, sil, jest["watek_id"]), "nowa": False}
         gotowosc.odswiez()
         model = await asyncio.to_thread(gotowosc.model)
@@ -672,19 +679,35 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         if not (await asyncio.to_thread(gotowosc.wlasciciel)).get("imie"):
             raise trasy.BladTrasy(409, "brak_profilu", "Najpierw się poznajmy.", "Let's get to know each other first.")
         jezyk = body.jezyk
+        try:
+            await asyncio.to_thread(gotowosc.zapisz_jezyk, jezyk)
+            prosba = await asyncio.to_thread(gotowosc.pierwsza_prosba, jezyk)
+        except OSError as exc:
+            log(f"jarvo-hq: pierwsza sesja: zapis języka ({type(exc).__name__})")
+            raise trasy.BladTrasy(500, "zapis", "Nie udało się zacząć sesji.", "Could not start the session.") from None
 
         async def _r():
+            db, rej, hub = sil.db, sil.rejestr, sil.hub
             jest = m.aplikacja.pierwsza_sesja(gotowosc.pierwsza)    # dwa żądania naraz: drugie widzi zapis pierwszego
             if jest:
-                return {"watek_id": _istniejacy(sil, jest["watek_id"]), "nowa": False}
-            db, rej, hub = sil.db, sil.rejestr, sil.hub
+                wid = _istniejacy(sil, jest["watek_id"])
+                if not gotowosc.sesja_odmowiona():
+                    return {"watek_id": wid, "nowa": False}
+                if wid:                                              # model odmówił: jeszcze raz w tym samym wątku
+                    p = m.aplikacja._modul("pierwsza_sesja").ostatni(db.przebiegi_watku(wid), jest["wpis_id"])
+                    try:
+                        q = await rej.ponow(p["id"])
+                        log(f"jarvo-hq: pierwsza sesja: jeszcze raz, przebieg {q['id']}")
+                        return {"watek_id": wid, "nowa": False}
+                    except m.przebiegi.Blad as e:                    # nie ma już czego ponowić: sesja od nowa
+                        log(f"jarvo-hq: pierwsza sesja: bez ponowienia ({e.kod})")
             tekst = m.aplikacja.PIERWSZA_SYSTEM[jezyk]
             w = db.utworz_watek(tytul=m.aplikacja.PIERWSZA_TYTUL[jezyk], koordynator="jarvo", tytul_zrodlo="wlasciciel")
             wpis = db.dodaj_wpis(w["id"], rodzaj="system", tekst=tekst, dane={"typ": "pierwsza_sesja"})
-            m.aplikacja.zapisz_pierwsza_sesja(gotowosc.pierwsza, w["id"], wpis["utworzony_at"])
+            m.aplikacja.zapisz_pierwsza_sesja(gotowosc.pierwsza, w["id"], wpis["utworzony_at"], wpis["id"])
             hub.nadaj("watek.wpis", {"watek_id": w["id"], "wpis": wpis}, watek_id=w["id"])
             db.zapewnij_czlonka(w["id"], "jarvo")
-            p = rej.zlec(watek_id=w["id"], wpis_id=wpis["id"], agent="jarvo", prosba=m.aplikacja.PIERWSZA_PROSBA,
+            p = rej.zlec(watek_id=w["id"], wpis_id=wpis["id"], agent="jarvo", prosba=prosba,
                          zrodlo="system", lancuch_id=wpis["id"])
             db.aktywnosc(w["id"], at=wpis["utworzony_at"], podglad=tekst)
             hub.nadaj("watek.zmiana", {"watek": m.przebiegi.watek_krotki(db.watek(w["id"]) or w)})

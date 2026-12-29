@@ -2549,7 +2549,8 @@ RUTYNY = roz.aplikacja.Rutyny(log=_log_hq)
 GOTOWOSC = roz.aplikacja.Gotowosc(home=HOME, profil=HOME / "profiles" / "jarvo",
                                   user_md=core.JARVO_DIR / "knowledge" / "user" / "USER.md", api_base=API_BASE,
                                   rutyny=RUTYNY.dzialaja,
-                                  watki_z_odpowiedzia=lambda **kw: _silnik().db.watki_z_odpowiedzia(**kw))
+                                  watki_z_odpowiedzia=lambda **kw: _silnik().db.watki_z_odpowiedzia(**kw),
+                                  przebiegi_watku=lambda wid: _silnik().db.przebiegi_watku(wid))
 NAWYKI = roz.podpowiedzi.Nawyki(core.JARVO_DIR / "state" / "nawyki.db")
 GLOS = roz.glos.Glos(core.JARVO_DIR / "state" / "glos")   # głos Jarva w aplikacji (lokalny jarvo-tts, pamięć WAV)
 def _decyzje() -> list[dict]:
@@ -2584,6 +2585,10 @@ trasy_aplikacji.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci
                        mozg=MOZG, dostep=lambda: siec.dostep(siec.Sciezki(core.JARVO_DIR)), raporty=RAPORTY.licznik,
                        rutyny=RUTYNY, agenci_wlasni=roz.aplikacja.AgenciWlasni(), aplikacje=APLIKACJE.lista,
                        lokalne=LOKALNE, log=_log_hq)
+# pierwsze spotkanie (spotkanie.py): zapisane odpowiedzi do poprawienia i nagrania głosu z dysku instalacji
+_spotkanie = _load("jarvo_hq_spotkanie", "spotkanie.py")
+_spotkanie.dolacz(router, trasy=trasy_rozmow, ochrona=ochrona, gotowosc=GOTOWOSC, log=_log_hq,
+                  nagrania=_spotkanie.Nagrania(core.JARVO_DIR / "glos-spotkania"))
 # Mózg aplikacji (#/mozg): skarbiec Jarva i grafy z konfig/mozg.json instalacji (mozg_zrodla.py)
 _load("jarvo_hq_mozg_zrodla", "mozg_zrodla.py").dolacz(router, konfig=core.JARVO_DIR / "konfig" / "mozg.json", log=_log_hq)
 # Aktualizacje (#/aktualizacje): GET /raporty, POST /raporty/przeczytane

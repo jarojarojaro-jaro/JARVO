@@ -156,9 +156,26 @@ function useTrasa() {
   return useMemo(() => Trasa.parsuj(hash), [hash]);
 }
 
-// pierwsze spotkanie (37-poznajmy.js, pakiet „poznajmy”): otwarte, dopóki właściciel nie ma profilu i go nie pominął
+// pierwsze spotkanie (37-poznajmy.js, pakiet „poznajmy”): otwarte, dopóki właściciel nie ma profilu i go nie pominął;
+// profil zapisuje się przed pokazem „co umiemy”, więc po odświeżeniu w pokazie otwiera je szkic. Pamięć przeglądarki
+// jest wspólna dla adresu, a pod tym samym portem może stanąć inna instalacja (po `jarvo uninstall`, JARVO_ROOT): szkic
+// i „Dokończę później” niosą jej identyfikator z GET /app i cudze się nie liczą. „true” to zapis sprzed identyfikatora.
+const Instalacja = { id: "" };
 const POZNANIE_POMINIETE = "jarvo.poznanie.pominiete.v1";
-const poznanieOtwarte = (got) => !!got && !got.profil_wlasciciela && !Pamiec.wez(POZNANIE_POMINIETE, false);
+const POZNANIE_SZKIC = "jarvo.poznanie.szkic.v1";      // odpowiedzi i krok w tej przeglądarce, dopóki spotkanie trwa
+const poznaniePominiete = () => { const p = Pamiec.wez(POZNANIE_POMINIETE, false); return p === true || (!!p && p === Instalacja.id); };
+function szkicPoznania() {
+  const s = Pamiec.wez(POZNANIE_SZKIC, null);
+  return s && (s.instalacja || "") === Instalacja.id ? s : null;
+}
+const poznanieOtwarte = (got) => !!got && !poznaniePominiete() && (!got.profil_wlasciciela || !!(szkicPoznania() || {}).krok);
+// Język, który panel ustawia sam: nowej osobie pierwszy język przeglądarki (pl* = polski, każdy inny = angielski), a na
+// jej następnym urządzeniu ten z pierwszego spotkania. null = nic do zmiany: wybrany wcześniej albo spotkanie już było.
+function jezykNaStart({ gotowosc, wlasciciel }, wybrany, przegladarki) {
+  if (wybrany || !gotowosc) return null;
+  if (gotowosc.profil_wlasciciela) return wlasciciel && wlasciciel.jezyk === "en" ? "en" : null;
+  return poznanieOtwarte(gotowosc) ? (/^pl/i.test(przegladarki[0] || "") ? "pl" : "en") : null;
+}
 // pierwsze wejście bez adresu (#/): klucz rozmówcy, do którego idzie komputer, albo null (telefon, inny widok niż
 // start, otwarte pierwsze spotkanie: nowy właściciel najpierw odpowiada na pytania i podłącza mózg)
 function rozmowcaNaStart(got, telefon, widok, lista, ostatni) {

@@ -214,8 +214,13 @@ Object.assign(api, {
   aktualizacja: (action, gdy) => zadanie("POST", "/update", gdy ? { action, gdy } : { action }),
   podpowiedzi: (miejsce = "start") => zadanie("GET", `/podpowiedzi${zapytanieUrl({ miejsce })}`),
   reakcja: (id, rodzaj, klucz) => zadanie("POST", `/podpowiedzi/${kodujUrl(id)}/reakcja`, klucz ? { rodzaj, klucz } : { rodzaj }),
-  // pierwsze spotkanie (37-poznajmy.js): {imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele} → USER.md
+  // pierwsze spotkanie (37-poznajmy.js): {imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele, historia, jezyk,
+  // poprawka} → USER.md i opowieść w skarbcu; `poprawka` = pola były wczytane, więc puste czyści zapisane
   poznanie: (cialo) => zadanie("POST", "/app/poznanie", cialo),
+  // nagrania kwestii pierwszego spotkania z dysku instalacji (hq/plugin/spotkanie.py): spis {język: {kwestia: skrót}}
+  // i sam plik; fetch z kluczem panelu, bo na instalacji bez logowania zwykły adres pliku nie przechodzi
+  nagrania: () => zadanie("GET", "/app/glos/nagrania"),
+  nagranie: (jezyk, kwestia, skrot) => rawFetch(`${API_ROOT}/app/glos/nagrania/${kodujUrl(jezyk)}/${kodujUrl(kwestia)}?v=${kodujUrl(skrot)}`).then((r) => r.arrayBuffer()),
   // mózg z karty pierwszego spotkania i Ustawień › Model (hq/plugin/mozg.py): klucz API dowolnego dostawcy z rejestru
   // Hermesa (nigdy w dzienniku ani w odpowiedzi), program z subskrypcją przez ACP albo ChatGPT kodem urządzenia przez
   // trasy Hermesa; po zalogowaniu /app/mozg/chatgpt przełącza flotę na openai-codex

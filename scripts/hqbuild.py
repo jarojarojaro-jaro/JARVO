@@ -45,6 +45,8 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 # komendy po „/” w kompozytorze (docs/HQ.md „Komendy”): /model, /new, /stop, /usage, /status, /help
                 "komendy.py",
                 "aplikacja.py", "podpowiedzi.py", "glos.py", "mozg.py", "trasy_aplikacji.py",
+                # pierwsze spotkanie: opowieść w skarbcu, trasy odczytu i nagrań, sesja po odmowie modelu
+                "opowiesc.py", "spotkanie.py", "pierwsza_sesja.py",
                 # aplikacje agentów (docs/HQ.md „Aplikacje agentów”): manifest app/app.json profilu, polecenia z manifestu
                 "aplikacje_agentow.py",
                 # panel w sieci Tailscale: drugi nasłuch z logowaniem kluczem jednorazowym (docs/HQ.md „Panel w sieci”)
@@ -104,6 +106,9 @@ PAKIETY = {
     "edytor": {"pliki": ("43-*.js", "44-*.js", "45-*.js", "46-*.js", "47-*.js", "48-*.js", "49-*.js"), "zalezy": ()},
     # pierwsze spotkanie z lektorem (nowa instalacja) i Ustawienia: poza pierwszym wyświetleniem rozmowy
     "poznajmy": {"pliki": ("36-glos.js", "37-poznajmy.js"), "zalezy": ()},
+    # scena 16-bit pierwszego spotkania (budynek, postać, rekwizyty): wczytuje ją 37-poznajmy.js, Ustawienia nie
+    "budynek": {"pliki": ("37-budynek.js", "37-budynek-pokaz.js", "37-budynek-postac.js", "37-budynek-rekwizyty.js"),
+                "zalezy": ()},
     "ustawienia": {"pliki": ("62-ustawienia.js",), "zalezy": ()},
     "mozg": {"pliki": ("63-mozg-neuron.js", "63-mozg.js"), "zalezy": ()},
     # Aktualizacje (#/aktualizacje): archiwum raportów rutyn, poza pierwszym wyświetleniem rozmowy
@@ -625,6 +630,9 @@ def build_plugin(out: Path, fleet: fl.Fleet | None = None) -> Path:
     shutil.copytree(fl.REPO_ROOT / "branding" / "fonts", dash / "dist" / "fonts")
     # krój edytora filmów (Inter, OFL): zapas, gdy system nie ma SF Pro / Segoe UI / Roboto
     shutil.copytree(HQ / "web" / "fonts", dash / "dist" / "fonts", dirs_exist_ok=True)
+    # DM Sans pierwszego spotkania: te same pliki co na jarvo.pl (OFL)
+    for k in ("dmsans-latin.woff2", "dmsans-latin-ext.woff2", "OFL-DMSans.txt"):
+        shutil.copy2(fl.REPO_ROOT / "site" / "assets" / "fonts" / k, dash / "dist" / "fonts" / k)
     # biblioteka dźwięków CC0 edytora (scripts/dzwieki.py): menu Audio, odsłuch i kopia obok filmu przy dodaniu
     shutil.copytree(HQ / "web" / "dzwieki", dash / "dzwieki")
     # wspólne klucze floty: plugin pilnuje ich na bieżąco (skrypt jest też uruchamiany przy wdrożeniu)
