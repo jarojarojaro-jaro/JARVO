@@ -287,21 +287,29 @@ def polacz(tekst: str, slug: str, lista: list[dict], dopisek: str = "") -> tuple
     u_dostawcy = {m["id"] for m in lista}
     aktywne = {str(m.get("id")) for m in oczekiwane["providers"][slug]["models"] if isinstance(m, dict)}
     wynik, modele, wycofane, znane = [*linie[:pocz], *blok[:granice[0]]], [], [], set()
+    wpisy, ostatnie = [], {}
     for a, b in zip(granice, granice[1:]):
-        oryginal = linie[pocz + a:pocz + b]
         wpis = _wczytaj_yaml("".join(blok[a:b]))
         i = str(wpis[0]["id"]) if isinstance(wpis, list) and len(wpis) == 1 and isinstance(wpis[0], dict) \
             and wpis[0].get("id") is not None else None
         if i is None:
             raise BladListy("yaml")
-        if oryginal[0].startswith(ARCHIWUM) and (i in aktywne or i in znane):
-            wynik += oryginal                        # właściciel wpisał ten model na nowo: jego wpis wygrywa
+        wpisy.append((a, b, i, wpis[0]))
+        ostatnie[i] = a
+    for a, b, i, model in wpisy:
+        oryginal = linie[pocz + a:pocz + b]
+        if oryginal[0].startswith(ARCHIWUM) and (i in aktywne or a != ostatnie[i]):
+            # Po ponownym wycofaniu ręcznego wpisu dawny wariant pozostaje tylko komentarzem.
+            if i in aktywne and i not in u_dostawcy:
+                wynik += ["# " + x if x.startswith(ARCHIWUM) else x for x in oryginal]
+            else:
+                wynik += oryginal
             continue
         if i in znane:
             raise BladListy("yaml")
         znane.add(i)
         if i in u_dostawcy:
-            modele.append(wpis[0])
+            modele.append(model)
             wynik += blok[a:b]
         else:
             wycofane.append(i)
@@ -459,8 +467,12 @@ class Odswiezanie:
     def _z_kluczem_sesji(self, wpis: dict, proba: Callable[[dict[str, str]], list[str]]) -> list[str]:
         """Klucz tej samej zmiennej może być inny w każdej sesji: odmowa jednego nie przekreśla pozostałych."""
         zmienna, sprawdzone, blad = wpis.get("apiKey"), set(), None
+        dziedziczy = False
         for w in self.wpisy():
-            if getattr(w, "blad", "") or zmienna not in (getattr(w, "sekrety", None) or {}):
+            if getattr(w, "blad", ""):
+                continue
+            if zmienna not in (getattr(w, "sekrety", None) or {}):
+                dziedziczy = True
                 continue
             env = self.env(w)
             if not env.get(zmienna) or env[zmienna] in sprawdzone:
@@ -473,7 +485,9 @@ class Odswiezanie:
                     raise
                 blad = e
         if blad is not None:
-            raise blad
+            wspolny = os.environ.get(zmienna) if dziedziczy and isinstance(zmienna, str) else None
+            if not wspolny or wspolny in sprawdzone:
+                raise blad
         return proba({})
 
     def _jeden(self, slug: str, wpis: dict, env: dict[str, str]) -> list[str]:

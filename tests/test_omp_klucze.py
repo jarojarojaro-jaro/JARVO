@@ -83,7 +83,8 @@ def panel(tmp_path, monkeypatch):
     router = APIRouter(route_class=M.ochrona.Trasa)
     KO.dolacz(router, trasy=T.trasy, omp=M.omp_sesje, dane=dane, utajnij=M.ochrona.utajnij, log=s.logi.append,
               otworz=lambda req, timeout=None: s.dostawca(req, timeout), dom=tmp_path,
-              okna=lambda i: 1_000_000 if i == "claude-opus-5-5" else 0, po_zapisie=s.odswiezone.append, po_koncie=s.konta.append)
+              okna=lambda i: 1_000_000 if i == "claude-opus-5-5" else 0,
+              po_zapisie=lambda cel: s.odswiezone.append(cel), po_koncie=lambda cel: s.konta.append(cel))
     app.include_router(router, prefix=P)
     s.k = TestClient(app, headers={"X-Jarvo-Request": "1"})
     s.zapisz = lambda **cialo: s.k.post(f"{P}/omp/klucze", json={"sesja": "op", "klucz": KLUCZ, **cialo})
@@ -95,6 +96,20 @@ def _bez_klucza(s, odp) -> None:
     assert not any(KLUCZ in x for x in s.logi)
     assert KLUCZ not in (s.konfig / "sesje.json").read_text(encoding="utf-8")
     assert KLUCZ not in s.yml.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("awaria", ["konta", "odswiezone"])
+def test_awaria_odswiezenia_po_zapisie_nie_pozoruje_odmowy(panel, awaria):
+    class Niedostepne:
+        def append(self, cel):
+            raise OSError("awaria: " + KLUCZ)
+
+    setattr(panel, awaria, Niedostepne())
+    odp = panel.zapisz(dostawca="openai")
+    assert odp.status_code == 200 and odp.json()["wynik"]["dostawca_omp"] == "openai"
+    assert (panel.odswiezone == ["op"] if awaria == "konta" else panel.konta == ["openai"])
+    assert any("OSError" in tekst for tekst in panel.logi)
+    _bez_klucza(panel, odp)
 
 
 def test_klucz_w_sejfie_600_i_w_sekretach_sesji_bez_wartosci(panel):
@@ -113,7 +128,7 @@ def test_klucz_w_sejfie_600_i_w_sekretach_sesji_bez_wartosci(panel):
     z = panel.dostawca.zapytania[0]
     assert z["url"] == "https://api.openai.com/v1/models" and KLUCZ not in z["url"]
     assert z["naglowki"]["Authorization"] == f"Bearer {KLUCZ}"
-    assert panel.odswiezone == ["op"]
+    assert panel.odswiezone == ["op"] and panel.konta == ["openai"]
     # sesja omp dostaje go w środowisku procesu, a skrzynka przed turą widzi nowy klucz (inny odcisk = nowy proces omp)
     wpis = M.omp_sesje.wpisy(panel.dane, panel.dom)["op"]
     assert M.omp_sesje.env_sekretow(wpis) == {"OPENAI_API_KEY": KLUCZ}

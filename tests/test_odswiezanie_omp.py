@@ -147,6 +147,18 @@ def test_odmowa_jednej_sesji_nie_zatrzymuje_drugiej_a_powtorzony_klucz_idzie_raz
     assert "blad" not in s.o.stan()["fortytwo-api"] and s.modele()[-1]["id"] == "nowy"
 
 
+@pytest.mark.parametrize("dziedziczy", [False, True])
+def test_wspolny_dostawca_tylko_dla_sesji_z_dziedziczeniem(s, monkeypatch, dziedziczy):
+    s.sesja("op", "wygasly123")
+    if dziedziczy:
+        s.sesje["gpu"] = SimpleNamespace(blad="", sekrety={})
+    monkeypatch.setenv("FORTYTWO_API_KEY", KLUCZ)
+    s.d.odp = lambda k: _lista("fortytwo/laser-blue", "nowy") if k == KLUCZ else (401, "")
+    s.o.odswiez()
+    assert len(s.d.zapytania) == (2 if dziedziczy else 1)
+    assert any(m["id"] == "nowy" for m in s.modele()) is dziedziczy
+
+
 def test_tylko_modele_rozmowy_a_wpisany_recznie_zostaje(s):
     s.plik("      - id: whisper-1\n")
     s.d.odp = (200, {"data": [{"id": "whisper-1"}, {"id": "p/audio-chat", "kind": "chat"}, {"id": "x", "type": "embedding"},
@@ -200,7 +212,8 @@ def test_terminy_odstepy_po_bledzie_i_nowy_klucz(s):
     assert pyta() and s.o.stan()["fortytwo-api"]["bledy"] == 2
     s.czas += O.WYBOR_S
     assert not pyta()                                       # druga odmowa: następna próba po dwóch godzinach
-    s.o._zapomnij("fortytwo-api")
+    s.o.po_zapisie("fortytwo-api")
+    T.czekaj(lambda: "fortytwo-api" not in s.o.stan())
     s.d.odp = _lista("fortytwo/laser-blue")
     assert pyta() and "blad" not in s.o.stan()["fortytwo-api"]
 
@@ -245,6 +258,21 @@ def test_lista_z_serwera_przez_omp_z_kluczem_sesji(s, monkeypatch, wynik, odp, b
     m = {"model": "fortytwo-api/moj", "biezacy": True}
     s.o.oznacz([m], [], True)
     assert m.get("wycofany") is (None if blad else True)
+
+
+@pytest.mark.parametrize("przed", [True, False])
+def test_drugie_wycofanie_i_powrot_modelu_zachowuje_ostatnie_ustawienia(s, przed):
+    stare = "# jarvo:retired       - id: x\n# jarvo:retired         name: poprzednia\n"
+    moje = "      - id: x\n        name: nowa # moja\n        contextWindow: 12345\n"
+    s.plik((stare + moje if przed else moje + stare) + "      - id: y\n")
+    s.d.odp = _lista("y")
+    s.o.odswiez()
+    assert s.modele() == [{"id": "y"}]
+    s.czas += O.TLO_S
+    s.d.odp = _lista("x", "y")
+    s.o.odswiez()
+    assert s.modele() == [{"id": "x", "name": "nowa", "contextWindow": 12345}, {"id": "y"}]
+    assert "name: nowa # moja" in s.yml.read_text(encoding="utf-8")
 
 
 def test_reczny_wpis_wygrywa_z_archiwum_a_uszkodzony_plik_zostaje(s):

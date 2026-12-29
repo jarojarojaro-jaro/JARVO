@@ -74,6 +74,43 @@ def test_po_zerwaniu_polaczenia_komenda_konczy_sie_i_idzie_raz(c):
     assert c.ile.read_text() == "x\n" and len(_wpisy(c, wid)) == 1
 
 
+def test_zerwane_compact_dostaje_wynik_w_tejsamej_pozycji(c, monkeypatch):
+    c._stop.set()
+    c._skrzynka.join(5)
+    panel, wid = _panel(c), c.wid("s:op")
+    cialo = {"tekst": "/compact", "watek": wid, "klucz": secrets.token_hex(6)}
+    zapisane = threading.Event()
+    komenda = M.omp_sesje.komenda
+
+    def zapisz(*a):
+        wynik = komenda(*a)
+        zapisane.set()
+        return wynik
+
+    monkeypatch.setattr(M.omp_sesje, "komenda", zapisz)
+
+    async def przerwij():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=panel.app), base_url="http://t",
+                                     headers={"X-Jarvo-Request": "1"}) as k:
+            pierwsza = asyncio.create_task(k.post(f"{P}/komendy", json=cialo))
+            assert await asyncio.to_thread(zapisane.wait, 5)
+            pierwsza.cancel()
+            await asyncio.gather(pierwsza, return_exceptions=True)
+            return await k.post(f"{P}/komendy", json=cialo)
+
+    w = asyncio.run(przerwij()).json()["wpis"]
+    assert w["dane"]["trwa"]
+    c._stop.clear()
+    c._skrzynka = threading.Thread(target=c._petla_skrzynki, daemon=True)
+    c._skrzynka.start()
+    czekaj(lambda: not c.sil.db.wpis_po_kluczu(wid, cialo["klucz"])["dane"].get("trwa"))
+    final = panel.k.post(f"{P}/komendy", json=cialo).json()["wpis"]
+    assert final["id"] == w["id"] and final["dane"]["kompresja"]["po"] == 1200
+    assert len(_wpisy(c, wid)) == 1
+    rpc = [json.loads(x) for x in (c.atrapa_omp / "rpc.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert sum(x.get("type") == "compact" for x in rpc) == 1
+
+
 def test_spozniona_powtorka_cichego_wyboru_nie_cofa_nowszego(c):
     """Wybór modelu nie zostawia wpisu, więc powtórkę rozpoznaje pamięć odpowiedzi: stary klik nie wraca po nowszym."""
     modele = [{"model": f"anthropic/{m}", "provider": "anthropic", "nazwa": m} for m in ("a", "b")]
@@ -129,6 +166,54 @@ def test_compact_rozpoczety_przed_restartem_panelu_dostaje_wynik_raz(c, monkeypa
     assert not zgubiona["dane"]["ok"] and "restart" in zgubiona["dane"]["wynik"] and "restart" in zgubiona["dane"]["wynik_en"]
     rpc = [json.loads(x) for x in (c.atrapa_omp / "rpc.jsonl").read_text(encoding="utf-8").splitlines()]
     assert sum(x.get("type") == "compact" for x in rpc) == 1
+
+
+def test_compact_po_restarcie_przed_licznikiem_nie_rusza_drugi_raz(c):
+    c._stop.set()
+    c._skrzynka.join(5)
+    wid = c.wid("s:op")
+    w = c.sil.rejestr.omp.wpisy(c.home)["op"]
+    M.omp_sesje.komenda(w, "compact", "", "przedrestartem")
+    c.sil.db.dodaj_wpis(wid, rodzaj="system", tekst="/compact", klucz="przedrestartem", dane={
+        "typ": "komenda", "komenda": "compact", "polecenie": "/compact", "ok": True, "trwa": True})
+    panel = _panel(c)
+    r = panel.k.post(f"{P}/komendy", json={"tekst": "/compact", "watek": wid, "klucz": secrets.token_hex(6)})
+    assert "już trwa" in r.json()["wynik"]["wynik"] and "already running" in r.json()["wynik"]["wynik_en"]
+    assert [p.stem for p in M.omp_sesje.komendy_czekajace(w)] == ["przedrestartem"]
+    c._stop.clear()
+    c._skrzynka = threading.Thread(target=c._petla_skrzynki, daemon=True)
+    c._skrzynka.start()
+    czekaj(lambda: c.sil.db.wpis_po_kluczu(wid, "przedrestartem")["dane"].get("kompresja"))
+    rpc = [json.loads(x) for x in (c.atrapa_omp / "rpc.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert sum(x.get("type") == "compact" for x in rpc) == 1
+
+
+@pytest.mark.parametrize("awaria", ["odmowa", "urwany"])
+def test_ponowienie_po_bledzie_odczytu_wyniku_po_restarcie(c, monkeypatch, awaria):
+    wid = c.wid("s:op")
+    w = c.sil.rejestr.omp.wpisy(c.home)["op"]
+    w.katalogi()
+    plik = w.komendy / "zrobione" / "odczyt1.json"
+    M.omp_sesje.zapisz_atomowo(plik, {"stan": "gotowe", "wynik": "Zapisany wynik"})
+    c.sil.db.dodaj_wpis(wid, rodzaj="system", tekst="/compact", klucz="odczyt1", dane={
+        "typ": "komenda", "komenda": "compact", "polecenie": "/compact", "ok": True, "trwa": True})
+    panel = _panel(c)
+    czytaj = type(plik).read_text
+    odmow = [True]
+
+    def odczyt(p, *a, **kw):
+        if p == plik and odmow:
+            odmow.pop()
+            if awaria == "odmowa":
+                raise PermissionError()
+            return '{"wynik":'
+        return czytaj(p, *a, **kw)
+
+    monkeypatch.setattr(type(plik), "read_text", odczyt)
+    assert panel.k.get(f"{P}/rozmowy/{wid}/licznik").status_code == 200
+    czekaj(lambda: not c.sil.db.wpis_po_kluczu(wid, "odczyt1")["dane"].get("trwa"))
+    (wpis,) = _wpisy(c, wid)
+    assert wpis["dane"]["ok"] and wpis["dane"]["wynik"] == "Zapisany wynik"
 
 
 def test_komenda_po_restarcie_za_nowszymi_wpisami_nie_zostaje_na_trwa(c):
@@ -196,6 +281,12 @@ def test_model_i_wysilek_z_dwoch_kart_przez_trase(c, rozmowca):
                                      headers={"X-Jarvo-Request": "1"}, timeout=20) as k:
             return await asyncio.gather(*(k.post(f"{P}/komendy", json={"tekst": x, "watek": wid, "klucz": secrets.token_hex(6), "cicho": True})
                                           for x in teksty))
+    if rozmowca == "f:jarvo":
+        for teksty in (["/effort high", "/fast off"], ["/fast default", "/effort low"]):
+            for r in asyncio.run(para(teksty)):
+                assert r.json()["wynik"]["ok"], r.text
+            d = M.przebiegi.opcje_czlonka(c.sil.db, wid, "jarvo")
+            assert (d["wysilek"], d["fast"]) == (("high", False) if teksty[0] == "/effort high" else ("low", None))
     for i in range(6):
         model, wysilek = nazwy[i % 2], ("low", "high")[i % 2]
         teksty = [f"/model {model}", f"/effort {wysilek}"]

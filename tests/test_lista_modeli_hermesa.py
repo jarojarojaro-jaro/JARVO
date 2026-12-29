@@ -52,6 +52,27 @@ def _nazwy(o):
     return [m["model"] for m in o["modele"]]
 
 
+def test_zimna_lista_dwoch_rozmow_nie_dzieli_ustawien(h, monkeypatch):
+    start = K.Kontekst(h.k.sil, None, "jarvo", "Start")
+    rozmowa = K.Kontekst(h.k.sil, {"id": "w_druga"}, "jarvo", "Druga")
+    domyslne = asyncio.run(h.wyk.licznik(start))
+
+    async def licznik(k):
+        if k.watek:
+            return {**domyslne, "wysilek": "high", "fast": True, "fast_dostepny": True}
+        return domyslne
+
+    monkeypatch.setattr(h.wyk, "licznik", licznik)
+
+    async def scenariusz():
+        pierwszy, drugi = await asyncio.gather(h.wyk.opcje(start), h.wyk.opcje(rozmowa))
+        assert _nazwy(pierwszy) == _nazwy(drugi) == ["a", "b"] and h.brama.wolane == 1
+        assert (pierwszy["agent_nazwa"], pierwszy["wysilek"], pierwszy["fast"]) == ("Start", "", None)
+        assert (drugi["agent_nazwa"], drugi["wysilek"], drugi["fast"], drugi["fast_dostepny"]) == ("Druga", "high", True, True)
+
+    asyncio.run(scenariusz())
+
+
 def test_stara_lista_idzie_od_razu_a_nowa_po_odswiezeniu_w_tle(h):
     """325/1: brama odpowiada 0,5 s. Pierwsze otwarcie czeka, następne nigdy; starsza lista jest od razu, a świeża
     przychodzi przy dopytaniu. Kilka kart naraz to jedno pytanie do bramy."""

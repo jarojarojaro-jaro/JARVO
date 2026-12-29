@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Każda rozmowa pokazuje własny wysiłek i tryb szybki także przy pierwszym otwarciu, a po restarcie nie uruchamia drugi raz trwającej kompresji.
+- Przywrócony model odzyskuje ostatnie ręczne ustawienia, a awaria odświeżenia po zapisie konta nie oznacza nieudanego zapisu.
+
 - Kolejka pokazuje kroki i odpowiedź bieżącego pomocnika, a brak potwierdzenia wyniku nie wygląda jak sukces.
 
 - Odczyt długiego wyniku podagenta nie blokuje innych rozmów, a pierwsza historia w pustej rozmowie pojawia się bez odświeżenia i bez doliczania dawnych odpowiedzi.

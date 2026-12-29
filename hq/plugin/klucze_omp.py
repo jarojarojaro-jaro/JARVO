@@ -552,10 +552,13 @@ def dolacz(router, *, trasy, omp, dane: Path, utajnij: Callable[[str], str], log
                               "The key was not saved (panel error, details in the log).")
         log(f"jarvo-hq: klucz omp dla sesji {wynik['sesja']}: {wynik['dostawca_omp']} w zmiennej {wynik['zmienna']}"
             + (", dostawca dopisany do models.yml" if wynik["models_yml"] else ""))
-        if po_zapisie is not None:
-            po_zapisie(wynik["sesja"])
-        if po_koncie is not None:
-            po_koncie(wynik["dostawca_omp"])
+        # Zapis już jest trwały. Awaria odświeżenia katalogu nie oznacza odmowy zapisu ani nie pomija limitów.
+        for co, odswiez, cel in (("limity", po_koncie, wynik["dostawca_omp"]), ("katalog", po_zapisie, wynik["sesja"])):
+            if odswiez is not None:
+                try:
+                    odswiez(cel)
+                except (OSError, RuntimeError, ValueError) as e:
+                    log(f"jarvo-hq: klucz omp zapisany; nie udało się odświeżyć: {co} ({type(e).__name__})")
         return {"wynik": wynik}
 
     # ------------------------------------------------------------------------------------ logowanie subskrypcją

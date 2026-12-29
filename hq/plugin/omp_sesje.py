@@ -1449,15 +1449,17 @@ def wynik_komendy(w: Wpis, klucz: str) -> dict:
     wynik = {"stan": "brak", "wynik": "", "blad": None}
     if w.skrzynka is None:
         return wynik
-    for p, gotowa in ((w.komendy / "zrobione" / f"{klucz}.json", True), (w.komendy / f"{klucz}.json", False)):
+    plik = w.komendy / f"{klucz}.json"
+    gotowy = w.komendy / "zrobione" / plik.name
+    # Skrzynka zapisuje wynik i dopiero potem usuwa zgłoszenie. Plik mógł przejść między odczytami.
+    for p in (gotowy, plik, gotowy):
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
-            d = d if isinstance(d, dict) else {}
-        except OSError:
+        except FileNotFoundError:
             continue
-        except ValueError:
-            d = {}
-        if gotowa:
+        if not isinstance(d, dict) or (p == gotowy and "wynik" not in d and not d.get("blad")):
+            raise ValueError("Nieczytelny wynik komendy")
+        if p == gotowy:
             k = d.get("kompresja")
             return {"stan": "blad" if d.get("blad") else "gotowe", "wynik": str(d.get("wynik") or ""),
                     "blad": str(d["blad"]) if d.get("blad") else None,

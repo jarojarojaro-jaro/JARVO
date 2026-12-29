@@ -914,14 +914,14 @@ class Wykonawca:
             self._omp_trwa.setdefault(trwa, set()).add(k.klucz)
             k.sil.rejestr.zadanie(self._dokoncz_omp(k, nazwa, k.klucz, trwa, po_starcie=True))
 
-    async def _czekaj_na_komende(self, w, klucz: str, ile_s: float) -> dict | None:
+    async def _czekaj_na_komende(self, w, klucz: str, ile_s: float, *, po_starcie: bool = False) -> dict | None:
         koniec = time.monotonic() + ile_s
         while True:
             try:
                 st = await asyncio.to_thread(self.m.omp_sesje.wynik_komendy, w, klucz)
-            except Exception as exc:
-                st = {"stan": "blad", "blad": str(exc)[:200] or type(exc).__name__}
-            if st.get("stan") in ("gotowe", "blad"):
+            except (OSError, ValueError):
+                st = None                      # chwilowa odmowa odczytu to nie wynik ani brak komendy
+            if st and (st.get("stan") in ("gotowe", "blad") or (po_starcie and st.get("stan") == "brak")):
                 return st
             if time.monotonic() >= koniec:
                 return None
@@ -929,11 +929,11 @@ class Wykonawca:
 
     async def _dokoncz_omp(self, k: Kontekst, nazwa: str, klucz: str, trwa: tuple, po_starcie: bool = False) -> None:
         try:
-            if po_starcie and (await asyncio.to_thread(self.m.omp_sesje.wynik_komendy, k.wpis_omp, klucz)).get("stan") == "brak":
+            st = await self._czekaj_na_komende(k.wpis_omp, klucz, self.maks_s, po_starcie=po_starcie)
+            if st and st.get("stan") == "brak":
                 k.po_czasie(blad(f"{_kod('/' + nazwa)}: przerwał ją restart, skrzynka nie ma już tej komendy. Wyślij ją jeszcze raz.",
                                  f"{_kod('/' + nazwa)}: interrupted by a restart, the inbox no longer has it. Send it again."))
                 return
-            st = await self._czekaj_na_komende(k.wpis_omp, klucz, self.maks_s)
         finally:
             self._zwolnij_omp(trwa, klucz)
         wynik = self._wynik_omp(nazwa, st) if st is not None else blad(
@@ -1258,8 +1258,10 @@ class Wykonawca:
             if jest is None:
                 dane = await asyncio.shield(t)
                 nowe = self._opcje.get(klucz)        # odczyt zaczęty przed zmianą logowania: karta dopyta o nowszy
-                return dane if nowe is None or nowe["odcisk"] == odcisk else {**dane, "odswiezana": True}
-            if zmiana:
+                # Katalog może przygotowywać ekran startu lub inna rozmowa na tym samym modelu.
+                jest = {"dane": dane}
+                swieza = nowe is None or nowe["odcisk"] == odcisk
+            elif zmiana:
                 await asyncio.wait({t}, timeout=OPCJE_ZMIANA_S)
                 # W czasie oczekiwania inne rozmowy mogły wyprzeć tę listę z pamięci.
                 nowe = self._opcje.get(klucz, jest)
@@ -2000,12 +2002,21 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
 
     async def dokoncz_sprzed_restartu(k: Kontekst) -> None:
         """Wpisy, które po restarcie panelu zostały na „trwa” (na pętli silnika, raz na rozmowę i proces)."""
-        for wpis in await asyncio.to_thread(k.sil.db.trwajace_komendy, k.watek["id"]):
+        if not k.watek or k.zaplecze != "omp" or k.wpis_omp is None or getattr(k.wpis_omp, "blad", ""):
+            return
+        wid = k.watek["id"]
+        if wid in sprawdzone:
+            return
+        wpisy = await asyncio.to_thread(k.sil.db.trwajace_komendy, wid)
+        if wid in sprawdzone:                  # równoległy odczyt skończył się wcześniej
+            return
+        for wpis in wpisy:
             d = wpis["dane"]
             wspolne = {x: d.get(x) for x in ("typ", "komenda", "polecenie")}
             k2 = dataclasses.replace(k, klucz=wpis["klucz"])
             k2.po_czasie = functools.partial(dopisz_wynik, k2, wspolne)
             wyk.dokoncz_po_starcie(k2, str(d.get("komenda") or ""))
+        sprawdzone.add(wid)
 
     def tylko_panel(request: Request) -> None:
         skad = (request.headers.get("sec-fetch-site") or "").strip().lower()
@@ -2030,9 +2041,8 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
         tylko_panel(request)
         sil = s()
         k, _ = await asyncio.to_thread(kontekst, sil, wid, None)
-        if wid not in sprawdzone and k.zaplecze == "omp" and k.wpis_omp is not None and not getattr(k.wpis_omp, "blad", ""):
+        if k.zaplecze == "omp" and wid not in sprawdzone:
             await sil.wykonaj(dokoncz_sprzed_restartu(k))
-            sprawdzone.add(wid)
         return {"licznik": await wyk.licznik(k)}
 
     @trasa("GET", "/rozmowy/{wid}/opcje")
@@ -2072,7 +2082,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
         if body.watek:
             jest = await asyncio.to_thread(sil.db.wpis_po_kluczu, body.watek, body.klucz) \
                 if ochrona.WATEK_RE.fullmatch(body.watek) else None
-            if jest is not None:                   # powtórzone żądanie: ten sam wpis, bez drugiego wykonania
+            if jest is not None and not (jest.get("dane") or {}).get("trwa"):
                 return powtorka(jest)
         nazwa, args = p
         k, args = await asyncio.to_thread(kontekst, sil, body.watek, body.agent, args)
@@ -2085,6 +2095,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
         k.po_czasie = functools.partial(dopisz_wynik, k, wspolne) if k.watek else None
 
         async def _r():
+            await dokoncz_sprzed_restartu(k)       # karta może wysłać polecenie przed pierwszym odczytem licznika
             if k.watek:                            # pierwsza komenda mogła się skończyć między sprawdzeniem wyżej a tym
                 jest = await asyncio.to_thread(sil.db.wpis_po_kluczu, k.watek["id"], body.klucz)
                 if jest is not None:
