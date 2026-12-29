@@ -509,6 +509,59 @@ def rozmowa(p, sid):
 PO_CISZY = pl.CISZA_S + 60
 
 
+@pytest.mark.parametrize("jezyk,tytul,fakt,pytanie", [
+    ("pl", "Przenosiny magazynu", FAKT, "Kiedy przenosimy magazyn do Opola?"),
+    ("en", "Warehouse move", "We are moving the warehouse to Opole on March 14, 2027. Nowak signs the lease.",
+     "When is the warehouse moving to Opole?"),
+])
+def test_rozmowa_po_awarii_procesu_i_modelu_ma_jedno_zrodlo_w_nowej_sesji(
+        srodowisko, monkeypatch, jezyk, tytul, fakt, pytanie):
+    """Proces znika po zapisie tury, pierwszy wyciąg nie ma odpowiedzi, kolejny trafia do wyszukiwarki raz."""
+    _, home, sk, _ = srodowisko
+    if jezyk == "en":
+        sk.zapisz_plik("user/USER", "# USER\n\n- Language: English\n")
+    kod = """import os, sys
+sys.path.insert(0, sys.argv[1])
+from test_wiedza_plugin import pl
+p = pl.SkarbiecProvider()
+p.initialize('przed-awaria', hermes_home=sys.argv[2], platform='api_server', agent_context='primary')
+p.sync_turn(sys.argv[3], 'OK')
+p.sync_turn(sys.argv[4], 'OK')
+os._exit(37)
+"""
+    proces = subprocess.run([sys.executable, "-I", "-c", kod, str(REPO / "tests"), str(home), pytanie, fakt],
+                            capture_output=True, timeout=30)
+    assert proces.returncode == 37, proces.stderr
+    m = ustaw_model(monkeypatch, TimeoutError("provider timeout"))
+    po = dostawca(home, "zastepca")
+    pozniej = time.time() + PO_CISZY
+    po._obieg_ciszy(pozniej)
+    assert len(m.wolania) == 1 and fakt in m.wolania[0] and not szkice(sk)
+    po.shutdown()
+    m.odp = f"## Facts\n- {fakt}\nTitle: {tytul}" if jezyk == "en" else WYCIAG
+    po = dostawca(home, "ponowienie")
+    po._obieg_ciszy(pozniej + 3600)
+    assert len(m.wolania) == 2 and fakt in m.wolania[1] and len(szkice(sk)) == 1
+    zrodlo, = (sk.root / "zrodla/rozmowy").glob("*.md")
+    assert fakt in zrodlo.read_text(encoding="utf-8")
+    cel = "projekty/" + tytul.lower()
+
+    def kompiluj(system, user):
+        assert fakt in user
+        return json.dumps(wynik(sciezka=cel, typ="projekt", tytul=tytul, streszczenie=fakt, tresc=fakt))
+
+    raport = k.Kompilacja(sk, kompiluj).uruchom()
+    assert raport["bledy"] == 0 and raport["nowe"] == 1 and not szkice(sk)
+    czytelnik = dostawca(home, "kolejna-rozmowa")
+    czytelnik._obieg_ciszy(pozniej + 7200)
+    assert len(m.wolania) == 2 and not szkice(sk)
+    trafienia = json.loads(czytelnik.handle_tool_call("wiedza_szukaj", {"zapytanie": pytanie}))
+    assert cel in [r["sciezka"] for r in trafienia["wyniki"]]
+    notatka = json.loads(czytelnik.handle_tool_call("wiedza_czytaj", {"sciezka": cel}))
+    assert fakt in notatka["tresc"] and zrodlo.stem in notatka["frontmatter"]["zrodlo"]
+    assert "Nowak" in czytelnik.prefetch(pytanie)
+
+
 def test_rozmowa_sprzed_restartu_trafia_do_skarbca_raz(srodowisko, monkeypatch):
     """Brama wstała po restarcie, a właściciel zaczął inną rozmowę: przerwana i tak daje jeden szkic, choć instancji
     dostawcy jest kilka i zaglądają po nią naraz."""
