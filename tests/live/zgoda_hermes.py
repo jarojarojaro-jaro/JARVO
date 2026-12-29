@@ -210,7 +210,12 @@ def dwie_naraz(s: Swiat) -> None:
                 s.restart()
             zostala = czeka(pid, 1)
             assert list(zostala) == [y] and zostala[y]["request_id"] == z[y]["request_id"], zostala
-            assert s.odpowiedz(pid, z[x], "once").status_code == 409
+            # Ta sama odpowiedź ponowiona po utracie potwierdzenia nie może powtórzyć operacji.
+            if not restart:
+                assert s.odpowiedz(pid, z[x], wx).status_code == 200
+            inna = "deny" if wx == "once" else "once"
+            assert s.odpowiedz(pid, z[x], inna).status_code == 409
+            assert list(czeka(pid, 1)) == [y]
             assert s.odpowiedz(pid, z[y], wy).status_code == 200
         s.do_stanu(pid, "gotowe", czas=60)
         jest = sorted(ksiega.read_text(encoding="utf-8").splitlines()) if ksiega.exists() else []

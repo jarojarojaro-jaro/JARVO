@@ -67,7 +67,8 @@ GLOS_CICHO = json.dumps({"glos": "meski", "tempo": "normalnie", "cisza": True})
 STRUMIEN = re.compile(r"/api/plugins/jarvo-hq/strumien\?")
 TOKEN = re.compile(r'window\.__HERMES_SESSION_TOKEN__="([^"]+)"')
 OSOBA = {"imie": "Ola", "firma": "Piekarnia Złoty Kłos", "zajecie": "chleb na zakwasie",
-         "linki": "zlotyklos.pl @zloty.klos", "strona": "zlotyklos.pl"}
+         "linki": "zlotyklos.pl @zloty.klos", "strona": "zlotyklos.pl",
+         "historia": "Piekarnia w Gdańsku.\n\nNajwięcej czasu zabiera mi grafik w Excelu."}
 # odpowiedź atrapy na prośbę „[Pierwsza sesja]” (aplikacja.PIERWSZA_PROSBA): treść do zrzutów zamiast echa prośby
 ODPOWIEDZ = ("Cześć, Ola! Mam już Twój profil, więc zaczynamy pierwszą sesję.\n\n"
              "Zlecam trzy karty naraz:\n\n"
@@ -167,6 +168,7 @@ class Stan:
         jd = u.jarvo_dane
         self.u = u
         self.pliki = {"user_md": jd / "knowledge" / "user" / "USER.md",
+                      "opowiesc": jd / "knowledge" / "user" / "opowieść właściciela.md",
                       "config_jarvo": u.dane / "profiles" / "jarvo" / "config.yaml",
                       "pierwsza": jd / "state" / "pierwsza-sesja.json"}
         self.kopie = {k: (p.read_bytes() if p.is_file() else None) for k, p in self.pliki.items()}
@@ -364,6 +366,17 @@ def punkt_wejscie(ctx, strona, base: str, sledz: dict) -> dict:
     return {**stan, "strumien": len(sledz["strumien"]), "menu_jarvo": jarvo, "bez_aktualizacji_hermesa": True}
 
 
+def enter(strona, selektor: str) -> None:
+    """Naciska przycisk Enterem: przez 0,4 s po zmianie ekranu pierwsze spotkanie nie liczy kliknięć myszą (dwuklik)."""
+    strona.locator(selektor).press("Enter", timeout=15000)
+
+
+def ustoi(strona) -> None:
+    """Czeka na koniec animacji wejścia (treść ekranu wjeżdża razem z windą); animacje bez końca się nie liczą."""
+    strona.wait_for_function("""() => document.getAnimations().every((a) => a.playState !== 'running'
+        || a.effect.getTiming().iterations === Infinity)""", timeout=15000)
+
+
 def punkt_poznanie(strona, base: str, token: str, stan: Stan, wyniki: Path, zrzuty: list) -> dict:
     przed = (stan.kopie["user_md"] or b"").decode("utf-8", "replace")
     musi(not re.search(r"Imię / jak się zwracać:[ \t]*[^\s<]", przed),
@@ -381,68 +394,87 @@ def punkt_poznanie(strona, base: str, token: str, stan: Stan, wyniki: Path, zrzu
     musi(not polaczony, "profil jarvo ma już podłączony model: pierwsze spotkanie zaczęłoby prawdziwą pierwszą sesję "
                         "(test potrzebuje świeżej instalacji bez mózgu)")
     strona.goto(base + "/jarvo#/")
-    # powitanie: robot i „Cześć. Jestem Jarvo.” wchodzą animacją, po chwili samo przechodzi do pytania o imię
-    strona.wait_for_selector('.j-poz[data-krok="witaj"] [data-intro]', timeout=30000)
-    strona.wait_for_timeout(2600)
+    # powitanie: ciemny hol i „Zapal światło”; imię na szyldzie; zajęcie, firma z linkami, co najważniejsze (jeden ruch)
+    # i dodatek z opowieścią, z której Jarvo zapisuje na tablicy miasto i narzędzie
+    dalej = '.j-poz-tresc button[type="submit"]'
+    strona.wait_for_selector('.j-poz[data-krok="witaj"] [data-swiatlo]', timeout=30000)
+    jezyk = strona.get_attribute(".j-poz [data-jezyk]", "data-jezyk")
+    musi(jezyk == "pl", f"spotkanie w przeglądarce pl-PL nie jest po polsku: {jezyk}")
+    ustoi(strona)
     zrzuty.append(zrzut(strona, wyniki, "poznanie-witaj"))
-    strona.wait_for_selector('.j-poz[data-krok="imie"]', timeout=15000)
-    musi("nazywasz" in strona.inner_text(".j-poz-mowa p.is-pytanie") or "name" in strona.inner_text(
-        ".j-poz-mowa p.is-pytanie"), "po powitaniu nie ma pytania o imię")
-    strona.fill(".j-poz-pole input", OSOBA["imie"])
-    strona.click('.j-poz button[type="submit"]')
-    strona.wait_for_selector('.j-poz[data-krok="firma"]', timeout=10000)
-    strona.locator(".j-poz-pole input").nth(0).fill(OSOBA["firma"])
-    strona.locator(".j-poz-pole input").nth(1).fill(OSOBA["zajecie"])
-    strona.click('.j-poz button[type="submit"]')
-    strona.wait_for_selector('.j-poz[data-krok="linki"]', timeout=10000)
-    strona.fill(".j-poz-pole textarea", OSOBA["linki"])
-    strona.wait_for_selector(".j-poz-znacznik", timeout=10000)
-    strona.click('.j-poz button[type="submit"]')
-    strona.wait_for_selector('.j-poz[data-krok="cele"]', timeout=10000)
-    strona.click(".j-poz-cel >> nth=0")
-    strona.wait_for_timeout(400)
-    zrzuty.append(zrzut(strona, wyniki, "poznanie-zdanie"))
-    strona.click('.j-poz button[type="submit"]')
+    strona.click("[data-swiatlo]")
+    strona.wait_for_selector('.j-poz[data-krok="imie"] [data-imie]', timeout=15000)
+    naglowek = strona.locator(".j-poz h1")
+    musi(re.search("imię|name", naglowek.get_attribute("aria-label") or ""), "po zapaleniu światła nie ma pytania o imię")
+    strona.fill("[data-imie]", OSOBA["imie"])
+    enter(strona, dalej)
+    strona.fill("[data-zajecie]", OSOBA["zajecie"], timeout=10000)
+    enter(strona, dalej)
+    enter(strona, '[data-firma="tak"]')
+    strona.fill("[data-firma-nazwa]", OSOBA["firma"], timeout=10000)
+    strona.fill("[data-firma-linki]", OSOBA["linki"])
+    strona.wait_for_selector('.j-tab [data-kartka="instagram"]', timeout=10000)
+    enter(strona, dalej)
+    enter(strona, '[data-wybor="klienci"]')
+    strona.fill("[data-historia]", OSOBA["historia"], timeout=10000)
+    for rodzaj in ("miejsce", "narzedzie"):
+        strona.wait_for_selector(f'.j-tab [data-kartka="{rodzaj}"]', timeout=10000)
+    ustoi(strona)
+    zrzuty.append(zrzut(strona, wyniki, "poznanie-opowiesc"))
+    # `title` ma cały wpis: na tablicy długi wpis stoi w kilku wierszach
+    kartki = strona.locator(".j-tab [data-kartka] b").evaluate_all("(wpisy) => wpisy.map((b) => b.title)")
+    musi(OSOBA["firma"] in kartki and OSOBA["strona"] in kartki, f"zapiski na tablicy: {kartki}")
+    # szkic przeżywa odświeżenie strony
+    strona.reload()
+    strona.wait_for_selector("[data-historia]:focus", timeout=30000)      # spotkanie samo daje fokus polu odpowiedzi
+    musi(strona.input_value("[data-historia]") == OSOBA["historia"], "szkic opowieści zginął po odświeżeniu")
+    enter(strona, dalej)
+    # pokaz „co umiemy”: cztery pokoje, odpowiedzi są już zapisane, „Dalej” działa od razu
+    strona.wait_for_selector('.j-poz[data-krok="pokaz"] [data-pokaz="komputer"]', timeout=15000)
+    ustoi(strona)
+    zrzuty.append(zrzut(strona, wyniki, "poznanie-pokaz"))
+    enter(strona, dalej)
     strona.wait_for_selector('.j-poz[data-krok="mozg"]', timeout=15000)
     plik = stan.pliki["user_md"].read_text(encoding="utf-8")
     brak = [x for x in (f"Imię / jak się zwracać: {OSOBA['imie']}", f"Czym się zajmuję: {OSOBA['zajecie']}",
                         f"{OSOBA['firma']} → {OSOBA['strona']}", "Instagram: @zloty.klos") if x not in plik]
     musi(not brak, f"USER.md po pierwszym spotkaniu bez: {brak}")
     musi(re.search(r"\n## Cele[^\n]*\n- \S", plik), "USER.md bez celu z listy")
-    zdanie = strona.inner_text(".j-poz-zd")
-    musi(OSOBA["firma"] in zdanie, f"zdanie pierwszego spotkania: {zdanie[:200]}")
-    return {"user_md": "imię, firma, zajęcie, strona, Instagram, cel", "zdanie": zdanie[:160]}
+    status, d = zadanie(base, token, "GET", "/api/plugins/jarvo-hq/app/poznanie")
+    musi(status == 200 and (d or {}).get("historia") == OSOBA["historia"], f"GET /app/poznanie bez opowieści: {status}")
+    return {"user_md": "imię, firma, zajęcie, strona, Instagram, cel", "historia": "słowo w słowo", "kartki": kartki}
 
 
 def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict:
     kupony = strona.locator(".j-poz-kupon")
-    musi([kupony.nth(i).get_attribute("data-kupon") for i in range(min(kupony.count(), 3))] ==
-         ["lokalny", "chatgpt", "klucz"], "karta mózgu bez kuponów: model na tym komputerze, ChatGPT, klucz API")
+    rodzaje = kupony.evaluate_all("ks => ks.map(k => k.dataset.kupon)")
+    musi(rodzaje in (["chatgpt", "lokalny", "klucz"], ["chatgpt", "lokalny", "cli", "klucz"]),
+         "karta mózgu bez odpowiedzi: konto ChatGPT, model na tym komputerze, klucz API")
+    ustoi(strona)
     zrzuty.append(zrzut(strona, wyniki, "mozg-karta"))
     out = {}
     # ChatGPT kodem urządzenia: do ekranu z kodem; atrapa tras Hermesa albo (--prawdziwy-chatgpt) prawdziwe OpenAI
     if not prawdziwy:
-        ctx.route("**/api/providers/oauth/openai-codex/start", lambda r: r.fulfill(
-            status=200, content_type="application/json", body=json.dumps(OAUTH_START)))
-        ctx.route("**/api/providers/oauth/openai-codex/poll/**", lambda r: r.fulfill(
-            status=200, content_type="application/json", body=json.dumps({"status": "pending"})))
-        ctx.route("**/api/providers/oauth/sessions/**", lambda r: r.fulfill(
-            status=200, content_type="application/json", body=json.dumps({"ok": True})))
-    strona.locator('.j-poz-kupon[data-kupon="chatgpt"]').click()
-    strona.click(".j-mozg-tresc .j-btn-glowny")
+        for trasa, cialo in (("openai-codex/start", OAUTH_START), ("openai-codex/poll/**", {"status": "pending"}),
+                             ("sessions/**", {"ok": True})):
+            ctx.route(f"**/api/providers/oauth/{trasa}", (lambda c: lambda r: r.fulfill(   # handler z jednym parametrem
+                status=200, content_type="application/json", body=json.dumps(c)))(cialo))
+    # najprostsza droga jest wybrana od razu: logowanie jednym przyciskiem w polu szczegółów pod wierszami
+    musi(strona.get_attribute('.j-poz-kupon[data-kupon="chatgpt"]', "aria-pressed") == "true", "konto ChatGPT nie jest otwarte od razu")
+    enter(strona, ".j-mozg-panel .j-btn-glowny")
     strona.wait_for_selector(".j-mozg-kod", timeout=30000)
     kod = strona.inner_text(".j-mozg-kod").strip()
     musi(len(kod) >= 4, "karta ChatGPT bez kodu urządzenia")
     musi(strona.locator(".j-mozg-czeka").count() == 1, "karta ChatGPT nie czeka na zalogowanie")
-    for s in ctx.pages:                           # okno strony OpenAI otwarte przez kartę (blokada okien w teście)
-        if s is not strona:
-            s.close()
+    for s in [x for x in ctx.pages if x is not strona]:      # okno strony OpenAI otwarte przez kartę
+        s.close()
     zrzuty.append(zrzut(strona, wyniki, "mozg-chatgpt"))
     out["chatgpt"] = "kod urządzenia na ekranie" + (" (prawdziwe OpenAI)" if prawdziwy else " (atrapa OAuth)")
     # klucz API: dostawca po przedrostku od razu pod polem, nieznany kształt, odrzucony klucz z komunikatem
-    strona.locator('.j-poz-kupon[data-kupon="klucz"]').click()
+    enter(strona, '.j-poz-kupon[data-kupon="klucz"]')
     pole = strona.locator("[data-klucz]")
     pole.wait_for(timeout=10000)
+    strona.wait_for_selector("[data-dostawca]:enabled", timeout=15000)      # lista dostawców z serwera
     rozpoznane = {}
     for klucz, nazwa in KLUCZE:
         pole.fill(klucz)
@@ -450,15 +482,14 @@ def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict
         musi(nazwa in rozpoznane[nazwa], f"klucz {klucz[:7]}…: pod polem „{rozpoznane[nazwa]}”, oczekiwane {nazwa}")
     pole.fill("abc-" + "d" * 30)
     musi(strona.locator(".j-mozg-o .j-poz-znacznik").count() == 0, "nieznany klucz rozpoznany jako dostawca")
-    musi(strona.locator(".j-poz-akcje .j-btn-glowny").is_disabled(), "„Podłącz” aktywne przy nieznanym kluczu")
+    musi(strona.locator(".j-mozg-tresc .j-btn-glowny").is_disabled(), "„Podłącz” aktywne przy nieznanym kluczu")
     ctx.route("**/api/plugins/jarvo-hq/app/klucz", lambda r: r.fulfill(
         status=422, content_type="application/json", body=json.dumps({"blad": {
-            "kod": "klucz_odrzucony", "komunikat": "OpenRouter nie przyjął tego klucza. Sprawdź, czy wkleiłeś go "
-            "w całości i czy jest aktywny.", "komunikat_en": "OpenRouter did not accept this key."}})))
+            "kod": "klucz_odrzucony", "komunikat": "OpenRouter nie przyjął tego klucza. Sprawdź, czy jest cały i aktywny.", "komunikat_en": "OpenRouter did not accept this key."}})))
     pole.fill(KLUCZE[1][0])
-    strona.click(".j-poz-akcje .j-btn-glowny")
-    strona.wait_for_selector(".j-mozg .j-poz-blad", timeout=15000)
-    blad = strona.inner_text(".j-mozg .j-poz-blad")
+    strona.click(".j-mozg-tresc .j-btn-glowny")
+    strona.wait_for_selector(".j-mozg-karta .j-poz-blad", timeout=15000)
+    blad = strona.inner_text(".j-mozg-karta .j-poz-blad")
     musi("nie przyjął" in blad, f"odrzucony klucz: {blad}")
     musi(pole.input_value() == KLUCZE[1][0], "pole klucza wyczyszczone po odrzuceniu (ma zostać do poprawy)")
     zrzuty.append(zrzut(strona, wyniki, "mozg-klucz"))
@@ -616,30 +647,21 @@ def punkt_restart(strona, base: str, u) -> dict:
 
 
 def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzuty: list,
-                 stan_plikow: Stan | None = None) -> dict:
+                 *, powitanie: bool = False) -> dict:
     stan = ctx.storage_state()
     for o in stan.get("origins") or []:            # motyw aplikacji „Jak w systemie” (rozstrzyga color_scheme)
         o["localStorage"] = [x for x in o.get("localStorage") or [] if x.get("name") != "jarvo.ustawienia.v1"]
-    # pierwsze spotkanie w każdym motywie i szerokości: na chwilę USER.md sprzed testu (bez imienia), potem z powrotem
-    user_md = stan_plikow.pliki["user_md"] if stan_plikow else None
-    pusty = stan_plikow.kopie["user_md"] if stan_plikow else None
-    po_tescie = user_md.read_bytes() if user_md is not None and user_md.is_file() else None
     eksport = None
     for motyw, schemat in (("jasny", "light"), ("ciemny", "dark")):
         for szer, wys in ((1440, 900), (390, 844)):
-            c = kontekst(browser, szer, wys, schemat, stan)
-            try:
+            with closing(kontekst(browser, szer, wys, schemat, stan)) as c:
                 s = c.new_page()
-                if pusty is not None and po_tescie is not None:
-                    user_md.write_bytes(pusty)
-                    try:
-                        s.goto(base + "/jarvo#/")
-                        s.wait_for_selector('.j-poz[data-krok="witaj"]', timeout=30000)
-                        s.wait_for_timeout(800)
-                        zrzuty.append(zrzut(s, wyniki, f"poznanie-{motyw}-{szer}"))
-                    finally:
-                        user_md.write_bytes(po_tescie)
-                # ekran startu pod „Nowa rozmowa”: z adresu #/ komputer przechodzi do ostatniego rozmówcy
+                if powitanie:
+                    s.goto(base + "/jarvo#/")
+                    s.wait_for_selector('.j-poz[data-krok="witaj"] [data-swiatlo]', timeout=30000)
+                    ustoi(s)
+                    zrzuty.append(zrzut(s, wyniki, f"poznanie-{motyw}-{szer}"))
+                    continue
                 s.goto(base + "/jarvo#/nowa")
                 s.wait_for_selector("[data-jarvo-korzen] .j-witaj", timeout=30000)
                 s.wait_for_timeout(1200)
@@ -660,8 +682,6 @@ def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzut
                     s.wait_for_selector("article.j-msg-ag[data-pozycja]", timeout=30000)
                     s.wait_for_timeout(1000)
                     zrzuty.append(zrzut(s, wyniki, f"sesja-{motyw}-{szer}"))
-            finally:
-                c.close()
     return {"zestaw": "jasny i ciemny, 1440 i 390 px", "eksport_rozmowcy": eksport}
 
 
@@ -730,8 +750,11 @@ def main(argv=None) -> int:
 
             krok("1", "wejście bez hasła, /jarvo, strumień z tokenem, bez „Aktualizuj Hermesa”",
                  lambda: punkt_wejscie(ctx, strona, base, sledz))
-            krok("2", "pierwsze spotkanie → USER.md, ekran „mózg”",
-                 lambda: punkt_poznanie(strona, base, token, stan, wyniki, raport["zrzuty"]))
+            def spotkanie():
+                if not wybrane or "5" in wybrane:
+                    punkt_zrzuty(browser, ctx, base, None, wyniki, raport["zrzuty"], powitanie=True)
+                return punkt_poznanie(strona, base, token, stan, wyniki, raport["zrzuty"])
+            krok("2", "pierwsze spotkanie, profil, opowieść i wybór modelu", spotkanie)
             krok("3", "karta mózgu: ChatGPT kodem urządzenia, klucz API z rozpoznaniem dostawcy",
                  lambda: punkt_mozg(ctx, strona, wyniki, raport["zrzuty"], a.prawdziwy_chatgpt))
             if not wybrane or "4" in wybrane:
@@ -740,7 +763,7 @@ def main(argv=None) -> int:
                      lambda: punkt_pierwsza_sesja(strona, u, atrapa, wyniki, raport["zrzuty"]))
             watek = (w or {}).get("watek")
             krok("5", "zrzuty: jasny i ciemny, 1440 i 390 px",
-                 lambda: punkt_zrzuty(browser, ctx, base, watek, wyniki, raport["zrzuty"], stan))
+                 lambda: punkt_zrzuty(browser, ctx, base, watek, wyniki, raport["zrzuty"]))
             sprzatanie: list = []
             if atrapa is not None:
                 krok("6", "pliki bez logowania: SVG jako data:, PDF i nowa karta przez :9120, „Odpal”, folder",

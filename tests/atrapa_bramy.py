@@ -220,8 +220,13 @@ class AtrapaBramy:
             sid, tytul = dane["id"], dane.get("title") or ""
             if self.sesja(agent, sid):
                 return _blad(409, "session_exists")
-            self._zapisz(agent, "INSERT INTO sessions (id, source, title, started_at, last_activity_at) "
-                                "VALUES (?, 'api_server', ?, ?, ?)", (sid, tytul, time.time(), time.time()))
+            try:
+                self._zapisz(agent, "INSERT INTO sessions (id, source, title, started_at, last_activity_at) "
+                                    "VALUES (?, 'api_server', ?, ?, ?)", (sid, tytul, time.time(), time.time()))
+            except sqlite3.IntegrityError as e:
+                if 'sessions.title' not in str(e):
+                    raise
+                return _blad(400, "invalid_title")
             return 201, {"id": sid, "title": tytul}, {}
         m = re.match(r"^/api/sessions/([^/]+)$", sciezka)
         if m and metoda == "PATCH":
@@ -229,7 +234,12 @@ class AtrapaBramy:
             if not self.sesja(agent, sid):
                 return _blad(404, "session_not_found")
             if "title" in dane:
-                self._zapisz(agent, "UPDATE sessions SET title = ? WHERE id = ?", (dane["title"], sid))
+                try:
+                    self._zapisz(agent, "UPDATE sessions SET title = ? WHERE id = ?", (dane["title"], sid))
+                except sqlite3.IntegrityError as e:
+                    if 'sessions.title' not in str(e):
+                        raise
+                    return _blad(400, "invalid_title")
             if "pinned" in dane:
                 self._zapisz(agent, "UPDATE sessions SET pinned = ? WHERE id = ?", (int(bool(dane["pinned"])), sid))
             return 200, self.sesja(agent, sid), {}
