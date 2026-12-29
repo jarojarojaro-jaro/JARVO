@@ -275,7 +275,7 @@ KLUCZE_TRESC = 1800               # znaków początku treści notatki w pytaniu 
 KLUCZE_WATKI = 3                  # wywołań modelu naraz przy nadrabianiu (jak ROWNOLEGLE kompilacji)
 KLUCZE_PACZKA = 20                # notatek na jeden zapis pliku kluczy przy nadrabianiu (przerwanie traci najwyżej porcję)
 KLUCZE_CZEKAJ_S = 60.0            # nadrabianie czeka tyle na blokadę skarbca przy zapisie porcji (kompilacja trwa minuty)
-WERSJA_INDEKSU = "6-classic"      # dodatkowe formy słów z ł; inna wersja wymaga odbudowy pochodnej tabeli FTS
+WERSJA_INDEKSU = "7-classic"      # tytuły i streszczenia z zachowanymi podkreślnikami w nazwach
 INDEKS_SWIEZY_S = 20.0            # przypomnienie przed turą bez przeglądu plików, gdy dowolny proces odświeżył indeks tyle
                                   # sekund temu (Indeks.odswiez_przed_tura): przegląd to ok. 100 ms przy 2 000 notatek,
                                   # a notatka zmieniona w tym czasie wraca w przypomnieniu najpóźniej po INDEKS_SWIEZY_S
@@ -801,10 +801,14 @@ def zawiera_sekret(text: str) -> str | None:
     return None
 
 
+# Treść w kodzie jest dosłowna. Poza nim podkreślenie ma parę i nie jest częścią ścieżki ani rozszerzenia.
+_WYROZNIENIE = re.compile(r"`([^`\n]+)`|(?<![\w/\\])(_{1,2})(?![\s_])([^`\n]+?)(?<![\s_])\2(?![\w/\\]|\.\w)|\*+|`")
+
+
 def bez_markdown(s: str) -> str:
     s = LINK_RE.sub(lambda m: (m.group(3) or m.group(1)).strip(), s)
     s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)
-    return re.sub(r"[*`]+|(?<!\w)_+|_+(?!\w)", "", s).strip()
+    return _WYROZNIENIE.sub(lambda m: m[1] or (m[3] or "").replace("*", ""), s).strip()
 
 
 def zastap_blok(text: str, nazwa: str, tresc: str) -> str:
