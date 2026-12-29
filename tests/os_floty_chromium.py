@@ -15,7 +15,7 @@ import uvicorn
 from fastapi import APIRouter, FastAPI
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 import test_flota_obraz as F
 from conftest import REPO
@@ -122,6 +122,14 @@ ReactDOM.createRoot(document.querySelector('main')).render(React.createElement(W
             s.db.zamknij()
 
 
+def _wiersz(st, id_, tekst):
+    """Wiersz listy dnia na ekranie, z widocznym tekstem (poza ekranem przeglądarka go nie rysuje: content-visibility)."""
+    w = st.locator(f'.j-osf-w[data-zadanie="{id_}"]')
+    w.scroll_into_view_if_needed()
+    expect(w).to_contain_text(tekst, use_inner_text=True, ignore_case=True)
+    return w
+
+
 @pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])
 def test_os_teraz(os_, jezyk, szerokosc):
     pl = jezyk == "pl"
@@ -159,9 +167,9 @@ def test_os_teraz(os_, jezyk, szerokosc):
         # praca w toku stoi raz (na górze), a w liście dnia jest kolejka i to, co skończone; meldunek zwinięty
         lista = st.locator(".j-osf-w")
         assert sorted(w.get_attribute("data-zadanie") for w in lista.all()) == ["p:g", "p:q"]
-        assert ("czeka w kolejce" if pl else "queued") in st.inner_text('[data-zadanie="p:q"]').lower()
+        _wiersz(st, "p:q", "czeka w kolejce" if pl else "queued")
         st.get_by_role("button", name="Meldunki automatów" if pl else "Automatic messages").click()
-        assert "Automat Operatora" in st.inner_text('[data-zadanie="p:m"]')
+        _wiersz(st, "p:m", "Automat Operatora")
         # szczegóły po dotknięciu klawiaturą
         st.locator('[data-praca="s:op/Testy"] button').focus()
         st.keyboard.press("Enter")
@@ -177,11 +185,11 @@ def test_os_teraz(os_, jezyk, szerokosc):
         st.evaluate("location.hash = '#/os'")
         st.wait_for_selector('[data-praca="sesja:x"]')
         # zleceniem są słowa właściciela, a w szczegółach jest też cała wiadomość z cytatem
-        wpis = st.locator('.j-osf-w[data-zadanie="p:g"]')
+        wpis = _wiersz(st, "p:g", "Sprawdź pocztę")
         assert "FV/2026/99" not in wpis.inner_text()
         wpis.locator("button").first.click()
         st.wait_for_selector("text=FV/2026/99")
-        assert ("Cała wiadomość z wklejonym cytatem" if pl else "Whole message with the pasted quote").lower() in wpis.inner_text().lower()
+        _wiersz(st, "p:g", "Cała wiadomość z wklejonym cytatem" if pl else "Whole message with the pasted quote")
         # serwer przestaje odpowiadać: obraz starzeje się sam, a praca w toku wraca na listę dnia
         d = json.loads((os_.s.state / "flota-teraz.json").read_text(encoding="utf-8"))
         d["at"] = time.time() - 36
