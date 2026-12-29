@@ -173,12 +173,11 @@ class _Usuwanie:
         self.sil, self.db, self.brama, self.wid, self.inbox = sil, sil.db, sil.brama, wid, inbox
         self.home = Path(sil.home)
         self.od = zalozona(wid) - ZAKLADKA
-        sesje, self.pliki = self.db.slady_proby(wid)
+        sesje = self.db.sesje_proby(wid)
         self.karty: dict[Karta, dict] = {}
         dziennik = json.loads(self.db.meta(META + wid) or "{}")
         self.sesje = {(a, s) for a, s in [*sesje, *map(tuple, dziennik.get("sesje", ()))] if self._nasza(a, s)}
         self.znane: set[Karta] = {tuple(k) for k in dziennik.get("karty", ())}
-        self.pliki.update(dziennik.get("pliki", {}))
 
     def _nasza(self, profil: str, sid: str) -> bool:
         """Sesja innej rozmowy panelu nigdy nie jest śladem tej próby, choćby od niej pochodziła."""
@@ -192,7 +191,7 @@ class _Usuwanie:
 
     def _zapisz(self) -> None:
         self.db.ustaw_meta(META + self.wid, json.dumps(
-            {"sesje": sorted(self.sesje), "karty": sorted(self.znane), "pliki": self.pliki}, ensure_ascii=False))
+            {"sesje": sorted(self.sesje), "karty": sorted(self.znane)}, ensure_ascii=False))
 
     async def _sesje_profilu(self, profil: str) -> dict[str, dict]:
         """Sesje profilu czynne od założenia próby, z potomnymi. Brama daje je od ostatnio czynnej, a przypięte
@@ -266,7 +265,7 @@ class _Usuwanie:
                 await self._zbierz()
         if self.znane:
             await asyncio.to_thread(usun_karty, self.home, self.znane)
-        await asyncio.to_thread(usun_pliki, self.inbox, self.pliki, self.od)
+        await asyncio.to_thread(self.db.usun_pliki_proby, self.wid, self.inbox, self.od)
 
 
 async def usun(sil, wid: str, inbox: Path | str) -> None:

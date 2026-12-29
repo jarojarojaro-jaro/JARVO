@@ -116,9 +116,9 @@ def test_proba_od_menu_do_usuniecia(panel, jezyk, szer, wys):
     telefon = szer < 600
     with sync_playwright() as pw:
         przegladarka = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None)
-        k = przegladarka.new_context(viewport={"width": szer, "height": wys}, has_touch=telefon, locale=jezyk)
-        k.add_init_script(f"localStorage.setItem('hermes-locale', '{jezyk}');"
-                          "localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true');")
+        pamiec = [{"name": "hermes-locale", "value": jezyk}, {"name": "jarvo.poznanie.pominiete.v1", "value": "true"}]
+        k = przegladarka.new_context(viewport={"width": szer, "height": wys}, has_touch=telefon, locale=jezyk,
+                                     storage_state={"cookies": [], "origins": [{"origin": panel.adres, "localStorage": pamiec}]})
         s = k.new_page()
         bledy = []
         s.on("pageerror", lambda e: bledy.append(str(e)))
@@ -166,7 +166,10 @@ def test_proba_od_menu_do_usuniecia(panel, jezyk, szer, wys):
         assert wiersz.locator("xpath=..").locator(".j-wiersz-m").bounding_box()["x"] + 20 < szer
 
         def usun():
-            s.locator(".j-wiersz-l", has=wiersz).locator(".j-wiersz-m").click(force=True)
+            rzad = s.locator(".j-wiersz-l", has=wiersz)
+            if not telefon:
+                rzad.hover()
+            rzad.locator(".j-wiersz-m").click()
             s.get_by_role("menuitem", name=t["usun"], exact=True).click()
         # brama nie skasowała sesji: komunikat, próba zostaje na liście ze znaczkiem i nic nie mówi o koszu
         brama.niedostepna = True

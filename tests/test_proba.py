@@ -404,11 +404,14 @@ def test_przerwane_w_polowie_konczy_sie_za_drugim_razem_mimo_utraty_rodowodu(swi
     assert (r.status_code, r.json()["blad"]["kod"]) == (409, "usuwanie")
     dalej = swiat.wyslij(zwykla, "@teste2ea dalej")
     assert dalej.status_code == 202 and swiat.do_stanu(dalej.json()["przebiegi"][0]["id"], "gotowe")
+    zachowaj = swiat.jarvo / 'inbox' / 'probny.pdf'
+    gotowa(swiat, '@teste2ea dokument', proba=False, zalaczniki=[str(zachowaj)])
     swiat.restart()                                                   # panel też mógł paść w tym miejscu
     swiat.brama.odmawia.clear()
     assert usun(swiat, wid).status_code == 204
     assert "pracownik" not in swiat.brama.sesje_profilu("test-e2e-b")
     assert karty_na_tablicy(swiat) == obce and slady_w_bazie(swiat, wid) == []
+    assert zachowaj.read_bytes() == b'probny.pdf'
 
 
 def test_panel_zamkniety_w_trakcie_usuwania_oddaje_probe_na_liste(swiat):
