@@ -1,14 +1,14 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
 """Silnik pulpitu (wtyczka jarvo-pulpit, docs/PULPIT.md): ekran X11 serwera (`:0`) dla narzędzia `pulpit` agentów.
 
-Działa Pythonem systemu (`/usr/bin/python3`, bo tylko on ma PyGObject z AT-SPI, Wnck i Gdk z pakietów pulpitu),
-jako proces potomny procesu Hermesa: jedno polecenie JSON w wierszu na wejściu, jedna odpowiedź JSON w wierszu na
-wyjściu. Pamięta numery elementów z ostatniego `zobacz`, więc trwa tyle co rozmowa wtyczki.
+Działa Pythonem Hermesa jako jego proces potomny: jedno polecenie JSON w wierszu na wejściu, jedna odpowiedź JSON
+w wierszu na wyjściu. Pamięta numery elementów z ostatniego `zobacz`, więc trwa tyle co rozmowa wtyczki. Gdk, Wnck
+i AT-SPI bierze z bibliotek systemu przez biblioteki.py, bez pakietu Pythona `gi`, a JPEG zapisuje Pillow Hermesa.
 
   zrzut       Gdk (okno główne X11) → Pillow: pomniejszenie do SZER_OBRAZU, ramki i numery elementów, JPEG,
   elementy    AT-SPI aktywnego okna (i otwartych menu tego programu): przycięta lista elementów z numerami,
   wejście     XTEST przez ctypes (libX11, libXtst): ruch, klik, przewijanie, przeciąganie, klawisze, pisanie
-              (dowolny znak Unicode przez chwilowo przypisany wolny klawisz, więc polskie litery bez względu na układ),
+              (znak spoza układu, np. polska litera, dostaje własny wolny klawisz, plan w klasie Pisanie),
   okna        Wnck: lista, aktywacja, zamknięcie, nowe okno uruchomionego programu,
   paragon     po każdym działaniu: zmiana ekranu (miniatura przed i po), aktywne okno, nowe i zamknięte okna, fokus.
 
@@ -23,8 +23,8 @@ sekret w tekście zawsze odmowa; bez terminali, okna uruchamiania poleceń, mene
 from __future__ import annotations
 
 import base64
+import contextlib
 import ctypes
-import ctypes.util
 import io
 import json
 import os
@@ -33,7 +33,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 TU = Path(__file__).resolve().parent
 SZER_OBRAZU = 1280
@@ -92,10 +92,18 @@ PROGRAMY = {          # nazwa dla agenta → polecenie (kdenlive i inkscape: pli
 ZEWNETRZNE = ("kdenlive", "inkscape")
 OTOCZENIE_A11Y = {"QT_LINUX_ACCESSIBILITY_ALWAYS_ON": "1", "QT_ACCESSIBILITY": "1", "GNOME_ACCESSIBILITY": "1",
                   "ACCESSIBILITY_ENABLED": "1", "SAL_USE_VCLPLUGIN": "gtk3"}
+# tyle najdłużej pracuje jedna akcja, a tyle cała paczka `kroki`: mniej niż limity wtyczki (CZASY), z zapasem na
+# paragon, bo po limicie wtyczka zamyka silnik w połowie roboty i nie wiadomo, ile zrobił
+CZAS_AKCJI = 240.0
+CZAS_PACZKI = 360.0
 
 
 class Odmowa(Exception):
     """Twarda zasada albo zły argument: nic nie zrobione."""
+
+
+class Przerwane(Exception):
+    """Akcja stanęła w połowie; komunikat mówi, ile zrobiła."""
 
 
 # ------------------------------------------------------------------------------------------- zasady (czyste)
@@ -113,6 +121,7 @@ def _modul(nazwa: str, *sciezki: Path):
 
 
 ZASADY = _modul("jarvo_pulpit_zasady", TU / "zasady.py", TU.parent.parent / "infra" / "komputer" / "zasady.py")
+BIBLIOTEKI = _modul("jarvo_pulpit_biblioteki", TU / "biblioteki.py")
 
 
 def sprawdz_klik(el: Optional[dict]) -> None:
@@ -129,6 +138,101 @@ def sprawdz_pisanie(tekst: str, pole: Optional[dict]) -> None:
     powod = ZASADY.pole_platnosci(pole) if pole else None
     if powod or ZASADY.numery_kart(tekst):
         raise Odmowa(f"dane karty ({powod or 'numer karty w tekście'}): użyj Komputera Jarva z rozpoznanym sklepem")
+
+
+def pisz_czesciami(tekst: str, fokus: Callable[[], Optional[dict]], znaki: Callable[[str], None],
+                   klawisz: Callable[[str], None]) -> None:
+    """Pisze `tekst` kawałkami: zwykłe znaki przez `znaki`, a Enter i Tab przez `klawisz`. Enter przechodzi tę samą
+    kontrolę co osobny klawisz, a znaki po Enterze albo Tabie kontrolę pola, w którym naprawdę wylądują: pole
+    sprawdzone przed pisaniem to już nie to samo pole."""
+    po_klawiszu = False
+    for m in re.finditer(r"\r\n|[\n\r\t]|[^\n\r\t]+", tekst):         # koniec linii Windows to jeden Enter
+        kawalek = m[0]
+        if kawalek[0] in "\n\r\t":
+            if kawalek != "\t":
+                sprawdz_klik(fokus())
+            klawisz("Tab" if kawalek == "\t" else "Return")
+            po_klawiszu = True
+        else:
+            if po_klawiszu:
+                sprawdz_pisanie(kawalek, fokus())
+            znaki(kawalek)
+            po_klawiszu = False
+
+
+def _dopisany(mapa: Sequence[int]) -> int:
+    """Znak spoza ASCII, który `Pisanie` (także w poprzednim procesie silnika) dopisało do wolnego klawisza: ten sam
+    na obu pierwszych poziomach; 0 = zwykły klawisz układu."""
+    ks = mapa[0] if len(mapa) > 1 and mapa[0] == mapa[1] else 0
+    return ks if (0xA0 <= ks <= 0xFF or ks > 0x01000000) and all(k in (0, ks) for k in mapa) else 0
+
+
+def plan_pisania(znaki: Sequence[int], mapa: Sequence[Sequence[int]], kmin: int
+                 ) -> List[Tuple[int, List[Tuple[int, int]], Dict[int, int]]]:
+    """Porcje tekstu: (ile znaków, [(kod klawisza, znak X) do dopisania przed porcją], {znak X: kod klawisza}).
+    `znaki` = znak X spoza układu albo 0, `mapa` = znaczenia klawiszy od `kmin`. Program czyta mapę klawiszy później,
+    niż dostaje klawisz, więc w całej porcji każdy znak ma własny kod, a kod zmienia znaczenie tylko między porcjami."""
+    stan = {kmin + i: 0 for i in range(len(mapa) - 1, -1, -1) if not any(mapa[i])}
+    stan.update({kmin + i: ks for i, m in enumerate(mapa) if (ks := _dopisany(m))})
+    if not stan:                                       # pełny układ: ostatni klawisz, oddawany po pisaniu
+        stan[kmin + max(0, len(mapa) - 1)] = 0
+    porcje, od = [], 0
+    while od < len(znaki):
+        potrzebne: Dict[int, None] = {}
+        ile = 0
+        for ks in znaki[od:]:
+            if ks and ks not in potrzebne:
+                if len(potrzebne) == len(stan):
+                    break
+                potrzebne[ks] = None
+            ile += 1
+        przypisz, kody = [], {}
+        for ks in potrzebne:
+            kod = next((k for k, z in stan.items() if z == ks), None) or next(
+                (k for k, z in stan.items() if not z), None) or next(k for k, z in stan.items() if z not in potrzebne)
+            if stan[kod] != ks:
+                stan[kod] = ks
+                przypisz.append((kod, ks))
+            kody[ks] = kod
+        porcje.append((ile, przypisz, kody))
+        od += ile
+    return porcje
+
+
+class Pisanie:
+    """Pisanie całego tekstu jednym planem, choć `pisz_czesciami` podaje go kawałkami: klawisz litery z pierwszego
+    wiersza nie zmienia znaczenia przy drugim, zanim program go odczyta. Liczy, ile znaków już wyszło, i staje o
+    `koniec` (time.monotonic)."""
+
+    def __init__(self, tekst: str, mapa: Sequence[Sequence[int]], kmin: int, koniec: float,
+                 kod: Callable[[str], Tuple[int, bool]]) -> None:
+        zwykle = [z for z in tekst if z not in "\n\r\t"]
+        self.uklad = {z: kod(z) for z in set(zwykle) if z.isascii()}
+        spoza = [0 if self.uklad.get(z, (0,))[0] else _keysym(z) for z in zwykle]
+        self._dalsze = iter(plan_pisania(spoza, mapa, kmin))
+        self._zostalo, self._kody = 0, {}
+        self.wyszlo, self.razem, self.koniec = 0, len(tekst) - tekst.count("\r\n"), koniec
+
+    def znak(self, z: str, zmien: Callable[[List[Tuple[int, int]], bool], None]) -> Tuple[int, bool]:
+        """(kod klawisza, czy z Shiftem) następnego znaku; `zmien` dostaje nowe znaczenia klawiszy i to, czy coś już
+        wyszło."""
+        if not self._zostalo:
+            self._zostalo, przypisz, self._kody = next(self._dalsze)
+            if przypisz:
+                zmien(przypisz, self.wyszlo > 0)
+        self.krok()
+        self._zostalo -= 1
+        kod = self._kody.get(_keysym(z))
+        return (kod, False) if kod else self.uklad[z]
+
+    def krok(self) -> None:
+        """Następny znak albo klawisz wychodzi, o ile jest na niego czas."""
+        if time.monotonic() >= self.koniec:
+            raise Przerwane(f"zabrakło czasu, {self.ile()}: zrób zobacz i dopisz samą resztę")
+        self.wyszlo += 1
+
+    def ile(self) -> str:
+        return f"wpisane {self.wyszlo} z {self.razem} znaków (Enter i Tab to po jednym)"
 
 
 def skrot(kombinacja: str) -> Tuple[List[str], List[str]]:
@@ -188,8 +292,8 @@ def _napis(t: str, n: int = 60) -> str:
 
 class X:
     def __init__(self, ekran: str) -> None:
-        self.x11 = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
-        self.xt = ctypes.CDLL(ctypes.util.find_library("Xtst") or "libXtst.so.6")
+        self.x11 = BIBLIOTEKI.otworz("libX11.so.6")
+        self.xt = BIBLIOTEKI.otworz("libXtst.so.6")
         v = ctypes.c_void_p
         self.x11.XOpenDisplay.restype = v
         self.x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
@@ -218,24 +322,21 @@ class X:
         lo, hi = ctypes.c_int(), ctypes.c_int()
         self.x11.XDisplayKeycodes(self.d, ctypes.byref(lo), ctypes.byref(hi))
         self.kmin, self.kmax = lo.value, hi.value
-        self.zapas = self._wolny_klawisz()
 
     def sync(self) -> None:
         self.x11.XSync(self.d, 0)
 
-    def _mapa(self, kod: int) -> List[int]:
+    def _mapy(self, kod: int, ile: int) -> List[List[int]]:
+        """Znaki X na poziomach kolejnych `ile` klawiszy od `kod`."""
         n = ctypes.c_int()
-        p = self.x11.XGetKeyboardMapping(self.d, kod, 1, ctypes.byref(n))
+        p = self.x11.XGetKeyboardMapping(self.d, kod, ile, ctypes.byref(n))
         try:
-            return [p[i] for i in range(n.value)]
+            return [p[i * n.value:(i + 1) * n.value] for i in range(ile)]
         finally:
             self.x11.XFree(p)
 
-    def _wolny_klawisz(self) -> int:
-        for kod in range(self.kmax, self.kmin, -1):
-            if not any(self._mapa(kod)):
-                return kod
-        return self.kmax
+    def _znaczenie(self, kod: int, znaki: Sequence[int]) -> None:
+        self.x11.XChangeKeyboardMapping(self.d, kod, len(znaki), (ctypes.c_ulong * len(znaki))(*znaki), 1)
 
     def ruch(self, x: int, y: int) -> None:
         self.xt.XTestFakeMotionEvent(self.d, -1, int(x), int(y), 0)
@@ -279,7 +380,7 @@ class X:
         kod = self.x11.XKeysymToKeycode(self.d, ks) if ks else 0
         if not kod:
             return 0, False
-        mapa = self._mapa(kod)
+        mapa = self._mapy(kod, 1)[0]
         if mapa and mapa[0] == ks:
             return kod, False
         if len(mapa) > 1 and mapa[1] == ks:
@@ -310,42 +411,41 @@ class X:
             self.sync()
             time.sleep(0.03)
 
-    def pisz(self, tekst: str) -> None:
-        shift = self._kod("Shift_L")[0]
-        przypisany = False
+    @contextlib.contextmanager
+    def pisanie(self, tekst: str, koniec: float) -> Iterator[Pisanie]:
+        """Plan klawiszy dla `tekst`. Litery zostają na swoich klawiszach także po pisaniu, bo program czyta mapę
+        później, niż dostaje klawisz; wraca tylko klawisz układu, gdy wolnego nie było."""
+        mapy = self._mapy(self.kmin, self.kmax - self.kmin + 1)
+        ostatni = mapy[-1]
         try:
-            for z in tekst:
-                if z in "\n\r":
-                    self.klawisz([], ["Return"])
-                    continue
-                if z == "\t":
-                    self.klawisz([], ["Tab"])
-                    continue
-                kod, sh = self._kod(z) if z.isascii() else (0, False)
-                if kod:
-                    if sh:
-                        self.xt.XTestFakeKeyEvent(self.d, shift, 1, 0)
-                    self.xt.XTestFakeKeyEvent(self.d, kod, 1, 0)
-                    self.xt.XTestFakeKeyEvent(self.d, kod, 0, 0)
-                    if sh:
-                        self.xt.XTestFakeKeyEvent(self.d, shift, 0, 0)
-                else:                        # znak spoza układu: chwilowo na wolnym klawiszu
-                    ks = _keysym(z)
-                    tab = (ctypes.c_ulong * 2)(ks, ks)
-                    self.x11.XChangeKeyboardMapping(self.d, self.zapas, 2, tab, 1)
-                    self.sync()
-                    przypisany = True
-                    time.sleep(0.03)
-                    self.xt.XTestFakeKeyEvent(self.d, self.zapas, 1, 0)
-                    self.xt.XTestFakeKeyEvent(self.d, self.zapas, 0, 0)
-                self.sync()
-                time.sleep(0.012)
+            yield Pisanie(tekst, mapy, self.kmin, koniec, self._kod)
         finally:
-            if przypisany:
-                time.sleep(0.03)
-                tab = (ctypes.c_ulong * 2)(0, 0)
-                self.x11.XChangeKeyboardMapping(self.d, self.zapas, 2, tab, 1)
+            if any(ostatni) and not _dopisany(ostatni) and self._mapy(self.kmax, 1)[0] != ostatni:
+                time.sleep(1.0)
+                self._znaczenie(self.kmax, ostatni)
                 self.sync()
+
+    def _zmien_znaczenia(self, przypisz: List[Tuple[int, int]], pisane: bool) -> None:
+        if pisane:                           # programy kończą poprzednią porcję, zanim jej kody zmienią znaczenie
+            time.sleep(1.0)
+        for kod, ks in przypisz:
+            self._znaczenie(kod, (ks, ks))
+        self.sync()
+        time.sleep(0.3)
+
+    def pisz(self, kawalek: str, plan: Pisanie) -> None:
+        """Pisze kawałek tekstu, dla którego powstał `plan`."""
+        shift = self._kod("Shift_L")[0]
+        for z in kawalek:
+            kod, sh = plan.znak(z, self._zmien_znaczenia)
+            if sh:
+                self.xt.XTestFakeKeyEvent(self.d, shift, 1, 0)
+            self.xt.XTestFakeKeyEvent(self.d, kod, 1, 0)
+            self.xt.XTestFakeKeyEvent(self.d, kod, 0, 0)
+            if sh:
+                self.xt.XTestFakeKeyEvent(self.d, shift, 0, 0)
+            self.sync()
+            time.sleep(0.012)
 
 
 def _keysym(z: str) -> int:
@@ -367,23 +467,15 @@ def appimage(sciezka: str) -> bool:
 class Pulpit:
     def __init__(self, ekran: str) -> None:
         os.environ["DISPLAY"] = ekran
-        import gi
-        gi.require_version("Gdk", "3.0")
-        gi.require_version("GdkX11", "3.0")
-        gi.require_version("Wnck", "3.0")
-        gi.require_version("Atspi", "2.0")
-        from gi.repository import Atspi, Gdk, GdkX11, Wnck  # noqa: F401
-        self.Atspi, self.Gdk, self.GdkX11, self.Wnck = Atspi, Gdk, GdkX11, Wnck
-        if Gdk.Display.get_default() is None:
-            raise RuntimeError(f"nie ma dostępu do ekranu {ekran} (Gdk)")
+        self.gdk = BIBLIOTEKI.Ekran(ekran)
         self.ekran = ekran
         self.x = X(ekran)
-        self.root = Gdk.get_default_root_window()
-        self.w, self.h = self.root.get_width(), self.root.get_height()
+        self.w, self.h = self.gdk.rozmiar()
         self.skala = max(1.0, self.w / SZER_OBRAZU)
-        self.wnck = Wnck.Screen.get_default()
+        self.wnck = BIBLIOTEKI.Okna()
         self.elementy: Dict[int, dict] = {}
-        self._wlacz_dostepnosc()
+        with contextlib.suppress(BIBLIOTEKI.BladBiblioteki):  # GTK i tak daje drzewo; Qt i Firefox mogą nie dać
+            BIBLIOTEKI.wlacz_dostepnosc()
 
     # ---- współrzędne
     def na_ekran(self, x: float, y: float) -> Tuple[int, int]:
@@ -401,33 +493,10 @@ class Pulpit:
     def wys_obr(self) -> int:
         return int(round(self.h / self.skala))
 
-    def _wlacz_dostepnosc(self) -> None:
-        """org.a11y.Status IsEnabled = true: Qt, Firefox i Chromium budują drzewo AT-SPI dopiero po tym sygnale
-        (jak przy włączonym czytniku ekranu)."""
-        try:
-            from gi.repository import Gio, GLib
-            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-            bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties", "Set",
-                          GLib.Variant("(ssv)", ("org.a11y.Status", "IsEnabled", GLib.Variant("b", True))),
-                          None, Gio.DBusCallFlags.NONE, 2000, None)
-        except Exception:  # noqa: BLE001 - bez tego GTK i tak daje drzewo; Qt i Firefox mogą nie dać
-            pass
-
     # ---- okna
-    def _odswiez(self) -> None:
-        """Zdarzenia X czekające w GLib (Wnck zna nowe okna, tytuły i fokus tylko z nich), potem pełny odczyt."""
-        from gi.repository import GLib
-        ctx = GLib.MainContext.default()
-        for _ in range(500):
-            if not ctx.iteration(False):
-                break
-        self.wnck.force_update()
-
     def _okna(self) -> list:
-        self._odswiez()
-        return [w for w in self.wnck.get_windows_stacked()
-                if w.get_window_type() in (self.Wnck.WindowType.NORMAL, self.Wnck.WindowType.DIALOG,
-                                           self.Wnck.WindowType.UTILITY)]
+        self.wnck.odswiez()
+        return self.wnck.lista()
 
     def okno_opis(self, w) -> dict:
         x, y, ww, hh = w.get_geometry()
@@ -437,8 +506,8 @@ class Pulpit:
                 "aktywne": bool(w.is_active()), "zminimalizowane": bool(w.is_minimized())}
 
     def aktywne(self):
-        self._odswiez()
-        return self.wnck.get_active_window()
+        self.wnck.odswiez()
+        return self.wnck.aktywne()
 
     def zakazane(self, w) -> Optional[str]:
         if w is None:
@@ -477,7 +546,7 @@ class Pulpit:
         return pasuje[-1]                   # najwyżej położone
 
     def czas_x(self) -> int:
-        return self.GdkX11.x11_get_server_time(self.root)
+        return self.gdk.czas()
 
     def aktywuj(self, w) -> None:
         if w.is_minimized():
@@ -489,16 +558,10 @@ class Pulpit:
                 return
 
     # ---- obraz
-    def _pixbuf(self, x=0, y=0, w=None, h=None):
-        return self.Gdk.pixbuf_get_from_window(self.root, x, y, w or self.w, h or self.h)
-
     def _obraz(self, x=0, y=0, w=None, h=None):
         from PIL import Image
-        pb = self._pixbuf(x, y, w, h)
-        tryb = "RGBA" if pb.get_has_alpha() else "RGB"
-        im = Image.frombytes(tryb, (pb.get_width(), pb.get_height()), pb.get_pixels(), "raw", tryb,
-                             pb.get_rowstride())
-        return im.convert("RGB")
+        dane, tryb, szer, wys, wiersz = self.gdk.zrzut(x, y, w or self.w, h or self.h)
+        return Image.frombytes(tryb, (szer, wys), dane, "raw", tryb, wiersz).convert("RGB")
 
     def miniatura(self) -> bytes:
         from PIL import Image
@@ -545,7 +608,7 @@ class Pulpit:
 
     # ---- AT-SPI
     def _aplikacja(self, pid: int):
-        d = self.Atspi.get_desktop(0)
+        d = BIBLIOTEKI.programy()
         for i in range(d.get_child_count()):
             a = d.get_child_at_index(i)
             try:
@@ -555,23 +618,12 @@ class Pulpit:
                 continue
         return None
 
-    def _stany(self, acc) -> set:
-        S = self.Atspi.StateType
-        ss = acc.get_state_set()
-        return {n for n, s in (("showing", S.SHOWING), ("visible", S.VISIBLE), ("focused", S.FOCUSED),
-                               ("checked", S.CHECKED), ("selected", S.SELECTED), ("enabled", S.ENABLED),
-                               ("sensitive", S.SENSITIVE), ("expanded", S.EXPANDED), ("active", S.ACTIVE),
-                               ("editable", S.EDITABLE), ("manages", S.MANAGES_DESCENDANTS),
-                               ("defunct", S.DEFUNCT), ("expandable", S.EXPANDABLE)) if ss.contains(s)}
-
     def _ramka(self, acc) -> Optional[Tuple[int, int, int, int]]:
         try:
-            r = acc.get_extents(self.Atspi.CoordType.SCREEN)
+            x, y, w, h = acc.ramka()
         except Exception:  # noqa: BLE001
             return None
-        if r.width <= 1 or r.height <= 1 or r.x + r.width <= 0 or r.y + r.height <= 0 or r.x >= self.w or r.y >= self.h:
-            return None
-        return r.x, r.y, r.width, r.height
+        return (x, y, w, h) if w > 1 and h > 1 and x + w > 0 and y + h > 0 and x < self.w and y < self.h else None
 
     def okna_aplikacji(self, w) -> list:
         """Okna AT-SPI programu aktywnego okna: to aktywne (albo o tym tytule) i otwarte menu."""
@@ -585,7 +637,7 @@ class Pulpit:
             if c is None:
                 continue
             try:
-                st = self._stany(c)
+                st = c.stany()
                 rola = c.get_role_name()
             except Exception:  # noqa: BLE001
                 continue
@@ -606,7 +658,7 @@ class Pulpit:
             acc = stos.pop()
             wezly += 1
             try:
-                st = self._stany(acc)
+                st = acc.stany()
                 rola = acc.get_role_name()
             except Exception:  # noqa: BLE001
                 continue
@@ -655,7 +707,7 @@ class Pulpit:
             e["wartosc"] = _napis(self._tekst(acc, 200), 50)
         elif rola == "slider":
             try:
-                e["wartosc"] = str(round(self.Atspi.Value.get_current_value(acc.get_value_iface()), 2))
+                e["wartosc"] = str(round(acc.wartosc(), 2))
             except Exception:  # noqa: BLE001
                 pass
         stany = []
@@ -676,11 +728,7 @@ class Pulpit:
 
     def _tekst(self, acc, n: int) -> str:
         try:
-            t = acc.get_text_iface()
-            if t is None:
-                return ""
-            ile = self.Atspi.Text.get_character_count(t)
-            return self.Atspi.Text.get_text(t, 0, min(ile, n)) if ile else ""
+            return acc.tekst(n)
         except Exception:  # noqa: BLE001
             return ""
 
@@ -717,8 +765,7 @@ class Pulpit:
                 continue
             while glebokosc < 40:
                 try:
-                    nast = self.Atspi.Component.get_accessible_at_point(acc.get_component_iface(), sx, sy,
-                                                                        self.Atspi.CoordType.SCREEN)
+                    nast = acc.w_punkcie(sx, sy)
                 except Exception:  # noqa: BLE001
                     nast = None
                 if nast is None or nast == acc:
@@ -737,7 +784,7 @@ class Pulpit:
             acc = stos.pop()
             wezly += 1
             try:
-                st = self._stany(acc)
+                st = acc.stany()
             except Exception:  # noqa: BLE001
                 continue
             if "showing" not in st:
@@ -772,7 +819,7 @@ class Pulpit:
             acc = stos.pop()
             wezly += 1
             try:
-                if "showing" not in self._stany(acc):
+                if "showing" not in acc.stany():
                     continue
                 out.append(acc.get_name() or "")
                 if acc.get_role_name() in OPIS | POLA:
@@ -811,7 +858,7 @@ class Silnik:
                 raise Odmowa(f"nie ma elementu [{nr}] w ostatnim zobacz: zrób zobacz i weź numer z nowej listy")
             acc = e["_acc"]
             try:
-                st = self.p._stany(acc)
+                st = acc.stany()
             except Exception:  # noqa: BLE001
                 st = {"defunct"}
             ramka = self.p._ramka(acc) if "defunct" not in st else None
@@ -933,7 +980,23 @@ class Silnik:
         if a.get("zamien") is True:
             self.p.x.klawisz(["Control_L"], ["a"])
             time.sleep(0.05)
-        self.p.x.pisz(tekst)
+
+        def fokus() -> Optional[dict]:
+            el = self.p.fokus()
+            return self.p.opis_dla_zasad(el) if el is not None else None
+
+        with self.p.x.pisanie(tekst, self.koniec) as plan:
+            def klawisz(k: str) -> None:
+                plan.krok()
+                self.p.x.klawisz([], [k])
+                time.sleep(0.15)                       # fokus po Enterze i Tabie ustala się chwilę
+
+            try:
+                pisz_czesciami(tekst, fokus, lambda kawalek: self.p.x.pisz(kawalek, plan), klawisz)
+            except Odmowa as e:
+                if plan.wyszlo:
+                    raise Odmowa(f"{str(e).rstrip('.')}. Przed odmową {plan.ile()}, reszta nie") from None
+                raise
         return {"ok": True, "tekst": self._paragon(przed, f"wpisane {len(tekst)} znaków")}
 
     def klawisz(self, a: dict) -> dict:
@@ -1041,6 +1104,7 @@ class Silnik:
             raise Odmowa(f"{nazwa} się nie uruchomił: {e}")
         sekundy = a.get("sekundy", 60)
         sekundy = sekundy if isinstance(sekundy, (int, float)) and not isinstance(sekundy, bool) and 1 <= sekundy <= 180 else 60
+        sekundy = self._najdluzej(sekundy)
         koniec, nowe = time.monotonic() + sekundy, None
         while time.monotonic() < koniec:
             time.sleep(0.4)
@@ -1049,7 +1113,7 @@ class Silnik:
                 nowe = next((w for w in okna if w.get_pid() == proc.pid), okna[-1])
                 time.sleep(0.8)              # program jeszcze rysuje okno (GIMP najpierw pokazuje ekran startowy)
                 okna = [w for w in self.p._okna() if w.get_xid() not in przed["okna"]]
-                nowe = next((w for w in reversed(okna) if w.get_window_type() == self.p.Wnck.WindowType.NORMAL), okna[-1] if okna else nowe)
+                nowe = next((w for w in reversed(okna) if w.get_window_type() == BIBLIOTEKI.NORMALNE), okna[-1] if okna else nowe)
                 break
             if proc.poll() not in (None, 0):
                 raise Odmowa(f"{nazwa} zakończył się kodem {proc.returncode} bez okna (dziennik: {dziennik})")
@@ -1062,6 +1126,7 @@ class Silnik:
     def czekaj(self, a: dict) -> dict:
         sekundy = a.get("sekundy", 10)
         sekundy = sekundy if isinstance(sekundy, (int, float)) and not isinstance(sekundy, bool) and 0 < sekundy <= 60 else 10
+        sekundy = self._najdluzej(sekundy)
         tekst, okno, zniknie = a.get("tekst"), a.get("okno"), a.get("zniknie") is True
         start = time.monotonic()
         poprz = self.p.miniatura() if not (tekst or okno) else None
@@ -1089,6 +1154,10 @@ class Silnik:
 
     AKCJE = ("zobacz", "klik", "pisz", "klawisz", "przewin", "przeciagnij", "okna", "aktywuj", "zamknij", "uruchom", "czekaj")
 
+    def _najdluzej(self, sekundy: float) -> float:
+        """Tyle z żądanego czekania mieści się przed końcem czasu akcji albo paczki."""
+        return max(0.0, min(sekundy, self.koniec - time.monotonic()))
+
     def kroki(self, a: dict) -> dict:
         kroki = a.get("kroki")
         if not isinstance(kroki, list) or not kroki or len(kroki) > 20:
@@ -1100,10 +1169,18 @@ class Silnik:
                 linie.append(f"{i}. ODMOWA: krok bez dozwolonej akcji (klik, pisz, klawisz, przewin, przeciagnij, "
                              "okna, aktywuj, zamknij, uruchom, czekaj); paczka stoi")
                 break
+            if time.monotonic() >= self.koniec:
+                linie.append(f"{i}. BŁĄD {akcja}: zabrakło czasu na paczkę, ten i dalsze kroki nie ruszyły: zrób zobacz "
+                             "i wyślij je osobno")
+                break
             try:
                 w = getattr(self, akcja)(k)
             except Odmowa as e:
                 linie.append(f"{i}. ODMOWA {akcja}: {e}; paczka stoi")
+                break
+            except Exception as e:  # noqa: BLE001 - paragony wcześniejszych kroków nie przepadają z błędem tego
+                powod = str(e) if isinstance(e, Przerwane) else f"{type(e).__name__}: {e}"
+                linie.append(f"{i}. BŁĄD {akcja}: {powod}; paczka stoi")
                 break
             linie.append(f"{i}. " + (w["tekst"] if w.get("ok") else f"BŁĄD {akcja}: {w.get('blad')}; paczka stoi"))
             if not w.get("ok"):
@@ -1122,10 +1199,13 @@ class Silnik:
         akcja = a.get("akcja")
         if akcja not in (*self.AKCJE, "kroki", "stan"):
             return {"ok": False, "blad": "akcja: " + ", ".join([*self.AKCJE, "kroki"])}
+        self.koniec = time.monotonic() + (CZAS_PACZKI if akcja == "kroki" else CZAS_AKCJI)
         try:
             return getattr(self, akcja)(a)
         except Odmowa as e:
             return {"ok": False, "odmowa": True, "blad": str(e)}
+        except Przerwane as e:
+            return {"ok": False, "blad": f"{akcja}: {e}"}
 
 
 def main() -> int:

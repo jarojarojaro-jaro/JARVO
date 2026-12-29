@@ -24,10 +24,10 @@ agentów z pulpitem to mniej odmów „pulpit zajęty”.
 ```
  Hermes (profil z pulpit: true)
    └─ wtyczka jarvo-pulpit (pulpit/plugin/__init__.py): narzędzie `pulpit`, zamek pulpitu, zrzut jako obraz
-        └─ silnik (pulpit/plugin/silnik.py, /usr/bin/python3: PyGObject z AT-SPI, Wnck, Gdk + Pillow)
+        └─ silnik (pulpit/plugin/silnik.py, Python Hermesa z Pillow; Gdk, Wnck i AT-SPI systemu przez biblioteki.py)
              ├─ zrzut: Gdk (okno główne X11) → 1280×720 JPEG z numerami elementów
              ├─ elementy: AT-SPI aktywnego okna i jego otwartych menu (do 60, najwyżej 200; ok. 2,5 s na przejście)
-             ├─ wejście: XTEST (libX11, libXtst przez ctypes), polskie znaki przez chwilowo przypisany wolny klawisz
+             ├─ wejście: XTEST (libX11, libXtst przez ctypes), polska litera ma własny wolny klawisz
              └─ okna: Wnck (lista, aktywacja, zamknięcie, nowe okno uruchomionego programu)
 ```
 
@@ -40,6 +40,11 @@ agentów z pulpitem to mniej odmów „pulpit zajęty”.
   i położenie okien są w niej, silnik przelicza na piksele ekranu.
 - Paragon po każdym działaniu: zmiana ekranu (miniatura 320×180 przed i po, ekran musi stanąć), nowe i zamknięte
   okna, aktywne okno, element z fokusem i jego treść (pole hasła bez treści).
+- Znak spoza układu klawiatury (np. polska litera przy układzie US) dostaje wolny klawisz i zostaje na nim także po
+  pisaniu, bo program czyta mapę klawiszy później, niż dostaje klawisze. Klawisz zmienia znaczenie dopiero, gdy
+  wolnych zabraknie, po sekundzie przerwy.
+- Jedna akcja trwa najwyżej 240 s, a cała paczka `kroki` 360 s. Gdy zabraknie czasu, `pisz` oddaje „wpisane N z M
+  znaków” i agent dopisuje samą resztę, a kroki, które nie ruszyły, są w paragonie paczki.
 - Przy starcie silnik ustawia `org.a11y.Status IsEnabled` (jak czytnik ekranu), a programy uruchamia
   z `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`, `GNOME_ACCESSIBILITY=1` i `SAL_USE_VCLPLUGIN=gtk3`, żeby Qt (Kdenlive),
   Firefox i LibreOffice dawały drzewo AT-SPI.
@@ -71,6 +76,8 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
 - Płatność: kliknięcie przycisku albo linku płatności (cel i przodkowie, wzorce z
   [`infra/komputer/zasady.py`](../infra/komputer/zasady.py), `KATEGORIE = ("platnosc",)`), Enter w takim polu,
   pisanie w pole karty, CVV, BLIK albo numeru karty (Luhn) wymagają przejścia do Komputera Jarva.
+  Enter w tekście `pisz` przechodzi tę samą kontrolę co osobny klawisz, a tekst po Enterze albo Tabie kontrolę pola,
+  w którym naprawdę ląduje.
   Pulpit nie potwierdza sprzedawcy ani kwoty zamówienia. Klucz albo token w tekście: zawsze odmowa.
 - Bez terminali, okna uruchamiania poleceń (xfrun4, appfinder) i menedżera zadań: polecenia idą przez `terminal`
   z jego zgodami.
@@ -79,8 +86,9 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
   poleceń (ctrl+alt+t, super+t, alt+F2, alt+F3, super+r, ctrl+alt+l, super+l, ctrl+alt+delete,
   ctrl+alt+backspace, ctrl+alt+escape, ctrl+shift+escape, super+p, alt+super+s).
 - Zamek pulpitu (`<korzeń>/stan/pulpit/zamek.json`): działać może jedno zadanie agenta; inne dostaje „pulpit
-  zajęty” z tym, kto pracuje, i czasem do zwolnienia (120 s od jego ostatniego działania). Patrzeć (`zobacz`,
-  `okna`, `czekaj`) wolno zawsze.
+  zajęty” z tym, kto pracuje, i czasem do zwolnienia (cała trwająca akcja, a potem 120 s od jej końca). Patrzeć
+  (`zobacz`, `okna`, `czekaj`) wolno zawsze. Uszkodzony zamek nie oddaje pulpitu nikomu, dopóki mogłaby trwać
+  najdłuższa akcja, bez zapisanego zamka nic nie rusza, a zamek procesu, który już nie działa, nie obowiązuje.
 - Pod YOLO wtyczka `jarvo-zgody` blokuje `pulpit` jak inne narzędzia ekranu, a prywatne numery właściciela
   blokuje w `tekst` i `kroki`.
 
@@ -90,10 +98,12 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
   `plugins/jarvo-pulpit` razem z `zasady.py` i `zgoda_karty.py`, włącza wtyczkę i dokłada toolset `pulpit` na
   platformach rozmowy i zadań (bez cron) w profilach z `pulpit: true`; `validate.py` nie pozwala wpisać toolsetu
   ręcznie. `install_fleet.py` dowiązuje wtyczkę w tych profilach.
-- Wymagania pulpitu: Linux z X11 i rozszerzeniem XTEST, `/usr/bin/python3` z `python3-gi`, `gir1.2-atspi-2.0`,
-  `gir1.2-wnck-3.0`, `gir1.2-gtk-3.0` i `python3-pil` (pakiety pulpitu Ubuntu z Xfce), FUSE 2 dla AppImage (bez
-  niego AppImage rozpakowuje się przy starcie). Bez nich narzędzie mówi, czego brak.
-- Inny ekran: `JARVO_PULPIT_DISPLAY`, inny Python systemu: `JARVO_PULPIT_PYTHON`.
+- Wymagania pulpitu: Linux z X11 i biblioteki systemu GTK 3, Wnck 3, AT-SPI i XTEST (`libgdk-3`, `libwnck-3`,
+  `libatspi`, `libXtst`; na Ubuntu z Xfce są od razu, na Fedorze `gtk3 libwnck3 at-spi2-core`), FUSE 2 dla AppImage
+  (bez niego AppImage rozpakowuje się przy starcie). Pakiety Pythona `gi` i Pillow z systemu ani `libjpeg` nie są
+  potrzebne: silnik działa Pythonem Hermesa. Bez którejś biblioteki narzędzia nie widać, a silnik mówi, której brak.
+- Inny ekran: `JARVO_PULPIT_DISPLAY`, inny Python silnika (z Pillow): `JARVO_PULPIT_PYTHON`.
+- Próba na prawdziwym ekranie (Xvfb, xfwm4, program GTK): `python -m pytest tests/test_pulpit_ekran.py`.
 
 ## Skille
 

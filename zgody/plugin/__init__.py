@@ -167,6 +167,7 @@ Instalacja (build.py, install_fleet.py, `jarvo chat --tryb`) to etap E4: zgody/R
 # może wczytać ktoś inny niż loader Hermesa (który go tam wpisuje, hermes_cli/plugins_loader.py:651)
 import ast
 import collections
+import contextlib
 import contextvars
 import glob as _glob
 import hashlib
@@ -175,6 +176,7 @@ import importlib.util
 import itertools
 import json
 import logging
+import math
 import ntpath
 import os
 import re
@@ -186,7 +188,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 _HERE = Path(__file__).resolve().parent
@@ -3579,10 +3581,9 @@ def _nagrywanie_ekranu(narzedzie: str, tekst: str) -> Optional[Dict[str, str]]:
 
 # Telefon prowadzi jedno zadanie naraz (_telefon_wolny); jedno zadanie może działać na kilku telefonach. Odczyt (ekran,
 # lista aplikacji, dumpsys, getprop) nie zajmuje telefonu i nie jest blokowany (27.11: Jarvo nie mógł sprawdzić, czy na
-# którymś telefonie jest OLX).
+# którymś telefonie jest OLX). `find` i `read_list` przewijają listę, więc zajmują telefon jak stuknięcie.
 TELEFON_DOMYSLNY = "first"
-TELEFON_AKCJE = frozenset({f"mcp__{TELEFON}__act", f"mcp__{TELEFON}__batch", f"mcp__{TELEFON}__run_recipe",
-                           f"mcp__{TELEFON}__task"})
+TELEFON_AKCJE = frozenset(f"mcp__{TELEFON}__{n}" for n in ("act", "batch", "find", "read_list", "run_recipe", "task"))
 _ADB = re.compile(r"\badb\b|ANDROID_SERIAL", re.I)
 _ADB_AKCJA = re.compile(r"\binput\s|\bam\s+(?:start|broadcast|force-stop|kill|startservice)\b|\bmonkey\b|\bsendevent\b"
                         r"|\bsettings\s+put\b|\bcontent\s+(?:insert|update|delete|call)\b|\bpm\s+(?:install|grant|enable)\b"
@@ -3590,6 +3591,7 @@ _ADB_AKCJA = re.compile(r"\binput\s|\bam\s+(?:start|broadcast|force-stop|kill|st
 _IP = re.compile(r"(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d.])")
 _MAPA_TTL = 60.0
 _ZAJETY_S = 600.0                 # inne zadanie z krokiem na telefonie w tym czasie = telefon zajęty
+_ZAMEK_S = 5.0                    # tyle najdłużej czekamy na inne zadanie, które właśnie zapisuje rezerwację
 _PO_TURZE_S = 60.0                # po końcu tury zadanie trzyma telefon i pulpit już tylko tyle (odpowiedź właściciela)
 _MAPA: Dict[str, Any] = {"t": 0.0, "ip": {}}       # IP adb telefonu → nazwa, plus `wlaczony` i `przydzialy`
 
@@ -3647,71 +3649,165 @@ def _klucz_zadania(task_id: str, session_id: str) -> str:
     return f"karta:{karta}" if karta else f"sesja:{session_id or task_id or 'default'}"
 
 
-def _zajmij_zasob(zasob: str, klucz: str) -> Optional[Tuple[str, int]]:
+def _plik_rezerwacji() -> Path:
+    return _korzen_danych(_hermes_home()).parent / "stan" / "telefon-zadania.json"
+
+
+@contextlib.contextmanager
+def _zamek_rezerwacji(plik: Path) -> Iterator[None]:
+    """Odczyt, zmiana i zapis rezerwacji pod jedną blokadą między procesami i wątkami: bez niej dwa zadania brały ten
+    sam telefon, a rezerwacja jednego telefonu gubiła rezerwację drugiego. Zajęta przez _ZAMEK_S s = TimeoutError."""
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    koniec = time.monotonic() + _ZAMEK_S
+    with open(plik.with_suffix(".lock"), "a+b") as f:
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as e:
+                if time.monotonic() >= koniec:
+                    raise TimeoutError(e.errno, "blokada rezerwacji zajęta") from None
+                time.sleep(0.02)
+        try:
+            yield
+        finally:
+            if os.name == "nt":                    # na POSIX blokadę zdejmuje zamknięcie pliku
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _ponawiaj(akcja: Callable[[], Any]) -> Any:
+    """Windows odmawia odczytu i podmiany pliku, który właśnie czyta albo podmienia inny proces (oś floty)."""
+    for proba in range(20):
+        try:
+            return akcja()
+        except PermissionError:
+            if os.name != "nt" or proba == 19:
+                raise
+            time.sleep(0.02)
+
+
+def _czytaj_rezerwacje(plik: Path, teraz: float) -> Dict[str, Dict[str, Any]]:
+    """{zasób: {"klucz", "t"}}. Wpis, którego nie da się odczytać, ma nieznanego właściciela i czas zapisu pliku, a gdy
+    nieczytelny jest cały plik, każdy zasób ma taki wpis (klucz ""): nikt nie dostaje urządzenia, na którym ktoś może
+    jeszcze działać. Czas z przyszłości (cofnięty zegar) liczy się od teraz, bo inaczej urządzenie byłoby wolne od razu
+    albo zajęte bez końca."""
+    try:
+        surowe = _ponawiaj(plik.read_bytes)
+    except FileNotFoundError:
+        return {}
+    try:
+        dane = json.loads(surowe)
+    except ValueError:
+        dane = None
+    zapis = plik.stat().st_mtime
+    if zapis > teraz:
+        os.utime(plik)
+        zapis = teraz
+    if not isinstance(dane, dict):
+        return {"": {"klucz": "", "t": zapis}}
+    wynik = {}
+    for zasob, v in dane.items():
+        try:
+            klucz, t = v["klucz"], float(v["t"])
+            if not isinstance(klucz, str) or t != t:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            klucz, t = "", zapis
+        wynik[zasob] = {"klucz": klucz, "t": min(t, teraz)}
+    return wynik
+
+
+def _zapisz_rezerwacje(plik: Path, dane: Dict[str, Dict[str, Any]]) -> None:
+    tmp = plik.with_name(f"{plik.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(dane), encoding="utf-8")
+    _ponawiaj(lambda: os.replace(tmp, plik))
+
+
+def _zajmij_zasoby(zasoby: List[str], klucz: str) -> Optional[Tuple[str, str, int]]:
     """Telefon i pulpit prowadzą jedno zadanie naraz: <stan>/telefon-zadania.json trzyma ostatnie działające zadanie
     każdego zasobu (nazwa telefonu albo "pulpit"; plik, bo karty kanbana to osobne procesy, a oś floty pokazuje z niego
-    zajęte urządzenia). Inne zadanie z krokiem w ostatnich _ZAJETY_S s = (jego klucz, ile s temu); inaczej zasób
-    przechodzi na to zadanie i None. Błąd pliku nie blokuje."""
-    telefon = zasob
-    try:
-        plik = _korzen_danych(_hermes_home()).parent / "stan" / "telefon-zadania.json"
-        try:
-            dane = json.loads(plik.read_text(encoding="utf-8"))
-            dane = dane if isinstance(dane, dict) else {}
-        except (OSError, ValueError):
-            dane = {}
-        teraz, jest = time.time(), dane.get(telefon)
-        if isinstance(jest, dict) and jest.get("klucz") != klucz:
-            temu = teraz - float(jest.get("t") or 0)
-            if 0 <= temu < _ZAJETY_S:
-                return str(jest.get("klucz")), int(temu)
-        dane[telefon] = {"klucz": klucz, "t": teraz}
-        plik.parent.mkdir(parents=True, exist_ok=True)
-        tmp = plik.with_name(f"{plik.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(dane), encoding="utf-8")
-        os.replace(tmp, plik)
-    except (OSError, ValueError, TypeError):
-        pass
+    zajęte urządzenia). None = wszystkie `zasoby` należą do `klucz`; gdy któryś trzyma inne zadanie z krokiem w
+    ostatnich _ZAJETY_S s: (zasób, klucz tego zadania, ile s temu) i żaden nie zmienia właściciela. OSError = rezerwacji
+    nie ma na dysku, więc zasobów nie wolno używać."""
+    plik = _plik_rezerwacji()
+    with _zamek_rezerwacji(plik):
+        teraz = time.time()
+        dane = _czytaj_rezerwacje(plik, teraz)
+        for zasob in zasoby:
+            jest = dane.get(zasob) or dane.get("")
+            if jest and jest["klucz"] != klucz and teraz - jest["t"] < _ZAJETY_S:
+                if jest["t"] >= teraz and "" not in dane:
+                    _zapisz_rezerwacje(plik, dane)       # czas poprawiony po cofnięciu zegara zostaje, więc minie
+                return zasob, jest["klucz"], int(teraz - jest["t"])
+        dane.pop("", None)
+        dane.update({z: {"klucz": klucz, "t": teraz} for z in zasoby})
+        _zapisz_rezerwacje(plik, dane)
     return None
 
 
 def zwolnij_po_turze(session_id: str = "", task_id: str = "", **_: Any) -> None:
     """Hak on_session_end (koniec tury): telefony i pulpit tego zadania zostają zajęte jeszcze _PO_TURZE_S s, a nie
     _ZAJETY_S od ostatniego kroku (16.12: po skończonej rozmowie o baterii na second następna rozmowa czekała 10 min
-    i oddała „telefon prowadzi inne zadanie”). Karta kanbana trzyma zasób do swojego końca tym samym hakiem."""
+    i oddała „telefon prowadzi inne zadanie”). Karta kanbana trzyma zasób do swojego końca tym samym hakiem. Gdy
+    rezerwacji nie da się zmienić, mija sama po _ZAJETY_S s."""
     klucz = _klucz_zadania(task_id, session_id)
     try:
-        plik = _korzen_danych(_hermes_home()).parent / "stan" / "telefon-zadania.json"
-        dane = json.loads(plik.read_text(encoding="utf-8"))
-        if not isinstance(dane, dict):
+        plik = _plik_rezerwacji()
+        if not plik.is_file():
             return
-        t = time.time() - _ZAJETY_S + _PO_TURZE_S
-        zmienione = {z: dict(v, t=min(float(v.get("t") or 0), t)) for z, v in dane.items()
-                     if isinstance(v, dict) and v.get("klucz") == klucz}
-        if not zmienione:
-            return
-        dane.update(zmienione)
-        tmp = plik.with_name(f"{plik.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(dane), encoding="utf-8")
-        os.replace(tmp, plik)
-    except (OSError, ValueError, TypeError):
-        pass
+        with _zamek_rezerwacji(plik):
+            teraz = time.time()
+            dane = _czytaj_rezerwacje(plik, teraz)
+            moje = {z: dict(v, t=min(v["t"], teraz - _ZAJETY_S + _PO_TURZE_S)) for z, v in dane.items()
+                    if v["klucz"] == klucz}
+            if moje:
+                _zapisz_rezerwacje(plik, {**dane, **moje})
+    except OSError as e:
+        logger.warning("jarvo-zgody: rezerwacje po turze bez zmian (%s)", type(e).__name__)
+
+
+def _zajete(zasoby: List[str], task_id: str, session_id: str, komunikat: Callable[[str, str], str]
+            ) -> Optional[Dict[str, str]]:
+    """None = `zasoby` należą do tego zadania, inaczej block; `komunikat(zasób, kto i od kiedy)` = jego treść."""
+    try:
+        zajety = _zajmij_zasoby(zasoby, _klucz_zadania(task_id, session_id))
+    except OSError as e:
+        nazwy = ", ".join(zasoby)
+        logger.warning("jarvo-zgody: rezerwacja %s nie powiodła się (%s)", nazwy, type(e).__name__)
+        return _blok(f"nie udało się zarezerwować urządzenia {nazwy} ({type(e).__name__}: {e.strerror or e}), więc inne "
+                     "zadanie mogłoby robić na nim coś w tej samej chwili (the device could not be reserved). Nic na nim "
+                     "nie rób: ponów za chwilę, a gdy to się powtarza, powiedz właścicielowi.")
+    if zajety is None:
+        return None
+    zasob, kto, temu = zajety
+    logger.warning("jarvo-zgody: %s zajęty przez %s (%s s temu)", zasob, kto or "nieznane zadanie", temu)
+    if not kto:
+        minuty = max(1, math.ceil((_ZAJETY_S - temu) / 60))
+        return _blok(f"plik rezerwacji urządzeń jest uszkodzony, więc nie wiadomo, czy na {zasob} nie działa teraz inne "
+                     f"zadanie (the reservation file is damaged). Nic na nim nie rób: najdalej za {minuty} min rezerwacje "
+                     "zaczną się od nowa i wtedy ponów.")
+    return _blok(komunikat(zasob, f"{kto}, ostatni krok {temu} s temu"))
 
 
 def _telefon_wolny(tool_name: str, args: Dict[str, Any], task_id: str, session_id: str) -> Optional[Dict[str, str]]:
     """Telefon, na którym inne zadanie działało w ostatnich _ZAJETY_S s = block (28.11: SMS Jarva i test OLX stukały
     naraz w first i zgubiły się oba). Jedno zadanie może działać na kilku telefonach (29.11 właściciel: „na każdym
-    telefonie załóż konto”, a strażnik trzymał zadanie na first)."""
-    klucz = _klucz_zadania(task_id, session_id)
-    for x in _telefony_wywolania(tool_name, args):
-        zajety = _zajmij_zasob(x, klucz)
-        if zajety is not None:
-            logger.warning("jarvo-zgody: telefon %s zajęty przez %s (%s s temu)", x, zajety[0], zajety[1])
-            return _blok(f"Telefon {x} prowadzi teraz inne zadanie ({zajety[0]}, ostatni krok {zajety[1]} s temu), "
-                         "a dwa zadania na jednym telefonie przestawiają sobie ekran, więc nic na nim nie rób: "
-                         f"ponów za kilka minut, a gdy sprawa jest pilna, napisz JARO jednym zdaniem, że {x} "
-                         "jest zajęty.")
-    return None
+    telefonie załóż konto”, a strażnik trzymał zadanie na first), a polecenie na kilka telefonów dostaje wszystkie albo
+    żaden."""
+    telefony = _telefony_wywolania(tool_name, args)
+    if not telefony:
+        return None
+    return _zajete(telefony, task_id, session_id, lambda x, kto: (
+        f"Telefon {x} prowadzi teraz inne zadanie ({kto}), a dwa zadania na jednym telefonie przestawiają sobie ekran, "
+        f"więc nic na nim nie rób (phone {x} is in use by another task): ponów za kilka minut, a gdy sprawa jest pilna, "
+        f"napisz JARO jednym zdaniem, że {x} jest zajęty."))
 
 
 PULPIT_ODCZYT = frozenset({"zobacz", "okna", "czekaj"})
@@ -3725,13 +3821,10 @@ def _jeden_pulpit(tool_name: str, args: Dict[str, Any], task_id: str, session_id
     akcje = {str(k.get("akcja")) for k in args.get("kroki") or [] if isinstance(k, dict)} or {str(args.get("akcja") or "zobacz")}
     if akcje <= PULPIT_ODCZYT:
         return None
-    zajety = _zajmij_zasob("pulpit", _klucz_zadania(task_id, session_id))
-    if zajety is None:
-        return None
-    logger.warning("jarvo-zgody: pulpit zajęty przez %s (%s s temu)", zajety[0], zajety[1])
-    return _blok(f"Pulpit prowadzi teraz inne zadanie ({zajety[0]}, ostatni krok {zajety[1]} s temu), a dwa zadania na "
-                 "jednym ekranie przestawiają sobie okna i kursor, więc nic na nim nie klikaj: ponów za kilka minut, "
-                 "a gdy sprawa jest pilna, napisz JARO jednym zdaniem, że pulpit jest zajęty.")
+    return _zajete(["pulpit"], task_id, session_id, lambda _x, kto: (
+        f"Pulpit prowadzi teraz inne zadanie ({kto}), a dwa zadania na jednym ekranie przestawiają sobie okna i kursor, "
+        "więc nic na nim nie klikaj (the desktop is in use by another task): ponów za kilka minut, a gdy sprawa jest "
+        "pilna, napisz JARO jednym zdaniem, że pulpit jest zajęty."))
 
 
 # 26.11 20:40 Jarvo wpisał w formularz weryfikacji SMS prywatny numer JARO: numery z listy sha256 ostatnich 9 cyfr

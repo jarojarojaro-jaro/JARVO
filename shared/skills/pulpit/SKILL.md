@@ -1,7 +1,7 @@
 ---
 name: pulpit
 description: "Program z oknem na pulpicie serwera (GIMP, LibreOffice, Kdenlive, Inkscape, edytor HQ): narzędzie pulpit."
-version: 1.0.0
+version: 1.1.0
 author: "Jarvo"
 license: MIT
 metadata:
@@ -35,6 +35,7 @@ Narzędzie `pulpit` steruje ekranem `:0` serwera myszą i klawiaturą jak człow
 - Na wolne okno czekasz akcją `czekaj` (tekst, okno, `zniknie`, spokojny ekran), a nie powtarzaniem kliknięć.
 - Skróty klawiszowe programu (ctrl+s, ctrl+shift+e, alt+F4) są szybsze i pewniejsze niż szukanie w menu.
 - Tekst po `pisz` sprawdzasz w paragonie (fokus pokazuje treść pola), zanim zatwierdzisz Enterem.
+- Gdy `pisz` odpowie „wpisane N z M znaków”, pierwszych N znaków już stoi w programie: po `zobacz` dopisujesz tekst od znaku N+1, a nie całość.
 - Pliki zapisujesz w katalogu roboczym zadania agenta pełną ścieżką wpisaną w okno zapisu.
 - Pulpit ma naraz jedno zadanie agenta; przy odmowie „pulpit zajęty” robisz inną część zadania i próbujesz po podanym czasie.
 - Płatność i dane karty obsługuj w Komputerze Jarva po sprawdzeniu sklepu i kwoty.

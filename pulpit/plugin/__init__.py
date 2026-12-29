@@ -2,8 +2,8 @@
 
 Agent obsługuje programy na pulpicie serwera (X11 `:0`, właściciel ogląda go przez VNC) jak człowiek: uruchamia
 program, widzi ekran, klika, pisze, przeciąga i sprawdza wynik. Całą pracę z ekranem robi silnik (silnik.py obok)
-w Pythonie systemu, bo tylko on ma AT-SPI, Wnck i Gdk; wtyczka trzyma jeden silnik na proces Hermesa, pilnuje,
-żeby pulpitem sterowało naraz jedno zadanie agenta, i oddaje zrzut modelowi jako obraz w wyniku narzędzia
+w osobnym procesie Pythona Hermesa, z bibliotekami Gdk, Wnck i AT-SPI systemu; wtyczka trzyma jeden silnik na proces
+Hermesa, pilnuje, żeby pulpitem sterowało naraz jedno zadanie agenta, i oddaje zrzut modelowi jako obraz w wyniku narzędzia
 (koperta `_multimodal`, ta sama co `capture` computer_use Hermesa; gdy Hermes kieruje obrazy do auxiliary.vision,
 wynik jest tekstem ze ścieżką zrzutu).
 
@@ -40,11 +40,15 @@ from typing import Any, Dict, List, Optional
 NAZWA = "jarvo-pulpit"
 TU = Path(__file__).resolve().parent
 SILNIK = TU / "silnik.py"
-PYTHON_SYSTEMU = os.environ.get("JARVO_PULPIT_PYTHON", "/usr/bin/python3")
+PYTHON_SILNIKA = os.environ.get("JARVO_PULPIT_PYTHON") or sys.executable
+# biblioteki, bez których silnik nie ruszy; reszta (libX11, libgdk_pixbuf, GLib) przychodzi razem z nimi
+BIBLIOTEKI = ("libgdk-3.so.0", "libwnck-3.so.0", "libatspi.so.0", "libXtst.so.6")
+SPIS_BIBLIOTEK = Path("/etc/ld.so.cache")
 BEZCZYNNOSC = 900.0          # s bez wywołania: silnik się kończy (numery elementów i tak wymagają nowego zobacz)
 ZAJETE_S = 120.0             # s od ostatniego działania innego zadania agenta, przez które pulpit jest zajęty
 ZRZUTY = 20                  # ile ostatnich zrzutów zostaje w cache obrazów Hermesa
-CZASY = {"uruchom": 200.0, "czekaj": 75.0, "kroki": 400.0}
+CZAS = 60.0                  # s na odpowiedź silnika; dłużej tylko akcje z CZASY (silnik kończy je wcześniej sam)
+CZASY = {"uruchom": 200.0, "czekaj": 75.0, "pisz": 300.0, "kroki": 400.0}
 DZIALANIA = frozenset({"klik", "pisz", "klawisz", "przewin", "przeciagnij", "aktywuj", "zamknij", "uruchom", "kroki"})
 AKCJE = ["zobacz", "klik", "pisz", "klawisz", "przewin", "przeciagnij", "okna", "aktywuj", "zamknij", "uruchom",
          "czekaj", "kroki"]
@@ -107,11 +111,11 @@ SCHEMAT: Dict[str, Any] = {
 # ---------------------------------------------------------------------------------------------- silnik
 
 class _Silnik:
-    """Proces silnik.py (Python systemu) z rozmową JSON w wierszach; jedno polecenie naraz."""
+    """Proces silnik.py z rozmową JSON w wierszach; jedno polecenie naraz."""
 
     def __init__(self) -> None:
         ekran = os.environ.get("JARVO_PULPIT_DISPLAY") or os.environ.get("DISPLAY") or ":0"
-        self.p = subprocess.Popen([PYTHON_SYSTEMU, "-I", str(SILNIK), ekran], stdin=subprocess.PIPE,
+        self.p = subprocess.Popen([PYTHON_SILNIKA, "-I", str(SILNIK), ekran], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   env={**os.environ, "JARVO_PULPIT_LOGI": str(katalog_stanu())},
                                   text=True, encoding="utf-8", bufsize=1)
@@ -208,24 +212,66 @@ def kto() -> str:
     return profil + (f" (zadanie {karta})" if karta else "")
 
 
-def zajmij(klucz: str, teraz: Optional[float] = None) -> Optional[str]:
-    """Pulpit dla zadania `klucz` (proces i sesja); powód odmowy, gdy inne zadanie działało w ostatnich ZAJETE_S s."""
+def _zapisz_zamek(plik: Path, stan: dict) -> None:
+    tmp = plik.with_suffix(".tmp")
+    tmp.write_text(json.dumps(stan, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, plik)
+
+
+def _proces_zyje(klucz: str) -> bool:
+    """Czy działa proces z klucza rezerwacji `<pid>:<sesja>` (bez numeru: przyjmujemy, że tak)."""
+    pid = klucz.partition(":")[0]
+    try:
+        if pid.isdigit():
+            os.kill(int(pid), 0)
+    except (ProcessLookupError, OverflowError):
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def _czytaj_zamek(plik: Path, teraz: float) -> dict:
+    """Rezerwacja z pliku ({} = nikt); `do` = kiedy najpóźniej mija. Z uszkodzonego pliku nie wiadomo, kto działa na
+    pulpicie, więc jest zajęty tyle, ile od jego zapisu może jeszcze trwać najdłuższa akcja. Po cofnięciu zegara
+    rezerwacja liczy się od teraz, a po procesie, który już nie działa, nie zostaje."""
+    najdluzej = max(CZASY.values())
+    try:
+        stan = json.loads(plik.read_text(encoding="utf-8"))
+        klucz, czas = str(stan["klucz"]), float(stan["czas"])
+        stan = {"klucz": klucz, "kto": str(stan.get("kto") or "inny agent"), "czas": czas,
+                "do": min(max(czas + ZAJETE_S, float(stan.get("do") or 0)), czas + najdluzej)}
+    except FileNotFoundError:
+        return {}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        czas = plik.stat().st_mtime
+        stan = {"klucz": "", "kto": "nieznane zadanie, bo zapis rezerwacji jest uszkodzony", "czas": czas,
+                "do": czas + najdluzej}
+    if not _proces_zyje(stan["klucz"]):
+        return {}
+    if stan["czas"] > teraz:
+        stan.update(czas=teraz, do=teraz + stan["do"] - stan["czas"])
+        _zapisz_zamek(plik, stan)
+    return stan
+
+
+def zajmij(klucz: str, teraz: Optional[float] = None, na: float = 0.0) -> Optional[str]:
+    """Pulpit dla zadania `klucz` (proces i sesja) na `na` s akcji, a potem jeszcze ZAJETE_S s od jej końca; powód
+    odmowy, gdy trzyma go inne zadanie albo gdy rezerwacji nie da się zapisać."""
     teraz = time.time() if teraz is None else teraz
-    plik = katalog_stanu() / "zamek.json"
-    with open(katalog_stanu() / "zamek.lock", "a+") as z:
-        fcntl.flock(z, fcntl.LOCK_EX)
-        try:
-            stan = json.loads(plik.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            stan = {}
-        if stan.get("klucz") not in (None, klucz) and teraz - float(stan.get("czas") or 0) < ZAJETE_S:
-            zostalo = int(ZAJETE_S - (teraz - float(stan["czas"])))
-            return (f"pulpit zajęty: pracuje na nim {stan.get('kto') or 'inny agent'} (ostatnie działanie "
-                    f"{int(teraz - float(stan['czas']))} s temu); zwolni się najpóźniej za {zostalo} s: zrób w tym "
-                    "czasie inną część zadania albo czekaj i spróbuj ponownie")
-        tmp = plik.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"klucz": klucz, "kto": kto(), "czas": teraz}, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, plik)
+    try:
+        plik = katalog_stanu() / "zamek.json"
+        with open(plik.with_suffix(".lock"), "a+") as z:
+            fcntl.flock(z, fcntl.LOCK_EX)
+            stan = _czytaj_zamek(plik, teraz)
+            if stan and stan["klucz"] != klucz and teraz < stan["do"]:
+                return (f"pulpit zajęty: pracuje na nim {stan['kto']} (ostatnie działanie {int(teraz - stan['czas'])} s "
+                        f"temu); zwolni się najpóźniej za {int(stan['do'] - teraz)} s: zrób w tym czasie inną część "
+                        "zadania albo czekaj i spróbuj ponownie")
+            _zapisz_zamek(plik, {"klucz": klucz, "kto": kto(), "czas": teraz, "do": teraz + max(na, ZAJETE_S)})
+    except OSError as e:
+        return (f"nie udało się zarezerwować pulpitu ({type(e).__name__}: {e.strerror}), a bez rezerwacji inne zadanie "
+                "mogłoby klikać na nim w tej samej chwili: ponów za chwilę, a gdy to się powtarza, powiedz właścicielowi")
     return None
 
 
@@ -308,11 +354,10 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> Any:
     akcja = str(args.get("akcja") or "zobacz")
     if akcja not in AKCJE:
         return "BŁĄD pulpit: akcja " + ", ".join(AKCJE)
-    if akcja in DZIALANIA:
-        klucz = f"{os.getpid()}:{kontekst.get('session_id') or kontekst.get('task_id') or ''}"
-        zajete = zajmij(klucz)
-        if zajete:
-            return "ODMOWA: " + zajete
+    klucz = f"{os.getpid()}:{kontekst.get('session_id') or kontekst.get('task_id') or ''}" if akcja in DZIALANIA else ""
+    czas = CZASY.get(akcja, CZAS)
+    if klucz and (zajete := zajmij(klucz, na=czas)):
+        return "ODMOWA: " + zajete
     try:
         for k in ([args] if akcja == "uruchom" else []) + [k for k in (args.get("kroki") or [])
                                                             if isinstance(k, dict) and k.get("akcja") == "uruchom"]:
@@ -321,21 +366,41 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> Any:
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:
         return f"BŁĄD pulpit: {e}"
     with _LOCK:
+        # drugi raz, bo pobieranie programu i czekanie na silnik mogły trwać dłużej niż rezerwacja
+        if klucz and (zajete := zajmij(klucz, na=czas)):
+            return "ODMOWA: " + zajete
+        wyslane = False
         try:
             s = _silnik()
-            return wynik(s.wywolaj(args, CZASY.get(akcja, 60.0)))
+            wyslane = True
+            return wynik(s.wywolaj(args, czas))
         except (RuntimeError, ConnectionError, TimeoutError, OSError) as e:
             stary = _STAN.get("silnik")
             if stary is not None:
                 stary.zamknij()
             _STAN["silnik"] = None
-            return f"BŁĄD pulpit: {e}"
+            return f"BŁĄD pulpit: {e}" + (". Nie wiadomo, ile z tego działania się wykonało: zrób zobacz, zanim "
+                                          "cokolwiek powtórzysz" if klucz and wyslane else "")
+        finally:
+            if klucz:
+                zajmij(klucz)
+
+
+def _sa_biblioteki() -> bool:
+    """Czy spis bibliotek systemu (nazwy zakończone zerem) ma wszystkie BIBLIOTEKI. Bez wczytywania ich tutaj, bo to
+    proces Hermesa. Bez spisu (inny linker) narzędzie jest widoczne, a czego brak, mówi silnik przy starcie."""
+    try:
+        spis = SPIS_BIBLIOTEK.read_bytes()
+    except OSError:
+        return True
+    return all(b.encode() + b"\0" in spis for b in BIBLIOTEKI)
 
 
 def dostepny() -> bool:
-    """Linux z ekranem X11 i Pythonem systemu (silnik sprawdza resztę przy starcie i mówi, czego brak)."""
-    return sys.platform.startswith("linux") and os.path.exists(PYTHON_SYSTEMU) and SILNIK.is_file() \
-        and bool(os.environ.get("JARVO_PULPIT_DISPLAY") or os.environ.get("DISPLAY") or os.path.exists("/tmp/.X11-unix/X0"))
+    """Linux z ekranem X11 i bibliotekami, których używa silnik; pakiet Pythona `gi` nie jest potrzebny."""
+    ekran = os.environ.get("JARVO_PULPIT_DISPLAY") or os.environ.get("DISPLAY") or os.path.exists("/tmp/.X11-unix/X0")
+    return bool(sys.platform.startswith("linux") and ekran and os.path.exists(PYTHON_SILNIKA) and SILNIK.is_file()
+                and _sa_biblioteki())
 
 
 def register(ctx) -> None:

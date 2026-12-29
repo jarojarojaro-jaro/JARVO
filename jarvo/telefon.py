@@ -38,6 +38,9 @@ czyta `~/.phoneuse/` (token ciała, phones/*.env, stan) przez katalog domowy, a 
 HOME=<dane>/home (karta t_15a3d38c 14.11: „No such file or directory: <dane>/home/.phoneuse/body_token”).
 `trust: full`, bo narzędzia PHONEUSE nie mają readOnlyHint: przy `untrusted` każde wywołanie czekałoby na zgodę,
 a na karcie kanbana (bez człowieka) zawsze by odpadło.
+Wykonawca kroków (`task`) pyta najpierw szybkich dostawców z `<dane>/jarvo/konfig/telefon-wykonawcy.json`
+(PHONEUSE_TASK_PROVIDERS=@<plik>), a na końcu dostawcę głównego modelu profilu. PHONEUSE czyta plik przy każdym
+zadaniu, więc zmiana listy działa od razu, a nowy plik po `jarvo telefon on` albo `jarvo update`.
 Zgoda: `confirm=true` w act albo batch (bramka needs_confirm telefonu) przechodzi tylko przez prośbę o zgodę
 wtyczki jarvo-zgody albo z linią `ZGODA WŁAŚCICIELA` w karcie (płatność: po zgodzie klikniętej przez właściciela
 w panelu), a bez człowieka jest zablokowane. Pod YOLO wtyczka
@@ -68,7 +71,7 @@ from pathlib import Path
 if __package__ in (None, ""):                         # `python jarvo/telefon.py`: pakiet jarvo z katalogu wyżej
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from jarvo import android, flota, przenosne, przy_uzyciu, sciezki, srodowisko  # noqa: E402
+from jarvo import android, angielski, flota, przenosne, przy_uzyciu, sciezki, srodowisko  # noqa: E402
 from jarvo.nadzorca import zrestartuj_brame  # noqa: E402
 from jarvo.sciezki import WINDOWS, Uklad  # noqa: E402
 from jarvo.srodowisko import proces_floty  # noqa: E402
@@ -122,6 +125,10 @@ def _wynik(nazwa: str, stan: str, opis: str, rada: str = "") -> dict:
     return {"nazwa": nazwa, "stan": stan, "opis": opis, "rada": rada}
 
 
+def _w_jezyku(pl: str, en: str) -> str:
+    return en if angielski.jezyk() == "en" else pl
+
+
 # ---------------------------------------------------------------- stan i wzór wpisu
 
 def stan_telefonu(u: Uklad) -> dict:
@@ -172,17 +179,55 @@ def adb_floty(u: Uklad) -> Path | None:
 # narzędzie `task` (wykonawca kroków na telefonie): dostawca głównego modelu profilu → API zgodne z OpenAI i zmienna klucza;
 # klucz idzie do serwera MCP jako `${ZMIENNA}` (Hermes podstawia ją ze środowiska bramy), nigdy wartością
 WYKONAWCA = {"commandcode": ("https://api.commandcode.ai/provider/v1", "COMMANDCODE_API_KEY")}
+# lista szybkich dostawców pod <dane>: [{"name", "url", "model", "key_env", "key_file", "extra"}] (PHONEUSE
+# tools/README.md); klucz wskazują key_env i key_file, więc wpis profilu go nie zawiera
+DOSTAWCY_WYKONAWCY = ("jarvo", "konfig", "telefon-wykonawcy.json")
+
+
+def szybcy_dostawcy(u: Uklad) -> tuple[list[str], str]:
+    """(nazwy dostawców z listy, błąd listy); brak pliku i pusta lista = ([], ""). Warunki jak w PHONEUSE: jedna zła
+    pozycja unieważnia całą listę i `task` nie pyta wtedy nawet dostawcy głównego modelu. Błąd nie cytuje pliku, bo
+    ktoś mógł wpisać do niego klucz."""
+    try:
+        lista = json.loads(przenosne.czytaj_tekst(u.dane.joinpath(*DOSTAWCY_WYKONAWCY)))
+    except FileNotFoundError:
+        return [], ""
+    except OSError as e:
+        return [], _w_jezyku(f"nie da się go odczytać ({type(e).__name__})", f"it cannot be read ({type(e).__name__})")
+    except ValueError:
+        return [], _w_jezyku("to nie jest poprawny JSON", "it is not valid JSON")
+    if not isinstance(lista, list):
+        return [], _w_jezyku("to nie jest lista dostawców", "it is not a list of providers")
+    nazwy = []
+    for nr, d in enumerate(lista, 1):
+        try:
+            host = re.match(r"https?://(?:[^/@\s]*@)?([^/\s:]+)", d["url"])
+            dobry = host and re.fullmatch(r"[A-Za-z_]\w*", d["key_env"]) and d["model"]
+            dict(d.get("extra") or {}), float(d.get("first_s", 1))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            dobry = None
+        if not dobry:
+            return [], _w_jezyku(f"dostawca nr {nr} potrzebuje `url` (http albo https), `model` i `key_env` (nazwa "
+                                 "zmiennej z kluczem), a gdy ma `extra` i `first_s`: obiektu i liczby",
+                                 f"provider no. {nr} needs `url` (http or https), `model` and `key_env` (the name of "
+                                 "the variable with the key); `extra`, if present, is an object and `first_s` a number")
+        nazwy.append(str(d.get("name") or host[1]))
+    return nazwy, ""
 
 
 def wykonawca_env(u: Uklad, agent: str) -> dict:
-    """PHONEUSE_TASK_URL, _MODEL i _KEY dla `task` z modelu profilu (`model.provider`, `model.default`); dostawca spoza
-    WYKONAWCA albo brak modelu: {} (narzędzie odpowie, czego brakuje)."""
+    """Modele dla `task`: PHONEUSE_TASK_PROVIDERS z listy DOSTAWCY_WYKONAWCY, pytane po kolei, a za nimi dostawca
+    głównego modelu profilu (PHONEUSE_TASK_URL, _MODEL, _KEY z `model.provider` i `model.default`). Uszkodzonej listy
+    nie podajemy, żeby zapas działał; dostawcy głównego spoza WYKONAWCA albo bez modelu nie ma w zmiennych."""
+    env = {}
+    if szybcy_dostawcy(u)[0]:
+        env["PHONEUSE_TASK_PROVIDERS"] = f"@{u.dane.joinpath(*DOSTAWCY_WYKONAWCY)}"
     cfg = u.dane / "profiles" / agent / "config.yaml"
     dostawca, model = z_yaml(cfg, "model", "provider"), z_yaml(cfg, "model", "default")
-    if dostawca not in WYKONAWCA or not model:
-        return {}
-    url, klucz = WYKONAWCA[dostawca]
-    return {"PHONEUSE_TASK_URL": url, "PHONEUSE_TASK_MODEL": model, "PHONEUSE_TASK_KEY": "${" + klucz + "}"}
+    if dostawca in WYKONAWCA and model:
+        url, klucz = WYKONAWCA[dostawca]
+        env.update(PHONEUSE_TASK_URL=url, PHONEUSE_TASK_MODEL=model, PHONEUSE_TASK_KEY="${" + klucz + "}")
+    return env
 
 
 def wpis_serwera(st: dict, adb: Path | str | None, dom: str | None, tylko: str | None = None,
@@ -193,7 +238,9 @@ def wpis_serwera(st: dict, adb: Path | str | None, dom: str | None, tylko: str |
                   # jak inspo (profiles/jarvo-web/config.yaml): bez readOnlyHint `untrusted` pytałby o każde wywołanie
                   "trust": "full",
                   "timeout": 360,          # samonaprawa łącza w body.py trwa do 300 s (PHONEUSE mcp_setup.HEAL_S)
-                  "connect_timeout": 60, "lazy": True, "idle_timeout_seconds": 900,
+                  # bez idle_timeout_seconds: gdy Hermes 1.0.8 uśpi serwer, następna sesja i rutyna tego procesu nie
+                  # mają jego narzędzi („Unknown tool: mcp__phone__screen”) aż do restartu bramy
+                  "connect_timeout": 60, "lazy": True,
                   # resources/prompts Hermes czyta tylko z `tools` (mcp_tool_registration._select_utility_schemas);
                   # na wierzchu wpisu nie działały: 4 zbędne narzędzia (list_resources, …) w schemacie każdej tury
                   "tools": {"resources": False, "prompts": False}}
@@ -237,24 +284,29 @@ def wersja_sdk(python: Path) -> tuple[str | None, str]:
         w = subprocess.run([str(python), "-I", "-c", KOD_SDK], stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=CZAS_SDK)
     except (OSError, subprocess.TimeoutExpired) as e:
-        return None, f"{python} się nie uruchamia ({e})"
+        return None, _w_jezyku(f"{python} się nie uruchamia ({e})", f"{python} does not start ({e})")
     wersja = w.stdout.strip().splitlines()[-1].strip() if w.stdout.strip() else ""
     if w.returncode or not wersja:
-        ogon = (w.stderr.strip().splitlines() or ["brak wyjścia"])[-1]
-        return None, f"ten Python nie importuje MCP SDK 2.x ({ogon[:200]})"
+        ogon = (w.stderr.strip().splitlines() or [_w_jezyku("brak wyjścia", "no output")])[-1][:200]
+        return None, _w_jezyku(f"ten Python nie importuje MCP SDK 2.x ({ogon})",
+                               f"this Python cannot import MCP SDK 2.x ({ogon})")
     if wersja.split(".")[0] != "2":
-        return None, f"ten Python ma mcp {wersja}, a phone_mcp.py potrzebuje {SDK}"
+        return None, _w_jezyku(f"ten Python ma mcp {wersja}, a phone_mcp.py potrzebuje {SDK}",
+                               f"this Python has mcp {wersja}, but phone_mcp.py needs {SDK}")
     return wersja, ""
 
 
 def sprawdz_pliki(python: Path, serwer: Path, phoneuse: Path | None = None) -> str | None:
     """Błąd z radą albo None, gdy serwer jest, a Python ma MCP SDK 2.x."""
     katalog = phoneuse or serwer.parent.parent
-    rada = f"Załóż venv z SDK: python3 {katalog / 'tools' / 'mcp_setup.py'} (albo podaj --python z {SDK})."
+    zaloz = katalog / "tools" / "mcp_setup.py"
+    rada = _w_jezyku(f"Załóż venv z SDK: python3 {zaloz} (albo podaj --python z {SDK}).",
+                     f"Create the venv with the SDK: python3 {zaloz} (or give --python with {SDK}).")
     if not serwer.is_file():
-        return f"Nie ma serwera MCP PHONEUSE: {serwer}. Podaj katalog repo PHONEUSE w --phoneuse."
+        return _w_jezyku(f"Nie ma serwera MCP PHONEUSE: {serwer}. Podaj katalog repo PHONEUSE w --phoneuse.",
+                         f"There is no PHONEUSE MCP server: {serwer}. Give the PHONEUSE repo folder in --phoneuse.")
     if not python.is_file():
-        return f"Nie ma Pythona serwera: {python}. {rada}"
+        return _w_jezyku(f"Nie ma Pythona serwera: {python}. {rada}", f"The server's Python is missing: {python}. {rada}")
     _wersja, blad = wersja_sdk(python)
     return f"{blad}. {rada}" if blad else None
 
@@ -280,7 +332,8 @@ def _konfig_hermesem(u: Uklad, tryb: str, agenci: list[str]) -> str:
         raise BladTelefonu(f"Python Hermesa ({python}): {e}") from None
     if w.returncode:
         ogon = " / ".join(x for x in (w.stdout + w.stderr).splitlines()[-3:] if x.strip())
-        raise BladTelefonu(f"config profili: kod {w.returncode}: {ogon}")
+        raise BladTelefonu(_w_jezyku(f"config profili: kod {w.returncode}: {ogon}",
+                                     f"profile config: code {w.returncode}: {ogon}"))
     return w.stdout
 
 
@@ -416,15 +469,34 @@ def _odmowa_floty(u: Uklad, co: str) -> int | None:
     znak = proces_floty(dict(os.environ), u.dane)
     if znak is None:
         return None
-    print(f"{co} tylko właściciel, w swoim terminalu. To polecenie wywołał proces Jarva ({znak}): odmowa. Poproś "
-          "właściciela o to polecenie.", file=sys.stderr)
+    print(_w_jezyku(f"{co} tylko właściciel, w swoim terminalu. To polecenie wywołał proces Jarva ({znak}): odmowa. "
+                    "Poproś właściciela o to polecenie.",
+                    f"Refused: only the owner changes the team's phones, in their own terminal, and this command came "
+                    f"from a Jarvo process ({znak}). Ask the owner to run it."), file=sys.stderr)
     return 1
 
 
 def _bez_instalacji(u: Uklad) -> int:
-    print(f"Jarvo nie jest zainstalowane natywnie w {u.root}: telefon przez PHONEUSE działa w instalacji natywnej.",
-          file=sys.stderr)
+    print(_w_jezyku(f"Jarvo nie jest zainstalowane natywnie w {u.root}: telefon przez PHONEUSE działa w instalacji "
+                    "natywnej.", f"Jarvo is not installed natively in {u.root}: phones through PHONEUSE need a native "
+                    "installation."), file=sys.stderr)
     return 1
+
+
+def _zla_nazwa(telefon: str, przed: str = "") -> int:
+    print(przed + _w_jezyku(f"{telefon!r}: nazwa telefonu z PHONEUSE (litery, cyfry, - i _; lista: list_phones).",
+                            f"{telefon!r}: a phone name from PHONEUSE is expected (letters, digits, - and _; list: "
+                            "list_phones)."), file=sys.stderr)
+    return 2
+
+
+def _uwaga_o_liscie(blad: str) -> str:
+    """Zdanie o liście szybkich dostawców, której PHONEUSE nie przyjmie."""
+    plik = "konfig/" + DOSTAWCY_WYKONAWCY[-1]
+    return _w_jezyku(f"lista szybkich dostawców {plik}: {blad}. Popraw ją albo usuń i ponów jarvo telefon on, inaczej "
+                     "narzędzie `task` może nie działać",
+                     f"the list of fast providers {plik}: {blad}. Fix or delete it and run jarvo telefon on again, "
+                     "otherwise the `task` tool may not work")
 
 
 def polecenie_on(u: Uklad, a, _reszta=(), _ot=None) -> int:
@@ -433,37 +505,43 @@ def polecenie_on(u: Uklad, a, _reszta=(), _ot=None) -> int:
     if (kod := _odmowa_floty(u, "Telefon dla floty włącza")) is not None:
         return kod
     if a.telefon is not None and not NAZWA_TELEFONU.fullmatch(a.telefon):
-        print(f"--telefon {a.telefon!r}: nazwa telefonu z PHONEUSE (litery, cyfry, - i _; lista: list_phones).",
-              file=sys.stderr)
-        return 2
+        return _zla_nazwa(a.telefon, "--telefon ")
     phoneuse = Path(a.phoneuse).expanduser().absolute()
     serwer = phoneuse / "tools" / "phone_mcp.py"
     python = Path(a.python).expanduser().absolute() if a.python else python_domyslny()
     if (blad := sprawdz_pliki(python, serwer, phoneuse)) is not None:
-        print(f"BŁĄD: {blad}", file=sys.stderr)
+        print(_w_jezyku("BŁĄD: ", "ERROR: ") + blad, file=sys.stderr)
         return 1
     st = {"wlaczony": True, "python": str(python), "serwer": str(serwer), "telefon": a.telefon,
           "dom": dom_wlasciciela(u, {}), "kiedy": time.strftime("%Y-%m-%dT%H:%M:%S")}
     if przydzialy(poprzedni := stan_telefonu(u)):
         st["profile"] = poprzedni["profile"]            # przydziały agentów biznesowych przeżywają off/on
     zapisz_stan(u, st)
-    print(f"Telefon dla floty włączony: serwer MCP {serwer} ({python}).")
+    print(_w_jezyku(f"Telefon dla floty włączony: serwer MCP {serwer} ({python}).",
+                    f"Phones for the team are on: MCP server {serwer} ({python})."))
+    if blad := szybcy_dostawcy(u)[1]:
+        print(_w_jezyku("Uwaga: ", "Note: ") + _uwaga_o_liscie(blad) + ".", file=sys.stderr)
     try:
         zmienione = ustaw_w_profilach(u, klucze_profili(u))
     except BladTelefonu as e:
-        print(f"BŁĄD: stan zapisany, ale profili nie zmieniłem: {e}. Wpis dopisze następne jarvo update albo "
-              "jarvo telefon on jeszcze raz.", file=sys.stderr)
+        print(_w_jezyku(f"BŁĄD: stan zapisany, ale profili nie zmieniłem: {e}. Wpis dopisze następne jarvo update albo "
+                        "jarvo telefon on jeszcze raz.",
+                        f"ERROR: the setting is saved, but the profiles were not changed: {e}. The next jarvo update "
+                        "or another jarvo telefon on adds the entry."), file=sys.stderr)
         return 1
     if not zainstalowane(u):
-        print("Profil jarvo (ani agent z przydziałem) nie jest jeszcze zainstalowany: wpis dopisze instalacja floty.")
+        print(_w_jezyku("Profil jarvo (ani agent z przydziałem) nie jest jeszcze zainstalowany: wpis dopisze instalacja "
+                        "floty.", "The jarvo profile is not installed yet: installing the team adds the entry."))
         return 0
     if not zmienione:
-        print("Profile miały już ten wpis: bez restartu bramy.")
+        print(_w_jezyku("Profile miały już ten wpis: bez restartu bramy.",
+                        "The profiles already had this entry: no gateway restart."))
         return 0
-    opis = {ag: f"tylko telefon {tel}" for ag, tel in przydzialy(st).items()}
-    print(f"Wpis mcp_servers.{SERWER} w profilach: "
-          + ", ".join(f"{ag} ({opis.get(ag, 'wszystkie telefony')})" for ag in zmienione) + ".")
-    return restart_gdy_wolno(u, "telefon w profilach")
+    opis = {ag: _w_jezyku(f"tylko telefon {tel}", f"phone {tel} only") for ag, tel in przydzialy(st).items()}
+    wszystkie = _w_jezyku("wszystkie telefony", "all phones")
+    print(_w_jezyku(f"Wpis mcp_servers.{SERWER} w profilach: ", f"Entry mcp_servers.{SERWER} in profiles: ")
+          + ", ".join(f"{ag} ({opis.get(ag, wszystkie)})" for ag in zmienione) + ".")
+    return _restart(u, "telefon w profilach", "phones in the profiles")
 
 
 def polecenie_off(u: Uklad, a, _reszta=(), _ot=None) -> int:
@@ -474,29 +552,39 @@ def polecenie_off(u: Uklad, a, _reszta=(), _ot=None) -> int:
     st = stan_telefonu(u)
     st.update(wlaczony=False, kiedy=time.strftime("%Y-%m-%dT%H:%M:%S"))
     zapisz_stan(u, st)
-    print("Telefon dla floty wyłączony: następna instalacja floty nie dopisze serwera phone. Włączenie: "
-          "jarvo telefon on --phoneuse KATALOG.")
+    print(_w_jezyku("Telefon dla floty wyłączony: następna instalacja floty nie dopisze serwera phone. Włączenie: "
+                    "jarvo telefon on --phoneuse KATALOG.",
+                    "Phones for the team are off: the next installation does not add the phone server. To turn them "
+                    "on: jarvo telefon on --phoneuse FOLDER."))
     if not zainstalowane(u):
         return 0
     try:
         z_wpisem = [ag for ag, w in wpisy_w_profilach(u).items() if isinstance(w, dict)]
         zmienione = ustaw_w_profilach(u, {ag: {f"{KLUCZ}.enabled": False} for ag in z_wpisem})
     except BladTelefonu as e:
-        print(f"BŁĄD: profili nie zmieniłem: {e}. Serwer phone zniknie z nich przy następnym jarvo update.",
-              file=sys.stderr)
+        print(_w_jezyku(f"BŁĄD: profili nie zmieniłem: {e}. Serwer phone zniknie z nich przy następnym jarvo update.",
+                        f"ERROR: the profiles were not changed: {e}. The next jarvo update removes the phone server "
+                        "from them."), file=sys.stderr)
         return 1
     if not zmienione:
         return 0
-    print(f"mcp_servers.{SERWER}.enabled: false w profilach: {', '.join(zmienione)}.")
-    return restart_gdy_wolno(u, "wyłączenie telefonu")
+    print(f"mcp_servers.{SERWER}.enabled: false" + _w_jezyku(" w profilach: ", " in profiles: ")
+          + f"{', '.join(zmienione)}.")
+    return _restart(u, "wyłączenie telefonu", "turning the phones off")
 
 
 def _zly_profil(profil: str) -> bool:
     if PROFIL_BIZNESOWY.fullmatch(profil):
         return False
-    print(f"{profil!r}: przydział dostaje agent biznesowy floty (jarvo-<nazwa>, np. jarvo-sklep); Jarvo ma "
-          "wszystkie telefony bez przydziału.", file=sys.stderr)
+    print(_w_jezyku(f"{profil!r}: przydział dostaje agent biznesowy floty (jarvo-<nazwa>, np. jarvo-sklep); Jarvo ma "
+                    "wszystkie telefony bez przydziału.",
+                    f"{profil!r}: a phone is assigned to a business agent (jarvo-<name>, e.g. jarvo-sklep); Jarvo has "
+                    "all phones without an assignment."), file=sys.stderr)
     return True
+
+
+def _restart(u: Uklad, co_pl: str, co_en: str) -> int:
+    return restart_gdy_wolno(u, _w_jezyku(co_pl, co_en), jezyk=angielski.jezyk())
 
 
 def polecenie_przydziel(u: Uklad, a, _reszta=(), _ot=None) -> int:
@@ -508,28 +596,32 @@ def polecenie_przydziel(u: Uklad, a, _reszta=(), _ot=None) -> int:
     if _zly_profil(a.profil):
         return 2
     if not NAZWA_TELEFONU.fullmatch(a.telefon):
-        print(f"{a.telefon!r}: nazwa telefonu z PHONEUSE (litery, cyfry, - i _; lista: list_phones).", file=sys.stderr)
-        return 2
+        return _zla_nazwa(a.telefon)
     st = stan_telefonu(u)
     st["profile"] = {**przydzialy(st), a.profil: a.telefon}
     zapisz_stan(u, st)
-    print(f"{a.profil}: przydzielony telefon {a.telefon} (serwer phone tylko z tym telefonem, PHONEUSE_ONLY).")
+    print(_w_jezyku(f"{a.profil}: przydzielony telefon {a.telefon} (serwer phone tylko z tym telefonem, PHONEUSE_ONLY).",
+                    f"{a.profil}: phone {a.telefon} assigned (the phone server shows only this phone, PHONEUSE_ONLY)."))
     if not st.get("wlaczony"):
-        print("Telefon dla floty nie jest włączony: wpis w profilu dopisze jarvo telefon on --phoneuse KATALOG.")
+        print(_w_jezyku("Telefon dla floty nie jest włączony: wpis w profilu dopisze jarvo telefon on --phoneuse KATALOG.",
+                        "Phones for the team are off: jarvo telefon on --phoneuse FOLDER adds the entry to the profile."))
         return 0
     if not config_profilu(u, a.profil).is_file():
-        print(f"Profil {a.profil} nie jest jeszcze zainstalowany: wpis dopisze instalacja floty.")
+        print(_w_jezyku(f"Profil {a.profil} nie jest jeszcze zainstalowany: wpis dopisze instalacja floty.",
+                        f"Profile {a.profil} is not installed yet: installing the team adds the entry."))
         return 0
     try:
         zmienione = ustaw_w_profilach(u, klucze_profili(u, [a.profil]))
     except BladTelefonu as e:
-        print(f"BŁĄD: przydział zapisany, ale profilu nie zmieniłem: {e}. Wpis dopisze następne jarvo update.",
-              file=sys.stderr)
+        print(_w_jezyku(f"BŁĄD: przydział zapisany, ale profilu nie zmieniłem: {e}. Wpis dopisze następne jarvo update.",
+                        f"ERROR: the assignment is saved, but the profile was not changed: {e}. The next jarvo update "
+                        "adds the entry."), file=sys.stderr)
         return 1
     if not zmienione:
-        print(f"Profil {a.profil} miał już ten wpis: bez restartu bramy.")
+        print(_w_jezyku(f"Profil {a.profil} miał już ten wpis: bez restartu bramy.",
+                        f"Profile {a.profil} already had this entry: no gateway restart."))
         return 0
-    return restart_gdy_wolno(u, f"telefon {a.telefon} w profilu {a.profil}")
+    return _restart(u, f"telefon {a.telefon} w profilu {a.profil}", f"phone {a.telefon} in profile {a.profil}")
 
 
 def polecenie_zabierz(u: Uklad, a, _reszta=(), _ot=None) -> int:
@@ -547,7 +639,7 @@ def polecenie_zabierz(u: Uklad, a, _reszta=(), _ot=None) -> int:
     else:
         st.pop("profile", None)
     zapisz_stan(u, st)
-    print(f"{a.profil}: bez telefonu (przydział zdjęty).")
+    print(_w_jezyku(f"{a.profil}: bez telefonu (przydział zdjęty).", f"{a.profil}: no phone (assignment removed)."))
     if not config_profilu(u, a.profil).is_file():
         return 0
     try:
@@ -555,13 +647,14 @@ def polecenie_zabierz(u: Uklad, a, _reszta=(), _ot=None) -> int:
             return 0
         zmienione = ustaw_w_profilach(u, {a.profil: {f"{KLUCZ}.enabled": False}})
     except BladTelefonu as e:
-        print(f"BŁĄD: profilu nie zmieniłem: {e}. Serwer phone zniknie z niego przy następnym jarvo update.",
-              file=sys.stderr)
+        print(_w_jezyku(f"BŁĄD: profilu nie zmieniłem: {e}. Serwer phone zniknie z niego przy następnym jarvo update.",
+                        f"ERROR: the profile was not changed: {e}. The next jarvo update removes the phone server from "
+                        "it."), file=sys.stderr)
         return 1
     if not zmienione:
         return 0
-    print(f"mcp_servers.{SERWER}.enabled: false w profilu {a.profil}.")
-    return restart_gdy_wolno(u, f"zabranie telefonu profilowi {a.profil}")
+    print(f"mcp_servers.{SERWER}.enabled: false" + _w_jezyku(" w profilu ", " in profile ") + f"{a.profil}.")
+    return _restart(u, f"zabranie telefonu profilowi {a.profil}", f"taking the phone from profile {a.profil}")
 
 
 def opis_stanu(u: Uklad) -> dict:
@@ -574,7 +667,9 @@ def opis_stanu(u: Uklad) -> dict:
         profile, blad_profili = wpisy_w_profilach(u), None
     except (BladTelefonu, ValueError, IndexError) as e:
         profile, blad_profili = None, str(e)
+    szybcy, blad_listy = szybcy_dostawcy(u)
     return {"wlaczony": bool(st.get("wlaczony")), "wlaczano": bool(st), "kiedy": st.get("kiedy"),
+            "szybcy_dostawcy": szybcy, "blad_dostawcow": blad_listy or None,
             "python": str(python), "python_jest": python.is_file(), "sdk": wersja, "blad_sdk": blad_sdk or None,
             "serwer": str(serwer) if serwer else None, "serwer_jest": bool(serwer and serwer.is_file()),
             "telefon": st.get("telefon"), "adb": str(adb) if adb else None, "przydzialy": przydzialy(st),
@@ -583,14 +678,21 @@ def opis_stanu(u: Uklad) -> dict:
 
 def _opis_wpisu(w) -> str:
     if w is None:
-        return "profil niezainstalowany"
+        return _w_jezyku("profil niezainstalowany", "profile not installed")
     if w is False:
-        return "bez serwera phone"
-    stan = "wyłączony (enabled: false)" if w.get("enabled") is False else "włączony"
+        return _w_jezyku("bez serwera phone", "no phone server")
+    stan = (_w_jezyku("wyłączony (enabled: false)", "off (enabled: false)") if w.get("enabled") is False
+            else _w_jezyku("włączony", "on"))
     include = (w.get("tools") or {}).get("include") if isinstance(w.get("tools"), dict) else None
-    tylko = (w.get("env") or {}).get("PHONEUSE_ONLY") if isinstance(w.get("env"), dict) else None
-    return (f"serwer phone {stan}, " + (f"narzędzia: {', '.join(include)}" if include else "wszystkie narzędzia")
-            + (f", tylko telefon {tylko}" if tylko else ""))
+    env = w.get("env") if isinstance(w.get("env"), dict) else {}
+    tylko = env.get("PHONEUSE_ONLY")
+    modele = [_w_jezyku("szybcy dostawcy", "fast providers")] if env.get("PHONEUSE_TASK_PROVIDERS") else []
+    modele += [str(env["PHONEUSE_TASK_MODEL"])] if env.get("PHONEUSE_TASK_MODEL") else []
+    return (_w_jezyku("serwer phone ", "phone server ") + f"{stan}, "
+            + (_w_jezyku("narzędzia: ", "tools: ") + ", ".join(include) if include
+               else _w_jezyku("wszystkie narzędzia", "all tools"))
+            + (_w_jezyku(f", tylko telefon {tylko}", f", phone {tylko} only") if tylko else "")
+            + (f", task: {' → '.join(modele)}" if modele else ""))
 
 
 def polecenie_status(u: Uklad, a, _reszta=(), _ot=None) -> int:
@@ -600,20 +702,29 @@ def polecenie_status(u: Uklad, a, _reszta=(), _ot=None) -> int:
     if getattr(a, "json", False):
         print(json.dumps(s, ensure_ascii=False, indent=2))
         return 0
-    stan = ("włączony" if s["wlaczony"] else "wyłączony (jarvo telefon on --phoneuse KATALOG)" if s["wlaczano"]
-            else "jeszcze nie włączony (jarvo telefon on --phoneuse KATALOG)")
-    print(f"Telefon dla floty (PHONEUSE, serwer MCP {SERWER}): {stan}")
+    stan = (_w_jezyku("włączony", "on") if s["wlaczony"]
+            else _w_jezyku("wyłączony", "off") if s["wlaczano"] else _w_jezyku("jeszcze nie włączony", "not turned on yet"))
+    print(_w_jezyku(f"Telefon dla floty (PHONEUSE, serwer MCP {SERWER}): ",
+                    f"Phones for the team (PHONEUSE, MCP server {SERWER}): ") + stan
+          + ("" if s["wlaczony"] else _w_jezyku(" (jarvo telefon on --phoneuse KATALOG)",
+                                                " (jarvo telefon on --phoneuse FOLDER)")))
     if s["serwer"]:
-        print(f"  serwer: {s['serwer']}" + ("" if s["serwer_jest"] else " (BRAK PLIKU)"))
+        print(_w_jezyku("  serwer: ", "  server: ") + s["serwer"]
+              + ("" if s["serwer_jest"] else _w_jezyku(" (BRAK PLIKU)", " (FILE MISSING)")))
     print(f"  python: {s['python']}" + (f", mcp {s['sdk']}" if s["sdk"] else f" ({s['blad_sdk']})"))
-    print("  adb: " + (f"{s['adb']} (ten sam co jarvo android)" if s["adb"] else
-                       "platform-tools Jarva nie ma (jarvo android on): PHONEUSE weźmie swój adb"))
+    print("  adb: " + (s["adb"] + _w_jezyku(" (ten sam co jarvo android)", " (the same as jarvo android)") if s["adb"]
+                       else _w_jezyku("platform-tools Jarva nie ma (jarvo android on): PHONEUSE weźmie swój adb",
+                                      "no platform-tools from Jarvo (jarvo android on): PHONEUSE uses its own adb")))
     if s["telefon"]:
-        print(f"  telefon domyślny: {s['telefon']}")
+        print(_w_jezyku("  telefon domyślny: ", "  default phone: ") + str(s["telefon"]))
+    if s["blad_dostawcow"]:
+        print(_w_jezyku("  UWAGA: ", "  NOTE: ") + _uwaga_o_liscie(s["blad_dostawcow"]))
+    elif s["szybcy_dostawcy"]:
+        print(_w_jezyku("  szybcy dostawcy dla task: ", "  fast providers for task: ") + ", ".join(s["szybcy_dostawcy"]))
     for agent, tel in s["przydzialy"].items():
-        print(f"  przydział: {agent} → {tel} (jarvo telefon zabierz {agent})")
+        print(_w_jezyku("  przydział: ", "  assignment: ") + f"{agent} → {tel} (jarvo telefon zabierz {agent})")
     if s["profile"] is None:
-        print(f"  profile: nie sprawdzę ({s['blad_profili']})")
+        print(_w_jezyku("  profile: nie sprawdzę", "  profiles: could not check") + f" ({s['blad_profili']})")
     else:
         for agent, w in s["profile"].items():
             print(f"  {agent}: {_opis_wpisu(w)}")
@@ -776,12 +887,15 @@ def polecenie_spis(u: Uklad, a, _reszta=(), _ot=None) -> int:
     adresy = st.get("adresy") if isinstance(st.get("adresy"), dict) else {}
     numery = st.get("numery") if isinstance(st.get("numery"), dict) else {}
     if not adresy:
-        print("BŁĄD: brak adresów telefonów (klucz `adresy` w <stan>/telefon.json, np. {\"first\": "
-              "\"100.99.219.95:5555\"}).", file=sys.stderr)
+        przyklad = "{\"first\": \"100.99.219.95:5555\"}"
+        print(_w_jezyku(f"BŁĄD: brak adresów telefonów (klucz `adresy` w <stan>/telefon.json, np. {przyklad}).",
+                        f"ERROR: no phone addresses (key `adresy` in <stan>/telefon.json, e.g. {przyklad})."),
+              file=sys.stderr)
         return 1
     adb = adb_floty(u)
     if not adb:
-        print("BŁĄD: brak adb Jarva (jarvo android on).", file=sys.stderr)
+        print(_w_jezyku("BŁĄD: brak adb Jarva (jarvo android on).", "ERROR: Jarvo's adb is missing (jarvo android on)."),
+              file=sys.stderr)
         return 1
     pomiar = [zmierz_telefon(str(adb), n, str(adr), numery.get(n)) for n, adr in sorted(adresy.items())]
     sciezka = Path(u.dane).joinpath(*NOTATKA_SPISU)
@@ -793,7 +907,7 @@ def polecenie_spis(u: Uklad, a, _reszta=(), _ot=None) -> int:
         for t in pomiar:
             print(_sekcja(t) if t["odpowiada"] else f"### {t['nazwa']}\n{NIE_ODPOWIADA[2:]}")
         if not getattr(a, "bez_zapisu", False):
-            print(f"\nZapisane w {sciezka}")
+            print(_w_jezyku(f"\nZapisane w {sciezka}", f"\nSaved in {sciezka}"))
     return 0
 
 
@@ -812,9 +926,13 @@ def sprawdzenia(u: Uklad, ot=None) -> list[dict]:
     if blad:
         return [_wynik("telefon (PHONEUSE)", "uwaga", blad, "Potem jarvo telefon on --phoneuse <katalog PHONEUSE> "
                        "albo jarvo telefon off.")]
+    szybcy, blad = szybcy_dostawcy(u)
+    if blad:
+        return [_wynik("telefon (PHONEUSE)", "uwaga", _uwaga_o_liscie(blad))]
     przydzialy_ = ", ".join(f"{ag} → {tel}" for ag, tel in przydzialy(st).items())
     return [_wynik("telefon (PHONEUSE)", "ok", f"serwer MCP {SERWER} włączony: jarvo, wszystkie narzędzia"
-                   + (f"; przydziały: {przydzialy_}" if przydzialy_ else ""))]
+                   + (f"; przydziały: {przydzialy_}" if przydzialy_ else "")
+                   + (f"; szybcy dostawcy: {', '.join(szybcy)}" if szybcy else ""))]
 
 
 # ---------------------------------------------------------------- parser

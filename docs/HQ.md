@@ -2475,7 +2475,7 @@ zamiast JSON-a wyniku (`Os.wynikDelegacji`).
   telefon przez scrcpy-server 5.1 (`vendor/natywne.yaml` `scrcpy-server`, przy pierwszym użyciu) i adb Jarva,
   tylko obraz H.264 bez przekodowania, pamięć konfiguracji i GOP dla nowego widza; telefon bez H.264 (iPhone, bez
   adb) zrzutem PhoneUse `/shot` co 3 s, tylko zmieniony obraz (`Phone.send`, bez pliku `.busy`); Komputer: klatki
-  JPEG z `klatka` kanału `ster` (long-poll) z limitem 3 kl./s; pulpit `:0`: proces Pythonem systemu (Gdk i Pillow
+  JPEG z `klatka` kanału `ster` (long-poll) z limitem 3 kl./s; pulpit `:0`: proces Pythona panelu (Gdk systemu i Pillow
   jak silnik pulpitu) robi zrzut 3 razy na sekundę i wysyła JPEG 1280 px tylko po zmianie obrazu. Strumień gaśnie
   10 s po ostatnim widzu, a schowana karta panelu wysyła `stop`, więc bez widza nic się nie liczy. Protokół
   w docstringu modułu.

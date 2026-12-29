@@ -70,6 +70,7 @@ def inst(tmp_path, monkeypatch):
     adb = tmp_path / "pt" / "adb"
     for z in (*srodowisko.ZNACZNIKI_FLOTY, "HERMES_HOME"):
         monkeypatch.delenv(z, raising=False)
+    monkeypatch.setenv("JARVO_JEZYK", "pl")
     restarty: list = []
     dom = tmp_path / "dom właściciela"                                 # prawdziwy katalog domowy (~/.phoneuse)
     dom.mkdir()
@@ -138,6 +139,111 @@ def test_wykonawca_dostaje_model_profilu_i_klucz_jako_zmienna(inst):
     assert env["PHONEUSE_TASK_KEY"] == "${COMMANDCODE_API_KEY}"
     cfg.write_text("model:\n  provider: local-ai\n  default: qwen\n", encoding="utf-8")
     assert not any(k.startswith("PHONEUSE_TASK") for k in telefon.klucze_profili(inst.u)["jarvo"][telefon.KLUCZ]["env"])
+
+
+SZYBKI = {"name": "neon", "url": "https://szybki.example/v1", "model": "flash", "key_env": "SZYBKI_KLUCZ",
+          "key_file": "/klucze/szybki"}
+
+
+def lista_dostawcow(inst, tresc) -> Path:
+    plik = inst.u.dane.joinpath(*telefon.DOSTAWCY_WYKONAWCY)
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_text(tresc if isinstance(tresc, str) else json.dumps(tresc), encoding="utf-8")
+    return plik
+
+
+def test_wykonawca_pyta_najpierw_szybkich_dostawcow(inst, capsys):
+    """Lista z konfig/telefon-wykonawcy.json idzie do serwera jako ścieżka (klucze zostają w swoich plikach), a dostawca
+    głównego modelu stoi za nią jako zapas; zmiana modelu profilu zmienia zapas przy następnym zapisie."""
+    cfg = telefon.config_profilu(inst.u, "jarvo")
+    cfg.write_text("model:\n  provider: commandcode\n  default: deepseek/deepseek-v4.1-flash\n", encoding="utf-8")
+    plik = lista_dostawcow(inst, [SZYBKI, {"url": "https://drugi.example:8443/v1", "model": "m", "key_env": "K2"}])
+    assert wlacz(inst) == 0
+    env = wpis(inst, "jarvo")["env"]
+    assert env["PHONEUSE_TASK_PROVIDERS"] == f"@{plik}" and env["PHONEUSE_TASK_MODEL"] == "deepseek/deepseek-v4.1-flash"
+    assert "SZYBKI_KLUCZ" not in cfg.read_text(encoding="utf-8")
+    capsys.readouterr()
+    assert jarvo(inst, "status") == 0
+    out = capsys.readouterr().out
+    assert "szybcy dostawcy dla task: neon, drugi.example" in out
+    assert "task: szybcy dostawcy → deepseek/deepseek-v4.1-flash" in out
+    assert "szybcy dostawcy: neon, drugi.example" in telefon.sprawdzenia(inst.u)[0]["opis"]
+    # inny model główny: bez API dla wykonawcy zostają sami szybcy dostawcy
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace("commandcode", "openai-codex", 1), encoding="utf-8")
+    assert wlacz(inst) == 0
+    env = wpis(inst, "jarvo")["env"]
+    assert env["PHONEUSE_TASK_PROVIDERS"] == f"@{plik}" and "PHONEUSE_TASK_MODEL" not in env
+    plik.unlink()                                                        # bez listy wpis jest jak dawniej
+    assert wlacz(inst) == 0 and "PHONEUSE_TASK_PROVIDERS" not in wpis(inst, "jarvo")["env"]
+
+
+@pytest.mark.parametrize("tresc,powod", [
+    ("[{\"name\": ", "JSON"), ("{\"name\": \"neon\"}", "lista"), ([SZYBKI, "neon"], "nr 2"),
+    ([{**SZYBKI, "url": "ftp://x"}], "nr 1"), ([{**SZYBKI, "key_env": "sk-tajny-klucz"}], "nr 1"),
+    ([{k: v for k, v in SZYBKI.items() if k != "model"}], "nr 1"), ([{**SZYBKI, "extra": [1]}], "nr 1"),
+    ([{**SZYBKI, "first_s": "chwila"}], "nr 1"),
+])
+def test_uszkodzona_lista_nie_zabiera_zapasu(inst, capsys, tresc, powod):
+    """PHONEUSE odrzuca całą listę z jednym złym wpisem i nie pyta wtedy nikogo, więc takiej nie dostaje: `task` działa
+    na dostawcy głównego modelu, a właściciel widzi, co poprawić. Komunikat nie cytuje pliku."""
+    telefon.config_profilu(inst.u, "jarvo").write_text("model:\n  provider: commandcode\n  default: m\n", encoding="utf-8")
+    plik = lista_dostawcow(inst, tresc)
+    assert wlacz(inst) == 0
+    env = wpis(inst, "jarvo")["env"]
+    assert "PHONEUSE_TASK_PROVIDERS" not in env and env["PHONEUSE_TASK_MODEL"] == "m"
+    err = capsys.readouterr().err
+    assert "telefon-wykonawcy.json" in err and powod in err and "tajny" not in err
+    w = telefon.sprawdzenia(inst.u)[0]
+    assert w["stan"] == "uwaga" and powod in w["opis"]
+    lista_dostawcow(inst, [SZYBKI])                                      # poprawiona wraca
+    assert wlacz(inst) == 0 and wpis(inst, "jarvo")["env"]["PHONEUSE_TASK_PROVIDERS"] == f"@{plik}"
+    assert telefon.sprawdzenia(inst.u)[0]["stan"] == "ok"
+
+
+def test_odmowa_zostawia_poprzednie_ustawienie(inst, monkeypatch):
+    lista_dostawcow(inst, [SZYBKI])
+    assert wlacz(inst, "--telefon", "pixel") == 0
+    stan, cfg = (inst.u.stan / telefon.STAN).read_bytes(), telefon.config_profilu(inst.u, "jarvo").read_bytes()
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")                      # agent
+    assert wlacz(inst, "--telefon", "inny") == 1 and jarvo(inst, "off") == 1
+    monkeypatch.delenv("HERMES_KANBAN_TASK")
+    assert wlacz(inst, "--telefon", "zła nazwa") == 2
+    assert jarvo(inst, "on", "--phoneuse", str(inst.tmp / "nie-ma"), "--python", str(inst.python)) == 1
+    assert (inst.u.stan / telefon.STAN).read_bytes() == stan
+    assert telefon.config_profilu(inst.u, "jarvo").read_bytes() == cfg
+
+
+def test_serwer_nie_usypia_a_stary_wpis_sie_poprawia(inst):
+    """Hermes 1.0.8 po uśpieniu serwera (`idle_timeout_seconds`) nie daje jego narzędzi następnej sesji ani rutynie."""
+    assert wlacz(inst) == 0
+    cfg = telefon.config_profilu(inst.u, "jarvo")
+    dane = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    dane["mcp_servers"]["phone"]["idle_timeout_seconds"] = 900           # wpis z poprzedniej wersji
+    cfg.write_text(yaml.safe_dump(dane), encoding="utf-8")
+    restarty = len(inst.restarty)
+    assert telefon.ustaw_w_profilach(inst.u, telefon.klucze_profili(inst.u)) == ["jarvo"]     # to samo robi jarvo update
+    assert "idle_timeout_seconds" not in wpis(inst, "jarvo") and len(inst.restarty) == restarty
+    web = yaml.safe_load((REPO / "profiles" / "jarvo-web" / "config.yaml").read_text(encoding="utf-8"))
+    assert all("idle_timeout_seconds" not in s for s in web["mcp_servers"].values())
+
+
+def test_polecenia_po_angielsku(inst, monkeypatch, capsys):
+    monkeypatch.setenv("JARVO_JEZYK", "en")
+    profil_biznesowy(inst)
+    lista_dostawcow(inst, "{")
+    assert wlacz(inst) == 0 and jarvo(inst, "przydziel", BIZNES, "fb") == 0 and jarvo(inst, "status") == 0
+    lista_dostawcow(inst, [SZYBKI])
+    assert jarvo(inst, "status") == 0 and jarvo(inst, "zabierz", BIZNES) == 0
+    assert jarvo(inst, "przydziel", "jarvo", "fb") == 2 and jarvo(inst, "przydziel", BIZNES, "zła nazwa") == 2
+    assert jarvo(inst, "on", "--phoneuse", str(inst.tmp / "nie-ma")) == 1 and jarvo(inst, "off") == 0
+    assert jarvo(inst, "spis") == 1 and jarvo(inst, "status") == 0
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
+    assert jarvo(inst, "off") == 1
+    tekst = "".join(capsys.readouterr())
+    tekst = tekst.replace(str(inst.tmp), "").replace("'zła nazwa'", "")
+    assert "Phones for the team are on" in tekst and "it is not valid JSON" in tekst and "fast providers for task: neon" in tekst
+    assert "Jarvo's gateway was restarted" in tekst and "Refused: only the owner" in tekst
+    assert not [x for x in tekst.splitlines() if set(x) & set("ąćęłńóśźż")]
 
 
 def test_serwer_na_karcie_widzi_phoneuse_wlasciciela(inst, monkeypatch):

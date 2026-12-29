@@ -127,7 +127,14 @@ w zainstalowanych profilach: `jarvo` dostaje wszystkie narzędzia (`mcp__phone__
 `act`, `shot`, `wait`, `batch`, `find`, `read_list`, `save_recipe`, `run_recipe`, `task`) i sam obsługuje telefon. `task` to wykonawca
 kroków PHONEUSE: cel z kilku kroków robi sam na szybkim modelu bez rozumowania i oddaje odpowiedź z ostatnim ekranem;
 serwer dostaje do niego `PHONEUSE_TASK_URL` i `PHONEUSE_TASK_MODEL` z głównego modelu profilu (dziś dostawca
-`commandcode`) i `PHONEUSE_TASK_KEY` jako `${COMMANDCODE_API_KEY}`, który Hermes podstawia ze środowiska bramy. Serwer dostaje `ADB` z platform-tools `jarvo android` (jeden serwer adb jednej wersji)
+`commandcode`) i `PHONEUSE_TASK_KEY` jako `${COMMANDCODE_API_KEY}`, który Hermes podstawia ze środowiska bramy.
+Plik `<dane>/jarvo/konfig/telefon-wykonawcy.json` to lista szybkich dostawców, pytanych po kolei przed dostawcą głównego
+modelu (`PHONEUSE_TASK_PROVIDERS=@<plik>`, wymaga PHONEUSE z tą zmienną): `[{"name", "url", "model", "key_env",
+"key_file"}]`, gdzie `key_env` to nazwa zmiennej z kluczem, a `key_file` plik, w którym stoi. Nowy plik działa po
+`jarvo telefon on` albo `jarvo update`, a zmiany w nim od razu. Listy z błędem serwer nie dostaje, więc `task` działa na
+dostawcy głównego modelu, a `jarvo telefon status` i `jarvo doctor` mówią, co poprawić.
+Wpis nie ma `idle_timeout_seconds`: po uśpieniu serwera Hermes 1.0.8 nie daje jego narzędzi następnym sesjom i rutynom.
+Serwer dostaje `ADB` z platform-tools `jarvo android` (jeden serwer adb jednej wersji)
 i `PHONEUSE_PHONE` z `--telefon`, a także `HOME` (Windows: `USERPROFILE`) właściciela zapisany przy `on`: PHONEUSE czyta
 `~/.phoneuse/` przez katalog domowy, a pracownik karty kanbana ma `HOME=<dane>/home`. Potem restart bramy przez nadzorcę, ale tylko gdy żadna karta kanbana nie jest
 w toku; inaczej zmiana działa po następnym restarcie bramy (`jarvo serwis --restart brama`) albo `jarvo update`.
@@ -141,8 +148,12 @@ przepuszcza je tylko z linią `ZGODA WŁAŚCICIELA` w treści karty, a bez niej,
 czyta (`input`, `uiautomator dump`, `screencap`, `am start`, `monkey`), wtyczka odrzuca z radą „narzędzie telefonu”,
 gdy profil ma ten telefon w serwerze `phone`, a jego ciało PhoneUse odpowiada na `/ping` (sonda bez tokenu, wynik
 pamiętany 60 s, brak 15 s); bez ciała adb działa jak wcześniej, a instalacja APK, `pm list`, `dumpsys`, `getprop`
-i `logcat` są zawsze wolne. Pętlę pracy na telefonie (paragon, `wait`, przewijanie, plansze Sklepu Play, sprawdzenie
-celu na ekranie) opisuje wspólny skill `telefon` (`shared/skills/telefon`, profile z telefonem).
+i `logcat` są zawsze wolne. Telefon prowadzi jedno zadanie naraz: krok innego zadania w ostatnich 10 minutach (po końcu
+jego tury minuta) wstrzymuje stukanie, pisanie i przewijanie (`act`, `batch`, `find`, `read_list`, `run_recipe`, `task`,
+adb), a polecenie na kilka telefonów dostaje wszystkie albo żaden. Rezerwacje stoją w `<stan>/telefon-zadania.json`;
+uszkodzony plik nie oddaje telefonu ani pulpitu nikomu przez 10 minut od zapisu. Pętlę pracy na telefonie (paragon,
+`wait`, przewijanie, plansze Sklepu Play, sprawdzenie celu na ekranie) opisuje wspólny skill `telefon`
+(`shared/skills/telefon`, profile z telefonem).
 
 **Telefon agenta biznesowego.** Agent biznesowy (np. `jarvo-sklep`, [FLEET.md](FLEET.md#agenci-biznesowi)) dostaje
 serwer `phone` tylko z przydziałem właściciela i tylko na **jeden** telefon:

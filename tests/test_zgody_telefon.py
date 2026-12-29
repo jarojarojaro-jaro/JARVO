@@ -4,7 +4,9 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -106,6 +108,119 @@ def test_pulpit_zajety_przez_inne_zadanie(straz):
     w = hak("pulpit", sesja="s2", kroki=[{"akcja": "okna"}, {"akcja": "pisz", "tekst": "x"}])
     assert zablokowane(w) and "Pulpit prowadzi teraz inne zadanie" in w["message"]
     assert hak("pulpit", akcja="pisz", tekst="y") is None                          # właściciel działa dalej
+
+
+# ------------------------------------------------------------------- rezerwacje: równolegle, uszkodzony plik, dwa telefony
+
+def rezerwacje(home) -> Path:
+    plik = home.parent.parent.parent / "stan" / "telefon-zadania.json"
+    plik.parent.mkdir(exist_ok=True)
+    return plik
+
+
+def na_dwoch(*nazwy):
+    return "for S in " + " ".join(IP[n] for n in nazwy) + "; do adb -s $S:5555 shell input tap 1 2; done"
+
+
+ZADANIE = """
+import importlib.util, json, sys, time
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("z", sys.argv[1])
+z = importlib.util.module_from_spec(spec)
+sys.modules["z"] = z
+spec.loader.exec_module(z)
+z._hermes_home = lambda: Path(sys.argv[2])
+nr = int(sys.argv[3])
+while time.time() < float(sys.argv[4]):          # wszystkie procesy ruszają naraz
+    pass
+wspolne = [z._zajmij_zasoby([f"wspolny{i}"], f"karta:{nr}") is None for i in range(20)]
+swoje = [z._zajmij_zasoby([f"swoj{nr}-{i}"], f"karta:{nr}") is None for i in range(20)]
+print(json.dumps([wspolne, swoje]))
+"""
+
+
+def test_dwa_zadania_naraz_nie_biora_tego_samego_telefonu(straz):
+    """Osobne procesy (karty kanbana) w tej samej chwili: wspólny telefon dostaje dokładnie jedno zadanie, a rezerwacje
+    pozostałych telefonów nie giną."""
+    import subprocess
+    start = str(time.time() + 3)
+    procesy = [subprocess.Popen([sys.executable, "-c", ZADANIE, z.__file__, str(straz), str(nr), start],
+                                stdout=subprocess.PIPE, text=True) for nr in range(4)]
+    wyniki = [json.loads(p.communicate(timeout=60)[0]) for p in procesy]
+    assert [sum(w[0][i] for w in wyniki) for i in range(20)] == [1] * 20
+    assert all(all(w[1]) for w in wyniki)
+    dane = json.loads(rezerwacje(straz).read_text(encoding="utf-8"))
+    assert {k: v["klucz"] for k, v in dane.items() if k.startswith("swoj")} == {
+        f"swoj{nr}-{i}": f"karta:{nr}" for nr in range(4) for i in range(20)}
+
+
+@pytest.mark.parametrize("tresc", ["", "{\"first\": {\"klucz\": \"sesja:s1\"", "[]", "null", "\x00" * 40])
+def test_uszkodzony_plik_nie_oddaje_telefonu_ani_pulpitu(straz, tresc):
+    plik = rezerwacje(straz)
+    plik.write_text(tresc, encoding="utf-8")
+    for wywolanie in (("mcp__phone__act", {"phone": "first", "cmd": "tap"}), ("pulpit", {"akcja": "klik"}),
+                      ("terminal", {"command": na_dwoch("first", "third")})):
+        w = hak(wywolanie[0], sesja="s2", **wywolanie[1])
+        assert zablokowane(w) and "uszkodzony" in w["message"] and "10 min" in w["message"], wywolanie
+    assert hak("mcp__phone__screen", sesja="s2", phone="first") is None        # odczyt dalej wolny
+    z.zwolnij_po_turze(session_id="s2", task_id="t")
+    assert plik.read_text(encoding="utf-8") == tresc                          # nikt go nie nadpisał
+    dawno = time.time() - z._ZAJETY_S - 1
+    os.utime(plik, (dawno, dawno))                                            # żadna rezerwacja nie może już trwać
+    assert hak("mcp__phone__act", sesja="s2", phone="first", cmd="tap") is None
+    assert json.loads(plik.read_text(encoding="utf-8"))["first"]["klucz"] == "sesja:s2"
+
+
+@pytest.mark.parametrize("wpis", ["sesja:s1", None, {"klucz": "sesja:s1"}, {"t": 5}, {"klucz": 7, "t": 5},
+                                  {"klucz": "sesja:s1", "t": "przed chwilą"}, {"klucz": "sesja:s1", "t": float("nan")}])
+def test_uszkodzony_wpis_blokuje_tylko_swoj_telefon(straz, wpis):
+    plik = rezerwacje(straz)
+    plik.write_text(json.dumps({"first": wpis, "third": {"klucz": "sesja:s9", "t": time.time()}}), encoding="utf-8")
+    assert hak("mcp__phone__act", sesja="s2", phone="second", cmd="tap") is None
+    w = hak("mcp__phone__act", sesja="s2", phone="first", cmd="tap")
+    assert zablokowane(w) and "uszkodzony" in w["message"]
+    dane = json.loads(plik.read_text(encoding="utf-8"))
+    assert dane["third"]["klucz"] == "sesja:s9" and time.time() - dane["first"]["t"] < 60   # zapis innego zadania
+    dane["first"]["t"] -= z._ZAJETY_S                                                      # nie przedłuża blokady
+    plik.write_text(json.dumps(dane), encoding="utf-8")
+    assert hak("mcp__phone__act", sesja="s2", phone="first", cmd="tap") is None
+
+
+def test_polecenie_na_dwa_telefony_bierze_oba_albo_zaden(straz):
+    assert hak("mcp__phone__act", sesja="s9", phone="third", cmd="tap") is None
+    w = hak("terminal", command=na_dwoch("first", "third"))
+    assert zablokowane(w) and "Telefon third prowadzi teraz inne zadanie" in w["message"]
+    assert hak("mcp__phone__act", sesja="s2", phone="first", cmd="tap") is None    # first nie został zajęty po odmowie
+    assert hak("terminal", sesja="s2", command=na_dwoch("first", "second")) is None
+    assert {n: v["klucz"] for n, v in json.loads(rezerwacje(straz).read_text(encoding="utf-8")).items()} == {
+        "first": "sesja:s2", "second": "sesja:s2", "third": "sesja:s9"}
+
+
+def test_bez_zapisu_rezerwacji_telefon_i_pulpit_nie_sa_wolne(straz):
+    rezerwacje(straz).with_suffix(".lock").mkdir()
+    for w in (hak("mcp__phone__act", phone="first", cmd="tap"), hak("pulpit", akcja="klik")):
+        assert zablokowane(w) and "nie udało się zarezerwować" in w["message"]
+    assert hak("mcp__phone__screen", phone="first") is None
+
+
+def test_cofniety_zegar_nie_oddaje_telefonu_i_nie_blokuje_go_na_zawsze(straz, monkeypatch):
+    zegar = [90000.0]
+    monkeypatch.setattr(z.time, "time", lambda: zegar[0])
+    assert hak("mcp__phone__act", phone="first", cmd="tap") is None
+    zegar[0] = 5000.0
+    assert zablokowane(hak("mcp__phone__act", sesja="s2", phone="first", cmd="tap"))
+    zegar[0] += 300
+    assert zablokowane(hak("mcp__phone__act", sesja="s2", phone="first", cmd="tap"))
+    zegar[0] += 301
+    assert hak("mcp__phone__act", sesja="s2", phone="first", cmd="tap") is None
+
+
+def test_przewijanie_listy_nie_wchodzi_w_cudza_prace(straz):
+    """`find` i `read_list` przewijają ekran, na którym inne zadanie właśnie stuka po numerach wierszy."""
+    assert hak("mcp__phone__act", phone="first", cmd="tap") is None
+    for narzedzie in ("mcp__phone__find", "mcp__phone__read_list"):
+        assert zablokowane(hak(narzedzie, sesja="s2", phone="first"))
+        assert hak(narzedzie, phone="first") is None
 
 
 def test_prywatny_numer_blokowany(straz, monkeypatch):

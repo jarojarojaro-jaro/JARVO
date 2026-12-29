@@ -46,7 +46,7 @@ CO_ILE_ZRZUT_TELEFONU s, tylko zmieniony obraz (Phone.send, więc bez pliku .bus
 Komputer: polecenie `klatka` kanału `ster` usługi Komputera (komputer/kanal.py, token właściciela) z `po`, `czekaj`
 (long-poll po stronie serwera) i `klatki` (KLATKI_KOMPUTERA na sekundę: sterownik potwierdza klatkę screencastu po
 odstępie, a ruchomą stronę pokazuje zrzutami; spokojna strona nie daje klatek i nic nie kosztuje).
-Pulpit (Linux, ekran X11 narzędzia `pulpit`, docs/PULPIT.md): proces Pythonem systemu (Gdk i Pillow jak silnik
+Pulpit (Linux, ekran X11 narzędzia `pulpit`, docs/PULPIT.md): proces Pythona panelu (Gdk systemu i Pillow jak silnik
 pulpitu) robi zrzut ekranu KLATKI_PULPITU razy na sekundę i wysyła JPEG tylko, gdy obraz się zmienił; kto pracuje na
 pulpicie, mówi zamek narzędzia `pulpit` (`<korzeń>/stan/pulpit/zamek.json`).
 
@@ -762,65 +762,67 @@ async def zrodlo_zrzutow_telefonu(telefony: "Telefony", nazwa: str, *, co_ile: f
         await _zakoncz_proces(proc, czytnik)
 
 
-# zrzuty pulpitu Pythonem systemu (Gdk i Pillow, jak pulpit/plugin/silnik.py): JPEG tylko po zmianie obrazu;
-# kod 3 = brak Gdk albo Pillow, 4 = brak dostępu do ekranu
+# zrzuty pulpitu (Gdk systemu przez pulpit/plugin/biblioteki.py i Pillow, jak silnik.py): JPEG tylko po zmianie
+# obrazu; kod 3 = brak biblioteki, Pillow albo dostępu do ekranu
 KOD_PULPITU = r'''
-import io, os, struct, sys, time
+import importlib.util, io, os, struct, sys, time
 os.environ["DISPLAY"] = sys.argv[1]
 klatki, maks, jakosc = float(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 try:
-    import gi
-    gi.require_version("Gdk", "3.0")
-    from gi.repository import Gdk
     from PIL import Image
+    spec = importlib.util.spec_from_file_location("biblioteki", sys.argv[5])
+    biblioteki = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(biblioteki)
+    ekran = biblioteki.Ekran(sys.argv[1])
 except Exception as e:
-    sys.stderr.write(f"brak Gdk albo Pillow w Pythonie systemu: {type(e).__name__}\n")
+    sys.stderr.write(f"{e}\n")
     sys.exit(3)
-if Gdk.Display.get_default() is None:
-    sys.stderr.write(f"nie ma dostępu do ekranu {sys.argv[1]}\n")
-    sys.exit(4)
-root, out, poprzedni = Gdk.get_default_root_window(), sys.stdout.buffer, None
+out, poprzedni = sys.stdout.buffer, None
 while True:
     t = time.monotonic()
-    w, h = root.get_width(), root.get_height()
-    pb = Gdk.pixbuf_get_from_window(root, 0, 0, w, h)
-    if pb is not None:
-        surowe = pb.get_pixels()
-        if surowe != poprzedni:
-            poprzedni = surowe
-            tryb = "RGBA" if pb.get_has_alpha() else "RGB"
-            im = Image.frombuffer(tryb, (w, h), surowe, "raw", tryb, pb.get_rowstride(), 1).convert("RGB")
-            if w > maks:
-                im = im.resize((maks, max(1, round(h * maks / w))), Image.BILINEAR, reducing_gap=2.0)
-            buf = io.BytesIO()
-            im.save(buf, "JPEG", quality=jakosc)
-            out.write(struct.pack(">IHH", buf.tell(), w, h) + buf.getvalue())
-            out.flush()
+    try:
+        zrzut = ekran.zrzut(0, 0, *ekran.rozmiar())
+    except biblioteki.BladBiblioteki:                       # zmiana rozdzielczości: następna klatka
+        zrzut = poprzedni
+    if zrzut != poprzedni:
+        poprzedni = zrzut
+        dane, tryb, w, h, wiersz = zrzut
+        im = Image.frombuffer(tryb, (w, h), dane, "raw", tryb, wiersz, 1).convert("RGB")
+        if w > maks:
+            im = im.resize((maks, max(1, round(h * maks / w))), Image.BILINEAR, reducing_gap=2.0)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=jakosc)
+        out.write(struct.pack(">IHH", buf.tell(), w, h) + buf.getvalue())
+        out.flush()
     time.sleep(max(0.0, 1.0 / klatki - (time.monotonic() - t)))
 '''
 
 
 class Pulpit:
-    """Ekran X11 narzędzia `pulpit` (docs/PULPIT.md): Python systemu z Gdk i Pillow, ekran, XAUTHORITY i zamek
-    narzędzia (kto ostatnio na nim działał)."""
+    """Ekran X11 narzędzia `pulpit` (docs/PULPIT.md): Python z Pillow, plik biblioteki.py narzędzia, ekran, XAUTHORITY
+    i zamek narzędzia (kto ostatnio na nim działał)."""
 
-    def __init__(self, *, python: str, ekran: str, xauthority: str | None, zamek: Path | None):
+    def __init__(self, *, python: str, ekran: str, xauthority: str | None, zamek: Path | None, biblioteki: Path):
         self.python, self.ekran, self.xauthority, self.zamek = python, ekran, xauthority, zamek
+        self.biblioteki = biblioteki
 
     @classmethod
     def z_otoczenia(cls, env: dict, root: Path | None) -> "Pulpit | None":
         """Linux z ekranem X11: JARVO_PULPIT_DISPLAY albo DISPLAY albo :0 (gniazdo /tmp/.X11-unix/X0), Python
-        JARVO_PULPIT_PYTHON albo /usr/bin/python3; inaczej None (macOS, Windows, serwer bez pulpitu)."""
+        JARVO_PULPIT_PYTHON albo Python panelu; inaczej None (macOS, Windows, serwer bez pulpitu)."""
         if not sys.platform.startswith("linux"):
             return None
         ekran = env.get("JARVO_PULPIT_DISPLAY") or env.get("DISPLAY") or (
             ":0" if Path("/tmp/.X11-unix/X0").exists() else "")
-        python = env.get("JARVO_PULPIT_PYTHON") or "/usr/bin/python3"
+        python = env.get("JARVO_PULPIT_PYTHON") or sys.executable
         if not ekran or not Path(python).is_file():
             return None
         xa = env.get("XAUTHORITY") or str(Path(env.get("HOME") or Path.home()) / ".Xauthority")
+        # wtyczka panelu leży w instalacji poza repo, a kod narzędzia w repo aktywnej wersji
+        repo = Path(env.get("JARVO_REPO") or Path(__file__).resolve().parents[2])
         return cls(python=python, ekran=ekran, xauthority=xa if Path(xa).is_file() else None,
-                   zamek=Path(root) / "stan" / "pulpit" / "zamek.json" if root else None)
+                   zamek=Path(root) / "stan" / "pulpit" / "zamek.json" if root else None,
+                   biblioteki=repo / "pulpit" / "plugin" / "biblioteki.py")
 
     def env(self) -> dict:
         """Środowisko pomocnika: tylko to, czego trzeba do ekranu (bez kluczy i zmiennych procesu panelu)."""
@@ -849,11 +851,11 @@ async def zrodlo_pulpitu(pulpit: Pulpit, *, klatki: float = KLATKI_PULPITU, maks
     nim pracuje."""
     yield ("stan", "laczy", "")
     proc, ogon, czytnik = await _proces(pulpit.python, "-I", "-c", KOD_PULPITU, pulpit.ekran, str(klatki), str(maks),
-                                        str(jakosc), env=pulpit.env())
+                                        str(jakosc), str(pulpit.biblioteki), env=pulpit.env())
     try:
         async for ev in _klatki_procesu(proc, _NAGLOWEK_ZRZUTU,
                                         lambda p: {"w_css": p[1], "h_css": p[2], "tytul": pulpit.zajety()},
-                                        ogon, czytnik, (3, 4)):
+                                        ogon, czytnik, (3,)):
             yield ev
     finally:
         await _zakoncz_proces(proc, czytnik)
