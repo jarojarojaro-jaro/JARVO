@@ -27,7 +27,8 @@ PROSBA = re.compile(r"^(?:(?:proszę|please|can you|could you)[, ]+)?(?:napisz|w
                     r"write|send|draft|translate|quote|check|tell|what|when|how|do you|is it)\b", re.I)
 NAZWA = re.compile(r"^(?:(?:załóż|zróbmy|utwórz) (?:główny )?temat|(?:make|create|start) (?:a )?(?:main )?topic)[: ]+([^,.:;\n]+)", re.I)
 POLACZ = re.compile(r"^(?:połącz|polacz|merge|combine) (?:tematy? |topics? )?(.{1,70}?) (?:z|ze|with|into) (?:tematem |temat |topic )?(.{1,70}?)[.! ]*$", re.I)
-PROJEKT_TEKSTU = re.compile(r'^(?:(?:proszę|please|can you|could you)[, ]+)?(?:napisz|przetłumacz|zacytuj|write|draft|translate|quote)\b', re.I)
+PROJEKT_TEKSTU = re.compile(r'^(?:(?:proszę|czy możesz|możesz|please|can you|could you)[, ]+)?(?:napisz|napisać|przetłumacz|zacytuj|write|draft|translate|quote|'
+                            r'(?:przygotuj|wyślij|wysłać|przygotować|send|prepare)\s+(?:(?:mi|me|an?|the)\s+)?(?:e-?mail\w*|mail\w*|wiadomość|sms|post|message|text))\b', re.I)
 _POLA = ('czas_decyzji', 'cytat_wlasciciela', 'propozycja', 'wycofana', 'zrodlo', 'przedmiot')
 _ZRODLO = re.compile(r'zrodla/decyzje/\d{4}-\d\d-\d\d-[\da-f]{20}')
 
@@ -61,7 +62,7 @@ def czesci(tekst):
 
 
 def stwierdzenie(tekst):
-    return bool(tekst and len(tekst) <= 1200 and '?' not in tekst and not PROSBA.match(tekst)
+    return bool(tekst and '?' not in tekst and not PROSBA.match(tekst)
                 and not re.match(r'^(?:[„“"«>/]|(?:agent|assistant|jarvo|operator)\s*:)', tekst, re.I)
                 and not re.search(r"\b(?:nie (?:cofam|wycofuję|odwołuję|anuluję)|(?:do not|don['’]t) (?:cancel|withdraw|revoke|retract|undo))\b", tekst, re.I))
 
@@ -119,14 +120,18 @@ def temat_powrotu(lib, tekst, poprzednie):
     """Nie awansuj przypadkowych słów. Ta sama nazwana sprawa, dwie różne wypowiedzi właściciela."""
     if not stwierdzenie(tekst):
         return ''
-    nazwa = re.match(r'^((?:(?:projekt|projektu|project|temat|topic)\s+)?[\w][\w .-]{2,60}):\s+\S', tekst, re.I)
-    if not nazwa:
-        return ''
-    tytul = nazwa[1].strip()
+    nazwa = re.match(r'^([\w][\w .-]{2,60}):\s+\S', tekst)
+    if nazwa:
+        tytul = nazwa[1].strip()
+    else:
+        projekt = re.match(r'^(?i:(?:w )?projek(?:t|cie)|(?:in )?project)\s+([A-ZŁŻŚŹĆÓĘĄŃ][\w.-]+)\s+\S', tekst)
+        if not projekt:
+            return ''
+        tytul = ('Project ' if 'project' in projekt[0].lower() else 'Projekt ') + projekt[1]
     klucz = rdzenie(lib, tytul)
     if not klucz or len(klucz) < 2 and not re.search(r'[A-Z].*[A-Z]', tytul):
         return ''
-    return tytul if any(w != tekst and klucz <= rdzenie(lib, w) for w in poprzednie) else ''
+    return tytul if any(w != tekst and klucz <= rdzenie(lib, w) for w in poprzednie(tytul)) else ''
 
 
 def odswiez_jezyk(lib, sk, marka):
@@ -217,10 +222,11 @@ def _przedmiot(lib, tytul, tekst):
     tekst = re.sub(rf'(?<!\w){re.escape(tytul)}(?!\w)', ' ', tekst, flags=re.I)
     # Oddziel orzeczenie o formacie od wartości („faktury wystawiamy w PDF” / „invoices issued as XML”).
     tekst = re.sub(r'\s+(?:w|in|as)\s+[A-Z]{2,8}[.! ]*$', '', tekst)
+    tekst = re.split(r'\s+(?:to|is|equals)\s+', tekst, maxsplit=1, flags=re.I)[0]
     tekst = DECYZJA.sub('', COFNIECIE.sub('', tekst))
     tekst = re.sub(r'\b(?:wcześniej|minimum|dni|dzień|zamawiamy|godzin\w*|tygodni\w*|days?|hours?|weeks?|'
                    r'notice|in advance|earlier|takes?|orders?|needs?|proponuję|zgoda|suggest|agreed|obowiązuje|'
-                   r'jednak|zmie[ńn]|zmieni[ćc]|zmieniam|trwa|rezygnujemy|poprzedni\w*|dotycząc\w*|teraz|reguł\w*|zasad\w*|'
+                   r'jednak|zmie[ńn]|zmieni[ćc]|zmieniam|trwa|zajmuje|rezygnujemy|poprzedni\w*|dotycząc\w*|teraz|reguł\w*|zasad\w*|'
                    r'rule|previous|that|change|changing|drop|propose|set)\b', ' ', tekst, flags=re.I)
     tekst = re.split(r'\s*[:=]\s*|\d+', tekst.strip(' ,.:;!'), maxsplit=1)[0]
     tytulowe = rdzenie(lib, tytul)
@@ -244,7 +250,9 @@ def _cel_decyzji(lib, tytul, reguly, tresc, cofa, ostatnia):
     if klucz and len(pasuja) == 1:
         return pasuja[0]
     if cofa and klucz:
-        zawarte = [r for r in reguly if r['przedmiot'] and _odmiana(r['przedmiot'].split()) <= _odmiana(klucz)]
+        nazwa = _odmiana(klucz)
+        zawarte = [r for r in reguly if r['przedmiot'] and
+                   ((stara := _odmiana(r['przedmiot'].split())) <= nazwa or nazwa <= stara)]
         if len(zawarte) == 1:
             return zawarte[0]
     if cofa or (reguly and not klucz and KOREKTA.match(tresc)):
@@ -469,10 +477,11 @@ def opis(lib, n, pytanie):
     if n.typ == 'temat':
         sekcje = _sekcje(n)
         reguly = _wg_pytania(lib, n, pytanie)
-        en = '## Decisions\n' in n.tresc
+        en = n.fm.get('jezyk_tematu') == 'en' or '## Decisions' in n.tresc.splitlines()
+        _odswiez_stan(sekcje, lib.dzis())
         tekst = ' · '.join(f"{r['czas_decyzji']} · {_wpis(r, en)} [[{r['zrodlo']}]]" for r in reguly)
         stan = ' · '.join(w.removeprefix('- ') for w in sekcje['stan'][:5])
-        tekst = ' · '.join(x for x in (tekst, stan) if x) or n.streszczenie or n.tytul
+        tekst = ' · '.join(x for x in (tekst, stan) if x) or (n.tytul if n.fm.get('jezyk_tematu') else n.streszczenie or n.tytul)
         for klucz in ('plan', 'lekcja', 'otwarte'):
             if sekcje[klucz] and rdzenie(lib, pytanie) & rdzenie(lib, ' '.join(SEKCJE[klucz])):
                 tekst += ' · ' + sekcje[klucz][0].removeprefix('- ')
@@ -482,7 +491,7 @@ def opis(lib, n, pytanie):
         slowa = rdzenie(lib, pytanie)
         ocena = len(slowa & rdzenie(lib, streszczenie))
         for zdanie in re.split(r'(?<=[.!?])\s+|\n+', n.tresc):
-            if zdanie.startswith(('#', '- [[', '- hub:', '**', 'Dawniej', 'Wcześniej', 'Previously')):
+            if zdanie.startswith(('#', '- [[', '- hub:', '**')) or zdanie.lstrip(' -*').startswith(('Dawniej', 'Wcześniej', 'Previously')):
                 continue
             wynik = len(slowa & rdzenie(lib, zdanie))
             if wynik > ocena:

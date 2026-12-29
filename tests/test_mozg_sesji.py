@@ -116,6 +116,14 @@ def test_nawiazanie_uwzglednia_tylko_baze_wlasnej_sesji(tmp_path, wiki):
     assert 'llm/inkling-2-mini' not in M.przypomnienie(cfg, [{'tekst':'To nadal nie działa'}])
 
 
+def test_dlugi_temat_nie_znika_z_krotkiego_bloku(tmp_path, wiki):
+    cfg = cfg_z(tmp_path, wiki, znakow=300)
+    notatka(wiki, 'tematy/optymalizacja', 'Optymalizacja', 'Kryterium: bezstratne.',
+            '## Stan teraz\n- ' + M.W().dzis() + ' · Kryterium: bezstratne. ' + 'Pomiar. ' * 60, typ='temat')
+    wynik = M.przypomnienie(cfg, [{'tekst':'Optymalizacja?'}], zapisz=False)
+    assert 'tematy/optymalizacja' in wynik and 'Kryterium: bezstratne.' in wynik
+
+
 def test_klucz_linku():
     assert M.klucz_linku("https://x.com/HealthRanger/status/2123863744849580353?a=Rahe&s=52") == "status/2123863744849580353"
     assert M.klucz_linku("https://twitter.com/healthranger/status/2123863744849580353") == "status/2123863744849580353"

@@ -61,6 +61,7 @@ FLEET = {"orchestrator": "jarvo", "agents": [
 def srodowisko(tmp_path, monkeypatch):
     """Dane floty jak na VPS: <root>/jarvo/knowledge, <root>/jarvo/state, HERMES_HOME profilu = <root>/profiles/jarvo-web."""
     monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
+    monkeypatch.setenv('HERMES_HOME', str(tmp_path / 'data/profiles/jarvo-web'))
     monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
     monkeypatch.delenv("JARVO_STATE_DIR", raising=False)
     # Przypomnienie pomija przegląd plików do INDEKS_SWIEZY_S po dowolnym odświeżeniu (tu: zasiew), a testy dopisują
@@ -764,7 +765,8 @@ def test_sparafrazowana_prosba_i_automat_bez_wplywu_na_decyzje(srodowisko, prosb
     assert not nowe
 
 
-@pytest.mark.parametrize('message', ['Password is aLongPlainExample', 'Hasło do serwera to TylkoPrzyklad'])
+@pytest.mark.parametrize('message', ['Password is aLongPlainExample', 'Hasło do serwera to TylkoPrzyklad',
+                                     'Hasło (nowe): test123!', 'Login (firma) test@example.org'])
 def test_slowa_logowania_nie_wchodza_do_bufora(srodowisko, message):
     _, _, sk, p = srodowisko
     p.sync_turn(message, message)
@@ -773,6 +775,9 @@ def test_slowa_logowania_nie_wchodza_do_bufora(srodowisko, message):
     assert pl._przywolanie().zapytanie(w, 'Przesyłka 5901234567890') == 'Przesyłka 5901234567890'
     assert not pl._przywolanie().zapytanie(w, '4111 1111 1111 1111')
     assert pl._przywolanie().zapytanie(w, 'https://x.com/testing/status/2100062354888512345')
+    for normalne in ('Password is required on this form', 'Login to panel takes 2 seconds', 'Pin the post to top',
+                     'IMEI 356938035643809', 'Token kosztuje 0.01 USD'):
+        assert pl._przywolanie().zapytanie(w, normalne) == normalne
 
 
 @pytest.mark.parametrize('tekst,wynik', [('Jasne, zapisałem w pamięci.', 'Sprostowanie'), ('Zapisane w pamięci.', 'Sprostowanie'),
@@ -782,9 +787,12 @@ def test_potwierdzenie_bez_tury_nie_wystarcza(tekst, wynik):
     odp = pl.blokada_bez_ciszy(response_text=tekst + ' Reszta.', session_id='s', turn_id='')
     assert wynik in odp and 'Reszta.' in odp and tekst not in odp
     assert pl.blokada_bez_ciszy(response_text='Zapisałem plik w katalogu klienta.', session_id='s', turn_id='') is None
+    pl.przypomnienie_bledu('wiedza_zapisz', '{"temat":"tematy/lista"}', session_id='s', turn_id='')
+    assert pl.blokada_bez_ciszy(response_text=tekst, session_id='s', turn_id='') is None
+    assert wynik in pl.blokada_bez_ciszy(response_text=tekst, session_id='s', turn_id='')
 
 
-@pytest.mark.parametrize('pytanie', ['Czy pamiętasz kod do bramy?', 'What did I say about the garage?'])
+@pytest.mark.parametrize('pytanie', ['Czy pamiętasz kod do bramy?', 'What did I say about the garage?', 'What did I write about the garage?'])
 def test_tylko_pytanie_o_pamiec_ma_limit(srodowisko, pytanie):
     sesja = {'session_id':'s-tylko-pamiec', 'turn_id':'T'}
     pl.blokada_przed_tura(user_message=pytanie, **sesja)
@@ -887,6 +895,9 @@ def test_doslowna_wypowiedz_z_panelu_i_izolacja_prob(srodowisko, pytanie, zdanie
     blok = p.prefetch(pytanie)
     assert "2026-08-03 15:10" in blok and zdanie in blok and "Agent: 56" not in blok
     if pytanie.startswith('Co'):
+        for i in range(4):
+            e = db.dodaj_wpis(wid, rodzaj='wlasciciel', tekst=f'Agenci planują urlop {i}')
+            db.dodaj_przebieg(watek_id=wid, wpis_id=e['id'], agent=p._agent, lancuch_id=e['id'], payload={'prosba':'urlop'})
         p.sync_turn('Załóż temat Montaż. Termin: 5 dni.', '')
         for q in ['Co mówiłam o montażu?', 'Co powiedzialem o montażu?', 'Co mówiłem, kiedy agenci mają skończyć montaż?']:
             assert zdanie in p.prefetch(q)
@@ -906,6 +917,41 @@ def test_operator_widzi_wlasna_rozmowe_i_jarva_bez_kernela(srodowisko):
         db.dodaj_przebieg(watek_id=wid, wpis_id=e['id'], agent=klucz[2:], lancuch_id=e['id'], payload={'prosba':tekst})
     odp = pl._przywolanie().cytaty(sk.stan, 's:op', 'Kiedy pisałam o teleskopie?', w, pl._tematy(), pl._wlasciciel, omp=True)
     assert {r['cytat_wlasciciela'] for r in odp} == {'Teleskop s:op', 'Teleskop f:jarvo'}
+    from jarvo import mozg_sesji as m
+    cfg = m.Konfig(sk.root, sk.stan, klucz='op')
+    blok = m.przypomnienie(cfg, [{'tekst':'Kiedy pisałam o teleskopie?'}], zapisz=False, wektory_stan=sk.stan)
+    assert 'Teleskop f:jarvo' in blok and 'Teleskop s:op' in blok and 'Teleskop s:gpu' not in blok
+
+
+def test_druga_sesja_aktualizuje_temat_i_dopytuje_o_zrodlo(srodowisko):
+    _, home, sk, a = srodowisko
+    a.sync_turn('Załóż temat Dostawa. Wysyłka trwa 3 dni.', '')
+    b = _dostawca(home, 'druga')
+    propozycja = 'Proponuję zmienić wysyłkę na 5 dni. Zgoda?'
+    b.sync_turn('Dostawa?', propozycja)
+    b.sync_turn('Tak.', 'OK')
+    odp = a.prefetch('Dostawa?')
+    assert '3 dni' not in odp and propozycja in odp
+    a.sync_turn('Od teraz Dostawa kurier to DPD.', '')
+    a.sync_turn('Od teraz Dostawa kurier to InPost.', '')
+    wynik = b.prefetch('Dostawa?')
+    assert 'DPD' not in wynik and 'InPost' in wynik and propozycja in wynik
+    sk.zapisz_plik('zrodla/karty/paragon', w.sklej({'typ':'zrodlo'}, '# Raport\n\nDostawa faktura FV/99/2026.\n'))
+    wynik = json.loads(b.handle_tool_call('wiedza_szukaj', {'zapytanie':'Dostawa faktura'}))
+    assert 'FV/99/2026' in wynik['materialy_zrodlowe'][0]['fragment']
+    assert 'InPost' in str(wynik['swieze'])
+
+
+def test_decyzja_ze_zdania_i_nawiazanie_po_kompresji(srodowisko):
+    _, home, sk, a = srodowisko
+    a.sync_turn('Ustalam: kurier to InPost.', '')
+    b = _dostawca(home, 'druga')
+    assert 'InPost' in b.prefetch('Jaki kurier?')
+    a.sync_turn('Jak działa Lightpanda?', '')
+    a.on_session_switch('po-kompresji', parent_session_id='sesja-123')
+    assert 'Lightpanda' in a.prefetch('To dalej nie działa')
+    a.on_session_switch('nowa', parent_session_id='po-kompresji', reset=True)
+    assert 'Lightpanda' not in a.prefetch('To dalej nie działa')
 
 
 def test_dziesiec_wynikow_i_zdanie_na_koncu(srodowisko):

@@ -1026,13 +1026,24 @@ def _pola_wlasciciela(skarbiec: Optional[Path]) -> Dict[str, Any]:
             "formularze": bool(re.search(r"^## " + re.escape(SEKCJA_FORMULARZY) + r"\s*$", tekst, re.M))}
 
 
-def _wlasciciel_i_ja(skarbiec: Optional[Path], nazwa: str, marka: str) -> str:
+def _wlasciciel_i_ja(skarbiec: Optional[Path], nazwa: str, marka: str, *, en=False) -> str:
     """Stały blok promptu każdego agenta: kim jest właściciel, kim jestem ja i czym jest Jarvo. Właściciel 6 do 9.12:
     Jarvo pytał „Czy Mikołaj Jaroszek to Ty”, opisał Jarvo jako agencję stron, a powitanie „Jestem, Jaro.” czytało się
     jak przedstawienie się jego imieniem; fakty leżały w `user/USER.md`, którego nikt nie czytał przed turą.
     Agent marki dostaje tylko tożsamość (notatek o właścicielu nie czyta)."""
     pola = _pola_wlasciciela(skarbiec)
     imie = pola["imie"]
+    if en:
+        linie = [f'I am {nazwa}. Jarvo is the owner’s personal AI assistant and leads the fleet.']
+        if imie:
+            linie.append(f'The owner is {imie}. I never introduce myself by that name.')
+        if not marka:
+            for k, opis in [('zajecie', 'Work'), ('marki', 'Companies and brands')]:
+                if pola[k]:
+                    linie.append(opis + ': ' + _przytnij(pola[k], 300))
+            if pola['formularze']:
+                linie.append('Use the owner’s profile for forms. Ask once about missing information; never invent it.')
+        return '\n\n## The owner and I\n' + '\n'.join(linie)
     linie = [(f"- Właściciel ma na imię {imie}: tak się do niego zwracam, a jego imieniem nigdy się nie przedstawiam. "
               if imie else "- ") + (f"Ja jestem {nazwa}, agent floty Jarvo." if nazwa != "Jarvo"
                                     else "Ja jestem Jarvo, szef tej floty."),
@@ -1149,6 +1160,15 @@ class SkarbiecProvider(MemoryProvider):
         stara = self._session_id
         self._session_id = new_session_id or ""
         self._probna = _proba(self._session_id, self._stan, parent_session_id or stara) or self._probna
+        if stara and parent_session_id == stara and self._session_id and not (self._probna or reset or rewound):
+            with self._lock:
+                poprzedni = self._bufor_sesji(stara)
+                if poprzedni and not self._bufor_sesji(self._session_id):
+                    nowy = self._bufor_sesji(self._session_id, zaloz=True)
+                    for klucz in ('temat', 'regula', 'propozycja', 'nawiazania', 'ts'):
+                        if klucz in poprzedni:
+                            nowy[klucz] = poprzedni[klucz]
+                    self._zapisz_bufor(self._session_id)
         self._biezaca.clear()
         self._od_bota.clear()
         self._zapisane.clear()
@@ -1263,7 +1283,7 @@ class SkarbiecProvider(MemoryProvider):
                     'A withdrawal does not restore an earlier decision. Never store credentials. On a tool error, check the error registry first. '
                     'I count people in the owner’s company first and agents separately. I draft short posts, texts and emails directly in chat, '
                     'in the owner’s informal voice, and reply to feedback with a revision. I delegate visuals and larger packages to Studio.'
-                    + _wlasciciel_i_ja(self._skarbiec, (self._meta.get(self._agent) or {}).get('short') or self._agent, marka)
+                    + _wlasciciel_i_ja(self._skarbiec, (self._meta.get(self._agent) or {}).get('short') or self._agent, marka, en=True)
                     + zasady + _tematy().spis(sk, marka) + _arsenal(sk) + (f'\n\n{krytyczne}' if krytyczne else ''))
         return (
             naglowek +
@@ -1419,7 +1439,7 @@ class SkarbiecProvider(MemoryProvider):
                     linia += f" ({data})"
                 if _rdzen(n.tytul) != _rdzen(rel.rsplit("/", 1)[-1]):
                     linia += f" · {n.tytul}"
-                if n.typ == "temat" and n.fm.get("czas_decyzji"):
+                if n.typ == "temat":
                     pozostalo = MAX_PRZYPOMNIENIA - len("\n".join(notatki_linie)) - len(linia) - 3
                     linia += ": " + _przytnij(s, max(0, pozostalo))
                 elif s.strip():
@@ -1556,9 +1576,11 @@ class SkarbiecProvider(MemoryProvider):
         lib, tematy = _lib(), _tematy()
         sid = sid or self._session_id
         typ = args.get("typ", "fakt")
+        slowa = slowa or self._biezaca.get(sid, "")
+        if args and tematy.PROJEKT_TEKSTU.match(slowa) and typ not in ('blad', 'lekcja'):
+            raise ValueError('Prośba o napisanie tekstu to nie fakt / A drafting request is not a fact')
         if typ not in ("temat", "decyzja", "fakt"):
             return None
-        slowa = slowa or self._biezaca.get(sid, "")
         if not slowa or _poufne(slowa):
             if typ in ("temat", "decyzja"):
                 raise ValueError("Brak bezpiecznej wypowiedzi właściciela / No owner statement")
@@ -1575,8 +1597,6 @@ class SkarbiecProvider(MemoryProvider):
             raise ValueError("Potrzebne są tytuł, treść i źródło")
         if args and _poufne("\n".join(str(args[p]) for p in ("tytul", "tresc", "zrodlo"))):
             raise ValueError("Szkic zawiera sekret")
-        if args and tematy.PROJEKT_TEKSTU.match(slowa):
-            raise ValueError('Prośba o napisanie tekstu to nie fakt / A drafting request is not a fact')
         if sekcja == "decyzja" and not tematy.stwierdzenie(slowa):
             if typ in ("decyzja", "temat") or (args and tematy.PROSBA.match(slowa) and str(args["tresc"]) in slowa):
                 raise ValueError("Pytanie, prośba ani cytat nie są decyzją / Not an owner decision")
@@ -1592,11 +1612,17 @@ class SkarbiecProvider(MemoryProvider):
             regula = b.get("regula", "")
             propozycja = b.get("propozycja", "") if zgoda else ""
             poprzednie = b.get('nawiazania', ())
+        powrot = ''
         if typ == 'fakt' and not wyrazna:
             if not tematy.TERMIN.search(slowa):
-                if args or not (tytul_powrotu := tematy.temat_powrotu(lib, slowa, poprzednie)):
+                def nawiazania(nazwa):
+                    yield from poprzednie
+                    if not marka:
+                        for wpis in _cytaty_panelu(self._stan, self._agent, nazwa, brak_notatek=True):
+                            if wpis['cytat_wlasciciela'] != slowa:
+                                yield wpis['cytat_wlasciciela']
+                if args or not (powrot := tematy.temat_powrotu(lib, slowa, nawiazania)):
                     return None
-                args = {'tytul': tytul_powrotu, 'typ': 'temat'}
                 typ, sekcja = 'temat', 'stan'
             elif args and str(args['tresc']).strip() not in slowa:
                 return None
@@ -1604,7 +1630,7 @@ class SkarbiecProvider(MemoryProvider):
             if args:
                 raise ValueError("Nie ma jednoznacznej propozycji do przyjęcia / No clear proposal")
             return None
-        tytul = str(args.get("tytul") or "").strip()
+        tytul = str(args.get('tytul') or powrot).strip()
         rel = tematy.znajdz(lib, sk, marka, propozycja or slowa)
         if typ == "fakt" and not wyrazna and not rel and not tematy.WARUNEK.search(slowa):
             return None
@@ -1617,12 +1643,12 @@ class SkarbiecProvider(MemoryProvider):
         elif (typ == "fakt" and args and tematy.TERMIN.search(slowa) and not cofa
               and (re.search(r"\d", tytul) or not tematy.rdzenie(lib, tytul) <= tematy.rdzenie(lib, slowa))):
             tytul = ""
-        elif not tytul and ostatni and (cofa or tematy.KOREKTA.match(slowa) or (zgoda and regula)):
+        elif not tytul and ostatni and (cofa or tematy.KOREKTA.match(slowa) or zgoda):
             tytul = ostatni
         if not tytul and not cofa:
             # Bez jawnej nazwy przyjmujemy tylko krótkie, jednoznaczne „Decyzja: dostawa – 3 dni”.
-            poczatek = re.sub(r"^(?:decyzja|decision|ustalamy|od teraz|from now on|proponuję|i suggest)[:, ]+", "", propozycja or slowa, flags=re.I)
-            czesci = re.split(r"\s+(?:(?:od teraz|mają|ma|to|is|need|needs|requires|takes|minimum)\b|[-–—]|\d+)", poczatek, maxsplit=1, flags=re.I)
+            poczatek = re.sub(r"^(?:decyzja|decision|ustalamy?|od teraz|from now on|proponuję|i suggest)[:, ]+", "", propozycja or slowa, flags=re.I)
+            czesci = re.split(r"\s+(?:(?:od teraz|mają|ma|to|is|need|needs|requires|takes|minimum|wysyłamy|wysylamy|we send)\b|[-–—]|\d+)", poczatek, maxsplit=1, flags=re.I)
             if len(czesci) > 1 and 3 <= len(czesci[0]) <= 60:
                 tytul = czesci[0]
         if not tytul:
@@ -1671,7 +1697,7 @@ class SkarbiecProvider(MemoryProvider):
             terminy = ix.terminy_notatek(wyn)
             pytanie = str(args.get("zapytanie") or "")
             materialy = []
-            if not (zakres or folder or swieze or _poufne(pytanie)):
+            if not (zakres or folder or _poufne(pytanie)):
                 klucze = _tematy().rdzenie(lib, pytanie)
                 if klucze and not any(klucze <= _tematy().rdzenie(lib, r["tytul"] + " " + r["streszczenie"]) for r in wyn):
                     materialy = _przywolanie().zrodla(ix, lib, _tematy(), pytanie)

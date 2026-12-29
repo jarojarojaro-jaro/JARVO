@@ -833,6 +833,7 @@ def test_kompilacja_nie_nadpisuje_orzeczen_arsenalu_ani_danych_wlasciciela(sk):
     chronione = {"orzeczenia/wszyscy": "- 2026-11-23 (JARO): free tokenów nigdy za mało\n",
                  "fleet/arsenal": "# Arsenał floty\n\n- Numes: darmowe modele\n",
                  "fleet/lekcje": "# Księga lekcji\n\n- L1: zrzuty mobile przed oddaniem\n",
+                 'user/opowieść właściciela': '---\ntyp: zrodlo\n---\n# Opowieść\n\nProwadzę pracownię w Łodzi.\n',
                  "user/USER": "# Profil użytkownika\n\n## Kim jestem\n- Imię / jak się zwracać: JARO\n"}
     for rel, tresc in chronione.items():
         sk.zapisz_plik(rel, tresc)
@@ -849,7 +850,7 @@ def test_kompilacja_nie_nadpisuje_orzeczen_arsenalu_ani_danych_wlasciciela(sk):
                                        "tagi": [], "linki": [], "wazne_do": None, "powod": "podmiana"}]})
     r = k.Kompilacja(sk, model_z(odpowiedzi)).uruchom()
     # żadnej aktualizacji; szkice dają nowe notatki w folderach kompilatora albo odpadają jako duplikaty tych nowych
-    assert r["aktualizacje"] == 0 and r["sprzeczne"] == 0 and r["nowe"] >= 1 and r["nowe"] + r["odrzucone"] == 4, r["wpisy"]
+    assert r["aktualizacje"] == 0 and r["sprzeczne"] == 0 and r["nowe"] >= 1 and r["nowe"] + r["odrzucone"] == len(chronione), r["wpisy"]
     for rel, tresc in chronione.items():
         assert (sk.root / f"{rel}.md").read_text(encoding="utf-8") == tresc, rel
     assert all(n.split("/")[0] in w.FOLDERY_NOTATEK for n in r["notatki"]), r["notatki"]

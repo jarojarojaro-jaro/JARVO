@@ -567,6 +567,8 @@ class Kompilacja:
             typ = self.sk.wczytaj(rel).fm.get("typ")
         except (OSError, ValueError):
             return False
+        if rel.startswith('user/') and typ == 'zrodlo':
+            return True  # źródło ze spotkania zmienia wyłącznie właściciel w formularzu
         return typ == "tozsamosc" if rel.startswith("agenci/") else not typ
 
     def bliska_notatka(self, sciezka: str) -> Optional[str]:

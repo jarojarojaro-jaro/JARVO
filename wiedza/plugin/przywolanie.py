@@ -13,17 +13,26 @@ _DROBNE = frozenset('ok okay okej oki tak nie dzieki dziekuje bardzo wielkie swi
 _NAWIAZANIE = re.compile(r'\b(?:to|tamto|tego|nadal|dalej|znowu|wczesniej|powyz(?:ej|sze)|tamten|ponownie|'
                           r'it|this|that|them|these|those|again|same|above|still|previous|earlier)\b')
 _POUFNE = re.compile(r'\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz api|api[ _-]?key|'
-                     r'authorization|bearer|login|username|nazwa użytkownika)\b(?:[ \t]+[\w.-]{1,24}){0,4}?'
-                     r'(?:[ \t]*[:=]|[ \t]+(?:to|is|jest)\s+(?!(?:w sejfie|in the vault)\b)\S+|[ \t]+\S*[\d!@#$%^&*])', re.I)
+                     r'authorization|bearer|login|username|nazwa użytkownika)\b'
+                     r'(?:[ \t]+(?:(?:dla|do|for|on|w)\s+[^\s:=]+|\([^()\n]{1,40}\)|(?!(?:the|this|that|a|an)\b)[\w.-]+)){0,2}?'
+                     r'(?:[ \t]*[:=]|[ \t]+(?:to|is|jest)\s+(?!(?:w sejfie|in the vault|required|necessary|optional)\b)\S+|'
+                     r'[ \t]+(?:\S*[@!#$%^&*]\S*|\S*\d\S*))', re.I)
 _NUMER = re.compile(r'(?<![\w/])\d+(?:[ -]\d+)*\b')
 PYTANIE_O_CYTAT = re.compile(r'\b(?:(?:co|kiedy) (?:dokładnie |dokladnie )?(?:m[oó]wi|pisa|powiedzia)[łl][ea]m|'
                              r'dosłownie|cytuj|cytat|(?:when|what) (?:exactly )?did i (?:say|write)|verbatim|exact words|quote me)\b', re.I)
 
 
 def poufne(lib, tekst):
-    if lib.zawiera_sekret(tekst) or _POUFNE.search(tekst):
+    if lib.zawiera_sekret(tekst):
+        return True
+    for m in _POUFNE.finditer(tekst):
+        if re.match(r'login to (?:the )?[\w.-]+\s+(?:takes|requires|is|was|fails)\b|'
+                    r'token (?:kosztuje|costs|price)\s+[\d.,]+\s+(?:usd|eur|pln)\b', tekst[m.start():], re.I):
+            continue
         return True
     for m in _NUMER.finditer(tekst):
+        if re.search(r'\b(?:IMEI|EAN)\s*[:=]?\s*$', tekst[max(0, m.start()-15):m.start()], re.I):
+            continue
         if not 13 <= len(m[0]) <= 37:
             continue
         cyfry = [int(c) for c in reversed(m[0]) if c.isdigit()]
@@ -87,17 +96,23 @@ def cytaty(stan, agent, pytanie, lib, tematy, wlasne, *, brak_notatek=False, omp
                 if not isinstance(dane, dict) or dane.get('czat') or dane.get('cytaty') and 'wlasne' not in dane:
                     continue
                 s = wlasne(str(dane.get('wlasne', tekst) or ''))
-                if not s or poufne(lib, s) or PYTANIE_O_CYTAT.search(s) or s.strip() == pytanie.strip():
+                if not s or poufne(lib, s) or PYTANIE_O_CYTAT.search(s) or pytanie.strip().startswith(s.strip()):
                     continue
+                kandydat = None
                 for zdanie in re.split(r'(?<=[.!?])\s+|\n+', s):
-                    if len(zdanie) <= 500 and len(klucze & tematy.rdzenie(lib, zdanie)) >= (1 if jawne else min(2, len(klucze))):
-                        wyniki.append({'data': data, 'cytat_wlasciciela': zdanie, 'wpis': wpis})
+                    if not zdanie or len(zdanie) > 500 or (not jawne and zdanie.endswith('?')):
+                        continue
+                    trafienia = len(klucze & tematy.rdzenie(lib, zdanie))
+                    if trafienia >= (1 if jawne else min(2, len(klucze))) and (not kandydat or kandydat[0] < trafienia):
+                        kandydat = (trafienia, {'data': data, 'cytat_wlasciciela': zdanie, 'wpis': wpis})
+                if kandydat:
+                    wyniki.append(kandydat)
+                    if not jawne:
                         break
-                if len(wyniki) >= (3 if jawne else 1):
-                    break
     except sqlite3.Error:
         return []
-    return wyniki
+    wyniki.sort(key=lambda r: -r[0])  # przy takim samym pokryciu wygrywa nowsza wypowiedź
+    return [w for _, w in wyniki[:3]]
 
 
 def zrodla(ix, lib, tematy, pytanie):
@@ -129,7 +144,7 @@ def zrodla(ix, lib, tematy, pytanie):
 
 
 # Hermes wywołuje transform_tool_result i transform_llm_output z tymi samymi identyfikatorami.
-_ZAPIS = re.compile(r'^(?:(?:jasne|dobrze|oczywiście|ok|okej|sure|of course|done)[,!:.\s]+)?'
+_ZAPIS = re.compile(r'^(?:(?:jasne|dobrze|oczywiście|ok|okej|gotowe|tak|przyj[ąe][łl][ea]m|już|sure|of course|done|got it)[,!:.\s]+)?'
                     r'(?:zapisa(?:[łl][ea]m|ne|no)|zapamięta(?:[łl][ea]m|ne|no)|doda[łl][ea]m do pamięci|'
                     r'(?P<en>(?:i(?:[’\']ve| have)? )?(?:saved|memorized|remembered|stored|recorded)))\b', re.I)
 _PAMIEC = re.compile(r'\b(?:w pamięci|do pamięci|w skarbcu|w notatkach|decyzj\w*|ustaleni\w*|zasad\w*|'
@@ -142,14 +157,19 @@ _PRZYPOMNIJ = re.compile(r'^(?:(?:czy )?pamiętasz|czy pamietasz|co (?:o .{1,100
 
 
 def poczatek(sesja, tura, tekst):
-    if not sesja or not tura or not (_PRZYPOMNIJ.match(tekst) or PYTANIE_O_CYTAT.match(tekst)):
+    if not sesja:
         return
-    if re.search(r'\?\s*\S|\b(?:sprawdź|sprawdz|pobierz|napisz|wyślij|wyszukaj w sieci|search online|check|fetch|look up|write|send)\b', tekst, re.I):
+    if not tura:
+        with _ZAMEK:
+            _POTWIERDZONE.pop((sesja, ''), None)
+            _PYTANIA.pop((sesja, ''), None)
+    pytanie = _PRZYPOMNIJ.match(tekst) or PYTANIE_O_CYTAT.match(tekst)
+    if not pytanie or re.search(r'\?\s*\S|\b(?:sprawdź|sprawdz|pobierz|napisz|wyślij|wyszukaj w sieci|search online|check|fetch|look up|write|send)\b', tekst[pytanie.end():], re.I):
         return
     with _ZAMEK:
         if len(_PYTANIA) >= 512:
             _PYTANIA.pop(next(iter(_PYTANIA)))
-        _PYTANIA.setdefault((sesja, tura), set())
+        _PYTANIA.setdefault((sesja, tura or ''), set())
 
 
 def limit(sesja, tura, narzedzie):
@@ -165,7 +185,7 @@ def limit(sesja, tura, narzedzie):
 
 
 def odnotuj(sesja, tura, narzedzie, wynik):
-    if not sesja or not tura or narzedzie not in ('wiedza_zapisz', 'wiedza_orzeczenie', 'memory'):
+    if not sesja or narzedzie not in ('wiedza_zapisz', 'wiedza_orzeczenie', 'memory'):
         return
     try:
         dane = json.loads(wynik)
@@ -178,13 +198,13 @@ def odnotuj(sesja, tura, narzedzie, wynik):
         with _ZAMEK:
             if len(_POTWIERDZONE) >= 512:
                 _POTWIERDZONE.pop(next(iter(_POTWIERDZONE)))
-            _POTWIERDZONE[sesja, tura] = True
+            _POTWIERDZONE[sesja, tura or ''] = True
 
 
 def sprawdz_zapis(tekst, sesja, tura):
     with _ZAMEK:
-        _PYTANIA.pop((sesja, tura), None)
-        if _POTWIERDZONE.pop((sesja, tura), False):
+        _PYTANIA.pop((sesja, tura or ''), None)
+        if _POTWIERDZONE.pop((sesja, tura or ''), False):
             return tekst
     if not isinstance(tekst, str):
         return tekst
