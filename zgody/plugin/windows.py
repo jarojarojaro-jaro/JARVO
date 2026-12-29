@@ -33,6 +33,7 @@ class Polecenie:
     slowa: List[Czesci] = field(default_factory=list)
     przekierowania: List[Tuple[str, Czesci]] = field(default_factory=list)
     lacznik: str = ""
+    do_zmiennej: bool = False                 # `$x = polecenie`: wynik nie idzie na ekran
 
 
 def _surowe(slowo: Czesci) -> str:
@@ -246,7 +247,7 @@ class _Rozbior:
         pierwsze = self.biez.slowa[0] if self.biez.slowa else self.zlozone()
         if not pierwsze or not pierwsze[0][1].startswith(("$", "[")):
             return False
-        self.biez, self.czesci, self.w_slowie = Polecenie(), [], False
+        self.biez, self.czesci, self.w_slowie = Polecenie(do_zmiennej=True), [], False
         return True
 
     def grawis(self, i: int) -> int:
@@ -330,7 +331,8 @@ class _Rozbior:
         if nawiasy >= MAX_NAWIASOW:
             raise Nieczytelny("za dużo nawiasów w nawiasach")
         stan = self.biez, self.czesci, self.w_slowie, self.oczekuje
-        self.biez, self.czesci, self.w_slowie, self.oczekuje = Polecenie(), [], False, None
+        self.biez = Polecenie(do_zmiennej=self.biez.do_zmiennej)
+        self.czesci, self.w_slowie, self.oczekuje = [], False, None
         koniec = self.powershell(otwarcie + 1, nawiasy + 1) + 1
         self.biez, self.czesci, self.w_slowie, self.oczekuje = stan
         # `$p.Kill()` i `(Get-Process x).Kill()` to Stop-Process bez podanego celu

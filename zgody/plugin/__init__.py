@@ -169,6 +169,7 @@ import ast
 import collections
 import contextlib
 import contextvars
+import fnmatch
 import glob as _glob
 import hashlib
 import importlib
@@ -901,6 +902,7 @@ class _Polecenie:
     lacznik: str = ""
     heredoki: List[str] = field(default_factory=list)   # treść heredoców (dane; strażnik kasowania czyta kod w nich)
     jezyk: str = ""                                     # "" = powłoka, windows.CMD albo windows.POWERSHELL
+    do_zmiennej: bool = False                           # PowerShell: `$x = polecenie`
 
 
 _SEPARATORY = ("&&", "||", ";;", "|&", ";", "|", "&", "(", ")")
@@ -1163,7 +1165,7 @@ def _rozbierz_windows(tekst: str, jezyk: str) -> List[_Polecenie]:
     except _windows.Nieczytelny as e:
         raise _Skladnia(str(e)) from e
     return [_Polecenie([_Slowo(s) for s in p.slowa], [(op, _Slowo(c)) for op, c in p.przekierowania], p.lacznik,
-                       jezyk=jezyk) for p in polecenia]
+                       jezyk=jezyk, do_zmiennej=p.do_zmiennej) for p in polecenia]
 
 
 # ------------------------------------------------------------------------------------------------ powłoka: rozwinięcie
@@ -1976,8 +1978,8 @@ _OWIJKI: Dict[str, Tuple[str, Tuple[str, ...], int]] = {
                            "--max-procs", "--max-chars", "--process-slot-var"), 0),
 }
 _URUCHAMIACZE = frozenset({"uv", "poetry", "pipenv", "pdm", "rye", "hatch"})       # `uv run python -c …`
-_URUCHAMIACZE_Z_WARTOSCIA = frozenset({"--with", "--python", "-p", "--directory", "--project", "--package", "--extra",
-                                       "--group", "--env-file", "--index", "-e", "--env"})
+_URUCHAMIACZE_Z_WARTOSCIA = frozenset({"--with", "--python", "-p", "--directory", "-C", "--project", "-P",
+                                       "--package", "--extra", "--group", "--env-file", "--index", "-e", "--env"})
 _FIND_NAZWY = frozenset({"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex",
                          "-lname", "-ilname"})
 _FIND_FILTRY = frozenset({"-newer", "-anewer", "-cnewer", "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin",
@@ -2250,30 +2252,99 @@ def _bez_tresci(slowa: List[_Slowo], zmienne: Dict[str, Optional[str]], dom: str
     return False
 
 
-def _pomin_opcje(argi: List["_Arg"], krotkie: str, dlugie: Tuple[str, ...], *, przypisania: bool = False) -> int:
-    """Indeks pierwszego argumentu po opcjach owijki (z wartościami opcji, `--` i przypisaniami env)."""
+def _kod_powloki(argi: List["_Arg"], p: _Polecenie) -> List["_Arg"]:
+    """Kod, który wykona powłoka: pierwsze zwykłe słowo po `-c` (`bash -euo pipefail -c kod`), a bez niego wejście
+    (`bash <<EOF`, `bash -s parametr <<EOF`). Skryptu z pliku (`bash plik.sh`) strażnicy nie czytają."""
+    argument = z_wejscia = False
     i = 0
     while i < len(argi):
         t = argi[i].plaski
+        koniec_opcji = t in ("-", "--")
+        if koniec_opcji:
+            i += 1
+        elif t is None and not argument and not z_wejscia:
+            i += 1                                 # `bash $OPCJE -c kod`: nieznane słowo może być opcją
+            if i == len(argi):
+                return []
+            continue
+        if koniec_opcji or t is None or not t.startswith(("-", "+")):
+            if argument:
+                return argi[i:i + 1]
+            if not z_wejscia and i < len(argi):
+                return []
+            break
+        if t in ("--rcfile", "--init-file"):
+            i += 1
+        elif not t.startswith("--"):
+            i += t.count("o") + t.count("O")      # `-o pipefail`, `-O extglob`
+            if t[0] == "-":
+                argument, z_wejscia = argument or "c" in t, z_wejscia or "s" in t
+        i += 1
+    return [] if argument else [_Arg(kod, _poczatek(kod, 80)) for kod in _kod_z_wejscia(p)]
+
+
+def _pomin_opcje(argi: List["_Arg"], krotkie: str, dlugie: Tuple[str, ...], *, przypisania: bool = False,
+                 katalog: Tuple[str, str] = ("", "")) -> Tuple[int, Optional["_Arg"]]:
+    """Indeks pierwszego argumentu po opcjach owijki (z wartościami opcji, `--` i przypisaniami env) i wartość opcji
+    `katalog`, która zmienia katalog programu: `-C kat`, `-Ckat`, `-iC kat`, `--chdir kat`, `--chdir=kat`."""
+    i = 0
+    cel: Optional[_Arg] = None
+    while i < len(argi):
+        a = argi[i]
+        t = a.plaski
         if t is None:
-            return i
+            if not a.pokaz.startswith("-"):
+                return i, cel
+            t = a.pokaz                            # `-C$X`: wartości nie znamy, ale to dalej opcja
         if przypisania and _PRZYPISANIE.match(t):
             i += 1
             continue
         if t == "--":
-            return i + 1
+            return i + 1, cel
         if not t.startswith("-") or t == "-":
-            return i
+            return i, cel
         if t.startswith("--"):
+            if t == katalog[1]:
+                cel = argi[i + 1] if i + 1 < len(argi) else None
+            elif katalog[1] and t.startswith(katalog[1] + "="):
+                cel = _reszta(a, len(katalog[1]) + 1)
             i += 2 if (t in dlugie and "=" not in t) else 1
             continue
         i += 1
         for j, litera in enumerate(t[1:], start=1):
             if litera in krotkie:
-                if not t[j + 1:]:
-                    i += 1
+                osobno = not t[j + 1:]
+                if litera == katalog[0]:
+                    cel = _reszta(a, j + 1) if not osobno else argi[i] if i < len(argi) else None
+                i += osobno
                 break
-    return i
+    return i, cel
+
+
+def _reszta(a: "_Arg", ile: int) -> "_Arg":
+    """Argument bez pierwszych `ile` znaków; nieznany zostaje nieznany."""
+    return _Arg(None if a.tekst is None else a.tekst[ile:], a.pokaz[ile:])
+
+
+def _za_uruchamiaczem(prog: str, argi: List["_Arg"]) -> Optional[Tuple[int, Optional["_Arg"]]]:
+    """Miejsce programu w `uv run program`, także za opcjami przed `run`, i katalog, który zmieniają te opcje."""
+    run, cel, i = False, None, 0
+    while i < len(argi):
+        a = argi[i]
+        t = a.plaski if a.plaski is not None else a.pokaz
+        if not run and t == "run":
+            run, i = True, i + 1
+            continue
+        if not t.startswith("-"):
+            break
+        if t == "--directory" or (t == "-C" and prog == "poetry"):
+            cel = argi[i + 1] if i + 1 < len(argi) else None
+        elif t.startswith("--directory="):
+            cel = _reszta(a, len("--directory="))
+        elif t.startswith("-C") and prog == "poetry":
+            cel = _reszta(a, 2)
+        i += 2 if t in _URUCHAMIACZE_Z_WARTOSCIA else 1
+    return (i, cel) if run else None
 
 
 def _bez_owijek(prog: str, argi: List["_Arg"], cwd: Optional[str], dom: str
@@ -2281,22 +2352,22 @@ def _bez_owijek(prog: str, argi: List["_Arg"], cwd: Optional[str], dom: str
     """Program spod sudo, env, nice, timeout, xargs, `uv run`…: (program, argumenty, katalog, czy spod xargs)."""
     xargs = False
     for _ in range(8):
-        if prog in _URUCHAMIACZE and argi and argi[0].plaski == "run":
-            i = 1
-            while i < len(argi) and (argi[i].plaski or "").startswith("-"):
-                i += 2 if argi[i].plaski in _URUCHAMIACZE_Z_WARTOSCIA else 1
+        uruchamiacz = _za_uruchamiaczem(prog, argi) if prog in _URUCHAMIACZE else None
+        if uruchamiacz:
+            i, katalog = uruchamiacz
         elif prog in _OWIJKI:
             if prog == "command" and argi and argi[0].plaski in ("-v", "-V"):
                 return "", [], cwd, xargs
             krotkie, dlugie, pozycyjne = _OWIJKI[prog]
-            if prog == "env":
-                for j, a in enumerate(argi):         # env -C katalog: program rusza gdzie indziej
-                    if a.plaski in ("-C", "--chdir") or (a.plaski or "").startswith("--chdir="):
-                        cwd = None
             xargs = xargs or prog == "xargs"
-            i = _pomin_opcje(argi, krotkie, dlugie, przypisania=prog in ("env", "sudo", "doas")) + pozycyjne
+            i, katalog = _pomin_opcje(argi, krotkie, dlugie, przypisania=prog in ("env", "sudo", "doas"),
+                                      katalog={"env": ("C", "--chdir"), "sudo": ("D", "--chdir")}.get(prog, ("", "")))
+            i += pozycyjne
         else:
             break
+        if katalog is not None:                      # program za owijką liczy ścieżki od tego katalogu
+            sc = _sciezki_arg(katalog, cwd, dom)
+            cwd = sc[0] if sc and len(sc) == 1 else None
         if i >= len(argi) or argi[i].plaski is None:
             return "", [], cwd, xargs
         prog, argi = _nazwa_programu(argi[i].plaski), argi[i + 1:]
@@ -2709,24 +2780,11 @@ def _zbierz_kasowania(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Optiona
             for a in katalog or poz[-1:]:
                 _dodaj_cel(wynik, a, cwd, dom, "cp /dev/null", "oproznij", pusto=True)
     elif prog in _POWLOKI:
-        i = 0
-        while i < len(argi):
-            t = argi[i].plaski
-            if t is None:
-                return
-            if t.startswith("-") and not t.startswith("--") and "c" in t[1:]:
-                if i + 1 < len(argi):
-                    kod = argi[i + 1]
-                    if kod.plaski is None:
-                        _kasowanie_nierozebrane(kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik)
-                    else:
-                        cele += _zagniezdzone_polecenie(kod.plaski, cwd, dom, wynik, glebokosc)
-                return
-            if not t.startswith(("-", "+")):
-                return                             # skrypt z pliku: nie czytamy go
-            i += 2 if t in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file") else 1
-        for tresc in _kod_z_wejscia(p):
-            cele += _zagniezdzone_polecenie(tresc, cwd, dom, wynik, glebokosc)
+        for kod in _kod_powloki(argi, p):
+            if kod.plaski is None:
+                _kasowanie_nierozebrane(kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik)
+            else:
+                cele += _zagniezdzone_polecenie(kod.plaski, cwd, dom, wynik, glebokosc)
     elif prog == "eval":
         if any(t is None for t in teksty):
             _kasowanie_nierozebrane(" ".join(a.pokaz for a in argi), "eval z nieznaną treścią ($…)", wynik)
@@ -2791,6 +2849,17 @@ class _PyWartosci:
         tmp = _tymczasowe()
         self.tmp = os.path.join(tmp[0] if tmp else tempfile.gettempdir(), "jarvo-zgody-tmp")
         self.zm: Dict[str, Optional[str]] = {}
+        self.przejscia: List[Tuple[Tuple[int, int], Any]] = []      # os.chdir(…): miejsce w kodzie i cel
+
+    def katalog(self, w: Any) -> Optional[str]:
+        """Katalog, od którego wywołanie `w` liczy ścieżki: po wcześniejszych os.chdir i z argumentem `cwd=`."""
+        kat = self.cwd
+        for cel in [c for miejsce, c in self.przejscia if miejsce < (w.lineno, w.col_offset)] + \
+                [k.value for k in w.keywords if k.arg == "cwd" and not (isinstance(k.value, ast.Constant)
+                                                                       and k.value.value is None)]:
+            sciezka = self.wartosc(cel)
+            kat = _realna(sciezka, kat, powloka=True, dom=self.dom) if sciezka else None
+        return kat
 
     def _env(self, nazwa: Optional[str]) -> Optional[str]:
         if nazwa in ("HOME", "USERPROFILE"):
@@ -2810,6 +2879,8 @@ class _PyWartosci:
 
         for w in ast.walk(drzewo):
             poz = (getattr(w, "lineno", 0), getattr(w, "col_offset", 0))
+            if isinstance(w, ast.Call) and w.args and _py_nazwa(w.func) in ("os.chdir", "chdir", "contextlib.chdir"):
+                self.przejscia.append((poz, w.args[0]))
             if isinstance(w, ast.Assign):
                 for cel in w.targets:
                     for nz in nazwy(cel):
@@ -2830,6 +2901,7 @@ class _PyWartosci:
                     wiazania.append((*poz, a.arg, None, False))
             elif isinstance(w, ast.ExceptHandler) and w.name:
                 wiazania.append((*poz, w.name, None, False))
+        self.przejscia.sort(key=lambda x: x[0])
         for _, _, nz, wyr, tymczasowy in sorted(wiazania, key=lambda x: (x[0], x[1])):
             wartosc = self.tmp if tymczasowy else (self.wartosc(wyr) if wyr is not None else None)
             self.zm[nz] = wartosc if (nz not in self.zm or self.zm[nz] == wartosc) else None
@@ -2903,7 +2975,7 @@ def _kasowania_pythona(kod: str, cwd: Optional[str], dom: str, wynik: List[_Kaso
         return
     ocena = _PyWartosci(cwd, dom)
     ocena.zbierz(drzewo)
-    drzewa = 0
+    drzewa, start = 0, cwd
     for w in ast.walk(drzewo):
         if not isinstance(w, ast.Call):
             continue
@@ -2912,6 +2984,7 @@ def _kasowania_pythona(kod: str, cwd: Optional[str], dom: str, wynik: List[_Kaso
         arg0 = w.args[0] if w.args else next((k.value for k in w.keywords if k.arg in ("path", "name", "args", "cmd")),
                                              None)
         pokaz = _maskuj(ast.unparse(arg0) if arg0 is not None else "?")[:80]
+        cwd = ocena.katalog(w) if ocena.przejscia or w.keywords else start
         if ostatnia in ("rmtree", "removedirs"):
             drzewa += 1
             _dodaj_cel(wynik, _Arg(ocena.wartosc(arg0), pokaz), cwd, dom, f"{ostatnia} (Python)", "usun", rek=True,
@@ -3852,7 +3925,10 @@ def _lista_z_pliku(plik: Path, klucz: str) -> frozenset:
     try:
         lista = json.loads(plik.read_text(encoding="utf-8")).get(klucz) or []
         wynik = frozenset(str(h).strip() for h in lista if str(h).strip())
-    except (OSError, ValueError, AttributeError, TypeError):
+    except OSError as e:            # chwilowy błąd: ostatnia znana lista i nowa próba przy następnym wywołaniu
+        logger.warning("jarvo-zgody: nie da się odczytać %s (%s)", plik.name, type(e).__name__)
+        return stare[1] if stare else frozenset()
+    except (ValueError, AttributeError, TypeError):
         wynik = frozenset()
     _NUMERY_CACHE[str(plik)] = (sygn, wynik)
     return wynik
@@ -4288,6 +4364,23 @@ def _platnosc_narzedziem(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[
             or _prosba_jednorazowa(tool_name, f"{co}. Zgoda = Twoje „tak” dla tej jednej płatności.", co))
 
 
+def _skrypt_przegladarki(tool_name: str, kod: str) -> Optional[Dict[str, str]]:
+    """Kod `browser_exec` klika naprawdę, więc zakup i usunięcie konta mają tę samą bramkę co obce narzędzie: jedna prośba
+    w każdym trybie, bez człowieka i pod YOLO blokada. Tryb `platnosci-na-polecenie` jej nie zdejmuje, bo skrypt nie zna
+    sklepu ani kwoty i nie zapisuje próby w historii płatności."""
+    wydatek = _platnosci.wydatek_w_skrypcie(kod, PLATNOSC)
+    if not wydatek:
+        return None
+    czynnosc, skad = wydatek
+    jawny = _platnosci.bez_numerow_kart(kod)
+    return (_bez_wlasciciela(f"skrypt przeglądarki ({czynnosc}: {skad})", "wymaga „tak” właściciela dla tego jednego "
+                             "wywołania", "Nie klikaj tego inną drogą, a jeśli nic nie kupujesz ani nie usuwasz konta, "
+                             "odczyt strony zrób osobnym wywołaniem bez kliknięć",
+                             f"potrzebne „tak” właściciela, kliknie Jarvo w rozmowie: {czynnosc}", f"opisz: {czynnosc}")
+            or _prosba_jednorazowa(tool_name, f"{czynnosc} (skrypt przeglądarki {skad}): `{_poczatek(jawny, 140)}`. "
+                                   "Zgoda = Twoje „tak” dla tego jednego wywołania.", _poczatek(jawny, 240)))
+
+
 def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     """mcp__phone__act / batch z confirm: prośba z treścią akcji (zgoda człowieka = jego „tak”), bez człowieka
     i pod YOLO (Hermes zatwierdziłby sam) block. Bez confirm: None (bramka telefonu i tak zatrzyma ryzykowną akcję).
@@ -4697,20 +4790,27 @@ def _kl_podstawienia(slowo: "_Slowo", cwd: Optional[str], dom: str, mk: Any, wyn
 
 
 def _kl_terminal(polecenie: str, cwd0: Optional[str], dom: str, mk: Any, wynik: List[_Odczyt], gl: int = 0,
-                 do_zmiennej: bool = False) -> None:
-    """Odczyty miejsc poufnych w poleceniu powłoki (także w $(…), bash -c, eval, python -c i heredocach)."""
+                 do_zmiennej: bool = False, jezyk: str = "") -> None:
+    """Odczyty miejsc poufnych w poleceniu powłoki (także w $(…), bash -c, eval, python -c i heredocach) oraz w kodzie
+    cmd i PowerShella (`jezyk`)."""
     if gl > _MAX_ZAGNIEZDZEN or len(polecenie) > _MAX_POLECENIA:
         return
     try:
-        polecenia, _ = _rozbierz(polecenie)
+        polecenia = _rozbierz_windows(polecenie, jezyk) if jezyk else _rozbierz(polecenie)[0]
     except _Skladnia:
         return                                     # powłoka też go nie wykona
     cwd: Optional[str] = cwd0
     zmienne: Dict[str, Optional[str]] = {"PWD": cwd0}
+    wynik_funkcji, w_kodzie = do_zmiennej, _KodWindows(polecenia)
+    if jezyk == _windows.POWERSHELL:
+        _kl_metody_ps(polecenie, cwd, dom, mk, wynik)
+    elif jezyk == _windows.CMD and re.search(r"(?i)\bfor\s+/f\b", polecenie):
+        wynik.extend(_Odczyt("for /f", *t) for t in w_kodzie.poufne_slowo(cwd, dom, mk))
     for p in polecenia:
+        do_zmiennej = wynik_funkcji or p.do_zmiennej
         slowa = list(p.slowa)
         przypisania: List[_Slowo] = []
-        while slowa and slowa[0].czesci[0][0] == "u" and _PRZYPISANIE.match(slowa[0].czesci[0][1]):
+        while not jezyk and slowa and slowa[0].czesci[0][0] == "u" and _PRZYPISANIE.match(slowa[0].czesci[0][1]):
             przypisania.append(slowa.pop(0))
         while slowa and _jedno_slowo(slowa[0], _KLUCZOWE | {"{", "}"}):
             if _jedno_slowo(slowa[0], _NAGLOWKI):
@@ -4731,25 +4831,34 @@ def _kl_terminal(polecenie: str, cwd0: Optional[str], dom: str, mk: Any, wynik: 
             prog = _nazwa_programu(nazwa) if nazwa else "?"
             do_zm = do_zmiennej or prog in ("export", "declare", "local", "readonly", "typeset", "env", "eval",
                                             "source", ".")
-            for s in slowa:
-                _kl_podstawienia(s, cwd, dom, mk, wynik, gl, do_zm)
+            if not jezyk:                          # cmd i PowerShell oddają treść nawiasów jako osobne polecenia
+                for s in slowa:
+                    _kl_podstawienia(s, cwd, dom, mk, wynik, gl, do_zm)
             argi = [x for s in slowa[1:] for x in _argumenty(s, zmienne, dom)]
+            if jezyk:
+                prog, argi = _windows.przejscie(jezyk, prog, argi)
             if nazwa:
-                _kl_polecenie(prog, argi, p, cwd, dom, mk, wynik, gl, do_zmiennej)
+                _kl_polecenie(prog, argi, p, cwd, dom, mk, wynik, gl, do_zmiennej, w_kodzie)
             if prog in ("cd", "pushd") and p.lacznik in ("", ";", "&&", "||", "\n"):
-                if not argi:
-                    cwd = _realna(dom, None)
-                else:
+                if argi:
                     sc = _sciezki_arg(argi[0], cwd, dom)
                     cwd = sc[0] if sc and len(sc) == 1 else None
+                elif jezyk != _windows.CMD:        # `cd` bez celu w cmd tylko wypisuje katalog
+                    cwd = _realna(dom, None)
                 zmienne["PWD"] = cwd
-            elif prog in ("export", "declare", "typeset", "local", "readonly"):
+                if jezyk == _windows.POWERSHELL and cwd:
+                    _kl_metody_ps(polecenie, cwd, dom, mk, wynik)       # metoda .NET może czytać z nowego katalogu
+            elif prog == "popd" and jezyk:
+                cwd = zmienne["PWD"] = None
+            elif prog in ("export", "declare", "typeset", "local", "readonly") or (jezyk == _windows.CMD
+                                                                                  and prog == "set"):
                 for x in argi:
                     m = _PRZYPISANIE.match(x.plaski or "")
                     if m:
                         zmienne[m.group(1)] = None if m.group(0).endswith("+=") else (x.plaski or "")[m.end():]
         for op, cel in p.przekierowania:
-            _kl_podstawienia(cel, cwd, dom, mk, wynik, gl, do_zmiennej or prog in ("source", "."))
+            if not jezyk:
+                _kl_podstawienia(cel, cwd, dom, mk, wynik, gl, do_zmiennej or prog in ("source", "."))
             if op not in ("<", "<>") or do_zmiennej or prog in _KL_WEJSCIE_DOZWOLONE:
                 continue
             for x in _argumenty(cel, zmienne, dom):
@@ -4757,27 +4866,230 @@ def _kl_terminal(polecenie: str, cwd0: Optional[str], dom: str, mk: Any, wynik: 
                     wynik.append(_Odczyt(f"{prog or ''} <".strip(), opis, pokaz))
 
 
+class _KodWindows:
+    """Kod cmd albo PowerShella jako całość: co podaje plik czytnikowi, gdy w jego słowach pliku nie widać."""
+
+    def __init__(self, polecenia: List["_Polecenie"]) -> None:
+        self.polecenia = polecenia
+        self.wyliczone: List[Tuple[str, str]] = []          # miejsca poufne z Get-ChildItem i Get-Item
+
+    def poufne_slowo(self, cwd: Optional[str], dom: str, mk: Any) -> List[Tuple[str, str]]:
+        """Pierwsze słowo kodu, które wskazuje miejsce poufne. Czytnik z nieznanym plikiem (`type %F%`, `gc $_`) mógł
+        dostać właśnie je; nazwy wykluczone przez `-Exclude` się nie liczą."""
+        for p in self.polecenia:
+            pomin = False
+            for s in p.slowa + [c for _, c in p.przekierowania]:
+                t = s.surowe()
+                if pomin or t.lower().startswith("-exclude:"):
+                    pomin = False
+                    continue
+                pomin = len(t) > 2 and "-exclude".startswith(t.lower())
+                for kawalek in re.split(rf"[{_windows.PRZECINEK},;=]", t):
+                    t = _z_domem_ps(kawalek.strip("'\"`()"), dom)
+                    # `Join-Path $HOME .ssh`: ścieżka w kawałkach liczy się też od domu
+                    trafienie = _kl_literal_poufny(t, cwd, dom, mk) or _kl_literal_poufny(t, dom, dom, mk)
+                    if trafienie:
+                        return [trafienie]
+        return []
+
+
+_WYLICZAJACE = frozenset({"get-childitem", "gci", "ls", "dir", "get-item", "gi", "resolve-path", "rvpa"})
+_WYSYLAJACE_PS = frozenset({"invoke-webrequest", "iwr", "invoke-restmethod", "irm", "curl", "wget"})
+# metody .NET, które czytają plik podany w napisie: `[IO.File]::ReadAllBytes('.env')`
+_KL_PS_CZYTA = re.compile(r"(?i)::(?:ReadAll(?:Text|Lines|Bytes)|ReadLines|Open(?:Read|Text)?|Copy|Move)\s*\(|StreamReader"
+                          r"|FileStream|\.UploadFile\(")
+_DOM_PS = re.compile(r"(?i)^\$(?:env:(?:USERPROFILE|HOME)|\{env:(?:USERPROFILE|HOME)\}|HOME|\{HOME\})(?=[\\/]|$)")
+_APPDATA_PS = re.compile(r"(?i)^\$(?:env:(LOCAL)?APPDATA|\{env:(LOCAL)?APPDATA\})(?=[\\/]|$)")
+_BIEZACY_PS = re.compile(r"(?i)^\$(?:PWD|\{PWD\})(?=[\\/]|$)")
+_DOM_CMD = re.compile(r"(?i)^\$\{(?:(USERPROFILE)|(LOCAL)?APPDATA)\}(?=[\\/]|$)")
+
+
+def _z_domem_ps(t: str, dom: str) -> str:
+    """Ścieżka ze zmienną domu z Windows zapisana wprost: `$env:USERPROFILE\\.ssh`, `$HOME/x`, `%APPDATA%\\GitHub CLI`."""
+    appdata = lambda lokalne: os.path.join(dom, "AppData", "Local" if lokalne else "Roaming")      # noqa: E731
+    wprost = _APPDATA_PS.sub(lambda m: appdata(m.group(1) or m.group(2)), _DOM_PS.sub(lambda _m: dom, t))
+    wprost = _DOM_CMD.sub(lambda m: dom if m.group(1) else appdata(m.group(2)), _BIEZACY_PS.sub(".", wprost))
+    return t if wprost == t else wprost.replace("\\", os.sep)
+
+
+def _kl_metody_ps(kod: str, cwd: Optional[str], dom: str, mk: Any, wynik: List[_Odczyt]) -> None:
+    if not _KL_PS_CZYTA.search(kod):
+        return
+    for m in _KL_LITERAL.finditer(kod):
+        trafienie = _kl_literal_poufny(_z_domem_ps(m.group(2), dom), cwd, dom, mk, plik=True)
+        if trafienie:
+            wynik.append(_Odczyt("powershell", *trafienie))
+            return
+
+
+def _kl_wyliczenie(argi: List["_Arg"], cwd: Optional[str], dom: str, mk: Any) -> List[Tuple[str, str]]:
+    """Miejsca poufne, które podaje dalej `Get-ChildItem`: samo wskazane miejsce albo pliki w tym katalogu."""
+    cele: List[_Arg] = []
+    tylko: List[str] = []
+    wyklucz: List[str] = []
+    rek, i = False, 0
+    while i < len(argi):
+        a = argi[i]
+        i += 1
+        parametr = _windows.parametr(a)
+        if parametr is None:
+            cele += _cele_windows(a, _windows.POWERSHELL)
+            continue
+        o, wartosc = parametr
+        if o in ("s", "r") or "recurse".startswith(o):
+            rek = True
+        elif _windows.skrot(o, ("path", "literalpath", "lp") + _windows.Z_WARTOSCIA + ("depth",)):
+            wartosc, i = _windows.wartosc_opcji(wartosc, argi, i)
+            if wartosc is None:
+                continue
+            slowa = _cele_windows(wartosc, _windows.POWERSHELL)
+            if _windows.skrot(o, ("path", "literalpath", "lp")):
+                cele += slowa
+            elif _windows.skrot(o, ("filter", "include", "exclude")):
+                (wyklucz if "exclude".startswith(o) else tylko).extend(s.plaski for s in slowa if s.plaski)
+    wynik: List[Tuple[str, str]] = []
+    for a in cele or [_Arg(".", ".")]:
+        if a.tekst is None:
+            a = _Arg(_z_domem_ps(a.pokaz, dom), a.pokaz)
+        trafienia = _kl_poufne(a, cwd, dom, mk, drzewo=rek, wyklucz=tuple(wyklucz), tylko=tuple(tylko))
+        for katalog in _kl_sciezki(a, cwd, dom) if not trafienia and not rek else []:
+            try:
+                nazwy = os.listdir(katalog) if os.path.isdir(katalog) else []
+            except OSError:
+                nazwy = []
+            trafienia += [(f"plik {n}", os.path.join(katalog, n)) for n in nazwy if _K.nazwa_poufna(n)
+                          and (not tylko or any(fnmatch.fnmatch(n, w) for w in tylko))
+                          and not any(fnmatch.fnmatch(n, w) for w in wyklucz)][:1]
+        wynik += trafienia
+    return wynik
+
+
+def _kl_windows(prog: str, argi: List["_Arg"], p: "_Polecenie", cwd: Optional[str], dom: str, mk: Any,
+                zglos: Callable[..., None], do_zmiennej: bool, w_kodzie: _KodWindows) -> bool:
+    """Odczyt i kopia poleceniem cmd albo PowerShella; False, gdy `prog` nie jest z Windows."""
+    ps = p.jezyk == _windows.POWERSHELL
+    if ps and prog in _WYLICZAJACE:
+        w_kodzie.wyliczone += _kl_wyliczenie(argi, cwd, dom, mk)
+        return True
+    if ps and prog in _WYSYLAJACE_PS:
+        for i, a in enumerate(argi):
+            o, wartosc = _windows.parametr(a) or ("", None)
+            if len(o) > 2 and "infile".startswith(o):
+                plik, _ = _windows.wartosc_opcji(wartosc, argi, i + 1)
+                for cel in _cele_windows(plik, p.jezyk) if plik is not None else []:
+                    zglos(_kl_poufne(cel, cwd, dom, mk) if cel.tekst is not None else w_kodzie.poufne_slowo(cwd, dom, mk))
+            elif len(o) > 2 and "form".startswith(o):
+                zglos(w_kodzie.poufne_slowo(cwd, dom, mk))
+        return False
+    szuka = prog == "findstr" or (ps and prog in ("select-string", "sls")) or (not ps and prog == "find")
+    kopiuje = prog in ("copy", "move", "xcopy", "robocopy", "makecab") or (ps and prog in (
+        "cp", "mv", "copy-item", "cpi", "move-item", "mi", "compress-archive", "start-bitstransfer"))
+    czyta = szuka or prog in ("type", "certutil") or (not ps and prog in ("fc", "comp")) or (ps and prog in (
+        "cat", "get-content", "gc", "format-hex", "fhx", "import-csv", "ipcsv", "import-clixml"))
+    if not czyta and not kopiuje:
+        return False
+    # osobne programy mają opcje z ukośnikiem także w PowerShellu
+    parametry = ps and prog not in ("findstr", "certutil", "xcopy", "robocopy", "makecab")
+    nazwane: List[_Arg] = []
+    slowa: List[_Arg] = []
+    cel: Optional[_Arg] = None
+    wzor, rek, i = False, prog in ("robocopy", "compress-archive"), 0
+    while i < len(argi):
+        a = argi[i]
+        i += 1
+        parametr = _windows.parametr(a) if parametry else None
+        if not parametry:
+            t = (a.plaski or "").lower()
+            # myślnik zaczyna opcję tylko w tych dwóch programach, a `type -x.env` czyta plik
+            if t.startswith("/") or (t.startswith("-") and prog in ("findstr", "certutil")):
+                wzor = wzor or t[1:3] in ("c:", "g:")
+                rek = rek or any(o in ("s", "e") for o in t.split("/"))
+                if "/" not in t[1:]:               # `/s` to opcja, a `/home/…` ścieżka
+                    continue
+        elif parametr:
+            o, wartosc = parametr
+            doslownie = o == "lp" or "literalpath".startswith(o)
+            if doslownie or "path".startswith(o) or o == "pspath" or (prog == "start-bitstransfer"
+                                                                      and "source".startswith(o)):
+                wartosc, i = _windows.wartosc_opcji(wartosc, argi, i)
+                if wartosc is not None:
+                    nazwane += _cele_windows(wartosc, p.jezyk, doslownie=doslownie)
+            elif kopiuje and "destinationpath".startswith(o):
+                cel, i = _windows.wartosc_opcji(wartosc, argi, i)
+            elif "recurse".startswith(o):
+                rek = True
+            elif (szuka and "pattern".startswith(o)) or _windows.skrot(o, _windows.Z_WARTOSCIA):
+                wzor = wzor or "pattern".startswith(o)
+                i += wartosc is None
+            continue
+        slowa += _cele_windows(a, p.jezyk)
+    if szuka and not wzor:
+        slowa = slowa[1:]
+
+    def z_domem(a: _Arg) -> _Arg:
+        """Plik ze zmienną domu w ścieżce; nieznany zostaje nieznany."""
+        if a.tekst is not None:
+            return a
+        t = _z_domem_ps(a.pokaz, dom)
+        return a if re.search(r"[$%!(]", t) else _Arg(t, a.pokaz)
+
+    if czyta:
+        if do_zmiennej:
+            return True
+        pliki = [z_domem(a) for a in nazwane + slowa]
+        for a in pliki:
+            zglos(_kl_poufne(a, cwd, dom, mk, drzewo=rek))
+        if any(a.tekst is None for a in pliki):    # `gc $_`, `type %F%`: plik mógł przyjść z reszty kodu
+            zglos(w_kodzie.wyliczone or w_kodzie.poufne_slowo(cwd, dom, mk))
+        elif ps and not pliki:                     # `gci ~/.ssh | gc`
+            zglos(w_kodzie.wyliczone)
+        return True
+
+    def slowo(t: str) -> _Arg:
+        return _Arg(t, t)
+
+    if prog == "robocopy" and len(slowa) > 2:      # `robocopy skąd dokąd plik…`
+        skad = slowa[0].plaski or ""
+        slowa = [slowo(f"{skad}{os.sep}{a.tekst}") for a in slowa[2:] if a.tekst is not None] + [slowa[1]]
+    zrodla = nazwane + slowa
+    if cel is None and len(zrodla) > 1:
+        cel = zrodla.pop()
+    if prog == "copy" and not ps:                  # `copy .env+b.txt c.txt` skleja pliki
+        zrodla = [k for a in zrodla for k in ([slowo(t) for t in a.tekst.split("+")] if a.tekst else [a])]
+    zrodla = [z_domem(a) for a in zrodla]
+    if any(a.tekst is None for a in zrodla):
+        zglos(w_kodzie.wyliczone or w_kodzie.poufne_slowo(cwd, dom, mk))
+    elif ps and not zrodla:
+        zglos(w_kodzie.wyliczone)
+    # bez celu kopia ląduje w bieżącym katalogu
+    opcje, cele = [slowo("-r")] * rek + [slowo("--")], [z_domem(cel) if cel is not None else slowo(".")]
+    archiwum = prog == "compress-archive"
+    _kl_kopia("zip" if archiwum else "cp", opcje + (cele + zrodla if archiwum else zrodla + cele), cwd, dom, mk, zglos)
+    return True
+
+
 def _kl_polecenie(prog: str, argi: List["_Arg"], p: "_Polecenie", cwd: Optional[str], dom: str, mk: Any,
-                  wynik: List[_Odczyt], gl: int, do_zmiennej: bool) -> None:
+                  wynik: List[_Odczyt], gl: int, do_zmiennej: bool, w_kodzie: _KodWindows) -> None:
     """Odczyt miejsc poufnych przez jedno proste polecenie (po zdjęciu owijek sudo, env, nice, timeout, xargs…)."""
     prog, argi, cwd, _ = _bez_owijek(prog, argi, cwd, dom)
     if not prog or prog in ("source", "."):
+        return
+    kod_windows = _kod_powloki_windows(prog, argi, p, [])
+    if kod_windows:
+        for kod in kod_windows[1]:
+            _kl_terminal(kod, cwd, dom, mk, wynik, gl + 1, do_zmiennej, kod_windows[0])
         return
     teksty = [a.plaski for a in argi]
 
     def zglos(miejsca: List[Tuple[str, str]], kto: str = prog) -> None:
         wynik.extend(_Odczyt(kto, opis, pokaz) for opis, pokaz in miejsca)
 
+    if p.jezyk and _kl_windows(prog, argi, p, cwd, dom, mk, zglos, do_zmiennej, w_kodzie):
+        return
     if prog in _POWLOKI:
-        for i, t in enumerate(teksty):
-            if t is None or not t.startswith(("-", "+")):
-                return                             # skrypt z pliku albo nieznany argument: uruchomienie, nie odczyt
-            if not t.startswith("--") and "c" in t[1:]:
-                if i + 1 < len(argi) and argi[i + 1].plaski is not None:
-                    _kl_terminal(argi[i + 1].plaski, cwd, dom, mk, wynik, gl + 1, do_zmiennej)
-                return
-        for kod in _kod_z_wejscia(p):
-            _kl_terminal(kod, cwd, dom, mk, wynik, gl + 1, do_zmiennej)
+        for arg in _kod_powloki(argi, p):
+            if arg.plaski is not None:
+                _kl_terminal(arg.plaski, cwd, dom, mk, wynik, gl + 1, do_zmiennej)
         return
     if prog == "eval":
         if all(t is not None for t in teksty):
@@ -5074,13 +5386,16 @@ def _kl_interpreter(prog: str, argi: List["_Arg"], p: "_Polecenie", cwd: Optiona
             _kl_obcy(kod, prog, cwd, dom, mk, wynik)
 
 
-def _kl_literal_poufny(tekst: str, cwd: Optional[str], dom: str, mk: Any) -> Optional[Tuple[str, str]]:
-    """Napis w kodzie, który wskazuje miejsce poufne (ścieżka po realpath albo sama nazwa pliku z kluczami)."""
+def _kl_literal_poufny(tekst: str, cwd: Optional[str], dom: str, mk: Any, *,
+                       plik: bool = False) -> Optional[Tuple[str, str]]:
+    """Napis w kodzie, który wskazuje miejsce poufne (ścieżka po realpath albo sama nazwa pliku z kluczami). `plik`: napis
+    idzie do odczytu, więc w katalogu z kluczami ścieżką jest też goła nazwa (`hosts.yml`)."""
     t = tekst.strip()
     if not t or len(t) > 300 or "\n" in t:
         return None
     nazwa = re.split(r"[\\/]", t.rstrip("\\/"))[-1]
-    if re.search(r"[\\/]|^~|^\.", t):
+    gola = plik and cwd is not None and re.search(r"\w", t) and mk.poufna(cwd)
+    if gola or re.search(r"[\\/]|^~|^\.", t):
         r = _realna(t, cwd, powloka=True, dom=dom)
         opis = mk.poufna(r) if r else None
         if opis:
@@ -5105,14 +5420,14 @@ def _kl_python(kod: str, cwd: Optional[str], dom: str, mk: Any, wynik: List[_Odc
         return
     ocena = _PyWartosci(cwd, dom)
     ocena.zbierz(drzewo)
-    nieznane = False
+    nieznane, start = False, cwd
 
     def sprawdz(sciezka: Optional[str], kto: str) -> None:
         nonlocal nieznane
         if sciezka is None:
             nieznane = True
             return
-        trafienie = _kl_literal_poufny(sciezka, cwd, dom, mk)
+        trafienie = _kl_literal_poufny(sciezka, cwd, dom, mk, plik=True)
         if trafienie:
             wynik.append(_Odczyt(kto, *trafienie))
 
@@ -5128,6 +5443,7 @@ def _kl_python(kod: str, cwd: Optional[str], dom: str, mk: Any, wynik: List[_Odc
         arg0 = w.args[0] if w.args else next((k.value for k in w.keywords if k.arg in ("file", "path", "name",
                                                                                        "filename", "src")), None)
         tryb = w.args[1] if len(w.args) > 1 else next((k.value for k in w.keywords if k.arg == "mode"), None)
+        cwd = ocena.katalog(w) if ocena.przejscia or w.keywords else start
         if ostatnia == "open" and (isinstance(f, ast.Name) or pelna in ("io.open", "codecs.open", "os.open",
                                                                         "builtins.open", "gzip.open")):
             if not tryb_zapisu(tryb):
@@ -5283,8 +5599,8 @@ def _decyzja(tool_name: str, args: Dict[str, Any], task_id: str) -> Optional[Dic
     straznik = _straznik_kasowania(tool_name, kasowania, m)
     if straznik:
         return straznik
-    if tool_name == "browser_exec":           # przeglądarka agenta: po strażnikach wyżej bez pytania, także na kartach
-        return None
+    if tool_name == "browser_exec":           # przeglądarka agenta: bez pytania poza zakupem i usunięciem konta
+        return _skrypt_przegladarki(tool_name, str(args.get("code") or ""))
     if tool_name == "execute_code":
         if bez_czl:
             return _blok(f"execute_code to dowolny kod, a {KONTEKSTY.get(bez_czl, bez_czl)} działa bez człowieka. "
@@ -5367,22 +5683,26 @@ def sciezka_stanu(home: Optional[Path] = None) -> Path:
 
 
 def _tryb_z_pliku(home: Path) -> Optional[str]:
+    """Tryb zapisany w profilu; None = właściciel żadnego nie zapisał. Gdy plik jest, ale nie da się go odczytać, działa
+    ostatni znany tryb, a bez niego „pytaj” (cichy powrót do „auto” wyłączyłby pytania ustawione przez właściciela);
+    błędu nie pamiętamy, więc następne wywołanie czyta od nowa."""
     p = sciezka_stanu(home)
-    try:
-        st = p.stat()
-    except OSError:
-        return None
-    znak = (st.st_mtime_ns, st.st_size)
     with _ZAMEK:
         c = _STAN_CACHE.get(str(p))
+    try:
+        st = p.stat()
+        znak = (st.st_mtime_ns, st.st_size)
         if c and c[0] == znak:
             return c[1]
-    try:
         dane = json.loads(p.read_text(encoding="utf-8-sig"))
-        t = dane.get("tryb") if isinstance(dane, dict) else None
-        t = t if t in ("pytaj", "projekt", "auto") else None  # pełnego nie zapisujemy: działa tylko na sesję
-    except (OSError, ValueError):
-        t = None
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except (OSError, ValueError) as e:
+        znany = c[1] if c and c[1] else "pytaj"
+        logger.warning("jarvo-zgody: nie da się odczytać trybu zgód (%s), działa %s", type(e).__name__, znany)
+        return znany
+    t = dane.get("tryb") if isinstance(dane, dict) else None
+    t = t if t in ("pytaj", "projekt", "auto") else None      # pełnego nie zapisujemy: działa tylko na sesję
     with _ZAMEK:
         _STAN_CACHE[str(p)] = (znak, t)
     return t

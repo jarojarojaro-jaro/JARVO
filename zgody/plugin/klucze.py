@@ -38,6 +38,12 @@ KATALOGI_DOMU = {
     ".ssh": "~/.ssh", ".config/gh": "~/.config/gh", ".secrets": "~/.secrets", "deploy3": "~/deploy3",
     ".vnc": "~/.vnc", ".agy-konta": "~/.agy-konta", ".local/share/keyrings": "~/.local/share/keyrings",
     ".gnupg": "~/.gnupg",
+    # Windows: konto gh i gcloud oraz hasła zapisane w systemie z kluczami, którymi są zaszyfrowane
+    "AppData/Roaming/GitHub CLI": "konto GitHub CLI", "AppData/Roaming/gcloud": "konto gcloud",
+    "AppData/Roaming/Microsoft/Credentials": "Menedżer poświadczeń Windows",
+    "AppData/Local/Microsoft/Credentials": "Menedżer poświadczeń Windows",
+    "AppData/Local/Microsoft/Vault": "Menedżer poświadczeń Windows",
+    "AppData/Roaming/Microsoft/Protect": "klucze szyfrowania Windows",
 }
 # w ~/.ssh jawne są config, known_hosts* i klucze publiczne
 JAWNE_W_SSH = re.compile(r"^(?:config|known_hosts(?:\.[\w.-]+)?|[^/\\]+\.pub)$")
@@ -403,7 +409,8 @@ def zrodla_domyslne() -> Tuple[List[str], List[str]]:
     pliki: List[str] = []
     for d in domy():
         katalogi += [os.path.join(d, ".secrets"), os.path.join(d, "deploy3"), os.path.join(d, ".agy-konta"),
-                     os.path.join(d, ".phoneuse"), os.path.join(d, ".config", "gh")]
+                     os.path.join(d, ".phoneuse"), os.path.join(d, ".config", "gh"),
+                     os.path.join(d, "AppData", "Roaming", "GitHub CLI")]
         pliki += [os.path.join(d, n) for n in (".git-credentials", ".netrc", ".pypirc", ".env")]
         pliki.append(os.path.join(d, ".grok", "auth.json"))
     if korzen:

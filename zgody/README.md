@@ -68,6 +68,10 @@ Zawsze, w każdym trybie:
   wyceny, faktury i anulowania przechodzą bez pytania. Prośba pokazuje największą kwotę i to, czego ona nie obejmuje.
   „Zawsze” niczego nie zapamiętuje, a tryb `platnosci-na-polecenie` tu nie działa, bo obce narzędzie nie pokazuje
   Jarvowi kasy;
+- zakup i usunięcie konta w kodzie przeglądarki (`browser_exec`) to tak samo jedna prośba, a na karcie, w rutynie,
+  u podagenta i pod YOLO blokada z radą. Zatrzymuje numer karty w polu karty oraz kliknięcie, Enter na wskazanym elemencie
+  i wysłanie formularza obok słów płatności albo usunięcia konta, po polsku i po angielsku. Sam adres strony i odczyt cen
+  przechodzą, a `platnosci-na-polecenie` tej prośby nie zdejmuje;
 - prywatny numer właściciela (sumy SHA-256 ostatnich 9 cyfr w `<dane>/jarvo/konfig/prywatne-numery.json`) w tekście
   narzędzi i telefonu = blokada także pod YOLO; w rozmowie z właścicielem Jarvo wpisuje numer, który właściciel
   podał, a poza rozmową wpisują go tylko agenci z `prywatny_numer: true`
@@ -90,7 +94,8 @@ blokadą.
 
 Wybór trybu: `/tryb` w sesji, potem `JARVO_TRYB_ZGOD` (`auto`, `projekt`, `pytaj`, `pelny`; ustawia `jarvo chat --tryb`),
 potem plik profilu `<HERMES_HOME>/plugin-data/jarvo-zgody/stan.json` (zapisuje go `/tryb auto`, `/tryb pytaj` i `/tryb projekt`),
-na końcu „auto”. Trybu nie trzymamy w `approvals.mode`, bo wdrożenie nadpisuje `approvals`. Odpowiedź „zawsze”
+na końcu „auto”. Gdy plik profilu jest, ale nie da się go odczytać, działa ostatni znany tryb, a bez niego `pytaj`.
+Trybu nie trzymamy w `approvals.mode`, bo wdrożenie nadpisuje `approvals`. Odpowiedź „zawsze”
 zapisuje w `command_allowlist` wąski klucz `plugin_rule:jarvo-zgody:<narzędzie>:<odcisk folderu>:<skrót treści>`.
 
 Testy: `tests/test_zgody*.py` (atrapa kontekstu wtyczki, bez Hermesa). Budowa i instalacja wtyczki we flocie
@@ -123,6 +128,12 @@ szablonami), `*.env`, `.envrc`, `auth.json`, `*.token`, `*-token`, `body_token`,
 | kopia i wysyłka: `cp`/`mv`/`install` poza sejf, `scp`, `rsync`, `tar`, `zip`, `gzip`, `curl -d @`/`--data-binary @`/`-F pole=@`/`-T`, `wget --post-file`, `socat FILE:`, `nc < plik`, `git add`/`show`/`diff`/`log` pliku (także `HEAD:.env`), `git credential fill`, `gh auth token`, `secret-tool lookup` | zapis do sejfu (`write_file`, `>`, `>>`, heredoc, `cp nowy.env <dane>/jarvo/konfig/`), lokalna kopia drzewa projektu z `.env` (`cp -r`, `rsync` na tym komputerze), `gh auth login --with-token < plik` i podobne logowanie z wejścia |
 | kod: `open()`, `read_text()`, `shutil.copy`, `dotenv_values` w `python -c`, heredocu i `execute_code`, `readFileSync` i podobne w `node -e`/`perl -e`/`ruby -e`, kod w linii poleceń z plikiem poufnym w argumentach | `load_dotenv`, `source plik.env`, `. plik.env`, `set -a`, `--env-file`, `export $(grep -v '^#' .env \| xargs)`, `X=$(cat token) program`, `source <(…)`, `ssh -i`, `ssh-add`, skrypty, które same czytają klucze |
 | owijki i hurt: `sudo`, `env`, `nice`, `timeout`, `xargs` z jawnym plikiem, `bash -c`, `eval`, `$(…)`; glob (`~/.ssh/*`, `konfig/*.env`), `grep -r`, `find … -exec cat`, `cp -r`, `rsync`, `tar` po drzewie z miejscem poufnym bez `--exclude` | `~/.ssh/config`, `~/.ssh/*.pub`, `known_hosts`, `.env.example` |
+
+**cmd i PowerShell**: `type`, `findstr`, `copy`, `xcopy`, `robocopy`, `certutil`, `Get-Content`, `Select-String`,
+`Copy-Item`, `Compress-Archive`, metody .NET (`[IO.File]::ReadAllText`) i `iwr -InFile` mają te same granice co `cat` i
+`cp`, także w zakodowanym poleceniu, po zmianie katalogu, ze zmienną i w pętli. Plik z potoku (`gci | gc`) albo
+z nieznanej zmiennej liczy się jako poufny, gdy ten sam kod wskazuje miejsce poufne. Poufne są też `GitHub CLI`, `gcloud`
+i Menedżer poświadczeń w `AppData`.
 
 **Maskowanie wyników** (`klucze.py`; haki `transform_tool_result`, `transform_terminal_output` i middleware
 `tool_execution`, który maskuje, zanim inne wtyczki dopiszą coś do wyniku): proces Hermesa wczytuje wartości z sejfu,
@@ -177,6 +188,9 @@ w `node`/`perl`/`ruby -e`; `bash -c`, `eval`, `$(…)`; `rsync --delete*`; `git 
 `wipefs`; wejście procesu w tle (`process_manage`). Kasowanie rekurencyjne albo wymuszone, którego celów nie da się
 ustalić (zmienna, `$(…)`, pętla, `xargs`), też jest blokowane, z powodem w komunikacie. Zapisy z kodu w `bash -c`, `eval`
 i heredocu powłoki mają te same granice co zapis wprost.
+
+Ścieżki liczą się od katalogu, w którym program naprawdę rusza: `env -C`, `sudo -D`, `uv run --directory`, `poetry -C`,
+a w Pythonie `os.chdir` i `cwd=`. Gdy tego katalogu nie widać, kasowanie względnej ścieżki jest blokowane.
 
 Kod cmd i PowerShella ([plugin/windows.py](plugin/windows.py)) strażnik czyta zasadami tych powłok, na każdym systemie:
 `Remove-Item` i skróty (`ri`, `rm`, `del`…), także z parametrem skróconym albo po dwukropku (`-Path:…`), `del` i `rd`

@@ -4,6 +4,8 @@ Rozpoznanie bez modelu: słowa nazwy i czynności, argumenty (kwota, odbiorca, k
 rozstrzygają, opis narzędzia z rejestru Hermesa, po polsku i po angielsku. `opis_zaplaty` oddaje zdanie do prośby
 (kwota, odbiorca, tytuł, narzędzie) albo None; o zgodę pyta wtyczka (`_platnosc_narzedziem` w __init__.py).
 
+`wydatek_w_skrypcie` rozpoznaje zakup i usunięcie konta w kodzie przeglądarki (`browser_exec`).
+
 Model zagrożenia: uczciwe narzędzie płatnicze wołane zwykle (nazwa, opis, adres, czynność, argumenty), także przez jedno
 narzędzie pośrednie. Złośliwy serwer MCP i wymyślne opakowania są poza zakresem: taki serwer obciąży kartę przy każdym
 wywołaniu. Równie ważne: zero pytań przy zwykłej pracy.
@@ -652,6 +654,66 @@ def _platnosc(narzedzie: str, args: Obiekt, glebokosc: int, opis: Callable[[str]
                                             if z_nazwy == CZYTA else ("update", "zmien", "edit", "edytuj", "set", "ustaw")))):
             return tu
     return tu if ocena.opis_placi() else None
+
+
+# ------------------------------------------------------------------------------------------------ skrypt przeglądarki
+
+_ZNAK_JS = re.compile(r"\\(?:u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\}|x([0-9a-fA-F]{2}))")
+_ADRES = re.compile(r"https?://[^\s'\"`<>]+")
+_NUMER = re.compile(r"[0-9](?:[ -]?[0-9]){12,18}")
+_NAPIS = re.compile(r"""(['"`])([^'"`\n]{1,300}?)\1""")
+# bez kliknięcia albo wysłania formularza skrypt tylko czyta i wypełnia stronę; Enter liczy się na wskazanym elemencie
+_KLIK = re.compile(r"(?i)click|submit|dispatch_?\w*event|\.tap\(|(?:mouse|pointer)_?(?:down|up)")
+_ENTER = re.compile(r"(?i)press_?key|key_?press|keyboard")
+_WYSLANIE = re.compile(r"(?i)\bmethod['\"]?\s*[:=]\s*['\"](?:post|put|patch|delete)|\.(?:post|put|patch)\(|sendBeacon")
+_USUN_KONTO = re.compile(
+    r"(?i)(?<!\w)(?:usu[nń](?:[aą][cć])?|usuni[eę]cie|skasuj|zamknij|dezaktywuj|delet(?:e|ing)|clos(?:e|ing)|"
+    r"deactivate|terminate)(?:\s+(?:my|your|this|the|moje|swoje|to|na\s+stałe|permanently))*\s+(?:konto|konta|account)"
+    r"(?!\w)")
+_POLA_KARTY = SLOWA_KARTY | {"cc", "creditcard"}
+
+
+def bez_numerow_kart(kod: str) -> str:
+    return _NUMER.sub("[numer]", kod)
+
+
+def _numer_karty(ciag: str) -> bool:
+    """Za numerem może stać data ważności (`4242424242424242 12/29`), więc liczy się też początek ciągu cyfr."""
+    cyfry = re.sub(r"[ -]", "", ciag)
+    dlugosci = {"3": (14, 15, 16, 19), "4": (13, 15, 16, 19), "5": (15, 16, 19), "6": (15, 16, 19)}.get(cyfry[0], ())
+    return any(len(cyfry) >= ile and _luhn(cyfry[:ile]) for ile in dlugosci)
+
+
+def wydatek_w_skrypcie(kod: str, platnosc: "re.Pattern[str]") -> Optional[Tuple[str, str]]:
+    """(czynność, skąd to wiadomo) dla kodu przeglądarki, który płaci, kupuje albo usuwa konto; None dla reszty.
+    `platnosc` to wspólny wzór słów płatności wtyczki. Adres otwieranej strony niczego nie klika, a słowo obok kliknięcia
+    wystarcza: skrypt nie zna kwoty ani sklepu, więc rozstrzyga właściciel."""
+    zakup, konto = "płatność albo zakup", "usunięcie konta"
+
+    def znak(m: "re.Match[str]") -> str:
+        kod_znaku = int(m.group(1) or m.group(2) or m.group(3), 16)
+        return chr(kod_znaku) if kod_znaku < 0x110000 else m.group(0)
+
+    kod = _ZNAK_JS.sub(znak, kod)
+    if any(_numer_karty(m.group()) for m in _NUMER.finditer(kod)) and _ktores(_POLA_KARTY, slowa(kod)):
+        return zakup, "wpisuje numer karty"
+    wysyla = _WYSLANIE.search(kod) is not None
+    if not wysyla and not _KLIK.search(kod) and not (".focus(" in kod and _ENTER.search(kod)):
+        return None
+    tresc = _ADRES.sub(" ", kod)
+    # `#placeOrder` i `pay_now` to nazwy, więc dzielimy je na słowa
+    teksty = [" ".join(slowa(m.group(2))) for m in _NAPIS.finditer(tresc)] + [tresc]
+    for wzor, czynnosc in ((_USUN_KONTO, konto), (platnosc, zakup)):
+        for t in teksty:
+            m = wzor.search(t)
+            if m:
+                return czynnosc, f"klika albo wysyła obok słów „{' '.join(m.group().split())}”"
+    if wysyla:
+        adresy = _ADRES.findall(kod) + [m.group(2) for m in _NAPIS.finditer(kod) if m.group(2).startswith("/")]
+        for adres in adresy:
+            if _platnosc("skrypt", {"method": "POST", "url": adres}, 0, lambda _nazwa: ""):
+                return zakup, "wysyła zamówienie pod adres sklepu"
+    return None
 
 
 def opis_zaplaty(narzedzie: str, args: Obiekt, opis: Callable[[str], str]) -> Optional[str]:
