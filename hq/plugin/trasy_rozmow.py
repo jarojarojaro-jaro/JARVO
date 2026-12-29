@@ -741,10 +741,18 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             return {}
         rozmowca = w.nazwa_rozmowcy(sil.db, wid) if wid else None
         with USTEPUJ if len(tekst) >= DLUGA_WKLEJKA else contextlib.nullcontext():
-            cytaty = w.rozpoznaj(sil.home, sil.db, tekst, rozmowca)
-            if not cytaty:
-                return {}
-            w_tresci = cytaty if tresc == tekst else w.rozpoznaj(sil.home, sil.db, tresc, rozmowca)
+            od = 0 if tresc == tekst else w.poczatek_tresci(tekst, tresc)
+            if od is not None:
+                # Wzmianka nie jest częścią cytatu ani dopiskiem do krótkiego wyboru adresata.
+                w_tresci = w.rozpoznaj(sil.home, sil.db, tresc, rozmowca)
+                if not w_tresci:
+                    return {}
+                cytaty = [w.Cytat(c.od + od, c.do + od, c.kto, c.kiedy) for c in w_tresci] if od else w_tresci
+            else:
+                cytaty = w.rozpoznaj(sil.home, sil.db, tekst, rozmowca)
+                if not cytaty:
+                    return {}
+                w_tresci = w.rozpoznaj(sil.home, sil.db, tresc, rozmowca)
         en = sil.angielski()
         return {"dane": w.do_danych(tekst, cytaty), "wlasne": w.bez_cytatow(tresc, w_tresci),
                 "dla_agenta": lambda nazwa: w.dla_agenta(tresc, w_tresci, rozmowca or nazwa, en)}

@@ -282,6 +282,32 @@ def test_wklejona_odpowiedz_idzie_do_agenta_jako_cytat(z_wklejkami, swiat, en):
     assert out["watek"]["tytul"] == "zmień na środę"
 
 
+@pytest.mark.parametrize("wstep", [" \t@teste2ea:  ", "\n  "])
+@pytest.mark.parametrize("en", [False, True])
+def test_wklejka_z_odstepami_i_poleceniem(z_wklejkami, swiat, en, wstep):
+    s, wk = swiat, z_wklejkami
+    if en:
+        plik = s.jarvo / "knowledge" / "user" / "USER.md"
+        plik.parent.mkdir(parents=True)
+        plik.write_text("- Language: English\n", encoding="utf-8")
+    cytat = "The new bakery page is ready for publication tomorrow." if en else "Nowa strona piekarni jest gotowa do publikacji jutro."
+    moje = "Wait until Friday!" if en else "Poczekaj do piątku!"
+    wk._PAMIEC.zbior = wk.Zbior([wk.Zrodlo("Web", time.time() - 60, cytat)])
+    przed = wstep + "Plan \U00010400\n"
+    tekst = przed + cytat + "\n" + moje + " \t"
+    out = s.nowy(tekst)
+    p = s.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+    wpis = s.sil.db.wpis(p["wpis_id"])
+    dane = wpis["dane"]
+    assert wpis["tekst"] == tekst
+    assert dane["wlasne"] == przed.strip() + "\n" + moje
+    c, = dane["cytaty"]
+    assert (c["od"], c["do"], c["kto"]) == (len(przed) + 1, len(przed) + 1 + len(cytat), "Web")
+    wyslane = str(s.brama.przebiegi[p["run_id"]].cialo["input"])
+    assert "\n> " + cytat + "\n" in wyslane
+    assert ("The owner added:\n" if en else "Właściciel dopisał:\n") + moje in wyslane
+
+
 @pytest.mark.parametrize("wzor", ["xxx ", "y", "2026-12-28 12:00:01 ERROR polaczenie zerwane\n"], ids=["spacje", "slowo", "log"])
 @pytest.mark.parametrize("ile", [20_000, 50_000, 100_000])
 def test_powtorzony_log_nie_zatrzymuje_wysylki_w_innej_rozmowie(z_wklejkami, swiat, monkeypatch, ile, wzor):
@@ -320,8 +346,8 @@ def test_powtorzony_log_nie_zatrzymuje_wysylki_w_innej_rozmowie(z_wklejkami, swi
                 time.sleep(0.05)
         dluga.result()
     assert any(n >= ile - 1 and z >= 2 for n, z in porownane), porownane
+    assert sum(n >= ile - 1 for n, _ in porownane) == 1, porownane
     assert max(czasy) < 0.5 and time.monotonic() - od < 5, czasy
-
 
 # ----------------------------------------------------------------------------------------------- nietypowe błędy bramy
 

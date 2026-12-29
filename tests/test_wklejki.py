@@ -150,6 +150,16 @@ def test_dluga_wklejka_skraca_sie_a_slowa_wlasciciela_zostaja():
     assert wk.tresc_cytatow(krotki).startswith("Linia raportu numer 0")
 
 
+@pytest.mark.parametrize("tekst,tresc", [
+    ("@web nie wysyłaj\n" + PL, PL),
+    ("@webinar starts today", "inar starts today"),
+    ("@web " + EN + " @jarvo: wait", EN + " wait"),
+    (PL, PL + "\n\n(Właściciel chce w tym udziału: Web.)"),
+])
+def test_wklejka_po_zmianie_tresci_wymaga_osobnego_dopasowania(tekst, tresc):
+    assert wk.poczatek_tresci(tekst, tresc) is None
+
+
 def test_miejsca_cytatow_liczone_jak_w_przegladarce():
     tekst = "zażółć 🎂 Tort bezowy z malinami czeka na zdjęcia do sklepu. ok"
     z = wk.Zbior([wk.Zrodlo("Web", 5.0, "Tort bezowy z malinami czeka na zdjęcia do sklepu.")])

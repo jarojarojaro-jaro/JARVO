@@ -673,6 +673,20 @@ def z_krotszymi_cytatami(tekst: str, limit: int) -> str:
     return "\n".join(out)
 
 
+_WSTEP = re.compile(r"\s*(?:@[\w-]+(?::[\s,]*|[\s,]+))*")
+
+
+def poczatek_tresci(tekst: str, tresc: str) -> int | None:
+    """Przesunięcie tylko przy niezmienionej treści po wiodących wzmiankach i przycięciu brzegów."""
+    koniec = len(tekst)
+    while koniec and tekst[koniec - 1].isspace():
+        koniec -= 1
+    od = koniec - len(tresc)
+    if tresc and od >= 0 and tekst.startswith(tresc, od) and _WSTEP.fullmatch(tekst, 0, od):
+        return od
+    return None
+
+
 def do_danych(tekst: str, cytaty: Sequence[Cytat]) -> dict[str, Any]:
     """Pola `dane` wpisu: cytaty z miejscem w jednostkach JavaScriptu (dla panelu) i same słowa właściciela (dla pamięci)."""
     podwojne = [m.start() for m in _POZA_BMP.finditer(tekst)]
