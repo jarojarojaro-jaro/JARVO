@@ -154,6 +154,31 @@ def test_logowanie_w_trakcie_odswiezania_nie_udaje_swiezej_listy(h):
     asyncio.run(scenariusz())
 
 
+def test_zmiana_logowania_i_wyparcie_listy_przy_awarii_bramy(h, monkeypatch):
+    """Inna rozmowa zajmuje ostatnie miejsce, gdy po zmianie konta brama nie zwraca pełnej listy."""
+    monkeypatch.setattr(K, "OPCJE_ILE", 1)
+    konto = 1
+    monkeypatch.setattr(h.wyk, "_odcisk_logowan", lambda k: (konto,))
+    asyncio.run(h.wyk.opcje(h.k))
+    konto = 2
+    brama = h.brama.opcje_modeli
+
+    async def odczyt(agent, odswiez=False):
+        if agent == "jarvo":
+            inny = K.Kontekst(h.k.sil, None, "drugi", "Drugi")
+            await h.wyk.opcje(inny)
+            raise M.brama.BladBramy("brama_niedostepna")
+        return await brama(agent, odswiez)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(h.brama, "opcje_modeli", odczyt)
+        o = asyncio.run(h.wyk.opcje(h.k))
+        assert o["odswiezana"] and _nazwy(o) == ["a", "b"]
+    h.brama.modele = ["a", "c"]
+    o = asyncio.run(h.wyk.opcje(h.k))
+    assert _nazwy(o) == ["a", "c"] and "odswiezana" not in o
+
+
 def test_pamiec_list_nie_rosnie_bez_konca(h):
     for i in range(K.OPCJE_ILE + 10):
         _z_modelem(h, f"spoza-listy-{i}")
@@ -173,8 +198,11 @@ def test_start_panelu_przygotowuje_liste_mimo_wolnego_omp_i_wstajacej_bramy(h, m
     omp = SimpleNamespace(wpisy=lambda _d: {"op": SimpleNamespace(blad="")})
     sil = SimpleNamespace(brama=h.brama, home=tmp_path, loop=petla, dziala=lambda: True, rejestr=SimpleNamespace(omp=omp))
     try:
+        h.brama.blad = True
         start = threading.Thread(target=h.wyk.podgrzej, args=(lambda: sil,), daemon=True)
         start.start()
+        T.czekaj(lambda: h.brama.wolane >= 2)
+        h.brama.blad = False
         T.czekaj(lambda: h.wyk._opcje)
         assert start.is_alive() and wolny.is_alive()
         h.wyk._opcje.clear()

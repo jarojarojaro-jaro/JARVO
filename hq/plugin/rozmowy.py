@@ -985,6 +985,14 @@ class Rozmowy:
         with self._odczyt() as c:
             return _wiersz("wpisy", c.execute("SELECT * FROM wpisy WHERE watek_id = ? AND klucz = ?", (wid, klucz)).fetchone())
 
+    def trwajace_komendy(self, wid: str) -> list[dict]:
+        """Wznowienie odbioru po restarcie nie zależy od liczby nowszych wiadomości w rozmowie."""
+        with self._odczyt() as c:
+            return [_wiersz("wpisy", w) for w in c.execute(
+                "SELECT klucz, dane FROM wpisy WHERE watek_id = ? AND rodzaj = 'system' AND klucz IS NOT NULL "
+                "AND CASE WHEN json_valid(dane) THEN json_extract(dane, '$.typ') = 'komenda' "
+                "AND json_extract(dane, '$.trwa') = 1 END ORDER BY seq", (wid,))]
+
     def watek_po_kluczu(self, klucz: str) -> dict | None:
         """Wątek, którego pierwszy wpis (seq 1, właściciel) ma ten klucz: `POST /rozmowy` z wiadomością powtórzone po
         zerwanym połączeniu dostaje ten sam wątek. Bez osobnego indeksu: pętla po wątkach (CROSS JOIN ustala kolejność),

@@ -110,16 +110,16 @@ def test_compact_rozpoczety_przed_restartem_panelu_dostaje_wynik_raz(c, monkeypa
     c._skrzynka = threading.Thread(target=c._petla_skrzynki, daemon=True)
     c._skrzynka.start()
     # pierwszy odczyt bazy się nie udaje: rozmowa nie jest przez to uznana za sprawdzoną
-    wpisy = c.sil.db.wpisy
+    odczyt = c.sil.db.trwajace_komendy
     with monkeypatch.context() as mp:
         def blad(*_a, **_k):
             raise RuntimeError("baza zajęta")
-        mp.setattr(c.sil.db, "wpisy", blad)
+        mp.setattr(c.sil.db, "trwajace_komendy", blad)
         try:
             assert nowy.k.get(f"{P}/rozmowy/{wid}/licznik").status_code >= 500
         except RuntimeError:
             pass
-    assert c.sil.db.wpisy == wpisy
+    assert c.sil.db.trwajace_komendy == odczyt
     for _ in range(2):                                      # drugie wejście nie dokańcza tych samych komend drugi raz
         assert nowy.k.get(f"{P}/rozmowy/{wid}/licznik").status_code == 200
     czekaj(lambda: not any(w["dane"].get("trwa") for w in _wpisy(c, wid)))
@@ -129,6 +129,23 @@ def test_compact_rozpoczety_przed_restartem_panelu_dostaje_wynik_raz(c, monkeypa
     assert not zgubiona["dane"]["ok"] and "restart" in zgubiona["dane"]["wynik"] and "restart" in zgubiona["dane"]["wynik_en"]
     rpc = [json.loads(x) for x in (c.atrapa_omp / "rpc.jsonl").read_text(encoding="utf-8").splitlines()]
     assert sum(x.get("type") == "compact" for x in rpc) == 1
+
+
+def test_komenda_po_restarcie_za_nowszymi_wpisami_nie_zostaje_na_trwa(c):
+    wid, inny = c.wid("s:op"), c.wid("s:gpu")
+    db = c.sil.db
+    for w in (wid, inny):
+        db.dodaj_wpis(w, rodzaj="system", tekst="/compact", klucz="czekajaca1", dane={
+            "typ": "komenda", "komenda": "compact", "polecenie": "/compact", "ok": True, "trwa": True})
+    for i in range(120):
+        db.dodaj_wpis(wid, rodzaj="system", tekst=f"Raport {i}", klucz=f"raport{i}", dane={"typ": "raport"})
+    panel = _panel(c)
+    assert panel.k.get(f"{P}/rozmowy/{wid}/licznik").status_code == 200
+    czekaj(lambda: not db.wpis_po_kluczu(wid, "czekajaca1")["dane"].get("trwa"))
+    d = db.wpis_po_kluczu(wid, "czekajaca1")["dane"]
+    assert not d["ok"] and "restart" in d["wynik"] and "restart" in d["wynik_en"]
+    assert db.wpis_po_kluczu(inny, "czekajaca1")["dane"]["trwa"]
+    assert db.wpis_po_kluczu(wid, "raport119")["dane"] == {"typ": "raport"}
 
 
 def test_model_i_wysilek_naraz_zostaja_oba(c):

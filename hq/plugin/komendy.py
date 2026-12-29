@@ -1261,7 +1261,8 @@ class Wykonawca:
                 return dane if nowe is None or nowe["odcisk"] == odcisk else {**dane, "odswiezana": True}
             if zmiana:
                 await asyncio.wait({t}, timeout=OPCJE_ZMIANA_S)
-                nowe = self._opcje[klucz]
+                # W czasie oczekiwania inne rozmowy mogły wyprzeć tę listę z pamięci.
+                nowe = self._opcje.get(klucz, jest)
                 swieza = nowe is not jest and nowe["odcisk"] == odcisk
                 jest = nowe
         teraz = {x: d[x] for x in ("wysilek", "fast", "fast_dostepny")}
@@ -1312,8 +1313,15 @@ class Wykonawca:
         for w in (omp.wpisy(sil.home).values() if omp is not None else ()):
             trwa = None if getattr(w, "blad", "") else self._migawka_omp(w, KATALOG_OMP_S)[1]
             if trwa is not None:
-                trwa.join(90)
-            gotowa = gotowa or koordynator()
+                do = time.monotonic() + 90
+                while trwa.is_alive() and (pozostalo := do - time.monotonic()) > 0:
+                    if gotowa or time.monotonic() >= koniec:
+                        trwa.join(pozostalo)
+                        break
+                    trwa.join(min(PODGRZEJ_CO_S, pozostalo))
+                    if not sil.dziala():
+                        return
+                    gotowa = koordynator()
         while not gotowa and sil.dziala() and time.monotonic() < koniec:
             time.sleep(PODGRZEJ_CO_S)
             gotowa = koordynator()
@@ -1992,10 +2000,8 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
 
     async def dokoncz_sprzed_restartu(k: Kontekst) -> None:
         """Wpisy, które po restarcie panelu zostały na „trwa” (na pętli silnika, raz na rozmowę i proces)."""
-        for wpis in await asyncio.to_thread(k.sil.db.wpisy, k.watek["id"], limit=100):
-            d = wpis.get("dane") or {}
-            if d.get("typ") != "komenda" or not d.get("trwa") or not wpis.get("klucz"):
-                continue
+        for wpis in await asyncio.to_thread(k.sil.db.trwajace_komendy, k.watek["id"]):
+            d = wpis["dane"]
             wspolne = {x: d.get(x) for x in ("typ", "komenda", "polecenie")}
             k2 = dataclasses.replace(k, klucz=wpis["klucz"])
             k2.po_czasie = functools.partial(dopisz_wynik, k2, wspolne)

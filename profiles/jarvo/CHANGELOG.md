@@ -2,6 +2,11 @@
 
 ## Niewydane
 
+- Po restarcie panel odzyskuje wyniki poleceń niezależnie od długości rozmowy, a przy awarii bramy zachowuje ostatnią listę modeli i ponawia jej pobieranie.
+- Angielski instalator zachowuje ścieżki w komunikatach i odrzuca ścieżki programu ze znakiem procentu nieobsługiwanym przez polecenie Windows.
+
+- Panel pokazuje wynik bieżącego pomocnika, nie wznawia zakończonych prac po ogłoszeniu, ponawia odczyt po chwilowej odmowie i nie pokazuje podmienionych logów.
+
 - Mózg uwzględnia krótkie wiadomości o godzinach otwarcia, język z wybranego skarbca i ustawienia dostawcy odziedziczone z profilu.
 - Nowe fakty w pełnej notatce można znaleźć potocznym pytaniem bez utraty starych słów wyszukiwania.
 
