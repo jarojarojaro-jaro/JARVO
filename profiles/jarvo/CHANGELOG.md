@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- W Aktualizacjach wynik pierwszej odpowiedzi widać obok kolejnego pytania, a późniejsza zmiana sprawy nie nadpisuje wysłanej odpowiedzi w porannym briefie.
+
 - Angielski Mózg wyświetla tytuł, licznik i nagłówek wpisów pamięci po angielsku, zachowując oryginalną treść właściciela.
 
 - Po cofnięciu jednej z kilku decyzji widać, której sprawy dotyczyła, a spis tematów pomija wygasły stan.

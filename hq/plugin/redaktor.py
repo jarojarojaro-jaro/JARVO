@@ -55,7 +55,7 @@ Liczniki i stan agenta, wyniki, salda i pytania o handel na niby, listy ofert be
 - Gdy agent ma już na liście S kartę z pytaniami, nowe pytania wchodzą do niej, pod jej numerem, a nieaktualne wypadają.
 - Sprawę z listy S podaj z jej numerem i tylko wtedy, gdy nowy wpis coś w niej zmienia. Podajesz wtedy całą kartę od nowa. Bez zmiany jej nie zwracaj.
 - Gdy odpowiedział albo odłożył, nie pytaj drugi raz o to samo. Pokaż dopiero wynik.
-- Gdy jego wiadomość J rozstrzyga sprawę S, wpisz ją w „zamknij”: powod „zalatwione” (zdecydował, machnął ręką albo zrobione) albo „odlozone” (napisał, że później). Tak samo gdy nowy wpis W mówi, że sprawa jest załatwiona, naprawiona albo że termin minął.
+- W „zamknij” wpisuj tylko sprawy bez otwartych pytań, które rozstrzyga wiadomość właściciela J albo nowy raport W tego samego agenta o tej sprawie: powod „zalatwione” (zdecydował albo zrobione) albo „odlozone” (napisał, że później).
 
 JAK PISZESZ
 - Do niego na „Ty”, o agentach w trzeciej osobie („Hacker zrobi”, nigdy „zrobię” ani „Was”), zwykłymi słowami, pełnymi zdaniami, jak do kolegi, który nie śledził tematu. Bez skrótów, numerów zadań, nazw plików i ścieżek, nazw stref czasu i myślników.
@@ -1463,14 +1463,17 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
         id_ = numer(v.get("sprawa"), "S") if isinstance(v, dict) else None
         stan = {"zalatwione": "zalatwiona", "odlozone": "odlozona"}.get(pole(v, "powod"))
         sprawa = next((s for s in sprawy if s["id"] == id_ and s["stan"] != stan), None)
-        if stan is None or sprawa is None:
+        # Los każdego pytania rozstrzyga osobno _osadz. Zamknięcie całej karty omijałoby tę kontrolę.
+        if stan is None or sprawa is None or otwarte(sprawa["karta"], teraz):
             continue
 
         def zrodlo(z, sprawa=sprawa):
             if not isinstance(z, str):
                 return False
             if z.startswith("W"):
-                return _z_listy(wpisy, numer(z, "W")) is not None
+                w = _z_listy(wpisy, numer(z, "W"))
+                return bool(w and w["profil"] == sprawa["karta"]["profil"] and
+                            dotyczy({"tekst": pelne.get(w["id"], "")}, tekst_karty(sprawa["karta"])))
             d = _z_listy(dopiski, numer(z, "J")) if z.startswith("J") else None
             return d is not None and dotyczy(d, tekst_karty(sprawa["karta"]))
         if any(zrodlo(z) for z in lista(v, "z")):

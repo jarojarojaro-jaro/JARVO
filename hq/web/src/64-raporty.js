@@ -696,6 +696,7 @@ function KartaAkt({ k, rozmowca, cicha, wBriefie }) {
       return html`<p key=${i} class="j-akt-z">${pelna ? t : sednoAkt(t)}</p>`;
     })}
     ${awaria && html`<p class="j-akt-potem">${T("akt.zespol")}</p>`}
+    ${pytania.length > 0 && k.prace?.map((p, i) => html`<${PracaAkt} key=${k.praca[i].klucz} praca=${p} profil=${k.profil} rozmowca=${rozmowca} skrot=${!pelna}/>`)}
     ${pelna && ObrazekAkt({ link: k.link })}
     ${pytania.length > 0 && html`<div class="j-akt-pyt">${pytania.map((nry) => html`<${PytanieAkt} key=${kluczAkt(k, nry)} k=${k} nry=${nry} rozmowca=${rozmowca} kto=${kto} termin=${true} zwiniete=${zwiniete}/>`)}</div>`}
     <footer>
@@ -779,7 +780,9 @@ function Lista({ dzienBriefu }) {
   }, (e) => setBlad(e.tekst ? e.tekst() : String(e)));
   // stan agenta zmienia się w trakcie pracy, którą zlecił z listy: karta ma to pokazać od razu
   const wToku = d && d.w_toku ? d.w_toku : [];
-  const praca = wToku.length ? rozmowcy.map((r) => `${r.cel}:${r.stan}`).join() : "";
+  const maPrace = (warunek) => d && [wToku, d.wierzch, d.dawno].some((lista) => lista?.some((k) => k.prace?.some(warunek)));
+  const trwaPraca = maPrace((p) => p.stan === "czeka" || p.stan === "pracuje");
+  const praca = trwaPraca ? rozmowcy.map((r) => `${r.cel}:${r.stan}`).join() : "";
   useEffect(() => { wczytaj(); }, [wersja, praca]);
   // lista zna z briefu tylko miejsce i pytania; raporty i losy pytań przychodzą z otwartym briefem, a potem tylko po zmianie
   const najnowszy = d && d.brief, zAdresu = dzienBriefu && !(najnowszy && najnowszy.dzien === dzienBriefu), czeka = !!najnowszy && !najnowszy.koniec && !najnowszy.archiwum;
@@ -798,7 +801,7 @@ function Lista({ dzienBriefu }) {
   const bladBriefu = bezBriefu && bezBriefu.dzien === otwarty ? bezBriefu.blad : null;
   const ponow = () => { setBezBriefu(null); setProba((n) => n + 1); wczytaj(); };
   useEffect(() => {
-    if (!wToku.some((k) => k.prace.some((p) => p.stan === "czeka" || p.stan === "pracuje"))) return;
+    if (!trwaPraca) return;
     const t = setInterval(wczytaj, 15000);
     return () => clearInterval(t);
   }, [d]);

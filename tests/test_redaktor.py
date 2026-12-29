@@ -413,6 +413,24 @@ def test_podany_fakt_po_angielsku_odpowiada_tylko_na_swoje_pytanie():
         assert red.znane_fakty(k, [dopisek(slowa)]), slowa
 
 
+@pytest.mark.parametrize("zrodlo", ["W1", "J1"])
+@pytest.mark.parametrize("powod", ["zalatwione", "odlozone"])
+def test_zamkniecie_jednego_punktu_nie_chowa_innych_pytan(zrodlo, powod):
+    s = sprawa(karta(pyt("Czy wysłać ofertę Piekarni?"), pyt("Czy odnowić hosting?", powod="platnosc"),
+                      profil="jarvo-web", tytul="Oferta Piekarni"))
+    o = {"karty": [], "zamknij": [{"sprawa": 1, "powod": powod, "z": [zrodlo]}]}
+    r = przyjmij(o, [wpis("Oferta Piekarni wysłana.", profil="jarvo-web")], [s], [dopisek("Ofertę Piekarni odpuszczamy.")])
+    assert not r.zamkniete
+
+
+def test_raport_zamyka_tylko_swoja_sprawe_bez_pytan():
+    s = sprawa(karta(rodzaj="zepsute", profil="jarvo-web", tytul="Katalog Piekarni"))
+    o = {"karty": [], "zamknij": [{"sprawa": 1, "powod": "zalatwione", "z": ["W1"]}]}
+    for profil, tekst, wynik in [("jarvo-web", "Katalog Piekarni działa.", [(1, "zalatwiona")]),
+                                 ("jarvo-ads", "Katalog Piekarni działa.", []), ("jarvo-web", "Newsletter działa.", [])]:
+        assert przyjmij(o, [wpis(tekst, profil=profil)], [s]).zamkniete == wynik
+
+
 def test_zamyka_tylko_slowo_wlasciciela_o_tej_sprawie():
     s = sprawa(karta(tytul="Konkurs OOBE: potrzebny portfel"), 3)
     d = [dopisek("oobe zrobimy w styczniu"), dopisek("Narazie takie sprawy odpuszczamy totalne")]

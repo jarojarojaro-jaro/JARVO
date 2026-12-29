@@ -605,7 +605,7 @@ class Aktualizacje(bd.BriefDnia):
             "SELECT id, profil, rodzaj, nazwa, ts, tekst FROM raporty WHERE id = ?", (z,)).fetchone())]
         teksty = [r["tekst"] for r in zrodla]
         k["pytania"] = [{**p, "link": l} if (l := red.link_pytania(p, teksty)) else p for p in k["pytania"]]
-        if red.miejsce(s, teraz) == "w_toku":
+        if not k["odebrana"] and red.pracuje(k, teraz) and red.miejsce(s, teraz) in ("w_toku", "wierzch", "dawno"):
             k["prace"] = [self._praca(db, p["klucz"]) for p in k["praca"]]
         return {**k, **{x: s[x] for x in ("id", "stan", "od", "zmieniona", "odlozona_do")},
                 "nowa": s["zmieniona"] > s["obejrzana"], "wraca": red.przywrocona(s, teraz) is not None,
@@ -702,7 +702,8 @@ class Aktualizacje(bd.BriefDnia):
                     db.execute("INSERT INTO wyciszone (tekst, at) VALUES (?, ?)", (_temat_wyciszony(k), teraz))
             s["zmieniona"] = teraz
             bd.zapisz_sprawe(db, s)
-            bd.zapisz_odpowiedzi(db, s, klucz, teraz)
+            if akcja == "odpowiedz":
+                bd.zapisz_odpowiedzi(db, s, zmiana, teraz)
             db.execute("UPDATE sprawy SET obejrzana = ? WHERE id = ?", (teraz, id_))
 
 

@@ -299,29 +299,34 @@ def przejmij_przeniesione(db, wpis: dict, imiona: list[str], teraz: float) -> No
         zapisz_sprawe(db, s)
 
 
-def zapisz_odpowiedzi(db, s: dict, klucz: str | None, teraz: float) -> None:
-    """Zapisuje przy briefach odpowiedzi, które karta dostała w chwili `teraz`: przy każdym, który o to pytał, a gdy redaktor
-    zdążył przepisać pytanie, przy najnowszym z tą kartą. Odpowiedź, która poszła do agenta (`klucz`), zostaje przy swoim
-    briefie, choćby karta zapytała potem znowu; cofnięta przed wysłaniem znika."""
-    briefy = []
-    for r in db.execute("SELECT dzien, ekrany FROM briefy WHERE dzien >= ? ORDER BY dzien DESC",
-                        (dzien_iso(teraz - 2 * PAMIEC_SPRAW_S),)):
+def zapisz_odpowiedzi(db, s: dict, zmiana: dict, teraz: float) -> None:
+    """Odpowiedź wiążemy z pytaniem z porannej migawki, nie z dowolnym późniejszym pytaniem tej samej karty."""
+    zmienione = [p for p in s["karta"]["pytania"] if p["pl"] in zmiana["pytanie"]]
+    for r in db.execute("SELECT dzien, od, ekrany FROM briefy WHERE dzien >= ?", (dzien_iso(teraz - 2 * PAMIEC_SPRAW_S),)):
         karta = next((k for e in json.loads(r["ekrany"]) for k in e.get("karty") or [] if k["id"] == s["id"]), None)
-        if karta:
-            briefy.append((r["dzien"], {p["pl"] for p in karta["pytania"]}))
-    for p in s["karta"]["pytania"]:
-        if p["odp"] is None:
-            db.execute("DELETE FROM briefy_odpowiedzi WHERE sprawa = ? AND pytanie = ? AND klucz IS NULL", (s["id"], p["pl"]))
+        if not karta:
             continue
-        if p["odp_at"] != teraz:
-            continue
-        for i, (dzien, pytania) in enumerate(briefy):
-            if i == 0 or p["pl"] in pytania:
-                db.execute(
-                    "INSERT INTO briefy_odpowiedzi (dzien, sprawa, pytanie, tresc, odp, at, klucz) VALUES (?, ?, ?, ?, ?, ?, ?) "
-                    "ON CONFLICT DO UPDATE SET odp = excluded.odp, at = excluded.at, klucz = excluded.klucz "
-                    "WHERE briefy_odpowiedzi.klucz IS NULL OR ?",
-                    (dzien, s["id"], p["pl"], json.dumps(red.tekst_t(p), ensure_ascii=False), p["odp"], teraz, klucz, i == 0))
+        pytania = red.czytaj_karte(karta)["pytania"]
+        for p in zmienione:
+            if p["od"] > r["od"]:
+                continue
+            # Przy przeredagowaniu zostaje chwila utworzenia. Nie wystarczy zbieżność nazwy sprawy.
+            q = next((x for x in pytania if x["pl"] == p["pl"]), None)
+            if q is None and p["od"]:
+                kandydaci = [x for x in pytania if x["od"] == p["od"] and red._to_samo(x, p)]
+                if len(kandydaci) == 1:
+                    q = kandydaci[0]
+            if q is None:
+                continue
+            cel = (r["dzien"], s["id"], q["pl"])
+            if p["odp"] is None:
+                db.execute("DELETE FROM briefy_odpowiedzi WHERE dzien = ? AND sprawa = ? AND pytanie = ? AND klucz IS NULL", cel)
+                continue
+            db.execute(
+                "INSERT INTO briefy_odpowiedzi (dzien, sprawa, pytanie, tresc, odp, at, klucz) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT DO UPDATE SET odp = excluded.odp, at = excluded.at, klucz = excluded.klucz "
+                "WHERE briefy_odpowiedzi.klucz IS NULL",
+                (*cel, json.dumps(red.tekst_t(q), ensure_ascii=False), p["odp"], teraz, zmiana.get("klucz")))
 
 
 class BriefDnia(raporty.Archiwum):

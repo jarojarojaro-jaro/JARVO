@@ -216,6 +216,33 @@ def test_brief_od_gazety_do_historii(p, adres, jezyk, szerokosc):  # noqa: F811
             b.close()
 
 
+@pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])
+def test_wynik_pierwszej_odpowiedzi_przy_drugim_otwartym_pytaniu(p, adres, jezyk, szerokosc):  # noqa: F811
+    p.raport(f"Do decyzji:\n1. {FAKTURA['pl']}\n2. {APARAT['pl']}", "jarvo-web")
+    karta = decyzja(FAKTURA["pl"])["karty"][0]
+    karta["pytania"][0]["en"] = FAKTURA["en"]
+    karta["pytania"].append({**karta["pytania"][0], **APARAT})
+    p.redaguj({"karty": [karta]})
+    k, = p.lista()["wierzch"]
+    assert len(k["pytania"]) == 2
+    p.odpowiedz(k, odp="nie", tekst="Nie.", pytania=[FAKTURA["pl"]]).raise_for_status()
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            st, bledy = otworz(b, adres, p, jezyk, szerokosc)
+            karta = st.locator(f'[data-sprawa="{k["id"]}"]')
+            expect(karta.locator(".j-akt-praca")).to_contain_text("Web")
+            p.skoncz("Hosting: anulowano." if jezyk == "pl" else "Hosting cancelled.", "jarvo-web")
+            st.reload()
+            expect(karta.locator(".j-akt-wynik")).to_contain_text("Hosting")
+            expect(karta).to_contain_text(APARAT[jezyk])
+            assert not bledy and len(p.wpisy("jarvo-web")) == 1
+            sprawdz_uklad(st, szerokosc)
+            zrzut(st, "czesciowa-" + jezyk)
+        finally:
+            b.close()
+
+
 def test_lista_odpowiedz_po_zamknieciu_karty_i_gest(p, adres):  # noqa: F811
     p.raport(f"Do decyzji:\n1. {FAKTURA['pl']}", "jarvo-web")
     p.redaguj(decyzja(FAKTURA["pl"], tytul="Faktura za hosting"))

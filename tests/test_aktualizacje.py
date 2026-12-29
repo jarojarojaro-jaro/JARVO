@@ -584,6 +584,24 @@ def test_brief_ma_tylko_to_co_istnialo_a_odpowiedz_zostaje_po_nowym_pytaniu(p):
     assert [(o["pytanie"]["pl"], o["odp"]) for o in b["odpowiedzi"]] == [(HOSTING, "tak")]
 
 
+def test_nowa_odpowiedz_na_tej_samej_karcie_nie_zmienia_porannej_historii(p):
+    k = z_faktura(p)
+    p.teraz = czas(8.5)
+    p.a.zapisz_brief()
+    p.krok(0).raise_for_status()
+    p.odpowiedz(k, odp="nie", tekst="Nie.").raise_for_status()
+    p.teraz += 60
+    p.odpowiedz(k, klucz="klucz-0002").raise_for_status()
+    p.teraz = czas(12)
+    nowe = "Zapłacić fakturę hostingu 490 zł?"
+    p.raport("Do decyzji:\n1. " + nowe, "jarvo-web")
+    p.redaguj(decyzja(nowe, sprawa=k["id"]))
+    p.odpowiedz(k, klucz="klucz-0003", pytania=[nowe]).raise_for_status()
+    p.otworz()
+    assert [(o["pytanie"]["pl"], o["odp"]) for o in p.brief()["odpowiedzi"]] == [(HOSTING, "nie")]
+    assert len(p.wpisy("jarvo-web")) == 3
+
+
 def test_skonczone_zadanie_pokazuje_wynik_a_nie_tytul(p):
     kanban = sqlite3.connect(p.tmp / "kanban.db")
     kanban.executescript("""CREATE TABLE tasks (id TEXT, title TEXT, assignee TEXT, status TEXT, result TEXT, created_at REAL, completed_at REAL);
