@@ -159,7 +159,10 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
         if (onZapisano) onZapisano(inst.wynik || r);
       }
       return r;
-    }, () => { setPlan({ mozliwy: false, serwery: [], instalacja: {} }); });
+    }, () => {
+      // chwilowy brak odpowiedzi nie gasi postępu trwającej instalacji: następne pytanie pójdzie za sekundę
+      setPlan((p) => p || { mozliwy: false, serwery: [], instalacja: {} });
+    });
 
   useEffect(() => {
     wczytajPlan().catch(() => {});

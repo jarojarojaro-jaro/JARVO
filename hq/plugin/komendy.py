@@ -655,8 +655,7 @@ def sprawdz_dostawce_hermesa(profil: str, slug: str, wiersz: Mapping | None = No
             return {"dziala": bool(zywe), "sposob": "lokalny", "zewnetrzny": False}
         # adresu nie ma wśród wykrytych (inny port, inny zapis adresu, serwer wstał po ostatnim skanie): próba /models
         try:
-            import sys as _sys  # noqa: PLC0415
-            _sys.modules[type(lokalne).__module__].sprawdz(cel, czas=1.5)
+            lokalne.sprawdz_adres(cel, 1.5)
             return {"dziala": True, "sposob": "lokalny", "zewnetrzny": False}
         except Exception:
             return {"dziala": False, "sposob": "lokalny", "zewnetrzny": False}

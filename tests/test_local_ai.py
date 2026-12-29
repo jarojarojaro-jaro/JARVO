@@ -105,7 +105,7 @@ def test_local_ai_domyslny_zapisuje_sie_w_profilach_i_przetrwa_update(tmp_path, 
     zapisane = {}
     monkeypatch.setattr(telefon, "ustaw_w_profilach", lambda _u, m: zapisane.update(m) or list(m))
     monkeypatch.setattr(telefon, "restart_bramy_gdy_wolno", lambda _u: ("bez_zmian", ""))
-    monkeypatch.setattr(telefon, "restart_gdy_wolno", lambda _u, _c: 0)
+    monkeypatch.setattr(telefon, "restart_gdy_wolno", lambda _u, _c, **_kw: 0)
     monkeypatch.setattr(local_ai, "modele", lambda adres, czas=3.0, klucz="": {"qwen3-4b": {"context_length": 65536}})
 
     local_ai.wlacz(u, "http://127.0.0.1:8080/v1", nazwa="Qwen3 4B", lista={"qwen3-4b": {"context_length": 65536}}, domyslny=True)

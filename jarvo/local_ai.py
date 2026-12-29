@@ -10,14 +10,18 @@ a w rozmowie z Jarvem nie. Hermes czyta dostawców z `providers:` w config.yaml 
     bramę, gdy nie ma kart w toku (telefon.restart_gdy_wolno);
   - lista modeli i ich okna kontekstu z `<adres>/models` (llama-swap podaje `context_length`); Hermes i tak odpytuje
     listę sam (`discover_models`), a zapisane okna chronią przed domyślnymi 128k. Gdy serwer jest wyłączony, wpis
-    zostaje bez modeli i lista w panelu jest pusta, bez błędu.
+    zostaje bez modeli i lista w panelu jest pusta, bez błędu;
+  - serwer z kluczem (`z_kluczem`): klucz leży w `<dane>/.env` i idzie tylko pod adres, do którego właściciel go podał.
 Sama biblioteka standardowa."""
 from __future__ import annotations
 
+import http.client
 import json
+import re
+import urllib.error
 import urllib.request
 
-from . import srodowisko
+from . import angielski, przenosne, srodowisko
 from .sciezki import Uklad
 
 PLIK = "local-ai.json"
@@ -26,6 +30,20 @@ NAZWA = "Local AI"
 ADRES = "http://127.0.0.1:18080/v1"     # tunel xtx-tunel.service do llama-swap na jaroserverai
 CZAS_S = 3.0
 KLUCZ_ENV = "LOCAL_AI_API_KEY"         # opcjonalny klucz serwera (panel): w .env, rozdany profilom jak inne klucze API
+_KLUCZ_RE = re.compile(rf"^\s*(?:export\s+)?{KLUCZ_ENV}\s*=(.*)$", re.M)
+# dlaczego nie ma listy modeli (zapytaj)
+BRAK = {
+    "klucz": ("serwer nie wpuszcza bez klucza albo odrzucił zapisany klucz; podaj go w aplikacji (Model na tym "
+              "komputerze, Inny adres)",
+              "the server requires a key or rejected the saved key; enter it in the app (Model on this computer, "
+              "Other address)"),
+    "cisza": ("serwer nie odpowiada", "the server is not responding"),
+    "pusto": ("serwer odpowiada, ale nie podaje żadnego modelu", "the server responds but lists no models"),
+}
+
+
+def _w_jezyku(pl: str, en: str) -> str:
+    return en if angielski.jezyk() == "en" else pl
 
 
 def ustawienie(u: Uklad) -> dict:
@@ -33,24 +51,64 @@ def ustawienie(u: Uklad) -> dict:
     return d if isinstance(d, dict) else {}
 
 
-def modele(adres: str, czas: float = CZAS_S, klucz: str = "") -> dict[str, dict]:
-    """{id: {"context_length": n}} z `<adres>/models` (z kluczem: nagłówek Bearer); serwer niedostępny = {}."""
-    prosba = urllib.request.Request(adres.rstrip("/") + "/models",
-                                    headers={"Authorization": f"Bearer {klucz}"} if klucz else {})
+def _zapisz_ustawienie(u: Uklad, d: dict) -> None:
+    przenosne.zapisz_atomowo(u.stan / PLIK, json.dumps(d, ensure_ascii=False, indent=2) + "\n")
+
+
+def zdejmij_domyslny(u: Uklad) -> None:
+    """Flota przechodzi do dostawcy w chmurze: serwer zostaje podłączony, ale nie jest już domyślnym mózgiem. Bez tego
+    `klucze` przy najbliższej aktualizacji wpisałyby model lokalny z powrotem wszystkim agentom."""
+    d = ustawienie(u)
+    if d.get("domyslny"):
+        _zapisz_ustawienie(u, {**d, "domyslny": False})
+
+
+def klucz_serwera(u: Uklad, d: dict, adres: str) -> str:
+    """Zapisany klucz serwera z `<dane>/.env`, gdy ustawienie `d` mówi, że właściciel podał go dla `adres`; inaczej
+    pusty: cudzy serwer nie dostaje klucza."""
+    if not d.get("z_kluczem") or str(d.get("adres") or "").strip().rstrip("/") != adres.strip().rstrip("/"):
+        return ""
+    try:
+        wpisy = _KLUCZ_RE.findall(przenosne.czytaj_tekst(u.dane / ".env"))
+    except (OSError, ValueError):
+        return ""
+    klucz = wpisy[-1].strip() if wpisy else ""
+    return klucz[1:-1] if len(klucz) > 1 and klucz[0] == klucz[-1] and klucz[0] in "\"'" else klucz
+
+
+def zapytaj(adres: str, czas: float = CZAS_S, klucz: str = "") -> tuple[dict[str, dict], str]:
+    """({id: {"context_length": n}}, powód braku z BRAK albo "") z `<adres>/models`. Klucz idzie w nagłówku, który
+    nie przechodzi na adres z przekierowania."""
+    prosba = urllib.request.Request(adres.rstrip("/") + "/models")
+    if klucz:
+        prosba.add_unredirected_header("Authorization", f"Bearer {klucz}")
     try:
         with urllib.request.urlopen(prosba, timeout=czas) as r:
             dane = json.loads(r.read().decode("utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(dane, dict):
-        return {}
+    except urllib.error.HTTPError as e:
+        return {}, "klucz" if e.code in (401, 403) else "cisza"
+    except (OSError, ValueError, http.client.HTTPException):
+        return {}, "cisza"
+    lista = dane.get("data") if isinstance(dane, dict) else None
     out: dict[str, dict] = {}
-    for m in dane.get("data") or []:
+    for m in lista if isinstance(lista, list) else []:
         if not isinstance(m, dict) or not isinstance(m.get("id"), str):
             continue
-        n = m.get("context_length") or m.get("context_window") or ((m.get("meta") or {}).get("n_ctx"))
+        meta = m.get("meta") if isinstance(m.get("meta"), dict) else {}
+        n = m.get("context_length") or m.get("context_window") or meta.get("n_ctx")
         out[m["id"]] = {"context_length": int(n)} if isinstance(n, int) and n > 0 else {}
-    return out
+    return out, "" if out else "pusto"
+
+
+def modele(adres: str, czas: float = CZAS_S, klucz: str = "") -> dict[str, dict]:
+    """Modele serwera (zapytaj); serwer niedostępny albo bez wstępu = {}."""
+    return zapytaj(adres, czas, klucz)[0]
+
+
+def _modele_podlaczonego(u: Uklad, d: dict) -> dict[str, dict]:
+    adres = str(d.get("adres") or ADRES)
+    klucz = klucz_serwera(u, d, adres)
+    return modele(adres, klucz=klucz) if klucz else modele(adres)
 
 
 def wpis(d: dict, lista: dict[str, dict] | None = None) -> dict:
@@ -68,11 +126,11 @@ def wpis(d: dict, lista: dict[str, dict] | None = None) -> dict:
 
 
 def model_zapasowy(u: Uklad, d: dict, lista: dict[str, dict] | None = None) -> str:
-    """Model Local AI do listy zapasowych Hermesa: pierwszy z `lista`, zapamiętany w ustawieniu (`model`) albo nazwa
-    z polecenia zainstalowanego serwera (`--alias`, `model_api_id` albo `--model` w `<stan>/llama-server.json`);
-    pusty, gdy nie wiadomo."""
+    """Model Local AI do listy zapasowych Hermesa: zapamiętany w ustawieniu (`model`), jeśli serwer dalej go ma,
+    pierwszy z `lista`, a bez listy zapamiętany albo nazwa z polecenia zainstalowanego serwera (`--alias`,
+    `model_api_id` albo `--model` w `<stan>/llama-server.json`); pusty, gdy nie wiadomo."""
     if lista:
-        return next(iter(lista))
+        return str(d["model"]) if d.get("model") in lista else next(iter(lista))
     if d.get("model"):
         return str(d["model"])
     stan_u = srodowisko.wczytaj_json(u.stan / "llama-server.json") or {}
@@ -103,7 +161,7 @@ def klucze(u: Uklad) -> dict:
     d = ustawienie(u)
     if not d:
         return {}
-    out: dict[str, object] = {f"providers.{KLUCZ}": wpis(d), **zapasowy(u, d)}
+    out: dict[str, object] = {f"providers.{KLUCZ}": wpis(d, _modele_podlaczonego(u, d)), **zapasowy(u, d)}
     if d.get("wlaczony") and d.get("domyslny"):
         model = model_zapasowy(u, d)
         if model:
@@ -115,12 +173,16 @@ def klucze(u: Uklad) -> dict:
 def polecenie_status(u: Uklad, a, _reszta, _ot) -> int:
     d = ustawienie(u)
     if not d:
-        print("Local AI: wyłączone (jarvo local-ai on, żeby dodać własne modele do wyboru).")
+        print(_w_jezyku("Local AI: wyłączone (jarvo local-ai on, żeby dodać własne modele do wyboru).",
+                        "Local AI: off (run jarvo local-ai on to add your own models to the list)."))
         return 0
-    lista = modele(str(d.get("adres") or ADRES))
-    stan = "włączone" if d.get("wlaczony") else "wyłączone"
-    print(f"Local AI: {stan}, {d.get('nazwa') or NAZWA}, {d.get('adres') or ADRES}")
-    print(f"  modele: {', '.join(f'{k} ({v.get('context_length', '?')})' for k, v in lista.items()) or 'serwer nie odpowiada'}")
+    adres = str(d.get("adres") or ADRES)
+    lista, brak = zapytaj(adres, klucz=klucz_serwera(u, d, adres))
+    stan = _w_jezyku("włączone", "on") if d.get("wlaczony") else _w_jezyku("wyłączone", "off")
+    print(f"Local AI: {stan}, {d.get('nazwa') or NAZWA}, {adres}")
+    opis = _w_jezyku(*BRAK[brak]) if brak else ", ".join(f"{k} ({v.get('context_length', '?')})"
+                                                         for k, v in lista.items())
+    print(f"  {_w_jezyku('modele', 'models')}: {opis}")
     return 0
 
 
@@ -128,27 +190,43 @@ def _zapisz(u: Uklad, d: dict, lista: dict[str, dict] | None = None, *, domyslny
     """Ustawienie do `<stan>/local-ai.json` i wpis do config.yaml zainstalowanych profili: {profile (zmienione),
     agenci (wszystkie)}. Gdy `domyslny=True` (pierwsze spotkanie bez innego modelu), ustawia także
     `model.provider=local-ai` i `model.default=<pierwszy model>`."""
-    from . import lekki_profil, przenosne, telefon
+    from . import lekki_profil, telefon
     u.stan.mkdir(parents=True, exist_ok=True)
     model = model_zapasowy(u, d, lista)
     if model:
         d = {**d, "model": model}                 # do listy zapasowych także wtedy, gdy serwer akurat nie odpowiada
     if domyslny:
         d = {**d, "domyslny": True}
-    przenosne.zapisz_atomowo(u.stan / PLIK, json.dumps(d, ensure_ascii=False, indent=2) + "\n")
+    _zapisz_ustawienie(u, d)
     agenci = sorted(p.parent.name for p in (u.dane / "profiles").glob("*/config.yaml")
                     if p.parent.name != lekki_profil.PROFIL)
-    w = wpis(d, lista)
+    w = wpis(d, _modele_podlaczonego(u, d) if lista is None else lista)
     zmiany_agenta: dict[str, object] = {f"providers.{KLUCZ}": w, **zapasowy(u, d, lista)}
-    pierwszy = (next(iter(lista)) if lista else "") or model
-    if domyslny and pierwszy:
+    if domyslny and model:
         zmiany_agenta["model.provider"] = KLUCZ
-        zmiany_agenta["model.default"] = pierwszy
+        zmiany_agenta["model.default"] = model
     zmienione = telefon.ustaw_w_profilach(u, {a: dict(zmiany_agenta) for a in agenci})
     lekki = lekki_profil.zapewnij(u, d_local_ai=d, lista=lista if lista is not None else {})
     if lekki.get("zmieniony"):
         zmienione = [*zmienione, lekki_profil.PROFIL]
     return {"profile": zmienione, "agenci": agenci}
+
+
+def _nowe_ustawienie(u: Uklad, adres: str, nazwa: str, lista: dict[str, dict], z_kluczem: bool) -> tuple[dict, bool]:
+    """(ustawienie serwera pod `adres`, czy agenci mają dostać jego model). Gdy flota już pracuje na modelu lokalnym,
+    ponowne podłączenie albo inny serwer tego wyboru nie zdejmuje: agenci zostają przy swoim modelu, a zmieniają go
+    tylko wtedy, gdy nowy serwer go nie ma."""
+    stare = ustawienie(u)
+    d: dict = {"wlaczony": True, "nazwa": nazwa or NAZWA, "adres": adres}
+    if z_kluczem:
+        d["z_kluczem"] = True
+    ten_sam_adres = str(stare.get("adres") or "").rstrip("/") == adres.rstrip("/")
+    if stare.get("model") and (stare["model"] in lista or (ten_sam_adres and not lista)):
+        d["model"] = stare["model"]
+    if not (stare.get("wlaczony") and stare.get("domyslny")):
+        return d, False
+    d["domyslny"] = True
+    return d, bool(lista) and "model" not in d
 
 
 def wlacz(u: Uklad, adres: str, *, nazwa: str = "", lista: dict[str, dict] | None = None,
@@ -158,32 +236,45 @@ def wlacz(u: Uklad, adres: str, *, nazwa: str = "", lista: dict[str, dict] | Non
     bez niej wpis szukałby modeli bez klucza). {lista, profile, agenci, restart: (wynik, szczegół) z
     telefon.restart_bramy_gdy_wolno albo None, gdy żaden profil się nie zmienił}."""
     from . import telefon
-    d = {"wlaczony": True, "nazwa": nazwa or NAZWA, "adres": adres}
-    if z_kluczem:
-        d["z_kluczem"] = True
     lista = modele(adres) if lista is None else lista
-    w = _zapisz(u, d, lista, domyslny=domyslny)
+    d, zmien_model = _nowe_ustawienie(u, adres, nazwa, lista, z_kluczem)
+    w = _zapisz(u, d, lista, domyslny=domyslny or zmien_model)
     return {"lista": lista, **w, "restart": telefon.restart_bramy_gdy_wolno(u) if w["profile"] else None}
 
 
-def _zapisz_i_ustaw(u: Uklad, d: dict, co: str, lista: dict[str, dict] | None = None) -> int:
+def _zapisz_i_ustaw(u: Uklad, d: dict, co: str, lista: dict[str, dict] | None = None, *,
+                    domyslny: bool = False) -> int:
     from . import telefon
-    w = _zapisz(u, d, lista)
-    print(f"{co}: zmienione profile {len(w['profile'])} z {len(w['agenci'])}.")
-    return telefon.restart_gdy_wolno(u, co) if w["profile"] else 0
+    w = _zapisz(u, d, lista, domyslny=domyslny)
+    zmienione, wszystkie = len(w["profile"]), len(w["agenci"])
+    print(_w_jezyku(f"{co}: zmienione profile {zmienione} z {wszystkie}.",
+                    f"{co}: {zmienione} of {wszystkie} profiles changed."))
+    return telefon.restart_gdy_wolno(u, co, jezyk=angielski.jezyk()) if w["profile"] else 0
 
 
 def polecenie_on(u: Uklad, a, _reszta, _ot) -> int:
-    d = {"wlaczony": True, "nazwa": a.nazwa or NAZWA, "adres": a.adres or ADRES}
-    lista = modele(d["adres"])
-    print(f"Local AI: {len(lista)} modeli pod {d['adres']}" + ("" if lista else " (serwer teraz nie odpowiada: "
-                                                                                  "modele pojawią się, gdy wstanie)"))
-    return _zapisz_i_ustaw(u, d, "Local AI w wyborze modelu", lista)
+    adres = a.adres or ADRES
+    if not adres.lower().startswith(("http://", "https://")):
+        print(_w_jezyku(f"Zły adres Local AI: {adres}. Podaj pełny, np. {ADRES}. Nic nie zmieniłem.",
+                        f"Invalid Local AI address: {adres}. Enter the full one, e.g. {ADRES}. Nothing changed."))
+        return 1
+    klucz = klucz_serwera(u, ustawienie(u), adres)
+    lista, brak = zapytaj(adres, klucz=klucz)
+    opis = ""
+    if brak == "cisza":
+        opis = _w_jezyku(" (serwer teraz nie odpowiada: modele pojawią się, gdy wstanie)",
+                         " (the server is not responding now: models will appear once it is up)")
+    elif brak:
+        opis = f" ({_w_jezyku(*BRAK[brak])})"
+    print(_w_jezyku(f"Local AI: {len(lista)} modeli pod {adres}", f"Local AI: {len(lista)} models at {adres}") + opis)
+    d, zmien_model = _nowe_ustawienie(u, adres, a.nazwa or "", lista, bool(klucz))
+    return _zapisz_i_ustaw(u, d, _w_jezyku("Local AI w wyborze modelu", "Local AI in the model list"), lista,
+                           domyslny=zmien_model)
 
 
 def polecenie_off(u: Uklad, _a, _reszta, _ot) -> int:
     d = {**ustawienie(u), "wlaczony": False, "domyslny": False}
-    return _zapisz_i_ustaw(u, d, "Local AI wyłączone")
+    return _zapisz_i_ustaw(u, d, _w_jezyku("Local AI wyłączone", "Local AI off"))
 
 
 def polecenie_zainstaluj(u: Uklad, a, _reszta, _ot) -> int:

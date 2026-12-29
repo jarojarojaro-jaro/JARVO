@@ -9,7 +9,14 @@ wykrywać sam, bez wpisywania adresu ani polecenia).
 - **Podpięcie.** Pierwszy wybór takiego modelu albo ręczne „Model na tym komputerze” z adresem (`POST /app/lokalne`,
   trasy_aplikacji.py) idzie tym samym kodem co `jarvo local-ai on` (jarvo/local_ai.wlacz aktywnej wersji Jarva:
   dostawca `local-ai` w `providers:` config.yaml każdego profilu, restart bramy tylko bez pracy w toku). Opcjonalny
-  klucz serwera trafia do głównego .env jako LOCAL_AI_API_KEY i do profili jak inne klucze API (share_keys).
+  klucz serwera trafia do głównego .env jako LOCAL_AI_API_KEY i do profili jak inne klucze API (share_keys). Każde
+  zapytanie panelu do podpiętego serwera podaje zapisany klucz (`klucz`), żaden inny adres go nie dostaje; ponowne
+  podpięcie tego samego adresu bez wpisywania klucza bierze zapisany.
+- **Jedna praca naraz.** `podlacz`, `uruchom` i samonaprawa zmieniają tę samą usługę, więc czekają na siebie (`_praca`),
+  także gdy strona, która je zleciła, już się zamknęła. Instalacja czeka na ich koniec, a w jej trakcie serwera nie da
+  się uruchomić drugi raz.
+- **Powrót do chmury.** mozg.py po podłączeniu dostawcy w chmurze zdejmuje wybór modelu lokalnego (`zdejmij_domyslny`):
+  serwer zostaje podpięty, a aktualizacja nie wpisuje go agentom z powrotem.
 - **Adres.** Ścieżka pusta = `/v1`. Przez http tylko ten komputer (localhost, 127.0.0.0/8, ::1) i sieć prywatna
   (Tailscale 100.64.0.0/10, 10.0.0.0/8, 192.168.0.0/16; nazwa komputera musi się tam rozwiązać); poza nią tylko https.
   Sprawdzenie to jedno `GET <adres>/models` bez generowania.
@@ -60,6 +67,8 @@ BLEDY = {
                    "Something other than an OpenAI compatible API runs at {adres} (no /models list)."),
     "brak_modeli": ("Serwer pod {adres} odpowiada, ale nie ma żadnego modelu. Wczytaj model i spróbuj jeszcze raz.",
                     "The server at {adres} answers but has no model. Load a model and try again."),
+    "instalacja_trwa": ("Trwa instalacja modelu na tym komputerze. Serwer uruchomi się sam, gdy się skończy.",
+                        "A model is being installed on this computer. The server starts by itself when it finishes."),
     "brak_instalacji": ("Ta instalacja nie ma kodu Jarva do zapisu ustawień modelu (testy albo brak instalacji).",
                         "This installation has no Jarvo code to save model settings (container or tests)."),
 }
@@ -629,6 +638,15 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
     }
 
 
+def _po_angielsku(pl: str) -> str:
+    """Powód błędu instalacji bez własnej wersji angielskiej (jarvo/angielski.py z kodu instalacji)."""
+    try:
+        from jarvo import angielski
+    except ImportError:
+        return pl
+    return angielski.opis(pl)
+
+
 class _BezPrzekierowan(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_a, **_k):
         return None
@@ -659,6 +677,7 @@ class Lokalne:
         self._plan_cache: dict | None = None
         self._plan_t = 0.0
         self._inst_zamek = threading.Lock()
+        self._praca = threading.Lock()                  # jedna zmiana serwera naraz: podlacz, uruchom, samonapraw
         self._naprawa_trwa = False
         # zmierzone czytanie promptu (REACTOR) dla (model, adres serwera), t/s; None, gdy pomiar jest innego modelu
         self.prefill_fn: Callable[[str, str], float | None] | None = None
@@ -691,12 +710,28 @@ class Lokalne:
         from jarvo import local_ai, przy_uzyciu
         return local_ai, przy_uzyciu.uklad(self.env)
 
+    def klucz(self, adres: str, d: dict | None = None) -> str:
+        """Zapisany klucz serwera pod `adres` (jarvo/local_ai.klucz_serwera); pusty, gdy właściciel podał go dla innego
+        serwera albo wcale."""
+        d = self.ustawienie() if d is None else d
+        if not d.get("z_kluczem"):
+            return ""
+        try:
+            local_ai, u = self._modul()
+            return local_ai.klucz_serwera(u, d, adres)
+        except Exception:
+            return ""
+
+    def sprawdz_adres(self, adres: str, czas: float = CZAS_SPRAWDZENIA_S) -> dict[str, dict]:
+        """`sprawdz` z zapisanym kluczem podpiętego serwera."""
+        return sprawdz(adres, self.klucz(adres), czas)
+
     # ------------------------------------------------------------------------------------------- wykrywanie
-    def _port(self, wpis: tuple[int, str]) -> dict | None:
+    def _port(self, wpis: tuple[int, str], ust: dict) -> dict | None:
         port, nazwa = wpis
         adres = f"http://{self.host}:{port}/v1"
         try:
-            lista = sprawdz(adres, "", self.czas)
+            lista = sprawdz(adres, self.klucz(adres, ust), self.czas)
         except BladLokalnego:
             return None
         return {"adres": adres, "nazwa": nazwa, "port": port, "modele": list(lista),
@@ -730,9 +765,9 @@ class Lokalne:
         with self._zamek:
             if not odswiez and self._wynik is not None and time.monotonic() - self._t < self.pamiec_s:
                 return self._wynik
-            porty = self._porty_skanowania()
+            porty, ust = self._porty_skanowania(), self.ustawienie()
             with ThreadPoolExecutor(max_workers=max(1, len(porty)), thread_name_prefix="jarvo-lokalne") as ex:
-                self._wynik = [s for s in ex.map(self._port, porty) if s]
+                self._wynik = [s for s in ex.map(lambda w: self._port(w, ust), porty) if s]
             self._t = time.monotonic()
             return self._wynik
 
@@ -746,6 +781,16 @@ class Lokalne:
         except Exception:
             return {}
         return d if isinstance(d, dict) else {}
+
+    def domyslny(self) -> bool:
+        """Czy flota ma jako mózg model z tego serwera (`jarvo update` wpisuje go wtedy wszystkim agentom)."""
+        return bool(self.ustawienie().get("domyslny"))
+
+    def zdejmij_domyslny(self) -> None:
+        """Flota przechodzi do chmury (mozg.py). Bez instalacji nic: domyślny katalog może należeć do innego Jarva."""
+        if self.dostepne:
+            local_ai, u = self._modul()
+            local_ai.zdejmij_domyslny(u)
 
     def stan(self) -> dict:
         """`GET /app/lokalne`: wykryte serwery, podpięty adres i to, czy instalacja umie zapisać ustawienie."""
@@ -762,7 +807,7 @@ class Lokalne:
         if not adres:
             return {}
         try:
-            return sprawdz(adres, czas=1.5)
+            return sprawdz(adres, self.klucz(adres, d), 1.5)
         except Exception:
             return {}
 
@@ -796,7 +841,8 @@ class Lokalne:
                         metadane_fn = getattr(mod, "metadane_gguf", None)
                     except Exception:
                         metadane_fn = None
-                wynik = rozmiary(adres, "", czas=1.5, stan_uslugi=stan, metadane_gguf_fn=metadane_fn)
+                wynik = rozmiary(adres, self.klucz(adres, d), czas=1.5, stan_uslugi=stan,
+                                 metadane_gguf_fn=metadane_fn)
             except Exception:
                 wynik = {}
         with self._zamek:
@@ -831,11 +877,15 @@ class Lokalne:
         adres = str(d.get("adres") or "").strip().rstrip("/") if d.get("wlaczony") else ""
         if not adres:
             return
+        klucz = self.klucz(adres, d)
         baza = adres[:-3] if adres.endswith("/v1") else adres
         sciezki = ([f"/upstream/{urllib.parse.quote(model, safe='')}/metrics"] if model else []) + ["/metrics"]
+        otwieracz = urllib.request.build_opener(_BezPrzekierowan)
+        if klucz:
+            otwieracz.addheaders.append(("Authorization", f"Bearer {klucz}"))
         for sciezka in sciezki:
             try:
-                with urllib.request.build_opener(_BezPrzekierowan).open(baza + sciezka, timeout=1.0) as r:
+                with otwieracz.open(baza + sciezka, timeout=1.0) as r:
                     tekst = r.read(ODPOWIEDZ_MAKS).decode("utf-8", "replace")
             except Exception:
                 continue
@@ -877,9 +927,13 @@ class Lokalne:
         return None
 
     def uruchom(self) -> dict[str, Any]:
-        """Uruchamia zainstalowany lokalny serwer `llama-server` zapisany w `<stan>/llama-server.json`."""
+        """Uruchamia zainstalowany lokalny serwer `llama-server` zapisany w `<stan>/llama-server.json`. W trakcie
+        instalacji modelu BladLokalnego `instalacja_trwa`: instalator sam uruchomi serwer."""
         mod, u, _app = self._modul_instalatora()
-        wynik = mod.uruchom_zainstalowany(u)
+        with self._praca:
+            if self.stan_instalacji().get("trwa"):
+                raise BladLokalnego("instalacja_trwa")
+            wynik = mod.uruchom_zainstalowany(u)
         with self._zamek:
             self._wynik = None
             self._rozmiary_cache = None
@@ -893,7 +947,10 @@ class Lokalne:
         if not self.dostepne:
             return None
         mod, u, _app = self._modul_instalatora()
-        wynik = mod.samonapraw_serwer(u, powod=powod)
+        with self._praca:
+            if self.stan_instalacji().get("trwa"):
+                return None
+            wynik = mod.samonapraw_serwer(u, powod=powod)
         if wynik is not None:
             with self._zamek:
                 self._wynik = None
@@ -943,12 +1000,13 @@ class Lokalne:
         """Sprawdzenie (jedno GET /models) i podpięcie serwera we wszystkich profilach: {adres, modele, restart,
         uwaga, uwaga_en}. Błędy: BladLokalnego."""
         adres = adres_serwera(adres)
-        klucz = (klucz or "").strip()
-        lista = sprawdz(adres, klucz)
-        local_ai, u = self._modul()
-        if klucz and self.zapisz_klucz is not None:
-            self.zapisz_klucz(klucz)
-        w = local_ai.wlacz(u, adres, lista=lista, z_kluczem=bool(klucz), domyslny=domyslny)
+        with self._praca:
+            klucz = (klucz or "").strip() or self.klucz(adres)
+            lista = sprawdz(adres, klucz)
+            local_ai, u = self._modul()
+            if klucz and self.zapisz_klucz is not None:
+                self.zapisz_klucz(klucz)
+            w = local_ai.wlacz(u, adres, lista=lista, z_kluczem=bool(klucz), domyslny=domyslny)
         wynik, opis = w.get("restart") or ("bez_zmian", "")
         pl, en = RESTART.get(wynik, RESTART["blad"])
         with self._zamek:
@@ -1072,25 +1130,18 @@ class Lokalne:
             pob = int(dane.get("pobrano") or 0)
             raz = int(dane.get("razem") or 0)
             teraz = time.monotonic()
-            if "predkosc_bps" in dane and dane["predkosc_bps"] is not None:
-                predkosc = max(0, int(dane["predkosc_bps"]))
-            elif etap in ("uruchamianie", "podpinanie", "gotowe"):
-                predkosc = 0
-                tempo["v"] = 0.0
-            else:
-                dt = teraz - tempo["t"]
-                if pob > tempo["b"] and dt >= 0.4:
-                    chwilowa = (pob - tempo["b"]) / dt
-                    tempo["v"] = chwilowa if tempo["v"] <= 0 else (0.35 * chwilowa + 0.65 * tempo["v"])
-                    tempo["t"] = teraz
-                    tempo["b"] = pob
-                predkosc = int(round(tempo["v"])) if tempo["v"] > 0 else 0
-            if "eta_s" in dane:
-                eta_s = dane["eta_s"]
-            elif predkosc > 1000 and raz > pob and etap not in ("uruchamianie", "podpinanie", "gotowe"):
-                eta_s = max(1, int(round((raz - pob) / predkosc)))
-            else:
-                eta_s = None
+            dt = teraz - tempo["t"]
+            # mniej niż przedtem: duży model nie zmieścił się w pamięci i mniejszy pobiera się od zera
+            if etap in ("uruchamianie", "podpinanie", "gotowe") or pob < tempo["b"]:
+                tempo.update(t=teraz, b=pob, v=0.0)
+            elif dane.get("start"):                        # tyle pliku było już na dysku: to nie prędkość łącza
+                tempo.update(t=teraz, b=pob)
+            elif pob > tempo["b"] and dt >= 0.4:
+                chwilowa = (pob - tempo["b"]) / dt
+                tempo.update(t=teraz, b=pob, v=0.35 * chwilowa + 0.65 * tempo["v"] if tempo["v"] > 0 else chwilowa)
+            predkosc = int(dane.get("predkosc_bps") or round(tempo["v"]))
+            eta_s = dane.get("eta_s") or (max(1, int(round((raz - pob) / predkosc)))
+                                          if predkosc > 1000 and raz > pob else None)
             with self._inst_zamek:
                 self._instalacja.update({
                     "trwa": True, "etap": etap,
@@ -1102,6 +1153,8 @@ class Lokalne:
 
         def _praca() -> None:
             try:
+                with self._praca:                  # zaczęte uruchamianie albo podpinanie najpierw się kończy
+                    pass
                 if hf_czysty:
                     wynik = mod.zainstaluj(u, app, hf=hf_czysty, kwantyzacja=kwant_czysty,
                                            domyslny=domyslny, pasek=False, postep=_postep)
@@ -1125,10 +1178,10 @@ class Lokalne:
                         "opis_en": f"Ready: {wynik.get('model', 'local model')} is running.",
                         "blad": "", "blad_en": "", "kod_bledu": "", "wynik": wynik,
                     })
-            except Exception as e:
+            except BaseException as e:          # nic nie może zostawić instalacji „w toku”: następna by nie ruszyła
                 kod = getattr(e, "kod", "blad_instalacji")
-                pl = getattr(e, "komunikat", str(e))
-                en = getattr(e, "komunikat_en", pl)
+                pl = getattr(e, "komunikat", "") or str(e) or type(e).__name__
+                en = getattr(e, "komunikat_en", "") or _po_angielsku(pl)
                 with self._inst_zamek:
                     self._instalacja.update({
                         "trwa": False, "etap": "blad", "predkosc_bps": 0, "eta_s": None,

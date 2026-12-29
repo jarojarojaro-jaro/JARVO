@@ -333,10 +333,24 @@ def _prace():
 
 
 def karty_w_toku(u: Uklad) -> list[dict]:
-    """Karty `running` wszystkich tablic: `<dane>/kanban.db` (default) i `<dane>/kanban/boards/<tablica>/kanban.db`."""
+    """Karty `running` wszystkich tablic: `<dane>/kanban.db` (default) i `<dane>/kanban/boards/<tablica>/kanban.db`.
+    Tablica, której nie da się odczytać, to OSError: nie wiadomo, czy ktoś nad nią pracuje."""
     prace = _prace()
     bazy = [u.dane / "kanban.db", *sorted((u.dane / "kanban" / "boards").glob("*/kanban.db"))]
-    return [k for b in bazy for k in prace.karty_w_toku(b)]
+    return [k for b in bazy for k in prace.karty_w_toku(b, scisle=True)]
+
+
+def _tury_w_toku(u: Uklad) -> list[str]:
+    """Rozmowy i tury agentów z `praca.json` panelu (świeżego); plik nieczytelny = OSError albo ValueError."""
+    try:
+        praca = json.loads(przenosne.czytaj_tekst(u.dane / "jarvo" / "state" / "praca.json"))
+        opis, at = praca["opis"], float(praca["at"])
+    except FileNotFoundError:
+        return []
+    except (KeyError, TypeError, ValueError) as e:
+        raise ValueError(f"praca.json ({type(e).__name__})") from None
+    # sesje omp (Operator, Kernel: „s:<klucz>”) nie chodzą przez bramę, więc restart ich nie dotyczy
+    return [str(x) for x in opis or [] if not str(x).startswith("s:")] if time.time() - at < 120 else []
 
 
 def restart_bramy_gdy_wolno(u: Uklad) -> tuple[str, str]:
@@ -344,17 +358,15 @@ def restart_bramy_gdy_wolno(u: Uklad) -> tuple[str, str]:
     szczegół). Wynik: zrestartowana | nie_dziala | bez_nadzorcy | karty | praca | nie_sprawdze | blad."""
     try:
         karty = karty_w_toku(u)
-    except (OSError, BladTelefonu, ImportError) as e:
+        # 29.11 `jarvo local-ai on` zrestartowało bramę w środku tury Jarva, bo sprawdzało tylko karty kanbana
+        trwa = [] if karty else _tury_w_toku(u)
+    except (OSError, ValueError, BladTelefonu, ImportError) as e:
         return "nie_sprawdze", str(e)
     if karty:
+        # opis czyta też angielski panel i terminal: same nazwy kart i agentów
         opis = ", ".join(f"„{k['tytul']}” ({k['wykonawca'] or '?'})" for k in karty[:3])
-        return "karty", f"{len(karty)} kart(y) kanbana ({opis})"
-    # rozmowy i tury agentów (praca.json panelu, świeży): 29.11 `jarvo local-ai on` zrestartowało bramę w środku tury
-    # Jarva, bo sprawdzało tylko karty kanbana
-    praca = srodowisko.wczytaj_json(u.dane / "jarvo" / "state" / "praca.json") or {}
-    # sesje omp (Operator, Kernel: „s:<klucz>”) nie chodzą przez bramę, więc restart ich nie dotyczy
-    trwa = [x for x in praca.get("opis") or [] if not str(x).startswith("s:")] if isinstance(praca, dict) else []
-    if trwa and time.time() - float(praca.get("at") or 0) < 120:
+        return "karty", opis + (f" +{len(karty) - 3}" if len(karty) > 3 else "")
+    if trwa:
         return "praca", ", ".join(trwa)[:200]
     wynik = zrestartuj_brame(u)
     if wynik in ("zrestartowana", "nie_dziala", "bez_nadzorcy"):
@@ -362,32 +374,39 @@ def restart_bramy_gdy_wolno(u: Uklad) -> tuple[str, str]:
     return "blad", wynik[5:].strip()
 
 
-def restart_gdy_wolno(u: Uklad, co: str) -> int:
+_RESTART_OPIS = {
+    "nie_sprawdze": ("Nie sprawdzę pracy agentów ({opis}), więc nie restartuję bramy. {co} zadziała po następnym "
+                     "restarcie bramy albo po jarvo update; restart teraz: jarvo serwis --restart brama.",
+                     "I can't check the agents' work ({opis}), so the gateway is not restarted. {co}: takes effect "
+                     "after the next gateway restart or jarvo update; restart now: jarvo serwis --restart brama."),
+    "karty": ("Brama Jarva bez restartu: w toku karty kanbana: {opis}, restart przerwałby ich pracę. {co} zadziała "
+              "po następnym restarcie bramy albo po jarvo update. Gdy karty się skończą: jarvo serwis --restart brama.",
+              "Jarvo's gateway is not restarted: tasks in progress: {opis}, a restart would interrupt them. {co}: "
+              "takes effect after the next gateway restart or jarvo update. When the tasks finish: jarvo serwis "
+              "--restart brama."),
+    "praca": ("Brama Jarva bez restartu: trwa praca ({opis}), restart by ją przerwał. {co} zadziała po następnym "
+              "restarcie bramy albo po jarvo update; gdy agenci skończą: jarvo serwis --restart brama.",
+              "Jarvo's gateway is not restarted: agents are working ({opis}), a restart would interrupt them. {co}: "
+              "takes effect after the next gateway restart or jarvo update; when they finish: jarvo serwis --restart "
+              "brama."),
+    "zrestartowana": ("Brama Jarva zrestartowana przez nadzorcę: {co} działa.",
+                      "Jarvo's gateway was restarted by the supervisor. {co}: in effect."),
+    "nie_dziala": ("Brama Jarva nie działa: {co} zadziała przy jej starcie (jarvo up).",
+                   "Jarvo's gateway is not running. {co}: takes effect when it starts (jarvo up)."),
+    "bez_nadzorcy": ("Brama Jarva działa bez nadzorcy: {co} zadziała po jej restarcie (jarvo serwis --restart brama "
+                     "albo zatrzymaj i uruchom ją od nowa).",
+                     "Jarvo's gateway runs without the supervisor. {co}: takes effect after it restarts (jarvo serwis "
+                     "--restart brama, or stop it and start it again)."),
+    "blad": ("Bramy Jarva nie udało się zrestartować ({opis}): zrób to sam, jarvo serwis --restart brama.",
+             "Jarvo's gateway could not be restarted ({opis}): do it yourself, jarvo serwis --restart brama."),
+}
+
+
+def restart_gdy_wolno(u: Uklad, co: str, *, jezyk: str = "pl") -> int:
     """`restart_bramy_gdy_wolno` z komunikatem w terminalu; 1 tylko wtedy, gdy restart się nie udał."""
     wynik, opis = restart_bramy_gdy_wolno(u)
-    if wynik == "nie_sprawdze":
-        print(f"Nie sprawdzę kart kanbana w toku ({opis}), więc nie restartuję bramy. {co} zadziała po następnym "
-              "restarcie bramy albo po jarvo update; restart teraz: jarvo serwis --restart brama.")
-    elif wynik == "karty":
-        print(f"Brama Jarva bez restartu: w toku {opis}, restart przerwałby ich "
-              f"pracę. {co} zadziała po następnym restarcie bramy albo po jarvo update. Gdy karty się skończą: "
-              "jarvo serwis --restart brama.")
-    elif wynik == "praca":
-        print(f"Brama Jarva bez restartu: trwa praca ({opis}), restart by ją "
-              f"przerwał. {co} zadziała po następnym restarcie bramy albo po jarvo update; gdy agenci skończą: "
-              "jarvo serwis --restart brama.")
-    elif wynik == "zrestartowana":
-        print(f"Brama Jarva zrestartowana przez nadzorcę: {co} działa.")
-    elif wynik == "nie_dziala":
-        print(f"Brama Jarva nie działa: {co} zadziała przy jej starcie (jarvo up).")
-    elif wynik == "bez_nadzorcy":
-        print(f"Brama Jarva działa bez nadzorcy: {co} zadziała po jej restarcie (jarvo serwis --restart brama albo "
-              "zatrzymaj i uruchom ją od nowa).")
-    else:
-        print(f"Bramy Jarva nie udało się zrestartować ({opis}): zrób to sam, jarvo serwis --restart "
-              "brama.", file=sys.stderr)
-        return 1
-    return 0
+    print(_RESTART_OPIS[wynik][jezyk == "en"].format(opis=opis, co=co), file=sys.stderr if wynik == "blad" else sys.stdout)
+    return int(wynik == "blad")
 
 
 # ---------------------------------------------------------------- polecenia

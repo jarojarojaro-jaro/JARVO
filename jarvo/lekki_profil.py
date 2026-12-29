@@ -250,7 +250,8 @@ def zapewnij(u: Uklad, *, d_local_ai: dict | None = None,
     d = local_ai.ustawienie(u) if d_local_ai is None else dict(d_local_ai)
     zm = False
     zm |= _zapisz_jesli_inny(kat / "SOUL.md", SOUL)
-    zm |= _zapisz_jesli_inny(kat / "config.yaml", konfig_yaml(u, d_local_ai=d, lista=lista))
+    with przenosne.Zamek(kat / "config.yaml.lock"):          # ten sam zamek biorą Hermes, panel i wdrożenie floty
+        zm |= _zapisz_jesli_inny(kat / "config.yaml", konfig_yaml(u, d_local_ai=d, lista=lista))
     zm |= _zapewnij_env(u, kat, d)
     wtyczka = u.dane / "plugins" / WTYCZKA_STYLU
     if wtyczka.is_dir():

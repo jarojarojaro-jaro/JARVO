@@ -56,7 +56,7 @@ import os
 import re
 import threading
 import time
-from typing import Any, Callable, Literal
+from typing import Any, Awaitable, Callable, Literal
 
 from fastapi import Request
 from fastapi.responses import FileResponse, Response
@@ -345,6 +345,24 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         "zapis": (500, "Nie udało się zapisać klucza. Spróbuj jeszcze raz.", "Could not save the key. Try again."),
     }
     zamek_mozgu = asyncio.Lock()
+    prace: set[asyncio.Task] = set()
+
+    async def _do_konca(zamek: asyncio.Lock, praca: Callable[[], Awaitable[dict]]) -> dict:
+        """Zmiana mózgu albo serwera lokalnego, jedna naraz. Osobne zadanie z zamkiem w środku: odświeżona strona zrywa
+        żądanie, a zaczęta praca idzie do końca i dopiero wtedy wpuszcza następną."""
+        async def pod_zamkiem() -> dict:
+            async with zamek:
+                return await praca()
+
+        def koniec(z: asyncio.Task) -> None:
+            prace.discard(z)
+            if not z.cancelled():
+                z.exception()                         # po zerwanym żądaniu nikt inny błędu nie odbierze
+
+        zadanie = asyncio.create_task(pod_zamkiem())
+        prace.add(zadanie)
+        zadanie.add_done_callback(koniec)
+        return await asyncio.shield(zadanie)
 
     def _mozg() -> dict:
         if mozg is None:
@@ -358,7 +376,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
 
     def _wywolaj_mozg(fn, **kw):
         k = _mozg()
-        return fn(home=k["home"], flota=k["flota"](), stan=k["stan"], build_json=k.get("build_json"), **kw)
+        return fn(home=k["home"], flota=k["flota"](), stan=k["stan"], build_json=k.get("build_json"), lokalny=lokalne, **kw)
 
     async def _po_podlaczeniu(wynik: dict) -> dict:
         log(f"jarvo-hq: mózg: {wynik['dostawca']} podłączony ({len(wynik['profile'])} profili)")
@@ -447,14 +465,16 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         kat = await asyncio.to_thread(m.mozg.katalog)
         d = m.mozg.znajdz(body.dostawca.strip() or m.mozg.rozpoznaj(body.klucz, kat), kat)
         nazwa = d["nazwa"] if d else ""
-        async with zamek_mozgu:
+
+        async def praca() -> dict:
             try:
                 wynik = await asyncio.to_thread(_wywolaj_mozg, m.mozg.podlacz_klucz, klucz=body.klucz,
                                                 dostawca=body.dostawca.strip() or None, kat=kat, rozdaj=k.get("rozdaj"))
             except m.mozg.BladMozgu as e:
                 log(f"jarvo-hq: mózg: klucz {d['id'] if d else 'nieznany'}: {e.kod}")
                 raise _blad_mozgu(e.kod, nazwa) from None
-        return await _po_podlaczeniu(wynik)
+            return await _po_podlaczeniu(wynik)
+        return await _do_konca(zamek_mozgu, praca)
 
     @trasa("POST", "/app/mozg/cli")
     @obsluga
@@ -463,18 +483,19 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         body = await trasy.czytaj_cialo(request, CliBody, maks=256)
         _mozg()
         nazwa = next((n["nazwa"] for n in await asyncio.to_thread(m.mozg.narzedzia) if n["id"] == body.dostawca), "")
-        try:
-            async with zamek_mozgu:
-                try:
-                    wynik = await asyncio.to_thread(_wywolaj_mozg, m.mozg.podlacz_cli, pid=body.dostawca,
-                                                    lista=m.mozg.narzedzia,
-                                                    sprawdz=lambda pid: m.mozg.sprawdz_cli(pid, log=log))
-                except m.mozg.BladMozgu as e:
-                    log(f"jarvo-hq: mózg: cli {body.dostawca[:40]}: {e.kod}")
-                    raise _blad_mozgu(e.kod, nazwa) from None
-        finally:
-            _uruchom_proby_narzedzi(wymus=True)       # stan programu mógł się zmienić: lista na nowo w tle
-        return await _po_podlaczeniu(wynik)
+
+        async def praca() -> dict:
+            try:
+                wynik = await asyncio.to_thread(_wywolaj_mozg, m.mozg.podlacz_cli, pid=body.dostawca,
+                                                lista=m.mozg.narzedzia,
+                                                sprawdz=lambda pid: m.mozg.sprawdz_cli(pid, log=log))
+            except m.mozg.BladMozgu as e:
+                log(f"jarvo-hq: mózg: cli {body.dostawca[:40]}: {e.kod}")
+                raise _blad_mozgu(e.kod, nazwa) from None
+            finally:
+                _uruchom_proby_narzedzi(wymus=True)   # stan programu mógł się zmienić: lista na nowo w tle
+            return await _po_podlaczeniu(wynik)
+        return await _do_konca(zamek_mozgu, praca)
 
     @trasa("POST", "/app/mozg/chatgpt")
     @obsluga
@@ -485,13 +506,15 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         if not (stan and stan.get("polaczony")):
             raise trasy.BladTrasy(409, "brak_logowania", "Najpierw zaloguj się kontem ChatGPT.",
                                   "Sign in with your ChatGPT account first.")
-        async with zamek_mozgu:
+
+        async def praca() -> dict:
             try:
                 wynik = await asyncio.to_thread(_wywolaj_mozg, m.mozg.podlacz_chatgpt)
             except m.mozg.BladMozgu as e:
                 log(f"jarvo-hq: mózg: chatgpt: {e.kod}")
                 raise _blad_mozgu(e.kod, "ChatGPT") from None
-        return await _po_podlaczeniu(wynik)
+            return await _po_podlaczeniu(wynik)
+        return await _do_konca(zamek_mozgu, praca)
 
     # ------------------------------------------------------------------------------------------- model na tym komputerze
     zamek_lokalnego = asyncio.Lock()
@@ -517,21 +540,23 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         w odpowiedzi ani w dzienniku."""
         body = await trasy.czytaj_cialo(request, LokalnyBody, maks=2048)
         lok = _lokalne()
-        async with zamek_lokalnego:
+
+        async def praca() -> dict:
             try:
                 wynik = await asyncio.to_thread(lok.podlacz, body.adres, body.klucz, domyslny=body.domyslny)
             except lok.Blad as e:
                 log(f"jarvo-hq: model na tym komputerze: {e.kod}")
                 raise trasy.BladTrasy(503 if e.kod == "brak_instalacji" else 422, e.kod, e.komunikat,
                                       e.komunikat_en) from None
-        if body.domyslny:
-            if rutyny is not None:
-                await asyncio.to_thread(rutyny.po_mozgu)
-            gotowosc.odswiez()
-            _w, got = await asyncio.to_thread(gotowosc.calosc)
-            wynik = {**wynik, "domyslny": True, "gotowosc": got}
-        log(f"jarvo-hq: model na tym komputerze: {len(wynik['modele'])} modeli, brama: {wynik['restart']}")
-        return wynik
+            if body.domyslny:
+                if rutyny is not None:
+                    await asyncio.to_thread(rutyny.po_mozgu)
+                gotowosc.odswiez()
+                _w, got = await asyncio.to_thread(gotowosc.calosc)
+                wynik = {**wynik, "domyslny": True, "gotowosc": got}
+            log(f"jarvo-hq: model na tym komputerze: {len(wynik['modele'])} modeli, brama: {wynik['restart']}")
+            return wynik
+        return await _do_konca(zamek_lokalnego, praca)
 
     @trasa("GET", "/app/lokalne/plan")
     @obsluga
@@ -607,20 +632,22 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         """Uruchamia już zainstalowany lokalny serwer `llama-server` (np. z przycisku w REACTOR OFF)."""
         await trasy.czytaj_cialo(request, trasy._Model, maks=256)
         lok = _lokalne()
-        async with zamek_lokalnego:
+
+        async def praca() -> dict:
             try:
                 wynik = await asyncio.to_thread(lok.uruchom)
             except lok.Blad as e:
-                raise trasy.BladTrasy(503 if e.kod == "brak_instalacji" else 422, e.kod, e.komunikat,
-                                      e.komunikat_en) from None
+                raise trasy.BladTrasy(503 if e.kod == "brak_instalacji" else 409 if e.kod == "instalacja_trwa" else 422,
+                                      e.kod, e.komunikat, e.komunikat_en) from None
             except Exception as e:
                 kod = getattr(e, "kod", "")
                 if kod:
                     raise trasy.BladTrasy(422, kod, getattr(e, "komunikat", str(e)),
                                           getattr(e, "komunikat_en", str(e))) from None
                 raise
-        log(f"jarvo-hq: lokalny serwer uruchomiony ({wynik.get('model', '')})")
-        return wynik
+            log(f"jarvo-hq: lokalny serwer uruchomiony ({wynik.get('model', '')})")
+            return wynik
+        return await _do_konca(zamek_lokalnego, praca)
 
     # ------------------------------------------------------------------------------------------- pierwsza sesja
     def _istniejacy(sil, wid: str) -> str:

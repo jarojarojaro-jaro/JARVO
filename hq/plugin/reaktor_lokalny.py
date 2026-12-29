@@ -627,11 +627,11 @@ def _parsuj_slots(dane: Any) -> list[tuple]:
     return wiersze
 
 
-def _http_json(host: str, port: int, sciezka: str, timeout: float = 0.35) -> tuple[int, Any]:
+def _http_json(host: str, port: int, sciezka: str, timeout: float = 0.35, klucz: str = "") -> tuple[int, Any]:
     """(status_http, sparsowany_json_albo_None); przy błędzie połączenia zwraca (0, None)."""
     conn = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
-        conn.request("GET", sciezka)
+        conn.request("GET", sciezka, headers={"Authorization": f"Bearer {klucz}"} if klucz else {})
         r = conn.getresponse()
         cialo = r.read(256 * 1024)
         try:
@@ -677,14 +677,15 @@ class ReaktorLokalny:
         stan_dir: Path | str | None = None,
         logi_dir: Path | str | None = None,
         lokalne: Any = None,
-        http_get: Callable[[str, int, str, float], tuple[int, Any]] = _http_json,
+        http_get: Callable[[str, int, str, float], tuple[int, Any]] | None = None,
         zegar: Callable[[], float] = time.monotonic,
         min_odstep: float = 0.15,
     ):
         self._stan_dir = Path(stan_dir) if stan_dir else None
         self._logi_dir = Path(logi_dir) if logi_dir else None
         self._lokalne = lokalne
-        self._http_get = http_get
+        self._klucz = ""                           # zapisany klucz podpiętego serwera (lokalne.Lokalne.klucz)
+        self._http_get = http_get or (lambda h, p, sciezka, czas: _http_json(h, p, sciezka, czas, self._klucz))
         self._zegar = zegar
         self._min_odstep = min_odstep
         self._zamek = threading.Lock()
@@ -754,6 +755,7 @@ class ReaktorLokalny:
 
         host = ""
         port = 0
+        self._klucz = ""
         argv = stan_usl.get("argv") if isinstance(stan_usl.get("argv"), list) else []
         silnik = str(stan_usl.get("silnik") or "")
         if not silnik:
@@ -770,6 +772,8 @@ class ReaktorLokalny:
             h_ust = (u_pars.hostname or "").lower()
             if h_ust in _LOOPBACK and u_pars.port:
                 host, port = ("127.0.0.1" if h_ust == "localhost" else h_ust), int(u_pars.port)
+                if ust.get("z_kluczem") and self._lokalne is not None:
+                    self._klucz = self._lokalne.klucz(adres_ust, ust)
 
         if not host and stan_usl:
             h_usl = str(stan_usl.get("host") or "127.0.0.1").lower()

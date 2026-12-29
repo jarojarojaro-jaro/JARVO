@@ -9,6 +9,7 @@ manifest może usunąć zbędne pliki (`usun`) i zmienić nazwy (`zmien_nazwe`),
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import posixpath
 import shutil
@@ -82,7 +83,9 @@ def sha256_pliku(p: Path) -> str:
 def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, nazwa: str | None = None,
             naglowki: dict | None = None, proby: int = 7, pasek: bool = True, wyjscie=None,
             postep=None) -> Path:
-    """Pobiera `url` do `cel` i sprawdza sumę. Plik już obecny z dobrą sumą = bez pobierania. Zwraca `cel`."""
+    """Pobiera `url` do `cel` i sprawdza sumę. Plik już obecny z dobrą sumą = bez pobierania. Zwraca `cel`. `proby`:
+    ile razy z rzędu bez ani jednego nowego bajtu; łącze, które rwie się co jakiś czas, nie kończy pobierania dużego
+    modelu."""
     cel = Path(cel)
     sha256 = sha256.lower().strip()
     if len(sha256) != 64:
@@ -96,12 +99,13 @@ def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, naz
         return cel
     cel.parent.mkdir(parents=True, exist_ok=True)
     czesc = cel.with_name(cel.name + ".czesc")
-    ostatni_blad = ""
-    for proba in range(proby):
+    ostatni_blad, bez_postepu = "", 0
+    while bez_postepu < proby:
         mam = czesc.stat().st_size if czesc.exists() else 0
         if rozmiar and mam > rozmiar:
             czesc.unlink()
             mam = 0
+        przed = mam
         zadanie = urllib.request.Request(url, headers={"User-Agent": AGENT, **(naglowki or {})})
         if mam:
             zadanie.add_header("Range", f"bytes={mam}-")
@@ -109,7 +113,8 @@ def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, naz
             with urllib.request.urlopen(zadanie, timeout=60) as odp:
                 if mam and odp.status != 206:          # serwer nie wznawia: od początku
                     mam = 0
-                razem = rozmiar or (int(odp.headers.get("Content-Length") or 0) + mam) or None
+                dlugosc = int(odp.headers.get("Content-Length") or 0)
+                razem = rozmiar or (dlugosc + mam) or None
                 p = _Pasek(nazwa or cel.name, razem, mam, wyjscie) if pasek else None
                 bylo = mam
                 ostatni_cb = 0.0
@@ -130,18 +135,22 @@ def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, naz
                     p.koniec()
                 if postep is not None:
                     postep(bylo, int(razem or bylo), nazwa or cel.name)
+                # zerwane połączenie bywa ciche (read oddaje b""): bez tego suma skasowałaby prawie cały plik
+                if dlugosc and bylo - mam < dlugosc:
+                    raise OSError(f"{bylo - mam}/{dlugosc} B")
             break
         except urllib.error.HTTPError as e:
             if e.code == 416 and czesc.exists():       # całość już jest
                 break
             ostatni_blad = f"HTTP {e.code}"
             if e.code in (401, 403, 404):
-                raise BladPobierania(f"{nazwa or cel.name}: {ostatni_blad} dla {url}") from None
-        except (urllib.error.URLError, OSError, TimeoutError) as e:
+                raise BladPobierania(f"{nazwa or cel.name}: HTTP {e.code} dla {url}") from None
+        except (OSError, http.client.HTTPException) as e:      # także URLError i TimeoutError
             ostatni_blad = str(getattr(e, "reason", e))[:200]
         # przerwy 1, 2, 4, 8, 16, 30 s: chwilowy HTTP 500 GitHuba trwa czasem dłużej niż 15 s (1.12: pandoc na CI)
-        if proba < proby - 1:
-            time.sleep(min(2 ** proba, 30))
+        bez_postepu = 0 if czesc.exists() and czesc.stat().st_size > przed else bez_postepu + 1
+        if bez_postepu < proby:
+            time.sleep(min(2 ** max(bez_postepu - 1, 0), 30))
     else:
         raise BladPobierania(f"{nazwa or cel.name}: nie udało się pobrać ({ostatni_blad})")
     suma = sha256_pliku(czesc)

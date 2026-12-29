@@ -21,10 +21,17 @@ from typing import Iterable, Mapping
 OPIS_MAKS = 12
 
 
-def karty_w_toku(kanban_db: Path | str) -> list[dict]:
-    """Karty `running`: {task_id, tytul, wykonawca}; pusta lista, gdy bazy nie ma albo jest nieczytelna."""
+def karty_w_toku(kanban_db: Path | str, *, scisle: bool = False) -> list[dict]:
+    """Karty `running`: {task_id, tytul, wykonawca}; pusta lista, gdy bazy nie ma albo jest nieczytelna. `scisle`
+    (przed restartem bramy, jarvo/telefon.py): nieczytelna baza to OSError, a nie brak pracy; pusta lista tylko bez
+    bazy albo bez tabel."""
     p = Path(kanban_db)
-    if not p.is_file():
+    if scisle:
+        try:
+            p.stat()
+        except FileNotFoundError:
+            return []
+    elif not p.is_file():
         return []
     try:
         conn = sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
@@ -33,7 +40,9 @@ def karty_w_toku(kanban_db: Path | str) -> list[dict]:
             return [{"task_id": r[0], "tytul": r[1] or "", "wykonawca": r[2] or ""} for r in rows]
         finally:
             conn.close()
-    except sqlite3.Error:
+    except sqlite3.Error as e:
+        if scisle and "no such table" not in str(e):
+            raise OSError(f"{p.name}: {e}") from None
         return []
 
 

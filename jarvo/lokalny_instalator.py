@@ -30,7 +30,6 @@ import math
 import os
 import platform
 import re
-import shlex
 import shutil
 import signal
 import socket
@@ -45,7 +44,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from . import local_ai, manifest, modele, pobieracz, przenosne, sciezki, srodowisko, venvy
+from . import angielski, local_ai, manifest, modele, pobieracz, przenosne, sciezki, srodowisko, venvy
+from .autostart import _slowo_systemd
 from .mlx_serwer import KROK_PREFILLU as KROK_PREFILLU_MLX
 from .sciezki import Uklad
 
@@ -2126,7 +2126,7 @@ def _zapewnij_venv_mlx(u: Uklad, app: Path, sprzet: Sprzet, *, pasek: bool = Fal
         raise BladInstalacjiLokalnej(
             "blad_venvu_mlx",
             f"Nie udało się przygotować środowiska MLX ({e}).",
-            f"Could not prepare the MLX environment ({e}).",
+            f"Could not prepare the MLX environment ({angielski.opis(str(e))}).",
         ) from None
     try:
         from . import przy_uzyciu
@@ -2235,7 +2235,7 @@ def pobierz_model_mlx(nazwa: str, m_wpis: dict[str, Any], katalog_modeli: Path, 
                 pobieracz.pobierz(p["url"], cel, sha, rozm or None, nazwa=f"{nazwa}: {p['cel']}",
                                   pasek=pasek, postep=cb)
             except pobieracz.BladPobierania as e:
-                raise BladInstalacjiLokalnej("blad_pobierania", str(e), str(e)) from None
+                raise _blad_pobierania(e) from None
         else:
             _pobierz_git_blob_hf(p["url"], cel, str(p.get("git_oid") or ""), rozm,
                                  nazwa=f"{nazwa}: {p['cel']}", postep=cb)
@@ -2307,18 +2307,22 @@ def _nazwa_jednostki_systemd(u: Uklad) -> str:
     return f"jarvo-llama-{skrot}.service"
 
 
+_PROSTE_SLOWO = re.compile(r"[A-Za-z0-9_./:@+=,-]+")
+
+
 def tresc_jednostki_systemd(argv: list[str], katalog: Path, *, nazwa_modelu: str = "") -> str:
-    """Jednostka `systemd --user` z automatycznym restartem po awarii."""
-    cmd = " ".join(shlex.quote(str(a)) for a in argv)
-    opis = f"Jarvo llama-server ({nazwa_modelu})" if nazwa_modelu else "Jarvo llama-server"
+    """Jednostka `systemd --user` z automatycznym restartem po awarii. Spacja, `%` i `$` w ścieżkach mają w systemd
+    swoje znaczenie, więc takie słowa idą w cudzysłowie i z ucieczkami."""
+    cmd = " ".join(a if _PROSTE_SLOWO.fullmatch(a) else _slowo_systemd(a) for a in map(str, argv))
+    opis = f"Jarvo llama-server ({nazwa_modelu.replace('%', '%%')})" if nazwa_modelu else "Jarvo llama-server"
     return (
         "[Unit]\n"
         f"Description={opis}\n"
         "After=network.target\n\n"
         "[Service]\n"
         "Type=simple\n"
-        f"WorkingDirectory={katalog}\n"
-        f"Environment=LD_LIBRARY_PATH={katalog}\n"
+        f"WorkingDirectory={str(katalog).replace('%', '%%')}\n"
+        f"Environment={_slowo_systemd(f'LD_LIBRARY_PATH={katalog}', dolar=False)}\n"
         f"ExecStart={cmd}\n"
         "Restart=on-failure\n"
         "RestartSec=5\n"
@@ -2455,12 +2459,63 @@ def _procesy_na_porcie(port: int = PORT) -> list[tuple[int, str]]:
     return sorted(set(wynik))
 
 
+def _nasze_polecenie(polecenie: str, argv: list[str]) -> bool:
+    """Czy wiersz polecenia procesu to serwer uruchomiony poleceniem `argv` usługi: ten sam program (Windows bierze
+    ścieżkę w cudzysłów) albo te same argumenty, gdy program jest skryptem i system pokazuje jego interpreter."""
+    if not argv:
+        return False
+    p = polecenie.lstrip('"')
+    return (p.startswith(argv[0]) and p[len(argv[0]):][:1] in ("", " ", '"')) \
+        or (len(argv) > 3 and polecenie.endswith(" " + " ".join(argv[1:])))
+
+
+def _kto_trzyma_port(port: int, argv: list[str], zatrzymywane: set[int]) -> tuple[list[int], str]:
+    """(PID-y naszego serwera, nazwa obcego programu albo "") na porcie usługi z poleceniem `argv`. Sama nazwa
+    `llama-server` nie wystarcza: właściciel może mieć własny. `zatrzymywane`: PID-y raz uznane za nasze. Kończący się
+    proces traci wiersz polecenia, zanim zwolni port, więc nie jest wtedy ani nasz, ani obcy: czekamy na niego."""
+    trzyma = _procesy_na_porcie(port)
+    if not trzyma:
+        return [], ""
+    from .odinstalowanie import procesy, zyje
+    uzytkownika = {p.pid: p for p in procesy()}
+    nasze, obcy = [], ""
+    for pid, nazwa in trzyma:
+        p = uzytkownika.get(pid)
+        if pid in zatrzymywane or (p is not None and _nasze_polecenie(p.polecenie, argv)):
+            nasze.append(pid)
+        elif p is None and not zyje(pid):
+            continue
+        # `ps` na macOS pisze o kończącym się procesie „(nazwa)”; na Windows brak wiersza znaczy tylko brak uprawnień
+        elif p is not None and argv and os.name != "nt" and (not p.polecenie or p.polecenie.startswith("(")):
+            continue
+        else:
+            obcy = obcy or (re.split(r"[\\/]", p.program)[-1] if p is not None else "") or nazwa
+    return nasze, obcy
+
+
+def _blad_obcy_na_porcie(port: int, program: str) -> BladInstalacjiLokalnej:
+    return BladInstalacjiLokalnej(
+        "port_zajety", f"Port {port} na tym komputerze zajmuje inny program ({program}). Zamknij go i spróbuj jeszcze raz.",
+        f"Port {port} on this computer is used by another program ({program}). Close it and try again.")
+
+
+def odmow_zajetego_portu(u: Uklad, port: int = PORT) -> None:
+    """BladInstalacjiLokalnej `port_zajety` z nazwą programu, gdy port usługi trzyma cudzy program. Sprawdzamy, zanim
+    cokolwiek pobierzemy albo zatrzymamy."""
+    if _port_wolny(HOST, port):
+        return
+    _nasze, obcy = _kto_trzyma_port(port, [str(x) for x in wczytaj_stan_uslugi(u).get("argv") or []], set())
+    if obcy:
+        raise _blad_obcy_na_porcie(port, obcy)
+
+
 def zatrzymaj_poprzedni_serwer(u: Uklad, *, limit_s: float = 30.0, port: int | None = None) -> None:
     """Zwalnia port usługi przed startem nowego serwera: wyłącza zapisaną usługę (nadzorca zatrzymuje swoją w sekundę,
-    systemd na polecenie), a `llama-server` albo `mlx_lm`, który potem jeszcze trzyma port, kończy.
-    Cudzego programu na porcie nie rusza."""
+    systemd na polecenie), a jej serwer, który potem jeszcze trzyma port, kończy. Cudzego programu, także cudzego
+    `llama-server` albo ollamy, nie rusza: błąd mówi, co zajmuje port."""
     stan = wczytaj_stan_uslugi(u)
-    silnik_pop = str(stan.get("silnik") or "llama")
+    argv = [str(x) for x in stan.get("argv") or []]
+    zatrzymywane: set[int] = set()
     if stan.get("wlaczony"):
         zapisz_stan_uslugi(u, {**stan, "wlaczony": False})
     if sys.platform == "linux" and shutil.which("systemctl"):
@@ -2470,19 +2525,11 @@ def zatrzymaj_poprzedni_serwer(u: Uklad, *, limit_s: float = 30.0, port: int | N
     while not _port_wolny(HOST, port_cel):
         minelo = time.monotonic() - start
         if minelo >= 2.0:                                    # nadzorca miał czas zatrzymać swoją usługę
-            procesy = _procesy_na_porcie(port_cel)
-            if silnik_pop == "mlx":
-                dozwolone = lambda n: any(w in n.lower() for w in ("python", "mlx", "llama"))
-            else:
-                dozwolone = lambda n: "llama" in n.lower()
-            obce = [n for _pid, n in procesy if not dozwolone(n)]
-            if obce:
-                raise BladInstalacjiLokalnej(
-                    "port_zajety", f"Port {port_cel} na tym komputerze zajmuje inny program ({obce[0]}). Zamknij go i "
-                    "zainstaluj model jeszcze raz.",
-                    f"Port {port_cel} on this computer is used by another program ({obce[0]}). Close it and install the "
-                    "model again.")
-            for pid, _n in procesy:
+            nasze, obcy = _kto_trzyma_port(port_cel, argv, zatrzymywane)
+            if obcy:
+                raise _blad_obcy_na_porcie(port_cel, obcy)
+            zatrzymywane.update(nasze)
+            for pid in nasze:
                 try:
                     os.kill(pid, signal.SIGTERM if minelo < limit_s / 2 or os.name == "nt" else signal.SIGKILL)
                 except OSError:
@@ -2842,8 +2889,8 @@ def _zainstaluj_mlx(
     python_mlx = _zapewnij_venv_mlx(u, app, sprzet, pasek=pasek)
     zglos("model", f"Pobieram model {nazwa_mod}…", f"Downloading model {nazwa_mod}…", baza_b, razem_b)
 
-    cb_mod = (lambda mam, r, nm, b=baza_b, rz=razem_b, mn=nazwa_mod:
-              zglos("model", f"Pobieram model {mn}…", f"Downloading model {mn}…", b + mam, rz))
+    opis_mod = (f"Pobieram model {nazwa_mod}…", f"Downloading model {nazwa_mod}…")
+    cb_mod = _pliki_z_postepem(zglos, "model", lambda _nm: opis_mod, baza_b, razem_b)
     kat_baza = pobierz_model_mlx(mid, m_wpis, u.jarvo_dane / "models", pasek=pasek, postep=cb_mod)
     podkat = str(plan["model"].get("podkatalog") or "")
     kat_modelu = (kat_baza / podkat) if podkat else kat_baza
@@ -2960,7 +3007,53 @@ def _scal_katalog(zrodlo: Path, cel: Path) -> None:
 
 # ----------------------------------------------------------------------------------------------- pełna instalacja
 
-def zainstaluj(
+def _blad_pobierania(e: Exception) -> BladInstalacjiLokalnej:
+    return BladInstalacjiLokalnej("blad_pobierania", str(e), angielski.opis(str(e)))
+
+
+def _pliki_z_postepem(zglos: Callable[..., None], etap: str, opis: Callable[[str], tuple[str, str]], baza: int,
+                      razem: int) -> Callable[[int, int, str], None]:
+    """Postęp pobieracza → `zglos`. Pierwsze zgłoszenie każdego pliku (`start`) mówi, ile było już na dysku: panel nie
+    liczy tego do prędkości, więc wznowienie dużego modelu nie pokazuje gigabajtów na sekundę."""
+    ostatni = ""
+
+    def postep(mam: int, _razem_pliku: int, nazwa: str) -> None:
+        nonlocal ostatni
+        start, ostatni = nazwa != ostatni, nazwa
+        zglos(etap, *opis(nazwa), baza + mam, razem, start=start)
+    return postep
+
+
+def _przywroc_poprzedni(u: Uklad, stary: dict[str, Any], *, uruchom: bool) -> None:
+    """Nieudana instalacja nie zostawia właściciela bez modelu, który działał: wraca zapisana usługa i jej serwer.
+    `uruchom=False` (przerwanie): sama usługa, serwer podniesie nadzorca."""
+    if not stary.get("wlaczony") or wczytaj_stan_uslugi(u) == stary:
+        return
+    try:
+        if uruchom:
+            zatrzymaj_poprzedni_serwer(u)
+            zapisz_stan_uslugi(u, stary)
+            uruchom_zainstalowany(u)
+    except (BladInstalacjiLokalnej, OSError):
+        pass
+    finally:
+        if not wczytaj_stan_uslugi(u).get("wlaczony"):
+            zapisz_stan_uslugi(u, stary)
+
+
+def zainstaluj(u: Uklad, app: Path, **opcje: Any) -> dict[str, Any]:
+    """Pełna instalacja modelu (`_zainstaluj`). Gdy się nie uda, a działał już inny model, wraca poprzedni; nowy zostaje
+    tylko wtedy, gdy jego serwer działa, a nie wyszło dopiero podpięcie do agentów."""
+    stary, podpiety = wczytaj_stan_uslugi(u), local_ai.ustawienie(u)
+    try:
+        return _zainstaluj(u, app, **opcje)
+    except BaseException as e:
+        if local_ai.ustawienie(u) == podpiety:
+            _przywroc_poprzedni(u, stary, uruchom=isinstance(e, Exception))
+        raise
+
+
+def _zainstaluj(
     u: Uklad,
     app: Path,
     *,
@@ -2998,6 +3091,8 @@ def zainstaluj(
         if not plan["mozliwy"]:
             raise BladInstalacjiLokalnej("za_slaby_sprzet", plan["powod"], plan["powod_en"])
         m_wpis = manifest.modele(app)[plan["model"]["id"]]
+    if uruchom_serwer:
+        odmow_zajetego_portu(u)
 
     narz_man = manifest.wczytaj(app)
     mod_man = manifest.modele(app)
@@ -3012,13 +3107,13 @@ def zainstaluj(
         wersja_p = pak["wersja"]
         plik_p = manifest.plik(narz_man, nazwa_p, plan["sprzet"]["platforma"])
         rozm_p = int(pak["rozmiar"])
-        cb = (lambda mam, r, nm, b=baza_b: zglos("silnik", f"Pobieram silnik ({nm})…", f"Downloading engine ({nm})…",
-                                                 b + mam, razem_b))
+        cb = _pliki_z_postepem(zglos, "silnik",
+                               lambda nm: (f"Pobieram silnik ({nm})…", f"Downloading engine ({nm})…"), baza_b, razem_b)
         try:
             kat = pobieracz.zainstaluj(nazwa_p, wersja_p, plik_p, u.program / "narzedzia", pobrane_kat,
                                        pasek=pasek, usun_archiwum=True, postep=cb)
         except pobieracz.BladPobierania as e:
-            raise BladInstalacjiLokalnej("blad_pobierania", str(e), str(e)) from None
+            raise _blad_pobierania(e) from None
         katalogi_narz.append(kat)
         baza_b += rozm_p
 
@@ -3046,12 +3141,12 @@ def zainstaluj(
         b_mid = b_plan["model"]["id"]
         zglos("model", f"Pobieram model {b_plan['model']['nazwa']}…",
               f"Downloading model {b_plan['model']['nazwa']}…", b_baza, b_razem)
-        cb_mod = (lambda mam, r, nm, b=b_baza, rz=b_razem, mn=b_plan["model"]["nazwa"]:
-                  zglos("model", f"Pobieram model {mn}…", f"Downloading model {mn}…", b + mam, rz))
+        opis_mod = (f"Pobieram model {b_plan['model']['nazwa']}…", f"Downloading model {b_plan['model']['nazwa']}…")
+        cb_mod = _pliki_z_postepem(zglos, "model", lambda _nm: opis_mod, b_baza, b_razem)
         try:
             modele.zainstaluj(b_mid, b_wpis, u.jarvo_dane / "models", log=lambda _s: None, pasek=pasek, postep=cb_mod)
         except modele.BladModelu as e:
-            raise BladInstalacjiLokalnej("blad_pobierania", str(e), str(e)) from None
+            raise _blad_pobierania(e) from None
         kat_modelu = modele.katalog(u.jarvo_dane / "models", b_wpis)
         sciezka_modelu = kat_modelu / b_plan["model"]["glowny_plik"]
         if not sciezka_modelu.is_file():
@@ -3090,6 +3185,7 @@ def zainstaluj(
     if not uruchom_serwer:
         zapisz_stan_uslugi(u, {**stan_u, "wlaczony": True, "nadzor": "nadzorca"})
     else:
+        odmow_zajetego_portu(u)                 # pobieranie trwa godzinami: port mógł w tym czasie zająć ktoś inny
         zatrzymaj_poprzedni_serwer(u)
         while True:
             zglos("uruchamianie", f"Uruchamiam {plan['model']['nazwa']} na porcie {PORT}…",
@@ -3688,6 +3784,7 @@ def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
     log_plik = Path(str(d.get("log_plik") or sciezka_logu_serwera(u, silnik=silnik)))
     log_plik.parent.mkdir(parents=True, exist_ok=True)
     max_tok = 16 if silnik == "mlx" else 1
+    odmow_zajetego_portu(u, int(d.get("port") or PORT))     # cudzy serwer na tym porcie to nie „już działa”
 
     # jeśli serwer już odpowiada na /v1/models, sprawdź prawdziwą odpowiedzią, czy backend liczy
     juz = local_ai.modele(adres, czas=1.5)
