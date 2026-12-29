@@ -3996,6 +3996,7 @@ def _sciezki_wzgledne_karty(tool_name: str, args: Dict[str, Any]) -> Optional[Di
 # właściciela, więc `run` (przebieg na próbę) = block, a `create` rutyny próbnej albo o nazwie już istniejącej w profilu
 # (także wstrzymanej) = block z radą: popraw albo wznów istniejącą.
 RUTYNA_PROBNA = re.compile(r"\b(test\w*|prob[aye]\w*|próba|próbn\w*|sprawdz\w*|dry[ -]?run)\b", re.I)
+RAZ = re.compile(r"in\s+\d|\d{4}-\d{2}-\d{2}", re.I)          # harmonogram jednorazowy (cron.jobs.parse_schedule)
 
 
 def _rutyny_profilu() -> List[Dict[str, Any]]:
@@ -4016,10 +4017,14 @@ def _straznik_rutyn(args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     if akcja != "create":
         return None
     nazwa = str(args.get("name") or "").strip()
-    if RUTYNA_PROBNA.search(nazwa):
+    probna = RUTYNA_PROBNA.search(nazwa)
+    # jednorazowe „sprawdz-dm” to prawdziwe przypomnienie właściciela zapisane bez polskich znaków, nie próba
+    if probna and not (probna[0].lower().startswith("sprawdz") and RAZ.match(str(args.get("schedule") or "").strip())):
         return _blok(f"rutyna próbna („{_pokaz(nazwa, 40)}”) dałaby raport w Aktualizacjach właściciela. Sprawdź prompt "
                      "i skrypty tutaj, a rutynę zakładaj od razu docelową.")
-    takie = [j for j in _rutyny_profilu() if nazwa and str(j.get("name") or "").strip().casefold() == nazwa.casefold()]
+    # Hermes trzyma wykonane przypomnienia na liście jeszcze kilka dni; drugie o tej samej nazwie to nowa prośba
+    takie = [j for j in _rutyny_profilu() if nazwa and str(j.get("name") or "").strip().casefold() == nazwa.casefold()
+             and j.get("state") != "completed"]
     if takie:
         j = takie[0]
         stan = "wstrzymana" if j.get("enabled") is False or j.get("state") == "paused" else "włączona"
@@ -4063,6 +4068,12 @@ try:
     _K = _wczytaj_obok("klucze")
 except Exception as _e:  # noqa: BLE001 - bez modułu zostaje reszta zgód; błąd idzie do logu
     logger.error("jarvo-zgody: strażnik kluczy niedostępny (%s)", type(_e).__name__)
+
+_przypomnienia: Any = None
+try:
+    _przypomnienia = _wczytaj_obok("przypomnienia")
+except Exception as _e:  # noqa: BLE001 - bez modułu rutyny z rozmowy zakłada sam Hermes; reszta zgód działa
+    logger.error("jarvo-zgody: przypomnienia z rozmowy niedostępne (%s)", type(_e).__name__)
 
 RADA_KLUCZA = ("użyj klucza bez wypisywania go (w tym samym poleceniu `set -a; . plik.env; set +a; program` albo "
                "narzędzie, które samo bierze swój klucz, jak ssh, git, gh czy adb), a właścicielowi podaj nazwę "
@@ -4844,6 +4855,7 @@ def straznik_zgod(tool_name: str = "", args: Optional[Dict[str, Any]] = None, ta
     try:
         tool_name, args = str(tool_name or ""), args if isinstance(args, dict) else {}
         wynik = (_straznik_kluczy(tool_name, args, str(task_id or "")) or _prywatny_numer(tool_name, args)
+                 or (_przypomnienia and _przypomnienia.straznik_pulpitu(tool_name, args, str(session_id or "")))
                  or _adb_niszczace(tool_name, args) or _adb_ekranu(tool_name, args)
                  or _cialo_z_terminala(tool_name, args)
                  or _decyzja(tool_name, args, str(task_id or "")))
@@ -5017,6 +5029,11 @@ def register(ctx) -> None:
             ctx.register_middleware("tool_execution", _K.middleware)
         except Exception as e:
             logger.warning("jarvo-zgody: maskowanie kluczy bez middleware tool_execution: %s", e)
+    if _przypomnienia is not None:
+        try:
+            _przypomnienia.zarejestruj(ctx, bez_czlowieka)
+        except Exception as e:
+            logger.warning("jarvo-zgody: rutyny z rozmowy bez narzędzi tej rozmowy: %s", e)
     try:
         ctx.register_command("tryb", polecenie_tryb,
                              description="Tryb zgód Jarva: auto (domyślny), projekt, pytaj albo pelny (= /yolo na sesję)",
