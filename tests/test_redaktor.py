@@ -706,6 +706,35 @@ def test_sedzia_oddaje_prace_agentowi_i_nie_rusza_pieniedzy():
     assert osad(cala, "Które logo wybrać?")["karta"] is None and osad(cala, odp="nie")["karta"] is None
 
 
+@pytest.mark.parametrize("tekst", ["Który większy serwer bierzemy na przyszły miesiąc?", "Gdzie mieszkasz?",
+                                   "Jaki masz numer NIP?", "Which server should we get next month?",
+                                   "Where do you live?", "Should I enter Polish nationality and no visa?",
+                                   "Should I create a Pi account with identity verification?",
+                                   "Should I submit the official application to the tax office?"])
+def test_werdykt_agenta_nie_zastepuje_decyzji_o_danych_i_zakupach(tekst):
+    o = osad(zdejmij("P2", "agent", "Z1"), tekst, powod="dane", tekst=tekst)
+    assert o["karta"]["pytania"][1]["pl"] == tekst and not o["zlecenia"]
+
+
+def test_angielski_fakt_nie_zamyka_pytania_o_inne_dane():
+    k = karta(pyt("What is your degree?"), pyt("What is your degree and how many years of experience do you have?"),
+              pyt("Where do you live?"))
+    slowa = [dopisek("I have no degree")]
+    assert [z["slowa"] for z in red.znane_fakty(k, slowa)] == [1]
+    assert red.bez_odpuszczonych(k, slowa, [])["pytania"] == k["pytania"][1:]
+
+
+@pytest.mark.parametrize("wzor", ["Should Hacker register for {} Challenge?", "Should we enter {} by December 29?",
+                                  "Czy Hacker ma zarejestrować się w {} Challenge?"])
+def test_inny_konkurs_nie_dziedziczy_odpowiedzi_ani_rezygnacji(wzor):
+    a, b = wzor.format("FrontierOR"), wzor.format("Sarvam")
+    stara = karta(pyt(a, odp="nie"), tytul=a)
+    assert wyn.na_karcie(stara, b, IMIONA) is None
+    assert polacz(karta(pyt(b)), stara)["pytania"][0]["odp"] is None
+    assert not red.odpuszczone(b, [dopisek("Drop the challenge")])
+    assert red.odpuszczone(b, [dopisek("Drop Sarvam")])
+
+
 def test_sedzia_potrzebuje_istniejacego_dowodu_i_zgody_drugiego():
     logo = "Które logo wybrać?"
     assert osad({"zostaje": False, "z": ["J1"]}, logo)["karta"] is None and osad({"zostaje": False, "z": ["J7"]}, logo)["karta"]

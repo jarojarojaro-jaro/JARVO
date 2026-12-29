@@ -115,10 +115,7 @@ def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], 
         werdykt = red.pole(w, "werdykt")
         zlecenie = {"profil": k["profil"], "pytanie": p["pl"], "zrodla": list(k["zrodla"]), "zasada": 0, "slowa": None}
         if werdykt == "agent":
-            # płatności, celu firmy i pism w jego imieniu sędzia nie oddaje agentowi, a czego nie wolno zlecić, zostaje;
-            # o dane pyta treść, a nie sam powód od modelu: „Czy wziąć domenę na dwa lata?” to dalej zakup
-            o_dane = p["powod"] == "dane" and red.O_DANE.search(p["pl"])
-            if not o_dane and red.nalezy_do_niego(p["powod"], p["pl"]):
+            if red.nalezy_do_niego(p["powod"], p["pl"]):
                 return False
             zlecenie["zasada"] = next((n for z in red.lista(w, "z") if (n := red.numer(z, "Z")) is not None), 0)
             if not 1 <= zlecenie["zasada"] <= ile["Z"] or not red.zlecenie_dozwolone(zlecenie, pelne):
@@ -141,9 +138,8 @@ def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], 
         if v is None or (i, 0) in utrzymane:
             return o
         k = copy.deepcopy(karta)
-        # zapłatę rozstrzyga tylko właściciel, więc karta z takim pytaniem nie schodzi, choćby obaj sędziowie chcieli
-        o_zaplate = any(p["odp"] is None and red.o_pieniadze(p["powod"], p["pl"]) for p in k["pytania"])
-        if (v.get("zostaje") is False and not o_zaplate and not przypomnienie and dowod(v, red.tekst_karty(k))
+        chronione = {n for n, p in enumerate(k["pytania"], 1) if p["odp"] is None and red.chronione(p["powod"], p["pl"])}
+        if (v.get("zostaje") is False and not chronione and not przypomnienie and dowod(v, red.tekst_karty(k))
                 and not (k["rodzaj"] == "zepsute" and dalej_nie_dziala(v))):
             return {**o, "karta": None, "zdjete": [0], "powody": [f"{k['tytul']['pl']}: {red.pole(v, 'powod')}"]}
         if isinstance(v.get("zdania"), list):
@@ -159,7 +155,7 @@ def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], 
         zdjete, zostaja = [], []
         for nr, p in enumerate(k["pytania"], 1):
             w = next((w for w in red.lista(v, "pytania") if isinstance(w, dict) and red.numer(w.get("p"), "P") == nr), None)
-            if (w is None or p["odp"] is not None or (i, nr) in utrzymane or red.o_pieniadze(p["powod"], p["pl"])
+            if (w is None or p["odp"] is not None or (i, nr) in utrzymane or nr in chronione
                     or not zdejmuje(p, w, karta, o)):
                 zostaja.append(p)
                 continue
@@ -170,7 +166,7 @@ def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], 
         k["pytania"] = zostaja
         red.bez_osieroconych(k, zdjete)
         pusta = not (k["pytania"] if k["rodzaj"] == "decyzja" else k["zdania"])
-        if pusta and not o_zaplate and not przypomnienie:
+        if pusta and not chronione and not przypomnienie:
             if k["rodzaj"] != "decyzja":
                 o["zdjete"].append(0)
             o["powody"].append(f"karta bez treści po sprawdzeniu: {k['tytul']['pl']}")

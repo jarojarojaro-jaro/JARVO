@@ -425,6 +425,37 @@ def test_pytanie_o_zaplate_stoi_od_razu_choc_model_uparcie_je_pomija(p, pytanie)
     assert [(x["pl"], x["powod"]) for x in pytania] == [(pytanie, "platnosc")]
 
 
+@pytest.mark.parametrize("stare,nowe", [
+    ("OOBE: fundujemy portfel 20 USDC?", "OOBE: fundujemy portfel 200 USDC?"),
+    ("Should we pay Hetzner 49 PLN?", "Should we pay Hetzner 49 EUR?"),
+    ("Zapłacić 5 zł?", "Zapłacić 5 tys. zł?"),
+    ("Should we pay Hetzner by 17:00?", "Should we pay Hetzner by 18:00?")])
+def test_zmienione_warunki_wracaja_bez_pomocy_modelu(p, stare, nowe):
+    p.raport("Do decyzji:\n1. " + stare)
+    p.redaguj(decyzja(stare))
+    k, = p.lista()["wierzch"]
+    p.odpowiedz(k, odp="nie", tekst="Nie.").raise_for_status()
+    p.teraz += GODZ
+    p.raport("Do decyzji:\n1. " + nowe)
+    p.redaguj(PUSTO)
+    p.otworz()
+    assert [q["pl"] for k in p.lista()["wierzch"] for q in k["pytania"] if not q["odp"]] == [nowe]
+    assert len(p.wpisy()) == 1 and not p.a.do_wyslania()
+
+
+@pytest.mark.parametrize("tresc", ["Czy złożyć wniosek do urzędu?", "Should I sign the contract?",
+                                    "Should I create an account with identity verification?",
+                                    "Should I submit the official application to the tax office?",
+                                    "Should I enter Polish nationality and no visa?"])
+def test_pytanie_osobiste_zostaje_mimo_pominiecia_i_werdyktu_modelu(p, tresc):
+    p.zasada("Do everything without asking, except payments.")
+    p.raport("Do decyzji:\n1. " + tresc)
+    p.redaguj(PUSTO, sedzia={"karty": [{"k": "K1", "zostaje": False, "z": ["W1"],
+                "pytania": [{"p": "P1", "werdykt": "agent", "z": ["Z1"]}]}]})
+    assert [q["pl"] for k in p.lista()["wierzch"] for q in k["pytania"]] == [tresc]
+    assert not p.a.do_wyslania()
+
+
 def test_najwyzej_siedem_na_wierzchu_i_licznik_nowych(p):
     pytania = ["Kupić domenę Piekarni za 90 zł?", "Opłacić reklamy na Facebooku 200 zł?", "Zapłacić księgowej Nowak 300 zł?",
                "Przedłużyć licencję Photoshopa za 80 zł?", "Zamówić ulotki w drukarni Orzeł za 500 zł?", "Zasilić portfel OOBE kwotą 20 USDC?",

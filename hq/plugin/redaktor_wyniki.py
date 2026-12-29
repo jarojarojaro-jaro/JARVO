@@ -177,7 +177,12 @@ def na_karcie(k: dict, pytanie: str, imiona: list[str]) -> tuple[int | None] | N
     nazwy = (red.pelne_nazwy(f"Sprawa {naglowek}") if naglowek else ()) or red.pelne_nazwy(pytanie)
     if not red.Znany(opis).mowi_o(nazwy, red.slowa_od(pytanie, 4), red.fakty_w(pytanie)):
         return None
-    return (najblizsze(k, pytanie),)
+    # Podobny tytuł ani kwota z innego pytania na tej samej karcie nie są odpowiedzią na nowe warunki.
+    nr = najblizsze(k, pytanie)
+    warunki = red.kwoty_i_terminy(pytanie.partition("?")[0])
+    if warunki and not warunki <= red.kwoty_i_terminy(wszystkie[nr]["pl"] if nr is not None else opis):
+        return None
+    return (nr,)
 
 
 def popraw_jednostki(k: dict, zrodla: list[str]) -> None:
@@ -261,8 +266,7 @@ STANY = [(stan, re.compile(f"^(?:{w})[.!]?$", re.I)) for stan, w in (
 STREFY = {"EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "PST": -8, "PDT": -7, "AoE": -12, "AOE": -12, "SGT": 8}
 KROTKA_NAZWA = re.compile(r"\b(?=[^\W\d_])(\w)\w{1,3} (?:Winter|Challenge|Hackathon|Makeathon)\b")
 # Słowa z nazw wielu konkursów i miesiące: same nie mówią, o który chodzi.
-_NIE_NAZWY = frozenset("jarvo challenge hackathon makeathon round winter github google linkedin turnstile january february "
-                       "march april may june july august september october november december".split())
+_NIE_NAZWY = red.WSPOLNE_NAZWY | {"jarvo", "github", "google", "linkedin", "turnstile"}
 
 
 def krok_z_polecenia(p: dict) -> bool:

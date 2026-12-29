@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Aktualizacje rozróżniają konkursy i nowe warunki decyzji, a pytania o dane właściciela, weryfikację tożsamości i umowy zostają u niego w obu językach.
+
 - Zamówione przypomnienia pojawiają się również po porannym briefie, a lista zadań agenta pokazuje przyczynę niepowodzenia.
 
 - W Aktualizacjach wynik pierwszej odpowiedzi widać obok kolejnego pytania, a późniejsza zmiana sprawy nie nadpisuje wysłanej odpowiedzi w porannym briefie.

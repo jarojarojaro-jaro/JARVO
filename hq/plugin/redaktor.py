@@ -155,13 +155,16 @@ PRACA_AGENTA = re.compile(
     r"odda[ćc]|zostawi\w*|zostawiamy|wchodzimy|zleci[ćc]|przydzieli[ćc]|zrobi[ćc]|rzuci[ćc]|przejść|użyć|sprawdzi[ćc]|"
     r"(?:na)?pisa[ćc] (?:komentarz|wiadomoś|mail)\w*|hackerowi\w*)\b", re.I)
 # Pierwsze wyjście biznesu do ludzi jest decyzją właściciela, choć samo pisanie robi agent.
-START_BIZNESU = re.compile(r"pierwsz\w* (?:ofert|klient|próbk|kontakt|wiadomo|maile)|biznes", re.I)
+START_BIZNESU = re.compile(r"pierwsz\w* (?:ofert|klient|próbk|kontakt|wiadomo|maile)|biznes|"
+                           r"\bfirst (?:offer|client|customer|sample|contact|message|email)|\bbusiness\b", re.I)
 # Start albo koniec biznesu i priorytety: jedyne „cele”, które rozstrzyga właściciel.
-O_BIZNESIE = re.compile(r"rusz(?:y|a)|biznes|firm|priorytet", re.I)
+O_BIZNESIE = re.compile(r"rusz(?:y|a)|biznes|firm|priorytet|\b(?:company|business|priorit(?:y|ies))\b", re.I)
 # Fakty o właścicielu: agent ich nie rozstrzyga, choćby pytał „czy wpisywać”.
 OSOBISTE = re.compile(
     r"deklaracj|oświadcz|narodowo|obywatelstw|\bwiz[yęa]\b|wykształceni|studia|lat\w* doświadczeni|linkedin|"
-    r"w jakim mieście|swo\w+ (?:miasto|adres)|stawk\w+ .*(?:oczek|chcesz)|oczekiwan\w+ (?:finans|stawk)", re.I)
+    r"w jakim mieście|swo\w+ (?:miasto|adres)|stawk\w+ .*(?:oczek|chcesz)|oczekiwan\w+ (?:finans|stawk)|"
+    r"gdzie mieszkasz|\b(?:nip|pesel|nationality|citizenship|visa|education|degree|tax id|years of experience)\b|"
+    r"where do you live|your (?:home |email )?address|your (?:city|phone number|english level)|level of english", re.I)
 # Krótka wiadomość, w której podaje fakt o sobie, także bez polskich znaków.
 FAKT_O_NIM = re.compile(
     r"\bmam \d+ lat|bez studi|studiow|ukończył|skończyłem|skonczylem|(?:idealny|dobry|płynny|plynny|słaby|slaby|"
@@ -202,8 +205,9 @@ PROSBA_O_REKE = re.compile(
     r"do)|naładuj", re.I)
 # Wiersz z decyzją dla właściciela: ponumerowany albo z pytaniem.
 WIERSZ_DECYZJI = re.compile(r"^\s*\d+[.)] |\?")
-GUST = re.compile(r"podoba|wygląd|styl|kolor|logo|nazw|wersj|projekt|krój|grafik|film|muzyk|zdjęci", re.I)
-WYSYLKA = re.compile(r"opublik|publikow|wysła|wysył|zgłosze|zgłosi", re.I)
+GUST = re.compile(r"podoba|wygląd|styl|kolor|logo|nazw|wersj|projekt|krój|grafik|film|muzyk|zdjęci|"
+                  r"\b(?:colou?r|design|font|photo|look|prefer|version|video|music)\b", re.I)
+WYSYLKA = re.compile(r"opublik|publikow|wysła|wysył|zgłosze|zgłosi|\b(?:publish|submit|send|post)\b", re.I)
 PRZECZENIE = re.compile(
     r"\b(?:nie|nic|nigdy|bez|not|never|nothing|cannot|(?:do|ca|wo|did|does|is|are|was|were|should|would|could|have|"
     r"has|had|must|ai)n['’]?t)\b", re.I)
@@ -235,23 +239,25 @@ ZA_ILE_GODZIN = re.compile(r"\b(\d{1,3}) ?h\b")
 DZISIAJ = re.compile(r"dzi[sś]|\b\d{1,2}:\d\d\b")
 O_DANE = re.compile(
     r"^(?:podaj|ile|jak[iaą]\w*|gdzie|kiedy|od kiedy|który\w*|czy podasz|czy masz|czy znasz|czy skończył\w*|"
-    r"czy mieszkasz)\b", re.I)
+    r"czy mieszkasz|what|where|which|when|who|how (?:many|much|long|old)|could you provide|do you have)\b", re.I)
 RUCH_REKA = re.compile(
     r"ładowa|podłącz|naładuj|prąd|włącz|weryfikac|tożsamoś|dokument|dowód|paszport|robotem|obrazkow|\btest\b|captch|"
-    r"kod\w*\b|sms|odblokuj", re.I)
+    r"kod\w*\b|sms|odblokuj|\b(?:unlock|connect|charge|passport|verification|identity|one.time code)\b", re.I)
 O_INSTRUKCJACH = re.compile(
     r"zatwierdz\w*.*(?:regu|zasad|umiejętno|skill|propozycj|wymóg|instrukcj|wpis)|dopisa\w*.*(?:instrukcj|zasad|regu)", re.I)
-TOZSAMOSC = re.compile(r"weryfikac|tożsamoś|dowód|dowod|paszport|kyc|deklaracj|oświadcz", re.I)
+TOZSAMOSC = re.compile(r"weryfikac|tożsamoś|dowód|dowod|paszport|kyc|deklaracj|oświadcz|"
+                       r"\b(?:identity|passport|photo id|id card|verification code|legal declaration)\b", re.I)
 NAZWA_PLIKU = re.compile(r"\w[\w-]*\.(?:mp4|mov|md|csv|py|html|json|png|jpe?g|pdf|txt|docx|gguf)\b|/home/|~/", re.I)
 # Jego pieniądze i prawo: tylko takie „warto wiedzieć” wchodzi na listę.
 O_PIENIADZACH = re.compile(
     r"wpłyn|wpłat|przyszł|pobra|obciąż|zapłac|zwró|zwrot|saldo|kredyt|mandat|\bkar[aęy]\b|podat|faktur|umow|pozew|sąd", re.I)
 NIEODWRACALNE = re.compile(
     r"\b(?:skasowa|usun|umow|podpis|urzęd|rzeczni|sąd|wniosek|wniosk|pism|zamkn|ceidg|działalnoś|regon)\w*|(?:^|"
-    r"[\s„(])[\w-]+\.(?:com|pl|app|dev|ai)\b", re.I)
+    r"[\s„(])[\w-]+\.(?:com|pl|app|dev|ai)\b|\b(?:contract|agreement|official application|tax office|court|"
+    r"government agency|legal notice|power of attorney|sign (?:the |a )?document|close (?:the |my )?account)\b", re.I)
 # Handel na niby: prompt każe go pomijać, a model i tak nazywa go płatnością.
 # Agent handluje na papierze: jego straty i limity nie są pieniędzmi właściciela.
-TRYB_PAPIER = re.compile(r"tryb\w* papier|papier \d", re.I)
+TRYB_PAPIER = re.compile(r"tryb\w* papier|papier \d|\bpaper (?:trading|mode)\b", re.I)
 # Odpowiedź zna każdy, kto przeczytał jedną jego wiadomość.
 OCZYWISTE = re.compile(r"(?:znasz|mówisz|poziom\w*) (?:po )?polsk", re.I)
 CAPTCHA = re.compile(r"\bh?captch(?:a|ę|y|ą)\b", re.I)
@@ -260,9 +266,10 @@ LICZNIK = re.compile(
     r"\d+ (?:z \d+ )?(?:pilnych|pilne|konkurs|hackathon|hakaton|termin)|(?:dwie|trzy|cztery|pięć|\d+) (?:spraw|"
     r"pyta[nń]|decyzj)|wysłał (?:jedną|dwie|trzy|\d+) aplikac", re.I)
 # Fakty, o które agent pyta w jednym zdaniu z wykształceniem albo angielskim (bez ogonków).
-INNE_FAKTY = re.compile(r"doswiadcz|miast|linkedin|stawk|narodow|wiz[ye]|technolog|python|telefon|umow|jezyki|lat ")
+INNE_FAKTY = re.compile(r"doswiadcz|miast|linkedin|stawk|narodow|wiz[ye]|technolog|python|telefon|umow|jezyki|lat |"
+                        r"\b(?:experience|salary|nationality|visa|phone|languages|rate|address|age|contract)\b")
 NIEDOKONANE = re.compile(r"^czy \w+(?:ujesz|ywasz|dzasz|czasz|syłasz)\b", re.I)
-NA_NIBY = re.compile(r"papierow|na niby|na papierze", re.I)
+NA_NIBY = re.compile(r"papierow|na niby|na papierze|\bpaper (?:trading|mode)\b", re.I)
 TYSIACE = re.compile(r"^\d{1,3}(?:[ \xa0\u202f.,]\d{3})+$")
 TYSIAC = re.compile(r"\d\s?(?:k\b|tys)")
 LICZBA_SLOWNIE = re.compile(
@@ -324,6 +331,9 @@ POSPOLITE = frozenset("jarvo agent agenta agenci zrobic zrobić trzeba teraz wsz
 # Słowa z wielkiej litery, które nie są nazwą ze źródła.
 ZNANE = ("jarv", "operat", "kernel", "twoj", "twoi", "twój", "ciebi", "tobie", "tobą", "wigil", "nowy", "bigsh", "hacker",
          "stevej", "trader")
+# Słowo z nazwy wielu konkursów ani miesiąc nie wskazują, którego projektu dotyczy decyzja.
+WSPOLNE_NAZWY = frozenset("challenge hackathon makeathon round winter january february march april may june july august "
+                          "september october november december".split())
 DNI = ("poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela")
 OGONKI = str.maketrans("ąćęłńóśźż", "acelnoszz")
 KILKA = {"pl": "Kilka pytań do Ciebie", "en": "A few questions for you"}
@@ -443,7 +453,7 @@ def nazwy(tekst: str) -> set[str]:
         t = m[0]
         if _wersaliki(t) or (len(t) >= 5 and t[0].isupper() and _w_srodku_zdania(tekst, m.start())):
             n = t.lower()
-            if not n.startswith(ZNANE) and n not in POSPOLITE:
+            if not n.startswith(ZNANE) and n not in POSPOLITE and n not in WSPOLNE_NAZWY:
                 out.add(n.translate(OGONKI)[:6])
     return out
 
@@ -461,7 +471,7 @@ def nazwy_z_poczatku(tekst: str) -> frozenset:
         if ((za[:1] == "." and za[1:2].isalpha()) or _wersaliki(t)
                 or (len(t) >= 5 and t[0].isupper() and _w_srodku_zdania(tekst, m.start()))):
             n = bez_ogonkow(t)
-            if not n.startswith(_ZNANE_BEZ) and n not in POSPOLITE:
+            if not n.startswith(_ZNANE_BEZ) and n not in POSPOLITE and n not in WSPOLNE_NAZWY:
                 out.add(n)
     return frozenset(out)
 
@@ -939,9 +949,9 @@ def dotyczy(d: dict, sprawa: str) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------- fakty o właścicielu
-_FAKTY = ((("studi", "degree", "graduated"), ("wyksztalc", "studi", "dyplom", "stopien")),
-          (("angielsk", "english"), ("angielsk",)),
-          (("mieszkam", "i live in", "based in"), ("miasto", "mieszka")))
+_FAKTY = ((("studi", "degree", "graduated"), ("wyksztalc", "studi", "dyplom", "stopien", "degree", "education")),
+          (("angielsk", "english"), ("angielsk", "english")),
+          (("mieszkam", "i live in", "based in"), ("miasto", "mieszka", "your city", "where do you live")))
 
 
 def _fakt_o_nim(d: dict) -> bool:
@@ -959,7 +969,8 @@ def _podal(d: dict, pyta: str) -> bool:
 def _odpowiedziane(p: dict, dopiski: list[dict]) -> bool:
     """Pytanie tylko o to, co już o sobie powiedział. Pytanie zbiorcze zostaje: resztę musi podać."""
     pyta = bez_ogonkow(p["pl"])
-    return not INNE_FAKTY.search(pyta) and any(_podal(d, pyta) for d in dopiski)
+    return (not INNE_FAKTY.search(pyta) and sum(any(s in pyta for s in pola) for _, pola in _FAKTY) == 1
+            and any(_podal(d, pyta) for d in dopiski))
 
 
 def bez_odpuszczonych(k: dict, dopiski: list[dict], zrodla: list[str]) -> dict | None:
@@ -1120,9 +1131,15 @@ def o_pieniadze(powod: str, tresc: str) -> bool:
     return powod in ("platnosc", "zakup") or bool(PIENIADZE.search(tresc))
 
 
+def chronione(powod: str, tresc: str) -> bool:
+    """Tych pytań nie wolno zamknąć samym werdyktem modelu ani odesłać jako pracy agenta."""
+    return (o_pieniadze(powod, tresc) or bool(OSOBISTE.search(tresc) or START_BIZNESU.search(tresc))
+            or (not O_INSTRUKCJACH.search(tresc) and bool(TOZSAMOSC.search(tresc) or NIEODWRACALNE.search(tresc))))
+
+
 def _dla_agenta(powod: str, tresc: str) -> bool:
     """Pytanie, które agent może rozstrzygnąć sam: o jego pracę albo instrukcje, a nie o pieniądze."""
-    return not o_pieniadze(powod, tresc) and bool(ROBI_AGENT.search(tresc) or O_INSTRUKCJACH.search(tresc))
+    return not chronione(powod, tresc) and bool(ROBI_AGENT.search(tresc) or O_INSTRUKCJACH.search(tresc))
 
 
 def nalezy_do_niego(powod: str, tresc: str) -> bool:
@@ -1131,7 +1148,7 @@ def nalezy_do_niego(powod: str, tresc: str) -> bool:
     def ma(wzor):
         return bool(wzor.search(tresc))
     # o pieniądze lepiej zapytać raz za dużo, niż zapłacić bez pytania, obojętnie jaki powód podał model
-    if ma(OSOBISTE) or not _dla_agenta(powod, tresc):
+    if not _dla_agenta(powod, tresc):
         return True
     if powod == "gust":
         return ma(GUST) and not ma(WYSYLKA)
@@ -1140,8 +1157,8 @@ def nalezy_do_niego(powod: str, tresc: str) -> bool:
     if powod == "reka":
         return not ma(PRACA_AGENTA) and ma(RUCH_REKA)
     if powod == "cel":
-        return ma(START_BIZNESU) or (ma(O_BIZNESIE) and not ma(PRACA_AGENTA) and not ma(O_INSTRUKCJACH))
-    return powod == "nieodwracalne" and not ma(O_INSTRUKCJACH) and ma(NIEODWRACALNE)
+        return ma(O_BIZNESIE) and not ma(PRACA_AGENTA) and not ma(O_INSTRUKCJACH)
+    return False
 
 
 def zlecenie_dozwolone(z: dict, pelne: dict[str, str]) -> bool:
@@ -1153,8 +1170,7 @@ def zlecenie_dozwolone(z: dict, pelne: dict[str, str]) -> bool:
     if z["slowa"] is not None:
         return not PIENIADZE.search(t)
     slowa = znaczace(t)
-    return (t.endswith("?") and bool(slowa)
-            and not any(w.search(t) for w in (NIEODWRACALNE, PIENIADZE, TOZSAMOSC, START_BIZNESU, OSOBISTE))
+    return (t.endswith("?") and bool(slowa) and _dla_agenta("", t)
             and any(len(slowa & znaczace(x)) >= POKRYTE * len(slowa)
                     for id_ in z["zrodla"] if id_ in pelne for x in linie(pelne[id_])))
 
@@ -1452,7 +1468,7 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
         z = {"profil": w["profil"], "pytanie": _bez_myslnikow(pole(v, "pytanie")), "zrodla": [w["id"]], "zasada": zasada,
              "slowa": None}
         # odrzucone tutaj, a nie na końcu biegu: `pominiete` przypomni modelowi o tym pytaniu
-        if not _dla_agenta("", z["pytanie"]) or not zlecenie_dozwolone(z, pelne):
+        if not zlecenie_dozwolone(z, pelne):
             wynik.odrzucone.append(f"tego agent nie rozstrzygnie sam: {z['pytanie']}")
             continue
         for _, k in wynik.karty:
@@ -1642,11 +1658,15 @@ class Znany:
 
     def __init__(self, tekst: str):
         self.nazwy = {bez_ogonkow(s) for s in SLOWO.findall(tekst) if s[0].isupper()}
+        self.wlasne = nazwy_z_poczatku(tekst)
         self.slowa, self.fakty = slowa_od(tekst, 4), fakty_w(tekst)
 
     def mowi_o(self, nazwy_, slowa, fakty) -> bool:
-        return (bool(nazwy_) and all(any(ta_sama_nazwa(n, z) for z in self.nazwy) for n in nazwy_)
-                or len(slowa & self.slowa) >= 4 or len(fakty & self.fakty) >= 2)
+        if nazwy_ and all(any(ta_sama_nazwa(n, z) for z in self.nazwy) for n in nazwy_):
+            return True
+        if self.wlasne and nazwy_ and not any(ta_sama_nazwa(n, z) for z in self.wlasne for n in nazwy_):
+            return False
+        return len(slowa & self.slowa) >= 4 or len(fakty & self.fakty) >= 2
 
 
 def moze_wazne(w: dict, pytania: list[str], dawne: list[str], znane: list[str], dopiski: list[dict],
@@ -1971,8 +1991,8 @@ def _polacz(nowa: dict, stara: dict, dokladaj: bool, teraz: float) -> None:
             pass                              # agent zebrał swoje braki w nowym pytaniu („lata doświadczenia”)
         elif any(_zastepuje(p, s) for p in swoje):
             pass                              # to samo pytanie z nową kwotą albo terminem
-        # pytanie o pieniądze czeka na niego, choćby model je pominął albo karta miała ich już dużo
-        elif o_pieniadze(s["powod"], s["pl"]) or (dokladaj and len(nowa["pytania"]) < PYTAN_RAZEM):
+        # Chronione pytania czekają na właściciela, choćby model je pominął albo karta miała ich już dużo.
+        elif chronione(s["powod"], s["pl"]) or (dokladaj and len(nowa["pytania"]) < PYTAN_RAZEM):
             nowa["pytania"].append(copy.deepcopy(s))
     if len(nowa["pytania"]) > len(swoje):
         # tytuł jednej ze spraw nie opisuje już całej karty; z każdej zostaje jej pierwsze zdanie

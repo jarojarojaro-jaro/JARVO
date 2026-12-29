@@ -268,7 +268,8 @@ class Aktualizacje(bd.BriefDnia):
             ulozone = self._ulozone_at(db) or 0.0
             # jeden raport „PIENIĄDZE: tryb PAPIER” na dobę, a alarmy tego samego agenta w ciągu dnia już tego nie mówią
             na_papierze = {r["profil"] for r in db.execute(
-                "SELECT profil, tekst FROM raporty WHERE ts BETWEEN ? AND ? AND profil <> 'jarvo' AND tekst LIKE '%papier%'",
+                "SELECT profil, tekst FROM raporty WHERE ts BETWEEN ? AND ? AND profil <> 'jarvo' "
+                "AND (tekst LIKE '%papier%' OR tekst LIKE '%paper%')",
                 (teraz - 3 * DZIEN_S, teraz)) if red.TRYB_PAPIER.search(r["tekst"])}
         # reszta czyta inne pliki i trwa dłużej: lista w panelu nie czeka na to
         slowa = [d for d in bd.dopiski(self.rozmowy, teraz - PAMIEC_SPRAW_S) if d["ts"] <= teraz]
@@ -438,7 +439,7 @@ class Aktualizacje(bd.BriefDnia):
             if w["wpisy"]:
                 wynik = self._uloz(w, teraz, pytaj)
             wynik.karty += [[None, surowe[i]] for i in zamowione if not any(i in k["zrodla"] for _, k in wynik.karty)]
-            self._zgubione_platnosci(w, wynik, teraz)
+            self._zgubione_pytania(w, wynik, teraz)
             poprawione = self._osadz(w, wynik, teraz, pytaj)
             wynik.zlecenia = [z for z in wynik.zlecenia if red.zlecenie_dozwolone(z, w["pelne"])]
         except (RuntimeError, ValueError) as e:
@@ -456,15 +457,15 @@ class Aktualizacje(bd.BriefDnia):
         self._zapisz_wynik(w, wynik, poprawione, teraz)
         return blad
 
-    def _zgubione_platnosci(self, w: dict, wynik, teraz: float) -> None:
-        """Pytanie agenta o zapłatę, którego model mimo poprawek nie wziął na żadną kartę, staje na niej jego słowami. O
+    def _zgubione_pytania(self, w: dict, wynik, teraz: float) -> None:
+        """Chronione pytanie, którego model mimo poprawek nie wziął na żadną kartę, staje na niej słowami agenta. O
         odpuszczonym i po terminie rozstrzyga dalszy bieg."""
         imiona = self.imiona()
         # Jarvo powtarza w głównym briefie pytania agentów, a odpowiedź ma pójść do tego, kto pytał
         for x in sorted(w["wpisy"], key=lambda x: f"/{raporty.RODZAJ_GLOWNY}/" in x["id"]):
             for p in raporty.bez_pytan(x["tekst"])[1]:
                 znane = [k for _, k in wynik.karty] + [s["karta"] for s in w["sprawy"]]
-                if (red.PIENIADZE.search(p) and wyn.prosi(p)
+                if (wyn.prosi(p) and red.chronione("", p)
                         and not any(wyn.na_karcie(k, p, imiona) for k in znane)):
                     red.dodaj_karte(wynik, wyn.karta_z_pytania(x, p, teraz), None, w["sprawy"], teraz)
 
