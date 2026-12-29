@@ -405,7 +405,7 @@ function AplikacjaJarvo() {
   // Dopiero po pierwszym malowaniu i gotowości panelu. Dotknięcie odsuwa kolejną porcję pracy.
   useEffect(() => {
     if (!znanyStart) return undefined;
-    const t = requestAnimationFrame(() => Zasoby.wTle(["plik", "krok", "podagenci", "raporty", "osfloty", "ustawienia", "stopka", "mozg", "kluczomp", "poznajmy"]));
+    const t = requestAnimationFrame(() => Zasoby.wTle(["plik", "krok", "ustawienia", "podagenci", "raporty", "osfloty", "stopka", "mozg", "kluczomp", "poznajmy"]));
     return () => cancelAnimationFrame(t);
   }, [znanyStart]);
   const naZapas = telefon && saRozmowcy && !!got && !poznanieOtwarte(got);
@@ -528,12 +528,13 @@ function AplikacjaJarvo() {
   </div>`;
 }
 
-// Zakładkę /jarvo rejestruje loader (dist/index.js ze scripts/hqbuild.py): wczytuje ten pakiet dopiero na /jarvo
-// i owija App w osłonę błędów. Aplikacja sama chowa powłokę Hermesa i zdejmuje zasłonę startową.
-// W pełnym dashboardzie nie ma start.js. Przy bezpośrednim wejściu w wątek katalog może już
-// jechać, gdy React składa pierwszą stronę. Stopka odbierze to samo żądanie z opcjeWatku.
-if (!window.__JARVO_START__) {
+// Bez lekkiego startu i tylko dla linku do konkretnej rozmowy: pytanie o modele
+// startuje przed pierwszym renderem, a stopka współdzieli żądanie przez opcjeWatku.
+if (!window.__JARVO_START__ && window.location?.hash) {
   const id = Trasa.biezaca().watek;
   if (id) Zasoby.wczytaj("stopka").then(() => Zasoby.wez("opcjeWatku")(id)).catch(() => {});
 }
+
+// Zakładkę /jarvo rejestruje loader (dist/index.js ze scripts/hqbuild.py): wczytuje ten pakiet dopiero na /jarvo
+// i owija App w osłonę błędów. Aplikacja sama chowa powłokę Hermesa i zdejmuje zasłonę startową.
 window.__JARVO_APP__ = { App: AppJarvo };

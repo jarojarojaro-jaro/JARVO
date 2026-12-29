@@ -244,7 +244,9 @@ async function czasy(browser, lang, telefon) {
 async function zachowanie(browser, lang, telefon) {
   const s = await swiat(browser, lang, telefon), { S, d, page } = s;
   const skroluj = (n) => page.locator(".j-watek-s:visible").evaluate((el, y) => { el.scrollTop = y; }, n);
+  const pakiet = Promise.withResolvers();
   try {
+    await page.route(/\/zasoby\/app-plik[^/]*\.js$/, async (r) => { await pakiet.promise; await r.continue(); });
     await page.goto(`${s.url}#/o/f:web`);
     // cytat wklejki osobno, pod nim słowa właściciela
     const e2 = page.locator('[data-wpis="e2"]');
@@ -265,6 +267,12 @@ async function zachowanie(browser, lang, telefon) {
     await okno.getByText("o1.png").first().waitFor();
     await page.keyboard.press("ArrowRight");
     await okno.getByText("o2.png").first().waitFor();
+    pakiet.resolve();
+    await okno.getByRole("img", { name: "o2.png" }).waitFor();
+    await page.keyboard.press("ArrowRight");
+    await okno.getByRole("img", { name: "o3.png" }).waitFor();
+    await page.keyboard.press("ArrowLeft");
+    await okno.getByRole("img", { name: "o2.png" }).waitFor();
     await page.keyboard.press("Escape");
     // zespół: jeden blok, a po przewinięciu poza ekran „Wróć do zadań” prowadzi do niego
     const zespol = page.locator("[data-zespol]");
@@ -293,7 +301,7 @@ async function zachowanie(browser, lang, telefon) {
     console.error(lang, telefon ? "telefon" : "komputer", s.bledy, s.pobrane.slice(-8), (await page.locator("body").innerText()).slice(-600));
     if (ZRZUT) await page.screenshot({ path: ZRZUT }).catch(() => {});
     throw e;
-  } finally { await s.zamknij(); }
+  } finally { pakiet.resolve(); await s.zamknij(); }
 }
 
 // pakiet, który nie doszedł: przycisk „Spróbuj ponownie” wczytuje widok bez odświeżania strony

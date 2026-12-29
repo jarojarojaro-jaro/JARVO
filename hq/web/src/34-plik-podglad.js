@@ -75,18 +75,12 @@ function Odtwarzacz({ plik }) {
     ${(stan === "cisza" || stan === "siec") && html`<${Przycisk} maly ikona="repeat" onClick=${() => setProba((n) => n + 1)}>${T("ui.ponow")}</${Przycisk}>`}`;
 }
 
-// przejście po obrazach rzędu w podglądzie: przyciski, strzałki klawiatury i przesunięcie palcem (bez powiększenia)
+// Przyciski i przesunięcie palcem bez powiększenia. Strzałki działają już w trakcie ładowania pakietu.
 const PRZESUNIECIE_PX = 50;
 function usePoGrupie(plik) {
   const grupa = plik.grupa || [], i = grupa.findIndex((p) => p.path === plik.path);
   const idz = (o) => { const p = grupa[i + o]; if (p) akcje.podglad({ ...p, grupa }); };
   const start = useRef(null);
-  useEffect(() => {
-    if (grupa.length < 2) return undefined;
-    const klawisz = (e) => { const o = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (o) { e.preventDefault(); idz(o); } };
-    window.addEventListener("keydown", klawisz);
-    return () => window.removeEventListener("keydown", klawisz);
-  }, [plik.path]);
   if (grupa.length < 2) return null;
   return { grupa, i, idz, palec: {
     onTouchStart: (e) => { start.current = e.touches.length === 1 && !(window.visualViewport && window.visualViewport.scale > 1.01) ? e.touches[0] : null; },

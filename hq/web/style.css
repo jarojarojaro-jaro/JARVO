@@ -2282,6 +2282,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-uklad, .j-uklad.is-zwiniety { grid-template-columns: minmax(0, 1fr); }
   .j-pasek { position: absolute; left: 0; top: 0; bottom: 0; width: min(304px, 86%); z-index: 40; transform: translateX(-102%); visibility: hidden;
     transition: transform .12s var(--j-serwo), visibility 0s .12s; box-shadow: var(--j-cien-2); }
+  .j-uklad:not(.is-wysuniety) .j-pasek { pointer-events: none; }
   .j-uklad.is-wysuniety .j-pasek { transform: none; visibility: visible; transition: transform .32s var(--j-serwo); }
   .j-uklad.is-wysuniety .j-zaslona-paska { display: block; }
   .j-uklad .j-menu-btn, .j-uklad .j-zamknij-pasek { display: inline-grid; }

@@ -72,25 +72,34 @@ async function proba(browser, lang, pierwsza, telefon) {
     const otworz = async (co) => {
       const m = co === "model";
       // Obie szerokości: pierwsza dostępna klatka, bez czekania na koniec animacji.
-      const punkt = await page.waitForFunction((sel) => {
+      const punkt = await page.waitForFunction(([sel, wynik]) => {
         const el = document.querySelector(sel);
         if (!el?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
         const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
         if (!el.contains(document.elementFromPoint(x, y))) return false;
-        el.addEventListener("pointerdown", (e) => performance.mark("dotyk", { startTime: e.timeStamp }), { once: true });
+        // Pomiar w tej samej przeglądarce od wejścia zdarzenia. Nie doliczamy czasu
+        // powrotu do procesu testowego i nie czekamy na zakończenie obsługi tap().
+        window.czasWyboru = new Promise((ok) => el.addEventListener("pointerdown", (e) => {
+          const klatka = () => {
+            const cel = document.querySelector(wynik);
+            if (cel?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+              const b = cel.getBoundingClientRect();
+              if (b.height && cel.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) {
+                ok(Math.round(performance.now() - e.timeStamp));
+                return;
+              }
+            }
+            requestAnimationFrame(klatka);
+          };
+          requestAnimationFrame(klatka);
+        }, { once: true }));
         return { x, y };
-      }, m ? ".j-pig-w button" : ".j-pig-w .is-zb");
+      }, [m ? ".j-pig-w button" : ".j-pig-w .is-zb", m ? '.j-wm-m[aria-current="true"]' : '.j-ww-suwak']);
       const { x, y } = await punkt.jsonValue();
       await page.touchscreen.tap(x, y);
       const okno = page.getByRole("dialog", { name: m ? (pl ? "Wybór modelu" : "Model picker") : (pl ? "Wysiłek myślenia" : "Thinking effort") });
       const cel = okno.locator(m ? '.j-wm-m[aria-current="true"]' : '.j-ww-suwak');
-      await page.waitForFunction((sel) => {
-        const el = document.querySelector(sel);
-        if (!el?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-        const r = el.getBoundingClientRect();
-        return r.height && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-      }, m ? '.j-wm-m[aria-current="true"]' : '.j-ww-suwak');
-      const ms = await page.evaluate(() => Math.round(performance.measure("gotowe", "dotyk").duration));
+      const ms = await (await page.waitForFunction(() => window.czasWyboru)).jsonValue();
       if (telefon) assert.ok(await page.evaluate(() => document.elementFromPoint(8, 8)?.classList.contains("j-wys-tlo")),
         "zasłona okna ma od razu blokować dotyk nagłówka rozmowy");
       const stan = await cel.evaluate((el) => el.title || el.getAttribute("aria-valuetext"));

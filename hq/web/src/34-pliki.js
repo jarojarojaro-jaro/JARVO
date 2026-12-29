@@ -160,6 +160,22 @@ function PlikiAgenta({ pliki }) {
 // okno podglądu (sklep.podglad); jeden klucz dla całego rzędu, żeby przejście do następnego obrazu nie otwierało okna od nowa
 function PodgladPliku() {
   const plik = useSklep((s) => s.podglad);
+  // Tytuł wybranego obrazu jest już widoczny, nawet gdy kod podglądu dopiero się pobiera.
+  const grupa = plik?.grupa;
+  React.useLayoutEffect(() => {
+    if (!grupa || grupa.length < 2) return undefined;
+    const klawisz = (e) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      const obecny = sklep.stan().podglad;
+      if (obecny?.grupa !== grupa) return;
+      e.preventDefault();
+      const i = grupa.findIndex((p) => p.path === obecny.path);
+      const kolejny = grupa[i + (e.key === "ArrowRight" ? 1 : -1)];
+      if (kolejny) akcje.podglad({ ...kolejny, grupa });
+    };
+    window.addEventListener("keydown", klawisz);
+    return () => window.removeEventListener("keydown", klawisz);
+  }, [grupa]);
   return plik ? html`<${Leniwy} pakiet="plik" nazwa="OknoPodgladu" key=${plik.grupa ? "grupa" : plik.path} plik=${plik}
     zastepczy=${html`<${Okno} tytul=${plik.name} onZamknij=${() => akcje.podglad(null)} klasa="j-podglad"><${Spinner}/></${Okno}>`}/>` : null;
 }
