@@ -1299,9 +1299,9 @@ const MOZG_WEZLY = [
 ];
 test("Mózg: części w kolejności planu, Jarvo pierwsze, archiwum i źródła z boku, umiejętności ostatnie w Zespole", () => {
   const m = MOZG.mozgMapa(MOZG_WEZLY, MOZG.MOZG_KATEGORIE);
-  eq(MOZG.MOZG_KATEGORIE.map((d) => d.k), ["jarvo", "ty", "projekty", "zespol", "swiat", "lekcje", "rozmowy", "zrodla", "archiwum"]);
+  eq(MOZG.MOZG_KATEGORIE.map((d) => d.k), ["jarvo", "ty", "projekty", "zespol", "swiat", "lekcje", "rozmowy", "tematy", "zrodla", "archiwum"]);
   eq(MOZG.MOZG_KATEGORIE.map((d) => d.foldery), [["jarvo", "orzeczenia"], ["user"], ["projekty", "brands", "inspiracje"], ["agenci", "fleet"],
-    ["podmioty"], ["pojecia", "bledy"], ["rozmowy", "briefy"], ["zrodla", "skrzynka", ""], ["archiwum"]]);
+    ["podmioty"], ["pojecia", "bledy"], ["rozmowy", "briefy"], ["tematy"], ["zrodla", "skrzynka", ""], ["archiwum"]]);
   eq(m.glowne.map((d) => [d.k, d.ile]), [["jarvo", 7], ["ty", 2], ["zespol", 7], ["swiat", 2]]);
   eq(m.kat.filter((d) => d.drugorzedna).map((d) => [d.k, d.ile]), [["zrodla", 1], ["archiwum", 2]]);
   const jarvo = m.kat.find((d) => d.k === "jarvo"), zespol = m.kat.find((d) => d.k === "zespol");
@@ -1370,6 +1370,7 @@ test("Mózg: edytor pamięci liczy znaki jak Hermes (wpisy złączone „\\n§\\
   assert.strictEqual(MOZG.mozgBladPamieci({ status: 503, kod: "zajeta" }), "zajeta");
   assert.strictEqual(MOZG.mozgBladPamieci({ status: 400, kod: "zly_wpis" }), "zly_wpis");
   assert.strictEqual(MOZG.mozgBladPamieci({ status: 0, kod: "siec" }), "inny");
+  assert.strictEqual(MOZG.mozgBladPamieci({ status: 503, kod: "skaner_niedostepny" }), "skaner_niedostepny");
   for (const [k, [pl, en]] of Object.entries(MOZG.MOZG_BLEDY_PAMIECI)) assert.ok(pl && en && !/[—–]/.test(pl + en), k);
 });
 test("Mózg: „Edytuj” w pliku Jarva = szkic nowej rozmowy do Jarva (bez wysyłania, bez dubla), ekran startu z kursorem", () => {

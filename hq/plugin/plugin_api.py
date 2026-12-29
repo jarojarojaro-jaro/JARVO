@@ -2502,6 +2502,9 @@ WERSJA = _wersja_paczki()
 _WERSJA_E2E: list[str] = []          # tylko test E2E nowej wersji (POST /e2e/wersja): wersja w hello zamiast WERSJA
 
 
+mozg_zrodla = _load("jarvo_hq_mozg_zrodla", "mozg_zrodla.py")
+
+
 def _silnik():
     return roz.silnik.instancja()
 
@@ -2537,7 +2540,8 @@ def _start_silnika():
     try:
         s = roz.silnik.Silnik(moduly=roz, home=HOME, jarvo_dir=core.JARVO_DIR, api_base=API_BASE, agenci=AGENCI,
                               hub=hub, log=_log_hq, stan_aktualizacji=_update_state, raporty=RAPORTY, os_floty=OS_FLOTY,
-                              lokalne=LOKALNE)
+                              lokalne=LOKALNE, mozg=mozg_zrodla.Zmiany(os.environ.get("JARVO_KNOWLEDGE_DIR")
+                                                                       or core.JARVO_DIR / "knowledge"))
         roz.silnik.zarejestruj(s).start(czekaj=2.0)
         roz.silnik.zahacz_uvicorn(hub.zamknij_wszystkie)
     except Exception as exc:  # wtyczka działa dalej (stare trasy), /health i hello mówią „awaria”
@@ -2625,7 +2629,7 @@ _spotkanie = _load("jarvo_hq_spotkanie", "spotkanie.py")
 _spotkanie.dolacz(router, trasy=trasy_rozmow, ochrona=ochrona, gotowosc=GOTOWOSC, log=_log_hq,
                   nagrania=_spotkanie.Nagrania(core.JARVO_DIR / "glos-spotkania"))
 # Mózg aplikacji (#/mozg): skarbiec Jarva i grafy z konfig/mozg.json instalacji (mozg_zrodla.py)
-_load("jarvo_hq_mozg_zrodla", "mozg_zrodla.py").dolacz(router, konfig=core.JARVO_DIR / "konfig" / "mozg.json", log=_log_hq)
+mozg_zrodla.dolacz(router, konfig=core.JARVO_DIR / "konfig" / "mozg.json", log=_log_hq)
 # Aktualizacje (#/aktualizacje): /aktualizacje (lista i brief), /raporty (Historia); wątek redaktora działa z silnikiem
 roz.aktualizacje.dolacz(router, archiwum=RAPORTY, hub=HUB, log=_log_hq, silnik=_silnik,
                         redaktor=os.environ.get("JARVO_HQ_SILNIK", "1") != "0")

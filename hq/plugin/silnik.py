@@ -171,7 +171,7 @@ class Silnik:
                  agenci, hub, log: Callable[[str], None] | None = None, limit: int | None = None,
                  sciezka_db: Path | str | None = None, stan_aktualizacji: Callable[[], dict] | None = None,
                  obserwator: bool = True, http=None, odstep_odpytania: float | None = None,
-                 plik: Callable[[str], dict | None] | None = None, raporty=None, os_floty=None, lokalne=None):
+                 plik: Callable[[str], dict | None] | None = None, raporty=None, os_floty=None, lokalne=None, mozg=None):
         self.m = moduly
         self.home = Path(home)
         self.jarvo_dir = Path(jarvo_dir)
@@ -191,6 +191,7 @@ class Silnik:
         self.raporty = raporty            # archiwum raportów rutyn (raporty.Archiwum, kanał Aktualizacje)
         self.lokalne = lokalne            # lokalne.Lokalne: sprawdzanie serwerów na tym komputerze przed turą
         self._raporty_po_starcie = False
+        self.mozg = mozg                  # czujnik skarbca wiedzy (mozg_zrodla.Zmiany): zdarzenie `mozg.zmiana`
         self.stan = "start"
         self.blad: str | None = None
         self.start_at = time.time()
@@ -378,7 +379,7 @@ class Silnik:
                 self._budzenie_pelne = False
                 if pelna:
                     pelna_at = start
-                for zadanie in ((self.rozmowcy.stany, self._raporty, self._os_floty) if pelna
+                for zadanie in ((self.rozmowcy.stany, self._raporty, self._os_floty, self._mozg) if pelna
                                 else (lambda: self.rozmowcy.stany(tylko_omp=tylko_omp),)):
                     try:
                         await asyncio.to_thread(zadanie)
@@ -460,6 +461,12 @@ class Silnik:
         zmiany = self.os_floty.runda()
         if zmiany:
             self.hub.nadaj("flota.os", {"zadania": zmiany})
+
+    def _mozg(self) -> None:
+        """Otwarty Mózg pyta o graf od nowa po zmianie w skarbcu. Bez otwartej karty czujnik śpi, a zmianę z tego czasu
+        zobaczy pierwsza runda po jej powrocie."""
+        if self.mozg is not None and self.hub.liczba_polaczen() and self.mozg.runda():
+            self.hub.nadaj("mozg.zmiana", {})
 
     def _raporty_do_rozmow(self, raporty: list[dict]) -> bool:
         """Raport rozmówcy bez lustra Hermesa do jego wątku; błąd nie wstrzymuje kanału Aktualizacje."""

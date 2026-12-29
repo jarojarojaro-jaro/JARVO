@@ -4,9 +4,12 @@ i układ mapy-neuronu w 63-mozg.js / 63-mozg-neuron.js."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import time
+import types
 
 import pytest
 from conftest import REPO, load_script
@@ -131,6 +134,61 @@ def test_pelna_tresc_notatki_tylko_z_katalogu_zrodla(klient, tmp_path):
     assert c.get("/mozg/k/notatka", params={"id": "modele/gemma 4"}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
 
 
+def test_czujnik_widzi_zapis_w_skarbcu_i_nie_przeglada_go_bez_zmian(tmp_path, monkeypatch):
+    """Zdarzenie `mozg.zmiana`: nowa, zmieniona i usunięta notatka, temat marki i temat poprawiony w miejscu; bez zmian
+    runda nie przegląda skarbca, a surowy materiał jej nie budzi."""
+    wiedza = load_script("wiedza/wiedza.py", "jarvo_test_wiedza_czujnik")
+    sk = wiedza.Skarbiec(tmp_path / "knowledge", tmp_path / "state")
+    sk.zapisz_plik("projekty/a", "# A\n")
+    z = MZ.Zmiany(sk.root)
+    assert z.runda() and not z.runda()                       # pierwsza runda: karta mogła wczytać graf wcześniej
+    przeglady = []
+    walk = os.walk
+    monkeypatch.setattr(MZ.os, "walk", lambda *a, **k: przeglady.append(1) or walk(*a, **k))
+    assert not z.runda() and not przeglady
+    kroki = [lambda: sk.zapisz_plik("projekty/a", "# A2\n"), lambda: sk.zapisz_plik("tematy/torty", "# Torty\n"),
+             lambda: sk.zapisz_plik("brands/pola/tematy/ceny", "# Ceny\n"), lambda: sk.plik("projekty/a").unlink(),
+             lambda: sk.plik("brands/pola/tematy/ceny").write_text("# Ceny, poprawione w miejscu\n", encoding="utf-8")]
+    for i, zmien in enumerate(kroki):
+        time.sleep(0.02)
+        zmien()
+        assert z.runda(), i
+        assert not z.runda(), i
+    przeglady.clear()
+    sk.zapisz_plik("skrzynka/szkic", "# S\n")                # `skrzynka/` nowa w korzeniu: jedna runda
+    z.runda()
+    sk.zapisz_plik("skrzynka/szkic 2", "# S\n")
+    assert not z.runda()
+
+
+def test_silnik_nie_pyta_czujnika_bez_otwartej_karty_i_nadrabia_po_powrocie(tmp_path):
+    silnik = load_script("hq/plugin/silnik.py", "jarvo_test_silnik_mozg")
+    (tmp_path / "tematy").mkdir()
+    nadane, karty = [], [0]
+    hub = types.SimpleNamespace(nadaj=lambda typ, dane: nadane.append(typ), liczba_polaczen=lambda: karty[0])
+    pytania = []
+
+    class Czujnik(MZ.Zmiany):
+        def runda(self):
+            pytania.append(1)
+            return super().runda()
+    s = types.SimpleNamespace(mozg=Czujnik(tmp_path), hub=hub)
+    runda = lambda: silnik.Silnik._mozg(s)  # noqa: E731
+    runda()
+    assert not pytania and not nadane
+    karty[0] = 1
+    runda()
+    runda()
+    assert nadane == ["mozg.zmiana"]
+    karty[0] = 0
+    (tmp_path / "tematy" / "nowy.md").write_text("# Nowy\n", encoding="utf-8")
+    runda()
+    assert len(pytania) == 2 and len(nadane) == 1
+    karty[0] = 1
+    runda()
+    assert len(nadane) == 2
+
+
 def test_publiczny_kod_bez_prywatnych_sciezek():
     for p in (REPO / "hq" / "plugin" / "mozg_zrodla.py", REPO / "hq" / "web" / "src" / "63-mozg.js", REPO / "hq" / "web" / "src" / "63-mozg-neuron.js"):
         t = p.read_text(encoding="utf-8")
@@ -150,8 +208,10 @@ const wezly = [n("_hub-skarbiec", { hub: true }), n("user/_hub-ty", { hub: true,
 const m = mozgMapa(wezly, MOZG_KATEGORIE), zespol = m.kat.find((d) => d.k === "zespol"), web = zespol.grupy[0];
 const hash = mozgHash({ z: "jarvo", k: "zespol", g: "agenci/jarvo-web", o: "a (b)" });
 const cel = (t) => (t === "agenci/jarvo-web/lekcja a" ? ["#h", "Lekcja A"] : null);
-const u = neuronUklad(m, [{ z: "agenci/jarvo-web/lekcja a", do: "fleet/skille/s1" }, { z: "fleet/skille/s1", do: "agenci/jarvo-web/lekcja a" },
+const praca = neuronUklad(m, [{ z: "agenci/jarvo-web/lekcja a", do: "fleet/skille/s1" }, { z: "fleet/skille/s1", do: "agenci/jarvo-web/lekcja a" },
   { z: "user/kim jestem", do: "nie/ma" }, { z: "user/kim jestem", do: "user/kim jestem" }], mozgKolejnosc);
+let krok; do krok = praca.next(); while (!krok.done);
+const u = krok.value;
 const ids = u.kropki.map((k) => k.id), nachodza = [];
 for (const c of u.czesci) c.grupy.forEach((a, i) => c.grupy.forEach((b, j) => { if (i < j && Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r) nachodza.push([c.k, a.k, b.k]); }));
 for (let i = 0; i < u.czesci.length; i++) for (let j = i + 1; j < u.czesci.length; j++) {

@@ -190,8 +190,10 @@ obok pliku, `flock` LOCK_EX, na Windows `msvcrt`; czekamy najwyżej 10 s, potem 
 profilu (`memory.memory_char_limit`, `memory.user_char_limit`; build daje każdemu agentowi 6000 i 3000; bez nich 2200 i 1375 jak w Hermesie)
 liczony jak w Hermesie (wpisy ze separatorami). Wpisy zatwierdzone w Mózgu oraz najnowszy wpis zostają w pamięci. Pozostałe wpisy przy braku miejsca (wolne poniżej `min(400 znaków, 15% limitu)`) trafiają przy synchronizacji od najstarszego, po skopiowaniu do skrzynki skarbca, do `<profil>/archiwum-pamieci.md`, aż wolne będzie co najmniej `min(1200 znaków, 35% limitu)` (`wiedza.odchudz_pamiec`, `progi_pamieci`; bez jawnego limitu w `config.yaml` zawór nie rusza pamięci). `wersja` = sha256 pliku z odczytu: inna na dysku = 409 `zmieniona` z aktualnym
 stanem (nic nie zapisane). Wpis pusty = 400 `pusty_wpis`; powtórzony, z sekretem, z linią „§” rozbijającą separator albo
-zatrzymany przez skaner zagrożeń Hermesa (`tools/threat_patterns`, gdy dashboard go ma) = 400 `zly_wpis`; ponad limit = 400
-`limit`. Po zapisie lustro, szkic nowych wpisów, indeks, wpis w LOG i punkt zapisu (gdy skarbiec wolny). Jarvo widzi zmianę
+zatrzymany przez skaner zagrożeń Hermesa (`approval/threat_patterns`, starszy Hermes `tools/threat_patterns`) = 400
+`zly_wpis`; ponad limit = 400 `limit`. Skaner, którego nie ma albo który się wywraca, to 503 `skaner_niedostepny`
+(komunikat po polsku i angielsku), a zapis czeka. Ponowiony zapis tej samej listy ze starą wersją to sukces; awaria lustra
+po zapisaniu pamięci daje 200 z `lustro: false`, a notatkę nadrabia najbliższa synchronizacja. Po zapisie lustro, szkic nowych wpisów, indeks, wpis w LOG i punkt zapisu (gdy skarbiec wolny). Jarvo widzi zmianę
 od następnej rozmowy (Hermes czyta pamięć na starcie sesji). Test `tests/test_wiedza_mozg.py` sprawdza to z prawdziwym
 `MemoryStore` Hermesa (gdy jest zainstalowany): plik z PUT czyta się bez dryfu, a zapis Hermesa ma te same bajty co nasz.
 
@@ -660,6 +662,9 @@ Trasy pod `/api/plugins/jarvo-wiedza/`: `GET /note`, `GET /graph`, `GET /search`
 i `PUT /pamiec/{memory|user}`.
 
 Mózg pokazuje graf, treść notatek i wyniki wyszukiwania. Uwaga do notatki trafia do skrzynki jako szkic.
+`GET /graph` stoi gotowy w pamięci procesu, dopóki nie zmieni się skarbiec, i ma `ETag` z położenia skarbca i treści
+(to samo `If-None-Match` = 304). Węzeł głównego tematu (`tematy/<nazwa>` i `brands/<marka>/tematy/<nazwa>`, bez hubów,
+połączonych i wycofanych) niesie `opis` (najnowsze obowiązujące ustalenie albo stan) i `temat` {`ostatni`, `marka`}.
 Panel pozwala też czytać i edytować pamięć agenta. Zapis chroni `ochrona.py` z HQ
 ([HQ.md §3](HQ.md#3-bezpieczeństwo)): wymaga sesji i nagłówka `X-Jarvo-Request: 1`.
 

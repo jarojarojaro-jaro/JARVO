@@ -2284,10 +2284,21 @@ Wiedza Jarva w aplikacji, poukładana w kilka głównych części (19.11 właśc
 w które wchodzą wszystkie notatki”), od 22.11 jako jedna mapa-neuron (właściciel: „widać od razu wszystkie kropki
 i jak się klika, to przybliża na te kropki”, „niech będzie neural, to wszystko połączone… każda sekcja swój kolor…
 jak się łączą, to gradientowo… smooth”, „jak się kliknie na pojedynczą notatkę, to niech się otworzy jej page już
-z tekstem i jakieś edytuj”). Pakiet `mozg` ładuje się po wejściu w widok albo w tle po starcie aplikacji. Mapa źródła
-(węzły, linki, sąsiedzi) zostaje w pamięci karty (`MOZG_DANE`): ponowne wejście w Mózg rysuje ją od razu, a świeży graf
-z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: węzły z datami, liczba linków).
+z tekstem i jakieś edytuj”). Pakiet `mozg` ładuje się po wejściu w widok albo w tle po starcie aplikacji, a w spokojnej
+chwili pobiera też graf (`przygotuj_mozg`). Graf źródła zostaje w pamięci karty (`MOZG_DANE`): ponowne wejście pokazuje
+spis od razu, a skarbiec pyta z `If-None-Match` i bez zmian dostaje puste 304. Układ mapy liczy się po pierwszej klatce,
+kawałkami po 6 ms (`neuronKawalki`), a płótno powstaje po nim; na telefonie dopiero po wyjściu ze spisu. Dotknięcie wiersza
+i szukanie nie czekają na mapę; szukanie wpisane przed grafem mówi, że notatki się wczytują, i pokazuje wyniki samo.
 
+- **Wejście.** Sam `#/mozg` pokazuje spis (`MozgWejscie`): **Główne tematy** (ogólne i marek, ostatnio ruszane na górze:
+  nazwa, data, marka, jedno zdanie), pod nimi **Działy** z opisem i liczbą notatek, „Najważniejsze →” (hub skarbca)
+  i przełącznik wiedzy wbudowanej. Na komputerze mapa stoi obok spisu, na telefonie spis zajmuje cały ekran, a mapa
+  otwiera się po wejściu w dział. Główny temat otwiera się na stanie i decyzjach; ×, Esc i klik w tło wracają do spisu.
+- **Zmiany bez przeładowania.** Silnik nadaje `mozg.zmiana` do 2 s po zapisie w skarbcu (`mozg_zrodla.Zmiany`: czasy
+  katalogów i plików tematów, bez czytania notatek, tylko przy otwartej karcie). Mózg pyta wtedy o graf, otwartą notatkę
+  i wyniki od nowa, tak samo po `reset` strumienia, powrocie karty z tła i powrocie sieci. Nieudane odświeżenie zostawia
+  poprzedni stan i mówi o tym z „Spróbuj ponownie”. Notatka działu poprawiona w miejscu (Obsidian) wchodzi przy
+  następnym takim pytaniu, nie sama.
 - **Kod.** `hq/web/src/63-mozg.js` (widok `MozgWidok`, części, grupy, strona notatki `MozgStrona`, „Edytuj”
   (`MozgUwaga`, `MozgPamiec`), szukanie; czyste funkcje `mozgMapa`, `mozgSekcje`, `mozgKolejnosc`, `mozgSzukaj`,
   `mozgWiki`, `mozgStan`/`mozgHash`, `mozgWstecz`, `mozgPamiec`, `mozgBladPamieci`, `mozgProsba`, `mozgSpis`, `mozgFiltr`)
@@ -2299,7 +2310,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   „Wiedza wbudowana w grafie”: kopia dokumentacji `zrodla/jarvo-repo/`, węzły skilli, zasiane i nietknięte notatki
   księgi błędów). Mózg domyślnie ich nie pokazuje i nie liczy (`mozgFiltr`): mapa, liczba notatek i połączeń
   w nagłówku, liczba w środku mapy, części, „Najważniejsze”, dymki i szukanie biorą tylko notatki właściciela i zespołu
-  oraz połączenia między nimi, a część bez żadnej takiej notatki znika z mapy. Na wejściu w lewym dolnym rogu stoi
+  oraz połączenia między nimi, a część bez żadnej takiej notatki znika z mapy. Na dole spisu stoi
   cichy przełącznik **Wiedza wbudowana (N)** (`.j-mozg-wbud`, `aria-pressed`), który pokazuje całość; wybór zostaje
   w pamięci przeglądarki (`Pamiec`, klucz `jarvo.mozg.wbudowane.v1`). Link do notatki wbudowanej (z rozmowy, z treści
   innej notatki) otwiera ją także przy wyłączonym przełączniku. Dopóki właściciel nie ma własnej notatki w `user/`,
@@ -2309,7 +2320,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   pamięć i Twoje poprawki), **Ty** (`user`: profil, decyzje i to, co Jarvo o Tobie pamięta), **Projekty i marki**
   (`projekty`, `brands`, `inspiracje`), **Zespół** (`agenci`, a cały `fleet` jedną ostatnią grupą **Umiejętności**),
   **Firmy i narzędzia** (`podmioty`), **Lekcje i błędy** (`pojecia`, `bledy`), **Rozmowy i briefy** (`rozmowy`,
-  `briefy`); z boku, drugorzędnie, **Dokumentacja i źródła** (`zrodla`, `skrzynka`, pliki w korzeniu) i **Archiwum**
+  `briefy`), **Główne tematy** (`tematy`; temat marki stoi przy swojej marce); z boku, drugorzędnie, **Dokumentacja i źródła** (`zrodla`, `skrzynka`, pliki w korzeniu) i **Archiwum**
   (`archiwum`: wycofane i zastąpione, w układzie dawnej ścieżki). `MOZG_KATEGORIE` obejmuje dokładnie foldery
   `wiedza.py FOLDERY_SKARBCA` (jedna definicja folderów; test `test_czesci_mozgu_zgodne_z_folderami_skarbca` pilnuje,
   żeby nowy folder skarbca dostał część, a tożsamość była pierwsza i archiwum drugorzędne). Folder spoza listy jest
@@ -2346,8 +2357,8 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   najważniejszych notatek w kadrze (do 18, bez nachodzenia, z obwódką dla czytelności). Klik w tło albo Esc: poziom
   wyżej, klik w środek: cały mózg. Kółko przybliża i oddala płynnie wokół kursora (lot 0,26 s, kolejne obroty liczą
   od celu), przeciąganie przesuwa, dwa palce przybliżają.
-  Okruszki u góry (Mózg › część › grupa). Na wejściu nad mapą tylko szukanie i „Najważniejsze →” (hub skarbca) w prawym
-  górnym rogu; w części i grupie w lewym dolnym rogu karta poziomu: „Wstecz”, nazwa i liczba, jedno zdanie i „Przegląd tej części →” (hub części albo grupy). Stan w hashu
+  Okruszki u góry (Mózg › część › grupa). Na wejściu szukanie i spis („Wejście” wyżej);
+  w części i grupie w lewym dolnym rogu karta poziomu: „Wstecz”, nazwa i liczba, jedno zdanie i „Przegląd tej części →” (hub części albo grupy). Stan w hashu
   `#/mozg?k=<część>&g=<grupa>&o=<notatka>&z=<źródło>` (trasa aplikacji widzi `#/mozg`, parametry czyta tylko Mózg).
   Ukryta lista części, grup i notatek grupy (`.j-sr`) dla czytnika ekranu; po zmianie poziomu fokus na nazwie w karcie.
 - **„Wstecz”** (← z podpisem miejsca, do którego wraca) w nagłówku notatki i na poziomie części/grupy: poprzedni
@@ -2386,7 +2397,8 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   da się zapisać. 409 („zmieniona”: Jarvo albo inna karta zmieniła pamięć) mówi to wprost z „Wczytaj ponownie”, 400
   `limit`/`pusty_wpis`/`zly_wpis` (powtórzony, sekret, „§”, skaner Hermesa) swoim zdaniem, a gdy serwer poda `indeks`,
   zdanie zaczyna się od „Wpis N:” i to pole ma `aria-invalid`; 503 `zajeta` (Hermes akurat pisze): „spróbuj za
-  chwilę”. Po zapisie: „Zapisano. Jarvo zobaczy zmianę od następnej rozmowy.”,
+  chwilę”; 503 `skaner_niedostepny` (kontrola wpisów Hermesa nie odpowiada): nic nie zapisano, tekst zostaje w edytorze,
+  a „Zapisz” ponawia. Po zapisie: „Zapisano. Jarvo zobaczy zmianę od następnej rozmowy.”,
   od nowa mapa, notatka i wyniki szukania (indeks się zmienia). Esc w edytorze bez zmian zamyka edytor, ze zmianami
   nic nie robi; Ctrl+Enter zapisuje. `edycja: repo` (SOUL, ZASADY, KRYTYCZNE, mapa): „Edytuj” wpisuje
   „Zmiana w <plik>: ” na początek szkicu nowej rozmowy (adresat domyślny, czyli Jarvo; bez dubla przy drugim
@@ -2412,7 +2424,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   otwartej stronie notatki ani `prefers-reduced-motion` (wtedy też bez lotów kamery i impulsów). W spoczynku CPU 0.
   Utrata kontekstu WebGL: bufory budują się od nowa po odzyskaniu; bez WebGL komunikat,
   szukanie i strony notatek działają.
-- **Telefon (≤ 700 px kontenera):** mapa na cały ekran, szukanie i karta poziomu węższe, strona notatki na cały
+- **Telefon (≤ 700 px kontenera):** na wejściu spis, głębiej mapa na cały ekran, szukanie i karta poziomu węższe, strona notatki na cały
   ekran; przeciąganie przesuwa, dwa palce przybliżają.
 ### Podagenci omp i prace w tle
 

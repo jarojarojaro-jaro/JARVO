@@ -13,11 +13,28 @@
 // zwarty układ (22.11 właściciel: „czemu tak daleko… bardziej compacted”): skupiska tuż za ciałem komórki
 const NEURON = { soma: 56, pien: 16, krok: 6.6, przerwa: 9, wloknoKroki: 2, maksNapisow: 18 };
 
+// Długa praca (generator) w porcjach po kilka ms: między nimi przeglądarka rysuje i przewija. Pierwsza porcja rusza po
+// najbliższej klatce, więc nigdy jej nie opóźnia. Oddaje funkcję, która przerywa pracę.
+const NEURON_PORCJA_MS = 6;
+function neuronKawalki(praca, gotowe) {
+  let zywy = true;
+  const porcja = () => {
+    if (!zywy) return;
+    const koniec = performance.now() + NEURON_PORCJA_MS;
+    let krok;
+    do krok = praca.next(); while (!krok.done && performance.now() < koniec);
+    if (krok.done) gotowe(krok.value); else setTimeout(porcja, 0);
+  };
+  requestAnimationFrame(() => setTimeout(porcja, 0));
+  return () => { zywy = false; };
+}
+
 // ------------------------------------------------------------------------------------------------------- układ
 // mapa (mozgMapa) → { czesci, kropki, byId, linki, bb }. Część: kąt na okręgu (szerokość wycinka z pierwiastka liczby
 // notatek), węzeł J na końcu pnia, grupy w rzędach łuków za J (największa w środku), w grupie słonecznik notatek
 // w kolejności `kolejnosc(grupa)` (pierwsza w środku). Notatki części bez grupy (hub części) siedzą przy J.
-function neuronUklad(mapa, linki, kolejnosc) {
+// Generator: `yield` to miejsce, w którym neuronKawalki może oddać wątek.
+function* neuronUklad(mapa, linki, kolejnosc) {
   const { soma, pien, krok, przerwa } = NEURON;
   const czesci = mapa.kat.filter((d) => d.ile > 0), wagi = czesci.map((d) => 0.8 + Math.sqrt(d.ile)), suma = wagi.reduce((a, b) => a + b, 0) || 1;
   const kropki = [], byId = new Map(), wynik = [];
@@ -28,11 +45,12 @@ function neuronUklad(mapa, linki, kolejnosc) {
     kropki.push(kr); byId.set(n.id, kr);
   });
   let kat = -Math.PI / 2 - (Math.PI * wagi[0]) / suma;
-  czesci.forEach((d, p) => {
+  for (const [p, d] of czesci.entries()) {
     const wycinek = (2 * Math.PI * wagi[p]) / suma, a = kat + wycinek / 2;
     kat += wycinek;
     const ca = Math.cos(a), sa = Math.sin(a), J = { x: (soma + pien) * ca, y: (soma + pien) * sa };
-    const grupy = d.grupy.map((g, i) => ({ k: g.k, nazwa: g.nazwa, ile: g.ile, wezly: kolejnosc(g), i, r: promien(g.wezly.length) }));
+    const grupy = [];
+    for (const [i, g] of d.grupy.entries()) { grupy.push({ k: g.k, nazwa: g.nazwa, ile: g.ile, wezly: kolejnosc(g), i, r: promien(g.wezly.length) }); yield; }
     // rzędy: każdy rząd to łuk o promieniu R, zapełniany do szerokości wycinka (z zapasem na przerwę między częściami),
     // środek rzędu na osi części; grupa szersza niż wycinek odsuwa swój rząd od środka, aż się w nim zmieści
     const rzedy = [], dostepny = Math.max(0.35, wycinek * 0.8);
@@ -57,11 +75,13 @@ function neuronUklad(mapa, linki, kolejnosc) {
     slonecznik(luzem, J.x, J.y, p, -1);
     const pk = kropki.filter((k) => k.p === p), zasieg = Math.max(...grupy.map((g) => Math.hypot(g.x, g.y) + g.r), soma + pien);
     wynik.push({ k: d.k, d, p, a, J, grupy, zasieg, bb: neuronBb(pk.map((k) => [k.x, k.y]).concat([[J.x, J.y]]), 10) });
-  });
+    yield;
+  }
   for (const cz of wynik) for (const g of cz.grupy) g.bb = neuronBb(kropki.filter((k) => k.p === cz.p && k.g === g.i).map((k) => [k.x, k.y]), 6);
   // linki bez kierunku i bez dubli; tylko między narysowanymi notatkami
   const pary = new Map();
   for (const l of linki) {
+    yield;
     const a = byId.get(l.z), b = byId.get(l.do);
     if (!a || !b || a === b) continue;
     const k = a.id < b.id ? a.id + "\n" + b.id : b.id + "\n" + a.id;
@@ -168,6 +188,7 @@ function utworzNeuron(pudlo, o) {
   const bezRuchu = matchMedia("(prefers-reduced-motion: reduce)");
   let W = 1, H = 1, dpr = 1, u = null, kolory = [], prog = null, bufory = null, raf = 0, ostatnia = 0, zywy = true;
   const kam = { x: 0, y: 0, k: 1 }, stan = { fok: -1, grupa: -1, wybrana: null, nad: null, nadP: -1, traf: null, mysz: null };
+  let przerwij = () => {};   // budowa włókien w toku
   let dymek = "";   // ostatnio zgłoszona karta pod kursorem (o.dymek), żeby nie zgłaszać co klatkę tego samego
   let lot = null, napisy = [], t0 = performance.now(), k0 = 1;
 
@@ -188,21 +209,9 @@ function utworzNeuron(pudlo, o) {
   function zbuduj() {
     if (!gl || !u) return;
     if (!prog) prog = { linia: program(NEURON_VS_LINIA, NEURON_FS_LINIA), kropka: program(NEURON_VS_KROPKA, NEURON_FS_KROPKA) };
+    przerwij();
     if (bufory) for (const b of [bufory.linie, bufory.kropki]) gl.deleteBuffer(b);
     const kol = (p) => kolory[p % kolory.length] || [0.7, 0.7, 0.7];
-    // włókna: gl.LINES, wierzchołek = x, y, r, g, b, t, faza, części (pa*64+pb); zakres każdej notatki do podświetlenia
-    const L = [], zakresy = new Map();
-    const dodajZakres = (id, od, ile) => { if (!zakresy.has(id)) zakresy.set(id, []); zakresy.get(id).push(od, ile); };
-    for (const [a, b] of u.linki) {
-      const pk = neuronTrasa(u, a, b), ca = kol(a.p), cb = kol(b.p), faza = Math.random(), pp = a.p * 64 + b.p, od = L.length / 9;
-      for (let i = 0; i < pk.length - 1; i++) for (const j of [i, i + 1]) {
-        const t = j / (pk.length - 1);
-        L.push(pk[j][0], pk[j][1], ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t, ca[2] + (cb[2] - ca[2]) * t, t, faza, pp);
-        L.push(0);   // wyrównanie do 9 pól (miejsce na przyszłe pole bez zmiany kroku)
-      }
-      const ile = L.length / 9 - od;
-      dodajZakres(a.id, od, ile); dodajZakres(b.id, od, ile);
-    }
     const K = [];
     const maks = Math.max(1, ...u.kropki.map((k) => k.waga));
     for (const k of u.kropki) {
@@ -212,8 +221,32 @@ function utworzNeuron(pudlo, o) {
       k.r = 1.4 + 2.8 * w;
       K.push(k.x, k.y, c[0] * (0.72 + 0.28 * w), c[1] * (0.72 + 0.28 * w), c[2] * (0.72 + 0.28 * w), k.r, k.p);
     }
-    bufory = { linie: bufor(new Float32Array(L)), nLinie: L.length / 9, kropki: bufor(new Float32Array(K)), nKropki: K.length / 7, zakresy };
+    bufory = { linie: null, nLinie: 0, zakresy: new Map(), kropki: bufor(new Float32Array(K)), nKropki: K.length / 7 };
     siatka();
+    // włókna widać dopiero przy najechaniu i otwartej notatce, a to większość pracy: dochodzą kawałkami po kropkach
+    przerwij = neuronKawalki(wlokna(u, kol), (w) => {
+      Object.assign(bufory, { linie: bufor(w.dane), nLinie: w.dane.length / 8, zakresy: w.zakresy });
+      zamow();
+    });
+  }
+  // gl.LINES, wierzchołek = x, y, r, g, b, t, faza, części (pa*64+pb); zakres każdej notatki do podświetlenia
+  function* wlokna(uklad, kol) {
+    let L = new Float32Array(1 << 16), n = 0;
+    const zakresy = new Map();
+    const dodajZakres = (id, od, ile) => { if (!zakresy.has(id)) zakresy.set(id, []); zakresy.get(id).push(od, ile); };
+    for (const [a, b] of uklad.linki) {
+      const pk = neuronTrasa(uklad, a, b), ca = kol(a.p), cb = kol(b.p), faza = Math.random(), pp = a.p * 64 + b.p, od = n / 8, ile = 2 * (pk.length - 1);
+      if (n + ile * 8 > L.length) { const stare = L; L = new Float32Array(stare.length * 2); L.set(stare); }
+      for (let i = 0; i < pk.length - 1; i++) for (let j = i; j <= i + 1; j++) {
+        const t = j / (pk.length - 1);
+        L[n++] = pk[j][0]; L[n++] = pk[j][1];
+        L[n++] = ca[0] + (cb[0] - ca[0]) * t; L[n++] = ca[1] + (cb[1] - ca[1]) * t; L[n++] = ca[2] + (cb[2] - ca[2]) * t;
+        L[n++] = t; L[n++] = faza; L[n++] = pp;
+      }
+      dodajZakres(a.id, od, ile); dodajZakres(b.id, od, ile);
+      yield;
+    }
+    return { dane: L.subarray(0, n), zakresy };
   }
 
   // ---- siatka do trafień (świat, komórka 24)
@@ -307,18 +340,19 @@ function utworzNeuron(pudlo, o) {
     gl.uniform1f(L.uni.uFok, stan.fok); gl.uniform1f(L.uni.uNad, nadP); gl.uniform1f(L.uni.uCzas, czas); gl.uniform1f(L.uni.uPuls, puls);
     const wiaz = (b) => {
       gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.enableVertexAttribArray(L.atr.p); gl.vertexAttribPointer(L.atr.p, 2, gl.FLOAT, false, 36, 0);
-      gl.enableVertexAttribArray(L.atr.c); gl.vertexAttribPointer(L.atr.c, 3, gl.FLOAT, false, 36, 8);
-      gl.enableVertexAttribArray(L.atr.m); gl.vertexAttribPointer(L.atr.m, 3, gl.FLOAT, false, 36, 20);
+      gl.enableVertexAttribArray(L.atr.p); gl.vertexAttribPointer(L.atr.p, 2, gl.FLOAT, false, 32, 0);
+      gl.enableVertexAttribArray(L.atr.c); gl.vertexAttribPointer(L.atr.c, 3, gl.FLOAT, false, 32, 8);
+      gl.enableVertexAttribArray(L.atr.m); gl.vertexAttribPointer(L.atr.m, 3, gl.FLOAT, false, 32, 20);
     };
     // w spoczynku same kropki; włókna tylko najechanej części albo kropki (i otwartej notatki)
-    wiaz(bufory.linie); gl.uniform1f(L.uni.uWsz, 1); gl.uniform1f(L.uni.uMocne, 0);
+    if (bufory.linie) wiaz(bufory.linie);
+    gl.uniform1f(L.uni.uWsz, 1); gl.uniform1f(L.uni.uMocne, 0);
     const jasne = stan.nad || stan.wybrana;
     if (jasne && bufory.zakresy.has(jasne)) {
       gl.uniform1f(L.uni.uMocne, 1); gl.uniform1f(L.uni.uFok, -1); gl.uniform1f(L.uni.uNad, -1); gl.uniform1f(L.uni.uA, 0.35);
       const z = bufory.zakresy.get(jasne);
       for (let i = 0; i < z.length; i += 2) gl.drawArrays(gl.LINES, z[i], z[i + 1]);
-    } else if (nadP >= 0) {
+    } else if (nadP >= 0 && bufory.linie) {
       gl.uniform1f(L.uni.uWsz, 0); gl.uniform1f(L.uni.uA, Math.min(0.2, 7 / Math.sqrt(u.linki.length + 1)));
       gl.drawArrays(gl.LINES, 0, bufory.nLinie);
     }
@@ -334,19 +368,18 @@ function utworzNeuron(pudlo, o) {
   }
 
   const css = (k) => `rgb(${kolory[k % kolory.length].map((v) => Math.round(v * 255)).join(",")})`;
-  function napis(t, x, y, { font, kolor, wyr = "left", tlo = false, cel: c = null, pad = 4 }) {
+  function napis(t, x, y, { font, kolor, wyr = "left", cel: c = null, pad = 4 }) {
     x2.font = font;
-    const w = x2.measureText(t).width, x0 = wyr === "center" ? x - w / 2 : wyr === "right" ? x - w : x, h = parseFloat(font.match(/(\d+(?:\.\d+)?)px/)[1]);
+    const w = x2.measureText(t).width, x0 = wyr === "center" ? x - w / 2 : x, h = parseFloat(font.match(/(\d+(?:\.\d+)?)px/)[1]);
     const r = { x0: x0 - pad, y0: y - h * 0.8 - pad, x1: x0 + w + pad, y1: y + h * 0.3 + pad, cel: c };
-    if (napisy.some((n) => r.x0 < n.x1 && r.x1 > n.x0 && r.y0 < n.y1 && r.y1 > n.y0) && !tlo) return null;
-    if (tlo) { x2.fillStyle = "rgba(8,9,12,.86)"; x2.fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0); }
+    if (napisy.some((n) => r.x0 < n.x1 && r.x1 > n.x0 && r.y0 < n.y1 && r.y1 > n.y0)) return null;
     x2.textAlign = "left";
-    if (!tlo) { x2.lineJoin = "round"; x2.lineWidth = 4; x2.strokeStyle = "rgba(0,0,0,.85)"; x2.strokeText(t, x0, y); }
+    x2.lineJoin = "round"; x2.lineWidth = 4; x2.strokeStyle = "rgba(0,0,0,.85)"; x2.strokeText(t, x0, y);
     x2.fillStyle = kolor; x2.fillText(t, x0, y);
     napisy.push(r);
     return r;
   }
-  function rysuj2D(czas) {
+  function rysuj2D() {
     x2.setTransform(dpr, 0, 0, dpr, 0, 0);
     x2.clearRect(0, 0, W, H);
     napisy = [];
@@ -393,7 +426,7 @@ function utworzNeuron(pudlo, o) {
       x2.font = `600 ${fN}px ${font}`; const wn = x2.measureText(nazwa).width; x2.font = `500 ${fL}px ${mono}`; const wl = x2.measureText(ile).width;
       const cala = 14 + wn + 8 + wl;
       let x0 = wyr === "center" ? x - cala / 2 : wyr === "right" ? x - cala : x;
-      if (waski()) x0 = Math.max(8, Math.min(W - cala - 8, x0));
+      if (waski() || stan.fok < 0) x0 = Math.max(8, Math.min(W - cala - 8, x0));
       let r = { x0: x0 - 6, y0: y - 16, x1: x0 + cala + 6, y1: y + 8, cel: { czesc: cz.p } };
       for (let i = 0; i < 4 && napisy.some((n) => r.x0 < n.x1 && r.x1 > n.x0 && r.y0 < n.y1 && r.y1 > n.y0); i++) {
         const dy = sa >= 0 ? 22 : -22; y += dy; r = { ...r, y0: r.y0 + dy, y1: r.y1 + dy };
@@ -447,7 +480,7 @@ function utworzNeuron(pudlo, o) {
       if (t >= 1) lot = null;
     }
     const czas = (teraz - t0) / 1000;
-    rysujGL(czas); rysuj2D(czas);
+    rysujGL(czas); rysuj2D();
     ostatnia = teraz;
     if (lot) zamow();
     else if (!bezRuchu.matches && !document.hidden && (stan.nad || stan.nadP >= 0))
@@ -468,7 +501,7 @@ function utworzNeuron(pudlo, o) {
     zamow();
   }
   const zd = {
-    pointerdown: (e) => { c2.setPointerCapture && c2.setPointerCapture(e.pointerId); wsk.set(e.pointerId, poz(e)); ciag = { p: poz(e), kam: { ...kam }, d: null }; klikOk = true; },
+    pointerdown: (e) => { c2.setPointerCapture && c2.setPointerCapture(e.pointerId); const p = poz(e); wsk.set(e.pointerId, p); ciag = { p, d: null }; klikOk = true; },
     pointermove: (e) => {
       const p = poz(e);
       if (wsk.has(e.pointerId)) {
@@ -519,7 +552,7 @@ function utworzNeuron(pudlo, o) {
   });
   ro.observe(pudlo);
   document.addEventListener("visibilitychange", zamow);
-  const utrata = (e) => { e.preventDefault(); prog = null; bufory = null; };
+  const utrata = (e) => { e.preventDefault(); przerwij(); prog = null; bufory = null; };
   const powrot = () => { zbuduj(); zamow(); };
   cgl.addEventListener("webglcontextlost", utrata); cgl.addEventListener("webglcontextrestored", powrot);
   rozmiar();
@@ -543,7 +576,7 @@ function utworzNeuron(pudlo, o) {
       if (zmiana) lec(cel(), animuj ? 900 : 0); else zamow();
     },
     zniszcz() {
-      zywy = false; if (raf) cancelAnimationFrame(raf);
+      zywy = false; przerwij(); if (raf) cancelAnimationFrame(raf);
       ro.disconnect(); document.removeEventListener("visibilitychange", zamow);
       for (const [n, f] of Object.entries(zd)) c2.removeEventListener(n, f);
       const ext = gl && gl.getExtension("WEBGL_lose_context"); if (ext) ext.loseContext();

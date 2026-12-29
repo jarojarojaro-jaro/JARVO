@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 _HERE = Path(__file__).resolve().parent
 
@@ -89,8 +89,16 @@ async def note(path: str):
 
 
 @router.get("/graph")
-async def graph():
-    return await _w(PANEL.graph)
+async def graph(request: Request):
+    """Graf skarbca z pamięci procesu (Panel.graf_gotowy) z `ETag`; to samo `If-None-Match` = 304 bez ciała."""
+    graf = await _w(PANEL.graf_gotowy)
+    naglowki = {"ETag": graf.etag, "Vary": "Accept-Encoding", "Cache-Control": "private, no-cache"}
+    znane = (e.strip().removeprefix("W/") for e in request.headers.get("if-none-match", "").split(","))
+    if graf.etag in znane:
+        return Response(status_code=304, headers=naglowki)
+    if "gzip" in request.headers.get("accept-encoding", "").lower():
+        return Response(graf.gzip, media_type="application/json", headers={**naglowki, "Content-Encoding": "gzip"})
+    return Response(graf.dane, media_type="application/json", headers=naglowki)
 
 
 @router.get("/search")
@@ -138,7 +146,8 @@ async def pamiec(profil: str = ""):
 async def zapisz_pamiec(cel: str, request: Request, profil: str = ""):
     """Wpisy pamięci agenta `profil` (agent floty z wiedza-agenci.json, domyślnie Jarvo) z Mózgu: {"wpisy": [str], "wersja":
     sha256 z GET}. 409 {"blad": {"kod": "zmieniona", "aktualna"}} gdy plik zmienił się od odczytu, 400 {"blad": {"kod":
-    "limit" | "pusty_wpis" | "zly_wpis"}}, 503 `zajeta`; profil spoza floty 400, niezainstalowany 404."""
+    "limit" | "pusty_wpis" | "zly_wpis"}}, 503 `zajeta` i `skaner_niedostepny` (komunikat po polsku i angielsku); profil
+    spoza floty 400, niezainstalowany 404. Zapisana pamięć, której notatka w skarbcu jeszcze czeka: 200 z `lustro: false`."""
     try:
         body = await request.json()
     except ValueError:

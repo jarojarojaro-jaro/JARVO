@@ -19,11 +19,13 @@
   jego rozmowę ze szkicem prośby o zmianę.
 - Adresy (`notatka_url`, `widok_3d`) tylko http(s); `notatka_url` z `{id}` (identyfikator notatki, kodowany w URL).
 - Odczyt tylko z karty panelu (`Sec-Fetch-Site` same-origin/none), jak trasy rozmów.
+- **`Zmiany`**: czujnik skarbca dla zdarzenia strumienia `mozg.zmiana` (runda silnika co 2 s, tylko przy otwartej karcie).
 Testy: tests/test_mozg_zrodla.py.
 """
 
 import asyncio
 import json
+import os
 import re
 from pathlib import Path
 from typing import Callable
@@ -211,6 +213,62 @@ class Zrodla:
             koniec = t.find("\n---\n", 4)
             t = t[koniec + 5:] if koniec >= 0 else t
         return {"id": nid, "tresc": t}
+
+
+class Zmiany:
+    """Czy skarbiec zmienił się od poprzedniej rundy. Nie czyta notatek ani nie przegląda całego skarbca: zapis w skarbcu
+    podmienia plik, więc nowa, zmieniona i usunięta notatka zmienia czas swojego katalogu, a runda pyta tylko o katalogi
+    (listę odświeża, gdy któryś się zmienił). Pliki głównych tematów liczą się osobno, także poprawione w miejscu
+    (Obsidian). Surowy materiał (`zrodla/`, `skrzynka/`) i katalogi z kropką nie wchodzą na mapę, więc są pominięte."""
+
+    POMIJANE = frozenset({"zrodla", "skrzynka"})
+
+    def __init__(self, skarbiec: Path):
+        self.skarbiec = Path(skarbiec)
+        self._katalogi: list[str] = []
+        self._stan: tuple | None = None
+
+    def runda(self) -> bool:
+        """True przy zmianie i przy pierwszym pytaniu: karta mogła wczytać graf, zanim czujnik ruszył."""
+        czasy = self._czasy()
+        if self._stan is None or czasy != self._stan[0]:
+            self._katalogi = self._przejrzyj()
+            czasy = self._czasy()
+        stan = (czasy, self._tematy())
+        zmiana, self._stan = stan != self._stan, stan
+        return zmiana
+
+    def _czasy(self) -> tuple:
+        wynik = []
+        for k in self._katalogi:
+            try:
+                wynik.append((k, os.stat(k).st_mtime_ns))
+            except OSError:
+                wynik.append((k, 0))
+        return tuple(wynik)
+
+    def _przejrzyj(self) -> list[str]:
+        korzen = str(self.skarbiec)
+        wynik = []
+        for katalog, podkatalogi, _pliki in os.walk(korzen):
+            podkatalogi[:] = [d for d in podkatalogi if not d.startswith(".") and not (katalog == korzen and d in self.POMIJANE)]
+            wynik.append(katalog)
+        return wynik or [korzen]
+
+    def _tematy(self) -> tuple:
+        wynik = []
+        for k in self._katalogi:
+            if os.path.basename(k) != "tematy":
+                continue
+            try:
+                with os.scandir(k) as wpisy:
+                    for w in wpisy:
+                        if w.name.endswith(".md"):
+                            st = w.stat()
+                            wynik.append((w.path, st.st_mtime_ns, st.st_size))
+            except OSError:
+                continue                    # plik podmieniany w tej chwili: następna runda
+        return tuple(sorted(wynik))
 
 
 def dolacz(router, *, konfig: Path, log: Callable[[str], None] | None = None) -> Zrodla:

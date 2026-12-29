@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -58,6 +59,11 @@ def _hermes_python() -> tuple[Path, Path] | None:
 def dane(tmp_path, monkeypatch):
     """Układ danych natywnych: <dane>/jarvo/{knowledge,state}, <dane>/profiles/jarvo/memories, build/wiedza/tozsamosc."""
     monkeypatch.setenv("WIEDZA_DZIS", "2026-11-20")
+    # skaner Hermesa, który nic nie znajduje: bez niego zapis pamięci czeka (kontrola: tests/test_mozg_spis.py)
+    skaner = types.ModuleType("approval.threat_patterns")
+    skaner.first_threat_message = lambda tekst, scope: None
+    monkeypatch.setitem(sys.modules, "approval", types.ModuleType("approval"))
+    monkeypatch.setitem(sys.modules, "approval.threat_patterns", skaner)
     monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
     monkeypatch.delenv("JARVO_STATE_DIR", raising=False)
     d = tmp_path / "dane"

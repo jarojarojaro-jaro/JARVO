@@ -1,11 +1,17 @@
 """API widoku Mózg: notatki, graf, wyszukiwanie, uwagi do notatek i pamięć agentów."""
 from __future__ import annotations
 
+import gzip
+import hashlib
+import importlib
 import importlib.util
+import json
 import re
+import sqlite3
 import sys
+import threading
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, NamedTuple, Optional
 
 _HERE = Path(__file__).resolve().parent
 
@@ -24,6 +30,35 @@ def _lib():
     raise ImportError("jarvo-wiedza: brak wiedza.py")
 
 
+def _tematy():
+    """tematy.py wtyczki (katalog wyżej w repo i w buildzie): ten sam odczyt głównych tematów co u agenta."""
+    mod = sys.modules.get("jarvo_tematy")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("jarvo_tematy", _HERE.parent / "tematy.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["jarvo_tematy"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+# główny temat: `tematy/<nazwa>` albo `brands/<marka>/tematy/<nazwa>`; huby, pliki robocze i podkatalogi to nie tematy
+TEMAT_RE = re.compile(r"(?:brands/([^/]+)/)?tematy/[^_./][^/]*")
+NIEAKTUALNY_TEMAT = ("przestarzala", "wycofana")
+_DATA_WPISU_RE = re.compile(r"^- (?:\[\[[^|\]]*\|)?(\d{4}-\d\d-\d\d(?: \d\d:\d\d(?::\d\d)?)?)")
+_ZRODLA_WPISU_RE = re.compile(r"\s*\((?:\[\[[^\]]*\]\](?:,\s*)?)+\)\s*$")
+_MAX_ZDANIA = 240
+SKANERY = ("approval.threat_patterns", "tools.threat_patterns")     # Hermes 1.0 i starszy
+SKANER_PL = "Kontrola bezpieczeństwa wpisów nie odpowiada, więc nic nie zostało zapisane. Spróbuj jeszcze raz za chwilę."
+SKANER_EN = "The entry safety check is not responding, so nothing was saved. Try again in a moment."
+
+
+class Graf(NamedTuple):
+    """Gotowa odpowiedź `/graph`."""
+    etag: str
+    dane: bytes
+    gzip: bytes
+
+
 def korzen_danych(hermes_home: str) -> Path:
     h = Path(hermes_home)
     return h.parent.parent if h.parent.name == "profiles" else h
@@ -34,6 +69,8 @@ class Panel:
         self.lib = _lib()
         self.sk = self.lib.Skarbiec(skarbiec, stan)
         self.dane = Path(dane) if dane else None
+        self._graf: Optional[tuple[tuple, Graf]] = None
+        self._zamek_grafu = threading.Lock()
 
     # ---- pomocnicze
     def _ix(self):
@@ -75,11 +112,75 @@ class Panel:
         return out
 
     def graph(self) -> dict:
+        """Graf skarbca (`Indeks.graf`); węzeł głównego tematu ma też `opis` (jedno zdanie) i `temat` {ostatni, marka}.
+        Temat połączony z innym albo wycofany zostaje zwykłą notatką."""
         ix = self._ix()
         try:
-            return ix.graf()
+            graf = ix.graf()
         finally:
             ix.zamknij()
+        for w in graf["wezly"]:
+            m = TEMAT_RE.fullmatch(w["id"]) if w["typ"] == "temat" else None
+            if m and w["status"] not in NIEAKTUALNY_TEMAT:
+                w.update(self._skrot_tematu(w["id"], m[1] or ""))
+        return graf
+
+    def _skrot_tematu(self, sciezka: str, marka: str) -> dict:
+        """Najnowsze obowiązujące ustalenie albo stan jako jedno zdanie i czas ostatniego wpisu tematu."""
+        tematy = _tematy()
+        try:
+            n = self.sk.wczytaj(sciezka)
+            reguly = tematy._reguly(n)
+        except FileNotFoundError:           # połączony albo przeniesiony w trakcie budowy grafu
+            return {}
+        except (OSError, ValueError, TypeError):
+            reguly = None                   # ręcznie zepsute pole decyzji nie zabiera tematu ze spisu
+        if reguly is None:
+            return {"temat": {"ostatni": "", "marka": marka}}
+        if n.fm.get("polaczono_z"):
+            return {}
+        sekcje = tematy._sekcje(n)
+        czasy = [m[1] for linie in sekcje.values() for linia in linie if (m := _DATA_WPISU_RE.match(linia))]
+        czasy += [str(r["czas_decyzji"]) for r in reguly]
+        tematy._odswiez_stan(sekcje, self.lib.dzis())
+        zdania = [(str(r["czas_decyzji"]), r["propozycja"] or r["cytat_wlasciciela"]) for r in reguly if not r["wycofana"]]
+        for linia in sekcje["stan"]:
+            czas, _, tekst = linia.removeprefix("- ").partition(" · ")
+            zdania.append((czas, tekst))
+        if n.fm.get("jezyk_tematu") and zdania:
+            opis = max(zdania, key=lambda z: z[0])[1]
+        elif n.fm.get("jezyk_tematu") and reguly:
+            opis = "Withdrawn, no decision in force." if n.fm["jezyk_tematu"] == "en" else "Wycofano, brak obowiązującej decyzji."
+        else:                               # temat z innego Jarva albo pisany ręcznie: jego własne streszczenie
+            opis = re.sub(r"^(?:W skrócie|In short):\s*", "", n.streszczenie)
+            opis = "" if opis == n.tytul else opis
+        opis = " ".join(self.lib.bez_markdown(_ZRODLA_WPISU_RE.sub("", str(opis or ""))).split())
+        if len(opis) > _MAX_ZDANIA:
+            opis = opis[:_MAX_ZDANIA].rsplit(" ", 1)[0] + "…"
+        return {"opis": opis, "temat": {"ostatni": max(czasy, default=""), "marka": marka}}
+
+    def _odcisk(self) -> tuple:
+        """Wszystko, z czego powstaje graf: czas i rozmiar notatek, pliki specjalne (cele linków), spis zasianych błędów
+        i dzień (stan tematu starszy niż 30 dni schodzi do dziennika)."""
+        try:
+            st = (self.sk.stan / self.lib.ZASIANE_BLEDY).stat()
+            zasiane = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            zasiane = None
+        specjalne = tuple(sorted(n for n in self.lib.PLIKI_SPECJALNE if (self.sk.root / n).is_file()))
+        return self.sk.pliki_ze_stanem(), specjalne, zasiane, self.lib.dzis()
+
+    def graf_gotowy(self) -> Graf:
+        """Graf z pamięci procesu, dopóki nie zmieni się skarbiec. Zamek trzyma się przez budowę, więc równoczesne
+        pytania budują go raz, a odcisk sprzed budowy sprawia, że zmiana w jej trakcie odbuduje graf przy następnym
+        pytaniu. ETag liczy też położenie skarbca: dwa profile o tej samej treści nie mają wspólnego znacznika."""
+        with self._zamek_grafu:
+            odcisk = self._odcisk()
+            if self._graf is None or self._graf[0] != odcisk:
+                dane = json.dumps(self.graph(), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                skrot = hashlib.sha256(str(self.sk.root).encode("utf-8", "surrogateescape") + b"\0" + dane).hexdigest()
+                self._graf = odcisk, Graf(f'"{skrot[:32]}"', dane, gzip.compress(dane, 6, mtime=0))
+            return self._graf[1]
 
     def search(self, q: str, folder: Optional[str] = None, limit: int = 12) -> List[dict]:
         ix = self._ix()
@@ -117,15 +218,20 @@ class Panel:
             raise FileNotFoundError(f"profil `{agent}` nie jest zainstalowany")
         return katalog, agent, meta
 
-    @staticmethod
-    def _skaner():
-        """Skaner zagrożeń Hermesa (tools/threat_patterns.first_threat_message, zakres strict jak przy zapisie memory):
-        wpis, który Hermes przy wczytaniu i tak zablokowałby w prompcie, odrzucamy od razu. Bez Hermesa (testy) brak skanera."""
-        try:
-            from tools.threat_patterns import first_threat_message
-        except Exception:
-            return None
-        return lambda tekst: first_threat_message(tekst, scope="strict")
+    def _skaner(self) -> Callable[[str], Optional[str]]:
+        """Skaner zagrożeń Hermesa (`first_threat_message`, zakres strict jak przy zapisie memory): wpis, który Hermes przy
+        wczytaniu i tak zablokowałby w prompcie, odrzucamy od razu. Skaner, którego nie ma albo który się wywraca, to nie
+        „brak zagrożeń”: zapis czeka (503 `skaner_niedostepny`)."""
+        def skanuj(tekst: str) -> Optional[str]:
+            blad = None
+            for nazwa in SKANERY:
+                try:
+                    return importlib.import_module(nazwa).first_threat_message(tekst, scope="strict")
+                except Exception as e:      # noqa: BLE001 - każda awaria kontroli wstrzymuje zapis
+                    blad = blad or e
+            print(f"jarvo-wiedza: skaner wpisów pamięci nie działa ({type(blad).__name__})", file=sys.stderr)
+            raise self.lib.BladPamieci("skaner_niedostepny", SKANER_PL, 503, komunikat=SKANER_PL, komunikat_en=SKANER_EN)
+        return skanuj
 
     def pamiec(self, profil: str = "") -> dict:
         """GET /pamiec?profil=: {"memory": {...}, "user": {...}} (wiedza.stan_pamieci: wpisy, limit, uzyte, wersja, zmieniono,
@@ -136,14 +242,35 @@ class Panel:
     def zapisz_pamiec(self, cel: str, wpisy, wersja: str, profil: str = "") -> dict:
         """PUT /pamiec/{cel}?profil=: zapis listy wpisów (format i blokada Hermesa, wersja = sha256 z odczytu), potem lustro
         w skarbcu (notatka pamięci agenta i szkic nowych wpisów do kompilacji), indeks, a gdy skarbiec wolny: wpis w LOG
-        i punkt zapisu. Błędy: wiedza.BladPamieci (409 zmieniona, 400 limit, pusty_wpis, zly_wpis, 503 zajeta). Agent
-        widzi zmianę od następnej rozmowy (Hermes czyta pamięć na starcie sesji)."""
+        i punkt zapisu. Błędy: wiedza.BladPamieci (409 zmieniona, 400 limit, pusty_wpis, zly_wpis, 503 zajeta,
+        skaner_niedostepny). Agent widzi zmianę od następnej rozmowy (Hermes czyta pamięć na starcie sesji).
+
+        Powtórzony zapis, którego odpowiedź nie doszła (na dysku stoi już dokładnie ta lista), to sukces, nie 409.
+        Awaria lustra po zapisaniu pamięci też nie jest błędem zapisu: wynik ma wtedy `lustro: false`, a notatkę
+        odświeży najbliższa tura agenta."""
         katalog, agent, meta = self._profil_pamieci(profil)
         if cel not in self.lib.PLIKI_PAMIECI:
             raise FileNotFoundError(f"nieznana pamięć `{cel}` (memory albo user)")
         przed = self.lib.czytaj_pamiec(self.lib.plik_pamieci(katalog, cel))["wpisy"]
-        self.lib.zapisz_pamiec(katalog, cel, wpisy, wersja, self._skaner(), meta)
-        self.lib.synchronizuj_pamiec(self.sk, katalog, agent, str((meta or {}).get("marka") or ""))
+        skaner = self._skaner()
+        try:
+            self.lib.zapisz_pamiec(katalog, cel, wpisy, wersja, skaner, meta)
+        except self.lib.BladPamieci as e:
+            if e.kod != "zmieniona" or e.dane["aktualna"]["wpisy"] != [w.replace("\r\n", "\n").strip() for w in wpisy]:
+                raise
+            self.lib.zapisz_pamiec(katalog, cel, wpisy, e.dane["aktualna"]["wersja"], skaner, meta)
+        try:
+            lustro = self._odbij_pamiec(katalog, agent, cel, meta, przed)
+        except (OSError, ValueError, sqlite3.Error) as e:
+            print(f"jarvo-wiedza: pamięć zapisana, lustro w skarbcu nie ({type(e).__name__})", file=sys.stderr)
+            lustro = False
+        wynik = self.lib.stan_pamieci(katalog, cel, meta)
+        return wynik if lustro else {**wynik, "lustro": False}
+
+    def _odbij_pamiec(self, katalog: Path, agent: str, cel: str, meta: Optional[dict], przed: List[str]) -> bool:
+        """Lustro zapisanej pamięci w skarbcu, wpis w LOG, punkt zapisu i indeks. False = stan lustra trzyma inny proces."""
+        if self.lib.synchronizuj_pamiec(self.sk, katalog, agent, str((meta or {}).get("marka") or "")).get("zajete"):
+            return False
         wynik = self.lib.stan_pamieci(katalog, cel, meta)
         kto = "Jarva" if agent == self.lib.PROFIL_TOZSAMOSCI else agent
         blok = self.lib.Blokada(self.sk.stan, 2.0)
@@ -154,9 +281,5 @@ class Panel:
                 self.sk.punkt_zapisu(f"pamięć z Mózgu: {self.lib.PLIKI_PAMIECI[cel]} {kto}")
             finally:
                 blok.zwolnij()
-        ix = self.lib.Indeks(self.sk)
-        try:
-            ix.odswiez()
-        finally:
-            ix.zamknij()
-        return wynik
+        self._ix().zamknij()
+        return True
