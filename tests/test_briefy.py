@@ -153,3 +153,22 @@ def test_blok_sedno_nie_jest_naglowkiem_decyzji(tmp_path):
     tekst, wyciete = briefy.filtruj_brief(blok + BRIEF_23, k, dt.date(2026, 11, 23))
     assert len(wyciete) == 3 and tekst.startswith("SEDNO: 1 decyzja czekają, flota stoi.\n• czeka na Ciebie: 1 decyzja\n")
     assert "Czeka na Ciebie (1 decyzja):\n1. Szukać zamiennika wyszukiwarki" in tekst
+
+
+def test_angielski_brief_duza_partia_i_ponowienie(tmp_path):
+    k, out = tmp_path / "knowledge", tmp_path / "out"
+    k.mkdir()
+    data = dt.datetime(2026, 11, 12, 8)
+    tresc = "SUMMARY: Brief B-2026-11-12. 108 decisions.\nWaiting for you:\n" + "\n\n".join(
+        f"{i}. Approve shipment {i}?" for i in range(1, 109))
+    wyjscie(out, "jarvo-daily-brief", data, tresc)
+    briefy.synchronizuj(k, out)
+    assert len(briefy.otwarte(k, data.date())) == 108
+    odp = "> Morning brief B-2026-11-12/107 · 08:00: Approve shipment 107?\n\n2 days later"
+    assert briefy.odpowiedz_z_wiadomosci(odp, "", k, data)[1] == {"B-2026-11-12/107": "2 days later"}
+    assert len(briefy.otwarte(k, data.date())) == 107
+    jutro = ("SUMMARY: Brief B-2026-11-13. 2 decisions.\nWaiting for you (2 decisions):\n"
+             "1. Send parcel? (from B-2026-11-12/107)\n2. Publish the article?")
+    tekst, usuniete = briefy.filtruj_brief(jutro, k, data.date())
+    assert [w["pozycja"] for w in usuniete] == [1]
+    assert tekst == "SUMMARY: Brief B-2026-11-13. 1 decision.\nWaiting for you (1 decision):\n1. Publish the article?"

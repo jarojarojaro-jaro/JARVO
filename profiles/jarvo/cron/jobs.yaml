@@ -34,7 +34,8 @@ jobs:
     attach_to_session: true
     prompt: >-
       Poranny brief według skilla `daily-brief` na podstawie danych powyżej oraz @@MISSIONS_DIR@@/INDEX.md.
-      Raport po polsku: SEDNO jednym zdaniem, potem najwyżej 3 punkty „• etykieta: wartość”, potem pytania do właściciela pod „Czeka na Ciebie:”, jeśli są.
+      Pisz w języku właściciela (domyślnie po polsku). SEDNO: Brief B-RRRR-MM-DD i jedno zdanie, potem najwyżej 3 punkty „• etykieta: wartość”.
+      Pod „Czeka na Ciebie:” wypisz wszystkie pytania wymagające decyzji, także po piątym. Po angielsku użyj „SUMMARY: Brief B-YYYY-MM-DD” i „Waiting for you:”.
 
   - id: jarvo-weekly-review
     name: "JARVO"

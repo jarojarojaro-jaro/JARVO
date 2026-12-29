@@ -24,13 +24,13 @@ nic nie czeka i właściciel nic nie pisał, skrypt nie budzi modelu. Po wysłan
 w skarbcu (`@@KNOWLEDGE_DIR@@/briefy/<numer>.md`, z tabelą decyzji), więc numeracja pozycji musi być czysta: 1., 2., 3.
 
 ## Format
-Raport kończ w formacie: `SEDNO:` jednym zdaniem (z numerem briefu `B-RRRR-MM-DD`), potem najwyżej 3 punkty `• etykieta: wartość`, a na końcu ponumerowane pytania do właściciela pod `Czeka na Ciebie:`, jeśli są.
+Pisz w języku właściciela. Zacznij od `SEDNO: Brief B-RRRR-MM-DD` i jednego zdania, potem najwyżej 3 punkty `• etykieta: wartość`, a na końcu ponumerowane pytania pod `Czeka na Ciebie:`, jeśli są. Po angielsku użyj `SUMMARY: Brief B-YYYY-MM-DD` i `Waiting for you:`. W obu językach wstaw faktyczny `numer` z danych.
 
 ## Zasady
-- Najpierw `otwarte_decyzje` (najstarsze na górze), potem nowe z kolejki (skill `decision-queue`), razem najwyżej 5;
+- Najpierw `otwarte_decyzje` (najstarsze na górze), potem nowe z kolejki (skill `decision-queue`). W briefie nie obowiązuje limit pięciu pozycji z pojedynczej wiadomości. Wypisz wszystkie sprawy wymagające decyzji, po jednej na numer;
   pomysły z kopalni pomysłów nie trafiają do briefu (robisz je sam albo zostają w kopalni). Bez decyzji sekcji „Czeka na Ciebie” nie ma.
   Nowa pozycja tylko o sprawie, która nas dotyczy, sprawdzonej w konfigu, kodzie albo skarbcu (skill `decision-queue`).
-  Pozycja z wcześniejszego briefu dostaje na końcu jego numer w nawiasie, dokładnie „(z B-RRRR-MM-DD/n)”: skrypt
+  Pozycja z wcześniejszego briefu dostaje na końcu jego numer w nawiasie, dokładnie „(z B-RRRR-MM-DD/n)” albo „(from B-YYYY-MM-DD/n)”: skrypt
   zamyka wtedy starą pozycję, a odpowiedź trafi do nowej. Pozycja otwarta ≥ 3 dni: zapytaj, czy jest jeszcze aktualna.
 - W „Czeka na Ciebie” tylko sprawy, które może rozstrzygnąć wyłącznie właściciel (płatność, zakup, jego gust albo cel biznesu); własne zasady pracy, poprawki floty i narzędzi oraz pomysły z rekomendacją „tak” robisz sam od razu i wpisujesz jako zrobione w punkt „gotowe”.
 - **Agenci biznesowi** (`agenci_biznesowi`, `szkice_do_zgody`): jedno-dwa zdania. Najpierw szkice czekające na zgodę
@@ -40,6 +40,6 @@ Raport kończ w formacie: `SEDNO:` jednym zdaniem (z numerem briefu `B-RRRR-MM-D
   albo jest starszy niż 2 dni.
 - Liczby tylko, gdy coś znaczą („3 posty gotowe”, nie „2 karty w statusie running”).
 - Bez żargonu tablicy. Bez powtarzania wczorajszego briefu, jeśli nic się nie zmieniło.
-- Prosty polski (skill `prosty-polski`): tylko potrzebne informacje, bez waty (długości zdań nie liczysz), strona czynna, zwykłe słowa, ostrzeżenie: najpierw co zrobić.
+- Pisz prosto (po polsku skill `prosty-polski`): tylko potrzebne informacje, strona czynna, zwykłe słowa, ostrzeżenie: najpierw co zrobić.
 - Jeśli dane pokazują problem (zablokowane > 1 dnia, awarie), zacznij od niego.
-- Skrypt zgłosił błąd → jedna linia: „Nie mogę odczytać tablicy: <błąd>. Sprawdź serwer.”
+- Skrypt zgłosił błąd → jedna linia: „Nie mogę odczytać tablicy: <błąd>. Sprawdź serwer.” albo „I can’t read the board: <error>. Check the server.”

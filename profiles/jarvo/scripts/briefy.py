@@ -38,17 +38,18 @@ DNI_USTALONYCH = 30
 # to ta sama sprawa, najwyższa para różnych spraw 0,33
 PROG_PODOBNE = 0.4
 NIE_SLOWA = {"rekom", "tego", "jest", "przed", "przez", "albo", "żeby", "czy", "nadal", "aktua", "wisi", "powie", "dzięk"}
-NUMER_BRIEFU = re.compile(r"\b([BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2}))(?:/(\d{1,2}))?\b")
+NUMER_BRIEFU = re.compile(r"\b([BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2}))(?:/(\d{1,4}))?\b")
 # „1 ok, 2 nie”, „4 pomijac zdublowane…”, „5 - tak”: numer na początku wiadomości albo po nowej linii, przecinku,
 # średniku, kropce ze spacją (nie „1.01.2027” ani „zapisać 3 klucze”)
-SEGMENT = re.compile(r"(?:^|(?<=[\n,;])|(?<=\.\s))[ \t]*(\d{1,2})(?:[ \t]*[-–.):]+[ \t]*|[ \t]+)(?=\S)")
+SEGMENT = re.compile(r"(?:^|(?<=[\n,;])|(?<=\.\s))[ \t]*(\d{1,4})(?!\.\d)(?:[ \t]*[-–.):]+[ \t]*|[ \t]+)(?=\S)")
 # cytat przed słowami właściciela: panel „> Odpowiadam na „Poranny brief” B-… (07:50)”, Telegram „[Replying to…: "…"]” (cały brief)
 CYTAT = re.compile(r"^\s*(?:(?:>[^\n]*\n)+|\[Replying to.*?\"\]\s*\n)\s*", re.S)
-NAGLOWEK_DECYZJI = re.compile(r"(czeka na ciebie|potrzebuj\w* \d+ decyzj|do decyzji|decyzje)", re.I)
-POZYCJA = re.compile(r"^\s*(\d{1,2})[.)]\s+(.+)$")
+NAGLOWEK_DECYZJI = re.compile(r"czeka na ciebie|potrzebuj\w* \d+ decyzj|do decyzji|decyzje|"
+                              r"^(?:#+\s*)?(?:waiting for you|questions?|decisions?)\b", re.I)
+POZYCJA = re.compile(r"^\s*(\d{1,4})[.)]\s+(.+)$")
 # blok na początku raportu rutyny („SEDNO: …”, „• etykieta: wartość”, kontrakt p. 18): nie jest nagłówkiem decyzji
-BLOK_RAPORTU = re.compile(r"^(?:SEDNO\s*:|•)", re.I)
-POWTORKA = re.compile(r"\(z ((?:B|T)-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+)\)")
+BLOK_RAPORTU = re.compile(r"^(?:(?:SEDNO|SUMMARY)\s*:|•)", re.I)
+POWTORKA = re.compile(r"\((?:z|from) ((?:B|T)-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+)\)")
 WIERSZ = re.compile(r"^\| ((?:B|T)-[\dW-]+/\d+) \| (.*) \| (.*) \| (.*) \| (.*) \|$")
 NAZWA_WYJSCIA = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.md$")
 
@@ -81,8 +82,7 @@ def decyzje(tresc: str) -> list[tuple[int, str]]:
         if m:
             wynik.append([int(m[1]), m[2].strip()])
         elif not czysta:
-            if wynik:
-                break
+            continue
         elif wynik and linia[:1].isspace():
             wynik[-1][1] += " " + czysta
         elif wynik:
@@ -189,9 +189,9 @@ def ustalone(skarbiec: Path | None = None, dzis: dt.date | None = None) -> list[
 def _odwolania(tekst: str) -> set[str]:
     """Numery z dopisków „(z B-2026-11-18/4 i /5)”: {B-2026-11-18/4, B-2026-11-18/5}."""
     wynik = set()
-    for dopisek in re.findall(r"\(z ([^)]*)\)", tekst):
+    for dopisek in re.findall(r"\((?:z|from) ([^)]*)\)", tekst):
         if m := NUMER_BRIEFU.search(dopisek):
-            wynik |= {f"{m[1]}/{n}" for n in re.findall(r"/(\d{1,2})\b", dopisek[m.start(1):])}
+            wynik |= {f"{m[1]}/{n}" for n in re.findall(r"/(\d{1,4})\b", dopisek[m.start(1):])}
     return wynik
 
 
@@ -200,7 +200,12 @@ def juz_ustalona(decyzja: str, lista: list[dict], numer: str = "") -> dict | Non
     do wiersza z odpowiedzią albo ta sama decyzja innymi słowami."""
     odwolania = _odwolania(decyzja)
     for u in lista:
-        if u["numer"] in odwolania or (numer and numer in _odwolania(u["decyzja"])) or podobne(decyzja, u["decyzja"]):
+        # Dwie pozycje jednego wydania to dwa osobne wybory, także przy prawie identycznym opisie.
+        if numer and u["numer"].partition("/")[0] == numer.partition("/")[0]:
+            continue
+        zrodla = _odwolania(u["decyzja"])
+        if (u["numer"] in odwolania or numer in zrodla or odwolania & zrodla
+                or (not odwolania and podobne(decyzja, u["decyzja"]))):
             return u
     return None
 
@@ -220,7 +225,9 @@ def filtruj_brief(tresc: str, skarbiec: Path | None = None, dzis: dt.date | None
         m = POZYCJA.match(linia)
         if m:
             pozycje.append([int(m[1]), i, i])
-        elif pozycje and czysta and linia[:1].isspace():
+        elif not czysta:
+            continue
+        elif pozycje and linia[:1].isspace():
             pozycje[-1][2] = i
         elif pozycje:
             break
@@ -236,13 +243,16 @@ def filtruj_brief(tresc: str, skarbiec: Path | None = None, dzis: dt.date | None
         linie[a] = POZYCJA.sub(lambda m: m[0].replace(m[1], str(nowy), 1), linie[a], count=1)
     ile = len(zostaje)
     slowo = "decyzja" if ile == 1 else "decyzje" if ile % 10 in (2, 3, 4) and ile % 100 not in (12, 13, 14) else "decyzji"
-    for i in [i for i in range(naglowek) if BLOK_RAPORTU.match(linie[i].strip().strip("*").strip())]:
-        linie[i] = re.sub(r"\d+\s+decyzj\w*", f"{ile} {slowo}", linie[i])      # liczba w bloku SEDNO idzie za listą
-    if zostaje:
-        linie[naglowek] = re.sub(r"\d+\s+decyzj\w*", f"{ile} {slowo}", linie[naglowek], count=1)
-    else:   # nic do decyzji: bez nagłówka sekcji i bez „Odpowiedz np. …”
+    def liczba(m):
+        en = m[1]
+        return f"{ile} {en}{'' if ile == 1 else 's'}" if en else f"{ile} {slowo}"
+
+    for i in range(naglowek + 1):
+        if i == naglowek or BLOK_RAPORTU.match(linie[i].strip().strip("*").strip()):
+            linie[i] = re.sub(r"\d+\s+(?:decyzj\w*|(decision|question)s?)\b", liczba, linie[i], flags=re.I)
+    if not zostaje:   # nic do decyzji: bez nagłówka sekcji i bez „Odpowiedz np. …”
         wyciete.add(naglowek)
-        wyciete |= {i for i, l in enumerate(linie) if i > naglowek and re.match(r"\s*\**\s*Odpowiedz np\.", l)}
+        wyciete |= {i for i, l in enumerate(linie) if i > naglowek and re.match(r"\s*\**\s*(?:Odpowiedz np\.|Reply e\.g\.)", l)}
     return "\n".join(l for i, l in enumerate(linie) if i not in wyciete) + ("\n" if tresc.endswith("\n") else ""), usuniete
 
 
@@ -304,7 +314,8 @@ def _ustaw_wiersz(linie: list[str], numer: str, odpowiedz: str | None = None, ki
     return False
 
 
-def zapisz_odpowiedz(skarbiec: Path, numer: str, tekst: str, kiedy: dt.datetime | None = None) -> dict[str, str]:
+def zapisz_odpowiedz(skarbiec: Path, numer: str, tekst: str, kiedy: dt.datetime | None = None,
+                     *, pozycja: str | None = None) -> dict[str, str]:
     """Wiadomość właściciela w odpowiedzi na brief `numer`: surowy tekst do sekcji „Odpowiedzi właściciela” notatki
     (nic nie ginie) i jego słowa do pustych wierszy, które da się przypisać (`przypisz`). Zwraca {wiersz: słowa}."""
     plik = _plik_briefu(skarbiec, numer)
@@ -314,7 +325,11 @@ def zapisz_odpowiedz(skarbiec: Path, numer: str, tekst: str, kiedy: dt.datetime 
     linie = plik.read_text(encoding="utf-8").splitlines()
     wiersze = [{"numer": m[1], "decyzja": m[2]} for l in linie if (m := WIERSZ.match(l)) and not m[3].strip()
                and not m[5].strip().startswith("→")]
-    przypisane = przypisz(tekst, wiersze)
+    if pozycja is not None:
+        # Odpowiedź z jednej karty panelu: „2 dni” to treść, nie zgoda na drugą pozycję.
+        przypisane = {pozycja: tekst} if any(w["numer"] == pozycja for w in wiersze) else {}
+    else:
+        przypisane = przypisz(tekst, wiersze)
     for nr, slowa in przypisane.items():
         _ustaw_wiersz(linie, nr, f"„{slowa}” ({kiedy:%d.%m %H:%M})", f"{kiedy:%Y-%m-%d}")
     wpis = f"- {kiedy:%Y-%m-%d %H:%M}: „{_komorka(tekst)}”"
@@ -339,9 +354,11 @@ def odpowiedz_z_wiadomosci(wiadomosc: str, poprzednia: str = "", skarbiec: Path 
     tekst = str(wiadomosc or "")
     cytat = CYTAT.match(tekst)
     glowa, tresc = (tekst[:cytat.end()], tekst[cytat.end():]) if cytat else ("", tekst)
-    numer = None
+    numer = pozycja = None
     if (m := NUMER_BRIEFU.search(glowa)) and re.search(r"brief|przegląd", glowa, re.I):
         numer = m[1]
+        if m[2] and re.match(r"^>\s*(?:Poranny|Morning) brief [BT]-", glowa):
+            pozycja = m[0]
     elif cytat and re.search(r"Poranny brief|Przegląd tygodnia", glowa, re.I):
         briefy = sorted(p.stem for p in (skarbiec / FOLDER).glob("B-*.md"))
         numer = briefy[-1] if briefy else None
@@ -356,7 +373,7 @@ def odpowiedz_z_wiadomosci(wiadomosc: str, poprzednia: str = "", skarbiec: Path 
         tresc = "\n".join(f"{n} {tresc[koniec:].split('B-', 1)[0].strip(' ,;:')}" for b, n, koniec in wskazane if b == numer)
     if not _plik_briefu(skarbiec, numer).exists():
         return None
-    przypisane = zapisz_odpowiedz(skarbiec, numer, tresc.strip(), kiedy)
+    przypisane = zapisz_odpowiedz(skarbiec, numer, tresc.strip(), kiedy, pozycja=pozycja)
     puste = [m[1] for l in _plik_briefu(skarbiec, numer).read_text(encoding="utf-8").splitlines()
              if (m := WIERSZ.match(l)) and not m[3].strip() and not m[5].strip().startswith("→")]
     return numer, przypisane, puste

@@ -16,6 +16,7 @@
 // Teksty widoku w obu językach idą z pakietem (28.11: poza rdzeniem, budżet gzip); w rdzeniu (04-i18n.js) zostaje nazwa
 // w pasku („rap.tytul”), licznik kart („rap.do_przejrzenia”) i znacznik rutyny na osi rozmowy („rap.rutyna”)
 Object.assign(SLOWNIK.pl, {
+  "rap.brief": "Poranny brief", "rap.brief_dnia": "Brief z {dzien}",
   "rap.filtr": "Agent", "rap.wszystkie": "Wszystkie", "rap.nowy": "nowy", "rap.blad": "rutyna się nie udała",
   "rap.odpowiedz": "Odpowiedz", "rap.odpowiedz_tip": "Otwiera rozmowę z: {kto}, z cytatem tego raportu w polu wiadomości",
   "rap.calosc": "Całość", "rap.zwin": "Zwiń",
@@ -44,6 +45,7 @@ Object.assign(SLOWNIK.pl, {
   "rap.w_karcie": { one: "{n} raport", few: "{n} raporty", many: "{n} raportów", other: "{n} raportu" },
 });
 Object.assign(SLOWNIK.en, {
+  "rap.brief": "Morning brief", "rap.brief_dnia": "Brief for {dzien}",
   "rap.filtr": "Agent", "rap.wszystkie": "All", "rap.nowy": "new", "rap.blad": "routine failed",
   "rap.odpowiedz": "Reply", "rap.odpowiedz_tip": "Opens the conversation with {kto}, with this report quoted in the message box",
   "rap.calosc": "Full report", "rap.zwin": "Collapse",
@@ -79,7 +81,7 @@ const PUNKTY_KARTY_MAKS = 3;
 const briefNajpierw = (lista, klucz) => lista.slice().sort((a, b) => (klucz(b) === RODZAJ_GLOWNY) - (klucz(a) === RODZAJ_GLOWNY));
 // krótka nazwa karty i rutyny: agent wersalikami (HACKER, STEVEJOBS, WORKOUT…), u Jarva „PORANNY BRIEF” dla briefu
 function nazwaRaportu(profil, rodzaj) {
-  if (rodzaj === RODZAJ_GLOWNY) return "PORANNY BRIEF";
+  if (rodzaj === RODZAJ_GLOWNY) return T("rap.brief").toUpperCase();
   const p = String(profil || "").trim().replace(/^jarvo-/, "");
   return (p || String(rodzaj || "JARVO")).toUpperCase();
 }
@@ -405,7 +407,8 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
       <i class=${cx("j-rap-kropka", !wartosc && "is-wszystkie")} aria-hidden="true"></i><span>${nazwa}</span><small>${liczba}</small></${Chip}></li>`;
   };
   return html`<nav class="j-rap-rodzaje" aria-label=${T("rap.filtr")}><ul ref=${ul}>
-    ${pozycja(null, T("rap.wszystkie"), razem)}${rodzaje.map((x) => pozycja(x.rodzaj, x.nazwa, x.liczba))}</ul></nav>`;
+    ${pozycja(null, T("rap.wszystkie"), razem)}${rodzaje.map((x) => pozycja(x.rodzaj,
+      x.rodzaj === RODZAJ_GLOWNY ? nazwaRaportu(null, x.rodzaj) : x.nazwa, x.liczba))}</ul></nav>`;
 }
 
 // ------------------------------------------------------------------------------------------------- przegląd (czyste)
@@ -424,7 +427,7 @@ function kolejkaPrzegladu(karty, oznaczone = {}) {
 }
 // tytuł karty: wyłącznie nazwa agenta wersalikami (HACKER, STEVEJOBS, WORKOUT…), a u Jarva z porannym briefem „PORANNY BRIEF”
 function tytulKartyDnia(k) {
-  if ((k.raporty || []).some((r) => r.rodzaj === RODZAJ_GLOWNY)) return "PORANNY BRIEF";
+  if ((k.raporty || []).some((r) => r.rodzaj === RODZAJ_GLOWNY)) return nazwaRaportu(k.profil, RODZAJ_GLOWNY);
   return nazwaRaportu(k.profil, ((k.raporty || [])[0] || {}).rodzaj);
 }
 
@@ -720,6 +723,11 @@ function Historia({ trasa }) {
     </${NaglowekWidoku}>
     <div class="j-rap-tresc" ref=${lista}>
       <div class="j-rap-gora">
+        <nav class="j-brief-akcje" aria-label=${T("rap.brief")}>
+          <${Przycisk} rodzaj="glowny" onClick=${() => Trasa.idz({ widok: "aktualizacje", rodzaj: "brief", dzien: dzis })}>${T("rap.brief")}</${Przycisk}>
+          ${dzien && dzien !== dzis && html`<${Przycisk} onClick=${() => Trasa.idz({ widok: "aktualizacje", rodzaj: "brief", dzien })}>
+            ${T("rap.brief_dnia", { dzien })}</${Przycisk}>`}
+        </nav>
         ${nieprzeczytane > 0 && html`<div class="j-rap-baner" role="region" aria-label=${T("rap.przeglad")}>
           <span class="j-rap-baner-t"><i class="j-rap-baner-k" aria-hidden="true"></i><b>${T("rap.nowe_przeglad", { n: nieprzeczytane })}</b></span>
           <${Przycisk} rodzaj="glowny" ikona="right" data-przeglad="" onClick=${() => Trasa.idz({ widok: "aktualizacje", przeglad: true })}>${T("rap.przejrzyj")}</${Przycisk}>
@@ -749,8 +757,14 @@ function Historia({ trasa }) {
   </section>`;
 }
 
-// Aktualizacje: Historia (domyślnie) albo Przegląd nowych raportów (#/aktualizacje/przeglad, tylko gdy są nowe)
-const Aktualizacje = ({ trasa }) => (trasa.przeglad ? html`<${PrzegladDnia}/>` : html`<${Historia} trasa=${trasa}/>`);
+// Klucz dnia oddziela szkice i odczyty po zmianie daty.
+function Aktualizacje({ trasa }) {
+  if (trasa.rodzaj === "brief") {
+    const dzien = trasa.dzien || kluczDnia(Date.now() / 1000);
+    return html`<${PorannyBrief} key=${dzien} dzien=${dzien}/>`;
+  }
+  return trasa.przeglad ? html`<${PrzegladDnia}/>` : html`<${Historia} trasa=${trasa}/>`;
+}
 
 // rdzeń montuje widok przez Zasoby.wez("Aktualizacje") po wczytaniu pakietu (docs/HQ.md „Pakiety”)
 if (typeof Zasoby !== "undefined" && Zasoby.daj) Zasoby.daj({ Aktualizacje, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, cytatRaportu });

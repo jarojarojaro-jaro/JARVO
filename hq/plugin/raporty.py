@@ -9,6 +9,9 @@ W kodzie „raporty”, bo „aktualizacja” to już aktualizacja Jarva (odznak
   odpowiedź albo pierwsza/ostatnia linia, też SILENT, NO_REPLY, NO REPLY, jak Hermes `is_autonomous_silence_response`),
   `**Status:** silent…`, `no_change`, `wakeAgent=false`. Rodzaj raportu = id zadania (`jarvo-daily-brief`), nazwa
   z nagłówka `# Cron Job: <nazwa>`. Czas = chwila zapisu pliku. Treść przez `utajnij`, najwyżej 20 000 znaków.
+- **Poranny brief** (`GET /raporty/brief?od=…&przed=…`): oryginalne raporty dnia i otwarte sprawy z wcześniejszych dni.
+  `POST /raporty/brief` zapisuje kolejny krok właściciela, a odpowiedź przekazuje do wątku agenta raportu. Pętla
+  silnika zbiera wynik. `POST /raporty/brief/miejsce` pamięta, na którym agencie przerwano przegląd danego dnia.
 - **Historia** (domyślny widok) i **Przegląd** (tylko gdy są nowe, nieprzejrzane karty): raporty dnia pogrupowane po
   agencie (profil); nazwy kart i rutyn to nazwa agenta wersalikami (`HACKER`, `STEVEJOBS`, `WORKOUT`, `BIGSHORT`…),
   u Jarva `PORANNY BRIEF` dla porannego briefu i `JARVO` dla pozostałych rutyn. Rutyny wewnętrzne (`WEWNETRZNE`: patrol,
@@ -40,10 +43,12 @@ Testy: tests/test_raporty.py.
 
 import asyncio
 import json
+import math
 import re
 import sqlite3
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Callable
 
@@ -74,6 +79,18 @@ CREATE INDEX IF NOT EXISTS raporty_ts ON raporty (ts DESC);
 CREATE TABLE IF NOT EXISTS widziane (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS do_rozmow (id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS stan (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS brief_sprawy (
+  id INTEGER PRIMARY KEY, raport TEXT NOT NULL, pozycja INTEGER NOT NULL, pytanie TEXT NOT NULL, od REAL NOT NULL,
+  zamknieta REAL, UNIQUE (raport, pozycja));
+CREATE TABLE IF NOT EXISTS brief_numery (
+  numer TEXT PRIMARY KEY, sprawa INTEGER NOT NULL, ts REAL NOT NULL, raport TEXT NOT NULL, pytanie TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS brief_wersje ON brief_numery (sprawa, ts);
+CREATE INDEX IF NOT EXISTS brief_otwarte ON brief_sprawy (zamknieta, od);
+CREATE TABLE IF NOT EXISTS brief_kroki (
+  sprawa INTEGER NOT NULL, nr INTEGER NOT NULL, ts REAL NOT NULL, akcja TEXT NOT NULL, tekst TEXT NOT NULL,
+  klucz TEXT UNIQUE, watek TEXT, cytat TEXT, przebieg TEXT, przekazano REAL, koniec REAL, stan TEXT, wynik TEXT,
+  PRIMARY KEY (sprawa, nr));
+CREATE INDEX IF NOT EXISTS brief_w_toku ON brief_kroki (klucz) WHERE koniec IS NULL AND klucz IS NOT NULL;
 """
 
 
@@ -128,25 +145,32 @@ def raport(tresc: str) -> dict | None:
 # wartość”, shared/protocol/kontrakt-zlecenia.md p. 18; `od` = pierwsza linia szczegółów za blokiem), a bez bloku
 # heurystyka na treści. Liczone przy zapisie do archiwum i leniwie dla starszych wierszy (kolumna `streszczenie`, JSON
 # z wersją: zmiana WERSJA_STRESZCZENIA liczy stare wiersze od nowa przy następnym odczycie).
-WERSJA_STRESZCZENIA = 2
+WERSJA_STRESZCZENIA = 3
 PUNKTY_MAKS = 3
 SEDNO_MAKS = 160
 WARTOSC_MAKS = 48
-PYTANIA_MAKS = 10
-BLOK_SEDNO = re.compile(r"^SEDNO\s*:\s*(.+)$", re.I)
+BLOK_SEDNO = re.compile(r"^(?:SEDNO|SUMMARY)\s*:\s*(.+)$", re.I)
 BLOK_PUNKT = re.compile(r"^[•-]\s*([^:]{1,60}?)\s*:\s*(.+)$")
-LISTA = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+(.*)$")
+LISTA = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.*)$")
 LINK = re.compile(r"\[([^\]]+)\]\((?:[^()\s]|\([^()\s]*\))+\)")
 URL = re.compile(r"<?https?://[^\s>)]+>?")
 IDENTYFIKATOR = re.compile(r"`[0-9a-f]{6,}`|\b(?:[BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2})(?:/\d+)?|t_[0-9a-f]{6,})\b")
 EMOJI = re.compile("[\u2300-\u23ff\u2460-\u27bf\u2900-\u2bff\U0001F000-\U0001FAFF\ufe0f\u200d\u20e3]")
 ETYKIETA = re.compile(r"^(?P<e>[^\W\d_][^:()]{0,40}?)\s*(?:\((?P<n>[^()]*)\)[^:()]{0,24})?:(?:\s+(?P<w>.*))?$")
 JEDNOSTKA_CZASU = re.compile(r"^\d+\s*(?:h|godz|min|dni|dzie|tydz)", re.I)
-DECYZJE = re.compile(r"^(?:czeka na ciebie\b.*|decyzj[ae](?:\s+dla\s+.+)?|do decyzji|pytani[ae](?:\s+do\s+.+)?)$", re.I)
+DECYZJE = re.compile(r"^(?:czeka na ciebie\b.*|potrzebuj\w* \d+ decyzj\w*|decyzj[ae](?:\s+dla\s+.+)?|do decyzji|pytani[ae](?:\s+do\s+.+)?"
+                     r"|waiting for you|(?:decisions?|questions?)(?: needed| for .+)?|your decision)$", re.I)
 TYTUL = re.compile(r"^(?:raport|brief|przegląd|podsumowanie|tydzień floty|dzień dobry|cześć|hej)\b", re.I)
 SUKCES = re.compile(r"✅|\b(?:gotowe|zrobione|domknięt\w*|zamknięt\w*|bez (?:zmian|problemów|błędów)|wszystko działa)", re.I)
-PROBLEM = re.compile(r"^(?:awaria|błąd|problem|nie działa)", re.I)
-ODNOSNIK = re.compile(r"\s*\(z [BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+\)")
+PROBLEM = re.compile(r"^(?:awaria|błąd|problem|nie działa|error|failure|outage|failed)\b", re.I)
+PILNE = re.compile(r"\b(?:piln[eyia]|dziś|dzisiaj|natychmiast|urgent|today|asap|immediately)\b", re.I)
+NIEDOKONCZONE = re.compile(
+    r"\b(?:nie (?:udało|mogę|zdołał\w*|skończył\w*|wykonał\w*|wysłał\w*|zrobił\w*)|przerwan\w*|czekam na|"
+    r"potrzebuję|w toku|przerwał\w*|interrupted|cancelled|canceled|failed|unable to|could not|couldn['’]t|can['’]t|cannot|"
+    r"not (?:done|completed|finished|sent)|waiting for|in progress|i need)\b", re.I)
+NUMER_BRIEFU = re.compile(r"\b(B-\d{4}-\d{2}-\d{2})(?!/)\b")
+NUMER_PYTANIA = re.compile(r"^\s*(\d{1,4})[.)]\s+(.+)$", re.M)
+ODNOSNIK = re.compile(r"\s*\((?:z|from) ([BT]-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+)\)")
 ZDANIA = re.compile(r"(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ0-9„\"])")
 
 
@@ -213,6 +237,8 @@ def _w_liscie(linie: list[str], i: int) -> list[tuple[int, str]]:
     while j < len(linie) and (m := LISTA.match(linie[j])):
         out.append((j, m.group(1).strip()))
         j += 1
+        while j < len(linie) and not linie[j].strip():
+            j += 1
     return out
 
 
@@ -224,17 +250,17 @@ def _decyzje(linie: list[str]) -> tuple[int, list[str], set[int]]:
         if LISTA.match(surowa):
             continue
         czysta = _czysc(surowa)
-        et = _etykieta(czysta, _naglowek(surowa, czysta))
+        et = _etykieta(czysta, _naglowek(surowa, czysta) or surowa.lstrip().startswith("#"))
         if not et or not DECYZJE.match(et[0]):
             continue
         _, n, w = et
         punkty = _w_liscie(linie, i)
         wprost = re.sub(r"^[*_\s]+", "", surowa.split(":", 1)[1]).strip() if w and ":" in surowa else ""
-        nowe = [t for _, t in punkty] or ([wprost] if wprost else [])
+        nowe = ([wprost] if wprost and (not punkty or wprost.endswith("?")) else []) + [t for _, t in punkty]
         ile += int(re.match(r"\d+", n).group()) if _liczba_w_nawiasie(n) else len(nowe)
         pytania += [ODNOSNIK.sub("", t) for t in nowe]
         linie_sekcji |= {i, *(j for j, _ in punkty)}
-    return ile, pytania[:PYTANIA_MAKS], linie_sekcji
+    return max(ile, len(pytania)), pytania, linie_sekcji
 
 
 def _krotka(et: tuple[str, str, str]) -> bool:
@@ -418,6 +444,7 @@ class Archiwum:
         self._db: sqlite3.Connection | None = None
         self._katalogi: dict[str, tuple] = {}
         self._runda_at = 0.0
+        self.silnik = None
 
     # ------------------------------------------------------------------------------------------- baza
     def _baza(self) -> sqlite3.Connection:
@@ -431,6 +458,7 @@ class Archiwum:
             for kolumna in ("streszczenie", "przeglad"):
                 if kolumna not in kolumny:
                     db.execute(f"ALTER TABLE raporty ADD COLUMN {kolumna} TEXT")
+            self._uzupelnij_brief(db)
             db.commit()
             self._db = db
         return self._db
@@ -541,6 +569,7 @@ class Archiwum:
                     db.execute("INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie) "
                                "VALUES (:id, :profil, :rodzaj, :nazwa, :ts, :tekst, :blad, :streszczenie)", wpis)
                     db.execute("INSERT OR IGNORE INTO do_rozmow (id) VALUES (?)", (rid,))
+                    self._sprawy(db, wpis, json.loads(wpis["streszczenie"]))
                     nowe.append(wpis)
                 db.commit()
                 if komplet:
@@ -550,6 +579,10 @@ class Archiwum:
     def runda(self, po_nowych: Callable[[list[dict]], object] | None = None) -> dict | None:
         """Wątek tła silnika (co 2 s, zbiera co RUNDA_S): {nieprzeczytane, nowe: [{id, rodzaj, nazwa, ts}]} albo None.
         `po_nowych` dostaje pełne nowe raporty (z profilem i treścią): silnik wpisuje je do wątków rozmówców."""
+        if self.silnik and self._db is not None:
+            sil = self.silnik()
+            if sil and self._wyniki(sil):
+                sil.hub.nadaj("raporty.licznik", {**self.licznik(), "przeglad": True})
         teraz = self.zegar()
         if teraz - self._runda_at < RUNDA_S:
             return None
@@ -662,7 +695,208 @@ class Archiwum:
             return {"nieprzeczytane": self._nieprzeczytane(db), "oznaczone": n}
 
 
-def dolacz(router, *, archiwum: Archiwum, hub=None, log: Callable[[str], None] | None = None) -> None:
+    # ------------------------------------------------------------------------------------------- poranny brief
+    @staticmethod
+    def _sprawy(db, r, s):
+        pytania = s["pytania"]
+        if not pytania and (s["stan"] in ("problem", "decyzja") or s["sedno"].endswith("?")):
+            pytania = [s["sedno"]]
+        if not pytania:
+            return
+        # Identyfikator pozycji z briefy.py, a nie jej kolejność w panelu. Ponowienie (z B-…/n)
+        # dopisuje wersję pytania, nie drugą kartę. Wczorajsza treść zostaje wczorajsza.
+        numer = NUMER_BRIEFU.search(r["tekst"]) if r["rodzaj"] == RODZAJ_GLOWNY and r["profil"] == "jarvo" else None
+        linie = r["tekst"].splitlines() if numer else []
+        punkty = (m for nr in s["pomin"] if (m := NUMER_PYTANIA.fullmatch(linie[nr]))) if numer else iter(())
+        punkt = next(punkty, None)
+        for i, pytanie in enumerate(pytania, 1):
+            pytanie = pytanie.strip()
+            if not pytanie:
+                continue
+            pozycja = poprzedni = None
+            if punkt and ODNOSNIK.sub("", punkt[2]).strip() == pytanie:
+                pozycja = f"{numer[1]}/{punkt[1]}"
+                if m := ODNOSNIK.search(punkt[2]):
+                    poprzedni = db.execute("SELECT sprawa FROM brief_numery WHERE numer=?", (m[1],)).fetchone()
+                punkt = next(punkty, None)
+            if poprzedni:
+                sid = poprzedni[0]
+            else:
+                w = db.execute("INSERT OR IGNORE INTO brief_sprawy (raport, pozycja, pytanie, od) VALUES (?,?,?,?)",
+                               (r["id"], i, pytanie, r["ts"]))
+                if not w.rowcount:
+                    continue
+                sid = w.lastrowid
+            if pozycja:
+                db.execute("INSERT OR IGNORE INTO brief_numery VALUES (?,?,?,?,?)",
+                           (pozycja, sid, r["ts"], r["id"], pytanie))
+
+    def _uzupelnij_brief(self, db):
+        """Archiwa sprzed briefu: jednorazowo odkryj pytania także w raportach starszych niż retencja crona."""
+        if db.execute("SELECT 1 FROM stan WHERE klucz='brief.indeks'").fetchone():
+            return
+        for r in db.execute("SELECT * FROM raporty ORDER BY ts, id"):
+            self._sprawy(db, r, self._streszczenie(db, dict(r)))
+        db.execute("INSERT INTO stan VALUES ('brief.indeks', '1')")
+
+    def miejsce(self, od, profil):
+        with self._lock, self._baza() as db:
+            if profil and not db.execute("SELECT 1 FROM raporty WHERE profil=? LIMIT 1", (profil,)).fetchone():
+                raise ValueError
+            db.execute("INSERT INTO stan VALUES (?, ?) ON CONFLICT(klucz) DO UPDATE SET wartosc=excluded.wartosc",
+                       (f"brief:{int(od)}", profil))
+
+    def _wyniki(self, sil, klucz=None) -> bool:
+        """Nie trzymamy blokady archiwum podczas odczytu rozmów. Po utracie potwierdzenia szukamy po kluczu."""
+        with self._lock:
+            sql = ("SELECT sprawa, klucz, watek, przebieg FROM brief_kroki "
+                   "WHERE klucz IS NOT NULL AND koniec IS NULL")
+            if klucz:
+                sql += " AND klucz=?"
+            kroki = self._baza().execute(sql, (klucz,) if klucz else ()).fetchall()
+        zmiana = False
+        for k in kroki:
+            if k["przebieg"]:
+                stan = sil.db.przebieg_strumienia(k["przebieg"])
+                if stan and stan["stan"] not in ("gotowe", "blad", "zatrzymane", "przerwane", "zgubione", "anulowane", "wlaczony"):
+                    continue
+                p = sil.db.przebieg(k["przebieg"])
+            else:
+                w = sil.db.wpis_po_kluczu(k["watek"], k["klucz"])
+                if not w:
+                    continue
+                p = next((p for p in sil.db.przebiegi_lancucha(w["id"]) if p["wpis_id"] == w["id"]), None)
+            if not p:
+                if k["przebieg"]:
+                    with self._lock, self._baza() as db:
+                        db.execute("UPDATE brief_kroki SET stan='zgubione', koniec=? WHERE klucz=? AND koniec IS NULL",
+                                   (self.zegar(), k["klucz"]))
+                    zmiana = True
+                continue
+            if p["stan"] == "wlaczony" and p["dopisany_do"]:
+                p = sil.db.przebieg(p["dopisany_do"]) or p
+            koniec, stan, wynik = p["zakonczony_at"], p["stan"], ""
+            if koniec and stan == "gotowe":
+                if p["user_msg_id"] and p["sesja_id"]:
+                    profil = sil.rejestr._profil_bramy(p)
+                    wynik = self.utajnij(sil.czytnik.odpowiedz_tury(
+                        profil, [p["sesja_id"]], p["user_msg_id"]))[:TEKST_MAKS].strip()
+                if not wynik or NIEDOKONCZONE.search(wynik) or wynik.endswith("?") or streszczenie(wynik)["pytania"]:
+                    stan = "niedokonczone"
+            if k["przebieg"] == p["id"] and not koniec:
+                continue
+            with self._lock, self._baza() as db:
+                if not db.execute("UPDATE brief_kroki SET przebieg=?, przekazano=COALESCE(przekazano,?), "
+                                  "koniec=?, stan=?, wynik=? WHERE klucz=? AND koniec IS NULL",
+                                  (p["id"], p["utworzony_at"], koniec, stan, wynik, k["klucz"])).rowcount:
+                    continue
+                zmiana = True
+                if koniec and stan == "gotowe":
+                    db.execute("UPDATE brief_sprawy SET zamknieta=? WHERE id=?", (koniec, k["sprawa"]))
+        return zmiana
+
+    def brief(self, od: float, przed: float) -> dict:
+        """Pytania i dziennik do końca wybranego dnia, nigdy późniejsza odpowiedź ani późniejszy wynik."""
+        teraz = self.zegar()
+        with self._lock:
+            if self._db is None and not self.plik.exists():
+                return {"dzis": od <= teraz < przed, "raporty": {}, "sprawy": [], "profil": ""}
+            db = self._baza()
+            raporty = {}
+            sprawy = {}
+            do = min(przed, math.nextafter(teraz, math.inf))
+            for s in db.execute("SELECT s.id, COALESCE(n.raport,s.raport) AS raport, COALESCE(n.pytanie,s.pytanie) "
+                                "AS pytanie, s.od FROM brief_sprawy s LEFT JOIN brief_numery n ON n.rowid="
+                                "(SELECT rowid FROM brief_numery WHERE sprawa=s.id AND ts < ? ORDER BY ts DESC LIMIT 1) "
+                                "WHERE s.od < ? AND (s.zamknieta IS NULL OR s.zamknieta >= ?) ORDER BY s.od,s.id",
+                                (do, do, od)):
+                sprawy[s["id"]] = {**s, "pilne": bool(PILNE.search(s["pytanie"])), "kroki": []}
+            for k in db.execute("SELECT k.* FROM brief_kroki k JOIN brief_sprawy s ON s.id=k.sprawa "
+                                "WHERE k.ts < ? AND (s.zamknieta IS NULL OR s.zamknieta >= ?) ORDER BY k.nr", (do, od)):
+                krok = {x: k[x] for x in ("nr", "akcja", "ts", "tekst")}
+                if k["akcja"] == "wyslij":
+                    krok["stan"] = "nieprzekazane"
+                    if k["przekazano"] and k["przekazano"] < do:
+                        krok.update(stan="w_toku", przebieg=k["przebieg"])
+                    if k["koniec"] and k["koniec"] < do:
+                        krok.update(stan=k["stan"], wynik=k["wynik"], koniec=k["koniec"])
+                sprawy[k["sprawa"]]["kroki"].append(krok)
+            for s in sprawy.values():
+                k = s["kroki"][-1] if s["kroki"] else {}
+                s["stan"] = k.get("stan", k.get("akcja", "otwarte"))
+                if s["stan"] == "jutro" and k["ts"] < od:
+                    s["stan"] = "otwarte"
+            zrodla = {s["raport"] for s in sprawy.values() if s["od"] < od}
+            warunek = f" OR id IN ({','.join('?' * len(zrodla))})" if zrodla else ""
+            for r in db.execute(f"SELECT * FROM raporty WHERE (ts >= ? AND ts < ?){warunek} "
+                                "ORDER BY rodzaj=? DESC, ts DESC, id", (od, do, *zrodla, RODZAJ_GLOWNY)):
+                raporty[r["id"]] = {**{x: r[x] for x in ("profil", "rodzaj", "ts", "tekst")},
+                                    "sedno": json.loads(r["streszczenie"])["sedno"]}
+            poz = db.execute("SELECT wartosc FROM stan WHERE klucz=?", (f"brief:{int(od)}",)).fetchone()
+            return {"dzis": od <= teraz < przed, "raporty": raporty, "sprawy": list(sprawy.values()),
+                    "profil": poz[0] if poz else ""}
+
+    def krok(self, sprawa, nr, akcja, tekst, sil, jezyk, raport):
+        """Numer kroku to wersja karty. Powtórzenie POST po utracie odpowiedzi korzysta z tego samego klucza."""
+        with self._lock, self._baza() as db:
+            s = db.execute("SELECT s.*, r.profil FROM brief_sprawy s JOIN raporty r ON r.id=s.raport WHERE s.id=?",
+                           (sprawa,)).fetchone()
+            k = db.execute("SELECT * FROM brief_kroki WHERE sprawa=? ORDER BY nr DESC LIMIT 1", (sprawa,)).fetchone()
+            if not s:
+                raise ValueError
+            if k and nr == k["nr"] and akcja == k["akcja"] and tekst == k["tekst"]:
+                if akcja != "wyslij" or k["przebieg"]:
+                    return None
+                return {**k, "profil": s["profil"]}
+            teraz = self.zegar()
+            wersja = db.execute("SELECT * FROM brief_numery WHERE sprawa=? AND ts<=? ORDER BY ts DESC LIMIT 1",
+                                 (sprawa, teraz)).fetchone()
+            zrodlo = wersja or s
+            if (s["zamknieta"] or s["od"] > teraz or raport != zrodlo["raport"] or nr != (k["nr"] + 1 if k else 1)
+                    or (k and k["klucz"] and not k["koniec"])):
+                raise ValueError
+            klucz = wid = cytat = None
+            if akcja == "wyslij":
+                r = sil.db.rozmowca("f:" + s["profil"])
+                if not r or r["usuniety_at"] or r["zaplecze"] != "hermes" or r["cel"] != s["profil"]:
+                    raise LookupError
+                klucz, wid = "brief-" + uuid.uuid4().hex, r["watek_id"]
+                if wersja:
+                    tytul = ("Morning brief " if jezyk == "en" else "Poranny brief ") + wersja["numer"]
+                else:
+                    tytul = "Morning brief" if jezyk == "en" else "Raport"
+                data = time.strftime("%Y-%m-%d %H:%M", time.localtime(wersja["ts"] if wersja else s["od"]))
+                cytat = f"> {tytul} · {data}: {zrodlo['pytanie']}"
+            db.execute("INSERT INTO brief_kroki (sprawa, nr, ts, akcja, tekst, klucz, watek, cytat) VALUES (?,?,?,?,?,?,?,?)",
+                       (sprawa, nr, teraz, akcja, tekst, klucz, wid, cytat))
+            if akcja == "zamknij":
+                db.execute("UPDATE brief_sprawy SET zamknieta=? WHERE id=?", (teraz, sprawa))
+            if klucz:
+                return {"klucz": klucz, "watek": wid, "tekst": tekst, "sprawa": sprawa,
+                        "cytat": cytat, "profil": s["profil"]}
+
+    @staticmethod
+    def przekaz(sil, krok):
+        """Na pętli silnika: właściciel odpowiada wyłącznie agentowi raportu, nawet przy wzmiankach w cytacie."""
+        wid, db, agent = krok["watek"], sil.db, krok["profil"]
+        tekst = f"{krok['cytat']}\n\n{krok['tekst']}"
+        nowe = []
+        with db.zapis_wysylki():
+            r = db.rozmowca_watku(wid)
+            if not r or r["usuniety_at"] or r["cel"] != agent or r["zaplecze"] != "hermes":
+                raise LookupError
+            w = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=tekst, tresc=tekst, adresaci=[agent],
+                              dane={"brief": krok["sprawa"]}, klucz=krok["klucz"])
+            if w["powtorzony"]:
+                return
+            db.zapewnij_czlonka(wid, agent)
+            sil.rejestr.zlec(watek_id=wid, wpis_id=w["id"], agent=agent, prosba=tekst, po_zapisie=nowe)
+            db.aktywnosc(wid, at=w["utworzony_at"], podglad=krok["tekst"])
+        sil.hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
+        sil.rejestr.oglos_zlecenia(wid, nowe)
+
+
+def dolacz(router, *, archiwum: Archiwum, hub=None, log: Callable[[str], None] | None = None, silnik=None) -> None:
     """Trasy kanału Aktualizacje na routerze wtyczki. `hub`: strumień SSE (po „przeczytane” licznik do wszystkich kart)."""
     # import tutaj (bez `from __future__ import annotations`): adnotacja trasy to klasa FastAPI w chwili rejestracji
     from fastapi import Request
@@ -679,6 +913,68 @@ def dolacz(router, *, archiwum: Archiwum, hub=None, log: Callable[[str], None] |
             log(f"jarvo-hq: odczyt odrzucony GET {request.url.path} (sec-fetch-site={skad[:20]})")
             return True
         return False
+
+    def aktywny():
+        s = silnik() if silnik else None
+        return s if s and s.dziala() else None
+
+    archiwum.silnik = aktywny if silnik else None
+
+    @router.get("/raporty/brief")
+    async def brief(request: Request, od: float, przed: float):
+        if obca(request):
+            return blad(403, "csrf", "Odmowa odczytu.", "Read refused.")
+        if not 0 < przed - od <= PRZEGLAD_OKNO_S:
+            return blad(422, "zle_dane", "Niepoprawny zakres dnia.", "Invalid day range.")
+        try:
+            return await asyncio.to_thread(archiwum.brief, od, przed)
+        except sqlite3.Error as e:
+            log(f"jarvo-hq: brief: {type(e).__name__}")
+            return blad(503, "archiwum", "Brief jest niedostępny.", "The brief is unavailable.")
+
+    @router.post("/raporty/brief/miejsce")
+    async def miejsce(request: Request):
+        try:
+            c = json.loads(await request.body())
+            od, profil = float(c["od"]), c["profil"]
+            if not math.isfinite(od) or not isinstance(profil, str) or len(profil) > 128:
+                raise ValueError
+            await asyncio.to_thread(archiwum.miejsce, od, profil)
+        except (ValueError, KeyError, TypeError, OverflowError):
+            return blad(422, "zle_dane", "Niepoprawne miejsce w briefie.", "Invalid position in the brief.")
+        except sqlite3.Error:
+            return blad(503, "archiwum", "Nie zapisano miejsca.", "Could not save your place.")
+        return {"ok": True}
+
+    @router.post("/raporty/brief")
+    async def odpowiedz(request: Request):
+        try:
+            c = json.loads(await request.body())
+            sprawa, nr, akcja, raport_id = c["sprawa"], c["nr"], c["akcja"], c["raport"]
+            tekst, jezyk = c.get("tekst", ""), c.get("jezyk", "pl")
+            if (type(sprawa) is not int or type(nr) is not int or not 0 < sprawa < 2**63 or not 0 < nr < 2**63
+                    or not isinstance(raport_id, str) or not raport_id
+                    or akcja not in ("wyslij", "jutro", "zamknij") or jezyk not in ("pl", "en")
+                    or not isinstance(tekst, str) or len(tekst) > 8000 or bool(tekst.strip()) != (akcja == "wyslij")):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            return blad(422, "zle_dane", "Sprawdź dane odpowiedzi.", "Check the reply.")
+        s = aktywny()
+        try:
+            if akcja == "wyslij" and not s:
+                raise LookupError
+            krok = await asyncio.to_thread(archiwum.krok, sprawa, nr, akcja, tekst.strip(), s, jezyk, raport_id)
+            if krok:
+                await s.wykonaj_fn(archiwum.przekaz, s, krok)
+                await asyncio.to_thread(archiwum._wyniki, s, krok["klucz"])
+        except ValueError:
+            return blad(409, "zmiana", "Sprawa się zmieniła. Odśwież brief.", "This item changed. Refresh the brief.")
+        except (LookupError, RuntimeError, sqlite3.Error) as e:
+            log(f"jarvo-hq: brief: {type(e).__name__}")
+            return blad(503, "przekaz", "Brak potwierdzenia. Spróbuj ponownie.", "Not confirmed. Try again.")
+        if hub is not None:
+            hub.nadaj("raporty.licznik", {**await asyncio.to_thread(archiwum.licznik), "przeglad": True})
+        return {"ok": True}
 
     @router.get("/raporty")
     async def raporty(request: Request, rodzaj: str | None = None, przed: float | None = None, od: float | None = None,

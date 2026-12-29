@@ -2577,7 +2577,7 @@ trasy_aplikacji.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci
 # Mózg aplikacji (#/mozg): skarbiec Jarva i grafy z konfig/mozg.json instalacji (mozg_zrodla.py)
 _load("jarvo_hq_mozg_zrodla", "mozg_zrodla.py").dolacz(router, konfig=core.JARVO_DIR / "konfig" / "mozg.json", log=_log_hq)
 # Aktualizacje (#/aktualizacje): GET /raporty, POST /raporty/przeczytane
-roz.raporty.dolacz(router, archiwum=RAPORTY, hub=HUB, log=_log_hq)
+roz.raporty.dolacz(router, archiwum=RAPORTY, hub=HUB, log=_log_hq, silnik=_silnik)
 # Oś floty: GET /flota/os, GET /flota/os/{id} (tylko odczyt os-floty.db)
 roz.os_floty.dolacz(router, plik=OS_FLOTY.plik, log=_log_hq)
 # limity planów modeli w pasku (limity.py, docs/HQ.md „Limity planów”): GET /limity z `omp usage --json`
